@@ -618,16 +618,18 @@ function kabulKaydet(req) {
         .run(tamam ? 'teslim_alindi' : 'kismi_teslim', Number(tamam), siparis.id);
     }
     // Faturali mal kabul tedarikci cari hesabina borc olarak islenir (vade: faturada yazan vade, yoksa fatura tarihi + tedarikci vade gunu)
-    const tedarikci = tedarikciId ? db.prepare('SELECT id, vade_gun FROM tedarikciler WHERE id = ?').get(tedarikciId) : null;
+    const tedarikci = tedarikciId ? db.prepare('SELECT id, vade_gun, varsayilan_odeme_sekli, haftalik_odeme_gunu FROM tedarikciler WHERE id = ?').get(tedarikciId) : null;
     if (tedarikci && toplam > 0) {
       const cariTarihi = belgeTarihi || yerelGun();
-      const vade = faturaVadesi || new Date(new Date(cariTarihi + 'T00:00:00Z').getTime() + (tedarikci.vade_gun ?? 30) * 86400000).toISOString().slice(0, 10);
+      const vade = faturaVadesi || require('../odemeSekli').tedarikciVadesi(cariTarihi, tedarikci, 30);
       const { lastInsertRowid: hareketId } = db.prepare(
         `INSERT INTO tedarikci_hareketleri (tedarikci_id, sube_id, tip, tutar, belge_no, belge_tarihi, vade_tarihi, aciklama, mal_kabul_id, kullanici_id, belge_anahtari)
          VALUES (?, ?, 'fatura', ?, ?, ?, ?, ?, ?, ?, ?)`
       ).run(tedarikci.id, subeId, toplam, belgeNo, cariTarihi, vade, `Mal kabul #${kabulId}`, kabulId, req.user.id, anahtar);
       // Fatura, bağlı cari hareketi bilsin (ters işlem ve geri alma bu kayıt üzerinden yürür)
       if (faturaId) db.prepare('UPDATE faturalar SET tedarikci_hareket_id = ? WHERE id = ? AND sube_id = ? AND tedarikci_hareket_id IS NULL').run(hareketId, faturaId, subeId);
+      // Peşin fatura: borçla birlikte aynı tutarda ödeme hareketi (bakiye etkisi sıfır, tek sefer)
+      if (faturaId) require('../odemeSekliServis').pesinOdemeYaz({ hareketId: Number(hareketId), faturaId, subeId, kullaniciId: req.user.id });
     }
     return yanit(201, { ...kabulGetir(kabulId), fiyat_onerileri: fiyatOnerileri(hazir) });
   } catch (err) {

@@ -319,15 +319,31 @@ function tekrarlananlar(subeId, { bas, bit }) {
   }));
 }
 
-function vadeler(hareketler, refGun) {
+// Haftalık ödemeli depolar: fatura açıkça vadeli/peşin değilse açık borç bir sonraki haftalık ödeme gününde sayılır
+function haftalikVadeBulucu(subeId) {
+  const { etkinVade } = require('./odemeSekliServis');
+  const tedarikciler = new Map(db.prepare("SELECT id, varsayilan_odeme_sekli, haftalik_odeme_gunu FROM tedarikciler WHERE varsayilan_odeme_sekli = 'haftalik'").all()
+    .map((t) => [t.id, t]));
+  if (!tedarikciler.size) return (h, vade) => vade;
+  const hareketSekli = new Map();
+  const kabulSekli = new Map();
+  for (const f of db.prepare("SELECT tedarikci_hareket_id, mal_kabul_id, odeme_sekli FROM faturalar WHERE sube_id = ? AND iptal_tarihi IS NULL").all(subeId)) {
+    if (f.tedarikci_hareket_id) hareketSekli.set(f.tedarikci_hareket_id, f.odeme_sekli);
+    if (f.mal_kabul_id) kabulSekli.set(f.mal_kabul_id, f.odeme_sekli);
+  }
+  return (h, vade) => etkinVade(vade, h.hareket_gunu, hareketSekli.get(h.id) ?? kabulSekli.get(h.mal_kabul_id) ?? null, tedarikciler.get(h.tedarikci_id));
+}
+
+function vadeler(hareketler, refGun, subeId = null) {
   const sinir = gunEkle(refGun, YAKLASAN_GUN);
   const gruplar = new Map();
   const yaklasanlar = [];
   const odenmemis = [];
+  const etkin = subeId === null ? (h, v) => v : haftalikVadeBulucu(subeId);
   for (const h of acikCariFaturalari(hareketler.filter((x) => x.hareket_gunu && x.hareket_gunu <= refGun))) {
     const kod = h.para_birimi;
     const kalan = kurus(h.kalan);
-    const vade = h.vade_tarihi || h.hareket_gunu;
+    const vade = etkin(h, h.vade_tarihi || h.hareket_gunu);
     const g = paraKovasi(gruplar, kod, () => ({ odenmemis: 0n, gecikmis: 0n, yaklasan: 0n }));
     g.odenmemis += kalan;
     const satir = { hareket_id: h.id, tedarikci_id: h.tedarikci_id, firma_adi: h.firma_adi, belge_no: h.belge_no,
@@ -353,7 +369,7 @@ function alisRaporu(subeId, { bas, bit, ay = null, suzgec = null, bugun = yerelG
 
   const hareketler = cariHareketleri(subeId);
   const cari = cariDonemi(subeId, { bas, bit }, hareketler);
-  const vade = vadeler(hareketler, refGun);
+  const vade = vadeler(hareketler, refGun, subeId);
   const gider = giderDonemi(subeId, { bas, bit });
   const urun = urunOzeti(subeId, dahil, { bas, bit, refGun });
   const e = islemler(subeId, { bas, bit });

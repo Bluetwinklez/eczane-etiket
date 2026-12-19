@@ -10,6 +10,14 @@ window.EczamEklenti = (M) => {
   const baslik = (m) => `<h3 style="font-family:var(--font-baslik);margin:18px 0 4px">${m}</h3>`;
   const tarihKisa = (t) => (t ? String(t).slice(0, 10).split('-').reverse().join('.') : '—');
   const hataMesaji = (e) => (e.cevrimdisi ? 'Bu işlem için internet bağlantısı gerekir.' : e.message);
+  const ODEME_SEKLI = { pesin: 'Peşin', vadeli: 'Vadeli', haftalik: 'Haftalık', belirsiz: 'Belirsiz' };
+  const odemeRozeti = (f) => (ODEME_SEKLI[f?.odeme_sekli] && f.odeme_sekli !== 'belirsiz'
+    ? ` <span class="rozet ${f.odeme_sekli === 'pesin' ? 'yesil' : f.odeme_sekli === 'vadeli' ? 'sari' : ''} ft-odeme-rozet">${esc(ODEME_SEKLI[f.odeme_sekli])}</span>` : '');
+  const paraBirimli = (tutar, birim) => {
+    const b = /^[A-Z]{3}$/.test(birim) ? birim : 'TRY';
+    return new Intl.NumberFormat('tr-TR', { style: 'currency', currency: b }).format(Number(tutar) || 0);
+  };
+  const toplamMetni = (toplamlar) => (toplamlar || []).map((t) => paraBirimli(t.tutar ?? (Number(t.kurus) || 0) / 100, t.para_birimi)).join(' + ') || '—';
   let kameraDur = null;
   let kameraOturumu = 0;
   const kamerayiKapat = () => {
@@ -1565,6 +1573,7 @@ window.EczamEklenti = (M) => {
       <p class="ft-kalem-bilgi" role="status">Kalemler yükleniyor…</p>
       <div class="ft-kalem-esitleme" hidden></div>
       <div class="ft-kalem-onay-alan" hidden></div>
+      <div class="ft-odeme-alan" hidden></div>
       <div class="ft-kalem-ekle-alan" hidden></div>
       <button type="button" class="hap ft-kalem-tekrar" hidden>Tekrar dene</button>
       <ul class="ft-kalem-liste" aria-label="Fatura kalemleri"></ul>`;
@@ -1573,6 +1582,7 @@ window.EczamEklenti = (M) => {
     const bilgi = pencere.querySelector('.ft-kalem-bilgi');
     const esitleme = pencere.querySelector('.ft-kalem-esitleme');
     const onayAlan = pencere.querySelector('.ft-kalem-onay-alan');
+    const odemeAlan = pencere.querySelector('.ft-odeme-alan');
     const ekleAlan = pencere.querySelector('.ft-kalem-ekle-alan');
     const tekrar = pencere.querySelector('.ft-kalem-tekrar');
     const liste = pencere.querySelector('.ft-kalem-liste');
@@ -1676,6 +1686,7 @@ window.EczamEklenti = (M) => {
         if (veri.kalemler.length) filtreUygula();
         else bilgi.textContent = 'Bu faturada henüz kalem yok.';
         onayAlaniniCiz(veri);
+        if (veri.iptal_tarihi) odemeAlan.hidden = true; else odemeAlaniniCiz(veri);
         ekleAlaniniCiz(duzenlenebilir);
         durumuUygula();
         if (!pencere.contains(document.activeElement) && !kapat.disabled) kapat.focus();
@@ -1711,6 +1722,34 @@ window.EczamEklenti = (M) => {
         }
         durumAyarla(hataDurumu);
       }
+    };
+
+    const odemeAlaniniCiz = (veri) => {
+      const secili = ODEME_SEKLI[veri.odeme_sekli] ? veri.odeme_sekli : 'belirsiz';
+      odemeAlan.innerHTML = `<div class="ft-odeme-baslik">Ödeme şekli</div>
+        <div class="ft-odeme-secenekler" role="group" aria-label="Ödeme şekli">${Object.keys(ODEME_SEKLI)
+          .map((k) => `<button type="button" class="hap${k === secili ? ' secili' : ''}" data-odeme="${k}" aria-pressed="${k === secili}">${esc(ODEME_SEKLI[k])}</button>`).join('')}</div>
+        ${veri.odeme_sekli_dayanak ? `<p class="alt-yazi ft-odeme-dayanak">${esc(veri.odeme_sekli_dayanak)}</p>` : ''}
+        ${veri.vade_tarihi ? `<p class="alt-yazi ft-odeme-dayanak">Vade: ${esc(tarihKisa(veri.vade_tarihi))}</p>` : ''}`;
+      odemeAlan.hidden = false;
+      odemeAlan.querySelectorAll('[data-odeme]').forEach((b) => b.addEventListener('click', async () => {
+        const yeni = b.dataset.odeme;
+        if (yeni === secili || istekSuruyor()) return;
+        odemeAlan.querySelectorAll('button').forEach((x) => (x.disabled = true));
+        try {
+          const r = await put(`/api/faturalar/${fatura.id}/odeme-sekli`, { odeme_sekli: yeni, revizyon: sonVeri?.revizyon });
+          if (!acikMi()) return;
+          sonVeri = { ...sonVeri, ...r };
+          toast('Ödeme şekli kaydedildi');
+          odemeAlaniniCiz(sonVeri);
+          if (typeof onaySonrasi === 'function') onaySonrasi();
+        } catch (err) {
+          toast(hataMesaji(err));
+          if (!acikMi()) return;
+          if (err?.data?.kod === 'revizyon_cakismasi' || err?.status === 409) await yukle();
+          else odemeAlaniniCiz(sonVeri);
+        }
+      }));
     };
 
     const onayAlaniniCiz = (veri) => {
@@ -2100,6 +2139,24 @@ window.EczamEklenti = (M) => {
     if (acikMi()) faturaKalemBaglaninca = bekleyeniGonder;
   }
 
+  async function odemeOzetiniCiz(kap) {
+    if (!kap) return;
+    let d;
+    try { d = await get('/api/faturalar/odeme-takvimi?ozet=1'); } catch { return; }
+    if (!kap.isConnected || !d) return;
+    const y = d.yaklasan || {};
+    const g = d.gecikmis || {};
+    if (!(y.adet > 0) && !(g.adet > 0)) return;
+    const satirlar = [...(g.kayitlar || []), ...(y.kayitlar || [])].slice(0, 5).map((k) => `<div class="satir ft-odeme-satir"><div class="ad">${esc(k.firma_adi || 'Fatura')}${k.belge_no ? ` · ${esc(k.belge_no)}` : ''}<small>${k.gecikmis ? 'Vadesi geçti' : 'Vade'} ${esc(tarihKisa(k.vade))}</small></div><span class="rozet ${k.gecikmis ? 'kirmizi' : 'sari'}">${esc(paraBirimli(k.kalan, k.para_birimi))}</span></div>`).join('');
+    kap.innerHTML = `${baslik('Yaklaşan ödemeler')}
+      <div class="kart bg-krem liste-kart">
+        ${g.adet > 0 ? `<div class="satir"><div class="ad">Gecikmiş<small>${esc(toplamMetni(g.toplamlar))}</small></div><span class="rozet kirmizi">${Number(g.adet)} fatura</span></div>` : ''}
+        ${y.adet > 0 ? `<div class="satir"><div class="ad">${Number(y.gun) || 3} gün içinde<small>${esc(toplamMetni(y.toplamlar))}</small></div><span class="rozet sari">${Number(y.adet)} fatura</span></div>` : ''}
+        ${satirlar}
+      </div>`;
+    kap.hidden = false;
+  }
+
   async function faturaTaraEkrani() {
     if (!yonetici()) return cerceve('Fatura Tara', 'ozet', hataKutusu({ message: 'Bu ekran eczacı ve yöneticiler içindir.' }), { geri: true });
     const acilisNo = ++faturaAcilisNo;
@@ -2154,6 +2211,7 @@ window.EczamEklenti = (M) => {
        <p id="ft-gonderim-durum" class="alt-yazi" role="status" hidden></p>
        <p id="ft-taslak-durum" class="alt-yazi" role="status" hidden></p>
        <progress id="ft-gonderim-ilerleme" class="ft-gonderim-ilerleme" max="100" aria-label="Fatura yükleme ilerlemesi" hidden></progress>
+       <div id="ft-odeme-ozet" hidden></div>
        ${baslik('Son faturalar')}
        <div id="ft-son"><div class="yukleniyor">Yükleniyor…</div></div>`,
       { geri: true }
@@ -2831,7 +2889,7 @@ window.EczamEklenti = (M) => {
           ? listeKart(
               liste
                 .map(
-                  (f) => `<div class="ft-fatura-oge"><div class="satir"${f.sayfa_sayisi ? ` data-fatura="${f.id}" role="button" tabindex="0" style="cursor:pointer"` : ''}>${f.sayfa_sayisi ? `<img class="ft-kucuk" src="${faturaSayfaUrl(f, 1)}" alt="" loading="lazy" />` : ''}<div class="ad">${esc(f.tedarikci_ad || 'Fatura')} ${f.fatura_no ? `· ${esc(f.fatura_no)}` : ''}<small>${tarihKisa(f.tarih || f.olusturma)} · ${f.kalem_sayisi} kalem${f.toplam !== null ? ` · ${f.belge_tipi === 'iade' ? '−' : ''}${tl(f.toplam)}` : ''}${f.mal_kabul_id ? ' · stokta' : ''}${f.hafiza_kalem ? ` · <span class="ft-hafiza" title="Bu tedarikçinin önceki faturasında elle bağlanan ürünler kendiliğinden bağlandı">🧠 ${f.hafiza_kalem} ürün önceki faturadan</span>` : ''}</small></div>${f.belge_tipi === 'iade' ? '<span class="rozet sari ft-iade" title="İade faturası: stoğa alınmaz, toplamdan düşer">İade</span> ' : ''}${f.belge_tipi === 'fiyat_farki' ? '<span class="rozet ft-fiyat-farki" title="Fiyat farkı faturası: mal gelmez, stoğa alınmaz">Fiyat farkı</span> ' : ''}<span class="rozet">${esc(FATURA_DURUM[f.durum] || f.durum)}</span></div>
+                  (f) => `<div class="ft-fatura-oge"><div class="satir"${f.sayfa_sayisi ? ` data-fatura="${f.id}" role="button" tabindex="0" style="cursor:pointer"` : ''}>${f.sayfa_sayisi ? `<img class="ft-kucuk" src="${faturaSayfaUrl(f, 1)}" alt="" loading="lazy" />` : ''}<div class="ad">${esc(f.tedarikci_ad || 'Fatura')} ${f.fatura_no ? `· ${esc(f.fatura_no)}` : ''}<small>${tarihKisa(f.tarih || f.olusturma)} · ${f.kalem_sayisi} kalem${f.toplam !== null ? ` · ${f.belge_tipi === 'iade' ? '−' : ''}${tl(f.toplam)}` : ''}${f.mal_kabul_id ? ' · stokta' : ''}${f.hafiza_kalem ? ` · <span class="ft-hafiza" title="Bu tedarikçinin önceki faturasında elle bağlanan ürünler kendiliğinden bağlandı">🧠 ${f.hafiza_kalem} ürün önceki faturadan</span>` : ''}</small></div>${f.belge_tipi === 'iade' ? '<span class="rozet sari ft-iade" title="İade faturası: stoğa alınmaz, toplamdan düşer">İade</span> ' : ''}${f.belge_tipi === 'fiyat_farki' ? '<span class="rozet ft-fiyat-farki" title="Fiyat farkı faturası: mal gelmez, stoğa alınmaz">Fiyat farkı</span> ' : ''}<span class="rozet">${esc(FATURA_DURUM[f.durum] || f.durum)}</span>${odemeRozeti(f)}</div>
                     ${f.kalem_sayisi > 0 || bekleyenBelgeler.has(f.id) ? `<button type="button" class="hap" data-ft-kalem="${f.id}" aria-label="${esc(f.fatura_no || f.tedarikci_ad || 'Fatura')} kalemlerini incele">Kalemleri incele</button>` : ''}</div>`
                 )
                 .join('')
@@ -2860,6 +2918,7 @@ window.EczamEklenti = (M) => {
     };
     taslak.listeYenile = sonCiz;
     sonCiz();
+    odemeOzetiniCiz($('#ft-odeme-ozet'));
     faturaBaglaninca();
     bekleyenKalemleriEsitle();
   }

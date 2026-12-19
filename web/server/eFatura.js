@@ -245,11 +245,26 @@ function faturaDugumuCoz(f) {
       tedarikci: { ad: tedarikciAd || null, vkn: metin(vknDugum) || null },
       kdv_haric: para(matrah),
       kdv: para(kdv),
-      odenecek
+      odenecek,
+      odeme: odemeBilgisi(f)
     },
     satirlar,
     uyarilar
   };
+}
+
+// Ödeme şekli için ham UBL bilgisi: PaymentMeansCode, son ödeme günü, ödeme koşulu ve fatura notları, gecikme faizi.
+function odemeBilgisi(f) {
+  const araclar = cocuklar(f, 'PaymentMeans');
+  const kosullar = cocuklar(f, 'PaymentTerms');
+  const vade = [...araclar, ...kosullar].map((d) => metin(yol(d, 'PaymentDueDate')).slice(0, 10)).find((d) => gecerliGun(d)) || null;
+  const notlar = [
+    ...kosullar.flatMap((k) => cocuklar(k, 'Note')).map((n) => ({ metin: metin(n).slice(0, 500), yer: 'odeme_kosulu' })),
+    ...araclar.flatMap((a) => cocuklar(a, 'InstructionNote')).map((n) => ({ metin: metin(n).slice(0, 500), yer: 'odeme_kosulu' })),
+    ...cocuklar(f, 'Note').map((n) => ({ metin: metin(n).slice(0, 500), yer: 'fatura_notu' }))
+  ].filter((n) => n.metin).slice(0, 20);
+  const ceza = kosullar.map((k) => sayi(yol(k, 'PenaltySurchargePercent'))).find((n) => n !== null) ?? null;
+  return { kodlar: araclar.map((a) => metin(yol(a, 'PaymentMeansCode'))).filter(Boolean).slice(0, 10), vade, notlar, ceza };
 }
 
 // Yuklenen dosya: XML ya da icinde XML olan ZIP (bazi portallar zip olarak indirir)

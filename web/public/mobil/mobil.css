@@ -981,3 +981,10 @@ body.ai-zemin { overflow: hidden; --ai-kenar: rgba(86,111,155,.18); }
 .ai-zemin.ai-dar .ai-cubuk { display: none; }
 .ai-zemin.ai-dar .ai-maskot { display: none; }
 .ai-zemin.ai-dar .ai-kutu textarea { max-height: 66px; }
+
+.ft-odeme-alan { display: grid; gap: 6px; margin-top: 8px; }
+.ft-odeme-baslik { font-weight: 700; font-size: 13.5px; }
+.ft-odeme-secenekler { display: flex; flex-wrap: wrap; gap: 6px; }
+.ft-odeme-secenekler .hap { min-height: 44px; flex: 1 1 auto; text-align: center; }
+.ft-odeme-dayanak { margin: 0; font-size: 12.5px; }
+.ft-odeme-rozet { margin-left: 4px; }

@@ -106,7 +106,7 @@ function etagYaz(res, revizyon) {
 
 const IZLENEN_BASLIK = [
   'durum', 'belge_tipi', 'tedarikci_ad', 'tedarikci_vkn', 'fatura_no', 'tarih', 'vade_tarihi',
-  'ettn', 'para_birimi', 'kdv_haric', 'iskonto', 'kdv', 'toplam', 'notlar',
+  'ettn', 'para_birimi', 'kdv_haric', 'iskonto', 'kdv', 'toplam', 'notlar', 'odeme_sekli',
   'mal_kabul_id', 'tedarikci_hareket_id', 'ters_islem_hareket_id', 'iptal_tarihi', 'iptal_nedeni'
 ];
 

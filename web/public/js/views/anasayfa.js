@@ -324,8 +324,35 @@ const AnaSayfaView = (() => {
       duyuruYuklendi: false,
       oneri: null,
       receteOzet: null,
-      stokOzet: null
+      stokOzet: null,
+      odemeOzet: null
     };
+    // Yaklaşan ödemeler kartı: para birimleri ayrı gösterilir, hiçbir zaman toplanmaz
+    const odemeTutarlari = (liste) => {
+      const parcalar = (liste || []).filter((g) => Number(g.kurus) !== 0 || Number(g.tutar) !== 0).map((g) => tutarBicim(g.tutar, g.para_birimi));
+      return parcalar.length ? UI.esc(parcalar.join(' · ')) : '—';
+    };
+    const tutarBicim = (n, kod) => {
+      if (!kod || kod === 'TRY') return UI.tl(n);
+      try { return new Intl.NumberFormat('tr-TR', { style: 'currency', currency: kod }).format(Number(n)); } catch { return Number(n).toLocaleString('tr-TR') + ' ' + kod; }
+    };
+    const odemeHtml = () => {
+      const o = veri.odemeOzet;
+      if (!o) return '';
+      const yak = o.yaklasan || { adet: 0, toplamlar: [] };
+      const gec = o.gecikmis || { adet: 0, toplamlar: [], kayitlar: [] };
+      const satirlar = (gec.kayitlar || []).slice(0, 5).map((k) => `<li style="display:flex;justify-content:space-between;gap:12px;padding:8px 0"><span><b>${UI.esc(k.firma_adi || '—')}</b> <small class="form-ipucu">${UI.esc(k.belge_no || '')} · vade ${UI.esc(UI.tarih(k.vade))}</small></span>
+        <b>${UI.esc(tutarBicim(k.kalan, k.para_birimi))}</b></li>`).join('');
+      return `<section class="card p-bekleyen p-odeme">
+        <div class="kart-bas"><h3>Yaklaşan ödemeler</h3><a class="hap-link" href="#faturalar?sekme=odemeler">Ödeme takvimi ${Ikon.svg('ok')}</a></div>
+        <ul class="bekleyen-liste">
+          <li style="display:flex;justify-content:space-between;gap:12px;padding:8px 0"><span>3 gün içinde <small class="form-ipucu">(${Number(yak.adet) || 0} belge)</small></span><b>${odemeTutarlari(yak.toplamlar)}</b></li>
+          <li style="display:flex;justify-content:space-between;gap:12px;padding:8px 0"><span><span class="badge danger">Gecikmiş</span> <small class="form-ipucu">(${Number(gec.adet) || 0} belge)</small></span><b>${odemeTutarlari(gec.toplamlar)}</b></li>
+          ${satirlar}
+        </ul>
+      </section>`;
+    };
+    let odemeYenile = () => {};
 
     let duyuruYenile = () => {};
     let ekipYenile = () => {};
@@ -380,6 +407,12 @@ const AnaSayfaView = (() => {
       veri.oneri = d;
       if (ilkCizildi) oneriYenile();
     });
+    if (yoneticiMi) {
+      destekIzle(Api.get('/api/faturalar/odeme-takvimi?ozet=1').catch(() => null), (d) => {
+        veri.odemeOzet = d && d.gecikmis ? d : null;
+        if (ilkCizildi) odemeYenile();
+      });
+    }
     destekIzle(Api.get('/api/recete-kontrol/ozet').catch(() => null), (d) => {
       veri.receteOzet = d;
       if (ilkCizildi) bekleyenYenile();
@@ -542,6 +575,8 @@ const AnaSayfaView = (() => {
           ${veriTablosu('Tablo olarak gör', ['Gün', 'Bu hafta', 'Geçen hafta'], g.slice(7).map((x, i) => [x.gun, UI.tl(x.toplam), UI.tl(g[i].toplam)]))}
         </section>
 
+        <div data-slot="odeme" style="display:contents">${odemeHtml()}</div>
+
         <section class="p-promo">
           <div data-slot="promo">${promoHtml()}</div>
           <a class="promo-link" href="#analiz">Satış analizine git ${Ikon.svg('ok')}</a>
@@ -611,6 +646,10 @@ const AnaSayfaView = (() => {
     ekipYenile = () => {
       const slot = container.querySelector('[data-slot="ekip"]');
       if (slot) slot.innerHTML = `${ekipHtml()}<a class="avatar buyuk ekle" href="#vardiya" title="Vardiya çizelgesi">${Ikon.svg('arti')}</a>`;
+    };
+    odemeYenile = () => {
+      const slot = container.querySelector('[data-slot="odeme"]');
+      if (slot) slot.innerHTML = odemeHtml();
     };
     bekleyenYenile = () => {
       const slot = container.querySelector('[data-slot="bekleyen"]');

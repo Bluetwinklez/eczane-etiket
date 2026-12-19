@@ -489,6 +489,20 @@
     ['hata', 'Okunamadı', 'okunamayan', 'danger'],
     ['stokta', 'Stoğa alındı', 'stokta', 'ok']
   ];
+  // Ödeme şekli (peşin / vadeli / haftalık / belirsiz): liste rozeti, süzgeç ve ayrıntı seçimi
+  const ODEME_SEKLI = { pesin: ['ok', 'Peşin'], vadeli: ['warn', 'Vadeli'], haftalik: ['operasyon-mavi', 'Haftalık'], belirsiz: ['muted', 'Belirsiz'] };
+  const ODEME_SEKLI_KAYNAK = { ubl: 'e-Fatura', ocr: 'Okunan metin', tedarikci_varsayilan: 'Tedarikçi varsayılanı', kullanici: 'Elle seçildi' };
+  const ODEME_HIZLI = [['odenmemis_vadeli', 'Ödenmemiş vadeli'], ['bu_hafta', 'Bu hafta ödenecek'], ['gecikmis', 'Gecikmiş']];
+  const odemeSekliRozeti = (x) => {
+    const [sinif, ad] = ODEME_SEKLI[x.odeme_sekli] || ODEME_SEKLI.belirsiz;
+    const kaynak = ODEME_SEKLI_KAYNAK[x.odeme_sekli_kaynak];
+    return `<span class="badge ${sinif} fa-odeme-sekli" title="${UI.esc(kaynak ? 'Ödeme şekli: ' + kaynak : 'Ödeme şekli')}">${ad}</span>`;
+  };
+  const odemeSekliSecenekleri = (secili) => Object.entries(ODEME_SEKLI)
+    .map(([k, [, ad]]) => `<option value="${k}" ${(secili || 'belirsiz') === k ? 'selected' : ''}>${ad}</option>`).join('');
+  const odemeDayanagi = (f) => (f.odeme_sekli_dayanak || f.odeme_sekli_kaynak
+    ? `<small class="form-ipucu fa-odeme-dayanak" style="display:block;margin-top:4px">Tespit: ${UI.esc(f.odeme_sekli_dayanak || 'Belirtilmemiş')}${ODEME_SEKLI_KAYNAK[f.odeme_sekli_kaynak] ? ` · ${UI.esc(ODEME_SEKLI_KAYNAK[f.odeme_sekli_kaynak])}` : ''}</small>`
+    : '');
   // Faturada yazan vade: stoga alinmamis ve vadesi gecmis faturada uyari (stoktakinin odemesi cari hesapta izlenir)
   const vadeYazisi = (x) => {
     if (!x.vade_tarihi) return '';
@@ -768,12 +782,16 @@
           ${DURUM_CIPLERI.map(([k, ad, sayac, sinif]) => `<button type="button" class="secondary fa-durum-cip badge ${sinif}"
             data-fa-durum="${k}" aria-pressed="${(f.durum || '') === k}">${ad}${!f.durum || f.durum === k ? ` <span>${faturaSayisi(o[sayac])}</span>` : ''}</button>`).join('')}
         </div>
+        <div class="fa-durum-cipleri" role="group" aria-label="Ödeme hızlı filtreleri">
+          ${ODEME_HIZLI.map(([k, ad]) => `<button type="button" class="secondary fa-durum-cip badge muted" data-fa-odeme="${k}" aria-pressed="${f.odeme_durumu === k}">${ad}</button>`).join('')}
+        </div>
         <div class="fa-filtre-alanlari">
           <div><label for="fa-bas">Başlangıç</label><input id="fa-bas" type="date" value="${UI.esc(f.bas || '')}" /></div>
           <div><label for="fa-bit">Bitiş</label><input id="fa-bit" type="date" value="${UI.esc(f.bit || '')}" /></div>
           <div><label for="fa-durum">Durum</label><select id="fa-durum">${DURUM_SECENEK.map(([k, e]) => `<option value="${k}" ${f.durum === k || (!f.durum && !k) ? 'selected' : ''}>${e}</option>`).join('')}</select></div>
           <div><label for="fa-tip">Belge tipi</label><select id="fa-tip">${TIP_SECENEK.map(([k, e]) => `<option value="${k}" ${(f.tip || '') === k ? 'selected' : ''}>${e}</option>`).join('')}</select></div>
           <div><label for="fa-tedarikci">Tedarikçi</label><select id="fa-tedarikci"><option value="">Tümü</option>${o.tedarikciler.map((t) => `<option value="${UI.esc(t.ad)}" ${f.tedarikci === t.ad ? 'selected' : ''}>${UI.esc(t.ad)} (${t.adet})</option>`).join('')}</select></div>
+          <div><label for="fa-odeme-sekli">Ödeme şekli</label><select id="fa-odeme-sekli"><option value="">Tümü</option>${Object.entries(ODEME_SEKLI).map(([k, [, ad]]) => `<option value="${k}" ${f.odeme_sekli === k ? 'selected' : ''}>${ad}</option>`).join('')}</select></div>
           <div class="fa-filtre-ara"><label for="fa-q">Ara</label><input id="fa-q" placeholder="Tedarikçi, fatura no, VKN, ürün ya da barkod" value="${UI.esc(f.q || '')}" /></div>
         </div>
       </div>
@@ -818,6 +836,7 @@
                       : ''}<div><button type="button" class="fa-fatura-sec" aria-pressed="false" aria-controls="fa-secili-detay">
                         ${UI.esc(x.fatura_no || 'Numarasız fatura')}<small class="fa-hucre-alt form-ipucu">${UI.esc(x.tedarikci_ad || '—')}</small></button>
                       ${belgeRozeti(x.belge_turu || x.belge_tipi, x.fiyat_farki_yonu)}
+                      <small class="fa-hucre-alt">${odemeSekliRozeti(x)}</small>
                       <small class="fa-hucre-alt form-ipucu">${KAYNAK[x.kaynak] || ''}${x.okuyan === 'depo' ? ' · ' + WebDil.t('Depodan gelen') : ''}${x.klasorden ? ' · Klasörden gelen' : ''}${x.sayfa_sayisi > 1 ? ` · ${x.sayfa_sayisi} sayfa` : ''}</small></div></div></td>
                     <td class="num">${UI.esc(UI.tarih(x.tarih || x.olusturma.slice(0, 10)))}${vadeYazisi(x)}</td>
                     <td class="num">${x.kalem_sayisi}</td>
@@ -943,6 +962,13 @@
         yenile().then(() => container.querySelector(`[data-fa-durum="${f.durum}"]`)?.focus());
       })
     );
+    container.querySelectorAll('[data-fa-odeme]').forEach((dugme) =>
+      dugme.addEventListener('click', () => {
+        const k = dugme.dataset.faOdeme;
+        f.odeme_durumu = f.odeme_durumu === k ? '' : k;
+        yenile().then(() => container.querySelector(`[data-fa-odeme="${k}"]`)?.focus());
+      })
+    );
     const sayfayaGit = (hedef, odakId) => {
       listeCiz(container, view, hedef).then(() => {
         const dugme = container.querySelector(odakId);
@@ -959,7 +985,7 @@
     });
     container.querySelector('#fa-depodan').addEventListener('click', () =>
       depodanFaturaAc(container, view, yenile).catch((e) => UI.toast(e.message, 'error')));
-    for (const [id, alan] of [['#fa-bas', 'bas'], ['#fa-bit', 'bit'], ['#fa-durum', 'durum'], ['#fa-tip', 'tip'], ['#fa-tedarikci', 'tedarikci']])
+    for (const [id, alan] of [['#fa-bas', 'bas'], ['#fa-bit', 'bit'], ['#fa-durum', 'durum'], ['#fa-tip', 'tip'], ['#fa-tedarikci', 'tedarikci'], ['#fa-odeme-sekli', 'odeme_sekli']])
       container.querySelector(id).addEventListener('change', (e) => {
         f[alan] = e.target.value;
         yenile();
@@ -1584,6 +1610,8 @@
           <p class="fa-kaynak-bilgi form-ipucu" id="fa-kaynak-bilgi" aria-live="polite">Tablodaki ya da başlıktaki bir alana tıklayınca kaynağı ve belgedeki satırı burada görünür.</p>
           ${sayfalar.length > 1 ? `<div class="fa-onizleme-kucukler" role="group" aria-label="Fatura sayfaları">${sayfalar.map((u, i) => `<button type="button" class="fa-sayfa-resim secondary${i === 0 ? ' aktif' : ''}" data-sayfa="${i + 1}" aria-label="Sayfa ${i + 1}" aria-pressed="${i === 0 ? 'true' : 'false'}" title="Sayfa ${i + 1}">${sayfalar.length <= 10 ? `<img src="${u}" alt="" loading="lazy" decoding="async" /><span class="fa-sayfa-no">${i + 1}</span>` : i + 1}</button>`).join('')}</div>` : ''}
         </div>` : ''}
+        ${kilitli ? `<div class="card" id="fa-odeme-kilitli" style="margin-bottom:12px"><label for="fa-odeme-sekli-sec">Ödeme şekli</label>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><select id="fa-odeme-sekli-sec" style="width:auto">${odemeSekliSecenekleri(f.odeme_sekli)}</select><button type="button" class="secondary" id="fa-odeme-kaydet">Kaydet</button></div>${odemeDayanagi(f)}</div>` : ''}
         <form id="fa-form" class="card" style="min-width:0">
           <div class="form-grid">
             ${alan('tedarikci_ad', 'Tedarikçi', 'text', 'maxlength="200" list="fa-tedarikci-listesi" autocomplete="off"')}<datalist id="fa-tedarikci-listesi"></datalist><datalist id="fa-urun-listesi"></datalist>
@@ -1591,6 +1619,7 @@
             ${alan('fatura_no', 'Fatura no', 'text', 'maxlength="40"')}
             ${alan('tarih', 'Tarih', 'date')}
             ${alan('vade_tarihi', 'Vade tarihi', 'date', 'title="Faturada yazan son ödeme günü; stoğa alınınca tedarikçi cari hesabına bu vadeyle işlenir"')}
+            ${kilitli ? '' : `<div><label for="fa-odeme-sekli-sec">Ödeme şekli</label><select id="fa-odeme-sekli-sec" name="odeme_sekli">${odemeSekliSecenekleri(f.odeme_sekli)}</select>${odemeDayanagi(f)}</div>`}
             <div><label for="fa-belge-tipi">Belge türü</label><select id="fa-belge-tipi" name="belge_turu" title="İade, fiyat farkı, irsaliye, genel gider ve hizmet belgeleri mal stoğuna alınmaz.">
               ${Object.entries(BELGE_TURU_ETIKET).map(([k, ad]) => `<option value="${k}" ${belgeTuru === k ? 'selected' : ''}>${ad}</option>`).join('')}</select></div>
             <div data-tur-alan="kaynak" ${belgeTuru === 'iade' || belgeTuru === 'fiyat_farki' ? '' : 'hidden'}><label for="fa-kaynak-fatura">Kaynak alış faturası no (ID)</label><div style="display:flex;gap:6px;align-items:center"><input id="fa-kaynak-fatura" name="kaynak_fatura_id" type="number" min="1" step="1" value="${UI.esc(sayi(f.kaynak_fatura_id))}" placeholder="Opsiyonel fatura ID" style="flex:1;min-width:90px" />${f.kaynak_fatura_id ? `<a class="dugme secondary" href="#faturalar?fatura=${Number(f.kaynak_fatura_id)}" title="Kaynak alış faturasını aç">#${Number(f.kaynak_fatura_id)}</a>` : ''}</div></div>
@@ -2190,6 +2219,7 @@
       const kalemler = [...govde.querySelectorAll('tr')]
         .map((tr) => ({ ...Object.fromEntries([...tr.querySelectorAll('[data-a]')].map((i) => [i.dataset.a, i.value])), id: Number(tr.dataset.kalemId) || undefined, ilac_id: Number(tr.dataset.ilac) || null }))
         .filter((k) => k.urun_adi.trim());
+      if (v.odeme_sekli === (f.odeme_sekli || 'belirsiz')) delete v.odeme_sekli;
       const onayla = Boolean(e.submitter && e.submitter.dataset.onay);
       const kontrol_onay = [...container.querySelectorAll('#fa-kontrol [data-kontrol]:checked')].map((c) => c.dataset.kontrol);
       kaydediliyor = true;
@@ -2598,6 +2628,21 @@
       }).catch(() => {});
     }
     if (kilitli) form.querySelectorAll('input, select, button').forEach((el) => (el.disabled = true));
+    container.querySelector('#fa-odeme-kaydet')?.addEventListener('click', async (e) => {
+      const dugme = e.currentTarget;
+      const secim = container.querySelector('#fa-odeme-sekli-sec');
+      if (!secim || secim.value === (f.odeme_sekli || 'belirsiz')) return UI.toast('Ödeme şekli değişmedi', 'info');
+      dugme.disabled = true;
+      try {
+        await Api.put(`/api/faturalar/${f.id}/odeme-sekli`, { odeme_sekli: secim.value, revizyon: f.revizyon });
+        UI.toast('Ödeme şekli kaydedildi', 'success');
+        await ayrintiCiz(container, view);
+      } catch (err) {
+        if (dugme.isConnected) dugme.disabled = false;
+        UI.toast(err.message, 'error');
+        if (err.data?.kod === 'revizyon_cakismasi') ayrintiCiz(container, view).catch(() => {});
+      }
+    });
     if (f.durum === 'okunuyor' && !izlenenFaturalar.has(f.id)) yoklamayiKur(container, () => ayrintiCiz(container, view).catch(() => {}));
   }
 

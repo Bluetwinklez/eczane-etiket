@@ -8,6 +8,18 @@ const { tedarikciFiyatUygunlugu } = require('../alisGecmisi');
 const { hareketIslemi, tahsisleriOku, istekOzeti, hareketAlanlari, tahsisGorunumu, vadeListesi } = require('../odemeTahsis');
 
 const yonetici = requireRole('admin', 'eczaci');
+const { ODEME_SEKILLERI: TED_ODEME_SEKILLERI, tedarikciVadesi } = require('../odemeSekli');
+
+// Tedarikçi varsayılan ödeme şekli ve haftalık ödeme günü (1 Pazartesi … 7 Pazar)
+function odemeVarsayilaniOku(b, mevcut = {}) {
+  const sekil = b.varsayilan_odeme_sekli === undefined ? (mevcut.varsayilan_odeme_sekli ?? null)
+    : (b.varsayilan_odeme_sekli === null || b.varsayilan_odeme_sekli === '' ? null : b.varsayilan_odeme_sekli);
+  if (sekil !== null && !TED_ODEME_SEKILLERI.includes(sekil)) return { hata: 'Varsayılan ödeme şekli geçersiz' };
+  const hamGun = b.haftalik_odeme_gunu === undefined ? (mevcut.haftalik_odeme_gunu ?? null) : b.haftalik_odeme_gunu;
+  const gun = hamGun === null || hamGun === '' ? null : Number(hamGun);
+  if (gun !== null && !(Number.isInteger(gun) && gun >= 1 && gun <= 7)) return { hata: 'Haftalık ödeme günü 1-7 arasında olmalı' };
+  return { sekil, gun };
+}
 const TARIH = require('../zaman').GUN_DENETIMI;
 const duzNesneMi = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const istegeBagliMetin = (v, sinir = 200) => {
@@ -104,7 +116,7 @@ router.post('/:id/hareketler', yonetici, (req, res) => {
   let vade = null;
   if (tip === 'fatura') {
     if (req.body.vade_tarihi != null && typeof req.body.vade_tarihi !== 'string') return res.status(400).json({ error: 'Vade tarihi geçersiz' });
-    vade = req.body.vade_tarihi || new Date(new Date(belgeTarihi + 'T00:00:00Z').getTime() + t.vade_gun * 86400000).toISOString().slice(0, 10);
+    vade = req.body.vade_tarihi || tedarikciVadesi(belgeTarihi, t, 30);
     if (!TARIH.test(vade)) return res.status(400).json({ error: 'Vade tarihi geçersiz' });
   }
   const odemeSekli = tip === 'odeme' ? req.body.odeme_sekli || 'havale' : null;
@@ -387,6 +399,8 @@ router.post('/', yonetici, (req, res) => {
   if (yetkili.hata || telefon.hata || email.hata) return res.status(400).json({ error: 'Tedarikçi iletişim bilgisi geçersiz' });
   const vadeGun = vadeGunOku(req.body.vade_gun, 30);
   if (Number.isNaN(vadeGun)) return res.status(400).json({ error: 'Vade günü 0-365 arasında olmalı' });
+  const odemeV = odemeVarsayilaniOku(req.body);
+  if (odemeV.hata) return res.status(400).json({ error: odemeV.hata });
 
   const vergiHam = req.body.vergi_no;
   if (vergiHam != null && vergiHam !== '' && typeof vergiHam !== 'string' && typeof vergiHam !== 'number') {
@@ -395,8 +409,8 @@ router.post('/', yonetici, (req, res) => {
   const vergiNo = vergiHam != null && vergiHam !== '' ? String(vergiHam).replace(/\D/g, '') : null;
   if (vergiNo && !/^\d{10,11}$/.test(vergiNo)) return res.status(400).json({ error: 'Vergi/TC kimlik no 10 veya 11 haneli olmalı' });
   const info = db
-    .prepare('INSERT INTO tedarikciler (firma_adi, yetkili, telefon, email, vade_gun, vergi_no) VALUES (?, ?, ?, ?, ?, ?)')
-    .run(firma_adi.trim(), yetkili.deger, telefon.deger, email.deger, vadeGun, vergiNo);
+    .prepare('INSERT INTO tedarikciler (firma_adi, yetkili, telefon, email, vade_gun, vergi_no, varsayilan_odeme_sekli, haftalik_odeme_gunu) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+    .run(firma_adi.trim(), yetkili.deger, telefon.deger, email.deger, vadeGun, vergiNo, odemeV.sekil, odemeV.gun);
   res.status(201).json(db.prepare('SELECT * FROM tedarikciler WHERE id = ?').get(info.lastInsertRowid));
 });
 
@@ -416,13 +430,17 @@ router.put('/:id', yonetici, (req, res) => {
   }
   const vadeGun = vadeGunOku(req.body.vade_gun, existing.vade_gun);
   if (Number.isNaN(vadeGun)) return res.status(400).json({ error: 'Vade günü 0-365 arasında olmalı' });
+  const odemeV = odemeVarsayilaniOku(req.body, existing);
+  if (odemeV.hata) return res.status(400).json({ error: odemeV.hata });
 
-  db.prepare('UPDATE tedarikciler SET firma_adi=?, yetkili=?, telefon=?, email=?, vade_gun=? WHERE id=?').run(
+  db.prepare('UPDATE tedarikciler SET firma_adi=?, yetkili=?, telefon=?, email=?, vade_gun=?, varsayilan_odeme_sekli=?, haftalik_odeme_gunu=? WHERE id=?').run(
     firma_adi.trim(),
     yetkili.deger,
     telefon.deger,
     email.deger,
     vadeGun,
+    odemeV.sekil,
+    odemeV.gun,
     req.params.id
   );
   res.json(db.prepare('SELECT * FROM tedarikciler WHERE id = ?').get(req.params.id));
