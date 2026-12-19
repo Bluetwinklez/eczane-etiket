@@ -5,6 +5,13 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.83]
+
+### Güncelleme
+
+- Programın içinden "Şimdi güncelle" ile yapılan güncellemeden sonra Eczam artık kendiliğinden yeniden açılıyor; kurulum sonucu güncelleme geçmişine doğru yazılıyor.
+- Sunucu açılışındaki gereksiz "ECZAM_ENV tanınmayan bir ayar" uyarısı kaldırıldı.
+
 ## [1.14.82]
 
 ### Fatura
