@@ -4,9 +4,10 @@
 //
 //   node tool/surum-notu.js 1.14.53        -> CHANGELOG'daki [1.14.53] bölümünü yazdırır
 //   node tool/surum-notu.js v1.14.53       -> (baştaki v yok sayılır)
-//   node tool/surum-notu.js --durum        -> [Yayınlanmamış] bölümündeki madde sayısını yazdırır
-//   node tool/surum-notu.js --artir patch  -> [Yayınlanmamış] maddeleri varsa yeni sürümü yazar,
-//                                            sürüm dosyalarını günceller ve yeni sürümü yazdırır;
+//   node tool/surum-notu.js --durum        -> bekleyen madde sayısını yazdırır (degisiklikler/*.md parçaları
+//                                            + eski usul [Yayınlanmamış] bölümü)
+//   node tool/surum-notu.js --artir patch  -> bekleyen madde varsa yeni sürümü yazar, sürüm dosyalarını günceller,
+//                                            parçaları CHANGELOG'a işleyip siler ve yeni sürümü yazdırır;
 //                                            madde yoksa hiçbir dosyaya dokunmaz, boş çıktı verir.
 //   --zorla                                -> madde olmasa da sürüm çıkarır (bakım sürümü)
 //
@@ -19,6 +20,8 @@ const YAYINLANMAMIS = /^##\s+\[Yayınlanmamış\]\s*$/;
 const SURUM_BASLIGI = /^##\s+\[(\d+\.\d+\.\d+)\]/;
 const SURUM = /^(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})$/;
 const MADDE = /^\s*(?:[-*+]|\d+[.)])\s+\S/;
+const PARCA_KLASORU = 'degisiklikler';
+const BOLUM_ETIKETI = /^\s*<!--\s*bolum\s*:\s*(.*?)\s*-->\s*$/i;
 const BAKIM_NOTU = '- Bakım sürümü: küçük düzeltmeler ve iyileştirmeler.';
 
 function satirlar(metin) {
@@ -48,6 +51,51 @@ function kirp(liste) {
   return liste.slice(a, b);
 }
 
+// degisiklikler/<ad>.md parçaları (README.md hariç), dosya adına göre sabit sırada.
+function parcalariOku(kok) {
+  const klasor = path.join(kok, PARCA_KLASORU);
+  let adlar;
+  try { adlar = fs.readdirSync(klasor); } catch (e) { return []; }
+  return adlar
+    .filter((ad) => /\.md$/i.test(ad) && ad.toLowerCase() !== 'readme.md')
+    .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+    .map((ad) => {
+      let bolum = '';
+      const maddeler = [];
+      for (const satir of satirlar(fs.readFileSync(path.join(klasor, ad), 'utf8'))) {
+        const b = BOLUM_ETIKETI.exec(satir);
+        if (b) { if (!bolum) bolum = b[1].trim(); continue; }
+        if (MADDE.test(satir)) maddeler.push(satir.replace(/\s+$/, ''));
+      }
+      return { ad, yol: path.join(klasor, ad), bolum, maddeler };
+    });
+}
+
+// Eski usul bölüm gövdesi + parçalar -> yeni sürüm bölümünün gövde satırları (başlıksız).
+function bolumGovdesi(eskiGovde, parcalar) {
+  const duz = [];
+  const gruplar = new Map();
+  for (const p of parcalar) {
+    if (!p.maddeler.length) continue;
+    if (!p.bolum) { duz.push(...p.maddeler); continue; }
+    if (!gruplar.has(p.bolum)) gruplar.set(p.bolum, []);
+    gruplar.get(p.bolum).push(...p.maddeler);
+  }
+  const parcaListe = [];
+  const ekle = (blok) => { if (blok.length) { if (parcaListe.length) parcaListe.push(''); parcaListe.push(...blok); } };
+  ekle(duz);
+  ekle(kirp(eskiGovde));
+  for (const [bolum, maddeler] of gruplar) ekle([`### ${bolum}`, '', ...maddeler]);
+  return parcaListe;
+}
+
+function bekleyen(changelog, parcalar = []) {
+  const eski = yayinlanmamis(changelog);
+  const parcaMadde = parcalar.reduce((t, p) => t + p.maddeler.length, 0);
+  const madde = eski.madde + parcaMadde;
+  return { var: eski.var, parca: parcalar.length, madde, bekliyor: madde > 0 || parcalar.length > 0 };
+}
+
 function surumNotu(changelog, surum) {
   const s = String(surum || '').replace(/^v/, '');
   if (!SURUM.test(s)) throw new Error(`Geçersiz sürüm: ${surum}`);
@@ -74,25 +122,26 @@ function sonrakiSurum(surum, artir = 'patch') {
   throw new Error(`Geçersiz artırma türü: ${artir} (patch ya da minor)`);
 }
 
-// [Yayınlanmamış] başlığını [X.Y.Z] yapar. Bölüm yoksa (yalnız zorla ile) en üstteki sürümün üstüne bakım notu ekler.
-function changelogSurumYap(changelog, yeni, zorla = false) {
+// Yeni [X.Y.Z] bölümünü kurar: eski usul [Yayınlanmamış] bölümü (varsa) + parçalar. Eski bölüm kaldırılır;
+// yoksa en üstteki sürümün üstüne eklenir. Hiç madde yoksa yalnız zorla ile bakım notu yazılır.
+function changelogSurumYap(changelog, yeni, zorla = false, parcalar = []) {
   const eol = satirSonu(changelog);
   const liste = satirlar(changelog);
-  const durum = yayinlanmamis(changelog);
   const aralik = bolumAraligi(liste, (l) => YAYINLANMAMIS.test(l));
-  if (aralik) {
-    if (!durum.madde && !zorla) throw new Error('[Yayınlanmamış] bölümünde madde yok');
-    liste[aralik.bas] = `## [${yeni}]`;
-    if (!durum.madde) {
-      const govde = kirp(liste.slice(aralik.bas + 1, aralik.son));
-      liste.splice(aralik.bas + 1, aralik.son - aralik.bas - 1, '', ...govde, ...(govde.length ? [''] : []), BAKIM_NOTU, '');
-    }
-    return liste.join(eol);
+  const eskiGovde = aralik ? liste.slice(aralik.bas + 1, aralik.son) : [];
+  const govde = bolumGovdesi(eskiGovde, parcalar);
+  const maddeVar = govde.some((l) => MADDE.test(l));
+  if (!maddeVar && !zorla) {
+    throw new Error(aralik ? '[Yayınlanmamış] bölümünde madde yok' : 'CHANGELOG.md içinde yayınlanacak madde yok');
   }
-  if (!zorla) throw new Error('CHANGELOG.md içinde [Yayınlanmamış] bölümü yok');
-  const ilk = liste.findIndex((l) => SURUM_BASLIGI.test(l));
-  const yer = ilk < 0 ? liste.length : ilk;
-  liste.splice(yer, 0, `## [${yeni}]`, '', BAKIM_NOTU, '');
+  const bolum = maddeVar ? govde : [...govde, ...(govde.length ? [''] : []), BAKIM_NOTU];
+  const yeniBolum = [`## [${yeni}]`, '', ...bolum, ''];
+  if (aralik) {
+    liste.splice(aralik.bas, aralik.son - aralik.bas, ...yeniBolum);
+  } else {
+    const ilk = liste.findIndex((l) => SURUM_BASLIGI.test(l));
+    liste.splice(ilk < 0 ? liste.length : ilk, 0, ...yeniBolum);
+  }
   return liste.join(eol);
 }
 
@@ -128,8 +177,8 @@ const DOSYALAR = [
 function surumArtir(kok, artir = 'patch', zorla = false) {
   const changelogYolu = path.join(kok, 'CHANGELOG.md');
   const changelog = fs.readFileSync(changelogYolu, 'utf8');
-  const durum = yayinlanmamis(changelog);
-  if (!durum.madde && !zorla) return null;
+  const parcalar = parcalariOku(kok);
+  if (!bekleyen(changelog, parcalar).bekliyor && !zorla) return null;
 
   const okunan = DOSYALAR.map(([yol, oku]) => {
     const tam = path.join(kok, yol);
@@ -147,17 +196,18 @@ function surumArtir(kok, artir = 'patch', zorla = false) {
   }
 
   const yazilacak = okunan.map((d, i) => ({ tam: d.tam, metin: DOSYALAR[i][2](d.metin, eski, yeni) }));
-  yazilacak.push({ tam: changelogYolu, metin: changelogSurumYap(changelog, yeni, zorla) });
+  yazilacak.push({ tam: changelogYolu, metin: changelogSurumYap(changelog, yeni, zorla, parcalar) });
   for (const d of yazilacak) fs.writeFileSync(d.tam, d.metin);
-  return { eski, yeni };
+  for (const p of parcalar) fs.unlinkSync(p.yol);
+  return { eski, yeni, silinen: parcalar.map((p) => `${PARCA_KLASORU}/${p.ad}`) };
 }
 
 function calistir(argv, kok = path.join(__dirname, '..'), cikti = process.stdout) {
   const args = argv.slice();
   const zorla = args.includes('--zorla');
   if (args[0] === '--durum') {
-    const d = yayinlanmamis(fs.readFileSync(path.join(kok, 'CHANGELOG.md'), 'utf8'));
-    cikti.write(`${d.madde}\n`);
+    const d = bekleyen(fs.readFileSync(path.join(kok, 'CHANGELOG.md'), 'utf8'), parcalariOku(kok));
+    cikti.write(`${d.madde || d.parca}\n`);
     return 0;
   }
   if (args[0] === '--artir') {
@@ -175,7 +225,7 @@ function calistir(argv, kok = path.join(__dirname, '..'), cikti = process.stdout
   return 0;
 }
 
-module.exports = { surumNotu, yayinlanmamis, sonrakiSurum, changelogSurumYap, surumArtir, calistir };
+module.exports = { surumNotu, yayinlanmamis, parcalariOku, bekleyen, sonrakiSurum, changelogSurumYap, surumArtir, calistir };
 
 if (require.main === module) {
   try {

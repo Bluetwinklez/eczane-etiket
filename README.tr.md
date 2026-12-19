@@ -430,18 +430,18 @@ Programın farklı ortamlarda sorunsuz çalışması için tüm dağıtım senar
 ### 1. GitHub Releases ile Otomatik Dağıtım
 Sürüm elle çıkarılmaz; PR birleşince kendiliğinden çıkar:
 
-1. Kullanıcıya dönük her PR, `CHANGELOG.md` dosyasında en üstteki sürüm başlığının üstüne `## [Yayınlanmamış]` başlığı altında 1-3 sade madde ekler (başlık yoksa ekler).
-2. PR `main`'e birleşince `.github/workflows/surum-yayinla.yml` çalışır. `[Yayınlanmamış]` bölümünde madde varsa:
-   - sürüm bir artırılır (patch): `web/package.json`, `web/package-lock.json`, `eczane_etiket/__init__.py`, `pyproject.toml`; `## [Yayınlanmamış]` başlığı `## [X.Y.Z]` olur,
+1. Kullanıcıya dönük her PR, `degisiklikler/<kisa-ad>.md` adlı kendi dosyasına 1-3 sade madde yazar (ayrıntı: `degisiklikler/README.md`). Her PR ayrı dosya eklediği için paralel PR'lar `CHANGELOG.md`'de çakışmaz. Eski usul `## [Yayınlanmamış]` bölümü de hâlâ okunur.
+2. PR `main`'e birleşince `.github/workflows/surum-yayinla.yml` çalışır. `degisiklikler/` klasöründe parça dosyası ya da `[Yayınlanmamış]` bölümünde madde varsa:
+   - sürüm bir artırılır (patch): `web/package.json`, `web/package-lock.json`, `eczane_etiket/__init__.py`, `pyproject.toml`; parçalar ve eski bölüm `CHANGELOG.md`'de yeni `## [X.Y.Z]` bölümüne toplanır (`### Bölüm` başlıklarıyla gruplanır), parça dosyaları aynı commit'te silinir,
    - bu değişiklik `github-actions` adına `main`'e gönderilir ve `vX.Y.Z` etiketi atılır,
    - aynı koşuda `release.yml` (Windows hız kapısı + `EczaneEtiket.exe`) ve `kurulum-sihirbazi.yml` (`Eczam-Kurulum.exe` + `.sha256`) çağrılır.
 3. Sürüm sayfası önce **taslak** açılır; açıklaması CHANGELOG'daki o sürümün bölümüdür (altına GitHub'ın otomatik değişiklik listesi eklenir). Üç dosya da yüklenince yayınlanır ve "Latest" olur. Biri eksik kalırsa taslak kalır, iş kırmızı görünür; kurulu programlar taslağı görmez.
-4. Bölüm yoksa ya da boşsa hiçbir şey yapılmaz; her PR'da gereksiz sürüm çıkmaz. Üst üste birleşmeler sıraya girer.
+4. Parça dosyası ve madde yoksa hiçbir şey yapılmaz; her PR'da gereksiz sürüm çıkmaz. Üst üste birleşmeler sıraya girer.
 
 Elle kullanım:
 - Ara sürüm (minor) ya da madde olmadan bakım sürümü: Actions → "Surum Yayinla" → *Run workflow* (`artir`: patch/minor, `zorla`).
 - Elle etiket atmak (`git tag vX.Y.Z && git push origin vX.Y.Z`) hâlâ çalışır; sürüm dosyalarını ve CHANGELOG'u önce sizin güncellemeniz gerekir.
-- Bir sürümün notunu yerelde görmek için: `node tool/surum-notu.js 1.14.53` (`--durum`: bekleyen madde sayısı).
+- Bir sürümün notunu yerelde görmek için: `node tool/surum-notu.js 1.14.53` (`--durum`: bekleyen madde sayısı; parçalar ve eski bölüm birlikte sayılır).
 
 Gizli anahtar ya da kişisel erişim anahtarı (PAT) gerekmez; iş akışları yalnız `GITHUB_TOKEN` kullanır.
 
