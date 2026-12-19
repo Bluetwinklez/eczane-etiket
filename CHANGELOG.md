@@ -5,6 +5,13 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.67]
+
+### Fatura
+
+- Faturadaki bütün sayılar artık tabloya yazılıyor: mal/hizmet toplamı, KDV oranına göre matrah ve KDV, vade günü ile satırdaki PSF; fatura panelinde görünür ve düzenlenebilir.
+- Satır toplamı, matrah ile KDV'nin toplamı ya da vade günü faturadakiyle tutmuyorsa ilgili alan işaretlenir.
+
 ## [1.14.66]
 
 ### Fatura
