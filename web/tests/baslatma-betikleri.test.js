@@ -3,12 +3,36 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { spawn } = require('node:child_process');
+const { spawn, execFileSync } = require('node:child_process');
 
 const kurulumKlasoru = path.join(__dirname, '..', '..', 'kurulum');
 const oku = (ad) => fs.readFileSync(path.join(kurulumKlasoru, ad), 'utf8');
 const windows = process.platform === 'win32';
 const bekle = (ms) => new Promise((tamam) => setTimeout(tamam, ms));
+
+test('üç betikte de port önceliği ortam, dosya ve varsayılan sırasındadır', { skip: !windows }, (t) => {
+  const dizin = fs.mkdtempSync(path.join(os.tmpdir(), 'Eczam ölçüm ! & '));
+  t.after(() => fs.rmSync(dizin, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(dizin, 'kurulum'));
+  fs.mkdirSync(path.join(dizin, 'web'));
+  const ayar = path.join(dizin, 'web', 'ayar.txt');
+  for (const ad of ['sunucu', 'baslat', 'durdur']) {
+    // Yalnızca port seçimini çalıştır. Tarayıcı, sunucu ve durdurma komutlarına geçme.
+    const bas = oku('eczam-' + ad + '.bat').match(/^[\s\S]*?if not defined HTTPS_PORT set "HTTPS_PORT=3443"/)[0];
+    assert.ok(bas.includes('%~dp0..\\web\\.env'));
+    fs.writeFileSync(path.join(dizin, 'kurulum', 'dene.bat'),
+      bas.replaceAll('.env', 'ayar.txt') + '\r\necho %PORT% %HTTPS_PORT%\r\n');
+    const okuPort = (PORT = '', HTTPS_PORT = '') => execFileSync('cmd.exe', ['/d', '/c', 'kurulum\\dene.bat'], {
+      cwd: dizin, env: { ...process.env, PORT, HTTPS_PORT }, encoding: 'utf8', windowsHide: true,
+    }).trim();
+    assert.equal(okuPort(), '3000 3443', ad);
+    fs.writeFileSync(ayar, '# PORT=9999\nPORT=123 & echo hata\n PORT = "3010" # yorum\nHTTPS_PORT = \'3456\'\n');
+    assert.equal(okuPort(), '3010 3456', ad);
+    assert.equal(okuPort('3020'), '3020 3456', ad);
+    assert.equal(okuPort('', '3555'), '3010 3555', ad);
+    fs.unlinkSync(ayar);
+  }
+});
 
 test('sunucu başlatıcısı kilitle tek örnek çalışır ve artan sınırlı bekleme kullanır', () => {
   const bat = oku('eczam-sunucu.bat');
