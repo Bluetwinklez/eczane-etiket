@@ -1,6 +1,6 @@
 // Kurulum paketinde onnxruntime-web'i küçültür (paket-hazirla.ps1, npm ci sonrasında çalışır).
 // Tarayıcıdaki yerel fatura OCR yalnız tek WASM çekirdeğini ve onu yükleyen modülü ister (web/server/statik.js
-// PADDLE_ORT_DOSYALARI); paketin geri kalanı (~145 MB) ile yalnız onnxruntime-web için kurulan alt paketler silinir.
+// PADDLE_ORT_DOSYALARI) ile sunucudaki PP-OCR'ın Node'da yüklediği çekirdek modülü (PADDLE_ORT_SUNUCU_DOSYALARI) ister; paketin geri kalanı (~145 MB) ile yalnız onnxruntime-web için kurulan alt paketler silinir.
 //   node ocr-paket-kucult.js <web klasörü>
 'use strict';
 const fs = require('fs');
@@ -72,11 +72,16 @@ function kucult(web, tut) {
   return { silinen };
 }
 
-module.exports = { kucult, ulasilanlar, coz };
+// Kurulumda tutulacak dist dosyaları: tarayıcıya sunulanlar + sunucudaki Node PP-OCR'ın yüklediği çekirdek modül
+function tutulacaklar(statik) {
+  return [...statik.PADDLE_ORT_DOSYALARI, ...statik.PADDLE_ORT_SUNUCU_DOSYALARI];
+}
+
+module.exports = { kucult, ulasilanlar, coz, tutulacaklar };
 
 if (require.main === module) {
   const web = path.resolve(process.argv[2] || '.');
-  const { PADDLE_ORT_DOSYALARI } = require(path.join(web, 'server', 'statik.js'));
-  const { silinen } = kucult(web, PADDLE_ORT_DOSYALARI);
-  console.log(`[paket] ${PAKET} küçültüldü; tutulan: ${PADDLE_ORT_DOSYALARI.join(', ')}; silinen alt paketler: ${silinen.join(', ') || '-'}`);
+  const tutulan = tutulacaklar(require(path.join(web, 'server', 'statik.js')));
+  const { silinen } = kucult(web, tutulan);
+  console.log(`[paket] ${PAKET} küçültüldü; tutulan: ${tutulan.join(', ')}; silinen alt paketler: ${silinen.join(', ') || '-'}`);
 }

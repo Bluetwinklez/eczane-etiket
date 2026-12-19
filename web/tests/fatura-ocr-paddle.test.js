@@ -173,7 +173,8 @@ test('PP-OCRv5 dosyaları sunulur: WASM türü, modül türü, modeller; işçiy
 
 test('kurulum küçültmesi: onnxruntime-web yalnız sunulan iki dosyayla kalır, başka paketin alt paketine dokunulmaz', () => {
   const { kucult } = require('../../kurulum/sihirbaz/ocr-paket-kucult.js');
-  const { PADDLE_ORT_DOSYALARI } = require('../server/statik');
+  const { tutulacaklar } = require('../../kurulum/sihirbaz/ocr-paket-kucult.js');
+  const PADDLE_ORT_DOSYALARI = tutulacaklar(require('../server/statik'));
   const kok = fs.mkdtempSync(path.join(os.tmpdir(), 'eczam-ort-kucult-'));
   try {
     const yaz = (yol, icerik = 'x') => {
@@ -212,4 +213,53 @@ test('kurulum betiği küçültmeyi npm ci sonrasında, statik manifestten önce
   const kucult = betik.indexOf('ocr-paket-kucult.js');
   const manifest = betik.indexOf("'server\\statik.js'");
   assert.ok(npm > 0 && kucult > npm && manifest > kucult);
+});
+
+test('kurulum küçültmesinden sonra sunucu (Node) onnxruntime-web ile model oturumu açabilir', async () => {
+  const { kucult, tutulacaklar } = require('../../kurulum/sihirbaz/ocr-paket-kucult.js');
+  const { spawnSync } = require('node:child_process');
+  const paket = (require.resolve.paths('onnxruntime-web') || []).map((d) => path.join(d, 'onnxruntime-web')).find((d) => fs.existsSync(path.join(d, 'dist')));
+  const kok = fs.mkdtempSync(path.join(os.tmpdir(), 'eczam-ort-yukle-'));
+  try {
+    const hedef = path.join(kok, 'node_modules', 'onnxruntime-web');
+    fs.mkdirSync(hedef, { recursive: true });
+    fs.copyFileSync(path.join(paket, 'package.json'), path.join(hedef, 'package.json'));
+    fs.cpSync(path.join(paket, 'dist'), path.join(hedef, 'dist'), { recursive: true });
+    fs.writeFileSync(path.join(kok, 'package-lock.json'), JSON.stringify({ lockfileVersion: 3, packages: { '': { dependencies: { 'onnxruntime-web': '1' } }, 'node_modules/onnxruntime-web': {} } }));
+    kucult(kok, tutulacaklar(require('../server/statik')));
+    const betik = `
+      const fs = require('node:fs');
+      const { pathToFileURL } = require('node:url');
+      (async () => {
+        const ort = await import(pathToFileURL(process.argv[1]).href);
+        ort.env.wasm.numThreads = 1;
+        ort.env.logLevel = 'error';
+        const s = await ort.InferenceSession.create(fs.readFileSync(process.argv[2]), { executionProviders: ['wasm'], logSeverityLevel: 3 });
+        console.log('TAMAM ' + s.inputNames.length);
+      })().catch((e) => { console.error(String(e && e.message || e)); process.exit(1); });`;
+    const r = spawnSync(process.execPath, ['-e', betik, path.join(hedef, 'dist', 'ort.wasm.bundle.min.mjs'), path.join(MODEL, 'det.onnx')], { encoding: 'utf8', timeout: 120000 });
+    assert.equal(r.status, 0, `${r.stderr}`);
+    assert.match(r.stdout, /TAMAM/);
+  } finally {
+    fs.rmSync(kok, { recursive: true, force: true });
+  }
+});
+
+test('PP-OCR yüklenemezse süreç başına tek, yolsuz uyarı satırı yazılır', () => {
+  const m = require('../server/faturaSayfaOcr');
+  const satirlar = [];
+  const eski = console.warn;
+  console.warn = (...a) => satirlar.push(a.join(' '));
+  try {
+    m._uyariSifirla();
+    const e = new Error("no available backend found. ERR: Cannot find module 'C:\\Eczam\\web\\node_modules\\onnxruntime-web\\dist\\x.mjs' imported");
+    m._uyar(e);
+    m._uyar(e);
+  } finally {
+    console.warn = eski;
+    m._uyariSifirla();
+  }
+  assert.equal(satirlar.length, 1);
+  assert.match(satirlar[0], /PP-OCR yüklenemedi, tesseract/);
+  assert.ok(!/Eczam|C:\\/.test(satirlar[0]));
 });
