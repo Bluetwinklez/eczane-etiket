@@ -5,6 +5,13 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.66]
+
+### Fatura
+
+- "Yerel OCR ile oku" artık daha isabetli bir okuma motoru (PP-OCRv5) kullanıyor: Türkçe harfler, barkodlar ve tutarlar fotoğraftan daha doğru okunuyor; eğik çekilmiş fotoğraflar da satır satır doğru diziliyor.
+- Okuma internetsiz, bu bilgisayarda yapılır ve ekranı dondurmaz. Eski tarayıcılarda önceki okuma motoru kendiliğinden devreye girer.
+
 ## [1.14.65]
 
 ### Fatura
