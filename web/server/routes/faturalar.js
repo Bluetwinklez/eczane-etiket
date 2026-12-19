@@ -13,7 +13,7 @@ const {
   yapisalKaynaklar, kaynaklariYaz, elleDuzeltmeKaynaklari, guncelKaynaklar, kaynakGecmisi, okumaKaydiYaz, kaynakOzeti,
   okumaKayitlari, okumaHataKodu, disAktarimOnayiEkle, disAktarimOnayiKullan
 } = require('../faturaOku');
-const { satirMaliyeti } = require('../faturaMaliyet');
+const { satirMaliyeti, kurus: tutarKurus, para: kurusTutar } = require('../faturaMaliyet');
 const { alisDonemi } = require('../alisDonem');
 const { VARSAYILAN_ESIK, esikOku, fiyatGecmisi, faturaSatirKiyasi, depoKiyasi, donemMaliyetDegisimleri } = require('../alisGecmisi');
 const { metindenFaturaCoz, alanKaynaklari } = require('../faturaMetinCoz');
@@ -88,6 +88,8 @@ function sayfalar(id) {
 const faturaGetir = (id, subeId) => db.prepare('SELECT * FROM faturalar WHERE id = ? AND sube_id = ?').get(id, subeId);
 const kalemlerGetir = (id) => db.prepare('SELECT * FROM fatura_kalemleri WHERE fatura_id = ? ORDER BY sira').all(id);
 const y2 = (n) => Math.round(n * 100) / 100;
+// Tutar kuruş tamsayısıyla yuvarlanır (ondalık metin üzerinden); float hatası olmaz
+const y2Kurus = (n) => kurusTutar(tutarKurus(n));
 const duzNesneMi = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const adiOlanKalem = (k) => k && (typeof k.urun_adi === 'string' || typeof k.urun_adi === 'number') && String(k.urun_adi).trim() !== '';
 function maliyetGirdileriniNormalizeEt(girdi) {
@@ -883,9 +885,9 @@ router.post('/elle', faturaYetki('yukle'), (req, res) => {
   if (no && ted && db.prepare("SELECT 1 FROM faturalar WHERE sube_id = ? AND iptal_tarihi IS NULL AND fatura_no = ? AND COALESCE(tedarikci_ad, '') = ?").get(req.user.sube_id, no, ted)) {
     return res.status(409).json({ error: 'Bu tedarikçinin bu numaralı faturası zaten var', kod: 'mukerrer' });
   }
-  const yazKdvHaric = tur.belge_turu === 'fiyat_farki' ? ff.kdv_haric : kdvHaric === null ? null : y2(kdvHaric);
-  const yazKdv = tur.belge_turu === 'fiyat_farki' ? ff.kdv : kdv === null ? null : y2(kdv);
-  const yazToplam = tur.belge_turu === 'fiyat_farki' ? ff.toplam : b.toplam == null ? null : y2(b.toplam);
+  const yazKdvHaric = tur.belge_turu === 'fiyat_farki' ? ff.kdv_haric : kdvHaric === null ? null : y2Kurus(kdvHaric);
+  const yazKdv = tur.belge_turu === 'fiyat_farki' ? ff.kdv : kdv === null ? null : y2Kurus(kdv);
+  const yazToplam = tur.belge_turu === 'fiyat_farki' ? ff.toplam : b.toplam == null ? null : y2Kurus(b.toplam);
   const id = Number(
     db.prepare(
       `INSERT INTO faturalar (
@@ -1918,6 +1920,7 @@ router.post('/:id/tedarikci-hesabina-isle', faturaYetki('cari_isle'), (req, res)
     return res.status(409).json({ error: 'Bu fatura tedarikçi hesabına zaten işlendi', kod: 'zaten_islendi', hareket_id: f.tedarikci_hareket_id });
   }
   if (f.durum === 'hata' || f.durum === 'okunuyor') return res.status(409).json({ error: 'Fatura henüz okunmadı' });
+  if (f.durum === 'kontrol') return res.status(409).json({ error: 'Önce faturayı kontrol edip onaylayın.', kod: 'fatura_onaysiz' });
   const hamToplam = belgeTuru === 'fiyat_farki' && f.fiyat_farki_toplam != null ? Number(f.fiyat_farki_toplam) : Number(f.toplam);
   const tutar = Math.round(hamToplam * 100) / 100;
   const mutlakTutar = Math.abs(tutar);
@@ -1964,6 +1967,10 @@ router.post('/:id/tedarikci-hesabina-isle', faturaYetki('cari_isle'), (req, res)
     if (taze.iptal_tarihi) {
       db.exec('ROLLBACK');
       return res.status(409).json({ error: 'İptal edilmiş fatura tedarikçi hesabına işlenemez.', kod: 'fatura_iptal' });
+    }
+    if (taze.durum === 'kontrol') {
+      db.exec('ROLLBACK');
+      return res.status(409).json({ error: 'Önce faturayı kontrol edip onaylayın.', kod: 'fatura_onaysiz' });
     }
     const beklenenRev = rev.revizyon ?? taze.revizyon;
     if (beklenenRev !== taze.revizyon) {
@@ -2018,7 +2025,7 @@ router.post('/:id/tedarikci-hesabina-isle', faturaYetki('cari_isle'), (req, res)
       req.user.id, anahtar, taze.id, taze.kaynak_fatura_id ?? null, taze.iade_nedeni ?? null,
       cariKdvHaric, cariKdv
     ).lastInsertRowid);
-    db.prepare("UPDATE faturalar SET tedarikci_hareket_id = ?, durum = 'onaylandi', guncelleme = datetime('now') WHERE id = ?").run(id, taze.id);
+    db.prepare("UPDATE faturalar SET tedarikci_hareket_id = ?, durum = 'onaylandi', guncelleme = datetime('now') WHERE id = ? AND sube_id = ?").run(id, taze.id, taze.sube_id);
     const sonrakiGoruntu = anlikGoruntu(faturaGetir(taze.id, taze.sube_id));
     olayKaydet({
       faturaId: taze.id, subeId: taze.sube_id, revizyon: art.revizyon, islemTuru: 'cari_isle',

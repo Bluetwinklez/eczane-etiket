@@ -402,7 +402,11 @@ function kabulKaydet(req) {
     const mf = Number(k.mf || 0);
     const alis = Number(k.alis_fiyati);
     // Ust sinir: adet kutusuna barkod okutulursa (13 haneli sayi) stok trilyonlara cikmasin
-    if (!Number.isInteger(adet) || adet < 0 || adet > EN_BUYUK_ADET || (!adet && !mf)) return yanit(400, { error: `${ilac.ad}: adet geçersiz (en fazla ${EN_BUYUK_ADET.toLocaleString('tr-TR')})` });
+    if (!Number.isInteger(adet) || adet < 0 || adet > EN_BUYUK_ADET || (!adet && !mf)) {
+      if (Number.isFinite(adet) && adet > 0 && !Number.isInteger(adet)) return yanit(400, { error: `${ilac.ad}: adet tam sayı olmalı (kesirli adet girilemez)` });
+      return yanit(400, { error: `${ilac.ad}: adet geçersiz (en fazla ${EN_BUYUK_ADET.toLocaleString('tr-TR')})` });
+    }
+    if (Number.isFinite(mf) && mf > 0 && !Number.isInteger(mf)) return yanit(400, { error: `${ilac.ad}: mal fazlası tam sayı olmalı (kesirli adet girilemez)` });
     if (!Number.isInteger(mf) || mf < 0 || mf > EN_BUYUK_ADET) return yanit(400, { error: `${ilac.ad}: mal fazlası geçersiz` });
     if (!Number.isFinite(alis) || alis < 0 || alis > 1e7) return yanit(400, { error: `${ilac.ad}: alış fiyatı geçersiz` });
     if (k.skt && !TARIH.test(k.skt)) return yanit(400, { error: `${ilac.ad}: SKT geçersiz` });
@@ -467,7 +471,19 @@ function kabulKaydet(req) {
       karekodlar: kc.kayitlar, faturaKalemId: faturaKalemi?.id ?? null
     });
   }
-  const toplam = yuvarla(hazir.reduce((t, k) => t + k.alis * k.adet, 0));
+  // Tutar kuruş tamsayısıyla toplanır (float toplama kuruş kaydırabilir)
+  let toplamKurus = hazir.reduce((t, k) => t + Math.round(k.alis * k.adet * 100), 0);
+  // Faturanın tamamı tek teslimle geliyorsa borç, faturanın ödenecek toplamıdır. Birim fiyatın kuruşa yuvarlanması
+  // yüzünden çıkan küçük fark (satır başına en çok 1 kuruş) cari borca yansımaz; daha büyük fark eczacının
+  // bilerek girdiği fiyat sayılır ve girilen tutar korunur.
+  if (fatura && faturaKalemleri.length && (fatura.para_birimi == null || fatura.para_birimi === 'TRY')
+    && !db.prepare('SELECT 1 FROM mal_kabulleri WHERE sube_id = ? AND fatura_id = ? LIMIT 1').get(subeId, fatura.id)
+    && faturaKalemleri.every((f) => { const g = teslimler.get(f.id); return g.adet >= f.adet && g.mf >= f.mf; })) {
+    const faturaKurus = Number.isFinite(Number(fatura.toplam)) ? Math.round(Number(fatura.toplam) * 100) : 0;
+    const fark = Math.abs(faturaKurus - toplamKurus);
+    if (faturaKurus > 0 && fark > 0 && fark <= hazir.length) toplamKurus = faturaKurus;
+  }
+  const toplam = toplamKurus / 100;
   const belgeNo = String(fatura?.fatura_no || fatura_no || '').trim() || null;
   const belgeTarihi = fatura?.tarih || fatura_tarihi || null;
   const belgeBasligi = {
@@ -586,8 +602,8 @@ function kabulKaydet(req) {
         return gelen.adet >= f.adet && gelen.mf >= f.mf;
       });
       db.prepare(`UPDATE faturalar SET siparis_id = ?, mal_kabul_id = ?,
-        notlar = CASE WHEN ? = '' THEN notlar ELSE trim(COALESCE(notlar || char(10), '') || ?) END WHERE id = ?`)
-        .run(siparis?.id ?? null, faturaTamam ? kabulId : null, faturaFarkiNotu, faturaFarkiNotu, faturaId);
+        notlar = CASE WHEN ? = '' THEN notlar ELSE trim(COALESCE(notlar || char(10), '') || ?) END WHERE id = ? AND sube_id = ?`)
+        .run(siparis?.id ?? null, faturaTamam ? kabulId : null, faturaFarkiNotu, faturaFarkiNotu, faturaId, subeId);
     }
     if (siparis) {
       const eksikFatura = db.prepare(`SELECT 1 FROM faturalar f
@@ -608,7 +624,9 @@ function kabulKaydet(req) {
       ).run(tedarikci.id, subeId, toplam, belgeNo, cariTarihi, vade, `Mal kabul #${kabulId}`, kabulId, req.user.id, anahtar);
     }
     return yanit(201, { ...kabulGetir(kabulId), fiyat_onerileri: fiyatOnerileri(hazir) });
-  } catch {
+  } catch (err) {
+    // Günlüğe yalnızca hata türü ve kodu yazılır; ileti metni kişisel veri içerebileceği için yazılmaz
+    console.error('[mal-kabul] kayıt hatası:', err?.name || 'Error', err?.code || err?.errcode || '-');
     return yanit(500, { error: 'Mal kabul kaydedilemedi' });
   }
 }
