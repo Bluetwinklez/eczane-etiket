@@ -9,6 +9,7 @@
     "dev": "node --watch server/index.js",
     "test": "node --test --no-warnings=ExperimentalWarning \"tests/**/*.test.js\"",
     "lint": "eslint .",
+    "sema-anligi": "node server/semaAnligi.js --yaz",
     "test:csp": "node --test e2e/csp.test.cjs",
     "test:e2e": "playwright test --trace off"
   },

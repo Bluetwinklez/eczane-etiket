@@ -6,6 +6,13 @@ let ayarOku;
 let ayarYaz;
 let hashPassword;
 
+// Ilk kurulumda acilan hesaplar; ilk giriste sifre degistirmek zorunludur (sifre_degistirilmeli = 1)
+const VARSAYILAN_KULLANICILAR = [
+  { kullaniciAdi: 'admin', sifre: 'admin123', adSoyad: 'Sistem Yöneticisi', rol: 'admin' },
+  { kullaniciAdi: 'eczaci', sifre: 'eczaci123', adSoyad: 'Eczacı Kullanıcı', rol: 'eczaci' },
+  { kullaniciAdi: 'kasiyer', sifre: 'kasiyer123', adSoyad: 'Kasiyer Kullanıcı', rol: 'kasiyer' }
+];
+
 // Ornek katalogdaki ilaclarin etken maddeleri (eski veritabanlari icin de doldurulur)
 const ORNEK_ETKEN_MADDELER = {
   '8699504010012': 'parasetamol',
@@ -130,23 +137,14 @@ function seedIfEmpty() {
   const kullaniciCount = db.prepare('SELECT COUNT(*) AS c FROM kullanicilar').get().c;
   if (kullaniciCount === 0) {
     const merkezId = db.prepare('SELECT id FROM subeler ORDER BY id LIMIT 1').get().id;
-    const admin = hashPassword('admin123');
-    db.prepare(
+    const ekle = db.prepare(
       `INSERT INTO kullanicilar (kullanici_adi, sifre_hash, sifre_salt, ad_soyad, rol, sube_id, sifre_degistirilmeli)
        VALUES (?, ?, ?, ?, ?, ?, 1)`
-    ).run('admin', admin.hash, admin.salt, 'Sistem Yöneticisi', 'admin', merkezId);
-
-    const eczaci = hashPassword('eczaci123');
-    db.prepare(
-      `INSERT INTO kullanicilar (kullanici_adi, sifre_hash, sifre_salt, ad_soyad, rol, sube_id, sifre_degistirilmeli)
-       VALUES (?, ?, ?, ?, ?, ?, 1)`
-    ).run('eczaci', eczaci.hash, eczaci.salt, 'Eczacı Kullanıcı', 'eczaci', merkezId);
-
-    const kasiyer = hashPassword('kasiyer123');
-    db.prepare(
-      `INSERT INTO kullanicilar (kullanici_adi, sifre_hash, sifre_salt, ad_soyad, rol, sube_id, sifre_degistirilmeli)
-       VALUES (?, ?, ?, ?, ?, ?, 1)`
-    ).run('kasiyer', kasiyer.hash, kasiyer.salt, 'Kasiyer Kullanıcı', 'kasiyer', merkezId);
+    );
+    for (const { kullaniciAdi, sifre, adSoyad, rol } of VARSAYILAN_KULLANICILAR) {
+      const { hash, salt } = hashPassword(sifre);
+      ekle.run(kullaniciAdi, hash, salt, adSoyad, rol, merkezId);
+    }
   }
 
   const ilacCount = db.prepare('SELECT COUNT(*) AS c FROM ilaclar').get().c;
@@ -239,4 +237,4 @@ function ornekVeriyiYukle(baglam) {
   ornekGuvenlikBilgileriniDoldur();
 }
 
-module.exports = { baglamiAyarla, ornekVeriyiYukle, demoMetinleriniDuzelt };
+module.exports = { VARSAYILAN_KULLANICILAR, baglamiAyarla, ornekVeriyiYukle, demoMetinleriniDuzelt };
