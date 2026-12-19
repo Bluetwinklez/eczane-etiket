@@ -1,12 +1,20 @@
-name: iOS derleme kontrolü
+name: iOS derleme ve raf sayımı kontrolü
 
-# İmzasız iOS derlemesi: yerel kabuk (Swift Paketleri dahil) derleniyor mu?
-# Hiçbir şey yayınlanmaz; secret gerekmez.
+# İmzasız iOS derlemesi (cihaz + simülatör) ve raf sayımı/iOS test akışı.
+# Hiçbir şey yayınlanmaz; secret gerekmez; macOS çalıştırıcısı gerekir.
 on:
   workflow_dispatch:
   push:
     paths:
       - 'mobil-uygulama/**'
+      - 'web/public/mobil/**'
+      - 'web/server/routes/rafSayim.js'
+      - '.github/workflows/ios-compile.yml'
+  pull_request:
+    paths:
+      - 'mobil-uygulama/**'
+      - 'web/public/mobil/**'
+      - 'web/server/routes/rafSayim.js'
       - '.github/workflows/ios-compile.yml'
 
 permissions:
@@ -38,6 +46,9 @@ jobs:
           npm ci
           npm run senkron
 
+      - name: Mobil kabuk testleri
+        run: npm test
+
       - name: iOS cihazı için derle (imzasız)
         run: |
           xcodebuild build \
@@ -46,3 +57,42 @@ jobs:
             -configuration Release \
             -destination 'generic/platform=iOS' \
             CODE_SIGNING_ALLOWED=NO
+
+      - name: iOS Simülatör için derle (imzasız)
+        run: |
+          xcodebuild build \
+            -project ios/App/App.xcodeproj \
+            -scheme App \
+            -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO
+
+  raf-sayim-ios-test:
+    runs-on: macos-26
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.x
+
+      - name: Web bağımlılıklarını kur
+        run: npm ci
+
+      - name: Raf sayımı, performans ve iOS açılış testleri
+        run: |
+          node --test \
+            tests/gs1-ayristirma.test.js \
+            tests/coklu-karekod-okuma.test.js \
+            tests/raf-sayim-cekirdek.test.js \
+            tests/raf-sayim.test.js \
+            tests/raf-sayim-performans.test.js \
+            tests/karekod-menu.test.js \
+            tests/karekod-kamera.test.js \
+            tests/ios-acilis.test.js

@@ -11,6 +11,17 @@ process.env.ECZANEM_DB_PATH = ':memory:';
 const app = require('../server/app');
 const { db, dbContext, hashPassword } = require('../server/db');
 const { normalize } = require('../server/faturaOku');
+const { griPngYaz } = require('../server/faturaKisiselMaske');
+
+// Testlerin sahte sayfa baytları gerçek OCR'la okunamaz: maskeleme bu sahte konumlarla (kişisel bilgi yok) çalışır
+const SAHTE_SAYFA_PNG = griPngYaz({ genislik: 60, yukseklik: 40, gri: new Uint8Array(60 * 40).fill(255) });
+const sahteSayfaOcr = async () => ({
+  png: SAHTE_SAYFA_PNG,
+  satirlar: [
+    { metin: 'DENEME ECZA DEPOSU', x: 2, y: 2, genislik: 50, yukseklik: 6, kelimeler: [] },
+    { metin: 'FATURA NO DNM2026000000001', x: 2, y: 12, genislik: 50, yukseklik: 6, kelimeler: [] }
+  ]
+});
 
 const test = temelTest.extend({
   eczam: async ({ browserName }, use) => {
@@ -33,8 +44,11 @@ const test = temelTest.extend({
     const base = 'http://127.0.0.1:' + server.address().port;
     const oncedenAnahtar = process.env.ANTHROPIC_API_KEY;
     const oncekiKlasor = process.env.ECZAM_FATURA_KLASORU;
+    const oncekiYedekDizini = process.env.ECZANEM_YEDEK_DIZINI;
+    process.env.ECZANEM_YEDEK_DIZINI = join(dizin, 'yedekler');
     process.env.ECZAM_FATURA_KLASORU = join(dizin, 'faturalar');
     process.env.ANTHROPIC_API_KEY = randomBytes(16).toString('hex');
+    app.locals.faturaSayfaOcr = sahteSayfaOcr;
     app.locals.faturaOkuyucu = async () => ({
       okuyan: 'test',
       veri: normalize({
@@ -49,11 +63,14 @@ const test = temelTest.extend({
       else process.env.ANTHROPIC_API_KEY = oncedenAnahtar;
       if (oncekiKlasor === undefined) delete process.env.ECZAM_FATURA_KLASORU;
       else process.env.ECZAM_FATURA_KLASORU = oncekiKlasor;
+      if (oncekiYedekDizini === undefined) delete process.env.ECZANEM_YEDEK_DIZINI;
+      else process.env.ECZANEM_YEDEK_DIZINI = oncekiYedekDizini;
       delete app.locals.faturaOkuyucu;
+      delete app.locals.faturaSayfaOcr;
       server.closeAllConnections();
       await new Promise((resolve) => server.close(resolve));
       veritabani.close();
-      rmSync(dizin, { recursive: true, force: true });
+      rmSync(dizin, { recursive: true, force: true, maxRetries: 6, retryDelay: 100 });
     }
   }
 });
@@ -63,4 +80,16 @@ async function girisYap(istek, eczam) {
   expect(yanit.status()).toBe(200);
 }
 
-module.exports = { test, expect, girisYap };
+async function menudenSec(page, key) {
+  const link = page.locator(`#nav a[data-key="${key}"]`);
+  const cekmece = page.locator('#menu-ac-btn');
+  if (await cekmece.isVisible() && (await cekmece.getAttribute('aria-expanded')) === 'false') await cekmece.click();
+  const digerde = await page.locator(`#nav-diger a[data-key="${key}"]`).count();
+  if (digerde) {
+    const diger = page.locator('#nav-diger');
+    if (!(await diger.evaluate((el) => el.open))) await page.locator('#nav-diger > summary').click();
+  }
+  await link.click();
+}
+
+module.exports = { test, expect, girisYap, menudenSec };

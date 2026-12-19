@@ -12,6 +12,30 @@ const sohbet = (istemci, metin = 'Stok durumu') =>
 const arac = (params, ad) => params.tools.find((t) => t.name === ad);
 const tamam = { stop_reason: 'end_turn', content: [{ type: 'text', text: 'Tamam.' }] };
 
+test('yerel kasiyer soruları kısa komutlara eşlenir ve yardım beş örnekle sınırlıdır', async (t) => {
+  let disCagri = 0;
+  const bag = await deneme(t, () => { disCagri++; return tamam; });
+  const c = await girisliIstemci(bag, 'kasiyer');
+  const sor = async (metin) => {
+    const r = await c.post('/api/asistan', { pencere: true, yerel: true, mesajlar: [{ rol: 'kullanici', metin }] });
+    assert.equal(r.status, 200);
+    return r.data.yanit;
+  };
+  const satis = await sor('Satış özeti');
+  assert.match(satis, /Satış sayısı:/);
+  assert.equal(await sor('Bugün kaç satış yaptık?'), satis);
+  assert.equal(await sor('BUGÜNKÜ SATIŞLAR'), satis);
+  const stok = await sor('Stok durumu');
+  assert.match(stok, /Ürün sayısı:/);
+  assert.equal(await sor('stok'), stok);
+  assert.equal(await sor('Kritik stokları göster'), await sor('Kritik stok'));
+  assert.match(await sor('Fatura özeti'), /yetkiniz yok/);
+  const yardim = await sor('Deneme Soru 1');
+  assert.match(yardim, /Örnekler: /);
+  assert.ok(yardim.split('Örnekler: ')[1].split(', ').length <= 5);
+  assert.equal(disCagri, 0);
+});
+
 beforeEach((t) => {
   app.locals.apiSinirlayici.sifirla();
   const onceki = new Map();

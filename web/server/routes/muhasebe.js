@@ -4,27 +4,16 @@ const express = require('express');
 const { db } = require('../db');
 const { requireRole } = require('../auth');
 const { sendCsv, sendPdf } = require('../export');
-const { sqlSaatFarki, yerelSimdi, sqlYerelGun } = require('../zaman');
-const { cariBakiye, acikFaturalar } = require('./tedarikciler');
+const { yerelGun, sqlYerelGun: gunSql, sqlDizinliYerelGunAraligi, GUN_DENETIMI: TARIH } = require('../zaman');
+const { cariDonemOku, cariDonemi, cariHareketleri, acikCariFaturalari, cariBakiye, cariRaporSatirlari } = require('../cariDonem');
+const { alisDonemi } = require('../alisDonem');
+const {
+  belgeTuruOku, iadeNedeniCoz, kaynakFaturaDogrula, iadeKalemleriniDogrula, cariTersKayitOlustur
+} = require('../faturaHareketi');
+const { gerekceOku, anlikGoruntu, revizyonArtir, olayKaydet } = require('../faturaGecmisi');
 
 const router = express.Router();
-const TARIH = require('../zaman').GUN_DENETIMI;
 const y2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
-const gunSql = (alan) => `date(${alan}, '${sqlSaatFarki()}')`;
-
-function yerelBugun() {
-  return yerelSimdi().toISOString().slice(0, 10);
-}
-
-// Varsayilan donem: icinde bulunulan ayin basindan bugune
-function donemOku(req) {
-  const bugun = yerelBugun();
-  const bas = req.query.baslangic || bugun.slice(0, 8) + '01';
-  const bit = req.query.bitis || bugun;
-  if (!TARIH.test(bas) || !TARIH.test(bit)) return { hata: 'Tarihler YYYY-AA-GG biçiminde olmalı' };
-  if (bas > bit) return { hata: 'Başlangıç tarihi bitişten sonra olamaz' };
-  return { bas, bit };
-}
 
 function subeOku(req) {
   const q = Number(req.query.sube_id);
@@ -37,16 +26,16 @@ function satisToplamlari(subeId, bas, bit) {
   const satis = db
     .prepare(
       `SELECT COUNT(*) AS adet, COALESCE(SUM(toplam_tutar), 0) AS ciro
-       FROM satislar WHERE sube_id = ? AND ${gunSql('tarih')} BETWEEN ? AND ?`
+       FROM satislar WHERE sube_id = ? AND ${sqlDizinliYerelGunAraligi('tarih')}`
     )
-    .get(subeId, bas, bit);
+    .get(subeId, bas, bit, bas, bit);
   const maliyet = db
     .prepare(
       `SELECT COALESCE(SUM(k.alis_fiyati * k.adet), 0) AS m
        FROM satis_kalemleri k JOIN satislar s ON s.id = k.satis_id
-       WHERE s.sube_id = ? AND ${gunSql('s.tarih')} BETWEEN ? AND ?`
+       WHERE s.sube_id = ? AND ${sqlDizinliYerelGunAraligi('s.tarih')}`
     )
-    .get(subeId, bas, bit).m;
+    .get(subeId, bas, bit, bas, bit).m;
   const iade = db
     .prepare(
       `SELECT COUNT(*) AS adet, COALESCE(SUM(toplam_tutar), 0) AS tutar
@@ -86,37 +75,26 @@ function giderToplamlari(subeId, bas, bit) {
   return { kategoriler, isletme_giderleri: y2(isletme), tedarik_giderleri: y2(tedarik) };
 }
 
-function alisToplamlari(subeId, bas, bit) {
-  const tarihAlani = `COALESCE(belge_tarihi, ${sqlYerelGun('tarih')})`;
-  const r = db
-    .prepare(
-      `SELECT
-         COALESCE(SUM(CASE WHEN tip = 'fatura' THEN tutar END), 0) AS fatura,
-         COALESCE(SUM(CASE WHEN tip = 'fatura' THEN 1 END), 0) AS fatura_adedi,
-         COALESCE(SUM(CASE WHEN tip = 'odeme' AND odeme_sekli = 'iade' THEN tutar END), 0) AS alis_iadesi,
-         COALESCE(SUM(CASE WHEN tip = 'odeme' AND COALESCE(odeme_sekli, '') != 'iade' THEN tutar END), 0) AS odeme
-       FROM tedarikci_hareketleri WHERE sube_id = ? AND ${tarihAlani} BETWEEN ? AND ?`
-    )
-    .get(subeId, bas, bit);
+function alisToplamlari(cariDonem) {
+  const tl = cariDonem.para_birimleri.find((g) => g.para_birimi === 'TRY');
   return {
-    alis_faturalari: y2(r.fatura),
-    alis_fatura_adedi: r.fatura_adedi,
-    alis_iadeleri: y2(r.alis_iadesi),
-    net_alis: y2(r.fatura - r.alis_iadesi),
-    tedarikci_odemeleri: y2(r.odeme)
+    alis_faturalari: tl?.yeni_borc ?? 0,
+    alis_fatura_adedi: tl?.fatura_adedi ?? 0,
+    alis_iadeleri: tl?.iade ?? 0,
+    net_alis: tl ? y2(tl.yeni_borc - tl.iade) : 0,
+    tedarikci_odemeleri: tl?.odeme ?? 0
   };
 }
 
-function borcDurumu(subeId) {
-  const bugun = yerelBugun();
+function borcDurumu(subeId, hareketler) {
+  const bugun = yerelGun();
   let borc = 0;
   let gecikmis = 0;
-  for (const t of db.prepare('SELECT id FROM tedarikciler').all()) {
-    borc += Math.max(cariBakiye(t.id, subeId), 0);
-    for (const f of acikFaturalar(t.id, subeId)) {
-      const vade = f.vade_tarihi || f.belge_tarihi || f.kayit_gunu;
-      if (vade < bugun) gecikmis += f.kalan;
-    }
+  for (const f of acikCariFaturalari(hareketler)) {
+    if (f.para_birimi !== 'TRY') continue;
+    borc += f.kalan;
+    const vade = f.vade_tarihi || f.hareket_gunu;
+    if (vade && vade < bugun) gecikmis += f.kalan;
   }
   const veresiye = db
     .prepare(
@@ -129,7 +107,8 @@ function borcDurumu(subeId) {
 function ozetHesapla(subeId, bas, bit) {
   const s = satisToplamlari(subeId, bas, bit);
   const g = giderToplamlari(subeId, bas, bit);
-  const a = alisToplamlari(subeId, bas, bit);
+  const hareketler = cariHareketleri(subeId);
+  const cari_donem = cariDonemi(subeId, { bas, bit }, hareketler);
   const netHasilat = y2(s.brut_hasilat - s.iade_tutari);
   const brutKar = y2(netHasilat - s.maliyet);
   const netKar = y2(brutKar - g.isletme_giderleri);
@@ -143,8 +122,10 @@ function ozetHesapla(subeId, bas, bit) {
     ...g,
     net_kar: netKar,
     net_marj: netHasilat > 0 ? y2((netKar / netHasilat) * 100) : 0,
-    ...a,
-    ...borcDurumu(subeId)
+    ...alisToplamlari(cari_donem),
+    kesinlesmis_alis: alisDonemi(subeId, { bas, bit }),
+    cari_donem,
+    ...borcDurumu(subeId, hareketler)
   };
 }
 
@@ -221,27 +202,27 @@ function kasaHesapla(subeId, bas, bit) {
   for (const r of db
     .prepare(
       `SELECT ${gunSql('tarih')} AS g, odeme_tipi, SUM(toplam_tutar - COALESCE(hediye_ceki_tutari, 0) - COALESCE(sigorta_tutari, 0)) AS t FROM satislar
-       WHERE sube_id = ? AND ${gunSql('tarih')} BETWEEN ? AND ? AND odeme_tipi != 'karma' GROUP BY g, odeme_tipi`
+       WHERE sube_id = ? AND ${sqlDizinliYerelGunAraligi('tarih')} AND odeme_tipi != 'karma' GROUP BY g, odeme_tipi`
     )
-    .all(subeId, bas, bit)) {
+    .all(subeId, bas, bit, bas, bit)) {
     gun(r.g)[alanOf(r.odeme_tipi)] += r.t;
   }
   // Hediye cekiyle odenen kisim: ciro ama kasaya girmez
   for (const r of db
     .prepare(
       `SELECT ${gunSql('tarih')} AS g, SUM(hediye_ceki_tutari) AS t FROM satislar
-       WHERE sube_id = ? AND ${gunSql('tarih')} BETWEEN ? AND ? AND hediye_ceki_tutari > 0 GROUP BY g`
+       WHERE sube_id = ? AND ${sqlDizinliYerelGunAraligi('tarih')} AND hediye_ceki_tutari > 0 GROUP BY g`
     )
-    .all(subeId, bas, bit)) {
+    .all(subeId, bas, bit, bas, bit)) {
     gun(r.g).hediye_ceki += r.t;
   }
   // Ozel sigorta kurum payi: ciro ama kurumdan alacak; dovizli nakit: TL kasasi yerine doviz kasasina girer
   for (const r of db
     .prepare(
       `SELECT ${gunSql('tarih')} AS g, SUM(COALESCE(sigorta_tutari, 0)) AS sig, SUM(CASE WHEN doviz_cinsi IS NOT NULL THEN ROUND(doviz_tutari * doviz_kuru, 2) ELSE 0 END) AS dvz
-       FROM satislar WHERE sube_id = ? AND ${gunSql('tarih')} BETWEEN ? AND ? AND (sigorta_tutari > 0 OR doviz_cinsi IS NOT NULL) GROUP BY g`
+       FROM satislar WHERE sube_id = ? AND ${sqlDizinliYerelGunAraligi('tarih')} AND (sigorta_tutari > 0 OR doviz_cinsi IS NOT NULL) GROUP BY g`
     )
-    .all(subeId, bas, bit)) {
+    .all(subeId, bas, bit, bas, bit)) {
     const d = gun(r.g);
     d.ozel_sigorta += r.sig;
     d.doviz += r.dvz;
@@ -250,9 +231,9 @@ function kasaHesapla(subeId, bas, bit) {
   for (const r of db
     .prepare(
       `SELECT ${gunSql('sa.tarih')} AS g, so.odeme_tipi, SUM(so.tutar) AS t FROM satis_odemeleri so JOIN satislar sa ON sa.id = so.satis_id
-       WHERE sa.sube_id = ? AND ${gunSql('sa.tarih')} BETWEEN ? AND ? GROUP BY g, so.odeme_tipi`
+       WHERE sa.sube_id = ? AND ${sqlDizinliYerelGunAraligi('sa.tarih')} GROUP BY g, so.odeme_tipi`
     )
-    .all(subeId, bas, bit)) {
+    .all(subeId, bas, bit, bas, bit)) {
     gun(r.g)[alanOf(r.odeme_tipi)] += r.t;
   }
   for (const r of db
@@ -327,36 +308,37 @@ function kasaHesapla(subeId, bas, bit) {
 }
 
 function faturalarHesapla(subeId, bas, bit) {
-  const kalanlar = {};
-  for (const t of db.prepare('SELECT id FROM tedarikciler').all()) {
-    for (const f of acikFaturalar(t.id, subeId)) kalanlar[f.id] = f.kalan;
-  }
-  const bugun = yerelBugun();
-  return db
-    .prepare(
-      `SELECT h.*, t.firma_adi, ${sqlYerelGun('h.tarih')} AS kayit_gunu FROM tedarikci_hareketleri h JOIN tedarikciler t ON t.id = h.tedarikci_id
-       WHERE h.sube_id = ? AND COALESCE(h.belge_tarihi, ${sqlYerelGun('h.tarih')}) BETWEEN ? AND ?
-       ORDER BY COALESCE(h.belge_tarihi, ${sqlYerelGun('h.tarih')}) DESC, h.id DESC`
-    )
-    .all(subeId, bas, bit)
+  const hareketler = cariHareketleri(subeId);
+  const kalanlar = new Map(acikCariFaturalari(hareketler).map((f) => [f.id, f.kalan]));
+  const bugun = yerelGun();
+  const turler = { yeni_borc: 'Fatura', iade: 'Alış iadesi', duzeltme: 'Düzeltme', odeme: 'Ödeme' };
+  return hareketler
+    .filter((h) => h.hareket_gunu >= bas && h.hareket_gunu <= bit)
+    .sort((a, b) => b.hareket_gunu.localeCompare(a.hareket_gunu) || b.id - a.id)
     .map((h) => {
-      const iade = h.tip === 'odeme' && h.odeme_sekli === 'iade';
-      const tur = h.tip === 'fatura' ? 'Fatura' : iade ? 'Alış iadesi' : 'Ödeme';
-      const kalan = h.tip === 'fatura' ? y2(kalanlar[h.id] || 0) : null;
+      const borc = h.tip === 'fatura' && h.tutar > 0 && h.para_birimi;
+      const kalan = borc ? kalanlar.get(h.id) ?? 0 : null;
       const vade = h.vade_tarihi || null;
       let durum = '';
-      if (h.tip === 'fatura') durum = kalan <= 0.005 ? 'Ödendi' : vade && vade < bugun ? 'Vadesi geçti' : 'Açık';
+      if (borc) durum = kalan <= 0.005 ? 'Ödendi' : vade && vade < bugun ? 'Vadesi geçti' : 'Açık';
       return {
         id: h.id,
-        tarih: h.belge_tarihi || h.kayit_gunu,
-        tur,
+        tarih: h.hareket_gunu,
+        tur: turler[h.hareket_turu],
         firma_adi: h.firma_adi,
         belge_no: h.belge_no || '',
         vade_tarihi: vade || '',
         tutar: y2(h.tutar),
+        para_birimi: h.para_birimi,
         kalan,
         durum,
-        aciklama: h.aciklama || ''
+        aciklama: h.aciklama || '',
+        fatura_id: h.fatura_id ?? null,
+        kaynak_fatura_id: h.kaynak_fatura_id ?? null,
+        iade_nedeni: h.iade_nedeni ?? null,
+        ters_hareket_id: h.ters_hareket_id ?? null,
+        kdv_haric: h.kdv_haric ?? null,
+        kdv: h.kdv ?? null
       };
     });
 }
@@ -405,6 +387,7 @@ const FATURA_KOLON = [
   { baslik: 'Belge no', alan: 'belge_no' },
   { baslik: 'Vade', alan: 'vade_tarihi' },
   { baslik: 'Tutar', alan: 'tutar' },
+  { baslik: 'Para birimi', alan: 'para_birimi' },
   { baslik: 'Kalan', alan: 'kalan' },
   { baslik: 'Durum', alan: 'durum' }
 ];
@@ -448,33 +431,36 @@ router.post('/aylik-paket', async (req, res) => {
 });
 
 router.get('/ozet', (req, res) => {
-  const d = donemOku(req);
+  const d = cariDonemOku(req.query);
   if (d.hata) return res.status(400).json({ error: d.hata });
   const ozet = ozetHesapla(subeOku(req), d.bas, d.bit);
-  const satirlar = OZET_ETIKETLERI.map(([alan, etiket]) => ({ kalem: etiket, tutar: ozet[alan] }));
+  const satirlar = OZET_ETIKETLERI.map(([alan, etiket]) => ({ kalem: etiket, tutar: ozet[alan], para_birimi: 'TRY' }));
+  satirlar.push(...cariRaporSatirlari(ozet.cari_donem));
+  if (ozet.cari_donem.kontrol_bekliyor) satirlar.push({ kalem: 'Cari dönem hesabı', tutar: 'Kontrol bekliyor' });
   const c = cikti(req, res, `muhasebe-ozet-${d.bas}_${d.bit}`, `Muhasebe özeti ${d.bas} – ${d.bit}`, satirlar, [
     { baslik: 'Kalem', alan: 'kalem' },
-    { baslik: 'Tutar (TL)', alan: 'tutar' }
+    { baslik: 'Tutar', alan: 'tutar' },
+    { baslik: 'Para birimi', alan: 'para_birimi' }
   ]);
   if (!c) res.json(ozet);
 });
 
 router.get('/gunluk', (req, res) => {
-  const d = donemOku(req);
+  const d = cariDonemOku(req.query);
   if (d.hata) return res.status(400).json({ error: d.hata });
   const satirlar = gunlukHesapla(subeOku(req), d.bas, d.bit);
   if (!cikti(req, res, `gunluk-kazanc-${d.bas}_${d.bit}`, `Günlük kazanç ${d.bas} – ${d.bit}`, satirlar, GUNLUK_KOLON)) res.json(satirlar);
 });
 
 router.get('/kasa', (req, res) => {
-  const d = donemOku(req);
+  const d = cariDonemOku(req.query);
   if (d.hata) return res.status(400).json({ error: d.hata });
   const satirlar = kasaHesapla(subeOku(req), d.bas, d.bit);
   if (!cikti(req, res, `kasa-raporu-${d.bas}_${d.bit}`, `Kasa raporu ${d.bas} – ${d.bit}`, satirlar, KASA_KOLON)) res.json(satirlar);
 });
 
 router.get('/faturalar', (req, res) => {
-  const d = donemOku(req);
+  const d = cariDonemOku(req.query);
   if (d.hata) return res.status(400).json({ error: d.hata });
   const satirlar = faturalarHesapla(subeOku(req), d.bas, d.bit);
   if (!cikti(req, res, `alis-faturalari-${d.bas}_${d.bit}`, `Alış faturaları ${d.bas} – ${d.bit}`, satirlar, FATURA_KOLON)) res.json(satirlar);
@@ -482,20 +468,183 @@ router.get('/faturalar', (req, res) => {
 
 // Alis iadesi (tedarikciye mal iadesi / iade faturasi): cari borcu azaltir, nakit odeme sayilmaz
 router.post('/alis-iadesi', requireRole('admin', 'eczaci'), (req, res) => {
-  const t = db.prepare('SELECT * FROM tedarikciler WHERE id = ?').get(req.body.tedarikci_id);
+  const b = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {};
+  const tedarikciId = Number(b.tedarikci_id);
+  if (!Number.isSafeInteger(tedarikciId) || tedarikciId <= 0) return res.status(400).json({ error: 'Tedarikçi geçersiz' });
+  const t = db.prepare('SELECT * FROM tedarikciler WHERE id = ?').get(tedarikciId);
   if (!t) return res.status(404).json({ error: 'Tedarikçi bulunamadı' });
-  const tutar = y2(req.body.tutar);
+  const hamTutar = Number(b.tutar);
+  const tutar = Number.isFinite(hamTutar) ? y2(hamTutar) : NaN;
   if (!(tutar > 0) || tutar > 1e9) return res.status(400).json({ error: 'Geçerli bir tutar girin' });
-  const belgeTarihi = req.body.belge_tarihi || yerelBugun();
-  if (!TARIH.test(belgeTarihi)) return res.status(400).json({ error: 'Belge tarihi geçersiz' });
+  const belgeTarihi = b.belge_tarihi || yerelGun();
+  if (typeof belgeTarihi !== 'string' || !TARIH.test(belgeTarihi)) return res.status(400).json({ error: 'Belge tarihi geçersiz' });
   if (require('../donemKilidi').kilitliyseReddet(res, belgeTarihi)) return;
-  const info = db
-    .prepare(
-      `INSERT INTO tedarikci_hareketleri (tedarikci_id, sube_id, tip, tutar, belge_no, belge_tarihi, odeme_sekli, aciklama, kullanici_id)
-       VALUES (?, ?, 'odeme', ?, ?, ?, 'iade', ?, ?)`
-    )
-    .run(t.id, req.user.sube_id, tutar, req.body.belge_no || null, belgeTarihi, req.body.aciklama || 'Alış iadesi', req.user.id);
-  res.status(201).json({ id: info.lastInsertRowid, bakiye: cariBakiye(t.id, req.user.sube_id) });
+  if (b.belge_no !== undefined && b.belge_no !== null && typeof b.belge_no !== 'string') {
+    return res.status(400).json({ error: 'Belge numarası geçersiz' });
+  }
+  if (b.aciklama !== undefined && b.aciklama !== null && typeof b.aciklama !== 'string') {
+    return res.status(400).json({ error: 'Açıklama geçersiz' });
+  }
+  const nedenSonuc = iadeNedeniCoz(b.iade_nedeni);
+  if (nedenSonuc.hata) return res.status(400).json({ error: nedenSonuc.hata });
+  const kdvHaricVar = b.kdv_haric !== undefined && b.kdv_haric !== null && b.kdv_haric !== '';
+  const kdvVar = b.kdv !== undefined && b.kdv !== null && b.kdv !== '';
+  const hamKdvHaric = kdvHaricVar ? Number(b.kdv_haric) : null;
+  const hamKdv = kdvVar ? Number(b.kdv) : null;
+  const kdvHaric = kdvHaricVar ? (Number.isFinite(hamKdvHaric) ? y2(hamKdvHaric) : NaN) : null;
+  const kdv = kdvVar ? (Number.isFinite(hamKdv) ? y2(hamKdv) : NaN) : null;
+  if ((kdvHaric !== null && (!(kdvHaric >= 0) || kdvHaric > 1e9)) || (kdv !== null && (!(kdv >= 0) || kdv > 1e9))) {
+    return res.status(400).json({ error: 'Matrah veya KDV tutarı geçersiz' });
+  }
+  const faturaId = b.fatura_id === undefined || b.fatura_id === null || b.fatura_id === '' ? null : Number(b.fatura_id);
+  if (faturaId !== null && (!Number.isSafeInteger(faturaId) || faturaId <= 0)) {
+    return res.status(400).json({ error: 'Fatura kimliği geçersiz' });
+  }
+  const kaynakSonuc = kaynakFaturaDogrula(req.user.sube_id, faturaId, b.kaynak_fatura_id, 'iade');
+  if (kaynakSonuc.hata) {
+    return res.status(kaynakSonuc.durum || 400).json({ error: kaynakSonuc.hata, ...(kaynakSonuc.kod ? { kod: kaynakSonuc.kod } : {}) });
+  }
+
+  let hareketId;
+  let nihaiKaynakId = kaynakSonuc.kaynak_fatura_id;
+  let nihaiNeden = nedenSonuc.neden;
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    let bagliFatura = null;
+    if (faturaId !== null) {
+      bagliFatura = db.prepare('SELECT * FROM faturalar WHERE id = ? AND sube_id = ?').get(faturaId, req.user.sube_id);
+      if (!bagliFatura) {
+        db.exec('ROLLBACK');
+        return res.status(404).json({ error: 'İade faturası bulunamadı' });
+      }
+      if (bagliFatura.iptal_tarihi) {
+        db.exec('ROLLBACK');
+        return res.status(409).json({ error: 'İptal edilmiş fatura iade hareketine bağlanamaz.', kod: 'fatura_iptal' });
+      }
+      if (belgeTuruOku(bagliFatura) !== 'iade') {
+        db.exec('ROLLBACK');
+        return res.status(409).json({ error: 'Seçilen belge iade faturası değil.', kod: 'iade_faturasi_degil' });
+      }
+      if (bagliFatura.tedarikci_hareket_id && db.prepare('SELECT 1 FROM tedarikci_hareketleri WHERE id = ?').get(bagliFatura.tedarikci_hareket_id)) {
+        db.exec('ROLLBACK');
+        return res.status(409).json({ error: 'Bu iade faturası tedarikçi hesabına zaten işlendi.', kod: 'zaten_islendi', hareket_id: bagliFatura.tedarikci_hareket_id });
+      }
+      nihaiKaynakId = nihaiKaynakId ?? bagliFatura.kaynak_fatura_id ?? null;
+      nihaiNeden = nihaiNeden ?? bagliFatura.iade_nedeni ?? null;
+      const kalemler = db.prepare('SELECT * FROM fatura_kalemleri WHERE fatura_id = ? ORDER BY sira').all(bagliFatura.id);
+      const iadeKontrol = iadeKalemleriniDogrula(req.user.sube_id, bagliFatura.id, 'iade', nihaiKaynakId, kalemler);
+      if (iadeKontrol.hata) {
+        db.exec('ROLLBACK');
+        return res.status(iadeKontrol.durum || 409).json({
+          error: iadeKontrol.hata,
+          ...(iadeKontrol.kod ? { kod: iadeKontrol.kod } : {}),
+          ...(iadeKontrol.detay ? { detay: iadeKontrol.detay } : {})
+        });
+      }
+    }
+    const info = db
+      .prepare(
+        `INSERT INTO tedarikci_hareketleri (
+           tedarikci_id, sube_id, tip, tutar, belge_no, belge_tarihi, odeme_sekli, aciklama,
+           kullanici_id, fatura_id, kaynak_fatura_id, iade_nedeni, kdv_haric, kdv
+         ) VALUES (?, ?, 'odeme', ?, ?, ?, 'iade', ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        t.id, req.user.sube_id, tutar, (b.belge_no ? b.belge_no.trim().slice(0, 60) : null) || bagliFatura?.fatura_no || null, belgeTarihi,
+        (b.aciklama ? b.aciklama.trim().slice(0, 300) : null) || 'Alış iadesi', req.user.id, faturaId, nihaiKaynakId, nihaiNeden,
+        kdvHaric ?? bagliFatura?.kdv_haric ?? null, kdv ?? bagliFatura?.kdv ?? null
+      );
+    hareketId = Number(info.lastInsertRowid);
+    if (bagliFatura) {
+      const onceki = anlikGoruntu(bagliFatura);
+      const art = revizyonArtir(bagliFatura.id, req.user.sube_id, bagliFatura.revizyon);
+      if (art.ok) {
+        db.prepare("UPDATE faturalar SET tedarikci_hareket_id = ?, durum = 'onaylandi', guncelleme = datetime('now') WHERE id = ?").run(hareketId, bagliFatura.id);
+        const sonraki = anlikGoruntu(db.prepare('SELECT * FROM faturalar WHERE id = ? AND sube_id = ?').get(bagliFatura.id, req.user.sube_id));
+        olayKaydet({
+          faturaId: bagliFatura.id, subeId: req.user.sube_id, revizyon: art.revizyon,
+          islemTuru: 'cari_isle', kullanici: req.user, faturaNo: sonraki.fatura_no,
+          gerekce: b.aciklama || 'Alış iadesi', onceki, sonraki
+        });
+      }
+    }
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+  res.status(201).json({
+    id: hareketId,
+    bakiye: cariBakiye(t.id, req.user.sube_id),
+    hareket_turu: 'iade',
+    gercek_odeme: false,
+    fatura_id: faturaId,
+    kaynak_fatura_id: nihaiKaynakId,
+    iade_nedeni: nihaiNeden
+  });
+});
+
+// Cari hareketi ters kayitla duzeltme (donem kilidi, aktif odeme tahsisi ve cift ters islem korumali)
+router.post('/hareket/:id/ters-islem', requireRole('admin', 'eczaci'), (req, res) => {
+  const b = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {};
+  const ger = gerekceOku(b, { zorunlu: true });
+  if (ger.hata) return res.status(400).json({ error: ger.hata });
+  const hareketId = Number(req.params.id);
+  if (!Number.isSafeInteger(hareketId) || hareketId <= 0) return res.status(400).json({ error: 'Hareket kimliği geçersiz' });
+
+  let tersHareketId;
+  let tedarikciId;
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const hareket = db.prepare('SELECT * FROM tedarikci_hareketleri WHERE id = ? AND sube_id = ?').get(hareketId, req.user.sube_id);
+    if (!hareket) {
+      db.exec('ROLLBACK');
+      return res.status(404).json({ error: 'Tedarikçi hareketi bulunamadı' });
+    }
+    tedarikciId = hareket.tedarikci_id;
+    const bagliFatura = db.prepare('SELECT * FROM faturalar WHERE sube_id = ? AND tedarikci_hareket_id = ? LIMIT 1').get(req.user.sube_id, hareket.id);
+    const tersSonuc = cariTersKayitOlustur({
+      hareket,
+      subeId: req.user.sube_id,
+      kullanici: req.user,
+      gerekce: ger.gerekce,
+      faturaId: bagliFatura?.id ?? hareket.fatura_id ?? null,
+      tersAnahtar: bagliFatura ? `ters:fatura:${bagliFatura.id}` : `ters:hareket:${hareket.id}`,
+      kaynakTarihFallback: bagliFatura?.tarih ?? null
+    });
+    if (!tersSonuc.ok) {
+      db.exec('ROLLBACK');
+      return res.status(tersSonuc.durum || 409).json({
+        error: tersSonuc.hata,
+        ...(tersSonuc.kod ? { kod: tersSonuc.kod } : {}),
+        ...(tersSonuc.donem_kilidi ? { donem_kilidi: tersSonuc.donem_kilidi } : {}),
+        ...(tersSonuc.odeme_id ? { odeme_id: tersSonuc.odeme_id } : {}),
+        ...(tersSonuc.ters_hareket_id ? { ters_hareket_id: tersSonuc.ters_hareket_id } : {})
+      });
+    }
+    tersHareketId = tersSonuc.tersHareketId;
+    if (bagliFatura) {
+      const onceki = anlikGoruntu(bagliFatura);
+      const art = revizyonArtir(bagliFatura.id, req.user.sube_id, bagliFatura.revizyon);
+      if (art.ok) {
+        db.prepare('UPDATE faturalar SET ters_islem_hareket_id = ? WHERE id = ? AND sube_id = ?').run(tersHareketId, bagliFatura.id, req.user.sube_id);
+        const sonraki = anlikGoruntu(db.prepare('SELECT * FROM faturalar WHERE id = ? AND sube_id = ?').get(bagliFatura.id, req.user.sube_id));
+        olayKaydet({
+          faturaId: bagliFatura.id, subeId: req.user.sube_id, revizyon: art.revizyon,
+          islemTuru: 'ters_islem', kullanici: req.user, faturaNo: bagliFatura.fatura_no,
+          gerekce: ger.gerekce, onceki, sonraki, tersIslemAnahtari: `cari:${hareket.id}`
+        });
+      }
+    }
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    if (/UNIQUE constraint failed.*(ters_hareket_id|belge_anahtari|ters_islem)/i.test(String(err.message))) {
+      return res.status(409).json({ error: 'Bu hareket için ters kayıt daha önce oluşturuldu; ikinci kez uygulanamaz.', kod: 'ters_islem_zaten_uygulandi' });
+    }
+    throw err;
+  }
+  res.status(201).json({ ok: true, ters_hareket_id: tersHareketId, bakiye: cariBakiye(tedarikciId, req.user.sube_id) });
 });
 
 module.exports = router;

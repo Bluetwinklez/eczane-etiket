@@ -1,0 +1,5 @@
+reportlab>=4.0
+requests>=2.33.0
+openpyxl>=3.1
+# Pillow 13 bilinen tum aciklari kapatir ve Python 3.11+ ister; bu yuzden Python 3.10 desteklenmez
+pillow>=13.0

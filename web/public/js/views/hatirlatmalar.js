@@ -23,7 +23,7 @@
     async render(container) {
       container.innerHTML = `
         <div class="toolbar">
-          <label style="margin:0">Önümüzdeki</label>
+          <label for="hat-gun" style="margin:0">Önümüzdeki</label>
           <select id="hat-gun" style="max-width:140px">
             <option value="3">3 gün</option>
             <option value="7" selected>7 gün</option>

@@ -1,7 +1,7 @@
 const express = require('express');
 const { grupBakiyesi } = require('../musteriGrubu');
 const { createHash } = require('node:crypto');
-const { db } = require('../db');
+const { db, baseDb, dbContext } = require('../db');
 const { requireRole } = require('../auth');
 const { sgkGruplari } = require('../sgkGruplari');
 
@@ -12,13 +12,38 @@ const { sepetHesapla } = require('../kampanyalar');
 const { musteriBakiyesi, cariHareketEkle } = require('../cari');
 const { puanUygula, puanHareketi } = require('../sadakat');
 const { RECETE_TURLERI, KONTROLLU_TURLER } = require('../sabitler');
-const { sqlSaatFarki, yerelSimdi, sqlYerelGun, yerelGun } = require('../zaman');
+const {
+  sqlSaatFarki,
+  yerelSimdi,
+  sqlYerelGun,
+  yerelGun,
+  yerelGunUtcBaslangic,
+  yerelGunUtcAraligi
+} = require('../zaman');
 const { isletmeAyarlari } = require('./ayarlar');
 const { gtinAnahtar, kodlariCoz, seriDurumu, hareketYaz } = require('../its');
+const satisOzeti = require('../satisOzeti');
 
 const ODEME_TIPLERI = ['nakit', 'kredi_karti', 'sgk', 'veresiye', 'karma'];
 
 const router = express.Router();
+
+// Panel ozeti onbellegi: yalnizca golge ozet acikken ve acik islem disinda kullanilir.
+// Her yazida (bu baglanti veya baska baglanti) total_changes / PRAGMA data_version degisir ve aninda dusurulur.
+const panelOnbellekler = new WeakMap();
+const PANEL_ONBELLEK_TTL_MS = 60_000;
+
+function panelOnbellekAlani(baglanti) {
+  if (baglanti.isTransaction) return null;
+  const degisim = baglanti.prepare('SELECT total_changes() AS n').get().n;
+  const disDegisim = baglanti.prepare('PRAGMA data_version').get().data_version;
+  let alan = panelOnbellekler.get(baglanti);
+  if (!alan || alan.degisim !== degisim || alan.disDegisim !== disDegisim) {
+    alan = { degisim, disDegisim, sonuclar: new Map() };
+    panelOnbellekler.set(baglanti, alan);
+  }
+  return alan;
+}
 
 function resolveSubeId(req, queryValue) {
   if (req.user.rol === 'admin' && queryValue) {
@@ -60,6 +85,11 @@ function sepetiHazirla(kalemler, subeId) {
   for (const [ilacId, adet] of birlesik) {
     const ilac = db.prepare('SELECT * FROM ilaclar WHERE id = ?').get(ilacId);
     if (!ilac) return { kod: 404, hata: `İlaç bulunamadı: ${ilacId}` };
+
+    const satisFiyati = Number(ilac.satis_fiyati);
+    if (!Number.isFinite(satisFiyati) || satisFiyati <= 0) {
+      return { kod: 400, hata: `Satış fiyatı tanımlı değil: ${ilac.ad}. Önce ürün kartından fiyat girin.` };
+    }
 
     const stokRow = db.prepare('SELECT stok FROM ilac_stok WHERE ilac_id = ? AND sube_id = ?').get(ilacId, subeId);
     const mevcutStok = stokRow ? stokRow.stok : 0;
@@ -366,7 +396,9 @@ router.post('/', (req, res) => {
       `INSERT INTO satis_kalemleri (satis_id, ilac_id, ilac_adi, adet, birim_fiyat, alis_fiyati, ara_toplam, kalem_indirimi, kampanya_id, kampanya_adi, kamu_fiyati)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT kamu_fiyati FROM ilac_bilgi WHERE ilac_id = ?))`
     );
-    const updateStok = db.prepare('UPDATE ilac_stok SET stok = ? WHERE ilac_id = ? AND sube_id = ?');
+    // Stok, okunan degere gore degil yerinde azaltilir: sepet denetlendikten sonra yazma kilidini bekleyen
+    // satisin arasinda baska bir baglanti (aktarim iscisi, diger kasa) stogu degistirdiyse onun yazdigi kaybolmasin.
+    const updateStok = db.prepare('UPDATE ilac_stok SET stok = stok - ? WHERE ilac_id = ? AND sube_id = ? AND stok >= ?');
     const insertHareket = db.prepare(
       `INSERT INTO stok_hareketleri (ilac_id, sube_id, tip, adet, aciklama) VALUES (?, ?, 'cikis', ?, ?)`
     );
@@ -389,13 +421,16 @@ router.post('/', (req, res) => {
 
     hesap.kalemler.forEach((k, idx) => {
       const { ilac, adet } = k;
-      const { mevcutStok } = hazirlanmis[idx];
       const kalemInfo = insertKalem.run(
         satisId, ilac.id, ilac.ad, adet, ilac.satis_fiyati, ilac.alis_fiyati, k.net, k.kalem_indirimi, k.kampanya_id, k.kampanya_adi, ilac.id
       );
       if (kullanimlar.has(ilac.id)) kullanimYaz.run(kullanimlar.get(ilac.id), kalemInfo.lastInsertRowid);
       if (oneriIdleri.has(ilac.id)) oneriYaz.run(kalemInfo.lastInsertRowid);
-      updateStok.run(mevcutStok - adet, ilac.id, subeId);
+      if (!updateStok.run(adet, ilac.id, subeId, adet).changes) {
+        const kalan = db.prepare('SELECT stok FROM ilac_stok WHERE ilac_id = ? AND sube_id = ?').get(ilac.id, subeId)?.stok ?? 0;
+        throw Object.assign(new Error(`Yetersiz stok: ${ilac.ad} (mevcut: ${kalan})`), { status: 409 });
+      }
+      hazirlanmis[idx].mevcutStok = db.prepare('SELECT stok FROM ilac_stok WHERE ilac_id = ? AND sube_id = ?').get(ilac.id, subeId).stok + adet;
       // FEFO: SKT'si en yakin partiden dus, iade icin dagilimi sakla
       for (const d of partiCikis(ilac.id, subeId, adet, null, { enErkenSkt: yerelGun() })) {
         insertKalemParti.run(kalemInfo.lastInsertRowid, d.parti_id, d.adet);
@@ -444,7 +479,11 @@ router.post('/', (req, res) => {
 
     const satis = db.prepare('SELECT * FROM satislar WHERE id = ?').get(satisId);
     const items = db.prepare('SELECT * FROM satis_kalemleri WHERE satis_id = ?').all(satisId);
-    if (req.user.rol === 'kasiyer') for (const k of items) delete k.alis_fiyati;
+    if (req.user.rol === 'kasiyer') {
+      for (const k of items) delete k.alis_fiyati;
+      // Karttaki TC satisa otomatik yazilir; kasiyer listede ve satis ekraninda goremedigi TC'yi yanittan da almaz
+      delete satis.hasta_tc;
+    }
     const dusukStokUyarisi = hazirlanmis
       .filter((k) => k.mevcutStok - k.adet <= k.ilac.kritik_stok)
       .map((k) => ({ ilac_id: k.ilac.id, ad: k.ilac.ad, kalan_stok: k.mevcutStok - k.adet }));
@@ -519,39 +558,103 @@ router.get('/sgk-gruplari', requireRole('admin', 'eczaci'), (req, res) => {
 router.get('/panel-ozet', (req, res) => {
   const fark = sqlSaatFarki();
   const subeId = req.user.sube_id;
-  const yerelGun = (gunOnce) => {
-    const d = yerelSimdi();
-    d.setUTCDate(d.getUTCDate() - gunOnce);
+  const simdi = yerelSimdi();
+  const gunOnce = (n) => {
+    const d = new Date(simdi.getTime());
+    d.setUTCDate(d.getUTCDate() - n);
     return d.toISOString().slice(0, 10);
   };
+  const bugun = gunOnce(0);
+  const iadeGoster = req.user.rol === 'admin' || req.user.rol === 'eczaci';
+  const tahsilatGoster = req.user.rol !== 'kasiyer' || !isletmeAyarlari().kor_kapanis;
+  const baglanti = dbContext.getStore() || baseDb;
+  const onbellekKullan = satisOzeti.bayrakAcik();
+  const alan = onbellekKullan ? panelOnbellekAlani(baglanti) : null;
+  const onbellekAnahtar = alan ? `${subeId}|${bugun}|${fark}|${tahsilatGoster}|${iadeGoster}` : null;
+  if (alan) {
+    const t = performance.now();
+    for (const [k, v] of alan.sonuclar) {
+      if (v.bitis <= t) alan.sonuclar.delete(k);
+    }
+    const kayit = alan.sonuclar.get(onbellekAnahtar);
+    if (kayit) return res.json(kayit.sonuc);
+  }
 
-  const gunlukSatirlar = db
-    .prepare(
-      `SELECT date(tarih, ?) AS gun, SUM(toplam_tutar) AS toplam, COUNT(*) AS adet
-       FROM satislar WHERE sube_id = ? AND date(tarih, ?) >= ? GROUP BY gun`
-    )
-    .all(fark, subeId, fark, yerelGun(13));
-  const gunHaritasi = Object.fromEntries(gunlukSatirlar.map((r) => [r.gun, r]));
+  // Gölge özet (server/satisOzeti.js) okunabilirse gün/ay/kategori/ürün toplamları oradan gelir.
+  // Bayrak kapalıysa ya da özet hazır değilse aynı sonuçlar ham defterden hesaplanır.
+  const golge = satisOzeti.okunabilir(db, subeId);
+  const ayBasi = (i) => new Date(Date.UTC(simdi.getUTCFullYear(), simdi.getUTCMonth() - i, 1)).toISOString().slice(0, 10);
+
+  let gunHaritasi;
+  let golgeAylar = null;
+  if (golge) {
+    // 14 gunluk ve 12 aylik veriyi tek satis_ozet_gun okumasinda topla (en cok ~366 satir).
+    const gun13 = gunOnce(13);
+    const ilkAy = ayBasi(11);
+    const sonAySinir = ayBasi(-1);
+    const baslangicGun = ilkAy < gun13 ? ilkAy : gun13;
+    const tumGunler = db
+      .prepare(
+        `SELECT gun, toplam_tutar AS toplam, satis_adedi AS adet
+         FROM satis_ozet_gun WHERE sube_id = ? AND gun >= ? AND gun < ? AND satis_adedi <> 0`
+      )
+      .all(subeId, baslangicGun, sonAySinir);
+    gunHaritasi = {};
+    golgeAylar = {};
+    for (const r of tumGunler) {
+      if (r.gun >= gun13) gunHaritasi[r.gun] = r;
+      if (r.gun >= ilkAy) {
+        const ay = r.gun.slice(0, 7);
+        const mevcut = golgeAylar[ay];
+        if (mevcut) {
+          mevcut.toplam += r.toplam;
+          mevcut.adet += r.adet;
+        } else {
+          golgeAylar[ay] = { toplam: r.toplam, adet: r.adet };
+        }
+      }
+    }
+  } else {
+    const gunlukSatirlar = db
+      .prepare(
+        `SELECT date(tarih, ?) AS gun, SUM(toplam_tutar) AS toplam, COUNT(*) AS adet
+         FROM satislar WHERE sube_id = ? AND tarih >= ? GROUP BY gun`
+      )
+      .all(fark, subeId, yerelGunUtcBaslangic(gunOnce(13)));
+    gunHaritasi = Object.fromEntries(gunlukSatirlar.map((r) => [r.gun, r]));
+  }
   const gunluk = [];
   for (let i = 13; i >= 0; i--) {
-    const gun = yerelGun(i);
+    const gun = gunOnce(i);
     const r = gunHaritasi[gun];
     gunluk.push({ gun, toplam: r ? Math.round(r.toplam * 100) / 100 : 0, adet: r ? r.adet : 0 });
   }
 
   // Kategori karsilastirmasi: son 30 gun / onceki 30 gun (yarim ay ile tam ayi kiyaslamamak icin)
-  const kategoriSatirlari = db
-    .prepare(
-      `SELECT COALESCE(NULLIF(TRIM(i.kategori), ''), 'Diğer') AS kategori,
-              SUM(CASE WHEN date(sa.tarih, ?) >= ? THEN sk.ara_toplam ELSE 0 END) AS son_30,
-              SUM(CASE WHEN date(sa.tarih, ?) < ? THEN sk.ara_toplam ELSE 0 END) AS onceki_30
-       FROM satis_kalemleri sk
-       JOIN satislar sa ON sa.id = sk.satis_id
-       JOIN ilaclar i ON i.id = sk.ilac_id
-       WHERE sa.sube_id = ? AND date(sa.tarih, ?) >= ?
-       GROUP BY 1 ORDER BY son_30 DESC, onceki_30 DESC`
-    )
-    .all(fark, yerelGun(29), fark, yerelGun(29), subeId, fark, yerelGun(59));
+  // Eşit toplamlarda sıra kategori adıyla sabitlenir (iki yol aynı sırayı verir).
+  const kategoriSatirlari = golge
+    ? db
+      .prepare(
+        `SELECT kategori,
+                SUM(CASE WHEN gun >= ? THEN ciro ELSE 0 END) AS son_30,
+                SUM(CASE WHEN gun < ? THEN ciro ELSE 0 END) AS onceki_30
+         FROM satis_ozet_kategori
+         WHERE sube_id = ? AND gun >= ? AND kalem_sayisi <> 0
+         GROUP BY 1 ORDER BY son_30 DESC, onceki_30 DESC, 1`
+      )
+      .all(gunOnce(29), gunOnce(29), subeId, gunOnce(59))
+    : db
+      .prepare(
+        `SELECT COALESCE(NULLIF(TRIM(i.kategori), ''), 'Diğer') AS kategori,
+                SUM(CASE WHEN sa.tarih >= ? THEN sk.ara_toplam ELSE 0 END) AS son_30,
+                SUM(CASE WHEN sa.tarih < ? THEN sk.ara_toplam ELSE 0 END) AS onceki_30
+         FROM satis_kalemleri sk
+         JOIN satislar sa ON sa.id = sk.satis_id
+         JOIN ilaclar i ON i.id = sk.ilac_id
+         WHERE sa.sube_id = ? AND sa.tarih >= ?
+         GROUP BY 1 ORDER BY son_30 DESC, onceki_30 DESC, 1`
+      )
+      .all(yerelGunUtcBaslangic(gunOnce(29)), yerelGunUtcBaslangic(gunOnce(29)), subeId, yerelGunUtcBaslangic(gunOnce(59)));
   // Radar okunakli kalsin diye en fazla 6 eksen: ilk 5 kategori + "Diğer"
   let kategoriler = kategoriSatirlari;
   if (kategoriSatirlari.length > 6) {
@@ -577,51 +680,122 @@ router.get('/panel-ozet', (req, res) => {
        WHERE sa.sube_id = ? ORDER BY sa.tarih DESC, sa.id DESC LIMIT 6`
     )
     .all(subeId);
+  const sonIadeler = iadeGoster ? db.prepare(
+    `SELECT i.id, i.satis_id, i.tarih, i.odeme_tipi, i.toplam_tutar, u.ad_soyad AS kullanici_adi
+     FROM iadeler i LEFT JOIN kullanicilar u ON u.id = i.kullanici_id
+     WHERE i.sube_id = ? ORDER BY i.tarih DESC, i.id DESC LIMIT 6`
+  ).all(subeId) : [];
 
   // Gosterge paneli: bugunun saatlik cirosu (yerel saat), son 12 ay ve son 7 gunun en cok satani
+  const { bas: bugunBas, bit: bugunBit } = yerelGunUtcAraligi(gunOnce(0));
   const saatHaritasi = Object.fromEntries(
     db
       .prepare(
         `SELECT CAST(strftime('%H', tarih, ?) AS INTEGER) AS saat, SUM(toplam_tutar) AS toplam, COUNT(*) AS adet
-         FROM satislar WHERE sube_id = ? AND date(tarih, ?) = ? GROUP BY saat`
+         FROM satislar WHERE sube_id = ? AND tarih >= ? AND tarih < ? GROUP BY saat`
       )
-      .all(fark, subeId, fark, yerelGun(0))
+      .all(fark, subeId, bugunBas, bugunBit)
       .map((r) => [r.saat, r])
   );
-  const saatlik = [];
-  for (let saat = 8; saat <= 22; saat++) {
+  const saatlikTam = [];
+  for (let saat = 0; saat < 24; saat++) {
     const r = saatHaritasi[saat];
-    saatlik.push({ saat, toplam: r ? Math.round(r.toplam * 100) / 100 : 0, adet: r ? r.adet : 0 });
+    saatlikTam.push({ saat, toplam: r ? Math.round(r.toplam * 100) / 100 : 0, adet: r ? r.adet : 0 });
+  }
+  const { adet: bugunRecete } = db.prepare(
+    `SELECT COUNT(DISTINCT NULLIF(TRIM(recete_no), '')) AS adet
+     FROM satislar WHERE sube_id = ? AND tarih >= ? AND tarih < ?`
+  ).get(subeId, bugunBas, bugunBit);
+
+  // Satış cirosunun ödeme dağılımı. Karma ödemeler kendi kayıtlı nakit/kart parçalarına ayrılır.
+  let tahsilat = null;
+  if (tahsilatGoster) {
+    const satirlar = db.prepare(
+      `SELECT sa.odeme_tipi,
+              SUM(sa.toplam_tutar - COALESCE(sa.hediye_ceki_tutari, 0) - COALESCE(sa.sigorta_tutari, 0)) AS toplam,
+              SUM(sa.hediye_ceki_tutari) AS hediye_ceki, SUM(sa.sigorta_tutari) AS ozel_sigorta
+       FROM satislar sa WHERE sa.sube_id = ? AND sa.tarih >= ? AND sa.tarih < ? GROUP BY sa.odeme_tipi`
+    ).all(subeId, bugunBas, bugunBit);
+    tahsilat = { nakit: 0, kredi_karti: 0, sgk: 0, veresiye: 0, karma: 0, hediye_ceki: 0, ozel_sigorta: 0 };
+    for (const satir of satirlar) {
+      if (ODEME_TIPLERI.includes(satir.odeme_tipi)) tahsilat[satir.odeme_tipi] = satir.toplam;
+      tahsilat.hediye_ceki += satir.hediye_ceki || 0;
+      tahsilat.ozel_sigorta += satir.ozel_sigorta || 0;
+    }
+    if (satirlar.some((satir) => satir.odeme_tipi === 'karma')) {
+      const parcalar = db.prepare(
+        `SELECT so.odeme_tipi, SUM(so.tutar) AS tutar FROM satislar sa
+         CROSS JOIN satis_odemeleri so ON so.satis_id = sa.id
+         WHERE sa.sube_id = ? AND sa.tarih >= ? AND sa.tarih < ? AND sa.odeme_tipi = 'karma'
+         GROUP BY so.odeme_tipi`
+      ).all(subeId, bugunBas, bugunBit);
+      for (const parca of parcalar) {
+        if (!['nakit', 'kredi_karti'].includes(parca.odeme_tipi)) continue;
+        tahsilat[parca.odeme_tipi] += parca.tutar;
+        tahsilat.karma -= parca.tutar;
+      }
+    }
+    for (const tip of Object.keys(tahsilat)) tahsilat[tip] = Math.round(tahsilat[tip] * 100) / 100;
   }
 
-  const simdi = yerelSimdi();
-  const ayBaslangic = new Date(Date.UTC(simdi.getUTCFullYear(), simdi.getUTCMonth() - 11, 1)).toISOString().slice(0, 10);
-  const ayHaritasi = Object.fromEntries(
-    db
-      .prepare(
-        `SELECT strftime('%Y-%m', tarih, ?) AS ay, SUM(toplam_tutar) AS toplam, COUNT(*) AS adet
-         FROM satislar WHERE sube_id = ? AND date(tarih, ?) >= ? GROUP BY ay`
-      )
-      .all(fark, subeId, fark, ayBaslangic)
-      .map((r) => [r.ay, r])
-  );
+  const aySorgu = golge
+    ? null
+    : db.prepare(
+      'SELECT COALESCE(SUM(toplam_tutar), 0) AS toplam, COUNT(*) AS adet FROM satislar WHERE sube_id = ? AND tarih >= ? AND tarih < ?'
+    );
   const aylik = [];
   for (let i = 11; i >= 0; i--) {
-    const ay = new Date(Date.UTC(simdi.getUTCFullYear(), simdi.getUTCMonth() - i, 1)).toISOString().slice(0, 7);
-    const r = ayHaritasi[ay];
-    aylik.push({ ay, toplam: r ? Math.round(r.toplam * 100) / 100 : 0, adet: r ? r.adet : 0 });
+    const basGun = ayBasi(i);
+    const r = golge
+      ? golgeAylar[basGun.slice(0, 7)] || { toplam: 0, adet: 0 }
+      : aySorgu.get(subeId, yerelGunUtcBaslangic(basGun), yerelGunUtcBaslangic(ayBasi(i - 1)));
+    aylik.push({ ay: basGun.slice(0, 7), toplam: Math.round(r.toplam * 100) / 100, adet: r.adet });
   }
 
-  const yildiz =
-    db
+  const yildizBas = yerelGunUtcBaslangic(gunOnce(6));
+  let yildiz;
+  if (golge) {
+    const enCok = db
       .prepare(
-        `SELECT sk.ilac_id, MAX(sk.ilac_adi) AS ad, i.kategori, SUM(sk.adet) AS adet, ROUND(SUM(sk.ara_toplam), 2) AS ciro
-         FROM satis_kalemleri sk JOIN satislar sa ON sa.id = sk.satis_id LEFT JOIN ilaclar i ON i.id = sk.ilac_id
-         WHERE sa.sube_id = ? AND date(sa.tarih, ?) >= ? GROUP BY sk.ilac_id ORDER BY adet DESC, ciro DESC LIMIT 1`
+        `SELECT ilac_id, SUM(adet) AS adet, ROUND(SUM(ciro), 2) AS ciro FROM satis_ozet_urun
+         WHERE sube_id = ? AND gun >= ? AND kalem_sayisi <> 0 GROUP BY ilac_id ORDER BY adet DESC, ciro DESC, ilac_id LIMIT 1`
       )
-      .get(subeId, fark, yerelGun(6)) || null;
+      .get(subeId, gunOnce(6));
+    // Ürün adı satıştaki ad olarak kalır (MAX, ham sorguyla aynı); yalnızca son 7 günün satışları taranır.
+    yildiz = enCok
+      ? {
+        ilac_id: enCok.ilac_id,
+        ad: db
+          .prepare(
+            `SELECT MAX(sk.ilac_adi) AS ad FROM satislar sa CROSS JOIN satis_kalemleri sk
+             WHERE sa.sube_id = ? AND sa.tarih >= ? AND sk.satis_id = sa.id AND sk.ilac_id = ?`
+          )
+          .get(subeId, yildizBas, enCok.ilac_id).ad,
+        kategori: db.prepare('SELECT kategori FROM ilaclar WHERE id = ?').get(enCok.ilac_id)?.kategori ?? null,
+        adet: enCok.adet,
+        ciro: enCok.ciro
+      }
+      : null;
+  } else {
+    yildiz =
+      db
+        .prepare(
+          `SELECT sk.ilac_id, MAX(sk.ilac_adi) AS ad, i.kategori, SUM(sk.adet) AS adet, ROUND(SUM(sk.ara_toplam), 2) AS ciro
+           FROM satis_kalemleri sk JOIN satislar sa ON sa.id = sk.satis_id LEFT JOIN ilaclar i ON i.id = sk.ilac_id
+           WHERE sa.sube_id = ? AND sa.tarih >= ? GROUP BY sk.ilac_id ORDER BY adet DESC, ciro DESC, sk.ilac_id LIMIT 1`
+        )
+        .get(subeId, yildizBas) || null;
+  }
 
-  res.json({ gunluk, kategoriler, son_satislar: sonSatislar, saatlik, aylik, yildiz });
+  const sonuc = {
+    gunluk, kategoriler, son_satislar: sonSatislar, saatlik: saatlikTam.slice(8, 23), aylik, yildiz,
+    saatlik_tam: saatlikTam, bugun_recete: bugunRecete, tahsilat, son_iadeler: sonIadeler
+  };
+  if (alan && golge) {
+    if (alan.sonuclar.size >= 8) alan.sonuclar.delete(alan.sonuclar.keys().next().value);
+    alan.sonuclar.set(onbellekAnahtar, { sonuc, bitis: performance.now() + PANEL_ONBELLEK_TTL_MS });
+  }
+  res.json(sonuc);
 });
 
 // Kutuya yapistirilacak kullanim etiketleri icin satis bilgisi (eczane, hasta, kalem kullanimlari)

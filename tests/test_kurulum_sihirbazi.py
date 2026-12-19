@@ -3,6 +3,8 @@
 import re
 from pathlib import Path
 
+import pytest
+
 KOK = Path(__file__).resolve().parents[1]
 SIHIRBAZ = KOK / "kurulum" / "sihirbaz"
 ISS = SIHIRBAZ / "eczam.iss"
@@ -136,6 +138,25 @@ def test_sunucu_betigi_gomulen_node_u_kullanir():
         assert ham.count(b"\n") == ham.count(b"\r\n"), ad
 
 
+def _uses_sabitleme_kuralina_uyar(basvuru: str) -> bool:
+    return basvuru.startswith("./") or bool(re.search(r"@[0-9a-f]{40}$", basvuru))
+
+
+@pytest.mark.parametrize(
+    ("basvuru", "beklenen"),
+    [
+        ("./.github/workflows/web-test.yml", True),
+        ("./.github/actions/deneme", True),
+        ("actions/checkout@" + "a" * 40, True),
+        ("actions/checkout@v7", False),
+        ("actions/checkout@" + "a" * 39, False),
+        ("ornek/depo/.github/workflows/web-test.yml@main", False),
+    ],
+)
+def test_uses_sabitleme_kurali(basvuru, beklenen):
+    assert _uses_sabitleme_kuralina_uyar(basvuru) is beklenen
+
+
 def test_is_akisi_kurulumu_gercekten_dener_ve_izinleri_dardir():
     akis = AKIS.read_text(encoding="utf-8")
     assert "./kurulum/sihirbaz/paket-hazirla.ps1" in akis
@@ -144,7 +165,7 @@ def test_is_akisi_kurulumu_gercekten_dener_ve_izinleri_dardir():
     assert re.search(r"(?m)^permissions:\n  contents: read$", akis)
     assert "persist-credentials: false" in akis
     for satir in re.findall(r"uses: (\S+)", akis):
-        assert re.search(r"@[0-9a-f]{40}$", satir), f"eylem sürümü sabitlenmeli: {satir}"
+        assert _uses_sabitleme_kuralina_uyar(satir), f"eylem sürümü sabitlenmeli: {satir}"
     deneme = _oku(DENEME)
     for adim in ("Sessiz kurulum", "Üzerine kurulum", "Kaldırma", "veri taşıma"):
         assert adim in deneme, adim

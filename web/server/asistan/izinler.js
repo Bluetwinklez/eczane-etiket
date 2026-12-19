@@ -3,7 +3,8 @@ const { isDeepStrictEqual } = require('node:util');
 const { db, ayarOku, ayarYaz } = require('../db');
 
 const ROLLER = ['admin', 'eczaci', 'kasiyer'];
-const TURLER = ['gezinme', 'okuma', 'yazma'];
+// 'finans': fatura ve alış finansı soruları (Fatura paketi 28). Okuma kapalıysa finans da kapalı sayılır.
+const TURLER = ['gezinme', 'okuma', 'yazma', 'finans'];
 const anahtar = (subeId) => `asistan_izinleri:${subeId}`;
 
 function kapaliKategoriler(deger) {

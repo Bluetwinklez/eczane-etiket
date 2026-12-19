@@ -17,7 +17,18 @@ function sifreDegisimiGoster(mevcutSifre) {
   document.getElementById(mevcutSifre ? 'yeni_sifre' : 'mevcut_sifre').focus();
 }
 
-const hedef = new URLSearchParams(location.search).get('mobil') === '1' ? 'mobil/' : 'index.html';
+const adresSorgusu = new URLSearchParams(location.search);
+// Oturum kapandığı için gelindiyse (başka sekmede çıkış, süre doldu) girişten sonra kalınan sayfaya dönülür
+function donusAdresi() {
+  try {
+    const hash = sessionStorage.getItem('eczam:donus') || '';
+    return /^#[a-z0-9-]+$/.test(hash) ? hash : '';
+  } catch {
+    return '';
+  }
+}
+const hedef = adresSorgusu.get('mobil') === '1' ? 'mobil/' : 'index.html' + donusAdresi();
+if (adresSorgusu.get('oturum') === 'kapandi') hataGoster('Oturumunuz kapandı. Devam etmek için yeniden giriş yapın.');
 const ikiAdimFormu = document.getElementById('iki-adim-form');
 
 async function girisiTamamla(user, sifre) {
@@ -25,6 +36,7 @@ async function girisiTamamla(user, sifre) {
   // Bayrak yalnizca basarili giristen sonra silinir; giris sayfasini acmak kilidi atlatmaz.
   try {
     sessionStorage.removeItem('eczanem-kilitli');
+    sessionStorage.removeItem('eczam:donus');
   } catch { /* Depolama erisimi yoksa akis devam eder. */ }
   if (user.sifre_degistirilmeli) return sifreDegisimiGoster(sifre);
   if (!user.iki_adim_kurulum_gerekli) {
@@ -85,8 +97,8 @@ fetch('api/health', { cache: 'no-store' })
 
 (async function init() {
   try {
-    const { user } = await Api.get('/api/auth/me');
-    await girisiTamamla(user);
+    const durum = await Api.get('/api/auth/me?yoklama=1');
+    if (durum?.user) await girisiTamamla(durum.user);
   } catch {
     // Oturum yok, giriş formunda kal.
   }

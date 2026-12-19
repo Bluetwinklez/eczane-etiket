@@ -5,7 +5,7 @@
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; min-height: 100%; }
-body { background: #f9b572; color: #111; font-family: 'Manrope', system-ui, -apple-system, sans-serif; -webkit-font-smoothing: antialiased; }
+body { background: #eef3f8; color: #142132; font-family: 'Manrope', system-ui, -apple-system, sans-serif; -webkit-font-smoothing: antialiased; }
 .kutu { max-width: 460px; margin: 0 auto; min-height: 100vh; padding: calc(28px + env(safe-area-inset-top)) 22px calc(28px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; justify-content: center; gap: 12px; }
 .logo { width: 96px; height: 96px; border-radius: 28px; border: 2.5px solid #111; box-shadow: 4px 4px 0 #111; background: #fff; display: flex; align-items: center; justify-content: center; }
 .logo img { width: 72px; }
@@ -14,11 +14,17 @@ h1 { font-family: 'Bricolage Grotesque', 'Manrope', sans-serif; font-size: 40px;
 label { display: block; font-weight: 700; margin: 0 0 6px 6px; }
 input { width: 100%; border: 2.5px solid #111; border-radius: 999px; padding: 15px 20px; font-size: 16px; font-family: inherit; background: #fff; box-shadow: 2px 2px 0 #111; outline: none; color: #111; }
 input:focus { box-shadow: 4px 4px 0 #111; }
-button { width: 100%; margin-top: 16px; border: 2.5px solid #111; border-radius: 999px; background: #111; color: #fff; padding: 16px; font-size: 17px; font-weight: 800; font-family: inherit; cursor: pointer; }
+button { width: 100%; min-height: 44px; margin-top: 16px; border: 2px solid #142132; border-radius: 18px; background: #142132; color: #fff; padding: 12px 16px; font-size: 1rem; font-weight: 800; font-family: inherit; cursor: pointer; overflow-wrap: anywhere; }
 button:active { transform: translateY(2px); }
 button:disabled { opacity: .6; }
 button.ikincil { background: #fff; color: #111; box-shadow: 2px 2px 0 #111; }
-.hata { background: #f07560; border: 2.5px solid #111; border-radius: 18px; padding: 10px 14px; font-weight: 700; }
+.hata { background: #ffe8ee; color: #7b1734; border: 2px solid currentColor; border-radius: 18px; padding: 12px 14px; font-weight: 700; max-width: 100%; overflow-wrap: anywhere; word-break: break-word; }
+.hata-baslik { margin: 0; font-size: 16px; font-weight: 800; line-height: 1.35; }
+.hata-ozet { margin: 6px 0 0; font-size: 13px; font-weight: 600; line-height: 1.45; }
+.hata-nedenler { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.hata-neden { background: #fff7f9; color: #5f1027; border: 1.5px solid rgba(123, 23, 52, .28); border-radius: 12px; padding: 9px 11px; min-width: 0; max-width: 100%; }
+.hata-neden-baslik { display: block; font-size: 14px; font-weight: 800; line-height: 1.35; }
+.hata-neden-adim { margin: 4px 0 0; font-size: 13px; font-weight: 600; line-height: 1.45; color: #241920; }
 .ipucu { font-size: 13px; font-weight: 600; opacity: .8; line-height: 1.45; margin: 6px 4px 0; }
 .baglanti { text-align: center; font-weight: 700; margin-top: 8px; color: #111; }
 [hidden] { display: none !important; }
@@ -31,4 +37,17 @@ button.ikincil { background: #fff; color: #111; box-shadow: 2px 2px 0 #111; }
 .ilerleme div { height: 100%; width: 0; background: #111; transition: width .3s; }
 .liste { display: flex; flex-direction: column; gap: 4px; }
 .liste button { margin-top: 8px; text-align: left; }
-.metin-dugme { background: transparent; color: #111; border: none; box-shadow: none; text-decoration: underline; font-weight: 700; margin-top: 4px; padding: 10px; }
+#qr-kamera { min-width: 0; }
+#qr-kamera video { display: block; width: 100%; max-height: 50vh; background: #142132; border-radius: 18px; object-fit: contain; }
+#qr-kamera label { margin-top: 10px; }
+#qr-fotograf { min-width: 0; max-width: 100%; border-radius: 18px; }
+.metin-dugme { background: transparent; color: inherit; border: none; box-shadow: none; text-decoration: underline; font-weight: 700; margin-top: 4px; padding: 10px; }
+@media (prefers-color-scheme: dark) {
+  body { color-scheme: dark; background: #0c1622; color: #e8f0f8; }
+  .arama { color: #142132; }
+  .baglanti { color: inherit; }
+  .hata { background: #381b29; color: #ffd4e0; }
+  .hata-neden { background: #261420; color: #ffe6ed; border-color: rgba(255, 212, 224, .32); }
+  .hata-neden-adim { color: #f5dce4; }
+  button:not(.metin-dugme) { border-color: #b9c5d0; }
+}

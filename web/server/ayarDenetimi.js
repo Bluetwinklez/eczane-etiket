@@ -31,6 +31,10 @@ const AYARLAR = {
   ECZANEM_GIZLILIK_EPOSTA: { denet: (v) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v), beklenen: 'e-posta adresi', ornek: true },
   ECZAM_BELGE_DIZINI: { denet: herhangi, ornek: true },
   ECZAM_FATURA_KLASORU: { denet: herhangi, ornek: true },
+  ECZAM_FATURA_OZGUN_DIZINI: { denet: herhangi },
+  ECZAM_FATURA_KUYRUK_DIZINI: { denet: herhangi },
+  ECZAM_FATURA_KUYRUK_ESZAMANLI: { denet: tamSayi(1, 4), beklenen: '1-4 arası tam sayı' },
+  ECZAM_FATURA_KUYRUK_KOTA_MB: { denet: tamSayi(10, 100000), beklenen: '10-100000 arası tam sayı' },
   ECZAM_GORSEL_KLASORU: { denet: herhangi, ornek: true },
   ECZAM_TARAMA_KOKLERI: { denet: herhangi, ornek: true },
   MEDULA_KULLANICI: { denet: herhangi, ornek: true },
@@ -64,9 +68,19 @@ const AYARLAR = {
   ECZAM_APNS_SANDBOX: { denet: acKapa, beklenen: '0 ya da 1' },
   ECZAM_BULUT: { denet: acKapa, beklenen: '0 ya da 1' },
   ECZAM_DEMO: { denet: acKapa, beklenen: '0 ya da 1' },
+  // 0: panel özeti gölge satış özeti yerine ham defterden hesaplanır (server/satisOzeti.js)
+  ECZAM_SATIS_OZETI: { denet: acKapa, beklenen: '0 ya da 1' },
+  // 0: veritabanı bakımı (WAL denetimi, optimize, gece boş alan bakımı) zamanlanmaz (server/db.js)
+  ECZAM_VT_BAKIMI: { denet: acKapa, beklenen: '0 ya da 1' },
+  ECZANEM_RAF_ETIKETI: { denet: acKapa, beklenen: '0 ya da 1' },
+  ECZANEM_RAF_STOK_KARSILASTIRMA: { denet: acKapa, beklenen: '0 ya da 1' },
+  ECZANEM_RAF_YANLIS_RAF_UYARISI: { denet: acKapa, beklenen: '0 ya da 1' },
+  ECZANEM_SKT_FARK_ANALIZI: { denet: acKapa, beklenen: '0 ya da 1' },
   ECZAM_DEMO_KULLANICI: { denet: herhangi },
   ECZAM_DEMO_SIFRE: { denet: herhangi, gizli: true },
   ECZAM_ADMIN_SIFRE: { denet: herhangi, gizli: true },
+  // Ağır okuma işçisi: is (iş başına), 1 ya da 2 kalıcı işçi
+  ECZAM_AGIR_ISCI_KIP: { denet: (v) => ['is', '1', '2'].includes(v), beklenen: 'is, 1 ya da 2' },
   // Kod disinda (test, kurulum betigi, barindirma) kullanilanlar
   ECZAM_CHROMIUM_PATH: { denet: herhangi },
   ECZAM_CHROMIUM: { denet: herhangi },

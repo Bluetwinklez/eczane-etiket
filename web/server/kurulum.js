@@ -8,6 +8,8 @@ const bulut = require('./bulutYedek');
 const { asistanEtkinMi } = require('./asistan');
 
 const SAAT = 3600 * 1000;
+const YEDEK_DOGRULAMA_TTL_MS = 30_000;
+let yedekDogrulama;
 const VARSAYILAN_SIFRELER = { admin: 'admin123', eczaci: 'eczaci123', kasiyer: 'kasiyer123' };
 
 function sayi(sql, ...p) {
@@ -18,7 +20,24 @@ function sayi(sql, ...p) {
   }
 }
 
-// Son otomatik yedek dosyasini acip butunlugunu dogrular
+function yedekButunlugu(yol) {
+  const stat = yol && fs.statSync(yol, { bigint: true, throwIfNoEntry: false });
+  const kimlik = stat && [yol, stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].join('|');
+  const sifre = process.env.ECZAM_YEDEK_SIFRESI || '';
+  if (kimlik && yedekDogrulama?.kimlik === kimlik && yedekDogrulama.sifre === sifre &&
+      yedekDogrulama.bitis > performance.now()) return yedekDogrulama.sonuc;
+
+  yedekDogrulama = undefined;
+  const { tablolar } = yerelYedekOku(yol, sifre) || {};
+  if (!tablolar || typeof tablolar !== 'object') throw new Error('tablolar yok');
+  const eksik_tablolar = ['ilaclar', 'kullanicilar', 'satislar', 'musteriler'].filter((x) => !Array.isArray(tablolar[x]));
+  const kayit_sayisi = Object.values(tablolar).reduce((a, x) => a + (Array.isArray(x) ? x.length : 0), 0);
+  const sonuc = { eksik_tablolar, kayit_sayisi, gecerli: eksik_tablolar.length === 0 };
+  if (kimlik) yedekDogrulama = { kimlik, sifre, sonuc, bitis: performance.now() + YEDEK_DOGRULAMA_TTL_MS };
+  return sonuc;
+}
+
+// Son otomatik yedegin saglik durumunu guncel ayarlar ve disk bilgisiyle olusturur.
 function yedekSaglik() {
   let liste;
   try {
@@ -36,25 +55,22 @@ function yedekSaglik() {
   }
   if (son) {
     sonuc.yas_saat = Math.floor((Date.now() - new Date(son.tarih).getTime()) / SAAT);
+    const yol = yedekDosyaYolu(son.dosya);
     try {
-      const v = yerelYedekOku(yedekDosyaYolu(son.dosya));
-      const t = v && v.tablolar;
-      if (!t || typeof t !== 'object') throw new Error('tablolar yok');
-      // Yedek, alindigi surumdeki tablolari icerir; temel tablolar mutlaka olmali
-      sonuc.eksik_tablolar = ['ilaclar', 'kullanicilar', 'satislar', 'musteriler'].filter((x) => !Array.isArray(t[x]));
-      sonuc.kayit_sayisi = Object.values(t).reduce((a, x) => a + (Array.isArray(x) ? x.length : 0), 0);
-      sonuc.gecerli = sonuc.eksik_tablolar.length === 0;
+      const dogrulama = yedekButunlugu(yol);
+      Object.assign(sonuc, dogrulama, { eksik_tablolar: [...dogrulama.eksik_tablolar] });
     } catch (err) {
+      yedekDogrulama = undefined;
       sonuc.gecerli = false;
       sonuc.dogrulama_hatasi = `Yedek dosyası okunamadı (${err.message})`;
     }
     try {
-      const st = fs.statfsSync(path.dirname(yedekDosyaYolu(son.dosya)));
+      const st = fs.statfsSync(path.dirname(yol));
       sonuc.bos_alan_bayt = st.bavail * st.bsize;
     } catch {
       /* desteklenmiyor */
     }
-  }
+  } else yedekDogrulama = undefined;
   sonuc.yerel_sifreli = yerelYedekSifreliMi();
   sonuc.disk_sifreli = require('./diskSifreleme').diskSifreliMi();
   sonuc.son_geri_yukleme_testi = sonYedekDogrulama();

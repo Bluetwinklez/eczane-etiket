@@ -45,7 +45,7 @@ for (const rol of ['admin', 'eczaci', 'kasiyer']) {
 
     await rolIleGir(page, eczam, rol);
     await page.goto(eczam.base);
-    await expect(page.locator('#page-title')).toHaveText('Ana Sayfa');
+    await expect(page.locator('#page-title')).toHaveText('Günün Özeti');
     const menu = await page.evaluate(() => NAV.filter((n) => menuIcinRolUygunMu(n)).map((n) => n.key));
     expect(menu.length).toBeGreaterThan(20);
     if (GORUNTU) mkdirSync(join(GORUNTU, rol), { recursive: true });

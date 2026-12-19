@@ -1,7 +1,7 @@
 (function (global) {
   'use strict';
 
-  function gonder(govde, anahtar, { signal, ilerleme, yuklendi } = {}) {
+  function istekGonder(yontem, adres, govde, anahtar, { signal, ilerleme, yuklendi } = {}) {
     return new Promise((coz, reddet) => {
       const iptalHatasi = () => new DOMException('Fatura gönderimi durdu.', 'AbortError');
       if (signal?.aborted) {
@@ -24,7 +24,7 @@
         if (olay.lengthComputable && olay.total > 0) ilerleme?.(Math.min(100, Math.round(100 * olay.loaded / olay.total)));
       });
       xhr.upload.addEventListener('load', () => yuklendi?.());
-      xhr.open('POST', '/api/faturalar', true);
+      xhr.open(yontem, adres, true);
       xhr.timeout = 90000;
       xhr.setRequestHeader('Content-Type', 'application/json');
       xhr.setRequestHeader('Idempotency-Key', anahtar);
@@ -39,5 +39,17 @@
     });
   }
 
-  global.FaturaGonderim = { gonder };
+  function anahtarOlustur() {
+    return Array.from(global.crypto.getRandomValues(new Uint8Array(16)), (bayt) => bayt.toString(16).padStart(2, '0')).join('');
+  }
+
+  const gonder = (govde, anahtar, secenekler) => istekGonder('POST', '/api/faturalar', govde, anahtar, secenekler);
+  async function kalemleriGonder(id, govde, anahtar, signal) {
+    const res = await istekGonder('PUT', `/api/faturalar/${id}`, govde, anahtar, { signal });
+    const data = await res.json().catch(() => null);
+    if (!res.ok) throw Object.assign(new Error(data?.error || 'Kalemler kaydedilemedi.'), { durum: res.status, data });
+    if (!Number.isSafeInteger(data?.revizyon)) throw new TypeError('Kalem kaydı doğrulanamadı.');
+    return data;
+  }
+  global.FaturaGonderim = { gonder, anahtarOlustur, kalemleriGonder };
 })(window);

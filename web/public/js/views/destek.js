@@ -165,10 +165,10 @@
         <div class="card">
           <h3 style="margin-top:0">Bir sorun mu var?</h3>
           <p class="form-ipucu">Ne yaparken ne olduğunu kısaca yazın, sonra <b>Raporu kopyala</b>'ya basın ve kopyalanan metni destek sohbetine yapıştırın. Rapor; program sürümünü, son hataları ve hangi sayfada olduğunuzu içerir. Şifre ve müşteri bilgisi eklenmez.</p>
-          <label>Sorunu anlatın</label>
+          <label for="ds-anlat">Sorunu anlatın</label>
           <textarea id="ds-anlat" rows="4" placeholder="Örn. Satış ekranında karekod okutunca ‘…’ uyarısı çıktı, satış tamamlanmadı."></textarea>
           <div class="modal-actions"><button id="ds-kopyala">Raporu kopyala</button></div>
-          <textarea id="ds-rapor" rows="12" readonly style="font-family:monospace;font-size:12px;margin-top:10px"></textarea>
+          <textarea id="ds-rapor" rows="12" readonly aria-label="${WebDil.t('Oluşturulan hata raporu')}" style="font-family:monospace;font-size:12px;margin-top:10px"></textarea>
         </div>
         ${guncellemelerKartiHtml()}
         <div class="card" style="margin-top:16px" id="ds-surum"><span class="form-ipucu">Sürüm bilgisi yükleniyor…</span></div>`;
@@ -185,7 +185,7 @@
         : [null, null];
 
       const d = guncelleme && DURUM_METNI[guncelleme.durum];
-      document.getElementById('ds-surum').innerHTML = `
+      container.querySelector('#ds-surum').innerHTML = `
         <h3 style="margin-top:0">Program</h3>
         <table><tbody>
           <tr><td style="color:var(--text-muted);width:34%">Sürüm</td><td>${UI.esc(surum.surum || '-')}${surum.kisa ? ` <span class="badge muted">${UI.esc(surum.kisa)}</span>` : ''}</td></tr>
@@ -206,7 +206,7 @@
           guncelleme ? `Güncelleme: ${guncelleme.durum}${guncelleme.uzak ? ` (GitHub ${guncelleme.uzak.etiket || guncelleme.uzak.kisa})` : ''}` : null,
           '',
           '--- Kullanıcının anlattığı ---',
-          document.getElementById('ds-anlat').value.trim() || '(boş)',
+          container.querySelector('#ds-anlat').value.trim() || '(boş)',
           '',
           '--- Bu oturumdaki tarayıcı hataları ---',
           ...(window.EczamHatalar ? window.EczamHatalar.liste() : []).map((h) => `${h.zaman} ${h.sayfa} ${h.mesaj}${h.yigin ? ' @ ' + h.yigin : ''}`),
@@ -216,10 +216,10 @@
         ].filter((s) => s !== null);
         return satirlar.join('\n');
       };
-      const alan = document.getElementById('ds-rapor');
+      const alan = container.querySelector('#ds-rapor');
       alan.value = raporOlustur();
-      document.getElementById('ds-anlat').addEventListener('input', () => (alan.value = raporOlustur()));
-      document.getElementById('ds-kopyala').addEventListener('click', async () => {
+      container.querySelector('#ds-anlat').addEventListener('input', () => (alan.value = raporOlustur()));
+      container.querySelector('#ds-kopyala').addEventListener('click', async () => {
         alan.value = raporOlustur();
         try {
           await kopyala(alan.value, alan);

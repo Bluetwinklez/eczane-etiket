@@ -8,20 +8,20 @@ const router = express.Router();
 // Toplu mesaj alici gruplari. Ticari ileti onayi (IYS) olmayan musteriler hicbir
 // gruba dahil edilmez.
 const SEGMENTLER = {
-  tumu: { ad: 'Tum onayli musteriler', sql: '1=1' },
-  dermokozmetik: { ad: 'Son 180 gunde dermokozmetik alanlar', sql: urunTipiAlanlar('dermokozmetik') },
-  takviye: { ad: 'Son 180 gunde gida takviyesi alanlar', sql: urunTipiAlanlar('takviye') },
-  medikal: { ad: 'Son 180 gunde medikal urun alanlar', sql: urunTipiAlanlar('medikal') },
+  tumu: { ad: 'Tüm onaylı müşteriler', sql: '1=1' },
+  dermokozmetik: { ad: 'Son 180 günde dermokozmetik alanlar', sql: urunTipiAlanlar('dermokozmetik') },
+  takviye: { ad: 'Son 180 günde gıda takviyesi alanlar', sql: urunTipiAlanlar('takviye') },
+  medikal: { ad: 'Son 180 günde medikal ürün alanlar', sql: urunTipiAlanlar('medikal') },
   kronik: {
-    ad: 'Kronik ilac kullananlar (son 90 gun)',
+    ad: 'Kronik ilaç kullananlar (son 90 gün)',
     sql: `m.id IN (SELECT sa.musteri_id FROM satislar sa JOIN satis_kalemleri sk ON sk.satis_id = sa.id
            JOIN ilaclar i ON i.id = sk.ilac_id WHERE i.kutu_gun > 0 AND sa.tarih >= datetime('now', '-90 days'))`
   },
   pasif: {
-    ad: '90 gundur alisveris yapmayanlar',
+    ad: '90 gündür alışveriş yapmayanlar',
     sql: `m.id NOT IN (SELECT musteri_id FROM satislar WHERE musteri_id IS NOT NULL AND tarih >= datetime('now', '-90 days'))`
   },
-  puanli: { ad: '500+ puani olanlar', sql: 'COALESCE((SELECT SUM(puan) FROM puan_hareketleri p WHERE p.musteri_id = m.id), 0) >= 500' }
+  puanli: { ad: '500+ puanı olanlar', sql: 'COALESCE((SELECT SUM(puan) FROM puan_hareketleri p WHERE p.musteri_id = m.id), 0) >= 500' }
 };
 
 function urunTipiAlanlar(tip) {

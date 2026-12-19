@@ -1,24 +1,28 @@
 @echo off
 chcp 65001 >nul
 title Eczam
-set URL=http://localhost:3000
+if not defined PORT set PORT=3000
+if not defined HTTPS_PORT set HTTPS_PORT=3443
+set URL=http://localhost:%PORT%
 curl -sf -o nul -m 2 %URL%/api/health && goto ac
 echo Eczam sunucusu başlatılıyor...
 wscript "%~dp0eczam-gizli-baslat.vbs"
 set /a deneme=0
 :bekle
-timeout /t 1 /nobreak >nul
+ping -n 2 127.0.0.1 >nul
 curl -sf -o nul -m 2 %URL%/api/health && goto ac
 set /a deneme+=1
 if %deneme% GEQ 40 goto hata
 goto bekle
 :ac
+rem TARAYICI_ACMA=0: tarayici acilmaz (deneme betigi icin)
+if "%TARAYICI_ACMA%"=="0" exit /b 0
 rem HTTPS: eczanenin yerel sertifikasi bu bilgisayarda bir kez guvenilenlere eklenir (Windows onay sorar)
 set CA=%~dp0..\web\data\tls\ca.crt
 if exist "%CA%" if not exist "%~dp0..\web\data\tls\ca-kuruldu" (
   certutil -user -addstore Root "%CA%" >nul 2>&1 && echo.>"%~dp0..\web\data\tls\ca-kuruldu"
 )
-if exist "%~dp0..\web\data\tls\ca-kuruldu" (start "" https://localhost:3443) else (start "" %URL%)
+if exist "%~dp0..\web\data\tls\ca-kuruldu" (start "" https://localhost:%HTTPS_PORT%) else (start "" %URL%)
 exit /b 0
 :hata
 echo.

@@ -1439,6 +1439,7 @@ class App(tk.Tk):
             self._refresh_instruction_buttons(form)
 
     def _refresh_pediatric_instruction_buttons(self):
+        self._instr_buttons_key = None
         for child in self.instr_buttons_frame.winfo_children():
             child.destroy()
         self.instr_buttons_frame.config(text=" 👶 Pediatrik Hızlı Doz Ölçekleri (Şurup / Damla / Süspansiyon) ")
@@ -1925,21 +1926,40 @@ class App(tk.Tk):
         top.grab_set()
 
     def _refresh_instruction_buttons(self, form):
-        for child in self.instr_buttons_frame.winfo_children():
-            child.destroy()
         form_label = data.FORM_LABELS.get(form, form.capitalize())
-        self.instr_buttons_frame.config(text=f" ⚡ Hızlı Talimatlar ({form_label}) ")
-        templates = data.get_instruction_templates(form)
+        baslik = f" ⚡ Hızlı Talimatlar ({form_label}) "
+        templates = list(data.get_instruction_templates(form))
+        anahtar = ("form", baslik, tuple(templates))
+        # Aynı formdaki ilaca geçişte düğmeler aynıdır. Düğmeleri silip yeniden kurmak tüm pencerenin
+        # yerleşimini baştan hesaplatıyor (gizli pencerede ilaç seçimi başına yaklaşık 1 sn).
+        if getattr(self, "_instr_buttons_key", None) == anahtar and self._instr_buttons_valid():
+            return
+        self.instr_buttons_frame.config(text=baslik)
+        # Form değişince var olan düğmeler yeniden kullanılır; yalnızca eksik olan kurulur, fazlası silinir.
+        mevcut = [c for c in self.instr_buttons_frame.winfo_children() if isinstance(c, ttk.Button)]
+        for child in self.instr_buttons_frame.winfo_children():
+            if child not in mevcut:
+                child.destroy()
         for i, tmpl in enumerate(templates):
-            btn = ttk.Button(
-                self.instr_buttons_frame,
-                text=tmpl,
-                style="Pill.TButton",
-                command=lambda t=tmpl: self._append_instruction(t),
-            )
-            btn.grid(row=i // 2, column=i % 2, sticky="we", padx=3, pady=2)
+            komut = lambda t=tmpl: self._append_instruction(t)  # noqa: E731
+            if i < len(mevcut):
+                mevcut[i].configure(text=tmpl, style="Pill.TButton", command=komut)
+            else:
+                btn = ttk.Button(self.instr_buttons_frame, text=tmpl, style="Pill.TButton", command=komut)
+                btn.grid(row=i // 2, column=i % 2, sticky="we", padx=3, pady=2)
+        for fazla in mevcut[len(templates):]:
+            fazla.destroy()
         self.instr_buttons_frame.columnconfigure(0, weight=1)
         self.instr_buttons_frame.columnconfigure(1, weight=1)
+        self._instr_buttons_key = anahtar
+
+    def _instr_buttons_valid(self) -> bool:
+        """Son kurulan düğmeler hâlâ çerçevede mi (çerçeve dışarıdan boşaltılmadıysa)?"""
+        try:
+            sayi = len(self.instr_buttons_frame.winfo_children())
+        except tk.TclError:
+            return False
+        return sayi == len(self._instr_buttons_key[2])
 
     def _append_instruction(self, text):
         """Dozaj butonuna tıklandığında talimatı akıllıca ayarlar.

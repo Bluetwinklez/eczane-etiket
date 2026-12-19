@@ -81,6 +81,7 @@ function ortam(t, saglayici = 'anthropic') {
   const oneriler = { oneriler: cagrilamaz, rolIcinSuz: cagrilamaz, maliyetGorebilirMi: (rol) => ['admin', 'eczaci'].includes(rol) };
   const asistan = modul('asistan.js', { ...sdk, './db': dbModul, './oneriler': oneriler,
     './zaman': zaman, './kisiselVeriMaske': maske, './asistanAnahtar': anahtar });
+  if (saglayici === null) asistan.asistanEtkinMi = () => false;
   const katalog = modul('katalog.js', { './db': dbModul, './zaman': zaman,
     './aramaMetni': { sqlTurkceKucuk: (alan) => `lower(${alan})` } });
   const kutu = { sonuc: { toplam: 7, kritik_stok: 2, skt_yaklasan: 1 } };
@@ -104,6 +105,7 @@ function ortam(t, saglayici = 'anthropic') {
     '../routes/faturalar': { faturalariListele: cagrilamaz },
     './yazanAraclar': { yazanAraclar: () => [], fark: (alan, once, sonra) => ({ alan, once, sonra }), tarih: (v) => v, para: (v) => String(v) },
     '../routes/sistem': { sistemSagligi: cagrilamaz }, '../zaman': zaman, './izinler': izinler,
+    '../telefonBaglanti': { telefonBaglantiAcikMi: () => true },
   });
   const pencere = modul('asistan/pencere.js', { ...sdk, '../asistan': asistan, '../asistanAnahtar': anahtar,
     '../db': dbModul, '../auth': auth, '../kisiselVeriMaske': maske, './aracKaydi': kayit, './izinler': izinler });
@@ -655,4 +657,30 @@ test('V3: eski dış çağrı fonksiyonları artık dışa aktarılmıyor; geçe
   for (const ad of ['asistanaSor', 'aracTanimlari', 'araclar', 'anthropicSor', 'openaiSor', 'varsayilanIstemci']) assert.ok(!Object.hasOwn(o.asistan, ad));
   assert.equal((await o.post(1, { mesajlar: 'TOKEN_SENTETIK' })).status, 400);
   assert.equal(o.disCagri(), 0);
+});
+
+test('Mobil yerel raporlar şube, yetki ve salt okuma sınırlarını korur', async (t) => {
+  const o = ortam(t, null);
+  const sor = (s, id = 1) => o.post(id, eskiIstek(s, { mobilYerel: true, sube_id: 2 }));
+  assert.equal((await o.post(1, eskiIstek('Fatura özeti'))).status, 503);
+  assert.match((await sor('Fatura özeti', 2)).data.yanit, /yetkiniz/);
+  assert.match((await sor('Onay durumu')).data.yanit, /salt okunurdur/);
+  assert.match((await sor('İşlem: {"ad":"gider.ekle","girdi":{}}')).data.yanit, /salt okunurdur/);
+  assert.equal((await sor('Ney')).data.netlestir, true);
+  const s = (await sor('Son 7 gün satış özeti', 2)).data;
+  assert.equal(s.rapor.gun, 7);
+  assert.doesNotMatch(s.yanit, /kâr/);
+  assert.match(s.yanit, /900/);
+  o.db.exec("UPDATE faturalar SET toplam = NULL WHERE sube_id = 1 AND belge_tipi='alis'");
+  const eksik = (await sor('Fatura özeti')).data;
+  assert.equal(eksik.rapor.eksik, true);
+  assert.match(eksik.yanit, /1 alış faturası/);
+  assert.match(eksik.yanit, /Toplam hesaplanamıyor/);
+  assert.doesNotMatch(eksik.yanit, /700|999|0,00/);
+  o.db.exec("INSERT INTO faturalar VALUES (1,'alis','2026-12-11',NULL,27.10,'TRY'),(1,'alis','2026-12-11',NULL,0,'USD')");
+  const karma = (await sor('Fatura özeti')).data.yanit;
+  assert.match(karma, /ara toplamı.*27,10 TL/);
+  assert.match(karma, /0,00 USD/);
+  assert.equal(o.disCagri(), 0);
+  assert.equal(o.kotaAlinanIstek(), 0);
 });

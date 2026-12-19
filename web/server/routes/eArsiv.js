@@ -6,9 +6,14 @@ const eArsiv = require('../eArsiv');
 
 const router = express.Router();
 const yonetici = requireRole('admin', 'eczaci');
-function ozet(fatura) {
+// Kasiyer musteri TC'sini goremez; faturaya otomatik yazilan 11 haneli kimlik ozetten maskelenir
+function ozet(fatura, kullanici) {
   const veri = { ...fatura };
   delete veri.xml;
+  const kimlik = String(veri.alici_kimlik || '');
+  if (kullanici && kullanici.rol === 'kasiyer' && /^\d{11}$/.test(kimlik) && kimlik !== '11111111111') {
+    veri.alici_kimlik = `${kimlik.slice(0, 3)}*****${kimlik.slice(-3)}`;
+  }
   return veri;
 }
 
@@ -56,14 +61,14 @@ function satisErisimi(req, res) {
 router.get('/satis/:satisId', (req, res) => {
   if (!satisErisimi(req, res)) return;
   const f = db.prepare('SELECT * FROM e_arsiv_faturalari WHERE satis_id = ?').get(req.params.satisId);
-  res.json(f ? ozet(f) : null);
+  res.json(f ? ozet(f, req.user) : null);
 });
 
 router.post('/satis/:satisId', (req, res) => {
   if (!satisErisimi(req, res)) return;
   try {
     const { fatura, yeni } = eArsiv.faturaOlustur(Number(req.params.satisId), { kullaniciId: req.user.id, alici: req.body && req.body.alici });
-    res.status(yeni ? 201 : 200).json({ ...ozet(fatura), yeni });
+    res.status(yeni ? 201 : 200).json({ ...ozet(fatura, req.user), yeni });
   } catch (err) {
     if (err.kullanici) return res.status(400).json({ error: err.message });
     if (err.durum) return res.status(err.durum).json({ error: err.message });

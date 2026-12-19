@@ -1,0 +1,50 @@
+const { randomUUID } = require('node:crypto');
+const { isDeepStrictEqual } = require('node:util');
+const { db, ayarOku, ayarYaz } = require('../db');
+
+const ROLLER = ['admin', 'eczaci', 'kasiyer'];
+const TURLER = ['gezinme', 'okuma', 'yazma'];
+const anahtar = (subeId) => `asistan_izinleri:${subeId}`;
+
+function kapaliKategoriler(deger) {
+  if (!deger || typeof deger !== 'object' || Object.keys(deger).length !== ROLLER.length) return null;
+  const sonuc = {};
+  for (const rol of ROLLER) {
+    const liste = deger[rol];
+    if (!Object.hasOwn(deger, rol) || !Array.isArray(liste) || liste.length > TURLER.length ||
+        new Set(liste).size !== liste.length || liste.some((tur) => !TURLER.includes(tur))) return null;
+    sonuc[rol] = TURLER.filter((tur) => liste.includes(tur));
+  }
+  return sonuc;
+}
+
+function izinleriOku(subeId) {
+  const ham = Number.isSafeInteger(subeId) && subeId > 0 ? ayarOku(anahtar(subeId)) : null;
+  if (ham === null) return { surum: `varsayilan:${subeId}`, kapali: Object.fromEntries(ROLLER.map((rol) => [rol, []])) };
+  try {
+    const { surum, kapali } = JSON.parse(ham);
+    const kategoriler = kapaliKategoriler(kapali);
+    if (typeof surum === 'string' && surum.length === 36 && kategoriler) return { surum, kapali: kategoriler };
+  } catch { /* Bozuk ayar izinleri genişletmemeli. */ }
+  return { surum: `bozuk:${subeId}`, kapali: Object.fromEntries(ROLLER.map((rol) => [rol, [...TURLER]])) };
+}
+
+function izinleriYaz(subeId, surum, kapali) {
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const once = izinleriOku(subeId);
+    if (once.surum !== surum) {
+      throw Object.assign(new Error('Ayar başka bir oturumda değişti. Sayfayı yenileyin.'), { status: 409 });
+    }
+    const degisti = !isDeepStrictEqual(once.kapali, kapali);
+    const yeni = degisti ? { surum: randomUUID(), kapali } : once;
+    if (degisti) ayarYaz(anahtar(subeId), JSON.stringify(yeni));
+    db.exec('COMMIT');
+    return yeni;
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+}
+
+module.exports = { kapaliKategoriler, izinleriOku, izinleriYaz };

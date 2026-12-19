@@ -152,8 +152,9 @@ test('stok analizinden siparis onerisi: hedef gun kadar, eldeki stok ve yoldaki 
 test('stok analizi ana sayfa ozeti: bitecek, SKT riski ve satmayan sayilari; kasiyer goremez', async () => {
   const r = await eczaci.get('/api/stok-analizi/ozet');
   assert.equal(r.status, 200);
-  const tam = (await eczaci.get('/api/stok-analizi?gun=30')).data.ozet;
-  assert.deepEqual(r.data, { gun: 30, bitecek: tam.bitecek, skt_riskli: tam.skt_riskli, skt_risk_deger: tam.skt_risk_deger, satmayan: tam.satmayan, satmayan_deger: tam.satmayan_deger });
+  const { ozet: tam, esikler } = (await eczaci.get('/api/stok-analizi?gun=30')).data;
+  assert.deepEqual(r.data, { gun: 30, bitecek: tam.bitecek, skt_riskli: tam.skt_riskli, skt_risk_deger: tam.skt_risk_deger,
+    skt_ufuk: esikler.skt_ufuk, satmayan: tam.satmayan, satmayan_deger: tam.satmayan_deger });
   assert.ok(r.data.bitecek >= 1);
   assert.equal((await kasiyer.get('/api/stok-analizi/ozet')).status, 403);
 });

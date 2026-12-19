@@ -63,7 +63,7 @@ test('izin metinleri her dilde var ve Info.plist ile aynı anahtarlar', () => {
 });
 
 function baglanYukle() {
-  const kutu = () => ({ addEventListener() {}, appendChild() {}, set textContent(v) {}, hidden: false, value: '', style: {} });
+  const kutu = () => ({ addEventListener() {}, appendChild() {}, querySelector: kutu, set textContent(v) {}, hidden: false, value: '', style: {} });
   const pencere = {};
   const baglam = {
     window: pencere,
@@ -118,15 +118,16 @@ test('ilk açılış: yerel ağda Eczam aranır, bulunca ağ biter ve tarama dur
   assert.ok(say < 20, 'iptal edilince tarama durur');
 });
 
-test('ilk açılış ekranı adres sormadan aramayla başlar', () => {
+test('ilk açılış ekranı adres sormadan QR ile başlar', () => {
   const html = oku('mobil-uygulama', 'www', 'index.html');
   assert.match(html, /<form id="form" novalidate hidden>/);
   assert.match(html, /id="elle"/);
   assert.match(html, /id="arama"/);
+  assert.match(html, /id="qr-oku"[^>]*>Bağlantı QR kodunu okut/);
   // Demo kaldirildi: uygulama yalnizca eczanenin kendi bilgisayarina baglanir
   assert.doesNotMatch(html, /id="demo"|Demo ile dene/);
   const js = oku('mobil-uygulama', 'www', 'baglan.js');
-  assert.match(js, /\} else \{\n    aramayiBaslat\(\);\n  \}/);
+  assert.match(js, /\} else \{\n    qrSecenekleri\(\);\n  \}/);
 });
 
 test('mağaza metni sınırları (docs/STORE_LISTING.md)', () => {
@@ -194,11 +195,31 @@ test('TestFlight iş akışı: üç mod ve gerekli secret adları', () => {
   const y = oku('.github', 'workflows', 'testflight.yml');
   assert.match(y, /upload:/);
   assert.match(y, /provision_only:/);
+  assert.match(y, /push_notifications:/);
   for (const s of ['IOS_APPSTORE_P12_BASE64', 'IOS_APPSTORE_P12_PASSWORD', 'ASC_API_KEY_ID', 'ASC_API_ISSUER_ID', 'ASC_API_PRIVATE_KEY_BASE64',
     'ASC_ADMIN_KEY_ID', 'ASC_ADMIN_PRIVATE_KEY', 'IOS_TEAM_ID', 'IOS_BUNDLE_ID', 'IOS_APPSTORE_PROFILE_BASE64']) {
     assert.ok(y.includes(`secrets.${s}`), s);
   }
   assert.ok(!/65S88D9LF5/.test(y), 'takım kimliği secret olarak okunmalı');
+});
+
+test('TestFlight iş akışı: Push yetkisi yoksa durmaz, varsayılan bildirimsiz derler (A9)', () => {
+  const y = oku('.github', 'workflows', 'testflight.yml');
+  // Varsayılan bildirimsiz (K1) ve sonradan ayarla açılabilir olmalı
+  assert.match(y, /push_notifications:\s*\n\s*description:[^\n]+\n\s*type:\s*boolean\s*\n\s*default:\s*false/);
+  assert.match(y, /ENABLE_PUSH_NOTIFICATIONS:\s*\$\{\{\s*inputs\.push_notifications == true \|\| vars\.IOS_PUSH_NOTIFICATIONS == 'true'\s*\}\}/);
+  // Profilde Push yoksa hata verip durmamalı, uyarı verip USE_PUSH_NOTIFICATIONS=0 ile devam etmeli
+  assert.ok(!y.includes("::error::App Store profili üretim Push Notifications yetkisi içermiyor"), 'profilde Push yoksa derleme durmamalı');
+  assert.match(y, /::warning::App Store profili üretim Push Notifications yetkisi içermiyor/);
+  assert.match(y, /USE_PUSH_NOTIFICATIONS=\$use_push/);
+  // ios_signing.rb bildirimsiz modda CODE_SIGN_ENTITLEMENTS ve APS_ENVIRONMENT ayarlarını kaldırır
+  assert.match(y, /ruby tool\/ios_signing\.rb [^\n]*"\$\{USE_PUSH_NOTIFICATIONS:-0\}"/);
+  assert.match(y, /if \[\[ "\$\{USE_PUSH_NOTIFICATIONS:-0\}" == "1" \]\]; then/);
+  assert.match(y, /Bildirimsiz derlemede aps-environment olmamalı/);
+
+  const rb = oku('tool', 'ios_signing.rb');
+  assert.match(rb, /s\.delete\('CODE_SIGN_ENTITLEMENTS'\)/);
+  assert.match(rb, /s\.delete\('APS_ENVIRONMENT'\)/);
 });
 
 // Exercise delayed network responses against real connection-screen event handlers.
@@ -208,6 +229,7 @@ function connectionScreen(saved = 'https://saved.example.com', { search = '' } =
     events: {}, children: [], hidden: false, disabled: false, value: '', style: {},
     addEventListener(name, fn) { this.events[name] = fn; },
     appendChild(child) { this.children.push(child); },
+    querySelector: () => element(),
   });
   const get = (id) => {
     if (!elements.has(id)) elements.set(id, element());
@@ -282,6 +304,7 @@ test('stored address is normalized before health checks and navigation', async (
 
 test('cancelled network scan cannot navigate after switching to manual entry', async () => {
   const s = connectionScreen('');
+  s.get('#agda-ara').events.click();
   assert.ok(s.pending.length > 0);
   s.get('#elle').events.click();
   for (const request of s.pending) s.reply(request);
@@ -290,11 +313,54 @@ test('cancelled network scan cannot navigate after switching to manual entry', a
   assert.equal(s.get('#form').hidden, false);
 });
 
-test('eski demo sunucusu kayitliysa silinir ve eczane aranir; demo dugmesi yok', () => {
+test('eski demo sunucusu kayıtlıysa QR bağlantısı gösterilir', () => {
   const s = connectionScreen('https://eczam-demo.onrender.com');
   assert.deepEqual(s.navigations, []);
-  assert.ok(s.pending.length > 0, 'yerel agda arama basladi');
-  assert.ok(s.pending.every((r) => !r.url.includes('onrender.com')), 'demo sunucusuna istek atilmaz');
+  assert.deepEqual(s.pending, []);
+  assert.equal(s.get('#qr-oku').hidden, false);
   assert.equal(oku('mobil-uygulama', 'www', 'baglan.js').includes('Demo ile dene'), false);
   assert.equal(oku('.github', 'workflows', 'testflight.yml').includes('ECZAM_MOBIL_ACILIS=demo'), false, 'TestFlight derlemesi demoyla acilmaz');
+});
+
+test('iPhone kabuğunda yerleşik barkod okuyucu yolu açık (A6)', async () => {
+  const pkg = JSON.parse(oku('mobil-uygulama', 'package.json'));
+  assert.ok(pkg.dependencies['@capacitor/barcode-scanner']);
+  const spm = oku('mobil-uygulama', 'ios', 'App', 'CapApp-SPM', 'Package.swift');
+  assert.match(spm, /CapacitorBarcodeScanner/);
+
+  const elements = new Map();
+  const element = () => ({
+    events: {}, children: [], hidden: false, disabled: false, value: '', style: {},
+    addEventListener(name, fn) { this.events[name] = fn; },
+    appendChild(child) { this.children.push(child); },
+    querySelector: () => element(),
+  });
+  const get = (id) => {
+    if (!elements.has(id)) elements.set(id, element());
+    return elements.get(id);
+  };
+  const cagrilar = [];
+  const context = {
+    document: { querySelector: get, createElement: element },
+    location: { search: '', replace() {} },
+    localStorage: { getItem: () => '', setItem() {}, removeItem() {} },
+    fetch: async () => ({ ok: false }),
+    Capacitor: {
+      getPlatform: () => 'ios',
+      Plugins: {
+        CapacitorBarcodeScanner: {
+          scanBarcode: async (opts) => {
+            cagrilar.push(opts);
+            return { ScanResult: '' };
+          }
+        }
+      }
+    },
+    URL, URLSearchParams, AbortController,
+    setTimeout: () => 1, clearTimeout() {},
+  };
+  context.window = context;
+  vm.runInNewContext(oku('mobil-uygulama', 'www', 'baglan.js'), context);
+  await get('#qr-oku').events.click();
+  assert.deepEqual(cagrilar.map((opts) => ({ ...opts })), [{ hint: 11, cameraDirection: 1, scanOrientation: 1 }]);
 });

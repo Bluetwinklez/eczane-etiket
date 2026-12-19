@@ -9,7 +9,7 @@
     bakiye: 'Bakiye (devir)', alacak: 'Alacak / ödenen (bakiyeden düşülür)', firma_adi: 'Firma adı', vergi_no: 'Vergi no', yetkili: 'Yetkili', vade_gun: 'Vade (gün)'
   };
   const TUR = { urun: '💊 Ürün / stok', musteri: '👤 Müşteri / hasta', tedarikci: '🏭 Tedarikçi / depo', atla: '— Aktarma —' };
-  let durum = { token: null, tablolar: [], alanlar: null, uyarilar: [] };
+  let durum = { token: null, tablolar: [], alanlar: null, uyarilar: [], firebirdDosyalari: [], aktifKaynakProfili: null };
   const AKTARIM_ANAHTARI = 'eczam:veri-tasima:son-aktarim';
   let bekleyenAktarim = null;
   const bekleyenGeriAlmalar = new Set();
@@ -118,32 +118,47 @@
   }
 
   function tabloKarti(t) {
-    const tur = t.secilen_tur || t.tur;
+    const tur = t.secilen_tur || (t.nesne_turu ? '' : t.tur);
     const es = t.secilen_eslestirme || t.eslestirme;
-    return `<div class="card" data-tablo="${t.id}" style="margin-bottom:12px">
+    const eslestir = tur && tur !== 'atla';
+    const sayi = t.nesne_turu ? t.toplam_satir : t.satir_sayisi;
+    const oneri = { urun: 'Ürün olabilir', musteri: 'Müşteri olabilir', tedarikci: 'Tedarikçi olabilir' }[t.oneri_turu];
+    return `<div class="card" data-tablo="${t.id}" style="margin-bottom:12px;min-width:0;overflow-wrap:anywhere">
       <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
-        <b style="flex:1 1 260px">${UI.esc(t.kaynak)} <span class="form-ipucu">· ${t.satir_sayisi.toLocaleString('tr-TR')} satır</span></b>
-        <select data-tur style="width:auto">${Object.entries(TUR).map(([k, e]) => `<option value="${k}" ${tur === k ? 'selected' : ''}>${e}</option>`).join('')}</select>
+        <b style="flex:1 1 260px;min-width:0">${UI.esc(t.kaynak)}
+          <span class="form-ipucu">${t.nesne_turu ? (t.nesne_turu === 'gorunum' ? '· Görünüm ' : '· Tablo ') : ''}· ${sayi == null ? 'Satır sayısı alınamadı' : `${sayi.toLocaleString('tr-TR')} satır`}</span>
+        </b>
+        <select data-tur aria-label="Aktarım türü" style="width:auto;max-width:100%">
+          ${t.nesne_turu ? `<option value="" disabled ${!tur ? 'selected' : ''}>Tür seçin</option>` : ''}
+          ${Object.entries(TUR).map(([k, e]) => `<option value="${k}" ${tur === k ? 'selected' : ''}>${t.nesne_turu && k === 'atla' ? 'Atla' : e}</option>`).join('')}
+        </select>
       </div>
+      ${oneri ? `<p class="form-ipucu">${oneri}</p>` : ''}
       ${t.kesme_uyarisi ? `<div class="form-ipucu" style="color:var(--warning)">⚠ ${UI.esc(t.kesme_uyarisi)}</div>` : ''}
       ${t.hareket_uyarisi ? `<div class="form-ipucu vt-hareket-uyari" style="color:var(--warning)">⚠ ${UI.esc(t.hareket_uyarisi)}</div>` : ''}
-      ${
-        tur === 'atla'
-          ? '<p class="form-ipucu">Bu tablo aktarılmayacak.</p>'
-          : `<div class="form-ipucu" data-onizleme-uyari hidden style="color:var(--warning);background:var(--warning-soft);padding:6px 10px;border-radius:var(--radius-sm);margin-top:8px"></div>
-            <div class="tablo-kaydir" style="margin-top:8px"><table class="vt-tablo"><thead><tr>${t.basliklar
-              .map((b, i) => `<th><div class="form-ipucu" style="font-weight:600">${UI.esc(b)}</div><select data-kolon="${i}" class="${es[i] ? 'vt-esli' : ''}">${alanSecenek(tur, es[i])}</select></th>`)
+      ${tur === 'atla' ? '<p class="form-ipucu">Bu tablo aktarılmayacak.</p>' : ''}
+      ${t.onizleme_hatasi ? '<p class="form-ipucu" role="status">Önizleme okunamadı.</p>' : ''}
+      ${t.nesne_turu && sayi === 0 ? '<p class="form-ipucu">Kayıt yok.</p>' : ''}
+      ${eslestir ? '<div class="form-ipucu" data-onizleme-uyari hidden style="color:var(--warning);background:var(--warning-soft);padding:6px 10px;border-radius:var(--radius-sm);margin-top:8px"></div>' : ''}
+      ${eslestir || t.nesne_turu ? `<div class="tablo-kaydir" style="margin-top:8px;max-width:100%;overflow-x:auto" role="region" aria-label="İlk 5 satır" tabindex="0"><table class="vt-tablo"><thead><tr>${t.basliklar
+              .map((b, i) => `<th scope="col"><div class="form-ipucu" style="font-weight:600">${UI.esc(b)}</div>${eslestir ? `<select data-kolon="${i}" aria-label="${UI.esc(b)} eşleştirmesi" class="${es[i] ? 'vt-esli' : ''}">${alanSecenek(tur, es[i])}</select>` : ''}</th>`)
               .join('')}</tr></thead>
-            <tbody>${t.ornek
-              .map((s, si) => `<tr data-satir="${si + 2}">${s.map((h, hi) => `<td data-kolon-hucre="${hi}">${UI.esc(h === null ? '' : String(h).slice(0, 40))}</td>`).join('')}</tr>`)
-              .join('')}</tbody></table></div>
-            <div class="toolbar" style="margin:6px 0">
+            <tbody>${t.ornek.slice(0, 5)
+              .map((s, si) => `<tr data-satir="${si + 2}">${s.map((h, hi) => `<td data-kolon-hucre="${hi}">${UI.esc(h == null ? '' : String(h).slice(0, 40))}</td>`).join('')}</tr>`)
+              .join('')}</tbody></table></div>` : ''}
+      ${eslestir && t.yalniz_onizleme ? `
+        <form data-sql-hazirla style="margin-top:8px">
+          ${t.sql_giris ? `<label>SQL kullanıcı adı <input data-sql-kullanici maxlength="128" required /></label>
+            <label>Şifre <input data-sql-sifre type="password" maxlength="128" autocomplete="new-password" required /></label>` : ''}
+          <button type="submit" class="secondary">Aktarım satırlarını oku</button>
+          <p class="form-ipucu" role="status" data-sql-durum></p>
+        </form>` : ''}
+      ${eslestir && !t.yalniz_onizleme ? `<div class="toolbar" style="margin:6px 0">
               <div class="form-ipucu" data-onizleme></div>
               <div class="spacer"></div>
               <span class="form-ipucu" data-profil>${t.profil_adi ? UI.esc(t.profil_adi) : ''}</span>
               <button class="secondary" data-profil-kaydet>Profili kaydet</button>
-            </div>`
-      }
+            </div>` : ''}
     </div>`;
   }
 
@@ -213,6 +228,7 @@
   }
   const secenekler = (c) => ({
     stok_uzerine_yaz: (c.querySelector('#vt-stok') || {}).value !== 'ekle',
+    stoga_dokunma: Boolean(c.querySelector('#vt-stoga-dokunma')?.checked),
     fiyat_guncelle: Boolean((c.querySelector('#vt-fiyat') || {}).checked)
   });
 
@@ -221,6 +237,7 @@
     durum.otomatik = otomatik || [];
     const secili = new Map(durum.otomatik.map((o) => [o.id, o]));
     for (const t of durum.tablolar) {
+      if (t.nesne_turu) continue;
       const o = secili.get(t.id);
       if (o) {
         t.secilen_tur = o.tur;
@@ -229,12 +246,160 @@
     }
   }
 
-  async function yerelTara(container) {
+  const SEBEP_ROZET = {
+    klasor_yok: ['warn', 'Klasör yok'],
+    izin_yok: ['danger', 'İzin yok'],
+    klasor_okunamadi: ['danger', 'Okunamadı'],
+    dosya_yok: ['warn', 'Dosya yok'],
+    dosya_cok_buyuk: ['warn', 'Boyut sınırı'],
+    dosya_siniri: ['warn', 'Dosya sınırı'],
+    klasor_siniri: ['warn', 'Klasör sınırı'],
+    program_klasoru_yok: ['warn', 'Klasör bulunamadı'],
+    sql_servisi_yok: ['warn', 'SQL servisi yok'],
+    baglanti_reddedildi: ['danger', 'Bağlantı reddedildi'],
+    zaman_asimi: ['danger', 'Zaman aşımı'],
+    veritabani_yok: ['warn', 'Veritabanı yok'],
+    powershell_hatasi: ['danger', 'Tarama hatası']
+  };
+
+  function taramaSebepleriHtml(sebepler, acik) {
+    const liste = Array.isArray(sebepler) ? sebepler : [];
+    if (!liste.length) return '';
+    return `<details id="vt-tarama-sebepleri" ${acik ? 'open' : ''} style="margin-top:10px;border-left:3px solid var(--warning);padding-left:10px">
+      <summary style="cursor:pointer"><b>Tarama nedenleri ve atlanan kaynaklar (${liste.length})</b></summary>
+      <ul style="list-style:none;margin:8px 0 0;padding:0;display:flex;flex-direction:column;gap:6px">
+        ${liste
+          .map((s) => {
+            const [sinif, etiket] = SEBEP_ROZET[s.kod] || ['warn', 'Atlandı'];
+            return `<li data-sebep-kod="${UI.esc(s.kod || '')}" style="display:flex;flex-wrap:wrap;gap:6px;align-items:baseline;overflow-wrap:anywhere;word-break:break-word">
+              <span class="badge ${sinif}">${UI.esc(etiket)}</span>
+              ${s.hedef ? `<b>${UI.esc(s.hedef)}:</b>` : ''}
+              <span class="form-ipucu" style="margin:0">${UI.esc(s.neden || '')}</span>
+            </li>`;
+          })
+          .join('')}
+      </ul>
+    </details>`;
+  }
+
+  const YEREL_API = '/api/veri-tasima/yerel';
+  const KAYNAK_PROFIL_ADLARI = { eski: 'Eski program', ana: 'Ana program' };
+  const sqlOnerilenVt = new WeakMap();
+
+  function kaynakProfilTabloTurleriniUygula(tablolar, profil) {
+    const turler = profil?.tablo_turleri;
+    if (!turler || typeof turler !== 'object') return false;
+    let degisti = false;
+    for (const t of tablolar || []) {
+      const kayitliTur = turler[t.kaynak];
+      if (!kayitliTur || !['urun', 'musteri', 'tedarikci', 'atla'].includes(kayitliTur)) continue;
+      t.secilen_tur = kayitliTur;
+      t.secilen_eslestirme = kayitliTur === 'atla' ? {} : { ...(t.oneriler?.[kayitliTur] || t.eslestirme || {}) };
+      degisti = true;
+    }
+    return degisti;
+  }
+
+  function kaynakProfilOzetiMetni(profil) {
+    if (!profil) return 'Henüz kayıtlı değil.';
+    const parcalar = [];
+    if (profil.klasorler?.length) parcalar.push(`${profil.klasorler.length} klasör (derinlik ${profil.derinlik ?? 2})`);
+    if (profil.sql?.sunucu) {
+      const vtSayi = profil.sql.veritabanlari?.length || 0;
+      parcalar.push(`SQL: ${profil.sql.sunucu}${vtSayi ? ` (${profil.sql.veritabanlari.join(', ')})` : ''}`);
+    }
+    const turSayi = Object.keys(profil.tablo_turleri || {}).length;
+    if (turSayi) parcalar.push(`${turSayi} tablo türü`);
+    return parcalar.length ? parcalar.join(' · ') : 'Kayıtlı seçim yok.';
+  }
+
+  function firebirdYonergesiHtml(dosyaAdlari) {
+    const adlar = [...new Set((Array.isArray(dosyaAdlari) ? dosyaAdlari : []).filter(Boolean))];
+    if (!adlar.length) return '';
+    return `<div id="vt-firebird-yonerge" class="card" style="margin-top:10px;border-left:4px solid var(--warning);min-width:0;overflow-wrap:anywhere">
+      <b>Firebird veritabanı (.fdb / .gdb) bulundu — önce Excel'e aktarın</b>
+      <p class="form-ipucu" style="margin:6px 0">Bulunan dosyalar: ${adlar.map((a) => `<code>${UI.esc(a)}</code>`).join(', ')}</p>
+      <p class="form-ipucu" style="margin:6px 0">Firebird veritabanı doğrudan okunamaz. Verilerinizi eski programdan Excel'e aktarıp yükleyin:</p>
+      <ol class="form-ipucu" style="margin:6px 0 8px 18px;padding:0;line-height:1.6">
+        <li>Eski eczane programında <b>ürün/stok listesi</b>, <b>müşteri/hasta (cari) listesi</b> ve <b>tedarikçi/depo listesi</b> ekranlarını açın.</li>
+        <li>Her listede tüm kayıtları gösterip <b>Excel'e aktar</b> (<code>.xlsx</code> / <code>.xls</code>) veya <b>CSV / Dosyaya kaydet</b> seçeneğiyle kaydedin.</li>
+        <li>Kaydettiğiniz dosyaları aşağıdaki <b>"…ya da dosya yükleyin"</b> alanına sürükleyin ya da seçin; sütunlar otomatik eşleştirilir.</li>
+      </ol>
+      <button type="button" class="secondary" data-firebird-yukle style="max-width:100%">Dosya yükleme alanına git</button>
+    </div>`;
+  }
+
+  function firebirdYukleBagla(kutu, container) {
+    kutu?.querySelector?.('[data-firebird-yukle]')?.addEventListener('click', () => {
+      const birak = container.querySelector('#vt-birak');
+      if (birak && typeof birak.scrollIntoView === 'function') birak.scrollIntoView({ behavior: 'smooth' });
+    });
+  }
+
+  function sqlIpucuUygula(container, ipucu) {
+    const kutu = container.querySelector('#vt-sql');
+    if (!kutu || !ipucu?.sunucu) return;
+    kutu.open = true;
+    const sunucu = kutu.querySelector('#vt-sql-sunucu');
+    const secenekler = kutu.querySelector('#vt-sql-sunucular');
+    const durumKutu = kutu.querySelector('#vt-sql-durum');
+    const liste = kutu.querySelector('#vt-sql-veritabanlari');
+    if (secenekler && Array.isArray([...(secenekler.options || [])])) {
+      const mevcut = [...(secenekler.options || [])].find((o) => o.value === ipucu.sunucu);
+      if (!mevcut && typeof secenekler.add === 'function' && typeof Option === 'function') {
+        secenekler.add(new Option(ipucu.sunucu, ipucu.sunucu));
+      }
+      secenekler.value = ipucu.sunucu;
+    }
+    if (sunucu) sunucu.value = ipucu.sunucu;
+    if (liste) liste.innerHTML = '';
+    if (ipucu.veritabani) sqlOnerilenVt.set(container, ipucu.veritabani);
+    else sqlOnerilenVt.delete(container);
+    if (durumKutu) {
+      durumKutu.textContent = ipucu.veritabani
+        ? `Önerilen sunucu (${ipucu.sunucu}) ve veritabanı (${ipucu.veritabani}) seçildi. Bağlantıyı deneyin.`
+        : `Önerilen sunucu (${ipucu.sunucu}) dolduruldu. Bağlantıyı deneyin.`;
+    }
+    if (typeof kutu.scrollIntoView === 'function' && container.getRootNode?.() === document) {
+      kutu.scrollIntoView({ behavior: 'smooth' });
+    }
+  }
+
+  function sqlIpuclariHtml(ipuclari) {
+    const liste = Array.isArray(ipuclari) ? ipuclari : [];
+    if (!liste.length) return '';
+    return `<div id="vt-sql-ipuclari" style="margin-top:10px;border-left:3px solid var(--btn-bg);padding-left:10px;min-width:0;overflow-wrap:anywhere">
+      <b>Ayar dosyalarından bulunan SQL Server ipuçları (${liste.length})</b>
+      <p class="form-ipucu" style="margin:4px 0 6px">Yalnızca sunucu ve veritabanı adı önerilir; şifreler okunmaz ve gösterilmez.</p>
+      <ul style="list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px">
+        ${liste
+          .map((ip, i) => `<li data-sql-ipucu-satir="${i}" style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;overflow-wrap:anywhere;word-break:break-word">
+            <span>${ip.sunucu ? `<b>${UI.esc(ip.sunucu)}</b>` : '<span class="form-ipucu">Sunucu belirtilmemiş</span>'}${ip.veritabani ? ` · Veritabanı: <b>${UI.esc(ip.veritabani)}</b>` : ''} <small class="form-ipucu">(${UI.esc(ip.dosya || '')})</small></span>
+            ${ip.sunucu ? `<button type="button" class="secondary" data-sql-ipucu="${i}">SQL Server alanına doldur</button>` : ''}
+          </li>`)
+          .join('')}
+      </ul>
+    </div>`;
+  }
+
+  async function yerelAnaliz(container, yol, veri, guncel = () => true) {
+    const v = await Api.post(`${YEREL_API}${yol}`, { ...veri, token: durum.token });
+    if (!guncel()) return;
+    durum.token = v.token;
+    durum.tablolar.push(...v.tablolar);
+    durum.uyarilar.push(...v.uyarilar);
+    otomatikUygula(v.otomatik);
+    kaynakProfilTabloTurleriniUygula(durum.tablolar, durum.aktifKaynakProfili);
+    ciz(container);
+    if (container.getRootNode() === document) container.querySelector('#vt-govde').scrollIntoView({ behavior: 'smooth' });
+  }
+
+  async function yerelTara(container, secim) {
     const kutu = container.querySelector('#vt-yerel');
     kutu.innerHTML = '<div class="form-ipucu">🔎 Bilgisayar taranıyor (program klasörleri, SQL Server, Access)… bu 1 dakika sürebilir.</div>';
     let r;
     try {
-      r = await Api.get('/api/veri-tasima/yerel/tara');
+      r = secim ? await Api.post(`${YEREL_API}/tara`, secim) : await Api.get(`${YEREL_API}/tara`);
     } catch (err) {
       kutu.innerHTML = `<div class="form-ipucu" style="color:var(--danger)">${UI.esc(err.message)}</div>`;
       return false;
@@ -244,16 +409,22 @@
       return;
     }
     const TUR_AD = { sqlserver: '🗄️ SQL Server veritabanı', access: '🗃️ Access veritabanı', dosya: '📄 Veri dosyası' };
-    const boyut = (b) => (b > 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.ceil(b / 1024)} KB`);
+    const boyut = (b) => (b > 1048576 ? `${(b / 1048576).toLocaleString('tr-TR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} MB` : `${Math.ceil(b / 1024).toLocaleString('tr-TR')} KB`);
     // Varsayilan secim: veritabanlari + okunabilir veri dosyalarinin ilk 10'u
     let dosyaSayisi = 0;
     const onSecili = (k) => k.okunur && (k.tur !== 'dosya' || (dosyaSayisi++ < 10 && !/\.(txt|json)$/i.test(k.ad)));
+    const sebepler = Array.isArray(r.sebepler) ? r.sebepler : [];
+    const sqlIpuclari = Array.isArray(r.sql_ipuclari) ? r.sql_ipuclari : [];
+    const firebirdAdlari = r.kaynaklar.filter((k) => k.bicim === 'firebird' || /\.(fdb|gdb)$/i.test(k.ad || '')).map((k) => k.ad);
+    const onemliSebep = sebepler.some((s) => s.kod !== 'klasor_yok');
     kutu.innerHTML = `
       <div style="margin-top:12px">${
-        r.programlar.length
+        secim ? '<b>Seçilen klasörlerin tarama sonuçları</b>' : r.programlar.length
           ? `<b>Bulunan eczane programları:</b> ${r.programlar.map((p) => `<span class="badge ok">${UI.esc(p.ad)}${p.surum ? ' ' + UI.esc(p.surum) : ''}</span>`).join(' ')}`
           : '<b>Bilinen bir eczane programı klasörü bulunamadı.</b> Aşağıdan dosya yükleyebilirsiniz.'
       }</div>
+      ${firebirdYonergesiHtml(firebirdAdlari)}
+      ${sqlIpuclariHtml(sqlIpuclari)}
       ${
         r.kaynaklar.length
           ? `<div class="tablo-kaydir" style="margin-top:8px;max-height:320px;overflow:auto"><table><thead><tr><th></th><th>Kaynak</th><th>Tür</th><th>Ayrıntı</th></tr></thead><tbody>
@@ -263,16 +434,26 @@
                   <td><b>${UI.esc(k.ad)}</b>${k.program ? `<br><small class="form-ipucu">${UI.esc(k.program)}</small>` : ''}</td><td>${TUR_AD[k.tur]}</td>
                   <td><small class="form-ipucu">${
                     k.tur === 'sqlserver'
-                      ? `${k.tablo_sayisi} tablo; işe yarar: ${k.aday_tablolar.map((a) => `${UI.esc(a.tablo)} (${a.satir.toLocaleString('tr-TR')})`).join(', ')}`
+                      ? `${k.tablo_sayisi} tablo ve görünüm`
                       : k.okunur
                         ? `${boyut(k.boyut || 0)} · ${UI.tarih(k.degisme)}`
                         : UI.esc(k.neden || '')
                   }</small></td></tr>`
               )
               .join('')}</tbody></table></div>
-            <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap"><button id="vt-yerel-oku">Seçilenleri oku ve otomatik eşleştir</button></div>`
-          : '<p class="form-ipucu">Okunabilecek veri kaynağı bulunamadı. Eski programdan listeleri Excel\'e aktarıp aşağıdan yükleyin.</p>'
-      }`;
+            <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap"><button id="vt-yerel-oku">Seçilen kaynakları oku</button></div>`
+          : sqlIpuclari.length
+            ? ''
+            : '<p class="form-ipucu">Okunabilecek veri kaynağı bulunamadı. Eski programdan listeleri Excel\'e aktarıp aşağıdan yükleyin.</p>'
+      }
+      ${taramaSebepleriHtml(sebepler, (!r.kaynaklar.length && !sqlIpuclari.length) || onemliSebep)}`;
+    firebirdYukleBagla(kutu, container);
+    kutu.querySelectorAll?.('[data-sql-ipucu]')?.forEach((btn) =>
+      btn.addEventListener('click', () => {
+        const ip = sqlIpuclari[Number(btn.dataset.sqlIpucu)];
+        if (ip) sqlIpucuUygula(container, ip);
+      })
+    );
     const oku = kutu.querySelector('#vt-yerel-oku');
     if (oku)
       oku.addEventListener('click', async () => {
@@ -281,13 +462,7 @@
         oku.disabled = true;
         oku.textContent = 'Okunuyor…';
         try {
-          const v = await Api.post('/api/veri-tasima/yerel/oku', { kaynaklar, token: durum.token });
-          durum.token = v.token;
-          durum.tablolar.push(...v.tablolar);
-          durum.uyarilar.push(...v.uyarilar);
-          otomatikUygula(v.otomatik);
-          ciz(container);
-          if (container.getRootNode() === document) container.querySelector('#vt-govde').scrollIntoView({ behavior: 'smooth' });
+          await yerelAnaliz(container, '/oku', { kaynaklar });
         } catch (err) {
           UI.toast(err.message, 'error');
         }
@@ -296,10 +471,459 @@
       });
   }
 
+  function klasorSecimi(container, kokler) {
+    const kutu = container.querySelector('#vt-klasor');
+    const liste = kutu.querySelector('#vt-klasor-liste');
+    const secilen = kutu.querySelector('#vt-klasor-secimler');
+    const derinlik = kutu.querySelector('#vt-klasor-derinlik');
+    const secimler = new Map();
+    const konumlar = [];
+    const tara = kutu.querySelector('#vt-klasor-tara');
+    let istek = 0;
+    const dugmeler = (girdiler) => girdiler.map((g, i) => g.yol
+      ? `<div><button type="button" class="secondary" data-klasor="${i}" style="white-space:normal;text-align:left;max-width:100%">${UI.esc(g.ad)}</button></div>`
+      : `<div>${UI.esc(g.ad)}</div>`).join('');
+    const secimleriCiz = () => {
+      const satirlar = [...secimler];
+      secilen.innerHTML = satirlar.map(([yol, dahil], i) => `<div>${dahil ? 'Taranacak' : 'Hariç'} · ${UI.esc(yol)} <button type="button" class="secondary" data-kaldir="${i}">Kaldır</button></div>`).join('');
+      secilen.querySelectorAll('[data-kaldir]').forEach((d) => d.addEventListener('click', () => {
+        secimler.delete(satirlar[Number(d.dataset.kaldir)][0]);
+        secimleriCiz();
+        kutu.querySelectorAll('[data-klasor-sec]').forEach((girdi) => {
+          girdi.checked = secimler.get(konumlar.at(-1)?.yol) === (girdi.dataset.klasorSec === 'dahil');
+        });
+      }));
+      tara.disabled = !satirlar.some(([, dahil]) => dahil);
+    };
+    async function goster() {
+      const sira = ++istek;
+      const konum = konumlar.at(-1);
+      let girdiler = kokler;
+      let mesaj = '';
+      if (konum) {
+        liste.textContent = 'Klasör okunuyor…';
+        try {
+          girdiler = (await Api.post(`${YEREL_API}/klasor`, { yol: konum.yol })).girdiler;
+        } catch (err) {
+          girdiler = [];
+          mesaj = err.message;
+        }
+      }
+      if (sira !== istek) return;
+      liste.innerHTML = `${konum ? `
+        <button type="button" class="secondary" id="vt-klasor-geri">Üst klasör</button>
+        <p>${UI.esc(konum.yol)}</p>
+        ${mesaj ? '' : `<div><label><input type="checkbox" data-klasor-sec="dahil" ${secimler.get(konum.yol) === true ? 'checked' : ''} /> Bu klasörü tara</label></div>
+        <div><label><input type="checkbox" data-klasor-sec="haric" ${secimler.get(konum.yol) === false ? 'checked' : ''} /> Bu klasörü hariç tut</label></div>`}` : ''}
+        ${mesaj ? `<p role="status">${UI.esc(mesaj)}</p>` : ''}
+        <div style="display:grid;gap:5px;max-height:240px;overflow:auto;margin-top:8px">${dugmeler(girdiler) || (mesaj ? '' : 'Klasör veya dosya bulunamadı.')}</div>`;
+      liste.querySelector('#vt-klasor-geri')?.addEventListener('click', () => {
+        konumlar.pop();
+        goster();
+      });
+      liste.querySelectorAll('[data-klasor]').forEach((d) => d.addEventListener('click', () => {
+        konumlar.push(girdiler[Number(d.dataset.klasor)]);
+        goster();
+      }));
+      const isaretler = [...liste.querySelectorAll('[data-klasor-sec]')];
+      isaretler.forEach((girdi) => girdi.addEventListener('change', () => {
+        if (girdi.checked) {
+          secimler.set(konum.yol, girdi.dataset.klasorSec === 'dahil');
+          for (const diger of isaretler) if (diger !== girdi) diger.checked = false;
+        } else secimler.delete(konum.yol);
+        secimleriCiz();
+      }));
+    }
+    tara.addEventListener('click', () => {
+      if (!derinlik.reportValidity()) return;
+      const secim = { klasorler: [], haric: [], derinlik: derinlik.valueAsNumber };
+      for (const [yol, dahil] of secimler) secim[dahil ? 'klasorler' : 'haric'].push(yol);
+      SayfaIsleri.izle(container, () => yerelTara(container, secim));
+    });
+    goster();
+    return {
+      oku() {
+        const klasorler = [];
+        const haric = [];
+        for (const [yol, dahil] of secimler) (dahil ? klasorler : haric).push(yol);
+        const d = Number.parseInt(derinlik.value, 10);
+        return { klasorler, haric, derinlik: Number.isInteger(d) && d >= 0 && d <= 8 ? d : 2 };
+      },
+      uygula(profil) {
+        secimler.clear();
+        for (const yol of profil?.klasorler || []) secimler.set(yol, true);
+        for (const yol of profil?.haric || []) secimler.set(yol, false);
+        derinlik.value = String(Number.isInteger(profil?.derinlik) ? profil.derinlik : 2);
+        secimleriCiz();
+        if (profil?.klasorler?.length) kutu.open = true;
+        goster();
+      }
+    };
+  }
+
+  function sqlSecimi(container) {
+    const kutu = container.querySelector('#vt-sql');
+    const form = kutu.querySelector('form');
+    const sunucu = form.querySelector('#vt-sql-sunucu');
+    const giris = form.querySelector('#vt-sql-giris');
+    const kimlik = form.querySelector('#vt-sql-kimlik');
+    const kullanici = form.querySelector('#vt-sql-kullanici');
+    const sifre = form.querySelector('#vt-sql-sifre');
+    const durumKutu = kutu.querySelector('#vt-sql-durum');
+    const liste = kutu.querySelector('#vt-sql-veritabanlari');
+    const dene = form.querySelector('button');
+    let sunucularYuklendi = false;
+    let istek = 0;
+    let sonVeritabanlari = [];
+    let profilVeritabanlari = [];
+    function temizle() {
+      istek++;
+      dene.disabled = false;
+      durumKutu.textContent = '';
+      liste.innerHTML = '';
+    }
+    kutu.addEventListener('toggle', async () => {
+      if (!kutu.open) {
+        sifre.value = '';
+        sqlOnerilenVt.delete(container);
+        temizle();
+        return;
+      }
+      if (sunucularYuklendi) return;
+      sunucularYuklendi = true;
+      const secenekler = kutu.querySelector('#vt-sql-sunucular');
+      try {
+        const { sunucular } = await Api.get(`${YEREL_API}/sql/sunucular`);
+        for (const ad of sunucular) secenekler.add(new Option(ad, ad));
+        if (!sunucular.length) secenekler.options[0].textContent = 'Sunucu bulunamadı · Elle yazın';
+      } catch (err) {
+        secenekler.options[0].textContent = err.message;
+      }
+    });
+    kutu.querySelector('#vt-sql-sunucular').addEventListener('change', (e) => {
+      sunucu.value = e.target.value;
+      profilVeritabanlari = [];
+      sqlOnerilenVt.delete(container);
+      sifre.value = '';
+      temizle();
+    });
+    giris.addEventListener('change', () => {
+      kimlik.hidden = giris.value !== 'sql';
+      if (kimlik.hidden) sifre.value = '';
+    });
+    form.addEventListener('input', (e) => {
+      if (e?.target === sunucu) {
+        sqlOnerilenVt.delete(container);
+        profilVeritabanlari = [];
+        sifre.value = '';
+      }
+      temizle();
+    });
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      temizle();
+      const sira = istek;
+      const veri = { sunucu: sunucu.value.trim(), giris: giris.value };
+      if (giris.value === 'sql') {
+        veri.kullanici = form.querySelector('#vt-sql-kullanici').value;
+        veri.sifre = sifre.value;
+        sifre.value = '';
+      }
+      dene.disabled = true;
+      durumKutu.textContent = 'Bağlantı deneniyor…';
+      try {
+        const deneme = Api.post(`${YEREL_API}/sql/dene`, veri);
+        delete veri.sifre;
+        const r = await deneme;
+        if (sira !== istek) return;
+        durumKutu.textContent = r.mesaj;
+        if (r.durum !== 'baglandi') return;
+        if (!r.veritabanlari.length) {
+          liste.textContent = 'Listelenebilen veritabanı yok.';
+          return;
+        }
+        const onerilenVt = (sqlOnerilenVt.get(container) || '').toLocaleLowerCase('tr-TR');
+        const profilVtKume = new Set(profilVeritabanlari.map((ad) => ad.toLocaleLowerCase('tr-TR')));
+        sonVeritabanlari = r.veritabanlari;
+        // Kullanıcı tüm kutuları kaldırırsa eski profil seçimini geri yükleme.
+        profilVeritabanlari = [];
+        liste.innerHTML = `<div style="max-height:240px;overflow:auto;margin-bottom:8px">${r.veritabanlari.map((d, i) => {
+          const adKucuk = (d.ad || '').toLocaleLowerCase('tr-TR');
+          const onerilen = Boolean(onerilenVt && adKucuk === onerilenVt);
+          const secili = onerilen || profilVtKume.has(adKucuk);
+          return `<div><label><input type="checkbox" data-veritabani="${i}" ${d.durum === 'baglandi' ? (secili ? 'checked' : '') : 'disabled'} /> ${UI.esc(d.ad)}${onerilen ? ' <span class="badge ok">Önerilen</span>' : ''} · ${d.satir == null ? UI.esc(d.mesaj) : `${d.satir.toLocaleString('tr-TR')} satır`}</label></div>`;
+        }).join('')}</div>
+          ${veri.giris === 'sql' && r.veritabanlari.some((d) => d.durum === 'baglandi') ? '<label>Önizleme için SQL şifresi <input data-sql-okuma-sifre type="password" autocomplete="new-password" maxlength="128" /></label>' : ''}
+          <button type="button" id="vt-sql-oku" ${r.veritabanlari.some((d) => d.durum === 'baglandi') ? '' : 'disabled'}>Tablo ve görünümleri listele</button>`;
+        liste.querySelector('#vt-sql-oku').addEventListener('click', async (olay) => {
+          const veritabanlari = [...liste.querySelectorAll('[data-veritabani]:checked')].map((g) => r.veritabanlari[Number(g.dataset.veritabani)].ad);
+          if (!veritabanlari.length || veritabanlari.length > 20) return UI.toast('1–20 veritabanı seçin.', 'error');
+          const dugme = olay.currentTarget;
+          const okumaSifresi = liste.querySelector('[data-sql-okuma-sifre]');
+          if (okumaSifresi && !okumaSifresi.value) return UI.toast('Önizleme için SQL şifresini girin.', 'error');
+          dugme.disabled = true;
+          durumKutu.textContent = 'Seçilen veritabanları okunuyor…';
+          try {
+            await SayfaIsleri.izle(container, () => {
+              const sifre = okumaSifresi?.value;
+              if (okumaSifresi) okumaSifresi.value = '';
+              return yerelAnaliz(container, '/sql/oku', { ...veri, veritabanlari, sifre }, () => sira === istek);
+            });
+            if (sira === istek) durumKutu.textContent = 'Okuma tamamlandı. Sonuçları aşağıda inceleyin.';
+          } catch (err) {
+            if (sira === istek) durumKutu.textContent = err.message;
+          } finally {
+            dugme.disabled = false;
+          }
+        });
+      } catch (err) {
+        if (sira === istek) durumKutu.textContent = err.message;
+      } finally {
+        if (sira === istek) dene.disabled = false;
+      }
+    });
+    return {
+      oku() {
+        const sunucuAdi = sunucu.value.trim();
+        if (!sunucuAdi) return null;
+        const seciliKutular = [...liste.querySelectorAll('[data-veritabani]:checked')];
+        const veritabanlari = seciliKutular.length
+          ? seciliKutular.map((g) => sonVeritabanlari[Number(g.dataset.veritabani)]?.ad).filter(Boolean)
+          : [...profilVeritabanlari];
+        return {
+          sunucu: sunucuAdi,
+          giris: giris.value === 'sql' ? 'sql' : 'windows',
+          kullanici: giris.value === 'sql' ? (kullanici?.value || '').trim() : '',
+          veritabanlari
+        };
+      },
+      uygula(profil) {
+        const sql = profil?.sql;
+        sqlOnerilenVt.delete(container);
+        profilVeritabanlari = [...(sql?.veritabanlari || [])];
+        sonVeritabanlari = [];
+        sifre.value = '';
+        if (!sql?.sunucu) {
+          sunucu.value = '';
+          giris.value = 'windows';
+          kimlik.hidden = true;
+          if (kullanici) kullanici.value = '';
+          temizle();
+          return;
+        }
+        kutu.open = true;
+        sunucu.value = sql.sunucu;
+        giris.value = sql.giris === 'sql' ? 'sql' : 'windows';
+        kimlik.hidden = giris.value !== 'sql';
+        if (kullanici) kullanici.value = giris.value === 'sql' ? (sql.kullanici || '') : '';
+        temizle();
+        durumKutu.textContent = sql.giris === 'sql'
+          ? 'Profil yüklendi. Şifre saklanmaz; SQL şifresini girip "Bağlantıyı dene" ile devam edin.'
+          : `Profil yüklendi (${sql.sunucu}${profilVeritabanlari.length ? ` · ${profilVeritabanlari.join(', ')}` : ''}).`;
+      },
+      async calistir(profil) {
+        const sql = profil?.sql;
+        if (!sql?.sunucu) return;
+        this.uygula(profil);
+        if (sql.giris === 'sql') {
+          sifre.focus?.();
+          return;
+        }
+        if (!sql.veritabanlari?.length) {
+          durumKutu.textContent = 'Profilde kayıtlı veritabanı yok; "Bağlantıyı dene" ile veritabanı seçin.';
+          return;
+        }
+        const sira = istek;
+        durumKutu.textContent = 'Profildeki veritabanları okunuyor…';
+        try {
+          await SayfaIsleri.izle(container, () => yerelAnaliz(container, '/sql/oku', {
+            sunucu: sql.sunucu,
+            giris: 'windows',
+            veritabanlari: sql.veritabanlari
+          }, () => sira === istek));
+          if (sira !== istek) return;
+          durumKutu.textContent = 'Profildeki veritabanları okundu. Deneme (kuru çalıştırma) veya gerçek aktarım yapabilirsiniz.';
+        } catch (err) {
+          if (sira === istek) durumKutu.textContent = err.message;
+        }
+      }
+    };
+  }
+
+  function kaynakProfilSecimi(container, baslangicProfiller, klasorKontrol, sqlKontrol) {
+    const kutu = container.querySelector('#vt-kaynak-profilleri');
+    if (!kutu?.querySelector) return;
+    let profiller = { eski: baslangicProfiller?.eski || null, ana: baslangicProfiller?.ana || null };
+    const secici = kutu.querySelector('#vt-profil-anahtar');
+    const ozetKutu = kutu.querySelector('#vt-profil-ozet');
+    const kaydetDugme = kutu.querySelector('#vt-profil-kaydet');
+    const yukleDugme = kutu.querySelector('#vt-profil-yukle');
+    const calistirDugme = kutu.querySelector('#vt-profil-calistir');
+    const silDugme = kutu.querySelector('#vt-profil-sil');
+    if (!secici || !ozetKutu || !kaydetDugme || !yukleDugme || !calistirDugme || !silDugme) return;
+
+    const aktifAnahtar = () => (secici.value === 'ana' ? 'ana' : 'eski');
+    const guncelle = () => {
+      const anahtar = aktifAnahtar();
+      const profil = profiller[anahtar] || null;
+      durum.aktifKaynakProfili = profil;
+      ozetKutu.textContent = `${KAYNAK_PROFIL_ADLARI[anahtar]}: ${kaynakProfilOzetiMetni(profil)}`;
+      yukleDugme.disabled = !profil;
+      calistirDugme.disabled = !profil || (!profil.klasorler?.length && !profil.sql?.sunucu);
+      silDugme.disabled = !profil;
+    };
+
+    secici.addEventListener('change', guncelle);
+
+    kaydetDugme.addEventListener('click', async () => {
+      const anahtar = aktifAnahtar();
+      const mevcut = profiller[anahtar];
+      const klasorVeri = klasorKontrol?.oku?.() || { klasorler: [], haric: [], derinlik: 2 };
+      const sqlVeri = sqlKontrol?.oku?.() || null;
+      const tabloTurleri = { ...(mevcut?.tablo_turleri || {}) };
+      for (const t of durum.tablolar) {
+        const tur = t.secilen_tur || (!t.nesne_turu ? t.tur : '');
+        if (tur && ['urun', 'musteri', 'tedarikci', 'atla'].includes(tur)) tabloTurleri[t.kaynak] = tur;
+      }
+      kaydetDugme.disabled = true;
+      try {
+        const r = await Api.put(`${YEREL_API}/profiller/${anahtar}`, {
+          ad: KAYNAK_PROFIL_ADLARI[anahtar],
+          klasorler: klasorVeri.klasorler,
+          haric: klasorVeri.haric,
+          derinlik: klasorVeri.derinlik,
+          sql: sqlVeri,
+          tablo_turleri: tabloTurleri
+        });
+        profiller = r.profiller || profiller;
+        guncelle();
+        UI.toast(`${KAYNAK_PROFIL_ADLARI[anahtar]} profili kaydedildi (şifre saklanmaz).`, 'success');
+      } catch (err) {
+        UI.toast(err.message, 'error');
+      } finally {
+        kaydetDugme.disabled = false;
+      }
+    });
+
+    yukleDugme.addEventListener('click', () => {
+      const profil = profiller[aktifAnahtar()];
+      if (!profil) return;
+      durum.aktifKaynakProfili = profil;
+      klasorKontrol?.uygula?.(profil);
+      sqlKontrol?.uygula?.(profil);
+      if (kaynakProfilTabloTurleriniUygula(durum.tablolar, profil)) ciz(container);
+      UI.toast(`${profil.ad} profili yüklendi.`, 'success');
+    });
+
+    calistirDugme.addEventListener('click', async () => {
+      const profil = profiller[aktifAnahtar()];
+      if (!profil) return;
+      durum.aktifKaynakProfili = profil;
+      klasorKontrol?.uygula?.(profil);
+      sqlKontrol?.uygula?.(profil);
+      calistirDugme.disabled = true;
+      try {
+        if (profil.klasorler?.length) {
+          await SayfaIsleri.izle(container, () => yerelTara(container, {
+            klasorler: profil.klasorler,
+            haric: profil.haric || [],
+            derinlik: Number.isInteger(profil.derinlik) ? profil.derinlik : 2
+          }));
+        }
+        if (profil.sql?.sunucu) {
+          await sqlKontrol?.calistir?.(profil);
+        }
+      } finally {
+        guncelle();
+      }
+    });
+
+    silDugme.addEventListener('click', async () => {
+      const anahtar = aktifAnahtar();
+      silDugme.disabled = true;
+      try {
+        const r = await Api.del(`${YEREL_API}/profiller/${anahtar}`);
+        profiller = r.profiller || { ...profiller, [anahtar]: null };
+        guncelle();
+        UI.toast(`${KAYNAK_PROFIL_ADLARI[anahtar]} profili silindi.`, 'success');
+      } catch (err) {
+        UI.toast(err.message, 'error');
+        guncelle();
+      }
+    });
+
+    guncelle();
+  }
+
+  function yerelSeceneklerHtml() {
+    return `<div style="min-width:0;overflow-wrap:anywhere">
+      <div id="vt-kaynak-profilleri" style="margin-bottom:10px;padding:8px 10px;border:1px solid var(--border);border-radius:var(--radius-sm);min-width:0;overflow-wrap:anywhere">
+        <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+          <label for="vt-profil-anahtar" style="margin:0;font-weight:600">Kaynak profili</label>
+          <select id="vt-profil-anahtar" style="width:auto;max-width:100%">
+            <option value="eski">Eski program</option>
+            <option value="ana">Ana program</option>
+          </select>
+          <button type="button" class="secondary" id="vt-profil-yukle" disabled>Profili yükle</button>
+          <button type="button" class="secondary" id="vt-profil-calistir" disabled>Profille tekrar çalıştır</button>
+          <button type="button" class="secondary" id="vt-profil-kaydet">Seçimleri profile kaydet</button>
+          <button type="button" class="secondary" id="vt-profil-sil" disabled>Sil</button>
+        </div>
+        <p id="vt-profil-ozet" class="form-ipucu" role="status" style="margin:6px 0 0;overflow-wrap:anywhere;word-break:break-word"></p>
+        <p class="form-ipucu" style="margin:2px 0 0">Klasör, sunucu, veritabanı ve tablo türleri saklanır; şifre saklanmaz. Deneme ve gerçek aktarım aynı seçimlerle tekrar çalıştırılabilir.</p>
+      </div>
+      <details id="vt-klasor" style="margin-bottom:10px">
+        <summary>Klasör seç</summary>
+        <div id="vt-klasor-liste" style="margin:8px 0"></div>
+        <div id="vt-klasor-secimler" aria-live="polite"></div>
+        <label for="vt-klasor-derinlik">Alt klasör derinliği (0–8)</label>
+        <input type="number" id="vt-klasor-derinlik" style="width:7em;max-width:100%" min="0" max="8" value="2" required />
+        <div class="form-ipucu" style="margin:4px 0 8px">0 seçilirse yalnızca işaretlenen klasör taranır.</div>
+        <button type="button" id="vt-klasor-tara" disabled>Seçilen klasörleri tara</button>
+      </details>
+      <details id="vt-sql" style="margin-bottom:10px">
+        <summary>SQL Server seç</summary>
+        <form autocomplete="off" style="display:grid;gap:8px;grid-template-columns:minmax(0,1fr);max-width:420px;margin:8px 0">
+          <label>Bulunan sunucular <select id="vt-sql-sunucular"><option value="">Sunucu seçin veya elle yazın</option></select></label>
+          <label>Sunucu adı <input id="vt-sql-sunucu" placeholder=".\\SQLEXPRESS" maxlength="256" required /></label>
+          <div class="form-ipucu">Örnekler · .\\SQLEXPRESS, localhost\\ECZANE, (localdb)\\MSSQLLocalDB</div>
+          <label>Giriş türü <select id="vt-sql-giris"><option value="windows">Windows kullanıcısı</option><option value="sql">SQL kullanıcı adı ve şifre</option></select></label>
+          <div id="vt-sql-kimlik" hidden>
+            <label>SQL kullanıcı adı <input id="vt-sql-kullanici" maxlength="128" /></label>
+            <label>Şifre <input id="vt-sql-sifre" type="password" autocomplete="new-password" maxlength="128" /></label>
+          </div>
+          <div><button type="submit" class="secondary">Bağlantıyı dene</button></div>
+        </form>
+        <p id="vt-sql-durum" role="status"></p>
+        <div id="vt-sql-veritabanlari"></div>
+      </details>
+      <button type="button" id="vt-yerel-tara">Bilgisayarı tara</button>
+    </div>`;
+  }
+
+  async function yerelSecenekleriYukle(container) {
+    const kutu = container.querySelector('#vt-yerel-secim');
+    try {
+      const r = await Api.get(`${YEREL_API}/secenekler`);
+      if (!r.destek) {
+        kutu.textContent = r.neden;
+        return;
+      }
+      kutu.innerHTML = yerelSeceneklerHtml();
+      const klasorKontrol = klasorSecimi(container, r.kokler);
+      const sqlKontrol = sqlSecimi(container);
+      kaynakProfilSecimi(container, r.profiller, klasorKontrol, sqlKontrol);
+      container.querySelector('#vt-yerel-tara').addEventListener('click', () => SayfaIsleri.izle(container, () => yerelTara(container)));
+    } catch (err) {
+      kutu.textContent = err.message;
+    }
+  }
+
   async function dosyalariYukle(container, dosyalar) {
     const durumKutu = container.querySelector('#vt-durum');
     for (const [i, d] of [...dosyalar].entries()) {
       durumKutu.textContent = `Okunuyor: ${d.name} (${i + 1}/${dosyalar.length})…`;
+      if (/\.(fdb|gdb)$/i.test(d.name)) durum.firebirdDosyalari.push(d.name);
       try {
         const adres = `/api/veri-tasima/analiz?ad=${encodeURIComponent(d.name)}${durum.token ? `&token=${durum.token}` : ''}`;
         const res = await SayfaIsleri.istek(container, () => fetch(adres, {
@@ -320,6 +944,7 @@
     }
     durumKutu.textContent = '';
     if (durum.otomatik && durum.otomatik.length) otomatikUygula(durum.otomatik);
+    kaynakProfilTabloTurleriniUygula(durum.tablolar, durum.aktifKaynakProfili);
     ciz(container);
   }
 
@@ -384,12 +1009,13 @@
           sessionStorage.removeItem(AKTARIM_ANAHTARI);
           dosya.disabled = false;
           sonucGoster(container, r.sonuclar, r.durum, r.duzenleme, is.id, r.karsilastirma, r.yedek_dosyasi);
-          durum = { ...durum, tablolar: [], uyarilar: [], token: null };
+          durum = { ...durum, tablolar: [], uyarilar: [], firebirdDosyalari: [], token: null };
           ciz(container);
           await gecmisiYukle(container);
           return r.durum === 'tamamlandi' && !r.sonuclar.some((s) => s.hata);
         }
-        await new Promise((resolve) => setTimeout(resolve, 500));
+        // Saniyede bir; sekme arkadayken 5 sn (istek bütçesi), öne gelince hemen güncel durum
+        await SayfaIsleri.yoklamaBekle(1000);
       }
     } catch (err) {
       yazi.textContent = err.message;
@@ -453,29 +1079,68 @@
 
   function ciz(container) {
     const govde = container.querySelector('#vt-govde');
+    const { stok_uzerine_yaz: stokYaz, stoga_dokunma: stogaDokunma, fiyat_guncelle: fiyatGuncelle } = secenekler(container);
+    const fiyatSecildi = !govde.querySelector('#vt-fiyat') || fiyatGuncelle;
+    const duzenle = govde.querySelector('#vt-duzenle')?.checked;
     govde.innerHTML = `
+      ${firebirdYonergesiHtml(durum.firebirdDosyalari)}
       ${durum.uyarilar.length ? `<div class="card" style="border-left:4px solid var(--warning);margin-bottom:12px">${durum.uyarilar.map((u) => `<div>• ${UI.esc(u)}</div>`).join('')}</div>` : ''}
       ${
         durum.tablolar.length
           ? `<div class="card" style="margin-bottom:12px;display:flex;gap:14px;flex-wrap:wrap;align-items:center">
-              <b style="flex:1">${durum.tablolar.length} tablo bulundu. Türünü ve sütunlarını kontrol edin; yanlış eşleşen sütunu değiştirin.</b>
-              <label style="margin:0">Stok <select id="vt-stok" style="width:auto"><option value="yaz">Dosyadaki stok olsun (üzerine yaz)</option><option value="ekle">Mevcut stoğa ekle</option></select></label>
-              <label style="margin:0"><input type="checkbox" id="vt-fiyat" style="width:auto" checked /> Mevcut ürünlerin fiyatlarını güncelle</label>
-              <label style="margin:0"><input type="checkbox" id="vt-duzenle" style="width:auto" /> TİTCK ile kataloğu ayrıca düzenle (geri alma kapsamı dışında)</label>
+              <b style="flex:1 1 200px;min-width:0">${durum.tablolar.length} kaynak bulundu. Aktarım türünü ve sütun eşleştirmelerini seçin.</b>
+              <label style="margin:0;min-width:0;max-width:100%;display:flex;flex-wrap:wrap;align-items:center;gap:6px">
+                Stok <select id="vt-stok" style="width:auto;min-width:0;max-width:100%" ${stogaDokunma ? 'disabled' : ''}>
+                  <option value="yaz" ${stokYaz ? 'selected' : ''}>Dosyadaki stok olsun (üzerine yaz)</option>
+                  <option value="ekle" ${stokYaz ? '' : 'selected'}>Mevcut stoğa ekle</option>
+                </select>
+              </label>
+              <label style="margin:0;max-width:100%">
+                <input type="checkbox" id="vt-stoga-dokunma" style="width:auto" ${stogaDokunma ? 'checked' : ''} /> Stoğa dokunma
+              </label>
+              <label style="margin:0"><input type="checkbox" id="vt-fiyat" style="width:auto" ${fiyatSecildi ? 'checked' : ''} /> Mevcut ürünlerin fiyatlarını güncelle</label>
+              <label style="margin:0"><input type="checkbox" id="vt-duzenle" style="width:auto" ${duzenle ? 'checked' : ''} /> TİTCK ile kataloğu ayrıca düzenle (geri alma kapsamı dışında)</label>
               <button class="secondary" id="vt-kuru">🔍 Kuru çalıştırma</button>
               <button id="vt-aktar">⬇ Seçilenleri aktar</button>
             </div>
             ${
               durum.otomatik && durum.otomatik.length
-                ? `<div class="card" style="margin-bottom:12px;border-left:4px solid var(--success)">⚡ <b>Otomatik seçildi:</b> ${durum.otomatik.map((o) => `${TUR[o.tur]} ← <i>${UI.esc(o.kaynak)}</i> (${o.satir.toLocaleString('tr-TR')} satır)`).join(' · ')}. Diğer tablolar "Aktarma" olarak işaretlendi; isterseniz değiştirin.</div>`
+                ? `<div class="card" style="margin-bottom:12px;border-left:4px solid var(--success);overflow-wrap:anywhere">⚡ <b>Otomatik seçilen dosya tabloları</b> ${durum.otomatik.map((o) => `${TUR[o.tur]} ← <i>${UI.esc(o.kaynak)}</i> (${o.satir.toLocaleString('tr-TR')} satır)`).join(' · ')}</div>`
                 : ''
             }
             ${durum.tablolar.map(tabloKarti).join('')}`
           : ''
       }`;
+    firebirdYukleBagla(govde, container);
     for (const t of durum.tablolar) onizle(container, t);
     govde.querySelectorAll('[data-tablo]').forEach((kart) => {
       const t = durum.tablolar.find((x) => x.id === Number(kart.dataset.tablo));
+      kart.querySelector('[data-sql-hazirla]')?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const form = e.currentTarget;
+        const dugme = form.querySelector('button');
+        if (dugme.disabled) return;
+        const kutu = form.querySelector('[data-sql-durum]');
+        const sifre = form.querySelector('[data-sql-sifre]');
+        const kullanici = form.querySelector('[data-sql-kullanici]');
+        const token = durum.token;
+        dugme.disabled = true;
+        kutu.textContent = 'Satırlar okunuyor…';
+        try {
+          const { tablo } = await SayfaIsleri.izle(container, () => {
+            const veri = { token, id: t.id, kullanici: kullanici?.value, sifre: sifre?.value };
+            if (sifre) sifre.value = '';
+            return Api.post(`${YEREL_API}/sql/hazirla`, veri);
+          });
+          if (durum.token !== token || !durum.tablolar.includes(t)) return;
+          Object.assign(t, tablo);
+          ciz(container);
+        } catch (err) {
+          kutu.textContent = err.message;
+        } finally {
+          dugme.disabled = false;
+        }
+      });
       const profilDugme = kart.querySelector('[data-profil-kaydet]');
       profilDugme?.addEventListener('click', async () => {
         const ad = await UI.sor('Eşleştirme profili adı', { varsayilan: t.profil_adi || '' });
@@ -520,17 +1185,23 @@
     const tekrar = () => durum.tablolar.forEach((t) => onizle(container, t));
     const stokSec = govde.querySelector('#vt-stok');
     if (stokSec) stokSec.addEventListener('change', tekrar);
+    const stogaDokunmaSec = govde.querySelector('#vt-stoga-dokunma');
+    if (stokSec && stogaDokunmaSec) stogaDokunmaSec.addEventListener('change', () => {
+      stokSec.disabled = stogaDokunmaSec.checked;
+      tekrar();
+    });
     const fiyat = govde.querySelector('#vt-fiyat');
     if (fiyat) fiyat.addEventListener('change', tekrar);
     const seciliIslemler = () =>
       durum.tablolar
-        .filter((t) => (t.secilen_tur || t.tur) !== 'atla')
+        .filter((t) => t.nesne_turu ? t.secilen_tur && t.secilen_tur !== 'atla' : (t.secilen_tur || t.tur) !== 'atla')
         .map((t) => ({ id: t.id, tur: t.secilen_tur || t.tur, eslestirme: t.secilen_eslestirme || t.eslestirme }));
     const kuruDugme = govde.querySelector('#vt-kuru');
     if (kuruDugme)
       kuruDugme.addEventListener('click', async () => {
         const islemler = seciliIslemler();
         if (!islemler.length) return UI.toast('Aktarılacak tablo yok', 'error');
+        if (durum.tablolar.some((t) => t.yalniz_onizleme && t.secilen_tur && t.secilen_tur !== 'atla')) return UI.toast('Önce seçilen tabloların aktarım satırlarını okuyun.', 'error');
         kuruDugme.disabled = true;
         try {
           await SayfaIsleri.izle(container, () => kuruRaporGoster(container, islemler), false);
@@ -543,6 +1214,7 @@
       aktar.addEventListener('click', async () => {
         const islemler = seciliIslemler();
         if (!islemler.length) return UI.toast('Aktarılacak tablo yok', 'error');
+        if (durum.tablolar.some((t) => t.yalniz_onizleme && t.secilen_tur && t.secilen_tur !== 'atla')) return UI.toast('Önce seçilen tabloların aktarım satırlarını okuyun.', 'error');
         const onay = await onayPenceresi(
           container,
           'Veri aktarımını başlat',
@@ -563,7 +1235,7 @@
     const m = pencereAc(container, `<h3 class="modal-genis">${baslik}</h3>
       ${durumKod === 'kesildi' ? '<p>Tablo sonuçlarını ve kaydedilen verileri kontrol edin.</p>' : ''}
       ${yedekDosyasi ? `<p class="form-ipucu">🛡️ Aktarım öncesi otomatik yedek alındı: <b>${UI.esc(yedekDosyasi)}</b></p>` : ''}
-      <div class="tablo-kaydir"><table><thead><tr><th>Tablo</th><th>Tür</th><th class="num">Yeni</th><th class="num">Güncellenen</th><th class="num">Atlanan</th><th>Ek</th></tr></thead><tbody>
+      <div class="tablo-kaydir"><table><thead><tr><th>Tablo</th><th>Tür</th><th class="num">Yeni</th><th class="num">Güncellenen</th><th class="num">Atlanan</th><th class="num">Hatalı</th><th>Ek</th></tr></thead><tbody>
       ${sonuclar
         .map((s, idx) => {
           const hataSayisi = s.hata_sayisi ?? s.hatalar?.length ?? 0;
@@ -573,8 +1245,8 @@
               : '';
           return `<tr><td>${UI.esc(s.kaynak)}</td><td>${TUR[s.tur]}</td>${
             s.hata
-              ? `<td colspan="4" style="color:var(--danger)">${UI.esc(s.hata)}</td>`
-              : `<td class="num">${s.eklendi}</td><td class="num">${s.guncellendi}</td><td class="num">${s.atlandi}</td>
+              ? `<td colspan="5" style="color:var(--danger)">${UI.esc(s.hata)}</td>`
+              : `<td class="num">${(s.eklendi || 0).toLocaleString('tr-TR')}</td><td class="num">${(s.guncellendi || 0).toLocaleString('tr-TR')}</td><td class="num">${(s.atlandi || 0).toLocaleString('tr-TR')}</td><td class="num" style="${s.hatali ? 'color:var(--danger);font-weight:600' : ''}">${(s.hatali || 0).toLocaleString('tr-TR')}</td>
                 <td>${s.stok_girisi ? `Stok farkı (net): ${s.stok_girisi > 0 ? '+' : ''}${s.stok_girisi} adet` : ''}${s.bakiye_aktarilan ? `Devir bakiyesi: ${UI.tl(s.bakiye_aktarilan)}` : ''}${s.kesme_uyarisi ? `<br><small style="color:var(--warning)">⚠ ${UI.esc(s.kesme_uyarisi)}</small>` : ''}${hataSayisi ? `<br><small style="color:var(--warning)">${(s.hatalar || []).slice(0, 5).map(UI.esc).join('<br>')}</small>${indirBaglanti}` : ''}</td>`
           }</tr>`;
         })
@@ -703,9 +1375,10 @@
       SayfaIsleri.taslak(container, () => durum.tablolar.length > 0 || Boolean(bekleyenAktarim));
       if (!durum.alanlar) durum.alanlar = (await Api.get('/api/veri-tasima/alanlar')).alanlar;
       container.innerHTML = `
-        <div class="card" style="margin-bottom:12px;border-left:4px solid var(--btn-bg)">
-          <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><div style="flex:1;min-width:240px"><b>🔎 Bu bilgisayardaki eczane programından otomatik al</b><div class="form-ipucu">Bilgisayardaki eski eczane programlarının klasörlerini, SQL Server ve Access veritabanlarını bulur; ürün, stok, hasta ve depo tablolarını kendisi seçip eşleştirir. Eski programdaki verilere dokunmaz, yalnızca okur. Eczam'ın eczane bilgisayarında çalışıyor olması gerekir.</div></div>
-          <button id="vt-yerel-tara">Bilgisayarı tara</button></div>
+        <div class="card" style="margin-bottom:12px;border-left:4px solid var(--btn-bg);min-width:0;overflow-wrap:anywhere">
+          <h3 style="margin-top:0">Nereye bakılsın?</h3>
+          <p class="form-ipucu">Bir klasör veya SQL Server seçin ya da bilgisayarı otomatik tarayın. Kaynaklar salt okunur açılır.</p>
+          <div id="vt-yerel-secim">Yerel kaynak seçenekleri yükleniyor…</div>
           <div id="vt-yerel"></div>
         </div>
         <div class="card" style="margin-bottom:12px">
@@ -727,7 +1400,7 @@
         </div>
         <div id="vt-govde"></div>
         <div id="vt-gecmis"></div>`;
-      container.querySelector('#vt-yerel-tara').addEventListener('click', () => SayfaIsleri.izle(container, () => yerelTara(container)));
+      yerelSecenekleriYukle(container);
       const girdi = container.querySelector('#vt-dosya');
       const birak = container.querySelector('#vt-birak');
       const yukle = (dosyalar) => SayfaIsleri.izle(container, () => dosyalariYukle(container, dosyalar), false);

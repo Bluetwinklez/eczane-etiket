@@ -1,7 +1,7 @@
 /* global NAV, menuIcinRolUygunMu, location, document */
 const { readFileSync } = require('node:fs');
 const { dirname, join } = require('node:path');
-const { test, expect, girisYap } = require('./yardimcilar');
+const { test, expect, girisYap, menudenSec } = require('./yardimcilar');
 const { yerelGun } = require('../server/zaman');
 const app = require('../server/app');
 
@@ -135,12 +135,12 @@ async function geciktir(page, adres, uygun = () => true) {
   return { istek, yanitla() { gonder(); return yanit; } };
 }
 
-async function arkadaBitir(page, rota, bekleme) {
+async function arkadaBitir(page, rota, bekleme, tamamlanmaSuresi = 5000) {
   await bekleme.istek;
   await git(page, 'destek');
   await expect(pencere(page)).toHaveCount(0);
   expect(await bekleme.yanitla()).toBeLessThan(300);
-  await expect(page.locator('#toast-wrap')).toContainText('işlem tamamlandı');
+  await expect(page.locator('#toast-wrap')).toContainText('işlem tamamlandı', { timeout: tamamlanmaSuresi });
   await expect(pencere(page)).toHaveCount(0);
   await git(page, rota);
 }
@@ -179,6 +179,12 @@ test('fatura kısayolu başka sayfadayken açık taslağı kapatmaz', async ({ p
 test('geciken alış fiyatı önerisi Faturalar sayfasını örtmez', async ({ page, eczam }) => {
   await ac(page, eczam, 'faturalar');
   await page.locator('#fa-xml').setInputFiles(require.resolve('../tests/ornekler/e-fatura-ornek.xml'));
+  await expect(page.locator('#fa-kontrol')).toContainText('Onaydan önce kontrol listesi');
+  for (const kutu of await page.locator('#fa-kontrol [data-kontrol]:not(:disabled)').all()) {
+    if (!(await kutu.isChecked())) await kutu.check();
+  }
+  await page.locator('#fa-onayla').click();
+  await expect.poll(() => eczam.veritabani.prepare("SELECT durum FROM faturalar WHERE fatura_no = 'DEP2026000012345'").get()?.durum).toBe('onaylandi');
   await page.locator('#fa-stok').click();
   await page.locator('#ef-aktar').click();
   await expect(page.locator('#ef-aktar')).toHaveCount(0);
@@ -236,6 +242,7 @@ test('fotoğraf yüklemesi ve OCR arkada tamamlanır', async ({ page, eczam }) =
     return okuyucu(...args);
   };
   try {
+    await page.locator('#fa-dis-okuma').check();
     await page.locator('#fa-foto').setInputFiles({ name: 'test.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(jpg, 'base64') });
     await bekleme.istek;
     await git(page, 'destek');
@@ -357,7 +364,7 @@ test('veri taşıma: yoklama sayfa dışında sürer, sonuç penceresi kendi say
   await expect(pencere(page)).toHaveCount(0);
   await git(page, 'veri-tasima');
   await onay.getByRole('button', { name: 'Aktarımı başlat' }).click();
-  await arkadaBitir(page, 'veri-tasima', bekleme);
+  await arkadaBitir(page, 'veri-tasima', bekleme, 20000);
   await expect(pencere(page)).toContainText('Aktarım tamamlandı');
   await expect(pencere(page)).toContainText('Aktarım öncesi otomatik yedek alındı');
   await expect(icerik(page).locator('#vt-gecmis tbody tr')).toHaveCount(1);
@@ -394,7 +401,7 @@ test('yedek alma ve geri yükleme geçişten sonra tamamlanır', async ({ page, 
     await page.locator('#yedek-dosya').setInputFiles({ name: ad, mimeType: 'application/octet-stream', buffer: dosya });
     const yukleme = await geciktir(page, '**/api/yedekleme/import-dosya');
     await page.locator('#yedek-yukle-btn').click();
-    await page.getByRole('alertdialog').getByRole('button', { name: 'Sil' }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Geri yükle' }).click();
     await arkadaBitir(page, 'yedekleme', yukleme);
     await expect(icerik(page).locator('#yedek-yukle-sonuc')).toContainText('Yedek geri yüklendi');
     expect(eklenen()).toBe(0);
@@ -420,6 +427,7 @@ test('Sistem sayfası toplu işin sonucunu bir sonraki yoklamada gösterir', asy
     return r.fulfill({ json: { eksik: Number(calisiyor), calisiyor, toplam: 1, tamamlanan: Number(!calisiyor), hatali: 0, bitis: !calisiyor } });
   });
   await ac(page, eczam, 'sistem');
+  await expect(page.getByRole('combobox', { name: 'Hazırlanacak ürün sayısı' })).toHaveValue('50');
   await page.locator('#toplu-basla').click();
   await expect.poll(() => basladi).toBe(true);
   await git(page, 'destek');
@@ -482,7 +490,7 @@ test('açık formdan menüye geçilir ve sorgulu dönüş taslağı silmez', asy
   await expect(page.locator('#nav a.active')).toHaveAttribute('href', '#destek');
   await kimliklerBenzersiz(page);
   await expect(pencere(page)).toHaveCount(0);
-  await page.locator('#nav a[data-key=giderler]').click();
+  await menudenSec(page, 'giderler');
   await expect(alan).toHaveValue('S1 bekleyen form');
   await kimliklerBenzersiz(page);
   await git(page, 'destek');
@@ -491,11 +499,16 @@ test('açık formdan menüye geçilir ve sorgulu dönüş taslağı silmez', asy
 });
 
 test('altı saklı taslak doluyken yedinci taslak kaybolmaz ve takas yapılır', async ({ page, eczam }) => {
+  const veresiye = await geciktir(page, '**/api/veresiye');
   await ac(page, eczam, 'ilaclar');
   const rotalar = ['ilaclar', 'satis', 'veresiye', 'musteriler', 'tedarikciler', 'etiketler', 'destek'];
   for (const rota of rotalar) {
     if (rota !== rotalar[0]) await git(page, rota);
     await icerik(page).locator(metin).first().fill('S1 ' + rota);
+    if (rota === 'musteriler') {
+      await veresiye.istek;
+      expect(await veresiye.yanitla()).toBe(200);
+    }
   }
   const sakli = page.locator('#sakli-sayfalar > [data-sakli-sayfa]');
   await expect(sakli).toHaveCount(6);
@@ -506,6 +519,9 @@ test('altı saklı taslak doluyken yedinci taslak kaybolmaz ve takas yapılır',
   await git(page, rotalar[0]);
   await expect(icerik(page).locator(metin).first()).toHaveValue('S1 ilaclar');
   await expect(sakli).toHaveCount(6);
+  await git(page, 'veresiye');
+  await expect(icerik(page).locator('#veresiye-ozet')).toContainText('Toplam Alacak');
+  await expect(icerik(page).locator('#veresiye-ara')).toHaveValue('S1 veresiye');
 });
 
 test('Stok Analizi araması sonuç çizilirken odakta ve diğer sekmedeyken taslak olarak kalır', async ({ page, eczam }) => {

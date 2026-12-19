@@ -1,9 +1,14 @@
-/* v15 renkleri ve ölçüleri */
+/* Yeni arayüz tasarım değişkenleri (--ez-*) ve 8 px ızgara bileşenleri */
 :root {
+  --operasyon-ton: initial;
+  --operasyon-zemin: initial;
+  --satis-orani: 0%;
   --ez-bg: #f4f6fa;
   --ez-rail: #ffffff;
   --ez-surface: #ffffff;
   --ez-surface-2: #eef1f6;
+  --ez-zebra: #fafbfd;
+  --ez-row-hover: #f1f5fd;
   --ez-border: #dde2ec;
   --ez-border-soft: #e8ecf4;
   --ez-border-strong: #c8d0df;
@@ -22,17 +27,21 @@
 
   --ez-green-bg: #dcfce7;
   --ez-green-fg: #166534;
+  --ez-green-border: #bbf7d0;
   --ez-warn: #92400e;
   --ez-warn-soft: #fef3c7;
+  --ez-warn-border: #fde68a;
   --ez-crit: #b91c1c;
   --ez-crit-soft: #fee2e2;
   --ez-crit-border: rgba(239, 68, 68, 0.45);
   --ez-purple-bg: #ede9fe;
   --ez-purple-fg: #6d28d9;
+  --ez-purple-border: #ddd6fe;
   --ez-orange-bg: #ffedd5;
   --ez-orange-fg: #9a3412;
 
   --ez-shadow-card: 0 1px 2px rgba(11, 14, 20, 0.04), 0 4px 12px rgba(11, 14, 20, 0.03);
+  --ez-shadow-popover: 0 10px 24px -4px rgba(15, 23, 42, 0.12), 0 4px 8px -2px rgba(15, 23, 42, 0.06);
   --ez-shadow-sel: 0 0 0 3px rgba(37, 99, 235, 0.14), 0 8px 20px rgba(37, 99, 235, 0.10);
   --ez-shadow-btn: 0 4px 14px rgba(37, 99, 235, 0.24);
   --ez-table-head: #f8fafc;
@@ -62,6 +71,7 @@
   --ez-yazi-dugme: 13.5px;
   --ez-yazi-govde: 14px;
   --ez-yazi-baslik: 24px;
+  --ez-yazi-sayfa-baslik: 20px;
 
   --ez-bosluk-1: 4px;
   --ez-bosluk-2: 8px;
@@ -72,6 +82,11 @@
   --ez-kose-kontrol: 9px;
   --ez-kose-kart: 13px;
   --ez-kose-pencere: 16px;
+  --ez-kose-hap: 999px;
+
+  --ez-nav-yukseklik: 56px;
+  --ez-sayfa-ust-yukseklik: 48px;
+  --ez-alt-cubuk-yukseklik: 40px;
 
   --font-govde: 'Manrope', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --font-baslik: 'Bricolage Grotesque', 'Manrope', system-ui, -apple-system, 'Segoe UI', sans-serif;
@@ -180,6 +195,8 @@
   --ez-rail: #07080b;
   --ez-surface: #0a0c10;
   --ez-surface-2: #12151d;
+  --ez-zebra: #0e1118;
+  --ez-row-hover: #161b26;
   --ez-border: #1f2430;
   --ez-border-soft: #171b24;
   --ez-border-strong: #2d3446;
@@ -198,13 +215,16 @@
 
   --ez-green-bg: rgba(34, 197, 94, 0.18);
   --ez-green-fg: #4ade80;
+  --ez-green-border: rgba(34, 197, 94, 0.36);
   --ez-warn: #fbbf24;
   --ez-warn-soft: rgba(245, 158, 11, 0.18);
-  --ez-crit: #f87171;
+  --ez-warn-border: rgba(245, 158, 11, 0.36);
+  --ez-crit: #fb8585;
   --ez-crit-soft: rgba(239, 68, 68, 0.20);
   --ez-crit-border: rgba(248, 113, 113, 0.50);
   --ez-purple-bg: rgba(139, 92, 246, 0.22);
   --ez-purple-fg: #c4b5fd;
+  --ez-purple-border: rgba(139, 92, 246, 0.38);
   --ez-orange-bg: rgba(249, 115, 22, 0.20);
   --ez-orange-fg: #fdba74;
   --ez-success-btn: #15803d;
@@ -212,6 +232,7 @@
   --ez-perde-koyu: rgba(0, 0, 0, 0.92);
 
   --ez-shadow-card: none;
+  --ez-shadow-popover: 0 12px 28px rgba(0, 0, 0, 0.65);
   --ez-shadow-sel: 0 0 0 3px rgba(59, 130, 246, 0.20), 0 0 24px rgba(59, 130, 246, 0.14);
   --ez-shadow-btn: 0 6px 18px rgba(37, 99, 235, 0.30);
   --ez-table-head: #10131a;
