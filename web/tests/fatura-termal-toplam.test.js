@@ -109,3 +109,79 @@ test('termal fiş: çok gürültülü özette KDV etiketi bozuksa tutarlılıkta
   const r2 = metindenFaturaCoz(BOZUK_B.replace('Adv 225,00', 'Xyz 225,00'));
   assert.equal(r2.baslik.kdv, 225);
 });
+
+const KESIK_PSF = `SF PSF Miktar Ecz. Kârı OSF Ískonto KDV Tutar
+1 GOZ ICI ENJEKSIYON 40 MG/ML 1 FLAKON
+10.000,5 5 12,02 8.000,00 41 10 23.600,00
+Vade = 18.03.2027 25.960,00
+Brit Jutar 50.002,50 81 Kdv Mtr 0,00 Toplam 23.600,00
+K Düşümú 4.545,68 81 Kdv 0,00 Aidiyet Isk. 0,00
+Eczac: Kâri 5.461,00 %10 Kdv Mtr 23.600,00 Toplam 23.600,00
+Me. Bedeli 40.000,00 810 Kdv 2.360,00 Kdv 2.360,00
+Kum fek 16.400,00 *20 Kdv Mtr 0,00 Genel 25.960,00
+Dicar: Isk 0,00 $20 Kdv 0,00 Ortalama Vade 18.03.2027`;
+
+test('termal fiş: kesik PSF ve işaretsiz iskonto kalemi kaybettirmez', () => {
+  const { baslik, kalemler } = metindenFaturaCoz(KESIK_PSF);
+  assert.equal(kalemler.length, 1);
+  const [k] = kalemler;
+  assert.equal(k.urun_adi, 'GOZ ICI ENJEKSIYON 40 MG/ML 1 FLAKON');
+  assert.equal(k.miktar, 5);
+  assert.equal(k.tutar, 23600);
+  assert.equal(k.kdv_orani, 10);
+  assert.equal(k.birim_fiyat, 8000);
+  assert.equal(k.psf, null);
+  assert.equal(baslik.kdv_haric, 23600);
+  assert.equal(baslik.kdv, 2360);
+  assert.equal(baslik.toplam, 25960);
+  assert.equal(baslik.vade_tarihi, '2027-03-18');
+});
+
+test('termal fiş: ortalama vade yokken ayraçsız vade satırı okunur', () => {
+  const { baslik } = metindenFaturaCoz(KESIK_PSF.split('Dicar:')[0]);
+  assert.equal(baslik.vade_tarihi, '2027-03-18');
+});
+
+test('termal fiş: tablo başlığının üzerindeki üst bilgiler kalem olmaz', () => {
+  const r = metindenFaturaCoz(`Istanbul GELİR İDARESİ
+b BAŞANLIĞI 0
+120263 P
+Teslimat: T1 Eczane : abc 19287 Fatura No : 6188500000
+ABC2026000000123
+${KESIK_PSF}`);
+  assert.equal(r.kalemler.length, 1);
+  assert.equal(r.kalemler[0].urun_adi, 'GOZ ICI ENJEKSIYON 40 MG/ML 1 FLAKON');
+  assert.equal(r.kalemler[0].miktar, 5);
+  assert.equal(r.kalemler[0].tutar, 23600);
+  assert.equal(r.kaynak.kalemler[0].satir.metin, '1 GOZ ICI ENJEKSIYON 40 MG/ML 1 FLAKON');
+});
+
+test('termal fiş: PSF, Miktar ve Tutar başlığı üstteki tutarlı satırı da dışarıda bırakır', () => {
+  const metin = `UST BILGI 999,00\n${KESIK_PSF.replace('SF PSF Miktar Ecz. Kârı OSF Ískonto KDV Tutar', 'PSF Miktar Tutar')}`;
+  const r = metindenFaturaCoz(metin);
+  assert.equal(r.kalemler.length, 1);
+  assert.equal(r.kalemler[0].tutar, 23600);
+});
+
+test('termal fiş: geçerli kalem varken miktarsız ve sıfır/boş tutarlı satır elenir', () => {
+  for (const satir of ['b BAŞANLIĞI 0', 'ORNEK URUN 8690000000000 ???']) {
+    const metin = KESIK_PSF.replace('\n1 GOZ', `\n${satir}\n1 GOZ`);
+    const r = metindenFaturaCoz(metin);
+    assert.equal(r.kalemler.length, 1);
+    assert.equal(r.kalemler[0].tutar, 23600);
+    assert.equal(r.kaynak.kalemler.length, 1);
+    assert.equal(r.kaynak.kalemler[0].satir.metin, '1 GOZ ICI ENJEKSIYON 40 MG/ML 1 FLAKON');
+    assert.equal(metindenFaturaCoz(satir).kalemler.length, 1, 'başka geçerli kalem yoksa satır korunur');
+  }
+});
+
+test('termal fiş: miktarı bulunan sıfır tutarlı kalem korunur', () => {
+  const metin = KESIK_PSF.replace('\n1 GOZ', '\nBEDELSIZ URUN 2 ADET 0,00\n1 GOZ');
+  const r = metindenFaturaCoz(metin);
+  assert.equal(r.kalemler.length, 2);
+  assert.equal(r.kalemler[0].miktar, 2);
+  assert.equal(r.kalemler[0].tutar, 0);
+  const bedelsiz = metindenFaturaCoz('b BAŞANLIĞI 0\nBEDELSIZ URUN 2 ADET 0,00');
+  assert.equal(bedelsiz.kalemler.length, 1);
+  assert.equal(bedelsiz.kalemler[0].urun_adi, 'BEDELSIZ URUN');
+});
