@@ -1,152 +1,52 @@
 (function () {
   const DURUM_METNI = {
     guncel: ['Program güncel', 'ok'],
-    yeni_surum_var: ['Yeni sürüm var: “Eczam Güncelle” kısayolunu açın (masaüstünde ya da Başlat menüsünde)', 'warn'],
+    yeni_surum_var: ['Yeni sürüm var. Git ile kurulduysa “Eczam Güncelle” kısayolu indirip kurar; kurulum sihirbazıyla kurulduysa yeni Eczam-Kurulum.exe dosyasını indirip çalıştırın (.sha256 ile doğrulayın, verileriniz korunur)', 'warn'],
     kontrol_edilemedi: ['Güncelleme kontrol edilemedi', 'muted'],
     bilinmiyor: ['Güncelleme durumu bilinmiyor', 'muted']
   };
 
-  // Yeni teslim notunu en üste ekleyin ve arşive taşınan kayda dağıtılan commit'i yazın.
-  const UYGULAMA_GUNCELLEMELERI = [
-    {
-      surum: '1.14.45',
-      tarih: '2026-12-13',
-      baslik: 'OCR’da alt satıra düşen parti ve SKT',
-      ozet: 'Fatura kaleminin hemen altında ayrı satıra düşen etiketli parti ve son kullanma tarihi bilgisi kaleme bağlanıyor.'
-    },
-    {
-      surum: '1.14.45',
-      tarih: '2026-12-13',
-      teslim: '#359',
-      commit: '16e29e2',
-      baslik: 'OCR’da ay/yıl biçimli son kullanma tarihi',
-      ozet: 'Faturada yalnızca ay ve yıl olarak yazılan son kullanma tarihleri okunup kaleme işleniyor.'
-    },
-    {
-      surum: '1.14.45',
-      tarih: '2026-12-13',
-      teslim: '#357',
-      commit: 'c689324',
-      baslik: 'OCR’da alt satıra düşen VKN',
-      ozet: 'Etiketinin alt satırına kayan vergi kimlik numarası (VKN) fatura bilgisinden okunabiliyor.'
-    },
-    {
-      surum: '1.14.45',
-      tarih: '2026-12-13',
-      teslim: '#356',
-      commit: 'a6f3a00',
-      baslik: 'OCR’da alt satıra düşen fatura no ve tarih',
-      ozet: 'Etiketlerinin hemen altında ayrı satıra düşen fatura numarası ve fatura tarihi otomatik tanınıyor.'
-    },
-    {
-      surum: '1.14.45',
-      tarih: '2026-12-13',
-      teslim: '#355',
-      commit: '0f206a7',
-      baslik: 'OCR’da alt satıra düşen fatura toplamları',
-      ozet: 'Başlığının alt satırına düşen ara toplam, KDV ve genel toplam tutarları okunabiliyor.'
-    },
-    {
-      surum: '1.14.45',
-      tarih: '2026-12-13',
-      teslim: '#354',
-      commit: '3d4d410',
-      baslik: 'Barkodsuz OCR satırlarında sondaki yüzdeler',
-      ozet: 'Barkod bulunmayan fatura kalemi satırlarının sonundaki iskonto ve KDV yüzdeleri ayrıştırılıyor.'
-    },
-    {
-      surum: '1.14.45',
-      tarih: '2026-12-13',
-      teslim: '#353',
-      commit: '701b236',
-      baslik: 'OCR fatura satırlarında sondaki yüzdeler',
-      ozet: 'Fatura kalemi satırlarının sonunda yer alan iskonto ve KDV yüzdeleri doğru alanlara aktarılıyor.'
-    },
-    {
-      surum: '1.14.45',
-      tarih: '2026-12-13',
-      teslim: '#352',
-      commit: '923ef75',
-      baslik: 'Mobil fatura düzenleme ve onay sırası',
-      ozet: 'Mobilde bir fatura kalemi düzenlenirken veya kaydedilirken onay bekler. Onay sürerken kalemler düzenlemeye kapanır.'
-    },
-    {
-      surum: '1.14.45',
-      tarih: '2026-12-13',
-      teslim: '#351',
-      commit: '336d136',
-      baslik: 'Mobilde fatura onayı',
-      ozet: 'Faturayı, gerekli kontrolleri tamamlayarak doğrudan Kalemleri incele penceresinden onaylayabilirsiniz.'
-    },
-    {
-      surum: '1.14.45',
-      tarih: '2026-12-12',
-      teslim: '#350',
-      commit: '3efaebd',
-      baslik: 'Mobilde fatura kalemi düzenleme',
-      ozet: 'Ürün adı, barkod, miktar, fiyat ve KDV bilgileri mobil fatura kalemi kartından düzenlenebiliyor.'
-    },
-    {
-      surum: '1.14.45',
-      tarih: '2026-12-12',
-      teslim: '#349',
-      commit: '5bef0f9',
-      baslik: 'Destek ekranında Uygulama Güncellemeleri kartı',
-      ozet: 'Bu ekranda sürüm geçmişini okuyabilirsiniz. Fatura kalemleri yalnızca ürün, birim, fiyat, iskonto, KDV ve varsa parti/SKT bilgileri uyumlu olduğunda birleştirilir.'
-    },
-    {
-      surum: '1.14.45',
-      tarih: '2026-12-12',
-      teslim: '#347–#348',
-      commit: '8281d46',
-      baslik: 'Kalem gezintisi ve satır bölme/birleştirme',
-      ozet: 'Enter ile kalem gezintisi ve satır bölme/birleştirme akışları eklendi.'
-    },
-    {
-      surum: '1.14.45',
-      tarih: '2026-12-12',
-      teslim: '#340–#346',
-      commit: '823dd91',
-      baslik: 'Mobil taslak önizleme, web koruma ve OCR/baskı iyileştirmeleri',
-      ozet: 'Mobil taslak önizleme, web çift yükleme/kayıt koruması, OCR kısa tarihler ve masaüstü taslak/baskı iyileştirmeleri teslim edildi.'
-    }
-  ];
+  // Sürüm notları CHANGELOG.md'den gelir (/api/sistem/yenilikler); en yeni sürüm "son teslim" kartıdır.
+  function maddeHtml(m) {
+    const alt = (m.alt || []).length
+      ? `<ul style="margin:4px 0 0;padding-left:18px">${m.alt.map((a) => `<li>${UI.esc(a)}</li>`).join('')}</ul>`
+      : '';
+    return `<li>${UI.esc(m.baslik)}${alt}</li>`;
+  }
 
-  function guncellemeOgesiHtml(g, index, baslikEtiketi) {
-    const baslik = `<${baslikEtiketi} style="margin:0;font-size:${baslikEtiketi === 'h4' ? '1em' : '0.96em'}">${UI.esc(g.baslik)}</${baslikEtiketi}>`;
+  function surumOgesiHtml(g, baslikEtiketi) {
     return `
-      <li style="padding:10px 12px;border:1px solid var(--border, rgba(128,128,128,0.25));border-radius:8px" data-guncelleme-index="${index}">
+      <li style="padding:10px 12px;border:1px solid var(--border, rgba(128,128,128,0.25));border-radius:8px" data-surum="${UI.esc(g.surum)}">
         <article>
           <div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-bottom:6px">
-            ${baslik}
+            <${baslikEtiketi} style="margin:0;font-size:${baslikEtiketi === 'h4' ? '1em' : '0.96em'}">Sürüm ${UI.esc(g.surum)}</${baslikEtiketi}>
             <span class="badge ok">v${UI.esc(g.surum)}</span>
-            <time datetime="${UI.esc(g.tarih)}" class="badge muted">${UI.esc(g.tarih)}</time>
-            ${g.teslim ? `<span class="badge muted">${UI.esc(g.teslim)}</span>` : ''}
-            ${g.commit ? `<span class="badge muted" data-commit="${UI.esc(g.commit)}">${UI.esc(g.commit)}</span>` : ''}
           </div>
-          <p style="margin:0;color:var(--text-muted)">${UI.esc(g.ozet)}</p>
+          <ul style="margin:0;padding-left:18px;color:var(--text-muted)">${(g.maddeler || []).map(maddeHtml).join('')}</ul>
         </article>
       </li>`;
   }
 
-  function guncellemelerKartiHtml() {
-    const [sonTeslim, ...oncekiTeslimler] = UYGULAMA_GUNCELLEMELERI;
-    const sonHtml = sonTeslim
-      ? `<ol id="ds-son-teslim" style="list-style:none;padding:0;margin:12px 0 0;display:grid;gap:10px">${guncellemeOgesiHtml(sonTeslim, 0, 'h4')}</ol>`
-      : '';
+  function guncellemelerIcerikHtml(liste) {
+    const [sonTeslim, ...oncekiTeslimler] = Array.isArray(liste) ? liste : [];
+    if (!sonTeslim) return '<p class="form-ipucu">Sürüm notu bulunamadı.</p>';
+    const sonHtml = `<ol id="ds-son-teslim" style="list-style:none;padding:0;margin:12px 0 0;display:grid;gap:10px">${surumOgesiHtml(sonTeslim, 'h4')}</ol>`;
     const oncekiHtml = oncekiTeslimler.length
       ? `
-        <h4 id="ds-onceki-baslik" style="margin:14px 0 8px;font-size:0.95em;color:var(--text-muted)">Önceki teslimler</h4>
+        <h4 id="ds-onceki-baslik" style="margin:14px 0 8px;font-size:0.95em;color:var(--text-muted)">Önceki sürümler</h4>
         <ol id="ds-onceki-teslimler" aria-labelledby="ds-onceki-baslik" style="list-style:none;padding:0;margin:0;display:grid;gap:10px">
-          ${oncekiTeslimler.map((g, i) => guncellemeOgesiHtml(g, i + 1, 'h5')).join('')}
+          ${oncekiTeslimler.map((g) => surumOgesiHtml(g, 'h5')).join('')}
         </ol>`
       : '';
+    return sonHtml + oncekiHtml;
+  }
+
+  function guncellemelerKartiHtml() {
     return `
       <section class="card" style="margin-top:16px" id="ds-guncellemeler" aria-labelledby="ds-guncellemeler-baslik">
         <h3 id="ds-guncellemeler-baslik" style="margin-top:0">Uygulama Güncellemeleri</h3>
         <p id="ds-calisan-commit" class="form-ipucu" hidden></p>
-        ${sonHtml}
-        ${oncekiHtml}
+        <div id="ds-guncelleme-icerik"><span class="form-ipucu">Sürüm notları yükleniyor…</span></div>
       </section>`;
   }
 
@@ -173,7 +73,12 @@
         ${guncellemelerKartiHtml()}
         <div class="card" style="margin-top:16px" id="ds-surum"><span class="form-ipucu">Sürüm bilgisi yükleniyor…</span></div>`;
 
-      const surum = await Api.get('/api/sistem/surum').catch(() => ({}));
+      const [surum, yenilikler] = await Promise.all([
+        Api.get('/api/sistem/surum').catch(() => ({})),
+        Api.get('/api/sistem/yenilikler').catch(() => [])
+      ]);
+      const icerik = container.querySelector('#ds-guncelleme-icerik');
+      if (icerik) icerik.innerHTML = guncellemelerIcerikHtml(yenilikler);
 
       const calisanCommit = container.querySelector('#ds-calisan-commit');
       if (surum.kisa && calisanCommit) {
