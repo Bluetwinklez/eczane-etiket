@@ -5,6 +5,11 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [Yayınlanmamış]
+
+- Destek sayfasındaki güncelleme listesi artık program sürüm notlarından geliyor ve en yeni sürümü gösteriyor.
+- Güncelleme açıklamaları düzeltildi: kurulum sihirbazıyla kurulan programda yeni kurulum dosyasını indirme, doğrulama ve çalıştırma adımları anlatılıyor.
+
 ## [1.14.53]
 
 ### Fatura ve stok

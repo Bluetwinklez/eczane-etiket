@@ -134,7 +134,10 @@ Betik şunları yapar: Node.js ve Git yoksa kurar (winget ile), programı `Kulla
 | `kurulum\eczam-durdur.bat` | Sunucuyu durdurur |
 | `web\data\sunucu.log`, `web\data\hatalar.log` | Sunucu çıktısı ve hata günlüğü |
 
-**Güncelleme:** Program içinde **Destek / Hata Bildir** sayfası yeni sürüm olup olmadığını gösterir; varsa **Eczam Güncelle** kısayoluna çift tıklayın. Güncelleme veritabanınıza dokunmaz.
+**Güncelleme:** Program içinde **Destek / Hata Bildir** sayfası yeni sürüm olup olmadığını ve sürüm notlarını gösterir. Güncelleme veritabanınıza dokunmaz.
+
+- *Betikle (git) kurulduysa:* **Eczam Güncelle** kısayoluna çift tıklayın; yedek alır, son sürümü indirir ve kurar.
+- *Kurulum sihirbazıyla kurulduysa:* **Eczam Güncelle** şu an yalnızca sürüm sayfasını açar, kendisi indirip kurmaz. Adımlar: (1) sürüm sayfasından `Eczam-Kurulum.exe` ve `.sha256` dosyasını indirin; (2) dosyanın SHA-256 değerini `.sha256` dosyasındakiyle karşılaştırın (`certutil -hashfile Eczam-Kurulum.exe SHA256`), uyuşmuyorsa çalıştırmayın; (3) `Eczam-Kurulum.exe` dosyasını çalıştırın, eski kurulumun üzerine kurulur; veritabanınız, yedekleriniz ve ayarlarınız korunur.
 
 **Hata olursa:** Programda **Destek / Hata Bildir** sayfasını açın, ne olduğunu kısaca yazıp **Raporu kopyala**'ya basın ve metni destek sohbetine yapıştırın. Rapor sürüm bilgisini ve son hataları içerir; şifre ve müşteri bilgisi eklenmez. Program hiç açılmıyorsa `web\data\sunucu.log` dosyasının son satırlarını gönderin.
 
