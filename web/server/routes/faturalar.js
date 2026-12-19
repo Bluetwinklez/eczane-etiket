@@ -339,7 +339,8 @@ function yerelOcrAlanlariniYaz(id, sonuc, okuyan = 'yerel-ocr', metin = null) {
   odemeTespiti(id);
   return { durum, uyarilar };
 }
-function yerelOcrYaz(fatura, sonuc, { otomatikStok = false, kullanici = null, beklenenRevizyon = null, gerekce = null, konumlar = null, motor = null, metin = null } = {}) {
+// qrMetin: istemcinin sayfalarda çözdüğü, sunucuda doğrulanmış karekod; fatura kayıtlı karekodsuzsa saklanır.
+function yerelOcrYaz(fatura, sonuc, { otomatikStok = false, kullanici = null, beklenenRevizyon = null, gerekce = null, konumlar = null, motor = null, metin = null, qrMetin = null } = {}) {
   db.exec('BEGIN IMMEDIATE');
   try {
     const taze = faturaGetir(fatura.id, fatura.sube_id);
@@ -379,6 +380,7 @@ function yerelOcrYaz(fatura, sonuc, { otomatikStok = false, kullanici = null, be
       db.exec('ROLLBACK');
       return { cakisma: true, guncelRevizyon: art.guncelRevizyon };
     }
+    if (qrMetin && !taze.qr_veri) db.prepare('UPDATE faturalar SET qr_veri = ? WHERE id = ?').run(qrMetin, taze.id);
     const kayit = yerelOcrAlanlariniYaz(taze.id, sonuc, 'yerel-ocr', metin);
     const sonraki = anlikGoruntu(faturaGetir(taze.id, taze.sube_id), kalemlerGetir(taze.id));
     olayKaydet({
@@ -1134,6 +1136,15 @@ const BELGE_TURU_SQL = "COALESCE(belge_turu, belge_tipi, 'alis')";
 // Toplamlarda iade faturasi alistan duser (net alis); irsaliye, hizmet ve genel gider mal alis toplamina girmez
 const ISARET = `(CASE WHEN ${BELGE_TURU_SQL} = 'iade' THEN -1 WHEN ${BELGE_TURU_SQL} IN ('irsaliye', 'hizmet', 'genel_gider') THEN 0 ELSE 1 END)`;
 const tekDeger = (v) => (typeof v === 'string' ? v.trim() : '');
+// Tanınmayan ödeme süzgeci sessizce yok sayılıp tüm faturalar dönmesin
+function listeSuzgecHatasi(query) {
+  const odemeSekli = tekDeger(query.odeme_sekli);
+  if (odemeSekli && !ODEME_SEKILLERI.includes(odemeSekli)) return 'Ödeme şekli süzgeci geçersiz (peşin, vadeli, haftalık ya da belirsiz olmalı)';
+  const odemeDurumu = tekDeger(query.odeme_durumu);
+  if (odemeDurumu && !OSS.ODEME_DURUM_SUZGECLERI.includes(odemeDurumu)) return 'Ödeme durumu süzgeci geçersiz (odenmemis_vadeli, bu_hafta ya da gecikmis olmalı)';
+  return null;
+}
+
 function listeSorgusu(subeId, query) {
   const kosul = ['sube_id = ?'];
   const p = [subeId];
@@ -1252,6 +1263,8 @@ function faturaListeSayfasi(subeId, query) {
 }
 
 router.get('/', faturaYetki('goruntule'), (req, res) => {
+  const suzgecHatasi = listeSuzgecHatasi(req.query);
+  if (suzgecHatasi) return res.status(400).json({ error: suzgecHatasi });
   if (req.query.sayfali !== '1') return res.json(faturalariListele(req.user.sube_id, req.query));
   const sayfa = faturaListeSayfasi(req.user.sube_id, req.query);
   if (!sayfa) return res.status(400).json({ error: 'Geçersiz fatura liste imleci' });
@@ -1284,6 +1297,8 @@ router.put('/yz-izni', faturaYetki('yonetim'), requireRole('admin'), (req, res) 
 
 // Ozet kartlari (suzgece gore) ve suzgec secenekleri. Liste 500 satirla sinirli; toplamlar sinirsiz hesaplanir.
 router.get('/ozet', faturaYetki('goruntule'), (req, res) => {
+  const suzgecHatasi = listeSuzgecHatasi(req.query);
+  if (suzgecHatasi) return res.status(400).json({ error: suzgecHatasi });
   const { where, p } = listeSorgusu(req.user.sube_id, req.query);
   const o = db.prepare(
     `SELECT COUNT(*) AS adet, ROUND(COALESCE(SUM(${ISARET} * toplam), 0), 2) AS toplam, ROUND(COALESCE(SUM(${ISARET} * kdv), 0), 2) AS kdv,
@@ -2594,13 +2609,17 @@ router.post('/:id/yerel-oku', faturaYetki('duzenle'), (req, res) => {
   const konum = konumlariOku(b.konumlar);
   if (konum.hata) return res.status(400).json({ error: konum.hata });
   const motor = ocrMotoruOku(b.motor);
-  const qr = f.qr_veri ? qrCoz(f.qr_veri) : null;
+  if (b.qr !== undefined && b.qr !== null && typeof b.qr !== 'string') return res.status(400).json({ error: 'Karekod geçersiz' });
+  // Kayıtlı karekod önce gelir; yoksa istemcinin sayfada çözdüğü karekod doğrulanıp kullanılır (geçersizse yok sayılır)
+  const yeniQrMetin = !f.qr_veri && typeof b.qr === 'string' ? b.qr.slice(0, 4000) : null;
+  const yeniQr = yeniQrMetin ? qrCoz(yeniQrMetin) : null;
+  const qr = f.qr_veri ? qrCoz(f.qr_veri) : yeniQr;
   const sonuc = metindenFaturaCoz(b.metin, qr);
   if (!yerelOcrAnlamliMi(sonuc)) {
     okumaKaydiYaz({ faturaId: f.id, subeId: f.sube_id, kullaniciId: req.user.id, yol: 'ocr', motor, durum: 'bos', hataKodu: 'metin_yok', sayfaSayisi: f.sayfa_sayisi || null });
     return res.status(422).json({ error: 'Metinden okunabilir fatura bilgisi çıkarılamadı; mevcut düzenlemeleriniz korundu.', korundu: true });
   }
-  const kayit = yerelOcrYaz(f, sonuc, { otomatikStok: b.otomatik_stok === true, kullanici: req.user, beklenenRevizyon: rev.revizyon, gerekce: ger.gerekce, konumlar: konum.konumlar, motor, metin: b.metin });
+  const kayit = yerelOcrYaz(f, sonuc, { otomatikStok: b.otomatik_stok === true, kullanici: req.user, beklenenRevizyon: rev.revizyon, gerekce: ger.gerekce, konumlar: konum.konumlar, motor, metin: b.metin, qrMetin: yeniQr ? yeniQrMetin : null });
   if (kayit.bulunamadi) return res.status(404).json({ error: 'Fatura bulunamadı' });
   if (kayit.iptal) return res.status(409).json({ error: 'İptal edilmiş fatura yeniden okunamaz.', kod: 'fatura_iptal' });
   if (kayit.bagli) return bagliHareketHatasi(res, kayit.bagli, 'yeniden okunamaz');

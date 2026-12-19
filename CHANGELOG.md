@@ -5,6 +5,28 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.61]
+
+### Fatura
+
+- Faturadaki belge iskontosu toplam kontrolünde hesaba katılıyor; iskonto sonrası girilen tutarlar artık "toplam tutmuyor" uyarısı vermiyor.
+- Ödeme şekli belirsiz faturada stoğa alınırken kullanılan varsayılan vade faturada da görünüyor; ödeme şekli kendiliğinden değişmiyor. Liste süzgeci "Ödenmemiş (vadeli + haftalık)" olarak netleşti, geçersiz süzgeç değerleri hata veriyor.
+- Mal kabulde sayı olmayan adet "adet sayı olmalı" diye bildiriliyor. Kasiyer artık tedarikçi iletişim ve vade bilgilerini göremiyor.
+
+## [1.14.60]
+
+### Fatura
+
+- Bilgisayardan yüklenen fatura fotoğrafı ya da PDF'indeki e-Fatura / e-Arşiv karekodu artık okunuyor; tedarikçi VKN'si, fatura no, tarih, ETTN ve toplamlar karekoddan dolduruluyor.
+- "Yerel OCR ile oku" düğmesi de sayfadaki karekodu arıyor; aynı ETTN'li fatura ikinci kez kaydedilmiyor.
+
+## [1.14.59]
+
+### Fatura
+
+- Stok girişi geri alınan ya da ters işlem yapılan faturanın borcu artık yalnızca kendisini kapatıyor; başka faturalar yanlışlıkla "ödendi" görünmüyor.
+- Ödeme takvimi, gecikmiş/bu hafta süzgeçleri, yaklaşan vadeler ve tedarikçi açık faturaları geri alma sonrasında gerçek borçları yeniden doğru gösteriyor.
+
 ## [1.14.58]
 
 ### Fatura

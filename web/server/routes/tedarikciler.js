@@ -48,8 +48,11 @@ function tedarikcileriAra(q) {
   return db.prepare('SELECT * FROM tedarikciler ORDER BY firma_adi').all();
 }
 
+// Kasiyer yalnız ad ve kimliği görür; iletişim, vade ve ödeme varsayılanları yönetici/eczacıya açık
+const tamYetkili = (req) => ['admin', 'eczaci'].includes(req.user && req.user.rol);
 router.get('/', (req, res) => {
-  res.json(tedarikcileriAra(req.query.q));
+  const liste = tedarikcileriAra(req.query.q);
+  res.json(tamYetkili(req) ? liste : liste.map((t) => ({ id: t.id, firma_adi: t.firma_adi })));
 });
 
 function acikFaturalar(tedarikciId, subeId) {
@@ -206,7 +209,7 @@ router.post('/:id/avans-dagit', yonetici, (req, res) => {
   const sube = req.user.sube_id;
   const sonuc = hareketIslemi(() => {
     const hareketler = cariHareketleri(sube, t.id);
-    const terslenen = new Set(hareketler.map((h) => h.ters_odeme_id).filter(Boolean));
+    const terslenen = new Set(hareketler.flatMap((h) => [h.ters_odeme_id, h.ters_hareket_id]).filter(Boolean));
     const tahsis = tahsisGorunumu(sube, t.id, hareketler);
     const acikTry = tahsis.faturalar.filter((f) => f.para_birimi === 'TRY' && f.kalan > 0);
     if (!acikTry.length) return { dagitilan: 0, kapanan: 0 };
@@ -258,7 +261,12 @@ router.delete('/hareketler/:id', requireRole('admin'), (req, res) => {
     if (!h) return { durum: 404, hata: 'Hareket bulunamadı' };
     if (h.mal_kabul_id) return { durum: 409, hata: 'Mal kabulden oluşan fatura buradan silinemez' };
     if (h.ters_odeme_id) return { durum: 409, hata: 'Ödeme geri alma kaydı silinemez' };
+    if (h.ters_hareket_id) return { durum: 409, hata: 'Ters kayıt silinemez' };
     if (db.prepare('SELECT 1 FROM tedarikci_hareketleri WHERE ters_odeme_id = ?').get(h.id)) return { durum: 204 };
+    // Ters işlemle kapatılmış hareket ikinci kez geri alınmaz ya da silinmez (ters kaydı sahipsiz kalmasın)
+    if (db.prepare('SELECT 1 FROM tedarikci_hareketleri WHERE ters_hareket_id = ?').get(h.id)) {
+      return h.tip === 'odeme' ? { durum: 204 } : { durum: 409, hata: 'Ters işlemle kapatılmış hareket silinemez' };
+    }
     const gun = hareketGunu(h);
     if (kilitliyseReddet(res, gun)) return null;
     if (h.tip === 'odeme' && h.tutar > 0 && h.odeme_sekli !== 'iade' && h.aciklama !== 'Veri taşıma: devir bakiyesi') {
@@ -383,7 +391,7 @@ router.get('/:id/fiyat-uygunlugu', yonetici, (req, res) => {
   res.json({ tedarikci_id: t.id, ...v });
 });
 
-router.get('/:id', (req, res) => {
+router.get('/:id', yonetici, (req, res) => {
   const row = db.prepare('SELECT * FROM tedarikciler WHERE id = ?').get(req.params.id);
   if (!row) return res.status(404).json({ error: 'Tedarikçi bulunamadı' });
   res.json(row);

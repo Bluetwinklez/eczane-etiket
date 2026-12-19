@@ -303,8 +303,14 @@ function kontrolEt({ baslik, kalemler }) {
       const fark = Math.abs(hesaplanan - faturaKurus);
       if (fark) uyarilar.push(`${satirEtiketi} (${lira(hesaplanan)} TL) ${faturaEtiketi} (${lira(faturaKurus)} TL) farklı. Fark: ${lira(fark)} TL.`);
     };
-    farkiEkle(baslik.kdv_haric, net, 'Satırların KDV hariç toplamı', 'fatura toplamından');
-    farkiEkle(baslik.toplam, net + kdv, 'Satırların KDV dahil toplamı', 'ödenecek tutardan');
+    // Belge duzeyi iskonto: satir toplamindan dusulur, KDV orantili; iskonto oncesi/sonrasi girilene en yakin olan kullanilir
+    const isk = baslik.iskonto > 0 ? kurus(baslik.iskonto) : 0;
+    const iskVar = isk > 0 && isk < net;
+    const netS = iskVar ? net - isk : net;
+    const kdvS = iskVar ? Math.round(kdv * netS / net) : kdv;
+    const yakin = (a, b, beklenen) => (beklenen == null || Math.abs(b - kurus(beklenen)) < Math.abs(a - kurus(beklenen)) ? b : a);
+    farkiEkle(baslik.kdv_haric, iskVar ? yakin(net, netS, baslik.kdv_haric) : net, 'Satırların KDV hariç toplamı', 'fatura toplamından');
+    farkiEkle(baslik.toplam, iskVar ? yakin(net + kdv, netS + kdvS, baslik.toplam) : net + kdv, 'Satırların KDV dahil toplamı', 'ödenecek tutardan');
   }
   for (const [i, k] of kalemler.entries()) {
     if (k.miktar && k.birim_fiyat && k.tutar !== null) {

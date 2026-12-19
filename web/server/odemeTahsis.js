@@ -1,6 +1,6 @@
 const { createHash } = require('node:crypto');
 const { db } = require('./db');
-const { cariHareketleri } = require('./cariDonem');
+const { cariHareketleri, tersKayitNetleri, netIsaretliTutar } = require('./cariDonem');
 const { kurus, para } = require('./faturaMaliyet');
 const { gecerliGun, yerelGun } = require('./zaman');
 
@@ -61,20 +61,33 @@ function tahsisSatirlari(sube, tedarikciId) {
 
 function tahsisGorunumu(sube, tedarikciId, hareketler = cariHareketleri(sube, tedarikciId)) {
   const terslenen = new Set(hareketler.map((h) => h.ters_odeme_id).filter(Boolean));
+  // Ters kayıt yalnızca kendi asıl hareketini kapatır (kısmi ise kalanı bırakır); kendisi tahsise girmez.
+  const { net, atla } = tersKayitNetleri(hareketler);
+  const etkinTutar = new Map();
+  const tersleKapanan = new Set();
+  for (const h of hareketler) {
+    if (!net.has(h.id) || atla.has(h.id)) continue;
+    const e = netIsaretliTutar(h, net);
+    if (e === null) continue;
+    if (e === 0n) tersleKapanan.add(h.id);
+    // İşaretli etki satırın kendi tutar biçimine çevrilir: borç +, ödeme ve iade +|tutar|.
+    else etkinTutar.set(h.id, h.tip === 'fatura' && h.hareket_turu !== 'iade' ? e : -e);
+  }
   const satirlar = tahsisSatirlari(sube, tedarikciId);
   const odemeTahsisleri = Map.groupBy(satirlar, (s) => s.odeme_id);
   const faturayaTahsis = new Map();
   for (const s of satirlar) {
-    if (!terslenen.has(s.odeme_id)) {
+    if (!terslenen.has(s.odeme_id) && !tersleKapanan.has(s.odeme_id)) {
       faturayaTahsis.set(s.fatura_hareket_id, (faturayaTahsis.get(s.fatura_hareket_id) || 0n) + BigInt(s.tutar_kurus));
     }
   }
 
   const gruplar = new Map();
   const sirala = (a, b) => (vadeGunu(a) || '').localeCompare(vadeGunu(b) || '') || a.id - b.id;
+  const tutarOku = (h) => etkinTutar.get(h.id) ?? kurus(h.tutar);
   for (const h of hareketler) {
-    const tutar = kurus(h.tutar);
-    if (!h.para_birimi || tutar === null || terslenen.has(h.id) || h.ters_odeme_id) continue;
+    const tutar = tutarOku(h);
+    if (!h.para_birimi || tutar === null || terslenen.has(h.id) || h.ters_odeme_id || atla.has(h.id) || tersleKapanan.has(h.id)) continue;
     const anahtar = `${h.tedarikci_id}:${h.para_birimi}`;
     if (!gruplar.has(anahtar)) {
       gruplar.set(anahtar, { para_birimi: h.para_birimi, faturalar: [], eskiOdeme: 0n, belgeMahsubu: 0n, avans: 0n });
@@ -97,7 +110,7 @@ function tahsisGorunumu(sube, tedarikciId, hareketler = cariHareketleri(sube, te
     let eskiMahsup = 0n;
     // Açık tahsis önce uygulanır. Eski havuz, kalanları vade ve sonra kimlik sırasıyla kapatır.
     for (const h of g.faturalar.sort(sirala)) {
-      const tutar = kurus(h.tutar);
+      const tutar = tutarOku(h);
       const acikTahsis = enAz(tutar, faturayaTahsis.get(h.id) || 0n);
       const kullanilan = enAz(tutar - acikTahsis, mahsup);
       const kalan = tutar - acikTahsis - kullanilan;
@@ -116,7 +129,7 @@ function tahsisGorunumu(sube, tedarikciId, hareketler = cariHareketleri(sube, te
     bakiyeler,
     hareketler: hareketler.map((h) => ({
       ...hareketAlanlari(h),
-      geri_alindi: terslenen.has(h.id),
+      geri_alindi: terslenen.has(h.id) || (h.hareket_turu === 'odeme' && tersleKapanan.has(h.id)),
       tahsisler: (odemeTahsisleri.get(h.id) || []).map(({ fatura_hareket_id, belge_no, tutar_kurus }) =>
         ({ fatura_hareket_id, belge_no, tutar: para(BigInt(tutar_kurus)) }))
     }))
