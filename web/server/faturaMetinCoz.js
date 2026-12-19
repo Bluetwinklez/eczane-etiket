@@ -7,6 +7,43 @@ const { gtinGecerli } = require('../public/js/barkod');
 const y2 = (n) => (n === null || n === undefined || Number.isNaN(Number(n)) ? null : Math.round(Number(n) * 100) / 100);
 const buyukTr = (m) => String(m || '').toLocaleUpperCase('tr-TR');
 
+// Türkçe harfleri katlayarak büyük ASCII'ye çevirir ("Aidiyet İsk." -> "AIDIYET ISK."); anahtar kelime eşleştirmesi içindir.
+const KATLAMA = { Ç: 'C', Ğ: 'G', İ: 'I', I: 'I', Ö: 'O', Ş: 'S', Ü: 'U', Â: 'A', Î: 'I', Û: 'U' };
+const katla = (m) => buyukTr(m).replace(/[ÇĞİÖŞÜÂÎÛ]/g, (h) => KATLAMA[h] || h);
+
+// Özet / toplam / vergi / iskonto / üst bilgi satırları hiçbir zaman ürün kalemi olmaz.
+// Güçlü kelimeler satırın herhangi bir yerinde geçerse yeter; KDV/İSK gibi kalem içinde etiketli oran olarak da yazılan
+// kelimeler yalnız satırın başında (önündeki 1-2 harflik OCR kırıntısı atlanarak) özet sayılır.
+const OZET_GUCLU = new Set([
+  'TOPLAM', 'TOPLAMI', 'GENEL', 'MATRAH', 'MATRAHI', 'MTR', 'AIDIYET', 'VADE', 'VADESI', 'YALNIZ', 'YALNIZCA', 'ODENECEK',
+  'TASIMA', 'VKN', 'TCKN', 'MERSIS', 'ETTN', 'IBAN', 'FATURA', 'SAATI', 'ORTALAMA', 'YEKUN', 'NAKLI', 'DEVREDEN', 'HESAPLANAN'
+]);
+const OZET_BAS = new Set(['KDV', 'KDV.', 'ISK', 'ISK.', 'ISKONTO', 'TOPLAM', 'ARA', 'NET', 'BRUT', 'TUTAR', 'GENEL']);
+function ozetSatiriMi(satir) {
+  const kelimeler = katla(satir).split(/[^A-Z0-9.]+/).map((k) => k.replace(/^\.+|\.+$/g, '')).filter(Boolean);
+  if (kelimeler.some((k) => OZET_GUCLU.has(k))) return true;
+  // Baştaki OCR kırıntısını ("x", "S", "ve") atla; rakam içeren kelimede dur
+  let i = 0;
+  while (i < kelimeler.length - 1 && i < 2 && kelimeler[i].length <= 2 && !/\d/.test(kelimeler[i])) i++;
+  const ilk = kelimeler[i] || '';
+  if (!OZET_BAS.has(ilk)) return false;
+  // "KDV %10 125,00" gibi etiketli oranla başlayan gerçek kalem satırı yoktur; yine de barkod varsa kalem sayılır
+  return !/\d{8,14}/.test(satir);
+}
+
+// OCR'ın binlik ayırıcı çevresine koyduğu boşlukları kapatır: "2. 494,05", "2 .494,05" -> "2.494,05".
+// Yalnız arkasında kuruşlu (",dd") Türk biçimli sayı varsa birleştirir; sıra numarası ya da miktar yutulmaz.
+function ocrSayiBirlestir(satir) {
+  // "©,00" gibi sayı içinde 0 yerine okunan © düzeltilir
+  let s = String(satir || '').replace(/©(?=[\d.,])|(?<=[\d.,])©/g, '0');
+  for (let k = 0; k < 3; k++) {
+    const yeni = s.replace(/(?<![\d.,])(\d{1,3}(?:\.\d{3})*)(?:\s+\.\s*|\.\s+)(\d{3}(?:\.\d{3})*,\d{1,2})(?![\d])/g, '$1.$2');
+    if (yeni === s) break;
+    s = yeni;
+  }
+  return s;
+}
+
 // Yalnizca barkod ve sayisal parcalarda OCR'da sik karisan harfleri rakama cevirir
 function ocrSayiDuzelt(metin) {
   return String(metin || '')
@@ -209,7 +246,10 @@ function tutarDovizi(parca) {
 
 const TUTAR_SON_SAYI = /(?:^|[\s:=₺€$])(?<!%\s*)(-?\d[\d.,]*)(?=\s*(?:TL|TRY|EUR|USD|₺|€|\$)?\s*$)/i;
 const TEKIL_TUTAR_SATIR = /^(?:[₺€$]\s*)?(-?\d[\d.,]*)(?:\s*(?:TL|TRY|EUR|USD|₺|€|\$))?$/i;
-const TUTAR_ETIKETI = /(?:(?<kdv_haric>MAL\s*H[İI]ZMET\s*TOPLAM|ARA\s*TOPLAM|KDV\s*HAR[İI][ÇC]|MATRAH\s*TOPLAM)|(?<iskonto>TOPLAM\s*[İI]SKONTO|[İI]SKONTO\s*TOPLAM)|(?<kdv>HESAPLANAN\s*KDV|TOPLAM\s*KDV|KDV\s*TUTARI|^KDV(?=\s*\(?\s*%\s*\d))|(?<toplam>[ÖO]DENECEK\s*TUTAR|GENEL\s*TOPLAM|VERG[İI]LER\s*DAH[İI]L))/g;
+const TUTAR_ETIKETI = /(?:(?<kdv_haric>MAL\s*H[İI]ZMET\s*TOPLAM|ARA\s*TOPLAM|KDV\s*HAR[İI][ÇC]|MATRAH\s*TOPLAM)|(?<iskonto>TOPLAM\s*[İI]SKONTO|[İI]SKONTO\s*TOPLAM|^A[İI]D[İI]YET\s*[İI]SK(?:ONTO)?\.?)|(?<kdv>HESAPLANAN\s*KDV|TOPLAM\s*KDV|KDV\s*TUTARI|^KDV(?=\s*\(?\s*%\s*\d)|^KDV(?=\s*[:=]?\s*[₺€$]?\s*-?\d[\d. ]*[.,]\d{2}(?:\s*(?:TL|TRY|₺))?\s*$))|(?<toplam>[ÖO]DENECEK\s*TUTAR|GENEL\s*TOPLAM|VERG[İI]LER\s*DAH[İI]L|^GENEL(?=\s*[:=]?\s*[₺€$]?\s*-?\d[\d. ]*[.,]\d{2}(?:\s*(?:TL|TRY|EUR|USD|₺|€|\$))?\s*$)))/g;
+// Depo fişi alt tablosu: yalın "Toplam 2.267,32" (KDV öncesi) ve "%10 Kdv Mtr 2.267,32 Kdv 226,73" oran satırı
+const CIPLAK_TOPLAM = /^TOPLAM\s*[:=]?\s*[₺€$]?\s*(-?\d[\d. ]*[.,]\d{2})(?:\s*(?:TL|TRY|₺))?\s*$/;
+const ORAN_MATRAH_SATIRI = /^[%X×]\s*(\d{1,2})\s*KDV\s*(?:MTR|MATRAH[İI]?)\.?\s*[:=]?\s*(-?\d[\d.]*[.,]\d{2})(?:\s*KDV\s*[:=]?\s*(-?\d[\d.]*[.,]\d{2}))?/;
 
 function parcadanTutarCek(parca) {
   const sayilar = tutarMetni(parca).match(TUTAR_SON_SAYI);
@@ -364,6 +404,7 @@ function baslikAyristir(satirlar) {
   const kdvOranli = new Map();
   let kdvOnceligi = 0;
   let kdvEksik = false;
+  let ciplakToplam = null;
 
   for (let i = 0; i < satirlar.length; i++) {
     const satir = satirlar[i];
@@ -400,8 +441,18 @@ function baslikAyristir(satirlar) {
     }
 
     if (para_birimi === 'TRY') {
-      if (/\bEUR\b|€/.test(ust)) para_birimi = 'EUR';
-      else if (/\bUSD\b|\$/.test(ust)) para_birimi = 'USD';
+      // Yalnız sayıya bitişik simge döviz sayılır; tek başına okunan "€" OCR kırıntısıdır
+      if (/\bEUR\b|€\s*-?\d|\d\s*€/.test(ust)) para_birimi = 'EUR';
+      else if (/\bUSD\b|\$\s*-?\d|\d\s*\$/.test(ust)) para_birimi = 'USD';
+    }
+
+    const ciplak = ust.match(CIPLAK_TOPLAM);
+    if (ciplak && ciplakToplam === null) ciplakToplam = { tutar: sayiCoz(ciplak[1]), i };
+    const oranSatiri = ust.match(ORAN_MATRAH_SATIRI);
+    if (oranSatiri && oranSatiri[3]) {
+      const oran = Number(oranSatiri[1]);
+      const tutar = sayiCoz(oranSatiri[3]);
+      if (KDV_ORANLARI.has(oran) && tutar !== null && !kdvOranli.has(oran)) kdvOranli.set(oran, { tutar, i });
     }
 
     const satirTutarlari = satirTutarlariniAyristir(ust, satirlar[i + 1] || '');
@@ -457,10 +508,11 @@ function baslikAyristir(satirlar) {
     if (i < 12 && !sezgisel_tedarikci_ad) {
       if (
         !META_SATIR.test(ust) &&
+        !ozetSatiriMi(satir) &&
         !ALICI_SATIR.test(ust) &&
         !/\b(?:FATURA|BELGE|SAYIN|TAR[İI]H|VADE|E-?FATURA)\b/.test(ust) &&
         /[A-Za-zÇĞİÖŞÜçğıöşü]{3,}/.test(satir) &&
-        /(?:ECZA|DEPOSU|A\.?Ş\.?|LTD|T[İI]C|SAN|ŞT[İI])/.test(ust)
+        /(?:ECZA|DEPOSU|(?<![A-ZÇĞİÖŞÜ])A\.?Ş\.?(?![A-ZÇĞİÖŞÜ])|LTD|T[İI]C|SAN|ŞT[İI])/.test(ust)
       ) {
         sezgisel_tedarikci_ad = satir.trim();
         yer.sezgisel_ad = i;
@@ -479,6 +531,14 @@ function baslikAyristir(satirlar) {
       : acik_tedarikci_vknler.size > 1
         ? null
         : sezgisel_tedarikci_vkn;
+  // Yalın "Toplam" KDV öncesi tutardır; yalnız Genel/Ödenecek ve KDV ile tutarlıysa KDV hariç toplam olarak alınır
+  const kdvAday = kdv ?? (kdvOranli.size && !kdvEksik ? y2([...kdvOranli.values()].reduce((t, d) => t + d.tutar, 0)) : null);
+  if (kdv_haric === null && ciplakToplam && ciplakToplam.tutar !== null && toplam !== null && kdvAday !== null) {
+    const net = y2(ciplakToplam.tutar - (iskonto || 0));
+    if (Math.abs(Math.round(net * 100) + Math.round(kdvAday * 100) - Math.round(toplam * 100)) <= 2) {
+      [kdv_haric, yer.kdv_haric] = [net, ciplakToplam.i];
+    }
+  }
   // Birden çok KDV oranı ayrı satırlarda yazılmış, genel KDV toplamı yoksa toplam oranların toplamıdır
   const kdv_oranlari = [...kdvOranli].map(([oran, d]) => ({ oran, tutar: d.tutar, i: d.i }));
   if (kdvOranli.size && !kdvEksik && kdv === null) {
@@ -564,7 +624,7 @@ function tekilMiktarBirimKesimi(parcalar) {
 
 function kalemSatiriCoz(satir) {
   const ust = buyukTr(satir);
-  if (META_SATIR.test(ust)) return null;
+  if (META_SATIR.test(ust) || ozetSatiriMi(satir)) return null;
   if (!/[A-Za-zÇĞİÖŞÜçğıöşü]{3,}/.test(satir)) return null;
 
   // Baştaki sıra numarasını temizle (ör. "1 PAROL ...")
@@ -832,6 +892,68 @@ function kalemSatiriCoz(satir) {
   };
 }
 
+// ---- Depo fişi iki satırlı kalem: önce büyük harfli ürün adı, alt satırda yalnız sayılar ----
+// Sütunlar (tablo başlığında PSF/DSF varsa): PSF, Miktar, Ecz. Kârı, DSF, İskonto (tutar), KDV %, Tutar.
+const SAYI_HUCRESI = /^(?:%\s*)?-?\d[\d.,]*%?$/;
+function toptanciBaslikMi(satir) {
+  const k = katla(satir);
+  return /\bPSF\b/.test(k) && /\bDSF\b/.test(k);
+}
+function sayiSatiriHucreleri(satir) {
+  // OCR yüzde işaretini sık sık "x"/"X"/"×" okur: "X10" yalnız olağan KDV oranıysa %10 sayılır
+  const toks = String(satir || '').replace(/%\s+(?=\d)/g, '%').split(/\s+/).filter(Boolean)
+    .map((t) => (/^[xX×](?:0|1|10|20)$/.test(t) ? `%${t.slice(1)}` : t));
+  if (toks.length < 3 || !toks.every((t) => SAYI_HUCRESI.test(t))) return null;
+  const hucreler = toks.map((t) => ({ ham: t, yuzde: t.includes('%'), deger: sayiCoz(t.replace(/%/g, '')) }));
+  if (hucreler.some((h) => h.deger === null)) return null;
+  if (hucreler.filter((h) => /[.,]\d{2}$/.test(h.ham)).length < 2) return null;
+  return hucreler;
+}
+function adSatiriMi(satir) {
+  const ust = buyukTr(satir);
+  if (META_SATIR.test(ust) || ozetSatiriMi(satir) || ALICI_SATIR.test(ust)) return false;
+  if (!/[A-ZÇĞİÖŞÜ]{3,}/.test(satir)) return false;
+  // Ürün adı satırının sonunda tutar olmaz (öyleyse tek satırlı kalemdir)
+  return !/\d[.,]\d{2}\s*$/.test(satir) && !TARIH_ADAYI.test(satir);
+}
+function ikiSatirKalemCoz(adSatiri, hucreler, toptanci) {
+  const urun_adi = adSatiri.replace(/^\s*\d{1,3}[.)]?\s+/, '').trim();
+  const meta = { belirsiz: [], duzeltilen: [], hesaplanan: [], iskonto_zinciri: null, barkod_ham: null, iki_satir: true };
+  const kalem = { _meta: meta, urun_adi, barkod: null, miktar: null, mf: null, birim: null, birim_fiyat: null, iskonto_orani: null, kdv_orani: null, kdv_tutari: null, tutar: null, parti_no: null, skt: null };
+  const d = hucreler.map((h) => h.deger);
+  kalem.tutar = d[d.length - 1];
+  const kdvHucre = hucreler.slice(0, -1).reverse().find((h) => h.yuzde && KDV_ORANLARI.has(h.deger));
+  if (toptanci && hucreler.length === 7) {
+    const [, miktar, , dsf, isk, kdv] = d;
+    if (Number.isInteger(miktar) && miktar > 0) kalem.miktar = miktar;
+    kalem.birim_fiyat = dsf;
+    if (KDV_ORANLARI.has(kdv)) kalem.kdv_orani = kdv;
+    const brut = kalem.miktar ? Math.round(kalem.miktar * dsf * 100) : null;
+    const tutarKurus = Math.round(kalem.tutar * 100);
+    // Sütun sırası doğrulanamıyorsa (miktar × DSF − iskonto ≠ tutar) kontrol istenir
+    if (!brut || Math.abs(brut - Math.round(isk * 100) - tutarKurus) > 2) meta.atama_belirsiz = true;
+    else if (isk > 0) {
+      // İskonto tutar olarak yazılır; iki haneli yüzdeye çevrilince tutar kuruşu kayıyorsa birim fiyat net (iskontolu) alınır
+      const oran = Math.round((isk * 10000) / (brut / 100)) / 100;
+      if (Math.abs(Math.round(brut * (1 - oran / 100)) - tutarKurus) <= 1) kalem.iskonto_orani = oran;
+      else if (tutarKurus % kalem.miktar === 0) {
+        kalem.birim_fiyat = tutarKurus / kalem.miktar / 100;
+        meta.net_fiyat = { dsf, iskonto: isk };
+      } else kalem.iskonto_orani = oran;
+    }
+  } else {
+    if (kdvHucre) kalem.kdv_orani = kdvHucre.deger;
+    const tamsayi = hucreler.slice(0, -1).find((h) => /^\d{1,4}$/.test(h.ham) && h.deger > 0 && !h.yuzde);
+    if (tamsayi && toptanci) kalem.miktar = tamsayi.deger;
+    meta.atama_belirsiz = true;
+  }
+  if (kalem.kdv_orani !== null && kalem.tutar !== null) {
+    kalem.kdv_tutari = y2((kalem.tutar * kalem.kdv_orani) / 100);
+    meta.hesaplanan.push('kdv_tutari');
+  }
+  return kalem;
+}
+
 const DEVAM_BARKOD_BAS = /^(?:BARKOD(?:\s*NO\.?)?|GTIN|EAN)\s*[:=]\s*([0-9OoIl|S]{8,14})(?=$|\s|[,;|·•-])/i;
 
 function kalemDevamMetadataCoz(satir) {
@@ -889,6 +1011,8 @@ function metindenFaturaCoz(metin, qr = null, secenek = {}) {
   const hamMetin = String(metin || '');
   const sayfaAyirici = /^-{2,}\s*SAYFA\s+(\d+)\s*-{2,}$/i;
   const satirlar = hamMetin.split(/\r?\n/).map((s) => s.replace(/\s+/g, ' ').trim());
+  // Ayrıştırma, binlik ayırıcı boşlukları kapatılmış kopya üzerinde yapılır; konum eşleştirmesi özgün satırla kalır.
+  const cozum = satirlar.map((s) => ocrSayiBirlestir(s.replace(/^[|“”"'‘’`«»_~]+\s*/, '')));
   // Her satırın sayfası ve sayfa içi sırası (konum eşleştirmesi için)
   const bilgi = [];
   let sayfa = 1;
@@ -907,13 +1031,14 @@ function metindenFaturaCoz(metin, qr = null, secenek = {}) {
   const belge_tipi = belgeTipiBul(hamMetin);
   const dolu = [];
   satirlar.forEach((s, i) => { if (s && !sayfaAyirici.test(s)) dolu.push(i); });
-  const baslikHam = baslikAyristir(dolu.map((i) => satirlar[i]));
+  const baslikHam = baslikAyristir(dolu.map((i) => cozum[i]));
   const kalemlerHam = [];
   const kalemSatirlari = [];
   let aktifKalem = null;
   let devamSayisi = 0;
+  let toptanci = false;
   for (let i = 0; i < satirlar.length; i++) {
-    const satir = satirlar[i];
+    const satir = cozum[i];
     if (!satir || sayfaAyirici.test(satir)) {
       aktifKalem = null;
       devamSayisi = 0;
@@ -936,8 +1061,22 @@ function metindenFaturaCoz(metin, qr = null, secenek = {}) {
       continue;
     }
 
+    if (toptanciBaslikMi(satir)) toptanci = true;
     aktifKalem = kalemSatiriCoz(satir);
     devamSayisi = 0;
+    if (!aktifKalem && adSatiriMi(satir)) {
+      // Sayı satırı ad satırının hemen altındadır; OCR araya boş satır koyabilir (sayfa ayırıcı geçilmez)
+      let j = i + 1;
+      while (j < satirlar.length && j <= i + 2 && !cozum[j]) j++;
+      const hucreler = j < satirlar.length ? sayiSatiriHucreleri(cozum[j]) : null;
+      if (hucreler && (toptanci || hucreler.length >= 4)) {
+        aktifKalem = ikiSatirKalemCoz(satir, hucreler, toptanci);
+        kalemlerHam.push(aktifKalem);
+        kalemSatirlari.push({ satir: i, devam: [j], meta: aktifKalem._meta });
+        i = j;
+        continue;
+      }
+    }
     if (aktifKalem) {
       kalemlerHam.push(aktifKalem);
       kalemSatirlari.push({ satir: i, devam: [], meta: aktifKalem._meta });
@@ -1091,6 +1230,7 @@ function alanKaynaklari(sonuc, { yol, konumlar = null, ozgunBelgeId = null } = {
       for (const d of meta.duzeltilen.filter((x) => x.alan === alan)) gerekceler.push(`OCR harf/rakam düzeltmesi: "${d.ham}" → ${d.yeni}`);
       if (meta.hesaplanan.includes(alan)) gerekceler.push('Belgede ayrı sütun yok; KDV oranı ve satır tutarından hesaplandı');
       if (meta.atama_belirsiz && ['birim_fiyat', 'kdv_tutari'].includes(alan)) gerekceler.push('Sayı sütunlarının sırası kesinleşmedi; belgeyle karşılaştırın');
+      if (meta.net_fiyat && alan === 'birim_fiyat') gerekceler.push(`Birim fiyat iskontolu (net) alındı: DSF ${lira(meta.net_fiyat.dsf)} − iskonto ${lira(meta.net_fiyat.iskonto)}`);
       if (meta.atlanan && ['birim_fiyat', 'kdv_tutari'].includes(alan)) gerekceler.push(`Okunamayan sütun yok sayıldı: ${meta.atlanan.join(' ')}`);
       if (alan === 'barkod' && meta.barkod_ham) gerekceler.push(`OCR harf/rakam düzeltmesi: "${meta.barkod_ham}" → ${deger}`);
       if (alan === 'barkod' && deger && /^\d{13,14}$/.test(deger) && !gtinGecerli(deger)) gerekceler.push('Barkod kontrol hanesi tutmuyor');
