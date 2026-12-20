@@ -58,12 +58,11 @@ test('iki VKN de yokken OCR ile eşit fatura numarası, toplam ve tarih yeterlid
   assert.deepEqual(belgeAdaylari(2, aday).kesin, []);
 });
 
-test('çelişen veya yalnız bir tarafta bulunan VKN kesin numara eşleşmesi sayılmaz', () => {
+test('eksik VKN tam e-fatura numarasıyla eşleşir; çelişen VKN eşleşmez', () => {
   const b = baslik();
-  kaydet(b);
-  for (const tedarikci_vkn of [null, '5556667778']) {
-    assert.deepEqual(belgeAdaylari(1, { ...b, tedarikci_vkn }).kesin, []);
-  }
+  const id = kaydet(b);
+  assert.deepEqual(belgeAdaylari(1, { ...b, tedarikci_vkn: null }).kesin.map((a) => a.kayit.id), [id]);
+  assert.deepEqual(belgeAdaylari(1, { ...b, tedarikci_vkn: '5556667778' }).kesin, []);
 });
 
 test('farklı numarada uyarı yalnız aynı depo, gün, para birimi ve tutarda üretilir', () => {
