@@ -10,6 +10,15 @@ async function sepeteParol(page) {
   await expect(page.locator('#sepet-liste')).toContainText(PAROL);
 }
 
+async function fisKapat(page) {
+  // Fiş POST yanıtında açılır; kasanın yeniden çizimi sonraki GET'leri bekler.
+  // Eski form saklanmadan ve sonraki sayfaya geçmeden bu çizim bitmiş olmalı.
+  await expect(page.locator('#pos-arama')).toHaveValue('');
+  const pencere = page.locator('.modal-backdrop').filter({ has: page.locator('#fis-icerik') });
+  await pencere.getByRole('button', { name: 'Tamam', exact: true }).click();
+  await expect(pencere).toHaveCount(0);
+}
+
 test('doviz ile nakit ve ozel sigortali satis', async ({ page, eczam }) => {
   const hatalar = [];
   page.on('pageerror', (e) => hatalar.push(e.message));
@@ -35,6 +44,7 @@ test('doviz ile nakit ve ozel sigortali satis', async ({ page, eczam }) => {
   await expect(page.locator('#fis-icerik')).toContainText('Döviz alındı');
   let satis = eczam.veritabani.prepare('SELECT doviz_cinsi, doviz_tutari, doviz_kuru FROM satislar ORDER BY id DESC LIMIT 1').get();
   expect(satis).toEqual({ doviz_cinsi: 'EUR', doviz_tutari: eur, doviz_kuru: 40 });
+  await fisKapat(page);
 
   // Ozel sigorta kurumu
   await page.goto(eczam.base + '/#ozel-sigorta');
@@ -53,6 +63,7 @@ test('doviz ile nakit ve ozel sigortali satis', async ({ page, eczam }) => {
   await expect(page.locator('#fis-icerik')).toContainText('Özel sigorta kurum payı');
   satis = eczam.veritabani.prepare('SELECT sigorta_tutari, sigorta_provizyon, toplam_tutar FROM satislar ORDER BY id DESC LIMIT 1').get();
   expect(satis).toEqual({ sigorta_tutari: 5, sigorta_provizyon: 'E2E-1', toplam_tutar: fiyat });
+  await fisKapat(page);
 
   await page.goto(eczam.base + '/#ozel-sigorta');
   await expect(page.locator('#os-toplam')).toContainText('5,00');

@@ -1,0 +1,3 @@
+- Yoğun aday listeleri hazırlanırken kasanın yanıt vermesi iyileştirildi.
+- Fiş görüntüsünün aydınlatma düzeltmesi hızlandırıldı.
+- İki sekme, dövizli satış ve mobil oturum testlerinin güvenilirliği artırıldı.

@@ -278,29 +278,53 @@ test('ekran kilidi: arkadaki sekmenin boşta sayacı çalışılan sekmeyi kilit
   await girisYap(context.request, eczam);
   const a = await context.newPage();
   const b = await context.newPage();
-  // Yalnızca arkadaki sekmenin saati ileri sarılır (15 dk boşta kalma süresi)
-  await b.clock.install();
+  // Playwright saati bağlamdaki iki sekmede ortaktır. Gerçek zamanın yük
+  // altında ilerlemesini durdur; yalnızca açıkça ilerletilen süreyi sınayalım.
+  const simdi = new Date();
+  // Henüz uygulama yüklenmedi: pauseAt hedefi, kurulum sırasında geçen
+  // gerçek milisaniyeler yüzünden geçmişte kalmasın.
+  await context.clock.install({ time: new Date(simdi.getTime() - 24 * 60 * 60 * 1000) });
+  await context.clock.pauseAt(simdi);
   for (const p of [a, b]) {
     await p.goto(eczam.base + '/#anasayfa');
     await expect(p.locator('#nav a.active')).toHaveAttribute('href', '#anasayfa');
   }
   await b.clock.fastForward('10:00');
-  await a.locator('#page-title').click();
-  await expect.poll(() => b.evaluate(() => localStorage.getItem('eczam:son-etkinlik'))).not.toBeNull();
+  await b.evaluate(() => {
+    window.__sonEtkinlikOlayi = null;
+    window.addEventListener('storage', (e) => {
+      if (e.key === 'eczam:son-etkinlik') window.__sonEtkinlikOlayi = e.newValue;
+    });
+  });
+  // Durdurulmuş saatte click'in iki animasyon karesi beklemesine gerek yok:
+  // gerçek bir klavye etkinliği aynı boşta sayacını yeniler.
+  await a.keyboard.press('Shift');
+  const etkinlik = await a.evaluate(() => localStorage.getItem('eczam:son-etkinlik'));
+  expect(etkinlik).not.toBeNull();
+  // Ortak depodaki değer, storage dinleyicisi çalışmadan da okunabilir.
+  await expect.poll(() => b.evaluate(() => window.__sonEtkinlikOlayi)).toBe(etkinlik);
   await b.clock.fastForward('10:00');
   await expect(b.locator('#ekran-kilidi')).toHaveCount(0);
   expect((await (await context.request.get(eczam.base + '/api/auth/me')).json()).user.kilitli).toBe(false);
   await git(a, 'musteriler');
+  // Menü işareti, liste isteğinin tamamlandığını göstermez. Devam eden
+  // okumayı boşta kilitlemeyle yarıştırmadan önce gerçek liste sonucunu bekle.
+  await expect(a.locator('#musteri-aralik')).toHaveText(/\d+ \/ \d+/);
   expect(durumlar.filter((d) => d.durum === 423)).toEqual([]);
   // Hiçbir sekmede etkinlik yoksa kilitlenir; diğer sekme de kilit ekranını gösterir
+  const kilitYaniti = context.waitForEvent('response', (r) => r.url().endsWith('/api/auth/kilitle') && r.request().method() === 'POST');
   await b.clock.fastForward('20:00');
   await expect(b.locator('#ekran-kilidi')).toBeVisible();
   await expect(a.locator('#ekran-kilidi')).toBeVisible();
+  expect((await kilitYaniti).status()).toBe(200);
+  expect((await (await context.request.get(eczam.base + '/api/auth/me')).json()).user.kilitli).toBe(true);
   await a.locator('#kilit-form [name=sifre]').fill(eczam.sifre);
   await a.locator('#kilit-form button[type=submit]').click();
   await expect(a.locator('#ekran-kilidi')).toHaveCount(0);
   await expect(b.locator('#ekran-kilidi')).toHaveCount(0);
+  expect((await (await context.request.get(eczam.base + '/api/auth/me')).json()).user.kilitli).toBe(false);
   await git(b, 'musteriler');
+  await expect(b.locator('#musteri-aralik')).toHaveText(/\d+ \/ \d+/);
   await oturumdaKalir(a);
 });
 

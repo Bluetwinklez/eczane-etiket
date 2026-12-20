@@ -2557,17 +2557,31 @@ test('boşta yoklama: bekleyen kayıt yoklaması gizliyken susar, görününce h
   expect(gonderim).toBe(1);
 });
 
-test('boşta yoklama: sekme geri görününce biten oturum algılanır ve giriş ekranı açılır', async ({ page, eczam }) => {
-  test.setTimeout(120000);
-  await girisYap(page.request, eczam);
-  await page.clock.install();
-  await page.goto(eczam.base + '/mobil/#/ozet');
-  await page.waitForTimeout(300);
-  await sekmeGorunur(page, false);
-  await sureIlerle(page, 20 * 60 * 1000, 20000);
-  await page.route('**/api/bildirim-merkezi', (route) => route.fulfill({ status: 401, json: { error: 'Oturum sona erdi' } }));
-  await sekmeGorunur(page, true);
-  await expect(page).toHaveURL(/#\/giris/);
+test.describe(() => {
+  // Denetimi devralan SW, page.route ile kurulan 401 yanıtını atlayabilir.
+  // Bu vaka oturum yoklamasını sınar; SW çevrimdışı açılışı ayrı testtedir.
+  test.use({ serviceWorkers: 'block' });
+
+  test('boşta yoklama: sekme geri görününce biten oturum algılanır ve giriş ekranı açılır', async ({ page, eczam }) => {
+    test.setTimeout(120000);
+    await girisYap(page.request, eczam);
+    await page.clock.install();
+    let oturumBitti = false;
+    await page.route('**/api/bildirim-merkezi', (route) => route.fulfill(oturumBitti
+      ? { status: 401, json: { error: 'Oturum sona erdi' } }
+      : { json: { toplam: 7 } }));
+    await page.goto(eczam.base + '/mobil/#/ozet');
+    // İlk rozet yanıtı işlenmeden saklamak, görünürlükte yeni isteğin devam
+    // eden istek sanılıp atlanmasına yol açar. Süre yerine sonucunu bekle.
+    await expect(page.locator('#alt-gezinme [data-sekme=bildirim] .sayi')).toHaveText('7');
+    await sekmeGorunur(page, false);
+    await page.clock.fastForward('20:00');
+    oturumBitti = true;
+    const sonaErdi = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/bildirim-merkezi' && r.status() === 401);
+    await sekmeGorunur(page, true);
+    await sonaErdi;
+    await expect(page).toHaveURL(/#\/giris/);
+  });
 });
 
 test('TEST 12: mobil Fatura Tara ekranı 390 ve 768 pikselde, açık ve koyu temada taşmadan ve etkileşimle çalışır', async ({ page, eczam }) => {

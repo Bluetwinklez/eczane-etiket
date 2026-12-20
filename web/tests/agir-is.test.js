@@ -16,6 +16,7 @@ const { sonHatalar } = require('../server/hataGunlugu');
 const agirIs = require('../server/agirIs');
 
 const adresler = [
+  '/api/hatirlatmalar/ilac-bitis', '/api/depo-iade/adaylar',
   '/api/stok-analizi', '/api/stok-analizi/excel', '/api/faturalar/excel',
   '/api/faturalar/csv', '/api/yedekleme/export'
 ];

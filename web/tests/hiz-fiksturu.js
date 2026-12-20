@@ -596,6 +596,11 @@ async function cocukSunucuCalistir() {
 
   async function sorguPlaniniCikar(yol) {
     const plan = new Set();
+    // İşçi de aynı SQL işlevini çağırır. Yalnızca EXPLAIN tanısında bu bağlantıda
+    // yürüt: ana bağlantının prepare izleyicisi başka iş parçacığını göremez.
+    const agirIs = require('../server/agirIs');
+    const calistir = agirIs.calistir;
+    agirIs.calistir = (isAdi, veri) => agirIs.isiYurut(isAdi, baseDb, veri);
     const { prepare } = baseDb;
     baseDb.prepare = function (sql) {
       const ifade = prepare.call(this, sql);
@@ -617,6 +622,7 @@ async function cocukSunucuCalistir() {
       hata = err.message;
     } finally {
       delete baseDb.prepare;
+      agirIs.calistir = calistir;
     }
     process.send({ tip: 'sorgu-plani', plan: [...plan], hata });
   }
