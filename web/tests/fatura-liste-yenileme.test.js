@@ -43,6 +43,7 @@ function ortam() {
 
   const container = {
     isConnected: true,
+    ownerDocument: { createElement: () => dugum() },
     getRootNode: () => kok,
     querySelector: (secici) => dugumler.get(secici) || null,
     querySelectorAll: (secici) => secici === '[data-fa-durum]' ? cipler : [],
@@ -64,7 +65,6 @@ function ortam() {
   const view = { kok: container, filtre: { q: '' } };
   const baglam = {
     view, container, URLSearchParams,
-    document: { createElement: () => dugum() },
     Date: class extends Date { static now() { return zaman; } },
     setTimeout(fn, ms) {
       const id = {};

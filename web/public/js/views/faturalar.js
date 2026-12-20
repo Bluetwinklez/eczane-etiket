@@ -986,7 +986,7 @@
       <details class="card" id="fa-hafiza-kart"><summary><b>🧠 Ürün eşleşme hafızası</b></summary><div id="fa-hafiza" style="margin-top:10px"></div></details>`;
     else {
       // Yalnız sonuç kartı değişir; filtreler, dosya girdileri ve yükleme durumu DOM'da kalır.
-      const listeKarti = document.createElement('section');
+      const listeKarti = container.ownerDocument.createElement('section');
       listeKarti.id = 'fa-liste-kart';
       listeKarti.className = 'card fa-calisma-kart';
       listeKarti.setAttribute('aria-labelledby', 'fa-liste-baslik');
