@@ -24,6 +24,35 @@ function ornekPdf(sayfa = 2) {
   });
 }
 
+test('arka planda okuma bitince okunuyor satırı gizli olan açık liste 5 kayıttan 17 kayda yenilenir', async ({ page, eczam }) => {
+  const vt = eczam.veritabani;
+  const ekle = vt.prepare("INSERT INTO faturalar (sube_id, kaynak, durum, fatura_no, toplam, kdv) VALUES (1, 'elle', 'okundu', ?, 11, 1)");
+  for (let n = 1; n <= 5; n++) ekle.run(`SENTETIK-${n}`);
+  let okunanId;
+  await page.route((url) => url.pathname === '/api/faturalar', async (route) => {
+    if (route.request().method() !== 'POST') return route.continue();
+    okunanId = Number(vt.prepare("INSERT INTO faturalar (sube_id, kaynak, durum) VALUES (1, 'foto', 'okunuyor')").run().lastInsertRowid);
+    await route.fulfill({ json: { id: okunanId, durum: 'okunuyor' } });
+  });
+  await girisYap(page.request, eczam);
+  await page.goto(eczam.base + '/#faturalar');
+  await page.locator('#fa-durum').selectOption('okundu');
+  await expect(page.locator('#fa-liste-baslik')).toContainText('(5)');
+  await page.locator('#fa-foto').setInputFiles({ name: 'sentetik-arka-plan.pdf', mimeType: 'application/pdf', buffer: await ornekPdf(1) });
+  await expect(page.locator('#fa-geri')).toBeVisible();
+  await page.locator('#fa-geri').click();
+  await expect(page.locator('#fa-liste-baslik')).toContainText('(5)');
+  await expect(page.locator('#fa-durum')).toHaveValue('okundu');
+  // Bu süzgeç okunuyor satırını göstermediği için listenin normal yoklaması kurulmaz.
+  for (let n = 6; n <= 16; n++) ekle.run(`SENTETIK-${n}`);
+  vt.prepare("UPDATE faturalar SET durum = 'okundu', fatura_no = 'SENTETIK-17', toplam = 11, kdv = 1 WHERE id = ?").run(okunanId);
+  await expect(page.locator('#fa-liste-baslik')).toContainText('(17)', { timeout: 15000 });
+  await expect(page.locator('#fa-liste-kart tbody tr')).toHaveCount(17);
+  await expect(page.locator('.fa-liste-toplam strong')).toContainText('187,00');
+  await expect(page.locator('.fa-liste-toplam small')).toContainText('17,00');
+  await expect(page.locator('#fa-durum')).toHaveValue('okundu');
+});
+
 test('fatura: PDF yukleme sayfalari resme cevirir; goruntuleyici PDF sayfalarini gosterir', async ({ page, eczam }) => {
   const hatalar = [];
   page.on('pageerror', (e) => hatalar.push(e.message));

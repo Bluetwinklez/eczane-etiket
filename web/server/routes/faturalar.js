@@ -1235,12 +1235,18 @@ router.post('/xml', faturaYetki('yukle'), express.raw({ type: () => true, limit:
 
 // Liste suzgeci: tarih araligi, arama (tedarikci / fatura no / VKN / kalemdeki urun adi ya da barkod),
 // durum, tedarikci ve siralama. Liste, ozet, Excel ve CSV ayni suzgeci kullanir: ekranda ne varsa o aktarilir.
+// Yalnız mevcut kesin mükerrer hata biçimi; tespit ve kayıt davranışını değiştirmez.
+const MUKERRER_ID_SQL = `(CASE WHEN durum = 'hata'
+  AND CAST(substr(hata, 11) AS INTEGER) > 0
+  AND hata = 'Bu belge #' || CAST(CAST(substr(hata, 11) AS INTEGER) AS TEXT) || ' numaralı faturayla eşleşiyor.'
+  THEN CAST(substr(hata, 11) AS INTEGER) END)`;
 const DURUM_SUZGECI = {
   okunuyor: "durum = 'okunuyor'",
   kontrol: "durum IN ('kontrol', 'bekliyor')",
   // Onay bekleyen (okundu / kontrol / bekliyor, stoga alinmamis): ana sayfa ve bildirim merkezi bu suzgeci kullanir
   onay_bekleyen: "durum IN ('okundu', 'kontrol', 'bekliyor') AND mal_kabul_id IS NULL",
-  hata: "durum = 'hata'",
+  hata: `durum = 'hata' AND ${MUKERRER_ID_SQL} IS NULL`,
+  mukerrer: `${MUKERRER_ID_SQL} IS NOT NULL`,
   okundu: "durum = 'okundu'",
   onaylandi: "durum = 'onaylandi' AND mal_kabul_id IS NULL",
   stokta: 'mal_kabul_id IS NOT NULL',
@@ -1310,7 +1316,7 @@ const limitOku = (deger) => {
   const n = Number(tekDeger(deger));
   return Number.isInteger(n) && n >= 1 && n <= 500 ? n : 500;
 };
-const LISTE_ALANLARI = `id, kaynak, klasorden, okuyan, durum, revizyon, iptal_tarihi, iptal_nedeni, mal_kabul_id, tedarikci_hareket_id, ters_islem_hareket_id, siparis_id,
+const LISTE_ALANLARI = `id, kaynak, klasorden, okuyan, durum, ${MUKERRER_ID_SQL} AS mukerrer_fatura_id, revizyon, iptal_tarihi, iptal_nedeni, mal_kabul_id, tedarikci_hareket_id, ters_islem_hareket_id, siparis_id,
               belge_tipi, ${BELGE_TURU_SQL} AS belge_turu, kaynak_fatura_id, iade_nedeni, fiyat_farki_yonu, fiyat_farki_matrah, fiyat_farki_kdv, fiyat_farki_toplam,
               tedarikci_ad, fatura_no, tarih, vade_tarihi, kdv_haric, kdv, toplam, para_birimi, sayfa_sayisi, olusturma,
               favori, etiketler, notlar, COALESCE(odeme_sekli, 'belirsiz') AS odeme_sekli, odeme_sekli_kaynak`;
@@ -1448,8 +1454,9 @@ router.get('/ozet', faturaYetki('goruntule'), (req, res) => {
   if (suzgecHatasi) return res.status(400).json({ error: suzgecHatasi });
   const { where, p } = listeSorgusu(req.user.sube_id, req.query);
   const o = db.prepare(
-    `SELECT COUNT(*) AS adet, ROUND(COALESCE(SUM(${ISARET} * toplam), 0), 2) AS toplam, ROUND(COALESCE(SUM(${ISARET} * kdv), 0), 2) AS kdv,
-            ROUND(COALESCE(SUM(${ISARET} * kdv_haric), 0), 2) AS kdv_haric,
+    `SELECT COUNT(*) AS adet, COALESCE(SUM(${ISARET} * CAST(ROUND(toplam * 100) AS INTEGER)), 0) / 100.0 AS toplam,
+            COALESCE(SUM(${ISARET} * CAST(ROUND(kdv * 100) AS INTEGER)), 0) / 100.0 AS kdv,
+            COALESCE(SUM(${ISARET} * CAST(ROUND(kdv_haric * 100) AS INTEGER)), 0) / 100.0 AS kdv_haric,
             COALESCE(SUM(${BELGE_TURU_SQL} = 'iade'), 0) AS iade_adet,
             ROUND(COALESCE(SUM(CASE WHEN ${BELGE_TURU_SQL} = 'iade' THEN ABS(toplam) END), 0), 2) AS iade_toplam,
             COALESCE(SUM(${BELGE_TURU_SQL} = 'fiyat_farki'), 0) AS fiyat_farki_adet,
@@ -1463,8 +1470,11 @@ router.get('/ozet', faturaYetki('goruntule'), (req, res) => {
             COALESCE(SUM(durum = 'hata'), 0) AS okunamayan,
             COALESCE(SUM(durum = 'okunuyor'), 0) AS okunuyor,
             COALESCE(SUM(mal_kabul_id IS NOT NULL), 0) AS stokta
-     FROM faturalar WHERE ${where}`
+     FROM faturalar WHERE ${where} AND ${MUKERRER_ID_SQL} IS NULL`
   ).get(...p);
+  const sayilar = db.prepare(`SELECT COUNT(*) AS adet,
+    COALESCE(SUM(${MUKERRER_ID_SQL} IS NOT NULL), 0) AS mukerrer
+    FROM faturalar WHERE ${where}`).get(...p);
   const tedarikciler = db.prepare(
     `SELECT COALESCE(NULLIF(tedarikci_ad, ''), '—') AS ad, COUNT(*) AS adet, ROUND(COALESCE(SUM(${ISARET} * toplam), 0), 2) AS toplam
      FROM faturalar WHERE sube_id = ? AND iptal_tarihi IS NULL GROUP BY 1 ORDER BY adet DESC, ad LIMIT 200`
@@ -1486,7 +1496,7 @@ router.get('/ozet', faturaYetki('goruntule'), (req, res) => {
     bas, bit, faturaSuzgeci: secim.where === 'sube_id = ? AND iptal_tarihi IS NULL' ? undefined : secim
   });
   res.json({
-    ...o, liste_siniri: 500, tedarikciler, yapay_zeka: asistanEtkinMi(), yz_kalici_izin: kaliciIzinAcikMi(req.user.sube_id),
+    ...o, ...sayilar, liste_siniri: 500, tedarikciler, yapay_zeka: asistanEtkinMi(), yz_kalici_izin: kaliciIzinAcikMi(req.user.sube_id),
     aralik_disi: aralikDisi, kesinlesmis_alis
   });
 });
