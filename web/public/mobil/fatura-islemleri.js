@@ -3,6 +3,32 @@
   'use strict';
 
   const YETKILI_ROLLER = ['admin', 'eczaci'];
+  const FATURA_DURUM = { bekliyor: 'Elle girilecek', okunuyor: 'Okunuyor…', okundu: 'Okundu', kontrol: 'Kontrol et', hata: 'Okunamadı', onaylandi: 'Onaylandı' };
+
+  // Web listesiyle aynı tanım; diğer okuma hataları mükerrer sayılmaz.
+  function mukerrerFaturaId(f) {
+    if (f.durum !== 'hata') return null;
+    const id = f.mukerrer_fatura_id ?? Number(/^Bu belge #([1-9]\d*) numaralı faturayla eşleşiyor\.$/.exec(f.hata || '')?.[1]);
+    return Number.isSafeInteger(id) && id > 0 ? id : null;
+  }
+
+  function gonderimHatasi(durum, veri) {
+    if (durum === 409 && ['kesin_mukerrer', 'mukerrer'].includes(veri?.kod)) {
+      const adaylar = Array.isArray(veri.adaylar) ? veri.adaylar : [];
+      const id = [veri.fatura_id, ...adaylar.map((a) => a?.id)].find((n) => Number.isSafeInteger(n) && n > 0) || null;
+      return { metin: `Bu belge daha önce yüklenmiş${id ? ` (Fatura #${id})` : ''}.`, faturaId: id };
+    }
+    const metin = typeof veri?.error === 'string' && veri.error.trim() ? veri.error : 'Fatura gönderilemedi. Tekrar deneyin.';
+    return { metin, faturaId: null };
+  }
+
+  function listeSatiri(f, { esc, tl, tarih, sayfaUrl, odemeRozeti, bekleyen = false }) {
+    const asilId = mukerrerFaturaId(f);
+    if (asilId) return `<div class="ft-fatura-oge"><div class="satir"><div class="ad">Mükerrer belge<small>${esc(tarih(f.tarih || f.olusturma))}</small></div><span class="rozet sari">Mükerrer</span></div>
+      <button type="button" class="hap" data-ft-asli="${esc(asilId)}">Mevcut faturayı aç (#${esc(asilId)})</button></div>`;
+    return `<div class="ft-fatura-oge"><div class="satir"${f.sayfa_sayisi ? ` data-fatura="${esc(f.id)}" role="button" tabindex="0" style="cursor:pointer"` : ''}>${f.sayfa_sayisi ? `<img class="ft-kucuk" src="${esc(sayfaUrl(f, 1))}" alt="" loading="lazy" />` : ''}<div class="ad">${esc(f.tedarikci_ad || 'Fatura')} ${f.fatura_no ? `· ${esc(f.fatura_no)}` : ''}<small>${esc(tarih(f.tarih || f.olusturma))} · ${esc(f.kalem_sayisi)} kalem${f.toplam != null ? ` · ${f.belge_tipi === 'iade' ? '−' : ''}${esc(tl(f.toplam))}` : ''}${f.mal_kabul_id ? ' · stokta' : ''}${f.hafiza_kalem ? ` · <span class="ft-hafiza" title="Bu tedarikçinin önceki faturasında elle bağlanan ürünler kendiliğinden bağlandı">🧠 ${esc(f.hafiza_kalem)} ürün önceki faturadan</span>` : ''}</small></div>${f.belge_tipi === 'iade' ? '<span class="rozet sari ft-iade" title="İade faturası: stoğa alınmaz, toplamdan düşer">İade</span> ' : ''}${f.belge_tipi === 'fiyat_farki' ? '<span class="rozet ft-fiyat-farki" title="Fiyat farkı faturası: mal gelmez, stoğa alınmaz">Fiyat farkı</span> ' : ''}<span class="rozet">${esc(FATURA_DURUM[f.durum] || f.durum)}</span>${odemeRozeti(f)}</div>
+      ${f.kalem_sayisi > 0 || bekleyen ? `<button type="button" class="hap" data-ft-kalem="${esc(f.id)}" aria-label="${esc(f.fatura_no || f.tedarikci_ad || 'Fatura')} kalemlerini incele">Kalemleri incele</button>` : ''}</div>`;
+  }
 
   // Fatura ayrıntısında hangi işlemlerin gösterileceği. Kasiyer ve diğer roller hiçbirini görmez;
   // asıl yetki yine sunucuda denetlenir.
@@ -62,6 +88,6 @@
       <p class="alt-yazi">Ödeme girişi ve düzenleme bilgisayardan yapılır.</p>`;
   }
 
-  global.FaturaIslemleri = { islemler, teslimAnahtari, cariOzeti, YETKILI_ROLLER };
+  global.FaturaIslemleri = { islemler, teslimAnahtari, cariOzeti, YETKILI_ROLLER, mukerrerFaturaId, gonderimHatasi, listeSatiri };
   if (typeof module !== 'undefined' && module.exports) module.exports = global.FaturaIslemleri;
 })(typeof window !== 'undefined' ? window : globalThis);

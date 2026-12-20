@@ -610,6 +610,13 @@ body.karekod-zemin .alt-gezinme a.aktif span { position: static; width: auto; he
 .ft-sira > * { min-height: 44px; }
 .ft-ocr-secim { display: flex; align-items: center; gap: 8px; min-height: 44px; }
 .ft-gonderim-ilerleme { width: 100%; accent-color: var(--ana); }
+/* Tema değişiminde yazı ve zemin aynı karede değişmeli; .hap zemin geçişi burada okunurluğu bozar. */
+#ft-mevcut-fatura {
+  background: var(--beyaz); color: var(--metin); opacity: 1;
+  transition: none; animation: none; min-height: 44px; white-space: normal;
+}
+#ft-mevcut-fatura:focus-visible { outline: 2px solid var(--metin); outline-offset: 2px; }
+.ekran-giris:has(#ft-gonderim-hata) { animation: none; }
 .ft-kalite { background: var(--sari); color: var(--metin); border-radius: 12px; margin-top: 10px; padding: 10px 12px; }
 .ft-kalite ul { margin: 0; padding-inline-start: 18px; }
 .ft-kalite p { margin: 4px 0 0; font-size: 0.875rem; }

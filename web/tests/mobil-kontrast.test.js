@@ -66,7 +66,7 @@ for (const tema of ['gündüz', 'gece']) {
     assert.deepEqual(ihlaller, []);
 
     for (const secici of [
-      '.hap[data-wa]', '.rozet', '.ft-gorucu-hata button', '.rehber-olustur',
+      '.hap[data-wa]', '#ft-mevcut-fatura', '.rozet', '.ft-gorucu-hata button', '.rehber-olustur',
       '.cubuk .balon', '.alt-gezinme .sayi', '.alt-gezinme a.ai'
     ]) {
       olc(secici, oku(secici, 'color'), oku(secici, 'background'));
