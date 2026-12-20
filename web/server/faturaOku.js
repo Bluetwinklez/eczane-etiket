@@ -6,6 +6,7 @@
 const { anahtarBilgisi } = require('./asistanAnahtar');
 const { gecerliGun, yerelGun } = require('./zaman');
 const { gtinGecerli } = require('../public/js/barkod');
+const { satirMaliyeti, kurus: tutarKurus, adetOlcekle, bolYuvarla } = require('./faturaMaliyet');
 
 // Okunan ya da elle girilen fatura alanlarinin kabul edilen araliklari
 const SINIR = { TUTAR: 1e9, MIKTAR: 1e6, ORAN: 100, METIN: 300, KALEM: 500 };
@@ -493,6 +494,32 @@ function tutarsizAlanlar({ baslik, kalemler = [] }) {
   return liste;
 }
 
+// Birim fiyat brüt veya iskontosu uygulanmış net fiyat olabilir; KDV dahil/hariç okumalar da kabul edilir.
+// Tolerans (kuruş): max(2, miktar × 0,5 + 1). Para farkları tamsayı kuruşla karşılaştırılır.
+function satirTutariUyusuyor(k) {
+  const miktar = adetOlcekle(k.miktar);
+  const tutar = tutarKurus(k.tutar);
+  if (!(miktar > 0n) || tutar === null || adetOlcekle(k.birim_fiyat) === null) return true;
+  const olcek = 100_000_000n;
+  const yuzde = 100n * olcek;
+  const tolerans = miktar / 2n + olcek > 2n * olcek ? miktar / 2n + olcek : 2n * olcek;
+  const kdv = adetOlcekle(k.kdv_orani ?? 0);
+  const adaylar = [];
+  for (const iskonto_orani of [0, k.iskonto_orani ?? 0]) {
+    const maliyet = satirMaliyeti({ miktar: k.miktar, birim_fiyat: k.birim_fiyat, iskonto_orani, kdv_orani: k.kdv_orani });
+    const net = tutarKurus(maliyet.hesaplanan_tutar);
+    if (net === null) continue;
+    adaylar.push(net);
+    if (kdv > 0n && kdv <= yuzde) {
+      adaylar.push(bolYuvarla(net * (yuzde + kdv), yuzde), bolYuvarla(net * yuzde, yuzde + kdv));
+    }
+  }
+  return adaylar.some((aday) => {
+    const fark = aday - tutar;
+    return (fark < 0n ? -fark : fark) * olcek <= tolerans;
+  });
+}
+
 // Tutarlilik kontrolleri: kullanicinin bakmasi gereken yerler
 function kontrolEt({ baslik, kalemler }) {
   const uyarilar = [];
@@ -522,10 +549,7 @@ function kontrolEt({ baslik, kalemler }) {
     farkiEkle(baslik.toplam, iskVar ? yakin(net + kdvD, netS + kdvDS, baslik.toplam) : net + kdvD, 'Satırların KDV dahil toplamı', 'ödenecek tutardan');
   }
   for (const [i, k] of kalemler.entries()) {
-    if (k.miktar && k.birim_fiyat && k.tutar !== null) {
-      const beklenen = k.miktar * k.birim_fiyat * (1 - (k.iskonto_orani || 0) / 100);
-      if (Math.abs(beklenen - k.tutar) > Math.max(1, k.tutar * 0.02)) uyarilar.push(`${i + 1}. satır (${k.urun_adi}): miktar × fiyat tutarla uyuşmuyor.`);
-    }
+    if (!satirTutariUyusuyor(k)) uyarilar.push(`${i + 1}. satır (${k.urun_adi}): miktar × fiyat tutarla uyuşmuyor.`);
   }
   if (baslik.qrHatali) uyarilar.push('Faturanın karekodunda hatalı alan var; okunan değerler kullanıldı.');
   if (!baslik.fatura_no) uyarilar.push('Fatura numarası okunamadı.');
@@ -547,11 +571,9 @@ function kalemGuveni(k) {
   const kdvOrani = k.kdv_orani === null || k.kdv_orani === undefined ? null : Number(k.kdv_orani);
   const kdvTutari = k.kdv_tutari === null || k.kdv_tutari === undefined ? null : Number(k.kdv_tutari);
 
-  if (miktar > 0 && fiyat !== null && tutar !== null) {
+  if (!satirTutariUyusuyor(k)) {
     const beklenen = miktar * fiyat * (1 - isk / 100);
-    if (Math.abs(beklenen - tutar) > Math.max(1, Math.abs(tutar) * 0.02)) {
-      bayraklar.push({ kod: 'tutar_uyusmaz', seviye: 'dusuk', metin: `Miktar × fiyat (${beklenen.toFixed(2)}) satır tutarıyla (${tutar.toFixed(2)}) uyuşmuyor` });
-    }
+    bayraklar.push({ kod: 'tutar_uyusmaz', seviye: 'dusuk', metin: `Miktar × fiyat (${beklenen.toFixed(2)}) satır tutarıyla (${tutar.toFixed(2)}) uyuşmuyor` });
   }
   if (kdvOrani === null || !GECERLI_KDV.has(kdvOrani)) {
     bayraklar.push({ kod: 'kdv_supheli', seviye: 'dusuk', metin: kdvOrani === null ? 'KDV oranı okunamadı' : `KDV oranı (%${kdvOrani}) olağan değil` });

@@ -18,13 +18,13 @@ function yapayZekayiKapat(gorselKlasoru) {
   process.env.ECZAM_AI_ANAHTAR_DOSYASI = path.join(gorselKlasoru, 'olmayan-test-anahtari');
 }
 
-function ocrMetniOlustur(ettnMetni) {
+function ocrMetniOlustur(ettnMetni, faturaNo = 'TST2026000000201') {
   return [
     '--- SAYFA 1 ---',
     'ORNEK ECZA DEPOSU TIC. A.S.',
     `VKN: ${SENTETIK_VKN}  Ticaret Sicil: 99881`,
     `Alıcı VKN: ${ALICI_VKN}  Sayın Örnek Eczanesi`,
-    'Fatura No: TST2026000000201',
+    `Fatura No: ${faturaNo}`,
     'Fatura Tarihi: 05.12.2026',
     'Vade Tarihi: 05.01.2027',
     `ETTN: ${ettnMetni}`,
@@ -153,7 +153,7 @@ test('sayfa yazılamazsa fatura ve yarım görseller kalmaz, aynı fatura tekrar
       }
       return yaz(dosya, ...args);
     });
-    const govde = { sayfalar: [SAYFA, SAYFA], ocr_metin: ocrMetniOlustur('eeeeeeee-1111-4222-8333-ffffffffffff') };
+    const govde = { sayfalar: [SAYFA, SAYFA], ocr_metin: ocrMetniOlustur('eeeeeeee-1111-4222-8333-ffffffffffff', 'TST2026000000202') };
     const basarisiz = await eczaci.post('/api/faturalar', govde);
     disk.mock.restore();
     assert.equal(basarisiz.status, 500);

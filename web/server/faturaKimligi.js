@@ -7,7 +7,11 @@ const { tarihCoz } = require('./bankaEkstre');
 const sha256 = (veri) => createHash('sha256').update(veri).digest('hex');
 const ozetle = (veri) => sha256(JSON.stringify(veri));
 const metin = (deger) => String(deger ?? '').normalize('NFC').trim().replace(/\s+/g, ' ').toLocaleLowerCase('tr-TR');
-const ettnMetni = (deger) => String(deger ?? '').trim().toLowerCase();
+const ettnMetni = (deger) => String(deger ?? '').trim().toLocaleLowerCase('tr-TR');
+// OCR'nin karıştırdığı karakterler yalnız karşılaştırmada katlanır; kayıtlı kimlik değişmez.
+const ocrKimligi = (deger) => deger.toLocaleUpperCase('tr-TR')
+  .replace(/[OQ]/g, '0').replace(/[IİL]/g, '1').replace(/S/g, '5')
+  .replace(/B/g, '8').replace(/Z/g, '2').replace(/F/g, 'E');
 function vknMetni(deger) {
   const vkn = String(deger ?? '').trim().replace(/\s+/g, '');
   return /^\d{10,11}$/.test(vkn) ? vkn : '';
@@ -71,30 +75,43 @@ function belgeAdaylari(subeId, baslik, { haricId = 0, ozet, kalemler = [] } = {}
   const satirlar = satirKimlikleri(kalemler);
   const kesin = [];
   const olasi = [];
+  const uyarilar = [];
   const kayitlar = db.prepare(`SELECT id, sube_id, ettn, fatura_no, tedarikci_ad, tedarikci_vkn, tarih, toplam,
     para_birimi, kaynak, CASE WHEN ? THEN belge_ozetleri END AS belge_ozetleri
     FROM faturalar WHERE sube_id = ? AND id <> ? ORDER BY id`).iterate(Number(Boolean(ozet)), subeId, haricId);
   for (const kayit of kayitlar) {
     const eski = baslikKimligi(kayit);
-    if (yeni.ettn && yeni.ettn === eski.ettn) {
+    if (yeni.ettn && ocrKimligi(yeni.ettn) === ocrKimligi(eski.ettn)) {
       kesin.push({ kayit, neden: 'ettn' });
       continue;
     }
-    if (['ettn', 'no', 'vkn', 'tarih'].some((alan) => yeni[alan] && eski[alan] && yeni[alan] !== eski[alan])) continue;
-    const ayniNo = yeni.no && yeni.no === eski.no;
+    if (['vkn', 'tarih'].some((alan) => yeni[alan] && eski[alan] && yeni[alan] !== eski[alan])) continue;
+    const ayniNo = yeni.no && ocrKimligi(yeni.no) === ocrKimligi(eski.no);
     const ayniVkn = yeni.vkn && yeni.vkn === eski.vkn;
     const ayniTarih = yeni.tarih && yeni.tarih === eski.tarih;
     const ayniToplam = yeni.toplam !== null && yeni.toplam === eski.toplam && yeni.para && yeni.para === eski.para;
+    // Kesin başlık eşleşmesini farklı okunmuş bir ETTN geçersiz kılamaz.
+    if (ayniNo && (ayniVkn || (!yeni.vkn && !eski.vkn)) && ayniTarih && ayniToplam) {
+      kesin.push({ kayit, neden: 'belge_bilgileri' });
+      continue;
+    }
+    if (yeni.no && eski.no && !ayniNo) {
+      if (ayniTarih && ayniToplam && (ayniVkn || (yeni.ad && yeni.ad === eski.ad))) {
+        // İrsaliye/belge numarası okunmuş olabilir: yüklemeyi engellemeden bildir.
+        uyarilar.push(`Aynı depo, tarih ve tutarda başka bir fatura var (#${kayit.id}); mükerrer olabilir.`);
+      }
+      continue;
+    }
+    if (yeni.ettn && eski.ettn) continue; // Eşleşen ETTN yukarıda ele alındı.
     const { ayni, ortakSayfa } = ozet ? gorselEslesme(ozet, kayit) : {};
     if (ayni) kesin.push({ kayit, neden: 'dosya' });
-    else if (ayniNo && ayniVkn && ayniTarih && ayniToplam) kesin.push({ kayit, neden: 'belge_bilgileri' });
     else if (ayniNo && (ayniVkn || (yeni.ad && yeni.ad === eski.ad))) olasi.push({ kayit, neden: 'belge_bilgileri' });
     else if (ortakSayfa) olasi.push({ kayit, neden: 'ortak_sayfa' });
     else if (ayniTarih && ayniToplam && (ayniVkn || (yeni.ad && yeni.ad === eski.ad)) && benzerSatirlar(satirlar, kayit.id)) {
       olasi.push({ kayit, neden: 'urun_satirlari' });
     }
   }
-  return { kesin, olasi };
+  return { kesin, olasi, uyarilar };
 }
 
 function adayBilgileri(adaylar) {

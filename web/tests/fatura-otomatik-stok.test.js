@@ -19,7 +19,7 @@ function belge(i, satir = '1 DENEME KREM ' + barkod + ' 10+2 KUTU 50,00 %0 %10 5
     ocr_metin: `DENEME ECZA DEPOSU
 VKN: 1234567890
 Fatura No: TST202600000000${i}
-Fatura Tarihi: 10.12.2026
+Fatura Tarihi: ${String(i).padStart(2, '0')}.12.2026
 ${satir}
 Ara Toplam: 500,00 TL
 Hesaplanan KDV: 50,00 TL
