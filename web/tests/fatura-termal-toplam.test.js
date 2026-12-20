@@ -142,6 +142,43 @@ test('termal fiş: ortalama vade yokken ayraçsız vade satırı okunur', () => 
   assert.equal(baslik.vade_tarihi, '2027-03-18');
 });
 
+const SUNUCU_OCR = `St PSF Miktar Ecz. Kârı OSF İskonto KDV Tutar
+1 GOZ ICI ENJEKSIYON 40 MG/ML 1 FLAKO
+10.000,=5 5 12,02 8 .000,00 41 10 23.600,00
+Vade = 18.03.2027 | 25.960,00
+Brlt Jutar 50.002,50 *1 Kdv Mtr 0,00 Toplam 23.600,00
+Ke Dügünu 4.545,68 §1 Kdv 0,00 Aidiyet Isk. 0,00
+Ecuac: Kâri 5.461,00 *10 Kdv Mtr 23.600,00 Toplam 23.600,00
+He. Bedeli 40.000,00 410 Kdv 2.360,00 Kdv 2.360,00
+Kum Iek 16.400,00 *20 Kdv Mtr 0.00 Genel 25.960,00
+Picar: Isk 0,00 420 Kdv 0,00 Ortalama Vade 16.03.2027`;
+
+test('termal fiş: sunucu OCR gürültüsünde St başlığı ve kalem korunur, bozuk PSF boş kalır', () => {
+  for (const psf of ['10.000,=5', '10.000,=50']) {
+    const r = metindenFaturaCoz(`UST BILGI 999,00\n${SUNUCU_OCR.replace('10.000,=5', psf)}`);
+    assert.equal(r.kalemler.length, 1);
+    const [k] = r.kalemler;
+    assert.equal(k.urun_adi, 'GOZ ICI ENJEKSIYON 40 MG/ML 1 FLAKO');
+    assert.equal(k.miktar, 5);
+    assert.equal(k.birim_fiyat, 8000);
+    assert.equal(k.tutar, 23600);
+    assert.equal(k.kdv_orani, 10);
+    assert.equal(k.psf, null);
+    assert.deepEqual([r.baslik.kdv_haric, r.baslik.kdv, r.baslik.toplam], [23600, 2360, 25960]);
+    assert.equal(r.kaynak.kalemler[0].satir.metin, '1 GOZ ICI ENJEKSIYON 40 MG/ML 1 FLAKO');
+  }
+});
+
+test('termal fiş: açık Vade satırı farklı Ortalama Vade tarihinden önceliklidir', () => {
+  for (const etiket of ['Ortalama', 'Ortalana']) {
+    const metin = SUNUCU_OCR.replace('Ortalama', etiket);
+    assert.equal(metindenFaturaCoz(metin).baslik.vade_tarihi, '2027-03-18');
+    const satirlar = metin.split('\n');
+    satirlar.splice(3, 0, satirlar.pop());
+    assert.equal(metindenFaturaCoz(satirlar.join('\n')).baslik.vade_tarihi, '2027-03-18');
+  }
+});
+
 test('termal fiş: tablo başlığının üzerindeki üst bilgiler kalem olmaz', () => {
   const r = metindenFaturaCoz(`Istanbul GELİR İDARESİ
 b BAŞANLIĞI 0

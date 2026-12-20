@@ -353,8 +353,8 @@ function yzBosAlanlariTamamla(yzBaslik, yerelBaslik) {
 }
 
 // Yapay zekâ cevabıyla yerel sonucu karşılaştırır ve öğrenir. yerel: yerelKarar() sonucu; yz: normalize edilmiş veri.
-function yzIleKarsilastir(subeId, yerel, yz) {
-  const vkn = vknCoz(yz?.baslik?.tedarikci_vkn) || yerel?.vkn;
+function yzIleKarsilastir(subeId, yerel, yz, yedekVkn = null) {
+  const vkn = vknCoz(yz?.baslik?.tedarikci_vkn) || vknCoz(yerel?.vkn) || vknCoz(yedekVkn);
   if (!subeGecerli(subeId) || !vkn || !yz?.baslik) return null;
   const depo = depoGarantile(subeId, vkn);
   const sonuc = yerel?.sonuc && yerel.sonuc.baslik ? yerel.sonuc : null;

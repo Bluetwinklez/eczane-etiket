@@ -1011,6 +1011,7 @@ function kalemSatiriCoz(satir, gurultulu = false) {
 // ---- Depo fişi iki satırlı kalem: önce büyük harfli ürün adı, alt satırda yalnız sayılar ----
 // Sütunlar (tablo başlığında PSF/DSF varsa): PSF, Miktar, Ecz. Kârı, DSF, İskonto (tutar), KDV %, Tutar.
 const SAYI_HUCRESI = /^(?:%\s*)?-?\d[\d.,]*%?$/;
+const BELIRSIZ_PSF = /^(?=.*=)\d[\d.,=]+$/;
 // Zincir iskonto hücresi ("28+5"): oranlar art arda uygulanır, birleşik oran yüzde olarak döner.
 const ZINCIR_HUCRESI = /^\d{1,2}(?:[.,]\d+)?(?:\+\d{1,2}(?:[.,]\d+)?)+$/;
 function zincirOrani(tok) {
@@ -1020,20 +1021,24 @@ function zincirOrani(tok) {
 }
 function toptanciBaslikMi(satir) {
   const k = katla(satir);
-  // OCR "DSF" sütununu "OSF"/"D5F" okuyabilir ya da hiç okumayabilir; PSF + Miktar + Tutar da tablo başlığıdır
+  // OCR "DSF" sütununu "OSF"/"D5F" okuyabilir; baştaki SF/SN/St aranmaz. PSF + Miktar + Tutar da yeterlidir.
   return /\bPSF\b/.test(k) && (/\b[DO][S5]F\b/.test(k) || (/\bM[İI]KTAR\b/.test(k.replace(/İ/g, 'I')) && /\bTUTAR\b/.test(k)));
 }
-function sayiSatiriHucreleri(satir) {
+function sayiSatiriHucreleri(satir, toptanci = false) {
   // OCR yüzde işaretini sık sık "x"/"X"/"×" okur: "X10" yalnız olağan KDV oranıysa %10 sayılır
   const toks = String(satir || '').replace(/%\s+(?=\d)/g, '%').split(/\s+/).filter(Boolean)
     .map((t) => (/^[xX×](?:0|1|10|20)$/.test(t) ? `%${t.slice(1)}` : t))
     // Ondalığı okunamayan binlik hücre ("2.900,"): sondaki virgül atılır
     .map((t) => (/^\d{1,3}(?:\.\d{3})+,$/.test(t) ? t.slice(0, -1) : t));
-  if (toks.length < 3 || !toks.every((t) => SAYI_HUCRESI.test(t) || ZINCIR_HUCRESI.test(t))) return null;
-  const hucreler = toks.map((t) => (ZINCIR_HUCRESI.test(t)
+  // Yedi sütunlu depo tablosunda bozuk PSF kalemi düşürmez; '=' yerine rakam tahmin edilmez.
+  const belirsizPsf = toptanci && toks.length === 7 && BELIRSIZ_PSF.test(toks[0]);
+  if (toks.length < 3 || !toks.every((t, i) => SAYI_HUCRESI.test(t) || ZINCIR_HUCRESI.test(t) || (i === 0 && belirsizPsf))) return null;
+  const hucreler = toks.map((t, i) => (i === 0 && belirsizPsf
+    ? { ham: t, yuzde: false, deger: null, belirsiz: true }
+    : ZINCIR_HUCRESI.test(t)
     ? { ham: t, yuzde: false, zincir: true, deger: zincirOrani(t) }
     : { ham: t, yuzde: t.includes('%'), deger: sayiCoz(t.replace(/%/g, '')) }));
-  if (hucreler.some((h) => h.deger === null)) return null;
+  if (hucreler.some((h) => h.deger === null && !h.belirsiz)) return null;
   if (hucreler.filter((h) => /[.,]\d{2}$/.test(h.ham)).length < 2) return null;
   return hucreler;
 }
@@ -1053,6 +1058,7 @@ function ikiSatirKalemCoz(adSatiri, hucreler, toptanci) {
   const kdvHucre = hucreler.slice(0, -1).reverse().find((h) => h.yuzde && KDV_ORANLARI.has(h.deger));
   if (toptanci && hucreler.length === 7) {
     const [psfHucre, miktar, , dsf, isk, kdv] = d;
+    if (hucreler[0].belirsiz) meta.belirsiz.push('psf');
     if (Number.isInteger(miktar) && miktar > 0) kalem.miktar = miktar;
     kalem.birim_fiyat = dsf;
     if (KDV_ORANLARI.has(kdv)) kalem.kdv_orani = kdv;
@@ -1070,7 +1076,7 @@ function ikiSatirKalemCoz(adSatiri, hucreler, toptanci) {
       kalem.birim_fiyat = null;
     }
     // Tek kuruş basamağı OCR kesintisi olabilir. Eksik basamağı sıfır varsayma.
-    else if (psfHucre >= dsf && !/[.,]\d$/.test(hucreler[0].ham)) kalem.psf = psfHucre;
+    else if (psfHucre !== null && psfHucre >= dsf && !/[.,]\d$/.test(hucreler[0].ham)) kalem.psf = psfHucre;
     if (oranIsk || netDsf) kalem.iskonto_orani = isk;
     if (brut && tutarIsk && isk > 0) {
       // İskonto tutar olarak yazılır; iki haneli yüzdeye çevrilince tutar kuruşu kayıyorsa birim fiyat net (iskontolu) alınır
@@ -1419,7 +1425,7 @@ const ozetSayi = (m) => (m === undefined ? null : sayiCoz(String(m).replace(/€
 function termalOzetCoz(satirlar, bas) {
   const alanlar = { kdv_haric: { deger: null, satir: -1 }, kdv: { deger: null, satir: -1 }, toplam: { deger: null, satir: -1 } };
   let ortVade = null;
-  let vadeSatiri = -1;
+  let acikVade = null;
   const sag = [
     ['kdv_haric', new RegExp(`\\b(?:t[o0]pl[a-zçğıöşü]{1,3})\\s+${OZET_SAYI}\\s*$`, 'iu')],
     ['kdv', new RegExp(`(?<!m[t]r\\s)\\b${KDV_ETIKET}\\s+${OZET_SAYI}\\s*$`, 'u')],
@@ -1430,7 +1436,10 @@ function termalOzetCoz(satirlar, bas) {
     const vade = s.match(/(?:orta\w{2,5}\s+v[a-z]de|vade\s*[=:\-–—])\s*(\d{1,2}[./-]\d{1,2}[./-]\d{4})/i);
     if (vade) {
       const iso = tarihBul(vade[1]);
-      if (iso && (/orta/i.test(vade[0]) || ortVade === null)) { ortVade = iso; vadeSatiri = i; }
+      if (iso) {
+        if (/^vade/i.test(vade[0])) acikVade ??= { deger: iso, satir: i };
+        else ortVade = { deger: iso, satir: i };
+      }
     }
     for (const [alan, desen] of sag) {
       const m = s.match(desen);
@@ -1449,7 +1458,7 @@ function termalOzetCoz(satirlar, bas) {
     const kk = alanlar.kdv.deger;
     if ((kk === null || Math.abs(Math.round(h * 100) + Math.round(kk * 100) - Math.round(g * 100)) > 2) && g > h && g - h <= h * 0.25) alanlar.kdv = { deger: y2(g - h), satir: alanlar.kdv.satir };
   } else if (g !== null && alanlar.kdv.deger !== null && h === null) alanlar.kdv_haric = { deger: y2(g - alanlar.kdv.deger), satir: -1 };
-  if (ortVade) alanlar.vade_tarihi = { deger: ortVade, satir: vadeSatiri };
+  if (acikVade || ortVade) alanlar.vade_tarihi = acikVade || ortVade;
   return { alanlar };
 }
 
@@ -1545,7 +1554,7 @@ function metindenFaturaCoz(metin, qr = null, secenek = {}) {
       // Sayı satırı ad satırının hemen altındadır; OCR araya boş satır koyabilir (sayfa ayırıcı geçilmez)
       let j = i + 1;
       while (j < satirlar.length && j <= i + 2 && !cozum[j]) j++;
-      let hucreler = j < satirlar.length ? sayiSatiriHucreleri(cozum[j]) : null;
+      let hucreler = j < satirlar.length ? sayiSatiriHucreleri(cozum[j], toptanci) : null;
       let gurultuluSayi = null;
       if (!hucreler && gurultulu && j < satirlar.length && !bulanikSatir[j]) {
         gurultuluSayi = gurultuluSayiSatiri(cozum[j]);

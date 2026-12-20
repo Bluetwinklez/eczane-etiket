@@ -19,6 +19,7 @@ const app = require('../server/app');
 const { db } = require('../server/db');
 const M = require('../server/faturaKisiselMaske');
 const { normalize } = require('../server/faturaOku');
+const OG = require('../server/faturaOgrenme');
 
 const VKN = '1234567890';
 const SAYFA = (n) => `data:image/jpeg;base64,${Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.from(`sunucu-ocr-${n}`), Buffer.alloc(200, 5), Buffer.from([0xff, 0xd9])]).toString('base64')}`;
@@ -138,4 +139,64 @@ test('OCR metni gönderilmeden: maskeleme metniyle karşılaştırılır, depo �
   d = await depo();
   assert.deepEqual([d.durum, d.ardisik_uyum], ['ogreniyor', 0]);
   assert.equal(giden.length, 6);
+});
+
+test('VKN bulunamayan cevaplarda kayıtlı yedek VKN ile öğrenme ilerler; öncelik ve doğrulama korunur', () => {
+  const subeId = db.prepare('SELECT id FROM subeler ORDER BY id LIMIT 1').get().id;
+  const yedekVkn = '2222222222';
+  const yz = yzCevabi('Y1', { tedarikci_vkn: null });
+  const yerel = { vkn: null, sonuc: structuredClone(yz), metin: '' };
+  assert.equal(OG.yzIleKarsilastir(subeId, yerel, yz), null);
+  assert.equal(OG.yzIleKarsilastir(subeId, yerel, yz, '123'), null);
+  assert.equal(OG.yzIleKarsilastir(0, yerel, yz, yedekVkn), null);
+  assert.equal(OG.yzIleKarsilastir(subeId, yerel, null, yedekVkn), null);
+  for (let i = 1; i <= 3; i++) {
+    const r = OG.yzIleKarsilastir(subeId, yerel, yz, yedekVkn);
+    assert.equal(r.vkn, yedekVkn);
+    assert.deepEqual(r.farklar, []);
+    assert.equal(r.ardisik, i);
+  }
+  const depo = db.prepare('SELECT * FROM fatura_ogrenme_depolari WHERE sube_id = ? AND vkn = ?').get(subeId, yedekVkn);
+  assert.deepEqual([depo.durum, depo.karsilastirma, depo.yz_cagrisi], ['ogrenildi', 3, 3]);
+  const yerelVkn = '3333333333';
+  const yzVkn = '4444444444';
+  assert.equal(OG.yzIleKarsilastir(subeId, { ...yerel, vkn: yerelVkn }, yz, yedekVkn).vkn, yerelVkn);
+  assert.equal(OG.yzIleKarsilastir(subeId, { ...yerel, vkn: yerelVkn }, yzCevabi('Y1', { tedarikci_vkn: yzVkn }), yedekVkn).vkn, yzVkn);
+});
+
+test('sunucu OCR: faturanın kayıtlı VKN’siyle karşılaştırılır, yalnız farklı alan adları günlüğe yazılır', async (t) => {
+  app.locals.apiSinirlayici.sifirla();
+  process.env.ANTHROPIC_API_KEY = ['test', 'test', 'test'].join('-');
+  let no;
+  let farkli = false;
+  app.locals.faturaSayfaOcr = async () => sahteSayfa(ocrMetni(no).filter((s) => !s.startsWith('VKN:')));
+  app.locals.faturaOkuyucu = async () => ({ okuyan: 'test', veri: yzCevabi(no, { tedarikci_vkn: null, toplam: farkli ? 999 : 550 }) });
+  const log = t.mock.method(console, 'log', () => {});
+  const s = await sunucuBaslat();
+  t.after(async () => {
+    delete process.env.ANTHROPIC_API_KEY;
+    delete app.locals.faturaOkuyucu;
+    delete app.locals.faturaSayfaOcr;
+    await s.kapat();
+  });
+  const admin = await girisliIstemci(s.base, 'admin');
+  const eczaci = await girisliIstemci(s.base, 'eczaci');
+  assert.equal((await admin.put('/api/faturalar/yz-izni', { acik: false })).status, 200);
+  const vkn = '5555555555';
+  const kayitlar = () => log.mock.calls.map((c) => c.arguments).filter((a) => a[0] === 'Fatura ogrenme farki');
+  for (let i = 1; i <= 4; i++) {
+    no = `Y${i}`;
+    farkli = i === 4;
+    const r = await eczaci.post('/api/faturalar', { sayfalar: [SAYFA(no)] });
+    assert.equal(r.status, 201);
+    assert.equal(r.data.durum, 'bekliyor');
+    db.prepare('UPDATE faturalar SET tedarikci_vkn = ? WHERE id = ?').run(vkn, r.data.id);
+    assert.equal((await eczaci.post(`/api/faturalar/${r.data.id}/yeniden-oku`, { dis_aktarim_onayi: true })).status, 202);
+    await bekle(async () => (await eczaci.get(`/api/faturalar/${r.data.id}`)).data.durum !== 'okunuyor');
+    const depo = (await eczaci.get('/api/faturalar/ogrenme')).data.depolar.find((d) => d.vkn === vkn);
+    assert.ok(depo, 'kayıtlı VKN ile öğrenme sayacı oluşmalı');
+    assert.deepEqual([depo.karsilastirma, depo.yz_cagrisi, depo.ardisik_uyum], [i, i, farkli ? 0 : i]);
+    if (farkli) assert.deepEqual(kayitlar(), [['Fatura ogrenme farki', r.data.id, 'toplam']]);
+    else assert.deepEqual(kayitlar(), [], 'uyumlu karşılaştırma günlüğe yazılmaz');
+  }
 });

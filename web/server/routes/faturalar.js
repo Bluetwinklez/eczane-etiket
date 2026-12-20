@@ -704,7 +704,9 @@ async function okut(app, id, { otomatikStok = false, onayId = null, kullaniciId 
       }
       // Öğrenen okuma: yerel sonuçla alan alan karşılaştırma ve depo kuralları (ödeme şekli dahil) tespitten önce yazılır
       try {
-        OG.yzIleKarsilastir(f.sube_id, yerel, veri);
+        const karsilastirma = OG.yzIleKarsilastir(f.sube_id, yerel, veri, guncel.tedarikci_vkn);
+        const farklar = karsilastirma?.farklar;
+        if (farklar?.length) console.log('Fatura ogrenme farki', id, farklar.join(','));
       } catch (err) {
         console.error('Fatura ogrenme kaydi yazilamadi', id, err.code || '');
       }
