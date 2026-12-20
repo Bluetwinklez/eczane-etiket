@@ -1,2 +1,0 @@
-- Termal faturalarda tarih ayraçlarının bozuk okunduğu geçerli tarihler artık tanınıyor.
-- Depo fişlerinde KDV hücresinin I, l veya | okunması kalemin kaybolmasına yol açmıyor.

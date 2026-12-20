@@ -5,6 +5,11 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.93]
+
+- Termal faturalarda tarih ayraçlarının bozuk okunduğu geçerli tarihler artık tanınıyor.
+- Depo fişlerinde KDV hücresinin I, l veya | okunması kalemin kaybolmasına yol açmıyor.
+
 ## [1.14.92]
 
 - Termal faturalarda sunucu okumasındaki bozuk fiyat hücreleri ürün satırını kaybettirmez; okunamayan fiyat boş bırakılır.
