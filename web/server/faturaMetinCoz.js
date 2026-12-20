@@ -164,7 +164,7 @@ const FATURA_SOZ = 'F[AEI]\\s?T\\s?[UÜ]\\s?R\\s?[AEI]?';
 const IRSALIYE_TARIHI = /[İI]RSAL[İI]YE\s*TAR[İI]H[İI]?\s*[:=-]?\s*/;
 const TARIH_ISO_DESEN = '(?<iso>\\d{4}-\\d{2}-\\d{2})';
 const TARIH_TR_DESEN = '(?<gun>\\d{1,2})[./-](?<ay>\\d{1,2})[./-](?<yil>\\d{4})';
-const TARIH_ADAYI = new RegExp(`\\b(?:${TARIH_ISO_DESEN}|${TARIH_TR_DESEN})\\b`);
+const TARIH_ADAYI = new RegExp(`(?<![\\d./-])\\b(?:${TARIH_ISO_DESEN}|${TARIH_TR_DESEN})\\b`);
 const TEKIL_TARIH_SATIR = new RegExp(`^(?:${TARIH_ISO_DESEN}|${TARIH_TR_DESEN})$`);
 const TARIH_ETIKETI = /(?:(?<vade_tarihi>VADE\s*TAR[İI]H[İI]?|SON\s*ÖDEME(?:\s*TAR[İI]H[İI]?)?|\bVADE\b)|(?<tarih>(?:FATURA|F[AEI]\s?T\s?[UÜ]\s?R\s?[AEI]?)\s*TAR[İI]H[İI]?|BELGE\s*TAR[İI]H[İI]?|DÜZENLEME\s*TAR[İI]H[İI]?|^\s*TAR[İI]H[İI]?\b))/g;
 const SKT_AY_YIL_DESEN = '(?<sktAy>\\d{1,2})[./-](?<sktYil>20\\d{2})';
@@ -187,8 +187,17 @@ const DEVAM_SKT_BAS = new RegExp(
 );
 const DEVAM_AYIRICI_BAS = /^(?:\s*[,;|·•]\s*|\s+[-–—/]\s+|\s+)/;
 
-function tarihBul(parca) {
-  const m = String(parca || '').match(TARIH_ADAYI);
+function tarihBul(parca, ocr = false) {
+  let metin = String(parca || '');
+  if (ocr) {
+    // Yalnız etiketli tarihlerde eksik ikinci nokta veya gün içindeki fazladan nokta.
+    metin = metin.replace(/(?<![\d./-])(?:\d{1,2}\.\d{1,2} +\d{4}|\d\.\d\.\d{1,2}\.\d{4})(?![\d./-])/g, (ham) => {
+      const duz = ham.includes(' ') ? ham.replace(/ +/, '.') : ham.replace('.', '');
+      const [gun, ay, yil] = duz.split('.');
+      return gecerliGun(`${yil}-${ay.padStart(2, '0')}-${gun.padStart(2, '0')}`) ? duz : ham;
+    });
+  }
+  const m = metin.match(TARIH_ADAYI);
   if (!m) return null;
   const iso = m.groups.iso || `${m.groups.yil}-${m.groups.ay.padStart(2, '0')}-${m.groups.gun.padStart(2, '0')}`;
   return gecerliGun(iso) ? iso : null;
@@ -224,7 +233,7 @@ function satirTarihleriniAyristir(ust, sonrakiSatir = '') {
   const sonuc = { tarih: null, vade_tarihi: null };
   const dilimler = etiketDilimleriniBul(ust, TARIH_ETIKETI);
   for (const { alan, onEk, parca } of dilimler) {
-    let bulunan = tarihBul(parca);
+    let bulunan = tarihBul(parca, true);
     if (!bulunan && dilimler.length === 1 && !TARIH_ADAYI.test(parca)) {
       bulunan = tarihBul(onEk);
     }
@@ -1032,9 +1041,11 @@ function sayiSatiriHucreleri(satir, toptanci = false) {
     .map((t) => (/^\d{1,3}(?:\.\d{3})+,$/.test(t) ? t.slice(0, -1) : t));
   // Yedi sütunlu depo tablosunda bozuk PSF kalemi düşürmez; '=' yerine rakam tahmin edilmez.
   const belirsizPsf = toptanci && toks.length === 7 && BELIRSIZ_PSF.test(toks[0]);
-  if (toks.length < 3 || !toks.every((t, i) => SAYI_HUCRESI.test(t) || ZINCIR_HUCRESI.test(t) || (i === 0 && belirsizPsf))) return null;
+  const ocrKdv = (t, i) => toptanci && toks.length === 7 && i === 5 && /^[Il|]$/.test(t);
+  if (toks.length < 3 || !toks.every((t, i) => SAYI_HUCRESI.test(t) || ZINCIR_HUCRESI.test(t) || (i === 0 && belirsizPsf) || ocrKdv(t, i))) return null;
   const hucreler = toks.map((t, i) => (i === 0 && belirsizPsf
     ? { ham: t, yuzde: false, deger: null, belirsiz: true }
+    : ocrKdv(t, i) ? { ham: t, yuzde: false, deger: 1, duzeltildi: true }
     : ZINCIR_HUCRESI.test(t)
     ? { ham: t, yuzde: false, zincir: true, deger: zincirOrani(t) }
     : { ham: t, yuzde: t.includes('%'), deger: sayiCoz(t.replace(/%/g, '')) }));
@@ -1062,6 +1073,7 @@ function ikiSatirKalemCoz(adSatiri, hucreler, toptanci) {
     if (Number.isInteger(miktar) && miktar > 0) kalem.miktar = miktar;
     kalem.birim_fiyat = dsf;
     if (KDV_ORANLARI.has(kdv)) kalem.kdv_orani = kdv;
+    if (hucreler[5].duzeltildi) meta.duzeltilen.push({ alan: 'kdv_orani', ham: hucreler[5].ham, yeni: '1' });
     const brut = kalem.miktar ? Math.round(kalem.miktar * dsf * 100) : null;
     const tutarKurus = Math.round(kalem.tutar * 100);
     // Sütun sırası doğrulanamıyorsa (miktar × DSF − iskonto ≠ tutar) kontrol istenir
@@ -1433,9 +1445,9 @@ function termalOzetCoz(satirlar, bas) {
   ];
   for (let i = bas; i < satirlar.length; i++) {
     const s = satirlar[i];
-    const vade = s.match(/(?:orta\w{2,5}\s+v[a-z]de|vade\s*[=:\-–—])\s*(\d{1,2}[./-]\d{1,2}[./-]\d{4})/i);
+    const vade = s.match(/(?:orta\w{2,5}\s+v[a-z]de|vade\s*[=:\-–—])\s*(.*)/i);
     if (vade) {
-      const iso = tarihBul(vade[1]);
+      const iso = tarihBul(vade[1], true);
       if (iso) {
         if (/^vade/i.test(vade[0])) acikVade ??= { deger: iso, satir: i };
         else ortVade = { deger: iso, satir: i };
