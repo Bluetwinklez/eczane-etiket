@@ -303,5 +303,8 @@ test('Fatura Tara 390 ve 360 piksel genişlikte yatay taşmaz; uzun düğme etik
     expect(olcum.sayfa, `${width} px`).toBeLessThanOrEqual(width);
     expect(olcum.tasanDugme, `${width} px`).toEqual([]);
     expect(olcum.sagKenar).toBeLessThanOrEqual(width);
+    // Taslak sayfa yenilenince korunur; sonraki genişlik ölçümüne boş taslakla başla.
+    await page.locator('#ft-sayfalar [data-sil]').tap();
+    await expect(page.locator('#ft-sayfalar .ft-kirp')).toHaveCount(0);
   }
 });

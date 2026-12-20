@@ -1320,7 +1320,6 @@ window.EczamEklenti = (M) => {
     M.oturumTemizle.forEach((temizle) => temizle());
     location.hash = '#/giris';
   });
-  const FATURA_DURUM = { bekliyor: 'Elle girilecek', okunuyor: 'Okunuyor…', okundu: 'Okundu', kontrol: 'Kontrol et', hata: 'Okunamadı', onaylandi: 'Onaylandı' };
   const faturaBetikleri = new Map();
   function faturaBetigiYukle(adres, nesneAdi, hataMesaji, cevrimdisiMesaji) {
     if (window[nesneAdi]) return Promise.resolve(window[nesneAdi]);
@@ -2314,7 +2313,10 @@ window.EczamEklenti = (M) => {
        <label class="ft-ocr-secim"><input id="ft-dis-okuma" type="checkbox" /> Yapay zekâ ile oku (bu belgenin sayfaları dış hizmete gider)</label>
        <label class="ft-ocr-secim"><input id="ft-otomatik-stok" type="checkbox" checked /> Okunan alışları doğrulanınca stoğa ekle (mal fazlası dahil)</label>
        <button class="hap" id="ft-gonder" type="button" style="width:100%;margin-top:8px;background:var(--ana);color:#fff" disabled>Web panele gönder</button>
-       <p id="ft-gonderim-durum" class="alt-yazi" role="status" hidden></p>
+       <p id="ft-gonderim-durum" class="alt-yazi" role="status" aria-live="polite" hidden></p>
+       <div id="ft-gonderim-hata" class="hata-kutu" role="alert" aria-live="assertive" aria-atomic="true" hidden>
+         <p></p><button type="button" class="hap" id="ft-mevcut-fatura" hidden></button>
+       </div>
        <p id="ft-taslak-durum" class="alt-yazi" role="status" hidden></p>
        <progress id="ft-gonderim-ilerleme" class="ft-gonderim-ilerleme" max="100" aria-label="Fatura yükleme ilerlemesi" hidden></progress>
        <div id="ft-odeme-ozet" hidden></div>
@@ -2341,6 +2343,11 @@ window.EczamEklenti = (M) => {
       if (disOkuma.checked) yerelOcr.checked = false;
     });
     const gonderBtn = $('#ft-gonder');
+    const mevcutBtn = $('#ft-mevcut-fatura');
+    mevcutBtn.addEventListener('click', () => {
+      const id = taslak.gonderimDurumu?.faturaId;
+      if (id && ekranEtkin()) faturaKalemleriniAc({ id, fatura_no: `Fatura #${id}` }, mevcutBtn, izgarasi, () => taslak.listeYenile?.());
+    });
     const kameraAcBtn = $('#ft-kamera-ac');
     const ozgunDurum = $('#ft-ozgun-durum');
     const ekranEtkin = () => gecerliTaslak() && izgarasi.isConnected;
@@ -2373,6 +2380,7 @@ window.EczamEklenti = (M) => {
     }
     const icerikDegisti = () => {
       taslak.sonGonderim = null;
+      gonderimDurumu(null);
       return taslagiSakla();
     };
     // Bir sayfa görüntüsü yenisiyle değişince (döndürme, kırpma) bağlı kayıtlar yeni görüntüye taşınır
@@ -2803,8 +2811,16 @@ window.EczamEklenti = (M) => {
       const cubuk = $('#ft-gonderim-ilerleme');
       if (!yazi || !cubuk) return;
       const durum = taslak.gonderimDurumu;
-      yazi.hidden = !durum;
-      if (yazi.textContent !== (durum?.metin || '')) yazi.textContent = durum?.metin || '';
+      const hata = $('#ft-gonderim-hata');
+      const metin = durum?.metin || '';
+      yazi.hidden = !durum || Boolean(durum.hata);
+      if (yazi.textContent !== (durum?.hata ? '' : metin)) yazi.textContent = durum?.hata ? '' : metin;
+      hata.hidden = !durum?.hata;
+      const hataMetni = durum?.hata ? metin : '';
+      if (hata.querySelector('p').textContent !== hataMetni) hata.querySelector('p').textContent = hataMetni;
+      const mevcut = hata.querySelector('button');
+      mevcut.hidden = !durum?.faturaId;
+      mevcut.textContent = durum?.faturaId ? `Mevcut faturayı aç (#${durum.faturaId})` : '';
       cubuk.hidden = !durum?.yukleme;
       if (Number.isFinite(durum?.yuzde)) cubuk.value = durum.yuzde;
       else cubuk.removeAttribute('value');
@@ -2813,9 +2829,9 @@ window.EczamEklenti = (M) => {
         dugme.textContent = taslak.gonderim ? 'Gönderiliyor…' : 'İşleniyor…';
       }
     }
-    function gonderimDurumu(metin, yukleme = false, yuzde = null) {
+    function gonderimDurumu(metin, yukleme = false, yuzde = null, hata = false, faturaId = null) {
       if (!gecerliTaslak()) return;
-      taslak.gonderimDurumu = metin ? { metin, yukleme, yuzde } : null;
+      taslak.gonderimDurumu = metin ? { metin, yukleme, yuzde, hata, faturaId } : null;
       gonderimCiz();
     }
     async function taraVeGonder(otomatik = false) {
@@ -2828,6 +2844,7 @@ window.EczamEklenti = (M) => {
       const disOnay = !yerel && (otomatik ? Boolean(onceki.govde.dis_aktarim_onayi) : disOkuma.checked);
       let gonderildi = false;
       taslak.gonderiliyor = true;
+      gonderimDurumu('Fatura hazırlanıyor…');
       sayfalarCiz();
       try {
         const plan = ozgunPlani();
@@ -2867,7 +2884,8 @@ window.EczamEklenti = (M) => {
         }
         if (!gecerliTaslak()) return;
         taslak.sonGonderim = gonderim;
-        if (!await taslagiSakla() || !await faturaOturumunuDogrula(depo)) return;
+        if (!await taslagiSakla()) throw new Error('Taslak cihaza kaydedilemedi. Depolama alanını kontrol edip tekrar deneyin.');
+        if (!await faturaOturumunuDogrula(depo)) return;
         const kontrol = new AbortController();
         taslak.gonderim = kontrol;
         gonderimDurumu('Fatura sayfaları yükleniyor…', true);
@@ -2889,10 +2907,8 @@ window.EczamEklenti = (M) => {
             taslak.sonGonderim = null;
             await taslagiSakla();
           }
-          if (res.status === 409 && d?.kod === 'kesin_mukerrer') {
-            throw new Error('Bu belge daha önce yüklenmiş.' + (Number.isInteger(d.fatura_id) ? ` Fatura #${d.fatura_id}.` : ''));
-          }
-          throw new Error(d?.error || 'Gönderilemedi');
+          const hata = window.FaturaIslemleri.gonderimHatasi(res.status, d);
+          throw Object.assign(new Error(hata.metin), { faturaId: hata.faturaId });
         }
         if (!Number.isInteger(d?.id) || d.id < 1) throw new Error('Gönderim doğrulanamadı. Aynı taslakla tekrar deneyin.');
         taslak.sayfalar = [];
@@ -2905,6 +2921,7 @@ window.EczamEklenti = (M) => {
         await taslagiSakla(gonderim.anahtar);
         if (!gecerliTaslak()) return;
         gonderildi = true;
+        gonderimDurumu(`Fatura #${d.id} web panele gönderildi. Kalemleri Son faturalar bölümünden kontrol edebilirsiniz.`);
         if (ekranEtkin()) disOkuma.checked = false;
         if (d.mal_kabul_id) {
           toast(`Stoğa ${d.stok_adedi} adet eklendi · Mal kabul #${d.mal_kabul_id}`);
@@ -2922,11 +2939,14 @@ window.EczamEklenti = (M) => {
           toast('Gönderildi; kalemleri web panelde girin');
         }
       } catch (err) {
-        if (gecerliTaslak()) toast(err.cevrimdisi || err.name === 'AbortError' || err instanceof TypeError ? 'Gönderilemedi: bağlantıyı kontrol edin' : err.message);
+        if (gecerliTaslak()) {
+          const mesaj = err.cevrimdisi || err.name === 'AbortError' || err instanceof TypeError ? 'Gönderilemedi: bağlantıyı kontrol edip tekrar deneyin.' : err.message || 'Fatura gönderilemedi. Tekrar deneyin.';
+          gonderimDurumu(mesaj, false, null, true, err.faturaId || null);
+          if (ekranEtkin()) $('#ft-gonderim-hata').scrollIntoView({ block: 'nearest' });
+        }
       } finally {
         taslak.gonderim = null;
         taslak.gonderiliyor = false;
-        gonderimDurumu(null);
         if (gecerliTaslak()) {
           if (gonderildi) {
             for (const alan of ['#ft-dis-okuma', '#ft-yerel-ocr']) {
@@ -2997,13 +3017,15 @@ window.EczamEklenti = (M) => {
         kutu.innerHTML = liste.length
           ? listeKart(
               liste
-                .map(
-                  (f) => `<div class="ft-fatura-oge"><div class="satir"${f.sayfa_sayisi ? ` data-fatura="${f.id}" role="button" tabindex="0" style="cursor:pointer"` : ''}>${f.sayfa_sayisi ? `<img class="ft-kucuk" src="${faturaSayfaUrl(f, 1)}" alt="" loading="lazy" />` : ''}<div class="ad">${esc(f.tedarikci_ad || 'Fatura')} ${f.fatura_no ? `· ${esc(f.fatura_no)}` : ''}<small>${tarihKisa(f.tarih || f.olusturma)} · ${f.kalem_sayisi} kalem${f.toplam !== null ? ` · ${f.belge_tipi === 'iade' ? '−' : ''}${tl(f.toplam)}` : ''}${f.mal_kabul_id ? ' · stokta' : ''}${f.hafiza_kalem ? ` · <span class="ft-hafiza" title="Bu tedarikçinin önceki faturasında elle bağlanan ürünler kendiliğinden bağlandı">🧠 ${f.hafiza_kalem} ürün önceki faturadan</span>` : ''}</small></div>${f.belge_tipi === 'iade' ? '<span class="rozet sari ft-iade" title="İade faturası: stoğa alınmaz, toplamdan düşer">İade</span> ' : ''}${f.belge_tipi === 'fiyat_farki' ? '<span class="rozet ft-fiyat-farki" title="Fiyat farkı faturası: mal gelmez, stoğa alınmaz">Fiyat farkı</span> ' : ''}<span class="rozet">${esc(FATURA_DURUM[f.durum] || f.durum)}</span>${odemeRozeti(f)}</div>
-                    ${f.kalem_sayisi > 0 || bekleyenBelgeler.has(f.id) ? `<button type="button" class="hap" data-ft-kalem="${f.id}" aria-label="${esc(f.fatura_no || f.tedarikci_ad || 'Fatura')} kalemlerini incele">Kalemleri incele</button>` : ''}</div>`
-                )
+                .map((f) => window.FaturaIslemleri.listeSatiri(f, {
+                  esc, tl, tarih: tarihKisa, sayfaUrl: faturaSayfaUrl, odemeRozeti, bekleyen: bekleyenBelgeler.has(f.id)
+                }))
                 .join('')
             )
           : bos('Henüz fatura yok');
+        kutu.querySelectorAll('[data-ft-asli]').forEach((el) => {
+          el.addEventListener('click', () => faturaKalemleriniAc({ id: Number(el.dataset.ftAsli), fatura_no: `Fatura #${el.dataset.ftAsli}` }, el, kutu, sonCiz));
+        });
         // Kucuk resme dokununca fatura buyuk acilir
         kutu.querySelectorAll('[data-fatura]').forEach((el) => {
           const fatura = liste.find((f) => f.id === Number(el.dataset.fatura));
