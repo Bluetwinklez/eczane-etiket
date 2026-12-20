@@ -1,1 +1,0 @@
-- Fatura numarası, tarih ve toplam eşleştiğinde kayıtlardan birinde VKN eksik olsa da aynı e-faturanın tekrar okunması tespit edilir; farklı VKN'li faturalar ayrı tutulur.

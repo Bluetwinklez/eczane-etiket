@@ -5,6 +5,10 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.95]
+
+- Fatura numarası, tarih ve toplam eşleştiğinde kayıtlardan birinde VKN eksik olsa da aynı e-faturanın tekrar okunması tespit edilir; farklı VKN'li faturalar ayrı tutulur.
+
 ## [1.14.94]
 
 ### Fatura
