@@ -1,4 +1,8 @@
 --- SAYFA 1 ---
+DEPOSU Bag-28. Bolge 34212
+ECZ. ORNEK KARSI Güneş 743 58
+Irsaliye Tarihi:10- 11- 2026 09:00:00
+Müşteri No 7 19122026
 İrsaliye Tarihi : 10.11.2026 09:00:00
 Fatura Kodu : 33333333-444444444
 Mal ve Hizmet Miktar D.Flyatı Isk. Oran Vade Net Fyt Kdv Net T
@@ -11,4 +15,4 @@ Toplam 3 kalem, 19 adettir KDV'siz Toplam : 2.500,00 TL
 Hesaplanan Katma Değer Vergisi : 250,00 TL
 Fatura Toplami : 2.750,00 TL
 =====BEKLENEN=====
-{"b":{"tarih":"2026-11-10","vade_tarihi":"2027-01-09","toplam":2750,"kdv":250,"kdv_haric":2500},"k":[{"m":5,"f":300,"t":1500},{"m":10,"f":80,"t":800},{"m":4,"f":50,"t":200}]}
+{"b":{"tarih":"2026-11-10","vade_tarihi":"2027-02-08","toplam":2750,"kdv":250,"kdv_haric":2500},"k":[{"m":5,"f":300,"t":1500},{"m":10,"f":80,"t":800},{"m":4,"f":50,"t":200}]}

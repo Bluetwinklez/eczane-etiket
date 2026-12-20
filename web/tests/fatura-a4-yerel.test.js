@@ -17,13 +17,43 @@ for (const ad of ['a4-tip1-tek', 'a4-tip1-cok', 'a4-tip1-yuvarlama', 'a4-tip2', 
     const { yerel, beklenen: tamam, farklar } = karsilastir(metin, beklenen);
     for (const [alan, deger] of Object.entries(beklenen.baslik)) assert.equal(yerel.baslik[alan], deger, alan);
     assert.equal(yerel.kalemler.length, beklenen.kalemler.length);
+    assert.ok(yerel.kalemler.every((k) => k.miktar > 0 && k.tutar !== null));
     beklenen.kalemler.forEach((k, i) => {
       for (const [alan, deger] of Object.entries(k)) assert.equal(yerel.kalemler[i][alan], deger, `kalem_${i + 1}.${alan}`);
     });
     assert.deepEqual(kritikFarklar(yerel, tamam), []);
     assert.deepEqual(farklar, []);
   });
+
+  test(`A4 yerel: ${ad} tablo öncesindeki miktarlı satırı kalem saymaz`, () => {
+    const { metin, beklenen } = ornekOku(path.join(__dirname, 'fixtures', `${ad}.txt`));
+    const sonuc = metindenFaturaCoz(`UST BILGI 2 ADET 10,00 20,00\n${metin}`);
+    assert.equal(sonuc.kalemler.length, beklenen.kalemler.length);
+    assert.ok(sonuc.kaynak.kalemler.every((k) => !k.satir.metin.includes('UST BILGI')));
+  });
 }
+
+test('yerel: geçerli kalem varsa tutarlı miktarsız satır kaynaklarıyla birlikte elenir', () => {
+  const sonuc = metindenFaturaCoz('DEPOSU Bag-28. Bolge 34212\nORNEK URUN 2 ADET 10,00 20,00');
+  assert.equal(sonuc.kalemler.length, 1);
+  assert.equal(sonuc.kalemler[0].urun_adi, 'ORNEK URUN');
+  assert.equal(sonuc.kalemler[0].miktar, 2);
+  assert.equal(sonuc.kalemler[0].tutar, 20);
+  assert.equal(sonuc.kaynak.kalemler.length, 1);
+  assert.equal(sonuc.kaynak.kalemler[0].satir.metin, 'ORNEK URUN 2 ADET 10,00 20,00');
+});
+
+test('A4 tip2: tire sonrası boşluklu tarihler etiketlerinden okunur', () => {
+  const { metin } = ornekOku(path.join(__dirname, 'fixtures', 'a4-tip2.txt'));
+  const sonuc = metindenFaturaCoz(metin.replace('10 14-12-26', '10 15-12-26'));
+  assert.equal(sonuc.baslik.tarih, '2026-12-07');
+  assert.equal(sonuc.baslik.vade_tarihi, '2026-12-14');
+  assert.match(sonuc.kaynak.baslik.tarih.satir.metin, /^Fatura Tarihi:/);
+  assert.match(sonuc.kaynak.baslik.vade_tarihi.satir.metin, /Fatura Vadesi:/);
+  const irsaliye = metindenFaturaCoz(metin.replace(/^Fatura Tarihi:[^\n]+/m, ''));
+  assert.equal(irsaliye.baslik.tarih, '2026-12-07');
+  assert.match(irsaliye.kaynak.baslik.tarih.satir.metin, /^Irsaliye Tarihi:/);
+});
 
 test('A4: tam tutar hücresi net fiyat çarpımıyla ezilmez', () => {
   const sonuc = metindenFaturaCoz(cok.metin.replace('10 1.500', '10 1.499,99'));
@@ -72,8 +102,12 @@ test('A4: tip2 Krm-T yüzdesi ve tip3 Ek Fi PSF sütunundan alınır', () => {
   assert.deepEqual(karsilastir(tip3.metin, { ...tip3.beklenen, kalemler: [{ ...tip3.beklenen.kalemler[0], psf: 201 }] }).farklar, ['kalem_1.psf']);
 });
 
-test('A4: günler farklıysa ilk satır, açık ödeme tarihi varsa o tarih alınır', () => {
-  assert.equal(metindenFaturaCoz(cok.metin).baslik.vade_tarihi, '2027-01-09');
+test('A4: günler farklıysa en uzun vade, açık ödeme tarihi varsa o tarih alınır', () => {
+  const farkli = metindenFaturaCoz(cok.metin);
+  assert.equal(farkli.baslik.vade_gunu, 90);
+  assert.equal(farkli.baslik.vade_tarihi, '2027-02-08');
+  assert.match(farkli.kaynak.uyarilar.join('\n'), /en uzun vade \(90 gün\)/);
+  assert.match(farkli.kaynak.baslik.vade_gunu.satir.metin, /^GOZ DAMLASI/);
   const sonuc = metindenFaturaCoz(cok.metin + '\nÖDEME TARIHI: 18/03/2027 ( 2750 TL = KDV :250 + MATRAH :2500)');
   assert.equal(sonuc.baslik.vade_tarihi, '2027-03-18');
 });
@@ -81,7 +115,7 @@ test('A4: günler farklıysa ilk satır, açık ödeme tarihi varsa o tarih alı
 test('A4: fatura tarihi irsaliye tarihinden önceliklidir', () => {
   const sonuc = metindenFaturaCoz(cok.metin + '\nFatura Tarihi: 11/11/2026');
   assert.equal(sonuc.baslik.tarih, '2026-11-11');
-  assert.equal(sonuc.baslik.vade_tarihi, '2027-01-10');
+  assert.equal(sonuc.baslik.vade_tarihi, '2027-02-09');
 });
 
 test('A4: metinde bulunmayan fatura numarası üretilmez', () => {

@@ -164,10 +164,10 @@ function belgeTipiBul(metin) {
 const FATURA_SOZ = 'F[AEI]\\s?T\\s?[UÜ]\\s?R\\s?[AEI]?';
 const IRSALIYE_TARIHI = /[İI]RSAL[İI]YE\s*TAR[İI]H[İI]?\s*[:=-]?\s*/;
 const TARIH_ISO_DESEN = '(?<iso>\\d{4}-\\d{2}-\\d{2})';
-const TARIH_TR_DESEN = '(?<gun>\\d{1,2})[./-](?<ay>\\d{1,2})[./-](?<yil>\\d{4})';
+const TARIH_TR_DESEN = '(?<gun>\\d{1,2})[./-]\\s*(?<ay>\\d{1,2})[./-]\\s*(?<yil>\\d{4})';
 const TARIH_ADAYI = new RegExp(`(?<![\\d./-])\\b(?:${TARIH_ISO_DESEN}|${TARIH_TR_DESEN})\\b`);
 const TEKIL_TARIH_SATIR = new RegExp(`^(?:${TARIH_ISO_DESEN}|${TARIH_TR_DESEN})$`);
-const TARIH_ETIKETI = /(?:(?<vade_tarihi>VADE\s*TAR[İI]H[İI]?|(?:SON\s*)?[ÖO]DEME\s*TAR[İI]H[İI]?|SON\s*ÖDEME|\bVADE\b)|(?<tarih>(?:FATURA|F[AEI]\s?T\s?[UÜ]\s?R\s?[AEI]?)\s*TAR[İI]H[İI]?|BELGE\s*TAR[İI]H[İI]?|DÜZENLEME\s*TAR[İI]H[İI]?|^\s*TAR[İI]H[İI]?\b))/g;
+const TARIH_ETIKETI = /(?:(?<vade_tarihi>FATURA\s*VADES[İI]|VADE\s*TAR[İI]H[İI]?|(?:SON\s*)?[ÖO]DEME\s*TAR[İI]H[İI]?|SON\s*ÖDEME|\bVADE\b)|(?<tarih>(?:FATURA|F[AEI]\s?T\s?[UÜ]\s?R\s?[AEI]?)\s*TAR[İI]H[İI]?|BELGE\s*TAR[İI]H[İI]?|DÜZENLEME\s*TAR[İI]H[İI]?|^\s*TAR[İI]H[İI]?\b))/g;
 const SKT_AY_YIL_DESEN = '(?<sktAy>\\d{1,2})[./-](?<sktYil>20\\d{2})';
 const PARTI_ETIKET_DESEN = '(?:PART[İIıi](?:\\s*(?:NUMARAS[İIıi]|NO\\.?))?|LOT(?:\\s*NO\\.?)?)';
 const PARTI_DEGER_DESEN = '[A-Z0-9][A-Z0-9/_-]{0,99}';
@@ -1446,6 +1446,7 @@ function a4KalemleriniCoz(satirlar) {
   const gunler = new Map();
   const tarihler = new Map();
   let tip = null;
+  let tabloBas = null;
   const para = '(\\d+(?:\\.\\d{3})*,\\d{2}|\\d+\\.\\d{2})';
   const desen1 = new RegExp(`^(.+?)\\s+(\\d+)\\s+${para}\\s+(?:(\\d+)\\s+)?(\\d+)\\s+${para}\\s+(0|1|10|20)\\s+(\\d[\\d.,]*)$`);
   const desen2 = new RegExp(`^(.+?)\\s+(\\d+)\\s+${para}\\s+${para}\\s+(\\d+)\\s+(\\d+)\\s+${para}\\s+${para}\\s+(0|1|10|20)\\s+(\\d{2}-\\d{2}-\\d{2})$`);
@@ -1453,9 +1454,9 @@ function a4KalemleriniCoz(satirlar) {
   for (let i = 0; i < satirlar.length; i++) {
     const s = satirlar[i];
     const k = katla(s);
-    if (/MIKTAR D\.F[IL]YATI.*VADE NET FYT/.test(k)) { tip = 1; continue; }
-    if (/ISIM MIKTAR MF PSF/.test(k) && /VADE/.test(k)) { tip = 2; continue; }
-    if (/URUN ADI.*NET FIYATI.*MIKTARI TUTARI/.test(k)) { tip = 3; continue; }
+    if (/MIKTAR D\.F[IL]YATI.*VADE NET FYT/.test(k)) { tip = 1; tabloBas ??= i; continue; }
+    if (/ISIM MIKTAR MF PSF/.test(k) && /VADE/.test(k)) { tip = 2; tabloBas ??= i; continue; }
+    if (/URUN ADI.*NET FIYATI.*MIKTARI TUTARI/.test(k)) { tip = 3; tabloBas ??= i; continue; }
     if (!tip || ozetSatiriMi(s)) continue;
     const m = s.match(tip === 1 ? desen1 : tip === 2 ? desen2 : desen3);
     if (!m) continue;
@@ -1490,7 +1491,7 @@ function a4KalemleriniCoz(satirlar) {
     }
     kalemler.set(i, kalem);
   }
-  return { kalemler, gunler, tarihler, hesaplananTutarlar };
+  return { kalemler, gunler, tarihler, hesaplananTutarlar, tabloBas };
 }
 
 // Yalnız kesik hücrelerden hesaplanan tutarlarda, kalem başına en çok 5 kuruş
@@ -1621,8 +1622,8 @@ function metindenFaturaCoz(metin, qr = null, secenek = {}) {
   // Satır vadeleri başlık okunduktan sonra ayıklanır; kalem çözümü vade sayısını görmez
   const a4 = a4KalemleriniCoz(cozum);
   const satirVadeGunleri = new Map([...vadeSutunuAyikla(cozum, new Set(a4.kalemler.keys())), ...a4.gunler]);
-  // Depo fişinde tablo başlığından önceki üst bilgiler ürün kalemi değildir.
-  const tabloBas = cozum.findIndex((s) => toptanciBaslikMi(s));
+  // A4 faturada ve depo fişinde tablo başlığından önceki üst bilgiler ürün kalemi değildir.
+  const tabloBas = a4.tabloBas ?? cozum.findIndex((s) => toptanciBaslikMi(s));
   const kalemlerHam = [];
   const kalemSatirlari = [];
   let aktifKalem = null;
@@ -1689,11 +1690,13 @@ function metindenFaturaCoz(metin, qr = null, secenek = {}) {
     }
   }
 
-  // Geçerli kalem varken miktarsız, sıfır/boş tutarlı OCR kırıntılarını kaynaklarıyla birlikte ele.
+  // Miktarı ve tutarı okunan kalem varsa miktarsız satırları tutarından bağımsız ele.
+  // Yalnız kısmi kalemler varsa sıfır/boş tutarlı OCR kırıntıları için mevcut süzgeci koru.
+  const tamKalemVar = kalemlerHam.some((k) => k.miktar > 0 && k.tutar != null);
   if (kalemlerHam.some((k) => k.miktar > 0 || (k.tutar != null && k.tutar !== 0))) {
     for (let i = kalemlerHam.length - 1; i >= 0; i--) {
       const k = kalemlerHam[i];
-      if (!k.miktar && (k.tutar == null || k.tutar === 0)) {
+      if (!k.miktar && (tamKalemVar || k.tutar == null || k.tutar === 0)) {
         kalemlerHam.splice(i, 1);
         kalemSatirlari.splice(i, 1);
       }
@@ -1732,14 +1735,15 @@ function metindenFaturaCoz(metin, qr = null, secenek = {}) {
     baslikAlanlari.vade_tarihi = tarih;
     yerler.vade_tarihi = { i: dolu.indexOf(i) };
   }
-  // Satırlarda "Vade" (gün) sütunu varsa ve başlıkta vade yoksa ilk satır vadesi alınır; vade tarihi
+  // Satırlarda "Vade" (gün) sütunu varsa ve başlıkta vade yoksa en uzun vade alınır; vade tarihi
   // normalize içinde fatura tarihi + vade günü olarak hesaplanır
   if (baslikAlanlari.vade_gunu === null && !baslikAlanlari.vade_tarihi) {
-    const gunler = kalemSatirlari.flatMap((k) => [k.satir, ...k.devam].map((i) => satirVadeGunleri.get(i)).filter((n) => n !== undefined).slice(0, 1));
+    const vadeSatirlari = kalemSatirlari.flatMap((k) => [k.satir, ...k.devam].filter((i) => satirVadeGunleri.has(i)).slice(0, 1));
+    const gunler = vadeSatirlari.map((i) => satirVadeGunleri.get(i));
     if (gunler.length) {
-      baslikAlanlari.vade_gunu = a4.gunler.size ? gunler[0] : Math.max(...gunler);
-      yerler.vade_gunu = { i: dolu.indexOf(kalemSatirlari[0].satir) };
-      if (new Set(gunler).size > 1) uyarilar.push(`Satırlarda farklı vade günleri var (${[...new Set(gunler)].sort((a, b) => a - b).join(', ')}); ${a4.gunler.size ? 'ilk satırdaki' : 'en uzun'} vade (${baslikAlanlari.vade_gunu} gün) alındı.`);
+      baslikAlanlari.vade_gunu = Math.max(...gunler);
+      yerler.vade_gunu = { i: dolu.indexOf(vadeSatirlari[gunler.indexOf(baslikAlanlari.vade_gunu)]) };
+      if (new Set(gunler).size > 1) uyarilar.push(`Satırlarda farklı vade günleri var (${[...new Set(gunler)].sort((a, b) => a - b).join(', ')}); en uzun vade (${baslikAlanlari.vade_gunu} gün) alındı.`);
     }
   }
   a4TutarlariniEsitle(kalemlerHam, a4.hesaplananTutarlar, baslikAlanlari.kdv_haric);
