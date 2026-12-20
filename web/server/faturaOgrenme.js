@@ -4,7 +4,7 @@
 // etiketleri ve ödeme şekli. Kullanıcının elle düzeltmesi en güçlü kayıttır ve yapay zekânın cevabını ezer.
 // Gizlilik: tabloda kişisel veri tutulmaz; yalnız şube, depo VKN'si, kurallar (ürün adı parçası, etiket) ve sayaçlar.
 const { db, ayarOku, ayarYaz } = require('./db');
-const { kurus } = require('./faturaMaliyet');
+const { kurus, adetOlcekle } = require('./faturaMaliyet');
 const { kalemGuveni, kontrolEt } = require('./faturaOku');
 const OS = require('./odemeSekli');
 const { haricVknKaynagiKaydet } = require('./faturaMetinCoz');
@@ -252,9 +252,16 @@ function yerelKarar(subeId, sonuc, metin = null) {
 }
 
 // ---- Karşılaştırma ----
-const paraEsit = (a, b) => (a === null || a === undefined ? null : kurus(a)) === (b === null || b === undefined ? null : kurus(b));
+const paraEsit = (a, b, pay = 1n) => {
+  const x = kurus(a);
+  const y = kurus(b);
+  if (x === null || y === null) return x === y;
+  const fark = x - y;
+  return (fark < 0n ? -fark : fark) <= pay;
+};
 const metinEsit = (a, b) => String(a ?? '').replace(/\s+/g, '').toLocaleUpperCase('tr-TR') === String(b ?? '').replace(/\s+/g, '').toLocaleUpperCase('tr-TR');
-const sayiEsit = (a, b) => (a ?? null) === (b ?? null) || (a !== null && b !== null && Math.abs(Number(a) - Number(b)) < 0.0005);
+const sayiEsit = (a, b) => (a ?? null) === (b ?? null)
+  || (a != null && b != null && Number(a) === Number(b));
 
 // GİB e-fatura/e-arşiv numarası: 3 harf/rakam + yıl + 9 rakam. Yerel okuma bunu bulduysa ve yapay zekânın
 // cevabı bu biçimde değilse yanlış olan yapay zekâdır; fark sayılmaz.
@@ -284,7 +291,10 @@ function kritikFarklar(yerel, yz) {
   else {
     ka.forEach((k, i) => {
       const y = kb[i];
-      if (!sayiEsit(k.miktar, y.miktar) || !paraEsit(k.tutar, y.tutar) || (k.barkod && y.barkod && k.barkod !== y.barkod)) farklar.push(`kalem_${i + 1}`);
+      // max(0,02 TL, miktar × 0,005 TL); tam kuruş farkı için pay aşağı yuvarlanabilir.
+      const miktarPayi = (adetOlcekle(k.miktar) ?? 0n) / 200_000_000n;
+      const tutarPayi = miktarPayi > 2n ? miktarPayi : 2n;
+      if (!sayiEsit(k.miktar, y.miktar) || !paraEsit(k.tutar, y.tutar, tutarPayi) || (k.barkod && y.barkod && k.barkod !== y.barkod)) farklar.push(`kalem_${i + 1}`);
     });
   }
   return farklar;

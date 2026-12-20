@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const faturaOku = require('../server/faturaOku');
 
 describe('faturaOku.kontrolEt kuruş farkı kontrolleri', () => {
-  it('net toplam 100,00 ile başlık KDV hariç toplamı 100,01 arasında 0,01 TL fark uyarısı verir', () => {
+  it('iki satırda net toplam 100,00 ile başlık 100,01 arasındaki yuvarlama farkı uyarı vermez', () => {
     const uyarilar = faturaOku.kontrolEt({
       baslik: {
         fatura_no: 'SYN-2026-001',
@@ -17,10 +17,7 @@ describe('faturaOku.kontrolEt kuruş farkı kontrolleri', () => {
       ]
     });
 
-    const netUyari = uyarilar.find((u) => u.includes('KDV hariç toplamı'));
-    assert.ok(netUyari, 'KDV hariç toplamı uyarısı üretilmeli');
-    assert.match(netUyari, /0,01\s*TL/i);
-    assert.match(netUyari, /fark/i);
+    assert.equal(uyarilar.some((u) => u.includes('KDV hariç toplamı')), false);
     assert.equal(uyarilar.some((u) => u.includes('ödenecek tutardan')), false);
   });
 
@@ -78,6 +75,47 @@ describe('faturaOku.kontrolEt kuruş farkı kontrolleri', () => {
       basliksizUyarilar.some((u) => u.includes('KDV hariç toplamı') || u.includes('ödenecek tutardan')),
       false
     );
+  });
+
+  for (const adet of [2, 3, 5]) {
+    for (const yon of [-1, 1]) {
+      it(`${adet} satırda iki toplam için ${yon > 0 ? 'artı' : 'eksi'} yuvarlama sınırı kabul edilir, fazlası uyarılır`, () => {
+        const kalemler = Array.from({ length: adet }, (_, i) => ({
+          urun_adi: `Sentetik Kalem ${i + 1}`, miktar: 1, birim_fiyat: 10, tutar: 10, kdv_tutari: 1
+        }));
+        for (const fazla of [0, 1]) {
+          const fark = yon * (adet + fazla);
+          const uyarilar = faturaOku.kontrolEt({
+            baslik: {
+              fatura_no: 'SYN-YUVARLAMA', tarih: '2026-04-01',
+              kdv_haric: (adet * 1000 + fark) / 100, toplam: (adet * 1100 + fark) / 100
+            },
+            kalemler
+          });
+          assert.equal(uyarilar.some((u) => u.includes('Satırların KDV hariç toplamı')), fazla === 1);
+          assert.equal(uyarilar.some((u) => u.includes('ödenecek tutardan')), fazla === 1);
+        }
+      });
+    }
+  }
+
+  it('üç sentetik satırın bir kuruşluk farkında başlık KDV ile de satır KDV ile de uyarı vermez', () => {
+    const kalemler = [
+      { urun_adi: 'Sentetik E', miktar: 7, birim_fiyat: 123.45, tutar: 864.15, kdv_tutari: 86.42 },
+      { urun_adi: 'Sentetik F', miktar: 15, birim_fiyat: 23.45, tutar: 351.75, kdv_tutari: 35.18 },
+      { urun_adi: 'Sentetik G', miktar: 11, birim_fiyat: 12.34, tutar: 135.74, kdv_tutari: 13.57 }
+    ];
+    const baslik = { fatura_no: 'SYN-UC-SATIR', tarih: '2026-04-01', kdv_haric: 1351.65, kdv: 135.17, toplam: 1486.82 };
+    assert.deepEqual(faturaOku.kontrolEt({ baslik, kalemler }), []);
+    assert.deepEqual(faturaOku.kontrolEt({ baslik, kalemler: kalemler.map((k) => ({ ...k, kdv_tutari: null })) }), []);
+  });
+
+  it('tek satırda KDV hariç bir kuruş farkı uyarılmaya devam eder', () => {
+    const uyarilar = faturaOku.kontrolEt({
+      baslik: { fatura_no: 'SYN-TEK', tarih: '2026-04-01', kdv_haric: 100.01, toplam: 110 },
+      kalemler: [{ urun_adi: 'Sentetik Tek', miktar: 1, birim_fiyat: 100, tutar: 100, kdv_tutari: 10 }]
+    });
+    assert.ok(uyarilar.some((u) => u.includes('Satırların KDV hariç toplamı') && u.includes('0,01 TL')));
   });
 });
 

@@ -525,16 +525,18 @@ function kontrolEt({ baslik, kalemler }) {
   const uyarilar = [];
   if (!kalemler.length) uyarilar.push('Hiç ürün satırı okunamadı.');
   if (kalemler.length) {
-    const kurus = (deger) => Math.round(deger * 100);
+    const kurus = (deger) => Number(tutarKurus(deger) ?? 0n);
     const lira = (deger) => (deger / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-    const net = kurus(kalemler.reduce((t, k) => t + (k.tutar || 0), 0));
-    const kdv = kurus(kalemler.reduce((t, k) => t + (k.kdv_tutari || 0), 0));
+    const net = kalemler.reduce((t, k) => t + kurus(k.tutar), 0);
+    const kdv = kalemler.reduce((t, k) => t + kurus(k.kdv_tutari), 0);
+    // Çok satırda satır başına bir kuruş yuvarlama payı; tek satırdaki mevcut uyarı korunur.
+    const toplamPayi = kalemler.length > 1 ? Math.max(1, kalemler.length) : 0;
     const baslikKdv = baslik.kdv == null || baslik.kdv === '' ? null : kurus(Number(baslik.kdv));
     const farkiEkle = (beklenen, hesaplanan, satirEtiketi, faturaEtiketi) => {
       if (beklenen == null) return;
       const faturaKurus = kurus(beklenen);
       const fark = Math.abs(hesaplanan - faturaKurus);
-      if (fark) uyarilar.push(`${satirEtiketi} (${lira(hesaplanan)} TL) ${faturaEtiketi} (${lira(faturaKurus)} TL) farklı. Fark: ${lira(fark)} TL.`);
+      if (fark > toplamPayi) uyarilar.push(`${satirEtiketi} (${lira(hesaplanan)} TL) ${faturaEtiketi} (${lira(faturaKurus)} TL) farklı. Fark: ${lira(fark)} TL.`);
     };
     // Belge duzeyi iskonto: satir toplamindan dusulur, KDV orantili; iskonto oncesi/sonrasi girilene en yakin olan kullanilir
     const isk = baslik.iskonto > 0 ? kurus(baslik.iskonto) : 0;
