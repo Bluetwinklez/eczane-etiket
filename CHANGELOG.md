@@ -5,6 +5,19 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.100]
+
+### Fatura
+
+- Fatura listesi yenilenirken arama alanındaki yazı, odak ve imleç konumu korunur.
+- Arama sırasında otomatik liste yenilemesi yazmaya ara verilene kadar bekler.
+- Fatura listesi yenilenirken sonuç kartı, arama alanı ve odağı korunarak kendi sayfasında oluşturulur.
+- Fatura listesi yenilenirken arama odağı, dosya yükleme kilidi ve ilerleme göstergesi korunur.
+- Yenilenen listeye sürükleyip bırakarak belge yüklemeye devam edebilirsiniz.
+- Mükerrer belgeler artık ayrı ad ve rozetle gösterilir; mevcut faturayı doğrudan açabilirsiniz.
+- Mükerrer belgeler toplam tutar, KDV ve onay bekleyen sayısına katılmaz.
+- Yükleme kabul edildiğinde ve arka planda okuma tamamlandığında açık fatura listesi kendini yeniler.
+
 ## [1.14.99]
 
 ### Fatura
