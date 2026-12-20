@@ -78,6 +78,63 @@ for (const senaryo of [
   });
 }
 
+test('mobil mükerrer düğmesi: sistem koyu teması, ilk kare ve bütün etkileşim durumları okunur', async ({ page, eczam }) => {
+  await girisYap(page.request, eczam);
+  await page.route('**/api/faturalar', (route) => route.request().method() === 'POST'
+    ? route.fulfill({ status: 409, json: { kod: 'kesin_mukerrer', adaylar: [{ id: 1 }] } })
+    : route.continue());
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.goto(eczam.base + '/mobil/#/fatura-tara');
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  const dugme = page.locator('#ft-mevcut-fatura');
+  for (const hareket of ['no-preference', 'reduce']) {
+    await page.emulateMedia({ colorScheme: 'dark', reducedMotion: hareket });
+    await sentetikFaturaSayfasiEkle(page);
+    await page.locator('#ft-gonder').tap();
+    await expect(dugme).toBeVisible();
+    for (const tema of ['light', 'dark', 'light']) {
+      for (const durum of ['normal', 'hover', 'focus-visible', 'active', 'disabled']) {
+        await dugme.evaluate((el) => { el.disabled = false; el.blur(); });
+        await page.mouse.move(0, 0);
+        if (durum === 'hover' || durum === 'active') await dugme.hover();
+        if (durum === 'focus-visible') { await dugme.focus(); await page.keyboard.press('Shift'); }
+        if (durum === 'active') await page.mouse.down();
+        if (durum === 'disabled') await dugme.evaluate((el) => { el.disabled = true; });
+        try {
+          // Tema değişimini ve ölçümü aynı JS çağrısında yap: geçişin bitmesini beklemek hatayı gizler.
+          const anlik = await dugme.evaluate((el, t) => {
+            globalThis.document.documentElement.setAttribute('data-theme', t);
+            const stil = globalThis.getComputedStyle(el);
+            const animasyonlar = [];
+            for (let ata = el; ata; ata = ata.parentElement) {
+              animasyonlar.push(...ata.getAnimations().map((a) => a.transitionProperty || a.animationName));
+            }
+            return {
+              yazi: stil.color, zemin: stil.backgroundColor, opaklik: stil.opacity,
+              gecis: stil.transitionProperty, animasyonlar,
+              odak: el.matches(':focus-visible'), etkin: el.matches(':active'), devreDisi: el.disabled
+            };
+          }, tema);
+          expect(anlik, `${hareket}/${tema}/${durum}`).toEqual({
+            yazi: tema === 'dark' ? 'rgb(232, 240, 248)' : 'rgb(27, 42, 58)',
+            zemin: tema === 'dark' ? 'rgb(23, 36, 51)' : 'rgb(255, 255, 255)',
+            opaklik: '1', gecis: 'none', animasyonlar: [],
+            odak: durum === 'focus-visible', etkin: durum === 'active', devreDisi: durum === 'disabled'
+          });
+        } finally {
+          if (durum === 'active') { await page.mouse.move(0, 0); await page.mouse.up(); }
+          if (durum === 'disabled') await dugme.evaluate((el) => { el.disabled = false; });
+        }
+      }
+      const sonuc = await new AxeBuilder({ page }).include('#ft-gonderim-hata').withRules(['color-contrast']).analyze();
+      expect(sonuc.violations).toEqual([]);
+      expect(sonuc.passes.some((k) => k.id === 'color-contrast')).toBe(true);
+    }
+    // Sonraki hareket tercihinde yeni bir belgeyle başla.
+    await page.locator('#ft-sayfalar [data-sil]').tap();
+  }
+});
+
 for (const durum of [400, 409, 429, 500]) {
   test(`mobil gönderim: ${durum} sunucu metni güvenle görünür, taslak silinebilir`, async ({ page, eczam }) => {
     await girisYap(page.request, eczam);
