@@ -4,7 +4,8 @@ const { db } = require('../db');
 const { partiGiris } = require('../partiler');
 const { gtinAnahtar, kodlariCoz, seriDurumu, hareketYaz } = require('../its');
 const { dosyadanFatura } = require('../eFatura');
-const { satirMaliyeti } = require('../faturaMaliyet');
+const { satirMaliyeti, kurus, para, bolYuvarla } = require('../faturaMaliyet');
+const { stogaAlinabilirMi } = require('../faturaHareketi');
 const { subeErisimi } = require('../subeErisim');
 const { sadelestir } = require('../ilacBilgi');
 const { belgeAdaylari, belgeAnahtari, ozetle } = require('../faturaKimligi');
@@ -25,6 +26,9 @@ const pozitifTamSayi = (v) => {
 function yuvarla(n) {
   return Math.round(n * 100) / 100;
 }
+
+// Hassas birim fiyatı önce satır tutarına, ardından MF dahil birim maliyete çevir.
+const satirKurusu = (fiyat, adet) => kurus(satirMaliyeti({ miktar: adet, birim_fiyat: fiyat }).tutar);
 
 function kabulGetir(id) {
   const k = db
@@ -350,9 +354,17 @@ function kabulKaydet(req) {
   if (fatura && belgeAdaylari(subeId, fatura, { haricId: fatura.id }).kesin.length) {
     return yanit(409, { error: 'Bu belge başka bir faturayla eşleşiyor.', kod: 'kesin_mukerrer' });
   }
-  // Iade faturasi stoga ve tedarikci borcuna eklenmez (stok ve borc yanlis artar)
-  if (fatura?.belge_tipi === 'iade') return yanit(409, { error: 'Bu bir iade faturası; stoğa alınmaz. Ürünleri depoya geri gönderdiyseniz "Depoya İade" ekranından işleyin.', kod: 'iade_faturasi' });
-  if (fatura?.belge_tipi === 'fiyat_farki') return yanit(409, { error: 'Bu bir fiyat farkı faturası; mal gelmediği için stoğa alınmaz. Borcu Tedarikçiler ekranında fatura olarak işleyin.', kod: 'fiyat_farki_faturasi' });
+  const stokIzni = stogaAlinabilirMi(fatura);
+  if (!stokIzni.izinli) return yanit(409, { error: stokIzni.hata, kod: stokIzni.kod });
+  if (fatura) {
+    const [matrah, kdv, genel] = [fatura.kdv_haric, fatura.kdv, fatura.toplam].map(kurus);
+    if (matrah !== null && kdv !== null && genel !== null) {
+      const fark = matrah + kdv - genel;
+      if (fark > 1n || fark < -1n) return yanit(409, {
+        error: 'Faturanın KDV hariç toplamı ve KDV tutarı genel toplamla uyuşmuyor.', kod: 'fatura_toplam_uyusmazligi'
+      });
+    }
+  }
 
   const siparisId = siparisGirdisi || fatura?.siparis_id;
   const siparis = siparisId ? db.prepare('SELECT * FROM siparisler WHERE id = ?').get(siparisId) : null;
@@ -473,26 +485,28 @@ function kabulKaydet(req) {
       teslimler.set(f.id, { adet: onceki.adet + adet, mf: onceki.mf + mf });
       faturaKalemi = f;
     }
+    const tutarKurus = satirKurusu(alis, adet);
     hazir.push({
-      ilac, adet, mf, alis, birim: yuvarla((alis * adet) / (adet + mf)),
+      ilac, adet, mf, alis, tutarKurus,
+      birim: para(bolYuvarla(tutarKurus, BigInt(adet + mf))),
       parti_no: partiNo ?? (k.parti_no == null ? faturaKalemi?.parti_no ?? null : null),
       skt: skt ?? (k.skt == null ? faturaKalemi?.skt ?? null : null),
       karekodlar: kc.kayitlar, faturaKalemId: faturaKalemi?.id ?? null
     });
   }
   // Tutar kuruş tamsayısıyla toplanır (float toplama kuruş kaydırabilir)
-  let toplamKurus = hazir.reduce((t, k) => t + Math.round(k.alis * k.adet * 100), 0);
+  let toplamKurus = hazir.reduce((t, k) => t + k.tutarKurus, 0n);
   // Faturanın tamamı tek teslimle geliyorsa borç, faturanın ödenecek toplamıdır. Birim fiyatın kuruşa yuvarlanması
   // yüzünden çıkan küçük fark (satır başına en çok 1 kuruş) cari borca yansımaz; daha büyük fark eczacının
   // bilerek girdiği fiyat sayılır ve girilen tutar korunur.
   if (fatura && faturaKalemleri.length && (fatura.para_birimi == null || fatura.para_birimi === 'TRY')
     && !db.prepare('SELECT 1 FROM mal_kabulleri WHERE sube_id = ? AND fatura_id = ? AND geri_alma_tarihi IS NULL LIMIT 1').get(subeId, fatura.id)
     && faturaKalemleri.every((f) => { const g = teslimler.get(f.id); return g.adet >= f.adet && g.mf >= f.mf; })) {
-    const faturaKurus = Number.isFinite(Number(fatura.toplam)) ? Math.round(Number(fatura.toplam) * 100) : 0;
-    const fark = Math.abs(faturaKurus - toplamKurus);
-    if (faturaKurus > 0 && fark > 0 && fark <= hazir.length) toplamKurus = faturaKurus;
+    const faturaKurus = kurus(fatura.toplam) ?? 0n;
+    const fark = faturaKurus > toplamKurus ? faturaKurus - toplamKurus : toplamKurus - faturaKurus;
+    if (faturaKurus > 0n && fark > 0n && fark <= BigInt(hazir.length)) toplamKurus = faturaKurus;
   }
-  const toplam = toplamKurus / 100;
+  const toplam = para(toplamKurus);
   const belgeNo = String(fatura?.fatura_no || fatura_no || '').trim() || null;
   const belgeTarihi = fatura?.tarih || fatura_tarihi || null;
   const belgeBasligi = {
@@ -592,14 +606,21 @@ function kabulKaydet(req) {
       if (alisGuncelle && !bagliFatura && k.adet) db.prepare('UPDATE ilaclar SET alis_fiyati = ? WHERE id = ?').run(k.birim, k.ilac.id);
     }
     if (alisGuncelle && bagliFatura) {
-      const maliyetler = db.prepare(`SELECT k.ilac_id, SUM(k.adet) AS ucretli,
-        SUM(k.adet * k.alis_fiyati) / SUM(k.adet + k.mf) AS birim
+      const teslimler = db.prepare(`SELECT k.ilac_id, k.adet, k.mf, k.alis_fiyati
         FROM mal_kabul_kalemleri k JOIN mal_kabulleri mk ON mk.id = k.mal_kabul_id
-        WHERE mk.sube_id = ? AND mk.fatura_id = ? AND mk.geri_alma_tarihi IS NULL GROUP BY k.ilac_id`).all(subeId, faturaId);
+        WHERE mk.sube_id = ? AND mk.fatura_id = ? AND mk.geri_alma_tarihi IS NULL`).all(subeId, faturaId);
+      const maliyetler = new Map();
+      for (const k of teslimler) {
+        const m = maliyetler.get(k.ilac_id) || { ucretli: 0, gelen: 0, tutar: 0n };
+        m.ucretli += k.adet;
+        m.gelen += k.adet + k.mf;
+        m.tutar += satirKurusu(k.alis_fiyati, k.adet);
+        maliyetler.set(k.ilac_id, m);
+      }
       const urunler = new Set(hazir.map((k) => k.ilac.id));
       const guncelle = db.prepare('UPDATE ilaclar SET alis_fiyati = ? WHERE id = ?');
-      for (const k of maliyetler) {
-        if (k.ucretli && urunler.has(k.ilac_id)) guncelle.run(yuvarla(k.birim), k.ilac_id);
+      for (const [ilacId, k] of maliyetler) {
+        if (k.ucretli && urunler.has(ilacId)) guncelle.run(para(bolYuvarla(k.tutar, BigInt(k.gelen))), ilacId);
       }
     }
     // e-faturadan gelen vergi no, tedarikci kaydinda yoksa eklenir (sonraki faturalarda otomatik eslesir)

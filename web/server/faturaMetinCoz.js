@@ -557,7 +557,7 @@ function baslikAyristir(satirlar, { haricVknler = [] } = {}) {
       if (n !== null && Number.isInteger(n) && n >= 0 && n <= 1000) [vade_gunu, yer.vade_gunu] = [n, i];
     }
     const satirTutarlari = satirTutarlariniAyristir(ust, satirlar[i + 1] || '');
-    if ((kdv_haric === null || /KDV\s*['’]?\s*S[İI]Z\s*TOPLAM/.test(ust)) && satirTutarlari.kdv_haric !== null) [kdv_haric, yer.kdv_haric] = [satirTutarlari.kdv_haric, i];
+    if ((kdv_haric === null || /KDV\s*(?:HAR[İI][ÇC]|['’]?\s*S[İI]Z\s*TOPLAM)/.test(ust)) && satirTutarlari.kdv_haric !== null) [kdv_haric, yer.kdv_haric] = [satirTutarlari.kdv_haric, i];
     if (iskonto === null && satirTutarlari.iskonto !== null) [iskonto, yer.iskonto] = [satirTutarlari.iskonto, i];
     for (const { oran, tutar, toplam: acikToplam, belirsiz } of satirTutarlari.vergiler) {
       if (belirsiz || tutar === null) {
