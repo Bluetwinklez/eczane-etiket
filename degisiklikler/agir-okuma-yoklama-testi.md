@@ -1,1 +1,0 @@
-- Ağır listeler okunurken oturumun hızlı yanıt verdiğini denetleyen testin zamanlamaya bağlı hatası giderildi.

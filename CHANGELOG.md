@@ -5,6 +5,13 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.102]
+
+- Ağır listeler okunurken oturumun hızlı yanıt verdiğini denetleyen testin zamanlamaya bağlı hatası giderildi.
+- Yoğun aday listeleri hazırlanırken kasanın yanıt vermesi iyileştirildi.
+- Fiş görüntüsünün aydınlatma düzeltmesi hızlandırıldı.
+- İki sekme, dövizli satış ve mobil oturum testlerinin güvenilirliği artırıldı.
+
 ## [1.14.101]
 
 ### Fatura
