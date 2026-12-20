@@ -1,2 +1,0 @@
-- A4 faturalarda tablo üstündeki adres ve müşteri bilgileri ürün kalemi sayılmaz; geçerli kalem bulunduğunda miktarsız satırlar elenir.
-- Tire sonrası boşluk içeren fatura ve vade tarihleri okunur; farklı vade günleri bulunan kalemlerde en uzun vade esas alınır.
