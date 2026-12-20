@@ -88,10 +88,12 @@ function belgeAdaylari(subeId, baslik, { haricId = 0, ozet, kalemler = [] } = {}
     if (['vkn', 'tarih'].some((alan) => yeni[alan] && eski[alan] && yeni[alan] !== eski[alan])) continue;
     const ayniNo = yeni.no && ocrKimligi(yeni.no) === ocrKimligi(eski.no);
     const ayniVkn = yeni.vkn && yeni.vkn === eski.vkn;
+    // Tek tarafta eksik VKN çelişki değildir; yalnız tam e-fatura kimliğinde kabul edilir.
+    const eksikVknliEBelge = (!yeni.vkn || !eski.vkn) && /^[A-Z0-9]{16}$/.test(ocrKimligi(yeni.no));
     const ayniTarih = yeni.tarih && yeni.tarih === eski.tarih;
     const ayniToplam = yeni.toplam !== null && yeni.toplam === eski.toplam && yeni.para && yeni.para === eski.para;
     // Kesin başlık eşleşmesini farklı okunmuş bir ETTN geçersiz kılamaz.
-    if (ayniNo && (ayniVkn || (!yeni.vkn && !eski.vkn)) && ayniTarih && ayniToplam) {
+    if (ayniNo && (ayniVkn || (!yeni.vkn && !eski.vkn) || eksikVknliEBelge) && ayniTarih && ayniToplam) {
       kesin.push({ kayit, neden: 'belge_bilgileri' });
       continue;
     }
