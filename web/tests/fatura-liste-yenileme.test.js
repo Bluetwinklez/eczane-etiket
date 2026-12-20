@@ -31,7 +31,13 @@ function ortam() {
       },
       setAttribute(ad, deger) { this[ad] = deger; },
       focus() { kok.activeElement = this; },
-      replaceWith() { assert.fail('Kalıcı düğüm değiştirilmemeli'); }
+      replaceWith(yeni) {
+        assert.equal(dugumler.get('#fa-liste-kart'), this, 'Yalnız sonuç kartı değiştirilmeli');
+        assert.equal(yeni.id, 'fa-liste-kart');
+        this.isConnected = false;
+        dugumler.set('#fa-liste-kart', yeni);
+        tabloCizimi++;
+      }
     };
   }
 
@@ -45,12 +51,7 @@ function ortam() {
       kok.activeElement = null;
       dugumler.clear();
       for (const [, id] of html.matchAll(/\bid="([^"]+)"/g)) dugumler.set('#' + id, dugum());
-      const tablo = dugumler.get('#fa-liste-kart');
-      let tabloHtml = html;
-      Object.defineProperty(tablo, 'innerHTML', {
-        get: () => tabloHtml,
-        set: (deger) => { tabloCizimi++; tabloHtml = deger; }
-      });
+      dugumler.get('#fa-liste-kart').innerHTML = html;
       for (const durum of ['', 'mukerrer']) {
         const sayac = {};
         const cip = dugum();
@@ -63,6 +64,7 @@ function ortam() {
   const view = { kok: container, filtre: { q: '' } };
   const baglam = {
     view, container, URLSearchParams,
+    document: { createElement: () => dugum() },
     Date: class extends Date { static now() { return zaman; } },
     setTimeout(fn, ms) {
       const id = {};
@@ -175,6 +177,38 @@ test('otomatik istek sürerken yazmaya başlanırsa geç gelen yanıt çizilmez'
   await o.zamanlayiciyiCalistir(3000);
   assert.equal(o.sayilar().tabloCizimi, 1);
   assert.equal(o.kok.activeElement, arama);
+});
+
+test('geç arama yanıtı yalnız sonuç kartını değiştirir; güncel metin, odak ve yükleme girdileri korunur', async () => {
+  const o = ortam();
+  await o.ciz();
+  const arama = o.dugumler.get('#fa-q');
+  const ilkListe = o.dugumler.get('#fa-liste-kart');
+  const dosya = o.dugumler.get('#fa-foto');
+  const ilerleme = o.dugumler.get('#fa-yukleme');
+  dosya.disabled = true;
+  ilerleme.hidden = false;
+  arama.focus();
+  arama.value = 'Deneme';
+  arama.yayinla('input');
+  let yanitla;
+  o.veri(new Promise((resolve) => { yanitla = resolve; }));
+  const aramaIstegi = o.ciz([null]);
+  arama.value = 'Deneme Urun 1 ';
+  arama.yayinla('input');
+  yanitla({ kayitlar: [], sonraki_imlec: null });
+  await aramaIstegi;
+  assert.equal(ilkListe.isConnected, false);
+  assert.notEqual(o.dugumler.get('#fa-liste-kart'), ilkListe);
+  assert.equal(o.dugumler.get('#fa-liste-kart')['aria-labelledby'], 'fa-liste-baslik');
+  assert.equal(o.dugumler.get('#fa-liste-kart').dinleyiciler.get('drop').length, 1);
+  assert.equal(o.dugumler.get('#fa-q'), arama);
+  assert.equal(arama.value, 'Deneme Urun 1 ');
+  assert.equal(o.kok.activeElement, arama);
+  assert.equal(o.dugumler.get('#fa-foto'), dosya);
+  assert.equal(dosya.disabled, true);
+  assert.equal(o.dugumler.get('#fa-yukleme'), ilerleme);
+  assert.equal(ilerleme.hidden, false);
 });
 
 test('arama odağı bırakılınca son değişiklik yeni olsa da otomatik yenileme sürer ve sayfa korunur', async () => {

@@ -1,4 +1,4 @@
-/* global getComputedStyle DataTransfer DragEvent -- page.evaluate icindeki kod tarayicida calisir */
+/* global document getComputedStyle DataTransfer DragEvent -- page.evaluate icindeki kod tarayicida calisir */
 // Alis faturasi: PDF fatura tarayicida sayfa resimlerine cevrilip yuklenir (yukleme ilerlemesi gorunur),
 // kucuk resim ve goruntuleyici PDF sayfalarini gosterir; "Elle fatura gir" ile bos fatura acilip satir girilir.
 const { join } = require('node:path');
@@ -170,11 +170,15 @@ test('fatura: yukleme surerken cift gonderimi engeller, yeniden cizimde kilidi k
   expect(postSayisi).toBe(1);
 
   // Ayni liste gorunumu yeniden cizildiginde kilit ve ilerleme korunur
+  const dosyaGirdisi = await page.locator('#fa-foto').elementHandle();
+  const ilerlemeAlani = await page.locator('#fa-yukleme').elementHandle();
   await page.locator('#fa-liste-kart').evaluate((el) => { el.dataset.eski = '1'; });
   await page.locator('#fa-tip').selectOption('alis');
   await expect(page.locator('#fa-liste-kart')).not.toHaveAttribute('data-eski', '1');
   await expect(page.locator('#fa-foto')).toBeDisabled();
   await expect(page.locator('#fa-yukleme')).toBeVisible();
+  expect(await dosyaGirdisi.evaluate((el) => el === document.querySelector('#fa-foto'))).toBe(true);
+  expect(await ilerlemeAlani.evaluate((el) => el === document.querySelector('#fa-yukleme'))).toBe(true);
 
   await birak(pdf);
   await page.waitForTimeout(150);

@@ -985,8 +985,13 @@
       <details class="card" id="fa-aylik-kart" ${view.aylikAcik ? 'open' : ''}><summary><b>📅 Tedarikçi bazında aylık toplam</b></summary><div id="fa-aylik" style="margin-top:10px"></div></details>
       <details class="card" id="fa-hafiza-kart"><summary><b>🧠 Ürün eşleşme hafızası</b></summary><div id="fa-hafiza" style="margin-top:10px"></div></details>`;
     else {
-      // Filtreler ve arama alanı DOM'dan ayrılmaz; odak ve seçim kendiliğinden korunur.
-      container.querySelector('#fa-liste-kart').innerHTML = listeHtml;
+      // Yalnız sonuç kartı değişir; filtreler, dosya girdileri ve yükleme durumu DOM'da kalır.
+      const listeKarti = document.createElement('section');
+      listeKarti.id = 'fa-liste-kart';
+      listeKarti.className = 'card fa-calisma-kart';
+      listeKarti.setAttribute('aria-labelledby', 'fa-liste-baslik');
+      listeKarti.innerHTML = listeHtml;
+      container.querySelector('#fa-liste-kart').replaceWith(listeKarti);
       for (const dugme of container.querySelectorAll('[data-fa-durum]')) {
         const k = dugme.dataset.faDurum;
         dugme.setAttribute('aria-pressed', String((f.durum || '') === k));
@@ -1400,22 +1405,6 @@
           UI.toast(err.message, 'error');
         }
       });
-      // Surukle-birak: fotograflar tek fatura (cok sayfali) olarak gonderilir
-      const birakma = container.querySelector('#fa-liste-kart');
-      birakma.addEventListener('dragover', (e) => {
-        if (![...(e.dataTransfer?.types || [])].includes('Files')) return;
-        e.preventDefault();
-        if (!aktifFotoYukleme) birakma.classList.add('fa-birak');
-      });
-      birakma.addEventListener('dragleave', (e) => {
-        if (!birakma.contains(e.relatedTarget)) birakma.classList.remove('fa-birak');
-      });
-      birakma.addEventListener('drop', (e) => {
-        if (!e.dataTransfer?.files?.length) return;
-        e.preventDefault();
-        birakma.classList.remove('fa-birak');
-        gonder(e.dataTransfer.files);
-      });
       container.querySelector('#fa-xml').addEventListener('change', async (e) => {
         const dosya = e.target.files[0];
         if (!dosya) return;
@@ -1434,6 +1423,22 @@
         }
       });
     }
+    // Sonuç kartı her çizimde yenidir; sürükle-bırak da güncel karta bağlanır.
+    const birakma = container.querySelector('#fa-liste-kart');
+    birakma.addEventListener('dragover', (e) => {
+      if (![...(e.dataTransfer?.types || [])].includes('Files')) return;
+      e.preventDefault();
+      if (!aktifFotoYukleme) birakma.classList.add('fa-birak');
+    });
+    birakma.addEventListener('dragleave', (e) => {
+      if (!birakma.contains(e.relatedTarget)) birakma.classList.remove('fa-birak');
+    });
+    birakma.addEventListener('drop', (e) => {
+      if (!e.dataTransfer?.files?.length) return;
+      e.preventDefault();
+      birakma.classList.remove('fa-birak');
+      gonder(e.dataTransfer.files);
+    });
     if (o.okunuyor || liste.some((x) => x.durum === 'okunuyor')) yoklamayiKur(container, gorunum.yenile);
   }
 
