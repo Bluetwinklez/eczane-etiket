@@ -1,0 +1,17 @@
+--- SAYFA 1 ---
+Ornek Ecza Deposu Tic. ve San. A.Ş.
+Düzenleme Tarihi: 18/12/2026
+Düzenleme Saati: 17:32:51
+Yeri Ürün Adı Ek Fi % Do Fı Kurum Satış İSK Net Fiyatiı Miktarı Tutarı
+İsk
+4DG- GOZ DAMLASI %0.5 5 ML GOZ GTT. 200.00 10 %20 144.00 10 0 120.00 1 120.00
+==(A6) ÖDEME TARIHI: 18/03/2027 ( 132.00 TL = KDV :12.00 + MATRAH :120.00)
+(KDV Matrah1) (KDV)
+(%10) 120.00 12.00
+GENEL TOPLAM : 132.00
+TOPLAM 1 KALEM, 1 ADETTIR.
+KURUM İSKONTOSU :16.00
+YALNIZ *** YUZOTUZIKI TL. 'DIR ***
+E-Arşiv No : ORN2026000000777
+=====BEKLENEN=====
+{"b":{"fatura_no":"ORN2026000000777","tarih":"2026-12-18","vade_tarihi":"2027-03-18","toplam":132,"kdv":12,"kdv_haric":120},"k":[{"m":1,"psf":200,"f":120,"kdv":10,"t":120}]}

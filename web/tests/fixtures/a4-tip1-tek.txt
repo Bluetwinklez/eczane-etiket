@@ -1,0 +1,18 @@
+--- SAYFA 1 ---
+Deneme Saglik Deposu A.Ş.
+VD:B.MUKELLEFLER
+İrsaliye Tarihi : 10.11.2026 14:05:12
+Fatura Kodu : 11111111-222222222
+Fatura No : DSD2026000000101
+ETTN: 0a1b2c3d-1111-4222-8333-444455556666 Pts No:0
+#SOGUK ZINCIR URUN ICERMEKTEDIR#
+Mal ve Hizmet Miktar D.Fiyatı Isk. Oran Vade Net Fyt Kdv Net Tu
+GOZ ICI ILAC 2 MG 1 ML PSF TR 4 10.000,00 40 90 6.000,00 10 24.000,
+Yazıyla ; YirmiAltıBinDörtYüz Türk Lirası
+Sevk Şekli:Normal Mal ve Hizmet Toplam Tutari : 40.000,00 TL
+1 Soğuk Zincir Toplam Iskonto : 16.000,00 TL
+Toplam 1 kalem, 4 adettir KDV'siz Toplam : 24.000,00 TL
+Hesaplanan Katma Değer Vergisi : 2.400,00 TL
+Fatura Toplami : 26.400,00 TL
+=====BEKLENEN=====
+{"b":{"fatura_no":"DSD2026000000101","tarih":"2026-11-10","vade_tarihi":"2027-02-08","toplam":26400,"kdv":2400,"kdv_haric":24000},"k":[{"m":4,"f":6000,"i":40,"kdv":10,"t":24000}]}
