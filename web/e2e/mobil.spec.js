@@ -1,5 +1,147 @@
 const { Buffer } = require('node:buffer');
 const { test, expect, girisYap } = require('./yardimcilar');
+const { AxeBuilder } = require('@axe-core/playwright');
+
+async function sentetikFaturaSayfasiEkle(page) {
+  const resim = await page.evaluate(() => {
+    const c = globalThis.document.createElement('canvas');
+    c.width = 160;
+    c.height = 220;
+    c.getContext('2d').fillText('SENTETİK FATURA', 10, 40);
+    return c.toDataURL('image/png').split(',')[1];
+  });
+  await page.locator('#ft-galeri').setInputFiles({ name: 'sentetik.png', mimeType: 'image/png', buffer: Buffer.from(resim, 'base64') });
+  await expect(page.locator('#ft-sayfalar img')).toHaveCount(1);
+}
+
+for (const senaryo of [
+  { ad: 'kesin mükerrer aday kimliği', kod: 'kesin_mukerrer', aday: true },
+  { ad: 'kesin mükerrer doğrudan kimlik', kod: 'kesin_mukerrer' },
+  { ad: 'mükerrer aday kimliği', kod: 'mukerrer', aday: true },
+  { ad: 'kimliksiz mükerrer', kod: 'mukerrer', kimliksiz: true }
+]) {
+  test(`mobil gönderim: ${senaryo.ad} kalıcı uyarı verir, taslakla yeniden denenir`, async ({ page, eczam }) => {
+    await girisYap(page.request, eczam);
+    const r = await page.request.post(eczam.base + '/api/faturalar/elle', { data: {} });
+    const { id } = await r.json();
+    let yanitla;
+    const bekle = new Promise((resolve) => { yanitla = resolve; });
+    let istek = 0;
+    await page.route('**/api/faturalar', async (route) => {
+      if (route.request().method() !== 'POST') return route.continue();
+      istek++;
+      if (istek > 1) return route.fulfill({ status: 201, json: { id } });
+      await bekle;
+      return route.fulfill({ status: 409, json: {
+        kod: senaryo.kod, error: 'Sentetik mükerrer hatası',
+        ...(senaryo.kimliksiz ? {} : senaryo.aday ? { adaylar: [{ id }] } : { fatura_id: id })
+      } });
+    });
+    await page.goto(eczam.base + '/mobil/#/fatura-tara');
+    await sentetikFaturaSayfasiEkle(page);
+    try {
+      await page.locator('#ft-gonder').tap();
+      await expect.poll(() => istek).toBe(1);
+      await expect(page.locator('#ft-gonder')).toBeDisabled();
+      await expect(page.locator('#ft-gonder')).toHaveText('Gönderiliyor…');
+      await expect(page.locator('#ft-gonderim-durum')).toContainText(/yükleniyor|yanıtı bekleniyor/);
+    } finally { yanitla(); }
+    const uyari = page.locator('#ft-gonderim-hata');
+    await expect(uyari).toHaveAttribute('role', 'alert');
+    await expect(uyari).toHaveAttribute('aria-live', 'assertive');
+    await expect(uyari).toContainText('Bu belge daha önce yüklenmiş');
+    await expect(page.locator('#ft-gonderim-ilerleme')).toBeHidden();
+    await expect(page.locator('#ft-gonder')).toBeEnabled();
+    await expect(page.locator('#ft-sayfalar img')).toHaveCount(1);
+    if (senaryo.ad === 'kesin mükerrer aday kimliği') {
+      for (const tema of ['light', 'dark']) {
+        await page.locator('html').evaluate((el, t) => el.setAttribute('data-theme', t), tema);
+        const sonuc = await new AxeBuilder({ page }).include('#ft-gonderim-hata').withRules(['color-contrast']).analyze();
+        expect(sonuc.violations).toEqual([]);
+        expect(sonuc.passes.some((k) => k.id === 'color-contrast')).toBe(true);
+      }
+    }
+    if (!senaryo.kimliksiz) {
+      const detay = page.waitForResponse(eczam.base + `/api/faturalar/${id}`);
+      await uyari.getByRole('button', { name: `Mevcut faturayı aç (#${id})` }).tap();
+      expect((await detay).status()).toBe(200);
+      await expect(page.locator('.ft-kalem-pencere .ft-kalem-bilgi')).toHaveText('Bu faturada henüz kalem yok.');
+      await page.locator('.ft-kalem-pencere').getByRole('button', { name: 'Kapat', exact: true }).tap();
+      await expect(uyari).toBeVisible();
+    } else await expect(uyari.getByRole('button')).toBeHidden();
+    await page.locator('#ft-gonder').tap();
+    await expect(page.locator('#ft-gonderim-durum')).toContainText(`Fatura #${id} web panele gönderildi`);
+    await expect(uyari).toBeHidden();
+    await expect(page.locator('#ft-sayfalar img')).toHaveCount(0);
+    await expect(page.locator('#ft-gonder')).toBeDisabled();
+    expect(istek).toBe(2);
+  });
+}
+
+for (const durum of [400, 409, 429, 500]) {
+  test(`mobil gönderim: ${durum} sunucu metni güvenle görünür, taslak silinebilir`, async ({ page, eczam }) => {
+    await girisYap(page.request, eczam);
+    await page.route('**/api/faturalar', (route) => route.fulfill({ status: durum, json: { error: 'Sentetik hata <img src=x onerror=alert(1)>' } }));
+    await page.goto(eczam.base + '/mobil/#/fatura-tara');
+    await sentetikFaturaSayfasiEkle(page);
+    await page.locator('#ft-gonder').tap();
+    const uyari = page.locator('#ft-gonderim-hata');
+    await expect(uyari).toContainText('Sentetik hata <img src=x onerror=alert(1)>');
+    await expect(uyari.locator('img')).toHaveCount(0);
+    await expect(page.locator('#ft-gonder')).toBeEnabled();
+    await expect(page.locator('#ft-sayfalar img')).toHaveCount(1);
+    if (durum === 400) {
+      await page.reload();
+      await expect(page.locator('#ft-sayfalar img')).toHaveCount(1);
+    }
+    await page.locator('#ft-sayfalar [data-sil]').tap();
+    await expect(page.locator('#ft-sayfalar img')).toHaveCount(0);
+    await expect(uyari).toBeHidden();
+  });
+}
+
+for (const tur of ['ağ', 'bozuk yanıt', 'doğrulanamayan başarı']) {
+  test(`mobil gönderim: ${tur} hatası sessiz kalmaz`, async ({ page, eczam }) => {
+    await girisYap(page.request, eczam);
+    await page.route('**/api/faturalar', (route) => tur === 'ağ' ? route.abort()
+      : tur === 'bozuk yanıt' ? route.fulfill({ status: 502, contentType: 'text/html', body: '<h1>Sentetik hata</h1>' })
+        : route.fulfill({ status: 201, json: {} }));
+    await page.goto(eczam.base + '/mobil/#/fatura-tara');
+    await sentetikFaturaSayfasiEkle(page);
+    await page.locator('#ft-gonder').tap();
+    await expect(page.locator('#ft-gonderim-hata')).toContainText(tur === 'ağ' ? 'bağlantıyı kontrol' : tur === 'bozuk yanıt' ? 'gönderilemedi' : 'Gönderim doğrulanamadı');
+    await expect(page.locator('#ft-gonder')).toBeEnabled();
+    await expect(page.locator('#ft-sayfalar img')).toHaveCount(1);
+  });
+}
+
+test('mobil son faturalar mükerreri aslına bağlar; toplam ve gecikmiş sayısına katmaz', async ({ page, eczam }) => {
+  await girisYap(page.request, eczam);
+  const db = eczam.veritabani;
+  const asil = Number(db.prepare(`INSERT INTO faturalar(sube_id,kaynak,durum,fatura_no,toplam,tarih,vade_tarihi,odeme_sekli)
+    VALUES (1,'foto','okundu','SENTETİK-ASIL',110,'2020-01-01','2020-01-02','vadeli')`).run().lastInsertRowid);
+  db.prepare(`INSERT INTO faturalar(sube_id,kaynak,durum,hata,toplam,tarih,vade_tarihi,odeme_sekli)
+    VALUES (1,'foto','hata',?,999,'2020-01-01','2020-01-02','vadeli')`).run(`Bu belge #${asil} numaralı faturayla eşleşiyor.`);
+  await page.goto(eczam.base + '/mobil/#/fatura-tara');
+  const satir = page.locator('.ft-fatura-oge').filter({ hasText: 'Mükerrer belge' });
+  await expect(satir).toBeVisible();
+  await expect(satir).not.toContainText(/Okunamadı|kalem|999/);
+  const detay = page.waitForResponse(eczam.base + `/api/faturalar/${asil}`);
+  await satir.getByRole('button', { name: `Mevcut faturayı aç (#${asil})` }).tap();
+  expect((await detay).status()).toBe(200);
+  await page.locator('.ft-kalem-pencere').getByRole('button', { name: 'Kapat', exact: true }).tap();
+  await expect(page.locator('#ft-odeme-ozet')).toContainText('1 fatura');
+  await expect(page.locator('#ft-odeme-ozet')).not.toContainText('999');
+  const ozet = await (await page.request.get(eczam.base + '/api/faturalar/ozet')).json();
+  // adet listedeki satır sayısıdır; mali ve işlem sayaçları mükerreri dışlar (web ile aynı).
+  expect(ozet.mukerrer).toBe(1);
+  expect(ozet.onay_bekleyen).toBe(1);
+  expect(ozet.okunamayan).toBe(0);
+  expect(ozet.toplam).toBe(110);
+  const odeme = await (await page.request.get(eczam.base + '/api/faturalar/odeme-takvimi?ozet=1')).json();
+  expect(odeme.gecikmis.adet).toBe(1);
+  expect(odeme.gecikmis.toplamlar[0].tutar).toBe(110);
+});
 
 test('geciken muhasebe yanıtı geçilen hızlı satış ekranını değiştirmez', async ({ page, eczam }) => {
   await girisYap(page.request, eczam);
@@ -256,7 +398,7 @@ test('mobil fatura taslağı yeniden açılır, yanıt kaybolursa aynı istekle 
   const kayitSayisi = () => eczam.veritabani.prepare('SELECT COUNT(*) AS adet FROM faturalar').get().adet;
   const once = kayitSayisi();
   await gonder.click();
-  await expect(page.getByText('Gönderilemedi: bağlantıyı kontrol edin')).toBeVisible();
+  await expect(page.locator('#ft-gonderim-hata')).toContainText('Gönderilemedi: bağlantıyı kontrol edip tekrar deneyin.');
   await expect(page.locator('#ft-sayfalar img')).toHaveCount(1);
   expect(kayitSayisi()).toBe(once + 1);
 
@@ -457,7 +599,7 @@ test('fatura yükleme oranı ve sunucu bekleme durumu gösterilir, bağlantı ha
   await page.evaluate(() => { globalThis.faturaYuklendi(); });
   await expect(page.getByText('Sunucu yanıtı bekleniyor…')).toBeVisible();
   await page.evaluate(() => { globalThis.faturaBaglantiKes(); });
-  await expect(page.getByText('Gönderilemedi: bağlantıyı kontrol edin')).toBeVisible();
+  await expect(page.locator('#ft-gonderim-hata')).toContainText('Gönderilemedi: bağlantıyı kontrol edip tekrar deneyin.');
   await expect(ilerleme).toBeHidden();
   await expect(page.locator('#ft-sayfalar img')).toHaveCount(1);
   await expect(gonder).toBeEnabled();
@@ -1989,7 +2131,7 @@ test('iPhone Fatura Tara yerel OCR sürerken Özet ekranına gidip dönülünce 
   expect(istek.headers()['idempotency-key']).toBeTruthy();
 
   await expect(page.locator('#ft-sayfalar img')).toHaveCount(0);
-  await expect(page.locator('#ft-gonderim-durum')).toBeHidden();
+  await expect(page.locator('#ft-gonderim-durum')).toContainText('web panele gönderildi');
   await expect(page.locator('#ft-gonder')).toBeDisabled();
   await expect(page.locator('#ft-gonder')).toHaveText('Web panele gönder');
   await expect(page.locator('#ft-son')).toContainText(faturaNo);
