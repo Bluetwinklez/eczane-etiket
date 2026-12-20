@@ -15,7 +15,7 @@ const { sunucuBaslat, girisliIstemci, sahteSayfaOcr } = require('./helpers');
 const { db } = require('../server/db');
 const app = require('../server/app');
 const { belgeAdaylari } = require('../server/faturaKimligi');
-const { kontrolEt, kalemGuveni } = require('../server/faturaOku');
+const { kontrolEt, kalemGuveni, normalize } = require('../server/faturaOku');
 
 const baslik = (ek = {}) => ({
   tedarikci_ad: 'SENTETİK DEPO', tedarikci_vkn: '1112223334',
@@ -101,11 +101,14 @@ test('yapay zekâ okumasından sonra mükerrer hata mesajı ve farklı numara uy
   for (const [i, [eski, fark, kesin]] of durumlar.entries()) {
     db.exec('DELETE FROM faturalar');
     const id = kaydet(eski);
-    app.locals.faturaOkuyucu = async () => ({
-      okuyan: 'sentetik-test', veri: { baslik: { ...eski, ...fark }, kalemler: [
+    // Gerçek okuyucu normalize edilmiş veri döndürür. Ham kalemdeki eksik alanlar
+    // Node 22/24 SQLite bağlamasında undefined hatası verir; Node 26 bunu null sayar.
+    const okuyucu = t.mock.fn(async () => ({
+      okuyan: 'sentetik-test', veri: normalize({ ...eski, ...fark, kalemler: [
         { urun_adi: 'SENTETİK ÜRÜN', miktar: 1, birim_fiyat: 100, tutar: 100, kdv_orani: 10, kdv_tutari: 10 }
-      ] }
-    });
+      ] })
+    }));
+    app.locals.faturaOkuyucu = okuyucu;
     const sayfa = 'data:image/jpeg;base64,' + Buffer.from([255, 216, 255, 224, i, 255, 217]).toString('base64');
     const r = await e.post('/api/faturalar', { sayfalar: [sayfa], dis_aktarim_onayi: true });
     assert.equal(r.status, 201, JSON.stringify(r.data));
@@ -115,14 +118,21 @@ test('yapay zekâ okumasından sonra mükerrer hata mesajı ve farklı numara uy
       if (f.durum !== 'okunuyor') break;
       await new Promise((resolve) => setTimeout(resolve, 10));
     }
+    assert.equal(okuyucu.mock.callCount(), 1, `senaryo ${i}: sentetik okuyucu çağrılmalı`);
+    assert.notEqual(f.durum, 'okunuyor', `senaryo ${i}: okuma tamamlanmadı`);
+    assert.equal(db.prepare('SELECT COUNT(*) AS adet FROM faturalar').get().adet, 2);
     if (kesin) {
       assert.equal(f.durum, 'hata', JSON.stringify(f));
       assert.equal(f.hata, `Bu belge #${id} numaralı faturayla eşleşiyor.`);
     } else {
       assert.equal(f.durum, 'kontrol', JSON.stringify(f));
+      assert.equal(f.hata, null);
+      assert.equal(f.okuyan, 'sentetik-test');
       assert.ok(f.uyarilar.includes(`Aynı depo, tarih ve tutarda başka bir fatura var (#${id}); mükerrer olabilir.`));
       assert.equal(f.fatura_no, fark.fatura_no);
       assert.equal(f.kalemler.length, 1);
+      assert.equal(f.kalemler[0].urun_adi, 'SENTETİK ÜRÜN');
+      assert.equal(f.kalemler[0].tutar, 100);
     }
   }
 });
