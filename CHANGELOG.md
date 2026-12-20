@@ -5,6 +5,14 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.101]
+
+### Fatura
+
+- Mobil mükerrer belge uyarısındaki mevcut faturayı açma düğmesi, tema değişirken de okunaklı kalır.
+- Telefonda fatura gönderiminin ilerlemesi, sonucu ve hataları ekranda görünür kalır. Hata olursa taslağınızı yeniden gönderebilir veya silebilirsiniz.
+- Daha önce yüklenen belgelerde mevcut faturayı açabilirsiniz. Son faturalar listesinde bu kayıtlar “Mükerrer belge” olarak gösterilir; tutar ve gecikmiş ödeme sayılarına eklenmez.
+
 ## [1.14.100]
 
 ### Fatura
