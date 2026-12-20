@@ -5,6 +5,13 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.99]
+
+### Fatura
+
+- Çok satırlı faturalarda satırların yuvarlanmasından kaynaklanan küçük toplam farkları gereksiz uyarı oluşturmuyor; sınırı aşan farklar gösteriliyor.
+- Yerel okuma ile yapay zekâ karşılaştırmasında satır tutarlarına miktara bağlı kuruş payı uygulanıyor; miktar farkları denetlenmeye devam ediyor.
+
 ## [1.14.98]
 
 ### Fatura
