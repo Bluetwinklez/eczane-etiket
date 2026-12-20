@@ -203,10 +203,18 @@ test('Faturalar listesi geç çizildiğinde arama düğümü ve odağı korunur'
   const alan = { value: 'Deneme', focus() { kok.activeElement = this; } };
   kok.activeElement = alan;
   let arama = alan;
+  const ilkListe = { isConnected: true, replaceWith(yeni) { this.isConnected = false; listeKarti = yeni; } };
+  let listeKarti = ilkListe;
   const container = {
     isConnected: true,
+    ownerDocument: {
+      createElement(etiket) {
+        assert.equal(etiket, 'section');
+        return { setAttribute(ad, deger) { this[ad] = deger; } };
+      }
+    },
     getRootNode: () => kok,
-    querySelector: (secici) => secici === '#fa-q' ? arama : { addEventListener() {} },
+    querySelector: (secici) => secici === '#fa-q' ? arama : secici === '#fa-liste-kart' ? listeKarti : { addEventListener() {} },
     querySelectorAll: () => [],
     set innerHTML(_html) {
       kok.activeElement = null;
@@ -227,4 +235,9 @@ test('Faturalar listesi geç çizildiğinde arama düğümü ve odağı korunur'
   assert.equal(arama, alan);
   assert.equal(arama.value, 'Deneme Urun 1 ');
   assert.equal(kok.activeElement, alan);
+  assert.equal(ilkListe.isConnected, false);
+  assert.notEqual(listeKarti, ilkListe);
+  assert.equal(listeKarti.id, 'fa-liste-kart');
+  assert.equal(listeKarti['aria-labelledby'], 'fa-liste-baslik');
+  assert.match(listeKarti.innerHTML, /Bu süzgeçle fatura yok/);
 });

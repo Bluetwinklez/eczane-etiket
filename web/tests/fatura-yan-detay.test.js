@@ -53,3 +53,19 @@ test('belge karekodu İTS onayı sayılmaz ve sonuçsuz tutarlar sıfır olarak 
   assert.match(html, /Genel toplam<\/dt><dd>—/);
   assert.doesNotMatch(faturaOnizlemeHtml({ ...fatura, durum: 'onaylandi', belge_turu: 'iade' }), /id="fa-onizleme-stok"/);
 });
+
+test('mükerrer belge önizlemesi ayrı ad, rozet ve mevcut fatura bağlantısı gösterir', () => {
+  for (const alanlar of [{ mukerrer_fatura_id: 42 }, { hata: 'Bu belge #42 numaralı faturayla eşleşiyor.' }]) {
+    const html = faturaOnizlemeHtml({ durum: 'hata', kalemler: [], ...alanlar });
+    assert.match(html, /Mükerrer belge/);
+    assert.match(html, /class="badge warn">Mükerrer<\/span>/);
+    assert.match(html, /href="#faturalar\?fatura=42">Mevcut faturayı aç \(#42\)/);
+    assert.doesNotMatch(html, /Numarasız fatura|Okunamadı/);
+  }
+  for (const hata of ['Okuma başarısız', 'Bu belge #0 numaralı faturayla eşleşiyor.', 'Bu belge #42 numaralı faturayla eşleşiyor.<script>']) {
+    const html = faturaOnizlemeHtml({ durum: 'hata', hata, kalemler: [] });
+    assert.match(html, /Numarasız fatura/);
+    assert.match(html, /Okunamadı/);
+    assert.doesNotMatch(html, /Mevcut faturayı aç|<script>/);
+  }
+});

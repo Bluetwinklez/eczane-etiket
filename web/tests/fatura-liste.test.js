@@ -129,3 +129,38 @@ test('Excel ve CSV: ekrandaki suzgec ve siralamayla ayni faturalar, toplam satir
   const bos = await (await indir('/api/faturalar/csv?bas=2030-01-01')).text();
   assert.match(bos, /Tarih/);
 });
+
+test('mükerrer belgeler iki liste biçiminde kimlik taşır, tutar ve onay sayılarına katılmaz', async () => {
+  const alanlar = { tarih: '2031-02-01', tedarikci_ad: 'Sentetik Liste Deposu', kdv_haric: 10.01, kdv: 1.01, toplam: 11.02 };
+  const asil = faturaEkle('mukerrerAsil', { ...alanlar, fatura_no: 'SENTETIK-1' });
+  const hata = `Bu belge #${asil} numaralı faturayla eşleşiyor.`;
+  const tekrar = faturaEkle('mukerrer', { ...alanlar, durum: 'hata', hata, kdv_haric: 999, kdv: 99, toplam: 1098 });
+  const bozuk = faturaEkle('bozukMetin', { ...alanlar, durum: 'hata', hata: hata + ' Ek hata' });
+  faturaEkle('baskaMukerrer', { ...alanlar, sube_id: 2, durum: 'hata', hata });
+  const sorgu = 'bas=2031-02-01&bit=2031-02-01';
+  for (const ek of ['', '&sayfali=1']) {
+    const r = await eczaci.get(`/api/faturalar?${sorgu}${ek}`);
+    assert.equal(r.status, 200);
+    const liste = ek ? r.data.kayitlar : r.data;
+    assert.equal(liste.length, 3);
+    assert.equal(liste.find((f) => f.id === tekrar).mukerrer_fatura_id, asil);
+    assert.equal(liste.find((f) => f.id === tekrar).durum, 'hata', 'kayıt durumu korunur');
+    assert.equal(liste.find((f) => f.id === asil).mukerrer_fatura_id, null);
+    assert.equal(liste.find((f) => f.id === bozuk).mukerrer_fatura_id, null, 'sıradan hata mükerrer sayılmaz');
+  }
+  const o = (await eczaci.get(`/api/faturalar/ozet?${sorgu}`)).data;
+  assert.equal(o.adet, 3);
+  assert.equal(o.mukerrer, 1);
+  assert.equal(o.toplam, 22.04);
+  assert.equal(o.kdv, 2.02);
+  assert.equal(o.kdv_haric, 20.02);
+  assert.equal(o.onay_bekleyen, 1);
+  assert.equal(o.okunamayan, 1);
+  assert.deepEqual(idler((await eczaci.get(`/api/faturalar?${sorgu}&durum=onay_bekleyen`)).data), [asil]);
+  assert.deepEqual(idler((await eczaci.get(`/api/faturalar?${sorgu}&durum=hata`)).data), [bozuk]);
+  assert.deepEqual(idler((await eczaci.get(`/api/faturalar?${sorgu}&durum=mukerrer`)).data), [tekrar]);
+  const m = (await eczaci.get(`/api/faturalar/ozet?${sorgu}&durum=mukerrer`)).data;
+  assert.equal(m.adet, 1);
+  assert.equal(m.mukerrer, 1);
+  for (const alan of ['toplam', 'kdv', 'kdv_haric', 'onay_bekleyen', 'okunamayan']) assert.equal(m[alan], 0, alan);
+});
