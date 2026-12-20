@@ -172,7 +172,9 @@
   // Aydınlatma düzeltme: piksel, kaba ölçekte bulanıklaştırılmış yerel zemine bölünür (gölge ve solgun termal baskı için);
   // sonra yüzdelikle gerilir ve orta tonlar koyulaştırılır. Kâğıt dışında kalan koyu zemin beyaza çekilir.
   function aydinlatmaDuzelt(gri, w, h) {
-    const f = Math.max(4, Math.round(Math.max(w, h) / 400));
+    // Piksel döngülerinde aynı matematik işlevlerini yeniden çözümleme.
+    const { min, max, round, pow } = Math;
+    const f = max(4, round(max(w, h) / 400));
     const kw = Math.ceil(w / f);
     const kh = Math.ceil(h / f);
     const kaba = new Float32Array(kw * kh);
@@ -187,7 +189,7 @@
     }
     for (let k = 0; k < kaba.length; k++) kaba[k] /= sayac[k] || 1;
     // Kutu bulanıklığı (yatay + dikey); yarıçap yazı satırından büyük olmalı
-    const r = Math.max(2, Math.round(Math.min(kw, kh) / 25));
+    const r = max(2, round(min(kw, kh) / 25));
     const bulanik = (kaynak, gen, yuk, yatay) => {
       const cikti = new Float32Array(kaynak.length);
       const dis = yatay ? yuk : gen;
@@ -196,7 +198,7 @@
         let top = 0;
         let adet = 0;
         const idx = (b) => (yatay ? a * gen + b : b * gen + a);
-        for (let b = 0; b < Math.min(ic, r + 1); b++) { top += kaynak[idx(b)]; adet++; }
+        for (let b = 0; b < min(ic, r + 1); b++) { top += kaynak[idx(b)]; adet++; }
         for (let b = 0; b < ic; b++) {
           cikti[idx(b)] = top / adet;
           const ekle = b + r + 1;
@@ -220,9 +222,9 @@
         let o;
         // Yerel zemin de piksel de koyuysa burası kâğıt değil masa/zemin: beyaz
         if (z < kagitSeviye * 0.55 && gri[i] < kagitSeviye * 0.55) o = 1;
-        else o = Math.min(2, gri[i] / Math.max(8, z));
+        else o = min(2, gri[i] / max(8, z));
         oran[i] = o;
-        hist[Math.min(200, Math.round(o * 100))]++;
+        hist[min(200, round(o * 100))]++;
       }
     }
     const yuzdelik = (p) => {
@@ -231,12 +233,12 @@
       for (let i = 0; i <= 200; i++) { say += hist[i]; if (say >= hedef) return i / 100; }
       return 2;
     };
-    const ust = Math.max(0.6, Math.min(1, yuzdelik(0.5) * 0.97));
-    const alt = Math.min(ust - 0.2, yuzdelik(0.005));
+    const ust = max(0.6, min(1, yuzdelik(0.5) * 0.97));
+    const alt = min(ust - 0.2, yuzdelik(0.005));
     const cikti = new Uint8ClampedArray(w * h);
     for (let i = 0; i < cikti.length; i++) {
-      const t = Math.max(0, Math.min(1, (oran[i] - alt) / (ust - alt)));
-      cikti[i] = Math.round(255 * Math.pow(t, 1.6));
+      const t = max(0, min(1, (oran[i] - alt) / (ust - alt)));
+      cikti[i] = round(255 * pow(t, 1.6));
     }
     return cikti;
   }

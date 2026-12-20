@@ -25,7 +25,7 @@ const sahteSayfaOcr = async () => ({
 
 const test = temelTest.extend({
   eczam: async ({ browserName }, use) => {
-    if (browserName !== 'chromium') throw new Error('Bu test Chromium üzerinde çalışır.');
+    if (!['chromium', 'webkit'].includes(browserName)) throw new Error('Bu test Chromium veya WebKit üzerinde çalışır.');
     // Butun testler bu surecteki tek sinirlayiciyi paylasir (hepsi 127.0.0.1, ayni yonetici kimligi):
     // onceki testlerin istekleri bu testin dakikalik butcesinden dusmesin
     app.locals.apiSinirlayici.sifirla();

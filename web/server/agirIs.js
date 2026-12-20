@@ -482,6 +482,10 @@ function utsCsvUret(baglanti, { subeId, query }) {
 }
 
 const HAFIF_ISLER = new Map([
+  ['ilacBitisAdaylari', (baglanti, { subeId, filtre }) => require('./adayListeleri').bitisTahminleri(baglanti, subeId, filtre)],
+  // Gruplama ve JSON üretimi de işçide kalır; mevcut tampon aktarımı satırları
+  // ana iş parçacığına nesne nesne kopyalamadan HTTP yanıtına taşır.
+  ['depoIadeAdaylari', (baglanti, veri) => Buffer.from(JSON.stringify(require('./adayListeleri').depoIadeListesi(baglanti, veri)))],
   ['depoKarsilastirma', (baglanti, { subeId, query }) => depoKarsilastirmaHesapla(baglanti, subeId, query)],
   ['depoKarsilastirmaExcel', depoKarsilastirmaExcelUret],
   ['musteriCsv', (baglanti) => musteriCsvUret(baglanti)],
@@ -543,6 +547,8 @@ if (!isMainThread && workerData?.hafif) {
   };
 
   const isler = new Map([
+    ['ilacBitisAdaylari', () => HAFIF_ISLER.get('ilacBitisAdaylari')],
+    ['depoIadeAdaylari', () => HAFIF_ISLER.get('depoIadeAdaylari')],
     ['stokAnalizi', () => require('./routes/stokAnalizi').agirIsler.liste],
     ['stokExcel', () => require('./routes/stokAnalizi').agirIsler.excel],
     ['alisStokAnalizi', () => require('./alisStokAnalizi').agirIs],

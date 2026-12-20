@@ -1,7 +1,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { once } = require('node:events');
-const { Worker } = require('node:worker_threads');
+const workerThreads = require('node:worker_threads');
+const { Worker, getEnvironmentData, setEnvironmentData } = workerThreads;
 const { createServer } = require('node:http');
 const { existsSync, mkdtempSync, rmSync } = require('node:fs');
 const { tmpdir } = require('node:os');
@@ -9,23 +10,33 @@ const path = require('node:path');
 const { DatabaseSync } = require('node:sqlite');
 const { setTimeout: bekle } = require('node:timers/promises');
 const { randomUUID } = require('node:crypto');
+// agirIs gerçek Worker'ı kullanır; yalnızca bariyer açıkken test ön yüklemesini ekle.
+const isciYapicisi = test.mock.method(workerThreads, 'Worker', class extends Worker {
+  constructor(dosya, secenekler) {
+    super(dosya, getEnvironmentData('eczamTestOkumaBariyeri') ? {
+      ...secenekler,
+      execArgv: ['--require', require.resolve('./fixtures/okuma-bariyeri')]
+    } : secenekler);
+  }
+});
 const { girisliIstemci } = require('./helpers');
 const app = require('../server/app');
 const { baseDb, dbContext } = require('../server/db');
 const { sonHatalar } = require('../server/hataGunlugu');
 const agirIs = require('../server/agirIs');
+isciYapicisi.mock.restore();
 
 const adresler = [
+  '/api/hatirlatmalar/ilac-bitis', '/api/depo-iade/adaylar',
   '/api/stok-analizi', '/api/stok-analizi/excel', '/api/faturalar/excel',
   '/api/faturalar/csv', '/api/yedekleme/export'
 ];
 
-async function sunucu(t, baglanti, { cerez, istekBasladi = () => {} } = {}) {
+async function sunucu(t, baglanti, { cerez } = {}) {
   const server = createServer((req, res) => {
     // Her yanıttan sonra bağlantı kapanır: fetch (undici) boştaki bağlantının ayrıştırıcı zamanlayıcısını
     // test bittikten sonra çalıştırmasın (Node 22'de "parser.deref(...) undefined" hatası).
     res.shouldKeepAlive = false;
-    istekBasladi(req.url);
     dbContext.run(baglanti, () => app(req, res));
   });
   server.listen(0, '127.0.0.1');
@@ -103,10 +114,17 @@ test('ağır okumalar sürerken oturum yoklaması 500 ms içinde yanıtlanır', 
   const buyuk = process.env.ECZAM_AGIR_IS_OLCUM === '1';
   denemeVerisi(baglanti, ...(buyuk ? [20000, 60000, 4000, 10, 16000] : [2400, 7200, 450, 8, 1000]));
   const isciler = isciIzle(t);
-  let baslangic;
-  const { getir } = await sunucu(t, baglanti, { cerez, istekBasladi: (url) => {
-    if (adresler.includes(url)) baslangic?.();
-  } });
+  const { getir } = await sunucu(t, baglanti, { cerez });
+  // Yalnızca bu testte açılan gerçek işçilere yüklenir; üretim kodunda test kancası yok.
+  const bariyer = new Int32Array(new SharedArrayBuffer(4));
+  const anahtar = 'eczamTestOkumaBariyeri';
+  const oncekiBariyer = getEnvironmentData(anahtar);
+  setEnvironmentData(anahtar, bariyer.buffer);
+  t.after(() => {
+    Atomics.store(bariyer, 0, 2);
+    Atomics.notify(bariyer, 0);
+    setEnvironmentData(anahtar, oncekiBariyer);
+  });
   const olcumler = [];
   for (const adres of adresler) {
     let tamamlandi = false;
@@ -114,26 +132,39 @@ test('ağır okumalar sürerken oturum yoklaması 500 ms içinde yanıtlanır', 
     let isciCalisirkenYoklandi = false;
     let boyut = 0;
     let enUzun = 0;
-    const basladi = new Promise((resolve) => {
-      baslangic = () => {
-        const hedef = performance.now() + 10;
-        resolve(bekle(10).then(() => hedef));
-      };
-    });
+    Atomics.store(bariyer, 0, 0);
     const tamamlanma = getir(adres).then(async (res) => {
       if (res.status !== 200) assert.fail(`${adres} HTTP ${res.status}: ${JSON.stringify(sonHatalar(1))}`);
       const okuyucu = res.body.getReader();
       for (let parca = await okuyucu.read(); !parca.done; parca = await okuyucu.read()) boyut += parca.value.byteLength;
     }).finally(() => { tamamlandi = true; });
     const izle = async () => {
-      let hedef = await basladi;
+      // İlk gerçek SQLite okuması işçide sonuçlanınca, okuma işlemi kapanmadan bekler.
+      // Sabit 10 ms beklemek sıcak işçideki kısa aday sorgularını kaçırıyordu.
+      await Atomics.waitAsync(bariyer, 0, 0, 10_000).value;
+      let hedef = performance.now();
+      let ilkYoklama = true;
       do {
-        isciCalisirkenYoklandi ||= !tamamlandi && agirIs.durum().calisan > 0;
-        const yoklama = await getir('/api/auth/me');
-        assert.equal(yoklama.status, 200);
-        await yoklama.json();
-        enUzun = Math.max(enUzun, performance.now() - hedef);
-        yoklamaSayisi++;
+        try {
+          if (ilkYoklama) {
+            assert.equal(Atomics.load(bariyer, 0), 1, `${adres}: işçi okuma bariyerine ulaşmalı`);
+            assert.ok(!tamamlandi && agirIs.durum().calisan > 0, `${adres}: okuma sürmeli`);
+          }
+          const yoklama = await getir('/api/auth/me');
+          assert.equal(yoklama.status, 200);
+          await yoklama.json();
+          enUzun = Math.max(enUzun, performance.now() - hedef);
+          yoklamaSayisi++;
+          if (ilkYoklama) {
+            assert.equal(Atomics.load(bariyer, 0), 1, `${adres}: yanıt gelene kadar okuma beklemeli`);
+            isciCalisirkenYoklandi = !tamamlandi && agirIs.durum().calisan > 0;
+          }
+        } finally {
+          // Hata halinde de işçiyi bırak; sonraki ölçümler gerçek yük boyunca sürer.
+          Atomics.store(bariyer, 0, 2);
+          Atomics.notify(bariyer, 0);
+        }
+        ilkYoklama = false;
         if (tamamlandi) break;
         hedef = performance.now() + 50;
         await bekle(50);

@@ -1,10 +1,15 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { DatabaseSync } = require('node:sqlite');
+const { mkdtempSync, rmSync } = require('node:fs');
+const { tmpdir } = require('node:os');
+const path = require('node:path');
 
 process.env.ECZANEM_SAAT_FARKI = '3';
 const { sunucuBaslat, girisliIstemci } = require('./helpers');
-const { db, baseDb } = require('../server/db');
+const { db, baseDb, dbContext } = require('../server/db');
+const agirIs = require('../server/agirIs');
+const adayListeleri = require('../server/adayListeleri');
 const { yerelGun } = require('../server/zaman');
 const { diskFiksturuOlustur, ayriSunucuBaslat, ucOlc } = require('./hiz-fiksturu');
 
@@ -342,6 +347,54 @@ test('takvim sınırını aşan ilaç için hatırlatma kaydı oluşturulmaz', a
   });
   assert.equal(yanit.status, 404);
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM ilac_hatirlatmalari WHERE musteri_id = ?').get(musteri).n, 0);
+});
+
+test('aday işçisi bellek yoluyla aynı dolu sonuçları üretir, açık işlemi kendi bağlantısında okur ve sonraki commit görünür', async (t) => {
+  const subeId = subeEkle('Deneme Aday İşçisi');
+  const musteriId = baseDb.prepare("INSERT INTO musteriler (ad_soyad) VALUES ('Deneme Aday Kişisi')").run().lastInsertRowid;
+  const ilacId = baseDb.prepare("INSERT INTO ilaclar (ad, kutu_gun) VALUES ('Deneme Aday Ürünü', 30)").run().lastInsertRowid;
+  const satisId = baseDb.prepare('INSERT INTO satislar (sube_id, musteri_id, tarih) VALUES (?, ?, ?)').run(subeId, musteriId, gunOnceTimestamp(25)).lastInsertRowid;
+  baseDb.prepare("INSERT INTO satis_kalemleri (satis_id, ilac_id, ilac_adi, adet, birim_fiyat, ara_toplam) VALUES (?, ?, 'Deneme Aday Ürünü', 1, 10, 10)").run(satisId, ilacId);
+  baseDb.prepare("INSERT INTO ilac_partileri (ilac_id, sube_id, parti_no, skt, giris_miktari, miktar) VALUES (?, ?, 'DNM-ISCI', ?, 2, 2)").run(ilacId, subeId, yerelGun(30));
+  const dizin = mkdtempSync(path.join(tmpdir(), 'eczam-aday-isci-'));
+  const dosya = path.join(dizin, 'adaylar.db');
+  baseDb.prepare('VACUUM INTO ?').run(dosya);
+  const baglanti = new DatabaseSync(dosya);
+  t.after(() => {
+    baglanti.close();
+    rmSync(dizin, { recursive: true, force: true });
+  });
+  const iadeVerisi = { subeId, sinir: yerelGun(120), gun: 120, bugun: yerelGun() };
+  const isler = [
+    ['ilacBitisAdaylari', { subeId, filtre: { gun: 90 } }, (b) => adayListeleri.bitisTahminleri(b, subeId, { gun: 90 })],
+    ['depoIadeAdaylari', iadeVerisi, (b) => Buffer.from(JSON.stringify(adayListeleri.depoIadeListesi(b, iadeVerisi)))]
+  ];
+  const aktarimVerisi = (v) => Buffer.isBuffer(v) ? v : v.map((r) => ({ ...r }));
+  for (const [isAdi, veri, oku] of isler) {
+    // İşçi aktarımı SQLite satırının null prototipini taşımaz; HTTP alanlarını karşılaştır.
+    const beklenen = aktarimVerisi(oku(baseDb));
+    const satirlar = Buffer.isBuffer(beklenen) ? JSON.parse(beklenen).gruplar.flatMap((g) => g.kalemler) : beklenen;
+    assert.ok(satirlar.length > 0, `${isAdi}: karşılaştırma boş veriyle yapılmamalı`);
+    const once = agirIs.durum().isciIsi;
+    const sonuc = await dbContext.run(baglanti, () => agirIs.calistir(isAdi, veri));
+    assert.equal(agirIs.durum().isciIsi, once + 1, 'dosya okuması işçide yürümeli');
+    assert.deepEqual(sonuc, beklenen);
+  }
+  const [isAdi, veri, oku] = isler[1];
+  const once = agirIs.durum().isciIsi;
+  baglanti.exec('BEGIN; UPDATE ilac_partileri SET miktar = miktar + 1');
+  try {
+    const sonuc = await dbContext.run(baglanti, () => agirIs.calistir(isAdi, veri));
+    assert.equal(agirIs.durum().isciIsi, once, 'kaydedilmemiş değişiklik başka bağlantıya gönderilmemeli');
+    assert.deepEqual(sonuc, oku(baglanti));
+    assert.notDeepEqual(sonuc, oku(baseDb));
+    baglanti.exec('COMMIT');
+  } finally {
+    if (baglanti.isTransaction) baglanti.exec('ROLLBACK');
+  }
+  const sonraki = await dbContext.run(baglanti, () => agirIs.calistir(isAdi, veri));
+  assert.equal(agirIs.durum().isciIsi, once + 1);
+  assert.deepEqual(sonraki, aktarimVerisi(oku(baglanti)), 'işçi sonraki commit için eski anlık görüntüyü kullanmamalı');
 });
 
 test('disk fikstüründe ilaç bitişi ve depo iade adayları 20 tekrar HTTP, eşzamanlı kasa yoklaması ve plan kapısını geçer', { timeout: 240000 }, async (t) => {
