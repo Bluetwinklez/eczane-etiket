@@ -1,0 +1,14 @@
+--- SAYFA 1 ---
+İrsaliye Tarihi : 10.11.2026 09:00:00
+Fatura Kodu : 33333333-444444444
+Mal ve Hizmet Miktar D.Flyatı Isk. Oran Vade Net Fyt Kdv Net T
+CILT KREMI %1 30 GR KREM 5 500,00 40 60 300,00 10 1.500
+GOZ DAMLASI 5 ML DAMLA 10 80,00 90 80,00 10 800
+NEMLENDIRICI 10 GR JEL 4 50,00 60 50,00 10 200
+Sevk Şekli:Normal Mal ve Hizmet Toplam Tutari : 3.500,00 TL
+Toplam Iskonto : 1.000,00 TL
+Toplam 3 kalem, 19 adettir KDV'siz Toplam : 2.500,00 TL
+Hesaplanan Katma Değer Vergisi : 250,00 TL
+Fatura Toplami : 2.750,00 TL
+=====BEKLENEN=====
+{"b":{"tarih":"2026-11-10","vade_tarihi":"2027-01-09","toplam":2750,"kdv":250,"kdv_haric":2500},"k":[{"m":5,"f":300,"t":1500},{"m":10,"f":80,"t":800},{"m":4,"f":50,"t":200}]}

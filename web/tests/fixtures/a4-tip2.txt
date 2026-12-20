@@ -1,0 +1,15 @@
+--- SAYFA 1 ---
+ORNEK Ornek Ecza Deposu A.Ş.
+isim Miktar MF PSF Depocu Krm- Web Prim Anls. Birim Kdv'siz Kdv Vade
+Fiyatı T % CP% Fiyatı Top. Tutar %
+GOZ IMPLANTI 0.7 MG IMPLANT 1 20.000,00 16.000,00 30 9 10.000,00 10.000,00 10 14-12-26
+MF İsk. Top. 0,00 Net Toplam: 10.000,00TL
+Kurum isk. Top. 5.000,00 Matrah (KDV %10 ) 10.000,00TL
+Ticari İsk. Top. 0.00 Hesaplanan 1.000,00TL
+Web. isk. Top. 0.00 KDV(%10)
+Fatura Toplami: 11.000,00TL
+Toplam Iskonto 6.000,00
+ETTN:bb0c7f2a-71b3-411a-a689-b792dcacb75b
+Fatura No : ORN2026000000555   Fatura Tarihi : 07-12-2026
+=====BEKLENEN=====
+{"b":{"fatura_no":"ORN2026000000555","tarih":"2026-12-07","vade_tarihi":"2026-12-14","toplam":11000,"kdv":1000,"kdv_haric":10000},"k":[{"m":1,"psf":20000,"f":10000,"i":30,"kdv":10,"t":10000}]}

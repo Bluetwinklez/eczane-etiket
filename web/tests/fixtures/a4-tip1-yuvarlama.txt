@@ -1,0 +1,11 @@
+--- SAYFA 1 ---
+Deneme Saglik Deposu A.Ş.
+Fatura No : DSD2026000000102
+İrsaliye Tarihi : 10.11.2026 14:05:12
+Mal ve Hizmet Miktar D.Fiyatı Isk. Oran Vade Net Fyt Kdv Net Tu
+GOZ ICI ILAC 2 MG 1 ML PSF TR 10 10.000,00 90 8.518,37 10 85.183,
+Toplam 1 kalem, 10 adettir KDV'siz Toplam : 85.183,67 TL
+Hesaplanan Katma Değer Vergisi : 8.518,37 TL
+Fatura Toplami : 93.702,04 TL
+=====BEKLENEN=====
+{"b":{"fatura_no":"DSD2026000000102","tarih":"2026-11-10","vade_tarihi":"2027-02-08","toplam":93702.04,"kdv":8518.37,"kdv_haric":85183.67},"k":[{"m":10,"f":8518.37,"kdv":10,"t":85183.67}]}

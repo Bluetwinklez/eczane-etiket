@@ -1,0 +1,3 @@
+- Üç ek A4 fatura düzeninde ürün miktarı, net fiyat, KDV ve toplamlar yerel olarak okunur.
+- Kesik satır tutarları net fiyatla tamamlanır; açık vade tarihi veya ilk satırın vade günü kullanılır.
+- Küçük yuvarlama farkları KDV hariç toplama eşitlenir; kurum iskontosu ve perakende satış fiyatı ilgili sütunlardan okunur.
