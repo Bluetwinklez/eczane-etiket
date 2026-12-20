@@ -2,6 +2,47 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { metindenFaturaCoz } = require('../server/faturaMetinCoz');
 
+const EK_GURULTU = `s-Fatura Fatura Tarihi : 18.12 2026
+30a Fatura Saati 17:37:47
+57 PSF Miktar Eoz. Kârı OSP İskonto KDV Tutar
+1 BURUN SPREYI 400 IU 20 ML ORAL SPRE
+300,00 1 16,67 250,00 1 I 247,50
+Vade = 1.8.03.2027 | 267,30
+Brit Jutar 300,00 *1 Kdv Ntr 247,50 Toplam 247,50
+Kev Dúşümü 2,50 41 Kdv 2,48 Aidiyet Isk. 0,00`;
+
+test('termal fiş: 57 başlığı, bozuk tarih ayraçları ve harfli KDV hücresi okunur', () => {
+  for (const kdv of ['I', 'l', '|']) {
+    const r = metindenFaturaCoz(EK_GURULTU.replace('1 I 247,50', `1 ${kdv} 247,50`));
+    assert.equal(r.baslik.tarih, '2026-12-18');
+    assert.equal(r.baslik.vade_tarihi, '2027-03-18');
+    assert.equal(r.kalemler.length, 1);
+    const [k] = r.kalemler;
+    assert.equal(k.urun_adi, 'BURUN SPREYI 400 IU 20 ML ORAL SPRE');
+    assert.deepEqual([k.miktar, k.tutar, k.kdv_orani], [1, 247.5, 1]);
+    assert.equal(r.kaynak.kalemler[0].satir.metin, '1 BURUN SPREYI 400 IU 20 ML ORAL SPRE');
+    assert.ok(r.kaynak.kalemler[0].meta.duzeltilen.some((d) => d.alan === 'kdv_orani' && d.ham === kdv));
+  }
+});
+
+test('termal fiş: tarih onarımı takvimde geçersiz gün ve ay üretmez', () => {
+  for (const tarih of ['31.02 2026', '18.13 2026', '29.02 2026']) {
+    assert.equal(metindenFaturaCoz(EK_GURULTU.replace('18.12 2026', tarih)).baslik.tarih, null, tarih);
+  }
+  for (const vade of ['3.2.03.2027', '1.8.13.2027', '2.9.02.2027', '3.1.04.2027']) {
+    assert.equal(metindenFaturaCoz(EK_GURULTU.replace('1.8.03.2027', vade)).baslik.vade_tarihi, null, vade);
+  }
+  assert.equal(metindenFaturaCoz(EK_GURULTU.replace('18.12 2026', '29.02 2024')).baslik.tarih, '2024-02-29');
+  assert.equal(metindenFaturaCoz(EK_GURULTU.replace('1.8.03.2027', '2.8.02.2027')).baslik.vade_tarihi, '2027-02-28');
+});
+
+test('termal fiş: harfli hücreler KDV sütunu dışında rakama çevrilmez', () => {
+  for (const hucreler of ['300,00 I 16,67 250,00 1 1 247,50', '300,00 1 16,67 I 1 1 247,50', '300,00 1 16,67 250,00 I 1 247,50']) {
+    const r = metindenFaturaCoz(EK_GURULTU.replace('300,00 1 16,67 250,00 1 I 247,50', hucreler));
+    assert.ok(!r.kalemler.some((k) => k.miktar === 1 && k.tutar === 247.5 && k.kdv_orani === 1));
+  }
+});
+
 const COK = `SN PSF Miktar Ecz. Kârı DSF İskonto KDV Tutar
 2 PARASETAMOL 500 MG 20 TABLET
 1.250,00 3 13,64 980,50 28+5 10 2.941,50
