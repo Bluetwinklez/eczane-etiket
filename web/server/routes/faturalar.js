@@ -357,6 +357,10 @@ function yerelOcrAnlamliMi(sonuc) {
 function kesinTekrarlar(fatura, baslik = fatura) {
   return belgeAdaylari(fatura.sube_id, baslik, { haricId: fatura.id }).kesin;
 }
+function okumaUyarilari(fatura, sonuc) {
+  const { uyarilar } = belgeAdaylari(fatura.sube_id, sonuc.baslik, { haricId: fatura.id });
+  return [...new Set([...uyarilar, ...(sonuc.kaynak?.uyarilar || []), ...kontrolEt(sonuc)])].slice(0, 20);
+}
 function tekrarYaniti(res, adaylar, ek = {}) {
   return res.status(409).json({
     error: 'Bu belgeyle eşleşen başka bir fatura var.', kod: 'kesin_mukerrer',
@@ -365,7 +369,8 @@ function tekrarYaniti(res, adaylar, ek = {}) {
 }
 // metin: okunan belge metni; tablo başlığından tedarikçi şablonu imzası çıkarılır (Paket 19)
 // ve kişisel veriden arındırılmış arşiv metni saklanır (Paket 24).
-function yerelOcrAlanlariniYaz(id, sonuc, okuyan = 'yerel-ocr', metin = null) {
+function yerelOcrAlanlariniYaz(fatura, sonuc, okuyan = 'yerel-ocr', metin = null) {
+  const { id } = fatura;
   kalemleriYaz(id, sonuc.kalemler, [], sonuc.baslik);
   const imza = sablonImzasi(metin);
   const arsivMetni = ocrMetniTemizle(metin);
@@ -376,7 +381,7 @@ function yerelOcrAlanlariniYaz(id, sonuc, okuyan = 'yerel-ocr', metin = null) {
     db.prepare('UPDATE faturalar SET onay_kontrol = NULL, sablon_imzasi = ? WHERE id = ?').run(imza ? JSON.stringify(imza) : null, id);
   }
   // Ayrıştırıcının gürültü/tutarlılık uyarıları (gürültülü fotoğrafta her alan kontrol ister) denetim uyarılarından önce gelir
-  const uyarilar = [...new Set([...(sonuc.kaynak?.uyarilar || []), ...kontrolEt(sonuc)])].slice(0, 20);
+  const uyarilar = okumaUyarilari(fatura, sonuc);
   const durum = uyarilar.length ? 'kontrol' : 'okundu';
   basligiYaz(id, sonuc.baslik, { durum, okuyan, uyarilar: uyarilar.length ? JSON.stringify(uyarilar) : null, hata: null });
   if (sonuc.belge_tipi === 'iade' || sonuc.belge_tipi === 'fiyat_farki') {
@@ -432,7 +437,7 @@ function yerelOcrYaz(fatura, sonuc, { otomatikStok = false, kullanici = null, be
       return { cakisma: true, guncelRevizyon: art.guncelRevizyon };
     }
     if (qrMetin && !taze.qr_veri) db.prepare('UPDATE faturalar SET qr_veri = ? WHERE id = ?').run(qrMetin, taze.id);
-    const kayit = yerelOcrAlanlariniYaz(taze.id, sonuc, 'yerel-ocr', metin);
+    const kayit = yerelOcrAlanlariniYaz(taze, sonuc, 'yerel-ocr', metin);
     const sonraki = anlikGoruntu(faturaGetir(taze.id, taze.sube_id), kalemlerGetir(taze.id));
     olayKaydet({
       faturaId: taze.id, subeId: taze.sube_id, revizyon: art.revizyon, islemTuru: 'yerel_oku',
@@ -501,7 +506,7 @@ function fotoFaturaKaydet({ otomatikStok = false, kullanici, resimler, qr, qrMet
     let durum = varsayilanDurum;
     if (yerelSonuc) {
       const metin = sablonMetni ?? (pdfSonuc && pdfBelge?.pdf ? FB.metinOlustur(pdfBelge.pdf.sayfalar) : ocrMetin);
-      ({ durum } = yerelOcrAlanlariniYaz(id, yerelSonuc, okuyan, metin));
+      ({ durum } = yerelOcrAlanlariniYaz({ id, sube_id: kullanici.sube_id }, yerelSonuc, okuyan, metin));
     } else if (yz) {
       if (qrBasligi) basligiYaz(id, qrBasligi);
       const arsivMetni = ocrMetniTemizle(ocrMetin);
@@ -697,7 +702,7 @@ async function okut(app, id, { otomatikStok = false, onayId = null, kullaniciId 
       kalemleriYaz(id, veri.kalemler, [], veri.baslik);
       // Yeniden okunan satirlar icin eski onay isaretleri gecerli degildir
       db.prepare('UPDATE faturalar SET onay_kontrol = NULL WHERE id = ?').run(id);
-      const uyarilar = kontrolEt(veri);
+      const uyarilar = okumaUyarilari(guncel, veri);
       basligiYaz(id, veri.baslik, { durum: uyarilar.length ? 'kontrol' : 'okundu', okuyan, uyarilar: uyarilar.length ? JSON.stringify(uyarilar) : null, hata: null });
       if (veri.baslik.belge_tipi === 'iade' || veri.baslik.belge_tipi === 'fiyat_farki') {
         db.prepare('UPDATE faturalar SET belge_tipi = ?, belge_turu = ? WHERE id = ?').run(veri.baslik.belge_tipi, veri.baslik.belge_tipi, id);
