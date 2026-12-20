@@ -1,3 +1,0 @@
-- Termal faturalarda sunucu okumasındaki bozuk fiyat hücreleri ürün satırını kaybettirmez; okunamayan fiyat boş bırakılır.
-- Açıkça yazılmış vade tarihi, ortalama vade tarihinden öncelikli alınır.
-- Tedarikçi öğrenmesi, okumada vergi numarası bulunamadığında faturada kayıtlı numarayla ilerler.
