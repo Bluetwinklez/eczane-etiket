@@ -5,6 +5,14 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.94]
+
+### Fatura
+
+- Aynı faturanın tekrar okunması, ETTN ve fatura numarasındaki benzer karakterler veya eksik VKN nedeniyle gözden kaçmaz.
+- Aynı depo, tarih ve tutardaki farklı numaralı faturalar kaydı engellemeden mükerrerlik uyarısı gösterir.
+- Satır kontrolleri birim fiyat yuvarlamasını ve iskontosu uygulanmış net fiyatları dikkate alarak gereksiz uyarıları azaltır.
+
 ## [1.14.93]
 
 - Termal faturalarda tarih ayraçlarının bozuk okunduğu geçerli tarihler artık tanınıyor.
