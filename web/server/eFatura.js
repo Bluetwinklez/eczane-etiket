@@ -164,7 +164,8 @@ function faturaDugumuCoz(f) {
   const tedarikciAd = metin(yol(tedarikciParti, 'PartyName', 'Name')) || [metin(yol(kisi, 'FirstName')), metin(yol(kisi, 'FamilyName'))].filter(Boolean).join(' ');
 
   const uyarilar = [];
-  const mfUyar = (s) => uyarilar.push(`${s.satir}. satır (${s.ad}): MF belirsiz; mal fazlasını elle girin.`);
+  // Uyarılar ekrandaki satır numarasını kullanır; bedelsiz satır birleşince XML numarası (s.satir) kayar.
+  const mfUyar = (s, i) => uyarilar.push(`${i + 1}. satır (${s.ad}): MF belirsiz; mal fazlasını elle girin.`);
   const hamSatirlar = cocuklar(f, 'InvoiceLine').map((s, i) => {
     const item = yol(s, 'Item');
     const ad = metin(yol(item, 'Name')) || metin(yol(item, 'Description')) || `Satır ${i + 1}`;
@@ -183,7 +184,6 @@ function faturaDugumuCoz(f) {
     const lot = yol(item, 'ItemInstance', 'LotIdentification');
     const skt = metin(yol(lot, 'ExpiryDate')).slice(0, 10);
     const mf = mfBul(s, miktar);
-    if (mf.belirsiz) mfUyar({ satir: i + 1, ad });
     return {
       satir: i + 1,
       ad,
@@ -192,6 +192,7 @@ function faturaDugumuCoz(f) {
       birim: miktarDugumu?.nitelik.unitCode || null,
       girdi: { miktar: miktar === null ? null : metin(miktarDugumu), birim_fiyat: fiyat, fiyat_baz_adet: baz ? metin(baz) : undefined, tutar, ...vergi, iskontolar },
       mf: mf.mf,
+      mf_belirsiz: mf.belirsiz,
       bedelsiz: /\bBEDELS[İI]Z\b/u.test([ad, ...cocuklar(s, 'Note').map(metin)].join(' ').toLocaleUpperCase('tr-TR')),
       parti_no: metin(yol(lot, 'LotNumberID')) || null,
       skt: gecerliGun(skt) ? skt : null
@@ -217,14 +218,16 @@ function faturaDugumuCoz(f) {
     }
     return !ucretli;
   });
-  for (const s of satirlar) {
+  for (const [i, s] of satirlar.entries()) {
+    if (s.mf_belirsiz) mfUyar(s, i);
     if (s.bedelsiz_adet) {
       if (s.mf && s.mf !== s.bedelsiz_adet) {
-        mfUyar(s);
+        mfUyar(s, i);
         s.mf = 0;
       } else s.mf = s.bedelsiz_adet;
     }
     delete s.bedelsiz_adet;
+    delete s.mf_belirsiz;
     delete s.bedelsiz;
   }
 
@@ -249,10 +252,10 @@ function faturaDugumuCoz(f) {
       maliyet: m
     });
     if (m.bildirilen_tutar !== null && m.hesaplanan_tutar !== null && kurus(m.bildirilen_tutar) !== kurus(m.hesaplanan_tutar)) {
-      uyarilar.push(`${s.satir}. satır (${s.ad}): belgede ${m.bildirilen_tutar.toFixed(2)}, hesaplanan ${m.hesaplanan_tutar.toFixed(2)} (fark ${para(kurus(m.hesaplanan_tutar) - kurus(m.bildirilen_tutar)).toFixed(2)}).`);
+      uyarilar.push(`${i + 1}. satır (${s.ad}): belgede ${m.bildirilen_tutar.toFixed(2)}, hesaplanan ${m.hesaplanan_tutar.toFixed(2)} (fark ${para(kurus(m.hesaplanan_tutar) - kurus(m.bildirilen_tutar)).toFixed(2)}).`);
     }
     if (m.tutar !== null && m.kdv_tutari === null && (m.belge_iskontosu || m.navlun)) {
-      uyarilar.push(`${s.satir}. satır (${s.ad}): belge payı sonrası KDV hesaplanamadı.`);
+      uyarilar.push(`${i + 1}. satır (${s.ad}): belge payı sonrası KDV hesaplanamadı.`);
     }
     delete s.girdi;
   });

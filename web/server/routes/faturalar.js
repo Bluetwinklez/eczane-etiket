@@ -28,7 +28,7 @@ const { toCsv } = require('../export');
 const agirIs = require('../agirIs');
 const { otomatikStogaAl } = require('../faturaOtomatikStok');
 const { onizlemeHazirla, faturaOnizlemeTeslimleri, kabulGeriAlVeIsle } = require('./malKabul');
-const { kontrolListesi, isaretsizSorunlar, birlesikKurallar } = require('../faturaKontrol');
+const { mfBelirsizUyarilari, kontrolListesi, isaretsizSorunlar, birlesikKurallar } = require('../faturaKontrol');
 const {
   tedarikciAnahtari, barkodlaBul, hafizadanEslestir, hafizayaYaz, hafizaListele, hafizaGecmisi, hafizaDuzelt, hafizaSil,
   gecmisiGeriAl, sablonImzasi, sablonuDogrula, sablonListele, sablonKaldir
@@ -2653,7 +2653,8 @@ function faturaGuncelle(req, res, onizle) {
     const sayfaHatasi = eksikPdfSayfaHatasi(f);
     if (sayfaHatasi) return res.status(409).json(sayfaHatasi);
   }
-  const uyarilar = kayitUyarilari(veri, f.kaynak === 'xml' && b.kalemler === undefined);
+  // Çözülmemiş "MF belirsiz" uyarısı onaysız ara kayıtta silinmez; onayda kontrol listesinden işaretlenir.
+  const uyarilar = [...(onayla ? [] : mfBelirsizUyarilari(f.uyarilar, veri.kalemler)), ...kayitUyarilari(veri, f.kaynak === 'xml' && b.kalemler === undefined)];
   const durum = onayla ? 'onaylandi' : uyarilar.length ? 'kontrol' : 'okundu';
   const kontrol = (kalemler) => {
     const maddeler = kontrolListesi({ ...f, ...veri.baslik }, kalemler);
