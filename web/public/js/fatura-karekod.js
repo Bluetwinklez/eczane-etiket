@@ -4,7 +4,8 @@
 // ve sunucu onu yeniden doğrular (faturaOku.qrCoz).
 //
 // Telefon fotoğrafında karekod sayfanın küçük bir parçasıdır: önce bütün sayfa, sonra küçültülmüş sayfa,
-// sonra üst bölgelerden başlayarak dört köşe ve yarılar (büyütülerek), uyarlanır kontrast ve sayfa dönüşleri denenir.
+// sonra üst bölgelerden başlayarak dört köşe ve yarılar (büyütülerek), uyarlanır kontrast denenir; sayfa dönüşleri (90/180/270°) yalnız yatay fotoğraflarda denenir
+// (dik sayfada ZXing zaten yönden bağımsızdır; karekodsuz PDF sayfası yüklemeyi bekletmesin).
 // Geçerli e-Fatura karekodu bulunan ilk denemede durulur. Saf çekirdek (plan, örnekleme, kontrast, doğrulama)
 // Node altında test edilir.
 /* global module */
@@ -84,6 +85,8 @@
 
   function denemePlani(genislik, yukseklik) {
     const duz = yonPlani(genislik, yukseklik, 0);
+    // Dik sayfa (PDF sayfası, dik çekilmiş fiş) döndürülmez: karekodsuz belgede yükleme 12 sn beklemesin.
+    if (genislik <= yukseklik) return [...duz.filter((p) => !p.kontrast), ...duz.filter((p) => p.kontrast)];
     const donmus = [90, 180, 270].flatMap((aci) => aci === 180
       ? yonPlani(genislik, yukseklik, aci) : yonPlani(yukseklik, genislik, aci));
     // Yatay fotoğrafta tam sayfa dönüşleri kontrasttan önce denenir. Dikey sayfada ilk geçiş

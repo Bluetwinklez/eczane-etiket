@@ -39,7 +39,7 @@ test('istemci doğrulayıcısı sunucudaki qrCoz ile aynı kararı verir', () =>
   assert.equal(K.karekodGecerliMi(JSON.stringify({ no: 'A', not: 'x'.repeat(4100) })), false, 'sunucunun kestiği uzunluk kabul edilmez');
 });
 
-test('deneme planı: bütün sayfa, küçültülmüş sayfa, bölgeler, kontrast ve dönüşler', () => {
+test('deneme planı (dik sayfa): bütün sayfa, küçültülmüş sayfa, bölgeler ve kontrast; dönüş yok', () => {
   const plan = K.denemePlani(1800, 2400);
   assert.deepEqual(plan[0], { ad: 'tam', bolge: { x: 0, y: 0, w: 1800, h: 2400 }, olcek: 1, kontrast: false, aci: 0 });
   assert.equal(plan[1].ad, 'tam-kucuk');
@@ -51,14 +51,16 @@ test('deneme planı: bütün sayfa, küçültülmüş sayfa, bölgeler, kontrast
   assert.ok(dar.olcek > 1.9, 'küçük bölge büyütülür');
   const ilkKontrast = plan.findIndex((p) => p.kontrast);
   assert.ok(ilkKontrast > 2 && plan.filter((p) => p.aci === 0).slice(ilkKontrast).every((p) => p.kontrast), 'ilk geçişte kontrast sonda');
-  assert.ok(plan.findIndex((p) => p.aci !== 0) > ilkKontrast, 'dikey sayfada dönüşler ilk geçişten sonra');
+  assert.ok(plan.every((p) => p.aci === 0), 'dik sayfada döndürülmüş adım yok');
+  assert.equal(plan.length, plan.filter((p) => p.aci === 0).length);
   for (const p of plan) {
-    const [w, h] = p.aci % 180 === 0 ? [1800, 2400] : [2400, 1800];
+    const [w, h] = [1800, 2400];
     assert.ok(p.bolge.x >= 0 && p.bolge.y >= 0 && p.bolge.x + p.bolge.w <= w && p.bolge.y + p.bolge.h <= h, p.ad);
     assert.ok(p.bolge.w * p.bolge.h * p.olcek * p.olcek <= 4500001, `${p.ad} piksel sınırı`);
   }
   // Küçük görselde küçültme ve bölge denemesi yapılmaz; dev görselde ölçek piksel sınırına iner
-  assert.deepEqual(K.denemePlani(150, 150).map((p) => p.ad), Array(8).fill('tam'));
+  assert.deepEqual(K.denemePlani(150, 150).map((p) => p.ad), ['tam', 'tam']);
+  assert.ok(K.denemePlani(150, 150).every((p) => p.aci === 0), 'kare/küçük sayfa döndürülmez');
   const dev = K.denemePlani(3000, 4000)[0];
   assert.ok(dev.olcek < 1 && 3000 * 4000 * dev.olcek ** 2 <= 4500001);
 });
@@ -68,7 +70,10 @@ for (const [W, H] of [[1800, 2400], [2400, 1800], [801, 1101], [1101, 801]]) {
     const plan = K.denemePlani(W, H);
     const ilkBolge = plan.findIndex((p) => p.ad === 'sag-ust');
     assert.deepEqual(plan.slice(ilkBolge, ilkBolge + 5).map((p) => p.ad), ['sag-ust', 'ust-orta', 'sol-ust', 'sag-ust-dar', 'ust-yari']);
-    for (const aci of [0, 90, 180, 270]) {
+    const yatay = W > H;
+    const acilar = yatay ? [0, 90, 180, 270] : [0];
+    assert.deepEqual([...new Set(plan.map((p) => p.aci))].sort((a, b) => a - b), acilar, 'dik sayfada dönüş yok, yatayda dört açı');
+    for (const aci of acilar) {
       const [w, h] = aci % 180 === 0 ? [W, H] : [H, W];
       for (const kontrast of [false, true]) {
         const adimlar = plan.filter((p) => p.aci === aci && p.kontrast === kontrast);
@@ -93,6 +98,12 @@ for (const [W, H] of [[1800, 2400], [2400, 1800], [801, 1101], [1101, 801]]) {
     }
   });
 }
+
+test('deneme planı (yatay sayfa): dört açı denenir ve dönüşler ilk geçişten önce başlar', () => {
+  const plan = K.denemePlani(2400, 1800);
+  assert.deepEqual([...new Set(plan.map((p) => p.aci))].sort((a, b) => a - b), [0, 90, 180, 270]);
+  for (const aci of [90, 180, 270]) assert.ok(plan.some((p) => p.aci === aci && p.ad === 'tam'), `tam/${aci}`);
+});
 
 test('kayıpsız sayfa dönüşleri boyutları ve pikselleri korur', () => {
   const kaynak = { veri: new Uint8ClampedArray([1, 2, 3, 4, 5, 6]), genislik: 3, yukseklik: 2 };
@@ -124,7 +135,7 @@ for (const [W, H] of [[800, 1100], [1100, 800]]) {
 
 for (const aci of [90, 180, 270]) {
   test(`ilk geçiş başarısızsa ${aci}° dönüş gerçekten çözücüye gider`, () => {
-    const kaynak = { veri: new Uint8ClampedArray([0, 10, 30, 90, 200, 255]), genislik: 2, yukseklik: 3 };
+    const kaynak = { veri: new Uint8ClampedArray([0, 10, 30, 90, 200, 255]), genislik: 3, yukseklik: 2 };
     const hedef = K.dondur(kaynak, aci);
     let sifirlama = 0;
     const sahte = { ...Z, QRCodeReader: class {
@@ -137,7 +148,7 @@ for (const aci of [90, 180, 270]) {
       reset() { sifirlama++; }
     } };
     const denemeler = [];
-    assert.equal(K.parlakliktanOku(sahte, kaynak.veri, 2, 3, { denemeler }), QR);
+    assert.equal(K.parlakliktanOku(sahte, kaynak.veri, 3, 2, { denemeler }), QR);
     assert.equal(denemeler.at(-1).aci, aci);
     assert.equal(sifirlama, denemeler.length);
   });
@@ -203,12 +214,15 @@ test('kontrastı düşük küçük karekod yalnız büyütülen sağ üst bölge
   assert.ok(son.ad.startsWith('sag-ust') && son.olcek > 1, `${son.ad}@${son.olcek}`);
 });
 
-for (const aci of [90, 180]) {
-  test(`soluk küçük QR içeren sayfa ${aci}° dönünce alt köşede bulunur`, () => {
-    const kaynak = new Uint8ClampedArray(1800 * 2400).fill(200);
-    karekodCiz(kaynak, 1800, QR, 2, 1450, 120, 170);
+// Dönüş yalnız yatay sayfada denenir: 90/270 için dik kaynak dönünce yatay olur, 180 için kaynak zaten yataydır.
+for (const aci of [90, 180, 270]) {
+  test(`soluk küçük QR içeren yatay sayfa ${aci}° dönünce alt köşede bulunur`, () => {
+    const [KW, KH] = aci === 180 ? [2400, 1800] : [1800, 2400];
+    const kaynak = new Uint8ClampedArray(KW * KH).fill(200);
+    karekodCiz(kaynak, KW, QR, 2, KW - 350, 120, 170);
     for (let i = 0; i < kaynak.length; i++) kaynak[i] += ((i * 7919) % 13) - 6;
-    const { veri: sayfa, genislik: W, yukseklik: H } = K.dondur({ veri: kaynak, genislik: 1800, yukseklik: 2400 }, aci);
+    const { veri: sayfa, genislik: W, yukseklik: H } = K.dondur({ veri: kaynak, genislik: KW, yukseklik: KH }, aci);
+    assert.ok(W > H, 'sayfa yatay');
     const denemeler = [];
     assert.equal(K.parlakliktanOku(Z, sayfa, W, H, { denemeler }), QR);
     const son = denemeler.at(-1);
