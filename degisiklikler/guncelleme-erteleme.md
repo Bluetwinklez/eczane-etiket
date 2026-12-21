@@ -1,3 +1,0 @@
-- Otomatik güncelleme, indirme ve yedek sonrasında satış veya stok çalışması varsa bekler; uygun gece saatlerinde yeniden dener.
-- Yönetici, bekleyen güncellemeyi “30 dakika ertele” düğmesiyle erteleyebilir ve sonraki denemenin en erken zamanını görebilir.
-- Erteleme gece aralığını aşarsa güncelleme sonraki geceye bırakılır.

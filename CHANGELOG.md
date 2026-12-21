@@ -5,6 +5,12 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.107]
+
+- Otomatik güncelleme, indirme ve yedek sonrasında satış veya stok çalışması varsa bekler; uygun gece saatlerinde yeniden dener.
+- Yönetici, bekleyen güncellemeyi “30 dakika ertele” düğmesiyle erteleyebilir ve sonraki denemenin en erken zamanını görebilir.
+- Erteleme gece aralığını aşarsa güncelleme sonraki geceye bırakılır.
+
 ## [1.14.106]
 
 ### Fatura
