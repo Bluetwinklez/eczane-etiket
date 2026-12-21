@@ -616,6 +616,12 @@ body.karekod-zemin .alt-gezinme a.aktif span { position: static; width: auto; he
   transition: none; animation: none; min-height: 44px; white-space: normal;
 }
 #ft-mevcut-fatura:focus-visible { outline: 2px solid var(--metin); outline-offset: 2px; }
+/* Tema değişirken .hap arka plan geçişi ara renkte (1,69:1) yakalanmasın: açık renkler, geçiş yok. */
+#ft-cevrimdisi .hap {
+  background: var(--beyaz); color: var(--metin); opacity: 1;
+  transition: none; animation: none; min-height: 44px; white-space: normal;
+}
+#ft-cevrimdisi .hap:focus-visible { outline: 2px solid var(--metin); outline-offset: 2px; }
 .ekran-giris:has(#ft-gonderim-hata) { animation: none; }
 .ft-kalite { background: var(--sari); color: var(--metin); border-radius: 12px; margin-top: 10px; padding: 10px 12px; }
 .ft-kalite ul { margin: 0; padding-inline-start: 18px; }
