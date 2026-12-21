@@ -357,6 +357,17 @@ function yerelOcrAnlamliMi(sonuc) {
 function kesinTekrarlar(fatura, baslik = fatura) {
   return belgeAdaylari(fatura.sube_id, baslik, { haricId: fatura.id }).kesin;
 }
+// Eski sürümde kısmen yüklenmiş taramalar, yeniden okumayla otomatik onaya da geçemez.
+function eksikPdfSayfaHatasi(fatura) {
+  if (fatura.kaynak !== 'foto') return null;
+  const gereken = FB.ozgunListesi(fatura.id, fatura.sube_id)
+    .filter((belge) => belge.uzanti === 'pdf' && belge.okuma_yolu === 'ocr')
+    .reduce((toplam, belge) => toplam + (belge.sayfa_sayisi || 0), 0);
+  return gereken > fatura.sayfa_sayisi ? {
+    kod: 'pdf_sayfa_eksik',
+    error: `PDF ${gereken} sayfa, kayıtlı görüntü ${fatura.sayfa_sayisi} sayfa. Sayfalar eksik olduğu için fatura okunamaz veya onaylanamaz.`
+  } : null;
+}
 function okumaUyarilari(fatura, sonuc) {
   const { uyarilar } = belgeAdaylari(fatura.sube_id, sonuc.baslik, { haricId: fatura.id });
   return [...new Set([...uyarilar, ...(sonuc.kaynak?.uyarilar || []), ...kontrolEt(sonuc)])].slice(0, 20);
@@ -824,6 +835,14 @@ router.post('/', faturaYetki('yukle'), express.json({ limit: '45mb' }), async (r
       }
     }
   }
+  // Metinsiz/karma PDF'nin özgün dosyasını saklamak, eksik raster sayfaları okumaz.
+  // Kısmi belgeyi kaydetmeyerek sonraki onay ve otomatik stok adımını da engelle.
+  const ocrSayfalari = ozgunler.filter((b) => b.uzanti === 'pdf' && (b.okumaYolu || b.pdf.okuma_yolu) === 'ocr')
+    .reduce((toplam, b) => toplam + b.pdf.sayfa_sayisi, 0);
+  if (ocrSayfalari > resimler.length) return res.status(422).json({
+    kod: 'pdf_sayfa_eksik',
+    error: `PDF için ${ocrSayfalari} sayfa okunmalı, ${resimler.length} sayfa görüntüsü gönderildi. Eksik sayfayla fatura kaydedilemez veya onaylanamaz; belge kaydedilmedi.`
+  });
   // Metin katmanı okunduysa belge dış yapay zekâya gönderilmez; gönderim belge bazında açık onay ya da şubenin
   // kalıcı iznini ister (her iki yolda da kişisel bilgi maskelenir)
   // Öğrenen okuma: yerel OCR sonucu depo kurallarıyla düzeltilir ve güven puanı hesaplanır. Depo öğrenildiyse ve puan
@@ -2537,6 +2556,10 @@ function faturaGuncelle(req, res, onizle) {
     urun_kodu: urunKoduOku(k.urun_kodu) ?? null
   }));
   const onayla = Boolean(b.onayla);
+  if (onayla) {
+    const sayfaHatasi = eksikPdfSayfaHatasi(f);
+    if (sayfaHatasi) return res.status(409).json(sayfaHatasi);
+  }
   const uyarilar = kayitUyarilari(veri, f.kaynak === 'xml' && b.kalemler === undefined);
   const durum = onayla ? 'onaylandi' : uyarilar.length ? 'kontrol' : 'okundu';
   const kontrol = (kalemler) => {
@@ -2757,6 +2780,8 @@ router.put('/:id/kalem/:sira/ilac', faturaYetki('duzenle'), (req, res) => {
 router.post('/:id/yerel-oku', faturaYetki('duzenle'), (req, res) => {
   const f = faturaGetir(req.params.id, req.user.sube_id);
   if (!f) return res.status(404).json({ error: 'Fatura bulunamadı' });
+  const sayfaHatasi = eksikPdfSayfaHatasi(f);
+  if (sayfaHatasi) return res.status(409).json(sayfaHatasi);
   if (f.iptal_tarihi) return res.status(409).json({ error: 'İptal edilmiş fatura yeniden okunamaz.', kod: 'fatura_iptal' });
   const bag = bagliMaliHareket(f);
   if (bag.aktifBagli) return bagliHareketHatasi(res, bag, 'yeniden okunamaz');
@@ -2803,6 +2828,8 @@ router.post('/:id/yeniden-oku', faturaYetki('duzenle'), (req, res) => {
   if (ger.hata) return res.status(400).json({ error: ger.hata });
   const f = faturaGetir(req.params.id, req.user.sube_id);
   if (!f) return res.status(404).json({ error: 'Fatura bulunamadı' });
+  const sayfaHatasi = eksikPdfSayfaHatasi(f);
+  if (sayfaHatasi) return res.status(409).json(sayfaHatasi);
   if (f.iptal_tarihi) return res.status(409).json({ error: 'İptal edilmiş fatura yeniden okunamaz.', kod: 'fatura_iptal' });
   if (f.kaynak !== 'foto' || !sayfalar(f.id).length) return res.status(400).json({ error: 'Bu faturanın fotoğrafı yok' });
   // Durum değişmiş olsa bile önceki işçi bitmeden aynı fatura yeniden başlatılmaz.

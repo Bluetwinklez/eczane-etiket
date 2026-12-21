@@ -477,19 +477,23 @@ function metniMaskele(metin, secenek = {}) {
   return { metin: cikti.join('\n'), turler: TURLER.filter((t) => turler.has(t)) };
 }
 
-// Karekod verisi (qrCoz çıktısı): kimlik alanındaki TC çıkarılır, metin alanları maskelenir.
+// Karekod verisi (qrCoz çıktısı): alıcı kimliği biçimine bakılmadan çıkarılır. Satıcının VKN/TCKN'si korunur.
 function qrMaskele(qr, secenek = {}) {
   if (!qr) return { qr: null, turler: [] };
   const turler = new Set();
   const yeni = {};
   for (const [alan, deger] of Object.entries(qr)) {
-    if (typeof deger !== 'string') {
+    if (alan === 'alici_vkn') {
+      yeni[alan] = null;
+      if (deger != null && deger !== '') turler.add(tcGecerli(String(deger).replace(/\D/g, '')) ? 'tc' : 'vkn');
+      continue;
+    }
+    if (alan === 'tedarikci_vkn') {
       yeni[alan] = deger;
       continue;
     }
-    if (/vkn/.test(alan) && tcGecerli(deger.trim())) {
-      yeni[alan] = null;
-      turler.add('tc');
+    if (typeof deger !== 'string') {
+      yeni[alan] = deger;
       continue;
     }
     const m = metniMaskele(deger, secenek);

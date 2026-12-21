@@ -114,6 +114,31 @@ const ozgunDosyalari = () => {
   if (!fs.existsSync(kok)) return [];
   return fs.readdirSync(kok, { recursive: true }).filter((d) => /\.(pdf|jpg|png|webp|xml|zip)$/.test(d));
 };
+
+test('taranmış PDF: eksik sayfalarla yükleme reddedilir; eksik eski kayıt onaylanamaz', async () => {
+  const pdf = await taranmisPdf(7);
+  const once = faturaSayisi();
+  const sonuc = await gonder(eczaci, [['yedi-sayfa.pdf', pdf]], { sayfalar: Array.from({ length: 6 }, sayfa) });
+  assert.equal(sonuc.status, 422, JSON.stringify(sonuc.data));
+  assert.equal(sonuc.data.kod, 'pdf_sayfa_eksik');
+  assert.equal(faturaSayisi(), once);
+  const kisa = await gonder(eczaci, [['iki-sayfa.pdf', await taranmisPdf(2)]], { sayfalar: [sayfa(), sayfa()] });
+  assert.equal(kisa.status, 201, JSON.stringify(kisa.data));
+  // Önceki sürümün saklamış olabileceği eksik sayfalı belgeyi benzet.
+  db.prepare('UPDATE faturalar SET sayfa_sayisi = 1 WHERE id = ?').run(kisa.data.id);
+  const onay = await eczaci.put(`/api/faturalar/${kisa.data.id}`, { onayla: true, kontrol_onay: ['katalog', 'toplam', 'bos_kalem'] });
+  assert.equal(onay.status, 409, JSON.stringify(onay.data));
+  assert.equal(onay.data.kod, 'pdf_sayfa_eksik');
+  assert.notEqual(db.prepare('SELECT durum FROM faturalar WHERE id = ?').get(kisa.data.id).durum, 'onaylandi');
+  for (const [yol, govde] of [
+    ['yeniden-oku', { otomatik_stok: true }],
+    ['yerel-oku', { metin: 'SENTETİK FATURA METNİ', otomatik_stok: true }]
+  ]) {
+    const yeniden = await eczaci.post(`/api/faturalar/${kisa.data.id}/${yol}`, govde);
+    assert.equal(yeniden.status, 409, JSON.stringify(yeniden.data));
+    assert.equal(yeniden.data.kod, 'pdf_sayfa_eksik');
+  }
+});
 async function indir(istemci, yol) {
   const res = await fetch(sunucu.base + yol, { headers: { Cookie: istemci.cerez() } });
   return { res, govde: Buffer.from(await res.arrayBuffer()) };

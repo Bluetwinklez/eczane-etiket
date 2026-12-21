@@ -12,6 +12,9 @@ const ettnMetni = (deger) => String(deger ?? '').trim().toLocaleLowerCase('tr-TR
 const ocrKimligi = (deger) => deger.toLocaleUpperCase('tr-TR')
   .replace(/[OQ]/g, '0').replace(/[IİL]/g, '1').replace(/S/g, '5')
   .replace(/B/g, '8').replace(/Z/g, '2').replace(/F/g, 'E');
+// UUID'deki hex karakterleri kimliğin parçasıdır; OCR katlaması farklı UUID'leri birleştirebilir.
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const ettnEsit = (a, b) => (UUID.test(a) || UUID.test(b)) ? a === b : ocrKimligi(a) === ocrKimligi(b);
 function vknMetni(deger) {
   const vkn = String(deger ?? '').trim().replace(/\s+/g, '');
   return /^\d{10,11}$/.test(vkn) ? vkn : '';
@@ -81,7 +84,7 @@ function belgeAdaylari(subeId, baslik, { haricId = 0, ozet, kalemler = [] } = {}
     FROM faturalar WHERE sube_id = ? AND id <> ? ORDER BY id`).iterate(Number(Boolean(ozet)), subeId, haricId);
   for (const kayit of kayitlar) {
     const eski = baslikKimligi(kayit);
-    if (yeni.ettn && ocrKimligi(yeni.ettn) === ocrKimligi(eski.ettn)) {
+    if (yeni.ettn && ettnEsit(yeni.ettn, eski.ettn)) {
       kesin.push({ kayit, neden: 'ettn' });
       continue;
     }
