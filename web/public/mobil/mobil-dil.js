@@ -17,6 +17,10 @@
   document.documentElement.lang = dil;
 
   const SOZLUK = {
+    'Sabah İTS stok kontrolünde yeni fark': 'New difference in the morning ITS stock check',
+    'Kaydedilmiş İTS listesi eski': 'The saved ITS list is outdated',
+    'Kronik ilaç takvimi': 'Chronic medicine calendar',
+    'Düzenli hastalar': 'Regular patients', 'Bütün tahminler': 'All estimates',
     'Bugün neye bakalım?': 'What would you like to check?', 'Miadı yaklaşanlar': 'Expiring soon',
     'Bir rapor seçin veya “Parol stokta var mı?” gibi bir soru sorun.': 'Choose a report or ask a question about stock.',
     'Raporlar Eczam’da hazırlanır. Dış yorum için yalnızca özet paylaşılır. Hasta bilgisi yazmayın.': 'Reports are prepared in Eczam. Only summaries are shared for external analysis. Do not enter patient details.',
@@ -402,6 +406,8 @@
 
   // Birlesik / degiskenli metinler icin kurallar: [desen, uretici]
   const KURALLAR = [
+    [/^Kaydedilmiş İTS listesi (\d+) gün önce kaydedildi\. Güncel karşılaştırma için listeyi yenileyin\.$/, (m) => `The saved ITS list was saved ${m[1]} days ago. Refresh the list for an up-to-date comparison.`],
+    [/^(\d{4}-\d{2}-\d{2}): (\d+) yeni fark\. Kaydedilmiş listeyle yerel karşılaştırma; canlı İTS sorgusu değildir\.(.*)$/, (m) => `${m[1]}: ${m[2]} new differences. Local comparison with the saved list; this is not a live ITS query.${m[3] ? ' ' + cevirMetin(m[3].trim()) : ''}`],
     [/^Merhaba (.+)!$/, (m) => `Hello ${m[1]}!`],
     [/^(\d+) satış · (\d+) iade$/, (m) => `${m[1]} sales · ${m[2]} refunds`],
     [/^Brüt kâr (.+) · marj %(.+)$/, (m) => `Gross profit ${m[1]} · margin ${m[2]}%`],

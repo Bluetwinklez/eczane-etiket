@@ -11,7 +11,8 @@ router.use((req, res, next) => {
   next();
 });
 router.get('/', (req, res) => {
-  res.json({ ayar: sabah.ayarOku(req.user.sube_id), sunucu_saati: new Date().toLocaleString('tr-TR'),
+  const ayar = sabah.ayarOku(req.user.sube_id);
+  res.json({ ayar: { ...ayar, ...sabah.listeBilgisi(ayar.liste_tarihi) }, sunucu_saati: new Date().toLocaleString('tr-TR'),
     kosular: db.prepare(`SELECT * FROM its_sabah_kosular WHERE sube_id = ? ORDER BY id DESC LIMIT 60`).all(req.user.sube_id) });
 });
 router.put('/ayar', (req, res) => {
@@ -39,6 +40,6 @@ router.get('/:id', (req, res) => {
   const adet = kosu.yeni + kosu.devam + kosu.kapandi;
   const satirlar = kosu.durum === 'tamam' ? db.prepare(`SELECT * FROM its_sabah_farklar WHERE sube_id = ? AND kosu_id = ?
     ORDER BY kontrollu DESC, durum, gtin LIMIT 100 OFFSET ?`).all(req.user.sube_id, id, (sayfa - 1) * 100) : [];
-  res.json({ kosu, satirlar, sayfa, sayfa_sayisi: Math.max(1, Math.ceil(adet / 100)) });
+  res.json({ kosu: { ...kosu, ...sabah.listeBilgisi(kosu.liste_tarihi) }, satirlar, sayfa, sayfa_sayisi: Math.max(1, Math.ceil(adet / 100)) });
 });
 module.exports = router;

@@ -34,6 +34,13 @@
       d.querySelector('summary').focus();
     }
   });
-  window.addEventListener('scroll', () => kapat(null), true);
+  window.addEventListener('scroll', () => {
+    for (const d of acik()) {
+      // Uzun tablolarda klavye odağı tarayıcıyı kaydırabilir; görünür düğmenin menüsü açık kalır.
+      const k = d.querySelector('summary').getBoundingClientRect();
+      if (d.hasAttribute('data-kaydirirken-konumla') && k.bottom > 0 && k.top < window.innerHeight && k.right > 0 && k.left < window.innerWidth) yerlestir(d);
+      else d.open = false;
+    }
+  }, true);
   window.addEventListener('resize', () => kapat(null));
 })();

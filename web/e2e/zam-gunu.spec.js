@@ -3,6 +3,32 @@ const { AxeBuilder } = require('@axe-core/playwright');
 const { test, expect, girisYap } = require('./yardimcilar');
 const { yerelGun, yerelGunUtcBaslangic } = require('../server/zaman');
 
+test('fiyat listesi açılışındaki geç yanıt yüklenen dosyanın farklarını silmez', async ({ page, eczam }) => {
+  eczam.veritabani.prepare("INSERT INTO ilaclar(ad,barkod,satis_fiyati) VALUES ('Sentetik erken yükleme','9900000012390',10)").run();
+  await girisYap(page.request, eczam);
+  let serbestBirak, geldi;
+  const bekle = new Promise((resolve) => { serbestBirak = resolve; });
+  const ilkIstek = new Promise((resolve) => { geldi = resolve; });
+  let ilk = true;
+  await page.route('**/api/fiyat-listesi/farklar?*', async (route) => {
+    if (!ilk) return route.continue();
+    ilk = false;
+    const yanit = await route.fetch();
+    geldi();
+    await bekle;
+    await route.fulfill({ response: yanit });
+  });
+  try {
+    await page.goto(eczam.base + '/#etiketler?zam=1');
+    await ilkIstek;
+    await page.locator('#fl-dosya').setInputFiles({ name: 'sentetik-erken.csv', mimeType: 'text/csv', buffer: Buffer.from('Barkod;PSF\n9900000012390;12\n') });
+    await expect(page.locator('#fl-farklar')).toContainText('Sentetik erken yükleme');
+    serbestBirak();
+    await expect(page.getByRole('link', { name: 'Zam günü hazırlığına dön' })).toBeVisible();
+    await expect(page.locator('#fl-farklar')).toContainText('Sentetik erken yükleme');
+  } finally { serbestBirak(); }
+});
+
 test('390 px ve klavyeyle zam hazırlığı, onaylı sipariş ve fiyat aktarımından etikete geçiş', async ({ page, eczam }) => {
   test.setTimeout(120000);
   const vt = eczam.veritabani;

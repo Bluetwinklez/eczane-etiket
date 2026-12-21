@@ -6,8 +6,7 @@
   Views.zamGunu = {
     async render(container) {
       container.innerHTML = `
-        <section class="card" aria-labelledby="zam-baslik">
-          <h2 id="zam-baslik">Zam günü hazırlığı</h2>
+        <section class="card" aria-label="Zam günü hesabı">
           <p>Beklediğiniz artışı kendiniz yazın. Bu hesap fiyatı ve stoğu değiştirmez.
             Kayıtlı alış ve satış fiyatları kullanılır; tahmini kazanç, alışı öne çekmenin maliyet avantajıdır. Gerçekleşmiş kâr değildir.</p>
           <form id="zam-form">
@@ -21,7 +20,7 @@
               <div><label for="zam-hafta">Kaç haftalık stok karşılansın?</label><input id="zam-hafta" name="hafta" type="number" min="1" max="52" step="1" value="6" required /></div>
               <div><label for="zam-nakit">Nakit sınırı (TL, isteğe bağlı)</label><input id="zam-nakit" name="nakit" inputmode="decimal" autocomplete="off" /><small>Boş bırakılırsa sınır uygulanmaz.</small></div>
             </div>
-            <div class="toolbar"><button type="submit" id="zam-hesapla">Hesapla</button><a href="#etiketler?zam=1">Fiyat listesi yükle</a></div>
+            <div class="toolbar"><button type="submit" id="zam-hesapla">Hesapla</button><a class="dugme secondary" href="#etiketler?zam=1">Fiyat listesi yükle</a></div>
           </form>
           <p id="zam-durum" role="status" aria-live="polite"></p>
         </section>

@@ -3,6 +3,30 @@ const { AxeBuilder } = require('@axe-core/playwright');
 const { test, expect, girisYap } = require('./yardimcilar');
 const { yerelGun } = require('../server/zaman');
 
+test('MF sıfır ve belirsiz ayrımı, tarih, para biçimi ve eşleşmeyen tedarikçi kartı', async ({ page, eczam }) => {
+  const db = eczam.veritabani;
+  const id = Number(db.prepare(`INSERT INTO faturalar(sube_id,kaynak,durum,fatura_no,tarih,para_birimi,uyarilar)
+    VALUES (1,'elle','kontrol','SENTETIK-BICIM',?,'TRY',?)`).run(yerelGun(), JSON.stringify(['2. satır (Sentetik belirsiz): MF belirsiz; mal fazlasını elle girin.'])).lastInsertRowid);
+  for (const [sira, ad] of [[1, 'Sentetik sıfır'], [2, 'Sentetik belirsiz']]) {
+    db.prepare(`INSERT INTO fatura_kalemleri(fatura_id,sira,urun_adi,miktar,mf,birim_fiyat,tutar,kdv_orani,kdv_tutari)
+      VALUES (?,?,?,1,NULL,10,10,0,0)`).run(id, sira, ad);
+  }
+  await girisYap(page.request, eczam);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(eczam.base + '/#alis-kokpiti');
+  const ilk = page.locator('#ak-ayrinti tbody tr').first();
+  await expect(ilk.locator('td').nth(2)).toHaveText('0');
+  await expect(ilk.locator('td').nth(3)).toHaveText('10,00 TL');
+  await expect(page.locator('#ak-ayrinti tbody tr').nth(1).locator('td').nth(2)).toHaveText('? MF belirsiz');
+  await expect(page.getByRole('heading', { name: 'Alış kokpiti', exact: true })).toHaveCount(1);
+  await expect(page.locator('#ak-liste')).toContainText(yerelGun().split('-').reverse().join('.'));
+  await expect(page.locator('#ak-sag > .card')).toContainText('eşleşmiyor');
+  const baglanti = page.locator('#ak-sag').getByRole('link', { name: 'Faturada tedarikçiyi kontrol et' });
+  await baglanti.focus();
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(new RegExp('#faturalar\\?fatura=' + id));
+});
+
 // Bu dosyadaki ürün, miktar ve tutarlar yalnızca sentetik test girdileridir.
 test('alış kokpiti: kampanya, mevcut sipariş akışı, klavye, telefon ve kontrast', async ({ page, eczam }) => {
   test.setTimeout(120000);

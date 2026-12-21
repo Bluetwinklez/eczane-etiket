@@ -3,6 +3,13 @@ const SAAT = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 const calisanlar = new WeakMap();
 let zamanlayici;
 
+function listeBilgisi(tarih, simdi = Date.now()) {
+  const yas = simdi - Date.parse(tarih);
+  const gun = Number.isFinite(yas) ? Math.max(0, Math.floor(yas / 86400000)) : null;
+  return { liste_yasi_gun: gun, liste_uyarisi: yas > 86400000
+    ? `Kaydedilmiş İTS listesi ${gun} gün önce kaydedildi. Güncel karşılaştırma için listeyi yenileyin.` : '' };
+}
+
 // İstenen saat sunucunun işletim sistemi saatidir; kasa raporlarının saat farkından bağımsızdır.
 function sunucuGunu(simdi = new Date()) {
   return `${simdi.getFullYear()}-${String(simdi.getMonth() + 1).padStart(2, '0')}-${String(simdi.getDate()).padStart(2, '0')}`;
@@ -101,4 +108,4 @@ function zamanlayiciDurdur() {
   zamanlayici = null;
 }
 
-module.exports = { SAAT, sunucuGunu, vadesiGelenGun, ayarOku, ayarKaydet, listeKaydet, subeKontrol, zamanlayiciTuru, zamanlayiciBaslat, zamanlayiciDurdur };
+module.exports = { SAAT, sunucuGunu, vadesiGelenGun, ayarOku, ayarKaydet, listeKaydet, listeBilgisi, subeKontrol, zamanlayiciTuru, zamanlayiciBaslat, zamanlayiciDurdur };

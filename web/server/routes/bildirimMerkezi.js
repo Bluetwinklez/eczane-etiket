@@ -266,10 +266,15 @@ function bildirimOgeleri(user, { yalnizUyarilar = false } = {}) {
     // ITS / Medula: gonderilemeyen bildirim ve basarisiz recete alimi gozden kacmasin
     const itsDurum = require('../kamu/its').durum(sube);
     // Koşu başına tek kalıcı kimlik: aynı farkın devamı yeni bildirim üretmez.
-    for (const k of db.prepare(`SELECT id, gun, yeni FROM its_sabah_kosular
+    const sabah = require('../itsSabah');
+    const kaynakUyarisi = sabah.listeBilgisi(sabah.ayarOku(sube).liste_tarihi).liste_uyarisi;
+    if (kaynakUyarisi) ekle({ kod: 'its_sabah_eski_liste', baslik: 'Kaydedilmiş İTS listesi eski',
+      aciklama: kaynakUyarisi, sayi: 1, seviye: 'warn', link: '#its?sekme=sabah' });
+    for (const k of db.prepare(`SELECT id, gun, yeni, liste_tarihi FROM its_sabah_kosular
       WHERE sube_id = ? AND durum = 'tamam' AND yeni > 0 ORDER BY id DESC LIMIT 30`).all(sube)) {
+      const uyari = sabah.listeBilgisi(k.liste_tarihi).liste_uyarisi;
       ekle({ kod: `its_sabah_${k.id}`, baslik: 'Sabah İTS stok kontrolünde yeni fark',
-        aciklama: `${k.gun}: ${k.yeni} yeni fark. Kaydedilmiş listeyle yerel karşılaştırma; canlı İTS sorgusu değildir.`,
+        aciklama: `${k.gun}: ${k.yeni} yeni fark. Kaydedilmiş listeyle yerel karşılaştırma; canlı İTS sorgusu değildir.${uyari ? ' ' + uyari : ''}`,
         sayi: k.yeni, seviye: 'warn', link: `#its?sekme=sabah&kosu=${k.id}` });
     }
     ekle({

@@ -1,7 +1,9 @@
 (() => {
   const esc = (v) => UI.esc(String(v ?? ''));
   const sayi = (v) => v == null ? 'Bilinmiyor' : Number(v).toLocaleString('tr-TR', { maximumFractionDigits: 4 });
-  const para = (v, kod) => v == null ? 'Hesaplanamadı' : `${sayi(v)} ${kod || 'TRY'}`;
+  const para = (v, kod) => v == null ? 'Hesaplanamadı' : `${Number(v).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${!kod || kod === 'TRY' ? 'TL' : kod}`;
+  const tarih = (v) => v ? UI.tarih(v) : 'Tarih yok';
+  const mfBelirsiz = (f, k) => (f.uyarilar || []).some((u) => String(u).startsWith(k.sira + '. satır ') && String(u).includes('MF belirsiz'));
   const adimlar = (f) => `<ol class="ak-adimlar" aria-label="Faturanın ilerlemesi">
     <li>${['okundu', 'kontrol', 'onaylandi'].includes(f.durum) ? 'Okundu' : 'Okuma bekliyor'}</li>
     <li>Kontrol ${esc(f.kontrol.tamam)}/${esc(f.kontrol.toplam)}</li>
@@ -74,11 +76,11 @@
 
   Views.alisKokpiti = {
     async render(container) {
-      container.innerHTML = `<div id="alis-kokpiti"><div class="ak-eylemler"><h2>Alış kokpiti</h2><button type="button" class="secondary" id="ak-yenile">Yenile</button></div>
+      container.innerHTML = `<div id="alis-kokpiti"><div class="ak-eylemler"><button type="button" class="secondary" id="ak-yenile">Yenile</button></div>
         <p>Bugünün ve stok girişi açık alış faturaları. Karekod sayısı kaydedilmiş mal kabullerden gelir; kaydedilmemiş sayım burada görünmez.</p>
         <p id="ak-durum" role="status"></p><div class="ak-yerlesim"><section aria-label="Alış faturaları"><div id="ak-liste"></div>
         <button type="button" class="secondary" id="ak-devam" hidden>Sonraki faturalar</button><div id="ak-ayrinti" aria-live="polite"></div></section>
-        <aside id="ak-sag" aria-label="Tedarikçi alış bilgileri"><p>Bir fatura seçin.</p></aside></div></div>`;
+        <aside id="ak-sag" aria-label="Tedarikçi alış bilgileri"></aside></div></div>`;
       const liste = container.querySelector('#ak-liste');
       const ayrinti = container.querySelector('#ak-ayrinti');
       const sag = container.querySelector('#ak-sag');
@@ -87,13 +89,17 @@
       let sonraki = null, bugun, secili = null, nesil = 0, listeNesli = 0;
       const oneriIstekleri = new Map();
       const kartlar = new Map();
+      function sagDurum(metin, faturaId) {
+        sag.innerHTML = `<section class="card"><h3>Tedarikçi alış bilgileri</h3><p>${esc(metin)}</p><a class="dugme secondary" href="${esc(faturaId ? '#faturalar?fatura=' + encodeURIComponent(faturaId) : '#tedarikciler')}">${faturaId ? 'Faturada tedarikçiyi kontrol et' : 'Tedarikçileri aç'}</a></section>`;
+      }
+      sagDurum('Bir fatura seçin.');
 
       async function faturaSec(kart) {
         secili = kart;
         const istek = ++nesil;
         liste.querySelectorAll('[data-fatura]').forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.fatura) === kart.id)));
         ayrinti.textContent = 'Fatura yükleniyor…';
-        sag.textContent = 'Tedarikçi bilgileri yükleniyor…';
+        sagDurum('Tedarikçi bilgileri yükleniyor…', kart.id);
         try {
           const f = await Api.get('/api/faturalar/' + kart.id);
           const kontrol = await Api.get('/api/faturalar/' + kart.id + '/kontrol');
@@ -106,22 +112,22 @@
             <button type="button" class="secondary" id="ak-stok" ${f.durum !== 'onaylandi' || f.mal_kabul_id || !f.kalemler.length ? 'disabled' : ''}>Stok girişini aç</button></div>
             ${f.durum !== 'onaylandi' && !f.mal_kabul_id ? '<p>Stok girişinden önce faturayı açıp kontrol listesini tamamlayarak onaylayın.</p>' : ''}
             <div class="tablo-kaydir" tabindex="0" role="region" aria-label="Fatura kalemleri"><table><thead><tr><th>Ürün</th><th>Adet</th><th>MF</th><th>KDV hariç birim maliyet</th><th>KDV dahil birim maliyet</th><th>Son alışa göre değişim</th></tr></thead><tbody>
-            ${f.kalemler.map((k) => `<tr><td>${esc(k.urun_adi)}${(f.uyarilar || []).some((u) => String(u).startsWith(k.sira + '. satır ') && String(u).includes('MF belirsiz')) ? '<br><span class="badge warn">MF belirsiz</span>' : ''}</td>
-            <td>${esc(sayi(k.miktar))}</td><td>${esc(sayi(k.mf))}</td><td>${esc(para(k.maliyet?.birim_maliyet_haric, f.para_birimi))}</td><td>${esc(para(k.maliyet?.birim_maliyet_dahil, f.para_birimi))}</td>
-            <td>${esc(k.gecmis_maliyet?.degisim_yuzde == null ? 'Eşdeğer alış geçmişi yok' : sayi(k.gecmis_maliyet.degisim_yuzde) + '% · ' + (k.gecmis_maliyet.onceki_tarih || ''))}</td></tr>`).join('')}</tbody></table></div>
-            <h4>Onaydan önce kontrol listesi</h4><p>Kontrolleri faturayı açarak tamamlayın.</p><ul>${kontrol.maddeler.map((m) => `<li><strong>${esc((m.sorun ? m.sorun_baslik : null) || m.baslik || m.kod)}</strong> · ${m.sorun ? (kontrol.onay?.isaretlenen?.includes(m.kod) ? 'Gözden geçirildi' : 'Kontrol bekliyor') : 'Uygun'}<ul>${(m.detay || []).map((d) => `<li>${esc(d)}</li>`).join('')}</ul></li>`).join('')}</ul></section>`;
+            ${f.kalemler.map((k) => `<tr><td>${esc(k.urun_adi)}</td>
+            <td>${esc(sayi(k.miktar))}</td><td>${mfBelirsiz(f, k) ? '? <span class="badge warn">MF belirsiz</span>' : esc(sayi(k.mf ?? 0))}</td><td>${esc(para(k.maliyet?.birim_maliyet_haric, f.para_birimi))}</td><td>${esc(para(k.maliyet?.birim_maliyet_dahil, f.para_birimi))}</td>
+            <td>${esc(k.gecmis_maliyet?.degisim_yuzde == null ? 'Eşdeğer alış geçmişi yok' : sayi(k.gecmis_maliyet.degisim_yuzde) + '% · ' + tarih(k.gecmis_maliyet.onceki_tarih))}</td></tr>`).join('')}</tbody></table></div>
+            <h4>Onaydan önce kontrol listesi</h4><p>Kontrolleri faturayı açarak tamamlayın.</p><ul>${kontrol.maddeler.map((m) => `<li><span aria-hidden="true">${m.sorun ? '⚠️' : '✅'}</span> <strong>${esc((m.sorun ? m.sorun_baslik : null) || m.baslik || m.kod)}</strong> · ${m.sorun ? (kontrol.onay?.isaretlenen?.includes(m.kod) ? 'Gözden geçirildi' : 'Kontrol bekliyor') : 'Uygun'}<ul>${(m.detay || []).map((d) => `<li>${esc(d)}</li>`).join('')}</ul></li>`).join('')}</ul></section>`;
           ayrinti.querySelector('#ak-sayim').addEventListener('click', () => { location.hash = '#mal-kabul?psf=' + encodeURIComponent(f.id); });
           ayrinti.querySelector('#ak-stok').addEventListener('click', () => { location.hash = '#mal-kabul?psf=' + encodeURIComponent(f.id); });
           await tedarikciGoster(kart, f, istek);
         } catch (err) {
           if (istek !== nesil) return;
           ayrinti.textContent = err.message;
-          sag.textContent = 'Fatura bilgileri alınamadı.';
+          sagDurum('Fatura bilgileri alınamadı.', kart.id);
         }
       }
 
       async function tedarikciGoster(kart, f, istek) {
-        if (!kart.tedarikci_id) { sag.textContent = 'Tedarikçi vergi numarası kayıtla eşleşmiyor. Faturayı açıp tedarikçi bilgisini kontrol edin.'; return; }
+        if (!kart.tedarikci_id) { sagDurum('Tedarikçi vergi numarası kayıtla eşleşmiyor. Faturayı açıp tedarikçi bilgisini kontrol edin.', f.id); return; }
         const id = kart.tedarikci_id;
         sag.innerHTML = `<section class="card"><h3>${esc(f.tedarikci_ad)} · Aktif kampanyalar</h3><div id="ak-kampanyalar"></div><button type="button" class="secondary" data-ekle>Kampanya ekle</button><div id="ak-form-alani"></div></section>
           <section class="card"><h3>Bu faturanın kampanya karşılaştırması</h3><div id="ak-mf"></div></section>
@@ -141,7 +147,7 @@
             const kiyas = await Api.get('/api/tedarikciler/kampanyalar/fatura/' + f.id);
             if (istek !== nesil) return;
             formAlani.replaceChildren();
-            kampanyalar.innerHTML = liste.length ? liste.map((k, i) => `<article class="ak-kampanya"><h4>${esc(k.ad)}</h4><p>${esc(k.kosul)} · ${esc(k.baslangic)} – ${esc(k.bitis)} · ${k.dogrulama === 'sozlesme' ? 'Sözleşmeyle doğrulandı' : 'Doğrulanmadı'}</p>
+            kampanyalar.innerHTML = liste.length ? liste.map((k, i) => `<article class="ak-kampanya"><h4>${esc(k.ad)}</h4><p>${esc(k.kosul)} · ${esc(tarih(k.baslangic))} – ${esc(tarih(k.bitis))} · ${k.dogrulama === 'sozlesme' ? 'Sözleşmeyle doğrulandı' : 'Doğrulanmadı'}</p>
               <div class="ak-eylemler"><button type="button" class="secondary" data-duzenle="${esc(i)}">Düzenle</button><button type="button" class="secondary" data-bitir="${esc(i)}">Sonlandır</button></div></article>`).join('') : '<p>Bugün geçerli aktif kampanya yok.</p>';
             const farklar = kiyas.farklar.filter((x) => x.tur === 'mf');
             mf.innerHTML = `<p>Yalnızca girilmiş kampanya koşulu ve faturanın tarihindeki bilgiler karşılaştırılır.</p>${kiyas.neden ? `<p>${esc(kiyas.neden)}</p>` : ''}
@@ -182,14 +188,14 @@
           if (!ekle) { kartlar.clear(); liste.replaceChildren(); oneriIstekleri.clear(); }
           for (const f of veri.kayitlar) {
             kartlar.set(f.id, f);
-            liste.insertAdjacentHTML('beforeend', `<button type="button" class="secondary ak-fatura" data-fatura="${esc(f.id)}" aria-pressed="false"><strong>${esc(f.tedarikci_ad || 'Tedarikçi bilgisi eksik')}</strong><span>${esc(f.fatura_no || 'Fatura numarası yok')} · ${esc(f.tarih || 'Tarih yok')}</span>${adimlar(f)}</button>`);
+            liste.insertAdjacentHTML('beforeend', `<button type="button" class="secondary ak-fatura" data-fatura="${esc(f.id)}" aria-pressed="false"><strong>${esc(f.tedarikci_ad || 'Tedarikçi bilgisi eksik')}</strong><span>${esc(f.fatura_no || 'Fatura numarası yok')} · ${esc(tarih(f.tarih))}</span>${adimlar(f)}</button>`);
           }
           devam.hidden = !sonraki;
           durum.textContent = kartlar.size ? 'Fatura seçerek ayrıntıları açın.' : 'Bugünün veya stok girişi açık alış faturası yok.';
           if (!ekle) {
             const ilk = kartlar.get(secili?.id) || kartlar.values().next().value;
             if (ilk) await faturaSec(ilk);
-            else { secili = null; ayrinti.replaceChildren(); sag.textContent = 'Bir fatura seçin.'; }
+            else { secili = null; ayrinti.replaceChildren(); sagDurum('Bir fatura seçin.'); }
           }
         } catch (err) { if (istek === listeNesli) durum.textContent = err.message; }
         finally { devam.disabled = false; }

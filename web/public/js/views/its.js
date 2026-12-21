@@ -23,11 +23,12 @@
           bu şubenin güncel sistem stoğuyla karşılaştırılır. Eski liste güncel İTS stoğunu göstermez.</p>
         <p>İTS kullanıcı bilgisi bu yerel karşılaştırmada kullanılmaz. İTS bildirimi gönderilmez ve stok değiştirilmez.</p>
         <p id="its-sabah-kaynak"></p>
+          <p id="its-sabah-liste-uyari" class="badge warn" role="alert" hidden></p>
         <p id="its-sabah-saat-bilgi"></p>
         <form id="its-sabah-form">
           <label><input type="checkbox" id="its-sabah-acik"> Günlük kontrol açık</label>
           <label for="its-sabah-saat">Kontrol saati (sunucunun yerel saati)</label>
-          <input type="time" id="its-sabah-saat" required style="max-width:100%">
+          <input type="time" id="its-sabah-saat" required style="width:12rem;max-width:100%">
           <p>Varsayılan saat 07:30. Bilgisayar kapalıysa açılışta kaçırılan son kontrol bir kez yapılır.
             Her şubede günde en fazla bir kontrol yapılır; başarısız kontrol aynı gün yinelenmez.</p>
           <button type="submit" id="its-sabah-kaydet">Ayarı kaydet</button>
@@ -35,8 +36,8 @@
         <p id="its-sabah-mesaj" role="status" aria-live="polite"></p>
         <p><a href="#its?sekme=esitleme">Stok eşitlemeye git ve listeyi kaydet</a></p>
         <button type="button" class="secondary" id="its-sabah-yenile">Geçmişi yenile</button>
-        <label for="its-sabah-gecmis">Kontrol geçmişi (son 60 kontrol)</label>
-        <select id="its-sabah-gecmis" data-sayfa-gecisi style="max-width:100%"></select>
+        <div id="its-sabah-gecmis-alani" hidden><label for="its-sabah-gecmis">Kontrol geçmişi (son 60 kontrol)</label>
+        <select id="its-sabah-gecmis" data-sayfa-gecisi style="width:auto;max-width:100%"></select></div>
         <div id="its-sabah-sonuc" aria-live="polite"></div>
       </section>`;
     const root = hedef.querySelector('#its-sabah');
@@ -74,6 +75,7 @@
             </li>`).join('')}</ul>`;
         };
         sonuc.innerHTML = `<h4>${esc(k.gun)} kontrolü</h4>
+            ${k.liste_uyarisi ? `<p class="badge warn" role="alert">${esc(k.liste_uyarisi)}</p>` : ''}
           <p>Liste kayıt zamanı: ${esc(k.liste_tarihi)}. Yaş, farkın ilk görüldüğü kontrol gününden hesaplanır.
             Olası nedenler yerel kayıt ipuçlarıdır; kesin neden değildir.</p>
           <dl><dt>Karşılaştırılan ürün</dt><dd>${esc(k.toplam)}</dd>
@@ -107,8 +109,11 @@
       bul('#its-sabah-saat').value = v.ayar.saat;
       bul('#its-sabah-saat').defaultValue = v.ayar.saat;
       bul('#its-sabah-kaynak').textContent = v.ayar.liste_tarihi ? 'Son liste kayıt zamanı: ' + v.ayar.liste_tarihi : 'Kaydedilmiş İTS listesi yok. Kontrol için önce liste kaydedin.';
+        bul('#its-sabah-liste-uyari').hidden = !v.ayar.liste_uyarisi;
+        bul('#its-sabah-liste-uyari').textContent = v.ayar.liste_uyarisi;
       bul('#its-sabah-saat-bilgi').textContent = 'Sunucunun yerel saati: ' + v.sunucu_saati;
       const sec = bul('#its-sabah-gecmis');
+        bul('#its-sabah-gecmis-alani').hidden = !v.kosular.length;
       sec.innerHTML = v.kosular.map((k) => `<option value="${esc(k.id)}">${esc(k.gun)} · ${esc(durumAdi[k.durum] || k.durum)}</option>`).join('');
       secili = v.kosular.some((k) => String(k.id) === String(secili || kosuId)) ? String(secili || kosuId) : String(v.kosular[0]?.id || '');
       sec.value = secili;

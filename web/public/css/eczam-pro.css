@@ -2833,7 +2833,7 @@ main textarea:focus {
   min-height: 40px;
 }
 
-.pos-indirim-cipler button { padding: 0 6px; font-size: 12px; }
+.pos-indirim-cipler button { padding: 0 6px; font-size: 12px; min-width: 44px; min-height: 44px; }
 .odeme-sonuc { display: flex; flex-direction: column; gap: 6px; }
 .odeme-sonuc .net-toplam-kutu { padding: 8px 12px; }
 .odeme-panel > .satis-kart-baslik { padding: 6px 12px; flex-shrink: 0; }

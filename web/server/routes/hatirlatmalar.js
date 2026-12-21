@@ -32,7 +32,7 @@ router.get('/ilac-bitis', async (req, res) => {
 
 router.get('/takvim', requireRole('admin', 'eczaci', 'kasiyer'), async (req, res) => {
   res.set('Cache-Control', 'no-store');
-  res.json(await agirIs.calistir('kronikTakvim', { subeId: req.user.sube_id, bugun: yerelGun() }));
+  res.json(await agirIs.calistir('kronikTakvim', { subeId: req.user.sube_id, bugun: yerelGun(), kapsam: req.query.kapsam === 'tumu' ? 'tumu' : 'duzenli' }));
 });
 
 router.post('/takvim/takip', requireRole('admin', 'eczaci'), (req, res) => {

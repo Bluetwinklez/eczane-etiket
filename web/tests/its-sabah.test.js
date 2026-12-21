@@ -47,6 +47,27 @@ test('varsayılan kapalı ve 07:30; yalnız yönetici değiştirir, bütün yoll
   assert.equal((await admin.put('/api/its/sabah/ayar', { acik: true, saat: '07:30' })).status, 200);
 });
 
+test('bir günden eski listenin yaşı sayfaya ve bildirimlere şubeye göre taşınır', async () => {
+  const simdi = Date.parse('2026-12-21T12:00:00Z');
+  assert.equal(sabah.listeBilgisi(null, simdi).liste_uyarisi, '');
+  assert.equal(sabah.listeBilgisi('2026-12-20T12:00:00Z', simdi).liste_uyarisi, '');
+  assert.match(sabah.listeBilgisi('2026-12-20T11:59:59Z', simdi).liste_uyarisi, /1 gün/);
+  assert.equal(sabah.listeBilgisi('2026-12-18T12:00:00Z', simdi).liste_yasi_gun, 3);
+  const eski = new Date(Date.now() - 3 * 86400000);
+  sabah.listeKaydet(subeId, liste(stok() + 1), eski);
+  sabah.ayarKaydet(subeId, { acik: true, saat: '00:00' }, eski);
+  const id = await sabah.subeKontrol(subeId);
+  const ayar = (await admin.get('/api/its/sabah')).data.ayar;
+  assert.equal(ayar.liste_yasi_gun, 3);
+  assert.match(ayar.liste_uyarisi, /3 gün/);
+  assert.match((await admin.get('/api/its/sabah/' + id)).data.kosu.liste_uyarisi, /3 gün/);
+  const { bildirimOgeleri } = require('../server/routes/bildirimMerkezi');
+  const bildirimler = bildirimOgeleri({ rol: 'admin', sube_id: subeId }).ogeler;
+  assert.match(bildirimler.find((b) => b.kod === `its_sabah_${id}`).aciklama, /3 gün/);
+  assert.match(bildirimler.find((b) => b.kod === 'its_sabah_eski_liste').aciklama, /3 gün/);
+  assert.ok(!bildirimOgeleri({ rol: 'admin', sube_id: digerSube }).ogeler.some((b) => b.kod === 'its_sabah_eski_liste'));
+});
+
 test('saat ve liste denetlenir; geçersiz satır sessizce sonuç üretmez', async () => {
   for (const saat of ['24:00', '7:30', '12:60', '', null]) {
     assert.equal((await admin.put('/api/its/sabah/ayar', { acik: true, saat })).status, 400);

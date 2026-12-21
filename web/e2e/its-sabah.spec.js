@@ -18,6 +18,7 @@ test('sabah kontrolü: yönetici ayarı, gerçek işçi sonucu, 390 px, klavye v
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(eczam.base + '/#its?sekme=sabah');
   await expect(page.locator('#its-sabah-sonuc')).toContainText('Henüz kontrol yapılmadı');
+  await expect(page.locator('#its-sabah-gecmis')).toBeHidden();
   await expect(page.locator('#its-sabah-acik')).not.toBeChecked();
   await expect(page.locator('#its-sabah-saat')).toHaveValue('07:30');
   await expect(page.locator('#its-sabah')).toContainText('Canlı İTS sorgusu yapılmaz');
@@ -44,6 +45,10 @@ test('sabah kontrolü: yönetici ayarı, gerçek işçi sonucu, 390 px, klavye v
   await expect(page.locator('#its-sabah-sonuc')).toContainText('Fark: -2');
   await expect(page.locator('#its-sabah-sonuc')).toContainText('Neden bulunamadı');
   await expect(page.locator('#its-sabah-sonuc li a')).toHaveAttribute('href', '#its?sekme=esitleme');
+  await page.setViewportSize({ width: 1366, height: 900 });
+  expect((await page.locator('#its-sabah-gecmis').boundingBox()).width).toBeLessThan(600);
+  expect((await page.locator('#its-sabah-saat').boundingBox()).width).toBeLessThan(300);
+  await page.setViewportSize({ width: 390, height: 844 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   for (const tema of ['light', 'dark']) {
     await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, tema);
@@ -55,4 +60,24 @@ test('sabah kontrolü: yönetici ayarı, gerçek işçi sonucu, 390 px, klavye v
   expect(bildirim.ogeler.filter((o) => o.kod === `its_sabah_${id}`)).toHaveLength(1);
   expect(eczam.veritabani.prepare('SELECT stok FROM ilac_stok WHERE sube_id = ? AND ilac_id = ?').get(sube, urun).stok).toBe(7);
   expect(hatalar).toEqual([]);
+});
+
+test('eski liste uyarısı, boş geçmiş ve masaüstünde dar alanlar', async ({ page, eczam }) => {
+  await girisYap(page.request, eczam);
+  const me = await (await page.request.get(eczam.base + '/api/auth/me')).json();
+  await dbContext.run(eczam.veritabani, () => sabah.listeKaydet(me.user.sube_id, new Map(), new Date(Date.now() - 3 * 86400000)));
+  await page.setViewportSize({ width: 1366, height: 900 });
+  await page.goto(eczam.base + '/#its?sekme=sabah');
+  await expect(page.locator('#its-sabah-liste-uyari')).toContainText('3 gün');
+  await expect(page.locator('#its-sabah-gecmis')).toBeHidden();
+  expect((await page.locator('#its-sabah-saat').boundingBox()).width).toBeLessThan(300);
+  const bildirim = await (await page.request.get(eczam.base + '/api/bildirim-merkezi?taze=1')).json();
+  expect(bildirim.ogeler.find((b) => b.kod === 'its_sabah_eski_liste').aciklama).toContain('3 gün');
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  for (const tema of ['light', 'dark']) {
+    await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, tema);
+    const { violations } = await new AxeBuilder({ page }).include('#its-sabah').withTags(['wcag2a', 'wcag2aa', 'wcag21aa']).analyze();
+    expect(violations.map((v) => ({ id: v.id, nodes: v.nodes.map((n) => n.target) }))).toEqual([]);
+  }
 });

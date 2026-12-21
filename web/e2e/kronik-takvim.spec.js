@@ -3,6 +3,28 @@ const { test, expect, girisYap } = require('./yardimcilar');
 const AxeBuilder = require('@axe-core/playwright').default;
 const { yerelGun } = require('../server/zaman');
 
+test('tek alış varsayılan takvimden ayrılır, kapsam değişince liste ve özet birlikte yenilenir', async ({ page, eczam }) => {
+  const vt = eczam.veritabani;
+  const musteri = vt.prepare("INSERT INTO musteriler(ad_soyad) VALUES ('Sentetik Tek Alış')").run().lastInsertRowid;
+  const ilac = vt.prepare("INSERT INTO ilaclar(ad,kutu_gun) VALUES ('Sentetik Tek Kutu',30)").run().lastInsertRowid;
+  const satis = vt.prepare('INSERT INTO satislar(musteri_id,sube_id,tarih) VALUES (?,1,?)').run(musteri, yerelGun(-29) + ' 10:00:00').lastInsertRowid;
+  vt.prepare("INSERT INTO satis_kalemleri(satis_id,ilac_id,ilac_adi,adet,birim_fiyat,ara_toplam) VALUES (?,?,'Sentetik Tek Kutu',1,0,0)").run(satis, ilac);
+  await girisYap(page.request, eczam);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(eczam.base + '/#hatirlatmalar');
+  await expect(page.locator('#hat-kapsam-bilgi')).toContainText('Düzenli hastalar');
+  await expect(page.locator('#hat-tbody')).not.toContainText('Sentetik Tek Kutu');
+  const hastaKpi = page.locator('#hat-ozet .stat-tile').first().locator('.value');
+  await expect(hastaKpi).toHaveText('0');
+  await page.locator('#hat-kapsam').selectOption('tumu');
+  await expect(page.locator('#hat-tbody')).toContainText('Sentetik Tek Kutu');
+  await expect(hastaKpi).toHaveText('1');
+  await expect(page.locator('#hat-kapsam-bilgi')).toContainText('Bütün tahminler');
+  await page.locator('#hat-kapsam').selectOption('duzenli');
+  await expect(page.locator('#hat-tbody')).not.toContainText('Sentetik Tek Kutu');
+  await expect(hastaKpi).toHaveText('0');
+});
+
 test('Kronik takvim: 390 px, klavye, iki tema, izin, doz, sipariş, erteleme ve bırakma', async ({ page, eczam }) => {
   const vt = eczam.veritabani;
   const sube = vt.prepare("SELECT sube_id FROM kullanicilar WHERE kullanici_adi = 'admin'").get().sube_id;
@@ -34,6 +56,9 @@ test('Kronik takvim: 390 px, klavye, iki tema, izin, doz, sipariş, erteleme ve 
   await expect(satir).toContainText('İleti izni yok');
   expect(vt.prepare('SELECT COUNT(*) AS n FROM ilac_hatirlatmalari WHERE musteri_id = ?').get(musteri).n).toBe(0);
   await expect(page.locator('#hat-hafta button')).toHaveCount(7);
+  await expect(page.locator('#hat-kapsam')).toHaveValue('duzenli');
+  await expect(page.locator('#hat-kapsam-bilgi')).toContainText('Düzenli hastalar');
+  await expect(page.locator('#hat-hafta button').first()).toHaveText(/^(Pzt|Sal|Çar|Per|Cum|Cmt|Paz) \d{1,2} ·/);
   const gunDugmesi = page.locator('#hat-hafta button').nth(3);
   await expect(gunDugmesi).toContainText('Stokta yok: 1');
   await gunDugmesi.focus();
@@ -50,6 +75,12 @@ test('Kronik takvim: 390 px, klavye, iki tema, izin, doz, sipariş, erteleme ve 
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   }
 
+  await satir.locator('summary').focus();
+  await page.keyboard.press('Enter');
+  await expect(satir.getByRole('button', { name: 'Doz bilgisi', exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(satir.locator('summary')).toBeFocused();
+  await page.keyboard.press('Enter');
   await satir.getByRole('button', { name: 'Doz bilgisi', exact: true }).focus();
   await page.keyboard.press('Enter');
   const modal = page.getByRole('dialog');
@@ -84,12 +115,14 @@ test('Kronik takvim: 390 px, klavye, iki tema, izin, doz, sipariş, erteleme ve 
   await expect(modal).toHaveCount(0);
   expect(vt.prepare('SELECT COUNT(*) AS n FROM siparis_kalemleri k JOIN siparisler s ON s.id = k.siparis_id WHERE s.sube_id = ? AND k.ilac_id = ?').get(sube, ilac).n).toBe(1);
   await page.goto(eczam.base + '/#hatirlatmalar');
+  await satir.locator('summary').click();
   await satir.getByRole('button', { name: 'Ertele', exact: true }).click();
   await modal.getByLabel('Kaç gün ertelensin?').fill('2');
   await modal.getByRole('button', { name: 'Onayla', exact: true }).click();
   await expect(satir).toHaveCount(0);
   vt.prepare('UPDATE ilac_takipleri SET erteleme_tarihi = ? WHERE sube_id = ? AND musteri_id = ? AND ilac_id = ?').run(yerelGun(), sube, musteri, ilac);
   await page.reload();
+  await satir.locator('summary').click();
   await satir.getByRole('button', { name: 'Takibi bırak', exact: true }).click();
   await modal.getByRole('button', { name: 'Onayla', exact: true }).click();
   await expect(satir).toHaveCount(0);

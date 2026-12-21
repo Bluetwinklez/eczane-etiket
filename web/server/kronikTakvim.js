@@ -85,15 +85,18 @@ function ozetle(liste, bugun, hatirlatilanlar = []) {
   };
 }
 
-function takvim(baglanti, { subeId, bugun = yerelGun() }) {
-  const liste = require('./adayListeleri').bitisTahminleri(baglanti, subeId, { takvim: true, bugun });
-  const hatirlatilanlar = baglanti.prepare(`SELECT DISTINCT musteri_id FROM ilac_hatirlatmalari WHERE sube_id = ? AND ${sqlYerelGun('tarih')} = ?`).all(subeId, bugun);
+function takvim(baglanti, { subeId, bugun = yerelGun(), kapsam = 'duzenli' }) {
+  const tahminler = require('./adayListeleri').bitisTahminleri(baglanti, subeId, { takvim: true, bugun });
+  const liste = kapsam === 'tumu' ? tahminler : tahminler.filter((r) => r.alim_sayisi >= 2 || (r.gunluk_birim > 0 && r.kutu_birim > 0));
+  const takipler = new Set(liste.map((r) => `${r.musteri_id}:${r.ilac_id}`));
+  const hatirlatilanlar = baglanti.prepare(`SELECT musteri_id, ilac_id FROM ilac_hatirlatmalari WHERE sube_id = ? AND ${sqlYerelGun('tarih')} = ?`).all(subeId, bugun)
+    .filter((r) => takipler.has(`${r.musteri_id}:${r.ilac_id}`));
   const gunler = Array.from({ length: 7 }, (_, i) => {
     const tarih = gunEkle(bugun, i);
     const satirlar = liste.filter((r) => r.bitis_tarihi === tarih);
     return { tarih, ilac: satirlar.length, stoksuz: satirlar.filter((r) => r.stok <= 0).length };
   });
-  return { bugun, ozet: ozetle(liste, bugun, hatirlatilanlar), gunler, liste: liste.map((r) => ({ ...r, gelmedi: r.kalan_gun < -7 })) };
+  return { bugun, kapsam: kapsam === 'tumu' ? 'tumu' : 'duzenli', ozet: ozetle(liste, bugun, hatirlatilanlar), gunler, liste: liste.map((r) => ({ ...r, gelmedi: r.kalan_gun < -7 })) };
 }
 
 module.exports = { tahminler, takvim, sureHesapla, ozetle, gunEkle };

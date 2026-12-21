@@ -75,6 +75,14 @@ test('sunucunun bildirim merkezi metinleri çevrilir', () => {
   assert.deepEqual(eksik, [], 'Çevirisi eksik bildirim metinleri');
 });
 
+test('sabah İTS bildirimi eski listenin yaşını da çevirir', () => {
+  const { t } = yukle('en').EczamDil;
+  const uyari = 'Kaydedilmiş İTS listesi 3 gün önce kaydedildi. Güncel karşılaştırma için listeyi yenileyin.';
+  assert.equal(t(uyari), 'The saved ITS list was saved 3 days ago. Refresh the list for an up-to-date comparison.');
+  assert.equal(t('2026-12-21: 2 yeni fark. Kaydedilmiş listeyle yerel karşılaştırma; canlı İTS sorgusu değildir. ' + uyari),
+    '2026-12-21: 2 new differences. Local comparison with the saved list; this is not a live ITS query. The saved ITS list was saved 3 days ago. Refresh the list for an up-to-date comparison.');
+});
+
 test('sözlük tutarlı: boş değer yok, anahtar ile değer farklı (özel adlar hariç)', () => {
   const d = yukle('en').EczamDil;
   const aynilar = new Set(['Türkçe', 'English']);

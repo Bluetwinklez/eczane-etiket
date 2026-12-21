@@ -8,11 +8,13 @@
       let veri;
       container.innerHTML = `
         <p>Tarihler tahminidir. Hatırlatma yalnız sizin onayınızla hazırlanır; otomatik gönderilmez.</p>
-        <div id="hat-ozet" class="stat-row" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr))" aria-label="Takvim özeti"></div>
+        <p id="hat-kapsam-bilgi" class="form-ipucu"></p>
+        <div id="hat-ozet" role="group" class="stat-row" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr))" aria-label="Takvim özeti"></div>
         <div role="region" aria-label="Yedi günlük ilaç takvimi" tabindex="0" style="overflow-x:auto;margin-bottom:16px">
           <div id="hat-hafta" style="display:grid;grid-template-columns:repeat(7,minmax(100px,1fr));gap:8px"></div>
         </div>
         <div class="toolbar" style="flex-wrap:wrap">
+          <label for="hat-kapsam">Hasta kapsamı</label><select id="hat-kapsam" data-sayfa-gecisi style="width:auto;max-width:100%"><option value="duzenli">Düzenli hastalar</option><option value="tumu">Bütün tahminler</option></select>
           <label for="hat-tarih">Bitiş günü</label><input id="hat-tarih" type="date" style="width:auto;max-width:100%">
           <button id="hat-tumu" class="secondary">Tüm günler</button>
           <label for="hat-durum">Durum</label><select id="hat-durum" style="width:auto;max-width:100%"><option value="">Tümü</option><option value="gelmedi">Gelmedi</option><option value="stoksuz">Stokta olmayan</option></select>
@@ -29,6 +31,8 @@
       const bul = (s) => container.querySelector(s);
       const tarih = bul('#hat-tarih');
       const durum = bul('#hat-durum');
+      const kapsam = bul('#hat-kapsam');
+      let istek = 0;
 
       function satirlariCiz() {
         const liste = veri.liste.filter((r) => (!tarih.value || r.bitis_tarihi === tarih.value) &&
@@ -46,8 +50,12 @@
             tr.appendChild(td);
           }
           const islemler = document.createElement('td');
+          islemler.className = 'hat-islemler';
+          const anaEylemler = document.createElement('div');
+          anaEylemler.className = 'hat-eylemler';
+          islemler.appendChild(anaEylemler);
           const engel = !r.ileti_izni ? 'İleti izni yok' : !EczamWA.numara(r.telefon) ? 'Geçerli telefon yok' : r.hatirlatildi ? 'Bu dönem hatırlatıldı' : '';
-          function dugme(etiket, fn, neden = '') {
+          function dugme(etiket, fn, neden = '', hedef = anaEylemler) {
             const btn = document.createElement('button');
             btn.type = 'button';
             btn.className = 'secondary';
@@ -55,12 +63,12 @@
             btn.disabled = Boolean(neden);
             if (neden) btn.title = neden;
             btn.addEventListener('click', () => Promise.resolve().then(fn).catch(() => UI.toast('İşlem tamamlanamadı. Yenileyip tekrar deneyin.', 'error')));
-            islemler.append(btn, document.createTextNode(' '));
+            hedef.appendChild(btn);
           }
           dugme('WhatsApp', () => hatirlat(r, 'whatsapp'), engel);
           dugme('SMS', () => hatirlat(r, 'sms'), engel);
           if (engel) {
-            const neden = document.createElement('span');
+            const neden = document.createElement('p');
             neden.className = 'form-ipucu';
             neden.textContent = engel;
             islemler.appendChild(neden);
@@ -70,9 +78,21 @@
               sessionStorage.setItem('eczam:kronik-siparis', JSON.stringify({ id: r.ilac_id, ad: r.ilac_adi, stok: r.stok }));
               location.hash = '#siparisler';
             });
-            dugme('Ertele', () => takipPenceresi(r, 'ertele'));
-            dugme('Takibi bırak', () => takipPenceresi(r, 'birak'));
-            dugme('Doz bilgisi', () => takipPenceresi(r, 'doz'));
+            const menu = document.createElement('details');
+            menu.className = 'satir-menu';
+            menu.dataset.kaydirirkenKonumla = '';
+            const baslik = document.createElement('summary');
+            baslik.className = 'dugme secondary';
+            baslik.textContent = 'Diğer ▾';
+            baslik.setAttribute('aria-label', r.ad_soyad + ': diğer işlemler');
+            const digerEylemler = document.createElement('div');
+            digerEylemler.className = 'satir-menu-liste';
+            menu.append(baslik, digerEylemler);
+            anaEylemler.appendChild(menu);
+            const ac = (islem) => { menu.open = false; takipPenceresi(r, islem); };
+            dugme('Ertele', () => ac('ertele'), '', digerEylemler);
+            dugme('Takibi bırak', () => ac('birak'), '', digerEylemler);
+            dugme('Doz bilgisi', () => ac('doz'), '', digerEylemler);
           }
           tr.appendChild(islemler);
           tbody.appendChild(tr);
@@ -82,8 +102,14 @@
       }
 
       async function yenile() {
+        const no = ++istek;
         bul('#hat-sonuc').textContent = 'Takvim yükleniyor…';
-        veri = await Api.get(adres + 'takvim');
+        const yanit = await Api.get(adres + 'takvim?' + new URLSearchParams({ kapsam: kapsam.value }));
+        if (no !== istek) return;
+        veri = yanit;
+        bul('#hat-kapsam-bilgi').textContent = veri.kapsam === 'duzenli'
+          ? 'Özet ve takvim: Düzenli hastalar. Aynı ilaç için en az 2 ayrı alış günü veya kaydedilmiş doz bilgisi gerekir.'
+          : 'Özet ve takvim: Bütün tahminler. Tek alışa dayanan tahminler de dahildir.';
         const o = veri.ozet;
         bul('#hat-ozet').innerHTML = [
           ['Bu hafta bitecek hasta', o.bu_hafta_hasta], ['Bu hafta bitecek ilaç', o.bu_hafta_ilac],
@@ -94,7 +120,10 @@
           const btn = document.createElement('button');
           btn.className = 'secondary';
           btn.dataset.tarih = gun.tarih;
-          btn.textContent = `${UI.tarih(gun.tarih)} · ${gun.ilac} ilaç${gun.stoksuz ? ' · Stokta yok: ' + gun.stoksuz : ''}`;
+          const gunAdi = new Date(gun.tarih + 'T12:00:00Z').toLocaleDateString('tr-TR', { weekday: 'short', day: 'numeric', timeZone: 'UTC' }).replace('.', '');
+          const [gunNo, haftaGunu] = gunAdi.split(' ');
+          btn.textContent = `${haftaGunu} ${gunNo} · ${gun.ilac} ilaç${gun.stoksuz ? ' · Stokta yok: ' + gun.stoksuz : ''}`;
+          btn.setAttribute('aria-label', UI.tarih(gun.tarih) + ': ' + gun.ilac + ' ilaç');
           btn.addEventListener('click', () => { tarih.value = gun.tarih; satirlariCiz(); });
           bul('#hat-hafta').appendChild(btn);
         }
@@ -149,6 +178,7 @@
 
       tarih.addEventListener('change', satirlariCiz);
       durum.addEventListener('change', satirlariCiz);
+      kapsam.addEventListener('change', () => yenile().catch(() => UI.toast('Takvim yüklenemedi.', 'error')));
       bul('#hat-tumu').addEventListener('click', () => { tarih.value = ''; satirlariCiz(); });
       bul('#hat-yenile').addEventListener('click', () => yenile().catch(() => UI.toast('Takvim yüklenemedi.', 'error')));
       await yenile();

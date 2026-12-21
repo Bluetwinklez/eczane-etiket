@@ -25,6 +25,26 @@ test('yedek tüm veri tablolarını kapsar (oturum, ayar, işlem kaydı ve yenid
   assert.deepEqual(eksik, []);
 });
 
+test('İTS sabah ayarı, koşusu ve farkı yedekten ilişkileriyle geri yüklenir', () => {
+  const { yedekVerisi, geriYukle } = require('../server/yedek');
+  const sube = db.prepare("SELECT sube_id FROM kullanicilar WHERE kullanici_adi = 'admin'").get().sube_id;
+  db.prepare('INSERT INTO its_sabah_ayar (sube_id, acik, saat, liste, liste_tarihi) VALUES (?, 1, ?, ?, ?)')
+    .run(sube, '08:15', '[["9900000000001",2]]', '2026-12-01T07:00:00.000Z');
+  const id = Number(db.prepare(`INSERT INTO its_sabah_kosular (sube_id, gun, baslama, durum, yeni, toplam)
+    VALUES (?, '2026-12-01', '2026-12-01T08:15:00.000Z', 'tamam', 1, 1)`).run(sube).lastInsertRowid);
+  db.prepare(`INSERT INTO its_sabah_farklar (kosu_id, sube_id, gtin, ilac_adi, kontrollu, its_adet, sistem_adet, fark, durum, ilk_gun, yas, neden, link)
+    VALUES (?, ?, '9900000000001', 'Sentetik yedek ürünü', 0, 2, 1, 1, 'yeni', '2026-12-01', 0, 'Neden bulunamadı', '#its?sekme=esitleme')`).run(id, sube);
+  const yedek = yedekVerisi();
+  db.prepare('DELETE FROM its_sabah_farklar WHERE sube_id = ?').run(sube);
+  db.prepare('DELETE FROM its_sabah_kosular WHERE sube_id = ?').run(sube);
+  db.prepare('DELETE FROM its_sabah_ayar WHERE sube_id = ?').run(sube);
+  geriYukle(yedek.tablolar, yedek.ayarlar);
+  for (const tablo of ['its_sabah_ayar', 'its_sabah_kosular', 'its_sabah_farklar']) {
+    assert.deepEqual(db.prepare(`SELECT * FROM ${tablo} WHERE sube_id = ?`).all(sube), yedek.tablolar[tablo].filter((r) => r.sube_id === sube));
+  }
+  assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), []);
+});
+
 test('soğuk zincir: aralık dışı ölçüm işaretlenir ve bildirim merkezine düşer', async () => {
   assert.equal((await kasiyer.post('/api/kalite/sicaklik', { sicaklik: 'abc' })).status, 400);
   assert.equal((await kasiyer.post('/api/kalite/sicaklik', { sicaklik: '' })).status, 400);

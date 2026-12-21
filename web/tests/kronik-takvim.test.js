@@ -44,6 +44,28 @@ test('doz, kutu günü ve üç alımlı aralık sırası; eksik veriden süre uy
   assert.deepEqual(sureHesapla({ adet: 1, alim_sayisi: 3, ilk_alim: '2026-01-01', son_alim: '2026-03-02' }), { gun: 30, yontem: 'alış aralığından tahmin' });
 });
 
+test('varsayılan düzenli kapsam tek alış gününü dışlar; iki gün veya kayıtlı doz yeterlidir ve özet aynı kapsamı izler', async () => {
+  const f = fikstur(30);
+  alis(f, yerelGun(-29));
+  const oku = async (q = '') => (await admin.get('/api/hatirlatmalar/takvim' + q)).data;
+  let duzenli = await oku();
+  const tumu = await oku('?kapsam=tumu');
+  assert.equal(duzenli.kapsam, 'duzenli');
+  assert.ok(!duzenli.liste.some((r) => r.musteri_id === f.musteri_id));
+  assert.equal(tumu.liste.find((r) => r.musteri_id === f.musteri_id).alim_sayisi, 1);
+  assert.equal(tumu.ozet.bu_hafta_hasta, duzenli.ozet.bu_hafta_hasta + 1);
+  assert.equal(tumu.gunler[1].ilac, duzenli.gunler[1].ilac + 1);
+  alis(f, yerelGun(-29));
+  assert.ok(!(await oku()).liste.some((r) => r.musteri_id === f.musteri_id), 'aynı gün iki alış düzenli sayılmaz');
+  assert.equal((await takip(f, { islem: 'doz', gunluk_birim: 2, kutu_birim: 30 })).status, 200);
+  duzenli = await oku();
+  assert.ok(duzenli.liste.some((r) => r.musteri_id === f.musteri_id && r.tahmin_yontemi === 'doz'));
+  const ikiGun = fikstur(30); alis(ikiGun, yerelGun(-59)); alis(ikiGun, yerelGun(-29));
+  duzenli = await oku();
+  assert.ok(duzenli.liste.some((r) => r.musteri_id === ikiGun.musteri_id && r.alim_sayisi === 2));
+  assert.ok(duzenli.gunler[1].ilac > 0);
+});
+
 test('en az üç ayrı net alım gününün aritmetik ortalaması kullanılır; aynı gün tek alımdır', () => {
   const f = fikstur();
   alis(f, '2026-01-01'); alis(f, '2026-01-21');
@@ -74,6 +96,7 @@ test('tam iade ve iptal karşılığı iadeler aralıktan çıkar; kısmi iade n
 
 test('gelmedi sınırı 7 günden fazladır ve yeni alış son tahmini yeniler', async () => {
   const f = fikstur(10);
+  alis(f, yerelGun(-48));
   alis(f, yerelGun(-18));
   let data = (await admin.get('/api/hatirlatmalar/takvim')).data;
   assert.equal(data.liste.find((r) => r.musteri_id === f.musteri_id).gelmedi, true);
@@ -175,7 +198,7 @@ test('hasta adı işlem günlüğüne yazılmaz; takip yedeğe ve KVKK kopyasın
 });
 
 test('işçi dosya veritabanında aynı sonucu üretir; API okumayı işçiye gönderir, günler stok eksikliğini taşır', async (t) => {
-  const f = fikstur(30); alis(f, yerelGun(-29));
+  const f = fikstur(30); alis(f, yerelGun(-59)); alis(f, yerelGun(-29));
   const orijinal = agirIs.calistir;
   const cagrilar = [];
   t.mock.method(agirIs, 'calistir', (...a) => { cagrilar.push(a); return orijinal(...a); });
