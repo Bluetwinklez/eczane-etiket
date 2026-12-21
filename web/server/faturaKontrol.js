@@ -247,6 +247,17 @@ function kontrolListesi(fatura, kalemler) {
     }
   }
 
+  // 6b) XML notundaki mal fazlası belirsiz mi? MF girilince madde kalkar; MF yoksa eczacı işaretleyerek onaylar.
+  {
+    const detay = mfBelirsizUyarilari(fatura.uyarilar, kalemler);
+    if (detay.length) {
+      maddeler.push({
+        kod: 'mf', grup: 'stok', seviye: 'uyari', kurallar: detay.map((d) => kural('MF_BELIRSIZ', 'uyari', d)),
+        baslik: 'Mal fazlası (MF) belli', sorun_baslik: 'Mal fazlası (MF) belirsiz satır var', sorun: true, detay: kisalt(detay)
+      });
+    }
+  }
+
   // 7) Kayitli tedarikci kampanyasina uyum (yalnizca faturanin tarihinde gecerli kampanya varsa eklenir)
   {
     const madde = kampanyaKontrolMaddesi(fatura, kalemler);
@@ -271,6 +282,18 @@ function kontrolListesi(fatura, kalemler) {
   }
 
   return maddeler;
+}
+
+// Kayıtlı "MF belirsiz" uyarılarından, MF'si hâlâ girilmemiş satırlara ait olanlar (ürün adıyla eşlenir; satır sırası değişebilir).
+function mfBelirsizUyarilari(uyarilar, kalemler) {
+  let liste = uyarilar;
+  if (typeof liste === 'string') { try { liste = JSON.parse(liste); } catch { liste = []; } }
+  if (!Array.isArray(liste)) return [];
+  const bekleyen = new Set(kalemler.filter((k) => !(Number(k.mf) > 0)).map((k) => String(k.urun_adi || '').trim()));
+  return liste.filter((u) => {
+    const ad = /^\d+\. satır \((.*)\): MF belirsiz/s.exec(String(u))?.[1];
+    return ad !== undefined && bekleyen.has(ad.trim());
+  });
 }
 
 // Onay isteginde: sorunlu her madde isaretlenmis olmali. Eksik olanlarin kodlarini dondurur.
@@ -314,4 +337,4 @@ function birlesikKurallar(maddeler, { olasiAdaylar = [], kalemler = [], teslimle
   return liste.sort((a, b) => SEVIYE_SIRASI[a.seviye] - SEVIYE_SIRASI[b.seviye]);
 }
 
-module.exports = { kontrolListesi, isaretsizSorunlar, birlesikKurallar, adaGoreOneri, GECERLI_KDV, KRITIK_FIYAT_ESIGI };
+module.exports = { mfBelirsizUyarilari, kontrolListesi, isaretsizSorunlar, birlesikKurallar, adaGoreOneri, GECERLI_KDV, KRITIK_FIYAT_ESIGI };
