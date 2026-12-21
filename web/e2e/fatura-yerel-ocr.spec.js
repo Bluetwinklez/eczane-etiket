@@ -89,9 +89,9 @@ test('gerçek yerel OCR: EXIF yönü uygulanır (telefon fotoğrafı yan çekilm
   expect(okuma.konumlar[0].genislik).toBeGreaterThan(okuma.konumlar[0].yukseklik);
 });
 
-test('PP-OCRv5 modeli yüklenemezse yerel OCR Tesseract ile okur', async ({ page, eczam }) => {
+test('PP-OCRv5 modeli yüklenemezse yerel OCR Tesseract ile okur', async ({ page, context, eczam }) => {
   await girisYap(page.request, eczam);
-  await page.route('**/ocr/paddle/det.onnx', (r) => r.abort());
+  await context.route('**/ocr/paddle/det.onnx', (r) => r.abort());
   await page.goto(eczam.base + '/mobil/#/fatura-tara');
   const okuma = await page.evaluate(async () => {
     const tuval = document.createElement('canvas');

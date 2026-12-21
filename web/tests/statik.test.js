@@ -123,7 +123,10 @@ test('mobil önbellek metni sıkıştırır ve çevrimdışı okumada aynı içe
   const onbellek = { put: async (adres, yanit) => kayitlar.set(adres, yanit) };
   const { onbellegeYaz, onbellektenOku } = runInNewContext(sw + '\n({ onbellegeYaz, onbellektenOku });', {
     self: { addEventListener() {} },
-    caches: { match: async (adres) => kayitlar.get(adres)?.clone() },
+    caches: { open: async (ad) => {
+      assert.match(ad, /^eczanem-mobil-/);
+      return { match: async (adres) => kayitlar.get(adres)?.clone() };
+    } },
     Headers, Response, CompressionStream, DecompressionStream
   });
   const adres = '/mobil/deneme.js';
