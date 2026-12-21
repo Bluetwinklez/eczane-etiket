@@ -184,7 +184,7 @@ test('kasada nakit ödemede alınan tutardan para üstü hesaplanır', async ({ 
   await expect(page.locator('#pos-para-ustu')).toContainText(`Para üstü: ${ustu}`);
   await page.locator('#pos-nakit-alinan').fill('1');
   await expect(page.locator('#pos-para-ustu')).toContainText('Eksik');
-  await page.locator('#pos-odeme').selectOption('kredi_karti');
+  await page.locator('[data-odeme-sec="kredi_karti"]').click();
   await expect(page.locator('#pos-nakit')).toBeHidden();
 });
 

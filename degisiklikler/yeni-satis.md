@@ -1,0 +1,3 @@
+- Satış ekranında ödeme türlerini büyük düğmelerle seçebilir, nakit alınan tutarı ve para üstünü toplamın yanında görebilirsiniz.
+- Telefonda sepet aramanın hemen altında; toplam ve tamamlama düğmesi görünür, asistan için ayrı yer bulunur.
+- Nakit para üstü kuruş hassasiyetinde hesaplanır; hızlı indirim kayıtlı sınıra uyar ve art arda tıklamalar ikinci satış oluşturmaz.

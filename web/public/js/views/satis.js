@@ -12,6 +12,22 @@
   let aktifKampanyalar = [];
   const tamBarkodDeseni = /^(?:\d{8}|\d{12,14})$/;
 
+  // Fatura maliyetindeki gibi ondalık metni ölçekle, ardından kuruşa yuvarla.
+  function paraOlcekle(deger, basamak = 2) {
+    const metin = String(deger).trim();
+    const eslesme = /^([+-]?)(\d*)(?:\.(\d*))?(?:e([+-]?\d+))?$/i.exec(metin);
+    if (metin.length > 80 || !eslesme || !(eslesme[2] || eslesme[3])) return 0n;
+    const [, isaret, tam, kesir = '', us = '0'] = eslesme;
+    if (Math.abs(Number(us)) > 100) return 0n;
+    const katsayi = BigInt(tam + kesir);
+    const kayma = Number(us) + basamak - kesir.length;
+    const bolen = kayma < 0 ? 10n ** BigInt(-kayma) : 1n;
+    const sonuc = kayma >= 0 ? katsayi * 10n ** BigInt(kayma) : (katsayi + bolen / 2n) / bolen;
+    return isaret === '-' ? -sonuc : sonuc;
+  }
+
+  const kurusTl = (kurus) => UI.tl(Number(kurus) / 100);
+
   function enterIsaretle(zaman) {
     performance.clearMarks('pos-enter');
     performance.clearMarks('pos-sepet-mutasyonu');
@@ -92,35 +108,35 @@
               ? `<span class="satis-rozet satis-rozet--uyari">${UI.esc(UI.RECETE_TURLERI[k.recete_turu])}</span>`
               : '';
             return `
-        <tr class="cart-item${idx === seciliSatirIdx ? ' secili' : ''}" data-idx="${idx}">
-          <td class="orta sayisal">${idx + 1}</td>
+        <tr class="cart-item${idx === seciliSatirIdx ? ' secili' : ''}" data-idx="${UI.esc(idx)}">
+          <td class="orta sayisal">${UI.esc(idx + 1)}</td>
           <td>
             <div class="name">
               <span class="urun-ad">${UI.esc(k.ad)}</span>
               <span class="urun-alt">
                 ${k.barkod ? `<span class="sayisal">${UI.esc(k.barkod)}</span>` : ''}
                 ${k.raf_konumu ? `<span class="raf-etiket">${UI.esc(k.raf_konumu)}</span>` : ''}
-                ${karekodSayi > 0 ? `<span class="satis-rozet satis-rozet--basari">${WebDil.t('İTS Okutuldu')}${karekodSayi > 1 ? ` ×${karekodSayi}` : ''}</span>` : ''}
+                ${karekodSayi > 0 ? `<span class="satis-rozet satis-rozet--basari">${WebDil.t('İTS Okutuldu')}${karekodSayi > 1 ? ` ×${UI.esc(karekodSayi)}` : ''}</span>` : ''}
                 ${receteEtiket}
                 ${k.urun_tipi && k.urun_tipi !== 'ilac' ? `<span class="satis-rozet satis-rozet--mor">${UI.esc(k.urun_tipi)}</span>` : ''}
-                <span class="kampanya-etiketi" data-ilac="${k.ilac_id}"></span>
+                <span class="kampanya-etiketi" data-ilac="${UI.esc(k.ilac_id)}"></span>
               </span>
-              ${['ilac', 'takviye'].includes(k.urun_tipi || 'ilac') ? `<input class="sepet-kullanim" data-idx="${idx}" placeholder="${WebDil.t('Kullanım (örn. Günde 2x1 tok)')}" value="${UI.esc(k.kullanim || '')}" aria-label="${WebDil.t('Kullanım')} · ${UI.esc(k.ad)}" />` : ''}
+              ${['ilac', 'takviye'].includes(k.urun_tipi || 'ilac') ? `<input class="sepet-kullanim" data-idx="${UI.esc(idx)}" placeholder="${WebDil.t('Kullanım (örn. Günde 2x1 tok)')}" value="${UI.esc(k.kullanim || '')}" aria-label="${WebDil.t('Kullanım')} · ${UI.esc(k.ad)}" />` : ''}
             </div>
           </td>
           <td class="orta">
             <div class="adet-kontrol">
-              <button type="button" class="adet-btn" data-action="azalt" data-idx="${idx}" aria-label="${WebDil.t('Azalt')} · ${UI.esc(k.ad)}">−</button>
-              <input type="number" min="1" max="${k.mevcutStok}" value="${k.adet}" data-idx="${idx}" class="sepet-adet" aria-label="${WebDil.t('Adet')} · ${UI.esc(k.ad)}" />
-              <button type="button" class="adet-btn" data-action="artir" data-idx="${idx}" aria-label="${WebDil.t('Artır')} · ${UI.esc(k.ad)}">+</button>
+              <button type="button" class="adet-btn" data-action="azalt" data-idx="${UI.esc(idx)}" aria-label="${WebDil.t('Azalt')} · ${UI.esc(k.ad)}">−</button>
+              <input type="number" min="1" max="${UI.esc(k.mevcutStok)}" value="${UI.esc(k.adet)}" data-idx="${UI.esc(idx)}" class="sepet-adet" aria-label="${WebDil.t('Adet')} · ${UI.esc(k.ad)}" />
+              <button type="button" class="adet-btn" data-action="artir" data-idx="${UI.esc(idx)}" aria-label="${WebDil.t('Artır')} · ${UI.esc(k.ad)}">+</button>
             </div>
           </td>
-          <td class="sayi">${UI.tl(k.satis_fiyati)}</td>
-          <td class="sayi tutar-guclu">${UI.tl(satirTutar)}</td>
+          <td class="sayi">${UI.esc(UI.tl(k.satis_fiyati))}</td>
+          <td class="sayi tutar-guclu">${UI.esc(UI.tl(satirTutar))}</td>
           <td class="orta">
             <div class="satir-eylem">
-              <button type="button" class="ikon-kucuk" data-action="muadil" data-idx="${idx}" title="${WebDil.t('Eşdeğer ilaçlar (F7)')}" aria-label="${WebDil.t('Eşdeğer')} · ${UI.esc(k.ad)}">⇄</button>
-              <button type="button" class="ikon-kucuk ikon-kucuk--sil" data-action="cikar" data-idx="${idx}" title="${WebDil.t('Satırı sil')}" aria-label="${WebDil.t('Sil')} · ${UI.esc(k.ad)}">×</button>
+              <button type="button" class="ikon-kucuk" data-action="muadil" data-idx="${UI.esc(idx)}" title="${WebDil.t('Eşdeğer ilaçlar (F7)')}" aria-label="${WebDil.t('Eşdeğer')} · ${UI.esc(k.ad)}">⇄</button>
+              <button type="button" class="ikon-kucuk ikon-kucuk--sil" data-action="cikar" data-idx="${UI.esc(idx)}" title="${WebDil.t('Satırı sil')}" aria-label="${WebDil.t('Sil')} · ${UI.esc(k.ad)}">×</button>
             </div>
           </td>
         </tr>`;
@@ -168,7 +184,7 @@
       return;
     }
     const acik = panel.dataset.kapali !== '1';
-    panel.innerHTML = `<details class="pos-oneri" ${acik ? 'open' : ''}><summary>${WebDil.t("Satış önerileri")} <span class="badge muted">${liste.length + skt.length}</span></summary>
+    panel.innerHTML = `<details class="pos-oneri" ${acik ? 'open' : ''}><summary>${WebDil.t("Satış önerileri")} <span class="badge muted">${UI.esc(liste.length + skt.length)}</span></summary>
       ${window.EczamSktKart ? window.EczamSktKart(skt) : ''}
       ${liste
         .map(
@@ -178,7 +194,7 @@
             ${
               u.oneriler.length
                 ? `<div class="pos-oneri-baslik">${WebDil.t("Birlikte önerin")}</div><div class="pos-oneri-cipler">${u.oneriler
-                    .map((o) => o.urunler.map((x) => `<button type="button" class="secondary" data-oneri-ekle="${x.id}" title="${UI.esc(o.neden || o.urun)}">+ ${UI.esc(x.ad)} <small>${UI.tl(x.satis_fiyati)}</small></button>`).join(''))
+                    .map((o) => o.urunler.map((x) => `<button type="button" class="secondary" data-oneri-ekle="${UI.esc(x.id)}" title="${UI.esc(o.neden || o.urun)}">+ ${UI.esc(x.ad)} <small>${UI.esc(UI.tl(x.satis_fiyati))}</small></button>`).join(''))
                     .join('')}</div>`
                 : ''
             }</div>`
@@ -251,13 +267,13 @@
       sonEtkilesim = sonuc;
       const satirlar = [
         ...(sonuc.hasta || []).map(
-          (h) => `<div class="etkilesim ${h.seviye}"><b>${{ gebelik: 'Gebelik/emzirme', yas: 'Yaş sınırı', yasli: 'İleri yaş', doz: 'Çocuk dozu' }[h.tur]}:</b> ${UI.esc(h.urun)} — ${UI.esc(h.mesaj)}</div>`
+          (h) => `<div class="etkilesim ${UI.esc(h.seviye)}"><b>${{ gebelik: 'Gebelik/emzirme', yas: 'Yaş sınırı', yasli: 'İleri yaş', doz: 'Çocuk dozu' }[h.tur]}:</b> ${UI.esc(h.urun)} — ${UI.esc(h.mesaj)}</div>`
         ),
         ...sonuc.alerji.map(
           (a) => `<div class="etkilesim ciddi"><b>${WebDil.t("Alerji/sağlık notu:")}</b> ${UI.esc(a.urun)} (${UI.esc(a.madde)}) — müşteri notunda "${UI.esc(a.eslesen)}" geçiyor.</div>`
         ),
         ...sonuc.etkilesimler.map(
-          (e) => `<div class="etkilesim ${e.seviye}"><b>${SEVIYE_ETIKETI[e.seviye]} etkileşim:</b> ${UI.esc(e.urun_a)} + ${UI.esc(e.urun_b)}${
+          (e) => `<div class="etkilesim ${UI.esc(e.seviye)}"><b>${UI.esc(SEVIYE_ETIKETI[e.seviye])} etkileşim:</b> ${UI.esc(e.urun_a)} + ${UI.esc(e.urun_b)}${
             e.kaynak === 'gecmis' ? ' <small>(müşterinin son 90 gün alımı)</small>' : ''
           }<br /><small>${UI.esc(e.aciklama)}</small></div>`
         ),
@@ -299,7 +315,7 @@
     const bilgi = document.getElementById('pos-cek-bilgi');
     if (!bilgi) return;
     bilgi.innerHTML = hediyeCek
-      ? `${UI.esc(hediyeCek.kod)}: çekten <b>${UI.tl(cekTutari())}</b> · kalan ödeme <b>${UI.tl(odenecekTutar())}</b> <button type="button" class="secondary" id="pos-cek-kaldir">Kaldır</button>`
+      ? `${UI.esc(hediyeCek.kod)}: çekten <b>${UI.esc(UI.tl(cekTutari()))}</b> · kalan ödeme <b>${UI.esc(UI.tl(odenecekTutar()))}</b> <button type="button" class="secondary" id="pos-cek-kaldir">Kaldır</button>`
       : '';
   }
 
@@ -349,14 +365,15 @@
       return;
     }
     const dv = secilenDoviz();
-    const alinanTl = dv ? Math.round(alinan * dv.kur * 100) / 100 : alinan;
-    const fark = Math.round((alinanTl - odenecekTutar()) * 100) / 100;
-    sonuc.className = fark >= 0 ? 'para-ustu' : 'para-ustu para-ustu--eksik';
+    const alinanKurus = paraOlcekle(ham);
+    const alinanTl = dv ? (alinanKurus * paraOlcekle(dv.kur, 8) + 50_000_000n) / 100_000_000n : alinanKurus;
+    const fark = alinanTl - paraOlcekle(odenecekTutar());
+    sonuc.className = fark >= 0n ? 'para-ustu' : 'para-ustu para-ustu--eksik';
     if (dv) {
-      sonuc.innerHTML = `${alinan} ${dv.cins} = <b>${UI.tl(alinanTl)}</b> (kur ${dv.kur}) · ` + (fark >= 0 ? `${WebDil.t('Para üstü')}: <b>${UI.tl(fark)}</b>` : `${WebDil.t('Eksik')}: <b>${UI.tl(-fark)}</b>`);
+      sonuc.textContent = `${alinan} ${dv.cins} = ${kurusTl(alinanTl)} (kur ${dv.kur}) · ` + (fark >= 0n ? `Para üstü: ${kurusTl(fark)}` : `Eksik: ${kurusTl(-fark)}`);
       return;
     }
-    sonuc.innerHTML = fark >= 0 ? `${WebDil.t('Para üstü')}: <b>${UI.tl(fark)}</b>` : `${WebDil.t('Eksik')}: <b>${UI.tl(-fark)}</b>`;
+    sonuc.textContent = fark >= 0n ? `Para üstü: ${kurusTl(fark)}` : `Eksik: ${kurusTl(-fark)}`;
   }
 
   // Musteri ekrani (ikinci monitor / tablet): sepet ve toplam canli gonderilir; kisisel bilgi gonderilmez
@@ -446,7 +463,7 @@
         const el = document.querySelector(`.kampanya-etiketi[data-ilac="${k.ilac_id}"]`);
         if (el) {
           el.innerHTML = k.kampanya_adi
-            ? `<span class="badge ok">🏷️ ${UI.esc(k.kampanya_adi)}: -${UI.tl(k.kalem_indirimi)}</span>`
+            ? `<span class="badge ok">🏷️ ${UI.esc(k.kampanya_adi)}: -${UI.esc(UI.tl(k.kalem_indirimi))}</span>`
             : '';
         }
       });
@@ -569,8 +586,8 @@
               ${liste
                 .map(
                   (m) => `<tr><td>${UI.esc(m.ad)}${m.raf_konumu ? ` <span class="badge muted">📍 ${UI.esc(m.raf_konumu)}</span>` : ''}</td>
-                    <td class="num">${m.stok}</td><td class="num">${UI.tl(m.satis_fiyati)}</td>
-                    <td class="actions-col">${m.stok > 0 ? `<button data-ekle="${m.id}">${WebDil.t("Sepete ekle")}</button>` : `<span class="badge danger">${WebDil.t("Stok yok")}</span>`}</td></tr>`
+                    <td class="num">${UI.esc(m.stok)}</td><td class="num">${UI.esc(UI.tl(m.satis_fiyati))}</td>
+                    <td class="actions-col">${m.stok > 0 ? `<button data-ekle="${UI.esc(m.id)}">${WebDil.t("Sepete ekle")}</button>` : `<span class="badge danger">${WebDil.t("Stok yok")}</span>`}</td></tr>`
                 )
                 .join('')}</tbody></table>`
             : `<div class="empty-state">${WebDil.t("Aynı etken maddeye sahip başka ürün kayıtlı değil.")}</div>`
@@ -596,13 +613,13 @@
     tbody.innerHTML = sonuclar.length
       ? sonuclar
           .map(
-            (i) => `<tr data-id="${i.id}">
+            (i) => `<tr data-id="${UI.esc(i.id)}">
               <td><button type="button" class="secondary pos-urun-sec">${UI.esc(i.ad)}</button>${i.raf_konumu ? ` <span class="badge muted" title="${WebDil.t("Raf konumu")}">📍 ${UI.esc(i.raf_konumu)}</span>` : ''}${
-                i.stok <= 0 && i.etken_madde ? ` <button type="button" class="secondary muadil-btn" data-muadil="${i.id}">${WebDil.t("Muadil bul")}</button>` : ''
+                i.stok <= 0 && i.etken_madde ? ` <button type="button" class="secondary muadil-btn" data-muadil="${UI.esc(i.id)}">${WebDil.t("Muadil bul")}</button>` : ''
               }</td>
               <td>${UI.esc(i.barkod || '-')}</td>
-              <td class="num">${i.stok}</td>
-              <td class="num">${UI.tl(i.satis_fiyati)}</td>
+              <td class="num">${UI.esc(i.stok)}</td>
+              <td class="num">${UI.esc(UI.tl(i.satis_fiyati))}</td>
             </tr>`
           )
           .join('')
@@ -616,7 +633,7 @@
       let hizliUrunler;
       [aktifKampanyalar, ayarlar, hizliUrunler] = await Promise.all([
         Api.get('/api/kampanyalar/aktif').catch(() => []),
-        Api.get('/api/ayarlar').catch(() => ({ kasiyer_indirim_limiti: 100 })),
+        Api.get('/api/ayarlar').catch(() => ({ kasiyer_indirim_limiti: 100, yuklenemedi: true })),
         Api.get('/api/ilaclar?hizli=1&limit=100').catch(() => [])
       ]);
       const indirimLimiti = CURRENT_USER.rol === 'kasiyer' ? ayarlar.kasiyer_indirim_limiti : 100;
@@ -638,7 +655,7 @@
         </button>
         <div class="satis-ekran">
           <div class="satis-izgara">
-            <!-- Sol Bölüm: 1. Satış Türü & Barkod Okut -> 2. Hasta/Reçete -> 3. Sepet Tablosu -->
+            <!-- Sol Bölüm: Arama, sepet, isteğe bağlı hasta ve reçete bilgileri -->
             <section class="satis-sol" aria-label="${WebDil.t('Barkod okuma ve satış sepeti')}">
               <div class="satis-kart satis-ust-kutu">
                 <div class="satis-tur-serit">
@@ -659,27 +676,16 @@
                 <div class="barkod-bar">
                   <div class="barkod-girdi-sar">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 6v12M7 6v12M11 6v12M14 6v12M18 6v12M21 6v12"/></svg>
-                    <input id="pos-arama" class="barkod-girdi" aria-label="${WebDil.dil === 'en' ? 'Search for a product' : 'Ürün ara'}" placeholder="${WebDil.t('Barkod / karekod okutun veya ilaç adı, etken madde yazın (F2)...')}" autofocus />
+                    <input id="pos-arama" class="barkod-girdi" aria-label="${WebDil.dil === 'en' ? 'Search for a product' : 'Ürün ara'}" placeholder="${UI.esc(WebDil.t('Barkod / karekod okutun veya ilaç adı, etken madde yazın...'))}" autofocus />
                     <span class="barkod-durum">F2 · Karekod</span>
                   </div>
                   <button type="button" id="pos-ekle-btn" class="satis-dugme satis-dugme--barkod">${WebDil.t('Ekle')}</button>
                   ${
                     hizliUrunler.length
-                      ? `<button type="button" id="pos-hizli-toggle" class="satis-dugme satis-dugme--ikincil satis-dugme--barkod" aria-expanded="false" aria-controls="pos-hizli-kutu">${WebDil.t('Hızlı Ürünler')}</button>`
+                      ? `<button type="button" id="pos-hizli-toggle" class="satis-dugme satis-dugme--ikincil satis-dugme--barkod" aria-expanded="true" aria-controls="pos-hizli-kutu">${WebDil.t('Hızlı Ürünler')}</button>`
                       : ''
                   }
                 </div>
-
-                ${
-                  hizliUrunler.length
-                    ? `<div id="pos-hizli-kutu" class="satis-hizli-kutu" hidden>
-                        <div class="hizli-tuslar" role="group" aria-label="${WebDil.t('Hızlı ürünler')}">${hizliUrunler
-                          .slice(0, 12)
-                          .map((u) => `<button type="button" class="hizli-tus" data-hizli="${u.id}" ${u.stok <= 0 ? 'disabled title="Stok yok"' : ''}><b>${UI.esc(u.ad)}</b><span>${UI.tl(u.satis_fiyati)}</span></button>`)
-                          .join('')}</div>
-                      </div>`
-                    : ''
-                }
 
                 <div class="satis-arama-sar">
                   <table class="satis-arama-tablo">
@@ -689,39 +695,8 @@
                 </div>
               </div>
 
-              <!-- Hasta ve Reçete Bilgisi Şeridi -->
-              <div class="recete-kutu" role="group" aria-label="${WebDil.t('Hasta ve reçete bilgileri')}">
-                <div class="recete-ust-satir">
-                  <div class="recete-alan">
-                    <label for="pos-musteri-ara">${WebDil.t('Hasta / Müşteri (opsiyonel)')}</label>
-                    <div class="musteri-secim">
-                      ${window.UrunSecici.html({ id: 'pos-musteri', musteri: true, gerekli: false })}
-                      <button type="button" class="secondary" id="pos-musteri-ekle" title="${WebDil.t('Yeni müşteri ekle')}" aria-label="${WebDil.t('Yeni müşteri ekle')}">+</button>
-                    </div>
-                    <div id="pos-saglik-uyarisi"></div>
-                  </div>
-                  <div class="recete-alan">
-                    <small>${WebDil.t('Reçete / SGK')}</small>
-                    <label class="satis-recete-onay"><input type="checkbox" id="pos-recete" /> ${WebDil.t('Reçeteli / SGK işlemi')}</label>
-                  </div>
-                  <div class="recete-alan" id="pos-puan" hidden>
-                    <label for="pos-puan-kullan">${WebDil.t('Puan Kullan')} <span class="form-ipucu" id="pos-puan-bakiye"></span></label>
-                    <div style="display:flex;gap:6px"><input id="pos-puan-kullan" type="number" min="0" step="1" value="0" /><button type="button" class="secondary" id="pos-puan-tumu">${WebDil.t('Tümü')}</button></div>
-                  </div>
-                </div>
-                <div class="recete-panel" id="pos-recete-panel" hidden>
-                  <div id="pos-recete-uyari" class="form-ipucu" style="margin-top:0"></div>
-                  <div class="satis-recete-izgara">
-                    <div><label for="pos-recete-no">${WebDil.t('Reçete No')}</label><input id="pos-recete-no" /></div>
-                    <div><label for="pos-recete-turu">${WebDil.t('Reçete Türü')}</label><select id="pos-recete-turu">${Object.entries(UI.RECETE_TURLERI).map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></div>
-                    <div><label for="pos-doktor">${WebDil.t('Doktor')}</label><input id="pos-doktor" /></div>
-                    <div><label for="pos-recete-tarihi">${WebDil.t('Reçete Tarihi')}</label><input id="pos-recete-tarihi" type="date" /></div>
-                    <div><label for="pos-hasta-tc">${WebDil.t('Hasta TC')}</label><input id="pos-hasta-tc" maxlength="11" placeholder="Müşteri seçiliyse kaydındaki TC" /></div>
-                  </div>
-                </div>
-              </div>
-
               <!-- Sepet Tablosu -->
+              <div id="pos-etkilesim" role="region" aria-label="Etkileşim uyarıları" aria-live="polite"></div>
               <div id="pos-sepet" class="satis-kart sepet-kart pos-sepet">
                 <div class="satis-kart-baslik">
                   <h2>${WebDil.t('Sepet')} <span id="pos-sepet-ozet" class="satis-kart-alt">(0 ${WebDil.t('kalem')} · 0 ${WebDil.t('kutu')})</span></h2>
@@ -750,10 +725,51 @@
                   </table>
                 </div>
                 <div class="sepet-alt-alan">
-                  <div id="pos-etkilesim"></div>
                   <div id="pos-oneriler"></div>
                 </div>
               </div>
+              <div class="recete-kutu" role="group" aria-label="${WebDil.t('Hasta ve reçete bilgileri')}">
+                <div class="recete-ust-satir">
+                  <div class="recete-alan">
+                    <label for="pos-musteri-ara">${WebDil.t('Hasta / Müşteri (opsiyonel)')}</label>
+                    <div class="musteri-secim">
+                      ${window.UrunSecici.html({ id: 'pos-musteri', musteri: true, gerekli: false })}
+                      <button type="button" class="secondary" id="pos-musteri-ekle" title="${WebDil.t('Yeni müşteri ekle')}" aria-label="${WebDil.t('Yeni müşteri ekle')}">+</button>
+                    </div>
+                    <div id="pos-saglik-uyarisi"></div>
+                  </div>
+                  <div class="recete-alan">
+                    <small>${WebDil.t('Reçete / SGK')}</small>
+                    <label class="satis-recete-onay"><input type="checkbox" id="pos-recete" /> ${WebDil.t('Reçeteli / SGK işlemi')}</label>
+                  </div>
+                  <div class="recete-alan" id="pos-puan" hidden>
+                    <label for="pos-puan-kullan">${WebDil.t('Puan Kullan')} <span class="form-ipucu" id="pos-puan-bakiye"></span></label>
+                    <div style="display:flex;gap:6px"><input id="pos-puan-kullan" type="number" min="0" step="1" value="0" /><button type="button" class="secondary" id="pos-puan-tumu">${WebDil.t('Tümü')}</button></div>
+                  </div>
+                </div>
+                <div class="recete-panel" id="pos-recete-panel" hidden>
+                  <div id="pos-recete-uyari" class="form-ipucu" style="margin-top:0"></div>
+                  <div class="satis-recete-izgara">
+                    <div><label for="pos-recete-no">${WebDil.t('Reçete No')}</label><input id="pos-recete-no" /></div>
+                    <div><label for="pos-recete-turu">${WebDil.t('Reçete Türü')}</label><select id="pos-recete-turu">${Object.entries(UI.RECETE_TURLERI).map(([v, l]) => `<option value="${UI.esc(v)}">${UI.esc(l)}</option>`).join('')}</select></div>
+                    <div><label for="pos-doktor">${WebDil.t('Doktor')}</label><input id="pos-doktor" /></div>
+                    <div><label for="pos-recete-tarihi">${WebDil.t('Reçete Tarihi')}</label><input id="pos-recete-tarihi" type="date" /></div>
+                    <div><label for="pos-hasta-tc">${WebDil.t('Hasta TC')}</label><input id="pos-hasta-tc" maxlength="11" placeholder="Müşteri seçiliyse kaydındaki TC" /></div>
+                  </div>
+                </div>
+              </div>
+
+                ${
+                  hizliUrunler.length
+                    ? `<div id="pos-hizli-kutu" class="satis-hizli-kutu">
+                        <div class="hizli-tuslar" role="group" aria-label="${WebDil.t('Hızlı ürünler')}">${hizliUrunler
+                          .slice(0, 12)
+                          .map((u) => `<button type="button" class="hizli-tus" data-hizli="${UI.esc(u.id)}" ${u.stok <= 0 ? 'disabled title="Stok yok"' : ''}><b>${UI.esc(u.ad)}</b><span>${UI.esc(UI.tl(u.satis_fiyati))}</span></button>`)
+                          .join('')}</div>
+                      </div>`
+                    : ''
+                }
+
             </section>
 
             <!-- Sağ Bölüm: Tahsilat Paneli -->
@@ -764,12 +780,6 @@
               </div>
 
               <div class="odeme-govde">
-                <!-- Ekranın en belirgin öğesi: Tahsil Edilecek Tutar -->
-                <div class="net-toplam-kutu">
-                  <span>${WebDil.t('Tahsil Edilecek')}</span>
-                  <strong id="sepet-toplam">${WebDil.t('0,00 TL')}</strong>
-                </div>
-
                 <div class="ozet-satirlar">
                   <div class="ozet-satir">
                     <span>${WebDil.t('Ara Toplam')}</span>
@@ -781,7 +791,7 @@
                   </div>
                   <div class="ozet-satir ozet-satir--indirim">
                     <span>${WebDil.t('İndirim')}</span>
-                    <span id="pos-indirim-tutari" class="ozet-deger">${UI.tl(0)}</span>
+                    <span id="pos-indirim-tutari" class="ozet-deger">${UI.esc(UI.tl(0))}</span>
                   </div>
                   <div class="ozet-satir ozet-satir--basari" id="pos-puan-satiri" hidden>
                     <span>${WebDil.t('Puan İndirimi')}</span>
@@ -790,20 +800,26 @@
                   <p class="form-ipucu" id="pos-kazanilacak" hidden style="margin:0"></p>
                   <div class="ozet-indirim-satir">
                     <label for="pos-indirim">${WebDil.t('İndirim (%)')}</label>
-                    <input id="pos-indirim" type="number" min="0" max="${indirimLimiti}" step="1" value="0" aria-describedby="pos-indirim-uyari" title="${indirimLimiti < 100 ? `Kasiyer indirim limiti: %${indirimLimiti}` : ''}" />
+                    <input id="pos-indirim" type="number" min="0" max="${UI.esc(indirimLimiti)}" step="1" value="0" aria-describedby="pos-indirim-uyari" title="${indirimLimiti < 100 ? `Kasiyer indirim limiti: %${UI.esc(indirimLimiti)}` : ''}" />
+                    <div class="pos-indirim-cipler" role="group" aria-label="Hızlı indirim">
+                      <button type="button" class="secondary" data-indirim-sec="0">Yok</button>
+                      ${!ayarlar.yuklenemedi && Number.isFinite(Number(ayarlar.kasiyer_indirim_limiti)) && Number(ayarlar.kasiyer_indirim_limiti) > 0 && Number(ayarlar.kasiyer_indirim_limiti) <= indirimLimiti ? `<button type="button" class="secondary" data-indirim-sec="${UI.esc(ayarlar.kasiyer_indirim_limiti)}">%${UI.esc(ayarlar.kasiyer_indirim_limiti)} · Sınır</button>` : ''}
+                    </div>
                   </div>
                   <p id="pos-indirim-uyari" class="indirim-uyari" role="alert" hidden></p>
+
                 </div>
 
                 <div>
                   <span class="satis-kart-alt" style="display:block;margin-bottom:6px">${WebDil.t('Ödeme Yöntemi')}</span>
                   <div class="odeme-secenekleri" role="radiogroup" aria-label="${WebDil.t('Ödeme yöntemi')}">
-                    <button type="button" class="odeme-sec aktif" role="radio" aria-checked="true" data-odeme-sec="nakit">${WebDil.t('Nakit')}</button>
-                    <button type="button" class="odeme-sec" role="radio" aria-checked="false" data-odeme-sec="kredi_karti">${WebDil.t('Kredi Kartı')} (F12)</button>
-                    <button type="button" class="odeme-sec" role="radio" aria-checked="false" data-odeme-sec="karma">${WebDil.t('Parçalı Ödeme')}</button>
-                    <button type="button" class="odeme-sec" role="radio" aria-checked="false" data-odeme-sec="veresiye">${WebDil.t('Veresiye')} (F11)</button>
+                    <button type="button" class="odeme-sec aktif" role="radio" aria-checked="true" data-odeme-sec="nakit" aria-keyshortcuts="Alt+1">${WebDil.t('Nakit')} <span class="satis-kisayol">(Alt+1)</span></button>
+                    <button type="button" class="odeme-sec" role="radio" aria-checked="false" data-odeme-sec="kredi_karti" aria-keyshortcuts="F12">${WebDil.t('Kredi Kartı')} <span class="satis-kisayol">(F12)</span></button>
+                    <button type="button" class="odeme-sec" role="radio" aria-checked="false" data-odeme-sec="karma" aria-keyshortcuts="Alt+2">${WebDil.t('Parçalı Ödeme')} <span class="satis-kisayol">(Alt+2)</span></button>
+                    <button type="button" class="odeme-sec" role="radio" aria-checked="false" data-odeme-sec="veresiye" aria-keyshortcuts="F11">${WebDil.t('Veresiye')} <span class="satis-kisayol">(F11)</span></button>
+                    <button type="button" class="odeme-sec" role="radio" aria-checked="false" data-odeme-sec="sgk" aria-keyshortcuts="Alt+3">SGK <span class="satis-kisayol">(Alt+3)</span></button>
                   </div>
-                  <div class="odeme-tip-sec">
+                  <div class="odeme-tip-sec" hidden>
                     <label for="pos-odeme">${WebDil.t('Ödeme Tipi')}</label>
                     <select id="pos-odeme">
                       <option value="nakit">${WebDil.t('Nakit')}</option>
@@ -815,8 +831,34 @@
                   </div>
                 </div>
 
+                <div id="pos-karma" class="nakit-hesap" hidden>
+                  <label for="pos-karma-nakit">${WebDil.t('Nakit Alınan')}</label>
+                  <input id="pos-karma-nakit" type="number" min="0" step="0.01" placeholder="0,00" />
+                  <p class="form-ipucu" style="margin:0">${WebDil.t('Karttan:')} <b id="pos-karma-kart">${WebDil.t('0,00 TL')}</b></p>
+                </div>
+
+                <div class="odeme-yan-islemler">
+                ${sigortaKurumlari.length ? `<details id="pos-sigorta" class="satis-ek-detay"><summary>${WebDil.t('Özel sigorta')}</summary>
+                  <label for="pos-sigorta-kurum" style="margin-top:6px">${WebDil.t('Kurum')}</label>
+                  <select id="pos-sigorta-kurum"><option value="">—</option>${sigortaKurumlari.map((k) => `<option value="${UI.esc(k.id)}">${UI.esc(k.ad)}</option>`).join('')}</select>
+                  <div style="display:flex;gap:6px;margin-top:6px"><input id="pos-sigorta-tutar" type="number" min="0" step="0.01" inputmode="decimal" placeholder="${WebDil.t('Kurum payı (TL)')}" aria-label="${WebDil.t('Kurum payı (TL)')}" /><input id="pos-sigorta-provizyon" placeholder="${WebDil.t('Provizyon no')}" aria-label="${WebDil.t('Provizyon no')}" maxlength="50" /></div>
+                  <p class="form-ipucu" id="pos-sigorta-bilgi" aria-live="polite" style="margin:4px 0 0"></p>
+                </details>` : ''}
+
+                <details id="pos-cek" class="satis-ek-detay"><summary>${WebDil.t('Hediye çeki')}</summary>
+                  <div style="display:flex;gap:6px;margin-top:6px"><input id="pos-cek-kod" placeholder="HC-XXXX-XXXX" autocomplete="off" aria-label="${WebDil.t('Hediye çeki kodu')}" /><button type="button" class="secondary" id="pos-cek-uygula">${WebDil.t('Uygula')}</button></div>
+                  <p class="form-ipucu" id="pos-cek-bilgi" aria-live="polite" style="margin:4px 0 0"></p>
+                </details>
+                <div class="odeme-ikincil-satir">
+                  <button type="button" id="pos-beklet" class="satis-dugme satis-dugme--ikincil satis-dugme--kucuk" title="${WebDil.t('Sepeti beklet (F8)')}">${WebDil.t('Sepeti Askıya Al')}</button>
+                  <button type="button" id="pos-iptal" class="satis-dugme satis-dugme--tehlike-acik satis-dugme--kucuk" title="${WebDil.t('Sepeti temizle (F3)')}">${WebDil.t('İptal Et')} <span class="satis-kisayol">(F3)</span></button>
+                </div>
+                </div>
+              </div>
+
+              <div class="odeme-alt">
                 <div id="pos-nakit" class="pos-nakit nakit-hesap" hidden>
-                  ${dovizler.length ? `<select id="pos-doviz-cins" aria-label="${WebDil.t('Para birimi')}"><option value="">TL</option>${dovizler.map((c) => `<option value="${c}">${c} (kur ${dovizKurlari[c].kur})</option>`).join('')}</select>` : ''}
+                  ${dovizler.length ? `<select id="pos-doviz-cins" aria-label="${WebDil.t('Para birimi')}"><option value="">TL</option>${dovizler.map((c) => `<option value="${UI.esc(c)}">${UI.esc(c)} (kur ${UI.esc(dovizKurlari[c].kur)})</option>`).join('')}</select>` : ''}
                   <div class="nakit-satir">
                     <div class="nakit-kutu">
                       <label for="pos-nakit-alinan">${WebDil.t('Nakit Alınan')}</label>
@@ -828,37 +870,19 @@
                     </div>
                   </div>
                   <div class="banknot-cipler" role="group" aria-label="${WebDil.t('Hızlı tutar seçimi')}">
-                    <button type="button" class="banknot" data-banknot="tam">${WebDil.t('Tam')}</button>
+                    <button type="button" class="banknot" data-banknot="tam" title="Tam tutar (TL)">${WebDil.t('Tam')}</button>
                     <button type="button" class="banknot" data-banknot="200">200 ₺</button>
                     <button type="button" class="banknot" data-banknot="500">500 ₺</button>
                     <button type="button" class="banknot" data-banknot="1000">1.000 ₺</button>
                   </div>
                 </div>
 
-                <div id="pos-karma" class="nakit-hesap" hidden>
-                  <label for="pos-karma-nakit">${WebDil.t('Nakit Alınan')}</label>
-                  <input id="pos-karma-nakit" type="number" min="0" step="0.01" placeholder="0,00" />
-                  <p class="form-ipucu" style="margin:0">${WebDil.t('Karttan:')} <b id="pos-karma-kart">${WebDil.t('0,00 TL')}</b></p>
-                </div>
-
-                ${sigortaKurumlari.length ? `<details id="pos-sigorta" class="satis-ek-detay"><summary>${WebDil.t('Özel sigorta')}</summary>
-                  <label for="pos-sigorta-kurum" style="margin-top:6px">${WebDil.t('Kurum')}</label>
-                  <select id="pos-sigorta-kurum"><option value="">—</option>${sigortaKurumlari.map((k) => `<option value="${k.id}">${UI.esc(k.ad)}</option>`).join('')}</select>
-                  <div style="display:flex;gap:6px;margin-top:6px"><input id="pos-sigorta-tutar" type="number" min="0" step="0.01" inputmode="decimal" placeholder="${WebDil.t('Kurum payı (TL)')}" aria-label="${WebDil.t('Kurum payı (TL)')}" /><input id="pos-sigorta-provizyon" placeholder="${WebDil.t('Provizyon no')}" aria-label="${WebDil.t('Provizyon no')}" maxlength="50" /></div>
-                  <p class="form-ipucu" id="pos-sigorta-bilgi" aria-live="polite" style="margin:4px 0 0"></p>
-                </details>` : ''}
-
-                <details id="pos-cek" class="satis-ek-detay"><summary>${WebDil.t('Hediye çeki')}</summary>
-                  <div style="display:flex;gap:6px;margin-top:6px"><input id="pos-cek-kod" placeholder="HC-XXXX-XXXX" autocomplete="off" aria-label="${WebDil.t('Hediye çeki kodu')}" /><button type="button" class="secondary" id="pos-cek-uygula">${WebDil.t('Uygula')}</button></div>
-                  <p class="form-ipucu" id="pos-cek-bilgi" aria-live="polite" style="margin:4px 0 0"></p>
-                </details>
-              </div>
-
-              <div class="odeme-alt">
-                <button type="button" id="pos-tamamla" class="satis-dugme satis-dugme--buyuk">${WebDil.t('Satışı Tamamla')} (Ctrl+Enter)</button>
-                <div class="odeme-ikincil-satir">
-                  <button type="button" id="pos-beklet" class="satis-dugme satis-dugme--ikincil satis-dugme--kucuk" title="${WebDil.t('Sepeti beklet (F8)')}">${WebDil.t('Sepeti Askıya Al')}</button>
-                  <button type="button" id="pos-iptal" class="satis-dugme satis-dugme--tehlike-acik satis-dugme--kucuk" title="${WebDil.t('Sepeti temizle (F3)')}">${WebDil.t('İptal Et')} (F3)</button>
+                <div class="odeme-sonuc">
+                  <div class="net-toplam-kutu">
+                    <span>${WebDil.t('Tahsil Edilecek')}</span>
+                    <strong id="sepet-toplam">${WebDil.t('0,00 TL')}</strong>
+                  </div>
+                  <button type="button" id="pos-tamamla" class="satis-dugme satis-dugme--buyuk">${WebDil.t('Satışı Tamamla')} <span class="satis-kisayol">(Ctrl+Enter)</span></button>
                 </div>
               </div>
             </aside>
@@ -1050,6 +1074,7 @@
           const aktif = b.dataset.odemeSec === odeme;
           b.classList.toggle('aktif', aktif);
           b.setAttribute('aria-checked', String(aktif));
+          b.tabIndex = aktif ? 0 : -1;
         });
         const aktifTur = receteAcik || odeme === 'sgk'
           ? 'sgk'
@@ -1123,11 +1148,23 @@
           odemeEl.dispatchEvent(new Event('change', { bubbles: true }));
         });
       });
+      container.querySelector('.odeme-secenekleri').addEventListener('keydown', (e) => {
+        if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(e.key)) return;
+        e.preventDefault();
+        const dugmeler = [...container.querySelectorAll('.odeme-sec[data-odeme-sec]')];
+        const mevcut = dugmeler.indexOf(e.target);
+        const adim = ['ArrowLeft', 'ArrowUp'].includes(e.key) ? -1 : 1;
+        const idx = e.key === 'Home' ? 0 : e.key === 'End' ? dugmeler.length - 1 : (mevcut + adim + dugmeler.length) % dugmeler.length;
+        dugmeler[idx].focus();
+        dugmeler[idx].click();
+      });
 
       container.querySelectorAll('.banknot[data-banknot]').forEach((btn) => {
         btn.addEventListener('click', () => {
           const inp = document.getElementById('pos-nakit-alinan');
           if (!inp) return;
+          const doviz = document.getElementById('pos-doviz-cins');
+          if (doviz) doviz.value = '';
           const val = btn.dataset.banknot === 'tam' ? odenecekTutar().toFixed(2) : btn.dataset.banknot;
           inp.value = val;
           paraUstuGuncelle();
@@ -1182,6 +1219,13 @@
       });
 
       document.getElementById('pos-indirim').addEventListener('input', () => sepetiCiz());
+      container.querySelectorAll('[data-indirim-sec]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const inp = document.getElementById('pos-indirim');
+          inp.value = Math.min(Number(inp.max), Math.max(0, Number(btn.dataset.indirimSec)));
+          inp.dispatchEvent(new Event('input', { bubbles: true }));
+        });
+      });
       document.getElementById('pos-odeme').addEventListener('change', () => {
         karmaGuncelle();
         odemeArayuzunuEsitle();
@@ -1235,7 +1279,7 @@
       document.getElementById('pos-doviz-cins')?.addEventListener('change', paraUstuGuncelle);
       const sigortaGuncelle = () => {
         const bilgi = document.getElementById('pos-sigorta-bilgi');
-        if (bilgi) bilgi.innerHTML = sigortaTutari() > 0 ? `${WebDil.t("Kurum payı")} <b>${UI.tl(sigortaTutari())}</b> · ${WebDil.t("hastanın ödeyeceği")} <b>${UI.tl(odenecekTutar())}</b>` : '';
+        if (bilgi) bilgi.innerHTML = sigortaTutari() > 0 ? `${WebDil.t("Kurum payı")} <b>${UI.esc(UI.tl(sigortaTutari()))}</b> · ${WebDil.t("hastanın ödeyeceği")} <b>${UI.esc(UI.tl(odenecekTutar()))}</b>` : '';
         paraUstuGuncelle();
         karmaGuncelle();
         odemeArayuzunuEsitle();
@@ -1257,182 +1301,194 @@
           if (detay.veresiye_bakiyesi > 0 || detay.veresiye_limiti != null) {
             uyariDiv.insertAdjacentHTML(
               'beforeend',
-              `<p class="pos-cari-bilgi">${WebDil.t("Veresiye borcu:")} <b>${UI.tl(detay.veresiye_bakiyesi)}</b>${
-                detay.veresiye_limiti != null ? ` · Limit: ${UI.tl(detay.veresiye_limiti)}` : ''
+              `<p class="pos-cari-bilgi">${WebDil.t("Veresiye borcu:")} <b>${UI.esc(UI.tl(detay.veresiye_bakiyesi))}</b>${
+                detay.veresiye_limiti != null ? ` · Limit: ${UI.esc(UI.tl(detay.veresiye_limiti))}` : ''
               }</p>`
             );
           }
         }
       });
 
-      document.getElementById('pos-tamamla').addEventListener('click', async () => {
-        if (sepet.length === 0) {
-          UI.toast(WebDil.t("Sepet boş"), 'error');
-          return;
-        }
-        const indirimDurumu = indirimDurumunuGuncelle();
-        if (indirimDurumu.asim) {
-          UI.toast(`Bu rol için en çok %${indirimDurumu.limit} indirim`, 'error');
-          document.getElementById('pos-indirim')?.focus();
-          return;
-        }
-        const musteriId = document.getElementById('pos-musteri').value;
-        const odemeTipi = document.getElementById('pos-odeme').value;
-        if (
-          sonEtkilesim &&
-          (sonEtkilesim.alerji.length ||
-            sonEtkilesim.etkilesimler.some((x) => x.seviye === 'ciddi') ||
-            (sonEtkilesim.hasta || []).some((x) => x.seviye === 'ciddi'))
-        ) {
-          const onay = await UI.onay(
-            'Sepette CİDDİ etkileşim, alerji, gebelik veya yaş uyarısı var. Eczacı değerlendirmesini yaptıysanız satışa devam etmek istiyor musunuz?',
-            { tehlikeli: true }
-          );
-          if (!onay) return;
-        }
-        let odemeler;
-        if (odemeTipi === 'karma') {
-          const nakit = Math.round((Number(document.getElementById('pos-karma-nakit').value) || 0) * 100) / 100;
-          const kart = Math.round((odenecekTutar() - nakit) * 100) / 100;
-          if (nakit <= 0 || kart <= 0) {
-            UI.toast(WebDil.t("Bölünmüş ödemede nakit tutarı 0 ile toplam arasında olmalı"), 'error');
-            document.getElementById('pos-karma-nakit').focus();
+      let satisSuruyor = false;
+      const tamamlaDugmesi = document.getElementById('pos-tamamla');
+      tamamlaDugmesi.addEventListener('click', async () => {
+        if (satisSuruyor || karekodKuyrugu) return;
+        satisSuruyor = true;
+        tamamlaDugmesi.disabled = true;
+        tamamlaDugmesi.setAttribute('aria-busy', 'true');
+        try {
+          if (sepet.length === 0) {
+            UI.toast(WebDil.t("Sepet boş"), 'error');
             return;
           }
-          odemeler = [
-            { odeme_tipi: 'nakit', tutar: nakit },
-            { odeme_tipi: 'kredi_karti', tutar: kart }
-          ];
-        }
-        if (odemeTipi === 'veresiye' && !musteriId) {
-          UI.toast(WebDil.t("Veresiye satış için müşteri seçin"), 'error');
-          document.getElementById('pos-musteri-ara').focus();
-          return;
-        }
-        const sgkRecete = document.getElementById('pos-recete').checked;
+          const indirimDurumu = indirimDurumunuGuncelle();
+          if (indirimDurumu.asim) {
+            UI.toast(`Bu rol için en çok %${indirimDurumu.limit} indirim`, 'error');
+            document.getElementById('pos-indirim')?.focus();
+            return;
+          }
+          const musteriId = document.getElementById('pos-musteri').value;
+          const odemeTipi = document.getElementById('pos-odeme').value;
+          if (
+            sonEtkilesim &&
+            (sonEtkilesim.alerji.length ||
+              sonEtkilesim.etkilesimler.some((x) => x.seviye === 'ciddi') ||
+              (sonEtkilesim.hasta || []).some((x) => x.seviye === 'ciddi'))
+          ) {
+            const onay = await UI.onay(
+              'Sepette CİDDİ etkileşim, alerji, gebelik veya yaş uyarısı var. Eczacı değerlendirmesini yaptıysanız satışa devam etmek istiyor musunuz?',
+              { tehlikeli: true }
+            );
+            if (!onay) return;
+          }
+          let odemeler;
+          if (odemeTipi === 'karma') {
+            const nakit = Math.round((Number(document.getElementById('pos-karma-nakit').value) || 0) * 100) / 100;
+            const kart = Math.round((odenecekTutar() - nakit) * 100) / 100;
+            if (nakit <= 0 || kart <= 0) {
+              UI.toast(WebDil.t("Bölünmüş ödemede nakit tutarı 0 ile toplam arasında olmalı"), 'error');
+              document.getElementById('pos-karma-nakit').focus();
+              return;
+            }
+            odemeler = [
+              { odeme_tipi: 'nakit', tutar: nakit },
+              { odeme_tipi: 'kredi_karti', tutar: kart }
+            ];
+          }
+          if (odemeTipi === 'veresiye' && !musteriId) {
+            UI.toast(WebDil.t("Veresiye satış için müşteri seçin"), 'error');
+            document.getElementById('pos-musteri-ara').focus();
+            return;
+          }
+          const sgkRecete = document.getElementById('pos-recete').checked;
 
-        try {
-          const satis = await Api.post('/api/satislar', {
-            yerel_aktarim_id: aktarim,
-            musteri_id: musteriId || null,
-            odeme_tipi: odemeTipi,
-            sgk_recete: sgkRecete,
-            indirim_yuzdesi: indirimYuzdesiOku(),
-            odemeler,
-            ...(hediyeCek ? { hediye_ceki_kodu: hediyeCek.kod, hediye_ceki_tutari: cekTutari() } : {}),
-            ...(sigortaTutari() > 0
-              ? { sigorta_kurum_id: Number(document.getElementById('pos-sigorta-kurum').value), sigorta_tutari: sigortaTutari(), sigorta_provizyon: document.getElementById('pos-sigorta-provizyon').value.trim() || null }
-              : {}),
-            ...(odemeTipi === 'nakit' && secilenDoviz() && Number(document.getElementById('pos-nakit-alinan').value) > 0
-              ? { doviz: { cins: secilenDoviz().cins, tutar: Number(document.getElementById('pos-nakit-alinan').value) } }
-              : {}),
-            puan_kullan: Number(document.getElementById('pos-puan-kullan').value) || 0,
-            ...(document.getElementById('pos-recete-panel').hidden
-              ? {}
-              : {
-                  recete_no: document.getElementById('pos-recete-no').value || null,
-                  recete_turu: document.getElementById('pos-recete-turu').value || null,
-                  doktor_adi: document.getElementById('pos-doktor').value || null,
-                  recete_tarihi: document.getElementById('pos-recete-tarihi').value || null,
-                  hasta_tc: document.getElementById('pos-hasta-tc').value || null
-                }),
-            karekodlar: sepetKarekod.filter((k) => sepet.some((s) => s.ilac_id === k.ilac_id)).map((k) => k.kod),
-            kalemler: sepet.map((k) => ({ ilac_id: k.ilac_id, adet: k.adet, kullanim: k.kullanim || null, oneri: k.oneri ? 1 : undefined }))
-          });
-          sepetKarekod = [];
+          try {
+            const satis = await Api.post('/api/satislar', {
+              yerel_aktarim_id: aktarim,
+              musteri_id: musteriId || null,
+              odeme_tipi: odemeTipi,
+              sgk_recete: sgkRecete,
+              indirim_yuzdesi: indirimYuzdesiOku(),
+              odemeler,
+              ...(hediyeCek ? { hediye_ceki_kodu: hediyeCek.kod, hediye_ceki_tutari: cekTutari() } : {}),
+              ...(sigortaTutari() > 0
+                ? { sigorta_kurum_id: Number(document.getElementById('pos-sigorta-kurum').value), sigorta_tutari: sigortaTutari(), sigorta_provizyon: document.getElementById('pos-sigorta-provizyon').value.trim() || null }
+                : {}),
+              ...(odemeTipi === 'nakit' && secilenDoviz() && Number(document.getElementById('pos-nakit-alinan').value) > 0
+                ? { doviz: { cins: secilenDoviz().cins, tutar: Number(document.getElementById('pos-nakit-alinan').value) } }
+                : {}),
+              puan_kullan: Number(document.getElementById('pos-puan-kullan').value) || 0,
+              ...(document.getElementById('pos-recete-panel').hidden
+                ? {}
+                : {
+                    recete_no: document.getElementById('pos-recete-no').value || null,
+                    recete_turu: document.getElementById('pos-recete-turu').value || null,
+                    doktor_adi: document.getElementById('pos-doktor').value || null,
+                    recete_tarihi: document.getElementById('pos-recete-tarihi').value || null,
+                    hasta_tc: document.getElementById('pos-hasta-tc').value || null
+                  }),
+              karekodlar: sepetKarekod.filter((k) => sepet.some((s) => s.ilac_id === k.ilac_id)).map((k) => k.kod),
+              kalemler: sepet.map((k) => ({ ilac_id: k.ilac_id, adet: k.adet, kullanim: k.kullanim || null, oneri: k.oneri ? 1 : undefined }))
+            });
+            sepetKarekod = [];
 
-          const uyariMetni = satis.kritik_stok_uyarisi.length
-            ? '<p style="color:var(--warning)">Uyarı: ' +
-              satis.kritik_stok_uyarisi.map((u) => `${UI.esc(u.ad)} (kalan: ${u.kalan_stok})`).join(', ') +
-              ' kritik stok seviyesinde.</p>'
-            : '';
-
-          const indirimSatiri =
-            satis.indirim_tutari > 0 || satis.kampanya_indirimi > 0 || satis.puan_indirimi > 0
-              ? `<div class="cart-total" style="font-size:13px;font-weight:400;padding:4px 0;border-top:none">
-                   <span>${WebDil.t("Ara Toplam")}</span><span>${UI.tl(satis.ara_toplam)}</span>
-                 </div>
-                 ${
-                   satis.kampanya_indirimi > 0
-                     ? `<div class="cart-total" style="font-size:13px;font-weight:400;padding:0 0 4px;border-top:none;color:var(--success)">
-                          <span>${WebDil.t("Kampanya İndirimi")}</span><span>-${UI.tl(satis.kampanya_indirimi)}</span>
-                        </div>`
-                     : ''
-                 }
-                 ${
-                   satis.indirim_tutari > 0
-                     ? `<div class="cart-total" style="font-size:13px;font-weight:400;padding:0 0 4px;border-top:none;color:var(--danger)">
-                          <span>${WebDil.t("İndirim")}</span><span>-${UI.tl(satis.indirim_tutari)}</span>
-                        </div>`
-                     : ''
-                 }
-                 ${
-                   satis.puan_indirimi > 0
-                     ? `<div class="cart-total" style="font-size:13px;font-weight:400;padding:0 0 4px;border-top:none;color:var(--success)">
-                          <span>Puan (${satis.kullanilan_puan})</span><span>-${UI.tl(satis.puan_indirimi)}</span>
-                        </div>`
-                     : ''
-                 }`
+            const uyariMetni = satis.kritik_stok_uyarisi.length
+              ? '<p style="color:var(--warning)">Uyarı: ' +
+                satis.kritik_stok_uyarisi.map((u) => `${UI.esc(u.ad)} (kalan: ${UI.esc(u.kalan_stok)})`).join(', ') +
+                ' kritik stok seviyesinde.</p>'
               : '';
 
-          const modal = SayfaIsleri.pencereAc(container, `
-            <div id="fis-icerik">
-              <h3>Satış Tamamlandı #${satis.id}</h3>
-              <p style="color:var(--text-muted);font-size:12px">${UI.tarih(satis.tarih)}</p>
-              <table>
-                <thead><tr><th>${WebDil.t("Ürün")}</th><th class="num">${WebDil.t("Adet")}</th><th class="num">${WebDil.t("Tutar")}</th></tr></thead>
-                <tbody>
-                  ${satis.kalemler
-                    .map(
-                      (k) => `<tr><td>${UI.esc(k.ilac_adi)}${
-                        k.kampanya_adi ? `<br /><small style="color:var(--success)">${UI.esc(k.kampanya_adi)} (-${UI.tl(k.kalem_indirimi)})</small>` : ''
-                      }</td><td class="num">${k.adet}</td><td class="num">${UI.tl(k.birim_fiyat * k.adet)}</td></tr>`
-                    )
-                    .join('')}
-                </tbody>
-              </table>
-              ${indirimSatiri}
-              <div class="cart-total"><span>${WebDil.t("Toplam")}</span><span>${UI.tl(satis.toplam_tutar)}</span></div>
-              ${
-                satis.odemeler && satis.odemeler.length
-                  ? `<p class="form-ipucu">Ödeme: ${satis.odemeler.map((o) => `${o.odeme_tipi === 'nakit' ? 'Nakit' : 'Kart'} ${UI.tl(o.tutar)}`).join(' + ')}</p>`
-                  : ''
-              }
-              ${satis.sigorta_tutari > 0 ? `<p class="form-ipucu">${WebDil.t("Özel sigorta kurum payı")}: <b>${UI.tl(satis.sigorta_tutari)}</b>${satis.sigorta_provizyon ? ` · ${WebDil.t("Provizyon")} ${UI.esc(satis.sigorta_provizyon)}` : ''}</p>` : ''}
-              ${satis.doviz_cinsi ? `<p class="form-ipucu">${WebDil.t("Döviz alındı")}: <b>${satis.doviz_tutari} ${satis.doviz_cinsi}</b> (${UI.tl(satis.doviz_tl)}) · ${WebDil.t("Para üstü")} <b>${UI.tl(satis.doviz_para_ustu)}</b></p>` : ''}
-              ${satis.hediye_ceki_tutari > 0 ? `<p class="form-ipucu">${WebDil.t("Hediye çekiyle ödenen")}: <b>${UI.tl(satis.hediye_ceki_tutari)}</b></p>` : ''}
-              ${satis.kazanilan_puan > 0 ? `<p class="form-ipucu">${WebDil.t("Kazanılan puan:")} <b>${satis.kazanilan_puan}</b></p>` : ''}
-              ${uyariMetni}
-            </div>
-            <div class="modal-actions" style="flex-wrap:wrap"><button class="secondary" data-action="not">${WebDil.t("Kullanım notu gönder")}</button><button class="secondary" data-action="fatura">${WebDil.t("e-Arşiv fatura")}</button><button class="secondary" data-action="etiket">${WebDil.t("Kullanım etiketi")}</button>${['admin', 'eczaci'].includes(ctx?.user?.rol) ? `<button class="secondary" data-action="belgeler">${WebDil.t('Belgeler')}</button>` : ''}<button class="secondary" data-action="yazdir">${WebDil.t("Fiş Yazdır")}</button><button data-action="kapat">${WebDil.t("Tamam")}</button></div>
-          `);
-          modal.querySelector('[data-action="kapat"]').addEventListener('click', () => UI.closeModal(modal));
-          modal.querySelector('[data-action="belgeler"]')?.addEventListener('click', () => {
-            UI.closeModal(modal);
-            window.EczamBelgeler.ac('recete', satis.id);
-          });
-          modal.querySelector('[data-action="yazdir"]').addEventListener('click', () => window.print());
-          modal.querySelector('[data-action="not"]').addEventListener('click', () => hastaNotuGonder(satis.id));
-          modal.querySelector('[data-action="fatura"]').addEventListener('click', async () => {
-            UI.closeModal(modal);
-            try {
-              const musteri = satis.musteri_id ? await Api.get('/api/musteriler/' + satis.musteri_id) : null;
-              await EczamEArsiv.faturaAc(satis.id, musteri);
-            } catch (err) {
-              UI.toast(err.message, 'error');
-            }
-          });
-          modal.querySelector('[data-action="etiket"]').addEventListener('click', () => {
-            UI.closeModal(modal);
-            kullanimEtiketleriAc(satis.id);
-          });
+            const indirimSatiri =
+              satis.indirim_tutari > 0 || satis.kampanya_indirimi > 0 || satis.puan_indirimi > 0
+                ? `<div class="cart-total" style="font-size:13px;font-weight:400;padding:4px 0;border-top:none">
+                     <span>${WebDil.t("Ara Toplam")}</span><span>${UI.esc(UI.tl(satis.ara_toplam))}</span>
+                   </div>
+                   ${
+                     satis.kampanya_indirimi > 0
+                       ? `<div class="cart-total" style="font-size:13px;font-weight:400;padding:0 0 4px;border-top:none;color:var(--success)">
+                            <span>${WebDil.t("Kampanya İndirimi")}</span><span>-${UI.esc(UI.tl(satis.kampanya_indirimi))}</span>
+                          </div>`
+                       : ''
+                   }
+                   ${
+                     satis.indirim_tutari > 0
+                       ? `<div class="cart-total" style="font-size:13px;font-weight:400;padding:0 0 4px;border-top:none;color:var(--danger)">
+                            <span>${WebDil.t("İndirim")}</span><span>-${UI.esc(UI.tl(satis.indirim_tutari))}</span>
+                          </div>`
+                       : ''
+                   }
+                   ${
+                     satis.puan_indirimi > 0
+                       ? `<div class="cart-total" style="font-size:13px;font-weight:400;padding:0 0 4px;border-top:none;color:var(--success)">
+                            <span>Puan (${UI.esc(satis.kullanilan_puan)})</span><span>-${UI.esc(UI.tl(satis.puan_indirimi))}</span>
+                          </div>`
+                       : ''
+                   }`
+                : '';
 
-          tesekkurZamani = Date.now();
-          musteriEkraninaGonder({ durum: 'tesekkur', kalemler: [], toplam: satis.toplam_tutar });
-          UI.toast(WebDil.t("Satış tamamlandı"), 'success');
-          await SayfaIsleri.izle(container, () => view.render(container, ctx), false);
-        } catch (err) {
-          UI.toast(err.message, 'error');
+            const modal = SayfaIsleri.pencereAc(container, `
+              <div id="fis-icerik">
+                <h3>Satış Tamamlandı #${UI.esc(satis.id)}</h3>
+                <p style="color:var(--text-muted);font-size:12px">${UI.esc(UI.tarih(satis.tarih))}</p>
+                <table>
+                  <thead><tr><th>${WebDil.t("Ürün")}</th><th class="num">${WebDil.t("Adet")}</th><th class="num">${WebDil.t("Tutar")}</th></tr></thead>
+                  <tbody>
+                    ${satis.kalemler
+                      .map(
+                        (k) => `<tr><td>${UI.esc(k.ilac_adi)}${
+                          k.kampanya_adi ? `<br /><small style="color:var(--success)">${UI.esc(k.kampanya_adi)} (-${UI.esc(UI.tl(k.kalem_indirimi))})</small>` : ''
+                        }</td><td class="num">${UI.esc(k.adet)}</td><td class="num">${UI.esc(UI.tl(k.birim_fiyat * k.adet))}</td></tr>`
+                      )
+                      .join('')}
+                  </tbody>
+                </table>
+                ${indirimSatiri}
+                <div class="cart-total"><span>${WebDil.t("Toplam")}</span><span>${UI.esc(UI.tl(satis.toplam_tutar))}</span></div>
+                ${
+                  satis.odemeler && satis.odemeler.length
+                    ? `<p class="form-ipucu">Ödeme: ${satis.odemeler.map((o) => `${o.odeme_tipi === 'nakit' ? 'Nakit' : 'Kart'} ${UI.esc(UI.tl(o.tutar))}`).join(' + ')}</p>`
+                    : ''
+                }
+                ${satis.sigorta_tutari > 0 ? `<p class="form-ipucu">${WebDil.t("Özel sigorta kurum payı")}: <b>${UI.esc(UI.tl(satis.sigorta_tutari))}</b>${satis.sigorta_provizyon ? ` · ${WebDil.t("Provizyon")} ${UI.esc(satis.sigorta_provizyon)}` : ''}</p>` : ''}
+                ${satis.doviz_cinsi ? `<p class="form-ipucu">${WebDil.t("Döviz alındı")}: <b>${UI.esc(satis.doviz_tutari)} ${UI.esc(satis.doviz_cinsi)}</b> (${UI.esc(UI.tl(satis.doviz_tl))}) · ${WebDil.t("Para üstü")} <b>${UI.esc(UI.tl(satis.doviz_para_ustu))}</b></p>` : ''}
+                ${satis.hediye_ceki_tutari > 0 ? `<p class="form-ipucu">${WebDil.t("Hediye çekiyle ödenen")}: <b>${UI.esc(UI.tl(satis.hediye_ceki_tutari))}</b></p>` : ''}
+                ${satis.kazanilan_puan > 0 ? `<p class="form-ipucu">${WebDil.t("Kazanılan puan:")} <b>${UI.esc(satis.kazanilan_puan)}</b></p>` : ''}
+                ${uyariMetni}
+              </div>
+              <div class="modal-actions" style="flex-wrap:wrap"><button class="secondary" data-action="not">${WebDil.t("Kullanım notu gönder")}</button><button class="secondary" data-action="fatura">${WebDil.t("e-Arşiv fatura")}</button><button class="secondary" data-action="etiket">${WebDil.t("Kullanım etiketi")}</button>${['admin', 'eczaci'].includes(ctx?.user?.rol) ? `<button class="secondary" data-action="belgeler">${WebDil.t('Belgeler')}</button>` : ''}<button class="secondary" data-action="yazdir">${WebDil.t("Fiş Yazdır")}</button><button data-action="kapat">${WebDil.t("Tamam")}</button></div>
+            `);
+            modal.querySelector('[data-action="kapat"]').addEventListener('click', () => UI.closeModal(modal));
+            modal.querySelector('[data-action="belgeler"]')?.addEventListener('click', () => {
+              UI.closeModal(modal);
+              window.EczamBelgeler.ac('recete', satis.id);
+            });
+            modal.querySelector('[data-action="yazdir"]').addEventListener('click', () => window.print());
+            modal.querySelector('[data-action="not"]').addEventListener('click', () => hastaNotuGonder(satis.id));
+            modal.querySelector('[data-action="fatura"]').addEventListener('click', async () => {
+              UI.closeModal(modal);
+              try {
+                const musteri = satis.musteri_id ? await Api.get('/api/musteriler/' + satis.musteri_id) : null;
+                await EczamEArsiv.faturaAc(satis.id, musteri);
+              } catch (err) {
+                UI.toast(err.message, 'error');
+              }
+            });
+            modal.querySelector('[data-action="etiket"]').addEventListener('click', () => {
+              UI.closeModal(modal);
+              kullanimEtiketleriAc(satis.id);
+            });
+
+            tesekkurZamani = Date.now();
+            musteriEkraninaGonder({ durum: 'tesekkur', kalemler: [], toplam: satis.toplam_tutar });
+            UI.toast(WebDil.t("Satış tamamlandı"), 'success');
+            await SayfaIsleri.izle(container, () => view.render(container, ctx), false);
+          } catch (err) {
+            UI.toast(err.message, 'error');
+          }
+        } finally {
+          satisSuruyor = false;
+          tamamlaDugmesi.disabled = false;
+          tamamlaDugmesi.removeAttribute('aria-busy');
         }
       });
 
@@ -1536,9 +1592,9 @@
               ? `<table><thead><tr><th>${WebDil.t("Not")}</th><th>${WebDil.t("Ürünler")}</th><th>${WebDil.t("Kasiyer")}</th><th>${WebDil.t("Saat")}</th><th></th></tr></thead><tbody>${liste
                   .map(
                     (b) => `<tr><td>${UI.esc(b.etiket || '-')}</td>
-                      <td>${b.veri.sepet.map((k) => `${UI.esc(k.ad)} ×${k.adet}`).join(', ')}</td>
-                      <td>${UI.esc(b.kullanici_adi || '-')}</td><td>${UI.tarih(b.tarih).slice(11)}</td>
-                      <td class="actions-col"><button data-geri="${b.id}">${WebDil.t("Geri Al")}</button><button class="danger secondary" data-sil="${b.id}">${WebDil.t("Sil")}</button></td></tr>`
+                      <td>${b.veri.sepet.map((k) => `${UI.esc(k.ad)} ×${UI.esc(k.adet)}`).join(', ')}</td>
+                      <td>${UI.esc(b.kullanici_adi || '-')}</td><td>${UI.esc(UI.tarih(b.tarih).slice(11))}</td>
+                      <td class="actions-col"><button data-geri="${UI.esc(b.id)}">${WebDil.t("Geri Al")}</button><button class="danger secondary" data-sil="${UI.esc(b.id)}">${WebDil.t("Sil")}</button></td></tr>`
                   )
                   .join('')}</tbody></table>`
               : `<div class="empty-state">${WebDil.t("Bekleyen sepet yok")}</div>`
@@ -1642,6 +1698,13 @@
       kisayolKaldiricilari.get(container)?.();
       const genelKisayolDinleyici = (e) => {
         if (location.hash !== '#satis') return;
+        if (e.repeat || e.isComposing || document.querySelector('.modal-backdrop, .hs-perde')) return;
+        if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && ['Digit1', 'Digit2', 'Digit3'].includes(e.code)) {
+          e.preventDefault();
+          const odemeler = { Digit1: 'nakit', Digit2: 'karma', Digit3: 'sgk' };
+          container.querySelector(`[data-odeme-sec="${odemeler[e.code]}"]`)?.click();
+          return;
+        }
         if (e.key === 'F1') {
           e.preventDefault();
           ftusIsle('F1');
