@@ -5,6 +5,14 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.113]
+
+### Fatura
+
+- Yerel fatura okuma, para simgesiyle birleşen tutarları kalem ve toplam hesaplarıyla doğrular; KDV toplamını daha iyi tanır.
+- Kısa Türkçe ay adları ve gün vadeli ödeme bilgileri okunur; bedelsiz ürünler mal fazlası olarak korunur.
+- Belge iskontosu ve özet satırlarının ürünlere karışması önlenir.
+
 ## [1.14.112]
 
 ### Fatura
