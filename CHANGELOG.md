@@ -5,6 +5,14 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.112]
+
+### Fatura
+
+- KDV dahil sütunlu faturalar, sıfır KDV dahil, stok maliyetiyle uyumlu KDV hariç fiyatlara çevrilir.
+- Fiyat farkı faturalarında fark fiyatı ve ödenecek toplam okunur; ilgili alış faturasıyla bağlantı kurulur.
+- İki satırlı termal kalemler ve Türkçe harfli fatura numaraları okunur; belirsiz veriler kontrol için işaretlenir.
+
 ## [1.14.111]
 
 ### Fatura
