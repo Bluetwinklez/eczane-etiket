@@ -1,0 +1,17 @@
+ORNEK ECZACILAR KOOPERATIFI
+Fatura No : 7300112233
+Fatura Tarihi : 05.11.2026
+Fatura Saati : 10:12:44
+ABC2026000123456
+SN PSF Miktar Ecz. Kari DSF Iskonto KDV Tutar
+1 ORNEKILAC 4 MG 1 AMPUL
+50,00 6 12,00 38,00 10
+228,00
+2 DENEMEKS 500 MG FLAKON
+100,00 3 12,00 80,00 10 10 216,00
+Vade = 05.02.2027 | 482,40
+Mal Bedeli 444,00
+Kdv 44,40
+Genel 488,40
+=====BEKLENEN=====
+{"b":{"fatura_no":"ABC2026000123456","tarih":"2026-11-05","vade_tarihi":"2027-02-05","kdv_haric":444,"kdv":44.4,"toplam":488.4},"k":[{"m":6,"mf":null,"t":228,"kdv":10,"isk":0},{"m":3,"mf":null,"t":216,"kdv":10,"isk":10}]}

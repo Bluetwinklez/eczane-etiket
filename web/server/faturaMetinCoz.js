@@ -1079,6 +1079,40 @@ function adSatiriMi(satir) {
   // Ürün adı satırının sonunda tutar olmaz (öyleyse tek satırlı kalemdir)
   return !/\d[.,]\d{2}\s*$/.test(satir) && !TARIH_ADAYI.test(satir);
 }
+
+// Depo sütunlarının olası okumaları aynı kuruş hesabıyla doğrulanır; yazılı tutar korunur.
+function toptanciTutarHesabi(hucreler) {
+  if (hucreler.length !== 7) return {};
+  const [, miktar, , dsf, isk, , tutar] = hucreler.map((h) => h.deger);
+  if (!Number.isInteger(miktar) || miktar <= 0 || dsf === null || dsf < 0 || isk === null || isk < 0 || tutar === null || tutar < 0) return {};
+  const tutarKurus = kurus(tutar);
+  const hesapla = (indirim = {}) => kurus(satirMaliyeti({ miktar, birim_fiyat: dsf, ...indirim }).hesaplanan_tutar);
+  const yakin = (n) => n !== null && n >= tutarKurus - 2n && n <= tutarKurus + 2n;
+  const brut = hesapla();
+  const tutarIsk = yakin(hesapla({ iskonto_tutari: isk }));
+  const oranIsk = !tutarIsk && isk > 0 && isk < 100 && yakin(hesapla({ iskonto_orani: isk }));
+  const netDsf = !tutarIsk && !oranIsk && hucreler[4].zincir && yakin(brut);
+  return { brut, tutarKurus, tutarIsk, oranIsk, netDsf };
+}
+
+function toptanciHucreleriniTamamla(hucreler, sonrakiSatir) {
+  const sifirIskontoEkle = (h) => [...h.slice(0, 4), { ham: '0', deger: 0, yuzde: false }, ...h.slice(4)];
+  const tutarli = (h) => {
+    const { tutarIsk, oranIsk, netDsf } = toptanciTutarHesabi(h);
+    return KDV_ORANLARI.has(h[5]?.deger) && (tutarIsk || oranIsk || netDsf);
+  };
+  // İskontosuz altı hücreli satır zaten tam ve tutarlıysa devam satırına bakılmaz.
+  if (hucreler.length === 6) {
+    const tam = sifirIskontoEkle(hucreler);
+    if (tutarli(tam)) return { hucreler: tam, devam: false };
+  }
+  // Beş/altı hücreli satırın son hücresi KDV olabilir. Yalnız hemen altındaki tek tutarı dene;
+  // boş satır, sayfa sınırı, vade ve özet satırları geçilmez, toplam hesaplanıp uydurulmaz.
+  if (![5, 6].includes(hucreler.length) || !/^(?:\d[\d.]*,\d{2}|\d+\.\d{2})$/.test(sonrakiSatir)) return { hucreler, devam: false };
+  const tam = [...(hucreler.length === 5 ? sifirIskontoEkle(hucreler) : hucreler), { ham: sonrakiSatir, deger: sayiCoz(sonrakiSatir), yuzde: false }];
+  return tutarli(tam) ? { hucreler: tam, devam: true } : { hucreler, devam: false };
+}
+
 function ikiSatirKalemCoz(adSatiri, hucreler, toptanci) {
   const urun_adi = adSatiri.replace(/^\s*\d{1,3}[.)]?\s+/, '').trim();
   const meta = { belirsiz: [], duzeltilen: [], hesaplanan: [], iskonto_zinciri: null, barkod_ham: null, iki_satir: true };
@@ -1093,14 +1127,9 @@ function ikiSatirKalemCoz(adSatiri, hucreler, toptanci) {
     kalem.birim_fiyat = dsf;
     if (KDV_ORANLARI.has(kdv)) kalem.kdv_orani = kdv;
     if (hucreler[5].duzeltildi) meta.duzeltilen.push({ alan: 'kdv_orani', ham: hucreler[5].ham, yeni: '1' });
-    const brut = kalem.miktar ? Math.round(kalem.miktar * dsf * 100) : null;
-    const tutarKurus = Math.round(kalem.tutar * 100);
     // Sütun sırası doğrulanamıyorsa (miktar × DSF − iskonto ≠ tutar) kontrol istenir
     // İskonto sütunu tutar, yüzde ya da zincir yüzde ("28+5") olabilir; DSF zaten net yazılmışsa tutar = miktar × DSF olur
-    const iskHucre = hucreler[4];
-    const tutarIsk = brut && Math.abs(brut - Math.round(isk * 100) - tutarKurus) <= 2;
-    const oranIsk = brut && !tutarIsk && isk > 0 && isk < 100 && Math.abs(Math.round(brut * (1 - isk / 100)) - tutarKurus) <= 2;
-    const netDsf = brut && !tutarIsk && !oranIsk && Math.abs(brut - tutarKurus) <= 2 && iskHucre.zincir;
+    const { brut, tutarKurus, tutarIsk, oranIsk, netDsf } = toptanciTutarHesabi(hucreler);
     if (!tutarIsk && !oranIsk && !netDsf) {
       meta.atama_belirsiz = true;
       // Sütunlar doğrulanamıyorsa DSF güvenilmez: miktar ve tutar kalır, birim fiyat uydurulmaz
@@ -1108,13 +1137,14 @@ function ikiSatirKalemCoz(adSatiri, hucreler, toptanci) {
     }
     // Tek kuruş basamağı OCR kesintisi olabilir. Eksik basamağı sıfır varsayma.
     else if (psfHucre !== null && psfHucre >= dsf && !/[.,]\d$/.test(hucreler[0].ham)) kalem.psf = psfHucre;
-    if (oranIsk || netDsf) kalem.iskonto_orani = isk;
+    if (oranIsk || netDsf || (tutarIsk && isk === 0)) kalem.iskonto_orani = isk;
     if (brut && tutarIsk && isk > 0) {
       // İskonto tutar olarak yazılır; iki haneli yüzdeye çevrilince tutar kuruşu kayıyorsa birim fiyat net (iskontolu) alınır
-      const oran = Math.round((isk * 10000) / (brut / 100)) / 100;
-      if (Math.abs(Math.round(brut * (1 - oran / 100)) - tutarKurus) <= 1) kalem.iskonto_orani = oran;
-      else if (tutarKurus % kalem.miktar === 0) {
-        kalem.birim_fiyat = tutarKurus / kalem.miktar / 100;
+      const oran = Math.round((isk * 10000) / para(brut)) / 100;
+      const oranli = kurus(satirMaliyeti({ miktar: kalem.miktar, birim_fiyat: dsf, iskonto_orani: oran }).hesaplanan_tutar);
+      if (oranli !== null && oranli >= tutarKurus - 1n && oranli <= tutarKurus + 1n) kalem.iskonto_orani = oran;
+      else if (tutarKurus % BigInt(kalem.miktar) === 0n) {
+        kalem.birim_fiyat = para(tutarKurus / BigInt(kalem.miktar));
         meta.net_fiyat = { dsf, iskonto: isk };
       } else kalem.iskonto_orani = oran;
     }
@@ -1672,6 +1702,12 @@ function metindenFaturaCoz(metin, qr = null, secenek = {}) {
         if (gurultuluSayi) hucreler = gurultuluSayi.hucreler;
       }
       if (hucreler && (toptanci || hucreler.length >= 4 || gurultuluSayi)) {
+        let tutarDevami = false;
+        if (toptanci && !gurultuluSayi) {
+          const tam = toptanciHucreleriniTamamla(hucreler, cozum[j + 1] || '');
+          hucreler = tam.hucreler;
+          tutarDevami = tam.devam;
+        }
         aktifKalem = ikiSatirKalemCoz(gurultulu ? adKuyrukTemizle(satir) : satir, hucreler, toptanci);
         if (gurultuluSayi) {
           aktifKalem._meta.gurultulu = true;
@@ -1679,8 +1715,8 @@ function metindenFaturaCoz(metin, qr = null, secenek = {}) {
           if (gurultuluSayi.duzeltme) aktifKalem._meta.duzeltilen.push(gurultuluSayi.duzeltme);
         }
         kalemlerHam.push(aktifKalem);
-        kalemSatirlari.push({ satir: i, devam: [j], meta: aktifKalem._meta });
-        i = j;
+        kalemSatirlari.push({ satir: i, devam: tutarDevami ? [j, j + 1] : [j], meta: aktifKalem._meta });
+        i = j + (tutarDevami ? 1 : 0);
         continue;
       }
     }
