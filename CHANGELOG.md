@@ -5,6 +5,12 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.105]
+
+### Fatura
+
+- Fatura listesindeki yardımcı yazıların açılış sırasında soluklaşması giderildi; gündüz ve gece görünümünde metinler ilk andan itibaren okunaklı kalır.
+
 ## [1.14.104]
 
 ### Fatura
