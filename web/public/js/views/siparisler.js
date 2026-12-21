@@ -184,9 +184,9 @@
 
   // Bitmek uzere olan urunler, en ucuza alinan depoya gore gruplanmis taslak siparisler
   // stok: Stok Analizi'nden gelen secim { gun: analiz donemi, ids: [] } (bos ids = bitecek / tukenenler); gun burada hedef gun olur
-  async function otomatikSiparis(container, tedarikciler, gun = 7, stok = null) {
+  async function otomatikSiparis(container, tedarikciler, gun = 7, stok = null, zam = null) {
     let v, depolar;
-    const adres = stok
+    const adres = zam ? '/api/zam-gunu/taslak?' + zam : stok
       ? `/api/stok-analizi/siparis-onerisi?gun=${stok.gun}&hedef=${gun}${stok.ids && stok.ids.length ? '&ids=' + stok.ids.join(',') : ''}`
       : `/api/siparisler/oneri?gun=${gun}`;
     try {
@@ -194,12 +194,15 @@
     } catch (err) {
       return UI.toast(err.message, 'error');
     }
+    const esc = (v) => UI.esc(String(v ?? ''));
     const canliDepolar = new Set(depolar.filter((d) => d.fiyat_stok).map((d) => d.id));
-    const tedSecenek = (sec) => `<option value="">— depo seçin —</option>${tedarikciler.map((t) => `<option value="${t.id}" ${sec === t.id ? 'selected' : ''}>${UI.esc(t.firma_adi)}</option>`).join('')}`;
+    const tedSecenek = (sec) => `<option value="">— depo seçin —</option>${tedarikciler.map((t) => `<option value="${esc(t.id)}" ${sec === t.id ? 'selected' : ''}>${UI.esc(t.firma_adi)}</option>`).join('')}`;
     const m = SayfaIsleri.pencereAc(container, `
       <h3 class="modal-genis">Otomatik sipariş listesi</h3>
       ${
-        stok
+        zam
+          ? '<p>Zam günü hazırlığının nakit sınırına göre hesaplanan adetleri. Önizlemeyi inceleyin, depoyu ve grubu seçip onaylayın. Adetleri değiştirirseniz nakit sınırını yeniden kontrol edin. Son kullanma uyarıları hazırlık ekranındadır.</p>'
+          : stok
           ? `<p class="form-ipucu" style="margin-top:0">Stok Analizi'nden (son ${stok.gun} günün satış hızı) ${stok.ids && stok.ids.length ? 'seçilen' : 'bitecek ve tükenen'} ürünler; <select id="os-gun" style="width:auto;display:inline-block">${v.hedefler.map((g) => `<option value="${g}" ${g === v.hedef ? 'selected' : ''}>${g} gün</option>`).join('')}</select> yetecek kadar önerildi (eldeki stok ve yoldaki siparişler düşüldü). Her ürün son 6 ayda <b>en ucuza aldığınız depoya</b> göre gruplandı.</p>`
           : `<p class="form-ipucu" style="margin-top:0">Satış hızına göre <select id="os-gun" style="width:auto;display:inline-block">${[3, 7, 14, 30].map((g) => `<option value="${g}" ${g === v.gun ? 'selected' : ''}>${g} gün</option>`).join('')}</select> içinde bitecek ürünler, 30 günlük ihtiyaç kadar önerildi. Yoldaki (bekleyen) siparişler düşüldü. Her ürün son 6 ayda <b>en ucuza aldığınız depoya</b> göre gruplandı.</p>`
       }
@@ -207,16 +210,16 @@
         v.gruplar.length
           ? v.gruplar
               .map(
-                (g, gi) => `<div class="card" style="margin:0 0 10px" data-grup="${gi}">
-              <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><label style="margin:0;flex:1"><input type="checkbox" class="os-grup" data-g="${gi}" style="width:auto" ${g.tedarikci_id ? 'checked' : ''} /> <b>${UI.esc(g.tedarikci)}</b></label>
-                <select class="os-ted" data-g="${gi}" style="width:auto">${tedSecenek(g.tedarikci_id)}</select><b>${UI.tl(g.tutar)}</b>
+                (g, gi) => `<div class="card" style="margin:0 0 10px" data-grup="${esc(gi)}">
+              <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><label style="margin:0;flex:1"><input type="checkbox" class="os-grup" data-g="${esc(gi)}" style="width:auto" ${g.tedarikci_id ? 'checked' : ''} /> <b>${UI.esc(g.tedarikci)}</b></label>
+                <select class="os-ted" aria-label="Sipariş deposu" data-g="${esc(gi)}" style="width:auto">${tedSecenek(g.tedarikci_id)}</select><b>${esc(UI.tl(g.tutar))}</b>
                 <button type="button" class="secondary" data-depo-fiyat ${canliDepolar.has(g.tedarikci_id) ? '' : 'hidden'}>Depodan canlı fiyat/stok sor</button></div>
               <div data-depo-sonuc></div>
               <div class="tablo-kaydir"><table><thead><tr><th></th><th>Ürün</th><th class="num">Stok</th><th class="num">Yeter</th><th class="num">Yolda</th><th class="num">Adet</th><th class="num">Birim</th><th>Diğer depolar</th></tr></thead><tbody>
               ${g.kalemler
                 .map(
-                  (k, ki) => `<tr><td><input type="checkbox" class="os-kalem" data-g="${gi}" data-k="${ki}" checked style="width:auto" /></td><td>${UI.esc(k.ad)}</td><td class="num">${k.stok}</td><td class="num">${k.yetecek_gun} gün</td><td class="num">${k.yolda || '-'}</td>
-                    <td class="num"><input type="number" min="1" class="os-adet" data-g="${gi}" data-k="${ki}" value="${k.istenen_adet}" style="width:70px" /></td><td class="num">${UI.tl(k.tahmini_birim_fiyat)}</td>
+                  (k, ki) => `<tr><td><input type="checkbox" class="os-kalem" aria-label="Ürünü siparişe ekle" data-g="${esc(gi)}" data-k="${esc(ki)}" checked style="width:auto" /></td><td>${UI.esc(k.ad)}</td><td class="num">${esc(k.stok)}</td><td class="num">${esc(k.yetecek_gun)} gün</td><td class="num">${esc(k.yolda || '-')}</td>
+                    <td class="num"><input type="number" min="1" class="os-adet" aria-label="Sipariş adedi" data-g="${esc(gi)}" data-k="${esc(ki)}" value="${esc(k.istenen_adet)}" style="width:70px" /></td><td class="num">${esc(UI.tl(k.tahmini_birim_fiyat))}</td>
                     <td><small class="form-ipucu">${k.alternatifler.map((a) => `${UI.esc(a.tedarikci)} ${a.fark_yuzde !== null ? `+%${a.fark_yuzde.toLocaleString('tr-TR')}` : ''}`).join(' · ') || '-'}</small></td></tr>`
                 )
                 .join('')}</tbody></table></div></div>`
@@ -226,7 +229,7 @@
       }
       <div class="modal-actions"><button class="secondary" data-action="kapat">Kapat</button>${v.gruplar.length ? '<button id="os-olustur">Seçilenleri taslak sipariş yap</button>' : ''}</div>`);
     m.querySelector('[data-action="kapat"]').addEventListener('click', () => UI.closeModal(m));
-    m.querySelector('#os-gun').addEventListener('change', (e) => {
+    m.querySelector('#os-gun')?.addEventListener('change', (e) => {
       UI.closeModal(m);
       otomatikSiparis(container, tedarikciler, Number(e.target.value), stok);
     });
@@ -354,6 +357,13 @@
         yeniSiparisModalGoster(() => view.render(container));
       });
       document.getElementById('oto-siparis-btn').addEventListener('click', () => otomatikSiparis(container, tedarikciler));
+      const zamTaslaginiAc = async () => {
+        const zamSecim = sessionStorage.getItem('eczam:zam-siparis');
+        sessionStorage.removeItem('eczam:zam-siparis');
+        if (zamSecim) await otomatikSiparis(container, tedarikciler, 84, null, zamSecim);
+      };
+      container.addEventListener('eczam:sayfa-gosterildi', zamTaslaginiAc);
+      await zamTaslaginiAc();
       // Stok Analizi'nden "sipariş önerisi" ile gelindiyse pencere o urunlerle acilir
       let stokSecim;
       try {
