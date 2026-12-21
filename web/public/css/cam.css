@@ -35,6 +35,10 @@
 :root[data-tasarim="cam"] .content > *:nth-child(4) { animation-delay: 150ms; }
 :root[data-tasarim="cam"] .content > *:nth-child(n + 5) { animation-delay: 200ms; }
 @keyframes cam-gir { from { opacity: 0; transform: translateY(10px); } }
+/* Liste kartı solarsa yardımcı yazıların kontrastı düşer.
+   İlk kareden itibaren renkler opak kalsın; yalnızca konum hareket etsin. */
+:root[data-tasarim="cam"] .card:where(#fa-liste-kart) { animation-name: cam-liste-gir; }
+@keyframes cam-liste-gir { from { transform: translateY(10px); } }
 :root[data-tasarim="cam"] .stat-tile { transition: transform 220ms cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 220ms; }
 :root[data-tasarim="cam"] .stat-tile:hover { transform: translateY(-4px); box-shadow: var(--ez-shadow-modal); }
 

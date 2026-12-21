@@ -103,10 +103,16 @@
 /* --- Sayfa gecisi: icerik asagidan hafifce belirir */
 @media (prefers-reduced-motion: no-preference) {
   :root[data-renk="mavi"] .content > * { animation: canli-belir 0.28s ease both; }
+  /* Fatura listesinin atası da ilk karede opak olmalı. */
+  :root[data-renk="mavi"] .content > :where(#fa-govde) { animation-name: canli-liste-belir; }
   :root[data-renk="mavi"] .content > *:nth-child(2) { animation-delay: 0.04s; }
   :root[data-renk="mavi"] .content > *:nth-child(3) { animation-delay: 0.08s; }
   :root[data-renk="mavi"] .content button:not(:disabled):hover, :root[data-renk="mavi"] a.dugme:hover { transform: translateY(-1px); }
   :root[data-renk="mavi"] .content button, :root[data-renk="mavi"] a.dugme { transition: transform 0.15s ease, box-shadow 0.15s ease, background 0.15s ease; }
+}
+@keyframes canli-liste-belir {
+  from { transform: translateY(8px); }
+  to { transform: none; }
 }
 @keyframes canli-belir {
   from { opacity: 0; transform: translateY(8px); }
