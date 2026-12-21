@@ -57,6 +57,7 @@ const TABLO_SIRASI = [
   'iade_kalemleri',
   'etkilesimler',
   'ilac_hatirlatmalari',
+  'ilac_takipleri',
   'sayimlar',
   'raf_etiketleri',
   'sayim_cihazlari',

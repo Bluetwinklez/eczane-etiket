@@ -482,6 +482,7 @@ function utsCsvUret(baglanti, { subeId, query }) {
 }
 
 const HAFIF_ISLER = new Map([
+  ['kronikTakvim', (baglanti, veri) => require('./kronikTakvim').takvim(baglanti, veri)],
   ['ilacBitisAdaylari', (baglanti, { subeId, filtre }) => require('./adayListeleri').bitisTahminleri(baglanti, subeId, filtre)],
   // Gruplama ve JSON üretimi de işçide kalır; mevcut tampon aktarımı satırları
   // ana iş parçacığına nesne nesne kopyalamadan HTTP yanıtına taşır.
@@ -552,6 +553,7 @@ if (!isMainThread && workerData?.hafif) {
   };
 
   const isler = new Map([
+    ['kronikTakvim', () => HAFIF_ISLER.get('kronikTakvim')],
     ['ilacBitisAdaylari', () => HAFIF_ISLER.get('ilacBitisAdaylari')],
     ['depoIadeAdaylari', () => HAFIF_ISLER.get('depoIadeAdaylari')],
     ['stokAnalizi', () => require('./routes/stokAnalizi').agirIsler.liste],

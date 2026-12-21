@@ -46,6 +46,7 @@ function musteriVerisi(musteri) {
   ).all(id, tc || null);
   const satisSecimi = 'SELECT id FROM satislar WHERE musteri_id = ? OR hasta_tc = ?';
   const tablolar = { musteri, satislar };
+  tablolar.ilac_takipleri = db.prepare('SELECT * FROM ilac_takipleri WHERE musteri_id = ? ORDER BY sube_id, ilac_id').all(id);
   for (const tablo of MUSTERI_TABLOLARI) {
     tablolar[tablo] = db.prepare(`SELECT * FROM ${tablo} WHERE musteri_id = ? ORDER BY id`).all(id);
   }
@@ -115,7 +116,7 @@ function anonimlestir(idler) {
            OR b.hasta_rapor_id IN (SELECT id FROM hasta_raporlari WHERE musteri_id = ?)`).all(id, tc, id);
       geriAlmalari.push(belgeDosyalari.kaldir(belgeler));
       for (const b of belgeler) db.prepare('DELETE FROM belgeler WHERE id = ?').run(b.id);
-      for (const tablo of ['bildirimler', 'ilac_hatirlatmalari', 'musteri_olcumleri']) {
+      for (const tablo of ['bildirimler', 'ilac_hatirlatmalari', 'ilac_takipleri', 'musteri_olcumleri']) {
         db.prepare(`DELETE FROM ${tablo} WHERE musteri_id = ?`).run(id);
       }
       db.prepare(
