@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { sunucuBaslat, girisliIstemci } = require('./helpers');
+const { sunucuBaslat, girisliIstemci, istemci } = require('./helpers');
 const G = require('../server/guncellemeServisi');
 const { db, ayarYaz } = require('../server/db');
 
@@ -80,6 +80,8 @@ beforeEach(async () => {
   ayarYaz('guncelleme_bekleyen', '');
   ayarYaz('guncelleme_gecmisi', '');
   ayarYaz('guncelleme_otomatik', '');
+  ayarYaz('guncelleme_erteleme', '');
+  ayarYaz('guncelleme_etkinlik', '');
   db.prepare("DELETE FROM satislar WHERE tarih LIKE '2030-%'").run();
   db.prepare("DELETE FROM kasa_hareketleri WHERE tarih LIKE '2030-%'").run();
   db.prepare("DELETE FROM islem_kayitlari WHERE tarih LIKE '2030-%'").run();
@@ -98,6 +100,185 @@ test('varsayılan açık: ayar hiç yazılmamışsa otomatik güncelleme 02:00�
   assert.equal(d.otomatik.acik, true);
   assert.equal(d.otomatik.sonraki, 'bu_gece', 'yeni sürüm bu gece kurulacak');
   assert.equal(d.otomatik.engel, null);
+});
+
+test('indirme sırasında satış başlarsa kurulum ertelenir; aynı gece yeniden denenir', async () => {
+  let an = GECE;
+  let ilk = true;
+  const indir = sahteGithub();
+  kur({ simdi: () => an, fetchFn: async (adres, ...args) => {
+    if (adres.endsWith('/exe') && ilk) {
+      ilk = false;
+      db.prepare('INSERT INTO satislar (sube_id, toplam_tutar, tarih) VALUES (1, 0, ?)').run(sqliteZaman(an));
+    }
+    return indir(adres, ...args);
+  } });
+  await G.zamanlayiciAdimi();
+  await G.sonIslem();
+  assert.equal(baslatma(), undefined);
+  assert.equal(cagrilar.includes('yedek'), false);
+  let d = await G.durumGetir();
+  assert.equal(d.islem, null);
+  assert.equal(d.bekleyen, null);
+  assert.equal(d.gecmis.length, 0, 'erteleme başarısızlık kotasını tüketmez');
+  assert.equal(d.otomatik.engel.kod, 'son_satis');
+  assert.equal(Date.parse(d.otomatik.sonraki_deneme), GECE + 15 * 60000);
+  assert.deepEqual(fs.readdirSync(geciciKok), [], 'ertelenen indirme temizlenir');
+  an += 16 * 60000;
+  await G.zamanlayiciAdimi();
+  await G.sonIslem();
+  assert.ok(baslatma());
+  assert.ok(cagrilar.includes('yedek'));
+  d = await G.durumGetir();
+  assert.ok(d.bekleyen);
+});
+
+test('yedek sırasında başlayan iş başlatıcıdan hemen önce yeniden denetlenir', async () => {
+  kur({ yedekAl: async () => {
+    G.etkinlikBildir({ istemci: 'sentetik-yedek-istemci', acik: true }, { id: 3, sube_id: 1 });
+    return { basarili: true };
+  } });
+  await G.zamanlayiciAdimi();
+  await G.sonIslem();
+  const d = await G.durumGetir();
+  assert.equal(baslatma(), undefined);
+  assert.equal(d.bekleyen, null);
+  assert.equal(d.gecmis.length, 0);
+  assert.equal(d.otomatik.engel.kod, 'acik_islem');
+});
+
+test('indirme 05:00 sınırını aşarsa sonraki pencere beklenir', async () => {
+  let an = yerelAn(4, 59);
+  const indir = sahteGithub();
+  kur({ simdi: () => an, fetchFn: async (adres) => {
+    if (adres.endsWith('/exe')) an = yerelAn(5);
+    return indir(adres);
+  } });
+  await G.zamanlayiciAdimi();
+  await G.sonIslem();
+  assert.equal(baslatma(), undefined);
+  assert.equal(cagrilar.includes('yedek'), false);
+  assert.equal((await G.durumGetir()).otomatik.sonraki_deneme, new Date(yerelAn(2) + 86400000).toISOString());
+  assert.equal((await G.durumGetir()).gecmis.length, 0);
+});
+
+test('30 dakika ertele yalnız yöneticiye ve aynı kökene açıktır; süre dolunca denenir', async () => {
+  let an = GECE;
+  kur({ simdi: () => an });
+  await G.kontrolEt();
+  const yol = '/api/sistem/guncelleme/ertele';
+  assert.equal((await istemci(sunucu.base).onay(yol, {})).status, 401);
+  assert.equal((await eczaci.onay(yol, {})).status, 403);
+  assert.equal((await kasiyer.onay(yol, {})).status, 403);
+  assert.equal((await admin.post(yol, {})).status, 403);
+  assert.equal((await admin.post(yol, {}, { Origin: 'https://kotu.ornek' })).status, 403);
+  const r = await admin.onay(yol, {});
+  assert.equal(r.status, 200);
+  assert.equal(Date.parse(r.data.otomatik.sonraki_deneme), an + 30 * 60000);
+  assert.equal((await G.otomatikDene()).engel.kod, 'ertelendi');
+  an += 30 * 60000;
+  await G.zamanlayiciAdimi();
+  await G.sonIslem();
+  assert.ok(baslatma());
+  assert.equal((await admin.onay(yol, {})).status, 409, 'başlatılmış kurulum ertelenmez');
+});
+
+test('04:45 ertelemesi pencere dışına kurulum planlamaz; ayar ve erteleme yeniden açılışta korunur', async () => {
+  kur({ simdi: () => yerelAn(4, 45) });
+  await G.kontrolEt();
+  G.ertele();
+  G.sifirla();
+  kur({ simdi: () => yerelAn(4, 46) });
+  const d = await G.durumGetir();
+  assert.equal(d.otomatik.sonraki_deneme, new Date(yerelAn(2) + 86400000).toISOString());
+  assert.deepEqual(G.otomatikAyar(), { acik: true, baslangic: '02:00', bitis: '05:00' });
+});
+
+test('etkinlik nedeniyle yeniden planlama yöneticinin 30 dakikasını kısaltmaz', async () => {
+  let an = GECE;
+  kur({ simdi: () => an });
+  await G.kontrolEt();
+  G.ertele();
+  an += 60000;
+  G.etkinlikBildir({ istemci: 'sentetik-otuz-dakika', acik: true }, { id: 3, sube_id: 1 });
+  assert.equal((await G.otomatikDene()).engel.kod, 'acik_islem');
+  G.etkinlikBildir({ istemci: 'sentetik-otuz-dakika', acik: false }, { id: 3, sube_id: 1 });
+  an = GECE + 17 * 60000;
+  assert.equal((await G.otomatikDene()).engel.kod, 'ertelendi');
+  assert.equal((await G.durumGetir()).otomatik.erteleme_bitis, new Date(GECE + 30 * 60000).toISOString());
+  assert.equal(baslatma(), undefined);
+});
+
+test('indirme sürerken yönetici erteleyebilir veya otomatiği kapatabilir', async () => {
+  for (const eylem of [() => G.ertele(), () => G.otomatikAyarKaydet({ acik: false })]) {
+    G.sifirla();
+    ayarYaz('guncelleme_erteleme', '');
+    ayarYaz('guncelleme_otomatik', '');
+    const indir = sahteGithub();
+    kur({ fetchFn: async (adres) => {
+      if (adres.endsWith('/exe')) eylem();
+      return indir(adres);
+    } });
+    await G.zamanlayiciAdimi();
+    await G.sonIslem();
+    assert.equal(baslatma(), undefined);
+    assert.equal((await G.durumGetir()).gecmis.length, 0);
+  }
+});
+
+test('yeni sürüm yokken erteleme reddedilir; elle seçimi ertelemeden etkilenmez', async () => {
+  assert.throws(() => G.ertele(), /Bekleyen güncelleme yok/);
+  await G.kontrolEt();
+  G.otomatikAyarKaydet({ acik: false });
+  G.ertele();
+  assert.equal(G.otomatikAyar().acik, false);
+  assert.equal((await G.durumGetir()).otomatik.sonraki_deneme, null);
+  assert.equal((await G.otomatikDene()).engel.kod, 'kapali');
+});
+
+test('etkinlik bildirimi oturum ister; gövdedeki şubeyi kabul etmez ve başka sekme işi kapatamaz', async () => {
+  const yol = '/api/sistem/guncelleme/etkinlik';
+  const govde = { istemci: 'sentetik-kasa-istemci', acik: true, sube_id: 999, kullanici_id: 999 };
+  assert.equal((await istemci(sunucu.base).onay(yol, govde)).status, 401);
+  assert.equal((await kasiyer.post(yol, govde)).status, 403);
+  assert.equal((await kasiyer.onay(yol, { ...govde, acik: 'evet' })).status, 400);
+  assert.equal((await kasiyer.onay(yol, { ...govde, istemci: '../gecersiz' })).status, 400);
+  assert.equal((await kasiyer.onay(yol, govde)).status, 204);
+  assert.equal((await admin.onay(yol, { ...govde, acik: false })).status, 204);
+  const kayit = JSON.parse(require('../server/db').ayarOku('guncelleme_etkinlik'));
+  assert.equal(kayit.length, 1);
+  assert.equal(kayit[0].sube_id, 1);
+  assert.notEqual(kayit[0].kullanici_id, 999);
+  assert.equal(G._ic.mesgulMu().kod, 'acik_islem');
+});
+
+test('açık iş yenilendikçe korunur; kapandıktan sonra 15 dakika beklenir', async () => {
+  let an = GECE;
+  kur({ simdi: () => an });
+  const veri = { istemci: 'sentetik-stok-istemci', acik: true };
+  const user = { id: 3, sube_id: 2 };
+  G.etkinlikBildir(veri, user);
+  an += 14 * 60000;
+  G.etkinlikBildir(veri, user);
+  an += 14 * 60000;
+  assert.equal(G._ic.mesgulMu().kod, 'acik_islem');
+  G.etkinlikBildir({ ...veri, acik: false }, user);
+  assert.equal(G._ic.mesgulMu().kod, 'yakin_islem');
+  an += 15 * 60000 + 1;
+  assert.equal(G._ic.mesgulMu(), null);
+});
+
+test('git kurulumu da yedek sonrası başlayan açık satışla kesilmeden ertelenir', async () => {
+  yerel = { surum: '2.9.0', commit: 'a'.repeat(40), kisa: 'aaaaaaa', kurulum: 'git' };
+  kur({ fetchFn: async () => new Response(JSON.stringify({ sha: 'b'.repeat(40), commit: { message: 'Sentetik', committer: { date: '2029-12-10T10:00:00Z' } } })),
+    yedekAl: async () => {
+      G.etkinlikBildir({ istemci: 'sentetik-git-istemci', acik: true }, { id: 3, sube_id: 1 });
+      return { basarili: true };
+    } });
+  await G.zamanlayiciAdimi();
+  await G.sonIslem();
+  assert.equal(baslatma(), undefined);
+  assert.equal((await G.durumGetir()).gecmis.length, 0);
 });
 
 test('yalnız yönetici değiştirir; seçim hemen geçerli olur ve geri açılabilir', async () => {
