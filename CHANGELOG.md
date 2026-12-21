@@ -5,6 +5,13 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.116]
+
+### Fatura
+
+- Mal fazlası (MF) belirsiz satırlar artık onay öncesi kontrol listesinde; MF girilmeden ya da kontrol edildi diye işaretlenmeden fatura onaylanmaz.
+- Bedelsiz satır birleştirilen e-faturalarda uyarılar doğru satır numarasını gösterir.
+
 ## [1.14.115]
 
 - Düzeltme: ilaç bitişi ve depo iade listelerini hazırlayan arka plan işi veritabanı bağlantısını sonucu göndermeden önce kapatıyor; aynı anda yapılan kayıt artık ara sıra "database is locked" hatası almıyor.
