@@ -170,8 +170,11 @@ function metindenOdemeSekli(metin) {
     if (vadeGunuGecerli(n)) return sonuc({ odeme_sekli: 'vadeli', gun: n }, m);
   }
   // 4. Peşin / nakit / kart. "Peşin ödemede %2 iskonto" gibi koşul cümleleri peşin sayılmaz.
-  m = /\bpesin\b(?!\s*(?:odemede|odenmesi|odendiginde|odenirse|iskonto|indirim|fiyat))|\bnakden\b|\bnakit\s*(?:olarak|odeme|odenmistir|tahsil)|\bkredi\s*karti\s*(?:ile|odeme)|\bbanka\s*karti\s*(?:ile|odeme)|\bpos\s*ile\b|\btahsil\s*edilmistir\b|\bkapali\s*fatura\b/.exec(k);
+  m = /\bpesin\b(?!\s*(?:odemede|odenmesi|odendiginde|odenirse|iskonto|indirim|fiyat))|\bnakden\b|\bnakit\s*(?:olarak|odeme(?!de)|odenmistir|tahsil)|\bkredi\s*karti\s*(?:ile|odeme)|\bbanka\s*karti\s*(?:ile|odeme)|\bpos\s*ile\b|\btahsil\s*edilmistir\b|\bkapali\s*fatura\b/.exec(k);
   if (m) return sonuc({ odeme_sekli: 'pesin', arac: /kart|pos/.test(m[0]) ? 'kredi_karti' : 'nakit' }, m);
+  // Termal fişin ödeme satırı: etiketin ardından yalnız yazılı tutar gelir.
+  m = /^(?:nakit|kredi\s+karti)\s*[:=]?\s*\d[\d.,]*[.,]\d{2}\s*(?:tl|try|₺)?\s*$/m.exec(k);
+  if (m) return sonuc({ odeme_sekli: 'pesin', arac: /kart/.test(m[0]) ? 'kredi_karti' : 'nakit' }, m);
   // 5. Vadeli: "vadeli", "ay sonu ödeme", "vade tarihi: 12.03.2025"
   m = /(?:vade\s*tarihi|son\s*odeme\s*tarihi)\s*[:\-=]?\s*(\d{1,2}[./-]\d{1,2}[./-](?:\d{4}|\d{2}))\b/.exec(k);
   if (m) {

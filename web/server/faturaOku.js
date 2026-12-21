@@ -7,11 +7,12 @@ const { anahtarBilgisi } = require('./asistanAnahtar');
 const { gecerliGun, yerelGun } = require('./zaman');
 const { gtinGecerli } = require('../public/js/barkod');
 const { satirMaliyeti, kurus: tutarKurus, adetOlcekle, bolYuvarla } = require('./faturaMaliyet');
+const { katla: odemeKatla, metindenOdemeSekli } = require('./odemeSekli');
 
 // Okunan ya da elle girilen fatura alanlarinin kabul edilen araliklari
 const SINIR = { TUTAR: 1e9, MIKTAR: 1e6, ORAN: 100, METIN: 300, KALEM: 500 };
 
-const y2 = (n) => (n === null || n === undefined || Number.isNaN(Number(n)) ? null : Math.round(Number(n) * 100) / 100);
+const y2 = (n) => { const k = tutarKurus(n); return k === null ? null : Number(k) / 100; };
 
 // "1.234,56" / "1234.56" / "1,234.56" -> 1234.56
 function sayiCoz(v) {
@@ -267,7 +268,7 @@ function normalize(v, qr = null, secenek = {}) {
   };
   const tutar = (x) => y2(aralik(x, -SINIR.TUTAR, SINIR.TUTAR));
   const miktar = (x) => aralik(x, 0, SINIR.MIKTAR);
-  const oran = (x) => y2(aralik(x, 0, SINIR.ORAN));
+  const oran = (x) => { const n = aralik(x, 0, SINIR.ORAN); return n === null ? null : Math.round(n * 100) / 100; };
   const kalemler = (Array.isArray(v && v.kalemler) ? v.kalemler : [])
     .filter((k) => k && s(k.urun_adi))
     .slice(0, SINIR.KALEM)
@@ -303,10 +304,17 @@ function normalize(v, qr = null, secenek = {}) {
     kdv: tutar(v && v.kdv),
     toplam: tutar(v && v.toplam),
     notlar: s(v && v.notlar),
-    odeme_sekli: ['pesin', 'vadeli', 'haftalik'].includes(v && v.odeme_sekli) ? v.odeme_sekli : null,
+    odeme_sekli: ['pesin', 'vadeli', 'haftalik'].includes(odemeKatla(v?.odeme_sekli).trim()) ? odemeKatla(v.odeme_sekli).trim() : null,
     odeme_dayanak: s(v && v.odeme_dayanak)?.slice(0, 120) || null,
     odendi_notu: v?.odendi_notu === true
   };
+  if (!baslik.odeme_sekli) {
+    const odeme = metindenOdemeSekli([baslik.odeme_dayanak, baslik.notlar].filter(Boolean).join('\n'));
+    if (odeme) {
+      baslik.odeme_sekli = odeme.odeme_sekli;
+      baslik.odeme_dayanak = odeme.dayanak;
+    }
+  }
   if (!baslik.fatura_no) {
     // Etiketsiz e-arşiv/e-fatura numarası (3 harf/rakam + 13 rakam) yalnız notlardan, fatura no boşsa alınır
     const m = String(baslik.notlar || '').toUpperCase().match(/(?<![A-Z0-9])[A-Z0-9]{3}\d{13}(?![A-Z0-9])/);

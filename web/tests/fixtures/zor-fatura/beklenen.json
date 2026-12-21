@@ -1,0 +1,51 @@
+{
+ "fatura_no": "ODE2026000012345",
+ "vkn": "1234567890",
+ "tarih": "2026-11-03",
+ "odeme": "pesin",
+ "kdv_haric": 3681.5,
+ "kdv": 363.9,
+ "toplam": 4045.4,
+ "kalem": [
+  [
+   "ORNEKSIN 500 MG 20 FILM TABLET",
+   10,
+   1,
+   85.4,
+   10,
+   10,
+   768.6,
+   112.35
+  ],
+  [
+   "DENEMOL %0,1 KREM 30 G",
+   2,
+   0,
+   47.15,
+   null,
+   20,
+   94.3,
+   64.9
+  ],
+  [
+   "TESTAMIN B12 1000 MCG 5 AMPUL ENJEKSIYONLUK COZELTI ICEREN KUTU",
+   3,
+   0,
+   1234.56,
+   28,
+   10,
+   2666.64,
+   1610
+  ],
+  [
+   "ORNEKVIT D3 50.000 IU 4 KAPSUL",
+   4,
+   0,
+   39.99,
+   5,
+   1,
+   151.96,
+   52.1
+  ]
+ ]
+}
