@@ -1,0 +1,1 @@
+- Düzeltme: ilaç bitişi ve depo iade listelerini hazırlayan arka plan işi veritabanı bağlantısını sonucu göndermeden önce kapatıyor; aynı anda yapılan kayıt artık ara sıra "database is locked" hatası almıyor.

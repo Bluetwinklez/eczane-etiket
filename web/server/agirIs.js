@@ -510,7 +510,12 @@ if (!isMainThread && workerData?.hafif) {
     try {
       baglanti = new DatabaseSync(veritabani, { readOnly: true });
       baglanti.exec('PRAGMA busy_timeout = 5000; BEGIN');
-      sonucGonder(parentPort, id, HAFIF_ISLER.get(isAdi)(baglanti, veri), enCokBayt);
+      const sonuc = HAFIF_ISLER.get(isAdi)(baglanti, veri);
+      // Sonuç gönderilmeden önce okuma işlemi ve bağlantı kapanır: ana iş parçacığı sonucu alır almaz
+      // yazabilir; işçinin paylaşımlı kilidi o anda açık kalırsa COMMIT "database is locked" alır.
+      baglanti.close();
+      baglanti = null;
+      sonucGonder(parentPort, id, sonuc, enCokBayt);
     } catch (err) {
       parentPort.postMessage({ id, hata: err?.message || String(err), kod: err?.code });
     } finally {
