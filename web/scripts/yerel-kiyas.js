@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const { metindenFaturaCoz } = require('../server/faturaMetinCoz');
 const { kritikFarklar } = require('../server/faturaOgrenme');
 
-const ALANLAR = { m: 'miktar', f: 'birim_fiyat', i: 'iskonto_orani', kdv: 'kdv_orani', t: 'tutar', psf: 'psf' };
+const ALANLAR = { m: 'miktar', f: 'birim_fiyat', i: 'iskonto_orani', isk: 'iskonto_orani', kdv: 'kdv_orani', t: 'tutar', psf: 'psf' };
 
 function ornekOku(dosya) {
   const [metin, json] = fs.readFileSync(dosya, 'utf8').split('=====BEKLENEN=====');
