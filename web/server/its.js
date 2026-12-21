@@ -6,7 +6,7 @@ const { karekodCoz } = require('./karekod');
 const TIP_ADI = { giris: 'Giriş', satis: 'Satış', iade: 'İade' };
 
 // "01 + 14 hane" GTIN ile 13 haneli barkod ayni urunu gosterir: bastaki sifirlar atilarak karsilastirilir
-const gtinAnahtar = (g) => String(g || '').replace(/\D/g, '').replace(/^0+/, '');
+const { gtinAnahtar } = require('./itsStokKiyas');
 
 // Metin listesini cozer; seri numarasi olmayanlar (duz barkod) takip disi kalir.
 // { kayitlar, hata } doner.

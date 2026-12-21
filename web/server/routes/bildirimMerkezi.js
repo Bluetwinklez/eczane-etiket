@@ -265,6 +265,13 @@ function bildirimOgeleri(user, { yalnizUyarilar = false } = {}) {
     });
     // ITS / Medula: gonderilemeyen bildirim ve basarisiz recete alimi gozden kacmasin
     const itsDurum = require('../kamu/its').durum(sube);
+    // Koşu başına tek kalıcı kimlik: aynı farkın devamı yeni bildirim üretmez.
+    for (const k of db.prepare(`SELECT id, gun, yeni FROM its_sabah_kosular
+      WHERE sube_id = ? AND durum = 'tamam' AND yeni > 0 ORDER BY id DESC LIMIT 30`).all(sube)) {
+      ekle({ kod: `its_sabah_${k.id}`, baslik: 'Sabah İTS stok kontrolünde yeni fark',
+        aciklama: `${k.gun}: ${k.yeni} yeni fark. Kaydedilmiş listeyle yerel karşılaştırma; canlı İTS sorgusu değildir.`,
+        sayi: k.yeni, seviye: 'warn', link: `#its?sekme=sabah&kosu=${k.id}` });
+    }
     ekle({
       kod: 'its_takilan',
       baslik: 'İTS bildirimi gönderilemedi',

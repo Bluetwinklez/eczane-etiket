@@ -2704,6 +2704,7 @@ db.exec(`
     CREATE INDEX IF NOT EXISTS idx_fatura_yz_kullanimi_sube ON fatura_yz_kullanimi (sube_id, olusturma, fatura_id);
   `);
   require('./kronikTakvimSema').kur(db);
+  require('./itsSabahSema')(db);
 } // semaKur() sonu
 
 // Eksik hazir kurallari ekler (eczacinin duzelttikleri korunur); eski bir yedek geri yuklenince de cagrilir

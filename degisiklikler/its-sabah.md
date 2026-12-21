@@ -1,0 +1,2 @@
+- Her şube için sabah stok kontrolünü açıp saatini seçebilirsiniz. Kontrol, kaydettiğiniz İTS listesini kullanır; canlı İTS sorgusu yapmaz.
+- Yeni, devam eden ve kapanan farkları geçmişiyle görebilir, olası nedenin ilgili ekranına geçebilirsiniz. Yeni farklar bildirim merkezinde gösterilir.
