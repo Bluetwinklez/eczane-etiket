@@ -5,6 +5,14 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.103]
+
+### Fatura
+
+- Mal fazlası farklı okunduğunda depo öğrenmesi tamamlanmış sayılmaz; farklı ve geçerli ETTN kimlikleri yanlışlıkla aynı kabul edilmez.
+- Karekod metnindeki eczane vergi ve kimlik numarası dış okumadan önce kaldırılır; deponun numarası korunur.
+- Sayfa sınırını aşan PDF yüklemeleri açık uyarıyla durdurulur; eksik sayfa görüntüsü bulunan taranmış PDF faturaları onaylanamaz.
+
 ## [1.14.102]
 
 - Ağır listeler okunurken oturumun hızlı yanıt verdiğini denetleyen testin zamanlamaya bağlı hatası giderildi.
