@@ -4,6 +4,7 @@
   let faturaVkn = null; // e-faturadan gelen tedarikci vergi no (kayitta tedarikciye islenir)
   let faturaId = null; // Alis Faturalari ekranindan gelen fatura (kayitta mal kabule baglanir)
   let faturaVade = null; // faturada yazan vade (cari hesaba bu vadeyle islenir)
+  let faturaOdenecek = null;
 
   function birimMaliyet(s) {
     const adet = Number(s.adet) || 0;
@@ -36,7 +37,7 @@
   function toplamCiz() {
     const toplam = satirlar.reduce((t, s) => t + Number(s.alis_fiyati) * Number(s.adet || 0), 0);
     const adet = satirlar.reduce((t, s) => t + Number(s.adet || 0) + Number(s.mf || 0), 0);
-    document.getElementById('mk-toplam').textContent = `${adet} kutu · Fatura toplamı ${UI.tl(toplam)}`;
+    document.getElementById('mk-toplam').textContent = `${adet} kutu · Maliyet toplamı ${UI.tl(toplam)}${faturaOdenecek == null ? '' : ` · Fatura ödenecek ${UI.tl(faturaOdenecek)}`}`;
     const tablo = document.getElementById('mk-uclu-satirlar');
     if (!karsilastirma || !tablo) return;
     tablo.innerHTML = karsilastirmaSatirlari().map((k) => {
@@ -110,6 +111,7 @@
       faturaVkn = null;
       faturaId = null;
       faturaVade = null;
+      faturaOdenecek = null;
       karsilastirma = null;
       const [tedarikciler, siparisler, gecmis] = await Promise.all([
         Api.get('/api/tedarikciler'),
@@ -255,6 +257,7 @@
             const s = await Api.get(`/api/siparisler/${seciliSiparis.value}`);
             document.getElementById('mk-tedarikci').value = s.tedarikci_id || '';
             if (!faturaId) {
+              faturaOdenecek = null;
               satirlar = s.kalemler.filter((k) => k.istenen_adet > k.teslim_alinan).map((k) => ({ ilac_id: k.ilac_id, ilac_adi: k.ilac_adi, adet: k.istenen_adet - k.teslim_alinan, mf: 0, alis_fiyati: k.tahmini_birim_fiyat, parti_no: '', skt: '' }));
               fiyatTaslagi = new Map(satirlar.map((k) => [k.ilac_id, k.alis_fiyati]));
             }
@@ -348,7 +351,7 @@
           <div class="form-grid">
             <div><label for="ef-ted">Tedarikçi</label><select id="ef-ted"><option value="">— seçin —</option>${tedarikciListesi.map((t) => `<option value="${t.id}" ${f.tedarikci.eslesen && f.tedarikci.eslesen.id === t.id ? 'selected' : ''}>${UI.esc(t.firma_adi)}</option>`).join('')}</select>
               ${f.tedarikci.eslesen ? '' : `<button type="button" class="secondary" id="ef-ted-ekle" style="margin-top:6px">“${UI.esc(f.tedarikci.ad || '')}” tedarikçi olarak ekle</button>`}</div>
-            <div><label for="ef-fiyat">Alış fiyatı</label><select id="ef-fiyat"><option value="dahil">KDV dahil (cari borç fatura tutarıyla aynı olur)</option><option value="haric">KDV hariç</option></select></div>
+            <div><label for="ef-fiyat">Alış fiyatı</label><select id="ef-fiyat"><option value="dahil">KDV dahil</option><option value="haric">KDV hariç</option></select><p class="form-ipucu">Bu seçim yalnızca birim maliyeti değiştirir. Cari borç faturanın KDV dahil ödenecek tutarıdır.</p></div>
           </div>
           <div class="tablo-kaydir"><table><thead><tr><th>Faturadaki ürün</th><th>Barkod</th><th class="num">Adet</th><th class="num">MF</th><th class="num">Birim fiyat</th><th class="num">MF dahil birim maliyet</th><th class="num">Önceki alış</th><th>Parti / SKT</th><th>Katalogdaki ürün</th></tr></thead>
           <tbody>${v.satirlar
@@ -435,6 +438,7 @@
           faturaVkn = f.tedarikci.vkn || null;
           faturaId = v.fatura_id || null;
           faturaVade = f.vade || null;
+          faturaOdenecek = f.odenecek ?? null;
           if (v.siparis_id) {
             const id = String(v.siparis_id);
             if (![...seciliSiparis.options].some((o) => o.value === id)) seciliSiparis.add(new Option(`Sipariş #${id}`, id));
@@ -473,6 +477,7 @@
             tedarikci_vkn: faturaVkn,
             fatura_id: faturaId,
             vade_tarihi: faturaVade,
+            fatura_odenecek: faturaOdenecek,
             fiyat_farki_notu: document.getElementById('mk-fiyat-notu').value,
             kalemler: satirlar.map((s) => ({ ...s, adet: Number(s.adet), mf: Number(s.mf) || 0, alis_fiyati: Number(s.alis_fiyati) }))
           };
