@@ -1,6 +1,6 @@
 // Eczam Mobil servis calisani: uygulama kabugu onbelleklenir (cevrimdisi acilir),
 // kamera/OCR gibi agir kutuphaneler ilk kullanimda tembel yuklenip onbelleklenir.
-const SURUM = 'eczanem-mobil-v89';
+const SURUM = 'eczanem-mobil-v90';
 // Kabuk içerik sürümü sunucuda hesaplanır. Model/çalışma zamanı değişince bu ek de artırılır.
 const OCR_ONBELLEK = `${SURUM}-ocr-pp5-ort1311-v1`;
 const OCR_ISCI = '/mobil/ocr-isci.js';
