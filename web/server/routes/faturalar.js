@@ -381,11 +381,12 @@ function tekrarYaniti(res, adaylar, ek = {}) {
 }
 // Okunan ilgili belge numarası kimliğe yalnız aynı şubede, tek ve geçerli alışta çevrilir.
 function okunanIadeAlanlari(fatura, baslik, metin) {
-  if (belgeTipiBul(metin) === 'iade') baslik.belge_tipi = 'iade';
-  if (baslik.belge_tipi !== 'iade') return;
-  baslik.belge_turu = 'iade';
+  const tip = belgeTipiBul(metin);
+  if (['iade', 'fiyat_farki'].includes(tip)) baslik.belge_tipi = tip;
+  if (!['iade', 'fiyat_farki'].includes(baslik.belge_tipi)) return;
+  baslik.belge_turu = baslik.belge_tipi;
   const bilgi = iadeBilgileri(metin);
-  if (bilgi.iade_nedeni) {
+  if (baslik.belge_tipi === 'iade' && bilgi.iade_nedeni) {
     const neden = require('../odemeSekli').katla(bilgi.iade_nedeni);
     // Mevcut neden kodlarını koru; belgedeki açıklama notlarda kayıpsız kalır.
     baslik.iade_nedeni = /miad|skt|son kullanma/.test(neden) ? 'skt'
@@ -398,7 +399,7 @@ function okunanIadeAlanlari(fatura, baslik, metin) {
   const adaylar = db.prepare(`SELECT id FROM faturalar WHERE sube_id = ? AND id <> ? AND fatura_no = ?
     AND COALESCE(belge_turu, belge_tipi, 'alis') = 'alis' AND iptal_tarihi IS NULL AND durum <> 'hata'`).all(fatura.sube_id, fatura.id, bilgi.kaynak_fatura_no);
   baslik.kaynak_fatura_id = null;
-  if (adaylar.length === 1 && !kaynakFaturaDogrula(fatura.sube_id, fatura.id, adaylar[0].id, 'iade').hata) baslik.kaynak_fatura_id = adaylar[0].id;
+  if (adaylar.length === 1 && !kaynakFaturaDogrula(fatura.sube_id, fatura.id, adaylar[0].id, baslik.belge_tipi).hata) baslik.kaynak_fatura_id = adaylar[0].id;
 }
 
 function tekilSunucuGibNo(metin) {

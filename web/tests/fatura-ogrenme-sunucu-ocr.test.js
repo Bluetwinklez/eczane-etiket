@@ -375,3 +375,62 @@ test('zor D: yerel/AI iadede tür, neden, aynı şube kaynak bağlantısı ve st
     assert.equal((await e.get(`/api/faturalar/${f.id}/mal-kabul-onizleme`)).data.kod, 'iade_faturasi');
   }
 });
+
+test('zor F: yerel/AI fiyat farkı ilgili alışa bağlanır; şube, tekillik ve stok engeli korunur', async (t) => {
+  app.locals.apiSinirlayici.sifirla();
+  process.env.ANTHROPIC_API_KEY = ['test', 'test', 'test'].join('-');
+  let satirlar, cevap;
+  let aiCagri = 0;
+  app.locals.faturaSayfaOcr = async () => sahteSayfa(satirlar);
+  app.locals.faturaOkuyucu = async () => { aiCagri++; return { okuyan: 'test', veri: cevap }; };
+  const s = await sunucuBaslat();
+  t.after(async () => {
+    delete process.env.ANTHROPIC_API_KEY;
+    delete app.locals.faturaOkuyucu;
+    delete app.locals.faturaSayfaOcr;
+    await s.kapat();
+  });
+  const admin = await girisliIstemci(s.base, 'admin');
+  const e = await girisliIstemci(s.base, 'eczaci');
+  assert.equal((await admin.put('/api/faturalar/yz-izni', { acik: false })).status, 200);
+  const sube = db.prepare("SELECT sube_id FROM kullanicilar WHERE kullanici_adi = 'eczaci'").get().sube_id;
+  const diger = Number(db.prepare("INSERT INTO subeler (ad) VALUES ('Sentetik fiyat farkı şubesi')").run().lastInsertRowid);
+  const ekle = (sid, no, tur = 'alis', durum = 'okundu') => Number(db.prepare("INSERT INTO faturalar (sube_id, kaynak, durum, fatura_no, belge_tipi, belge_turu) VALUES (?, 'elle', ?, ?, ?, ?)").run(sid, durum, no, tur, tur).lastInsertRowid);
+  const kaynakNo = 'DID2026000004567';
+  const yabanci = ekle(diger, kaynakNo);
+  const kaynak = ekle(sube, kaynakNo);
+  const ikizNo = 'DID2026000004568';
+  ekle(sube, ikizNo); ekle(sube, ikizNo);
+  const iptalNo = 'DID2026000004569';
+  db.prepare("UPDATE faturalar SET iptal_tarihi = '2026-11-20' WHERE id = ?").run(ekle(sube, iptalNo));
+  const iadeNo = 'DID2026000004570';
+  ekle(sube, iadeNo, 'iade');
+  const yabanciNo = 'DID2026000004571';
+  ekle(diger, yabanciNo);
+  const hataNo = 'DID2026000004572';
+  ekle(sube, hataNo, 'alis', 'hata');
+  const ham = fs.readFileSync(path.join(__dirname, 'fixtures/zor-fatura/zor-F-temiz.txt'), 'utf8');
+  let sayac = 0;
+  for (const ai of [false, true]) for (const [no, hedef] of [[kaynakNo, kaynak], [ikizNo, null], [iptalNo, null], [iadeNo, null], [yabanciNo, null], [hataNo, null], ['DID2026000004573', null]]) {
+    app.locals.apiSinirlayici.sifirla();
+    const fno = `FZR2026${String(++sayac).padStart(9, '0')}`;
+    const metin = ham.replace('DID2026000004999', fno).replace(kaynakNo, no);
+    satirlar = metin.split(/\r?\n/);
+    // Model başlığı alış dese bile açık belge başlığı fiyat farkını belirler.
+    cevap = normalize({ fatura_no: fno, belge_tipi: 'alis', tarih: '2026-11-28', kdv_haric: 240, kdv: 24, toplam: 264,
+      kalemler: [{ urun_adi: 'ORNEKPRIL 10 MG 28 TB', miktar: 5, birim_fiyat: 48, kdv_orani: 10, tutar: 240 }] });
+    const r = await e.post('/api/faturalar', { sayfalar: [SAYFA(fno)], ...(ai ? {} : { ocr_metin: metin, yerel_okuma: true }) });
+    assert.equal(r.status, 201, JSON.stringify(r.data));
+    if (ai) assert.equal((await e.post(`/api/faturalar/${r.data.id}/yeniden-oku`, { dis_aktarim_onayi: true })).status, 202);
+    const f = await bekle(async () => { const f = (await e.get(`/api/faturalar/${r.data.id}`)).data; return f.durum !== 'okunuyor' && f; });
+    assert.equal(f.belge_tipi, 'fiyat_farki');
+    assert.equal(f.belge_turu, 'fiyat_farki');
+    assert.equal(f.kaynak_fatura_id, hedef, `${ai ? 'AI' : 'yerel'}: ${no}`);
+    assert.notEqual(f.kaynak_fatura_id, yabanci);
+    assert.equal(f.kalemler[0].birim_fiyat, 48);
+    assert.equal(f.toplam, 264);
+    assert.equal((await e.get(`/api/faturalar/${f.id}/mal-kabul-onizleme`)).data.kod, 'fiyat_farki_faturasi');
+    if (!ai) assert.equal(aiCagri, 0, 'yerel yolda sağlayıcı çağrısı yok');
+  }
+  assert.equal(aiCagri, 7, 'AI yolu sentetik okuyucuyla yedi senaryoda doğrulandı');
+});
