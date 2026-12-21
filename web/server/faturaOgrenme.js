@@ -275,7 +275,7 @@ function ocrBelgeNoEsit(a, b) {
   return /^[A-Z0-9]{16}$/.test(no) && no === katla(b);
 }
 
-// Kritik alanlar: fatura no, tarih, vade, toplam, KDV, KDV hariç, kalem sayısı ve her kalemin miktar/tutar/barkodu
+// Kritik alanlar: fatura no, tarih, vade, toplam, KDV, KDV hariç, kalem sayısı ve her kalemin miktar/MF/tutar/barkodu
 function kritikFarklar(yerel, yz) {
   const a = yerel.baslik;
   const b = yz.baslik;
@@ -294,7 +294,8 @@ function kritikFarklar(yerel, yz) {
       // max(0,02 TL, miktar × 0,005 TL); tam kuruş farkı için pay aşağı yuvarlanabilir.
       const miktarPayi = (adetOlcekle(k.miktar) ?? 0n) / 200_000_000n;
       const tutarPayi = miktarPayi > 2n ? miktarPayi : 2n;
-      if (!sayiEsit(k.miktar, y.miktar) || !paraEsit(k.tutar, y.tutar, tutarPayi) || (k.barkod && y.barkod && k.barkod !== y.barkod)) farklar.push(`kalem_${i + 1}`);
+      if (!sayiEsit(k.miktar, y.miktar) || !sayiEsit(k.mf ?? 0, y.mf ?? 0)
+        || !paraEsit(k.tutar, y.tutar, tutarPayi) || (k.barkod && y.barkod && k.barkod !== y.barkod)) farklar.push(`kalem_${i + 1}`);
     });
   }
   return farklar;

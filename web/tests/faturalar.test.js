@@ -75,7 +75,7 @@ test('fatura tarama: telefon gonderir, yapay zeka okur, web duzeltir, Excel indi
       const d = (await eczaci.get(`/api/faturalar/${r.data.id}`)).data;
       return d.durum !== 'okunuyor' && d;
     });
-    assert.deepEqual(gelen, { sayfa: 2, qr: qrCoz(QR) });
+    assert.deepEqual(gelen, { sayfa: 2, qr: { ...qrCoz(QR), alici_vkn: null } });
     assert.equal(f.durum, 'okundu', JSON.stringify(f.uyarilar));
     assert.equal(f.tedarikci_ad, 'Selçuk Ecza Deposu');
     assert.equal(f.kalemler.length, 2);

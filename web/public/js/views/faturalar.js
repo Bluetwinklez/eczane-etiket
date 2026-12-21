@@ -210,7 +210,10 @@
     const sayfalar = [];
     try {
       const belge = await yukleme.promise;
-      for (let n = 1; n <= Math.min(belge.numPages, enFazla); n++) {
+      if (belge.numPages > enFazla) {
+        throw new Error(`PDF ${belge.numPages} sayfa; bu yüklemede ${enFazla} sayfa için yer var (en fazla 6). Eksik sayfayla fatura gönderilemez; hiçbir sayfa gönderilmedi.`);
+      }
+      for (let n = 1; n <= belge.numPages; n++) {
         const sayfa = await belge.getPage(n);
         const ham = sayfa.getViewport({ scale: 1 });
         const viewport = sayfa.getViewport({ scale: Math.min(3, 1800 / Math.max(ham.width, ham.height)) });
@@ -1246,8 +1249,6 @@
         let ozgunFoto = 0;
         let ozgunFotoDisarida = 0;
         const kaliteNotlari = [];
-        let fazla = false;
-        let pdfKesildi = false;
         // İlk geçerli e-Fatura karekodu (sayfa başına bir kez aranır, bulununca durulur)
         let karekod = null;
         const kd = {};
@@ -1259,8 +1260,7 @@
         for (const d of secilen) {
           const kalan = 6 - sayfalar.length;
           if (kalan <= 0) {
-            fazla = true;
-            break;
+            throw new Error('En fazla 6 sayfa görüntüsü yüklenebilir. Sayfa sınırı aşıldığı için fatura gönderilmedi; hiçbir sayfa atlanmadı.');
           }
           if (d.hazir) {
             sayfalar.push(d.gorsel);
@@ -1294,15 +1294,11 @@
             if (ozgunler.length < 3 && ozgunBoyut + d.size <= 10 * 1024 * 1024) {
               ozgunler.push({ ad: d.name, veri: await base64Oku(d) });
               ozgunBoyut += d.size;
-              if (p.toplam > p.sayfalar.length) pdfKesildi = true;
             } else {
               ozgunDisarida++;
-              if (p.toplam > p.sayfalar.length) fazla = true;
             }
           }
         }
-        if (fazla) UI.toast('Bir faturada en fazla 6 sayfa görüntüsü olabilir; ilk 6 sayfa gönderildi.');
-        else if (pdfKesildi) UI.toast('İlk 6 sayfanın görüntüsü gönderildi; özgün PDF bütün sayfalarıyla saklanır.');
         if (ozgunDisarida) UI.toast(`${ozgunDisarida} PDF özgün dosya olarak saklanamadı (en çok 3 dosya, toplam 10 MB); yalnız sayfa görüntüleri gönderildi.`, 'error');
         if (ozgunFoto) UI.toast(`${ozgunFoto} düzenlenmiş sayfanın özgün kamera karesi ayrıca saklanıyor; okuma düzenlenmiş sayfadan yapılır.`);
         if (ozgunFotoDisarida) UI.toast(`${ozgunFotoDisarida} düzenlenmiş sayfanın özgün karesi saklanamadı (en çok 3 dosya, toplam 10 MB); yalnız düzenlenmiş görüntü gönderildi.`, 'error');
