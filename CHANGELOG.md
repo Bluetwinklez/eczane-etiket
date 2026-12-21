@@ -5,6 +5,14 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.110]
+
+### Fatura
+
+- Sistem ekranından depo kurallarının kaynak faturalarını ve son öğrenilme zamanını görebilir, yönetici olarak tek kuralı kapatabilir ve son sıfırlamayı bir kez geri alabilirsiniz.
+- Fatura başına yapay zekâ modeli, bildirilen tokenlar ve başarısız çağrılar; Sistem ekranında ise aylık kullanım toplamı gösterilir. Kullanım kayıtları ve öğrenme sıfırlamasını geri alma bilgisi yedeğe dahildir; eski yedekler de yüklenebilir.
+- Token fiyatlarını model başına TL olarak kendiniz girebilirsiniz. Fiyatlar boş başlar; eksik fiyat veya kullanım bilgisiyle maliyet hesaplanmaz.
+
 ## [1.14.109]
 
 ### Fatura
