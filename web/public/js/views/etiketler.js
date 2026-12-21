@@ -480,6 +480,29 @@
       });
       // Mevcut raf etiketi seçimine onaylanmış ürünleri aktar.
       await kuyrukYukle();
+      if (yazma && ctx?.sorgu?.get('zam') === '1') {
+        const donus = document.createElement('a');
+        donus.href = '#zam-gunu';
+        donus.textContent = 'Zam günü hazırlığına dön';
+        container.querySelector('#fl-kart').prepend(donus);
+      }
+      const zamEtiketleriniSec = async () => {
+        const zamSecim = sessionStorage.getItem('eczam:zam-etiket');
+        sessionStorage.removeItem('eczam:zam-etiket');
+        if (!yazma || !zamSecim) return;
+        try {
+          const v = await Api.get('/api/zam-gunu/degisenler?' + zamSecim);
+          for (const ilac of v.satirlar) {
+            secim.set(ilac.id, 1);
+            seciliUrunler.set(ilac.id, ilac);
+          }
+          listeCiz();
+          onizlemeCiz();
+          container.querySelector('#et-yazdir').focus();
+        } catch (err) { UI.toast(err.message, 'error'); }
+      };
+      container.addEventListener('eczam:sayfa-gosterildi', zamEtiketleriniSec);
+      await zamEtiketleriniSec();
     }
   };
 

@@ -557,6 +557,7 @@ if (!isMainThread && workerData?.hafif) {
     ['stokAnalizi', () => require('./routes/stokAnalizi').agirIsler.liste],
     ['stokExcel', () => require('./routes/stokAnalizi').agirIsler.excel],
     ['alisStokAnalizi', () => require('./alisStokAnalizi').agirIs],
+    ['zamGunu', () => require('./zamGunu').agirIs],
     ['faturaExcel', () => require('./routes/faturalar').agirIsler.excel],
     ['faturaCsv', () => require('./routes/faturalar').agirIsler.csv],
     ['depoKarsilastirma', () => HAFIF_ISLER.get('depoKarsilastirma')],

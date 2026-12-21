@@ -146,6 +146,7 @@ app.use('/api/recete-oku', requireLogin, tembelRota('./routes/receteOku'));
 app.use('/api/recete-kontrol', requireLogin, tembelRota('./routes/receteKontrol'));
 app.use('/api/capraz-satis', requireLogin, tembelRota('./routes/caprazSatis'));
 app.use('/api/stok-analizi', requireLogin, requireRole('admin', 'eczaci'), tembelRota('./routes/stokAnalizi'));
+app.use('/api/zam-gunu', requireLogin, requireRole('admin', 'eczaci'), tembelRota('./routes/zamGunu'));
 app.use('/api/fiyat-listesi', requireLogin, tembelRota('./routes/fiyatListesi'));
 app.use('/api/depo-iade', requireLogin, tembelRota('./routes/depoIade'));
 app.use('/api/e-arsiv', requireLogin, tembelRota('./routes/eArsiv'));

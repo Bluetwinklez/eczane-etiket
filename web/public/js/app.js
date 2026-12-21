@@ -15,6 +15,7 @@ const NAV = [
   { key: 'ilaclar', label: WebDil.t("Stok ve Miat"), grup: WebDil.t("Stok") },
   { key: 'stok', label: WebDil.t("Stok Hareketleri"), grup: WebDil.t("Stok") },
   { key: 'stok-analizi', label: WebDil.t("Stok Analizi"), grup: WebDil.t("Stok"), roles: ['admin', 'eczaci'] },
+  { key: 'zam-gunu', label: WebDil.t("Zam günü hazırlığı"), grup: WebDil.t("Stok"), roles: ['admin', 'eczaci'] },
   { key: 'mal-kabul', label: WebDil.t("Mal Kabul"), grup: WebDil.t("Stok"), roles: ['admin', 'eczaci'] },
   { key: 'faturalar', label: WebDil.t("Alış Faturaları"), grup: WebDil.t("Stok"), roles: ['admin', 'eczaci'] },
   { key: 'siparisler', label: WebDil.t("Siparişler"), grup: WebDil.t("Stok"), roles: ['admin', 'eczaci'] },
@@ -74,6 +75,7 @@ const TITLES = {
   'recete-oku': WebDil.t("Reçete Oku (fotoğraftan)"),
   'recete-kontrol': WebDil.t("Reçete Kontrol (rapor, tanı, doz)"),
   'stok-analizi': WebDil.t("Stok Analizi (çok satan, satmayan, SKT)"),
+  'zam-gunu': WebDil.t("Zam günü hazırlığı"),
   iadeler: WebDil.t("Satış İadeleri"),
   musteriler: WebDil.t("Müşteriler"),
   hatirlatmalar: WebDil.t("İlaç Bitiş Hatırlatmaları"),
@@ -308,6 +310,7 @@ const SAYFA_BETIKLERI = {
   'recete-oku': ['receteOku'],
   'recete-kontrol': ['receteKontrol'],
   'stok-analizi': ['stokAnalizi'],
+  'zam-gunu': ['zamGunu'],
   iadeler: ['iadeler'],
   musteriler: ['musteriler'],
   hatirlatmalar: ['hatirlatmalar'],
@@ -773,6 +776,7 @@ async function rotayiRenderEt() {
     sakli.bildir = false;
     aktifSayfa = sakli;
     belgeDinleyicileriniAc(sakli, true);
+    sakli.content.dispatchEvent(new CustomEvent('eczam:sayfa-gosterildi'));
     return;
   }
   sakliyiSil(key);
