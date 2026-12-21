@@ -47,6 +47,7 @@ for (const [secim, fiyat] of [['haric', 100], ['dahil', 110]]) {
         async post(yol, veri) { istekler.push({ yol, veri }); return { id: 4 }; }
       },
       URLSearchParams,
+      location: { hash: '' },
       fetch: async () => ({ ok: true, json: async () => onizleme })
     };
     vm.runInNewContext(fs.readFileSync(require.resolve('../public/js/views/malKabul.js'), 'utf8'), ortam);

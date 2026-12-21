@@ -76,8 +76,19 @@ function otomatikStogaAl(id, subeId, kullaniciId, onayli = false) {
       faturaId: id, subeId, revizyon: f.revizyon, islemTuru: 'stok_aktar', kullanici: user, faturaNo: f.fatura_no,
       gerekce: `Otomatik mal kabul #${veri.id} · ${adet} adet`, onceki: anlikGoruntu(f), sonraki: anlikGoruntu(sonra)
     });
+    const psfUyarilari = veri.psf_uyarilari || [];
+    if (psfUyarilari.length) {
+      const uyarilar = JSON.parse(sonra.uyarilar || '[]');
+      for (const u of psfUyarilari) {
+        const oran = u.degisim_yuzde === null ? 'yüzde hesaplanamaz (eski fiyat sıfır)' : `%${u.degisim_yuzde.toLocaleString('tr-TR')}`;
+        uyarilar.push(`PSF değişimi · ${u.ad}: ${u.eski_fiyat.toLocaleString('tr-TR')} TL → ${u.yeni_fiyat.toLocaleString('tr-TR')} TL (${oran}). Otomatik kabul sırasında katalog fiyatı değiştirilmedi; güncel farkları mal kabul ekranından kontrol edebilirsiniz.`);
+      }
+      db.prepare('UPDATE faturalar SET uyarilar = ? WHERE id = ? AND sube_id = ?').run(JSON.stringify(uyarilar), id, subeId);
+      tamam = true;
+      return { mal_kabul_id: veri.id, stok_adedi: adet, durum: sonra.durum, psf_uyarilari: psfUyarilari, uyarilar };
+    }
     tamam = true;
-    return { mal_kabul_id: veri.id, stok_adedi: adet, durum: sonra.durum };
+    return { mal_kabul_id: veri.id, stok_adedi: adet, durum: sonra.durum, psf_uyarilari: [] };
   } catch {
     return bekle('Stok kaydı tamamlanamadı. Mal kabul ekranını kontrol edin.');
   } finally {

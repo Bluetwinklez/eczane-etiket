@@ -6,6 +6,33 @@
   let faturaVade = null; // faturada yazan vade (cari hesaba bu vadeyle islenir)
   let faturaOdenecek = null;
 
+  function psfHtml(u, belgeId, kalemId) {
+    if (!u) return kalemId ? `<div data-psf-kalem="${UI.esc(kalemId)}"></div>` : '';
+    const oran = u.degisim_yuzde === null ? 'Yüzde hesaplanamaz (eski fiyat sıfır)' : `${u.degisim_yuzde < 0 ? '−' : '+'}%${Math.abs(u.degisim_yuzde).toLocaleString('tr-TR')}`;
+    return `<div class="mk-psf-uyari" data-psf-kalem="${UI.esc(kalemId || '')}" role="status"><strong>PSF değişimi</strong> · ${UI.esc(u.ad)}: Eski satış ${UI.esc(UI.tl(u.eski_fiyat))} → Fatura PSF ${UI.esc(UI.tl(u.yeni_fiyat))} (${UI.esc(oran)})
+      ${belgeId && kalemId ? `<button type="button" class="secondary" data-psf-guncelle data-fatura="${UI.esc(belgeId)}" data-kalem="${UI.esc(kalemId)}" data-eski="${UI.esc(u.eski_fiyat)}" data-yeni="${UI.esc(u.yeni_fiyat)}">Katalog satış fiyatını PSF’ye güncelle</button>` : '<small>Güncellemek için faturayı Alış Faturaları ekranına kaydedin.</small>'}</div>`;
+  }
+
+  function psfBagla(alan) {
+    alan.addEventListener('click', async (e) => {
+      const b = e.target.closest('[data-psf-guncelle]');
+      if (!b || b.disabled) return;
+      b.disabled = true;
+      try {
+        await Api.post('/api/mal-kabul/psf-guncelle', { fatura_id: Number(b.dataset.fatura), fatura_kalem_id: Number(b.dataset.kalem), eski_fiyat: Number(b.dataset.eski), yeni_fiyat: Number(b.dataset.yeni) });
+        const uyarilar = await Api.get(`/api/mal-kabul/psf-uyarilari/${Number(b.dataset.fatura)}`);
+        satirlar.forEach((s) => { s.psf_uyarisi = uyarilar.find((u) => u.fatura_kalem_id === s.fatura_kalem_id && u.ilac_id === s.ilac_id) || null; });
+        alan.querySelectorAll('[data-psf-kalem]').forEach((el) => {
+          const u = uyarilar.find((x) => x.fatura_kalem_id === Number(el.dataset.psfKalem));
+          if (u) el.outerHTML = psfHtml(u, u.fatura_id, u.fatura_kalem_id);
+          else el.textContent = 'Katalog satış fiyatı PSF ile uyumlu.';
+        });
+        UI.toast('Katalog satış fiyatı güncellendi, işlem geçmişine kaydedildi', 'success');
+      } catch (err) { UI.toast(err.message, 'error'); }
+      finally { if (b.isConnected) b.disabled = false; }
+    });
+  }
+
   function birimMaliyet(s) {
     const adet = Number(s.adet) || 0;
     const mf = Number(s.mf) || 0;
@@ -18,7 +45,7 @@
       ? satirlar
           .map((s, i) => {
             return `<tr>
-              <td>${UI.esc(s.ilac_adi || '?')}</td>
+              <td>${UI.esc(s.ilac_adi || '?')}${psfHtml(s.psf_uyarisi, faturaId, s.fatura_kalem_id)}</td>
               <td><input type="number" min="0" data-i="${i}" data-alan="adet" value="${s.adet}" style="width:70px" aria-label="${UI.esc(s.ilac_adi || '')} ${WebDil.t('Adet')}" /></td>
               <td><input type="number" min="0" data-i="${i}" data-alan="mf" value="${s.mf}" style="width:60px" title="Mal fazlası (bedelsiz)" aria-label="${UI.esc(s.ilac_adi || '')} ${WebDil.t('Mal fazlası')}" /></td>
               <td><input type="number" min="0" step="0.01" data-i="${i}" data-alan="alis_fiyati" value="${s.alis_fiyati}" style="width:90px" aria-label="${UI.esc(s.ilac_adi || '')} ${WebDil.t('Alış Fiyatı')}" /></td>
@@ -123,6 +150,7 @@
       container.innerHTML = `
         <div class="card">
           <h3>Yeni Mal Kabul</h3>
+          <div id="mk-psf-sonuc" aria-live="polite"></div>
           <div class="form-grid">
             <div><label for="mk-tedarikci">Tedarikçi</label><select id="mk-tedarikci"><option value="">-</option>${tedarikciler.map((t) => `<option value="${t.id}">${UI.esc(t.firma_adi)}</option>`).join('')}</select></div>
             <div><label for="mk-fatura">Fatura / İrsaliye No</label><input id="mk-fatura" /></div>
@@ -174,6 +202,8 @@
         </div>
       `;
       satirlariCiz();
+      psfBagla(document.getElementById('mk-satirlar'));
+      psfBagla(document.getElementById('mk-psf-sonuc'));
 
       window.UrunSecici.kur(container);
       document.getElementById('mk-ekle').addEventListener('click', () => {
@@ -356,7 +386,7 @@
           <div class="tablo-kaydir"><table><thead><tr><th>Faturadaki ürün</th><th>Barkod</th><th class="num">Adet</th><th class="num">MF</th><th class="num">Birim fiyat</th><th class="num">MF dahil birim maliyet</th><th class="num">Önceki alış</th><th>Parti / SKT</th><th>Katalogdaki ürün</th></tr></thead>
           <tbody>${v.satirlar
             .map(
-              (s, i) => `<tr><td>${UI.esc(s.ad)}</td><td>${UI.esc(s.barkod || '-')}</td><td class="num">${s.adet}</td><td class="num">${s.mf || '-'}</td>
+              (s, i) => `<tr><td>${UI.esc(s.ad)}${psfHtml(s.psf_uyarisi, v.fatura_id, s.fatura_kalem_id)}</td><td>${UI.esc(s.barkod || '-')}</td><td class="num">${s.adet}</td><td class="num">${s.mf || '-'}</td>
                 <td class="num ef-fiyat" data-i="${i}">${UI.tl(s.birim_fiyat_kdv_dahil)}</td><td class="num ef-maliyet" data-i="${i}">${maliyetMetni(s, true)}</td><td class="num ef-degisim" data-i="${i}">${degisim(s, true)}</td><td>${UI.esc([s.parti_no, s.skt].filter(Boolean).join(' / ') || '-')}</td>
                 <td>${window.UrunSecici.html({ id: 'ef-' + i, gerekli: false })}
                   ${!s.ilac_id && s.titck ? `<br><button type="button" class="secondary" data-ef-titck="${i}" style="margin-top:4px">TİTCK'dan kataloğa ekle</button>` : ''}
@@ -364,6 +394,7 @@
             )
             .join('')}</tbody></table></div>
           <div class="modal-actions"><button type="button" class="secondary" data-action="kapat">Vazgeç</button><button type="button" id="ef-aktar" ${v.stoga_aktarilabilir === false ? 'disabled' : ''}>Forma aktar</button></div>`);
+        psfBagla(modal);
         const seciciler = v.satirlar.map((satir, i) => {
           const secici = window.UrunSecici.bagla(modal.querySelector('#ef-' + i).closest('[data-urun-secici]'));
           if (satir.ilac_id) secici.sec({ id: satir.ilac_id, ad: satir.ilac_adi });
@@ -437,6 +468,10 @@
           if (f.tarih) document.getElementById('mk-tarih').value = f.tarih;
           faturaVkn = f.tedarikci.vkn || null;
           faturaId = v.fatura_id || null;
+          if (faturaId) {
+            const uyarilar = await Api.get(`/api/mal-kabul/psf-uyarilari/${faturaId}`);
+            satirlar.forEach((s) => { s.psf_uyarisi = uyarilar.find((u) => u.fatura_kalem_id === s.fatura_kalem_id && u.ilac_id === s.ilac_id) || null; });
+          }
           faturaVade = f.vade || null;
           faturaOdenecek = f.odenecek ?? null;
           if (v.siparis_id) {
@@ -503,6 +538,7 @@
           }
           UI.toast(`Mal kabul #${k.id} kaydedildi, stoğa işlendi`, 'success');
           await view.render(container);
+          if (k.psf_uyarilari?.length) document.getElementById('mk-psf-sonuc').innerHTML = k.psf_uyarilari.map((u) => psfHtml(u, u.fatura_id, u.fatura_kalem_id)).join('');
           if (k.fiyat_onerileri && k.fiyat_onerileri.length) fiyatOnerisiGoster(k.fiyat_onerileri);
         } catch (err) {
           UI.toast(err.message, 'error');
@@ -514,12 +550,15 @@
 
       // Alis Faturalari ekranindan "Stoga al": faturanin satirlari onizlemeyle acilir
       let bekleyenFatura = null;
+      const psfFaturasi = Number(new URLSearchParams(location.hash.split('?')[1] || '').get('psf')) || null;
+      if (psfFaturasi) history.replaceState(history.state, '', '#mal-kabul');
       try {
         bekleyenFatura = Number(sessionStorage.getItem('eczam:fatura-stok')) || null;
         sessionStorage.removeItem('eczam:fatura-stok');
       } catch {
         /* sessionStorage yok */
       }
+      bekleyenFatura = psfFaturasi || bekleyenFatura;
       if (bekleyenFatura) {
         try {
           eFaturaOnizle(await Api.get(`/api/faturalar/${bekleyenFatura}/mal-kabul-onizleme`), tedarikciler);
