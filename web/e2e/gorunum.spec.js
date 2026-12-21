@@ -7,6 +7,54 @@ const { test, expect, girisYap } = require('./yardimcilar');
 
 test.use({ reducedMotion: 'reduce' });
 
+test.describe('fatura listesinin ilk çizim kontrastı', () => {
+  test.use({ reducedMotion: 'no-preference' });
+  for (const tasarim of ['cam', 'klasik']) {
+    for (const sema of ['light', 'dark']) {
+      // Tek güncel palet mavi; eski turuncu tercihi de maviye taşınır.
+      for (const renk of ['mavi', 'turuncu']) {
+        test(`liste kontrastı: ${tasarim}/${sema}/${renk}`, async ({ page, eczam }) => {
+          await page.emulateMedia({ colorScheme: sema });
+          await page.addInitScript(({ tasarim, renk }) => {
+            localStorage.setItem('eczanem-tema', 'sistem');
+            localStorage.setItem('eczanem-tasarim', tasarim);
+            localStorage.setItem('eczanem-renk', renk);
+          }, { tasarim, renk });
+          const asil = Number(eczam.veritabani.prepare("INSERT INTO faturalar (sube_id, kaynak, durum, fatura_no, toplam, kdv) VALUES (1, 'elle', 'okundu', 'SENTETIK-KONTRAST', 110, 10)").run().lastInsertRowid);
+          eczam.veritabani.prepare("INSERT INTO faturalar (sube_id, kaynak, durum, hata) VALUES (1, 'foto', 'hata', ?)")
+            .run(`Bu belge #${asil} numaralı faturayla eşleşiyor.`);
+          await girisYap(page.request, eczam);
+          await page.goto(eczam.base + '/#faturalar');
+          const kart = page.locator('#fa-liste-kart');
+          await expect(kart).toContainText('Mükerrer belge');
+          await expect(page.locator('html')).toHaveAttribute('data-renk', 'mavi');
+          expect(await page.locator('html').getAttribute('data-tasarim')).toBe(tasarim === 'cam' ? 'cam' : null);
+          expect(await page.locator('html').getAttribute('data-theme')).toBe(sema === 'dark' ? 'dark' : null);
+          // Süre beklemek yerine giriş animasyonunu ilk/ara/son karelerde örnekle.
+          for (const oran of [0, 0.25, 0.5, 0.75, 1]) {
+            const opakliklar = await kart.evaluate((el, oran) => {
+              const atalar = [];
+              for (let ata = el; ata; ata = ata.parentElement) atalar.push(ata);
+              const ogeler = [...atalar, ...el.querySelectorAll('*')];
+              const animasyonlar = new Set(ogeler.flatMap((oge) => oge.getAnimations()));
+              for (const animasyon of animasyonlar) {
+                animasyon.pause();
+                const { delay, duration } = animasyon.effect.getTiming();
+                animasyon.currentTime = delay + Number(duration) * oran;
+              }
+              return ogeler.map((oge) => ({ oge: oge.id || oge.tagName, opacity: window.getComputedStyle(oge).opacity }));
+            }, oran);
+            expect(opakliklar.filter((o) => o.opacity !== '1'), `kare: ${oran}`).toEqual([]);
+            const sonuc = await new AxeBuilder({ page }).include('#fa-liste-kart').withRules(['color-contrast']).analyze();
+            expect(sonuc.violations, `kare: ${oran}`).toEqual([]);
+            expect(sonuc.passes.some((kural) => kural.id === 'color-contrast')).toBe(true);
+          }
+        });
+      }
+    }
+  }
+});
+
 async function kontrastIhlalleri(page) {
   const { violations } = await new AxeBuilder({ page }).withRules(['color-contrast']).analyze();
   return violations.flatMap((v) => v.nodes.map((n) => {
