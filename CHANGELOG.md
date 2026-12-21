@@ -5,6 +5,14 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.104]
+
+### Fatura
+
+- Onaylı fatura otomatik stoğa alınırken VKN ile eşleşen kayıtlı tedarikçinin borcu da oluşturulur; aynı işlem tekrarlandığında stok ve borç çoğalmaz.
+- Mal kabulde “KDV hariç” seçimi yalnızca ürün maliyetini değiştirir. Tedarikçi borcu, faturanın KDV dahil ödenecek tutarına göre hesaplanır; kısmi teslimlerde kuruş farkları korunur.
+- Peşin faturada ilk teslim, tam borç ve aynı tutarda ödemeyi bir kez oluşturur; stok girişi geri alındığında ikisi birlikte geri alınır.
+
 ## [1.14.103]
 
 ### Fatura
