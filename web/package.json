@@ -1,6 +1,6 @@
 {
   "name": "eczanem-programi",
-  "version": "1.14.113",
+  "version": "1.14.114",
   "description": "Eczane yonetim ve otomasyon sistemi",
   "main": "server/index.js",
   "type": "commonjs",

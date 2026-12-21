@@ -5,6 +5,13 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.114]
+
+### Fatura
+
+- XML faturada ürün adındaki "10 + 5 MG" gibi doz yazıları artık bedava kutu sayılmıyor; maliyet ve kâr doğru hesaplanıyor.
+- Mal fazlası yalnızca satır notundan veya ayrı bedelsiz satırdan okunur; belirsiz kalırsa uyarı çıkar ve mal fazlasını elle girmeniz istenir.
+
 ## [1.14.113]
 
 ### Fatura
