@@ -1457,6 +1457,27 @@
       ? ''
       : `<span class="badge ${k.alis_degisim > 0 ? 'danger' : 'ok'}" title="Katalogdaki alış ${UI.tl(k.katalog_alis)} → bu faturada ${UI.tl(k.birim_maliyet)} (MF dahil)">${k.alis_degisim > 0 ? '▲' : '▼'} %${Math.abs(k.alis_degisim).toLocaleString('tr-TR')}</span> `;
   const OTOMATIK = ['tutar', 'kdv_tutari'];
+  // Sunucudaki kuruş yuvarlamasıyla aynı ondalık dönüşüm; alt kuruşlarda float sapmaz.
+  const psfKurusu = (v) => {
+    const metin = String(v).trim();
+    if (metin.length > 80) return null;
+    const m = /^([+-]?)(\d*)(?:\.(\d*))?(?:e([+-]?\d+))?$/i.exec(metin);
+    if (!m || !(m[2] || m[3]) || Math.abs(Number(m[4] || 0)) > 100) return null;
+    const n = BigInt((m[2] || '') + (m[3] || ''));
+    const kayma = Number(m[4] || 0) + 2 - (m[3] || '').length;
+    const bolen = kayma < 0 ? 10n ** BigInt(-kayma) : 1n;
+    const kurus = kayma < 0 ? (n + bolen / 2n) / bolen : n * 10n ** BigInt(kayma);
+    return m[1] === '-' ? -kurus : kurus;
+  };
+  const psfRozeti = (k) => {
+    if (!k.ilac_id || k.psf == null || k.katalog_satis == null || k.maliyet?.para_birimi !== 'TRY') return '';
+    const eski = psfKurusu(k.katalog_satis), yeni = psfKurusu(k.psf);
+    if (eski === null || eski < 0n || yeni === null || yeni <= 0n || yeni > 1_000_000_000n) return '';
+    const fark = yeni > eski ? yeni - eski : eski - yeni;
+    if (fark <= 1n) return '';
+    const yuzde = eski > 0n ? (Number((fark * 10000n + eski / 2n) / eski) / 100).toLocaleString('tr-TR') : null;
+    return `<div class="fa-psf-uyari" role="status"><strong>PSF değişimi</strong><br>Eski satış ${UI.esc(UI.tl(Number(eski) / 100))} → Fatura PSF ${UI.esc(UI.tl(Number(yeni) / 100))}<br>${yuzde === null ? 'Yüzde hesaplanamaz (eski fiyat sıfır)' : UI.esc((yeni > eski ? '+' : '−') + '%' + yuzde)}${k.fatura_id ? `<br><a href="#mal-kabul?psf=${UI.esc(k.fatura_id)}">Katalog fiyatını güncelle</a>` : ''}</div>`;
+  };
   // Onceki faturadan (hafizadan) baglanan satirda baglanti sunucuda yeniden kurulur: kaydederken ilac_id gonderilmez
   const katalogRozeti = (k) =>
     !k.ilac_id ? ''
@@ -1485,7 +1506,7 @@
     const altBilgi = k.ilac_id || (k.uyari_bayraklari && k.uyari_bayraklari.length);
     const partiBilgi = [k.parti_no && `Parti ${k.parti_no}`, k.skt && `SKT ${UI.tarih(k.skt)}`].filter(Boolean).join(' · ');
     // data-sira: alan kaynağı (Paket 18) kalem sırasıyla bağlanır; data-bagli: hafızadan bağlı satır da eşleşmiş sayılır
-    return `<tr data-kalem-id="${Number(k.id) || ''}" data-sira="${Number(k.sira) || ''}" data-anahtar="${UI.esc(k._anahtar ?? (Number(k.id) || ''))}" data-bagli="${k.ilac_id ? '1' : ''}" data-ilac="${k.ilac_kaynak === 'hafiza' ? '' : Number(k.ilac_id) || ''}" data-parti="${UI.esc(k.parti_no || '')}" data-skt="${UI.esc(k.skt || '')}" data-guven="${UI.esc(k.guven || 'yuksek')}" class="${guvenSinif}">${KOLON.map(([a, etiket, tur, gen]) => `<td style="padding:2px"><input data-a="${a}" aria-label="${etiket}" type="${tur}" ${tur === 'number' ? 'step="any"' : ''} value="${UI.esc(sayi(k[a]))}" style="width:${gen};min-width:${gen}"${a === 'urun_adi' ? ' list="fa-urun-listesi" autocomplete="off"' : ''}${a === 'barkod' ? ' inputmode="numeric" title="Barkodu okutun ya da yazın: katalogdaki ürün ve son alış bilgisi dolar"' : ''}${OTOMATIK.includes(a) && sayi(k[a]) !== '' ? ' data-elle="1"' : ''}${OTOMATIK.includes(a) ? ' placeholder="otomatik"' : ''} />${a === 'urun_adi' && altBilgi ? `<div class="fa-bag" style="margin-top:2px;white-space:nowrap">${katalogRozeti(k)}${bayrakRozetleri(k)}</div>` : ''}${a === 'urun_adi' && partiBilgi ? `<div class="form-ipucu">${UI.esc(partiBilgi)}</div>` : ''}</td>`).join('')}<td style="padding:2px;white-space:nowrap">${degisimRozeti(k)} <input type="checkbox" data-sec class="fa-satir-sec" aria-label="Satırı seç (toplu düzenleme ve kopyalama)" title="Toplu düzenleme ve kopyalama için seç" /> <button type="button" class="secondary" data-sil title="Satırı sil">✕</button> <button type="button" class="secondary" data-bol title="Satırı ikiye böl (miktar, MF, tutar ve KDV paylaştırılır)">÷</button> <button type="button" class="secondary" data-birlestir title="Üstteki satırla birleştir (miktar, MF, tutar ve KDV toplanır)">↑⊕</button></td></tr>`;
+    return `<tr data-kalem-id="${Number(k.id) || ''}" data-sira="${Number(k.sira) || ''}" data-anahtar="${UI.esc(k._anahtar ?? (Number(k.id) || ''))}" data-bagli="${k.ilac_id ? '1' : ''}" data-ilac="${k.ilac_kaynak === 'hafiza' ? '' : Number(k.ilac_id) || ''}" data-parti="${UI.esc(k.parti_no || '')}" data-skt="${UI.esc(k.skt || '')}" data-guven="${UI.esc(k.guven || 'yuksek')}" class="${guvenSinif}">${KOLON.map(([a, etiket, tur, gen]) => `<td style="padding:2px"><input data-a="${a}" aria-label="${etiket}" type="${tur}" ${tur === 'number' ? 'step="any"' : ''} value="${UI.esc(sayi(k[a]))}" style="width:${gen};min-width:${gen}"${a === 'urun_adi' ? ' list="fa-urun-listesi" autocomplete="off"' : ''}${a === 'barkod' ? ' inputmode="numeric" title="Barkodu okutun ya da yazın: katalogdaki ürün ve son alış bilgisi dolar"' : ''}${OTOMATIK.includes(a) && sayi(k[a]) !== '' ? ' data-elle="1"' : ''}${OTOMATIK.includes(a) ? ' placeholder="otomatik"' : ''} />${a === 'urun_adi' && altBilgi ? `<div class="fa-bag" style="margin-top:2px;white-space:nowrap">${katalogRozeti(k)}${bayrakRozetleri(k)}</div>` : ''}${a === 'psf' ? psfRozeti(k) : ''}${a === 'urun_adi' && partiBilgi ? `<div class="form-ipucu">${UI.esc(partiBilgi)}</div>` : ''}</td>`).join('')}<td style="padding:2px;white-space:nowrap">${degisimRozeti(k)} <input type="checkbox" data-sec class="fa-satir-sec" aria-label="Satırı seç (toplu düzenleme ve kopyalama)" title="Toplu düzenleme ve kopyalama için seç" /> <button type="button" class="secondary" data-sil title="Satırı sil">✕</button> <button type="button" class="secondary" data-bol title="Satırı ikiye böl (miktar, MF, tutar ve KDV paylaştırılır)">÷</button> <button type="button" class="secondary" data-birlestir title="Üstteki satırla birleştir (miktar, MF, tutar ve KDV toplanır)">↑⊕</button></td></tr>`;
   };
 
   function fiyatOzeti(f) {
