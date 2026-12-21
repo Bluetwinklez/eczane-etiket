@@ -374,6 +374,17 @@
       }
       if (stokSecim && Number.isInteger(stokSecim.gun)) otomatikSiparis(container, tedarikciler, 30, { gun: stokSecim.gun, ids: Array.isArray(stokSecim.ids) ? stokSecim.ids.filter(Number.isInteger).slice(0, 500) : [] });
 
+      // Takvim yalnız ürünü aktarır; hasta bilgisi siparişe ve tarayıcı deposuna girmez.
+      let kronikSecim;
+      try {
+        kronikSecim = JSON.parse(sessionStorage.getItem('eczam:kronik-siparis') || 'null');
+        sessionStorage.removeItem('eczam:kronik-siparis');
+      } catch { kronikSecim = null; }
+      if (kronikSecim && Number.isSafeInteger(kronikSecim.id) && kronikSecim.id > 0 && typeof kronikSecim.ad === 'string' && Number.isSafeInteger(kronikSecim.stok)) {
+        if (tedarikciler.length) yeniSiparisModalGoster(() => view.render(container), [{ ...kronikSecim, oneri: 1, son_satis: '—' }]);
+        else UI.toast('Önce bir tedarikçi ekleyin', 'error');
+      }
+
       const mevBtn = document.getElementById('mev-siparis');
       if (mevBtn) {
         mevBtn.addEventListener('click', () => {

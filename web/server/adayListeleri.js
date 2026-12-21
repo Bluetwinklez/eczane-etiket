@@ -3,6 +3,7 @@ const { yerelGun, sqlYerelGun } = require('./zaman');
 const GUN_MS = 24 * 60 * 60 * 1000;
 
 function bitisTahminleri(baglanti, subeId, filtre = {}) {
+  if (filtre.takvim) return require('./kronikTakvim').tahminler(baglanti, subeId, filtre);
   const gunIfadesi = sqlYerelGun('sa.tarih');
   const kronikKosullar = ['i.kutu_gun > 0'];
   const satisKosullar = ['sa.musteri_id IS NOT NULL'];
@@ -22,10 +23,12 @@ function bitisTahminleri(baglanti, subeId, filtre = {}) {
     params.push(filtre.musteriId);
   }
   let bitisKosulu = 'h.bitis_tarihi IS NOT NULL';
+  const tarihParams = [];
   if (filtre.gun !== undefined) {
     bitisKosulu = "h.bitis_tarihi BETWEEN date(?, '-30 days') AND date(?, '+' || ? || ' days')";
-    params.push(bugunTarihi, bugunTarihi, Math.floor(filtre.gun));
+    tarihParams.push(bugunTarihi, bugunTarihi, Math.floor(filtre.gun));
   }
+  if (subeId) params.push(subeId);
 
   const sql = `
     WITH kronik AS (
@@ -103,13 +106,14 @@ function bitisTahminleri(baglanti, subeId, filtre = {}) {
       ON ih.musteri_id = h.musteri_id
      AND ih.ilac_id = h.ilac_id
      AND ih.bitis_tarihi = h.bitis_tarihi
+     ${subeId ? 'AND ih.sube_id = ?' : ''}
     WHERE ${bitisKosulu}
     ORDER BY h.bitis_tarihi ASC`;
 
   const bugunMs = new Date(bugunTarihi + 'T00:00:00Z').getTime();
   return baglanti
     .prepare(sql)
-    .all(...params)
+    .all(...params, ...tarihParams)
     .map((r) => ({
       musteri_id: r.musteri_id,
       ad_soyad: r.ad_soyad,
