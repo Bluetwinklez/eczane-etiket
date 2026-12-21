@@ -4,7 +4,7 @@
 // ve sunucu onu yeniden doğrular (faturaOku.qrCoz).
 //
 // Telefon fotoğrafında karekod sayfanın küçük bir parçasıdır: önce bütün sayfa, sonra küçültülmüş sayfa,
-// sonra karekodun çoğunlukla durduğu üst bölgeler (büyütülerek), en son uyarlanır kontrastla aynı bölgeler denenir.
+// sonra üst bölgelerden başlayarak dört köşe ve yarılar (büyütülerek), uyarlanır kontrast ve sayfa dönüşleri denenir.
 // Geçerli e-Fatura karekodu bulunan ilk denemede durulur. Saf çekirdek (plan, örnekleme, kontrast, doğrulama)
 // Node altında test edilir.
 /* global module */
@@ -28,7 +28,11 @@
     ['sol-ust', 0, 0, 0.5, 0.5],
     ['sag-ust-dar', 0.6, 0, 0.4, 0.3],
     ['ust-yari', 0, 0, 1, 0.5],
-    ['alt-yari', 0, 0.5, 1, 0.5]
+    ['sag-alt', 0.5, 0.5, 0.5, 0.5],
+    ['sol-alt', 0, 0.5, 0.5, 0.5],
+    ['alt-yari', 0, 0.5, 1, 0.5],
+    ['sag-yari', 0.5, 0, 0.5, 1],
+    ['sol-yari', 0, 0, 0.5, 1]
   ];
 
   // Sunucudaki doğrulayıcının (server/faturaOku.js qrCoz) istemci aynası: JSON nesnesi ve anahtarlarda
@@ -55,8 +59,8 @@
     return piksel > EN_COK_PIKSEL ? yuvarla(Math.sqrt(EN_COK_PIKSEL / (bolge.w * bolge.h))) : olcek;
   }
 
-  // Denenecek görüntülerin sırası: { ad, bolge: {x,y,w,h} (piksel), olcek, kontrast }
-  function denemePlani(genislik, yukseklik) {
+  // Bölge, saat yönünde `aci` kadar döndürülmüş sayfanın koordinatlarındadır.
+  function yonPlani(genislik, yukseklik, aci) {
     const W = Math.max(1, Math.round(genislik));
     const H = Math.max(1, Math.round(yukseklik));
     const tam = { x: 0, y: 0, w: W, h: H };
@@ -75,7 +79,18 @@
     if (bolgeAnlamli) for (const b of bolgeler) plan.push({ ...b, kontrast: false });
     plan.push({ ad: 'tam', bolge: tam, olcek: plan[0].olcek, kontrast: true });
     if (bolgeAnlamli) for (const b of bolgeler) plan.push({ ...b, kontrast: true });
-    return plan;
+    return plan.map((p) => ({ ...p, aci }));
+  }
+
+  function denemePlani(genislik, yukseklik) {
+    const duz = yonPlani(genislik, yukseklik, 0);
+    const donmus = [90, 180, 270].flatMap((aci) => aci === 180
+      ? yonPlani(genislik, yukseklik, aci) : yonPlani(yukseklik, genislik, aci));
+    // Yatay fotoğrafta tam sayfa dönüşleri kontrasttan önce denenir. Dikey sayfada ilk geçiş
+    // (bölgeler ve kontrast) başarısız olursa dönüşlere geçilir. Tüm adımlar aynı süreyi paylaşır.
+    const erken = (p) => genislik > yukseklik && !p.kontrast && (p.ad === 'tam' || p.ad === 'tam-kucuk');
+    return [...duz.filter((p) => !p.kontrast), ...donmus.filter(erken),
+      ...duz.filter((p) => p.kontrast), ...donmus.filter((p) => !erken(p))];
   }
 
   // RGBA -> parlaklık (0-255)
@@ -113,6 +128,23 @@
         const ust = parlaklik[s0 + x0] * (1 - ax) + parlaklik[s0 + x1] * ax;
         const alt = parlaklik[s1 + x0] * (1 - ax) + parlaklik[s1 + x1] * ax;
         cikti[y * dw + x] = ust * (1 - ay) + alt * ay;
+      }
+    }
+    return { veri: cikti, genislik: dw, yukseklik: dh };
+  }
+
+  // Gri görüntüyü kayıpsız çeyrek turlarla döndürür; kaynak pikseller değişmez.
+  function dondur(goruntu, aci) {
+    if (!aci) return goruntu;
+    const { veri, genislik: w, yukseklik: h } = goruntu;
+    const dw = aci === 180 ? w : h;
+    const dh = aci === 180 ? h : w;
+    const cikti = new Uint8ClampedArray(veri.length);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const dx = aci === 90 ? h - 1 - y : aci === 180 ? w - 1 - x : y;
+        const dy = aci === 90 ? x : aci === 180 ? h - 1 - y : w - 1 - x;
+        cikti[dy * dw + dx] = veri[y * w + x];
       }
     }
     return { veri: cikti, genislik: dw, yukseklik: dh };
@@ -165,20 +197,25 @@
     if (!Z || typeof Z.QRCodeReader !== 'function') return null;
     const okuyucu = new Z.QRCodeReader();
     const ipucu = new Map([[Z.DecodeHintType.TRY_HARDER, true]]);
-    const kontrastlar = new Map();
+    const kaynak = { veri: parlaklik, genislik, yukseklik };
+    let sayfa = kaynak;
+    let sayfaAcisi = 0;
     for (const adim of denemePlani(genislik, yukseklik)) {
       if (simdi() > sonTarih) break;
-      let goruntu = ornekle(parlaklik, genislik, adim.bolge, adim.olcek);
+      if (sayfaAcisi !== adim.aci) {
+        sayfa = dondur(kaynak, adim.aci);
+        sayfaAcisi = adim.aci;
+      }
+      let goruntu = ornekle(sayfa.veri, sayfa.genislik, adim.bolge, adim.olcek);
       if (adim.kontrast) {
-        const anahtar = `${adim.ad}:${adim.olcek}`;
-        if (!kontrastlar.has(anahtar)) kontrastlar.set(anahtar, kontrastGer(goruntu.veri));
-        const gerilmis = kontrastlar.get(anahtar);
+        const gerilmis = kontrastGer(goruntu.veri);
         if (gerilmis === goruntu.veri) continue; // germe bir şey değiştirmedi; aynı deneme tekrarlanmaz
         goruntu = { ...goruntu, veri: gerilmis };
       }
+      if (simdi() > sonTarih) break;
       const metin = zxingCoz(Z, okuyucu, ipucu, goruntu, bayrak);
       const gecerli = karekodGecerliMi(metin);
-      if (denemeler) denemeler.push({ ad: adim.ad, olcek: adim.olcek, kontrast: adim.kontrast, metin, gecerli });
+      if (denemeler) denemeler.push({ ad: adim.ad, aci: adim.aci, olcek: adim.olcek, kontrast: adim.kontrast, metin, gecerli });
       if (gecerli) return metin.trim();
     }
     return null;
@@ -301,5 +338,5 @@
     return null;
   }
 
-  return { karekodGecerliMi, denemePlani, ornekle, kontrastGer, gri, parlakliktanOku, oku, BOLGELER };
+  return { karekodGecerliMi, denemePlani, ornekle, dondur, kontrastGer, gri, parlakliktanOku, oku, BOLGELER };
 });

@@ -1,6 +1,6 @@
 // Eczam Mobil servis calisani: uygulama kabugu onbelleklenir (cevrimdisi acilir),
 // kamera/OCR gibi agir kutuphaneler ilk kullanimda tembel yuklenip onbelleklenir.
-const SURUM = 'eczanem-mobil-v88';
+const SURUM = 'eczanem-mobil-v89';
 const KABUK = [
   '/mobil/', '/mobil/index.html', '/mobil/mobil.css', '/css/kabuk-font.css',
   '/js/tembel-yukle.js', '/mobil/asistan-sohbet.js', '/mobil/mobil.js', '/mobil/mobil-islemler.js',
@@ -72,7 +72,8 @@ self.addEventListener('fetch', (e) => {
     || url.pathname.startsWith('/img/')
     || url.pathname === '/css/kabuk-font.css'
     || url.pathname === '/js/tembel-yukle.js'
-    || url.pathname === '/js/fatura-ocr.js';
+    || url.pathname === '/js/fatura-ocr.js'
+    || url.pathname === '/js/fatura-karekod.js';
   e.respondWith(
     fetch(istek)
       .then((cevap) => {

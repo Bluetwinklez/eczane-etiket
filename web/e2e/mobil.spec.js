@@ -1298,22 +1298,9 @@ test('iPhone Fatura Tara karekodlu ilk fotoğraf silinince kalan sayfa eski kare
     globalThis.__qrOkumaSayisi = 0;
     const coz = async () => {
       globalThis.__qrOkumaSayisi += 1;
-      if (globalThis.__qrOkumaSayisi === 1) return { getText: () => metin };
-      throw new Error('Karekod yok');
+      return globalThis.__qrOkumaSayisi === 1 ? metin : null;
     };
-    if (globalThis.ZXing?.BrowserMultiFormatReader?.prototype) {
-      globalThis.ZXing.BrowserMultiFormatReader.prototype.decodeFromImageUrl = coz;
-    } else {
-      globalThis.ZXing = {
-        DecodeHintType: { POSSIBLE_FORMATS: 2, TRY_HARDER: 3 },
-        BarcodeFormat: { QR_CODE: 11 },
-        BrowserMultiFormatReader: class {
-          decodeFromImageUrl() {
-            return coz();
-          }
-        }
-      };
-    }
+    globalThis.FaturaKarekod = { oku: coz };
   }, qrMetni);
 
   const [ilkFoto, ikinciFoto] = await page.evaluate(() => {
@@ -1511,6 +1498,7 @@ test('Fatura Tara elle karekod kamerası geç açılırsa eski başlatma kapatı
 
   await page.evaluate(() => {
     globalThis.__qrKameraKayitlari = [];
+    globalThis.FaturaKarekod = { oku: async () => null };
     Object.defineProperty(globalThis.navigator, 'mediaDevices', {
       configurable: true,
       value: { getUserMedia: async () => ({ getVideoTracks: () => [] }) }

@@ -8,6 +8,52 @@ const { test, expect, girisYap } = require('./yardimcilar');
 
 const telefon = () => test.skip(test.info().project.name !== 'iPhone 13', 'telefon ekranı testi');
 
+test('mobil galeri yan sayfanın sağ alt karekodunu ortak bulucuyla çözer ve gönderir', async ({ page, eczam }) => {
+  await page.addInitScript(() => { globalThis.BarcodeDetector = undefined; });
+  await girisYap(page.request, eczam);
+  await page.goto(eczam.base + '/mobil/#/fatura-tara');
+  await expect(page.locator('#ft-galeri')).toBeAttached();
+  expect(await page.evaluate(() => Boolean(globalThis.FaturaKarekod))).toBe(false);
+  await page.addScriptTag({ url: eczam.base + '/mobil/vendor/zxing.min.js' });
+  const qr = JSON.stringify({ no: 'TST2026000000901', ettn: 'aaaaaaaa-1111-4222-8333-bbbbbbbbbbbb', vkntckn: '1234567890' });
+  const b64 = await page.evaluate((metin) => {
+    const { document, ZXing } = globalThis;
+    const sayfa = document.createElement('canvas');
+    sayfa.width = 1800;
+    sayfa.height = 2400;
+    const c = sayfa.getContext('2d');
+    c.fillStyle = '#fff';
+    c.fillRect(0, 0, sayfa.width, sayfa.height);
+    c.fillStyle = '#111';
+    const m = new ZXing.QRCodeWriter().encode(metin, ZXing.BarcodeFormat.QR_CODE, 0, 0, new Map());
+    for (let y = 0; y < m.getHeight(); y++) {
+      for (let x = 0; x < m.getWidth(); x++) if (m.get(x, y)) c.fillRect(1450 + x * 3, 120 + y * 3, 3, 3);
+    }
+    const yan = document.createElement('canvas');
+    yan.width = sayfa.height;
+    yan.height = sayfa.width;
+    const g = yan.getContext('2d');
+    g.translate(yan.width, 0);
+    g.rotate(Math.PI / 2);
+    g.drawImage(sayfa, 0, 0);
+    // Eski tek görüntü okuyucusuna geri dönülürse test başarısız olsun.
+    ZXing.BrowserMultiFormatReader.prototype.decodeFromImageUrl = () => { throw new Error('Ortak bulucu bekleniyor'); };
+    return yan.toDataURL('image/png').split(',')[1];
+  }, qr);
+  await page.locator('#ft-galeri').setInputFiles({ name: 'sentetik-yan-fatura.png', mimeType: 'image/png', buffer: Buffer.from(b64, 'base64') });
+  await expect(page.locator('#ft-qr')).toContainText('Fatura karekodu okundu');
+  expect(await page.evaluate(() => typeof globalThis.FaturaKarekod?.oku)).toBe('function');
+  let govde;
+  await page.route('**/api/faturalar', async (route) => {
+    if (route.request().method() !== 'POST') return route.continue();
+    govde = route.request().postDataJSON();
+    await route.fulfill({ status: 201, json: { id: 999, durum: 'bekliyor', qr: true } });
+  });
+  await page.locator('#ft-gonder').click();
+  await expect.poll(() => govde?.qr).toBe(qr);
+  expect(govde.sayfalar).toHaveLength(1);
+});
+
 // Sahte kamera: window.__belge = 'tam' (dört köşe görünür) | 'kesik' (sağ alt köşe kadrajın dışında)
 function sahteKamera() {
   return ({ yetenek, izinYok, kameraYok }) => {
@@ -130,7 +176,8 @@ test('rehberli çekim: canlı köşe uyarısı, fener/zoom, önizleme, kırpma v
   await pencere.getByRole('button', { name: 'Bitti (2 sayfa)' }).click();
   await expect(pencere).toBeHidden();
 
-  await expect(page.locator('#ft-sayfalar img')).toHaveCount(2);
+  // Her karekodsuz sayfa ortak bulucunun 12 saniyelik bütçesini kullanabilir.
+  await expect(page.locator('#ft-sayfalar img')).toHaveCount(2, { timeout: 30000 });
   await expect(page.locator('#ft-ozgun-durum')).toContainText('Sayfa 1 düzenlendi');
   await expect(page.locator('#ft-ozgun-durum')).not.toContainText('Sayfa 2');
   const istek = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/api/faturalar'));
@@ -158,7 +205,7 @@ test('galeriden gelen fotoğraf kırpılınca özgün dosya baytı değişmeden 
   await page.goto(eczam.base + '/mobil/#/fatura-tara');
   const foto = await belgeFotografi(page);
   await page.locator('#ft-galeri').setInputFiles({ name: 'sentetik-belge.png', mimeType: 'image/png', buffer: foto });
-  await expect(page.locator('#ft-sayfalar img')).toHaveCount(1);
+  await expect(page.locator('#ft-sayfalar img')).toHaveCount(1, { timeout: 15000 });
   await expect(page.locator('#ft-ozgun-durum')).toBeHidden();
   const ilkSrc = await page.locator('#ft-sayfalar img').getAttribute('src');
 
@@ -208,7 +255,7 @@ test('kamera izni reddedilince açıklama çıkar, telefonun kendi kamerası ve 
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page.locator('#ft-foto')).toBeEnabled();
   await page.locator('#ft-galeri').setInputFiles({ name: 'elle.png', mimeType: 'image/png', buffer: await belgeFotografi(page) });
-  await expect(page.locator('#ft-sayfalar img')).toHaveCount(1);
+  await expect(page.locator('#ft-sayfalar img')).toHaveCount(1, { timeout: 15000 });
   await expect(page.locator('#ft-gonder')).toBeEnabled();
 });
 
@@ -232,7 +279,7 @@ test('yeteneksiz kamerada fener ve yakınlaştırma gösterilmez; kamera API\'si
   await expect(ikinci.locator('#ft-gonder')).toBeVisible();
   await expect(ikinci.getByRole('button', { name: /Rehberli çekim/ })).toHaveCount(0);
   await ikinci.locator('#ft-galeri').setInputFiles({ name: 'elle.png', mimeType: 'image/png', buffer: await belgeFotografi(ikinci) });
-  await expect(ikinci.locator('#ft-sayfalar img')).toHaveCount(1);
+  await expect(ikinci.locator('#ft-sayfalar img')).toHaveCount(1, { timeout: 15000 });
   await ikinci.close();
 });
 
@@ -288,7 +335,7 @@ test('Fatura Tara 390 ve 360 piksel genişlikte yatay taşmaz; uzun düğme etik
     await page.setViewportSize({ width, height: 800 });
     await page.goto(eczam.base + '/mobil/#/fatura-tara');
     await page.locator('#ft-galeri').setInputFiles({ name: 'dar.png', mimeType: 'image/png', buffer: await belgeFotografi(page) });
-    await expect(page.locator('#ft-sayfalar .ft-kirp')).toHaveCount(1);
+    await expect(page.locator('#ft-sayfalar .ft-kirp')).toHaveCount(1, { timeout: 15000 });
     const olcum = await page.evaluate(() => {
       const d = globalThis.document;
       const dugmeler = [d.querySelector('#ft-kamera-ac'), ...d.querySelectorAll('.ft-girisler .hap')];

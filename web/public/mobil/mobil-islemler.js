@@ -1418,12 +1418,10 @@ window.EczamEklenti = (M) => {
   // e-Fatura / e-Arsiv karekodu (GIB JSON'u) fotograftan okunmaya calisilir
   const faturaQrMu = (m) => /"(vkntckn|ettn|no)"\s*:/i.test(m || '');
   async function fotograftanQr(dataUrl) {
-    if (!window.ZXing) return null;
     try {
-      const ipucu = new Map([[ZXing.DecodeHintType.POSSIBLE_FORMATS, [ZXing.BarcodeFormat.QR_CODE]], [ZXing.DecodeHintType.TRY_HARDER, true]]);
-      const r = await new ZXing.BrowserMultiFormatReader(ipucu).decodeFromImageUrl(dataUrl);
-      const m = r && r.getText();
-      return faturaQrMu(m) ? m : null;
+      const bulucu = await faturaBetigiYukle('/js/fatura-karekod.js', 'FaturaKarekod', 'Karekod modülü yüklenemedi.',
+        'Karekod okumayı çevrimdışı kullanmak için bağlantı varken bir kez açın.');
+      return await bulucu.oku(dataUrl);
     } catch {
       return null;
     }
