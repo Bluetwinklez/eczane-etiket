@@ -358,6 +358,30 @@ router.put('/guncelleme/otomatik', requireRole('admin'), async (req, res) => {
 });
 
 // Tek tıkla güncelleme yalnızca yöneticinin, aynı kökenden gelen isteğiyle başlar.
+router.post('/guncelleme/ertele', requireRole('admin'), async (req, res) => {
+  if (!ayniKokenMi(req)) return res.status(403).json({ error: 'Güncelleme yalnızca Eczam ekranından ertelenebilir.', kod: 'gecersiz_koken' });
+  if (demoHesabiMi(req.user)) return res.status(403).json({ error: 'Demo hesabında kullanılamaz' });
+  try {
+    guncellemeServisi.ertele();
+  } catch (hata) {
+    if (!(hata instanceof guncellemeServisi.GuncellemeHatasi)) throw hata;
+    return res.status(hata.durumKodu).json({ error: hata.message, kod: hata.kod });
+  }
+  res.set('Cache-Control', 'no-store').json(await guncellemeServisi.durumGetir());
+});
+
+// Kasiyerin açık satışı da korunur. Şube ve kullanıcı gövdeden kabul edilmez.
+router.post('/guncelleme/etkinlik', requireRole('admin', 'eczaci', 'kasiyer'), (req, res) => {
+  if (!ayniKokenMi(req)) return res.status(403).json({ error: 'Geçersiz istek kökeni.', kod: 'gecersiz_koken' });
+  try {
+    guncellemeServisi.etkinlikBildir(req.body || {}, req.user);
+  } catch (hata) {
+    if (!(hata instanceof guncellemeServisi.GuncellemeHatasi)) throw hata;
+    return res.status(hata.durumKodu).json({ error: hata.message, kod: hata.kod });
+  }
+  res.set('Cache-Control', 'no-store').status(204).end();
+});
+
 router.post('/guncelleme/baslat', requireRole('admin'), async (req, res) => {
   if (!ayniKokenMi(req)) {
     return res.status(403).json({ error: 'Güncelleme yalnızca Eczam ekranından başlatılabilir.', kod: 'gecersiz_koken' });

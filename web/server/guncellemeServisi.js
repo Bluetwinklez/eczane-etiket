@@ -17,6 +17,7 @@ const ALTI_SAAT = 6 * 60 * 60 * 1000;
 const PENCERE_KONTROL_ARALIGI = 30 * 60 * 1000;
 const SATIS_BEKLEME = 15 * 60 * 1000;
 const KULLANICI_BEKLEME = 10 * 60 * 1000;
+const YENIDEN_DENEME = 15 * 60 * 1000;
 const BASARISIZ_BEKLEME = 24 * 60 * 60 * 1000;
 const EN_COK_OTOMATIK_HATA = 2;
 const OTOMATIK_KULLANICI = 'otomatik';
@@ -386,6 +387,10 @@ const sqliteZaman = (ms) => new Date(ms).toISOString().slice(0, 19).replace('T',
 // Satış/kasa hareketi ya da kullanıcının veri değiştiren isteği yakın zamanda olduysa kurulum ertelenir.
 // İleri tarihli kayıtlar (ör. Medula aktarımı öğlen 12:00 yazar) yanlışlıkla engellemesin diye üst sınır vardır.
 function mesgulMu(an = ayar.simdi()) {
+  const etkinlik = etkinlikler(an);
+  const acikIs = etkinlik.some((e) => e.acik);
+  if (acikIs) return { kod: 'acik_islem', mesaj: 'Açık satış veya stok çalışması var; işlem bitene kadar bekleniyor' };
+  if (etkinlik.length) return { kod: 'yakin_islem', mesaj: 'Son 15 dakikada satış veya stok çalışması vardı' };
   const ust = sqliteZaman(an + 5 * 60 * 1000);
   const satisSiniri = sqliteZaman(an - SATIS_BEKLEME);
   const { db: v } = db();
@@ -398,6 +403,74 @@ function mesgulMu(an = ayar.simdi()) {
     .get(sqliteZaman(an - KULLANICI_BEKLEME), ust);
   if (kullanici) return { kod: 'kullanici_etkin', mesaj: 'Son 10 dakikada programda işlem yapıldı' };
   return null;
+}
+
+// İçerik, ürün veya sepet saklanmaz. Kimlik ve şube yalnız oturumdan alınır.
+function etkinlikler(an = ayar.simdi()) {
+  const liste = jsonOku('guncelleme_etkinlik', []);
+  return Array.isArray(liste) ? liste.filter((e) => e && Number.isFinite(e.son) && e.son <= an && an - e.son <= SATIS_BEKLEME) : [];
+}
+
+function etkinlikBildir({ istemci, acik }, kullanici) {
+  if (!/^[a-zA-Z0-9-]{16,64}$/.test(istemci || '') || typeof acik !== 'boolean') {
+    throw new GuncellemeHatasi('Etkinlik bildirimi geçersiz.', 'gecersiz_etkinlik', 400);
+  }
+  const an = ayar.simdi();
+  const liste = etkinlikler(an);
+  const eski = liste.find((e) => e.istemci === istemci && e.kullanici_id === kullanici.id && e.sube_id === kullanici.sube_id);
+  if (eski) {
+    if (acik || eski.acik) eski.son = an;
+    eski.acik = acik;
+  } else if (acik) {
+    liste.push({ istemci, acik, son: an, kullanici_id: kullanici.id, sube_id: kullanici.sube_id });
+  }
+  db().ayarYaz('guncelleme_etkinlik', JSON.stringify(liste));
+}
+
+function sonrakiPencere(an, a = otomatikAyar()) {
+  if (pencereIcinde(a, an)) return an;
+  const t = new Date(an);
+  t.setHours(Number(a.baslangic.slice(0, 2)), Number(a.baslangic.slice(3, 5)), 0, 0);
+  if (t.getTime() < an) t.setDate(t.getDate() + 1);
+  return t.getTime();
+}
+
+function erteleme() {
+  const e = jsonOku('guncelleme_erteleme', null);
+  return e && e.hedef === hedefAdi(sonucuDogrula(durum.sonuc), kurulumTuru(ayar.surumFn())) && Number.isFinite(e.zaman) ? e : null;
+}
+
+function yenidenPlanla(engel, sure = YENIDEN_DENEME) {
+  const hedef = hedefAdi(sonucuDogrula(durum.sonuc), kurulumTuru(ayar.surumFn()));
+  const zaman = Math.max(erteleme()?.zaman || 0, ayar.simdi() + sure);
+  db().ayarYaz('guncelleme_erteleme', JSON.stringify({ hedef, zaman, ...engel }));
+}
+
+function ertele() {
+  if (['kuruluyor', 'yeniden_basliyor'].includes(islem?.asama) || jsonOku('guncelleme_bekleyen', null)) {
+    throw new GuncellemeHatasi('Başlamış kurulum ertelenemez.', 'suruyor');
+  }
+  const sonuc = sonucuDogrula(durum.sonuc);
+  if (sonuc?.durum !== 'yeni_surum_var') throw new GuncellemeHatasi('Bekleyen güncelleme yok.', 'yeni_surum_yok');
+  yenidenPlanla({ kod: 'ertelendi', mesaj: 'Güncelleme 30 dakika ertelendi' }, 30 * 60 * 1000);
+}
+
+class GuncellemeErtelemesi extends GuncellemeHatasi {}
+
+// İndirmeden ve yedekten sonra yeniden okunur; denetim ile başlatıcı arasında await yoktur.
+function kurulumOncesiDenetle(otomatik) {
+  const e = erteleme();
+  const mesgul = otomatik ? mesgulMu() : (etkinlikler().some((v) => v.acik)
+    ? { kod: 'acik_islem', mesaj: 'Açık satış veya stok çalışması var; işlem bitene kadar bekleniyor' } : null);
+  let engel = e && e.zaman > ayar.simdi() ? e : mesgul;
+  if (otomatik) {
+    const a = otomatikAyar();
+    if (!a.acik) engel = { kod: 'kapali', mesaj: 'Otomatik güncelleme kapatıldı' };
+    else if (!pencereIcinde(a)) engel = { kod: 'pencere_disi', mesaj: 'Güncelleme saat aralığı sona erdi' };
+  }
+  if (!engel) return;
+  if (otomatik && engel.kod !== 'kapali' && !(e && e.zaman > ayar.simdi())) yenidenPlanla(engel);
+  throw new GuncellemeErtelemesi(engel.mesaj, engel.kod);
 }
 
 // Aynı sürüm için tekrar deneme döngüsü yok: 24 saat içinde başarısızsa beklenir, 2 başarısızlıktan sonra durur.
@@ -431,6 +504,8 @@ function otomatikEngel({ ayarlar = otomatikAyar(), an = ayar.simdi(), mesgulDene
     const m = mesgulMu(an);
     if (m) return m;
   }
+  const e = erteleme();
+  if (e && e.zaman > an) return { kod: 'ertelendi', mesaj: e.mesaj };
   return null;
 }
 
@@ -442,7 +517,10 @@ async function otomatikDene() {
   otomatikSuruyor = true;
   try {
     const engel = otomatikEngel();
-    if (engel) return { basladi: false, engel };
+    if (engel) {
+      if (['son_satis', 'kullanici_etkin', 'acik_islem', 'yakin_islem'].includes(engel.kod)) yenidenPlanla(engel);
+      return { basladi: false, engel };
+    }
     const hedef = hedefAdi(sonucuDogrula(durum.sonuc), kurulumTuru(ayar.surumFn()));
     console.error(`Otomatik güncelleme başlıyor: ${hedef}`);
     try {
@@ -460,13 +538,19 @@ async function otomatikDene() {
 // Arayüz için: ayar, şu anki engel ve yeni sürüm bekliyorsa ne zaman kurulacağı.
 function otomatikDurum() {
   const a = otomatikAyar();
-  const engel = otomatikEngel({ ayarlar: a, mesgulDenetle: false });
+  const engel = otomatikEngel({ ayarlar: a });
   const bekliyor = Boolean(engel && engel.kod === 'pencere_disi');
   const pencereSimdi = a.acik && pencereIcinde(a);
   const basSaat = Number(a.baslangic.slice(0, 2));
+  const e = erteleme();
+  const planlanabilir = !engel || ['pencere_disi', 'ertelendi', 'son_satis', 'kullanici_etkin', 'acik_islem', 'yakin_islem'].includes(engel.kod);
+  const mesgulBekleme = ['son_satis', 'kullanici_etkin', 'acik_islem', 'yakin_islem'].includes(engel?.kod) ? ayar.simdi() + YENIDEN_DENEME : 0;
+  const sonraki = a.acik && planlanabilir ? sonrakiPencere(Math.max(ayar.simdi(), e?.zaman || 0, mesgulBekleme)) : null;
   return {
     ...a,
     pencere_icinde: pencereSimdi,
+    sonraki_deneme: sonraki === null ? null : new Date(sonraki).toISOString(),
+    erteleme_bitis: e ? new Date(e.zaman).toISOString() : null,
     // sonraki: 'simdi' (pencere açık, koşullar uygunsa birkaç dakikada başlar), 'bu_gece' ya da 'pencerede'
     sonraki: !engel ? 'simdi' : (bekliyor ? (basSaat >= 18 || basSaat < 6 ? 'bu_gece' : 'pencerede') : null),
     engel: engel && !['kapali', 'yeni_surum_yok', 'pencere_disi'].includes(engel.kod) ? engel : null
@@ -655,8 +739,10 @@ async function sihirbazAdimlari(uzak, yerel, kullanici, otomatik) {
     if (!surum.KARARLI_ETIKET.test(simdiki.etiket || '') || surum.etiketKarsilastir(uzak.etiket, simdiki.etiket) <= 0) {
       throw new GuncellemeHatasi('Yayındaki sürüm kurulu sürümden yeni değil; kurulum yapılmadı.', 'eski_surum');
     }
+    kurulumOncesiDenetle(otomatik);
     asama('yedek');
     await yedekAdimi();
+    kurulumOncesiDenetle(otomatik);
     asama('kuruluyor');
     db().ayarYaz('guncelleme_bekleyen', JSON.stringify({ tur: 'sihirbaz', eski: yerel.etiket, yeni: uzak.etiket, klasor, zaman: zaman(), kullanici, otomatik }));
     try {
@@ -676,8 +762,10 @@ async function gitAdimlari(uzak, yerel, kullanici, otomatik) {
   const klasor = await fsp.mkdtemp(path.join(ayar.geciciKok, GECICI_ONEK));
   let devret = false;
   try {
+    kurulumOncesiDenetle(otomatik);
     asama('yedek');
     await yedekAdimi();
+    kurulumOncesiDenetle(otomatik);
     asama('kuruluyor');
     db().ayarYaz('guncelleme_bekleyen', JSON.stringify({ tur: 'git', eski: yerel.kisa, eskiCommit: yerel.commit, yeni: uzak.kisa, klasor, zaman: zaman(), kullanici, otomatik }));
     try {
@@ -739,6 +827,10 @@ async function guncelle({ hedef, kullanici, otomatik = false } = {}) {
   }
   const adimlar = tur === 'sihirbaz' ? sihirbazAdimlari : gitAdimlari;
   islemSozu = adimlar(uzak, yerel, kullanici, otomatik).catch((hata) => {
+    if (hata instanceof GuncellemeErtelemesi) {
+      islem = otomatik ? null : { ...islem, asama: 'hata', hata: hata.message };
+      return;
+    }
     const mesaj = hata instanceof GuncellemeHatasi ? hata.message : 'Güncelleme tamamlanamadı: ' + hata.message;
     islem = { ...islem, asama: 'hata', hata: mesaj };
     gecmiseYaz({ tur, eski: yerelSurumAdi(yerel), yeni: tur === 'sihirbaz' ? uzak.etiket : uzak.kisa, sonuc: 'basarisiz', aciklama: mesaj, kullanici: kullanici || null, otomatik });
@@ -759,6 +851,8 @@ module.exports = {
   otomatikAyarKaydet,
   otomatikDurum,
   otomatikDene,
+  ertele,
+  etkinlikBildir,
   zamanlayiciAdimi,
   sonIslem: () => islemSozu,
   GuncellemeHatasi,

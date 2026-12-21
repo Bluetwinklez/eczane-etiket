@@ -1,4 +1,5 @@
 /* exported SistemAraclari, SurumNotlari, Guncelleme */
+/* global SayfaIsleri */
 // Kullanim araclari: gorunum ayarlari (tema, yazi boyutu), ekran kilidi,
 // baglanti koptu bandi ve klavye kisayollari yardim penceresi.
 const SistemAraclari = (() => {
@@ -596,6 +597,7 @@ const Guncelleme = (() => {
       </tbody></table>
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
         <button type="button" class="secondary" data-g-kontrol>${UI.esc(WebDil.t('Şimdi kontrol et'))}</button>
+        ${yonetici() && d.durum === 'yeni_surum_var' && !d.bekleyen && !['kuruluyor', 'yeniden_basliyor'].includes(d.islem?.asama) ? '<button type="button" class="secondary" data-g-ertele>30 dakika ertele</button>' : ''}
         ${d.durum === 'yeni_surum_var' ? `<button type="button" data-g-ac>${UI.esc(WebDil.t('Neler yeni / güncelle'))}</button>` : ''}
       </div>
       <h4 style="margin:14px 0 6px">${UI.esc(WebDil.t('Güncelleme geçmişi'))}</h4>
@@ -614,15 +616,28 @@ const Guncelleme = (() => {
       }
     });
     kart.querySelector('[data-g-ac]')?.addEventListener('click', () => pencereAc(d));
+    kart.querySelector('[data-g-ertele]')?.addEventListener('click', async (e) => {
+      e.target.disabled = true;
+      try {
+        rozetGuncelle(await Api.post(API + '/ertele', {}));
+        await kartCiz(kart);
+      } catch (err) {
+        e.target.disabled = false;
+        UI.toast(err.message, 'error');
+      }
+    });
     otomatikCiz(kart, d);
   }
 
   function otomatikMetni(d) {
     const o = d.otomatik;
     if (!o) return '';
-    if (!o.acik) return WebDil.t('Elle güncelleme seçili: yeni sürüm yalnızca “Şimdi güncelle” ile kurulur.');
+    const plan = o.sonraki_deneme ? ' Sonraki deneme (en erken): ' + tarihYaz(o.sonraki_deneme) + '.' : '';
+    const erteleme = o.erteleme_bitis ? ' Erteleme bitişi: ' + tarihYaz(o.erteleme_bitis) + '.' : '';
+    if (!o.acik) return WebDil.t('Elle güncelleme seçili: yeni sürüm yalnızca “Şimdi güncelle” ile kurulur.') + erteleme;
     const aralik = `${o.baslangic}–${o.bitis}`;
-    if (o.engel) return WebDil.t('Otomatik güncelleme bekliyor') + ': ' + WebDil.t(o.engel.mesaj);
+    if (o.engel) return WebDil.t('Otomatik güncelleme bekliyor') + ': ' + WebDil.t(o.engel.mesaj) + plan;
+    if (o.erteleme_bitis) return 'Güncelleme ertelendi.' + plan;
     if (d.durum !== 'yeni_surum_var') return WebDil.t('Yeni sürüm çıktığında {aralik} arasında kendiliğinden kurulur.', { aralik });
     if (o.sonraki === 'simdi') return WebDil.t('Sonraki otomatik güncelleme: şimdi ({aralik} arasında)', { aralik });
     if (o.sonraki === 'bu_gece') return WebDil.t('Sonraki otomatik güncelleme: bu gece {aralik}', { aralik });
@@ -689,6 +704,25 @@ const Guncelleme = (() => {
 
   function baslat(k) {
     kullanici = k;
+    // Diğer ekranlara müdahale etmeden açık ve saklanmış işleri bildirir.
+    // Arka plandaki sekmeler de satış bitene kadar korumayı yeniler.
+    const istemci = Array.from(crypto.getRandomValues(new Uint8Array(16)), (v) => v.toString(16).padStart(2, '0')).join('');
+    let sonAcik = false;
+    const isEkranlari = new Set(['satis', 'ilaclar', 'ilac-karti', 'mal-kabul', 'faturalar', 'sayimlar', 'raf-sayim', 'transferler']);
+    const bildir = (yenile = false) => {
+      const ekran = location.hash.slice(1).split('?')[0];
+      const sakli = [...document.querySelectorAll('[data-sakli-sayfa]')].some((e) => isEkranlari.has(e.dataset.sakliSayfa));
+      const acik = isEkranlari.has(ekran) || sakli || Boolean(document.querySelector('#hs-ara'));
+      if (!acik && !sonAcik) return;
+      if (!yenile && acik === sonAcik) return;
+      sonAcik = acik;
+      // Arka plan bildirimi sayfanın işi sayılırsa geçişte liste gereksiz saklanır.
+      SayfaIsleri.baglantisiz(() => Api.post(API + '/etkinlik', { istemci, acik })).catch(() => {});
+    };
+    bildir();
+    window.addEventListener('hashchange', () => bildir());
+    new MutationObserver(() => bildir()).observe(document.body, { childList: true, subtree: true });
+    setInterval(() => bildir(true), 60 * 1000);
     if (!gorebilir()) return;
     setTimeout(() => durumAl().catch(() => {}), 3000);
     // Durum sunucu önbelleğinden gelir (GitHub'a gitmez); saatte bir rozet tazelenir.
