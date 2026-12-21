@@ -1,0 +1,20 @@
+#alis-kokpiti { min-width: 0; overflow-wrap: anywhere; }
+#alis-kokpiti .ak-yerlesim { display: grid; grid-template-columns: minmax(0, 2fr) minmax(280px, 1fr); gap: 16px; }
+#alis-kokpiti .ak-yerlesim > *, #alis-kokpiti .card, #alis-kokpiti .form-grid > * { min-width: 0; }
+#alis-kokpiti .ak-eylemler { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-block: 12px; }
+#alis-kokpiti .ak-eylemler h2 { flex: 1; margin: 0; }
+#alis-kokpiti .ak-fatura { display: block; width: 100%; text-align: left; white-space: normal; margin-bottom: 10px; padding: 12px; }
+#alis-kokpiti .ak-fatura > span { display: block; margin-top: 6px; }
+#alis-kokpiti .ak-fatura[aria-pressed="true"] { outline: 3px solid var(--text); outline-offset: -3px; }
+#alis-kokpiti .ak-adimlar { display: flex; flex-wrap: wrap; list-style: none; gap: 6px; margin: 12px 0 0; padding: 0; font-size: 13px; }
+#alis-kokpiti .ak-adimlar li + li::before { content: '› '; }
+#alis-kokpiti .ak-urun-secimi label { display: block; }
+#alis-kokpiti input[type="checkbox"] { width: auto; }
+#alis-kokpiti fieldset { min-width: 0; margin-block: 12px; }
+#alis-kokpiti ul { padding-left: 22px; }
+#alis-kokpiti .ak-kampanya { border-bottom: 1px solid var(--text-muted); padding-block: 8px; }
+#alis-kokpiti button, #alis-kokpiti a.dugme { min-height: 44px; }
+@media (max-width: 900px) {
+  #alis-kokpiti .ak-yerlesim { grid-template-columns: minmax(0, 1fr); }
+  #alis-kokpiti .form-grid { grid-template-columns: minmax(0, 1fr); }
+}

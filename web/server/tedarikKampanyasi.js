@@ -95,7 +95,8 @@ function kampanyaHazirla(girdi, mevcut = null) {
   return { kampanya: k, urunler };
 }
 
-const urunleriOku = db.prepare('SELECT ilac_id, barkod FROM tedarik_kampanya_urunleri WHERE kampanya_id = ? ORDER BY id');
+// İstek bağlamındaki bağlantıyı kullan; uygulama açılırken hazırlanan sorgu başka bağlantıda kalabilir.
+const urunleriOku = (id) => db.prepare('SELECT ilac_id, barkod FROM tedarik_kampanya_urunleri WHERE kampanya_id = ? ORDER BY id').all(id);
 
 function kampanyaGorunumu(k) {
   if (!k) return null;
@@ -104,7 +105,7 @@ function kampanyaGorunumu(k) {
     esik_tutar: k.esik_kurus === null ? null : para(BigInt(k.esik_kurus)),
     indirim_tutari: k.indirim_kurus === null ? null : para(BigInt(k.indirim_kurus)),
     kosul: kosulMetni(k),
-    urunler: urunleriOku.all(k.id)
+    urunler: urunleriOku(k.id)
   };
 }
 
@@ -198,7 +199,7 @@ function gecerliKampanyalar(subeId, tedarikciId, tarih) {
   return db.prepare(`SELECT * FROM tedarik_kampanyalari
     WHERE sube_id = ? AND tedarikci_id = ? AND aktif = 1 AND baslangic <= ? AND bitis >= ? ORDER BY id`)
     .all(subeId, tedarikciId, tarih, tarih)
-    .map((k) => ({ ...k, urunler: urunleriOku.all(k.id) }));
+    .map((k) => ({ ...k, urunler: urunleriOku(k.id) }));
 }
 
 // Urun kimligi: once katalog baglantisi, katalogda baglanmamis satirda barkod.
@@ -462,6 +463,7 @@ function kampanyaUyumu(subeId, tedarikciId, bas, bit) {
 }
 
 module.exports = {
+  faturaTedarikcisi,
   KAMPANYA_TURLERI, kampanyaHazirla, kampanyaGetir, kampanyalariListele, kampanyaEkle, kampanyaGuncelle, urunlerGecerliMi,
   faturaKampanyaKontrolu, kampanyaKontrolMaddesi, donemKampanyaOzeti, kampanyaUyumu, kosulMetni
 };

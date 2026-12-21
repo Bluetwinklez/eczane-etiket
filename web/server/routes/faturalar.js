@@ -1474,6 +1474,15 @@ function faturaListeSayfasi(subeId, query) {
   };
 }
 
+router.get('/alis-kokpiti', faturaYetki('goruntule'), (req, res) => {
+  const once = req.query.once === undefined ? null : Number(req.query.once);
+  if (once !== null && (typeof req.query.once !== 'string' || !Number.isSafeInteger(once) || once <= 0)) {
+    return res.status(400).json({ error: 'Geçersiz liste konumu' });
+  }
+  sayfaOnbellekBasliklari(res);
+  res.json(require('../alisKokpiti').kokpitListesi(req.user.sube_id, once));
+});
+
 router.get('/', faturaYetki('goruntule'), (req, res) => {
   const suzgecHatasi = listeSuzgecHatasi(req.query);
   if (suzgecHatasi) return res.status(400).json({ error: suzgecHatasi });

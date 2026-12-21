@@ -217,6 +217,13 @@ test('satın alma önerisi açık siparişi düşer ve kullanıcı onayı olmada
   assert.equal(c.yolda, 20);
   assert.equal(c.tahmini_birim_fiyat, null, 'geçmiş maliyet güncel teklif gibi yazılmaz');
   assert.equal(grup.vade_gun, 45);
+  const suzulen = await eczaci.get('/api/siparisler/alis-onerileri?hedef_gun=30&temin_gun=7&tedarikci_id=' + TED);
+  assert.equal(suzulen.status, 200);
+  assert.deepEqual(suzulen.data.gruplar, [grup]);
+  assert.deepEqual(suzulen.data.bilgiler, []);
+  const baska = await eczaci.get('/api/siparisler/alis-onerileri?tedarikci_id=999999');
+  assert.equal(baska.status, 200);
+  assert.deepEqual(baska.data.gruplar, []);
   assert.match(r.data.uyari, /onayınızla/);
   assert.ok(!r.data.gruplar.some((g) => g.kalemler.some((k) => k.ilac_id === ID['Deneme Urun D'])), 'SKT riskli ürün önerilmez');
   // Geçen ay 10 adet alınmış, yolda 20 var, satış artışı ölçülemiyor
