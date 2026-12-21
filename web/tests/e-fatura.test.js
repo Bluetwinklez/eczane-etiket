@@ -255,3 +255,34 @@ test('MF: ücretli satır notu "MF: 2" ve 2 kutuluk bedelsiz satır çift sayıl
   assert.equal(farkli.satirlar[0].mf, 0);
   assert.equal(mfUyarilari(farkli).length, 1);
 });
+
+test('MF: belirsiz satır onay listesinde işaret ister, ara kayıtta kaybolmaz, otomatik stoğa alınmaz', async () => {
+  const parolGetir = async () => (await admin.get('/api/ilaclar')).data.find((i) => i.ad.startsWith('Parol'));
+  const parol = await parolGetir();
+  const damla = { ad: 'ORNEKDAMLA', barkod: '8690000003333' };
+  const xml = (no, uuid) => mfBaslik.replace('DEP2026000012345', no).replace('3f2b8c1e-5d6a-4e7f-9a0b-1c2d3e4f5a6b', uuid)
+    .replace(/<cac:TaxTotal>[\s\S]*?<\/cac:LegalMonetaryTotal>/, '<cac:TaxTotal><cbc:TaxAmount currencyID="TRY">17.00</cbc:TaxAmount></cac:TaxTotal><cac:LegalMonetaryTotal><cbc:TaxExclusiveAmount currencyID="TRY">170.00</cbc:TaxExclusiveAmount><cbc:PayableAmount currencyID="TRY">187.00</cbc:PayableAmount></cac:LegalMonetaryTotal>')
+    + mfSatir({ id: 1, ...damla, adet: 10 }) + mfSatir({ id: 2, ...damla, adet: 1, fiyat: 0, kdv: false })
+    + mfSatir({ id: 3, ad: 'ORNEKMIX', barkod: parol.barkod, adet: 7, not: '10+2' }) + '</Invoice>';
+  const gonder = (govde, basliklar = {}) => fetch(sunucu.base + '/api/faturalar/xml', { method: 'POST', headers: { 'Content-Type': 'application/xml', Cookie: admin.cerez(), ...basliklar }, body: govde });
+  const y = await gonder(xml('MFB2026000000001', '3f2b8c1e-0000-4e7f-9a0b-1c2d3e4f0001'), { 'X-Eczam-Otomatik-Stok': '1' });
+  assert.equal(y.status, 201);
+  const { id } = await y.json();
+  const f = (await admin.get(`/api/faturalar/${id}`)).data;
+  assert.equal(f.mal_kabul_id, null, 'belirsiz MF kendiliğinden stoğa alınmaz');
+  assert.equal((await parolGetir()).stok, parol.stok);
+  assert.ok(f.uyarilar.includes('2. satır (ORNEKMIX): MF belirsiz; mal fazlasını elle girin.'), 'birleşen satırdan sonra ekrandaki sıra yazılır');
+
+  const sorunlular = async () => (await admin.get(`/api/faturalar/${id}/kontrol`)).data.maddeler.filter((m) => m.sorun).map((m) => m.kod);
+  assert.ok((await sorunlular()).includes('mf'));
+  assert.equal((await admin.put(`/api/faturalar/${id}`, { kalemler: f.kalemler })).status, 200);
+  const kodlar = await sorunlular();
+  assert.ok(kodlar.includes('mf'), 'onaysız ara kayıt uyarıyı silmez');
+  const red = await admin.put(`/api/faturalar/${id}`, { onayla: true, kontrol_onay: kodlar.filter((k) => k !== 'mf') });
+  assert.equal(red.status, 409);
+  assert.deepEqual(red.data.eksik, ['mf']);
+
+  const mfli = f.kalemler.map((k) => (k.urun_adi === 'ORNEKMIX' ? { ...k, mf: 2 } : k));
+  assert.equal((await admin.put(`/api/faturalar/${id}`, { kalemler: mfli })).status, 200);
+  assert.ok(!(await sorunlular()).includes('mf'), 'MF girilince madde kalkar');
+});
