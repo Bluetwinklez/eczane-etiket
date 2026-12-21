@@ -9,7 +9,7 @@ const { stogaAlinabilirMi } = require('../faturaHareketi');
 const { subeErisimi } = require('../subeErisim');
 const { sadelestir } = require('../ilacBilgi');
 const { belgeAdaylari, belgeAnahtari, ozetle } = require('../faturaKimligi');
-const { faturaYetki, gerekceOku, anlikGoruntu, revizyonArtir, olayKaydet } = require('../faturaGecmisi');
+const { faturaYetki, baslikKontrolu, sayfaOnbellekBasliklari, gerekceOku, anlikGoruntu, revizyonArtir, olayKaydet } = require('../faturaGecmisi');
 const { malKabulGeriAl } = require('../malKabulGeriAl');
 
 const router = express.Router();
@@ -29,6 +29,62 @@ function yuvarla(n) {
 
 // Hassas birim fiyatı önce satır tutarına, ardından MF dahil birim maliyete çevir.
 const satirKurusu = (fiyat, adet) => kurus(satirMaliyeti({ miktar: adet, birim_fiyat: fiyat }).tutar);
+
+function psfUyarisi(psf, ilac) {
+  const eski = kurus(ilac?.satis_fiyati), yeni = kurus(psf);
+  if (eski === null || eski < 0n || yeni === null || yeni <= 0n || yeni > 1_000_000_000n) return null;
+  const fark = yeni - eski;
+  if (fark >= -1n && fark <= 1n) return null;
+  return { ilac_id: ilac.id, ad: ilac.ad, eski_fiyat: para(eski), yeni_fiyat: para(yeni),
+    degisim_yuzde: eski > 0n ? para(bolYuvarla(fark * 10000n, eski)) : null };
+}
+
+function psfUyarilari(faturaId) {
+  return faturaSatirlari(faturaId).flatMap((k) => {
+    const ilac = db.prepare('SELECT id, ad, satis_fiyati FROM ilaclar WHERE id = ?').get(k.eslesen_id);
+    const uyari = psfUyarisi(k.psf, ilac);
+    return uyari ? [{ ...uyari, fatura_id: faturaId, fatura_kalem_id: k.id }] : [];
+  });
+}
+
+router.get('/psf-uyarilari/:faturaId', faturaYetki('goruntule'), (req, res) => {
+  sayfaOnbellekBasliklari(res);
+  const f = db.prepare('SELECT * FROM faturalar WHERE id = ? AND sube_id = ?').get(pozitifTamSayi(req.params.faturaId) || 0, req.user.sube_id);
+  if (!f) return res.status(404).json({ error: 'Fatura bulunamadı' });
+  res.json(f.para_birimi === 'TRY' && !f.iptal_tarihi && stogaAlinabilirMi(f).izinli ? psfUyarilari(f.id) : []);
+});
+
+// PSF yalnızca kayıtlı belgeden alınır; istemci fiyat veya ürün seçemez.
+router.post('/psf-guncelle', faturaYetki('stok_aktar'), baslikKontrolu, (req, res) => {
+  if (!duzNesneMi(req.body)) return res.status(400).json({ error: 'Geçersiz istek gövdesi' });
+  const faturaId = pozitifTamSayi(req.body.fatura_id), kalemId = pozitifTamSayi(req.body.fatura_kalem_id);
+  const eski = kurus(req.body.eski_fiyat), beklenen = kurus(req.body.yeni_fiyat);
+  if (!faturaId || !kalemId || eski === null || beklenen === null) return res.status(400).json({ error: 'PSF bilgisi geçersiz' });
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const f = db.prepare('SELECT * FROM faturalar WHERE id = ? AND sube_id = ?').get(faturaId, req.user.sube_id);
+    if (!f) return res.status(404).json({ error: 'Fatura bulunamadı' });
+    if (f.iptal_tarihi || !stogaAlinabilirMi(f).izinli || f.para_birimi !== 'TRY') return res.status(409).json({ error: 'PSF yalnızca geçerli TL alış faturasından güncellenebilir' });
+    const k = faturaSatirlari(f.id).find((s) => s.id === kalemId);
+    const ilac = k && db.prepare('SELECT id, ad, satis_fiyati FROM ilaclar WHERE id = ?').get(k.eslesen_id);
+    if (!ilac) return res.status(404).json({ error: 'Eşleşmiş fatura satırı bulunamadı' });
+    if (kurus(ilac.satis_fiyati) !== eski || kurus(k.psf) !== beklenen) return res.status(409).json({ error: 'Fiyat veya fatura satırı değişti; önizlemeyi yeniden açın' });
+    const uyari = psfUyarisi(k.psf, ilac);
+    if (!uyari) return res.status(409).json({ error: 'Güncellenecek PSF farkı yok' });
+    db.prepare('UPDATE ilaclar SET satis_fiyati = ? WHERE id = ?').run(uyari.yeni_fiyat, ilac.id);
+    db.prepare('INSERT INTO fiyat_gecmisi (ilac_id, eski_fiyat, yeni_fiyat) VALUES (?, ?, ?)').run(ilac.id, ilac.satis_fiyati, uyari.yeni_fiyat);
+    olayKaydet({ faturaId: f.id, subeId: f.sube_id, revizyon: f.revizyon, islemTuru: 'psf_guncelle', kullanici: req.user,
+      faturaNo: f.fatura_no, gerekce: 'Fatura PSF’si kullanıcı isteğiyle kataloğa uygulandı',
+      onceki: { ilac_id: ilac.id, fatura_kalem_id: k.id, satis_fiyati: ilac.satis_fiyati },
+      sonraki: { ilac_id: ilac.id, fatura_kalem_id: k.id, satis_fiyati: uyari.yeni_fiyat } });
+    db.exec('COMMIT');
+    res.json({ ok: true, ...uyari });
+  } catch {
+    res.status(500).json({ error: 'PSF güncellenemedi' });
+  } finally {
+    if (db.isTransaction) db.exec('ROLLBACK');
+  }
+});
 
 // Teslim edilmiş ücretli kutuların fatura borcundaki birikimli payı. Maliyet tercihi ve MF borcu değiştirmez.
 // Birikimli payların farkı alınır; parçalı teslimde yuvarlama kaybı oluşmaz ve tamamında başlık toplamı korunur.
@@ -125,7 +181,10 @@ function onizlemeHazirla({ fatura, satirlar, uyarilar }, subeId, faturaId = null
   const barkodla = new Map(katalog.filter((i) => i.barkod).map((i) => [gtinAnahtar(i.barkod), i]));
   const adla = new Map(katalog.map((i) => [sadelestir(i.ad), i]));
   const titckBul = db.prepare('SELECT barkod, ad, durum FROM titck_ilaclar WHERE barkod = ?');
+  const kayitliSatirlar = faturaId ? new Map(faturaSatirlari(faturaId).map((k) => [k.id, k])) : new Map();
   for (const s of satirlar) {
+    const kayitli = kayitliSatirlar.get(s.fatura_kalem_id);
+    if (kayitli) s.psf = kayitli.psf;
     const onayliEslesme = kimlikle.get(s.ilac_id);
     const ilac = onayliEslesme || (s.barkod && barkodla.get(gtinAnahtar(s.barkod))) || adla.get(sadelestir(s.ad)) || null;
     s.ilac_id = ilac ? ilac.id : null;
@@ -133,6 +192,7 @@ function onizlemeHazirla({ fatura, satirlar, uyarilar }, subeId, faturaId = null
     s.eslesme = ilac ? (onayliEslesme || (s.barkod && barkodla.get(gtinAnahtar(s.barkod))) ? 'barkod' : 'ad') : null;
     s.onceki_alis = ilac ? ilac.alis_fiyati : null;
     s.satis_fiyati = ilac ? ilac.satis_fiyati : null;
+    s.psf_uyarisi = fatura.para === 'TRY' ? psfUyarisi(s.psf, ilac) : null;
     s.titck = !ilac && s.barkod ? titckBul.get(s.barkod.padStart(13, '0').slice(-13)) || titckBul.get(s.barkod) || null : null;
   }
   return { fatura, satirlar, uyarilar, mukerrer: mukerrer ? mukerrer.id : null, fatura_id: faturaId, ozet: { satir: satirlar.length, eslesen: satirlar.filter((s) => s.ilac_id).length } };
@@ -703,7 +763,7 @@ function kabulKaydet(req) {
       // Peşin fatura: borçla birlikte aynı tutarda ödeme hareketi (bakiye etkisi sıfır, tek sefer)
       if (faturaId) require('../odemeSekliServis').pesinOdemeYaz({ hareketId: Number(hareketId), faturaId, subeId, kullaniciId: req.user.id });
     }
-    return yanit(201, { ...kabulGetir(kabulId), fiyat_onerileri: fiyatOnerileri(hazir) });
+    return yanit(201, { ...kabulGetir(kabulId), fiyat_onerileri: fiyatOnerileri(hazir), psf_uyarilari: faturaId ? psfUyarilari(faturaId) : [] });
   } catch (err) {
     // Günlüğe yalnızca hata türü ve kodu yazılır; ileti metni kişisel veri içerebileceği için yazılmaz
     console.error('[mal-kabul] kayıt hatası:', err?.name || 'Error', err?.code || err?.errcode || '-');
@@ -760,6 +820,8 @@ module.exports = router;
 module.exports.kabulGeriAlVeIsle = kabulGeriAlVeIsle;
 module.exports.kabulKaydet = kabulKaydet;
 module.exports.onizlemeHazirla = onizlemeHazirla;
+module.exports.psfUyarisi = psfUyarisi;
+module.exports.psfUyarilari = psfUyarilari;
 module.exports.faturaOnizlemeTeslimleri = (id) => {
   const satirlar = faturaSatirlari(id);
   const { satir } = faturaTeslimleri(id, satirlar);

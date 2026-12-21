@@ -5,6 +5,19 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.107]
+
+- Otomatik güncelleme, indirme ve yedek sonrasında satış veya stok çalışması varsa bekler; uygun gece saatlerinde yeniden dener.
+- Yönetici, bekleyen güncellemeyi “30 dakika ertele” düğmesiyle erteleyebilir ve sonraki denemenin en erken zamanını görebilir.
+- Erteleme gece aralığını aşarsa güncelleme sonraki geceye bırakılır.
+
+## [1.14.106]
+
+### Fatura
+
+- Faturadaki PSF ile katalog satış fiyatı arasında bir kuruştan büyük fark varsa eski fiyat, yeni fiyat ve değişim yüzdesi gösterilir. Uyarı otomatik stok kabulünün sonucunda da görünür.
+- Yönetici ve eczacılar, kayıtlı fatura satırındaki PSF’yi mal kabul ekranından tek tıkla katalog satış fiyatına uygulayabilir. İşlem geçmişe kaydedilir; fiyat kendiliğinden değiştirilmez.
+
 ## [1.14.105]
 
 ### Fatura
