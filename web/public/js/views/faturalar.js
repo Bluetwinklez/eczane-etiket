@@ -770,6 +770,15 @@
     location.hash = '#mal-kabul';
   }
 
+  function yzKullanimHtml(d) {
+    if (!d) return '';
+    const tl = d.maliyet_kurus === null ? 'Fiyat veya kullanım bilgisi eksik; TL hesaplanmadı.' : `${(BigInt(d.maliyet_kurus) / 100n).toString()},${(BigInt(d.maliyet_kurus) % 100n).toString().padStart(2, '0')} TL (güncel fiyatlarla tahmin)`;
+    return `<section class="card" aria-label="Faturanın yapay zekâ kullanımı"><h3>Yapay zekâ kullanımı</h3>
+      <p>${UI.esc(d.cagri)} çağrı · Bildirilen ${UI.esc(d.giris)} giriş / ${UI.esc(d.cikis)} çıkış tokenı · ${UI.esc(d.basarisiz)} başarısız (${UI.esc(d.basarisiz_tokenlu)} token bildirilen). Eksik kullanım: ${UI.esc(d.eksik_kullanim)}.</p>
+      <p>${UI.esc(tl)}</p>${d.satirlar.map((r) => `<p>${UI.esc(r.olusturma)} — ${UI.esc(r.model || 'Model bildirilmedi')} (${UI.esc(r.saglayici)}) — ${r.basarili ? 'Başarılı' : 'Başarısız'}<br>
+      Giriş: ${UI.esc(r.giris ?? 'Bildirilmedi')} · Çıkış: ${UI.esc(r.cikis ?? 'Bildirilmedi')} · Önbellek okuma: ${UI.esc(r.onbellek_okuma ?? 'Bildirilmedi')} · Önbellek yazma: ${UI.esc(r.onbellek_yazma ?? 'Bildirilmedi')}</p>`).join('') || '<p>Bu fatura için kullanım kaydı yok.</p>'}</section>`;
+  }
+
   function faturaOnizlemeHtml(f) {
     const kalemler = f.kalemler;
     const adet = kalemler.reduce((toplam, k) => toplam + Number(k.miktar || 0), 0);
@@ -794,6 +803,7 @@
         ${alan('Toplam adet', kalemler.some((k) => k.miktar == null) || !kalemler.length ? '—' : faturaSayisi(adet) + (mf ? ` + ${faturaSayisi(mf)} MF` : ''))}
       </dl>
       ${f.qr ? '<p class="fa-detay-karekod form-ipucu">Belge karekodu kayıtlı.</p>' : ''}
+      ${yzKullanimHtml(f.yz_kullanimi)}
       ${kalemler.length ? `<div class="tablo-kaydir fa-calisma-tablo" tabindex="0" role="region" aria-label="Fatura kalemleri">
         <table aria-label="Fatura kalemleri"><thead><tr><th>Kalem / Ürün</th><th class="num">Adet</th><th class="num">Miat</th><th class="num">Birim fiyat</th><th class="num">PSF</th><th class="num">İsk. %</th><th class="num">KDV %</th><th class="num">KDV</th><th class="num">Net tutar</th></tr></thead>
         <tbody>${kalemler.map((k) => `<tr>
@@ -1766,6 +1776,7 @@
       ${fiyatOzeti(f)}
       ${f.uyarilar.length ? `<div class="card" style="margin-bottom:12px;border-left:4px solid var(--warning)"><b>Kontrol edin</b><ul style="margin:6px 0 0;padding-left:18px">${f.uyarilar.map((u) => `<li>${UI.esc(u)}</li>`).join('')}</ul></div>` : ''}
       ${ozgunKart(f)}
+      ${yzKullanimHtml(f.yz_kullanimi)}
       ${(belgeTuru === 'genel_gider' || belgeTuru === 'hizmet') && !f.iptal_tarihi ? '<div class="card" id="fa-gider-baglanti" style="margin-bottom:12px"><span class="form-ipucu">Gider bağlantısı kontrol ediliyor…</span></div>' : ''}
       ${belgeTuru === 'alis' && f.kalemler.length && f.durum !== 'okunuyor' ? '<div id="fa-kampanya-kart"></div>' : ''}
       ${f.iptal_tarihi ? '' : `<div class="card" id="fa-arsiv-meta" style="margin-bottom:12px">

@@ -92,7 +92,7 @@ test('depo 3 tutarlı faturadan sonra öğrenilir; yapay zekâya sorulmaz, kural
   app.locals.faturaSayfaOcr = async () => sahteSayfa();
   app.locals.faturaOkuyucu = async ({ gorseller }) => {
     giden.push(gorseller);
-    return { okuyan: 'test', veri: yzCevabi(no) };
+    return { okuyan: 'test', veri: yzCevabi(no), kullanim: { saglayici: 'anthropic', model: 'sentetik-model', giris: 17, cikis: 9 } };
   };
   const s = await sunucuBaslat();
   t.after(async () => {
@@ -128,6 +128,9 @@ test('depo 3 tutarlı faturadan sonra öğrenilir; yapay zekâya sorulmaz, kural
   }
   o = (await eczaci.get('/api/faturalar/ogrenme')).data;
   assert.equal(o.depolar.length, 1);
+  assert.equal((await admin.get('/api/faturalar/yz-kullanim')).data.cagri, 3);
+  assert.equal((await admin.get('/api/faturalar/yz-kullanim')).data.giris, 51);
+  assert.ok(OG.gecmis(subeId, VKN)[0].faturalar.length > 0);
   const d = o.depolar[0];
   assert.deepEqual([d.vkn, d.durum, d.ardisik_uyum, d.yz_cagrisi, d.odeme_sekli, d.odeme_ogrenildi], [VKN, 'ogrenildi', 3, 3, 'haftalik', true]);
   assert.deepEqual(db.prepare('SELECT tur, kaynak, anahtar, deger, sayac FROM fatura_ogrenme_kurallari').all().map((k) => ({ ...k })),
@@ -184,6 +187,19 @@ test('depo 3 tutarlı faturadan sonra öğrenilir; yapay zekâya sorulmaz, kural
   assert.equal((await admin.del(`/api/faturalar/ogrenme/${VKN}`)).status, 204);
   assert.equal((await admin.del(`/api/faturalar/ogrenme/${VKN}`)).status, 404);
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM fatura_ogrenme_kurallari').get().n, 0);
+
+  // Ücretlenebilen başarısız yanıtın tokenları fatura düzeyinde kaybolmaz.
+  await admin.put('/api/faturalar/ogrenme', { kip: 'her_zaman' });
+  app.locals.faturaOkuyucu = async () => {
+    throw Object.assign(new Error('Sentetik sağlayıcı hatası'), { yzKullanimi: { saglayici: 'anthropic', model: 'sentetik-model', giris: 21, cikis: 5 } });
+  };
+  const hatali = await eczaci.post('/api/faturalar', { sayfalar: [SAYFA(8)], ocr_metin: ocrMetni('08') });
+  await bekle(async () => (await admin.get(`/api/faturalar/${hatali.data.id}`)).data.durum === 'hata');
+  const kullanim = (await admin.get(`/api/faturalar/${hatali.data.id}/yz-kullanim`)).data;
+  assert.equal(kullanim.basarisiz_tokenlu, 1);
+  assert.equal(kullanim.giris, 21);
+  assert.equal(kullanim.cikis, 5);
+  assert.equal(kullanim.satirlar[0].model, 'sentetik-model');
 });
 
 test('etiket kuralı: yapay zekânın bulduğu vade satırı öğrenilir ve yerelde uygulanır', () => {

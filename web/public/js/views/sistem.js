@@ -533,6 +533,7 @@
     const ODEME = { pesin: 'Peşin', vadeli: 'Vadeli', haftalik: 'Haftalık' };
     const ciz = (d) => {
       secim.value = d.kip;
+      kutu.querySelector('#ogrenme-geri-al').hidden = !d.yedek;
       if (!d.depolar.length) {
         liste.innerHTML = '<p class="form-ipucu">Henüz öğrenilen depo yok.</p>';
         return;
@@ -540,12 +541,12 @@
       liste.innerHTML = `<div class="table-wrap"><table class="table"><thead><tr><th>Depo</th><th>Durum</th><th>Uyum</th><th>Yapay zekâ / yerel</th><th>Kural</th><th>Ödeme şekli</th><th></th></tr></thead><tbody>
         ${d.depolar.map((x) => `<tr>
           <td>${UI.esc(x.ad || 'Depo')}<br><small>${UI.esc(x.vkn)}</small></td>
-          <td>${x.durum === 'ogrenildi' ? '<span class="badge ok">Öğrenildi</span>' : '<span class="badge muted">Öğreniyor</span>'}</td>
+          <td>${x.durum === 'ogrenildi' ? '<span class="badge ok">Öğrenildi</span>' : '<span class="badge muted">Öğreniyor</span>'}<br><small>Son öğrenilme: ${UI.esc(x.ogrenilme_tarihi || 'Kayıt yok')}</small></td>
           <td>${UI.esc(x.ardisik_uyum)} / ${UI.esc(x.gereken)}</td>
           <td>${UI.esc(x.yz_cagrisi)} / ${UI.esc(x.yerel_okuma)}</td>
           <td>${UI.esc(x.etkin_kural)} / ${UI.esc(x.kural_sayisi)}</td>
           <td>${x.odeme_sekli ? `${UI.esc(ODEME[x.odeme_sekli] || x.odeme_sekli)} (${x.odeme_ogrenildi ? 'öğrenildi' : `${UI.esc(x.odeme_ardisik)}/3`})` : '—'}</td>
-          <td><button type="button" class="secondary" data-ogrenme-sifirla="${UI.esc(x.vkn)}">Sıfırla</button></td>
+          <td><button type="button" class="secondary" data-ogrenme-gecmis="${UI.esc(x.vkn)}">Kurallar ve kaynaklar</button> <button type="button" class="secondary" data-ogrenme-sifirla="${UI.esc(x.vkn)}">Sıfırla</button></td>
         </tr>`).join('')}
       </tbody></table></div>`;
     };
@@ -557,6 +558,31 @@
       return;
     }
     ciz(veri);
+    const gecmis = kutu.querySelector('#ogrenme-gecmis');
+    kutu.querySelector('#ogrenme-geri-al').addEventListener('click', async () => {
+      if (!(await UI.onay('Son sıfırlamadan sonraki öğrenme yerine önceki durum geri yüklensin mi? Bu işlem bir kez yapılabilir.', { baslik: 'Sıfırlamayı geri al' }))) return;
+      try {
+        await Api.post('/api/faturalar/ogrenme-geri-al');
+        gecmis.innerHTML = '';
+        ciz(await Api.get('/api/faturalar/ogrenme'));
+      } catch (err) { UI.toast(err.message, 'error'); }
+    });
+    const gecmisCiz = async (vkn) => {
+      const d = await Api.get(`/api/faturalar/ogrenme/${encodeURIComponent(vkn)}`);
+      gecmis.innerHTML = `<h4>Kurallar ve kaynak faturalar</h4>${d.kurallar.length ? d.kurallar.map((k) => `<p>${UI.esc(k.anahtar)} → ${UI.esc(k.deger)} — ${k.kapali ? 'Kapalı' : k.etkin ? 'Etkin' : 'Öğreniyor'}<br>
+        ${k.faturalar.map((f) => `<a href="#faturalar?fatura=${UI.esc(f.id)}">${UI.esc(f.fatura_no || '#' + f.id)}</a>`).join(' · ') || 'Kaynak fatura kaydı yok'}
+        ${k.kapali ? '' : `<button type="button" class="secondary" data-kural-kapat="${UI.esc(k.id)}" data-vkn="${UI.esc(vkn)}">Kuralı kapat</button>`}</p>`).join('') : '<p>Kural kaydı yok.</p>'}`;
+    };
+    gecmis.addEventListener('click', async (e) => {
+      const b = e.target.closest('[data-kural-kapat]');
+      if (!b || !(await UI.onay('Bu kural kapatılsın mı? Depo yeniden öğrenmeye başlayacak.', { baslik: 'Kuralı kapat' }))) return;
+      try {
+        await Api.del(`/api/faturalar/ogrenme/${encodeURIComponent(b.dataset.vkn)}/kural/${encodeURIComponent(b.dataset.kuralKapat)}`);
+        await gecmisCiz(b.dataset.vkn);
+        ciz(await Api.get('/api/faturalar/ogrenme'));
+      } catch (err) { UI.toast(err.message, 'error'); }
+    });
+    await faturaYzKullanimKarti(kutu);
     dugme.addEventListener('click', async () => {
       secim.disabled = dugme.disabled = true;
       try {
@@ -569,15 +595,46 @@
       }
     });
     liste.addEventListener('click', async (e) => {
+      const kaynak = e.target.closest('[data-ogrenme-gecmis]')?.dataset.ogrenmeGecmis;
+      if (kaynak) {
+        try { await gecmisCiz(kaynak); } catch (err) { UI.toast(err.message, 'error'); }
+        return;
+      }
       const vkn = e.target.closest('[data-ogrenme-sifirla]')?.dataset.ogrenmeSifirla;
       if (!vkn || !(await UI.onay('Bu depo için öğrenilen kurallar ve sayaçlar silinsin mi? Yapay zekâ yeniden sorulur.', { baslik: 'Öğrenmeyi sıfırla', onayMetni: 'Sıfırla', tehlikeli: true }))) return;
       try {
         await Api.del(`/api/faturalar/ogrenme/${encodeURIComponent(vkn)}`);
+        gecmis.innerHTML = '';
         ciz(await Api.get('/api/faturalar/ogrenme'));
         UI.toast('Öğrenme sıfırlandı', 'success');
       } catch (err) {
         UI.toast(err.message, 'error');
       }
+    });
+  }
+
+  async function faturaYzKullanimKarti(kutu) {
+    const alan = kutu.querySelector('#fatura-yz-kullanim');
+    let d;
+    const ciz = async () => {
+      d = await Api.get('/api/faturalar/yz-kullanim');
+      const maliyet = d.maliyet_kurus === null ? 'Fiyat veya kullanım bilgisi eksik; TL hesaplanmadı.' : `${(BigInt(d.maliyet_kurus) / 100n).toString()},${(BigInt(d.maliyet_kurus) % 100n).toString().padStart(2, '0')} TL`;
+      alan.querySelector('[data-yz-ozet]').textContent = `${d.ay}: ${d.cagri} çağrı, bildirilen ${d.giris} giriş / ${d.cikis} çıkış tokenı. Başarısız: ${d.basarisiz}; token bildirilen başarısız: ${d.basarisiz_tokenlu}. Eksik kullanım: ${d.eksik_kullanim}. ${maliyet}`;
+    };
+    try { await ciz(); } catch { alan.hidden = true; return; }
+    const form = alan.querySelector('form');
+    const alanlar = ['giris', 'cikis', 'onbellek_okuma', 'onbellek_yazma'];
+    form.elements.model.addEventListener('change', () => {
+      for (const a of alanlar) form.elements[a].value = d.fiyatlar[form.elements.model.value]?.[a] || '';
+    });
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const b = Object.fromEntries(['model', ...alanlar].map((a) => [a, form.elements[a].value.trim()]));
+      try {
+        await Api.put('/api/faturalar/yz-kullanim/fiyat', b);
+        await ciz();
+        UI.toast('Token fiyatları kaydedildi', 'success');
+      } catch (err) { UI.toast(err.message, 'error'); }
     });
   }
 
@@ -957,6 +1014,21 @@
             <button type="button" id="fatura-yz-kip-kaydet">Kaydet</button>
             <p class="form-ipucu" data-ayar-aciklama>Fatura önce bilgisayarda okunur. Program emin değilse ya da depo henüz öğrenilmediyse yapay zekâya sorulur ve cevaptan öğrenilir. Bir depoda son 3 fatura tam tuttuğunda o depo için yapay zekâya sorulmaz.</p>
             <div id="fatura-ogrenme-liste"></div>
+            <button type="button" class="secondary" id="ogrenme-geri-al" hidden>Son sıfırlamayı geri al</button>
+            <div id="ogrenme-gecmis" aria-live="polite"></div>
+            <section id="fatura-yz-kullanim" aria-labelledby="fatura-yz-kullanim-baslik">
+              <h4 id="fatura-yz-kullanim-baslik">Aylık fatura yapay zekâ kullanımı</h4>
+              <p data-yz-ozet role="status"></p>
+              <p class="form-ipucu">TL tutarı, girdiğiniz fiyatlarla hesaplanan tahmindir. Sağlayıcının faturası esas alınır. Fiyatlar boş başlar; geçmiş kullanıma da güncel fiyatlar uygulanır.</p>
+              <form>
+                <label>Yanıttaki model adı <input name="model" required maxlength="120"></label>
+                <label>Giriş tokenı başına TL <input name="giris" inputmode="decimal"></label>
+                <label>Çıkış tokenı başına TL <input name="cikis" inputmode="decimal"></label>
+                <label>Önbellekten okunan token başına TL <input name="onbellek_okuma" inputmode="decimal"></label>
+                <label>Önbelleğe yazılan token başına TL <input name="onbellek_yazma" inputmode="decimal"></label>
+                <button type="submit">Token fiyatlarını kaydet</button>
+              </form>
+            </section>
           </div>
         </section>
         <div class="card" id="gs-kart">

@@ -90,27 +90,27 @@ function depoGuncelle(subeId, vkn, alanlar) {
     .run(...set.map((k) => alanlar[k]), simdi(), subeId, vkn);
 }
 function kurallar(subeId, vkn) {
-  return db.prepare('SELECT tur, kaynak, anahtar, deger, sayac FROM fatura_ogrenme_kurallari WHERE sube_id = ? AND vkn = ? ORDER BY id').all(subeId, vkn);
+  return db.prepare('SELECT * FROM fatura_ogrenme_kurallari WHERE sube_id = ? AND vkn = ? ORDER BY id').all(subeId, vkn);
 }
-const kuralEtkin = (k) => k.kaynak === 'kullanici' || k.sayac >= KURAL_SAYISI;
+const kuralEtkin = (k) => !k.kapali && (k.kaynak === 'kullanici' || k.sayac >= KURAL_SAYISI);
 
 // Kural ekler ya da sayacını artırır. Kullanıcı kuralı yapay zekâ kuralını ezer; yapay zekâ kullanıcı kuralını değiştiremez.
-function kuralYaz(subeId, vkn, { tur, kaynak, anahtar, deger }) {
+function kuralYaz(subeId, vkn, { tur, kaynak, anahtar, deger }, faturaId = null) {
   if (!anahtar || !deger || anahtar.length > 60 || deger.length > 60) return;
-  const var_ = db.prepare('SELECT id, kaynak, deger, sayac FROM fatura_ogrenme_kurallari WHERE sube_id = ? AND vkn = ? AND tur = ? AND anahtar = ?')
+  const var_ = db.prepare('SELECT * FROM fatura_ogrenme_kurallari WHERE sube_id = ? AND vkn = ? AND tur = ? AND anahtar = ?')
     .get(subeId, vkn, tur, anahtar);
   if (!var_) {
     const sayi = db.prepare('SELECT COUNT(*) AS n FROM fatura_ogrenme_kurallari WHERE sube_id = ? AND vkn = ?').get(subeId, vkn).n;
     if (sayi >= KURAL_SINIRI) return;
-    db.prepare(`INSERT INTO fatura_ogrenme_kurallari (sube_id, vkn, tur, kaynak, anahtar, deger, sayac, guncelleme)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run(subeId, vkn, tur, kaynak, anahtar, deger, kaynak === 'kullanici' ? KULLANICI_SAYACI : 1, simdi());
+    db.prepare(`INSERT INTO fatura_ogrenme_kurallari (sube_id, vkn, tur, kaynak, anahtar, deger, sayac, guncelleme, faturalar)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(subeId, vkn, tur, kaynak, anahtar, deger, kaynak === 'kullanici' ? KULLANICI_SAYACI : 1, simdi(), JSON.stringify(kaynakFaturalar(subeId, faturaId)));
     return;
   }
   if (var_.kaynak === 'kullanici' && kaynak !== 'kullanici') return;
   const ayni = var_.deger === deger && var_.kaynak === kaynak;
   const sayac = kaynak === 'kullanici' ? KULLANICI_SAYACI : ayni ? var_.sayac + 1 : 1;
-  db.prepare('UPDATE fatura_ogrenme_kurallari SET kaynak = ?, deger = ?, sayac = ?, guncelleme = ? WHERE id = ?')
-    .run(kaynak, deger, sayac, simdi(), var_.id);
+  db.prepare('UPDATE fatura_ogrenme_kurallari SET kaynak = ?, deger = ?, sayac = ?, guncelleme = ?, faturalar = ? WHERE id = ?')
+    .run(kaynak, deger, sayac, simdi(), JSON.stringify([...new Set([...(ayni ? JSON.parse(var_.faturalar) : []), ...kaynakFaturalar(subeId, faturaId)])]), var_.id);
 }
 
 // ---- Metin düzeltmesi: ürün adlarında sözcük bazında ("20NG" -> "20MG") ----
@@ -316,10 +316,10 @@ function kalemEslesmesi(ka, kb) {
   return ciftler;
 }
 
-function metinKurallariniOgren(subeId, vkn, ciftler, kaynak) {
+function metinKurallariniOgren(subeId, vkn, ciftler, kaynak, faturaId = null) {
   for (const [yerel, dogru] of ciftler) {
     for (const [yanlis, duzgun] of metinFarklari(yerel.urun_adi, dogru.urun_adi)) {
-      kuralYaz(subeId, vkn, { tur: 'metin', kaynak, anahtar: yanlis, deger: duzgun });
+      kuralYaz(subeId, vkn, { tur: 'metin', kaynak, anahtar: yanlis, deger: duzgun }, faturaId);
     }
   }
 }
@@ -364,7 +364,7 @@ function yzBosAlanlariTamamla(yzBaslik, yerelBaslik) {
 }
 
 // Yapay zekâ cevabıyla yerel sonucu karşılaştırır ve öğrenir. yerel: yerelKarar() sonucu; yz: normalize edilmiş veri.
-function yzIleKarsilastir(subeId, yerel, yz, yedekVkn = null) {
+function yzIleKarsilastir(subeId, yerel, yz, yedekVkn = null, faturaId = null) {
   const vkn = vknCoz(yz?.baslik?.tedarikci_vkn) || vknCoz(yerel?.vkn) || vknCoz(yedekVkn);
   if (!subeGecerli(subeId) || !vkn || !yz?.baslik) return null;
   const depo = depoGarantile(subeId, vkn);
@@ -375,18 +375,19 @@ function yzIleKarsilastir(subeId, yerel, yz, yedekVkn = null) {
     depoGuncelle(subeId, vkn, { yz_cagrisi: depo.yz_cagrisi + 1 });
     return { vkn, farklar: null, durum: depo.durum };
   }
-  metinKurallariniOgren(subeId, vkn, kalemEslesmesi(sonuc.kalemler || [], yz.kalemler || []), 'yapay_zeka');
+  metinKurallariniOgren(subeId, vkn, kalemEslesmesi(sonuc.kalemler || [], yz.kalemler || []), 'yapay_zeka', faturaId);
   for (const alan of TARIH_ALANLARI) {
     const dogru = yz.baslik[alan];
     if (dogru && sonuc.baslik[alan] !== dogru) {
       const etiket = etiketBul(yerel.metin, dogru);
-      if (etiket) kuralYaz(subeId, vkn, { tur: 'etiket', kaynak: 'yapay_zeka', anahtar: etiket, deger: alan });
+      if (etiket) kuralYaz(subeId, vkn, { tur: 'etiket', kaynak: 'yapay_zeka', anahtar: etiket, deger: alan }, faturaId);
     }
   }
   const farklar = kritikFarklar(sonuc, yz);
   const ardisik = farklar.length ? 0 : depo.ardisik_uyum + 1;
   const durum = ardisik >= OGRENME_SAYISI ? 'ogrenildi' : 'ogreniyor';
   depoGuncelle(subeId, vkn, {
+    ogrenilme_tarihi: durum === 'ogrenildi' && depo.durum !== 'ogrenildi' ? simdi() : depo.ogrenilme_tarihi,
     ardisik_uyum: ardisik, durum, karsilastirma: depo.karsilastirma + 1, yz_cagrisi: depo.yz_cagrisi + 1,
     son_fark_sayisi: farklar.length
   });
@@ -425,7 +426,7 @@ function odemeUygula(faturaId, subeId, { yzSekli = null, yzDayanak = null } = {}
 
 // Kullanıcının elle düzeltmesi: en güçlü kayıt. Ürün adı düzeltmeleri kullanıcı kuralı olur; kritik alan düzeltildiyse
 // depo yeniden öğrenme moduna döner. onceki/sonraki: faturaGecmisi.anlikGoruntu.
-function kullaniciDuzeltmesi(subeId, onceki, sonraki) {
+function kullaniciDuzeltmesi(subeId, onceki, sonraki, faturaId = null) {
   const vkn = vknCoz(sonraki?.tedarikci_vkn) || vknCoz(onceki?.tedarikci_vkn);
   if (!subeGecerli(subeId) || !vkn || !onceki || !sonraki) return null;
   const depo = depoGetir(subeId, vkn);
@@ -436,7 +437,7 @@ function kullaniciDuzeltmesi(subeId, onceki, sonraki) {
   if (sonrakiKalemler) {
     const ciftler = oncekiKalemler.map((k) => [k, sonrakiKalemler.find((s) => s.id !== null && s.id === k.id)]).filter(([, s]) => s);
     for (const [a, b] of ciftler) kural += metinFarklari(a.urun_adi, b.urun_adi).length;
-    metinKurallariniOgren(subeId, vkn, ciftler, 'kullanici');
+    metinKurallariniOgren(subeId, vkn, ciftler, 'kullanici', faturaId);
   }
   const kritik = kritikFarklar(
     { baslik: onceki, kalemler: sonrakiKalemler ? oncekiKalemler : [] },
@@ -461,7 +462,7 @@ function kullaniciOdemeSecimi(subeId, vkn, sekli) {
 // ---- Panel ----
 function depoListesi(subeId) {
   if (!subeGecerli(subeId)) return [];
-  const sayac = new Map(db.prepare(`SELECT vkn, COUNT(*) AS n, SUM(CASE WHEN kaynak = 'kullanici' OR sayac >= ? THEN 1 ELSE 0 END) AS etkin
+  const sayac = new Map(db.prepare(`SELECT vkn, COUNT(*) AS n, SUM(CASE WHEN kapali = 0 AND (kaynak = 'kullanici' OR sayac >= ?) THEN 1 ELSE 0 END) AS etkin
     FROM fatura_ogrenme_kurallari WHERE sube_id = ? GROUP BY vkn`).all(KURAL_SAYISI, subeId).map((r) => [r.vkn, r]));
   // Depo adı tedarikçi kartından gelir (öğrenme tablosunda ad tutulmaz)
   const adlar = new Map(db.prepare('SELECT vergi_no, firma_adi FROM tedarikciler WHERE vergi_no IS NOT NULL').all().map((t) => [t.vergi_no, t.firma_adi]));
@@ -470,19 +471,67 @@ function depoListesi(subeId) {
     karsilastirma: d.karsilastirma, yz_cagrisi: d.yz_cagrisi, yerel_okuma: d.yerel_okuma, kullanici_duzeltmesi: d.kullanici_duzeltmesi,
     kural_sayisi: sayac.get(d.vkn)?.n || 0, etkin_kural: sayac.get(d.vkn)?.etkin || 0,
     odeme_sekli: d.odeme_sekli, odeme_ardisik: d.odeme_ardisik, odeme_kaynak: d.odeme_kaynak, odeme_ogrenildi: odemeOgrenildi(d),
-    guncelleme: d.guncelleme
+    guncelleme: d.guncelleme, ogrenilme_tarihi: d.ogrenilme_tarihi
   }));
+}
+// Kaynak kimliği yalnız aynı şubedeki faturadan kabul edilir.
+function kaynakFaturalar(subeId, id) {
+  return Number.isSafeInteger(id) && db.prepare('SELECT id FROM faturalar WHERE id = ? AND sube_id = ?').get(id, subeId) ? [id] : [];
+}
+function gecmis(subeId, vkn) {
+  return kurallar(subeId, vkn).map((k) => ({ ...k, etkin: kuralEtkin(k),
+    faturalar: JSON.parse(k.faturalar).flatMap((id) => {
+      const f = db.prepare('SELECT id, fatura_no FROM faturalar WHERE id = ? AND sube_id = ?').get(id, subeId);
+      return f ? [f] : [];
+    })
+  }));
+}
+function kuralKapat(subeId, vkn, id) {
+  const degisti = db.prepare('UPDATE fatura_ogrenme_kurallari SET kapali = 1 WHERE id = ? AND sube_id = ? AND vkn = ? AND kapali = 0').run(id, subeId, vkn).changes;
+  if (degisti) depoGuncelle(subeId, vkn, { durum: 'ogreniyor', ardisik_uyum: 0 });
+  return degisti > 0;
+}
+function yedekBilgisi(subeId) {
+  return db.prepare('SELECT vkn, olusturma FROM fatura_ogrenme_yedegi WHERE sube_id = ?').get(subeId) || null;
 }
 function sifirla(subeId, vkn) {
   const v = vknCoz(vkn);
   if (!subeGecerli(subeId) || !v) return false;
-  const a = db.prepare('DELETE FROM fatura_ogrenme_kurallari WHERE sube_id = ? AND vkn = ?').run(subeId, v).changes;
-  const b = db.prepare('DELETE FROM fatura_ogrenme_depolari WHERE sube_id = ? AND vkn = ?').run(subeId, v).changes;
-  return a + b > 0;
+  const depo = depoGetir(subeId, v);
+  if (!depo) return false;
+  db.exec('SAVEPOINT ogrenme_sifirla');
+  try {
+    db.prepare(`INSERT OR REPLACE INTO fatura_ogrenme_yedegi (sube_id, vkn, durum) VALUES (?, ?, ?)`)
+      .run(subeId, v, JSON.stringify({ depo, kurallar: kurallar(subeId, v) }));
+    db.prepare('DELETE FROM fatura_ogrenme_kurallari WHERE sube_id = ? AND vkn = ?').run(subeId, v);
+    db.prepare('DELETE FROM fatura_ogrenme_depolari WHERE sube_id = ? AND vkn = ?').run(subeId, v);
+    db.exec('RELEASE ogrenme_sifirla');
+    return true;
+  } catch (err) { db.exec('ROLLBACK TO ogrenme_sifirla; RELEASE ogrenme_sifirla'); throw err; }
+}
+function geriAl(subeId) {
+  if (!subeGecerli(subeId)) return false;
+  const y = db.prepare('SELECT * FROM fatura_ogrenme_yedegi WHERE sube_id = ?').get(subeId);
+  if (!y) return false;
+  const d = JSON.parse(y.durum);
+  db.exec('SAVEPOINT ogrenme_geri');
+  try {
+    db.prepare('DELETE FROM fatura_ogrenme_kurallari WHERE sube_id = ? AND vkn = ?').run(subeId, y.vkn);
+    db.prepare('DELETE FROM fatura_ogrenme_depolari WHERE sube_id = ? AND vkn = ?').run(subeId, y.vkn);
+    const ekle = (tablo, satir) => {
+      const alanlar = Object.keys(satir).filter((a) => a !== 'id');
+      db.prepare(`INSERT INTO ${tablo} (${alanlar.join(',')}) VALUES (${alanlar.map(() => '?').join(',')})`).run(...alanlar.map((a) => satir[a]));
+    };
+    ekle('fatura_ogrenme_depolari', d.depo);
+    for (const k of d.kurallar) ekle('fatura_ogrenme_kurallari', k);
+    db.prepare('DELETE FROM fatura_ogrenme_yedegi WHERE sube_id = ?').run(subeId);
+    db.exec('RELEASE ogrenme_geri');
+    return true;
+  } catch (err) { db.exec('ROLLBACK TO ogrenme_geri; RELEASE ogrenme_geri'); throw err; }
 }
 
 module.exports = {
   KIPLER, VARSAYILAN_KIP, ESIK, OGRENME_SAYISI, ODEME_SAYISI, KURAL_SAYISI,
   kipOku, kipYaz, yzBosAlanlariTamamla, kendiVknleri, kendiVknAyikla, faturaNoUzlastir, guvenPuani, kurallariUygula, yerelKarar, yzIleKarsilastir, yerelOkumaSay, odemeUygula,
-  kullaniciDuzeltmesi, kullaniciOdemeSecimi, depoListesi, sifirla, metinFarklari, etiketBul, etiketleTarihBul, kritikFarklar, depoGetir
+  kullaniciDuzeltmesi, kullaniciOdemeSecimi, depoListesi, sifirla, geriAl, yedekBilgisi, gecmis, kuralKapat, metinFarklari, etiketBul, etiketleTarihBul, kritikFarklar, depoGetir
 };
