@@ -30,6 +30,24 @@ function yuvarla(n) {
 // Hassas birim fiyatı önce satır tutarına, ardından MF dahil birim maliyete çevir.
 const satirKurusu = (fiyat, adet) => kurus(satirMaliyeti({ miktar: adet, birim_fiyat: fiyat }).tutar);
 
+// Teslim edilmiş ücretli kutuların fatura borcundaki birikimli payı. Maliyet tercihi ve MF borcu değiştirmez.
+// Birikimli payların farkı alınır; parçalı teslimde yuvarlama kaybı oluşmaz ve tamamında başlık toplamı korunur.
+function faturaBorcPayi(fatura, kalemler, teslimler) {
+  const toplam = kurus(fatura?.toplam);
+  if (toplam === null || toplam < 0n || !kalemler.length) return null;
+  if (toplam === 0n) return 0n;
+  if (kalemler.every((k) => teslimler.get(k.id).adet >= k.adet)) return toplam;
+  let agirlik = 0n, teslim = 0n;
+  for (const k of kalemler) {
+    if (!k.adet) continue;
+    const tutar = kurus(satirMaliyeti({ ...k, kdv_orani: k.kdv_orani ?? 0 }).kdv_dahil);
+    if (tutar === null || tutar < 0n) return null;
+    agirlik += tutar;
+    teslim += bolYuvarla(tutar * BigInt(teslimler.get(k.id).adet), BigInt(k.adet));
+  }
+  return agirlik > 0n ? bolYuvarla(toplam * teslim, agirlik) : null;
+}
+
 function kabulGetir(id) {
   const k = db
     .prepare(
@@ -326,6 +344,11 @@ function kabulKaydet(req) {
   const siparisGirdisi = req.body.siparis_id == null || req.body.siparis_id === '' ? null : pozitifTamSayi(req.body.siparis_id);
   if (req.body.siparis_id != null && req.body.siparis_id !== '' && !siparisGirdisi) return yanit(400, { error: 'Sipariş geçersiz' });
   const alisGuncelle = req.body.alis_fiyati_guncelle !== false;
+  const odenecekGirdisi = req.body.fatura_odenecek;
+  const odenecekKurusu = kurus(odenecekGirdisi);
+  if (odenecekGirdisi != null && (odenecekKurusu === null || odenecekKurusu < 0n || odenecekKurusu > 100_000_000_000_000n)) {
+    return yanit(400, { error: 'Faturanın ödenecek tutarı geçersiz' });
+  }
   const subeId = req.user.sube_id;
   let fatura = faturaId ? db.prepare('SELECT * FROM faturalar WHERE id = ? AND sube_id = ?').get(faturaId, subeId) : null;
   if (faturaId && !fatura) return yanit(404, { error: 'Fatura bulunamadı' });
@@ -397,11 +420,17 @@ function kabulKaydet(req) {
   }
   const oncekiKabul = fatura && db.prepare(`SELECT tedarikci_id FROM mal_kabulleri
     WHERE sube_id = ? AND fatura_id = ? AND tedarikci_id IS NOT NULL AND geri_alma_tarihi IS NULL ORDER BY id LIMIT 1`).get(subeId, fatura.id);
-  const tedarikciId = tedarikci_id || siparis?.tedarikci_id || oncekiKabul?.tedarikci_id || null;
+  // Fatura yukarıda kullanıcının şubesinden okunur. Ad benzerliği cari eşleştirmesi için yeterli değildir.
+  const faturaVkn = String(fatura?.tedarikci_vkn || '').replace(/\D/g, '');
+  const vknEslesmeleri = /^\d{10,11}$/.test(faturaVkn)
+    ? db.prepare('SELECT id FROM tedarikciler WHERE vergi_no = ? ORDER BY id LIMIT 2').all(faturaVkn) : [];
+  const tedarikciId = tedarikci_id || siparis?.tedarikci_id || oncekiKabul?.tedarikci_id
+    || (vknEslesmeleri.length === 1 ? vknEslesmeleri[0].id : null);
   if (oncekiKabul && oncekiKabul.tedarikci_id !== tedarikciId) {
     return yanit(409, { error: 'Tedarikçi önceki teslimle eşleşmiyor' });
   }
   const teslimler = bagliFatura ? faturaTeslimleri(fatura.id, faturaKalemleri).satir : new Map();
+  const oncekiBorcPayi = bagliFatura ? faturaBorcPayi(fatura, faturaKalemleri, teslimler) : null;
   const faturaKalemMap = new Map(faturaKalemleri.map((k) => [k.id, k]));
   const urunSatirlari = Map.groupBy(faturaKalemleri, (k) => k.eslesen_id);
   const faturaFarkiNotu = String(req.body.fiyat_farki_notu || '').trim().slice(0, 500);
@@ -496,15 +525,28 @@ function kabulKaydet(req) {
   }
   // Tutar kuruş tamsayısıyla toplanır (float toplama kuruş kaydırabilir)
   let toplamKurus = hazir.reduce((t, k) => t + k.tutarKurus, 0n);
-  // Faturanın tamamı tek teslimle geliyorsa borç, faturanın ödenecek toplamıdır. Birim fiyatın kuruşa yuvarlanması
-  // yüzünden çıkan küçük fark (satır başına en çok 1 kuruş) cari borca yansımaz; daha büyük fark eczacının
-  // bilerek girdiği fiyat sayılır ve girilen tutar korunur.
-  if (fatura && faturaKalemleri.length && (fatura.para_birimi == null || fatura.para_birimi === 'TRY')
-    && !db.prepare('SELECT 1 FROM mal_kabulleri WHERE sube_id = ? AND fatura_id = ? AND geri_alma_tarihi IS NULL LIMIT 1').get(subeId, fatura.id)
-    && faturaKalemleri.every((f) => { const g = teslimler.get(f.id); return g.adet >= f.adet && g.mf >= f.mf; })) {
-    const faturaKurus = kurus(fatura.toplam) ?? 0n;
-    const fark = faturaKurus > toplamKurus ? faturaKurus - toplamKurus : toplamKurus - faturaKurus;
-    if (faturaKurus > 0n && fark > 0n && fark <= BigInt(hazir.length)) toplamKurus = faturaKurus;
+  // Fatura borcu KDV dahil ödenecek tutardan gelir; girilen alış fiyatları yalnızca maliyettir.
+  if (fatura && kurus(fatura.toplam) !== null && kurus(fatura.toplam) >= 0n) {
+    if (fatura.odeme_sekli === 'pesin') {
+      // Peşin faturanın tamamı ödenmiştir: ilk teslimde tam borç + ödeme, kalan teslimlerde ek borç yok.
+      // Teslim miktarı yerine geri alınmamış borçları say; ilk teslim geri alınıp yeniden girilince ödeme de yeniden yazılır.
+      const yazilan = db.prepare(`SELECT h.tutar FROM tedarikci_hareketleri h
+        JOIN mal_kabulleri mk ON mk.id = h.mal_kabul_id AND mk.sube_id = h.sube_id
+        WHERE h.sube_id = ? AND mk.fatura_id = ? AND mk.geri_alma_tarihi IS NULL
+          AND h.tip = 'fatura' AND h.ters_hareket_id IS NULL AND h.ters_odeme_id IS NULL
+          AND NOT EXISTS (SELECT 1 FROM tedarikci_hareketleri r WHERE r.sube_id = h.sube_id AND r.ters_hareket_id = h.id)`)
+        .all(subeId, fatura.id).reduce((t, h) => t + kurus(h.tutar), 0n);
+      toplamKurus = kurus(fatura.toplam) - yazilan;
+      if (toplamKurus < 0n) return yanit(409, { error: 'Faturaya yazılmış borç ödenecek tutarı aşıyor; cari kayıtlarını kontrol edin.' });
+    } else {
+      const yeniBorcPayi = bagliFatura ? faturaBorcPayi(fatura, faturaKalemleri, teslimler) : kurus(fatura.toplam);
+      if (yeniBorcPayi === null || (bagliFatura && oncekiBorcPayi === null)) {
+        return yanit(409, { error: 'Faturanın teslim tutarı hesaplanamadı; satır tutarlarını kontrol edin.' });
+      }
+      toplamKurus = yeniBorcPayi - (oncekiBorcPayi ?? 0n);
+    }
+  } else if (!fatura && odenecekGirdisi != null) {
+    toplamKurus = odenecekKurusu;
   }
   const toplam = para(toplamKurus);
   const belgeNo = String(fatura?.fatura_no || fatura_no || '').trim() || null;

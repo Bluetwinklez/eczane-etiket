@@ -88,7 +88,7 @@ test('fotoğraf, PDF sayfaları ve XML aynı kimliği ve tek stok/cari hareketin
   assert.equal(stok.length, 1);
   assert.equal(stok[0].adet, 2);
   assert.equal(cari.length, 1);
-  assert.equal(cari[0].tutar, 100);
+  assert.equal(cari[0].tutar, 110, 'cari borç maliyet toplamı değil, faturanın KDV dahil ödenecek tutarıdır');
   assert.ok(stok[0].belge_anahtari);
   assert.equal(stok[0].belge_anahtari, cari[0].belge_anahtari);
 });

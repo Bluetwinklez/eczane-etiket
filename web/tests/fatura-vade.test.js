@@ -107,17 +107,18 @@ test('vade: XML ile gelir, listede ve Excel\'de gorunur, duzeltilir, mal kabulde
     const parol = (await e.get('/api/ilaclar')).data.find((i) => i.ad.startsWith('Parol'));
     assert.equal((await e.post('/api/mal-kabul', { tedarikci_id: ted.id, fatura_no: 'V1', fatura_tarihi: '2026-10-03', fatura_id: id, vade_tarihi: '2026-02-30', kalemler: [{ ilac_id: parol.id, adet: 1, alis_fiyati: 10 }] })).status, 400);
     assert.equal((await e.post('/api/mal-kabul', { tedarikci_id: ted.id, fatura_no: 'V1', fatura_tarihi: '2026-10-03', fatura_id: id, vade_tarihi: { a: 1 }, kalemler: [{ ilac_id: parol.id, adet: 1, alis_fiyati: 10 }] })).status, 400);
-    const mk = await e.post('/api/mal-kabul', { tedarikci_id: ted.id, fatura_no: 'V1', fatura_tarihi: '2026-10-03', fatura_id: id, kalemler: [{ ilac_id: parol.id, adet: 10, alis_fiyati: 52.14 }] });
+    // Yalnız ilk ürünün 10 ücretli kutusu teslim edilir: KDV dahil borç payı 165 TL'dir.
+    const mk = await e.post('/api/mal-kabul', { tedarikci_id: ted.id, fatura_no: 'V1', fatura_tarihi: '2026-10-03', fatura_id: id, kalemler: [{ ilac_id: parol.id, adet: 10, alis_fiyati: 16.5 }] });
     assert.equal(mk.status, 201, JSON.stringify(mk.data));
     const h = db.prepare("SELECT * FROM tedarikci_hareketleri WHERE mal_kabul_id = ? AND tip = 'fatura'").get(mk.data.id);
     assert.equal(h.vade_tarihi, '2099-01-15');
 
     f = (await e.get(`/api/faturalar/${id}`)).data;
-    assert.deepEqual({ durum: f.cari.durum, vade: f.cari.vade_tarihi, tutar: f.cari.tutar, kalan: f.cari.kalan }, { durum: 'acik', vade: '2099-01-15', tutar: 521.4, kalan: 521.4 });
+    assert.deepEqual({ durum: f.cari.durum, vade: f.cari.vade_tarihi, tutar: f.cari.tutar, kalan: f.cari.kalan }, { durum: 'acik', vade: '2099-01-15', tutar: 165, kalan: 165 });
     // Kismi odeme kalani dusurur; tamami odenince "odendi"
-    assert.equal((await e.post(`/api/tedarikciler/${ted.id}/hareketler`, { tip: 'odeme', tutar: 200 })).status, 201);
-    assert.equal((await e.get(`/api/faturalar/${id}`)).data.cari.kalan, 321.4);
-    assert.equal((await e.post(`/api/tedarikciler/${ted.id}/hareketler`, { tip: 'odeme', tutar: 321.4 })).status, 201);
+    assert.equal((await e.post(`/api/tedarikciler/${ted.id}/hareketler`, { tip: 'odeme', tutar: 100 })).status, 201);
+    assert.equal((await e.get(`/api/faturalar/${id}`)).data.cari.kalan, 65);
+    assert.equal((await e.post(`/api/tedarikciler/${ted.id}/hareketler`, { tip: 'odeme', tutar: 65 })).status, 201);
     assert.deepEqual((await e.get(`/api/faturalar/${id}`)).data.cari.durum, 'odendi');
 
     // Vadesi gecmis ve odenmemis: "gecikti"

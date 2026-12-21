@@ -71,11 +71,12 @@ test('mal kabul: birim fiyat yuvarlaması cari borcu faturanın ödenecek toplam
     assert.equal(r.status, 201, JSON.stringify(r.data));
     assert.equal(cariBorc(r.data.id), 100);
     assert.equal(r.data.toplam_tutar, 100);
-    // Eczacı fiyatı bilerek çok farklı girerse girilen tutar korunur
+    // Eczacı maliyeti farklı girse de cari borç faturanın ödenecek tutarıdır.
     const b = faturaKur('KK-MK2', 100, [{ miktar: 3, fiyat: 33.3333, tutar: 100, ilac }]);
     const r2 = await e.post('/api/mal-kabul', { fatura_id: b.id, tedarikci_id: ted, kalemler: [{ ilac_id: ilac, adet: 3, alis_fiyati: 30, fatura_kalem_id: b.ids[0] }] });
     assert.equal(r2.status, 201, JSON.stringify(r2.data));
-    assert.equal(cariBorc(r2.data.id), 90);
+    assert.equal(cariBorc(r2.data.id), 100);
+    assert.equal(r2.data.kalemler[0].birim_maliyet, 30);
   } finally {
     await s.kapat();
   }
