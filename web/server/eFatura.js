@@ -117,10 +117,34 @@ function barkodBul(item, ad) {
   return adda ? adda[1] : null;
 }
 
-function mfBul(satir, ad) {
-  const notlar = cocuklar(satir, 'Note').map(metin).join(' ') + ' ' + ad;
-  const m = notlar.match(/\bMF\s*[:=]?\s*(\d+)\b/i) || notlar.match(/\b\d+\s*\+\s*(\d+)\b/);
-  return m ? Number(m[1]) : 0;
+function mfBul(satir, miktar) {
+  const adaylar = new Set();
+  let belirsiz = false;
+  const birimVar = (sonra) => /^\s*(?:(?:MG|ML|G|MCG|IU|İU|UG|µG)\b|%)/u.test(sonra);
+  for (const not of cocuklar(satir, 'Note').map(metin)) {
+    const yazi = not.toLocaleUpperCase('tr-TR');
+    const mfVar = /\bMF\b|\bMAL\s+FAZLAS[Iİ]\b/u.test(yazi);
+    const ekle = (deger, uygun) => {
+      if (uygun && Number.isSafeInteger(deger)) adaylar.add(deger);
+      else belirsiz = true;
+    };
+    // Notlar ayrı değerlendirilir; başka bir nottaki MF işareti doz bilgisini onaylamaz.
+    const cift = /(?<![\d.,+-])\b(\d+)\s*\+\s*(\d+)\b(?![.,]\d|\s*\+)/g;
+    const kalan = yazi.replace(cift, (eslesme, n, m, konum) => {
+      // "5+1 MG" gibi doz bilgisi MF değildir; belirsizlik uyarısı da gerektirmez.
+      if (birimVar(yazi.slice(konum + eslesme.length))) return ' ';
+      ekle(Number(m), Number.isSafeInteger(Number(n)) && Number(n) > 0 && (mfVar || Number(n) === miktar));
+      return ' ';
+    });
+    let acik = false;
+    for (const m of kalan.matchAll(/(?:\bMF\b|\bMAL\s+FAZLAS[Iİ]\b)\s*[:=]?\s*(\d+)\b(?![.,]\d)/g)) {
+      acik = true;
+      const sonra = kalan.slice(m.index + m[0].length);
+      ekle(Number(m[1]), !birimVar(sonra) && !/^\s*\+/.test(sonra));
+    }
+    if (mfVar && kalan === yazi && !acik) belirsiz = true;
+  }
+  return { mf: !belirsiz && adaylar.size === 1 ? [...adaylar][0] : 0, belirsiz: belirsiz || adaylar.size > 1 };
 }
 
 // XML metninden fatura ozeti + satirlar
@@ -139,6 +163,8 @@ function faturaDugumuCoz(f) {
   const kisi = yol(tedarikciParti, 'Person');
   const tedarikciAd = metin(yol(tedarikciParti, 'PartyName', 'Name')) || [metin(yol(kisi, 'FirstName')), metin(yol(kisi, 'FamilyName'))].filter(Boolean).join(' ');
 
+  const uyarilar = [];
+  const mfUyar = (s) => uyarilar.push(`${s.satir}. satır (${s.ad}): MF belirsiz; mal fazlasını elle girin.`);
   const hamSatirlar = cocuklar(f, 'InvoiceLine').map((s, i) => {
     const item = yol(s, 'Item');
     const ad = metin(yol(item, 'Name')) || metin(yol(item, 'Description')) || `Satır ${i + 1}`;
@@ -156,6 +182,8 @@ function faturaDugumuCoz(f) {
     });
     const lot = yol(item, 'ItemInstance', 'LotIdentification');
     const skt = metin(yol(lot, 'ExpiryDate')).slice(0, 10);
+    const mf = mfBul(s, miktar);
+    if (mf.belirsiz) mfUyar({ satir: i + 1, ad });
     return {
       satir: i + 1,
       ad,
@@ -163,7 +191,8 @@ function faturaDugumuCoz(f) {
       adet: miktar,
       birim: miktarDugumu?.nitelik.unitCode || null,
       girdi: { miktar: miktar === null ? null : metin(miktarDugumu), birim_fiyat: fiyat, fiyat_baz_adet: baz ? metin(baz) : undefined, tutar, ...vergi, iskontolar },
-      mf: mfBul(s, ad),
+      mf: mf.mf,
+      bedelsiz: /\bBEDELS[İI]Z\b/u.test([ad, ...cocuklar(s, 'Note').map(metin)].join(' ').toLocaleUpperCase('tr-TR')),
       parti_no: metin(yol(lot, 'LotNumberID')) || null,
       skt: gecerliGun(skt) ? skt : null
     };
@@ -171,22 +200,36 @@ function faturaDugumuCoz(f) {
 
   // Bedelsiz satır, ayrı bir parti veya SKT belirtmediyse aynı ürüne eklenir.
   for (const s of hamSatirlar) s.tutar = satirMaliyeti(s.girdi).tutar;
+  const urunAdi = (s) => s.ad.toLocaleUpperCase('tr-TR').replace(/\bBEDELS[İI]Z\b/gu, '').replace(/[\s()-]+/g, ' ').trim();
   const satirlar = hamSatirlar.filter((s) => {
-    if (s.tutar !== 0 || !(s.adet > 0) || !s.barkod || s.girdi.iskontolar.length
-      || Number(s.girdi.birim_fiyat) !== 0 || Number(s.girdi.tutar) !== 0
-      || Number(s.girdi.kdv_tutari) !== 0) return true;
-    const ucretli = hamSatirlar.find((x) => x.barkod === s.barkod && x.tutar > 0 && x.adet > 0
+    const tamIskonto = s.girdi.iskontolar.some((a) => a.masraf === false && Number(a.oran) === 100);
+    const sifirFiyat = s.girdi.birim_fiyat !== null && Number(s.girdi.birim_fiyat) === 0;
+    if (s.tutar !== 0 || !(s.adet > 0) || !(sifirFiyat || tamIskonto || (s.bedelsiz && s.girdi.tutar !== null))
+      || (s.girdi.tutar !== null && Number(s.girdi.tutar) !== 0)
+      || (s.girdi.kdv_tutari !== null && Number(s.girdi.kdv_tutari) !== 0)) return true;
+    const ucretli = hamSatirlar.find((x) => (s.barkod && x.barkod ? x.barkod === s.barkod
+      : !s.barkod && !x.barkod && urunAdi(s) && urunAdi(x) === urunAdi(s)) && x.tutar > 0 && x.adet > 0
       && x.birim === s.birim && (!s.parti_no || x.parti_no === s.parti_no) && (!s.skt || x.skt === s.skt));
     if (ucretli) {
-      ucretli.mf += s.adet + s.mf;
+      // Ayrı satırdaki adet zaten bedelsiz miktardır; aynı miktarı nottan yeniden ekleme.
+      ucretli.bedelsiz_adet = (ucretli.bedelsiz_adet || 0) + s.adet;
       ucretli.birlesen_bedelsiz = (ucretli.birlesen_bedelsiz || 0) + 1;
     }
     return !ucretli;
   });
+  for (const s of satirlar) {
+    if (s.bedelsiz_adet) {
+      if (s.mf && s.mf !== s.bedelsiz_adet) {
+        mfUyar(s);
+        s.mf = 0;
+      } else s.mf = s.bedelsiz_adet;
+    }
+    delete s.bedelsiz_adet;
+    delete s.bedelsiz;
+  }
 
   const toplam = yol(f, 'LegalMonetaryTotal');
   const odenecek = para(kurus(paraMetni(yol(toplam, 'PayableAmount'), paraBirimi)));
-  const uyarilar = [];
   if (!paraBirimi) uyarilar.push(hamParaBirimi ? 'Faturanın para birimi geçersiz.' : 'Faturanın para birimi eksik.');
   const paylar = belgePaylari(f, toplam, paraBirimi, satirlar);
   const maliyet = belgeMaliyeti(satirlar.map((s) => ({ ...s.girdi, mf: s.mf })), {

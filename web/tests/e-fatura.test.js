@@ -165,3 +165,93 @@ test('iki geçerli fatura içeren ZIP önizlemesi 400 döner ve iki fatura bulun
   assert.equal(kayit.status, 400);
   assert.equal(say(), once);
 });
+
+// ---- MF (mal fazlası) ayrıştırma: ürün adındaki doz bilgisi MF sayılmaz ----
+const mfBaslik = XML.slice(0, XML.indexOf('<cac:InvoiceLine>'));
+const mfSatir = ({ id = 1, ad, adet, fiyat = 10, barkod = '8690000001111', not = [], kdv = true }) => {
+  const tutar = (adet * fiyat).toFixed(2);
+  return `<cac:InvoiceLine><cbc:ID>${id}</cbc:ID>${[].concat(not).map((n) => `<cbc:Note>${n}</cbc:Note>`).join('')}`
+    + `<cbc:InvoicedQuantity unitCode="NIU">${adet}</cbc:InvoicedQuantity>`
+    + `<cbc:LineExtensionAmount currencyID="TRY">${tutar}</cbc:LineExtensionAmount>`
+    + (kdv ? `<cac:TaxTotal><cbc:TaxAmount currencyID="TRY">${(tutar * 0.1).toFixed(2)}</cbc:TaxAmount><cac:TaxSubtotal><cbc:Percent>10</cbc:Percent></cac:TaxSubtotal></cac:TaxTotal>` : '')
+    + `<cac:Item><cbc:Name>${ad}</cbc:Name>${barkod ? `<cac:StandardItemIdentification><cbc:ID>${barkod}</cbc:ID></cac:StandardItemIdentification>` : ''}</cac:Item>`
+    + `<cac:Price><cbc:PriceAmount currencyID="TRY">${fiyat}</cbc:PriceAmount></cac:Price></cac:InvoiceLine>`;
+};
+const mfFatura = (...satirlar) => faturaCoz(mfBaslik + satirlar.join('') + '</Invoice>');
+const mfUyarilari = (r) => r.uyarilar.filter((u) => /MF belirsiz/.test(u));
+
+test('MF: ürün adındaki "10 + 5 MG" bedava kutu sayılmaz, uyarı da vermez', () => {
+  const r = mfFatura(mfSatir({ ad: 'ORNEKMIX 10 + 5 MG 30 TB', adet: 10 }));
+  assert.equal(r.satirlar[0].mf, 0);
+  assert.equal(r.satirlar[0].maliyet.birim_maliyet_haric, 10, 'bedava kutu yok, maliyet düşmez');
+  assert.deepEqual(mfUyarilari(r), []);
+});
+
+test('MF: nottaki "MF: 2" okunur ve birim maliyet kutu sayısına bölünür', () => {
+  const r = mfFatura(mfSatir({ ad: 'ORNEKMIX 10 MG', adet: 10, not: 'MF: 2' }));
+  assert.equal(r.satirlar[0].mf, 2);
+  assert.equal(r.satirlar[0].maliyet.gelen_adet, 12);
+  assert.equal(Math.round(r.satirlar[0].maliyet.birim_maliyet_haric * 100) / 100, 8.33, '100 TL / 12 kutu');
+  assert.deepEqual(mfUyarilari(r), []);
+});
+
+test('MF: nottaki "10+2" miktar 10 ise 2, miktar 7 ise belirsiz (0 + uyarı)', () => {
+  const uygun = mfFatura(mfSatir({ ad: 'ORNEKMIX', adet: 10, not: '10+2' }));
+  assert.equal(uygun.satirlar[0].mf, 2);
+  assert.deepEqual(mfUyarilari(uygun), []);
+  const uyumsuz = mfFatura(mfSatir({ ad: 'ORNEKMIX', adet: 7, not: '10+2' }));
+  assert.equal(uyumsuz.satirlar[0].mf, 0);
+  assert.equal(uyumsuz.satirlar[0].maliyet.birim_maliyet_haric, 10);
+  assert.equal(mfUyarilari(uyumsuz).length, 1);
+  assert.match(mfUyarilari(uyumsuz)[0], /^1\. satır \(ORNEKMIX\): MF belirsiz/);
+});
+
+test('MF: notta "5+1 MG" doz bilgisidir, "10+2 MF" ve "Mal fazlası 2" açık MF’dir', () => {
+  const doz = mfFatura(mfSatir({ ad: 'ORNEKMIX', adet: 5, not: '5+1 MG' }));
+  assert.equal(doz.satirlar[0].mf, 0);
+  assert.deepEqual(mfUyarilari(doz), []);
+  const acik = mfFatura(mfSatir({ ad: 'ORNEKMIX', adet: 7, not: '10+2 MF' }));
+  assert.equal(acik.satirlar[0].mf, 2);
+  const yazili = mfFatura(mfSatir({ ad: 'ORNEKMIX', adet: 7, not: 'Mal fazlası 2' }));
+  assert.equal(yazili.satirlar[0].mf, 2);
+  const ilgisiz = mfFatura(mfSatir({ ad: 'ORNEKMIX', adet: 7, not: 'Soğuk zincir, teslim 3 gün' }));
+  assert.equal(ilgisiz.satirlar[0].mf, 0);
+  assert.deepEqual(mfUyarilari(ilgisiz), []);
+});
+
+test('MF: ayrı bedelsiz satır (fiyat 0, aynı barkod) bir kez MF olarak sayılır', () => {
+  const r = mfFatura(
+    mfSatir({ id: 1, ad: 'ORNEKMIX 10 + 5 MG', adet: 10 }),
+    mfSatir({ id: 2, ad: 'ORNEKMIX 10 + 5 MG', adet: 2, fiyat: 0, kdv: false })
+  );
+  assert.equal(r.satirlar.length, 1);
+  assert.equal(r.satirlar[0].mf, 2);
+  assert.equal(Math.round(r.satirlar[0].maliyet.birim_maliyet_haric * 100) / 100, 8.33);
+  assert.deepEqual(mfUyarilari(r), []);
+});
+
+test('MF: barkodsuz bedelsiz satır ürün adıyla ücretli satıra birleşir', () => {
+  const r = mfFatura(
+    mfSatir({ id: 1, ad: 'ORNEKMIX 20 MG 30 TB', adet: 10, barkod: null }),
+    mfSatir({ id: 2, ad: 'ORNEKMIX 20 MG 30 TB (BEDELSİZ)', adet: 3, fiyat: 0, barkod: null, kdv: false })
+  );
+  assert.equal(r.satirlar.length, 1);
+  assert.equal(r.satirlar[0].mf, 3);
+});
+
+test('MF: ücretli satır notu "MF: 2" ve 2 kutuluk bedelsiz satır çift sayılmaz; uyuşmazlık uyarı verir', () => {
+  const ayni = mfFatura(
+    mfSatir({ id: 1, ad: 'ORNEKMIX', adet: 10, not: 'MF: 2' }),
+    mfSatir({ id: 2, ad: 'ORNEKMIX', adet: 2, fiyat: 0, kdv: false })
+  );
+  assert.equal(ayni.satirlar.length, 1);
+  assert.equal(ayni.satirlar[0].mf, 2);
+  assert.deepEqual(mfUyarilari(ayni), []);
+  const farkli = mfFatura(
+    mfSatir({ id: 1, ad: 'ORNEKMIX', adet: 10, not: 'MF: 3' }),
+    mfSatir({ id: 2, ad: 'ORNEKMIX', adet: 2, fiyat: 0, kdv: false })
+  );
+  assert.equal(farkli.satirlar.length, 1);
+  assert.equal(farkli.satirlar[0].mf, 0);
+  assert.equal(mfUyarilari(farkli).length, 1);
+});
