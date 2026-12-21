@@ -468,10 +468,11 @@ test('mobil fatura taslağı yeniden açılır, yanıt kaybolursa aynı istekle 
   expect(kayitSayisi()).toBe(once + 1);
 });
 
-test('Mobil Fatura Tara seçili yerel OCR ile fotoğrafı ve okunan kalemleri kaydeder', async ({ page, eczam }) => {
+test('Mobil Fatura Tara seçili yerel OCR ile fotoğrafı ve okunan kalemleri kaydeder', async ({ page, context, eczam }) => {
   const faturaNo = 'MOB2026000000001';
   // PP-OCRv5 işçisi yüklenemezse yedek motor (Tesseract) kullanılır; burada sahte Tesseract'a düşülür
-  await page.route('**/js/fatura-ocr-isci.js', (r) => r.abort());
+  // Kaynak isteği mobil SW içinden de gelebilir; bağlam düzeyinde engelle.
+  await context.route('**/js/fatura-ocr-isci.js', (r) => r.abort());
   await page.addInitScript((no) => {
     let deneme = 0;
     globalThis.Tesseract = {

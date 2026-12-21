@@ -496,7 +496,8 @@
       let isci;
       try {
         if (typeof Worker !== 'function' || typeof WebAssembly !== 'object') throw new Error('Tarayıcı işçi/WASM desteklemiyor');
-        isci = new Worker(PADDLE_ISCI, { type: 'module', name: 'fatura-ocr' });
+        const mobilIsci = window.location?.pathname.startsWith('/mobil/') && window.navigator?.serviceWorker?.controller;
+        isci = new Worker(mobilIsci ? '/mobil/ocr-isci.js' : PADDLE_ISCI, { type: 'module', name: 'fatura-ocr' });
       } catch (e) {
         hata(e);
         return;

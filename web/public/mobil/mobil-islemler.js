@@ -2267,7 +2267,12 @@ window.EczamEklenti = (M) => {
     const acilisNo = ++faturaAcilisNo;
     const rotaEtkin = () => acilisNo === faturaAcilisNo && location.hash.replace(/^#\/?/, '').split('?')[0] === 'fatura-tara';
     let hazirlik;
-    try { hazirlik = await faturaTaslagiYukle(); } catch (hata) {
+    try {
+      [hazirlik] = await Promise.all([
+        faturaTaslagiYukle(),
+        faturaBetigiYukle('/mobil/fatura-cevrimdisi.js', 'FaturaCevrimdisi', 'Çevrimdışı hazırlama ekranı yüklenemedi.', 'Çevrimdışı hazırlama ekranını bağlantı varken açın.')
+      ]);
+    } catch (hata) {
       if (rotaEtkin() && oturum.kullanici) return cerceve('Fatura Tara', 'ozet', hataKutusu(hata), { geri: true });
       return;
     }
@@ -2310,6 +2315,12 @@ window.EczamEklenti = (M) => {
        <div id="ft-qr"></div>
        <div class="kamera kapali" id="ft-kamera" hidden></div>
        <label class="ft-ocr-secim"><input id="ft-yerel-ocr" type="checkbox" /> Telefonda yerel OCR ile oku</label>
+       <div id="ft-cevrimdisi">
+         <button class="hap" type="button" aria-describedby="ft-cevrimdisi-durum">Çevrimdışına hazırla</button>
+         <p id="ft-cevrimdisi-durum" class="alt-yazi" role="status" aria-live="polite"></p>
+         <progress class="ft-gonderim-ilerleme" aria-label="OCR dosyalarını indirme ilerlemesi" hidden></progress>
+         <p class="hata-kutu" role="alert" hidden></p>
+       </div>
        <label class="ft-ocr-secim"><input id="ft-dis-okuma" type="checkbox" /> Yapay zekâ ile oku (bu belgenin sayfaları dış hizmete gider)</label>
        <label class="ft-ocr-secim"><input id="ft-otomatik-stok" type="checkbox" checked /> Okunan alışları doğrulanınca stoğa ekle (mal fazlası dahil)</label>
        <button class="hap" id="ft-gonder" type="button" style="width:100%;margin-top:8px;background:var(--ana);color:#fff" disabled>Web panele gönder</button>
@@ -2324,6 +2335,7 @@ window.EczamEklenti = (M) => {
        <div id="ft-son"><div class="yukleniyor">Yükleniyor…</div></div>`,
       { geri: true }
     );
+    window.FaturaCevrimdisi.bagla($('#ft-cevrimdisi'));
     const izgarasi = $('#ft-sayfalar');
     const duzen = $('#ft-duzen');
     const kalite = $('#ft-kalite');
