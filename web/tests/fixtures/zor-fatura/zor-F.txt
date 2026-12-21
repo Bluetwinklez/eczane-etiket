@@ -1,0 +1,12 @@
+--- SAYFA 1 ---
+FIYAT FARKI FATURASI
+DENEME ILAC DAGITIM LTD. STI. VKN: 5554443332
+Fatura No: DID2026000004999
+Tarih: 28.11.2026
+Aciklama: 01.12.2026 zam oncesi alimlar icin fiyat farki
+Ilgili Fatura: DID2026000004567
+Urun Miktar Eski Fiyat Yeni Fiyat Fark KDV Tutar
+ORNEKPRIL 10 MG 28 TB 5 2.469,13 2.517,13 48,00 %10 240,00
+Matrah 240,00
+KDV %10 24,00
+Odenecek 264,00 TL

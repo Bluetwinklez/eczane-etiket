@@ -1,0 +1,87 @@
+{
+ "E": {
+  "fatura_no": "ORN2026000000311",
+  "vkn": "2223334445",
+  "tarih": "2026-11-07",
+  "vade_tarihi": "2027-01-06",
+  "kdv_haric": 1181,
+  "kdv": 102,
+  "toplam": 1283,
+  "not": "KDV dahil fiyatlar, %0 KDV kalemi",
+  "kalem": [
+   [
+    "ORNEKAMOL 500 MG 30 TB",
+    6,
+    10,
+    396
+   ],
+   [
+    "TEST BEBEK MAMASI 2 400 G",
+    2,
+    0,
+    491
+   ],
+   [
+    "DENEPRAZOL 20 MG 14 KAP",
+    3,
+    20,
+    396
+   ]
+  ]
+ },
+ "F": {
+  "tur": "fiyat_farki",
+  "fatura_no": "DID2026000004999",
+  "vkn": "5554443332",
+  "tarih": "2026-11-28",
+  "kdv_haric": 240,
+  "kdv": 24,
+  "toplam": 264,
+  "not": "fiyat farki: stoga eklenmez, Ilgili Fatura DID2026000004567",
+  "kalem": [
+   [
+    "ORNEKPRIL 10 MG 28 TB",
+    5,
+    10,
+    240
+   ]
+  ]
+ },
+ "G": {
+  "fatura_no": "ÖRK2026000001234",
+  "vkn": "3334445556",
+  "tarih": "2026-11-30",
+  "vade_tarihi": "2027-01-14",
+  "odeme": "vadeli",
+  "kdv_haric": 318.65,
+  "kdv": 33.1,
+  "toplam": 351.75,
+  "not": "silik termal, Turkce karakterli adlar, 2x1 adda",
+  "kalem": [
+   [
+    "ÖRNEKSİL ŞURUP 100 ML",
+    2,
+    10,
+    91.2
+   ],
+   [
+    "DENEMİN 2x1 GR SAŞE 10 ADET",
+    1,
+    10,
+    99.9
+   ],
+   [
+    "TESTİÇ GÖZ DAMLASI %0,5 5 ML",
+    3,
+    10,
+    115.2
+   ],
+   [
+    "ÇAYKARA TEST KREM 2,5 G",
+    1,
+    20,
+    12.35
+   ]
+  ]
+ }
+}
