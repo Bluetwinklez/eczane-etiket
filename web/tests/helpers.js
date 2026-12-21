@@ -82,14 +82,14 @@ async function girisliIstemci(base, rol) {
 
 // Yapay zekâ okuması testlerinde gerçek OCR yerine: sayfa düz beyaz görüntü, kişisel bilgi içermeyen iki satır.
 // app.locals.faturaSayfaOcr'a verilir; maskeleme (bulgu, karartma, PNG) gerçek kodla çalışır.
-function sahteSayfaOcr() {
+function sahteSayfaOcr(faturaNo = 'DNM2026000000001') {
   const { griPngYaz } = require('../server/faturaKisiselMaske');
   const png = griPngYaz({ genislik: 60, yukseklik: 40, gri: new Uint8Array(60 * 40).fill(255) });
   return async () => ({
     png,
     satirlar: [
       { metin: 'DENEME ECZA DEPOSU', x: 2, y: 2, genislik: 50, yukseklik: 6, kelimeler: [] },
-      { metin: 'FATURA NO DNM2026000000001', x: 2, y: 12, genislik: 50, yukseklik: 6, kelimeler: [] }
+      { metin: `FATURA NO ${faturaNo}`, x: 2, y: 12, genislik: 50, yukseklik: 6, kelimeler: [] }
     ]
   });
 }

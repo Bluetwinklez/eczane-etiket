@@ -27,14 +27,14 @@ function sonucuYaz(id, subeId, s, belgeVadesi) {
 }
 
 // Okuma/düzenleme sonrası otomatik tespit. Kullanıcının seçimi ezilmez; UBL bulgusu yalnız yeni UBL bilgisiyle değişir.
-function odemeSekliniTespitEt(faturaId, subeId, { ubl = null, kullaniciVadesi = null } = {}) {
+function odemeSekliniTespitEt(faturaId, subeId, { ubl = null, kullaniciVadesi = null, metin: okumaMetni = null } = {}) {
   const f = db.prepare('SELECT * FROM faturalar WHERE id = ? AND sube_id = ?').get(faturaId, subeId);
   if (!f || f.odeme_sekli_kaynak === 'kullanici' || (f.odeme_sekli_kaynak === 'ubl' && !ubl)) return f ? sekliOku(f) : null;
   // Elle yazılmış "Ödendi" notuyla verilen peşin kararı yeniden tespitte ezilmez (yalnız kullanıcı ya da UBL değiştirir)
   if (!ubl && f.odeme_sekli_kaynak === 'ocr' && f.odeme_sekli_dayanak === ODENDI_NOTU) return sekliOku(f);
   const elle = OS.gecerliGun(kullaniciVadesi) ? kullaniciVadesi : null;
   const belgeVadesi = elle || (f.vade_hesaplanan ? null : (OS.gecerliGun(f.vade_tarihi) ? f.vade_tarihi : null));
-  const metin = [f.ocr_metin, f.notlar].filter((x) => typeof x === 'string' && x.trim()).join('\n');
+  const metin = [okumaMetni, f.ocr_metin, f.notlar].filter((x) => typeof x === 'string' && x.trim()).join('\n');
   const s = OS.odemeSekliBelirle({ ubl, metin, tarih: f.tarih, belge_vadesi: belgeVadesi, kullanici_vadesi: elle, tedarikci: faturaTedarikcisi(f) });
   sonucuYaz(f.id, subeId, s, belgeVadesi);
   return { odeme_sekli: s.odeme_sekli, odeme_sekli_kaynak: s.kaynak, odeme_sekli_dayanak: s.dayanak, vade_tarihi: s.vade_tarihi || null };

@@ -16,7 +16,7 @@ const {
 const { satirMaliyeti, kurus: tutarKurus, para: kurusTutar } = require('../faturaMaliyet');
 const { alisDonemi } = require('../alisDonem');
 const { VARSAYILAN_ESIK, esikOku, fiyatGecmisi, faturaSatirKiyasi, depoKiyasi, donemMaliyetDegisimleri } = require('../alisGecmisi');
-const { metindenFaturaCoz, alanKaynaklari } = require('../faturaMetinCoz');
+const { metindenFaturaCoz, alanKaynaklari, belgeTipiBul, iadeBilgileri } = require('../faturaMetinCoz');
 const { asistanEtkinMi } = require('../asistan');
 const { kaliciIzinAcikMi, kaliciIzinOku, kaliciIzinYaz } = require('../faturaYzIzni');
 const OG = require('../faturaOgrenme');
@@ -232,7 +232,7 @@ function kalemleriYaz(faturaId, kalemler, baglantilar = [], tedarikci = null, ka
 function odemeTespiti(id, ubl = null, yz = {}) {
   const f = db.prepare('SELECT sube_id FROM faturalar WHERE id = ?').get(id);
   if (!f) return;
-  OSS.odemeSekliniTespitEt(id, f.sube_id, { ubl });
+  OSS.odemeSekliniTespitEt(id, f.sube_id, { ubl, metin: yz.metin });
   if (!ubl) OG.odemeUygula(id, f.sube_id, yz);
 }
 function basligiYaz(id, b, ek = {}) {
@@ -379,10 +379,42 @@ function tekrarYaniti(res, adaylar, ek = {}) {
     adaylar: adayBilgileri(adaylar), ...ek
   });
 }
+// Okunan ilgili belge numarası kimliğe yalnız aynı şubede, tek ve geçerli alışta çevrilir.
+function okunanIadeAlanlari(fatura, baslik, metin) {
+  if (belgeTipiBul(metin) === 'iade') baslik.belge_tipi = 'iade';
+  if (baslik.belge_tipi !== 'iade') return;
+  baslik.belge_turu = 'iade';
+  const bilgi = iadeBilgileri(metin);
+  if (bilgi.iade_nedeni) {
+    const neden = require('../odemeSekli').katla(bilgi.iade_nedeni);
+    // Mevcut neden kodlarını koru; belgedeki açıklama notlarda kayıpsız kalır.
+    baslik.iade_nedeni = /miad|skt|son kullanma/.test(neden) ? 'skt'
+      : /hasar/.test(neden) ? 'hasarli_urun' : /yanlis urun/.test(neden) ? 'yanlis_urun'
+        : /fazla/.test(neden) ? 'fazla_gonderim' : /fiyat/.test(neden) ? 'fiyat_uyusmazligi' : 'diger';
+    const aciklama = `İade nedeni: ${bilgi.iade_nedeni}`;
+    if (!String(baslik.notlar || '').includes(aciklama)) baslik.notlar = [baslik.notlar, aciklama].filter(Boolean).join('\n');
+  }
+  if (!bilgi.kaynak_fatura_no) return;
+  const adaylar = db.prepare(`SELECT id FROM faturalar WHERE sube_id = ? AND id <> ? AND fatura_no = ?
+    AND COALESCE(belge_turu, belge_tipi, 'alis') = 'alis' AND iptal_tarihi IS NULL AND durum <> 'hata'`).all(fatura.sube_id, fatura.id, bilgi.kaynak_fatura_no);
+  baslik.kaynak_fatura_id = null;
+  if (adaylar.length === 1 && !kaynakFaturaDogrula(fatura.sube_id, fatura.id, adaylar[0].id, 'iade').hata) baslik.kaynak_fatura_id = adaylar[0].id;
+}
+
+function tekilSunucuGibNo(metin) {
+  const adaylar = new Map();
+  for (const [i, satir] of String(metin || '').split(/\r?\n/).entries()) {
+    for (const m of satir.toLocaleUpperCase('tr-TR').matchAll(/(?<![A-Z0-9])([A-Z0-9]{3}\d{4}\d{9})(?![A-Z0-9])/g)) {
+      adaylar.set(m[1], { no: m[1], satir, i });
+    }
+  }
+  return adaylar.size === 1 ? [...adaylar.values()][0] : null;
+}
 // metin: okunan belge metni; tablo başlığından tedarikçi şablonu imzası çıkarılır (Paket 19)
 // ve kişisel veriden arındırılmış arşiv metni saklanır (Paket 24).
 function yerelOcrAlanlariniYaz(fatura, sonuc, okuyan = 'yerel-ocr', metin = null) {
   const { id } = fatura;
+  okunanIadeAlanlari(fatura, sonuc.baslik, metin);
   kalemleriYaz(id, sonuc.kalemler, [], sonuc.baslik);
   const imza = sablonImzasi(metin);
   const arsivMetni = ocrMetniTemizle(metin);
@@ -679,6 +711,9 @@ async function okut(app, id, { otomatikStok = false, onayId = null, kullaniciId 
     YK.kaydet(id, f.sube_id, kullanim, true);
     // Karekodun maskelenen kimlik alanı dahil kesin değerleri yerelde yeniden uygulanır
     qrUygula(veri.baslik, qr);
+    const oncekiFaturaNo = veri.baslik.fatura_no;
+    let gibDuzeltmesi = null;
+    okunanIadeAlanlari(f, veri.baslik, maske.metin);
     // Yapay zekâ fatura no / tarih / VKN'yi boş bıraktıysa yerel okumadaki değer tamamlanır (dolu cevap ezilmez)
     if (OG.yzBosAlanlariTamamla(veri.baslik, yerel?.sonuc?.baslik).length) vadeTamamla(veri.baslik);
     // Yapay zekânın numaraya eklediği/attığı tek rakam karekod ya da yerel okumadaki e-fatura numarasıyla düzeltilir;
@@ -698,6 +733,15 @@ async function okut(app, id, { otomatikStok = false, onayId = null, kullaniciId 
       if (!guncel || guncel.durum !== 'okunuyor' || guncel.iptal_tarihi || bagliMaliHareket(guncel).aktifBagli) {
         db.exec('ROLLBACK');
         return;
+      }
+      // Harfli numaralar ve geçerli GİB numaraları korunur. Kullanıcının düzelttiği
+      // numara yeniden okumada da önceliklidir; kaynak işlem içinde yeniden okunur.
+      const noKaynagi = guncelKaynaklar(guncel).baslik.fatura_no;
+      const elleNo = noKaynagi?.yol === 'elle' ? noKaynagi : null;
+      if (elleNo) veri.baslik.fatura_no = guncel.fatura_no;
+      else if (/^\d+$/.test(String(oncekiFaturaNo || '')) && !/^[A-Z0-9]{3}\d{13}$/i.test(oncekiFaturaNo)) {
+        gibDuzeltmesi = tekilSunucuGibNo(maske.metin);
+        if (gibDuzeltmesi) veri.baslik.fatura_no = gibDuzeltmesi.no;
       }
       veri.baslik.ettn ??= guncel.ettn;
       const tekrarlar = kesinTekrarlar(guncel, veri.baslik);
@@ -728,7 +772,8 @@ async function okut(app, id, { otomatikStok = false, onayId = null, kullaniciId 
       } catch (err) {
         console.error('Fatura ogrenme kaydi yazilamadi', id, err.code || '');
       }
-      odemeTespiti(id, null, { yzSekli: veri.baslik.odeme_sekli, yzDayanak: veri.baslik.odeme_dayanak });
+      // Maskeleme için zaten okunan metin bellekte ortak ödeme kuralına gider; ikinci OCR ya da metin kaydı gerekmez.
+      odemeTespiti(id, null, { yzSekli: veri.baslik.odeme_sekli, yzDayanak: veri.baslik.odeme_dayanak, metin: maske.metin });
       // Elle yazılmış "Ödendi" notu: fatura peşin (ödendi) işaretlenir; kullanıcı ödeme şeklini değiştirerek geri alabilir
       if (veri.baslik.odendi_notu === true) OSS.odendiNotuUygula(id, f.sube_id);
       const sonraki = anlikGoruntu(faturaGetir(id, f.sube_id), kalemlerGetir(id));
@@ -736,11 +781,23 @@ async function okut(app, id, { otomatikStok = false, onayId = null, kullaniciId 
         faturaId: id, subeId: f.sube_id, revizyon: art.revizyon, islemTuru: 'yz_oku',
         faturaNo: sonraki.fatura_no, onceki, sonraki
       });
+      const yzKaynaklari = yapisalKaynaklar(veri, { yol: 'yapay_zeka', qr, hamBaslik: ham || null });
+      if (elleNo) {
+        const kaynak = yzKaynaklari.satirlar.find((s) => s.alan === 'fatura_no');
+        if (kaynak) Object.assign(kaynak, { deger: oncekiFaturaNo, secili: false });
+      }
+      if (gibDuzeltmesi) {
+        const kaynak = yzKaynaklari.satirlar.find((s) => s.alan === 'fatura_no');
+        const gerekce = `Yapay zekâ numarası (${oncekiFaturaNo || 'boş'}) yerine sunucu OCR metnindeki tek GİB biçimli numara alındı`;
+        if (kaynak) Object.assign(kaynak, { yol: 'ocr', orijinal_metin: gibDuzeltmesi.satir.slice(0, 500), kontrol: true, gerekce });
+        if (oncekiFaturaNo) yzKaynaklari.satirlar.push({ ...kaynak, deger: oncekiFaturaNo, yol: 'yapay_zeka', orijinal_metin: null, secili: false });
+      }
       okumaKaynaklariniYaz({
         fatura: f, revizyon: art.revizyon, kullaniciId: null, yol: 'yapay_zeka',
-        kaynak: yapisalKaynaklar(veri, { yol: 'yapay_zeka', qr, hamBaslik: ham || null }),
+        kaynak: yzKaynaklari,
         motor: String(okuyan || '').slice(0, 40), sayfaSayisi, sureMs: Date.now() - baslangic
       });
+      if (elleNo) kaynaklariYaz({ faturaId: id, subeId: f.sube_id, revizyon: art.revizyon, kullaniciId: elleNo.kullanici_id, satirlar: [elleNo] });
       if (otomatikStok) otomatikStogaAl(id, f.sube_id, kullaniciId);
       db.exec('COMMIT');
     } catch (err) {

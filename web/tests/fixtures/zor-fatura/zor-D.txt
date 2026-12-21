@@ -1,0 +1,11 @@
+--- SAYFA 1 ---
+Alici: ORNEK ECZA DEPOSU A.S. VKN: 1234567890
+Fatura No: IAD2026000000009
+Tarih: 20.11.2026
+lade Nedeni: Miadi yakin urun
+Ilgili Fatura: ODE2026000012345
+Urun Miktar Birim Fiyat KDV % Tutar
+ORNEKSIN 500 MG 20 FILM TABLET 2 76,86 10 153,72
+Matrah 153,72
+KDV 15,37
+Toplam 169,09

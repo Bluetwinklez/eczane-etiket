@@ -1,0 +1,19 @@
+--- SAYFA 1 ---
+ALICI DENEME ILAC DAGITIM LTD. STI.
+ORNEK ECZANESI Ornek Bulvari No:44 Bagcilar/Istanbul
+Ecz. Mehmet Deneme Vergi Dairesi: GUNESLI VKN: 5554443332
+Alici VKN: 9876543210
+Deneme Sk. No:9 Uskudar/Istanbul Fatura No: DID2026000004567
+GSM: 0532 000 11 22 Fatura Tarihi: 15/10/2026
+Irsaliye Tarihi: 14.10.2026
+Vade: 60 Gun
+Odeme: Vadeli
+Sira Urun Miktar Birim Fiyat KDV Tutar
+1 ORNEKPRIL 10 MG 28 TB 5+1 2.469,13 %10 12.345,65
+2 DENEKAST 4 MG 28 CIGNEME TB 12+2 31,47 %10 377,64
+3 TESTOFLOKS 400 MG 7 TB 1 189,99 %10 189,99
+Brut Toplam: 12.913,28
+Genel Iskonto (%2): -258,27
+Matrah: 12.655,01
+Hesaplanan KDV (%10): 1.265,50
+GENEL TOPLAM: 13.920,51 TL

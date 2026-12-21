@@ -1,0 +1,93 @@
+{
+ "B": {
+  "fatura_no": "DID2026000004567",
+  "vkn": "5554443332",
+  "tarih": "2026-10-15",
+  "vade_tarihi": "2026-12-14",
+  "odeme": "vadeli",
+  "kdv_haric": 12655.01,
+  "kdv": 1265.5,
+  "toplam": 13920.51,
+  "not": "MF 5+1 ve 12+2; genel iskonto %2; alici VKN once yazili",
+  "kalem": [
+   [
+    "ORNEKPRIL 10 MG 28 TB",
+    5,
+    1,
+    2469.13,
+    10,
+    12345.65
+   ],
+   [
+    "DENEKAST 4 MG 28 CIGNEME TB",
+    12,
+    2,
+    31.47,
+    10,
+    377.64
+   ],
+   [
+    "TESTOFLOKS 400 MG 7 TB",
+    1,
+    0,
+    189.99,
+    10,
+    189.99
+   ]
+  ]
+ },
+ "C": {
+  "fatura_no": "THR2026000000077",
+  "vkn": "1112223334",
+  "tarih": "2026-11-03",
+  "odeme": "pesin",
+  "kdv_haric": 460.1,
+  "kdv": 58.01,
+  "toplam": 518.11,
+  "kalem": [
+   [
+    "ORNEKCET 10 MG 20 TB",
+    3,
+    0,
+    54.2,
+    10,
+    162.6
+   ],
+   [
+    "DENEME MASKE 50 ADET",
+    1,
+    0,
+    120,
+    20,
+    120
+   ],
+   [
+    "TESTOLIN SURUP 150 ML",
+    2,
+    0,
+    88.75,
+    10,
+    177.5
+   ]
+  ]
+ },
+ "D": {
+  "tur": "iade",
+  "fatura_no": "IAD2026000000009",
+  "tarih": "2026-11-20",
+  "kdv_haric": 153.72,
+  "kdv": 15.37,
+  "toplam": 169.09,
+  "not": "iade faturasi stoga eklenmemeli; karsi taraf VKN 1234567890",
+  "kalem": [
+   [
+    "ORNEKSIN 500 MG 20 FILM TABLET",
+    2,
+    0,
+    76.86,
+    10,
+    153.72
+   ]
+  ]
+ }
+}

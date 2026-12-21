@@ -81,7 +81,6 @@ test('farklı numarada uyarı yalnız aynı depo, gün, para birimi ve tutarda �
 
 test('yapay zekâ okumasından sonra mükerrer hata mesajı ve farklı numara uyarısı korunur', async (t) => {
   const s = await sunucuBaslat();
-  app.locals.faturaSayfaOcr = sahteSayfaOcr();
   // Gerçek sağlayıcı çağrılmaz; yalnız okuma yolunu açan sentetik değer.
   process.env.ANTHROPIC_API_KEY = ['sentetik', 'okuyucu'].join('-');
   t.after(async () => {
@@ -98,6 +97,7 @@ test('yapay zekâ okumasından sonra mükerrer hata mesajı ve farklı numara uy
     [baslik({ tedarikci_vkn: null }), { fatura_no: '1234567890' }, false]
   ];
   for (const [i, [eski, fark, kesin]] of durumlar.entries()) {
+    app.locals.faturaSayfaOcr = sahteSayfaOcr(fark.fatura_no || eski.fatura_no);
     db.exec('DELETE FROM faturalar');
     const id = kaydet(eski);
     // Gerçek okuyucu normalize edilmiş veri döndürür. Ham kalemdeki eksik alanlar

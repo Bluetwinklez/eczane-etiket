@@ -1,0 +1,490 @@
+[
+  {
+    "dosya": "zor-duz.jpg",
+    "kaynak": "sunucu_ocr",
+    "sure_ms": 14487,
+    "okunan_kalem": 4,
+    "esit": 39,
+    "toplam": 39,
+    "alanlar": [
+      {
+        "alan": "fatura_no",
+        "beklenen": "ODE2026000012345",
+        "okunan": "ODE2026000012345",
+        "esit": true
+      },
+      {
+        "alan": "vkn",
+        "beklenen": "1234567890",
+        "okunan": "1234567890",
+        "esit": true
+      },
+      {
+        "alan": "tarih",
+        "beklenen": "2026-11-03",
+        "okunan": "2026-11-03",
+        "esit": true
+      },
+      {
+        "alan": "odeme",
+        "beklenen": "pesin",
+        "okunan": "pesin",
+        "esit": true
+      },
+      {
+        "alan": "kdv_haric",
+        "beklenen": 3681.5,
+        "okunan": 3681.5,
+        "esit": true
+      },
+      {
+        "alan": "kdv",
+        "beklenen": 363.9,
+        "okunan": 363.9,
+        "esit": true
+      },
+      {
+        "alan": "toplam",
+        "beklenen": 4045.4,
+        "okunan": 4045.4,
+        "esit": true
+      },
+      {
+        "alan": "kalem_1.urun_adi",
+        "beklenen": "ORNEKSIN 500 MG 20 FILM TABLET",
+        "okunan": "ORNEKSIN 500 MG 20 FILM TABLET",
+        "esit": true
+      },
+      {
+        "alan": "kalem_1.miktar",
+        "beklenen": 10,
+        "okunan": 10,
+        "esit": true
+      },
+      {
+        "alan": "kalem_1.mf",
+        "beklenen": 1,
+        "okunan": 1,
+        "esit": true
+      },
+      {
+        "alan": "kalem_1.birim_fiyat",
+        "beklenen": 85.4,
+        "okunan": 85.4,
+        "esit": true
+      },
+      {
+        "alan": "kalem_1.iskonto_orani",
+        "beklenen": 10,
+        "okunan": 10,
+        "esit": true
+      },
+      {
+        "alan": "kalem_1.kdv_orani",
+        "beklenen": 10,
+        "okunan": 10,
+        "esit": true
+      },
+      {
+        "alan": "kalem_1.tutar",
+        "beklenen": 768.6,
+        "okunan": 768.6,
+        "esit": true
+      },
+      {
+        "alan": "kalem_1.psf",
+        "beklenen": 112.35,
+        "okunan": 112.35,
+        "esit": true
+      },
+      {
+        "alan": "kalem_2.urun_adi",
+        "beklenen": "DENEMOL %0,1 KREM 30 G",
+        "okunan": "DENEMOL %0,1 KREM 30 G",
+        "esit": true
+      },
+      {
+        "alan": "kalem_2.miktar",
+        "beklenen": 2,
+        "okunan": 2,
+        "esit": true
+      },
+      {
+        "alan": "kalem_2.mf",
+        "beklenen": 0,
+        "okunan": 0,
+        "esit": true
+      },
+      {
+        "alan": "kalem_2.birim_fiyat",
+        "beklenen": 47.15,
+        "okunan": 47.15,
+        "esit": true
+      },
+      {
+        "alan": "kalem_2.iskonto_orani",
+        "beklenen": null,
+        "okunan": null,
+        "esit": true
+      },
+      {
+        "alan": "kalem_2.kdv_orani",
+        "beklenen": 20,
+        "okunan": 20,
+        "esit": true
+      },
+      {
+        "alan": "kalem_2.tutar",
+        "beklenen": 94.3,
+        "okunan": 94.3,
+        "esit": true
+      },
+      {
+        "alan": "kalem_2.psf",
+        "beklenen": 64.9,
+        "okunan": 64.9,
+        "esit": true
+      },
+      {
+        "alan": "kalem_3.urun_adi",
+        "beklenen": "TESTAMIN B12 1000 MCG 5 AMPUL ENJEKSIYONLUK COZELTI ICEREN KUTU",
+        "okunan": "TESTAMIN B12 1000 MCG 5 AMPUL ENJEKSIYONLUK COZELTI ICEREN KUTU",
+        "esit": true
+      },
+      {
+        "alan": "kalem_3.miktar",
+        "beklenen": 3,
+        "okunan": 3,
+        "esit": true
+      },
+      {
+        "alan": "kalem_3.mf",
+        "beklenen": 0,
+        "okunan": 0,
+        "esit": true
+      },
+      {
+        "alan": "kalem_3.birim_fiyat",
+        "beklenen": 1234.56,
+        "okunan": 1234.56,
+        "esit": true
+      },
+      {
+        "alan": "kalem_3.iskonto_orani",
+        "beklenen": 28,
+        "okunan": 28,
+        "esit": true
+      },
+      {
+        "alan": "kalem_3.kdv_orani",
+        "beklenen": 10,
+        "okunan": 10,
+        "esit": true
+      },
+      {
+        "alan": "kalem_3.tutar",
+        "beklenen": 2666.64,
+        "okunan": 2666.64,
+        "esit": true
+      },
+      {
+        "alan": "kalem_3.psf",
+        "beklenen": 1610,
+        "okunan": 1610,
+        "esit": true
+      },
+      {
+        "alan": "kalem_4.urun_adi",
+        "beklenen": "ORNEKVIT D3 50.000 IU 4 KAPSUL",
+        "okunan": "ORNEKVIT D3 50.000 IU 4 KAPSUL",
+        "esit": true
+      },
+      {
+        "alan": "kalem_4.miktar",
+        "beklenen": 4,
+        "okunan": 4,
+        "esit": true
+      },
+      {
+        "alan": "kalem_4.mf",
+        "beklenen": 0,
+        "okunan": 0,
+        "esit": true
+      },
+      {
+        "alan": "kalem_4.birim_fiyat",
+        "beklenen": 39.99,
+        "okunan": 39.99,
+        "esit": true
+      },
+      {
+        "alan": "kalem_4.iskonto_orani",
+        "beklenen": 5,
+        "okunan": 5,
+        "esit": true
+      },
+      {
+        "alan": "kalem_4.kdv_orani",
+        "beklenen": 1,
+        "okunan": 1,
+        "esit": true
+      },
+      {
+        "alan": "kalem_4.tutar",
+        "beklenen": 151.96,
+        "okunan": 151.96,
+        "esit": true
+      },
+      {
+        "alan": "kalem_4.psf",
+        "beklenen": 52.1,
+        "okunan": 52.1,
+        "esit": true
+      }
+    ]
+  },
+  {
+    "dosya": "zor-yan.jpg",
+    "kaynak": "sunucu_ocr",
+    "sure_ms": 14320,
+    "okunan_kalem": 2,
+    "esit": 14,
+    "toplam": 39,
+    "alanlar": [
+      {
+        "alan": "fatura_no",
+        "beklenen": "ODE2026000012345",
+        "okunan": null,
+        "esit": false
+      },
+      {
+        "alan": "vkn",
+        "beklenen": "1234567890",
+        "okunan": "1234567890",
+        "esit": true
+      },
+      {
+        "alan": "tarih",
+        "beklenen": "2026-11-03",
+        "okunan": null,
+        "esit": false
+      },
+      {
+        "alan": "odeme",
+        "beklenen": "pesin",
+        "okunan": "pesin",
+        "esit": true
+      },
+      {
+        "alan": "kdv_haric",
+        "beklenen": 3681.5,
+        "okunan": null,
+        "esit": false
+      },
+      {
+        "alan": "kdv",
+        "beklenen": 363.9,
+        "okunan": null,
+        "esit": false
+      },
+      {
+        "alan": "toplam",
+        "beklenen": 4045.4,
+        "okunan": null,
+        "esit": false
+      },
+      {
+        "alan": "kalem_1.urun_adi",
+        "beklenen": "ORNEKSIN 500 MG 20 FILM TABLET",
+        "okunan": null,
+        "esit": false
+      },
+      {
+        "alan": "kalem_1.miktar",
+        "beklenen": 10,
+        "okunan": null,
+        "esit": false
+      },
+      {
+        "alan": "kalem_1.mf",
+        "beklenen": 1,
+        "okunan": null,
+        "esit": false
+      },
+      {
+        "alan": "kalem_1.birim_fiyat",
+        "beklenen": 85.4,
+        "okunan": null,
+        "esit": false
+      },
+      {
+        "alan": "kalem_1.iskonto_orani",
+        "beklenen": 10,
+        "okunan": null,
+        "esit": false
+      },
+      {
+        "alan": "kalem_1.kdv_orani",
+        "beklenen": 10,
+        "okunan": null,
+        "esit": false
+      },
+      {
+        "alan": "kalem_1.tutar",
+        "beklenen": 768.6,
+        "okunan": null,
+        "esit": false
+      },
+      {
+        "alan": "kalem_1.psf",
+        "beklenen": 112.35,
+        "okunan": null,
+        "esit": false
+      },
+      {
+        "alan": "kalem_2.urun_adi",
+        "beklenen": "DENEMOL %0,1 KREM 30 G",
+        "okunan": null,
+        "esit": false
+      },
+      {
+        "alan": "kalem_2.miktar",
+        "beklenen": 2,
+        "okunan": null,
+        "esit": false
+      },
+      {
+        "alan": "kalem_2.mf",
+        "beklenen": 0,
+        "okunan": null,
+        "esit": false
+      },
+      {
+        "alan": "kalem_2.birim_fiyat",
+        "beklenen": 47.15,
+        "okunan": null,
+        "esit": false
+      },
+      {
+        "alan": "kalem_2.iskonto_orani",
+        "beklenen": null,
+        "okunan": null,
+        "esit": false
+      },
+      {
+        "alan": "kalem_2.kdv_orani",
+        "beklenen": 20,
+        "okunan": null,
+        "esit": false
+      },
+      {
+        "alan": "kalem_2.tutar",
+        "beklenen": 94.3,
+        "okunan": null,
+        "esit": false
+      },
+      {
+        "alan": "kalem_2.psf",
+        "beklenen": 64.9,
+        "okunan": null,
+        "esit": false
+      },
+      {
+        "alan": "kalem_3.urun_adi",
+        "beklenen": "TESTAMIN B12 1000 MCG 5 AMPUL ENJEKSIYONLUK COZELTI ICEREN KUTU",
+        "okunan": "TESTAMIN B12 1000 MCG 5 AMPUL ENJEKSIYONLUK COZELTI ICEREN KUTU",
+        "esit": true
+      },
+      {
+        "alan": "kalem_3.miktar",
+        "beklenen": 3,
+        "okunan": 3,
+        "esit": true
+      },
+      {
+        "alan": "kalem_3.mf",
+        "beklenen": 0,
+        "okunan": 0,
+        "esit": true
+      },
+      {
+        "alan": "kalem_3.birim_fiyat",
+        "beklenen": 1234.56,
+        "okunan": 1234.56,
+        "esit": true
+      },
+      {
+        "alan": "kalem_3.iskonto_orani",
+        "beklenen": 28,
+        "okunan": 28,
+        "esit": true
+      },
+      {
+        "alan": "kalem_3.kdv_orani",
+        "beklenen": 10,
+        "okunan": 10,
+        "esit": true
+      },
+      {
+        "alan": "kalem_3.tutar",
+        "beklenen": 2666.64,
+        "okunan": null,
+        "esit": false
+      },
+      {
+        "alan": "kalem_3.psf",
+        "beklenen": 1610,
+        "okunan": null,
+        "esit": false
+      },
+      {
+        "alan": "kalem_4.urun_adi",
+        "beklenen": "ORNEKVIT D3 50.000 IU 4 KAPSUL",
+        "okunan": "ORNEKVIT D3 50.000 IU 4 KAPSUL",
+        "esit": true
+      },
+      {
+        "alan": "kalem_4.miktar",
+        "beklenen": 4,
+        "okunan": 4,
+        "esit": true
+      },
+      {
+        "alan": "kalem_4.mf",
+        "beklenen": 0,
+        "okunan": 0,
+        "esit": true
+      },
+      {
+        "alan": "kalem_4.birim_fiyat",
+        "beklenen": 39.99,
+        "okunan": 39.99,
+        "esit": true
+      },
+      {
+        "alan": "kalem_4.iskonto_orani",
+        "beklenen": 5,
+        "okunan": 5,
+        "esit": true
+      },
+      {
+        "alan": "kalem_4.kdv_orani",
+        "beklenen": 1,
+        "okunan": 1,
+        "esit": true
+      },
+      {
+        "alan": "kalem_4.tutar",
+        "beklenen": 151.96,
+        "okunan": null,
+        "esit": false
+      },
+      {
+        "alan": "kalem_4.psf",
+        "beklenen": 52.1,
+        "okunan": null,
+        "esit": false
+      }
+    ]
+  }
+]

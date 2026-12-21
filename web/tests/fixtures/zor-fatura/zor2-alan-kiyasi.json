@@ -1,0 +1,872 @@
+[
+  {
+    "dosya": "zor-B.jpg",
+    "kaynak": "sunucu_ocr_fiksturu",
+    "okunan_kalem": 3,
+    "esit": 26,
+    "toplam": 26,
+    "alanlar": [
+      {
+        "alan": "fatura_no",
+        "beklenen": "DID2026000004567",
+        "okunan": "DID2026000004567",
+        "esit": true
+      },
+      {
+        "alan": "vkn",
+        "beklenen": "5554443332",
+        "okunan": "5554443332",
+        "esit": true
+      },
+      {
+        "alan": "tarih",
+        "beklenen": "2026-10-15",
+        "okunan": "2026-10-15",
+        "esit": true
+      },
+      {
+        "alan": "vade_tarihi",
+        "beklenen": "2026-12-14",
+        "okunan": "2026-12-14",
+        "esit": true
+      },
+      {
+        "alan": "odeme",
+        "beklenen": "vadeli",
+        "okunan": "vadeli",
+        "esit": true
+      },
+      {
+        "alan": "kdv_haric",
+        "beklenen": 12655.01,
+        "okunan": 12655.01,
+        "esit": true
+      },
+      {
+        "alan": "kdv",
+        "beklenen": 1265.5,
+        "okunan": 1265.5,
+        "esit": true
+      },
+      {
+        "alan": "toplam",
+        "beklenen": 13920.51,
+        "okunan": 13920.51,
+        "esit": true
+      },
+      {
+        "alan": "kalem[0].urun_adi",
+        "beklenen": "ORNEKPRIL 10 MG 28 TB",
+        "okunan": "ORNEKPRIL 10 MG 28 TB",
+        "esit": true
+      },
+      {
+        "alan": "kalem[0].miktar",
+        "beklenen": 5,
+        "okunan": 5,
+        "esit": true
+      },
+      {
+        "alan": "kalem[0].mf",
+        "beklenen": 1,
+        "okunan": 1,
+        "esit": true
+      },
+      {
+        "alan": "kalem[0].birim_fiyat",
+        "beklenen": 2469.13,
+        "okunan": 2469.13,
+        "esit": true
+      },
+      {
+        "alan": "kalem[0].kdv_orani",
+        "beklenen": 10,
+        "okunan": 10,
+        "esit": true
+      },
+      {
+        "alan": "kalem[0].tutar",
+        "beklenen": 12345.65,
+        "okunan": 12345.65,
+        "esit": true
+      },
+      {
+        "alan": "kalem[1].urun_adi",
+        "beklenen": "DENEKAST 4 MG 28 CIGNEME TB",
+        "okunan": "DENEKAST 4 MG 28 CIGNEME TB",
+        "esit": true
+      },
+      {
+        "alan": "kalem[1].miktar",
+        "beklenen": 12,
+        "okunan": 12,
+        "esit": true
+      },
+      {
+        "alan": "kalem[1].mf",
+        "beklenen": 2,
+        "okunan": 2,
+        "esit": true
+      },
+      {
+        "alan": "kalem[1].birim_fiyat",
+        "beklenen": 31.47,
+        "okunan": 31.47,
+        "esit": true
+      },
+      {
+        "alan": "kalem[1].kdv_orani",
+        "beklenen": 10,
+        "okunan": 10,
+        "esit": true
+      },
+      {
+        "alan": "kalem[1].tutar",
+        "beklenen": 377.64,
+        "okunan": 377.64,
+        "esit": true
+      },
+      {
+        "alan": "kalem[2].urun_adi",
+        "beklenen": "TESTOFLOKS 400 MG 7 TB",
+        "okunan": "TESTOFLOKS 400 MG 7 TB",
+        "esit": true
+      },
+      {
+        "alan": "kalem[2].miktar",
+        "beklenen": 1,
+        "okunan": 1,
+        "esit": true
+      },
+      {
+        "alan": "kalem[2].mf",
+        "beklenen": 0,
+        "okunan": 0,
+        "esit": true
+      },
+      {
+        "alan": "kalem[2].birim_fiyat",
+        "beklenen": 189.99,
+        "okunan": 189.99,
+        "esit": true
+      },
+      {
+        "alan": "kalem[2].kdv_orani",
+        "beklenen": 10,
+        "okunan": 10,
+        "esit": true
+      },
+      {
+        "alan": "kalem[2].tutar",
+        "beklenen": 189.99,
+        "okunan": 189.99,
+        "esit": true
+      }
+    ],
+    "ek_kontroller": {
+      "iskonto": 258.27,
+      "belge_tipi": "alis",
+      "belge_turu": null,
+      "karsi_taraf_vkn": "5554443332",
+      "iade_bilgileri": {
+        "iade_nedeni": null,
+        "kaynak_fatura_no": null
+      }
+    }
+  },
+  {
+    "dosya": "zor-B-temiz.jpg",
+    "kaynak": "sunucu_ocr_fiksturu",
+    "okunan_kalem": 3,
+    "esit": 26,
+    "toplam": 26,
+    "alanlar": [
+      {
+        "alan": "fatura_no",
+        "beklenen": "DID2026000004567",
+        "okunan": "DID2026000004567",
+        "esit": true
+      },
+      {
+        "alan": "vkn",
+        "beklenen": "5554443332",
+        "okunan": "5554443332",
+        "esit": true
+      },
+      {
+        "alan": "tarih",
+        "beklenen": "2026-10-15",
+        "okunan": "2026-10-15",
+        "esit": true
+      },
+      {
+        "alan": "vade_tarihi",
+        "beklenen": "2026-12-14",
+        "okunan": "2026-12-14",
+        "esit": true
+      },
+      {
+        "alan": "odeme",
+        "beklenen": "vadeli",
+        "okunan": "vadeli",
+        "esit": true
+      },
+      {
+        "alan": "kdv_haric",
+        "beklenen": 12655.01,
+        "okunan": 12655.01,
+        "esit": true
+      },
+      {
+        "alan": "kdv",
+        "beklenen": 1265.5,
+        "okunan": 1265.5,
+        "esit": true
+      },
+      {
+        "alan": "toplam",
+        "beklenen": 13920.51,
+        "okunan": 13920.51,
+        "esit": true
+      },
+      {
+        "alan": "kalem[0].urun_adi",
+        "beklenen": "ORNEKPRIL 10 MG 28 TB",
+        "okunan": "ORNEKPRIL 10 MG 28 TB",
+        "esit": true
+      },
+      {
+        "alan": "kalem[0].miktar",
+        "beklenen": 5,
+        "okunan": 5,
+        "esit": true
+      },
+      {
+        "alan": "kalem[0].mf",
+        "beklenen": 1,
+        "okunan": 1,
+        "esit": true
+      },
+      {
+        "alan": "kalem[0].birim_fiyat",
+        "beklenen": 2469.13,
+        "okunan": 2469.13,
+        "esit": true
+      },
+      {
+        "alan": "kalem[0].kdv_orani",
+        "beklenen": 10,
+        "okunan": 10,
+        "esit": true
+      },
+      {
+        "alan": "kalem[0].tutar",
+        "beklenen": 12345.65,
+        "okunan": 12345.65,
+        "esit": true
+      },
+      {
+        "alan": "kalem[1].urun_adi",
+        "beklenen": "DENEKAST 4 MG 28 CIGNEME TB",
+        "okunan": "DENEKAST 4 MG 28 CIGNEME TB",
+        "esit": true
+      },
+      {
+        "alan": "kalem[1].miktar",
+        "beklenen": 12,
+        "okunan": 12,
+        "esit": true
+      },
+      {
+        "alan": "kalem[1].mf",
+        "beklenen": 2,
+        "okunan": 2,
+        "esit": true
+      },
+      {
+        "alan": "kalem[1].birim_fiyat",
+        "beklenen": 31.47,
+        "okunan": 31.47,
+        "esit": true
+      },
+      {
+        "alan": "kalem[1].kdv_orani",
+        "beklenen": 10,
+        "okunan": 10,
+        "esit": true
+      },
+      {
+        "alan": "kalem[1].tutar",
+        "beklenen": 377.64,
+        "okunan": 377.64,
+        "esit": true
+      },
+      {
+        "alan": "kalem[2].urun_adi",
+        "beklenen": "TESTOFLOKS 400 MG 7 TB",
+        "okunan": "TESTOFLOKS 400 MG 7 TB",
+        "esit": true
+      },
+      {
+        "alan": "kalem[2].miktar",
+        "beklenen": 1,
+        "okunan": 1,
+        "esit": true
+      },
+      {
+        "alan": "kalem[2].mf",
+        "beklenen": 0,
+        "okunan": 0,
+        "esit": true
+      },
+      {
+        "alan": "kalem[2].birim_fiyat",
+        "beklenen": 189.99,
+        "okunan": 189.99,
+        "esit": true
+      },
+      {
+        "alan": "kalem[2].kdv_orani",
+        "beklenen": 10,
+        "okunan": 10,
+        "esit": true
+      },
+      {
+        "alan": "kalem[2].tutar",
+        "beklenen": 189.99,
+        "okunan": 189.99,
+        "esit": true
+      }
+    ],
+    "ek_kontroller": {
+      "iskonto": 258.27,
+      "belge_tipi": "alis",
+      "belge_turu": null,
+      "karsi_taraf_vkn": "5554443332",
+      "iade_bilgileri": {
+        "iade_nedeni": null,
+        "kaynak_fatura_no": null
+      }
+    }
+  },
+  {
+    "dosya": "zor-C.jpg",
+    "kaynak": "sunucu_ocr_fiksturu",
+    "okunan_kalem": 3,
+    "esit": 25,
+    "toplam": 25,
+    "alanlar": [
+      {
+        "alan": "fatura_no",
+        "beklenen": "THR2026000000077",
+        "okunan": "THR2026000000077",
+        "esit": true
+      },
+      {
+        "alan": "vkn",
+        "beklenen": "1112223334",
+        "okunan": "1112223334",
+        "esit": true
+      },
+      {
+        "alan": "tarih",
+        "beklenen": "2026-11-03",
+        "okunan": "2026-11-03",
+        "esit": true
+      },
+      {
+        "alan": "odeme",
+        "beklenen": "pesin",
+        "okunan": "pesin",
+        "esit": true
+      },
+      {
+        "alan": "kdv_haric",
+        "beklenen": 460.1,
+        "okunan": 460.1,
+        "esit": true
+      },
+      {
+        "alan": "kdv",
+        "beklenen": 58.01,
+        "okunan": 58.01,
+        "esit": true
+      },
+      {
+        "alan": "toplam",
+        "beklenen": 518.11,
+        "okunan": 518.11,
+        "esit": true
+      },
+      {
+        "alan": "kalem[0].urun_adi",
+        "beklenen": "ORNEKCET 10 MG 20 TB",
+        "okunan": "ORNEKCET 10 MG 20 TB",
+        "esit": true
+      },
+      {
+        "alan": "kalem[0].miktar",
+        "beklenen": 3,
+        "okunan": 3,
+        "esit": true
+      },
+      {
+        "alan": "kalem[0].mf",
+        "beklenen": 0,
+        "okunan": 0,
+        "esit": true
+      },
+      {
+        "alan": "kalem[0].birim_fiyat",
+        "beklenen": 54.2,
+        "okunan": 54.2,
+        "esit": true
+      },
+      {
+        "alan": "kalem[0].kdv_orani",
+        "beklenen": 10,
+        "okunan": 10,
+        "esit": true
+      },
+      {
+        "alan": "kalem[0].tutar",
+        "beklenen": 162.6,
+        "okunan": 162.6,
+        "esit": true
+      },
+      {
+        "alan": "kalem[1].urun_adi",
+        "beklenen": "DENEME MASKE 50 ADET",
+        "okunan": "DENEME MASKE 50 ADET",
+        "esit": true
+      },
+      {
+        "alan": "kalem[1].miktar",
+        "beklenen": 1,
+        "okunan": 1,
+        "esit": true
+      },
+      {
+        "alan": "kalem[1].mf",
+        "beklenen": 0,
+        "okunan": 0,
+        "esit": true
+      },
+      {
+        "alan": "kalem[1].birim_fiyat",
+        "beklenen": 120,
+        "okunan": 120,
+        "esit": true
+      },
+      {
+        "alan": "kalem[1].kdv_orani",
+        "beklenen": 20,
+        "okunan": 20,
+        "esit": true
+      },
+      {
+        "alan": "kalem[1].tutar",
+        "beklenen": 120,
+        "okunan": 120,
+        "esit": true
+      },
+      {
+        "alan": "kalem[2].urun_adi",
+        "beklenen": "TESTOLIN SURUP 150 ML",
+        "okunan": "TESTOLIN SURUP 150 ML",
+        "esit": true
+      },
+      {
+        "alan": "kalem[2].miktar",
+        "beklenen": 2,
+        "okunan": 2,
+        "esit": true
+      },
+      {
+        "alan": "kalem[2].mf",
+        "beklenen": 0,
+        "okunan": 0,
+        "esit": true
+      },
+      {
+        "alan": "kalem[2].birim_fiyat",
+        "beklenen": 88.75,
+        "okunan": 88.75,
+        "esit": true
+      },
+      {
+        "alan": "kalem[2].kdv_orani",
+        "beklenen": 10,
+        "okunan": 10,
+        "esit": true
+      },
+      {
+        "alan": "kalem[2].tutar",
+        "beklenen": 177.5,
+        "okunan": 177.5,
+        "esit": true
+      }
+    ],
+    "ek_kontroller": {
+      "iskonto": null,
+      "belge_tipi": "alis",
+      "belge_turu": null,
+      "karsi_taraf_vkn": "1112223334",
+      "iade_bilgileri": {
+        "iade_nedeni": null,
+        "kaynak_fatura_no": null
+      }
+    }
+  },
+  {
+    "dosya": "zor-C-temiz.jpg",
+    "kaynak": "sunucu_ocr_fiksturu",
+    "okunan_kalem": 3,
+    "esit": 25,
+    "toplam": 25,
+    "alanlar": [
+      {
+        "alan": "fatura_no",
+        "beklenen": "THR2026000000077",
+        "okunan": "THR2026000000077",
+        "esit": true
+      },
+      {
+        "alan": "vkn",
+        "beklenen": "1112223334",
+        "okunan": "1112223334",
+        "esit": true
+      },
+      {
+        "alan": "tarih",
+        "beklenen": "2026-11-03",
+        "okunan": "2026-11-03",
+        "esit": true
+      },
+      {
+        "alan": "odeme",
+        "beklenen": "pesin",
+        "okunan": "pesin",
+        "esit": true
+      },
+      {
+        "alan": "kdv_haric",
+        "beklenen": 460.1,
+        "okunan": 460.1,
+        "esit": true
+      },
+      {
+        "alan": "kdv",
+        "beklenen": 58.01,
+        "okunan": 58.01,
+        "esit": true
+      },
+      {
+        "alan": "toplam",
+        "beklenen": 518.11,
+        "okunan": 518.11,
+        "esit": true
+      },
+      {
+        "alan": "kalem[0].urun_adi",
+        "beklenen": "ORNEKCET 10 MG 20 TB",
+        "okunan": "ORNEKCET 10 MG 20 TB",
+        "esit": true
+      },
+      {
+        "alan": "kalem[0].miktar",
+        "beklenen": 3,
+        "okunan": 3,
+        "esit": true
+      },
+      {
+        "alan": "kalem[0].mf",
+        "beklenen": 0,
+        "okunan": 0,
+        "esit": true
+      },
+      {
+        "alan": "kalem[0].birim_fiyat",
+        "beklenen": 54.2,
+        "okunan": 54.2,
+        "esit": true
+      },
+      {
+        "alan": "kalem[0].kdv_orani",
+        "beklenen": 10,
+        "okunan": 10,
+        "esit": true
+      },
+      {
+        "alan": "kalem[0].tutar",
+        "beklenen": 162.6,
+        "okunan": 162.6,
+        "esit": true
+      },
+      {
+        "alan": "kalem[1].urun_adi",
+        "beklenen": "DENEME MASKE 50 ADET",
+        "okunan": "DENEME MASKE 50 ADET",
+        "esit": true
+      },
+      {
+        "alan": "kalem[1].miktar",
+        "beklenen": 1,
+        "okunan": 1,
+        "esit": true
+      },
+      {
+        "alan": "kalem[1].mf",
+        "beklenen": 0,
+        "okunan": 0,
+        "esit": true
+      },
+      {
+        "alan": "kalem[1].birim_fiyat",
+        "beklenen": 120,
+        "okunan": 120,
+        "esit": true
+      },
+      {
+        "alan": "kalem[1].kdv_orani",
+        "beklenen": 20,
+        "okunan": 20,
+        "esit": true
+      },
+      {
+        "alan": "kalem[1].tutar",
+        "beklenen": 120,
+        "okunan": 120,
+        "esit": true
+      },
+      {
+        "alan": "kalem[2].urun_adi",
+        "beklenen": "TESTOLIN SURUP 150 ML",
+        "okunan": "TESTOLIN SURUP 150 ML",
+        "esit": true
+      },
+      {
+        "alan": "kalem[2].miktar",
+        "beklenen": 2,
+        "okunan": 2,
+        "esit": true
+      },
+      {
+        "alan": "kalem[2].mf",
+        "beklenen": 0,
+        "okunan": 0,
+        "esit": true
+      },
+      {
+        "alan": "kalem[2].birim_fiyat",
+        "beklenen": 88.75,
+        "okunan": 88.75,
+        "esit": true
+      },
+      {
+        "alan": "kalem[2].kdv_orani",
+        "beklenen": 10,
+        "okunan": 10,
+        "esit": true
+      },
+      {
+        "alan": "kalem[2].tutar",
+        "beklenen": 177.5,
+        "okunan": 177.5,
+        "esit": true
+      }
+    ],
+    "ek_kontroller": {
+      "iskonto": null,
+      "belge_tipi": "alis",
+      "belge_turu": null,
+      "karsi_taraf_vkn": "1112223334",
+      "iade_bilgileri": {
+        "iade_nedeni": null,
+        "kaynak_fatura_no": null
+      }
+    }
+  },
+  {
+    "dosya": "zor-D.jpg",
+    "kaynak": "sunucu_ocr_fiksturu",
+    "okunan_kalem": 1,
+    "esit": 12,
+    "toplam": 12,
+    "alanlar": [
+      {
+        "alan": "fatura_no",
+        "beklenen": "IAD2026000000009",
+        "okunan": "IAD2026000000009",
+        "esit": true
+      },
+      {
+        "alan": "tarih",
+        "beklenen": "2026-11-20",
+        "okunan": "2026-11-20",
+        "esit": true
+      },
+      {
+        "alan": "kdv_haric",
+        "beklenen": 153.72,
+        "okunan": 153.72,
+        "esit": true
+      },
+      {
+        "alan": "kdv",
+        "beklenen": 15.37,
+        "okunan": 15.37,
+        "esit": true
+      },
+      {
+        "alan": "toplam",
+        "beklenen": 169.09,
+        "okunan": 169.09,
+        "esit": true
+      },
+      {
+        "alan": "tur",
+        "beklenen": "iade",
+        "okunan": "iade",
+        "esit": true
+      },
+      {
+        "alan": "kalem[0].urun_adi",
+        "beklenen": "ORNEKSIN 500 MG 20 FILM TABLET",
+        "okunan": "ORNEKSIN 500 MG 20 FILM TABLET",
+        "esit": true
+      },
+      {
+        "alan": "kalem[0].miktar",
+        "beklenen": 2,
+        "okunan": 2,
+        "esit": true
+      },
+      {
+        "alan": "kalem[0].mf",
+        "beklenen": 0,
+        "okunan": 0,
+        "esit": true
+      },
+      {
+        "alan": "kalem[0].birim_fiyat",
+        "beklenen": 76.86,
+        "okunan": 76.86,
+        "esit": true
+      },
+      {
+        "alan": "kalem[0].kdv_orani",
+        "beklenen": 10,
+        "okunan": 10,
+        "esit": true
+      },
+      {
+        "alan": "kalem[0].tutar",
+        "beklenen": 153.72,
+        "okunan": 153.72,
+        "esit": true
+      }
+    ],
+    "ek_kontroller": {
+      "iskonto": null,
+      "belge_tipi": "iade",
+      "belge_turu": "iade",
+      "karsi_taraf_vkn": "1234567890",
+      "iade_bilgileri": {
+        "iade_nedeni": "Miadi yakin urun",
+        "kaynak_fatura_no": "ODE2026000012345"
+      }
+    }
+  },
+  {
+    "dosya": "zor-D-temiz.jpg",
+    "kaynak": "sunucu_ocr_fiksturu",
+    "okunan_kalem": 1,
+    "esit": 12,
+    "toplam": 12,
+    "alanlar": [
+      {
+        "alan": "fatura_no",
+        "beklenen": "IAD2026000000009",
+        "okunan": "IAD2026000000009",
+        "esit": true
+      },
+      {
+        "alan": "tarih",
+        "beklenen": "2026-11-20",
+        "okunan": "2026-11-20",
+        "esit": true
+      },
+      {
+        "alan": "kdv_haric",
+        "beklenen": 153.72,
+        "okunan": 153.72,
+        "esit": true
+      },
+      {
+        "alan": "kdv",
+        "beklenen": 15.37,
+        "okunan": 15.37,
+        "esit": true
+      },
+      {
+        "alan": "toplam",
+        "beklenen": 169.09,
+        "okunan": 169.09,
+        "esit": true
+      },
+      {
+        "alan": "tur",
+        "beklenen": "iade",
+        "okunan": "iade",
+        "esit": true
+      },
+      {
+        "alan": "kalem[0].urun_adi",
+        "beklenen": "ORNEKSIN 500 MG 20 FILM TABLET",
+        "okunan": "ORNEKSIN 500 MG 20 FILM TABLET",
+        "esit": true
+      },
+      {
+        "alan": "kalem[0].miktar",
+        "beklenen": 2,
+        "okunan": 2,
+        "esit": true
+      },
+      {
+        "alan": "kalem[0].mf",
+        "beklenen": 0,
+        "okunan": 0,
+        "esit": true
+      },
+      {
+        "alan": "kalem[0].birim_fiyat",
+        "beklenen": 76.86,
+        "okunan": 76.86,
+        "esit": true
+      },
+      {
+        "alan": "kalem[0].kdv_orani",
+        "beklenen": 10,
+        "okunan": 10,
+        "esit": true
+      },
+      {
+        "alan": "kalem[0].tutar",
+        "beklenen": 153.72,
+        "okunan": 153.72,
+        "esit": true
+      }
+    ],
+    "ek_kontroller": {
+      "iskonto": null,
+      "belge_tipi": "iade",
+      "belge_turu": "iade",
+      "karsi_taraf_vkn": "1234567890",
+      "iade_bilgileri": {
+        "iade_nedeni": "Miadi yakin urun",
+        "kaynak_fatura_no": "ODE2026000012345"
+      }
+    }
+  }
+]

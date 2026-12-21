@@ -35,14 +35,14 @@ test('termal bölünmüş: sentetik beklentinin tüm alanları ve öğrenme kıy
 
 test('termal başlık: GİB numarası etiketin önünde, arkasında veya uzak başlıkta bulunur', () => {
   const satirlar = metin.split(BASLIK);
-  const ust = satirlar[0].replace('ABC2026000123456\n', '');
+  const ust = satirlar[0].replace(/ABC2026000123456\r?\n/, '');
   for (const baslik of [`ABC2026000123456\n${ust}`, `${ust}ABC2026000123456\n`, `${ust}${'SENTETIK UST BILGI\n'.repeat(30)}ABC2026000123456\n`]) {
     assert.equal(metindenFaturaCoz(`${baslik}${BASLIK}${satirlar[1]}`).baslik.fatura_no, 'ABC2026000123456');
   }
 });
 
 test('termal başlık: GİB numarası yoksa etiketli iç numara korunur', () => {
-  assert.equal(metindenFaturaCoz(metin.replace('ABC2026000123456\n', '')).baslik.fatura_no, '7300112233');
+  assert.equal(metindenFaturaCoz(metin.replace(/ABC2026000123456\r?\n/, '')).baslik.fatura_no, '7300112233');
 });
 
 test('termal başlık: harf ve rakam karışık GİB öneki seçilir', () => {
