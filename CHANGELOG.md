@@ -5,6 +5,13 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.109]
+
+### Fatura
+
+- Termal faturalarda alt satıra taşan kalem tutarı, miktar, fiyat ve iskonto hesabıyla doğrulanarak okunur; KDV oranı tutar sanılmaz.
+- İskonto hücresi boş olan termal kalemlerin miktarı, fiyatı ve KDV oranı birlikte okunur.
+
 ## [1.14.108]
 
 ### Fatura
