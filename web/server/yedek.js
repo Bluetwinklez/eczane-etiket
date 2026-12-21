@@ -117,6 +117,8 @@ const TABLO_SIRASI = [
   'fatura_tedarikci_sablonlari',
   'fatura_ogrenme_depolari',
   'fatura_ogrenme_kurallari',
+  'fatura_ogrenme_yedegi',
+  'fatura_yz_kullanimi',
   'tedarik_kampanyalari',
   'tedarik_kampanya_urunleri',
   'urun_rehberi',

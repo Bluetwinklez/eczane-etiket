@@ -13,6 +13,7 @@ fs.mkdirSync(process.env.ECZANEM_YEDEK_DIZINI, { recursive: true });
 const { sunucuBaslat, girisliIstemci } = require('./helpers');
 const { db } = require('../server/db');
 const FB = require('../server/faturaBelge');
+const OG = require('../server/faturaOgrenme');
 
 async function hazirla() {
   const s = await sunucuBaslat();
@@ -22,6 +23,17 @@ async function hazirla() {
   return { s, admin, yedek, sayi };
 }
 const kopya = (v) => JSON.parse(JSON.stringify(v));
+
+function ogrenmeVeKullanimEkle(subeId, faturaId) {
+  const vkn = '1234567890';
+  db.prepare("INSERT INTO fatura_ogrenme_depolari (sube_id, vkn, durum) VALUES (?, ?, 'ogreniyor')").run(subeId, vkn);
+  assert.equal(OG.sifirla(subeId, vkn), true);
+  const ekle = db.prepare(`INSERT INTO fatura_yz_kullanimi
+    (fatura_id, sube_id, saglayici, model, giris, cikis, onbellek_okuma, onbellek_yazma, basarili)
+    VALUES (?, ?, 'anthropic', ?, ?, ?, ?, ?, ?)`);
+  ekle.run(faturaId, subeId, 'sentetik-model', 12, 5, 3, 2, 1);
+  ekle.run(null, subeId, null, 7, null, null, null, 0);
+}
 
 test('geri yukleme: bos veya cekirdek tablosu eksik yedek reddedilir, veri aynen kalir', async () => {
   const { s, admin, yedek, sayi } = await hazirla();
@@ -180,6 +192,33 @@ test('geri yukleme: fatura, kalem, ozgun belge dosyasi, mal kabul ve cari baglan
   }
 });
 
+test('geri yukleme: öğrenme sıfırlama yedeği ve belge silinse de yapay zekâ kullanımı eksiksiz döner', async () => {
+  const { s, admin } = await hazirla();
+  try {
+    const subeId = db.prepare("SELECT sube_id FROM kullanicilar WHERE kullanici_adi = 'admin'").get().sube_id;
+    const faturaId = Number(db.prepare("INSERT INTO faturalar (sube_id, kaynak, fatura_no) VALUES (?, 'elle', 'YZ-YDK-001')").run(subeId).lastInsertRowid);
+    ogrenmeVeKullanimEkle(subeId, faturaId);
+    const yedek = (await admin.get('/api/yedekleme/export')).data;
+    assert.equal(yedek.tablolar.fatura_ogrenme_yedegi.length, 1);
+    assert.equal(yedek.tablolar.fatura_yz_kullanimi.length, 2);
+
+    assert.equal(OG.geriAl(subeId), true);
+    db.exec('DELETE FROM fatura_yz_kullanimi');
+    const geri = await admin.post('/api/yedekleme/import', yedek);
+    assert.equal(geri.status, 200, JSON.stringify(geri.data));
+    assert.deepEqual(geri.data.eksik_tablolar, []);
+    for (const tablo of ['fatura_ogrenme_yedegi', 'fatura_yz_kullanimi']) {
+      assert.deepEqual(kopya(db.prepare(`SELECT * FROM ${tablo} ORDER BY rowid`).all()), yedek.tablolar[tablo]);
+    }
+    assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), []);
+    assert.equal(OG.geriAl(subeId), true);
+    assert.equal(OG.depoGetir(subeId, '1234567890').durum, 'ogreniyor');
+    assert.equal(OG.geriAl(subeId), false);
+  } finally {
+    await s.kapat();
+  }
+});
+
 test('geri yukleme: eski surum (yeni fatura tablolari eksik) yedekte eski fatura ve cari baglantilari korunur', async () => {
   const { s, admin } = await hazirla();
   try {
@@ -202,11 +241,17 @@ test('geri yukleme: eski surum (yeni fatura tablolari eksik) yedekte eski fatura
       'fatura_alan_kaynaklari',
       'fatura_eslesme_gecmisi',
       'fatura_tedarikci_sablonlari',
+      'fatura_ogrenme_yedegi',
+      'fatura_yz_kullanimi',
       'fatura_bildirimleri',
       'fatura_bildirim_okunmalari'
     ];
     for (const t of yeniTablolar) delete eskiYedek.tablolar[t];
     delete eskiYedek.fatura_ozgun_dosyalari;
+
+    // Eski yedekte bulunmayan yeni tablolar, mevcut kurulumdaki kayıtları taşımamalı.
+    db.prepare("DELETE FROM fatura_ogrenme_depolari WHERE sube_id = ? AND vkn = '1234567890'").run(subeId);
+    ogrenmeVeKullanimEkle(subeId, faturaId);
 
     const r = await admin.post('/api/yedekleme/import', eskiYedek);
     assert.equal(r.status, 200, JSON.stringify(r.data));
@@ -217,6 +262,9 @@ test('geri yukleme: eski surum (yeni fatura tablolari eksik) yedekte eski fatura
     assert.deepEqual({ ...f }, { fatura_no: 'ESKI-YDK-30', toplam: 450, tedarikci_hareket_id: cariId });
     const c = db.prepare('SELECT fatura_id, tutar, belge_no FROM tedarikci_hareketleri WHERE id = ?').get(cariId);
     assert.deepEqual({ ...c }, { fatura_id: faturaId, tutar: 450, belge_no: 'ESKI-YDK-30' });
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM fatura_ogrenme_yedegi').get().n, 0);
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM fatura_yz_kullanimi').get().n, 0);
+    assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), []);
   } finally {
     await s.kapat();
   }

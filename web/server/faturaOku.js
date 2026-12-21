@@ -190,55 +190,61 @@ async function yapayZekaIleOku({ gorseller, qr = null, client }) {
   const istemci = client === undefined ? require('./yzIstemci').varsayilanIstemci() : client;
   const ek = qr ? `\nFaturanın QR kodundan okunan kesin veri (bununla tutarlı ol): ${JSON.stringify(qr)}` : '';
   let ham;
-  if (saglayici === 'openai') {
-    const yanit = await istemci.chat.completions.create({
-      model: model || process.env.ECZAM_OPENAI_MODEL || 'gpt-5.5',
-      max_completion_tokens: 16000,
-      response_format: { type: 'json_schema', json_schema: { name: 'fatura', schema: SEMA, strict: true } },
-      messages: [
-        { role: 'system', content: TALIMAT },
-        {
-          role: 'user',
-          content: [
-            ...gorseller.map((g) => ({ type: 'image_url', image_url: { url: `data:${g.tur};base64,${g.veri.toString('base64')}`, detail: 'high' } })),
-            { type: 'text', text: `Bu faturayı oku.${ek}` }
-          ]
-        }
-      ]
-    });
-    const mesaj = yanit.choices && yanit.choices[0] && yanit.choices[0].message;
-    if (!mesaj || mesaj.refusal) throw Object.assign(new Error('Yapay zeka bu faturayı okumayı reddetti.'), { kullanici: true });
-    if (yanit.choices[0].finish_reason === 'length') throw Object.assign(new Error('Fatura çok uzun; sayfaları ayrı ayrı yükleyin.'), { kullanici: true });
-    ham = mesaj.content;
-  } else {
-    const yanit = await istemci.beta.messages.create({
-      model: require('./asistan').MODEL(),
-      max_tokens: 16000,
-      betas: ['server-side-fallback-2026-07-01'],
-      fallbacks: 'default',
-      output_config: { effort: 'medium', format: { type: 'json_schema', schema: SEMA } },
-      system: TALIMAT,
-      messages: [
-        {
-          role: 'user',
-          content: [
-            ...gorseller.map((g) => ({ type: 'image', source: { type: 'base64', media_type: g.tur, data: g.veri.toString('base64') } })),
-            { type: 'text', text: `Bu faturayı oku.${ek}` }
-          ]
-        }
-      ]
-    });
-    if (yanit.stop_reason === 'refusal') throw Object.assign(new Error('Yapay zeka bu faturayı okumayı reddetti.'), { kullanici: true });
-    if (yanit.stop_reason === 'max_tokens') throw Object.assign(new Error('Fatura çok uzun; sayfaları ayrı ayrı yükleyin.'), { kullanici: true });
-    ham = yanit.content.filter((b) => b.type === 'text').map((b) => b.text).join('');
-  }
-  let v;
+  let yanit;
   try {
-    v = JSON.parse(ham);
-  } catch {
-    throw Object.assign(new Error('Yapay zeka yanıtı okunamadı; yeniden okumayı deneyin.'), { kullanici: true });
+    if (saglayici === 'openai') {
+      yanit = await istemci.chat.completions.create({
+        model: model || process.env.ECZAM_OPENAI_MODEL || 'gpt-5.5',
+        max_completion_tokens: 16000,
+        response_format: { type: 'json_schema', json_schema: { name: 'fatura', schema: SEMA, strict: true } },
+        messages: [
+          { role: 'system', content: TALIMAT },
+          {
+            role: 'user',
+            content: [
+              ...gorseller.map((g) => ({ type: 'image_url', image_url: { url: `data:${g.tur};base64,${g.veri.toString('base64')}`, detail: 'high' } })),
+              { type: 'text', text: `Bu faturayı oku.${ek}` }
+            ]
+          }
+        ]
+      });
+      const mesaj = yanit.choices && yanit.choices[0] && yanit.choices[0].message;
+      if (!mesaj || mesaj.refusal) throw Object.assign(new Error('Yapay zeka bu faturayı okumayı reddetti.'), { kullanici: true });
+      if (yanit.choices[0].finish_reason === 'length') throw Object.assign(new Error('Fatura çok uzun; sayfaları ayrı ayrı yükleyin.'), { kullanici: true });
+      ham = mesaj.content;
+    } else {
+      yanit = await istemci.beta.messages.create({
+        model: require('./asistan').MODEL(),
+        max_tokens: 16000,
+        betas: ['server-side-fallback-2026-07-01'],
+        fallbacks: 'default',
+        output_config: { effort: 'medium', format: { type: 'json_schema', schema: SEMA } },
+        system: TALIMAT,
+        messages: [
+          {
+            role: 'user',
+            content: [
+              ...gorseller.map((g) => ({ type: 'image', source: { type: 'base64', media_type: g.tur, data: g.veri.toString('base64') } })),
+              { type: 'text', text: `Bu faturayı oku.${ek}` }
+            ]
+          }
+        ]
+      });
+      if (yanit.stop_reason === 'refusal') throw Object.assign(new Error('Yapay zeka bu faturayı okumayı reddetti.'), { kullanici: true });
+      if (yanit.stop_reason === 'max_tokens') throw Object.assign(new Error('Fatura çok uzun; sayfaları ayrı ayrı yükleyin.'), { kullanici: true });
+      ham = yanit.content.filter((b) => b.type === 'text').map((b) => b.text).join('');
+    }
+    let v;
+    try {
+      v = JSON.parse(ham);
+    } catch {
+      throw Object.assign(new Error('Yapay zeka yanıtı okunamadı; yeniden okumayı deneyin.'), { kullanici: true });
+    }
+    return { veri: normalize(v, qr), ham: qr ? normalize(v).baslik : null, okuyan: saglayici || 'anthropic', kullanim: require('./faturaYzKullanimi').saglayiciKullanimi(yanit, saglayici || 'anthropic') };
+  } catch (err) {
+    err.yzKullanimi = require('./faturaYzKullanimi').saglayiciKullanimi(yanit || err.error, saglayici || 'anthropic');
+    throw err;
   }
-  return { veri: normalize(v, qr), ham: qr ? normalize(v).baslik : null, okuyan: saglayici || 'anthropic' };
 }
 
 function belgeTipiNormalize(x) {

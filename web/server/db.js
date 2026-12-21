@@ -20,7 +20,7 @@ const db = new Proxy(baseDb, { get(target, key) {
 
 // Sema surumu: tablo, sutun, dizin, gorunum, tetikleyici veya baslangic verisi degistiginde artirilir.
 // Mevcut veritabani ayni surumdeyse her acilista yuzlerce DDL ve tablo taramasi tekrarlanmaz.
-const SEMA_SURUMU = 21;
+const SEMA_SURUMU = 22;
 // WAL dosyası denetim noktasından sonra en çok 16 MiB'a kısaltılır (yalnız dosya veritabanında).
 if (dbPath !== ':memory:') baseDb.exec('PRAGMA journal_size_limit = 16777216');
 
@@ -2684,6 +2684,24 @@ db.exec(`
       guncelleme TEXT NOT NULL DEFAULT (datetime('now')),
       UNIQUE (sube_id, vkn, tur, anahtar)
     );
+  `);
+  sutunEkleGerekirse('fatura_ogrenme_depolari', 'ogrenilme_tarihi', 'TEXT');
+  sutunEkleGerekirse('fatura_ogrenme_kurallari', 'kapali', 'INTEGER NOT NULL DEFAULT 0');
+  sutunEkleGerekirse('fatura_ogrenme_kurallari', 'faturalar', "TEXT NOT NULL DEFAULT '[]'");
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS fatura_ogrenme_yedegi (
+      sube_id INTEGER PRIMARY KEY REFERENCES subeler(id), vkn TEXT NOT NULL, durum TEXT NOT NULL,
+      olusturma TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE TABLE IF NOT EXISTS fatura_yz_kullanimi (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      fatura_id INTEGER REFERENCES faturalar(id) ON DELETE SET NULL,
+      sube_id INTEGER NOT NULL REFERENCES subeler(id),
+      model TEXT, saglayici TEXT NOT NULL, giris INTEGER, cikis INTEGER,
+      onbellek_okuma INTEGER, onbellek_yazma INTEGER,
+      basarili INTEGER NOT NULL, olusturma TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE INDEX IF NOT EXISTS idx_fatura_yz_kullanimi_sube ON fatura_yz_kullanimi (sube_id, olusturma, fatura_id);
   `);
 } // semaKur() sonu
 

@@ -20,6 +20,7 @@ const { metindenFaturaCoz, alanKaynaklari } = require('../faturaMetinCoz');
 const { asistanEtkinMi } = require('../asistan');
 const { kaliciIzinAcikMi, kaliciIzinOku, kaliciIzinYaz } = require('../faturaYzIzni');
 const OG = require('../faturaOgrenme');
+const YK = require('../faturaYzKullanimi');
 const { gorselleriMaskele, qrMaskele, MaskeHatasi, NEDEN_METNI } = require('../faturaKisiselMaske');
 const { turBul } = require('../urunGorsel');
 const { xlsxYaz } = require('../xlsxYaz');
@@ -674,7 +675,8 @@ async function okut(app, id, { otomatikStok = false, onayId = null, kullaniciId 
     }
     maskeKaydiYaz({ fatura: f, kullaniciId: isleyen, izin, gonderildi: true, turler: maske.turler, sayfaSayisi });
     const okuyucu = app?.locals.faturaOkuyucu || ((g) => yapayZekaIleOku({ ...g, client: app?.locals.faturaYzIstemcisi }));
-    const { veri, okuyan, ham } = await okuyucu({ gorseller: maske.gorseller, qr: maske.qr });
+    const { veri, okuyan, ham, kullanim } = await okuyucu({ gorseller: maske.gorseller, qr: maske.qr });
+    YK.kaydet(id, f.sube_id, kullanim, true);
     // Karekodun maskelenen kimlik alanı dahil kesin değerleri yerelde yeniden uygulanır
     qrUygula(veri.baslik, qr);
     // Yapay zekâ fatura no / tarih / VKN'yi boş bıraktıysa yerel okumadaki değer tamamlanır (dolu cevap ezilmez)
@@ -720,7 +722,7 @@ async function okut(app, id, { otomatikStok = false, onayId = null, kullaniciId 
       }
       // Öğrenen okuma: yerel sonuçla alan alan karşılaştırma ve depo kuralları (ödeme şekli dahil) tespitten önce yazılır
       try {
-        const karsilastirma = OG.yzIleKarsilastir(f.sube_id, yerel, veri, guncel.tedarikci_vkn);
+        const karsilastirma = OG.yzIleKarsilastir(f.sube_id, yerel, veri, guncel.tedarikci_vkn, id);
         const farklar = karsilastirma?.farklar;
         if (farklar?.length) console.log('Fatura ogrenme farki', id, farklar.join(','));
       } catch (err) {
@@ -747,6 +749,7 @@ async function okut(app, id, { otomatikStok = false, onayId = null, kullaniciId 
     }
     await require('../push').pushGonder('fatura', { sube: f.sube_id, kullanici: f.kullanici_id }).catch(() => {});
   } catch (err) {
+    YK.kaydet(id, f.sube_id, err.yzKullanimi, false);
     const hataKodu = okumaHataKodu(err);
     console.error('Fatura okuma hatasi', id, err.status || '', hataKodu);
     try {
@@ -1450,7 +1453,7 @@ router.put('/yz-izni', faturaYetki('yonetim'), requireRole('admin'), (req, res) 
 // Okuma: fatura görebilen herkes; ayar değişikliği ve sıfırlama yalnız yönetici.
 router.get('/ogrenme', faturaYetki('goruntule'), (req, res) => {
   res.set('Cache-Control', 'no-store');
-  res.json({ kip: OG.kipOku(req.user.sube_id), kipler: OG.KIPLER, esik: OG.ESIK, gereken: OG.OGRENME_SAYISI, depolar: OG.depoListesi(req.user.sube_id) });
+  res.json({ kip: OG.kipOku(req.user.sube_id), kipler: OG.KIPLER, esik: OG.ESIK, gereken: OG.OGRENME_SAYISI, depolar: OG.depoListesi(req.user.sube_id), yedek: OG.yedekBilgisi(req.user.sube_id) });
 });
 router.put('/ogrenme', faturaYetki('yonetim'), requireRole('admin'), (req, res) => {
   const b = req.body;
@@ -1465,6 +1468,37 @@ router.delete('/ogrenme/:vkn', faturaYetki('yonetim'), requireRole('admin'), (re
   if (!/^\d{10,11}$/.test(req.params.vkn)) return res.status(400).json({ error: 'Geçersiz VKN' });
   if (!OG.sifirla(req.user.sube_id, req.params.vkn)) return res.status(404).json({ error: 'Bu depo için öğrenme kaydı yok' });
   res.status(204).end();
+});
+
+// Tüm yollar mevcut oturum, rol ve etkin şube sınırlarını kullanır.
+router.get('/ogrenme/:vkn', faturaYetki('goruntule'), (req, res) => {
+  if (!/^\d{10,11}$/.test(req.params.vkn)) return res.status(400).json({ error: 'Geçersiz VKN' });
+  res.set('Cache-Control', 'no-store');
+  res.json({ kurallar: OG.gecmis(req.user.sube_id, req.params.vkn) });
+});
+router.post('/ogrenme-geri-al', faturaYetki('yonetim'), requireRole('admin'), (req, res) => {
+  if (!OG.geriAl(req.user.sube_id)) return res.status(404).json({ error: 'Geri alınacak sıfırlama yok' });
+  res.status(204).end();
+});
+router.delete('/ogrenme/:vkn/kural/:kural', faturaYetki('yonetim'), requireRole('admin'), (req, res) => {
+  if (!/^\d{10,11}$/.test(req.params.vkn) || !/^[1-9]\d*$/.test(req.params.kural)) return res.status(400).json({ error: 'Geçersiz kural' });
+  if (!OG.kuralKapat(req.user.sube_id, req.params.vkn, Number(req.params.kural))) return res.status(404).json({ error: 'Etkin kural bulunamadı' });
+  res.status(204).end();
+});
+router.get('/yz-kullanim', faturaYetki('goruntule'), (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.json(YK.aylik(req.user.sube_id));
+});
+router.put('/yz-kullanim/fiyat', faturaYetki('yonetim'), requireRole('admin'), (req, res) => {
+  try { YK.fiyatYaz(req.user.sube_id, req.body); }
+  catch (err) { if (err.status === 400) return res.status(400).json({ error: err.message }); throw err; }
+  res.status(204).end();
+});
+router.get('/:id/yz-kullanim', faturaYetki('goruntule'), (req, res) => {
+  const f = faturaGetir(req.params.id, req.user.sube_id);
+  if (!f) return res.status(404).json({ error: 'Fatura bulunamadı' });
+  res.set('Cache-Control', 'no-store');
+  res.json(YK.belge(f.id, f.sube_id));
 });
 
 // Ozet kartlari (suzgece gore) ve suzgec secenekleri. Liste 500 satirla sinirli; toplamlar sinirsiz hesaplanir.
@@ -2019,6 +2053,7 @@ router.get('/:id', faturaYetki('goruntule'), (req, res) => {
     belge_ozetleri: ozetleriOku(f),
     ozgun_belgeler: FB.ozgunListesi(f.id, f.sube_id),
     alan_kaynaklari: guncelKaynaklar(f),
+    yz_kullanimi: YK.belge(f.id, f.sube_id),
     cari: cariDurumu(f),
     uyarilar: f.uyarilar ? JSON.parse(f.uyarilar) : [],
     kdv_dilimleri: kdvDilimleriCoz(f.kdv_dilimleri) || [],
@@ -2673,7 +2708,7 @@ function faturaGuncelle(req, res, onizle) {
       satirlar: elleDuzeltmeKaynaklari({ onceki: oncekiGoruntu, sonraki: sonrakiGoruntu, gerekce: ger.gerekce })
     });
     // Öğrenen okuma: elle düzeltme en güçlü öğrenme kaydıdır (ürün adı kuralları; kritik alan değiştiyse depo yeniden öğrenir)
-    OG.kullaniciDuzeltmesi(taze.sube_id, oncekiGoruntu, sonrakiGoruntu);
+    OG.kullaniciDuzeltmesi(taze.sube_id, oncekiGoruntu, sonrakiGoruntu, taze.id);
     yeniRevizyon = art.revizyon;
     if (onayla && b.otomatik_stok === true) stok = otomatikStogaAl(taze.id, taze.sube_id, req.user.id, true);
     if (kendiIslemi) db.exec('COMMIT');
