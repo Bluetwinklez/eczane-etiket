@@ -68,6 +68,8 @@ router.post('/taslak/:donem', sar((req, res) => res.status(201).json(R.taslakOlu
 
 // ---- Medula'dan aktar: ön izleme yazmaz, aktarma yalnız ön izlemede görülen satırları yazar ----
 router.post('/oku', sar(async (req, res) => res.json(await require('../sgkAktarim').onizle(req))));
+router.post('/rapor', sar(async (req, res) => res.json(await require('../sgkAktarim').rapor(req))));
+router.delete('/esleme/:imza', sar((req, res) => res.json(require('../sgkAktarim').eslemeSil(req.sgkSube, req.params.imza))));
 router.post('/aktar', sar(async (req, res) => res.status(201).json(await require('../sgkAktarim').aktar(req))));
 
 // ---- Faturalar ----

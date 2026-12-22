@@ -285,6 +285,8 @@ function geriYukle(tablolar, ayarlar) {
       const ornek = [...new Set(kirik.map((r) => `${r.table} → ${r.parent}`))].slice(0, 3).join(', ');
       throw new YedekHatasi(`Yedekte ${kirik.length} kırık kayıt bağlantısı var (${ornek}). Mevcut veri değiştirilmedi.`);
     }
+    // Medula'nin gun gun alinma kaydi ve bekleyen kopru sayfalari eski veriye aittir: kalirsa yedekten sonraki gunler alinmis sanilir
+    db.prepare("DELETE FROM ayarlar WHERE anahtar GLOB 'kamu:medula-[dghist]*:*' OR anahtar GLOB 'medula_kopru:*'").run();
     // Eski yedeklerde ayar bolumu yoktur; o zaman mevcut ayarlara dokunulmaz
     if (ayarlar && typeof ayarlar === 'object' && !Array.isArray(ayarlar)) {
       for (const anahtar of yedekAyarAnahtarlari()) {

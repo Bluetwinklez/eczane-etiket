@@ -1,4 +1,4 @@
-const { yerelGun } = require('../zaman');
+const { yerelGun, gecerliGun, saatFarki } = require('../zaman');
 // SGK Medula Eczane Stok Bilgileri servisi (eczaneStokIslemleriWS / gunlukStokBilgisiSorgulama).
 // Eczanenin Medula'ya girdigi gunluk receteleri (ilac barkodu, adet, tutar, karekod) getirir;
 // Eczam bunlari recete satisi olarak kaydeder ve stoktan duser. Resmi, yayinlanmis servistir:
@@ -8,6 +8,9 @@ const { partiCikis } = require('../partiler');
 const { gtinAnahtar, hareketYaz } = require('../its');
 const { iptalsizSatis } = require('../satisIptali');
 const X = require('./xml');
+const T = require('./medulaTakip');
+const { anlat, hataTuru } = require('./medulaHata');
+const { yapiOzeti } = require('./medulaYapi');
 
 const NS = 'http://servisler.ws.eczane.gss.sgk.gov.tr';
 const ADRESLER = {
@@ -40,7 +43,10 @@ function ayarKaydet(subeId, girdi) {
   }
   if (girdi.otomatik !== undefined) a.otomatik = Boolean(girdi.otomatik);
   if (['test', 'canli'].includes(a.mod) && !a.eczane_kodu) throw new X.KamuHatasi('Bu bağlantı için Medula eczane kodu gerekli');
+  const once = ayarlar(subeId);
   ayarYaz(anahtar(subeId), JSON.stringify(a));
+  if (once.mod !== a.mod || once.eczane_kodu !== a.eczane_kodu) T.sifirla(subeId);
+  if (a.mod === 'canli') T.baslangicKur(subeId);
   return a;
 }
 
@@ -59,7 +65,18 @@ function durum(subeId) {
   } catch {
     sonHata = null;
   }
+  const takip = T.takipOku(subeId);
+  const hazir = a.mod !== 'kapali' && a.mod !== 'deneme' && Boolean(kimlik(subeId)) && Boolean(a.eczane_kodu);
+  const eksik = [a.mod === 'kapali' && 'Bağlantı türü seçilmedi', !a.eczane_kodu && 'Medula eczane kodu', !kimlik(subeId) && 'Web servis kullanıcı adı ve şifresi (.env dosyası)'].filter(Boolean);
+  const is = T.isOku(subeId);
   return {
+    takip: {
+      eksik_ayar: a.mod === 'deneme' ? [] : eksik, son_basarili: takip.son_basarili || null, son_sinama: takip.son_sinama || null,
+      hata: takip.hata ? { ...takip.hata, ...anlat(takip.hata.tur) } : null,
+      durduruldu: takip.durduruldu || null, sonraki_deneme: a.otomatik && a.mod === 'canli' && hazir ? T.sonrakiDeneme(subeId) : null,
+      eksik_gunler: a.mod === 'canli' ? T.eksikGunler(subeId) : [], hatali_receteler: T.hataliReceteler(subeId).slice(0, 100),
+      calisiyor: T.kilitli(subeId), is: is && { ...is, kullanici_id: undefined, yarim: is.durum === 'suruyor' && T.kilitli(subeId) !== 'eksik', ...(is.hata_turu && { hata: anlat(is.hata_turu) }) }
+    },
     ...a, kimlik_var: Boolean(kimlik(subeId)), hazir: a.mod === 'deneme' || (a.mod !== 'kapali' && Boolean(kimlik(subeId)) && Boolean(a.eczane_kodu)),
     kayit_yapar: a.mod === 'canli', son_hata: sonHata
   };
@@ -81,6 +98,8 @@ const sayi = (v) => {
   const n = Number(/^\d+,\d+$/.test(metin) ? metin.replace(',', '.') : metin);
   return Number.isFinite(n) && n >= 0 && n < 1e9 ? n : 0;
 };
+// Dolu ama sayı olmayan tutar: reçete tahminle yazılmaz, listelenir
+const tutarBozuk = (v) => v != null && String(v).trim() !== '' && !/^\d+(?:[.,]\d+)?$/.test(String(v).trim());
 // Kutu adedi: 1-10000 arasi tam sayi; okunamazsa 1
 const adetOku = (v) => {
   const n = Number(v);
@@ -96,19 +115,26 @@ function varsaTutar(xml, alan) {
 
 function yanitiCoz(xml) {
   const donus = X.bloklar(xml, 'gunlukStokBilgisiSorgulamaReturn')[0];
+  // Bağlantı ortada kesildiyse gelen kısım tam gün sayılmaz
+  if (donus === undefined && /<(?:[\w.-]+:)?gunlukStokBilgisiSorgulamaReturn[\s>]/.test(String(xml))) {
+    throw Object.assign(new X.KamuHatasi('Medula yanıtı yarım geldi; reçeteler alınmadı', null, 'baglanti'), { bicim: 'yarim' });
+  }
   const kok = donus ?? xml;
   const sonucKodu = X.deger(kok, 'sonucKodu');
   // Beklenen yanit degilse (bos govde, bakim sayfasi, baska bir servis) "recete yok" sayilmaz: hata verilir
-  if (donus === undefined && sonucKodu === null && !/<(?:[\w.-]+:)?recete(?:Listesi|IlacListesi|SilinenListesi)[\s>]/.test(String(xml))) {
-    throw new X.KamuHatasi('Medula yanıtı tanınmadı; reçeteler alınmadı. Servis bakımda olabilir, daha sonra tekrar denenecek', null, 'baglanti');
+  if (sonucKodu === null && !/<(?:[\w.-]+:)?recete(?:Listesi|IlacListesi|SilinenListesi)[\s>]/.test(String(xml))) {
+    throw Object.assign(new X.KamuHatasi('Medula yanıtı tanınmadı; reçeteler alınmadı. Servis bakımda olabilir, daha sonra tekrar denenecek', null, 'baglanti'),
+      { bicim: /<html[\s>]|<!doctype html/i.test(String(xml).slice(0, 2000)) ? 'bakim' : 'yanit' });
   }
   if (sonucKodu && sonucKodu !== '0' && sonucKodu !== '0000') {
-    throw new X.KamuHatasi('Medula: ' + (X.deger(kok, 'sonucMesaji') || 'sorgu hatalı (' + sonucKodu + ')'), sonucKodu);
+    const mesaj = X.deger(kok, 'sonucMesaji') || 'sorgu hatalı (' + sonucKodu + ')';
+    throw Object.assign(new X.KamuHatasi('Medula: ' + mesaj, sonucKodu), { servis_mesaji: mesaj });
   }
   const receteler = new Map();
+  let numarasiz = 0; // Reçete numarası okunamayan satır: yazılamaz, gün de tamamlanmış sayılmaz
   for (const b of X.bloklar(kok, 'receteListesi')) {
     const no = X.deger(b, 'receteNo');
-    if (!no) continue;
+    if (!no) { numarasiz++; continue; }
     receteler.set(no, {
       recete_no: no,
       recete_tarihi: isoTarih(X.deger(b, 'receteTarihi')),
@@ -123,16 +149,20 @@ function yanitiCoz(xml) {
       majistral: 0,
       muayene_ucreti: varsaTutar(b, 'muayeneKatilimPayiTutari') ?? varsaTutar(b, 'muayeneUcreti'),
       kamu_fiyat_farki: varsaTutar(b, 'ilacFiyatFarkiTutari'),
-      karekodlar: []
+      karekodlar: [],
+      sorunlar: tutarBozuk(X.deger(b, 'toplamTutar')) ? ['toplam tutar okunamadı'] : []
     });
   }
   const recete = (no) => {
-    if (!receteler.has(no)) receteler.set(no, { recete_no: no, recete_turu: 'beyaz', toplam: 0, odenecek: 0, katilim_payi: 0, eczane_indirimi: 0, ilaclar: [], majistral: 0, karekodlar: [] });
+    if (!receteler.has(no)) receteler.set(no, { recete_no: no, recete_turu: 'beyaz', toplam: 0, odenecek: 0, katilim_payi: 0, eczane_indirimi: 0, ilaclar: [], majistral: 0, karekodlar: [], sorunlar: ['reçete başlığı gelmedi'] });
     return receteler.get(no);
   };
   for (const b of X.bloklar(kok, 'receteIlacListesi')) {
     const no = X.deger(b, 'receteNo');
-    if (!no) continue;
+    if (!no) { numarasiz++; continue; }
+    const adet = Number(X.deger(b, 'adet'));
+    if (!Number.isFinite(adet) || adet < 1 || adet > 10000) recete(no).sorunlar.push('ilaç adedi okunamadı');
+    if (tutarBozuk(X.deger(b, 'toplamTutar'))) recete(no).sorunlar.push('ilaç tutarı okunamadı');
     recete(no).ilaclar.push({
       barkod: X.deger(b, 'barkod'),
       ad: X.deger(b, 'ilacAdi') || '',
@@ -152,7 +182,7 @@ function yanitiCoz(xml) {
     recete(no).karekodlar.push({ gtin: X.deger(b, 'gtin'), seri_no: X.deger(b, 'sn'), parti_no: X.deger(b, 'bn'), skt: isoTarih(X.deger(b, 'xd')) || X.deger(b, 'xd') });
   }
   const silinen = X.bloklar(kok, 'receteSilinenListesi').map((b) => X.deger(b, 'receteNo')).filter(Boolean);
-  return { receteler: [...receteler.values()], silinen, uyari: X.deger(kok, 'uyariMesaji') };
+  return { receteler: [...receteler.values()], silinen, numarasiz, uyari: X.deger(kok, 'uyariMesaji') };
 }
 
 // Deneme modu: Medula'ya baglanmadan ornek bir gun (egitim/deneme icin)
@@ -168,7 +198,7 @@ function denemeVerisi(tarih) {
     </gunlukStokBilgisiSorgulamaReturn></ns2:gunlukStokBilgisiSorgulamaResponse></S:Body></S:Envelope>`;
 }
 
-async function gunlukReceteler(subeId, tarih) {
+async function gunlukReceteler(subeId, tarih, { bilgi = {}, tekrar = 2, sure } = {}) {
   const a = ayarlar(subeId);
   if (a.mod === 'kapali') throw new X.KamuHatasi('Medula bağlantısı kapalı');
   const baglanti = { mod: a.mod, eczane_kodu: a.eczane_kodu };
@@ -178,8 +208,13 @@ async function gunlukReceteler(subeId, tarih) {
   if (!a.eczane_kodu) throw new X.KamuHatasi('Medula eczane kodu girilmemiş', null, 'ayar');
   const govde = `<ser:gunlukStokBilgisiSorgulama><arg0><receteSonIslemTarihi>${trTarih(tarih)}</receteSonIslemTarihi><eczaneKodu>${Number(a.eczane_kodu)}</eczaneKodu></arg0></ser:gunlukStokBilgisiSorgulama>`;
   const xml = X.zarf(govde, { baslik: X.guvenlikBasligi(k.kullanici, k.sifre), ad: { ser: NS } });
-  const yanit = await X.soapGonder(ADRESLER[a.mod], xml, { ...k, soapAction: 'gunlukStokBilgisiSorgulama', tekrar: 2 });
-  return { ...yanitiCoz(yanit), baglanti };
+  const yanit = await X.soapGonder(ADRESLER[a.mod], xml, { ...k, soapAction: 'gunlukStokBilgisiSorgulama', tekrar, bilgi, ...(sure && { sure }) });
+  const yapi = yapiOzeti(yanit);
+  try {
+    return { ...yanitiCoz(yanit), baglanti, yapi };
+  } catch (err) {
+    throw Object.assign(err, { yapi });
+  }
 }
 
 const ilacBul = (barkod) => db.prepare('SELECT * FROM ilaclar WHERE barkod = ?').get(String(barkod)) ||
@@ -316,7 +351,7 @@ function aktar(subeId, kullaniciId, veri, karar = null) {
       db.exec('SAVEPOINT recete');
       try {
         const kasada = karar?.yeni ? [] : kasaSatislari(dizin, r);
-        const bagli = karar ? kasada.find((s) => s.satis_id === karar.satis_id) : kasada.length === 1 && !kasada[0].farklar.length ? kasada[0] : null;
+        const bagli = karar ? kasada.find((s) => s.satis_id === karar.satis_id) : kasada.length === 1 && !kasada[0].farklar.length && !r.sorunlar?.length ? kasada[0] : null;
         if (bagli) {
           satisaBagla(subeId, kullaniciId, r, bagli.satis_id);
           db.exec('RELEASE recete');
@@ -329,6 +364,7 @@ function aktar(subeId, kullaniciId, veri, karar = null) {
           bekleyen.set(r.recete_no, r);
           continue;
         }
+        if (r.sorunlar?.length) throw new Error(`${[...new Set(r.sorunlar)].join(', ')}; reçete yazılmadı. Medula ekranına bakıp kasadan elle girin`);
         const kalemler = [];
         for (const i of r.ilaclar) {
           if (!i.barkod) continue;
@@ -425,7 +461,7 @@ function kararVer(subeId, kullaniciId, { recete_no: no, karar, satis_id: satisId
   return sonuc;
 }
 
-async function esitle(subeId, kullaniciId, tarih) {
+async function gunuAl(subeId, kullaniciId, tarih, { onizle = false } = {}) {
   const veri = await gunlukReceteler(subeId, tarih);
   const baslangic = veri.baglanti;
   const a = ayarlar(subeId);
@@ -433,15 +469,16 @@ async function esitle(subeId, kullaniciId, tarih) {
   if (!baslangic || baslangic.mod !== a.mod || baslangic.eczane_kodu !== a.eczane_kodu) {
     throw new X.KamuHatasi('Medula bağlantı ayarları sorgu sırasında değişti; eski yanıt uygulanmadı', null, 'ayar');
   }
-  // Deneme ve SGK test sunucusu yalnizca onizleme yapar: gercek satis, stok ve karekod kaydi olusmaz
-  if (baslangic.mod !== 'canli') {
+  // Deneme, SGK test sunucusu ve "önizle" yalnizca onizleme yapar: gercek satis, stok ve karekod kaydi olusmaz
+  if (onizle || baslangic.mod !== 'canli') {
     const varMi = db.prepare('SELECT 1 FROM medula_receteler WHERE sube_id = ? AND recete_no = ?');
     const dizin = kasaDizini(subeId);
     return {
-      onizleme: true, mod: baslangic.mod, recete_sayisi: veri.receteler.length, aktarilan: 0, atlanan: 0, yeni_kart: 0,
+      onizleme: true, mod: baslangic.mod, yapi: veri.yapi, numarasiz: veri.numarasiz, recete_sayisi: veri.receteler.length, aktarilan: 0, atlanan: 0, yeni_kart: 0,
+      toplam: Math.round(veri.receteler.reduce((t, r) => t + r.toplam * 100, 0)) / 100,
       stok_yetersiz: [], silinen: veri.silinen.map((no) => ({ recete_no: no })), uyari: veri.uyari,
       receteler: veri.receteler.map((r) => ({ ...kasaOnizlemesi(dizin, r),
-        recete_no: r.recete_no, alim_tarihi: r.alim_tarihi, recete_turu: r.recete_turu, toplam: r.toplam,
+        recete_no: r.recete_no, alim_tarihi: r.alim_tarihi, recete_turu: r.recete_turu, toplam: r.toplam, sorunlar: [...new Set(r.sorunlar)],
         katilim_payi: r.katilim_payi, karekod_sayisi: r.karekodlar.length, zaten_alindi: Boolean(varMi.get(subeId, r.recete_no)),
         ilaclar: r.ilaclar.map((i) => `${i.ad || i.barkod} x${i.adet}`).join(', ')
       }))
@@ -456,14 +493,42 @@ async function esitle(subeId, kullaniciId, tarih) {
   } catch (err) {
     console.error('Recete kontrol otomatik calismadi', err.message);
   }
-  // Aktarilamayan recete varsa ekranda ve zilde gorunsun
-  ayarYaz('kamu:medula-hata:' + subeId, sonuc.hatali.length
-    ? JSON.stringify({ zaman: new Date().toISOString(), mesaj: `${sonuc.hatali.length} reçete aktarılamadı (${sonuc.hatali[0].recete_no}: ${sonuc.hatali[0].hata})`.slice(0, 300) })
+  sonuc.numarasiz = veri.numarasiz;
+  const gunDurumu = T.gunYaz(subeId, tarih, { ...sonuc, okunan: veri.receteler.length });
+  // Aktarilamayan recete varsa ekranda ve zilde gorunsun; baska gunun yazilamayan recetesi bu gunun basarisiyla kaybolmaz
+  const kalan = T.hataliReceteler(subeId);
+  ayarYaz('kamu:medula-hata:' + subeId, kalan.length
+    ? JSON.stringify({ zaman: new Date().toISOString(), mesaj: `${kalan.length} reçete aktarılamadı (${kalan[0].recete_no}: ${kalan[0].hata})`.slice(0, 300) })
     : '');
   ayarYaz('kamu:medula-son:' + subeId, JSON.stringify({ zaman: new Date().toISOString(), tarih, mod: baslangic.mod, ...sonuc, satislar: undefined }));
   const donemUyarisi = sonuc.kapali_donem.length ? 'Kapalı döneme ait reçeteler aktarılmadı veya değiştirilmedi.' : null;
-  return { ...sonuc, mod: baslangic.mod, uyari: [veri.uyari, donemUyarisi].filter(Boolean).join(' ') || null, recete_sayisi: veri.receteler.length };
+  const numaraUyarisi = veri.numarasiz ? `${veri.numarasiz} satırın reçete numarası okunamadı; yazılmadı.` : null;
+  return { ...sonuc, mod: baslangic.mod, yapi: veri.yapi, gun_durumu: gunDurumu, uyari: [veri.uyari, donemUyarisi, numaraUyarisi].filter(Boolean).join(' ') || null, recete_sayisi: veri.receteler.length };
 }
+
+// Gunu alir ve sonucunu (basari ya da hata) baglanti durumuna yazar. Kilidi cagiran tutar.
+async function kayitliAl(subeId, kullaniciId, tarih, { onizle, otomatik } = {}) {
+  try {
+    const { yapi, ...sonuc } = await gunuAl(subeId, kullaniciId, tarih, { onizle });
+    if (sonuc.mod !== 'deneme') T.basari(subeId, { gun: tarih, mod: sonuc.mod, otomatik, yapi });
+    return sonuc;
+  } catch (err) {
+    if (err.tur !== 'ayar') T.hata(subeId, err, { otomatik, adim: 'alma' });
+    throw err;
+  }
+}
+async function kilitle(subeId, ne, is) {
+  const birak = T.kilitAl(subeId, ne);
+  if (!birak) {
+    throw new X.KamuHatasi(T.kilitli(subeId) === 'eksik' ? 'Eksik günler alınıyor; bitmesini bekleyin ya da durdurun' : 'Medula ile bağlantı şu an sürüyor; bitmesini bekleyin', null, 'mesgul');
+  }
+  try {
+    return await is();
+  } finally {
+    birak();
+  }
+}
+const esitle = (subeId, kullaniciId, tarih, { onizle = false } = {}) => kilitle(subeId, 'alma', () => kayitliAl(subeId, kullaniciId, tarih, { onizle }));
 
 // Zamanlayicinin cagirdigi esitleme: gunun recetelerini alir; gunun ilk basarili turunda dunu de alir
 // (aksam gec girilen receteler). Sunucu gunlerce kapali kaldiysa (tatil, ariza) son basarili gunden
@@ -479,14 +544,20 @@ function alinacakGunler(sonBasarili, bugun) {
   }
   return gunler;
 }
-async function otomatikEsitle(subeId) {
+// Telafi penceresindeki eksik gunler de alinir; yazilamayan recetesi olan gun gunde bir kez yeniden denenir
+function telafiGunleri(subeId, bugun) {
+  if (ayarlar(subeId).mod !== 'canli') return [];
+  return T.eksikGunler(subeId).filter((e) => e.gun >= yerelGun(-TELAFI_GUN) && e.durum !== 'kapali' && !(e.durum === 'hatali' && yerelGunu(e.zaman) === bugun)).map((e) => e.gun);
+}
+const yerelGunu = (iso) => new Date(Date.parse(iso) + saatFarki() * 3600000).toISOString().slice(0, 10);
+const otomatikEsitle = (subeId) => kilitle(subeId, 'alma', async () => {
   const bugun = yerelGun();
   const dunAnahtari = 'kamu:medula-dun:' + subeId;
-  const gunler = alinacakGunler(ayarOku(dunAnahtari), bugun);
+  const gunler = [...new Set([...alinacakGunler(ayarOku(dunAnahtari), bugun), ...telafiGunleri(subeId, bugun)])].sort();
   try {
     const sonuclar = [];
     for (const g of gunler) {
-      const sonuc = await esitle(subeId, null, g);
+      const sonuc = await kayitliAl(subeId, null, g, { otomatik: true });
       sonuclar.push(sonuc);
       // Ilerleme yalnizca canli aktarim tamamlandiginda saklanir; deneme/test onizlemesi telafi penceresini kapatmaz
       if (!sonuc.onizleme && sonuc.mod === 'canli') {
@@ -498,6 +569,69 @@ async function otomatikEsitle(subeId) {
     ayarYaz('kamu:medula-hata:' + subeId, JSON.stringify({ zaman: new Date().toISOString(), mesaj: String(err.message).slice(0, 300) }));
     throw err;
   }
+});
+
+// ---- Seçilen aralığın eksik günlerini arka planda alma ----
+// Her gün tek işlemde yazılır ve ilerleme günden sonra saklanır: yarıda kapanırsa aynı gün yeniden okunur, alınmış reçete atlanır.
+const EN_COK_ARALIK = 92;
+const durdurulacak = new Set();
+function eksikAl(subeId, kullaniciId, { bas, bit, hepsi = false } = {}) {
+  const bugun = yerelGun();
+  if (!gecerliGun(bas) || !gecerliGun(bit) || bas > bit || bit > bugun) throw new X.KamuHatasi('Geçerli bir tarih aralığı seçin (bitiş bugünden sonra olamaz)');
+  const n = Math.round((Date.parse(bit) - Date.parse(bas)) / 86400000) + 1;
+  if (n > EN_COK_ARALIK) throw new X.KamuHatasi(`Bir seferde en çok ${EN_COK_ARALIK} gün alınır; aralığı daraltın`);
+  if (ayarlar(subeId).mod !== 'canli') throw new X.KamuHatasi('Eksik günler yalnızca canlı bağlantıda alınır', null, 'ayar');
+  const kayit = T.gunleriOku(subeId);
+  const gunler = Array.from({ length: n }, (_, i) => new Date(Date.parse(bas) + i * 86400000).toISOString().slice(0, 10)).filter((g) => hepsi || kayit[g]?.durum !== 'tamam');
+  if (!gunler.length) throw new X.KamuHatasi('Bu aralıkta eksik gün yok');
+  return isiYurut(subeId, { bas, bit, gunler, sira: 0, durum: 'suruyor', kullanici_id: kullaniciId, baslama: new Date().toISOString(), okunan: 0, yeni: 0, hatali: 0 });
+}
+function eksikSurdur(subeId) {
+  const is = T.isOku(subeId);
+  if (!is || !Array.isArray(is.gunler) || is.sira >= is.gunler.length) throw new X.KamuHatasi('Sürdürülecek iş yok');
+  if (ayarlar(subeId).mod !== 'canli') throw new X.KamuHatasi('Eksik günler yalnızca canlı bağlantıda alınır', null, 'ayar');
+  return isiYurut(subeId, { ...is, durum: 'suruyor', hata_turu: undefined });
+}
+function eksikDurdur(subeId) {
+  if (T.kilitli(subeId) === 'eksik') { durdurulacak.add(subeId); return; }
+  const is = T.isOku(subeId);
+  if (is?.durum === 'suruyor') T.isYaz(subeId, { ...is, durum: 'iptal' });
+}
+// Kilit hemen denenir (doluysa hata doğrudan çağırana gider); iş arka planda sürer
+function isiYurut(subeId, is) {
+  if (T.kilitli(subeId)) throw new X.KamuHatasi('Medula ile bağlantı şu an sürüyor; bitmesini bekleyin', null, 'mesgul');
+  return kilitle(subeId, 'eksik', async () => {
+    durdurulacak.delete(subeId);
+    T.isYaz(subeId, is);
+    while (is.sira < is.gunler.length) {
+      if (durdurulacak.has(subeId)) { is.durum = 'iptal'; break; }
+      try {
+        if (ayarlar(subeId).mod !== 'canli') throw new X.KamuHatasi('Bağlantı canlı değil', null, 'ayar');
+        const kullanici = db.prepare('SELECT id FROM kullanicilar WHERE id = ?').get(is.kullanici_id ?? 0)?.id ?? null;
+        const s = await kayitliAl(subeId, kullanici, is.gunler[is.sira]);
+        is.okunan += s.recete_sayisi;
+        is.yeni += s.aktarilan;
+        is.hatali += s.hatali.length;
+        is.sira++;
+      } catch (err) {
+        is.durum = 'durdu';
+        is.hata_turu = hataTuru(err);
+        break;
+      }
+      T.isYaz(subeId, is);
+      if (is.sira < is.gunler.length) await X.bekle(1000); // SGK'ya art arda yüklenilmez
+    }
+    if (is.durum === 'suruyor') is.durum = 'bitti';
+    durdurulacak.delete(subeId);
+    T.isYaz(subeId, is);
+  });
+}
+// 5 dakikada bir: yarım kalan iş sürdürülür, zamanı gelen şubenin günü alınır
+async function zamanlayiciTuru(subeId) {
+  if (T.kilitli(subeId)) return;
+  const d = durum(subeId);
+  if (d.takip.is?.yarim && d.mod === 'canli' && d.hazir && !d.takip.durduruldu) await eksikSurdur(subeId);
+  if (d.otomatik && d.hazir && d.kayit_yapar && T.zamaniGeldi(subeId)) await otomatikEsitle(subeId);
 }
 
 function sonEsitleme(subeId) {
@@ -508,4 +642,4 @@ function sonEsitleme(subeId) {
   }
 }
 
-module.exports = { kararBekleyenler, kararVer, ADRESLER, ayarlar, ayarKaydet, durum, gunlukReceteler, yanitiCoz, aktar, esitle, sonEsitleme, RECETE_TURU, otomatikEsitle, alinacakGunler };
+module.exports = { kararBekleyenler, kararVer, ADRESLER, ayarlar, ayarKaydet, durum, gunlukReceteler, yanitiCoz, aktar, esitle, sonEsitleme, RECETE_TURU, otomatikEsitle, alinacakGunler, kilitle, eksikAl, eksikSurdur, eksikDurdur, zamanlayiciTuru };
