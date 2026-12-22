@@ -1,5 +1,6 @@
 // Urun rehberi API: herkes okur; yoksa yapay zekayla olusturulur; eczaci/yonetici duzeltir ve yeniler.
 const express = require('express');
+const { iptalsizSatis } = require('../satisIptali');
 const { db, dbContext } = require('../db');
 const { requireRole } = require('../auth');
 const { asistanEtkinMi } = require('../asistan');
@@ -107,7 +108,7 @@ router.post('/toplu', yonetici, (req, res) => {
   const liste = db
     .prepare(
       `SELECT i.id, i.ad, i.etken_madde, i.kategori, i.uretici, i.urun_tipi, i.receteli, i.recete_turu, b.endikasyon, b.atc_kodu,
-              COALESCE((SELECT SUM(sk.adet) FROM satis_kalemleri sk JOIN satislar s ON s.id = sk.satis_id WHERE sk.ilac_id = i.id AND s.tarih >= datetime('now', '-90 days')), 0) AS satilan
+              COALESCE((SELECT SUM(sk.adet) FROM satis_kalemleri sk JOIN satislar s ON s.id = sk.satis_id WHERE sk.ilac_id = i.id AND ${iptalsizSatis('s')} AND s.tarih >= datetime('now', '-90 days')), 0) AS satilan
        FROM ilaclar i LEFT JOIN ilac_bilgi b ON b.ilac_id = i.id
        WHERE NOT EXISTS (SELECT 1 FROM urun_rehberi r WHERE r.ilac_id = i.id)
        ORDER BY satilan DESC, i.ad LIMIT ?`

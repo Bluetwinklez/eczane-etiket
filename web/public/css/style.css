@@ -374,6 +374,9 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-sp
   #etiket-sayfa, #etiket-sayfa * { visibility: visible; }
   .yazdirilabilir, .yazdirilabilir * { visibility: visible; }
   .yazdirilabilir { position: absolute; top: 0; left: 0; width: 100%; }
+  /* Sabit konumlu pencere her sayfada yinelenir ve uzun belgeyi keser: yazdirilirken yalniz pencere, akista kalir */
+  body:has(> .modal-backdrop .yazdirilabilir) > :not(.modal-backdrop) { display: none !important; }
+  .modal-backdrop:has(.yazdirilabilir), .modal-backdrop:has(.yazdirilabilir) .modal { position: static; display: block; max-height: none; overflow: visible; transform: none; animation: none; box-shadow: none; }
   #etiket-sayfa { position: absolute; top: 0; left: 0; width: 100%; background: #fff; }
   .raf-etiket { break-inside: avoid; }
   .modal-actions, .app-shell > .sidebar, .toast-wrap, .alt-cubuk, .cekmece-perde { display: none !important; }

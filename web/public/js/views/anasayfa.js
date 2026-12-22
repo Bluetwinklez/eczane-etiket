@@ -435,7 +435,7 @@ const AnaSayfaView = (() => {
             return `<li class="islem">
               <span class="islem-ikon" style="background:${avatarTonu(ad)}">${UI.esc(basHarfler(ad))}</span>
               <span class="islem-metin"><b>${UI.esc(ad)}</b><small>${UI.esc(urun)} · ${d.toLocaleString('tr-TR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</small></span>
-              <span class="islem-tutar">${UI.tl(s.toplam_tutar)}<small>${ODEME[s.odeme_tipi] || s.odeme_tipi}</small></span>
+              <span class="islem-tutar">${UI.tl(s.toplam_tutar)}<small>${s.iptal_tarihi ? `<span class="badge danger">${WebDil.t('İptal')}</span>` : ODEME[s.odeme_tipi] || s.odeme_tipi}</small></span>
             </li>`;
           })
           .join('')

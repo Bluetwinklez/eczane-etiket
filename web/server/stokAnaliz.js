@@ -1,5 +1,6 @@
 // Stok yeterlilik analizi: son 30 gunun net satis hizina (iadeler dusulur) gore her urunun
 // stogunun kac gun yetecegini hesaplar. Akilli siparis ve akilli uyarilar ortak kullanir.
+const { iptalsizSatis, iptalsizIade } = require('./satisIptali');
 const { db } = require('./db');
 const { ASISTAN_SATIS_KOSULU } = require('./kisiselVeriMaske');
 
@@ -12,13 +13,13 @@ function stokYeterlilik(subeId, { asistan = false } = {}) {
       `WITH satis AS (
          SELECT sk.ilac_id, SUM(sk.adet) AS adet
          FROM satislar sa JOIN satis_kalemleri sk ON sk.satis_id = sa.id
-         WHERE sa.sube_id = ?1 AND sa.tarih >= datetime('now', ?2) ${kosul}
+         WHERE ${iptalsizSatis('sa')} AND sa.sube_id = ?1 AND sa.tarih >= datetime('now', ?2) ${kosul}
          GROUP BY sk.ilac_id
        ), iade AS (
          SELECT ik.ilac_id, SUM(ik.adet) AS adet
          FROM iadeler ia JOIN iade_kalemleri ik ON ik.iade_id = ia.id
          JOIN satislar sa ON sa.id = ia.satis_id
-         WHERE ia.sube_id = ?1 AND ia.stoga_alindi = 1 AND ia.tarih >= datetime('now', ?2) ${kosul}
+         WHERE ${iptalsizIade('ia')} AND ia.sube_id = ?1 AND ia.stoga_alindi = 1 AND ia.tarih >= datetime('now', ?2) ${kosul}
          GROUP BY ik.ilac_id
        )
        SELECT i.id AS ilac_id, i.ad, i.barkod, i.kritik_stok, i.alis_fiyati, COALESCE(s.stok, 0) AS stok,
@@ -69,7 +70,7 @@ function urunAnalizi(ilacId, subeId) {
   const stok = (db.prepare('SELECT stok FROM ilac_stok WHERE ilac_id = ? AND sube_id = ?').get(ilacId, subeId) || { stok: 0 }).stok;
   const sonSatis = db
     .prepare(
-      `SELECT MAX(sa.tarih) AS t FROM satis_kalemleri sk JOIN satislar sa ON sa.id = sk.satis_id WHERE sk.ilac_id = ? AND sa.sube_id = ?`
+      `SELECT MAX(sa.tarih) AS t FROM satis_kalemleri sk JOIN satislar sa ON sa.id = sk.satis_id WHERE sk.ilac_id = ? AND sa.sube_id = ? AND ${iptalsizSatis('sa')}`
     )
     .get(ilacId, subeId).t;
   return {

@@ -1,4 +1,5 @@
 const express = require('express');
+const { iptalsizSatis, iptalsizIade } = require('../satisIptali');
 const { grupBakiyesi } = require('../musteriGrubu');
 const { createHash } = require('node:crypto');
 const { db, baseDb, dbContext } = require('../db');
@@ -515,6 +516,7 @@ router.get('/', (req, res) => {
 
   let sql = `
     SELECT sa.*, m.ad_soyad AS musteri_adi, k.ad_soyad AS satan_kullanici, s.ad AS sube_adi,
+      (SELECT ad_soyad FROM kullanicilar WHERE id = sa.iptal_eden_id) AS iptal_eden,
       (SELECT COUNT(*) FROM satis_kalemleri sk WHERE sk.satis_id = sa.id) AS kalem_sayisi
     FROM satislar sa
     LEFT JOIN musteriler m ON m.id = sa.musteri_id
@@ -628,7 +630,7 @@ router.get('/panel-ozet', (req, res) => {
     const gunlukSatirlar = db
       .prepare(
         `SELECT date(tarih, ?) AS gun, SUM(toplam_tutar) AS toplam, COUNT(*) AS adet
-         FROM satislar WHERE sube_id = ? AND tarih >= ? GROUP BY gun`
+         FROM satislar WHERE ${iptalsizSatis()} AND sube_id = ? AND tarih >= ? GROUP BY gun`
       )
       .all(fark, subeId, yerelGunUtcBaslangic(gunOnce(13)));
     gunHaritasi = Object.fromEntries(gunlukSatirlar.map((r) => [r.gun, r]));
@@ -661,7 +663,7 @@ router.get('/panel-ozet', (req, res) => {
          FROM satis_kalemleri sk
          JOIN satislar sa ON sa.id = sk.satis_id
          JOIN ilaclar i ON i.id = sk.ilac_id
-         WHERE sa.sube_id = ? AND sa.tarih >= ?
+         WHERE ${iptalsizSatis('sa')} AND sa.sube_id = ? AND sa.tarih >= ?
          GROUP BY 1 ORDER BY son_30 DESC, onceki_30 DESC, 1`
       )
       .all(yerelGunUtcBaslangic(gunOnce(29)), yerelGunUtcBaslangic(gunOnce(29)), subeId, yerelGunUtcBaslangic(gunOnce(59)));
@@ -683,7 +685,7 @@ router.get('/panel-ozet', (req, res) => {
 
   const sonSatislar = db
     .prepare(
-      `SELECT sa.id, sa.tarih, sa.toplam_tutar, sa.odeme_tipi, m.ad_soyad AS musteri_adi,
+      `SELECT sa.id, sa.tarih, sa.toplam_tutar, sa.odeme_tipi, sa.iptal_tarihi, m.ad_soyad AS musteri_adi,
               (SELECT COUNT(*) FROM satis_kalemleri WHERE satis_id = sa.id) AS kalem_sayisi,
               (SELECT ilac_adi FROM satis_kalemleri WHERE satis_id = sa.id ORDER BY id LIMIT 1) AS ilk_urun
        FROM satislar sa LEFT JOIN musteriler m ON m.id = sa.musteri_id
@@ -693,7 +695,7 @@ router.get('/panel-ozet', (req, res) => {
   const sonIadeler = iadeGoster ? db.prepare(
     `SELECT i.id, i.satis_id, i.tarih, i.odeme_tipi, i.toplam_tutar, u.ad_soyad AS kullanici_adi
      FROM iadeler i LEFT JOIN kullanicilar u ON u.id = i.kullanici_id
-     WHERE i.sube_id = ? ORDER BY i.tarih DESC, i.id DESC LIMIT 6`
+     WHERE ${iptalsizIade('i')} AND i.sube_id = ? ORDER BY i.tarih DESC, i.id DESC LIMIT 6`
   ).all(subeId) : [];
 
   // Gosterge paneli: bugunun saatlik cirosu (yerel saat), son 12 ay ve son 7 gunun en cok satani
@@ -702,7 +704,7 @@ router.get('/panel-ozet', (req, res) => {
     db
       .prepare(
         `SELECT CAST(strftime('%H', tarih, ?) AS INTEGER) AS saat, SUM(toplam_tutar) AS toplam, COUNT(*) AS adet
-         FROM satislar WHERE sube_id = ? AND tarih >= ? AND tarih < ? GROUP BY saat`
+         FROM satislar WHERE ${iptalsizSatis()} AND sube_id = ? AND tarih >= ? AND tarih < ? GROUP BY saat`
       )
       .all(fark, subeId, bugunBas, bugunBit)
       .map((r) => [r.saat, r])
@@ -714,7 +716,7 @@ router.get('/panel-ozet', (req, res) => {
   }
   const { adet: bugunRecete } = db.prepare(
     `SELECT COUNT(DISTINCT NULLIF(TRIM(recete_no), '')) AS adet
-     FROM satislar WHERE sube_id = ? AND tarih >= ? AND tarih < ?`
+     FROM satislar WHERE ${iptalsizSatis()} AND sube_id = ? AND tarih >= ? AND tarih < ?`
   ).get(subeId, bugunBas, bugunBit);
 
   // Satış cirosunun ödeme dağılımı. Karma ödemeler kendi kayıtlı nakit/kart parçalarına ayrılır.
@@ -724,7 +726,7 @@ router.get('/panel-ozet', (req, res) => {
       `SELECT sa.odeme_tipi,
               SUM(sa.toplam_tutar - COALESCE(sa.hediye_ceki_tutari, 0) - COALESCE(sa.sigorta_tutari, 0)) AS toplam,
               SUM(sa.hediye_ceki_tutari) AS hediye_ceki, SUM(sa.sigorta_tutari) AS ozel_sigorta
-       FROM satislar sa WHERE sa.sube_id = ? AND sa.tarih >= ? AND sa.tarih < ? GROUP BY sa.odeme_tipi`
+       FROM satislar sa WHERE ${iptalsizSatis('sa')} AND sa.sube_id = ? AND sa.tarih >= ? AND sa.tarih < ? GROUP BY sa.odeme_tipi`
     ).all(subeId, bugunBas, bugunBit);
     tahsilat = { nakit: 0, kredi_karti: 0, sgk: 0, veresiye: 0, karma: 0, hediye_ceki: 0, ozel_sigorta: 0 };
     for (const satir of satirlar) {
@@ -736,7 +738,7 @@ router.get('/panel-ozet', (req, res) => {
       const parcalar = db.prepare(
         `SELECT so.odeme_tipi, SUM(so.tutar) AS tutar FROM satislar sa
          CROSS JOIN satis_odemeleri so ON so.satis_id = sa.id
-         WHERE sa.sube_id = ? AND sa.tarih >= ? AND sa.tarih < ? AND sa.odeme_tipi = 'karma'
+         WHERE ${iptalsizSatis('sa')} AND sa.sube_id = ? AND sa.tarih >= ? AND sa.tarih < ? AND sa.odeme_tipi = 'karma'
          GROUP BY so.odeme_tipi`
       ).all(subeId, bugunBas, bugunBit);
       for (const parca of parcalar) {
@@ -751,7 +753,7 @@ router.get('/panel-ozet', (req, res) => {
   const aySorgu = golge
     ? null
     : db.prepare(
-      'SELECT COALESCE(SUM(toplam_tutar), 0) AS toplam, COUNT(*) AS adet FROM satislar WHERE sube_id = ? AND tarih >= ? AND tarih < ?'
+      `SELECT COALESCE(SUM(toplam_tutar), 0) AS toplam, COUNT(*) AS adet FROM satislar WHERE ${iptalsizSatis()} AND sube_id = ? AND tarih >= ? AND tarih < ?`
     );
   const aylik = [];
   for (let i = 11; i >= 0; i--) {
@@ -778,7 +780,7 @@ router.get('/panel-ozet', (req, res) => {
         ad: db
           .prepare(
             `SELECT MAX(sk.ilac_adi) AS ad FROM satislar sa CROSS JOIN satis_kalemleri sk
-             WHERE sa.sube_id = ? AND sa.tarih >= ? AND sk.satis_id = sa.id AND sk.ilac_id = ?`
+             WHERE ${iptalsizSatis('sa')} AND sa.sube_id = ? AND sa.tarih >= ? AND sk.satis_id = sa.id AND sk.ilac_id = ?`
           )
           .get(subeId, yildizBas, enCok.ilac_id).ad,
         kategori: db.prepare('SELECT kategori FROM ilaclar WHERE id = ?').get(enCok.ilac_id)?.kategori ?? null,
@@ -792,7 +794,7 @@ router.get('/panel-ozet', (req, res) => {
         .prepare(
           `SELECT sk.ilac_id, MAX(sk.ilac_adi) AS ad, i.kategori, SUM(sk.adet) AS adet, ROUND(SUM(sk.ara_toplam), 2) AS ciro
            FROM satis_kalemleri sk JOIN satislar sa ON sa.id = sk.satis_id LEFT JOIN ilaclar i ON i.id = sk.ilac_id
-           WHERE sa.sube_id = ? AND sa.tarih >= ? GROUP BY sk.ilac_id ORDER BY adet DESC, ciro DESC, sk.ilac_id LIMIT 1`
+           WHERE ${iptalsizSatis('sa')} AND sa.sube_id = ? AND sa.tarih >= ? GROUP BY sk.ilac_id ORDER BY adet DESC, ciro DESC, sk.ilac_id LIMIT 1`
         )
         .get(subeId, yildizBas) || null;
   }

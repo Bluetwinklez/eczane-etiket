@@ -5,6 +5,7 @@ const { db } = require('../db');
 const { musteriBakiyesi, cariHareketEkle, yuvarla } = require('../cari');
 const { requireRole } = require('../auth');
 const OP = require('../odemePlani');
+const CC = require('../cariCiktilar');
 const BAKIYE_SQL = "ROUND(SUM(CASE WHEN c.tip = 'borc' THEN c.tutar ELSE -c.tutar END), 2)";
 
 function veresiyeToplami(subeId) {
@@ -118,6 +119,30 @@ router.get('/:musteriId', (req, res) => {
   });
   const aktif = OP.aktifPlan(musteri.id);
   res.json({ musteri, bakiye: musteriBakiyesi(musteri.id), hareketler: detay.reverse(), plan: aktif ? OP.planDurumu(aktif) : null });
+});
+
+// Veresiye ekstresi: donem acilisi, hareketler, kapanis. Cari hesap ekraniyla ayni roller gorur.
+router.get('/:musteriId/ekstre', async (req, res, next) => {
+  try {
+    const musteri = db.prepare('SELECT id, ad_soyad FROM musteriler WHERE id = ?').get(req.params.musteriId);
+    if (!musteri) return res.status(404).json({ error: 'Müşteri bulunamadı' });
+    const donem = CC.ekstreDonemi(req.query);
+    if (donem.hata) return res.status(400).json({ error: donem.hata });
+    const bicim = req.query.bicim === undefined || req.query.bicim === '' ? 'json' : req.query.bicim;
+    if (!CC.EKSTRE_BICIMLERI.includes(bicim)) return res.status(400).json({ error: 'Bilinmeyen çıktı biçimi' });
+    const ekstre = CC.veresiyeEkstresi(musteri.id, donem);
+    const eczane = CC.eczaneBasligi(req.user.sube_id);
+    if (bicim === 'json') return res.json({ musteri, eczane, ...ekstre });
+    const cikti = await CC.ekstreCiktisi(musteri, ekstre, eczane, bicim);
+    res.setHeader('Content-Type', cikti.tip);
+    res.setHeader('Cache-Control', 'no-store');
+    // Yazdirma gorunumu: betik, form ve dis kaynak yok; yalniz satir ici stil
+    if (!cikti.dosya) res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'");
+    else res.setHeader('Content-Disposition', `attachment; filename="${cikti.dosya}"`);
+    res.send(Buffer.from(cikti.govde));
+  } catch (err) {
+    next(err);
+  }
 });
 
 // Borcu taksitlere bol: ayni anda tek aktif plan; tamamlanmis plan yenisiyle degistirilebilir

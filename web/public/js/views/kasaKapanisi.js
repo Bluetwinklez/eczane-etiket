@@ -80,6 +80,7 @@
             <div class="stat-tile c-amber"><div class="label">SGK</div><div class="value">${UI.tl(ozet.sgk)}</div></div>
             <div class="stat-tile c-rose"><div class="label">Veresiye Satış</div><div class="value">${UI.tl(ozet.veresiye)}</div></div>
             ${ozet.iade > 0 ? `<div class="stat-tile c-amber"><div class="label">İadeler</div><div class="value">-${UI.tl(ozet.iade)}</div></div>` : ''}
+            ${ozet.iptal_adedi > 0 ? `<div class="stat-tile"><div class="label">${WebDil.t('İptal edilen satış')} (${ozet.iptal_adedi})</div><div class="value">${UI.tl(ozet.iptal_tutari)}</div></div>` : ''}
             ${ozet.ozel_sigorta ? `<div class="stat-tile"><div class="label">Özel sigorta payı (alacak)</div><div class="value">${UI.tl(ozet.ozel_sigorta)}</div></div>` : ''}
             ${(ozet.doviz || []).length ? `<div class="stat-tile"><div class="label">Kasada döviz</div><div class="value">${ozet.doviz.map((d) => `${d.tutar} ${UI.esc(d.cins)}`).join(' · ')}</div></div>` : ''}
             ${ozet.hediye_ceki ? `<div class="stat-tile"><div class="label">Hediye çekiyle ödenen</div><div class="value">${UI.tl(ozet.hediye_ceki)}</div></div>` : ''}
@@ -222,6 +223,7 @@
                 <tr><td>SGK</td><td class="num">${UI.tl(x.sgk)}</td></tr>
                 <tr><td>Veresiye</td><td class="num">${UI.tl(x.veresiye)}</td></tr>
                 <tr><td>İade</td><td class="num">${x.iade > 0 ? '-' + UI.tl(x.iade) : UI.tl(0)}</td></tr>
+                ${x.iptal_adedi > 0 ? `<tr><td>${WebDil.t('İptal edilen satış')} (${x.iptal_adedi}) — ${WebDil.t('tutarlara dahil değil')}</td><td class="num">${UI.tl(x.iptal_tutari)}</td></tr>` : ''}
                 <tr><td>Kasa giriş / çıkış</td><td class="num">${UI.tl(x.kasa_giris)} / ${UI.tl(x.kasa_cikis)}</td></tr>
                 <tr><td><b>Toplam ciro</b></td><td class="num"><b>${UI.tl(x.toplam)}</b></td></tr>
               </tbody></table>

@@ -1,5 +1,6 @@
 // Anlasmali ozel/tamamlayici sigorta kurumlari: tanim, kurum alacagi, satis dokumu ve tahsilat
 const express = require('express');
+const { iptalsizSatis } = require('../satisIptali');
 const { tutarOku, metinOku } = require('../girdi');
 const { db } = require('../db');
 const { requireRole } = require('../auth');
@@ -75,7 +76,7 @@ router.get('/kurumlar/:id/satislar', yonetim, (req, res) => {
               COALESCE((SELECT SUM(sigorta_tutari) FROM iadeler WHERE satis_id = s.id), 0) AS iade,
               m.ad_soyad AS hasta
        FROM satislar s LEFT JOIN musteriler m ON m.id = s.musteri_id
-       WHERE s.sube_id = ? AND s.sigorta_kurum_id = ? AND s.sigorta_tutari > 0 AND ${gun} BETWEEN ? AND ?
+       WHERE s.sube_id = ? AND ${iptalsizSatis('s')} AND s.sigorta_kurum_id = ? AND s.sigorta_tutari > 0 AND ${gun} BETWEEN ? AND ?
        ORDER BY s.tarih`
     )
     .all(req.user.sube_id, k.id, bas, bit)

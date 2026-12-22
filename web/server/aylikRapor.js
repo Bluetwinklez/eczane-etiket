@@ -1,3 +1,4 @@
+const { iptalsizSatis } = require('./satisIptali');
 const { db, ayarOku, ayarYaz } = require('./db');
 const { yerelSimdi, sqlYerelGun } = require('./zaman');
 const { gonder } = require('./gunSonuOzeti');
@@ -41,7 +42,7 @@ function raporVerisi(sube, ay) {
   const subeAdi = db.prepare('SELECT ad FROM subeler WHERE id = ?').get(sube).ad;
   const cokSatan = db.prepare(`SELECT MAX(k.ilac_adi) AS ad, SUM(k.adet) AS adet
     FROM satis_kalemleri k JOIN satislar s ON s.id = k.satis_id
-    WHERE s.sube_id = ? AND ${sqlYerelGun('s.tarih')} BETWEEN ? AND ?
+    WHERE s.sube_id = ? AND ${iptalsizSatis('s')} AND ${sqlYerelGun('s.tarih')} BETWEEN ? AND ?
     GROUP BY k.ilac_id ORDER BY adet DESC, ad LIMIT 10`).all(sube, bas, bit);
   const zararli = urunKar(sube, bas, bit).filter((k) => k.zararina_adet > 0).slice(0, 10);
   const depo = depoKarsilastirma(sube, { bas, bit });

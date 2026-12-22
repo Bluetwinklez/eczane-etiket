@@ -1,3 +1,4 @@
+const { iptalsizSatis } = require('../satisIptali');
 const { yerelGun } = require('../zaman');
 const express = require('express');
 const { db } = require('../db');
@@ -30,10 +31,12 @@ function zenginlestir(rows) {
   return rows.map((k) => ({ ...k, durum: durumHesapla(k, bugun), hedef_adi: hedefAdi(k) }));
 }
 
+// Iptal edilen satis kampanya kullanimina sayilmaz
+const IPTALSIZ = ` AND EXISTS (SELECT 1 FROM satislar sa WHERE sa.id = sk.satis_id AND ${iptalsizSatis('sa')})`;
 const LISTE_SQL = `
   SELECT k.*, i.ad AS hedef_urun_adi,
-         (SELECT COUNT(*) FROM satis_kalemleri sk WHERE sk.kampanya_id = k.id) AS kullanim_sayisi,
-         (SELECT COALESCE(SUM(sk.kalem_indirimi), 0) FROM satis_kalemleri sk WHERE sk.kampanya_id = k.id) AS toplam_indirim
+         (SELECT COUNT(*) FROM satis_kalemleri sk WHERE sk.kampanya_id = k.id${IPTALSIZ}) AS kullanim_sayisi,
+         (SELECT COALESCE(SUM(sk.kalem_indirimi), 0) FROM satis_kalemleri sk WHERE sk.kampanya_id = k.id${IPTALSIZ}) AS toplam_indirim
   FROM kampanyalar k
   LEFT JOIN ilaclar i ON k.hedef_tip = 'urun' AND i.id = CAST(k.hedef_deger AS INTEGER)`;
 
