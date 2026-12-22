@@ -621,10 +621,13 @@ function Oku-Satirlar($komut) {
   $r = $komut.ExecuteReader()
   try {
     $basliklar = @(for ($i = 0; $i -lt $r.FieldCount; $i++) { $r.GetName($i) })
+    $ondalik = @(for ($i = 0; $i -lt $r.FieldCount; $i++) { $r.GetDataTypeName($i) -eq 'decimal' })
     while ($r.Read()) {
       $satir = New-Object 'object[]' $r.FieldCount
       for ($i = 0; $i -lt $r.FieldCount; $i++) {
         if ($r.IsDBNull($i)) { continue }
+        # 29 haneden uzun ondalık .NET decimal'e sığmaz
+        if ($ondalik[$i]) { $satir[$i] = $r.GetSqlDecimal($i).ToString(); continue }
         $deger = $r.GetValue($i)
         if ($deger -is [byte[]]) { continue }
         if ($deger -is [datetime] -or $deger -is [datetimeoffset]) {
@@ -753,6 +756,27 @@ try {
   $sonuc.satir = $sayim
   ConvertTo-Json -InputObject $sonuc -Depth 6 -Compress
 } finally { $cn.Dispose() }`,
+  // Hazır T-SQL komutlarını master bağlantısında sırayla çalıştırır (sqlYedekSunucu.js). Hatada yalnız numara döner.
+  sqlKomutlar: ({ sunucu, komutlar, sqlGiris }) => `
+${sqlBaslat(sunucu, sqlGiris)}
+${SQL_SATIRLARI}
+$sonuclar = New-Object 'System.Collections.Generic.List[object]'
+$komutlar = @(${komutlar.map((k) => `@{ sql = ${psMetin(k.sql)}; sure = ${Math.trunc(Number(k.sure)) || 60}; okur = ${k.okur ? '$true' : '$false'} }`).join(', ')})
+try {
+  $cn = Ac-Kaynak 'master'
+  try {
+    foreach ($k in $komutlar) {
+      $c = $cn.CreateCommand(); $c.CommandTimeout = $k.sure; $c.CommandText = $k.sql
+      if ($k.okur) { $sonuclar.Add((Oku-Satirlar $c)) } else { [void]$c.ExecuteNonQuery(); $sonuclar.Add(@{ basliklar = @(); satirlar = @() }) }
+    }
+  } finally { $cn.Dispose() }
+  ConvertTo-Json -InputObject @{ durum = 'tamam'; sonuclar = $sonuclar.ToArray() } -Depth 6 -Compress
+} catch {
+  $e = $_.Exception
+  while ($null -ne $e -and $e -isnot [System.Data.SqlClient.SqlException]) { $e = $e.InnerException }
+  $numaralar = @(if ($null -ne $e) { $e.Errors | ForEach-Object { $_.Number } })
+  ConvertTo-Json -InputObject @{ durum = 'hata'; numaralar = $numaralar } -Compress
+}`,
   // Access dosyasindaki tablolar ve sutunlar
   accessListele: ({ dosya }) => `
 $ErrorActionPreference='Stop'
@@ -789,7 +813,7 @@ function gercekPowershell(islem, parametreler = {}) {
   // Jet (eski .mdb) surucusu yalnizca 32 bit; ilk deneme 64 bit PowerShell
   const exe = parametreler.x86 ? path.join(process.env.SystemRoot || 'C:\\Windows', 'SysWOW64', 'WindowsPowerShell', 'v1.0', 'powershell.exe') : 'powershell.exe';
   return new Promise((coz, reddet) => {
-    const surec = childProcess.execFile(exe, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', betik], { timeout: 180000, maxBuffer: 64 * 1024 * 1024, windowsHide: true }, (err, stdout, stderr) => {
+    const surec = childProcess.execFile(exe, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', betik], { timeout: parametreler.sureMs || 180000, signal: parametreler.signal, maxBuffer: 64 * 1024 * 1024, windowsHide: true }, (err, stdout, stderr) => {
       // Hata ayrıntısında dosya yolu ve bağlantı bilgisi olabilir.
       const kodlar = String(stderr || '').split(/\r?\n/);
       if (kodlar.includes('ECZAM_YEREL_SQL')) console.error('Yerel kaynak: bir SQL veritabanı taranamadı.');
@@ -814,6 +838,7 @@ function gercekPowershell(islem, parametreler = {}) {
 
 let powershell = gercekPowershell;
 const powershellAyarla = (fn) => (powershell = fn || gercekPowershell);
+const psCalistir = (islem, parametreler) => powershell(islem, parametreler);
 const dizi = (x) => (Array.isArray(x) ? x : x ? [x] : []);
 
 // Sutun adlarindan tablonun ise yarayip yaramadigini puanla (urun/musteri/tedarikci)
@@ -1074,6 +1099,7 @@ async function tara(secim) {
       boyut: f.boyut,
       degisme: f.degisme,
       okunur,
+      sunucu_ile: !okunur && SQL_YEDEK_UZANTI.has(f.uzanti) && yedekIsleri.dosyaKimligi(f.yol)?.tur === 'sikisik',
       neden: okunur ? null : yedekNedeni || { fdb: 'Firebird veritabanı (.fdb/.gdb) doğrudan okunamaz; eski programdan listeleri Excel\'e aktarıp aşağıdan yükleyin.', gdb: 'Firebird veritabanı (.fdb/.gdb) doğrudan okunamaz; eski programdan listeleri Excel\'e aktarıp aşağıdan yükleyin.' }[f.uzanti] || 'Bu bilgisayarda okunamıyor'
     });
   }
@@ -1138,7 +1164,7 @@ async function tara(secim) {
 function sqlYedekEngeli(yol) {
   const k = yedekIsleri.dosyaKimligi(yol);
   if (!k) return 'SQL Server yedeği değil ya da başka bir program tarafından kullanılıyor; dosyayı kullanan programı kapatıp yeniden tarayın.';
-  if (k.tur === 'sikisik') return 'Sıkıştırılmış ya da şifrelenmiş SQL Server yedeği; sıkıştırma ve şifreleme kapalı yeni bir tam yedek alın.';
+  if (k.tur === 'sikisik') return 'Sıkıştırılmış ya da şifrelenmiş SQL Server yedeği; işaretleyip okuyun, bu bilgisayardaki SQL Server ile açmanız önerilir.';
   return null;
 }
 
@@ -1146,7 +1172,7 @@ function sqlYedekEngeli(yol) {
 function yedekleriGrupla(kaynaklar) {
   const sonuc = [];
   const takimlar = new Map();
-  const mdfler = kaynaklar.filter((k) => k.bicim === 'sqlyedek' && path.extname(k.yol).toLowerCase() === '.mdf');
+  const mdfler = kaynaklar.filter((k) => k.bicim === 'sqlyedek' && path.extname(k.ad).toLowerCase() === '.mdf');
   for (const k of kaynaklar) {
     if (k.bicim !== 'sqlyedek') { sonuc.push(k); continue; }
     const kim = yedekIsleri.dosyaKimligi(k.yol);
@@ -1164,6 +1190,8 @@ function yedekleriGrupla(kaynaklar) {
 
 function yedekHatasi(err) {
   if (err?.code === 'AGIR_IS_ZAMAN_ASIMI') return new Error('Dosya 5 dakikada okunamadı. Dosyayı bu bilgisayarın kendi diskine kopyalayıp yeniden deneyin.');
+  // Doğrudan okuyucunun açamadığı ama SQL Server'ın açabileceği yedek
+  if (err?.code === 'SUNUCU_ILE') return Object.assign(new Error(err.message), { sunucuIle: true });
   if (err?.code === 'AGIR_IS_SIRA_DOLU') return new Error('Program şu anda meşgul; biraz sonra yeniden deneyin.');
   return err;
 }
@@ -1188,7 +1216,8 @@ async function yedekOku(yollar, ad, secenek) {
       onizleme_hatasi: t.onizleme_hatasi,
       yalniz_onizleme: true
     })),
-    uyarilar: [bilgi, ...r.uyarilar.map((u) => `${ad}: ${u}`)]
+    uyarilar: [bilgi, ...r.uyarilar.map((u) => `${ad}: ${u}`)],
+    sunucuIle: r.sunucuIle
   };
 }
 
@@ -1201,6 +1230,20 @@ async function yedekTabloHazirla(t, enCokBayt, secenek) {
     throw yedekHatasi(err);
   }
   return { ...t, ...sqlTablo(t.kaynak, sonuc, null), okuma_uyarilari: sonuc.uyarilar, yalniz_onizleme: false, onizleme_hatasi: false };
+}
+
+// SQL Server'da açılan geçici veritabanının tabloları; kaynak adında asıl veritabanı görünür.
+async function geciciVtOku(ayar, { ad, veritabani }) {
+  const r = await sqlSecileniOku(ayar, ad);
+  const puanli = r.tablolar.map((t) => ({ t, puan: t.toplam_satir ? tabloPuani(t.basliklar.join('|'), t.sql_kaynak.tablo).puan : -1 }));
+  puanli.sort((a, b) => b.puan - a.puan || (b.t.toplam_satir || 0) - (a.t.toplam_satir || 0));
+  return {
+    tablolar: puanli.map(({ t }) => ({
+      ...t, kaynak: `${veritabani} › ${t.sql_kaynak.sema}.${t.sql_kaynak.tablo}`,
+      sql_kaynak: { ...t.sql_kaynak, sql_giris: false, gecici: ad }
+    })),
+    uyarilar: r.uyarilar.map((u) => u.replaceAll(ad, veritabani))
+  };
 }
 
 // ---- Secilen kaynagi tablolara cevir ----
@@ -1249,4 +1292,4 @@ async function kaynakOku(k, secenek) {
   return { tablolar, uyarilar };
 }
 
-module.exports = { desteklenirMi, tara, kaynakOku, klasorTara, ayarMetnindenIpucuCikar, ayarDosyasiOku, gezginKokleri, gezginYolu, klasorListele, sqlSunuculari, sqlAyarlari, sqlDene, sqlSecileniOku, sqlTabloHazirla, yedekleriGrupla, yedekOku, yedekTabloHazirla, KAYNAK_PROFIL_ANAHTARLARI, kaynakProfiliTemizle, kaynakProfiliOkuJson, tabloPuani, powershellAyarla, BETIKLER };
+module.exports = { desteklenirMi, tara, kaynakOku, klasorTara, ayarMetnindenIpucuCikar, ayarDosyasiOku, gezginKokleri, gezginYolu, klasorListele, sqlSunuculari, sqlAyarlari, sqlDene, sqlSecileniOku, sqlTabloHazirla, geciciVtOku, psCalistir, yedekleriGrupla, yedekOku, yedekTabloHazirla, KAYNAK_PROFIL_ANAHTARLARI, kaynakProfiliTemizle, kaynakProfiliOkuJson, tabloPuani, powershellAyarla, BETIKLER };
