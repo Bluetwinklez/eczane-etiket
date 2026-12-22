@@ -40,6 +40,15 @@ $v = Baglan 'SurumluOrnek'
 Calistir $v "CREATE TABLE dbo.URUN (ID int IDENTITY PRIMARY KEY, AD nvarchar(60), FIYAT decimal(18,2)); INSERT dbo.URUN (AD, FIYAT) VALUES (N'Örnek Şurup',12.5),(N'Deneme Tablet',30); UPDATE dbo.URUN SET FIYAT = 31, AD = N'Deneme Tablet Güncel' WHERE ID = 2; DELETE dbo.URUN WHERE ID = 1; INSERT dbo.URUN (AD, FIYAT) VALUES (N'Iğdır Krem', 7.25)"
 Dok $v "$Cikti\surumlu-beklenen.json"
 Calistir $m "BACKUP DATABASE SurumluOrnek TO DISK='$Cikti\surumlu.bak' WITH INIT"
+# Second file group and data file, alias types, typed XML and a shrunk primary file; two appended full sets with CHECKSUM.
+Calistir $m "CREATE DATABASE CokluOrnek ON PRIMARY (NAME = Coklu1, FILENAME = '$Cikti\coklu1.mdf'), FILEGROUP IKINCI (NAME = Coklu2, FILENAME = '$Cikti\coklu2.ndf') LOG ON (NAME = CokluLog, FILENAME = '$Cikti\coklu.ldf') COLLATE Turkish_CI_AS; ALTER DATABASE CokluOrnek SET RECOVERY SIMPLE"
+$c = Baglan 'CokluOrnek'
+Calistir $c (Get-Content "$PSScriptRoot\coklu.sql" -Raw -Encoding UTF8)
+Calistir $m "BACKUP DATABASE CokluOrnek TO DISK='$Cikti\coklu.bak' WITH INIT, FORMAT, CHECKSUM"
+Calistir $c "UPDATE dbo.URUN SET FIYAT = 99.9900 WHERE ID <= 10; DELETE satis.YIGIN WHERE KOD = 'K7'; INSERT satis.YIGIN VALUES ('SON', N'Sonradan eklendi', 1.5)"
+Dok $c "$Cikti\coklu-beklenen.json"
+Calistir $m "BACKUP DATABASE CokluOrnek TO DISK='$Cikti\coklu.bak' WITH NOINIT, CHECKSUM"
+$c.Close()
 $d.Close(); $v.Close()
 Calistir $m "ALTER DATABASE EczaneOrnek SET OFFLINE WITH ROLLBACK IMMEDIATE"
 $k = $m.CreateCommand(); $k.CommandText = "SELECT physical_name FROM sys.master_files WHERE database_id = DB_ID('EczaneOrnek') AND type = 0"

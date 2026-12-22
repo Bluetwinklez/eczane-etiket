@@ -293,11 +293,12 @@ test('okunur yedek komutu ve blok kaynağı eklentisi', () => {
   assert.equal(S.okunurYedekTsql('A]B'), "BACKUP DATABASE [A]]B]\nTO DISK = N'C:\\Users\\Public\\Documents\\eczam-okunur.bak'\nWITH COPY_ONLY, INIT, NO_COMPRESSION;");
   assert.throws(() => new Kap.SayfaKaynagi([yaz(SIKISIK)]), (e) => e.sunucuIle === true && /sıkıştırılmış ya da şifrelenmiş/.test(e.message));
   // Çözücü eklendiğinde okuyucunun geri kalanı değişmeden çalışır (burada yalnız başa imza eklenmiş kap)
+  const asil = Kap.KAP_ACICILAR.get('MSSQLBAK');
   Kap.KAP_ACICILAR.set('MSSQLBAK', (d) => ({ boy: d.boy - 8, degisme: d.degisme, oku: (k, n, h) => d.oku(k + 8, n, h), kapat: () => d.kapat() }));
   try {
     assert.equal(isler.listele({ yollar: [yaz(Buffer.concat([Buffer.from('MSSQLBAK'), tam]))] }).tablolar.length, 10);
   } finally {
-    Kap.KAP_ACICILAR.clear();
+    Kap.KAP_ACICILAR.set('MSSQLBAK', asil);
   }
 });
 

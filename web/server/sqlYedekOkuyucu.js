@@ -133,14 +133,14 @@ class SqlYedek {
     const ilk = isaretci(acilis, 612);
     const birimler = [];
     for (const r of this.sistemKayitlari(ilk, SISTEM.allocunits)) {
-      birimler.push({ id: r.readBigUInt64LE(4), tur: r[12], sahip: r.readBigUInt64LE(13), ilk: isaretci(r, 27), iam: isaretci(r, 39) });
+      birimler.push({ id: r.readBigUInt64LE(4), tur: r[12], sahip: r.readBigUInt64LE(13), ilk: isaretci(r, 27), kok: isaretci(r, 33), iam: isaretci(r, 39) });
     }
     this.birimler = new Map(); // rowset -> satır içi ayırma birimi
     for (const a of birimler) if (a.tur === 1 && !this.birimler.has(a.sahip)) this.birimler.set(a.sahip, a);
     const sistemYeri = (nesne) => {
       const a = birimler.find((x) => x.tur === 1 && ((x.id >> 16n) & 0xffffffffn) === BigInt(nesne) && (nesne < 10 || x.id >> 48n === 1n));
       if (!a) throw bozukSistem();
-      return a.ilk;
+      return this.ilkYaprak(a) || a.ilk;
     };
 
     // syscolpars kendi sütunlarını da içerir: önce bilinen önek (id, number, colid, ad) ve tür alanı okunur.
@@ -156,7 +156,7 @@ class SqlYedek {
     }
     for (const l of this.sutunlar.values()) l.sort((a, b) => a.no - b.no);
     this.duzenler = new Map();
-    this.duzenDogrula(SISTEM.allocunits, { auid: 4, type: 12, ownerid: 13, pgfirst: 27, pgfirstiam: 39 });
+    this.duzenDogrula(SISTEM.allocunits, { auid: 4, type: 12, ownerid: 13, pgfirst: 27, pgroot: 33, pgfirstiam: 39 });
     this.duzenDogrula(SISTEM.colpars, { id: 4, number: 8, colid: 10, xtype: 14, length: 19, prec: 21, collationid: 23, status: 27 });
 
     const satirlar = (nesne) => this.sistemKayitlari(sistemYeri(nesne), nesne);
@@ -313,9 +313,9 @@ class SqlYedek {
     const uygun = (b) => b && b.readUInt32LE(24) === nesne && b.readUInt16LE(6) === dizin;
     const gorulen = new Set();
     if (k.dizinNo === 1) {
-      let p = birim.ilk;
-      let saglam = true;
-      while (p.sayfa) {
+      let p = this.ilkYaprak(birim) || birim.ilk;
+      let saglam = !isaretci(this.sayfa(p) || Buffer.alloc(SAYFA), 8).sayfa;
+      while (saglam && p.sayfa) {
         const b = this.sayfa(p);
         if (!uygun(b) || b[1] !== 1 || b[3] !== 0 || gorulen.has(anahtar(p))) { saglam = false; break; }
         gorulen.add(anahtar(p));
@@ -337,6 +337,31 @@ class SqlYedek {
       gorulen.add(anahtar(p));
       yield b;
     }
+  }
+  // Kümeli dizinin en soldaki yaprağı, kökten inerek. Birim kaydındaki "ilk sayfa" yalnız ipucudur: veritabanı
+  // küçültülünce ya da sayfalar bölününce güncellenmez ve ayrılmamış ya da başka yerdeki bir sayfayı gösterebilir.
+  // Bulunamazsa null.
+  ilkYaprak(birim) {
+    const nesne = Number((birim.id >> 16n) & 0xffffffffn);
+    const dizin = Number(birim.id >> 48n);
+    let p = birim.kok;
+    let duzey = null;
+    for (let i = 0; p.sayfa && i < 32; i++) {
+      const b = this.sayfa(p);
+      if (!b || b.readUInt32LE(24) !== nesne || b.readUInt16LE(6) !== dizin || (duzey !== null && b[3] !== duzey - 1)) return null;
+      duzey = b[3];
+      if (duzey === 0) return b[1] === 1 && !isaretci(b, 8).sayfa ? p : null;
+      if (b[1] !== 2 || !b.readUInt16LE(22)) return null;
+      const o = b.readUInt16LE(SAYFA - 2);
+      const boy = b.readUInt16LE(14); // sabit bölüm; çocuk göstergesi son 6 bayttır
+      if (o < BASLIK || o + boy > SAYFA || boy < 7) return null;
+      if (b[o] & 1) { // sıkıştırılmış dizin kaydı: gösterge son sütundur
+        const son = this.cdCoz(b.subarray(o)).at(-1)?.b;
+        if (son?.length !== 6) return null;
+        p = isaretci(son, 0);
+      } else p = isaretci(b, o + boy - 6);
+    }
+    return null;
   }
   ayrilmisMi(p) {
     const pfs = this.sayfa({ dosya: p.dosya, sayfa: p.sayfa < 8088 ? 1 : p.sayfa - (p.sayfa % 8088) });

@@ -261,10 +261,11 @@ function xmlOku(b) {
       const onek = adlar[sayi()];
       const yerel = adlar[sayi()];
       if (yerel === undefined || onek === undefined) throw hata('bozuk XML');
-      nitelikli.push(onek ? `${onek}:${yerel}` : yerel);
+      // xmlns:p1 bildiriminde önek "xmlns:p1", yerel ad boştur
+      nitelikli.push(onek && yerel ? `${onek}:${yerel}` : onek || yerel);
     } else if (t === 0xf8) { const a = ad(); etiketKapat(); s += `<${a}`; yigin.push(a); acik = true; }
     else if (t === 0xf6) { const a = ad(); ozKapat(); s += ` ${a}="`; oz = true; }
-    else if (t === 0xf5) etiketKapat();
+    else if (t === 0xf5) ozKapat(); // öznitelikler bitti; öğe boşsa <a /> kalır
     else if (t === 0xf7) {
       if (!yigin.length) throw hata('bozuk XML');
       ozKapat();
@@ -274,10 +275,23 @@ function xmlOku(b) {
     else if (t === 0xe4) { etiketKapat(); s += `<![CDATA[${metin16()}`; }
     else if (t === 0xe3 || t === 0xe5) s += ']]>';
     else if (t === 0xf3) { etiketKapat(); s += `<!--${metin16()}-->`; }
+    else if (t === 0xf4) { // işlem yönergesi: ad dizini, metin
+      const a = adlar[sayi()];
+      if (!a) throw hata('bozuk XML');
+      etiketKapat();
+      const m = metin16();
+      s += `<?${a}${m && ' '}${m}?>`;
+    } else if (t === 0xea) al(sayi()); // uzantı bölümü: boyu yazılıdır, içerik taşımaz
     else if (t === 0xfd) etiketKapat();
     else if (t === 0x02) yaz(String(al(4).readInt32LE(0)));
     else if (t === 0x08) yaz(String(al(8).readBigInt64LE(0)));
     else if (t === 0x86) yaz(al(1)[0] ? 'true' : 'false');
+    else if (t === 0x87) { // şemalı XML'de xs:decimal: boy, duyarlık, ölçek, işaret, tamsayı (küçük uç); sondaki sıfırlar yazılmaz
+      const x = al(al(1)[0]);
+      if (x.length < 4 || x.length > 19 || x[1] > 38) throw hata('bozuk XML');
+      const m = decimalOku(x.subarray(2), x[1]);
+      yaz(m.includes('.') ? m.replace(/\.?0+$/, '') : m);
+    }
     else throw hata('desteklenmeyen XML');
     if (s.length > 1 << 26) throw hata('bozuk XML');
   }

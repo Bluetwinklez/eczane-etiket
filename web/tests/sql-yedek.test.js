@@ -32,7 +32,8 @@ const ofsetli = (v) => {
   const m = /^(\d\d)\/(\d\d)\/(\d{4}) (\S+) /.exec(v || '');
   return m ? `${m[3]}-${m[1]}-${m[2]} ${m[4]}` : v && v.slice(0, 19);
 };
-function karsilastir(yollar, beklenen) {
+// hesaplanan: tablo -> diskte saklanmayan sütunlar. XML'de SQL Server istemcisi satır sonunu CRLF yazar, dosyada LF durur.
+function karsilastir(yollar, beklenen, hesaplanan = { 'dbo.STOK': ['KARMA'] }) {
   const y = new SqlYedek(yollar);
   try {
     assert.deepEqual(y.tablolar().map((t) => `${t.sema}.${t.ad}`).sort(), Object.keys(beklenen).sort());
@@ -41,12 +42,12 @@ function karsilastir(yollar, beklenen) {
       const t = y.tanim(sema, kalan.join('.'));
       const okunan = [...y.satirlar(t, { ikili: true })];
       const adlar = t.sutunlar.map((s) => s.ad);
-      assert.deepEqual(b.sutunlar.map((s) => s.ad).filter((a) => !adlar.includes(a)), ad === 'dbo.STOK' ? ['KARMA'] : [], ad);
+      assert.deepEqual(b.sutunlar.map((s) => s.ad).filter((a) => !adlar.includes(a)), hesaplanan[ad] || [], ad);
       const yer = adlar.map((a) => b.sutunlar.findIndex((s) => s.ad === a));
       const tur = yer.map((i) => b.sutunlar[i].tur);
-      const metin = (satir) => JSON.stringify(satir.map((v, i) => (tur[i] === 'datetimeoffset' ? ofsetli(v) : v) ?? null));
+      const metin = (satir) => JSON.stringify(satir.map((v, i) => (tur[i] === 'datetimeoffset' ? ofsetli(v) : tur[i] === 'xml' && v ? v.replaceAll('\r\n', '\n') : v) ?? null));
       assert.deepEqual(okunan.map(metin).sort(), b.satirlar.map((s) => metin(yer.map((i) => s[i]))).sort(), ad);
-      assert.deepEqual(y.okumaUyarilari(t, okunan.length).filter((u) => !u.includes('KARMA')), [], ad);
+      assert.deepEqual(y.okumaUyarilari(t, okunan.length).filter((u) => !hesaplanan[ad] || u !== `hesaplanan sütunlar yedekte saklanmaz, okunmadı: ${hesaplanan[ad].join(', ')}`), [], ad);
     }
     assert.deepEqual(y.uyarilar.filter((u) => !u.startsWith('Dosyada 2 yedek')), []);
   } finally {
@@ -117,6 +118,145 @@ test('sayfaları sırasız ve iki parçaya bölünmüş yedek, parçalar ters s�
   karsilastir([b, a], tamBeklenen);
   assert.throws(() => new SqlYedek([a]), /2 dosyaya bölünmüş, 1 dosya seçildi.*bütün parçalarını/);
   assert.throws(() => new SqlYedek([a, a]), /iki kez seçildi/);
+});
+
+// SQL Server'ın yazma düzeni: veri bölümü 1 MB'a dolgu sayfalarıyla (tür 101) tamamlanır, değişen ilk uzamlar
+// ikinci bir MSDA bloğunda yeniden yazılır, CHECKSUM'lu yedekte akışların ardından CSUM gelir.
+const dolguSayfasi = Buffer.alloc(SAYFA);
+dolguSayfasi.set([1, 101, 0, 0, 0, 2]);
+const msda = (sayfaListesi) => {
+  const veri = Buffer.concat([Buffer.from([0, 0]), ...sayfaListesi]);
+  const b = blok('MSDA', [['MQDA', veri], ['CSUM', Buffer.alloc(4)], ['MQDA', Buffer.alloc(0)]], Math.ceil((veri.length + 300) / 1024) * 1024);
+  b.writeUInt16LE(258, 60 + 6);
+  return b;
+};
+const uzamSayfalari = (harita, u) => Array.from({ length: 8 }, (_, i) => harita.get(u * 8 + i) || Buffer.alloc(SAYFA));
+const dolgu = (n) => Array(n * 8).fill(dolguSayfasi);
+const kume = (...bloklar) => Buffer.concat([blok('SSET', []), blok('MSCI', [['MQCI', SCIN]], 4096), ...bloklar]);
+const TAPE = kap(null).subarray(0, 1024);
+
+test('dolgu sayfaları ve yeniden yazılan ilk uzamlar: ne bozukluk sayılır ne kayıt kaybettirir', () => {
+  const eski = new Map(sayfalar);
+  eski.set(9, Buffer.alloc(SAYFA)); // ilk yazılan açılış uzamı geçersiz; sonra yazılan geçerlidir
+  const ana = msda([...uzamlar.flatMap((u) => uzamSayfalari(eski, u)), ...dolgu(16)]);
+  const yeni = msda([...uzamSayfalari(sayfalar, 0), ...uzamSayfalari(sayfalar, 1), ...dolgu(uzamlar.length * 2)]);
+  karsilastir([yaz(Buffer.concat([TAPE, kume(ana, yeni)]))], tamBeklenen);
+  karsilastir([yaz(Buffer.concat([TAPE, kume(ana, yeni), kume(ana, yeni)]))], tamBeklenen);
+  // Kimliği tutmayan gerçek sayfalar hâlâ reddedilir
+  const kaymis = uzamlar.flatMap((u) => uzamSayfalari(sayfalar, u));
+  assert.throws(() => new SqlYedek([yaz(Buffer.concat([TAPE, kume(msda([Buffer.alloc(SAYFA), ...kaymis, ...Array(7).fill(Buffer.alloc(SAYFA))]))]))]), /tanınamadı/);
+});
+
+// Sağlama toplamı kapatılarak değiştirilen sayfa kopyası
+const degisken = (harita) => (no) => {
+  const b = Buffer.from(harita.get(no));
+  b.writeUInt16LE(b.readUInt16LE(4) & ~0x300, 4);
+  harita.set(no, b);
+  return b;
+};
+const stokYapraklari = () => yedekle([tamYol], {}, (y) => {
+  const t = y.tanim('dbo', 'STOK');
+  return { birim: y.birimler.get(t.kumeler[0].id), yaprak: [...y.sayfalar(t.kumeler[0], { bozukSayfa: 0 })].map((p) => p.readUInt32LE(32)) };
+});
+
+test('ikinci veri dosyasındaki uzam ayrı MSDA bloğundan bulunur', () => {
+  const { yaprak } = stokYapraklari();
+  const u = yaprak.slice(8).map((n) => n >> 3).find((x) => Array.from({ length: 8 }, (_, i) => x * 8 + i).every((n) => yaprak.indexOf(n) > 0));
+  assert.ok(u);
+  const m = new Map(sayfalar);
+  const ac2 = degisken(m);
+  for (const no of yaprak) {
+    const b = m.get(no);
+    for (const o of [8, 16]) if (b.readUInt32LE(o) >> 3 === u) ac2(no).writeUInt16LE(2, o + 4);
+    if (no >> 3 === u) ac2(no).writeUInt16LE(2, 36);
+  }
+  // Dizin kökündeki göstergeler zinciri etkilemez; yalnız ilk yaprağa inilir.
+  const birinci = msda([...uzamlar.filter((x) => x !== u).flatMap((x) => uzamSayfalari(m, x)), ...dolgu(5)]);
+  const ikinci = msda([...uzamSayfalari(m, u), ...dolgu(uzamlar.length)]);
+  karsilastir([yaz(Buffer.concat([TAPE, kume(birinci, ikinci)]))], tamBeklenen);
+});
+
+test('birim kaydındaki "ilk sayfa" eskimişse kökten inilir; satır kaybı ve boş uyarı olmaz', () => {
+  const { birim, yaprak } = stokYapraklari();
+  for (const ilk of [yaprak[30], 99999]) { // zincirin ortası; ayrılmamış sayfa
+    let n = 0;
+    const yol = mdfYaz('ilk.mdf', (m) => {
+      const ac2 = degisken(m);
+      for (const [no, b] of m) {
+        if (b[1] !== 1 || b.readUInt32LE(24) !== 7) continue;
+        for (let i = 0; i < b.readUInt16LE(22); i++) {
+          const o = b.readUInt16LE(SAYFA - 2 - 2 * i);
+          if (b.readBigUInt64LE(o + 4) === birim.id) { ac2(no).writeUInt32LE(ilk, o + 27); n++; }
+        }
+      }
+    });
+    assert.equal(n, 1);
+    karsilastir([yol], tamBeklenen);
+  }
+});
+
+test('ikili XML: işlem yönergesi, uzantı, ad alanı öneki ve xs:decimal', () => {
+  const m = (s) => Buffer.concat([Buffer.from([s.length]), Buffer.from(s, 'utf16le')]);
+  const ondalik = (olcek, isaret, n) => { const b = Buffer.alloc(21); b.set([0x87, 19, 38, olcek, isaret]); b.writeBigUInt64LE(n, 5); return b; };
+  const ad = (s) => Buffer.concat([Buffer.from([0xf0]), m(s)]);
+  const xml = (...p) => D.xmlOku(Buffer.concat([Buffer.from([0xdf, 0xff, 2, 0xb0, 4]), ...p]));
+  assert.equal(xml(
+    ad('stil'), Buffer.from([0xf4, 1]), m('href="a.xsl"'), Buffer.from([0xea, 5, 0, 11, 0, 1, 0]),
+    ad('urn:x'), ad('p'), ad('Fiyat'), ad('xmlns:p'), ad(''), Buffer.from([0xef, 2, 3, 4, 0xef, 0, 5, 6]),
+    Buffer.from([0xf8, 1, 0xf6, 2, 0x11]), m('urn:x'), Buffer.from([0xf5]), ondalik(10, 1, 1180000000000n), Buffer.from([0xf7])
+  ), '<?stil href="a.xsl"?><p:Fiyat xmlns:p="urn:x">118</p:Fiyat>');
+  for (const [o, i, n, s] of [[10, 0, 10000000n, '-0.001'], [2, 1, 1250n, '12.5'], [0, 1, 100n, '100'], [10, 1, 0n, '0']]) assert.equal(xml(ondalik(o, i, n)), s);
+  assert.throws(() => xml(Buffer.from([0xea, 50, 1])), /bozuk XML/);
+  assert.throws(() => xml(Buffer.from([0x87, 19, 38])), /bozuk XML/);
+});
+
+// Ayrılmış her sayfa yedekte vardır, kimliği ve sağlaması tutar
+function sayfalariDenetle(yol) {
+  yedekle([yol], {}, (y) => {
+    const { anahtar } = y.kaynak.bilgi.dizin;
+    let n = 0;
+    for (const dosya of new Set([...anahtar].map((a) => Math.floor(a / 2 ** 32)))) {
+      const son = Math.max(...[...anahtar].filter((a) => Math.floor(a / 2 ** 32) === dosya).map((a) => a % 2 ** 32)) * 8 + 8;
+      for (let sayfa = 0; sayfa < son; sayfa++) {
+        if (y.ayrilmisMi({ dosya, sayfa }) !== true) continue;
+        assert.ok(y.sayfa({ dosya, sayfa }), `${dosya}:${sayfa}`);
+        n++;
+      }
+    }
+    assert.ok(n > 100);
+  });
+}
+
+// tool/bak-ornek/uret.ps1 üretir: iki veri dosyası, takma adlı türler, şemalı XML, küçültülmüş dosya, iki CHECKSUM'lu küme
+const COKLU = fs.existsSync(path.join(ORNEK, 'coklu.bak.gz'));
+test('iki veri dosyalı gerçek yedek (coklu.bak) SQL Server\'ın okuduğuyla aynı', { skip: !COKLU }, () => {
+  const yol = yaz(ac('coklu.bak'));
+  sayfalariDenetle(yol);
+  karsilastir([yol], JSON.parse(ac('coklu-beklenen.json')), { 'dbo.URUN': ['IKIKATI'] });
+});
+
+// Microsoft'un AdventureWorksLT örnekleri depoya konmaz: ECZAM_BAK_MS klasörü verilirse denenir.
+const MS = process.env.ECZAM_BAK_MS || path.join(ORNEK, 'yok');
+test('Microsoft örnek yedekleri (varsa): 2012-2022, bütün tablolar ve hücreler', { skip: !fs.existsSync(MS) }, () => {
+  const dosyalar = fs.readdirSync(MS).filter((a) => /^AdventureWorksLT\d{4}\.bak$/.test(a));
+  assert.ok(dosyalar.length);
+  for (const a of dosyalar) {
+    const yol = path.join(MS, a);
+    sayfalariDenetle(yol);
+    const beklenen = path.join(MS, 'beklenen', a.replace('AdventureWorks', '').replace('.bak', '-beklenen.json'));
+    if (fs.existsSync(beklenen)) {
+      karsilastir([yol], JSON.parse(fs.readFileSync(beklenen, 'utf8').replace(/^\ufeff/, '')), { 'SalesLT.SalesOrderDetail': ['LineTotal'], 'SalesLT.SalesOrderHeader': ['SalesOrderNumber', 'TotalDue'] });
+    }
+    yedekle([yol], {}, (y) => {
+      const sayilar = y.tablolar().map((t) => {
+        const d = y.tanim(t.sema, t.ad);
+        const n = [...y.satirlar(d)].length;
+        assert.deepEqual(y.okumaUyarilari(d, n).filter((u) => !u.startsWith('hesaplanan sütunlar')), [], `${a} ${t.ad}`);
+        return n;
+      });
+      assert.deepEqual(sayilar, [1, 0, 450, 847, 417, 295, 41, 762, 128, 762, 542, 32], a);
+    });
+  }
 });
 
 const HAM = process.env.ECZAM_BAK_ORNEK || path.join(ORNEK, 'yok'); // tool/bak-ornek/uret.ps1 çıktısının klasörü

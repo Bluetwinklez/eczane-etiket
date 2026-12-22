@@ -1579,7 +1579,7 @@
               <li>Eski programda <b>stok / ilaç listesi</b>, <b>hasta / müşteri (cari) listesi</b> ve <b>depo / firma listesi</b> ekranlarını açın.</li>
               <li>Listeyi tümüyle gösterip <b>Excel'e aktar</b> (ya da Yazdır → Excel / Dosyaya kaydet) ile kaydedin. Hangi sütunların geldiği önemli değil; burada eşleştirilir.</li>
               <li>Programın klasöründeki <b>.dbf</b> dosyaları ya da yedek klasöründeki <b>.db / .sql / .zip</b> yedekleri de doğrudan yüklenebilir.</li>
-              <li><b>SQL Server yedeği (.bak)</b> ve veri dosyası (.mdf) doğrudan okunur; SQL Server kurmanız gerekmez. <b>Tam yedek</b> seçin; ZIP içindeki (şifreli ZIP dahil) yedek de açılır. Sıkıştırılmış yedek, bu bilgisayarda SQL Server varsa onunla açılır; şifreli yedek için sertifikası da gerekir. 150 MB'tan büyük yedeği yukarıdaki <b>Klasör seç</b> ile bulun.</li>
+              <li><b>SQL Server yedeği (.bak)</b> ve veri dosyası (.mdf) doğrudan okunur; SQL Server kurmanız gerekmez. <b>Tam yedek</b> seçin; sıkıştırılmış yedek ve ZIP içindeki (şifreli ZIP dahil) yedek de açılır. Şifreli yedek yalnız sertifikasının bulunduğu SQL Server ile açılır. 150 MB'tan büyük yedeği yukarıdaki <b>Klasör seç</b> ile bulun.</li>
               <li>Access (.mdb) dosyası bu alandan yüklenemez, yukarıdaki tarama ile okunur. Firebird (.fdb) yedeği doğrudan okunamaz; bu durumda listeleri Excel'e aktarın ya da programın destek hattından "Excel/CSV dışa aktarım" isteyin.</li>
             </ol></details>
         </div>
