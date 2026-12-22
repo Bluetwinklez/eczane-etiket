@@ -62,3 +62,30 @@ for (const eskiSurum of [2, 0]) {
     }
   });
 }
+
+test('sürüm 26 veritabanının yükseltilmesi, boş kurulumla aynı şemayı verir ve ikinci açılış bir şey değiştirmez', () => {
+  const { SGK_ALACAK_TABLOLARI } = require('../server/sgkAlacakSema');
+  const { dbYolu, temizle } = bosDiskDbOlustur('eczam-sgk-sema-');
+  const sema = () => {
+    const vt = new DatabaseSync(dbYolu);
+    try {
+      return vt.prepare("SELECT type, name, tbl_name, sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite_stat%' ORDER BY type, name").all().map((r) => ({ ...r }));
+    } finally { vt.close(); }
+  };
+  try {
+    ac(dbYolu);
+    const bosKurulum = sema();
+    const vt = new DatabaseSync(dbYolu);
+    try {
+      vt.exec('PRAGMA foreign_keys = OFF');
+      for (const t of [...SGK_ALACAK_TABLOLARI].reverse()) vt.exec(`DROP TABLE ${t}`);
+      vt.exec('PRAGMA user_version = 26');
+    } finally { vt.close(); }
+    assert.notDeepEqual(sema(), bosKurulum);
+    const son = ac(dbYolu);
+    assert.equal(son.v, son.hedef);
+    assert.deepEqual(sema(), bosKurulum);
+    ac(dbYolu);
+    assert.deepEqual(sema(), bosKurulum);
+  } finally { temizle(); }
+});

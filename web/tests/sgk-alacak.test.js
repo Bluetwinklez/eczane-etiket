@@ -380,3 +380,34 @@ test('bildirimler: geciken ödeme, yeni kesinti, yaklaşan itiraz ve kesilmemiş
     S.ayarKaydet(1, eskiAyar);
   } finally { await s.kapat(); }
 });
+
+test('kasada satılmış reçete Medula kaydına bağlanınca beklenen SGK ödemesinde bir kez sayılır; karar bekleyen sayılmaz', async () => {
+  temizle();
+  const s = await sunucuBaslat();
+  try {
+    const admin = await girisliIstemci(s.base, 'admin');
+    const medula = require('../server/kamu/medula');
+    const donem = bugun.slice(0, 7);
+    const u = (await admin.post('/api/ilaclar', { ad: 'SGK Tek Sayım Ürünü', barkod: '8690000177770', satis_fiyati: 100, alis_fiyati: 50, stok: 10 })).data;
+    const sat = async (no, adet) => {
+      const r = await admin.post('/api/satislar', { kalemler: [{ ilac_id: u.id, adet }], odeme_tipi: 'sgk', sgk_recete: true, recete_no: no });
+      assert.equal(r.status, 201, JSON.stringify(r.data));
+      return r.data.id;
+    };
+    const recete = (no, adet) => ({ recete_no: no, alim_tarihi: bugun, recete_tarihi: bugun, recete_turu: 'beyaz', kapsam_turu: null, toplam: adet * 100, odenecek: adet * 80, katilim_payi: adet * 15,
+      eczane_indirimi: adet * 5, majistral: 0, karekodlar: [], ilaclar: [{ barkod: u.barkod, ad: u.ad, adet, tutar: adet * 100 }] });
+    db.exec('DELETE FROM sgk_donemleri'); // önceki test bu ayı kapattı
+    const once = R.dokum(1, donem).toplam.beklenen_kurus;
+    const satisId = await sat('TEKSAY1', 2);
+    await sat('TEKSAY2', 1);
+    assert.equal(R.dokum(1, donem).toplam.beklenen_kurus, once, 'yalnız kasa satışı beklenen ödeme değildir');
+    const r = medula.aktar(1, null, { receteler: [recete('TEKSAY1', 2), recete('TEKSAY2', 3)], silinen: [] });
+    assert.deepEqual([r.baglanan, r.aktarilan, r.karar_bekleyen.length], [[{ recete_no: 'TEKSAY1', satis_id: satisId }], 0, 1]);
+    const d = (await admin.get(`${U}/dokum/${donem}`)).data;
+    assert.equal(d.toplam.beklenen_kurus - once, 16000);
+    const l = (await admin.get(`${U}/receteler/${donem}`)).data.receteler;
+    assert.deepEqual(l.filter((x) => x.recete_no.startsWith('TEKSAY')).map((x) => [x.recete_no, x.satis_id, x.dahil, x.brut_kurus, x.odenecek_kurus]), [['TEKSAY1', satisId, true, 20000, 16000]]);
+    assert.equal(medula.aktar(1, null, { receteler: [recete('TEKSAY1', 2)], silinen: [] }).atlanan, 1);
+    assert.equal(R.dokum(1, donem).toplam.beklenen_kurus - once, 16000);
+  } finally { await s.kapat(); }
+});

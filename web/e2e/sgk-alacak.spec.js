@@ -155,7 +155,7 @@ test('Medula betigi: ad, TC, sifre ve gizli alan sayfadan cikmaz', async ({ page
   const v = JSON.parse(govde).sayfa;
   expect(v.alanlar).toEqual(expect.arrayContaining([{ etiket: 'Dönem', deger: '2026/10' }, { etiket: 'Döküm No', deger: 'D-9' }]));
   expect(v.tablolar).toHaveLength(1);
-  expect(v.tablolar[0].satirlar[1]).toEqual(['2TEST1', '', '', '50,00', expect.stringContaining('rapor eksik'), '', '05.11.2026']);
+  expect(v.tablolar[0].satirlar[1]).toEqual(['2TEST1', '', '', '50,00', expect.stringMatching(/^Hasta: \*+ .*eksik$/), '', '05.11.2026']);
   // Gönderilen sayfayı ayrıştırıcı tanır
   const { sayfaOku } = require('../server/medulaSayfaOku');
   const o = sayfaOku(v, { gruplar: [{ kod: 'A', ad: 'A grubu' }] });
