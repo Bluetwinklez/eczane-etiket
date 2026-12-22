@@ -2,6 +2,7 @@ const crypto = require('node:crypto');
 const http2 = require('node:http2');
 const { db } = require('./db');
 const { yerelGun } = require('./zaman');
+const { fcmAyar, fcmGonder } = require('./fcm');
 
 const TURLER = {
   gun_sonu: { baslik: 'Gün sonu özeti hazır', mesaj: 'Günün özetini Eczam’da görüntüleyin.', yonetim: true, gunluk: 'son_gun_sonu' },
@@ -73,10 +74,11 @@ function tercihOku(ham, rol) {
   ]));
 }
 
-async function pushGonder(tur, { sube, kullanici, gun = yerelGun(), gonderici = apnsGonder } = {}) {
-  const ayar = apnsAyar();
+async function pushGonder(tur, { sube, kullanici, gun = yerelGun(), gonderici, istek, bekle } = {}) {
+  const ayarlar = { ios: apnsAyar(), android: fcmAyar() };
   const tip = TURLER[tur];
-  if ((!ayar && gonderici === apnsGonder) || !tip || process.env.ECZAM_DEMO === '1') return { gonderilen: 0 };
+  if ((!gonderici && !ayarlar.ios && !ayarlar.android) || !tip || process.env.ECZAM_DEMO === '1') return { gonderilen: 0 };
+  const platformGonderici = { ios: apnsGonder, android: (c, i, a) => fcmGonder(c, i, a, { istek, bekle }) };
   const cihazlar = db.prepare(
     `SELECT b.*, u.rol, u.push_tercihleri FROM bildirim_cihazlari b
      JOIN kullanicilar u ON u.id = b.kullanici_id
@@ -85,7 +87,8 @@ async function pushGonder(tur, { sube, kullanici, gun = yerelGun(), gonderici = 
   const icerik = { aps: { alert: { title: tip.baslik, body: tip.mesaj }, sound: 'default' }, tur };
   let gonderilen = 0;
   for (const cihaz of cihazlar) {
-    if (!tercihOku(cihaz.push_tercihleri, cihaz.rol)[tip.tercih || tur]) continue;
+    const ayar = ayarlar[cihaz.platform];
+    if ((!gonderici && !ayar) || !tercihOku(cihaz.push_tercihleri, cihaz.rol)[tip.tercih || tur]) continue;
     if (tip.gunluk) {
       const { changes } = db.prepare(
         `UPDATE bildirim_cihazlari SET ${tip.gunluk} = ?
@@ -95,7 +98,7 @@ async function pushGonder(tur, { sube, kullanici, gun = yerelGun(), gonderici = 
     }
     let durum;
     try {
-      durum = await gonderici(cihaz, icerik, ayar);
+      durum = await (gonderici || platformGonderici[cihaz.platform])(cihaz, icerik, ayar);
     } catch {
       // Provider hatalari ana islemi kesmez; belirtec ve anahtar gunluge yazilmaz.
     }
@@ -111,7 +114,7 @@ async function pushGonder(tur, { sube, kullanici, gun = yerelGun(), gonderici = 
 }
 
 async function zamanliPush(simdi, saat) {
-  if (!apnsAyar()) return;
+  if (!apnsAyar() && !fcmAyar()) return;
   const [gun, tamSaat] = simdi.toISOString().split('T');
   const yerelSaat = tamSaat.slice(0, 5);
   const { bitisTahminleri } = require('./routes/hatirlatmalar');

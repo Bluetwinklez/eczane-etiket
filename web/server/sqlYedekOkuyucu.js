@@ -5,7 +5,7 @@
 //  3. Satırlar yığın (IAM) ya da kümeli dizin (yaprak zinciri) sırasıyla çözülür.
 // Dosya güvenilmez girdidir: her konum denetlenir, her zincir ziyaret kümesiyle sınırlıdır. Bozuk içerik
 // ya açık bir Türkçe hatayla biter ya da sayılıp uyarı olarak bildirilir; sessizce atlanmaz.
-const { SayfaKaynagi, SAYFA, hata, lsnOku, lsnFark, TAM_YEDEK } = require('./sqlYedekKap');
+const { SayfaKaynagi, SAYFA, hata, sunucuHatasi, lsnOku, lsnFark, TAM_YEDEK } = require('./sqlYedekKap');
 const D = require('./sqlYedekDeger');
 
 const BASLIK = 96;
@@ -17,7 +17,7 @@ const EN_COK_SUTUN = 4096;
 const ONBELLEK_SAYFA = 64;
 // Satır/sayfa sıkıştırmasında gerçek SQL Server örneğiyle karşılaştırılmış türler (aynı kuralı kullanan küçük tamsayılarla)
 const DOGRULANAN_SIKI = new Set([D.T.bigint, D.T.int, D.T.smallint, D.T.tinyint, D.T.bit, D.T.money, D.T.smallmoney, D.T.decimal, D.T.numeric, D.T.datetime, D.T.nvarchar, D.T.nchar, D.T.varchar, D.T.char, D.T.uniqueidentifier]);
-const bozukSistem = () => hata(`Yedeğin sistem tabloları okunamadı; dosya şifrelenmiş (TDE), eksik ya da bozuk olabilir. ${TAM_YEDEK}`);
+const bozukSistem = () => sunucuHatasi(`Yedeğin sistem tabloları okunamadı; dosya şifrelenmiş (TDE), eksik ya da bozuk olabilir. ${TAM_YEDEK}`);
 const kendiHatasi = (err) => err instanceof Error && err.constructor === Error && err.code === undefined;
 
 // ---- Sayfa koruması ----
@@ -124,7 +124,7 @@ class SqlYedek {
     }
     this.surum = acilis.readUInt16LE(BASLIK + 4);
     if (this.surum < 500 || this.surum > 2000) throw bozukSistem();
-    if (this.surum < EN_ESKI_SURUM) throw hata('Bu yedek SQL Server 2005 ya da daha eski bir sürümden; doğrudan okunamaz. Yedeği SQL Server 2008 R2 ile 2022 arası bir sürümde geri yükleyip yeni bir tam yedek alın ya da listeleri Excel\'e aktarın.');
+    if (this.surum < EN_ESKI_SURUM) throw sunucuHatasi('Bu yedek SQL Server 2005 ya da daha eski bir sürümden; doğrudan okunamaz. Yedeği SQL Server 2008 R2 ile 2022 arası bir sürümde geri yükleyip yeni bir tam yedek alın ya da listeleri Excel\'e aktarın.');
     this.veritabani = acilis.toString('utf16le', BASLIK + 52, BASLIK + 52 + 256).replace(/[\0\u2020][\0\u2020 ]*$/, '').trimEnd() || bilgi.yapi?.veritabani || '';
     if (bilgi.yapi?.veritabani) this.veritabani = bilgi.yapi.veritabani;
     this.tarih = bilgi.yapi?.tarih || null;
@@ -162,7 +162,7 @@ class SqlYedek {
     const satirlar = (nesne) => this.sistemKayitlari(sistemYeri(nesne), nesne);
     const oku = (nesne, alanlar) => {
       const d = this.sistemDuzeni(nesne);
-      for (const a of alanlar) if (!d.has(a)) throw hata(`Bu SQL Server sürümünün (iç sürüm ${this.surum}) düzeni desteklenmiyor. ${TAM_YEDEK}`);
+      for (const a of alanlar) if (!d.has(a)) throw sunucuHatasi(`Bu SQL Server sürümünün (iç sürüm ${this.surum}) düzeni desteklenmiyor. ${TAM_YEDEK}`);
       return (r, a) => {
         const s = d.get(a);
         if (s.degisken) return this.degiskenAlan(r, s.yer).toString('utf16le');
@@ -282,8 +282,8 @@ class SqlYedek {
     if (!t) throw hata('Tablo yedekte bulunamadı. Dosyayı yeniden seçin.');
     const uyarilar = new Set();
     const kumeler = this.kumeler.get(t.id) || [];
-    if (!kumeler.length) throw hata('Bu tablo diskte saklanmayan (bellek içi) bir tablo; yedekten okunamaz. Listeyi eski programdan Excel\'e aktarın.');
-    if (kumeler.some((k) => k.siki > 2)) throw hata('Bu tablo sütun deposu (columnstore) biçiminde; yedekten okunamaz. Listeyi eski programdan Excel\'e aktarın.');
+    if (!kumeler.length) throw sunucuHatasi('Bu tablo diskte saklanmayan (bellek içi) bir tablo; yedekten okunamaz. Listeyi eski programdan Excel\'e aktarın.');
+    if (kumeler.some((k) => k.siki > 2)) throw sunucuHatasi('Bu tablo sütun deposu (columnstore) biçiminde; yedekten okunamaz. Listeyi eski programdan Excel\'e aktarın.');
     const hepsi = this.sutunlar.get(t.id) || [];
     const sutunlar = hepsi.filter((s) => !this.hesaplanan(t.id, s));
     if (!sutunlar.length) throw bozukSistem();

@@ -47,6 +47,7 @@ const AYARLAR = {
   SMTP_USER: { denet: herhangi, ornek: true },
   SMTP_PASS: { denet: herhangi, gizli: true, ornek: true },
   SMTP_FROM: { denet: herhangi, ornek: true },
+  ECZAM_EPOSTA_SIFRE: { denet: herhangi, gizli: true, ornek: true },
   SMS_SAGLAYICI: { denet: (v) => ['netgsm', 'webhook'].includes(v.toLowerCase()), beklenen: 'netgsm ya da webhook', ornek: true },
   NETGSM_KULLANICI: { denet: herhangi, ornek: true },
   NETGSM_SIFRE: { denet: herhangi, gizli: true, ornek: true },
@@ -66,6 +67,8 @@ const AYARLAR = {
   ECZAM_APNS_PRIVATE_KEY: { denet: herhangi, gizli: true },
   ECZAM_APNS_TOPIC: { denet: herhangi },
   ECZAM_APNS_SANDBOX: { denet: acKapa, beklenen: '0 ya da 1' },
+  ECZAM_FCM_SERVICE_ACCOUNT: { denet: (v) => Boolean(require('./fcm').hesapCoz(v)), beklenen: 'hizmet hesabı JSON metni (tek satır)', gizli: true },
+  ECZAM_FCM_SERVICE_ACCOUNT_FILE: { denet: herhangi },
   ECZAM_BULUT: { denet: acKapa, beklenen: '0 ya da 1' },
   ECZAM_DEMO: { denet: acKapa, beklenen: '0 ya da 1' },
   // 0: panel özeti gölge satış özeti yerine ham defterden hesaplanır (server/satisOzeti.js)
@@ -96,7 +99,7 @@ const TAKIMLAR = [
   ['ECZAM_APNS_KEY_ID', 'ECZAM_APNS_TEAM_ID', 'ECZAM_APNS_PRIVATE_KEY']
 ];
 const SUBEYE_OZEL = /^(MEDULA|ITS)_(KULLANICI|SIFRE)_(\d+)$/;
-const SERBEST = /^ECZAM_DEPO_KIMLIK_[A-Z0-9_]+$/;
+const SERBEST = /^ECZAM_(?:DEPO_KIMLIK_[A-Z0-9_]+|EPOSTA_SIFRE_\d+)$/;
 const BIZIM = /^(ECZAM_|ECZANEM_|MEDULA_|ITS_|SMTP_|SMS_|NETGSM_)/;
 
 function denetle(ortam = process.env) {

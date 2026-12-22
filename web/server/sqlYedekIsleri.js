@@ -40,10 +40,20 @@ function dosyaKimligi(yol) {
 }
 
 // ---- İşçide çalışan işler ----
+// Kodlu hata işçiden ana sürece kodla geçer (agirIs.js); yerelKaynak.yedekHatasi onu yeniden açar.
 function listele({ yollar }) {
+  try {
+    return listeleIc(yollar);
+  } catch (err) {
+    if (err.sunucuIle) err.code = 'SUNUCU_ILE';
+    throw err;
+  }
+}
+function listeleIc(yollar) {
   const { yedekle } = require('./sqlYedekOkuyucu');
   return yedekle(yollar, {}, (y) => {
     const uyarilar = [];
+    let sunucuIle = false;
     let okunamayan = 0;
     const tablolar = y.tablolar().map((t) => {
       const s = { sema: t.sema, tablo: t.ad, satir: t.satir, basliklar: t.sutunlar, satirlar: [], onizleme_hatasi: false };
@@ -51,12 +61,13 @@ function listele({ yollar }) {
         s.satirlar = [...y.satirlar(y.tanim(t.sema, t.ad), { sinir: ONIZLEME_SATIR, enCokMetin: 400 })];
       } catch (err) {
         s.onizleme_hatasi = true;
+        if (err.sunucuIle) sunucuIle = true;
         if (++okunamayan <= 5) uyarilar.push(`${t.sema}.${t.ad}: ${err.constructor === Error ? err.message : 'okunamadı'}`);
       }
       return s;
     });
     if (okunamayan > 5) uyarilar.push(`${okunamayan - 5} tablo daha okunamadı.`);
-    return { veritabani: y.veritabani, tarih: y.tarih, kayit: y.kayit(), tablolar, uyarilar: [...y.uyarilar, ...uyarilar] };
+    return { veritabani: y.veritabani, tarih: y.tarih, kayit: y.kayit(), tablolar, sunucuIle, uyarilar: [...y.uyarilar, ...uyarilar] };
   });
 }
 

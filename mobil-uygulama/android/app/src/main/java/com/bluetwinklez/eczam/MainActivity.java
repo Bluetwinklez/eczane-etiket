@@ -1,9 +1,14 @@
 package com.bluetwinklez.eczam;
 
+import android.Manifest;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
@@ -14,8 +19,13 @@ import android.webkit.WebSettings;
 import android.util.AtomicFile;
 import android.util.Base64;
 import androidx.activity.EdgeToEdge;
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.BridgeWebViewClient;
+import com.google.android.gms.tasks.Tasks;
+import com.google.firebase.FirebaseApp;
+import com.google.firebase.messaging.FirebaseMessaging;
 import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.FileNotFoundException;
@@ -35,8 +45,10 @@ import java.security.spec.ECPublicKeySpec;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashSet;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -46,11 +58,20 @@ public class MainActivity extends BridgeActivity {
     private final ExecutorService dnsIsleri = Executors.newCachedThreadPool();
     private String yetkiliAdres;
     private String kurulumKimligi;
+    private ActivityResultLauncher<String> izinIsteyici;
+    private volatile CountDownLatch izinBekleyen;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
+        izinIsteyici = registerForActivityResult(new ActivityResultContracts.RequestPermission(), verildi -> {
+            CountDownLatch bekleyen = izinBekleyen;
+            if (bekleyen != null) bekleyen.countDown();
+        });
+        // Kanal olusturmak izin penceresi acmaz; izin yalniz kullanici bildirimi actiginda istenir.
+        getSystemService(NotificationManager.class).createNotificationChannel(new NotificationChannel(
+            "eczam_genel", getString(R.string.bildirim_kanali), NotificationManager.IMPORTANCE_DEFAULT));
         WebSettings settings = bridge.getWebView().getSettings();
         settings.setUserAgentString(settings.getUserAgentString() + " EczamDepo/1");
         bridge.getWebView().getSettings().setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
@@ -123,7 +144,9 @@ public class MainActivity extends BridgeActivity {
                 JSONObject veri;
                 try { veri = new JSONObject(mesaj.getData()); }
                 catch (Exception e) { return; }
-                ExecutorService isler = isShell(kaynak) && "coz".equals(veri.optString("islem")) ? dnsIsleri : depoIsleri;
+                // Izin penceresi beklerken cevrimdisi depo islemleri durmasin diye bildirim isleri de ayri havuzda.
+                ExecutorService isler = isShell(kaynak) && "coz".equals(veri.optString("islem"))
+                    || veri.optString("islem").startsWith("bildirim-") ? dnsIsleri : depoIsleri;
                 isler.execute(() -> {
                     JSONObject yanit = new JSONObject();
                     try {
@@ -186,6 +209,7 @@ public class MainActivity extends BridgeActivity {
         if ("durum".equals(islem)) return yetkili;
         if ("kimlik".equals(islem)) return yetkili ? kurulumKimligi : JSONObject.NULL;
         if (!yetkili) return JSONObject.NULL;
+        if (islem.startsWith("bildirim-")) return bildirimIstegi(islem);
         if ("dogrula".equals(islem)) return kurulumKimligi.equals(veri.getString("kimlik")) && imzayiDogrula(veri);
         String alan = veri.getString("alan");
         if (!alan.matches("kuyruk|raf|fatura|cihaz")) throw new IllegalArgumentException();
@@ -230,6 +254,43 @@ public class MainActivity extends BridgeActivity {
             throw e;
         }
         return true;
+    }
+
+    // Telefon bildirimi: yalniz eslesmis bilgisayarin sayfasina acik. google-services.json olmadan derlenen
+    // uygulamada Firebase baslamaz; bu durumda Firebase'e hic dokunulmaz.
+    private Object bildirimIstegi(String islem) throws Exception {
+        boolean kullanilabilir = !FirebaseApp.getApps(this).isEmpty();
+        if ("bildirim-durum".equals(islem)) {
+            return new JSONObject().put("kullanilabilir", kullanilabilir).put("izin", bildirimIzni());
+        }
+        if (!kullanilabilir) throw new IllegalStateException();
+        if ("bildirim-izin".equals(islem)) {
+            if (!"prompt".equals(bildirimIzni())) return bildirimIzni();
+            CountDownLatch bekleyen = new CountDownLatch(1);
+            izinBekleyen = bekleyen;
+            runOnUiThread(() -> izinIsteyici.launch(Manifest.permission.POST_NOTIFICATIONS));
+            bekleyen.await(80, TimeUnit.SECONDS);
+            return "granted".equals(bildirimIzni()) ? "granted" : "denied";
+        }
+        FirebaseMessaging mesaj = FirebaseMessaging.getInstance();
+        if ("bildirim-kaydet".equals(islem)) {
+            if (!"granted".equals(bildirimIzni())) throw new IllegalStateException();
+            mesaj.setAutoInitEnabled(true);
+            return Tasks.await(mesaj.getToken(), 10, TimeUnit.SECONDS);
+        }
+        if ("bildirim-kapat".equals(islem)) {
+            mesaj.setAutoInitEnabled(false);
+            Tasks.await(mesaj.deleteToken(), 10, TimeUnit.SECONDS);
+            return true;
+        }
+        throw new IllegalArgumentException();
+    }
+
+    private String bildirimIzni() {
+        if (getSystemService(NotificationManager.class).areNotificationsEnabled()) return "granted";
+        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+            && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+            ? "prompt" : "denied";
     }
 
     private static boolean imzayiDogrula(JSONObject veri) throws Exception {

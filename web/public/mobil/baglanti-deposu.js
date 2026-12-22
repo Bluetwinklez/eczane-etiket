@@ -20,7 +20,7 @@
       });
     });
   }
-  async function istek(islem, veri = {}) {
+  async function istek(islem, veri = {}, sureMs = 15000) {
     const paket = { ...veri, islem };
     if (ios) return ios.postMessage(paket);
     return new Promise((coz, reddet) => {
@@ -31,7 +31,7 @@
         if (hata) reddet(new Error(hata));
         else coz(sonuc);
       };
-      const zaman = setTimeout(() => bitir('Cihaz deposuna ulaşılamadı.'), 15000);
+      const zaman = setTimeout(() => bitir('Cihaz deposuna ulaşılamadı.'), sureMs);
       bekleyen.set(no, bitir);
       portHazir.then(() => {
         if (!bekleyen.has(no)) return;

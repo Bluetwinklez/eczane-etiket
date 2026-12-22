@@ -96,6 +96,8 @@ AuthKey_*
 id_rsa
 id_ed25519
 service-account*.json
+*firebase-adminsdk*.json
+google-services.json
 credentials.local.json
 
 # Playwright yerel test ciktilari

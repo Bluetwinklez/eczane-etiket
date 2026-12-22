@@ -52,6 +52,8 @@ const TURLER = {
   stok_fazlasi: { ad: 'Stok fazlası', seviye: 'info', link: '#stok-analizi', roller: YONETICI,
     cozum: 'Çözüldü: stok satış hızına göre olağan düzeyde' },
   skt: { ad: 'Yaklaşan son kullanma tarihi', seviye: 'warn', link: '#stok', roller: TUM_ROLLER, kapanis: 'arsiv' },
+  eposta_alim: { ad: 'E-postadan fatura alınamıyor', seviye: 'warn', link: '#sistem', roller: ['admin'],
+    cozum: 'Çözüldü: e-posta kutusu yeniden okunuyor ya da ayar kapatıldı' },
   ay_sonu: { ad: 'Ay sonu raporu hazırlandı', seviye: 'ok', link: '#raporlar', roller: ['admin'], maliyet: true, kapanis: 'arsiv' }
 };
 
@@ -93,7 +95,8 @@ const SABIT_METINLER = [
   'Fatura henüz onaylanmadı; okunan değerleri kontrol edin', 'Kampanya koşulu ya da fatura doğrulanmadı; kontrol gerekli',
   'Bedelsiz adet okunamadı; kontrol gerekli', 'Vade tarihi girilmemiş; belge günü esas alındı, kontrol gerekli',
   'Rapor kesin', 'Rapor kontrol bekliyor; eksik ya da onaysız belge var', 'Ürün stokta',
-  'İskonto kampanyaya göre eksik görünüyor', 'Olası iskonto farkı'
+  'İskonto kampanyaya göre eksik görünüyor', 'Olası iskonto farkı',
+  'E-posta kutusu art arda okunamadı; Ayarlar, Bağlantılar bölümünü kontrol edin'
 ];
 
 const gunEkle = (gun, n) => new Date(Date.parse(gun + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10);
@@ -491,7 +494,17 @@ const aySonuBulucu = {
   }
 };
 
-const BULUCULAR = [belgeBulucu, mukerrerBulucu, teslimatBulucu, fiyatBulucu, kampanyaBulucu, vadeBulucu, ekstreBulucu, stokBulucu, sktBulucu, aySonuBulucu];
+// E-posta kutusu art arda okunamadı (faturaEposta.js); başarılı denetimde ya da ayar kapatılınca çözülür.
+const epostaBulucu = {
+  turler: ['eposta_alim'],
+  bul({ subeId }) {
+    if (!require('./faturaEposta').uyariGerekliMi(subeId)) return [];
+    return [{ anahtar: 'eposta_alim', tur: 'eposta_alim', esik: null, fatura_id: null, yeni: true, veri: null, kesinlik: 'kesin',
+      aciklama: 'E-posta kutusu art arda okunamadı; Ayarlar, Bağlantılar bölümünü kontrol edin' }];
+  }
+};
+
+const BULUCULAR = [belgeBulucu, mukerrerBulucu, teslimatBulucu, fiyatBulucu, kampanyaBulucu, vadeBulucu, ekstreBulucu, stokBulucu, sktBulucu, aySonuBulucu, epostaBulucu];
 
 // ---------- Yazma ----------
 function subeKullanicilari(subeId) {
