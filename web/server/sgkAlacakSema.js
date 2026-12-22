@@ -3,7 +3,7 @@
 // Kesinti ve ödeme satırı değiştirilmez: yanlış kayıt eksi tutarlı ters kayıtla kapatılır.
 const SGK_ALACAK_TABLOLARI = [
   'sgk_faturalari', 'sgk_fatura_gecmisi', 'sgk_fatura_receteleri', 'sgk_kesintileri',
-  'sgk_odemeleri', 'sgk_odeme_dagitimlari', 'sgk_emekli_katilim', 'sgk_sayfa_eslemeleri'
+  'sgk_odemeleri', 'sgk_odeme_dagitimlari', 'sgk_emekli_katilim', 'sgk_sayfa_eslemeleri', 'sgk_recete_gruplari'
 ];
 
 function kur(db) {
@@ -129,6 +129,16 @@ function kur(db) {
       esleme TEXT NOT NULL,
       guncelleme TEXT NOT NULL DEFAULT (datetime('now')),
       UNIQUE (sube_id, imza)
+    );
+    -- SEMA_SURUMU 30: reçetenin SGK grubunu eczacı elle seçtiyse burada durur; satır yoksa grup otomatiktir
+    CREATE TABLE IF NOT EXISTS sgk_recete_gruplari (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      sube_id INTEGER NOT NULL REFERENCES subeler(id) ON DELETE CASCADE,
+      recete_no TEXT NOT NULL,
+      grup TEXT NOT NULL,
+      kullanici_id INTEGER REFERENCES kullanicilar(id) ON DELETE SET NULL,
+      guncelleme TEXT NOT NULL DEFAULT (datetime('now')),
+      UNIQUE (sube_id, recete_no)
     );
   `);
 }

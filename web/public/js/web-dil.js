@@ -2,6 +2,22 @@
 const WebDil = (() => {
   const ANAHTAR = 'eczam:web:dil';
   const EN = {
+    "Tümünü seç": "Select all",
+    "Tablo": "Table",
+    "Bu dönemde reçete yok": "No prescriptions in this period",
+    "A grubu": "Group A",
+    "B grubu": "Group B",
+    "C grubu": "Group C",
+    "Reçete grupları": "Prescription groups",
+    "A ve B grubu kayıtlardan otomatik ayrılır. C ve diğer grupları siz seçin. Seçiminiz ana sayfadaki toplamlarda, dökümde, taslaklarda ve karşılaştırmada kullanılır.": "Groups A and B are separated automatically from your records. Choose group C and other groups yourself. Your choice is used in the home page totals, the breakdown, the drafts and the comparison.",
+    "Bu SGK dönemi kapalı. Grubu değiştirmek için yönetici SGK Dönem Kapanışı ekranından dönemi yeniden açsın.": "This SGK period is closed. To change a group, an administrator must reopen the period on the SGK Period Closing screen.",
+    "Seçilenlerin grubu": "Group for selected",
+    "Gruba ata": "Assign to group",
+    "Otomatiğe döndür": "Return to automatic",
+    "Medula faturasında {grup}: kabul et": "{grup} on the Medula invoice: accept",
+    "Reçete {no} seç": "Select prescription {no}",
+    "En az bir reçete seçin": "Select at least one prescription",
+    "Eczam A ve B grubunu kayıtlardan ayırır. C ve diğer grupları \"Reçete grupları\" listesinden siz seçersiniz.": "Eczam separates groups A and B from your records. You choose group C and other groups in the \"Prescription groups\" list.",
     "stokta": "in stock:",
     "adet var; sepete eklenmedi.": "units; not added to the basket.",
     "Barkod bulunamadı, sepete eklenmedi": "Barcode not found, not added to the basket",
@@ -2027,6 +2043,54 @@ const WebDil = (() => {
     return true;
   }
 
+  // ---- İçinde sayı olan program yazıları ("1 satış", saat grafiği etiketi, birimli sayılar) ----
+  // Kalıplar yazının (ya da " · " ile ayrılmış bir parçasının) tamamına uyar; ürün adı ve kullanıcı verisi uymaz.
+  const BIRIMLER = {
+    'satış': ['sale', 'sales'], 'ürün': ['product', 'products'], 'fatura': ['invoice', 'invoices'], 'reçete': ['prescription', 'prescriptions'],
+    'kalem': ['item', 'items'], 'fiş': ['receipt', 'receipts'], 'kutu': ['box', 'boxes'], 'adet': ['unit', 'units'],
+    'kritik ürün': ['critical product', 'critical products'], 'kritik stok': ['critical stock item', 'critical stock items'],
+    'ürün satmıyor': ['product not selling', 'products not selling'], 'ürün stok dışı': ['product out of stock', 'products out of stock'],
+    'hatalı': ['with errors', 'with errors'], 'incele': ['to review', 'to review'], 'bekliyor': ['waiting', 'waiting']
+  };
+  const coklu = (sayi, [tek, cok]) => (sayi === '1' ? tek : cok);
+  const BIRIM = new RegExp(`^(\\d[\\d.,]*) (${Object.keys(BIRIMLER).join('|')})$`);
+  const KALIPLAR = [
+    [BIRIM, (_, n, b) => `${n} ${coklu(n, BIRIMLER[b])}`],
+    [/^Fiş #(\d+)$/, 'Receipt #$1'],
+    [/^Emanet #(\d+)$/, 'Deposit item #$1'],
+    [/^Stok (-?\d+) \/ Min (\d+)$/, 'Stock $1 / Min $2'],
+    [/^Stok: (-?\d+) kutu$/, (_, n) => `Stock: ${n} ${coklu(n, BIRIMLER.kutu)}`],
+    [/^Parti (\S*\d\S*)$/, 'Batch $1'],
+    [/^SKT: (\d.*)$/, 'Expiry: $1'],
+    [/^SKT \(<(\d+) gün\):$/, 'Expiry (<$1 days):'],
+    [/^(\d+) ürün SKT riskli \((.+)\)$/, (_, n, tutar) => `${n} ${coklu(n, BIRIMLER['ürün'])} at expiry risk (${tutar})`],
+    [/^Alış değeri (TRY.+)$/, 'Purchase value $1'],
+    [/^Toplam (TRY.+)$/, 'Total $1'],
+    [/^Bakılacak reçete: (\d+)$/, 'Prescriptions to check: $1'],
+    [/^(\d+) reçete kontrol bekliyor \(bu ay toplam (\d+)\)\.$/, '$1 prescriptions waiting for check ($2 this month).'],
+    [/^(.*\d.*): diğer işlemler$/, '$1: more actions']
+  ];
+  function kalipCevir(parca) {
+    for (const [desen, yeni] of KALIPLAR) if (desen.test(parca)) return parca.replace(desen, yeni);
+    return null;
+  }
+  // Sözlükte yoksa ve sayı içeriyorsa kalıpla çevirir; en az bir parça kalıba uymadıkça yazıya dokunulmaz
+  function metinEn(metin) {
+    if (Object.hasOwn(EN, metin)) return EN[metin];
+    if (!/\d/.test(metin)) return null;
+    const butun = kalipCevir(metin);
+    if (butun !== null) return butun;
+    const ayrac = /^\((.*)\)$/.exec(metin);
+    let uyan = false;
+    const parcalar = (ayrac ? ayrac[1] : metin).split(' · ').map((p) => {
+      const c = kalipCevir(p);
+      if (c !== null) uyan = true;
+      return c ?? (Object.hasOwn(EN, p) ? EN[p] : p);
+    });
+    if (!uyan) return null;
+    return ayrac ? `(${parcalar.join(' · ')})` : parcalar.join(' · ');
+  }
+
   // İngilizcede ekrandaki sabit program yazıları aynı sözlükten çevrilir. Yalnız yazının tamamı bir sözlük
   // anahtarıysa değişir; tablo hücrelerindeki veri (ürün, kişi, açıklama) olduğu gibi kalır.
   const NITELIKLER = ['placeholder', 'title', 'aria-label', 'data-et'];
@@ -2035,11 +2099,12 @@ const WebDil = (() => {
   function metinCevir(dugum) {
     const ham = dugum.nodeValue;
     const ic = ham.trim().replace(/\s+/g, ' ');
-    if (ic && Object.hasOwn(EN, ic) && dugum.parentElement && !veriMi(dugum.parentElement)) {
+    const ceviri = ic ? metinEn(ic) : null;
+    if (ceviri !== null && ceviri !== ic && dugum.parentElement && !veriMi(dugum.parentElement)) {
       // value'su olmayan seçenekte gönderilen değer yazının kendisidir: Türkçesi korunur
       const el = dugum.parentElement;
       if (el.tagName === 'OPTION' && !el.hasAttribute('value')) el.setAttribute('value', el.value);
-      dugum.nodeValue = ham.match(/^\s*/)[0] + EN[ic] + ham.match(/\s*$/)[0];
+      dugum.nodeValue = ham.match(/^\s*/)[0] + ceviri + ham.match(/\s*$/)[0];
     }
   }
   function cevir(kok) {
@@ -2048,7 +2113,8 @@ const WebDil = (() => {
     for (const el of [kok, ...kok.querySelectorAll('*')]) {
       for (const ad of NITELIKLER) {
         const deger = el.getAttribute(ad);
-        if (deger && Object.hasOwn(EN, deger)) el.setAttribute(ad, EN[deger]);
+        const ceviri = deger ? metinEn(deger) : null;
+        if (ceviri !== null && ceviri !== deger) el.setAttribute(ad, ceviri);
       }
       for (const cocuk of el.childNodes) if (cocuk.nodeType === 3) metinCevir(cocuk);
     }
@@ -2065,6 +2131,7 @@ const WebDil = (() => {
 
   return {
     t, dil, yerel, ayarla,
+    metin: (m) => (dil === 'en' ? metinEn(m) ?? m : m),
     para: (sayi) => {
       const n = Number(sayi) || 0;
       return para.format(Math.abs(n) < 0.005 ? 0 : n) + (dil === 'tr' ? ' TL' : '');

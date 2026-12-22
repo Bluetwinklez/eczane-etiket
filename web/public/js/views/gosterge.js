@@ -257,12 +257,12 @@
   }
 
   // SGK recete gruplari (A/B/C), bugun ve bu ay. Kayitlara gore hesaplanir; Medula fatura dokumu degildir.
-  // C grubu (kan urunu, sirali dagitim) kayitlarda ayirt edilemez: "—" gosterilir, sayi uydurulmaz.
+  // C grubu (kan urunu, sirali dagitim) kayitlarda ayirt edilemez: eczaci elle secmediyse "—" gosterilir, sayi uydurulmaz.
   function sgkSeridi(sgk) {
     if (!sgk || !sgk.bugun || !sgk.ay) return '';
     const g = (o) => (o ? `<b>${esc(o.adet)}</b> · ${UI.tl(o.tutar)}` : '<b title="Kan ürünü ve sıralı dağıtım kayıtlarda ayırt edilemiyor">—</b>');
     const satir = (ad, d) => `<span class="v15-sgk-donem">${ad}:</span>
-      <span>A ${g(d.A)}</span><span>B ${g(d.B)}</span><span>C ${g(d.C)}</span>`;
+      <span>A ${g(d.A)}</span><span>B ${g(d.B)}</span><span>C ${g(d.C)}</span>${(d.diger || []).map((x) => `<span>${esc(x.ad)} ${g(x)}</span>`).join('')}`;
     return `<div class="v15-sgk" role="group" aria-label="SGK reçete grupları">
       <div class="v15-fg"><span class="v15-sgk-baslik">SGK reçete grupları</span>${satir('Bugün', sgk.bugun)}</div>
       <div class="v15-fg">${satir('Bu ay', sgk.ay)}<small class="v15-sgk-not">kayıtlara göre (Medula değil)</small></div>

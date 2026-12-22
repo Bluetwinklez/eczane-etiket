@@ -293,5 +293,63 @@ const UI = (function () {
     };
   }
 
+  // ---- Yana ya da aşağı kayan tablo kutuları klavyeyle de kaydırılır ----
+  // Gerçekten taşan kutu (ya da kendisi kayan tablo) sekme durağı olur; taşmayan olmaz. Ekran ekran ayrıca yazılmaz.
+  // Tablonun kendisine role=region verilmez (tablo anlamı kaybolur), yalnız sekme durağı ve ad eklenir.
+  // Sınıf listesi tutulmaz: doğrudan tablo içeren her kutu ve tablonun kendisi adaydır (sayfanın ana alanı hariç)
+  const KAYDIRMA_KUTULARI = ':has(> table), table';
+  const EKLENEN = ['tabindex', 'role', 'aria-label'];
+  function kutuAdi(el) {
+    const baslik = el.closest('.card, section, .modal')?.querySelector('h2, h3, h4');
+    return baslik?.textContent.trim().replace(/\s+/g, ' ').slice(0, 80) || WebDil.t('Tablo');
+  }
+  function kaydirmaDuragi(el) {
+    const tabloMu = el.tagName === 'TABLE';
+    if (el.id === 'content') return;
+    const s = getComputedStyle(el);
+    const tasiyor = (/auto|scroll/.test(s.overflowX) && el.scrollWidth - el.clientWidth > 1)
+      || (/auto|scroll/.test(s.overflowY) && el.scrollHeight - el.clientHeight > 1);
+    if (tasiyor) {
+      const degerler = { tabindex: '0', role: tabloMu ? null : 'region', 'aria-label': el.querySelector(':scope > caption') || el.hasAttribute('aria-labelledby') ? null : kutuAdi(el) };
+      const eklenen = new Set((el.dataset.kaydirma || '').split(' ').filter(Boolean));
+      for (const ad of EKLENEN) {
+        if (degerler[ad] === null || el.hasAttribute(ad)) continue;
+        el.setAttribute(ad, degerler[ad]);
+        eklenen.add(ad);
+      }
+      if (eklenen.size) el.dataset.kaydirma = [...eklenen].join(' ');
+    } else if (el !== document.activeElement) {
+      for (const ad of (el.dataset.kaydirma || '').split(' ').filter(Boolean)) el.removeAttribute(ad);
+      delete el.dataset.kaydirma;
+      // Ekranların her zaman yazdığı sekme durağı da taşma yoksa kalkar
+      if (el.getAttribute('tabindex') === '0') el.removeAttribute('tabindex');
+    }
+  }
+  if (typeof MutationObserver === 'function' && typeof requestAnimationFrame === 'function') {
+    let bekliyor = false;
+    const izlenen = new WeakSet();
+    const boyut = typeof ResizeObserver === 'function' ? new ResizeObserver(() => planla()) : null;
+    const tara = () => {
+      bekliyor = false;
+      for (const el of document.querySelectorAll(KAYDIRMA_KUTULARI)) {
+        // İçerik sonradan büyüyebilir (yazı tipi, görsel): kutu ve içindeki ilk öğe boyut için izlenir
+        if (boyut && !izlenen.has(el)) {
+          izlenen.add(el);
+          boyut.observe(el);
+          if (el.firstElementChild) boyut.observe(el.firstElementChild);
+        }
+        kaydirmaDuragi(el);
+      }
+    };
+    function planla() {
+      if (bekliyor) return;
+      bekliyor = true;
+      requestAnimationFrame(tara);
+    }
+    new MutationObserver(planla).observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style', 'hidden', 'open'] });
+    window.addEventListener('resize', planla);
+    document.addEventListener('focusout', planla);
+  }
+
   return { toast, esc, tekSefer, kilitli, tl, tarih, yuzde, bugun, openModal, closeModal, vazgecSor, pencereOdagi, onay, bilgi, sor, confirmSil, temaAktifMi, temaDegistir, aramaSeedOku, URUN_TIPLERI, RECETE_TURLERI, karekodaBenziyor, karekodSorgula };
 })();

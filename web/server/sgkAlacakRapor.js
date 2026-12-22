@@ -4,14 +4,15 @@ const { db } = require('./db');
 const { yerelGun, sqlYerelGun } = require('./zaman');
 const S = require('./sgkAlacak');
 const { trFold } = require('./bankaEkstre');
+const { kilitliMi, kilitTarihi } = require('./donemKilidi');
 
 const kurus = (n) => Math.round((Number(n) || 0) * 100);
 const topla = (liste, alan) => liste.reduce((t, x) => t + (x[alan] || 0), 0);
 
-// ---- Eczam'daki reçeteler: dönem hesabı SGK Dönem Kapanışı ekranınındır, grup ayrımı ana sayfadaki kuralla yapılır ----
+// ---- Eczam'daki reçeteler: dönem hesabı SGK Dönem Kapanışı ekranınındır, grup ayrımı ana sayfadaki kuralla (elle seçim varsa onunla) yapılır ----
 function eczamReceteleri(sube, donem) {
   const { gorunum } = require('./routes/sgkDonem');
-  const { sgkGruplari } = require('./sgkGruplari');
+  const { sgkGruplari, grupSecimleri } = require('./sgkGruplari');
   const veri = gorunum(sube, donem);
   const satislar = veri.receteler.map((r) => r.satis_id).filter(Boolean);
   const gunler = satislar.length
@@ -19,11 +20,12 @@ function eczamReceteleri(sube, donem) {
     : null;
   const grup = new Map();
   if (gunler?.bas) sgkGruplari(sube, gunler.bas, gunler.bit, grup);
+  const secimler = grupSecimleri(sube);
   return {
     durum: veri.durum,
     receteler: veri.receteler.map((r) => ({
       id: r.id, recete_no: r.recete_no, alim_tarihi: r.alim_tarihi, satis_id: r.satis_id, dahil: r.dahil, nedenler: r.nedenler,
-      grup: grup.get(r.satis_id) || 'diger', brut_kurus: kurus(r.toplam), indirim_kurus: kurus(r.eczane_indirimi),
+      grup: secimler.get(r.recete_no) ?? (grup.get(r.satis_id) || 'diger'), otomatik_grup: grup.get(r.satis_id) || 'diger', elle: secimler.has(r.recete_no), brut_kurus: kurus(r.toplam), indirim_kurus: kurus(r.eczane_indirimi),
       katilim_kurus: kurus(r.katilim_payi), odenecek_kurus: kurus(r.odenecek)
     }))
   };
@@ -108,11 +110,49 @@ function dokum(sube, donem) {
   };
 }
 
+// ---- Elle grup seçimi ----
+const ayinSonGunu = (donem) => new Date(Date.UTC(Number(donem.slice(0, 4)), Number(donem.slice(5, 7)), 0)).toISOString().slice(0, 10);
+
+// recete_nolar: dönemin listesinden bir ya da birkaç reçete; grup: fatura grubu kodu, null = otomatiğe dön
+function receteGrubuSec(sube, kullanici, donem, b) {
+  const nolar = b?.recete_nolar;
+  if (!Array.isArray(nolar) || !nolar.length || nolar.length > 5000 || nolar.some((n) => typeof n !== 'string' || !n)) throw S.hata(400, 'En az bir reçete seçin');
+  const grup = b.grup;
+  if (grup !== null && !S.ayarGetir(sube).gruplar.some((g) => g.kod === grup)) throw S.hata(400, 'Fatura grubu geçersiz');
+  return S.islem(() => {
+    const { receteler, durum } = eczamReceteleri(sube, donem);
+    const kapali = () => S.hata(409, 'Bu reçetenin SGK dönemi kapalı. Grubu değiştirmek için yönetici SGK Dönem Kapanışı ekranından dönemi yeniden açsın.');
+    if (durum === 'kapandi') throw kapali();
+    const hepsi = new Map(receteler.map((r) => [r.recete_no, r]));
+    const secilen = [...new Set(nolar)];
+    if (secilen.some((n) => !hepsi.has(n))) throw S.hata(404, 'Reçete bu dönemin listesinde bulunamadı');
+    const json = JSON.stringify(secilen);
+    if (db.prepare(`SELECT 1 FROM medula_receteler m JOIN sgk_donemleri d ON d.id = m.donem_id AND d.durum = 'kapandi'
+      WHERE m.sube_id = ? AND m.recete_no IN (SELECT value FROM json_each(?))`).get(sube, json)) throw kapali();
+    const satisGunu = db.prepare(`SELECT ${sqlYerelGun('tarih')} AS g FROM satislar WHERE sube_id = ? AND id = ?`);
+    for (const n of secilen) {
+      const r = hepsi.get(n);
+      const gunler = [r.alim_tarihi, r.satis_id ? satisGunu.get(sube, r.satis_id)?.g : null].filter(Boolean);
+      if ((gunler.length ? gunler : [ayinSonGunu(donem)]).some(kilitliMi)) {
+        throw S.hata(409, `${kilitTarihi().split('-').reverse().join('.')} tarihine kadarki dönem kilitli. Yönetici dönem kilidini geri alsın.`, { donem_kilidi: kilitTarihi() });
+      }
+    }
+    if (grup === null) {
+      db.prepare('DELETE FROM sgk_recete_gruplari WHERE sube_id = ? AND recete_no IN (SELECT value FROM json_each(?))').run(sube, json);
+    } else {
+      const yaz = db.prepare(`INSERT INTO sgk_recete_gruplari (sube_id, recete_no, grup, kullanici_id) VALUES (?, ?, ?, ?)
+        ON CONFLICT(sube_id, recete_no) DO UPDATE SET grup = excluded.grup, kullanici_id = excluded.kullanici_id, guncelleme = datetime('now')`);
+      for (const n of secilen) yaz.run(sube, n, grup, kullanici);
+    }
+    return { degisen: secilen.length };
+  });
+}
+
 // Eczam reçeteleri ile Medula fatura detayındaki reçete listesi. Medula listesi alınmadıysa yalnız toplam karşılaştırılır.
 function receteKarsilastir(sube, donem, grup) {
   const ayar = S.ayarGetir(sube);
   if (grup && !ayar.gruplar.some((g) => g.kod === grup)) throw S.hata(400, 'Fatura grubu geçersiz');
-  const { receteler } = eczamReceteleri(sube, donem);
+  const { receteler, durum } = eczamReceteleri(sube, donem);
   const faturalar = S.faturalar(sube, {}, ayar).filter((f) => f.donem === donem && f.tur !== 'ek');
   const medula = faturalar.length
     ? db.prepare('SELECT fatura_id, recete_no, tutar_kurus FROM sgk_fatura_receteleri WHERE sube_id = ? AND fatura_id IN (SELECT value FROM json_each(?)) ORDER BY id').all(sube, JSON.stringify(faturalar.map((f) => f.id)))
@@ -121,6 +161,17 @@ function receteKarsilastir(sube, donem, grup) {
   const bizim = receteler.filter((r) => !grup || r.grup === grup);
   const hepsi = new Map(receteler.map((r) => [r.recete_no, r]));
   const medulaNo = new Set(medula.map((m) => m.recete_no));
+  // Medula listesi reçeteyi başka grubun faturasında gösteriyorsa öneri; birden çok grupta görünüyorsa öneri yok
+  const faturaById = new Map(faturalar.map((f) => [f.id, f]));
+  const medulaGruplari = new Map();
+  for (const m of medula) {
+    const g = faturaById.get(m.fatura_id).grup;
+    medulaGruplari.set(m.recete_no, (medulaGruplari.get(m.recete_no) || new Set()).add(g));
+  }
+  const oneri = (r) => {
+    const [g, ...fazla] = medulaGruplari.get(r.recete_no) || [];
+    return g && !fazla.length && g !== r.grup ? { grup: g, grup_adi: ayar.gruplar.find((x) => x.kod === g)?.ad || g } : null;
+  };
   const listeli = medula.some((m) => secili.has(m.fatura_id));
   const eczamdaYok = [];
   const farkli = [];
@@ -135,7 +186,8 @@ function receteKarsilastir(sube, donem, grup) {
   const fSecili = faturalar.filter((f) => secili.has(f.id));
   const dahil = bizim.filter((r) => r.dahil);
   return {
-    donem, grup: grup || null, receteler: bizim, eczam: receteToplami(dahil), medula_listesi: listeli,
+    donem, grup: grup || null, kapali: durum === 'kapandi', gruplar: ayar.gruplar,
+    receteler: bizim.map((r) => ({ ...r, grup_adi: ayar.gruplar.find((g) => g.kod === r.grup)?.ad || r.grup, oneri: oneri(r) })), eczam: receteToplami(dahil), medula_listesi: listeli,
     medula: { recete_sayisi: fSecili.some((f) => f.recete_sayisi !== null) ? topla(fSecili, 'recete_sayisi') : null, odenecek_kurus: fSecili.length ? topla(fSecili, 'odenecek_kurus') : null },
     fark_kurus: fSecili.length ? topla(fSecili, 'odenecek_kurus') - topla(dahil, 'odenecek_kurus') : null,
     eczamda_yok: eczamdaYok, farkli, medulada_yok: listeli ? dahil.filter((r) => !medulaNo.has(r.recete_no)) : []
@@ -290,4 +342,4 @@ function taslakOlustur(sube, kullanici, donem) {
   });
 }
 
-module.exports = { eczamReceteleri, dokum, receteKarsilastir, kesintiRaporu, farkRaporu, takvim, yaslandirma, ozet, bildirimSayilari, donemHareketi, donemTablosu, taslakOnizle, taslakOlustur };
+module.exports = { eczamReceteleri, receteGrubuSec, dokum, receteKarsilastir, kesintiRaporu, farkRaporu, takvim, yaslandirma, ozet, bildirimSayilari, donemHareketi, donemTablosu, taslakOnizle, taslakOlustur };
