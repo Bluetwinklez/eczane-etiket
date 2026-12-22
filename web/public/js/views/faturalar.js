@@ -1,6 +1,6 @@
 // Alis faturalari: telefondan taranan (yapay zekayla okunan) ve e-fatura XML'inden gelen faturalar.
 // Liste -> fatura ayrintisi (sayfa fotograflari + duzenlenebilir kalem tablosu) -> Excel.
-/* global SayfaIsleri, module */
+/* global SayfaIsleri, module, FaturaTopluOnay */
 (function () {
   const DURUM = {
     bekliyor: ['Elle girilecek', 'warn'],
@@ -1186,6 +1186,17 @@
         goruntuleyiciAc(view.kok || container, gorucuListesi, gorucuListesi.findIndex((x) => x.id === Number(b.dataset.gor)));
       })
     );
+    if (typeof FaturaTopluOnay !== 'undefined') FaturaTopluOnay.bagla({
+      view, liste, anahtar: listeSorgu.toString(), kart: container.querySelector('#fa-liste-kart'),
+      faturayiAc: (id) => {
+        view.donusFaturaId = id;
+        view.acik = id;
+        view.render(view.kok || container);
+      },
+      yenile: () => {
+        if (container.querySelector('#fa-liste-kart') && !view.acik) listeCiz(container, view).catch((e) => UI.toast(e.message, 'error'));
+      }
+    });
     const detay = container.querySelector('#fa-secili-detay');
     const satirlar = [...container.querySelectorAll('#fa-liste-kart tr[data-id]')];
     let gosterilenId = null;

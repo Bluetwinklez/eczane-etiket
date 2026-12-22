@@ -164,3 +164,62 @@ test('fatura ayrintisi klavye kisayollari: Alt+N satir ekler, Ctrl+S kaydeder, E
   await page.keyboard.press('Escape');
   await expect(page.locator('#fa-liste-kart')).toBeVisible();
 });
+
+test('toplu onay: temiz ve dövizli onaylanır, elle kontrol gereken ve sonradan değişen atlanır', async ({ page, eczam }) => {
+  const hatalar = [];
+  page.on('pageerror', (e) => hatalar.push(e.message));
+  await girisYap(page.request, eczam);
+  const db = eczam.veritabani;
+  db.prepare("INSERT INTO ilaclar (ad, barkod, alis_fiyati, satis_fiyati) VALUES ('TOPLU ONAY ÜRÜNÜ', '8690000000777', 100, 150)").run();
+  const hazirla = async (no, ek = {}) => {
+    const { id } = await (await page.request.post(eczam.base + '/api/faturalar/elle', { data: {} })).json();
+    const r = await page.request.put(`${eczam.base}/api/faturalar/${id}`, {
+      data: {
+        tedarikci_ad: `Depo ${no}`, fatura_no: no, tarih: '2026-12-10', kdv_haric: 100, kdv: 0, toplam: 100, ...ek,
+        kalemler: [{ urun_adi: 'TOPLU ONAY ÜRÜNÜ', barkod: '8690000000777', birim: 'KUTU', miktar: 1, birim_fiyat: 100, kdv_orani: 0, kdv_tutari: 0, tutar: 100 }]
+      }
+    });
+    expect(r.ok()).toBeTruthy();
+    return id;
+  };
+  const temiz = await hazirla('TO-TEMIZ');
+  const eksik = await hazirla('TO-ELLE', { toplam: 999 });
+  const doviz = await hazirla('TO-USD', { para_birimi: 'USD' });
+  const degisen = await hazirla('TO-DEGISEN');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(eczam.base + '/#faturalar');
+  await page.locator('#fa-secim-hepsi').check();
+  await expect(page.locator('.fa-secim-cubugu')).toContainText('4 fatura seçildi');
+  await expect(page.locator('.fa-secim-cubugu')).toContainText('1.199,00 TL');
+  await expect(page.locator('.fa-secim-cubugu')).toContainText('100,00 USD');
+  // Seçimden sonra başka biri değiştirir
+  expect((await page.request.put(`${eczam.base}/api/faturalar/${degisen}`, { data: { notlar: 'değişti' } })).ok()).toBeTruthy();
+  await page.locator('#fa-secim-stok').check();
+  await page.locator('#fa-secim-onayla').dblclick();
+  const uyari = page.getByRole('alertdialog');
+  await expect(uyari).toHaveCount(1);
+  await expect(uyari).toContainText('4 fatura sırayla tek tek onaylanacak');
+  await expect(uyari).toContainText('Stoğa alma: Evet');
+  await uyari.getByRole('button', { name: 'Onayla' }).click();
+
+  const sonuc = page.locator('.fa-secim-sonuc');
+  await expect(sonuc).toContainText('Toplu onay bitti');
+  const satiri = (no) => sonuc.locator('li', { hasText: no });
+  await expect(satiri('TO-TEMIZ')).toHaveAttribute('data-sonuc', 'stok');
+  await expect(satiri('TO-ELLE')).toHaveAttribute('data-sonuc', 'elle');
+  await expect(satiri('TO-USD')).toHaveAttribute('data-sonuc', /bekliyor|elle/);
+  await expect(satiri('TO-DEGISEN')).toHaveAttribute('data-sonuc', 'degisti');
+  const durum = (id) => db.prepare('SELECT durum, mal_kabul_id FROM faturalar WHERE id = ?').get(id);
+  expect(durum(temiz).mal_kabul_id).toBeTruthy();
+  expect(durum(doviz).mal_kabul_id).toBeNull();
+  expect(durum(eksik).durum).not.toBe('onaylandi');
+  expect(durum(degisen).durum).not.toBe('onaylandi');
+  expect(await page.evaluate('document.documentElement.scrollWidth - window.innerWidth')).toBeLessThanOrEqual(1);
+  if (GORUNTU) {
+    mkdirSync(GORUNTU, { recursive: true });
+    await page.locator('#fa-liste-kart').screenshot({ path: join(GORUNTU, 'fatura-toplu-onay.png') });
+  }
+  await satiri('TO-ELLE').getByRole('button', { name: /Faturayı aç/ }).click();
+  await expect(page.locator('#fa-kontrol')).toContainText('Onaydan önce kontrol listesi');
+  expect(hatalar).toEqual([]);
+});
