@@ -3,6 +3,9 @@ const { AxeBuilder } = require('@axe-core/playwright');
 const { test, expect, girisYap } = require('./yardimcilar');
 const { yerelGun } = require('../server/zaman');
 
+// Kontrast, tema geçişinin ara renginde değil son renginde ölçülür.
+test.use({ reducedMotion: 'reduce' });
+
 test('MF sıfır ve belirsiz ayrımı, tarih, para biçimi ve eşleşmeyen tedarikçi kartı', async ({ page, eczam }) => {
   const db = eczam.veritabani;
   const id = Number(db.prepare(`INSERT INTO faturalar(sube_id,kaynak,durum,fatura_no,tarih,para_birimi,uyarilar)

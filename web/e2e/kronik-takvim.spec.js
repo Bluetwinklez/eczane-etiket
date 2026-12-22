@@ -3,6 +3,9 @@ const { test, expect, girisYap } = require('./yardimcilar');
 const AxeBuilder = require('@axe-core/playwright').default;
 const { yerelGun } = require('../server/zaman');
 
+// Kontrast, tema geçişinin ara renginde değil son renginde ölçülür.
+test.use({ reducedMotion: 'reduce' });
+
 test('tek alış varsayılan takvimden ayrılır, kapsam değişince liste ve özet birlikte yenilenir', async ({ page, eczam }) => {
   const vt = eczam.veritabani;
   const musteri = vt.prepare("INSERT INTO musteriler(ad_soyad) VALUES ('Sentetik Tek Alış')").run().lastInsertRowid;

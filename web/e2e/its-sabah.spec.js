@@ -4,6 +4,9 @@ const { test, expect, girisYap } = require('./yardimcilar');
 const { dbContext } = require('../server/db');
 const sabah = require('../server/itsSabah');
 
+// Kontrast, tema geçişinin ara renginde değil son renginde ölçülür.
+test.use({ reducedMotion: 'reduce' });
+
 test('sabah kontrolü: yönetici ayarı, gerçek işçi sonucu, 390 px, klavye ve iki temada kontrast', async ({ page, eczam }) => {
   test.setTimeout(90000);
   const hatalar = [];

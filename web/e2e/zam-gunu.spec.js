@@ -3,6 +3,9 @@ const { AxeBuilder } = require('@axe-core/playwright');
 const { test, expect, girisYap } = require('./yardimcilar');
 const { yerelGun, yerelGunUtcBaslangic } = require('../server/zaman');
 
+// Kontrast, tema geçişinin ara renginde değil son renginde ölçülür.
+test.use({ reducedMotion: 'reduce' });
+
 test('fiyat listesi açılışındaki geç yanıt yüklenen dosyanın farklarını silmez', async ({ page, eczam }) => {
   eczam.veritabani.prepare("INSERT INTO ilaclar(ad,barkod,satis_fiyati) VALUES ('Sentetik erken yükleme','9900000012390',10)").run();
   await girisYap(page.request, eczam);
