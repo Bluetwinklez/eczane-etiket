@@ -44,6 +44,12 @@ const UI = (function () {
     return WebDil.para(n);
   }
 
+  // Yüzde her yerde aynı biçimde: Türkçe "%-1.087,83", İngilizce "-1,087.83%"
+  function yuzde(sayi) {
+    const metin = (Number(sayi) || 0).toLocaleString(WebDil.yerel, { maximumFractionDigits: 2 });
+    return WebDil.dil === 'en' ? metin + '%' : '%' + metin;
+  }
+
   // Sunucu zaman damgalarini UTC tutar (SQLite datetime('now') ve toISOString).
   // Saat iceren degerler kullanicinin yerel saatine cevrilerek gosterilir;
   // yalnizca tarih olan degerler (YYYY-MM-DD) oldugu gibi kalir.
@@ -100,9 +106,25 @@ const UI = (function () {
     const backdrop = document.createElement('div');
     backdrop.className = 'modal-backdrop';
     backdrop.innerHTML = `<div class="modal" aria-modal="true">${html}</div>`;
+    // Metin seçerken fare dışarıda bırakılırsa pencere kapanmaz; bir şey yazılmışsa dışarı tıklamak da kapatmaz.
+    let perdedeBasladi = true;
+    backdrop.addEventListener('mousedown', (e) => { perdedeBasladi = e.target === backdrop; });
     backdrop.addEventListener('click', (e) => {
-      if (e.target === backdrop) closeModal(backdrop);
+      if (e.target === backdrop && perdedeBasladi && !backdrop.dataset.yazildi) closeModal(backdrop);
     });
+    const yazildi = (e) => {
+      if (e.target.type !== 'search') backdrop.dataset.yazildi = '1';
+    };
+    backdrop.addEventListener('input', yazildi);
+    backdrop.addEventListener('change', yazildi);
+    // "Kapat" / × düğmesi yazılanı sormadan atmaz ("Vazgeç" açık bir vazgeçmedir, sorulmaz)
+    backdrop.addEventListener('click', (e) => {
+      const dugme = e.target.closest?.('button[type="button"]');
+      if (!dugme || !backdrop.dataset.yazildi || !['Kapat', WebDil.t('Kapat'), '×', '✕'].includes(dugme.textContent.trim())) return;
+      e.preventDefault();
+      e.stopPropagation();
+      vazgecSor(backdrop, () => dugme.click());
+    }, true);
     document.body.appendChild(backdrop);
     const pencere = backdrop.firstElementChild;
     const baslik = pencere.querySelector('h1, h2, h3, h4');
@@ -122,6 +144,18 @@ const UI = (function () {
     const kapanis = pencereKapanislari.get(el);
     pencereKapanislari.delete(el);
     kapanis?.();
+  }
+
+  // Yazılmış bir pencere kapatılmadan önce sorulur; boş pencere hemen kapanır.
+  async function vazgecSor(el, kapat = () => closeModal(el)) {
+    if (!el.dataset.yazildi) return kapat();
+    if (el.dataset.soruluyor) return undefined;
+    el.dataset.soruluyor = '1';
+    const evet = await onay(WebDil.t('Yazdıklarınız silinecek. Pencere kapatılsın mı?'), { onayMetni: 'Kapat', vazgecMetni: 'Yazmaya devam et', tehlikeli: true });
+    delete el.dataset.soruluyor;
+    if (!evet || !el.isConnected) return undefined;
+    delete el.dataset.yazildi;
+    return kapat();
   }
 
   let uyariNo = 0;
@@ -237,5 +271,27 @@ const UI = (function () {
     return Api.get('/api/ilaclar/karekod?kod=' + encodeURIComponent(String(metin).trim()));
   }
 
-  return { toast, esc, tl, tarih, bugun, openModal, closeModal, pencereOdagi, onay, bilgi, sor, confirmSil, temaAktifMi, temaDegistir, aramaSeedOku, URUN_TIPLERI, RECETE_TURLERI, karekodaBenziyor, karekodSorgula };
+  // Gönderim sürerken formu ya da düğmeyi kilitler; ikinci tık / Enter yok sayılır (aynı kayıt iki kez yazılmasın).
+  // `disabled` yerine işaret kullanılır: ekranın kendi etkin/pasif kararı ve klavye odağı bozulmaz.
+  async function tekSefer(el, is) {
+    if (el.dataset.mesgul) return undefined;
+    el.dataset.mesgul = '1';
+    try { return await is(); } finally { delete el.dataset.mesgul; }
+  }
+  function kilitli(isleyici) {
+    return function (e) {
+      if (e.type === 'submit') e.preventDefault();
+      const el = e.type === 'submit' ? e.target : e.target.closest?.('button, input, select') || e.currentTarget;
+      // Seçim kutusu ikinci değişikliği yok sayarsa ekran sunucudan farklı görünür; kayıt sürerken pasif kalır
+      const secim = e.type === 'change' && !el.disabled && el.matches?.('select, input[type="checkbox"], input[type="radio"]');
+      const calistir = () => isleyici.call(this, e);
+      return tekSefer(el, async () => {
+        const is = calistir();
+        if (secim) el.disabled = true;
+        try { return await is; } finally { if (secim) el.disabled = false; }
+      });
+    };
+  }
+
+  return { toast, esc, tekSefer, kilitli, tl, tarih, yuzde, bugun, openModal, closeModal, vazgecSor, pencereOdagi, onay, bilgi, sor, confirmSil, temaAktifMi, temaDegistir, aramaSeedOku, URUN_TIPLERI, RECETE_TURLERI, karekodaBenziyor, karekodSorgula };
 })();

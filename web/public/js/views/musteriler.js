@@ -66,7 +66,7 @@
     form.elements.riza_saglik.addEventListener('change', saglikRizasiGuncelle);
     form.elements.riza_iletisim.addEventListener('change', saglikRizasiGuncelle);
     saglikRizasiGuncelle();
-    form.addEventListener('submit', async (e) => {
+    form.addEventListener('submit', UI.kilitli(async (e) => {
       e.preventDefault();
       const fd = new FormData(e.target);
       const veri = {
@@ -98,7 +98,7 @@
       } catch (err) {
         UI.toast(err.message, 'error');
       }
-    });
+    }));
   }
 
   function veriTalebiGoster(m, yenile) {
@@ -113,7 +113,7 @@
       <p>Anonimleştirme müşteri kartındaki kimlik, iletişim ve sağlık notlarını kaldırır. Satış, reçete, rapor ve fatura kayıtları saklanır.</p>
       <div class="modal-actions"><button type="button" class="danger" data-anonim ${m.anonimlestirme_tarihi ? 'disabled' : ''}>Kartı anonimleştir</button></div>
     `);
-    modal.querySelector('[data-anonim]').addEventListener('click', async () => {
+    modal.querySelector('[data-anonim]').addEventListener('click', UI.kilitli(async () => {
       if (!(await UI.onay('Müşteri kartı anonimleştirilsin mi?', { onayMetni: 'Anonimleştir', tehlikeli: true }))) return;
       try {
         await Api.post(`${yol}/anonimlestir`, {});
@@ -123,7 +123,7 @@
       } catch (err) {
         UI.toast(err.message, 'error');
       }
-    });
+    }));
   }
 
   function aydinlatmaGoster(m) {
@@ -219,7 +219,7 @@
           <label>${WebDil.t('Tutar')}<input type="number" name="tutar" min=".01" max="${g.bakiye}" step=".01" required></label>
           <label>${WebDil.t('Ödeme tipi')}<select name="odeme_tipi"><option value="nakit">${WebDil.t('Nakit')}</option><option value="kredi_karti">${WebDil.t('Kredi kartı')}</option></select></label>
           <button type="submit">${WebDil.t('Ortak hesaptan tahsil et')}</button></form>` : ''}`;
-      detay.querySelector('[data-ara]').addEventListener('submit', async (e) => {
+      detay.querySelector('[data-ara]').addEventListener('submit', UI.kilitli(async (e) => {
         e.preventDefault();
         const alan = detay.querySelector('[data-uyeler]');
         try {
@@ -227,17 +227,17 @@
           if (!alan.isConnected) return;
           alan.innerHTML = liste.map((m) =>
             `<p>${UI.esc(m.ad_soyad)} <button class="secondary" type="button" data-ekle="${m.id}">${WebDil.t('Üye ekle')}</button></p>`).join('');
-          alan.querySelectorAll('[data-ekle]').forEach((b) => b.addEventListener('click', async () => {
+          alan.querySelectorAll('[data-ekle]').forEach((b) => b.addEventListener('click', UI.kilitli(async () => {
             try { await Api.put(url + '/uyeler/' + b.dataset.ekle, {}); await detayYukle(); }
             catch (err) { UI.toast(err.message, 'error'); }
-          }));
+          })));
         } catch (err) { UI.toast(err.message, 'error'); }
-      });
-      detay.querySelectorAll('[data-uye-cikar]').forEach((b) => b.addEventListener('click', async () => {
+      }));
+      detay.querySelectorAll('[data-uye-cikar]').forEach((b) => b.addEventListener('click', UI.kilitli(async () => {
         try { await Api.del(url + '/uyeler/' + b.dataset.uyeCikar); await detayYukle(); }
         catch (err) { UI.toast(err.message, 'error'); }
-      }));
-      detay.querySelector('[data-tahsilat]')?.addEventListener('submit', async (e) => {
+      })));
+      detay.querySelector('[data-tahsilat]')?.addEventListener('submit', UI.kilitli(async (e) => {
         e.preventDefault();
         const f = e.currentTarget;
         const b = f.querySelector('button');
@@ -248,7 +248,7 @@
           await detayYukle();
         } catch (err) { UI.toast(err.message, 'error'); }
         finally { b.disabled = false; }
-      });
+      }));
     }
 
     async function gruplariYukle(id) {
@@ -259,7 +259,7 @@
     }
     modal.querySelector('[data-kapat]').addEventListener('click', () => UI.closeModal(modal));
     sec.addEventListener('change', () => detayYukle().catch((err) => UI.toast(err.message, 'error')));
-    modal.querySelector('#grup-olustur').addEventListener('submit', async (e) => {
+    modal.querySelector('#grup-olustur').addEventListener('submit', UI.kilitli(async (e) => {
       e.preventDefault();
       const f = e.currentTarget;
       try {
@@ -267,7 +267,7 @@
         f.reset();
         await gruplariYukle(g.id);
       } catch (err) { UI.toast(err.message, 'error'); }
-    });
+    }));
     await gruplariYukle();
   }
 
@@ -344,7 +344,7 @@
               : '<p class="form-ipucu" style="margin:0">Önümüzdeki 7 günde doğum günü yok. Müşteri kartına doğum tarihi ekleyebilirsiniz.</p>'
           }`;
       };
-      container.addEventListener('click', async (e) => {
+      container.addEventListener('click', UI.kilitli(async (e) => {
         const seg = e.target.closest('[data-segment]');
         if (seg) {
           segmentFiltre = seg.dataset.segment || null;
@@ -362,7 +362,7 @@
             UI.toast(err.message, 'error');
           }
         }
-      });
+      }));
 
       let timer;
       const yenile = async (q = arama.value, devam = false) => {
@@ -428,7 +428,7 @@
       sirala.addEventListener('change', () => yenile());
       sonraki.addEventListener('click', () => yenile(arama.value, true));
 
-      document.getElementById('sadakat-ayar-btn')?.addEventListener('click', async () => {
+      document.getElementById('sadakat-ayar-btn')?.addEventListener('click', UI.kilitli(async () => {
         const a = await Api.get('/api/musteriler/sadakat/ayarlar');
         const modal = UI.openModal(`
           <h3>Sadakat Puanı Ayarları</h3>
@@ -442,7 +442,7 @@
             <div class="modal-actions"><button type="button" class="secondary" data-action="kapat">Vazgeç</button><button type="submit">Kaydet</button></div>
           </form>`);
         modal.querySelector('[data-action="kapat"]').addEventListener('click', () => UI.closeModal(modal));
-        modal.querySelector('#sadakat-form').addEventListener('submit', async (e) => {
+        modal.querySelector('#sadakat-form').addEventListener('submit', UI.kilitli(async (e) => {
           e.preventDefault();
           const f = e.target;
           try {
@@ -452,11 +452,11 @@
           } catch (err) {
             UI.toast(err.message, 'error');
           }
-        });
-      });
+        }));
+      }));
 
       // Ayni kisinin iki karti: satis, veresiye, puan ve raporlari tek kartta toplanir
-      document.getElementById('cift-kayit-btn')?.addEventListener('click', async () => {
+      document.getElementById('cift-kayit-btn')?.addEventListener('click', UI.kilitli(async () => {
         const modal = UI.openModal('<h3 class="modal-genis">Çift kayıtlar</h3><div id="ck-govde">Aranıyor…</div><div class="modal-actions"><button type="button" class="secondary" data-action="kapat">Kapat</button></div>');
         modal.querySelector('[data-action="kapat"]').addEventListener('click', () => UI.closeModal(modal));
         const ciz = async () => {
@@ -471,7 +471,7 @@
                 <button type="button" data-ck-grup="${gi}">Seçilen kartta birleştir</button></div>`).join('')}`
             : '<p>Çift kayıt bulunamadı 👍</p>';
           govde.querySelectorAll('[data-ck-grup]').forEach((b) =>
-            b.addEventListener('click', async () => {
+            b.addEventListener('click', UI.kilitli(async () => {
               const g = gruplar[Number(b.dataset.ckGrup)];
               const hedef = Number(govde.querySelector(`input[name="ck-${b.dataset.ckGrup}"]:checked`).value);
               const kaynaklar = g.musteriler.filter((m) => m.id !== hedef);
@@ -487,18 +487,18 @@
               } catch (err) {
                 UI.toast(err.message, 'error');
               }
-            })
+            }))
           );
         };
         ciz().catch((err) => UI.toast(err.message, 'error'));
-      });
+      }));
 
       document.getElementById('yeni-musteri-btn').addEventListener('click', () => {
         const modal = UI.openModal(formHtml(null));
         formuBagla(modal, null, () => yenile(document.getElementById('musteri-ara').value));
       });
 
-      container.addEventListener('click', async (e) => {
+      container.addEventListener('click', UI.kilitli(async (e) => {
         const btn = e.target.closest('button[data-action]');
         if (!btn) return;
         const id = Number(btn.dataset.id);
@@ -538,7 +538,7 @@
             UI.toast(err.message, 'error');
           }
         }
-      });
+      }));
 
       const seed = UI.aramaSeedOku();
       if (seed) arama.value = seed;

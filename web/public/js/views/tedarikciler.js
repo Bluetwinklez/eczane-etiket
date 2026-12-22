@@ -35,7 +35,7 @@
       modal.querySelector('#ted-hafta-gunu-alan').hidden = !haftalik;
       modal.querySelector('#ted-hafta-gunu').disabled = !haftalik;
     });
-    modal.querySelector('#tedarikci-form').addEventListener('submit', async (e) => {
+    modal.querySelector('#tedarikci-form').addEventListener('submit', UI.kilitli(async (e) => {
       e.preventDefault();
       const fd = new FormData(e.target);
       const veri = {
@@ -60,7 +60,7 @@
       } catch (err) {
         UI.toast(err.message, 'error');
       }
-    });
+    }));
   }
 
   const ODEME_SEKLI = { havale: 'Havale', eft: 'EFT', nakit: 'Nakit', kredi_karti: 'Kredi kartı', cek: 'Çek', senet: 'Senet', diger: 'Diğer' };
@@ -186,7 +186,7 @@
       }
       const avansDagitDugme = modal.querySelector('#cari-avans-dagit-btn');
       if (avansDagitDugme) {
-        avansDagitDugme.addEventListener('click', async () => {
+        avansDagitDugme.addEventListener('click', UI.kilitli(async () => {
           const dagitilacak = Math.min(tryBakiye.avans, acikBorc);
           if (!(await UI.onay(`Mevcut ${UI.tl(tryBakiye.avans)} ödeme avansından ${UI.tl(dagitilacak)} tutarı vadesi en yakın açık faturalara dağıtılsın mı?`, { onayMetni: 'Avansı dağıt' }))) return;
           avansDagitDugme.disabled = true;
@@ -200,7 +200,7 @@
           } finally {
             avansDagitDugme.disabled = false;
           }
-        });
+        }));
       }
       form.tip.addEventListener('change', () => {
         const odeme = form.tip.value === 'odeme';
@@ -208,7 +208,7 @@
         dagitim.hidden = !odeme;
         tahsisAlanlari.forEach((alan) => { alan.disabled = !odeme; });
       });
-      form.addEventListener('submit', async (e) => {
+      form.addEventListener('submit', UI.kilitli(async (e) => {
         e.preventDefault();
         if (kaydet.disabled) return;
         const veri = {
@@ -252,9 +252,9 @@
         } finally {
           kaydet.disabled = false;
         }
-      });
+      }));
       for (const dugme of modal.querySelectorAll('[data-odeme-geri]')) {
-        dugme.addEventListener('click', async () => {
+        dugme.addEventListener('click', UI.kilitli(async () => {
           dugme.disabled = true;
           try {
             if (!(await UI.onay('Ödeme geri alınsın mı?'))) return;
@@ -267,7 +267,7 @@
           } finally {
             dugme.disabled = false;
           }
-        });
+        }));
       }
     };
     const modal = UI.openModal(`
@@ -465,7 +465,7 @@
         });
       }
 
-      container.addEventListener('click', async (e) => {
+      container.addEventListener('click', UI.kilitli(async (e) => {
         const btn = e.target.closest('button[data-action]');
         if (!btn) return;
         const id = Number(btn.dataset.id);
@@ -486,7 +486,7 @@
             UI.toast(err.message, 'error');
           }
         }
-      });
+      }));
 
       await Promise.all([yenile(qSorgu || undefined), vadeleriYukle()]);
     }

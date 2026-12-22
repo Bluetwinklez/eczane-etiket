@@ -53,7 +53,7 @@
         <div style="margin-top:10px"><button type="submit">Öneri getir</button></div>
       </form>
       <div id="cs-sonuc" style="margin-top:10px"></div>`;
-    el.querySelector('#cs-form').addEventListener('submit', async (e) => {
+    el.querySelector('#cs-form').addEventListener('submit', UI.kilitli(async (e) => {
       e.preventDefault();
       e.stopPropagation();
       const f = e.target;
@@ -69,7 +69,7 @@
       } catch (err) {
         UI.toast(err.message, 'error');
       }
-    });
+    }));
   }
 
   // Kurallar: liste, ac/kapa, duzenle, yeni kural (yalnizca eczaci ve yonetici)
@@ -111,7 +111,7 @@
 
   function kurallarBagla(el, yazabilir) {
     const kurallar = () => JSON.parse(el.dataset.kurallar || '[]');
-    el.addEventListener('change', async (e) => {
+    el.addEventListener('change', UI.kilitli(async (e) => {
       const id = e.target.dataset && e.target.dataset.csAc;
       if (!id) return;
       e.stopPropagation();
@@ -121,8 +121,8 @@
         UI.toast(err.message, 'error');
         await kurallarCiz(el, yazabilir);
       }
-    });
-    el.addEventListener('click', async (e) => {
+    }));
+    el.addEventListener('click', UI.kilitli(async (e) => {
       const b = e.target.closest('button');
       if (!b || (!b.dataset.csDuzenle && !b.dataset.csSil)) return;
       e.stopPropagation();
@@ -142,8 +142,8 @@
       } catch (err) {
         UI.toast(err.message, 'error');
       }
-    });
-    el.addEventListener('submit', async (e) => {
+    }));
+    el.addEventListener('submit', UI.kilitli(async (e) => {
       // form.id yerine getAttribute: formda adi "id" olan alan olursa form.id o alani dondurur
       if (e.target.getAttribute('id') !== 'cs-kural-form') return;
       e.preventDefault();
@@ -169,7 +169,7 @@
       } catch (err) {
         UI.toast(err.message, 'error');
       }
-    });
+    }));
     el.addEventListener('reset', (e) => {
       if (e.target.getAttribute('id') !== 'cs-kural-form') return;
       e.target.elements.kayit_id.value = '';

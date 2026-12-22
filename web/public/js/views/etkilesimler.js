@@ -123,7 +123,7 @@
 
       const form = document.getElementById('etk-form');
       if (form) {
-        form.addEventListener('submit', async (e) => {
+        form.addEventListener('submit', UI.kilitli(async (e) => {
           e.preventDefault();
           const fd = new FormData(form);
           try {
@@ -139,10 +139,10 @@
           } catch (err) {
             UI.toast(err.message, 'error');
           }
-        });
+        }));
       }
 
-      container.addEventListener('click', async (e) => {
+      container.addEventListener('click', UI.kilitli(async (e) => {
         const cikar = e.target.closest('button[data-cikar]');
         if (cikar) {
           secilenler = secilenler.filter((s) => s.id !== Number(cikar.dataset.cikar));
@@ -160,7 +160,7 @@
             UI.toast(err.message, 'error');
           }
         }
-      });
+      }));
 
       await yenile();
     }

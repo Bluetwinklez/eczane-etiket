@@ -61,6 +61,8 @@ function islemKaydiMiddleware(req, res, next) {
   if (!DEGISTIREN_YONTEMLER.has(req.method)) return next();
   // Musteri ekrani her sepet degisiminde durum gonderir; veri degistirmez, kayda girmez
   if (req.originalUrl.startsWith('/api/musteri-ekrani')) return next();
+  // "Ekran acik" sinyali (dakikada bir) veri degistirmez; kaydi doldurmasin
+  if (/^\/api\/sistem\/guncelleme\/etkinlik\/?(?:\?|$)/i.test(yol)) return next();
   // Yapay zeka sohbeti veri degistirmez; soru metinleri islem kaydinda tutulmaz
   // (anahtar baglama/kaldirma islemleri ise kayda girer; anahtarin kendisi *** olarak gizlenir)
   if (/^\/api\/asistan\/?(?:\?|$)/i.test(yol)) return next();

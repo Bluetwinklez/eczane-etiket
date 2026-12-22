@@ -140,7 +140,7 @@
       });
       const form = hedef.querySelector('#rh-form');
       if (form)
-        form.addEventListener('submit', async (e) => {
+        form.addEventListener('submit', UI.kilitli(async (e) => {
           e.preventDefault();
           try {
             d = await Api.put(`/api/urun-rehberi/${ilac.id}`, formOku(form));
@@ -149,7 +149,7 @@
           } catch (err) {
             UI.toast(err.message, 'error');
           }
-        });
+        }));
       hedef.querySelectorAll('[data-kart-ac]').forEach((a) =>
         a.addEventListener('click', (e) => {
           e.preventDefault();

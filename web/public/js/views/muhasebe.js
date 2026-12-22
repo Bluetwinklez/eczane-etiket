@@ -91,7 +91,7 @@
       <div class="stat-row">
         <div class="stat-tile c-mint"><div class="label">Net hasılat</div><div class="value">${UI.tl(o.net_hasilat)}</div></div>
         <div class="stat-tile c-rose"><div class="label">İşletme gideri</div><div class="value">${UI.tl(o.isletme_giderleri)}</div></div>
-        <div class="stat-tile c-lilac"><div class="label">Net kâr (%${o.net_marj})</div><div class="value">${UI.tl(o.net_kar)}</div></div>
+        <div class="stat-tile c-lilac"><div class="label">Net kâr (${UI.yuzde(o.net_marj)})</div><div class="value">${UI.tl(o.net_kar)}</div></div>
         <div class="stat-tile c-amber"><div class="label">Alış faturaları</div><div class="value">${UI.tl(o.alis_faturalari)}</div></div>
       </div>
       <div class="card-grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px">
@@ -100,7 +100,7 @@
           ${satir('− Müşteri iadeleri (' + o.iade_adedi + ')', o.iade_tutari)}
           ${satir('Net hasılat', o.net_hasilat, true)}
           ${satir('− Satılan malın maliyeti', o.maliyet)}
-          ${satir('Brüt kâr (%' + o.brut_marj + ')', o.brut_kar, true)}
+          ${satir('Brüt kâr (' + UI.yuzde(o.brut_marj) + ')', o.brut_kar, true)}
           ${satir('− İşletme giderleri', o.isletme_giderleri)}
           ${satir('Net kâr', o.net_kar, true)}
         </tbody></table></div>
@@ -166,7 +166,7 @@
         UI.toast('Sütun eşlemesi kaydedildi', 'success');
       } catch (err) { UI.toast(err.message, 'error'); }
     });
-    f.addEventListener('submit', async (e) => {
+    f.addEventListener('submit', UI.kilitli(async (e) => {
       e.preventDefault();
       const dugme = f.querySelector('[type=submit]');
       dugme.disabled = true;
@@ -188,7 +188,7 @@
       } finally {
         dugme.disabled = false;
       }
-    });
+    }));
   }
 
   const view = {
@@ -238,7 +238,7 @@
         yenile();
       });
       document.getElementById('mh-filtre').addEventListener('click', yenile);
-      document.getElementById('mh-icerik').addEventListener('click', (e) => {
+      document.getElementById('mh-icerik').addEventListener('click', UI.kilitli((e) => {
         const btn = e.target.closest('[data-mh-ters]');
         if (!btn) return;
         const hareketId = Number(btn.dataset.mhTers);
@@ -254,7 +254,7 @@
             </div>
           </form>`);
         modal.querySelector('[data-action="kapat"]').addEventListener('click', () => UI.closeModal(modal));
-        modal.querySelector('#mh-ters-form').addEventListener('submit', async (ev) => {
+        modal.querySelector('#mh-ters-form').addEventListener('submit', UI.kilitli(async (ev) => {
           ev.preventDefault();
           const gerekce = modal.querySelector('#mh-ters-gerekce').value.trim();
           if (!gerekce) return;
@@ -269,8 +269,8 @@
             submit.disabled = false;
             UI.toast(err.message, 'error');
           }
-        });
-      });
+        }));
+      }));
 
       // Donem kilidi: kilit tarihine kadarki giderler, tedarikci hareketleri, cek/senet ve alis faturalari degistirilemez
       const kilitDurumu = async () => {
@@ -280,7 +280,7 @@
         return tarih;
       };
       kilitDurumu().catch(() => {});
-      container.querySelector('#mh-kilit').addEventListener('click', async () => {
+      container.querySelector('#mh-kilit').addEventListener('click', UI.kilitli(async () => {
         const tarih = await kilitDurumu().catch(() => null);
         const dun = yerel(new Date(Date.now() - 86400000));
         const modal = UI.openModal(`
@@ -306,18 +306,18 @@
           }
         };
         modal.querySelector('[data-action=kapat]').addEventListener('click', () => UI.closeModal(modal));
-        modal.querySelector('#mh-kilit-kaldir')?.addEventListener('click', () => kaydet(null));
-        modal.querySelector('#mh-kilit-form').addEventListener('submit', (e) => {
+        modal.querySelector('#mh-kilit-kaldir')?.addEventListener('click', UI.kilitli(() => kaydet(null)));
+        modal.querySelector('#mh-kilit-form').addEventListener('submit', UI.kilitli((e) => {
           e.preventDefault();
           kaydet(e.target.tarih.value);
-        });
-      });
+        }));
+      }));
 
       container.querySelector('#mh-paket').addEventListener('click', () => {
         paketPenceresi(container.querySelector('#mh-bas').value.slice(0, 7)).catch((err) => UI.toast(err.message, 'error'));
       });
 
-      document.getElementById('mh-alis-iade').addEventListener('click', async () => {
+      document.getElementById('mh-alis-iade').addEventListener('click', UI.kilitli(async () => {
         const tedarikciler = await Api.get('/api/tedarikciler');
         const modal = UI.openModal(`
           <h3>Alış iadesi</h3>
@@ -340,7 +340,7 @@
             </div>
           </form>`);
         modal.querySelector('[data-action="kapat"]').addEventListener('click', () => UI.closeModal(modal));
-        modal.querySelector('#mh-iade-form').addEventListener('submit', async (e) => {
+        modal.querySelector('#mh-iade-form').addEventListener('submit', UI.kilitli(async (e) => {
           e.preventDefault();
           const fd = new FormData(e.target);
           try {
@@ -361,8 +361,8 @@
           } catch (err) {
             UI.toast(err.message, 'error');
           }
-        });
-      });
+        }));
+      }));
 
       await yenile();
     }

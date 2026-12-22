@@ -25,14 +25,14 @@
                 <input aria-label="${t('Alınan tutar')}" name="tutar" type="number" min="0" step=".01" value="${r.alinan ?? ''}" />
                 <button class="secondary">${t('Kaydet')}</button></form></td></tr>`).join('')}</tbody>
             </table></div>`;
-          alan.querySelectorAll('form').forEach((f) => f.addEventListener('submit', async (e) => {
+          alan.querySelectorAll('form').forEach((f) => f.addEventListener('submit', UI.kilitli(async (e) => {
             e.preventDefault();
             const tutar = f.elements.tutar.value;
             try {
               await Api.put(url + '/tahsilat', { kalem: f.dataset.kalem, tutar: tutar === '' ? null : Number(tutar) });
               await yukle();
             } catch (err) { UI.toast(err.message, 'error'); }
-          }));
+          })));
         } catch (err) {
           if (alan.isConnected) alan.textContent = err.message;
         }

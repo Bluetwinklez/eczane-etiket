@@ -133,7 +133,7 @@
       function pencere(baslik, icerik, kaydet) {
         const modal = UI.openModal(`<h3>${esc(baslik)}</h3><form>${icerik}<p class="form-ipucu" role="status"></p><div class="modal-actions"><button type="button" class="secondary" data-kapat>Vazgeç</button><button type="submit">Onayla</button></div></form>`);
         modal.querySelector('[data-kapat]').addEventListener('click', () => UI.closeModal(modal));
-        modal.querySelector('form').addEventListener('submit', async (e) => {
+        modal.querySelector('form').addEventListener('submit', UI.kilitli(async (e) => {
           e.preventDefault();
           const btn = modal.querySelector('[type="submit"]');
           btn.disabled = true;
@@ -148,7 +148,7 @@
             modal.querySelector('[role="status"]').textContent = err && err.status === 502 ? err.message : 'İşlem tamamlanamadı. İzin ve takip durumunu yenileyerek kontrol edin.';
             btn.disabled = false;
           }
-        });
+        }));
       }
 
       function takipPenceresi(r, islem) {

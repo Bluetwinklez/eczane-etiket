@@ -56,7 +56,7 @@
               : '<button type="button" data-hasta-baglanti="ac">Bağlantı oluştur</button>'}
           </div>`;
         hastaKarti.querySelectorAll('[data-hasta-baglanti]').forEach((dugme) => {
-          dugme.addEventListener('click', async () => {
+          dugme.addEventListener('click', UI.kilitli(async () => {
             try {
               const eylem = dugme.dataset.hastaBaglanti;
               if (eylem === 'kopyala') {
@@ -78,7 +78,7 @@
             } catch (err) {
               UI.toast(err.message, 'error');
             }
-          });
+          }));
         });
       };
       if (hastaKarti) {
@@ -122,7 +122,7 @@
           : '<tr><td colspan="8" class="empty-state">Kayıt yok</td></tr>';
       };
 
-      form.addEventListener('submit', async (e) => {
+      form.addEventListener('submit', UI.kilitli(async (e) => {
         e.preventDefault();
         const fd = new FormData(form);
         try {
@@ -142,9 +142,9 @@
         } catch (err) {
           UI.toast(err.message, 'error');
         }
-      });
+      }));
       document.getElementById('ist-filtre').addEventListener('change', yenile);
-      container.addEventListener('click', async (e) => {
+      container.addEventListener('click', UI.kilitli(async (e) => {
         const haber = e.target.closest('[data-haber]');
         const durum = e.target.closest('[data-durum]');
         const hastaOnay = e.target.closest('[data-hasta-onay]');
@@ -163,7 +163,7 @@
         } catch (err) {
           UI.toast(err.message, 'error');
         }
-      });
+      }));
       await yenile();
     }
   };

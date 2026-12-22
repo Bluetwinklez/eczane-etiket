@@ -58,7 +58,7 @@
       </section>`).join('') : `<p class="empty-state">${UI.esc(WebDil.t('Bu faturayla ortak ürünü olan faturasız giriş bulunamadı.'))}</p>`}
       <div class="modal-actions"><button type="button" class="secondary" data-action="kapat">${UI.esc(WebDil.t('Kapat'))}</button></div>`);
     m.querySelector('[data-action="kapat"]').addEventListener('click', () => UI.closeModal(m));
-    m.addEventListener('click', async (e) => {
+    m.addEventListener('click', UI.kilitli(async (e) => {
       const b = e.target.closest('[data-gb-bagla]');
       if (!b || b.disabled) return;
       const dugmeler = [...m.querySelectorAll('[data-gb-bagla]:not(:disabled)')];
@@ -83,7 +83,7 @@
       } finally {
         dugmeler.forEach((d) => { d.disabled = false; });
       }
-    });
+    }));
   }
 
   // Aynı mal faturasız girilmiş: 'bagla' | 'kaydet' | null (vazgeç)
@@ -111,7 +111,7 @@
   }
 
   function psfBagla(alan) {
-    alan.addEventListener('click', async (e) => {
+    alan.addEventListener('click', UI.kilitli(async (e) => {
       const b = e.target.closest('[data-psf-guncelle]');
       if (!b || b.disabled) return;
       b.disabled = true;
@@ -127,7 +127,7 @@
         UI.toast('Katalog satış fiyatı güncellendi, işlem geçmişine kaydedildi', 'success');
       } catch (err) { UI.toast(err.message, 'error'); }
       finally { if (b.isConnected) b.disabled = false; }
-    });
+    }));
   }
 
   function birimMaliyet(s) {
@@ -309,7 +309,7 @@
       psfBagla(document.getElementById('mk-satirlar'));
       psfBagla(document.getElementById('mk-psf-sonuc'));
 
-      document.getElementById('mk-skt-ay').addEventListener('change', async (e) => {
+      document.getElementById('mk-skt-ay').addEventListener('change', UI.kilitli(async (e) => {
         try {
           sktAy = (await Api.put('/api/mal-kabul/skt-uyari', { ay: e.target.value })).ay;
           satirlariCiz();
@@ -318,7 +318,7 @@
           e.target.value = String(sktAy);
           UI.toast(err.message, 'error');
         }
-      });
+      }));
       window.UrunSecici.kur(container);
       document.getElementById('mk-ekle').addEventListener('click', () => {
         const ilac = window.UrunSecici.al(document.getElementById('mk-ilac'));
@@ -557,7 +557,7 @@
           if (paketAlani) paketAlani.hidden = !paketSorulur();
           fiyatlariCiz();
         }));
-        if (v.satirlar.some((s) => s.koli?.tur === 'paket')) modal.querySelector('#ef-paket').addEventListener('change', async (e) => {
+        if (v.satirlar.some((s) => s.koli?.tur === 'paket')) modal.querySelector('#ef-paket').addEventListener('change', UI.kilitli(async (e) => {
           const kutu = e.target;
           kutu.disabled = true;
           try {
@@ -586,12 +586,12 @@
             kutu.disabled = false;
             modal.querySelector('#ef-paket-alan').hidden = !paketSorulur();
           }
-        });
+        }));
         const tedUyari = modal.querySelector('#ef-ted-uyari');
         if (tedUyari) modal.querySelector('#ef-ted').addEventListener('change', () => { tedUyari.hidden = true; });
         const tedEkle = modal.querySelector('#ef-ted-ekle');
         if (tedEkle) {
-          tedEkle.addEventListener('click', async () => {
+          tedEkle.addEventListener('click', UI.kilitli(async () => {
             try {
               const t = await Api.post('/api/tedarikciler', { firma_adi: f.tedarikci.ad, vergi_no: f.tedarikci.vkn || null });
               tedarikciListesi.push(t);
@@ -604,9 +604,9 @@
             } catch (err) {
               UI.toast(err.message, 'error');
             }
-          });
+          }));
         }
-        modal.addEventListener('click', async (e) => {
+        modal.addEventListener('click', UI.kilitli(async (e) => {
           const b = e.target.closest('[data-ef-titck]');
           if (!b) return;
           const s = v.satirlar[Number(b.dataset.efTitck)];
@@ -620,8 +620,8 @@
           } catch (err) {
             UI.toast(err.message, 'error');
           }
-        });
-        modal.querySelector('#ef-aktar').addEventListener('click', async () => {
+        }));
+        modal.querySelector('#ef-aktar').addEventListener('click', UI.kilitli(async () => {
           for (const [i, secici] of seciciler.entries()) {
             const s = v.satirlar[i];
             const ilac = secici.urun();
@@ -681,12 +681,12 @@
           UI.closeModal(modal);
           const atlanan = v.satirlar.length - yeni.length;
           UI.toast(`${yeni.length} satır forma aktarıldı${atlanan ? `, ${atlanan} satır atlandı` : ''}. Kontrol edip kaydedin.`, atlanan ? 'info' : 'success');
-        });
+        }));
       }
 
       const kaydetDugmesi = document.getElementById('mk-kaydet');
       let sonIstek;
-      kaydetDugmesi.addEventListener('click', async () => {
+      kaydetDugmesi.addEventListener('click', UI.kilitli(async () => {
         if (!satirlar.length) {
           UI.toast('En az bir kalem ekleyin', 'error');
           return;
@@ -750,7 +750,7 @@
         } finally {
           if (kaydetDugmesi.isConnected) kaydetDugmesi.disabled = false;
         }
-      });
+      }));
       container.querySelectorAll('[data-detay]').forEach((b) => b.addEventListener('click', () => detayGoster(Number(b.dataset.detay))));
 
       // Alis Faturalari ekranindan "Stoga al": faturanin satirlari onizlemeyle acilir
@@ -789,7 +789,7 @@
         .join('')}</tbody></table></div>
       <div class="modal-actions"><button class="secondary" data-action="kapat">Şimdilik değiştirme</button><button id="fo-uygula">Seçilenleri güncelle</button></div>`);
     m.querySelector('[data-action="kapat"]').addEventListener('click', () => UI.closeModal(m));
-    m.querySelector('#fo-uygula').addEventListener('click', async () => {
+    m.querySelector('#fo-uygula').addEventListener('click', UI.kilitli(async () => {
       const fiyatlar = [...m.querySelectorAll('[data-sec]:checked')].map((c) => ({ ilac_id: liste[Number(c.dataset.sec)].ilac_id, satis_fiyati: Number(m.querySelector(`[data-fiyat="${c.dataset.sec}"]`).value) }));
       if (!fiyatlar.length) return UI.closeModal(m);
       try {
@@ -799,7 +799,7 @@
       } catch (err) {
         UI.toast(err.message, 'error');
       }
-    });
+    }));
   }
 
   Views.malKabul = view;

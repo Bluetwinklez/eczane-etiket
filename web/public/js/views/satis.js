@@ -12,6 +12,17 @@
   let sonEtkilesim = null;
   let aktifKampanyalar = [];
   const tamBarkodDeseni = /^(?:\d{8}|\d{12,14})$/;
+  let yonetimYetkisi = false;
+
+  // Stokta olmayan ya da bulunamayan ürün için kasadan tek tıkla yapılacaklar. Odağı almaz; art arda okutma sürer.
+  function urunEylemi({ mesaj, ad, ilacId = null, barkod = null }) {
+    const kutu = document.getElementById('pos-eylem');
+    if (!kutu) return;
+    const dugme = (eylem, etiket) => `<button type="button" class="satis-dugme satis-dugme--ikincil satis-dugme--kucuk" data-eylem="${eylem}">${etiket}</button>`;
+    kutu.innerHTML = `<span>${UI.esc(mesaj)}</span>${barkod && yonetimYetkisi ? dugme('yeni', WebDil.t('Yeni ürün ekle')) : ''}${dugme('eksik', WebDil.t('Eksik defterine ekle'))}`;
+    kutu.urun = { ad, ilacId, barkod };
+    kutu.hidden = false;
+  }
 
   // Fatura maliyetindeki gibi ondalık metni ölçekle, ardından kuruşa yuvarla.
   function paraOlcekle(deger, basamak = 2) {
@@ -519,6 +530,7 @@
     } else {
       if (ilac.stok <= 0) {
         UI.toast(WebDil.t("Bu ilacın stoğu yok"), 'error');
+        urunEylemi({ mesaj: `${ilac.ad}: ${WebDil.t('stokta yok')}`, ad: ilac.ad, ilacId: ilac.id });
         return false;
       }
       sepet.push({
@@ -657,6 +669,7 @@
 
   const view = {
     async render(container, ctx) {
+      yonetimYetkisi = ['admin', 'eczaci'].includes(ctx?.user?.rol);
       SayfaIsleri.taslak(container, () => sepet.length > 0);
       let ayarlar;
       let hizliUrunler;
@@ -715,6 +728,8 @@
                       : ''
                   }
                 </div>
+
+                <div id="pos-eylem" class="pos-eylem" role="status" hidden></div>
 
                 <div class="satis-arama-sar">
                   <table class="satis-arama-tablo">
@@ -1004,7 +1019,10 @@
         }
         if (!kasaAcikMi()) return;
         if (satirlar[0]?.barkod === q) sepeteEkle(satirlar[0], enterZamani);
-        else if (!satirlar.length && istek.sonuc !== null) UI.toast(`${WebDil.t('Barkod bulunamadı, sepete eklenmedi')}: ${q}`, 'error');
+        else if (!satirlar.length && istek.sonuc !== null) {
+          UI.toast(`${WebDil.t('Barkod bulunamadı, sepete eklenmedi')}: ${q}`, 'error');
+          urunEylemi({ mesaj: `${WebDil.t('Barkod bulunamadı')}: ${q}`, ad: `Barkod ${q}`, barkod: q });
+        }
       }
       function aramayiSifirla(q) {
         clearTimeout(aramaTimer);
@@ -1068,10 +1086,75 @@
         try {
           const [ilk] = await ara(istek);
           if (ilk && guncelAramaMi(istek)) sepeteEkle(ilk, e.timeStamp);
+          else if (!ilk && guncelAramaMi(istek) && istek.sonuc !== null) urunEylemi({ mesaj: `${WebDil.t('Ürün bulunamadı')}: ${q}`, ad: q.slice(0, 200) });
         } finally {
           istek.enterBekliyor = false;
         }
       });
+
+      // Kayıt ya da pencere bitince okuyucu yeniden arama kutusuna yazar
+      const aramayaDon = () => { if (kasaAcikMi()) aramaInput.focus({ preventScroll: true }); };
+
+      async function yeniUrunPenceresi({ barkod }) {
+        const titck = await Api.get('/api/titck/barkod/' + encodeURIComponent(barkod)).catch(() => null);
+        if (!kasaAcikMi()) return;
+        const modal = UI.openModal(`
+          <h3>${WebDil.t('Yeni ürün ekle')}</h3>
+          <form id="pos-yeni-urun">
+            ${titck ? `<p class="form-ipucu">${WebDil.t('Ürün adı TİTCK listesinden dolduruldu.')}</p>` : ''}
+            <div class="form-grid">
+              <div><label>${WebDil.t('Barkod')}<input name="barkod" value="${UI.esc(barkod)}" readonly /></label></div>
+              <div><label>${WebDil.t('Ürün adı')}<input name="ad" value="${UI.esc(titck?.ad || '')}" maxlength="200" required /></label></div>
+              <div><label>${WebDil.t('Satış fiyatı (TL)')}<input name="satis_fiyati" type="number" min="0.01" step="0.01" inputmode="decimal" required /></label></div>
+              <div><label>${WebDil.t('Raftaki adet')}<input name="stok" type="number" min="1" step="1" value="1" required /></label></div>
+            </div>
+            <div class="modal-actions"><button type="button" class="secondary" data-action="kapat">${WebDil.t('Vazgeç')}</button><button type="submit">${WebDil.t('Ekle ve sepete at')}</button></div>
+          </form>`, { ilkOdak: titck ? '[name="satis_fiyati"]' : '[name="ad"]', kapaninca: aramayaDon });
+        modal.querySelector('[data-action="kapat"]').addEventListener('click', () => UI.closeModal(modal));
+        modal.querySelector('form').addEventListener('submit', UI.kilitli(async (e) => {
+          const f = e.target.elements;
+          const ad = f.ad.value.trim();
+          const fiyat = Number(f.satis_fiyati.value);
+          const adet = Number(f.stok.value);
+          try {
+            let id;
+            if (titck && !titck.katalogda && ad === titck.ad) {
+              id = (await Api.post('/api/titck/urune-ekle', { barkod, satis_fiyati: fiyat })).id;
+              await Api.post(`/api/ilaclar/${id}/stok`, { tip: 'giris', adet, aciklama: 'Kasadan yeni ürün' });
+            } else {
+              id = (await Api.post('/api/ilaclar', { ad, barkod, satis_fiyati: fiyat, stok: adet })).id;
+            }
+            const urun = await Api.get('/api/ilaclar/' + id);
+            UI.closeModal(modal);
+            SayfaIsleri.yayinla({ tur: 'ilac' });
+            document.getElementById('pos-eylem').hidden = true;
+            if (sepeteEkle(urun)) UI.toast(`${urun.ad} ${WebDil.t('eklendi ve sepete atıldı')}`, 'success');
+          } catch (err) {
+            UI.toast(err.message, 'error');
+          }
+        }));
+      }
+
+      const eylemKutusu = container.querySelector('#pos-eylem');
+      eylemKutusu.addEventListener('click', UI.kilitli(async (e) => {
+        const eylem = e.target.closest('[data-eylem]')?.dataset.eylem;
+        if (!eylem) return;
+        const urun = eylemKutusu.urun;
+        aramayaDon();
+        if (eylem === 'yeni') return yeniUrunPenceresi(urun);
+        const musteriId = musteriInput.value;
+        try {
+          await Api.post('/api/istekler', {
+            ilac_id: urun.ilacId,
+            urun_adi: urun.ad,
+            ...(musteriId ? { musteri_id: Number(musteriId) } : { musteri_adi: 'Kasadan eksik' })
+          });
+          if (eylemKutusu.urun === urun) eylemKutusu.hidden = true;
+          UI.toast(`${urun.ad}: ${WebDil.t('eksik defterine eklendi')}`, 'success');
+        } catch (err) {
+          UI.toast(err.message, 'error');
+        }
+      }));
 
       container.querySelectorAll('[data-hizli]').forEach((b) =>
         b.addEventListener('click', () => {
@@ -1081,7 +1164,7 @@
       );
 
       // Kasadan cikmadan hizli musteri kaydi: ad ve telefon yeterli
-      document.getElementById('pos-musteri-ekle').addEventListener('click', () => {
+      document.getElementById('pos-musteri-ekle').addEventListener('click', UI.kilitli(() => {
         const modal = UI.openModal(`
           <h3>${WebDil.t("Hızlı Müşteri Ekle")}</h3>
           <form id="hizli-musteri-form">
@@ -1094,7 +1177,7 @@
             <div class="modal-actions"><button type="button" class="secondary" data-action="kapat">${WebDil.t("Vazgeç")}</button><button type="submit">${WebDil.t("Kaydet ve Seç")}</button></div>
           </form>`);
         modal.querySelector('[data-action="kapat"]').addEventListener('click', () => UI.closeModal(modal));
-        modal.querySelector('#hizli-musteri-form').addEventListener('submit', async (e) => {
+        modal.querySelector('#hizli-musteri-form').addEventListener('submit', UI.kilitli(async (e) => {
           e.preventDefault();
           const f = e.target;
           try {
@@ -1105,8 +1188,8 @@
           } catch (err) {
             UI.toast(err.message, 'error');
           }
-        });
-      });
+        }));
+      }));
 
       aramaTablosu.addEventListener('click', (e) => {
         const muadilBtn = e.target.closest('[data-muadil]');
@@ -1382,15 +1465,25 @@
               'beforeend',
               `<p class="pos-cari-bilgi">${WebDil.t("Veresiye borcu:")} <b>${UI.esc(UI.tl(detay.veresiye_bakiyesi))}</b>${
                 detay.veresiye_limiti != null ? ` · Limit: ${UI.esc(UI.tl(detay.veresiye_limiti))}` : ''
-              }</p>`
+              }${detay.veresiye_bakiyesi > 0 ? ` <button type="button" class="satis-dugme satis-dugme--ikincil satis-dugme--kucuk" data-tahsilat>${WebDil.t('Tahsilat al')}</button>` : ''}</p>`
             );
+            uyariDiv.querySelector('[data-tahsilat]')?.addEventListener('click', UI.kilitli(async () => {
+              try {
+                await window.sayfaBetiginiYukle('veresiye');
+                if (!kasaAcikMi()) return;
+                await window.VeresiyeHesabi(id, () => musteriInput.dispatchEvent(new Event('change')), yonetimYetkisi,
+                  { tahsilattaKapat: true, kapaninca: aramayaDon });
+              } catch (err) {
+                UI.toast(err.message, 'error');
+              }
+            }));
           }
         }
       });
 
       let satisSuruyor = false;
       const tamamlaDugmesi = document.getElementById('pos-tamamla');
-      tamamlaDugmesi.addEventListener('click', async () => {
+      tamamlaDugmesi.addEventListener('click', UI.kilitli(async () => {
         if (satisSuruyor || karekodKuyrugu) return;
         satisSuruyor = true;
         tamamlaDugmesi.disabled = true;
@@ -1477,61 +1570,10 @@
                 ' kritik stok seviyesinde.</p>'
               : '';
 
-            const indirimSatiri =
-              satis.indirim_tutari > 0 || satis.kampanya_indirimi > 0 || satis.puan_indirimi > 0
-                ? `<div class="cart-total" style="font-size:13px;font-weight:400;padding:4px 0;border-top:none">
-                     <span>${WebDil.t("Ara Toplam")}</span><span>${UI.esc(UI.tl(satis.ara_toplam))}</span>
-                   </div>
-                   ${
-                     satis.kampanya_indirimi > 0
-                       ? `<div class="cart-total" style="font-size:13px;font-weight:400;padding:0 0 4px;border-top:none;color:var(--success)">
-                            <span>${WebDil.t("Kampanya İndirimi")}</span><span>-${UI.esc(UI.tl(satis.kampanya_indirimi))}</span>
-                          </div>`
-                       : ''
-                   }
-                   ${
-                     satis.indirim_tutari > 0
-                       ? `<div class="cart-total" style="font-size:13px;font-weight:400;padding:0 0 4px;border-top:none;color:var(--danger)">
-                            <span>${WebDil.t("İndirim")}</span><span>-${UI.esc(UI.tl(satis.indirim_tutari))}</span>
-                          </div>`
-                       : ''
-                   }
-                   ${
-                     satis.puan_indirimi > 0
-                       ? `<div class="cart-total" style="font-size:13px;font-weight:400;padding:0 0 4px;border-top:none;color:var(--success)">
-                            <span>Puan (${UI.esc(satis.kullanilan_puan)})</span><span>-${UI.esc(UI.tl(satis.puan_indirimi))}</span>
-                          </div>`
-                       : ''
-                   }`
-                : '';
-
             const modal = SayfaIsleri.pencereAc(container, `
               <div id="fis-icerik">
                 <h3>Satış Tamamlandı #${UI.esc(satis.id)}</h3>
-                <p style="color:var(--text-muted);font-size:12px">${UI.esc(UI.tarih(satis.tarih))}</p>
-                <table>
-                  <thead><tr><th>${WebDil.t("Ürün")}</th><th class="num">${WebDil.t("Adet")}</th><th class="num">${WebDil.t("Tutar")}</th></tr></thead>
-                  <tbody>
-                    ${satis.kalemler
-                      .map(
-                        (k) => `<tr><td>${UI.esc(k.ilac_adi)}${
-                          k.kampanya_adi ? `<br /><small style="color:var(--success)">${UI.esc(k.kampanya_adi)} (-${UI.esc(UI.tl(k.kalem_indirimi))})</small>` : ''
-                        }</td><td class="num">${UI.esc(k.adet)}</td><td class="num">${UI.esc(UI.tl(k.birim_fiyat * k.adet))}</td></tr>`
-                      )
-                      .join('')}
-                  </tbody>
-                </table>
-                ${indirimSatiri}
-                <div class="cart-total"><span>${WebDil.t("Toplam")}</span><span>${UI.esc(UI.tl(satis.toplam_tutar))}</span></div>
-                ${
-                  satis.odemeler && satis.odemeler.length
-                    ? `<p class="form-ipucu">Ödeme: ${satis.odemeler.map((o) => `${o.odeme_tipi === 'nakit' ? 'Nakit' : 'Kart'} ${UI.esc(UI.tl(o.tutar))}`).join(' + ')}</p>`
-                    : ''
-                }
-                ${satis.sigorta_tutari > 0 ? `<p class="form-ipucu">${WebDil.t("Özel sigorta kurum payı")}: <b>${UI.esc(UI.tl(satis.sigorta_tutari))}</b>${satis.sigorta_provizyon ? ` · ${WebDil.t("Provizyon")} ${UI.esc(satis.sigorta_provizyon)}` : ''}</p>` : ''}
-                ${satis.doviz_cinsi ? `<p class="form-ipucu">${WebDil.t("Döviz alındı")}: <b>${UI.esc(satis.doviz_tutari)} ${UI.esc(satis.doviz_cinsi)}</b> (${UI.esc(UI.tl(satis.doviz_tl))}) · ${WebDil.t("Para üstü")} <b>${UI.esc(UI.tl(satis.doviz_para_ustu))}</b></p>` : ''}
-                ${satis.hediye_ceki_tutari > 0 ? `<p class="form-ipucu">${WebDil.t("Hediye çekiyle ödenen")}: <b>${UI.esc(UI.tl(satis.hediye_ceki_tutari))}</b></p>` : ''}
-                ${satis.kazanilan_puan > 0 ? `<p class="form-ipucu">${WebDil.t("Kazanılan puan:")} <b>${UI.esc(satis.kazanilan_puan)}</b></p>` : ''}
+                ${window.SatisFisi.govde(satis)}
                 ${uyariMetni}
               </div>
               <div class="modal-actions" style="flex-wrap:wrap"><button class="secondary" data-action="not">${WebDil.t("Kullanım notu gönder")}</button><button class="secondary" data-action="fatura">${WebDil.t("e-Arşiv fatura")}</button><button class="secondary" data-action="etiket">${WebDil.t("Kullanım etiketi")}</button>${['admin', 'eczaci'].includes(ctx?.user?.rol) ? `<button class="secondary" data-action="belgeler">${WebDil.t('Belgeler')}</button>` : ''}<button class="secondary" data-action="yazdir">${WebDil.t("Fiş Yazdır")}</button><button data-action="kapat">${WebDil.t("Tamam")}</button></div>
@@ -1569,7 +1611,7 @@
           tamamlaDugmesi.disabled = false;
           tamamlaDugmesi.removeAttribute('aria-busy');
         }
-      });
+      }));
 
       const bekleyenSayisiniGuncelle = async () => {
         const liste = await Api.get('/api/satislar/bekleyen').catch(() => []);
@@ -1661,8 +1703,8 @@
         }
       };
 
-      document.getElementById('pos-beklet').addEventListener('click', sepetiBeklet);
-      document.getElementById('pos-bekleyenler').addEventListener('click', async () => {
+      document.getElementById('pos-beklet').addEventListener('click', UI.kilitli(sepetiBeklet));
+      document.getElementById('pos-bekleyenler').addEventListener('click', UI.kilitli(async () => {
         const liste = await bekleyenSayisiniGuncelle();
         const modal = UI.openModal(`
           <h3>${WebDil.t("Bekleyen Sepetler")}</h3>
@@ -1680,7 +1722,7 @@
           }
           <div class="modal-actions"><button class="secondary" data-action="kapat">${WebDil.t("Kapat")}</button></div>`);
         modal.querySelector('[data-action="kapat"]').addEventListener('click', () => UI.closeModal(modal));
-        modal.addEventListener('click', async (e) => {
+        modal.addEventListener('click', UI.kilitli(async (e) => {
           const geri = e.target.closest('[data-geri]');
           const sil = e.target.closest('[data-sil]');
           if (geri) {
@@ -1718,8 +1760,8 @@
             sil.closest('tr').remove();
             bekleyenSayisiniGuncelle();
           }
-        });
-      });
+        }));
+      }));
 
       const sepetiTemizle = async () => {
         if (!sepet.length) {

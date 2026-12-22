@@ -305,7 +305,7 @@
   }
 
   async function olayBagla() {
-    kok.addEventListener('click', async (e) => {
+    kok.addEventListener('click', UI.kilitli(async (e) => {
       if (e.target.matches('input[type=checkbox]')) return;
       const t = e.target.closest('button, tr[data-id]');
       if (!t) return;
@@ -397,11 +397,11 @@
       } catch (err) {
         UI.toast(err.message, 'error');
       }
-    });
+    }));
     kok.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && e.target.matches('tr[data-id]')) ac(Number(e.target.dataset.id));
     });
-    kok.addEventListener('change', async (e) => {
+    kok.addEventListener('change', UI.kilitli(async (e) => {
       const t = e.target;
       if (t.classList.contains('rk-sec') || t.id === 'rk-hepsi' || t.id === 'rk-atla') {
         if (t.id === 'rk-atla') durum.atla = t.checked;
@@ -433,8 +433,8 @@
         UI.toast(err.message, 'error');
         if (t.dataset.ayar || t.id === 'rk-gun') await kurallariCiz();
       }
-    });
-    kok.addEventListener('submit', async (e) => {
+    }));
+    kok.addEventListener('submit', UI.kilitli(async (e) => {
       e.preventDefault();
       const f = e.target;
       // form.id yerine getAttribute: formda adi "id" olan alan varsa form.id o alani dondurur (kural formu hic kaydetmiyordu)
@@ -472,7 +472,7 @@
       } catch (err) {
         UI.toast(err.message, 'error');
       }
-    });
+    }));
     kok.addEventListener('reset', (e) => {
       if (e.target.getAttribute('id') === 'rk-kural-form') {
         e.target.elements.id.value = '';
@@ -508,7 +508,7 @@
         <div class="modal-actions"><button type="button" class="secondary" data-kapat>Vazgeç</button><button type="submit">Görevi oluştur</button></div>
       </form>`);
     m.querySelector('[data-kapat]').addEventListener('click', () => UI.closeModal(m));
-    m.querySelector('#rk-gorev-form').addEventListener('submit', async (e) => {
+    m.querySelector('#rk-gorev-form').addEventListener('submit', UI.kilitli(async (e) => {
       e.preventDefault();
       const f = e.target;
       try {
@@ -523,7 +523,7 @@
       } catch (err) {
         UI.toast(err.message, 'error');
       }
-    });
+    }));
   }
 
   // ---- Basvuru: Medula uyarilari ve "hangi brans hangi raporu yazar" (dogrulanmamis, duzenlenebilir) ----
@@ -584,7 +584,7 @@
         basvuruCiz().catch((err) => UI.toast(err.message, 'error'));
       }
     });
-    kart.addEventListener('click', async (e) => {
+    kart.addEventListener('click', UI.kilitli(async (e) => {
       const t = e.target.closest('button');
       if (!t) return;
       try {
@@ -610,8 +610,8 @@
       } catch (err) {
         UI.toast(err.message, 'error');
       }
-    });
-    kart.addEventListener('submit', async (e) => {
+    }));
+    kart.addEventListener('submit', UI.kilitli(async (e) => {
       if (e.target.getAttribute('id') !== 'rk-bv-form') return;
       e.preventDefault();
       e.stopPropagation();
@@ -626,7 +626,7 @@
       } catch (err) {
         UI.toast(err.message, 'error');
       }
-    });
+    }));
     kart.addEventListener('reset', (e) => {
       if (e.target.getAttribute('id') !== 'rk-bv-form') return;
       e.target.elements.id.value = '';

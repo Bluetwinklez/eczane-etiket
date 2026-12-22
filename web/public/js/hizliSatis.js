@@ -109,7 +109,7 @@
         ciz();
       })
     );
-    $('#hs-tamamla').addEventListener('click', tamamla);
+    $('#hs-tamamla').addEventListener('click', UI.kilitli(tamamla));
     $('#hs-bosalt').addEventListener('click', () => {
       Object.assign(d, { sepet: [], karekodlar: [], musteri: null, recete: {}, sonSatis: null });
       ciz();

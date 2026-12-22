@@ -47,7 +47,7 @@
                 <td>${v.uyarilar.filter((u) => u.recete_id === r.id).map((u) => t(u.metin)).join(' · ') || '—'}</td></tr>`).join('')}</tbody>
               </table></div>` : `<p class="empty-state">${t('Bu dönemde Medula reçetesi yok')}</p>`}`;
 
-          icerik.querySelector('#sgk-karar')?.addEventListener('click', async (e) => {
+          icerik.querySelector('#sgk-karar')?.addEventListener('click', UI.kilitli(async (e) => {
             e.currentTarget.disabled = true;
             try {
               const gerekce = icerik.querySelector('#sgk-gerekce')?.value ?? '';
@@ -58,14 +58,14 @@
               const dugme = icerik.querySelector('#sgk-karar');
               if (dugme) dugme.disabled = false;
             }
-          });
-          icerik.querySelector('#sgk-alici')?.addEventListener('submit', async (e) => {
+          }));
+          icerik.querySelector('#sgk-alici')?.addEventListener('submit', UI.kilitli(async (e) => {
             e.preventDefault();
             try {
               await Api.put(url + '/alici', Object.fromEntries(new FormData(e.currentTarget)));
               await yukle();
             } catch (err) { UI.toast(err.message, 'error'); }
-          });
+          }));
           icerik.querySelectorAll('[data-satis]').forEach((dugme) => dugme.addEventListener('click', async () => {
             try {
               const s = await Api.get('/api/satislar/' + encodeURIComponent(dugme.dataset.satis));

@@ -156,7 +156,7 @@
           UI.toast(err.message, 'error');
         }
       });
-      document.getElementById('ro-eslestir').addEventListener('click', eslestir);
+      document.getElementById('ro-eslestir').addEventListener('click', UI.kilitli(eslestir));
 
       const refresh = async () => {
         const list = await Api.get('/api/medula-kopru/gelen');
@@ -166,7 +166,7 @@
         for (const item of list) {
           const button = document.createElement('button');
           button.textContent = new Date(item.tarih).toLocaleTimeString('tr-TR') + ' · Reçeteyi aç';
-          button.onclick = async () => {
+          button.onclick = UI.kilitli(async () => {
             try {
               const {metin} = await Api.post('/api/medula-kopru/gelen/' + item.id + '/ac', {});
               aktarim = item.id;
@@ -174,26 +174,26 @@
               durum('Yerel aktarım: Medula ekranından alındı');
               await eslestir();
             } catch (err) { UI.toast(err.message, 'error'); }
-          };
+          });
           box.append(button);
           const remove = document.createElement('button');
           remove.textContent = 'Listeden kaldır';
-          remove.onclick = async () => {
+          remove.onclick = UI.kilitli(async () => {
             try { await Api.del('/api/medula-kopru/gelen/' + item.id); await refresh(); }
             catch (err) { UI.toast(err.message, 'error'); }
-          };
+          });
           box.append(remove);
         }
       };
       container.querySelector('#ro-refresh').onclick = () => refresh().catch(err => UI.toast(err.message, 'error'));
-      container.querySelector('#ro-pair').onclick = async () => {
+      container.querySelector('#ro-pair').onclick = UI.kilitli(async () => {
         try {
           if (location.protocol !== 'https:' && !['localhost','127.0.0.1'].includes(location.hostname))
             throw new Error('Banko sunucusunu HTTPS veya aynı bilgisayarda localhost üzerinden açın.');
           const {key} = await Api.post('/api/medula-kopru/esle', {});
           await UI.sor('Bu bağlantıyı yalnızca kendi masaüstü programınızdaki Tampermonkey Kodu alanına yapıştırın.', { varsayilan: location.origin + '/api/medula-kopru/aktar#' + key });
         } catch (err) { UI.toast(err.message, 'error'); }
-      };
+      });
       container.querySelector('#ro-sonuc').onclick = async (e) => {
         const tani = e.target.closest('[data-tani]');
         if (tani) {

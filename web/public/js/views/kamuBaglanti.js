@@ -96,18 +96,18 @@
               <td>${DURUM[b.durum]}${b.deneme_kaydi ? ' <span class="badge muted">Deneme</span>' : ''}</td><td><small>${UI.esc(b.son_hata || (b.bildirim_no ? 'Bildirim no ' + b.bildirim_no : ''))}</small></td>
               <td class="actions-col">${['hata', 'reddedildi'].includes(b.durum) ? `<button type="button" class="secondary" data-its-tekrar="${b.id}">Tekrar dene</button>` : ''}</td></tr>`).join('')
           : '<tr><td colspan="7" class="empty-state">Kayıt yok</td></tr>';
-        hedef.querySelectorAll('[data-its-tekrar]').forEach((btn) => btn.addEventListener('click', async () => {
+        hedef.querySelectorAll('[data-its-tekrar]').forEach((btn) => btn.addEventListener('click', UI.kilitli(async () => {
           try {
             await Api.post(`/api/kamu/its/${btn.dataset.itsTekrar}/tekrar`);
             await kuyrukCiz();
           } catch (err) {
             UI.toast(err.message, 'error');
           }
-        }));
+        })));
       };
 
       const yenidenCiz = () => view.render(container, ctx).catch((err) => UI.toast(err.message, 'error'));
-      container.querySelector('#md-ayar')?.addEventListener('submit', async (e) => {
+      container.querySelector('#md-ayar')?.addEventListener('submit', UI.kilitli(async (e) => {
         e.preventDefault();
         const f = e.target;
         try {
@@ -117,8 +117,8 @@
         } catch (err) {
           UI.toast(err.message, 'error');
         }
-      });
-      container.querySelector('#its-ayar')?.addEventListener('submit', async (e) => {
+      }));
+      container.querySelector('#its-ayar')?.addEventListener('submit', UI.kilitli(async (e) => {
         e.preventDefault();
         const f = e.target;
         const adresler = Object.fromEntries(Object.keys(d.its_servisleri).map((t) => [t, f['adres_' + t].value]));
@@ -132,8 +132,8 @@
         } catch (err) {
           UI.toast(err.message, 'error');
         }
-      });
-      container.querySelector('#md-al').addEventListener('click', async (e) => {
+      }));
+      container.querySelector('#md-al').addEventListener('click', UI.kilitli(async (e) => {
         const btn = e.target;
         btn.disabled = true;
         btn.textContent = 'Alınıyor…';
@@ -159,7 +159,7 @@
           btn.disabled = false;
           btn.textContent = 'Reçeteleri al';
         }
-      });
+      }));
       let elleAc = false;
       try {
         elleAc = sessionStorage.getItem('eczam:its-elle') === '1';
@@ -170,7 +170,7 @@
         elle.closest('details').open = true;
         elle.querySelector('textarea').focus();
       }
-      container.querySelector('#its-elle').addEventListener('submit', async (e) => {
+      container.querySelector('#its-elle').addEventListener('submit', UI.kilitli(async (e) => {
         e.preventDefault();
         const f = e.target;
         try {
@@ -184,8 +184,8 @@
         } catch (err) {
           UI.toast(err.message, 'error');
         }
-      });
-      container.querySelector('#its-deneme-sil')?.addEventListener('click', async () => {
+      }));
+      container.querySelector('#its-deneme-sil')?.addEventListener('click', UI.kilitli(async () => {
         if (!(await UI.confirmSil('Deneme modunda oluşan İTS kayıtları silinsin mi? (Gerçek bildirimlere dokunulmaz)'))) return;
         try {
           await Api.del('/api/kamu/its/deneme-kayitlari');
@@ -193,10 +193,10 @@
         } catch (err) {
           UI.toast(err.message, 'error');
         }
-      });
+      }));
       const takilanBtn = container.querySelector('#its-takilan');
       if (takilanBtn) {
-        takilanBtn.addEventListener('click', async () => {
+        takilanBtn.addEventListener('click', UI.kilitli(async () => {
           try {
             const r = await Api.post('/api/kamu/its/tekrar-hepsi');
             UI.toast(`${r.alinan} bildirim yeniden kuyruğa alındı`, 'success');
@@ -204,10 +204,10 @@
           } catch (err) {
             UI.toast(err.message, 'error');
           }
-        });
+        }));
       }
       container.querySelector('#its-filtre').addEventListener('change', () => kuyrukCiz().catch((err) => UI.toast(err.message, 'error')));
-      container.querySelector('#its-gonder').addEventListener('click', async () => {
+      container.querySelector('#its-gonder').addEventListener('click', UI.kilitli(async () => {
         try {
           const r = await Api.post('/api/kamu/its/gonder');
           const neden = r.durduruldu === 'baglanti' ? ' · İTS\'ye ulaşılamadı, sonra tekrar denenecek' : r.durduruldu === 'yetki' ? ' · Kullanıcı adı/şifre kabul edilmedi' : '';
@@ -216,7 +216,7 @@
         } catch (err) {
           UI.toast(err.message, 'error');
         }
-      });
+      }));
       await Promise.all([receteleriCiz(), kuyrukCiz()]);
     }
   };

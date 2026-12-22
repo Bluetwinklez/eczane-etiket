@@ -42,7 +42,7 @@
 
   function formuBagla(modal, kullanici, onKaydedildi) {
     modal.querySelector('[data-action="kapat"]').addEventListener('click', () => UI.closeModal(modal));
-    modal.querySelector('#kullanici-form').addEventListener('submit', async (e) => {
+    modal.querySelector('#kullanici-form').addEventListener('submit', UI.kilitli(async (e) => {
       e.preventDefault();
       const fd = new FormData(e.target);
       try {
@@ -70,7 +70,7 @@
       } catch (err) {
         UI.toast(err.message, 'error');
       }
-    });
+    }));
   }
 
   const view = {
@@ -131,7 +131,7 @@
               <div style="align-self:end;display:flex;gap:6px"><button type="submit">Kaydet</button><button type="button" class="secondary" id="doviz-tcmb">TCMB'den al</button></div>
             </form>
             <p class="form-ipucu">Kur girilen döviz kasada nakit ödemede seçilebilir; para üstü TL verilir. Boş bırakılan döviz kapalıdır. TCMB'den alınan kur efektif alış kurudur.</p>`;
-          kart.querySelector('#doviz-form').onsubmit = async (e) => {
+          kart.querySelector('#doviz-form').onsubmit = UI.kilitli(async (e) => {
             e.preventDefault();
             const kurlar = Object.fromEntries(d.cinsler.map((c) => [c, e.target[c].value === '' ? null : Number(e.target[c].value)]));
             try {
@@ -140,21 +140,21 @@
             } catch (err) {
               UI.toast(err.message, 'error');
             }
-          };
-          kart.querySelector('#doviz-tcmb').onclick = async () => {
+          });
+          kart.querySelector('#doviz-tcmb').onclick = UI.kilitli(async () => {
             try {
               ciz(await Api.post('/api/ayarlar/doviz-kurlari/tcmb', {}));
               UI.toast("Kurlar TCMB'den alındı", 'success');
             } catch (err) {
               UI.toast(err.message, 'error');
             }
-          };
+          });
         };
         ciz(doviz);
         container.appendChild(kart);
       }
 
-      document.getElementById('ayar-form').addEventListener('submit', async (e) => {
+      document.getElementById('ayar-form').addEventListener('submit', UI.kilitli(async (e) => {
         e.preventDefault();
         try {
           await Api.put('/api/ayarlar', { kasiyer_indirim_limiti: e.target.kasiyer_indirim_limiti.value, kor_kapanis: e.target.kor_kapanis.checked });
@@ -162,14 +162,14 @@
         } catch (err) {
           UI.toast(err.message, 'error');
         }
-      });
+      }));
 
       document.getElementById('yeni-kullanici-btn').addEventListener('click', () => {
         const modal = UI.openModal(formHtml(null));
         formuBagla(modal, null, () => rotayiRenderEt());
       });
 
-      container.addEventListener('click', async (e) => {
+      container.addEventListener('click', UI.kilitli(async (e) => {
         const btn = e.target.closest('button[data-action]');
         if (!btn) return;
         if (btn.dataset.action === 'oturumlari-kapat') {
@@ -209,7 +209,7 @@
             UI.toast(err.message, 'error');
           }
         }
-      });
+      }));
     }
   };
 

@@ -61,7 +61,7 @@
             <div class="modal-actions" style="grid-column:1/-1"><button type="button" class="secondary" data-action="kapat">Vazgeç</button><button type="submit">Bildirildi olarak kaydet</button></div>
           </form>`);
         m.querySelector('[data-action=kapat]').onclick = () => UI.closeModal(m);
-        m.querySelector('form').onsubmit = async (e) => {
+        m.querySelector('form').onsubmit = UI.kilitli(async (e) => {
           e.preventDefault();
           const f = e.target;
           try {
@@ -72,10 +72,10 @@
           } catch (err) {
             UI.toast(err.message, 'error');
           }
-        };
+        });
       };
 
-      container.querySelector('#uts-liste').onclick = async (e) => {
+      container.querySelector('#uts-liste').onclick = UI.kilitli(async (e) => {
         const i = e.target.closest('[data-isaret]');
         if (i) return isaretAc(satirlar.find((r) => r.kalem_id === Number(i.dataset.isaret)));
         const g = e.target.closest('[data-gerekmez]');
@@ -87,7 +87,7 @@
         } catch (err) {
           UI.toast(err.message, 'error');
         }
-      };
+      });
       container.querySelector('#uts-sekmeler').onclick = (e) => {
         const b = e.target.closest('[data-durum]');
         if (!b) return;

@@ -187,7 +187,7 @@
         };
         const indir = document.getElementById('titck-indir');
         if (indir) {
-          indir.addEventListener('click', async () => {
+          indir.addEventListener('click', UI.kilitli(async () => {
             indir.disabled = true;
             indir.textContent = 'İndiriliyor… (yarım dakika sürebilir)';
             try {
@@ -196,7 +196,7 @@
               UI.toast(err.message, 'error');
               titckDurum();
             }
-          });
+          }));
         }
         const dosya = document.getElementById('titck-dosya');
         if (dosya) {
@@ -328,7 +328,7 @@
           const altlar = kart.secenekler.derma[form.derma_ana.value] || [];
           form.derma_alt.innerHTML = '<option value=""></option>' + altlar.map((a) => `<option>${UI.esc(a)}</option>`).join('');
         });
-        form.addEventListener('submit', async (e) => {
+        form.addEventListener('submit', UI.kilitli(async (e) => {
           e.preventDefault();
           const fd = new FormData(e.target);
           const veri = {
@@ -346,7 +346,7 @@
           } catch (err) {
             UI.toast(err.message, 'error');
           }
-        });
+        }));
       };
 
       async function kartAc(id, yeniSekme) {
@@ -362,7 +362,7 @@
         listeCiz();
       }
 
-      container.addEventListener('click', async (e) => {
+      container.addEventListener('click', UI.kilitli(async (e) => {
         const islem = e.target.closest('button[data-islem]');
         if (islem && secili) {
           if (islem.dataset.islem === 'sepet') return EczamSecim.sepeteGonder([secili]);
@@ -399,7 +399,7 @@
         }
         const k = e.target.closest('[data-kart]');
         if (k) kartAc(Number(k.dataset.kart), 'ozet');
-      });
+      }));
       let zamanlayici;
       document.getElementById('kart-ara').addEventListener('input', () => {
         clearTimeout(zamanlayici);

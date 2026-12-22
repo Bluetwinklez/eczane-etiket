@@ -437,14 +437,14 @@
         if (!gelismisAnalizAcik && sekme === 'yeniden_sayim') sekme = 'tumu';
         yukle().catch((err) => UI.toast(err.message, 'error'));
       });
-      kutu.querySelector('#raf-ikinci-baslat')?.addEventListener('click', async () => {
+      kutu.querySelector('#raf-ikinci-baslat')?.addEventListener('click', UI.kilitli(async () => {
         try {
           const r = await Api.post(`/api/raf-sayim/${sayim.id}/ikinci-sayim/baslat`, {});
           UI.toast(`${r.eklenen} farklı ürün için ikinci sayım başlatıldı`, 'success');
           await yukle();
         } catch (err) { UI.toast(err.message, 'error'); }
-      });
-      kutu.querySelectorAll('[data-ikinci-gir]').forEach((b) => b.addEventListener('click', async () => {
+      }));
+      kutu.querySelectorAll('[data-ikinci-gir]').forEach((b) => b.addEventListener('click', UI.kilitli(async () => {
         const girilen = await UI.sor('İkinci sayım fiziksel adedini girin (birinci sayıma eklenmez):');
         if (girilen === null || girilen.trim() === '') return;
         const adet = Number(girilen.trim());
@@ -456,8 +456,8 @@
           UI.toast('İkinci sayım kaydedildi', 'success');
           await yukle();
         } catch (err) { UI.toast(err.message, 'error'); }
-      }));
-      kutu.querySelectorAll('[data-ikinci-karar]').forEach((b) => b.addEventListener('click', async () => {
+      })));
+      kutu.querySelectorAll('[data-ikinci-karar]').forEach((b) => b.addEventListener('click', UI.kilitli(async () => {
         const karar = b.dataset.ikinciKarar;
         const ilacId = Number(b.dataset.ikinciIlac);
         const gerekce = await UI.sor(`${karar === 'ikinci' ? '2. sayımı esas alma' : '1. sayımı koruma'} gerekçesini yazın (en az 3 karakter):`);
@@ -467,7 +467,7 @@
           UI.toast(karar === 'ikinci' ? 'İkinci sayım esas alındı' : 'Birinci sayım korundu', 'success');
           await yukle();
         } catch (err) { UI.toast(err.message, 'error'); }
-      }));
+      })));
       kutu.querySelector('#skt-esik-uygula')?.addEventListener('click', () => {
         const girdi = kutu.querySelector('#skt-esikler-girdi')?.value || '30, 60, 90, 180';
         sktEsiklerMetin = girdi.trim() || '30, 60, 90, 180';
@@ -506,7 +506,7 @@
           modal.querySelector('[data-kapat]').addEventListener('click', () => UI.closeModal(modal));
         } catch (err) { UI.toast(err.message, 'error'); }
       });
-      kutu.querySelectorAll('[data-raf-iptal]').forEach((b) => b.addEventListener('click', async () => {
+      kutu.querySelectorAll('[data-raf-iptal]').forEach((b) => b.addEventListener('click', UI.kilitli(async () => {
         const gerekce = await UI.sor('Kayıp/arızalı cihaz veya iptal gerekçesini yazın (en az 3 karakter):');
         if (!gerekce || gerekce.trim().length < 3) return;
         try {
@@ -514,8 +514,8 @@
           UI.toast('Raf iptal edildi ve yeniden sayım atandı', 'success');
           await yukle();
         } catch (err) { UI.toast(err.message, 'error'); }
-      }));
-      kutu.querySelectorAll('[data-raf-esle]').forEach((b) => b.addEventListener('click', async () => {
+      })));
+      kutu.querySelectorAll('[data-raf-esle]').forEach((b) => b.addEventListener('click', UI.kilitli(async () => {
         const gerekce = await UI.sor('Çevrimdışı taslağı eşleştirme gerekçesini yazın (en az 3 karakter):');
         if (!gerekce || gerekce.trim().length < 3) return;
         try {
@@ -523,8 +523,8 @@
           UI.toast('Taslak eşleştirildi', 'success');
           await yukle();
         } catch (err) { UI.toast(err.message, 'error'); }
-      }));
-      kutu.querySelectorAll('[data-kontrol-coz]').forEach((b) => b.addEventListener('click', async () => {
+      })));
+      kutu.querySelectorAll('[data-kontrol-coz]').forEach((b) => b.addEventListener('click', UI.kilitli(async () => {
         const gerekce = await UI.sor('Kontrol kaydının çözüm gerekçesini yazın (en az 3 karakter):');
         if (!gerekce || gerekce.trim().length < 3) return;
         try {
@@ -532,7 +532,7 @@
           UI.toast('Kontrol kaydı çözüldü', 'success');
           await yukle();
         } catch (err) { UI.toast(err.message, 'error'); }
-      }));
+      })));
       kutu.querySelectorAll('[data-raf-sekme]').forEach((b) => b.addEventListener('click', () => {
         sekme = b.dataset.rafSekme;
         yukle().catch((err) => UI.toast(err.message, 'error'));
@@ -557,7 +557,7 @@
           <div class="modal-actions"><button type="button" class="secondary" data-kapat>Kapat</button><button type="submit">Adedi düzelt</button></div></form>`
           : '<div class="modal-actions"><button type="button" class="secondary" data-kapat>Kapat</button></div>'}`);
       modal.querySelector('[data-kapat]').addEventListener('click', () => UI.closeModal(modal));
-      modal.querySelector('#raf-duzelt')?.addEventListener('submit', async (e) => {
+      modal.querySelector('#raf-duzelt')?.addEventListener('submit', UI.kilitli(async (e) => {
         e.preventDefault();
         try {
           await Api.post(`/api/raf-sayim/${sayim.id}/duzeltme`, {
@@ -567,7 +567,7 @@
           UI.toast('Adet düzeltildi', 'success');
           await yukle();
         } catch (err) { UI.toast(err.message, 'error'); }
-      });
+      }));
     }
     // Açık sayımda önce SSE canlı akış açılır; bağlantı koparsa kontrollü sorgulamaya (5s/30s) düşer.
     // SSE aktifken de cihaz kopukluk eşikleri için 15 saniyede bir hafif tazeleme yapılır.
@@ -655,7 +655,7 @@
         try { sessionStorage.setItem('eczam:its-elle', '1'); } catch { /* Depolama kapali olabilir. */ }
       });
     }
-    container.querySelector('#sayim-its-karsilastir')?.addEventListener('click', async (e) => {
+    container.querySelector('#sayim-its-karsilastir')?.addEventListener('click', UI.kilitli(async (e) => {
       const dugme = e.currentTarget;
       const dosya = container.querySelector('#sayim-its-dosya').files[0];
       if (!dosya || dosya.size > 7 * 1024 * 1024) return UI.toast('En fazla 7 MB büyüklüğünde bir İTS dosyası seçin', 'error');
@@ -663,7 +663,7 @@
       try { itsSonucuCiz(await Api.post(itsUrl, { metin: await dosya.text() })); }
       catch (err) { UI.toast(err.message, 'error'); }
       finally { dugme.disabled = false; }
-    });
+    }));
     if (s.its_listesi_var && itsSonuc) Api.get(itsUrl).then(itsSonucuCiz).catch((err) => UI.toast(err.message, 'error'));
 
     const ozetCiz = () => {
@@ -825,7 +825,7 @@
       }
     });
 
-    document.getElementById('sayim-tamamla')?.addEventListener('click', async () => {
+    document.getElementById('sayim-tamamla')?.addEventListener('click', UI.kilitli(async () => {
       const { sayilan_urun, fazla, eksik } = s.ozet;
       const mesaj = WebDil.t('{sayilan} ürün sayıldı, {fark} üründe fark var. Stoklar sayılan adetlere göre düzeltilecek (sayımdan sonraki satış ve girişler hesaba katılır) ve her fark "sayım farkı" hareketi olarak kaydedilecek. Onaylıyor musunuz?', {
         sayilan: sayilan_urun, fark: fazla + eksik
@@ -841,12 +841,12 @@
       } catch (err) {
         UI.toast(err.message, 'error');
       }
-    });
-    document.getElementById('sayim-iptal')?.addEventListener('click', async () => {
+    }));
+    document.getElementById('sayim-iptal')?.addEventListener('click', UI.kilitli(async () => {
       if (!(await UI.onay('Sayım iptal edilsin mi? Stoklara dokunulmaz.'))) return;
       await Api.post(`/api/sayimlar/${s.id}/iptal`, {});
       rotayiRenderEt();
-    });
+    }));
   }
 
   const view = {
@@ -908,7 +908,7 @@
 
       const form = document.getElementById('sayim-form');
       if (form) {
-        form.addEventListener('submit', async (e) => {
+        form.addEventListener('submit', UI.kilitli(async (e) => {
           e.preventDefault();
           const kapsam = form.kapsam.value;
           const govde = { aciklama: form.aciklama.value || null, tur: form.tur.value };
@@ -920,7 +920,7 @@
           } catch (err) {
             UI.toast(err.message, 'error');
           }
-        });
+        }));
       }
       container.querySelectorAll('button[data-ac]').forEach((b) =>
         b.addEventListener('click', () => sayimiAc(container, Number(b.dataset.ac)))

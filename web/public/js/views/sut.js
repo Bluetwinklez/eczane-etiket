@@ -125,7 +125,7 @@
           : `<b>SGK SUT listeleri yüklü değil.</b> SGK'nın "Güncel 2013 SUT" zip dosyasını (sgk.gov.tr → Duyurular) ya da EK-4A (.xlsx), EK-4D/EK-4F (.doc), EK-4E (.docx) dosyalarını yükleyin.${dugmeler}`;
         const indir = document.getElementById('sut-indir');
         if (indir) {
-          indir.addEventListener('click', async () => {
+          indir.addEventListener('click', UI.kilitli(async () => {
             indir.disabled = true;
             indir.textContent = 'İndiriliyor… (33 MB, 1-2 dakika sürebilir)';
             try {
@@ -134,7 +134,7 @@
               UI.toast(err.message, 'error');
               durumCiz();
             }
-          });
+          }));
         }
         const dosya = document.getElementById('sut-dosya');
         if (dosya) {

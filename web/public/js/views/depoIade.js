@@ -88,7 +88,7 @@
         if (e.target.classList.contains('di-hepsi')) container.querySelectorAll(`.di-sec[data-g="${e.target.dataset.g}"]`).forEach((c) => (c.checked = e.target.checked));
       });
       const onayBekleyenler = new WeakSet();
-      container.addEventListener('click', async (e) => {
+      container.addEventListener('click', UI.kilitli(async (e) => {
         const form = e.target.closest('[data-form]');
         if (form) return formAc(Number(form.dataset.form));
         const btn = e.target.closest('.di-iade');
@@ -120,7 +120,7 @@
           onayBekleyenler.delete(btn);
           if (!kaydedildi) btn.disabled = false;
         }
-      });
+      }));
       await yenile();
       await gecmisCiz();
     }

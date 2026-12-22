@@ -26,7 +26,7 @@ async function ekstreSonucunuCiz(alanlar) {
   const govde = { isConnected: true, querySelector: (secici) => alan[secici], addEventListener() {} };
   runInNewContext(kaynak, {
     Views, TextDecoder,
-    UI: { esc: (deger) => String(deger).replaceAll('<', '&lt;').replaceAll('>', '&gt;'), tarih: String, tl: (deger) => `${deger} TL` },
+    UI: { esc: (deger) => String(deger).replaceAll('<', '&lt;').replaceAll('>', '&gt;'), tarih: String, tl: (deger) => `${deger} TL`, kilitli: (f) => f },
     Api: {
       get: async (url) => url === '/api/faturalar/ekstre-uyusmazliklari'
         ? { kayitlar: [] }

@@ -143,7 +143,7 @@ const SistemAraclari = (() => {
     document.body.appendChild(katman);
     const form = katman.querySelector('#kilit-form');
     form.sifre.focus();
-    form.addEventListener('submit', async (e) => {
+    form.addEventListener('submit', UI.kilitli(async (e) => {
       e.preventDefault();
       const hata = katman.querySelector('#kilit-hata');
       try {
@@ -156,8 +156,8 @@ const SistemAraclari = (() => {
         form.sifre.focus();
         if (/yeniden giriş/.test(err.message)) setTimeout(cikisYap, 1200);
       }
-    });
-    katman.querySelector('#kilit-cikis').addEventListener('click', cikisYap);
+    }));
+    katman.querySelector('#kilit-cikis').addEventListener('click', UI.kilitli(cikisYap));
   }
   function kilidiAc({ yerel = false } = {}) {
     try {
@@ -286,7 +286,10 @@ const SistemAraclari = (() => {
         kisayollariGoster();
       } else if (e.key === 'Escape' && !e.defaultPrevented) {
         const acik = document.querySelectorAll('.modal-backdrop');
-        if (acik.length && !kilitliMi()) UI.closeModal(acik[acik.length - 1]);
+        if (acik.length && !kilitliMi()) {
+          e.preventDefault();
+          UI.vazgecSor(acik[acik.length - 1]);
+        }
       }
     });
     if (kilitliMi() || (kullanici && kullanici.kilitli)) kilitle();
@@ -489,7 +492,7 @@ const Guncelleme = (() => {
         : (d.islem?.mesaj || WebDil.t('Bu kurulumda tek tıkla güncelleme kullanılamıyor.')))
       : WebDil.t('Güncellemeyi yönetici hesabı başlatabilir.');
     perde.querySelector('[data-g-sonra]').addEventListener('click', () => UI.closeModal(perde));
-    perde.querySelector('[data-g-simdi]')?.addEventListener('click', async (e) => {
+    perde.querySelector('[data-g-simdi]')?.addEventListener('click', UI.kilitli(async (e) => {
       e.target.disabled = true;
       try {
         await Api.post(API + '/baslat', { hedef: yeniSurumAdi(d) });
@@ -499,7 +502,7 @@ const Guncelleme = (() => {
         e.target.disabled = false;
         UI.toast(err.message, 'error');
       }
-    });
+    }));
   }
 
   const bekle = (ms) => new Promise((coz) => setTimeout(coz, ms));
@@ -607,7 +610,7 @@ const Guncelleme = (() => {
         ${d.gecmis.map((g) => `<tr><td>${UI.esc(tarihYaz(g.zaman))}</td><td>${UI.esc(g.eski || '?')} → ${UI.esc(g.yeni || '?')}${g.otomatik ? `<br><small class="form-ipucu">${UI.esc(WebDil.t('Otomatik'))}</small>` : ''}</td>
           <td><span class="badge ${g.sonuc === 'basarili' ? 'ok' : 'warn'}">${UI.esc(WebDil.t(sonucMetni[g.sonuc] || g.sonuc))}</span>${g.aciklama ? `<br><small class="form-ipucu">${UI.esc(g.aciklama)}</small>` : ''}</td></tr>`).join('')}
       </tbody></table>` : `<p class="form-ipucu">${UI.esc(WebDil.t('Henüz güncelleme yapılmadı.'))}</p>`}`;
-    kart.querySelector('[data-g-kontrol]').addEventListener('click', async (e) => {
+    kart.querySelector('[data-g-kontrol]').addEventListener('click', UI.kilitli(async (e) => {
       e.target.disabled = true;
       try {
         rozetGuncelle(await Api.post(API + '/kontrol', {}));
@@ -616,9 +619,9 @@ const Guncelleme = (() => {
         e.target.disabled = false;
         UI.toast(err.message, 'error');
       }
-    });
+    }));
     kart.querySelector('[data-g-ac]')?.addEventListener('click', () => pencereAc(d));
-    kart.querySelector('[data-g-ertele]')?.addEventListener('click', async (e) => {
+    kart.querySelector('[data-g-ertele]')?.addEventListener('click', UI.kilitli(async (e) => {
       e.target.disabled = true;
       try {
         rozetGuncelle(await Api.post(API + '/ertele', {}));
@@ -627,7 +630,7 @@ const Guncelleme = (() => {
         e.target.disabled = false;
         UI.toast(err.message, 'error');
       }
-    });
+    }));
     otomatikCiz(kart, d);
   }
 

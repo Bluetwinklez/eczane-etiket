@@ -44,12 +44,12 @@
         belgeAyari.checked = v.dahil;
         belgeAyari.disabled = false;
       }).catch((err) => UI.toast(err.message, 'error'));
-      belgeAyari.addEventListener('change', async () => {
+      belgeAyari.addEventListener('change', UI.kilitli(async () => {
         belgeAyari.disabled = true;
         try { await Api.put('/api/belgeler/yedek-ayari', { dahil: belgeAyari.checked }); }
         catch (err) { belgeAyari.checked = !belgeAyari.checked; UI.toast(err.message, 'error'); }
         finally { belgeAyari.disabled = false; }
-      });
+      }));
       const otoAyar = container.querySelector('#oto-ayar');
       Api.get('/api/yedekleme/otomatik/ayar').then((ayar) => {
         const durum = ayar.aktif ? 'Sunucu çalışırken günlük yedek alınır.' : 'Otomatik yedek kapalı. Elle yedek alabilirsiniz.';
@@ -67,7 +67,7 @@
               .join('')
           : '<tr><td colspan="4" class="empty-state">Henüz otomatik yedek yok</td></tr>';
       };
-      container.querySelector('#oto-simdi').addEventListener('click', async () => {
+      container.querySelector('#oto-simdi').addEventListener('click', UI.kilitli(async () => {
         try {
           await SayfaIsleri.izle(container, async () => {
             const r = await Api.post('/api/yedekleme/otomatik/simdi', {});
@@ -77,7 +77,7 @@
         } catch (err) {
           UI.toast(err.message, 'error');
         }
-      });
+      }));
       otoYenile();
 
       const yukleBtn = container.querySelector('#yedek-yukle-btn');
@@ -135,7 +135,7 @@
         const k = e.target.closest('[data-klasor]');
         if (k) container.querySelector('#bu-klasor').value = k.dataset.klasor;
       });
-      container.querySelector('#bu-kaydet').addEventListener('click', async () => {
+      container.querySelector('#bu-kaydet').addEventListener('click', UI.kilitli(async () => {
         try {
           const govde = { klasor: container.querySelector('#bu-klasor').value, sakla: container.querySelector('#bu-sakla').value, aktif: container.querySelector('#bu-aktif').checked };
           const sifre = container.querySelector('#bu-sifre').value;
@@ -147,8 +147,8 @@
         } catch (err) {
           UI.toast(err.message, 'error');
         }
-      });
-      container.querySelector('#bu-simdi').addEventListener('click', async () => {
+      }));
+      container.querySelector('#bu-simdi').addEventListener('click', UI.kilitli(async () => {
         try {
           const r = await Api.post('/api/yedekleme/otomatik/simdi', {});
           if (!r.bulut) UI.toast('Yerel yedek alındı; bulut yedeği kapalı', 'error');
@@ -159,7 +159,7 @@
         } catch (err) {
           UI.toast(err.message, 'error');
         }
-      });
+      }));
       buluCiz();
     }
   };

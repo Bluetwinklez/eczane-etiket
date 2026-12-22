@@ -99,7 +99,7 @@
     });
 
     modal.querySelector('[data-action="kapat"]').addEventListener('click', () => UI.closeModal(modal));
-    form.addEventListener('submit', async (e) => {
+    form.addEventListener('submit', UI.kilitli(async (e) => {
       e.preventDefault();
       const fd = new FormData(form);
       const veri = {
@@ -127,7 +127,7 @@
       } catch (err) {
         UI.toast(err.message, 'error');
       }
-    });
+    }));
   }
 
   const view = {
@@ -190,7 +190,7 @@
         });
       }
 
-      container.addEventListener('click', async (e) => {
+      container.addEventListener('click', UI.kilitli(async (e) => {
         const btn = e.target.closest('button[data-action]');
         if (!btn) return;
         const kampanya = liste.find((k) => k.id === Number(btn.dataset.id));
@@ -208,7 +208,7 @@
             UI.toast(err.message, 'error');
           }
         }
-      });
+      }));
 
       // SKT'si yaklasan urunler icin tek tikla indirim kampanyasi
       const onerileriYukle = async (offset = 0) => {
@@ -239,7 +239,7 @@
           btn.addEventListener('click', () => onerileriYukle(Number(btn.dataset.sktSayfa)).catch(err => UI.toast(err.message, 'error')));
         });
         kart.querySelectorAll('[data-skt-kampanya]').forEach((b) =>
-          b.addEventListener('click', async () => {
+          b.addEventListener('click', UI.kilitli(async () => {
             const o = liste.find((x) => x.ilac_id === Number(b.dataset.sktKampanya));
             const yuzde = Number(kart.querySelector(`.skt-yuzde[data-ilac="${o.ilac_id}"]`).value);
             try {
@@ -255,7 +255,7 @@
               b.disabled = false;
               UI.toast(err.message, 'error');
             }
-          })
+          }))
         );
       };
 

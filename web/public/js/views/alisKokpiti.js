@@ -51,7 +51,7 @@
     form.elements.tur.addEventListener('change', turGoster);
     turGoster();
     form.querySelector('[data-vazgec]').addEventListener('click', () => { alan.replaceChildren(); alan.parentElement.querySelector('[data-ekle]')?.focus(); });
-    form.addEventListener('submit', async (e) => {
+    form.addEventListener('submit', UI.kilitli(async (e) => {
       e.preventDefault();
       const dugme = form.querySelector('[type="submit"]');
       dugme.disabled = true;
@@ -70,7 +70,7 @@
         await yenile();
       } catch (err) { form.querySelector('.ak-form-hata').textContent = err.message; }
       finally { dugme.disabled = false; }
-    });
+    }));
     form.elements.ad.focus();
   }
 
@@ -155,12 +155,12 @@
               ${kiyas.cakisanlar.map((x) => `<p>${esc(x.mesaj)}</p>`).join('')}${kiyas.notlar.map((x) => `<p>${esc(x)}</p>`).join('')}
               ${!farklar.length && !kiyas.cakisanlar.length && !kiyas.notlar.length && !kiyas.neden ? '<p>Girilen koşullara göre MF eksiği bulunmadı.</p>' : ''}`;
             kampanyalar.querySelectorAll('[data-duzenle]').forEach((b) => b.addEventListener('click', () => kampanyaFormu(formAlani, id, f, liste[Number(b.dataset.duzenle)], degisince)));
-            kampanyalar.querySelectorAll('[data-bitir]').forEach((b) => b.addEventListener('click', async () => {
+            kampanyalar.querySelectorAll('[data-bitir]').forEach((b) => b.addEventListener('click', UI.kilitli(async () => {
               if (!(await UI.onay('Bu kampanya sonlandırılsın mı? Geçmiş kayıt saklanır.'))) return;
               b.disabled = true;
               try { await Api.del('/api/tedarikciler/kampanyalar/' + liste[Number(b.dataset.bitir)].id); await degisince(); }
               catch (err) { UI.toast(err.message, 'error'); b.disabled = false; }
-            }));
+            })));
           } catch (err) { if (istek === nesil) kampanyalar.textContent = err.message; }
         };
         sag.querySelector('[data-ekle]').addEventListener('click', () => kampanyaFormu(formAlani, id, f, null, degisince));

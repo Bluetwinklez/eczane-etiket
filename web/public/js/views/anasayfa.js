@@ -436,6 +436,7 @@ const AnaSayfaView = (() => {
               <span class="islem-ikon" style="background:${avatarTonu(ad)}">${UI.esc(basHarfler(ad))}</span>
               <span class="islem-metin"><b>${UI.esc(ad)}</b><small>${UI.esc(urun)} · ${d.toLocaleString('tr-TR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</small></span>
               <span class="islem-tutar">${UI.tl(s.toplam_tutar)}<small>${s.iptal_tarihi ? `<span class="badge danger">${WebDil.t('İptal')}</span>` : ODEME[s.odeme_tipi] || s.odeme_tipi}</small></span>
+              <button type="button" class="secondary" data-fis-goster="${Number(s.id)}" aria-label="${WebDil.t('Fiş')} #${Number(s.id)}">${WebDil.t('Fiş')}</button>
             </li>`;
           })
           .join('')
@@ -558,6 +559,8 @@ const AnaSayfaView = (() => {
               .join('')}
           </div>
           <a class="buton-link" href="#satis">${Ikon.svg('satis')} Satış Başlat</a>
+          ${yoneticiMi ? `<a class="buton-link ikincil" href="#giderler?yeni=1">${WebDil.t('Gider ekle')}</a>` : ''}
+          <a class="buton-link ikincil" href="#kasa-kapanisi?kapat=1">${WebDil.t('Kasayı kapat')}</a>
           ${yoneticiMi ? `<a class="buton-link ikincil" href="#mal-kabul">${Ikon.svg('mal-kabul')} Mal Kabul</a>` : ''}
         </section>
 
@@ -590,7 +593,7 @@ const AnaSayfaView = (() => {
     const duyurulariBagla = () => {
       const duyuruEkle = container.querySelector('#duyuru-ekle');
       if (duyuruEkle) {
-        duyuruEkle.addEventListener('click', () => {
+        duyuruEkle.addEventListener('click', UI.kilitli(() => {
           const modal = UI.openModal(`
             <h3>Yeni Duyuru</h3>
             <form id="duyuru-form">
@@ -604,7 +607,7 @@ const AnaSayfaView = (() => {
               <div class="modal-actions"><button type="button" class="secondary" data-action="kapat">Vazgeç</button><button type="submit">Yayınla</button></div>
             </form>`);
           modal.querySelector('[data-action="kapat"]').addEventListener('click', () => UI.closeModal(modal));
-          modal.querySelector('#duyuru-form').addEventListener('submit', async (e) => {
+          modal.querySelector('#duyuru-form').addEventListener('submit', UI.kilitli(async (e) => {
             e.preventDefault();
             const f = e.target;
             try {
@@ -621,11 +624,11 @@ const AnaSayfaView = (() => {
             } catch (err) {
               UI.toast(err.message, 'error');
             }
-          });
-        });
+          }));
+        }));
       }
       container.querySelectorAll('[data-duyuru-sil]').forEach((b) =>
-        b.addEventListener('click', async () => {
+        b.addEventListener('click', UI.kilitli(async () => {
           if (!(await UI.confirmSil('Duyuru silinsin mi?'))) return;
           try {
             await Api.del('/api/sistem/duyurular/' + b.dataset.duyuruSil);
@@ -633,7 +636,7 @@ const AnaSayfaView = (() => {
           } catch (err) {
             UI.toast(err.message, 'error');
           }
-        })
+        }))
       );
     };
 

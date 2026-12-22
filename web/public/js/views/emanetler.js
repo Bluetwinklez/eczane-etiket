@@ -73,7 +73,7 @@
       };
 
       window.UrunSecici.kur(container);
-      document.getElementById('em-form').addEventListener('submit', async (e) => {
+      document.getElementById('em-form').addEventListener('submit', UI.kilitli(async (e) => {
         e.preventDefault();
         const fd = new FormData(e.target);
         try {
@@ -94,21 +94,21 @@
         } catch (err) {
           UI.toast(err.message, 'error');
         }
-      });
-      container.addEventListener('click', async (e) => {
+      }));
+      container.addEventListener('click', UI.kilitli(async (e) => {
         const karsi = e.target.closest('[data-karsi]');
         if (karsi) {
           const modal = UI.openModal(`<h3>${WebDil.t('Karşı taraf yanıtını kaydet')}</h3>
             <p>${WebDil.t('Yalnızca karşı eczaneden aldığınız yanıtı işaretleyin.')}</p>
             <button type="button" data-yanit="kabul">${WebDil.t('Kabul')}</button>
             <button type="button" class="secondary" data-yanit="ret">${WebDil.t('Ret')}</button>`);
-          modal.querySelectorAll('[data-yanit]').forEach((btn) => btn.addEventListener('click', async () => {
+          modal.querySelectorAll('[data-yanit]').forEach((btn) => btn.addEventListener('click', UI.kilitli(async () => {
             try {
               await Api.put(`/api/emanetler/${karsi.dataset.karsi}/kabul`, { durum: btn.dataset.yanit });
               UI.closeModal(modal);
               await yenile();
             } catch (err) { UI.toast(err.message, 'error'); }
-          }));
+          })));
           return;
         }
         const b = e.target.closest('[data-kapat]');
@@ -117,7 +117,7 @@
           const modal = UI.openModal(`<h3>${WebDil.t('İade edilen kutuları okutun')}</h3>
             <form><label>${WebDil.t('Kutu karekodları (her satıra bir kutu)')}<textarea name="kodlar" rows="6" required></textarea></label>
             <button type="submit">${WebDil.t('İadeyi kaydet')}</button></form>`);
-          modal.querySelector('form').addEventListener('submit', async (ce) => {
+          modal.querySelector('form').addEventListener('submit', UI.kilitli(async (ce) => {
             ce.preventDefault();
             try {
               const karekodlar = ce.currentTarget.kodlar.value.split(/\r?\n/).map((k) => k.trim()).filter(Boolean);
@@ -125,7 +125,7 @@
               UI.closeModal(modal);
               await yenile();
             } catch (err) { UI.toast(err.message, 'error'); }
-          });
+          }));
           return;
         }
         const metin = b.dataset.sekil === 'mahsup' ? 'Emanet mahsup edilerek kapatılsın mı? (stoğa dokunulmaz)' : 'Emanet ürün iadesiyle kapatılsın mı? (stok güncellenir)';
@@ -137,7 +137,7 @@
         } catch (err) {
           UI.toast(err.message, 'error');
         }
-      });
+      }));
       await yenile();
     }
   };

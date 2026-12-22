@@ -137,19 +137,58 @@ function menuIcinRolUygunMu(item) {
 const UST_SEKMELER = ['anasayfa', 'satis', 'ilaclar', 'faturalar'];
 const SEKME_KISAYOL = { satis: 'F2' };
 
+// Kullanıcının üst şeride sabitlediği sayfalar (en çok 6); bu bilgisayarda kullanıcı başına saklanır
+const EN_COK_SABIT = 6;
+const sabitAnahtari = () => 'eczam:sabit-sayfalar:' + (CURRENT_USER?.id ?? '');
+function sabitSayfalar() {
+  try {
+    const liste = JSON.parse(localStorage.getItem(sabitAnahtari()));
+    return Array.isArray(liste) ? liste.filter((k) => !UST_SEKMELER.includes(k)).slice(0, EN_COK_SABIT) : [];
+  } catch {
+    return [];
+  }
+}
+function sabitDugmesiniGuncelle(key) {
+  const dugme = document.getElementById('sabitle-btn');
+  if (!dugme) return;
+  dugme.hidden = UST_SEKMELER.includes(key) || !NAV.some((n) => n.key === key && menuIcinRolUygunMu(n));
+  if (dugme.hidden) return;
+  const sabit = sabitSayfalar().includes(key);
+  dugme.dataset.sayfa = key;
+  dugme.setAttribute('aria-pressed', String(sabit));
+  dugme.textContent = sabit ? '★ ' + WebDil.t('Sabitlemeyi kaldır') : '☆ ' + WebDil.t('Üste sabitle');
+}
+function sabitDegistir(key) {
+  const liste = sabitSayfalar();
+  if (!liste.includes(key) && liste.length >= EN_COK_SABIT) {
+    UI.toast(WebDil.t('En çok {n} sayfa sabitlenebilir; önce birini kaldırın.', { n: EN_COK_SABIT }), 'error');
+    return;
+  }
+  try {
+    localStorage.setItem(sabitAnahtari(), JSON.stringify(liste.includes(key) ? liste.filter((k) => k !== key) : [...liste, key]));
+  } catch {
+    UI.toast(WebDil.t('Bu tarayıcıda saklama kapalı; sayfa sabitlenemedi.'), 'error');
+    return;
+  }
+  navOlustur();
+  aktifLinkiGuncelle(key);
+  sabitDugmesiniGuncelle(key);
+}
+
 function navOlustur() {
   const nav = document.getElementById('nav');
   const uygun = NAV.filter(menuIcinRolUygunMu);
   const grupNo = new Map();
   for (const item of NAV) if (item.grup && !grupNo.has(item.grup)) grupNo.set(item.grup, grupNo.size + 1);
 
+  const sira = [...UST_SEKMELER, ...sabitSayfalar()];
   const birincil = [];
   const diger = [];
   for (const item of uygun) {
-    if (UST_SEKMELER.includes(item.key)) birincil.push(item);
+    if (sira.includes(item.key)) birincil.push(item);
     else diger.push(item);
   }
-  birincil.sort((a, b) => UST_SEKMELER.indexOf(a.key) - UST_SEKMELER.indexOf(b.key));
+  birincil.sort((a, b) => sira.indexOf(a.key) - sira.indexOf(b.key));
 
   const birincilHtml = birincil.map((item) => {
     const g = item.grup ? ` data-g="${grupNo.get(item.grup)}"` : '';
@@ -256,14 +295,14 @@ function aktifLinkiGuncelle(key) {
 
 function ustMenuOlaylariniBagla() {
   const nav = document.getElementById('nav');
-  const diger = document.getElementById('nav-diger');
   const baglanti = document.getElementById('baglanti-durum');
   const menuyuAc = document.getElementById('menu-ac-btn');
   const cekmeceEkrani = window.matchMedia('(max-width: 1120px)');
 
   function acilirlariKapat(disinda = null) {
     const cekmeceAcik = document.body.classList.contains('cekmece-acik');
-    for (const detay of [cekmeceAcik ? null : diger, baglanti]) {
+    // Sabitleme menüyü yeniden çizer; "Diğer" her seferinde güncel düğümden okunur
+    for (const detay of [cekmeceAcik ? null : document.getElementById('nav-diger'), baglanti]) {
       if (detay?.open && !detay.contains(disinda)) {
         if (detay.contains(document.activeElement)) detay.querySelector('summary').focus();
         detay.open = false;
@@ -756,6 +795,7 @@ async function rotayiRenderEt() {
   if (!sayfayiBirak(key, adres)) return;
   if (rotaHatasi) history.replaceState(history.state, '', adres);
   aktifLinkiGuncelle(key);
+  sabitDugmesiniGuncelle(key);
   document.getElementById('page-title').textContent = TITLES[key] || '';
 
   // Icerik alani her sayfa gecisinde yenisiyle degistirilir: gorunumlerin
@@ -885,6 +925,7 @@ async function init() {
   });
   altCubukOlustur();
   ustMenuOlaylariniBagla();
+  document.getElementById('sabitle-btn').addEventListener('click', (e) => sabitDegistir(e.currentTarget.dataset.sayfa));
   document.querySelector('.sayfa-eylemler').addEventListener('click', (e) => {
     const komut = e.target.closest('[data-sayfa-komutu]');
     if (komut) document.querySelector(`#content #${komut.dataset.sayfaKomutu}`)?.click();
@@ -943,7 +984,7 @@ async function init() {
     temaButonMetniGuncelle();
   });
 
-  document.getElementById('sifre-btn').addEventListener('click', () => {
+  document.getElementById('sifre-btn').addEventListener('click', UI.kilitli(() => {
     menuKapat();
     const modal = kabukPencereAc(`
       <h3>${WebDil.t("Şifremi Değiştir")}</h3>
@@ -959,7 +1000,7 @@ async function init() {
       </form>
     `);
     modal.querySelector('[data-action="kapat"]').addEventListener('click', () => UI.closeModal(modal));
-    modal.querySelector('#sifre-degistir-form').addEventListener('submit', async (e) => {
+    modal.querySelector('#sifre-degistir-form').addEventListener('submit', UI.kilitli(async (e) => {
       e.preventDefault();
       const fd = new FormData(e.target);
       if (fd.get('yeni') !== fd.get('yeni2')) {
@@ -973,10 +1014,10 @@ async function init() {
       } catch (err) {
         UI.toast(err.message, 'error');
       }
-    });
-  });
+    }));
+  }));
 
-  document.getElementById('oturumlar-btn').addEventListener('click', async () => {
+  document.getElementById('oturumlar-btn').addEventListener('click', UI.kilitli(async () => {
     menuKapat();
     try {
       const liste = await Api.get('/api/auth/oturumlar');
@@ -992,7 +1033,7 @@ async function init() {
         <div class="modal-actions"><button type="button" class="danger" data-oturum="tumu">Tüm oturumları kapat</button></div>
         <div id="bagli-telefonlar">${await TelefonEslesme.cihazTablosu()}</div>
       `);
-      modal.addEventListener('click', async (e) => {
+      modal.addEventListener('click', UI.kilitli(async (e) => {
         const telefon = e.target.closest('[data-telefon]');
         if (telefon) return TelefonEslesme.cihazKaldir(telefon);
         const dugme = e.target.closest('[data-oturum]');
@@ -1007,15 +1048,15 @@ async function init() {
         } catch (err) {
           UI.toast(err.message, 'error');
         }
-      });
+      }));
     } catch (err) {
       UI.toast(err.message, 'error');
     }
-  });
+  }));
 
   // Iki adimli dogrulama: Google/Microsoft Authenticator ile 6 haneli kod
   document.getElementById('iki-adim-btn').insertAdjacentHTML('afterbegin', Ikon.svg('kilit') + ' ');
-  document.getElementById('iki-adim-btn').addEventListener('click', async () => {
+  document.getElementById('iki-adim-btn').addEventListener('click', UI.kilitli(async () => {
     menuKapat();
     let d;
     try {
@@ -1029,7 +1070,7 @@ async function init() {
         <form id="ia-kapat-form"><label>Kapatmak için şifreniz</label><input name="sifre" type="password" autocomplete="current-password" required />
         <div class="modal-actions"><button type="button" class="secondary" data-action="kapat">${WebDil.t("Vazgeç")}</button><button type="submit" class="danger">${WebDil.t("İki adımlı girişi kapat")}</button></div></form>`);
       m.querySelector('[data-action="kapat"]').addEventListener('click', () => UI.closeModal(m));
-      m.querySelector('#ia-kapat-form').addEventListener('submit', async (e) => {
+      m.querySelector('#ia-kapat-form').addEventListener('submit', UI.kilitli(async (e) => {
         e.preventDefault();
         try {
           await Api.post('/api/auth/iki-adim/kapat', { sifre: new FormData(e.target).get('sifre') });
@@ -1038,7 +1079,7 @@ async function init() {
         } catch (err) {
           UI.toast(err.message, 'error');
         }
-      });
+      }));
       return;
     }
     let k;
@@ -1091,7 +1132,7 @@ async function init() {
       sc.onerror = qrCiz;
       document.head.appendChild(sc);
     }
-    m.querySelector('#ia-form').addEventListener('submit', async (e) => {
+    m.querySelector('#ia-form').addEventListener('submit', UI.kilitli(async (e) => {
       e.preventDefault();
       try {
         const r = await Api.post('/api/auth/iki-adim/etkinlestir', { kod: new FormData(e.target).get('kod') });
@@ -1104,13 +1145,13 @@ async function init() {
       } catch (err) {
         UI.toast(err.message, 'error');
       }
-    });
-  });
+    }));
+  }));
 
-  document.getElementById('logout-btn').addEventListener('click', async () => {
+  document.getElementById('logout-btn').addEventListener('click', UI.kilitli(async () => {
     await Api.post('/api/auth/logout');
     window.location.href = 'login.html';
-  });
+  }));
 
   sayfaIsleriniIzle();
   window.addEventListener('hashchange', rotayiRenderEt);

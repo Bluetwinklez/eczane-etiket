@@ -80,7 +80,7 @@
         };
         form.tip.addEventListener('change', tipDegis);
         tipDegis();
-        form.addEventListener('submit', async (e) => {
+        form.addEventListener('submit', UI.kilitli(async (e) => {
           e.preventDefault();
           const fd = new FormData(form);
           try {
@@ -94,7 +94,7 @@
           } catch (err) {
             UI.toast(err.message, 'error');
           }
-        });
+        }));
         const veriCiz = async () => {
           if (!veriAlani.isConnected || sekme !== 'olcum') return;
           const v = await Api.get(`/api/takip/olcumler?musteri_id=${kimlik}`);
@@ -109,7 +109,7 @@
         };
         await veriCiz();
         if (!veriAlani.isConnected || sekme !== 'olcum') return;
-        hedef.onclick = async (e) => {
+        hedef.onclick = UI.kilitli(async (e) => {
           const g = e.target.closest('[data-grafik]');
           if (g) {
             grafikTipi = g.dataset.grafik;
@@ -120,7 +120,7 @@
             await Api.del('/api/takip/olcumler/' + sil.dataset.olcumSil).catch((err) => UI.toast(err.message, 'error'));
             veriCiz();
           }
-        };
+        });
       };
 
       const raporCiz = async () => {
@@ -156,7 +156,7 @@
             <div class="modal-actions"><button type="button" class="secondary" data-action="kapat">Vazgeç</button><button type="submit">Kaydet</button></div></form>`);
           if (!r) window.UrunSecici.bagla(modal.querySelector('[data-urun-secici]')).sec(musteriSecici.urun());
           modal.querySelector('[data-action="kapat"]').addEventListener('click', () => UI.closeModal(modal));
-          modal.querySelector('form').addEventListener('submit', async (e) => {
+          modal.querySelector('form').addEventListener('submit', UI.kilitli(async (e) => {
             e.preventDefault();
             const fd = new FormData(e.target);
             const veri = Object.fromEntries([...fd.entries()].map(([k, val]) => [k, val || null]));
@@ -169,11 +169,11 @@
             } catch (err) {
               UI.toast(err.message, 'error');
             }
-          });
+          }));
         };
         const yeni = document.getElementById('ht-rapor-yeni');
         if (yeni) yeni.addEventListener('click', () => formAc(null));
-        hedef.onclick = async (e) => {
+        hedef.onclick = UI.kilitli(async (e) => {
           const sut = e.target.closest('[data-sut]');
           if (sut) {
             try { sessionStorage.setItem('eczam:sut-ara', sut.dataset.sut); } catch { /* arama bos acilir */ }
@@ -189,7 +189,7 @@
             await Api.del('/api/takip/raporlar/' + s.dataset.raporSil).catch((err) => UI.toast(err.message, 'error'));
             raporCiz();
           }
-        };
+        });
       };
 
       const goster = () => {

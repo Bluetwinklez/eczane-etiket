@@ -105,7 +105,7 @@
         if (tipSel && !tipSel.value && sec.onerilen_tip) tipSel.value = sec.onerilen_tip;
       }
     });
-    modal.querySelector('#gider-form').addEventListener('submit', async (e) => {
+    modal.querySelector('#gider-form').addEventListener('submit', UI.kilitli(async (e) => {
       e.preventDefault();
       const fd = new FormData(e.target);
       const faturayaBagli = Boolean(gider && gider.kaynak_fatura_id);
@@ -138,7 +138,7 @@
       } catch (err) {
         UI.toast(err.message, 'error');
       }
-    });
+    }));
   }
 
   function karsilastirmaHtml(ozet) {
@@ -163,7 +163,7 @@
             <td data-et="Kategori">${UI.esc(k.ad)}</td>
             <td class="num" data-et="Bu ay">${UI.tl(k.tutar)}</td>
             <td class="num" data-et="Önceki 3 ay ort.">${k.onceki_ortalama == null ? '—' : UI.tl(k.onceki_ortalama)}</td>
-            <td class="num" data-et="Değişim">${k.degisim_orani == null ? '—' : `%${k.degisim_orani > 0 ? '+' : ''}${k.degisim_orani}`}</td>
+            <td class="num" data-et="Değişim">${k.degisim_orani == null ? '—' : `${k.degisim_orani > 0 ? '+' : ''}${UI.yuzde(k.degisim_orani)}`}</td>
             <td data-et="Durum">${k.olagan_disi ? '<span class="badge danger">⚠ Olağan dışı artış</span>' : k.karsilastirma ? `<small class="form-ipucu">${UI.esc(k.karsilastirma)}</small>` : '<span class="badge ok">Normal</span>'}</td>
           </tr>`).join('')}</tbody>
         </table>
@@ -172,7 +172,7 @@
   }
 
   const view = {
-    async render(container) {
+    async render(container, ctx) {
       try {
         const kat = await Api.get('/api/giderler/kategoriler');
         if (Array.isArray(kat?.ayrintili) && kat.ayrintili.length) ayrintiliKategoriler = kat.ayrintili;
@@ -250,7 +250,7 @@
         formuBagla(modal, null, yenile);
       });
 
-      container.addEventListener('click', async (e) => {
+      container.addEventListener('click', UI.kilitli(async (e) => {
         const btn = e.target.closest('button[data-action]');
         if (!btn) return;
         const id = Number(btn.dataset.id);
@@ -269,9 +269,14 @@
             UI.toast(err.message, 'error');
           }
         }
-      });
+      }));
 
       await yenile();
+      // Ana sayfadaki "Gider ekle" kısayolu formu doğrudan açar; adres temizlenir (geri dönünce yeniden açılmaz)
+      if (ctx?.sorgu?.get('yeni') && location.hash.startsWith('#giderler')) {
+        history.replaceState(null, '', '#giderler');
+        document.getElementById('yeni-gider-btn')?.click();
+      }
     }
   };
 

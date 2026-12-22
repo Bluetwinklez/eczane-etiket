@@ -19,7 +19,7 @@
             ? `<div class="hedef-cubuk"><div style="width:${yuzde}%;background:${renk}"></div></div>
                <div class="stat-row" style="margin-top:12px">
                  <div class="stat-tile c-mint"><div class="label">Gerçekleşen</div><div class="value">${UI.tl(h.gerceklesen)}</div></div>
-                 <div class="stat-tile c-lilac"><div class="label">Hedef (%${h.yuzde})</div><div class="value">${UI.tl(h.hedef)}</div></div>
+                 <div class="stat-tile c-lilac"><div class="label">Hedef (${UI.yuzde(h.yuzde)})</div><div class="value">${UI.tl(h.hedef)}</div></div>
                  <div class="stat-tile c-amber"><div class="label">Kalan · ${h.kalan_gun} gün</div><div class="value">${UI.tl(h.kalan_tutar)}</div></div>
                  ${h.gunluk_gereken != null ? `<div class="stat-tile c-rose"><div class="label">Günlük Gereken</div><div class="value">${UI.tl(h.gunluk_gereken)}</div></div>` : ''}
                </div>
@@ -70,7 +70,7 @@
             .filter((h) => h.hedef || h.gerceklesen)
             .map(
               (h) => `<tr><td>${ayAdi(h.ay)}</td><td class="num">${h.hedef ? UI.tl(h.hedef) : '-'}</td><td class="num">${UI.tl(h.gerceklesen)}</td>
-                <td>${h.hedef ? `<span class="badge ${h.yuzde >= 100 ? 'ok' : h.yuzde >= 70 ? 'warn' : 'danger'}">%${h.yuzde}</span>` : '-'}</td></tr>`
+                <td>${h.hedef ? `<span class="badge ${h.yuzde >= 100 ? 'ok' : h.yuzde >= 70 ? 'warn' : 'danger'}">${UI.yuzde(h.yuzde)}</span>` : '-'}</td></tr>`
             )
             .join('') || '<tr><td colspan="4" class="empty-state">Kayıt yok</td></tr>'}</tbody></table>
         </div>
@@ -92,7 +92,7 @@
 
       const form = document.getElementById('hedef-form');
       if (form) {
-        form.addEventListener('submit', async (e) => {
+        form.addEventListener('submit', UI.kilitli(async (e) => {
           e.preventDefault();
           try {
             await Api.put('/api/hedefler', { ay: aktif.ay, hedef_tutar: form.hedef_tutar.value === '' ? null : Number(form.hedef_tutar.value) });
@@ -101,7 +101,7 @@
           } catch (err) {
             UI.toast(err.message, 'error');
           }
-        });
+        }));
       }
       if (!yazabilir) return;
       const haritaYenile = async () => {

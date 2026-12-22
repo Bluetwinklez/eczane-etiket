@@ -3098,3 +3098,22 @@ body:has(.satis-ekran) #asistan-ac { min-height: 40px; height: 40px; flex-basis:
     display: none !important;
   }
 }
+
+/* Kategori Gezgini: dar ekranda yan liste ürünlerin üstüne gelir */
+.gz-izgara { display: grid; grid-template-columns: minmax(200px, 260px) minmax(0, 1fr); gap: 16px; align-items: start; }
+.gz-izgara > * { min-width: 0; }
+@media (max-width: 800px) { .gz-izgara { grid-template-columns: minmax(0, 1fr); } }
+
+/* Kayıt sürerken formun gönder düğmesi ikinci kez basılamaz görünür (UI.kilitli) */
+form[data-mesgul] button:not([type="button"]), button[data-mesgul] { opacity: .6; pointer-events: none; cursor: progress; }
+
+/* Ana sayfa satış çekmecesi açıkken yüzen düğmeler onun düğmelerini örtmez */
+@media (max-width: 1439px) {
+  body:has(.v15-ins.acik) :is(#hs-fab, #asistan-pencere) { visibility: hidden; }
+}
+
+/* Kasada stokta olmayan / bulunamayan ürün için işlem satırı */
+.pos-eylem { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ez-bosluk-2); padding: var(--ez-bosluk-2) var(--ez-bosluk-3); border: 1px solid var(--ez-warn-border); border-radius: 10px; background: var(--ez-surface); color: var(--ez-text); overflow-wrap: anywhere; }
+.pos-eylem[hidden] { display: none; }
+.pos-eylem > span { flex: 1 1 200px; font-weight: 600; }
+.fis-iptal { font-size: 22px; font-weight: 800; color: var(--ez-danger-fg, var(--danger)); margin: 6px 0; }

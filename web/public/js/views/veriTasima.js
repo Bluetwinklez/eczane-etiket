@@ -452,7 +452,7 @@
       kaynakProfilTabloTurleriniUygula(durum.tablolar, durum.aktifKaynakProfili);
       return true;
     };
-    govde.querySelectorAll('[data-zip]').forEach((form) => form.addEventListener('submit', async (e) => {
+    govde.querySelectorAll('[data-zip]').forEach((form) => form.addEventListener('submit', UI.kilitli(async (e) => {
       e.preventDefault();
       const dugme = form.querySelector('button');
       if (dugme.disabled) return;
@@ -473,7 +473,7 @@
       } finally {
         dugme.disabled = false;
       }
-    }));
+    })));
     govde.querySelectorAll('[data-sunucuda]').forEach((kart) => {
       const alan = kart.querySelector('[data-tsql]');
       kart.querySelector('[data-tsql-kopyala]').addEventListener('click', async () => {
@@ -502,7 +502,7 @@
         kullanici.required = sifre.required = !kimlik.hidden;
         sifre.value = '';
       });
-      form.addEventListener('submit', async (e) => {
+      form.addEventListener('submit', UI.kilitli(async (e) => {
         e.preventDefault();
         const dugme = form.querySelector('button');
         if (dugme.disabled) return;
@@ -536,9 +536,9 @@
           sifre.value = '';
           dugme.disabled = false;
         }
-      });
+      }));
     });
-    govde.querySelector('#vt-gecici-vt button')?.addEventListener('click', async (e) => {
+    govde.querySelector('#vt-gecici-vt button')?.addEventListener('click', UI.kilitli(async (e) => {
       const dugme = e.currentTarget;
       const { token } = durum;
       dugme.disabled = true;
@@ -555,7 +555,7 @@
         dugme.disabled = false;
         dugme.parentNode.querySelector('[data-durum]').textContent = err.message;
       }
-    });
+    }));
     sunuculariBul(container);
   }
 
@@ -798,7 +798,7 @@
       }
       temizle();
     });
-    form.addEventListener('submit', async (e) => {
+    form.addEventListener('submit', UI.kilitli(async (e) => {
       e.preventDefault();
       temizle();
       const sira = istek;
@@ -860,7 +860,7 @@
       } finally {
         if (sira === istek) dene.disabled = false;
       }
-    });
+    }));
     return {
       oku() {
         const sunucuAdi = sunucu.value.trim();
@@ -954,7 +954,7 @@
 
     secici.addEventListener('change', guncelle);
 
-    kaydetDugme.addEventListener('click', async () => {
+    kaydetDugme.addEventListener('click', UI.kilitli(async () => {
       const anahtar = aktifAnahtar();
       const mevcut = profiller[anahtar];
       const klasorVeri = klasorKontrol?.oku?.() || { klasorler: [], haric: [], derinlik: 2 };
@@ -982,7 +982,7 @@
       } finally {
         kaydetDugme.disabled = false;
       }
-    });
+    }));
 
     yukleDugme.addEventListener('click', () => {
       const profil = profiller[aktifAnahtar()];
@@ -1017,7 +1017,7 @@
       }
     });
 
-    silDugme.addEventListener('click', async () => {
+    silDugme.addEventListener('click', UI.kilitli(async () => {
       const anahtar = aktifAnahtar();
       silDugme.disabled = true;
       try {
@@ -1029,7 +1029,7 @@
         UI.toast(err.message, 'error');
         guncelle();
       }
-    });
+    }));
 
     guncelle();
   }
@@ -1299,7 +1299,7 @@
     for (const t of durum.tablolar) onizle(container, t);
     govde.querySelectorAll('[data-tablo]').forEach((kart) => {
       const t = durum.tablolar.find((x) => x.id === Number(kart.dataset.tablo));
-      kart.querySelector('[data-sql-hazirla]')?.addEventListener('submit', async (e) => {
+      kart.querySelector('[data-sql-hazirla]')?.addEventListener('submit', UI.kilitli(async (e) => {
         e.preventDefault();
         const form = e.currentTarget;
         const dugme = form.querySelector('button');
@@ -1324,9 +1324,9 @@
         } finally {
           dugme.disabled = false;
         }
-      });
+      }));
       const profilDugme = kart.querySelector('[data-profil-kaydet]');
-      profilDugme?.addEventListener('click', async () => {
+      profilDugme?.addEventListener('click', UI.kilitli(async () => {
         const ad = await UI.sor('Eşleştirme profili adı', { varsayilan: t.profil_adi || '' });
         if (!ad?.trim()) return;
         profilDugme.disabled = true;
@@ -1343,7 +1343,7 @@
         } finally {
           profilDugme.disabled = false;
         }
-      });
+      }));
       kart.querySelector('[data-tur]').addEventListener('change', (e) => {
         t.secilen_tur = e.target.value;
         // Tur degisince o turun onerilen eslesmesi kullanilir
@@ -1522,7 +1522,7 @@
         });
       });
       kutu.querySelectorAll('[data-geri-al]').forEach((btn) => {
-        btn.addEventListener('click', async () => {
+        btn.addEventListener('click', UI.kilitli(async () => {
           const a = aktarimlar.find((x) => x.id === Number(btn.dataset.geriAl));
           if (!a || bekleyenGeriAlmalar.has(a.id)) return;
           bekleyenGeriAlmalar.add(a.id);
@@ -1547,7 +1547,7 @@
             bekleyenGeriAlmalar.delete(a.id);
             btn.disabled = false;
           }
-        });
+        }));
       });
     } catch {
       // Yonetici yetkisi yoksa veya gecici hata varsa sessiz gec

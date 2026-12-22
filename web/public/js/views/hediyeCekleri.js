@@ -49,7 +49,7 @@
               )
               .join('')
           : '<tr><td colspan="7" class="empty-state">Henüz hediye çeki yok</td></tr>';
-        container.querySelector('#hc-liste').onclick = async (e) => {
+        container.querySelector('#hc-liste').onclick = UI.kilitli(async (e) => {
           const y = e.target.closest('[data-yazdir]');
           if (y) return yazdir(d.cekler.find((c) => c.id === Number(y.dataset.yazdir)));
           const i = e.target.closest('[data-iptal]');
@@ -62,10 +62,10 @@
           } catch (err) {
             UI.toast(err.message, 'error');
           }
-        };
+        });
       };
 
-      container.querySelector('#hc-form').addEventListener('submit', async (e) => {
+      container.querySelector('#hc-form').addEventListener('submit', UI.kilitli(async (e) => {
         e.preventDefault();
         const b = e.target.querySelector('button[type=submit]');
         if (b.disabled) return;
@@ -83,7 +83,7 @@
         } finally {
           b.disabled = false;
         }
-      });
+      }));
       await listeYukle();
     }
   };

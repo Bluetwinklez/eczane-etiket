@@ -8,7 +8,7 @@
       container.innerHTML = `
         <div class="toolbar" id="gz-tipler"></div>
         <div id="gz-derma"></div>
-        <div style="display:grid;grid-template-columns:minmax(200px,260px) 1fr;gap:16px;align-items:start">
+        <div class="gz-izgara">
           <div class="card" id="gz-yan"></div>
           <div>
             <div class="toolbar">
@@ -83,7 +83,7 @@
       container.addEventListener('change', (e) => {
         if (e.target.classList.contains('gz-sec')) secimGuncelle();
       });
-      container.addEventListener('click', async (e) => {
+      container.addEventListener('click', UI.kilitli(async (e) => {
         const toplu = e.target.closest('[data-toplu]');
         if (toplu) {
           const idler = [...container.querySelectorAll('.gz-sec:checked')].map((c) => Number(c.value));
@@ -139,7 +139,7 @@
           durum.limit += 48;
           yenile();
         }
-      });
+      }));
       let zaman;
       document.getElementById('gz-ara').addEventListener('input', (e) => {
         clearTimeout(zaman);

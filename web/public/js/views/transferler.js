@@ -52,10 +52,10 @@
         UI.toast(err.message, 'error');
       }
     };
-    modal.querySelector('[data-action="teslim"]')?.addEventListener('click', () => islem('teslim-al', 'Transfer teslim alındı, stoğa eklendi'));
-    modal.querySelector('[data-action="iptal"]')?.addEventListener('click', async () => {
+    modal.querySelector('[data-action="teslim"]')?.addEventListener('click', UI.kilitli(() => islem('teslim-al', 'Transfer teslim alındı, stoğa eklendi')));
+    modal.querySelector('[data-action="iptal"]')?.addEventListener('click', UI.kilitli(async () => {
       if (await UI.onay('Transfer iptal edilsin mi? Ürünler gönderen şubenin stoğuna geri döner.')) await islem('iptal', 'Transfer iptal edildi');
-    });
+    }));
   }
 
   async function onerileriGoster(kart, yenile) {
@@ -72,7 +72,7 @@
           <td>${UI.esc(k.ad)}</td><td>${k.hedef_gun} gün</td><td>${UI.esc(k.en_yakin_skt || '—')}</td><td>${k.adet}</td></tr>`).join('')}</tbody></table>
         <button type="button" class="secondary" data-oneri-taslak>Taslak oluştur</button></fieldset>`).join('')
         : '<p class="form-ipucu">Uygun stok dengeleme önerisi yok.</p>';
-      hedef.querySelectorAll('[data-oneri-taslak]').forEach((b) => b.addEventListener('click', () => {
+      hedef.querySelectorAll('[data-oneri-taslak]').forEach((b) => b.addEventListener('click', UI.kilitli(() => {
         const alan = b.closest('[data-oneri-grup]');
         const g = gruplar[Number(alan.dataset.oneriGrup)];
         const kalemler = [...alan.querySelectorAll('[data-oneri-kalem]:checked')].map((el) => g.kalemler[Number(el.dataset.oneriKalem)]);
@@ -85,7 +85,7 @@
           </tbody></table><div class="modal-actions"><button type="button" class="secondary" data-taslak-kapat>Vazgeç</button>
           <button type="submit">Transferi Gönder</button></div></form>`);
         modal.querySelector('[data-taslak-kapat]').addEventListener('click', () => UI.closeModal(modal));
-        modal.querySelector('form').addEventListener('submit', async (e) => {
+        modal.querySelector('form').addEventListener('submit', UI.kilitli(async (e) => {
           e.preventDefault();
           const gonder = e.target.querySelector('[type=submit]');
           gonder.disabled = true;
@@ -101,8 +101,8 @@
             UI.toast(err.message, 'error');
             gonder.disabled = false;
           }
-        });
-      }));
+        }));
+      })));
     } catch (err) {
       if (kart.isConnected) UI.toast(err.message, 'error');
     } finally {
@@ -196,7 +196,7 @@
           kalemleriCiz();
         }
       });
-      document.getElementById('tr-gonder').addEventListener('click', async () => {
+      document.getElementById('tr-gonder').addEventListener('click', UI.kilitli(async () => {
         if (!kalemler.length) {
           UI.toast('Ürün ekleyin', 'error');
           return;
@@ -212,7 +212,7 @@
         } catch (err) {
           UI.toast(err.message, 'error');
         }
-      });
+      }));
     }
   };
 
