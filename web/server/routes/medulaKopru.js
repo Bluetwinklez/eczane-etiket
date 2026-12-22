@@ -37,14 +37,35 @@ router.post('/aktar', (req, res) => {
   const pair = pairs.get(digest(req.get('X-Medula-Key') || ''));
   const user = pair && findUserById(pair.owner);
   if (!user?.aktif || user.sifre_degistirilmeli || user.sube_id !== pair.branch || !['admin','eczaci'].includes(user.rol)) return res.sendStatus(403);
+  if (req.body?.sayfa !== undefined) return sayfaAktar(req, res, user);
   const text = req.body?.metin;
   if (typeof text !== 'string' || text.trim().length < 3 || text.length > 20000) return res.sendStatus(400);
-  const own = [...inbox.values()].filter(row => row.owner === user.id && row.branch === user.sube_id);
+  const own = [...inbox.values()].filter(row => !row.sayfa && row.owner === user.id && row.branch === user.sube_id);
   if (own.some(row => row.text === text)) return res.sendStatus(200);
   if (own.length >= 20 || inbox.size >= 500) return res.sendStatus(429);
   inbox.set(crypto.randomUUID(), { owner: user.id, branch: user.sube_id, text, until: Date.now() + hour });
   return res.sendStatus(201);
 });
+// Fatura/kesinti/ödeme sayfası: reçete kutusundan ayrı tutulur. Kişisel sütunlar kaydedilmeden burada da atılır.
+const SAYFA_SINIRI = 5;
+function sayfaAktar(req, res, user) {
+  let sayfa;
+  try { sayfa = require('../medulaSayfaOku').saklanacakSayfa(req.body.sayfa); } catch { return res.sendStatus(400); }
+  if (!sayfa.tablolar.length && !sayfa.alanlar.length) return res.sendStatus(400);
+  const ozet = digest(JSON.stringify(sayfa));
+  const own = [...inbox.entries()].filter(([, row]) => row.sayfa && row.owner === user.id && row.branch === user.sube_id);
+  if (own.some(([, row]) => row.ozet === ozet)) return res.sendStatus(200);
+  // Kutu dolunca kullanıcının en eski sayfası düşer; toplam sınır başka kullanıcının sayfasını silmez
+  if (own.length >= SAYFA_SINIRI) inbox.delete(own[0][0]);
+  else if ([...inbox.values()].filter(row => row.sayfa).length >= 50) return res.sendStatus(429);
+  inbox.set(crypto.randomUUID(), { owner: user.id, branch: user.sube_id, sayfa, ozet, until: Date.now() + hour });
+  return res.sendStatus(201);
+}
+function sayfaAl(id, user) {
+  cleanup();
+  const row = inbox.get(String(id));
+  return row?.sayfa && row.owner === user.id && row.branch === user.sube_id ? row.sayfa : null;
+}
 router.use(requireLogin, requireRole('admin','eczaci'));
 router.post('/esle', (req, res) => {
   for (const [id,pair] of pairs) if (pair.owner === req.user.id) pairs.delete(id);
@@ -54,15 +75,17 @@ router.post('/esle', (req, res) => {
 });
 router.get('/gelen', (req, res) => {
   const result = [];
+  const sayfalar = req.query.tur === 'sayfa';
   for (const [id,row] of inbox) {
-    if (row.owner === req.user.id && row.branch === req.user.sube_id) result.push({id, tarih:new Date(row.until-hour).toISOString()});
+    if (Boolean(row.sayfa) !== sayfalar) continue;
+    if (row.owner === req.user.id && row.branch === req.user.sube_id) result.push({id, tarih:new Date(row.until-hour).toISOString(), ...(sayfalar && {baslik:row.sayfa.baslik.slice(0, 120)})});
   }
   res.json(result);
 });
 router.post('/gelen/:id/ac', (req, res) => {
   const row = inbox.get(req.params.id);
   if (!row || row.owner !== req.user.id || row.branch !== req.user.sube_id) return res.sendStatus(404);
-  res.json({metin:row.text});
+  res.json(row.sayfa ? {sayfa:row.sayfa} : {metin:row.text});
 });
 router.delete('/gelen/:id', (req,res) => {
   const row = inbox.get(req.params.id);
@@ -71,3 +94,5 @@ router.delete('/gelen/:id', (req,res) => {
   res.sendStatus(204);
 });
 module.exports = router;
+module.exports.sayfaAl = sayfaAl;
+module.exports.sayfaSil = (id, user) => { if (sayfaAl(id, user)) inbox.delete(String(id)); };

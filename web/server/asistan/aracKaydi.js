@@ -69,7 +69,7 @@ const SAYFALAR = [
   ['sgk-donem', 'SGK Dönem Kapanışı', YONETIM],
   ['raporlar', 'Raporlar', YONETIM],
   ['analiz', 'Satış Analizi & Hedef', TUMU],
-  ['sgk-mali', 'SGK Mali Kalemler', YONETIM],
+  ['sgk-mali', 'SGK Alacakları', YONETIM],
   ['muhasebe', 'Muhasebe', YONETIM],
   ['e-arsiv', 'e-Arşiv Faturalar', YONETIM],
   ['giderler', 'Giderler', YONETIM],

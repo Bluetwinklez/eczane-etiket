@@ -19,6 +19,8 @@ const YEDEK_AKTARIM_YOLU = /^\/api\/yedekleme\/import(?:-dosya)?(?:[/?]|$)/i;
 
 function detayOzetle(yol, body) {
   if (AYAR_YOLLARI.some((kalip) => kalip.test(yol.split('?')[0]))) return null;
+  // SGK alacak defteri: Medula sayfası gövdeye girer; değişiklik geçmişi defterin kendi tablosundadır
+  if (yol.startsWith('/api/sgk-alacak')) return null;
   if (yol.startsWith("/api/medula-kopru") || yol.startsWith("/api/recete-oku")) return null;
   if (yol.startsWith('/api/belgeler')) return null;
   if (!body || typeof body !== 'object' || /^\/api\/bildirim-cihazlari(?:[/?]|$)/i.test(yol)) return null;

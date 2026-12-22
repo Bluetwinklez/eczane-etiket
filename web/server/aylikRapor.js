@@ -84,6 +84,11 @@ function pdfRapor(rapor) {
     ekle('Finans', `KDV dahil kesinleşmiş net alış (${grup.para_birimi})`, tutar);
   }
   if (alis.kontrol_bekliyor) ekle('Finans', 'Dönem alış hesabı', 'Kontrol bekliyor');
+  if (rapor.ozet.sgk_alacagi || rapor.ozet.sgk_gelen_odeme || rapor.ozet.sgk_kesintisi) {
+    ekle('SGK', 'Gelen SGK ödemesi (alacak tahsilatı, ciroya eklenmez)', tl(rapor.ozet.sgk_gelen_odeme));
+    ekle('SGK', 'Yazılan SGK kesintisi', tl(rapor.ozet.sgk_kesintisi));
+    ekle('SGK', 'Açık SGK alacağı (bugünkü)', tl(rapor.ozet.sgk_alacagi));
+  }
   const arsiv = rapor.alis_arsivi;
   if (!arsiv) ekle('Alış arşivi', 'Ay sonu alış raporu', 'Henüz arşivlenmedi');
   else {

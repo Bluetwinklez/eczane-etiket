@@ -11,6 +11,8 @@
 5. Kasaya geçmeden önce yerel SUT listesinin kaynağı ve yükleme tarihini okuyun. Eksik kaynak veya eksik tanı, hasta için onay anlamına gelmez. EK-4/E ve F metinlerindeki koşulları eczacı değerlendirir. Tarih takibi eklenmeden önce yüklenen kaynakların kendi yükleme tarihi bilinmeyebilir.
 6. Satışı tamamlayın. Satış sonucunda **Kullanım etiketi** ile önizlemeyi açın. Web baskısı A4 veya 50 × 30 mm termal çıktı sunar. **Masaüstüne kopyala** seçili satırları ad, düzenlenmiş talimat ve kopya sayısıyla yerel panoya aktarır. Masaüstünde Ctrl+M ile toplu önizlemeyi açın. Pano kişisel veri içerebilir. Baskıdan önce kullanım metnini doğrulayın. Yeniden baskı mevcut satış üzerinden yürür.
 
+Fatura, kesinti ve ödeme sayfalarının aktarımı için [SGK Alacakları anlatımına](MEDULA-ODEME.md) bakın.
+
 ## Ölçüm
 
 Sentetik tek satırlı reçeteyle yerel Chromium provası yapıldı. Geçici web kutusuna aktarım, kullanıcı arayüzünde kaydı açma, ürün seçimi, yerel kontrol penceresi, kasaya adet/kullanım/reçete no aktarımı ve satış başarılı oldu. İki baskı isteği sonrasında veritabanında tek satış vardı. Yazdırma çağrısı deneyde yakalandı. Kâğıt ve donanım sonucu gerçek bankoda ölçülür.

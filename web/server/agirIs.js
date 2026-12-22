@@ -496,6 +496,7 @@ const HAFIF_ISLER = new Map([
   ['depoKarsilastirmaExcel', depoKarsilastirmaExcelUret],
   ['musteriCsv', (baglanti) => musteriCsvUret(baglanti)],
   ['utsCsv', utsCsvUret],
+  ['medulaSayfa', (_baglanti, veri) => require('./sgkAktarim').girdidenOku(veri)],
   ['sqlYedekListe', (_baglanti, veri) => require('./sqlYedekIsleri').listele(veri)],
   ['sqlYedekTablo', (_baglanti, veri) => require('./sqlYedekIsleri').tabloOku(veri)]
 ]);
@@ -575,6 +576,7 @@ if (!isMainThread && workerData?.hafif) {
     ['depoKarsilastirmaExcel', () => HAFIF_ISLER.get('depoKarsilastirmaExcel')],
     ['musteriCsv', () => HAFIF_ISLER.get('musteriCsv')],
     ['utsCsv', () => HAFIF_ISLER.get('utsCsv')],
+    ['medulaSayfa', () => HAFIF_ISLER.get('medulaSayfa')],
     ['sqlYedekListe', () => HAFIF_ISLER.get('sqlYedekListe')],
     ['sqlYedekTablo', () => HAFIF_ISLER.get('sqlYedekTablo')],
     ['ilacCsv', () => require('./routes/ilaclar').agirIsler.csv],

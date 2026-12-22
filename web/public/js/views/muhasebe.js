@@ -114,6 +114,8 @@
           ${satir('Güncel tedarikçi borcu', o.tedarikci_borcu, true)}
           ${satir('Vadesi geçmiş borç', o.vadesi_gecmis_borc)}
           ${satir('Veresiye alacağı', o.veresiye_alacagi)}
+          ${satir('SGK alacağı (ciroya eklenmez)', o.sgk_alacagi)}
+          ${satir('Dönemde gelen SGK ödemesi', o.sgk_gelen_odeme)}
         </tbody></table></div>
       </div>`;
   }
