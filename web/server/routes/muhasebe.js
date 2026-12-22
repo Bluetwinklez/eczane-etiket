@@ -1,6 +1,7 @@
 // Muhasebe ozeti: hasilat, iadeler, maliyet, gider, alis faturalari, brut/net kazanc ve kasa raporlari.
 // Satis saatleri DB'de UTC tutulur; gunler yerel takvime (zaman.js) gore sayilir.
 const express = require('express');
+const { iptalsizSatis, iptalsizIade } = require('../satisIptali');
 const { db } = require('../db');
 const { requireRole } = require('../auth');
 const { sendCsv, sendPdf } = require('../export');
@@ -26,20 +27,20 @@ function satisToplamlari(subeId, bas, bit) {
   const satis = db
     .prepare(
       `SELECT COUNT(*) AS adet, COALESCE(SUM(toplam_tutar), 0) AS ciro
-       FROM satislar WHERE sube_id = ? AND ${sqlDizinliYerelGunAraligi('tarih')}`
+       FROM satislar WHERE ${iptalsizSatis()} AND sube_id = ? AND ${sqlDizinliYerelGunAraligi('tarih')}`
     )
     .get(subeId, bas, bit, bas, bit);
   const maliyet = db
     .prepare(
       `SELECT COALESCE(SUM(k.alis_fiyati * k.adet), 0) AS m
        FROM satis_kalemleri k JOIN satislar s ON s.id = k.satis_id
-       WHERE s.sube_id = ? AND ${sqlDizinliYerelGunAraligi('s.tarih')}`
+       WHERE ${iptalsizSatis('s')} AND s.sube_id = ? AND ${sqlDizinliYerelGunAraligi('s.tarih')}`
     )
     .get(subeId, bas, bit, bas, bit).m;
   const iade = db
     .prepare(
       `SELECT COUNT(*) AS adet, COALESCE(SUM(toplam_tutar), 0) AS tutar
-       FROM iadeler WHERE sube_id = ? AND ${gunSql('tarih')} BETWEEN ? AND ?`
+       FROM iadeler WHERE ${iptalsizIade()} AND sube_id = ? AND ${gunSql('tarih')} BETWEEN ? AND ?`
     )
     .get(subeId, bas, bit);
   // Stoga geri alinan iadenin maliyeti dusulur; stoga alinmayan (fire) iadenin maliyeti zarar olarak kalir
@@ -47,7 +48,7 @@ function satisToplamlari(subeId, bas, bit) {
     .prepare(
       `SELECT COALESCE(SUM(ik.alis_fiyati * ik.adet), 0) AS m
        FROM iade_kalemleri ik JOIN iadeler i ON i.id = ik.iade_id
-       WHERE i.sube_id = ? AND i.stoga_alindi = 1 AND ${gunSql('i.tarih')} BETWEEN ? AND ?`
+       WHERE ${iptalsizIade('i')} AND i.sube_id = ? AND i.stoga_alindi = 1 AND ${gunSql('i.tarih')} BETWEEN ? AND ?`
     )
     .get(subeId, bas, bit).m;
   return {
@@ -137,7 +138,7 @@ function gunlukHesapla(subeId, bas, bit) {
   for (const r of db
     .prepare(
       `SELECT ${gunSql('tarih')} AS g, COUNT(*) AS adet, SUM(toplam_tutar) AS ciro FROM satislar
-       WHERE sube_id = ? AND ${gunSql('tarih')} BETWEEN ? AND ? GROUP BY g`
+       WHERE ${iptalsizSatis()} AND sube_id = ? AND ${gunSql('tarih')} BETWEEN ? AND ? GROUP BY g`
     )
     .all(subeId, bas, bit)) {
     gun(r.g).satis_adedi = r.adet;
@@ -146,7 +147,7 @@ function gunlukHesapla(subeId, bas, bit) {
   for (const r of db
     .prepare(
       `SELECT ${gunSql('s.tarih')} AS g, SUM(k.alis_fiyati * k.adet) AS m FROM satis_kalemleri k JOIN satislar s ON s.id = k.satis_id
-       WHERE s.sube_id = ? AND ${gunSql('s.tarih')} BETWEEN ? AND ? GROUP BY g`
+       WHERE ${iptalsizSatis('s')} AND s.sube_id = ? AND ${gunSql('s.tarih')} BETWEEN ? AND ? GROUP BY g`
     )
     .all(subeId, bas, bit)) {
     gun(r.g).maliyet += r.m;
@@ -154,7 +155,7 @@ function gunlukHesapla(subeId, bas, bit) {
   for (const r of db
     .prepare(
       `SELECT ${gunSql('tarih')} AS g, SUM(toplam_tutar) AS t FROM iadeler
-       WHERE sube_id = ? AND ${gunSql('tarih')} BETWEEN ? AND ? GROUP BY g`
+       WHERE ${iptalsizIade()} AND sube_id = ? AND ${gunSql('tarih')} BETWEEN ? AND ? GROUP BY g`
     )
     .all(subeId, bas, bit)) {
     gun(r.g).iade_tutari = r.t;
@@ -162,7 +163,7 @@ function gunlukHesapla(subeId, bas, bit) {
   for (const r of db
     .prepare(
       `SELECT ${gunSql('i.tarih')} AS g, SUM(ik.alis_fiyati * ik.adet) AS m FROM iade_kalemleri ik JOIN iadeler i ON i.id = ik.iade_id
-       WHERE i.sube_id = ? AND i.stoga_alindi = 1 AND ${gunSql('i.tarih')} BETWEEN ? AND ? GROUP BY g`
+       WHERE ${iptalsizIade('i')} AND i.sube_id = ? AND i.stoga_alindi = 1 AND ${gunSql('i.tarih')} BETWEEN ? AND ? GROUP BY g`
     )
     .all(subeId, bas, bit)) {
     gun(r.g).maliyet -= r.m;
@@ -202,7 +203,7 @@ function kasaHesapla(subeId, bas, bit) {
   for (const r of db
     .prepare(
       `SELECT ${gunSql('tarih')} AS g, odeme_tipi, SUM(toplam_tutar - COALESCE(hediye_ceki_tutari, 0) - COALESCE(sigorta_tutari, 0)) AS t FROM satislar
-       WHERE sube_id = ? AND ${sqlDizinliYerelGunAraligi('tarih')} AND odeme_tipi != 'karma' GROUP BY g, odeme_tipi`
+       WHERE ${iptalsizSatis()} AND sube_id = ? AND ${sqlDizinliYerelGunAraligi('tarih')} AND odeme_tipi != 'karma' GROUP BY g, odeme_tipi`
     )
     .all(subeId, bas, bit, bas, bit)) {
     gun(r.g)[alanOf(r.odeme_tipi)] += r.t;
@@ -211,7 +212,7 @@ function kasaHesapla(subeId, bas, bit) {
   for (const r of db
     .prepare(
       `SELECT ${gunSql('tarih')} AS g, SUM(hediye_ceki_tutari) AS t FROM satislar
-       WHERE sube_id = ? AND ${sqlDizinliYerelGunAraligi('tarih')} AND hediye_ceki_tutari > 0 GROUP BY g`
+       WHERE ${iptalsizSatis()} AND sube_id = ? AND ${sqlDizinliYerelGunAraligi('tarih')} AND hediye_ceki_tutari > 0 GROUP BY g`
     )
     .all(subeId, bas, bit, bas, bit)) {
     gun(r.g).hediye_ceki += r.t;
@@ -220,7 +221,7 @@ function kasaHesapla(subeId, bas, bit) {
   for (const r of db
     .prepare(
       `SELECT ${gunSql('tarih')} AS g, SUM(COALESCE(sigorta_tutari, 0)) AS sig, SUM(CASE WHEN doviz_cinsi IS NOT NULL THEN ROUND(doviz_tutari * doviz_kuru, 2) ELSE 0 END) AS dvz
-       FROM satislar WHERE sube_id = ? AND ${sqlDizinliYerelGunAraligi('tarih')} AND (sigorta_tutari > 0 OR doviz_cinsi IS NOT NULL) GROUP BY g`
+       FROM satislar WHERE ${iptalsizSatis()} AND sube_id = ? AND ${sqlDizinliYerelGunAraligi('tarih')} AND (sigorta_tutari > 0 OR doviz_cinsi IS NOT NULL) GROUP BY g`
     )
     .all(subeId, bas, bit, bas, bit)) {
     const d = gun(r.g);
@@ -231,7 +232,7 @@ function kasaHesapla(subeId, bas, bit) {
   for (const r of db
     .prepare(
       `SELECT ${gunSql('sa.tarih')} AS g, so.odeme_tipi, SUM(so.tutar) AS t FROM satis_odemeleri so JOIN satislar sa ON sa.id = so.satis_id
-       WHERE sa.sube_id = ? AND ${sqlDizinliYerelGunAraligi('sa.tarih')} GROUP BY g, so.odeme_tipi`
+       WHERE ${iptalsizSatis('sa')} AND sa.sube_id = ? AND ${sqlDizinliYerelGunAraligi('sa.tarih')} GROUP BY g, so.odeme_tipi`
     )
     .all(subeId, bas, bit, bas, bit)) {
     gun(r.g)[alanOf(r.odeme_tipi)] += r.t;
@@ -249,7 +250,7 @@ function kasaHesapla(subeId, bas, bit) {
   for (const r of db
     .prepare(
       `SELECT ${gunSql('tarih')} AS g, odeme_tipi, SUM(toplam_tutar) AS t, SUM(COALESCE(hediye_ceki_tutari, 0)) AS cek, SUM(COALESCE(sigorta_tutari, 0)) AS sig FROM iadeler
-       WHERE sube_id = ? AND ${gunSql('tarih')} BETWEEN ? AND ? AND odeme_tipi != 'karma' GROUP BY g, odeme_tipi`
+       WHERE ${iptalsizIade()} AND sube_id = ? AND ${gunSql('tarih')} BETWEEN ? AND ? AND odeme_tipi != 'karma' GROUP BY g, odeme_tipi`
     )
     .all(subeId, bas, bit)) {
     const d = gun(r.g);
@@ -264,7 +265,7 @@ function kasaHesapla(subeId, bas, bit) {
               COALESCE(i.sigorta_tutari, 0) AS sig,
               (SELECT COALESCE(SUM(tutar), 0) FROM satis_odemeleri WHERE satis_id = i.satis_id AND odeme_tipi = 'nakit') AS nakit,
               (SELECT COALESCE(SUM(tutar), 0) FROM satis_odemeleri WHERE satis_id = i.satis_id) AS toplam
-       FROM iadeler i WHERE i.sube_id = ? AND ${gunSql('i.tarih')} BETWEEN ? AND ? AND i.odeme_tipi = 'karma'`
+       FROM iadeler i WHERE ${iptalsizIade('i')} AND i.sube_id = ? AND ${gunSql('i.tarih')} BETWEEN ? AND ? AND i.odeme_tipi = 'karma'`
     )
     .all(subeId, bas, bit)) {
     const nakitPay = r.toplam ? y2(r.t * (r.nakit / r.toplam)) : 0;

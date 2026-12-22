@@ -1,3 +1,4 @@
+const { iptalsizSatis, iptalsizIade } = require('./satisIptali');
 const { db } = require('./db');
 const { sqlYerelGun } = require('./zaman');
 const { satirlariHesapla, ayarlar } = require('./eArsiv');
@@ -82,7 +83,7 @@ function satisKdvSatirlari(satis, kalemler, oranlar) {
 }
 
 function satislariHazirla(sube, bas, bit) {
-  const where = `s.sube_id = ? AND ${sqlYerelGun('s.tarih')} BETWEEN ? AND ?`;
+  const where = `${iptalsizSatis('s')} AND s.sube_id = ? AND ${sqlYerelGun('s.tarih')} BETWEEN ? AND ?`;
   const param = [sube, bas, bit];
   const satislar = db.prepare(
     `SELECT s.id, ${sqlYerelGun('s.tarih')} AS tarih, s.odeme_tipi, s.toplam_tutar, COALESCE(s.hediye_ceki_tutari, 0) AS hediye_ceki_tutari, COALESCE(s.sigorta_tutari, 0) AS sigorta_tutari, e.xml
@@ -188,7 +189,7 @@ function paketVerisiniOku(sube, bas, bit) {
     };
     const iadeler = db.prepare(
       `SELECT ${sqlYerelGun('tarih')} AS tarih, odeme_tipi, SUM(toplam_tutar) AS toplam FROM iadeler
-       WHERE sube_id=? AND ${sqlYerelGun('tarih')} BETWEEN ? AND ? GROUP BY 1,2 ORDER BY 1,2`
+       WHERE ${iptalsizIade()} AND sube_id=? AND ${sqlYerelGun('tarih')} BETWEEN ? AND ? GROUP BY 1,2 ORDER BY 1,2`
     ).all(sube, bas, bit);
     const ozet = ozetHesapla(sube, bas, bit);
     const subeAdi = db.prepare('SELECT ad FROM subeler WHERE id=?').get(sube)?.ad || '';

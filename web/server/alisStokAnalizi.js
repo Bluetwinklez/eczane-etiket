@@ -8,6 +8,7 @@
 // ürün maliyeti sayılmaz. Kalan stok partilerin mal kabul maliyetiyle değerlenir.
 // Satış hızı gölge satış özetinden (satisOzeti.js, Paket 15) okunur. Özet hazır değilse ham defterden okunur.
 // Öneriler bilgi amaçlıdır. Sipariş oluşturmaz, tedarikçiye bir şey göndermez.
+const { iptalsizSatis, iptalsizIade } = require('./satisIptali');
 const { alisSatirlari, fiyatGecmisi, GECMIS_UYARISI } = require('./alisGecmisi');
 const { birim } = require('./faturaMaliyet');
 const satisOzeti = require('./satisOzeti');
@@ -122,13 +123,13 @@ function satisHizlari(b, subeId, bugun, ilaclar) {
           GROUP BY ilac_id`).all(...pencereParam, subeId, yakinBas, bugun, gyBas, gyBit, ...(parca || []))
       : b.prepare(`SELECT sk.ilac_id, ${toplamlar(sqlYerelGun('sa.tarih'), 'sk.adet')}
           FROM satislar sa JOIN satis_kalemleri sk ON sk.satis_id = sa.id
-          WHERE sa.sube_id = ? AND ((sa.tarih >= ? AND sa.tarih < ?) OR (sa.tarih >= ? AND sa.tarih < ?))${ilacKosulu('sk.ilac_id', parca)}
+          WHERE ${iptalsizSatis('sa')} AND sa.sube_id = ? AND ((sa.tarih >= ? AND sa.tarih < ?) OR (sa.tarih >= ? AND sa.tarih < ?))${ilacKosulu('sk.ilac_id', parca)}
           GROUP BY sk.ilac_id`).all(...pencereParam, subeId, yerelGunUtcBaslangic(yakinBas), yerelGunUtcBitis(bugun),
         yerelGunUtcBaslangic(gyBas), yerelGunUtcBitis(gyBit), ...(parca || []));
     for (const r of satirlar) ekle(r, 1);
     const iadeler = b.prepare(`SELECT ik.ilac_id, ${toplamlar(sqlYerelGun('ia.tarih'), 'ik.adet')}
         FROM iadeler ia JOIN iade_kalemleri ik ON ik.iade_id = ia.id
-        WHERE ia.sube_id = ? AND ia.stoga_alindi = 1 AND ((ia.tarih >= ? AND ia.tarih < ?) OR (ia.tarih >= ? AND ia.tarih < ?))${ilacKosulu('ik.ilac_id', parca)}
+        WHERE ${iptalsizIade('ia')} AND ia.sube_id = ? AND ia.stoga_alindi = 1 AND ((ia.tarih >= ? AND ia.tarih < ?) OR (ia.tarih >= ? AND ia.tarih < ?))${ilacKosulu('ik.ilac_id', parca)}
         GROUP BY ik.ilac_id`).all(...pencereParam, subeId, yerelGunUtcBaslangic(yakinBas), yerelGunUtcBitis(bugun),
       yerelGunUtcBaslangic(gyBas), yerelGunUtcBitis(gyBit), ...(parca || []));
     for (const r of iadeler) ekle(r, -1);
@@ -145,7 +146,7 @@ function sonSatislar(b, subeId, ilaclar) {
       ? b.prepare(`SELECT ilac_id, MAX(gun) AS gun FROM satis_ozet_urun WHERE sube_id = ? AND kalem_sayisi <> 0${ilacKosulu('ilac_id', parca)} GROUP BY ilac_id`)
         .all(subeId, ...(parca || []))
       : b.prepare(`SELECT sk.ilac_id, MAX(${sqlYerelGun('sa.tarih')}) AS gun FROM satislar sa JOIN satis_kalemleri sk ON sk.satis_id = sa.id
-          WHERE sa.sube_id = ?${ilacKosulu('sk.ilac_id', parca)} GROUP BY sk.ilac_id`).all(subeId, ...(parca || []));
+          WHERE ${iptalsizSatis('sa')} AND sa.sube_id = ?${ilacKosulu('sk.ilac_id', parca)} GROUP BY sk.ilac_id`).all(subeId, ...(parca || []));
     for (const r of satirlar) if (r.gun) m.set(r.ilac_id, r.gun);
   }
   return m;
@@ -173,7 +174,7 @@ function karlilikVerisi(b, subeId, bugun, gun, ilaclar) {
         SELECT sk.id, sk.ilac_id, sk.adet, ${netCiro()} AS ciro, sk.alis_fiyati, sk.kampanya_id,
                CASE WHEN sa.tarih >= ? THEN 1 ELSE 0 END AS donem
         FROM satislar sa JOIN satis_kalemleri sk ON sk.satis_id = sa.id
-        WHERE sa.sube_id = ? AND sa.tarih >= ? AND sa.tarih < ?${ilacKosulu('sk.ilac_id', parca)}
+        WHERE ${iptalsizSatis('sa')} AND sa.sube_id = ? AND sa.tarih >= ? AND sa.tarih < ?${ilacKosulu('sk.ilac_id', parca)}
       ), pm AS (${PARTI_MALIYETI}),
       kp AS (
         SELECT skp.satis_kalem_id, SUM(skp.adet) AS adet, SUM(skp.adet * pm.maliyet) AS maliyet
@@ -203,7 +204,7 @@ function karlilikVerisi(b, subeId, bugun, gun, ilaclar) {
              SUM(CASE WHEN ia.stoga_alindi = 1 AND COALESCE(NULLIF(ik.alis_fiyati, 0), NULLIF(sk.alis_fiyati, 0)) IS NULL
                  THEN ik.adet ELSE 0 END) AS bilinmeyen
       FROM iadeler ia JOIN iade_kalemleri ik ON ik.iade_id = ia.id LEFT JOIN satis_kalemleri sk ON sk.id = ik.satis_kalem_id
-      WHERE ia.sube_id = ? AND ia.tarih >= ? AND ia.tarih < ?${ilacKosulu('ik.ilac_id', parca)}
+      WHERE ${iptalsizIade('ia')} AND ia.sube_id = ? AND ia.tarih >= ? AND ia.tarih < ?${ilacKosulu('ik.ilac_id', parca)}
       GROUP BY ik.ilac_id, donem`).all(orta, subeId, bas, bit, ...(parca || []));
     for (const r of iadeler) Object.assign(al(r.ilac_id, r.donem), {
       iade_adet: r.adet || 0, iade_tutar: r.tutar || 0, iade_maliyet: r.maliyet || 0, iade_bilinmeyen: r.bilinmeyen || 0,
@@ -672,7 +673,7 @@ function urunAnalizi(b, subeId, ilacId, sorgu = {}) {
   const satislar = b.prepare(`SELECT sk.id AS kalem_id, sa.id AS satis_id, ${sqlYerelGun('sa.tarih')} AS tarih, sk.adet,
       ROUND(${netCiro()}, 2) AS gelir, sk.alis_fiyati, sk.kampanya_adi
     FROM satislar sa JOIN satis_kalemleri sk ON sk.satis_id = sa.id
-    WHERE sa.sube_id = ? AND sk.ilac_id = ? AND sa.tarih >= ? AND sa.tarih < ? ORDER BY sa.tarih DESC, sk.id DESC LIMIT ?`)
+    WHERE ${iptalsizSatis('sa')} AND sa.sube_id = ? AND sk.ilac_id = ? AND sa.tarih >= ? AND sa.tarih < ? ORDER BY sa.tarih DESC, sk.id DESC LIMIT ?`)
     .all(subeId, id, yerelGunUtcBaslangic(bas), yerelGunUtcBitis(secenek.bugun), KAYNAK_EN_COK);
   const partiSorgu = b.prepare(`SELECT skp.parti_id, skp.adet, p.parti_no, p.skt, p.kaynak FROM satis_kalemi_partileri skp
     LEFT JOIN ilac_partileri p ON p.id = skp.parti_id WHERE skp.satis_kalem_id = ? ORDER BY skp.id`);
@@ -708,7 +709,7 @@ function urunAnalizi(b, subeId, ilacId, sorgu = {}) {
   });
   const musteriIadeleri = b.prepare(`SELECT ia.id AS iade_id, ia.satis_id, ik.satis_kalem_id, ${sqlYerelGun('ia.tarih')} AS tarih, ik.adet, ik.tutar, ia.stoga_alindi
     FROM iadeler ia JOIN iade_kalemleri ik ON ik.iade_id = ia.id
-    WHERE ia.sube_id = ? AND ik.ilac_id = ? AND ia.tarih >= ? AND ia.tarih < ? ORDER BY ia.tarih DESC LIMIT ?`)
+    WHERE ${iptalsizIade('ia')} AND ia.sube_id = ? AND ik.ilac_id = ? AND ia.tarih >= ? AND ia.tarih < ? ORDER BY ia.tarih DESC LIMIT ?`)
     .all(subeId, id, yerelGunUtcBaslangic(bas), yerelGunUtcBitis(secenek.bugun), KAYNAK_EN_COK)
     .map((r) => ({ ...r, stoga_alindi: r.stoga_alindi === 1 }));
   const tedarikciIadeleri = b.prepare(`SELECT d.id AS depo_iade_id, k.id AS kalem_id, ${sqlYerelGun('d.tarih')} AS tarih, d.belge_no, k.parti_id, k.parti_no,

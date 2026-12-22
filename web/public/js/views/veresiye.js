@@ -110,8 +110,45 @@
           <tbody>${satirlar}</tbody>
         </table>
       </div>
+      <form id="ekstre-form" class="card" style="margin:12px 0">
+        <h3 style="margin-bottom:8px">${WebDil.t('Veresiye ekstresi')}</h3>
+        <div class="form-grid">
+          <label>${WebDil.t('Başlangıç')}<input name="baslangic" type="date" value="${UI.bugun().slice(0, 8)}01" required /></label>
+          <label>${WebDil.t('Bitiş')}<input name="bitis" type="date" value="${UI.bugun()}" required /></label>
+        </div>
+        <p id="ekstre-ozet" class="form-ipucu" role="status"></p>
+        <div class="modal-actions" style="flex-wrap:wrap">
+          <button type="submit" data-bicim="yazdir">${WebDil.t('Yazdırma görünümü')}</button>
+          <button type="submit" class="secondary" data-bicim="pdf">PDF</button>
+          <button type="submit" class="secondary" data-bicim="xlsx">Excel</button>
+        </div>
+      </form>
       <div class="modal-actions"><button class="secondary" data-action="kapat">Kapat</button></div>
     `);
+    const ekstreForm = modal.querySelector('#ekstre-form');
+    const ekstreYolu = (bicim) => `/api/veresiye/${musteriId}/ekstre?` + new URLSearchParams({
+      baslangic: ekstreForm.elements.baslangic.value, bitis: ekstreForm.elements.bitis.value, ...(bicim ? { bicim } : {})
+    });
+    let ekstreSira = 0;
+    const ekstreOzeti = async () => {
+      const sira = ++ekstreSira;
+      const alan = ekstreForm.querySelector('#ekstre-ozet');
+      let metin;
+      try {
+        const e = await Api.get(ekstreYolu());
+        metin = `${WebDil.t('Açılış')} ${UI.tl(e.acilis_bakiyesi)} · ${WebDil.t('Borç')} ${UI.tl(e.toplam_borc)} · ${WebDil.t('Tahsilat ve iade')} ${UI.tl(e.toplam_alacak)} · ${WebDil.t('Kapanış')} ${UI.tl(e.kapanis_bakiyesi)}`;
+      } catch (err) {
+        metin = err.message;
+      }
+      if (sira === ekstreSira) alan.textContent = metin;
+    };
+    ekstreForm.addEventListener('change', ekstreOzeti);
+    ekstreForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      if (ekstreForm.elements.baslangic.value > ekstreForm.elements.bitis.value) return UI.toast(WebDil.t('Başlangıç tarihi bitişten sonra olamaz'), 'error');
+      window.open(ekstreYolu(e.submitter?.dataset.bicim || 'yazdir'), '_blank', 'noopener');
+    });
+    ekstreOzeti();
     modal.querySelector('[data-action="kapat"]').addEventListener('click', () => UI.closeModal(modal));
     const planForm = modal.querySelector('#plan-form');
     if (planForm) {

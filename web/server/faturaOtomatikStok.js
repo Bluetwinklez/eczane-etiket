@@ -8,6 +8,7 @@ const { barkodlaBul } = require('./faturaEslesme');
 const { kontrolListesi } = require('./faturaKontrol');
 const { faturaSatirMaliyetleri } = require('./faturaMaliyet');
 const { kabulKaydet } = require('./routes/malKabul');
+const { koliTuru, carpanOku } = require('./koliCarpani');
 
 const bekle = (neden) => ({ stok_bekleme_nedeni: neden });
 
@@ -24,13 +25,15 @@ function engel(f, satirlar, onayli) {
   if (aday.kesin.length || aday.olasi.length) return 'Mükerrer belge olasılığını kontrol edin.';
   for (const k of satirlar) {
     if (!Number.isSafeInteger(k.miktar) || k.miktar <= 0 || !Number.isSafeInteger(k.mf ?? 0) || k.mf < 0 ||
-        !/^(KUTU|ADET|AD|NIU|C62|PCE|EA|BX|PK)$/i.test(k.birim?.trim() || '') ||
+        !(koliTuru(k.birim) || /^(KUTU|ADET|AD|NIU|C62|PCE|EA|BX)$/i.test(k.birim?.trim() || '')) ||
         (k.skt && (!gecerliGun(k.skt) || k.skt < yerelGun()))) return `${k.sira}. satırın miktarını, birimini ve SKT’sini kontrol edin.`;
     const es = barkodlaBul(k.barkod);
     if (!k.ilac_id || (es && es.ilac.id !== k.ilac_id) || (!onayli && !es?.dogrulandi)) {
       return `${k.sira}. satırdaki ürünü katalogla eşleştirin.`;
     }
   }
+  const koliEksik = satirlar.find((k) => koliTuru(k.birim) && !carpanOku(f.sube_id, f, k.ilac_id, koliTuru(k.birim)));
+  if (koliEksik) return `${koliEksik.sira}. satırın birimi "${koliEksik.birim.trim()}". Mal Kabul ekranında 1 ${koliTuru(koliEksik.birim)} içinde kaç kutu olduğunu girin.`;
   // Kontrol kutusunu işaretlemek yanlış okunan miktarı düzeltmez.
   const sorun = kontrolListesi(f, satirlar).find((m) => m.sorun &&
     (!onayli || ['toplam', 'kdv', 'mukerrer'].includes(m.kod)));
@@ -56,11 +59,16 @@ function otomatikStogaAl(id, subeId, kullaniciId, onayli = false) {
   const neden = engel(f, satirlar, onayli);
   if (neden) return bekle(neden);
   const maliyetler = faturaSatirMaliyetleri(f, satirlar);
-  const kalemler = satirlar.map((k, i) => ({
-    fatura_kalem_id: k.id, ilac_id: k.ilac_id, adet: k.miktar, mf: k.mf || 0,
-    parti_no: k.parti_no, skt: k.skt,
-    alis_fiyati: maliyetler[i].net_birim_dahil
-  }));
+  const kalemler = satirlar.map((k, i) => {
+    const tur = koliTuru(k.birim);
+    const carpan = tur ? carpanOku(f.sube_id, f, k.ilac_id, tur) : 1;
+    const fiyat = maliyetler[i].net_birim_dahil;
+    return {
+      fatura_kalem_id: k.id, ilac_id: k.ilac_id, adet: k.miktar * carpan, mf: (k.mf || 0) * carpan,
+      parti_no: k.parti_no, skt: k.skt,
+      alis_fiyati: carpan === 1 || fiyat === null ? fiyat : Math.round((fiyat / carpan) * 1e8) / 1e8
+    };
+  });
   if (kalemler.some((k) => !Number.isFinite(k.alis_fiyati))) return bekle('Ürün maliyetlerini kontrol edin.');
   db.exec('SAVEPOINT otomatik_stok');
   let tamam = false;

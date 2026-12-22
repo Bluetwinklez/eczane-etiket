@@ -26,7 +26,7 @@ function kokpitListesi(subeId, once = null) {
       mal_kabul_id: f.mal_kabul_id,
       tedarikci_id: faturaTedarikcisi(f)?.id ?? null,
       kontrol: { tamam: maddeler.filter((m) => !m.sorun || onay?.isaretlenen?.includes(m.kod)).length, toplam: maddeler.length },
-      sayim: { tamam: sayilan, toplam: kalemler.reduce((s, k) => s + Number(k.miktar || 0) + Number(k.mf || 0), 0) }
+      sayim: { tamam: sayilan, toplam: kalemler.reduce((s, k) => s + (Number(k.miktar || 0) + Number(k.mf || 0)) * (k.birim_carpani || 1), 0) }
     };
   });
   return { bugun, kayitlar, sonraki: devam ? kayitlar.at(-1).id : null };

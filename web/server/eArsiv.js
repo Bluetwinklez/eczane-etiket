@@ -222,6 +222,7 @@ function faturaOlustur(satisId, { kullaniciId = null, alici: aliciGirdi = null, 
     .prepare('SELECT s.*, m.ad_soyad, m.tc_no, m.adres AS m_adres, m.email AS m_email FROM satislar s LEFT JOIN musteriler m ON m.id = s.musteri_id WHERE s.id = ?')
     .get(satisId);
   if (!satis) throw Object.assign(new Error('Satış bulunamadı'), { durum: 404 });
+  if (satis.iptal_tarihi) throw Object.assign(new Error('İptal edilmiş satışa fatura kesilemez'), { kullanici: true });
   // Fatura kesilmeden once yapilan iadeler dusulur: iade edilen mal faturada yer almaz, tutar iade kadar azalir
   const iadeAdetleri = new Map(
     db.prepare(

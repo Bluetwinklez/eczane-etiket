@@ -1,4 +1,5 @@
 const express = require('express');
+const { iptalsizSatis, iptalsizIade } = require('../satisIptali');
 const { db } = require('../db');
 const { sqlSaatFarki, yerelSimdi, yerelGun } = require('../zaman');
 const { netCiro } = require('../netCiro');
@@ -36,7 +37,7 @@ function ciroOzeti(subeId, bas, bit) {
   const s = db
     .prepare(
       `SELECT COUNT(*) AS adet, COALESCE(SUM(toplam_tutar), 0) AS toplam FROM satislar
-       WHERE sube_id = ? AND date(tarih, ?) BETWEEN ? AND ?`
+       WHERE ${iptalsizSatis()} AND sube_id = ? AND date(tarih, ?) BETWEEN ? AND ?`
     )
     .get(subeId, fark, bas, bit);
   // Receteli/recetesiz ayrimi satis geneli indirim ve puan dusulmus tutarla: ikisinin toplami satis toplamina esit olur
@@ -45,12 +46,12 @@ function ciroOzeti(subeId, bas, bit) {
       `SELECT COALESCE(SUM(CASE WHEN i.receteli = 1 OR i.recete_turu IS NOT NULL THEN ${netCiro()} END), 0) AS receteli,
               COALESCE(SUM(CASE WHEN i.receteli = 0 AND i.recete_turu IS NULL THEN ${netCiro()} END), 0) AS recetesiz
        FROM satis_kalemleri sk JOIN satislar sa ON sa.id = sk.satis_id JOIN ilaclar i ON i.id = sk.ilac_id
-       WHERE sa.sube_id = ? AND date(sa.tarih, ?) BETWEEN ? AND ?`
+       WHERE ${iptalsizSatis('sa')} AND sa.sube_id = ? AND date(sa.tarih, ?) BETWEEN ? AND ?`
     )
     .get(subeId, fark, bas, bit);
   // Donemde yapilan iadeler (gun sonu raporundaki "Iade" ile ayni): net = satis - iade
   const iade = db
-    .prepare(`SELECT COALESCE(SUM(toplam_tutar), 0) AS t FROM iadeler WHERE sube_id = ? AND date(tarih, ?) BETWEEN ? AND ?`)
+    .prepare(`SELECT COALESCE(SUM(toplam_tutar), 0) AS t FROM iadeler WHERE ${iptalsizIade()} AND sube_id = ? AND date(tarih, ?) BETWEEN ? AND ?`)
     .get(subeId, fark, bas, bit).t;
   return {
     adet: s.adet,
@@ -67,7 +68,7 @@ function seri(subeId, donem) {
   const fark = sqlSaatFarki();
   const bugun = gunStr(yerelSimdi());
   const toplam = db.prepare(
-    `SELECT COALESCE(SUM(toplam_tutar), 0) AS t FROM satislar WHERE sube_id = ? AND date(tarih, ?) BETWEEN ? AND ?`
+    `SELECT COALESCE(SUM(toplam_tutar), 0) AS t FROM satislar WHERE ${iptalsizSatis()} AND sube_id = ? AND date(tarih, ?) BETWEEN ? AND ?`
   );
   const dilimler = [];
   if (donem === 'ay') {
@@ -120,7 +121,7 @@ router.get('/ozet', (req, res) => {
               COALESCE(st.stok, 0) AS stok, SUM(sk.adet) AS satilan
        FROM satis_kalemleri sk JOIN satislar sa ON sa.id = sk.satis_id JOIN ilaclar i ON i.id = sk.ilac_id
        LEFT JOIN ilac_stok st ON st.ilac_id = i.id AND st.sube_id = ?
-       WHERE sa.sube_id = ? AND sa.tarih >= datetime('now', '-30 days')
+       WHERE ${iptalsizSatis('sa')} AND sa.sube_id = ? AND sa.tarih >= datetime('now', '-30 days')
        GROUP BY i.id ORDER BY satilan DESC LIMIT 6`
     )
     .all(subeId, subeId);

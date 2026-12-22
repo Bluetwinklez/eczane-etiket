@@ -6,6 +6,8 @@ const { kurus, para, satirMaliyeti, faturaSatirMaliyetleri, TOPLAM_PAYI_KURUS } 
 const { gecerliGun, yerelGun } = require('./zaman');
 const { kampanyaKontrolMaddesi } = require('./tedarikKampanyasi');
 const { satirAdaylari, sablonKarsilastir, tedarikciAnahtari } = require('./faturaEslesme');
+const { koliTuru, carpanOku } = require('./koliCarpani');
+const { ayOku, sktDurumu } = require('./sktUyari');
 
 const y2 = (n) => Math.round(n * 100) / 100;
 const trSayi = (n) => Number(n).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -215,7 +217,12 @@ function kontrolListesi(fatura, kalemler) {
     for (const [i, k] of kalemler.entries()) {
       if (fatura.para_birimi !== 'TRY' || !k.ilac_id || !k.miktar) continue;
       const u = urun.get(k.ilac_id);
-      const yeni = stokMaliyetleri[i].birim_maliyet_dahil;
+      // Koli fiyatı kutu fiyatıyla kıyaslanmaz: çarpan bilinmiyorsa karşılaştırma yapılmaz
+      const koli = koliTuru(k.birim);
+      const carpan = koli ? carpanOku(fatura.sube_id ?? null, fatura, k.ilac_id, koli) ?? k.birim_carpani ?? null : 1;
+      if (!carpan) continue;
+      const koliMaliyeti = stokMaliyetleri[i].birim_maliyet_dahil;
+      const yeni = koliMaliyeti === null || carpan === 1 ? koliMaliyeti : koliMaliyeti / carpan;
       if (!u || !(u.alis_fiyati > 0) || yeni === null) continue;
       const degisim = y2(((yeni - u.alis_fiyati) / u.alis_fiyati) * 100);
       if (Math.abs(degisim) < FIYAT_ESIGI) continue;
@@ -243,6 +250,18 @@ function kontrolListesi(fatura, kalemler) {
     });
     if (detay.length) {
       maddeler.push({ kod: 'skt', grup: 'stok', seviye: 'uyari', kurallar: detay.map((d) => kural('SKT_GECMIS', 'uyari', d)), baslik: 'Miadı geçmiş SKT yok', sorun_baslik: 'Miadı geçmiş SKT içeren satır var', sorun: true, detay: kisalt(detay) });
+    }
+  }
+
+  // 6a) Miadı yakın satırlar: yalnız bilgi verir, onayı engellemez
+  {
+    const ay = ayOku(fatura.sube_id);
+    const detay = [];
+    kalemler.forEach((k, i) => {
+      if (sktDurumu(k.skt, ay) === 'yakin') detay.push(`${sira(k, i)}. satır (${k.urun_adi}): SKT ${k.skt}, ${ay} aydan az kalmış`);
+    });
+    if (detay.length) {
+      maddeler.push({ kod: 'skt_yakin', grup: 'stok', seviye: 'uyari', kurallar: detay.map((d) => kural('SKT_YAKIN', 'uyari', d)), baslik: 'Miadı yakın ürün yok', bilgi: `Miadı ${ay} aydan yakın ürün var`, sorun: false, detay: kisalt(detay) });
     }
   }
 
@@ -321,7 +340,8 @@ function birlesikKurallar(maddeler, { olasiAdaylar = [], kalemler = [], teslimle
     for (const k of toplam > 0 ? kalemler : []) {
       const t = teslimler.get(k.id)?.teslim;
       if (!t) continue;
-      const beklenen = { adet: Math.round(Number(k.miktar) || 0), mf: Math.round(Number(k.mf) || 0) };
+      const carpan = teslimler.get(k.id).koli_carpani || 1;
+      const beklenen = { adet: Math.round((Number(k.miktar) || 0) * carpan), mf: Math.round((Number(k.mf) || 0) * carpan) };
       for (const [alan, ad] of [['adet', 'ücretli'], ['mf', 'bedelsiz (MF)']]) {
         const fark = beklenen[alan] - t[alan];
         if (!fark) continue;

@@ -1,5 +1,6 @@
 // Akilli uyarilar ve oneriler: stok bitis tahmini, SKT indirim onerisi, olu stok ve gun sonu ozeti.
 // Hepsi mevcut satis/stok/parti verisinden hesaplanir; yeni tablo gerektirmez.
+const { iptalsizSatis } = require('./satisIptali');
 const { db } = require('./db');
 const { sktKampanyalariniKapat } = require('./kampanyalar');
 const { stokYeterlilik } = require('./stokAnaliz');
@@ -88,7 +89,7 @@ function oluStok(subeId, gun = 90, kosul = '') {
       `WITH satilanlar AS (
          SELECT sk.ilac_id
          FROM satislar sa JOIN satis_kalemleri sk ON sk.satis_id = sa.id
-         WHERE sa.sube_id = ?1 AND sa.tarih >= datetime('now', ?2) ${kosul}
+         WHERE ${iptalsizSatis('sa')} AND sa.sube_id = ?1 AND sa.tarih >= datetime('now', ?2) ${kosul}
          GROUP BY sk.ilac_id
        )
        SELECT i.id AS ilac_id, i.ad, s.stok, ROUND(s.stok * i.alis_fiyati, 2) AS bagli_sermaye
@@ -112,23 +113,23 @@ function gunSonu(subeId, bugun, { asistan = false } = {}) {
   const s = db
     .prepare(
       `SELECT COUNT(*) AS adet, COALESCE(SUM(toplam_tutar), 0) AS ciro FROM satislar sa
-       WHERE sube_id = ? AND date(tarih, ?) = ? ${kosul}`
+       WHERE ${iptalsizSatis('sa')} AND sube_id = ? AND date(tarih, ?) = ? ${kosul}`
     )
     .get(subeId, fark, bugun);
   const kar = db
     .prepare(
       `SELECT COALESCE(SUM(sk.ara_toplam - sk.adet * COALESCE(sk.alis_fiyati, 0)), 0) AS kar
        FROM satis_kalemleri sk JOIN satislar sa ON sa.id = sk.satis_id
-       WHERE sa.sube_id = ? AND date(sa.tarih, ?) = ? ${kosul}`
+       WHERE ${iptalsizSatis('sa')} AND sa.sube_id = ? AND date(sa.tarih, ?) = ? ${kosul}`
     )
     .get(subeId, fark, bugun).kar;
   const dun = db
-    .prepare(`SELECT COALESCE(SUM(toplam_tutar), 0) AS ciro FROM satislar sa WHERE sube_id = ? AND date(tarih, ?) = date(?, '-1 day') ${kosul}`)
+    .prepare(`SELECT COALESCE(SUM(toplam_tutar), 0) AS ciro FROM satislar sa WHERE ${iptalsizSatis('sa')} AND sube_id = ? AND date(tarih, ?) = date(?, '-1 day') ${kosul}`)
     .get(subeId, fark, bugun).ciro;
   const eniyi = db
     .prepare(
       `SELECT sk.ilac_adi AS ad, SUM(sk.adet) AS adet FROM satis_kalemleri sk JOIN satislar sa ON sa.id = sk.satis_id
-       WHERE sa.sube_id = ? AND date(sa.tarih, ?) = ? ${kosul} GROUP BY sk.ilac_id ORDER BY adet DESC LIMIT 1`
+       WHERE ${iptalsizSatis('sa')} AND sa.sube_id = ? AND date(sa.tarih, ?) = ? ${kosul} GROUP BY sk.ilac_id ORDER BY adet DESC LIMIT 1`
     )
     .get(subeId, fark, bugun);
   return {

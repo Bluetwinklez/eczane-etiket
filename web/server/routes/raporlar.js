@@ -1,4 +1,5 @@
 const express = require('express');
+const { iptalsizSatis, iptalsizIade } = require('../satisIptali');
 const { db, ayarOku } = require('../db');
 const { depoKiyasi, donemMaliyetDegisimleri, esikOku } = require('../alisGecmisi');
 const { rotaYanitla } = require('../alisStokAnalizi');
@@ -20,7 +21,8 @@ function resolveSubeId(req, queryValue) {
 }
 
 function tarihFiltresi(baslangic, bitis) {
-  const kosullar = [];
+  // Iptal edilen satis hicbir satis raporuna girmez
+  const kosullar = [iptalsizSatis('sa')];
   const params = [];
   if (baslangic) {
     kosullar.push(`${sqlYerelGun('sa.tarih')} >= ?`);
@@ -30,8 +32,11 @@ function tarihFiltresi(baslangic, bitis) {
     kosullar.push(`${sqlYerelGun('sa.tarih')} <= ?`);
     params.push(bitis);
   }
-  return { kosul: kosullar.length ? ' AND ' + kosullar.join(' AND ') : '', params };
+  return { kosul: ' AND ' + kosullar.join(' AND '), params };
 }
+
+// Ayni donem kosulunun iadeler (i) karsiligi: satis iptalinin iade satiri da disarida kalir
+const iadeKosulu = (kosul) => kosul.replace(/sa\.tarih/g, 'i.tarih').replace(iptalsizSatis('sa'), iptalsizIade('i'));
 
 const r2 = (n) => {
   const v = Math.round((Number(n) || 0) * 100) / 100;
@@ -194,7 +199,7 @@ router.get('/kar-zarar', (req, res) => {
 
   // Iadeler: iade tutari ciroyu azaltir; stoga geri alinan urunun maliyeti geri kazanilir,
   // stoga alinamayan (hasarli/acilmis) urunun maliyeti zarar olarak kalir.
-  const iadeKosul = kosul.replace(/sa\.tarih/g, 'i.tarih');
+  const iadeKosul = iadeKosulu(kosul);
   let iadeSql = `
     SELECT strftime('%Y-%m-%d', i.tarih, '${sqlSaatFarki()}') AS tarih,
            SUM(ik.tutar) AS toplam_iade,
@@ -557,7 +562,7 @@ function urunKar(subeId, baslangic, bitis) {
   const iade = tarihFiltresi(baslangic, bitis);
   let iadeSql = `SELECT ik.ilac_id, MAX(ik.ilac_adi) AS ilac_adi, SUM(ik.tutar) AS tutar,
       SUM(CASE WHEN i.stoga_alindi = 1 THEN ik.alis_fiyati * ik.adet ELSE 0 END) AS geri_maliyet
-    FROM iade_kalemleri ik JOIN iadeler i ON i.id = ik.iade_id WHERE 1=1 ${iade.kosul.replace(/sa\.tarih/g, 'i.tarih')}`;
+    FROM iade_kalemleri ik JOIN iadeler i ON i.id = ik.iade_id WHERE 1=1 ${iadeKosulu(iade.kosul)}`;
   if (subeId) (iadeSql += ' AND i.sube_id = ?'), iade.params.push(subeId);
   const iadeler = new Map(db.prepare(iadeSql + ' GROUP BY ik.ilac_id').all(...iade.params).map((r) => [r.ilac_id, r]));
   // Satis ve iade farkli rapor donemlerine dusebilir; satisi olmayan iadeleri de goster.
@@ -722,7 +727,7 @@ router.get('/olu-stok', (req, res) => {
          SELECT sk.ilac_id, MAX(sa.tarih) AS son_zaman, MAX(${sqlYerelGun('sa.tarih')}) AS son_satis
          FROM satislar sa
          JOIN satis_kalemleri sk ON sk.satis_id = sa.id
-         WHERE sa.sube_id = ?1
+         WHERE sa.sube_id = ?1 AND ${iptalsizSatis('sa')}
          GROUP BY sk.ilac_id
        ), parti_skt AS (
          SELECT ilac_id, MIN(skt) AS en_yakin_skt
@@ -921,7 +926,7 @@ router.get('/yogunluk', (req, res) => {
            CAST(strftime('%H', sa.tarih, ?) AS INTEGER) AS saat,
            COUNT(*) AS adet, SUM(sa.toplam_tutar) AS ciro
     FROM satislar sa
-    WHERE sa.tarih >= datetime('now', ?)`;
+    WHERE ${iptalsizSatis('sa')} AND sa.tarih >= datetime('now', ?)`;
   const params = [fark, fark, `-${gun} days`];
   if (subeId) {
     sql += ' AND sa.sube_id = ?';
@@ -945,13 +950,14 @@ router.get('/iadeler', (req, res) => {
   const { kosul, params } = tarihFiltresi(req.query.baslangic, req.query.bitis);
   let sql = `
     SELECT i.id, i.tarih, i.satis_id, i.toplam_tutar, i.odeme_tipi, i.neden,
+           CASE WHEN i.satis_iptali = 1 THEN 'Satış iptali' ELSE 'İade' END AS tur,
            CASE WHEN i.stoga_alindi = 1 THEN 'Evet' ELSE 'Hayır' END AS stoga_alindi,
            u.ad_soyad AS kullanici_adi,
            GROUP_CONCAT(ik.ilac_adi || ' x' || ik.adet, ', ' ORDER BY ik.id) AS urunler
     FROM iadeler i
     LEFT JOIN kullanicilar u ON u.id = i.kullanici_id
     LEFT JOIN iade_kalemleri ik ON ik.iade_id = i.id
-    WHERE 1=1 ${kosul.replace(/sa\.tarih/g, 'i.tarih')}`;
+    WHERE 1=1 ${iadeKosulu(kosul).replace(iptalsizIade('i'), '1=1')}`;
   if (subeId) {
     sql += ' AND i.sube_id = ?';
     params.push(subeId);
@@ -959,6 +965,7 @@ router.get('/iadeler', (req, res) => {
   sql += ' GROUP BY i.id ORDER BY i.tarih DESC';
   cikisYap(req, res, 'iade-raporu', 'İade Raporu', db.prepare(sql).all(...params), [
     { alan: 'id', baslik: 'İade No' },
+    { alan: 'tur', baslik: 'Tür' },
     { alan: 'tarih', baslik: 'Tarih' },
     { alan: 'satis_id', baslik: 'Satış No' },
     { alan: 'urunler', baslik: 'Ürünler' },

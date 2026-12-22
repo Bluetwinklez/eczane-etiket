@@ -3,12 +3,14 @@ const express = require('express');
 const crypto = require('node:crypto');
 const { Worker } = require('node:worker_threads');
 const path = require('node:path');
+const fs = require('node:fs');
 const { db, dbContext, aktarimIzleriniTemizle, ayarOku, ayarYaz } = require('../db');
 const { tablolariAktar } = require('../veriTasimaIsi');
 const { dosyadanTablolar, okumaHatasiMetni } = require('../veriOkuyucu');
 const V = require('../veriTasima');
 const Y = require('../yerelKaynak');
 const yedek = require('../yedek');
+const yedekIsleri = require('../sqlYedekIsleri');
 const { arkaYaziciBasladi } = require('../yazmaKilidi');
 
 const router = express.Router();
@@ -20,9 +22,15 @@ const OMUR = 60 * 60 * 1000;
 // Sınır aşılınca en uzun süredir kullanılmayan analiz bırakılır; tek başına sınırı aşan yükleme reddedilir.
 const butce = { kullanici: 3, token: 256 * 1024 * 1024, toplam: 512 * 1024 * 1024 };
 const veritabaniDosyasi = () => db.prepare('PRAGMA database_list').get().file || null;
+// Yüklenen SQL Server yedeğinin geçici dosyası analizle birlikte silinir.
+function oturumSil(token) {
+  const o = oturumlar.get(token);
+  oturumlar.delete(token);
+  for (const yol of o?.geciciler || []) yedekIsleri.geciciSil(yol);
+}
 function temizle() {
   const simdi = Date.now();
-  for (const [k, v] of oturumlar) if (simdi - v.zaman > OMUR) oturumlar.delete(k);
+  for (const [k, v] of oturumlar) if (simdi - v.zaman > OMUR) oturumSil(k);
   for (const [k, v] of aktarimlar) if (v.durum !== 'suruyor' && simdi - v.zaman > OMUR) aktarimlar.delete(k);
 }
 // Ayrıştırılmış tablonun bellekteki yaklaşık boyutu (UTF-16 metin + hücre başına sabit pay).
@@ -40,7 +48,7 @@ function tabloBayti(t) {
 const oturumBayti = (o) => o.tablolar.reduce((n, t) => n + tabloBayti(t), 0);
 function yeniOturum(req) {
   const kendi = [...oturumlar.values()].filter((v) => v.kullanici === req.user.id).sort((a, b) => a.zaman - b.zaman);
-  while (kendi.length >= butce.kullanici) oturumlar.delete(kendi.shift().token);
+  while (kendi.length >= butce.kullanici) oturumSil(kendi.shift().token);
   const o = { token: crypto.randomBytes(16).toString('hex'), kullanici: req.user.id, veritabani: veritabaniDosyasi(), zaman: Date.now(), tablolar: [] };
   oturumlar.set(o.token, o);
   return o;
@@ -49,7 +57,7 @@ function yeniOturum(req) {
 function baytButcesi(o, ilk) {
   if (oturumBayti(o) > butce.token) {
     o.tablolar.length = ilk;
-    if (!ilk) oturumlar.delete(o.token);
+    if (!ilk) oturumSil(o.token);
     return false;
   }
   let toplam = 0;
@@ -58,7 +66,7 @@ function baytButcesi(o, ilk) {
     if (toplam <= butce.toplam) break;
     if (v === o) continue;
     toplam -= oturumBayti(v);
-    oturumlar.delete(v.token);
+    oturumSil(v.token);
   }
   return true;
 }
@@ -79,12 +87,13 @@ function ozet(t, id, kullaniciId) {
     id, kaynak: t.kaynak, satir_sayisi: t.satirlar.length, toplam_satir: t.sql_kaynak ? t.toplam_satir : (t.toplam_satir ?? t.satirlar.length),
     kesildi: Boolean(t.kesildi), kesme_uyarisi: t.kesme_uyarisi || null,
     atlanan_satir: t.atlanan_satir || 0,
+    okuma_uyarilari: t.okuma_uyarilari || [],
     hareket_uyarisi: tur === 'urun' && V.hareketListesiMi(t.basliklar) ? V.HAREKET_UYARISI : null,
     basliklar: t.basliklar, ornek: t.satirlar.slice(0, 5), tur: t.sql_kaynak ? null : tur,
     eslestirme: t.sql_kaynak ? {} : oneriler[tur], oneriler, profil_adi: profil?.ad,
     ...(t.sql_kaynak && {
       nesne_turu: t.nesne_turu, yalniz_onizleme: t.yalniz_onizleme, onizleme_hatasi: t.onizleme_hatasi,
-      sql_giris: t.sql_kaynak.sql_giris, oneri_turu: Object.keys(oneriler[tur]).length ? tur : null
+      sql_giris: t.sql_kaynak.sql_giris, yedek: Boolean(t.sql_kaynak.yedek), oneri_turu: Object.keys(oneriler[tur]).length ? tur : null
     })
   };
 }
@@ -208,17 +217,25 @@ async function yerelAnaliz(req, res, kaynaklar, oku) {
   res.json({ token: o.token, uyarilar, tablolar: ozetler.slice(ilk), otomatik: otomatikOner(ozetler) });
 }
 
+// İstemci bağlantıyı keserse işçideki yedek okuması da durur.
+function istekIptali(res) {
+  const iptal = new AbortController();
+  res.once('close', () => { if (!res.writableFinished) iptal.abort(); });
+  return { signal: iptal.signal };
+}
+
 yerel.post('/oku', async (req, res) => {
   const kayit = sonTarama.get(req.sessionID);
   const idler = Array.isArray(req.body?.kaynaklar) ? req.body.kaynaklar.slice(0, 20) : [];
   if (!kayit || !idler.length || Date.now() - kayit.zaman > OMUR || kayit.veritabani !== veritabaniDosyasi()) {
     return res.status(400).json({ error: 'Önce bilgisayarı tarayın ve kaynak seçin' });
   }
-  const kaynaklar = [...new Set(idler)].map((id) => kayit.kaynaklar.get(id)).filter((k) => k?.okunur);
+  const kaynaklar = Y.yedekleriGrupla([...new Set(idler)].map((id) => kayit.kaynaklar.get(id)).filter((k) => k?.okunur));
+  const iptal = istekIptali(res);
   try {
     await yerelAnaliz(req, res, kaynaklar, (k) => {
-      if (k.yol && !Y.gezginYolu(k.yol, undefined, true)) return { tablolar: [], uyarilar: [`${k.ad}: dosya bulunamadı veya erişilemiyor.`] };
-      return Y.kaynakOku(k);
+      if ((k.yollar || [k.yol]).some((yol) => yol && !Y.gezginYolu(yol, undefined, true))) return { tablolar: [], uyarilar: [`${k.ad}: dosya bulunamadı veya erişilemiyor.`] };
+      return Y.kaynakOku(k, iptal);
     });
   } catch {
     res.status(500).json({ error: 'Seçilen kaynaklar okunamadı.' });
@@ -243,7 +260,7 @@ yerel.post('/sql/hazirla', async (req, res) => {
   const { token, id, kullanici, sifre } = req.body || {};
   const o = oturumGetir(req, token);
   const t = Number.isInteger(id) && o?.tablolar[id];
-  if (!t?.sql_kaynak) return res.status(400).json({ error: 'Tablo bulunamadı. Veritabanını yeniden okuyun.' });
+  if (!t?.sql_kaynak || t.sql_kaynak.yedek) return res.status(400).json({ error: 'Tablo bulunamadı. Veritabanını yeniden okuyun.' });
   if (!t.yalniz_onizleme) return res.json({ tablo: ozet(t, id, req.user.id) });
   const { sunucu, sql_giris } = t.sql_kaynak;
   const ayar = Y.sqlAyarlari({ sunucu, giris: sql_giris ? 'sql' : 'windows', kullanici, sifre });
@@ -263,16 +280,135 @@ yerel.post('/sql/hazirla', async (req, res) => {
   }
 });
 
+// SQL Server yedeğinden seçilen tablonun satırları (yerelde bulunan ya da yüklenen yedek)
+router.post('/yedek/hazirla', async (req, res) => {
+  temizle();
+  const { token, id } = req.body || {};
+  const o = oturumGetir(req, token);
+  const t = Number.isInteger(id) && o?.tablolar[id];
+  if (!t?.sql_kaynak?.yedek) return res.status(400).json({ error: 'Tablo bulunamadı. Yedek dosyasını yeniden seçin.' });
+  if (!t.yalniz_onizleme) return res.json({ tablo: ozet(t, id, req.user.id) });
+  const yuklenen = t.sql_kaynak.yollar.every((yol) => o.geciciler?.has(yol));
+  if (!yuklenen && (!Y.desteklenirMi().destek || t.sql_kaynak.yollar.some((yol) => !Y.gezginYolu(yol, undefined, true)))) {
+    return res.status(409).json({ error: 'Yedek dosyası bulunamadı veya erişilemiyor. Dosyayı yeniden seçin.' });
+  }
+  try {
+    const hazir = await Y.yedekTabloHazirla(t, butce.token, istekIptali(res));
+    if (oturumGetir(req, token) !== o) return res.status(409).json({ error: 'Analizin süresi doldu. Yedek dosyasını yeniden seçin.' });
+    if (o.tablolar[id] !== t) return res.json({ tablo: ozet(o.tablolar[id], id, req.user.id) });
+    if (oturumBayti(o) - tabloBayti(t) + tabloBayti(hazir) > butce.token) return res.status(413).json({ error: BUTCE_HATASI });
+    hazir.dosya_ozeti = V.tabloOzeti(hazir);
+    o.tablolar[id] = hazir;
+    baytButcesi(o, o.tablolar.length);
+    res.json({ tablo: ozet(hazir, id, req.user.id) });
+  } catch (err) {
+    if (!res.writableEnded && !res.destroyed) res.status(422).json({ error: `Tablo okunamadı: ${okumaHatasiMetni(err)}` });
+  }
+});
+
+// Yüklenen yedek: gövde geçici dosyaya yazılır, bölünmüş yedekte öbür parçalar beklenir.
+async function yedekAnaliz(req, res, ad, gecici) {
+  let o = req.query.token ? oturumGetir(req, req.query.token) : null;
+  if (!o) {
+    if (oturumlar.size > 50) {
+      yedekIsleri.geciciSil(gecici);
+      return res.status(503).json({ error: 'Sunucu meşgul; biraz sonra deneyin' });
+    }
+    o = yeniOturum(req);
+  }
+  o.geciciler ??= new Set();
+  o.geciciler.add(gecici);
+  // Kimse yeni istek göndermese de geçici dosya süresi dolunca silinir.
+  const sayac = setInterval(() => {
+    temizle();
+    if (oturumlar.get(o.token) !== o) clearInterval(sayac);
+  }, OMUR / 6);
+  sayac.unref();
+  const ilk = o.tablolar.length;
+  let uyarilar = [];
+  let yollar = [gecici];
+  const kim = yedekIsleri.dosyaKimligi(gecici);
+  if (kim?.tur === 'bak' && kim.parca > 1) {
+    o.parcalar ??= new Map();
+    const p = [...(o.parcalar.get(kim.takim) || []), gecici];
+    if (p.length < kim.parca) {
+      o.parcalar.set(kim.takim, p);
+      yollar = null;
+      uyarilar = [`${ad}: ${kim.parca} dosyaya bölünmüş yedeğin ${p.length}. parçası alındı. Kalan ${kim.parca - p.length} parçayı da yükleyin.`];
+    } else {
+      o.parcalar.delete(kim.takim);
+      yollar = p;
+    }
+  }
+  if (yollar) {
+    let kullanildi = false;
+    try {
+      const r = await Y.yedekOku(yollar, ad, istekIptali(res));
+      uyarilar = r.uyarilar;
+      if (oturumlar.get(o.token) === o) {
+        for (const t of r.tablolar) t.dosya_adi = ad;
+        o.tablolar.push(...r.tablolar);
+        kullanildi = r.tablolar.length > 0;
+      }
+    } catch (err) {
+      uyarilar = [`${ad}: ${okumaHatasiMetni(err)}`];
+    }
+    if (!kullanildi) {
+      for (const yol of yollar) {
+        o.geciciler.delete(yol);
+        yedekIsleri.geciciSil(yol);
+      }
+    }
+  }
+  if (res.destroyed) return undefined;
+  if (!baytButcesi(o, ilk)) return res.status(413).json({ error: BUTCE_HATASI });
+  const ozetler = o.tablolar.map((t, i) => ozet(t, i, req.user.id));
+  return res.json({ token: o.token, uyarilar, tablolar: ozetler.slice(ilk), otomatik: otomatikOner(ozetler), onceki_aktarim: null });
+}
+const YUKLEME_SINIRI = 150 * 1024 * 1024;
+async function yedekYukle(req, res, next) {
+  const ad = String(req.query.ad || '').slice(0, 200);
+  if (!yedekIsleri.yedekUzantisiMi(ad)) return next();
+  temizle();
+  try {
+    const g = await yedekIsleri.govdeyiYaz(req, YUKLEME_SINIRI);
+    if (!g) {
+      res.set('Connection', 'close');
+      return res.status(413).json({ error: "Dosya 150 MB yükleme sınırından büyük. Eczam'ın kurulu olduğu bilgisayarda yukarıdaki \"Klasör seç\" ya da \"Bilgisayarı tara\" ile seçin; orada boyut sınırı yoktur." });
+    }
+    if (!g.boy) {
+      yedekIsleri.geciciSil(g.yol);
+      return res.status(400).json({ error: 'Dosya gönderilmedi' });
+    }
+    return await yedekAnaliz(req, res, ad, g.yol);
+  } catch (err) {
+    console.error('Yedek yukleme hatasi', err?.code || err?.name);
+    if (!res.headersSent && !res.destroyed) res.status(500).json({ error: 'Dosya alınamadı. Diskte boş yer olduğunu kontrol edip yeniden deneyin.' });
+    return undefined;
+  }
+}
+
 // Aktarim sonrasi katalog duzenleme (TITCK ile tamamlama, ad temizligi)
 router.post('/duzenle', (req, res) => res.json(V.katalogDuzenle()));
 
 router.get('/alanlar', (req, res) => res.json({ alanlar: Object.fromEntries(Object.entries(V.ALANLAR).map(([k, v]) => [k, Object.keys(v)])), turler: V.TUR_ADLARI }));
 
 // Dosya yukle (ham govde, ?ad=dosya.xlsx&token=...): ayni token'a birden fazla dosya eklenebilir
-router.post('/analiz', express.raw({ type: () => true, limit: '150mb' }), (req, res) => {
+router.post('/analiz', yedekYukle, express.raw({ type: () => true, limit: '150mb' }), (req, res) => {
   temizle();
   if (!Buffer.isBuffer(req.body) || !req.body.length) return res.status(400).json({ error: 'Dosya gönderilmedi' });
   const ad = String(req.query.ad || 'dosya').slice(0, 200);
+  // Uzantısı farklı kaydedilmiş SQL Server yedeği içeriğinden tanınır.
+  if (yedekIsleri.kimlik(req.body.subarray(0, 512))) {
+    const gecici = yedekIsleri.geciciAc();
+    try {
+      fs.writeFileSync(gecici, req.body, { mode: 0o600 });
+    } catch {
+      yedekIsleri.geciciSil(gecici);
+      return res.status(500).json({ error: 'Dosya alınamadı. Diskte boş yer olduğunu kontrol edip yeniden deneyin.' });
+    }
+    return yedekAnaliz(req, res, ad, gecici);
+  }
   let o = req.query.token ? oturumGetir(req, req.query.token) : null;
   if (!o) {
     if (oturumlar.size > 50) return res.status(503).json({ error: 'Sunucu meşgul; biraz sonra deneyin' });
@@ -297,7 +433,7 @@ function istekCoz(req, is) {
   if (!o) return { hata: 'Yüklenen dosyaların süresi doldu; yeniden yükleyin' };
   const t = o.tablolar[Number(is.id)];
   if (!t) return { hata: 'Tablo bulunamadı' };
-  if (t.sql_kaynak && !Y.desteklenirMi().destek) return { hata: 'Yerel veritabanı aktarımı bu ortamda kapalı.' };
+  if (t.sql_kaynak && !t.sql_kaynak.yedek && !Y.desteklenirMi().destek) return { hata: 'Yerel veritabanı aktarımı bu ortamda kapalı.' };
   if (t.yalniz_onizleme) return { hata: 'Önce tablonun aktarım satırlarını okuyun.' };
   if (!Object.hasOwn(V.ALANLAR, is.tur)) return { hata: 'Geçersiz veri türü' };
   const eslestirme = {};

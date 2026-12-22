@@ -1,5 +1,6 @@
 const { Worker, isMainThread, parentPort, workerData } = require('node:worker_threads');
 const { DatabaseSync } = require('node:sqlite');
+const { iptalsizSatis } = require('./satisIptali');
 const { satirMaliyeti, belgeIskontosuUygulayici, kurus, para, adetOlcekle, birim, bolYuvarla } = require('./faturaMaliyet');
 const { xlsxYaz } = require('./xlsxYaz');
 const { csvTamponu } = require('./export');
@@ -335,7 +336,7 @@ function musteriSegmentleriHesapla(baglanti, idler) {
               COUNT(sa.id) AS alim_toplam,
               ROUND(COALESCE(SUM(CASE WHEN sa.tarih >= datetime('now', '-365 days') THEN sa.toplam_tutar END), 0), 2) AS harcama_365,
               CAST(julianday('now') - julianday(MAX(sa.tarih)) AS INTEGER) AS gun_once
-       FROM musteriler m LEFT JOIN satislar sa ON sa.musteri_id = m.id
+       FROM musteriler m LEFT JOIN satislar sa ON sa.musteri_id = m.id AND ${iptalsizSatis('sa')}
        ${idler ? 'WHERE m.id IN (SELECT value FROM json_each(?))' : ''}
        GROUP BY m.id ORDER BY harcama_365 DESC, m.ad_soyad`
     )
@@ -494,7 +495,9 @@ const HAFIF_ISLER = new Map([
   ['depoKarsilastirma', (baglanti, { subeId, query }) => depoKarsilastirmaHesapla(baglanti, subeId, query)],
   ['depoKarsilastirmaExcel', depoKarsilastirmaExcelUret],
   ['musteriCsv', (baglanti) => musteriCsvUret(baglanti)],
-  ['utsCsv', utsCsvUret]
+  ['utsCsv', utsCsvUret],
+  ['sqlYedekListe', (_baglanti, veri) => require('./sqlYedekIsleri').listele(veri)],
+  ['sqlYedekTablo', (_baglanti, veri) => require('./sqlYedekIsleri').tabloOku(veri)]
 ]);
 
 // İşçi sonucu ana iş parçacığına gönderir. Tampon kopyalanmadan aktarılır; bayt sınırını aşan sonuç gönderilmez.
@@ -572,6 +575,8 @@ if (!isMainThread && workerData?.hafif) {
     ['depoKarsilastirmaExcel', () => HAFIF_ISLER.get('depoKarsilastirmaExcel')],
     ['musteriCsv', () => HAFIF_ISLER.get('musteriCsv')],
     ['utsCsv', () => HAFIF_ISLER.get('utsCsv')],
+    ['sqlYedekListe', () => HAFIF_ISLER.get('sqlYedekListe')],
+    ['sqlYedekTablo', () => HAFIF_ISLER.get('sqlYedekTablo')],
     ['ilacCsv', () => require('./routes/ilaclar').agirIsler.csv],
     ['ilacTamListe', () => require('./routes/ilaclar').agirIsler.tamListe],
     ['yedekExport', () => require('./yedek').yedekDisaAktar],

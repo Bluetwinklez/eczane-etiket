@@ -177,7 +177,7 @@
   async function satisGecmisiGoster(m) {
     const satislar = await Api.get(`/api/musteriler/${m.id}/satislar`);
     const satirlar = satislar.length
-      ? satislar.map((s) => `<tr><td>${UI.tarih(s.tarih)}</td><td>${s.odeme_tipi}</td><td class="num">${UI.tl(s.toplam_tutar)}</td></tr>`).join('')
+      ? satislar.map((s) => `<tr><td>${UI.tarih(s.tarih)}</td><td>${s.odeme_tipi}${s.iptal_tarihi ? ` <span class="badge danger">${WebDil.t('İptal')}</span>` : ''}</td><td class="num">${UI.tl(s.toplam_tutar)}</td></tr>`).join('')
       : '<tr><td colspan="3" class="empty-state">Satış kaydı yok</td></tr>';
 
     const modal = UI.openModal(`

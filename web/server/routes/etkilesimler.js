@@ -1,4 +1,5 @@
 const express = require('express');
+const { iptalsizSatis } = require('../satisIptali');
 const { db } = require('../db');
 const { requireRole } = require('../auth');
 const { etkilesimleriBul, alerjiKontrol, hastaUyarilari, ciftAnahtari, normallestir } = require('../etkilesim');
@@ -32,7 +33,7 @@ router.post('/kontrol', (req, res) => {
          FROM satis_kalemleri sk
          JOIN satislar sa ON sa.id = sk.satis_id
          JOIN ilaclar i ON i.id = sk.ilac_id
-         WHERE sa.musteri_id = ? AND sa.tarih >= datetime('now', '-90 days')`
+         WHERE sa.musteri_id = ? AND ${iptalsizSatis('sa')} AND sa.tarih >= datetime('now', '-90 days')`
       )
       .all(musteriId)
       .filter((u) => !ids.includes(u.id))

@@ -20,7 +20,7 @@ const db = new Proxy(baseDb, { get(target, key) {
 
 // Sema surumu: tablo, sutun, dizin, gorunum, tetikleyici veya baslangic verisi degistiginde artirilir.
 // Mevcut veritabani ayni surumdeyse her acilista yuzlerce DDL ve tablo taramasi tekrarlanmaz.
-const SEMA_SURUMU = 24;
+const SEMA_SURUMU = 25;
 // WAL dosyası denetim noktasından sonra en çok 16 MiB'a kısaltılır (yalnız dosya veritabanında).
 if (dbPath !== ':memory:') baseDb.exec('PRAGMA journal_size_limit = 16777216');
 
@@ -1165,6 +1165,33 @@ sutunEkleGerekirse('mal_kabul_kalemleri', 'parti_id', 'INTEGER REFERENCES ilac_p
 // Kabulün kataloğa yazdığı alış fiyatı ve önceki değeri (SEMA_SURUMU 24; NULL = fiyata dokunulmadı ya da eski kayıt)
 sutunEkleGerekirse('mal_kabul_kalemleri', 'onceki_alis_fiyati', 'REAL');
 sutunEkleGerekirse('mal_kabul_kalemleri', 'yazilan_alis_fiyati', 'REAL');
+// Faturasız girilen malın sonradan faturaya bağlanması: bağlamadan önceki durum JSON olarak durur, geri almada aynen yazılır (SEMA_SURUMU 25)
+sutunEkleGerekirse('mal_kabulleri', 'baglama_verisi', 'TEXT CHECK (baglama_verisi IS NULL OR json_valid(baglama_verisi))');
+// Koli/paket satırı stoğa alınırken kullanılan kutu adedi (NULL = çevrilmedi). Hatırlanan çarpan depo + ürün + birim başınadır.
+sutunEkleGerekirse('fatura_kalemleri', 'birim_carpani', 'INTEGER CHECK (birim_carpani IS NULL OR birim_carpani >= 1)');
+db.exec(`
+  CREATE TABLE IF NOT EXISTS urun_koli_carpanlari (
+    sube_id INTEGER NOT NULL REFERENCES subeler(id),
+    tedarikci_anahtar TEXT NOT NULL,
+    ilac_id INTEGER NOT NULL REFERENCES ilaclar(id) ON DELETE CASCADE,
+    birim TEXT NOT NULL CHECK (birim IN ('koli', 'paket')),
+    kutu_adedi INTEGER NOT NULL CHECK (kutu_adedi BETWEEN 1 AND 10000),
+    kullanici_id INTEGER REFERENCES kullanicilar(id) ON DELETE SET NULL,
+    guncelleme TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (sube_id, tedarikci_anahtar, ilac_id, birim)
+  );
+  CREATE INDEX IF NOT EXISTS idx_urun_koli_carpanlari_ilac ON urun_koli_carpanlari (ilac_id);
+  -- Tek kutuyu "paket" diye yazan depo: bütün ürünlerinde 1 paket = 1 kutu. Koli ya da başka bir adet depo geneline yazılamaz.
+  CREATE TABLE IF NOT EXISTS depo_paket_varsayilanlari (
+    sube_id INTEGER NOT NULL REFERENCES subeler(id),
+    tedarikci_anahtar TEXT NOT NULL,
+    birim TEXT NOT NULL DEFAULT 'paket' CHECK (birim = 'paket'),
+    kutu_adedi INTEGER NOT NULL DEFAULT 1 CHECK (kutu_adedi = 1),
+    kullanici_id INTEGER REFERENCES kullanicilar(id) ON DELETE SET NULL,
+    guncelleme TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (sube_id, tedarikci_anahtar, birim)
+  );
+`);
 db.exec('CREATE INDEX IF NOT EXISTS idx_mal_kabul_fatura ON mal_kabulleri(fatura_id)');
 db.exec('CREATE INDEX IF NOT EXISTS idx_mal_kabul_kalem_fatura ON mal_kabul_kalemleri(fatura_kalem_id) WHERE fatura_kalem_id IS NOT NULL');
 sutunEkleGerekirse('sayimlar', 'tur', "TEXT NOT NULL DEFAULT 'adet' CHECK (tur IN ('adet', 'karekod'))");
@@ -1742,6 +1769,12 @@ db.exec(`
 sutunEkleGerekirse('satislar', 'hediye_ceki_id', 'INTEGER REFERENCES hediye_cekleri(id) ON DELETE SET NULL');
 sutunEkleGerekirse('satislar', 'hediye_ceki_tutari', 'REAL NOT NULL DEFAULT 0');
 sutunEkleGerekirse('iadeler', 'hediye_ceki_tutari', 'REAL NOT NULL DEFAULT 0');
+// Satis iptali (SEMA_SURUMU 25): satis satiri kalir; tersine cevirme satis_iptali = 1 olan tam iadeyle yazilir
+// (routes/iadeler.js). Raporlar iptal edilen satisi ve onun iade satirini birlikte disarida birakir.
+sutunEkleGerekirse('satislar', 'iptal_tarihi', 'TEXT');
+sutunEkleGerekirse('satislar', 'iptal_eden_id', 'INTEGER REFERENCES kullanicilar(id) ON DELETE SET NULL');
+sutunEkleGerekirse('satislar', 'iptal_nedeni', 'TEXT');
+sutunEkleGerekirse('iadeler', 'satis_iptali', 'INTEGER NOT NULL DEFAULT 0');
 // Anlasmali ozel/tamamlayici sigorta: satisin bir kismini kurum oder (alacak), kalani hasta nakit/kartla oder.
 // Kurum payi ciroya dahildir, kasaya girmez; kurumdan tahsil edilince alacak kapanir.
 db.exec(`

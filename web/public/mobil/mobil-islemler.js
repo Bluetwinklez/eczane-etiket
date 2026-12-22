@@ -31,7 +31,7 @@ window.EczamEklenti = (M) => {
   M.ekranTemizle.push(() => { faturaBekleme?.durdur(); faturaBekleme = null; });
 
   // Urun arama kutusu + sonuc listesi (satis ve mal kabul ortak)
-  function urunAraKutusu(kapsayici, secildi, { kamera = true } = {}) {
+  function urunAraKutusu(kapsayici, secildi, { kamera = true, rozet = 'Ekle' } = {}) {
     kapsayici.innerHTML = `<div style="display:flex;gap:10px;margin-bottom:10px">
         <input class="alan" id="ua-ara" inputmode="search" placeholder="Ürün adı veya barkod" aria-label="Ürün ara" autocomplete="off" />
         ${kamera ? `<button class="yuvarlak" type="button" id="ua-kamera" style="background:var(--mavi);width:56px;height:56px;flex:none" aria-label="Kamerayı aç/kapat">${svg('tara')}</button>` : ''}
@@ -72,7 +72,7 @@ window.EczamEklenti = (M) => {
         sonuc.innerHTML = liste.length
           ? liste
               .slice(0, 6)
-              .map((i) => `<button class="satir" data-id="${i.id}" type="button"><div class="ad">${esc(i.ad)}<small>${tl(i.satis_fiyati)} · stok ${i.stok}</small></div><span class="rozet">Ekle</span></button>`)
+              .map((i) => `<button class="satir" data-id="${i.id}" type="button"><div class="ad">${esc(i.ad)}<small>${tl(i.satis_fiyati)} · stok ${i.stok}</small></div><span class="rozet">${esc(rozet)}</span></button>`)
               .join('')
           : bos('Ürün bulunamadı');
         sonuc.querySelectorAll('[data-id]').forEach((b) =>
@@ -887,11 +887,16 @@ window.EczamEklenti = (M) => {
         kabul.gonderiliyor = true;
         ciz();
         try {
-          const r = await post('/api/mal-kabul', {
+          const gonder = (sktOnay) => post('/api/mal-kabul', {
+            skt_gecmis_onay: sktOnay || undefined,
             siparis_id: kabul.siparis ? kabul.siparis.id : undefined,
             fatura_no: kabul.fatura || undefined,
             alis_fiyati_guncelle: false,
             kalemler: kalemler.map((k) => ({ ilac_id: k.ilac.id, adet: k.adet, mf: 0, alis_fiyati: Number(k.ilac.alis_fiyati) || 0, parti_no: k.parti || undefined, skt: k.skt || undefined }))
+          });
+          const r = await gonder(false).catch((e) => {
+            if (e?.kod !== 'skt_gecmis' || !window.confirm(`${e.message} Yine de stoğa girilsin mi?`)) throw e;
+            return gonder(true);
           });
           kabulTaslaklari.delete(anahtar);
           kabul.tamamlandi = true;
@@ -1112,7 +1117,7 @@ window.EczamEklenti = (M) => {
        <div class="kart bg-krem" style="padding:8px 16px">${
          liste.length
            ? liste
-               .map((x) => `<button class="satir" data-id="${x.id}"><div class="ad">Satış #${x.id}<small>${esc(String(x.tarih).slice(0, 16).replace('T', ' '))} · ${esc(x.musteri_adi || 'Perakende')} · ${esc(ODEME_ADI[x.odeme_tipi] || x.odeme_tipi)}</small></div><span class="rozet">${tl(x.toplam_tutar)}</span></button>`)
+               .map((x) => `<button class="satir" data-id="${x.id}"><div class="ad">Satış #${x.id}<small>${esc(String(x.tarih).slice(0, 16).replace('T', ' '))} · ${esc(x.musteri_adi || 'Perakende')} · ${esc(ODEME_ADI[x.odeme_tipi] || x.odeme_tipi)}${x.iptal_tarihi ? ' · İptal' : ''}</small></div><span class="rozet">${tl(x.toplam_tutar)}</span></button>`)
                .join('')
            : bos('Son 7 günde satış yok')
        }</div>`,
@@ -1582,6 +1587,7 @@ window.EczamEklenti = (M) => {
 
   async function faturaKalemleriniAc(fatura, dugme, kapsayici, onaySonrasi) {
     if (document.querySelector('dialog.ft-kalem-pencere[open]')) return;
+    const FE = window.FaturaEslestirme;
     const depo = faturaDeposuAc();
     const adres = `/api/faturalar/${fatura.id}`;
     const pencere = document.createElement('dialog');
@@ -1593,6 +1599,8 @@ window.EczamEklenti = (M) => {
       </div>
       <label class="ft-kalem-filtre" hidden><input type="checkbox" /> Yalnız kontrol gerekenler</label>
       <p class="ft-kalem-bilgi" role="status">Kalemler yükleniyor…</p>
+      <p class="ft-esle-durum" role="status"></p>
+      <div class="ft-baslik-alan" hidden></div>
       <div class="ft-kalem-esitleme" hidden></div>
       <div class="ft-kalem-onay-alan" hidden></div>
       <div class="ft-odeme-alan" hidden></div>
@@ -1603,6 +1611,8 @@ window.EczamEklenti = (M) => {
     const kapat = pencere.querySelector('.ft-kalem-pencere-ust button');
     const filtre = pencere.querySelector('input');
     const bilgi = pencere.querySelector('.ft-kalem-bilgi');
+    const eslesmeDurumu = pencere.querySelector('.ft-esle-durum');
+    const baslikAlan = pencere.querySelector('.ft-baslik-alan');
     const esitleme = pencere.querySelector('.ft-kalem-esitleme');
     const onayAlan = pencere.querySelector('.ft-kalem-onay-alan');
     const odemeAlan = pencere.querySelector('.ft-odeme-alan');
@@ -1623,7 +1633,7 @@ window.EczamEklenti = (M) => {
       const duzenlemeEngelli = islem !== 'bosta' || Boolean(bekleyen);
       kapat.disabled = mesgul;
       filtre.disabled = islem === 'duzenle' || islem === 'kaydediyor';
-      for (const b of liste.querySelectorAll('[data-duzenle], [data-sil]')) {
+      for (const b of pencere.querySelectorAll('[data-duzenle], [data-sil], [data-esle], [data-esle-kaldir], [data-baslik-ac]')) {
         b.disabled = duzenlemeEngelli;
       }
       for (const b of liste.querySelectorAll('[data-kalem-belge]')) b.disabled = mesgul;
@@ -1688,6 +1698,9 @@ window.EczamEklenti = (M) => {
       islemAlan.replaceChildren();
       ekleAlan.hidden = true;
       ekleAlan.replaceChildren();
+      baslikAlan.hidden = true;
+      baslikAlan.replaceChildren();
+      eslesmeDurumu.textContent = '';
       liste.replaceChildren();
       tekrar.hidden = true;
       tekrar.disabled = true;
@@ -1699,14 +1712,14 @@ window.EczamEklenti = (M) => {
         sonVeri = veri;
         const birim = /^[A-Z]{3}$/.test(veri.para_birimi) ? veri.para_birimi : 'TRY';
         const bicim = new Intl.NumberFormat('tr-TR', { style: 'currency', currency: birim });
-        duzenlenebilir = !veri.mal_kabul_id && !(veri.tedarikci_hareket_id && !veri.ters_islem_hareket_id) && !veri.iptal_tarihi && veri.durum !== 'okunuyor';
+        duzenlenebilir = FE.duzenlenebilirMi(veri);
         const secenek = { esc, ondalik, para: bicim.format, tarih: tarihKisa, duzenlenebilir };
         liste.innerHTML = veri.kalemler.map((kalem) => {
           const kaynaklar = veri.alan_kaynaklari?.kalemler?.[kalem.sira] || {};
           const sayfalar = [kaynaklar.urun_adi?.sayfa, ...Object.values(kaynaklar).map((kaynak) => kaynak.sayfa)];
           const kaynakSayfasi = sayfalar.find((s) => Number.isInteger(s) && s > 0 && s <= veri.sayfa_sayisi);
           const belgeSayfasi = veri.sayfa_sayisi > 0 ? (kaynakSayfasi || 1) : null;
-          return window.FaturaKalemKart.kart(kalem, { ...secenek, belgeSayfasi });
+          return window.FaturaKalemKart.kart(kalem, { ...secenek, belgeSayfasi, eslesme: FE.kartHtml(kalem, esc, duzenlenebilir) });
         }).join('');
         filtre.checked = filtreAcik;
         filtre.parentElement.hidden = !veri.kalemler.length;
@@ -1716,6 +1729,8 @@ window.EczamEklenti = (M) => {
         if (veri.iptal_tarihi) odemeAlan.hidden = true; else odemeAlaniniCiz(veri);
         islemAlaniniCiz(veri);
         ekleAlaniniCiz(duzenlenebilir);
+        baslikAlan.innerHTML = (duzenlenebilir ? '<button type="button" class="hap" data-baslik-ac>Fatura bilgilerini değiştir</button>' : '') + FE.uyarilarHtml(veri, esc);
+        baslikAlan.hidden = !baslikAlan.innerHTML;
         durumuUygula();
         if (!pencere.contains(document.activeElement) && !kapat.disabled) kapat.focus();
       } catch (hata) {
@@ -1728,6 +1743,62 @@ window.EczamEklenti = (M) => {
         yukleniyor = false;
       }
     };
+
+    // Eşleştirme ve başlık kaydı web ekranıyla aynı uçlara gider; çakışmada güncel fatura yeniden yüklenir.
+    const kaydetVeYenile = async (kayitAdresi, govde, mesaj) => {
+      const onayliydi = sonVeri?.durum === 'onaylandi';
+      durumAyarla('islem-yapiyor');
+      try {
+        await put(kayitAdresi, { ...govde, revizyon: sonVeri?.revizyon });
+      } catch (err) {
+        if (err?.kod === 'revizyon_cakismasi') {
+          await yukle();
+          if (acikMi()) eslesmeDurumu.textContent = hataMesaji(err);
+        }
+        durumAyarla('bosta');
+        throw err;
+      }
+      await yukle();
+      durumAyarla('bosta');
+      if (typeof onaySonrasi === 'function') onaySonrasi();
+      if (acikMi()) eslesmeDurumu.textContent = mesaj() + (onayliydi && sonVeri?.durum !== 'onaylandi' ? ' Fatura değiştiği için yeniden onay bekliyor.' : '');
+    };
+    const eslesmeyiYaz = (sira, ilacId) => kaydetVeYenile(`${adres}/kalem/${sira}/ilac`, { ilac_id: ilacId }, () => {
+      if (ilacId === null) return 'Eşleşme kaldırıldı; bu tedarikçi için unutuldu.';
+      const kalan = FE.eslesmeyenler(sonVeri.kalemler).length;
+      return kalan ? `Ürün bağlandı. ${kalan} satır daha eşleşmeyi bekliyor.` : 'Bütün satırlar bir ürüne bağlı.';
+    });
+    pencere.addEventListener('click', async (e) => {
+      const b = e.target.closest('[data-esle], [data-esle-kaldir], [data-baslik-ac]');
+      if (!b || !sonVeri || islem !== 'bosta' || bekleyen) return;
+      // Kayıttan sonra liste yeniden çizilir; odak küçük pencere kapandıktan sonra verilir.
+      const odakla = (bul) => setTimeout(() => { if (acikMi()) (bul() || kapat).focus(); }, 0);
+      if (b.hasAttribute('data-baslik-ac')) {
+        FE.baslikAc({ pencere, acici: b, veri: sonVeri, esc, get, hataMesaji, kaydet: async (govde) => {
+          await kaydetVeYenile(adres, govde, () => 'Fatura bilgileri kaydedildi.');
+          odakla(() => baslikAlan.querySelector('[data-baslik-ac]'));
+        } });
+        return;
+      }
+      const sira = Number(b.dataset.esle ?? b.dataset.esleKaldir);
+      const kalem = sonVeri.kalemler.find((k) => k.sira === sira);
+      if (!kalem) return;
+      if (b.dataset.esle) {
+        FE.eslestirmeAc({ pencere, acici: b, fatura: sonVeri, kalem, esc, para: tl, get, post, kamerayiKapat, hataMesaji,
+          urunAra: (kap, secildi) => urunAraKutusu(kap, secildi, { rozet: 'Seç' }),
+          kaydet: async (ilacId) => {
+            await eslesmeyiYaz(sira, ilacId);
+            odakla(() => liste.querySelector('.ft-esle-ac') || onayAlan.querySelector('.ft-kalem-stoga-al, .ft-kalem-onayla'));
+          } });
+        return;
+      }
+      try {
+        await eslesmeyiYaz(sira, null);
+        odakla(() => liste.querySelector(`[data-esle="${sira}"]`));
+      } catch (err) {
+        if (acikMi()) eslesmeDurumu.textContent = hataMesaji(err);
+      }
+    });
 
     const onaylaGonder = async (kontrolOnay, hataDurumu) => {
       durumAyarla('onayliyor');
@@ -1783,6 +1854,7 @@ window.EczamEklenti = (M) => {
     // Stoğa alma isteği ağ zaman aşımıyla düşerse aynı anahtarla yeniden denenir; sunucu aynı sonucu döndürür
     let teslimIstekAnahtari = null;
     let faturasizKabulOnayi = false;
+    let sktGecmisOnayi = false;
 
     // Cariye işle / iptal et / stok girişini geri al: onay penceresi ve sonuç mesajıyla
     const islemAlaniniCiz = (veri) => {
@@ -1877,9 +1949,11 @@ window.EczamEklenti = (M) => {
               const satirlar = Array.isArray(oniz.satirlar) ? oniz.satirlar : [];
               const eslesmeyenler = satirlar.filter((s) => !s.ilac_id);
               if (!satirlar.length || eslesmeyenler.length) {
-                const adlar = eslesmeyenler.slice(0, 3).map((s) => s.ad || 'Adsız satır').join(', ') + (eslesmeyenler.length > 3 ? ` ve ${eslesmeyenler.length - 3} satır daha` : '');
-                toast(eslesmeyenler.length ? `Ürün bilgisayarda eşleştirilmeli: ${eslesmeyenler.length} satır katalogla eşleşmedi (${adlar}). Önce bilgisayarda bu satırlara ürün bağlayın, sonra stoğa alın.` : 'Stoğa alınacak satır yok');
+                // Bildirim balonu açık pencerenin arkasında kalır; mesaj pencerenin içinde durur
+                eslesmeDurumu.textContent = eslesmeyenler.length ? FE.stokEngeliMetni(eslesmeyenler) : 'Stoğa alınacak satır yok';
                 durumAyarla('bosta');
+                if (eslesmeyenler.length) liste.querySelector('.ft-esle-ac')?.focus({ preventScroll: true });
+                eslesmeDurumu.scrollIntoView({ block: 'nearest' });
                 return;
               }
               const gecersizAdet = satirlar.find((s) => !((Number(s.adet) || 0) + (Number(s.mf) || 0) > 0));
@@ -1899,6 +1973,7 @@ window.EczamEklenti = (M) => {
                 fatura_id: fatura.id,
                 teslim_istek_anahtari: teslimIstekAnahtari,
                 faturasiz_kabul_onay: faturasizKabulOnayi,
+                skt_gecmis_onay: sktGecmisOnayi || undefined,
                 tedarikci_id: depo?.id || null,
                 fatura_no: oniz.fatura?.no || veri.fatura_no || null,
                 fatura_tarihi: oniz.fatura?.tarih || veri.tarih || null,
@@ -1926,6 +2001,11 @@ window.EczamEklenti = (M) => {
               if (err?.kod === 'faturasiz_kabul_var' && !faturasizKabulOnayi) {
                 faturasizKabulOnayi = window.confirm(`${err.message} Yine de stoğa alınsın mı?`);
                 if (faturasizKabulOnayi) stogaBtn.click();
+                return;
+              }
+              if (err?.kod === 'skt_gecmis' && !sktGecmisOnayi) {
+                sktGecmisOnayi = window.confirm(`${err.message} Yine de stoğa alınsın mı?`);
+                if (sktGecmisOnayi) stogaBtn.click();
                 return;
               }
               toast(hataMesaji(err));

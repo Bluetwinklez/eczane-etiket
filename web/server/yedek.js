@@ -117,6 +117,8 @@ const TABLO_SIRASI = [
   'fatura_dis_aktarim_onaylari',
   'fatura_okuma_kayitlari',
   'fatura_urun_hafizasi',
+  'urun_koli_carpanlari',
+  'depo_paket_varsayilanlari',
   'fatura_eslesme_gecmisi',
   'fatura_tedarikci_sablonlari',
   'fatura_ogrenme_depolari',
@@ -148,7 +150,7 @@ const YEDEKLENEN_AYARLAR = ['isletme_ayarlari', 'sadakat_ayarlari', 'kvkk_saklam
 
 function yedekAyarAnahtarlari() {
   return YEDEKLENEN_AYARLAR.concat(db.prepare('SELECT id FROM subeler').all()
-    .flatMap(({ id }) => [`kamu:medula:${id}`, `kamu:its:${id}`]));
+    .flatMap(({ id }) => [`kamu:medula:${id}`, `kamu:its:${id}`, `mal_kabul_skt_ay:${id}`]));
 }
 
 function tasinabilirAyar(anahtar, deger, geriAliniyor = false) {

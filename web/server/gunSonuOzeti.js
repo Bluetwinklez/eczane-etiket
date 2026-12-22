@@ -1,5 +1,6 @@
 // Gun sonu ozeti: gunun cirosu, kar, kasa kirilimi, en cok satanlar ve dikkat gerektiren isler.
 // Ayarlanan saatte e-postayla gonderilir (SMTP ayarli degilse "simule" olarak kaydedilir).
+const { iptalsizSatis } = require('./satisIptali');
 const { db, ayarOku, ayarYaz } = require('./db');
 const { yerelSimdi, yerelGunUtcBaslangic, yerelGunUtcAraligi, sqlSaatFarki } = require('./zaman');
 const { smtpYapilandirilmisMi } = require('./bildirim');
@@ -36,12 +37,12 @@ function ozetOlustur(subeId, tarih) {
   const dunParametreleri = dizinli ? [dunBas, gunBas] : [sqlSaatFarki(), tarih];
   const gunParametreleri = dizinli ? [gunBas, gunBit] : [sqlSaatFarki(), tarih];
   const dun = db
-    .prepare(`SELECT COALESCE(SUM(toplam_tutar), 0) AS ciro FROM satislar WHERE sube_id = ? AND ${dunKosulu}`)
+    .prepare(`SELECT COALESCE(SUM(toplam_tutar), 0) AS ciro FROM satislar WHERE sube_id = ? AND ${iptalsizSatis()} AND ${dunKosulu}`)
     .get(subeId, ...dunParametreleri).ciro;
   const enCok = db
     .prepare(
       `SELECT sk.ilac_adi AS ad, SUM(sk.adet) AS adet, SUM(sk.ara_toplam) AS tutar FROM satis_kalemleri sk JOIN satislar sa ON sa.id = sk.satis_id
-       WHERE sa.sube_id = ? AND ${gunKosulu} GROUP BY sk.ilac_id ORDER BY adet DESC, tutar DESC LIMIT 5`
+       WHERE sa.sube_id = ? AND ${iptalsizSatis('sa')} AND ${gunKosulu} GROUP BY sk.ilac_id ORDER BY adet DESC, tutar DESC LIMIT 5`
     )
     .all(subeId, ...gunParametreleri);
   const { ogeler: dikkat } = bildirimOgeleri({ sube_id: subeId, rol: 'admin' }, { yalnizUyarilar: true });

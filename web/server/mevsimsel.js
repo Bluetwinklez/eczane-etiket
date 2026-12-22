@@ -1,5 +1,6 @@
 // Mevsimsel stok tahmini: onumuzdeki N gunun talebi, son N gun satisi x gecen yilin ayni donemdeki artis carpani.
 // Gecen yil verisi yoksa Turkiye icin sezon takvimi (ATC / kategori / ad anahtar kelimeleri) yol gosterir.
+const { iptalsizSatis } = require('./satisIptali');
 const { db } = require('./db');
 const { sqlSaatFarki, yerelSimdi } = require('./zaman');
 const { sadelestir } = require('./ilacBilgi');
@@ -43,7 +44,7 @@ function mevsimselTahmin(subeId, { gun = 30, bugun = yerelSimdi() } = {}) {
   };
   const satislar = new Map(db.prepare(
     `WITH yerel_satislar AS MATERIALIZED (
-       SELECT id, date(tarih, ?2) AS gun FROM satislar WHERE sube_id = ?1
+       SELECT id, date(tarih, ?2) AS gun FROM satislar WHERE sube_id = ?1 AND ${iptalsizSatis()}
      )
      SELECT sk.ilac_id,
             SUM(sk.adet) FILTER (WHERE sa.gun >= ?3 AND sa.gun < ?4) AS son,

@@ -41,7 +41,7 @@ router.put('/ayar', requireRole('admin'), (req, res) => {
 });
 
 router.param('satisId', (req, res, next, id) => {
-  const satis = db.prepare('SELECT id, sube_id, toplam_tutar, odeme_tipi, sgk_recete, okc_fis_no, COALESCE(hediye_ceki_tutari, 0) AS hediye_ceki_tutari, COALESCE(sigorta_tutari, 0) AS sigorta_tutari FROM satislar WHERE id = ?').get(id);
+  const satis = db.prepare('SELECT id, sube_id, toplam_tutar, odeme_tipi, sgk_recete, okc_fis_no, iptal_tarihi, COALESCE(hediye_ceki_tutari, 0) AS hediye_ceki_tutari, COALESCE(sigorta_tutari, 0) AS sigorta_tutari FROM satislar WHERE id = ?').get(id);
   if (!subeErisimi(req, satis)) return res.status(404).json({ error: 'Satış bulunamadı' });
   req.okcSatis = satis;
   next();
@@ -98,6 +98,7 @@ router.post('/satis/:satisId/gonder', async (req, res) => {
   const s = req.okcSatis;
   const eski = islemOku(s.id);
   if (eski) return res.json(eski);
+  if (s.iptal_tarihi) return res.status(409).json({ error: 'İptal edilmiş satış yazarkasaya gönderilemez' });
   const a = ayar(s.sube_id);
   if (a.mod === 'kapali') return res.status(409).json({ error: 'ÖKC bağlantısı kapalı' });
   if (s.sgk_recete || !['nakit', 'kredi_karti', 'karma'].includes(s.odeme_tipi) || para(s.toplam_tutar) <= 0) {

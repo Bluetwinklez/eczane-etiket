@@ -257,7 +257,8 @@ const teslimatBulucu = {
   bul({ subeId }) {
     const { adetOlcekle } = require('./faturaMaliyet');
     const acik = acikFaturaIdleri(subeId, this.turler);
-    const satirlar = db.prepare(`SELECT f.id AS fatura_id, f.fatura_no, f.tedarikci_ad, k.id AS kalem_id, k.miktar, k.mf,
+    const satirlar = db.prepare(`SELECT f.id AS fatura_id, f.fatura_no, f.tedarikci_ad, k.id AS kalem_id,
+        k.miktar * COALESCE(k.birim_carpani, 1) AS miktar, k.mf * COALESCE(k.birim_carpani, 1) AS mf,
         (SELECT COALESCE(SUM(m.adet + COALESCE(m.mf, 0)), 0) FROM mal_kabul_kalemleri m JOIN mal_kabulleri mk ON mk.id = m.mal_kabul_id WHERE m.fatura_kalem_id = k.id AND mk.geri_alma_tarihi IS NULL) AS gelen,
         (f.guncelleme >= ${sqlGunOnce(BELGE_PENCERESI_GUN)}) AS yeni
       FROM faturalar f JOIN fatura_kalemleri k ON k.fatura_id = f.id

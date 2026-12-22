@@ -1,0 +1,231 @@
+/* global module */
+// Telefonda fatura satırını katalogdaki ürüne bağlama ve fatura başlığını düzeltme.
+// Kayıt web ekranıyla aynı uçlardan yapılır; öğrenme, revizyon ve kilit kuralları sunucudadır.
+(function (global) {
+  'use strict';
+
+  const BASLIK_ALANLARI = [
+    ['tedarikci_ad', 'Tedarikçi adı', 'type="text" maxlength="200" list="ft-baslik-tedarikciler" autocomplete="off"', true],
+    ['tedarikci_vkn', 'VKN / TCKN', 'type="text" inputmode="numeric" maxlength="11" autocomplete="off"', true],
+    ['fatura_no', 'Fatura no', 'type="text" maxlength="40" autocomplete="off"', true],
+    ['tarih', 'Tarih', 'type="date"'],
+    ['vade_tarihi', 'Vade tarihi', 'type="date"'],
+    ['kdv_haric', 'KDV hariç toplam', 'type="number" step="any" inputmode="decimal"'],
+    ['kdv', 'KDV toplamı', 'type="number" step="any" inputmode="decimal"'],
+    ['toplam', 'Ödenecek toplam', 'type="number" step="any" inputmode="decimal"'],
+    ['para_birimi', 'Para birimi', 'type="text" maxlength="3" autocapitalize="characters" autocomplete="off"'],
+    ['notlar', 'Not', 'type="text" maxlength="300"', true]
+  ];
+  const metin = (v) => (v === null || v === undefined ? '' : String(v));
+
+  // Web ekranındaki kilitle aynı: stoğa (kısmen de olsa) alınan, cariye işlenen ya da iptal edilen fatura salt okunurdur.
+  function duzenlenebilirMi(veri) {
+    return Boolean(veri) && !veri.mal_kabul_id && !veri.bagli_mal_kabul_id
+      && !(veri.tedarikci_hareket_id && !veri.ters_islem_hareket_id) && !veri.iptal_tarihi && veri.durum !== 'okunuyor';
+  }
+
+  const eslesmeyenler = (kalemler) => (kalemler || []).filter((k) => !k.ilac_id);
+
+  function stokEngeliMetni(satirlar) {
+    const adlar = satirlar.slice(0, 3).map((s) => s.ad || 'Adsız satır').join(', ') + (satirlar.length > 3 ? ` ve ${satirlar.length - 3} satır daha` : '');
+    return `${satirlar.length} satır katalogla eşleşmedi (${adlar}). Bu satırlarda “Ürünle eşleştir” düğmesine basıp ürünü seçin, sonra stoğa alın.`;
+  }
+
+  // Yalnız değişen alanlar gönderilir; telefonda görünmeyen alanlar sunucuda olduğu gibi kalır.
+  function baslikDegisiklikleri(veri, degerler) {
+    const govde = {};
+    for (const [alan] of BASLIK_ALANLARI) {
+      if (degerler[alan] === undefined) continue;
+      const yeni = metin(degerler[alan]).trim();
+      if (yeni !== metin(veri[alan]).trim()) govde[alan] = yeni;
+    }
+    // Vade günü iki tarihten türetilir: tarihlerden biri değişince eskisi kalmasın, sunucu yeniden hesaplasın.
+    const vade = govde.vade_tarihi ?? metin(veri.vade_tarihi);
+    if (govde.vade_tarihi !== undefined || (govde.tarih !== undefined && vade)) govde.vade_gunu = null;
+    return govde;
+  }
+
+  function satirOnerileri(kontrol, sira) {
+    const katalog = (kontrol?.maddeler || []).find((m) => m.kod === 'katalog');
+    return (katalog?.satirlar || []).find((s) => s.sira === sira) || null;
+  }
+
+  function kartHtml(kalem, esc, duzenlenebilir) {
+    if (!kalem.ilac_id) {
+      return `<p class="ft-kalem-uyari">Katalogdaki bir ürüne bağlı değil</p>
+        ${duzenlenebilir ? `<div class="ft-kalem-islem"><button type="button" class="hap siyah ft-esle-ac" data-esle="${esc(kalem.sira)}">Ürünle eşleştir</button></div>` : ''}`;
+    }
+    const barkodla = kalem.ilac_kaynak === 'barkod';
+    return `<p class="ft-esle-not"><span>Bağlı ürün:</span> <strong>${esc(kalem.katalog_ad || '')}</strong></p>
+      ${duzenlenebilir && barkodla ? '<p class="ft-esle-not">Barkodla bağlandı. Yanlışsa satırın barkodunu düzeltin.</p>' : ''}
+      ${duzenlenebilir && !barkodla ? `<div class="ft-kalem-islem"><button type="button" class="hap" data-esle="${esc(kalem.sira)}">Ürünü değiştir</button><button type="button" class="hap" data-esle-kaldir="${esc(kalem.sira)}">Eşleşmeyi kaldır</button></div>` : ''}`;
+  }
+
+  // Sunucunun kayıt uyarıları ve birbirini tutmayan başlık alanları
+  function uyarilarHtml(veri, esc) {
+    const liste = [...new Set([
+      ...(veri.uyarilar || []),
+      ...(veri.tutarsiz_alanlar || []).filter((t) => !t.kalem_sira).map((t) => t.mesaj)
+    ])];
+    return liste.length ? `<p class="ft-kalem-uyari">Kontrol edin</p><ul class="ft-kalem-uyarilar">${liste.map((u) => `<li>${esc(u)}</li>`).join('')}</ul>` : '';
+  }
+
+  // Fatura penceresinin üstüne açılan küçük pencere; kapanınca açan düğmeye döner.
+  function pencereAc({ pencere, acici, baslik, icerik, kapandi, esc }) {
+    const d = document.createElement('dialog');
+    d.className = 'ft-kalem-pencere ft-islem-onay ft-esle-pencere';
+    d.setAttribute('aria-labelledby', 'ft-esle-baslik');
+    d.innerHTML = `<div class="ft-kalem-pencere-ust"><h2 id="ft-esle-baslik">${esc(baslik)}</h2><button type="button" class="hap" data-esle-vazgec>Vazgeç</button></div>
+      <p class="ft-kalem-uyari ft-esle-hata" role="alert" hidden></p>${icerik}`;
+    const hata = d.querySelector('.ft-esle-hata');
+    let mesgul = false;
+    const p = {
+      kok: d,
+      acikMi: () => d.isConnected && d.open,
+      mesgulMu: () => mesgul,
+      mesgulYap(v) {
+        mesgul = v;
+        for (const el of d.querySelectorAll('button, input')) el.disabled = v;
+      },
+      hataYaz(m) {
+        hata.textContent = m || '';
+        hata.hidden = !m;
+        if (m) hata.scrollIntoView({ block: 'nearest' });
+      },
+      kapat() { if (d.open) d.close(); }
+    };
+    d.addEventListener('cancel', (e) => { if (mesgul) e.preventDefault(); });
+    d.addEventListener('close', () => {
+      kapandi?.();
+      d.remove();
+      if (acici?.isConnected && !acici.disabled) acici.focus();
+      else if (!pencere.contains(document.activeElement)) pencere.querySelector('.ft-kalem-pencere-ust button')?.focus();
+    }, { once: true });
+    d.querySelector('[data-esle-vazgec]').addEventListener('click', () => { if (!mesgul) d.close(); });
+    pencere.appendChild(d);
+    d.showModal();
+    return p;
+  }
+
+  // Kaydı yapar; başarıda ya da revizyon çakışmasında pencere kapanır (çakışmayı fatura penceresi bildirir), diğer hata burada görünür.
+  async function kaydedipKapat(p, is, hataMesaji) {
+    p.mesgulYap(true);
+    p.hataYaz('');
+    try {
+      await is();
+      p.kapat();
+    } catch (err) {
+      p.mesgulYap(false);
+      if (err?.kod === 'revizyon_cakismasi') return p.kapat();
+      p.hataYaz(hataMesaji(err));
+    }
+  }
+
+  // kaydet(ilacId): bağlantıyı yazar; hatada fırlatır. urunAra: uygulamanın ortak arama ve kamera kutusu.
+  function eslestirmeAc({ pencere, acici, fatura, kalem, esc, para, get, post, urunAra, kamerayiKapat, kaydet, hataMesaji }) {
+    const p = pencereAc({
+      pencere, acici, esc, baslik: 'Ürünle eşleştir', kapandi: kamerayiKapat,
+      icerik: `<p><span>${esc(kalem.sira)}.</span> <strong>${esc(kalem.urun_adi || '')}</strong>${kalem.barkod ? `<br /><small>${esc(kalem.barkod)}</small>` : ''}</p>
+        <div class="ft-esle-oneriler" aria-live="polite"></div>
+        <h3>Ürün ara</h3><div class="ft-esle-ara"></div><div class="ft-esle-yeni"></div>`
+    });
+    const oneriAlani = p.kok.querySelector('.ft-esle-oneriler');
+    const yeniAlani = p.kok.querySelector('.ft-esle-yeni');
+    const sec = async (ilacId) => {
+      if (p.mesgulMu() || !p.acikMi()) return;
+      kamerayiKapat();
+      await kaydedipKapat(p, () => kaydet(ilacId), hataMesaji);
+    };
+    const urunDugmesi = (o, alt) => `<button type="button" class="satir" data-esle-sec="${esc(o.id)}"><span class="ad">${esc(o.ad)}${alt ? `<small>${esc(alt)}</small>` : ''}</span><span class="rozet yesil">Seç</span></button>`;
+    p.kok.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-esle-sec]');
+      if (b) sec(Number(b.dataset.esleSec));
+    });
+    urunAra(p.kok.querySelector('.ft-esle-ara'), (u) => sec(u.id));
+
+    const yeniUrunFormu = (t) => {
+      // Web'deki "TİTCK'dan kataloğa ekle" ile aynı alanlar: satış fiyatı sorulur, alış satırdaki KDV dahil birim fiyattır.
+      // Katalog fiyatları TL'dir; dövizli faturanın birim fiyatı alış olarak yazılmaz.
+      const alis = fatura.para_birimi === 'TRY' ? kalem.maliyet?.net_birim_dahil ?? null : null;
+      yeniAlani.innerHTML = `<form class="ft-esle-form"><p><span>Bu barkod katalogda yok, TİTCK listesinde var:</span> <strong>${esc(t.ad)}</strong></p>
+        ${alis !== null ? `<p class="ft-esle-not"><span>Alış fiyatı:</span> <span>${esc(para(alis))}</span></p>` : ''}
+        <label class="ft-kalem-alan"><span>Satış fiyatı (TL)</span><input name="satis_fiyati" type="number" min="0" step="any" inputmode="decimal" required /></label>
+        <div class="ft-kalem-form-dugmeler"><button type="submit" class="hap">Kataloğa ekle ve bağla</button></div></form>`;
+      yeniAlani.querySelector('form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        if (p.mesgulMu()) return;
+        const fiyat = Number(e.target.elements.satis_fiyati.value);
+        p.mesgulYap(true);
+        p.hataYaz('');
+        let urun;
+        try {
+          urun = await post('/api/titck/urune-ekle', { barkod: t.barkod, satis_fiyati: fiyat, alis_fiyati: alis });
+        } catch (err) {
+          p.mesgulYap(false);
+          return p.hataYaz(hataMesaji(err));
+        }
+        // Bağlama başarısız olursa ürün ikinci kez eklenmesin: form yerine seçilebilir ürün kalır.
+        yeniAlani.innerHTML = urunDugmesi(urun, 'Kataloğa eklendi');
+        p.mesgulYap(false);
+        await sec(urun.id);
+      });
+    };
+
+    const onerileriYukle = async () => {
+      if (kalem.ilac_id) return;
+      oneriAlani.innerHTML = '<p class="ft-esle-not">Öneriler yükleniyor…</p>';
+      const barkod = String(kalem.barkod || '').replace(/\D/g, '');
+      const [kontrol, katalog] = await Promise.all([
+        get(`/api/faturalar/${fatura.id}/kontrol`).catch(() => null),
+        barkod ? get(`/api/faturalar/yardim/urun?barkod=${encodeURIComponent(barkod)}`).catch(() => null) : null
+      ]);
+      if (!p.acikMi()) return;
+      const s = satirOnerileri(kontrol, kalem.sira);
+      const ayniBarkod = katalog?.urun;
+      const oneriler = (s?.oneriler || []).filter((o) => o.id !== ayniBarkod?.id);
+      const farkli = s?.farkli_adaylar || [];
+      oneriAlani.innerHTML = `${ayniBarkod || oneriler.length ? `<h3>Öneriler</h3>${ayniBarkod ? urunDugmesi(ayniBarkod, 'Barkodu aynı') : ''}${oneriler.map((o) => urunDugmesi(o, o.gerekce)).join('')}`
+        : `<p class="ft-esle-not">${kontrol ? 'Öneri yok. Ürünü arayın ya da barkodunu okutun.' : 'Öneriler yüklenemedi. Ürünü arayın ya da barkodunu okutun.'}</p>`}
+        ${farkli.length ? `<ul class="ft-esle-farkli">${farkli.map((o) => `<li>${esc(o.ad)}: ${esc(o.gerekce || '')}</li>`).join('')}</ul>` : ''}`;
+      if (p.mesgulMu()) p.mesgulYap(true);
+      if (!barkod || !katalog || ayniBarkod) return;
+      const titck = await get(`/api/titck/barkod/${barkod.padStart(13, '0').slice(-13)}`).catch(() => null);
+      if (titck && !titck.katalogda && p.acikMi() && !p.mesgulMu()) yeniUrunFormu(titck);
+    };
+    onerileriYukle();
+  }
+
+  // kaydet(govde): değişen başlık alanlarını yazar; hatada fırlatır.
+  function baslikAc({ pencere, acici, veri, esc, get, kaydet, hataMesaji }) {
+    const p = pencereAc({
+      pencere, acici, esc, baslik: 'Fatura bilgileri',
+      icerik: `${veri.durum === 'onaylandi' ? '<p class="ft-kalem-uyari">Bu fatura onaylı. Değişiklik kaydedilince yeniden onaylamanız gerekir.</p>' : ''}
+        <form class="ft-esle-form"><div class="ft-kalem-form-grid">${BASLIK_ALANLARI.map(([alan, etiket, ozellik, tam]) =>
+    `<label class="ft-kalem-alan${tam ? ' ft-kalem-tam' : ''}"><span>${etiket}</span><input name="${alan}" ${ozellik} value="${esc(metin(veri[alan]))}" /></label>`).join('')}</div>
+        <datalist id="ft-baslik-tedarikciler"></datalist>
+        <div class="ft-kalem-form-dugmeler"><button type="submit" class="hap siyah">Kaydet</button></div></form>`
+    });
+    const form = p.kok.querySelector('form');
+    get('/api/faturalar/yardim/tedarikciler').then((liste) => {
+      if (!p.acikMi()) return;
+      p.kok.querySelector('datalist').innerHTML = liste.map((t) => `<option value="${esc(t.ad)}"></option>`).join('');
+      // Listeden seçilen tedarikçinin numarası, VKN boşsa dolar
+      form.elements.tedarikci_ad.addEventListener('change', () => {
+        const t = liste.find((x) => x.ad === form.elements.tedarikci_ad.value.trim());
+        if (t?.vkn && !form.elements.tedarikci_vkn.value.trim()) form.elements.tedarikci_vkn.value = t.vkn;
+      });
+    }).catch(() => { /* öneri listesi yoksa alan elle yazılır */ });
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (p.mesgulMu()) return;
+      const govde = baslikDegisiklikleri(veri, Object.fromEntries(BASLIK_ALANLARI.map(([alan]) => [alan, form.elements[alan].value])));
+      if (!Object.keys(govde).length) return p.hataYaz('Değişiklik yapmadınız.');
+      await kaydedipKapat(p, () => kaydet(govde), hataMesaji);
+    });
+  }
+
+  global.FaturaEslestirme = {
+    duzenlenebilirMi, eslesmeyenler, stokEngeliMetni, baslikDegisiklikleri, satirOnerileri, kartHtml, uyarilarHtml, eslestirmeAc, baslikAc
+  };
+  if (typeof module !== 'undefined' && module.exports) module.exports = global.FaturaEslestirme;
+})(typeof window !== 'undefined' ? window : globalThis);

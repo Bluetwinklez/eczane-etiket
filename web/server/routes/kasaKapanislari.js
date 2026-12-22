@@ -1,4 +1,5 @@
 const express = require('express');
+const { iptalsizSatis, iptalsizIade } = require('../satisIptali');
 const { tutarOku } = require('../girdi');
 const { db } = require('../db');
 const { gecerliGun, sqlSaatFarki, yerelGun, sqlYerelGun, sqlDizinliYerelGunAraligi } = require('../zaman');
@@ -23,7 +24,7 @@ function gununOzeti(subeId, tarih) {
       `SELECT odeme_tipi, SUM(toplam_tutar - COALESCE(hediye_ceki_tutari, 0) - COALESCE(sigorta_tutari, 0)) AS toplam, SUM(COALESCE(hediye_ceki_tutari, 0)) AS cek,
               SUM(COALESCE(sigorta_tutari, 0)) AS sig
        FROM satislar
-       WHERE sube_id = ? AND ${sqlDizinliYerelGunAraligi('tarih')}
+       WHERE ${iptalsizSatis()} AND sube_id = ? AND ${sqlDizinliYerelGunAraligi('tarih')}
        GROUP BY odeme_tipi`
     )
     .all(subeId, tarih, tarih, tarih, tarih);
@@ -44,7 +45,7 @@ function gununOzeti(subeId, tarih) {
     .prepare(
       `SELECT so.odeme_tipi, SUM(so.tutar) AS toplam FROM satis_odemeleri so
        JOIN satislar sa ON sa.id = so.satis_id
-       WHERE sa.sube_id = ? AND ${sqlDizinliYerelGunAraligi('sa.tarih')} GROUP BY so.odeme_tipi`
+       WHERE ${iptalsizSatis('sa')} AND sa.sube_id = ? AND ${sqlDizinliYerelGunAraligi('sa.tarih')} GROUP BY so.odeme_tipi`
     )
     .all(subeId, tarih, tarih, tarih, tarih);
   for (const k of karma) {
@@ -76,7 +77,7 @@ function gununOzeti(subeId, tarih) {
   const iadeler = db
     .prepare(
       `SELECT odeme_tipi, SUM(toplam_tutar) AS toplam, SUM(COALESCE(hediye_ceki_tutari, 0)) AS cek, SUM(COALESCE(sigorta_tutari, 0)) AS sig FROM iadeler
-       WHERE sube_id = ? AND ${sqlDizinliYerelGunAraligi('tarih')} AND odeme_tipi != 'karma' GROUP BY odeme_tipi`
+       WHERE ${iptalsizIade()} AND sube_id = ? AND ${sqlDizinliYerelGunAraligi('tarih')} AND odeme_tipi != 'karma' GROUP BY odeme_tipi`
     )
     .all(subeId, tarih, tarih, tarih, tarih);
   ozet.iade = 0;
@@ -89,7 +90,7 @@ function gununOzeti(subeId, tarih) {
                WHERE satis_id = i.satis_id AND odeme_tipi = 'karma' AND id < i.id) AS onceki_iade,
               (SELECT COALESCE(SUM(tutar), 0) FROM satis_odemeleri WHERE satis_id = i.satis_id AND odeme_tipi = 'nakit') AS nakit,
               (SELECT COALESCE(SUM(tutar), 0) FROM satis_odemeleri WHERE satis_id = i.satis_id) AS toplam
-       FROM iadeler i WHERE i.sube_id = ? AND ${sqlDizinliYerelGunAraligi('i.tarih')} AND i.odeme_tipi = 'karma'`
+       FROM iadeler i WHERE ${iptalsizIade('i')} AND i.sube_id = ? AND ${sqlDizinliYerelGunAraligi('i.tarih')} AND i.odeme_tipi = 'karma'`
     )
     .all(subeId, tarih, tarih, tarih, tarih);
   for (const k of karmaIadeler) {
@@ -133,7 +134,7 @@ function gununOzeti(subeId, tarih) {
   ozet.doviz = db
     .prepare(
       `SELECT doviz_cinsi AS cins, ROUND(SUM(doviz_tutari), 2) AS tutar, ROUND(SUM(ROUND(doviz_tutari * doviz_kuru, 2)), 2) AS tl FROM satislar
-       WHERE sube_id = ? AND ${sqlDizinliYerelGunAraligi('tarih')} AND doviz_cinsi IS NOT NULL GROUP BY doviz_cinsi ORDER BY doviz_cinsi`
+       WHERE ${iptalsizSatis()} AND sube_id = ? AND ${sqlDizinliYerelGunAraligi('tarih')} AND doviz_cinsi IS NOT NULL GROUP BY doviz_cinsi ORDER BY doviz_cinsi`
     )
     .all(subeId, tarih, tarih, tarih, tarih);
   ozet.doviz_tl = ozet.doviz.reduce((t, d) => t + d.tl, 0);
@@ -142,9 +143,16 @@ function gununOzeti(subeId, tarih) {
     ozet[alan] = Math.round(ozet[alan] * 100) / 100;
   }
   const satisAdedi = db
-    .prepare(`SELECT COUNT(*) AS c FROM satislar WHERE sube_id = ? AND ${sqlDizinliYerelGunAraligi('tarih')}`)
+    .prepare(`SELECT COUNT(*) AS c FROM satislar WHERE ${iptalsizSatis()} AND sube_id = ? AND ${sqlDizinliYerelGunAraligi('tarih')}`)
     .get(subeId, tarih, tarih, tarih, tarih).c;
   ozet.satis_adedi = satisAdedi;
+  // Iptal edilen satislar yukaridaki hicbir tutara girmez; yalnizca bilgi olarak gosterilir
+  const iptal = db
+    .prepare(`SELECT COUNT(*) AS adet, COALESCE(SUM(toplam_tutar), 0) AS tutar FROM satislar
+       WHERE sube_id = ? AND iptal_tarihi IS NOT NULL AND ${sqlDizinliYerelGunAraligi('tarih')}`)
+    .get(subeId, tarih, tarih, tarih, tarih);
+  ozet.iptal_adedi = iptal.adet;
+  ozet.iptal_tutari = yuvarla(iptal.tutar);
   return ozet;
 }
 
@@ -203,14 +211,14 @@ router.get('/x-raporu', (req, res) => {
   const saatlik = db
     .prepare(
       `SELECT CAST(strftime('%H', tarih, ?) AS INTEGER) AS saat, COUNT(*) AS adet, SUM(toplam_tutar) AS ciro
-       FROM satislar WHERE sube_id = ? AND ${sqlYerelGun('tarih')} = ? GROUP BY saat ORDER BY saat`
+       FROM satislar WHERE ${iptalsizSatis()} AND sube_id = ? AND ${sqlYerelGun('tarih')} = ? GROUP BY saat ORDER BY saat`
     )
     .all(sqlSaatFarki(), subeId, tarih);
   const personel = db
     .prepare(
       `SELECT k.ad_soyad AS personel, COUNT(*) AS adet, SUM(sa.toplam_tutar) AS ciro
        FROM satislar sa LEFT JOIN kullanicilar k ON k.id = sa.kullanici_id
-       WHERE sa.sube_id = ? AND ${sqlYerelGun('sa.tarih')} = ? GROUP BY sa.kullanici_id ORDER BY ciro DESC`
+       WHERE ${iptalsizSatis('sa')} AND sa.sube_id = ? AND ${sqlYerelGun('sa.tarih')} = ? GROUP BY sa.kullanici_id ORDER BY ciro DESC`
     )
     .all(subeId, tarih);
   const yuvarla = (r) => ({ ...r, ciro: Math.round((r.ciro || 0) * 100) / 100 });

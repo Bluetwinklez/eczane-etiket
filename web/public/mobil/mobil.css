@@ -666,6 +666,15 @@ body.karekod-zemin .alt-gezinme a.aktif span { position: static; width: auto; he
 .ft-islem-onay .hap { min-height: 44px; }
 .ft-islem-onay .hap.siyah { width: auto; padding: 10px 18px; font-size: 14px; }
 .ft-kalem-alan textarea { width: 100%; box-sizing: border-box; min-height: 88px; padding: 8px 10px; border: var(--k); border-radius: 10px; background: var(--beyaz); color: var(--metin); font: inherit; }
+.ft-kalem-pencere .hap.siyah { width: auto; padding: 10px 18px; font-size: 14px; }
+.ft-esle-pencere h3 { margin: 12px 0 4px; font-size: 1rem; }
+.ft-esle-pencere .satir { min-height: 44px; }
+.ft-esle-form { display: grid; gap: 10px; margin-top: 8px; }
+.ft-esle-pencere .satir small, .ft-esle-not, .ft-esle-farkli { color: var(--metin); font-size: 0.875rem; }
+.ft-esle-farkli { margin: 8px 0 0; padding-inline-start: 20px; }
+.ft-esle-durum { font-weight: 700; margin: 8px 0 0; }
+.ft-esle-durum:empty { display: none; }
+.ft-baslik-alan { margin-top: 8px; }
 .ft-cari-liste { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .ft-cari-satir { display: flex; justify-content: space-between; align-items: center; gap: 10px; min-height: 44px; padding: 10px 12px; background: var(--beyaz); border: var(--k); border-radius: 12px; color: var(--metin); }
 .ft-cari-satir small { display: block; color: var(--gri); }

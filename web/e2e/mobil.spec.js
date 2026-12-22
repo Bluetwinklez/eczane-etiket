@@ -3015,3 +3015,135 @@ test('telefonda kalem kaydı PSF değerlerini korur; revizyon çakışmasından 
   expect(db.prepare('SELECT durum FROM faturalar WHERE id = ?').get(id).durum).toBe('onaylandi');
   expect(psf()).toEqual([80, 90]);
 });
+
+test('telefonda eşleşmeyen satırlar ürüne bağlanır, fatura yeniden onaylanıp bilgisayara geçmeden stoğa alınır', async ({ page, eczam }) => {
+  await girisYap(page.request, eczam);
+  const db = eczam.veritabani;
+  const parol = db.prepare("SELECT id, ad, barkod FROM ilaclar WHERE ad LIKE 'Parol%' LIMIT 1").get();
+  const baska = db.prepare("SELECT id, ad, barkod FROM ilaclar WHERE ad NOT LIKE 'Parol%' AND barkod IS NOT NULL LIMIT 1").get();
+  const id = Number(db.prepare(`INSERT INTO faturalar (sube_id, kaynak, durum, tedarikci_ad, tedarikci_vkn, fatura_no, tarih, toplam, kdv_haric, kdv, para_birimi, belge_tipi, belge_turu)
+    VALUES (1, 'elle', 'onaylandi', 'Sentetik Depo', '9876543210', 'ESLE-E2E', '2026-12-10', 220, 200, 20, 'TRY', 'alis', 'alis')`).run().lastInsertRowid);
+  const ekle = db.prepare(`INSERT INTO fatura_kalemleri (fatura_id, sira, urun_adi, miktar, mf, birim_fiyat, kdv_orani, kdv_tutari, tutar)
+    VALUES (?, ?, ?, 2, 0, 50, 10, 10, 100)`);
+  ekle.run(id, 1, `${parol.ad} DEPO`);
+  ekle.run(id, 2, 'Sentetik Bilinmeyen Kalem');
+  const satirlar = () => db.prepare('SELECT ilac_id FROM fatura_kalemleri WHERE fatura_id = ? ORDER BY sira').all(id).map((k) => k.ilac_id);
+  const yanit = (yontem, son) => page.waitForResponse((r) => r.request().method() === yontem && new URL(r.url()).pathname.endsWith(son));
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(eczam.base + '/mobil/#/fatura-tara');
+  await page.getByRole('button', { name: 'ESLE-E2E kalemlerini incele' }).click();
+  const pencere = page.getByRole('dialog', { name: 'ESLE-E2E fatura kalemleri' });
+  await pencere.getByRole('button', { name: 'Stoğa al' }).click();
+  await expect(pencere.locator('.ft-esle-durum')).toContainText('2 satır katalogla eşleşmedi');
+  await expect(pencere.locator('.ft-esle-durum')).toContainText('Sentetik Bilinmeyen Kalem');
+  await expect(pencere.locator('.ft-esle-durum')).toContainText('Ürünle eşleştir');
+  await expect(pencere.locator('.ft-esle-ac').first()).toBeFocused();
+
+  // İlk satır klavyeyle, sunucunun önerisinden
+  await page.keyboard.press('Enter');
+  const esle = page.getByRole('dialog', { name: 'Ürünle eşleştir' });
+  const oneri = esle.locator(`.ft-esle-oneriler [data-esle-sec="${parol.id}"]`);
+  await expect(oneri).toBeVisible();
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  expect(await esle.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  for (const tema of ['light', 'dark']) {
+    await page.emulateMedia({ colorScheme: tema, reducedMotion: 'reduce' });
+    await expect(page.locator('html')).toHaveAttribute('data-theme', tema);
+    const { violations } = await new AxeBuilder({ page }).include('.ft-esle-pencere').analyze();
+    expect(violations.map((v) => `${tema} ${v.id}: ${v.nodes.map((n) => n.target).join(' ')}`)).toEqual([]);
+  }
+  await Promise.all([yanit('PUT', '/kalem/1/ilac'), oneri.click()]);
+  await expect(esle).toHaveCount(0);
+  await expect(pencere.locator('.ft-esle-durum')).toHaveText('Ürün bağlandı. 1 satır daha eşleşmeyi bekliyor. Fatura değiştiği için yeniden onay bekliyor.');
+  await expect(pencere.locator('.ft-esle-ac')).toBeFocused();
+
+  // İkinci satır barkodla aranır (tam barkod doğrudan seçilir)
+  await pencere.locator('.ft-esle-ac').click();
+  await Promise.all([yanit('PUT', '/kalem/2/ilac'), esle.getByLabel('Ürün ara').fill(parol.barkod)]);
+  await expect(pencere.locator('.ft-esle-durum')).toHaveText('Bütün satırlar bir ürüne bağlı.');
+  expect(satirlar()).toEqual([parol.id, parol.id]);
+
+  // Yanlış eşleşme değiştirilir, sonra kaldırılıp yeniden bağlanır
+  const kart2 = pencere.locator('[data-kalem-sira="2"]');
+  await kart2.getByRole('button', { name: 'Ürünü değiştir' }).click();
+  await Promise.all([yanit('PUT', '/kalem/2/ilac'), esle.getByLabel('Ürün ara').fill(baska.barkod)]);
+  await expect(kart2).toContainText(baska.ad);
+  await Promise.all([yanit('PUT', '/kalem/2/ilac'), kart2.getByRole('button', { name: 'Eşleşmeyi kaldır' }).click()]);
+  await expect(kart2.getByRole('button', { name: 'Ürünle eşleştir' })).toBeFocused();
+  expect(satirlar()).toEqual([parol.id, null]);
+  await kart2.getByRole('button', { name: 'Ürünle eşleştir' }).click();
+  await Promise.all([yanit('PUT', '/kalem/2/ilac'), esle.getByLabel('Ürün ara').fill(baska.barkod)]);
+  await expect(kart2).toContainText(baska.ad);
+
+  await Promise.all([yanit('GET', '/kontrol'), pencere.getByRole('button', { name: 'Faturayı onayla' }).click()]);
+  const stogaAl = pencere.getByRole('button', { name: 'Stoğa al' });
+  const kesin = pencere.locator('.ft-kalem-kontrol-onay');
+  await expect(stogaAl.or(kesin)).toBeVisible();
+  if (await kesin.count()) {
+    for (const kutu of await pencere.locator('[data-mobil-kontrol]').all()) await kutu.check();
+    await Promise.all([yanit('PUT', `/faturalar/${id}`), kesin.click()]);
+  }
+  await Promise.all([yanit('POST', '/api/mal-kabul'), stogaAl.click()]);
+  await expect(pencere.getByText('Stoğa alındı')).toBeVisible();
+  await expect(pencere.locator('[data-esle], [data-esle-kaldir], [data-baslik-ac]')).toHaveCount(0);
+  expect(db.prepare('SELECT mal_kabul_id FROM faturalar WHERE id = ?').get(id).mal_kabul_id).toBeTruthy();
+});
+
+test('telefonda fatura bilgileri düzeltilir, uyarı görünür, çakışmada güncel hal yüklenir; TİTCK ürünü kataloğa eklenip bağlanır', async ({ page, eczam }) => {
+  await girisYap(page.request, eczam);
+  const db = eczam.veritabani;
+  const barkod = '8699999000024';
+  db.prepare("INSERT OR REPLACE INTO titck_ilaclar (barkod, ad, durum) VALUES (?, 'SENTETİK TİTCK ÜRÜNÜ', 'aktif')").run(barkod);
+  const id = Number(db.prepare(`INSERT INTO faturalar (sube_id, kaynak, durum, tedarikci_ad, tedarikci_vkn, fatura_no, tarih, toplam, kdv_haric, kdv, para_birimi, belge_tipi, belge_turu, ettn)
+    VALUES (1, 'elle', 'okundu', 'Sentetik Depo', '9876543210', 'BASLIK-E2E', '2026-12-10', 110, 100, 10, 'TRY', 'alis', 'alis', 'sentetik-ettn')`).run().lastInsertRowid);
+  db.prepare(`INSERT INTO fatura_kalemleri (fatura_id, sira, urun_adi, barkod, miktar, mf, birim_fiyat, kdv_orani, kdv_tutari, tutar)
+    VALUES (?, 1, 'Sentetik Kalem', ?, 2, 0, 50, 10, 10, 100)`).run(id, barkod);
+  const kayit = () => db.prepare('SELECT * FROM faturalar WHERE id = ?').get(id);
+  const put = () => page.waitForResponse((r) => r.request().method() === 'PUT' && new URL(r.url()).pathname === `/api/faturalar/${id}`);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(eczam.base + '/mobil/#/fatura-tara');
+  await page.getByRole('button', { name: 'BASLIK-E2E kalemlerini incele' }).click();
+  const pencere = page.getByRole('dialog', { name: 'BASLIK-E2E fatura kalemleri' });
+  const degistir = pencere.getByRole('button', { name: 'Fatura bilgilerini değiştir' });
+  await degistir.click();
+  const form = page.getByRole('dialog', { name: 'Fatura bilgileri', exact: true });
+  await form.getByRole('button', { name: 'Kaydet' }).click();
+  await expect(form.getByRole('alert')).toHaveText('Değişiklik yapmadınız.');
+  await form.getByLabel('Vade tarihi').fill('2027-01-09');
+  await form.getByLabel('Ödenecek toplam').fill('175.5');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  expect(await form.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  const { violations } = await new AxeBuilder({ page }).include('.ft-esle-pencere').analyze();
+  expect(violations.map((v) => v.id)).toEqual([]);
+  const [ilk] = await Promise.all([put(), form.getByRole('button', { name: 'Kaydet' }).click()]);
+  expect(Object.keys(ilk.request().postDataJSON()).sort()).toEqual(['revizyon', 'toplam', 'vade_gunu', 'vade_tarihi']);
+  await expect(pencere.locator('.ft-esle-durum')).toHaveText('Fatura bilgileri kaydedildi.');
+  await expect(pencere.locator('.ft-baslik-alan').getByText('Kontrol edin')).toBeVisible();
+  await expect(degistir).toBeFocused();
+  expect(kayit()).toMatchObject({ toplam: 175.5, vade_tarihi: '2027-01-09', vade_gunu: 30, ettn: 'sentetik-ettn', tedarikci_vkn: '9876543210', kdv: 10 });
+
+  // Başka cihaz kaydeder: telefon üzerine yazmaz, güncel faturayı yükler
+  await degistir.click();
+  await form.getByLabel('Not', { exact: true }).fill('telefon notu');
+  db.prepare("UPDATE faturalar SET revizyon = revizyon + 1, notlar = 'diğer cihaz' WHERE id = ?").run(id);
+  const [cakisan] = await Promise.all([put(), form.getByRole('button', { name: 'Kaydet' }).click()]);
+  expect(cakisan.status()).toBe(409);
+  await expect(form).toHaveCount(0);
+  await expect(pencere.locator('.ft-esle-durum')).not.toBeEmpty();
+  expect(kayit().notlar).toBe('diğer cihaz');
+  await degistir.click();
+  await expect(form.getByLabel('Not', { exact: true })).toHaveValue('diğer cihaz');
+  await form.getByRole('button', { name: 'Vazgeç' }).click();
+
+  await pencere.getByRole('button', { name: 'Ürünle eşleştir' }).click();
+  const esle = page.getByRole('dialog', { name: 'Ürünle eşleştir' });
+  await expect(esle.getByText('SENTETİK TİTCK ÜRÜNÜ')).toBeVisible();
+  await esle.getByLabel('Satış fiyatı (TL)').fill('80');
+  await esle.getByRole('button', { name: 'Kataloğa ekle ve bağla' }).click();
+  await expect(pencere.locator('.ft-esle-durum')).toHaveText('Bütün satırlar bir ürüne bağlı.');
+  const urun = db.prepare('SELECT id, alis_fiyati, satis_fiyati FROM ilaclar WHERE barkod = ?').get(barkod);
+  expect(urun).toMatchObject({ alis_fiyati: 55, satis_fiyati: 80 });
+  expect(db.prepare('SELECT ilac_id FROM fatura_kalemleri WHERE fatura_id = ?').get(id).ilac_id).toBe(urun.id);
+});

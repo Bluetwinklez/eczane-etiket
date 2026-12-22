@@ -1,6 +1,9 @@
 (function () {
   const ODEME_ETIKETI = { nakit: 'Nakit', kredi_karti: 'Kredi Kartı', sgk: 'SGK', veresiye: 'Veresiye', karma: 'Nakit + Kart' };
 
+  // Iptal yalnizca bugunku satista gorunur; kesin denetim sunucudadir
+  const bugunMu = (t) => UI.bugun(new Date(String(t).replace(' ', 'T') + 'Z')) === UI.bugun();
+
   function iadeYontemiMetni(odemeTipi) {
     if (odemeTipi === 'veresiye') return 'Tutar müşterinin veresiye borcundan düşülecek.';
     if (odemeTipi === 'kredi_karti') return 'Tutar karta iade edilecek (POS üzerinden iade yapın).';
@@ -37,7 +40,8 @@
       .join('');
 
     const modal = UI.openModal(`
-      <h3 class="modal-genis">İade — Satış #${satis.id}</h3><p><button type="button" class="secondary" data-satis-belgeleri>${WebDil.t('Belgeler')}</button></p>
+      <h3 class="modal-genis">İade — Satış #${satis.id}</h3><p><button type="button" class="secondary" data-satis-belgeleri>${WebDil.t('Belgeler')}</button>${satis.iptal_tarihi || satis.iadeler.length ? '' : ` <button type="button" class="secondary" data-satis-iptal>${WebDil.t('Satışı iptal et')}</button>`}</p>
+      ${satis.iptal_tarihi ? `<p role="status"><span class="badge danger">${WebDil.t('İptal')}</span> ${UI.tarih(satis.iptal_tarihi)} · ${UI.esc(satis.iptal_nedeni || '')}</p>` : ''}
       <p class="form-ipucu">${UI.tarih(satis.tarih)} · ${ODEME_ETIKETI[satis.odeme_tipi] || satis.odeme_tipi}${satis.musteri_adi ? ' · ' + UI.esc(satis.musteri_adi) : ''} · Toplam ${UI.tl(satis.toplam_tutar)}</p>
       <div class="tablo-kaydir">
         <table>
@@ -74,7 +78,10 @@
       UI.closeModal(modal);
       window.EczamBelgeler.ac('recete', Number(satisId));
     });
-
+    modal.querySelector('[data-satis-iptal]')?.addEventListener('click', () => {
+      UI.closeModal(modal);
+      satisIptalAc(satis.id, onTamamlandi);
+    });
 
     const kalemler = new Map(satis.kalemler.map((k) => [k.id, k]));
     const kalanKurus = Math.max(0, Math.round(satis.toplam_tutar * 100) -
@@ -127,12 +134,120 @@
             'success'
           );
           UI.closeModal(modal);
-          onTamamlandi();
+          await onTamamlandi();
+          await iadeFisiAc(iade.id);
         } catch (err) {
           UI.toast(err.message, 'error');
         }
       });
     }
+  }
+
+  // Iade fisi: eczane basligiyla yazdirilan bilgi fisi (mali belge degildir)
+  async function iadeFisiAc(iadeId) {
+    let f;
+    try {
+      f = await Api.get('/api/iadeler/fis/' + iadeId);
+    } catch (err) {
+      UI.toast(err.message, 'error');
+      return;
+    }
+    const satir = (ad, deger) => `<tr><td>${ad}</td><td class="num">${deger}</td></tr>`;
+    const modal = UI.openModal(`
+      <div class="yazdirilabilir" id="iade-fisi">
+        <p style="margin:0"><b>${UI.esc(f.sube_adi || '')}</b><br><small>${UI.esc(f.sube_adres || '')} ${UI.esc(f.sube_telefon || '')}</small></p>
+        <h3 style="margin:10px 0 4px">${f.satis_iptali ? 'SATIŞ İPTAL FİŞİ' : 'İADE FİŞİ'}</h3>
+        <p style="margin:0 0 8px"><b>Mali belge değildir</b> — bilgi amaçlıdır.</p>
+        <p style="margin:0 0 8px">İade no: <b>#${f.id}</b> · ${UI.tarih(f.tarih)}<br>Satış no: <b>#${f.satis_id}</b> · ${UI.tarih(f.satis_tarihi)}${f.musteri_adi ? `<br>Müşteri: ${UI.esc(f.musteri_adi)}` : ''}</p>
+        <table>
+          <thead><tr><th>Ürün</th><th class="num">Adet</th><th class="num">Tutar</th></tr></thead>
+          <tbody>${f.kalemler.map((k) => `<tr><td>${UI.esc(k.ilac_adi)}</td><td class="num">${k.adet}</td><td class="num">${UI.tl(k.tutar)}</td></tr>`).join('')}</tbody>
+        </table>
+        <div class="cart-total"><span>İade toplamı</span><span>${UI.tl(f.toplam_tutar)}</span></div>
+        <table><tbody>
+          ${f.hediye_ceki_tutari > 0 ? satir('Hediye çekine geri yüklenen', UI.tl(f.hediye_ceki_tutari)) : ''}
+          ${f.sigorta_tutari > 0 ? satir('Özel sigorta kurum payından düşülen', UI.tl(f.sigorta_tutari)) : ''}
+          ${f.odeme_tipi === 'veresiye' ? satir('Veresiye borcundan düşülen', UI.tl(f.musteriye_odenen)) : satir(`Geri verilen (${UI.esc(ODEME_ETIKETI[f.odeme_tipi] || f.odeme_tipi)})`, UI.tl(f.musteriye_odenen))}
+        </tbody></table>
+        ${f.neden ? `<p>Neden: ${UI.esc(f.neden)}</p>` : ''}
+        <p>İşlemi yapan: ${UI.esc(f.kullanici_adi || '-')}</p>
+        <p style="margin-top:28px">Müşteri imzası: ______________________</p>
+      </div>
+      <div class="modal-actions"><button type="button" class="secondary" data-action="kapat">${WebDil.t('Kapat')}</button><button type="button" data-action="yazdir">${WebDil.t('Yazdır')}</button></div>`);
+    modal.querySelector('[data-action="kapat"]').addEventListener('click', () => UI.closeModal(modal));
+    modal.querySelector('[data-action="yazdir"]').addEventListener('click', () => window.print());
+  }
+
+  // Iptalde parayla ilgili yapilacaklar; sunucunun dondurdugu odeme dokumunun tersi
+  function geriVerilecekSatirlari(g) {
+    const s = [];
+    if (g.nakit > 0) s.push(WebDil.t('Müşteriye nakit {tutar} geri verin.', { tutar: UI.tl(g.nakit) }));
+    if (g.doviz) {
+      s.push(WebDil.t('Müşteriye {doviz} geri verin.', { doviz: `${g.doviz.tutar} ${g.doviz.cins}` }));
+      if (g.doviz.para_ustu > 0) s.push(WebDil.t('Para üstü olarak verdiğiniz {tutar} tutarını geri alın.', { tutar: UI.tl(g.doviz.para_ustu) }));
+    }
+    if (g.kart > 0) s.push(WebDil.t('Karttan çekilen {tutar} için POS cihazında ayrıca iptal ya da iade yapın.', { tutar: UI.tl(g.kart) }));
+    if (g.veresiye > 0) s.push(WebDil.t('Müşterinin veresiye borcundan {tutar} düşülür.', { tutar: UI.tl(g.veresiye) }));
+    if (g.hediye_ceki > 0) s.push(WebDil.t('Hediye çekine {tutar} geri yüklenir.', { tutar: UI.tl(g.hediye_ceki) }));
+    if (g.ozel_sigorta > 0) s.push(WebDil.t('Özel sigorta alacağından {tutar} düşülür.', { tutar: UI.tl(g.ozel_sigorta) }));
+    if (g.kazanilan_puan > 0) s.push(WebDil.t('Kazanılan {puan} puan geri alınır.', { puan: g.kazanilan_puan }));
+    if (g.kullanilan_puan > 0) s.push(WebDil.t('Kullanılan {puan} puan geri yüklenir.', { puan: g.kullanilan_puan }));
+    return s;
+  }
+
+  async function satisIptalAc(satisId, onTamamlandi) {
+    let d;
+    try {
+      d = await Api.get('/api/iadeler/iptal/' + satisId);
+    } catch (err) {
+      UI.toast(err.message, 'error');
+      return;
+    }
+    const s = d.satis;
+    const baslik = `<h3>${WebDil.t('Satışı iptal et')} — #${s.id}</h3>
+      <p class="form-ipucu">${UI.tarih(s.tarih)} · ${UI.esc(ODEME_ETIKETI[s.odeme_tipi] || s.odeme_tipi)}${s.musteri_adi ? ' · ' + UI.esc(s.musteri_adi) : ''} · ${UI.tl(s.toplam_tutar)}</p>`;
+    if (d.engel) {
+      const iadeAlinir = !['iptal_edilmis', 'okc'].includes(d.engel.kod);
+      const m = UI.openModal(`${baslik}<p role="alert">${UI.esc(d.engel.mesaj)}</p>
+        <div class="modal-actions"><button type="button" class="secondary" data-action="kapat">${WebDil.t('Kapat')}</button>${iadeAlinir ? `<button type="button" data-action="iadeye">${WebDil.t('İade al')}</button>` : ''}</div>`);
+      m.querySelector('[data-action="kapat"]').addEventListener('click', () => UI.closeModal(m));
+      m.querySelector('[data-action="iadeye"]')?.addEventListener('click', () => {
+        UI.closeModal(m);
+        iadeFormuAc(s.id, onTamamlandi);
+      });
+      return;
+    }
+    const yapilacak = geriVerilecekSatirlari(d.geri);
+    const modal = UI.openModal(`${baslik}
+      <p>${d.kalemler.map((k) => `${UI.esc(k.ilac_adi)} x${k.adet}`).join(', ')}</p>
+      <p>${WebDil.t('Satışın tamamı geri alınır: ürünler stoğa döner, ödeme ve puan kayıtları tersine çevrilir. Kutuların elinizde olduğunu kontrol edin.')}${d.karekod_adet > 0 ? ' ' + WebDil.t('Satışta okutulan {adet} karekod yeniden satılabilir olur.', { adet: d.karekod_adet }) : ''}</p>
+      ${yapilacak.length ? `<ul>${yapilacak.map((x) => `<li>${UI.esc(x)}</li>`).join('')}</ul>` : ''}
+      <p id="iptal-uyari"><b>${WebDil.t('Dikkat:')}</b> ${WebDil.t('Bu işlem yalnızca programdaki kaydı iptal eder. Yazarkasadan çıkmış mali fişi, POS çekimini ya da Medula, İTS veya ÜTS’ye gönderilmiş reçete ve bildirimi iptal etmez; bunları kendi cihazında ve ekranında ayrıca yapın.')}${s.okc_fis_no ? ' ' + WebDil.t('Bu satışın yazarkasa fiş no: {no}', { no: UI.esc(s.okc_fis_no) }) : ''}</p>
+      <form id="iptal-form">
+        <label for="iptal-neden">${WebDil.t('İptal nedeni (zorunlu)')}</label>
+        <input id="iptal-neden" name="neden" minlength="3" maxlength="500" required aria-describedby="iptal-uyari" autocomplete="off" />
+        <div class="modal-actions">
+          <button type="button" class="secondary" data-action="kapat">${WebDil.t('Vazgeç')}</button>
+          <button type="submit" class="danger">${WebDil.t('Satışı iptal et')}</button>
+        </div>
+      </form>`, { ilkOdak: '#iptal-neden' });
+    modal.querySelector('[data-action="kapat"]').addEventListener('click', () => UI.closeModal(modal));
+    modal.querySelector('#iptal-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const dugme = e.target.querySelector('[type="submit"]');
+      if (dugme.disabled) return;
+      dugme.disabled = true;
+      try {
+        const r = await Api.post('/api/iadeler/iptal/' + s.id, { neden: modal.querySelector('#iptal-neden').value.trim() });
+        UI.closeModal(modal);
+        UI.toast(WebDil.t('Satış #{no} iptal edildi', { no: s.id }), 'success');
+        await onTamamlandi();
+        await iadeFisiAc(r.iade_id);
+      } catch (err) {
+        dugme.disabled = false;
+        UI.toast(err.message, 'error');
+      }
+    });
   }
 
   const view = {
@@ -155,7 +270,7 @@
         <div class="card">
           <h3>İade Geçmişi</h3>
           <table>
-            <thead><tr><th>İade No</th><th>Tarih</th><th>Satış</th><th>Ürünler</th><th class="num">Tutar</th><th>Stok</th><th>Neden</th><th>Kullanıcı</th></tr></thead>
+            <thead><tr><th>İade No</th><th>Tarih</th><th>Satış</th><th>Ürünler</th><th class="num">Tutar</th><th>Stok</th><th>Neden</th><th>Kullanıcı</th><th></th></tr></thead>
             <tbody id="iade-gecmisi"></tbody>
           </table>
         </div>
@@ -173,7 +288,9 @@
                   <td>${UI.esc(s.musteri_adi || '-')}</td>
                   <td>${ODEME_ETIKETI[s.odeme_tipi] || s.odeme_tipi}</td>
                   <td class="num">${UI.tl(s.toplam_tutar)}</td>
-                  <td class="actions-col"><button class="secondary" data-iade-satis="${s.id}">İade</button></td>
+                  <td class="actions-col">${s.iptal_tarihi
+                    ? `<span class="badge danger">${WebDil.t('İptal')}</span> <small>${UI.tarih(s.iptal_tarihi)} · ${UI.esc(s.iptal_eden || '-')} · ${UI.esc(s.iptal_nedeni || '')}</small>`
+                    : `<button class="secondary" data-iade-satis="${s.id}">İade</button> ${bugunMu(s.tarih) ? `<button class="secondary" data-iptal-satis="${s.id}">${WebDil.t('İptal et')}</button>` : ''}`}</td>
                 </tr>`
               )
               .join('')
@@ -184,16 +301,17 @@
                 (i) => `<tr>
                   <td>#${i.id}</td>
                   <td>${UI.tarih(i.tarih)}</td>
-                  <td>#${i.satis_id}</td>
+                  <td>#${i.satis_id}${i.satis_iptali ? ` <span class="badge danger">${WebDil.t('İptal')}</span>` : ''}</td>
                   <td>${UI.esc(i.urunler || '-')}</td>
                   <td class="num">${UI.tl(i.toplam_tutar)}</td>
                   <td>${i.stoga_alindi ? '<span class="badge ok">Stoğa alındı</span>' : '<span class="badge warn">Stoğa alınmadı</span>'}</td>
                   <td>${UI.esc(i.neden || '-')}</td>
                   <td>${UI.esc(i.kullanici_adi || '-')}</td>
+                  <td class="actions-col"><button class="secondary" data-iade-fisi="${i.id}">${WebDil.t('Fiş')}</button></td>
                 </tr>`
               )
               .join('')
-          : '<tr><td colspan="8" class="empty-state">Henüz iade yok</td></tr>';
+          : '<tr><td colspan="9" class="empty-state">Henüz iade yok</td></tr>';
       };
 
       document.getElementById('iade-ara-form').addEventListener('submit', (e) => {
@@ -202,7 +320,11 @@
       });
       container.addEventListener('click', (e) => {
         const btn = e.target.closest('button[data-iade-satis]');
-        if (btn) iadeFormuAc(Number(btn.dataset.iadeSatis), yenile);
+        if (btn) return iadeFormuAc(Number(btn.dataset.iadeSatis), yenile);
+        const iptal = e.target.closest('button[data-iptal-satis]');
+        if (iptal) return satisIptalAc(Number(iptal.dataset.iptalSatis), yenile);
+        const fis = e.target.closest('button[data-iade-fisi]');
+        if (fis) return iadeFisiAc(Number(fis.dataset.iadeFisi));
       });
 
       await yenile();

@@ -18,7 +18,7 @@ const KABUK = [
   '/js/tembel-yukle.js', '/mobil/asistan-sohbet.js', '/mobil/mobil.js', '/mobil/mobil-islemler.js',
   '/mobil/mobil-katalog.js', '/mobil/mobil-dil.js', '/mobil/baglanti-deposu.js', '/mobil/manifest.webmanifest',
   '/mobil/ikonlar/ikon-192.png', '/mobil/fatura-gorsel-kalitesi.js',
-  '/mobil/fatura-gonderim.js', '/mobil/fatura-kalem-kart.js', '/mobil/fatura-islemleri.js',
+  '/mobil/fatura-gonderim.js', '/mobil/fatura-kalem-kart.js', '/mobil/fatura-islemleri.js', '/mobil/fatura-eslestirme.js',
   '/mobil/fatura-taslak.js',
   '/mobil/fatura-cevrimdisi.js',
   '/mobil/gs1.js', '/mobil/raf-sayim-cekirdek.js', '/mobil/raf-sayim-tarayici.js', '/mobil/raf-sayim-worker.js', '/mobil/raf-sayim.js',

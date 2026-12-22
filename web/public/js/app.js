@@ -321,7 +321,7 @@ const SAYFA_BETIKLERI = {
   tedarikciler: ['tedarikciler'],
   siparisler: ['siparisler'],
   'mal-kabul': ['malKabul'],
-  faturalar: ['faturaPanel', 'faturalar'],
+  faturalar: ['faturaPanel', 'faturaTopluOnay', 'faturalar'],
   'alis-kokpiti': ['alisKokpiti'],
   'sgk-donem': ['sgkDonem'],
   raporlar: ['faturaPanel', 'raporlar'],
