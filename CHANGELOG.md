@@ -5,6 +5,12 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.122]
+
+### Sistem
+
+- Ekran kilitliyken geçilen sayfa, kilit açılınca kendiliğinden yüklenir; "Hata: Ekran kilitli" yazısı kalmaz.
+
 ## [1.14.121]
 
 - İki satırlı termal faturalarda miktar, mal fazlası ve ödeme gününe göre vade daha doğru okunur.
