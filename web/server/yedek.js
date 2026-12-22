@@ -113,6 +113,7 @@ const TABLO_SIRASI = [
   'fatura_kuyruk_isleri',
   'fatura_kuyruk_gruplari',
   'fatura_kuyruk_belgeleri',
+  'fatura_eposta_iletileri',
   'fatura_alan_kaynaklari',
   'fatura_dis_aktarim_onaylari',
   'fatura_okuma_kayitlari',

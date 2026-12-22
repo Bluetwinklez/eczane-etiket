@@ -581,6 +581,8 @@ if (!isMainThread && workerData?.hafif) {
     ['alisRaporu', () => require('./alisRaporu').agirIs],
     // Fatura paketi 16: PDF metin katmanı (sayfa ve konumla), parola ve bozukluk denetimi
     ['pdfMetin', () => (_baglanti, veri) => require('./faturaBelge').pdfMetniCikar(veri.veri)],
+    // E-postadan gelen faturalar: ileti ve ZIP eklerinin açılması
+    ['epostaEkleri', () => (_baglanti, veri) => require('./epostaMime').ekleriCikar(veri.veri)],
     ['alisRaporCikti', () => {
       // Paket modülü (eArsiv, eFatura) iş bağlamından önce yüklenir; açılış yazmaları salt okunur bağlantıya gitmez.
       require('./muhasebePaketi');

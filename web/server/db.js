@@ -20,7 +20,7 @@ const db = new Proxy(baseDb, { get(target, key) {
 
 // Sema surumu: tablo, sutun, dizin, gorunum, tetikleyici veya baslangic verisi degistiginde artirilir.
 // Mevcut veritabani ayni surumdeyse her acilista yuzlerce DDL ve tablo taramasi tekrarlanmaz.
-const SEMA_SURUMU = 24;
+const SEMA_SURUMU = 25;
 // WAL dosyası denetim noktasından sonra en çok 16 MiB'a kısaltılır (yalnız dosya veritabanında).
 if (dbPath !== ':memory:') baseDb.exec('PRAGMA journal_size_limit = 16777216');
 
@@ -55,7 +55,7 @@ const KAYDA_ACIK_ONEKLI = [
 ];
 
 // Ayarlar tablosu arka plan işlerinin durumunu da tutar.
-const ISLETIM_DURUMU = /^(?:katalog_(?:seri|geri_yukleniyor)$|son_(?:otomatik_yedek|yedek_dogrulama|yedek_hatasi)$|guncelleme_(?:bekleyen|gecmisi)$|kamu:medula-(?:hata|son|dun):)/;
+const ISLETIM_DURUMU = /^(?:katalog_(?:seri|geri_yukleniyor)$|son_(?:otomatik_yedek|yedek_dogrulama|yedek_hatasi)$|guncelleme_(?:bekleyen|gecmisi)$|gelen_fatura_eposta_durum:|kamu:medula-(?:hata|son|dun):)/;
 
 function ayarOku(anahtar) {
   const row = db.prepare('SELECT deger FROM ayarlar WHERE anahtar = ?').get(anahtar);
@@ -2707,6 +2707,26 @@ db.exec(`
       basarili INTEGER NOT NULL, olusturma TEXT NOT NULL DEFAULT (datetime('now'))
     );
     CREATE INDEX IF NOT EXISTS idx_fatura_yz_kullanimi_sube ON fatura_yz_kullanimi (sube_id, olusturma, fatura_id);
+  `);
+  // E-postadan fatura alma (SEMA_SURUMU 25): işlenen iletiler (UIDVALIDITY + UID). Konu ve metin tutulmaz.
+  // epostadan: gönderen taklit edilebildiği için bu fatura eczacı onayı olmadan stoğa ya da borca girmez.
+  sutunEkleGerekirse('faturalar', 'epostadan', 'INTEGER NOT NULL DEFAULT 0');
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS fatura_eposta_iletileri (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      sube_id INTEGER NOT NULL REFERENCES subeler(id),
+      kutu TEXT NOT NULL,
+      uid_gecerlik INTEGER NOT NULL,
+      uid INTEGER NOT NULL,
+      sonuc TEXT NOT NULL CHECK (sonuc IN ('isleniyor', 'alindi', 'hatali', 'belge_yok', 'izinsiz')),
+      deneme INTEGER NOT NULL DEFAULT 0,
+      gonderen TEXT,
+      belgeler TEXT,
+      kuyruk_is_id INTEGER REFERENCES fatura_kuyruk_isleri(id) ON DELETE SET NULL,
+      guncelleme TEXT NOT NULL DEFAULT (datetime('now')),
+      UNIQUE (sube_id, kutu, uid_gecerlik, uid)
+    );
+    CREATE INDEX IF NOT EXISTS idx_fatura_eposta_iletileri_sube ON fatura_eposta_iletileri (sube_id, guncelleme);
   `);
   require('./kronikTakvimSema').kur(db);
   require('./itsSabahSema')(db);
