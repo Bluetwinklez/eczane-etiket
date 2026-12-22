@@ -2895,3 +2895,69 @@ Genel Toplam: 550,00 TL` };
   expect(db.prepare('SELECT stok FROM ilac_stok WHERE ilac_id=? AND sube_id=1').get(id).stok).toBe(12);
   expect(db.prepare('SELECT mal_kabul_id FROM faturalar WHERE fatura_no=?').get('STK2026000000001').mal_kabul_id).toBeTruthy();
 });
+
+test('telefonda kalem kaydı PSF değerlerini korur; revizyon çakışmasından sonra yeniden yüklenip onay geçer', async ({ page, browser, eczam }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await girisYap(page.request, eczam);
+  await page.goto(eczam.base + '/mobil/#/fatura-tara');
+  const resim = await page.evaluate(() => {
+    const c = globalThis.document.createElement('canvas');
+    c.width = 120;
+    c.height = 90;
+    return c.toDataURL('image/png').split(',')[1];
+  });
+  await page.locator('#ft-galeri').setInputFiles({ name: 'deneme.png', mimeType: 'image/png', buffer: Buffer.from(resim, 'base64') });
+  await page.locator('#ft-gonder').click();
+  await expect(page.locator('#ft-sayfalar img')).toHaveCount(0);
+  const db = eczam.veritabani;
+  const { id } = db.prepare('SELECT id FROM faturalar').get();
+  db.prepare("UPDATE faturalar SET fatura_no = 'PSF-E2E', durum = 'okundu', kdv_haric = 200, kdv = 20, toplam = 220, mal_hizmet_toplam = 200 WHERE id = ?").run(id);
+  const ekle = db.prepare('INSERT INTO fatura_kalemleri (fatura_id, sira, urun_adi, miktar, birim_fiyat, kdv_orani, kdv_tutari, tutar, psf) VALUES (?, ?, ?, 2, 50, 10, 10, 100, ?)');
+  ekle.run(id, 1, 'Deneme Urun A', 80);
+  ekle.run(id, 2, 'Deneme Urun B', 90);
+  const psf = () => db.prepare('SELECT psf FROM fatura_kalemleri WHERE fatura_id = ? ORDER BY sira').all(id).map((k) => k.psf);
+
+  await page.reload();
+  await page.getByRole('button', { name: 'PSF-E2E kalemlerini incele' }).click();
+  const kartlar = page.getByRole('dialog', { name: 'PSF-E2E fatura kalemleri' });
+  // B1: tek satıra parti yazılıp kaydedilince iki satırın PSF'si de durur
+  await kartlar.getByRole('button', { name: 'Düzenle' }).first().click();
+  await kartlar.getByLabel('Parti no').fill('P1');
+  await kartlar.getByRole('button', { name: 'Kaydet' }).click();
+  await expect(kartlar.getByText('P1').first()).toBeVisible();
+  expect(db.prepare('SELECT parti_no FROM fatura_kalemleri WHERE fatura_id = ? AND sira = 1').get(id).parti_no).toBe('P1');
+  expect(psf()).toEqual([80, 90]);
+
+  // B2: başka cihaz faturayı değiştirir; telefonun revizyonu eskir
+  const { revizyon } = db.prepare('SELECT revizyon FROM faturalar WHERE id = ?').get(id);
+  const digerCihaz = await browser.newContext();
+  try {
+    await girisYap(digerCihaz.request, eczam);
+    const satirlar = db.prepare('SELECT id, urun_adi, miktar, birim_fiyat, kdv_orani, kdv_tutari, tutar, psf, parti_no FROM fatura_kalemleri WHERE fatura_id = ? ORDER BY sira').all(id);
+    const yanit = await digerCihaz.request.put(eczam.base + '/api/faturalar/' + id, { data: { revizyon, kalemler: satirlar } });
+    expect(yanit.ok()).toBeTruthy();
+  } finally {
+    await digerCihaz.close();
+  }
+  const onayla = kartlar.getByRole('button', { name: 'Faturayı onayla' });
+  const stoksuz = async () => { const k = kartlar.locator('.ft-stok-sec'); if (await k.count()) await k.uncheck(); };
+  const onayIste = async () => {
+    await stoksuz();
+    await onayla.click();
+    const kesin = kartlar.locator('.ft-kalem-kontrol-onay');
+    if (await kesin.isVisible().catch(() => false) || await kartlar.locator('[data-mobil-kontrol]').first().isVisible().catch(() => false)) {
+      for (const kutu of await kartlar.locator('[data-mobil-kontrol]').all()) await kutu.check();
+      await kesin.click();
+    }
+  };
+  await onayIste();
+  // İlk deneme çakışır; telefon sunucudaki revizyonu yeniden yükler
+  await expect(page.locator('.toast, [role="status"]').filter({ hasText: /başka|değiş|revizyon|güncel/i }).first()).toBeVisible();
+  await expect(kartlar.getByRole('button', { name: 'Faturayı onayla' })).toBeVisible();
+  expect(db.prepare('SELECT durum FROM faturalar WHERE id = ?').get(id).durum).not.toBe('onaylandi');
+  // İkinci deneme eski revizyona takılmadan geçer
+  await onayIste();
+  await expect(kartlar.getByText('Onaylandı')).toBeVisible();
+  expect(db.prepare('SELECT durum FROM faturalar WHERE id = ?').get(id).durum).toBe('onaylandi');
+  expect(psf()).toEqual([80, 90]);
+});

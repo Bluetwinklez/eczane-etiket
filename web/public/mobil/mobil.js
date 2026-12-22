@@ -313,6 +313,9 @@
       const h = new Error((veri && veri.error) || 'Bir hata oluştu');
       h.durum = res.status;
       h.kod = veri && veri.kod;
+      // Sunucu yanıtı da taşınır: işleyiciler err.data.kod / err.status ya da err.kod / err.durum okuyabilir
+      h.status = res.status;
+      h.data = veri;
       throw h;
     }
     if (yontem === 'GET' && onbellek) yerelYaz('onb:' + url, { zaman: Date.now(), veri });
