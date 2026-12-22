@@ -47,6 +47,8 @@ for (const yol of ['SIGINT', 'SIGTERM', 'bayrak']) {
     ]);
 
     gozlemci = new DatabaseSync(dosya);
+    // Sunucu açılış işlerini yazıyor olabilir; ikinci yazar uygulamadaki gibi sırasını bekler.
+    gozlemci.exec('PRAGMA busy_timeout=5000');
     gozlemci.exec('PRAGMA wal_autocheckpoint=0; CREATE TABLE kapanis_deneme (n); INSERT INTO kapanis_deneme VALUES (17)');
     assert.ok(fs.statSync(dosya + '-wal').size > 0);
     if (yol === 'bayrak') {
