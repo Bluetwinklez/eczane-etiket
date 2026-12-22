@@ -887,11 +887,16 @@ window.EczamEklenti = (M) => {
         kabul.gonderiliyor = true;
         ciz();
         try {
-          const r = await post('/api/mal-kabul', {
+          const gonder = (sktOnay) => post('/api/mal-kabul', {
+            skt_gecmis_onay: sktOnay || undefined,
             siparis_id: kabul.siparis ? kabul.siparis.id : undefined,
             fatura_no: kabul.fatura || undefined,
             alis_fiyati_guncelle: false,
             kalemler: kalemler.map((k) => ({ ilac_id: k.ilac.id, adet: k.adet, mf: 0, alis_fiyati: Number(k.ilac.alis_fiyati) || 0, parti_no: k.parti || undefined, skt: k.skt || undefined }))
+          });
+          const r = await gonder(false).catch((e) => {
+            if (e?.kod !== 'skt_gecmis' || !window.confirm(`${e.message} Yine de stoğa girilsin mi?`)) throw e;
+            return gonder(true);
           });
           kabulTaslaklari.delete(anahtar);
           kabul.tamamlandi = true;
@@ -1783,6 +1788,7 @@ window.EczamEklenti = (M) => {
     // Stoğa alma isteği ağ zaman aşımıyla düşerse aynı anahtarla yeniden denenir; sunucu aynı sonucu döndürür
     let teslimIstekAnahtari = null;
     let faturasizKabulOnayi = false;
+    let sktGecmisOnayi = false;
 
     // Cariye işle / iptal et / stok girişini geri al: onay penceresi ve sonuç mesajıyla
     const islemAlaniniCiz = (veri) => {
@@ -1899,6 +1905,7 @@ window.EczamEklenti = (M) => {
                 fatura_id: fatura.id,
                 teslim_istek_anahtari: teslimIstekAnahtari,
                 faturasiz_kabul_onay: faturasizKabulOnayi,
+                skt_gecmis_onay: sktGecmisOnayi || undefined,
                 tedarikci_id: depo?.id || null,
                 fatura_no: oniz.fatura?.no || veri.fatura_no || null,
                 fatura_tarihi: oniz.fatura?.tarih || veri.tarih || null,
@@ -1926,6 +1933,11 @@ window.EczamEklenti = (M) => {
               if (err?.kod === 'faturasiz_kabul_var' && !faturasizKabulOnayi) {
                 faturasizKabulOnayi = window.confirm(`${err.message} Yine de stoğa alınsın mı?`);
                 if (faturasizKabulOnayi) stogaBtn.click();
+                return;
+              }
+              if (err?.kod === 'skt_gecmis' && !sktGecmisOnayi) {
+                sktGecmisOnayi = window.confirm(`${err.message} Yine de stoğa alınsın mı?`);
+                if (sktGecmisOnayi) stogaBtn.click();
                 return;
               }
               toast(hataMesaji(err));

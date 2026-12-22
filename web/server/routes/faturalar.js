@@ -27,6 +27,7 @@ const { xlsxYaz } = require('../xlsxYaz');
 const { toCsv } = require('../export');
 const agirIs = require('../agirIs');
 const { otomatikStogaAl } = require('../faturaOtomatikStok');
+const { koliTuru } = require('../koliCarpani');
 const { onizlemeHazirla, faturaOnizlemeTeslimleri, kabulGeriAlVeIsle } = require('./malKabul');
 const { mfBelirsizUyarilari, kontrolListesi, isaretsizSorunlar, birlesikKurallar } = require('../faturaKontrol');
 const {
@@ -2030,7 +2031,7 @@ router.get('/:id/mal-kabul-onizleme', faturaYetki('stok_aktar'), (req, res) => {
   const satirlar = kalemler.map((k, i) => {
     const maliyet = maliyetler[i];
     const adet = Math.max(0, Math.round(Number(k.miktar) || 0));
-    if (adet !== Number(k.miktar)) uyarilar.push(`${k.sira}. satır (${k.urun_adi}): miktar tam sayıya yuvarlandı.`);
+    if (adet !== Number(k.miktar) && !koliTuru(k.birim)) uyarilar.push(`${k.sira}. satır (${k.urun_adi}): miktar tam sayıya yuvarlandı.`);
     return { fatura_kalem_id: k.id, ...teslimler.get(k.id), ad: k.urun_adi, barkod: k.barkod, adet, mf: Math.round(k.mf || 0), birim: k.birim, birim_fiyat_kdv_haric: maliyet.net_birim_haric, birim_fiyat_kdv_dahil: maliyet.net_birim_dahil, tutar: maliyet.tutar, kdv_tutari: maliyet.kdv_tutari, parti_no: k.parti_no, skt: k.skt };
   });
   const v = onizlemeHazirla({ fatura: { no: f.fatura_no, ettn: f.ettn, tarih: f.tarih, vade: f.vade_tarihi, para: f.para_birimi, tedarikci: { ad: f.tedarikci_ad, vkn: f.tedarikci_vkn }, kdv_haric: f.kdv_haric, kdv: f.kdv, odenecek: f.toplam }, satirlar, uyarilar }, req.user.sube_id, f.id);
@@ -2039,11 +2040,14 @@ router.get('/:id/mal-kabul-onizleme', faturaYetki('stok_aktar'), (req, res) => {
 
 // Stoga alinmis faturanin tedarikci cari hesabindaki durumu: vade, kalan borc (odemeler en eski vadeden kapatilir)
 function cariDurumu(f) {
-  const hareketler = db.prepare(`SELECT h.id, h.tedarikci_id, h.tutar, h.vade_tarihi
+  const tumu = db.prepare(`SELECT h.id, h.tedarikci_id, h.tutar, h.vade_tarihi,
+      EXISTS (SELECT 1 FROM tedarikci_hareketleri r WHERE r.sube_id = h.sube_id AND r.ters_hareket_id = h.id) AS terslendi
     FROM tedarikci_hareketleri h JOIN mal_kabulleri mk ON mk.id = h.mal_kabul_id
     WHERE mk.sube_id = ? AND h.sube_id = mk.sube_id AND h.tip = 'fatura' AND mk.geri_alma_tarihi IS NULL
       AND (mk.fatura_id = ? OR mk.id = ?) ORDER BY h.id`).all(f.sube_id, f.id, f.mal_kabul_id);
-  if (!hareketler.length) return null;
+  if (!tumu.length) return null;
+  // Girişe sonradan bağlanan faturada eski borç terslenmiştir; yalnız geçerli borç sayılır
+  const hareketler = tumu.some((h) => !h.terslendi) ? tumu.filter((h) => !h.terslendi) : tumu;
   const acik = new Map();
   for (const tedarikciId of new Set(hareketler.map((h) => h.tedarikci_id))) {
     for (const h of acikFaturalar(tedarikciId, f.sube_id)) acik.set(h.id, h.kalan);
@@ -3234,6 +3238,7 @@ router.post('/:id/stok-girisini-geri-al', faturaYetki('stok_aktar'), (req, res) 
       ok: true, fatura_id: f.id, revizyon: son.revizyon, mal_kabul_ids: sonuclar.map((s) => s.mal_kabul_id),
       geri_alinan_adet: sonuclar.reduce((t, s) => t + s.geri_alinan_adet, 0),
       ters_hareket_ids: sonuclar.flatMap((s) => s.ters_hareket_ids),
+      baglanti_kaldirildi: sonuclar.some((s) => s.baglanti_kaldirildi),
       uyarilar: [...new Set(sonuclar.flatMap((s) => s.uyarilar))]
     });
   } finally {

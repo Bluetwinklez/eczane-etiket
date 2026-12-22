@@ -23,6 +23,8 @@ function malKabulGeriAl({ kabulId, subeId, kullanici, neden }) {
   if (k.geri_alma_tarihi) {
     return yanit(409, { error: `Mal kabul #${k.id} zaten geri alınmış.`, kod: 'zaten_geri_alindi', mal_kabul_id: k.id });
   }
+  // Sonradan faturaya bağlanan giriş: önce bağlantı kalkar, mal bağlamadan önceki faturasız giriş olarak stokta kalır.
+  if (k.baglama_verisi) return require('./malKabulBaglama').baglantiyiKaldir({ kabul: k, subeId, kullanici, neden });
   // Karekodlu kutuların İTS'ye alım bildirimi gitmiş olabilir; burada sessizce geri alınmaz.
   if (db.prepare('SELECT 1 FROM karekod_hareketleri WHERE mal_kabul_id = ? LIMIT 1').get(k.id)) {
     return yanit(409, {

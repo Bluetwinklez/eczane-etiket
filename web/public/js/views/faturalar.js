@@ -2729,7 +2729,7 @@
     }
     container.querySelector('#fa-stok-geri-al')?.addEventListener('click', () => {
       const m = UI.openModal(`<h3>Stok girişini geri al</h3>
-        <p class="form-ipucu">Bu faturayla stoğa giren ürünler stoktan düşülür, tedarikçi borcu ters kayıtla kapatılır. Kayıtlar silinmez; işlem geçmişte görünür. Ürünlerden satılan varsa işlem yapılmaz.</p>
+        <p class="form-ipucu">Bu faturayla stoğa giren ürünler stoktan düşülür, tedarikçi borcu ters kayıtla kapatılır. Kayıtlar silinmez; işlem geçmişte görünür. Ürünlerden satılan varsa işlem yapılmaz. Fatura daha önce girilmiş mala bağlandıysa yalnız bağlantı kaldırılır; stok değişmez, eski borç geri gelir.</p>
         <form id="fa-geri-al-form">
           <label for="fa-geri-al-neden">Geri alma nedeni</label>
           <input id="fa-geri-al-neden" name="neden" required minlength="3" maxlength="300" placeholder="Örn: Yanlış faturayla stoğa alındı" />
@@ -2745,7 +2745,8 @@
         try {
           const r = await Api.post(`/api/faturalar/${f.id}/stok-girisini-geri-al`, { gerekce, revizyon: f.revizyon });
           UI.closeModal(m);
-          UI.toast(`Stok girişi geri alındı: ${Number(r.geri_alinan_adet || 0).toLocaleString('tr-TR')} kutu stoktan düşüldü. Faturayı düzenleyip yeniden stoğa alabilirsiniz.`, 'success');
+          if (r.baglanti_kaldirildi) UI.toast(WebDil.t('Faturanın daha önce girilen malla bağlantısı kaldırıldı; o giriş stokta kaldı.'), 'success');
+          if (!r.baglanti_kaldirildi || r.geri_alinan_adet) UI.toast(`Stok girişi geri alındı: ${Number(r.geri_alinan_adet || 0).toLocaleString('tr-TR')} kutu stoktan düşüldü. Faturayı düzenleyip yeniden stoğa alabilirsiniz.`, 'success');
           for (const u of r.uyarilar || []) UI.toast(u, 'info');
           if (ayrintiOturumu === oturum) await ayrintiCiz(container, view);
         } catch (err) {

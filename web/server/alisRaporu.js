@@ -279,7 +279,8 @@ function teslimDurumu(faturaIdleri, refGun) {
   if (!faturaIdleri.length) return { eksik: [], aktarilmamis: [] };
   const gelenSql = `SELECT COALESCE(SUM(m.adet + m.mf), 0) FROM mal_kabul_kalemleri m JOIN mal_kabulleri mk ON mk.id = m.mal_kabul_id
     WHERE m.fatura_kalem_id = k.id AND mk.geri_alma_tarihi IS NULL AND ${sqlYerelGun('mk.tarih')} <= ?`;
-  const satirlar = idIle(`SELECT f.id AS fatura_id, f.fatura_no, f.tedarikci_ad, f.tedarikci_vkn, k.id AS kalem_id, k.urun_adi, k.miktar, k.mf,
+  const satirlar = idIle(`SELECT f.id AS fatura_id, f.fatura_no, f.tedarikci_ad, f.tedarikci_vkn, k.id AS kalem_id, k.urun_adi,
+      k.miktar * COALESCE(k.birim_carpani, 1) AS miktar, k.mf * COALESCE(k.birim_carpani, 1) AS mf,
       (${gelenSql}) AS gelen,
       EXISTS (SELECT 1 FROM mal_kabulleri mk WHERE (mk.id = f.mal_kabul_id OR mk.fatura_id = f.id) AND mk.sube_id = f.sube_id
         AND mk.geri_alma_tarihi IS NULL AND ${sqlYerelGun('mk.tarih')} <= ?) AS kabul_var,

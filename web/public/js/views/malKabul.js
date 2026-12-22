@@ -5,6 +5,103 @@
   let faturaId = null; // Alis Faturalari ekranindan gelen fatura (kayitta mal kabule baglanir)
   let faturaVade = null; // faturada yazan vade (cari hesaba bu vadeyle islenir)
   let faturaOdenecek = null;
+  let sktAy = 6; // bu kadar aydan az kalan SKT uyarılır (şube ayarı)
+
+  // Sunucudaki server/sktUyari.js ile aynı kural
+  function sktUyarisi(skt) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(skt || '')) return '';
+    const bugun = UI.bugun();
+    if (skt < bugun) return `<span class="badge danger">${UI.esc(WebDil.t('SKT geçmiş'))}</span>`;
+    const [y, m, g] = bugun.split('-').map(Number);
+    const sinir = new Date(Date.UTC(y, m + sktAy, 0));
+    sinir.setUTCDate(Math.min(g, sinir.getUTCDate()));
+    return sktAy > 0 && skt < sinir.toISOString().slice(0, 10) ? `<span class="badge warn">${UI.esc(WebDil.t('SKT {ay} aydan yakın', { ay: sktAy }))}</span>` : '';
+  }
+
+  // Koli satırını, girilen kutu adedine göre kutuya çevirir (tutar değişmez). Ham koli değerleri s.koli içindedir.
+  function koliHesapla(s) {
+    const n = s.koli.kutu_adedi || 1;
+    s.adet = Math.round(s.koli.miktar * n);
+    s.mf = Math.round(s.koli.mf * n);
+    for (const alan of ['birim_fiyat_kdv_haric', 'birim_fiyat_kdv_dahil']) s[alan] = s.koli[alan] == null ? null : Math.round((s.koli[alan] / n) * 1e8) / 1e8;
+  }
+
+  function koliHtml(s, i) {
+    if (!s.koli) return '';
+    const ad = WebDil.t(s.koli.tur);
+    return `<div class="mk-koli"><small>${s.koli.miktar.toLocaleString('tr-TR')}${s.koli.mf ? ` + ${s.koli.mf.toLocaleString('tr-TR')} MF` : ''} ${UI.esc(ad)}</small>
+      <label style="white-space:nowrap;font-weight:normal;margin:0">1 ${UI.esc(ad)} = <input type="number" min="1" max="10000" step="1" data-ef-koli="${i}" value="${s.koli.kutu_adedi ?? ''}" ${s.koli.kilitli ? 'disabled' : ''} style="width:76px;display:inline-block" aria-label="${UI.esc(s.ad)}: ${UI.esc(WebDil.t('1 {birim} içindeki kutu adedi', { birim: ad }))}" /> ${UI.esc(WebDil.t('kutu'))}</label></div>`;
+  }
+
+  // Daha önce faturasız girilmiş malı bu faturaya bağlama penceresi. Hangi girişin bağlanacağını her zaman eczacı seçer.
+  async function girisSec(belgeId, tedarikciId, baglandi) {
+    let v;
+    try {
+      v = await Api.get(`/api/mal-kabul/faturasiz-adaylar?fatura_id=${Number(belgeId)}`);
+    } catch (err) {
+      UI.toast(err.message, 'error');
+      return;
+    }
+    const miktar = (adet, mf) => (mf ? `${adet} + ${mf} MF` : String(adet));
+    const m = UI.openModal(`
+      <h3 class="modal-genis">${UI.esc(WebDil.t('Daha önce girilen mala bağla'))}</h3>
+      <p class="form-ipucu">${UI.esc(WebDil.t('Fatura {no}: son {gun} günde faturasız girilmiş mallar. Bağladığınızda stok bir daha artmaz; maliyet, borç ve vade faturadan alınır.', { no: v.fatura_no || '#' + v.fatura_id, gun: v.gun }))}</p>
+      <label style="font-weight:normal"><input type="checkbox" id="gb-alis" style="width:auto" checked /> ${UI.esc(WebDil.t('Ürünlerin alış fiyatını faturaya göre güncelle'))}</label>
+      ${v.adaylar.length ? v.adaylar.map((a) => `<section class="card" data-gb-aday="${a.id}" style="margin:10px 0">
+        <b>#${a.id} · ${UI.esc(UI.tarih(a.tarih))} · ${UI.esc(a.tedarikci_adi || WebDil.t('Tedarikçi belirtilmedi'))}</b>${a.fatura_no ? ` · ${UI.esc(a.fatura_no)}` : ''}
+        <span class="badge ${a.tam ? 'ok' : 'warn'}">${UI.esc(WebDil.t(a.tam ? 'Miktarlar aynı' : 'Miktarlar farklı'))}</span>
+        <table tabindex="0" aria-label="${UI.esc(WebDil.t('Girilen ve faturadaki miktarlar'))} #${a.id}"><thead><tr>${['Ürün', 'Girilen', 'Faturada', 'Eksik', 'Fazla'].map((b, i) => `<th${i ? ' class="num"' : ''}>${UI.esc(WebDil.t(b))}</th>`).join('')}</tr></thead>
+          <tbody>${a.urunler.map((u) => `<tr><td>${UI.esc(u.ad)}</td><td class="num">${miktar(u.girilen, u.girilen_mf)}</td><td class="num">${miktar(u.faturada, u.faturada_mf)}</td><td class="num">${u.eksik || '-'}</td><td class="num">${u.fazla || '-'}</td></tr>`).join('')}</tbody></table>
+        <p class="form-ipucu">${UI.esc(WebDil.t('Bu girişe yazılmış borç: {tutar}', { tutar: UI.tl(a.yazili_borc) }))}${a.tam ? '' : `. ${UI.esc(WebDil.t('Eksik kutular faturada teslim bekler; fazla kutular stokta kalır, faturaya sayılmaz.'))}`}</p>
+        ${a.koli_gerekli ? `<p class="badge warn" style="white-space:normal">${UI.esc(a.koli_gerekli)}</p>` : ''}
+        <button type="button" data-gb-bagla="${a.id}" ${a.koli_gerekli ? 'disabled' : ''} aria-label="${UI.esc(WebDil.t('Bu girişe bağla'))} #${a.id}">${UI.esc(WebDil.t('Bu girişe bağla'))}</button>
+      </section>`).join('') : `<p class="empty-state">${UI.esc(WebDil.t('Bu faturayla ortak ürünü olan faturasız giriş bulunamadı.'))}</p>`}
+      <div class="modal-actions"><button type="button" class="secondary" data-action="kapat">${UI.esc(WebDil.t('Kapat'))}</button></div>`);
+    m.querySelector('[data-action="kapat"]').addEventListener('click', () => UI.closeModal(m));
+    m.addEventListener('click', async (e) => {
+      const b = e.target.closest('[data-gb-bagla]');
+      if (!b || b.disabled) return;
+      const dugmeler = [...m.querySelectorAll('[data-gb-bagla]:not(:disabled)')];
+      dugmeler.forEach((d) => { d.disabled = true; });
+      const govde = { fatura_id: v.fatura_id, revizyon: v.revizyon, tedarikci_id: v.tedarikci?.id ?? (Number(tedarikciId) || null), alis_fiyati_guncelle: m.querySelector('#gb-alis').checked };
+      const yol = `/api/mal-kabul/${Number(b.dataset.gbBagla)}/faturaya-bagla`;
+      try {
+        let r;
+        try {
+          r = await Api.post(yol, govde);
+        } catch (err) {
+          if (err.data?.kod !== 'fazla_teslim') throw err;
+          if (!(await UI.onay(`${err.message} ${WebDil.t('Yine de bağlansın mı?')}`, { onayMetni: 'Bağla' }))) return;
+          r = await Api.post(yol, { ...govde, fazla_onay: true });
+        }
+        UI.closeModal(m);
+        UI.toast(WebDil.t(r.tam === false ? 'Mal kabul #{no} faturaya bağlandı; eksik kutular teslim bekliyor' : 'Mal kabul #{no} faturaya bağlandı; stok değişmedi', { no: r.mal_kabul_id }), 'success');
+        for (const u of r.uyarilar || []) UI.toast(u, 'info');
+        await baglandi();
+      } catch (err) {
+        UI.toast(err.message, 'error');
+      } finally {
+        dugmeler.forEach((d) => { d.disabled = false; });
+      }
+    });
+  }
+
+  // Aynı mal faturasız girilmiş: 'bagla' | 'kaydet' | null (vazgeç)
+  function faturasizKarari(mesaj) {
+    return new Promise((coz) => {
+      let karar = null;
+      const m = UI.openModal(`<h3>${UI.esc(WebDil.t('Bu mal daha önce girilmiş'))}</h3><p>${UI.esc(mesaj)}</p>
+        <div class="modal-actions"><button type="button" class="secondary" data-karar="">${UI.esc(WebDil.t('Vazgeç'))}</button>
+          <button type="button" class="danger" data-karar="kaydet">${UI.esc(WebDil.t('Yeniden stoğa kaydet'))}</button>
+          <button type="button" data-karar="bagla">${UI.esc(WebDil.t('Bu girişe bağla'))}</button></div>`, { kapaninca: () => coz(karar) });
+      m.addEventListener('click', (e) => {
+        const b = e.target.closest('[data-karar]');
+        if (!b) return;
+        karar = b.dataset.karar || null;
+        UI.closeModal(m);
+      });
+    });
+  }
 
   function psfHtml(u, belgeId, kalemId) {
     if (!u) return kalemId ? `<div data-psf-kalem="${UI.esc(kalemId)}"></div>` : '';
@@ -50,7 +147,7 @@
               <td><input type="number" min="0" data-i="${i}" data-alan="mf" value="${s.mf}" style="width:60px" title="Mal fazlası (bedelsiz)" aria-label="${UI.esc(s.ilac_adi || '')} ${WebDil.t('Mal fazlası')}" /></td>
               <td><input type="number" min="0" step="0.01" data-i="${i}" data-alan="alis_fiyati" value="${s.alis_fiyati}" style="width:90px" aria-label="${UI.esc(s.ilac_adi || '')} ${WebDil.t('Alış Fiyatı')}" /></td>
               <td><input data-i="${i}" data-alan="parti_no" value="${UI.esc(s.parti_no || '')}" style="width:100px" aria-label="${UI.esc(s.ilac_adi || '')} ${WebDil.t('Parti No')}" /></td>
-              <td><input type="date" data-i="${i}" data-alan="skt" value="${UI.esc(s.skt || '')}" aria-label="${UI.esc(s.ilac_adi || '')} ${WebDil.t('SKT')}" /></td>
+              <td><input type="date" data-i="${i}" data-alan="skt" value="${UI.esc(s.skt || '')}" aria-label="${UI.esc(s.ilac_adi || '')} ${WebDil.t('SKT')}" /><div class="mk-skt-uyari" role="status">${sktUyarisi(s.skt)}</div></td>
               <td class="num mk-birim">${UI.tl(birimMaliyet(s))}</td>
               <td class="num mk-tutar">${UI.tl(Number(s.alis_fiyati) * Number(s.adet || 0))}</td>
               <td><button type="button" class="secondary" data-sil="${i}">Sil</button></td>
@@ -118,7 +215,7 @@
     const k = await Api.get(`/api/mal-kabul/${id}`);
     const modal = UI.openModal(`
       <h3 class="modal-genis">Mal Kabul #${k.id}</h3>
-      <p class="form-ipucu">${UI.esc(k.tedarikci_adi || 'Tedarikçi belirtilmedi')} · Fatura ${UI.esc(k.fatura_no || '-')} ${k.fatura_tarihi ? '(' + UI.tarih(k.fatura_tarihi) + ')' : ''} · ${UI.tarih(k.tarih)} · ${UI.esc(k.kullanici_adi || '')}${k.siparis_id ? ` · Sipariş #${k.siparis_id}` : ''}</p>
+      <p class="form-ipucu">${UI.esc(k.tedarikci_adi || 'Tedarikçi belirtilmedi')} · Fatura ${UI.esc(k.fatura_no || '-')} ${k.fatura_tarihi ? '(' + UI.tarih(k.fatura_tarihi) + ')' : ''} · ${UI.tarih(k.tarih)} · ${UI.esc(k.kullanici_adi || '')}${k.siparis_id ? ` · Sipariş #${k.siparis_id}` : ''}${k.sonradan_baglandi ? ` · ${UI.esc(WebDil.t('Fatura sonradan bağlandı'))}` : ''}</p>
       <table><thead><tr><th>Ürün</th><th class="num">Adet</th><th class="num">MF</th><th class="num">Alış</th><th class="num">Birim Maliyet</th><th>Parti</th><th>SKT</th></tr></thead>
       <tbody>${k.kalemler
         .map(
@@ -140,11 +237,13 @@
       faturaVade = null;
       faturaOdenecek = null;
       karsilastirma = null;
-      const [tedarikciler, siparisler, gecmis] = await Promise.all([
+      const [tedarikciler, siparisler, gecmis, sktAyari] = await Promise.all([
         Api.get('/api/tedarikciler'),
         Api.get('/api/siparisler'),
-        Api.get('/api/mal-kabul')
+        Api.get('/api/mal-kabul'),
+        Api.get('/api/mal-kabul/skt-uyari')
       ]);
+      if (Number.isInteger(sktAyari?.ay)) sktAy = sktAyari.ay;
       const bekleyen = siparisler.filter((s) => ['beklemede', 'gonderildi', 'kismi_teslim'].includes(s.durum));
 
       container.innerHTML = `
@@ -183,6 +282,11 @@
             <b id="mk-toplam"></b>
             <button id="mk-kaydet">Mal Kabulü Kaydet</button>
           </div>
+          <div class="toolbar">
+            <label for="mk-skt-ay" style="margin:0">${UI.esc(WebDil.t('SKT uyarısı: kaç aydan az kalırsa'))}</label>
+            <input type="number" id="mk-skt-ay" min="0" max="60" step="1" value="${sktAy}" style="width:76px" aria-describedby="mk-skt-ay-ipucu" />
+            <small class="form-ipucu" id="mk-skt-ay-ipucu">${UI.esc(WebDil.t('0 yazılırsa yalnız geçmiş SKT uyarılır.'))}</small>
+          </div>
           <p class="form-ipucu">MF (mal fazlası): bedelsiz gelen adet. Örn. 10+1'de adet 10, MF 1 girilir; stoğa 11 girer, birim maliyet düşer.</p>
         </div>
         <div class="card">
@@ -205,6 +309,16 @@
       psfBagla(document.getElementById('mk-satirlar'));
       psfBagla(document.getElementById('mk-psf-sonuc'));
 
+      document.getElementById('mk-skt-ay').addEventListener('change', async (e) => {
+        try {
+          sktAy = (await Api.put('/api/mal-kabul/skt-uyari', { ay: e.target.value })).ay;
+          satirlariCiz();
+          UI.toast(WebDil.t('SKT uyarı süresi kaydedildi'), 'success');
+        } catch (err) {
+          e.target.value = String(sktAy);
+          UI.toast(err.message, 'error');
+        }
+      });
       window.UrunSecici.kur(container);
       document.getElementById('mk-ekle').addEventListener('click', () => {
         const ilac = window.UrunSecici.al(document.getElementById('mk-ilac'));
@@ -328,6 +442,7 @@
         satirlar[Number(i)][e.target.dataset.alan] = e.target.value;
         const tr = e.target.closest('tr');
         const s = satirlar[Number(i)];
+        if (e.target.dataset.alan === 'skt') tr.querySelector('.mk-skt-uyari').innerHTML = sktUyarisi(s.skt);
         tr.querySelector('.mk-birim').textContent = UI.tl(birimMaliyet(s));
         tr.querySelector('.mk-tutar').textContent = UI.tl(Number(s.alis_fiyati) * Number(s.adet || 0));
         toplamCiz();
@@ -356,6 +471,8 @@
       function eFaturaOnizle(v, tedarikciListesi) {
         const f = v.fatura;
         let kdvDahil = true;
+        // Seçenek, kayıtlıysa (kaldırılabilsin) ya da bir paket satırına 1 yazılınca görünür
+        const paketSorulur = () => v.paket_varsayilani || v.satirlar.some((s) => s.koli?.tur === 'paket' && s.koli.kutu_adedi === 1 && !s.koli.kilitli);
         // Katalogdaki alis (MF dahil birim maliyet) ile bu faturadaki birim maliyet karsilastirmasi
         const birimMaliyetHesapla = (s, dahil) => {
           const fiyat = dahil ? s.birim_fiyat_kdv_dahil : s.birim_fiyat_kdv_haric;
@@ -387,14 +504,16 @@
           <div class="tablo-kaydir"><table><thead><tr><th>Faturadaki ürün</th><th>Barkod</th><th class="num">Adet</th><th class="num">MF</th><th class="num">Birim fiyat</th><th class="num">MF dahil birim maliyet</th><th class="num">Önceki alış</th><th>Parti / SKT</th><th>Katalogdaki ürün</th></tr></thead>
           <tbody>${v.satirlar
             .map(
-              (s, i) => `<tr><td>${UI.esc(s.ad)}${psfHtml(s.psf_uyarisi, v.fatura_id, s.fatura_kalem_id)}</td><td>${UI.esc(s.barkod || '-')}</td><td class="num">${s.adet}</td><td class="num">${s.mf || '-'}</td>
+              (s, i) => `<tr><td>${UI.esc(s.ad)}${psfHtml(s.psf_uyarisi, v.fatura_id, s.fatura_kalem_id)}</td><td>${UI.esc(s.barkod || '-')}</td><td class="num"><span data-ef-adet="${i}">${s.adet}</span>${koliHtml(s, i)}</td><td class="num" data-ef-mf="${i}">${s.mf || '-'}</td>
                 <td class="num ef-fiyat" data-i="${i}">${UI.tl(s.birim_fiyat_kdv_dahil)}</td><td class="num ef-maliyet" data-i="${i}">${maliyetMetni(s, true)}</td><td class="num ef-degisim" data-i="${i}">${degisim(s, true)}</td><td>${UI.esc([s.parti_no, s.skt].filter(Boolean).join(' / ') || '-')}</td>
                 <td>${window.UrunSecici.html({ id: 'ef-' + i, gerekli: false })}
                   ${!s.ilac_id && s.titck ? `<br><button type="button" class="secondary" data-ef-titck="${i}" style="margin-top:4px">TİTCK'dan kataloğa ekle</button>` : ''}
                   ${s.ilac_id && s.eslesme === 'ad' ? '<br><small class="form-ipucu">adla eşleşti, kontrol edin</small>' : ''}</td></tr>`
             )
             .join('')}</tbody></table></div>
-          <div class="modal-actions"><button type="button" class="secondary" data-action="kapat">Vazgeç</button><button type="button" id="ef-aktar" ${v.stoga_aktarilabilir === false ? 'disabled' : ''}>Forma aktar</button></div>`);
+          ${v.satirlar.some((s) => s.koli && !s.koli.kutu_adedi) ? `<p class="form-ipucu">${UI.esc(WebDil.t('Koli ya da paket yazan satırda 1 kolinin kaç kutu olduğunu bir kez girin; bu depo ve ürün için hatırlanır. Satır tutarı değişmez.'))}</p>` : ''}
+          ${v.satirlar.some((s) => s.koli?.tur === 'paket') ? `<label id="ef-paket-alan" style="font-weight:normal" ${paketSorulur() ? '' : 'hidden'}><input type="checkbox" id="ef-paket" style="width:auto" ${v.paket_varsayilani ? 'checked' : ''} /> ${UI.esc(WebDil.t('Bu depoda paket = 1 kutu (bütün ürünler)'))}</label>` : ''}
+          <div class="modal-actions"><button type="button" class="secondary" data-action="kapat">Vazgeç</button>${v.fatura_id && v.stoga_aktarilabilir ? `<button type="button" class="secondary" id="ef-bagla">${UI.esc(WebDil.t('Daha önce girilen mala bağla'))}</button>` : ''}<button type="button" id="ef-aktar" ${v.stoga_aktarilabilir === false ? 'disabled' : ''}>Forma aktar</button></div>`);
         psfBagla(modal);
         const seciciler = v.satirlar.map((satir, i) => {
           const secici = window.UrunSecici.bagla(modal.querySelector('#ef-' + i).closest('[data-urun-secici]'));
@@ -402,8 +521,13 @@
           return secici;
         });
         modal.querySelector('[data-action="kapat"]').addEventListener('click', () => UI.closeModal(modal));
-        modal.querySelector('#ef-fiyat').addEventListener('change', (e) => {
-          kdvDahil = e.target.value === 'dahil';
+        if (v.fatura_id && v.stoga_aktarilabilir) {
+          modal.querySelector('#ef-bagla').addEventListener('click', () => girisSec(v.fatura_id, modal.querySelector('#ef-ted').value, async () => {
+            UI.closeModal(modal);
+            await view.render(container);
+          }));
+        }
+        const fiyatlariCiz = () => {
           modal.querySelectorAll('.ef-fiyat').forEach((td) => {
             const s = v.satirlar[Number(td.dataset.i)];
             td.textContent = UI.tl(kdvDahil ? s.birim_fiyat_kdv_dahil : s.birim_fiyat_kdv_haric);
@@ -412,6 +536,56 @@
             td.textContent = maliyetMetni(v.satirlar[Number(td.dataset.i)], kdvDahil);
           });
           modal.querySelectorAll('.ef-degisim').forEach((td) => (td.innerHTML = degisim(v.satirlar[Number(td.dataset.i)], kdvDahil)));
+        };
+        modal.querySelector('#ef-fiyat').addEventListener('change', (e) => {
+          kdvDahil = e.target.value === 'dahil';
+          fiyatlariCiz();
+        });
+        const koliYaz = (i, n) => {
+          const s = v.satirlar[i];
+          s.koli.kutu_adedi = n;
+          koliHesapla(s);
+          modal.querySelector(`[data-ef-adet="${i}"]`).textContent = s.adet;
+          modal.querySelector(`[data-ef-mf="${i}"]`).textContent = s.mf || '-';
+        };
+        modal.querySelectorAll('[data-ef-koli]').forEach((alan) => alan.addEventListener('input', () => {
+          const i = Number(alan.dataset.efKoli);
+          const n = Number(alan.value);
+          koliYaz(i, Number.isInteger(n) && n >= 1 && n <= 10000 ? n : null);
+          Object.assign(v.satirlar[i].koli, { degisti: true, kaynak: null });
+          const paketAlani = modal.querySelector('#ef-paket-alan');
+          if (paketAlani) paketAlani.hidden = !paketSorulur();
+          fiyatlariCiz();
+        }));
+        if (v.satirlar.some((s) => s.koli?.tur === 'paket')) modal.querySelector('#ef-paket').addEventListener('change', async (e) => {
+          const kutu = e.target;
+          kutu.disabled = true;
+          try {
+            await Api.put('/api/mal-kabul/paket-varsayilani', { acik: kutu.checked, birim: 'paket', fatura_id: v.fatura_id || null, tedarikci_vkn: f.tedarikci.vkn || null, tedarikci_ad: f.tedarikci.ad || null });
+            v.paket_varsayilani = kutu.checked;
+            v.satirlar.forEach((s, i) => {
+              if (s.koli?.tur !== 'paket' || s.koli.kilitli) return;
+              const alan = modal.querySelector(`[data-ef-koli="${i}"]`);
+              // Ürünün kendi çarpanı ve elle yazılmış başka bir sayı korunur
+              if (kutu.checked && s.koli.kaynak !== 'urun' && (!s.koli.kutu_adedi && !alan.value || s.koli.kutu_adedi === 1)) {
+                alan.value = '1';
+                koliYaz(i, 1);
+                Object.assign(s.koli, { kaynak: 'depo', degisti: false });
+              } else if (!kutu.checked && s.koli.kaynak === 'depo') {
+                alan.value = '';
+                koliYaz(i, null);
+                s.koli.kaynak = null;
+              }
+            });
+            fiyatlariCiz();
+            UI.toast(WebDil.t(kutu.checked ? 'Bu depoda 1 paket, 1 kutu sayılacak' : 'Depo geneli paket kaydı kaldırıldı'), 'success');
+          } catch (err) {
+            kutu.checked = !kutu.checked;
+            UI.toast(err.message, 'error');
+          } finally {
+            kutu.disabled = false;
+            modal.querySelector('#ef-paket-alan').hidden = !paketSorulur();
+          }
         });
         const tedUyari = modal.querySelector('#ef-ted-uyari');
         if (tedUyari) modal.querySelector('#ef-ted').addEventListener('change', () => { tedUyari.hidden = true; });
@@ -448,6 +622,22 @@
           }
         });
         modal.querySelector('#ef-aktar').addEventListener('click', async () => {
+          for (const [i, secici] of seciciler.entries()) {
+            const s = v.satirlar[i];
+            const ilac = secici.urun();
+            if (!s.koli || s.koli.kilitli || !ilac) continue;
+            if (!s.koli.kutu_adedi) {
+              modal.querySelector(`[data-ef-koli="${i}"]`).focus();
+              return UI.toast(WebDil.t('{urun}: 1 {birim} içinde kaç kutu olduğunu girin', { urun: s.ad, birim: WebDil.t(s.koli.tur) }), 'error');
+            }
+            // Depo geneli kayıttan gelen 1, ürünün kendi çarpanı olarak yazılmaz (sunucu farklıysa durdurur)
+            if (!s.koli.degisti && (ilac.id === s.ilac_id || s.koli.kaynak === 'depo')) continue;
+            try {
+              await Api.put('/api/mal-kabul/koli-carpani', { ilac_id: ilac.id, kutu_adedi: s.koli.kutu_adedi, birim: s.koli.birim,
+                fatura_id: v.fatura_id || null, fatura_kalem_id: s.fatura_kalem_id || null, tedarikci_vkn: f.tedarikci.vkn || null, tedarikci_ad: f.tedarikci.ad || null });
+              s.koli.degisti = false;
+            } catch (err) { return UI.toast(err.message, 'error'); }
+          }
           const yeni = [];
           seciciler.forEach((secici, i) => {
             const s = v.satirlar[i];
@@ -458,7 +648,8 @@
             const fiyat = kdvDahil ? s.birim_fiyat_kdv_dahil : s.birim_fiyat_kdv_haric;
             yeni.push({
               ilac_id: ilac.id, ilac_adi: ilac.ad, fatura_kalem_id: s.fatura_kalem_id,
-              adet, mf, alis_fiyati: fiyat ?? (adet ? '' : 0), parti_no: s.parti_no || '', skt: s.skt || ''
+              adet, mf, alis_fiyati: fiyat ?? (adet ? '' : 0), parti_no: s.parti_no || '', skt: s.skt || '',
+              ...(s.koli ? { koli_carpani: s.koli.kutu_adedi } : {})
             });
           });
           if (!yeni.length) return UI.toast('Aktarılacak eşleşmiş satır yok', 'error');
@@ -536,12 +727,21 @@
             k = await gonder();
           } catch (err) {
             // Ayni fatura daha once islenmis ya da ayni mal faturasiz girilmis: eczaci bilerek onaylarsa yine kaydedilir
-            const onay = err.data?.kod === 'faturasiz_kabul_var' ? 'faturasiz_kabul_onay' : err.data?.mukerrer ? 'mukerrer_onay' : null;
+            const kod = err.data?.kod;
+            const onay = kod === 'faturasiz_kabul_var' ? 'faturasiz_kabul_onay' : kod === 'skt_gecmis' ? 'skt_gecmis_onay' : err.data?.mukerrer ? 'mukerrer_onay' : null;
             if (!onay || onaylar[onay]) throw err;
+            if (faturaId && onay !== 'skt_gecmis_onay') {
+              const karar = await faturasizKarari(err.message);
+              if (karar === 'bagla') return void girisSec(faturaId, document.getElementById('mk-tedarikci').value, () => view.render(container));
+              if (!karar) return;
+              onaylar[onay] = true;
+              continue;
+            }
             if (!(await UI.onay(`${err.message} ${WebDil.t('Yine de stoğa kaydedilsin mi?')}`, { onayMetni: 'Stoğa kaydet', tehlikeli: true }))) return;
             onaylar[onay] = true;
           }
           UI.toast(`Mal kabul #${k.id} kaydedildi, stoğa işlendi`, 'success');
+          if (k.skt_uyarilari?.length) UI.toast(WebDil.t('Miadı yakın ürün girildi: {liste}', { liste: k.skt_uyarilari.map((u) => `${u.ad} (${UI.tarih(u.skt)})`).join(', ') }), 'info');
           await view.render(container);
           if (k.psf_uyarilari?.length) document.getElementById('mk-psf-sonuc').innerHTML = k.psf_uyarilari.map((u) => psfHtml(u, u.fatura_id, u.fatura_kalem_id)).join('');
           if (k.fiyat_onerileri && k.fiyat_onerileri.length) fiyatOnerisiGoster(k.fiyat_onerileri);
