@@ -19,3 +19,6 @@ ios/App/App/config.xml
 *.jks
 *.keystore
 key.properties
+
+# Firebase: istemci ayari ve hizmet hesabi ASLA commit edilmez
+google-services.json
