@@ -22,6 +22,7 @@ function hesapGovdesi(b) {
 }
 
 router.get('/hesaplar', (req, res) => {
+  BM.kopuklariCoz(req.user.sube_id);
   res.json(
     db
       .prepare(
@@ -84,6 +85,7 @@ router.post('/hesaplar/:id/ekstre', (req, res) => {
 router.get('/hesaplar/:id/hareketler', (req, res) => {
   const h = hesapGetir(req);
   if (!h) return res.status(404).json({ error: 'Hesap bulunamadı' });
+  BM.kopuklariCoz(req.user.sube_id);
   const kosul = ['hesap_id = ?'];
   const p = [h.id];
   if (['bekliyor', 'eslesti', 'aciklandi'].includes(req.query.durum)) {

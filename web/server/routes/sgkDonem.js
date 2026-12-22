@@ -38,7 +38,7 @@ function donemHesapla(sube, donem) {
   const satisGun = sqlYerelGun('s.tarih');
   const receteler = db.prepare(`SELECT r.id, r.recete_no, r.alim_tarihi, r.toplam, r.odenecek,
     r.katilim_payi, r.eczane_indirimi, r.silindi, s.id AS satis_id, s.toplam_tutar AS satis_toplami,
-    (SELECT COUNT(*) FROM satislar diger WHERE diger.sube_id = r.sube_id AND diger.recete_no = r.recete_no) AS satis_sayisi,
+    (SELECT COUNT(*) FROM satislar diger WHERE diger.sube_id = r.sube_id AND diger.recete_no = r.recete_no AND diger.iptal_tarihi IS NULL) AS satis_sayisi,
     (SELECT COALESCE(SUM(i.toplam_tutar), 0) FROM iadeler i WHERE i.satis_id = s.id AND i.sube_id = r.sube_id) AS iade_tutari,
     EXISTS (SELECT 1 FROM satis_kalemleri sk JOIN ilaclar u ON u.id = sk.ilac_id
       WHERE sk.satis_id = s.id AND u.urun_tipi = 'ilac' AND u.barkod IS NOT NULL AND u.barkod <> ''

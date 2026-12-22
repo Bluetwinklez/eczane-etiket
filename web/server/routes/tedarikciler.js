@@ -290,6 +290,7 @@ router.delete('/hareketler/:id', requireRole('admin'), (req, res) => {
       }
       db.prepare('DELETE FROM tedarikci_hareketleri WHERE id = ?').run(h.id);
     }
+    require('../bankaMutabakat').kopuklariCoz(h.sube_id);
     return { durum: 204 };
   });
   if (!sonuc) return;
@@ -483,7 +484,15 @@ router.delete('/:id', yonetici, (req, res) => {
   })) {
     return res.status(409).json({ error: 'Cari bakiyesi kapanmamış tedarikçi silinemez' });
   }
-  db.prepare('DELETE FROM tedarikciler WHERE id = ?').run(req.params.id);
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    db.prepare('DELETE FROM tedarikciler WHERE id = ?').run(req.params.id);
+    for (const sube of subeler.keys()) require('../bankaMutabakat').kopuklariCoz(sube);
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
   res.status(204).end();
 });
 
