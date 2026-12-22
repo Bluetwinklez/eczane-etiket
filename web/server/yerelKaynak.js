@@ -626,7 +626,7 @@ function Oku-Satirlar($komut) {
       $satir = New-Object 'object[]' $r.FieldCount
       for ($i = 0; $i -lt $r.FieldCount; $i++) {
         if ($r.IsDBNull($i)) { continue }
-        # 29 haneden uzun ondalık .NET decimal'e sığmaz
+        # 29 haneden uzun ondalık .NET decimal türüne sığmaz
         if ($ondalik[$i]) { $satir[$i] = $r.GetSqlDecimal($i).ToString(); continue }
         $deger = $r.GetValue($i)
         if ($deger -is [byte[]]) { continue }

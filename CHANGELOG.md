@@ -5,6 +5,38 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.123]
+
+### Fatura
+
+- Fatura listesinde birden çok faturayı işaretleyip sırayla onaylayabilirsiniz; isterseniz onaylananlar stoğa da alınır.
+- Elle kontrol isteyen, sonradan değişmiş ya da hata veren fatura onaylanmaz; nedeni sonuç listesinde yazar ve faturayı oradan açabilirsiniz.
+- Telefonda faturanın kalemler penceresinde, ürüne bağlı olmayan satırlar "Ürünle eşleştir" düğmesiyle katalogdaki ürüne bağlanabiliyor. Önce öneriler çıkar; ürünü adıyla, barkoduyla ya da kamerayla da bulabilirsiniz. Yanlış eşleşme değiştirilebilir ya da kaldırılabilir.
+- Satırlar eşleşince fatura bilgisayara geçmeden telefondan stoğa alınabiliyor. Onaylı faturada eşleşme değişirse, bilgisayardaki gibi yeniden onay istenir.
+- Katalogda olmayan ama TİTCK listesinde bulunan barkodlu ürün, satış fiyatı yazılarak telefondan kataloğa eklenip satıra bağlanabiliyor.
+- Tedarikçi, VKN, fatura no, tarih, vade, para birimi, toplamlar ve not telefondan düzeltilebiliyor. Kayıttan sonra kontrol uyarıları pencerede gösterilir.
+
+### Mal kabul
+
+- Faturasız girilen mal, fatura sonradan gelince o girişe bağlanabiliyor: stok ikinci kez artmaz; maliyet, borç, ödeme şekli ve vade faturadan alınır. Miktarlar ürün ürün gösterilir, bağlantı geri alınabilir.
+- Mal kabulde ve fatura onayında son kullanma tarihi yaklaşan ürünler uyarılır; süre ay olarak ayarlanır (başlangıçta 6 ay). Tarihi geçmiş ürün ancak onaylanırsa stoğa girer.
+- Birimi koli ya da paket olan fatura satırında "1 koli kaç kutu" bir kez girilir, o depo ve ürün için hatırlanır; stok ve birim maliyet kutuya çevrilir, tutar değişmez. Kutu adedi bilinmiyorsa otomatik stok girişi bekler.
+- Her kutuyu "paket" yazan depo için "Bu depoda paket = 1 kutu (bütün ürünler)" seçilebilir; otomatik stok girişi o depoda sormadan sürer.
+
+### Satış
+
+- Yanlışlıkla yapılan satış, aynı gün ve kasa kapanmadan Satış İadeleri ekranından tek adımda iptal edilebilir: stok, ödeme, veresiye borcu, puan, hediye çeki ve kasa tutarları geri alınır, satış listede "İptal" olarak kalır. Yazarkasa fişini, POS çekimini ya da Medula/İTS bildirimini program iptal etmez; e-Arşiv faturalı ve SGK reçeteli satış iptal edilemez.
+- İadeden sonra ve iade geçmişinden "İade fişi" yazdırılabilir (mali belge değildir).
+- Veresiye hesabından seçtiğiniz tarih aralığı için açılış ve kapanış bakiyeli ekstre yazdırılır, PDF ya da Excel olarak alınır.
+- Tedarikçinin cari hesabından, seçtiğiniz tarihteki bakiyeyi ve hareket özetini gösteren cari mutabakat yazısı yazdırılır.
+
+### Veri taşıma
+
+- Eski programın SQL Server yedeği (.bak) ve veri dosyası (.mdf) artık doğrudan okunuyor; SQL Server kurmak ya da listeleri tek tek Excel'e aktarmak gerekmiyor.
+- Yedeğin tarihi, tabloları ve kayıt sayıları önce gösterilir; ürün, müşteri ve tedarikçi olabilecek tablolar üstte gelir. Seçtiğiniz tabloda sütun eşleştirme, kuru çalıştırma ve geri alma eskisi gibi çalışır.
+- 150 MB'tan küçük yedekler sayfadan yüklenir; daha büyükleri Eczam'ın kurulu olduğu bilgisayarda "Klasör seç" ile bulunur.
+- Sıkıştırılmış, şifreli, fark ya da eksik parçalı yedeklerde ne yapmanız gerektiği açıkça yazılır.
+
 ## [1.14.122]
 
 ### Sistem
