@@ -509,7 +509,7 @@ function yerelOcrYaz(fatura, sonuc, { otomatikStok = false, kullanici = null, be
 // Paket 18: yz yalnız belge için dış aktarım onayı verildiyse doğrudur (onay kaydı burada açılır ve okut'a geçer);
 // yzOnayBekliyor yapay zekâ bağlı ama onay yok demektir (belge gönderilmez). ocrKonumlar/ocrMotor yerel OCR'ın
 // satır konumları ve motor adıdır; pdfBelge metin katmanından okunan özgün PDF'tir (konum ve kaynak belge).
-function fotoFaturaKaydet({ otomatikStok = false, kullanici, resimler, qr, qrMetin, yz, ocrMetin, islem, kaynak, secim, ozgunler = [], pdfSonuc = null, ozetSayfalari = null, icerde = null, yzOnayBekliyor = false, ocrKonumlar = null, ocrMotor = null, pdfBelge = null, sablonMetni = null, belgeOnayi = true, yerelHazir = null }) {
+function fotoFaturaKaydet({ otomatikStok = false, kullanici, resimler, qr, qrMetin, yz, ocrMetin, islem, kaynak, secim, ozgunler = [], pdfSonuc = null, ozetSayfalari = null, icerde = null, yzOnayBekliyor = false, ocrKonumlar = null, ocrMotor = null, pdfBelge = null, sablonMetni = null, belgeOnayi = true, yerelHazir = null, epostadan = false }) {
   const qrBasligi = qr ? normalize({ kalemler: [] }, qr).baslik : null;
   const sonuc = pdfSonuc || (!yz && (yerelHazir || (ocrMetin ? metindenFaturaCoz(ocrMetin, qr) : null)));
   const yerelSonuc = yerelOcrAnlamliMi(sonuc) ? sonuc : null;
@@ -548,8 +548,8 @@ function fotoFaturaKaydet({ otomatikStok = false, kullanici, resimler, qr, qrMet
     }
     const varsayilanDurum = yz ? 'okunuyor' : 'bekliyor';
     const id = Number(db
-      .prepare(`INSERT INTO faturalar (sube_id, kullanici_id, kaynak, durum, sayfa_sayisi, qr_veri) VALUES (?, ?, 'foto', ?, ?, ?)`)
-      .run(kullanici.sube_id, kullanici.id, varsayilanDurum, resimler.length, qr ? qrMetin : null).lastInsertRowid);
+      .prepare(`INSERT INTO faturalar (sube_id, kullanici_id, kaynak, durum, sayfa_sayisi, qr_veri, epostadan) VALUES (?, ?, 'foto', ?, ?, ?, ?)`)
+      .run(kullanici.sube_id, kullanici.id, varsayilanDurum, resimler.length, qr ? qrMetin : null, Number(epostadan)).lastInsertRowid);
     let durum = varsayilanDurum;
     if (yerelSonuc) {
       const metin = sablonMetni ?? (pdfSonuc && pdfBelge?.pdf ? FB.metinOlustur(pdfBelge.pdf.sayfalar) : ocrMetin);
@@ -995,9 +995,11 @@ function kuyrukTaslagiYaz({ is, belgeler, secim, icerde }) {
   // belge bazında onay vererek "Yapay zekâ ile oku"yu seçebilir. Şubede kalıcı izin açıksa yerelde okunamayan
   // fotoğraflı taslak onay sorulmadan (maskelenerek) okunur; PDF sayfası sunucuda görüntü olmadığından gönderilmez.
   const yzBagli = !yerelOkundu && asistanEtkinMi() && OG.kipOku(is.sube_id) !== 'kapali';
-  const yz = yzBagli && kaliciIzinAcikMi(is.sube_id) && belgeler.some((b) => b.uzanti !== 'pdf');
+  // E-postadan gelen belge (faturaEposta.js; istemci bu ön eki gönderemez) kalıcı izin açık olsa da kendiliğinden gönderilmez.
+  const epostadan = String(is.istek_anahtari || '').startsWith('eposta:');
+  const yz = yzBagli && !epostadan && kaliciIzinAcikMi(is.sube_id) && belgeler.some((b) => b.uzanti !== 'pdf');
   const sonuc = fotoFaturaKaydet({
-    kullanici, qr, qrMetin, yz, ocrMetin, islem: null, secim, pdfSonuc, icerde, yzOnayBekliyor: yzBagli && !yz, sablonMetni: metin, belgeOnayi: false,
+    kullanici, qr, qrMetin, yz, ocrMetin, islem: null, secim, pdfSonuc, icerde, epostadan, yzOnayBekliyor: yzBagli && !yz, sablonMetni: metin, belgeOnayi: false,
     yerelHazir: yerelOkundu && !pdfSonuc ? yerelCozum : null,
     kaynak: belgeler.some((b) => b.uzanti === 'pdf') ? 'pdf' : 'foto',
     resimler: belgeler.filter((b) => b.uzanti !== 'pdf').map((b) => ({ veri: b.veri, uzanti: b.uzanti })),
@@ -1138,7 +1140,7 @@ router.post('/elle', faturaYetki('yukle'), (req, res) => {
 });
 
 // ---- e-Fatura / e-Arsiv XML (ya da zip) yukleme: birebir dogru veri ----
-function xmlIceriAl(dosya, { otomatikStok = false, subeId, kullaniciId, klasorden = false, depodan = false, secim }) {
+function xmlIceriAl(dosya, { otomatikStok = false, subeId, kullaniciId, klasorden = false, depodan = false, epostadan = false, secim }) {
   let f;
   try {
     f = dosyadanFatura(dosya);
@@ -1175,9 +1177,9 @@ function xmlIceriAl(dosya, { otomatikStok = false, subeId, kullaniciId, klasorde
   });
   veri.baslik.para_birimi = b.para;
   const ettn = veri.baslik.ettn?.trim().toLowerCase();
-  if ((klasorden || depodan) && !ettn) return { gecersiz: true, hata: 'Otomatik alınan faturada ETTN gerekli.' };
-  // Depodan toplu çekme, eczacının iptal ettiği faturayı kendiliğinden geri getirmez (elle yüklenirse yeni kayıt açılır)
-  if (depodan && db.prepare('SELECT 1 FROM faturalar WHERE sube_id = ? AND iptal_tarihi IS NOT NULL AND lower(trim(ettn)) = ? LIMIT 1').get(subeId, ettn)) {
+  if ((klasorden || depodan || epostadan) && !ettn) return { gecersiz: true, hata: 'Otomatik alınan faturada ETTN gerekli.' };
+  // Depodan toplu çekme ve e-postadan alma, eczacının iptal ettiği faturayı kendiliğinden geri getirmez (elle yüklenirse yeni kayıt açılır)
+  if ((depodan || epostadan) && db.prepare('SELECT 1 FROM faturalar WHERE sube_id = ? AND iptal_tarihi IS NOT NULL AND lower(trim(ettn)) = ? LIMIT 1').get(subeId, ettn)) {
     return { tekrar: true, kod: 'fatura_iptal', hata: 'Bu fatura daha önce iptal edilmiş.' };
   }
   const ozet = dosyaOzeti('xml', 'xml', { dosya });
@@ -1189,7 +1191,7 @@ function xmlIceriAl(dosya, { otomatikStok = false, subeId, kullaniciId, klasorde
   const ozgunYaz = (faturaId) => ozgun && FB.ozgunKaydet({ faturaId, subeId, kullaniciId, belge: ozgun, yazilanlar });
   db.exec('BEGIN IMMEDIATE');
   try {
-    const karar = yuklemeKarari(subeId, veri.baslik, { ...secim, ozet, kalemler: veri.kalemler, otomatik: klasorden || depodan });
+    const karar = yuklemeKarari(subeId, veri.baslik, { ...secim, ozet, kalemler: veri.kalemler, otomatik: klasorden || depodan || epostadan });
     if (karar.durumKodu) {
       if (karar.baglandi) ozgunYaz(karar.fatura_id);
       db.exec('COMMIT');
@@ -1197,8 +1199,8 @@ function xmlIceriAl(dosya, { otomatikStok = false, subeId, kullaniciId, klasorde
     }
     const belgeTipi = String(b.tip || '').toLocaleUpperCase('tr-TR') === 'IADE' ? 'iade' : 'alis';
     const id = Number(db.prepare(
-      "INSERT INTO faturalar (sube_id, kullanici_id, kaynak, durum, klasorden, belge_tipi, belge_turu) VALUES (?, ?, 'xml', 'okundu', ?, ?, ?)"
-    ).run(subeId, kullaniciId, Number(klasorden), belgeTipi, belgeTipi).lastInsertRowid);
+      "INSERT INTO faturalar (sube_id, kullanici_id, kaynak, durum, klasorden, epostadan, belge_tipi, belge_turu) VALUES (?, ?, 'xml', 'okundu', ?, ?, ?, ?)"
+    ).run(subeId, kullaniciId, Number(klasorden), Number(epostadan), belgeTipi, belgeTipi).lastInsertRowid);
     kalemleriYaz(id, veri.kalemler, [], veri.baslik);
     const uyarilar = [...(f.uyarilar || []), ...kayitUyarilari(veri, true).filter((u) => !/okunamadı/.test(u))];
     const durum = uyarilar.length ? 'kontrol' : 'okundu';
@@ -1310,6 +1312,29 @@ router.post('/klasor/tara', faturaYetki('yonetim'), requireRole('admin'), async 
   res.json(await K.tara(req.user.sube_id));
 });
 
+// ---- E-posta kutusundan alma (faturaEposta.js) ----
+router.get('/eposta', faturaYetki('goruntule'), (req, res) => {
+  res.json(require('../faturaEposta').gorunum(req.user));
+});
+
+const epostaIsi = (fn) => async (req, res) => {
+  if (!duzNesneMi(req.body)) return res.status(400).json({ error: 'Geçersiz istek gövdesi' });
+  const E = require('../faturaEposta');
+  try {
+    res.json(await fn(E, req));
+  } catch (err) {
+    if (err instanceof E.EpostaHatasi) return res.status(400).json({ error: err.message });
+    throw err;
+  }
+};
+router.put('/eposta', faturaYetki('yonetim'), requireRole('admin'), epostaIsi((E, req) => E.ayarla(req.body, req.user)));
+router.post('/eposta/dene', faturaYetki('yonetim'), requireRole('admin'), epostaIsi((E, req) => E.dene(req.body, req.user)));
+router.post('/eposta/tara', faturaYetki('yonetim'), requireRole('admin'), async (req, res) => {
+  const E = require('../faturaEposta');
+  if (!E.ayarOku(req.user.sube_id).aktif || E.kapaliNedeni()) return res.status(404).json({ error: 'Bu şubede e-postadan fatura alma açık değil' });
+  res.json(await E.tara(req.user.sube_id));
+});
+
 router.post('/xml', faturaYetki('yukle'), express.raw({ type: () => true, limit: '20mb' }), (req, res) => {
   const secim = yuklemeSecimi(req, res);
   if (!secim) return;
@@ -1404,7 +1429,7 @@ const limitOku = (deger) => {
   const n = Number(tekDeger(deger));
   return Number.isInteger(n) && n >= 1 && n <= 500 ? n : 500;
 };
-const LISTE_ALANLARI = `id, kaynak, klasorden, okuyan, durum, ${MUKERRER_ID_SQL} AS mukerrer_fatura_id, revizyon, iptal_tarihi, iptal_nedeni, mal_kabul_id, tedarikci_hareket_id, ters_islem_hareket_id, siparis_id,
+const LISTE_ALANLARI = `id, kaynak, klasorden, epostadan, okuyan, durum, ${MUKERRER_ID_SQL} AS mukerrer_fatura_id, revizyon, iptal_tarihi, iptal_nedeni, mal_kabul_id, tedarikci_hareket_id, ters_islem_hareket_id, siparis_id,
               belge_tipi, ${BELGE_TURU_SQL} AS belge_turu, kaynak_fatura_id, iade_nedeni, fiyat_farki_yonu, fiyat_farki_matrah, fiyat_farki_kdv, fiyat_farki_toplam,
               tedarikci_ad, fatura_no, tarih, vade_tarihi, kdv_haric, kdv, toplam, para_birimi, sayfa_sayisi, olusturma,
               favori, etiketler, notlar, COALESCE(odeme_sekli, 'belirsiz') AS odeme_sekli, odeme_sekli_kaynak`;

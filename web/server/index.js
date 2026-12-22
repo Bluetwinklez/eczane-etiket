@@ -81,6 +81,7 @@ function arkaPlanIsleriniBaslat() {
   require('./guncellemeServisi').zamanlayiciBaslat();
   require('./gunSonuOzeti').gunSonuZamanlayiciBaslat();
   require('./faturaKlasoru').izlemeyiBaslat();
+  require('./faturaEposta').izlemeyiBaslat();
   require('./aylikRapor').zamanlayiciBaslat();
   // Ay sonu alış raporu: eksik ayları kuyruklar, kapanmış ayları değişmez sürüm olarak arşivler (açılıştan 1 dk sonra).
   require('./alisRaporu').kapanisZamanlayicisiBaslat();

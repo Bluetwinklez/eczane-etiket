@@ -12,7 +12,7 @@ const AYAR_YOLLARI = [
   /^\/api\/(?:ayarlar|sistem\/ayarlar)(?:\/|$)/i,
   /^\/api\/(?:gun-sonu|aylik-rapor|okc|recete-kontrol|kamu\/(?:medula|its))\/ayar\/?$/i,
   /^\/api\/(?:sistem\/(?:https|iki-adim-politikasi)|belgeler\/yedek-ayari|yedekleme\/bulut|e-arsiv\/ayarlar|musteriler\/(?:sadakat\/ayarlar|kvkk\/saklama))\/?$/i,
-  /^\/api\/(?:sgk-donem\/[^/]+\/alici|siparisler\/depolar\/[^/]+\/ayar|faturalar\/(?:klasor|depo\/[^/]+))\/?$/i
+  /^\/api\/(?:sgk-donem\/[^/]+\/alici|siparisler\/depolar\/[^/]+\/ayar|faturalar\/(?:klasor|eposta(?:\/dene)?|depo\/[^/]+))\/?$/i
 ];
 const EKRAN_ANAHTAR_YOLU = /^\/api\/musteri-ekrani\/anahtar\/?$/i;
 const YEDEK_AKTARIM_YOLU = /^\/api\/yedekleme\/import(?:-dosya)?(?:[/?]|$)/i;

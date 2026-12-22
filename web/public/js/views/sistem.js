@@ -40,12 +40,13 @@
       'Bugünün özetini göster düğmesiyle içeriği inceleyin. Otomatik gönderimi açmadan önce e-posta bağlantısının yapılandırıldığını kontrol edin.',
       'Bu şubenin aylık raporunu kendi kartından ayrı ayarlayın. Bildirimleri varsayılana döndür seçeneği günlük özet ve aylık rapor e-posta ayarlarını sıfırlar.'
     ]],
-    ['baglantilar', 'Bağlantılar', ['kamu-kart', 'okc-kart', 'sms-kart', 'ai-kart', 'fatura-klasoru'], [
+    ['baglantilar', 'Bağlantılar', ['kamu-kart', 'okc-kart', 'sms-kart', 'ai-kart', 'fatura-klasoru', 'fatura-eposta'], [
       'Medula ve İTS ayarlarında doğru şubeyi ve çalışma modunu seçin. Deneme sonucunu canlı bağlantı doğrulaması olarak kullanmayın.',
       'ÖKC kartında cihaz bağlantısını kontrol edin. Canlı fiş işlemi öncesinde cihaz ve kurulum yetkilisiyle doğrulayın.',
       'SMS sağlayıcısı sunucudan ayarlanır. Bağlantıyı kontrol etmek için Test SMS düğmesini, gönderim izni olan bir test numarasıyla kullanın.',
       'Yapay zekâ kartında bağlantı durumuna bakın. Anahtarı sunucu ortamında ayarlayın ve başkalarıyla paylaşmayın.',
-      'Fatura klasörü kullanacaksanız sunucunun okuyabileceği klasörü seçin. Önce bir örnek fatura ile kontrol edin.'
+      'Fatura klasörü kullanacaksanız sunucunun okuyabileceği klasörü seçin. Önce bir örnek fatura ile kontrol edin.',
+      'Faturalar e-postayla geliyorsa posta kutusunu ve izinli gönderenleri yazın. Açmadan önce Bağlantıyı dene düğmesini kullanın; gelen faturaları kontrol edip siz onaylarsınız.'
     ]],
     ['guvenlik', 'Güvenlik', ['https-kart', 'iki-adim-politika', 'kvkk-saklama', 'ekran-kilit-kart', 'asistan-izin-kart', 'fatura-yz-izin-kart'], [
       'HTTPS kartında bağlantı durumunu inceleyin. Yönlendirmeyi değiştirmeden önce kullandığınız bilgisayar ve telefonun güvenli adrese eriştiğini kontrol edin.',
@@ -758,6 +759,101 @@
     });
   }
 
+  // E-posta kutusundan fatura alma (sunucu: faturaEposta.js). Şifre bu ekrana girilmez; yalnız tanımlı olup olmadığı gösterilir.
+  async function faturaEpostaKarti(kart) {
+    const veri = await Api.get('/api/faturalar/eposta');
+    if (!kart.isConnected) return;
+    const t = WebDil.t;
+    const a = veri.ayar;
+    const baslik = `<h3 id="fatura-eposta-baslik">${t('E-postadan fatura alma')}</h3>`;
+    if (veri.kapali_neden || !a) {
+      kart.innerHTML = `${baslik}<p class="form-ipucu">${UI.esc(t(veri.kapali_neden || 'Bu ayarı yalnız yönetici değiştirebilir.'))}</p>`;
+      return;
+    }
+    const SONUC = {
+      alindi: ['ok', 'Alındı'], tekrar: ['muted', 'Zaten kayıtlı'], hatali: ['danger', 'Hatalı'], atlandi: ['muted', 'Atlandı'],
+      kontrol: ['warn', 'Kontrol bekliyor'], isleniyor: ['muted', 'İşleniyor'], belge_yok: ['muted', 'Fatura eki yok']
+    };
+    const TUR = { xml: 'e-Fatura XML', pdf: 'PDF', jpg: 'JPEG', png: 'PNG', zip: 'ZIP', ileti: 'E-posta' };
+    const rozet = (s) => `<span class="badge ${(SONUC[s] || SONUC.isleniyor)[0]}">${t((SONUC[s] || SONUC.isleniyor)[1])}</span>`;
+    const belge = (b) => `<li>${UI.esc(t(TUR[b.tur] || 'Belge'))} ${rozet(b.sonuc)}${Number.isInteger(b.fatura_id) ? ` <a href="#faturalar?fatura=${b.fatura_id}">${t('Faturayı aç')} #${b.fatura_id}</a>` : ''}${b.neden ? ` ${UI.esc(t(b.neden))}` : ''}</li>`;
+    const son = veri.son;
+    kart.innerHTML = `${baslik}
+      <p class="form-ipucu" data-ayar-aciklama>${t('Depoların e-postayla gönderdiği e-Fatura XML, PDF ve fotoğraf eklerini fatura listesine alır. Posta kutunuzda hiçbir şey silinmez, taşınmaz ya da okundu yapılmaz.')}</p>
+      <p class="form-ipucu"><strong>${t('Gönderen adresi taklit edilebilir.')}</strong> ${t('Bu yüzden e-postadan gelen her fatura onayınızı bekler; otomatik stok girişi açık olsa bile kendiliğinden stoğa ya da borca işlenmez ve yapay zekâya kendiliğinden gönderilmez.')}</p>
+      <form data-eposta-form aria-labelledby="fatura-eposta-baslik">
+        <div class="form-grid">
+          <label>${t('Sunucu (IMAP)')} <input name="sunucu" value="${UI.esc(a.sunucu)}" placeholder="imap.ornek.com" autocomplete="off" maxlength="253" /></label>
+          <label>${t('Port (TLS)')} <input name="port" type="number" min="1" max="65535" required value="${UI.esc(a.port)}" /></label>
+          <label>${t('Kullanıcı adı')} <input name="kullanici" value="${UI.esc(a.kullanici)}" autocomplete="off" maxlength="254" /></label>
+          <label>${t('Posta klasörü')} <input name="klasor" required value="${UI.esc(a.klasor)}" maxlength="200" /></label>
+          <label>${t('Kaç gün geriye bakılsın')} <input name="gun" type="number" min="1" max="60" required value="${UI.esc(a.gun)}" /></label>
+          <label>${t('Kaç dakikada bir bakılsın')} <input name="aralik_dk" type="number" min="5" max="1440" required value="${UI.esc(a.aralik_dk)}" /></label>
+        </div>
+        <label>${t('İzinli gönderenler (her satıra bir adres ya da alan adı)')}
+          <textarea name="izinliler" rows="3" style="width:100%" placeholder="fatura@depo-ornek.com">${UI.esc(a.izinliler.join('\n'))}</textarea></label>
+        <p class="form-ipucu">${t('Alan adı yazarsanız o alan adındaki herkes izinli olur, alt alan adları olmaz. Herkesin hesap açabildiği e-posta hizmetlerinde alan adı değil tam adres yazın.')}</p>
+        <p data-eposta-sifre>${t('Şifre')}: ${veri.sifre.tanimli ? `<span class="badge ok">${t('Tanımlı')}</span>` : `<span class="badge warn">${t('Tanımlı değil')}</span>`}</p>
+        <p class="form-ipucu">${t('Şifre buraya yazılmaz ve programda saklanmaz. Sunucudaki web/.env dosyasına {ad}=şifre satırını ekleyip programı yeniden başlatın. Tek kutu varsa ECZAM_EPOSTA_SIFRE adı da olur. E-posta hizmetiniz ayrı bir uygulama şifresi isteyebilir.', { ad: UI.esc(veri.sifre.degisken) })}</p>
+        <label><input type="checkbox" name="aktif" style="width:auto" ${a.aktif ? 'checked' : ''} /> ${t('E-postadan fatura almayı aç')}</label>
+        <div class="toolbar" style="margin-top:10px">
+          <button type="submit">${t('Kaydet')}</button>
+          <button type="button" class="secondary" data-eposta-dene>${t('Bağlantıyı dene')}</button>
+          ${veri.aktif ? `<button type="button" class="secondary" data-eposta-tara>${t('Şimdi denetle')}</button>` : ''}
+        </div>
+      </form>
+      <p role="status" data-eposta-durum></p>
+      ${son ? `<p>${t('Son denetim {tarih}: {ileti} ileti okundu, {alinan} fatura alındı, {kuyruga} belge okumaya verildi, {tekrar} tekrar, {hatali} hatalı, {bekleyen} bekliyor, {izinsiz} ileti izinli değil.', {
+        tarih: UI.esc(UI.tarih(son.tarih)), ileti: son.ileti, alinan: son.alinan, kuyruga: son.kuyruga, tekrar: son.tekrar, hatali: son.hatali, bekleyen: son.bekleyen, izinsiz: son.izinsiz })}</p>` : ''}
+      ${son?.hata ? `<p data-eposta-hata><span class="badge danger">${t('Sorun')}</span> ${UI.esc(t(son.hata))}${veri.sonraki ? ` ${t('Art arda {n} başarısız denetim. Sonraki deneme: {tarih}', { n: veri.ardisik_hata, tarih: UI.esc(UI.tarih(veri.sonraki)) })}` : ''}</p>` : ''}
+      ${veri.iletiler.length ? `<details data-eposta-iletiler><summary>${t('Son e-postalar')} (${veri.iletiler.length})</summary><ul>
+        ${veri.iletiler.map((i) => `<li style="overflow-wrap:anywhere">${UI.esc(UI.tarih(i.tarih))} · ${UI.esc(i.gonderen || '')} ${rozet(i.sonuc)}${i.belgeler.length ? `<ul>${i.belgeler.map(belge).join('')}</ul>` : ''}</li>`).join('')}
+      </ul></details>` : ''}`;
+    const form = kart.querySelector('form');
+    const durum = kart.querySelector('[data-eposta-durum]');
+    const girdi = () => ({
+      aktif: form.elements.aktif.checked, sunucu: form.elements.sunucu.value, port: Number(form.elements.port.value),
+      kullanici: form.elements.kullanici.value, klasor: form.elements.klasor.value, gun: Number(form.elements.gun.value),
+      aralik_dk: Number(form.elements.aralik_dk.value), izinliler: form.elements.izinliler.value.split(/[\n,;]+/).map((x) => x.trim()).filter(Boolean)
+    });
+    // Hata formun altında kalır; yazılanlar silinmez
+    const calistir = async (is) => {
+      const dugmeler = [...form.querySelectorAll('button')];
+      for (const d of dugmeler) d.disabled = true;
+      durum.textContent = t('Bekleyin…');
+      try {
+        durum.textContent = await is() || '';
+      } catch (err) {
+        durum.textContent = t(err.message);
+      } finally {
+        for (const d of dugmeler) d.disabled = false;
+      }
+    };
+    const yenile = async (mesaj) => {
+      await faturaEpostaKarti(kart);
+      const yeni = kart.querySelector('[data-eposta-durum]');
+      if (yeni) yeni.textContent = mesaj;
+    };
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      calistir(async () => {
+        await Api.put('/api/faturalar/eposta', girdi());
+        await yenile(t('E-posta ayarı kaydedildi.'));
+      });
+    });
+    kart.querySelector('[data-eposta-dene]').addEventListener('click', () => {
+      if (!form.reportValidity()) return;
+      calistir(async () => {
+        const r = await Api.post('/api/faturalar/eposta/dene', girdi());
+        return r.tamam ? t('Bağlantı kuruldu. Seçilen günlerde {n} ileti var; hiçbiri indirilmedi.', { n: r.ileti }) : t(r.hata);
+      });
+    });
+    kart.querySelector('[data-eposta-tara]')?.addEventListener('click', () => calistir(async () => {
+      const r = await Api.post('/api/faturalar/eposta/tara');
+      await yenile(r.hata ? '' : t('E-posta kutusu denetlendi.'));
+    }));
+  }
+
   // Yedek sagligi: son yedegin yasi, dosyanin okunabilirligi, bulut kopyasi, disk alani
   async function yedekSaglikCiz() {
     const kart = document.getElementById('yedek-saglik');
@@ -983,6 +1079,7 @@
         </div>
         <div class="card" id="kvkk-saklama"></div>
         <div class="card" id="fatura-klasoru"></div>
+        <div class="card" id="fatura-eposta"></div>
         <div class="card" id="yedek-saglik"></div>
         <div class="card" id="ai-kart" hidden></div>
         <section class="card" id="asistan-izin-kart" aria-labelledby="asistan-izin-baslik" data-ayar-sozcukleri="yapay zeka palet yetki rol">
@@ -1146,6 +1243,7 @@
       saklamaKartiCiz(container.querySelector('#kvkk-saklama')).catch((err) => UI.toast(err.message, 'error'));
       yedekSaglikCiz();
       faturaKlasoruKarti(container.querySelector('#fatura-klasoru')).catch((err) => UI.toast(err.message, 'error'));
+      faturaEpostaKarti(container.querySelector('#fatura-eposta')).catch((err) => UI.toast(err.message, 'error'));
       const DURUM = { gonderildi: 'gönderildi', simule: 'simüle edildi (SMTP yok)', hata: 'hata' };
       async function bildirimleriCiz() {
         const [gs] = await Promise.all([Api.get('/api/gun-sonu/ayar'), aylikRaporAyarlariniCiz(container.querySelector('#aylik-rapor-kart'))]);

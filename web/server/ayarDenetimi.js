@@ -47,6 +47,7 @@ const AYARLAR = {
   SMTP_USER: { denet: herhangi, ornek: true },
   SMTP_PASS: { denet: herhangi, gizli: true, ornek: true },
   SMTP_FROM: { denet: herhangi, ornek: true },
+  ECZAM_EPOSTA_SIFRE: { denet: herhangi, gizli: true, ornek: true },
   SMS_SAGLAYICI: { denet: (v) => ['netgsm', 'webhook'].includes(v.toLowerCase()), beklenen: 'netgsm ya da webhook', ornek: true },
   NETGSM_KULLANICI: { denet: herhangi, ornek: true },
   NETGSM_SIFRE: { denet: herhangi, gizli: true, ornek: true },
@@ -98,7 +99,7 @@ const TAKIMLAR = [
   ['ECZAM_APNS_KEY_ID', 'ECZAM_APNS_TEAM_ID', 'ECZAM_APNS_PRIVATE_KEY']
 ];
 const SUBEYE_OZEL = /^(MEDULA|ITS)_(KULLANICI|SIFRE)_(\d+)$/;
-const SERBEST = /^ECZAM_DEPO_KIMLIK_[A-Z0-9_]+$/;
+const SERBEST = /^ECZAM_(?:DEPO_KIMLIK_[A-Z0-9_]+|EPOSTA_SIFRE_\d+)$/;
 const BIZIM = /^(ECZAM_|ECZANEM_|MEDULA_|ITS_|SMTP_|SMS_|NETGSM_)/;
 
 function denetle(ortam = process.env) {
