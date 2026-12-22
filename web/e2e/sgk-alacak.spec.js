@@ -144,7 +144,7 @@ test('Medula betigi: ad, TC, sifre ve gizli alan sayfadan cikmaz', async ({ page
     if (u.hostname === 'medeczane.sgk.gov.tr') return r.fulfill({ contentType: 'text/html; charset=utf-8', body: sayfa });
     if (u.hostname !== 'eczam.test') return r.abort();
     const h = { 'Access-Control-Allow-Origin': 'https://medeczane.sgk.gov.tr', 'Access-Control-Allow-Headers': 'Content-Type, X-Medula-Key', 'Access-Control-Allow-Methods': 'POST' };
-    if (r.request().method() === 'POST') { govde = r.request().postData(); baslik = await r.request().allHeaders(); }
+    if (r.request().method() === 'POST') { baslik = await r.request().allHeaders(); govde = r.request().postData(); }
     return r.fulfill({ status: r.request().method() === 'POST' ? 201 : 204, headers: h });
   });
   await page.goto('https://medeczane.sgk.gov.tr/kesinti');
