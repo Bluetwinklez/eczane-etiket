@@ -1,1 +1,0 @@
-- Düzeltme: sipariş listesi yenilenirken başka sayfaya geçilince arka planda oluşan hata giderildi.

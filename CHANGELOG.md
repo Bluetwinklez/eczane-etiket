@@ -5,6 +5,10 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.118]
+
+- Düzeltme: sipariş listesi yenilenirken başka sayfaya geçilince arka planda oluşan hata giderildi.
+
 ## [1.14.117]
 
 - Alış kokpitinde açık faturalar, kontrol adımları, kayıtlı karekod sayıları ve son alış maliyeti değişimi birlikte görülebilir.
