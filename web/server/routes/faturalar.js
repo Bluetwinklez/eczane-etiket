@@ -2646,6 +2646,7 @@ function faturaGuncelle(req, res, onizle) {
           ...k,
           parti_no: k.parti_no === undefined ? onceki.parti_no : k.parti_no,
           skt: k.skt === undefined ? onceki.skt : k.skt,
+          psf: k.psf === undefined ? onceki.psf : k.psf,
           kaynak_kalem_id: k.kaynak_kalem_id === undefined ? onceki.kaynak_kalem_id : k.kaynak_kalem_id,
           iade_nedeni: k.iade_nedeni === undefined ? onceki.iade_nedeni : k.iade_nedeni,
           urun_kodu: k.urun_kodu === undefined ? onceki.urun_kodu : k.urun_kodu

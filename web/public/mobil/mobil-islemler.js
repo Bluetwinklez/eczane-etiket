@@ -1743,7 +1743,7 @@ window.EczamEklenti = (M) => {
         if (acikMi() && !pencere.contains(document.activeElement)) (tekrar.hidden ? kapat : tekrar).focus();
       } catch (err) {
         toast(hataMesaji(err));
-        if (err?.data?.kod === 'revizyon_cakismasi') {
+        if (err?.kod === 'revizyon_cakismasi') {
           await yukle();
           durumAyarla('bosta');
           return;
@@ -1774,7 +1774,7 @@ window.EczamEklenti = (M) => {
         } catch (err) {
           toast(hataMesaji(err));
           if (!acikMi()) return;
-          if (err?.data?.kod === 'revizyon_cakismasi' || err?.status === 409) await yukle();
+          if (err?.kod === 'revizyon_cakismasi' || err?.durum === 409) await yukle();
           else odemeAlaniniCiz(sonVeri);
         }
       }));
@@ -1875,9 +1875,10 @@ window.EczamEklenti = (M) => {
               const oniz = await get(`/api/faturalar/${fatura.id}/mal-kabul-onizleme`);
               if (!acikMi()) return;
               const satirlar = Array.isArray(oniz.satirlar) ? oniz.satirlar : [];
-              const eslesmeyen = satirlar.find((s) => !s.ilac_id);
-              if (!satirlar.length || eslesmeyen) {
-                toast(eslesmeyen ? `${eslesmeyen.ad || 'Satır'} katalog ürünüyle eşleşmedi; önce eşleştirin` : 'Stoğa alınacak satır yok');
+              const eslesmeyenler = satirlar.filter((s) => !s.ilac_id);
+              if (!satirlar.length || eslesmeyenler.length) {
+                const adlar = eslesmeyenler.slice(0, 3).map((s) => s.ad || 'Adsız satır').join(', ') + (eslesmeyenler.length > 3 ? ` ve ${eslesmeyenler.length - 3} satır daha` : '');
+                toast(eslesmeyenler.length ? `Ürün bilgisayarda eşleştirilmeli: ${eslesmeyenler.length} satır katalogla eşleşmedi (${adlar}). Önce bilgisayarda bu satırlara ürün bağlayın, sonra stoğa alın.` : 'Stoğa alınacak satır yok');
                 durumAyarla('bosta');
                 return;
               }
@@ -1998,7 +1999,8 @@ window.EczamEklenti = (M) => {
       tutar: kaynak.tutar,
       ilac_id: kaynak.ilac_kaynak === 'hafiza' ? null : (kaynak.ilac_id || null),
       parti_no: kaynak.parti_no,
-      skt: kaynak.skt
+      skt: kaynak.skt,
+      psf: kaynak.psf
     });
     const kalemFormHtml = (kalem) => `<div class="ft-kalem-form-grid">
         <label class="ft-kalem-alan ft-kalem-tam"><span>Ürün adı</span><input name="urun_adi" type="text" required value="${esc(kalem.urun_adi || '')}" /></label>
