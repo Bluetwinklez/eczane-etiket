@@ -305,6 +305,14 @@ function bildirimOgeleri(user, { yalnizUyarilar = false } = {}) {
       link: '#kamu-baglanti'
     });
     ekle({
+      kod: 'medula_karar',
+      baslik: 'Medula reçetesi karar bekliyor',
+      aciklama: 'Reçete kasadaki satışla birebir eşleşmedi; satışa bağlayın ya da yeni satış yazın',
+      sayi: () => require('../kamu/medula').kararBekleyenler(sube).length,
+      seviye: 'warn',
+      link: '#kamu-baglanti'
+    });
+    ekle({
       kod: 'emanet_acik',
       baslik: 'Açık emanet',
       aciklama: 'Kapanmamış emanet ilaç kayıtları',

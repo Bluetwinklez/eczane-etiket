@@ -263,7 +263,8 @@ function geriYukle(tablolar, ayarlar) {
     }
 
     aktarimIzleriniTemizle();
-    // Parti icermeyen eski yedeklerde stoklar acilis partisine donusturulur
+    // Parti icermeyen eski yedeklerde stoklar acilis partisine donusturulur; mal kabul satirinin parti bagi bosalir
+    if (!Array.isArray(tablolar.ilac_partileri)) db.exec('UPDATE mal_kabul_kalemleri SET parti_id = NULL');
     partileriEsitle();
     // Recete kontrol kurallari olmayan eski yedeklerde hazir kurallar yeniden eklenir
     baslangicReceteKurallari();

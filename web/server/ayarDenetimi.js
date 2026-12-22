@@ -71,6 +71,7 @@ const AYARLAR = {
   ECZAM_FCM_SERVICE_ACCOUNT_FILE: { denet: herhangi },
   ECZAM_BULUT: { denet: acKapa, beklenen: '0 ya da 1' },
   ECZAM_DEMO: { denet: acKapa, beklenen: '0 ya da 1' },
+  ECZAM_ORNEK_VERI: { denet: acKapa, beklenen: '0 ya da 1' },
   // 0: panel özeti gölge satış özeti yerine ham defterden hesaplanır (server/satisOzeti.js)
   ECZAM_SATIS_OZETI: { denet: acKapa, beklenen: '0 ya da 1' },
   // 0: veritabanı bakımı (WAL denetimi, optimize, gece boş alan bakımı) zamanlanmaz (server/db.js)

@@ -6,7 +6,8 @@ const { yerelGun } = require('./zaman');
 const { partiGiris, partiCikis } = require('./partiler');
 const { URUN_SINIRLARI } = require('./sabitler');
 const { normallestir } = require('./etkilesim');
-const { barkodOku, barkodAdaylari, urunEsleyiciOlustur, sayiOku, sutunSayiStili, tarih } = require('./csvIceAktar');
+const { barkodOku, barkodAdaylari, urunEsleyiciOlustur, sayiOku, sutunSayiStili, tarih, tarihBosMu } = require('./csvIceAktar');
+const { sayiSutunuMu, hucreOkuyucu, kurus } = require('./veriTurleri');
 const { EN_FAZLA_SATIR } = require('./veriOkuyucu');
 
 const ONIZLEME_SATIR_SINIRI = 200;
@@ -26,9 +27,9 @@ const ALANLAR = {
   urun: {
     ad: ['ilac adi', 'urun adi', 'malzeme adi', 'stok adi', 'mal adi', 'urun', 'ilac', 'adi', 'ad', 'aciklama', 'isim', 'name', 'urunadi', 'ilacadi', 'stokadi'],
     barkod: ['barkod', 'barkod no', 'barkodu', 'ean', 'gtin', 'barcode', 'karekod', 'barkodno'],
-    satis_fiyati: ['psf', 'satis fiyati', 'perakende satis fiyati', 'perakende fiyat', 'satis', 'fiyat', 'kdv dahil satis', 'etiket fiyati', 'satisfiyati', 'perakende', 'perakende fiyati', 'price'],
-    alis_fiyati: ['alis fiyati', 'gelis fiyati', 'birim gelis fiyati', 'gelisfiyati', 'birim alis tutari', 'alis', 'maliyet', 'son alis fiyati', 'depocu fiyati', 'birim maliyet', 'alisfiyati', 'cost'],
-    stok: ['stok', 'mevcut', 'miktar', 'eldeki', 'stok miktari', 'adet', 'kalan', 'envanter', 'stokmiktari', 'qty', 'quantity'],
+    satis_fiyati: ['psf', 'satis fiyati', 'perakende satis fiyati', 'perakende fiyat', 'satis', 'fiyat', 'kdv dahil satis', 'etiket fiyati', 'satisfiyati', 'satis fiyat', 'perakende', 'perakende fiyati', 'price'],
+    alis_fiyati: ['alis fiyati', 'gelis fiyati', 'birim gelis fiyati', 'gelisfiyati', 'birim alis tutari', 'alis', 'maliyet', 'son alis fiyati', 'depocu fiyati', 'birim maliyet', 'alisfiyati', 'alis fiyat', 'cost'],
+    stok: ['stok', 'mevcut', 'miktar', 'eldeki', 'stok miktari', 'adet', 'kalan', 'envanter', 'stokmiktari', 'stok miktar', 'mevcut stok', 'stok adedi', 'qty', 'quantity'],
     kategori: ['kategori', 'grup', 'urun grubu', 'sinif', 'tur', 'cinsi'],
     uretici: ['firma', 'uretici', 'imalatci', 'firma adi', 'uretici firma', 'marka'],
     etken_madde: ['etken madde', 'etkin madde', 'etken', 'jenerik', 'molekul', 'etkenmadde'],
@@ -151,7 +152,13 @@ function alanBul(tur, baslik) {
 
 // Sutun eslesmesi: her hedef alan en iyi eslesen tek sutuna verilir
 function eslestir(tur, basliklar) {
-  const adaylar = basliklar.map((b, i) => ({ i, ...(alanBul(tur, b) || {}) })).filter((x) => x.alan);
+  let adaylar = basliklar.map((b, i) => ({ i, ...(alanBul(tur, b) || {}) })).filter((x) => x.alan);
+  // Tarihli ekstrede "Bakiye" satır satır yürür; yanında Borç ve Alacak varsa devir onlardan hesaplanır
+  if (tur === 'musteri' && hareketTarihiVar(basliklar) && ['borc', 'alacak'].every((k) => basliklar.some((b) => kucuk(b) === k))) {
+    adaylar = adaylar.filter((a) => a.alan !== 'bakiye' || !BAKIYE_BASLIK_RE.test(kucuk(basliklar[a.i])));
+  }
+  // "Açıklama" ancak başka ad sütunu yoksa ürün adı sayılır; uzun başlık olduğu için "URUNADI"nın önüne geçmesin
+  if (tur === 'urun') for (const a of adaylar) if (a.alan === 'ad' && kucuk(basliklar[a.i]) === 'aciklama') a.puan = 1;
   adaylar.sort((a, b) => b.puan - a.puan);
   const sonuc = {};
   const kullanilan = new Set();
@@ -202,25 +209,99 @@ function turTahmin(kaynak, basliklar) {
 
 // Satis/hareket dokumu stok listesi degildir: "adet" o gun satilan miktardir, eldeki stok degil.
 // Boyle bir tablo urun olarak aktarilirsa stoklar ve fiyatlar yanlis yazilir.
-const BELGE_NO_RE = /\b(?:fis|fatura|belge|evrak|islem|recete|satis) (?:no|nosu|numarasi)\b/;
+// Veritabanı sütunlarında ad bitişik yazılır: FATURANO, FISID, ISLEMTARIHI
+const BELGE_NO_RE = /\b(?:fis|fatura|belge|evrak|islem|recete|satis) ?(?:no|nosu|numarasi)\b|\b(?:fis|fatura|belge|evrak|satis) ?id\b/;
+const BITISIK_TARIH_RE = /^(?!son|skt|mia[dt]|dogum|uretim|kayit|acilis|olusturma|guncelleme|degis)[a-z]+tarihi?$/;
 function hareketListesiMi(basliklar) {
   const b = basliklar.map(kucuk);
-  const tarihVar = b.some((x) => /\b(?:tarih|tarihi|tar|saat)\b/.test(x) && !/\b(?:son kul|skt|miad|miat|dogum|uretim)/.test(x));
+  const tarihVar = b.some((x) => BITISIK_TARIH_RE.test(x) || /\b(?:tarih|tarihi|tar|saat)\b/.test(x) && !/\b(?:son kul|skt|miad|miat|dogum|uretim)/.test(x));
   if (!tarihVar) return false;
   const belgeVar = b.some((x) => BELGE_NO_RE.test(x));
   const tutarVar = b.some((x) => /\b(?:tutar|tutari|toplam)\b/.test(x));
   const adetVar = b.some((x) => MIKTAR_ADET_RE.test(x));
   return belgeVar || (tutarVar && adetVar);
 }
+// Kartın kendi tarihi (kayıt, açılış, son işlem) listeyi hareket dökümü yapmaz
+const hareketTarihiVar = (basliklar) => basliklar.map(kucuk).some((x) => BITISIK_TARIH_RE.test(x) || /\b(?:tarih|tarihi|tar)\b/.test(x)
+  && !/\b(?:son|skt|miad|miat|dogum|uretim|kayit|acilis|olusturma|guncelleme|degisim|degistirme)\b/.test(x));
+const BAKIYE_BASLIK_RE = /\b(?:bakiye|bakiyesi|kalan|balance)\b/;
+const ISLEM_TURU_RE = /^(?:(?:islem|hareket|evrak|fis|belge) )?(?:tip|tipi|tur|turu|cinsi)$|^(?:islem|hareket|b a|ba|borc alacak)$/;
+const ODEME_DEGERI_RE = /^(?:tahsil\w*|odeme\w*|odendi|alacak\w*|iade\w*|a)$/;
+
+// Aynı kişinin birden çok bakiye satırı nasıl okunur? Hareket listesi toplanır; toplanınca yanlış çıkacak liste reddedilir.
+//   topla: tarihli borç listesi · liste: tarihsiz (eşit tutarlar tekrar sayılır) · red: tek satır yazılır, birden çok satır reddedilir
+//   hepsi: hiçbir bakiye güvenle okunamaz
+function bakiyeKipi(tur, tablo, eslestirme) {
+  const basliklar = tablo.basliklar || [];
+  const sutun = Object.keys(eslestirme).find((i) => eslestirme[i] === 'bakiye');
+  const alacakli = Object.values(eslestirme).includes('alacak');
+  // Birleştirilmiş tabloda ana tablonun sütunlarına bakılır; eklenen fiyat tarihi listeyi hareket dökümü yapmaz
+  const kendi = tablo.asil_basliklar || basliklar;
+  const tarihli = hareketTarihiVar(kendi);
+  if (sutun === undefined || alacakli) return { kip: 'topla', tarihli: true };
+  const baslik = kucuk(basliklar[sutun]);
+  if (tur === 'tedarikci' && /\bborc/.test(baslik) && basliklar.some((b, i) => i !== Number(sutun) && /\b(?:alacak|odenen|tahsilat|odeme)\b/.test(kucuk(b)))) {
+    return { kip: 'hepsi', tarihli, neden: 'borç ve alacak ayrı sütunlarda; depoya borcunuz bunlardan tahmin edilmedi. Tek bir "Bakiye" sütunu olan liste kullanın' };
+  }
+  const oku = hucreOkuyucu(tablo);
+  const turSutunu = kendi.findIndex((b) => ISLEM_TURU_RE.test(kucuk(b)));
+  if (turSutunu >= 0 && tablo.satirlar.some((s) => ODEME_DEGERI_RE.test(kucuk(oku(s, turSutunu))))) {
+    return { kip: 'hepsi', tarihli, neden: `"${basliklar[turSutunu]}" sütununda tahsilat/ödeme satırları var; borç ve ödeme aynı sütunda olduğu için bakiye hesaplanamadı. Borç ve Alacak sütunları ayrı olan ya da kişi başına tek bakiye veren liste kullanın` };
+  }
+  if (tarihli && BAKIYE_BASLIK_RE.test(baslik)) {
+    return { kip: 'red', tarihli, neden: 'aynı kişinin tarihli birden çok bakiyesi var (yürüyen bakiye); hangisinin güncel olduğu anlaşılamadı, bakiye aktarılmadı. Borç ve Alacak sütunlarını eşleştirin ya da kişi başına tek satırlık liste kullanın' };
+  }
+  return { kip: tarihli ? 'topla' : 'liste', tarihli };
+}
+
+// Kişi başına bakiye satırlarını kuruş tam sayısıyla toplar, liste bitince bir kez yazar.
+function bakiyeToplayici({ kip, neden }, { sonuc, kars, karsAlani, farkEkle, yaz }) {
+  const kisiler = new Map();
+  return {
+    ekle(id, tutar, satir) {
+      const k = kurus(tutar);
+      if (!k) return;
+      kars.dosya[karsAlani] += k / 100;
+      const liste = kisiler.get(id);
+      if (liste) liste.push({ k, satir });
+      else kisiler.set(id, [{ k, satir }]);
+    },
+    bitir() {
+      let kisi = 0;
+      let satirSayisi = 0;
+      for (const [id, liste] of kisiler) {
+        const tekrar = liste.length > 1 && kip === 'liste' && liste.every((x) => x.k === liste[0].k);
+        if (kip === 'hepsi' || tekrar || (kip === 'red' && liste.length > 1)) {
+          const n = tekrar ? 'aynı kişi aynı bakiyeyle birden çok satırda; tekrar mı ayrı borç mu anlaşılamadı, bakiye aktarılmadı' : neden;
+          sonuc.hatali++;
+          for (const x of liste) farkEkle(x.satir, 'hatali', 'Bakiye aktarılmadı: ' + n);
+          hataEkle(sonuc, liste[0].satir, 'bakiye', liste.map((x) => tutarMetni(x.k)).slice(0, 5).join(' / '), n);
+          continue;
+        }
+        if (liste.length > 1) {
+          kisi++;
+          satirSayisi += liste.length;
+        }
+        const toplam = liste.reduce((n, x) => n + x.k, 0);
+        if (toplam) yaz(id, toplam / 100, liste[0].satir);
+      }
+      if (kisi) sonuc.dikkat.push(`${sayiBicim(kisi)} kişi/firma listede birden çok satırda; ${sayiBicim(satirSayisi)} satırın tutarı kişi başına toplandı. Dosya toplamını eski programla karşılaştırın.`);
+    }
+  };
+}
+const tutarMetni = (k) => (k / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2 });
+
 const HAREKET_UYARISI = 'Bu tablo satış ya da hareket dökümüne benziyor (tarih ve fiş/tutar sütunları var). Stok listesi olarak aktarılırsa stok ve fiyatlar yanlış yazılır; bu yüzden kendiliğinden seçilmedi.';
 
 // ---- Deger donusumleri ----
 const sayi = (v, secenek) => sayiOku(v, secenek).deger;
 const doluMu = (v) => v !== null && v !== undefined && String(v).trim() !== '';
 const bakiyeBosMu = (v) => !doluMu(v) || /^([-–—]+|yok|boş|bos)$/.test(String(v).trim().toLocaleLowerCase('tr-TR'));
-function sinirliTamSayi(ham, ustSinir) {
+// Kayan noktalı sütunda 11,999999999999998 on ikidir; gerçek küsurat (12,5) korunur
+const tamaYakin = (n) => (n !== null && Math.abs(n - Math.round(n)) < 1e-6 ? Math.round(n) : n);
+function sinirliTamSayi(ham, ustSinir, sutunStili = null) {
   if (!doluMu(ham)) return { deger: null, neden: null };
-  const v = sayi(ham, { tamSayi: true });
+  const v = tamaYakin(sayi(ham, { tamSayi: true, sutunStili }));
   if (!Number.isInteger(v)) return { deger: null, neden: 'tam sayı okunamadı' };
   if (v < 0) return { deger: null, neden: 'negatif olamaz' };
   if (v > ustSinir) return { deger: null, neden: 'çok büyük' };
@@ -232,7 +313,7 @@ const paraSonuc = (v, sutunStili) => {
   const r = sayiOku(v, { sutunStili });
   if (r.deger === null) return r;
   if (Math.abs(r.deger) > EN_BUYUK_TUTAR) return { deger: null, belirsiz: false, gecersiz: true };
-  return { deger: Math.round(r.deger * 100) / 100, belirsiz: false, gecersiz: false };
+  return { deger: kurus(r.deger) / 100, belirsiz: false, gecersiz: false };
 };
 function hataEkle(sonuc, satir, alan, ham, neden, mesaj) {
   const hamMetin = ham === null || ham === undefined ? '' : String(ham).trim();
@@ -263,9 +344,15 @@ function hatalarCsv(kayitlar) {
   return '\uFEFF' + satirlar.join('\r\n');
 }
 
-// Bos hucre bos kalir; dolu ama okunamayan tarih satir uyarisi uretir
+// 1990 oncesi SKT girilmemis demektir; dogum tarihinde yalniz 1900 ve oncesi
+const EN_ESKI_YIL = { skt: 1990 };
+// Bos hucre bos kalir; "bos" sabiti (1900-01-01 gibi) sayilir; okunamayan tarih satir uyarisi uretir
 function tarihOku(v, satirNo, alanAdi, sonuc, alanKodu = alanAdi) {
   if (v === null || v === undefined || String(v).trim() === '') return null;
+  if (tarihBosMu(v, EN_ESKI_YIL[alanKodu])) {
+    (sonuc.bosTarih ??= {})[alanKodu] = (sonuc.bosTarih[alanKodu] || 0) + 1;
+    return null;
+  }
   const gun = tarih(v);
   if (!gun) {
     hataEkle(
@@ -338,14 +425,25 @@ function baslikImzasi(basliklar) {
   ))).digest('hex');
 }
 
-function* satirNesneleri(tablo, eslestirme, ilerleme) {
-  const alanlar = Object.entries(eslestirme);
+// Silinmis/pasif satir suzgeci: haric = [{ sutun, deger }], deger bayrakDegeri ile sadelestirilmis metindir
+const bayrakDegeri = (v) => (v === null || v === undefined ? '' : String(v).trim().toLocaleLowerCase('tr-TR').slice(0, 60));
+function haricDenetimi(tablo, haric) {
+  if (!haric?.length) return () => false;
+  const oku = hucreOkuyucu(tablo);
+  return (satir) => haric.some((h) => bayrakDegeri(oku(satir, h.sutun)) === h.deger);
+}
+
+function* satirNesneleri(tablo, eslestirme, ilerleme, haric) {
+  const alanlar = Object.entries(eslestirme).filter(([, alan]) => alan).map(([i, alan]) => [Number(i), alan]);
+  const oku = hucreOkuyucu(tablo);
+  const haricMi = haricDenetimi(tablo, haric);
   for (let ilk = 0; ilk < tablo.satirlar.length; ilk += PARTI_BOYUTU) {
     const son = Math.min(ilk + PARTI_BOYUTU, tablo.satirlar.length);
     for (let sira = ilk; sira < son; sira++) {
       const satir = tablo.satirlar[sira];
+      if (haricMi(satir)) continue;
       const o = { _satir: sira + 2 };
-      for (const [i, alan] of alanlar) if (alan) o[alan] = satir[Number(i)];
+      for (const [i, alan] of alanlar) o[alan] = oku(satir, i);
       yield o;
     }
     if (ilerleme) ilerleme(son);
@@ -431,13 +529,15 @@ function bosKarsilastirma() {
 }
 
 function karsilastirmaFarkHesapla(k) {
+  // Küsuratlı stok dosya toplamında görünür; kayan nokta artığı görünmez
+  for (const yan of [k.dosya, k.yazilan]) yan.toplam_stok = Math.round(yan.toplam_stok * 1000) / 1000;
   for (const alan of ['stok_degeri', 'toplam_veresiye_bakiyesi', 'tedarikci_bakiyesi']) {
     k.dosya[alan] = yuvarla2(k.dosya[alan]);
     k.yazilan[alan] = yuvarla2(k.yazilan[alan]);
   }
   for (const alan of Object.keys(k.dosya)) {
     const f = k.dosya[alan] - k.yazilan[alan];
-    k.fark[alan] = ['stok_degeri', 'toplam_veresiye_bakiyesi', 'tedarikci_bakiyesi'].includes(alan) ? yuvarla2(f) : f;
+    k.fark[alan] = ['stok_degeri', 'toplam_veresiye_bakiyesi', 'tedarikci_bakiyesi'].includes(alan) ? yuvarla2(f) : Math.round(f * 1000) / 1000;
   }
   return k;
 }
@@ -462,7 +562,7 @@ function karsilastirmaBirlestir(sonuclar) {
 }
 
 function urunAktar(satirlar, { subeId, kullaniciId, stokUzerineYaz, stogaDokunma, fiyatGuncelle, aktarimId, sutunStilleri = {} }) {
-  const sonuc = { eklendi: 0, guncellendi: 0, atlandi: 0, hatali: 0, stok_girisi: 0, hatalar: [], hata_kayitlari: [] };
+  const sonuc = { eklendi: 0, guncellendi: 0, atlandi: 0, hatali: 0, stok_girisi: 0, hatalar: [], hata_kayitlari: [], dikkat: [] };
   const kars = bosKarsilastirma();
   const farkEkle = (satir, durum, neden) => {
     kars.fark_satir_sayisi++;
@@ -486,13 +586,13 @@ function urunAktar(satirlar, { subeId, kullaniciId, stokUzerineYaz, stogaDokunma
     // Hata nedeniyle atlanan satirlarda da dosyadaki gecerli stok/alis toplama dahil edilir ki fark gorunsun
     const hamStok = (() => {
       if (!doluMu(r.stok)) return null;
-      const sr = sayiOku(r.stok, { tamSayi: true });
-      return !sr.belirsiz && !sr.gecersiz && sr.deger !== null && sr.deger >= 0 && sr.deger <= URUN_SINIRLARI.EN_BUYUK_ADET ? Math.round(sr.deger) : null;
+      const sr = sayiOku(r.stok, { tamSayi: true, sutunStili: sutunStilleri.stok || null });
+      return !sr.belirsiz && !sr.gecersiz && sr.deger !== null && sr.deger >= 0 && sr.deger <= URUN_SINIRLARI.EN_BUYUK_ADET ? tamaYakin(sr.deger) : null;
     })();
     const hamAlis = (() => {
       if (!doluMu(r.alis_fiyati)) return null;
       const p = sayiOku(r.alis_fiyati, { sutunStili: sutunStilleri.alis_fiyati || null });
-      return !p.belirsiz && !p.gecersiz && p.deger !== null && p.deger >= 0 && p.deger <= URUN_SINIRLARI.EN_YUKSEK_FIYAT ? Math.round(p.deger * 100) / 100 : null;
+      return !p.belirsiz && !p.gecersiz && p.deger !== null && p.deger >= 0 && p.deger <= URUN_SINIRLARI.EN_YUKSEK_FIYAT ? kurus(p.deger) / 100 : null;
     })();
 
     if (barkodSonuc.bozuk) {
@@ -560,9 +660,10 @@ function urunAktar(satirlar, { subeId, kullaniciId, stokUzerineYaz, stogaDokunma
       );
       return { deger: null, hatali: true };
     };
+    let kusuratli = false;
     const stokOku = () => {
       if (r.stok === undefined || r.stok === null || String(r.stok).trim() === '') return null;
-      const sr = sayiOku(r.stok, { tamSayi: true });
+      const sr = sayiOku(r.stok, { tamSayi: true, sutunStili: sutunStilleri.stok || null });
       const alanAdi = alanEtiketi('stok');
       if (sr.belirsiz || sr.gecersiz || sr.deger === null) {
         hataEkle(
@@ -586,7 +687,20 @@ function urunAktar(satirlar, { subeId, kullaniciId, stokUzerineYaz, stogaDokunma
         );
         return null;
       }
-      return sinirli(sr.deger, URUN_SINIRLARI.EN_BUYUK_ADET, 'stok', r.stok).deger;
+      const adet = tamaYakin(sr.deger);
+      if (!Number.isInteger(adet)) {
+        kusuratli = true;
+        hataEkle(
+          sonuc,
+          r._satir,
+          'stok',
+          r.stok,
+          'tam sayı değil, stok aktarılmadı',
+          `Satır ${r._satir}: ${alanAdi} "${String(adet).replace('.', ',')}" tam sayı değil; yuvarlanmadı, stok aktarılmadı.`
+        );
+        return null;
+      }
+      return sinirli(adet, URUN_SINIRLARI.EN_BUYUK_ADET, 'stok', r.stok).deger;
     };
 
     const fiyatOku = (ham, alanKodu, sutunStili) => {
@@ -618,7 +732,7 @@ function urunAktar(satirlar, { subeId, kullaniciId, stokUzerineYaz, stogaDokunma
         hataEkle(sonuc, r._satir, alanKodu, ham, 'fiyat negatif olamaz, aktarılmadı');
         return { deger: null, hatali: true };
       }
-      const yuvarli = p.deger === null ? null : Math.round(p.deger * 100) / 100;
+      const yuvarli = p.deger === null ? null : kurus(p.deger) / 100;
       return sinirli(yuvarli, URUN_SINIRLARI.EN_YUKSEK_FIYAT, alanKodu, ham);
     };
     const satisSonuc = fiyatOku(r.satis_fiyati, 'satis_fiyati', sutunStilleri.satis_fiyati || null);
@@ -627,7 +741,7 @@ function urunAktar(satirlar, { subeId, kullaniciId, stokUzerineYaz, stogaDokunma
     const alis = alisSonuc.deger;
     const stok = stokOku();
     const skt = tarihOku(r.skt, r._satir, alanEtiketi('skt'), sonuc, 'skt');
-    const kritik = sinirliTamSayi(r.kritik_stok, URUN_SINIRLARI.EN_BUYUK_ADET);
+    const kritik = sinirliTamSayi(r.kritik_stok, URUN_SINIRLARI.EN_BUYUK_ADET, sutunStilleri.kritik_stok);
     if (kritik.neden) hataEkle(sonuc, r._satir, 'kritik_stok', r.kritik_stok, kritik.neden);
     if (satisSonuc.hatali || alisSonuc.hatali) {
       sonuc.hatali++;
@@ -641,6 +755,11 @@ function urunAktar(satirlar, { subeId, kullaniciId, stokUzerineYaz, stogaDokunma
       if (alisSonuc.hatali) nedenler.push(`${alanEtiketi('alis_fiyati')} geçersiz`);
       farkEkle(r._satir, 'hatali', nedenler.join(', '));
       continue;
+    }
+    if (kusuratli && hamStok !== null) {
+      kars.dosya.toplam_stok += hamStok;
+      if (hamAlis > 0) kars.dosya.stok_degeri += hamStok * hamAlis;
+      farkEkle(r._satir, 'atlandi', 'Stok tam sayı değil, stok yazılmadı');
     }
     const partiNo = metin(r.parti_no, 40);
     const oncekiKayit = gorulenUrunler.get(anahtar);
@@ -795,8 +914,8 @@ function urunAktar(satirlar, { subeId, kullaniciId, stokUzerineYaz, stogaDokunma
   return sonuc;
 }
 
-function musteriAktar(satirlar, { subeId, kullaniciId, aktarimId, sutunStilleri = {} }) {
-  const sonuc = { eklendi: 0, guncellendi: 0, atlandi: 0, hatali: 0, bakiye_aktarilan: 0, hatalar: [], hata_kayitlari: [] };
+function musteriAktar(satirlar, { subeId, kullaniciId, aktarimId, sutunStilleri = {}, bakiyeKipi: kip = { kip: 'liste' } }) {
+  const sonuc = { eklendi: 0, guncellendi: 0, atlandi: 0, hatali: 0, bakiye_aktarilan: 0, hatalar: [], hata_kayitlari: [], dikkat: [] };
   const kars = bosKarsilastirma();
   const farkEkle = (satir, durum, neden) => {
     kars.fark_satir_sayisi++;
@@ -810,10 +929,7 @@ function musteriAktar(satirlar, { subeId, kullaniciId, aktarimId, sutunStilleri 
   const cari = db.prepare("INSERT INTO cari_hareketler (musteri_id, sube_id, tip, tutar, aciklama, kullanici_id) VALUES (?, ?, ?, ?, 'Veri taşıma: devir bakiyesi', ?)");
   const devirVar = db.prepare("SELECT 1 FROM cari_hareketler WHERE musteri_id = ? AND aciklama = 'Veri taşıma: devir bakiyesi'");
 
-  const netBakiyeler = new Map();
   const devirYaz = (id, bakiye, satir) => {
-    if (!bakiye || Math.abs(bakiye) < 0.01) return;
-    kars.dosya.toplam_veresiye_bakiyesi += bakiye;
     if (devirVar.get(id)) {
       farkEkle(satir, 'atlandi', 'Müşteride devir bakiyesi zaten var, tekrar yazılmadı');
       return;
@@ -823,6 +939,13 @@ function musteriAktar(satirlar, { subeId, kullaniciId, aktarimId, sutunStilleri 
     sonuc.bakiye_aktarilan += bakiye;
     kars.yazilan.toplam_veresiye_bakiyesi += bakiye;
   };
+  const bakiyeler = bakiyeToplayici(kip, { sonuc, kars, karsAlani: 'toplam_veresiye_bakiyesi', farkEkle, yaz: devirYaz });
+  // Satırın bakiyesi, hata yazmadan (kart eşleştirmesi için)
+  const sessizBakiye = (r) => (paraSonuc(r.bakiye, sutunStilleri.bakiye || null).deger || 0) - (paraSonuc(r.alacak, sutunStilleri.alacak || null).deger || 0);
+  const listedeki = new Set(); // bu listede bakiyesi okunmuş kartlar
+  const yeniKartlar = new Set();
+  const adlaToplanan = new Set();
+  const adlaMevcut = new Set();
 
   const adHaritasi = new Map();
   const adHaritasinaEkle = (kayit) => {
@@ -844,6 +967,7 @@ function musteriAktar(satirlar, { subeId, kullaniciId, aktarimId, sutunStilleri 
     if (!ad) {
       sonuc.atlandi++;
       kars.dosya.musteri_sayisi++;
+      kars.dosya.toplam_veresiye_bakiyesi += sessizBakiye(r);
       farkEkle(r._satir, 'atlandi', 'Ad soyad boş');
       continue;
     }
@@ -856,12 +980,30 @@ function musteriAktar(satirlar, { subeId, kullaniciId, aktarimId, sutunStilleri 
     const adAnahtar = normallestir(ad);
     const ayniAd = (m) => normallestir(m.ad_soyad) === adAnahtar;
     const celismez = (m) => (!tc || !m.tc_no || m.tc_no === tc) && (!tel || !m.telefon || m.telefon === tel);
-    const adAdaylari = () => (adHaritasi.get(adAnahtar) || []).map((mid) => idIle.get(mid)).filter(Boolean);
-    const mevcut =
-      (tc && tcIle.get(tc)) ||
-      (tel && telIle.all(tel).find((m) => ayniAd(m) && celismez(m))) ||
-      adAdaylari().find(celismez);
     const dogumTarihi = tarihOku(r.dogum_tarihi, r._satir, 'doğum tarihi', sonuc, 'dogum_tarihi');
+    const adAdaylari = () => (adHaritasi.get(adAnahtar) || []).map((mid) => idIle.get(mid)).filter(Boolean)
+      .filter((m) => celismez(m) && (!dogumTarihi || !m.dogum_tarihi || m.dogum_tarihi === dogumTarihi));
+    const bakiyeli = sessizBakiye(r) !== 0;
+    let mevcut =
+      (tc && tcIle.get(tc)) ||
+      (tel && telIle.all(tel).find((m) => ayniAd(m) && celismez(m)));
+    if (!mevcut) {
+      const adaylar = adAdaylari();
+      [mevcut] = adaylar;
+      // Yalnız adı aynı olan iki bakiyeli satır aynı kişi sayılamaz: ayrı kart açılır ve bildirilir.
+      // Tarihli hareket listesinde aynı ad beklenir; orada satırlar toplanır.
+      if (bakiyeli && !kip.tarihli && adaylar.some((m) => listedeki.has(m.id))) {
+        mevcut = adaylar.find((m) => !listedeki.has(m.id));
+        hataEkle(
+          sonuc,
+          r._satir,
+          'ad_soyad',
+          ad,
+          'aynı ad, elle ayırın (listede bu addan birden çok var; telefon ya da TC yok, ayrı kart ve ayrı bakiye tutuldu)',
+          `Satır ${r._satir}: "${ad}" aynı ad, elle ayırın: listede bu addan birden çok var, telefon ya da TC yok; ayrı kart ve ayrı bakiye tutuldu.`
+        );
+      } else if (bakiyeli && mevcut) (listedeki.has(mevcut.id) ? adlaToplanan : yeniKartlar.has(mevcut.id) ? listedeki : adlaMevcut).add(mevcut.id);
+    }
     if (mevcut && !ayniAd(mevcut)) {
       hataEkle(
         sonuc,
@@ -898,9 +1040,11 @@ function musteriAktar(satirlar, { subeId, kullaniciId, aktarimId, sutunStilleri 
       id = Number(ekle.run(ad, tel, metin(r.email, 120), tc, metin(r.adres, 300), dogumTarihi, metin(r.saglik_notu, 500)).lastInsertRowid);
       if (iz) iz('musteriler', id, 'ekle', null, { ad_soyad: ad, telefon: tel, tc_no: tc });
       adHaritasinaEkle({ id, ad_soyad: ad });
+      yeniKartlar.add(id);
       sonuc.eklendi++;
       kars.yazilan.musteri_sayisi++;
     }
+    if (bakiyeli) listedeki.add(id);
     // Veresiye devir bakiyesi bir kez islenir (tekrar aktarimda cift sayilmaz)
     const oncekiHata = sonuc.hata_kayitlari.length;
     const borc = bakiyeOku(r, sonuc, sutunStilleri.bakiye || null);
@@ -910,25 +1054,18 @@ function musteriAktar(satirlar, { subeId, kullaniciId, aktarimId, sutunStilleri 
     if (sonuc.hata_kayitlari.length > oncekiHata) {
       sonuc.hatali++;
       farkEkle(r._satir, 'hatali', 'Bakiye okunamadı veya belirsiz');
-    } else if (alacakli) {
-      const net = (borc || 0) - (alacak || 0);
-      if (net) {
-        const t = netBakiyeler.get(id) || { net: 0, satir: r._satir };
-        t.net += net;
-        netBakiyeler.set(id, t);
-      }
-    } else {
-      devirYaz(id, borc, r._satir);
-    }
+    } else bakiyeler.ekle(id, (borc || 0) - (alacak || 0), r._satir);
   }
-  for (const [id, t] of netBakiyeler) devirYaz(id, Math.round(t.net * 100) / 100, t.satir);
+  bakiyeler.bitir();
+  if (adlaToplanan.size) sonuc.dikkat.push(`${sayiBicim(adlaToplanan.size)} kişinin satırları yalnız ada göre birleştirildi (telefon ve TC yok). Aynı adda iki ayrı kişi varsa elle ayırın.`);
+  if (adlaMevcut.size) sonuc.dikkat.push(`${sayiBicim(adlaMevcut.size)} kişi programdaki kartla yalnız ada göre eşleşti (telefon ya da TC ile doğrulanamadı); bakiyenin doğru kişiye yazıldığını kontrol edin.`);
   sonuc.bakiye_aktarilan = Math.round(sonuc.bakiye_aktarilan * 100) / 100;
   sonuc.karsilastirma = karsilastirmaFarkHesapla(kars);
   return sonuc;
 }
 
-function tedarikciAktar(satirlar, { subeId, kullaniciId, aktarimId, sutunStilleri = {} }) {
-  const sonuc = { eklendi: 0, guncellendi: 0, atlandi: 0, hatali: 0, bakiye_aktarilan: 0, hatalar: [], hata_kayitlari: [] };
+function tedarikciAktar(satirlar, { subeId, kullaniciId, aktarimId, sutunStilleri = {}, bakiyeKipi: kip = { kip: 'liste' } }) {
+  const sonuc = { eklendi: 0, guncellendi: 0, atlandi: 0, hatali: 0, bakiye_aktarilan: 0, hatalar: [], hata_kayitlari: [], dikkat: [] };
   const kars = bosKarsilastirma();
   const farkEkle = (satir, durum, neden) => {
     kars.fark_satir_sayisi++;
@@ -940,6 +1077,17 @@ function tedarikciAktar(satirlar, { subeId, kullaniciId, aktarimId, sutunStiller
   const ekle = db.prepare('INSERT INTO tedarikciler (firma_adi, yetkili, telefon, email, vergi_no, vade_gun) VALUES (?, ?, ?, ?, ?, ?)');
   const hareket = db.prepare("INSERT INTO tedarikci_hareketleri (tedarikci_id, sube_id, tip, tutar, aciklama, kullanici_id) VALUES (?, ?, ?, ?, 'Veri taşıma: devir bakiyesi', ?)");
   const devirVar = db.prepare("SELECT 1 FROM tedarikci_hareketleri WHERE tedarikci_id = ? AND aciklama = 'Veri taşıma: devir bakiyesi'");
+  const devirYaz = (id, bakiye, satir) => {
+    if (devirVar.get(id)) {
+      farkEkle(satir, 'atlandi', 'Tedarikçide devir bakiyesi zaten var, tekrar yazılmadı');
+      return;
+    }
+    const thId = Number(hareket.run(id, subeId, bakiye > 0 ? 'fatura' : 'odeme', Math.abs(bakiye), kullaniciId).lastInsertRowid);
+    if (iz) iz('tedarikci_hareketleri', thId, 'ekle', null, { tedarikci_id: id, sube_id: subeId, tip: bakiye > 0 ? 'fatura' : 'odeme', tutar: Math.abs(bakiye) });
+    sonuc.bakiye_aktarilan += bakiye;
+    kars.yazilan.tedarikci_bakiyesi += bakiye;
+  };
+  const bakiyeler = bakiyeToplayici(kip, { sonuc, kars, karsAlani: 'tedarikci_bakiyesi', farkEkle, yaz: devirYaz });
 
   const adHaritasi = new Map();
   const adHaritasinaEkle = (kayit) => {
@@ -961,6 +1109,7 @@ function tedarikciAktar(satirlar, { subeId, kullaniciId, aktarimId, sutunStiller
     if (!ad) {
       sonuc.atlandi++;
       kars.dosya.tedarikci_sayisi++;
+      kars.dosya.tedarikci_bakiyesi += paraSonuc(r.bakiye, sutunStilleri.bakiye || null).deger || 0;
       farkEkle(r._satir, 'atlandi', 'Firma adı boş');
       continue;
     }
@@ -969,7 +1118,7 @@ function tedarikciAktar(satirlar, { subeId, kullaniciId, aktarimId, sutunStiller
     // Ayni adli ama farkli vergi numarali firma baska firmadir; bakiyesi ona yazilmaz
     const adAdaylari = () => (adHaritasi.get(normallestir(ad)) || []).map((tid) => idIle.get(tid)).filter(Boolean);
     const mevcut = (vkn && vknIle.get(vkn)) || adAdaylari().find((t) => !vkn || !t.vergi_no || t.vergi_no === vkn);
-    const vade = sinirliTamSayi(r.vade_gun, 365);
+    const vade = sinirliTamSayi(r.vade_gun, 365, sutunStilleri.vade_gun);
     if (vade.neden) hataEkle(sonuc, r._satir, 'vade_gun', r.vade_gun, 'vade günü 0–365 arası tam sayı olmalı');
     kars.dosya.tedarikci_sayisi++;
     let id;
@@ -1004,42 +1153,55 @@ function tedarikciAktar(satirlar, { subeId, kullaniciId, aktarimId, sutunStiller
     if (sonuc.hata_kayitlari.length > oncekiHata) {
       sonuc.hatali++;
       farkEkle(r._satir, 'hatali', 'Bakiye okunamadı veya belirsiz');
-    } else if (bakiye && Math.abs(bakiye) >= 0.01) {
-      kars.dosya.tedarikci_bakiyesi += bakiye;
-      if (!devirVar.get(id)) {
-        const thId = Number(hareket.run(id, subeId, bakiye > 0 ? 'fatura' : 'odeme', Math.abs(bakiye), kullaniciId).lastInsertRowid);
-        if (iz) iz('tedarikci_hareketleri', thId, 'ekle', null, { tedarikci_id: id, sube_id: subeId, tip: bakiye > 0 ? 'fatura' : 'odeme', tutar: Math.abs(bakiye) });
-        sonuc.bakiye_aktarilan += bakiye;
-        kars.yazilan.tedarikci_bakiyesi += bakiye;
-      } else {
-        farkEkle(r._satir, 'atlandi', 'Tedarikçide devir bakiyesi zaten var, tekrar yazılmadı');
-      }
-    }
+    } else bakiyeler.ekle(id, bakiye, r._satir);
   }
+  bakiyeler.bitir();
   sonuc.bakiye_aktarilan = Math.round(sonuc.bakiye_aktarilan * 100) / 100;
   sonuc.karsilastirma = karsilastirmaFarkHesapla(kars);
   return sonuc;
 }
 
 const AKTARICI = { urun: urunAktar, musteri: musteriAktar, tedarikci: tedarikciAktar };
-const ONDALIK_ALANLAR = new Set(['satis_fiyati', 'alis_fiyati', 'bakiye', 'alacak']);
+const SAYI_ALANLARI = new Set(['satis_fiyati', 'alis_fiyati', 'bakiye', 'alacak', 'stok', 'kritik_stok', 'vade_gun']);
 
 function sutunStilleriniHesapla(tablo, eslestirme) {
   const stiller = {};
   for (const [i, alan] of Object.entries(eslestirme || {})) {
-    if (ONDALIK_ALANLAR.has(alan)) {
+    // Kaynağı sayı olan sütunda biçim aranmaz: değer zaten sayıdır
+    if (SAYI_ALANLARI.has(alan) && !sayiSutunuMu(tablo, i)) {
       stiller[alan] = sutunSayiStili(tablo.satirlar, Number(i));
     }
   }
   return stiller;
 }
 
+// Metin sütunundaki bütün sayılar "12.000" biçimindeyse binlik mi üç ondalık basamak mı olduğu dosyadan anlaşılmaz.
+// Adet alanında binlik sayılır; bu varsayım kuru çalıştırmada açıkça söylenir.
+function sutunUyarilari(tablo, eslestirme, sutunStilleri) {
+  const uyarilar = [];
+  for (const [i, alan] of Object.entries(eslestirme || {})) {
+    if (!MIKTAR_ALANLARI.has(alan) || sutunStilleri[alan] || sayiSutunuMu(tablo, i)) continue;
+    let ornek = null;
+    const hepsi = tablo.satirlar.every((s) => {
+      const v = s[i];
+      if (!doluMu(v) || String(v).trim() === '0') return true;
+      if (typeof v !== 'string' || !/^\s*[1-9]\d{0,2}[.,]\d{3}\s*$/.test(v)) return false;
+      ornek ??= v.trim();
+      return true;
+    });
+    if (hepsi && ornek) uyarilar.push(`${alanEtiketi(alan)} sütunundaki bütün sayılar "${ornek}" biçiminde; binlik sayıldı (${ornek.replace(/[.,]/, '')} adet). Eski programda ${ornek.slice(0, -4)} adet görünüyorsa aktarmayın, listeyi ondalıksız alın.`);
+  }
+  return uyarilar;
+}
+
 // On izlemede ilk 200 satirda sayi, tarih ve barkod okuyucularini calistirir;
 // satir bazinda { satir, alan, ham, neden } uyarilarini doner.
-function onizleUyarilari(tur, tablo, eslestirme, sutunStilleri) {
+function onizleUyarilari(tur, tablo, eslestirme, sutunStilleri, haric) {
   const incelenen = Math.min(tablo.satirlar.length, ONIZLEME_SATIR_SINIRI);
   const alanlar = Object.entries(eslestirme || {}).filter(([, a]) => Boolean(a));
   const esleyici = tur === 'urun' ? urunEsleyiciOlustur(db) : null;
+  const oku = hucreOkuyucu(tablo);
+  const haricMi = haricDenetimi(tablo, haric);
   const uyarilar = [];
   const uyariliSatirlar = new Set();
   const ekle = (satir, alan, ham, neden) => {
@@ -1049,9 +1211,10 @@ function onizleUyarilari(tur, tablo, eslestirme, sutunStilleri) {
 
   for (let sira = 0; sira < incelenen; sira++) {
     const satirVerisi = tablo.satirlar[sira];
+    if (haricMi(satirVerisi)) continue;
     const satirNo = sira + 2;
     const r = {};
-    for (const [i, alan] of alanlar) r[alan] = satirVerisi[Number(i)];
+    for (const [i, alan] of alanlar) r[alan] = oku(satirVerisi, Number(i));
 
     if (tur === 'urun') {
       if (doluMu(r.barkod)) {
@@ -1070,27 +1233,29 @@ function onizleUyarilari(tur, tablo, eslestirme, sutunStilleri) {
         else if (p.deger < 0) ekle(satirNo, alan, r[alan], 'Fiyat negatif olamaz');
         else if (Math.abs(p.deger) > URUN_SINIRLARI.EN_YUKSEK_FIYAT) ekle(satirNo, alan, r[alan], 'Fiyat çok büyük');
       }
-      const stok = sayiOku(r.stok, { tamSayi: true });
+      const stok = sayiOku(r.stok, { tamSayi: true, sutunStili: sutunStilleri.stok || null });
       if (doluMu(r.stok)) {
         if (stok.belirsiz || stok.gecersiz || stok.deger === null) ekle(satirNo, 'stok', r.stok, 'Sayı okunamadı');
         else if (stok.deger < 0) ekle(satirNo, 'stok', r.stok, 'Değer negatif olamaz');
         else if (stok.deger > URUN_SINIRLARI.EN_BUYUK_ADET) ekle(satirNo, 'stok', r.stok, 'Değer çok büyük');
+        else if (!Number.isInteger(tamaYakin(stok.deger))) ekle(satirNo, 'stok', r.stok, 'Stok tam sayı değil; yuvarlanmaz, stok aktarılmaz');
       }
-      const kritik = sinirliTamSayi(r.kritik_stok, URUN_SINIRLARI.EN_BUYUK_ADET);
+      const kritik = sinirliTamSayi(r.kritik_stok, URUN_SINIRLARI.EN_BUYUK_ADET, sutunStilleri.kritik_stok);
       if (kritik.neden) ekle(satirNo, 'kritik_stok', r.kritik_stok, kritik.neden);
-      if (doluMu(r.skt) && !tarih(r.skt)) {
+      if (doluMu(r.skt) && !tarihBosMu(r.skt, EN_ESKI_YIL.skt) && !tarih(r.skt)) {
         ekle(satirNo, 'skt', r.skt, 'Tarih okunamadı');
       }
     } else {
-      if (tur === 'musteri' && doluMu(r.dogum_tarihi) && !tarih(r.dogum_tarihi)) {
+      if (tur === 'musteri' && doluMu(r.dogum_tarihi) && !tarihBosMu(r.dogum_tarihi) && !tarih(r.dogum_tarihi)) {
         ekle(satirNo, 'dogum_tarihi', r.dogum_tarihi, 'Tarih okunamadı');
       }
-      if (!bakiyeBosMu(r.bakiye)) {
-        const p = paraSonuc(r.bakiye, sutunStilleri.bakiye || null);
-        if (p.belirsiz) ekle(satirNo, 'bakiye', r.bakiye, 'Belirsiz sayı (binlik mi ondalık mı anlaşılamadı)');
-        else if (p.deger === null) ekle(satirNo, 'bakiye', r.bakiye, 'Sayı okunamadı');
+      for (const alan of ['bakiye', 'alacak']) {
+        if (bakiyeBosMu(r[alan])) continue;
+        const p = paraSonuc(r[alan], sutunStilleri[alan] || null);
+        if (p.belirsiz) ekle(satirNo, alan, r[alan], 'Belirsiz sayı (binlik mi ondalık mı anlaşılamadı)');
+        else if (p.deger === null) ekle(satirNo, alan, r[alan], 'Sayı okunamadı');
       }
-      if (tur === 'tedarikci' && sinirliTamSayi(r.vade_gun, 365).neden) {
+      if (tur === 'tedarikci' && sinirliTamSayi(r.vade_gun, 365, sutunStilleri.vade_gun).neden) {
         ekle(satirNo, 'vade_gun', r.vade_gun, 'Vade günü 0–365 arası tam sayı olmalı');
       }
     }
@@ -1112,8 +1277,22 @@ function kesmeBilgisiEkle(sonuc, tablo) {
 
 function aktar(tur, tablo, eslestirme, secenekler = {}) {
   const sutunStilleri = sutunStilleriniHesapla(tablo, eslestirme);
-  const aktarSecenek = { ...secenekler, sutunStilleri };
-  const satirlar = satirNesneleri(tablo, eslestirme, secenekler.ilerleme);
+  const { haric } = secenekler;
+  const aktarSecenek = { ...secenekler, sutunStilleri, bakiyeKipi: tur === 'urun' ? null : bakiyeKipi(tur, tablo, eslestirme) };
+  const satirlar = satirNesneleri(tablo, eslestirme, secenekler.ilerleme, haric);
+  const bitir = (s) => {
+    for (const [alan, n] of Object.entries(s.bosTarih || {})) {
+      s.dikkat.push(`${alanEtiketi(alan)}: ${sayiBicim(n)} satırdaki 1900-01-01 gibi "girilmemiş" tarih boş sayıldı.`);
+    }
+    delete s.bosTarih;
+    s.dikkat.push(...sutunUyarilari(tablo, eslestirme, sutunStilleri));
+    if (haric?.length) {
+      const haricMi = haricDenetimi(tablo, haric);
+      s.haric_satir = tablo.satirlar.reduce((n, x) => n + (haricMi(x) ? 1 : 0), 0);
+      if (s.haric_satir) s.dikkat.push(`${sayiBicim(s.haric_satir)} satır silinmiş ya da pasif işaretli olduğu için dışarıda bırakıldı.`);
+    }
+    return kesmeBilgisiEkle(s, tablo);
+  };
   if (secenekler.kuru) {
     // Kuru calistirma: kopya mantik yerine gercek aktariciyi ROLLBACK ile calistirir, hicbir sey yazmaz
     const icIslem = secenekler.icIslem !== false;
@@ -1124,8 +1303,8 @@ function aktar(tur, tablo, eslestirme, secenekler = {}) {
         .slice(0, EN_FAZLA_FARK_SATIRI)
         .map(({ satir, alan, alan_adi, ham, neden }) => ({ satir, alan, alan_adi: alan_adi || alanEtiketi(alan), ham, neden }));
       delete s.hata_kayitlari;
-      Object.assign(s, onizleUyarilari(tur, tablo, eslestirme, sutunStilleri));
-      return kesmeBilgisiEkle(s, tablo);
+      Object.assign(s, onizleUyarilari(tur, tablo, eslestirme, sutunStilleri, haric));
+      return bitir(s);
     } finally {
       if (icIslem) db.exec('ROLLBACK');
     }
@@ -1136,7 +1315,7 @@ function aktar(tur, tablo, eslestirme, secenekler = {}) {
   try {
     const s = AKTARICI[tur](satirlar, aktarSecenek);
     db.exec('COMMIT');
-    return kesmeBilgisiEkle(s, tablo);
+    return bitir(s);
   } catch (err) {
     db.exec('ROLLBACK');
     throw err;
@@ -1149,8 +1328,8 @@ function kuruCalistir(hazir, secenekler = {}) {
   const turler = {};
   db.exec('BEGIN IMMEDIATE');
   try {
-    for (const { t, tur, eslestirme } of hazir) {
-      const s = aktar(tur, t, eslestirme, { ...secenekler, kuru: true, icIslem: false });
+    for (const { t, tur, eslestirme, haric } of hazir) {
+      const s = aktar(tur, t, eslestirme, { ...secenekler, haric, kuru: true, icIslem: false });
       const rapor = { kaynak: t.kaynak, tur, ...s };
       tablolar.push(rapor);
       if (!turler[tur]) turler[tur] = { eklendi: 0, guncellendi: 0, atlandi: 0, hatali: 0 };
@@ -1542,6 +1721,8 @@ function katalogDuzenle() {
 
 module.exports = {
   hareketListesiMi,
+  bakiyeKipi,
+  bayrakDegeri,
   HAREKET_UYARISI,
   ALANLAR,
   ALAN_ADLARI,

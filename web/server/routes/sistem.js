@@ -78,6 +78,48 @@ router.get('/ayarlar/degisiklikler', requireRole('admin'), (req, res) => {
   res.set('Cache-Control', 'no-store').json(satirlar.map(({ detay, ...satir }) => ({ ...satir, ...nesneOku(detay) })));
 });
 
+// Ornek verileri kaldirma: once liste, sonra onay imzasiyla silme (ornekKaldir.js)
+router.get('/ornek-veri', requireRole('admin'), (req, res) => {
+  res.set('Cache-Control', 'no-store').json(require('../ornekKaldir').incele(req.user.sube_id));
+});
+
+router.post('/ornek-veri/kaldir', requireRole('admin'), (req, res) => {
+  if (process.env.ECZAM_DEMO === '1' || demoHesabiMi(req.user)) return res.status(403).json({ error: 'Demo sunucusunda örnek veriler kaldırılamaz' });
+  const { incele } = require('../ornekKaldir');
+  const degisti = 'Liste değişti ya da onay eksik. Listeyi yeniden açın.';
+  const once = incele(req.user.sube_id);
+  if (!once.toplam || req.body?.onay !== once.onay) return res.status(409).json({ error: degisti });
+  let yedek;
+  try {
+    yedek = require('../yedek').otomatikYedekAl({ zorla: true }).dosya;
+  } catch (err) {
+    return res.status(500).json({ error: 'Silmeden önce yedek alınamadı, hiçbir şey silinmedi: ' + err.message });
+  }
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    // Yedek alinirken bir kayit kullanilmis olabilir: kilit altinda yeniden bakilir
+    const { silinecek, sayilar, onay } = incele(req.user.sube_id);
+    if (onay !== req.body.onay) {
+      db.exec('ROLLBACK');
+      return res.status(409).json({ error: degisti });
+    }
+    for (const [grup, tablo] of [['urunler', 'ilaclar'], ['musteriler', 'musteriler'], ['tedarikciler', 'tedarikciler'], ['subeler', 'subeler']]) {
+      const sil = db.prepare(`DELETE FROM ${tablo} WHERE id = ?`);
+      for (const { id } of silinecek[grup]) sil.run(id);
+    }
+    // Acilista ornekler yeniden eklenmesin
+    ayarYaz('ornek_veri_kaldirildi', '1');
+    db.prepare(`INSERT INTO islem_kayitlari (kullanici_id, kullanici_adi, sube_id, yontem, yol, kaynak, durum_kodu, detay, ip)
+      VALUES (?, ?, ?, 'DELETE', '/api/sistem/ornek-veri', 'ornek_veri', 200, ?, ?)`)
+      .run(req.user.id, req.user.kullanici_adi, req.user.sube_id, JSON.stringify({ ...sayilar, yedek }), req.ip);
+    db.exec('COMMIT');
+    res.json({ sayilar, yedek });
+  } catch (err) {
+    if (db.isTransaction) db.exec('ROLLBACK');
+    throw err;
+  }
+});
+
 router.post('/ayarlar/bildirimleri-sifirla', requireRole('admin'), (req, res) => {
   if (req.body?.onay !== true) return res.status(400).json({ error: 'Varsayılana dönmek için onay gerekli.' });
   if (demoHesabiMi(req.user)) return res.status(403).json({ error: 'Demo hesabında kullanılamaz' });

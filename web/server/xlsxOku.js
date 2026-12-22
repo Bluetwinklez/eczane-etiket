@@ -2,6 +2,7 @@
 // npm'deki 'xlsx' paketi bilinen guvenlik aciklari tasidigi icin kullanilmaz.
 // Yalnizca metin/sayi hucrelerini okur; bicim, formul ve grafikler yok sayilir.
 const zlib = require('zlib');
+const { sayiyaCevir } = require('./veriTurleri');
 
 const MAKS_DOSYA = 40 * 1024 * 1024; // acilmis tek dosya ust siniri (zip bombasina karsi)
 
@@ -102,7 +103,8 @@ const sutunNo = (ref) => {
   return n - 1;
 };
 
-function sayfaSatirlari(xml, metinler) {
+// tipli: sayı hücresi (t yok ya da t="n") sayı olarak döner; yoksa her hücre metindir
+function sayfaSatirlari(xml, metinler, tipli) {
   const satirlar = [];
   if (xml.lastIndexOf('<row') > xml.lastIndexOf('</row>')) throw new Error('Bozuk Excel dosyası');
   for (const sm of xml.matchAll(/<row\b[^>]*>([\s\S]*?)<\/row>/g)) {
@@ -120,16 +122,16 @@ function sayfaSatirlari(xml, metinler) {
       let deger = '';
       if (tip === 's' && v !== undefined) deger = metinler[Number(v)] ?? '';
       else if (tip === 'inlineStr') deger = xmlCoz((etiketler(hucre.ic, 't')[0] || { ic: '' }).ic);
-      else if (v !== undefined) deger = xmlCoz(v);
+      else if (v !== undefined) deger = tipli && (!tip || tip === 'n') ? sayiyaCevir(v) : xmlCoz(v);
       satir[sutun] = deger;
     }
-    if (satir.some((h) => h !== undefined && h !== '')) satirlar.push(Array.from(satir, (h) => (h === undefined ? '' : String(h).trim())));
+    if (satir.some((h) => h !== undefined && h !== '')) satirlar.push(Array.from(satir, (h) => (h === undefined ? '' : typeof h === 'number' ? h : String(h).trim())));
   }
   return satirlar;
 }
 
 // Doner: [{ ad, satirlar: [[...], ...] }]
-function xlsxOku(tampon) {
+function xlsxOku(tampon, { tipli = false } = {}) {
   const dosyalar = zipDosyalari(tampon);
   const wb = dosyaOku(tampon, dosyalar, 'xl/workbook.xml');
   if (!wb) throw new Error('Çalışma kitabı bulunamadı');
@@ -151,7 +153,7 @@ function xlsxOku(tampon) {
     if (!yol || okunan.has(yol) || sayfalar.length >= EN_FAZLA_SAYFA) continue;
     okunan.add(yol);
     const xml = dosyaOku(tampon, dosyalar, yol);
-    if (xml) sayfalar.push({ ad, satirlar: sayfaSatirlari(xml, metinler) });
+    if (xml) sayfalar.push({ ad, satirlar: sayfaSatirlari(xml, metinler, tipli) });
   }
   return sayfalar;
 }

@@ -126,7 +126,15 @@ router.delete('/tahsilat/:id', requireRole('admin'), (req, res) => {
   const t = db.prepare('SELECT * FROM sigorta_tahsilatlari WHERE id = ? AND sube_id = ?').get(req.params.id, req.user.sube_id);
   if (!t) return res.status(404).json({ error: 'Tahsilat bulunamadı' });
   if (kilitliyseReddet(res, t.tarih)) return;
-  db.prepare('DELETE FROM sigorta_tahsilatlari WHERE id = ?').run(t.id);
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    db.prepare('DELETE FROM sigorta_tahsilatlari WHERE id = ?').run(t.id);
+    require('../bankaMutabakat').kopuklariCoz(t.sube_id);
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
   res.json({ ok: true });
 });
 

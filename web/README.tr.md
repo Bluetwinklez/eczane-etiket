@@ -158,7 +158,7 @@ npm install
 npm start
 ```
 
-Sunucu varsayılan olarak `http://localhost:3000` adresinde çalışır. **HTTPS** de kendiliğinden açılır (`https://localhost:3443`): ilk açılışta eczaneye özel bir yerel sertifika yetkilisi üretilir, tarayıcı sayfaları HTTPS'e yönlendirilir. Diğer bilgisayar ve telefonlarda uyarı çıkmaması için *Sistem Durumu → Güvenli bağlantı* kartından sertifikayı indirip cihaza bir kez kurun. Eczam telefon uygulaması ve sensörler HTTP adresiyle çalışmaya devam eder. Veritabanı ilk çalıştırmada `web/data/eczane.db` dosyasında otomatik oluşturulur ve örnek verilerle doldurulur.
+Sunucu varsayılan olarak `http://localhost:3000` adresinde çalışır. **HTTPS** de kendiliğinden açılır (`https://localhost:3443`): ilk açılışta eczaneye özel bir yerel sertifika yetkilisi üretilir, tarayıcı sayfaları HTTPS'e yönlendirilir. Diğer bilgisayar ve telefonlarda uyarı çıkmaması için *Sistem Durumu → Güvenli bağlantı* kartından sertifikayı indirip cihaza bir kez kurun. Eczam telefon uygulaması ve sensörler HTTP adresiyle çalışmaya devam eder. Veritabanı ilk çalıştırmada `web/data/eczane.db` dosyasında otomatik oluşturulur ve geliştirme için örnek verilerle doldurulur. Gerçek eczane için ilk açılıştan **önce** `web/.env` dosyasına `ECZAM_ORNEK_VERI=0` yazın: program tek boş şube ve varsayılan kullanıcılarla açılır (Windows kurulumu bunu kendiliğinden yapar).
 
 ## Demo Hesaplar
 

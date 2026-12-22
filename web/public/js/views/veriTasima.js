@@ -14,6 +14,14 @@
   let bekleyenAktarim = null;
   const bekleyenGeriAlmalar = new Set();
 
+  const cev = (metin, d = {}) => (typeof WebDil === 'undefined' ? metin.replace(/\{(\w+)\}/g, (_, k) => d[k]) : WebDil.t(metin, d));
+  const say = (n) => Number(n || 0).toLocaleString('tr-TR');
+  const seciliMi = (t) => (t.nesne_turu ? Boolean(t.secilen_tur) && t.secilen_tur !== 'atla' : (t.secilen_tur || t.tur) !== 'atla');
+  // Sayı sütunundaki değer Türkçe ondalıkla gösterilir; binlik ayıracı konmaz (barkod da sayı olabilir)
+  const hucreMetni = (h) => (h == null ? '' : (typeof h === 'number' ? String(h).replace('.', ',') : String(h)).slice(0, 40));
+  const aramaMetni = (s) => String(s ?? '').toLocaleLowerCase('tr-TR').normalize('NFD').replace(/\p{M}/gu, '').replace(/ı/g, 'i');
+  const dikkatHtml = (liste) => (liste?.length ? `<ul data-dikkat style="margin:6px 0 0;padding-left:18px;color:var(--warning)">${liste.map((x) => `<li>${UI.esc(x)}</li>`).join('')}</ul>` : '');
+
   const alanSecenek = (tur, secili) =>
     `<option value="">—</option>${(durum.alanlar[tur] || [])
       .filter((a) => !(tur === 'musteri' && a === 'ad'))
@@ -26,7 +34,7 @@
     return modal;
   }
 
-  function onayPenceresi(container, baslik, mesaj, onayMetni = 'Onayla', tehlikeli = false) {
+  function onayPenceresi(container, baslik, mesaj, onayMetni = 'Onayla', tehlikeli = false, ekHtml = '') {
     return new Promise((resolve) => {
       const bitir = (sonuc) => {
         kapanis.disconnect();
@@ -34,7 +42,7 @@
         resolve(sonuc);
       };
       const m = pencereAc(container, `<h3>${UI.esc(baslik)}</h3>
-        <p>${UI.esc(mesaj)}</p>
+        <p>${UI.esc(mesaj)}</p>${ekHtml}
         <div class="modal-actions">
           <button class="secondary" data-action="vazgec">Vazgeç</button>
           <button class="${tehlikeli ? 'danger' : ''}" data-action="onay">${UI.esc(onayMetni)}</button>
@@ -117,6 +125,150 @@
     return "'u";
   }
 
+  // Silinmiş ya da pasif işaretli satırları dışarıda bırakma önerisi
+  function bayrakHtml(t) {
+    if (!t.bayraklar?.length) return '';
+    const secili = (b) => (t.haric || []).some((h) => h.sutun === b.sutun && h.deger === b.deger);
+    return `<fieldset data-bayraklar style="margin:8px 0 0;padding:6px 10px;border:1px solid var(--border);border-radius:var(--radius-sm);min-width:0">
+      <legend class="form-ipucu" style="margin:0">${cev('Silinmiş ya da pasif kayıtlar')}</legend>
+      ${t.bayraklar.map((b, i) => `<label style="display:block;margin:2px 0;font-weight:400"><input type="checkbox" data-haric="${i}" style="width:auto" ${secili(b) ? 'checked' : ''} /> ${UI.esc(cev('{sutun} = {deger} olan {adet} satırı aktarma', { sutun: b.baslik, deger: b.etiket, adet: say(b.adet) }))}</label>`).join('')}
+      ${t.bayraklar.some((b) => b.belirsiz) ? `<p class="form-ipucu" style="margin:4px 0 0">${cev('Durum sütununda hangi değerin pasif olduğunu eski programdan kontrol edin.')}</p>` : ''}
+    </fieldset>`;
+  }
+
+  // ---- Başka tablo ekleme (stok, barkod, fiyat ya da bakiye ayrı tablodaysa) ----
+  const tabloKisaAdi = (t) => String(t.kaynak || '').split('›').pop().trim();
+  function ekAdaylari(t) {
+    const tur = t.secilen_tur || t.tur;
+    const var_ = new Set(Object.values(t.secilen_eslestirme || t.eslestirme || {}));
+    const ekli = new Set((t.birlestirme || []).map((b) => b.id));
+    return durum.tablolar
+      .filter((x) => x.id !== t.id && !ekli.has(x.id) && x.grup !== 'bos' && !x.onizleme_hatasi)
+      .map((x) => ({ x, yeni: [...new Set(Object.values(x.oneriler?.[tur] || {}))].filter((a) => ['stok', 'barkod', 'satis_fiyati', 'alis_fiyati', 'bakiye', 'telefon', 'tc_no', 'vergi_no', 'etken_madde', 'skt'].includes(a) && !var_.has(a)) }))
+      .sort((a, b) => b.yeni.length - a.yeni.length || a.x.id - b.x.id);
+  }
+  function birlestirHtml(t) {
+    const adaylar = ekAdaylari(t);
+    const bagli = t.birlestirme || [];
+    if (!adaylar.length && !bagli.length) return '';
+    const e = t.ekTaslak;
+    const secenek = (basliklar, secili) => `<option value="">—</option>${basliklar.map((b, i) => `<option value="${i}" ${secili === i ? 'selected' : ''}>${UI.esc(b)}</option>`).join('')}`;
+    return `<details data-birlestir ${t.birlestirAcik || bagli.length ? 'open' : ''} style="margin-top:8px">
+      <summary>${cev('Stok, barkod, fiyat ya da bakiye başka tabloda mı? Tablo ekleyin')}</summary>
+      ${bagli.map((b, i) => `<div data-bagli="${b.id}" style="margin:8px 0;border-left:3px solid var(--border);padding-left:10px">
+        <b>${UI.esc(tabloKisaAdi(b))}</b> · ${UI.esc(b.baslik)} = ${UI.esc(b.ek_baslik)}
+        <button type="button" class="secondary" data-ek-kaldir="${i}" aria-label="${UI.esc(tabloKisaAdi(b))}: ${cev('Kaldır')}">${cev('Kaldır')}</button>
+        <div class="form-ipucu">${UI.esc(cev('{eslesen} satır eşleşti, {eslesmeyen} satırın karşılığı yok; eklenen tabloda {kullanilmayan} satır kullanılmadı.', { eslesen: say(b.eslesen), eslesmeyen: say(b.eslesmeyen), kullanilmayan: say(b.kullanilmayan) }))}</div>
+        ${b.cok ? `<div class="form-ipucu">${UI.esc(b.topla.length
+    ? cev('{n} satırda birden çok kayıt eşleşti: {sutunlar} toplandı, öbür sütunlarda ilk dolu değer alındı.', { n: say(b.cok), sutunlar: b.topla.join(', ') })
+    : cev('{n} satırda birden çok kayıt eşleşti: ilk dolu değer alındı.', { n: say(b.cok) }))}</div>` : ''}
+        ${b.ana_tekrar ? `<div class="form-ipucu" style="color:var(--warning)">⚠ ${UI.esc(cev('Aynı anahtar bu tabloda {n} satırda yineleniyor; eklenen değer hepsine yazıldı.', { n: say(b.ana_tekrar) }))}</div>` : ''}
+        ${b.uyari ? `<div class="form-ipucu" style="color:var(--warning)">⚠ ${UI.esc(b.uyari)}</div>` : ''}
+      </div>`).join('')}
+      ${adaylar.length && bagli.length < 5 ? `<div style="display:grid;gap:8px;grid-template-columns:minmax(0,1fr);max-width:460px;margin-top:8px">
+        <label>${cev('Eklenecek tablo')} <select data-ek-tablo ${t.ekCalisiyor ? 'disabled' : ''}><option value="">${cev('Tablo seçin')}</option>${adaylar.map(({ x, yeni }) => `<option value="${x.id}" ${e?.id === x.id ? 'selected' : ''}>${UI.esc(tabloKisaAdi(x))}${yeni.length ? ` (${yeni.map((a) => UI.esc(ALAN_ADI[a])).join(', ')})` : ''}</option>`).join('')}</select></label>
+        ${e?.sutunlar ? `<label>${UI.esc(cev('Bu tablodaki bağlantı sütunu'))} <select data-ek-sutun>${secenek(e.sutunlar, e.sutun)}</select></label>
+          <label>${UI.esc(cev('Eklenen tablodaki karşılığı'))} <select data-ek-karsi>${secenek(e.ek_sutunlar, e.ek_sutun)}</select></label>
+          <label>${UI.esc(cev('Birden çok kayıt eşleşirse'))} <select data-ek-kural><option value="otomatik" ${e.kural === 'ilk' ? '' : 'selected'}>${UI.esc(cev('Stok ve bakiye toplansın, öbürlerinde ilk dolu değer'))}</option><option value="ilk" ${e.kural === 'ilk' ? 'selected' : ''}>${UI.esc(cev('Hepsinde ilk dolu değer'))}</option></select></label>
+          <div><button type="button" class="secondary" data-ek-birlestir ${t.ekCalisiyor ? 'disabled' : ''}>${cev('Tabloyu ekle')}</button></div>` : ''}
+      </div>` : ''}
+      <p class="form-ipucu" role="status" data-ek-durum>${UI.esc(t.ekDurum || '')}</p>
+    </details>`;
+  }
+  async function ekIncele(container, t, ekId) {
+    const ek = durum.tablolar.find((x) => x.id === ekId);
+    const { token } = durum;
+    t.birlestirAcik = true;
+    t.ekTaslak = ek ? { id: ekId } : null;
+    t.ekDurum = '';
+    if (!ek) return kartYenile(container, t);
+    const guncel = () => durum.token === token && durum.tablolar.includes(t) && t.ekTaslak?.id === ekId;
+    t.ekCalisiyor = true;
+    t.ekDurum = cev('Tablo okunuyor ve bağlantı sütunu aranıyor…');
+    kartYenile(container, t, '[data-ek-tablo]');
+    try {
+      if (ek.yalniz_onizleme) {
+        if (ek.sql_giris) throw new Error(cev('Bu tablo şifre istiyor. Önce kendi kartında türünü seçip satırlarını okuyun.'));
+        await satirlariOku(container, ek);
+        if (ek.yalniz_onizleme) throw new Error(ek.okuma_hatasi || cev('Tablo okunamadı.'));
+      }
+      const r = await SayfaIsleri.izle(container, () => Api.post('/api/veri-tasima/birlestir/oner', { token, id: t.id, ek: ekId }), false);
+      if (!guncel()) return;
+      const [o] = r.oneriler;
+      Object.assign(t.ekTaslak, { sutunlar: r.sutunlar, ek_sutunlar: r.ek_sutunlar, sutun: o?.sutun, ek_sutun: o?.ek_sutun });
+      t.ekDurum = o
+        ? cev('Öneri: {a} = {b}. Karşılığı bulunan satır oranı: %{oran}.', { a: o.baslik, b: o.ek_baslik, oran: o.oran })
+        : cev('Bağlantı sütunu bulunamadı; iki sütunu siz seçin.');
+    } catch (err) {
+      if (guncel()) t.ekDurum = err.message;
+    } finally {
+      t.ekCalisiyor = false;
+      if (durum.token === token) kartYenile(container, t, '[data-ek-tablo]');
+    }
+  }
+  async function birlestirGonder(container, t, ekler) {
+    const { token } = durum;
+    const tur = t.secilen_tur || t.tur;
+    const onceki = t.secilen_eslestirme || t.eslestirme || {};
+    const anaSayi = t.birlestirme?.length ? t.ekAnaSayi : t.basliklar.length;
+    t.birlestirAcik = true;
+    t.ekCalisiyor = true;
+    t.ekDurum = cev('Tablolar birleştiriliyor…');
+    kartYenile(container, t, '[data-birlestir] summary');
+    try {
+      const { tablo } = await SayfaIsleri.izle(container, () => Api.post('/api/veri-tasima/birlestir', { token, id: t.id, tur, ekler }), false);
+      if (durum.token !== token || !durum.tablolar.includes(t)) return;
+      Object.assign(t, tablo, { ekAnaSayi: anaSayi, ekTaslak: null, ekDurum: '' });
+      // Elle yapılmış eşleştirme korunur; yalnız boşta kalan alanlar yeni sütunlardan doldurulur
+      const es = Object.fromEntries(Object.entries(onceki).filter(([i, a]) => a && Number(i) < anaSayi));
+      const dolu = new Set(Object.values(es));
+      for (const [i, a] of Object.entries(tablo.oneriler[tur] || {})) {
+        if (Number(i) >= anaSayi && !dolu.has(a)) es[i] = a;
+      }
+      t.secilen_eslestirme = es;
+      t.haric = (t.haric || []).filter((h) => h.sutun < anaSayi);
+    } catch (err) {
+      t.ekDurum = err.message;
+    } finally {
+      t.ekCalisiyor = false;
+      if (durum.token === token) kartYenile(container, t, '[data-birlestir] summary');
+    }
+  }
+
+  // ---- Seçilen veritabanı tablosunun satırlarını okuma (kendiliğinden, sırayla) ----
+  let okumaSirasi = Promise.resolve();
+  function satirlariOku(container, t, kimlik = {}) {
+    if (!t.okuma) {
+      const { token } = durum;
+      t.okuma_hatasi = null;
+      const oku = async () => {
+        try {
+          if (durum.token !== token || !durum.tablolar.includes(t)) return;
+          const { tablo } = await SayfaIsleri.izle(container, () => (t.yedek
+            ? Api.post('/api/veri-tasima/yedek/hazirla', { token, id: t.id })
+            : Api.post(`${YEREL_API}/sql/hazirla`, { token, id: t.id, ...kimlik })), false);
+          if (durum.token !== token || !durum.tablolar.includes(t)) return;
+          Object.assign(t, tablo);
+          if (seciliMi(t) && !t.elleEslesti) t.secilen_eslestirme = { ...tablo.oneriler[t.secilen_tur] };
+        } catch (err) {
+          t.okuma_hatasi = err.message;
+        } finally {
+          t.okuma = null;
+          kartYenile(container, t);
+        }
+      };
+      t.okuma = okumaSirasi = okumaSirasi.then(oku);
+    }
+    return t.okuma;
+  }
+  const okunabilir = (t) => t.yalniz_onizleme && !t.sql_giris && !t.onizleme_hatasi && !t.okuma_hatasi && seciliMi(t);
+  function otomatikOku(container) {
+    for (const t of durum.tablolar) if (okunabilir(t) && !t.okuma) {
+      satirlariOku(container, t);
+      kartYenile(container, t);
+    }
+  }
+
   function tabloKarti(t) {
     const tur = t.secilen_tur || (t.nesne_turu ? '' : t.tur);
     const es = t.secilen_eslestirme || t.eslestirme;
@@ -127,32 +279,34 @@
       <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
         <b style="flex:1 1 260px;min-width:0">${UI.esc(t.kaynak)}
           <span class="form-ipucu">${t.nesne_turu ? (t.nesne_turu === 'gorunum' ? '· Görünüm ' : '· Tablo ') : ''}· ${sayi == null ? 'Satır sayısı alınamadı' : `${sayi.toLocaleString('tr-TR')} satır`}</span>
+          ${t.onerilen ? `<span class="badge ok" data-onerilen>${cev('önerilen')}</span>` : ''}
         </b>
         <select data-tur aria-label="Aktarım türü" style="width:auto;max-width:100%">
           ${t.nesne_turu ? `<option value="" disabled ${!tur ? 'selected' : ''}>Tür seçin</option>` : ''}
           ${Object.entries(TUR).map(([k, e]) => `<option value="${k}" ${tur === k ? 'selected' : ''}>${t.nesne_turu && k === 'atla' ? 'Atla' : e}</option>`).join('')}
         </select>
       </div>
-      ${oneri ? `<p class="form-ipucu">${oneri}</p>` : ''}
+      ${oneri ? `<p class="form-ipucu">${oneri}${t.oneri_nedeni ? `: ${UI.esc(t.oneri_nedeni)}` : ''}</p>` : ''}
       ${t.kesme_uyarisi ? `<div class="form-ipucu" style="color:var(--warning)">⚠ ${UI.esc(t.kesme_uyarisi)}</div>` : ''}
       ${t.hareket_uyarisi ? `<div class="form-ipucu vt-hareket-uyari" style="color:var(--warning)">⚠ ${UI.esc(t.hareket_uyarisi)}</div>` : ''}
       ${(t.okuma_uyarilari || []).map((u) => `<div class="form-ipucu" data-okuma-uyari style="color:var(--warning)">⚠ ${UI.esc(u)}</div>`).join('')}
       ${tur === 'atla' ? '<p class="form-ipucu">Bu tablo aktarılmayacak.</p>' : ''}
       ${t.onizleme_hatasi ? '<p class="form-ipucu" role="status">Önizleme okunamadı.</p>' : ''}
       ${t.nesne_turu && sayi === 0 ? '<p class="form-ipucu">Kayıt yok.</p>' : ''}
+      ${eslestir && !t.yalniz_onizleme ? bayrakHtml(t) + birlestirHtml(t) : ''}
       ${eslestir ? '<div class="form-ipucu" data-onizleme-uyari hidden style="color:var(--warning);background:var(--warning-soft);padding:6px 10px;border-radius:var(--radius-sm);margin-top:8px"></div>' : ''}
       ${eslestir || t.nesne_turu ? `<div class="tablo-kaydir" style="margin-top:8px;max-width:100%;overflow-x:auto" role="region" aria-label="İlk 5 satır" tabindex="0"><table class="vt-tablo"><thead><tr>${t.basliklar
               .map((b, i) => `<th scope="col"><div class="form-ipucu" style="font-weight:600">${UI.esc(b)}</div>${eslestir ? `<select data-kolon="${i}" aria-label="${UI.esc(b)} eşleştirmesi" class="${es[i] ? 'vt-esli' : ''}">${alanSecenek(tur, es[i])}</select>` : ''}</th>`)
               .join('')}</tr></thead>
             <tbody>${t.ornek.slice(0, 5)
-              .map((s, si) => `<tr data-satir="${si + 2}">${s.map((h, hi) => `<td data-kolon-hucre="${hi}">${UI.esc(h == null ? '' : String(h).slice(0, 40))}</td>`).join('')}</tr>`)
+              .map((s, si) => `<tr data-satir="${si + 2}">${s.map((h, hi) => `<td data-kolon-hucre="${hi}">${UI.esc(hucreMetni(h))}</td>`).join('')}</tr>`)
               .join('')}</tbody></table></div>` : ''}
       ${eslestir && t.yalniz_onizleme ? `
         <form data-sql-hazirla style="margin-top:8px">
           ${t.sql_giris ? `<label>SQL kullanıcı adı <input data-sql-kullanici maxlength="128" required /></label>
             <label>Şifre <input data-sql-sifre type="password" maxlength="128" autocomplete="new-password" required /></label>` : ''}
-          <button type="submit" class="secondary">Aktarım satırlarını oku</button>
-          <p class="form-ipucu" role="status" data-sql-durum></p>
+          ${t.okuma ? '' : '<button type="submit" class="secondary">Aktarım satırlarını oku</button>'}
+          <p class="form-ipucu" role="status" data-sql-durum>${t.okuma ? 'Satırlar okunuyor…' : UI.esc(t.okuma_hatasi || '')}</p>
         </form>` : ''}
       ${eslestir && !t.yalniz_onizleme ? `<div class="toolbar" style="margin:6px 0">
               <div class="form-ipucu" data-onizleme></div>
@@ -186,9 +340,9 @@
     const es = t.secilen_eslestirme || t.eslestirme;
     try {
       const r = await SayfaIsleri.istek(container, () =>
-        Api.post('/api/veri-tasima/onizle', { token: durum.token, id: t.id, tur, eslestirme: es, ...secenekler(container) })
+        Api.post('/api/veri-tasima/onizle', { token: durum.token, id: t.id, tur, eslestirme: es, haric: t.haric || [], ...secenekler(container) })
       );
-      kutu.innerHTML = `Kuru çalıştırma: <b>${r.eklendi.toLocaleString('tr-TR')}</b> yeni, <b>${r.guncellendi.toLocaleString('tr-TR')}</b> güncellenecek${r.atlandi ? `, ${r.atlandi.toLocaleString('tr-TR')} atlanacak` : ''}${r.hatali ? `, <span style="color:var(--danger)"><b>${r.hatali.toLocaleString('tr-TR')}</b> hatalı</span>` : ''}.${r.onceki_aktarim ? ` <span style="color:var(--warning)">⚠ Bu dosya daha önce (${UI.tarih(r.onceki_aktarim.zaman)}) aktarılmış.</span>` : ''}`;
+      kutu.innerHTML = `Kuru çalıştırma: <b>${r.eklendi.toLocaleString('tr-TR')}</b> yeni, <b>${r.guncellendi.toLocaleString('tr-TR')}</b> güncellenecek${r.atlandi ? `, ${r.atlandi.toLocaleString('tr-TR')} atlanacak` : ''}${r.hatali ? `, <span style="color:var(--danger)"><b>${r.hatali.toLocaleString('tr-TR')}</b> hatalı</span>` : ''}.${r.onceki_aktarim ? ` <span style="color:var(--warning)">⚠ Bu dosya daha önce (${UI.tarih(r.onceki_aktarim.zaman)}) aktarılmış.</span>` : ''}${dikkatHtml(r.dikkat)}`;
       const uyarilar = Array.isArray(r.uyarilar) ? r.uyarilar : [];
       if (uyariKutu && r.onizleme_uyarili_satir > 0) {
         const ozetMetin = `${r.onizleme_incelenen.toLocaleString('tr-TR')} satırdan ${r.onizleme_uyarili_satir.toLocaleString('tr-TR')}${sayiyaEk(r.onizleme_uyarili_satir)} uyarılı`;
@@ -387,7 +541,14 @@
   function yanitiEkle(v) {
     if (durum.token !== v.token) Object.assign(durum, { oneriler: [], zipler: [] });
     durum.token = v.token;
-    durum.tablolar.push(...v.tablolar);
+    // Önerilen veritabanı tabloları seçili gelir; aynı türden seçili tablo varsa ikincisi seçilmez
+    for (const t of v.tablolar) {
+      if (t.onerilen && !durum.tablolar.some((x) => seciliMi(x) && (x.secilen_tur || x.tur) === t.onerilen)) {
+        t.secilen_tur = t.onerilen;
+        t.secilen_eslestirme = { ...t.oneriler[t.onerilen] };
+      }
+      durum.tablolar.push(t);
+    }
     durum.uyarilar.push(...v.uyarilar);
     durum.oneriler.push(...(v.sunucu_onerileri || []));
     durum.zipler.push(...(v.sifreli_zipler || []));
@@ -1103,8 +1264,8 @@
     for (const [i, d] of [...dosyalar].entries()) {
       durumKutu.textContent = `Okunuyor: ${d.name} (${i + 1}/${dosyalar.length})…`;
       if (/\.(fdb|gdb)$/i.test(d.name)) durum.firebirdDosyalari.push(d.name);
-      if (/\.(bak|mdf|ndf|trn)$/i.test(d.name) && d.size > YUKLEME_SINIRI) {
-        durum.uyarilar.push(`${d.name}: 150 MB yükleme sınırından büyük. Eczam'ın kurulu olduğu bilgisayarda yukarıdaki "Klasör seç" ya da "Bilgisayarı tara" ile seçin; orada boyut sınırı yoktur.`);
+      if (d.size > YUKLEME_SINIRI) {
+        durum.uyarilar.push(`${d.name}: 150 MB yükleme sınırından büyük. Eczam'ın kurulu olduğu bilgisayarda yukarıdaki "Klasör seç" ya da "Bilgisayarı tara" ile seçin; orada bu sınır yoktur.`);
         continue;
       }
       try {
@@ -1191,7 +1352,7 @@
           dosya.disabled = false;
           if (durum.tablolar.some((t) => t.gecici)) Api.post(`${YEREL_API}/sunucuda/kapat`, { token: durum.token }).catch(() => {});
           sonucGoster(container, r.sonuclar, r.durum, r.duzenleme, is.id, r.karsilastirma, r.yedek_dosyasi);
-          durum = { ...durum, tablolar: [], uyarilar: [], firebirdDosyalari: [], oneriler: [], zipler: [], token: null };
+          durum = { ...durum, arama: '', acikGruplar: undefined, tablolar: [], uyarilar: [], firebirdDosyalari: [], oneriler: [], zipler: [], token: null };
           ciz(container);
           await gecmisiYukle(container);
           return r.durum === 'tamamlandi' && !r.sonuclar.some((s) => s.hata);
@@ -1218,45 +1379,180 @@
     return false;
   }
 
+  const kuruCalistir = (container, islemler) => Api.post('/api/veri-tasima/kuru-calistir', { token: durum.token, islemler, ...secenekler(container) });
+  function kuruRaporHtml(r) {
+    const hataliSatirlar = (r.tablolar || []).flatMap((t) =>
+      (t.hatali_satirlar || []).map((h) => ({ kaynak: t.kaynak, ...h }))
+    );
+    const dikkat = (r.tablolar || []).flatMap((t) => (t.dikkat || []).map((x) => `${tabloKisaAdi(t)}: ${x}`));
+    return `${
+      r.onceki_aktarim
+        ? `<div class="card" style="border-left:4px solid var(--warning);margin-bottom:10px">⚠ Bu dosya daha önce <b>${UI.tarih(r.onceki_aktarim.zaman)}</b> tarihinde aktarılmış (${UI.esc(r.onceki_aktarim.dosya_adi)}).</div>`
+        : ''
+    }
+      <div class="tablo-kaydir"><table><thead><tr><th>Tür</th><th class="num">Eklenecek</th><th class="num">Güncellenecek</th><th class="num">Atlanacak</th><th class="num">Hatalı</th></tr></thead><tbody>
+      ${Object.entries(r.turler || {})
+        .map(
+          ([tur, s]) =>
+            `<tr><td>${TUR[tur] || UI.esc(tur)}</td><td class="num">${s.eklendi.toLocaleString('tr-TR')}</td><td class="num">${s.guncellendi.toLocaleString('tr-TR')}</td><td class="num">${s.atlandi.toLocaleString('tr-TR')}</td><td class="num" style="${s.hatali ? 'color:var(--danger);font-weight:600' : ''}">${s.hatali.toLocaleString('tr-TR')}</td></tr>`
+        )
+        .join('')}
+      </tbody></table></div>
+      ${r.tablolar?.length ? `<p class="form-ipucu" data-deneme-tablolar style="overflow-wrap:anywhere">${cev('Okunan tablolar')}: ${r.tablolar.map((t) => UI.esc(t.kaynak)).join(', ')}</p>` : ''}
+      ${dikkatHtml(dikkat)}
+      ${karsilastirmaHtml(r.karsilastirma, 'Tahmini karşılaştırma özeti')}
+      ${
+        hataliSatirlar.length
+          ? `<h4 style="margin:12px 0 6px">Hatalı / uyarılı satırlar (${hataliSatirlar.length})</h4>
+             <div class="tablo-kaydir" style="max-height:200px;overflow:auto"><table><thead><tr><th>Tablo</th><th class="num">Satır</th><th>Alan</th><th>Neden</th></tr></thead><tbody>
+               ${hataliSatirlar
+                 .slice(0, 50)
+                 .map(
+                   (h) => `<tr><td>${UI.esc(h.kaynak)}</td><td class="num">${UI.esc(h.satir)}</td><td>${UI.esc(ALAN_ADI[h.alan] || h.alan)}</td><td>${UI.esc(h.neden)}</td></tr>`
+                 )
+                 .join('')}
+             </tbody></table></div>`
+          : ''
+      }`;
+  }
   async function kuruRaporGoster(container, islemler) {
     try {
-      const r = await Api.post('/api/veri-tasima/kuru-calistir', { token: durum.token, islemler, ...secenekler(container) });
-      const hataliSatirlar = (r.tablolar || []).flatMap((t) =>
-        (t.hatali_satirlar || []).map((h) => ({ kaynak: t.kaynak, ...h }))
-      );
+      const r = await kuruCalistir(container, islemler);
       const m = pencereAc(container, `<h3 class="modal-genis">Kuru çalıştırma raporu (değişiklik yapılmadı)</h3>
-        ${
-          r.onceki_aktarim
-            ? `<div class="card" style="border-left:4px solid var(--warning);margin-bottom:10px">⚠ Bu dosya daha önce <b>${UI.tarih(r.onceki_aktarim.zaman)}</b> tarihinde aktarılmış (${UI.esc(r.onceki_aktarim.dosya_adi)}).</div>`
-            : ''
-        }
-        <div class="tablo-kaydir"><table><thead><tr><th>Tür</th><th class="num">Eklenecek</th><th class="num">Güncellenecek</th><th class="num">Atlanacak</th><th class="num">Hatalı</th></tr></thead><tbody>
-        ${Object.entries(r.turler || {})
-          .map(
-            ([tur, s]) =>
-              `<tr><td>${TUR[tur] || UI.esc(tur)}</td><td class="num">${s.eklendi.toLocaleString('tr-TR')}</td><td class="num">${s.guncellendi.toLocaleString('tr-TR')}</td><td class="num">${s.atlandi.toLocaleString('tr-TR')}</td><td class="num" style="${s.hatali ? 'color:var(--danger);font-weight:600' : ''}">${s.hatali.toLocaleString('tr-TR')}</td></tr>`
-          )
-          .join('')}
-        </tbody></table></div>
-        ${
-          hataliSatirlar.length
-            ? `<h4 style="margin:12px 0 6px">Hatalı / uyarılı satırlar (${hataliSatirlar.length})</h4>
-               <div class="tablo-kaydir" style="max-height:200px;overflow:auto"><table><thead><tr><th>Tablo</th><th class="num">Satır</th><th>Alan</th><th>Neden</th></tr></thead><tbody>
-                 ${hataliSatirlar
-                   .slice(0, 50)
-                   .map(
-                     (h) => `<tr><td>${UI.esc(h.kaynak)}</td><td class="num">${UI.esc(h.satir)}</td><td>${UI.esc(ALAN_ADI[h.alan] || h.alan)}</td><td>${UI.esc(h.neden)}</td></tr>`
-                   )
-                   .join('')}
-               </tbody></table></div>`
-            : ''
-        }
-        ${karsilastirmaHtml(r.karsilastirma, 'Tahmini karşılaştırma özeti')}
+        ${kuruRaporHtml(r)}
         <div class="modal-actions"><button data-action="kapat">Kapat</button></div>`);
       m.querySelector('[data-action="kapat"]').addEventListener('click', () => UI.closeModal(m));
     } catch (err) {
       UI.toast(err.message, 'error');
     }
+  }
+
+  // Dosya tabloları ve seçili veritabanı tabloları üstte; öbürleri kapanabilen gruplarda
+  const GRUPLAR = [['diger', 'Diğer tablolar'], ['sistem', 'Sistem ve geçici tablolar'], ['bos', 'Boş tablolar']];
+  function tablolarHtml() {
+    const ust = durum.tablolar.filter((t) => !t.nesne_turu || seciliMi(t));
+    const kalan = durum.tablolar.filter((t) => t.nesne_turu && !seciliMi(t));
+    durum.acikGruplar ??= new Set(ust.some((t) => t.nesne_turu) ? [] : ['diger']);
+    return `${durum.tablolar.length > 5 ? `<div class="card" style="margin-bottom:12px">
+        <label for="vt-ara">${cev('Tablo ara')}</label>
+        <input type="search" id="vt-ara" value="${UI.esc(durum.arama || '')}" placeholder="${UI.esc(cev('Tablo ya da sütun adı (örnek: stok, barkod)'))}" autocomplete="off" />
+        <p class="form-ipucu" role="status" id="vt-ara-durum" style="margin:4px 0 0"></p>
+      </div>` : ''}
+      ${ust.map(tabloKarti).join('')}
+      ${GRUPLAR.map(([g, ad]) => {
+        const liste = kalan.filter((t) => (t.grup || 'diger') === g);
+        return liste.length ? `<details data-grup="${g}" ${durum.acikGruplar.has(g) ? 'open' : ''} style="margin-bottom:12px"><summary style="cursor:pointer;padding:6px 0"><b>${cev(ad)} (${say(liste.length)})</b></summary><div style="margin-top:8px">${liste.map(tabloKarti).join('')}</div></details>` : '';
+      }).join('')}`;
+  }
+  function aramayiUygula(govde) {
+    const kutu = govde.querySelector('#vt-ara');
+    if (!kutu) return;
+    const aranan = aramaMetni(kutu.value).trim();
+    durum.arama = kutu.value;
+    let bulunan = 0;
+    for (const t of durum.tablolar) {
+      const uyar = !aranan || aramaMetni(`${t.kaynak} ${t.basliklar.join(' ')}`).includes(aranan);
+      if (uyar) bulunan++;
+      const kart = govde.querySelector(`[data-tablo="${t.id}"]`);
+      if (kart) kart.hidden = !uyar;
+    }
+    govde.querySelectorAll('[data-grup]').forEach((d) => {
+      d.hidden = Boolean(aranan) && !d.querySelector('[data-tablo]:not([hidden])');
+      d.open = aranan ? !d.hidden : durum.acikGruplar.has(d.dataset.grup);
+    });
+    govde.querySelector('#vt-ara-durum').textContent = aranan ? cev('{n} tablo bulundu.', { n: say(bulunan) }) : '';
+  }
+
+  // Tek kartı yeniler: yüzlerce tabloda bütün ekran yeniden çizilmez, açık gruplar ve kaydırma yerinde kalır
+  function kartYenile(container, t, odak) {
+    const eski = container.querySelector?.(`[data-tablo="${t.id}"]`);
+    if (!eski) return;
+    const odakVar = eski.contains(document.activeElement);
+    const sablon = document.createElement('template');
+    sablon.innerHTML = tabloKarti(t).trim();
+    const yeni = sablon.content.firstElementChild;
+    yeni.hidden = eski.hidden;
+    eski.replaceWith(yeni);
+    kartBagla(container, yeni, t);
+    if (odak && odakVar) yeni.querySelector(odak)?.focus();
+    onizle(container, t);
+  }
+
+  function kartBagla(container, kart, t) {
+    kart.querySelector('[data-sql-hazirla]')?.addEventListener('submit', (e) => {
+      e.preventDefault();
+      if (t.okuma) return;
+      const sifre = kart.querySelector('[data-sql-sifre]');
+      const kimlik = { kullanici: kart.querySelector('[data-sql-kullanici]')?.value, sifre: sifre?.value };
+      if (sifre) sifre.value = '';
+      satirlariOku(container, t, kimlik);
+      kartYenile(container, t);
+    });
+    kart.querySelectorAll('[data-haric]').forEach((kutu) => kutu.addEventListener('change', () => {
+      const { sutun, deger } = t.bayraklar[Number(kutu.dataset.haric)];
+      t.haric = (t.haric || []).filter((h) => h.sutun !== sutun || h.deger !== deger);
+      if (kutu.checked) t.haric.push({ sutun, deger });
+      onizle(container, t);
+    }));
+    kart.querySelector('[data-birlestir]')?.addEventListener('toggle', (e) => { t.birlestirAcik = e.target.open; });
+    kart.querySelector('[data-ek-tablo]')?.addEventListener('change', (e) => ekIncele(container, t, e.target.value === '' ? null : Number(e.target.value)));
+    for (const [secici, alan] of [['[data-ek-sutun]', 'sutun'], ['[data-ek-karsi]', 'ek_sutun']]) {
+      kart.querySelector(secici)?.addEventListener('change', (e) => { t.ekTaslak[alan] = e.target.value === '' ? undefined : Number(e.target.value); });
+    }
+    kart.querySelector('[data-ek-kural]')?.addEventListener('change', (e) => { t.ekTaslak.kural = e.target.value; });
+    const bagliEkler = () => (t.birlestirme || []).map(({ id, sutun, ek_sutun, kural }) => ({ id, sutun, ek_sutun, kural }));
+    kart.querySelector('[data-ek-birlestir]')?.addEventListener('click', () => {
+      const { id, sutun, ek_sutun, kural } = t.ekTaslak;
+      if (sutun === undefined || ek_sutun === undefined) return UI.toast(cev('İki tabloyu bağlayan sütunları seçin.'), 'error');
+      birlestirGonder(container, t, [...bagliEkler(), { id, sutun, ek_sutun, kural }]);
+    });
+    kart.querySelectorAll('[data-ek-kaldir]').forEach((dugme) => dugme.addEventListener('click', () => {
+      birlestirGonder(container, t, bagliEkler().filter((_, i) => i !== Number(dugme.dataset.ekKaldir)));
+    }));
+    const profilDugme = kart.querySelector('[data-profil-kaydet]');
+    profilDugme?.addEventListener('click', async () => {
+      const ad = await UI.sor('Eşleştirme profili adı', { varsayilan: t.profil_adi || '' });
+      if (!ad?.trim()) return;
+      profilDugme.disabled = true;
+      try {
+        const tur = t.secilen_tur || t.tur;
+        const eslestirme = t.secilen_eslestirme || t.eslestirme;
+        const p = await Api.post('/api/veri-tasima/profil', { token: durum.token, id: t.id, ad, tur, eslestirme });
+        t.profil_adi = p.ad;
+        t.oneriler[tur] = { ...eslestirme };
+        kart.querySelector('[data-profil]').textContent = p.ad;
+        UI.toast('Eşleştirme profili kaydedildi', 'success');
+      } catch (err) {
+        UI.toast(err.message, 'error');
+      } finally {
+        profilDugme.disabled = false;
+      }
+    });
+    kart.querySelector('[data-tur]').addEventListener('change', (e) => {
+      t.secilen_tur = e.target.value;
+      // Tur degisince o turun onerilen eslesmesi kullanilir
+      t.secilen_eslestirme = e.target.value === 'atla' ? {} : { ...t.oneriler[e.target.value] };
+      t.elleEslesti = false;
+      t.okuma_hatasi = null;
+      if (okunabilir(t)) satirlariOku(container, t);
+      kartYenile(container, t, '[data-tur]');
+    });
+    kart.querySelectorAll('[data-kolon]').forEach((sel) =>
+      sel.addEventListener('change', () => {
+        const es = { ...(t.secilen_eslestirme || t.eslestirme) };
+        // Ayni alan iki sutuna verilemez
+        for (const k of Object.keys(es)) if (es[k] === sel.value) delete es[k];
+        if (sel.value) es[sel.dataset.kolon] = sel.value;
+        else delete es[sel.dataset.kolon];
+        t.secilen_eslestirme = es;
+        t.elleEslesti = true;
+        kart.querySelectorAll('[data-kolon]').forEach((s2) => {
+          s2.value = es[s2.dataset.kolon] || '';
+          s2.classList.toggle('vt-esli', Boolean(es[s2.dataset.kolon]));
+        });
+        onizle(container, t);
+      })
+    );
   }
 
   function ciz(container) {
@@ -1291,7 +1587,7 @@
                 ? `<div class="card" style="margin-bottom:12px;border-left:4px solid var(--success);overflow-wrap:anywhere">⚡ <b>Otomatik seçilen dosya tabloları</b> ${durum.otomatik.map((o) => `${TUR[o.tur]} ← <i>${UI.esc(o.kaynak)}</i> (${o.satir.toLocaleString('tr-TR')} satır)`).join(' · ')}</div>`
                 : ''
             }
-            ${durum.tablolar.map(tabloKarti).join('')}`
+            ${tablolarHtml()}`
           : ''
       }`;
     firebirdYukleBagla(govde, container);
@@ -1299,73 +1595,15 @@
     for (const t of durum.tablolar) onizle(container, t);
     govde.querySelectorAll('[data-tablo]').forEach((kart) => {
       const t = durum.tablolar.find((x) => x.id === Number(kart.dataset.tablo));
-      kart.querySelector('[data-sql-hazirla]')?.addEventListener('submit', async (e) => {
-        e.preventDefault();
-        const form = e.currentTarget;
-        const dugme = form.querySelector('button');
-        if (dugme.disabled) return;
-        const kutu = form.querySelector('[data-sql-durum]');
-        const sifre = form.querySelector('[data-sql-sifre]');
-        const kullanici = form.querySelector('[data-sql-kullanici]');
-        const token = durum.token;
-        dugme.disabled = true;
-        kutu.textContent = 'Satırlar okunuyor…';
-        try {
-          const { tablo } = await SayfaIsleri.izle(container, () => {
-            const veri = { token, id: t.id, kullanici: kullanici?.value, sifre: sifre?.value };
-            if (sifre) sifre.value = '';
-            return t.yedek ? Api.post('/api/veri-tasima/yedek/hazirla', { token, id: t.id }) : Api.post(`${YEREL_API}/sql/hazirla`, veri);
-          });
-          if (durum.token !== token || !durum.tablolar.includes(t)) return;
-          Object.assign(t, tablo);
-          ciz(container);
-        } catch (err) {
-          kutu.textContent = err.message;
-        } finally {
-          dugme.disabled = false;
-        }
-      });
-      const profilDugme = kart.querySelector('[data-profil-kaydet]');
-      profilDugme?.addEventListener('click', async () => {
-        const ad = await UI.sor('Eşleştirme profili adı', { varsayilan: t.profil_adi || '' });
-        if (!ad?.trim()) return;
-        profilDugme.disabled = true;
-        try {
-          const tur = t.secilen_tur || t.tur;
-          const eslestirme = t.secilen_eslestirme || t.eslestirme;
-          const p = await Api.post('/api/veri-tasima/profil', { token: durum.token, id: t.id, ad, tur, eslestirme });
-          t.profil_adi = p.ad;
-          t.oneriler[tur] = { ...eslestirme };
-          kart.querySelector('[data-profil]').textContent = p.ad;
-          UI.toast('Eşleştirme profili kaydedildi', 'success');
-        } catch (err) {
-          UI.toast(err.message, 'error');
-        } finally {
-          profilDugme.disabled = false;
-        }
-      });
-      kart.querySelector('[data-tur]').addEventListener('change', (e) => {
-        t.secilen_tur = e.target.value;
-        // Tur degisince o turun onerilen eslesmesi kullanilir
-        t.secilen_eslestirme = e.target.value === 'atla' ? {} : { ...t.oneriler[e.target.value] };
-        ciz(container);
-      });
-      kart.querySelectorAll('[data-kolon]').forEach((sel) =>
-        sel.addEventListener('change', () => {
-          const es = { ...(t.secilen_eslestirme || t.eslestirme) };
-          // Ayni alan iki sutuna verilemez
-          for (const k of Object.keys(es)) if (es[k] === sel.value) delete es[k];
-          if (sel.value) es[sel.dataset.kolon] = sel.value;
-          else delete es[sel.dataset.kolon];
-          t.secilen_eslestirme = es;
-          kart.querySelectorAll('[data-kolon]').forEach((s2) => {
-            s2.value = es[s2.dataset.kolon] || '';
-            s2.classList.toggle('vt-esli', Boolean(es[s2.dataset.kolon]));
-          });
-          onizle(container, t);
-        })
-      );
+      kartBagla(container, kart, t);
     });
+    govde.querySelectorAll('[data-grup]').forEach((g) => g.addEventListener('toggle', () => {
+      if (govde.querySelector('#vt-ara')?.value.trim()) return;
+      durum.acikGruplar[g.open ? 'add' : 'delete'](g.dataset.grup);
+    }));
+    govde.querySelector('#vt-ara')?.addEventListener('input', () => aramayiUygula(govde));
+    aramayiUygula(govde);
+    otomatikOku(container);
     const tekrar = () => durum.tablolar.forEach((t) => onizle(container, t));
     const stokSec = govde.querySelector('#vt-stok');
     if (stokSec) stokSec.addEventListener('change', tekrar);
@@ -1378,8 +1616,8 @@
     if (fiyat) fiyat.addEventListener('change', tekrar);
     const seciliIslemler = () =>
       durum.tablolar
-        .filter((t) => t.nesne_turu ? t.secilen_tur && t.secilen_tur !== 'atla' : (t.secilen_tur || t.tur) !== 'atla')
-        .map((t) => ({ id: t.id, tur: t.secilen_tur || t.tur, eslestirme: t.secilen_eslestirme || t.eslestirme }));
+        .filter(seciliMi)
+        .map((t) => ({ id: t.id, tur: t.secilen_tur || t.tur, eslestirme: t.secilen_eslestirme || t.eslestirme, haric: t.haric || [] }));
     const kuruDugme = govde.querySelector('#vt-kuru');
     if (kuruDugme)
       kuruDugme.addEventListener('click', async () => {
@@ -1399,12 +1637,24 @@
         const islemler = seciliIslemler();
         if (!islemler.length) return UI.toast('Aktarılacak tablo yok', 'error');
         if (durum.tablolar.some((t) => t.yalniz_onizleme && t.secilen_tur && t.secilen_tur !== 'atla')) return UI.toast('Önce seçilen tabloların aktarım satırlarını okuyun.', 'error');
+        // Kuru çalıştırma zorunludur: onay penceresi bu seçimin deneme sonucunu gösterir
+        aktar.disabled = true;
+        let deneme;
+        try {
+          deneme = await SayfaIsleri.izle(container, () => kuruCalistir(container, islemler), false);
+        } catch (err) {
+          UI.toast(err.message, 'error');
+          return;
+        } finally {
+          aktar.disabled = false;
+        }
         const onay = await onayPenceresi(
           container,
           'Veri aktarımını başlat',
           `${islemler.length} tablo aktarılacak. Aktarımdan önce otomatik güvenlik yedeği alınır; yedek alınamazsa aktarım başlamaz. Devam edilsin mi?`,
           'Aktarımı başlat',
-          false
+          false,
+          `<div data-deneme><h4 class="modal-genis" style="margin:0 0 6px">${cev('Deneme sonucu (henüz hiçbir şey yazılmadı)')}</h4>${kuruRaporHtml(deneme)}</div>`
         );
         if (!onay) return;
         const id = Array.from(crypto.getRandomValues(new Uint8Array(18)), (n) => n.toString(16).padStart(2, '0')).join('');
@@ -1431,7 +1681,7 @@
             s.hata
               ? `<td colspan="5" style="color:var(--danger)">${UI.esc(s.hata)}</td>`
               : `<td class="num">${(s.eklendi || 0).toLocaleString('tr-TR')}</td><td class="num">${(s.guncellendi || 0).toLocaleString('tr-TR')}</td><td class="num">${(s.atlandi || 0).toLocaleString('tr-TR')}</td><td class="num" style="${s.hatali ? 'color:var(--danger);font-weight:600' : ''}">${(s.hatali || 0).toLocaleString('tr-TR')}</td>
-                <td>${s.stok_girisi ? `Stok farkı (net): ${s.stok_girisi > 0 ? '+' : ''}${s.stok_girisi} adet` : ''}${s.bakiye_aktarilan ? `Devir bakiyesi: ${UI.tl(s.bakiye_aktarilan)}` : ''}${s.kesme_uyarisi ? `<br><small style="color:var(--warning)">⚠ ${UI.esc(s.kesme_uyarisi)}</small>` : ''}${hataSayisi ? `<br><small style="color:var(--warning)">${(s.hatalar || []).slice(0, 5).map(UI.esc).join('<br>')}</small>${indirBaglanti}` : ''}</td>`
+                <td>${s.stok_girisi ? `Stok farkı (net): ${s.stok_girisi > 0 ? '+' : ''}${s.stok_girisi} adet` : ''}${s.bakiye_aktarilan ? `Devir bakiyesi: ${UI.tl(s.bakiye_aktarilan)}` : ''}${s.kesme_uyarisi ? `<br><small style="color:var(--warning)">⚠ ${UI.esc(s.kesme_uyarisi)}</small>` : ''}${hataSayisi ? `<br><small style="color:var(--warning)">${(s.hatalar || []).slice(0, 5).map(UI.esc).join('<br>')}</small>${indirBaglanti}` : ''}${dikkatHtml(s.dikkat)}</td>`
           }</tr>`;
         })
         .join('')}</tbody></table></div>
