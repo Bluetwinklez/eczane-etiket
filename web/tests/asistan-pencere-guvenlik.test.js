@@ -52,16 +52,18 @@ function ortam(t, saglayici = 'anthropic') {
     INSERT INTO faturalar VALUES (1,'alis','2026-12-11',NULL,5000,'TRY','2026-12-11 13:00:00');
     CREATE TABLE satislar(id INTEGER PRIMARY KEY, sube_id INTEGER, odeme_tipi TEXT, toplam_tutar REAL, tarih TEXT,
       musteri_id INTEGER, sgk_recete INTEGER DEFAULT 0, sigorta_tutari REAL DEFAULT 0,
-      recete_no TEXT, recete_turu TEXT, recete_tarihi TEXT, doktor_adi TEXT, hasta_tc TEXT);
+      recete_no TEXT, recete_turu TEXT, recete_tarihi TEXT, doktor_adi TEXT, hasta_tc TEXT, iptal_tarihi TEXT);
     INSERT INTO satislar(id,sube_id,odeme_tipi,toplam_tutar,tarih,musteri_id) VALUES
       (1,1,'nakit',125,'2026-12-11 12:00:00',NULL), (2,2,'nakit',900,'2026-12-11 12:00:00',NULL),
       (3,1,'veresiye',8000,'2026-12-11 12:00:00',NULL), (4,1,'nakit',7000,'2026-12-11 12:00:00',99),
       (5,1,'sgk',6000,'2026-12-11 12:00:00',NULL), (6,2,'ozel_sigorta',5000,'2026-12-11 12:00:00',NULL);
     INSERT INTO satislar(id,sube_id,odeme_tipi,toplam_tutar,tarih,recete_no) VALUES
       (7,1,'nakit',4000,'2026-12-11 12:00:00','SENTETIK');
+    INSERT INTO satislar(id,sube_id,odeme_tipi,toplam_tutar,tarih,iptal_tarihi) VALUES
+      (8,1,'nakit',3000,'2026-12-11 12:00:00','2026-12-11 12:05:00');
     CREATE TABLE satis_kalemleri(satis_id INTEGER, ilac_id INTEGER, ilac_adi TEXT, adet INTEGER, ara_toplam REAL, alis_fiyati REAL);
     INSERT INTO satis_kalemleri VALUES (1,1,'Sentetik Urun',1,125,60),(2,1,'Sentetik Urun',2,900,100),
-      (4,1,'Sentetik Urun',5,7000,100);
+      (4,1,'Sentetik Urun',5,7000,100),(8,1,'Sentetik Urun',3,3000,100);
     CREATE TABLE islem_kayitlari(kullanici_id INTEGER, kullanici_adi TEXT, sube_id INTEGER,
       yontem TEXT, yol TEXT, kaynak TEXT, durum_kodu INTEGER, detay TEXT, ip TEXT, kayit_id INTEGER);
     CREATE TABLE sentetik_giderler(id INTEGER PRIMARY KEY, sube_id INTEGER, kategori TEXT, tutar REAL, aciklama TEXT);
@@ -81,7 +83,7 @@ function ortam(t, saglayici = 'anthropic') {
   const anahtar = { anahtarBilgisi: () => ({ saglayici, anahtar: 'sentetik-anahtar', model: 'sentetik-model' }) };
   const oneriler = { oneriler: cagrilamaz, rolIcinSuz: cagrilamaz, maliyetGorebilirMi: (rol) => ['admin', 'eczaci'].includes(rol) };
   const asistan = modul('asistan.js', { ...sdk, './db': dbModul, './oneriler': oneriler,
-    './zaman': zaman, './kisiselVeriMaske': maske, './asistanAnahtar': anahtar });
+    './zaman': zaman, './kisiselVeriMaske': maske, './asistanAnahtar': anahtar, './satisIptali': require('../server/satisIptali') });
   if (saglayici === null) asistan.asistanEtkinMi = () => false;
   const katalog = modul('katalog.js', { './db': dbModul, './zaman': zaman,
     './aramaMetni': { sqlTurkceKucuk: (alan) => `lower(${alan})` } });
