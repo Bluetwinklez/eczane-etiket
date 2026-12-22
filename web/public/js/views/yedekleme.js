@@ -89,6 +89,12 @@
           UI.toast('Lütfen bir yedek dosyası seçin', 'error');
           return;
         }
+        // Sunucu sınırı (import-dosya): büyük dosya boşuna gönderilmez
+        if (dosya.size > 300 * 1024 * 1024) {
+          sonuc.textContent = WebDil.t('Bu yedek 300 MB’tan büyük, ekrandan geri yüklenemiyor. Eski bilgisayar çalışıyorsa Yedekleme ekranında “Reçete ve rapor belgelerini yedeğe dahil et” seçeneğini kapatıp yeni bir yedek alın. Belgeler o yedekte olmaz; eski bilgisayardaki web\\data klasörünü saklayın.');
+          sonuc.hidden = false;
+          return;
+        }
         if (!(await UI.onay('Mevcut tüm veri yedekteki veriyle değiştirilecek. Önce yedek kontrol edilir ve mevcut verinin güvenlik yedeği alınır. Devam edilsin mi?', { onayMetni: 'Geri yükle', tehlikeli: true }))) return;
 
         yukleBtn.disabled = true;
