@@ -110,11 +110,11 @@
         <button type="submit" class="secondary">JSON indir</button>
         <button type="submit" class="secondary" formaction="${yol}/disa-aktar/pdf">PDF indir</button>
       </form>
-      <p>Anonimleştirme müşteri kartındaki kimlik, iletişim ve sağlık notlarını kaldırır. Satış, reçete, rapor ve fatura kayıtları saklanır.</p>
+      <p>Anonimleştirme müşteri kartındaki kimlik, iletişim ve sağlık notlarını kaldırır. Hasta raporları ve rapor belgeleri silinir. Geçmiş satış ve reçete kayıtları saklanır.</p>
       <div class="modal-actions"><button type="button" class="danger" data-anonim ${m.anonimlestirme_tarihi ? 'disabled' : ''}>Kartı anonimleştir</button></div>
     `);
     modal.querySelector('[data-anonim]').addEventListener('click', UI.kilitli(async () => {
-      if (!(await UI.onay('Müşteri kartı anonimleştirilsin mi?', { onayMetni: 'Anonimleştir', tehlikeli: true }))) return;
+      if (!(await UI.onay(WebDil.t('Müşteri kartı anonimleştirilsin mi? Hasta raporları ve rapor belgeleri silinir. Geçmiş satış ve reçete kayıtları saklanır.'), { onayMetni: 'Anonimleştir', tehlikeli: true }))) return;
       try {
         await Api.post(`${yol}/anonimlestir`, {});
         UI.closeModal(modal);

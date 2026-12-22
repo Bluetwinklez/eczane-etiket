@@ -751,7 +751,7 @@
       kart.querySelector('[data-saklama-anonim]')?.addEventListener('click', UI.kilitli(async () => {
         const idler = [...kart.querySelectorAll('[data-saklama-id]:checked')].map((x) => Number(x.dataset.saklamaId));
         if (!idler.length) return UI.toast('En az bir kayıt seçin.', 'error');
-        if (!(await UI.onay(WebDil.t('{adet} müşteri kartı anonimleştirilsin mi?', { adet: idler.length }), { onayMetni: 'Anonimleştir', tehlikeli: true }))) return;
+        if (!(await UI.onay(WebDil.t('{adet} müşteri kartı anonimleştirilsin mi? Hasta raporları ve rapor belgeleri silinir. Geçmiş satış ve reçete kayıtları saklanır.', { adet: idler.length }), { onayMetni: 'Anonimleştir', tehlikeli: true }))) return;
         try {
           const sonuc = await Api.post('/api/musteriler/kvkk/saklama/anonimlestir', { idler });
           UI.toast(`${sonuc.anonimlestirilen} kart anonimleştirildi`, 'success');

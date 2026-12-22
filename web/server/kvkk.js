@@ -121,6 +121,8 @@ function anonimlestir(idler) {
            OR b.hasta_rapor_id IN (SELECT id FROM hasta_raporlari WHERE musteri_id = ?)`).all(id, tc, id);
       geriAlmalari.push(belgeDosyalari.kaldir(belgeler));
       for (const b of belgeler) db.prepare('DELETE FROM belgeler WHERE id = ?').run(b.id);
+      // Tani, ilac ve doktor bilgisi tasiyan hasta raporlari saklanmaz; satis ve recete kayitlari kalir.
+      db.prepare('DELETE FROM hasta_raporlari WHERE musteri_id = ?').run(id);
       for (const tablo of ['bildirimler', 'ilac_hatirlatmalari', 'ilac_takipleri', 'musteri_olcumleri']) {
         db.prepare(`DELETE FROM ${tablo} WHERE musteri_id = ?`).run(id);
       }
