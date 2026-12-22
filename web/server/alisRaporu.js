@@ -12,7 +12,7 @@ const { cariDonemi, cariHareketleri, acikCariFaturalari } = require('./cariDonem
 const { ayDegisimi, ayAraligi, giderDonemi } = require('./alisDegisim');
 const { donemMaliyetDegisimleri } = require('./alisGecmisi');
 const { donemKampanyaOzeti } = require('./tedarikKampanyasi');
-const { kurus, para, satirMaliyeti, adetOlcekle } = require('./faturaMaliyet');
+const { kurus, para, satirMaliyeti, belgeIskontosuUygulayici, adetOlcekle } = require('./faturaMaliyet');
 const { gecerliGun, sqlYerelGun, yerelGun, yerelSimdi, saatFarki } = require('./zaman');
 
 const SOZLESME = 1;
@@ -129,8 +129,9 @@ function paraKovasi(harita, kod, olustur) {
 function urunOzeti(subeId, belgeler, { bas, bit, refGun }) {
   const faturaIdleri = belgeler.filter((b) => b.kaynak === 'fatura').map((b) => b.id);
   const tip = new Map(belgeler.filter((b) => b.kaynak === 'fatura').map((b) => [b.id, b.belge_tipi]));
-  const kalemler = idIle(`SELECT k.*, f.para_birimi AS belge_parasi FROM fatura_kalemleri k JOIN faturalar f ON f.id = k.fatura_id
-    WHERE k.fatura_id IN (?) ORDER BY k.fatura_id, k.sira, k.id`, faturaIdleri);
+  const kalemler = idIle(`SELECT k.*, f.para_birimi AS belge_parasi, f.id AS belge_id, k.id AS satir_id,
+      f.iskonto AS belge_iskontosu, f.kaynak AS belge_kaynagi FROM fatura_kalemleri k JOIN faturalar f ON f.id = k.fatura_id
+    WHERE k.fatura_id IN (?) ORDER BY k.fatura_id, k.sira, k.id`, faturaIdleri).map(belgeIskontosuUygulayici(db));
   const urunler = new Map();
   const toplam = { ucretli: 0n, bedelsiz: 0n, iade: 0n };
   const brut = new Map();

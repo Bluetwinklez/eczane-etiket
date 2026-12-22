@@ -1085,8 +1085,8 @@
               <button type="button" class="secondary" data-arsiv-liste="${esc(a.ay)}">Faturaları süz</button>
             </td>
           </tr>`).join('')}</tbody></table></div>` : '<p class="form-ipucu">Henüz arşivlenmiş kapanış raporu yok.</p>'}
-          ${aylik?.tedarikciler?.length ? `<h4>${aylik.yil} Yılı Tedarikçi Arşivi (${aylik.tedarikciler.length} tedarikçi)</h4>
-            <p class="form-ipucu">Yıllık toplam: <b>${tlBicim(aylik.genel)}</b></p>` : ''}
+          ${aylik?.tedarikciler?.length ? `<h4>${aylik.yil} Yılı Tedarikçi Arşivi (${new Set(aylik.tedarikciler.map((t) => t.vkn || t.ad)).size} tedarikçi)</h4>
+            <p class="form-ipucu">Yıllık toplam: <b>${aylik.toplamlar.map((t) => esc(tlBicim(t.toplam, t.para_birimi))).join(' · ')}</b></p>` : ''}
         </div>`;
       container.querySelectorAll('[data-arsiv-rapor]').forEach((b) =>
         b.addEventListener('click', () => raporAc && raporAc(b.dataset.arsivRapor))

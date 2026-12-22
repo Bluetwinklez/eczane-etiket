@@ -46,9 +46,10 @@ function ortam(t, saglayici = 'anthropic') {
     INSERT INTO ilac_partileri VALUES (1,1,'2027-03-01',7),(1,2,'2027-01-01',91);
     CREATE TABLE tedarikciler(id INTEGER PRIMARY KEY, firma_adi TEXT, yetkili TEXT);
     INSERT INTO tedarikciler VALUES (1,'Sentetik Firma','Zornek Deneksoy');
-    CREATE TABLE faturalar(sube_id INTEGER, belge_tipi TEXT, tarih TEXT, olusturma TEXT, toplam REAL, para_birimi TEXT);
-    INSERT INTO faturalar VALUES (1,'alis','2026-12-11',NULL,125,'TRY'),
+    CREATE TABLE faturalar(sube_id INTEGER, belge_tipi TEXT, tarih TEXT, olusturma TEXT, toplam REAL, para_birimi TEXT, iptal_tarihi TEXT);
+    INSERT INTO faturalar(sube_id,belge_tipi,tarih,olusturma,toplam,para_birimi) VALUES (1,'alis','2026-12-11',NULL,125,'TRY'),
       (1,'iade','2026-12-11',NULL,999,'TRY'),(2,'alis','2026-12-11',NULL,700,'TRY');
+    INSERT INTO faturalar VALUES (1,'alis','2026-12-11',NULL,5000,'TRY','2026-12-11 13:00:00');
     CREATE TABLE satislar(id INTEGER PRIMARY KEY, sube_id INTEGER, odeme_tipi TEXT, toplam_tutar REAL, tarih TEXT,
       musteri_id INTEGER, sgk_recete INTEGER DEFAULT 0, sigorta_tutari REAL DEFAULT 0,
       recete_no TEXT, recete_turu TEXT, recete_tarihi TEXT, doktor_adi TEXT, hasta_tc TEXT);
@@ -677,7 +678,7 @@ test('Mobil yerel raporlar şube, yetki ve salt okuma sınırlarını korur', as
   assert.match(eksik.yanit, /1 alış faturası/);
   assert.match(eksik.yanit, /Toplam hesaplanamıyor/);
   assert.doesNotMatch(eksik.yanit, /700|999|0,00/);
-  o.db.exec("INSERT INTO faturalar VALUES (1,'alis','2026-12-11',NULL,27.10,'TRY'),(1,'alis','2026-12-11',NULL,0,'USD')");
+  o.db.exec("INSERT INTO faturalar(sube_id,belge_tipi,tarih,olusturma,toplam,para_birimi) VALUES (1,'alis','2026-12-11',NULL,27.10,'TRY'),(1,'alis','2026-12-11',NULL,0,'USD')");
   const karma = (await sor('Fatura özeti')).data.yanit;
   assert.match(karma, /ara toplamı.*27,10 TL/);
   assert.match(karma, /0,00 USD/);

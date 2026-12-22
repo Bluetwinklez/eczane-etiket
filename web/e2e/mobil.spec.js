@@ -775,6 +775,49 @@ test('mobilde fatura kalemleri penceresinden tek dokunusla fatura onaylanir', as
   expect(await pencere.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
 });
 
+test('mobilde stoğa al: adla eşleşen depo onay ister, eşleşmeyen depoda borç yazılmadığı söylenir', async ({ page, eczam }) => {
+  await girisYap(page.request, eczam);
+  const db = eczam.veritabani;
+  const urun = db.prepare("SELECT id, ad, barkod FROM ilaclar WHERE ad LIKE 'Parol%' LIMIT 1").get();
+  const depo = Number(db.prepare("INSERT INTO tedarikciler (firma_adi) VALUES ('Adla Eşleşen Depo')").run().lastInsertRowid);
+  for (const [no, ad] of [['ADLA-E2E', 'Adla Eşleşen Depo'], ['BORCSUZ-E2E', 'Kayıtsız Sentetik Firma']]) {
+    const id = Number(db.prepare(`INSERT INTO faturalar (sube_id, kaynak, durum, tedarikci_ad, tedarikci_vkn, fatura_no, tarih, toplam, kdv_haric, kdv, para_birimi, belge_tipi, belge_turu)
+      VALUES (1, 'elle', 'onaylandi', ?, '9876543210', ?, '2026-12-10', 110, 100, 10, 'TRY', 'alis', 'alis')`).run(ad, no).lastInsertRowid);
+    db.prepare(`INSERT INTO fatura_kalemleri (fatura_id, sira, urun_adi, barkod, miktar, mf, birim_fiyat, kdv_orani, kdv_tutari, tutar, ilac_id)
+      VALUES (?, 1, ?, ?, 2, 0, 50, 10, 10, 100, ?)`).run(id, urun.ad, urun.barkod, urun.id);
+  }
+  const kabul = (no) => db.prepare('SELECT m.tedarikci_id FROM mal_kabulleri m JOIN faturalar f ON f.id = m.fatura_id WHERE f.fatura_no = ?').get(no);
+  const ac = async (no) => {
+    await page.getByRole('button', { name: new RegExp(`${no} kalemlerini incele`) }).click();
+    return page.getByRole('dialog', { name: new RegExp(`${no} fatura kalemleri`) });
+  };
+  const sorular = [];
+  let yanit = false;
+  page.on('dialog', (d) => { sorular.push(d.message()); return yanit ? d.accept() : d.dismiss(); });
+  await page.goto(eczam.base + '/mobil/#/fatura-tara');
+
+  let pencere = await ac('ADLA-E2E');
+  const stogaAl = pencere.getByRole('button', { name: 'Stoğa al' });
+  await stogaAl.click();
+  await expect.poll(() => sorular.length).toBe(1);
+  expect(sorular[0]).toContain('Adla Eşleşen Depo');
+  expect(sorular[0]).toContain('adla eşleşti, kontrol edin');
+  await expect(stogaAl).toBeEnabled();
+  expect(kabul('ADLA-E2E')).toBeUndefined();
+  yanit = true;
+  await stogaAl.click();
+  await expect(pencere.getByText('Stoğa alındı')).toBeVisible();
+  expect(kabul('ADLA-E2E').tedarikci_id).toBe(depo);
+  await page.keyboard.press('Escape');
+  await expect(pencere).toBeHidden();
+
+  pencere = await ac('BORCSUZ-E2E');
+  await pencere.getByRole('button', { name: 'Stoğa al' }).click();
+  await expect(page.getByText('Tedarikçi eşleşmediği için borç yazılmadı')).toBeVisible();
+  expect(sorular).toHaveLength(2);
+  expect(kabul('BORCSUZ-E2E').tedarikci_id).toBeNull();
+});
+
 test('mobilde fatura kalemleri penceresinden satir eklenip silinir', async ({ page, eczam }) => {
   await girisYap(page.request, eczam);
   const db = eczam.veritabani;

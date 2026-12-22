@@ -4,7 +4,7 @@ const { db } = require('../db');
 const { partiGiris } = require('../partiler');
 const { gtinAnahtar, kodlariCoz, seriDurumu, hareketYaz } = require('../its');
 const { dosyadanFatura } = require('../eFatura');
-const { satirMaliyeti, kurus, para, bolYuvarla } = require('../faturaMaliyet');
+const { satirMaliyeti, faturaSatirMaliyetleri, kurus, para, bolYuvarla } = require('../faturaMaliyet');
 const { stogaAlinabilirMi } = require('../faturaHareketi');
 const { subeErisimi } = require('../subeErisim');
 const { sadelestir } = require('../ilacBilgi');
@@ -160,10 +160,12 @@ function onizlemeHazirla({ fatura, satirlar, uyarilar }, subeId, faturaId = null
   // Tedarikci: once vergi no, sonra ad benzerligi (ilk iki kelime)
   const tedarikciler = db.prepare('SELECT id, firma_adi, vergi_no FROM tedarikciler').all();
   const vkn = (fatura.tedarikci.vkn || '').replace(/\D/g, '');
+  // İki vergi numarası da yazılı ve farklıysa ad benzese de başka firmadır
+  const vknOku = (t) => String(t.vergi_no || '').replace(/\D/g, '');
   const adAnahtar = sadelestir(fatura.tedarikci.ad).split(' ').slice(0, 2).join(' ');
   const ted =
     (vkn && tedarikciler.find((t) => t.vergi_no === vkn)) ||
-    (adAnahtar && tedarikciler.find((t) => sadelestir(t.firma_adi).startsWith(adAnahtar) || adAnahtar.startsWith(sadelestir(t.firma_adi)))) ||
+    (adAnahtar && tedarikciler.filter((t) => !vkn || !vknOku(t) || vknOku(t) === vkn).find((t) => sadelestir(t.firma_adi).startsWith(adAnahtar) || adAnahtar.startsWith(sadelestir(t.firma_adi)))) ||
     null;
   fatura.tedarikci.eslesen = ted ? { id: ted.id, firma_adi: ted.firma_adi, vkn_ile: Boolean(vkn && ted.vergi_no === vkn) } : null;
   if (!faturaId) {
@@ -265,14 +267,15 @@ function faturaSatirlari(id) {
   }));
 }
 
-function faturaUrunleri(satirlar) {
+function faturaUrunleri(satirlar, fatura) {
   const urunler = new Map();
-  for (const k of satirlar) {
+  const maliyetler = fatura ? faturaSatirMaliyetleri(fatura, satirlar.map((k) => ({ ...k, kdv_orani: k.kdv_orani ?? 0 }))) : [];
+  for (const [i, k] of satirlar.entries()) {
     const anahtar = k.eslesen_id ?? `satir:${k.id}`;
     const u = urunler.get(anahtar) || { ilac_id: k.eslesen_id, ilac_adi: k.urun_adi, adet: 0, mf: 0, fatura_adedi: 0, net: 0, iskonto: 0, fiyat_var: true, satir_ids: [] };
     const { adet, mf } = k;
     u.satir_ids.push(k.id);
-    const net = satirMaliyeti({ ...k, kdv_orani: k.kdv_orani ?? 0 }).kdv_dahil;
+    const net = maliyetler[i].kdv_dahil;
     u.adet += adet;
     u.mf += mf;
     u.fatura_adedi += adet + mf;
@@ -339,7 +342,7 @@ router.get('/uclu', faturaYetki('goruntule'), (req, res) => {
     SUM(teslim_alinan) AS teslim_adedi, SUM(istenen_adet * tahmini_birim_fiyat) / SUM(istenen_adet) AS siparis_birim_fiyati
     FROM siparis_kalemleri WHERE siparis_id = ? GROUP BY ilac_id`).all(siparis.id) : [];
   const satirlar = fatura ? faturaSatirlari(fatura.id) : [];
-  const urunler = faturaUrunleri(satirlar);
+  const urunler = faturaUrunleri(satirlar, fatura);
   const faturadanTeslim = fatura ? faturaTeslimleri(fatura.id, satirlar).urun : new Map();
   const siparistenTeslim = new Map(siparis ? db.prepare(`SELECT k.ilac_id, MIN(i.ad) AS ilac_adi, SUM(k.adet) AS adet, SUM(k.mf) AS mf
     FROM mal_kabul_kalemleri k JOIN mal_kabulleri mk ON mk.id = k.mal_kabul_id JOIN ilaclar i ON i.id = k.ilac_id

@@ -1,6 +1,6 @@
 const { Worker, isMainThread, parentPort, workerData } = require('node:worker_threads');
 const { DatabaseSync } = require('node:sqlite');
-const { satirMaliyeti, kurus, para, adetOlcekle, birim, bolYuvarla } = require('./faturaMaliyet');
+const { satirMaliyeti, belgeIskontosuUygulayici, kurus, para, adetOlcekle, birim, bolYuvarla } = require('./faturaMaliyet');
 const { xlsxYaz } = require('./xlsxYaz');
 const { csvTamponu } = require('./export');
 const { sqlYerelGun } = require('./zaman');
@@ -51,7 +51,7 @@ function depoKarsilastirmaHesapla(baglanti, subeId, aralik = {}, secenekler) {
       `SELECT mkk.ilac_id, i.ad, COALESCE(t.firma_adi, 'Belirtilmemiş') AS tedarikci, COALESCE(mk.fatura_tarihi, date(mk.tarih)) AS tarih,
               mkk.adet, mkk.mf, mkk.birim_maliyet,
               NULL AS birim_fiyat, NULL AS iskonto_orani, NULL AS kdv_orani, NULL AS kdv_tutari, NULL AS tutar,
-              0 AS kaynak_sira, mk.id AS kaynak_id, mkk.id AS satir_id
+              0 AS kaynak_sira, mk.id AS kaynak_id, mkk.id AS satir_id, NULL AS belge_id, NULL AS belge_iskontosu, NULL AS belge_kaynagi
        FROM mal_kabul_kalemleri mkk JOIN mal_kabulleri mk ON mk.id = mkk.mal_kabul_id JOIN ilaclar i ON i.id = mkk.ilac_id
        LEFT JOIN tedarikciler t ON t.id = mk.tedarikci_id
        LEFT JOIN faturalar mf ON mf.id = mk.fatura_id AND mf.sube_id = mk.sube_id
@@ -61,15 +61,17 @@ function depoKarsilastirmaHesapla(baglanti, subeId, aralik = {}, secenekler) {
        SELECT k.ilac_id, i.ad, COALESCE(f.tedarikci_ad, 'Belirtilmemiş'), COALESCE(f.tarih, date(f.olusturma)),
               k.miktar, COALESCE(k.mf, 0), NULL,
               k.birim_fiyat, k.iskonto_orani, k.kdv_orani, k.kdv_tutari, k.tutar,
-              1 AS kaynak_sira, f.id AS kaynak_id, k.id AS satir_id
+              1 AS kaynak_sira, f.id AS kaynak_id, k.id AS satir_id, f.id, f.iskonto, f.kaynak
        FROM fatura_kalemleri k JOIN faturalar f ON f.id = k.fatura_id JOIN ilaclar i ON i.id = k.ilac_id
-       WHERE f.sube_id = ? AND f.mal_kabul_id IS NULL AND f.belge_tipi NOT IN ('iade', 'fiyat_farki') AND f.para_birimi = 'TRY'
+       WHERE f.sube_id = ? AND f.iptal_tarihi IS NULL AND f.mal_kabul_id IS NULL AND f.belge_tipi NOT IN ('iade', 'fiyat_farki') AND f.para_birimi = 'TRY'
        AND NOT EXISTS (SELECT 1 FROM mal_kabulleri mk WHERE mk.fatura_id = f.id AND mk.sube_id = f.sube_id AND mk.geri_alma_tarihi IS NULL)
        AND k.ilac_id IS NOT NULL AND k.miktar > 0 AND COALESCE(f.tarih, date(f.olusturma)) BETWEEN ? AND ?`
     )
     .all(subeId, sec.bas, sec.bit, subeId, sec.bas, sec.bit);
   const urunler = new Map();
-  for (const r of satirlar) {
+  const iskontoUygula = belgeIskontosuUygulayici(baglanti);
+  for (const hamSatir of satirlar) {
+    const r = iskontoUygula(hamSatir);
     const adet = hizliAdetOlcekle(r.adet);
     const mf = hizliAdetOlcekle(r.mf ?? 0);
     if (adet === null || mf === null || adet < 0n || mf < 0n) continue;
