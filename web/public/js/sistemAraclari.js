@@ -168,6 +168,8 @@ const SistemAraclari = (() => {
     if (katman) katman.remove();
     // Sayfa kilitliyken acildiysa veriler yuklenememistir; yeniden yukle
     if (kullanici && kullanici.kilitli) return window.location.reload();
+    // Açık programda kilitliyken geçilen sayfa "Hata: Ekran kilitli" ile kalmıştır; yalnız o yeniden yüklenir
+    document.getElementById('sayfa-yeniden')?.click();
     bostaSayaciniKur();
   }
   async function cikisYap() {
