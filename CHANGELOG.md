@@ -5,6 +5,12 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.120]
+
+- İki satırlı termal faturalarda miktar, mal fazlası ve ödeme gününe göre vade daha doğru okunur.
+- Dövizli faturalarda ürünler ve toplamlar belgenin para biriminde korunur; TL karşılıklarıyla karışmaz.
+- Dövizli faturanın stok maliyetine, alış fiyatına ve tedarikçi borcuna TL gibi işlenmesi engellenir.
+
 ## [1.14.119]
 
 - Satış ekranı: 1024 piksel genişlikteki ekranlarda ve dar pencerede toplam ile "Satışı Tamamla" düğmesi kaydırmadan görünür.
