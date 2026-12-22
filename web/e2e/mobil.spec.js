@@ -2983,23 +2983,34 @@ test('telefonda kalem kaydı PSF değerlerini korur; revizyon çakışmasından 
     await digerCihaz.close();
   }
   const onayla = kartlar.getByRole('button', { name: 'Faturayı onayla' });
-  const stoksuz = async () => { const k = kartlar.locator('.ft-stok-sec'); if (await k.count()) await k.uncheck(); };
+  // Pencere onay ve yeniden yükleme sırasında baştan çizilir; eski düğmeye basmamak için ağ yanıtları beklenir
+  const yanitlar = { PUT: [], GET: [] };
+  page.on('response', (r) => {
+    if (new URL(r.url()).pathname === '/api/faturalar/' + id) yanitlar[r.request().method()]?.push(r.status());
+  });
   const onayIste = async () => {
-    await stoksuz();
+    const once = yanitlar.PUT.length;
+    await expect(onayla).toBeEnabled();
+    const stok = kartlar.locator('.ft-stok-sec');
+    if (await stok.count()) await stok.uncheck();
     await onayla.click();
     const kesin = kartlar.locator('.ft-kalem-kontrol-onay');
-    if (await kesin.isVisible().catch(() => false) || await kartlar.locator('[data-mobil-kontrol]').first().isVisible().catch(() => false)) {
+    await expect.poll(async () => yanitlar.PUT.length > once || await kesin.isVisible()).toBe(true);
+    if (yanitlar.PUT.length === once) {
       for (const kutu of await kartlar.locator('[data-mobil-kontrol]').all()) await kutu.check();
       await kesin.click();
+      await expect.poll(() => yanitlar.PUT.length).toBeGreaterThan(once);
     }
+    return yanitlar.PUT.at(-1);
   };
-  await onayIste();
   // İlk deneme çakışır; telefon sunucudaki revizyonu yeniden yükler
-  await expect(page.locator('.toast, [role="status"]').filter({ hasText: /başka|değiş|revizyon|güncel/i }).first()).toBeVisible();
-  await expect(kartlar.getByRole('button', { name: 'Faturayı onayla' })).toBeVisible();
+  expect(await onayIste()).toBe(409);
+  await expect.poll(() => yanitlar.GET.length).toBeGreaterThan(0);
+  await expect(kartlar.getByText('Kalemler yükleniyor…')).toHaveCount(0);
+  await expect(onayla).toBeEnabled();
   expect(db.prepare('SELECT durum FROM faturalar WHERE id = ?').get(id).durum).not.toBe('onaylandi');
   // İkinci deneme eski revizyona takılmadan geçer
-  await onayIste();
+  expect(await onayIste()).toBe(200);
   await expect(kartlar.getByText('Onaylandı')).toBeVisible();
   expect(db.prepare('SELECT durum FROM faturalar WHERE id = ?').get(id).durum).toBe('onaylandi');
   expect(psf()).toEqual([80, 90]);
