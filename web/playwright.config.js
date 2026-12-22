@@ -15,6 +15,8 @@ module.exports = defineConfig({
     { name: 'web', testMatch: [
       'siparis-teslim.spec.js',
       'sgk-alacak.spec.js',
+      'ingilizce-sayi.spec.js',
+      'tablo-kaydirma.spec.js',
       'medula-guclu.spec.js',
       'web.spec.js',
       'sql-yedek-sunucu.spec.js',

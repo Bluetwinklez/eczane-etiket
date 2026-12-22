@@ -56,6 +56,8 @@ function musteriVerisi(musteri) {
   // SGK kesintisinde hasta adı tutulmaz; hastanın reçete numarasına yazılan kesinti kopyaya girer
   tablolar.sgk_kesintileri = db.prepare(`SELECT * FROM sgk_kesintileri WHERE recete_no IN (
     SELECT recete_no FROM satislar WHERE (musteri_id = ? OR hasta_tc = ?) AND recete_no IS NOT NULL) ORDER BY id`).all(id, tc || null);
+  tablolar.sgk_recete_gruplari = db.prepare(`SELECT * FROM sgk_recete_gruplari WHERE recete_no IN (
+    SELECT recete_no FROM satislar WHERE (musteri_id = ? OR hasta_tc = ?) AND recete_no IS NOT NULL) ORDER BY id`).all(id, tc || null);
   // Musteriye bagli cek/senet (taraf adi, belge no, banka, tutar) de kisisel veri kopyasina girer
   tablolar.cek_senetler = db.prepare('SELECT * FROM cek_senetler WHERE musteri_id = ? ORDER BY id').all(id);
   tablolar.bekleyen_sepetler = db.prepare(

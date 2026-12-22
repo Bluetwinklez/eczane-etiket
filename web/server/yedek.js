@@ -145,6 +145,7 @@ const TABLO_SIRASI = [
   'sgk_odeme_dagitimlari',
   'sgk_emekli_katilim',
   'sgk_sayfa_eslemeleri',
+  'sgk_recete_gruplari',
   'uts_bildirimleri',
   'odeme_planlari',
   'odeme_plani_taksitleri',
