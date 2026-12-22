@@ -22,12 +22,12 @@ function aktifKampanyalar(tarih = yerelGun(), subeId = null) {
        CASE WHEN k.skt_tarihi IS NOT NULL THEN
          (SELECT COALESCE(SUM(p.miktar), 0) FROM ilac_partileri p
           WHERE p.ilac_id = CAST(k.hedef_deger AS INTEGER) AND p.sube_id = k.skt_sube_id
-            AND p.skt < k.skt_tarihi AND p.miktar > 0)
+            AND p.skt < k.skt_tarihi AND p.skt >= ? AND p.miktar > 0)
        END AS skt_oncesi_adet
        FROM kampanyalar k WHERE k.aktif = 1
          AND (k.baslangic IS NULL OR k.baslangic <= ?)
          AND (k.bitis IS NULL OR k.bitis >= ?)
-         AND (k.skt_sube_id IS NULL OR k.skt_sube_id = ?)`).all(tarih, tarih, subeId);
+         AND (k.skt_sube_id IS NULL OR k.skt_sube_id = ?)`).all(tarih, tarih, tarih, subeId);
 }
 
 // Receteli ilaclarin fiyati mevzuatla belirlenir; kampanyalar onlara uygulanmaz.

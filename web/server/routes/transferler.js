@@ -125,6 +125,20 @@ router.post('/', (req, res) => {
         return res.status(400).json({ error: `Yetersiz stok: ${ilac.ad} (mevcut: ${stok})` });
       }
     }
+    // Elle transferde miadi gecmis kutu yalnizca acikca istenirse gider
+    const gecmisDahil = !enErkenSkt && req.body.miadi_gecmis_dahil === true;
+    const bugun = yerelGun();
+    if (!enErkenSkt && !gecmisDahil) {
+      const gecmis = db.prepare('SELECT COALESCE(SUM(miktar),0) AS n FROM ilac_partileri WHERE ilac_id=? AND sube_id=? AND miktar>0 AND skt<?');
+      const eksik = [...birlesik].flatMap(([id, adet]) => {
+        const kullanilabilir = stokOku.get(id, kaynak).stok - gecmis.get(id, kaynak, bugun).n;
+        return kullanilabilir < adet ? [`${ilacOku.get(id).ad} (miadı geçmemiş: ${Math.max(0, kullanilabilir)}, istenen: ${adet})`] : [];
+      });
+      if (eksik.length) {
+        db.exec('ROLLBACK');
+        return res.status(409).json({ error: `Miadı geçmemiş stok yetmiyor: ${eksik.join(', ')}`, kod: 'miadi_gecmis' });
+      }
+    }
     if (enErkenSkt) {
       const uygun = db.prepare(`SELECT COALESCE(SUM(miktar),0) AS n FROM ilac_partileri
         WHERE ilac_id=? AND sube_id=? AND miktar>0 AND (skt IS NULL OR skt>=?)`);
@@ -147,7 +161,7 @@ router.post('/', (req, res) => {
       stokDegistir(ilacId, kaynak, -adet, 'cikis', `Transfer #${transferId} -> ${hedefAdi}`);
       // SKT'si en yakin partiler gonderilir; parti bilgisi hedefe tasinir
       let kalan = adet;
-      for (const d of partiCikis(ilacId, kaynak, adet, null, { enErkenSkt })) {
+      for (const d of partiCikis(ilacId, kaynak, adet, null, { enErkenSkt: gecmisDahil ? null : bugun })) {
         const p = partiOku.get(d.parti_id);
         kalemEkle.run(transferId, ilacId, d.adet, p.parti_no, p.skt);
         kalan -= d.adet;

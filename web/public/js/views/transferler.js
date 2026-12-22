@@ -202,11 +202,19 @@
           return;
         }
         try {
-          const t = await Api.post('/api/transferler', {
+          const govde = {
             hedef_sube_id: Number(document.getElementById('tr-hedef').value),
             kalemler,
             aciklama: document.getElementById('tr-aciklama').value || null
-          });
+          };
+          let t;
+          try {
+            t = await Api.post('/api/transferler', govde);
+          } catch (err) {
+            if (err.data?.kod !== 'miadi_gecmis') throw err;
+            if (!(await UI.onay(`${err.message}. Miadı geçmiş kutular da gönderilsin mi?`))) return;
+            t = await Api.post('/api/transferler', { ...govde, miadi_gecmis_dahil: true });
+          }
           UI.toast(`Transfer #${t.id} gönderildi`, 'success');
           yenile();
         } catch (err) {
