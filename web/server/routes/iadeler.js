@@ -6,6 +6,7 @@ const { puanHareketi } = require('../sadakat');
 const { kodlariCoz, seriDurumu, gtinAnahtar, hareketYaz } = require('../its');
 const { subeErisimi } = require('../subeErisim');
 const { yerelGun, sqlYerelGun } = require('../zaman');
+const { satirPaylari } = require('../satirPaylari');
 
 const router = express.Router();
 
@@ -25,17 +26,9 @@ function iadeEdilebilirKalemler(satis) {
        FROM satis_kalemleri sk WHERE sk.satis_id = ? ORDER BY sk.id`
     )
     .all(satis.id);
-  const odenen = Math.round(satis.toplam_tutar * 100);
-  const agirliklar = kalemler.map((k) => Math.round(k.ara_toplam * 100));
-  const toplamAgirlik = agirliklar.reduce((toplam, agirlik) => toplam + agirlik, 0);
-  let birikenAgirlik = 0;
-  let ayrilanKurus = 0;
-  // Satışta ödenen kuruşları satır sırasıyla paylaştır. Tüm payların toplamı ödenen tutara eşittir.
+  const paylar = satirPaylari(kalemler, satis.toplam_tutar);
   return kalemler.map((k, i) => {
-    birikenAgirlik += agirliklar[i];
-    const simdiki = toplamAgirlik ? Math.round(odenen * birikenAgirlik / toplamAgirlik) : 0;
-    const satirKurus = simdiki - ayrilanKurus;
-    ayrilanKurus = simdiki;
+    const satirKurus = paylar[i];
     return {
       ...k,
       iade_edilen_tutar: yuvarla(k.iade_edilen_tutar),

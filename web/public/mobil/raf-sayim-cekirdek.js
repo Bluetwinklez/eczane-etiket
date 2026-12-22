@@ -420,6 +420,7 @@
         durum, sayima_alindi: durum === 'eklendi' && s.sayima_alindi !== false,
         ilac_id: s.ilac_id ?? null, ilac_adi: s.ilac_adi ?? null, sayilan: s.sayilan ?? null,
         ...(s.raf_uyarisi ? { raf_uyarisi: s.raf_uyarisi } : {}),
+        ...(s.yeniden_sayim_mesaji ? { yeniden_sayim_mesaji: s.yeniden_sayim_mesaji } : {}),
         ...(s.sunucu_zamani ? { sunucu_zamani: s.sunucu_zamani, cihaz_id: s.cihaz_id } : {})
       };
       if (s.ilac_adi && !o.ilac_adi) o.ilac_adi = s.ilac_adi;

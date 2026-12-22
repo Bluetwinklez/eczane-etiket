@@ -171,8 +171,14 @@
               if (partiNo || skt) govde.partiler[k.id] = { parti_no: partiNo || null, skt: skt || null };
             });
           }
-          await Api.put(`/api/siparisler/${detay.id}/durum`, govde);
-          UI.toast('Sipariş durumu güncellendi', 'success');
+          let r;
+          try {
+            r = await Api.put(`/api/siparisler/${detay.id}/durum`, govde);
+          } catch (err) {
+            if (err.data?.kod !== 'skt_gecmis' || !(await UI.onay(`${err.message} Yine de stoğa eklensin mi?`, { tehlikeli: true }))) throw err;
+            r = await Api.put(`/api/siparisler/${detay.id}/durum`, { ...govde, skt_gecmis_onay: true });
+          }
+          UI.toast(r.mal_kabul_id ? `Stoğa eklendi (mal kabul #${r.mal_kabul_id}). Fatura gelince bu girişe bağlayın.` : 'Sipariş durumu güncellendi', 'success');
           UI.closeModal(modal);
           await view.render(container);
         } catch (err) {

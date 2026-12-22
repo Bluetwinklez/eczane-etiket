@@ -1,7 +1,6 @@
 const express = require('express');
 const { db } = require('../db');
 const { subeErisimi } = require('../subeErisim');
-const { partiGiris } = require('../partiler');
 const { sendPdf } = require('../export');
 const { requireRole } = require('../auth');
 const depo = require('../depolar');
@@ -467,6 +466,7 @@ router.put('/:id/durum', (req, res) => {
   if (siparis.durum === 'kismi_teslim') {
     return res.status(409).json({ error: 'Kısmi teslimi Mal Kabul ekranından tamamlayın veya gerekçeyle kapatın' });
   }
+  let malKabulId = null;
   if (durum === 'teslim_alindi') {
     const kalemler = db.prepare('SELECT * FROM siparis_kalemleri WHERE siparis_id = ?').all(req.params.id);
     // Teslimde her kalem icin parti no / SKT girilebilir: partiler: { [kalem_id]: { parti_no, skt } }
@@ -487,37 +487,29 @@ router.put('/:id/durum', (req, res) => {
     }
     db.exec('BEGIN IMMEDIATE');
     try {
-      for (const kalem of kalemler) {
-        const mevcut = db
-          .prepare('SELECT stok FROM ilac_stok WHERE ilac_id = ? AND sube_id = ?')
-          .get(kalem.ilac_id, siparis.sube_id);
-        const mevcutStok = mevcut ? mevcut.stok : 0;
-        db.prepare(
-          `INSERT INTO ilac_stok (ilac_id, sube_id, stok) VALUES (?, ?, ?)
-           ON CONFLICT(ilac_id, sube_id) DO UPDATE SET stok = excluded.stok`
-        ).run(kalem.ilac_id, siparis.sube_id, mevcutStok + kalem.istenen_adet);
-        const bilgi = partiBilgisi[kalem.id] || {};
-        partiGiris(kalem.ilac_id, siparis.sube_id, kalem.istenen_adet, {
-          parti_no: bilgi.parti_no,
-          skt: bilgi.skt,
-          kaynak: `sipariş #${siparis.id}`
-        });
-        db.prepare(
-          `INSERT INTO stok_hareketleri (ilac_id, sube_id, tip, adet, aciklama) VALUES (?, ?, 'giris', ?, ?)`
-        ).run(kalem.ilac_id, siparis.sube_id, kalem.istenen_adet, `Sipariş #${siparis.id} teslim alındı`);
+      // Siparişe bağlı faturasız mal kabul: sonradan gelen fatura bu girişe bağlanabilir, mal ikinci kez stoğa girmez.
+      // Borç ve katalog alış fiyatı tahmini fiyattan yazılmaz; fatura bağlanınca faturadan gelir.
+      const { kod, veri } = require('./malKabul').kabulKaydet({ user: { ...req.user, sube_id: siparis.sube_id }, body: {
+        siparis_id: siparis.id, tedarikci_id: siparis.tedarikci_id, fatura_odenecek: 0, alis_fiyati_guncelle: false,
+        faturasiz_kabul_onay: true, skt_gecmis_onay: req.body.skt_gecmis_onay === true,
+        kalemler: kalemler.map((k) => ({ ilac_id: k.ilac_id, adet: k.istenen_adet, alis_fiyati: k.tahmini_birim_fiyat,
+          parti_no: partiBilgisi[k.id]?.parti_no ?? null, skt: partiBilgisi[k.id]?.skt || null }))
+      } });
+      if (kod !== 201) {
+        db.exec('ROLLBACK');
+        return res.status(kod).json(veri);
       }
-      db.prepare('UPDATE siparis_kalemleri SET teslim_alinan = istenen_adet WHERE siparis_id = ?').run(siparis.id);
-      db.prepare('UPDATE siparisler SET durum=?, teslim_tarihi=datetime(\'now\') WHERE id=?').run(durum, req.params.id);
       db.exec('COMMIT');
+      malKabulId = veri.id;
     } catch {
-      db.exec('ROLLBACK');
+      if (db.isTransaction) db.exec('ROLLBACK');
       return res.status(500).json({ error: 'Teslim alınamadı' });
     }
   } else {
     db.prepare('UPDATE siparisler SET durum=? WHERE id=?').run(durum, req.params.id);
   }
 
-  res.json(db.prepare('SELECT * FROM siparisler WHERE id = ?').get(req.params.id));
+  res.json({ ...db.prepare('SELECT * FROM siparisler WHERE id = ?').get(req.params.id), ...(malKabulId ? { mal_kabul_id: malKabulId } : {}) });
 });
 
 router.delete('/:id', (req, res) => {

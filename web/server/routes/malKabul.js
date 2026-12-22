@@ -255,7 +255,11 @@ function faturasizKabulBul(subeId, tedarikciId, kalemler) {
     return m;
   };
   const gelen = topla(kalemler);
-  if (!gelen.size || gelen.has(null)) return null;
+  if (gelen.has(null)) {
+    gelen.delete(null);
+    return gelen.size ? eskiSiparisTeslimi(subeId, tedarikciId, gelen) : null;
+  }
+  if (!gelen.size) return null;
   const adaylar = db.prepare(`SELECT id, ${sqlYerelGun('tarih')} AS gun FROM mal_kabulleri
     WHERE sube_id = ? AND fatura_id IS NULL AND geri_alma_tarihi IS NULL AND ${sqlYerelGun('tarih')} >= ?
       AND (? IS NULL OR tedarikci_id IS NULL OR tedarikci_id = ?) ORDER BY id DESC`)
@@ -265,7 +269,26 @@ function faturasizKabulBul(subeId, tedarikciId, kalemler) {
     const eski = topla(oku.all(mk.id));
     return eski.size === gelen.size && [...eski].every(([id, adet]) => gelen.get(id) === adet);
   });
-  return bulunan ? { id: bulunan.id, tarih: bulunan.gun, uyari: `Bu ürünler ${bulunan.gun.split('-').reverse().join('.')} tarihinde faturasız mal kabul #${bulunan.id} ile stoğa girmiş görünüyor. Fatura da stoğa alınırsa aynı mal ve borcu iki kez yazılır.` } : null;
+  if (!bulunan) return eskiSiparisTeslimi(subeId, tedarikciId, gelen);
+  return { id: bulunan.id, tarih: bulunan.gun, tam: true, uyari: `Bu ürünler ${bulunan.gun.split('-').reverse().join('.')} tarihinde faturasız mal kabul #${bulunan.id} ile stoğa girmiş görünüyor. Fatura da stoğa alınırsa aynı mal ve borcu iki kez yazılır.` };
+}
+
+// Eski sürümde siparişten doğrudan stoğa eklenen mal: mal kabul kaydı olmadığı için faturaya bağlanamaz, yalnız uyarılır.
+// Siparişin bütün ürünleri faturada varsa döner; tam: ürünler ve toplam kutular birebir aynı.
+function eskiSiparisTeslimi(subeId, tedarikciId, gelen) {
+  const oku = db.prepare('SELECT ilac_id, SUM(teslim_alinan) AS adet FROM siparis_kalemleri WHERE siparis_id = ? AND teslim_alinan > 0 GROUP BY ilac_id');
+  let bulunan = null;
+  for (const s of db.prepare(`SELECT s.id, ${sqlYerelGun('s.teslim_tarihi')} AS gun FROM siparisler s
+    WHERE s.sube_id = ? AND s.durum = 'teslim_alindi' AND ${sqlYerelGun('s.teslim_tarihi')} >= ? AND (? IS NULL OR s.tedarikci_id = ?)
+      AND NOT EXISTS (SELECT 1 FROM mal_kabulleri m WHERE m.siparis_id = s.id) ORDER BY s.id DESC`)
+    .all(subeId, yerelGun(-FATURASIZ_KABUL_GUNU), tedarikciId, tedarikciId)) {
+    const kalemler = oku.all(s.id);
+    if (!kalemler.length || !kalemler.every((k) => gelen.has(k.ilac_id))) continue;
+    const tam = kalemler.length === gelen.size && kalemler.every((k) => gelen.get(k.ilac_id) === k.adet);
+    if (tam || !bulunan) bulunan = { ...s, tam };
+    if (tam) break;
+  }
+  return bulunan && { id: null, siparis_id: bulunan.id, tarih: bulunan.gun, tam: bulunan.tam, uyari: `Bu ürünler ${bulunan.gun.split('-').reverse().join('.')} tarihinde sipariş #${bulunan.id} teslim alınırken stoğa eklenmiş görünüyor. Fatura da stoğa alınırsa aynı mal iki kez stoğa girer. Mal o siparişin malıysa faturayı stoğa almayın, borcu tedarikçi hesabına yazın.` };
 }
 
 // e-Fatura ya da taranan faturadan gelen satirlari katalog, tedarikci ve mukerrer kontrolune gore hazirlar
@@ -318,7 +341,7 @@ function onizlemeHazirla({ fatura, satirlar, uyarilar }, subeId, faturaId = null
     ilac_id: s.ilac_id, adet: Math.max(0, s.adet - (s.teslim?.adet || 0)), mf: Math.max(0, (s.mf || 0) - (s.teslim?.mf || 0))
   })));
   if (faturasiz) uyarilar.unshift(faturasiz.uyari);
-  return { fatura, satirlar, uyarilar, mukerrer: mukerrer ? mukerrer.id : null, faturasiz_kabul: faturasiz && { id: faturasiz.id, tarih: faturasiz.tarih }, fatura_id: faturaId,
+  return { fatura, satirlar, uyarilar, mukerrer: mukerrer ? mukerrer.id : null, faturasiz_kabul: faturasiz?.id ? { id: faturasiz.id, tarih: faturasiz.tarih } : null, fatura_id: faturaId,
     paket_varsayilani: KOLI.paketVarsayilani(subeId, { tedarikci_vkn: fatura.tedarikci.vkn, tedarikci_ad: fatura.tedarikci.ad }), ozet: { satir: satirlar.length, eslesen: satirlar.filter((s) => s.ilac_id).length } };
 }
 
@@ -801,7 +824,7 @@ function kabulKaydet(req) {
   // Fatura (ya da e-Fatura dosyası) stoğa alınırken aynı mal daha önce faturasız girilmişse eczacı açıkça onaylamalı
   if ((fatura || odenecekKurusu !== null) && req.body.faturasiz_kabul_onay !== true) {
     const faturasiz = faturasizKabulBul(subeId, tedarikciId, hazir.map((k) => ({ ilac_id: k.ilac.id, adet: k.adet, mf: k.mf })));
-    if (faturasiz) return yanit(409, { error: faturasiz.uyari, kod: 'faturasiz_kabul_var', faturasiz_kabul: faturasiz.id, tarih: faturasiz.tarih });
+    if (faturasiz?.tam) return yanit(409, { error: faturasiz.uyari, kod: 'faturasiz_kabul_var', faturasiz_kabul: faturasiz.id, tarih: faturasiz.tarih });
   }
   try {
     const siparisKalemleri = siparis ? db.prepare('SELECT * FROM siparis_kalemleri WHERE siparis_id = ? ORDER BY id').all(siparis.id) : [];

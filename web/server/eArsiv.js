@@ -5,6 +5,7 @@ const crypto = require('crypto');
 const { db, ayarOku, ayarYaz } = require('./db');
 const { yerelSimdi } = require('./zaman');
 const { tutarOku } = require('./girdi');
+const { satirPaylari } = require('./satirPaylari');
 
 const AYAR = 'e_arsiv';
 const VARSAYILAN = {
@@ -79,14 +80,12 @@ function adBol(tam) {
   return { ad: p.slice(0, -1).join(' '), soyad: p[p.length - 1] };
 }
 
-// Satis toplami (tum indirimler dusulmus) satirlara brut tutarlari oraninda dagitilir; kurus farki son satira yazilir
+// Satis toplami (tum indirimler dusulmus) satirlara satirPaylari ile dagitilir; satir tutari hic yoksa tamami son satira yazilir
 function satirlariHesapla(kalemler, toplam, kdvOranlari) {
-  const brut = kalemler.reduce((t, k) => t + k.birim_fiyat * k.adet, 0);
-  let kalan = y2(toplam);
+  const paylar = satirPaylari(kalemler, toplam);
+  paylar[paylar.length - 1] += Math.round(toplam * 100) - paylar.reduce((t, p) => t + p, 0);
   return kalemler.map((k, i) => {
-    const satirBrut = k.birim_fiyat * k.adet;
-    const net = i === kalemler.length - 1 ? y2(kalan) : y2(brut ? (satirBrut * toplam) / brut : 0);
-    kalan = y2(kalan - net);
+    const net = paylar[i] / 100;
     const oran = kdvOranlari[k.urun_tipi] ?? kdvOranlari.diger;
     const tutar = y2(net / (1 + oran / 100)); // KDV haric, indirim dusulmus
     const birim = k.birim_fiyat / (1 + oran / 100);
@@ -224,17 +223,20 @@ function faturaOlustur(satisId, { kullaniciId = null, alici: aliciGirdi = null, 
   if (!satis) throw Object.assign(new Error('Satış bulunamadı'), { durum: 404 });
   if (satis.iptal_tarihi) throw Object.assign(new Error('İptal edilmiş satışa fatura kesilemez'), { kullanici: true });
   // Fatura kesilmeden once yapilan iadeler dusulur: iade edilen mal faturada yer almaz, tutar iade kadar azalir
-  const iadeAdetleri = new Map(
+  const iadeler = new Map(
     db.prepare(
-      `SELECT ik.satis_kalem_id AS id, SUM(ik.adet) AS adet FROM iade_kalemleri ik JOIN iadeler i ON i.id = ik.iade_id
+      `SELECT ik.satis_kalem_id AS id, SUM(ik.adet) AS adet, SUM(ik.tutar) AS tutar FROM iade_kalemleri ik JOIN iadeler i ON i.id = ik.iade_id
        WHERE i.satis_id = ? GROUP BY ik.satis_kalem_id`
-    ).all(satisId).map((r) => [r.id, r.adet])
+    ).all(satisId).map((r) => [r.id, r])
   );
   const iadeTutari = db.prepare('SELECT COALESCE(SUM(toplam_tutar), 0) AS t FROM iadeler WHERE satis_id = ?').get(satisId).t;
-  const kalemler = db
+  const tumKalemler = db
     .prepare('SELECT k.*, i.barkod, i.urun_tipi FROM satis_kalemleri k LEFT JOIN ilaclar i ON i.id = k.ilac_id WHERE k.satis_id = ? ORDER BY k.id')
-    .all(satisId)
-    .map((k) => ({ ...k, adet: k.adet - (iadeAdetleri.get(k.id) || 0) }))
+    .all(satisId);
+  // Her satirin kalan payi: satistaki payindan o satirin iadesi dusulur
+  const paylar = satirPaylari(tumKalemler, satis.toplam_tutar);
+  const kalemler = tumKalemler
+    .map((k, i) => ({ ...k, adet: k.adet - (iadeler.get(k.id)?.adet || 0), pay_kurus: Math.max(0, paylar[i] - Math.round((iadeler.get(k.id)?.tutar || 0) * 100)) }))
     .filter((k) => k.adet > 0);
   const netToplam = y2(satis.toplam_tutar - iadeTutari);
   if (!kalemler.length || !(netToplam > 0)) {

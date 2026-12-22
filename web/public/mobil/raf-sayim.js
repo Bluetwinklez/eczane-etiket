@@ -1958,6 +1958,11 @@ window.EczamRafSayim = (M) => {
         if (paketBildirim) bildir(paketBildirim);
         const yanlisRaf = ek('yanlisRaf') && taslak.okumalar.find((x) => !once.has(x.id) && x.sonuc?.raf_uyarisi);
         if (yanlisRaf) toast(`! ${cevir(EK_AYARLAR.yanlisRaf)} · ${cevir('Beklenen raf')} ${yanlisRaf.sonuc.raf_uyarisi.beklenen_raf}`);
+        const yenidenSay = taslak.okumalar.find((x) => !once.has(x.id) && x.sonuc?.yeniden_sayim_mesaji);
+        if (yenidenSay) {
+          kaliteUyariGoster({ simge: '!', metin: yenidenSay.sonuc.yeniden_sayim_mesaji });
+          toast(`! ${yenidenSay.sonuc.yeniden_sayim_mesaji}`);
+        }
         guncelle();
         if (!C.esitlemeBekliyor(taslak)) esZaman.sifirla();
         else if (yenidenDenenebilir(r.hata)) esZaman.yenidenDene();

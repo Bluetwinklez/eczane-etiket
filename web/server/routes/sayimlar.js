@@ -102,7 +102,9 @@ function tamamlamaEngelleri(sayimId) {
       kod: 'YENIDEN_SAYIM_GEREKLI',
       adet: yenidenSayimlar.length,
       urunler: yenidenSayimlar.map((u) => ({ ilac_id: u.ilac_id, ad: u.ad, neden: u.yeniden_sayim_nedeni })),
-      mesaj: `Tarama ile aktarım arasında stok hareketi oluşan ${yenidenSayimlar.length} ürün yeniden sayım bekliyor.`
+      mesaj: `Sayım sürerken stoğu değişen ${yenidenSayimlar.length} ürünü yeniden sayın: ` +
+        yenidenSayimlar.slice(0, 5).map((u) => u.ad + (u.yeniden_sayim_nedeni ? ` (${u.yeniden_sayim_nedeni})` : '')).join(', ') +
+        (yenidenSayimlar.length > 5 ? ` ve ${yenidenSayimlar.length - 5} ürün daha` : '')
     });
   }
 
@@ -146,6 +148,53 @@ const SONRAKI_NET = `COALESCE((SELECT SUM(CASE WHEN h.tip = 'giris' THEN h.adet 
 const sonrakiNet = (ilacId, subeId, sinir) => (sinir == null ? 0 : db.prepare(`SELECT ${SONRAKI_NET} AS n`).get(ilacId, subeId, sinir).n);
 const sonHareket = () => db.prepare('SELECT COALESCE(MAX(id), 0) AS id FROM stok_hareketleri').get().id;
 
+const hareketMetni = (hareketler) => ['cikis', 'giris'].map((tip) => [tip, hareketler.filter((h) => h.tip === tip).reduce((t, h) => t + h.adet, 0)])
+  .filter(([, adet]) => adet).map(([tip, adet]) => `${adet} kutu ${tip === 'cikis' ? 'çıktı' : 'girdi'}`).join(', ');
+
+// Önceki okumadan sonra oluşan ve sayılan adetten kesin düşülemeyen hareketler (yoksa boş metin).
+// Satılan kutuların serileri bu sayımda okutulmuşsa kutu sayılana dahildir: sonraki net hareket onu doğru düşer.
+function taramaArasiHareket(sayimId, subeId, ilacId, sinir) {
+  const hareketler = db.prepare('SELECT tip, adet, aciklama FROM stok_hareketleri WHERE ilac_id = ? AND sube_id = ? AND id > ? ORDER BY id')
+    .all(ilacId, subeId, sinir);
+  const satislar = new Map();
+  for (const h of hareketler) {
+    const satisId = h.tip === 'cikis' && /^Satış #(\d+)$/.exec(h.aciklama || '')?.[1];
+    if (!satisId) return hareketMetni(hareketler);
+    satislar.set(satisId, (satislar.get(satisId) || 0) + h.adet);
+  }
+  const okutulan = db.prepare(`SELECT COUNT(DISTINCT h.seri_no) AS n FROM karekod_hareketleri h
+    JOIN sayim_karekodlari c ON c.sayim_id = ? AND c.ilac_id = h.ilac_id AND c.seri_no = h.seri_no
+    WHERE h.satis_id = ? AND h.sube_id = ? AND h.ilac_id = ? AND h.tip = 'satis'`);
+  for (const [satisId, adet] of satislar) {
+    if (okutulan.get(sayimId, Number(satisId), subeId, ilacId).n !== adet) return hareketMetni(hareketler);
+  }
+  return '';
+}
+
+// Üstüne ekleyen okuma. Hareket sınırı ilk okumada kalır; iki okuma arasındaki satış ya da giriş hesaptan düşmez.
+// Satılan kutunun sayılan raftan mı çıktığı bilinmiyorsa ürün "yeniden sayın" durumuna geçer.
+function sayimaEkle(sayim, ilacId, adet, sinir, kullaniciId) {
+  const onceki = db.prepare('SELECT sayilan, hareket_sinir FROM sayim_kalemleri WHERE sayim_id = ? AND ilac_id = ?').get(sayim.id, ilacId);
+  const hareket = onceki?.sayilan > 0 && onceki.hareket_sinir != null
+    ? taramaArasiHareket(sayim.id, sayim.sube_id, ilacId, onceki.hareket_sinir) : '';
+  const neden = hareket ? `İki okuma arasında ${hareket}` : null;
+  const k = db.prepare(`INSERT INTO sayim_kalemleri (sayim_id, ilac_id, sayilan, hareket_sinir) VALUES (?, ?, ?, ?)
+    ON CONFLICT(sayim_id, ilac_id) DO UPDATE SET
+      hareket_sinir = CASE WHEN sayim_kalemleri.sayilan > 0 THEN COALESCE(sayim_kalemleri.hareket_sinir, excluded.hareket_sinir) ELSE excluded.hareket_sinir END,
+      sayilan = sayim_kalemleri.sayilan + excluded.sayilan,
+      yeniden_sayim = CASE WHEN ? IS NULL THEN yeniden_sayim ELSE 1 END,
+      yeniden_sayim_nedeni = COALESCE(?, yeniden_sayim_nedeni)
+    RETURNING sayilan, yeniden_sayim, yeniden_sayim_nedeni`).get(sayim.id, ilacId, adet, sinir, neden, neden);
+  if (neden) {
+    islemGecmisiYaz({ sayimId: sayim.id, subeId: sayim.sube_id, ilacId, islem: 'hareket_uyarisi', kullaniciId, neden });
+  }
+  return k;
+}
+
+// Kör sayımda (yönetici olmayan) hareket adedi yazılmaz.
+const yenidenSayimMesaji = (req, ad, neden) => `${ad}: ${yoneticiRolMu(req) && neden ? neden : 'Sayım sürerken stoğu değişti'}. ` +
+  'Bu ürünün bütün raflardaki kutularını yeniden sayıp toplam adedi yazın.';
+
 function sktIncelemesiGerekli(sayimId, bugun = yerelGun()) {
   const tarihler = db.prepare('SELECT DISTINCT skt FROM sayim_karekodlari WHERE sayim_id = ? AND ilac_id IS NOT NULL').iterate(sayimId);
   for (const { skt } of tarihler) {
@@ -159,7 +208,8 @@ function kapsamSorgusu(sayim) {
   const kapsam = sayim.kapsam ? JSON.parse(sayim.kapsam) : {};
   let sql = `
     SELECT i.id, i.ad, i.barkod, i.kategori, i.urun_tipi, i.alis_fiyati, COALESCE(st.stok, 0) AS sistem_stok,
-           k.sayilan, k.fark AS kayitli_fark, k.sistem_stok AS kapanis_stok, k.sonraki_hareket AS kapanis_sonraki,
+           k.sayilan, COALESCE(k.yeniden_sayim, 0) AS yeniden_sayim, k.yeniden_sayim_nedeni,
+           k.fark AS kayitli_fark, k.sistem_stok AS kapanis_stok, k.sonraki_hareket AS kapanis_sonraki,
            CASE WHEN k.hareket_sinir IS NULL THEN 0 ELSE COALESCE((SELECT SUM(CASE WHEN h.tip = 'giris' THEN h.adet ELSE -h.adet END)
              FROM stok_hareketleri h WHERE h.ilac_id = i.id AND h.sube_id = ? AND h.id > k.hareket_sinir), 0) END AS sonraki
     FROM ilaclar i
@@ -352,7 +402,7 @@ router.get('/:id', (req, res) => {
   const urunler = db.prepare(gorunenSql + ' ORDER BY i.ad COLLATE NOCASE, i.id' + (sayfali ? ' LIMIT ? OFFSET ?' : ''))
     .all(...gorunenParametreler, ...(sayfali ? [limit, offset] : [])).map((u) => {
     if (kor) {
-      return { id: u.id, ad: u.ad, barkod: u.barkod, kategori: u.kategori, urun_tipi: u.urun_tipi, sayilan: u.sayilan };
+      return { id: u.id, ad: u.ad, barkod: u.barkod, kategori: u.kategori, urun_tipi: u.urun_tipi, sayilan: u.sayilan, yeniden_sayim: u.yeniden_sayim };
     }
     // Acik sayimda fark guncel stoga gore; tamamlanmista kapanistaki kayda gore
     // Sayildiktan sonraki satis/giris hesaba katilir: fark = (sayilan + sonraki hareket) - sistem
@@ -403,13 +453,12 @@ router.put('/:id/karekod', (req, res) => {
     const ekle = db.prepare(`INSERT INTO sayim_karekodlari (sayim_id, gtin, seri_no, parti_no, skt, ilac_id, kullanici_id)
       VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`);
     const sinir = sonHareket();
-    const artir = db.prepare(`INSERT INTO sayim_kalemleri (sayim_id, ilac_id, sayilan, hareket_sinir) VALUES (?, ?, 1, ?)
-      ON CONFLICT(sayim_id, ilac_id) DO UPDATE SET sayilan = sayilan + 1, hareket_sinir = excluded.hareket_sinir RETURNING sayilan`);
-    const oku = db.prepare('SELECT sayilan FROM sayim_kalemleri WHERE sayim_id = ? AND ilac_id = ?');
+    const oku = db.prepare('SELECT sayilan, yeniden_sayim, yeniden_sayim_nedeni FROM sayim_kalemleri WHERE sayim_id = ? AND ilac_id = ?');
     const sonuclar = hazir.map((k) => {
       const yeni = Boolean(ekle.run(sayim.id, k.gtin, k.seri_no, k.parti_no, k.skt, k.ilac.id, req.user.id).changes);
-      const kSatir = yeni ? artir.get(sayim.id, k.ilac.id, sinir) : oku.get(sayim.id, k.ilac.id);
-      return { ilac_id: k.ilac.id, ilac_adi: k.ilac.ad, skt: k.skt, sayilan: kSatir?.sayilan ?? 0, zaten_sayildi: !yeni };
+      const kSatir = yeni ? sayimaEkle(sayim, k.ilac.id, 1, sinir, req.user.id) : oku.get(sayim.id, k.ilac.id);
+      return { ilac_id: k.ilac.id, ilac_adi: k.ilac.ad, skt: k.skt, sayilan: kSatir?.sayilan ?? 0, zaten_sayildi: !yeni,
+        ...(kSatir?.yeniden_sayim ? { yeniden_sayim: true, yeniden_sayim_mesaji: yenidenSayimMesaji(req, k.ilac.ad, kSatir.yeniden_sayim_nedeni) } : {}) };
     });
     db.prepare("UPDATE sayimlar SET tur = 'karekod', surum = COALESCE(surum, 1) + 1 WHERE id = ?").run(sayim.id);
     db.exec('COMMIT');
@@ -476,10 +525,13 @@ router.put('/:id/kalemler', (req, res) => {
   const ilacId = typeof hamIlacId === 'number' || typeof hamIlacId === 'string' ? Number(hamIlacId) : NaN;
   if (!Number.isSafeInteger(ilacId) || ilacId <= 0) return res.status(400).json({ error: 'Ürün seçimi geçersiz' });
   const kapsam = kapsamSorgusu(sayim);
-  if (!db.prepare(kapsam.sql + ' AND i.id=?').get(...kapsam.params, ilacId)) {
+  const urun = db.prepare(kapsam.sql + ' AND i.id=?').get(...kapsam.params, ilacId);
+  if (!urun) {
     return res.status(400).json({ error: 'Ürün bu sayımın kapsamında değil' });
   }
-  if (db.prepare('SELECT 1 FROM sayim_karekodlari WHERE sayim_id = ? AND ilac_id = ? LIMIT 1').get(sayim.id, ilacId)) {
+  // Yeniden sayılması istenen ürünün toplamı elle yazılabilir; okutulan seriler yeniden okutulunca sayılmaz.
+  const toplamYaziliyor = urun.yeniden_sayim && !req.body.arti && req.body.sayilan !== null && req.body.sayilan !== '';
+  if (!toplamYaziliyor && db.prepare('SELECT 1 FROM sayim_karekodlari WHERE sayim_id = ? AND ilac_id = ? LIMIT 1').get(sayim.id, ilacId)) {
     return res.status(409).json({ error: 'Seri numarasıyla sayılmış ürünü karekodla okutun' });
   }
   if (req.body.sayilan === null || req.body.sayilan === '') {
@@ -496,27 +548,25 @@ router.put('/:id/kalemler', (req, res) => {
     return res.status(400).json({ error: `Sayılan adet en fazla ${SINIRLAR.EN_BUYUK_ADET.toLocaleString('tr-TR')} olabilir. Adet kutusuna barkod okutmuş olabilirsiniz.` });
   }
 
-  // Sayilan adet o anki rafi gosterir: sonraki stok hareketleri bu andan itibaren izlenir
+  // Elle yazilan adet o anki rafi gosterir: sonraki stok hareketleri bu andan itibaren izlenir
   const sinir = sonHareket();
   if (req.body.arti) {
-    db.prepare(
-      `INSERT INTO sayim_kalemleri (sayim_id, ilac_id, sayilan, hareket_sinir, yeniden_sayim, yeniden_sayim_nedeni) VALUES (?, ?, ?, ?, 0, NULL)
-       ON CONFLICT(sayim_id, ilac_id) DO UPDATE SET sayilan = sayilan + excluded.sayilan, hareket_sinir = excluded.hareket_sinir, yeniden_sayim = 0, yeniden_sayim_nedeni = NULL`
-    ).run(sayim.id, ilacId, miktar, sinir);
+    sayimaEkle(sayim, ilacId, miktar, sinir, req.user.id);
   } else {
     db.prepare(
       `INSERT INTO sayim_kalemleri (sayim_id, ilac_id, sayilan, hareket_sinir, yeniden_sayim, yeniden_sayim_nedeni) VALUES (?, ?, ?, ?, 0, NULL)
        ON CONFLICT(sayim_id, ilac_id) DO UPDATE SET sayilan = excluded.sayilan, hareket_sinir = excluded.hareket_sinir, yeniden_sayim = 0, yeniden_sayim_nedeni = NULL`
     ).run(sayim.id, ilacId, miktar, sinir);
+    db.prepare(`UPDATE sayim_kontrol_kayitlari SET durum = 'yeniden_sayildi', cozen_id = ?, cozum_zamani = datetime('now'),
+      cozum_gerekce = COALESCE(cozum_gerekce, 'Masaüstü sayımında yeniden sayıldı')
+      WHERE sayim_id = ? AND ilac_id = ? AND tur = 'hareket_belirsiz' AND durum = 'acik'`).run(req.user.id, sayim.id, ilacId);
   }
-  db.prepare(`UPDATE sayim_kontrol_kayitlari SET durum = 'yeniden_sayildi', cozen_id = ?, cozum_zamani = datetime('now'),
-    cozum_gerekce = COALESCE(cozum_gerekce, 'Masaüstü sayımında yeniden sayıldı')
-    WHERE sayim_id = ? AND ilac_id = ? AND tur = 'hareket_belirsiz' AND durum = 'acik'`).run(req.user.id, sayim.id, ilacId);
   sayimSurumArtir(sayim.id);
-  const k = db.prepare('SELECT sayilan FROM sayim_kalemleri WHERE sayim_id = ? AND ilac_id = ?').get(sayim.id, ilacId);
+  const k = db.prepare('SELECT sayilan, yeniden_sayim, yeniden_sayim_nedeni FROM sayim_kalemleri WHERE sayim_id = ? AND ilac_id = ?').get(sayim.id, ilacId);
   // Telefonla sayimda renkli uyari icin: bu subedeki en yakin SKT (stokta olan partiler)
   const p = db.prepare('SELECT MIN(skt) AS skt FROM ilac_partileri WHERE ilac_id = ? AND sube_id = ? AND miktar > 0 AND skt IS NOT NULL').get(ilacId, sayim.sube_id);
-  res.json({ ilac_id: ilacId, sayilan: k.sayilan, en_yakin_skt: p ? p.skt : null });
+  res.json({ ilac_id: ilacId, sayilan: k.sayilan, en_yakin_skt: p ? p.skt : null,
+    ...(k.yeniden_sayim ? { yeniden_sayim: true, yeniden_sayim_mesaji: yenidenSayimMesaji(req, urun.ad, k.yeniden_sayim_nedeni) } : {}) });
 });
 
 // Yalnizca sayilan urunler duzeltilir; fark tamamlama anindaki stoga gore hesaplanir.
@@ -648,5 +698,5 @@ module.exports = router;
 // Karekodla raf sayımı (rafSayim.js) aynı kapsam, erişim, kör sayım ve hareket sınırı kurallarını kullanır.
 module.exports.yardimcilar = {
   sayimGetir, kapsamSorgusu, sonHareket, sonrakiNet, sktIncelemesiGerekli,
-  yoneticiRolMu, korSayimAktifMi, sayimSurumArtir, islemGecmisiYaz, tamamlamaEngelleri
+  taramaArasiHareket, hareketMetni, sayimaEkle, yenidenSayimMesaji, yoneticiRolMu, korSayimAktifMi, sayimSurumArtir, islemGecmisiYaz, tamamlamaEngelleri
 };
