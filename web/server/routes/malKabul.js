@@ -149,6 +149,9 @@ router.post('/e-fatura', faturaYetki('stok_aktar'), express.raw({ type: () => tr
   } catch (err) {
     return res.status(400).json({ error: 'e-Fatura okunamadı: ' + err.message });
   }
+  if (sonuc.fatura.para !== 'TRY') return res.status(409).json({
+    error: 'Dövizli veya para birimi belirsiz fatura stoğa alınamaz. Stok maliyeti, alış fiyatı ve tedarikçi borcu yalnız TL ile işlenir.', kod: 'fatura_doviz'
+  });
   res.json(onizlemeHazirla(sonuc, req.user.sube_id));
 });
 
@@ -439,6 +442,9 @@ function kabulKaydet(req) {
   }
   const stokIzni = stogaAlinabilirMi(fatura);
   if (!stokIzni.izinli) return yanit(409, { error: stokIzni.hata, kod: stokIzni.kod });
+  if (fatura && fatura.para_birimi !== 'TRY') return yanit(409, {
+    error: 'Dövizli veya para birimi belirsiz fatura stoğa alınamaz. Stok maliyeti, alış fiyatı ve tedarikçi borcu yalnız TL ile işlenir.', kod: 'fatura_doviz'
+  });
   if (fatura) {
     const [matrah, kdv, genel] = [fatura.kdv_haric, fatura.kdv, fatura.toplam].map(kurus);
     if (matrah !== null && kdv !== null && genel !== null) {

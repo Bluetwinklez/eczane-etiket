@@ -487,10 +487,17 @@ function ettnAyristir(satirlar) {
 }
 
 
-const MAL_HIZMET_TOPLAM = /MAL\s*H[İI]ZMET\s*(?:TOPLAM(?:I|\s*TUTARI)?)\s*[:=]?\s*[₺€$]?\s*(\d[\d. ]*[.,]\d{2})(?:\s*(?:TL|TRY|₺))?\s*$/;
+const MAL_HIZMET_TOPLAM = /MAL\s*H[İI]ZMET\s*(?:TOPLAM(?:[İI]|\s*TUTAR[İI])?)\s*[:=]?\s*[₺€$]?\s*(\d[\d. ]*[.,]\d{2})(?:\s*(?:TL|TRY|EUR|USD|₺|€|\$))?\s*$/;
 const VADE_GUNU = /(?:\bVADE\s*(?:G[ÜU]N[ÜU]?|S[ÜU]RES[İI])\s*[:=]?\s*(\d{1,4})\b|\bVADE\s*[:=]?\s*(\d{1,3})\s*G[ÜU]N\b|\b(\d{1,3})\s*G[ÜU]N\s*VADE(?:L[İI])?\b)/;
+const ODEME_GUNU = /^ODEME(?:\s+(?:SEKLI|KOSULU))?\s*[:=-]?\s*(?:[A-Z][A-Z .]*?\s+)?(\d{1,3})\s*GUN(?:\s+VADELI)?\s*[.;]?$/;
 
 function baslikAyristir(satirlar, { haricVknler = [] } = {}) {
+  // Belge dövizi açık başlıktan, yoksa öncelikli ödenecek/genel toplamdan gelir.
+  // Altındaki TL karşılıkları belge dövizindeki matrah ve vergiyi değiştiremez.
+  const acikDoviz = satirlar.map((s) => katla(s).match(/^PARA\s*BIRIMI\s*[:=]?\s*(EUR|USD|TRY|TL|€|\$|₺)(?=\s|$)/)).find(Boolean);
+  const toplamAdayi = satirlar.map((s, i) => satirTutarlariniAyristir(buyukTr(s), satirlar[i + 1] || ''))
+    .reduce((a, b) => b.oncelik > a.oncelik ? b : a, { oncelik: 0 });
+  const belgeDovizi = acikDoviz ? ({ TL: 'TRY', '₺': 'TRY', '€': 'EUR', '$': 'USD' }[acikDoviz[1]] || acikDoviz[1]) : toplamAdayi.doviz;
   const iade = belgeTipiBul(satirlar.join('\n')) === 'iade';
   let acik_tedarikci_ad = null;
   let sezgisel_tedarikci_ad = null;
@@ -586,9 +593,12 @@ function baslikAyristir(satirlar, { haricVknler = [] } = {}) {
       else if (/\bUSD\b|\$\s*-?\d[\d.,]*[.,]\d{2}(?!\d)|\d[.,]\d{2}\s*\$/.test(ust)) para_birimi = 'USD';
     }
 
-    const ciplak = ust.match(CIPLAK_TOPLAM);
+    const satirDovizi = tutarDovizi(ust);
+    const tutarUygun = !belgeDovizi || !satirDovizi || satirDovizi === belgeDovizi;
+    const tutarUst = tutarUygun ? ust : '';
+    const ciplak = tutarUst.match(CIPLAK_TOPLAM);
     if (ciplak && ciplakToplam === null) ciplakToplam = { tutar: sayiCoz(ciplak[1]), i };
-    const oranSatiri = ust.match(ORAN_MATRAH_SATIRI);
+    const oranSatiri = tutarUst.match(ORAN_MATRAH_SATIRI);
     if (oranSatiri && oranSatiri[3]) {
       const oran = Number(oranSatiri[1]);
       const tutar = sayiCoz(oranSatiri[3]);
@@ -596,16 +606,18 @@ function baslikAyristir(satirlar, { haricVknler = [] } = {}) {
     }
 
     if (mal_hizmet_toplam === null) {
-      const mh = ust.match(MAL_HIZMET_TOPLAM);
+      const mh = tutarUst.match(MAL_HIZMET_TOPLAM);
       const n = mh ? sayiCoz(mh[1]) : null;
       if (n !== null) [mal_hizmet_toplam, yer.mal_hizmet_toplam] = [n, i];
     }
     if (vade_gunu === null) {
-      const vg = katla(ust).match(VADE_GUNU);
+      const vadeMetni = katla(ust);
+      const baskaSure = /\b(?:TESLIM\w*|IADE\w*|RAF|OMRU|OMUR)\b/.test(vadeMetni);
+      const vg = baskaSure ? null : vadeMetni.match(ODEME_GUNU) || vadeMetni.match(VADE_GUNU);
       const n = vg ? Number(vg[1] ?? vg[2] ?? vg[3]) : null;
       if (n !== null && Number.isInteger(n) && n >= 0 && n <= 1000) [vade_gunu, yer.vade_gunu] = [n, i];
     }
-    const satirTutarlari = satirTutarlariniAyristir(ust, satirlar[i + 1] || '');
+    const satirTutarlari = satirTutarlariniAyristir(tutarUst, tutarUygun ? satirlar[i + 1] || '' : '');
     if ((kdv_haric === null || /^(?:MATRAH|KDV\s*(?:MATRAH[İI]?|HAR[İI][ÇC]|['’]?\s*S[İI]Z\s*TOPLAM))/.test(ust) || (iskonto !== null && i > yer.iskonto && /^(?:ARA|NET)\s*TOPLAM/.test(ust))) && satirTutarlari.kdv_haric !== null) [kdv_haric, yer.kdv_haric] = [satirTutarlari.kdv_haric, i];
     if (iskonto === null && satirTutarlari.iskonto !== null) [iskonto, yer.iskonto] = [satirTutarlari.iskonto, i];
     for (const { oran, tutar, toplam: acikToplam, belirsiz } of satirTutarlari.vergiler) {
@@ -677,7 +689,7 @@ function baslikAyristir(satirlar, { haricVknler = [] } = {}) {
     tarihIrsaliyeden = true;
   }
   if (toplamDovizi) {
-    para_birimi = toplamDovizi;
+    para_birimi = belgeDovizi || toplamDovizi;
     yer.para_birimi = yer.toplam;
   }
   // e-Fatura/e-Arşiv numarası (3 harf/rakam + yıl + 9 rakam, 16 karakter) başka uzun sayılardan (belge, sipariş, müşteri
@@ -804,6 +816,8 @@ const PSF_ETIKETLI = /(?:^|\s)PSF\s*[:=]\s*(\d[\d.,]*)(?=\s|$)/i;
 function kalemSatiriCoz(satir, gurultulu = false) {
   const ust = buyukTr(satir);
   if (META_SATIR.test(ust) || ozetSatiriMi(satir)) return null;
+  // Başarısız termal çarpımın "KUTU x" bölümü yeni ürün adı sayılamaz.
+  if (/^(?:\d+(?:[.,]\d+)?|[iIl])(?:\s*\+\s*\d+)?\s*(?:AD|ADET|KT|KUTU)?\s*[xX×*]\s*\d/i.test(satir)) return null;
   if (!/[A-Za-zÇĞİÖŞÜçğıöşü]{3,}/.test(satir)) return null;
 
   // Baştaki sıra numarasını temizle (ör. "1 PAROL ...")
@@ -1150,17 +1164,19 @@ function ucSatirTermalCoz(ad, miktarSatiri, vergiSatiri) {
 // Termal: sıra + ürün adı / miktar x fiyat %KDV tutar. Ad içindeki 2x1 ve %0,5 korunur.
 function ikiSatirTermalCoz(ad, sayilar) {
   if (!adSatiriMi(ad)) return null;
-  const m = String(sayilar || '').match(/^(\d+(?:[.,]\d+)?|[iIl])\s*[xX×]\s*(\d[\d.,]*)\s+([%$94])\s*(0|1|10|20)\s+(\d[\d.,]*)$/);
+  const m = String(sayilar || '').trim().match(/^(?<adet>\d+(?:[.,]\d+)?|[iIl])(?:\s*\+\s*(?<mf>\d+))?\s*(?:(?<birim>AD|ADET|KT|KUTU)\s*)?[xX×*]\s*(?<fiyat>\d[\d.,]*)\s+(?<simge>[%$94])?\s*(?<oran>0|1|10|20)\s+(?<tutar>\d[\d.,]*)$/i);
   if (!m) return null;
-  const k = { urun_adi: ad.replace(/^\s*\d{1,3}[.)]?\s+/, ''), miktar: sayiCoz(m[1].replace(/^[iIl]$/, '1')), mf: 0,
-    birim_fiyat: sayiCoz(m[2]), kdv_orani: m[3] === '4' ? null : Number(m[4]), tutar: sayiCoz(m[5]),
+  const g = m.groups;
+  const k = { urun_adi: ad.replace(/^\s*\d{1,3}[.)]?\s+/, ''), miktar: sayiCoz(g.adet.replace(/^[iIl]$/, '1')), mf: Number(g.mf || 0),
+    birim: g.birim ? buyukTr(g.birim) : null,
+    birim_fiyat: sayiCoz(g.fiyat), kdv_orani: g.simge === '4' ? null : Number(g.oran), tutar: sayiCoz(g.tutar),
     _meta: { belirsiz: [], duzeltilen: [], hesaplanan: ['kdv_tutari'] } };
   if (!(k.miktar > 0) || !kurusYakin(satirMaliyeti(k).hesaplanan_tutar, k.tutar)) return null;
   k.kdv_tutari = satirMaliyeti(k).kdv_tutari;
   // "420" hem %10 hem %20'nin bozuk okuması olabilir; oran tahmin edilmez.
-  if (m[3] === '4') k._meta.belirsiz.push('kdv_orani');
-  else if (m[3] !== '%') k._meta.duzeltilen.push({ alan: 'kdv_orani', ham: `${m[3]}${m[4]}`, yeni: m[4] });
-  if (/^[iIl]$/.test(m[1])) k._meta.duzeltilen.push({ alan: 'miktar', ham: m[1], yeni: '1' });
+  if (g.simge === '4') k._meta.belirsiz.push('kdv_orani');
+  else if (g.simge && g.simge !== '%') k._meta.duzeltilen.push({ alan: 'kdv_orani', ham: `${g.simge}${g.oran}`, yeni: g.oran });
+  if (/^[iIl]$/.test(g.adet)) k._meta.duzeltilen.push({ alan: 'miktar', ham: g.adet, yeni: '1' });
   return k;
 }
 
@@ -1617,7 +1633,8 @@ function paraOnEkliKalemCoz(satir, coz, sutunSayisi) {
   return k;
 }
 function baslikliKalemTekCoz(satir, sutunlar) {
-  const parcalar = satir.replace(/\|/g, ' ').trim().split(/\s+/);
+  // Yalnız tutara bitişik döviz son ekini ayır; adın içindeki kodlara dokunma.
+  const parcalar = satir.replace(/(\d[.,]\d{2})\s*(?:EUR|USD|€|\$)(?=\s|$)/gi, '$1').replace(/\|/g, ' ').trim().split(/\s+/);
   const adaylar = [];
   for (const bosMf of sutunlar.includes('mf') ? [false, true] : [false]) {
     for (const bosIskonto of sutunlar.includes('iskonto_orani') ? [false, true] : [false]) {
