@@ -1,5 +1,5 @@
 const express = require('express');
-const { YedekHatasi, yedekDogrula, geriYukle, otomatikYedekAl, otomatikYedekAyari, otomatikYedekleriListele, yedekDosyaYolu } = require('../yedek');
+const { YedekHatasi, yedekDogrula, geriYukle, otomatikYedekAl, gunlukYedekAl, otomatikYedekAyari, otomatikYedekleriListele, yedekDosyaYolu } = require('../yedek');
 const agirIs = require('../agirIs');
 const { tutarOku } = require('../girdi');
 const B = require('../bulutYedek');
@@ -59,8 +59,11 @@ router.get('/otomatik', (req, res) => {
 
 router.get('/otomatik/ayar', (req, res) => res.json(otomatikYedekAyari()));
 
-router.post('/otomatik/simdi', (req, res) => {
-  res.status(201).json(otomatikYedekAl({ zorla: true }));
+// Elle yedek de günlük yedekle aynı işçi yolundan çalışır (kasalar donmaz); aynı anda tek yedek sürer.
+router.post('/otomatik/simdi', async (req, res) => {
+  const sonuc = await gunlukYedekAl({ zorla: true });
+  if (!sonuc.alindi) return res.status(409).json({ error: 'Bir yedekleme zaten sürüyor, bitmesini bekleyin' });
+  res.status(201).json(sonuc);
 });
 
 router.get('/otomatik/:dosya', (req, res) => {

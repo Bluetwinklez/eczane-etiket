@@ -612,9 +612,10 @@ async function aktarimOncesiYedekAl() {
 }
 
 let gunlukYedekSuruyor = false;
-async function gunlukYedekAl() {
+// zorla: elle "Şimdi yedek al"; günlük sınır aranmaz ama aynı kilit ve işçi yolu kullanılır.
+async function gunlukYedekAl({ zorla = false } = {}) {
   if (gunlukYedekSuruyor) return { alindi: false, sebep: 'yedekleme suruyor' };
-  if (!yedekGerekliMi()) return alinamadi();
+  if (!zorla && !yedekGerekliMi()) return alinamadi();
   gunlukYedekSuruyor = true;
   try {
     const dosyaDb = Boolean((dbContext.getStore() || db).prepare("SELECT file FROM pragma_database_list WHERE name = 'main'").get()?.file);
@@ -624,7 +625,7 @@ async function gunlukYedekAl() {
     const hazir = iscide ? await gunlukYedekMetniIscide(sifre) : null;
     const metin = iscide ? null : await gunlukYedekMetni();
     // Bu sirada elle yedek alindiysa ayni gun ikinci dosyayi yazma.
-    if (!yedekGerekliMi()) return alinamadi();
+    if (!zorla && !yedekGerekliMi()) return alinamadi();
     let hedef = null;
     if (iscide) {
       hedef = yedekDosyasiHazirla(sifre);
