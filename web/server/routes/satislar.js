@@ -273,6 +273,16 @@ router.post('/', (req, res) => {
     }
     karekodIlac.push(eslesen.ilac.id);
   }
+  // Urun basina karekod sayisi satilan kutu sayisini gecemez (fazlasi ITS defterinde satilmis kalir, raftaki kutu bir daha satilamaz)
+  const okutulanSayi = new Map();
+  for (const id of karekodIlac) okutulanSayi.set(id, (okutulanSayi.get(id) || 0) + 1);
+  for (const [id, sayi] of okutulanSayi) {
+    const satilan = hazirlanmis.filter((h) => h.ilac.id === id).reduce((t, h) => t + h.adet, 0);
+    if (sayi > satilan) {
+      const ad = hazirlanmis.find((h) => h.ilac.id === id).ilac.ad;
+      return res.status(400).json({ error: `${ad}: ${satilan} kutu satılıyor ama ${sayi} karekod okutuldu` });
+    }
+  }
 
   // Sadakat puani: kullanilan puan toplamdan duser, kazanilacak puan hesaplanir
   const puan = puanUygula(hesap, { musteri, puanKullan: req.body.puan_kullan, sgk: odemeTipi === 'sgk' || sgk_recete });

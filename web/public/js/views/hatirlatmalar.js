@@ -142,9 +142,10 @@
             UI.closeModal(modal);
             await yenile();
             bul('#hat-yenile').focus();
-          } catch {
-            // Sağlayıcı hatası hasta bilgisi içerebilir; arayüz hata günlüğüne taşınmaz.
-            modal.querySelector('[role="status"]').textContent = 'İşlem tamamlanamadı. İzin ve takip durumunu yenileyerek kontrol edin.';
+          } catch (err) {
+            // Sağlayıcı hatası hasta bilgisi içerebilir; arayüz hata günlüğüne taşınmaz. Gönderim hatasında sunucunun sabit metni gösterilir.
+            if (err && err.status === 502) UI.toast(err.message, 'error');
+            modal.querySelector('[role="status"]').textContent = err && err.status === 502 ? err.message : 'İşlem tamamlanamadı. İzin ve takip durumunu yenileyerek kontrol edin.';
             btn.disabled = false;
           }
         });

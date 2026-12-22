@@ -192,7 +192,7 @@
         if (r.seri_durum === 'satis') throw new Error(`Seri ${r.karekod.seri_no} daha önce satılmış görünüyor`);
         if (r.karekod.skt && r.karekod.skt < UI.bugun()) throw new Error(`Bu kutunun miadı geçmiş (${UI.tarih(r.karekod.skt)})`);
         if (d.karekodlar.some((k) => k.kod === q)) throw new Error('Bu kutu zaten sepette');
-        d.karekodlar.push({ kod: q, ilac_id: r.ilac.id });
+        d.karekodlar.push({ kod: q, ilac_id: r.ilac.id, seri_no: r.karekod.seri_no });
         return ekle(r.ilac);
       }
       if (/^\d{8,14}$/.test(q)) {
@@ -213,6 +213,24 @@
     } catch (err) {
       UI.toast(err.message, 'error');
       e.target.select();
+    }
+  }
+
+  // Urun basina okutulan karekod sayisi adedi gecemez: adet azalinca en son okutulan seri cikar, kasiyere soylenir
+  function karekodlariKirp() {
+    const sayac = new Map();
+    const cikarilan = [];
+    d.karekodlar = d.karekodlar.filter((k) => {
+      const n = (sayac.get(k.ilac_id) || 0) + 1;
+      sayac.set(k.ilac_id, n);
+      const izin = d.sepet.filter((x) => x.ilac.id === k.ilac_id).reduce((t, x) => t + x.adet, 0);
+      if (n <= izin) return true;
+      cikarilan.push(k);
+      return false;
+    });
+    for (const k of cikarilan.reverse()) {
+      const ad = d.sepet.find((x) => x.ilac.id === k.ilac_id)?.ilac.ad || 'Ürün';
+      UI.toast(`${ad}: adet azaldığı için son okutulan karekod${k.seri_no ? ` (seri ${k.seri_no})` : ''} çıkarıldı`, 'warning');
     }
   }
 
@@ -301,6 +319,7 @@
       b.addEventListener('click', () => {
         const k = d.sepet[Number(b.dataset.eksi)];
         if (--k.adet <= 0) d.sepet.splice(Number(b.dataset.eksi), 1);
+        karekodlariKirp();
         ciz();
       })
     );
@@ -417,7 +436,7 @@
         musteri_id: d.musteri ? d.musteri.id : null,
         odeme_tipi: d.odeme,
         ...recete,
-        karekodlar: d.karekodlar.filter((k) => d.sepet.some((x) => x.ilac.id === k.ilac_id)).map((k) => k.kod),
+        karekodlar: (karekodlariKirp(), d.karekodlar.filter((k) => d.sepet.some((x) => x.ilac.id === k.ilac_id)).map((k) => k.kod)),
         kalemler: d.sepet.map((k) => ({ ilac_id: k.ilac.id, adet: k.adet, kullanim: k.kullanim || null, oneri: k.oneri ? 1 : undefined }))
       });
       aktarim = null;

@@ -2,6 +2,10 @@ const { db, baseDb, dbContext } = require('./db');
 const SAAT = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 const calisanlar = new WeakMap();
 let zamanlayici;
+// Hatayla biten koşu aynı gün sınırlı sayıda yeniden denenir: 30 dakika ara ile en çok 3 kez.
+// Deneme sayısı hata koşusunun kullanılmayan `toplam` sütununda tutulur (başarıda gerçek toplamla ezilir).
+const YENIDEN_DENEME_ARASI_MS = 30 * 60 * 1000;
+const EN_COK_YENIDEN_DENEME = 3;
 
 function listeBilgisi(tarih, simdi = Date.now()) {
   const yas = simdi - Date.parse(tarih);
@@ -41,7 +45,7 @@ function listeKaydet(subeId, toplam, simdi = new Date()) {
     .run(subeId, JSON.stringify([...toplam]), simdi.toISOString());
 }
 
-async function subeKontrol(subeId, simdi = new Date(), oku = (v) => require('./agirIs').calistir('itsSabah', v)) {
+async function subeKontrol(subeId, simdi = new Date(), oku = (v) => require('./agirIs').calistir('itsSabah', v), { elle = false } = {}) {
   const baglanti = dbContext.getStore() || baseDb;
   let kilitler = calisanlar.get(baglanti);
   if (!kilitler) calisanlar.set(baglanti, kilitler = new Set());
@@ -51,8 +55,16 @@ async function subeKontrol(subeId, simdi = new Date(), oku = (v) => require('./a
   // Tekil şube/gün anahtarı hata ve yeniden başlatma sonrasında da ikinci koşuyu önler.
   const kayit = db.prepare(`INSERT INTO its_sabah_kosular (sube_id, gun, baslama, durum)
     VALUES (?, ?, ?, 'suruyor') ON CONFLICT DO NOTHING`).run(subeId, gun, simdi.toISOString());
-  if (!kayit.changes) return null;
-  const id = Number(kayit.lastInsertRowid);
+  let id = Number(kayit.lastInsertRowid);
+  if (!kayit.changes) {
+    // Bugünkü koşu hatayla bitmişse yeniden denenir (elle başlatmada bekleme ve sayı sınırı aranmaz)
+    const esik = elle ? simdi.toISOString() : new Date(simdi.getTime() - YENIDEN_DENEME_ARASI_MS).toISOString();
+    const yeniden = db.prepare(`UPDATE its_sabah_kosular SET durum = 'suruyor', baslama = ?, bitis = NULL, neden = NULL, toplam = toplam + 1
+      WHERE sube_id = ? AND gun = ? AND durum = 'hata' AND baslama <= ? AND (? OR toplam < ?)`)
+      .run(simdi.toISOString(), subeId, gun, esik, elle ? 1 : 0, EN_COK_YENIDEN_DENEME);
+    if (!yeniden.changes) return null;
+    id = db.prepare('SELECT id FROM its_sabah_kosular WHERE sube_id = ? AND gun = ?').get(subeId, gun).id;
+  }
   kilitler.add(subeId);
   try {
     const sonuc = await oku({ subeId, gun });
