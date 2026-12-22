@@ -13,10 +13,12 @@ const crypto = require('crypto');
 const childProcess = require('child_process');
 const { dosyadanTablolar, okumaHatasiMetni, veritabaniTablosu, EN_FAZLA_SATIR } = require('./veriOkuyucu');
 const V = require('./veriTasima');
+const yedekIsleri = require('./sqlYedekIsleri');
 
 const ANAHTAR = /eczane|farma|pharma|ecza|medula|ilac|ilaç|recete|reçete/i;
 const KENDIMIZ = /eczam/i; // kendi kurulumumuzu atla
-const VERI_UZANTI = new Set(['dbf', 'db', 'sqlite', 's3db', 'db3', 'xls', 'xlsx', 'csv', 'txt', 'sql', 'json', 'zip', 'mdb', 'accdb', 'bak', 'fdb', 'gdb', 'mdf']);
+const VERI_UZANTI = new Set(['dbf', 'db', 'sqlite', 's3db', 'db3', 'xls', 'xlsx', 'csv', 'txt', 'sql', 'json', 'zip', 'mdb', 'accdb', 'bak', 'fdb', 'gdb', 'mdf', 'ndf']);
+const SQL_YEDEK_UZANTI = new Set(['bak', 'mdf', 'ndf']); // başlığına bakılır, her boyda okunur
 const OKUNUR = new Set(['dbf', 'db', 'sqlite', 's3db', 'db3', 'xls', 'xlsx', 'csv', 'txt', 'sql', 'json', 'zip']);
 const FIREBIRD_UZANTI = new Set(['fdb', 'gdb']);
 const KAYNAK_PROFIL_ANAHTARLARI = Object.freeze({
@@ -480,7 +482,7 @@ function klasorTara(kokler = taramaKokleri(), secim) {
           continue;
         }
         if (!st.size) continue;
-        if (st.size > EN_BUYUK_DOSYA || ((uz === 'txt' || uz === 'json') && st.size > 50 * 1024 * 1024)) {
+        if ((st.size > EN_BUYUK_DOSYA && !SQL_YEDEK_UZANTI.has(uz)) || ((uz === 'txt' || uz === 'json') && st.size > 50 * 1024 * 1024)) {
           durum.atlananBuyuk++;
           continue;
         }
@@ -1060,18 +1062,19 @@ async function tara(secim) {
   const kaynaklar = [];
   const id = (s) => crypto.createHash('sha1').update(s).digest('hex').slice(0, 12);
   for (const f of dosyalar) {
-    const okunur = OKUNUR.has(f.uzanti) || ((f.uzanti === 'mdb' || f.uzanti === 'accdb') && process.platform === 'win32');
+    const yedekNedeni = SQL_YEDEK_UZANTI.has(f.uzanti) ? sqlYedekEngeli(f.yol) : undefined;
+    const okunur = yedekNedeni === null || OKUNUR.has(f.uzanti) || ((f.uzanti === 'mdb' || f.uzanti === 'accdb') && process.platform === 'win32');
     kaynaklar.push({
       id: id('d:' + f.yol),
       tur: f.uzanti === 'mdb' || f.uzanti === 'accdb' ? 'access' : 'dosya',
-      bicim: FIREBIRD_UZANTI.has(f.uzanti) ? 'firebird' : null,
+      bicim: FIREBIRD_UZANTI.has(f.uzanti) ? 'firebird' : okunur && yedekNedeni === null ? 'sqlyedek' : null,
       program: f.program,
       ad: f.ad,
       yol: f.yol,
       boyut: f.boyut,
       degisme: f.degisme,
       okunur,
-      neden: okunur ? null : { bak: 'SQL Server yedeği; program açıkken veritabanından okunur (aşağıda SQL Server kaynağı varsa onu seçin).', fdb: 'Firebird veritabanı (.fdb/.gdb) doğrudan okunamaz; eski programdan listeleri Excel\'e aktarıp aşağıdan yükleyin.', gdb: 'Firebird veritabanı (.fdb/.gdb) doğrudan okunamaz; eski programdan listeleri Excel\'e aktarıp aşağıdan yükleyin.', mdf: 'SQL Server veri dosyası; veritabanı kaynağından okunur.' }[f.uzanti] || 'Bu bilgisayarda okunamıyor'
+      neden: okunur ? null : yedekNedeni || { fdb: 'Firebird veritabanı (.fdb/.gdb) doğrudan okunamaz; eski programdan listeleri Excel\'e aktarıp aşağıdan yükleyin.', gdb: 'Firebird veritabanı (.fdb/.gdb) doğrudan okunamaz; eski programdan listeleri Excel\'e aktarıp aşağıdan yükleyin.' }[f.uzanti] || 'Bu bilgisayarda okunamıyor'
     });
   }
   let sqlOrnekleri = [];
@@ -1130,8 +1133,79 @@ async function tara(secim) {
   return { destek: true, programlar, kaynaklar, sebepler, sql_ipuclari };
 }
 
+// ---- SQL Server yedeği (.bak) ve veri dosyası (.mdf) ----
+// null: okunabilir görünüyor; metin: neden seçilemediği
+function sqlYedekEngeli(yol) {
+  const k = yedekIsleri.dosyaKimligi(yol);
+  if (!k) return 'SQL Server yedeği değil ya da başka bir program tarafından kullanılıyor; dosyayı kullanan programı kapatıp yeniden tarayın.';
+  if (k.tur === 'sikisik') return 'Sıkıştırılmış ya da şifrelenmiş SQL Server yedeği; sıkıştırma ve şifreleme kapalı yeni bir tam yedek alın.';
+  return null;
+}
+
+// Birlikte seçilen bölünmüş yedek parçaları ve .mdf + .ndf dosyaları tek kaynak olur.
+function yedekleriGrupla(kaynaklar) {
+  const sonuc = [];
+  const takimlar = new Map();
+  const mdfler = kaynaklar.filter((k) => k.bicim === 'sqlyedek' && path.extname(k.yol).toLowerCase() === '.mdf');
+  for (const k of kaynaklar) {
+    if (k.bicim !== 'sqlyedek') { sonuc.push(k); continue; }
+    const kim = yedekIsleri.dosyaKimligi(k.yol);
+    const anahtar = kim?.tur === 'bak' && kim.parca > 1 ? `b:${kim.takim}` : kim?.tur === 'mdf' && mdfler.length === 1 ? 'm' : `t:${k.yol}`;
+    const g = takimlar.get(anahtar);
+    if (g) g.yollar.push(k.yol);
+    else {
+      const yeni = { ...k, yollar: [k.yol] };
+      takimlar.set(anahtar, yeni);
+      sonuc.push(yeni);
+    }
+  }
+  return sonuc;
+}
+
+function yedekHatasi(err) {
+  if (err?.code === 'AGIR_IS_ZAMAN_ASIMI') return new Error('Dosya 5 dakikada okunamadı. Dosyayı bu bilgisayarın kendi diskine kopyalayıp yeniden deneyin.');
+  if (err?.code === 'AGIR_IS_SIRA_DOLU') return new Error('Program şu anda meşgul; biraz sonra yeniden deneyin.');
+  return err;
+}
+const agirIs = () => require('./agirIs');
+
+// Tabloları önizlemeyle listeler; satırlar yedekTabloHazirla ile, seçilen tablo için okunur.
+async function yedekOku(yollar, ad, secenek) {
+  let r;
+  try {
+    r = await agirIs().calistir('sqlYedekListe', { yollar }, secenek);
+  } catch (err) {
+    throw yedekHatasi(err);
+  }
+  const bilgi = `${ad}: "${r.veritabani}" veritabanı${r.tarih ? `, yedek tarihi ${r.tarih.slice(8, 10)}.${r.tarih.slice(5, 7)}.${r.tarih.slice(0, 4)} ${r.tarih.slice(11, 16)}` : ''}, ${r.tablolar.length} tablo. Aktaracağınız tabloların türünü seçin.`;
+  const puanli = r.tablolar.map((t) => ({ t, puan: t.satir ? tabloPuani(t.basliklar.join('|'), t.tablo).puan : -1 }));
+  puanli.sort((a, b) => b.puan - a.puan || b.t.satir - a.t.satir);
+  return {
+    tablolar: puanli.map(({ t }) => ({
+      ...sqlTablo(`${r.veritabani} › ${t.sema}.${t.tablo}`, t, null, true),
+      sql_kaynak: { yedek: true, yollar, kayit: r.kayit, sema: t.sema, tablo: t.tablo, sql_giris: false },
+      nesne_turu: 'tablo',
+      onizleme_hatasi: t.onizleme_hatasi,
+      yalniz_onizleme: true
+    })),
+    uyarilar: [bilgi, ...r.uyarilar.map((u) => `${ad}: ${u}`)]
+  };
+}
+
+async function yedekTabloHazirla(t, enCokBayt, secenek) {
+  const { yollar, kayit, sema, tablo } = t.sql_kaynak;
+  let sonuc;
+  try {
+    sonuc = await agirIs().calistir('sqlYedekTablo', { yollar, kayit, sema, tablo, enCokSatir: EN_FAZLA_SATIR, enCokBayt }, secenek);
+  } catch (err) {
+    throw yedekHatasi(err);
+  }
+  return { ...t, ...sqlTablo(t.kaynak, sonuc, null), okuma_uyarilari: sonuc.uyarilar, yalniz_onizleme: false, onizleme_hatasi: false };
+}
+
 // ---- Secilen kaynagi tablolara cevir ----
-async function kaynakOku(k) {
+async function kaynakOku(k, secenek) {
+  if (k.bicim === 'sqlyedek') return yedekOku(k.yollar || [k.yol], k.ad, secenek);
   if (k.tur === 'dosya') return dosyadanTablolar(fs.readFileSync(k.yol), k.ad);
   if (k.tur === 'sqlserver') return sqlSecileniOku({ sunucu: k.sunucu }, k.veritabani);
   const gecici = fs.mkdtempSync(path.join(os.tmpdir(), 'eczam-yerel-'));
@@ -1175,4 +1249,4 @@ async function kaynakOku(k) {
   return { tablolar, uyarilar };
 }
 
-module.exports = { desteklenirMi, tara, kaynakOku, klasorTara, ayarMetnindenIpucuCikar, ayarDosyasiOku, gezginKokleri, gezginYolu, klasorListele, sqlSunuculari, sqlAyarlari, sqlDene, sqlSecileniOku, sqlTabloHazirla, KAYNAK_PROFIL_ANAHTARLARI, kaynakProfiliTemizle, kaynakProfiliOkuJson, tabloPuani, powershellAyarla, BETIKLER };
+module.exports = { desteklenirMi, tara, kaynakOku, klasorTara, ayarMetnindenIpucuCikar, ayarDosyasiOku, gezginKokleri, gezginYolu, klasorListele, sqlSunuculari, sqlAyarlari, sqlDene, sqlSecileniOku, sqlTabloHazirla, yedekleriGrupla, yedekOku, yedekTabloHazirla, KAYNAK_PROFIL_ANAHTARLARI, kaynakProfiliTemizle, kaynakProfiliOkuJson, tabloPuani, powershellAyarla, BETIKLER };

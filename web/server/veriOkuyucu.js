@@ -451,12 +451,12 @@ function sqlOku(metin) {
 }
 
 const DESTEKLENMEYEN = {
-  bak: 'SQL Server yedeği (.bak) doğrudan okunamaz.',
+  bak: 'SQL Server yedeği (.bak) ZIP içinden ya da bu yoldan okunamaz; dosyayı ZIP\'ten çıkarıp doğrudan seçin.',
   mdb: 'Access veritabanı (.mdb/.accdb) doğrudan okunamaz.',
   accdb: 'Access veritabanı (.mdb/.accdb) doğrudan okunamaz.',
   fdb: 'Firebird veritabanı (.fdb/.gdb) doğrudan okunamaz.',
   gdb: 'Firebird veritabanı (.fdb/.gdb) doğrudan okunamaz.',
-  mdf: 'SQL Server veri dosyası (.mdf) doğrudan okunamaz.',
+  mdf: 'SQL Server veri dosyası (.mdf) ZIP içinden ya da bu yoldan okunamaz; dosyayı ZIP\'ten çıkarıp doğrudan seçin.',
   rar: 'RAR arşivi açılamaz; dosyaları ZIP olarak sıkıştırın ya da ayrı ayrı yükleyin.',
   '7z': '7z arşivi açılamaz; dosyaları ZIP olarak sıkıştırın ya da ayrı ayrı yükleyin.'
 };
@@ -481,7 +481,7 @@ function dosyadanTablolar(buf, ad, derinlik = 0) {
       tablolar.push(t);
     }
   };
-  if (DESTEKLENMEYEN[uzanti]) return { tablolar, uyarilar: [`${ad}: ${DESTEKLENMEYEN[uzanti]} Programın listelerinden "Excel'e aktar" ile alınan dosyaları yükleyin.`] };
+  if (DESTEKLENMEYEN[uzanti]) return { tablolar, uyarilar: [`${ad}: ${DESTEKLENMEYEN[uzanti]} Olmazsa programın listelerinden "Excel'e aktar" ile alınan dosyaları yükleyin.`] };
   try {
     const zipMi = buf.length > 4 && buf.readUInt32LE(0) === 0x04034b50;
     if (zipMi && (uzanti === 'xlsx' || uzanti === 'xlsm' || (uzanti !== 'zip' && zipDosyalari(buf).has('xl/workbook.xml')))) {

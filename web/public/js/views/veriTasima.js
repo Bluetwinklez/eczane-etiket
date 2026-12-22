@@ -136,6 +136,7 @@
       ${oneri ? `<p class="form-ipucu">${oneri}</p>` : ''}
       ${t.kesme_uyarisi ? `<div class="form-ipucu" style="color:var(--warning)">⚠ ${UI.esc(t.kesme_uyarisi)}</div>` : ''}
       ${t.hareket_uyarisi ? `<div class="form-ipucu vt-hareket-uyari" style="color:var(--warning)">⚠ ${UI.esc(t.hareket_uyarisi)}</div>` : ''}
+      ${(t.okuma_uyarilari || []).map((u) => `<div class="form-ipucu" data-okuma-uyari style="color:var(--warning)">⚠ ${UI.esc(u)}</div>`).join('')}
       ${tur === 'atla' ? '<p class="form-ipucu">Bu tablo aktarılmayacak.</p>' : ''}
       ${t.onizleme_hatasi ? '<p class="form-ipucu" role="status">Önizleme okunamadı.</p>' : ''}
       ${t.nesne_turu && sayi === 0 ? '<p class="form-ipucu">Kayıt yok.</p>' : ''}
@@ -282,6 +283,7 @@
     </details>`;
   }
 
+  const YUKLEME_SINIRI = 150 * 1024 * 1024;
   const YEREL_API = '/api/veri-tasima/yerel';
   const KAYNAK_PROFIL_ADLARI = { eski: 'Eski program', ana: 'Ana program' };
   const sqlOnerilenVt = new WeakMap();
@@ -409,10 +411,13 @@
       return;
     }
     const TUR_AD = { sqlserver: '🗄️ SQL Server veritabanı', access: '🗃️ Access veritabanı', dosya: '📄 Veri dosyası' };
+    const turAdi = (k) => (k.bicim === 'sqlyedek' ? '🗄️ SQL Server yedeği' : TUR_AD[k.tur]);
     const boyut = (b) => (b > 1048576 ? `${(b / 1048576).toLocaleString('tr-TR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} MB` : `${Math.ceil(b / 1024).toLocaleString('tr-TR')} KB`);
     // Varsayilan secim: veritabanlari + okunabilir veri dosyalarinin ilk 10'u
+    // SQL Server yedekleri büyük olabilir: canlı veritabanı yoksa yalnızca en yeni olan seçilir
     let dosyaSayisi = 0;
-    const onSecili = (k) => k.okunur && (k.tur !== 'dosya' || (dosyaSayisi++ < 10 && !/\.(txt|json)$/i.test(k.ad)));
+    const enYeniYedek = r.kaynaklar.some((k) => k.tur === 'sqlserver') ? null : r.kaynaklar.find((k) => k.bicim === 'sqlyedek' && !/\.ndf$/i.test(k.ad));
+    const onSecili = (k) => (k.bicim === 'sqlyedek' ? k === enYeniYedek : k.okunur && (k.tur !== 'dosya' || (dosyaSayisi++ < 10 && !/\.(txt|json)$/i.test(k.ad))));
     const sebepler = Array.isArray(r.sebepler) ? r.sebepler : [];
     const sqlIpuclari = Array.isArray(r.sql_ipuclari) ? r.sql_ipuclari : [];
     const firebirdAdlari = r.kaynaklar.filter((k) => k.bicim === 'firebird' || /\.(fdb|gdb)$/i.test(k.ad || '')).map((k) => k.ad);
@@ -431,7 +436,7 @@
             ${r.kaynaklar
               .map(
                 (k) => `<tr style="${k.okunur ? '' : 'opacity:.55'}"><td><input type="checkbox" class="vt-kaynak" value="${k.id}" ${k.okunur ? '' : 'disabled'} ${onSecili(k) ? 'checked' : ''} style="width:auto" /></td>
-                  <td><b>${UI.esc(k.ad)}</b>${k.program ? `<br><small class="form-ipucu">${UI.esc(k.program)}</small>` : ''}</td><td>${TUR_AD[k.tur]}</td>
+                  <td><b>${UI.esc(k.ad)}</b>${k.program ? `<br><small class="form-ipucu">${UI.esc(k.program)}</small>` : ''}</td><td>${turAdi(k)}</td>
                   <td><small class="form-ipucu">${
                     k.tur === 'sqlserver'
                       ? `${k.tablo_sayisi} tablo ve görünüm`
@@ -441,6 +446,7 @@
                   }</small></td></tr>`
               )
               .join('')}</tbody></table></div>
+            ${r.kaynaklar.some((k) => k.bicim === 'sqlyedek') ? '<p class="form-ipucu">SQL Server yedeklerinden yalnızca kullanacağınızı işaretleyin; büyük yedeklerin okunması birkaç dakika sürebilir. Bölünmüş yedekte bütün parçaları birlikte işaretleyin.</p>' : ''}
             <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap"><button id="vt-yerel-oku">Seçilen kaynakları oku</button></div>`
           : sqlIpuclari.length
             ? ''
@@ -924,6 +930,10 @@
     for (const [i, d] of [...dosyalar].entries()) {
       durumKutu.textContent = `Okunuyor: ${d.name} (${i + 1}/${dosyalar.length})…`;
       if (/\.(fdb|gdb)$/i.test(d.name)) durum.firebirdDosyalari.push(d.name);
+      if (/\.(bak|mdf|ndf|trn)$/i.test(d.name) && d.size > YUKLEME_SINIRI) {
+        durum.uyarilar.push(`${d.name}: 150 MB yükleme sınırından büyük. Eczam'ın kurulu olduğu bilgisayarda yukarıdaki "Klasör seç" ya da "Bilgisayarı tara" ile seçin; orada boyut sınırı yoktur.`);
+        continue;
+      }
       try {
         const adres = `/api/veri-tasima/analiz?ad=${encodeURIComponent(d.name)}${durum.token ? `&token=${durum.token}` : ''}`;
         const res = await SayfaIsleri.istek(container, () => fetch(adres, {
@@ -1130,7 +1140,7 @@
           const { tablo } = await SayfaIsleri.izle(container, () => {
             const veri = { token, id: t.id, kullanici: kullanici?.value, sifre: sifre?.value };
             if (sifre) sifre.value = '';
-            return Api.post(`${YEREL_API}/sql/hazirla`, veri);
+            return t.yedek ? Api.post('/api/veri-tasima/yedek/hazirla', { token, id: t.id }) : Api.post(`${YEREL_API}/sql/hazirla`, veri);
           });
           if (durum.token !== token || !durum.tablolar.includes(t)) return;
           Object.assign(t, tablo);
@@ -1385,9 +1395,9 @@
           <h3 style="margin-top:0">…ya da dosya yükleyin</h3>
           <p>Eski eczane programınızdan ya da Excel listelerinizden <b>ürün/stok</b>, <b>müşteri/hasta (veresiye bakiyesiyle)</b> ve <b>tedarikçi/depo (borç bakiyesiyle)</b> bilgilerini tekrar yazmadan aktarın. Dosyanın türü ve sütunları otomatik tanınır; aynı kayıt barkod, TC, telefon, vergi no ya da adla eşleşir, tekrar aktarımda kopya oluşmaz.</p>
           <label class="vt-birak" id="vt-birak">
-            <input type="file" id="vt-dosya" multiple hidden accept=".xlsx,.xlsm,.xls,.csv,.txt,.dbf,.zip,.json,.sql,.db,.sqlite,.s3db,.htm,.html" />
+            <input type="file" id="vt-dosya" multiple hidden accept=".xlsx,.xlsm,.xls,.csv,.txt,.dbf,.zip,.json,.sql,.db,.sqlite,.s3db,.htm,.html,.bak,.mdf" />
             <b>📂 Dosyaları buraya sürükleyin ya da tıklayıp seçin</b>
-            <span class="form-ipucu">Excel (.xlsx, eski .xls), CSV/TXT, dBase (.dbf), SQLite yedeği (.db), SQL dökümü (.sql), JSON ve bunları içeren .zip · birden fazla dosya seçilebilir</span>
+            <span class="form-ipucu">Excel (.xlsx, eski .xls), CSV/TXT, dBase (.dbf), SQLite yedeği (.db), SQL dökümü (.sql), JSON ve bunları içeren .zip · SQL Server yedeği (.bak, .mdf; en çok 150 MB) · birden fazla dosya seçilebilir</span>
           </label>
           <div id="vt-durum" class="form-ipucu" style="margin-top:8px"></div>
           <details style="margin-top:10px"><summary><b>Eski programdan dosya nasıl alınır?</b></summary>
@@ -1395,7 +1405,8 @@
               <li>Eski programda <b>stok / ilaç listesi</b>, <b>hasta / müşteri (cari) listesi</b> ve <b>depo / firma listesi</b> ekranlarını açın.</li>
               <li>Listeyi tümüyle gösterip <b>Excel'e aktar</b> (ya da Yazdır → Excel / Dosyaya kaydet) ile kaydedin. Hangi sütunların geldiği önemli değil; burada eşleştirilir.</li>
               <li>Programın klasöründeki <b>.dbf</b> dosyaları ya da yedek klasöründeki <b>.db / .sql / .zip</b> yedekleri de doğrudan yüklenebilir.</li>
-              <li>SQL Server (.bak), Access (.mdb) ve Firebird (.fdb) yedekleri doğrudan okunamaz; bu durumda listeleri Excel'e aktarın ya da programın destek hattından "Excel/CSV dışa aktarım" isteyin.</li>
+              <li><b>SQL Server yedeği (.bak)</b> ve veri dosyası (.mdf) doğrudan okunur; SQL Server kurmanız gerekmez. <b>Tam yedek</b> seçin; sıkıştırılmış ya da şifreli yedek okunamaz. 150 MB'tan büyük yedeği yukarıdaki <b>Klasör seç</b> ile bulun.</li>
+              <li>Access (.mdb) dosyası bu alandan yüklenemez, yukarıdaki tarama ile okunur. Firebird (.fdb) yedeği doğrudan okunamaz; bu durumda listeleri Excel'e aktarın ya da programın destek hattından "Excel/CSV dışa aktarım" isteyin.</li>
             </ol></details>
         </div>
         <div id="vt-govde"></div>
