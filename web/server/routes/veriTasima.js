@@ -13,6 +13,9 @@ const yedek = require('../yedek');
 const yedekIsleri = require('../sqlYedekIsleri');
 const sunucuda = require('../sqlYedekSunucu');
 const Z = require('../zipAkis');
+const agirIs = require('../agirIs');
+const { hucreOkuyucu } = require('../veriTurleri');
+const { tabloOnerileri, bayrakOnerileri } = require('../tabloOneri');
 const { arkaYaziciBasladi } = require('../yazmaKilidi');
 
 const router = express.Router();
@@ -62,7 +65,13 @@ function tabloBayti(t) {
   Object.defineProperty(t, 'bayt', { value: n });
   return n;
 }
-const oturumBayti = (o) => o.tablolar.reduce((n, t) => n + tabloBayti(t), 0);
+// asillar: birleştirilmiş tabloların birleşmeden önceki hâli (birleştirme geri alınabilsin diye)
+const oturumBayti = (o) => [...o.tablolar, ...(o.asillar?.values() || [])].reduce((n, t) => n + tabloBayti(t), 0);
+function bayraklar(t) {
+  if (t.yalniz_onizleme) return [];
+  if (t.bayraklar === undefined) Object.defineProperty(t, 'bayraklar', { value: bayrakOnerileri(t) });
+  return t.bayraklar;
+}
 function yeniOturum(req) {
   const kendi = [...oturumlar.values()].filter((v) => v.kullanici === req.user.id).sort((a, b) => a.zaman - b.zaman);
   while (kendi.length >= butce.kullanici) oturumSil(kendi.shift().token);
@@ -97,17 +106,19 @@ function oturumGetir(req, token) {
 function ozet(t, id, kullaniciId) {
   const profil = db.prepare(`SELECT ad, tur, eslestirme FROM veri_tasima_profilleri
     WHERE kullanici_id = ? AND baslik_imzasi = ?`).get(kullaniciId, V.baslikImzasi(t.basliklar));
-  const tur = profil?.tur || V.turTahmin(t.kaynak, t.basliklar);
-  const oneriler = Object.fromEntries(Object.keys(V.ALANLAR).map((k) => [k, V.eslestir(k, t.basliklar)]));
+  const esleme = t.esleme_basliklari || t.basliklar;
+  const tur = profil?.tur || V.turTahmin(t.kaynak, t.asil_basliklar || t.basliklar);
+  const oneriler = Object.fromEntries(Object.keys(V.ALANLAR).map((k) => [k, V.eslestir(k, esleme)]));
+  const oku = hucreOkuyucu(t);
   if (profil) oneriler[tur] = JSON.parse(profil.eslestirme);
   return {
     id, kaynak: t.kaynak, satir_sayisi: t.satirlar.length, toplam_satir: t.sql_kaynak ? t.toplam_satir : (t.toplam_satir ?? t.satirlar.length),
     kesildi: Boolean(t.kesildi), kesme_uyarisi: t.kesme_uyarisi || null,
     atlanan_satir: t.atlanan_satir || 0,
     okuma_uyarilari: t.okuma_uyarilari || [],
-    hareket_uyarisi: tur === 'urun' && V.hareketListesiMi(t.basliklar) ? V.HAREKET_UYARISI : null,
-    basliklar: t.basliklar, ornek: t.satirlar.slice(0, 5), tur: t.sql_kaynak ? null : tur,
-    eslestirme: t.sql_kaynak ? {} : oneriler[tur], oneriler, profil_adi: profil?.ad,
+    hareket_uyarisi: tur === 'urun' && V.hareketListesiMi(t.asil_basliklar || t.basliklar) ? V.HAREKET_UYARISI : null,
+    basliklar: t.basliklar, ornek: t.satirlar.slice(0, 5).map((s) => s.map((_, i) => oku(s, i))), tur: t.sql_kaynak ? null : tur,
+    eslestirme: t.sql_kaynak ? {} : oneriler[tur], oneriler, profil_adi: profil?.ad, bayraklar: bayraklar(t), birlestirme: t.birlestirme || null,
     ...(t.sql_kaynak && {
       nesne_turu: t.nesne_turu, yalniz_onizleme: t.yalniz_onizleme, onizleme_hatasi: t.onizleme_hatasi,
       sql_giris: t.sql_kaynak.sql_giris, yedek: Boolean(t.sql_kaynak.yedek), gecici: Boolean(t.sql_kaynak.gecici), oneri_turu: Object.keys(oneriler[tur]).length ? tur : null
@@ -226,7 +237,7 @@ async function zipSonucu(yol, ad, sifre, secenek) {
     for (const g of icler) {
       if (g.hata) sonuc.uyarilar.push(`${ad} › ${g.ad}: ${g.hata}`);
       if (!g.veri) continue;
-      const r = dosyadanTablolar(g.veri, `${ad} › ${g.ad}`, 1);
+      const r = dosyadanTablolar(g.veri, `${ad} › ${g.ad}`, 1, { tipli: true });
       sonuc.tablolar.push(...r.tablolar);
       sonuc.uyarilar.push(...r.uyarilar);
     }
@@ -266,7 +277,7 @@ function sonucuEkle(req, o, r) {
   const sifreliler = kaydet(o.zipler ??= new Map(), r.sifreliler || []);
   const ozetler = o.tablolar.map((t, i) => ozet(t, i, req.user.id));
   return {
-    token: o.token, uyarilar: r.uyarilar, tablolar: ozetler.slice(ilk), otomatik: otomatikOner(ozetler),
+    token: o.token, uyarilar: r.uyarilar, tablolar: tabloOnerileri(ozetler.slice(ilk)), otomatik: otomatikOner(ozetler),
     sunucu_onerileri: oneriler, sifreli_zipler: sifreliler
   };
 }
@@ -474,6 +485,91 @@ router.post('/yedek/hazirla', async (req, res) => {
   }
 });
 
+// ---- Tablo birleştirme: stok, barkod ya da fiyat başka tablodaysa anahtar sütunla eklenir ----
+const asilTablo = (o, id) => o.asillar?.get(id) || o.tablolar[id];
+const tasinan = (t) => ({ kaynak: t.kaynak, basliklar: t.basliklar, turler: t.turler, satirlar: t.satirlar });
+function birlestirilecek(o, id) {
+  const t = Number.isInteger(id) && id >= 0 ? o?.tablolar[id] : null;
+  if (!t) return { hata: 'Tablo bulunamadı. Dosyayı yeniden seçin.' };
+  if (t.yalniz_onizleme) return { hata: 'Önce iki tablonun da aktarım satırlarını okuyun.' };
+  return { t: asilTablo(o, id) };
+}
+function birlestirmeHatasi(res, err) {
+  if (res.writableEnded || res.destroyed) return undefined;
+  if (err?.code === 'AGIR_IS_SIRA_DOLU') return res.status(503).json({ error: 'Program şu anda meşgul; biraz sonra yeniden deneyin.' });
+  return res.status(422).json({ error: `Tablolar birleştirilemedi: ${/bellek sınırını/.test(err?.message) ? err.message : 'satırlar işlenemedi.'}` });
+}
+
+router.post('/birlestir/oner', async (req, res) => {
+  const o = oturumGetir(req, req.body?.token);
+  const ana = birlestirilecek(o, req.body?.id);
+  const ek = birlestirilecek(o, req.body?.ek);
+  if (ana.hata || ek.hata) return res.status(400).json({ error: ana.hata || ek.hata });
+  if (req.body.id === req.body.ek) return res.status(400).json({ error: 'Tablo kendisiyle birleştirilemez.' });
+  try {
+    const oneriler = await agirIs.calistir('veriAnahtarOner', { ana: tasinan(ana.t), ek: tasinan(ek.t) }, istekIptali(res));
+    return res.json({ oneriler, sutunlar: ana.t.basliklar, ek_sutunlar: ek.t.basliklar });
+  } catch (err) {
+    return birlestirmeHatasi(res, err);
+  }
+});
+
+// ekler tam listedir: her çağrı birleşmemiş hâlden başlar, boş liste birleştirmeyi kaldırır.
+router.post('/birlestir', async (req, res) => {
+  const { token, id, tur, ekler } = req.body || {};
+  const o = oturumGetir(req, token);
+  const ana = birlestirilecek(o, id);
+  if (ana.hata) return res.status(400).json({ error: ana.hata });
+  if (!Object.hasOwn(V.ALANLAR, String(tur))) return res.status(400).json({ error: 'Geçersiz veri türü' });
+  if (!Array.isArray(ekler) || ekler.length > 5) return res.status(400).json({ error: 'En fazla 5 tablo eklenebilir.' });
+  const onceki = o.tablolar[id];
+  if (!ekler.length) {
+    o.tablolar[id] = ana.t;
+    o.asillar?.delete(id);
+    return res.json({ tablo: ozet(ana.t, id, req.user.id) });
+  }
+  const liste = [];
+  for (const e of ekler) {
+    const ek = birlestirilecek(o, e?.id);
+    if (ek.hata) return res.status(400).json({ error: ek.hata });
+    if (e.id === id || liste.some((x) => x.id === e.id)) return res.status(400).json({ error: 'Her tablo bir kez eklenebilir ve kendisiyle birleştirilemez.' });
+    const sutunVar = (n, t) => Number.isInteger(n) && n >= 0 && n < t.basliklar.length;
+    if (!sutunVar(e.sutun, ana.t) || !sutunVar(e.ek_sutun, ek.t)) return res.status(400).json({ error: 'İki tabloyu bağlayan sütunları seçin.' });
+    const es = V.eslestir(tur, ek.t.basliklar);
+    const hareket = V.hareketListesiMi(ek.t.basliklar);
+    const kip = V.bakiyeKipi(tur, ek.t, es).kip;
+    const secili = (alanlar) => Object.keys(es).filter((i) => alanlar.includes(es[i])).map(Number);
+    // Yürüyen bakiye ve hareket miktarı toplanınca yanlış sonuç verir; çok satırlıysa okunamaz bırakılır
+    const reddet = [...(tur === 'urun' && hareket ? secili(['stok']) : []), ...(tur !== 'urun' && ['red', 'hepsi'].includes(kip) ? secili(['bakiye', 'alacak']) : [])];
+    const topla = e.kural === 'ilk' ? [] : secili(['stok', 'bakiye', 'alacak']).filter((i) => !reddet.includes(i));
+    liste.push({ id: e.id, t: ek.t, sutun: e.sutun, ek_sutun: e.ek_sutun, topla, reddet, kural: e.kural === 'ilk' ? 'ilk' : 'otomatik' });
+  }
+  try {
+    const kalan = butce.token - oturumBayti(o) + (o.asillar?.has(id) ? tabloBayti(onceki) : 0);
+    const r = await agirIs.calistir('veriBirlestir', {
+      ana: tasinan(ana.t), enCokBayt: Math.max(0, kalan),
+      ekler: liste.map((e) => ({ tablo: tasinan(e.t), sutun: e.sutun, ek_sutun: e.ek_sutun, topla: e.topla, reddet: e.reddet }))
+    }, istekIptali(res));
+    if (oturumGetir(req, token) !== o || o.tablolar[id] !== onceki) return res.status(409).json({ error: 'Tablo bu sırada değişti. Yeniden deneyin.' });
+    const yeni = {
+      ...ana.t, basliklar: r.basliklar, turler: r.turler, satirlar: r.satirlar, asil_basliklar: ana.t.basliklar,
+      // Aynı adlı ikinci sütun ve toplanamayan sütun kendiliğinden eşleştirilmez
+      esleme_basliklari: [...ana.t.basliklar, ...r.ek_sutunlar.map((s) => (s.cakisan || liste[s.ek].reddet.includes(s.sutun) ? '' : liste[s.ek].t.basliklar[s.sutun]))],
+      dosya_ozeti: V.tabloOzeti(ana.t),
+      birlestirme: liste.map((e, i) => ({
+        id: e.id, kaynak: e.t.kaynak, sutun: e.sutun, ek_sutun: e.ek_sutun, kural: e.kural, baslik: ana.t.basliklar[e.sutun], ek_baslik: e.t.basliklar[e.ek_sutun], ...r.bilgi[i],
+        uyari: e.reddet.length ? `${e.reddet.map((k) => e.t.basliklar[k]).join(', ')} hareket dökümünden geliyor; toplanmadı ve kendiliğinden eşleştirilmedi.` : null
+      }))
+    };
+    (o.asillar ??= new Map()).set(id, ana.t);
+    o.tablolar[id] = yeni;
+    baytButcesi(o, o.tablolar.length);
+    return res.json({ tablo: ozet(yeni, id, req.user.id) });
+  } catch (err) {
+    return birlestirmeHatasi(res, err);
+  }
+});
+
 // Yüklenen yedek: gövde geçici dosyaya yazılır, bölünmüş yedekte öbür parçalar beklenir.
 async function yedekAnaliz(req, res, ad, gecici) {
   let o = req.query.token ? oturumGetir(req, req.query.token) : null;
@@ -516,16 +612,15 @@ async function yedekAnaliz(req, res, ad, gecici) {
   return yanit ? res.json({ ...yanit, onceki_aktarim: null }) : res.status(413).json({ error: BUTCE_HATASI });
 }
 const YUKLEME_SINIRI = 150 * 1024 * 1024;
+const COK_BUYUK = "Dosya 150 MB yükleme sınırından büyük. Eczam'ın kurulu olduğu bilgisayarda yukarıdaki \"Klasör seç\" ya da \"Bilgisayarı tara\" ile seçin; orada bu sınır yoktur.";
+const cokBuyuk = (res) => res.set('Connection', 'close').status(413).json({ error: COK_BUYUK });
 async function yedekYukle(req, res, next) {
   const ad = String(req.query.ad || '').slice(0, 200);
   if (!yedekIsleri.yedekUzantisiMi(ad)) return next();
   temizle();
   try {
     const g = await yedekIsleri.govdeyiYaz(req, YUKLEME_SINIRI);
-    if (!g) {
-      res.set('Connection', 'close');
-      return res.status(413).json({ error: "Dosya 150 MB yükleme sınırından büyük. Eczam'ın kurulu olduğu bilgisayarda yukarıdaki \"Klasör seç\" ya da \"Bilgisayarı tara\" ile seçin; orada boyut sınırı yoktur." });
-    }
+    if (!g) return cokBuyuk(res);
     if (!g.boy) {
       yedekIsleri.geciciSil(g.yol);
       return res.status(400).json({ error: 'Dosya gönderilmedi' });
@@ -570,8 +665,15 @@ router.post('/duzenle', (req, res) => res.json(V.katalogDuzenle()));
 
 router.get('/alanlar', (req, res) => res.json({ alanlar: Object.fromEntries(Object.entries(V.ALANLAR).map(([k, v]) => [k, Object.keys(v)])), turler: V.TUR_ADLARI }));
 
+const hamGovde = express.raw({ type: () => true, limit: YUKLEME_SINIRI });
+function govdeOku(req, res, next) {
+  // Bildirilen boy sınırı aşıyorsa gövde beklenmeden yanıt verilir
+  if (Number(req.headers['content-length'] || 0) > YUKLEME_SINIRI) return cokBuyuk(res);
+  return hamGovde(req, res, (err) => (err?.type === 'entity.too.large' ? cokBuyuk(res) : next(err)));
+}
+
 // Dosya yukle (ham govde, ?ad=dosya.xlsx&token=...): ayni token'a birden fazla dosya eklenebilir
-router.post('/analiz', yedekYukle, express.raw({ type: () => true, limit: '150mb' }), async (req, res) => {
+router.post('/analiz', yedekYukle, govdeOku, async (req, res) => {
   temizle();
   if (!Buffer.isBuffer(req.body) || !req.body.length) return res.status(400).json({ error: 'Dosya gönderilmedi' });
   const ad = String(req.query.ad || 'dosya').slice(0, 200);
@@ -594,7 +696,7 @@ router.post('/analiz', yedekYukle, express.raw({ type: () => true, limit: '150mb
   // Şifreli ya da içinde SQL Server yedeği olan ZIP diske alınır ve oradan açılır.
   const zip = /\.(xlsx|xlsm)$/i.test(ad) ? null : Z.incele(req.body);
   if (zip) return zipAnaliz(req, res, o, ad, zip.sifreli);
-  const { tablolar, uyarilar } = dosyadanTablolar(req.body, ad);
+  const { tablolar, uyarilar } = dosyadanTablolar(req.body, ad, 0, { tipli: true });
   const dosyaOzeti = crypto.createHash('sha256').update(req.body).digest('hex');
   for (const t of tablolar) {
     t.dosya_adi = ad;
@@ -626,7 +728,12 @@ function istekCoz(req, is) {
   }
   const eksik = V.eksikAlan(is.tur, eslestirme);
   if (eksik) return { hata: `${t.kaynak}: ${eksik}` };
-  return { t, eslestirme };
+  // Silinmiş/pasif satır süzgeci: sütun ve dışarıda kalacak değer
+  const haric = is.haric === undefined ? [] : is.haric;
+  if (!Array.isArray(haric) || haric.length > 12 || haric.some((h) => !Number.isInteger(h?.sutun) || h.sutun < 0 || h.sutun >= t.basliklar.length || typeof h.deger !== 'string' || !h.deger || h.deger.length > 60)) {
+    return { hata: 'Dışarıda bırakılacak satır seçimi geçersiz.' };
+  }
+  return { t, eslestirme, haric: haric.map(({ sutun, deger }) => ({ sutun, deger: V.bayrakDegeri(deger) })) };
 }
 const secenek = (req, kuru) => ({
   subeId: req.user.sube_id,
@@ -653,7 +760,7 @@ router.post('/profil', (req, res) => {
 router.post('/onizle', (req, res) => {
   const c = istekCoz(req, req.body || {});
   if (c.hata) return res.status(400).json({ error: c.hata });
-  const rapor = V.aktar(req.body.tur, c.t, c.eslestirme, secenek(req, true));
+  const rapor = V.aktar(req.body.tur, c.t, c.eslestirme, { ...secenek(req, true), haric: c.haric });
   const onceki = V.oncekiAktarimBul(V.tabloOzeti(c.t));
   if (onceki) rapor.onceki_aktarim = onceki;
   res.json(rapor);

@@ -319,6 +319,7 @@ function htmlOku(metin) {
 }
 
 // ---- dBase / FoxPro (.dbf) ----
+const julyenGun = (n) => (n > 1721425 && n < 5373485 ? new Date((n - 2440588) * 86400000).toISOString().slice(0, 10) : null);
 function dbfOku(buf) {
   const kayitSayisi = buf.readUInt32LE(4);
   const basBoy = buf.readUInt16LE(8);
@@ -348,6 +349,11 @@ function dbfOku(buf) {
       if (a.tur === 'N' || a.tur === 'F') satir.push(s === '' ? null : Number(s));
       else if (a.tur === 'D') satir.push(/^\d{8}$/.test(s) ? `${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6, 8)}` : null);
       else if (a.tur === 'L') satir.push(/^[TtYy]/.test(s) ? 1 : 0);
+      // FoxPro'nun ikili alanları: tam sayı, para (on binde bir), çift duyarlıklı sayı, tarih-saat (Jülyen günü)
+      else if (a.tur === 'I' && a.boy === 4) satir.push(ham.readInt32LE(0));
+      else if (a.tur === 'Y' && a.boy === 8) satir.push(Number(ham.readBigInt64LE(0)) / 10000);
+      else if (a.tur === 'B' && a.boy === 8 && buf[0] >= 0x30 && buf[0] <= 0x32) satir.push(Number.isFinite(ham.readDoubleLE(0)) ? ham.readDoubleLE(0) : null);
+      else if (a.tur === 'T' && a.boy === 8) satir.push(julyenGun(ham.readInt32LE(0)));
       else satir.push(s);
     }
     satirlar.push(satir);
@@ -468,8 +474,9 @@ function okumaHatasiMetni(err) {
   return 'içerik bozuk ya da biçimi tanınmadı';
 }
 
-// Tek dosyayi tablolara cevirir; ZIP icindekileri ozyinelemeli acar
-function dosyadanTablolar(buf, ad, derinlik = 0) {
+// Tek dosyayi tablolara cevirir; ZIP icindekileri ozyinelemeli acar.
+// tipli: Excel'in sayi hucreleri sayi olarak gelir (veri tasima); yoksa metindir (fatura ekstresi okuyucusu metin bekler).
+function dosyadanTablolar(buf, ad, derinlik = 0, { tipli = false } = {}) {
   const uzanti = (path.extname(ad).slice(1) || '').toLowerCase();
   const tablolar = [];
   const uyarilar = [];
@@ -485,7 +492,7 @@ function dosyadanTablolar(buf, ad, derinlik = 0) {
   try {
     const zipMi = buf.length > 4 && buf.readUInt32LE(0) === 0x04034b50;
     if (zipMi && (uzanti === 'xlsx' || uzanti === 'xlsm' || (uzanti !== 'zip' && zipDosyalari(buf).has('xl/workbook.xml')))) {
-      for (const s of xlsxOku(buf)) ekle(`${ad} › ${s.ad}`, s.satirlar);
+      for (const s of xlsxOku(buf, { tipli })) ekle(`${ad} › ${s.ad}`, s.satirlar);
     } else if (zipMi) {
       if (derinlik > 2) return { tablolar, uyarilar: [`${ad}: iç içe arşiv çok derin`] };
       const dosyalar = zipDosyalari(buf);
@@ -500,7 +507,7 @@ function dosyadanTablolar(buf, ad, derinlik = 0) {
         const ic = dosyaOkuIkili(buf, dosyalar, icAd);
         if (!ic) continue;
         acilan += ic.length;
-        const r = dosyadanTablolar(ic, `${ad} › ${icAd}`, derinlik + 1);
+        const r = dosyadanTablolar(ic, `${ad} › ${icAd}`, derinlik + 1, { tipli });
         tablolar.push(...r.tablolar);
         uyarilar.push(...r.uyarilar);
       }
