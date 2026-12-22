@@ -252,10 +252,23 @@
     };
   }
 
+  // Yanıtı bilinmeyen aynı kayıt aynı işlem kimliğiyle yeniden gider: sunucu ikinci kez yazmaz
+  // (server/mobileIdempotency.js). Kesin yanıt gelince kimlik bırakılır; sonraki kayıt yenidir.
+  const bekleyenKimlikler = new Map();
+  function kayitKimligi(imza) {
+    const onceki = bekleyenKimlikler.get(imza);
+    if (onceki && Date.now() - onceki.zaman < 5 * 60000) return onceki.id;
+    const id = mobilIslemKimligi();
+    bekleyenKimlikler.set(imza, { id, zaman: Date.now() });
+    return id;
+  }
+
   async function api(yontem, url, govde, { onbellek = false, istekId } = {}) {
     const istekOturumu = oturum.kullanici;
     if (onbellek && HASSAS_ONBELLEK.test(url)) onbellek = false;
     const secenek = { method: yontem, headers: {}, credentials: 'same-origin' };
+    const imza = yontem === 'POST' && !istekId ? url + ' ' + JSON.stringify(govde) : null;
+    if (imza) istekId = kayitKimligi(imza);
     if (istekId) secenek.headers['Idempotency-Key'] = istekId;
     if (govde !== undefined) {
       secenek.headers['Content-Type'] = 'application/json';
@@ -300,6 +313,7 @@
     sunucuYanitVerdi = true;
     const tur = res.headers.get('content-type') || '';
     const veri = res.status === 204 ? null : tur.includes('json') ? await res.json() : await res.text();
+    if (imza && res.status < 500) bekleyenKimlikler.delete(imza);
     if (res.status === 401 && !url.includes('/api/auth/login')) {
       if (istekOturumu === oturum.kullanici) {
         oturumuKapat();

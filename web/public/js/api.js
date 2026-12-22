@@ -32,13 +32,13 @@ const Api = (function () {
       throw new Error('Sunucuya ulaşılamıyor; bağlantıyı kontrol edin');
     }
     window.dispatchEvent(new CustomEvent('eczanem:baglanti', { detail: { var: true } }));
-    if (imza && res.status < 500) bekleyenler.delete(imza);
     const girisSayfasindaMi = location.pathname.endsWith('login.html');
 
-    if (res.status === 204) return null;
-
     const contentType = res.headers.get('content-type') || '';
-    const data = contentType.includes('application/json') ? await res.json() : await res.text();
+    const data = res.status === 204 ? null : contentType.includes('application/json') ? await res.json() : await res.text();
+    // Gövdesi yarıda kesilen yanıt da bilinmiyor sayılır: kimlik ancak yanıt okununca bırakılır
+    if (imza && res.status < 500) bekleyenler.delete(imza);
+    if (res.status === 204) return null;
 
     if (res.status === 401) {
       // Oturum başka sekmede kapatılmış ya da süresi dolmuş olabilir: uygulama yarım işi sorabilir

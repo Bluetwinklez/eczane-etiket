@@ -98,6 +98,15 @@ function saklamaAdaylari(limit = 100) {
   ).all(tarih, `-${yil} years`, limit);
 }
 
+// Tekrar gelen istek icin saklanan yanitlarda kisinin bilgisi kalmaz; islem kimligi durur, tekrar gelen istek yine yazilmaz.
+function yanitlardanSil(id, kisi) {
+  const izler = [kisi.ad_soyad, kisi.tc_no, kisi.telefon, kisi.email].filter((v) => typeof v === 'string' && v.trim().length > 2)
+    .map((v) => JSON.stringify(v).slice(1, -1));
+  db.prepare(`UPDATE mobil_istekler SET yanit = json_object('id', CASE WHEN json_type(yanit) = 'object' THEN json_extract(yanit, '$.id') END)
+    WHERE anahtar NOT LIKE 'fatura:%' AND json_valid(yanit) AND ((json_type(yanit) = 'object' AND json_extract(yanit, '$.musteri_id') = ?)
+      ${izler.map(() => 'OR instr(yanit, ?) > 0').join(' ')})`).run(id, ...izler);
+}
+
 // Finansal kayitlar ve fatura/recete baglantilari korunur.
 function anonimlestir(idler) {
   const belgeDosyalari = require('./belgeDosyalari');
@@ -106,7 +115,8 @@ function anonimlestir(idler) {
   let sayi = 0;
   try {
     for (const id of idler) {
-      const tc = db.prepare('SELECT tc_no FROM musteriler WHERE id = ?').get(id)?.tc_no ?? null;
+      const kisi = db.prepare('SELECT ad_soyad, tc_no, telefon, email FROM musteriler WHERE id = ?').get(id);
+      const tc = kisi?.tc_no ?? null;
       const { changes } = db.prepare(
         `UPDATE musteriler SET ad_soyad = ?, telefon = NULL, email = NULL, tc_no = NULL, adres = NULL, grup_id = NULL,
           saglik_notu = NULL, dogum_tarihi = NULL, gebelik_durumu = NULL, ileti_izni = 0,
@@ -114,6 +124,7 @@ function anonimlestir(idler) {
           anonimlestirme_tarihi = datetime('now') WHERE id = ? AND anonimlestirme_tarihi IS NULL`
       ).run(`Silinmiş müşteri #${id}`, id);
       if (!changes) continue;
+      yanitlardanSil(id, kisi);
       const belgeler = db.prepare(`SELECT b.* FROM belgeler b
         WHERE b.satis_id IN (SELECT id FROM satislar WHERE musteri_id = ? OR hasta_tc = ?)
            OR b.hasta_rapor_id IN (SELECT id FROM hasta_raporlari WHERE musteri_id = ?)`).all(id, tc, id);
