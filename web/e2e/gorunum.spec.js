@@ -178,6 +178,22 @@ test('oturum kilitliyken biterse yeniden girişte şifre ikinci kez sorulmaz; gi
   await expect(page.locator('#ekran-kilidi')).toHaveCount(0);
 });
 
+test('kilitliyken geçilen sayfa kilit açılınca kendiliğinden yüklenir', async ({ page, eczam }) => {
+  await girisYap(page.request, eczam);
+  await page.goto(eczam.base + '/#anasayfa');
+  await expect(page.locator('.v15-board')).toBeVisible();
+  // Oturum sunucuda kilitlenir (ör. başka sekme); açık sayfa bunu ilk istekte öğrenir
+  expect((await page.request.post(eczam.base + '/api/auth/kilitle')).ok()).toBeTruthy();
+  await page.evaluate(() => { globalThis.location.hash = '#tedarikciler'; });
+  await expect(page.locator('#ekran-kilidi')).toBeVisible();
+  await expect(page.locator('#sayfa-yeniden')).toHaveCount(1);
+  await page.locator('#ekran-kilidi input[type="password"]').fill(eczam.sifre);
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#ekran-kilidi')).toHaveCount(0);
+  await expect(page.locator('#sayfa-yeniden')).toHaveCount(0);
+  await expect(page.locator('#content, main').first()).not.toContainText('Ekran kilitli');
+});
+
 test('yüzen "Hızlı satış" düğmesi hiçbir sayfada sayfanın son satırını örtmez', async ({ page, eczam }) => {
   await girisYap(page.request, eczam);
   await page.setViewportSize({ width: 1366, height: 700 });
