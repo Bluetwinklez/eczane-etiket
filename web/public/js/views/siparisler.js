@@ -172,13 +172,20 @@
             });
           }
           let r;
-          try {
-            r = await Api.put(`/api/siparisler/${detay.id}/durum`, govde);
-          } catch (err) {
-            if (err.data?.kod !== 'skt_gecmis' || !(await UI.onay(`${err.message} Yine de stoğa eklensin mi?`, { tehlikeli: true }))) throw err;
-            r = await Api.put(`/api/siparisler/${detay.id}/durum`, { ...govde, skt_gecmis_onay: true });
+          while (!r) {
+            try {
+              r = await Api.put(`/api/siparisler/${detay.id}/durum`, govde);
+            } catch (err) {
+              if (err.data?.kod === 'siparis_stokta' && !govde.mal_kabul_id) {
+                if (await UI.onay(`${err.message} Sipariş bu girişe bağlansın mı? Stok değişmez.`)) govde.mal_kabul_id = err.data.mal_kabul_id;
+                else if (await UI.onay('Bu ayrı bir teslimat mı? Onaylarsanız ürünler stoğa ayrıca eklenir.', { tehlikeli: true })) govde.ayri_mal_onay = true;
+                else return;
+              } else if (err.data?.kod === 'skt_gecmis' && !govde.skt_gecmis_onay && await UI.onay(`${err.message} Yine de stoğa eklensin mi?`, { tehlikeli: true })) {
+                govde.skt_gecmis_onay = true;
+              } else throw err;
+            }
           }
-          UI.toast(r.mal_kabul_id ? `Stoğa eklendi (mal kabul #${r.mal_kabul_id}). Fatura gelince bu girişe bağlayın.` : 'Sipariş durumu güncellendi', 'success');
+          UI.toast(r.baglandi ? `Sipariş mal kabul #${r.mal_kabul_id} girişine bağlandı, stok değişmedi.` : r.mal_kabul_id ? `Stoğa eklendi (mal kabul #${r.mal_kabul_id}). Fatura gelince bu girişe bağlayın.` : 'Sipariş durumu güncellendi', 'success');
           UI.closeModal(modal);
           await view.render(container);
         } catch (err) {

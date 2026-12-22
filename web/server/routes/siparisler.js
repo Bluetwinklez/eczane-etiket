@@ -9,6 +9,7 @@ const { rotaYanitla } = require('../alisStokAnalizi');
 
 const { mevsimselTahmin } = require('../mevsimsel');
 const { URUN_SINIRLARI } = require('../sabitler');
+const { sqlYerelGun } = require('../zaman');
 const router = express.Router();
 const duzNesneMi = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
@@ -450,6 +451,22 @@ router.post('/:id/kapat', (req, res) => {
   res.json(db.prepare('SELECT * FROM siparisler WHERE id = ?').get(siparis.id));
 });
 
+// Siparişin bütün ürünleri, sipariş açıldıktan sonra başka bir siparişe bağlı olmayan bir mal kabulle (çoğunlukla
+// faturadan) stoğa girmiş mi? "Teslim Alındı" aynı malı ikinci kez eklemesin diye sorulur.
+function stogaGirmisKabul(siparis, kalemler) {
+  const istenen = new Map();
+  for (const k of kalemler) istenen.set(k.ilac_id, (istenen.get(k.ilac_id) || 0) + k.istenen_adet);
+  const oku = db.prepare('SELECT ilac_id, SUM(adet) AS adet FROM mal_kabul_kalemleri WHERE mal_kabul_id = ? GROUP BY ilac_id');
+  return db.prepare(`SELECT id, fatura_no, ${sqlYerelGun('tarih')} AS gun FROM mal_kabulleri
+    WHERE sube_id = ? AND siparis_id IS NULL AND geri_alma_tarihi IS NULL AND tarih >= ?
+      AND (tedarikci_id IS NULL OR tedarikci_id = ?) ORDER BY id DESC`)
+    .all(siparis.sube_id, siparis.olusturma_tarihi, siparis.tedarikci_id)
+    .find((mk) => {
+      const gelen = new Map(oku.all(mk.id).map((k) => [k.ilac_id, k.adet]));
+      return [...istenen].every(([id, adet]) => (gelen.get(id) || 0) >= adet);
+    });
+}
+
 router.put('/:id/durum', (req, res) => {
   if (!duzNesneMi(req.body)) return res.status(400).json({ error: 'Geçersiz istek gövdesi' });
   const siparis = db.prepare('SELECT * FROM siparisler WHERE id = ?').get(req.params.id);
@@ -487,6 +504,22 @@ router.put('/:id/durum', (req, res) => {
     }
     db.exec('BEGIN IMMEDIATE');
     try {
+      const girmis = kalemler.length && req.body.ayri_mal_onay !== true ? stogaGirmisKabul(siparis, kalemler) : null;
+      if (girmis && req.body.mal_kabul_id !== girmis.id) {
+        db.exec('ROLLBACK');
+        return res.status(409).json({
+          error: `Bu siparişin ürünleri ${girmis.gun.split('-').reverse().join('.')} tarihinde mal kabul #${girmis.id}${girmis.fatura_no ? ` (fatura ${girmis.fatura_no})` : ''} ile stoğa girmiş görünüyor.`,
+          kod: 'siparis_stokta', mal_kabul_id: girmis.id
+        });
+      }
+      if (girmis) {
+        // Stok ve borç o girişte yazıldı: yalnız sipariş bağlanır. Giriş geri alınırsa sipariş de yeniden teslim bekler.
+        db.prepare('UPDATE mal_kabulleri SET siparis_id = ? WHERE id = ?').run(siparis.id, girmis.id);
+        db.prepare('UPDATE siparis_kalemleri SET teslim_alinan = istenen_adet WHERE siparis_id = ?').run(siparis.id);
+        db.prepare("UPDATE siparisler SET durum = 'teslim_alindi', teslim_tarihi = datetime('now') WHERE id = ?").run(siparis.id);
+        db.exec('COMMIT');
+        return res.json({ ...db.prepare('SELECT * FROM siparisler WHERE id = ?').get(siparis.id), mal_kabul_id: girmis.id, baglandi: true });
+      }
       // Siparişe bağlı faturasız mal kabul: sonradan gelen fatura bu girişe bağlanabilir, mal ikinci kez stoğa girmez.
       // Borç ve katalog alış fiyatı tahmini fiyattan yazılmaz; fatura bağlanınca faturadan gelir.
       const { kod, veri } = require('./malKabul').kabulKaydet({ user: { ...req.user, sube_id: siparis.sube_id }, body: {
