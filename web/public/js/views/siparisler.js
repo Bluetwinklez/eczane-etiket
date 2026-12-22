@@ -336,7 +336,8 @@
         </div>
       `;
 
-      const tbody = document.getElementById('siparis-tbody');
+      // Yenileme yanıtı, kullanıcı başka sayfaya geçtikten sonra gelebilir; öğeler belgede değil bu sayfada aranır.
+      const tbody = container.querySelector('#siparis-tbody');
       tbody.innerHTML = liste.length
         ? liste
             .map(
@@ -352,15 +353,16 @@
             .join('')
         : '<tr><td colspan="6" class="empty-state">Henüz sipariş oluşturulmadı</td></tr>';
 
-      document.getElementById('yeni-siparis-btn').addEventListener('click', () => {
+      container.querySelector('#yeni-siparis-btn').addEventListener('click', () => {
         if (tedarikciler.length === 0) {
           UI.toast('Önce bir tedarikçi ekleyin', 'error');
           return;
         }
         yeniSiparisModalGoster(() => view.render(container));
       });
-      document.getElementById('oto-siparis-btn').addEventListener('click', () => otomatikSiparis(container, tedarikciler));
+      container.querySelector('#oto-siparis-btn').addEventListener('click', () => otomatikSiparis(container, tedarikciler));
       const zamTaslaginiAc = async () => {
+        if (container.isConnected === false) return;
         const zamSecim = sessionStorage.getItem('eczam:zam-siparis');
         sessionStorage.removeItem('eczam:zam-siparis');
         if (zamSecim) await otomatikSiparis(container, tedarikciler, 84, null, zamSecim);
@@ -368,6 +370,7 @@
       container.addEventListener('eczam:sayfa-gosterildi', zamTaslaginiAc);
       await zamTaslaginiAc();
       const alisTaslaginiAc = async () => {
+        if (container.isConnected === false) return;
         const id = Number(new URLSearchParams(location.hash.split('?')[1] || '').get('alis_tedarikci'));
         if (!Number.isSafeInteger(id) || id <= 0) return;
         history.replaceState(history.state, '', '#siparisler');
@@ -396,7 +399,7 @@
         else UI.toast('Önce bir tedarikçi ekleyin', 'error');
       }
 
-      const mevBtn = document.getElementById('mev-siparis');
+      const mevBtn = container.querySelector('#mev-siparis');
       if (mevBtn) {
         mevBtn.addEventListener('click', () => {
           if (tedarikciler.length === 0) return UI.toast('Önce bir tedarikçi ekleyin', 'error');

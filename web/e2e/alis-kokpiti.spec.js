@@ -140,3 +140,34 @@ test('alış kokpiti: kampanya, mevcut sipariş akışı, klavye, telefon ve kon
   await expect(page.locator('#mk-ekle')).toBeVisible();
   expect(hatalar).toEqual([]);
 });
+
+test('sipariş listesi yenilenirken başka sayfaya geçilirse geç yanıt hata vermez, dönünce sipariş görünür', async ({ page, eczam }) => {
+  const db = eczam.veritabani;
+  const ted = Number(db.prepare("INSERT INTO tedarikciler (firma_adi) VALUES ('Sentetik Geç Yanıt Deposu')").run().lastInsertRowid);
+  const hatalar = [];
+  page.on('pageerror', (e) => hatalar.push(e.message));
+  await girisYap(page.request, eczam);
+  await page.goto(eczam.base + '/#siparisler');
+  await expect(page.locator('#oto-siparis-btn')).toBeVisible();
+  let birak, geldi;
+  const bekle = new Promise((resolve) => { birak = resolve; });
+  const istek = new Promise((resolve) => { geldi = resolve; });
+  await page.route('**/api/siparisler', async (route) => {
+    if (route.request().method() !== 'GET') return route.continue();
+    geldi();
+    await bekle;
+    await route.continue();
+  });
+  db.prepare("INSERT INTO siparisler (tedarikci_id, sube_id, durum) VALUES (?, 1, 'beklemede')").run(ted);
+  await page.evaluate(() => { window.Views.siparisler.render(document.getElementById('content')); });
+  await istek;
+  await page.evaluate(() => { window.location.hash = '#zam-gunu'; });
+  await expect(page.getByRole('button', { name: 'Hesapla', exact: true })).toBeVisible();
+  const yanit = page.waitForResponse((r) => r.url().endsWith('/api/siparisler'));
+  birak();
+  await yanit;
+  await page.waitForTimeout(300);
+  expect(hatalar).toEqual([]);
+  await page.evaluate(() => { window.location.hash = '#siparisler'; });
+  await expect(page.locator('#siparis-tbody')).toContainText('Sentetik Geç Yanıt Deposu');
+});
