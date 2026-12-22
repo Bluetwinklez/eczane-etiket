@@ -3,6 +3,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { DatabaseSync } = require('node:sqlite');
 const { isletmeAyariniCoz } = require('./ayarDenetimi');
+const icIslem = require('./icIslem');
 
 const fs = require('node:fs');
 
@@ -14,6 +15,10 @@ const dbContext = new AsyncLocalStorage();
 const ayarIstekBaglami = new AsyncLocalStorage();
 const db = new Proxy(baseDb, { get(target, key) {
   const current = dbContext.getStore() || target;
+  if (icIslem.acikMi()) {
+    if (key === 'exec') return (sql) => icIslem.exec(current, sql);
+    if (key === 'isTransaction') return icIslem.icIslemAcikMi(current);
+  }
   const value = current[key];
   return typeof value === 'function' ? value.bind(current) : value;
 } });
