@@ -123,6 +123,8 @@ router.post('/import', (req, res) => {
   geriYukleVeYanitla(res, tablolar, {}, belge_dosyalari, totp_kasasi, ayarlar, fatura_ozgun_dosyalari);
 });
 
+const BUYUK_YEDEK = 'Bu yedek 300 MB’tan büyük, ekrandan geri yüklenemiyor. Eski bilgisayar çalışıyorsa Yedekleme ekranında “Reçete ve rapor belgelerini yedeğe dahil et” seçeneğini kapatıp yeni bir yedek alın. Belgeler o yedekte olmaz; eski bilgisayardaki web\\data klasörünü saklayın.';
+
 // Dosyayla geri yukleme: duz JSON, .json.gz ya da sifreli .eczam (sifre X-Yedek-Sifre basliginda)
 router.post('/import-dosya', express.raw({ type: 'application/octet-stream', limit: '300mb' }), (req, res) => {
   if (!Buffer.isBuffer(req.body) || !req.body.length) return res.status(400).json({ error: 'Dosya gönderilmedi' });
@@ -183,6 +185,12 @@ router.put('/bulut', (req, res) => {
     return res.status(400).json({ error: 'Önce bulut klasörünü seçin' });
   }
   res.json(B.disaAcik(B.ayarlariYaz(yeni)));
+});
+
+// Sinirdan buyuk yedek: genel "veri cok buyuk" yerine ne yapilacagi soylenir
+router.use((err, req, res, next) => {
+  if (err.type !== 'entity.too.large') return next(err);
+  res.status(413).json({ error: BUYUK_YEDEK });
 });
 
 module.exports = router;

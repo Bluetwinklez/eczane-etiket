@@ -21,7 +21,7 @@
       container.innerHTML = `
         <div class="card">
           <h3>Medula (SGK) — günün reçeteleri</h3>
-          <p class="form-ipucu">Medula'ya girdiğiniz reçeteler (ilaç, adet, tutar, karekod) SGK'nın resmi "Eczane Stok Bilgileri" servisinden alınır. Yalnızca <b>Canlı</b> bağlantıda her reçete satış olarak kaydedilir ve stoktan düşer; deneme ve test sunucusunda yalnızca önizleme gösterilir. Aynı reçete iki kez alınmaz.</p>
+          <p class="form-ipucu">Medula'ya girdiğiniz reçeteler (ilaç, adet, tutar, karekod) SGK'nın resmi "Eczane Stok Bilgileri" servisinden alınır. Yalnızca <b>Canlı</b> bağlantıda her reçete satış olarak kaydedilir ve stoktan düşer; deneme ve test sunucusunda yalnızca önizleme gösterilir. Aynı reçete iki kez alınmaz; kasada aynı numarayla satılmış reçete yeni satış açmadan o satışa bağlanır.</p>
           <p>Durum: <b>${MOD_ADI[m.mod]}</b> · Eczane kodu: <b>${UI.esc(m.eczane_kodu || '-')}</b> · ${kimlikNotu(m.kimlik_var, 'MEDULA_KULLANICI ve MEDULA_SIFRE')}</p>
           ${admin ? `<form id="md-ayar" class="form-grid">
             <div><label for="md-mod">Bağlantı</label><select id="md-mod" name="mod">${secenek(['kapali', 'deneme', 'test', 'canli'], m.mod)}</select></div>
@@ -33,6 +33,7 @@
             <button id="md-al" ${m.hazir ? '' : 'disabled'}>Reçeteleri al</button>
             <span class="form-ipucu" id="md-son">${m.son ? `Son: ${new Date(m.son.zaman).toLocaleString('tr-TR')} · ${m.son.aktarilan} yeni reçete` : ''}</span></div>
           ${m.son_hata ? `<p><span class="badge danger">Kendiliğinden alma başarısız</span> <small>${new Date(m.son_hata.zaman).toLocaleString('tr-TR')} · ${UI.esc(m.son_hata.mesaj)}</small></p>` : ''}
+          <div id="md-karar"></div>
           <div id="md-sonuc"></div>
           <div class="tablo-kaydir"><table><thead><tr><th>Reçete No</th><th>Tarih</th><th>Tür</th><th>İlaçlar</th><th class="num">Tutar</th><th class="num">Katılım payı</th><th>Satış</th></tr></thead><tbody id="md-liste"></tbody></table></div>
         </div>
@@ -75,6 +76,41 @@
           <div class="tablo-kaydir"><table><thead><tr><th>Zaman</th><th>Tür</th><th>Ürün</th><th>Seri no</th><th>Durum</th><th>Açıklama</th><th></th></tr></thead><tbody id="its-liste"></tbody></table></div>
         </div>`;
 
+      const satisSatiri = (s) => `Satış #${s.satis_id} · ${UI.tarih(s.tarih)} · ${UI.tl(s.toplam)}${s.sgk_recete ? '' : ' · SGK satışı değil'}<br><small>${UI.esc(s.ilaclar)}${s.farklar.length ? '<br>Fark: ' + s.farklar.map(UI.esc).join('; ') : ' (ürün ve adet aynı)'}</small>`;
+      const kararCiz = (liste) => {
+        const hedef = container.querySelector('#md-karar');
+        if (!hedef) return;
+        hedef.innerHTML = liste.length ? `<h4 style="margin:8px 0 4px">Elle karar verin (${liste.length})</h4>
+          <p class="form-ipucu">Bu reçeteler henüz yazılmadı, stok değişmedi. Reçete kasada zaten satıldıysa o satışa bağlayın.</p>
+          ${liste.map((x, sira) => `<div style="border-top:1px solid var(--border, #ddd);padding:8px 0;overflow-wrap:anywhere">
+            <p style="margin:0 0 6px"><b>${UI.esc(x.recete_no)}</b> · ${UI.esc(x.alim_tarihi || '')} · ${UI.tl(x.toplam)}<br><small>${UI.esc(x.ilaclar)}<br>${UI.esc(x.neden)}</small></p>
+            ${x.satislar.map((s) => `<div style="margin-bottom:6px">${satisSatiri(s)}<br><button type="button" class="secondary" data-md-bagla="${sira}" data-satis="${s.satis_id}">Satış #${s.satis_id} kaydına bağla</button></div>`).join('')}
+            <button type="button" class="secondary" data-md-yeni="${sira}">Yeni satış yaz</button></div>`).join('')}` : '';
+        const gonder = async (btn, govde, mesaj) => {
+          btn.disabled = true;
+          try {
+            await Api.post('/api/kamu/medula/karar', govde);
+            UI.toast(mesaj, 'success');
+          } catch (err) {
+            UI.toast(err.message, 'error');
+          }
+          kararCiz((await Api.get('/api/kamu/durum')).medula.karar_bekleyen);
+          await receteleriCiz();
+        };
+        const dinle = (btn, is) => btn.addEventListener('click', () => is(btn).catch((err) => UI.toast(err.message, 'error')));
+        hedef.querySelectorAll('[data-md-bagla]').forEach((b) => dinle(b, async (btn) => {
+          const x = liste[btn.dataset.mdBagla];
+          const s = x.satislar.find((y) => y.satis_id === Number(btn.dataset.satis));
+          if (s.farklar.length && !(await UI.onay(`Ürün ya da adet farklı: ${s.farklar.join('; ')}. Bağlanınca satış ve stok değişmez. Yine de bağlansın mı?`))) return;
+          await gonder(btn, { recete_no: x.recete_no, karar: 'bagla', satis_id: s.satis_id }, 'Reçete satışa bağlandı');
+        }));
+        hedef.querySelectorAll('[data-md-yeni]').forEach((b) => dinle(b, async (btn) => {
+          const x = liste[btn.dataset.mdYeni];
+          if (!(await UI.onay(`${x.recete_no} için yeni satış yazılacak ve ilaçlar stoktan düşecek.${x.satislar.length ? ' Bu reçete kasada zaten satıldıysa ciro ve stok çıkışı iki kez sayılır.' : ''} Devam edilsin mi?`, { tehlikeli: true, onayMetni: 'Yeni satış yaz' }))) return;
+          await gonder(btn, { recete_no: x.recete_no, karar: 'yeni', onay: true }, 'Reçete yeni satış olarak yazıldı');
+        }));
+      };
+
       const receteleriCiz = async () => {
         const liste = await Api.get('/api/kamu/medula/receteler');
         const hedef = container.querySelector('#md-liste');
@@ -106,6 +142,7 @@
         }));
       };
 
+      kararCiz(m.karar_bekleyen);
       const yenidenCiz = () => view.render(container, ctx).catch((err) => UI.toast(err.message, 'error'));
       container.querySelector('#md-ayar')?.addEventListener('submit', async (e) => {
         e.preventDefault();
@@ -143,15 +180,20 @@
           if (kutu && r.onizleme) {
             kutu.innerHTML = `<p class="form-ipucu"><span class="badge warn">Önizleme (${UI.esc(MOD_ADI[r.mod])})</span> ${r.recete_sayisi} reçete okundu. Bu modda satış, stok ve karekod kaydı <b>yapılmaz</b>; gerçek aktarım için bağlantıyı "Canlı" yapın.</p>
               <div class="tablo-kaydir"><table><thead><tr><th>Reçete No</th><th>Tarih</th><th>İlaçlar</th><th class="num">Tutar</th><th>Karekod</th><th></th></tr></thead><tbody>
-              ${r.receteler.map((x) => `<tr><td>${UI.esc(x.recete_no)}</td><td>${UI.esc(x.alim_tarihi || '')}</td><td>${UI.esc(x.ilaclar)}</td><td class="num">${UI.tl(x.toplam)}</td><td>${x.karekod_sayisi}</td><td>${x.zaten_alindi ? '<span class="badge muted">Zaten alındı</span>' : ''}</td></tr>`).join('')}
+              ${r.receteler.map((x) => `<tr><td>${UI.esc(x.recete_no)}</td><td>${UI.esc(x.alim_tarihi || '')}</td><td>${UI.esc(x.ilaclar)}</td><td class="num">${UI.tl(x.toplam)}</td><td>${x.karekod_sayisi}</td><td>${x.zaten_alindi ? '<span class="badge muted">Zaten alındı</span>'
+                : x.baglanacak_satis ? `<span class="badge ok">Satış #${x.baglanacak_satis} kaydına bağlanır</span>`
+                  : x.karar ? `<span class="badge warn">Elle karar verin</span><br><small>${UI.esc(x.karar.neden)}</small><br>${x.karar.satislar.map(satisSatiri).join('<br>')}` : ''}</td></tr>`).join('')}
               </tbody></table></div>`;
             return;
           }
-          if (kutu) kutu.innerHTML = `<p class="form-ipucu"><b>${r.recete_sayisi}</b> reçete okundu: <b>${r.aktarilan}</b> yeni satış, ${r.atlanan} zaten alınmıştı${r.yeni_kart ? `, ${r.yeni_kart} yeni ilaç kartı açıldı` : ''}.
+          if (kutu) kutu.innerHTML = `<p class="form-ipucu"><b>${r.recete_sayisi}</b> reçete okundu: <b>${r.aktarilan}</b> yeni satış, ${r.baglanan.length} kasadaki satışa bağlandı, ${r.atlanan} zaten alınmıştı${r.yeni_kart ? `, ${r.yeni_kart} yeni ilaç kartı açıldı` : ''}.
+            ${r.baglanan.length ? `<br>Bağlanan: ${r.baglanan.map((b) => `${UI.esc(b.recete_no)} → satış #${b.satis_id}`).join(', ')}` : ''}
+            ${r.karar_bekleyen.length ? `<br><span class="badge warn">${r.karar_bekleyen.length} reçete yazılmadı, elle karar verin: ${r.karar_bekleyen.map((k) => UI.esc(k.recete_no)).join(', ')}</span>` : ''}
             ${r.hatali && r.hatali.length ? `<br><span class="badge danger">Aktarılamayan reçete: ${r.hatali.map((h) => UI.esc(h.recete_no)).join(', ')}</span> <small>${UI.esc(r.hatali[0].hata)}</small>` : ''}
             ${r.stok_yetersiz.length ? `<br><span class="badge warn">Stokta görünmeyen: ${r.stok_yetersiz.map((s) => UI.esc(`${s.ilac} (${s.eksik})`)).join(', ')} — sayım önerilir</span>` : ''}
             ${r.silinen.length ? `<br><span class="badge danger">Medula'da silinen reçete: ${r.silinen.map((s) => UI.esc(s.recete_no)).join(', ')}</span>` : ''}
             ${r.uyari ? `<br>${UI.esc(r.uyari)}` : ''}</p>`;
+          kararCiz((await Api.get('/api/kamu/durum')).medula.karar_bekleyen);
           await receteleriCiz();
         } catch (err) {
           UI.toast(err.message, 'error');

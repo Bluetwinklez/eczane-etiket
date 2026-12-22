@@ -621,7 +621,9 @@ function Oku-Satirlar($komut) {
   $r = $komut.ExecuteReader()
   try {
     $basliklar = @(for ($i = 0; $i -lt $r.FieldCount; $i++) { $r.GetName($i) })
-    $ondalik = @(for ($i = 0; $i -lt $r.FieldCount; $i++) { $r.GetDataTypeName($i) -eq 'decimal' })
+    # Tür adı satırlarla gider: "12.000" sayı sütununda on ikidir, metin sütununda biçimine bakılır
+    $turler = @(for ($i = 0; $i -lt $r.FieldCount; $i++) { if ($r -is [System.Data.SqlClient.SqlDataReader]) { $r.GetDataTypeName($i) } else { $r.GetFieldType($i).Name } })
+    $ondalik = @($turler | ForEach-Object { $_ -ceq 'decimal' })
     while ($r.Read()) {
       $satir = New-Object 'object[]' $r.FieldCount
       for ($i = 0; $i -lt $r.FieldCount; $i++) {
@@ -638,7 +640,7 @@ function Oku-Satirlar($komut) {
       }
       $satirlar.Add($satir)
     }
-    return @{ basliklar = $basliklar; satirlar = $satirlar.ToArray() }
+    return @{ basliklar = $basliklar; turler = $turler; satirlar = $satirlar.ToArray() }
   } finally { $r.Dispose() }
 }`;
 
@@ -732,6 +734,7 @@ foreach ($d in $dbs) {
           $c.CommandText = 'SELECT TOP 5 * FROM ' + $ad
           $ornek = Oku-Satirlar $c
           $t.basliklar = $ornek.basliklar
+          $t.turler = $ornek.turler
           $t.satirlar = $ornek.satirlar
         } catch { $t.onizleme_hatasi = $true }` : ''}
         $sonuc.Add($t)
@@ -801,10 +804,13 @@ foreach ($pr in 'Microsoft.ACE.OLEDB.16.0','Microsoft.ACE.OLEDB.12.0','Microsoft
 @($sonuc) | ConvertTo-Json -Depth 3 -Compress`,
   accessAktar: ({ dosya, tablo, surucu, cikti }) => `
 $ErrorActionPreference='Stop'
+${SQL_SATIRLARI}
 $cn = New-Object System.Data.OleDb.OleDbConnection ${psMetin(`Provider=${baglantiDegeri(surucu)};Data Source=${baglantiDegeri(dosya)};Mode=Read`)}; $cn.Open()
-$c = $cn.CreateCommand(); $c.CommandText = ${psMetin(`SELECT * FROM [${String(tablo).replace(/]/g, ']]')}]`)}
-$da = New-Object System.Data.OleDb.OleDbDataAdapter $c; $dt = New-Object System.Data.DataTable; [void]$da.Fill($dt); $cn.Close()
-$dt | Select-Object * -ExcludeProperty RowError, RowState, Table, ItemArray, HasErrors | Export-Csv -Path ${psMetin(cikti)} -NoTypeInformation -Encoding UTF8
+try {
+  $c = $cn.CreateCommand(); $c.CommandText = ${psMetin(`SELECT TOP ${EN_FAZLA_SATIR} * FROM [${String(tablo).replace(/]/g, ']]')}]`)}
+  $sonuc = Oku-Satirlar $c
+} finally { $cn.Dispose() }
+[System.IO.File]::WriteAllText(${psMetin(cikti)}, (ConvertTo-Json -InputObject $sonuc -Depth 6 -Compress))
 '{"ok":true}'`
 };
 
@@ -1051,7 +1057,7 @@ function sqlTablo(kaynak, sonuc, sqlGiris, onizleme = false) {
     if (/\b(?:data source|server|initial catalog|database|provider|uid|pwd|password|integrated security)\s*=.*;/is.test(deger)) return null;
     return onizleme ? deger.slice(0, 200) : deger;
   }));
-  return veritabaniTablosu(kaynak, basliklar, satirlar, sonuc.satir, onizleme);
+  return { ...veritabaniTablosu(kaynak, basliklar, satirlar, sonuc.satir, onizleme), ...(sonuc.turler?.length === basliklar.length && { turler: sonuc.turler }) };
 }
 
 async function sqlSecileniOku(ayar, veritabani) {
@@ -1249,7 +1255,7 @@ async function geciciVtOku(ayar, { ad, veritabani }) {
 // ---- Secilen kaynagi tablolara cevir ----
 async function kaynakOku(k, secenek) {
   if (k.bicim === 'sqlyedek') return yedekOku(k.yollar || [k.yol], k.ad, secenek);
-  if (k.tur === 'dosya') return dosyadanTablolar(fs.readFileSync(k.yol), k.ad);
+  if (k.tur === 'dosya') return dosyadanTablolar(fs.readFileSync(k.yol), k.ad, 0, { tipli: true });
   if (k.tur === 'sqlserver') return sqlSecileniOku({ sunucu: k.sunucu }, k.veritabani);
   const gecici = fs.mkdtempSync(path.join(os.tmpdir(), 'eczam-yerel-'));
   const tablolar = [];
@@ -1269,18 +1275,21 @@ async function kaynakOku(k, secenek) {
         }
       }
       if (!liste.length) uyarilar.push(`${k.ad}: Access sürücüsü bulunamadı ya da dosya kilitli. Eski programı kapatıp tekrar deneyin veya listeleri Excel'e aktarın.`);
-      const adaylar = liste
+      const puanli = liste
         .filter((t) => t.satir > 0)
-        .map((t) => ({ ...t, ...tabloPuani(t.sutunlar, t.tablo) }))
-        .filter((t) => t.puan >= 3)
-        .sort((a, b) => b.puan - a.puan)
-        .slice(0, 8);
+        .map((t) => ({ ...t, ...tabloPuani(t.sutunlar, t.tablo) }));
+      const asil = puanli.filter((t) => t.puan >= 3).sort((a, b) => b.puan - a.puan).slice(0, 8);
+      // Stok, barkod ya da fiyat ayrı tablodaysa birleştirilebilsin diye onlar da okunur
+      const ek = asil.length ? puanli.filter((t) => t.puan < 3 && t.alanlar.some((a) => ['stok', 'barkod', 'satis_fiyati', 'alis_fiyati', 'bakiye', 'telefon'].includes(a)))
+        .sort((a, b) => b.alanlar.length - a.alanlar.length || b.satir - a.satir).slice(0, 8) : [];
+      const adaylar = [...asil, ...ek];
       for (const [i, t] of adaylar.entries()) {
-        const cikti = path.join(gecici, `a${i}.csv`);
+        const cikti = path.join(gecici, `a${i}.json`);
         try {
           await powershell('accessAktar', { dosya: k.yol, tablo: t.tablo, surucu: t.surucu, cikti, x86: t.x86 });
-          const r = dosyadanTablolar(fs.readFileSync(cikti), `${t.tablo}.csv`);
-          tablolar.push(...r.tablolar.map((x) => ({ ...x, kaynak: `${k.ad} › ${t.tablo}` })));
+          const x = sqlTablo(`${k.ad} › ${t.tablo}`, { ...JSON.parse(fs.readFileSync(cikti, 'utf8')), satir: t.satir }, null);
+          if (x.kesme_uyarisi) uyarilar.push(x.kesme_uyarisi);
+          if (x.satirlar.length) tablolar.push(x);
         } catch (err) {
           uyarilar.push(`${t.tablo}: okunamadı (${okumaHatasiMetni(err)})`);
         }

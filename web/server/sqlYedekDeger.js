@@ -413,4 +413,4 @@ function turBilgisi(ti, siralama) {
   return s;
 }
 
-module.exports = { T, IKILI, LOB_TUR, degerOku, sikiDegerOku, variantOku, turBilgisi, kodSayfasi, metinOku, scsuOku, degiskenDecimal, xmlOku };
+module.exports = { T, TUR_ADI, IKILI, LOB_TUR, degerOku, sikiDegerOku, variantOku, turBilgisi, kodSayfasi, metinOku, scsuOku, degiskenDecimal, xmlOku };

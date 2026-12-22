@@ -21,7 +21,7 @@ const demoKontrol = (mod) => process.env.ECZAM_DEMO === '1' && mod && !['kapali'
 
 router.get('/durum', (req, res) => {
   res.json({
-    medula: { ...medula.durum(req.user.sube_id), son: medula.sonEsitleme(req.user.sube_id) },
+    medula: { ...medula.durum(req.user.sube_id), son: medula.sonEsitleme(req.user.sube_id), karar_bekleyen: medula.kararBekleyenler(req.user.sube_id) },
     its: its.durum(req.user.sube_id),
     its_servisleri: Object.fromEntries(Object.entries(its.SERVISLER).map(([k, v]) => [k, v.ad]))
   });
@@ -51,6 +51,15 @@ router.post('/medula/esitle', async (req, res) => {
   if (!TARIH.test(tarih) || tarih > yerelGun()) return res.status(400).json({ error: 'Tarih geçersiz' });
   try {
     res.json(await medula.esitle(req.user.sube_id, req.user.id, tarih));
+  } catch (err) {
+    hata(res, err);
+  }
+});
+
+// Kasadaki satışla birebir eşleşmeyen reçete: satışa bağla ya da onayla yeni satış yaz
+router.post('/medula/karar', (req, res) => {
+  try {
+    res.json(medula.kararVer(req.user.sube_id, req.user.id, req.body || {}));
   } catch (err) {
     hata(res, err);
   }

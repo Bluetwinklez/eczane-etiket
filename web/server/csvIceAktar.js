@@ -1,14 +1,41 @@
 const { URUN_TIPLERI, URUN_SINIRLARI } = require('./sabitler');
 const { gecerliGun } = require('./zaman');
 const { normallestir } = require('./etkilesim');
+const { kurus, sayiOku, sutunSayiStili } = require('./veriTurleri');
 
 const { EN_YUKSEK_FIYAT, EN_BUYUK_ADET, METIN: METIN_SINIRLARI } = URUN_SINIRLARI;
+
+// Ayirac ilk 15 dolu satirdan secilir: ayni sutun sayisini en cok satirda veren karakter. Yalniz ilk satira
+// bakilsaydi rapor basligi ("ECZANE STOK LISTESI") yanlis secim yaptirirdi; en cok gecen karakter de
+// yanlis olurdu ("1,5;2,5;3,5" satirinda virgul daha coktur). Esitlikte ilk satirin ayiraci kazanir.
+function ayiracBul(s) {
+  const satirlar = s.slice(0, 65536).split(/\r?\n/).filter((x) => x.trim()).slice(0, 15)
+    .map((x) => x.replace(/"(?:[^"]|"")*"/g, ''));
+  let enIyi = ';';
+  let puan = [0, 0, 0];
+  for (const a of [';', '\t', ',', '|']) {
+    const sayim = new Map();
+    for (const x of satirlar) {
+      const n = x.split(a).length;
+      if (n > 1) sayim.set(n, (sayim.get(n) || 0) + 1);
+    }
+    // Ilk satirda olmayan ayirac icin sutun adlarini tasiyan bir satir da aranir; yoksa bosluklarla hizali
+    // metindeki "12,50" fiyatlari dosyayi virgulden boler
+    const baslikVar = satirlar.some((x) => x.split(a).filter((h) => /\p{L}/u.test(h)).length > 1);
+    if (satirlar[0].split(a).length < 2 && !baslikVar) continue;
+    for (const [n, adet] of sayim) {
+      const p = [adet, satirlar[0].split(a).length, n];
+      const fark = p.map((x, i) => x - puan[i]).find((x) => x);
+      if (fark > 0) (puan = p), (enIyi = a);
+    }
+  }
+  return enIyi;
+}
 
 // Basit ama dogru CSV ayristirici: tirnakli alanlar, "" kacisi, BOM, \r\n
 function csvAyristir(metin) {
   const s = String(metin || '').replace(/^\uFEFF/, '');
-  const ilkSatir = s.split(/\r?\n/, 1)[0] || '';
-  const ayirac = [';', '\t', ',', '|'].reduce((en, a) => (ilkSatir.split(a).length > ilkSatir.split(en).length ? a : en), ';');
+  const ayirac = ayiracBul(s);
 
   const satirlar = [];
   let alan = '';
@@ -71,7 +98,6 @@ const BASLIKLAR = {
 };
 
 const BILIMSEL_RE = /^([+-])?(\d+)(?:[.,](\d+))?\s*[eE]([+-]?\d+)$/;
-const PARA_BIRIMI_RE = /^(?:TL|TRY|₺)+|(?:TL|TRY|₺)+$/gi;
 const SAAT_SON = '(?:[T ]\\d{1,2}:\\d{2}(?::\\d{2}(?:\\.\\d+)?)?(?:Z|[+-]\\d{2}:?\\d{2})?)?';
 const YIL_AY_GUN_RE = new RegExp(`^(\\d{4})[-./](\\d{1,2})[-./](\\d{1,2})${SAAT_SON}$`);
 const GUN_AY_YIL_RE = new RegExp(`^(\\d{1,2})[-./](\\d{1,2})[-./](\\d{4})${SAAT_SON}$`);
@@ -110,121 +136,6 @@ function barkodOku(v) {
   const rakamlar = (tamli ? tamli[1] : ham).replace(/\D/g, '');
   if (!rakamlar || rakamlar.length < 8 || rakamlar.length > 14) return { barkod: null, bozuk: false };
   return { barkod: rakamlar, bozuk: false };
-}
-
-function sayiMetniHazirla(v) {
-  let s = String(v).trim().replace(/\s+/g, '');
-  if (!s) return null;
-  s = s.replace(PARA_BIRIMI_RE, '');
-  if (!s) return null;
-  let eksi = false;
-  if (s.startsWith('-')) {
-    eksi = true;
-    s = s.slice(1);
-  } else if (s.startsWith('+')) {
-    s = s.slice(1);
-  }
-  s = s.replace(PARA_BIRIMI_RE, '');
-  if (!s) return null;
-  return { eksi, govde: s };
-}
-
-// Ayni sutundaki acik bicimli degerlerden sayi bicimini ('tr' | 'en' | null) belirler.
-function sutunSayiStili(satirlar, sutunIdx) {
-  let tr = false;
-  let en = false;
-  for (const satir of satirlar) {
-    const v = Array.isArray(satir) ? satir[sutunIdx] : satir;
-    if (v === null || v === undefined || typeof v === 'number') continue;
-    const hazir = sayiMetniHazirla(v);
-    if (!hazir) continue;
-    const { govde } = hazir;
-    if (!/^\d[\d.,]*\d$/.test(govde) || /[.,]{2}/.test(govde)) continue;
-    const noktaSayisi = (govde.match(/\./g) || []).length;
-    const virgulSayisi = (govde.match(/,/g) || []).length;
-    if (noktaSayisi > 0 && virgulSayisi > 0) {
-      if (/^\d{1,3}(\.\d{3})+,\d+$/.test(govde)) tr = true;
-      else if (/^\d{1,3}(,\d{3})+\.\d+$/.test(govde)) en = true;
-    } else if (virgulSayisi > 0) {
-      if (virgulSayisi > 1 && /^\d{1,3}(,\d{3})+$/.test(govde)) en = true;
-      else if (virgulSayisi === 1 && !/^[1-9]\d{0,2},\d{3}$/.test(govde)) tr = true;
-    } else if (noktaSayisi > 0) {
-      if (noktaSayisi > 1 && /^\d{1,3}(\.\d{3})+$/.test(govde)) tr = true;
-      else if (noktaSayisi === 1 && !/^[1-9]\d{0,2}\.\d{3}$/.test(govde)) en = true;
-    }
-    if (tr && en) return null;
-  }
-  return tr ? 'tr' : en ? 'en' : null;
-}
-
-// Tek sayi okuma islevi (veriTasima ve csvIceAktar ortak kullanir).
-// Kurallar:
-// - Hem nokta hem virgul varsa sonda olan ondaliktir ("1.234,50" -> 1234.5, "1,234.50" -> 1234.5).
-// - Coklu nokta ("1.234.567") veya coklu virgul ("1,234,567") binliktir.
-// - Tek nokta ve ardindan tam 3 hane ("1.234"): tamSayi alanında binliktir; ondalik alanda
-//   sutunStili 'tr' ise binlik, 'en' ise ondalik, belirsizse deger=null ve belirsiz=true doner.
-function sayiOku(v, secenek = {}) {
-  if (v === null || v === undefined) return { deger: null, belirsiz: false, gecersiz: false };
-  if (typeof v === 'number') {
-    return Number.isFinite(v)
-      ? { deger: v, belirsiz: false, gecersiz: false }
-      : { deger: null, belirsiz: false, gecersiz: true };
-  }
-  const hazir = sayiMetniHazirla(v);
-  if (!hazir) return { deger: null, belirsiz: false, gecersiz: false };
-  const { eksi, govde } = hazir;
-  if (!/^\d[\d.,]*\d$|^\d$/.test(govde) || /[.,]{2}/.test(govde)) {
-    return { deger: null, belirsiz: false, gecersiz: true };
-  }
-
-  const { tamSayi = false, sutunStili = null } = secenek;
-  const noktaSayisi = (govde.match(/\./g) || []).length;
-  const virgulSayisi = (govde.match(/,/g) || []).length;
-  let normal;
-
-  if (noktaSayisi === 0 && virgulSayisi === 0) {
-    normal = govde;
-  } else if (noktaSayisi > 0 && virgulSayisi > 0) {
-    const sonNokta = govde.lastIndexOf('.');
-    const sonVirgul = govde.lastIndexOf(',');
-    if (sonVirgul > sonNokta) {
-      if (virgulSayisi > 1) return { deger: null, belirsiz: false, gecersiz: true };
-      const [tam, ondalik] = govde.split(',');
-      if (!/^\d{1,3}(\.\d{3})+$/.test(tam)) return { deger: null, belirsiz: false, gecersiz: true };
-      normal = tam.replace(/\./g, '') + '.' + ondalik;
-    } else {
-      if (noktaSayisi > 1) return { deger: null, belirsiz: false, gecersiz: true };
-      const [tam, ondalik] = govde.split('.');
-      if (!/^\d{1,3}(,\d{3})+$/.test(tam)) return { deger: null, belirsiz: false, gecersiz: true };
-      normal = tam.replace(/,/g, '') + '.' + ondalik;
-    }
-  } else if (noktaSayisi > 0) {
-    if (noktaSayisi > 1) {
-      if (!/^\d{1,3}(\.\d{3})+$/.test(govde)) return { deger: null, belirsiz: false, gecersiz: true };
-      normal = govde.replace(/\./g, '');
-    } else if (/^[1-9]\d{0,2}\.\d{3}$/.test(govde)) {
-      if (tamSayi || sutunStili === 'tr') normal = govde.replace('.', '');
-      else if (sutunStili === 'en') normal = govde;
-      else return { deger: null, belirsiz: true, gecersiz: false };
-    } else {
-      normal = govde;
-    }
-  } else {
-    if (virgulSayisi > 1) {
-      if (!/^\d{1,3}(,\d{3})+$/.test(govde)) return { deger: null, belirsiz: false, gecersiz: true };
-      normal = govde.replace(/,/g, '');
-    } else if (/^[1-9]\d{0,2},\d{3}$/.test(govde)) {
-      if (tamSayi || sutunStili === 'en') normal = govde.replace(',', '');
-      else if (sutunStili === 'tr') normal = govde.replace(',', '.');
-      else return { deger: null, belirsiz: true, gecersiz: false };
-    } else {
-      normal = govde.replace(',', '.');
-    }
-  }
-
-  const n = Number(eksi ? '-' + normal : normal);
-  if (!Number.isFinite(n)) return { deger: null, belirsiz: false, gecersiz: true };
-  return { deger: n, belirsiz: false, gecersiz: false };
 }
 
 function evetHayir(metin) {
@@ -278,10 +189,24 @@ function tarihCozHam(v) {
   return null;
 }
 
-// Takvimde olmayan gun (31.02.2027, 13/2027) null doner
+// Eski programlar girilmemis tarih yerine bir sabit yazar: 1900-01-01, 1899-12-30, 1753-01-01, 0001-01-01,
+// 2079-06-06, 9999-12-31, 0000-00-00 ya da yalniz ayrac. Bunlar okunamayan tarih degil, bos hucredir.
+// enEskiYil: alanin alabilecegi en eski yil (SKT icin 1990); oncesi de bos sayilir.
+function tarihBosMu(v, enEskiYil = 1901) {
+  if (v === null || v === undefined) return true;
+  if (typeof v === 'number') return v === 0 || v === 1 || v === 2;
+  const s = String(v).trim();
+  if (!/[1-9]/.test(s)) return /^[\s0./:TZ-]*$/.test(s);
+  const gun = tarihCozHam(s);
+  if (!gun) return false;
+  const yil = Number(gun.slice(0, 4));
+  return yil < enEskiYil || yil >= 9000 || gun === '2079-06-06';
+}
+
+// Takvimde olmayan gun (31.02.2027, 13/2027) ve "bos" sabiti null doner
 function tarih(v) {
   const gun = tarihCozHam(v);
-  return gun && gecerliGun(gun) ? gun : null;
+  return gun && gecerliGun(gun) && !tarihBosMu(v) ? gun : null;
 }
 
 // Her satiri { alanlar, hatalar } olarak cozer; yalnizca dolu hucreler alana yazilir
@@ -299,7 +224,7 @@ function satirlariCoz(metin) {
   const veriSatirlari = tablo.slice(1);
   const sutunStilleri = {};
   sutunlar.forEach((alan, i) => {
-    if (alan === 'alis_fiyati' || alan === 'satis_fiyati') {
+    if (['alis_fiyati', 'satis_fiyati', 'kritik_stok', 'kutu_gun'].includes(alan)) {
       sutunStilleri[alan] = sutunSayiStili(veriSatirlari, i);
     }
   });
@@ -315,9 +240,9 @@ function satirlariCoz(metin) {
         const r = sayiOku(ham, { sutunStili: sutunStilleri[alan] || null });
         if (r.belirsiz) hatalar.push(`${alan} belirsiz (binlik mi ondalık mı anlaşılamadı): "${ham}"`);
         else if (r.gecersiz || r.deger === null || r.deger < 0 || r.deger > EN_YUKSEK_FIYAT) hatalar.push(`${alan} geçersiz: "${ham}"`);
-        else alanlar[alan] = Math.round(r.deger * 100) / 100;
+        else alanlar[alan] = kurus(r.deger) / 100;
       } else if (['kritik_stok', 'kutu_gun'].includes(alan)) {
-        const r = sayiOku(ham, { tamSayi: true });
+        const r = sayiOku(ham, { tamSayi: true, sutunStili: sutunStilleri[alan] || null });
         const n = r.deger;
         if (r.gecersiz || !Number.isInteger(n) || n < 0 || n > EN_BUYUK_ADET || (alan === 'kutu_gun' && (n < 1 || n > 365))) {
           hatalar.push(`${alan} geçersiz: "${ham}"`);
@@ -338,6 +263,7 @@ function satirlariCoz(metin) {
         else alanlar.urun_tipi = v;
       } else if (alan === 'skt') {
         const v = tarih(ham);
+        if (tarihBosMu(ham, 1990)) return;
         if (!v) hatalar.push(`SKT geçersiz: "${ham}"`);
         else alanlar.skt = v;
       } else if (METIN_SINIRLARI[alan] && ham.length > METIN_SINIRLARI[alan]) {
@@ -428,4 +354,4 @@ function urunEsleyiciOlustur(db) {
   return { barkodlaMevcutBul, adlaMevcutBul, mevcutUrunBul, adHaritasinaEkle, barkodGuncelle };
 }
 
-module.exports = { csvAyristir, satirlariCoz, SABLON, barkodOku, barkodAdaylari, urunEsleyiciOlustur, sayiOku, sutunSayiStili, tarih };
+module.exports = { csvAyristir, satirlariCoz, SABLON, barkodOku, barkodAdaylari, urunEsleyiciOlustur, sayiOku, sutunSayiStili, tarih, tarihBosMu };

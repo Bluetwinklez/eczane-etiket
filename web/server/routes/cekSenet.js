@@ -5,6 +5,7 @@ const { gecerliGun, yerelGun } = require('../zaman');
 
 const router = express.Router();
 const DURUMLAR = ['portfoyde', 'tahsil_edildi', 'odendi', 'ciro_edildi', 'karsiliksiz', 'iade'];
+const DURUM_ADI = { tahsil_edildi: 'Tahsil edildi', odendi: 'Ödendi', ciro_edildi: 'Ciro edildi', karsiliksiz: 'Karşılıksız', iade: 'İade' };
 const yuvarla = (n) => Math.round(n * 100) / 100;
 const duzNesneMi = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const pozitifTamSayi = (v) => {
@@ -72,6 +73,7 @@ router.get('/', (req, res) => {
 });
 
 const { kilitliyseReddet } = require('../donemKilidi');
+const { kopuklariCoz } = require('../bankaMutabakat');
 
 router.post('/', (req, res) => {
   if (!duzNesneMi(req.body)) return res.status(400).json({ error: 'Geçersiz istek gövdesi' });
@@ -143,18 +145,45 @@ router.put('/:id/durum', (req, res) => {
   if (belge.durum !== 'portfoyde' && durum !== 'portfoyde') {
     return res.status(409).json({ error: 'Yeni işlem için belgeyi önce portföye alın' });
   }
-  const sonuc = db.prepare(
-    `UPDATE cek_senetler SET durum = ?, durum_tarihi = ?, aciklama = COALESCE(?, aciklama) WHERE id = ? AND durum = ?`
-  ).run(durum, durum === 'portfoyde' ? null : yerelGun(), aciklama.deger, belge.id, belge.durum);
+  // Kilitli dönemde yapılmış işlem geri alınamaz
+  if (kilitliyseReddet(res, belge.durum_tarihi)) return;
+  // Portföye geri alınırken tahsil/ödeme tarihi silinmeden önce açıklamaya yazılır
+  let yeniAciklama = aciklama.deger;
+  if (durum === 'portfoyde' && belge.durum_tarihi) {
+    const iz = `Geri alındı: ${DURUM_ADI[belge.durum]} (${belge.durum_tarihi.split('-').reverse().join('.')})`;
+    const eski = aciklama.deger ?? belge.aciklama;
+    yeniAciklama = eski ? `${eski.slice(0, 499 - iz.length)}\n${iz}` : iz;
+  }
+  let sonuc;
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    sonuc = db.prepare(
+      `UPDATE cek_senetler SET durum = ?, durum_tarihi = ?, aciklama = COALESCE(?, aciklama) WHERE id = ? AND durum = ?`
+    ).run(durum, durum === 'portfoyde' ? null : yerelGun(), yeniAciklama, belge.id, belge.durum);
+    if (sonuc.changes) kopuklariCoz(belge.sube_id, durum === 'portfoyde' ? ['cek_senet', belge.id] : []);
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
   if (!sonuc.changes) return res.status(409).json({ error: 'Belgenin durumu değişti; listeyi yenileyin' });
   res.json(db.prepare('SELECT * FROM cek_senetler WHERE id = ?').get(belge.id));
 });
 
 router.delete('/:id', (req, res) => {
   if (req.user.rol !== 'admin') return res.status(403).json({ error: 'Silmek için yönetici yetkisi gerekir' });
-  const belge = db.prepare('SELECT duzenleme_tarihi, olusturma FROM cek_senetler WHERE id = ? AND sube_id = ?').get(req.params.id, req.user.sube_id);
-  if (belge && kilitliyseReddet(res, belge.duzenleme_tarihi || belge.olusturma)) return;
-  const r = db.prepare('DELETE FROM cek_senetler WHERE id = ? AND sube_id = ?').run(req.params.id, req.user.sube_id);
+  const belge = db.prepare('SELECT duzenleme_tarihi, olusturma, durum_tarihi FROM cek_senetler WHERE id = ? AND sube_id = ?').get(req.params.id, req.user.sube_id);
+  if (belge && kilitliyseReddet(res, belge.duzenleme_tarihi || belge.olusturma, belge.durum_tarihi)) return;
+  let r;
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    r = db.prepare('DELETE FROM cek_senetler WHERE id = ? AND sube_id = ?').run(req.params.id, req.user.sube_id);
+    kopuklariCoz(req.user.sube_id);
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
   if (!r.changes) return res.status(404).json({ error: 'Belge bulunamadı' });
   res.json({ ok: true });
 });

@@ -197,6 +197,35 @@ test('barkod Enter tam eşleşmeyi ekler, stok sınırında sepet mutasyonu öl�
   await expect(arama).toBeFocused();
 });
 
+test('okuyucuyla art arda okutulan barkodların hepsi sepete girer; hızlı okutma, bulunamayan ve stoğu biten kod kaybolmaz', async ({ page, eczam }) => {
+  const vt = eczam.veritabani;
+  const [a, b, c] = ['9900100000005', '9900100000012', '9900100000029'];
+  for (const [ad, barkod, stok] of [['Okutma A', a, 5], ['Okutma B', b, 1]]) {
+    const id = vt.prepare('INSERT INTO ilaclar (ad, barkod, satis_fiyati) VALUES (?, ?, 10)').run(ad, barkod).lastInsertRowid;
+    vt.prepare('INSERT INTO ilac_stok (ilac_id, sube_id, stok) VALUES (?, 1, ?)').run(id, stok);
+  }
+  await girisYap(page.request, eczam);
+  await page.goto(eczam.base + '/#satis');
+  await page.locator('#pos-arama').click();
+  // Yanıtlar gecikir: okuyucu sonraki kodu beklemeden yazar (gerçek okuyucu gibi tuş tuş, kutu doldurulmaz)
+  await page.route('**/api/ilaclar?*', async (route) => {
+    await new Promise((r) => { setTimeout(r, 250); });
+    await route.continue();
+  });
+  for (const kod of [a, b, a, c, b, a]) {
+    await page.keyboard.type(kod, { delay: 3 });
+    await page.keyboard.press('Enter');
+  }
+  const adet = (ad) => page.getByRole('spinbutton', { name: `Adet · ${ad}`, exact: true });
+  await expect(adet('Okutma A')).toHaveValue('3', { timeout: 10000 });
+  await expect(adet('Okutma B')).toHaveValue('1');
+  await expect(page.locator('#sepet-liste .cart-item')).toHaveCount(2);
+  await expect(page.locator('#toast-wrap')).toContainText(`Barkod bulunamadı, sepete eklenmedi: ${c}`);
+  await expect(page.locator('#toast-wrap')).toContainText('Okutma B: stokta 1 adet var');
+  await expect(page.locator('#pos-arama')).toBeFocused();
+  await expect(page.locator('#pos-tamamla')).toBeEnabled();
+});
+
 test('tam barkod yoksa sayısal metin bulunur ve Enter benzer ürünü sepete eklemez', async ({ page, eczam }) => {
   const aranan = '12345678';
   const ad = `Deneme Urun ${aranan}`;

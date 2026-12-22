@@ -38,11 +38,14 @@ function sgkGruplari(subeId, bas, bit, ayrinti = null) {
   const satislar = db
     .prepare(
       `SELECT sa.id, sa.recete_no, sa.musteri_id, sa.toplam_tutar, ${gunIfadesi} AS gun,
-              m.id AS medula_id, m.toplam AS medula_toplam
+              m.id AS medula_id, m.toplam AS medula_toplam,
+              (SELECT COALESCE(SUM(i.toplam_tutar), 0) FROM iadeler i WHERE i.satis_id = sa.id AND i.satis_iptali = 0) AS iade_tutari
          FROM satislar sa
          LEFT JOIN medula_receteler m ON m.satis_id = sa.id AND m.silindi = 0
         WHERE sa.sube_id = ? AND ${iptalsizSatis('sa')} AND sa.recete_no IS NOT NULL AND TRIM(sa.recete_no) <> ''
-          AND ${gunIfadesi} BETWEEN ? AND ?`
+          AND ${gunIfadesi} BETWEEN ? AND ?
+          AND (SELECT COALESCE(SUM(ik.adet), 0) FROM iade_kalemleri ik JOIN iadeler i ON i.id = ik.iade_id WHERE i.satis_id = sa.id)
+            < (SELECT COALESCE(SUM(sk.adet), 1) FROM satis_kalemleri sk WHERE sk.satis_id = sa.id)`
     )
     .all(subeId, bas, bit);
   const sonuc = { A: { adet: 0, tutar: 0 }, B: { adet: 0, tutar: 0 }, C: null, toplam: { adet: 0, tutar: 0 }, medula: 0 };
@@ -68,7 +71,7 @@ function sgkGruplari(subeId, bas, bit, ayrinti = null) {
   const kalemSorgu = db.prepare('SELECT ilac_adi FROM satis_kalemleri WHERE satis_id = ?');
 
   for (const s of satislar) {
-    const tutar = s.medula_id != null && Number.isFinite(s.medula_toplam) ? s.medula_toplam : Number(s.toplam_tutar) || 0;
+    const tutar = s.medula_id != null && Number.isFinite(s.medula_toplam) ? s.medula_toplam : Math.max(0, (Number(s.toplam_tutar) || 0) - s.iade_tutari);
     const grup = raporluMu(s, kalemSorgu.all(s.id), kontrolRaporlu, raporlar) ? 'A' : 'B';
     ayrinti?.set(s.id, grup);
     sonuc[grup].adet += 1;

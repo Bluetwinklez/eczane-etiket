@@ -55,6 +55,7 @@ function listele({ yollar }) {
 }
 function listeleIc(yollar) {
   const { yedekle } = require('./sqlYedekOkuyucu');
+  const { TUR_ADI } = require('./sqlYedekDeger');
   return yedekle(yollar, {}, (y) => {
     const uyarilar = [];
     let sunucuIle = false;
@@ -62,7 +63,9 @@ function listeleIc(yollar) {
     const tablolar = y.tablolar().map((t) => {
       const s = { sema: t.sema, tablo: t.ad, satir: t.satir, basliklar: t.sutunlar, satirlar: [], onizleme_hatasi: false };
       try {
-        s.satirlar = [...y.satirlar(y.tanim(t.sema, t.ad), { sinir: ONIZLEME_SATIR, enCokMetin: 400 })];
+        const tanim = y.tanim(t.sema, t.ad);
+        s.turler = tanim.sutunlar.map((c) => TUR_ADI.get(c.tur) || '');
+        s.satirlar = [...y.satirlar(tanim, { sinir: ONIZLEME_SATIR, enCokMetin: 400 })];
       } catch (err) {
         s.onizleme_hatasi = true;
         if (err.sunucuIle) sunucuIle = true;
@@ -77,6 +80,7 @@ function listeleIc(yollar) {
 
 function tabloOku({ yollar, kayit, sema, tablo, enCokSatir, enCokBayt }) {
   const { yedekle } = require('./sqlYedekOkuyucu');
+  const { TUR_ADI } = require('./sqlYedekDeger');
   return yedekle(yollar, { kayitli: kayit }, (y) => {
     const t = y.tanim(sema, tablo);
     const satirlar = [];
@@ -90,7 +94,7 @@ function tabloOku({ yollar, kayit, sema, tablo, enCokSatir, enCokBayt }) {
     }
     const bildirilen = t.kumeler.reduce((n, k) => n + Math.max(0, k.satir || 0), 0);
     return {
-      basliklar: t.sutunlar.map((s) => s.ad), satirlar,
+      basliklar: t.sutunlar.map((s) => s.ad), turler: t.sutunlar.map((s) => TUR_ADI.get(s.tur) || ''), satirlar,
       satir: fazla ? Math.max(bildirilen, satirlar.length + 1) : satirlar.length,
       uyarilar: y.okumaUyarilari(t, fazla ? null : satirlar.length)
     };

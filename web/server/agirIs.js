@@ -498,7 +498,9 @@ const HAFIF_ISLER = new Map([
   ['utsCsv', utsCsvUret],
   ['medulaSayfa', (_baglanti, veri) => require('./sgkAktarim').girdidenOku(veri)],
   ['sqlYedekListe', (_baglanti, veri) => require('./sqlYedekIsleri').listele(veri)],
-  ['sqlYedekTablo', (_baglanti, veri) => require('./sqlYedekIsleri').tabloOku(veri)]
+  ['sqlYedekTablo', (_baglanti, veri) => require('./sqlYedekIsleri').tabloOku(veri)],
+  ['veriAnahtarOner', (_baglanti, veri) => require('./veriBirlestir').anahtarOner(veri)],
+  ['veriBirlestir', (_baglanti, veri) => require('./veriBirlestir').birlestir(veri)]
 ]);
 
 // İşçi sonucu ana iş parçacığına gönderir. Tampon kopyalanmadan aktarılır; bayt sınırını aşan sonuç gönderilmez.
@@ -579,6 +581,8 @@ if (!isMainThread && workerData?.hafif) {
     ['medulaSayfa', () => HAFIF_ISLER.get('medulaSayfa')],
     ['sqlYedekListe', () => HAFIF_ISLER.get('sqlYedekListe')],
     ['sqlYedekTablo', () => HAFIF_ISLER.get('sqlYedekTablo')],
+    ['veriAnahtarOner', () => HAFIF_ISLER.get('veriAnahtarOner')],
+    ['veriBirlestir', () => HAFIF_ISLER.get('veriBirlestir')],
     ['ilacCsv', () => require('./routes/ilaclar').agirIsler.csv],
     ['ilacTamListe', () => require('./routes/ilaclar').agirIsler.tamListe],
     ['yedekExport', () => require('./yedek').yedekDisaAktar],

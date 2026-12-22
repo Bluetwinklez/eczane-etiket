@@ -90,7 +90,7 @@ function satislariHazirla(sube, bas, bit) {
      FROM satislar s LEFT JOIN e_arsiv_faturalari e ON e.satis_id = s.id WHERE ${where} ORDER BY s.id`
   ).all(...param);
   const kalemler = db.prepare(
-    `SELECT k.satis_id, k.ilac_adi, k.adet, k.birim_fiyat, i.urun_tipi
+    `SELECT k.satis_id, k.ilac_adi, k.adet, k.birim_fiyat, k.ara_toplam, i.urun_tipi
      FROM satis_kalemleri k JOIN satislar s ON s.id=k.satis_id JOIN ilaclar i ON i.id=k.ilac_id WHERE ${where} ORDER BY k.id`
   ).all(...param);
   const odemeler = db.prepare(

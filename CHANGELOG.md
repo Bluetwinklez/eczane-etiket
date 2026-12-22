@@ -5,6 +5,13 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.126]
+
+### Satış
+
+- Kasada barkod okutunca sonraki barkodlar öncekine eklenmiyor; art arda ve hızlı okutulan bütün kutular sepete giriyor.
+- Bulunamayan barkod ve stoğu biten ürün artık sessizce atlanmıyor, ekranda söyleniyor.
+
 ## [1.14.125]
 
 ### Veri taşıma
