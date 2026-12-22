@@ -249,6 +249,77 @@ test('ilk karekod yanıtı gecikse de iki okutma sırayla sepete işlenir', asyn
   await expect(arama).toBeFocused();
 });
 
+async function karekodluSepet(page, eczam, seriSayisi) {
+  await girisYap(page.request, eczam);
+  await page.goto(eczam.base + '/#satis');
+  await page.route('**/api/ilaclar/karekod?*', async (route) => {
+    const kod = new URL(route.request().url()).searchParams.get('kod');
+    await route.fulfill({ json: {
+      ilac: { id: 1, ad: 'Karekodlu Urun', stok: 50, satis_fiyati: 10, barkod: '8699900000001' },
+      karekod: { seri_no: kod.replace(/^.*\(21\)/, '') }
+    } });
+  });
+  const arama = page.locator('#pos-arama');
+  for (let i = 1; i <= seriSayisi; i++) {
+    await arama.fill(`(01)08699900000001(21)SERI${i}`);
+    await arama.press('Enter');
+    await expect(page.locator('#sepet-liste .sepet-adet')).toHaveValue(String(i));
+  }
+}
+
+test('adet azaltılınca son okutulan seri çıkar, rozet ve uyarı doğru, satış tek karekod yollar', async ({ page, eczam }) => {
+  await karekodluSepet(page, eczam, 2);
+  await expect(page.locator('#sepet-liste .satis-rozet--basari')).toContainText('×2');
+  let gonderilen = null;
+  await page.route('**/api/satislar', async (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    gonderilen = route.request().postDataJSON();
+    await route.fulfill({ status: 400, json: { error: 'deneme' } });
+  });
+  await page.locator('[data-action="azalt"]').click();
+  await expect(page.locator('#sepet-liste .sepet-adet')).toHaveValue('1');
+  await expect(page.locator('#toast-wrap')).toContainText('seri SERI2');
+  await expect(page.locator('#sepet-liste .satis-rozet--basari')).toHaveText(/İTS Okutuldu/);
+  await expect(page.locator('#sepet-liste .satis-rozet--basari')).not.toContainText('×');
+  await expect(page.locator('#pos-karekod-rozet')).toContainText('1');
+  await page.locator('#pos-tamamla').click();
+  await expect.poll(() => gonderilen).not.toBeNull();
+  expect(gonderilen.karekodlar).toEqual(['(01)08699900000001(21)SERI1']);
+});
+
+test('adet kutusuna yazarken ara değerler okutulan serileri silmez', async ({ page, eczam }) => {
+  await karekodluSepet(page, eczam, 12);
+  const adet = page.locator('#sepet-liste .sepet-adet');
+  await adet.click();
+  await page.keyboard.press('Control+a');
+  await page.keyboard.type('13');
+  await expect(page.locator('#sepet-liste .sepet-adet')).toHaveValue('13');
+  await expect(page.locator('#pos-karekod-rozet')).toContainText('12');
+  await expect(page.locator('#toast-wrap')).not.toContainText('çıkarıldı');
+  await page.locator('#pos-arama').focus();
+  await expect(page.locator('#pos-karekod-rozet')).toContainText('12');
+});
+
+test('boşaltılan adet kutusu 1e dönmez; alandan çıkınca fazla seriler çıkar, boş kalırsa eski adet gelir', async ({ page, eczam }) => {
+  await karekodluSepet(page, eczam, 12);
+  const adet = page.locator('#sepet-liste .sepet-adet');
+  await adet.click();
+  await page.keyboard.press('Control+a');
+  await page.keyboard.press('Delete');
+  await page.waitForTimeout(1800);
+  await expect(page.locator('#pos-karekod-rozet')).toContainText('12');
+  await page.keyboard.type('5');
+  await expect(adet).toHaveValue('5');
+  await expect(page.locator('#pos-karekod-rozet')).toContainText('12');
+  await page.locator('#pos-arama').focus();
+  await expect(page.locator('#pos-karekod-rozet')).toContainText('5');
+  await adet.click();
+  await page.keyboard.press('Control+a');
+  await page.keyboard.press('Delete');
+  await page.locator('#pos-arama').focus();
+  await expect(adet).toHaveValue('5');
+});
+
 test('kasa sayfasından çıkınca geciken parti yanıtı başka sayfada onay açmaz', async ({ page, eczam }) => {
   await girisYap(page.request, eczam);
   await page.goto(eczam.base + '/#satis');

@@ -646,7 +646,7 @@ function pencereKaydiOlustur() {
     oku('fatura.ozet', 'Alış faturası özeti', 'Son 1–90 günde alış faturası sayısı ve para birimine göre toplamlar', YONETIM,
       (user, { gun }) => db.prepare(`
         SELECT para_birimi, COUNT(*) AS adet, COUNT(toplam) AS tutari_bilinen, ROUND(SUM(toplam), 2) AS toplam
-        FROM faturalar WHERE sube_id = ? AND belge_tipi = 'alis'
+        FROM faturalar WHERE sube_id = ? AND belge_tipi = 'alis' AND iptal_tarihi IS NULL
           AND COALESCE(tarih, date(olusturma)) BETWEEN ? AND ?
         GROUP BY para_birimi
       `).all(user.sube_id, yerelGun(1 - gun), yerelGun()), donem),

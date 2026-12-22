@@ -908,12 +908,15 @@
     const resimli = liste.filter((x) => x.sayfa_sayisi > 0);
     const arama = container.querySelector('#fa-q');
     const ilkCizim = !arama;
+    // Farklı para birimleri toplanmaz; her birinin toplamı yan yana yazılır
+    const toplamlar = o.toplamlar?.length ? o.toplamlar : [{ ...o, para_birimi: 'TRY' }];
+    const tutarlar = (alan, sayi) => toplamlar.filter((t) => !sayi || t[sayi]).map((t) => belgeParasi(t[alan], t.para_birimi)).join(' · ');
     const listeHtml = `
           <header class="fa-calisma-baslik">
             <h2 id="fa-liste-baslik">Gelen faturalar <small class="form-ipucu">(${faturaSayisi(o.adet)})</small></h2>
             <div class="fa-liste-toplam form-ipucu">
-              <strong>${o.iade_adet ? 'Net toplam (iade düşüldü)' : 'Toplam'} ${UI.tl(o.toplam)}</strong>
-              <small class="fa-hucre-alt">KDV ${UI.tl(o.kdv)}${o.iade_adet ? ` · İade faturası (${o.iade_adet}) ${UI.tl(o.iade_toplam)}` : ''}${o.fiyat_farki_adet ? ` · Fiyat farkı (${o.fiyat_farki_adet}) ${UI.tl(o.fiyat_farki_toplam)}` : ''}</small>
+              <strong>${o.iade_adet ? 'Net toplam (iade düşüldü)' : 'Toplam'} ${tutarlar('toplam')}</strong>
+              <small class="fa-hucre-alt">KDV ${tutarlar('kdv')}${o.iade_adet ? ` · İade faturası (${o.iade_adet}) ${tutarlar('iade_toplam', 'iade_adet')}` : ''}${o.fiyat_farki_adet ? ` · Fiyat farkı (${o.fiyat_farki_adet}) ${tutarlar('fiyat_farki_toplam', 'fiyat_farki_adet')}` : ''}</small>
             </div>
           </header>
           ${
@@ -1032,7 +1035,7 @@
         const buYil = new Date().getFullYear();
         view.aylikYil = view.aylikYil || buYil;
         const d = await Api.get(`/api/faturalar/aylik?yil=${view.aylikYil}`);
-        const tl = (n) => (n ? UI.tl(n) : '<span class="form-ipucu">—</span>');
+        const tl = (n, kod) => (n ? belgeParasi(n, kod) : '<span class="form-ipucu">—</span>');
         yer.innerHTML = `
           <div class="toolbar" style="margin:0 0 8px"><label for="fa-aylik-yil" style="margin:0">Yıl</label>
             <select id="fa-aylik-yil" style="width:auto">${Array.from({ length: 6 }, (_, i) => buYil - i).map((y) => `<option ${y === d.yil ? 'selected' : ''}>${y}</option>`).join('')}</select>
@@ -1040,8 +1043,8 @@
           ${
             d.tedarikciler.length
               ? `<div class="tablo-kaydir"><table><thead><tr><th>Tedarikçi</th>${AYLAR.map((a) => `<th class="num">${a}</th>`).join('')}<th class="num">Toplam</th></tr></thead><tbody>
-                ${d.tedarikciler.map((t) => `<tr><td>${UI.esc(t.ad)}${t.vkn ? `<br><small class="form-ipucu">VKN ${UI.esc(t.vkn)} · ${t.adet} fatura</small>` : `<br><small class="form-ipucu">${t.adet} fatura</small>`}</td>${t.aylar.map((x) => `<td class="num">${tl(x)}</td>`).join('')}<td class="num"><b>${UI.tl(t.toplam)}</b></td></tr>`).join('')}
-                </tbody><tfoot><tr><td><b>Toplam</b></td>${d.ay_toplam.map((x) => `<td class="num"><b>${tl(x)}</b></td>`).join('')}<td class="num"><b>${UI.tl(d.genel)}</b></td></tr></tfoot></table></div>
+                ${d.tedarikciler.map((t) => `<tr><td>${UI.esc(t.ad)}${t.vkn ? `<br><small class="form-ipucu">VKN ${UI.esc(t.vkn)} · ${t.adet} fatura</small>` : `<br><small class="form-ipucu">${t.adet} fatura</small>`}</td>${t.aylar.map((x) => `<td class="num">${tl(x, t.para_birimi)}</td>`).join('')}<td class="num"><b>${belgeParasi(t.toplam, t.para_birimi)}</b></td></tr>`).join('')}
+                </tbody><tfoot>${d.toplamlar.map((g) => `<tr><td><b>Toplam${g.para_birimi === 'TRY' ? '' : ` (${UI.esc(g.para_birimi)})`}</b></td>${g.aylar.map((x) => `<td class="num"><b>${tl(x, g.para_birimi)}</b></td>`).join('')}<td class="num"><b>${belgeParasi(g.toplam, g.para_birimi)}</b></td></tr>`).join('')}</tfoot></table></div>
                 ${d.kalan ? `<p class="form-ipucu">+${d.kalan} tedarikçi daha (en yüksek toplamlı ${d.tedarikciler.length} tedarikçi gösteriliyor).</p>` : ''}`
               : `<p class="form-ipucu">${d.yil} yılında fatura yok.</p>`
           }`;
@@ -2743,6 +2746,7 @@
           const r = await Api.post(`/api/faturalar/${f.id}/stok-girisini-geri-al`, { gerekce, revizyon: f.revizyon });
           UI.closeModal(m);
           UI.toast(`Stok girişi geri alındı: ${Number(r.geri_alinan_adet || 0).toLocaleString('tr-TR')} kutu stoktan düşüldü. Faturayı düzenleyip yeniden stoğa alabilirsiniz.`, 'success');
+          for (const u of r.uyarilar || []) UI.toast(u, 'info');
           if (ayrintiOturumu === oturum) await ayrintiCiz(container, view);
         } catch (err) {
           btn.disabled = false;

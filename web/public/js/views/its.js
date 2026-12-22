@@ -36,6 +36,7 @@
         <p id="its-sabah-mesaj" role="status" aria-live="polite"></p>
         <p><a href="#its?sekme=esitleme">Stok eşitlemeye git ve listeyi kaydet</a></p>
         <button type="button" class="secondary" id="its-sabah-yenile">Geçmişi yenile</button>
+        <button type="button" class="secondary" id="its-sabah-yeniden" title="Hatayla biten bugünkü kontrolü yeniden dener">Hatalı kontrolü yeniden dene</button>
         <div id="its-sabah-gecmis-alani" hidden><label for="its-sabah-gecmis">Kontrol geçmişi (son 60 kontrol)</label>
         <select id="its-sabah-gecmis" data-sayfa-gecisi style="width:auto;max-width:100%"></select></div>
         <div id="its-sabah-sonuc" aria-live="polite"></div>
@@ -137,6 +138,17 @@
     });
     bul('#its-sabah-gecmis').addEventListener('change', (e) => { secili = e.target.value; void detay(secili); });
     bul('#its-sabah-yenile').addEventListener('click', () => yenile().catch((err) => { mesaj.textContent = err.message; }));
+    bul('#its-sabah-yeniden').addEventListener('click', async (e) => {
+      const dugme = e.currentTarget;
+      dugme.disabled = true;
+      try {
+        const v = await Api.post('/api/its/sabah/yeniden-dene', {});
+        mesaj.textContent = 'Kontrol yeniden çalıştırıldı.';
+        secili = String(v.kosu_id);
+        await yenile();
+      } catch (err) { mesaj.textContent = err.message; }
+      finally { dugme.disabled = false; }
+    });
     try { await yenile(); } catch (err) { mesaj.textContent = 'Kontrol geçmişi okunamadı: ' + err.message; }
   }
 

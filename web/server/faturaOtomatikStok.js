@@ -6,7 +6,7 @@ const { anlikGoruntu, olayKaydet, bagliMaliHareket } = require('./faturaGecmisi'
 const { belgeAdaylari } = require('./faturaKimligi');
 const { barkodlaBul } = require('./faturaEslesme');
 const { kontrolListesi } = require('./faturaKontrol');
-const { satirMaliyeti } = require('./faturaMaliyet');
+const { faturaSatirMaliyetleri } = require('./faturaMaliyet');
 const { kabulKaydet } = require('./routes/malKabul');
 
 const bekle = (neden) => ({ stok_bekleme_nedeni: neden });
@@ -55,10 +55,11 @@ function otomatikStogaAl(id, subeId, kullaniciId, onayli = false) {
   const satirlar = db.prepare('SELECT * FROM fatura_kalemleri WHERE fatura_id=? ORDER BY sira').all(id);
   const neden = engel(f, satirlar, onayli);
   if (neden) return bekle(neden);
-  const kalemler = satirlar.map((k) => ({
+  const maliyetler = faturaSatirMaliyetleri(f, satirlar);
+  const kalemler = satirlar.map((k, i) => ({
     fatura_kalem_id: k.id, ilac_id: k.ilac_id, adet: k.miktar, mf: k.mf || 0,
     parti_no: k.parti_no, skt: k.skt,
-    alis_fiyati: satirMaliyeti({ ...k, para_birimi: f.para_birimi }).net_birim_dahil
+    alis_fiyati: maliyetler[i].net_birim_dahil
   }));
   if (kalemler.some((k) => !Number.isFinite(k.alis_fiyati))) return bekle('Ürün maliyetlerini kontrol edin.');
   db.exec('SAVEPOINT otomatik_stok');

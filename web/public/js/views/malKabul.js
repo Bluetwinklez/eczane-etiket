@@ -380,6 +380,7 @@
           ${v.uyarilar.length ? `<div style="padding:10px 14px;border-radius:10px;background:var(--warning-soft);color:var(--warning);margin-bottom:10px">${v.uyarilar.map((u) => '• ' + UI.esc(u)).join('<br>')}</div>` : ''}
           <div class="form-grid">
             <div><label for="ef-ted">Tedarikçi</label><select id="ef-ted"><option value="">— seçin —</option>${tedarikciListesi.map((t) => `<option value="${t.id}" ${f.tedarikci.eslesen && f.tedarikci.eslesen.id === t.id ? 'selected' : ''}>${UI.esc(t.firma_adi)}</option>`).join('')}</select>
+              ${f.tedarikci.eslesen && !f.tedarikci.eslesen.vkn_ile ? '<small class="form-ipucu" id="ef-ted-uyari">adla eşleşti, kontrol edin</small>' : ''}
               ${f.tedarikci.eslesen ? '' : `<button type="button" class="secondary" id="ef-ted-ekle" style="margin-top:6px">“${UI.esc(f.tedarikci.ad || '')}” tedarikçi olarak ekle</button>`}</div>
             <div><label for="ef-fiyat">Alış fiyatı</label><select id="ef-fiyat"><option value="dahil">KDV dahil</option><option value="haric">KDV hariç</option></select><p class="form-ipucu">Bu seçim yalnızca birim maliyeti değiştirir. Cari borç faturanın KDV dahil ödenecek tutarıdır.</p></div>
           </div>
@@ -412,6 +413,8 @@
           });
           modal.querySelectorAll('.ef-degisim').forEach((td) => (td.innerHTML = degisim(v.satirlar[Number(td.dataset.i)], kdvDahil)));
         });
+        const tedUyari = modal.querySelector('#ef-ted-uyari');
+        if (tedUyari) modal.querySelector('#ef-ted').addEventListener('change', () => { tedUyari.hidden = true; });
         const tedEkle = modal.querySelector('#ef-ted-ekle');
         if (tedEkle) {
           tedEkle.addEventListener('click', async () => {
@@ -501,9 +504,10 @@
         if (kaydetDugmesi.disabled) return;
         if (satirlar.some((s) => Number(s.adet) > 0 && s.alis_fiyati === '')) return UI.toast('Ücretli kutular için alış fiyatını girin', 'error');
         kaydetDugmesi.disabled = true;
-        const gonder = (ek = {}) => {
+        const onaylar = {};
+        const gonder = () => {
           const veri = {
-            ...ek,
+            ...onaylar,
             tedarikci_id: Number(document.getElementById('mk-tedarikci').value) || null,
             siparis_id: Number(document.getElementById('mk-siparis').value) || null,
             fatura_no: document.getElementById('mk-fatura').value || null,
@@ -528,13 +532,14 @@
         };
         try {
           let k;
-          try {
+          while (!k) try {
             k = await gonder();
           } catch (err) {
-            // Ayni fatura daha once islenmis: eczaci bilerek onaylarsa yine kaydedilir
-            if (!(err.data && err.data.mukerrer)) throw err;
+            // Ayni fatura daha once islenmis ya da ayni mal faturasiz girilmis: eczaci bilerek onaylarsa yine kaydedilir
+            const onay = err.data?.kod === 'faturasiz_kabul_var' ? 'faturasiz_kabul_onay' : err.data?.mukerrer ? 'mukerrer_onay' : null;
+            if (!onay || onaylar[onay]) throw err;
             if (!(await UI.onay(`${err.message} ${WebDil.t('Yine de stoğa kaydedilsin mi?')}`, { onayMetni: 'Stoğa kaydet', tehlikeli: true }))) return;
-            k = await gonder({ mukerrer_onay: true });
+            onaylar[onay] = true;
           }
           UI.toast(`Mal kabul #${k.id} kaydedildi, stoğa işlendi`, 'success');
           await view.render(container);

@@ -6,6 +6,7 @@ const { requireRole } = require('../auth');
 const { partiCikis } = require('../partiler');
 const { yerelGun } = require('../zaman');
 const agirIs = require('../agirIs');
+const { ayniIadeHareketi } = require('../faturaHareketi');
 
 const router = express.Router();
 const yonetici = requireRole('admin', 'eczaci');
@@ -113,6 +114,14 @@ router.post('/', yonetici, (req, res) => {
       .get(sube, tedarikciId, belgeNo)) {
       db.exec('ROLLBACK');
       return res.status(409).json({ error: 'Bu iade belgesi zaten kaydedilmiş' });
+    }
+    const iadeHareketi = tedarikciId && toplam > 0 ? ayniIadeHareketi(sube, tedarikciId, belgeNo) : null;
+    if (iadeHareketi) {
+      db.exec('ROLLBACK');
+      return res.status(409).json({
+        error: `${iadeHareketi.belge_no} numaralı iade bu deponun hesabından zaten düşülmüş (iade faturası). İkinci kez düşmemek için kayıt yapılmadı; stoktan da düşecekseniz önce o faturada "Cari ters kayıt" yapıp yeniden deneyin.`,
+        kod: 'iade_zaten_dusuldu', hareket_id: iadeHareketi.id
+      });
     }
     const iadeId = Number(
       db

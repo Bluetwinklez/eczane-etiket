@@ -148,6 +148,33 @@ self.addEventListener('activate', (e) => {
   );
 });
 
+// Kabuk dosyaları önce ağdan istenir. Wi-Fi bağlı ama bilgisayar kapalıysa paketler düşer ve tarayıcı uzun süre bekler:
+// süre dolunca önbellekteki kopya verilir. Önbellekte kopya yoksa ağ beklenmeye devam eder (ilk yükleme bozulmaz).
+// Hızlı ağda her zaman güncel dosya döner, bu yüzden güncellemeler etkilenmez. API istekleri buraya hiç gelmez.
+const AG_ZAMAN_ASIMI_MS = 4000;
+async function agdanOnbellege(istek, yaz) {
+  const denetci = new AbortController();
+  const ag = fetch(istek, { signal: denetci.signal }).then((cevap) => {
+    if (cevap.ok && yaz) yaz(cevap.clone());
+    return cevap;
+  });
+  ag.catch(() => {});
+  let sayac;
+  const sure = new Promise((coz) => { sayac = setTimeout(() => coz(null), AG_ZAMAN_ASIMI_MS); });
+  try {
+    const ilk = await Promise.race([ag, sure]);
+    if (ilk) return ilk;
+    const kayitli = await onbellektenOku(istek);
+    if (kayitli) {
+      denetci.abort();
+      return kayitli;
+    }
+    return await ag;
+  } catch {
+    return (await onbellektenOku(istek)) || (istek.mode === 'navigate' ? await onbellektenOku('/mobil/index.html') : null) || Response.error();
+  } finally { clearTimeout(sayac); }
+}
+
 self.addEventListener('fetch', (e) => {
   const istek = e.request;
   if (istek.method !== 'GET') return;
@@ -172,15 +199,5 @@ self.addEventListener('fetch', (e) => {
     || url.pathname === '/css/kabuk-font.css'
     || url.pathname === '/js/tembel-yukle.js'
     || url.pathname === '/js/fatura-ocr.js';
-  e.respondWith(
-    fetch(istek)
-      .then((cevap) => {
-        if (cevap.ok && onbelleklenebilir) {
-          const kopya = cevap.clone();
-          e.waitUntil(caches.open(SURUM).then((c) => onbellegeYaz(c, url.pathname, kopya)).catch(() => {}));
-        }
-        return cevap;
-      })
-      .catch(async () => (await onbellektenOku(istek)) || (istek.mode === 'navigate' ? await onbellektenOku('/mobil/index.html') : null) || Response.error())
-  );
+  e.respondWith(agdanOnbellege(istek, onbelleklenebilir ? (kopya) => e.waitUntil(caches.open(SURUM).then((c) => onbellegeYaz(c, url.pathname, kopya)).catch(() => {})) : null));
 });

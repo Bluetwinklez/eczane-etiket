@@ -96,17 +96,20 @@ function pesinOdemesi(subeId, hareketId) {
 }
 
 // Çağıran açık işlem içindedir. Fatura peşin değilse, TL değilse ya da ödeme zaten yazılmışsa bir şey yapmaz.
-function pesinOdemeYaz({ hareketId, faturaId, subeId, kullaniciId = null }) {
+// enFazla: borcun kalanı (kuruş); elle ödenmiş kısım ikinci kez ödenmez.
+function pesinOdemeYaz({ hareketId, faturaId, subeId, kullaniciId = null, enFazla = null }) {
   const h = db.prepare(`SELECT * FROM tedarikci_hareketleri WHERE id = ? AND sube_id = ? AND tip = 'fatura' AND ${TERS_YOK}`).get(hareketId, subeId);
   const f = faturaId ? db.prepare('SELECT id, odeme_sekli, odeme_araci, para_birimi FROM faturalar WHERE id = ? AND sube_id = ?').get(faturaId, subeId) : null;
   if (!h || !f || f.odeme_sekli !== 'pesin') return null;
   if ((paraBirimi(f.para_birimi) || 'TRY') !== 'TRY') return { atlandi: 'doviz' };
-  const tutar = kurus(h.tutar);
+  let tutar = kurus(h.tutar);
   if (tutar === null || tutar <= 0n) return null;
   // Aynı borç için ikinci (geri alınmamış) peşin ödeme yazılmaz. Geri alınmış olan varsa sıra numaralı yeni anahtar kullanılır;
   // benzersiz istek anahtarı dizini aynı anahtarla çift yazımı veritabanında da engeller.
   const onceki = pesinOdemesi(subeId, h.id);
   if (onceki) return { odeme_id: onceki.id, zaten: true };
+  if (enFazla !== null && enFazla < tutar) tutar = enFazla;
+  if (tutar <= 0n) return null;
   const eskiler = db.prepare('SELECT COUNT(*) AS n FROM tedarikci_hareketleri WHERE sube_id = ? AND tedarikci_id = ? AND (istek_anahtari = ? OR istek_anahtari LIKE ?)')
     .get(subeId, h.tedarikci_id, pesinAnahtari(h.id), pesinAnahtari(h.id) + ':%').n;
   const anahtar = eskiler ? `${pesinAnahtari(h.id)}:${eskiler}` : pesinAnahtari(h.id);
@@ -133,27 +136,33 @@ function pesinOdemeGeriAl({ hareketId, subeId, kullaniciId = null, belgeTarihi =
   return { ters_odeme_id: id, odeme_id: o.id };
 }
 
-// Faturanın cari borç hareketi (geri alınmamış)
-function faturaHareketi(f) {
+// Faturanın geri alınmamış bütün cari borçları (parçalı teslimde her teslimin ayrı borcu vardır)
+function faturaBorclari(f) {
   return db.prepare(`SELECT h.* FROM tedarikci_hareketleri h
     LEFT JOIN mal_kabulleri mk ON mk.id = h.mal_kabul_id AND mk.sube_id = h.sube_id
     WHERE h.sube_id = ? AND h.tip = 'fatura' AND h.tutar > 0 AND h.${TERS_YOK.replace(' AND ', ' AND h.')}
       AND (h.id = ? OR h.fatura_id = ? OR mk.fatura_id = ? OR (? IS NOT NULL AND h.mal_kabul_id = ?))
       AND NOT EXISTS (SELECT 1 FROM tedarikci_hareketleri r WHERE r.sube_id = h.sube_id AND r.ters_hareket_id = h.id)
-    ORDER BY h.id LIMIT 1`).get(f.sube_id, f.tedarikci_hareket_id ?? -1, f.id, f.id, f.mal_kabul_id ?? null, f.mal_kabul_id ?? null) || null;
+    ORDER BY h.id`).all(f.sube_id, f.tedarikci_hareket_id ?? -1, f.id, f.id, f.mal_kabul_id ?? null, f.mal_kabul_id ?? null);
 }
 
 // Cariye işlenmiş faturada ödeme şekli değişince: peşine geçen için ödeme yazılır, peşinden çıkan için geri alınır,
-// borcun vadesi yeni vadeye çekilir.
+// bütün teslim borçlarının vadesi yeni vadeye çekilir.
 function cariyiEsitle(f, kullaniciId) {
-  const h = faturaHareketi(f);
-  if (!h) return { cari: false };
+  const borclar = faturaBorclari(f);
+  if (!borclar.length) return { cari: false };
   const guncel = db.prepare('SELECT * FROM faturalar WHERE id = ? AND sube_id = ?').get(f.id, f.sube_id);
-  if (guncel.vade_tarihi && guncel.vade_tarihi !== h.vade_tarihi) {
-    db.prepare('UPDATE tedarikci_hareketleri SET vade_tarihi = ? WHERE id = ? AND sube_id = ?').run(guncel.vade_tarihi, h.id, f.sube_id);
+  for (const h of borclar) {
+    if (guncel.vade_tarihi && guncel.vade_tarihi !== h.vade_tarihi) {
+      db.prepare('UPDATE tedarikci_hareketleri SET vade_tarihi = ? WHERE id = ? AND sube_id = ?').run(guncel.vade_tarihi, h.id, f.sube_id);
+    }
   }
-  if (guncel.odeme_sekli === 'pesin') return { cari: true, ...(pesinOdemeYaz({ hareketId: h.id, faturaId: f.id, subeId: f.sube_id, kullaniciId }) || {}) };
-  return { cari: true, ...(pesinOdemeGeriAl({ hareketId: h.id, subeId: f.sube_id, kullaniciId }) || {}) };
+  const pesin = guncel.odeme_sekli === 'pesin';
+  const kalanlar = new Map(pesin ? require('./odemeTahsis').tahsisGorunumu(f.sube_id, borclar[0].tedarikci_id).faturalar.map((h) => [h.id, kurus(h.kalan)]) : []);
+  const sonuclar = borclar.map((h) => pesin
+    ? pesinOdemeYaz({ hareketId: h.id, faturaId: f.id, subeId: f.sube_id, kullaniciId, enFazla: kalanlar.get(h.id) ?? null })
+    : pesinOdemeGeriAl({ hareketId: h.id, subeId: f.sube_id, kullaniciId }));
+  return { cari: true, ...(sonuclar.find(Boolean) || {}) };
 }
 
 // ---- Ödeme takvimi ve süzgeç kümeleri
@@ -289,6 +298,6 @@ function odemeDurumuFaturalari(subeId, suzgec, bugun = yerelGun()) {
 
 module.exports = {
   faturaTedarikcisi, odemeSekliniTespitEt, odendiNotuUygula, ODENDI_NOTU, secimOku, kullaniciSeciminiYaz, sekliOku,
-  pesinOdemeYaz, pesinOdemeGeriAl, pesinOdemesi, faturaHareketi, cariyiEsitle,
+  pesinOdemeYaz, pesinOdemeGeriAl, pesinOdemesi, faturaBorclari, cariyiEsitle,
   etkinVade, acikBorclar, odemeTakvimi, ODEME_DURUM_SUZGECLERI, odemeDurumuFaturalari
 };

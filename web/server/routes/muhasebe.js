@@ -8,7 +8,7 @@ const { yerelGun, sqlYerelGun: gunSql, sqlDizinliYerelGunAraligi, GUN_DENETIMI: 
 const { cariDonemOku, cariDonemi, cariHareketleri, acikCariFaturalari, cariBakiye, cariRaporSatirlari } = require('../cariDonem');
 const { alisDonemi } = require('../alisDonem');
 const {
-  belgeTuruOku, iadeNedeniCoz, kaynakFaturaDogrula, iadeKalemleriniDogrula, cariTersKayitOlustur
+  belgeTuruOku, iadeNedeniCoz, kaynakFaturaDogrula, iadeKalemleriniDogrula, cariTersKayitOlustur, TERSLENMEMIS, ayniIadeHareketi
 } = require('../faturaHareketi');
 const { gerekceOku, anlikGoruntu, revizyonArtir, olayKaydet } = require('../faturaGecmisi');
 
@@ -525,7 +525,7 @@ router.post('/alis-iadesi', requireRole('admin', 'eczaci'), (req, res) => {
         db.exec('ROLLBACK');
         return res.status(409).json({ error: 'Seçilen belge iade faturası değil.', kod: 'iade_faturasi_degil' });
       }
-      if (bagliFatura.tedarikci_hareket_id && db.prepare('SELECT 1 FROM tedarikci_hareketleri WHERE id = ?').get(bagliFatura.tedarikci_hareket_id)) {
+      if (bagliFatura.tedarikci_hareket_id && db.prepare(`SELECT 1 FROM tedarikci_hareketleri h WHERE h.id = ? AND ${TERSLENMEMIS}`).get(bagliFatura.tedarikci_hareket_id)) {
         db.exec('ROLLBACK');
         return res.status(409).json({ error: 'Bu iade faturası tedarikçi hesabına zaten işlendi.', kod: 'zaten_islendi', hareket_id: bagliFatura.tedarikci_hareket_id });
       }
@@ -541,6 +541,14 @@ router.post('/alis-iadesi', requireRole('admin', 'eczaci'), (req, res) => {
           ...(iadeKontrol.detay ? { detay: iadeKontrol.detay } : {})
         });
       }
+    }
+    const iadeHareketi = ayniIadeHareketi(req.user.sube_id, t.id, b.belge_no || bagliFatura?.fatura_no);
+    if (iadeHareketi) {
+      db.exec('ROLLBACK');
+      return res.status(409).json({
+        error: `${iadeHareketi.belge_no} numaralı iade bu deponun hesabından zaten düşülmüş. İkinci kez düşülmedi.`,
+        kod: 'iade_zaten_dusuldu', hareket_id: iadeHareketi.id
+      });
     }
     const info = db
       .prepare(
@@ -559,7 +567,7 @@ router.post('/alis-iadesi', requireRole('admin', 'eczaci'), (req, res) => {
       const onceki = anlikGoruntu(bagliFatura);
       const art = revizyonArtir(bagliFatura.id, req.user.sube_id, bagliFatura.revizyon);
       if (art.ok) {
-        db.prepare("UPDATE faturalar SET tedarikci_hareket_id = ?, durum = 'onaylandi', guncelleme = datetime('now') WHERE id = ?").run(hareketId, bagliFatura.id);
+        db.prepare("UPDATE faturalar SET tedarikci_hareket_id = ?, ters_islem_hareket_id = NULL, durum = 'onaylandi', guncelleme = datetime('now') WHERE id = ?").run(hareketId, bagliFatura.id);
         const sonraki = anlikGoruntu(db.prepare('SELECT * FROM faturalar WHERE id = ? AND sube_id = ?').get(bagliFatura.id, req.user.sube_id));
         olayKaydet({
           faturaId: bagliFatura.id, subeId: req.user.sube_id, revizyon: art.revizyon,
@@ -609,7 +617,7 @@ router.post('/hareket/:id/ters-islem', requireRole('admin', 'eczaci'), (req, res
       kullanici: req.user,
       gerekce: ger.gerekce,
       faturaId: bagliFatura?.id ?? hareket.fatura_id ?? null,
-      tersAnahtar: bagliFatura ? `ters:fatura:${bagliFatura.id}` : `ters:hareket:${hareket.id}`,
+      tersAnahtar: bagliFatura ? `ters:fatura:${bagliFatura.id}:${hareket.id}` : `ters:hareket:${hareket.id}`,
       kaynakTarihFallback: bagliFatura?.tarih ?? null
     });
     if (!tersSonuc.ok) {

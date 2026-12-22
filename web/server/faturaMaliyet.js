@@ -5,6 +5,8 @@ const OLCEK = 100_000_000n;
 const YUZDE = OLCEK * 100n;
 // Adet × fiyat çarpımında on altı hane kalır. Satır toplamı bir kez kuruşa yuvarlanır.
 const KURUS_FARKI = OLCEK * OLCEK / 100n;
+// Satır satır yuvarlanan tutarlar belge toplamından sapabilir. Onay kontrolü ve iskonto dağıtımı aynı payı kullanır.
+const TOPLAM_PAYI_KURUS = 100n;
 
 function bolYuvarla(tutar, bolen) {
   if (tutar < 0n) return -bolYuvarla(-tutar, bolen);
@@ -151,6 +153,47 @@ function belgeMaliyeti(kalemler, belge = {}) {
   return { satirlar: sonuclar, toplamlar };
 }
 
+const uzaklik = (a, b) => a > b ? a - b : b - a;
+
+// Kayıtlı faturanın satır maliyetleri. Belge altı iskontosu satır tutarlarında yoksa satırlara dağıtılır.
+// `iskonto` alanı satır iskontolarının toplamı da olabilir; dağıtım yalnız KDV hariç toplam bunu doğrularsa yapılır.
+// kalemler, faturanın bütün satırları olmalıdır.
+function faturaSatirMaliyetleri(fatura, kalemler) {
+  const girdi = kalemler.map((k) => ({ ...k, para_birimi: fatura.para_birimi }));
+  const ham = girdi.map((k) => sonuc(taban(k)).satir);
+  const indirim = kurus(fatura.iskonto);
+  const matrah = kurus(fatura.kdv_haric);
+  if (fatura.kaynak === 'xml' || indirim === null || indirim <= 0n || matrah === null) return ham;
+  const toplam = (satirlar, alan) => satirlar.reduce((t, s) => topla(t, kurus(s[alan])), 0n);
+  const net = toplam(ham, 'tutar');
+  if (net === null) return ham;
+  const fark = uzaklik(net - indirim, matrah);
+  if (fark > TOPLAM_PAYI_KURUS || fark >= uzaklik(net, matrah)) return ham;
+  const dagitilan = belgeMaliyeti(girdi, { para_birimi: fatura.para_birimi, belge_iskontosu: fatura.iskonto }).satirlar;
+  const kdv = toplam(dagitilan, 'kdv_tutari');
+  if (kdv === null) return ham;
+  // Satır KDV'leri iskontodan sonraki tutarla yazılmışsa ikinci kez azaltılmaz.
+  const belgeKdv = kurus(fatura.kdv);
+  if (belgeKdv === null || uzaklik(kdv, belgeKdv) <= uzaklik(toplam(ham, 'kdv_tutari'), belgeKdv)) return dagitilan;
+  return dagitilan.map((s, i) => ({ ...sonuc(taban({ ...girdi[i], tutar: s.tutar, kdv_tutari: ham[i].kdv_tutari })).satir, belge_iskontosu: s.belge_iskontosu }));
+}
+
+// Geçmiş alış sorguları satırları tek tek okur; belge altı iskontosu olan faturanın satırına net tutarı yazar.
+function belgeIskontosuUygulayici(baglanti) {
+  const belgeler = new Map();
+  return (r) => {
+    if (!(r.belge_iskontosu > 0) || r.belge_kaynagi === 'xml') return r;
+    if (!belgeler.has(r.belge_id)) {
+      const fatura = baglanti.prepare('SELECT kaynak, para_birimi, iskonto, kdv_haric, kdv FROM faturalar WHERE id = ?').get(r.belge_id);
+      const kalemler = baglanti.prepare('SELECT * FROM fatura_kalemleri WHERE fatura_id = ? ORDER BY sira, id').all(r.belge_id);
+      const maliyetler = faturaSatirMaliyetleri(fatura, kalemler);
+      belgeler.set(r.belge_id, new Map(kalemler.map((k, i) => [k.id, maliyetler[i]])));
+    }
+    const m = belgeler.get(r.belge_id).get(r.satir_id);
+    return m?.belge_iskontosu > 0 ? { ...r, tutar: m.tutar, kdv_tutari: m.kdv_tutari } : r;
+  };
+}
+
 function eskiNetBirim(kalem) {
   const s = taban({ ...kalem, kdv_orani: kalem.kdv_orani ?? 0 });
   const net = olcekle(kalem.tutar, 16) ?? s.kalan;
@@ -168,5 +211,6 @@ function eskiNetBirim(kalem) {
 
 module.exports = {
   satirMaliyeti: (kalem) => sonuc(taban(kalem)).satir, belgeMaliyeti, eskiNetBirim,
+  faturaSatirMaliyetleri, belgeIskontosuUygulayici, TOPLAM_PAYI_KURUS,
   kurus, para, paraBirimi, adetOlcekle, birim, bolYuvarla
 };

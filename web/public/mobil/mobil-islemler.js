@@ -1743,7 +1743,7 @@ window.EczamEklenti = (M) => {
         if (acikMi() && !pencere.contains(document.activeElement)) (tekrar.hidden ? kapat : tekrar).focus();
       } catch (err) {
         toast(hataMesaji(err));
-        if (err?.data?.kod === 'revizyon_cakismasi') {
+        if (err?.kod === 'revizyon_cakismasi') {
           await yukle();
           durumAyarla('bosta');
           return;
@@ -1774,7 +1774,7 @@ window.EczamEklenti = (M) => {
         } catch (err) {
           toast(hataMesaji(err));
           if (!acikMi()) return;
-          if (err?.data?.kod === 'revizyon_cakismasi' || err?.status === 409) await yukle();
+          if (err?.kod === 'revizyon_cakismasi' || err?.durum === 409) await yukle();
           else odemeAlaniniCiz(sonVeri);
         }
       }));
@@ -1782,6 +1782,7 @@ window.EczamEklenti = (M) => {
 
     // Stoğa alma isteği ağ zaman aşımıyla düşerse aynı anahtarla yeniden denenir; sunucu aynı sonucu döndürür
     let teslimIstekAnahtari = null;
+    let faturasizKabulOnayi = false;
 
     // Cariye işle / iptal et / stok girişini geri al: onay penceresi ve sonuç mesajıyla
     const islemAlaniniCiz = (veri) => {
@@ -1830,10 +1831,10 @@ window.EczamEklenti = (M) => {
         if (neden) neden.disabled = true;
         durumAyarla('islem-yapiyor');
         try {
-          await post(o.adres, { ...(o.gerekce ? { gerekce } : {}), revizyon: sonVeri?.revizyon });
+          const sonuc = await post(o.adres, { ...(o.gerekce ? { gerekce } : {}), revizyon: sonVeri?.revizyon });
           gonderiliyor = false;
           onay.close();
-          toast(o.tamam);
+          toast([o.tamam, ...(sonuc?.uyarilar || [])].join(' · '));
           durumAyarla('bosta');
           await yukle();
           if (typeof onaySonrasi === 'function') onaySonrasi();
@@ -1874,9 +1875,10 @@ window.EczamEklenti = (M) => {
               const oniz = await get(`/api/faturalar/${fatura.id}/mal-kabul-onizleme`);
               if (!acikMi()) return;
               const satirlar = Array.isArray(oniz.satirlar) ? oniz.satirlar : [];
-              const eslesmeyen = satirlar.find((s) => !s.ilac_id);
-              if (!satirlar.length || eslesmeyen) {
-                toast(eslesmeyen ? `${eslesmeyen.ad || 'Satır'} katalog ürünüyle eşleşmedi; önce eşleştirin` : 'Stoğa alınacak satır yok');
+              const eslesmeyenler = satirlar.filter((s) => !s.ilac_id);
+              if (!satirlar.length || eslesmeyenler.length) {
+                const adlar = eslesmeyenler.slice(0, 3).map((s) => s.ad || 'Adsız satır').join(', ') + (eslesmeyenler.length > 3 ? ` ve ${eslesmeyenler.length - 3} satır daha` : '');
+                toast(eslesmeyenler.length ? `Ürün bilgisayarda eşleştirilmeli: ${eslesmeyenler.length} satır katalogla eşleşmedi (${adlar}). Önce bilgisayarda bu satırlara ürün bağlayın, sonra stoğa alın.` : 'Stoğa alınacak satır yok');
                 durumAyarla('bosta');
                 return;
               }
@@ -1886,11 +1888,18 @@ window.EczamEklenti = (M) => {
                 durumAyarla('bosta');
                 return;
               }
+              const depo = oniz.fatura?.tedarikci?.eslesen;
+              if (depo && depo.vkn_ile === false
+                && !window.confirm(`Fatura, “${depo.firma_adi}” tedarikçisiyle adla eşleşti, kontrol edin. Borç bu depoya yazılacak. Devam edilsin mi?`)) {
+                durumAyarla('bosta');
+                return;
+              }
               teslimIstekAnahtari ??= window.FaturaIslemleri.teslimAnahtari();
-              await post('/api/mal-kabul', {
+              const kabul = await post('/api/mal-kabul', {
                 fatura_id: fatura.id,
                 teslim_istek_anahtari: teslimIstekAnahtari,
-                tedarikci_id: oniz.fatura?.tedarikci?.eslesen?.id || null,
+                faturasiz_kabul_onay: faturasizKabulOnayi,
+                tedarikci_id: depo?.id || null,
                 fatura_no: oniz.fatura?.no || veri.fatura_no || null,
                 fatura_tarihi: oniz.fatura?.tarih || veri.tarih || null,
                 vade_tarihi: oniz.fatura?.vade || veri.vade_tarihi || null,
@@ -1905,7 +1914,7 @@ window.EczamEklenti = (M) => {
                 }))
               });
               teslimIstekAnahtari = null;
-              toast('Fatura stoğa alındı');
+              toast(kabul?.tedarikci_id === null ? 'Fatura stoğa alındı. Tedarikçi eşleşmediği için borç yazılmadı.' : 'Fatura stoğa alındı');
               await yukle();
               if (typeof onaySonrasi === 'function') onaySonrasi();
               durumAyarla('bosta');
@@ -1913,8 +1922,13 @@ window.EczamEklenti = (M) => {
             } catch (err) {
               // Bağlantı koptuysa sonuç bilinmiyor: aynı anahtarla yeniden denenir. Sunucu yanıt verdiyse anahtar yenilenir.
               if (!err?.cevrimdisi) teslimIstekAnahtari = null;
-              toast(hataMesaji(err));
               durumAyarla('bosta');
+              if (err?.kod === 'faturasiz_kabul_var' && !faturasizKabulOnayi) {
+                faturasizKabulOnayi = window.confirm(`${err.message} Yine de stoğa alınsın mı?`);
+                if (faturasizKabulOnayi) stogaBtn.click();
+                return;
+              }
+              toast(hataMesaji(err));
             }
           });
         }
@@ -1991,7 +2005,8 @@ window.EczamEklenti = (M) => {
       tutar: kaynak.tutar,
       ilac_id: kaynak.ilac_kaynak === 'hafiza' ? null : (kaynak.ilac_id || null),
       parti_no: kaynak.parti_no,
-      skt: kaynak.skt
+      skt: kaynak.skt,
+      psf: kaynak.psf
     });
     const kalemFormHtml = (kalem) => `<div class="ft-kalem-form-grid">
         <label class="ft-kalem-alan ft-kalem-tam"><span>Ürün adı</span><input name="urun_adi" type="text" required value="${esc(kalem.urun_adi || '')}" /></label>

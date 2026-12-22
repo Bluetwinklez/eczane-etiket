@@ -2,7 +2,7 @@
 // Okunan (ya da elle girilen) fatura su bes acidan denetlenir; sorunlu maddeleri eczaci
 // tek tek isaretlemeden fatura onaylanamaz (ekranda ve sunucuda ayni liste kullanilir).
 const { db } = require('./db');
-const { kurus, para, satirMaliyeti } = require('./faturaMaliyet');
+const { kurus, para, satirMaliyeti, faturaSatirMaliyetleri, TOPLAM_PAYI_KURUS } = require('./faturaMaliyet');
 const { gecerliGun, yerelGun } = require('./zaman');
 const { kampanyaKontrolMaddesi } = require('./tedarikKampanyasi');
 const { satirAdaylari, sablonKarsilastir, tedarikciAnahtari } = require('./faturaEslesme');
@@ -11,8 +11,6 @@ const y2 = (n) => Math.round(n * 100) / 100;
 const trSayi = (n) => Number(n).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const trYuzde = (n) => Math.abs(n).toLocaleString('tr-TR', { maximumFractionDigits: 2 });
 const degisimMetni = (d) => `${d > 0 ? '+' : '−'}%${trYuzde(d)} ${d > 0 ? 'yükseldi' : 'düştü'}`;
-// Yuvarlama payi: satir satir yuvarlanan tutarlar fatura toplamindan birkac kurus sapabilir
-const TOPLAM_PAYI_KURUS = 100n;
 // Turkiye'de ilac ve eczane urunlerinde kullanilan KDV oranlari
 const GECERLI_KDV = [0, 1, 10, 20];
 // Katalogdaki alis fiyatina gore bu kadar (yuzde) degisim fiyat maddesine girer; ekrandaki rozetlerle ayni esik
@@ -172,7 +170,7 @@ function kontrolListesi(fatura, kalemler) {
     } else if (!bilgi) {
       const ayni = db.prepare(`
         SELECT id, tarih, mal_kabul_id, tedarikci_ad, tedarikci_vkn FROM faturalar
-        WHERE sube_id = ? AND id <> ? AND lower(trim(fatura_no)) = lower(?)
+        WHERE sube_id = ? AND id <> ? AND iptal_tarihi IS NULL AND lower(trim(fatura_no)) = lower(?)
           AND (? = '' OR COALESCE(trim(tedarikci_vkn), '') IN ('', ?))
         ORDER BY id
       `).all(fatura.sube_id, fatura.id || 0, no, vkn, vkn);
@@ -211,12 +209,13 @@ function kontrolListesi(fatura, kalemler) {
   // 5) Alis fiyati degisen urunler (bilgi; zam varsa satis fiyatina bakilsin)
   {
     const urun = db.prepare('SELECT alis_fiyati FROM ilaclar WHERE id = ?');
+    const stokMaliyetleri = faturaSatirMaliyetleri(fatura, kalemler);
     const detay = [];
     const kurallar = [];
     for (const [i, k] of kalemler.entries()) {
       if (fatura.para_birimi !== 'TRY' || !k.ilac_id || !k.miktar) continue;
       const u = urun.get(k.ilac_id);
-      const yeni = maliyetler[i].birim_maliyet_dahil;
+      const yeni = stokMaliyetleri[i].birim_maliyet_dahil;
       if (!u || !(u.alis_fiyati > 0) || yeni === null) continue;
       const degisim = y2(((yeni - u.alis_fiyati) / u.alis_fiyati) * 100);
       if (Math.abs(degisim) < FIYAT_ESIGI) continue;

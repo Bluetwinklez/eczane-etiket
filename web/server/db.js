@@ -20,7 +20,7 @@ const db = new Proxy(baseDb, { get(target, key) {
 
 // Sema surumu: tablo, sutun, dizin, gorunum, tetikleyici veya baslangic verisi degistiginde artirilir.
 // Mevcut veritabani ayni surumdeyse her acilista yuzlerce DDL ve tablo taramasi tekrarlanmaz.
-const SEMA_SURUMU = 23;
+const SEMA_SURUMU = 24;
 // WAL dosyası denetim noktasından sonra en çok 16 MiB'a kısaltılır (yalnız dosya veritabanında).
 if (dbPath !== ':memory:') baseDb.exec('PRAGMA journal_size_limit = 16777216');
 
@@ -898,21 +898,23 @@ db.exec(`
   );
 `);
 db.exec("CREATE INDEX IF NOT EXISTS idx_faturalar_ettn ON faturalar (lower(trim(ettn))) WHERE ettn IS NOT NULL");
+// İptal edilen faturanın ETTN'si yeniden yüklenebilir; eski sürümün iptali saymayan dizin ve tetikleyicileri yenilenir (SEMA_SURUMU 24).
+db.exec('DROP INDEX IF EXISTS uq_faturalar_sube_ettn; DROP TRIGGER IF EXISTS trg_fatura_ettn_yeni; DROP TRIGGER IF EXISTS trg_fatura_ettn_duzenle;');
 // Eski mukerrer belgeler silinmez. Eski veride cakisma varsa yeni kayitlar tetikleyiciyle korunur.
-if (!db.prepare(`SELECT 1 FROM faturalar WHERE trim(COALESCE(ettn, '')) <> ''
+if (!db.prepare(`SELECT 1 FROM faturalar WHERE trim(COALESCE(ettn, '')) <> '' AND iptal_tarihi IS NULL
   GROUP BY sube_id, lower(trim(ettn)) HAVING COUNT(*) > 1 LIMIT 1`).get()) {
   db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS uq_faturalar_sube_ettn ON faturalar (sube_id, lower(trim(ettn)))
-    WHERE trim(COALESCE(ettn, '')) <> ''`);
+    WHERE trim(COALESCE(ettn, '')) <> '' AND iptal_tarihi IS NULL`);
 }
 db.exec(`
   CREATE TRIGGER IF NOT EXISTS trg_fatura_ettn_yeni BEFORE INSERT ON faturalar
   WHEN trim(COALESCE(NEW.ettn, '')) <> '' AND EXISTS (
-    SELECT 1 FROM faturalar WHERE sube_id = NEW.sube_id AND lower(trim(ettn)) = lower(trim(NEW.ettn))
+    SELECT 1 FROM faturalar WHERE sube_id = NEW.sube_id AND iptal_tarihi IS NULL AND lower(trim(ettn)) = lower(trim(NEW.ettn))
   ) BEGIN SELECT RAISE(ABORT, 'Bu ETTN ile fatura daha önce alınmış'); END;
   CREATE TRIGGER IF NOT EXISTS trg_fatura_ettn_duzenle BEFORE UPDATE OF ettn, sube_id ON faturalar
   WHEN (OLD.sube_id <> NEW.sube_id OR lower(trim(COALESCE(OLD.ettn, ''))) <> lower(trim(COALESCE(NEW.ettn, ''))))
   AND trim(COALESCE(NEW.ettn, '')) <> '' AND EXISTS (
-    SELECT 1 FROM faturalar WHERE id <> NEW.id AND sube_id = NEW.sube_id AND lower(trim(ettn)) = lower(trim(NEW.ettn))
+    SELECT 1 FROM faturalar WHERE id <> NEW.id AND sube_id = NEW.sube_id AND iptal_tarihi IS NULL AND lower(trim(ettn)) = lower(trim(NEW.ettn))
   ) BEGIN SELECT RAISE(ABORT, 'Bu ETTN ile fatura daha önce alınmış'); END;
 `);
 
@@ -1160,6 +1162,9 @@ db.exec(`
 sutunEkleGerekirse('mal_kabul_kalemleri', 'siparis_kalem_id', 'INTEGER REFERENCES siparis_kalemleri(id) ON DELETE SET NULL');
 sutunEkleGerekirse('mal_kabul_kalemleri', 'fatura_kalem_id', 'INTEGER REFERENCES fatura_kalemleri(id) ON DELETE SET NULL');
 sutunEkleGerekirse('mal_kabul_kalemleri', 'parti_id', 'INTEGER REFERENCES ilac_partileri(id) ON DELETE SET NULL');
+// Kabulün kataloğa yazdığı alış fiyatı ve önceki değeri (SEMA_SURUMU 24; NULL = fiyata dokunulmadı ya da eski kayıt)
+sutunEkleGerekirse('mal_kabul_kalemleri', 'onceki_alis_fiyati', 'REAL');
+sutunEkleGerekirse('mal_kabul_kalemleri', 'yazilan_alis_fiyati', 'REAL');
 db.exec('CREATE INDEX IF NOT EXISTS idx_mal_kabul_fatura ON mal_kabulleri(fatura_id)');
 db.exec('CREATE INDEX IF NOT EXISTS idx_mal_kabul_kalem_fatura ON mal_kabul_kalemleri(fatura_kalem_id) WHERE fatura_kalem_id IS NOT NULL');
 sutunEkleGerekirse('sayimlar', 'tur', "TEXT NOT NULL DEFAULT 'adet' CHECK (tur IN ('adet', 'karekod'))");

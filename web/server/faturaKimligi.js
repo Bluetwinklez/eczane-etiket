@@ -81,7 +81,7 @@ function belgeAdaylari(subeId, baslik, { haricId = 0, ozet, kalemler = [] } = {}
   const uyarilar = [];
   const kayitlar = db.prepare(`SELECT id, sube_id, ettn, fatura_no, tedarikci_ad, tedarikci_vkn, tarih, toplam,
     para_birimi, kaynak, CASE WHEN ? THEN belge_ozetleri END AS belge_ozetleri
-    FROM faturalar WHERE sube_id = ? AND id <> ? ORDER BY id`).iterate(Number(Boolean(ozet)), subeId, haricId);
+    FROM faturalar WHERE sube_id = ? AND id <> ? AND iptal_tarihi IS NULL ORDER BY id`).iterate(Number(Boolean(ozet)), subeId, haricId);
   for (const kayit of kayitlar) {
     const eski = baslikKimligi(kayit);
     if (yeni.ettn && ettnEsit(yeni.ettn, eski.ettn)) {
