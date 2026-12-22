@@ -5,6 +5,24 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.124]
+
+### Telefon
+
+- Android telefonlara da bildirim gönderilebiliyor; Profil ekranından açılıp kapatılır. Önce bilgisayarda ve uygulamada Firebase kurulumu gerekir (docs/ANDROID-BILDIRIM.md).
+
+### Fatura
+
+- Depoların e-postayla gönderdiği e-Fatura XML, PDF ve fotoğraf ekleri artık posta kutusundan kendiliğinden fatura listesine alınabiliyor. Ayarlar, Bağlantılar bölümünden açılır; başlangıçta kapalıdır.
+- Yalnız izin verdiğiniz gönderenlerin e-postaları alınır. Gelen her fatura onayınızı bekler; kendiliğinden stoğa ya da borca işlenmez. Posta kutunuzda hiçbir şey değişmez.
+- E-posta şifresi programda saklanmaz; sunucudaki ayar dosyasına yazılır. Kutu art arda okunamazsa bildirim gelir.
+
+### Veri taşıma
+
+- Sıkıştırılmış yedek, bilgisayarda SQL Server varsa onayınızla onun üzerinden açılır: geçici bir veritabanı oluşturulur, tablolar okunur ve sonra kaldırılır; var olan veritabanlarına dokunulmaz.
+- ZIP içindeki yedekler de okunuyor; ZIP şifreliyse şifresi bir kez sorulur ve kaydedilmez.
+- Şifreli yedek yalnız sertifikasının bulunduğu SQL Server'da açılabilir. Açılamayan yedeklerde nedeni yazılır ve okunabilir yedek almak için hazır komut verilir.
+
 ## [1.14.123]
 
 ### Fatura
