@@ -511,7 +511,10 @@
     }
     const mevcut = sepet.find((k) => k.ilac_id === ilac.id);
     if (mevcut) {
-      if (!(mevcut.adet < ilac.stok)) return false;
+      if (!(mevcut.adet < ilac.stok)) {
+        UI.toast(`${ilac.ad}: ${WebDil.t('stokta')} ${ilac.stok} ${WebDil.t('adet var; sepete eklenmedi.')}`, 'error');
+        return false;
+      }
       mevcut.adet += 1;
     } else {
       if (ilac.stok <= 0) {
@@ -987,6 +990,22 @@
         });
         return istek.sonuc;
       };
+      // Düz barkod: yanıt gelmeden sonraki kod okutulsa da bu ürün eklenir. Tam barkod bulunmazsa metin
+      // sonuçları gösterilir; okutulan kod yerine benzer ürün eklenmez, bulunamayan kod söylenir.
+      async function barkodIleEkle(q, istek, enterZamani) {
+        let satirlar = await ara(istek);
+        if (!guncelAramaMi(istek) && kasaAcikMi() && satirlar[0]?.barkod !== q) {
+          try {
+            satirlar = await Api.get('/api/ilaclar?' + new URLSearchParams({ q: '', barkod: q }));
+          } catch (err) {
+            UI.toast(`${q}: ${err.message}`, 'error');
+            return;
+          }
+        }
+        if (!kasaAcikMi()) return;
+        if (satirlar[0]?.barkod === q) sepeteEkle(satirlar[0], enterZamani);
+        else if (!satirlar.length && istek.sonuc !== null) UI.toast(`${WebDil.t('Barkod bulunamadı, sepete eklenmedi')}: ${q}`, 'error');
+      }
       function aramayiSifirla(q) {
         clearTimeout(aramaTimer);
         arama = { q };
@@ -1012,14 +1031,11 @@
         if (istek.enterBekliyor || e.repeat) return;
         clearTimeout(aramaTimer);
         enterIsaretle(e.timeStamp);
-        if (UI.karekodaBenziyor(q)) {
-          aramaInput.value = '';
-          aramayiSifirla('');
-          aramaSonuclariniCiz(aramaTablosu, []);
+        // Okutmalar tek sırada işlenir: yeni okutma öncekini iptal etmez, sıra bitmeden satış tamamlanmaz.
+        const sirayaAl = async (is) => {
           const tamamla = container.querySelector('#pos-tamamla');
           tamamla.disabled = true;
-          // Okutulmuş kutuları sırayla işle; yeni input devam eden SKT/FEFO kontrolünü iptal etmez.
-          const siradaki = Promise.resolve(karekodKuyrugu).then(() => karekodIleEkle(q, e.timeStamp, kasaAcikMi));
+          const siradaki = Promise.resolve(karekodKuyrugu).then(is);
           karekodKuyrugu = siradaki;
           try {
             await siradaki;
@@ -1029,13 +1045,29 @@
               tamamla.disabled = false;
             }
           }
+        };
+        if (UI.karekodaBenziyor(q)) {
+          aramaInput.value = '';
+          aramayiSifirla('');
+          aramaSonuclariniCiz(aramaTablosu, []);
+          await sirayaAl(() => karekodIleEkle(q, e.timeStamp, kasaAcikMi));
+          return;
+        }
+        // Yazı seçili kalır: okuyucu sonraki kodu bunun üstüne yazar, kodlar birbirine eklenmez.
+        aramaInput.select();
+        if (tamBarkodDeseni.test(q)) {
+          istek.enterBekliyor = true;
+          try {
+            await sirayaAl(() => barkodIleEkle(q, istek, e.timeStamp));
+          } finally {
+            istek.enterBekliyor = false;
+          }
           return;
         }
         istek.enterBekliyor = true;
         try {
           const [ilk] = await ara(istek);
-          // Tam barkod bulunmazsa metin sonuçlarını göster, okutulan kod yerine benzer ürünü ekleme.
-          if (ilk && guncelAramaMi(istek) && (!tamBarkodDeseni.test(q) || ilk.barkod === q)) sepeteEkle(ilk, e.timeStamp);
+          if (ilk && guncelAramaMi(istek)) sepeteEkle(ilk, e.timeStamp);
         } finally {
           istek.enterBekliyor = false;
         }
@@ -1085,7 +1117,13 @@
         const tr = e.target.closest('tr[data-id]');
         if (!tr) return;
         const ilac = sonAramaSonuclari.find((i) => i.id === Number(tr.dataset.id));
-        if (ilac) sepeteEkle(ilac);
+        if (!ilac) return;
+        sepeteEkle(ilac);
+        // Fareyle seçince okuyucu yeniden arama kutusuna yazsın; dokunmatikte ekran klavyesi açılmasın
+        if (window.matchMedia('(pointer: fine)').matches) {
+          aramaInput.focus({ preventScroll: true });
+          aramaInput.select();
+        }
       });
 
       document.getElementById('pos-sepet-cubuk').addEventListener('click', () => {

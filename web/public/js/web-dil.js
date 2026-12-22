@@ -2,6 +2,9 @@
 const WebDil = (() => {
   const ANAHTAR = 'eczam:web:dil';
   const EN = {
+    "stokta": "in stock:",
+    "adet var; sepete eklenmedi.": "units; not added to the basket.",
+    "Barkod bulunamadı, sepete eklenmedi": "Barcode not found, not added to the basket",
     "Seçildikten sonra başka biri değiştirmiş; üzerine yazılmadı.": "Changed by someone else after you selected it; not overwritten.",
     "Fatura \"Kontrol et\" durumunda.": "The invoice is marked for review.",
     "Aynı fatura daha önce kayıtlı görünüyor.": "This invoice appears to be recorded already.",
