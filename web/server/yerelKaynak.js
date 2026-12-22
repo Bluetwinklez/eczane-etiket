@@ -11,7 +11,7 @@ const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 const childProcess = require('child_process');
-const { dosyadanTablolar, okumaHatasiMetni, veritabaniTablosu, EN_FAZLA_SATIR } = require('./veriOkuyucu');
+const { okumaHatasiMetni, veritabaniTablosu, EN_FAZLA_SATIR } = require('./veriOkuyucu');
 const V = require('./veriTasima');
 const yedekIsleri = require('./sqlYedekIsleri');
 
@@ -1255,7 +1255,7 @@ async function geciciVtOku(ayar, { ad, veritabani }) {
 // ---- Secilen kaynagi tablolara cevir ----
 async function kaynakOku(k, secenek) {
   if (k.bicim === 'sqlyedek') return yedekOku(k.yollar || [k.yol], k.ad, secenek);
-  if (k.tur === 'dosya') return dosyadanTablolar(fs.readFileSync(k.yol), k.ad, 0, { tipli: true });
+  if (k.tur === 'dosya') return require('./veriDosyaCoz').dosyaCoz({ yol: k.yol, ad: k.ad }, secenek);
   if (k.tur === 'sqlserver') return sqlSecileniOku({ sunucu: k.sunucu }, k.veritabani);
   const gecici = fs.mkdtempSync(path.join(os.tmpdir(), 'eczam-yerel-'));
   const tablolar = [];

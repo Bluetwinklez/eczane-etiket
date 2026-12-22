@@ -1411,7 +1411,7 @@ function jsonCoz(metin, varsayilan) {
   }
 }
 
-function aktarimlariListele(limit = 50) {
+function aktarimlariListele(limit = 50, subeId = null) {
   aktarimIzleriniTemizle();
   const satirlar = db
     .prepare(
@@ -1420,9 +1420,10 @@ function aktarimlariListele(limit = 50) {
               a.durum = 'tamamlandi' AND ${aktarimGuncelMiSql('a.zaman')} AS geri_alinabilir
        FROM veri_aktarimlari a
        LEFT JOIN kullanicilar k ON k.id = a.kullanici_id
+       WHERE ? IS NULL OR a.sube_id = ?
        ORDER BY a.id DESC LIMIT ?`
     )
-    .all(yerelGun(-90), Math.max(1, Math.min(200, Math.trunc(Number(limit)) || 50)));
+    .all(yerelGun(-90), subeId, subeId, Math.max(1, Math.min(200, Math.trunc(Number(limit)) || 50)));
   return satirlar.map((r) => {
     const sayilarObj = jsonCoz(r.sayilar, {});
     return {
