@@ -20,7 +20,7 @@ const db = new Proxy(baseDb, { get(target, key) {
 
 // Sema surumu: tablo, sutun, dizin, gorunum, tetikleyici veya baslangic verisi degistiginde artirilir.
 // Mevcut veritabani ayni surumdeyse her acilista yuzlerce DDL ve tablo taramasi tekrarlanmaz.
-const SEMA_SURUMU = 24;
+const SEMA_SURUMU = 25;
 // WAL dosyası denetim noktasından sonra en çok 16 MiB'a kısaltılır (yalnız dosya veritabanında).
 if (dbPath !== ':memory:') baseDb.exec('PRAGMA journal_size_limit = 16777216');
 
@@ -1742,6 +1742,12 @@ db.exec(`
 sutunEkleGerekirse('satislar', 'hediye_ceki_id', 'INTEGER REFERENCES hediye_cekleri(id) ON DELETE SET NULL');
 sutunEkleGerekirse('satislar', 'hediye_ceki_tutari', 'REAL NOT NULL DEFAULT 0');
 sutunEkleGerekirse('iadeler', 'hediye_ceki_tutari', 'REAL NOT NULL DEFAULT 0');
+// Satis iptali (SEMA_SURUMU 25): satis satiri kalir; tersine cevirme satis_iptali = 1 olan tam iadeyle yazilir
+// (routes/iadeler.js). Raporlar iptal edilen satisi ve onun iade satirini birlikte disarida birakir.
+sutunEkleGerekirse('satislar', 'iptal_tarihi', 'TEXT');
+sutunEkleGerekirse('satislar', 'iptal_eden_id', 'INTEGER REFERENCES kullanicilar(id) ON DELETE SET NULL');
+sutunEkleGerekirse('satislar', 'iptal_nedeni', 'TEXT');
+sutunEkleGerekirse('iadeler', 'satis_iptali', 'INTEGER NOT NULL DEFAULT 0');
 // Anlasmali ozel/tamamlayici sigorta: satisin bir kismini kurum oder (alacak), kalani hasta nakit/kartla oder.
 // Kurum payi ciroya dahildir, kasaya girmez; kurumdan tahsil edilince alacak kapanir.
 db.exec(`

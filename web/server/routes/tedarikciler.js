@@ -86,6 +86,15 @@ router.get('/:id/cari', yonetici, (req, res) => {
   });
 });
 
+// Cari mutabakat yazisi verisi: secilen gun sonundaki bakiye (para birimi basina) ve yil basindan beri hareket ozeti
+router.get('/:id/mutabakat', yonetici, (req, res) => {
+  const t = db.prepare('SELECT * FROM tedarikciler WHERE id = ?').get(req.params.id);
+  if (!t) return res.status(404).json({ error: 'Tedarikçi bulunamadı' });
+  const veri = require('../cariCiktilar').mutabakatVerisi(t, req.user.sube_id, req.query.tarih);
+  if (veri.hata) return res.status(400).json({ error: veri.hata });
+  res.json(veri);
+});
+
 const { kilitTarihi, kilitliyseReddet } = require('../donemKilidi');
 const ODEME_SEKILLERI = ['havale', 'eft', 'nakit', 'kredi_karti', 'cek', 'senet', 'diger'];
 // Makul tek işlem üst sınırı: 10.000.000 TL (1.000.000.000 kuruş)

@@ -378,9 +378,9 @@ dt{font-weight:bold}.not{color:#555}.bos{color:#555}@media print{.not{display:no
 <p class="not">Yazdırmak için tarayıcının Yazdır komutunu kullanın (Ctrl+P).</p>${tablolar.map(tablo).join('')}</body></html>`, 'utf8');
 }
 
-function pdfBelgesi(yatay) {
+function pdfBelgesi(yatay, ad = 'Ay Sonu Alış Özeti') {
   const Pdf = require('pdfkit');
-  const doc = new Pdf({ margin: 36, size: 'A4', layout: yatay ? 'landscape' : 'portrait', info: { Title: 'Ay Sonu Alış Özeti', Creator: 'Eczam' } });
+  const doc = new Pdf({ margin: 36, size: 'A4', layout: yatay ? 'landscape' : 'portrait', info: { Title: ad, Creator: 'Eczam' } });
   doc.registerFont('govde', FONT_NORMAL);
   doc.registerFont('kalin', FONT_KALIN);
   return doc;
@@ -462,6 +462,18 @@ function pdfUret(baslik, bilgi, tablolar, T, tur) {
     pdfBaslik(doc, baslik, bilgi);
     for (const t of tablolar) pdfTablo(doc, t);
   }
+  return pdfBitir(doc);
+}
+
+// Başka ekranların dikey, bilgi başlıklı tablo çıktısı (ör. veresiye ekstresi)
+function tabloluPdf(baslik, bilgi, tablolar) {
+  const doc = pdfBelgesi(false, baslik);
+  pdfBaslik(doc, baslik, bilgi);
+  for (const t of tablolar) pdfTablo(doc, t, 8.5);
+  return pdfBitir(doc);
+}
+
+function pdfBitir(doc) {
   return new Promise((resolve, reject) => {
     const parcalar = [];
     doc.on('data', (p) => parcalar.push(p));
@@ -514,5 +526,5 @@ async function agirIs(_baglanti, veri) {
 
 module.exports = {
   BICIMLER, TURLER, P, S, Y, gorunen, csvDegeri, raporKimligi, raporKaynagi, istekCoz, belgeEkleri, tablolariKur,
-  csvUret, xlsxUret, pdfUret, yazdirmaUret, ciktiUret, agirIs
+  csvUret, xlsxUret, pdfUret, tabloluPdf, yazdirmaUret, ciktiUret, agirIs
 };

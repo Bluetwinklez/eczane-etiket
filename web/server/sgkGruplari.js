@@ -11,6 +11,7 @@
 // ve bunlar B'ye duser. Raporlu bilgisi iki kayittan gelir: Recete Kontrol kaydindaki "rapor var" isareti ve
 // musterinin Hasta Takibi'ndeki suresi icinde olan, adi satilan ilaclardan biriyle eslesen raporu.
 // Sonuc "kayitlara gore"dir; Medula'nin fatura dokumu degildir.
+const { iptalsizSatis } = require('./satisIptali');
 const { db } = require('./db');
 const { sqlYerelGun } = require('./zaman');
 
@@ -39,7 +40,7 @@ function sgkGruplari(subeId, bas, bit) {
               m.id AS medula_id, m.toplam AS medula_toplam
          FROM satislar sa
          LEFT JOIN medula_receteler m ON m.satis_id = sa.id AND m.silindi = 0
-        WHERE sa.sube_id = ? AND sa.recete_no IS NOT NULL AND TRIM(sa.recete_no) <> ''
+        WHERE sa.sube_id = ? AND ${iptalsizSatis('sa')} AND sa.recete_no IS NOT NULL AND TRIM(sa.recete_no) <> ''
           AND ${gunIfadesi} BETWEEN ? AND ?`
     )
     .all(subeId, bas, bit);

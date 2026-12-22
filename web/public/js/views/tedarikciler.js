@@ -272,14 +272,85 @@
     };
     const modal = UI.openModal(`
       <div class="modal-genis"><h3>${UI.esc(tedarikci.firma_adi)} — Cari Hesap</h3><div id="cari-icerik"><div class="empty-state">Yükleniyor...</div></div></div>
-      <div class="modal-actions"><button type="button" class="secondary" data-action="kapat">Kapat</button></div>
+      <div class="modal-actions"><button type="button" class="secondary" data-action="mutabakat">${WebDil.t('Mutabakat yazısı')}</button><button type="button" class="secondary" data-action="kapat">Kapat</button></div>
     `);
+    modal.querySelector('[data-action="mutabakat"]').addEventListener('click', () => {
+      UI.closeModal(modal);
+      mutabakatAc(tedarikci);
+    });
     modal.querySelector('[data-action="kapat"]').addEventListener('click', () => UI.closeModal(modal));
     try {
       await ciz(modal);
     } catch (err) {
       UI.toast(err.message, 'error');
     }
+  }
+
+  // Cari mutabakat yazisi: secilen gundeki bakiye, hareket ozeti ve tedarikcinin yaniti icin bos alanlar
+  const MUTABAKAT_YON = { eczane_borclu: 'Eczanemiz borçlu / firmanız alacaklı', eczane_alacakli: 'Eczanemiz alacaklı / firmanız borçlu', kapali: 'Bakiye yok' };
+  async function mutabakatAc(tedarikci) {
+    const yaziHtml = (m) => {
+      const para = (n, kod) => paraGoster(n, kod);
+      return `<p style="margin:0"><b>${UI.esc(m.eczane.ad)}</b><br><small>${UI.esc(m.eczane.adres || '')} ${UI.esc(m.eczane.telefon || '')}</small></p>
+        <h3 style="margin:12px 0 4px">CARİ HESAP MUTABAKAT YAZISI</h3>
+        <p style="margin:0 0 10px">Düzenleme tarihi: ${UI.tarih(m.duzenleme_tarihi)} · Mutabakat tarihi: <b>${UI.tarih(m.tarih)}</b></p>
+        <p style="margin:0 0 10px">Sayın <b>${UI.esc(m.tedarikci.firma_adi)}</b>${m.tedarikci.vergi_no ? ` (VKN ${UI.esc(m.tedarikci.vergi_no)})` : ''}</p>
+        <p>Kayıtlarımıza göre ${UI.tarih(m.tarih)} tarihi sonundaki cari hesap bakiyeniz aşağıdadır. Kendi kayıtlarınızla karşılaştırıp sonucu bize bildirmenizi rica ederiz.</p>
+        <table id="mutabakat-bakiye"><thead><tr><th>Para birimi</th><th class="num">Bakiye</th><th>Yön</th></tr></thead><tbody>
+          ${m.bakiyeler.map((b) => `<tr><td>${UI.esc(b.para_birimi)}</td><td class="num"><b>${para(Math.abs(b.bakiye), b.para_birimi)}</b></td><td>${MUTABAKAT_YON[b.yon]}</td></tr>`).join('')}
+        </tbody></table>
+        <p style="margin:14px 0 4px"><b>Hareket özeti</b> (${UI.tarih(m.donem_baslangici)} – ${UI.tarih(m.tarih)})</p>
+        ${m.bakiyeler.map((b) => `<table><thead><tr><th>${UI.esc(b.para_birimi)}</th><th class="num">Tutar</th></tr></thead><tbody>
+          <tr><td>Dönem başı bakiyesi</td><td class="num">${para(b.acilis, b.para_birimi)}</td></tr>
+          <tr><td>Gelen faturalar (${b.fatura_adedi} adet)</td><td class="num">${para(b.yeni_borc, b.para_birimi)}</td></tr>
+          <tr><td>İadeler</td><td class="num">${para(b.iade ? -b.iade : 0, b.para_birimi)}</td></tr>
+          <tr><td>Düzeltmeler</td><td class="num">${para(b.duzeltme, b.para_birimi)}</td></tr>
+          <tr><td>Ödemeler</td><td class="num">${para(b.odeme ? -b.odeme : 0, b.para_birimi)}</td></tr>
+          <tr><td><b>Dönem sonu bakiyesi</b></td><td class="num"><b>${para(b.bakiye, b.para_birimi)}</b></td></tr>
+        </tbody></table>`).join('')}
+        <p><small>Artı bakiye eczanemizin borcunu, eksi bakiye alacağını gösterir.</small></p>
+        <p style="margin:16px 0 4px"><b>Firmanın yanıtı</b></p>
+        <p>☐ Bakiyede mutabıkız.<br>☐ Mutabık değiliz. Kayıtlarımızdaki bakiye: ____________________ &nbsp; Para birimi: ________</p>
+        <p>Açıklama: ______________________________________________________________</p>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:28px">
+          <div>${UI.esc(m.eczane.ad)}<br>Ad soyad, tarih, kaşe ve imza<br><br><br>____________________</div>
+          <div>${UI.esc(m.tedarikci.firma_adi)}<br>Ad soyad, tarih, kaşe ve imza<br><br><br>____________________</div>
+        </div>`;
+    };
+    const modal = UI.openModal(`
+      <div class="modal-genis">
+        <h3>${WebDil.t('Cari mutabakat yazısı')}</h3>
+        <label>${WebDil.t('Mutabakat tarihi')}<input id="mutabakat-tarih" type="date" value="${UI.bugun()}" max="${UI.bugun()}" style="display:block;max-width:200px" /></label>
+        <p id="mutabakat-uyari" class="form-ipucu" role="status"></p>
+        <div id="mutabakat-yazi" class="yazdirilabilir"></div>
+      </div>
+      <div class="modal-actions"><button type="button" class="secondary" data-action="kapat">${WebDil.t('Kapat')}</button><button type="button" data-action="yazdir" disabled>${WebDil.t('Yazdır')}</button></div>`);
+    const tarih = modal.querySelector('#mutabakat-tarih');
+    const yazdir = modal.querySelector('[data-action="yazdir"]');
+    let sira = 0;
+    const yukle = async () => {
+      const bu = ++sira;
+      const uyari = modal.querySelector('#mutabakat-uyari');
+      const yazi = modal.querySelector('#mutabakat-yazi');
+      yazdir.disabled = true;
+      try {
+        const m = await Api.get(`/api/tedarikciler/${tedarikci.id}/mutabakat?tarih=${encodeURIComponent(tarih.value)}`);
+        if (bu !== sira) return;
+        uyari.textContent = m.haric_hareket
+          ? WebDil.t('{adet} hareketin tarihi, para birimi ya da tutarı belli değil; yazıdaki bakiyeye girmedi. Göndermeden önce cari hesabı kontrol edin.', { adet: m.haric_hareket })
+          : '';
+        yazi.innerHTML = yaziHtml(m);
+        yazdir.disabled = false;
+      } catch (err) {
+        if (bu !== sira) return;
+        yazi.innerHTML = '';
+        uyari.textContent = err.message;
+      }
+    };
+    tarih.addEventListener('change', yukle);
+    modal.querySelector('[data-action="kapat"]').addEventListener('click', () => UI.closeModal(modal));
+    yazdir.addEventListener('click', () => window.print());
+    await yukle();
   }
 
   function hareketEtiketi(h) {

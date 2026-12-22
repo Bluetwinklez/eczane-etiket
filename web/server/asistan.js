@@ -1,5 +1,6 @@
 // Her iki sohbet yolu ortak dis saglayici sinirini asistan/pencere.js icinde uygular.
 // Burada yalniz yerel sorgu, mesaj dogrulama ve sunucu model ayarlari bulunur.
+const { iptalsizSatis } = require('./satisIptali');
 const { db } = require('./db');
 const { sqlSaatFarki, yerelGun } = require('./zaman');
 const { ASISTAN_SATIS_KOSULU } = require('./kisiselVeriMaske');
@@ -20,7 +21,7 @@ function satisOzeti(subeId, gun) {
   const fark = sqlSaatFarki();
   const bugun = yerelGun();
   const aralik = `-${Math.max(0, gun - 1)} days`;
-  const odemeSuzgeci = ASISTAN_SATIS_KOSULU;
+  const odemeSuzgeci = ASISTAN_SATIS_KOSULU + ` AND ${iptalsizSatis('sa')}`;
   const toplam = db
     .prepare(
       `SELECT COUNT(*) AS satis_adedi, COALESCE(SUM(toplam_tutar), 0) AS ciro FROM satislar sa

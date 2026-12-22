@@ -1,6 +1,7 @@
 // Stok Analizi sayfasi: hangi urun cok gidiyor, hangisi gitmiyor, hangisi bitecek, hangi partinin
 // miadi satilmadan dolacak. Satis hizi secilen donemin NET satisindan (stoga alinan iadeler dusulur) hesaplanir;
 // tahminler gecmis hiza dayanir, kesin degildir.
+const { iptalsizSatis, iptalsizIade } = require('./satisIptali');
 const { db } = require('./db');
 const { netCiro } = require('./netCiro');
 const { sqlYerelGun } = require('./zaman');
@@ -20,14 +21,14 @@ function donemSatis(subeId, basKayma, bitKayma) {
   const satis = db
     .prepare(
       `SELECT sk.ilac_id, SUM(sk.adet) AS adet, SUM(${netCiro()}) AS ciro, SUM(${netCiro()} - sk.alis_fiyati * sk.adet) AS kar
-       FROM satis_kalemleri sk JOIN satislar sa ON sa.id = sk.satis_id WHERE ${sart} GROUP BY sk.ilac_id`
+       FROM satis_kalemleri sk JOIN satislar sa ON sa.id = sk.satis_id WHERE ${iptalsizSatis('sa')} AND ${sart} GROUP BY sk.ilac_id`
     )
     .all(...p);
   const iadeSart = sart.replace(/sa\./g, 'ia.');
   const iade = db
     .prepare(
       `SELECT ik.ilac_id, SUM(ik.adet) AS adet FROM iade_kalemleri ik JOIN iadeler ia ON ia.id = ik.iade_id
-       WHERE ia.stoga_alindi = 1 AND ${iadeSart} GROUP BY ik.ilac_id`
+       WHERE ${iptalsizIade('ia')} AND ia.stoga_alindi = 1 AND ${iadeSart} GROUP BY ik.ilac_id`
     )
     .all(...p);
   const m = new Map();
@@ -67,7 +68,7 @@ function stokAnalizi(subeId, gun, bugun) {
     db
       .prepare(
         `SELECT sk.ilac_id, MAX(${sqlYerelGun('sa.tarih')}) AS gun FROM satis_kalemleri sk JOIN satislar sa ON sa.id = sk.satis_id
-         WHERE sa.sube_id = ? GROUP BY sk.ilac_id`
+         WHERE sa.sube_id = ? AND ${iptalsizSatis('sa')} GROUP BY sk.ilac_id`
       )
       .all(subeId)
       .map((r) => [r.ilac_id, r.gun])

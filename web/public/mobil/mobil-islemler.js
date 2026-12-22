@@ -1112,7 +1112,7 @@ window.EczamEklenti = (M) => {
        <div class="kart bg-krem" style="padding:8px 16px">${
          liste.length
            ? liste
-               .map((x) => `<button class="satir" data-id="${x.id}"><div class="ad">Satış #${x.id}<small>${esc(String(x.tarih).slice(0, 16).replace('T', ' '))} · ${esc(x.musteri_adi || 'Perakende')} · ${esc(ODEME_ADI[x.odeme_tipi] || x.odeme_tipi)}</small></div><span class="rozet">${tl(x.toplam_tutar)}</span></button>`)
+               .map((x) => `<button class="satir" data-id="${x.id}"><div class="ad">Satış #${x.id}<small>${esc(String(x.tarih).slice(0, 16).replace('T', ' '))} · ${esc(x.musteri_adi || 'Perakende')} · ${esc(ODEME_ADI[x.odeme_tipi] || x.odeme_tipi)}${x.iptal_tarihi ? ' · İptal' : ''}</small></div><span class="rozet">${tl(x.toplam_tutar)}</span></button>`)
                .join('')
            : bos('Son 7 günde satış yok')
        }</div>`,

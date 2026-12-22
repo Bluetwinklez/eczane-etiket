@@ -1,3 +1,4 @@
+const { iptalsizSatis } = require('../satisIptali');
 const { yerelGun, sqlYerelGun } = require('../zaman');
 const express = require('express');
 const { randomBytes } = require('node:crypto');
@@ -47,7 +48,7 @@ function geriCagirmaSorgu(ilacId, partiNo, subeId) {
        JOIN satis_kalemleri sk ON sk.id = skp.satis_kalem_id
        JOIN satislar sa ON sa.id = sk.satis_id
        LEFT JOIN musteriler m ON m.id = sa.musteri_id
-       WHERE p.ilac_id = ? AND p.parti_no = ? AND sa.sube_id = ?
+       WHERE p.ilac_id = ? AND p.parti_no = ? AND sa.sube_id = ? AND ${iptalsizSatis('sa')}
        GROUP BY sa.id ORDER BY sa.tarih DESC`
     )
     .all(ilacId, partiNo, subeId);

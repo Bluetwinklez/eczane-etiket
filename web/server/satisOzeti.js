@@ -1,12 +1,14 @@
 // Gölge satış özeti: şube / yerel gün (/ ürün / kategori) bazında satış toplamları.
+// İptal edilen satış (satislar.iptal_tarihi dolu) özete girmez.
 // Ham defter (satislar + satis_kalemleri) tek doğru kaynaktır. Tetikleyiciler her yazmada özetleri
 // aynı işlem içinde günceller; geri alınan işlem özeti de geri alır. Özet yalnızca okuma hızı içindir:
 // bayrak kapalıysa, saat farkı değiştiyse, doldurma sürüyorsa ya da şubede biçimi standart olmayan
 // tarih varsa rapor ham sorguya döner.
+const { iptalsizSatis } = require('./satisIptali');
 const { saatFarki } = require('./zaman');
 
 // Tetikleyici veya tablo tanımı değişirse artırılır; açılışta özet yeniden kurulur.
-const SURUM = 1;
+const SURUM = 2;
 // Bir doldurma adımı (satış sayısı): büyük dosyada olay döngüsünü onlarca ms'den uzun tutmasın.
 const ADIM_SATIS = 500;
 // Bu kadar satışa kadar ilk kurulum açılışta tek seferde biter, üstü arka planda parça parça dolar.
@@ -97,11 +99,11 @@ function kalemYansit(k, isaret, fark) {
   return `
     INSERT INTO satis_ozet_urun (sube_id, gun, ilac_id, kalem_sayisi, adet, ciro)
       SELECT sa.sube_id, ${gunIfadesi('sa.tarih', fark)}, ${k}.ilac_id, 1, COALESCE(${k}.adet, 0), COALESCE(${k}.ara_toplam, 0)
-      FROM satislar sa, satis_ozet_durum d WHERE sa.id = ${k}.satis_id AND ${izlenir('sa.id')}
+      FROM satislar sa, satis_ozet_durum d WHERE sa.id = ${k}.satis_id AND ${iptalsizSatis('sa')} AND ${izlenir('sa.id')}
     ${urunEkle(isaret)};
     INSERT INTO satis_ozet_kategori (sube_id, gun, kategori, kalem_sayisi, ciro)
       SELECT sa.sube_id, ${gunIfadesi('sa.tarih', fark)}, ${kategoriIfadesi('i.kategori')}, 1, COALESCE(${k}.ara_toplam, 0)
-      FROM satislar sa, ilaclar i, satis_ozet_durum d WHERE sa.id = ${k}.satis_id AND i.id = ${k}.ilac_id AND ${izlenir('sa.id')}
+      FROM satislar sa, ilaclar i, satis_ozet_durum d WHERE sa.id = ${k}.satis_id AND ${iptalsizSatis('sa')} AND i.id = ${k}.ilac_id AND ${izlenir('sa.id')}
     ${kategoriEkle(isaret)};`;
 }
 
@@ -112,7 +114,7 @@ function ilacYansit(ilac, isaret, fark) {
     INSERT INTO satis_ozet_kategori (sube_id, gun, kategori, kalem_sayisi, ciro)
       SELECT sa.sube_id, ${gunIfadesi('sa.tarih', fark)}, ${kategoriIfadesi(ilac + '.kategori')}, COUNT(*), SUM(COALESCE(sk.ara_toplam, 0))
       FROM satis_kalemleri sk JOIN satislar sa ON sa.id = sk.satis_id, satis_ozet_durum d
-      WHERE sk.ilac_id = ${ilac}.id AND ${izlenir('sa.id')} GROUP BY 1, 2
+      WHERE sk.ilac_id = ${ilac}.id AND ${iptalsizSatis('sa')} AND ${izlenir('sa.id')} GROUP BY 1, 2
     ${kategoriEkle(isaret)};`;
 }
 
@@ -120,7 +122,7 @@ function tetikleyicileriOlustur(db, fark) {
   const gun = (t) => gunIfadesi(t, fark);
   db.exec(`
     CREATE TRIGGER trg_satis_ozeti_satis_ekle AFTER INSERT ON satislar
-    WHEN EXISTS (SELECT 1 FROM satis_ozet_durum d WHERE ${izlenir('NEW.id')}) BEGIN
+    WHEN ${iptalsizSatis('NEW')} AND EXISTS (SELECT 1 FROM satis_ozet_durum d WHERE ${izlenir('NEW.id')}) BEGIN
       INSERT INTO satis_ozet_gun (sube_id, gun, satis_adedi, toplam_tutar)
         VALUES (NEW.sube_id, ${gun('NEW.tarih')}, 1, COALESCE(NEW.toplam_tutar, 0))
       ${gunEkle('+')};
@@ -128,46 +130,46 @@ function tetikleyicileriOlustur(db, fark) {
 
     -- Yalnızca kalemi satıştan önce yazılmış (yabancı anahtar kapalıyken) kayıtlar için çalışır.
     CREATE TRIGGER trg_satis_ozeti_satis_ekle_kalem AFTER INSERT ON satislar
-    WHEN EXISTS (SELECT 1 FROM satis_kalemleri WHERE satis_id = NEW.id)
+    WHEN ${iptalsizSatis('NEW')} AND EXISTS (SELECT 1 FROM satis_kalemleri WHERE satis_id = NEW.id)
       AND EXISTS (SELECT 1 FROM satis_ozet_durum d WHERE ${izlenir('NEW.id')}) BEGIN
       ${kalemleriYansit('NEW.id', 'NEW.sube_id', gun('NEW.tarih'), '+')}
     END;
 
     -- BEFORE: kademeli silmede kalemler satıştan önce gider, sonra satış satırı artık görünmez.
     CREATE TRIGGER trg_satis_ozeti_satis_sil BEFORE DELETE ON satislar
-    WHEN EXISTS (SELECT 1 FROM satis_ozet_durum d WHERE ${izlenir('OLD.id')}) BEGIN
+    WHEN ${iptalsizSatis('OLD')} AND EXISTS (SELECT 1 FROM satis_ozet_durum d WHERE ${izlenir('OLD.id')}) BEGIN
       INSERT INTO satis_ozet_gun (sube_id, gun, satis_adedi, toplam_tutar)
         VALUES (OLD.sube_id, ${gun('OLD.tarih')}, 1, COALESCE(OLD.toplam_tutar, 0))
       ${gunEkle('-')};
       ${kalemleriYansit('OLD.id', 'OLD.sube_id', gun('OLD.tarih'), '-')}
     END;
 
-    CREATE TRIGGER trg_satis_ozeti_satis_guncelle AFTER UPDATE OF id, sube_id, tarih, toplam_tutar ON satislar
+    CREATE TRIGGER trg_satis_ozeti_satis_guncelle AFTER UPDATE OF id, sube_id, tarih, toplam_tutar, iptal_tarihi ON satislar
     WHEN OLD.id IS NOT NEW.id OR OLD.sube_id IS NOT NEW.sube_id OR OLD.tarih IS NOT NEW.tarih
-      OR OLD.toplam_tutar IS NOT NEW.toplam_tutar BEGIN
+      OR OLD.toplam_tutar IS NOT NEW.toplam_tutar OR (OLD.iptal_tarihi IS NULL) <> (NEW.iptal_tarihi IS NULL) BEGIN
       INSERT INTO satis_ozet_gun (sube_id, gun, satis_adedi, toplam_tutar)
-        SELECT OLD.sube_id, ${gun('OLD.tarih')}, 1, COALESCE(OLD.toplam_tutar, 0) FROM satis_ozet_durum d WHERE ${izlenir('OLD.id')}
+        SELECT OLD.sube_id, ${gun('OLD.tarih')}, 1, COALESCE(OLD.toplam_tutar, 0) FROM satis_ozet_durum d WHERE ${iptalsizSatis('OLD')} AND ${izlenir('OLD.id')}
       ${gunEkle('-')};
       INSERT INTO satis_ozet_gun (sube_id, gun, satis_adedi, toplam_tutar)
-        SELECT NEW.sube_id, ${gun('NEW.tarih')}, 1, COALESCE(NEW.toplam_tutar, 0) FROM satis_ozet_durum d WHERE ${izlenir('NEW.id')}
+        SELECT NEW.sube_id, ${gun('NEW.tarih')}, 1, COALESCE(NEW.toplam_tutar, 0) FROM satis_ozet_durum d WHERE ${iptalsizSatis('NEW')} AND ${izlenir('NEW.id')}
       ${gunEkle('+')};
       INSERT INTO satis_ozet_urun (sube_id, gun, ilac_id, kalem_sayisi, adet, ciro)
         SELECT OLD.sube_id, ${gun('OLD.tarih')}, sk.ilac_id, COUNT(*), SUM(COALESCE(sk.adet, 0)), SUM(COALESCE(sk.ara_toplam, 0))
-        FROM satis_kalemleri sk, satis_ozet_durum d WHERE sk.satis_id = OLD.id AND ${izlenir('OLD.id')} GROUP BY sk.ilac_id
+        FROM satis_kalemleri sk, satis_ozet_durum d WHERE sk.satis_id = OLD.id AND ${iptalsizSatis('OLD')} AND ${izlenir('OLD.id')} GROUP BY sk.ilac_id
       ${urunEkle('-')};
       INSERT INTO satis_ozet_kategori (sube_id, gun, kategori, kalem_sayisi, ciro)
         SELECT OLD.sube_id, ${gun('OLD.tarih')}, ${kategoriIfadesi('i.kategori')}, COUNT(*), SUM(COALESCE(sk.ara_toplam, 0))
         FROM satis_kalemleri sk JOIN ilaclar i ON i.id = sk.ilac_id, satis_ozet_durum d
-        WHERE sk.satis_id = OLD.id AND ${izlenir('OLD.id')} GROUP BY 3
+        WHERE sk.satis_id = OLD.id AND ${iptalsizSatis('OLD')} AND ${izlenir('OLD.id')} GROUP BY 3
       ${kategoriEkle('-')};
       INSERT INTO satis_ozet_urun (sube_id, gun, ilac_id, kalem_sayisi, adet, ciro)
         SELECT NEW.sube_id, ${gun('NEW.tarih')}, sk.ilac_id, COUNT(*), SUM(COALESCE(sk.adet, 0)), SUM(COALESCE(sk.ara_toplam, 0))
-        FROM satis_kalemleri sk, satis_ozet_durum d WHERE sk.satis_id = NEW.id AND ${izlenir('NEW.id')} GROUP BY sk.ilac_id
+        FROM satis_kalemleri sk, satis_ozet_durum d WHERE sk.satis_id = NEW.id AND ${iptalsizSatis('NEW')} AND ${izlenir('NEW.id')} GROUP BY sk.ilac_id
       ${urunEkle('+')};
       INSERT INTO satis_ozet_kategori (sube_id, gun, kategori, kalem_sayisi, ciro)
         SELECT NEW.sube_id, ${gun('NEW.tarih')}, ${kategoriIfadesi('i.kategori')}, COUNT(*), SUM(COALESCE(sk.ara_toplam, 0))
         FROM satis_kalemleri sk JOIN ilaclar i ON i.id = sk.ilac_id, satis_ozet_durum d
-        WHERE sk.satis_id = NEW.id AND ${izlenir('NEW.id')} GROUP BY 3
+        WHERE sk.satis_id = NEW.id AND ${iptalsizSatis('NEW')} AND ${izlenir('NEW.id')} GROUP BY 3
       ${kategoriEkle('+')};
     END;
 
@@ -247,18 +249,18 @@ function araligiDoldur(db, bas, bitis, fark) {
   db.prepare(`
     INSERT INTO satis_ozet_gun (sube_id, gun, satis_adedi, toplam_tutar)
       SELECT sa.sube_id, ${gun}, COUNT(*), SUM(COALESCE(sa.toplam_tutar, 0))
-      FROM satislar sa WHERE sa.id > ? AND sa.id <= ? GROUP BY 1, 2
+      FROM satislar sa WHERE sa.id > ? AND sa.id <= ? AND ${iptalsizSatis('sa')} GROUP BY 1, 2
     ${gunEkle('+')}`).run(bas, bitis);
   db.prepare(`
     INSERT INTO satis_ozet_urun (sube_id, gun, ilac_id, kalem_sayisi, adet, ciro)
       SELECT sa.sube_id, ${gun}, sk.ilac_id, COUNT(*), SUM(COALESCE(sk.adet, 0)), SUM(COALESCE(sk.ara_toplam, 0))
-      FROM satislar sa JOIN satis_kalemleri sk ON sk.satis_id = sa.id WHERE sa.id > ? AND sa.id <= ? GROUP BY 1, 2, 3
+      FROM satislar sa JOIN satis_kalemleri sk ON sk.satis_id = sa.id WHERE sa.id > ? AND sa.id <= ? AND ${iptalsizSatis('sa')} GROUP BY 1, 2, 3
     ${urunEkle('+')}`).run(bas, bitis);
   db.prepare(`
     INSERT INTO satis_ozet_kategori (sube_id, gun, kategori, kalem_sayisi, ciro)
       SELECT sa.sube_id, ${gun}, ${kategoriIfadesi('i.kategori')}, COUNT(*), SUM(COALESCE(sk.ara_toplam, 0))
       FROM satislar sa JOIN satis_kalemleri sk ON sk.satis_id = sa.id JOIN ilaclar i ON i.id = sk.ilac_id
-      WHERE sa.id > ? AND sa.id <= ? GROUP BY 1, 2, 3
+      WHERE sa.id > ? AND sa.id <= ? AND ${iptalsizSatis('sa')} GROUP BY 1, 2, 3
     ${kategoriEkle('+')}`).run(bas, bitis);
   db.prepare("UPDATE satis_ozet_durum SET islenen = ?, guncelleme = datetime('now') WHERE id = 1").run(bitis);
 }
@@ -370,7 +372,7 @@ function denetle(db, { ornekSayisi = 20 } = {}) {
     `).all();
   };
   // Doldurulmamış aralık henüz özette olmamalı; beklenen küme yalnızca izlenen satışları sayar.
-  const kapsam = `WHERE (sa.id <= ${Number(durum.islenen)} OR sa.id > ${Number(durum.kesim)})`;
+  const kapsam = `WHERE ${iptalsizSatis('sa')} AND (sa.id <= ${Number(durum.islenen)} OR sa.id > ${Number(durum.kesim)})`;
   const farklar = [];
   const gunBeklenen = `SELECT sa.sube_id, ${gun} AS gun, COUNT(*) AS satis_adedi, SUM(COALESCE(sa.toplam_tutar, 0)) AS toplam_tutar
     FROM satislar sa ${kapsam} GROUP BY 1, 2`;

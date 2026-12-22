@@ -1,4 +1,5 @@
 // Aday okumaları aynı SQL ile bellek bağlantısında veya salt okunur işçide yürür.
+const { iptalsizSatis } = require('./satisIptali');
 const { yerelGun, sqlYerelGun } = require('./zaman');
 const GUN_MS = 24 * 60 * 60 * 1000;
 
@@ -47,7 +48,7 @@ function bitisTahminleri(baglanti, subeId, filtre = {}) {
       FROM kronik i
       CROSS JOIN satis_kalemleri sk ON sk.ilac_id = i.id
       JOIN satislar sa ON sa.id = sk.satis_id
-      WHERE ${satisKosullar.join(' AND ')}
+      WHERE ${iptalsizSatis('sa')} AND ${satisKosullar.join(' AND ')}
     ),
     alim_gunleri AS (
       SELECT *, MAX(alim_gunu) OVER (PARTITION BY musteri_id, ilac_id) AS son_alim

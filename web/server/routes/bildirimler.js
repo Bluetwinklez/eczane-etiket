@@ -1,4 +1,5 @@
 const express = require('express');
+const { iptalsizSatis } = require('../satisIptali');
 const { db } = require('../db');
 const { bildirimGonder } = require('../bildirim');
 const { requireRole } = require('../auth');
@@ -15,18 +16,18 @@ const SEGMENTLER = {
   kronik: {
     ad: 'Kronik ilaç kullananlar (son 90 gün)',
     sql: `m.id IN (SELECT sa.musteri_id FROM satislar sa JOIN satis_kalemleri sk ON sk.satis_id = sa.id
-           JOIN ilaclar i ON i.id = sk.ilac_id WHERE i.kutu_gun > 0 AND sa.tarih >= datetime('now', '-90 days'))`
+           JOIN ilaclar i ON i.id = sk.ilac_id WHERE ${iptalsizSatis('sa')} AND i.kutu_gun > 0 AND sa.tarih >= datetime('now', '-90 days'))`
   },
   pasif: {
     ad: '90 gündür alışveriş yapmayanlar',
-    sql: `m.id NOT IN (SELECT musteri_id FROM satislar WHERE musteri_id IS NOT NULL AND tarih >= datetime('now', '-90 days'))`
+    sql: `m.id NOT IN (SELECT musteri_id FROM satislar WHERE ${iptalsizSatis()} AND musteri_id IS NOT NULL AND tarih >= datetime('now', '-90 days'))`
   },
   puanli: { ad: '500+ puanı olanlar', sql: 'COALESCE((SELECT SUM(puan) FROM puan_hareketleri p WHERE p.musteri_id = m.id), 0) >= 500' }
 };
 
 function urunTipiAlanlar(tip) {
   return `m.id IN (SELECT sa.musteri_id FROM satislar sa JOIN satis_kalemleri sk ON sk.satis_id = sa.id
-           JOIN ilaclar i ON i.id = sk.ilac_id WHERE i.urun_tipi = '${tip}' AND sa.tarih >= datetime('now', '-180 days'))`;
+           JOIN ilaclar i ON i.id = sk.ilac_id WHERE ${iptalsizSatis('sa')} AND i.urun_tipi = '${tip}' AND sa.tarih >= datetime('now', '-180 days'))`;
 }
 
 function alicilar(segment, kanal) {

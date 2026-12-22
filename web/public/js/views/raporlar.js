@@ -221,6 +221,7 @@
       kolonlar: [
         { alan: 'id', baslik: WebDil.t("İade No") },
         { alan: 'tarih', baslik: WebDil.t("Tarih") },
+        { alan: 'tur', baslik: WebDil.t("Tür") },
         { alan: 'satis_id', baslik: WebDil.t("Satış No") },
         { alan: 'urunler', baslik: WebDil.t("Ürünler") },
         { alan: 'toplam_tutar', baslik: WebDil.t("Tutar"), tl: true },

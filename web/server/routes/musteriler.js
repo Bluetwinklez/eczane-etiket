@@ -1,3 +1,4 @@
+const { iptalsizSatis } = require('../satisIptali');
 const { yerelGun, yerelSimdi } = require('../zaman');
 const express = require('express');
 const { db, baseDb, dbContext } = require('../db');
@@ -199,12 +200,12 @@ router.get('/:id/kullanim-karti', (req, res) => {
       `SELECT i.id, i.ad, i.etken_madde, i.receteli, i.recete_turu,
               MAX(sa.tarih) AS son_alim, SUM(sk.adet) AS toplam_adet,
               (SELECT sk2.kullanim FROM satis_kalemleri sk2 JOIN satislar sa2 ON sa2.id = sk2.satis_id
-                WHERE sa2.musteri_id = sa.musteri_id AND sk2.ilac_id = i.id AND sk2.kullanim IS NOT NULL
+                WHERE sa2.musteri_id = sa.musteri_id AND ${iptalsizSatis('sa2')} AND sk2.ilac_id = i.id AND sk2.kullanim IS NOT NULL
                 ORDER BY sa2.tarih DESC, sk2.id DESC LIMIT 1) AS kullanim
        FROM satis_kalemleri sk
        JOIN satislar sa ON sa.id = sk.satis_id
        JOIN ilaclar i ON i.id = sk.ilac_id
-       WHERE sa.musteri_id = ? AND sa.tarih >= datetime('now', ?) AND i.urun_tipi IN ('ilac', 'takviye')
+       WHERE sa.musteri_id = ? AND ${iptalsizSatis('sa')} AND sa.tarih >= datetime('now', ?) AND i.urun_tipi IN ('ilac', 'takviye')
        GROUP BY i.id ORDER BY son_alim DESC`
     )
     .all(musteri.id, `-${gun} days`);

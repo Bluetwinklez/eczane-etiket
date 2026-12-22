@@ -358,11 +358,12 @@
         const kalem = Number(s.kalem_sayisi) || 0;
         const odeme = ODEME[s.odeme_tipi] || s.odeme_tipi || '—';
         yeni.push({
+          iptal: Boolean(s.iptal_tarihi),
           id: 'satis-' + s.id, sutun: 'gelen', satis: true, satisId: s.id,
           tur: s.recete_no || s.sgk_recete ? 'REÇETE' : 'SATIŞ',
           ad: s.musteri_adi || `Fiş #${s.id}`,
           adet: kalem,
-          ozet: `${kalem} kalem · ${odeme}`,
+          ozet: `${s.iptal_tarihi ? WebDil.t('İptal') + ' · ' : ''}${kalem} kalem · ${odeme}`,
           etiketler: s.recete_no ? [['#REÇETE', 'b']] : [],
           kisi: s.satan_kullanici || '',
           zaman: saat(s.tarih),
@@ -569,7 +570,7 @@
           <td>${k.satis ? `<button type="button" class="secondary ozet-islem" data-ozet-kart="${esc(k.id)}" aria-controls="v15-ins">${esc(k.ad)}</button>`
             : `<a href="#iadeler">${esc(k.ad)}</a>`}</td>
           <td>${esc(k.kisi || '—')}</td><td>${esc(k.odeme || '—')}</td><td class="num"><strong>${UI.tl(k.tutar)}</strong></td>
-          <td>${k.satis ? '<span class="badge ok">Kaydedildi</span>' : '<span class="badge danger">İade alındı</span>'}</td>
+          <td>${k.iptal ? `<span class="badge danger">${WebDil.t('İptal')}</span>` : k.satis ? '<span class="badge ok">Kaydedildi</span>' : '<span class="badge danger">İade alındı</span>'}</td>
         </tr>`).join('')}</tbody></table></div>`;
     };
     const onayHtml = () => {
