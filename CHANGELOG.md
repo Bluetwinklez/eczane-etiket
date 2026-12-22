@@ -5,6 +5,32 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.127]
+
+- Banka mutabakatında eşleştiği gider, çek/senet, sigorta tahsilatı ya da depo ödemesi silinen veya geri alınan hareket yeniden "bekliyor" listesine döner.
+- Raftaki miadı geçmiş kutular artık miad kampanyasının kasada uygulanmasını engellemez; şubeye transferde de onayınız olmadan gönderilmez.
+- Kilitli dönemdeki çek/senet işlemi geri alınamaz; ana sayfadaki SGK grup toplamı iadeleri düşer, iptal edilen satış mükerrer uyarısı vermez.
+
+### Veri taşıma
+
+- Veritabanı yedeğinden ya da programın veritabanından gelen ondalıklı stok ve fiyatlar artık yanlış okunmuyor: 12,000 yazan stok on iki kutu olarak gelir. Buçuklu stoklar yuvarlanmaz, listelenir.
+- Müşteri ve tedarikçi hareket dökümlerinde bakiye kişi başına toplanır; toplanamayan dökümler aktarılmaz ve nedeni yazılır. Aynı adı taşıyan, telefonu ve TC'si olmayan kişiler birleştirilmez, elle ayırmanız için gösterilir. "1900-01-01" gibi boş tarihler tarih sayılmaz.
+- Yüzlerce tablolu veritabanlarında tablo arama geldi. Ürün, müşteri ve tedarikçi tabloları nedeniyle birlikte önerilir ve kendiliğinden okunur; silinmiş ya da pasif kayıtları dışarıda bırakabilirsiniz. Stok, barkod ya da fiyat başka tablodaysa o tabloyu ekleyip birleştirebilirsiniz.
+- Aktarımdan önce deneme sonucu her zaman gösterilir: eklenecek kayıtlar, uyarılar ve dosyadaki toplamla aktarılacak toplamın karşılaştırması.
+
+### Kurulum
+
+- Yeni kurulan program artık boş başlar: tek şube ve varsayılan kullanıcılar gelir; uydurma ürün, müşteri ve depo eklenmez.
+- Eski kurulumlarda Sistem Durumu ekranındaki “Örnek verileri kaldır” düğmesi, hiç kullanılmamış örnek kayıtları listeler; onayınızla ve önce yedek alarak siler.
+- 300 MB’tan büyük yedek seçildiğinde ekran artık ne yapılacağını açıkça söylüyor.
+
+### Stok ve satış
+
+- Sayım sürerken satılan ya da stoğa giren ürün artık sessizce yanlış stokla kapanmıyor. Program yalnız o ürün için "yeniden sayın" der, kaç kutunun çıktığını yazar. Satılan kutunun karekodu sayımda okutulduysa adet kendiliğinden düşülür.
+- Kasada satılmış SGK reçetesi Medula'dan gelince ikinci satış açılmıyor, var olan satışa bağlanıyor. Ürün ya da adet farklıysa reçete yazılmıyor, farkları gösterilip kararı size soruluyor.
+- Kampanyalı satışta indirim yalnız kampanyalı ürünün satırından düşülüyor. e-Arşiv faturası, yazarkasa ve muhasebe paketindeki KDV buna göre hesaplanıyor; daha önce kesilmiş faturalar değişmiyor.
+- Siparişte "Teslim Alındı (Stoğa Ekle)" artık mal kabul kaydı açıyor. Sonradan gelen faturayı bu girişe bağlayabilirsiniz, mal ikinci kez stoğa girmiyor. Fatura önce stoğa alındıysa program bunu söyleyip siparişi o girişe bağlıyor.
+
 ## [1.14.126]
 
 ### Satış

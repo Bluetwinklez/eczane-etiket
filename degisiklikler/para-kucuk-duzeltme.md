@@ -1,3 +1,0 @@
-- Banka mutabakatında eşleştiği gider, çek/senet, sigorta tahsilatı ya da depo ödemesi silinen veya geri alınan hareket yeniden "bekliyor" listesine döner.
-- Raftaki miadı geçmiş kutular artık miad kampanyasının kasada uygulanmasını engellemez; şubeye transferde de onayınız olmadan gönderilmez.
-- Kilitli dönemdeki çek/senet işlemi geri alınamaz; ana sayfadaki SGK grup toplamı iadeleri düşer, iptal edilen satış mükerrer uyarısı vermez.
