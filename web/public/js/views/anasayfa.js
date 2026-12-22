@@ -436,7 +436,7 @@ const AnaSayfaView = (() => {
               <span class="islem-ikon" style="background:${avatarTonu(ad)}">${UI.esc(basHarfler(ad))}</span>
               <span class="islem-metin"><b>${UI.esc(ad)}</b><small>${UI.esc(urun)} · ${d.toLocaleString('tr-TR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</small></span>
               <span class="islem-tutar">${UI.tl(s.toplam_tutar)}<small>${s.iptal_tarihi ? `<span class="badge danger">${WebDil.t('İptal')}</span>` : ODEME[s.odeme_tipi] || s.odeme_tipi}</small></span>
-              <button type="button" class="secondary" data-fis-goster="${Number(s.id)}" aria-label="${WebDil.t('Fiş')} #${Number(s.id)}">${WebDil.t('Fiş')}</button>
+              <button type="button" class="secondary" data-fis-goster="${Number(s.id)}" aria-label="Fiş #${Number(s.id)}">Fiş</button>
             </li>`;
           })
           .join('')
@@ -559,8 +559,8 @@ const AnaSayfaView = (() => {
               .join('')}
           </div>
           <a class="buton-link" href="#satis">${Ikon.svg('satis')} Satış Başlat</a>
-          ${yoneticiMi ? `<a class="buton-link ikincil" href="#giderler?yeni=1">${WebDil.t('Gider ekle')}</a>` : ''}
-          <a class="buton-link ikincil" href="#kasa-kapanisi?kapat=1">${WebDil.t('Kasayı kapat')}</a>
+          ${yoneticiMi ? `<a class="buton-link ikincil" href="#giderler?yeni=1">Gider ekle</a>` : ''}
+          <a class="buton-link ikincil" href="#kasa-kapanisi?kapat=1">Kasayı kapat</a>
           ${yoneticiMi ? `<a class="buton-link ikincil" href="#mal-kabul">${Ikon.svg('mal-kabul')} Mal Kabul</a>` : ''}
         </section>
 

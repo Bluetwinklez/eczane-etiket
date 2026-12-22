@@ -523,6 +523,7 @@ test('geri alma dugmesi cift tikta tek uygulama penceresi acar ve tek istek gond
   const bos = { querySelectorAll: () => [], querySelector: () => null, addEventListener() {} };
   const container = { querySelector: (secici) => secici === '#vt-gecmis' ? gecmis : bos };
   const UI = {
+    kilitli: (f) => f,
     esc: String,
     tarih: String,
     closeModal(modal) { modal.isConnected = false; },

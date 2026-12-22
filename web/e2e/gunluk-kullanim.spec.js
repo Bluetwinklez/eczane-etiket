@@ -32,6 +32,12 @@ test('yavaş sunucuda iki kez basılan kasa hareketi tek kayıt olur', async ({ 
   await yanit;
   await expect(page.locator('#kh-tbody tr')).toHaveCount(1);
   expect(say(eczam, 'kasa_hareketleri')).toBe(1);
+
+  await form.locator('[name="tutar"]').fill('500');
+  await form.locator('[name="aciklama"]').fill('Bozuk para');
+  await form.locator('[name="aciklama"]').press('Enter');
+  await expect(page.locator('#kh-tbody tr')).toHaveCount(2);
+  expect(say(eczam, 'kasa_hareketleri')).toBe(2);
 });
 
 test('yazılmış pencere dışarı tıklamayla kapanmaz, Esc sorar; boş pencere hemen kapanır', async ({ page, eczam }) => {
@@ -121,6 +127,16 @@ test('kasada: tahsilat al, eksik defteri ve yeni ürün; imleç aramaya döner, 
 
   for (const kod of ['9900100000029', '9900100000029']) await okut(kod);
   await expect(page.getByRole('spinbutton', { name: 'Adet · Raftaki ürün', exact: true })).toHaveValue('2');
+
+  // Satış biter ve fiş açılır (fiş gövdesi ortak betikten gelir)
+  const hatalar = [];
+  page.on('pageerror', (e) => hatalar.push(e.message));
+  await page.locator('#pos-tamamla').click();
+  const fis = page.locator('#fis-icerik');
+  await expect(fis).toContainText('Satış Tamamlandı');
+  await expect(fis).toContainText('Raftaki ürün');
+  await expect(fis).toContainText('Toplam');
+  expect(hatalar).toEqual([]);
 });
 
 test('stok ekle, sayfa sabitleme, gider kısayolu ve geçmiş fiş kopyası', async ({ page, eczam }) => {

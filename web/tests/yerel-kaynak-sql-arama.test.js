@@ -122,7 +122,8 @@ test('arayüzde SQL Server seç açıldığında 64/32 bit, servis ve LocalDB su
     {
       Api: { get: async (rota) => { assert.equal(rota, `${API}/sql/sunucular`); return { sunucular: beklenen }; } },
       Option: function Option(text, value) { return { text, value }; },
-      clearTimeout() {}
+      clearTimeout() {},
+      UI: { kilitli: (f) => f }
     }
   );
 

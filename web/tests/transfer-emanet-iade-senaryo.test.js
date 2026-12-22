@@ -244,7 +244,7 @@ test('depoya iade: belge numarası boşken bekleyen onay ikinci istek göndermez
   const gosterge = { gruplar: [{ tedarikci_id: null, tedarikci_adi: 'Depo', toplam: 0, kalemler: [] }] };
   runInNewContext(readFileSync(require.resolve('../public/js/views/depoIade.js'), 'utf8'), {
     Views, document: { getElementById: () => alan }, WebDil: { t: String },
-    UI: { esc: String, tl: String, toast() {}, onay: async () => true },
+    UI: { kilitli: (f) => f, esc: String, tl: String, toast() {}, onay: async () => true },
     Api: {
       get: async (yol) => yol.startsWith(DEPO + '/adaylar') ? gosterge : [],
       post: async (yol, govde) => {

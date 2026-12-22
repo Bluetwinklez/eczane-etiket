@@ -32,7 +32,7 @@ for (const [secim, fiyat] of [['haric', 100], ['dahil', 110]]) {
         let urun;
         return { sec(u) { urun = u; }, urun: () => urun };
       } } },
-      UI: { esc: String, tl: (n) => `${n} TL`, tarih: String, bugun: () => '2026-01-10',
+      UI: { kilitli: (f) => f, esc: String, tl: (n) => `${n} TL`, tarih: String, bugun: () => '2026-01-10',
         openModal(html) { modal.innerHTML = html; return modal; }, closeModal() {},
         toast(metin, tur) { bildirimler.push({ metin, tur }); } },
       WebDil: { t: (s) => s },
