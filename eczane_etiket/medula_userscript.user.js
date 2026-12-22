@@ -276,6 +276,7 @@
 
     // Medula sayfasına yüzen buton ekle
     function dugmeleriEkle() {
+        faturaDugmesi();
         if (document.getElementById("btn-medula-etiket-aktar")) return;
         const btn = document.createElement("button");
         btn.id = "btn-medula-etiket-aktar";
@@ -297,7 +298,13 @@
         btn.style.fontFamily = "sans-serif";
         btn.onclick = sendToLabelApp;
         document.body.appendChild(btn);
-        if (!web || !izinliAdres() || !dugmeCercevesi()) return;
+    }
+
+    // Çerçeveler ayrı ayrı yüklenir: en büyük çerçeve sonradan değişirse düğme eskisinden kalkar, yenisine gelir
+    function faturaDugmesi() {
+        const eski = document.getElementById("btn-medula-fatura-aktar");
+        if (!web || !izinliAdres() || !dugmeCercevesi()) return eski?.remove();
+        if (eski) return;
         const fatura = document.createElement("button");
         fatura.id = "btn-medula-fatura-aktar";
         fatura.type = "button";

@@ -166,7 +166,10 @@ async function medulaKur(page, sayfalar, cevap = () => ({ status: 201, json: { k
   const gelen = [];
   await page.route('**/*', async (r) => {
     const u = new URL(r.request().url());
-    if (u.hostname === 'medeczane.sgk.gov.tr') return r.fulfill({ contentType: 'text/html; charset=utf-8', body: sayfalar[u.pathname] || '' });
+    if (u.hostname === 'medeczane.sgk.gov.tr') {
+      if (u.searchParams.has('gec')) await new Promise((t) => setTimeout(t, 1500));
+      return r.fulfill({ contentType: 'text/html; charset=utf-8', body: sayfalar[u.pathname] || '' });
+    }
     if (u.hostname !== 'eczam.test') return r.abort();
     const headers = { 'Access-Control-Allow-Origin': 'https://medeczane.sgk.gov.tr', 'Access-Control-Allow-Headers': 'Content-Type, X-Medula-Key', 'Access-Control-Allow-Methods': 'POST' };
     if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 204, headers });
@@ -195,9 +198,10 @@ test('betik: ayni kokendeki cercevede ve sonradan yuklenen tabloyu okur, dugme b
   expect(JSON.stringify(gelen)).not.toMatch(/AYSE|SENTETIK/);
 });
 
-test('betik: cerceve takimli sayfada dugme en buyuk cercevededir', async ({ page }) => {
-  const gelen = await medulaKur(page, { '/': '<!doctype html><title>x</title><frameset cols="20%,80%"><frame src="/menu" name="menu"><frame src="/liste" name="liste"></frameset>',
-    '/menu': html('menü'), '/liste': html(`<table>${BASLIK}${satirlar(1, 1)}</table>`) });
+// Yavaş başlık betiği: büyük çerçevenin gövdesi yokken küçük çerçeve hazır olur; düğme sonra doğru yere geçmeli
+for (const gec of ['', '<script src="/yavas.js?gec"></script>']) test(`betik: cerceve takimli sayfada dugme en buyuk cercevededir${gec && ' (liste geç yüklenir)'}`, async ({ page }) => {
+  const gelen = await medulaKur(page, { '/': `<!doctype html><title>x</title><frameset cols="20%,80%"><frame src="/menu" name="menu"><frame src="/liste" name="liste"></frameset>`,
+    '/menu': html('menü'), '/liste': html(`<table>${BASLIK}${satirlar(1, 1)}</table>`).replace('<body>', () => gec + '<body>') });
   await expect(page.frame('liste').locator('#btn-medula-fatura-aktar')).toHaveCount(1);
   await expect(page.frame('menu').locator('#btn-medula-fatura-aktar')).toHaveCount(0);
   await page.frame('liste').locator('#btn-medula-fatura-aktar').click();
