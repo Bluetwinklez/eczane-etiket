@@ -5,6 +5,36 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.121]
+
+- İki satırlı termal faturalarda miktar, mal fazlası ve ödeme gününe göre vade daha doğru okunur.
+- Dövizli faturalarda ürünler ve toplamlar belgenin para biriminde korunur; TL karşılıklarıyla karışmaz.
+- Dövizli faturanın stok maliyetine, alış fiyatına ve tedarikçi borcuna TL gibi işlenmesi engellenir.
+- "Şimdi yedek al" artık arka planda çalışıyor; büyük veride yedek alınırken kasalar ve diğer ekranlar donmuyor.
+- Yedek sürerken tekrar tıklanırsa ikinci yedek başlamıyor, "Bir yedekleme zaten sürüyor" uyarısı çıkıyor.
+- Geri yüklemeden önceki güvenlik yedeği bilerek eskisi gibi bırakıldı: geri yükleme yedek bitmeden başlamamalı.
+
+### Fatura
+
+- Parçalı teslimde ödeme şekli ya da vade değişince bütün teslim borçları birlikte güncellenir; toplam borç fatura tutarını aşmaz.
+- Cari ters kayıt yapılan fatura yeniden işlenebilir, iptal edilen fatura yeniden yüklenebilir; stok girişi geri alınınca ürünün alış fiyatı da eski hâline döner.
+- Aynı belge numaralı iade hem "Depoya İade" hem iade faturasıyla borçtan iki kez düşülmez.
+- Mal önce faturasız girildiyse faturasını stoğa alırken program uyarır ve onayınızı ister; otomatik stok girişi bu durumda bekler.
+- Fotoğraftan okunan ya da elle girilen faturada toplamın altında yazan iskonto artık ürünlerin birim maliyetine dağıtılıyor; önceden maliyet olduğundan yüksek yazılıyordu. Önceki girişlerin maliyeti değişmez.
+- Vergi numarası farklı olan depo, adı benziyor diye artık seçilmiyor. Yalnız adıyla bulunan depoda "adla eşleşti, kontrol edin" yazıyor.
+- Fatura listesinde, aylık toplamlarda ve Excel'de her para biriminin toplamı ayrı yazılıyor, mükerrer belgeler toplama girmiyor. İptal edilen faturalar ve geri alınan girişler fiyat önerilerinde ve depo karşılaştırmasında kullanılmıyor.
+- Telefonda bir fatura satırını düzenleyince faturadaki satırların PSF değerleri artık silinmiyor.
+- Başka bir cihaz faturayı değiştirdiğinde telefon güncel hâli kendiliğinden yeniler; "Faturayı onayla" ve ödeme şekli ikinci denemede çalışır.
+- Stoğa alırken ürünü eşleşmeyen satırlar adıyla sayılır ve eşleştirmenin önce bilgisayarda yapılması gerektiği açıkça yazılır.
+- Bilgisayar kapalıyken telefon uygulaması birkaç saniyede kayıtlı kopyayı açar; fatura bildirimleri ve düğmeleri İngilizce de çevrildi.
+
+### Satış
+
+- Sepetteki kutu sayısından fazla karekod artık satışa bağlanmaz; kasada adet azaltılınca en son okutulan seri listeden çıkarılır ve size söylenir.
+- Tamamı ya da bir kısmı sadakat puanıyla ödenen satışın iadesinde, iade edilen kısım oranında puan geri verilir; birden çok kısmi iade toplamda kullanılan puandan fazlasını vermez.
+- İlaç bitiş hatırlatması gönderilemezse dönem "hatırlatıldı" sayılmaz; hata görünür ve yeniden deneyebilirsiniz.
+- Hatayla biten sabah İTS kontrolü aynı gün 30 dakika arayla en çok 3 kez kendiliğinden yeniden denenir; ayrıca "Hatalı kontrolü yeniden dene" düğmesi eklendi. Kasa özeti büyük veride daha hızlı açılır.
+
 ## [1.14.120]
 
 - İki satırlı termal faturalarda miktar, mal fazlası ve ödeme gününe göre vade daha doğru okunur.

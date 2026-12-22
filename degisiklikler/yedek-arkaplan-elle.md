@@ -1,3 +1,0 @@
-- "Şimdi yedek al" artık arka planda çalışıyor; büyük veride yedek alınırken kasalar ve diğer ekranlar donmuyor.
-- Yedek sürerken tekrar tıklanırsa ikinci yedek başlamıyor, "Bir yedekleme zaten sürüyor" uyarısı çıkıyor.
-- Geri yüklemeden önceki güvenlik yedeği bilerek eskisi gibi bırakıldı: geri yükleme yedek bitmeden başlamamalı.
