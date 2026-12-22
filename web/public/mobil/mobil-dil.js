@@ -425,7 +425,21 @@
     'Muhasebe': 'Accounting', 'Hasılat, kâr, borç': 'Revenue, profit, debt', 'Bu hafta': 'This week', 'Bu ay': 'This month', 'Net hasılat': 'Net revenue', 'Net kâr': 'Net profit',
     'Brüt hasılat': 'Gross revenue', 'Müşteri iadeleri': 'Customer refunds', 'Satılan malın maliyeti': 'Cost of goods sold', 'İşletme giderleri': 'Operating expenses',
     'Alış ve borç': 'Purchases and debt', 'Alış faturaları': 'Purchase invoices', 'Alış iadeleri': 'Purchase returns', 'Tedarikçi borcu': 'Supplier debt',
-    'Vadesi geçmiş borç': 'Overdue debt', 'Veresiye alacağı': 'Credit receivable', 'Ayrıntılı rapor, CSV ve PDF bilgisayardan alınır.': 'Detailed reports, CSV and PDF are available on the computer.'
+    'Vadesi geçmiş borç': 'Overdue debt', 'Veresiye alacağı': 'Credit receivable', 'Ayrıntılı rapor, CSV ve PDF bilgisayardan alınır.': 'Detailed reports, CSV and PDF are available on the computer.',
+    // Fatura satırı eşleştirme ve fatura bilgileri
+    'Ürünle eşleştir': 'Match to product', 'Ürünü değiştir': 'Change product', 'Eşleşmeyi kaldır': 'Remove match', 'Bağlı ürün:': 'Linked product:',
+    'Katalogdaki bir ürüne bağlı değil': 'Not linked to a catalog product', 'Barkodla bağlandı. Yanlışsa satırın barkodunu düzeltin.': 'Linked by barcode. If it is wrong, correct the barcode on the line.',
+    'Öneriler yükleniyor…': 'Loading suggestions…', 'Barkodu aynı': 'Same barcode',
+    'Öneri yok. Ürünü arayın ya da barkodunu okutun.': 'No suggestions. Search for the product or scan its barcode.',
+    'Öneriler yüklenemedi. Ürünü arayın ya da barkodunu okutun.': 'Suggestions could not be loaded. Search for the product or scan its barcode.',
+    'Bu barkod katalogda yok, TİTCK listesinde var:': 'This barcode is not in the catalog but is in the TİTCK list:', 'Satış fiyatı (TL)': 'Sale price (TL)', 'Alış fiyatı:': 'Purchase price:',
+    'Kataloğa ekle ve bağla': 'Add to catalog and link', 'Kataloğa eklendi': 'Added to catalog', 'Stoğa alınacak satır yok': 'There are no lines to add to stock',
+    'Eşleşme kaldırıldı; bu tedarikçi için unutuldu.': 'Match removed and forgotten for this supplier.', 'Bütün satırlar bir ürüne bağlı.': 'All lines are linked to a product.',
+    'Fatura bilgilerini değiştir': 'Edit invoice details', 'Fatura bilgileri': 'Invoice details', 'Tedarikçi adı': 'Supplier name', 'VKN / TCKN': 'Tax / ID no.',
+    'Tarih': 'Date', 'Fatura no': 'Invoice no.', 'Not': 'Note', 'Kontrol edin': 'Please check',
+    'Vade tarihi': 'Due date', 'KDV hariç toplam': 'Total excl. VAT', 'KDV toplamı': 'VAT total', 'Ödenecek toplam': 'Total payable', 'Para birimi': 'Currency',
+    'Bu fatura onaylı. Değişiklik kaydedilince yeniden onaylamanız gerekir.': 'This invoice is approved. Saving a change means you must approve it again.',
+    'Değişiklik yapmadınız.': 'You made no changes.', 'Fatura bilgileri kaydedildi.': 'Invoice details saved.'
   };
 
   // Birlesik / degiskenli metinler icin kurallar: [desen, uretici]
@@ -507,7 +521,9 @@
     [/^en yakın SKT (.+)$/, (m) => `earliest expiry ${m[1]}`],
     [/^Dönem (\d{4}-\d\d)$/, (m) => `Period ${m[1]}`],
     [/^sürüm (\d+)$/, (m) => `version ${m[1]}`],
-    [/^Ürün bilgisayarda eşleştirilmeli: (\d+) satır katalogla eşleşmedi \((.+)\)\. Önce bilgisayarda bu satırlara ürün bağlayın, sonra stoğa alın\.$/, (m) => `Match the products on the computer first: ${m[1]} ${m[1] === '1' ? 'line is' : 'lines are'} not matched to the catalog (${m[2]}). Link products to these lines on the computer, then add to stock.`],
+    [/^(\d+) satır katalogla eşleşmedi \((.+)\)\. Bu satırlarda “Ürünle eşleştir” düğmesine basıp ürünü seçin, sonra stoğa alın\.$/, (m) => `${m[1]} ${m[1] === '1' ? 'line is' : 'lines are'} not matched to the catalog (${m[2]}). Tap “Match to product” on these lines and pick the product, then add to stock.`],
+    [/^Ürün bağlandı\. (\d+) satır daha eşleşmeyi bekliyor\.$/, (m) => `Product linked. ${m[1]} more ${m[1] === '1' ? 'line needs' : 'lines need'} matching.`],
+    [/^(.+) Fatura değiştiği için yeniden onay bekliyor\.$/, (m) => `${cevirMetin(m[1])} The invoice changed and needs approval again.`],
     [/^(Pzt|Sal|Çar|Per|Cum|Cmt|Paz): (.+)$/, (m) => `${SOZLUK[m[1]]}: ${m[2]}`]
   ];
   const KARSI = { dünden: 'yesterday', 'önceki 7 günden': 'the previous 7 days', 'geçen ayın aynı gününden': 'the same day last month' };

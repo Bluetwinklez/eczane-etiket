@@ -85,9 +85,14 @@ test('B2: 409 yanıtında api() hatası revizyon çakışmasını okunur biçimd
   assert.equal(hata.data.guncel_revizyon, 3);
 });
 
-test('B3: stoğa alma eşleşmeyen satırları adıyla sayar ve ürünün bilgisayarda eşleşmesi gerektiğini söyler', () => {
+test('B3: stoğa alma eşleşmeyen satırları adıyla sayar ve telefondaki "Ürünle eşleştir" düğmesini gösterir', () => {
   const js = mobil('mobil-islemler.js');
-  assert.match(js, /bilgisayarda eşleştirilmeli/);
+  assert.match(js, /FE\.stokEngeliMetni\(eslesmeyenler\)/);
+  const { stokEngeliMetni } = require('../public/mobil/fatura-eslestirme');
+  assert.equal(stokEngeliMetni([{ ad: 'Deneme A' }, { ad: 'Deneme B' }]),
+    '2 satır katalogla eşleşmedi (Deneme A, Deneme B). Bu satırlarda “Ürünle eşleştir” düğmesine basıp ürünü seçin, sonra stoğa alın.');
+  assert.match(stokEngeliMetni(['A', 'B', 'C', 'D', 'E'].map((ad) => ({ ad }))), /^5 satır .*\(A, B, C ve 2 satır daha\)/);
+  assert.doesNotMatch(js, /bilgisayarda eşleştirilmeli/);
   assert.match(js, /satirlar\.filter\(\(s\) => !s\.ilac_id\)/);
   assert.doesNotMatch(js, /katalog ürünüyle eşleşmedi; önce eşleştirin/);
 });

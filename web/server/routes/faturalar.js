@@ -139,7 +139,7 @@ function fiyatBilgisiEkle(kalemler, fatura) {
   const katalog = new Map();
   for (let i = 0; i < ilacIdleri.length; i += 500) {
     const parca = ilacIdleri.slice(i, i + 500);
-    const urunler = db.prepare(`SELECT id, alis_fiyati, satis_fiyati FROM ilaclar WHERE id IN (${parca.map(() => '?').join(',')})`).all(...parca);
+    const urunler = db.prepare(`SELECT id, ad, alis_fiyati, satis_fiyati FROM ilaclar WHERE id IN (${parca.map(() => '?').join(',')})`).all(...parca);
     for (const urun of urunler) katalog.set(urun.id, urun);
   }
   const sonAlislar = sonAlisMaliyetleri(fatura, kalemler);
@@ -152,7 +152,7 @@ function fiyatBilgisiEkle(kalemler, fatura) {
     // Katalogdaki alis fiyati MF dahil birim maliyettir; karsilastirma da ayni temelde yapilir
     const yeni = maliyet.birim_maliyet_dahil;
     const degisim = fatura.para_birimi === 'TRY' && u && u.alis_fiyati > 0 && yeni !== null ? y2(((yeni - u.alis_fiyati) / u.alis_fiyati) * 100) : null;
-    const satir = { ...k, net_birim_haric: n.haric, net_birim_dahil: n.dahil, birim_maliyet: yeni, maliyet, katalog_alis: u ? u.alis_fiyati : null, katalog_satis: u ? u.satis_fiyati : null, alis_degisim: degisim, son_alis_maliyeti: sonAlislar.get(k.ilac_id) ?? null, gecmis_maliyet: gecmis.get(k.id) ?? null };
+    const satir = { ...k, net_birim_haric: n.haric, net_birim_dahil: n.dahil, birim_maliyet: yeni, maliyet, katalog_ad: u ? u.ad : null, katalog_alis: u ? u.alis_fiyati : null, katalog_satis: u ? u.satis_fiyati : null, alis_degisim: degisim, son_alis_maliyeti: sonAlislar.get(k.ilac_id) ?? null, gecmis_maliyet: gecmis.get(k.id) ?? null };
     return { ...satir, ...kalemGuveni(satir) };
   });
 }
@@ -2877,7 +2877,9 @@ router.put('/:id/kalem/:sira/ilac', faturaYetki('duzenle'), (req, res) => {
   const hedef = (req.body || {}).ilac_id;
   if (hedef !== null && !(Number.isSafeInteger(hedef) && hedef > 0)) return res.status(400).json({ error: 'Ürün seçin' });
   if (hedef !== null && !idIleIlac.get(hedef)) return res.status(404).json({ error: 'Ürün katalogda bulunamadı' });
-  if (kalem.barkod && barkodlaIlac.get(kalem.barkod)) return res.status(409).json({ error: 'Bu satırın barkodu zaten katalogdaki bir ürünle eşleşiyor.' });
+  // Ürün, fatura okunduktan sonra kataloğa eklenmiş olabilir: satır barkodunun kendi ürününe bağlanabilir
+  const barkodUrunu = kalem.barkod ? barkodlaIlac.get(kalem.barkod) : null;
+  if (barkodUrunu && barkodUrunu.id !== hedef) return res.status(409).json({ error: 'Bu satırın barkodu zaten katalogdaki bir ürünle eşleşiyor.' });
   let yeniRevizyon;
   db.exec('BEGIN IMMEDIATE');
   try {
@@ -2906,10 +2908,10 @@ router.put('/:id/kalem/:sira/ilac', faturaYetki('duzenle'), (req, res) => {
       db.exec('ROLLBACK');
       return revizyonCakismasiYaniti(res, art.guncelRevizyon);
     }
-    db.prepare('UPDATE fatura_kalemleri SET ilac_id = ?, ilac_kaynak = ? WHERE id = ?').run(hedef, hedef === null ? null : 'elle', kalem.id);
+    db.prepare('UPDATE fatura_kalemleri SET ilac_id = ?, ilac_kaynak = ? WHERE id = ?').run(hedef, hedef === null ? null : barkodUrunu ? 'barkod' : 'elle', kalem.id);
     // Ayni tedarikcinin bu subedeki sonraki faturalarinda bu urun kodu, ad (ya da barkod) kendiliginden baglansin;
     // baglanti kaldirilirsa yalnizca bu subenin hafizasindan unutulur. Her degisiklik eslesme gecmisine yazilir.
-    hafizayaYaz({ subeId: taze.sube_id, ted: tedarikciAnahtari(taze), kalem, ilacId: hedef, kullaniciId: req.user.id, faturaId: taze.id, gerekce: ger.gerekce });
+    if (!barkodUrunu) hafizayaYaz({ subeId: taze.sube_id, ted: tedarikciAnahtari(taze), kalem, ilacId: hedef, kullaniciId: req.user.id, faturaId: taze.id, gerekce: ger.gerekce });
     // Onaylanmis faturada baglanti degisirse isaretler gecersizlesir: yeniden kontrol edilsin
     if (taze.durum === 'onaylandi') basligiYaz(taze.id, {}, { durum: 'kontrol' });
     db.prepare('UPDATE faturalar SET onay_kontrol = NULL WHERE id = ?').run(taze.id);
