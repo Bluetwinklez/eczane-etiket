@@ -227,7 +227,7 @@ test('Faturalar listesi geç çizildiğinde arama düğümü ve odağı korunur'
     container, view: { filtre: { q: 'Deneme' } }, listeIstekleri: new WeakMap(), URLSearchParams,
     Api: { get: (adres) => adres.startsWith('/api/faturalar?') ? yanit : { tedarikciler: [] } },
     DURUM_SECENEK: [], DURUM_CIPLERI: [], ODEME_HIZLI: [], ODEME_SEKLI: {}, TIP_SECENEK: [], UI: { tl: String, esc: String }, WebDil: { t: String }, yzUyarisi: () => '',
-    faturaSayisi: String
+    faturaSayisi: String, belgeParasi: String
   });
   alan.value = 'Deneme Urun 1 ';
   yanitla({ kayitlar: [], sonraki_imlec: null });
