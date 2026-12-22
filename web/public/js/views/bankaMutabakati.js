@@ -72,7 +72,7 @@
                   <td>${UI.esc(h.eslesme_notu || '')}</td>
                   <td style="white-space:nowrap">${
                     h.durum === 'bekliyor'
-                      ? `<button type="button" data-eslestir="${h.id}">Eşleştir</button> <button type="button" class="secondary" data-acikla="${h.id}">Açıkla</button>${admin ? ` <button type="button" class="secondary" data-sil="${h.id}">Sil</button>` : ''}`
+                      ? `<button type="button" data-eslestir="${h.id}">Eşleştir</button>${h.tutar > 0 && Views.sgkOdeme ? ` <button type="button" class="secondary" data-sgk="${h.id}">SGK ödemesi</button>` : ''} <button type="button" class="secondary" data-acikla="${h.id}">Açıkla</button>${admin ? ` <button type="button" class="secondary" data-sil="${h.id}">Sil</button>` : ''}`
                       : `<button type="button" class="secondary" data-geri="${h.id}">Geri al</button>`
                   }</td>
                 </tr>`;
@@ -138,6 +138,8 @@
         if (es) return eslestirAc(Number(es.dataset.eslestir));
         const ac = e.target.closest('[data-acikla]');
         if (ac) return aciklaAc(Number(ac.dataset.acikla));
+        const sgk = e.target.closest('[data-sgk]');
+        if (sgk) return Views.sgkOdeme.odemeAc({ hareketId: Number(sgk.dataset.sgk), kaydedildi: async () => { await hesaplariYenile(); await listeYukle(); } });
         const geri = e.target.closest('[data-geri]');
         const sil = e.target.closest('[data-sil]');
         try {

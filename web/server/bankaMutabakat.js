@@ -6,7 +6,7 @@ const { db } = require('./db');
 const y2 = (n) => Math.round(n * 100) / 100;
 const PENCERE = 5; // gun
 const KOMISYON_EN_FAZLA = 0.05; // POS'ta bankanin kestigi en yuksek oran
-const TIPLER = { pos: 'POS günü', sigorta_tahsilat: 'Özel sigorta ödemesi', cek_senet: 'Çek/senet', tedarikci_odeme: 'Tedarikçi ödemesi', gider: 'Gider' };
+const TIPLER = { pos: 'POS günü', sgk_odeme: 'SGK ödemesi', sigorta_tahsilat: 'Özel sigorta ödemesi', cek_senet: 'Çek/senet', tedarikci_odeme: 'Tedarikçi ödemesi', gider: 'Gider' };
 
 function gunEkle(gun, n) {
   const d = new Date(gun + 'T00:00:00Z');
@@ -14,6 +14,25 @@ function gunEkle(gun, n) {
   return d.toISOString().slice(0, 10);
 }
 const gunFarki = (a, b) => Math.round((new Date(a + 'T00:00:00Z') - new Date(b + 'T00:00:00Z')) / 86400000);
+
+// Geri alinmis (ters kaydi acilmis) tedarikci odemesi artik yok sayilir; t: hareket tablosunun takma adi
+const tersKayitsiz = (t) => `${t}.ters_odeme_id IS NULL AND NOT EXISTS (SELECT 1 FROM tedarikci_hareketleri x WHERE x.ters_odeme_id = ${t}.id OR x.ters_hareket_id = ${t}.id)`;
+
+// Karsiligi silinen, geri alinan ya da tutari degisen eslesmeleri "bekliyor" yapar. zorla: kayit durdugu halde
+// geri alinan islem (cek portfoye donerse) icin [tip, ref]. Kayit silen/geri alan yollar ayni islemin icinde cagirir;
+// banka ekrani acilinca da eskiden sahipsiz kalmis eslesmeler onarilir.
+function kopuklariCoz(subeId, zorla = []) {
+  const var_ = (tablo, ek) => `EXISTS (SELECT 1 FROM ${tablo} k WHERE k.id = CAST(h.eslesme_ref AS INTEGER) AND k.sube_id = h.sube_id AND ABS(k.tutar - ABS(h.tutar)) < 0.005${ek})`;
+  return db.prepare(`UPDATE banka_hareketleri AS h SET durum = 'bekliyor', eslesme_tip = NULL, eslesme_ref = NULL,
+      eslesme_notu = substr('Eşleşen kayıt silindi, geri alındı ya da değişti; yeniden eşleştirin. Önceki: ' || COALESCE(h.eslesme_notu, '-'), 1, 200)
+    WHERE h.sube_id = ? AND h.durum = 'eslesti' AND (
+      (h.eslesme_tip = 'gider' AND NOT ${var_('giderler', '')})
+      OR (h.eslesme_tip = 'sigorta_tahsilat' AND NOT ${var_('sigorta_tahsilatlari', '')})
+      OR (h.eslesme_tip = 'cek_senet' AND NOT ${var_('cek_senetler', " AND k.yon = CASE WHEN h.tutar > 0 THEN 'alinan' ELSE 'verilen' END AND k.durum IN ('portfoyde', CASE WHEN h.tutar > 0 THEN 'tahsil_edildi' ELSE 'odendi' END)")})
+      OR (h.eslesme_tip = 'tedarikci_odeme' AND NOT ${var_('tedarikci_hareketleri', ` AND k.tip = 'odeme' AND ${tersKayitsiz('k')}`)})
+      OR (h.eslesme_tip = ? AND h.eslesme_ref = ?)
+    )`).run(subeId, zorla[0] ?? null, zorla[1] == null ? null : String(zorla[1])).changes;
+}
 
 function kullanilanlar(subeId, haricId) {
   return new Set(
@@ -41,6 +60,7 @@ function adaylar(subeId, h) {
     for (const r of db.prepare(`SELECT t.id, t.tarih, t.tutar, k.ad FROM sigorta_tahsilatlari t JOIN sigorta_kurumlari k ON k.id = t.kurum_id WHERE t.sube_id = ? AND t.tarih BETWEEN ? AND ? AND ${esit.replace('tutar', 't.tutar')}`).all(subeId, bas, bit, tutar)) {
       ekle('sigorta_tahsilat', r.id, r.tarih, r.tutar, r.ad);
     }
+    for (const r of require('./sgkAlacak').bankaAdaylari(subeId, bas, bit, tutar)) ekle('sgk_odeme', r.id, r.tarih, r.tutar_kurus / 100, r.metin);
     for (const r of db.prepare(`SELECT id, COALESCE(durum_tarihi, vade_tarihi) AS g, tutar, taraf, tur FROM cek_senetler WHERE sube_id = ? AND yon = 'alinan' AND durum IN ('portfoyde', 'tahsil_edildi') AND substr(COALESCE(durum_tarihi, vade_tarihi), 1, 10) BETWEEN ? AND ? AND ${esit}`).all(subeId, bas, bit, tutar)) {
       ekle('cek_senet', r.id, r.g.slice(0, 10), r.tutar, `${r.tur === 'cek' ? 'Çek' : 'Senet'} · ${r.taraf}`);
     }
@@ -48,7 +68,7 @@ function adaylar(subeId, h) {
     const { sqlYerelGun } = require('./zaman');
     const gunTed = `COALESCE(h.belge_tarihi, ${sqlYerelGun('h.tarih')})`;
     for (const r of db.prepare(`SELECT h.id, ${gunTed} AS g, h.tutar, t.firma_adi, h.belge_no FROM tedarikci_hareketleri h JOIN tedarikciler t ON t.id = h.tedarikci_id
-        WHERE h.sube_id = ? AND h.tip = 'odeme' AND COALESCE(h.odeme_sekli, 'havale') IN ('havale', 'kredi_karti') AND ${gunTed} BETWEEN ? AND ? AND ABS(h.tutar - ?) < 0.005`).all(subeId, bas, bit, tutar)) {
+        WHERE h.sube_id = ? AND h.tip = 'odeme' AND COALESCE(h.odeme_sekli, 'havale') IN ('havale', 'kredi_karti') AND ${gunTed} BETWEEN ? AND ? AND ABS(h.tutar - ?) < 0.005 AND ${tersKayitsiz('h')}`).all(subeId, bas, bit, tutar)) {
       ekle('tedarikci_odeme', r.id, r.g, r.tutar, `${r.firma_adi}${r.belge_no ? ' · ' + r.belge_no : ''}`);
     }
     for (const r of db.prepare(`SELECT id, tarih, tutar, kategori, aciklama FROM giderler WHERE sube_id = ? AND substr(tarih, 1, 10) BETWEEN ? AND ? AND ${esit}`).all(subeId, bas, bit, tutar)) {
@@ -79,4 +99,4 @@ function otomatikEslestir(subeId, hesapId, kullaniciId) {
   return n;
 }
 
-module.exports = { adaylar, otomatikEslestir, TIPLER };
+module.exports = { adaylar, otomatikEslestir, kopuklariCoz, TIPLER };

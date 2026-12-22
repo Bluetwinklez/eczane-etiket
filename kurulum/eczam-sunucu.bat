@@ -19,6 +19,8 @@ rem Yerel degisken node ortamina sizmasin.
 set "ENV_DOSYA="
 if not defined PORT set "PORT=3000"
 if not defined HTTPS_PORT set "HTTPS_PORT=3443"
+rem Gercek kurulum: yeni veritabani ornek verisiz acilir (var olan veritabanini etkilemez).
+if not defined ECZAM_ORNEK_VERI set "ECZAM_ORNEK_VERI=0"
 if not exist data mkdir data
 set "CALISTI="
 rem Kilit: 9 numarali yonlendirme dosyayi yazmaya kapali acik tutar; ikinci surec acamaz, surec olunce kilit kendiliginden kalkar.

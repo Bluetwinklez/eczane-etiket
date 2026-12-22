@@ -105,6 +105,14 @@ function borcDurumu(subeId, hareketler) {
   return { tedarikci_borcu: y2(borc), vadesi_gecmis_borc: y2(gecikmis), veresiye_alacagi: y2(Math.max(veresiye, 0)) };
 }
 
+// SGK'ya kesilen faturanın geliri satış anında ciroya girmiştir: alacak, ödeme ve kesinti burada yalnız bilgidir, kâra karışmaz
+function sgkDurumu(subeId, bas, bit) {
+  const R = require('../sgkAlacakRapor');
+  const o = R.ozet(subeId);
+  const h = R.donemHareketi(subeId, bas, bit);
+  return { sgk_alacagi: o.acik_net_kurus / 100, sgk_geciken_alacak: o.gecikmis_kurus / 100, sgk_gelen_odeme: h.odeme_kurus / 100, sgk_kesintisi: h.kesinti_kurus / 100 };
+}
+
 function ozetHesapla(subeId, bas, bit) {
   const s = satisToplamlari(subeId, bas, bit);
   const g = giderToplamlari(subeId, bas, bit);
@@ -126,7 +134,8 @@ function ozetHesapla(subeId, bas, bit) {
     ...alisToplamlari(cari_donem),
     kesinlesmis_alis: alisDonemi(subeId, { bas, bit }),
     cari_donem,
-    ...borcDurumu(subeId, hareketler)
+    ...borcDurumu(subeId, hareketler),
+    ...sgkDurumu(subeId, bas, bit)
   };
 }
 
@@ -406,7 +415,11 @@ const OZET_ETIKETLERI = [
   ['tedarikci_odemeleri', 'Tedarikçi ödemeleri'],
   ['tedarikci_borcu', 'Tedarikçi borcu (güncel)'],
   ['vadesi_gecmis_borc', 'Vadesi geçmiş borç'],
-  ['veresiye_alacagi', 'Veresiye alacağı (güncel)']
+  ['veresiye_alacagi', 'Veresiye alacağı (güncel)'],
+  ['sgk_alacagi', 'SGK alacağı (güncel, ciroya eklenmez)'],
+  ['sgk_geciken_alacak', 'SGK alacağından geciken'],
+  ['sgk_gelen_odeme', 'Dönemde gelen SGK ödemesi (ciroya eklenmez)'],
+  ['sgk_kesintisi', 'Dönemde yazılan SGK kesintisi (bilgi)']
 ];
 
 // ---- Rotalar ----

@@ -677,13 +677,15 @@
         <div class="stat-tile c-mint"><div class="label">Net Fark (alış)</div><div class="value">${UI.tl(fark_degeri)}</div></div>`;
     };
 
+    const yenidenRozeti = (u) => acik && u.yeniden_sayim
+      ? `<span class="badge warn" style="white-space:normal">! Yeniden sayın${u.yeniden_sayim_nedeni ? ': ' + UI.esc(u.yeniden_sayim_nedeni) : ''}. Bütün raflardaki toplamı yazın.</span>` : '';
     const tabloCiz = () => {
       const satirlar = s.urunler;
       document.getElementById('sayim-tbody').innerHTML = satirlar.length
         ? satirlar
             .map(
               (u) => `<tr data-satir="${u.id}">
-                <td>${UI.esc(u.ad)}</td>
+                <td>${UI.esc(u.ad)}<div class="sayim-yeniden">${yenidenRozeti(u)}</div></td>
                 <td>${UI.esc(u.barkod || '-')}</td>
                 ${kor ? '' : `<td class="num">${s.durum === 'tamamlandi' ? u.kapanis_stok : u.sistem_stok}</td>`}
                 <td class="num">${
@@ -698,18 +700,22 @@
         : `<tr><td colspan="${kor ? 3 : 6}" class="empty-state">Ürün yok</td></tr>`;
     };
 
-    const satiriGuncelle = (u) => {
-      // Yeni sayilan adet o anki rafi gosterir: sonraki hareket sifirdan baslar
+    const satiriGuncelle = (u, r, eklendi = false) => {
+      u.sayilan = r.sayilan;
+      u.yeniden_sayim = r.yeniden_sayim ? 1 : 0;
+      if (!u.yeniden_sayim) u.yeniden_sayim_nedeni = null;
+      // Elle yazilan adet o anki rafi gosterir: sonraki hareket sifirdan baslar. Ustune eklenen okumada korunur.
       const tr = container.querySelector(`tr[data-satir="${u.id}"]`);
       if (!kor) {
-        u.sonraki = 0;
-        u.fark = u.sayilan == null ? null : u.sayilan - u.sistem_stok;
+        if (!eklendi) u.sonraki = 0;
+        u.fark = u.sayilan == null ? null : Math.max(0, u.sayilan + (u.sonraki || 0)) - u.sistem_stok;
         if (tr) {
           tr.querySelector('.sayim-fark').innerHTML = farkHucre(u);
           tr.querySelector('.sayim-deger').textContent = u.fark ? UI.tl(u.fark * u.alis_fiyati) : '-';
         }
       }
       if (tr) {
+        tr.querySelector('.sayim-yeniden').innerHTML = yenidenRozeti(u);
         const inp = tr.querySelector('.sayim-adet');
         if (inp && document.activeElement !== inp) inp.value = u.sayilan ?? '';
       }
@@ -780,8 +786,7 @@
         });
         if (!kaydet) return false;
         const r = await SayfaIsleri.istek(container, () => Api.put(`/api/sayimlar/${s.id}/kalemler`, { ilac_id: ilacId, sayilan: deger }));
-        u.sayilan = r.sayilan;
-        if (tbody.isConnected) satiriGuncelle(u);
+        if (tbody.isConnected) satiriGuncelle(u, r);
         await ozetiYenile();
       }).catch((err) => UI.toast(err.message, 'error'));
     });
@@ -799,11 +804,12 @@
           const k = r.sonuclar[0];
           const satir = s.urunler.find((x) => x.id === k.ilac_id);
           if (satir && tbody.isConnected) {
-            satir.sayilan = k.sayilan;
-            satiriGuncelle(satir);
+            satiriGuncelle(satir, k, true);
           }
-          await ozetiYenile();
+          if (k.yeniden_sayim) await yukle(offset);
+          else await ozetiYenile();
           if (s.its_listesi_var || itsSonuc?.querySelector('a')) itsSonucuCiz(await Api.get(itsUrl));
+          if (k.yeniden_sayim) return UI.toast(k.yeniden_sayim_mesaji, 'error');
           UI.toast(k.zaten_sayildi ? 'Bu kutu zaten sayıldı' : `${k.ilac_adi}: ${k.sayilan}`, k.zaten_sayildi ? '' : 'success');
           return;
         }
@@ -815,8 +821,11 @@
         const r = await Api.put(`/api/sayimlar/${s.id}/kalemler`, { ilac_id: urun.id, sayilan: 1, arti: true });
         const satir = s.urunler.find((x) => x.id === urun.id);
         if (satir && tbody.isConnected) {
-          satir.sayilan = r.sayilan;
-          satiriGuncelle(satir);
+          satiriGuncelle(satir, r, true);
+        }
+        if (r.yeniden_sayim) {
+          UI.toast(r.yeniden_sayim_mesaji, 'error');
+          return await yukle(offset);
         }
         await ozetiYenile();
         UI.toast(`${urun.ad}: ${r.sayilan}`, 'success');

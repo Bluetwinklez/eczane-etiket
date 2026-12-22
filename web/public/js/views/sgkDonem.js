@@ -14,6 +14,21 @@
       const ay = container.querySelector('#sgk-ay');
       const icerik = container.querySelector('#sgk-icerik');
 
+      // Kapanan dönemin reçetelerinden grup başına SGK alacağı taslağı; onaysız yazılmaz
+      async function taslakSor() {
+        const url = '/api/sgk-alacak/taslak/' + encodeURIComponent(ay.value);
+        try {
+          const o = await Api.get(url);
+          const yeni = o.gruplar.filter((g) => !g.mevcut && g.tanimli);
+          if (!yeni.length) return UI.toast(WebDil.t('Bu dönemin fatura kayıtları zaten var'));
+          const onay = await UI.onay(yeni.map((g) => `${WebDil.t(g.grup_adi)}: ${g.adet} ${WebDil.t('reçete')} · ${UI.tl(g.odenecek_kurus / 100)}`).join('\n') + '\n\n' + WebDil.t('C grubu ve özel gruplar kayıtlardan ayrılamaz; "Diğer" altındaki tutarı Medula dökümüyle karşılaştırın.'),
+            { baslik: 'Fatura taslakları oluşturulsun mu?', onayMetni: 'Taslakları oluştur' });
+          if (!onay) return;
+          const r = await Api.post(url, {});
+          UI.toast(WebDil.t('{n} taslak oluşturuldu', { n: r.eklenen.length }), 'success');
+        } catch (err) { UI.toast(err.message, 'error'); }
+      }
+
       async function yukle() {
         if (!ay.value) return;
         const url = '/api/sgk-donem/' + encodeURIComponent(ay.value);
@@ -31,6 +46,7 @@
             <div class="form-grid">${sutunlar.map(([etiket, deger]) => `<div><small>${t(etiket)}</small><div><b>${UI.esc(deger)}</b></div></div>`).join('')}</div>
             <p><a class="hap-link" href="${url}/icmal?format=pdf">${t('İcmal indir (PDF)')}</a>
               <a class="hap-link" href="${url}/icmal?format=csv">${t('İcmal indir (CSV)')}</a>
+              ${kapali ? `<button type="button" class="secondary" data-taslak>${t('Fatura taslaklarını oluştur')}</button> <a class="hap-link" href="#sgk-mali">${t('SGK Alacakları')}</a>` : ''}
               ${kapali && v.alici ? `<a class="hap-link" href="${url}/fatura-taslak">${t('Fatura taslağı (XML)')}</a>` : ''}</p>
             ${v.gerekce ? `<p><b>${t('Son karar gerekçesi')}</b> ${UI.esc(v.gerekce)}</p>` : ''}
             ${(!kapali && v.ozet.recete_sayisi) || (kapali && admin) ? `
@@ -47,12 +63,14 @@
                 <td>${v.uyarilar.filter((u) => u.recete_id === r.id).map((u) => t(u.metin)).join(' · ') || '—'}</td></tr>`).join('')}</tbody>
               </table></div>` : `<p class="empty-state">${t('Bu dönemde Medula reçetesi yok')}</p>`}`;
 
+          icerik.querySelector('[data-taslak]')?.addEventListener('click', taslakSor);
           icerik.querySelector('#sgk-karar')?.addEventListener('click', UI.kilitli(async (e) => {
             e.currentTarget.disabled = true;
             try {
               const gerekce = icerik.querySelector('#sgk-gerekce')?.value ?? '';
               await Api.post(url + (kapali ? '/ac' : '/kapat'), { gerekce, zorla: Boolean(v.uyarilar.length && gerekce.trim()) });
               await yukle();
+              if (!kapali) await taslakSor();
             } catch (err) {
               UI.toast(err.message, 'error');
               const dugme = icerik.querySelector('#sgk-karar');
