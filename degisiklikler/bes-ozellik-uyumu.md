@@ -1,3 +1,0 @@
-- Alış kokpitinde tutar, tarih, mal fazlası ve tedarikçi kartı görünümü düzenlendi; zam günü fiyat listesi yüklemesi düzeltildi.
-- Kronik ilaç takvimi düzenli hastalarla açılır; bütün tahminler ayrıca seçilebilir. Sık kullanılan işlemler görünür, diğerleri Diğer menüsündedir.
-- İTS sabah kontrolünde eski liste uyarısı eklendi ve kontrol geçmişi yedek kapsamına alındı; satış ekranındaki küçük dokunma hedefi büyütüldü.

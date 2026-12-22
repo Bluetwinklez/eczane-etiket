@@ -5,6 +5,26 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.117]
+
+- Alış kokpitinde açık faturalar, kontrol adımları, kayıtlı karekod sayıları ve son alış maliyeti değişimi birlikte görülebilir.
+- Tedarikçi kampanyaları eklenebilir, düzenlenebilir ve sonlandırılabilir; faturadaki mal fazlası girilmiş koşullarla karşılaştırılır.
+- Tedarikçinin alış önerisinden mevcut sipariş taslağına ve faturanın mevcut onay, sayım ve stok giriş ekranlarına geçilebilir.
+- Alış kokpitinde tutar, tarih, mal fazlası ve tedarikçi kartı görünümü düzenlendi; zam günü fiyat listesi yüklemesi düzeltildi.
+- Kronik ilaç takvimi düzenli hastalarla açılır; bütün tahminler ayrıca seçilebilir. Sık kullanılan işlemler görünür, diğerleri Diğer menüsündedir.
+- İTS sabah kontrolünde eski liste uyarısı eklendi ve kontrol geçmişi yedek kapsamına alındı; satış ekranındaki küçük dokunma hedefi büyütüldü.
+- Her şube için sabah stok kontrolünü açıp saatini seçebilirsiniz. Kontrol, kaydettiğiniz İTS listesini kullanır; canlı İTS sorgusu yapmaz.
+- Yeni, devam eden ve kapanan farkları geçmişiyle görebilir, olası nedenin ilgili ekranına geçebilirsiniz. Yeni farklar bildirim merkezinde gösterilir.
+- Hastalar menüsüne ilaç bitişlerini, stok eksiklerini ve kayıtlı rapor bitişlerini gösteren günlük takvim eklendi.
+- Doz ve kutu günü yoksa en az üç alımın aralığından tahmin yapılır; geciken hastalar ayrıca görülebilir.
+- İzinli hatırlatma, siparişe ekleme, erteleme ve takibi bırakma işlemleri takvimden yapılabilir.
+- Satış ekranında ödeme türlerini büyük düğmelerle seçebilir, nakit alınan tutarı ve para üstünü toplamın yanında görebilirsiniz.
+- Telefonda sepet aramanın hemen altında; toplam ve tamamlama düğmesi görünür, asistan için ayrı yer bulunur.
+- Nakit para üstü kuruş hassasiyetinde hesaplanır; hızlı indirim kayıtlı sınıra uyar ve art arda tıklamalar ikinci satış oluşturmaz.
+- Stok menüsüne beklenen artışa göre stok değeri ve nakit sınırına uygun ön alım önerileri gösteren Zam günü hazırlığı ekranı eklendi.
+- Öneriler onayla mevcut sipariş taslağına aktarılabilir; hesap fiyatı ve stoğu değiştirmez.
+- Fiyat listesi yükleme, değişen ürünlerin raf etiketlerini seçme ve CSV/Excel indirme bağlantıları eklendi.
+
 ## [1.14.116]
 
 ### Fatura

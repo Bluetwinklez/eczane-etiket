@@ -1,3 +1,0 @@
-- Alış kokpitinde açık faturalar, kontrol adımları, kayıtlı karekod sayıları ve son alış maliyeti değişimi birlikte görülebilir.
-- Tedarikçi kampanyaları eklenebilir, düzenlenebilir ve sonlandırılabilir; faturadaki mal fazlası girilmiş koşullarla karşılaştırılır.
-- Tedarikçinin alış önerisinden mevcut sipariş taslağına ve faturanın mevcut onay, sayım ve stok giriş ekranlarına geçilebilir.

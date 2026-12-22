@@ -1,3 +1,0 @@
-- Stok menüsüne beklenen artışa göre stok değeri ve nakit sınırına uygun ön alım önerileri gösteren Zam günü hazırlığı ekranı eklendi.
-- Öneriler onayla mevcut sipariş taslağına aktarılabilir; hesap fiyatı ve stoğu değiştirmez.
-- Fiyat listesi yükleme, değişen ürünlerin raf etiketlerini seçme ve CSV/Excel indirme bağlantıları eklendi.

@@ -1,3 +1,0 @@
-- Hastalar menüsüne ilaç bitişlerini, stok eksiklerini ve kayıtlı rapor bitişlerini gösteren günlük takvim eklendi.
-- Doz ve kutu günü yoksa en az üç alımın aralığından tahmin yapılır; geciken hastalar ayrıca görülebilir.
-- İzinli hatırlatma, siparişe ekleme, erteleme ve takibi bırakma işlemleri takvimden yapılabilir.
