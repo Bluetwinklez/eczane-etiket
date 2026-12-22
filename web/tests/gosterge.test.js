@@ -400,7 +400,7 @@ test('anasayfa klasik: ilk KPI destek kartlari beklerken cizilir ve rota degisin
       createElement: () => ({ className: '', innerHTML: '', querySelectorAll: () => [] })
     },
     Ikon: { svg: () => '' },
-    UI: { esc: String, bugun: () => '2026-12-16', tarih: (v) => String(v || ''), tl: (n) => `${n} TL` },
+    UI: { esc: String, kilitli: (f) => f, bugun: () => '2026-12-16', tarih: (v) => String(v || ''), tl: (n) => `${n} TL` },
     Api: {
       get: (yol) => {
         if (yol === '/api/satislar/panel-ozet') {

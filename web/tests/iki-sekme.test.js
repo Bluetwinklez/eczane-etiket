@@ -233,7 +233,7 @@ test('ekran kilidi: arkadaki sekmenin boşta sayacı diğer sekmede çalışıl�
     setTimeout: (f, ms) => zamanlayicilar.push({ f, zaman: simdi + ms }),
     clearTimeout: (n) => { if (zamanlayicilar[n - 1]) zamanlayicilar[n - 1].f = null; },
     Api: { post: (url) => { istekler.push(url); return Promise.resolve(); } },
-    Ikon: { logo: () => '' }, UI: { esc: String }, AnaSayfaView: { basHarfler: () => 'DU' }
+    Ikon: { logo: () => '' }, UI: { esc: String, kilitli: (f) => f }, AnaSayfaView: { basHarfler: () => 'DU' }
   };
   const S = runInNewContext(kaynak('sistemAraclari.js') + '\nSistemAraclari', ortam);
   const ilerle = (ms) => {

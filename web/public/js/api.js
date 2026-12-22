@@ -6,7 +6,7 @@ const Api = (function () {
   function islemKimligi(imza) {
     const onceki = bekleyenler.get(imza);
     if (onceki && Date.now() - onceki.zaman < 5 * 60000) return onceki.anahtar;
-    const anahtar = Array.from(crypto.getRandomValues(new Uint8Array(16)), (n) => n.toString(16).padStart(2, '0')).join('');
+    const anahtar = `w-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}-${Math.random().toString(36).slice(2, 12)}`;
     bekleyenler.set(imza, { anahtar, zaman: Date.now() });
     return anahtar;
   }

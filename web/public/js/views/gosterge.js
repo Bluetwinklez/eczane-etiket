@@ -603,9 +603,9 @@
         <a href="#ilaclar?filtre=miadi_yaklasan"><strong>Miat Kontrolü</strong>${uyarilar?.miadi_yaklasan == null ? '' : `<small>${ozetSayi(uyarilar.miadi_yaklasan)} ürün</small>`}</a>
         ${yonetici ? `<a href="#faturalar?durum=onay_bekleyen"><strong>Fatura Onayla</strong>${veri.faturaErisim ? `<small>${ozetSayi(veri.faturaBekleyen.length)} fatura</small>` : ''}</a>
         <a href="#siparisler"><strong>Depo Siparişi</strong>${uyarilar?.kritik_stok == null ? '' : `<small>${ozetSayi(kritikSayi)} kritik ürün</small>`}</a>
-        <a href="#giderler?yeni=1"><strong>${WebDil.t('Gider ekle')}</strong></a>`
+        <a href="#giderler?yeni=1"><strong>Gider ekle</strong></a>`
         : '<a href="#recete-oku"><strong>Reçete Oku</strong></a>'}
-        <a href="#kasa-kapanisi?kapat=1"><strong>${WebDil.t('Kasayı kapat')}</strong></a>
+        <a href="#kasa-kapanisi?kapat=1"><strong>Kasayı kapat</strong></a>
       </div>
       <a class="ozet-nobet" href="#nobetler">Sıradaki nöbet <strong>${n ? esc(gun(n.tarih)) : veri.nobetYuklendi ? 'Kayıt yok' : '…'}</strong></a>`;
     };
@@ -711,7 +711,7 @@
           ${etiketOnizlemeHtml()}
         </div>
         <button type="button" class="secondary v15-etiket-ac" data-satis="${k.satisId}">Kullanım etiketi <span class="v15-f12-k">F10</span></button>
-        <button type="button" class="secondary" data-fis-goster="${k.satisId}">${WebDil.t('Fişi göster')}</button>` : ''}
+        <button type="button" class="secondary" data-fis-goster="${k.satisId}">Fişi göster</button>` : ''}
         ${k.iletisim ? `<div class="v15-iletisim">${k.iletisim}</div>` : ''}
         ${altButonlar}`;
     };

@@ -26,7 +26,9 @@ for (const [yol, tablo, govde] of [
   ['/api/gorevler', 'gorevler', { baslik: 'Deneme görevi' }],
   ['/api/vardiyalar/notlar', 'vardiya_notlari', { metin: 'Deneme notu' }],
   ['/api/musteriler', 'musteriler', { ad_soyad: 'Deneme Kişi' }],
-  ['/api/tedarikciler', 'tedarikciler', { firma_adi: 'Deneme Firma' }]
+  ['/api/tedarikciler', 'tedarikciler', { firma_adi: 'Deneme Firma' }],
+  ['/api/istekler', 'istekler', { urun_adi: 'Deneme ürünü', musteri_adi: 'Deneme' }],
+  ['/api/kalite/sicaklik', 'sicaklik_kayitlari', { sicaklik: 4 }]
 ]) {
   test(`aynı işlem kimliğiyle tekrar eden ${yol} ikinci kayıt açmaz`, async () => {
     const once = say(tablo);
@@ -41,6 +43,23 @@ for (const [yol, tablo, govde] of [
     assert.equal((await gonder(yol, { ...govde, ek: 1 }, anahtar)).status, 409);
   });
 }
+
+test('sonradan bilerek girilen aynı gider (yeni işlem kimliği) ikinci kayıt olarak saklanır', async () => {
+  const once = say('giderler');
+  const govde = { tarih: bugun(), kategori: 'diger', tutar: 120, aciklama: 'Aynı gider' };
+  assert.equal((await gonder('/api/giderler', govde, 'ilk-kimlik')).status, 201);
+  assert.equal((await gonder('/api/giderler', govde, 'sonraki-kimlik')).status, 201);
+  assert.equal(say('giderler'), once + 2);
+});
+
+test('özel sigorta tahsilatı aynı işlem kimliğiyle bir kez yazılır', async () => {
+  const kurum = await eczaci.post('/api/ozel-sigorta/kurumlar', { ad: 'Deneme Sigorta' });
+  assert.equal(kurum.status, 201, JSON.stringify(kurum.data));
+  const yol = `/api/ozel-sigorta/kurumlar/${kurum.data.id}/tahsilat`;
+  const once = say('sigorta_tahsilatlari');
+  for (let i = 0; i < 2; i++) assert.equal((await gonder(yol, { tutar: 50 }, 'tahsilat-kimligi')).status, 201);
+  assert.equal(say('sigorta_tahsilatlari'), once + 1);
+});
 
 test('"ekran açık" sinyali işlem kaydına girmez, başka yazmalar girer', async () => {
   const once = say('islem_kayitlari');

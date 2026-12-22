@@ -3116,4 +3116,4 @@ form[data-mesgul] button:not([type="button"]), button[data-mesgul] { opacity: .6
 .pos-eylem { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ez-bosluk-2); padding: var(--ez-bosluk-2) var(--ez-bosluk-3); border: 1px solid var(--ez-warn-border); border-radius: 10px; background: var(--ez-surface); color: var(--ez-text); overflow-wrap: anywhere; }
 .pos-eylem[hidden] { display: none; }
 .pos-eylem > span { flex: 1 1 200px; font-weight: 600; }
-.fis-iptal { font-size: 22px; font-weight: 800; color: var(--ez-danger-fg, var(--danger)); margin: 6px 0; }
+.fis-iptal { font-size: 22px; font-weight: 800; color: var(--ez-crit); margin: 6px 0; }

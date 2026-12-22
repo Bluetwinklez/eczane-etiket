@@ -172,7 +172,6 @@ function sabitDegistir(key) {
   }
   navOlustur();
   aktifLinkiGuncelle(key);
-  sabitDugmesiniGuncelle(key);
 }
 
 function navOlustur() {
@@ -291,6 +290,7 @@ function aktifLinkiGuncelle(key) {
     const hedef = link.hash.slice(1).split('?')[0];
     link.hidden = link.dataset.sayfaEylemi !== key || !NAV.some((oge) => oge.key === hedef && menuIcinRolUygunMu(oge));
   });
+  sabitDugmesiniGuncelle(key);
 }
 
 function ustMenuOlaylariniBagla() {
@@ -795,7 +795,6 @@ async function rotayiRenderEt() {
   if (!sayfayiBirak(key, adres)) return;
   if (rotaHatasi) history.replaceState(history.state, '', adres);
   aktifLinkiGuncelle(key);
-  sabitDugmesiniGuncelle(key);
   document.getElementById('page-title').textContent = TITLES[key] || '';
 
   // Icerik alani her sayfa gecisinde yenisiyle degistirilir: gorunumlerin
