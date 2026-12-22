@@ -15,7 +15,9 @@ const NAV = [
   { key: 'ilaclar', label: WebDil.t("Stok ve Miat"), grup: WebDil.t("Stok") },
   { key: 'stok', label: WebDil.t("Stok Hareketleri"), grup: WebDil.t("Stok") },
   { key: 'stok-analizi', label: WebDil.t("Stok Analizi"), grup: WebDil.t("Stok"), roles: ['admin', 'eczaci'] },
+  { key: 'zam-gunu', label: WebDil.t("Zam günü hazırlığı"), grup: WebDil.t("Stok"), roles: ['admin', 'eczaci'] },
   { key: 'mal-kabul', label: WebDil.t("Mal Kabul"), grup: WebDil.t("Stok"), roles: ['admin', 'eczaci'] },
+  { key: 'alis-kokpiti', label: WebDil.t('Alış kokpiti'), grup: WebDil.t('Alış'), roles: ['admin', 'eczaci'] },
   { key: 'faturalar', label: WebDil.t("Alış Faturaları"), grup: WebDil.t("Stok"), roles: ['admin', 'eczaci'] },
   { key: 'siparisler', label: WebDil.t("Siparişler"), grup: WebDil.t("Stok"), roles: ['admin', 'eczaci'] },
   { key: 'tedarikciler', label: WebDil.t("Tedarikçiler"), grup: WebDil.t("Stok") },
@@ -28,7 +30,7 @@ const NAV = [
   { key: 'gezgin', label: WebDil.t("Kategori Gezgini"), grup: WebDil.t("Stok") },
   { key: 'karsilastir', label: WebDil.t("Müstahzar Karşılaştırma"), grup: WebDil.t("Stok") },
   { key: 'musteriler', label: WebDil.t("Müşteriler"), grup: WebDil.t("Müşteri & Eczacılık") },
-  { key: 'hatirlatmalar', label: WebDil.t("İlaç Hatırlatmaları"), grup: WebDil.t("Müşteri & Eczacılık") },
+  { key: 'hatirlatmalar', label: WebDil.t("Kronik ilaç takvimi"), grup: WebDil.t("Hastalar") },
   { key: 'istekler', label: WebDil.t("İstek / Eksik Defteri"), grup: WebDil.t("Müşteri & Eczacılık") },
   { key: 'emanetler', label: WebDil.t("Emanet Defteri"), grup: WebDil.t("Müşteri & Eczacılık"), roles: ['admin', 'eczaci'] },
   { key: 'ilac-tespit', label: WebDil.t("İlaç Tespit"), grup: WebDil.t("Müşteri & Eczacılık") },
@@ -74,15 +76,17 @@ const TITLES = {
   'recete-oku': WebDil.t("Reçete Oku (fotoğraftan)"),
   'recete-kontrol': WebDil.t("Reçete Kontrol (rapor, tanı, doz)"),
   'stok-analizi': WebDil.t("Stok Analizi (çok satan, satmayan, SKT)"),
+  'zam-gunu': WebDil.t("Zam günü hazırlığı"),
   iadeler: WebDil.t("Satış İadeleri"),
   musteriler: WebDil.t("Müşteriler"),
-  hatirlatmalar: WebDil.t("İlaç Bitiş Hatırlatmaları"),
+  hatirlatmalar: WebDil.t("Kronik ilaç takvimi"),
   istekler: WebDil.t("İstek / Eksik Defteri"),
   emanetler: WebDil.t("Emanet İlaç Defteri"),
   tedarikciler: WebDil.t("Tedarikçiler"),
   siparisler: WebDil.t("Siparişler"),
   'mal-kabul': WebDil.t("Mal Kabul (İrsaliye / Fatura)"),
   faturalar: WebDil.t("Alış Faturaları (taranan + e-Fatura)"),
+  'alis-kokpiti': WebDil.t('Alış kokpiti'),
   'sgk-donem': WebDil.t('SGK Dönem Kapanışı'),
   raporlar: WebDil.t("Raporlar"),
   analiz: WebDil.t("Satış Analizi ve Hedef"),
@@ -308,6 +312,7 @@ const SAYFA_BETIKLERI = {
   'recete-oku': ['receteOku'],
   'recete-kontrol': ['receteKontrol'],
   'stok-analizi': ['stokAnalizi'],
+  'zam-gunu': ['zamGunu'],
   iadeler: ['iadeler'],
   musteriler: ['musteriler'],
   hatirlatmalar: ['hatirlatmalar'],
@@ -317,6 +322,7 @@ const SAYFA_BETIKLERI = {
   siparisler: ['siparisler'],
   'mal-kabul': ['malKabul'],
   faturalar: ['faturaPanel', 'faturalar'],
+  'alis-kokpiti': ['alisKokpiti'],
   'sgk-donem': ['sgkDonem'],
   raporlar: ['faturaPanel', 'raporlar'],
   analiz: ['analiz'],
@@ -773,6 +779,7 @@ async function rotayiRenderEt() {
     sakli.bildir = false;
     aktifSayfa = sakli;
     belgeDinleyicileriniAc(sakli, true);
+    sakli.content.dispatchEvent(new CustomEvent('eczam:sayfa-gosterildi'));
     return;
   }
   sakliyiSil(key);

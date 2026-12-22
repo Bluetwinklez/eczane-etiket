@@ -53,6 +53,8 @@ test.before(async () => {
 test.after(() => sunucu?.kapat());
 
 test('ilaç bitişi şube, ileti izni, aynı gün çoklu satış/iade ve hatırlatma bilgisini tek toplu SQL ile döndürür', async (t) => {
+  const eskiSube = db.prepare("SELECT sube_id FROM kullanicilar WHERE kullanici_adi = 'admin'").get().sube_id;
+  t.after(() => db.prepare("UPDATE kullanicilar SET sube_id = ? WHERE kullanici_adi = 'admin'").run(eskiSube));
   const sube1 = subeEkle('Deneme Sube Hatirlatma 1');
   const sube2 = subeEkle('Deneme Sube Hatirlatma 2');
 
@@ -114,8 +116,8 @@ test('ilaç bitişi şube, ileti izni, aynı gün çoklu satış/iade ve hatırl
 
   // mIzinli icin sube1 bitis donemini hatirlatilmis isaretle.
   const beklenenBitis1 = yerelGun(5);
-  db.prepare('INSERT INTO ilac_hatirlatmalari (musteri_id, ilac_id, bitis_tarihi) VALUES (?, ?, ?)')
-    .run(mIzinli, ilac1, beklenenBitis1);
+  db.prepare('INSERT INTO ilac_hatirlatmalari (sube_id, musteri_id, ilac_id, bitis_tarihi) VALUES (?, ?, ?, ?)')
+    .run(sube1, mIzinli, ilac1, beklenenBitis1);
 
   const sorgular = [];
   const hazirla = baseDb.prepare;
@@ -134,7 +136,8 @@ test('ilaç bitişi şube, ileti izni, aynı gün çoklu satış/iade ve hatırl
     return ifade;
   });
 
-  const yanit1 = await admin.get(`/api/hatirlatmalar/ilac-bitis?sube_id=${sube1}&gun=7`);
+  db.prepare("UPDATE kullanicilar SET sube_id = ? WHERE kullanici_adi = 'admin'").run(sube1);
+  const yanit1 = await admin.get(`/api/hatirlatmalar/ilac-bitis?sube_id=${sube2}&gun=7`);
   assert.equal(yanit1.status, 200);
   assert.equal(yanit1.data.length, 2);
   const [ilk, ikinci] = yanit1.data;
@@ -163,7 +166,8 @@ test('ilaç bitişi şube, ileti izni, aynı gün çoklu satış/iade ve hatırl
   assert.doesNotMatch(plan, /idx_satislar_sube_tarih/, `Tüm satış geçmişi taranmamalı:\n${plan}`);
 
   // Sube2'de mIzinli'nin 10 gun once aldigi 30 gunluk ilac 20 gun sonra biter -> gun=7'de gorunmez, gun=25'te gorunur.
-  const yanit2Dar = await admin.get(`/api/hatirlatmalar/ilac-bitis?sube_id=${sube2}&gun=7`);
+  db.prepare("UPDATE kullanicilar SET sube_id = ? WHERE kullanici_adi = 'admin'").run(sube2);
+  const yanit2Dar = await admin.get(`/api/hatirlatmalar/ilac-bitis?sube_id=${sube1}&gun=7`);
   assert.equal(yanit2Dar.status, 200);
   assert.equal(yanit2Dar.data.length, 0);
 
@@ -175,6 +179,7 @@ test('ilaç bitişi şube, ileti izni, aynı gün çoklu satış/iade ve hatırl
   assert.equal(yanit2Genis.data[0].hatirlatildi, null);
 
   // Ileti izni olmayan musteriye SMS reddedilmeli.
+  db.prepare("UPDATE kullanicilar SET sube_id = ? WHERE kullanici_adi = 'admin'").run(sube1);
   const smsRet = await admin.post('/api/hatirlatmalar/ilac-bitis/gonder', {
     musteri_id: mIzinsiz,
     ilac_id: ilac2,

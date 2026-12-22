@@ -194,7 +194,7 @@
         ${yazma ? `<div class="card no-print" id="fl-kart" style="margin-bottom:14px">
           <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
             <b>Fiyat listesi</b>
-            <label class="dugme secondary"><input type="file" id="fl-dosya" accept=".xlsx,.csv,.txt" hidden />Excel / CSV yükle</label>
+            <label class="dugme secondary"><input type="file" id="fl-dosya" accept=".xlsx,.csv,.txt" hidden disabled />Excel / CSV yükle</label>
             <label style="font-weight:400;margin:0"><input type="checkbox" id="fl-otomatik" style="width:auto" /> Satış fiyatlarına hemen uygula</label>
             <span class="form-ipucu" style="margin:0">Depo, firma ya da TİTCK listesi: barkod + PSF (DSF, KF de olabilir) sütunları yeterli.</span>
           </div>
@@ -299,7 +299,6 @@
       for (const id of ['et-tip', 'et-degisen', 'et-gun']) container.querySelector('#' + id).onchange = () => yukle();
       container.querySelector('#et-once').onclick = () => yukle(offset - 100);
       container.querySelector('#et-sonra').onclick = () => yukle(offset + 100);
-      await yukle();
       onizlemeCiz();
       let asistanKuyruguVar = false;
       const kuyrukYukle = async () => {
@@ -363,10 +362,13 @@
         onizlemeCiz();
       });
       // Fiyat listesi: PSF'si satis fiyatindan farkli urunler → uygula → etiket secimine ekle
+      let farkIstegi = 0;
       const farklariCiz = async (offset = 0) => {
+        const istekNo = ++farkIstegi;
         const hedef = container.querySelector('#fl-farklar');
         if (!hedef) return;
         const farklar = await Api.get('/api/fiyat-listesi/farklar?limit=100&offset=' + offset);
+        if (istekNo !== farkIstegi) return;
         hedef.innerHTML = farklar.length
           ? `<p style="margin:0 0 6px">Bu sayfada liste fiyatı farklı <b>${farklar.length} ürün</b>.</p>
             <div class="tablo-kaydir" style="max-height:40vh;overflow-y:auto"><table><thead><tr><th><input type="checkbox" id="fl-hepsi" aria-label="Tümünü seç" checked style="width:auto" /></th><th>Ürün</th><th class="num">Satış</th><th class="num">Liste (PSF)</th><th class="num">Fark</th><th>Liste tarihi</th></tr></thead><tbody>
@@ -421,11 +423,10 @@
         await farklariCiz();
       };
       if (yazma) {
-        await farklariCiz();
-        await ileriCiz();
         container.querySelector('#fl-dosya').addEventListener('change', async (e) => {
           const f = e.target.files[0];
           if (!f) return;
+          farkIstegi++;
           try {
             const otomatik = container.querySelector('#fl-otomatik').checked ? '?otomatik=1' : '';
             const yanit = await fetch('/api/fiyat-listesi/yukle' + otomatik, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: await f.arrayBuffer() });
@@ -469,6 +470,7 @@
             UI.toast(err.message, 'error');
           }
         });
+        container.querySelector('#fl-dosya').disabled = false;
       }
 
       container.querySelector('#et-yazdir').addEventListener('click', () => {
@@ -479,7 +481,35 @@
         window.print();
       });
       // Mevcut raf etiketi seçimine onaylanmış ürünleri aktar.
+      if (yazma) {
+        await farklariCiz();
+        await ileriCiz();
+      }
+      await yukle();
       await kuyrukYukle();
+      if (yazma && ctx?.sorgu?.get('zam') === '1') {
+        const donus = document.createElement('a');
+        donus.href = '#zam-gunu';
+        donus.textContent = 'Zam günü hazırlığına dön';
+        container.querySelector('#fl-kart').prepend(donus);
+      }
+      const zamEtiketleriniSec = async () => {
+        const zamSecim = sessionStorage.getItem('eczam:zam-etiket');
+        sessionStorage.removeItem('eczam:zam-etiket');
+        if (!yazma || !zamSecim) return;
+        try {
+          const v = await Api.get('/api/zam-gunu/degisenler?' + zamSecim);
+          for (const ilac of v.satirlar) {
+            secim.set(ilac.id, 1);
+            seciliUrunler.set(ilac.id, ilac);
+          }
+          listeCiz();
+          onizlemeCiz();
+          container.querySelector('#et-yazdir').focus();
+        } catch (err) { UI.toast(err.message, 'error'); }
+      };
+      container.addEventListener('eczam:sayfa-gosterildi', zamEtiketleriniSec);
+      await zamEtiketleriniSec();
     }
   };
 

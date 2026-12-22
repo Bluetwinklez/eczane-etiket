@@ -3,6 +3,8 @@ const agirIs = require('../agirIs');
 const express = require('express');
 const { db } = require('../db');
 const { bildirimGonder } = require('../bildirim');
+const { requireRole } = require('../auth');
+const { gunEkle } = require('../kronikTakvim');
 
 const router = express.Router();
 
@@ -14,13 +16,6 @@ const pozitifTamSayi = (v) => {
   return Number.isSafeInteger(n) && n > 0 ? n : null;
 };
 
-function resolveSubeId(req, queryValue) {
-  if (req.user.rol === 'admin' && queryValue) {
-    return queryValue === 'all' ? null : Number(queryValue);
-  }
-  return req.user.sube_id;
-}
-
 // Kronik ilaclarin (kutu_gun tanimli) musteri bazinda tahmini bitis tarihleri.
 // Son alim gununde alinan net kutu sayisi (iadeler dusulur) x kutu suresi kadar yeter.
 function bitisTahminleri(subeId, filtre = {}) {
@@ -31,8 +26,37 @@ function bitisTahminleri(subeId, filtre = {}) {
 // (daha eskisi muhtemelen baska yerden alinmistir, listeyi kalabaliklastirmaz).
 router.get('/ilac-bitis', async (req, res) => {
   const gun = Math.min(90, Math.max(0, Number(req.query.gun ?? 7) || 0));
-  const subeId = resolveSubeId(req, req.query.sube_id);
+  const subeId = req.user.sube_id;
   res.json(await agirIs.calistir('ilacBitisAdaylari', { subeId, filtre: { gun, bugun: yerelGun() } }));
+});
+
+router.get('/takvim', requireRole('admin', 'eczaci', 'kasiyer'), async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.json(await agirIs.calistir('kronikTakvim', { subeId: req.user.sube_id, bugun: yerelGun(), kapsam: req.query.kapsam === 'tumu' ? 'tumu' : 'duzenli' }));
+});
+
+router.post('/takvim/takip', requireRole('admin', 'eczaci'), (req, res) => {
+  if (!duzNesneMi(req.body)) return res.status(400).json({ error: 'Geçersiz istek gövdesi' });
+  const musteriId = pozitifTamSayi(req.body.musteri_id);
+  const ilacId = pozitifTamSayi(req.body.ilac_id);
+  const islem = req.body.islem;
+  if (!musteriId || !ilacId || !['ertele', 'birak', 'doz'].includes(islem)) return res.status(400).json({ error: 'Takip bilgisi geçersiz' });
+  const gun = pozitifTamSayi(req.body.gun);
+  if (islem === 'ertele' && (!gun || gun > 365)) return res.status(400).json({ error: 'Erteleme 1 ile 365 gün arasında olmalı' });
+  const { gunluk_birim: doz, kutu_birim: kutu } = req.body;
+  const bosDoz = doz === null && kutu === null;
+  if (islem === 'doz' && !bosDoz && !(typeof doz === 'number' && Number.isFinite(doz) && doz > 0 && doz <= 1000000 && Number.isSafeInteger(kutu) && kutu > 0 && kutu <= 1000000)) {
+    return res.status(400).json({ error: 'Günlük kullanım ve kutudaki birim sayısı pozitif olmalı' });
+  }
+  const subeId = req.user.sube_id;
+  const varMi = db.prepare(`SELECT 1 FROM satislar sa JOIN satis_kalemleri sk ON sk.satis_id = sa.id
+    WHERE sa.sube_id = ? AND sa.musteri_id = ? AND sk.ilac_id = ? LIMIT 1`).get(subeId, musteriId, ilacId);
+  if (!varMi) return res.status(404).json({ error: 'Takip kaydı bulunamadı' });
+  db.prepare('INSERT OR IGNORE INTO ilac_takipleri (sube_id, musteri_id, ilac_id) VALUES (?, ?, ?)').run(subeId, musteriId, ilacId);
+  if (islem === 'ertele') db.prepare('UPDATE ilac_takipleri SET erteleme_tarihi = ? WHERE sube_id = ? AND musteri_id = ? AND ilac_id = ?').run(gunEkle(yerelGun(), gun), subeId, musteriId, ilacId);
+  if (islem === 'birak') db.prepare('UPDATE ilac_takipleri SET birakildi = 1 WHERE sube_id = ? AND musteri_id = ? AND ilac_id = ?').run(subeId, musteriId, ilacId);
+  if (islem === 'doz') db.prepare('UPDATE ilac_takipleri SET gunluk_birim = ?, kutu_birim = ? WHERE sube_id = ? AND musteri_id = ? AND ilac_id = ?').run(doz, kutu, subeId, musteriId, ilacId);
+  res.json({ tamam: true });
 });
 
 function varsayilanMesaj(kayit, eczaneAdi) {
@@ -40,7 +64,7 @@ function varsayilanMesaj(kayit, eczaneAdi) {
   return `Sayın ${kayit.ad_soyad}, ${kayit.ilac_adi} ilacınız ${ne_zaman}. Reçeteniz varsa yenilemeyi unutmayın. Sağlıklı günler dileriz - ${eczaneAdi}`;
 }
 
-router.post('/ilac-bitis/gonder', async (req, res) => {
+router.post('/ilac-bitis/gonder', requireRole('admin', 'eczaci', 'kasiyer'), async (req, res) => {
   if (!duzNesneMi(req.body)) return res.status(400).json({ error: 'Geçersiz istek gövdesi' });
   const musteriId = pozitifTamSayi(req.body.musteri_id);
   const ilacId = pozitifTamSayi(req.body.ilac_id);
@@ -51,7 +75,8 @@ router.post('/ilac-bitis/gonder', async (req, res) => {
     return res.status(400).json({ error: 'Mesaj metni geçersiz' });
   }
 
-  const kayit = bitisTahminleri(resolveSubeId(req, req.body.sube_id), { musteriId, ilacId }).find(
+  const subeId = req.user.sube_id;
+  const kayit = (await agirIs.calistir('ilacBitisAdaylari', { subeId, filtre: { musteriId, ilacId, takvim: true } })).find(
     (r) => r.musteri_id === musteriId && r.ilac_id === ilacId
   );
   if (!kayit) return res.status(404).json({ error: 'Bu müşteri için takip edilen ilaç bulunamadı' });
@@ -66,19 +91,19 @@ router.post('/ilac-bitis/gonder', async (req, res) => {
   const ozel = req.user.rol !== 'kasiyer' && typeof req.body.mesaj === 'string' ? req.body.mesaj.trim() : '';
   if (ozel.length > 459) return res.status(400).json({ error: 'Mesaj en fazla 459 karakter olabilir' });
   const mesaj = ozel || varsayilanMesaj(kayit, sube ? sube.ad : 'Eczaneniz');
-  const musteri = db.prepare('SELECT * FROM musteriler WHERE id = ?').get(musteriId);
+  const musteri = db.prepare(`SELECT m.* FROM musteriler m WHERE m.id = ? AND EXISTS
+    (SELECT 1 FROM satislar sa WHERE sa.musteri_id = m.id AND sa.sube_id = ?)`).get(musteriId, subeId);
   // Hatirlatmada ilac adi gecer (saglik verisi): SMS ve e-posta, hazir metin de olsa, yalnizca ileti izni vermis musteriye gider.
-  // WhatsApp iletisini eczaci kendi telefonundan elle gonderir; burada yalnizca isaretlenir.
-  if (kanal !== 'whatsapp' && !musteri.ileti_izni) {
-    return res.status(409).json({ error: 'Müşterinin ileti izni yok. Müşteri kartından izni işaretleyin; izin olmadan SMS ya da e-posta gönderilmez.' });
+  if (!musteri?.ileti_izni) {
+    return res.status(409).json({ error: 'Müşterinin ileti izni yok. Müşteri kartından izni işaretleyin; izin olmadan hatırlatma gönderilmez.' });
   }
 
   // Once donemi isaretle: ayni anda iki kez basilirsa ikinci istek UNIQUE ile reddedilir
   let isaretId;
   try {
     isaretId = db
-      .prepare('INSERT INTO ilac_hatirlatmalari (musteri_id, ilac_id, bitis_tarihi, kullanici_id) VALUES (?, ?, ?, ?)')
-      .run(musteriId, ilacId, kayit.bitis_tarihi, req.user.id).lastInsertRowid;
+      .prepare('INSERT INTO ilac_hatirlatmalari (sube_id, musteri_id, ilac_id, bitis_tarihi, kullanici_id) VALUES (?, ?, ?, ?, ?)')
+      .run(subeId, musteriId, ilacId, kayit.bitis_tarihi, req.user.id).lastInsertRowid;
   } catch (err) {
     if (String(err.message).includes('UNIQUE')) return res.status(409).json({ error: 'Bu dönem için zaten hatırlatıldı' });
     throw err;
@@ -86,7 +111,7 @@ router.post('/ilac-bitis/gonder', async (req, res) => {
   // WhatsApp mesaji eczanenin kendi WhatsApp'indan (wa.me) gonderilir; burada yalnizca hatirlatildi olarak isaretlenir
   if (kanal === 'whatsapp') return res.status(201).json({ bildirim: { durum: 'whatsapp', kanal: 'whatsapp', mesaj }, bitis_tarihi: kayit.bitis_tarihi });
   const bildirim = await bildirimGonder(musteri, kanal, mesaj);
-  db.prepare('UPDATE ilac_hatirlatmalari SET bildirim_id = ? WHERE id = ?').run(bildirim.id, isaretId);
+  db.prepare('UPDATE ilac_hatirlatmalari SET bildirim_id = ? WHERE id = ? AND sube_id = ?').run(bildirim.id, isaretId, subeId);
   res.status(201).json({ bildirim, bitis_tarihi: kayit.bitis_tarihi });
 });
 

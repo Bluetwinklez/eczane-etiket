@@ -86,6 +86,7 @@ function arkaPlanIsleriniBaslat() {
   require('./alisRaporu').kapanisZamanlayicisiBaslat();
   // Fatura bildirimleri: ilk denetim 2 dk sonra, sonra 5 dk'da bir (ana iş parçacığını uzun tutmaz).
   require('./faturaBildirimleri').zamanlayiciBaslat();
+  require('./itsSabah').zamanlayiciBaslat();
   require('./islemKaydi').kayitTemizligiBaslat();
   // Medula/ITS: ITS kuyrugu 2 dakikada bir gonderilir; "otomatik" acik subelerde gunun Medula
   // receteleri 08:00-23:00 arasi yarim saatte bir alinir. Moduller ilk zamanlayici tetiginde yuklenir.

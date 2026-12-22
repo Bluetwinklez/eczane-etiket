@@ -1,4 +1,5 @@
 @import "tasarim.css";
+@import "alis-kokpiti.css";
 
 /* Tasarim dili (v3): siyah kenar menu, adacayi zemin, fistik yesili vurgu,
    buyuk yuvarlatilmis kartlar ve hap (pill) butonlar. Basliklar ve buyuk
@@ -988,8 +989,12 @@ kbd {
 .pos-urun-sec.secondary { background: transparent; border: 0; box-shadow: none; color: inherit; padding: 3px 5px; text-align: left; }
 
 /* Tablo satirindaki "Diğer" menusu */
+.hat-islemler { min-width: 280px; }
+.hat-eylemler { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.hat-islemler .form-ipucu { margin: 8px 0 0; }
+.hat-islemler button, .hat-islemler summary { min-width: 44px; min-height: 44px; }
 .satir-menu { display: inline-block; margin-left: 4px; }
-.satir-menu > summary { list-style: none; display: inline-block; cursor: pointer; padding: 5px 12px; font-size: 12px; font-weight: 600; user-select: none; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius-pill); }
+.satir-menu > summary { list-style: none; display: inline-flex; align-items: center; cursor: pointer; padding: 5px 12px; font-size: 12px; font-weight: 600; user-select: none; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius-pill); }
 .satir-menu > summary:hover { background: var(--surface-2); border-color: var(--text-meta); }
 .satir-menu > summary:focus-visible { outline: none; box-shadow: var(--focus-ring); }
 .satir-menu > summary::-webkit-details-marker { display: none; }

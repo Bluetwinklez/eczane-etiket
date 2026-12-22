@@ -10,7 +10,8 @@ const kaynak = readFileSync(require.resolve('../public/js/app.js'), 'utf8');
 test('Escape/"/" gibi belge dinleyicileri sayfadan çıkınca kalkar, saklanan sayfa dönünce geri bağlanır', async () => {
   const dinleyiciler = new Set();
   const location = { hash: '#anasayfa' };
-  const yeniContent = () => ({ id: 'content', dataset: {}, cloneNode: () => yeniContent(), replaceWith(yeni) { content = yeni; }, removeAttribute() {}, remove() {} });
+  const gosterilenler = [];
+  const yeniContent = () => ({ id: 'content', dataset: {}, cloneNode: () => yeniContent(), replaceWith(yeni) { content = yeni; }, removeAttribute() {}, remove() {}, dispatchEvent(olay) { gosterilenler.push(olay.type); } });
   let content = yeniContent();
   const kutu = { appendChild() {} };
   let istegiBitir;
@@ -33,7 +34,7 @@ test('Escape/"/" gibi belge dinleyicileri sayfadan çıkınca kalkar, saklanan s
       addEventListener: (_tur, dinleyici) => dinleyiciler.add(dinleyici),
       removeEventListener: (_tur, dinleyici) => dinleyiciler.delete(dinleyici)
     },
-    location, URLSearchParams, TITLES: {}, WebDil: { t: (metin) => metin }, UI: { toast() {}, surenIstek },
+    location, URLSearchParams, CustomEvent, TITLES: {}, WebDil: { t: (metin) => metin }, UI: { toast() {}, surenIstek },
     history: { replaceState() {} }, CURRENT_USER: {},
     NAV: [{ key: 'anasayfa' }, { key: 'giderler' }], menuIcinRolUygunMu: () => true, aktifLinkiGuncelle() {},
     SAYFA_BETIKLERI: { giderler: ['giderler'] }, sayfaBetiginiYukle() {},
@@ -54,6 +55,7 @@ test('Escape/"/" gibi belge dinleyicileri sayfadan çıkınca kalkar, saklanan s
   location.hash = '#anasayfa';
   await kabuk.rotayiRenderEt();
   assert.equal(kabuk.aktif(), anaSayfa);
+  assert.deepEqual(gosterilenler, ['eczam:sayfa-gosterildi']);
   assert.deepEqual([...dinleyiciler], [kabuk.escDinle]);
   assert.equal(anaSayfa.mesgul, 1);
   istegiBitir();

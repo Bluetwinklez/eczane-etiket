@@ -23,6 +23,7 @@ function detayOzetle(yol, body) {
   if (yol.startsWith('/api/belgeler')) return null;
   if (!body || typeof body !== 'object' || /^\/api\/bildirim-cihazlari(?:[/?]|$)/i.test(yol)) return null;
   if (/^\/api\/(musteriler(?!\/kvkk)|takip)(?:[/?]|$)/i.test(yol)) return null;
+  if (/^\/api\/hatirlatmalar(?:[/?]|$)/i.test(yol)) return null;
   // Yedek geri yukleme govdesi tum veritabanini icerir; sadece ozet tutulur.
   if (YEDEK_AKTARIM_YOLU.test(yol)) {
     // Bos tablolar yazilmaz; tablo sayisi arttikca ozet sismesin.

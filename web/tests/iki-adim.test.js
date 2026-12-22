@@ -8,12 +8,20 @@ test('TOTP RFC 6238 test vektorleri', () => {
   assert.equal(T.kodUret(sir, 59000), '287082');
   assert.equal(T.kodUret(sir, 1111111109000), '081804');
   assert.equal(T.kodUret(sir, 2000000000000), '279037');
-  assert.equal(T.dogrula(sir, T.kodUret(sir, Date.now() - 30000)), true, 'bir onceki pencere kabul');
-  assert.equal(T.dogrula(sir, T.kodUret(sir, Date.now() - 120000)), false);
+  const simdi = 1111111110000;
+  assert.equal(T.dogrula(sir, T.kodUret(sir, simdi - 30000), simdi), true, 'bir onceki pencere kabul');
+  assert.equal(T.dogrula(sir, T.kodUret(sir, simdi - 120000), simdi), false);
+  const sinir = Math.ceil(simdi / 30000) * 30000;
+  assert.equal(T.dogrula(sir, T.kodUret(sir, sinir - 1), sinir + 1), true, 'sınırda önceki kod geçerlidir');
+  assert.equal(T.dogrula(sir, T.kodUret(sir, sinir - 1), sinir + 30000), false, 'iki pencere önceki kod geçersizdir');
   assert.equal(T.dogrula(sir, 'abc'), false);
 });
 
-test('iki adimli giris: kurulum, kodla giris, yedek kod, yonetici sifirlama', async () => {
+test('iki adimli giris: kurulum, kodla giris, yedek kod, yonetici sifirlama', async (t) => {
+  // HTTP istekleri aynı saatten okur; yavaş makinede gerçek 30 saniye sınırı testi değiştirmez.
+  let simdi = Math.floor(Date.now() / 30000) * 30000 + 15000;
+  t.mock.method(Date, 'now', () => simdi);
+  t.mock.method(T, 'yeniSir', () => T.base32(Buffer.from('12345678901234567890')));
   const s = await sunucuBaslat();
   try {
     const eczaci = await girisliIstemci(s.base, 'eczaci');
@@ -24,7 +32,7 @@ test('iki adimli giris: kurulum, kodla giris, yedek kod, yonetici sifirlama', as
     assert.equal((await eczaci.post('/api/auth/iki-adim/etkinlestir', { kod: '123456' })).status, 400, 'once baslatilmali');
     const k = (await eczaci.post('/api/auth/iki-adim/baslat')).data;
     assert.match(k.otpauth, /^otpauth:\/\/totp\/Eczam:eczaci\?secret=/);
-    assert.equal((await eczaci.post('/api/auth/iki-adim/etkinlestir', { kod: '000000' })).status, 400);
+    assert.equal((await eczaci.post('/api/auth/iki-adim/etkinlestir', { kod: T.kodUret(k.sir, simdi - 120000) })).status, 400);
     const et = (await eczaci.post('/api/auth/iki-adim/etkinlestir', { kod: T.kodUret(k.sir) })).data;
     assert.equal(et.aktif, true);
     assert.equal(et.yedek_kodlar.length, 8);
@@ -37,18 +45,21 @@ test('iki adimli giris: kurulum, kodla giris, yedek kod, yonetici sifirlama', as
     let r = await c.post('/api/auth/login', { kullanici_adi: 'eczaci', sifre });
     assert.equal(r.status, 401);
     assert.equal(r.data.iki_adim, true);
-    r = await c.post('/api/auth/login', { kullanici_adi: 'eczaci', sifre, kod: '111111' });
+    r = await c.post('/api/auth/login', { kullanici_adi: 'eczaci', sifre, kod: T.kodUret(k.sir, simdi - 120000) });
     assert.equal(r.status, 401);
     assert.match(r.data.error, /hatalı/);
     r = await c.post('/api/auth/login', { kullanici_adi: 'eczaci', sifre, kod: T.kodUret(k.sir) });
     assert.equal(r.status, 200);
+    assert.equal((await istemci(s.base).post('/api/auth/login', { kullanici_adi: 'eczaci', sifre, kod: T.kodUret(k.sir) })).status, 401, 'aynı kod tekrar kullanılamaz');
+    simdi += 30000;
+    assert.equal((await istemci(s.base).post('/api/auth/login', { kullanici_adi: 'eczaci', sifre, kod: T.kodUret(k.sir) })).status, 200, 'yeni zaman penceresi kabul edilir');
     // Yanlis sifreyle kod adimina gecilmez
     r = await istemci(s.base).post('/api/auth/login', { kullanici_adi: 'eczaci', sifre: 'yanlis123', kod: T.kodUret(k.sir) });
     assert.equal(r.status, 401);
     assert.equal(r.data.iki_adim, undefined);
 
     // Yedek kod tek kullanimlik
-    const yedek = et.yedek_kodlar[0].toLowerCase();
+    const yedek = et.yedek_kodlar[0].toLocaleLowerCase('en-US');
     assert.equal((await istemci(s.base).post('/api/auth/login', { kullanici_adi: 'eczaci', sifre, kod: yedek })).status, 200);
     assert.equal((await istemci(s.base).post('/api/auth/login', { kullanici_adi: 'eczaci', sifre, kod: yedek })).status, 401);
     assert.equal((await eczaci.get('/api/auth/iki-adim')).data.yedek_kalan, 7);

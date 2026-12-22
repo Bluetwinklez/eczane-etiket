@@ -745,6 +745,8 @@ function urunAnalizi(b, subeId, ilacId, sorgu = {}) {
 // Satın alma önerileri: siparişler ekranındaki onaylı akışın (POST /api/siparisler/oneri) beklediği grup biçiminde.
 // Bu işlev hiçbir kayıt yazmaz. Tahmini fiyat boş döner; onayda katalog alış fiyatı kullanılır, geçmiş maliyet yalnız bilgi.
 function satinAlmaOnerileri(b, subeId, sorgu = {}) {
+  const tedarikciId = sorgu.tedarikci_id === undefined ? null : Number(sorgu.tedarikci_id);
+  if (tedarikciId !== null && (!Number.isSafeInteger(tedarikciId) || tedarikciId <= 0)) return { hata: 'Tedarikçi geçersiz' };
   const secenek = seceneklerOku(sorgu);
   if (secenek.hata) return secenek;
   const g = veriTopla(b, subeId, secenek);
@@ -804,15 +806,15 @@ function satinAlmaOnerileri(b, subeId, sorgu = {}) {
     hiz_kaynagi: g.hiz_kaynagi,
     siparis_olusturuldu: false,
     onay_gerekli: true,
-    gruplar: liste,
-    bilgiler: bilgiler.slice(0, secenek.limit),
-    bilgi_toplam: bilgiler.length,
+    gruplar: tedarikciId === null ? liste : liste.filter((g) => g.tedarikci_id === tedarikciId),
+    bilgiler: tedarikciId === null ? bilgiler.slice(0, secenek.limit) : [],
+    bilgi_toplam: tedarikciId === null ? bilgiler.length : 0,
     uyari: ONERI_UYARISI + ' ' + GECMIS_UYARISI
   };
 }
 
 // İstek sorgusundan yalnız tanınan metin alanları alınır (dizi ya da nesne parametreler reddedilir).
-const SORGU_ALANLARI = ['gun', 'hedef_gun', 'temin_gun', 'limit', 'etiket'];
+const SORGU_ALANLARI = ['gun', 'hedef_gun', 'temin_gun', 'limit', 'etiket', 'tedarikci_id'];
 function sorguSec(query = {}) {
   const sorgu = {};
   for (const alan of SORGU_ALANLARI) {
