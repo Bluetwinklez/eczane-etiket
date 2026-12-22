@@ -359,7 +359,8 @@ function ozgunGetir(faturaId, belgeId, subeId) {
 }
 
 function ayniOzgun(subeId, sha256) {
-  return db.prepare('SELECT id, fatura_id FROM fatura_ozgun_belgeleri WHERE sube_id = ? AND sha256 = ? ORDER BY id LIMIT 1').get(subeId, sha256);
+  return db.prepare(`SELECT b.id, b.fatura_id FROM fatura_ozgun_belgeleri b JOIN faturalar f ON f.id = b.fatura_id
+    WHERE b.sube_id = ? AND b.sha256 = ? AND f.iptal_tarihi IS NULL ORDER BY b.id LIMIT 1`).get(subeId, sha256);
 }
 
 // Çağıranın yazma işlemi içinde çalışır. Yeni yazılan dosyalar geri almada silinsin diye döndürülür.

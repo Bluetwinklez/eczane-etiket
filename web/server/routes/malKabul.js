@@ -1,11 +1,11 @@
-const { yerelGun } = require('../zaman');
+const { yerelGun, sqlYerelGun } = require('../zaman');
 const express = require('express');
 const { db } = require('../db');
 const { partiGiris } = require('../partiler');
 const { gtinAnahtar, kodlariCoz, seriDurumu, hareketYaz } = require('../its');
 const { dosyadanFatura } = require('../eFatura');
 const { satirMaliyeti, kurus, para, bolYuvarla } = require('../faturaMaliyet');
-const { stogaAlinabilirMi } = require('../faturaHareketi');
+const { stogaAlinabilirMi, TERSLENMEMIS } = require('../faturaHareketi');
 const { subeErisimi } = require('../subeErisim');
 const { sadelestir } = require('../ilacBilgi');
 const { belgeAdaylari, belgeAnahtari, ozetle } = require('../faturaKimligi');
@@ -155,6 +155,28 @@ router.post('/e-fatura', faturaYetki('stok_aktar'), express.raw({ type: () => tr
   res.json(onizlemeHazirla(sonuc, req.user.sube_id));
 });
 
+// Fatura gelmeden stoğa girilmiş aynı mal: aynı depo (iki taraftan biri boşsa da), aynı ürün ve toplam kutular, son 60 gün.
+const FATURASIZ_KABUL_GUNU = 60;
+function faturasizKabulBul(subeId, tedarikciId, kalemler) {
+  const topla = (liste) => {
+    const m = new Map();
+    for (const k of liste) if (k.adet + k.mf > 0) m.set(k.ilac_id, (m.get(k.ilac_id) || 0) + k.adet + k.mf);
+    return m;
+  };
+  const gelen = topla(kalemler);
+  if (!gelen.size || gelen.has(null)) return null;
+  const adaylar = db.prepare(`SELECT id, ${sqlYerelGun('tarih')} AS gun FROM mal_kabulleri
+    WHERE sube_id = ? AND fatura_id IS NULL AND geri_alma_tarihi IS NULL AND ${sqlYerelGun('tarih')} >= ?
+      AND (? IS NULL OR tedarikci_id IS NULL OR tedarikci_id = ?) ORDER BY id DESC`)
+    .all(subeId, yerelGun(-FATURASIZ_KABUL_GUNU), tedarikciId, tedarikciId);
+  const oku = db.prepare('SELECT ilac_id, adet, mf FROM mal_kabul_kalemleri WHERE mal_kabul_id = ?');
+  const bulunan = adaylar.find((mk) => {
+    const eski = topla(oku.all(mk.id));
+    return eski.size === gelen.size && [...eski].every(([id, adet]) => gelen.get(id) === adet);
+  });
+  return bulunan ? { id: bulunan.id, tarih: bulunan.gun, uyari: `Bu ürünler ${bulunan.gun.split('-').reverse().join('.')} tarihinde faturasız mal kabul #${bulunan.id} ile stoğa girmiş görünüyor. Fatura da stoğa alınırsa aynı mal ve borcu iki kez yazılır.` } : null;
+}
+
 // e-Fatura ya da taranan faturadan gelen satirlari katalog, tedarikci ve mukerrer kontrolune gore hazirlar
 function onizlemeHazirla({ fatura, satirlar, uyarilar }, subeId, faturaId = null) {
   // Tedarikci: once vergi no, sonra ad benzerligi (ilk iki kelime)
@@ -198,7 +220,11 @@ function onizlemeHazirla({ fatura, satirlar, uyarilar }, subeId, faturaId = null
     s.psf_uyarisi = fatura.para === 'TRY' ? psfUyarisi(s.psf, ilac) : null;
     s.titck = !ilac && s.barkod ? titckBul.get(s.barkod.padStart(13, '0').slice(-13)) || titckBul.get(s.barkod) || null : null;
   }
-  return { fatura, satirlar, uyarilar, mukerrer: mukerrer ? mukerrer.id : null, fatura_id: faturaId, ozet: { satir: satirlar.length, eslesen: satirlar.filter((s) => s.ilac_id).length } };
+  const faturasiz = faturasizKabulBul(subeId, ted?.id ?? null, satirlar.map((s) => ({
+    ilac_id: s.ilac_id, adet: Math.max(0, s.adet - (s.teslim?.adet || 0)), mf: Math.max(0, (s.mf || 0) - (s.teslim?.mf || 0))
+  })));
+  if (faturasiz) uyarilar.unshift(faturasiz.uyari);
+  return { fatura, satirlar, uyarilar, mukerrer: mukerrer ? mukerrer.id : null, faturasiz_kabul: faturasiz && { id: faturasiz.id, tarih: faturasiz.tarih }, fatura_id: faturaId, ozet: { satir: satirlar.length, eslesen: satirlar.filter((s) => s.ilac_id).length } };
 }
 
 // Alis fiyati %1'den fazla degisen urunler icin satis fiyati onerisi (mevcut kar marjini korunur)
@@ -593,15 +619,11 @@ function kabulKaydet(req) {
   let toplamKurus = hazir.reduce((t, k) => t + k.tutarKurus, 0n);
   // Fatura borcu KDV dahil ödenecek tutardan gelir; girilen alış fiyatları yalnızca maliyettir.
   if (fatura && kurus(fatura.toplam) !== null && kurus(fatura.toplam) >= 0n) {
+    // Teslim miktarı yerine geri alınmamış borçları say: ödeme şekli teslimler arasında değişse de toplam borç faturayı aşmaz.
+    const yazilan = require('../odemeSekliServis').faturaBorclari(fatura).reduce((t, h) => t + kurus(h.tutar), 0n);
     if (fatura.odeme_sekli === 'pesin') {
       // Peşin faturanın tamamı ödenmiştir: ilk teslimde tam borç + ödeme, kalan teslimlerde ek borç yok.
-      // Teslim miktarı yerine geri alınmamış borçları say; ilk teslim geri alınıp yeniden girilince ödeme de yeniden yazılır.
-      const yazilan = db.prepare(`SELECT h.tutar FROM tedarikci_hareketleri h
-        JOIN mal_kabulleri mk ON mk.id = h.mal_kabul_id AND mk.sube_id = h.sube_id
-        WHERE h.sube_id = ? AND mk.fatura_id = ? AND mk.geri_alma_tarihi IS NULL
-          AND h.tip = 'fatura' AND h.ters_hareket_id IS NULL AND h.ters_odeme_id IS NULL
-          AND NOT EXISTS (SELECT 1 FROM tedarikci_hareketleri r WHERE r.sube_id = h.sube_id AND r.ters_hareket_id = h.id)`)
-        .all(subeId, fatura.id).reduce((t, h) => t + kurus(h.tutar), 0n);
+      // İlk teslim geri alınıp yeniden girilince ödeme de yeniden yazılır.
       toplamKurus = kurus(fatura.toplam) - yazilan;
       if (toplamKurus < 0n) return yanit(409, { error: 'Faturaya yazılmış borç ödenecek tutarı aşıyor; cari kayıtlarını kontrol edin.' });
     } else {
@@ -609,7 +631,7 @@ function kabulKaydet(req) {
       if (yeniBorcPayi === null || (bagliFatura && oncekiBorcPayi === null)) {
         return yanit(409, { error: 'Faturanın teslim tutarı hesaplanamadı; satır tutarlarını kontrol edin.' });
       }
-      toplamKurus = yeniBorcPayi - (oncekiBorcPayi ?? 0n);
+      toplamKurus = yeniBorcPayi > yazilan ? yeniBorcPayi - yazilan : 0n;
     }
   } else if (!fatura && odenecekGirdisi != null) {
     toplamKurus = odenecekKurusu;
@@ -636,9 +658,10 @@ function kabulKaydet(req) {
           OR ((? IS NULL OR teslim_istek_anahtari IS NULL) AND teslim_ozeti IN (?, ?)))
       ORDER BY id LIMIT 1`).get(subeId, anahtar, faturaId, teslimOzeti, faturaId, siparisId ?? null, istekAnahtari, istekAnahtari, teslimOzeti, eskiTeslimOzeti);
     // Faturaya yazılan mal kabul borcu (kısmi teslimin önceki parçası) mükerrer sayılmaz; yalnızca doğrudan cari kaydı sayılır
-    const cari = (fatura?.tedarikci_hareket_id && db.prepare('SELECT id FROM tedarikci_hareketleri WHERE id = ? AND sube_id = ? AND mal_kabul_id IS NULL')
-      .get(fatura.tedarikci_hareket_id, subeId)?.id) || db.prepare(`SELECT id FROM tedarikci_hareketleri
-      WHERE sube_id = ? AND belge_anahtari = ? AND mal_kabul_id IS NULL AND tip = 'fatura' LIMIT 1`).get(subeId, anahtar)?.id;
+    // Ters kaydı olan cari hareket kapanmıştır, engel olmaz
+    const cari = db.prepare(`SELECT h.id FROM tedarikci_hareketleri h
+      WHERE h.sube_id = ? AND h.mal_kabul_id IS NULL AND (h.id = ? OR (h.belge_anahtari = ? AND h.tip = 'fatura')) AND ${TERSLENMEMIS} LIMIT 1`)
+      .get(subeId, fatura?.tedarikci_hareket_id ?? -1, anahtar);
     if (onceki || cari) return yanit(409, { error: 'Bu belge daha önce stok veya cari hesaba işlendi.', kod: 'kesin_mukerrer' });
   }
   if (eskiAnahtar) {
@@ -663,6 +686,11 @@ function kabulKaydet(req) {
       return yanit(409, { error: `Bu fatura (${belgeNo}) daha önce mal kabul #${onceki.id} ile stoğa işlenmiş. Aynı ürünler ikinci kez stoğa girer.`, mukerrer: onceki.id });
     }
   }
+  // Fatura (ya da e-Fatura dosyası) stoğa alınırken aynı mal daha önce faturasız girilmişse eczacı açıkça onaylamalı
+  if ((fatura || odenecekKurusu !== null) && req.body.faturasiz_kabul_onay !== true) {
+    const faturasiz = faturasizKabulBul(subeId, tedarikciId, hazir.map((k) => ({ ilac_id: k.ilac.id, adet: k.adet, mf: k.mf })));
+    if (faturasiz) return yanit(409, { error: faturasiz.uyari, kod: 'faturasiz_kabul_var', faturasiz_kabul: faturasiz.id, tarih: faturasiz.tarih });
+  }
   try {
     const siparisKalemleri = siparis ? db.prepare('SELECT * FROM siparis_kalemleri WHERE siparis_id = ? ORDER BY id').all(siparis.id) : [];
     const teslimYaz = db.prepare('UPDATE siparis_kalemleri SET teslim_alinan = ? WHERE id = ?');
@@ -679,6 +707,7 @@ function kabulKaydet(req) {
       `INSERT INTO mal_kabul_kalemleri (mal_kabul_id, ilac_id, adet, mf, alis_fiyati, birim_maliyet, parti_no, skt, siparis_kalem_id, fatura_kalem_id, parti_id)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     );
+    const fiyatiYazilan = new Set();
     for (const k of hazir) {
       const giren = k.adet + k.mf;
       let kalan = k.adet;
@@ -711,7 +740,10 @@ function kabulKaydet(req) {
           WHERE mal_kabul_id = ? AND ilac_id = ? AND gtin = ? AND seri_no = ?`).run(kalemId, kabulId, k.ilac.id, kod.gtin, kod.seri_no);
       }
       // Kar hesaplari icin urunun alis fiyati MF dahil gercek birim maliyete cekilir
-      if (alisGuncelle && !bagliFatura && k.adet) db.prepare('UPDATE ilaclar SET alis_fiyati = ? WHERE id = ?').run(k.birim, k.ilac.id);
+      if (alisGuncelle && !bagliFatura && k.adet) {
+        db.prepare('UPDATE ilaclar SET alis_fiyati = ? WHERE id = ?').run(k.birim, k.ilac.id);
+        fiyatiYazilan.add(k.ilac.id);
+      }
     }
     if (alisGuncelle && bagliFatura) {
       const teslimler = db.prepare(`SELECT k.ilac_id, k.adet, k.mf, k.alis_fiyati
@@ -728,9 +760,15 @@ function kabulKaydet(req) {
       const urunler = new Set(hazir.map((k) => k.ilac.id));
       const guncelle = db.prepare('UPDATE ilaclar SET alis_fiyati = ? WHERE id = ?');
       for (const [ilacId, k] of maliyetler) {
-        if (k.ucretli && urunler.has(ilacId)) guncelle.run(para(bolYuvarla(k.tutar, BigInt(k.gelen))), ilacId);
+        if (!k.ucretli || !urunler.has(ilacId)) continue;
+        guncelle.run(para(bolYuvarla(k.tutar, BigInt(k.gelen))), ilacId);
+        fiyatiYazilan.add(ilacId);
       }
     }
+    // Stok girişi geri alınırsa alış fiyatı eski hâline dönebilsin (hazir'daki fiyat bu kabulden önceki katalog fiyatıdır)
+    const fiyatIzi = db.prepare(`UPDATE mal_kabul_kalemleri SET onceki_alis_fiyati = ?,
+      yazilan_alis_fiyati = (SELECT alis_fiyati FROM ilaclar WHERE id = ilac_id) WHERE mal_kabul_id = ? AND ilac_id = ?`);
+    for (const ilacId of fiyatiYazilan) fiyatIzi.run(hazir.find((k) => k.ilac.id === ilacId).ilac.alis_fiyati, kabulId, ilacId);
     // e-faturadan gelen vergi no, tedarikci kaydinda yoksa eklenir (sonraki faturalarda otomatik eslesir)
     const vknYeni = String(req.body.tedarikci_vkn || '').replace(/\D/g, '');
     if (tedarikci_id && /^\d{10,11}$/.test(vknYeni)) {
@@ -765,7 +803,8 @@ function kabulKaydet(req) {
       // Fatura, bağlı cari hareketi bilsin (ters işlem ve geri alma bu kayıt üzerinden yürür)
       // Vadesi belirsiz faturada cariye yazılan varsayılan vade faturada da görünsün (ödeme şekli değişmez)
       if (faturaId && !faturaVadesi) db.prepare("UPDATE faturalar SET vade_tarihi = ?, vade_hesaplanan = 1 WHERE id = ? AND sube_id = ? AND (vade_tarihi IS NULL OR vade_tarihi = '')").run(vade, faturaId, subeId);
-      if (faturaId) db.prepare('UPDATE faturalar SET tedarikci_hareket_id = ? WHERE id = ? AND sube_id = ? AND tedarikci_hareket_id IS NULL').run(hareketId, faturaId, subeId);
+      if (faturaId) db.prepare(`UPDATE faturalar SET tedarikci_hareket_id = ?, ters_islem_hareket_id = NULL WHERE id = ? AND sube_id = ?
+        AND NOT EXISTS (SELECT 1 FROM tedarikci_hareketleri h WHERE h.id = faturalar.tedarikci_hareket_id AND ${TERSLENMEMIS})`).run(hareketId, faturaId, subeId);
       // Peşin fatura: borçla birlikte aynı tutarda ödeme hareketi (bakiye etkisi sıfır, tek sefer)
       if (faturaId) require('../odemeSekliServis').pesinOdemeYaz({ hareketId: Number(hareketId), faturaId, subeId, kullaniciId: req.user.id });
     }

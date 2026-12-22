@@ -2743,6 +2743,7 @@
           const r = await Api.post(`/api/faturalar/${f.id}/stok-girisini-geri-al`, { gerekce, revizyon: f.revizyon });
           UI.closeModal(m);
           UI.toast(`Stok girişi geri alındı: ${Number(r.geri_alinan_adet || 0).toLocaleString('tr-TR')} kutu stoktan düşüldü. Faturayı düzenleyip yeniden stoğa alabilirsiniz.`, 'success');
+          for (const u of r.uyarilar || []) UI.toast(u, 'info');
           if (ayrintiOturumu === oturum) await ayrintiCiz(container, view);
         } catch (err) {
           btn.disabled = false;

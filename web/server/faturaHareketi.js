@@ -386,6 +386,20 @@ function aktifOdemeTahsisiVarMi(subeId, tedarikciId, hareketId) {
   ).get(subeId, tedarikciId, hareketId, hareketId) || null;
 }
 
+// h takma adlı tedarikçi hareketinin ters kaydı yok (kendisi de ters kayıt değil)
+const TERSLENMEMIS = `h.ters_hareket_id IS NULL AND h.ters_odeme_id IS NULL AND NOT EXISTS (
+  SELECT 1 FROM tedarikci_hareketleri r WHERE r.sube_id = h.sube_id AND (r.ters_hareket_id = h.id OR r.ters_odeme_id = h.id))`;
+
+// Aynı depoya aynı belge numarasıyla borçtan düşülmüş, geri alınmamış iade (Depoya İade ekranı ya da iade faturası)
+const belgeNoSade = (no) => String(no ?? '').replace(/\s+/g, '').toUpperCase().replace(/İ/g, 'I');
+function ayniIadeHareketi(subeId, tedarikciId, belgeNo) {
+  const no = belgeNoSade(belgeNo);
+  if (!no) return null;
+  return db.prepare(`SELECT h.id, h.tutar, h.belge_no, h.belge_tarihi, h.fatura_id FROM tedarikci_hareketleri h
+    WHERE h.sube_id = ? AND h.tedarikci_id = ? AND h.tip = 'odeme' AND h.odeme_sekli = 'iade' AND h.belge_no IS NOT NULL
+      AND ${TERSLENMEMIS} ORDER BY h.id`).all(subeId, tedarikciId).find((h) => belgeNoSade(h.belge_no) === no) || null;
+}
+
 function cariTersKayitOlustur({ hareket, subeId, kullanici, gerekce, faturaId = null, tersAnahtar, kaynakTarihFallback = null }) {
   if (!hareket || hareket.sube_id !== subeId) {
     return { durum: 404, kod: 'cari_hareket_yok', hata: 'Bağlı tedarikçi hareketi bulunamadı.' };
@@ -470,6 +484,8 @@ function cariTersKayitOlustur({ hareket, subeId, kullanici, gerekce, faturaId = 
 }
 
 module.exports = {
+  TERSLENMEMIS,
+  ayniIadeHareketi,
   ESKI_BELGE_TIPLERI,
   EK_BELGE_TURLERI,
   TUM_BELGE_TURLERI,

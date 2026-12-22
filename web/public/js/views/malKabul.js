@@ -501,9 +501,10 @@
         if (kaydetDugmesi.disabled) return;
         if (satirlar.some((s) => Number(s.adet) > 0 && s.alis_fiyati === '')) return UI.toast('Ücretli kutular için alış fiyatını girin', 'error');
         kaydetDugmesi.disabled = true;
-        const gonder = (ek = {}) => {
+        const onaylar = {};
+        const gonder = () => {
           const veri = {
-            ...ek,
+            ...onaylar,
             tedarikci_id: Number(document.getElementById('mk-tedarikci').value) || null,
             siparis_id: Number(document.getElementById('mk-siparis').value) || null,
             fatura_no: document.getElementById('mk-fatura').value || null,
@@ -528,13 +529,14 @@
         };
         try {
           let k;
-          try {
+          while (!k) try {
             k = await gonder();
           } catch (err) {
-            // Ayni fatura daha once islenmis: eczaci bilerek onaylarsa yine kaydedilir
-            if (!(err.data && err.data.mukerrer)) throw err;
+            // Ayni fatura daha once islenmis ya da ayni mal faturasiz girilmis: eczaci bilerek onaylarsa yine kaydedilir
+            const onay = err.data?.kod === 'faturasiz_kabul_var' ? 'faturasiz_kabul_onay' : err.data?.mukerrer ? 'mukerrer_onay' : null;
+            if (!onay || onaylar[onay]) throw err;
             if (!(await UI.onay(`${err.message} ${WebDil.t('Yine de stoğa kaydedilsin mi?')}`, { onayMetni: 'Stoğa kaydet', tehlikeli: true }))) return;
-            k = await gonder({ mukerrer_onay: true });
+            onaylar[onay] = true;
           }
           UI.toast(`Mal kabul #${k.id} kaydedildi, stoğa işlendi`, 'success');
           await view.render(container);

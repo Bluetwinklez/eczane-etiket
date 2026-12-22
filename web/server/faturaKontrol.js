@@ -172,7 +172,7 @@ function kontrolListesi(fatura, kalemler) {
     } else if (!bilgi) {
       const ayni = db.prepare(`
         SELECT id, tarih, mal_kabul_id, tedarikci_ad, tedarikci_vkn FROM faturalar
-        WHERE sube_id = ? AND id <> ? AND lower(trim(fatura_no)) = lower(?)
+        WHERE sube_id = ? AND id <> ? AND iptal_tarihi IS NULL AND lower(trim(fatura_no)) = lower(?)
           AND (? = '' OR COALESCE(trim(tedarikci_vkn), '') IN ('', ?))
         ORDER BY id
       `).all(fatura.sube_id, fatura.id || 0, no, vkn, vkn);

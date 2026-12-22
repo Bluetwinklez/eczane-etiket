@@ -6,6 +6,7 @@ const { db } = require('./db');
 const { yerelGun } = require('./zaman');
 const { kilitliMi, kilitTarihi } = require('./donemKilidi');
 const { partiCikis } = require('./partiler');
+const { kurus } = require('./faturaMaliyet');
 const { cariTersKayitOlustur } = require('./faturaHareketi');
 
 const yanit = (kod, veri) => ({ kod, veri });
@@ -112,6 +113,25 @@ function malKabulGeriAl({ kabulId, subeId, kullanici, neden }) {
     toplamAdet += giren;
   }
 
+  // Alış fiyatı: katalogdaki değer hâlâ bu kabulün yazdığı değerse eskisine döner. Katalog bütün şubelerde ortaktır;
+  // sonraki bir giriş fiyatı yazdıysa fiyat ona aittir, o girişin "önceki fiyatı" düzeltilir (o da geri alınırsa doğru değere iner).
+  const uyarilar = [];
+  const fiyatOku = db.prepare('SELECT alis_fiyati FROM ilaclar WHERE id = ?');
+  const sonrakiYazan = db.prepare(`SELECT s.mal_kabul_id, s.onceki_alis_fiyati FROM mal_kabul_kalemleri s JOIN mal_kabulleri mk ON mk.id = s.mal_kabul_id
+    WHERE s.ilac_id = ? AND s.mal_kabul_id > ? AND s.yazilan_alis_fiyati IS NOT NULL AND mk.geri_alma_tarihi IS NULL ORDER BY s.mal_kabul_id LIMIT 1`);
+  for (const s of new Map(kalemler.map((x) => [x.ilac_id, x])).values()) {
+    if (s.yazilan_alis_fiyati === null || s.onceki_alis_fiyati === null || kurus(s.yazilan_alis_fiyati) === kurus(s.onceki_alis_fiyati)) continue;
+    const sonraki = sonrakiYazan.get(s.ilac_id, k.id);
+    if (!sonraki && kurus(fiyatOku.get(s.ilac_id).alis_fiyati) === kurus(s.yazilan_alis_fiyati)) {
+      db.prepare('UPDATE ilaclar SET alis_fiyati = ? WHERE id = ?').run(s.onceki_alis_fiyati, s.ilac_id);
+      continue;
+    }
+    if (sonraki && kurus(sonraki.onceki_alis_fiyati) === kurus(s.yazilan_alis_fiyati)) {
+      db.prepare('UPDATE mal_kabul_kalemleri SET onceki_alis_fiyati = ? WHERE mal_kabul_id = ? AND ilac_id = ?').run(s.onceki_alis_fiyati, sonraki.mal_kabul_id, s.ilac_id);
+    }
+    uyarilar.push(`${s.ilac_adi}: alış fiyatı bu girişten sonra yeniden yazılmış; değiştirilmedi, kontrol edin.`);
+  }
+
   // Siparişe bağlıysa teslim alınan adetler geri düşülür, sipariş yeniden teslim bekler hâle gelir
   if (k.siparis_id) {
     const sipKalemleri = db.prepare('SELECT id, ilac_id, teslim_alinan FROM siparis_kalemleri WHERE siparis_id = ? ORDER BY id DESC').all(k.siparis_id);
@@ -145,7 +165,7 @@ function malKabulGeriAl({ kabulId, subeId, kullanici, neden }) {
   }
   return yanit(200, {
     ok: true, mal_kabul_id: k.id, fatura_id: k.fatura_id ?? null, geri_alinan_adet: toplamAdet,
-    kalem_sayisi: kalemler.length, ters_hareket_ids: tersler
+    kalem_sayisi: kalemler.length, ters_hareket_ids: tersler, uyarilar
   });
 }
 

@@ -1782,6 +1782,7 @@ window.EczamEklenti = (M) => {
 
     // Stoğa alma isteği ağ zaman aşımıyla düşerse aynı anahtarla yeniden denenir; sunucu aynı sonucu döndürür
     let teslimIstekAnahtari = null;
+    let faturasizKabulOnayi = false;
 
     // Cariye işle / iptal et / stok girişini geri al: onay penceresi ve sonuç mesajıyla
     const islemAlaniniCiz = (veri) => {
@@ -1830,10 +1831,10 @@ window.EczamEklenti = (M) => {
         if (neden) neden.disabled = true;
         durumAyarla('islem-yapiyor');
         try {
-          await post(o.adres, { ...(o.gerekce ? { gerekce } : {}), revizyon: sonVeri?.revizyon });
+          const sonuc = await post(o.adres, { ...(o.gerekce ? { gerekce } : {}), revizyon: sonVeri?.revizyon });
           gonderiliyor = false;
           onay.close();
-          toast(o.tamam);
+          toast([o.tamam, ...(sonuc?.uyarilar || [])].join(' · '));
           durumAyarla('bosta');
           await yukle();
           if (typeof onaySonrasi === 'function') onaySonrasi();
@@ -1890,6 +1891,7 @@ window.EczamEklenti = (M) => {
               await post('/api/mal-kabul', {
                 fatura_id: fatura.id,
                 teslim_istek_anahtari: teslimIstekAnahtari,
+                faturasiz_kabul_onay: faturasizKabulOnayi,
                 tedarikci_id: oniz.fatura?.tedarikci?.eslesen?.id || null,
                 fatura_no: oniz.fatura?.no || veri.fatura_no || null,
                 fatura_tarihi: oniz.fatura?.tarih || veri.tarih || null,
@@ -1913,8 +1915,13 @@ window.EczamEklenti = (M) => {
             } catch (err) {
               // Bağlantı koptuysa sonuç bilinmiyor: aynı anahtarla yeniden denenir. Sunucu yanıt verdiyse anahtar yenilenir.
               if (!err?.cevrimdisi) teslimIstekAnahtari = null;
-              toast(hataMesaji(err));
               durumAyarla('bosta');
+              if (err?.kod === 'faturasiz_kabul_var' && !faturasizKabulOnayi) {
+                faturasizKabulOnayi = window.confirm(`${err.message} Yine de stoğa alınsın mı?`);
+                if (faturasizKabulOnayi) stogaBtn.click();
+                return;
+              }
+              toast(hataMesaji(err));
             }
           });
         }
