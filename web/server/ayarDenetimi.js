@@ -66,6 +66,8 @@ const AYARLAR = {
   ECZAM_APNS_PRIVATE_KEY: { denet: herhangi, gizli: true },
   ECZAM_APNS_TOPIC: { denet: herhangi },
   ECZAM_APNS_SANDBOX: { denet: acKapa, beklenen: '0 ya da 1' },
+  ECZAM_FCM_SERVICE_ACCOUNT: { denet: (v) => Boolean(require('./fcm').hesapCoz(v)), beklenen: 'hizmet hesabı JSON metni (tek satır)', gizli: true },
+  ECZAM_FCM_SERVICE_ACCOUNT_FILE: { denet: herhangi },
   ECZAM_BULUT: { denet: acKapa, beklenen: '0 ya da 1' },
   ECZAM_DEMO: { denet: acKapa, beklenen: '0 ya da 1' },
   // 0: panel özeti gölge satış özeti yerine ham defterden hesaplanır (server/satisOzeti.js)

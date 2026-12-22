@@ -20,7 +20,7 @@ const db = new Proxy(baseDb, { get(target, key) {
 
 // Sema surumu: tablo, sutun, dizin, gorunum, tetikleyici veya baslangic verisi degistiginde artirilir.
 // Mevcut veritabani ayni surumdeyse her acilista yuzlerce DDL ve tablo taramasi tekrarlanmaz.
-const SEMA_SURUMU = 25;
+const SEMA_SURUMU = 26;
 // WAL dosyası denetim noktasından sonra en çok 16 MiB'a kısaltılır (yalnız dosya veritabanında).
 if (dbPath !== ':memory:') baseDb.exec('PRAGMA journal_size_limit = 16777216');
 
@@ -209,6 +209,29 @@ function sayimBolumleriCheckGocunuYap() {
     if (sira) {
       db.prepare("DELETE FROM sqlite_sequence WHERE name = 'sayim_bolumleri'").run();
       db.prepare("INSERT INTO sqlite_sequence (name, seq) VALUES ('sayim_bolumleri', ?)").run(sira);
+    }
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  } finally {
+    db.exec('PRAGMA foreign_keys = ON');
+  }
+}
+
+// SEMA_SURUMU 26: bildirim cihazlarına Android eklenir (CHECK değiştiği için tablo yeniden kurulur).
+function bildirimCihaziCheckGocunuYap() {
+  const sema = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'bildirim_cihazlari'").get()?.sql;
+  if (!sema || sema.includes("'android'")) return;
+  const sira = db.prepare("SELECT seq FROM sqlite_sequence WHERE name = 'bildirim_cihazlari'").get()?.seq ?? 0;
+  db.exec('PRAGMA foreign_keys = OFF; BEGIN IMMEDIATE;');
+  try {
+    db.exec(sema.replace(/^CREATE TABLE "?bildirim_cihazlari"?\s*\(/i, 'CREATE TABLE bildirim_cihazlari_yeni (')
+      .replace("platform IN ('ios')", "platform IN ('ios', 'android')"));
+    db.exec('INSERT INTO bildirim_cihazlari_yeni SELECT * FROM bildirim_cihazlari; DROP TABLE bildirim_cihazlari; ALTER TABLE bildirim_cihazlari_yeni RENAME TO bildirim_cihazlari;');
+    if (sira) {
+      db.prepare("DELETE FROM sqlite_sequence WHERE name = 'bildirim_cihazlari'").run();
+      db.prepare("INSERT INTO sqlite_sequence (name, seq) VALUES ('bildirim_cihazlari', ?)").run(sira);
     }
     db.exec('COMMIT');
   } catch (err) {
@@ -1434,7 +1457,7 @@ db.exec(`
   CREATE TABLE IF NOT EXISTS bildirim_cihazlari (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     kullanici_id INTEGER NOT NULL REFERENCES kullanicilar(id) ON DELETE CASCADE,
-    platform TEXT NOT NULL CHECK (platform IN ('ios')),
+    platform TEXT NOT NULL CHECK (platform IN ('ios', 'android')),
     belirtec TEXT NOT NULL,
     guncelleme TEXT NOT NULL,
     son_gun_sonu TEXT,
@@ -2788,6 +2811,7 @@ const mevcutSemaSurumu = db.prepare('PRAGMA user_version').get().user_version;
 if (mevcutSemaSurumu !== SEMA_SURUMU) {
   siparisCheckGocunuYap();
   sayimBolumleriCheckGocunuYap();
+  bildirimCihaziCheckGocunuYap();
   db.exec('BEGIN IMMEDIATE');
   try {
     // Sıfırdan kurulum: son şemanın tablo/dizinleri tek seferde kurulur, semaKur() eksik kalanı tamamlar.

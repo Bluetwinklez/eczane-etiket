@@ -41,6 +41,13 @@ jobs:
         run: |
           npm ci
           npm run senkron:android
+      - name: Firebase yapılandırması (yalnız secret tanımlıysa)
+        env:
+          ANDROID_GOOGLE_SERVICES_JSON: ${{ secrets.ANDROID_GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ -n "$ANDROID_GOOGLE_SERVICES_JSON" ]; then
+            printf '%s' "$ANDROID_GOOGLE_SERVICES_JSON" > android/app/google-services.json
+          fi
       - name: İmzalı AAB
         working-directory: mobil-uygulama/android
         env:

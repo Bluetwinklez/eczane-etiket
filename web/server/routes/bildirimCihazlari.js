@@ -1,12 +1,19 @@
 const express = require('express');
 const { db } = require('../db');
 const { apnsAyar, TERCIHLER, tercihOku } = require('../push');
+const { fcmAyar } = require('../fcm');
 
 const router = express.Router();
-const belirtecAl = (v) => typeof v === 'string' && /^[\da-f]{64,200}$/i.test(v) ? v.toLowerCase() : null;
+// iOS: onaltılık APNs belirteci. Android: FCM belirteci (büyük/küçük harf anlamlıdır, değiştirilmez).
+const PLATFORMLAR = {
+  ios: { ayar: apnsAyar, belirtec: (v) => typeof v === 'string' && /^[\da-f]{64,200}$/i.test(v) ? v.toLowerCase() : null },
+  android: { ayar: fcmAyar, belirtec: (v) => typeof v === 'string' && /^[\w:-]{64,512}$/.test(v) ? v : null }
+};
+const platformAl = (v) => Object.hasOwn(PLATFORMLAR, v) ? PLATFORMLAR[v] : null;
 
 router.get('/', (req, res) => {
-  res.json({ aktif: Boolean(apnsAyar()), tercihler: tercihOku(req.user.push_tercihleri, req.user.rol) });
+  const platform = req.query.platform === 'android' ? PLATFORMLAR.android : PLATFORMLAR.ios;
+  res.json({ aktif: Boolean(platform.ayar()), tercihler: tercihOku(req.user.push_tercihleri, req.user.rol) });
 });
 
 router.put('/tercihler', (req, res) => {
@@ -22,10 +29,11 @@ router.put('/tercihler', (req, res) => {
 
 router.post('/', (req, res) => {
   const { platform } = req.body;
-  const belirtec = belirtecAl(req.body.belirtec);
-  if (platform !== 'ios' || !belirtec) return res.status(400).json({ error: 'Geçersiz bildirim cihazı' });
-  if (!apnsAyar()) return res.status(204).end();
-  const kayit = db.prepare("SELECT kullanici_id FROM bildirim_cihazlari WHERE platform = 'ios' AND belirtec = ?").get(belirtec);
+  const tanim = platformAl(platform);
+  const belirtec = tanim?.belirtec(req.body.belirtec);
+  if (!belirtec) return res.status(400).json({ error: 'Geçersiz bildirim cihazı' });
+  if (!tanim.ayar()) return res.status(204).end();
+  const kayit = db.prepare('SELECT kullanici_id FROM bildirim_cihazlari WHERE platform = ? AND belirtec = ?').get(platform, belirtec);
   if (kayit?.kullanici_id !== req.user.id) {
     const { n } = db.prepare('SELECT COUNT(*) AS n FROM bildirim_cihazlari WHERE kullanici_id = ?').get(req.user.id);
     if (n >= 20) return res.status(409).json({ error: 'Bu hesapta en fazla 20 bildirim cihazı kayıtlı olabilir.' });
@@ -43,9 +51,10 @@ router.post('/', (req, res) => {
 });
 
 router.post('/kapat', (req, res) => {
-  const belirtec = belirtecAl(req.body.belirtec);
+  const platform = req.body.platform === undefined ? 'ios' : req.body.platform;
+  const belirtec = platformAl(platform)?.belirtec(req.body.belirtec);
   if (!belirtec) return res.status(400).json({ error: 'Geçersiz bildirim cihazı' });
-  db.prepare("DELETE FROM bildirim_cihazlari WHERE kullanici_id = ? AND platform = 'ios' AND belirtec = ?").run(req.user.id, belirtec);
+  db.prepare('DELETE FROM bildirim_cihazlari WHERE kullanici_id = ? AND platform = ? AND belirtec = ?').run(req.user.id, platform, belirtec);
   res.status(204).end();
 });
 

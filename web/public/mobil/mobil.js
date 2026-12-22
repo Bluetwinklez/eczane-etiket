@@ -2170,7 +2170,29 @@
   }
 
   const PUSH_CIHAZ = 'eczanem:push-cihaz';
-  const pushEklenti = () => window.Capacitor?.getPlatform?.() === 'ios' ? window.Capacitor.Plugins?.PushNotifications : null;
+  // Android'de sunucu sayfasına Capacitor köprüsü gelmez; kabuk aynı işlemleri cihaz kanalından verir
+  // (MainActivity). Arayüz, iPhone'daki PushNotifications eklentisiyle aynıdır.
+  const androidDinleyiciler = {};
+  const androidPush = {
+    durum: () => window.EczamCihaz.istek('bildirim-durum'),
+    checkPermissions: async () => ({ receive: (await androidPush.durum())?.izin }),
+    requestPermissions: async () => ({ receive: await window.EczamCihaz.istek('bildirim-izin', {}, 90000) }),
+    addListener: async (ad, f) => {
+      androidDinleyiciler[ad] = f;
+      return { remove: async () => { delete androidDinleyiciler[ad]; } };
+    },
+    register: async () => {
+      let value;
+      try { value = await window.EczamCihaz.istek('bildirim-kaydet'); } catch { /* Aşağıda kayıt hatası bildirilir. */ }
+      if (value) androidDinleyiciler.registration?.({ value });
+      else androidDinleyiciler.registrationError?.({});
+    },
+    unregister: () => window.EczamCihaz.istek('bildirim-kapat')
+  };
+  const androidKabugu = () => /EczamDepo\//.test(navigator.userAgent) && Boolean(window.EczamCihaz);
+  const pushEklenti = () => androidKabugu() ? androidPush
+    : window.Capacitor?.getPlatform?.() === 'ios' ? window.Capacitor.Plugins?.PushNotifications : null;
+  const pushAyarAdresi = () => '/api/bildirim-cihazlari' + (androidKabugu() ? '?platform=android' : '');
   let pushIslemi;
   let pushKisi;
   const PUSH_BASLIK = {
@@ -2211,12 +2233,14 @@
     if (!kim || !eklenti) return Promise.resolve(false);
     if (pushIslemi) return pushIslemi;
     pushIslemi = (async () => {
-      const ayar = await get('/api/bildirim-cihazlari');
+      const ayar = await get(pushAyarAdresi());
       if (!ayar.aktif) return false;
+      // Firebase yapılandırması olmayan Android derlemesinde kayıt istenmez.
+      if (eklenti === androidPush && !(await eklenti.durum().catch(() => null))?.kullanilabilir) return false;
       let izin = await eklenti.checkPermissions();
       if (izinSor && izin.receive === 'prompt') izin = await eklenti.requestPermissions();
       if (izin.receive !== 'granted') {
-        if (izinSor) throw new Error(cevirPush('Bildirim iznini iPhone Ayarları’ndan açın.'));
+        if (izinSor) throw new Error(cevirPush(eklenti === androidPush ? 'Bildirim iznini telefonun Ayarlar bölümünden açın.' : 'Bildirim iznini iPhone Ayarları’ndan açın.'));
         return false;
       }
       let dinleyici;
@@ -2232,7 +2256,7 @@
           })().catch(reject);
         });
         if (oturum.kullanici?.id !== kim) return false;
-        await post('/api/bildirim-cihazlari', { platform: 'ios', belirtec: sonuc.value });
+        await post('/api/bildirim-cihazlari', { platform: eklenti === androidPush ? 'android' : 'ios', belirtec: sonuc.value });
         yerelYaz(PUSH_CIHAZ, { belirtec: sonuc.value, kullanici: kim });
         pushKisi = kim;
         return true;
@@ -2249,7 +2273,7 @@
     if (pushIslemi) await pushIslemi.catch(() => {});
     const cihaz = yerel(PUSH_CIHAZ, null);
     try {
-      if (cihaz?.belirtec) await post('/api/bildirim-cihazlari/kapat', { belirtec: cihaz.belirtec });
+      if (cihaz?.belirtec) await post('/api/bildirim-cihazlari/kapat', { belirtec: cihaz.belirtec, ...(androidKabugu() ? { platform: 'android' } : {}) });
     } finally {
       if (cihaz) await pushEklenti().unregister().catch(() => {});
       yerelYaz(PUSH_CIHAZ, null);
@@ -2259,8 +2283,20 @@
 
   async function pushProfili(hedef) {
     if (!pushEklenti()) return;
-    const ayar = await get('/api/bildirim-cihazlari');
-    if (!hedef.isConnected || !ayar.aktif) return;
+    const android = pushEklenti() === androidPush;
+    // null: eşleşmemiş ya da eski kabuk; kullanilabilir=false: Firebase yapılandırması olmayan derleme.
+    const durum = android ? await androidPush.durum().catch(() => null) : null;
+    const ayar = await get(pushAyarAdresi());
+    if (!hedef.isConnected) return;
+    if (android && (!durum?.kullanilabilir || !ayar.aktif)) {
+      const neden = durum?.kullanilabilir ? 'Bu bilgisayarda Android telefon bildirimi henüz kurulmamış.'
+        : durum ? 'Bu uygulama sürümünde telefon bildirimi yok.'
+          : 'Telefon bildirimi için uygulamayı güncelleyin ve bilgisayarın QR koduyla bağlanın.';
+      hedef.hidden = false;
+      hedef.innerHTML = `<h3>Telefon bildirimleri</h3><p class="alt-yazi">${neden}</p>`;
+      return;
+    }
+    if (!ayar.aktif) return;
     const bagli = yerel(PUSH_CIHAZ, null)?.kullanici === oturum.kullanici?.id;
     hedef.hidden = false;
     hedef.innerHTML = `<h3>Telefon bildirimleri</h3>
@@ -2269,7 +2305,7 @@
           .map(([k, baslik]) => `<label class="satir"><span>${baslik}</span><input type="checkbox" name="${k}" ${ayar.tercihler[k] ? 'checked' : ''} /></label>`).join('')}
         <button class="hap" type="submit">Bildirim tercihlerini kaydet</button>
       </form>
-      <button class="hap" type="button" data-push-cihaz>${bagli ? 'Bu iPhone’da bildirimleri kapat' : 'Bu iPhone’da bildirimleri aç'}</button>`;
+      <button class="hap" type="button" data-push-cihaz>${android ? (bagli ? 'Bu telefonda bildirimleri kapat' : 'Bu telefonda bildirimleri aç') : bagli ? 'Bu iPhone’da bildirimleri kapat' : 'Bu iPhone’da bildirimleri aç'}</button>`;
     hedef.querySelector('form').onsubmit = async (e) => {
       e.preventDefault();
       try {
@@ -2486,7 +2522,8 @@
     if (sunucuDugme) {
       // Yerel bağlantı ekranı eski adresi yeni sunucu seçilene kadar saklar.
       sunucuDugme.onclick = async () => {
-        const metin = 'Sunucu seçim ekranı açılsın mı? Bu iPhone’daki sunucu bildirimleri kapatılır.';
+        const metin = androidKabugu() ? 'Sunucu seçim ekranı açılsın mı? Bu telefondaki sunucu bildirimleri kapatılır.'
+          : 'Sunucu seçim ekranı açılsın mı? Bu iPhone’daki sunucu bildirimleri kapatılır.';
         if (window.confirm(window.EczamDil?.t(metin) || metin)) {
           await pushKapat().catch(() => {});
           const kabuk = window.Capacitor?.getPlatform?.() === 'android' ? 'https://localhost' : 'capacitor://localhost';
