@@ -13,11 +13,15 @@ const GECICI_OMUR = 2 * 60 * 60 * 1000;
 const uzantisi = (ad) => path.extname(String(ad || '')).slice(1).toLowerCase();
 const yedekUzantisiMi = (ad) => UZANTILAR.has(uzantisi(ad));
 
-// Dosyanın başına bakar: { tur: 'bak' | 'mdf' | 'sikisik', takim, parca, dosyaNo } ya da null
+// Dosyanın başına bakar: { tur: 'bak' | 'mdf' | 'sikisik', takim, parca, dosyaNo } ya da null.
+// 'sikisik': MSSQLBAK kabı ama ilk bloğu açılamadı (şifreli, bilinmeyen yöntem ya da başı bozuk).
 function kimlik(b) {
   if (b.length < 160) return null;
   const imza = b.toString('latin1', 0, 8);
-  if (imza === 'MSSQLBAK') return { tur: 'sikisik' };
+  if (imza === 'MSSQLBAK') {
+    const acik = require('./sqlYedekSikisik').ilkBlok(b);
+    return acik ? { ...kimlik(acik), sikisik: true } : { tur: 'sikisik' };
+  }
   if (imza.startsWith('TAPE')) {
     const s = b.readUInt16LE(8);
     if (s + 50 <= b.length && b.toString('latin1', s, s + 4) === 'RAID') return { tur: 'bak', takim: b.toString('hex', s + 22, s + 38), parca: b.readUInt16LE(s + 42) };
@@ -30,8 +34,8 @@ function dosyaKimligi(yol) {
   let fd;
   try {
     fd = fs.openSync(yol, 'r');
-    const b = Buffer.alloc(512);
-    return kimlik(b.subarray(0, fs.readSync(fd, b, 0, 512, 0)));
+    const b = Buffer.alloc(4096); // sıkıştırılmış yedeğin ilk bloğu 512 baytı aşar
+    return kimlik(b.subarray(0, fs.readSync(fd, b, 0, 4096, 0)));
   } catch {
     return null;
   } finally {

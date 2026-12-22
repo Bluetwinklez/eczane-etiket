@@ -50,20 +50,17 @@ class Dosya {
 
 // Blok kaynağı: { boy, degisme, oku(konum, boy, hedef?), kapat() }. Bu dosyanın geri kalanı ve okuyucu yalnız
 // bu arayüzü kullanır. Sıkıştırılmış yedek için, kabı çözüp aynı arayüzü (açılmış akış üzerinde rastgele
-// erişim) veren bir işlev KAP_ACICILAR'a imzasıyla eklenir: (dosya) => blok kaynağı.
+// erişim) veren bir işlev KAP_ACICILAR'a imzasıyla eklenir: (dosya, önceki kayit()) => blok kaynağı.
 //
-// MSSQLBAK kabı hakkında bilinenler: dosya "TAPE" yerine 8 baytlık "MSSQLBAK" imzasıyla başlar; hem
-// WITH COMPRESSION hem WITH ENCRYPTION bu imzayı kullanır, ikisi yalnız imzadan ayrılamaz.
-// Bilinmeyenler (gerçek örnekle doğrulanmadan yazılmadı): başlık alanlarının yerleri, blok başlığı ve
-// boyları, blok başına sıkıştırma yöntemi (sürüme göre değişebilir), sağlama alanları ve açılmış
-// akışın olağan MTF düzeninde olup olmadığı. Şifreli yedek sertifika olmadan hiçbir yolla açılamaz.
-const KAP_ACICILAR = new Map();
-function blokKaynagiAc(yol) {
+// MSSQLBAK: sıkıştırılmış ve/veya şifreli yedek. Sıkıştırılmış olan sqlYedekSikisik.js'te açılır; şifreli
+// yedek sertifika olmadan hiçbir yolla açılamaz, tanınmayan içerik "SQL Server ile aç" hatası verir.
+const KAP_ACICILAR = new Map([['MSSQLBAK', (d, kayitli) => new (require('./sqlYedekSikisik').SikisikKaynak)(d, kayitli)]]);
+function blokKaynagiAc(yol, kayitli) {
   const d = new Dosya(yol);
   try {
     if (d.boy < 512) return d;
     const imza = d.oku(0, 8).toString('latin1');
-    if (KAP_ACICILAR.has(imza)) return KAP_ACICILAR.get(imza)(d);
+    if (KAP_ACICILAR.has(imza)) return KAP_ACICILAR.get(imza)(d, kayitli);
     if (imza === 'MSSQLBAK') throw sunucuHatasi(`Bu SQL Server yedeği sıkıştırılmış ya da şifrelenmiş; doğrudan okunamaz. ${TAM_YEDEK}`);
     return d;
   } catch (err) {
@@ -214,26 +211,35 @@ function dizinBul(dizin, dosyaNo, sayfaNo) {
   return null;
 }
 
+// SQL Server veri bölümünü 1 MB'lık yazma birimine tamamlarken araya 101 türünde, dosya ve sayfa
+// numarası sıfır olan dolgu sayfaları koyar. Veritabanına ait değildirler; kimlik ya da bozukluk sayılmazlar.
+const DOLGU_TURU = 101;
+const dolguMu = (b, p) => b[p + 1] === DOLGU_TURU && b.readUInt32LE(p + 24) === 0 && b.readUInt32LE(p + 32) === 0 && b.readUInt16LE(p + 36) === 0;
+
 // Veri bölgesini sırayla okur ve her 8 sayfalık öbeğin kimliğini sayfa başlıklarından çıkarır.
+// taninan ve celiski öbek sayısıdır.
 function bolgeyiDizinle(d, parca, [bas, boy], dizin) {
   const OBEK = 4 * 1024 * 1024;
   const tampon = Buffer.allocUnsafe(OBEK);
   let taninan = 0;
   let celiski = 0;
   for (let o = 0; o < boy; o += OBEK) {
-    const b = d.oku(bas + o, Math.min(OBEK, boy - o), tampon);
+    const b = d[d.basliklariOku ? 'basliklariOku' : 'oku'](bas + o, Math.min(OBEK, boy - o), tampon);
     for (let u = 0; u < b.length; u += UZAM * SAYFA) {
       let dosyaNo = 0;
       let uzam = -1;
+      let uymayan = false;
       for (let i = 0; i < UZAM && u + (i + 1) * SAYFA <= b.length; i++) {
         const p = u + i * SAYFA;
-        if (b[p] !== 1 || b[p + 1] === 0) continue;
+        if (b[p] !== 1 || b[p + 1] === 0 || dolguMu(b, p)) continue;
         const no = b.readUInt32LE(p + 32);
         const f = b.readUInt16LE(p + 36);
-        if (!f || no % UZAM !== i) { celiski++; continue; }
+        if (!f && !no) continue; // ayrılmış ama hiç yazılmamış sayfa (SQL Server 2025)
+        if (!f || no % UZAM !== i) { uymayan = true; continue; }
         const x = (no - i) / UZAM;
-        if (uzam < 0) { dosyaNo = f; uzam = x; } else if (uzam !== x || dosyaNo !== f) celiski++;
+        if (uzam < 0) { dosyaNo = f; uzam = x; } else if (uzam !== x || dosyaNo !== f) uymayan = true;
       }
+      if (uymayan) celiski++;
       if (uzam < 0) continue;
       taninan++;
       dizin.ekle(dosyaNo, uzam, parca, bas + o + u);
@@ -315,7 +321,7 @@ class SayfaKaynagi {
     this.onbellek = new Map();
     this.okunan = 0;
     try {
-      for (const y of yollar) this.dosyalar.push(blokKaynagiAc(y));
+      yollar.forEach((y, i) => this.dosyalar.push(blokKaynagiAc(y, kayitli?.bloklar?.[i])));
       const damga = this.dosyalar.map((d) => `${d.boy}:${d.degisme}`).join('|');
       if (kayitli) {
         if (kayitli.damga !== damga) throw hata('Yedek dosyası okunduktan sonra değişmiş. Dosyayı yeniden seçin.');
@@ -324,15 +330,18 @@ class SayfaKaynagi {
         const turler = new Set(this.dosyalar.map(turBul));
         if (turler.size > 1) throw hata('Yedek (.bak) ve veri dosyası (.mdf) birlikte okunamaz; yalnızca birini seçin.');
         this.bilgi = turler.has('mdf') ? veriDosyasiAc(this.dosyalar) : yedekAc(this.dosyalar);
+        for (const d of this.dosyalar) if (d.uyari?.()) this.bilgi.uyarilar.push(d.uyari());
       }
       this.damga = damga;
     } catch (err) {
+      // Sıkıştırılmış yedeğin bir bölümü burada çözülemediyse SQL Server yine de açabilir.
+      if (err.constructor === Error && this.dosyalar.some((d) => d.uyari?.())) err.sunucuIle = true;
       this.kapat();
       throw err;
     }
   }
   kayit() {
-    return { damga: this.damga, bilgi: this.bilgi };
+    return { damga: this.damga, bilgi: this.bilgi, bloklar: this.dosyalar.map((d) => d.kayit?.()) };
   }
   yer(dosyaNo, sayfaNo) {
     if (this.bilgi.tur === 'bak') return dizinBul(this.bilgi.dizin, dosyaNo, sayfaNo);
