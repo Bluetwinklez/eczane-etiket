@@ -13,7 +13,7 @@ const {
   yapisalKaynaklar, kaynaklariYaz, elleDuzeltmeKaynaklari, guncelKaynaklar, kaynakGecmisi, okumaKaydiYaz, kaynakOzeti,
   okumaKayitlari, okumaHataKodu, disAktarimOnayiEkle, disAktarimOnayiKullan
 } = require('../faturaOku');
-const { satirMaliyeti, kurus: tutarKurus, para: kurusTutar } = require('../faturaMaliyet');
+const { faturaSatirMaliyetleri, kurus: tutarKurus, para: kurusTutar } = require('../faturaMaliyet');
 const { alisDonemi } = require('../alisDonem');
 const { VARSAYILAN_ESIK, esikOku, fiyatGecmisi, faturaSatirKiyasi, depoKiyasi, donemMaliyetDegisimleri } = require('../alisGecmisi');
 const { metindenFaturaCoz, alanKaynaklari, belgeTipiBul, iadeBilgileri } = require('../faturaMetinCoz');
@@ -126,7 +126,7 @@ function sonAlisMaliyetleri(fatura, kalemler) {
       LEFT JOIN faturalar onceki ON onceki.id = m.fatura_id
       WHERE k.ilac_id IN (${yerler}) AND m.sube_id = ?
         AND date(COALESCE(m.fatura_tarihi, m.tarih)) <= ?
-        AND (m.fatura_id IS NULL OR m.fatura_id <> ?) AND m.id <> ?
+        AND (m.fatura_id IS NULL OR m.fatura_id <> ?) AND m.id <> ? AND m.geri_alma_tarihi IS NULL
         AND (m.fatura_id IS NULL OR onceki.para_birimi = 'TRY')
     ) WHERE sira = 1`
   ).all(...ilaclar, fatura.sube_id, tarih, fatura.id, fatura.mal_kabul_id ?? 0);
@@ -143,9 +143,10 @@ function fiyatBilgisiEkle(kalemler, fatura) {
   }
   const sonAlislar = sonAlisMaliyetleri(fatura, kalemler);
   const gecmis = faturaSatirKiyasi(db, fatura, kalemler, { esik: zamEsigi(fatura.sube_id) });
-  return kalemler.map((k) => {
+  const maliyetler = faturaSatirMaliyetleri(fatura, kalemler);
+  return kalemler.map((k, i) => {
     const n = netBirim(k);
-    const maliyet = satirMaliyeti({ ...k, para_birimi: fatura.para_birimi });
+    const maliyet = maliyetler[i];
     const u = katalog.get(k.ilac_id);
     // Katalogdaki alis fiyati MF dahil birim maliyettir; karsilastirma da ayni temelde yapilir
     const yeni = maliyet.birim_maliyet_dahil;
@@ -1351,6 +1352,8 @@ const GUN_RE = /^\d{4}-\d{2}-\d{2}$/;
 const BELGE_TURU_SQL = "COALESCE(belge_turu, belge_tipi, 'alis')";
 // Toplamlarda iade faturasi alistan duser (net alis); irsaliye, hizmet ve genel gider mal alis toplamina girmez
 const ISARET = `(CASE WHEN ${BELGE_TURU_SQL} = 'iade' THEN -1 WHEN ${BELGE_TURU_SQL} IN ('irsaliye', 'hizmet', 'genel_gider') THEN 0 ELSE 1 END)`;
+// Para birimi yazılmamış belge ekranda TL gösterilir; toplamda da TL grubundadır
+const PARA_SQL = "COALESCE(NULLIF(upper(trim(para_birimi)), ''), 'TRY')";
 const tekDeger = (v) => (typeof v === 'string' ? v.trim() : '');
 // Tanınmayan ödeme süzgeci sessizce yok sayılıp tüm faturalar dönmesin
 function listeSuzgecHatasi(query) {
@@ -1578,29 +1581,40 @@ router.get('/ozet', faturaYetki('goruntule'), (req, res) => {
   if (suzgecHatasi) return res.status(400).json({ error: suzgecHatasi });
   const { where, p } = listeSorgusu(req.user.sube_id, req.query);
   const o = db.prepare(
-    `SELECT COUNT(*) AS adet, COALESCE(SUM(${ISARET} * CAST(ROUND(toplam * 100) AS INTEGER)), 0) / 100.0 AS toplam,
-            COALESCE(SUM(${ISARET} * CAST(ROUND(kdv * 100) AS INTEGER)), 0) / 100.0 AS kdv,
-            COALESCE(SUM(${ISARET} * CAST(ROUND(kdv_haric * 100) AS INTEGER)), 0) / 100.0 AS kdv_haric,
+    `SELECT COUNT(*) AS adet,
             COALESCE(SUM(${BELGE_TURU_SQL} = 'iade'), 0) AS iade_adet,
-            ROUND(COALESCE(SUM(CASE WHEN ${BELGE_TURU_SQL} = 'iade' THEN ABS(toplam) END), 0), 2) AS iade_toplam,
             COALESCE(SUM(${BELGE_TURU_SQL} = 'fiyat_farki'), 0) AS fiyat_farki_adet,
-            ROUND(COALESCE(SUM(CASE WHEN ${BELGE_TURU_SQL} = 'fiyat_farki' THEN toplam END), 0), 2) AS fiyat_farki_toplam,
             COALESCE(SUM(${BELGE_TURU_SQL} = 'irsaliye'), 0) AS irsaliye_adet,
             COALESCE(SUM(${BELGE_TURU_SQL} = 'hizmet'), 0) AS hizmet_adet,
-            ROUND(COALESCE(SUM(CASE WHEN ${BELGE_TURU_SQL} = 'hizmet' THEN toplam END), 0), 2) AS hizmet_toplam,
             COALESCE(SUM(${BELGE_TURU_SQL} = 'genel_gider'), 0) AS genel_gider_adet,
-            ROUND(COALESCE(SUM(CASE WHEN ${BELGE_TURU_SQL} = 'genel_gider' THEN toplam END), 0), 2) AS genel_gider_toplam,
             COALESCE(SUM(durum IN ('kontrol', 'bekliyor', 'okundu')), 0) AS onay_bekleyen,
             COALESCE(SUM(durum = 'hata'), 0) AS okunamayan,
             COALESCE(SUM(durum = 'okunuyor'), 0) AS okunuyor,
             COALESCE(SUM(mal_kabul_id IS NOT NULL), 0) AS stokta
      FROM faturalar WHERE ${where} AND ${MUKERRER_ID_SQL} IS NULL`
   ).get(...p);
+  // Farklı para birimleri toplanmaz: her birinin kendi satırı vardır, üstteki tutarlar yalnız TL'dir
+  const toplamlar = db.prepare(
+    `SELECT ${PARA_SQL} AS para_birimi, COUNT(*) AS adet,
+            COALESCE(SUM(${ISARET} * CAST(ROUND(toplam * 100) AS INTEGER)), 0) / 100.0 AS toplam,
+            COALESCE(SUM(${ISARET} * CAST(ROUND(kdv * 100) AS INTEGER)), 0) / 100.0 AS kdv,
+            COALESCE(SUM(${ISARET} * CAST(ROUND(kdv_haric * 100) AS INTEGER)), 0) / 100.0 AS kdv_haric,
+            COALESCE(SUM(${BELGE_TURU_SQL} = 'iade'), 0) AS iade_adet,
+            ROUND(COALESCE(SUM(CASE WHEN ${BELGE_TURU_SQL} = 'iade' THEN ABS(toplam) END), 0), 2) AS iade_toplam,
+            COALESCE(SUM(${BELGE_TURU_SQL} = 'fiyat_farki'), 0) AS fiyat_farki_adet,
+            ROUND(COALESCE(SUM(CASE WHEN ${BELGE_TURU_SQL} = 'fiyat_farki' THEN toplam END), 0), 2) AS fiyat_farki_toplam,
+            ROUND(COALESCE(SUM(CASE WHEN ${BELGE_TURU_SQL} = 'hizmet' THEN toplam END), 0), 2) AS hizmet_toplam,
+            ROUND(COALESCE(SUM(CASE WHEN ${BELGE_TURU_SQL} = 'genel_gider' THEN toplam END), 0), 2) AS genel_gider_toplam
+     FROM faturalar WHERE ${where} AND ${MUKERRER_ID_SQL} IS NULL GROUP BY 1 ORDER BY ${PARA_SQL} <> 'TRY', 1`
+  ).all(...p);
+  const tl = toplamlar.find((t) => t.para_birimi === 'TRY');
+  for (const alan of ['toplam', 'kdv', 'kdv_haric', 'iade_toplam', 'fiyat_farki_toplam', 'hizmet_toplam', 'genel_gider_toplam']) o[alan] = tl?.[alan] ?? 0;
   const sayilar = db.prepare(`SELECT COUNT(*) AS adet,
     COALESCE(SUM(${MUKERRER_ID_SQL} IS NOT NULL), 0) AS mukerrer
     FROM faturalar WHERE ${where}`).get(...p);
   const tedarikciler = db.prepare(
-    `SELECT COALESCE(NULLIF(tedarikci_ad, ''), '—') AS ad, COUNT(*) AS adet, ROUND(COALESCE(SUM(${ISARET} * toplam), 0), 2) AS toplam
+    `SELECT COALESCE(NULLIF(tedarikci_ad, ''), '—') AS ad, COUNT(*) AS adet,
+            ROUND(COALESCE(SUM(CASE WHEN ${PARA_SQL} = 'TRY' AND ${MUKERRER_ID_SQL} IS NULL THEN ${ISARET} * toplam END), 0), 2) AS toplam
      FROM faturalar WHERE sube_id = ? AND iptal_tarihi IS NULL GROUP BY 1 ORDER BY adet DESC, ad LIMIT 200`
   ).all(req.user.sube_id);
   // Bu aralikta yuklenen ama fatura tarihi baska doneme dusen faturalar listede gorunmez; ekranda haber verilir
@@ -1620,7 +1634,7 @@ router.get('/ozet', faturaYetki('goruntule'), (req, res) => {
     bas, bit, faturaSuzgeci: secim.where === 'sube_id = ? AND iptal_tarihi IS NULL' ? undefined : secim
   });
   res.json({
-    ...o, ...sayilar, liste_siniri: 500, tedarikciler, yapay_zeka: asistanEtkinMi(), yz_kalici_izin: kaliciIzinAcikMi(req.user.sube_id),
+    ...o, ...sayilar, toplamlar, liste_siniri: 500, tedarikciler, yapay_zeka: asistanEtkinMi(), yz_kalici_izin: kaliciIzinAcikMi(req.user.sube_id),
     aralik_disi: aralikDisi, kesinlesmis_alis
   });
 });
@@ -1648,17 +1662,19 @@ router.get('/aylik', faturaYetki('goruntule'), (req, res) => {
   const satirlar = db
     .prepare(
       `SELECT COALESCE(NULLIF(trim(tedarikci_ad), ''), 'Tedarikçi yazılmamış') AS ad, NULLIF(trim(tedarikci_vkn), '') AS vkn,
-              CAST(substr(COALESCE(tarih, date(olusturma)), 6, 2) AS INTEGER) AS ay, COUNT(*) AS adet, COALESCE(SUM(${ISARET} * toplam), 0) AS toplam
+              CAST(substr(COALESCE(tarih, date(olusturma)), 6, 2) AS INTEGER) AS ay, ${PARA_SQL} AS para_birimi, COUNT(*) AS adet,
+              COALESCE(SUM(${ISARET} * CAST(ROUND(toplam * 100) AS INTEGER)), 0) / 100.0 AS toplam
        FROM faturalar
        WHERE sube_id = ? AND iptal_tarihi IS NULL AND durum <> 'hata' AND substr(COALESCE(tarih, date(olusturma)), 1, 4) = ?
-       GROUP BY 1, 2, 3`
+       GROUP BY 1, 2, 3, 4`
     )
     .all(req.user.sube_id, String(yil));
+  // Farkli para birimleri toplanmaz: ayni tedarikcinin her para birimi ayri satirdir. Mukerrer belgenin durumu 'hata'dir.
   // Ayni VKN'li tedarikci tek satir; VKN yoksa ada gore (buyuk/kucuk harf farki gozetilmez)
   const gruplar = new Map();
   for (const s of satirlar) {
-    const anahtar = s.vkn ? 'v:' + s.vkn : 'a:' + s.ad.toLocaleLowerCase('tr-TR');
-    if (!gruplar.has(anahtar)) gruplar.set(anahtar, { ad: s.ad, vkn: s.vkn, aylar: Array(12).fill(0), adet: 0, toplam: 0, adlar: new Map() });
+    const anahtar = s.para_birimi + (s.vkn ? ':v:' + s.vkn : ':a:' + s.ad.toLocaleLowerCase('tr-TR'));
+    if (!gruplar.has(anahtar)) gruplar.set(anahtar, { ad: s.ad, vkn: s.vkn, para_birimi: s.para_birimi, aylar: Array(12).fill(0), adet: 0, toplam: 0, adlar: new Map() });
     const g = gruplar.get(anahtar);
     const onceki = g.adlar.get(s.ad) || [0, 0];
     g.adlar.set(s.ad, [onceki[0] + s.adet, onceki[1] + s.toplam]);
@@ -1671,15 +1687,22 @@ router.get('/aylik', faturaYetki('goruntule'), (req, res) => {
     g.ad = [...g.adlar.entries()].sort((a, b) => b[1][0] - a[1][0] || b[1][1] - a[1][1] || a[0].localeCompare(b[0], 'tr'))[0][0];
     delete g.adlar;
   }
-  const hepsi = [...gruplar.values()].sort((a, b) => b.toplam - a.toplam || a.ad.localeCompare(b.ad, 'tr'));
-  const ayToplam = Array(12).fill(0);
-  for (const g of hepsi) g.aylar.forEach((t, i) => (ayToplam[i] = y2(ayToplam[i] + t)));
+  const hepsi = [...gruplar.values()].sort((a, b) => (a.para_birimi !== 'TRY') - (b.para_birimi !== 'TRY')
+    || a.para_birimi.localeCompare(b.para_birimi) || b.toplam - a.toplam || a.ad.localeCompare(b.ad, 'tr'));
+  const toplamlar = [...Map.groupBy(hepsi, (g) => g.para_birimi)].map(([para_birimi, liste]) => {
+    const aylar = Array(12).fill(0);
+    for (const g of liste) g.aylar.forEach((t, i) => (aylar[i] = y2(aylar[i] + t)));
+    return { para_birimi, aylar, toplam: y2(aylar.reduce((a, b) => a + b, 0)) };
+  });
+  const tl = toplamlar.find((t) => t.para_birimi === 'TRY');
   res.json({
     yil,
     tedarikciler: hepsi.slice(0, AYLIK_TEDARIKCI_SINIRI),
     kalan: Math.max(0, hepsi.length - AYLIK_TEDARIKCI_SINIRI),
-    ay_toplam: ayToplam,
-    genel: y2(ayToplam.reduce((a, b) => a + b, 0))
+    toplamlar,
+    // Yalniz TL
+    ay_toplam: tl?.aylar ?? Array(12).fill(0),
+    genel: tl?.toplam ?? 0
   });
 });
 
@@ -1770,25 +1793,34 @@ const DURUM_ADI = { bekliyor: 'Elle girilecek', okunuyor: 'Okunuyor', okundu: 'O
 const KAYNAK_ADI = { foto: 'Fotoğraf', xml: 'e-Fatura', elle: 'Elle' };
 function disaAktarimVerisi(baglanti, { subeId, query }) {
   const { where, p, sira } = listeSorgusu(subeId, query);
-  const faturalar = baglanti.prepare(`SELECT * FROM faturalar WHERE ${where} ORDER BY ${sira}`).all(...p);
+  const faturalar = baglanti.prepare(`SELECT *, ${PARA_SQL} AS para_kodu, ${MUKERRER_ID_SQL} AS mukerrer_fatura_id FROM faturalar WHERE ${where} ORDER BY ${sira}`).all(...p);
   const kalemSorgu = baglanti.prepare('SELECT * FROM fatura_kalemleri WHERE fatura_id = ? ORDER BY sira');
   const ozet = [];
   const kalemler = [];
-  const t = { kdv_haric: 0, iskonto: 0, kdv: 0, toplam: 0, kalem: 0 };
+  const gruplar = new Map();
   for (const f of faturalar) {
     const ks = kalemSorgu.all(f.id);
-    const durum = f.mal_kabul_id ? 'Stoğa alındı' : DURUM_ADI[f.durum] || f.durum;
+    const durum = f.mukerrer_fatura_id ? 'Mükerrer' : f.mal_kabul_id ? 'Stoğa alındı' : DURUM_ADI[f.durum] || f.durum;
     const tur = belgeTuruOku(f);
     const iade = tur === 'iade';
     const isaret = iade ? -1 : ['irsaliye', 'hizmet', 'genel_gider'].includes(tur) ? 0 : 1;
     ozet.push([f.tarih, f.fatura_no, f.tedarikci_ad, f.tedarikci_vkn, f.ettn, f.kdv_haric, f.iskonto, f.kdv, f.toplam, f.para_birimi, ks.length, KAYNAK_ADI[f.kaynak] || f.kaynak, durum, f.vade_tarihi, BELGE_KISA[tur] || 'Alış', ODEME_SEKLI_ADI[f.odeme_sekli || 'belirsiz']]);
     // Toplam satiri net alis: iade faturasi duser; irsaliye, hizmet ve genel gider mal alisi sayilmaz
-    for (const [a, v] of [['kdv_haric', f.kdv_haric], ['iskonto', f.iskonto], ['kdv', f.kdv], ['toplam', f.toplam]]) t[a] += isaret * (Number(v) || 0);
-    t.kalem += ks.length;
+    // Her para biriminin ayrı toplam satırı vardır; mükerrer belge ekrandaki gibi toplama girmez
+    if (!f.mukerrer_fatura_id) {
+      const t = gruplar.get(f.para_kodu) || { adet: 0, iade: false, kdv_haric: 0n, iskonto: 0n, kdv: 0n, toplam: 0n, kalem: 0 };
+      for (const a of ['kdv_haric', 'iskonto', 'kdv', 'toplam']) t[a] += BigInt(isaret) * (tutarKurus(f[a]) ?? 0n);
+      t.adet += 1;
+      t.kalem += ks.length;
+      t.iade ||= f.belge_tipi === 'iade';
+      gruplar.set(f.para_kodu, t);
+    }
     for (const k of ks) kalemler.push([f.tarih, f.fatura_no, f.tedarikci_ad, k.sira, k.urun_adi, k.barkod, k.miktar, k.mf, k.birim, k.birim_fiyat, k.iskonto_orani, k.kdv_orani, k.kdv_tutari, k.tutar, KALEM_DAHIL(k)]);
   }
-  const yuvarla = (n) => Math.round(n * 100) / 100;
-  return { faturalar, ozet, kalemler, toplam: ['TOPLAM', `${faturalar.length} fatura`, null, null, null, yuvarla(t.kdv_haric), yuvarla(t.iskonto), yuvarla(t.kdv), yuvarla(t.toplam), null, t.kalem, null, null, null, faturalar.some((f) => f.belge_tipi === 'iade') ? 'Net (iade düşüldü)' : null, null] };
+  const toplamlar = [...gruplar].sort(([a], [b]) => (a !== 'TRY') - (b !== 'TRY') || a.localeCompare(b)).map(([kod, t]) => [
+    'TOPLAM', `${t.adet} fatura`, null, null, null, kurusTutar(t.kdv_haric), kurusTutar(t.iskonto), kurusTutar(t.kdv), kurusTutar(t.toplam), kod, t.kalem,
+    null, null, null, t.iade ? 'Net (iade düşüldü)' : null, null]);
+  return { faturalar, ozet, kalemler, toplamlar };
 }
 const OZET_BASLIK = ['Tarih', 'Fatura No', 'Tedarikçi', 'VKN', 'ETTN', 'KDV Hariç', 'İskonto', 'KDV', 'Toplam', 'Para Birimi', 'Kalem Sayısı', 'Kaynak', 'Durum', 'Vade Tarihi', 'Belge Tipi', 'Ödeme Şekli'];
 const KALEM_BASLIK = ['Tarih', 'Fatura No', 'Tedarikçi', 'Sıra', 'Ürün', 'Barkod', 'Miktar', 'MF', 'Birim', 'Birim Fiyat', 'İskonto %', 'KDV %', 'KDV Tutarı', 'Tutar (KDV Hariç)', 'Tutar (KDV Dahil)'];
@@ -1800,7 +1832,7 @@ const dosyaAdi = (req, uzanti) => {
 function excel(baglanti, veri) {
   const v = disaAktarimVerisi(baglanti, veri);
   return xlsxYaz([
-    { ad: 'Faturalar', satirlar: [OZET_BASLIK, ...v.ozet, ...(v.ozet.length ? [v.toplam] : [])], genislikler: [12, 20, 34, 14, 38, 14, 12, 12, 14, 8, 8, 10, 14, 12, 18, 12] },
+    { ad: 'Faturalar', satirlar: [OZET_BASLIK, ...v.ozet, ...v.toplamlar], genislikler: [12, 20, 34, 14, 38, 14, 12, 12, 14, 8, 8, 10, 14, 12, 18, 12] },
     { ad: 'Kalemler', satirlar: [KALEM_BASLIK, ...v.kalemler], genislikler: [12, 20, 30, 6, 42, 16, 9, 6, 10, 12, 9, 7, 12, 16, 16] }
   ]);
 }
@@ -1838,7 +1870,7 @@ function sonAlim(subeId, ilacId, barkod) {
       .prepare(
         `SELECT k.birim_fiyat, k.iskonto_orani, k.kdv_orani, k.birim, f.tedarikci_ad, COALESCE(f.tarih, date(f.olusturma)) AS tarih
          FROM fatura_kalemleri k JOIN faturalar f ON f.id = k.fatura_id
-         WHERE f.sube_id = ? AND f.durum <> 'hata' AND COALESCE(f.belge_turu, f.belge_tipi, 'alis') = 'alis' AND k.birim_fiyat IS NOT NULL
+         WHERE f.sube_id = ? AND f.iptal_tarihi IS NULL AND f.durum <> 'hata' AND COALESCE(f.belge_turu, f.belge_tipi, 'alis') = 'alis' AND k.birim_fiyat IS NOT NULL
            AND ((? IS NOT NULL AND k.ilac_id = ?) OR (? IS NOT NULL AND k.barkod = ?))
          ORDER BY COALESCE(f.tarih, date(f.olusturma)) DESC, f.id DESC, k.sira LIMIT 1`
       )
@@ -1994,8 +2026,9 @@ router.get('/:id/mal-kabul-onizleme', faturaYetki('stok_aktar'), (req, res) => {
   if (f.mal_kabul_id) uyarilar.push(`Bu fatura zaten mal kabul #${f.mal_kabul_id} ile stoğa alındı.`);
   if (f.durum !== 'onaylandi') uyarilar.push('Stoğa almadan önce faturayı onaylayın.');
   const teslimler = faturaOnizlemeTeslimleri(f.id);
-  const satirlar = kalemler.map((k) => {
-    const maliyet = satirMaliyeti({ ...k, para_birimi: f.para_birimi });
+  const maliyetler = faturaSatirMaliyetleri(f, kalemler);
+  const satirlar = kalemler.map((k, i) => {
+    const maliyet = maliyetler[i];
     const adet = Math.max(0, Math.round(Number(k.miktar) || 0));
     if (adet !== Number(k.miktar)) uyarilar.push(`${k.sira}. satır (${k.urun_adi}): miktar tam sayıya yuvarlandı.`);
     return { fatura_kalem_id: k.id, ...teslimler.get(k.id), ad: k.urun_adi, barkod: k.barkod, adet, mf: Math.round(k.mf || 0), birim: k.birim, birim_fiyat_kdv_haric: maliyet.net_birim_haric, birim_fiyat_kdv_dahil: maliyet.net_birim_dahil, tutar: maliyet.tutar, kdv_tutari: maliyet.kdv_tutari, parti_no: k.parti_no, skt: k.skt };

@@ -1888,12 +1888,18 @@ window.EczamEklenti = (M) => {
                 durumAyarla('bosta');
                 return;
               }
+              const depo = oniz.fatura?.tedarikci?.eslesen;
+              if (depo && depo.vkn_ile === false
+                && !window.confirm(`Fatura, “${depo.firma_adi}” tedarikçisiyle adla eşleşti, kontrol edin. Borç bu depoya yazılacak. Devam edilsin mi?`)) {
+                durumAyarla('bosta');
+                return;
+              }
               teslimIstekAnahtari ??= window.FaturaIslemleri.teslimAnahtari();
-              await post('/api/mal-kabul', {
+              const kabul = await post('/api/mal-kabul', {
                 fatura_id: fatura.id,
                 teslim_istek_anahtari: teslimIstekAnahtari,
                 faturasiz_kabul_onay: faturasizKabulOnayi,
-                tedarikci_id: oniz.fatura?.tedarikci?.eslesen?.id || null,
+                tedarikci_id: depo?.id || null,
                 fatura_no: oniz.fatura?.no || veri.fatura_no || null,
                 fatura_tarihi: oniz.fatura?.tarih || veri.tarih || null,
                 vade_tarihi: oniz.fatura?.vade || veri.vade_tarihi || null,
@@ -1908,7 +1914,7 @@ window.EczamEklenti = (M) => {
                 }))
               });
               teslimIstekAnahtari = null;
-              toast('Fatura stoğa alındı');
+              toast(kabul?.tedarikci_id === null ? 'Fatura stoğa alındı. Tedarikçi eşleşmediği için borç yazılmadı.' : 'Fatura stoğa alındı');
               await yukle();
               if (typeof onaySonrasi === 'function') onaySonrasi();
               durumAyarla('bosta');

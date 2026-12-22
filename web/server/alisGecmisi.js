@@ -5,7 +5,7 @@
 // bağlanmamış eski mal kabul satırları. Bağlı mal kabuller (bölünmüş teslimatlar dahil) faturanın satırı
 // üzerinden bir kez sayılır. Onaysız belgeler, iadeler, fiyat farkları, tarihsiz ve maliyeti eksik satırlar
 // kıyasa girmez; dışarıda kalanlar sayılarıyla döner. Bu değerler güncel teklif değildir.
-const { kurus, para, adetOlcekle, birim, bolYuvarla, satirMaliyeti, paraBirimi } = require('./faturaMaliyet');
+const { kurus, para, adetOlcekle, birim, bolYuvarla, satirMaliyeti, faturaSatirMaliyetleri, belgeIskontosuUygulayici, paraBirimi } = require('./faturaMaliyet');
 const { yerelGun, gecerliGun, sqlYerelGun } = require('./zaman');
 
 const OLCEK = 100_000_000n;
@@ -98,7 +98,8 @@ function faturaSorgusu(ilaclar, aralik) {
     sql: `SELECT 'fatura' AS kaynak, f.id AS belge_id, k.id AS satir_id, k.ilac_id, i.ad, i.barkod AS katalog_barkod,
         k.barkod, k.birim, f.para_birimi, k.miktar, k.mf, k.birim_fiyat, k.iskonto_orani, k.kdv_orani, k.kdv_tutari, k.tutar,
         NULL AS alis_fiyati, CASE WHEN date(f.tarih, '+0 days') = f.tarih THEN f.tarih END AS tarih,
-        f.tedarikci_vkn AS vkn, f.tedarikci_ad AS depo_ad, f.fatura_no AS belge_no
+        f.tedarikci_vkn AS vkn, f.tedarikci_ad AS depo_ad, f.fatura_no AS belge_no,
+        f.iskonto AS belge_iskontosu, f.kaynak AS belge_kaynagi
       FROM faturalar f JOIN fatura_kalemleri k ON k.fatura_id = f.id JOIN ilaclar i ON i.id = k.ilac_id
       WHERE f.sube_id = ? AND f.durum = 'onaylandi' AND f.iptal_tarihi IS NULL
         AND COALESCE(NULLIF(f.belge_turu, ''), f.belge_tipi, 'alis') = 'alis'${ek}`,
@@ -213,13 +214,14 @@ const satirSirasi = (a, b) => (a.tarih < b.tarih ? -1 : a.tarih > b.tarih ? 1 : 
 function alisSatirlari(baglanti, subeId, { ilacIdler = null, bas = null, bit = null, vergi = 'dahil', haricFatura = null, haricMalKabul = null } = {}) {
   dizinHazirla(baglanti);
   const aralik = { bas: gecerliGun(bas) ? bas : null, bit: gecerliGun(bit) ? bit : null, haricFatura, haricMalKabul };
+  const iskontoUygula = belgeIskontosuUygulayici(baglanti);
   const satirlar = [];
   const kapsamDisi = { tarihsiz: 0, eksik_maliyet: 0, para_birimi: 0, vergi_bazi: 0 };
   for (const parca of parcala(ilacIdler)) {
     for (const s of [faturaSorgusu(parca, aralik), malKabulSorgusu(parca, aralik)]) {
       for (const r of baglanti.prepare(s.sql).all(subeId, ...s.p)) {
         if (!gecerliGun(r.tarih)) { kapsamDisi.tarihsiz += 1; continue; }
-        const c = satirCoz(r, vergi);
+        const c = satirCoz(iskontoUygula(r), vergi);
         if (c.neden) { kapsamDisi[c.neden] += 1; continue; }
         satirlar.push(c);
       }
@@ -387,10 +389,12 @@ function faturaSatirKiyasi(baglanti, fatura, kalemler, { vergi = 'dahil', esik =
   for (const s of satirlar) sonlar.set(s.grup, s);
   const katalogSorgusu = baglanti.prepare('SELECT barkod FROM ilaclar WHERE id = ?');
   const katalog = new Map(ilaclar.map((id) => [id, katalogSorgusu.get(id)?.barkod ?? null]));
-  for (const k of kalemler) {
+  const maliyetler = faturaSatirMaliyetleri(fatura, kalemler);
+  for (const [i, k] of kalemler.entries()) {
     if (!k.ilac_id) continue;
+    const iskontolu = maliyetler[i].belge_iskontosu > 0 ? { tutar: maliyetler[i].tutar, kdv_tutari: maliyetler[i].kdv_tutari } : {};
     const c = satirCoz({
-      ...k, kaynak: 'fatura', belge_id: fatura.id, satir_id: k.id, katalog_barkod: katalog.get(k.ilac_id),
+      ...k, ...iskontolu, kaynak: 'fatura', belge_id: fatura.id, satir_id: k.id, katalog_barkod: katalog.get(k.ilac_id),
       para_birimi: fatura.para_birimi, tarih, vkn: fatura.tedarikci_vkn, depo_ad: fatura.tedarikci_ad, belge_no: fatura.fatura_no
     }, v);
     if (c.neden) { sonuc.set(k.id, { neden: c.neden === 'eksik_maliyet' ? 'yetersiz_veri' : c.neden }); continue; }
