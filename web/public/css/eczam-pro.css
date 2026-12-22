@@ -3017,17 +3017,45 @@ body:has(.satis-ekran) #asistan-ac { min-height: 40px; height: 40px; flex-basis:
   color: var(--ez-crit);
 }
 
-@media (max-width: 1120px) {
+/* 1024 px kasa ekranı: tahsilat yanda kalır, toplam ve "Satışı Tamamla" kaydırmadan görünür. */
+@media (min-width: 961px) and (max-width: 1120px) {
+  .satis-izgara {
+    grid-template-columns: minmax(0, 1fr) 336px;
+  }
+}
+
+/* Daha dar pencerede tahsilat alta iner; toplam ve tamamla düğmesi kısayol çubuğunun üstünde sabit kalır. */
+@media (max-width: 960px) {
   .satis-izgara {
     grid-template-columns: minmax(0, 1fr);
   }
   .odeme-panel {
     position: static;
     max-height: none;
+    overflow: visible;
   }
   .odeme-govde {
     overflow-y: visible;
   }
+}
+
+@media (min-width: 801px) and (max-width: 960px) {
+  .satis-ekran .odeme-sonuc {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: var(--ez-alt-cubuk-yukseklik);
+    z-index: 46;
+    padding: 8px 14px;
+    background: var(--ez-table-head);
+    box-shadow: var(--ez-shadow-card);
+  }
+  .satis-ekran .odeme-alt .net-toplam-kutu { padding: 6px 12px; }
+  .satis-ekran .odeme-alt .net-toplam-kutu strong { font-size: 24px; }
+  .content:has(.satis-ekran) { padding-bottom: 220px !important; }
+}
+
+@media (max-width: 1120px) {
   .recete-ust-satir {
     grid-template-columns: minmax(0, 1fr);
   }

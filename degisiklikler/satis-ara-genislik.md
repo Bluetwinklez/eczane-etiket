@@ -1,0 +1,1 @@
+- Satış ekranı: 1024 piksel genişlikteki ekranlarda ve dar pencerede toplam ile "Satışı Tamamla" düğmesi kaydırmadan görünür.
