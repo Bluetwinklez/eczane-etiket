@@ -1129,6 +1129,15 @@ body:has(#hs-fab:not([hidden])) .content { padding-bottom: 96px; }
 
 .fa-calisma-baslik h2 { margin: 0; font-size: 16px; }
 .fa-liste-toplam { text-align: end; font-variant-numeric: tabular-nums; }
+.fa-secim-cubugu { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; padding: 8px 16px; border-bottom: 1px solid var(--border); }
+.fa-secim-cubugu[hidden] { display: none; }
+.fa-secim-cubugu label, .fa-secim-cubugu p, .fa-secim-kutu { margin: 0; }
+.fa-secim-etiket { display: inline-flex; gap: 6px; align-items: center; min-height: 32px; }
+.fa-secim-etiket input, .fa-secim-kutu input { width: auto; margin: 0; flex: 0 0 auto; }
+.fa-secim-kutu { display: inline-flex; align-items: center; justify-content: center; min-width: 28px; min-height: 28px; }
+.fa-secim-sonuc { flex: 1 1 100%; min-width: 0; }
+.fa-secim-sonuc ul { list-style: none; margin: 6px 0; padding: 0; max-height: 18rem; overflow: auto; }
+.fa-secim-sonuc li { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 6px 0; overflow-wrap: anywhere; }
 .fa-hucre-alt { display: block; margin-top: 3px; }
 .fa-calisma-tablo { max-height: clamp(20rem, 51vh, 39rem); overflow: auto; }
 .fa-calisma-tablo table { font-variant-numeric: tabular-nums; }
