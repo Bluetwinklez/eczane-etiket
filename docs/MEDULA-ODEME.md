@@ -2,7 +2,7 @@
 
 Rapor menüsündeki **SGK Alacakları** ekranı, SGK'ya kestiğiniz faturaları, SGK'nın yaptığı kesintileri ve bankaya gelen parayı tek yerde izler.
 
-**Önce bunu bilin:** Bu özellik gerçek bir Medula hesabına erişmeden, uydurma örnek sayfalarla geliştirildi. Medula ekranındaki başlıklar farklıysa bazı sütunlar tanınmayabilir. İlk aktarımda aşağıdaki "İlk aktarımda kontrol edin" bölümünü uygulayın. Program Medula'ya giriş yapmaz, şifrenizi istemez ve Medula'da hiçbir şeyi değiştirmez.
+**Önce bunu bilin:** Bu özellik gerçek bir Medula hesabına erişmeden, uydurma örnek sayfalarla geliştirildi. Medula ekranındaki başlıklar farklıysa bazı sütunlar tanınmayabilir. İlk aktarımda aşağıdaki "İlk aktarımda kontrol edin" bölümünü ve [deneme listesini](MEDULA-DENEME.md) uygulayın. Program Medula'ya giriş yapmaz, şifrenizi istemez ve Medula'da hiçbir şeyi değiştirmez.
 
 ## 1. Bir kez yapılacak ayarlar
 
@@ -16,7 +16,7 @@ Rapor menüsündeki **SGK Alacakları** ekranı, SGK'ya kestiğiniz faturaları,
 
 ## 2. Medula düğmesini yenileyin
 
-Fatura düğmesi, Tampermonkey kodunun 1.1 sürümünde vardır. Eski kod kendiliğinden güncellenmez:
+Fatura düğmesi, Tampermonkey kodundadır; güncel sürüm 1.2'dir. Eski kod kendiliğinden güncellenmez:
 
 1. Eczam'da **Reçete Oku → Medula'dan gelen reçeteler** bölümünden 8 saatlik bağlantı oluşturun.
 2. Masaüstü programındaki Medula ayarlarında **Tampermonkey Kodu** düğmesine basıp bağlantıyı yapıştırın.
@@ -28,7 +28,9 @@ Web bağlantısı verilmeden üretilen kodda fatura düğmesi görünmez.
 
 1. Medula'da fatura listesi, ek fatura, kesinti, fatura reçete listesi ya da emekli katılım payı sayfasını açın.
 2. **Fatura/ödeme sayfasını Eczam'a gönder** düğmesine basın.
-3. Eczam'da **SGK Alacakları → Medula'dan aktar** sekmesinde **Önizle** düğmesine basın. Gönderilen sayfa bir saat bekler.
+3. Eczam'da **SGK Alacakları → Medula'dan aktar** sekmesinde **Önizle** düğmesine basın. Gönderilen sayfa 8 saat bekler; program yeniden başlasa da kaybolmaz.
+
+Liste birden çok sayfa sürüyorsa her sayfayı açıp gönderin, sonra **Listeyi birlikte önizle** düğmesine basın. Eksik aralık ekranda yazar.
 
 Düğme çalışmazsa sayfadaki metni kopyalayıp yapıştırabilir ya da kaydedilmiş sayfa, PDF, Excel veya CSV dosyası seçebilirsiniz. Taranmış (fotoğraf) PDF okunmaz.
 
@@ -37,7 +39,7 @@ Hasta adı ve kimlik numarası sütunları gönderilmez, 11 haneli sayılar gizl
 ### Önizlemede ne görürsünüz?
 
 - Her değerin altında Medula'daki hangi başlıktan okunduğu yazar.
-- Tanınmayan sütunu **Sütun eşlemesi** listesinden siz seçersiniz. Aynı sayfa düzeni bir daha gelince seçiminiz hatırlanır.
+- Tanınmayan sütunu **Sütun eşlemesi** listesinden siz seçersiniz. Aynı sayfa düzeni bir daha gelince seçiminiz hatırlanır; isterseniz sıfırlarsınız.
 - Satırların toplamı sayfadaki toplamla karşılaştırılır. Tutmuyorsa kırmızı görünür ve ayrıca onay ister.
 - Aynı sayfayı yeniden aktarmak kaydı çoğaltmaz. Değişen değer "eski → yeni" olarak görünür.
 - Siz **Seçilen satırı kaydet** düğmesine basmadan hiçbir şey yazılmaz.
@@ -50,7 +52,7 @@ Hasta adı ve kimlik numarası sütunları gönderilmez, 11 haneli sayılar gizl
 1. Sayfa türü doğru mu?
 2. Dönem ve grup doğru mu?
 3. "Ödenecek", "Ödenen" ve "Kesinti" tutarları Medula'daki doğru sütunlardan mı okundu?
-4. Satır sayısı ve toplamlar aynı mı? Birden çok sayfa süren listelerde her sayfayı ayrı aktarın.
+4. Satır sayısı ve toplamlar aynı mı? Birden çok sayfa süren listenin bütün sayfalarını gönderip birlikte önizleyin.
 5. Ek faturanın artı ya da eksi işareti doğru mu?
 6. Bir faturayı açıp bütün alanlarını karşılaştırın.
 

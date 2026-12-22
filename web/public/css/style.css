@@ -349,6 +349,8 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-sp
   /* Genis tablolar kart icinde yatay kaydirilir */
   .card table { display: block; overflow-x: auto; -webkit-overflow-scrolling: touch; }
   .card table th, .card table td { white-space: nowrap; }
+  .card table.medula-durum { display: table; }
+  .card table.medula-durum th, .card table.medula-durum td { white-space: normal; overflow-wrap: anywhere; }
   .modal { padding: 18px; }
   .alt-cubuk {
     display: flex; position: fixed; left: 12px; right: 12px; bottom: max(12px, env(safe-area-inset-bottom)); z-index: 1100;

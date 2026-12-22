@@ -4,6 +4,7 @@
 // her değer hangi başlıktan okunduğunu taşır, tanınmayan sütun kullanıcıya sorulur ve satırlar toplamla karşılaştırılır.
 const crypto = require('node:crypto');
 const { trFold, tarihCoz } = require('./bankaEkstre');
+const { guvenliBaslik } = require('./medulaSozluk');
 
 const SINIR = { tablo: 40, satir: 5000, sutun: 60, hucre: 300, alan: 200, toplamHucre: 100000 };
 const katla = (s) => trFold(String(s ?? '')).replace(/[^a-z0-9]+/g, ' ').trim();
@@ -111,12 +112,31 @@ function alanBul(baslik, tur) {
   return icerenler[0][0];
 }
 
+// ---- Sayfalama: "1-50 / 312", "312 kayıttan 1 - 50 arası", "Toplam 312 kayıt" ----
+function sayfalamaTemizle(s) {
+  const tam = (n) => (Number.isSafeInteger(n) && n > 0 && n < 1e6 ? n : null);
+  const [bas, bit, toplam] = [tam(s?.bas), tam(s?.bit), tam(s?.toplam)];
+  const aralik = bas && bit && bas <= bit && (!toplam || bit <= toplam);
+  return aralik || (toplam && !bas && !bit) ? { bas: aralik ? bas : null, bit: aralik ? bit : null, toplam } : null;
+}
+function sayfalamaBul(metinler) {
+  const bulunan = [];
+  for (const ham of metinler) {
+    const s = katla(String(ham).slice(0, 200).replace(/(\d)\.(?=\d{3}(?!\d))/g, '$1').replace(/\s*[-–]\s*/g, ' ile '));
+    let m;
+    if ((m = /(?:^| )(\d{1,6}) ile (\d{1,6}) (?:arasi |kayit |kayitlar )*(?:of |toplam |toplamda )?(\d{1,6})(?: |$)/.exec(s))) bulunan.push({ bas: +m[1], bit: +m[2], toplam: +m[3] });
+    else if ((m = /(?:^| )(?:toplam )?(\d{1,6}) (?:kayit|kayittan|kaydin|kayitin|satir|satirdan) (?:icinden |arasindan )?(\d{1,6}) ile (\d{1,6})(?: |$)/.exec(s))) bulunan.push({ bas: +m[2], bit: +m[3], toplam: +m[1] });
+    else if ((m = /(?:^| )toplam (?:kayit|satir)(?: sayisi| adedi)? (\d{1,6})(?: |$)|(?:^| )toplam (\d{1,6}) (?:adet )?(?:kayit|satir)/.exec(s))) bulunan.push({ bas: null, bit: null, toplam: +(m[1] || m[2]) });
+  }
+  return bulunan.map(sayfalamaTemizle).filter(Boolean).slice(0, 20);
+}
+
 function girdiTemizle(ham) {
   if (!ham || typeof ham !== 'object') throw Object.assign(new Error('Sayfa içeriği okunamadı'), { oku: true });
   const dizi = (x, n) => (Array.isArray(x) ? x.slice(0, n) : []);
   const metinMi = (x) => typeof x === 'string' || typeof x === 'number';
   let hucre = 0;
-  let kesildi = Array.isArray(ham.tablolar) && ham.tablolar.length > SINIR.tablo;
+  let kesildi = ham.kesildi === true || Array.isArray(ham.tablolar) && ham.tablolar.length > SINIR.tablo;
   const atilan = new Set();
   const tablolar = dizi(ham.tablolar, SINIR.tablo).map((t) => {
     if (Array.isArray(t?.satirlar) && t.satirlar.length > SINIR.satir) kesildi = true;
@@ -128,25 +148,56 @@ function girdiTemizle(ham) {
       if (hucre > SINIR.toplamHucre) { kesildi = true; break; }
       satirlar.push(s.slice(0, SINIR.sutun).map((h) => (metinMi(h) ? String(h) : '')));
     }
-    return { baslik: temizle(metinMi(t?.baslik) ? t.baslik : ''), satirlar };
+    return { baslik: temizle(metinMi(t?.baslik) ? t.baslik : ''), satirlar, ...(Number.isSafeInteger(t?.sayfa) && { sayfa: t.sayfa }), ...(t?.devam === true && { devam: true }) };
   });
   const alanlar = dizi(ham.alanlar, SINIR.alan).filter((a) => metinMi(a?.etiket) && metinMi(a?.deger)).filter((a) => {
     if (!kisiselBaslik(a.etiket) || alanBul(a.etiket, 'fatura') || alanBul(a.etiket, 'emekli')) return true;
     atilan.add('kişisel alan');
     return false;
   }).map((a) => ({ etiket: temizle(a.etiket), deger: temizle(a.deger) }));
-  return { baslik: temizle(metinMi(ham.baslik) ? ham.baslik : ''), alanlar, tablolar, kesildi, atilan };
+  return { baslik: temizle(metinMi(ham.baslik) ? ham.baslik : ''), alanlar, tablolar, kesildi, atilan, elle: ham.elle === true, sayfalama: sayfalamaTemizle(ham.sayfalama), sayfalar: dizi(ham.sayfalar, 40).map(sayfalamaTemizle), sayfalamaAdaylari: dizi(ham.sayfalamaAdaylari, 20).map(sayfalamaTemizle).filter(Boolean) };
 }
 
 // Tarayıcı düğmesinden gelen sayfa bellekte beklemeden önce: kişisel sütunlar boşaltılır, her hücre temizlenir
 function saklanacakSayfa(ham) {
   const g = girdiTemizle(ham);
+  if (g.elle) return elleSayfa(g);
   // Başlığı tanınmayan tablo zaten okunamaz; hiç saklanmaz
   const tablolar = g.tablolar.map((t) => ({ t, b: baslikSatiri(t.satirlar, null) })).filter((x) => x.b >= 0).map(({ t, b }) => {
     const gizli = t.satirlar[b].map((h) => kisiselBaslik(h) && !Object.keys(ALANLAR).some((tur) => alanBul(h, tur)));
-    return { baslik: t.baslik, satirlar: t.satirlar.slice(b).map((s, n) => s.map((h, i) => (gizli[i] ? (n ? '' : 'Hasta') : temizle(h)))) };
+    return { baslik: t.baslik, satirlar: t.satirlar.slice(b).map((s, n) => s.map((h, i) => (gizli[i] ? (n ? '' : 'Hasta') : temizle(h)))), ...(t.devam && { devam: true }) };
   });
-  return { baslik: g.baslik, alanlar: g.alanlar, tablolar };
+  return { baslik: g.baslik, alanlar: g.alanlar, tablolar, ...(g.kesildi && { kesildi: true }), ...(g.sayfalama && { sayfalama: g.sayfalama }) };
+}
+// Kullanıcının "yine de gönder" dediği tanınmayan sayfa: başlıklar yalnız sözlükteki sözcüklerle, hücreler yalnız sayı, tarih ve
+// kodla saklanır. Sütunlar aktarma ekranında elle eşlenir.
+const SAYISAL = /^(?=.*\d)[\d.,:/ +()₺TL-]*$/;
+const KOD = /^(?=(?:.*\d){2})[A-Z0-9][A-Z0-9./-]{2,29}$/;
+function elleSayfa(g) {
+  const tablolar = g.tablolar.map((t) => ({ t, b: baslikTahmini(t.satirlar) })).filter((x) => x.b >= 0).map(({ t, b }) => {
+    const baslik = t.satirlar[b];
+    const gizli = baslik.map((h) => kisiselBaslik(h));
+    return { baslik: '', ...(t.devam && { devam: true }), satirlar: [baslik.map((h, i) => (gizli[i] ? 'Hasta' : `Sütun ${i + 1}${guvenliBaslik(h.replace(/^Sütun \d+/, '')) ? `: ${guvenliBaslik(h.replace(/^Sütun \d+/, ''))}` : ''}`)),
+      ...t.satirlar.slice(b + 1).map((s) => baslik.map((_, i) => { const h = temizle(s[i]); return !gizli[i] && (SAYISAL.test(h) || KOD.test(h) || toplamMi([h])) ? h : ''; }))] };
+  });
+  return { baslik: guvenliBaslik(g.baslik) || '', alanlar: [], tablolar, elle: true, ...(g.kesildi && { kesildi: true }), ...(g.sayfalama && { sayfalama: g.sayfalama }) };
+}
+// Parça parça gelen uzun liste: başlığı aynı olan devam tablosu öncekine eklenir
+function parcalariBirlestir(parcalar) {
+  const [ilk, ...digerleri] = parcalar;
+  const tablolar = ilk.tablolar.map((t) => ({ ...t, satirlar: [...t.satirlar] }));
+  for (const p of digerleri) for (const t of p.tablolar) {
+    const son = tablolar.at(-1);
+    if (t.devam && son && JSON.stringify(son.satirlar[0]) === JSON.stringify(t.satirlar[0])) for (const s of t.satirlar.slice(1)) son.satirlar.push(s);
+    else tablolar.push({ ...t, satirlar: [...t.satirlar] });
+  }
+  return { ...ilk, ...(parcalar.some((p) => p.kesildi) && { kesildi: true }), tablolar: tablolar.map((t) => ({ ...t, devam: undefined })) };
+}
+// Sayfalanmış listenin ayrı gönderilen sayfaları: sıraya konur, her tablo hangi sayfadan geldiğini taşır
+function sayfalariBirlestir(sayfalar) {
+  const sirali = [...sayfalar].sort((a, b) => (a.sayfalama?.bas || 0) - (b.sayfalama?.bas || 0));
+  return { baslik: sirali[0].baslik, elle: sirali.some((s) => s.elle), kesildi: sirali.some((s) => s.kesildi), alanlar: sirali.flatMap((s) => s.alanlar), sayfalar: sirali.map((s) => s.sayfalama || null),
+    tablolar: sirali.flatMap((s, n) => s.tablolar.map((t) => ({ ...t, sayfa: n + 1 }))) };
 }
 
 function turBul(girdi, basliklar) {
@@ -178,6 +229,48 @@ function baslikSatiri(satirlar, tur) {
   return secilen;
 }
 
+// Hiçbir başlık tanınmıyorsa: altında aynı genişlikte ve sayı içeren satır olan ilk metin satırı. Yoksa -1.
+function baslikTahmini(satirlar) {
+  for (let i = 0; i < Math.min(15, satirlar.length - 1); i++) {
+    const s = satirlar[i];
+    if (s.filter((h) => h.trim()).length < 3 || s.some((h) => /^[\d.,/ -]+$/.test(h.trim()))) continue;
+    if (satirlar.slice(i + 1, i + 6).some((x) => x.length === s.length && x.some((h) => /\d/.test(h)))) return i;
+  }
+  return -1;
+}
+// Kaydırılan listelerde başlık ayrı, satırlar ayrı tablodadır: yalnız başlıktan oluşan tablo, aynı genişlikteki sonraki tabloyla birleşir
+function basligiBagla(tablolar) {
+  const sonuc = [];
+  for (const t of tablolar) {
+    const once = sonuc.at(-1);
+    const son = once?.satirlar.at(-1);
+    if (son && once.sayfa === t.sayfa && once.satirlar.length <= 2 && baslikSatiri(once.satirlar, null) === once.satirlar.length - 1 && t.satirlar.length && t.satirlar[0].length === son.length && baslikSatiri(t.satirlar, null) < 0) {
+      sonuc[sonuc.length - 1] = { ...once, satirlar: [...once.satirlar, ...t.satirlar] };
+    } else sonuc.push(t);
+  }
+  return sonuc;
+}
+
+// Tutar ve tarih iki türlü okunabiliyorsa tahmin edilmez; satır sorunlu sayılır ve kullanıcı onayı ister
+function belirsizleriIsaretle(satirlar) {
+  const hucreler = satirlar.flatMap((s) => Object.entries(s.alanlar).filter(([a]) => PARA.has(a)).map(([, h]) => h.ham));
+  const virgullu = hucreler.some((h) => /,\d{1,2}(?!\d)/.test(h) && !/,\d{3}\./.test(h));
+  const noktali = hucreler.some((h) => /\.\d{1,2}(?!\d)/.test(h));
+  const tarihAlani = ['fatura_tarihi', 'teslim_tarihi', 'tarih'];
+  const parcala = (h) => /^(\d{1,2})\/(\d{1,2})\/\d{4}/.exec(h || '');
+  for (const s of satirlar) {
+    for (const [alan, h] of Object.entries(s.alanlar)) {
+      if (h.deger === null) continue;
+      if (PARA.has(alan) && /^\D*\d{1,3}\.\d{3}\D*$/.test(h.ham) && (!virgullu || noktali)) s.sorunlar.push(`${ALAN_ADLARI[alan]} belirsiz: "${h.ham}" (binlik mi kuruş mu anlaşılamadı)`);
+      const m = tarihAlani.includes(alan) && parcala(h.ham);
+      if (m && m[1] !== m[2] && +m[1] <= 12 && +m[2] <= 12) {
+        const digerleri = satirlar.map((x) => parcala(x.alanlar[alan]?.ham)).filter(Boolean);
+        if (!digerleri.some((d) => +d[1] > 12) || digerleri.some((d) => +d[2] > 12)) s.sorunlar.push(`${ALAN_ADLARI[alan]} belirsiz: "${h.ham}" (gün ve ay sırası anlaşılamadı)`);
+      }
+    }
+  }
+}
+
 function cozumle(alan, ham, gruplar) {
   if (PARA.has(alan)) return tutarCoz(ham);
   if (alan === 'donem') return donemCoz(ham);
@@ -194,6 +287,7 @@ const toplamMi = (s) => s.some((h) => /^(genel |ara )?toplam(i|lar)?$/.test(katl
 // secenek: { gruplar, tur (kullanıcı seçimi), esleme: { [tablo sütun başlığı]: alan | '' }, duzeltme: { [satır no]: { donem, grup, dokum_no, kesinti_turu } } }
 function sayfaOku(ham, { gruplar = [], tur: turSecimi = null, esleme = {}, duzeltme = {} } = {}) {
   const girdi = girdiTemizle(ham);
+  girdi.tablolar = basligiBagla(girdi.tablolar);
   const uyarilar = [];
   if (girdi.kesildi) uyarilar.push('Sayfa çok büyük olduğu için tamamı okunamadı. Dönemi daraltıp yeniden aktarın.');
   const adaylar = girdi.tablolar.map((t) => ({ t, b: baslikSatiri(t.satirlar, turSecimi) })).filter((x) => x.b >= 0);
@@ -207,6 +301,14 @@ function sayfaOku(ham, { gruplar = [], tur: turSecimi = null, esleme = {}, duzel
   const puanla = (x) => new Set(x.t.satirlar[x.b].map((h) => alanBul(h, tur)).filter(Boolean)).size;
   const tablolar = girdi.tablolar.map((t) => ({ t, b: baslikSatiri(t.satirlar, tur) })).filter((x) => x.b >= 0 && x.t.satirlar.length > x.b + 1 && puanla(x) >= 2);
   tablolar.sort((x, y) => puanla(y) - puanla(x));
+  // Başlıklar tanınmadıysa ve etiketli alanda da tutar yoksa en uzun tablo elle eşlemeye açılır
+  if (!tablolar.length && turSecimi && !girdi.alanlar.some((a) => PARA.has(alanBul(a.etiket, tur)))) {
+    const elle = girdi.tablolar.map((t) => { const b = baslikSatiri(t.satirlar, tur); return { t, b: b >= 0 && t.satirlar.length > b + 1 ? b : baslikTahmini(t.satirlar) }; }).filter((x) => x.b >= 0).sort((x, y) => y.t.satirlar.length - x.t.satirlar.length);
+    if (elle.length) {
+      tablolar.push(...elle);
+      uyarilar.push('Sütun başlıkları tanınmadı. Aşağıda her sütunun ne olduğunu örneklere bakarak siz seçin.');
+    }
+  }
   const ana = tablolar[0];
   const anaBaslik = ana ? ana.t.satirlar[ana.b].map(temizle) : [];
   const baslikAnahtari = anaBaslik.map(katla).join('|');
@@ -223,15 +325,20 @@ function sayfaOku(ham, { gruplar = [], tur: turSecimi = null, esleme = {}, duzel
     uyarilar.push(`"${ALAN_ADLARI[alan]}" sayfada birden çok farklı değerle yazıyor; kullanılmadı.`);
   }
   const kullanilan = new Set();
+  // Aynı başlık iki sütunda varsa her biri ayrı eşlenir ("tutar", "tutar#2")
+  const tekrar = new Map();
   const sutunlar = anaBaslik.map((baslik, i) => {
+    const sirasi = (tekrar.get(katla(baslik)) || 0) + 1;
+    tekrar.set(katla(baslik), sirasi);
+    const anahtar = katla(baslik) + (sirasi > 1 ? `#${sirasi}` : '');
     if (kisiselBaslik(baslik) && !alanBul(baslik, tur)) { girdi.atilan.add(i); return { i, baslik: 'Kişisel bilgi (okunmadı)', alan: null, gizli: true, ornek: '' }; }
-    const elle = Object.hasOwn(esleme, katla(baslik)) ? esleme[katla(baslik)] : undefined;
+    const elle = Object.hasOwn(esleme, anahtar) ? esleme[anahtar] : undefined;
     let alan = elle !== undefined ? (Object.hasOwn(ALANLAR[tur], elle) ? elle : null) : alanBul(baslik, tur);
     let sorun = null;
     if (alan && kullanilan.has(alan)) { sorun = `"${ALAN_ADLARI[alan]}" başka bir sütundan okunuyor`; alan = null; }
     if (alan) kullanilan.add(alan);
-    const ornekSatir = ana.t.satirlar.slice(ana.b + 1).find((s) => (s[i] || '').trim());
-    return { i, baslik, anahtar: katla(baslik), alan, elle: elle !== undefined, sorun, ornek: ornekSatir ? temizle(ornekSatir[i]) : '' };
+    const ornekler = ana.t.satirlar.slice(ana.b + 1).filter((s) => (s[i] || '').trim()).slice(0, 3).map((s) => temizle(s[i]));
+    return { i, baslik, anahtar, alan, elle: elle !== undefined, sorun, ornek: ornekler[0] || '', ornekler };
   });
   const satirlar = [];
   const toplamlar = [];
@@ -265,6 +372,12 @@ function sayfaOku(ham, { gruplar = [], tur: turSecimi = null, esleme = {}, duzel
     }
     satirlar.push({ no, alanlar, sorunlar, farklar });
   };
+  // Ayrı gönderilen sayfalar: aralıkları biliniyor ve çakışmıyorsa her satır ayrıdır. Bilinmiyorsa iki sayfada aynen geçen satır bir kez alınır.
+  const cokSayfa = girdi.sayfalar.length > 1;
+  const cakismasiz = cokSayfa && girdi.sayfalar.every((s, i, l) => s?.bas && (!i || (l[i - 1]?.bit && s.bas > l[i - 1].bit)));
+  const sayfaSatirlari = new Map();
+  const alinan = new Map();
+  let yinelenen = 0;
   if (ana) {
     for (const x of tablolar.filter((y) => y.t.satirlar[y.b].map((h) => katla(temizle(h))).join('|') === baslikAnahtari)) {
       for (const s of x.t.satirlar.slice(x.b + 1)) {
@@ -272,9 +385,19 @@ function sayfaOku(ham, { gruplar = [], tur: turSecimi = null, esleme = {}, duzel
         const temiz = sutunlar.map((c) => (c.gizli ? '' : temizle(s[c.i])));
         if (toplamMi(temiz)) {
           // Birleştirilmiş hücreli toplam satırı kayabilir: yalnız sütun sayısı tutuyorsa karşılaştırılır
-          if (s.length === anaBaslik.length) toplamlar.push({ sira: satirlar.length, genel: temiz.some((h) => /genel/.test(katla(h))), temiz });
+          if (s.length === anaBaslik.length) toplamlar.push({ sayfa: x.t.sayfa, sira: satirlar.length, genel: temiz.some((h) => /genel/.test(katla(h))), temiz });
           else uyarilar.push('Toplam satırının sütunları kaymış; satır toplamı karşılaştırılamadı.');
           continue;
+        }
+        if (cokSayfa) {
+          const bu = sayfaSatirlari.get(x.t.sayfa) || { satirlar: [], sayac: new Map() };
+          sayfaSatirlari.set(x.t.sayfa, bu);
+          bu.satirlar.push(temiz);
+          const anahtar = temiz.join('\u0001');
+          const kacinci = (bu.sayac.get(anahtar) || 0) + 1;
+          bu.sayac.set(anahtar, kacinci);
+          if (!cakismasiz && kacinci <= (alinan.get(anahtar) || 0)) { yinelenen++; continue; }
+          alinan.set(anahtar, (alinan.get(anahtar) || 0) + 1);
         }
         const h = {};
         for (const [alan, a] of Object.entries(sayfaAlanlari)) if (!kullanilan.has(alan) && !PARA.has(alan)) h[alan] = a;
@@ -284,9 +407,14 @@ function sayfaOku(ham, { gruplar = [], tur: turSecimi = null, esleme = {}, duzel
     }
   } else if (Object.keys(sayfaAlanlari).length) satirEkle(sayfaAlanlari);
   if (!satirlar.length) uyarilar.push('Okunabilir satır bulunamadı.');
+  belirsizleriIsaretle(satirlar);
+  if (yinelenen) uyarilar.push(`${yinelenen} satır birden çok sayfada aynıydı; bir kez alındı. Ayrı kayıtlarsa o sayfayı tek başına aktarın.`);
+  const eksikSayfa = cokSayfa ? girdi.sayfalar.map((_, i) => i + 1).filter((n) => !sayfaSatirlari.has(n)) : [];
+  if (eksikSayfa.length) uyarilar.push(`${eksikSayfa.join(', ')}. sayfanın başlıkları farklı; satırları alınmadı. O sayfayı ayrı aktarın.`);
   // Satırların toplamı = sayfadaki toplam
   const kontroller = [];
   const son = toplamlar.at(-1);
+  const sutunToplami = (l, i) => l.reduce((t, s) => t + (tutarCoz(s[i]) || 0), 0);
   if (son) {
     for (const c of sutunlar.filter((x) => x.alan && PARA.has(x.alan))) {
       const yazan = tutarCoz(son.temiz[c.i]);
@@ -294,11 +422,31 @@ function sayfaOku(ham, { gruplar = [], tur: turSecimi = null, esleme = {}, duzel
       const degerler = satirlar.map((s) => s.alanlar[c.alan]?.deger ?? null);
       const okunamayan = satirlar.filter((s) => s.alanlar[c.alan] && s.alanlar[c.alan].deger === null).length;
       const hesap = degerler.reduce((t, n) => t + (n || 0), 0);
+      // Her sayfanın altında kendi toplamı varsa sayfa sayfa karşılaştırılır
+      const sayfaToplamlari = cokSayfa && hesap !== yazan ? [...sayfaSatirlari].map(([n, s]) => ({ n, s, t: toplamlar.filter((x) => x.sayfa === n).at(-1) })) : [];
+      if (sayfaToplamlari.length > 1 && sayfaToplamlari.every((x) => x.t && tutarCoz(x.t.temiz[c.i]) !== null) && new Set(sayfaToplamlari.map((x) => x.t.temiz[c.i])).size > 1) {
+        for (const { n, s, t } of sayfaToplamlari) {
+          const beklenen = tutarCoz(t.temiz[c.i]);
+          const bulunan = sutunToplami(s.satirlar, c.i);
+          kontroller.push({ ad: `${ALAN_ADLARI[c.alan]} toplamı (${n}. sayfa)`, etiket: c.baslik, beklenen, hesaplanan: bulunan, tutuyor: beklenen === bulunan && !okunamayan });
+        }
+        continue;
+      }
       kontroller.push({ ad: `${ALAN_ADLARI[c.alan]} toplamı`, etiket: c.baslik, beklenen: yazan, hesaplanan: hesap, tutuyor: hesap === yazan && !okunamayan });
     }
   } else if (ana && ana.t.satirlar.length > ana.b + 2 && ['fatura', 'kesinti'].includes(tur)) uyarilar.push('Sayfada toplam satırı bulunamadı; satırları kendiniz karşılaştırın.');
+  if (eksikSayfa.length) kontroller.push({ ad: 'Birleştirilen sayfa', adet: true, beklenen: girdi.sayfalar.length, hesaplanan: girdi.sayfalar.length - eksikSayfa.length, tutuyor: false });
+  // Sayfanın yazdığı kayıt sayısı = okunan satır. Yapıştırılan metinde aralık ancak satır sayısını tutuyorsa sayfalama sayılır.
+  const aralik = (s) => s.bit - s.bas + 1;
+  const tek = girdi.sayfalama || girdi.sayfalamaAdaylari.find((s) => (s.bas ? aralik(s) === satirlar.length : s.toplam >= satirlar.length)) || null;
+  const sayfalama = cokSayfa ? { bas: null, bit: null, toplam: Math.max(0, ...girdi.sayfalar.map((s) => s?.toplam || 0)) || null, sayfa_sayisi: girdi.sayfalar.length } : tek;
+  if (ana && sayfalama) {
+    const beklenen = sayfalama.toplam || (sayfalama.bas ? aralik(sayfalama) : null);
+    if (beklenen) kontroller.push({ ad: 'Satır sayısı', adet: true, beklenen, hesaplanan: satirlar.length, tutuyor: beklenen === satirlar.length });
+    if (!cokSayfa && sayfalama.bas && sayfalama.toplam > aralik(sayfalama)) uyarilar.push(`Bu sayfada ${sayfalama.bas}-${sayfalama.bit} / ${sayfalama.toplam} kayıt var. Kalan sayfaları da gönderip birlikte önizleyin.`);
+  }
   for (const c of kontroller.filter((x) => !x.tutuyor)) uyarilar.push(`${c.ad} tutmuyor.`);
-  return { ...bos, imza: crypto.createHash('sha256').update(`${tur}|${baslikAnahtari}`).digest('hex').slice(0, 32), sutunlar, satirlar, kontroller, gizlenen: girdi.atilan.size,
+  return { ...bos, imza: crypto.createHash('sha256').update(`${tur}|${baslikAnahtari}`).digest('hex').slice(0, 32), sutunlar, satirlar, kontroller, sayfalama, gizlenen: girdi.atilan.size,
     sayfa_alanlari: Object.fromEntries(Object.entries(sayfaAlanlari).map(([k, v]) => [k, v.ham])) };
 }
 
@@ -315,7 +463,7 @@ function metinden(metin) {
     else satirlar.push(hucreler);
   }
   const baslik = satirlar.filter((s) => s.filter(Boolean).length === 1).map((s) => s.find(Boolean)).slice(0, 5).join(' ');
-  return { baslik, alanlar, tablolar: [{ satirlar }] };
+  return { baslik, alanlar, tablolar: [{ satirlar }], sayfalamaAdaylari: sayfalamaBul(String(metin).slice(0, 2000000).split(/\r?\n/)) };
 }
 // Doğrusal tarama: kapanmayan etiketli dosya işi uzatmaz
 function bloklariAt(html) {
@@ -364,7 +512,7 @@ function htmlden(html) {
   }
   const duz = (s) => s.replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
   const baslik = [...temiz.matchAll(/<(title|h[1-4]|legend|caption)\b[^>]*>([\s\S]{0,300}?)<\/\1>/gi)].map((m) => duz(m[2])).slice(0, 10).join(' ');
-  return { baslik, alanlar, tablolar: veri };
+  return { baslik, alanlar, tablolar: veri, sayfalamaAdaylari: sayfalamaBul(temiz.split(/<\/?(?:div|p|td|tr|table|span|li|br|h\d)\b[^>]*>/i).map(duz)) };
 }
 // PDF döküm: aynı yükseklikteki parçalar satır, başlık hücrelerinin konumu sütundur
 function pdften(pdf) {
@@ -409,4 +557,4 @@ function pdften(pdf) {
   return { baslik: basliklar.slice(0, 5).join(' '), alanlar, tablolar: [{ satirlar }] };
 }
 
-module.exports = { sayfaOku, girdiTemizle, saklanacakSayfa, metinden, htmlden, pdften, tutarCoz, donemCoz, grupCoz, alanBul, kesintiTuruCoz, kisiselBaslik, temizle, katla, ALANLAR, ALAN_ADLARI, SAYFA_ADLARI, SINIR };
+module.exports = { sayfalamaBul, parcalariBirlestir, sayfalariBirlestir, sayfaOku, girdiTemizle, saklanacakSayfa, metinden, htmlden, pdften, tutarCoz, donemCoz, grupCoz, alanBul, kesintiTuruCoz, kisiselBaslik, temizle, katla, ALANLAR, ALAN_ADLARI, SAYFA_ADLARI, SINIR };

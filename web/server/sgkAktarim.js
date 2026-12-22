@@ -17,11 +17,18 @@ const v = (satir, alan) => satir.alanlar[alan]?.deger ?? null;
 const sutunlar = (satir) => Object.fromEntries(Object.entries(ALAN_KARSILIGI).filter(([a]) => v(satir, a) !== null).map(([a, s]) => [s, v(satir, a)]));
 
 // ---- Girdi: köprü kutusu, yapıştırılan metin ya da dosya. Ağır okuma işçide yapılır ----
+function kopruIdleri(b) {
+  if (b.kopru_idler === undefined) return b.kopru_id === undefined ? null : [b.kopru_id];
+  if (!Array.isArray(b.kopru_idler) || !b.kopru_idler.length || b.kopru_idler.length > 40 || b.kopru_idler.some((x) => typeof x !== 'string')) throw S.hata(400, 'Birleştirilecek sayfaları seçin (en çok 40)');
+  return [...new Set(b.kopru_idler)];
+}
 async function yapiOku(req, b) {
-  if (b.kopru_id !== undefined) {
-    const sayfa = require('./routes/medulaKopru').sayfaAl(b.kopru_id, req.user);
-    if (!sayfa || req.sgkSube !== req.user.sube_id) throw S.hata(404, 'Medula sayfası bulunamadı; bir saatten eskiyse Medula ekranından yeniden gönderin');
-    return { sayfa };
+  const idler = kopruIdleri(b);
+  if (idler) {
+    const { sayfaAl } = require('./routes/medulaKopru');
+    const sayfalar = req.sgkSube === req.user.sube_id ? idler.map((id) => sayfaAl(id, req.user)) : [null];
+    if (sayfalar.some((s) => !s)) throw S.hata(404, 'Medula sayfası bulunamadı; süresi dolduysa Medula ekranından yeniden gönderin');
+    return sayfalar.length > 1 ? { sayfalar } : { sayfa: sayfalar[0] };
   }
   if (b.metin !== undefined) {
     if (typeof b.metin !== 'string' || b.metin.trim().length < 5) throw S.hata(400, 'Medula sayfasından kopyaladığınız metni yapıştırın');
@@ -48,9 +55,19 @@ function girdidenOku({ girdi, secenek }) {
   if (girdi.metin !== undefined) yapi = /<table[\s>]/i.test(girdi.metin) ? O.htmlden(girdi.metin) : O.metinden(girdi.metin);
   else if (girdi.pdf) yapi = O.pdften(girdi.pdf);
   else if (girdi.dosya) yapi = dosyadan(Buffer.from(girdi.dosya.veri), girdi.dosya.ad);
+  else if (girdi.sayfalar) yapi = O.sayfalariBirlestir(girdi.sayfalar);
+  const hatirla = (r, tur) => {
+    const h = !secenek.eslemeVerildi && r.imza && secenek.hatirlananlar[r.imza];
+    return h ? { ...O.sayfaOku(yapi, { ...secenek, tur, esleme: h }), hatirlandi: true } : null;
+  };
   const ilk = O.sayfaOku(yapi, secenek);
-  const hatirlanan = !secenek.eslemeVerildi && ilk.imza && secenek.hatirlananlar[ilk.imza];
-  return hatirlanan ? { ...O.sayfaOku(yapi, { ...secenek, esleme: hatirlanan }), hatirlandi: true } : ilk;
+  let sonuc = hatirla(ilk, secenek.tur);
+  // Türü anlaşılmayan düzen daha önce elle eşlendiyse aynı seçim kendiliğinden gelir
+  if (!sonuc && !ilk.tur && !secenek.tur && Object.keys(secenek.hatirlananlar).length) {
+    for (const tur of Object.keys(O.ALANLAR)) if ((sonuc = hatirla(O.sayfaOku(yapi, { ...secenek, tur }), tur))) break;
+  }
+  const okunan = sonuc || ilk;
+  return secenek.yapiGerek ? { okunan, yapi: { tablolar: yapi.tablolar, alanlar: yapi.alanlar } } : okunan;
 }
 function dosyadan(veri, ad) {
   const V = require('./veriOkuyucu');
@@ -287,8 +304,27 @@ async function aktar(req) {
     const say = (e) => yazilan.filter((p) => p.eylem === e).length;
     return { tur: okunan.tur, yeni: say('yeni'), degisti: say('degisti'), ayni: say('ayni'), fatura_idler: [...new Set(yazilan.filter((p) => ['yeni', 'degisti'].includes(p.eylem)).map((p) => p.fatura_id).filter(Boolean))] };
   });
-  if (b.kopru_id !== undefined) require('./routes/medulaKopru').sayfaSil(b.kopru_id, req.user);
+  for (const id of kopruIdleri(b) || []) require('./routes/medulaKopru').sayfaSil(id, req.user);
   return sonuc;
 }
 
-module.exports = { onizle, aktar, girdidenOku };
+// Sorun raporu: sayfanın yalnız yapısı. Değerler rapora girmez (medulaRapor.js).
+async function rapor(req) {
+  const b = req.body || {};
+  let sonuc;
+  try {
+    const girdi = await yapiOku(req, b);
+    sonuc = await agirIs.calistir('medulaSayfa', { girdi, secenek: { ...secenekOku(req.sgkSube, b), yapiGerek: true } });
+  } catch (err) {
+    if (err.sgkHata || /^AGIR_IS/.test(err.code || '')) throw err;
+    throw S.hata(400, 'Dosya ya da sayfa okunamadığı için rapor çıkarılamadı');
+  }
+  return require('./medulaRapor').sayfaRaporu({ ...sonuc, kaynak: kopruIdleri(b) ? 'kopru' : b.metin !== undefined ? 'metin' : 'dosya', kopru: require('./routes/medulaKopru').eslesmeDurumu(req.user) });
+}
+// Hatırlanan sütun seçimi silinir; sayfa bir dahaki sefere baştan tanınır
+function eslemeSil(sube, imza) {
+  if (!/^[a-f0-9]{32}$/.test(String(imza))) throw S.hata(400, 'Sayfa düzeni geçersiz');
+  return { silinen: db.prepare('DELETE FROM sgk_sayfa_eslemeleri WHERE sube_id = ? AND imza = ?').run(sube, imza).changes };
+}
+
+module.exports = { onizle, aktar, girdidenOku, rapor, eslemeSil };

@@ -30,9 +30,11 @@
             <div style="align-self:end"><button type="submit">Kaydet</button></div>
           </form>` : ''}
           <div class="toolbar" style="margin-top:8px"><input type="date" id="md-tarih" aria-label="${WebDil.t('Reçete tarihi')}" value="${UI.bugun()}" style="width:auto" />
+            <button type="button" class="secondary" id="md-onizle" ${m.hazir ? '' : 'disabled'}>Önizle (kaydetmez)</button>
             <button id="md-al" ${m.hazir ? '' : 'disabled'}>Reçeteleri al</button>
             <span class="form-ipucu" id="md-son">${m.son ? `Son: ${new Date(m.son.zaman).toLocaleString('tr-TR')} · ${m.son.aktarilan} yeni reçete` : ''}</span></div>
           ${m.son_hata ? `<p><span class="badge danger">Kendiliğinden alma başarısız</span> <small>${new Date(m.son_hata.zaman).toLocaleString('tr-TR')} · ${UI.esc(m.son_hata.mesaj)}</small></p>` : ''}
+          <div id="md-durum"></div>
           <div id="md-karar"></div>
           <div id="md-sonuc"></div>
           <div class="tablo-kaydir"><table><thead><tr><th>Reçete No</th><th>Tarih</th><th>Tür</th><th>İlaçlar</th><th class="num">Tutar</th><th class="num">Katılım payı</th><th>Satış</th></tr></thead><tbody id="md-liste"></tbody></table></div>
@@ -143,6 +145,7 @@
       };
 
       kararCiz(m.karar_bekleyen);
+      const durumYenile = Views.medulaDurum.bagla(container.querySelector('#md-durum'), m, receteleriCiz);
       const yenidenCiz = () => view.render(container, ctx).catch((err) => UI.toast(err.message, 'error'));
       container.querySelector('#md-ayar')?.addEventListener('submit', async (e) => {
         e.preventDefault();
@@ -170,17 +173,19 @@
           UI.toast(err.message, 'error');
         }
       });
-      container.querySelector('#md-al').addEventListener('click', async (e) => {
-        const btn = e.target;
-        btn.disabled = true;
+      // UI.kilitli geldiğinde iki düğme (#md-al, #md-onizle) aynı kilitle sarılmalı
+      const al = async (btn, onizle) => {
+        const yazi = btn.textContent;
+        const dugmeler = container.querySelectorAll('#md-al, #md-onizle');
+        dugmeler.forEach((b) => { b.disabled = true; });
         btn.textContent = 'Alınıyor…';
         try {
-          const r = await Api.post('/api/kamu/medula/esitle', { tarih: container.querySelector('#md-tarih').value });
+          const r = await Api.post('/api/kamu/medula/esitle', { tarih: container.querySelector('#md-tarih').value, onizle });
           const kutu = container.querySelector('#md-sonuc');
           if (kutu && r.onizleme) {
-            kutu.innerHTML = `<p class="form-ipucu"><span class="badge warn">Önizleme (${UI.esc(MOD_ADI[r.mod])})</span> ${r.recete_sayisi} reçete okundu. Bu modda satış, stok ve karekod kaydı <b>yapılmaz</b>; gerçek aktarım için bağlantıyı "Canlı" yapın.</p>
+            kutu.innerHTML = `<p class="form-ipucu"><span class="badge warn">Önizleme (${UI.esc(MOD_ADI[r.mod])})</span> ${r.recete_sayisi} reçete okundu, toplam <b>${UI.tl(r.toplam)}</b>. Satış, stok ve karekod kaydı <b>yapılmadı</b>. ${r.mod === 'canli' ? 'Medula ekranıyla karşılaştırın; doğruysa "Reçeteleri al" düğmesine basın.' : 'Gerçek aktarım için bağlantıyı "Canlı" yapın.'}${r.numarasiz ? ` <span class="badge danger">${r.numarasiz} satırın reçete numarası okunamadı</span>` : ''}</p>
               <div class="tablo-kaydir"><table><thead><tr><th>Reçete No</th><th>Tarih</th><th>İlaçlar</th><th class="num">Tutar</th><th>Karekod</th><th></th></tr></thead><tbody>
-              ${r.receteler.map((x) => `<tr><td>${UI.esc(x.recete_no)}</td><td>${UI.esc(x.alim_tarihi || '')}</td><td>${UI.esc(x.ilaclar)}</td><td class="num">${UI.tl(x.toplam)}</td><td>${x.karekod_sayisi}</td><td>${x.zaten_alindi ? '<span class="badge muted">Zaten alındı</span>'
+              ${r.receteler.map((x) => `<tr><td>${UI.esc(x.recete_no)}</td><td>${UI.esc(x.alim_tarihi || '')}</td><td>${UI.esc(x.ilaclar)}</td><td class="num">${UI.tl(x.toplam)}</td><td>${x.karekod_sayisi}</td><td>${x.sorunlar.length ? `<span class="badge danger">Yazılmaz</span> <small>${x.sorunlar.map(UI.esc).join(', ')}</small>` : x.zaten_alindi ? '<span class="badge muted">Zaten alındı</span>'
                 : x.baglanacak_satis ? `<span class="badge ok">Satış #${x.baglanacak_satis} kaydına bağlanır</span>`
                   : x.karar ? `<span class="badge warn">Elle karar verin</span><br><small>${UI.esc(x.karar.neden)}</small><br>${x.karar.satislar.map(satisSatiri).join('<br>')}` : ''}</td></tr>`).join('')}
               </tbody></table></div>`;
@@ -189,7 +194,7 @@
           if (kutu) kutu.innerHTML = `<p class="form-ipucu"><b>${r.recete_sayisi}</b> reçete okundu: <b>${r.aktarilan}</b> yeni satış, ${r.baglanan.length} kasadaki satışa bağlandı, ${r.atlanan} zaten alınmıştı${r.yeni_kart ? `, ${r.yeni_kart} yeni ilaç kartı açıldı` : ''}.
             ${r.baglanan.length ? `<br>Bağlanan: ${r.baglanan.map((b) => `${UI.esc(b.recete_no)} → satış #${b.satis_id}`).join(', ')}` : ''}
             ${r.karar_bekleyen.length ? `<br><span class="badge warn">${r.karar_bekleyen.length} reçete yazılmadı, elle karar verin: ${r.karar_bekleyen.map((k) => UI.esc(k.recete_no)).join(', ')}</span>` : ''}
-            ${r.hatali && r.hatali.length ? `<br><span class="badge danger">Aktarılamayan reçete: ${r.hatali.map((h) => UI.esc(h.recete_no)).join(', ')}</span> <small>${UI.esc(r.hatali[0].hata)}</small>` : ''}
+            ${r.hatali && r.hatali.length ? `<br><span class="badge danger">Aktarılamayan reçete: ${r.hatali.map((h) => UI.esc(h.recete_no)).join(', ')}</span> <small>Nedenleri "Yazılamayan reçeteler" satırında.</small>` : ''}
             ${r.stok_yetersiz.length ? `<br><span class="badge warn">Stokta görünmeyen: ${r.stok_yetersiz.map((s) => UI.esc(`${s.ilac} (${s.eksik})`)).join(', ')} — sayım önerilir</span>` : ''}
             ${r.silinen.length ? `<br><span class="badge danger">Medula'da silinen reçete: ${r.silinen.map((s) => UI.esc(s.recete_no)).join(', ')}</span>` : ''}
             ${r.uyari ? `<br>${UI.esc(r.uyari)}` : ''}</p>`;
@@ -198,10 +203,13 @@
         } catch (err) {
           UI.toast(err.message, 'error');
         } finally {
-          btn.disabled = false;
-          btn.textContent = 'Reçeteleri al';
+          dugmeler.forEach((b) => { b.disabled = false; });
+          btn.textContent = yazi;
+          durumYenile().catch(() => {});
         }
-      });
+      };
+      container.querySelector('#md-al').addEventListener('click', (e) => al(e.target, false));
+      container.querySelector('#md-onizle').addEventListener('click', (e) => al(e.target, true));
       let elleAc = false;
       try {
         elleAc = sessionStorage.getItem('eczam:its-elle') === '1';

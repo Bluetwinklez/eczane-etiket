@@ -7,13 +7,18 @@ const { kodlariCoz } = require('../its');
 const medula = require('../kamu/medula');
 const its = require('../kamu/its');
 const { KamuHatasi } = require('../kamu/xml');
+const { hataTuru, anlat } = require('../kamu/medulaHata');
 
 const router = express.Router();
 const yonetici = requireRole('admin');
 const TARIH = require('../zaman').GUN_DENETIMI;
 
 function hata(res, err) {
-  if (err instanceof KamuHatasi) return res.status(err.kod && /^\d{3}$/.test(err.kod) ? 502 : 400).json({ error: err.message, kod: err.kod });
+  if (err instanceof KamuHatasi) {
+    const tur = hataTuru(err);
+    return res.status(err.tur === 'mesgul' ? 409 : err.kod && /^\d{3}$/.test(err.kod) ? 502 : 400).json({ error: err.message, kod: err.kod,
+      ...(err.tur !== 'mesgul' && (err.ag || err.http || err.bicim || err.servis_mesaji) && { tur, ...anlat(tur) }) });
+  }
   throw err;
 }
 // Deneme sunucusunda gercek kamu servislerine baglanilmaz
@@ -50,11 +55,38 @@ router.post('/medula/esitle', async (req, res) => {
   const tarih = req.body && req.body.tarih ? String(req.body.tarih) : yerelGun();
   if (!TARIH.test(tarih) || tarih > yerelGun()) return res.status(400).json({ error: 'Tarih geçersiz' });
   try {
-    res.json(await medula.esitle(req.user.sube_id, req.user.id, tarih));
+    res.json(await medula.esitle(req.user.sube_id, req.user.id, tarih, { onizle: req.body?.onizle === true }));
   } catch (err) {
     hata(res, err);
   }
 });
+
+// Bağlantıyı adım adım sınar; hiçbir şey yazmaz
+router.post('/medula/sina', async (req, res) => {
+  try {
+    res.json(await require('../kamu/medulaSinama').sina(req.user.sube_id));
+  } catch (err) {
+    hata(res, err);
+  }
+});
+
+// Seçilen aralığın eksik günleri arka planda alınır; ekran ilerlemeyi /durum'dan izler
+const arkaPlanda = (is) => (req, res) => {
+  try {
+    is(req).catch((err) => console.error('Medula eksik gün hatası', err.message));
+    res.status(202).json(medula.durum(req.user.sube_id).takip.is);
+  } catch (err) {
+    hata(res, err);
+  }
+};
+router.post('/medula/eksik', arkaPlanda((req) => medula.eksikAl(req.user.sube_id, req.user.id, req.body || {})));
+router.post('/medula/eksik/surdur', arkaPlanda((req) => medula.eksikSurdur(req.user.sube_id)));
+router.post('/medula/eksik/durdur', (req, res) => {
+  medula.eksikDurdur(req.user.sube_id);
+  res.json({ ok: true });
+});
+
+router.get('/medula/rapor', (req, res) => res.set('Cache-Control', 'no-store').json(require('../medulaRapor').baglantiRaporu(req.user.sube_id)));
 
 // Kasadaki satışla birebir eşleşmeyen reçete: satışa bağla ya da onayla yeni satış yaz
 router.post('/medula/karar', (req, res) => {
