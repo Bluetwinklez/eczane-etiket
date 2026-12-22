@@ -21,6 +21,8 @@ function kapat(bayrakla) {
     Promise.all(sunucular.map((sunucu) => new Promise((bitti) => sunucu.close(bitti)))),
     new Promise((bitti) => setTimeout(bitti, 3000).unref()),
   ]).then(async () => {
+    // Açık geçici SQL Server veritabanı kaldırılır; yetişmezse sonraki açılışta kaydından bulunur.
+    await Promise.race([require('./sqlYedekSunucu').hepsiniKapat(), new Promise((bitti) => setTimeout(bitti, 8000).unref())]);
     // Çalışan ağır okuma işçisi kapanmadan WAL sıfırlanamaz (okuma anlık görüntüsü açık kalır).
     await Promise.race([require('./agirIs').kapat(), new Promise((bitti) => setTimeout(bitti, 1000).unref())]);
     let kod = 0;
@@ -83,6 +85,8 @@ function arkaPlanIsleriniBaslat() {
   require('./faturaKlasoru').izlemeyiBaslat();
   require('./faturaEposta').izlemeyiBaslat();
   require('./aylikRapor').zamanlayiciBaslat();
+  // Önceki çalışmadan kalan geçici SQL Server veritabanları (yalnız kayıtlı olanlar) kaldırılır.
+  setTimeout(() => { require('./sqlYedekSunucu').kalanlariSil().catch(() => console.error('Kalan geçici SQL veritabanı kaldırılamadı.')); }, 45 * 1000).unref();
   // Ay sonu alış raporu: eksik ayları kuyruklar, kapanmış ayları değişmez sürüm olarak arşivler (açılıştan 1 dk sonra).
   require('./alisRaporu').kapanisZamanlayicisiBaslat();
   // Fatura bildirimleri: ilk denetim 2 dk sonra, sonra 5 dk'da bir (ana iş parçacığını uzun tutmaz).

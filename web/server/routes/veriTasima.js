@@ -11,6 +11,8 @@ const V = require('../veriTasima');
 const Y = require('../yerelKaynak');
 const yedek = require('../yedek');
 const yedekIsleri = require('../sqlYedekIsleri');
+const sunucuda = require('../sqlYedekSunucu');
+const Z = require('../zipAkis');
 const { arkaYaziciBasladi } = require('../yazmaKilidi');
 
 const router = express.Router();
@@ -27,6 +29,21 @@ function oturumSil(token) {
   const o = oturumlar.get(token);
   oturumlar.delete(token);
   for (const yol of o?.geciciler || []) yedekIsleri.geciciSil(yol);
+  for (const ad of o?.gecici_vtler || []) void sunucuda.kapat(ad);
+}
+// Kimse yeni istek göndermese de geçici dosya ve geçici veritabanı süresi dolunca kaldırılır.
+function oturumuIzle(o) {
+  if (o.izleniyor) return;
+  o.izleniyor = true;
+  const sayac = setInterval(() => {
+    temizle();
+    if (oturumlar.get(o.token) !== o) clearInterval(sayac);
+  }, OMUR / 6);
+  sayac.unref();
+}
+function geciciEkle(o, yol) {
+  (o.geciciler ??= new Set()).add(yol);
+  oturumuIzle(o);
 }
 function temizle() {
   const simdi = Date.now();
@@ -93,7 +110,7 @@ function ozet(t, id, kullaniciId) {
     eslestirme: t.sql_kaynak ? {} : oneriler[tur], oneriler, profil_adi: profil?.ad,
     ...(t.sql_kaynak && {
       nesne_turu: t.nesne_turu, yalniz_onizleme: t.yalniz_onizleme, onizleme_hatasi: t.onizleme_hatasi,
-      sql_giris: t.sql_kaynak.sql_giris, yedek: Boolean(t.sql_kaynak.yedek), oneri_turu: Object.keys(oneriler[tur]).length ? tur : null
+      sql_giris: t.sql_kaynak.sql_giris, yedek: Boolean(t.sql_kaynak.yedek), gecici: Boolean(t.sql_kaynak.gecici), oneri_turu: Object.keys(oneriler[tur]).length ? tur : null
     })
   };
 }
@@ -164,7 +181,7 @@ async function yerelTara(req, res, secim) {
     res.json({
       ...r,
       kaynaklar: r.kaynaklar.map((k) => ({
-        id: k.id, ad: k.ad, tur: k.tur, bicim: k.bicim || null, program: k.program, okunur: k.okunur, neden: k.neden, boyut: k.boyut, degisme: k.degisme, tablo_sayisi: k.tablo_sayisi
+        id: k.id, ad: k.ad, tur: k.tur, bicim: k.bicim || null, program: k.program, okunur: k.okunur, sunucu_ile: Boolean(k.sunucu_ile), neden: k.neden, boyut: k.boyut, degisme: k.degisme, tablo_sayisi: k.tablo_sayisi
       })),
       sebepler: (r.sebepler || []).map(({ bolum, kod, hedef, neden }) => ({ bolum, kod, hedef, neden })),
       sql_ipuclari: (r.sql_ipuclari || []).map(({ sunucu, veritabani, dosya, program }) => ({ sunucu, veritabani, dosya, program }))
@@ -186,14 +203,86 @@ yerel.post('/tara', (req, res) => {
   return yerelTara(req, res, { klasorler: [...new Set(dahil)], haric: new Set(disarida), derinlik });
 });
 
+// ---- Doğrudan okunamayan yedekler (SQL Server ile aç) ve şifreli ZIP'ler ----
+// Okuma sonucu: { tablolar, uyarilar, adaylar: [{ ad, yollar, neden }], sifreliler: [{ ad, yol }], geciciler: [yol] }
+const EN_COK_ADAY = 64;
+const bakMi = (yol) => ['bak', 'sikisik'].includes(yedekIsleri.dosyaKimligi(yol)?.tur);
+async function yedekSonucu(yollar, ad, secenek) {
+  try {
+    const r = await Y.yedekOku(yollar, ad, secenek);
+    const neden = 'Yedekteki bazı tablolar yalnız SQL Server ile okunabiliyor.';
+    return { ...r, adaylar: r.sunucuIle && bakMi(yollar[0]) ? [{ ad, yollar, neden }] : [] };
+  } catch (err) {
+    if (err.sunucuIle && bakMi(yollar[0])) return { tablolar: [], uyarilar: [], adaylar: [{ ad, yollar, neden: err.message }] };
+    return { tablolar: [], uyarilar: [`${ad}: ${okumaHatasiMetni(err)}`], adaylar: [] };
+  }
+}
+async function zipSonucu(yol, ad, sifre, secenek) {
+  const sonuc = { tablolar: [], uyarilar: [], adaylar: [], geciciler: [] };
+  const icler = await Z.icindekileriAc(yol, { sifre, geciciAc: yedekIsleri.geciciAc, geciciSil: yedekIsleri.geciciSil, signal: secenek?.signal });
+  const yedekler = icler.filter((g) => g.yol);
+  sonuc.geciciler = yedekler.map((g) => g.yol);
+  try {
+    for (const g of icler) {
+      if (g.hata) sonuc.uyarilar.push(`${ad} › ${g.ad}: ${g.hata}`);
+      if (!g.veri) continue;
+      const r = dosyadanTablolar(g.veri, `${ad} › ${g.ad}`, 1);
+      sonuc.tablolar.push(...r.tablolar);
+      sonuc.uyarilar.push(...r.uyarilar);
+    }
+    for (const k of Y.yedekleriGrupla(yedekler.map((g) => ({ bicim: 'sqlyedek', ad: g.ad, yol: g.yol })))) {
+      const r = await yedekSonucu(k.yollar, `${ad} › ${k.ad}`, secenek);
+      sonuc.tablolar.push(...r.tablolar);
+      sonuc.uyarilar.push(...r.uyarilar);
+      sonuc.adaylar.push(...r.adaylar);
+      if (!r.tablolar.length && !r.adaylar.length) {
+        for (const y of k.yollar) yedekIsleri.geciciSil(y);
+        sonuc.geciciler = sonuc.geciciler.filter((y) => !k.yollar.includes(y));
+      }
+    }
+    if (secenek?.signal?.aborted) throw new Error('İşlem iptal edildi.');
+    return sonuc;
+  } catch (err) {
+    for (const y of sonuc.geciciler) yedekIsleri.geciciSil(y);
+    throw err;
+  }
+}
+// Sonucu analize ekler ve yanıtın ortak bölümünü verir; false: bellek sınırı aşıldı.
+function sonucuEkle(req, o, r) {
+  const ilk = o.tablolar.length;
+  for (const yol of r.geciciler || []) geciciEkle(o, yol);
+  let kalan = dosyaYeri(o);
+  for (const t of r.tablolar) {
+    if (!t.sql_kaynak && kalan-- <= 0) continue;
+    o.tablolar.push(t);
+  }
+  if (!baytButcesi(o, ilk)) return false;
+  const kaydet = (harita, liste) => liste.slice(0, Math.max(0, EN_COK_ADAY - harita.size)).map((a) => {
+    const id = crypto.randomBytes(8).toString('hex');
+    harita.set(id, a);
+    return { id, ad: a.ad, ...(a.neden && { neden: a.neden, tsql: sunucuda.okunurYedekTsql() }) };
+  });
+  const oneriler = kaydet(o.adaylar ??= new Map(), r.adaylar || []);
+  const sifreliler = kaydet(o.zipler ??= new Map(), r.sifreliler || []);
+  const ozetler = o.tablolar.map((t, i) => ozet(t, i, req.user.id));
+  return {
+    token: o.token, uyarilar: r.uyarilar, tablolar: ozetler.slice(ilk), otomatik: otomatikOner(ozetler),
+    sunucu_onerileri: oneriler, sifreli_zipler: sifreliler
+  };
+}
+// Dosya hâlâ yerinde ve bu yöneticinin seçebileceği yerde mi
+const yolGecerli = (o, yol) => Boolean(o.geciciler?.has(yol) ? fs.existsSync(yol) : Y.desteklenirMi().destek && Y.gezginYolu(yol, undefined, true));
+
 // SQL nesneleri önizleme olarak eklenir, dosyalar mevcut aktarım akışını kullanır.
 async function yerelAnaliz(req, res, kaynaklar, oku) {
   temizle();
   const tablolar = [];
   const uyarilar = [];
+  const ek = { adaylar: [], sifreliler: [], geciciler: [] };
   for (const k of kaynaklar) {
     try {
       const r = await oku(k);
+      for (const alan of Object.keys(ek)) ek[alan].push(...(r[alan] || []));
       for (const t of r.tablolar) {
         t.dosya_adi = k.ad || t.kaynak;
         if (!t.yalniz_onizleme) t.dosya_ozeti = V.tabloOzeti(t);
@@ -205,16 +294,9 @@ async function yerelAnaliz(req, res, kaynaklar, oku) {
     }
   }
   const o = oturumGetir(req, req.body.token) || yeniOturum(req);
-  const ilk = o.tablolar.length;
-  let kalan = dosyaYeri(o);
-  for (const t of tablolar) {
-    if (!t.sql_kaynak && kalan === 0) continue;
-    if (!t.sql_kaynak) kalan--;
-    o.tablolar.push(t);
-  }
-  if (!baytButcesi(o, ilk)) return res.status(413).json({ error: BUTCE_HATASI });
-  const ozetler = o.tablolar.map((t, i) => ozet(t, i, req.user.id));
-  res.json({ token: o.token, uyarilar, tablolar: ozetler.slice(ilk), otomatik: otomatikOner(ozetler) });
+  const yanit = sonucuEkle(req, o, { tablolar, uyarilar, ...ek });
+  if (!yanit) return res.status(413).json({ error: BUTCE_HATASI });
+  res.json(yanit);
 }
 
 // İstemci bağlantıyı keserse işçideki yedek okuması da durur.
@@ -230,11 +312,14 @@ yerel.post('/oku', async (req, res) => {
   if (!kayit || !idler.length || Date.now() - kayit.zaman > OMUR || kayit.veritabani !== veritabaniDosyasi()) {
     return res.status(400).json({ error: 'Önce bilgisayarı tarayın ve kaynak seçin' });
   }
-  const kaynaklar = Y.yedekleriGrupla([...new Set(idler)].map((id) => kayit.kaynaklar.get(id)).filter((k) => k?.okunur));
+  const kaynaklar = Y.yedekleriGrupla([...new Set(idler)].map((id) => kayit.kaynaklar.get(id)).filter((k) => k?.okunur || k?.sunucu_ile));
   const iptal = istekIptali(res);
   try {
     await yerelAnaliz(req, res, kaynaklar, (k) => {
       if ((k.yollar || [k.yol]).some((yol) => yol && !Y.gezginYolu(yol, undefined, true))) return { tablolar: [], uyarilar: [`${k.ad}: dosya bulunamadı veya erişilemiyor.`] };
+      if (k.sunucu_ile || k.bicim === 'sqlyedek') return yedekSonucu(k.yollar || [k.yol], k.ad, iptal);
+      const zip = /\.zip$/i.test(k.ad) && Z.incele(k.yol);
+      if (zip) return zip.sifreli ? { tablolar: [], uyarilar: [], sifreliler: [{ ad: k.ad, yol: k.yol }] } : zipSonucu(k.yol, k.ad, null, iptal);
       return Y.kaynakOku(k, iptal);
     });
   } catch {
@@ -262,8 +347,9 @@ yerel.post('/sql/hazirla', async (req, res) => {
   const t = Number.isInteger(id) && o?.tablolar[id];
   if (!t?.sql_kaynak || t.sql_kaynak.yedek) return res.status(400).json({ error: 'Tablo bulunamadı. Veritabanını yeniden okuyun.' });
   if (!t.yalniz_onizleme) return res.json({ tablo: ozet(t, id, req.user.id) });
-  const { sunucu, sql_giris } = t.sql_kaynak;
-  const ayar = Y.sqlAyarlari({ sunucu, giris: sql_giris ? 'sql' : 'windows', kullanici, sifre });
+  const { sunucu, sql_giris, gecici } = t.sql_kaynak;
+  if (gecici && !sunucuda.acikAyar(gecici)) return res.status(409).json({ error: 'Geçici veritabanı kaldırılmış. Yedeği yeniden SQL Server ile açın.' });
+  const ayar = gecici ? sunucuda.acikAyar(gecici) : Y.sqlAyarlari({ sunucu, giris: sql_giris ? 'sql' : 'windows', kullanici, sifre });
   if (!ayar) return res.status(400).json({ error: 'SQL kullanıcı adını ve şifresini girin.' });
   try {
     const hazir = await Y.sqlTabloHazirla(t, ayar);
@@ -277,6 +363,88 @@ yerel.post('/sql/hazirla', async (req, res) => {
     res.json({ tablo: ozet(hazir, id, req.user.id) });
   } catch {
     res.status(502).json({ error: 'Tablonun satırları okunamadı. Bağlantıyı ve okuma iznini kontrol edin.' });
+  }
+});
+
+// Doğrudan okunamayan yedeği, açık onaydan sonra bu bilgisayardaki SQL Server'da geçici veritabanına açar.
+yerel.post('/sunucuda/ac', async (req, res) => {
+  temizle();
+  const { token, aday, onay, kopyala } = req.body || {};
+  const o = oturumGetir(req, token);
+  const a = o?.adaylar?.get(String(aday || ''));
+  if (!a) return res.status(400).json({ error: 'Yedek bulunamadı. Dosyayı yeniden seçin.' });
+  if (onay !== true) return res.status(400).json({ error: 'Geçici veritabanı oluşturulmasını onaylayın.' });
+  const ayar = Y.sqlAyarlari(req.body);
+  if (!ayar) return res.status(400).json({ error: 'Geçerli bir yerel sunucu adı ve giriş bilgileri girin.' });
+  if (!a.yollar.every((yol) => yolGecerli(o, yol))) return res.status(409).json({ error: 'Yedek dosyası bulunamadı veya erişilemiyor. Dosyayı yeniden seçin.' });
+  const digerleri = [...o.adaylar.values()].flatMap((x) => x.yollar).filter((yol, i, l) => !a.yollar.includes(yol) && l.indexOf(yol) === i && yolGecerli(o, yol));
+  let vt = null;
+  try {
+    vt = await sunucuda.ac(ayar, a.yollar, { kopyala: kopyala === true, digerleri, ...istekIptali(res) });
+    if (res.destroyed || oturumGetir(req, token) !== o) {
+      await sunucuda.kapat(vt.ad);
+      if (!res.destroyed) res.status(409).json({ error: 'Analizin süresi doldu. Yedek dosyasını yeniden seçin.' });
+      return undefined;
+    }
+    (o.gecici_vtler ??= new Set()).add(vt.ad);
+    oturumuIzle(o);
+    const r = await Y.geciciVtOku(ayar, vt);
+    for (const t of r.tablolar) t.dosya_adi = a.ad;
+    const yanit = oturumlar.get(o.token) === o && r.tablolar.length && !res.destroyed ? sonucuEkle(req, o, r) : null;
+    if (!yanit) {
+      o.gecici_vtler.delete(vt.ad);
+      await sunucuda.kapat(vt.ad);
+      if (res.destroyed) return undefined;
+      return yanit === false
+        ? res.status(413).json({ error: BUTCE_HATASI })
+        : res.status(422).json({ error: `Yedek açıldı ama tablolar okunamadı. ${r.uyarilar.join(' ')}`.trim() });
+    }
+    o.adaylar.delete(String(aday));
+    return res.json(yanit);
+  } catch (err) {
+    if (vt) {
+      o.gecici_vtler?.delete(vt.ad);
+      await sunucuda.kapat(vt.ad);
+    }
+    if (res.destroyed) return undefined;
+    if (!(err instanceof sunucuda.AcmaHatasi)) return res.status(500).json({ error: 'Yedek SQL Server ile açılamadı.' });
+    return res.status(422).json({ error: err.message, kod: err.kod });
+  }
+});
+yerel.post('/sunucuda/kapat', async (req, res) => {
+  const o = oturumGetir(req, req.body?.token);
+  const adlar = [...(o?.gecici_vtler || [])];
+  o?.gecici_vtler?.clear();
+  const sonuc = await Promise.all(adlar.map((ad) => sunucuda.kapat(ad)));
+  res.json({ kaldirildi: sonuc.every(Boolean), adlar: adlar.filter((_, i) => !sonuc[i]) });
+});
+
+// Şifreli ZIP: şifre bu istekte bir kez kullanılır, hiçbir yere yazılmaz.
+router.post('/zip/ac', async (req, res) => {
+  temizle();
+  const { token, id, sifre } = req.body || {};
+  const o = oturumGetir(req, token);
+  const a = o?.zipler?.get(String(id || ''));
+  if (!a) return res.status(400).json({ error: 'ZIP dosyası bulunamadı. Dosyayı yeniden seçin.' });
+  if (typeof sifre !== 'string' || !sifre || sifre.length > 256) return res.status(400).json({ error: 'ZIP şifresini yazın.' });
+  if (!yolGecerli(o, a.yol)) return res.status(409).json({ error: 'ZIP dosyası bulunamadı veya erişilemiyor. Dosyayı yeniden seçin.' });
+  try {
+    const r = await zipSonucu(a.yol, a.ad, sifre, istekIptali(res));
+    if (oturumGetir(req, token) !== o) {
+      for (const yol of r.geciciler) yedekIsleri.geciciSil(yol);
+      return res.status(409).json({ error: 'Analizin süresi doldu. Dosyayı yeniden seçin.' });
+    }
+    for (const t of r.tablolar) {
+      t.dosya_adi = a.ad;
+      if (!t.yalniz_onizleme) t.dosya_ozeti = V.tabloOzeti(t);
+    }
+    o.zipler.delete(String(id));
+    if (o.geciciler?.delete(a.yol)) yedekIsleri.geciciSil(a.yol);
+    const yanit = sonucuEkle(req, o, r);
+    return yanit ? res.json(yanit) : res.status(413).json({ error: BUTCE_HATASI });
+  } catch (err) {
+    if (res.destroyed) return undefined;
+    return res.status(422).json({ error: okumaHatasiMetni(err), ...(err.zipKodu && { kod: err.zipKodu }) });
   }
 });
 
@@ -316,16 +484,8 @@ async function yedekAnaliz(req, res, ad, gecici) {
     }
     o = yeniOturum(req);
   }
-  o.geciciler ??= new Set();
-  o.geciciler.add(gecici);
-  // Kimse yeni istek göndermese de geçici dosya süresi dolunca silinir.
-  const sayac = setInterval(() => {
-    temizle();
-    if (oturumlar.get(o.token) !== o) clearInterval(sayac);
-  }, OMUR / 6);
-  sayac.unref();
-  const ilk = o.tablolar.length;
-  let uyarilar = [];
+  geciciEkle(o, gecici);
+  let r = { tablolar: [], uyarilar: [], adaylar: [] };
   let yollar = [gecici];
   const kim = yedekIsleri.dosyaKimligi(gecici);
   if (kim?.tur === 'bak' && kim.parca > 1) {
@@ -334,26 +494,17 @@ async function yedekAnaliz(req, res, ad, gecici) {
     if (p.length < kim.parca) {
       o.parcalar.set(kim.takim, p);
       yollar = null;
-      uyarilar = [`${ad}: ${kim.parca} dosyaya bölünmüş yedeğin ${p.length}. parçası alındı. Kalan ${kim.parca - p.length} parçayı da yükleyin.`];
+      r.uyarilar = [`${ad}: ${kim.parca} dosyaya bölünmüş yedeğin ${p.length}. parçası alındı. Kalan ${kim.parca - p.length} parçayı da yükleyin.`];
     } else {
       o.parcalar.delete(kim.takim);
       yollar = p;
     }
   }
   if (yollar) {
-    let kullanildi = false;
-    try {
-      const r = await Y.yedekOku(yollar, ad, istekIptali(res));
-      uyarilar = r.uyarilar;
-      if (oturumlar.get(o.token) === o) {
-        for (const t of r.tablolar) t.dosya_adi = ad;
-        o.tablolar.push(...r.tablolar);
-        kullanildi = r.tablolar.length > 0;
-      }
-    } catch (err) {
-      uyarilar = [`${ad}: ${okumaHatasiMetni(err)}`];
-    }
-    if (!kullanildi) {
+    r = await yedekSonucu(yollar, ad, istekIptali(res));
+    for (const t of r.tablolar) t.dosya_adi = ad;
+    if (oturumlar.get(o.token) !== o) r = { ...r, tablolar: [], adaylar: [] };
+    if (!r.tablolar.length && !r.adaylar.length) {
       for (const yol of yollar) {
         o.geciciler.delete(yol);
         yedekIsleri.geciciSil(yol);
@@ -361,9 +512,8 @@ async function yedekAnaliz(req, res, ad, gecici) {
     }
   }
   if (res.destroyed) return undefined;
-  if (!baytButcesi(o, ilk)) return res.status(413).json({ error: BUTCE_HATASI });
-  const ozetler = o.tablolar.map((t, i) => ozet(t, i, req.user.id));
-  return res.json({ token: o.token, uyarilar, tablolar: ozetler.slice(ilk), otomatik: otomatikOner(ozetler), onceki_aktarim: null });
+  const yanit = sonucuEkle(req, o, r);
+  return yanit ? res.json({ ...yanit, onceki_aktarim: null }) : res.status(413).json({ error: BUTCE_HATASI });
 }
 const YUKLEME_SINIRI = 150 * 1024 * 1024;
 async function yedekYukle(req, res, next) {
@@ -388,13 +538,40 @@ async function yedekYukle(req, res, next) {
   }
 }
 
+async function zipAnaliz(req, res, o, ad, sifreli) {
+  const gecici = yedekIsleri.geciciAc();
+  geciciEkle(o, gecici);
+  const birak = () => { o.geciciler.delete(gecici); yedekIsleri.geciciSil(gecici); };
+  let r;
+  try {
+    await fs.promises.writeFile(gecici, req.body, { mode: 0o600 });
+    r = sifreli ? { tablolar: [], uyarilar: [], sifreliler: [{ ad, yol: gecici }] } : await zipSonucu(gecici, ad, null, istekIptali(res));
+  } catch (err) {
+    birak();
+    if (res.destroyed) return undefined;
+    if (err.code) return res.status(500).json({ error: 'Dosya alınamadı. Diskte boş yer olduğunu kontrol edip yeniden deneyin.' });
+    r = { tablolar: [], uyarilar: [`${ad}: ${okumaHatasiMetni(err)}`] };
+  }
+  if (!sifreli) birak();
+  for (const t of r.tablolar) {
+    t.dosya_adi = ad;
+    if (!t.yalniz_onizleme) t.dosya_ozeti = V.tabloOzeti(t);
+  }
+  if (res.destroyed || oturumlar.get(o.token) !== o) {
+    for (const yol of r.geciciler || []) yedekIsleri.geciciSil(yol);
+    return res.destroyed ? undefined : res.status(409).json({ error: 'Analizin süresi doldu. Dosyayı yeniden seçin.' });
+  }
+  const yanit = sonucuEkle(req, o, r);
+  return yanit ? res.json({ ...yanit, onceki_aktarim: null }) : res.status(413).json({ error: BUTCE_HATASI });
+}
+
 // Aktarim sonrasi katalog duzenleme (TITCK ile tamamlama, ad temizligi)
 router.post('/duzenle', (req, res) => res.json(V.katalogDuzenle()));
 
 router.get('/alanlar', (req, res) => res.json({ alanlar: Object.fromEntries(Object.entries(V.ALANLAR).map(([k, v]) => [k, Object.keys(v)])), turler: V.TUR_ADLARI }));
 
 // Dosya yukle (ham govde, ?ad=dosya.xlsx&token=...): ayni token'a birden fazla dosya eklenebilir
-router.post('/analiz', yedekYukle, express.raw({ type: () => true, limit: '150mb' }), (req, res) => {
+router.post('/analiz', yedekYukle, express.raw({ type: () => true, limit: '150mb' }), async (req, res) => {
   temizle();
   if (!Buffer.isBuffer(req.body) || !req.body.length) return res.status(400).json({ error: 'Dosya gönderilmedi' });
   const ad = String(req.query.ad || 'dosya').slice(0, 200);
@@ -414,6 +591,9 @@ router.post('/analiz', yedekYukle, express.raw({ type: () => true, limit: '150mb
     if (oturumlar.size > 50) return res.status(503).json({ error: 'Sunucu meşgul; biraz sonra deneyin' });
     o = yeniOturum(req);
   }
+  // Şifreli ya da içinde SQL Server yedeği olan ZIP diske alınır ve oradan açılır.
+  const zip = /\.(xlsx|xlsm)$/i.test(ad) ? null : Z.incele(req.body);
+  if (zip) return zipAnaliz(req, res, o, ad, zip.sifreli);
   const { tablolar, uyarilar } = dosyadanTablolar(req.body, ad);
   const dosyaOzeti = crypto.createHash('sha256').update(req.body).digest('hex');
   for (const t of tablolar) {

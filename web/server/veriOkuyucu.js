@@ -451,12 +451,12 @@ function sqlOku(metin) {
 }
 
 const DESTEKLENMEYEN = {
-  bak: 'SQL Server yedeği (.bak) ZIP içinden ya da bu yoldan okunamaz; dosyayı ZIP\'ten çıkarıp doğrudan seçin.',
+  bak: 'SQL Server yedeği (.bak) iç içe ZIP\'ten ya da bu yoldan okunamaz; dosyayı içteki ZIP\'ten çıkarıp seçin.',
   mdb: 'Access veritabanı (.mdb/.accdb) doğrudan okunamaz.',
   accdb: 'Access veritabanı (.mdb/.accdb) doğrudan okunamaz.',
   fdb: 'Firebird veritabanı (.fdb/.gdb) doğrudan okunamaz.',
   gdb: 'Firebird veritabanı (.fdb/.gdb) doğrudan okunamaz.',
-  mdf: 'SQL Server veri dosyası (.mdf) ZIP içinden ya da bu yoldan okunamaz; dosyayı ZIP\'ten çıkarıp doğrudan seçin.',
+  mdf: 'SQL Server veri dosyası (.mdf) iç içe ZIP\'ten ya da bu yoldan okunamaz; dosyayı içteki ZIP\'ten çıkarıp seçin.',
   rar: 'RAR arşivi açılamaz; dosyaları ZIP olarak sıkıştırın ya da ayrı ayrı yükleyin.',
   '7z': '7z arşivi açılamaz; dosyaları ZIP olarak sıkıştırın ya da ayrı ayrı yükleyin.'
 };

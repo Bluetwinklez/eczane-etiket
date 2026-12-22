@@ -10,6 +10,8 @@ const EN_COK_BLOK = 200000;
 
 // Kodsuz düz Error: veriOkuyucu.okumaHatasiMetni bu metni kullanıcıya olduğu gibi gösterir.
 const hata = (metin) => new Error(metin);
+// Doğrudan okunamayan ama bir SQL Server'ın açabileceği yedek: ekranda "SQL Server ile aç" önerilir.
+const sunucuHatasi = (metin) => Object.assign(new Error(metin), { sunucuIle: true });
 const TAM_YEDEK = 'Eski programdan ya da SQL Server Management Studio\'dan yeni bir TAM yedek (sıkıştırma ve şifreleme kapalı) alıp onu seçin.';
 const YARIM = 'Yedek dosyası yarım ya da bozuk. Dosyayı kaynağından yeniden kopyalayın; olmazsa yeni bir tam yedek alın.';
 
@@ -43,6 +45,30 @@ class Dosya {
   kapat() {
     if (this.fd !== null) fs.closeSync(this.fd);
     this.fd = null;
+  }
+}
+
+// Blok kaynağı: { boy, degisme, oku(konum, boy, hedef?), kapat() }. Bu dosyanın geri kalanı ve okuyucu yalnız
+// bu arayüzü kullanır. Sıkıştırılmış yedek için, kabı çözüp aynı arayüzü (açılmış akış üzerinde rastgele
+// erişim) veren bir işlev KAP_ACICILAR'a imzasıyla eklenir: (dosya) => blok kaynağı.
+//
+// MSSQLBAK kabı hakkında bilinenler: dosya "TAPE" yerine 8 baytlık "MSSQLBAK" imzasıyla başlar; hem
+// WITH COMPRESSION hem WITH ENCRYPTION bu imzayı kullanır, ikisi yalnız imzadan ayrılamaz.
+// Bilinmeyenler (gerçek örnekle doğrulanmadan yazılmadı): başlık alanlarının yerleri, blok başlığı ve
+// boyları, blok başına sıkıştırma yöntemi (sürüme göre değişebilir), sağlama alanları ve açılmış
+// akışın olağan MTF düzeninde olup olmadığı. Şifreli yedek sertifika olmadan hiçbir yolla açılamaz.
+const KAP_ACICILAR = new Map();
+function blokKaynagiAc(yol) {
+  const d = new Dosya(yol);
+  try {
+    if (d.boy < 512) return d;
+    const imza = d.oku(0, 8).toString('latin1');
+    if (KAP_ACICILAR.has(imza)) return KAP_ACICILAR.get(imza)(d);
+    if (imza === 'MSSQLBAK') throw sunucuHatasi(`Bu SQL Server yedeği sıkıştırılmış ya da şifrelenmiş; doğrudan okunamaz. ${TAM_YEDEK}`);
+    return d;
+  } catch (err) {
+    d.kapat();
+    throw err;
   }
 }
 
@@ -80,7 +106,6 @@ const hizala = (n, k) => Math.ceil(n / k) * k;
 // Tek dosyadaki yedek kümeleri: [{ yapi, veri: [[konum, boy]], gunluk }]
 function kumeleriOku(d) {
   const ilk = d.oku(0, Math.min(d.boy, 512));
-  if (ilk.toString('latin1', 0, 8) === 'MSSQLBAK') throw hata(`Bu SQL Server yedeği sıkıştırılmış ya da şifrelenmiş; doğrudan okunamaz. ${TAM_YEDEK}`);
   if (ilk.length < 160 || ilk.toString('latin1', 0, 4) !== 'TAPE') throw hata('Bu dosya bir SQL Server yedeği değil. Eski programın kendi yedeği olabilir; SQL Server\'dan alınmış .bak dosyasını seçin ya da listeleri Excel\'e aktarın.');
   const mantiksal = [512, 1024, 2048, 4096, 8192, 16384, 32768, 65536].includes(ilk.readUInt16LE(84)) ? ilk.readUInt16LE(84) : 512;
   const sonuc = { kumeler: [], aile: ilk.readUInt32LE(52), takim: null, parca: 1, kesik: false };
@@ -108,7 +133,7 @@ function kumeleriOku(d) {
       const boy = Number(h.readBigUInt64LE(8));
       const veri = s + 22;
       if (!Number.isSafeInteger(boy) || veri + boy > d.boy) { sonuc.kesik = true; break; }
-      if (h.readUInt16LE(16) || h.readUInt16LE(18)) throw hata(`Bu yedek sıkıştırılmış ya da şifrelenmiş; doğrudan okunamaz. ${TAM_YEDEK}`);
+      if (h.readUInt16LE(16) || h.readUInt16LE(18)) throw sunucuHatasi(`Bu yedek sıkıştırılmış ya da şifrelenmiş; doğrudan okunamaz. ${TAM_YEDEK}`);
       if (id === 'RAID' && boy >= 28) {
         const r = d.oku(veri, 28);
         sonuc.takim = r.toString('hex', 0, 16);
@@ -116,7 +141,7 @@ function kumeleriOku(d) {
       } else if (id === 'MQCI' && kume && !kume.yapi && boy < 1 << 20) kume.yapi = yapilandirmaOku(d.oku(veri, boy));
       else if (id === 'MQDA' && kume && boy > 2) {
         // Akış 2 baytlık önekle başlar, sonrası ham sayfalardır.
-        if ((boy - 2) % SAYFA) throw hata(`Yedeğin veri bölümü beklenen biçimde değil. ${TAM_YEDEK}`);
+        if ((boy - 2) % SAYFA) throw sunucuHatasi(`Yedeğin veri bölümü beklenen biçimde değil. ${TAM_YEDEK}`);
         kume.veri.push([veri + 2, boy - 2]);
       } else if (id === 'MQTL' && kume) kume.gunluk += boy;
       s = hizala(veri + boy, 4);
@@ -256,7 +281,7 @@ function yedekAc(dosyalar) {
       celiski += r.celiski;
     }
   });
-  if (!taninan || celiski > taninan) throw hata(`Yedeğin içindeki sayfalar tanınamadı; yedek sıkıştırılmış, şifrelenmiş ya da bozuk olabilir. ${TAM_YEDEK}`);
+  if (!taninan || celiski > taninan) throw sunucuHatasi(`Yedeğin içindeki sayfalar tanınamadı; yedek sıkıştırılmış, şifrelenmiş ya da bozuk olabilir. ${TAM_YEDEK}`);
   return { tur: 'bak', dizin: dizin.sirala(), yapi, uyarilar };
 }
 
@@ -290,7 +315,7 @@ class SayfaKaynagi {
     this.onbellek = new Map();
     this.okunan = 0;
     try {
-      for (const y of yollar) this.dosyalar.push(new Dosya(y));
+      for (const y of yollar) this.dosyalar.push(blokKaynagiAc(y));
       const damga = this.dosyalar.map((d) => `${d.boy}:${d.degisme}`).join('|');
       if (kayitli) {
         if (kayitli.damga !== damga) throw hata('Yedek dosyası okunduktan sonra değişmiş. Dosyayı yeniden seçin.');
@@ -334,4 +359,4 @@ class SayfaKaynagi {
   }
 }
 
-module.exports = { SayfaKaynagi, SAYFA, UZAM, hata, lsnOku, lsnFark, TAM_YEDEK };
+module.exports = { SayfaKaynagi, SAYFA, UZAM, KAP_ACICILAR, hata, sunucuHatasi, lsnOku, lsnFark, TAM_YEDEK };

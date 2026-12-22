@@ -9,7 +9,7 @@
     bakiye: 'Bakiye (devir)', alacak: 'Alacak / ödenen (bakiyeden düşülür)', firma_adi: 'Firma adı', vergi_no: 'Vergi no', yetkili: 'Yetkili', vade_gun: 'Vade (gün)'
   };
   const TUR = { urun: '💊 Ürün / stok', musteri: '👤 Müşteri / hasta', tedarikci: '🏭 Tedarikçi / depo', atla: '— Aktarma —' };
-  let durum = { token: null, tablolar: [], alanlar: null, uyarilar: [], firebirdDosyalari: [], aktifKaynakProfili: null };
+  let durum = { token: null, tablolar: [], alanlar: null, uyarilar: [], firebirdDosyalari: [], oneriler: [], zipler: [], sunucular: null, aktifKaynakProfili: null };
   const AKTARIM_ANAHTARI = 'eczam:veri-tasima:son-aktarim';
   let bekleyenAktarim = null;
   const bekleyenGeriAlmalar = new Set();
@@ -384,12 +384,185 @@
     </div>`;
   }
 
-  async function yerelAnaliz(container, yol, veri, guncel = () => true) {
-    const v = await Api.post(`${YEREL_API}${yol}`, { ...veri, token: durum.token });
-    if (!guncel()) return;
+  function yanitiEkle(v) {
+    if (durum.token !== v.token) Object.assign(durum, { oneriler: [], zipler: [] });
     durum.token = v.token;
     durum.tablolar.push(...v.tablolar);
     durum.uyarilar.push(...v.uyarilar);
+    durum.oneriler.push(...(v.sunucu_onerileri || []));
+    durum.zipler.push(...(v.sifreli_zipler || []));
+  }
+
+  // ---- Şifreli ZIP ve doğrudan okunamayan SQL Server yedeği ----
+  function ozelKaynaklarHtml() {
+    const kart = 'class="card" style="margin-bottom:12px;overflow-wrap:anywhere"';
+    const zipler = durum.zipler.map((z) => `<form ${kart} data-zip="${UI.esc(z.id)}" autocomplete="off">
+      <h3 style="margin-top:0">🔒 ${UI.esc(z.ad)}: şifreli ZIP</h3>
+      <label>ZIP şifresi <input data-zip-sifre type="password" maxlength="256" autocomplete="new-password" required /></label>
+      <p class="form-ipucu">Şifre yalnız bu dosyayı açmak için bir kez kullanılır, kaydedilmez.</p>
+      <button type="submit">ZIP'i aç</button>
+      <p role="status" data-durum></p>
+    </form>`);
+    const oneriler = durum.oneriler.map((a) => `<section ${kart} data-sunucuda="${UI.esc(a.id)}" aria-label="${UI.esc(a.ad)}">
+      <h3 style="margin-top:0">🗄️ ${UI.esc(a.ad)}</h3>
+      <p>${UI.esc(a.neden)}</p>
+      ${durum.sunucular === null ? '<p role="status">Bu bilgisayardaki SQL Server aranıyor…</p>' : durum.sunucular.length ? `<form autocomplete="off" style="display:grid;gap:8px;grid-template-columns:minmax(0,1fr);max-width:420px">
+        <p style="margin:0">Yedek, bu bilgisayardaki SQL Server ile açılabilir. Bunun için geçici bir veritabanı oluşturulur ve sonra kaldırılır.</p>
+        <label>SQL Server <select data-sunucu>${durum.sunucular.map((s) => `<option>${UI.esc(s)}</option>`).join('')}</select></label>
+        <label>Giriş türü <select data-giris><option value="windows">Windows kullanıcısı</option><option value="sql">SQL kullanıcı adı ve şifre</option></select></label>
+        <div data-kimlik hidden>
+          <label>SQL kullanıcı adı <input data-kullanici maxlength="128" /></label>
+          <label>Şifre <input data-sifre type="password" maxlength="128" autocomplete="new-password" /></label>
+          <p class="form-ipucu">Şifre kaydedilmez; geçici veritabanı kaldırılana kadar yalnız bellekte tutulur.</p>
+        </div>
+        <div><button type="submit">SQL Server ile aç</button></div>
+      </form>` : '<p>Bu bilgisayarda SQL Server bulunamadı. Yedeği eski programın SQL Server\'ının çalıştığı bilgisayarda Eczam ile açın ya da orada aşağıdaki komutla okunabilir yedek alın.</p>'}
+      <p role="status" data-durum></p>
+      <details><summary>Okunabilir yedek nasıl alınır?</summary>
+        <p class="form-ipucu">Eski programın bilgisayarında SQL Server Management Studio'da yeni sorgu açın, VERITABANI_ADI yerine veritabanının adını yazıp çalıştırın. Oluşan <b>eczam-okunur.bak</b> dosyasını burada seçin.</p>
+        <textarea data-tsql readonly rows="4" aria-label="Okunabilir yedek komutu" style="width:100%;font-family:monospace">${UI.esc(a.tsql)}</textarea>
+        <button type="button" class="secondary" data-tsql-kopyala>Komutu kopyala</button>
+      </details>
+    </section>`);
+    const gecici = durum.tablolar.some((t) => t.gecici) ? `<div ${kart} id="vt-gecici-vt">
+      <p style="margin-top:0">Yedek, SQL Server'da geçici bir veritabanında açık. İşiniz bitince kaldırın; kaldırmazsanız aktarım bitince ya da bir saat kullanılmayınca kendiliğinden kaldırılır.</p>
+      <button type="button" class="secondary">Geçici veritabanını kaldır</button> <span role="status" data-durum></span>
+    </div>` : '';
+    return zipler.join('') + oneriler.join('') + gecici;
+  }
+
+  async function sunuculariBul(container) {
+    if (durum.sunucular || !durum.oneriler.length || durum.sunucuAraniyor) return;
+    durum.sunucuAraniyor = true;
+    let liste = [];
+    try {
+      liste = (await SayfaIsleri.istek(container, () => Api.get(`${YEREL_API}/sql/sunucular`))).sunucular;
+    } catch { /* bulutta ya da keşif başarısızken yalnız yedek alma yönergesi gösterilir */ }
+    durum.sunucular = liste;
+    durum.sunucuAraniyor = false;
+    ciz(container);
+  }
+
+  function ozelKaynaklariBagla(govde, container) {
+    // İş sürerken gelen sonuç başka analize aitse eklenmez.
+    const ekle = (v, token) => {
+      if (durum.token !== token) return false;
+      yanitiEkle(v);
+      otomatikUygula(v.otomatik);
+      kaynakProfilTabloTurleriniUygula(durum.tablolar, durum.aktifKaynakProfili);
+      return true;
+    };
+    govde.querySelectorAll('[data-zip]').forEach((form) => form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const dugme = form.querySelector('button');
+      if (dugme.disabled) return;
+      const girdi = form.querySelector('[data-zip-sifre]');
+      const { token } = durum;
+      const veri = { token, id: form.dataset.zip, sifre: girdi.value };
+      girdi.value = '';
+      dugme.disabled = true;
+      form.querySelector('[data-durum]').textContent = 'ZIP açılıyor…';
+      try {
+        const v = await SayfaIsleri.izle(container, () => Api.post('/api/veri-tasima/zip/ac', veri));
+        if (!ekle(v, token)) return;
+        durum.zipler = durum.zipler.filter((z) => z.id !== veri.id);
+        ciz(container);
+      } catch (err) {
+        form.querySelector('[data-durum]').textContent = err.message;
+        girdi.focus();
+      } finally {
+        dugme.disabled = false;
+      }
+    }));
+    govde.querySelectorAll('[data-sunucuda]').forEach((kart) => {
+      const alan = kart.querySelector('[data-tsql]');
+      kart.querySelector('[data-tsql-kopyala]').addEventListener('click', async () => {
+        try {
+          if (navigator.clipboard && window.isSecureContext) await navigator.clipboard.writeText(alan.value);
+          else {
+            alan.focus();
+            alan.select();
+            if (!document.execCommand('copy')) throw new Error();
+          }
+          UI.toast('Komut kopyalandı', 'success');
+        } catch {
+          alan.focus();
+          alan.select();
+          UI.toast('Kopyalanamadı; seçili metni Ctrl+C ile kopyalayın.', 'error');
+        }
+      });
+      const form = kart.querySelector('form');
+      if (!form) return;
+      const giris = form.querySelector('[data-giris]');
+      const kimlik = form.querySelector('[data-kimlik]');
+      const kullanici = form.querySelector('[data-kullanici]');
+      const sifre = form.querySelector('[data-sifre]');
+      giris.addEventListener('change', () => {
+        kimlik.hidden = giris.value !== 'sql';
+        kullanici.required = sifre.required = !kimlik.hidden;
+        sifre.value = '';
+      });
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const dugme = form.querySelector('button');
+        if (dugme.disabled) return;
+        const kutu = kart.querySelector('[data-durum]');
+        const { token } = durum;
+        const veri = { token, aday: kart.dataset.sunucuda, sunucu: form.querySelector('[data-sunucu]').value, giris: giris.value, onay: true };
+        if (giris.value === 'sql') Object.assign(veri, { kullanici: kullanici.value, sifre: sifre.value });
+        dugme.disabled = true;
+        kutu.textContent = '';
+        try {
+          if (!(await onayPenceresi(container, 'Yedek SQL Server ile açılsın mı?', `${veri.sunucu} sunucusunda adı EczamGecici_ ile başlayan geçici bir veritabanı oluşturulacak, tablolar okunacak ve sonra kaldırılacak. Var olan veritabanlarına dokunulmaz.`, 'Oluştur ve aç'))) return;
+          const gonder = () => {
+            kutu.textContent = 'Yedek SQL Server ile açılıyor… Büyük yedeklerde birkaç dakika sürebilir; sayfayı kapatmayın.';
+            return SayfaIsleri.izle(container, () => Api.post(`${YEREL_API}/sunucuda/ac`, veri));
+          };
+          let v;
+          try {
+            v = await gonder();
+          } catch (err) {
+            if (err.data?.kod !== 'klasor' || !(await onayPenceresi(container, 'Yedek kopyalansın mı?', err.message, 'Kopyala ve aç'))) throw err;
+            veri.kopyala = true;
+            v = await gonder();
+          }
+          if (!ekle(v, token)) return;
+          durum.oneriler = durum.oneriler.filter((a) => a.id !== veri.aday);
+          ciz(container);
+        } catch (err) {
+          kutu.textContent = err.message;
+        } finally {
+          delete veri.sifre;
+          sifre.value = '';
+          dugme.disabled = false;
+        }
+      });
+    });
+    govde.querySelector('#vt-gecici-vt button')?.addEventListener('click', async (e) => {
+      const dugme = e.currentTarget;
+      const { token } = durum;
+      dugme.disabled = true;
+      dugme.parentNode.querySelector('[data-durum]').textContent = 'Kaldırılıyor…';
+      try {
+        const r = await SayfaIsleri.izle(container, () => Api.post(`${YEREL_API}/sunucuda/kapat`, { token }));
+        if (durum.token !== token) return;
+        // Satırları okunmuş tablolar aktarılabilir; okunmamış olanların kaynağı kalmadı.
+        durum.tablolar = durum.tablolar.filter((t) => !t.gecici || !t.yalniz_onizleme);
+        for (const t of durum.tablolar) t.gecici = false;
+        if (!r.kaldirildi) durum.uyarilar.push(`Geçici veritabanı şu anda kaldırılamadı (${r.adlar.join(', ')}). Eczam bir sonraki açılışta yeniden dener.`);
+        ciz(container);
+      } catch (err) {
+        dugme.disabled = false;
+        dugme.parentNode.querySelector('[data-durum]').textContent = err.message;
+      }
+    });
+    sunuculariBul(container);
+  }
+
+  async function yerelAnaliz(container, yol, veri, guncel = () => true) {
+    const v = await Api.post(`${YEREL_API}${yol}`, { ...veri, token: durum.token });
+    if (!guncel()) return;
+    yanitiEkle(v);
     otomatikUygula(v.otomatik);
     kaynakProfilTabloTurleriniUygula(durum.tablolar, durum.aktifKaynakProfili);
     ciz(container);
@@ -411,7 +584,7 @@
       return;
     }
     const TUR_AD = { sqlserver: '🗄️ SQL Server veritabanı', access: '🗃️ Access veritabanı', dosya: '📄 Veri dosyası' };
-    const turAdi = (k) => (k.bicim === 'sqlyedek' ? '🗄️ SQL Server yedeği' : TUR_AD[k.tur]);
+    const turAdi = (k) => (k.bicim === 'sqlyedek' || k.sunucu_ile ? '🗄️ SQL Server yedeği' : TUR_AD[k.tur]);
     const boyut = (b) => (b > 1048576 ? `${(b / 1048576).toLocaleString('tr-TR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} MB` : `${Math.ceil(b / 1024).toLocaleString('tr-TR')} KB`);
     // Varsayilan secim: veritabanlari + okunabilir veri dosyalarinin ilk 10'u
     // SQL Server yedekleri büyük olabilir: canlı veritabanı yoksa yalnızca en yeni olan seçilir
@@ -435,7 +608,7 @@
           ? `<div class="tablo-kaydir" style="margin-top:8px;max-height:320px;overflow:auto"><table><thead><tr><th></th><th>Kaynak</th><th>Tür</th><th>Ayrıntı</th></tr></thead><tbody>
             ${r.kaynaklar
               .map(
-                (k) => `<tr style="${k.okunur ? '' : 'opacity:.55'}"><td><input type="checkbox" class="vt-kaynak" value="${k.id}" ${k.okunur ? '' : 'disabled'} ${onSecili(k) ? 'checked' : ''} style="width:auto" /></td>
+                (k) => `<tr style="${k.okunur || k.sunucu_ile ? '' : 'opacity:.55'}"><td><input type="checkbox" class="vt-kaynak" value="${k.id}" aria-label="${UI.esc(k.ad)}" ${k.okunur || k.sunucu_ile ? '' : 'disabled'} ${onSecili(k) ? 'checked' : ''} style="width:auto" /></td>
                   <td><b>${UI.esc(k.ad)}</b>${k.program ? `<br><small class="form-ipucu">${UI.esc(k.program)}</small>` : ''}</td><td>${turAdi(k)}</td>
                   <td><small class="form-ipucu">${
                     k.tur === 'sqlserver'
@@ -944,9 +1117,7 @@
         }));
         const v = await res.json();
         if (!res.ok) throw new Error(v.error || 'Dosya okunamadı');
-        durum.token = v.token;
-        durum.tablolar.push(...v.tablolar);
-        durum.uyarilar.push(...v.uyarilar);
+        yanitiEkle(v);
         durum.otomatik = v.otomatik || [];
       } catch (err) {
         durum.uyarilar.push(`${d.name}: ${err.message}`);
@@ -1018,8 +1189,9 @@
           bekleyenAktarim = null;
           sessionStorage.removeItem(AKTARIM_ANAHTARI);
           dosya.disabled = false;
+          if (durum.tablolar.some((t) => t.gecici)) Api.post(`${YEREL_API}/sunucuda/kapat`, { token: durum.token }).catch(() => {});
           sonucGoster(container, r.sonuclar, r.durum, r.duzenleme, is.id, r.karsilastirma, r.yedek_dosyasi);
-          durum = { ...durum, tablolar: [], uyarilar: [], firebirdDosyalari: [], token: null };
+          durum = { ...durum, tablolar: [], uyarilar: [], firebirdDosyalari: [], oneriler: [], zipler: [], token: null };
           ciz(container);
           await gecmisiYukle(container);
           return r.durum === 'tamamlandi' && !r.sonuclar.some((s) => s.hata);
@@ -1095,6 +1267,7 @@
     govde.innerHTML = `
       ${firebirdYonergesiHtml(durum.firebirdDosyalari)}
       ${durum.uyarilar.length ? `<div class="card" style="border-left:4px solid var(--warning);margin-bottom:12px">${durum.uyarilar.map((u) => `<div>• ${UI.esc(u)}</div>`).join('')}</div>` : ''}
+      ${ozelKaynaklarHtml()}
       ${
         durum.tablolar.length
           ? `<div class="card" style="margin-bottom:12px;display:flex;gap:14px;flex-wrap:wrap;align-items:center">
@@ -1122,6 +1295,7 @@
           : ''
       }`;
     firebirdYukleBagla(govde, container);
+    ozelKaynaklariBagla(govde, container);
     for (const t of durum.tablolar) onizle(container, t);
     govde.querySelectorAll('[data-tablo]').forEach((kart) => {
       const t = durum.tablolar.find((x) => x.id === Number(kart.dataset.tablo));
@@ -1405,7 +1579,7 @@
               <li>Eski programda <b>stok / ilaç listesi</b>, <b>hasta / müşteri (cari) listesi</b> ve <b>depo / firma listesi</b> ekranlarını açın.</li>
               <li>Listeyi tümüyle gösterip <b>Excel'e aktar</b> (ya da Yazdır → Excel / Dosyaya kaydet) ile kaydedin. Hangi sütunların geldiği önemli değil; burada eşleştirilir.</li>
               <li>Programın klasöründeki <b>.dbf</b> dosyaları ya da yedek klasöründeki <b>.db / .sql / .zip</b> yedekleri de doğrudan yüklenebilir.</li>
-              <li><b>SQL Server yedeği (.bak)</b> ve veri dosyası (.mdf) doğrudan okunur; SQL Server kurmanız gerekmez. <b>Tam yedek</b> seçin; sıkıştırılmış ya da şifreli yedek okunamaz. 150 MB'tan büyük yedeği yukarıdaki <b>Klasör seç</b> ile bulun.</li>
+              <li><b>SQL Server yedeği (.bak)</b> ve veri dosyası (.mdf) doğrudan okunur; SQL Server kurmanız gerekmez. <b>Tam yedek</b> seçin; ZIP içindeki (şifreli ZIP dahil) yedek de açılır. Sıkıştırılmış yedek, bu bilgisayarda SQL Server varsa onunla açılır; şifreli yedek için sertifikası da gerekir. 150 MB'tan büyük yedeği yukarıdaki <b>Klasör seç</b> ile bulun.</li>
               <li>Access (.mdb) dosyası bu alandan yüklenemez, yukarıdaki tarama ile okunur. Firebird (.fdb) yedeği doğrudan okunamaz; bu durumda listeleri Excel'e aktarın ya da programın destek hattından "Excel/CSV dışa aktarım" isteyin.</li>
             </ol></details>
         </div>
