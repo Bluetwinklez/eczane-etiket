@@ -494,7 +494,9 @@ const HAFIF_ISLER = new Map([
   ['depoKarsilastirma', (baglanti, { subeId, query }) => depoKarsilastirmaHesapla(baglanti, subeId, query)],
   ['depoKarsilastirmaExcel', depoKarsilastirmaExcelUret],
   ['musteriCsv', (baglanti) => musteriCsvUret(baglanti)],
-  ['utsCsv', utsCsvUret]
+  ['utsCsv', utsCsvUret],
+  ['sqlYedekListe', (_baglanti, veri) => require('./sqlYedekIsleri').listele(veri)],
+  ['sqlYedekTablo', (_baglanti, veri) => require('./sqlYedekIsleri').tabloOku(veri)]
 ]);
 
 // İşçi sonucu ana iş parçacığına gönderir. Tampon kopyalanmadan aktarılır; bayt sınırını aşan sonuç gönderilmez.
@@ -572,6 +574,8 @@ if (!isMainThread && workerData?.hafif) {
     ['depoKarsilastirmaExcel', () => HAFIF_ISLER.get('depoKarsilastirmaExcel')],
     ['musteriCsv', () => HAFIF_ISLER.get('musteriCsv')],
     ['utsCsv', () => HAFIF_ISLER.get('utsCsv')],
+    ['sqlYedekListe', () => HAFIF_ISLER.get('sqlYedekListe')],
+    ['sqlYedekTablo', () => HAFIF_ISLER.get('sqlYedekTablo')],
     ['ilacCsv', () => require('./routes/ilaclar').agirIsler.csv],
     ['ilacTamListe', () => require('./routes/ilaclar').agirIsler.tamListe],
     ['yedekExport', () => require('./yedek').yedekDisaAktar],

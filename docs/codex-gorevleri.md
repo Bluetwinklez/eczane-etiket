@@ -268,7 +268,7 @@ Bu rapor, projenin mevcut durumunu inceleyip (web paneli, iOS uygulaması, sunuc
 
 ## 3. Bilinen sınırlar / doğrulanmamış noktalar (geliştirirken dikkat)
 
-- **Veri taşıma** başka bir eczane programının gerçek dışa aktarma dosyasıyla denenmedi; yalnızca LibreOffice ile üretilmiş `.xls`, DOS-857 `.dbf`, Windows-1254 `.csv` ve SQL dökümüyle test edildi. SQL Server `.bak`, Access `.mdb`, Firebird `.fdb` doğrudan okunamaz.
+- **Veri taşıma** başka bir eczane programının gerçek dışa aktarma dosyasıyla denenmedi; yalnızca LibreOffice ile üretilmiş `.xls`, DOS-857 `.dbf`, Windows-1254 `.csv` ve SQL dökümüyle test edildi. SQL Server `.bak`/`.mdf` doğrudan okunur (`server/sqlYedek*.js`) ama yalnız SQL Server 2025 örnekleriyle doğrulandı (`tool/bak-ornek`); sıkıştırılmış/şifreli yedek ve 2008 öncesi okunamaz. Access `.mdb` yalnız Windows sürücüsüyle, Firebird `.fdb` hiç doğrudan okunamaz.
 - **Sesli asistan**: iOS uygulama içi tarayıcıda (WKWebView) konuşma tanıma API'si büyük olasılıkla yok; şu an klavye dikte tuşuna yönlendiriyor. Gerçek çözüm için Capacitor konuşma tanıma eklentisi (Capacitor 9 uyumluluğu kontrol edilmeli) — Görev 5/6 ile birlikte ele alınabilir.
 - **Ürün bilgileri (kullanım rehberi)**: Parol, Voltaren Emulgel, Talcid için örnek içerik elle yazıldı; yapay zekayla üretilenler dahil hepsi eczacı onayından geçmeli. "Eczacı onayladı" bayrağı ve onaysızları listeleyen ekran eklenebilir (küçük iş).
 - **Fatura okuma** gerçek yapay zeka anahtarıyla uçtan uca denenmedi (testler sahte okuyucu ile).
