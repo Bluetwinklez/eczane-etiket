@@ -571,9 +571,9 @@ function alanIlkDegeri(alan) {
   return alan.defaultValue;
 }
 
-function sayfaPenceresiAc(sayfa, html) {
+function sayfaPenceresiAc(sayfa, html, secenek) {
   const odak = document.activeElement;
-  const modal = kabukPencereAc(html);
+  const modal = kabukPencereAc(html, secenek);
   if (sayfa) sayfaPenceresiniBagla(sayfa, modal, modal.firstElementChild);
   if (sayfa && sayfa !== aktifSayfa && odak?.isConnected) odak.focus();
   return modal;
@@ -642,8 +642,8 @@ const SayfaIsleri = {
     const sayfa = SAYFA_KAYITLARI.get(content);
     if (sayfa) sayfa.taslak = denetle;
   },
-  pencereAc(content, html) {
-    return sayfaPenceresiAc(SAYFA_KAYITLARI.get(content), html);
+  pencereAc(content, html, secenek) {
+    return sayfaPenceresiAc(SAYFA_KAYITLARI.get(content), html, secenek);
   },
   // Belgeye sayfa omru boyunca dinleyici baglar; donen islev dinleyiciyi erkenden kaldirir.
   belgeDinleyicisi(content, tur, dinleyici) {
@@ -712,16 +712,17 @@ const SayfaIsleri = {
 };
 
 function sayfaIsleriniIzle() {
-  UI.openModal = (html) => {
+  // Seçenekler (ilk odak, kapanınca) korunur: eskiden burada düşüyordu
+  UI.openModal = (html, secenek) => {
     // Mal kabulun gec gelen fiyat onerisi, o islemin sayfasinda kalir.
     if (html.includes('id="fo-uygula"') && aktifSayfa?.key !== 'mal-kabul') {
       const sayfa = SAKLI_SAYFALAR.get('mal-kabul');
-      if (sayfa) return sayfaPenceresiAc(sayfa, html);
+      if (sayfa) return sayfaPenceresiAc(sayfa, html, secenek);
       const modal = kabukPencereAc(html);
       UI.closeModal(modal);
       return modal;
     }
-    return sayfaPenceresiAc(aktifSayfa, html);
+    return sayfaPenceresiAc(aktifSayfa, html, secenek);
   };
   const asilFetch = window.fetch.bind(window);
   window.fetch = function (girdi, secenek) {

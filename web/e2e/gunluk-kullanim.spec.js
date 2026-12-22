@@ -96,7 +96,7 @@ test('kasada: tahsilat al, eksik defteri ve yeni ürün; imleç aramaya döner, 
   vt.prepare("INSERT INTO cari_hareketler (musteri_id, sube_id, tip, tutar) VALUES (?, 1, 'borc', 50)").run(musteri);
   await ac(page, eczam, '#satis');
   const arama = page.locator('#pos-arama');
-  const okut = async (kod) => { await arama.click(); await page.keyboard.type(kod, { delay: 3 }); await page.keyboard.press('Enter'); };
+  const okut = async (kod) => { await arama.focus(); await page.keyboard.type(kod, { delay: 3 }); await page.keyboard.press('Enter'); };
   const eylem = page.locator('#pos-eylem');
 
   await okut('9900100000012');
