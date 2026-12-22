@@ -1,0 +1,3 @@
+- İki satırlı termal faturalarda miktar, mal fazlası ve ödeme gününe göre vade daha doğru okunur.
+- Dövizli faturalarda ürünler ve toplamlar belgenin para biriminde korunur; TL karşılıklarıyla karışmaz.
+- Dövizli faturanın stok maliyetine, alış fiyatına ve tedarikçi borcuna TL gibi işlenmesi engellenir.

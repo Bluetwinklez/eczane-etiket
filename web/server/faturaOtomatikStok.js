@@ -12,6 +12,7 @@ const { kabulKaydet } = require('./routes/malKabul');
 const bekle = (neden) => ({ stok_bekleme_nedeni: neden });
 
 function engel(f, satirlar, onayli) {
+  if (f.para_birimi !== 'TRY') return 'Dövizli veya para birimi belirsiz fatura stoğa alınamaz. Stok maliyeti, alış fiyatı ve tedarikçi borcu yalnız TL ile işlenir.';
   if (f.iptal_tarihi || !stogaAlinabilirMi(f).izinli) return 'Yalnızca geçerli alış faturaları stoğa girer.';
   if (f.siparis_id || bagliMaliHareket(f).bagli) return 'Bağlı işlem var. Mal kabul ekranını kontrol edin.';
   if (f.durum !== (onayli ? 'onaylandi' : 'okundu')) return 'Faturayı kontrol edip onaylayın.';

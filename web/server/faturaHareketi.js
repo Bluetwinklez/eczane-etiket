@@ -126,6 +126,10 @@ function stogaAlinabilirMi(fatura) {
 }
 
 function cariyeIslenebilirMi(fatura) {
+  if (fatura && fatura.para_birimi !== 'TRY') return {
+    izinli: false, kod: 'fatura_doviz',
+    hata: 'Dövizli veya para birimi belirsiz fatura tedarikçi hesabına işlenemez. Tedarikçi borcu yalnız TL ile işlenir.'
+  };
   const tur = belgeTuruOku(fatura);
   if (tur === 'alis') {
     return {
