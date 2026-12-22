@@ -80,6 +80,12 @@ test('yerleşim: 1366x768 satış düğmesi örtülmez, 390 px gezgin taşmaz', 
   });
   expect(ortulu).toBe(0);
 
+  // Tuş çubuğu ekranın altında sabittir (sayfa geçişi onu içeriğin ortasında bırakmaz) ve düğmenin altındadır
+  await expect.poll(async () => { const c = await page.locator('.satis-ekran .f-cubuk').boundingBox(); return Math.round(c.y + c.height); }).toBe(768);
+  const cubuk = await page.locator('.satis-ekran .f-cubuk').boundingBox();
+  const dugme = await page.locator('#pos-tamamla').boundingBox();
+  expect(dugme.y + dugme.height).toBeLessThanOrEqual(cubuk.y);
+
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(eczam.base + '/#gezgin');
   await expect(page.locator('#gz-urunler > *').first()).toBeVisible();
