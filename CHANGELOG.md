@@ -5,6 +5,10 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.119]
+
+- Satış ekranı: 1024 piksel genişlikteki ekranlarda ve dar pencerede toplam ile "Satışı Tamamla" düğmesi kaydırmadan görünür.
+
 ## [1.14.118]
 
 - Düzeltme: sipariş listesi yenilenirken başka sayfaya geçilince arka planda oluşan hata giderildi.
