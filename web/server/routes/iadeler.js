@@ -229,11 +229,32 @@ router.post('/', (req, res) => {
       );
     }
 
-    // Sadakat puani: kazanilan puan iade oraninda geri alinir, kullanilan puan geri yuklenir
-    if (satis.musteri_id && satis.toplam_tutar > 0) {
-      const oran = toplam / satis.toplam_tutar;
-      puanHareketi(satis.musteri_id, -Math.round((satis.kazanilan_puan || 0) * oran), `İade #${iadeId} kazanım iptali`, satis.id, iadeId);
-      puanHareketi(satis.musteri_id, Math.round((satis.kullanilan_puan || 0) * oran), `İade #${iadeId} puan iadesi`, satis.id, iadeId);
+    // Sadakat puani: kazanilan puan iade oraninda geri alinir, kullanilan puan geri yuklenir.
+    // Oran birikimlidir: birden cok kismi iade toplamda tam kullanilan puani verir, fazlasini vermez.
+    // Satis tutari 0 ise (tamami puanla odendi) oran iade edilen adetten bulunur.
+    if (satis.musteri_id && ((satis.kullanilan_puan || 0) > 0 || (satis.kazanilan_puan || 0) > 0)) {
+      let oran;
+      if (satis.toplam_tutar > 0) {
+        oran = (iadeEdilen + Math.round(toplam * 100)) / Math.round(satis.toplam_tutar * 100);
+      } else {
+        const yeniAdet = new Map(secilen.map((s) => [s.kalem.id, s.adet]));
+        let agirlik = 0;
+        let pay = 0;
+        for (const k of mevcutKalemler) {
+          const w = Math.max(1, Math.round(k.ara_toplam * 100));
+          agirlik += w;
+          pay += w * (k.iade_edilen_adet + (yeniAdet.get(k.id) || 0)) / k.adet;
+        }
+        oran = agirlik ? pay / agirlik : 0;
+      }
+      oran = Math.min(1, Math.max(0, oran));
+      const oncekiPuan = (ek) => Math.abs(db.prepare(
+        "SELECT COALESCE(SUM(puan), 0) AS p FROM puan_hareketleri WHERE satis_id = ? AND iade_id IS NOT NULL AND aciklama LIKE ?"
+      ).get(satis.id, `%${ek}`).p);
+      const kazanimGeri = Math.max(0, Math.min(satis.kazanilan_puan || 0, Math.round((satis.kazanilan_puan || 0) * oran)) - oncekiPuan('kazanım iptali'));
+      const kullanimGeri = Math.max(0, Math.min(satis.kullanilan_puan || 0, Math.round((satis.kullanilan_puan || 0) * oran)) - oncekiPuan('puan iadesi'));
+      puanHareketi(satis.musteri_id, -kazanimGeri, `İade #${iadeId} kazanım iptali`, satis.id, iadeId);
+      puanHareketi(satis.musteri_id, kullanimGeri, `İade #${iadeId} puan iadesi`, satis.id, iadeId);
     }
 
     // Veresiye satisin iadesi musterinin borcundan dusulur

@@ -20,6 +20,13 @@ router.put('/ayar', (req, res) => {
   if (!sabah.ayarKaydet(req.user.sube_id, req.body)) return res.status(400).json({ error: 'Açık/kapalı seçimi ve geçerli saat gerekli' });
   res.json(sabah.ayarOku(req.user.sube_id));
 });
+// Hatayla biten bugünkü kontrolü elle yeniden başlatır (özellik kapalıysa çalışmaz; yalnızca okur)
+router.post('/yeniden-dene', async (req, res) => {
+  if (!sabah.ayarOku(req.user.sube_id).acik) return res.status(409).json({ error: 'Günlük kontrol kapalı' });
+  const id = await sabah.subeKontrol(req.user.sube_id, new Date(), undefined, { elle: true });
+  if (!id) return res.status(409).json({ error: 'Yeniden denenecek hatalı kontrol yok ya da kontrol şu an çalışıyor' });
+  res.json({ kosu_id: id });
+});
 router.post('/liste', (req, res) => {
   if (req.user.rol !== 'admin') return res.status(403).json({ error: 'Listeyi yalnızca yönetici kaydedebilir' });
   if (typeof req.body.metin !== 'string' || req.body.metin.length > 2_000_000 || req.body.metin.split('\n').length > 100_001) {

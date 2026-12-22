@@ -1,6 +1,7 @@
 /* global SayfaIsleri */
 (function () {
   let sepet = [];
+  let sepetCiziliyor = false;
   let sepetKarekod = []; // okutulan karekodlar: { kod, ilac_id }
   let seciliSatirIdx = 0;
   let sonAramaSonuclari = [];
@@ -77,6 +78,27 @@
     });
   }
 
+  // Urun basina okutulan karekod sayisi sepetteki adedi gecemez: adet azalinca (eksi dugmesi, yazilan adet,
+  // geri alinan bekleyen sepet) en son okutulan seri listeden cikar ve kasiyere soylenir.
+  function karekodlariAdedeKirp() {
+    const izin = new Map();
+    for (const s of sepet) izin.set(s.ilac_id, (izin.get(s.ilac_id) || 0) + (Number(s.adet) || 0));
+    const sayac = new Map();
+    const cikarilan = [];
+    sepetKarekod = sepetKarekod.filter((k) => {
+      const n = (sayac.get(k.ilac_id) || 0) + 1;
+      sayac.set(k.ilac_id, n);
+      if (n <= (izin.get(k.ilac_id) || 0)) return true;
+      cikarilan.push(k);
+      return false;
+    });
+    for (const k of cikarilan.slice().reverse()) {
+      const ad = sepet.find((s) => s.ilac_id === k.ilac_id)?.ad || 'Ürün';
+      UI.toast(`${ad}: adet azaldığı için son okutulan karekod${k.seri_no ? ` (seri ${k.seri_no})` : ''} çıkarıldı`, 'warning');
+    }
+    return cikarilan.length;
+  }
+
   function karekodRozetiniGuncelle() {
     const rozet = document.getElementById('pos-karekod-rozet');
     if (!rozet) return;
@@ -87,7 +109,9 @@
     }
   }
 
-  function sepetiCiz() {
+  // kirpmadan: adet kutusuna yazılırken ara değerler (12 -> 1 -> 13) okutulan seriyi silmesin; kırpma değer kesinleşince yapılır
+  function sepetiCiz({ kirpmadan = false } = {}) {
+    if (!kirpmadan) karekodlariAdedeKirp();
     const liste = document.getElementById('sepet-liste');
     if (!sepet.length) seciliSatirIdx = 0;
     else if (seciliSatirIdx >= sepet.length) seciliSatirIdx = sepet.length - 1;
@@ -99,6 +123,7 @@
       sepetOzet.textContent = `(${sepet.length} ${WebDil.t('kalem')} · ${toplamKutu} ${WebDil.t('kutu')})`;
     }
 
+    sepetCiziliyor = true; // innerHTML yenilenirken tarayıcının eski alana gönderdiği change/focusout olayları yok sayılır
     liste.innerHTML = sepet.length
       ? sepet
           .map((k, idx) => {
@@ -143,6 +168,7 @@
           })
           .join('')
       : `<tr><td colspan="6" class="empty-state">${WebDil.t('Sepet boş')}</td></tr>`;
+    sepetCiziliyor = false;
 
     seciliSatirGuncelle();
     karekodRozetiniGuncelle();
@@ -560,7 +586,7 @@
       if (!(await yakinPartiOnayi(sonuc.ilac, sonuc.karekod, kasaAcikMi))) return;
       if (!kasaAcikMi() || !sepeteEkle(sonuc.ilac, enterZamani)) return;
       if (sonuc.karekod.seri_no) {
-        sepetKarekod.push({ kod: metin.trim(), ilac_id: sonuc.ilac.id });
+        sepetKarekod.push({ kod: metin.trim(), ilac_id: sonuc.ilac.id, seri_no: sonuc.karekod.seri_no });
         sepetiCiz();
       }
       const bilgi = [sonuc.karekod.parti_no && `Parti ${sonuc.karekod.parti_no}`, sonuc.karekod.skt && `SKT ${UI.tarih(sonuc.karekod.skt)}`]
@@ -1178,10 +1204,25 @@
         }
         if (!e.target.classList.contains('sepet-adet')) return;
         const idx = Number(e.target.dataset.idx);
+        if (e.target.value === '') return; // silip yeniden yazarken 1'e dönmesin; boş bırakılırsa çıkışta eski adet gelir
         let val = Number(e.target.value) || 1;
         val = Math.max(1, Math.min(val, sepet[idx].mevcutStok));
         sepet[idx].adet = val;
-        sepetiCiz();
+        sepetiCiz({ kirpmadan: true });
+        // Liste yeniden çizildi: yazmaya devam edebilmek için odak yeni adet kutusuna döner
+        const yeniKutu = document.querySelector(`#sepet-liste .sepet-adet[data-idx="${idx}"]`);
+        if (yeniKutu) {
+          yeniKutu.focus();
+          // number alanında imleç başa gelir; uca almak için kısa süre metin alanı yapılır
+          yeniKutu.type = 'text';
+          yeniKutu.setSelectionRange(yeniKutu.value.length, yeniKutu.value.length);
+          yeniKutu.type = 'number';
+        }
+      });
+      // Yazılan adet alandan çıkınca kesinleşir; ara değerler (12 -> 1 -> 13) okutulan seriyi silmez. Satış gönderilirken de kırpılır.
+      document.getElementById('sepet-liste').addEventListener('focusout', (e) => {
+        if (sepetCiziliyor || !e.target.classList?.contains('sepet-adet')) return;
+        if (karekodlariAdedeKirp() || e.target.value === '') sepetiCiz({ kirpmadan: true });
       });
 
       document.getElementById('sepet-liste').addEventListener('click', (e) => {
@@ -1387,7 +1428,7 @@
                     recete_tarihi: document.getElementById('pos-recete-tarihi').value || null,
                     hasta_tc: document.getElementById('pos-hasta-tc').value || null
                   }),
-              karekodlar: sepetKarekod.filter((k) => sepet.some((s) => s.ilac_id === k.ilac_id)).map((k) => k.kod),
+              karekodlar: (karekodlariAdedeKirp(), sepetKarekod.filter((k) => sepet.some((s) => s.ilac_id === k.ilac_id)).map((k) => k.kod)),
               kalemler: sepet.map((k) => ({ ilac_id: k.ilac_id, adet: k.adet, kullanim: k.kullanim || null, oneri: k.oneri ? 1 : undefined }))
             });
             sepetKarekod = [];

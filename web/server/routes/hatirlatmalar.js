@@ -110,7 +110,18 @@ router.post('/ilac-bitis/gonder', requireRole('admin', 'eczaci', 'kasiyer'), asy
   }
   // WhatsApp mesaji eczanenin kendi WhatsApp'indan (wa.me) gonderilir; burada yalnizca hatirlatildi olarak isaretlenir
   if (kanal === 'whatsapp') return res.status(201).json({ bildirim: { durum: 'whatsapp', kanal: 'whatsapp', mesaj }, bitis_tarihi: kayit.bitis_tarihi });
-  const bildirim = await bildirimGonder(musteri, kanal, mesaj);
+  let bildirim;
+  try {
+    bildirim = await bildirimGonder(musteri, kanal, mesaj);
+  } catch (err) {
+    db.prepare('DELETE FROM ilac_hatirlatmalari WHERE id = ? AND sube_id = ?').run(isaretId, subeId);
+    throw err;
+  }
+  // Gonderim basarisizsa donem "hatirlatildi" kalmaz: eczaci ayni donem icin yeniden deneyebilir
+  if (bildirim.durum === 'hata') {
+    db.prepare('DELETE FROM ilac_hatirlatmalari WHERE id = ? AND sube_id = ?').run(isaretId, subeId);
+    return res.status(502).json({ error: 'Mesaj gönderilemedi. Hatırlatma kaydedilmedi; bağlantıyı kontrol edip yeniden deneyin.' });
+  }
   db.prepare('UPDATE ilac_hatirlatmalari SET bildirim_id = ? WHERE id = ? AND sube_id = ?').run(bildirim.id, isaretId, subeId);
   res.status(201).json({ bildirim, bitis_tarihi: kayit.bitis_tarihi });
 });
