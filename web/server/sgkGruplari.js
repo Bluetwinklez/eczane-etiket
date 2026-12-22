@@ -102,4 +102,25 @@ function sgkGruplari(subeId, bas, bit, ayrinti = null) {
   return sonuc;
 }
 
-module.exports = { sgkGruplari, grupSecimleri };
+// KVKK anonimleştirmesi hasta raporlarını silmeden önce, aynı işlem içinde çağırır: yalnız rapor yüzünden A olan
+// reçetelerin grubu her şubede saklanır ki dönem toplamları B'ye kaymasın. Elle seçime dokunulmaz; sağlık bilgisi yazılmaz.
+function raporGruplariniSakla(musteriId) {
+  const raporlar = db.prepare('SELECT musteri_id, ilac, baslangic, bitis FROM hasta_raporlari WHERE musteri_id = ?').all(musteriId);
+  if (!raporlar.length) return;
+  const satislar = db
+    .prepare(
+      `SELECT sa.id, sa.sube_id, sa.recete_no, sa.musteri_id, ${sqlYerelGun('sa.tarih')} AS gun FROM satislar sa
+        WHERE sa.musteri_id = ? AND ${iptalsizSatis('sa')} AND sa.recete_no IS NOT NULL AND TRIM(sa.recete_no) <> ''
+          AND NOT EXISTS (SELECT 1 FROM recete_kontrolleri k WHERE k.sube_id = sa.sube_id AND k.recete_no = sa.recete_no
+            AND json_valid(k.rapor) AND json_extract(k.rapor, '$.var') = 1)`
+    )
+    .all(musteriId);
+  const kalemSorgu = db.prepare('SELECT ilac_adi FROM satis_kalemleri WHERE satis_id = ?');
+  const yaz = db.prepare("INSERT INTO sgk_recete_gruplari (sube_id, recete_no, grup) VALUES (?, ?, 'A') ON CONFLICT(sube_id, recete_no) DO NOTHING");
+  const kontrolRaporlu = new Set();
+  for (const s of satislar) {
+    if (raporluMu(s, kalemSorgu.all(s.id), kontrolRaporlu, raporlar)) yaz.run(s.sube_id, s.recete_no);
+  }
+}
+
+module.exports = { sgkGruplari, grupSecimleri, raporGruplariniSakla };
