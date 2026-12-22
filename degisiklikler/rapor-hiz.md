@@ -1,0 +1,1 @@
+- Satış, reçete ve alış raporlarının tarih aralığı sorguları büyük veride hızlandırıldı.
