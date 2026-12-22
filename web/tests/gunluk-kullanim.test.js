@@ -106,7 +106,7 @@ test('gönderim sürerken ikinci gönderim yok sayılır, bitince yeniden kabul 
   let engellenen = 0;
   const olay = { type: 'submit', target: form, preventDefault: () => { engellenen++; } };
   const ilk = isleyici(olay);
-  await isleyici(olay);
+  isleyici(olay); // yok sayılan çağrı beklenmez: kilit yoksa hiç çözülmez, test takılmasın
   assert.equal(cagri, 1);
   assert.equal(engellenen, 2, 'yok sayılan gönderim de sayfayı yenilemez');
   bitir();
