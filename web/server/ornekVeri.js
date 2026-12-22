@@ -119,19 +119,56 @@ function ornekGuvenlikBilgileriniDoldur() {
   ayarYaz('ornek_guvenlik_dolduruldu', '1');
 }
 
-function seedIfEmpty() {
+// Ornek urunler. SKT sutunu kurulum gununden sonraki gun sayisidir (sabit tarih zamanla "miadi gecmis" gorunurdu)
+const ORNEK_ILACLAR = [
+  ['Parol 500mg 20 Tablet', '8699504010012', 'Ağrı Kesici', 'Atabay', 0, 20, 15.5, 24.9, 365, [120, 60]],
+  ['Aspirin 100mg 30 Tablet', '8699504010029', 'Ağrı Kesici', 'Bayer', 0, 15, 22.0, 35.5, 259, [80, 40]],
+  ['Augmentin BID 1000mg 14 Tablet', '8699504010036', 'Antibiyotik', 'GSK', 1, 10, 65.0, 98.75, 80, [40, 15]],
+  ['Nurofen 400mg 24 Tablet', '8699504010043', 'Ağrı Kesici', 'Reckitt', 0, 15, 28.0, 42.0, 315, [60, 25]],
+  ['Cipralex 10mg 28 Tablet', '8699504010050', 'Psikiyatrik', 'Lundbeck', 1, 8, 110.0, 165.0, 213, [25, 10]],
+  ['Voltaren Emulgel 50g', '8699504010067', 'Ağrı Kesici', 'Novartis', 0, 10, 48.0, 72.5, 457, [45, 20]],
+  ['Coraspin 100mg 30 Tablet', '8699504010074', 'Kalp Damar', 'Bayer', 0, 20, 18.0, 27.9, 299, [90, 30]],
+  ['Xanax 0.5mg 30 Tablet', '8699504010081', 'Psikiyatrik', 'Pfizer', 1, 5, 32.0, 49.0, 157, [15, 5]],
+  ['Talcid 500mg 20 Tablet', '8699504010098', 'Mide Bağırsak', 'Bayer', 0, 12, 20.0, 31.0, 350, [55, 20]],
+  ['Beloc Zok 50mg 28 Tablet', '8699504010104', 'Kalp Damar', 'AstraZeneca', 1, 10, 25.0, 38.5, 214, [8, 3]]
+];
+const ORNEK_ILAC_DISI = [
+  ['La Roche-Posay Effaclar Jel 200ml', '3337875545723', 'Cilt Bakım', 'La Roche-Posay', 'dermokozmetik', 5, 310.0, 449.0, 671, [12, 6]],
+  ['Bioderma Sensibio H2O 250ml', '3401345935571', 'Cilt Bakım', 'Bioderma', 'dermokozmetik', 5, 260.0, 379.0, 610, [10, 4]],
+  ['Supradyn Energy 30 Tablet', '8699546352071', 'Vitamin', 'Bayer', 'takviye', 6, 140.0, 219.0, 518, [18, 8]],
+  ['Omega-3 Balık Yağı 60 Kapsül', '8681234560017', 'Vitamin', 'Solgar', 'takviye', 6, 190.0, 289.0, 426, [9, 4]],
+  ['Omron M3 Tansiyon Aleti', '4015672105911', 'Ölçüm Cihazı', 'Omron', 'medikal', 2, 1350.0, 1890.0, null, [4, 2]],
+  ["Cerrahi Maske 50'li", '8682345670019', 'Koruyucu', 'Medikal Tekstil', 'medikal', 10, 45.0, 79.0, 1037, [40, 20]]
+];
+const ORNEK_SUBELER = [
+  ['Merkez Eczane', 'Atatürk Mah. Cumhuriyet Cad. No:1, İstanbul', '02121234567'],
+  ['Kadıköy Şubesi', 'Bağdat Cad. No:45, İstanbul', '02167654321']
+];
+// ad_soyad, telefon, email, tc_no, adres
+const ORNEK_MUSTERILER = [
+  ['Ahmet Yılmaz', '05551112233', 'ahmet.yilmaz@example.com', '12345678901', 'Atatürk Mah. No:5, İstanbul'],
+  ['Ayşe Kaya', '05339876543', 'ayse.kaya@example.com', '98765432109', 'Cumhuriyet Cad. No:12, Ankara']
+];
+// firma_adi, yetkili, telefon, email
+const ORNEK_TEDARIKCILER = [
+  ['Hedef İlaç Dağıtım', 'Mehmet Demir', '02123334455', 'info@hedefilac.com'],
+  ['Selçuk Ecza Deposu', 'Fatma Şahin', '02163332211', 'satis@selcukecza.com']
+];
+
+// Gercek kurulum (kurulum sihirbazi surum.json yazar, Windows baslaticisi ECZAM_ORNEK_VERI=0 verir) bos baslar:
+// tek sube ve varsayilan kullanicilar. Demo sunucusu, gelistirme ve testler ornek veriyle acilir.
+function ornekVeriIstenirMi(env = process.env, kurulum = () => require('./surum').kurulumBilgisi()) {
+  if (env.ECZAM_DEMO === '1' || env.ECZAM_ORNEK_VERI === '1') return true;
+  if (env.ECZAM_ORNEK_VERI === '0') return false;
+  return kurulum()?.kurulum !== 'sihirbaz';
+}
+
+function seedIfEmpty(ornek) {
   const subeCount = db.prepare('SELECT COUNT(*) AS c FROM subeler').get().c;
   if (subeCount === 0) {
-    db.prepare('INSERT INTO subeler (ad, adres, telefon) VALUES (?, ?, ?)').run(
-      'Merkez Eczane',
-      'Atatürk Mah. Cumhuriyet Cad. No:1, İstanbul',
-      '02121234567'
-    );
-    db.prepare('INSERT INTO subeler (ad, adres, telefon) VALUES (?, ?, ?)').run(
-      'Kadıköy Şubesi',
-      'Bağdat Cad. No:45, İstanbul',
-      '02167654321'
-    );
+    const ekle = db.prepare('INSERT INTO subeler (ad, adres, telefon) VALUES (?, ?, ?)');
+    if (ornek) for (const sube of ORNEK_SUBELER) ekle.run(...sube);
+    else ekle.run('Merkez Eczane', null, null);
   }
 
   const kullaniciCount = db.prepare('SELECT COUNT(*) AS c FROM kullanicilar').get().c;
@@ -147,6 +184,9 @@ function seedIfEmpty() {
     }
   }
 
+  // Gercek kurulumda hicbir zaman; ornekleri kaldirilmis veritabaninda da yeniden eklenmez
+  if (!ornek || ayarOku('ornek_veri_kaldirildi')) return;
+
   const ilacCount = db.prepare('SELECT COUNT(*) AS c FROM ilaclar').get().c;
   if (ilacCount === 0) {
     const subeler = db.prepare('SELECT id FROM subeler ORDER BY id').all();
@@ -156,42 +196,21 @@ function seedIfEmpty() {
     `);
     const insertStok = db.prepare('INSERT INTO ilac_stok (ilac_id, sube_id, stok) VALUES (?, ?, ?)');
 
-    // Ornek urunlerin SKT'leri kurulum gunune gore hesaplanir (sabit tarihler zamanla "miadi gecmis" gorunurdu)
-    const ornekSkt = (gun) => new Date(Date.now() + 3 * 3600000 + gun * 86400000).toISOString().slice(0, 10);
-    const ornekIlaclar = [
-      ['Parol 500mg 20 Tablet', '8699504010012', 'Ağrı Kesici', 'Atabay', 0, 20, 15.5, 24.9, ornekSkt(365), [120, 60]],
-      ['Aspirin 100mg 30 Tablet', '8699504010029', 'Ağrı Kesici', 'Bayer', 0, 15, 22.0, 35.5, ornekSkt(259), [80, 40]],
-      ['Augmentin BID 1000mg 14 Tablet', '8699504010036', 'Antibiyotik', 'GSK', 1, 10, 65.0, 98.75, ornekSkt(80), [40, 15]],
-      ['Nurofen 400mg 24 Tablet', '8699504010043', 'Ağrı Kesici', 'Reckitt', 0, 15, 28.0, 42.0, ornekSkt(315), [60, 25]],
-      ['Cipralex 10mg 28 Tablet', '8699504010050', 'Psikiyatrik', 'Lundbeck', 1, 8, 110.0, 165.0, ornekSkt(213), [25, 10]],
-      ['Voltaren Emulgel 50g', '8699504010067', 'Ağrı Kesici', 'Novartis', 0, 10, 48.0, 72.5, ornekSkt(457), [45, 20]],
-      ['Coraspin 100mg 30 Tablet', '8699504010074', 'Kalp Damar', 'Bayer', 0, 20, 18.0, 27.9, ornekSkt(299), [90, 30]],
-      ['Xanax 0.5mg 30 Tablet', '8699504010081', 'Psikiyatrik', 'Pfizer', 1, 5, 32.0, 49.0, ornekSkt(157), [15, 5]],
-      ['Talcid 500mg 20 Tablet', '8699504010098', 'Mide Bağırsak', 'Bayer', 0, 12, 20.0, 31.0, ornekSkt(350), [55, 20]],
-      ['Beloc Zok 50mg 28 Tablet', '8699504010104', 'Kalp Damar', 'AstraZeneca', 1, 10, 25.0, 38.5, ornekSkt(214), [8, 3]]
-    ];
-    for (const [ad, barkod, kategori, uretici, receteli, kritikStok, alis, satis, skt, stoklar] of ornekIlaclar) {
-      const info = insertIlac.run(ad, barkod, kategori, uretici, receteli, kritikStok, alis, satis, skt);
+    const ornekSkt = (gun) => (gun === null ? null : new Date(Date.now() + 3 * 3600000 + gun * 86400000).toISOString().slice(0, 10));
+    for (const [ad, barkod, kategori, uretici, receteli, kritikStok, alis, satis, skt, stoklar] of ORNEK_ILACLAR) {
+      const info = insertIlac.run(ad, barkod, kategori, uretici, receteli, kritikStok, alis, satis, ornekSkt(skt));
       subeler.forEach((sube, idx) => {
         insertStok.run(info.lastInsertRowid, sube.id, stoklar[idx] ?? 0);
       });
     }
 
     // Eczanelerde ilac disi urunler de satilir; ornek veriler
-    const ilacDisiUrunler = [
-      ['La Roche-Posay Effaclar Jel 200ml', '3337875545723', 'Cilt Bakım', 'La Roche-Posay', 'dermokozmetik', 5, 310.0, 449.0, ornekSkt(671), [12, 6]],
-      ['Bioderma Sensibio H2O 250ml', '3401345935571', 'Cilt Bakım', 'Bioderma', 'dermokozmetik', 5, 260.0, 379.0, ornekSkt(610), [10, 4]],
-      ['Supradyn Energy 30 Tablet', '8699546352071', 'Vitamin', 'Bayer', 'takviye', 6, 140.0, 219.0, ornekSkt(518), [18, 8]],
-      ['Omega-3 Balık Yağı 60 Kapsül', '8681234560017', 'Vitamin', 'Solgar', 'takviye', 6, 190.0, 289.0, ornekSkt(426), [9, 4]],
-      ['Omron M3 Tansiyon Aleti', '4015672105911', 'Ölçüm Cihazı', 'Omron', 'medikal', 2, 1350.0, 1890.0, null, [4, 2]],
-      ["Cerrahi Maske 50'li", '8682345670019', 'Koruyucu', 'Medikal Tekstil', 'medikal', 10, 45.0, 79.0, ornekSkt(1037), [40, 20]]
-    ];
     const insertUrun = db.prepare(`
       INSERT INTO ilaclar (ad, barkod, kategori, uretici, receteli, kritik_stok, alis_fiyati, satis_fiyati, skt, urun_tipi)
       VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?, ?)
     `);
-    for (const [ad, barkod, kategori, uretici, tip, kritikStok, alis, satis, skt, stoklar] of ilacDisiUrunler) {
-      const info = insertUrun.run(ad, barkod, kategori, uretici, kritikStok, alis, satis, skt, tip);
+    for (const [ad, barkod, kategori, uretici, tip, kritikStok, alis, satis, skt, stoklar] of ORNEK_ILAC_DISI) {
+      const info = insertUrun.run(ad, barkod, kategori, uretici, kritikStok, alis, satis, ornekSkt(skt), tip);
       subeler.forEach((sube, idx) => {
         insertStok.run(info.lastInsertRowid, sube.id, stoklar[idx] ?? 0);
       });
@@ -200,22 +219,14 @@ function seedIfEmpty() {
 
   const musteriCount = db.prepare('SELECT COUNT(*) AS c FROM musteriler').get().c;
   if (musteriCount === 0) {
-    db.prepare('INSERT INTO musteriler (ad_soyad, telefon, email, tc_no, adres) VALUES (?, ?, ?, ?, ?)').run(
-      'Ahmet Yılmaz', '05551112233', 'ahmet.yilmaz@example.com', '12345678901', 'Atatürk Mah. No:5, İstanbul'
-    );
-    db.prepare('INSERT INTO musteriler (ad_soyad, telefon, email, tc_no, adres) VALUES (?, ?, ?, ?, ?)').run(
-      'Ayşe Kaya', '05339876543', 'ayse.kaya@example.com', '98765432109', 'Cumhuriyet Cad. No:12, Ankara'
-    );
+    const ekle = db.prepare('INSERT INTO musteriler (ad_soyad, telefon, email, tc_no, adres) VALUES (?, ?, ?, ?, ?)');
+    for (const musteri of ORNEK_MUSTERILER) ekle.run(...musteri);
   }
 
   const tedarikciCount = db.prepare('SELECT COUNT(*) AS c FROM tedarikciler').get().c;
   if (tedarikciCount === 0) {
-    db.prepare('INSERT INTO tedarikciler (firma_adi, yetkili, telefon, email) VALUES (?, ?, ?, ?)').run(
-      'Hedef İlaç Dağıtım', 'Mehmet Demir', '02123334455', 'info@hedefilac.com'
-    );
-    db.prepare('INSERT INTO tedarikciler (firma_adi, yetkili, telefon, email) VALUES (?, ?, ?, ?)').run(
-      'Selçuk Ecza Deposu', 'Fatma Şahin', '02163332211', 'satis@selcukecza.com'
-    );
+    const ekle = db.prepare('INSERT INTO tedarikciler (firma_adi, yetkili, telefon, email) VALUES (?, ?, ?, ?)');
+    for (const tedarikci of ORNEK_TEDARIKCILER) ekle.run(...tedarikci);
   }
 }
 
@@ -226,7 +237,7 @@ function baglamiAyarla(baglam) {
 function ornekVeriyiYukle(baglam) {
   baglamiAyarla(baglam);
   const yeniKurulum = db.prepare('SELECT COUNT(*) AS c FROM subeler').get().c === 0;
-  seedIfEmpty();
+  seedIfEmpty(ornekVeriIstenirMi());
   ornekEtkenMaddeleriDoldur();
   ornekKutuGunleriniDoldur();
   ornekReceteTurleriniDoldur();
@@ -237,4 +248,8 @@ function ornekVeriyiYukle(baglam) {
   ornekGuvenlikBilgileriniDoldur();
 }
 
-module.exports = { VARSAYILAN_KULLANICILAR, baglamiAyarla, ornekVeriyiYukle, demoMetinleriniDuzelt };
+module.exports = {
+  VARSAYILAN_KULLANICILAR, baglamiAyarla, ornekVeriyiYukle, demoMetinleriniDuzelt, ornekVeriIstenirMi,
+  ORNEK_SUBELER, ORNEK_ILACLAR, ORNEK_ILAC_DISI, ORNEK_MUSTERILER, ORNEK_TEDARIKCILER,
+  ORNEK_ETKEN_MADDELER, ORNEK_KUTU_GUNLERI, ORNEK_GUVENLIK
+};

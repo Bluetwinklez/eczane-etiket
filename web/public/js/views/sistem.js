@@ -56,7 +56,7 @@
       'Asistan araç izinlerinde, bu şubede her rolün hangi araçları kullanabileceğini seçip kaydedin. Bir izin değişince açık işlem önizlemelerini yeniden hazırlayın.',
       'Faturaları yapay zekâ ile okuma iznini bu şube için bir kez açın ya da kapatın. Açıkken belge başına onay sorulmaz; kişisel bilgiler maskelenmiş kopya gönderilir.'
     ]],
-    ['sistem', 'Sistem', ['sistem-ozet', 'sunucu-kart', 'hiz-saglik', 'yavas-istekler', 'ayar-aktarim', 'ayar-gecmisi', 'tablo-kart'], [
+    ['sistem', 'Sistem', ['sistem-ozet', 'sunucu-kart', 'hiz-saglik', 'yavas-istekler', 'ayar-aktarim', 'ayar-gecmisi', 'ornek-veri-kart', 'tablo-kart'], [
       'Önce sürümü, sunucu saatini, son yedek tarihini ve kayıt sayılarını kontrol edin.',
       'Yavaşlama varsa Hız testini başlat düğmesini kullanın. Yavaş istekler kartıyla hangi işlemin beklettiğine bakın.',
       'Ayarları taşımak için JSON dosyasını dışa aktarın. İçe aktarırken önce ve sonra değerlerini inceleyip yalnızca beklediğiniz değişiklikleri onaylayın.',
@@ -147,6 +147,46 @@
         if (modal.isConnected) UI.closeModal(modal);
       } catch (err) {
         UI.toast(err.message, 'error');
+        dugme.disabled = false;
+      }
+    });
+  }
+
+  function ornekVeriAraclari(container) {
+    const dugme = container.querySelector('#ornek-veri-bak');
+    dugme.addEventListener('click', async () => {
+      dugme.disabled = true;
+      try {
+        const d = await Api.get('/api/sistem/ornek-veri');
+        const s = d.sayilar;
+        const gruplar = [['Ürünler', d.silinecek.urunler], ['Müşteriler', d.silinecek.musteriler], ['Depolar', d.silinecek.tedarikciler], ['Şubeler', d.silinecek.subeler]];
+        const silinecek = d.toplam
+          ? `<p><b>Silinecek: ${s.urunler} ürün (stoklarıyla), ${s.musteriler} müşteri, ${s.tedarikciler} depo, ${s.subeler} şube.</b> Önce yedek alınır.</p>
+            ${gruplar.filter(([, liste]) => liste.length).map(([ad, liste]) => `<h4>${ad}</h4><ul>${liste.map((k) => `<li>${UI.esc(k.ad)}</li>`).join('')}</ul>`).join('')}`
+          : '<p>Kaldırılabilecek örnek kayıt yok.</p>';
+        const kalan = d.kalan.length
+          ? `<h4>Kullanılmış, kaldırılmadı</h4><ul>${d.kalan.map((k) => `<li>${UI.esc(k.tur)}: <b>${UI.esc(k.ad)}</b> — ${UI.esc(k.neden)}</li>`).join('')}</ul>` : '';
+        const modal = UI.openModal(`<h3>Örnek verileri kaldır</h3><div style="max-height:55vh;overflow:auto;overflow-wrap:anywhere" tabindex="0">${silinecek}${kalan}</div>
+          <div class="modal-actions"><button type="button" class="secondary" data-vazgec>Vazgeç</button>
+          ${d.toplam ? `<button type="button" class="danger" data-uygula>${d.toplam} kaydı sil</button>` : ''}</div>`, { ilkOdak: '[data-vazgec]' });
+        modal.querySelector('[data-vazgec]').addEventListener('click', () => UI.closeModal(modal));
+        // Kaydirilabilir liste odagi almasin: varsayilan secim vazgecmek
+        requestAnimationFrame(() => modal.querySelector('[data-vazgec]').focus());
+        const sil = modal.querySelector('[data-uygula]');
+        sil?.addEventListener('click', async () => {
+          sil.disabled = true;
+          try {
+            const sonuc = await Api.post('/api/sistem/ornek-veri/kaldir', { onay: d.onay });
+            UI.closeModal(modal);
+            UI.toast(`Örnek veriler kaldırıldı. Önceki durum yedekte: ${sonuc.yedek}`, 'success');
+          } catch (err) {
+            UI.closeModal(modal);
+            UI.toast(err.message, 'error');
+          }
+        });
+      } catch (err) {
+        UI.toast(err.message, 'error');
+      } finally {
         dugme.disabled = false;
       }
     });
@@ -1143,6 +1183,10 @@
           <div id="gs-onizleme" style="margin-top:12px"></div>
         </div>
         <div class="card" id="aylik-rapor-kart"></div>
+        <div class="card" id="ornek-veri-kart" data-ayar-sozcukleri="deneme demo sil temizle ürün müşteri depo şube">
+          <h3>Örnek veriler</h3><p class="form-ipucu" data-ayar-aciklama>Kurulumla gelen deneme ürünlerini, müşterileri, depoları ve şubeyi kaldırır. Yalnız hiç kullanılmamış olanlar silinir; önce liste gösterilir.</p>
+          <button type="button" class="secondary" id="ornek-veri-bak">Örnek verileri kaldır</button>
+        </div>
         <div class="card" id="tablo-kart">
           <h3>Tablolar</h3>
           <table><thead><tr><th>Tablo</th><th class="num">Kayıt</th></tr></thead><tbody>
@@ -1153,6 +1197,7 @@
       ayarGruplariniKur(container);
       gorunumAraclari(container);
       ayarAktarimAraclari(container);
+      ornekVeriAraclari(container);
       ayarGecmisiniCiz(container);
       const okc = container.querySelector('#okc-kart');
       okcKartiCiz(okc, () => ayarGecmisiniCiz(container)).catch((err) => { okc.querySelector('[data-okc-durum]').textContent = err.message; });
