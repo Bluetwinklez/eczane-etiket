@@ -195,3 +195,27 @@ test.describe('dokunmatik kullanım', () => {
     await expect(page.locator('#asistan-ac')).toBeFocused();
   });
 });
+
+test('ara genişliklerde toplam ve tamamla düğmesi kaydırmadan görünür ve örtülmez', async ({ page, eczam }) => {
+  test.setTimeout(120000);
+  await girisYap(page.request, eczam);
+  for (const width of [1120, 1024, 961, 960, 820]) {
+    await page.setViewportSize({ width, height: 768 });
+    await page.goto('about:blank');
+    await page.goto(eczam.base + '/#satis');
+    await page.waitForLoadState('networkidle');
+    await page.locator('#pos-arama').fill('Parol 500');
+    await page.locator('#arama-tbody tr[data-id]').first().click();
+    await expect(page.locator('#sepet-liste tr.cart-item')).toHaveCount(1);
+    const gorunur = ['#sepet-toplam', '#pos-tamamla', ...(width > 960 ? ['.nakit-satir'] : [])];
+    for (const secici of gorunur) {
+      await expect(page.locator(secici).first(), `${width}: ${secici}`).toBeInViewport({ ratio: 1 });
+      expect(await page.locator(secici).first().evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        return el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+      }), `${width}: ${secici} örtülü`).toBe(true);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), `${width}: yatay taşma`).toBeLessThanOrEqual(0);
+    await page.screenshot({ path: `test-results/satis-ara-${width}.png` });
+  }
+});
