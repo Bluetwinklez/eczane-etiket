@@ -16,9 +16,9 @@ const arasi = (metin, bas, son) => {
   return metin.slice(i, j);
 };
 
-function sarmalayici({ kanal, plugins, platform, navigator = {}, kopyalanir = true } = {}) {
+function sarmalayici({ kanal, plugins, platform, navigator = {}, kopyalanir = true, eczamKanal } = {}) {
   const kayit = { toast: [], kopya: [], istek: [] };
-  const window = { isSecureContext: false };
+  const window = { isSecureContext: false, eczamKanal };
   if (platform) window.Capacitor = { getPlatform: () => platform, Plugins: plugins };
   if (kanal) {
     window.EczamCihaz = { istek: async (islem, veri, sureMs) => { kayit.istek.push([islem, { ...veri }, sureMs]); return kanal(islem, veri); } };
@@ -69,6 +69,16 @@ test('iPhone http: görünen ama yanıtsız eklenti yerine kanal kullanılır', 
   assert.deepEqual(k.kayit.kopya, []);
 });
 
+test('yeni iPhone uygulaması: kapalı köprü yoklanmadan kanal kullanılır', async () => {
+  let yoklama = 0;
+  const k = sarmalayici({
+    platform: 'ios', kanal: yetkili({ durum: 'tamam', metin: 'KANAL' }), eczamKanal: 1,
+    plugins: { Share: { canShare: async () => { yoklama++; return {}; } }, CapacitorBarcodeScanner: { scanBarcode: asili } }
+  });
+  assert.equal(await (await k.yerelTarayici())(), 'KANAL');
+  assert.equal(yoklama, 0);
+});
+
 test('yanıt veren eklenti kanaldan önce gelir; eklenti sonradan susarsa süre dolar', async () => {
   let paylasilan;
   const k = sarmalayici({
@@ -115,6 +125,19 @@ test('iPhone kanalı yanıt vermezse istek süreyle biter, yanıt verirse sonucu
   };
   await assert.rejects(kur(asili).istek('tara', {}, 20), /ulaşılamadı/);
   assert.equal(await kur(async (p) => p.islem).istek('durum', {}, 20), 'durum');
+});
+
+test('Capacitor köprüsü iki telefonda da yalnız uygulamanın kendi sayfasının ana çerçevesine açıktır', () => {
+  const kur = arasi(java, 'protected void onCreate(', 'EdgeToEdge.enable');
+  assert.match(kur, /super\.onCreate\(savedInstanceState\);\s*kopruyuKabugaBagla\(\);/, 'ilk sayfa açılmadan kapatılır');
+  const kopru = arasi(java, 'private void kopruyuKabugaBagla()', 'protected void onNewIntent(');
+  const sira = ['removeJavascriptInterface(kopru)', 'isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) return;', 'removeWebMessageListener(view, kopru)', 'addWebMessageListener(view, kopru, Collections.singleton("https://localhost")', 'if (!anaCerceve || !isShell(kaynak)', 'intercept(veri)'].map((x) => kopru.indexOf(x));
+  assert.ok(sira.every((x, i) => x >= 0 && (!i || x > sira[i - 1])), String(sira));
+  assert.doesNotMatch(java, /addJavascriptInterface\(/);
+  assert.match(swift, /removeScriptMessageHandler\(forName: "bridge"\)/);
+  const kabuk = arasi(swift, 'final class KabukKoprusu', 'final class AcilisMesajlari');
+  assert.ok(kabuk.indexOf('guard message.frameInfo.isMainFrame, kaynak.protocol == "capacitor", kaynak.host == "localhost" else { return }') < kabuk.indexOf('asil?.userContentController'));
+  assert.match(kabuk, /guard message/);
 });
 
 test('Android kanalı: eşleşme her istekte denetlenir, yalnız sabit alanlar geçer', () => {

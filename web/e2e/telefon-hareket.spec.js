@@ -63,14 +63,14 @@ test('alt menü tam genişlikte ve sabit; her simgenin altında adı yazar, arka
   await expect(menu.locator('a')).toHaveText([/^Ana Sayfa$/, /^Ürünler$/, /^Tara$/, /^Faturalar$/, /^Asistan$/]);
   for (const genislik of [320, 390]) {
     await page.setViewportSize({ width: genislik, height: 700 });
-    const o = await menu.evaluate((m) => {
+    const o = await menu.evaluate((m, g) => {
       const r = m.getBoundingClientRect();
       return {
-        sol: r.left, sag: globalThis.innerWidth - r.right, alt: globalThis.innerHeight - r.bottom, zemin: globalThis.getComputedStyle(m).backgroundColor,
+        sol: r.left, sag: g - r.right, alt: globalThis.innerHeight - r.bottom, zemin: globalThis.getComputedStyle(m).backgroundColor,
         yazilar: [...m.querySelectorAll('a span:not(.sayi)')].map((s) => ({ gorunur: s.getBoundingClientRect().height > 8, sigar: s.getBoundingClientRect().width <= s.closest('a').getBoundingClientRect().width })),
         hedef: Math.min(...[...m.querySelectorAll('a')].map((a) => Math.min(a.offsetHeight, a.offsetWidth)))
       };
-    });
+    }, genislik);
     expect([o.sol, o.sag, o.alt]).toEqual([0, 0, 0]);
     expect(o.zemin).toMatch(/^rgb\(/);
     expect(o.yazilar).toEqual(Array(5).fill({ gorunur: true, sigar: true }));

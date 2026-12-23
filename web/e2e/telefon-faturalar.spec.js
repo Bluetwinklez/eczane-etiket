@@ -3,7 +3,7 @@ const { AxeBuilder } = require('@axe-core/playwright');
 const { test, expect, girisYap } = require('./yardimcilar');
 
 const BOYLAR = [[390, 844], [375, 667]];
-const tasma = (page) => page.evaluate(() => globalThis.document.documentElement.scrollWidth - globalThis.document.documentElement.clientWidth);
+const tasma = (page) => page.evaluate((g) => globalThis.document.documentElement.scrollWidth - g, page.viewportSize().width);
 const satirlar = (page) => page.locator('#fl-liste .fl-satir');
 const sekme = (page, ad) => page.locator(`#alt-gezinme a[data-sekme="${ad}"]`);
 
