@@ -25,7 +25,7 @@ const db = new Proxy(baseDb, { get(target, key) {
 
 // Sema surumu: tablo, sutun, dizin, gorunum, tetikleyici veya baslangic verisi degistiginde artirilir.
 // Mevcut veritabani ayni surumdeyse her acilista yuzlerce DDL ve tablo taramasi tekrarlanmaz.
-const SEMA_SURUMU = 32;
+const SEMA_SURUMU = 33;
 // WAL dosyası denetim noktasından sonra en çok 16 MiB'a kısaltılır (yalnız dosya veritabanında).
 if (dbPath !== ':memory:') baseDb.exec('PRAGMA journal_size_limit = 16777216');
 
@@ -795,6 +795,14 @@ db.exec(`
   );
   CREATE INDEX IF NOT EXISTS idx_sicaklik_sube_tarih ON sicaklik_kayitlari (sube_id, tarih);
 `);
+// Geri çağırmanın durumu (SEMA_SURUMU 33). Eski kayıtlar ve eski yedekler açık sayılır; gozden_gecirildi = 0 olanlar
+// eczacıya bir kez bildirilir (yeni kayıt 1 ile yazılır). Satış yalnız açık kayıtların dizinine bakar.
+sutunEkleGerekirse('geri_cagirmalar', 'durum', "TEXT NOT NULL DEFAULT 'acik' CHECK (durum IN ('acik', 'kapandi', 'iptal'))");
+sutunEkleGerekirse('geri_cagirmalar', 'kapanis_tarihi', 'TEXT');
+sutunEkleGerekirse('geri_cagirmalar', 'kapatan_id', 'INTEGER REFERENCES kullanicilar(id) ON DELETE SET NULL');
+sutunEkleGerekirse('geri_cagirmalar', 'kapanis_nedeni', 'TEXT');
+sutunEkleGerekirse('geri_cagirmalar', 'gozden_gecirildi', 'INTEGER NOT NULL DEFAULT 0 CHECK (gozden_gecirildi IN (0, 1))');
+db.exec("CREATE INDEX IF NOT EXISTS idx_geri_cagirma_acik ON geri_cagirmalar (sube_id, ilac_id, parti_no) WHERE durum = 'acik'");
 
 // Hasta guvenligi: gebelik/emzirme ve yas uyarilari, raf konumu
 sutunEkleGerekirse('musteriler', 'dogum_tarihi', 'TEXT');

@@ -17,7 +17,7 @@ const KORUNAN = new RegExp(`^/api/(?:${[
   'mal-kabul(?:/psf-guncelle|/satis-fiyatlari|/N/(?:faturaya-bagla|geri-al))?', 'siparisler(?:/oneri|/N/kapat)?',
   'faturalar(?:/elle|/N/(?:tedarikci-hesabina-isle|iptal|ters-islem|stok-girisini-geri-al))',
   'emanetler(?:/N/(?:kismi-kapat|kapat))?', 'transferler(?:/N/(?:teslim-al|iptal))?', 'depo-iade',
-  'sayimlar(?:/N/(?:tamamla|iptal))?', 'kalite/(?:sicaklik|imhalar|geri-cagirmalar(?:/N/kapat)?)', 'kamu/(?:medula/karar|its/bildirim)',
+  'sayimlar(?:/N/(?:tamamla|iptal))?', 'kalite/(?:sicaklik|imhalar|geri-cagirmalar(?:/N/kapat|/gozden-gecir)?)', 'kamu/(?:medula/karar|its/bildirim)',
   'istekler', 'gorevler', 'vardiyalar/notlar', 'subeler'
 ].join('|').replaceAll('/N', '/\\d+')})$`);
 const KORUNAN_PUT = /^\/api\/sayimlar\/\d+\/kalemler$/;

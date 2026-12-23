@@ -84,7 +84,6 @@ function partileriEsitle() {
   // birlikte kaydedilir, herhangi bir satır hata verirse önceki düzeltmeler geri alınır.
   db.exec('SAVEPOINT parti_esitleme');
   try {
-    require('./geriCagirma').dizinEsitle();
     // Eksik partiler (stok > parti toplami): tek toplu INSERT...SELECT ile acilis partisi eklenir.
     // ilaclar.skt yalnizca eksik satirlar icin alt sorguyla okunur (esit satirlar ilaclar tablosuna dokunmaz).
     const eklenen = db.prepare(
