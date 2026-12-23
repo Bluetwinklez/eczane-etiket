@@ -241,32 +241,59 @@
     let faturaId = null;
     if (kesin) faturaId = Number.isInteger(d.fatura_id) ? d.fatura_id : (Number.isInteger(d.adaylar?.[0]?.id) ? d.adaylar[0].id : null);
     const mesaj = kesin ? 'Bu belge daha önce yüklenmiş.' : (d && d.error) || 'Fatura gönderilemedi';
-    return Object.assign(new Error(mesaj), { status: durum, kod: d?.kod, faturaId });
+    return Object.assign(new Error(mesaj), { status: durum, kod: d?.kod, faturaId, adaylar: Array.isArray(d?.adaylar) ? d.adaylar : [] });
   }
 
-  // Mükerrer belge bildirimi: metin ve mevcut faturayı açan düğme (metin textContent ile yazılır)
-  function mukerrerKutusu(kok, faturaId, faturayiAc) {
+  // Mükerrer belge bildirimi: kapanmayan satır; mevcut faturayı açar. Kesin değilse belge ayrı fatura olarak da eklenebilir.
+  function mukerrerKutusu(kok, adaylar, ac, ayriEkle) {
     kok.querySelector('#fa-mukerrer')?.remove();
     const kutu = document.createElement('div');
     kutu.id = 'fa-mukerrer';
     kutu.className = 'card';
     kutu.setAttribute('role', 'alert');
     kutu.style.cssText = 'margin-bottom:12px;border-left:4px solid var(--warning);display:flex;gap:10px;align-items:center;flex-wrap:wrap';
+    const dugme = (metin, ad, is) => {
+      const d = document.createElement('button');
+      d.type = 'button';
+      d.className = 'secondary';
+      d.textContent = metin;
+      if (ad) d.setAttribute('aria-label', `${metin}: ${ad}`);
+      d.addEventListener('click', is);
+      return d;
+    };
     const yazi = document.createElement('span');
-    yazi.style.flex = '1';
-    yazi.textContent = 'Bu belge daha önce yüklenmiş.';
     kutu.append(yazi);
-    if (faturaId) {
-      const dugme = document.createElement('button');
-      dugme.type = 'button';
-      dugme.className = 'secondary';
-      dugme.textContent = 'Mevcut faturayı aç';
-      dugme.addEventListener('click', faturayiAc);
-      kutu.append(dugme);
+    const adi = (x) => [x.fatura_no || `#${x.id}`, x.tedarikci_ad].filter(Boolean).join(' · ');
+    if (ayriEkle) {
+      yazi.style.flexBasis = '100%';
+      yazi.textContent = 'Bu belge eklenmedi: benzer fatura var. Aynı faturaysa açın, değilse ayrı fatura olarak ekleyin.';
+      for (const x of adaylar) kutu.append(dugme(`${adi(x)} – Aç`, '', () => ac(x.id)));
+      kutu.append(dugme('Ayrı fatura olarak ekle', '', () => { kutu.remove(); ayriEkle(); }));
+    } else {
+      yazi.style.flex = '1';
+      yazi.textContent = adaylar.length ? `Bu belge zaten var: ${adaylar.map(adi).join(', ')}` : 'Bu belge zaten var.';
+      for (const x of adaylar) kutu.append(dugme('Aç', adi(x), () => ac(x.id)));
     }
     const yukleme = kok.querySelector('#fa-yukleme');
     if (yukleme) yukleme.before(kutu);
     else kok.prepend(kutu);
+    kutu.scrollIntoView({ block: 'nearest' });
+  }
+
+  // Yükleme 409 ile döndüyse kutuyu gösterir ve true döner; başka hatada false
+  async function mukerrerGoster(kok, err, ac, ayriEkle) {
+    if (err.kod === 'olasi_mukerrer' && err.adaylar?.length) {
+      mukerrerKutusu(kok, err.adaylar, ac, ayriEkle);
+      return true;
+    }
+    if (err.kod !== 'kesin_mukerrer') return false;
+    let adaylar = err.adaylar || [];
+    if (!adaylar.length && err.faturaId) {
+      const f = await Api.get(`/api/faturalar/${err.faturaId}?kalemler=gerektiginde`).catch(() => null);
+      adaylar = [{ id: err.faturaId, fatura_no: f?.fatura_no, tedarikci_ad: f?.tedarikci_ad }];
+    }
+    if (kok.isConnected) mukerrerKutusu(kok, adaylar, ac);
+    return true;
   }
 
   // Yukleme ilerlemesi gosterilebilsin diye XMLHttpRequest (fetch yukleme ilerlemesi vermez)
@@ -1121,6 +1148,8 @@
     }
     const yenile = () => listeCiz(container, view, [null]).catch((e) => UI.toast(e.message, 'error'));
     if (ilkCizim) {
+      // Yazılmış süzgeç sayfayla saklanır ama fatura bağlantılarını engellemez
+      container.querySelectorAll('.fa-liste-filtre :is(input, select), #fa-otomatik-stok').forEach((el) => { el.dataset.suzgec = ''; });
       for (const dugme of container.querySelectorAll('[data-fa-dosya]')) {
         dugme.addEventListener('click', () => container.querySelector(`#${dugme.dataset.faDosya}`).click());
       }
@@ -1232,7 +1261,19 @@
         if (gorunum.detayIstegi === detayIstegi) detay.removeAttribute('aria-busy');
       }
     };
-    for (const satir of satirlar) satir.addEventListener('click', () => sec(satir));
+    for (const satir of satirlar) {
+      satir.addEventListener('click', () => sec(satir));
+      // Çift tık ya da Enter faturayı doğrudan açar; tek tık ve boşluk yandaki özeti gösterir
+      const ac = (e) => {
+        if (e.target.closest('a, input, [data-gor]') || (e.type === 'keydown' && (e.key !== 'Enter' || e.repeat))) return;
+        e.preventDefault();
+        view.donusFaturaId = Number(satir.dataset.id);
+        view.acik = view.donusFaturaId;
+        view.render(view.kok || container);
+      };
+      satir.addEventListener('dblclick', ac);
+      satir.addEventListener('keydown', ac);
+    }
     const secili = satirlar.find((tr) => Number(tr.dataset.id) === (view.donusFaturaId || view.seciliFaturaId)) || satirlar[0];
     if (otomatik) {
       // Otomatik yenileme seçili ayrıntıyı da yeniden çizmez.
@@ -1253,7 +1294,11 @@
       if (hedefSatir) hedefSatir.focus();
     }
     const kok = view.kok || container;
-    async function fotoGonder(dosyalar, is, kilidiAc) {
+    const mevcutuAc = (id) => {
+      view.acik = id;
+      view.render(kok).catch((e) => UI.toast(e.message, 'error'));
+    };
+    async function fotoGonder(dosyalar, is, kilidiAc, secim) {
       const goster = (metin, oran) => {
         is.metin = metin;
         is.oran = oran;
@@ -1338,7 +1383,7 @@
         const disOnay = kok.querySelector('#fa-dis-okuma');
         if (disOnay?.checked) govde.dis_aktarim_onayi = true;
         if (disOnay) disOnay.checked = false;
-        const r = await ilerlemeliGonder('/api/faturalar', govde, (o) => goster(`Gönderiliyor (${sayfalar.length} sayfa)… %${Math.round(o * 100)}`, o));
+        const r = await ilerlemeliGonder(`/api/faturalar${secim}`, govde, (o) => goster(`Gönderiliyor (${sayfalar.length} sayfa)… %${Math.round(o * 100)}`, o));
         listeYenilemesiniIste(kok, view);
         if (r.dis_aktarim_onayi_gerekli) UI.toast('Belge yapay zekâya gönderilmedi; yerel OCR ile okuyabilir ya da onay vererek yapay zekâyla okutabilirsiniz.');
         if (!stokBildir(r) && r.okuma_yolu === 'pdf_metin') UI.toast('PDF metin katmanından okundu; satırları kontrol edin.', 'success');
@@ -1350,15 +1395,7 @@
         }
         await view.render(kok);
       } catch (err) {
-        if (err.kod === 'kesin_mukerrer') {
-          const faturaId = err.faturaId;
-          UI.toast(err.message, 'error');
-          mukerrerKutusu(kok, faturaId, () => {
-            view.acik = faturaId;
-            view.render(kok).catch((e) => UI.toast(e.message, 'error'));
-          });
-          return false;
-        }
+        if (await mukerrerGoster(kok, err, mevcutuAc, () => gonder(dosyalar, '?ayri_belge=1'))) return false;
         let mesaj = err.message;
         if (err.name === 'PasswordException') mesaj = 'PDF parola korumalı. Parolasız bir kopya seçin.';
         else if (/PDF|Invalid/i.test(err.name + err.message) && !/gönderil|Sunucu/.test(err.message)) mesaj = 'PDF açılamadı (dosya bozuk olabilir).';
@@ -1368,7 +1405,7 @@
         kilidiAc();
       }
     }
-    const gonder = (dosyalar) => {
+    const gonder = (dosyalar, secim = '') => {
       const secilecek = [...(dosyalar || [])];
       if (!secilecek.length || aktifFotoYukleme) return;
       const is = { kok, metin: '', oran: null };
@@ -1383,7 +1420,7 @@
         fotoYuklemeDurumunuYansit(kok);
       };
       try {
-        return SayfaIsleri.izle(kok, () => fotoGonder(secilecek, is, kilidiAc));
+        return SayfaIsleri.izle(kok, () => fotoGonder(secilecek, is, kilidiAc, secim));
       } catch (err) {
         kilidiAc();
         throw err;
@@ -1432,33 +1469,33 @@
         if (!dosyalar.length) return;
         netlikliGonder(dosyalar);
       });
-      container.querySelector('#fa-elle').addEventListener('click', UI.kilitli(async () => {
-        try {
-          const r = await Api.post('/api/faturalar/elle', {});
-          view.acik = r.id;
-          view.elleBasla = true;
-          view.render(view.kok || container);
-        } catch (err) {
-          UI.toast(err.message, 'error');
-        }
-      }));
+      container.querySelector('#fa-elle').addEventListener('click', () => {
+        // Kayıt ilk "Kaydet"te açılır: vazgeçilen boş fatura listede kalmaz
+        view.acik = YENI_ELLE;
+        view.elleBasla = true;
+        view.render(view.kok || container).catch((e) => UI.toast(e.message, 'error'));
+      });
       container.querySelector('#fa-xml').addEventListener('change', async (e) => {
         const dosya = e.target.files[0];
-        if (!dosya) return;
+        e.target.value = ''; // aynı dosya yeniden seçilebilsin
+        if (dosya) await xmlGonder(dosya);
+      });
+      const xmlGonder = async (dosya, secim = '') => {
+        kok.querySelector('#fa-mukerrer')?.remove();
         try {
           const headers = { 'Content-Type': 'application/octet-stream' };
           if (kok.querySelector('#fa-otomatik-stok').checked) headers['X-Eczam-Otomatik-Stok'] = '1';
-          const res = await fetch('/api/faturalar/xml', { method: 'POST', credentials: 'same-origin', headers, body: dosya });
+          const res = await fetch(`/api/faturalar/xml${secim}`, { method: 'POST', credentials: 'same-origin', headers, body: dosya });
           const d = await res.json();
-          if (!res.ok) throw new Error(d.error || 'Yüklenemedi');
+          if (!res.ok) throw yuklemeHatasi(res.status, d);
           listeYenilemesiniIste(kok, view);
           if (!stokBildir(d)) UI.toast('e-Fatura eklendi', 'success');
           view.acik = d.id;
           view.render(view.kok || container);
         } catch (err) {
-          UI.toast(err.message, 'error');
+          if (!(await mukerrerGoster(kok, err, mevcutuAc, () => xmlGonder(dosya, '?ayri_belge=1')))) UI.toast(err.message, 'error');
         }
-      });
+      };
     }
     // Sonuç kartı her çizimde yenidir; sürükle-bırak da güncel karta bağlanır.
     const birakma = container.querySelector('#fa-liste-kart');
@@ -1749,12 +1786,18 @@
     });
   }
 
+  // Henüz kaydedilmemiş elle fatura; kayıt ilk "Kaydet"te açılır
+  const YENI_ELLE = 'yeni';
+
   async function ayrintiCiz(container, view) {
     const beklenenId = view.acik;
     if (!beklenenId) return;
     const oturum = ++ayrintiOturumu;
     const sorgu = view.kalemleriAcikId === beklenenId ? '' : '?kalemler=gerektiginde';
-    const f = await Api.get(`/api/faturalar/${beklenenId}${sorgu}`);
+    const f = beklenenId === YENI_ELLE
+      ? { id: YENI_ELLE, kaynak: 'elle', durum: 'bekliyor', belge_turu: 'alis', para_birimi: 'TRY', kalemler: [], uyarilar: [] }
+      : await Api.get(`/api/faturalar/${beklenenId}${sorgu}`);
+    const kayitli = () => f.id !== YENI_ELLE;
     if (!container.isConnected || view.kok !== container || view.acik !== beklenenId || ayrintiOturumu !== oturum) return;
     if (f.kalemler_bekliyor) {
       const baslik = [f.tedarikci_ad, f.fatura_no].filter(Boolean).join(' · ') || `Fatura #${f.id}`;
@@ -1824,10 +1867,10 @@
         ${stokBagli && !f.iptal_tarihi ? '<button type="button" class="secondary" id="fa-stok-geri-al" title="Stoğa giren ürünleri düşer ve tedarikçi borcunu ters kayıtla kapatır; fatura yeniden düzenlenip stoğa alınabilir">↶ Stok girişini geri al</button>' : ''}
         ${cariKilitli && !stokBagli && !f.iptal_tarihi ? '<button type="button" class="secondary" id="fa-ters-islem" title="Cari hareketi silmeden ters kayıtla düzeltir">↺ Cari ters kayıt</button>' : ''}
         ${f.ters_islem_hareket_id ? `<span class="badge muted" title="Bu faturanın cari hareketi ters kayıt #${f.ters_islem_hareket_id} ile düzeltildi">↺ Ters kayıt (#${f.ters_islem_hareket_id})</span>` : ''}
-        <a class="dugme secondary" href="/api/faturalar/${f.id}/excel" download>⬇ Excel</a>
+        ${kayitli() ? `<a class="dugme secondary" href="/api/faturalar/${f.id}/excel" download>⬇ Excel</a>` : ''}
         ${f.kaynak === 'foto' && (f.sayfa_sayisi || 0) > 0 && !kilitli && f.durum !== 'okunuyor' ? '<button type="button" class="secondary" id="fa-yerel-oku" title="Yapay zekâ olmadan tarayıcıda yerel OCR ile oku">🔍 Yerel OCR ile oku</button>' : ''}
         ${f.kaynak === 'foto' && !kilitli ? '<button class="secondary" id="fa-oku">↻ Yeniden oku</button>' : ''}
-        ${stokBagli || f.tedarikci_hareket_id || f.bagli_gecmis || f.durum === 'okunuyor' ? '' : '<button class="secondary" id="fa-sil">Sil</button>'}
+        ${!kayitli() || stokBagli || f.tedarikci_hareket_id || f.bagli_gecmis || f.durum === 'okunuyor' ? '' : '<button class="secondary" id="fa-sil">Sil</button>'}
       </div>
       <div class="card" id="fa-ocr-durum" role="status" hidden style="margin-bottom:12px"></div>
       ${f.durum === 'okunuyor' ? '<div class="card" style="margin-bottom:12px">⏳ Yapay zekâ faturayı okuyor; sayfa birkaç saniyede kendini yenileyecek.</div>' : ''}
@@ -1839,11 +1882,11 @@
       ${f.kalemler.length && f.durum !== 'okunuyor' ? '<div class="card" id="fa-kontrol" style="margin-bottom:12px"><span class="form-ipucu">Kontrol listesi hazırlanıyor…</span></div>' : ''}
       ${fiyatOzeti(f)}
       ${f.uyarilar.length ? `<div class="card" style="margin-bottom:12px;border-left:4px solid var(--warning)"><b>Kontrol edin</b><ul style="margin:6px 0 0;padding-left:18px">${f.uyarilar.map((u) => `<li>${UI.esc(u)}</li>`).join('')}</ul></div>` : ''}
-      ${ozgunKart(f)}
+      ${kayitli() ? ozgunKart(f) : ''}
       ${yzKullanimHtml(f.yz_kullanimi)}
       ${(belgeTuru === 'genel_gider' || belgeTuru === 'hizmet') && !f.iptal_tarihi ? '<div class="card" id="fa-gider-baglanti" style="margin-bottom:12px"><span class="form-ipucu">Gider bağlantısı kontrol ediliyor…</span></div>' : ''}
       ${belgeTuru === 'alis' && f.kalemler.length && f.durum !== 'okunuyor' ? '<div id="fa-kampanya-kart"></div>' : ''}
-      ${f.iptal_tarihi ? '' : `<div class="card" id="fa-arsiv-meta" style="margin-bottom:12px">
+      ${f.iptal_tarihi || !kayitli() ? '' : `<div class="card" id="fa-arsiv-meta" style="margin-bottom:12px">
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
           <button type="button" class="secondary" id="fa-favori-btn" aria-pressed="${f.favori ? 'true' : 'false'}" title="Favorilere ekle / çıkar">${f.favori ? '★ Favori' : '☆ Favorilere ekle'}</button>
           <label for="fa-etiket-girdi" class="form-ipucu">Etiketler</label>
@@ -2460,7 +2503,7 @@
       if (k && !cizildi) kaynakBilgi.textContent += ' · belgede konum bilgisi yok';
       kaynakBilgi.dataset.vurgu = cizildi ? '1' : '0';
     });
-    Api.get(`/api/faturalar/${f.id}/kaynaklar`).then((k) => {
+    if (kayitli()) Api.get(`/api/faturalar/${f.id}/kaynaklar`).then((k) => {
       if (ayrintiOturumu !== oturum || !form.isConnected) return;
       kaynaklar = k.guncel || null;
       kaynakKontrol = k.guncel?.ozet?.kontrol_sayisi || 0;
@@ -2492,6 +2535,30 @@
       container.contains(form);
     const formAktifMi = () => ayniFormMu() && container.getRootNode() === document;
     let kaydediliyor = false;
+    // Yeni elle fatura: kayıt açılıp satırlar yazılır. Yazılamazsa boş kayıt bırakılmaz, form olduğu gibi kalır.
+    const ilkKaydet = async (veri) => {
+      const acilan = await Api.post('/api/faturalar/elle', {});
+      try {
+        const r = await Api.put(`/api/faturalar/${acilan.id}`, { ...veri, onayla: false, otomatik_stok: false, revizyon: acilan.revizyon });
+        const ayni = ayniFormMu();
+        f.id = acilan.id;
+        f.revizyon = r.revizyon;
+        if (ayni) view.acik = f.id;
+        return r;
+      } catch (err) {
+        await Api.del(`/api/faturalar/${acilan.id}`).catch(() => {});
+        throw err;
+      }
+    };
+    // İlk kayıttan sonra onay olmadıysa: satırlar kayıtlı, engel kontrol listesinde görünür
+    const onayEngeliniGoster = async (mesaj, stokSecili) => {
+      await ayrintiCiz(container, view).catch((e) => UI.toast(e.message, 'error'));
+      if (container.getRootNode() !== document) return;
+      const stokKutusu = container.querySelector('#fa-stok-sec');
+      if (stokKutusu) stokKutusu.checked = stokSecili;
+      UI.toast(mesaj, 'error');
+      container.querySelector('#fa-kontrol')?.scrollIntoView({ block: 'start' });
+    };
     form.addEventListener('submit', UI.kilitli(async (e) => {
       e.preventDefault();
       if (kaydediliyor || kilitli || !formAktifMi()) return;
@@ -2537,15 +2604,23 @@
         }
       };
       let sonuc;
+      let ilkKayit = false;
+      const stokSecili = Boolean(form.querySelector('#fa-stok-sec')?.checked);
       try {
-        const otomatik_stok = onayla && Boolean(form.querySelector('#fa-stok-sec')?.checked);
+        const otomatik_stok = onayla && stokSecili;
         const govdeVerisi = { ...v, kalemler, onayla, otomatik_stok, kontrol_onay, revizyon: f.revizyon };
+        if (!kayitli()) {
+          sonuc = await ilkKaydet(govdeVerisi);
+          govdeVerisi.revizyon = f.revizyon;
+          ilkKayit = true;
+        }
         // Tedarikçi bilinmiyorsa sunucu hiçbir şey yazmadan sorar; seçimle onay, stok ve borç birlikte yazılır
-        sonuc = otomatik_stok
+        if (!ilkKayit || onayla) sonuc = otomatik_stok
           ? await window.TedarikciSecimi.sorarak((ek) => Api.put(`/api/faturalar/${f.id}`, { ...govdeVerisi, ...ek, tedarikci_sor: true, skt_bos_sor: true }))
           : await Api.put(`/api/faturalar/${f.id}`, govdeVerisi);
         if (!sonuc) {
           kaydediliyor = false;
+          if (ilkKayit && ayniFormMu()) return void await onayEngeliniGoster('Fatura kaydedildi, onaylanmadı.', stokSecili);
           if (ayniFormMu()) {
             kilidiAc();
             onayDurumu();
@@ -2554,6 +2629,7 @@
         }
       } catch (err) {
         kaydediliyor = false;
+        if (ilkKayit && ayniFormMu()) return void await onayEngeliniGoster(`Fatura kaydedildi, onaylanmadı. ${err.message}`, stokSecili);
         if (ayniFormMu()) {
           kilidiAc();
           if (formAktifMi()) UI.toast(err.message, 'error');

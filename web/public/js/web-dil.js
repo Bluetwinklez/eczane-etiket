@@ -2362,6 +2362,7 @@ const WebDil = (() => {
     "Gider tipi": "Expense type",
     "Gider": "Expense",
     "Seçin…": "Choose…",
+    "Bu sayfada kaydedilmemiş bilgi ya da süren iş var; fatura açılmadı. Önce kaydedin ya da vazgeçin.": "This page has unsaved information or work in progress, so the invoice was not opened. Save or discard it first.",
     "SKT girilmedi": "Expiry date is missing",
     "SKT’siz kaydet": "Save without expiry date",
     "Karttaki tarihi kullan": "Use the date on the product card",

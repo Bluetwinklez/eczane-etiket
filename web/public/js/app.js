@@ -440,10 +440,11 @@ let aktifSayfa = null;
 let istekSayfasi = null;
 let sayfasizIstek = false;
 
-function taslakVar(sayfa) {
+// suzgecsiz: liste süzgeci (data-suzgec) sorgulu bağlantıyı durduracak bir taslak sayılmaz
+function taslakVar(sayfa, suzgecsiz = false) {
   if (sayfa.taslak?.()) return true;
   for (const [alan, ilk] of sayfa.alanlar) {
-    if (alan.isConnected && alanDegeri(alan) !== ilk) return true;
+    if (alan.isConnected && alanDegeri(alan) !== ilk && !(suzgecsiz && alan.dataset.suzgec !== undefined)) return true;
   }
   return false;
 }
@@ -491,13 +492,19 @@ function sakliKutu() {
   return kutu;
 }
 
+// Fatura bağlantısı yarım iş yüzünden açılmadıysa kullanıcı nedenini görür
+const baglantiAcilmadi = (adres) => {
+  if (/[?&]fatura=/.test(adres)) UI.toast(WebDil.t('Bu sayfada kaydedilmemiş bilgi ya da süren iş var; fatura açılmadı. Önce kaydedin ya da vazgeçin.'), 'warning');
+};
+
 function sayfayiBirak(hedef, adres) {
   const sayfa = aktifSayfa;
   if (!sayfa) return true;
   sayfa.pencereler = sayfa.pencereler.filter((m) => m.isConnected);
   // Sorgulu baglanti ayni sayfadaki canli isi veya taslagi silemez.
-  if (sayfa.key === hedef && (sayfa.mesgul || (sayfa.adres !== adres && taslakVar(sayfa)))) {
+  if (sayfa.key === hedef && (sayfa.mesgul || (sayfa.adres !== adres && taslakVar(sayfa, true)))) {
     history.replaceState(null, '', sayfa.adres);
+    baglantiAcilmadi(adres);
     return false;
   }
   const pencereler = sayfa.pencereler.filter((m) => {
@@ -809,9 +816,12 @@ async function rotayiRenderEt() {
   // kullanici geri dondugunde kaldigi yerden devam eder (bkz. sayfayiBirak).
   const eskiContent = document.getElementById('content');
   const sakli = SAKLI_SAYFALAR.get(key);
-  if (sakli && (!hashSorgu || adres === sakli.adres || sakli.mesgul || taslakVar(sakli))) {
+  if (sakli && (!hashSorgu || adres === sakli.adres || sakli.mesgul || taslakVar(sakli, true))) {
     SAKLI_SAYFALAR.delete(key);
-    if (hashSorgu && adres !== sakli.adres) history.replaceState(null, '', sakli.adres);
+    if (hashSorgu && adres !== sakli.adres) {
+      history.replaceState(null, '', sakli.adres);
+      baglantiAcilmadi(adres);
+    }
     eskiContent.replaceWith(sakli.content);
     sakli.content.id = 'content';
     // Pencereler acildiklari sirayla govdeye doner (gizli kutu govdenin sonunda kalir)
