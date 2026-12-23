@@ -1,12 +1,12 @@
 {
   "surum": 1,
-  "kaynak_commit": "00daae4",
+  "kaynak_commit": "5eb3db10 sonrasi",
   "alan_sayisi": 39,
   "surumler": {
-    "ozgun": {"dogru":39,"uyarilar":[],"yanlis":[]},
-    "kucuk-70": {"dogru":15,"uyarilar":["dusuk-cozunurluk"],"yanlis":["kalem_1.urun_adi","kalem_1.miktar","kalem_1.mf","kalem_1.birim_fiyat","kalem_1.iskonto_orani","kalem_1.kdv_orani","kalem_1.tutar","kalem_1.psf","kalem_3.urun_adi","kalem_3.miktar","kalem_3.mf","kalem_3.birim_fiyat","kalem_3.iskonto_orani","kalem_3.kdv_orani","kalem_3.tutar","kalem_3.psf","kalem_4.urun_adi","kalem_4.miktar","kalem_4.mf","kalem_4.birim_fiyat","kalem_4.iskonto_orani","kalem_4.kdv_orani","kalem_4.tutar","kalem_4.psf"]},
-    "kucuk-50": {"dogru":14,"uyarilar":["dusuk-cozunurluk"],"yanlis":["tarih","kalem_1.urun_adi","kalem_1.miktar","kalem_1.mf","kalem_1.birim_fiyat","kalem_1.iskonto_orani","kalem_1.kdv_orani","kalem_1.tutar","kalem_1.psf","kalem_3.urun_adi","kalem_3.miktar","kalem_3.mf","kalem_3.birim_fiyat","kalem_3.iskonto_orani","kalem_3.kdv_orani","kalem_3.tutar","kalem_3.psf","kalem_4.urun_adi","kalem_4.miktar","kalem_4.mf","kalem_4.birim_fiyat","kalem_4.iskonto_orani","kalem_4.kdv_orani","kalem_4.tutar","kalem_4.psf"]},
-    "bulanik-1": {"dogru":23,"uyarilar":[],"yanlis":["kalem_3.urun_adi","kalem_3.miktar","kalem_3.mf","kalem_3.birim_fiyat","kalem_3.iskonto_orani","kalem_3.kdv_orani","kalem_3.tutar","kalem_3.psf","kalem_4.urun_adi","kalem_4.miktar","kalem_4.mf","kalem_4.birim_fiyat","kalem_4.iskonto_orani","kalem_4.kdv_orani","kalem_4.tutar","kalem_4.psf"]},
-    "bulanik-2": {"dogru":4,"uyarilar":["bulanik"],"yanlis":["fatura_no","vkn","tarih","kdv_haric","toplam","kalem_1.urun_adi","kalem_1.miktar","kalem_1.mf","kalem_1.birim_fiyat","kalem_1.iskonto_orani","kalem_1.kdv_orani","kalem_1.tutar","kalem_1.psf","kalem_2.urun_adi","kalem_2.miktar","kalem_2.mf","kalem_2.kdv_orani","kalem_2.tutar","kalem_2.psf","kalem_3.urun_adi","kalem_3.miktar","kalem_3.mf","kalem_3.birim_fiyat","kalem_3.iskonto_orani","kalem_3.kdv_orani","kalem_3.tutar","kalem_3.psf","kalem_4.urun_adi","kalem_4.miktar","kalem_4.mf","kalem_4.birim_fiyat","kalem_4.iskonto_orani","kalem_4.kdv_orani","kalem_4.tutar","kalem_4.psf"]}
+    "ozgun": {"dogru":39,"uyarilar":[],"yanlis":[],"yanlis_dolu":[]},
+    "kucuk-70": {"dogru":39,"uyarilar":["dusuk-cozunurluk"],"yanlis":[],"yanlis_dolu":[]},
+    "kucuk-50": {"dogru":37,"uyarilar":["dusuk-cozunurluk"],"yanlis":["tarih","kalem_4.kdv_orani"],"yanlis_dolu":[]},
+    "bulanik-1": {"dogru":39,"uyarilar":[],"yanlis":[],"yanlis_dolu":[]},
+    "bulanik-2": {"dogru":4,"uyarilar":["bulanik"],"yanlis":["fatura_no","vkn","tarih","kdv_haric","toplam","kalem_1.urun_adi","kalem_1.miktar","kalem_1.mf","kalem_1.birim_fiyat","kalem_1.iskonto_orani","kalem_1.kdv_orani","kalem_1.tutar","kalem_1.psf","kalem_2.urun_adi","kalem_2.miktar","kalem_2.mf","kalem_2.kdv_orani","kalem_2.tutar","kalem_2.psf","kalem_3.urun_adi","kalem_3.miktar","kalem_3.mf","kalem_3.birim_fiyat","kalem_3.iskonto_orani","kalem_3.kdv_orani","kalem_3.tutar","kalem_3.psf","kalem_4.urun_adi","kalem_4.miktar","kalem_4.mf","kalem_4.birim_fiyat","kalem_4.iskonto_orani","kalem_4.kdv_orani","kalem_4.tutar","kalem_4.psf"],"yanlis_dolu":["kalem_1.urun_adi","kalem_2.urun_adi","kalem_4.urun_adi"]}
   }
 }

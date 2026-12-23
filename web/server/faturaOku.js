@@ -841,7 +841,7 @@ function disAktarimOnayiKullan(faturaId, onayId) {
 }
 
 const faturaOkuExports = {
-  qrCoz, sayiCoz, normalize, qrUygula, kontrolEt, tutarsizAlanlar, kdvDilimleriCoz, vadeTamamla, duzeltmeHatasi, yapayZekaIleOku, kalemGuveni, SEMA,
+  qrCoz, sayiCoz, normalize, qrUygula, kontrolEt, satirTutariUyusuyor, tutarsizAlanlar, kdvDilimleriCoz, vadeTamamla, duzeltmeHatasi, yapayZekaIleOku, kalemGuveni, SEMA,
   yapisalKaynaklar, kaynaklariYaz, elleDuzeltmeKaynaklari, guncelKaynaklar, kaynakGecmisi, okumaKaydiYaz, kaynakOzeti,
   okumaKayitlari, okumaHataKodu, disAktarimOnayiEkle, disAktarimOnayiKullan
 };

@@ -32,10 +32,13 @@ function rakamlastir(tok) {
 function sayiAdaylari(tok) {
   const adaylar = [];
   const ekle = (ham, ek) => {
-    const { yeni, degisim } = rakamlastir(ham);
+    const { yeni: duz, degisim } = rakamlastir(ham);
+    // Kuruş virgülü nokta okunmuş binlikli tutarın başka okuması yoktur: "2.666.64" = 2.666,64
+    const yeni = duz.replace(/^(-?\d{1,3}(?:\.\d{3})+)\.(\d{2})$/, '$1,$2');
+    const noktali = yeni !== duz;
     if (!/^-?\d+(?:[.,]\d+)*$/.test(yeni)) return;
     const deger = sayiCoz(yeni);
-    if (deger !== null) adaylar.push({ deger, yeni, degisim: degisim + ek, ham: tok });
+    if (deger !== null) adaylar.push({ deger, yeni, degisim: degisim + ek, ham: tok, ...(noktali ? { noktali } : {}) });
   };
   ekle(tok, 0);
   // Para simgesi harf okunabilir: "t21,35" hem 121,35 hem ₺21,35 adayıdır
@@ -124,6 +127,7 @@ function dogrudanHucre(k, alan, ham, tamsayi = false) {
   const a = sayiAdaylari(ham).find((x) => !x.degisim && (tamsayi ? Number.isInteger(x.deger) && x.deger < 100000 : true));
   k[alan] = a ? a.deger : null;
   if (!a) k._meta.belirsiz.push(alan);
+  else if (a.noktali) k._meta.duzeltilen.push({ alan, ham, yeni: a.yeni });
 }
 // KDV oranı satır hesabına girmez: açık okuma alınır, düzeltilmiş okuma belgenin KDV toplamıyla doğrulanana dek bekler
 function kdvHucresi(k, ham) {
@@ -140,7 +144,7 @@ function kalemYap(c) {
     iskonto_orani: c.secim.iskonto_orani ? c.secim.iskonto_orani.deger : null, kdv_orani: null, kdv_tutari: null,
     tutar: c.secim.tutar ? c.secim.tutar.deger : null, parti_no: null, skt: null
   };
-  for (const [alan, a] of Object.entries(c.secim)) if (a?.degisim) k._meta.duzeltilen.push({ alan, ham: a.ham, yeni: a.yeni });
+  for (const [alan, a] of Object.entries(c.secim)) if (a?.degisim || a?.noktali) k._meta.duzeltilen.push({ alan, ham: a.ham, yeni: a.yeni });
   if (c.mfHam !== undefined && c.mfHam !== null) {
     // Tek başına "o" sıfırdan başka rakam olamaz; diğer harfli okumalar doğrulanamadığından boş kalır
     if (/^[oO]$/.test(c.mfHam)) k._meta.duzeltilen.push({ alan: 'mf', ham: c.mfHam, yeni: '0' });
@@ -261,6 +265,14 @@ function supheliKalem(parcalar, sutunlar, birimMi) {
       k.birim_fiyat = null;
       k._meta.belirsiz.push('birim_fiyat');
     }
+  }
+  // Adet × net fiyat yazılı tutarı vermiyorsa ya da başlıktaki sütundan çok sayı hücresi varsa (tanınmayan sütun) adet kesin değildir
+  const net = h.hucre.net === undefined ? null : paraAdaylari(h.hucre.net).find((a) => !a.degisim);
+  const celiski = net && k.miktar && k.tutar !== null && !yakin(satirMaliyeti({ miktar: k.miktar, birim_fiyat: net.deger }).hesaplanan_tutar, k.tutar);
+  if (k.miktar !== null && (celiski || son.length > sutunlar.length)) {
+    k.miktar = null;
+    k._meta.belirsiz.push('miktar');
+    delete k._meta.okunan_fiyat;
   }
   kdvTutariHesapla(k);
   return k;
