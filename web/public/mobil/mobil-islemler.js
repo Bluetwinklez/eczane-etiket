@@ -138,7 +138,7 @@ window.EczamEklenti = (M) => {
             if (metin === sonOkunan && simdi - sonZaman < 2500) return;
             sonOkunan = metin;
             sonZaman = simdi;
-            if (navigator.vibrate) navigator.vibrate(40);
+            M.titre(40);
             try {
               const { ilac, ek } = await barkodCoz(metin);
               if (!oturumEtkin(oturumNo)) return;
@@ -172,7 +172,7 @@ window.EczamEklenti = (M) => {
 
   // ---------- Akilli oneriler ----------
   async function oneriEkrani() {
-    cerceve('Akıllı Öneriler', 'ozet', '<div class="yukleniyor">Yükleniyor…</div>', { geri: true });
+    cerceve('Akıllı Öneriler', 'ozet', '<div class="yukleniyor" role="status"><span>Yükleniyor…</span><i></i><i></i><i></i><i></i></div>', { geri: true });
     const guncel = ekranGuncelligi($('main', uyg));
     let o;
     try {
@@ -501,7 +501,8 @@ window.EczamEklenti = (M) => {
           if (!guncel()) return;
           if (s.kuyrukta) return kuyrukSayfasi(s);
           if (s.kasa_kapali) kapanisUyarisi($('#hs-kapanis'), true);
-          const perde = sayfaAc(`<h2 style="font-family:var(--font-baslik);font-size:26px;margin:0 0 6px">Satış tamamlandı ✓</h2>
+          M.titre(40);
+          const perde = sayfaAc(`<h2 style="font-family:var(--font-baslik);font-size:var(--yazi-buyuk);margin:0 0 6px">Satış tamamlandı ✓</h2>
             <div class="kart bg-yesil"><h2>Toplam</h2><div class="tutar">${tl(s.toplam_tutar)}</div><div class="fark">Fiş no #${s.id}</div></div>
             ${s.kasa_kapali ? '<p class="alt-yazi">Bugünün kasası kapatıldı; bu işlem kapanışa girmedi</p>' : ''}
             ${(s.uyarilar || []).map((u) => `<div class="hata-kutu" style="background:var(--sari)">${esc(u.mesaj || u)}</div>`).join('')}
@@ -523,6 +524,7 @@ window.EczamEklenti = (M) => {
             return;
           }
           const ipucu = /reçete|recete/i.test(e.message) ? ' Reçeteli ürünler için bilgisayardaki satış ekranını kullanın.' : '';
+          M.titre([40, 60, 40]);
           if (guncel()) toast(hataMesaji(e) + ipucu);
         } finally {
           satisBekliyor = false;
@@ -690,7 +692,7 @@ window.EczamEklenti = (M) => {
       `<input class="alan" id="m-ara" placeholder="Ad veya telefon ara" aria-label="Müşteri ara" autocomplete="off" />
        <div class="arac-satir"><div class="cipler">${[['hepsi', 'Tümü'], ['borclu', 'Veresiye borcu']].map(([k, a]) => `<button class="hap ${musteriSekme === k ? 'secili' : ''}" data-sekme="${k}">${a}</button>`).join('')}</div>
        ${musteriSekme === 'hepsi' ? '<select class="alan" id="m-sirala" aria-label="Müşteri sıralaması"><option value="ad">Ad (A–Z)</option><option value="ad_ters">Ad (Z–A)</option><option value="puan">Puana göre</option></select>' : ''}</div>
-       <div id="m-liste" style="margin-top:10px"><div class="yukleniyor">Yükleniyor…</div></div>
+       <div id="m-liste" style="margin-top:10px"><div class="yukleniyor" role="status"><span>Yükleniyor…</span><i></i><i></i><i></i><i></i></div></div>
        <div id="m-sayfa" role="status"></div><button class="hap" id="m-devam" hidden>Daha fazla göster</button>
        <div class="alt-eylem"><button class="hap siyah" id="m-yeni">Yeni müşteri</button></div>`,
       { geri: true }
@@ -837,7 +839,7 @@ window.EczamEklenti = (M) => {
   }
 
   async function musteriKarti(id) {
-    const perde = sayfaAc('<div class="yukleniyor">Yükleniyor…</div>');
+    const perde = sayfaAc('<div class="yukleniyor" role="status"><span>Yükleniyor…</span><i></i><i></i><i></i><i></i></div>');
     try {
       const [m, v] = await Promise.all([get('/api/musteriler/' + id, { onbellek: true }), get('/api/veresiye/' + id, { onbellek: true }).catch(() => null)]);
       const saglik = [m.kronik_hastaliklar && 'Kronik: ' + m.kronik_hastaliklar, m.alerjiler && 'Alerji: ' + m.alerjiler, m.gebelik_durumu && m.gebelik_durumu !== 'yok' && 'Gebelik/emzirme'].filter(Boolean);
@@ -896,7 +898,7 @@ window.EczamEklenti = (M) => {
       'Siparişler',
       'urunler',
       `<div class="cipler">${[['acik', 'Açık'], ['tumu', 'Tümü']].map(([k, a]) => `<button class="hap ${siparisSekme === k ? 'secili' : ''}" data-sekme="${k}">${a}</button>`).join('')}</div>
-       <div id="sp-liste"><div class="yukleniyor">Yükleniyor…</div></div>`,
+       <div id="sp-liste"><div class="yukleniyor" role="status"><span>Yükleniyor…</span><i></i><i></i><i></i><i></i></div></div>`,
       { geri: true }
     );
     uyg.querySelectorAll('[data-sekme]').forEach((b) => (b.onclick = () => ((siparisSekme = b.dataset.sekme), siparislerEkrani())));
@@ -922,7 +924,7 @@ window.EczamEklenti = (M) => {
   }
 
   async function siparisKarti(id) {
-    const perde = sayfaAc('<div class="yukleniyor">Yükleniyor…</div>');
+    const perde = sayfaAc('<div class="yukleniyor" role="status"><span>Yükleniyor…</span><i></i><i></i><i></i><i></i></div>');
     try {
       const s = await get('/api/siparisler/' + id);
       const d = SIPARIS_DURUM[s.durum] || [s.durum, ''];
@@ -968,7 +970,7 @@ window.EczamEklenti = (M) => {
       kabul = { siparis: null, kalemler: new Map(), fatura: '', gonderiliyor: false };
     }
     if (sid && !kabul.siparis) {
-      cerceve('Mal Kabul', 'urunler', '<div class="yukleniyor">Yükleniyor…</div>', { geri });
+      cerceve('Mal Kabul', 'urunler', '<div class="yukleniyor" role="status"><span>Yükleniyor…</span><i></i><i></i><i></i><i></i></div>', { geri });
       const guncel = ekranGuncelligi($('main', uyg));
       try {
         const s = await get('/api/siparisler/' + sid);
@@ -1101,7 +1103,7 @@ window.EczamEklenti = (M) => {
   // ---------- Gorevler (yapilacaklar) ----------
   const ONCELIK = { yuksek: ['Yüksek', 'kirmizi'], orta: ['Orta', 'sari'], dusuk: ['Düşük', 'yesil'] };
   async function gorevlerEkrani() {
-    cerceve('Görevler', 'ozet', '<div class="yukleniyor">Yükleniyor…</div>', { geri: true });
+    cerceve('Görevler', 'ozet', '<div class="yukleniyor" role="status"><span>Yükleniyor…</span><i></i><i></i><i></i><i></i></div>', { geri: true });
     const guncel = ekranGuncelligi($('main', uyg));
     let liste;
     try {
@@ -1170,7 +1172,7 @@ window.EczamEklenti = (M) => {
 
   // ---------- Gunun kasasi (salt okunur) ----------
   async function kasaEkrani() {
-    cerceve('Günün Kasası', 'satis', '<div class="yukleniyor">Yükleniyor…</div>', { geri: true });
+    cerceve('Günün Kasası', 'satis', '<div class="yukleniyor" role="status"><span>Yükleniyor…</span><i></i><i></i><i></i><i></i></div>', { geri: true });
     const guncel = ekranGuncelligi($('main', uyg));
     let k;
     try {
@@ -1214,7 +1216,7 @@ window.EczamEklenti = (M) => {
   let muhasebeDonem = 'ay';
   async function muhasebeEkrani() {
     if (!yonetici()) return cerceve('Muhasebe', 'satis', hataKutusu({ message: 'Bu ekran eczacı ve yöneticiler içindir.' }), { geri: true });
-    cerceve('Muhasebe', 'satis', '<div class="yukleniyor">Yükleniyor…</div>', { geri: true });
+    cerceve('Muhasebe', 'satis', '<div class="yukleniyor" role="status"><span>Yükleniyor…</span><i></i><i></i><i></i><i></i></div>', { geri: true });
     const guncel = ekranGuncelligi($('main', uyg));
     const yerel = (d) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
     const simdi = new Date();
@@ -1262,7 +1264,7 @@ window.EczamEklenti = (M) => {
   async function depoCariEkrani(sorgu) {
     if (!yonetici()) return cerceve('Depo cari', 'ozet', hataKutusu({ message: 'Bu ekran eczacı ve yöneticiler içindir.' }), { geri: true });
     const tid = Number(sorgu && sorgu.get('id')) || null;
-    cerceve('Depo cari', 'ozet', '<div class="yukleniyor">Yükleniyor…</div>', { geri: true });
+    cerceve('Depo cari', 'ozet', '<div class="yukleniyor" role="status"><span>Yükleniyor…</span><i></i><i></i><i></i><i></i></div>', { geri: true });
     // Çerçeve <main> öğesini yeniler; güncellik yeni öğeye bağlanır
     const guncel = ekranGuncelligi($('main', uyg));
     try {
@@ -1296,7 +1298,7 @@ window.EczamEklenti = (M) => {
        <label class="etiket" for="ia-gun">Bir günün satışları</label><input class="alan" type="date" id="ia-gun" value="${esc(iadeGunu)}" />
        <p class="alt-yazi" id="ia-aciklama" style="margin-top:12px"></p>
        <p class="alt-yazi" id="ia-kapanis" role="status" hidden></p>
-       <div id="ia-liste"><div class="yukleniyor">Yükleniyor…</div></div>
+       <div id="ia-liste"><div class="yukleniyor" role="status"><span>Yükleniyor…</span><i></i><i></i><i></i><i></i></div></div>
        <button class="hap" type="button" id="ia-daha" style="width:100%;margin-top:10px" hidden>Daha fazla göster</button>`,
       { geri: true }
     );
@@ -1347,7 +1349,7 @@ window.EczamEklenti = (M) => {
   }
 
   async function iadeKarti(satisId) {
-    const perde = sayfaAc('<div class="yukleniyor">Yükleniyor…</div>');
+    const perde = sayfaAc('<div class="yukleniyor" role="status"><span>Yükleniyor…</span><i></i><i></i><i></i><i></i></div>');
     const kapat = () => perde.remove();
     try {
       const sat = await get('/api/iadeler/satis/' + satisId);
@@ -3418,7 +3420,7 @@ window.EczamEklenti = (M) => {
     return /^90\d{10}$/.test(d) ? d : null;
   };
   async function hatirlatmaEkrani() {
-    cerceve('İlaç Hatırlatmaları', 'ozet', '<div class="yukleniyor">Yükleniyor…</div>', { geri: true });
+    cerceve('İlaç Hatırlatmaları', 'ozet', '<div class="yukleniyor" role="status"><span>Yükleniyor…</span><i></i><i></i><i></i><i></i></div>', { geri: true });
     const guncel = ekranGuncelligi($('main', uyg));
     let liste;
     try {
@@ -3467,7 +3469,7 @@ window.EczamEklenti = (M) => {
   // ---------- Gun sonu ozeti (ciro, kar, kasa, en cok satanlar, dikkat edilecekler) ----------
   async function gunSonuEkrani() {
     if (!yonetici()) return cerceve('Gün Sonu', 'ozet', hataKutusu({ message: 'Bu ekran eczacı ve yöneticiler içindir.' }), { geri: true });
-    cerceve('Gün Sonu', 'ozet', '<div class="yukleniyor">Yükleniyor…</div>', { geri: true });
+    cerceve('Gün Sonu', 'ozet', '<div class="yukleniyor" role="status"><span>Yükleniyor…</span><i></i><i></i><i></i><i></i></div>', { geri: true });
     const guncel = ekranGuncelligi($('main', uyg));
     let d;
     try {

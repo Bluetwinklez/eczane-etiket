@@ -8,11 +8,11 @@ const GS1 = require('../public/mobil/gs1');
 
 const kaynak = (ad) => fs.readFileSync(path.join(__dirname, '../public/mobil', ad), 'utf8');
 
-test('Karekod dördüncü sekmedir, eski adres menüyü açar ve işlemler ayrı seçilir', () => {
+test('Karekod menüsü Tara sekmesindedir, eski adres menüyü açar ve işlemler ayrı seçilir', () => {
   const mobil = kaynak('mobil.js');
   const sekmeler = mobil.slice(mobil.indexOf('const SEKMELER'), mobil.indexOf('let bildirimSayisi'));
-  assert.deepEqual([...sekmeler.matchAll(/k: '(\w+)'/g)].map((m) => m[1]), ['ozet', 'urunler', 'asistan', 'tara', 'bildirim']);
-  assert.match(sekmeler, /'Karekod'/);
+  assert.deepEqual([...sekmeler.matchAll(/k: '(\w+)'/g)].map((m) => m[1]), ['ozet', 'urunler', 'tara', 'bildirim', 'asistan']);
+  assert.match(sekmeler, /k: 'tara', ad: 'Tara'/);
   assert.match(mobil, /tara: \(params\) => karekodMenuAcik \? EKRANLAR\.karekod\(params\) : taraEkrani\(params\)/);
   const raf = kaynak('raf-sayim.js');
   for (const yol of ['#/tara-islem?mod=sorgu', '#/tara-islem?mod=notlar', 'raflar', 'gecmis', 'skt', 'kontroller', 'ayarlar']) {

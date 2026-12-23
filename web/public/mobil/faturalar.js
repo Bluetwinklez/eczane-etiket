@@ -21,28 +21,10 @@ window.EczamFaturalar = (M) => {
   const yeniDurum = (sahip) => ({ sahip, suzgec: '', q: '', liste: [], imlec: null, sayilar: {}, kaydirma: 0, yuklendi: false });
   let durum = yeniDurum('');
   let yoklama = null;
-  let acikPencere = null;
-  M.ekranTemizle.push(() => { yoklama?.durdur(); yoklama = null; acikPencere = null; });
+  M.ekranTemizle.push(() => { yoklama?.durdur(); yoklama = null; });
   M.oturumTemizle.push(() => { durum = yeniDurum(''); });
 
-  // Telefonun Geri hareketi ayrıntıyı kapatır, listeden çıkarmaz (adres değişmediği için ekran yeniden çizilmez)
-  window.addEventListener('popstate', () => {
-    if (!acikPencere?.isConnected || !acikPencere.open) return;
-    acikPencere.querySelector('.ft-kalem-pencere-ust button, [data-g=kapat]')?.click();
-    // Kayıt sürüyorsa pencere kapanmaz; bir sonraki Geri yine pencereye gelsin
-    if (acikPencere.open) history.pushState({ fatura: true }, '', location.hash);
-  });
-  function geriyeBagla(secici) {
-    const pencere = document.querySelector(secici);
-    if (!pencere?.open) return;
-    acikPencere = pencere;
-    history.pushState({ fatura: true }, '', location.hash);
-    pencere.addEventListener('close', () => {
-      acikPencere = null;
-      if (history.state?.fatura && /^#\/faturalar/.test(location.hash)) history.back();
-    }, { once: true });
-  }
-
+  const imza = (f) => [f.durum, f.mal_kabul_id, f.toplam, f.odeme_durumu].join('|');
   function satir(f) {
     const asil = window.FaturaIslemleri.mukerrerFaturaId(f);
     const no = f.fatura_no || `#${Number(f.id)}`;
@@ -69,7 +51,7 @@ window.EczamFaturalar = (M) => {
       <div class="cipler fl-suzgec" role="group" aria-label="Fatura durumu">${SUZGECLER.map(([k, ad]) =>
         `<button type="button" class="hap" data-suzgec="${k}"><span>${ad}</span><b></b></button>`).join('')}</div>
       <div id="fl-durum" role="status"></div>
-      <section class="kart liste-kart" id="fl-liste" aria-label="Faturalar"><div class="yukleniyor">Yükleniyor…</div></section>
+      <section class="kart liste-kart" id="fl-liste" aria-label="Faturalar"><div class="yukleniyor" role="status"><span>Yükleniyor…</span><i></i><i></i><i></i><i></i></div></section>
       <button type="button" class="hap" id="fl-daha" hidden>Daha fazla göster</button>
       <div class="alt-eylem"><a class="hap siyah" id="fl-ekle" href="#/fatura-tara">${svg('arti')}<span>Fatura ekle</span></a></div>`);
     const ara = $('#fl-ara');
@@ -132,8 +114,14 @@ window.EczamFaturalar = (M) => {
           imlec = v.sonraki_imlec;
           kayitli ??= v.__onbellekten;
         } while (imlec && !devam && liste.length < hedef);
-        Object.assign(d, { liste, imlec, yuklendi: true });
+        const onceki = d.yuklendi && !devam ? new Map(d.liste.map((x) => [x.id, imza(x)])) : null;
+        const aramaAyni = d.sonArama === d.q + '|' + d.suzgec;
+        Object.assign(d, { liste, imlec, yuklendi: true, sonArama: d.q + '|' + d.suzgec });
         ciz();
+        // Yalnız yeni gelen ya da durumu değişen satır belirginleşir
+        if (onceki?.size && aramaAyni) for (const x of liste.slice(0, onceki.size + 3)) {
+          if (onceki.get(x.id) !== imza(x)) M.vurgula($(`[data-sira-id="${Number(x.id)}"]`, kutu)?.closest('.fl-satir'));
+        }
         bilgi.innerHTML = kayitli ? M.cevrimdisiNot({ __onbellekten: kayitli }) : '';
         if (sayilar && !kayitli) sayilariYukle(no);
       } catch (e) {
@@ -151,7 +139,7 @@ window.EczamFaturalar = (M) => {
       Object.assign(d, { liste: [], imlec: null, kaydirma: 0 });
       daha.hidden = true;
       bilgi.innerHTML = '';
-      kutu.innerHTML = '<div class="yukleniyor">Yükleniyor…</div>';
+      kutu.innerHTML = '<div class="yukleniyor" role="status"><span>Yükleniyor…</span><i></i><i></i><i></i><i></i></div>';
       window.scrollTo(0, 0);
       return yukle();
     };
@@ -173,7 +161,7 @@ window.EczamFaturalar = (M) => {
       const resim = e.target.closest('button[data-fatura]');
       if (resim) {
         M.faturaGoruntule(d.liste.find((f) => f.id === Number(resim.dataset.fatura)), resim, kutu);
-        return geriyeBagla('dialog.ft-gorucu');
+        return M.geriDurak();
       }
       const ac = e.target.closest('[data-ft-kalem]');
       if (!ac) return;
@@ -183,7 +171,7 @@ window.EczamFaturalar = (M) => {
     });
     async function ayrintiAc(f, dugme) {
       try {
-        await M.faturaAyrintisi(f, dugme, kutu, tazele, () => geriyeBagla('dialog.ft-kalem-pencere'));
+        await M.faturaAyrintisi(f, dugme, kutu, tazele, M.geriDurak);
       } catch (e) { toast(e.message); }
     }
 

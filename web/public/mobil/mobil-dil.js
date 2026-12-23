@@ -116,6 +116,7 @@
     'Çevrimdışı hazırlama bu tarayıcıda kullanılamıyor. Güvenli bağlantıyla desteklenen bir tarayıcıda açın.': 'Offline setup is not available in this browser. Open it over a secure connection in a supported browser.',
     'OCR dosyaları indirilemedi. Bağlantıyı kontrol edip yeniden deneyin.': 'The OCR files could not be downloaded. Check the connection and try again.',
     'Yerel OCR dosyalarını bağlantı varken bu telefona indirin. Güncellemeden sonra yeniden hazırlayın.': 'Download the local OCR files to this phone while connected. Do it again after an update.',
+    'Ana Sayfa': 'Home',
     'Tema': 'Theme', 'Cihaz teması': 'Device theme', 'Aydınlık': 'Light', 'Karanlık': 'Dark',
     'Tema tercihi kaydedilemedi': 'Could not save the theme preference',
     'Sunucu seçim ekranı açılsın mı? Bu iPhone’daki sunucu bildirimleri kapatılır.': 'Open server selection? Server notifications on this iPhone will be turned off.',

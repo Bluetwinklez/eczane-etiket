@@ -114,8 +114,7 @@ test('ayrıntı ve tarama ekranından dönünce liste aynı yerde ve aynı seçi
   await expect(page.locator('[data-suzgec="kontrol"]')).toHaveAttribute('aria-pressed', 'true');
   await expect(satirlar(page).nth(20)).toBeAttached();
   const dugme = satirlar(page).nth(18).locator('.fl-ac');
-  await dugme.scrollIntoViewIfNeeded();
-  await page.evaluate(() => globalThis.scrollBy(0, 330));
+  await dugme.evaluate((x) => x.scrollIntoView({ block: 'center' }));
   const yer = () => page.evaluate(() => Math.round(globalThis.scrollY));
   const y = await yer();
   expect(y).toBeGreaterThan(300);
