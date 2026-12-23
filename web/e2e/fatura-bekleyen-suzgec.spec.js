@@ -1,3 +1,4 @@
+/* global location -- page.evaluate tarayıcıda çalışır */
 // Onay bekleyen faturalar dönemden bağımsız görünür; yan menü sayısı, çip ve liste aynıdır. Etkin süzgeç yazılır, arama taşınmaz.
 const { test, expect, girisYap } = require('./yardimcilar');
 

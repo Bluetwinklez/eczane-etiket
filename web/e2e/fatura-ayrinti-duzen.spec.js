@@ -1,3 +1,4 @@
+/* global document, innerHeight, innerWidth -- page.evaluate tarayıcıda çalışır */
 // Fatura ayrıntısı tek ekranda çalışılır: künye, satırlar ve kaydetme düğmesi kaydırmadan görünür;
 // uyarılar tek listede düz cümledir ve satırına götürür. Liste 1366×768'de en az on satır gösterir.
 const { AxeBuilder } = require('@axe-core/playwright');
