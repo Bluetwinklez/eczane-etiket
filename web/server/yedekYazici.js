@@ -161,14 +161,15 @@ function adTarihi(ad) {
   return t ? Date.parse(`${t[1]}T${t[2]}:${t[3]}:${t[4]}Z`) : NaN;
 }
 // adlar: yeniden eskiye. Son `sakla` yedek dışındakileri verir; en çok bir eski yedek ayrıca korunur:
-// 1) Kalanların hepsi "-eksik" ise belgeleri içeren en yeni yedek, süresiz (yer açılıp yeni bir yedek alınana kadar).
+// 1) Kalanların hepsi "-eksik" ise son tam yedek, süresiz (yer açılıp belgeleri içeren yeni bir yedek alınana kadar);
+//    hiç tam yedek yoksa en yeni "-kayip".
 // 2) Değilse ve kalanlarda tam yedek yoksa son tam yedek, 90 günlük olana kadar: kayıp belgeler yalnız onda olabilir,
 //    ama kalıcı olarak kaybolmuş bir belge eski dosyayı sonsuza dek tutmasın.
 function silinecekYedekler(adlar, sakla, simdi = Date.now()) {
   const isaret = (ad) => ISARET_DESENI.exec(ad)?.[1];
   const [kalan, eski] = [adlar.slice(0, sakla), adlar.slice(sakla)];
   let koru;
-  if (kalan.every((ad) => isaret(ad) === 'eksik')) koru = eski.find((ad) => isaret(ad) !== 'eksik');
+  if (kalan.every((ad) => isaret(ad) === 'eksik')) koru = eski.find((ad) => !isaret(ad)) || eski.find((ad) => isaret(ad) === 'kayip');
   else if (kalan.every(isaret)) koru = eski.find((ad) => !isaret(ad) && simdi - adTarihi(ad) < KAYIP_SAKLAMA_MS);
   return eski.filter((ad) => ad !== koru);
 }

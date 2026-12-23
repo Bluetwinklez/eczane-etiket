@@ -370,7 +370,8 @@ test('hangi eski yedek korunur: kayıp belge 90 günü geçince eski dosyayı tu
   assert.deepEqual(korunan('t'.repeat(20)), []);
   assert.deepEqual(korunan('e'.repeat(14) + 'tt'), [14]);
   assert.deepEqual(korunan('e'.repeat(200) + 'tt'), [200], 'yer yokken süre sınırı yoktur');
-  assert.deepEqual(korunan('e'.repeat(14) + 'ekt'), [15], 'okunabilen bütün belgeler bir yeni yedektedir');
+  assert.deepEqual(korunan('e'.repeat(14) + 'ektt'), [16], 'kaybolan belge yalnız tam yedekte olabilir');
+  assert.deepEqual(korunan('e'.repeat(14) + 'ekk'), [15], 'tam yedek hiç yoksa okunabilen belgeleri içeren en yeni yedek');
   assert.deepEqual(korunan('k'.repeat(14) + 'kktt'), [16]);
   assert.deepEqual(korunan('k'.repeat(89) + 't'), [89]);
   assert.deepEqual(korunan('k'.repeat(90) + 't'), []);
