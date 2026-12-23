@@ -3,6 +3,7 @@ const { db } = require('../db');
 const { partiGiris, partiCikis } = require('../partiler');
 const { yerelGun } = require('../zaman');
 const { transferOnerileri } = require('../transferOnerileri');
+const TE = require('../transferEksik');
 
 const router = express.Router();
 
@@ -39,7 +40,7 @@ function transferGetir(id) {
        WHERE tk.transfer_id = ? ORDER BY i.ad, tk.skt`
     )
     .all(id);
-  return t;
+  return TE.ayrintiEkle(t);
 }
 
 function yetkiliMi(req, t, taraf) {
@@ -58,6 +59,7 @@ router.get('/', (req, res) => {
   let sql = `
     SELECT t.*, k.ad AS kaynak_sube, h.ad AS hedef_sube, g.ad_soyad AS gonderen,
            (SELECT SUM(adet) FROM transfer_kalemleri WHERE transfer_id = t.id) AS toplam_adet,
+           (SELECT COALESCE(SUM(kalan), 0) FROM transfer_eksikleri WHERE transfer_id = t.id) AS acik_eksik,
            (SELECT GROUP_CONCAT(DISTINCT i.ad) FROM transfer_kalemleri tk JOIN ilaclar i ON i.id = tk.ilac_id
              WHERE tk.transfer_id = t.id) AS urunler
     FROM transferler t
@@ -76,6 +78,11 @@ router.get('/', (req, res) => {
 
 router.get('/oneri', (req, res) => {
   res.json(transferOnerileri(req.user));
+});
+
+// Bu subenin gonderdigi ya da aldigi transferlerde cozum bekleyen eksik kutular
+router.get('/eksikler', (req, res) => {
+  res.json(TE.acikEksikler(req.user));
 });
 
 router.get('/:id', (req, res) => {
@@ -106,6 +113,9 @@ router.post('/', (req, res) => {
   }
   if (!birlesik.size) return res.status(400).json({ error: 'En az bir ürün ekleyin' });
 
+  const kutular = TE.gonderilenKutular(req.body.karekodlar, birlesik);
+  if (kutular.hata) return res.status(400).json({ error: kutular.hata });
+
   const hedefAdi = db.prepare('SELECT ad FROM subeler WHERE id = ?').get(hedef).ad;
   const enErkenSkt = req.body.oneri === true ? yerelGun() : null;
   let transferId;
@@ -124,6 +134,11 @@ router.post('/', (req, res) => {
         db.exec('ROLLBACK');
         return res.status(400).json({ error: `Yetersiz stok: ${ilac.ad} (mevcut: ${stok})` });
       }
+    }
+    const { plan, engel } = TE.kutuPlani(kutular.urunler, kaynak, req.body.oneri !== true && req.body.miadi_gecmis_dahil === true);
+    if (engel) {
+      db.exec('ROLLBACK');
+      return res.status(engel.status).json(engel.govde);
     }
     // Elle transferde miadi gecmis kutu yalnizca acikca istenirse gider
     const gecmisDahil = !enErkenSkt && req.body.miadi_gecmis_dahil === true;
@@ -156,17 +171,21 @@ router.post('/', (req, res) => {
         .run(kaynak, hedef, req.user.id, req.body.aciklama || null).lastInsertRowid
     );
     const partiOku = db.prepare('SELECT parti_no, skt FROM ilac_partileri WHERE id = ?');
-    const kalemEkle = db.prepare('INSERT INTO transfer_kalemleri (transfer_id, ilac_id, adet, parti_no, skt) VALUES (?, ?, ?, ?, ?)');
+    const kalemEkle = db.prepare('INSERT INTO transfer_kalemleri (transfer_id, ilac_id, adet, parti_no, skt, kaynak_parti_id) VALUES (?, ?, ?, ?, ?, ?)');
     for (const [ilacId, adet] of birlesik) {
       stokDegistir(ilacId, kaynak, -adet, 'cikis', `Transfer #${transferId} -> ${hedefAdi}`);
+      if (plan.has(ilacId)) {
+        TE.kutulariGonder(transferId, ilacId, plan.get(ilacId));
+        continue;
+      }
       // SKT'si en yakin partiler gonderilir; parti bilgisi hedefe tasinir
       let kalan = adet;
       for (const d of partiCikis(ilacId, kaynak, adet, null, { enErkenSkt: gecmisDahil ? null : bugun })) {
         const p = partiOku.get(d.parti_id);
-        kalemEkle.run(transferId, ilacId, d.adet, p.parti_no, p.skt);
+        kalemEkle.run(transferId, ilacId, d.adet, p.parti_no, p.skt, d.parti_id);
         kalan -= d.adet;
       }
-      if (kalan > 0) kalemEkle.run(transferId, ilacId, kalan, null, null);
+      if (kalan > 0) kalemEkle.run(transferId, ilacId, kalan, null, null, null);
     }
     db.exec('COMMIT');
   } catch {
@@ -188,6 +207,8 @@ function transferiKapat(req, res, yeniDurum) {
   // Teslimde hedefe, iptalde kaynaga ayni parti/SKT ile girer
   const subeId = teslim ? t.hedef_sube_id : t.kaynak_sube_id;
   const aciklama = teslim ? `Transfer #${t.id} <- ${t.kaynak_sube}` : `Transfer #${t.id} iptal`;
+  const gelen = teslim ? TE.gelenOku(t, req.body) : null;
+  if (gelen?.hata) return res.status(400).json({ error: gelen.hata, kod: gelen.kod });
   db.exec('BEGIN IMMEDIATE');
   try {
     const sonuc = db.prepare(
@@ -198,9 +219,12 @@ function transferiKapat(req, res, yeniDurum) {
       return res.status(400).json({ error: 'Transfer zaten sonuçlanmış' });
     }
     for (const k of t.kalemler) {
-      stokDegistir(k.ilac_id, subeId, k.adet, 'giris', aciklama);
-      partiGiris(k.ilac_id, subeId, k.adet, { parti_no: k.parti_no, skt: k.skt, kaynak: `transfer #${t.id}` });
+      const adet = gelen ? gelen.adetler.get(k.id) : k.adet;
+      if (!adet) continue;
+      stokDegistir(k.ilac_id, subeId, adet, 'giris', aciklama);
+      partiGiris(k.ilac_id, subeId, adet, { parti_no: k.parti_no, skt: k.skt, kaynak: `transfer #${t.id}` });
     }
+    TE.kapanisYaz(t, gelen, req.user);
     db.exec('COMMIT');
   } catch {
     db.exec('ROLLBACK');
@@ -211,5 +235,20 @@ function transferiKapat(req, res, yeniDurum) {
 
 router.post('/:id/teslim-al', (req, res) => transferiKapat(req, res, 'teslim_alindi'));
 router.post('/:id/iptal', (req, res) => transferiKapat(req, res, 'iptal'));
+
+router.post('/:id/eksik-coz', (req, res) => {
+  const t = transferGetir(req.params.id);
+  if (!t || !yetkiliMi(req, t)) return res.status(404).json({ error: 'Transfer bulunamadı' });
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const engel = TE.coz(t, req.body, req.user, stokDegistir);
+    db.exec(engel ? 'ROLLBACK' : 'COMMIT');
+    if (engel) return res.status(engel.status).json(engel.govde);
+  } catch {
+    if (db.isTransaction) db.exec('ROLLBACK');
+    return res.status(500).json({ error: 'Eksik kutu kaydedilemedi' });
+  }
+  res.json(transferGetir(t.id));
+});
 
 module.exports = router;

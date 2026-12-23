@@ -344,7 +344,7 @@ const SAYFA_BETIKLERI = {
   ilaclar: ['ilaclar'],
   stok: ['stok'],
   sayim: ['sayim'],
-  transferler: ['transferler'],
+  transferler: ['transferEksik', 'transferler'],
   etiketler: ['etiketler'],
   kalite: ['stokCikisiGeriAl', 'kalite'],
   'depo-iade': ['stokCikisiGeriAl', 'depoIade'],

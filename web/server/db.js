@@ -25,7 +25,7 @@ const db = new Proxy(baseDb, { get(target, key) {
 
 // Sema surumu: tablo, sutun, dizin, gorunum, tetikleyici veya baslangic verisi degistiginde artirilir.
 // Mevcut veritabani ayni surumdeyse her acilista yuzlerce DDL ve tablo taramasi tekrarlanmaz.
-const SEMA_SURUMU = 35;
+const SEMA_SURUMU = 37;
 // WAL dosyası denetim noktasından sonra en çok 16 MiB'a kısaltılır (yalnız dosya veritabanında).
 if (dbPath !== ':memory:') baseDb.exec('PRAGMA journal_size_limit = 16777216');
 
@@ -1383,6 +1383,52 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_ilaclar_barkod_sifirsiz ON ilaclar (ltrim(barkod, '0'));
 `);
 sutunEkleGerekirse('karekod_hareketleri', 'mal_kabul_kalem_id', 'INTEGER REFERENCES mal_kabul_kalemleri(id) ON DELETE SET NULL');
+
+// Transferde eksik gelen kutular (SEMA_SURUMU 37). kalan = cozum bekleyen kutu; hicbir subenin stogunda degildir.
+// kaynak_parti_id: kutunun ciktigi parti (NULL = eski kayit). son_hareket_id: kayip yazildigi andaki son karekod hareketi.
+sutunEkleGerekirse('transfer_kalemleri', 'kaynak_parti_id', 'INTEGER REFERENCES ilac_partileri(id) ON DELETE SET NULL');
+db.exec(`
+  CREATE TABLE IF NOT EXISTS transfer_eksikleri (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    transfer_id INTEGER NOT NULL REFERENCES transferler(id) ON DELETE CASCADE,
+    kalem_id INTEGER NOT NULL UNIQUE REFERENCES transfer_kalemleri(id) ON DELETE CASCADE,
+    adet INTEGER NOT NULL CHECK (adet > 0),
+    kalan INTEGER NOT NULL CHECK (kalan >= 0 AND kalan <= adet),
+    kullanici_id INTEGER REFERENCES kullanicilar(id) ON DELETE SET NULL,
+    tarih TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX IF NOT EXISTS idx_transfer_eksikleri ON transfer_eksikleri (transfer_id);
+  CREATE INDEX IF NOT EXISTS idx_transfer_eksik_acik ON transfer_eksikleri (id) WHERE kalan > 0;
+
+  CREATE TABLE IF NOT EXISTS transfer_eksik_cozumleri (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    eksik_id INTEGER NOT NULL REFERENCES transfer_eksikleri(id) ON DELETE CASCADE,
+    sekil TEXT NOT NULL CHECK (sekil IN ('alicida', 'gonderende', 'kayip')),
+    adet INTEGER NOT NULL CHECK (adet > 0),
+    neden TEXT,
+    birim_maliyet_kurus INTEGER,
+    kullanici_id INTEGER REFERENCES kullanicilar(id) ON DELETE SET NULL,
+    tarih TEXT NOT NULL DEFAULT (datetime('now')),
+    CHECK (sekil <> 'kayip' OR (neden IS NOT NULL AND birim_maliyet_kurus IS NOT NULL))
+  );
+  CREATE INDEX IF NOT EXISTS idx_transfer_eksik_cozumleri ON transfer_eksik_cozumleri (eksik_id);
+
+  CREATE TABLE IF NOT EXISTS transfer_karekodlari (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    transfer_id INTEGER NOT NULL REFERENCES transferler(id) ON DELETE CASCADE,
+    kalem_id INTEGER NOT NULL REFERENCES transfer_kalemleri(id) ON DELETE CASCADE,
+    gtin TEXT NOT NULL,
+    seri_no TEXT NOT NULL,
+    parti_no TEXT,
+    skt TEXT,
+    durum TEXT NOT NULL DEFAULT 'yolda' CHECK (durum IN ('yolda', 'geldi', 'eksik', 'gonderende', 'kayip', 'iptal')),
+    cozum_id INTEGER REFERENCES transfer_eksik_cozumleri(id) ON DELETE SET NULL,
+    son_hareket_id INTEGER
+  );
+  CREATE INDEX IF NOT EXISTS idx_transfer_karekodlari ON transfer_karekodlari (transfer_id);
+  CREATE INDEX IF NOT EXISTS idx_transfer_karekod_seri ON transfer_karekodlari (gtin, seri_no, id);
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_transfer_acik_seri ON transfer_karekodlari (gtin, seri_no) WHERE durum IN ('yolda', 'eksik');
+`);
 
 // Ilac karti bilgileri: tablet gorunumu (ilac tespit), ATC/endikasyon, kamu fiyatlari, SUT/KUB/KT notlari.
 // Veriyi eczane girer veya CSV ile iceri aktarir; hazir bir ilac veritabani paketlenmez.

@@ -206,4 +206,4 @@ function rotalar(tur) {
   };
 }
 
-module.exports = { rotalar };
+module.exports = { rotalar, partiyeDondur };

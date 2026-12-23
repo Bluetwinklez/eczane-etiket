@@ -22,7 +22,7 @@ const {
   yerelGunUtcAraligi
 } = require('../zaman');
 const { isletmeAyarlari } = require('./ayarlar');
-const { gtinAnahtar, kodlariCoz, seriDurumu, hareketYaz } = require('../its');
+const { gtinAnahtar, kodlariCoz, seriDurumu, transferKutusu, hareketYaz } = require('../its');
 const satisOzeti = require('../satisOzeti');
 
 const ODEME_TIPLERI = ['nakit', 'kredi_karti', 'sgk', 'veresiye', 'karma'];
@@ -272,6 +272,8 @@ router.post('/', (req, res) => {
     if (seriDurumu(k.gtin, k.seri_no) === 'satis') {
       return res.status(409).json({ error: `${eslesen.ilac.ad}: seri ${k.seri_no} daha önce satılmış görünüyor` });
     }
+    const transferde = transferKutusu(k.gtin, k.seri_no);
+    if (transferde) return res.status(409).json({ error: `${eslesen.ilac.ad}: ${transferde.metin}; satılamaz` });
     karekodIlac.push(eslesen.ilac.id);
   }
   // Urun basina karekod sayisi satilan kutu sayisini gecemez (fazlasi ITS defterinde satilmis kalir, raftaki kutu bir daha satilamaz)

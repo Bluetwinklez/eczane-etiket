@@ -106,6 +106,15 @@ const YOLLAR = [
   { ad: 'sipariş önerisi', tablo: 'siparisler', son: 'siparis_kalemleri', ikinci: true, istek: () => ['/api/siparisler/oneri', { gruplar: [{ tedarikci_id: tedarikci, kalemler: [{ ilac_id: ilac, istenen_adet: 5, tahmini_birim_fiyat: 50 }] }] }] },
   { ad: 'transfer', tablo: 'transferler', son: 'transfer_kalemleri', stok: -2, ikinci: true, istek: () => ['/api/transferler', { hedef_sube_id: digerSube, kalemler: [{ ilac_id: ilac, adet: 2 }] }] },
   { ad: 'transfer iptali', tablo: 'stok_hareketleri', stok: 2, istek: async () => [`/api/transferler/${(await olustur('/api/transferler', { hedef_sube_id: digerSube, kalemler: [{ ilac_id: ilac, adet: 2 }] })).id}/iptal`, {}] },
+  { ad: 'transferi eksik teslim alma', tablo: 'stok_hareketleri', son: 'transfer_eksikleri', istek: async () => {
+    const t = await olustur('/api/transferler', { hedef_sube_id: digerSube, kalemler: [{ ilac_id: ilac, adet: 2 }] });
+    return [`/api/transferler/${t.id}/teslim-al`, { kalemler: [{ id: t.kalemler[0].id, gelen: 1 }] }];
+  } },
+  { ad: 'transfer eksiğini çözme', tablo: 'transfer_eksik_cozumleri', son: 'stok_hareketleri', stok: 1, istek: async () => {
+    const t = await olustur('/api/transferler', { hedef_sube_id: digerSube, kalemler: [{ ilac_id: ilac, adet: 2 }] });
+    const { eksikler: [e] } = await olustur(`/api/transferler/${t.id}/teslim-al`, { kalemler: [{ id: t.kalemler[0].id, gelen: 0 }] });
+    return [`/api/transferler/${t.id}/eksik-coz`, { eksik_id: e.id, kalan: 2, adet: 1, sekil: 'gonderende' }];
+  } },
   { ad: 'depoya iade', tablo: 'depo_iadeleri', son: 'depo_iade_kalemleri', stok: -1, ikinci: true, istek: () => ['/api/depo-iade', { tedarikci_id: tedarikci, kalemler: [{ parti_id: partiId(), adet: 1 }] }] },
   { ad: 'depoya iadeyi geri alma', tablo: 'stok_hareketleri', son: 'tedarikci_hareketleri', stok: 1, istek: async () => [`/api/depo-iade/${(await olustur('/api/depo-iade', { tedarikci_id: tedarikci, kalemler: [{ parti_id: partiId(), adet: 1 }] })).id}/geri-al`, { neden: 'Yanlış iade' }] },
   { ad: 'imhayı geri alma', tablo: 'stok_hareketleri', stok: 1, istek: async () => [`/api/kalite/imhalar/${(await olustur('/api/kalite/imhalar', { yontem: 'diger', kalemler: [{ parti_id: partiId(), adet: 1 }] })).id}/geri-al`, { neden: 'Yanlış imha' }] },

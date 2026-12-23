@@ -2,7 +2,7 @@ const { yerelGun, sqlYerelGun } = require('../zaman');
 const express = require('express');
 const { db } = require('../db');
 const { partiGiris } = require('../partiler');
-const { gtinAnahtar, kodlariCoz, seriDurumu, hareketYaz } = require('../its');
+const { gtinAnahtar, kodlariCoz, seriDurumu, transferKutusu, hareketYaz } = require('../its');
 const { dosyadanFatura } = require('../eFatura');
 const { satirMaliyeti, faturaSatirMaliyetleri, kurus, para, bolYuvarla } = require('../faturaMaliyet');
 const { stogaAlinabilirMi, TERSLENMEMIS } = require('../faturaHareketi');
@@ -694,6 +694,8 @@ function kabulKaydet(req) {
       const seri = JSON.stringify([gtinAnahtar(kod.gtin), kod.seri_no]);
       if (seriler.has(seri)) return yanit(400, { error: 'Aynı kutu birden fazla okutuldu' });
       seriler.add(seri);
+      const transferde = transferKutusu(kod.gtin, kod.seri_no);
+      if (transferde && transferde.durum !== 'kayip') return yanit(409, { error: `${ilac.ad}: ${transferde.metin}; mal kabulle alınamaz` });
       if (['giris', 'iade'].includes(seriDurumu(kod.gtin, kod.seri_no))) {
         return yanit(409, { error: `${ilac.ad}: seri ${kod.seri_no} zaten stokta görünüyor` });
       }

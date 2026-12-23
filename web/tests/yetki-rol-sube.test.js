@@ -383,6 +383,7 @@ const IDOR = [
   ['eczaci', 'GET', `/api/transferler/${KIMLIK}`, 'transferler'],
   ['eczaci', 'POST', `/api/transferler/${KIMLIK}/teslim-al`, 'transferler'],
   ['eczaci', 'POST', `/api/transferler/${KIMLIK}/iptal`, 'transferler'],
+  ['eczaci', 'POST', `/api/transferler/${KIMLIK}/eksik-coz`, 'transferler', { eksik_id: 1, kalan: 1, adet: 1, sekil: 'gonderende' }],
   ['eczaci', 'GET', `/api/mal-kabul/${KIMLIK}`, 'mal_kabulleri'],
   ['kasiyer', 'DELETE', `/api/satislar/bekleyen/${KIMLIK}`, 'bekleyen_sepetler'],
   ['kasiyer', 'POST', `/api/satislar/bekleyen/${KIMLIK}/geri-al`, 'bekleyen_sepetler'],
@@ -419,7 +420,7 @@ test('sube siniri: B subesindeki kullanici kendi kaydini silebilir (testin ayirt
 // Liste adresleri baska subenin kaydini dondurmez
 const LISTELER = [
   '/api/satislar', '/api/giderler', '/api/siparisler', '/api/gorevler', '/api/nobetler', '/api/banka/hesaplar', '/api/cek-senet',
-  '/api/kasa-kapanislari', '/api/kasa-kapanislari/hareketler', '/api/emanetler', '/api/sayimlar', '/api/istekler', '/api/transferler',
+  '/api/kasa-kapanislari', '/api/kasa-kapanislari/hareketler', '/api/emanetler', '/api/sayimlar', '/api/istekler', '/api/transferler', '/api/transferler/eksikler',
   '/api/faturalar', '/api/faturalar/ozet', '/api/tedarikciler/kampanyalar?tumu=1', '/api/ozel-sigorta/kurumlar', '/api/hediye-cekleri',
   '/api/vardiyalar/notlar', '/api/sistem/duyurular', '/api/recete-kontrol', '/api/kalite/sensorler', '/api/kalite/sicaklik',
   '/api/kalite/imhalar', '/api/kalite/geri-cagirmalar', '/api/iadeler', '/api/mal-kabul', '/api/depo-iade', '/api/takip/raporlar',

@@ -16,7 +16,7 @@ const KORUNAN = new RegExp(`^/api/(?:${[
   'ilaclar(?:/ice-aktar|/toplu-fiyat|/N/stok)?', 'titck/urune-ekle', 'fiyat-listesi/(?:uygula|planla|ileri)', 'kampanyalar(?:/skt)?',
   'mal-kabul(?:/psf-guncelle|/satis-fiyatlari|/N/(?:faturaya-bagla|geri-al))?', 'siparisler(?:/oneri|/N/kapat)?',
   'faturalar(?:/elle|/N/(?:tedarikci-hesabina-isle|iptal|ters-islem|stok-girisini-geri-al))',
-  'emanetler(?:/N/(?:kismi-kapat|kapat))?', 'transferler(?:/N/(?:teslim-al|iptal))?', 'depo-iade(?:/N/geri-al)?',
+  'emanetler(?:/N/(?:kismi-kapat|kapat))?', 'transferler(?:/N/(?:teslim-al|iptal|eksik-coz))?', 'depo-iade(?:/N/geri-al)?',
   'sayimlar(?:/N/(?:tamamla|iptal))?', 'kalite/(?:sicaklik|imhalar(?:/N/geri-al)?|geri-cagirmalar)', 'kamu/(?:medula/karar|its/bildirim)',
   'istekler', 'gorevler', 'vardiyalar/notlar', 'subeler'
 ].join('|').replaceAll('/N', '/\\d+')})$`);

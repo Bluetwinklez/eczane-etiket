@@ -1,7 +1,7 @@
 const express = require('express');
 const { db } = require('../db');
 const { partiGiris, partiCikis, partiyeGeriEkle, partiMiktariniKontrolEt } = require('../partiler');
-const { gtinAnahtar, kodlariCoz, hareketYaz } = require('../its');
+const { gtinAnahtar, kodlariCoz, transferKutusu, hareketYaz } = require('../its');
 const its = require('../kamu/its');
 const { subeErisimi } = require('../subeErisim');
 const { sendPdf, sendCsv } = require('../export');
@@ -166,8 +166,9 @@ router.post('/', (req, res) => {
     for (const k of kayitlar) {
       const gtin = gtinAnahtar(k.gtin);
       const hareket = son.get(gtin, k.seri_no);
-      const stokta = hareket && ['giris', 'iade'].includes(hareket.tip);
-      if (acik.get(gtin, k.seri_no) || (yon === 'verilen' && hareket && (!stokta || hareket.sube_id !== subeId)) || (yon === 'alinan' && stokta)) {
+      const transferde = transferKutusu(k.gtin, k.seri_no)?.durum;
+      const stokta = hareket && transferde !== 'kayip' && ['giris', 'iade'].includes(hareket.tip);
+      if (acik.get(gtin, k.seri_no) || (transferde && (yon === 'verilen' || transferde !== 'kayip')) || (yon === 'verilen' && hareket && (!stokta || hareket.sube_id !== subeId)) || (yon === 'alinan' && stokta)) {
         db.exec('ROLLBACK');
         return res.status(409).json({ error: 'Kutu açık bir emanette veya son karekod hareketi bu takasa uygun değil' });
       }

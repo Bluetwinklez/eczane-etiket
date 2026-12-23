@@ -55,7 +55,7 @@ function raporVerisi(sube, ay) {
     .get(sube, bas, bit);
   const toplamTasarruf = depo.urunler.filter((u) => u.depo_sayisi > 1).reduce((t, u) => t + u.olasi_tasarruf, 0);
   return { ay, sube_adi: subeAdi, ozet, cok_satan: cokSatan, zararli, olasi_tasarruf: Math.round(toplamTasarruf * 100) / 100,
-    skt, personel: personelPerformansi(sube, bas, bit), alis_arsivi: alisArsivOzeti(sube, ay) };
+    skt, transfer_kayip: require('./transferEksik').kayipOzeti(sube, bas, bit), personel: personelPerformansi(sube, bas, bit), alis_arsivi: alisArsivOzeti(sube, ay) };
 }
 
 // Fatura paketi 14: kapanmış ayın arşivlenmiş alış raporu sürümü (kapanış anındaki tutarlar).
@@ -116,6 +116,10 @@ function pdfRapor(rapor) {
   ekle('Depolar', 'Karşılaştırılan alımlarda olası tasarruf', tl(rapor.olasi_tasarruf));
   ekle('SKT', 'İmha edilen ürün adedi', rapor.skt.adet);
   ekle('SKT', 'SKT nedeniyle kayıtlı imha maliyeti', tl(rapor.skt.kayip));
+  if (rapor.transfer_kayip.adet) {
+    ekle('Şube transferi', 'Transferde kaybolan kutu adedi', rapor.transfer_kayip.adet);
+    ekle('Şube transferi', 'Transferde kaybolan kutuların maliyeti', tl(rapor.transfer_kayip.kayip));
+  }
   rapor.cok_satan.forEach((u) => ekle('En çok satanlar', u.ad, `${u.adet} adet`));
   rapor.zararli.forEach((u) => ekle('Zararına satılanlar', u.ilac_adi, `${u.zararina_adet} adet · toplam ürün kârı ${tl(u.kar)}`));
   rapor.personel.forEach((p) => ekle('Personel satışları', p.personel,
