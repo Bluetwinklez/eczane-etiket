@@ -33,7 +33,7 @@ function cagrilanPartiKimlikleri(subeId) {
 const lotMetni = (partiler) => [...new Set(partiler.map((p) => p.parti_no))].join(', ');
 
 // Partisi okutulup geri çağrılmadığı görülen kutu sayısı
-const guvenliSayisi = (okutulan, lotlar) => [...okutulan].reduce((t, [lot, o]) => t + (lot && !lotlar.has(lot) ? o.adet : 0), 0);
+const guvenliSayisi = (okutulan, lotlar) => [...okutulan].reduce((t, [lot, o]) => t + (lot && !lotlar.has(lot) ? o.kutular.length : 0), 0);
 
 // Partisi okutulmamış kutular için geri çağrılan parti satılabilir stoktan sayılmaz. Yetmiyorsa hata metni döner.
 const SATIS = { olmaz: 'satılamaz', kalan: 'Satılabilir' };
@@ -50,14 +50,15 @@ function stokEngeli(subeId, ilac, adet, satilabilirStok, bugun, okutulan = new M
     : `${ilac.ad}: stokta yalnız geri çağrılan parti (${lotMetni(partiler)}) kaldı, ${soz.olmaz}.`;
 }
 
-// Satışın partilerini düşer. okutulan: Map(parti anahtarı -> { parti_no, adet }).
+// Satışın partilerini düşer: okutulan kutu kendi partisinden, kalanı SKT'si en yakın partiden. okutulan: okutulanEkle'nin
+// haritası; kullanılan kutular haritadan çıkar ki aynı ürünün sonraki satırında yeniden sayılmasın.
 // gerceklesmis: kutu hastaya çoktan verildi (çevrimdışı satış, Medula reçetesi); satış reddedilmez, uyarı döner.
 // eksik: verilmiş ama stok kaydında bulunmayan kutular (parti satıştan çekilmiş olabilir); okutulan parti yine satışa bağlanır.
 function satisPartileri({ subeId, ilac, adet, eksik = 0, okutulan = new Map(), enErkenSkt, gerceklesmis = false }) {
   const { partiCikis } = require('./partiler');
   const lotlar = acikLotlar(subeId, ilac.id);
-  if (!lotlar.size) return { dagilim: partiCikis(ilac.id, subeId, adet, null, { enErkenSkt }), uyarilar: [] };
   const partiler = cagrilanPartiler(subeId, ilac.id, lotlar);
+  const partisiBelli = [...okutulan].reduce((t, [lot, o]) => t + (lot ? o.kutular.length : 0), 0);
   const dagilim = [];
   const satilan = new Map();
   let kayitFarki = false;
@@ -69,9 +70,9 @@ function satisPartileri({ subeId, ilac, adet, eksik = 0, okutulan = new Map(), e
   let kalan = adet;
   if (gerceklesmis) {
     for (const [lot, o] of okutulan) {
-      if (!lotlar.has(lot)) continue;
+      if (!lotlar.has(lot) || !o.kutular.length) continue;
       satilan.set(lot, { parti_no: o.parti_no, okutuldu: true });
-      let n = Math.min(o.adet, kalan + eksik);
+      let n = o.kutular.splice(0, kalan + eksik).length;
       for (const p of partiler) {
         if (n <= 0 || kalan <= 0) break;
         if (lotAnahtari(p.parti_no) !== lot) continue;
@@ -88,10 +89,23 @@ function satisPartileri({ subeId, ilac, adet, eksik = 0, okutulan = new Map(), e
       }
     }
   }
+  // Geri çağrılmamış okutulan kutular: partisi kayıtta bulunan önce, bulunmayan aşağıda okutulmamış gibi düşer
+  const kutular = [...okutulan].flatMap(([lot, o]) => (lot && !lotlar.has(lot) ? o.kutular : []));
+  let partisizKutu = 0;
+  if (kutular.length && kalan > 0) {
+    const eslesen = kutuPartileri(subePartileri(subeId, ilac.id), kutular);
+    const siradaki = [...eslesen.keys(), ...kutular.filter((k) => !eslesen.has(k))].slice(0, kalan + eksik);
+    for (const k of siradaki) {
+      const liste = okutulan.get(lotAnahtari(k.parti_no)).kutular;
+      liste.splice(liste.indexOf(k), 1);
+      if (kalan > 0 && eslesen.has(k)) kalan -= dus(1, eslesen.get(k).id);
+      else partisizKutu += 1;
+    }
+  }
   if (kalan > 0) kalan -= dus(kalan, null, { enErkenSkt, haric: new Set(partiler.map((p) => p.id)) });
   if (kalan > 0 && partiler.length) {
     const uygun = partiler.filter((p) => !enErkenSkt || !p.skt || p.skt >= enErkenSkt);
-    if (!gerceklesmis && uygun.length && kalan <= guvenliSayisi(okutulan, lotlar)) {
+    if (!gerceklesmis && uygun.length && kalan <= partisizKutu) {
       // Kutunun partisi okutuldu ve geri çağrılmamış: satılır, ama stok kaydı raftan farklı
       dus(kalan, null, { enErkenSkt });
       kayitFarki = true;
@@ -113,14 +127,13 @@ function satisPartileri({ subeId, ilac, adet, eksik = 0, okutulan = new Map(), e
     tur: 'satildi', ilac_id: ilac.id, ad: ilac.ad, parti_no: s.parti_no,
     mesaj: `${ilac.ad}: geri çağrılan ${s.parti_no} partisinden kutu ${s.okutuldu ? 'satılmış' : 'satılmış görünüyor (stok kaydına göre)'}. Müşteriye ulaşıp kutuyu geri alın.`
   }));
-  const partisiBelli = [...okutulan].reduce((t, [lot, o]) => t + (lot ? o.adet : 0), 0);
   if (kayitFarki) {
     uyarilar.push({
       tur: 'stok_kaydi', ilac_id: ilac.id, ad: ilac.ad, parti_no: lotMetni(partiler),
       mesaj: `${ilac.ad}: okutulan kutu geri çağrılmamış, ama stok kaydında yalnız geri çağrılan ${lotMetni(partiler)} partisi kalmıştı. Raftaki kutuları sayın.`
     });
   }
-  if (!uyarilar.length && partisiBelli < adet) {
+  if (lotlar.size && !uyarilar.length && partisiBelli < adet) {
     const partiNo = [...lotlar.values()].join(', ');
     uyarilar.push({
       tur: 'parti_bilinmiyor', ilac_id: ilac.id, ad: ilac.ad, parti_no: partiNo,
@@ -133,10 +146,11 @@ function satisPartileri({ subeId, ilac, adet, eksik = 0, okutulan = new Map(), e
   return { dagilim: [...birlesik].map(([parti_id, n]) => ({ parti_id, adet: n })), uyarilar };
 }
 
-function okutulanEkle(harita, partiNo) {
+// Okutulan kutuyu haritaya ekler: Map(parti anahtarı -> { parti_no, kutular }). Telefon SKT göndermez.
+function okutulanEkle(harita, partiNo, skt) {
   const lot = lotAnahtari(partiNo);
-  const o = harita.get(lot) || { parti_no: String(partiNo ?? '').trim(), adet: 0 };
-  o.adet += 1;
+  const o = harita.get(lot) || { parti_no: String(partiNo ?? '').trim(), kutular: [] };
+  o.kutular.push({ parti_no: o.parti_no, skt });
   harita.set(lot, o);
 }
 
@@ -190,12 +204,41 @@ function emanetEngeli(subeId, ilac, adet, stok, kutular) {
 
 // Partisi bilinmeyen kutuyu düşer: önce geri çağrılmamış partiler, onlar bitince geri çağrılan. Emanet verirken engel
 // önceden denetlenir; ödünç alınanı geri verme, sayım eksiği ve elle çıkış serbesttir. partiCikis gibi düşülen partileri döner.
-function saglamOnceCikis(subeId, ilacId, adet) {
+// enErkenSkt verilirse miadı geçmiş partiler de sağlamlardan sonraya kalır.
+function saglamOnceCikis(subeId, ilacId, adet, { enErkenSkt } = {}) {
   const { partiCikis } = require('./partiler');
   const haric = new Set(cagrilanPartiler(subeId, ilacId).map((p) => p.id));
-  const dagilim = partiCikis(ilacId, subeId, adet, null, { haric });
-  const kalan = dagilim.reduce((t, d) => t - d.adet, adet);
-  return kalan > 0 && haric.size ? [...dagilim, ...partiCikis(ilacId, subeId, kalan)] : dagilim;
+  const dagilim = [];
+  let kalan = adet;
+  for (const secenek of [...(enErkenSkt ? [{ enErkenSkt, haric }] : []), { haric }, ...(haric.size ? [{}] : [])]) {
+    if (kalan <= 0) break;
+    const d = partiCikis(ilacId, subeId, kalan, null, secenek);
+    dagilim.push(...d);
+    kalan = d.reduce((t, x) => t - x.adet, kalan);
+  }
+  return dagilim;
+}
+
+// Şubedeki stoklu partiler, SKT'si en yakın olan önce
+function subePartileri(subeId, ilacId) {
+  const { FEFO_SIRASI } = require('./partiler');
+  return db.prepare(`SELECT id, parti_no, skt, miktar FROM ilac_partileri WHERE ilac_id = ? AND sube_id = ? AND miktar > 0 ${FEFO_SIRASI}`)
+    .all(ilacId, subeId);
+}
+
+// Emanet verirken miadı geçmiş kutu, transferdeki gibi, ancak onayla çıkar. kutular: okutulan karekodlar. Onay gerekmiyorsa null döner.
+function emanetMiadiGecmis(subeId, ilac, adet, kutular, bugun) {
+  const gecmis = kutular.find((k) => k.skt && k.skt < bugun);
+  if (gecmis) return { error: `${ilac.ad}: seri ${gecmis.seri_no} miadı geçmiş`, kod: 'miadi_gecmis' };
+  const lotlar = acikLotlar(subeId, ilac.id);
+  const partiler = subePartileri(subeId, ilac.id);
+  const saglamlar = partiler.filter((p) => (!p.skt || p.skt >= bugun) && !lotlar.has(lotAnahtari(p.parti_no)));
+  const toplam = () => saglamlar.reduce((t, p) => t + p.miktar, 0);
+  const saglam = toplam();
+  // Okutulan kutular paylarını alır; partisi bulunamayan da sağlam stoktan düşer
+  const partisiz = kutular.length - kutuPartileri(partiler, kutular).size;
+  if (adet - kutular.length <= Math.max(0, toplam() - partisiz)) return null;
+  return { error: `Miadı geçmemiş stok yetmiyor: ${ilac.ad} (miadı geçmemiş: ${saglam}, istenen: ${adet})`, kod: 'miadi_gecmis' };
 }
 
 // Okutulan kutuları kayıttaki partilerle eşler: önce parti no ve SKT, sonra yalnız parti no. Eşlenen partinin miktarı azalır.
@@ -217,12 +260,11 @@ function kutuPartileri(partiler, kutular) {
 
 // Sayım eksiğini düşer. Sayılan kutuların tamamı partisiyle okutulduysa eksik çıkan parti bellidir ve önce o düşer.
 function sayimCikisi(sayimId, subeId, { ilac_id: ilacId, sayilan }, adet) {
-  const { partiCikis, FEFO_SIRASI } = require('./partiler');
+  const { partiCikis } = require('./partiler');
   const kutular = db.prepare('SELECT parti_no, skt FROM sayim_karekodlari WHERE sayim_id = ? AND ilac_id = ?').all(sayimId, ilacId);
   let kalan = adet;
   if (kutular.length && kutular.length === sayilan && kutular.every((k) => lotAnahtari(k.parti_no))) {
-    const partiler = db.prepare(`SELECT id, parti_no, skt, miktar FROM ilac_partileri WHERE ilac_id = ? AND sube_id = ? AND miktar > 0 ${FEFO_SIRASI}`)
-      .all(ilacId, subeId);
+    const partiler = subePartileri(subeId, ilacId);
     const eslesen = kutuPartileri(partiler, kutular);
     const sayilanlar = new Set(eslesen.values());
     // Kayıtta partisi olmayan kutular partisiz stoktan sayılır
@@ -281,5 +323,5 @@ function gozdenGecirilecekler(subeId) {
 module.exports = {
   lotAnahtari, acikLotlar, cagrilanUrunler, cagrilanPartiler, cagrilanPartiKimlikleri, stokEngeli, satisPartileri, okutulanEkle,
   okutulanEngeli, gorevAc, acikGorevSayisi, girisUyarisi, gozdenGecirilecekler,
-  emanetEngeli, emanetCikisi: saglamOnceCikis, saglamOnceCikis, kutuPartileri, sayimCikisi, partisizUyari, sayimUyarilari
+  emanetEngeli, emanetMiadiGecmis, emanetCikisi: saglamOnceCikis, saglamOnceCikis, kutuPartileri, sayimCikisi, partisizUyari, sayimUyarilari
 };

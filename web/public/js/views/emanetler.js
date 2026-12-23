@@ -124,7 +124,7 @@
         e.preventDefault();
         const fd = new FormData(e.target);
         try {
-          const r = await UI.stogaGonder('/api/emanetler', {
+          const govde = {
             yon: fd.get('yon'),
             karsi_eczane: fd.get('karsi_eczane'),
             telefon: fd.get('telefon') || null,
@@ -134,7 +134,15 @@
             karekodsuz_kalan: fd.has('karekodsuz_kalan'),
             karekodlar: String(fd.get('karekodlar') || '').split(/\r?\n/).map((k) => k.trim()).filter(Boolean),
             notlar: fd.get('notlar') || null
-          });
+          };
+          let r;
+          try {
+            r = await UI.stogaGonder('/api/emanetler', govde);
+          } catch (err) {
+            if (err.data?.kod !== 'miadi_gecmis') throw err;
+            if (!(await UI.onay(`${err.message}. Miadı geçmiş kutular da gönderilsin mi?`))) return;
+            r = await UI.stogaGonder('/api/emanetler', { ...govde, miadi_gecmis_dahil: true });
+          }
           if (!r) return;
           if (r.onizleme) return UI.toast('Deneme önizlemesi hazır');
           UI.toast('Emanet kaydedildi, stok güncellendi', 'success');

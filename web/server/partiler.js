@@ -112,7 +112,7 @@ function partileriEsitle() {
          HAVING fazla > 0`
       ).all();
       for (const { ilac_id, sube_id, fazla } of fazlalar) {
-        partiCikis(ilac_id, sube_id, fazla);
+        require('./geriCagirma').saglamOnceCikis(sube_id, ilac_id, fazla);
       }
       fazlaAdedi = fazlalar.length;
     }
