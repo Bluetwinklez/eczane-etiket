@@ -6,8 +6,9 @@ test.use({ reducedMotion: 'reduce' });
 function belge(db, psf = 120) {
   const urun = Number(db.prepare(`INSERT INTO ilaclar(ad,barkod,alis_fiyati,satis_fiyati)
     VALUES ('Sentetik PSF <ürünü>', '9900000099911', 25, 100)`).run().lastInsertRowid);
-  const f = Number(db.prepare(`INSERT INTO faturalar(sube_id,kaynak,durum,tedarikci_ad,fatura_no,tarih,para_birimi,kdv_haric,kdv,toplam)
-    VALUES (1,'elle','onaylandi','Sentetik PSF Deposu','PSF-E2E','2026-12-10','TRY',50,5,55)`).run().lastInsertRowid);
+  db.prepare("INSERT INTO tedarikciler(firma_adi,vergi_no) VALUES ('Sentetik PSF Deposu','7800000005')").run();
+  const f = Number(db.prepare(`INSERT INTO faturalar(sube_id,kaynak,durum,tedarikci_ad,tedarikci_vkn,fatura_no,tarih,para_birimi,kdv_haric,kdv,toplam)
+    VALUES (1,'elle','onaylandi','Sentetik PSF Deposu','7800000005','PSF-E2E','2026-12-10','TRY',50,5,55)`).run().lastInsertRowid);
   const ekle = db.prepare(`INSERT INTO fatura_kalemleri(fatura_id,sira,urun_adi,barkod,ilac_id,miktar,birim,birim_fiyat,tutar,kdv_orani,kdv_tutari,psf)
     VALUES (?,?,'Sentetik PSF <ürünü>','9900000099911',?,1,'KUTU',25,25,10,2.5,?)`);
   ekle.run(f, 1, urun, psf);
