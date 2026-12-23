@@ -5,12 +5,13 @@ const { stogaAlinabilirMi } = require('./faturaHareketi');
 const { anlikGoruntu, olayKaydet, bagliMaliHareket } = require('./faturaGecmisi');
 const { belgeAdaylari } = require('./faturaKimligi');
 const { barkodlaBul } = require('./faturaEslesme');
-const { kontrolListesi } = require('./faturaKontrol');
+const { kontrolListesi, elleTutarsizSatir } = require('./faturaKontrol');
 const { faturaSatirMaliyetleri } = require('./faturaMaliyet');
 const { kabulKaydet } = require('./routes/malKabul');
 const { koliTuru, carpanOku } = require('./koliCarpani');
+const FT = require('./faturaTedarikcisi');
 
-const bekle = (neden) => ({ stok_bekleme_nedeni: neden });
+const bekle = (neden, ek) => ({ stok_bekleme_nedeni: neden, ...ek });
 
 function engel(f, satirlar, onayli) {
   if (f.epostadan && !onayli) return 'E-postadan gelen fatura siz onaylamadan stoğa alınmaz.';
@@ -35,6 +36,8 @@ function engel(f, satirlar, onayli) {
   }
   const koliEksik = satirlar.find((k) => koliTuru(k.birim) && !carpanOku(f.sube_id, f, k.ilac_id, koliTuru(k.birim)));
   if (koliEksik) return `${koliEksik.sira}. satırın birimi "${koliEksik.birim.trim()}". Mal Kabul ekranında 1 ${koliTuru(koliEksik.birim)} içinde kaç kutu olduğunu girin.`;
+  const tutarsiz = elleTutarsizSatir(f, satirlar);
+  if (tutarsiz) return tutarsiz;
   // Kontrol kutusunu işaretlemek yanlış okunan miktarı düzeltmez.
   const sorun = kontrolListesi(f, satirlar).find((m) => m.sorun &&
     (!onayli || ['toplam', 'kdv', 'mukerrer'].includes(m.kod)));
@@ -48,7 +51,8 @@ function engel(f, satirlar, onayli) {
 }
 
 // Belge okuması korunur. Onay ve tüm stok satırları birlikte yazılır veya birlikte geri alınır.
-function otomatikStogaAl(id, subeId, kullaniciId, onayli = false) {
+// tedarikciId: onay ekranında seçilen kart; yoksa vergi numarası tek karta uymalıdır.
+function otomatikStogaAl(id, subeId, kullaniciId, onayli = false, tedarikciId = null) {
   if (!db.isTransaction) throw new Error('Fatura işlemi gerekli');
   const user = db.prepare(`SELECT id, sube_id, kullanici_adi, ad_soyad, rol FROM kullanicilar
     WHERE id=? AND sube_id=? AND aktif=1 AND rol IN ('admin','eczaci')`).get(kullaniciId, subeId);
@@ -78,8 +82,8 @@ function otomatikStogaAl(id, subeId, kullaniciId, onayli = false) {
       const kayit = { otomatik: true, kullanici: user.ad_soyad || user.kullanici_adi, zaman: new Date().toISOString(), isaretlenen: [] };
       db.prepare("UPDATE faturalar SET durum='onaylandi', onay_kontrol=? WHERE id=?").run(JSON.stringify(kayit), id);
     }
-    const { kod, veri } = kabulKaydet({ user, body: { fatura_id: id, alis_fiyati_guncelle: false, kalemler } });
-    if (kod !== 201) return bekle(veri.error);
+    const { kod, veri } = kabulKaydet({ user, body: { fatura_id: id, tedarikci_id: tedarikciId, alis_fiyati_guncelle: false, kalemler } });
+    if (kod !== 201) return bekle(veri.error, veri.kod === FT.KOD ? { stok_bekleme_kodu: FT.KOD } : undefined);
     const sonra = getir.get(id, subeId);
     if (!veri.id || sonra.mal_kabul_id !== veri.id) return bekle('Teslim tamamlanamadı.');
     const adet = kalemler.reduce((n, k) => n + k.adet + k.mf, 0);

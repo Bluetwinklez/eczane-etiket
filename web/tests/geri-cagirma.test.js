@@ -285,6 +285,7 @@ test('mal kabul: geri çağrılan parti ayrı onay ister; onaylansa da satılama
 });
 
 test('fatura: geri çağrılan parti otomatik stoğa alınmaz, nedeni söylenir; eczacı onaylayınca girer', async () => {
+  db.prepare("INSERT INTO tedarikciler (firma_adi, vergi_no) VALUES ('Deneme Ecza Deposu', '1234567890')").run();
   const u = await urun({});
   await cagir(u, 'FT-1', { kayitsiz_onay: true });
   db.prepare('UPDATE ilaclar SET alis_fiyati = 0 WHERE id = ?').run(u.id); // Fiyat değişimi denetimi araya girmesin

@@ -775,7 +775,7 @@ test('mobilde fatura kalemleri penceresinden tek dokunusla fatura onaylanir', as
   expect(await pencere.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
 });
 
-test('mobilde stoğa al: adla eşleşen depo onay ister, eşleşmeyen depoda borç yazılmadığı söylenir', async ({ page, eczam }) => {
+test('mobilde stoğa al: adla eşleşen depo onay ister, eşleşmeyen depoda tedarikçi sorulur ve borç yazılır', async ({ page, eczam }) => {
   await girisYap(page.request, eczam);
   const db = eczam.veritabani;
   const urun = db.prepare("SELECT id, ad, barkod FROM ilaclar WHERE ad LIKE 'Parol%' LIMIT 1").get();
@@ -813,9 +813,20 @@ test('mobilde stoğa al: adla eşleşen depo onay ister, eşleşmeyen depoda bor
 
   pencere = await ac('BORCSUZ-E2E');
   await pencere.getByRole('button', { name: 'Stoğa al' }).click();
-  await expect(page.getByText('Tedarikçi eşleşmediği için borç yazılmadı')).toBeVisible();
+  const secim = page.getByRole('dialog', { name: 'Tedarikçiyi seçin' });
+  await expect(secim.locator('[name="kart"]')).toHaveValue('');
+  expect(kabul('BORCSUZ-E2E')).toBeUndefined();
+  await secim.getByLabel('Tedarikçi', { exact: true }).selectOption('yeni');
+  await expect(secim.getByLabel('Firma adı')).toHaveValue('Kayıtsız Sentetik Firma');
+  await expect(secim.getByLabel('Vergi no')).toHaveValue('9876543210');
+  expect(await secim.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await secim.getByRole('button', { name: 'Borcu bu tedarikçiye yaz' }).click();
+  await expect(pencere.getByText('Stoğa alındı')).toBeVisible();
   expect(sorular).toHaveLength(2);
-  expect(kabul('BORCSUZ-E2E').tedarikci_id).toBeNull();
+  const yeni = db.prepare("SELECT id, vergi_no FROM tedarikciler WHERE firma_adi = 'Kayıtsız Sentetik Firma'").get();
+  expect(yeni.vergi_no).toBe('9876543210');
+  expect(kabul('BORCSUZ-E2E').tedarikci_id).toBe(yeni.id);
+  expect(db.prepare('SELECT tip, tutar FROM tedarikci_hareketleri WHERE tedarikci_id = ?').all(yeni.id).map((h) => ({ ...h }))).toEqual([{ tip: 'fatura', tutar: 110 }]);
 });
 
 test('mobilde fatura kalemleri penceresinden satir eklenip silinir', async ({ page, eczam }) => {

@@ -16,6 +16,7 @@ test.before(async () => {
   s = await sunucuBaslat();
   e = await girisliIstemci(s.base, 'eczaci');
   ikinciSekme = await girisliIstemci(s.base, 'eczaci');
+  db.prepare("INSERT INTO tedarikciler (firma_adi, vergi_no) VALUES ('Sentetik Depo', '1234567890')").run();
 });
 test.after(async () => {
   await s?.kapat();

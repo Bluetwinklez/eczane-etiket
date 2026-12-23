@@ -2018,11 +2018,18 @@ window.EczamEklenti = (M) => {
       }
     });
 
-    const onaylaGonder = async (kontrolOnay, hataDurumu) => {
+    // Sunucu tedarikçi sorduysa seçim penceresi açılır; pencere aynı işlemi seçimle yeniden dener
+    const tedarikciSor = (err, gonder) => {
+      if (err?.kod !== 'tedarikci_secin' || !err.data?.tedarikci || !acikMi()) return false;
+      FE.tedarikciSecAc({ pencere, acici: onayAlan.querySelector('button:not([hidden])'), bilgi: err.data.tedarikci, esc, gonder, hataMesaji });
+      return true;
+    };
+
+    const onaylaGonder = async (kontrolOnay, hataDurumu, tedarikci_secimi) => {
       durumAyarla('onayliyor');
       try {
         const otomatik_stok = Boolean(onayAlan.querySelector('.ft-stok-sec')?.checked);
-        const sonuc = await put(`/api/faturalar/${fatura.id}`, { onayla: true, otomatik_stok, kontrol_onay: kontrolOnay, revizyon: sonVeri?.revizyon });
+        const sonuc = await put(`/api/faturalar/${fatura.id}`, { onayla: true, otomatik_stok, tedarikci_sor: true, tedarikci_secimi, kontrol_onay: kontrolOnay, revizyon: sonVeri?.revizyon });
         if (sonuc?.mal_kabul_id) toast(`Stoğa ${sonuc.stok_adedi} adet eklendi`);
         else if (sonuc?.stok_bekleme_nedeni) toast('Stok bekliyor. ' + sonuc.stok_bekleme_nedeni);
         else toast('Fatura onaylandı');
@@ -2031,13 +2038,15 @@ window.EczamEklenti = (M) => {
         durumAyarla('bosta');
         if (acikMi() && !pencere.contains(document.activeElement)) (tekrar.hidden ? kapat : tekrar).focus();
       } catch (err) {
+        durumAyarla(hataDurumu);
+        // Seçim penceresinden gelen isteğin hatası o pencerede görünür
+        if (tedarikci_secimi && err?.kod !== 'revizyon_cakismasi') throw err;
+        if (tedarikciSor(err, (secim) => onaylaGonder(kontrolOnay, hataDurumu, secim))) return;
         toast(hataMesaji(err));
         if (err?.kod === 'revizyon_cakismasi') {
           await yukle();
           durumAyarla('bosta');
-          return;
         }
-        durumAyarla(hataDurumu);
       }
     };
 
@@ -2074,6 +2083,8 @@ window.EczamEklenti = (M) => {
     let faturasizKabulOnayi = false;
     let sktGecmisOnayi = false;
     let geriCagirmaOnayi = false;
+    let tedarikciSecimi = null;
+    let alisDususuOnayi;
 
     // Cariye işle / iptal et / stok girişini geri al: onay penceresi ve sonuç mesajıyla
     const islemAlaniniCiz = (veri) => {
@@ -2131,6 +2142,15 @@ window.EczamEklenti = (M) => {
           if (typeof onaySonrasi === 'function') onaySonrasi();
         } catch (err) {
           gonderiliyor = false;
+          if (tedarikciSor(err, async (secim) => {
+            await post(o.adres, { tedarikci_secimi: secim, revizyon: sonVeri?.revizyon });
+            toast(o.tamam);
+            await yukle();
+            if (typeof onaySonrasi === 'function') onaySonrasi();
+          })) {
+            durumAyarla('bosta');
+            return onay.close();
+          }
           hata.textContent = hataMesaji(err);
           hata.hidden = false;
           tamam.disabled = vazgec.disabled = false;
@@ -2195,6 +2215,8 @@ window.EczamEklenti = (M) => {
                 skt_gecmis_onay: sktGecmisOnayi || undefined,
                 geri_cagirma_onay: geriCagirmaOnayi || undefined,
                 tedarikci_id: depo?.id || null,
+                tedarikci_secimi: tedarikciSecimi || undefined,
+                alis_dususu_onay: alisDususuOnayi,
                 fatura_no: oniz.fatura?.no || veri.fatura_no || null,
                 fatura_tarihi: oniz.fatura?.tarih || veri.tarih || null,
                 vade_tarihi: oniz.fatura?.vade || veri.vade_tarihi || null,
@@ -2209,8 +2231,11 @@ window.EczamEklenti = (M) => {
                 }))
               });
               teslimIstekAnahtari = null;
-              toast(kabul?.tedarikci_id === null ? 'Fatura stoğa alındı. Tedarikçi eşleşmediği için borç yazılmadı.' : 'Fatura stoğa alındı');
+              tedarikciSecimi = null;
+              alisDususuOnayi = undefined;
+              toast('Fatura stoğa alındı');
               await yukle();
+              if (kabul?.fiyat_onerileri?.length) eslesmeDurumu.textContent = `Alış fiyatı değişti: ${kabul.fiyat_onerileri.map((o) => `${o.ad} ${tl(o.eski_alis)} → ${tl(o.yeni_alis)}`).join(', ')}`;
               if (typeof onaySonrasi === 'function') onaySonrasi();
               durumAyarla('bosta');
               if (acikMi() && !pencere.contains(document.activeElement)) (tekrar.hidden ? kapat : tekrar).focus();
@@ -2218,6 +2243,12 @@ window.EczamEklenti = (M) => {
               // Bağlantı koptuysa sonuç bilinmiyor: aynı anahtarla yeniden denenir. Sunucu yanıt verdiyse anahtar yenilenir.
               if (!err?.cevrimdisi) teslimIstekAnahtari = null;
               durumAyarla('bosta');
+              if (tedarikciSor(err, async (secim) => { tedarikciSecimi = secim; setTimeout(() => stogaBtn.click()); })) return;
+              if (err?.kod === 'alis_dususu' && alisDususuOnayi === undefined) {
+                alisDususuOnayi = window.confirm(`${err.message} Tamam: yeni fiyat yazılır. İptal: eski fiyat kalır.`);
+                stogaBtn.click();
+                return;
+              }
               if (err?.kod === 'faturasiz_kabul_var' && !faturasizKabulOnayi) {
                 faturasizKabulOnayi = window.confirm(`${err.message} Yine de stoğa alınsın mı?`);
                 if (faturasizKabulOnayi) stogaBtn.click();
@@ -2318,12 +2349,14 @@ window.EczamEklenti = (M) => {
         <label class="ft-kalem-alan"><span>Miktar</span><input name="miktar" type="text" inputmode="decimal" data-sayi="2" data-eksi value="${esc(window.SayiOku.yaz(kalem.miktar))}" /></label>
         <label class="ft-kalem-alan"><span>MF</span><input name="mf" type="text" inputmode="decimal" data-sayi="2" data-eksi value="${esc(window.SayiOku.yaz(kalem.mf))}" /></label>
         <label class="ft-kalem-alan"><span>Birim fiyat</span><input name="birim_fiyat" type="text" inputmode="decimal" data-sayi="6" data-eksi value="${esc(window.SayiOku.yaz(kalem.birim_fiyat))}" /></label>
+        <label class="ft-kalem-alan"><span>İskonto %</span><input name="iskonto_orani" type="text" inputmode="decimal" data-sayi="4" value="${esc(window.SayiOku.yaz(kalem.iskonto_orani))}" /></label>
         <label class="ft-kalem-alan"><span>KDV %</span><input name="kdv_orani" type="text" inputmode="decimal" data-sayi="2" data-eksi value="${esc(window.SayiOku.yaz(kalem.kdv_orani))}" /></label>
         <label class="ft-kalem-alan"><span>KDV tutarı</span><input name="kdv_tutari" type="text" inputmode="decimal" data-sayi="2" data-eksi value="${esc(window.SayiOku.yaz(kalem.kdv_tutari))}" /></label>
         <label class="ft-kalem-alan"><span>Tutar</span><input name="tutar" type="text" inputmode="decimal" data-sayi="2" data-eksi value="${esc(window.SayiOku.yaz(kalem.tutar))}" /></label>
         <label class="ft-kalem-alan"><span>Parti no</span><input name="parti_no" type="text" maxlength="100" value="${esc(kalem.parti_no || '')}" /></label>
         <label class="ft-kalem-alan"><span>SKT</span><input name="skt" type="date" value="${esc(kalem.skt || '')}" /></label>
       </div>
+      <p class="ft-kalem-uyari" data-kalem-fark role="status" hidden></p>
       <div class="ft-kalem-form-dugmeler">
         <button type="submit" class="hap">Kaydet</button>
         <button type="button" class="hap" data-vazgec>Vazgeç</button>
@@ -2483,6 +2516,7 @@ window.EczamEklenti = (M) => {
         const form = document.createElement('form');
         form.className = 'ft-kalem-form';
         form.innerHTML = kalemFormHtml({ miktar: 1, mf: 0, kdv_orani: 10 });
+        FE.kalemHesabiBagla(form, tl);
         form.querySelector('[data-vazgec]').addEventListener('click', () => {
           if (islem !== 'duzenle') return;
           form.remove();
@@ -2530,6 +2564,7 @@ window.EczamEklenti = (M) => {
       const form = document.createElement('form');
       form.className = 'ft-kalem-form';
       form.innerHTML = kalemFormHtml(kalem);
+      FE.kalemHesabiBagla(form, tl);
       form.querySelector('[data-vazgec]').addEventListener('click', () => {
         if (islem !== 'duzenle') return;
         form.remove();
