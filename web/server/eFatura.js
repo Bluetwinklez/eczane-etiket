@@ -36,6 +36,8 @@ function xmlAgac(xml) {
       if (!m[5]) yigin.push(dugum);
     }
   }
+  // Yarım inen dosyada son satırlar eksik okunup fatura tamammış gibi kaydedilmesin
+  if (yigin.length > 1) throw new Error('XML dosyası eksik ya da bozuk (sonu yok). Dosyayı yeniden indirip yükleyin.');
   return kok;
 }
 

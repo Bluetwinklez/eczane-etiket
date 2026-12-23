@@ -798,8 +798,8 @@ test('mobilde stoğa al: adla eşleşen depo onay ister, eşleşmeyen depoda ted
   for (const [no, ad] of [['ADLA-E2E', 'Adla Eşleşen Depo'], ['BORCSUZ-E2E', 'Kayıtsız Sentetik Firma']]) {
     const id = Number(db.prepare(`INSERT INTO faturalar (sube_id, kaynak, durum, tedarikci_ad, tedarikci_vkn, fatura_no, tarih, toplam, kdv_haric, kdv, para_birimi, belge_tipi, belge_turu)
       VALUES (1, 'elle', 'onaylandi', ?, '9876543210', ?, '2026-12-10', 110, 100, 10, 'TRY', 'alis', 'alis')`).run(ad, no).lastInsertRowid);
-    db.prepare(`INSERT INTO fatura_kalemleri (fatura_id, sira, urun_adi, barkod, miktar, mf, birim_fiyat, kdv_orani, kdv_tutari, tutar, ilac_id)
-      VALUES (?, 1, ?, ?, 2, 0, 50, 10, 10, 100, ?)`).run(id, urun.ad, urun.barkod, urun.id);
+    db.prepare(`INSERT INTO fatura_kalemleri (fatura_id, sira, urun_adi, barkod, miktar, mf, birim_fiyat, kdv_orani, kdv_tutari, tutar, ilac_id, skt)
+      VALUES (?, 1, ?, ?, 2, 0, 50, 10, 10, 100, ?, '2029-05-31')`).run(id, urun.ad, urun.barkod, urun.id);
   }
   const kabul = (no) => db.prepare('SELECT m.tedarikci_id FROM mal_kabulleri m JOIN faturalar f ON f.id = m.fatura_id WHERE f.fatura_no = ?').get(no);
   const ac = async (no) => {

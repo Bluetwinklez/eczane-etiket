@@ -191,6 +191,7 @@ test('geciken alış fiyatı önerisi Faturalar sayfasını örtmez', async ({ p
   await expect(page.locator('#ef-aktar')).toHaveCount(0);
   const bekleme = await geciktir(page, '**/api/mal-kabul', (r) => r.method() === 'GET');
   await page.locator('#mk-kaydet').click();
+  await page.getByRole('dialog', { name: 'SKT girilmedi' }).getByRole('button', { name: 'SKT’siz kaydet' }).click();
   await bekleme.istek;
   await git(page, 'faturalar');
   await expect(page.locator('#fa-liste-kart')).toBeVisible();

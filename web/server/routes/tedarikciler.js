@@ -1,6 +1,7 @@
 const { yerelGun, sqlYerelGun, gecerliGun } = require('../zaman');
 const express = require('express');
 const { db } = require('../db');
+const { globKalibi, sqlTurkceSira } = require('../aramaMetni');
 const { requireRole } = require('../auth');
 const { cariDonemOku, cariDonemi, cariHareketleri, cariBakiye, hareketGunu } = require('../cariDonem');
 const { kurus, para } = require('../faturaMaliyet');
@@ -39,13 +40,13 @@ function vadeGunOku(deger, varsayilan) {
 const router = express.Router();
 
 function tedarikcileriAra(q) {
-  if (q) {
-    const like = `%${q}%`;
-    return db
-        .prepare('SELECT * FROM tedarikciler WHERE firma_adi LIKE ? OR yetkili LIKE ? ORDER BY firma_adi')
-        .all(like, like);
+  const sira = sqlTurkceSira('firma_adi');
+  const aranan = typeof q === 'string' ? q.trim().slice(0, 100) : '';
+  if (aranan) {
+    const kalip = globKalibi(aranan);
+    return db.prepare(`SELECT * FROM tedarikciler WHERE firma_adi GLOB ? OR yetkili GLOB ? ORDER BY ${sira}, id`).all(kalip, kalip);
   }
-  return db.prepare('SELECT * FROM tedarikciler ORDER BY firma_adi').all();
+  return db.prepare(`SELECT * FROM tedarikciler ORDER BY ${sira}, id`).all();
 }
 
 // Kasiyer yalnız ad ve kimliği görür; iletişim, vade ve ödeme varsayılanları yönetici/eczacıya açık
@@ -59,7 +60,7 @@ function acikFaturalar(tedarikciId, subeId) {
   return tahsisGorunumu(subeId, tedarikciId).faturalar.filter((f) => f.kalan > 0);
 }
 
-const VADE_ARALIKLARI = new Map([['bugun', 0], ['yarin', 1], ['7', 7], ['15', 15], ['30', 30], ['gecikmis', 0]]);
+const VADE_ARALIKLARI = new Map([['bugun', 0], ['yarin', 1], ['7', 7], ['15', 15], ['30', 30], ['gecikmis', 0], ['tumu', 0]]);
 router.get('/vadeler/liste', yonetici, (req, res) => {
   const { aralik } = req.query;
   if (aralik !== undefined && !VADE_ARALIKLARI.has(aralik)) return res.status(400).json({ error: 'Geçersiz vade aralığı' });

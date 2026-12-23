@@ -14,7 +14,11 @@ module.exports = defineConfig({
   projects: [
     { name: 'web', testMatch: [
       'alis-fiyati-koruma.spec.js',
+      'mal-kabul-bos-skt.spec.js',
       'mal-kabul-sorular.spec.js',
+      'fatura-stok-nedeni.spec.js',
+      'fatura-alis-fiyati-kaldi.spec.js',
+      'fatura-ac-kaydet.spec.js',
       'fatura-satir-tutari.spec.js',
       'fatura-tedarikci-secimi.spec.js',
       'fatura-yukleme-netlik.spec.js',
@@ -55,6 +59,7 @@ module.exports = defineConfig({
       'stok-analizi.spec.js',
       'fatura-kontrol.spec.js',
       'fatura-elle-giris.spec.js',
+      'fatura-duzeltme.spec.js',
       'kor-kapanis.spec.js',
       'kasa-acik-gun.spec.js',
       'skt-etiketi.spec.js',

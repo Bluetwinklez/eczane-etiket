@@ -524,7 +524,7 @@ router.put('/:id/durum', (req, res) => {
       // Borç ve katalog alış fiyatı tahmini fiyattan yazılmaz; fatura bağlanınca faturadan gelir.
       const { kod, veri } = require('./malKabul').kabulKaydet({ user: { ...req.user, sube_id: siparis.sube_id }, body: {
         siparis_id: siparis.id, tedarikci_id: siparis.tedarikci_id, fatura_odenecek: 0, alis_fiyati_guncelle: false,
-        faturasiz_kabul_onay: true, skt_gecmis_onay: req.body.skt_gecmis_onay === true, geri_cagirma_onay: req.body.geri_cagirma_onay === true,
+        faturasiz_kabul_onay: true, skt_gecmis_onay: req.body.skt_gecmis_onay === true, skt_bos_sor: req.body.skt_bos_sor, skt_bos_onay: req.body.skt_bos_onay, geri_cagirma_onay: req.body.geri_cagirma_onay === true,
         kalemler: kalemler.map((k) => ({ ilac_id: k.ilac_id, adet: k.istenen_adet, alis_fiyati: k.tahmini_birim_fiyat,
           parti_no: partiBilgisi[k.id]?.parti_no ?? null, skt: partiBilgisi[k.id]?.skt || null }))
       } });

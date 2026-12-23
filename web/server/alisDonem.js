@@ -38,7 +38,7 @@ function eskiKabuller(sube, bas, bit) {
   const tersBaglar = new Map();
   const onayliKimlikler = new Set();
   for (const f of db.prepare(`SELECT durum, mal_kabul_id, belge_tipi, tedarikci_vkn, fatura_no, para_birimi
-    FROM faturalar WHERE sube_id = ? AND (mal_kabul_id IS NOT NULL OR durum = 'onaylandi')
+    FROM faturalar WHERE sube_id = ? AND (mal_kabul_id IS NOT NULL OR durum = 'onaylandi') AND COALESCE(belge_turu, belge_tipi) <> 'irsaliye'
     ORDER BY id`).all(sube)) {
     if (f.mal_kabul_id && (!tersBaglar.has(f.mal_kabul_id) || f.durum === ONAYLI)) {
       tersBaglar.set(f.mal_kabul_id, f);
@@ -114,7 +114,7 @@ function alisDonemi(sube, { bas, bit, faturaSuzgeci, belgeler = false } = {}) {
   // faturaSuzgeci, liste rotasının parametreli sorgusundan gelir. Belge aramalarında kapsam listedeki faturalardır.
   const filtre = faturaSuzgeci || { where: 'sube_id = ?', p: [sube] };
   const faturalar = db.prepare(`SELECT id, 'fatura' AS kaynak, durum, belge_tipi, belge_turu, fatura_no, tedarikci_ad,
-        tarih, para_birimi, kdv_haric, kdv, toplam
+        tarih, para_birimi, kdv_haric, kdv, toplam, iptal_tarihi
       FROM faturalar WHERE (${filtre.where})${kosul} ORDER BY id`).all(...filtre.p, ...p);
   const kabuller = faturaSuzgeci ? [] : eskiKabuller(sube, bas, bit);
   const kalemSorgu = db.prepare(`SELECT miktar, mf, birim_fiyat, iskonto_orani, tutar, kdv_orani, kdv_tutari
@@ -122,10 +122,17 @@ function alisDonemi(sube, { bas, bit, faturaSuzgeci, belgeler = false } = {}) {
   const paraGruplari = new Map();
   const onaysiz = [];
   const haric = [];
+  // İptal edilen belge onay beklemez; irsaliyenin tutarı faturasıyla gelir. İkisi de toplama girmez, dönemi bekletmez.
+  const kapsamDisi = [];
   const dahilBelgeler = [];
   let eksik = false;
   for (const b of [...faturalar, ...kabuller]) {
     const kod = paraBirimi(b.para_birimi);
+    const disi = b.iptal_tarihi ? 'iptal' : b.belge_turu === 'irsaliye' && b.durum === ONAYLI ? 'irsaliye' : null;
+    if (disi) {
+      kapsamDisi.push({ ...belgeOzeti(b, kod), neden: disi });
+      continue;
+    }
     if (b.kaynak === 'fatura' && b.durum !== ONAYLI) {
       onaysiz.push(belgeOzeti(b, kod));
       continue;
@@ -161,7 +168,7 @@ function alisDonemi(sube, { bas, bit, faturaSuzgeci, belgeler = false } = {}) {
       .map(({ oran, matrah, kdv }) => ({ oran, matrah: para(matrah), kdv: para(kdv) }))
   }));
   const sonuc = { para_birimleri, onaysiz, haric, kontrol_bekliyor: eksik || onaysiz.length > 0 || haric.length > 0 };
-  if (belgeler) sonuc.belgeler = dahilBelgeler;
+  if (belgeler) Object.assign(sonuc, { belgeler: dahilBelgeler, kapsam_disi: kapsamDisi });
   return sonuc;
 }
 

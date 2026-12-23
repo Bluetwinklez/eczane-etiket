@@ -715,6 +715,7 @@
         const onaylar = {};
         const gonder = () => {
           const veri = {
+            skt_bos_sor: true,
             ...onaylar,
             tedarikci_id: Number(document.getElementById('mk-tedarikci').value) || null,
             siparis_id: Number(document.getElementById('mk-siparis').value) || null,
@@ -750,6 +751,12 @@
               const secim = await window.TedarikciSecimi.sec(err.data.tedarikci);
               if (!secim) return;
               onaylar.tedarikci_secimi = secim;
+              continue;
+            }
+            if (kod === 'skt_bos' && onaylar.skt_bos_onay === undefined) {
+              const karar = await UI.sktBosSor(err.message);
+              if (karar === null) return;
+              onaylar.skt_bos_onay = karar;
               continue;
             }
             if (kod === 'alis_dususu' && onaylar.alis_dususu_onay === undefined) {

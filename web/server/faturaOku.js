@@ -6,7 +6,7 @@
 const { anahtarBilgisi } = require('./asistanAnahtar');
 const { gecerliGun, yerelGun } = require('./zaman');
 const { gtinGecerli } = require('../public/js/barkod');
-const { satirMaliyeti, kurus: tutarKurus, adetOlcekle, bolYuvarla } = require('./faturaMaliyet');
+const { satirMaliyeti, kurus: tutarKurus, adetOlcekle, bolYuvarla, paraKoduCoz } = require('./faturaMaliyet');
 const { katla: odemeKatla, metindenOdemeSekli } = require('./odemeSekli');
 
 // Okunan ya da elle girilen fatura alanlarinin kabul edilen araliklari
@@ -295,7 +295,7 @@ function normalize(v, qr = null, secenek = {}) {
     vade_tarihi: s(v && v.vade_tarihi) && gecerliGun(s(v.vade_tarihi)) ? s(v.vade_tarihi) : null,
     vade_gunu: vadeGunu(v && v.vade_gunu),
     ettn: s(v && v.ettn),
-    para_birimi: (s(v && v.para_birimi) || 'TRY').toUpperCase().slice(0, 3),
+    para_birimi: s(v && v.para_birimi) ? paraKoduCoz(s(v.para_birimi)) || s(v.para_birimi).toUpperCase().slice(0, 3) : 'TRY',
     belge_tipi: belgeTipiNormalize(s(v && v.belge_tipi)),
     mal_hizmet_toplam: tutar(v && v.mal_hizmet_toplam),
     kdv_haric: tutar(v && v.kdv_haric),
@@ -426,6 +426,7 @@ function duzeltmeHatasi(b) {
       if (!x || typeof x !== 'object' || sayiHatasi(x.oran, 0, SINIR.ORAN) || sayiHatasi(x.matrah, -SINIR.TUTAR, SINIR.TUTAR) || sayiHatasi(x.kdv, -SINIR.TUTAR, SINIR.TUTAR)) return 'KDV dilimi (oran, matrah ya da KDV) geçersiz';
     }
   }
+  if (!bos(b.para_birimi) && !paraKoduCoz(b.para_birimi)) return 'Para birimi TL, USD ya da EUR gibi olmalı';
   if (b.kalemler === undefined) return null;
   if (!Array.isArray(b.kalemler)) return 'Kalemler liste olmalı';
   if (b.kalemler.length > SINIR.KALEM) return `Bir faturada en fazla ${SINIR.KALEM} satır olabilir`;
@@ -438,6 +439,8 @@ function duzeltmeHatasi(b) {
       if (String(k[alan]).length > SINIR.METIN) return `${sira}: ${alan === 'urun_adi' ? 'ürün adı' : alan} çok uzun`;
     }
     for (const [alan, [ad, alt, ust]] of Object.entries(KALEM_SAYI)) if (sayiHatasi(k[alan], alt, ust)) return `${sira}: ${ad} geçersiz`;
+    // Adı olmayan satır kayda girmez; yazılmış miktar ve tutar sessizce atılmaz
+    if ((bos(k.urun_adi) || !String(k.urun_adi).trim()) && ['barkod', 'miktar', 'birim_fiyat', 'tutar'].some((alan) => !bos(k[alan]) && String(k[alan]).trim())) return `${sira}: ürün adı boş. Adını yazın ya da satırı silin.`;
     if (!bos(k.parti_no) && (!metinMi(k.parti_no) || String(k.parti_no).length > 100)) return `${sira}: Parti numarası geçersiz`;
     if (!bos(k.skt) && !(typeof k.skt === 'string' && gecerliGun(k.skt.trim()))) return `${sira}: SKT takvimde olan bir gün olmalı`;
   }

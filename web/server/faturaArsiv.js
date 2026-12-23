@@ -6,7 +6,11 @@
 // veya özgün dosyası dönmez. Arşiv metin indeksine yazılan OCR metni hassas kişisel veriden
 // (TCKN, IBAN, telefon, e-posta, kayıtlı hasta adları) arındırılır.
 const { db } = require('./db');
-const { sqlTurkceKucuk } = require('./aramaMetni');
+const { sqlTurkceKucuk: sqlKucuk, sqlTurkceSira } = require('./aramaMetni');
+
+// Aramada Türkçe harfler Türkçesiz yazılışlarıyla aynı sayılır: "ASPIRIN", "şifa" ve "sifa" aynı kaydı bulur
+const YALIN = [['ı', 'i'], ['ç', 'c'], ['ğ', 'g'], ['ö', 'o'], ['ş', 's'], ['ü', 'u']];
+const sqlTurkceKucuk = (alan) => YALIN.reduce((ifade, [a, b]) => `replace(${ifade}, '${a}', '${b}')`, sqlKucuk(alan));
 const { metniGizle, musteriAdlari } = require('./kisiselVeriMaske');
 const { yerelGun } = require('./zaman');
 const { TUM_BELGE_TURLERI, belgeTuruOku } = require('./faturaHareketi');
@@ -47,7 +51,7 @@ const GORUNUMLER = new Set(['liste', 'yillik', 'aylik', 'tedarikci', 'kategori',
 
 const SIRALAMA = {
   tarih: 'COALESCE(f.tarih, date(f.olusturma))',
-  tedarikci: `${sqlTurkceKucuk("COALESCE(f.tedarikci_ad, '')")}`,
+  tedarikci: sqlTurkceSira("COALESCE(f.tedarikci_ad, '')"),
   fatura_no: `${sqlTurkceKucuk("COALESCE(f.fatura_no, '')")}`,
   toplam: 'COALESCE(f.toplam, 0)',
   vade: "COALESCE(f.vade_tarihi, '9999-12-31')",
@@ -58,7 +62,8 @@ const SIRALAMA = {
 const y2 = (n) => Math.round(n * 100) / 100;
 const tekDeger = (v) => (typeof v === 'string' ? v.trim() : '');
 const trKucuk = (s) => String(s ?? '').toLocaleLowerCase('tr-TR');
-const likeKacis = (s) => trKucuk(s).replace(/\\/g, '\\\\').replace(/%/g, '\\%').replace(/_/g, '\\_');
+const aramaKucuk = (s) => YALIN.reduce((m, [a, b]) => m.replaceAll(a, b), trKucuk(s));
+const likeKacis = (s) => aramaKucuk(s).replace(/\\/g, '\\\\').replace(/%/g, '\\%').replace(/_/g, '\\_');
 const likeDesen = (s) => `%${likeKacis(s)}%`;
 
 function denetimTemizle(metin, satirKoru = false) {
@@ -466,7 +471,7 @@ function arsivAra({ subeId, user, query = {} }) {
   const etiketArama = tekDeger(query.etiket).slice(0, ETIKET_UZUNLUK_SINIRI);
   if (etiketArama) {
     kosul.push(`EXISTS (SELECT 1 FROM json_each(f.etiketler) e WHERE ${sqlTurkceKucuk('e.value')} = ?)`);
-    p.push(trKucuk(etiketArama));
+    p.push(aramaKucuk(etiketArama));
   }
 
   const barkod = tekDeger(query.barkod).slice(0, 60);
