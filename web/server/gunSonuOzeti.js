@@ -142,7 +142,7 @@ async function zamaniGeldiyseGonder(simdi = yerelSimdi(), transporter) {
 function gunSonuZamanlayiciBaslat() {
   const epostaAcik = process.env.ECZANEM_GUN_SONU !== '0';
   const push = require('./push');
-  if (!epostaAcik && !push.apnsAyar()) return null;
+  if (!epostaAcik && !push.apnsAyar() && !require('./fcm').fcmAyar()) return null;
   const z = setInterval(() => {
     const simdi = yerelSimdi();
     if (epostaAcik) arkaIs(() => zamaniGeldiyseGonder(simdi)).catch((err) => console.error('Gün sonu özeti gönderilemedi:', err.message));

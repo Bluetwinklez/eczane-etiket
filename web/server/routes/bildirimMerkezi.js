@@ -7,7 +7,7 @@ const { acikFaturalar } = require('./tedarikciler');
 const { yaklasanDogumGunleri } = require('./musteriler');
 const { raporBitisSayisi } = require('./takip');
 const { acikPlanlar } = require('../odemePlani');
-const { gecerliTahsilat, tahsilatTarihi } = require('../cari');
+const { alinanTahsilat, tahsilatTarihi } = require('../cari');
 
 const router = express.Router();
 const onbellekler = new WeakMap();
@@ -166,7 +166,7 @@ function bildirimOgeleri(user, { yalnizUyarilar = false } = {}) {
     sayi: sayi(
       `SELECT COUNT(*) AS c FROM (
          SELECT musteri_id, SUM(CASE WHEN tip = 'borc' THEN tutar ELSE -tutar END) AS bakiye,
-                COALESCE(MAX(CASE WHEN ${gecerliTahsilat()} THEN ${tahsilatTarihi()} END), MIN(CASE WHEN tip = 'borc' AND ters_hareket_id IS NULL THEN tarih END)) AS referans
+                COALESCE(MAX(CASE WHEN ${alinanTahsilat()} THEN ${tahsilatTarihi()} END), MIN(CASE WHEN tip = 'borc' AND ters_hareket_id IS NULL THEN tarih END)) AS referans
          FROM cari_hareketler GROUP BY musteri_id)
        WHERE bakiye > 0.001 AND referans < datetime('now', '-30 days')`
     ),
@@ -188,7 +188,8 @@ function bildirimOgeleri(user, { yalnizUyarilar = false } = {}) {
     aciklama: 'Dün satış yapıldı ama gün sonu kasa kapanışı yapılmadı',
     sayi:
       db.prepare(`SELECT 1 FROM satislar WHERE sube_id = ? AND ${sqlDizinliYerelGunAraligi('tarih')} LIMIT 1`).get(sube, dun, dun, dun, dun) &&
-      !db.prepare('SELECT id FROM kasa_kapanislari WHERE sube_id = ? AND tarih = ?').get(sube, dun)
+      !db.prepare('SELECT id FROM kasa_kapanislari WHERE sube_id = ? AND tarih = ?').get(sube, dun) &&
+      !require('./kasaKapanislari').devredildigiKapanis(sube, dun)
         ? 1
         : 0,
     seviye: 'warn',

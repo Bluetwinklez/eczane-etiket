@@ -1741,6 +1741,14 @@
       zaman = setTimeout(() => yukle(), 220);
     });
     if (sorgu && sorgu.get('ara') === '1') arama.focus();
+    const acilacak = sorgu && sorgu.get('urun') ? kayitNo(sorgu.get('urun')) : null;
+    if (acilacak) {
+      // Bildirimden acilis bir kezdir: adres sadelesir
+      history.replaceState(null, '', '#/urunler');
+      get(`/api/ilaclar/${acilacak}`).then((ilac) => {
+        if (hedef.isConnected) urunKarti(ilac);
+      }).catch((e) => toast(e.message));
+    }
     daha.onclick = () => yukle(true);
     uyg.querySelectorAll('[data-filtre]').forEach((b) => b.addEventListener('click', () => (location.hash = '#/urunler' + (b.dataset.filtre ? '?filtre=' + b.dataset.filtre : ''))));
     hedef.addEventListener('click', (e) => {
@@ -2741,11 +2749,76 @@
     };
   }
 
-  // ---------- Yonlendirme ----------
+  // ---------- Bildirime dokunus ----------
+  // Bildirim yalniz tur ve kayit numarasi tasir. Adres bildirimden alinmaz: bilinen tur uygulamanin kendi ekranina
+  // eslenir; digerleri bildirim listesine duser. Kayit normal oturumlu istekle sorulur (sube ve yetki sunucuda).
+  const faturaHedefi = { denetim: (id) => `/api/faturalar/${id}?kalemler=gerektiginde`, rota: (id) => `#/fatura-tara?fatura=${id}` };
+  const BILDIRIM_HEDEFLERI = {
+    fatura: faturaHedefi,
+    fatura_hata: faturaHedefi,
+    fatura_bildirimi: faturaHedefi,
+    kritik_stok: { denetim: (id) => `/api/ilaclar/${id}`, rota: (id) => `#/urunler?urun=${id}` },
+    gun_sonu: { kayitsiz: true, denetim: () => '/api/gun-sonu/onizleme', rota: () => '#/gun-sonu' }
+  };
+  // Telefonda son oturum acan kullanici: oturum kapaliyken bekleyen hedef baska kullaniciya acilmaz
+  const BILDIRIM_KISI = 'eczam:bildirim-kisi';
+  let bildirimHedefi = null;
+  let bildirimNo = 0;
+  let acilisMesaji = '';
+  const kayitNo = (v) => (/^[1-9]\d{0,14}$/.test(String(v)) ? Number(v) : null);
+  function bildirimeDokunuldu(veri) {
+    bildirimNo++;
+    bildirimHedefi = { tur: String(veri?.tur), kayit: kayitNo(veri?.kayit), kisi: oturum.kullanici?.id ?? yerel(BILDIRIM_KISI, null) };
+    bildirimHedefineGit();
+  }
+  function bildirimRotasi(rota) {
+    if (location.hash === rota) yonlendir();
+    else location.hash = rota;
+  }
+  async function bildirimHedefineGit() {
+    const hedef = bildirimHedefi;
+    const kisi = oturum.kullanici;
+    if (!hedef || !kisi || kisi.sifre_degistirilmeli || kisi.iki_adim_kurulum_gerekli) return;
+    bildirimHedefi = null;
+    if (hedef.kisi && hedef.kisi !== kisi.id) return;
+    const no = bildirimNo;
+    const tanim = Object.hasOwn(BILDIRIM_HEDEFLERI, hedef.tur) ? BILDIRIM_HEDEFLERI[hedef.tur] : null;
+    let rota = '#/bildirim';
+    let mesaj = '';
+    if (tanim && (tanim.kayitsiz || hedef.kayit)) {
+      try {
+        await get(tanim.denetim(hedef.kayit));
+        rota = tanim.rota(hedef.kayit);
+      } catch (e) {
+        // Oturum dusmus: get() giris ekranina goturur, hedef giristen sonra acilir
+        if (e.durum === 401) {
+          if (no === bildirimNo) bildirimHedefi = { ...hedef, kisi: kisi.id };
+          return;
+        }
+        mesaj = e.cevrimdisi ? 'Bağlantı yok; bildirimin kaydı açılamadı.' : 'Bu kayıt açılamadı: silinmiş olabilir ya da yetkiniz yok.';
+      }
+    }
+    if (no !== bildirimNo || oturum.kullanici !== kisi) return;
+    // Acik fatura penceresi kendi "Kapat" dugmesiyle kapatilir; kayit suruyorsa kapanmaz ve ekran degismez
+    const pencere = document.querySelector('dialog.ft-kalem-pencere[open]');
+    pencere?.querySelector('.ft-kalem-pencere-ust button')?.click();
+    if (pencere?.open) return toast('İşlem sürüyor; bitince bildirimlerden açın.');
+    acilisMesaji = mesaj;
+    bildirimRotasi(rota);
+  }
   if (pushEklenti()) {
-    Promise.resolve(pushEklenti().addListener('pushNotificationActionPerformed', () => {
-      if (oturum.kullanici) location.hash = '#/bildirim';
+    Promise.resolve(pushEklenti().addListener('pushNotificationActionPerformed', (olay) => {
+      bildirimeDokunuldu(olay?.notification?.data);
     })).catch(() => {});
+  }
+  // Android kabugu dokunulan bildirimi cihaz kanalindan bir kez verir; eski kabuk bu istegi reddeder.
+  if (androidKabugu()) {
+    const sor = async () => {
+      const veri = await window.EczamCihaz.istek('bildirim-hedef').catch(() => null);
+      if (veri?.tur) bildirimeDokunuldu(veri);
+    };
+    window.addEventListener('eczam-bildirim', sor);
+    sor();
   }
 
   const EKRANLAR = {
@@ -2799,6 +2872,7 @@
     }
     if (oturum.kullanici.iki_adim_kurulum_gerekli) { location.href = '../login.html?mobil=1'; return; }
     yerelYaz('eczanem:kullanici', oturum.kullanici);
+    yerelYaz(BILDIRIM_KISI, oturum.kullanici.id);
     if (pushKisi !== oturum.kullanici.id && yerel(PUSH_CIHAZ, null)?.kullanici === oturum.kullanici.id) pushKaydol().catch(() => {});
     kuyruguBosalt().catch(() => {});
     kuyrukPlanla();
@@ -2810,6 +2884,8 @@
     if (cevrimiciMi) surumDenetle();
     katalogGuncelle();
     (EKRANLAR[ad] || ozetEkrani)(new URLSearchParams(sorgu || ''));
+    if (acilisMesaji) { toast(acilisMesaji); acilisMesaji = ''; }
+    bildirimHedefineGit();
     // Bildirim rozeti icin sayiyi arka planda tazele (ekran basina degil, en cok 15 sn'de bir)
     aktifEkran = ad;
     if (ad !== 'bildirim') rozetTazele();

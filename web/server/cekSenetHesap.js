@@ -4,7 +4,7 @@
 // Bütün işlevler çağıranın açtığı işlem içinde çalışır; engel varsa CekHatasi fırlatır, çağıran işlemi geri alır.
 const { db } = require('./db');
 const { sqlYerelGun, yerelGun } = require('./zaman');
-const { CEK_ODEMESI, gecerliTahsilat, musteriBakiyesi, yuvarla } = require('./cari');
+const { CEK_ODEMESI, gecerliTahsilat, devirOdemesiDegil, musteriBakiyesi, yuvarla } = require('./cari');
 
 const BENZER_GUN = 15;
 const gunMetni = (g) => g.split('-').reverse().join('.');
@@ -51,7 +51,7 @@ function benzerOdemeler(taraf, hesapId, belge) {
       .all(hesapId, belge.tutar)
     : db.prepare(`SELECT COALESCE(h.belge_tarihi, ${sqlYerelGun('h.tarih')}) AS tarih, h.tutar, h.odeme_sekli AS odeme FROM tedarikci_hareketleri h
         WHERE h.tedarikci_id = ? AND h.sube_id = ? AND ABS(h.tutar - ?) < 0.005 AND h.tip = 'odeme' AND h.cek_senet_id IS NULL
-          AND COALESCE(h.odeme_sekli, '') <> 'iade' AND h.ters_odeme_id IS NULL AND h.ters_hareket_id IS NULL
+          AND ${devirOdemesiDegil('h')} AND COALESCE(h.odeme_sekli, '') <> 'iade' AND h.ters_odeme_id IS NULL AND h.ters_hareket_id IS NULL
           AND NOT EXISTS (SELECT 1 FROM tedarikci_hareketleri x WHERE x.ters_odeme_id = h.id OR x.ters_hareket_id = h.id) ORDER BY h.id DESC`)
       .all(hesapId, belge.sube_id, belge.tutar);
   const yakin = (g) => gunler.some((x) => Math.abs(Date.parse(x) - Date.parse(g)) <= BENZER_GUN * 86400000);

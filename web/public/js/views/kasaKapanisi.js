@@ -18,6 +18,34 @@
     ? `<details class="kapanis-sonrasi" data-kapanis="${k.id}"><summary>${UI.esc(WebDil.t('Kapanıştan sonra: {n} işlem', { n: k.sonrasi.adet }))}</summary></details>`
     : '');
   const devirMetni = (tutar) => WebDil.t(tutar > 0 ? 'Önceki kapanıştan sonra kasaya giren nakit' : 'Önceki kapanıştan sonra kasadan çıkan nakit');
+  const gunleriYaz = (gunler) => (gunler.length > 5
+    ? WebDil.t('{ilk} – {son}, {n} gün', { ilk: UI.tarih(gunler[0].tarih), son: UI.tarih(gunler.at(-1).tarih), n: gunler.length })
+    : gunler.map((g) => UI.tarih(g.tarih)).join(', '));
+  const acikDevirMetni = (gunler) => `${WebDil.t('Kapatılmayan günlerden devir')} (${gunleriYaz(gunler)})`;
+  // Kayıtlı kapanışın altındaki satır: iki devir ayrı yazılır, saklanan tutar ikisinin toplamıdır
+  function gecmisEkHtml(k) {
+    const acik = k.devir_acik;
+    const devir = topla(k.devir_nakit_sistem || 0, -(acik?.nakit || 0));
+    const satirlar = [
+      devir ? `<div><small>${devirMetni(devir)}: ${UI.tl(devir)}</small></div>` : '',
+      acik ? `<div class="kapanis-acik-devir"><small>${acikDevirMetni(acik.gunler)}: ${UI.tl(acik.nakit)}</small></div>` : '',
+      gecmisSonrasiHtml(k)
+    ].join('');
+    return satirlar && `<tr><td colspan="6">${satirlar}</td></tr>`;
+  }
+  const eskiKapanisMetni = (o) => WebDil.t('Son kapanış {tarih} tarihinde yapılmış; daha eski günlerin nakdi devredilmez.', { tarih: UI.tarih(o.eski_kapanis) });
+  const eskiKapanisHtml = (o) => (o.eski_kapanis ? `<p class="form-ipucu" id="zr-eski-kapanis">${eskiKapanisMetni(o)}</p>` : '');
+  // Son kapanıştan beri kapatılmamış günler. Kör kapanışta yalnız tarih gelir
+  function acikGunlerHtml(gunler, kor) {
+    if (!gunler?.length) return '';
+    return `<section id="zr-acik-gunler" aria-labelledby="zr-acik-baslik" style="margin-top:16px">
+      <h4 id="zr-acik-baslik">${WebDil.t('Kapatılmayan günler')}</h4>
+      <p class="form-ipucu">${WebDil.t('Her günü ayrıca kapatabilirsiniz; en eskisinden başlayın. Kapatmazsanız bu günlerin nakdi bu kapanışın beklenen nakdine eklenir ve o günler sonradan kapatılamaz.')}</p>
+      <table><thead><tr><th>${WebDil.t('Tarih')}</th>${kor ? '' : `<th class="num">${WebDil.t('Net nakit')}</th>`}<th></th></tr></thead><tbody>
+        ${gunler.map((g) => `<tr><td>${UI.tarih(g.tarih)}</td>${kor ? '' : `<td class="num">${UI.tl(g.nakit)}</td>`}
+          <td class="actions-col"><button type="button" class="secondary" data-gun-kapat="${UI.esc(g.tarih)}" aria-label="${UI.esc(`${WebDil.t('Bu günü kapat')}: ${UI.tarih(g.tarih)}`)}">${WebDil.t('Bu günü kapat')}</button></td></tr>`).join('')}
+      </tbody></table></section>`;
+  }
   const view = {
     async render(container, ctx) {
       const bugun = UI.bugun();
@@ -51,22 +79,46 @@
         </div>
       `;
 
+      // Tutarlar yenilenirken aynı günün formu yerinde kalır: yazılmış sayım ve not silinmez
+      const formuKoru = (ozetDiv, anahtar, eski, odak) => {
+        const yeni = ozetDiv.querySelector('#zr-form');
+        if (eski?.dataset.gun !== anahtar) {
+          yeni.dataset.gun = anahtar;
+          return false;
+        }
+        yeni.replaceWith(eski);
+        if (eski.contains(odak)) odak.focus();
+        return true;
+      };
+      let gorunen = null; // ekranda duran beklenen nakit
+      let ozetSirasi = 0;
       const ozetYukle = async () => {
+        const sira = ++ozetSirasi;
         const tarih = container.querySelector('#zr-tarih').value;
         const ozet = await Api.get('/api/kasa-kapanislari/ozet?tarih=' + tarih);
+        if (sira === ozetSirasi) ozetCiz(tarih, ozet);
+      };
+      const ozetCiz = (tarih, ozet) => {
         const ozetDiv = container.querySelector('#zr-ozet');
+        const eskiForm = ozetDiv.querySelector('#zr-form');
+        const odak = document.activeElement;
+        if (ozet.devredildi && !ozet.zaten_kapatildi) {
+          ozetDiv.innerHTML = `<div class="empty-state">${WebDil.t('{gun} gününün nakdi {kapanis} kapanışına devredildi; ayrıca kapatılamaz.', { gun: UI.tarih(tarih), kapanis: UI.tarih(ozet.devredildi) })}</div>`;
+          return;
+        }
 
         // Kor kapanis: kasiyer once sayar, sistem tutarlarini ve farki gormez
         if (ozet.kor) {
           ozetDiv.innerHTML = ozet.zaten_kapatildi
             ? `<div class="empty-state">${UI.tarih(tarih)} için kasa kapatıldı.</div>`
-            : `<p class="form-ipucu" id="zr-kor">Kör kapanış açık: kasadaki nakdi sayıp yazın. Sistemin beklediği tutar ve fark eczacıya gösterilir.</p>
+            : `${eskiKapanisHtml(ozet)}${acikGunlerHtml(ozet.acik_gunler, true)}<p class="form-ipucu" id="zr-kor">Kör kapanış açık: kasadaki nakdi sayıp yazın. Sistemin beklediği tutar ve fark eczacıya gösterilir.</p>
           <form id="zr-form">
             <div class="form-grid"><div><label for="zr-nakit-sayilan">Sayılan Nakit Tutarı (TL)</label><input id="zr-nakit-sayilan" name="nakit_sayilan" type="text" inputmode="decimal" data-sayi-alan="2" step="0.01" min="0" required /></div></div>
             <div><label for="zr-not-metni">Not (opsiyonel)</label><textarea id="zr-not-metni" name="not_metni" rows="2"></textarea></div>
             <button type="submit">Kasayı Kapat</button>
           </form>`;
           container.querySelector('#x-raporu-btn').hidden = true;
+          if (ozet.zaten_kapatildi || formuKoru(ozetDiv, 'kor ' + tarih, eskiForm, odak)) return;
           container.querySelector('#zr-form')?.addEventListener('submit', UI.kilitli(async (e) => {
             e.preventDefault();
             const fd = new FormData(e.target);
@@ -94,13 +146,15 @@
         }
 
         const devir = ozet.devir_nakit || 0;
-        const beklenen = topla(ozet.nakit, devir);
+        const acikDevir = ozet.devir_acik_nakit || 0;
+        gorunen = ozet.beklenen_nakit;
 
         ozetDiv.innerHTML = `
           <div class="stat-row" style="margin-top:12px">
             <div class="stat-tile c-mint"><div class="label">Nakit (Sistem)</div><div class="value">${UI.tl(ozet.nakit)}</div></div>
-            ${devir ? `<div class="stat-tile c-amber" id="zr-devir"><div class="label">${devirMetni(devir)} (${UI.tarih(ozet.devir_tarih)})</div><div class="value">${UI.tl(devir)}</div></div>
-            <div class="stat-tile c-mint" id="zr-beklenen"><div class="label">${WebDil.t('Sayımda beklenen nakit')}</div><div class="value">${UI.tl(beklenen)}</div></div>` : ''}
+            ${devir ? `<div class="stat-tile c-amber" id="zr-devir"><div class="label">${devirMetni(devir)} (${UI.tarih(ozet.devir_tarih)})</div><div class="value">${UI.tl(devir)}</div></div>` : ''}
+            ${acikDevir ? `<div class="stat-tile c-amber" id="zr-acik-devir"><div class="label">${acikDevirMetni(ozet.acik_gunler)}</div><div class="value">${UI.tl(acikDevir)}</div></div>` : ''}
+            ${devir || acikDevir ? `<div class="stat-tile c-mint" id="zr-beklenen"><div class="label">${WebDil.t('Sayımda beklenen nakit')}</div><div class="value">${UI.tl(gorunen)}</div></div>` : ''}
             <div class="stat-tile c-lilac"><div class="label">Kredi Kartı</div><div class="value">${UI.tl(ozet.kart)}</div></div>
             <div class="stat-tile c-amber"><div class="label">SGK</div><div class="value">${UI.tl(ozet.sgk)}</div></div>
             <div class="stat-tile c-rose"><div class="label">Veresiye Satış</div><div class="value">${UI.tl(ozet.veresiye)}</div></div>
@@ -133,6 +187,7 @@
               ? `<p class="form-ipucu">Nakit ve kart tutarlarına veresiye tahsilatları dahildir (nakit ${UI.tl(ozet.tahsilat_nakit)}, kart ${UI.tl(ozet.tahsilat_kart)}).${ozet.tahsilat_havale ? ` ${WebDil.t('Havale/EFT ile alınan tahsilat kasaya ve karta eklenmez:')} ${UI.tl(ozet.tahsilat_havale)}.` : ''}${ozet.tahsilat_cek ? ` ${WebDil.t('Çek/senetle düşen borç kasaya ve karta eklenmez:')} ${UI.tl(ozet.tahsilat_cek)}.` : ''}</p>`
               : ''
           }
+          ${eskiKapanisHtml(ozet)}${acikGunlerHtml(ozet.acik_gunler)}
           <form id="zr-form">
             <div class="form-grid">
               <div><label for="zr-nakit-sayilan">Sayılan Nakit Tutarı (TL)</label><input id="zr-nakit-sayilan" name="nakit_sayilan" type="text" inputmode="decimal" data-sayi-alan="2" step="0.01" min="0" required /></div>
@@ -142,12 +197,33 @@
           </form>
         `;
 
+        if (formuKoru(ozetDiv, tarih, eskiForm, odak)) return;
         container.querySelector('#zr-form').addEventListener('submit', UI.kilitli(async (e) => {
           e.preventDefault();
           const fd = new FormData(e.target);
           const nakitSayilan = Number(fd.get('nakit_sayilan'));
+          // Kaydetmeden hemen önce yeniden okunur: ekran açıkken başka kasada satış yapılmış olabilir
+          const onceki = gorunen;
+          try {
+            const taze = await Api.get('/api/kasa-kapanislari/ozet?tarih=' + tarih);
+            if (container.querySelector('#zr-tarih').value !== tarih) return;
+            ozetSirasi++;
+            ozetCiz(tarih, taze);
+            if (taze.zaten_kapatildi || taze.devredildi || taze.kor) return;
+          } catch (err) {
+            UI.toast(err.message, 'error');
+            return;
+          }
+          const beklenen = gorunen;
           const tahminiFark = Math.round((nakitSayilan - beklenen) * 100) / 100;
-          if (Number.isFinite(tahminiFark) && tahminiFark !== 0) {
+          if (beklenen !== onceki) {
+            const durum = tahminiFark === 0
+              ? WebDil.t('Sayılan nakit yeni tutarla uyuşuyor.')
+              : WebDil.t(tahminiFark > 0 ? 'Kasada {tutar} fazla görünüyor.' : 'Kasada {tutar} eksik görünüyor.', { tutar: UI.tl(Math.abs(tahminiFark)) });
+            const degisim = WebDil.t('Ekran açıldıktan sonra beklenen nakit değişti: önce {onceki}, şimdi {yeni}. Sayılan: {sayilan}.', { onceki: UI.tl(onceki), yeni: UI.tl(beklenen), sayilan: UI.tl(nakitSayilan) });
+            const onay = await UI.onay(`${degisim} ${durum} ${WebDil.t('Kasayı bu tutarla kapatmak istiyor musunuz?')}`, { onayMetni: 'Kasayı kapat', tehlikeli: false });
+            if (!onay) return;
+          } else if (Number.isFinite(tahminiFark) && tahminiFark !== 0) {
             const farkAciklama =
               tahminiFark > 0
                 ? `Kasada ${UI.tl(tahminiFark)} fazla görünüyor`
@@ -162,6 +238,7 @@
             const sonuc = await Api.post('/api/kasa-kapanislari', {
               tarih,
               nakit_sayilan: nakitSayilan,
+              beklenen_nakit: beklenen,
               not_metni: fd.get('not_metni') || null
             });
             const farkMetni =
@@ -175,6 +252,8 @@
             gecmisYukle();
           } catch (err) {
             UI.toast(err.message, 'error');
+            // Onay penceresi açıkken tutar yine değiştiyse yeni tutar gösterilir; yazılanlar durur
+            if (err.status === 409) ozetYukle();
           }
         }));
       };
@@ -192,7 +271,7 @@
                   <td class="num">${UI.tl(k.nakit_sayilan)}</td>
                   <td class="num">${k.fark === undefined ? '—' : k.fark === 0 ? '<span class="badge ok">Tam</span>' : k.fark > 0 ? `<span class="badge warn">+${UI.tl(k.fark)}</span>` : `<span class="badge danger">${UI.tl(k.fark)}</span>`}</td>
                   <td>${UI.esc(k.kapatan || '-')}</td>
-                </tr>${k.devir_nakit_sistem || k.sonrasi ? `<tr><td colspan="6">${k.devir_nakit_sistem ? `<small>${devirMetni(k.devir_nakit_sistem)}: ${UI.tl(k.devir_nakit_sistem)}</small>` : ''}${gecmisSonrasiHtml(k)}</td></tr>` : ''}`
+                </tr>${gecmisEkHtml(k)}`
               )
               .join('')
           : '<tr><td colspan="6" class="empty-state">Henüz kasa kapanışı yapılmadı</td></tr>';
@@ -210,6 +289,17 @@
       };
 
       container.querySelector('#zr-tarih').addEventListener('change', ozetYukle);
+      container.querySelector('#zr-ozet').addEventListener('click', async (e) => {
+        const btn = e.target.closest('[data-gun-kapat]');
+        if (!btn) return;
+        container.querySelector('#zr-tarih').value = btn.dataset.gunKapat;
+        try {
+          await ozetYukle();
+          container.querySelector('#zr-nakit-sayilan')?.focus();
+        } catch (err) {
+          UI.toast(err.message, 'error');
+        }
+      });
 
       await Promise.all([ozetYukle(), gecmisYukle()]);
 
@@ -256,11 +346,12 @@
           const modal = SayfaIsleri.pencereAc(container, `
             <div class="modal-genis yazdirilabilir">
               <h3>X Raporu — ${UI.tarih(x.tarih)} ${new Date(x.olusturma).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })}</h3>
-              <p class="form-ipucu">Ara rapordur; kasayı kapatmaz.${x.zaten_kapatildi ? ' (Bugünün kasası kapatılmış.)' : ''}</p>
+              <p class="form-ipucu">Ara rapordur; kasayı kapatmaz.${x.zaten_kapatildi ? ' (Bugünün kasası kapatılmış.)' : ''}${x.eski_kapanis ? ` ${eskiKapanisMetni(x)}` : ''}</p>
               <table><tbody>
                 <tr><td>Satış adedi</td><td class="num">${x.satis_adedi}</td></tr>
-                <tr><td>Nakit (kasada olması gereken)</td><td class="num">${UI.tl(topla(x.nakit, x.devir_nakit))}</td></tr>
+                <tr><td>Nakit (kasada olması gereken)</td><td class="num">${UI.tl(x.beklenen_nakit)}</td></tr>
                 ${x.devir_nakit ? `<tr><td>${devirMetni(x.devir_nakit)} (${WebDil.t('yukarıdaki tutara dahil')})</td><td class="num">${UI.tl(x.devir_nakit)}</td></tr>` : ''}
+                ${x.devir_acik_nakit ? `<tr><td>${acikDevirMetni(x.acik_gunler)} (${WebDil.t('yukarıdaki tutara dahil')})</td><td class="num">${UI.tl(x.devir_acik_nakit)}</td></tr>` : ''}
                 <tr><td>Kredi kartı</td><td class="num">${UI.tl(x.kart)}</td></tr>
                 <tr><td>SGK</td><td class="num">${UI.tl(x.sgk)}</td></tr>
                 <tr><td>Veresiye</td><td class="num">${UI.tl(x.veresiye)}</td></tr>

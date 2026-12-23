@@ -194,3 +194,19 @@ test('sürüm 24 veritabanındaki iPhone kayıtları korunur ve Android eklenebi
     fs.rmSync(dizin, { recursive: true, force: true });
   }
 });
+
+test('e-posta özeti kapalıyken yalnız Android kurulu eczanede zamanlı bildirim de başlar', (t) => {
+  const eski = process.env.ECZANEM_GUN_SONU;
+  t.after(() => {
+    if (eski === undefined) delete process.env.ECZANEM_GUN_SONU;
+    else process.env.ECZANEM_GUN_SONU = eski;
+  });
+  process.env.ECZANEM_GUN_SONU = '0';
+  for (const ad of AYARLAR) delete process.env[ad];
+  const { gunSonuZamanlayiciBaslat } = require('../server/gunSonuOzeti');
+  assert.equal(gunSonuZamanlayiciBaslat(), null, 'hiçbiri kurulu değilse zamanlayıcı yok');
+  process.env.ECZAM_FCM_SERVICE_ACCOUNT = hesap();
+  const z = gunSonuZamanlayiciBaslat();
+  clearInterval(z);
+  assert.ok(z);
+});

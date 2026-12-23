@@ -707,7 +707,7 @@ async function okut(app, id, { otomatikStok = false, onayId = null, kullaniciId 
       if (kayit.tekrarlar?.length) basligiYaz(id, {}, { durum: 'hata', hata: `Bu belge #${kayit.tekrarlar[0].kayit.id} numaralı faturayla eşleşiyor.` });
       else if (kayit.durum) {
         OG.yerelOkumaSay(f.sube_id, yerel.vkn);
-        await require('../push').pushGonder('fatura', { sube: f.sube_id, kullanici: f.kullanici_id }).catch(() => {});
+        await require('../push').pushGonder('fatura', { sube: f.sube_id, kullanici: f.kullanici_id, kayit: f.id }).catch(() => {});
       } else if (kayit.kalemYok) basligiYaz(id, {}, { durum: 'bekliyor', hata: null });
       return;
     }
@@ -810,7 +810,7 @@ async function okut(app, id, { otomatikStok = false, onayId = null, kullaniciId 
       db.exec('ROLLBACK');
       throw err;
     }
-    await require('../push').pushGonder('fatura', { sube: f.sube_id, kullanici: f.kullanici_id }).catch(() => {});
+    await require('../push').pushGonder('fatura', { sube: f.sube_id, kullanici: f.kullanici_id, kayit: f.id }).catch(() => {});
   } catch (err) {
     YK.kaydet(id, f.sube_id, err.yzKullanimi, false);
     const hataKodu = okumaHataKodu(err);
@@ -820,7 +820,7 @@ async function okut(app, id, { otomatikStok = false, onayId = null, kullaniciId 
     } catch { /* kayıt yazılamazsa okuma hatası yine bildirilir */ }
     const mesaj = err.kullanici ? err.message : err.status === 401 ? 'Yapay zeka anahtarı geçersiz.' : /credit|quota/i.test(String(err.message)) ? 'Yapay zeka hesabında kredi kalmadı.' : 'Fatura okunamadı; yeniden okumayı deneyin veya satırları elle girin.';
     basligiYaz(id, {}, { durum: 'hata', hata: mesaj });
-    await require('../push').pushGonder('fatura_hata', { sube: f.sube_id, kullanici: f.kullanici_id }).catch(() => {});
+    await require('../push').pushGonder('fatura_hata', { sube: f.sube_id, kullanici: f.kullanici_id, kayit: f.id }).catch(() => {});
 
   }
 }
