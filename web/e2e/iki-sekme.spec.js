@@ -1,7 +1,7 @@
 /* global location, document, window, MutationObserver */
 // Aynı tarayıcı bağlamında (aynı çerez/oturum) iki sekme birlikte çalışır:
 // biri uzun iş yürütürken diğeri satış, arama, düzenleme ve gezinme yapar.
-const { test, expect, girisYap } = require('./yardimcilar');
+const { test, expect, girisYap, menudenTikla } = require('./yardimcilar');
 const app = require('../server/app');
 
 const PAROL = /Parol 500\s*mg\s*20 Tablet/i;
@@ -127,7 +127,7 @@ test('b) alış faturası okunurken diğer sekmede stok aranır ve ürün düzen
     await b.locator('#ilac-ara').fill('Parol 500');
     const satir = b.locator('#ilac-tbody tr').filter({ hasText: PAROL });
     await expect(satir).toHaveCount(1);
-    await satir.locator('[data-action=duzenle]').click();
+    await menudenTikla(satir.locator('[data-action=duzenle]'));
     const form = b.locator('#ilac-form');
     await form.locator('[name=kategori]').fill('Ağrı kesici (iki sekme)');
     await form.getByRole('button', { name: 'Kaydet' }).click();
@@ -187,7 +187,7 @@ test('d) iki sekmede aynı ürünün fiyatı art arda değişir: eski form sessi
     await p.locator('#ilac-ara').fill('Parol 500');
     const satir = p.locator('#ilac-tbody tr').filter({ hasText: PAROL });
     await expect(satir).toHaveCount(1);
-    await satir.locator('[data-action=duzenle]').click();
+    await menudenTikla(satir.locator('[data-action=duzenle]'));
     return p.locator('#ilac-form');
   };
   const formA = await formAc(a);

@@ -3,7 +3,7 @@
 // Stoga alinmis fatura silinemez; yuklenen ama baska doneme dusen fatura icin listede uyari cikar.
 const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
-const { test, expect, girisYap } = require('./yardimcilar');
+const { test, expect, girisYap, menudenTikla, kutuDegeri } = require('./yardimcilar');
 
 test('XML faturasındaki parti ve SKT webde görünür ve kaydederken korunur', async ({ page, eczam }) => {
   await girisYap(page.request, eczam);
@@ -97,17 +97,17 @@ test('fatura: elle giriste barkod, ada gore urun, otomatik tutar/KDV ve toplamla
   await satir1.locator('[data-a=barkod]').fill('8699504010012');
   await satir1.locator('[data-a=barkod]').press('Enter');
   await expect(satir1.locator('[data-a=urun_adi]')).toHaveValue('Parol 500mg 20 Tablet');
-  await expect(satir1.locator('[data-a=birim_fiyat]')).toHaveValue('15.5');
+  await kutuDegeri(satir1.locator('[data-a=birim_fiyat]'), '15.5');
   await expect(satir1.locator('[data-a=kdv_orani]')).toHaveValue('10');
   await expect(satir1.locator('[data-a=miktar]')).toBeFocused();
   await page.keyboard.type('10');
-  await expect(satir1.locator('[data-a=tutar]')).toHaveValue('149.99'); // 10 x 15,5 x (1 - %3,23)
-  await expect(satir1.locator('[data-a=kdv_tutari]')).toHaveValue('15');
+  await kutuDegeri(satir1.locator('[data-a=tutar]'), '149.99'); // 10 x 15,5 x (1 - %3,23)
+  await kutuDegeri(satir1.locator('[data-a=kdv_tutari]'), '15');
 
   // Elle yazilan tutar ezilmez
   await satir1.locator('[data-a=tutar]').fill('150');
   await satir1.locator('[data-a=miktar]').fill('11');
-  await expect(satir1.locator('[data-a=tutar]')).toHaveValue('150');
+  await kutuDegeri(satir1.locator('[data-a=tutar]'), '150');
 
   // 2. satir: ada gore katalog aramasi, listeden secilince bilgiler dolar
   await page.keyboard.press('Alt+n');
@@ -116,17 +116,17 @@ test('fatura: elle giriste barkod, ada gore urun, otomatik tutar/KDV ve toplamla
   await expect(page.locator('#fa-urun-listesi option')).toHaveCount(1);
   const ad = await page.locator('#fa-urun-listesi option').first().getAttribute('value');
   await satir2.locator('[data-a=urun_adi]').fill(ad);
-  await expect(satir2.locator('[data-a=birim_fiyat]')).toHaveValue('27');
+  await kutuDegeri(satir2.locator('[data-a=birim_fiyat]'), '27');
   await expect(satir2).toHaveAttribute('data-ilac', /\d+/);
   await satir2.locator('[data-a=miktar]').fill('2');
-  await expect(satir2.locator('[data-a=tutar]')).toHaveValue('54');
-  await expect(satir2.locator('[data-a=kdv_tutari]')).toHaveValue('5.4');
+  await kutuDegeri(satir2.locator('[data-a=tutar]'), '54');
+  await kutuDegeri(satir2.locator('[data-a=kdv_tutari]'), '5.4');
 
   // Toplamlar satirlardan: 150 + 54 = 204; KDV 15 + 5,4 = 20,4
   await page.locator('#fa-toplam-doldur').click();
-  await expect(page.locator('#fa-form [name=kdv_haric]')).toHaveValue('204');
-  await expect(page.locator('#fa-form [name=kdv]')).toHaveValue('20.4');
-  await expect(page.locator('#fa-form [name=toplam]')).toHaveValue('224.4');
+  await kutuDegeri(page.locator('#fa-form [name=kdv_haric]'), '204');
+  await kutuDegeri(page.locator('#fa-form [name=kdv]'), '20.4');
+  await kutuDegeri(page.locator('#fa-form [name=toplam]'), '224.4');
 
   await page.locator('#fa-form button[type=submit]:not([data-onay])').click();
   await expect(page.locator('.toast', { hasText: 'Fatura kaydedildi' })).toBeVisible();
@@ -350,25 +350,25 @@ test('fatura kalem birleştirme farklı ürün veya uyumsuz koşulları engeller
   const satir1 = satirlar.nth(0);
   const satir2 = satirlar.nth(1);
   const satir3 = satirlar.nth(2);
-  await satir2.locator('[data-birlestir]').click();
+  await menudenTikla(satir2.locator('[data-birlestir]'));
   await expect(page.locator('.toast', { hasText: /Farklı ürünler birleştirilemez/ })).toBeVisible();
   await expect(satirlar).toHaveCount(3);
   await expect(satir1.locator('[data-a=urun_adi]')).toHaveValue('Sentetik Ürün A');
   await expect(satir1.locator('[data-a=miktar]')).toHaveValue('4');
-  await expect(satir1.locator('[data-a=tutar]')).toHaveValue('95');
+  await kutuDegeri(satir1.locator('[data-a=tutar]'), '95');
   await expect(satir2.locator('[data-a=urun_adi]')).toHaveValue('Sentetik Ürün B');
   await expect(satir2.locator('[data-a=miktar]')).toHaveValue('2');
-  await expect(satir2.locator('[data-a=tutar]')).toHaveValue('47.5');
+  await kutuDegeri(satir2.locator('[data-a=tutar]'), '47.5');
   await expect(ozet).toHaveText(ilkOzet);
 
   // Aynı ürün ama birim, birim fiyat, iskonto, KDV ve parti/SKT uyumsuz
-  await satir3.locator('[data-birlestir]').click();
+  await menudenTikla(satir3.locator('[data-birlestir]'));
   await expect(page.locator('.toast', { hasText: /Satırlar birleştirilemez:.*birim.*birim fiyat.*iskonto.*KDV oranı.*parti\/SKT/ })).toBeVisible();
   await expect(satirlar).toHaveCount(3);
   await expect(satir2.locator('[data-a=miktar]')).toHaveValue('2');
-  await expect(satir2.locator('[data-a=tutar]')).toHaveValue('47.5');
+  await kutuDegeri(satir2.locator('[data-a=tutar]'), '47.5');
   await expect(satir3.locator('[data-a=miktar]')).toHaveValue('3');
-  await expect(satir3.locator('[data-a=tutar]')).toHaveValue('81');
+  await kutuDegeri(satir3.locator('[data-a=tutar]'), '81');
   await expect(ozet).toHaveText(ilkOzet);
 
   // Ticari koşullar eşitlense bile farklı parti/SKT birleştirmeyi engeller
@@ -376,7 +376,7 @@ test('fatura kalem birleştirme farklı ürün veya uyumsuz koşulları engeller
   await satir3.locator('[data-a=birim_fiyat]').fill('25');
   await satir3.locator('[data-a=iskonto_orani]').fill('5');
   await satir3.locator('[data-a=kdv_orani]').fill('10');
-  await satir3.locator('[data-birlestir]').click();
+  await menudenTikla(satir3.locator('[data-birlestir]'));
   await expect(page.locator('.toast', { hasText: /Satırlar birleştirilemez: parti\/SKT farklı/ })).toBeVisible();
   await expect(satirlar).toHaveCount(3);
   await expect(satir2.locator('[data-a=miktar]')).toHaveValue('2');
@@ -408,28 +408,28 @@ test('fatura kalemini böl ve sonra birleştir tutar toplamını ve odak geçiş
   const ilkOzet = await ozet.textContent();
 
   // Böl: iki satıra ayrılır, toplamlar korunur, odak yeni alt satırın miktar alanına geçer
-  await satirlar.nth(0).locator('[data-bol]').click();
+  await menudenTikla(satirlar.nth(0).locator('[data-bol]'));
   await expect(satirlar).toHaveCount(2);
   await expect(satirlar.nth(0).locator('[data-a=miktar]')).toHaveValue('3');
   await expect(satirlar.nth(0).locator('[data-a=mf]')).toHaveValue('1');
-  await expect(satirlar.nth(0).locator('[data-a=tutar]')).toHaveValue('57');
-  await expect(satirlar.nth(0).locator('[data-a=kdv_tutari]')).toHaveValue('5.7');
+  await kutuDegeri(satirlar.nth(0).locator('[data-a=tutar]'), '57');
+  await kutuDegeri(satirlar.nth(0).locator('[data-a=kdv_tutari]'), '5.7');
   await expect(satirlar.nth(1).locator('[data-a=miktar]')).toHaveValue('2');
   await expect(satirlar.nth(1).locator('[data-a=mf]')).toHaveValue('0');
-  await expect(satirlar.nth(1).locator('[data-a=tutar]')).toHaveValue('38');
-  await expect(satirlar.nth(1).locator('[data-a=kdv_tutari]')).toHaveValue('3.8');
+  await kutuDegeri(satirlar.nth(1).locator('[data-a=tutar]'), '38');
+  await kutuDegeri(satirlar.nth(1).locator('[data-a=kdv_tutari]'), '3.8');
   await expect(satirlar.nth(1)).toHaveAttribute('data-parti', 'L-99');
   await expect(satirlar.nth(1)).toHaveAttribute('data-skt', '2028-12-31');
   await expect(ozet).toHaveText(ilkOzet);
   await expect(satirlar.nth(1).locator('[data-a=miktar]')).toBeFocused();
 
   // Sonra birleştir: tek satırda eski değerler ve toplam geri gelir, odak üst satırın miktar alanına geçer
-  await satirlar.nth(1).locator('[data-birlestir]').click();
+  await menudenTikla(satirlar.nth(1).locator('[data-birlestir]'));
   await expect(satirlar).toHaveCount(1);
   await expect(satirlar.nth(0).locator('[data-a=miktar]')).toHaveValue('5');
   await expect(satirlar.nth(0).locator('[data-a=mf]')).toHaveValue('1');
-  await expect(satirlar.nth(0).locator('[data-a=tutar]')).toHaveValue('95');
-  await expect(satirlar.nth(0).locator('[data-a=kdv_tutari]')).toHaveValue('9.5');
+  await kutuDegeri(satirlar.nth(0).locator('[data-a=tutar]'), '95');
+  await kutuDegeri(satirlar.nth(0).locator('[data-a=kdv_tutari]'), '9.5');
   await expect(ozet).toHaveText(ilkOzet);
   await expect(satirlar.nth(0).locator('[data-a=miktar]')).toBeFocused();
   await expect(satirlar.nth(0)).toHaveClass(/fa-secili/);

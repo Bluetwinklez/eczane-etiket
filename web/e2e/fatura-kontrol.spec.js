@@ -2,7 +2,7 @@
 // kataloga baglanmayan satir ada gore onerilen urune tek tikla baglanir; stoga alinan faturada "Stoğa al" pasif gorunur.
 const { join } = require('node:path');
 const { mkdirSync } = require('node:fs');
-const { test, expect, girisYap } = require('./yardimcilar');
+const { test, expect, girisYap, bolumunuAc } = require('./yardimcilar');
 
 const GORUNTU = process.env.ECZAM_TARAMA_KLASORU || '';
 
@@ -150,14 +150,14 @@ test('fatura ayrintisi klavye kisayollari: Alt+N satir ekler, Ctrl+S kaydeder, E
   const form = page.locator('#fa-form');
   await expect(form).toBeVisible();
   await expect(page.locator('#fa-kisayollar')).toContainText('Ctrl+S');
-  await form.locator('[name=notlar]').click();
+  await (await bolumunuAc(form.locator('[name=notlar]'))).click();
   await page.keyboard.press('Alt+n');
   await expect(form.locator('#fa-kalemler tbody tr')).toHaveCount(2);
   await form.locator('#fa-kalemler tbody tr').nth(1).locator('[data-a=urun_adi]').fill('KISAYOL SATIRI');
   await page.keyboard.press('Control+s');
   await expect.poll(() => eczam.veritabani.prepare('SELECT COUNT(*) AS n FROM fatura_kalemleri WHERE fatura_id = ?').get(id).n).toBe(2);
   // Alana yazarken Esc listeye dondurmez
-  await page.locator('#fa-form [name=notlar]').click();
+  await (await bolumunuAc(page.locator('#fa-form [name=notlar]'))).click();
   await page.keyboard.press('Escape');
   await expect(page.locator('#fa-form')).toBeVisible();
   await page.locator('#fa-form h4').click();

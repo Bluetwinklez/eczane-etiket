@@ -2,7 +2,7 @@
 // Alis faturalari: yapay zeka kapaliyken tarayicida yerel OCR ile okuma, satir guven bayraklari,
 // supheli satirlari suzme/uste alma ve masaustu + 390 px mobil gorunum kontrolu.
 const PDFDocument = require('pdfkit');
-const { test, expect, girisYap, faturaGorunumu } = require('./yardimcilar');
+const { test, expect, girisYap, faturaGorunumu, menudenTikla, kutuDegeri, bolumunuAc } = require('./yardimcilar');
 
 function parolaliPdfUret() {
   return new Promise((resolve, reject) => {
@@ -186,7 +186,7 @@ test('fatura yerel OCR: AI kapaliyken okur, guven bayraklarini gosterir ve tasma
     await page.locator('#fa-onizleme-ac').click();
 
     const yerelBtn = page.locator('#fa-yerel-oku');
-    await expect(yerelBtn).toBeVisible();
+    await expect(await bolumunuAc(yerelBtn)).toBeVisible();
     await yerelBtn.click();
 
     await expect.poll(() => eczam.veritabani.prepare('SELECT okuyan FROM faturalar WHERE id = ?').get(id).okuyan).toBe('yerel-ocr');
@@ -293,7 +293,7 @@ test('gecikmeli yerel OCR sırasında başka faturaya geçilince eski iş yeni f
 
     await page.locator(`#fa-liste-kart tbody tr[data-id="${faturaA.id}"]`).click();
     await page.locator('#fa-onizleme-ac').click();
-    await page.locator('#fa-yerel-oku').click();
+    await menudenTikla(page.locator('#fa-yerel-oku'));
     await page.waitForFunction(() => window.__ocrIsler.length === 1);
     await expect(page.locator('#fa-ocr-durum')).toBeVisible();
     await expect(page.locator('#fa-yerel-oku')).toBeDisabled();
@@ -360,7 +360,7 @@ test('gecikmeli yerel OCR sırasında başka bölüme geçilince eski iş yeni e
     // 1) Fatura ayrintisindan liste -> Depo karsilastirma sekmesine gecis
     await page.locator(`#fa-liste-kart tbody tr[data-id="${faturaA.id}"]`).click();
     await page.locator('#fa-onizleme-ac').click();
-    await page.locator('#fa-yerel-oku').click();
+    await menudenTikla(page.locator('#fa-yerel-oku'));
     await page.waitForFunction(() => window.__ocrIsler.length === 1);
 
     await page.locator('#fa-geri').click();
@@ -391,7 +391,7 @@ test('gecikmeli yerel OCR sırasında başka bölüme geçilince eski iş yeni e
     await faturaGorunumu(page, 'liste');
     await page.locator(`#fa-liste-kart tbody tr[data-id="${faturaB.id}"]`).click();
     await page.locator('#fa-onizleme-ac').click();
-    await page.locator('#fa-yerel-oku').click();
+    await menudenTikla(page.locator('#fa-yerel-oku'));
     await page.waitForFunction(() => window.__ocrIsler.length === 2);
 
     await page.locator('#nav a[data-key="ilaclar"]').click();
@@ -442,7 +442,7 @@ test('aktif faturada yerel OCR hatası sonrası yeniden deneme çalışır', asy
 
     await page.locator(`#fa-liste-kart tbody tr[data-id="${fatura.id}"]`).click();
     await page.locator('#fa-onizleme-ac').click();
-    await page.locator('#fa-yerel-oku').click();
+    await menudenTikla(page.locator('#fa-yerel-oku'));
     await page.waitForFunction(() => window.__ocrIsler.length === 1);
 
     await page.evaluate(() => {
@@ -460,7 +460,7 @@ test('aktif faturada yerel OCR hatası sonrası yeniden deneme çalışır', asy
     await expect(page.locator('#fa-yerel-oku')).toBeEnabled();
 
     // Yeniden deneme
-    await page.locator('#fa-yerel-oku').click();
+    await menudenTikla(page.locator('#fa-yerel-oku'));
     await page.waitForFunction(() => window.__ocrIsler.length === 2);
 
     const yanitBekle = page.waitForResponse(
@@ -520,20 +520,20 @@ test('fatura kalem tablosu: Enter ile alt satira gecer ve iki satiri tek tikla b
   // Son satirda Enter: yeni bos satir acar
   await page.keyboard.press('Enter');
   await expect(page.locator('#fa-kalemler tbody tr')).toHaveCount(3);
-  await page.locator('#fa-kalemler tbody tr').nth(2).locator('[data-sil]').click();
+  await menudenTikla(page.locator('#fa-kalemler tbody tr').nth(2).locator('[data-sil]'));
   await expect(page.locator('#fa-kalemler tbody tr')).toHaveCount(2);
 
   // Tek tikla satir birlestirme: miktar (10+5=15), MF (1+2=3), tutar (141+70.5=211.5), KDV (14.1+7.05=21.15)
-  await page.locator('#fa-kalemler tbody tr').nth(1).locator('[data-birlestir]').click();
+  await menudenTikla(page.locator('#fa-kalemler tbody tr').nth(1).locator('[data-birlestir]'));
   await expect(page.locator('#fa-kalemler tbody tr')).toHaveCount(1);
   const tek = page.locator('#fa-kalemler tbody tr').first();
   await expect(tek.locator('[data-a=miktar]')).toHaveValue('15');
   await expect(tek.locator('[data-a=mf]')).toHaveValue('3');
-  await expect(tek.locator('[data-a=tutar]')).toHaveValue('211.5');
-  await expect(tek.locator('[data-a=kdv_tutari]')).toHaveValue('21.15');
+  await kutuDegeri(tek.locator('[data-a=tutar]'), '211.5');
+  await kutuDegeri(tek.locator('[data-a=kdv_tutari]'), '21.15');
 
   // Tek tikla satir bolme: 15 adet (3 MF, 211.50 tutar, 21.15 KDV) -> 8+7 adet, 2+1 MF, toplam kurusu kurusuna korunur
-  await tek.locator('[data-bol]').click();
+  await menudenTikla(tek.locator('[data-bol]'));
   await expect(page.locator('#fa-kalemler tbody tr')).toHaveCount(2);
   const ust = page.locator('#fa-kalemler tbody tr').first();
   const alt = page.locator('#fa-kalemler tbody tr').nth(1);
@@ -786,12 +786,12 @@ test('fatura tablosu: alana tıklayınca belgede satır kutusu, F8 ile hatalı a
 
   // Geri / ileri al (Ctrl+Z / Ctrl+Y) ve düğmeleri
   await page.keyboard.press('Control+z');
-  await expect(tutar).toHaveValue('500');
+  await kutuDegeri(tutar, '500');
   await expect(page.locator('#fa-tablo-ileri')).toBeEnabled();
   await page.keyboard.press('Control+y');
-  await expect(satir(0).locator('[data-a=tutar]')).toHaveValue('555');
+  await kutuDegeri(satir(0).locator('[data-a=tutar]'), '555');
   await page.locator('#fa-tablo-geri').click();
-  await expect(satir(0).locator('[data-a=tutar]')).toHaveValue('500');
+  await kutuDegeri(satir(0).locator('[data-a=tutar]'), '500');
   await expect(satir(0).locator('[data-a=tutar]')).not.toHaveAttribute('aria-invalid', 'true');
 
   // Enter davranışı korunur: alt satırın aynı sütunu
@@ -801,10 +801,10 @@ test('fatura tablosu: alana tıklayınca belgede satır kutusu, F8 ile hatalı a
 
   // Tablolama programından çoklu yapıştırma: Türkçe sayı, sona taşan bölge yeni satır açar
   await yapistir(satir(1).locator('[data-a=birim]'), 'ADET\t120,00');
-  await expect(satir(1).locator('[data-a=birim_fiyat]')).toHaveValue('120');
+  await kutuDegeri(satir(1).locator('[data-a=birim_fiyat]'), '120');
   await yapistir(satir(1).locator('[data-a=urun_adi]'), 'DENEME URUN IKI\t\t2\nDENEME URUN UC\t\t3\t\tKUTU\t10');
   await expect(page.locator('#fa-kalemler tbody tr')).toHaveCount(3);
-  await expect(satir(2).locator('[data-a=tutar]')).toHaveValue('30');
+  await kutuDegeri(satir(2).locator('[data-a=tutar]'), '30');
   await page.keyboard.press('Control+z');
   await expect(page.locator('#fa-kalemler tbody tr')).toHaveCount(2);
   await page.keyboard.press('Control+y');
@@ -816,7 +816,7 @@ test('fatura tablosu: alana tıklayınca belgede satır kutusu, F8 ile hatalı a
   await page.locator('#fa-toplu-alan').selectOption('kdv_orani');
   await page.locator('#fa-toplu-deger').fill('10');
   await page.locator('#fa-toplu-deger').press('Enter');
-  await expect(satir(2).locator('[data-a=kdv_tutari]')).toHaveValue('3');
+  await kutuDegeri(satir(2).locator('[data-a=kdv_tutari]'), '3');
   await expect(satir(2).locator('[data-sec]')).toBeChecked();
   expect(eczam.veritabani.prepare('SELECT COUNT(*) AS n FROM fatura_kalemleri WHERE fatura_id = ?').get(id).n).toBe(2);
 

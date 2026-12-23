@@ -2,7 +2,7 @@
 // Masaüstünde elle yazılan para ve adet: Türkçede nokta binlik, virgül ondalıktır. Gerçek tuş basışlarıyla denenir:
 // type="number" kutusunda "1.000" 1, İngilizce tarayıcıda "1250,5" 12505 oluyordu.
 const { AxeBuilder } = require('@axe-core/playwright');
-const { test, expect, girisYap } = require('./yardimcilar');
+const { test, expect, girisYap, menudenTikla, kutuDegeri } = require('./yardimcilar');
 
 const yanit = (page, yol, yontem = 'POST') => page.waitForResponse((r) => r.url().includes(yol) && r.request().method() === yontem);
 
@@ -147,7 +147,7 @@ test('ürün formu: dokunulmayan üç basamaklı alış aynen kalır, yazılan s
   const id = await urunEkle(eczam, { alis: 12.345 });
   await page.goto(eczam.base + '/#ilaclar');
   await page.locator('#ilac-ara').fill('Tutar Deneme');
-  await page.locator(`[data-id="${id}"][data-action="duzenle"], tr[data-id="${id}"] [data-action="duzenle"]`).first().click();
+  await menudenTikla(page.locator(`[data-id="${id}"][data-action="duzenle"], tr[data-id="${id}"] [data-action="duzenle"]`).first());
   const form = page.locator('#ilac-form');
   await expect(form.locator('[name=alis_fiyati]')).toHaveValue('12,345');
   await yazTus(page, form.locator('[name=satis_fiyati]'), '1.250');
@@ -177,10 +177,10 @@ test('fatura satırı: yazılan tutar yazım sürerken ezilmez', async ({ page, 
   await yazTus(page, satir.locator('[data-a=miktar]'), '1.000');
   await yazTus(page, satir.locator('[data-a=birim_fiyat]'), '1.250,5');
   await yazTus(page, satir.locator('[data-a=kdv_orani]'), '10');
-  await expect(satir.locator('[data-a=tutar]')).toHaveValue('1250500');
+  await kutuDegeri(satir.locator('[data-a=tutar]'), '1250500');
   await yazTus(page, satir.locator('[data-a=tutar]'), '1.250.500,25');
   await expect(satir.locator('[data-a=tutar]')).toHaveValue('1.250.500,25');
-  await expect(satir.locator('[data-a=kdv_tutari]')).toHaveValue('125050.03');
+  await kutuDegeri(satir.locator('[data-a=kdv_tutari]'), '125050.03');
 });
 
 test('sayım: bitmemiş ya da okunamayan adet kaydedilmez', async ({ page, eczam }) => {

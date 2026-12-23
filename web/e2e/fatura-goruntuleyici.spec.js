@@ -3,7 +3,7 @@
 // goruntuleyici acilir (buyut, dondur, sayfa, Esc), suzgec ve siralama calisir, Excel suzgecle ayni adresi kullanir.
 const { join } = require('node:path');
 const { mkdirSync } = require('node:fs');
-const { test, expect, girisYap } = require('./yardimcilar');
+const { test, expect, girisYap, bolumunuAc } = require('./yardimcilar');
 
 const GORUNTU = process.env.ECZAM_TARAMA_KLASORU || '';
 
@@ -444,7 +444,7 @@ test.describe('tedarikçi ve maliyet grafikleri', () => {
       VALUES (?, 1, 'Deneme Grafik Urun', '8690000000035', 210, 0, 'Adet', 85, 0, 0, 17850, ?)`).run(id, urun);
 
     await page.goto(eczam.base + '/#tedarikciler');
-    await page.getByRole('link', { name: depo + ' alış grafikleri' }).tap();
+    await (await bolumunuAc(page.locator(`a[aria-label="${depo} alış grafikleri"]`))).tap();
     await expect(page.getByLabel('Tedarikçi', { exact: true })).toHaveValue(depo);
     const kart = page.locator('[data-net-alis="TRY"]');
     const nokta = page.getByRole('list', { name: 'Net alış grafiği · TRY' }).getByRole('button', { name: /17\.850,00 TL/ });

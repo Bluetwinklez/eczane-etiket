@@ -327,7 +327,7 @@ input[data-sayi-hatali] { border-color: var(--danger) !important; }
 .modal .tablo-kaydir, .tablo-kaydir { overflow-x: auto; }
 #fa-kalemler input { padding: 5px 6px; font-size: 13px; }
 .fa-izgara > * { min-width: 0; }
-@media (max-width: 900px) { .fa-izgara { grid-template-columns: minmax(0, 1fr) !important; } .fa-izgara > .card:first-child { position: static !important; max-height: none !important; } }
+@media (max-width: 900px) { .fa-izgara > .card:first-child { position: static !important; max-height: none !important; } }
 .modal .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
 
 /* Telefon: kenar menu soldan kayan bir cekmeceye, ana gezinme alta sabit
@@ -1375,10 +1375,6 @@ th.num .fa-sirala { text-align: right; width: 100%; }
 #fa-kalemler thead th { position: sticky; top: 0; z-index: 1; background: var(--surface); }
 .fa-satir-sec { width: auto; margin: 0 2px; vertical-align: middle; }
 .fa-sabit-toplam { position: sticky; bottom: var(--ez-serit, 0); z-index: 2; display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; padding: 8px 10px; margin-top: 8px; background: var(--surface); border-top: 1px solid var(--border); font-variant-numeric: tabular-nums; }
-.fa-kurallar { margin: 0; }
-.fa-kurallar ul { margin: 6px 0 0; padding-left: 0; list-style: none; }
-.fa-kurallar li { margin: 4px 0; overflow-wrap: anywhere; }
-.fa-satira-git { margin-left: 6px; padding: 2px 8px; min-height: 0; }
 .fa-kuyruk-kipler { display: flex; flex-wrap: wrap; gap: 6px 16px; border: 1px solid var(--border); border-radius: var(--ez-kose-kontrol, 8px); padding: 8px 12px; margin: 0 0 10px; }
 .fa-kuyruk-kip { display: inline-flex; align-items: center; gap: 4px; font-weight: normal; margin: 0; }
 .fa-kuyruk-kip input { width: auto; }
