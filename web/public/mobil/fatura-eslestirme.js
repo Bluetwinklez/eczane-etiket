@@ -10,9 +10,9 @@
     ['fatura_no', 'Fatura no', 'type="text" maxlength="40" autocomplete="off"', true],
     ['tarih', 'Tarih', 'type="date"'],
     ['vade_tarihi', 'Vade tarihi', 'type="date"'],
-    ['kdv_haric', 'KDV hariç toplam', 'type="number" step="any" inputmode="decimal"'],
-    ['kdv', 'KDV toplamı', 'type="number" step="any" inputmode="decimal"'],
-    ['toplam', 'Ödenecek toplam', 'type="number" step="any" inputmode="decimal"'],
+    ['kdv_haric', 'KDV hariç toplam', 'type="text" inputmode="decimal" data-sayi="2" data-eksi'],
+    ['kdv', 'KDV toplamı', 'type="text" inputmode="decimal" data-sayi="2" data-eksi'],
+    ['toplam', 'Ödenecek toplam', 'type="text" inputmode="decimal" data-sayi="2" data-eksi'],
     ['para_birimi', 'Para birimi', 'type="text" maxlength="3" autocapitalize="characters" autocomplete="off"'],
     ['notlar', 'Not', 'type="text" maxlength="300"', true]
   ];
@@ -149,12 +149,13 @@
       const alis = fatura.para_birimi === 'TRY' ? kalem.maliyet?.net_birim_dahil ?? null : null;
       yeniAlani.innerHTML = `<form class="ft-esle-form"><p><span>Bu barkod katalogda yok, TİTCK listesinde var:</span> <strong>${esc(t.ad)}</strong></p>
         ${alis !== null ? `<p class="ft-esle-not"><span>Alış fiyatı:</span> <span>${esc(para(alis))}</span></p>` : ''}
-        <label class="ft-kalem-alan"><span>Satış fiyatı (TL)</span><input name="satis_fiyati" type="number" min="0" step="any" inputmode="decimal" required /></label>
+        <label class="ft-kalem-alan"><span>Satış fiyatı (TL)</span><input name="satis_fiyati" type="text" inputmode="decimal" data-sayi="2" required /></label>
         <div class="ft-kalem-form-dugmeler"><button type="submit" class="hap">Kataloğa ekle ve bağla</button></div></form>`;
       yeniAlani.querySelector('form').addEventListener('submit', async (e) => {
         e.preventDefault();
         if (p.mesgulMu()) return;
-        const fiyat = Number(e.target.elements.satis_fiyati.value);
+        const fiyat = global.SayiOku.alan(e.target.elements.satis_fiyati);
+        if (!(fiyat >= 0)) return p.hataYaz('Geçerli bir tutar girin');
         p.mesgulYap(true);
         p.hataYaz('');
         let urun;
@@ -201,7 +202,7 @@
       pencere, acici, esc, baslik: 'Fatura bilgileri',
       icerik: `${veri.durum === 'onaylandi' ? '<p class="ft-kalem-uyari">Bu fatura onaylı. Değişiklik kaydedilince yeniden onaylamanız gerekir.</p>' : ''}
         <form class="ft-esle-form"><div class="ft-kalem-form-grid">${BASLIK_ALANLARI.map(([alan, etiket, ozellik, tam]) =>
-    `<label class="ft-kalem-alan${tam ? ' ft-kalem-tam' : ''}"><span>${etiket}</span><input name="${alan}" ${ozellik} value="${esc(metin(veri[alan]))}" /></label>`).join('')}</div>
+    `<label class="ft-kalem-alan${tam ? ' ft-kalem-tam' : ''}"><span>${etiket}</span><input name="${alan}" ${ozellik} value="${esc(ozellik.includes('data-sayi') ? global.SayiOku.yaz(veri[alan]) : metin(veri[alan]))}" /></label>`).join('')}</div>
         <datalist id="ft-baslik-tedarikciler"></datalist>
         <div class="ft-kalem-form-dugmeler"><button type="submit" class="hap siyah">Kaydet</button></div></form>`
     });
@@ -218,7 +219,17 @@
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       if (p.mesgulMu()) return;
-      const govde = baslikDegisiklikleri(veri, Object.fromEntries(BASLIK_ALANLARI.map(([alan]) => [alan, form.elements[alan].value])));
+      const degerler = {};
+      for (const [alan, etiket, ozellik] of BASLIK_ALANLARI) {
+        const girdi = form.elements[alan];
+        if (!ozellik.includes('data-sayi')) degerler[alan] = girdi.value;
+        else {
+          const n = global.SayiOku.alan(girdi);
+          if (Number.isNaN(n)) return p.hataYaz(`Sayı okunamadı: ${etiket}`);
+          degerler[alan] = metin(n);
+        }
+      }
+      const govde = baslikDegisiklikleri(veri, degerler);
       if (!Object.keys(govde).length) return p.hataYaz('Değişiklik yapmadınız.');
       await kaydedipKapat(p, () => kaydet(govde), hataMesaji);
     });

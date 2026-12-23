@@ -26,12 +26,21 @@ function taksitleriBol(toplam, sayi, ilkVade) {
   return liste;
 }
 
+// Plandan sonra yapılan ve planın borcunu azaltan hareketler:
+// - Geri alınmamış tahsilat. Plan yapılırken hesapta geçerli olan çek sonradan karşılıksız çıkıp yeniden portföye alınırsa
+//   yeni satırı ödeme sayılmaz, yalnız eski durumu geri getirir; plan yapılırken karşılıksız olan çek ise borcu gerçekten azaltır.
+// - İade ve satış iptali, satışın borcu plandan önce yazılmışsa. Sonraki satışın iadesi yalnız kendi borcunu kapatır.
 function planOdenen(plan) {
   return y2(
     db
       .prepare(
-        `SELECT COALESCE(SUM(tutar), 0) AS t FROM cari_hareketler
-         WHERE musteri_id = ? AND id > ? AND (tip = 'iade' OR ${gecerliTahsilat()})`
+        `SELECT COALESCE(SUM(c.tutar), 0) AS t FROM cari_hareketler c
+         WHERE c.musteri_id = ?1 AND c.id > ?2 AND (
+           (${gecerliTahsilat('c')} AND NOT EXISTS (SELECT 1 FROM cari_hareketler e
+             WHERE e.cek_senet_id = c.cek_senet_id AND e.musteri_id = c.musteri_id AND e.tip = 'tahsilat' AND e.id <= ?2
+               AND NOT EXISTS (SELECT 1 FROM cari_hareketler t WHERE t.ters_hareket_id = e.id AND t.id <= ?2)))
+           OR (c.tip = 'iade' AND NOT EXISTS (SELECT 1 FROM cari_hareketler s
+             WHERE s.musteri_id = c.musteri_id AND s.satis_id = c.satis_id AND s.tip = 'borc' AND s.id > ?2)))`
       )
       .get(plan.musteri_id, plan.baslangic_hareket_id).t
   );

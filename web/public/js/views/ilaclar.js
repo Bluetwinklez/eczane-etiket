@@ -523,7 +523,7 @@
       const haplar = Array.from(container.querySelectorAll('[data-stok-filtre]'));
       const secenekleriYukle = async (secim, yol) => {
         try {
-          const degerler = await Api.get(yol);
+          const degerler = await Api.kisaSureli(yol);
           if (!secim.isConnected || !Array.isArray(degerler)) return;
           for (const deger of degerler) secim.add(new Option(deger, deger));
         } catch (err) {
