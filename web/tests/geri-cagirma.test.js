@@ -392,20 +392,23 @@ test('32 sürümündeki veritabanı yükselince eski geri çağırma açık say�
   const { DatabaseSync } = require('node:sqlite');
   const { bosDiskDbOlustur } = require('./hiz-fiksturu');
   const { dbYolu, temizle } = bosDiskDbOlustur('eczam-geri-sema-');
+  const EMANET = ['emanet_adimlari', 'emanet_cikis_partileri'];
   const calistir = (kod) => execFileSync(process.execPath, ['--no-warnings=ExperimentalWarning', '-e', kod],
     { cwd: path.join(__dirname, '..'), env: { ...process.env, ECZANEM_DB_PATH: dbYolu }, encoding: 'utf8' });
   const ac = () => calistir("require('./server/db').baseDb.close()");
   const kullan = (is) => { const vt = new DatabaseSync(dbYolu); try { return is(vt); } finally { vt.close(); } };
   const sema = () => kullan((vt) => ({
     sutunlar: vt.prepare('SELECT name, type, "notnull", dflt_value FROM pragma_table_info(\'geri_cagirmalar\')').all().map((r) => ({ ...r })),
-    dizin: vt.prepare("SELECT sql FROM sqlite_master WHERE name = 'idx_geri_cagirma_acik'").get()?.sql
+    dizin: vt.prepare("SELECT sql FROM sqlite_master WHERE name = 'idx_geri_cagirma_acik'").get()?.sql,
+    emanet: EMANET.map((t) => vt.prepare('SELECT sql FROM sqlite_master WHERE name = ?').get(t)?.sql)
   }));
   try {
     ac();
     const bos = sema();
-    assert.ok(bos.dizin);
-    kullan((vt) => vt.exec(`DROP INDEX idx_geri_cagirma_acik;
-      ${['durum', 'kapanis_tarihi', 'kapatan_id', 'kapanis_nedeni', 'gozden_gecirildi'].map((k) => `ALTER TABLE geri_cagirmalar DROP COLUMN ${k};`).join('')}
+    assert.ok(bos.dizin && bos.emanet.every(Boolean));
+    const sutunlariSil = 'DROP INDEX idx_geri_cagirma_acik;' +
+      ['durum', 'kapanis_tarihi', 'kapatan_id', 'kapanis_nedeni', 'gozden_gecirildi'].map((k) => `ALTER TABLE geri_cagirmalar DROP COLUMN ${k};`).join('');
+    kullan((vt) => vt.exec(`${sutunlariSil} ${EMANET.map((t) => `DROP TABLE ${t};`).join('')}
       INSERT INTO ilaclar (id, ad, satis_fiyati) VALUES (9001, 'Eski Ürün', 10);
       INSERT INTO ilac_stok (ilac_id, sube_id, stok) VALUES (9001, 1, 2);
       INSERT INTO ilac_partileri (ilac_id, sube_id, parti_no, giris_miktari, miktar) VALUES (9001, 1, 'ESKI', 2, 2);
@@ -414,13 +417,25 @@ test('32 sürümündeki veritabanı yükselince eski geri çağırma açık say�
     ac();
     assert.deepEqual(sema(), bos);
     kullan((vt) => {
-      assert.equal(vt.prepare('PRAGMA user_version').get().user_version, 33);
+      assert.equal(vt.prepare('PRAGMA user_version').get().user_version, 34);
       const g = vt.prepare('SELECT durum, kapanis_tarihi, kapatan_id, kapanis_nedeni, gozden_gecirildi, aciklama FROM geri_cagirmalar WHERE id = 9001').get();
       assert.deepEqual({ ...g }, { durum: 'acik', kapanis_tarihi: null, kapatan_id: null, kapanis_nedeni: null, gozden_gecirildi: 0, aciklama: 'Eski kayıt' });
       assert.throws(() => vt.exec("UPDATE geri_cagirmalar SET durum = 'bitti'"), /CHECK/);
     });
     const bekleyen = JSON.parse(calistir("const GC = require('./server/geriCagirma'); console.log(JSON.stringify(GC.gozdenGecirilecekler(1))); require('./server/db').baseDb.close()").trim().split('\n').pop());
     assert.deepEqual(bekleyen.map((g) => [g.ad, g.parti_no, g.stok]), [['Eski Ürün', 'eski', 2]]);
+
+    // Emanet dalının 34 sürümlü kopyasında yalnız geri çağırma sütunları eksiktir; sürüm aynı olsa da tamamlanır
+    kullan((vt) => vt.exec(`${sutunlariSil}
+      INSERT INTO emanetler (id, sube_id, yon, karsi_eczane, ilac_id, adet) VALUES (9001, 1, 'verilen', 'Deneme Komşu', 9001, 3);
+      INSERT INTO emanet_adimlari (emanet_id, sekil, adet, karekodsuz_adet) VALUES (9001, 'urun_iade', 1, 1);`));
+    ac();
+    assert.deepEqual(sema(), bos);
+    kullan((vt) => {
+      assert.equal(vt.prepare('PRAGMA user_version').get().user_version, 34);
+      assert.equal(vt.prepare('SELECT durum FROM geri_cagirmalar WHERE id = 9001').get().durum, 'acik');
+      assert.equal(vt.prepare('SELECT COUNT(*) AS n FROM emanet_adimlari').get().n, 1);
+    });
   } finally {
     temizle();
   }
@@ -438,7 +453,7 @@ test('JSON yedeği durum bilgisini taşır; sütunları olmayan eski yedekte kay
     ekle.run(1, 'A', 'acik', null, null, null);
     ekle.run(2, 'B', 'kapandi', '2026-01-02 10:00:00', k, 'Bitti');
     const oku = () => db.prepare('SELECT id, durum, kapanis_tarihi, kapanis_nedeni, kapatan_id IS NOT NULL AS kapatan, gozden_gecirildi AS g FROM geri_cagirmalar ORDER BY id').all();
-    const y = JSON.parse(JSON.stringify(Y.yedekVerisi()));
+    const y = JSON.parse([...Y.yedekParcalari()].join('')); // dosyaya parça parça yazılan metin
     db.exec('DELETE FROM geri_cagirmalar');
     Y.geriYukle(y.tablolar, y.ayarlar);
     const yeni = oku();
@@ -530,12 +545,94 @@ test('karekodsuz emanet: geri gelende uyarılır, ödünç alınan sahibine yaln
   assert.deepEqual(verilen.uyarilar, []);
   const alinan = iyi(await emanet(u, 'alinan', 2));
   await cagir(u, 'H1');
-  assert.match(iyi(await eczaci.post(`/api/emanetler/${verilen.id}/kapat`, { sekil: 'urun_iade' }), 200).uyarilar[0], /H1/);
+  // Kutu kayda göre H1 partisinden çıkmıştı: oraya onaysız dönmez
+  const kapat = (ek) => eczaci.post(`/api/emanetler/${verilen.id}/kapat`, { sekil: 'urun_iade', ...ek });
+  engellendi(await kapat({}), u, 'H1');
+  assert.equal(db.prepare('SELECT durum FROM emanetler WHERE id = ?').get(verilen.id).durum, 'acik');
+  assert.match(iyi(await kapat({ geri_cagirma_onay: true }), 200).uyarilar[0], /H1/);
   db.prepare('UPDATE ilac_partileri SET miktar = 0 WHERE ilac_id = ? AND parti_no IS NOT ?').run(u.id, 'H1');
   db.prepare("UPDATE ilac_partileri SET miktar = 2 WHERE ilac_id = ? AND parti_no = 'H1'").run(u.id);
   db.prepare('UPDATE ilac_stok SET stok = 2 WHERE ilac_id = ? AND sube_id = 1').run(u.id);
   iyi(await eczaci.post(`/api/emanetler/${alinan.id}/kapat`, { sekil: 'urun_iade' }), 200);
   assert.deepEqual([stok(u), partide(u, 'H1')], [0, 0]);
+});
+
+test('adetle kısmi iade: geri çağrılan partiye dönen kutu onay ister; onay, tekrar gelen istek ve kısmi iade birlikte kutuyu iki kez döndürmez', async () => {
+  const u = await urun({ J1: 2, J2: 2 });
+  const e = iyi(await emanet(u, 'verilen', 3));
+  assert.deepEqual([partide(u, 'J1'), partide(u, 'J2')], [0, 1]);
+  await cagir(u, 'J1');
+  const don = (anahtar, ek) => eczaci.post(`/api/emanetler/${e.id}/kismi-kapat`, { adet: 1, ...ek }, { 'Idempotency-Key': anahtar });
+  const adimSayisi = () => db.prepare('SELECT COUNT(*) AS n FROM emanet_adimlari WHERE emanet_id = ?').get(e.id).n;
+  engellendi(await don('gc-j1', {}), u, 'J1');
+  engellendi(await don('gc-j1', {}), u, 'J1');
+  assert.deepEqual([stok(u), adimSayisi()], [1, 0]);
+  const ilk = await don('gc-j2', { geri_cagirma_onay: true });
+  assert.equal(iyi(ilk, 200).kalan, 2);
+  assert.match(ilk.data.uyarilar[0], /J1/);
+  const tekrar = await don('gc-j2', { geri_cagirma_onay: true });
+  assert.equal(tekrar.headers.get('idempotency-replayed'), 'true');
+  assert.deepEqual(tekrar.data, ilk.data);
+  assert.deepEqual([stok(u), partide(u, 'J1'), partide(u, 'J2'), adimSayisi()], [2, 1, 1, 1]);
+  engellendi(await sat(u, 2), u, 'J1');
+  // Mahsupta stoğa kutu girmez: onay sorulmaz
+  assert.deepEqual(iyi(await don('gc-j3', { sekil: 'mahsup' }), 200).uyarilar, []);
+  // Kalan kutu hâlâ J1 kaydına bağlı; onaylı tam kapanış yalnız onu geri alır, tekrarı da yeniden yazmaz
+  const kapat = (anahtar, ek) => eczaci.post(`/api/emanetler/${e.id}/kapat`, { sekil: 'urun_iade', ...ek }, { 'Idempotency-Key': anahtar });
+  engellendi(await kapat('gc-j4', {}), u, 'J1');
+  for (let i = 0; i < 2; i++) assert.equal(iyi(await kapat('gc-j5', { geri_cagirma_onay: true }), 200).durum, 'kapandi');
+  assert.equal((await kapat('gc-j6', { geri_cagirma_onay: true })).status, 400);
+  assert.equal((await don('gc-j7', { geri_cagirma_onay: true })).status, 409);
+  assert.deepEqual([stok(u), partiToplami(u), adimSayisi()], [3, 3, 3]);
+});
+
+test('karışık emanet: okutulmayan kutu geri çağrılan partiden verilmez; aynı kutu iki kez okutulup dönmez', async () => {
+  const u = await urun({ K1: 2, K2: 2 });
+  await cagir(u, 'K1');
+  const kutu = kod(u, 'K2');
+  const karisik = (adet) => emanet(u, 'verilen', adet, { ...karekodlu(kutu), karekodsuz_kalan: true });
+  engellendi(await karisik(3), u, 'K1');
+  // Satışta da okutulan kutu stoktaki payını kullanır
+  engellendi(await sat(u, 3, { karekodlar: [kod(u, 'K2')] }), u, 'K1');
+  assert.equal(stok(u), 4);
+  const e = iyi(await karisik(2));
+  assert.match(e.uyarilar[0], /K1/);
+  assert.deepEqual([partide(u, 'K1'), partide(u, 'K2')], [2, 0]);
+  await cagir(u, 'K2');
+  const don = (ek) => eczaci.post(`/api/emanetler/${e.id}/kismi-kapat`, { karekodlar: [kutu], ...ek });
+  engellendi(await don({ adet: 1 }), u, 'K2');
+  assert.equal(stok(u), 2);
+  assert.equal(iyi(await don({ geri_cagirma_onay: true }), 200).kalan, 1);
+  // Aynı kutu yeni işlem kimliğiyle yeniden gelirse stok değişmez
+  assert.equal(iyi(await don({ geri_cagirma_onay: true }), 200).kalan, 1);
+  assert.deepEqual([stok(u), partide(u, 'K2')], [3, 1]);
+  assert.equal(iyi(await don({ adet: 1, geri_cagirma_onay: true }), 200).durum, 'kapandi');
+  assert.deepEqual([stok(u), partide(u, 'K1'), partide(u, 'K2')], [4, 2, 2]);
+});
+
+test('ödünç alınan karekodsuz kutular sahibine adetle verilirken onay sorulmaz; geri çağrılmayan parti önce çıkar', async () => {
+  const u = await urun({ L1: 2, L2: 1 });
+  const e = iyi(await emanet(u, 'alinan', 1));
+  await cagir(u, 'L1');
+  db.prepare('UPDATE emanetler SET adet = 3 WHERE id = ?').run(e.id);
+  const ver = (adet) => eczaci.post(`/api/emanetler/${e.id}/kismi-kapat`, { adet });
+  assert.match(iyi(await ver(2), 200).uyarilar[0], /L1/);
+  assert.deepEqual([stok(u), partide(u, 'L1'), partide(u, 'L2')], [2, 2, 0]);
+  assert.equal(iyi(await ver(1), 200).durum, 'kapandi');
+  assert.deepEqual([stok(u), partide(u, 'L1')], [1, 1]);
+});
+
+test('emanet çıkışı iki adımda düşülen partilerin tamamını döner', async () => {
+  const u = await urun({ M1: 2, M2: 1 });
+  await cagir(u, 'M1');
+  const GC = require('../server/geriCagirma');
+  db.exec('SAVEPOINT emanet_cikisi');
+  try {
+    const d = GC.emanetCikisi(1, u.id, 2);
+    assert.deepEqual(d.map((x) => [db.prepare('SELECT parti_no FROM ilac_partileri WHERE id = ?').get(x.parti_id).parti_no, x.adet]), [['M2', 1], ['M1', 1]]);
+  } finally {
+    db.exec('ROLLBACK TO emanet_cikisi; RELEASE emanet_cikisi');
+  }
 });
 
 test('toplu stok aktarımı: geri çağrılan parti önceden gösterilir ve onaysız hiçbir satır yazılmaz', async () => {

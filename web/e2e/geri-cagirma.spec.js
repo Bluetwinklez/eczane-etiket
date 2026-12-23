@@ -1,5 +1,6 @@
 // Geri çağrılan parti: kayıt ekranı, kasada okutma, mal kabul onayı ve kapatma. Veriler sentetiktir.
 const { AxeBuilder } = require('@axe-core/playwright');
+const { randomUUID } = require('node:crypto');
 const { test, expect, girisYap } = require('./yardimcilar');
 
 test.use({ reducedMotion: 'reduce' });
@@ -24,9 +25,18 @@ async function hazirla(page, eczam) {
   return { id, iste, hatalar };
 }
 
-async function gorunumDenetle(page) {
+// Telefonla sayılmış ve teslim edilmiş bir raf: geri çağrılan ESKI1 partisinden 1 kutu
+const SAYIM_UYARISI = 'Sentetik Geri Çağrılan: geri çağrılan ESKI1 partisinden 1 kutu sayıldı. Bu kutuları ayırın.';
+async function sayimHazirla(iste) {
+  const sayim = await iste('/api/sayimlar', { tur: 'karekod', aciklama: 'Sentetik sayım' }, 201);
+  await iste(`/api/raf-sayim/${sayim.id}/okumalar`, { bolum: { istemci_id: randomUUID(), ad: 'Raf 1', durum: 'bitti' },
+    okumalar: [{ id: randomUUID(), ham: `01${BARKOD.padStart(14, '0')}21SY1\x1d17300101\x1d10eski1` }] }, 200);
+  return sayim.id;
+}
+
+async function gorunumDenetle(page, alan = 'body') {
   expect(await page.evaluate(() => globalThis.document.documentElement.scrollWidth - globalThis.innerWidth)).toBeLessThanOrEqual(1);
-  const { violations } = await new AxeBuilder({ page }).withRules(['color-contrast', 'button-name', 'label', 'scrollable-region-focusable']).analyze();
+  const { violations } = await new AxeBuilder({ page }).include(alan).withRules(['color-contrast', 'button-name', 'label', 'scrollable-region-focusable']).analyze();
   expect(violations.flatMap((v) => v.nodes.map((n) => `${v.id} ${n.target.join(' ')}`))).toEqual([]);
 }
 
@@ -193,7 +203,7 @@ for (const genislik of [390, 1024]) {
     await expect(page.getByRole('alertdialog')).toHaveCount(0);
     expect(stok()).toBe(4);
 
-    await page.locator(`[data-kapat="${e.id}"][data-sekil="karekod"]`).click();
+    await page.locator(`[data-kapat="${e.id}"][data-sekil="urun_iade"]`).click();
     await page.locator('textarea[name="kodlar"]').fill(kutu);
     await page.getByRole('button', { name: 'İadeyi kaydet' }).click();
     const pencere = page.getByRole('alertdialog').filter({ hasText: 'Geri çağrılan parti var' });
@@ -203,6 +213,60 @@ for (const genislik of [390, 1024]) {
     await page.getByRole('button', { name: 'İadeyi kaydet' }).click();
     await pencere.getByRole('button', { name: 'Stoğa kaydet' }).click();
     await expect.poll(stok).toBe(5);
+    expect(hatalar).toEqual([]);
+  });
+
+  test(`${genislik} px: karekodsuz emanet adetle geri gelirken geri çağrılan partide onay ister; mahsupta sormaz`, async ({ page, eczam }) => {
+    await page.setViewportSize({ width: genislik, height: 844 });
+    const { id, iste, hatalar } = await hazirla(page, eczam);
+    const stok = () => eczam.veritabani.prepare('SELECT stok FROM ilac_stok WHERE ilac_id = ? AND sube_id = 1').get(id).stok;
+    const e = await iste('/api/emanetler', { yon: 'verilen', karsi_eczane: 'Komşu Eczane', ilac_id: id, adet: 2 }, 201);
+    await iste('/api/kalite/geri-cagirmalar', { ilac_id: id, parti_no: 'ESKI1', kayitsiz_onay: true }, 201);
+    expect(stok()).toBe(3);
+    await page.goto(`${eczam.base}/#emanetler`);
+    const kaydet = async (dugme, durum) => {
+      const yanit = page.waitForResponse((r) => r.url().endsWith(`/api/emanetler/${e.id}/kismi-kapat`));
+      await page.getByRole('button', { name: dugme }).click();
+      expect((await yanit).status()).toBe(durum);
+    };
+    await page.locator(`[data-kapat="${e.id}"][data-sekil="urun_iade"]`).click();
+    await page.getByLabel('Kutu adedi').fill('1');
+    await kaydet('İadeyi kaydet', 409);
+    const pencere = page.getByRole('alertdialog').filter({ hasText: 'Geri çağrılan parti var' });
+    await expect(pencere).toContainText('ESKI1');
+    await gorunumDenetle(page);
+    await pencere.getByRole('button', { name: 'Vazgeç' }).click();
+    await expect(pencere).toHaveCount(0);
+    // Vazgeçince kapatma penceresi yazılan adetle açık kalır
+    await expect(page.getByLabel('Kutu adedi')).toHaveValue('1');
+    expect(stok()).toBe(3);
+    await kaydet('İadeyi kaydet', 409);
+    await pencere.getByRole('button', { name: 'Stoğa kaydet' }).click();
+    await expect.poll(stok).toBe(4);
+    await expect(page.locator('#toast-wrap')).toContainText('ESKI1 partisi geri çağrıldı');
+    await expect(page.locator('#em-tbody')).toContainText('1 kutu geri geldi');
+    await page.locator(`[data-kapat="${e.id}"][data-sekil="mahsup"]`).click();
+    await kaydet('Mahsubu kaydet', 200);
+    await expect(page.locator('#em-tbody')).toContainText('1 kutu mahsup edildi');
+    await expect(page.getByRole('alertdialog')).toHaveCount(0);
+    expect(stok()).toBe(4);
+    expect(hatalar).toEqual([]);
+  });
+
+  test(`${genislik} px: sayım onayında geri çağrılan parti uyarılır, işlem durmaz`, async ({ page, eczam }) => {
+    await page.setViewportSize({ width: genislik, height: 844 });
+    const { id, iste, hatalar } = await hazirla(page, eczam);
+    await iste('/api/kalite/geri-cagirmalar', { ilac_id: id, parti_no: 'ESKI1' }, 201);
+    await sayimHazirla(iste);
+    await page.goto(`${eczam.base}/#sayim`);
+    await page.getByRole('button', { name: 'Devam Et' }).first().click();
+    await page.getByRole('button', { name: 'Farkları Onayla ve Stoğu Güncelle' }).click();
+    const pencere = page.getByRole('alertdialog');
+    await expect(pencere).toContainText(SAYIM_UYARISI);
+    await gorunumDenetle(page, '[role="alertdialog"]');
+    await page.locator('[data-uyari-onay]').click();
+    await expect(page.getByText(/Onaylayan:/)).toBeVisible();
+    expect(eczam.veritabani.prepare('SELECT stok FROM ilac_stok WHERE ilac_id = ? AND sube_id = 1').get(id).stok).toBe(1);
     expect(hatalar).toEqual([]);
   });
 
@@ -278,6 +342,25 @@ test('telefon: faturayı stoğa alırken geri çağrılan parti onay ister', asy
   await stogaAl.click();
   await expect(pencere.getByText('Stoğa alındı')).toBeVisible();
   expect([stok(), sorular.length]).toEqual([7, 2]);
+  expect(hatalar).toEqual([]);
+});
+
+test('telefon: raf sayımı onayında geri çağrılan parti ekranda ve soruda uyarılır, onaylanınca stok düzeltilir', async ({ page, eczam }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const { id, iste, hatalar } = await hazirla(page, eczam);
+  await iste('/api/kalite/geri-cagirmalar', { ilac_id: id, parti_no: 'ESKI1' }, 201);
+  const sayim = await sayimHazirla(iste);
+  const sorular = [];
+  page.on('dialog', (d) => { sorular.push(d.message()); return d.accept(); });
+  await page.goto(`${eczam.base}/mobil/#/raf-sayim-sonuc?id=${sayim}`);
+  const uyari = page.locator('.rs-onay').getByRole('status').filter({ hasText: SAYIM_UYARISI });
+  await expect(uyari).toBeVisible();
+  await gorunumDenetle(page);
+  await page.getByRole('button', { name: 'Farkları onayla ve stoğu güncelle' }).click();
+  await expect(page.locator('.rs-ust small')).toContainText('Onaylandı');
+  expect(sorular).toHaveLength(1);
+  expect(sorular[0]).toContain(SAYIM_UYARISI);
+  expect(eczam.veritabani.prepare('SELECT stok FROM ilac_stok WHERE ilac_id = ? AND sube_id = 1').get(id).stok).toBe(1);
   expect(hatalar).toEqual([]);
 });
 

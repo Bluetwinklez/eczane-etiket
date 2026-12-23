@@ -2,6 +2,7 @@
 const express = require('express');
 const { iptalsizSatis } = require('../satisIptali');
 const { db, dbContext } = require('../db');
+const { arkaIs } = require('../yazmaKilidi');
 const { requireRole } = require('../auth');
 const { asistanEtkinMi } = require('../asistan');
 const R = require('../urunRehberi');
@@ -125,11 +126,13 @@ router.post('/toplu', yonetici, (req, res) => {
       while (kuyruk.length && !toplu.durdur) {
         const ilac = kuyruk.shift();
         try {
-          const { veri, olusturan } = await uret(ilac);
-          db.prepare(
-            `INSERT INTO urun_rehberi (ilac_id, veri, kaynak, olusturan, guncelleyen_id, guncelleme) VALUES (?, ?, 'yapay-zeka', ?, ?, datetime('now'))
-             ON CONFLICT(ilac_id) DO NOTHING`
-          ).run(ilac.id, JSON.stringify(R.normalize(veri)), olusturan, kullaniciId);
+          await arkaIs(async () => {
+            const { veri, olusturan } = await uret(ilac);
+            db.prepare(
+              `INSERT INTO urun_rehberi (ilac_id, veri, kaynak, olusturan, guncelleyen_id, guncelleme) VALUES (?, ?, 'yapay-zeka', ?, ?, datetime('now'))
+               ON CONFLICT(ilac_id) DO NOTHING`
+            ).run(ilac.id, JSON.stringify(R.normalize(veri)), olusturan, kullaniciId);
+          }, { bekle: true });
           toplu.tamamlanan += 1;
         } catch (err) {
           toplu.hatali += 1;

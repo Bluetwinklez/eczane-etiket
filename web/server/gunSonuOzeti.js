@@ -2,6 +2,7 @@
 // Ayarlanan saatte e-postayla gonderilir (SMTP ayarli degilse "simule" olarak kaydedilir).
 const { iptalsizSatis } = require('./satisIptali');
 const { db, ayarOku, ayarYaz } = require('./db');
+const { arkaIs } = require('./yazmaKilidi');
 const { yerelSimdi, yerelGunUtcBaslangic, yerelGunUtcAraligi, sqlSaatFarki } = require('./zaman');
 const { smtpYapilandirilmisMi } = require('./bildirim');
 
@@ -144,8 +145,8 @@ function gunSonuZamanlayiciBaslat() {
   if (!epostaAcik && !push.apnsAyar()) return null;
   const z = setInterval(() => {
     const simdi = yerelSimdi();
-    if (epostaAcik) zamaniGeldiyseGonder(simdi).catch((err) => console.error('Gün sonu özeti gönderilemedi:', err.message));
-    push.zamanliPush(simdi, ayarlariOku().saat).catch(() => console.error('Zamanlı telefon bildirimi gönderilemedi'));
+    if (epostaAcik) arkaIs(() => zamaniGeldiyseGonder(simdi)).catch((err) => console.error('Gün sonu özeti gönderilemedi:', err.message));
+    arkaIs(() => push.zamanliPush(simdi, ayarlariOku().saat)).catch(() => console.error('Zamanlı telefon bildirimi gönderilemedi'));
   }, 5 * 60 * 1000);
   z.unref();
   return z;

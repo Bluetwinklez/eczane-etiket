@@ -1,4 +1,5 @@
 const { db, baseDb, dbContext } = require('./db');
+const { arkaIs, bakimda } = require('./yazmaKilidi');
 const SAAT = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 const calisanlar = new WeakMap();
 let zamanlayici;
@@ -101,6 +102,7 @@ async function subeKontrol(subeId, simdi = new Date(), oku = (v) => require('./a
 async function zamanlayiciTuru(simdi = new Date()) {
   // Yalnız işin kendi şube ayarları okunur; her ağır sorguya tek şube kimliği aktarılır.
   for (const { sube_id } of db.prepare('SELECT sube_id FROM its_sabah_ayar WHERE acik = 1').all()) {
+    if (bakimda()) return;
     await subeKontrol(sube_id, simdi);
   }
 }
@@ -110,7 +112,7 @@ function zamanlayiciBaslat() {
   const kapat = db.prepare(`UPDATE its_sabah_kosular SET durum = 'hata', neden = 'Sunucu kontrol bitmeden kapandı.', bitis = ?
     WHERE sube_id = ? AND durum = 'suruyor'`);
   for (const { id } of db.prepare('SELECT id FROM subeler').all()) kapat.run(new Date().toISOString(), id);
-  const tur = () => zamanlayiciTuru().catch(() => console.error('Sabah stok kontrolü başlatılamadı'));
+  const tur = () => arkaIs(() => zamanlayiciTuru()).catch(() => console.error('Sabah stok kontrolü başlatılamadı'));
   void tur();
   zamanlayici = setInterval(tur, 60 * 1000);
   zamanlayici.unref();

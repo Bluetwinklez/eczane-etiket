@@ -50,8 +50,20 @@ function yedekAl(db, hedef, beklenen, surum) {
     db.prepare('VACUUM INTO ?').run(dosya);
     denetle(dosya, beklenen);
     kaynagiDogrula(db, surum);
-    // Yalnızca doğrulanmış kopyayı yayımla; var olan dosyanın üzerine yazma.
-    fs.copyFileSync(dosya, hedef, fs.constants.COPYFILE_EXCL);
+    // Yalnızca doğrulanmış kopyayı yayımla; var olan dosyanın üzerine yazma. Kopya diske işlenir ve adını tek adımda
+    // alır: yarıda kesilirse hedefte sağlam görünen yarım dosya kalmaz.
+    const fd = fs.openSync(dosya, 'r+');
+    try {
+      fs.fsyncSync(fd);
+    } finally {
+      fs.closeSync(fd);
+    }
+    try {
+      fs.linkSync(dosya, hedef);
+    } catch (hata) {
+      if (hata.code === 'EEXIST' || fs.existsSync(hedef)) throw hata;
+      fs.renameSync(dosya, hedef); // diskin dosya sistemi ikinci adı desteklemiyor
+    }
   } finally {
     fs.rmSync(gecici, { recursive: true, force: true });
   }

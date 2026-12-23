@@ -18,7 +18,7 @@ const Z = require('../zipAkis');
 const agirIs = require('../agirIs');
 const { hucreOkuyucu } = require('../veriTurleri');
 const { tabloOnerileri, bayrakOnerileri } = require('../tabloOneri');
-const { arkaYaziciBasladi } = require('../yazmaKilidi');
+const { arkaYaziciBasladi, arkaIs } = require('../yazmaKilidi');
 
 const router = express.Router();
 // Analiz edilen dosyalar kisa sure bellekte tutulur (kullaniciya ozel)
@@ -807,8 +807,10 @@ router.post('/kuru-calistir', subeBelirle, (req, res) => {
   res.json({ ...rapor, onceki_aktarim: onceki });
 });
 
+// /aktar isteğinin yedeği beklenirken ikinci aktarım başlamasın
+const dogrudanAktarilan = new Set();
 function surenAktarim(veritabani) {
-  return [...aktarimlar.values()].some((is) => is.durum === 'suruyor' && is.veritabani === veritabani);
+  return dogrudanAktarilan.has(veritabani) || [...aktarimlar.values()].some((is) => is.durum === 'suruyor' && is.veritabani === veritabani);
 }
 
 const yedekHatasiMetni = (mesaj) => 'Aktarımdan önce otomatik yedek alınamadı: ' + (mesaj || 'bilinmeyen hata');
@@ -831,7 +833,7 @@ function geriCagirmaUyarisi(req, hazir) {
 // Cift kayit denetimi + aktarim oncesi zorunlu otomatik yedek + veri_aktarimlari kaydi.
 // yedekIsciye: dosya veritabaninda yedek aktarim iscisinde, yazmadan hemen once alinir;
 // istek yalnizca denetim ve kaydi bekler (kabul ile yedek/commit zamani ayrilir).
-function aktarimBaslatHazirlik(req, hazir, { yedekIsciye = false } = {}) {
+async function aktarimBaslatHazirlik(req, hazir, { yedekIsciye = false } = {}) {
   const dosyaOzeti = V.dosyaOzetiHesapla(hazir);
   const tekilOzetler = hazir.map((h) => V.tabloOzeti(h.t));
   const onceki = V.oncekiAktarimBul(dosyaOzeti, tekilOzetler);
@@ -851,7 +853,7 @@ function aktarimBaslatHazirlik(req, hazir, { yedekIsciye = false } = {}) {
   try {
     aktarimIzleriniTemizle();
     if (!yedekIsciye) {
-      yedekSonuc = yedek.otomatikYedekAl({ zorla: true });
+      yedekSonuc = await yedek.gunlukYedekAl({ zorla: true, bekle: true });
       if (!yedekSonuc || !yedekSonuc.alindi) {
         throw new Error(yedekSonuc?.sebep || 'yedek oluşturulamadı');
       }
@@ -874,11 +876,19 @@ function aktarimBaslatHazirlik(req, hazir, { yedekIsciye = false } = {}) {
   return { aktarimId, yedekDosyasi: yedekSonuc?.dosya || null, dosyaAdi, dosyaOzeti };
 }
 
-router.post('/aktar', subeBelirle, (req, res) => {
-  if (surenAktarim(veritabaniDosyasi())) return res.status(409).json({ error: 'Bu veritabanında aktarım sürüyor.' });
+// arkaIs: yedek beklenirken geri yükleme başlarsa aktarılan satırlar kaybolurdu; geri yükleme bunun bitmesini bekler.
+router.post('/aktar', subeBelirle, (req, res) => arkaIs(async () => {
+  const veritabani = veritabaniDosyasi();
+  if (surenAktarim(veritabani)) return res.status(409).json({ error: 'Bu veritabanında aktarım sürüyor.' });
   const { hazir, hata } = aktarimHazirla(req);
   if (hata) return res.status(400).json({ error: hata });
-  const on = aktarimBaslatHazirlik(req, hazir);
+  dogrudanAktarilan.add(veritabani);
+  let on;
+  try {
+    on = await aktarimBaslatHazirlik(req, hazir);
+  } finally {
+    dogrudanAktarilan.delete(veritabani);
+  }
   if (on.status) return res.status(on.status).json(on.body);
   const sonuclar = tablolariAktar(hazir, { ...secenek(req, false), aktarimId: on.aktarimId });
   const ozet = V.aktarimKaydiTamamla(on.aktarimId, sonuclar);
@@ -890,9 +900,9 @@ router.post('/aktar', subeBelirle, (req, res) => {
     karsilastirma: ozet.karsilastirma,
     duzenleme: req.body.duzenle ? V.katalogDuzenle() : null
   });
-});
+}, { bekle: true }));
 
-router.post('/aktarim', subeBelirle, (req, res) => {
+router.post('/aktarim', subeBelirle, async (req, res) => {
   temizle();
   const veritabani = veritabaniDosyasi();
   const id = String(req.body?.is_id || '');
@@ -903,7 +913,7 @@ router.post('/aktarim', subeBelirle, (req, res) => {
   if (aktarimlar.size >= 100) return res.status(503).json({ error: 'Aktarım hizmeti meşgul. Biraz sonra yeniden deneyin.' });
   const { hazir, hata } = aktarimHazirla(req);
   if (hata) return res.status(400).json({ error: hata });
-  const on = aktarimBaslatHazirlik(req, hazir, { yedekIsciye: Boolean(veritabani) });
+  const on = await aktarimBaslatHazirlik(req, hazir, { yedekIsciye: Boolean(veritabani) });
   if (on.status) return res.status(on.status).json(on.body);
   const secenekler = { ...secenek(req, false), aktarimId: on.aktarimId };
   const is = {

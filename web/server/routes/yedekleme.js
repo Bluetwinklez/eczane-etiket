@@ -1,5 +1,5 @@
 const express = require('express');
-const { YedekHatasi, yedekDogrula, yedekSurumuDenetle, sonYedekDogrulama, yedekTestiKaydetIscide, geriYukle, otomatikYedekAl, gunlukYedekAl, otomatikYedekAyari, yerelYedekSifreliMi, otomatikYedekleriListele, yedekDosyaYolu } = require('../yedek');
+const { YedekHatasi, yedekDogrula, yedekSurumuDenetle, sonYedekDogrulama, yedekTestiKaydetIscide, geriYukle, disaAktar, gunlukYedekAl, otomatikYedekAyari, yerelYedekSifreliMi, otomatikYedekleriListele, yedekDosyaYolu } = require('../yedek');
 const agirIs = require('../agirIs');
 const { tutarOku } = require('../girdi');
 const B = require('../bulutYedek');
@@ -25,7 +25,7 @@ router.get('/export', async (req, res) => {
   const dizin = await mkdtemp(path.join(tmpdir(), 'eczam-yedek-export-'));
   const yol = path.join(dizin, dosya);
   try {
-    await agirIs.calistir('yedekExport', { yol, sifre });
+    await disaAktar(yol);
     if (res.destroyed) return;
     res.attachment(dosya);
     res.type(sifre ? 'application/octet-stream' : 'application/json; charset=utf-8');
@@ -61,8 +61,9 @@ router.get('/otomatik/:dosya', (req, res) => {
 });
 
 // Dogrulama -> guvenlik yedegi -> geri yukleme. Dogrulama hatasinda hicbir sey degismez.
-// hazirGuvenlik: önceden alınıp sınanmış güvenlik yedeğinin dosya adı (bu bilgisayardan geri yükleme).
-function geriYukleVeYanitla(res, veri, ek = {}, hazirGuvenlik) {
+// hazirGuvenlik: önceden alınıp sınanmış güvenlik yedeğinin dosya adı (bu bilgisayardan geri yükleme; bakımı çağıran
+// yürütür). Yoksa bakım burada başlar: güvenlik yedeği işçide alınırken yazılan kayıt kaybolurdu.
+async function geriYukleVeYanitla(res, veri, ek = {}, hazirGuvenlik) {
   const { belge_dosyalari: belgeDosyalari, totp_kasasi: totpKasasi, ayarlar, fatura_ozgun_dosyalari: ozgunDosyalari } = veri;
   let { tablolar } = veri;
   let yerlestir;
@@ -77,12 +78,26 @@ function geriYukleVeYanitla(res, veri, ek = {}, hazirGuvenlik) {
   } catch (err) {
     return res.status(400).json({ error: err.message });
   }
-  let guvenlik = hazirGuvenlik;
+  if (hazirGuvenlik) return yerineKoy(res, { tablolar, ayarlar, yerlestir, ozgunYerlestir }, ek, hazirGuvenlik);
+  let bakimBitti;
   try {
-    guvenlik ||= otomatikYedekAl({ zorla: true }).dosya;
+    bakimBitti = await bakimBasladi();
+    let guvenlik;
+    try {
+      guvenlik = (await gunlukYedekAl({ zorla: true, bekle: true })).dosya;
+    } catch (err) {
+      return res.status(500).json({ error: 'Geri yüklemeden önce mevcut verinin güvenlik yedeği alınamadı: ' + err.message });
+    }
+    yerineKoy(res, { tablolar, ayarlar, yerlestir, ozgunYerlestir }, ek, guvenlik);
   } catch (err) {
-    return res.status(500).json({ error: 'Geri yüklemeden önce mevcut verinin güvenlik yedeği alınamadı: ' + err.message });
+    if (err.code !== 'BAKIM_MESGUL') throw err;
+    res.status(409).json({ error: `${err.message} Mevcut veri değiştirilmedi.` });
+  } finally {
+    bakimBitti?.();
   }
+}
+
+function yerineKoy(res, { tablolar, ayarlar, yerlestir, ozgunYerlestir }, ek, guvenlik) {
   let dosyaIslemi;
   let ozgunIslemi;
   let sonuc;
@@ -111,14 +126,14 @@ function geriYukleVeYanitla(res, veri, ek = {}, hazirGuvenlik) {
   res.json({ ok: true, mesaj: 'Yedek basariyla geri yuklendi', guvenlik_yedegi: guvenlik, ...sonuc, ...ek });
 }
 
-router.post('/import', (req, res) => {
-  geriYukleVeYanitla(res, req.body || {});
+router.post('/import', async (req, res) => {
+  await geriYukleVeYanitla(res, req.body || {});
 });
 
 const BUYUK_YEDEK = 'Bu yedek 300 MB’tan büyük, tarayıcıdan gönderilemez. Dosyayı Eczam’ın kurulu olduğu bilgisayara kopyalayın ve “Eczam bilgisayarından seç” bölümünden geri yükleyin. Geri yükleme bitene kadar eski bilgisayardaki web\\data klasörünü saklayın.';
 
 // Dosyayla geri yukleme: duz JSON, .json.gz ya da sifreli .eczam (sifre X-Yedek-Sifre basliginda)
-router.post('/import-dosya', express.raw({ type: 'application/octet-stream', limit: '300mb' }), (req, res) => {
+router.post('/import-dosya', express.raw({ type: 'application/octet-stream', limit: '300mb' }), async (req, res) => {
   if (!Buffer.isBuffer(req.body) || !req.body.length) return res.status(400).json({ error: 'Dosya gönderilmedi' });
   let veri;
   try {
@@ -127,7 +142,7 @@ router.post('/import-dosya', express.raw({ type: 'application/octet-stream', lim
     return res.status(400).json({ error: err.kullanici ? err.message : 'Geçersiz yedek dosyası' });
   }
   if (!veri || typeof veri.tablolar !== 'object') return res.status(400).json({ error: 'Geçersiz yedek dosyası' });
-  geriYukleVeYanitla(res, veri, { olusturma_tarihi: veri.olusturma_tarihi || null });
+  await geriYukleVeYanitla(res, veri, { olusturma_tarihi: veri.olusturma_tarihi || null });
 });
 
 // Bu bilgisayardaki dosyayla geri yükleme: boyut sınırı yoktur, dosya tarayıcıdan geçmez. Klasör ve dosya, veri
@@ -170,8 +185,9 @@ router.post('/import-sunucu', async (req, res) => {
     const yedekKlasoru = otomatikYedekAyari().klasor;
     fs.mkdirSync(yedekKlasoru, { recursive: true, mode: 0o700 });
     for (const d of [vt && path.dirname(vt), yedekKlasoru]) if (d) A.alanDenetle(d, 2 * ozet.bayt + 2 * boyut(vt || ''));
-    // 2) Güvenlik yedeği alınıp sınanır. Bu andan sonra yazılan kayıt kaybolacağı için yazma istekleri bekletilir.
-    bakimBitti = bakimBasladi();
+    // 2) Güvenlik yedeği alınıp sınanır. Bu andan sonra yazılan kayıt kaybolacağı için yazma istekleri geri çevrilir,
+    // süren arka plan işlerinin bitmesi beklenir ve yenileri başlatılmaz.
+    bakimBitti = await bakimBasladi();
     let guvenlik;
     try {
       guvenlik = await gunlukYedekAl({ zorla: true });
@@ -187,7 +203,7 @@ router.post('/import-sunucu', async (req, res) => {
     }
     // 3) Yüklenen dosyayla aynı geri yükleme; satırlar hazırlık dosyasından sırayla gelir.
     asama = A.asamaAc(dizin, ozet);
-    geriYukleVeYanitla(res, asama.veri, { olusturma_tarihi: asama.veri.olusturma_tarihi || null }, guvenlik.dosya);
+    await geriYukleVeYanitla(res, asama.veri, { olusturma_tarihi: asama.veri.olusturma_tarihi || null }, guvenlik.dosya);
   } catch (err) {
     if (res.destroyed || res.headersSent) return;
     // Geri yükleme adımı başladıysa kendi hatalarını kendisi geri alıp yanıtlar; buraya düşen hata kayıttan sonradır.
@@ -196,7 +212,8 @@ router.post('/import-sunucu', async (req, res) => {
       return res.status(500).json({ error: 'Yedek yüklendi ama son temizlik tamamlanamadı. Programı yeniden başlatıp kayıtları kontrol edin. Önceki veri güvenlik yedeğinde duruyor.' });
     }
     const sonuc = (kod, metin) => res.status(kod).json({ error: `${metin} Mevcut veri değiştirilmedi.` });
-    if (err.code === 'YEDEK_GECERSIZ') sonuc(400, err.message.replace(/([^.!?])$/, '$1.'));
+    if (err.code === 'BAKIM_MESGUL') sonuc(409, err.message);
+    else if (err.code === 'YEDEK_GECERSIZ') sonuc(400, err.message.replace(/([^.!?])$/, '$1.'));
     else if (A.yerHatasiMi(err)) sonuc(507, A.YER_YOK);
     else if (err.code === 'AGIR_IS_SIRA_DOLU') sonuc(503, 'Program şu anda meşgul; biraz sonra yeniden deneyin.');
     else if (err.code === 'AGIR_IS_KAPANDI') sonuc(503, 'Program kapanıyor; geri yükleme yapılmadı.');

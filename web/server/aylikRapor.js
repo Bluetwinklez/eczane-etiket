@@ -1,5 +1,6 @@
 const { iptalsizSatis } = require('./satisIptali');
 const { db, ayarOku, ayarYaz } = require('./db');
+const { arkaIs } = require('./yazmaKilidi');
 const { yerelSimdi, sqlYerelGun } = require('./zaman');
 const { gonder } = require('./gunSonuOzeti');
 const { pdfAkisi } = require('./export');
@@ -173,7 +174,7 @@ async function zamaniGeldiyseGonder(simdi = yerelSimdi(), transporter) {
 
 function zamanlayiciBaslat() {
   if (process.env.ECZAM_DEMO === '1') return null;
-  const tik = () => zamaniGeldiyseGonder().catch(() => console.error('Aylık yönetici raporu oluşturulamadı.'));
+  const tik = () => arkaIs(() => zamaniGeldiyseGonder()).catch(() => console.error('Aylık yönetici raporu oluşturulamadı.'));
   const t = setInterval(tik, 5 * 60_000);
   t.unref();
   return t;

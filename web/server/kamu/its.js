@@ -2,6 +2,7 @@
 // gonderici ayni turdekileri toplu SOAP bildirimine cevirir. Alan adlari "ITS Web Servisleri
 // Kilavuzu 1.2" (TITCK) ile aynidir. Servis adresleri ITS'nin eczaneye verdigi WSDL'lerden girilir.
 const { db, ayarOku, ayarYaz } = require('../db');
+const { bakimda } = require('../yazmaKilidi');
 const X = require('./xml');
 
 // tip -> SOAP govdesi
@@ -208,6 +209,7 @@ async function gonder(subeId) {
     for (const tumGrup of gruplar) {
       const grup = tumGrup.filter((u) => !eskisiBekliyor(u));
       if (!grup.length) continue;
+      if (bakimda()) break; // geri yükleme bekliyor: kalanlar sonraki turda gönderilir
       const tip = grup[0].tip;
       ozet.gonderilen += grup.length;
       let yolda = false;

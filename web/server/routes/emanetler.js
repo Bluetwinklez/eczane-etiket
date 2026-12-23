@@ -1,6 +1,6 @@
 const express = require('express');
 const { db } = require('../db');
-const { partiGiris, partiCikis } = require('../partiler');
+const { partiGiris, partiCikis, partiyeGeriEkle, partiMiktariniKontrolEt } = require('../partiler');
 const { gtinAnahtar, kodlariCoz, hareketYaz } = require('../its');
 const its = require('../kamu/its');
 const GC = require('../geriCagirma');
@@ -17,14 +17,11 @@ const pozitifTamSayi = (v) => {
   return Number.isSafeInteger(n) && n > 0 ? n : null;
 };
 
-function stokDegistir(ilacId, subeId, fark, aciklama, kutu, cikisPartiId) {
+function stokYaz(ilacId, subeId, fark, aciklama) {
   db.prepare(
     `INSERT INTO ilac_stok (ilac_id, sube_id, stok) VALUES (?, ?, ?)
      ON CONFLICT(ilac_id, sube_id) DO UPDATE SET stok = stok + excluded.stok`
   ).run(ilacId, subeId, fark);
-  if (fark > 0) partiGiris(ilacId, subeId, fark, { kaynak: aciklama, parti_no: kutu?.parti_no, skt: kutu?.skt });
-  else if (cikisPartiId) partiCikis(ilacId, subeId, -fark, cikisPartiId);
-  else GC.emanetCikisi(subeId, ilacId, -fark);
   db.prepare('INSERT INTO stok_hareketleri (ilac_id, sube_id, tip, adet, aciklama) VALUES (?, ?, ?, ?, ?)').run(
     ilacId,
     subeId,
@@ -32,6 +29,14 @@ function stokDegistir(ilacId, subeId, fark, aciklama, kutu, cikisPartiId) {
     Math.abs(fark),
     aciklama
   );
+}
+
+// Çıkışta kutuların düştüğü partileri döner
+function stokDegistir(ilacId, subeId, fark, aciklama, kutu, cikisPartiId) {
+  stokYaz(ilacId, subeId, fark, aciklama);
+  if (fark > 0) partiGiris(ilacId, subeId, fark, { kaynak: aciklama, parti_no: kutu?.parti_no, skt: kutu?.skt });
+  else return cikisPartiId ? partiCikis(ilacId, subeId, -fark, cikisPartiId) : GC.emanetCikisi(subeId, ilacId, -fark);
+  return [];
 }
 
 const stokAdedi = (ilacId, subeId) => db.prepare('SELECT stok FROM ilac_stok WHERE ilac_id = ? AND sube_id = ?').get(ilacId, subeId)?.stok ?? 0;
@@ -50,6 +55,62 @@ function seriHareketi(e, k, giris, kullaniciId, cikisPartiId) {
     ilacId: e.ilac_id, kullaniciId, itsBildir: false });
 }
 
+const adimlariOku = (emanetId) => db.prepare(`SELECT a.tarih, COALESCE(u.ad_soyad, u.kullanici_adi) AS kullanici, a.sekil, a.adet, a.karekodsuz_adet
+  FROM emanet_adimlari a LEFT JOIN kullanicilar u ON u.id = a.kullanici_id WHERE a.emanet_id = ? ORDER BY a.id`).all(emanetId);
+
+function sayilar(e) {
+  const seri = db.prepare(`SELECT COUNT(*) AS toplam, COUNT(CASE WHEN durum = 'gitti' THEN 1 END) AS gitti,
+    COUNT(CASE WHEN durum = 'geri_geldi' THEN 1 END) AS geri, COUNT(CASE WHEN durum = 'mahsup' THEN 1 END) AS mahsup
+    FROM emanet_karekodlari WHERE emanet_id = ?`).get(e.id);
+  const adimlar = adimlariOku(e.id);
+  const adetle = (sekil) => adimlar.filter((a) => a.sekil === sekil).reduce((t, a) => t + a.karekodsuz_adet, 0);
+  const iade_adedi = seri.geri + adetle('urun_iade');
+  const mahsup_adedi = seri.mahsup + adetle('mahsup');
+  const acik_adet = e.durum === 'acik' ? e.adet - iade_adedi - mahsup_adedi : 0;
+  const acik_karekodlu = e.durum === 'acik' ? seri.gitti : 0;
+  return { karekod_sayisi: seri.toplam, iade_adedi, mahsup_adedi, acik_adet, acik_karekodlu, acik_karekodsuz: acik_adet - acik_karekodlu, adimlar };
+}
+
+function adimYaz(e, user, sekil, adet, karekodsuzAdet) {
+  db.prepare('INSERT INTO emanet_adimlari (emanet_id, kullanici_id, sekil, adet, karekodsuz_adet) VALUES (?, ?, ?, ?, ?)')
+    .run(e.id, user.id, sekil, adet, karekodsuzAdet);
+}
+
+function cikisDagilimiYaz(emanetId, dagilim) {
+  const ekle = db.prepare(`INSERT INTO emanet_cikis_partileri (emanet_id, parti_id, parti_no, skt, kalan)
+    SELECT ?, id, parti_no, skt, ? FROM ilac_partileri WHERE id = ?`);
+  for (const d of dagilim) ekle.run(emanetId, d.adet, d.parti_id);
+}
+
+// Verilen karekodsuz kutular geri gelince hangi çıkış partisine kaçar kutu döner
+function donusPlani(e, adet) {
+  const plan = [];
+  let kalan = adet;
+  for (const d of db.prepare('SELECT * FROM emanet_cikis_partileri WHERE emanet_id = ? AND kalan > 0 ORDER BY id').all(e.id)) {
+    const n = Math.min(kalan, d.kalan);
+    if (!n) break;
+    plan.push({ ...d, n });
+    kalan -= n;
+  }
+  return plan;
+}
+
+// Karekodsuz kutuların ürün iadesi: verilen kutu çıktığı partiye döner (kaydı yoksa ürünün varsayılan SKT'siyle girer)
+function adetleIade(e, adet, aciklama) {
+  if (e.yon === 'alinan') return void stokDegistir(e.ilac_id, e.sube_id, -adet, aciklama);
+  stokYaz(e.ilac_id, e.sube_id, adet, aciklama);
+  const dus = db.prepare('UPDATE emanet_cikis_partileri SET kalan = kalan - ? WHERE id = ?');
+  let kalan = adet;
+  for (const { n, ...d } of donusPlani(e, adet)) {
+    const parti = d.parti_id && partiMiktariniKontrolEt(d.parti_id, e.ilac_id, e.sube_id);
+    if (parti && parti.parti_no === d.parti_no && parti.skt === d.skt) partiyeGeriEkle(parti.id, n);
+    else partiGiris(e.ilac_id, e.sube_id, n, { parti_no: d.parti_no, skt: d.skt, kaynak: aciklama });
+    dus.run(n, d.id);
+    kalan -= n;
+  }
+  if (kalan) partiGiris(e.ilac_id, e.sube_id, kalan, { kaynak: aciklama });
+}
+
 function kodGirdisi(girdi) {
   if (girdi != null && (!Array.isArray(girdi) || girdi.length > 500 || girdi.some((k) => typeof k !== 'string' || k.length > 240))) {
     return { hata: 'En fazla 500 karekod içeren bir liste gönderin' };
@@ -60,19 +121,18 @@ function kodGirdisi(girdi) {
 router.get('/', (req, res) => {
   const rows = db
     .prepare(
-      `SELECT e.*, i.ad AS ilac_adi, i.alis_fiyati, u.ad_soyad AS kaydeden,
-         (SELECT COUNT(*) FROM emanet_karekodlari k WHERE k.emanet_id = e.id) AS karekod_sayisi,
-         (SELECT COUNT(*) FROM emanet_karekodlari k WHERE k.emanet_id = e.id AND k.durum = 'geri_geldi') AS iade_adedi
+      `SELECT e.*, i.ad AS ilac_adi, i.alis_fiyati, u.ad_soyad AS kaydeden
        FROM emanetler e JOIN ilaclar i ON i.id = e.ilac_id
        LEFT JOIN kullanicilar u ON u.id = e.kullanici_id
        WHERE e.sube_id = ? ORDER BY e.durum = 'kapandi', e.id DESC LIMIT 500`
     )
-    .all(subeOku(req));
+    .all(subeOku(req))
+    .map((e) => ({ ...e, ...sayilar(e) }));
   // Eczane bazinda acik bakiye: + bizim borcumuz (alinan), - alacagimiz (verilen)
   const ozet = Object.create(null);
   for (const e of rows.filter((x) => x.durum === 'acik')) {
     const o = (ozet[e.karsi_eczane] ||= { karsi_eczane: e.karsi_eczane, alinan_adet: 0, verilen_adet: 0, borc_degeri: 0, alacak_degeri: 0 });
-    const acik = e.adet - e.iade_adedi;
+    const acik = e.acik_adet;
     const deger = Math.round(acik * e.alis_fiyati * 100) / 100;
     if (e.yon === 'alinan') {
       o.alinan_adet += acik;
@@ -104,7 +164,8 @@ router.post('/', (req, res) => {
   if (hata) return res.status(400).json({ error: hata });
   const gln = String(req.body.karsi_gln || '').trim();
   if ((kayitlar.length || gln) && !/^\d{13}$/.test(gln)) return res.status(400).json({ error: 'Karşı eczanenin 13 haneli GLN numarası gerekli' });
-  if (kayitlar.length && kayitlar.length !== adet) return res.status(400).json({ error: 'Karekod sayısı adetle eşleşmiyor' });
+  // Okutulmayan kutular ancak açıkça istenirse adetle izlenir; eksik okutma yanlışlıkla geçmesin
+  if (kayitlar.length && kayitlar.length !== adet && !(kayitlar.length < adet && req.body.karekodsuz_kalan === true)) return res.status(400).json({ error: 'Karekod sayısı adetle eşleşmiyor' });
   const subeId = req.user.sube_id;
   if (kayitlar.some((k) => gtinAnahtar(k.gtin) !== gtinAnahtar(ilac.barkod))) return res.status(400).json({ error: 'Karekod seçilen ürüne ait değil' });
   const mod = its.ayarlar(subeId).mod;
@@ -144,9 +205,14 @@ router.post('/', (req, res) => {
         seriHareketi(e, k, yon === 'alinan', req.user.id);
         if (yon === 'verilen' && mod === 'canli') its.kuyrugaEkle({ subeId, tip: 'devir', k, togln: gln });
       }
-    } else stokDegistir(ilac.id, subeId, yon === 'alinan' ? adet : -adet, `Emanet #${id} · ${e.karsi_eczane}`);
+    }
+    const karekodsuz = adet - kayitlar.length;
+    if (karekodsuz) {
+      const dagilim = stokDegistir(ilac.id, subeId, yon === 'alinan' ? karekodsuz : -karekodsuz, `Emanet #${id} · ${e.karsi_eczane}`);
+      if (yon === 'verilen') cikisDagilimiYaz(id, dagilim);
+    }
     db.exec('COMMIT');
-    res.status(201).json({ ...kayitOku(id), uyarilar: GC.partisizUyari(subeId, ilac, kayitlar) });
+    res.status(201).json({ ...kayitOku(id), uyarilar: GC.partisizUyari(subeId, ilac, karekodsuz ? [] : kayitlar) });
   } catch {
     db.exec('ROLLBACK');
     res.status(500).json({ error: 'Emanet kaydedilemedi' });
@@ -162,7 +228,7 @@ router.get('/mutabakat', (req, res) => {
   const sube = db.prepare('SELECT ad FROM subeler WHERE id = ?').get(subeId);
   const kalemler = db
     .prepare(
-      `SELECT e.id, e.tarih, e.yon, e.adet, i.ad AS ilac_adi, i.barkod, i.alis_fiyati
+      `SELECT e.id, e.tarih, e.yon, e.adet, e.durum, i.ad AS ilac_adi, i.barkod, i.alis_fiyati
        FROM emanetler e JOIN ilaclar i ON i.id = e.ilac_id
        WHERE e.sube_id = ? AND e.durum = 'acik' AND e.karsi_eczane = ? ORDER BY e.tarih, e.id`
     )
@@ -170,7 +236,7 @@ router.get('/mutabakat', (req, res) => {
   let net = 0;
   const rows = kalemler.map((k) => {
     const barkodlar = db.prepare('SELECT seri_no, durum FROM emanet_karekodlari WHERE emanet_id = ? ORDER BY id').all(k.id);
-    const acik = k.adet - barkodlar.filter((b) => b.durum === 'geri_geldi').length;
+    const acik = sayilar(k).acik_adet;
     const deger = Math.round(acik * k.alis_fiyati * 100) / 100;
     net += k.yon === 'verilen' ? deger : -deger;
     return {
@@ -217,34 +283,42 @@ router.put('/:id/kabul', (req, res) => {
   res.json(guncel);
 });
 
+// Kısmi kapatma: okutulan kutular (karekodlar) ve/veya karekodsuz kutular (adet)
 router.post('/:id/kismi-kapat', (req, res) => {
   if (!duzNesneMi(req.body)) return res.status(400).json({ error: 'Geçersiz istek gövdesi' });
   const e = kayitOku(req.params.id);
   if (!subeErisimi(req, e)) return res.status(404).json({ error: 'Emanet bulunamadı' });
-  const { kayitlar, hata } = kodGirdisi(req.body.karekodlar);
-  if (hata || !kayitlar?.length) return res.status(400).json({ error: hata || 'İade edilen kutuları okutun' });
+  const { kayitlar = [], hata } = kodGirdisi(req.body.karekodlar);
+  if (hata) return res.status(400).json({ error: hata });
+  const adetVar = req.body.adet !== undefined && req.body.adet !== null && req.body.adet !== '';
+  const adet = adetVar ? pozitifTamSayi(req.body.adet) : 0;
+  if (adet === null) return res.status(400).json({ error: 'Adet geçersiz' });
+  if (!kayitlar.length && !adet) return res.status(400).json({ error: 'İade edilen kutuları okutun ya da adedini yazın' });
+  const sekil = req.body.sekil || 'urun_iade';
+  if (!['urun_iade', 'mahsup'].includes(sekil) || (sekil === 'mahsup' && kayitlar.length)) return res.status(400).json({ error: 'Geçersiz kapanış şekli' });
   db.exec('BEGIN IMMEDIATE');
   try {
+    const reddet = (durum, error) => {
+      db.exec('ROLLBACK');
+      return res.status(durum).json({ error });
+    };
+    const guncelKayit = kayitOku(e.id);
     const bul = db.prepare('SELECT * FROM emanet_karekodlari WHERE emanet_id = ? AND gtin = ? AND seri_no = ?');
     const kutular = kayitlar.map((k) => bul.get(e.id, gtinAnahtar(k.gtin), k.seri_no));
-    if (kutular.some((k) => !k || k.durum === 'mahsup')) {
-      db.exec('ROLLBACK');
-      return res.status(400).json({ error: 'İade karekodu bu emanete ait değil veya mahsup edilmiş' });
-    }
+    if (kutular.some((k) => !k || k.durum === 'mahsup')) return reddet(400, 'İade karekodu bu emanete ait değil veya mahsup edilmiş');
     const yeni = kutular.filter((k) => k.durum === 'gitti');
-    if (yeni.length && (kayitOku(e.id).durum !== 'acik' || (e.yon === 'alinan' && !stokYeterliMi(e.ilac_id, e.sube_id, yeni.length)))) {
-      db.exec('ROLLBACK');
-      return res.status(409).json({ error: 'Emanet kapalı veya iade için stok yetersiz' });
+    const toplam = yeni.length + adet;
+    if (toplam && (guncelKayit.durum !== 'acik' || (sekil === 'urun_iade' && e.yon === 'alinan' && !stokYeterliMi(e.ilac_id, e.sube_id, toplam)))) {
+      return reddet(409, 'Emanet kapalı veya iade için stok yetersiz');
     }
+    const { acik_karekodsuz } = sayilar(guncelKayit);
+    if (adet > acik_karekodsuz) return reddet(400, `Adetle kapatılabilecek açık kutu sayısı ${acik_karekodsuz}. Karekodlu kutuları okutun.`);
     const son = db.prepare("SELECT sube_id, tip FROM karekod_hareketleri WHERE ltrim(gtin, '0') = ? AND seri_no = ? ORDER BY id DESC LIMIT 1");
     if (yeni.some((k) => {
       const h = son.get(k.gtin, k.seri_no);
       return !h || h.sube_id !== e.sube_id || (e.yon === 'alinan' ? h.tip === 'satis' : h.tip !== 'satis');
-    })) {
-      db.exec('ROLLBACK');
-      return res.status(409).json({ error: 'Kutunun son karekod hareketi iadeye uygun değil' });
-    }
-    const geriCagirma = e.yon === 'verilen' && girisUyarisi(req, emanetUrunu(e), yeni, e.sube_id);
+    })) return reddet(409, 'Kutunun son karekod hareketi iadeye uygun değil');
+    const geriCagirma = sekil === 'urun_iade' && e.yon === 'verilen' && girisUyarisi(req, emanetUrunu(e), [...yeni, ...donusPlani(e, adet)], e.sube_id);
     if (geriCagirma) {
       db.exec('ROLLBACK');
       return res.status(409).json(geriCagirma);
@@ -257,19 +331,18 @@ router.post('/:id/kismi-kapat', (req, res) => {
       let cikisPartiId;
       if (e.yon === 'alinan' && (k.parti_no || k.skt)) {
         cikisPartiId = partiBul.get(e.ilac_id, e.sube_id, k.parti_no, k.skt)?.id;
-        if (!cikisPartiId) {
-          db.exec('ROLLBACK');
-          return res.status(409).json({ error: 'İade edilen kutunun parti stoku yetersiz' });
-        }
+        if (!cikisPartiId) return reddet(409, 'İade edilen kutunun parti stoku yetersiz');
       }
       seriHareketi(e, k, e.yon === 'verilen', req.user.id, cikisPartiId);
       guncelle.run(k.id);
     }
-    const { kalan, iade_adedi } = db.prepare(`SELECT COUNT(CASE WHEN durum = 'gitti' THEN 1 END) AS kalan,
-      COUNT(CASE WHEN durum = 'geri_geldi' THEN 1 END) AS iade_adedi FROM emanet_karekodlari WHERE emanet_id = ?`).get(e.id);
-    if (!kalan && yeni.length) db.prepare("UPDATE emanetler SET durum = 'kapandi', kapanis_sekli = 'urun_iade', kapanis_tarihi = datetime('now') WHERE id = ?").run(e.id);
+    if (adet && sekil === 'urun_iade') adetleIade(e, adet, `Emanet #${e.id} kısmi iade (${e.karsi_eczane})`);
+    if (toplam) adimYaz(e, req.user, sekil, toplam, adet);
+    const sonDurum = sayilar(kayitOku(e.id));
+    if (toplam && !sonDurum.acik_adet) db.prepare("UPDATE emanetler SET durum = 'kapandi', kapanis_sekli = ?, kapanis_tarihi = datetime('now') WHERE id = ?").run(sekil, e.id);
     db.exec('COMMIT');
-    res.json({ ...kayitOku(e.id), iade_adedi, kalan });
+    const uyarilar = toplam && sekil === 'urun_iade' ? GC.partisizUyari(e.sube_id, emanetUrunu(e), adet ? [] : yeni) : [];
+    res.json({ ...kayitOku(e.id), iade_adedi: sonDurum.iade_adedi, kalan: sonDurum.acik_adet, uyarilar });
   } catch (err) {
     db.exec('ROLLBACK');
     throw err;
@@ -277,7 +350,7 @@ router.post('/:id/kismi-kapat', (req, res) => {
 });
 
 // Kapanis: 'urun_iade' ile emanet urun olarak geri doner (stok ters islenir);
-// 'mahsup' ile para/baska urunle kapatilir (stoga dokunulmaz)
+// 'mahsup' ile para/baska urunle kapatilir (stoga dokunulmaz). Yalnizca acik kalan kutular kapanir.
 router.post('/:id/kapat', (req, res) => {
   if (req.body !== undefined && !duzNesneMi(req.body)) return res.status(400).json({ error: 'Geçersiz istek gövdesi' });
   const e = kayitOku(req.params.id);
@@ -285,25 +358,32 @@ router.post('/:id/kapat', (req, res) => {
   if (e.durum !== 'acik') return res.status(400).json({ error: 'Emanet zaten kapanmış' });
   const sekil = (req.body || {}).sekil || 'urun_iade';
   if (!['urun_iade', 'mahsup'].includes(sekil)) return res.status(400).json({ error: 'Geçersiz kapanış şekli' });
-  if (sekil === 'urun_iade' && db.prepare('SELECT 1 FROM emanet_karekodlari WHERE emanet_id = ?').get(e.id)) {
+  if (sekil === 'urun_iade' && sayilar(e).acik_karekodlu) {
     return res.status(409).json({ error: 'Seri numaralı emaneti okutulan kutularla kapatın' });
   }
   db.exec('BEGIN IMMEDIATE');
   try {
+    const { acik_adet, acik_karekodsuz } = sayilar(kayitOku(e.id));
     const sonuc = db.prepare(`UPDATE emanetler SET durum = 'kapandi', kapanis_sekli = ?, kapanis_tarihi = datetime('now')
       WHERE id = ? AND durum = 'acik'`).run(sekil, e.id);
     if (!sonuc.changes) {
       db.exec('ROLLBACK');
       return res.status(400).json({ error: 'Emanet zaten kapanmış' });
     }
-    if (sekil === 'urun_iade') {
-      if (e.yon === 'alinan' && !stokYeterliMi(e.ilac_id, e.sube_id, e.adet)) {
+    if (sekil === 'urun_iade' && acik_karekodsuz) {
+      if (e.yon === 'alinan' && !stokYeterliMi(e.ilac_id, e.sube_id, acik_karekodsuz)) {
         db.exec('ROLLBACK');
         return res.status(400).json({ error: 'Geri vermek için stok yetersiz' });
       }
-      stokDegistir(e.ilac_id, e.sube_id, e.yon === 'alinan' ? -e.adet : e.adet, `Emanet #${e.id} kapanış (${e.karsi_eczane})`);
+      const geriCagirma = e.yon === 'verilen' && girisUyarisi(req, emanetUrunu(e), donusPlani(e, acik_karekodsuz), e.sube_id);
+      if (geriCagirma) {
+        db.exec('ROLLBACK');
+        return res.status(409).json(geriCagirma);
+      }
+      adetleIade(e, acik_karekodsuz, `Emanet #${e.id} kapanış (${e.karsi_eczane})`);
     }
     if (sekil === 'mahsup') db.prepare("UPDATE emanet_karekodlari SET durum = 'mahsup' WHERE emanet_id = ? AND durum = 'gitti'").run(e.id);
+    adimYaz(e, req.user, sekil, acik_adet, acik_karekodsuz);
     db.exec('COMMIT');
   } catch {
     db.exec('ROLLBACK');

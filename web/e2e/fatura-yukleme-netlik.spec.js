@@ -57,6 +57,8 @@ for (const genislik of [390, 1024]) {
       await foto(page, 'bulanik.jpg', { bulanik: 3 }),
       await pdf()
     ];
+    // Playwright dosya seçiciyi ilk dinleyiciyle yakalamaya başlar; Enter ile yarışmasın diye önceden kurulur
+    page.on('filechooser', () => {});
     await page.locator('#fa-foto').setInputFiles(dosyalar);
     const pencere = page.getByRole('alertdialog', { name: 'Fotoğraf net görünmüyor' });
     await expect(pencere).toContainText('kucuk.jpg: Fotoğraf küçük (çözünürlük düşük)');

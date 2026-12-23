@@ -94,7 +94,7 @@ test('güncelleme, şema göçü ve boş veritabanına dönüş provası', { tim
       fetchFn: async () => new Response(JSON.stringify({ sha: 'b'.repeat(40) })),
       geciciKok: dizin,
       onbellekDosyasi: null,
-      // yedekAl değiştirilmez: varsayilanYedek -> aktarimOncesiYedekAl + yedekTestiSonucu.
+      // yedekAl değiştirilmez: varsayilanYedek -> gunlukYedekAl + yedekTestiIscide.
       baslatici: async () => {
         const yedekler = Y.otomatikYedekleriListele();
         assert.equal(yedekler.length, 1);

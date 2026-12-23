@@ -42,7 +42,9 @@ function stokEngeli(subeId, ilac, adet, satilabilirStok, bugun, okutulan = new M
   const partiler = cagrilanPartiler(subeId, ilac.id).filter((p) => !p.skt || p.skt >= bugun);
   const cagrilan = partiler.reduce((t, p) => t + p.miktar, 0);
   const kalan = Math.max(0, satilabilirStok - cagrilan);
-  if (!cagrilan || kalan >= adet - guvenliSayisi(okutulan, acikLotlar(subeId, ilac.id))) return null;
+  // Partisi okutulan kutular kalan stoğun kendi payını kullanır; okutulmayanlara geri çağrılan parti düşmemeli
+  const guvenli = cagrilan ? Math.min(adet, guvenliSayisi(okutulan, acikLotlar(subeId, ilac.id))) : 0;
+  if (!cagrilan || Math.max(0, kalan - guvenli) >= adet - guvenli) return null;
   return kalan
     ? `${ilac.ad}: ${cagrilan} kutu geri çağrılan partiden (${lotMetni(partiler)}), ${soz.olmaz}. ${soz.kalan}: ${kalan}.`
     : `${ilac.ad}: stokta yalnız geri çağrılan parti (${lotMetni(partiler)}) kaldı, ${soz.olmaz}.`;
@@ -187,12 +189,13 @@ function emanetEngeli(subeId, ilac, adet, stok, kutular) {
 }
 
 // Emanet kutusunu düşer: önce geri çağrılmamış partiler. Verirken engel önceden denetlenir; ödünç alınan kutu sahibine
-// geri verilirken yalnız geri çağrılan parti kaldıysa ondan düşer (iade serbesttir).
+// geri verilirken yalnız geri çağrılan parti kaldıysa ondan düşer (iade serbesttir). partiCikis gibi düşülen partileri döner.
 function emanetCikisi(subeId, ilacId, adet) {
   const { partiCikis } = require('./partiler');
   const haric = new Set(cagrilanPartiler(subeId, ilacId).map((p) => p.id));
-  const kalan = partiCikis(ilacId, subeId, adet, null, { haric }).reduce((t, d) => t - d.adet, adet);
-  if (kalan > 0 && haric.size) partiCikis(ilacId, subeId, kalan);
+  const dagilim = partiCikis(ilacId, subeId, adet, null, { haric });
+  const kalan = dagilim.reduce((t, d) => t - d.adet, adet);
+  return kalan > 0 && haric.size ? [...dagilim, ...partiCikis(ilacId, subeId, kalan)] : dagilim;
 }
 
 // Partisi okutulmayan emanet kutusu durdurulmaz, uyarılır

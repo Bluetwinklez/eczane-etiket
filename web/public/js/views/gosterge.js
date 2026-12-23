@@ -404,16 +404,16 @@
           id: 'emanet-' + em.id, sutun: 'emanet', altGrup: 'emanet',
           tur: 'EMANET',
           ad: em.karsi_eczane || 'Emanet',
-          adet: Number(em.adet) || 0,
+          adet: Number(em.acik_adet ?? em.adet) || 0,
           ozet: `${em.ilac_adi || 'İlaç'} · ${em.yon === 'verilen' ? 'verildi' : 'alındı'}${em.telefon ? ' · ' + em.telefon : ''}`,
           etiketler: [['#EMANET', 'g']],
           kisi: em.kaydeden || '',
           zaman: gun(em.tarih),
-          altBilgi: `Emanet #${em.id} · ${em.adet} adet`,
+          altBilgi: `Emanet #${em.id} · ${em.acik_adet ?? em.adet} adet`,
           href: '#emanetler',
           iletisim: em.telefon && window.EczamWA
-            ? window.EczamWA.dugme(em.telefon, window.EczamWA.SABLONLAR.emanet({ ad: em.karsi_eczane, ilac: em.ilac_adi, adet: em.adet, tarih: em.tarih, yon: em.yon }))
-              + window.EczamWA.smsDugme(em.telefon, window.EczamWA.SABLONLAR.emanet({ ad: em.karsi_eczane, ilac: em.ilac_adi, adet: em.adet, tarih: em.tarih, yon: em.yon }))
+            ? window.EczamWA.dugme(em.telefon, window.EczamWA.SABLONLAR.emanet({ ad: em.karsi_eczane, ilac: em.ilac_adi, adet: em.acik_adet ?? em.adet, tarih: em.tarih, yon: em.yon }))
+              + window.EczamWA.smsDugme(em.telefon, window.EczamWA.SABLONLAR.emanet({ ad: em.karsi_eczane, ilac: em.ilac_adi, adet: em.acik_adet ?? em.adet, tarih: em.tarih, yon: em.yon }))
             : ''
         });
       });

@@ -25,7 +25,7 @@ const db = new Proxy(baseDb, { get(target, key) {
 
 // Sema surumu: tablo, sutun, dizin, gorunum, tetikleyici veya baslangic verisi degistiginde artirilir.
 // Mevcut veritabani ayni surumdeyse her acilista yuzlerce DDL ve tablo taramasi tekrarlanmaz.
-const SEMA_SURUMU = 33;
+const SEMA_SURUMU = 34;
 // WAL dosyası denetim noktasından sonra en çok 16 MiB'a kısaltılır (yalnız dosya veritabanında).
 if (dbPath !== ':memory:') baseDb.exec('PRAGMA journal_size_limit = 16777216');
 
@@ -1130,6 +1130,29 @@ db.exec(`
     UNIQUE (emanet_id, gtin, seri_no)
   );
   CREATE UNIQUE INDEX IF NOT EXISTS idx_emanet_acik_seri ON emanet_karekodlari (gtin, seri_no) WHERE durum = 'gitti';
+
+  -- SEMA_SURUMU 34: emanetin kapatma adimlari (adet = adimda kapanan kutu, karekodsuz_adet = okutulmadan adetle kapanan)
+  CREATE TABLE IF NOT EXISTS emanet_adimlari (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    emanet_id INTEGER NOT NULL REFERENCES emanetler(id) ON DELETE CASCADE,
+    tarih TEXT NOT NULL DEFAULT (datetime('now')),
+    kullanici_id INTEGER REFERENCES kullanicilar(id) ON DELETE SET NULL,
+    sekil TEXT NOT NULL CHECK (sekil IN ('urun_iade', 'mahsup')),
+    adet INTEGER NOT NULL CHECK (adet > 0),
+    karekodsuz_adet INTEGER NOT NULL CHECK (karekodsuz_adet >= 0 AND karekodsuz_adet <= adet)
+  );
+  CREATE INDEX IF NOT EXISTS idx_emanet_adimlari ON emanet_adimlari (emanet_id);
+
+  -- Verilen karekodsuz kutularin ciktigi partiler; kalan = henuz geri gelmemis kutu
+  CREATE TABLE IF NOT EXISTS emanet_cikis_partileri (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    emanet_id INTEGER NOT NULL REFERENCES emanetler(id) ON DELETE CASCADE,
+    parti_id INTEGER REFERENCES ilac_partileri(id) ON DELETE SET NULL,
+    parti_no TEXT,
+    skt TEXT,
+    kalan INTEGER NOT NULL CHECK (kalan >= 0)
+  );
+  CREATE INDEX IF NOT EXISTS idx_emanet_cikis_partileri ON emanet_cikis_partileri (emanet_id);
 
   -- Personel vardiya cizelgesi: kisi basina gunde bir kayit
   CREATE TABLE IF NOT EXISTS vardiyalar (
@@ -2857,7 +2880,9 @@ ornekVeri.baglamiAyarla({ db, ayarOku, ayarYaz, hashPassword });
 const satisOzeti = require('./satisOzeti');
 let satisOzetiBekleyen;
 const mevcutSemaSurumu = db.prepare('PRAGMA user_version').get().user_version;
-if (mevcutSemaSurumu !== SEMA_SURUMU) {
+// Sema 34 iki dalda ayri yazildi: geri cagirma sutunlari olmayan 34 surumlu gelistirici kopyasi da tamamlanir
+const semaYarim = !db.prepare("SELECT 1 FROM sqlite_schema WHERE name = 'idx_geri_cagirma_acik'").get();
+if (mevcutSemaSurumu !== SEMA_SURUMU || semaYarim) {
   siparisCheckGocunuYap();
   sayimBolumleriCheckGocunuYap();
   bildirimCihaziCheckGocunuYap();
@@ -2979,7 +3004,7 @@ function bakimiBaslat() {
     setTimeout(guvenli('optimize', () => vtOptimize()), 2 * 60 * 1000),
     setInterval(guvenli('optimize', () => vtOptimize()), 6 * 60 * 60 * 1000),
     setInterval(guvenli('wal', () => walBakimi()), 60 * 1000),
-    setInterval(guvenli('bos alan', () => bosAlanBakimi()), 60 * 60 * 1000),
+    setInterval(guvenli('bos alan', () => (require('./yazmaKilidi').bakimda() ? null : bosAlanBakimi())), 60 * 60 * 1000),
   ];
   for (const z of bakimZamanlayicilari) z.unref();
   return true;
