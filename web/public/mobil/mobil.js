@@ -857,6 +857,10 @@
     { k: 'bildirim', ad: 'Bildirim', ikon: 'zil' }
   ];
   let bildirimSayisi = 0;
+  // Faturayı görebilen kişide son sekme Faturalar'dır; bildirimler o zaman üstteki zilden açılır
+  const faturaSekmesiVar = () => ['admin', 'eczaci'].includes(oturum.kullanici?.rol);
+  const sekmeler = () => faturaSekmesiVar() ? [...SEKMELER.slice(0, -1), { k: 'faturalar', ad: 'Faturalar', ikon: 'fatura' }] : SEKMELER;
+  const zilDugmesi = () => `<a class="yuvarlak zil" href="#/bildirim" aria-label="Bildirimler">${svg('zil')}</a>`;
   // Rozet sayisi tek yerden tazelenir: surerken ikinci istek acilmaz, 15 sn icinde tekrar sorulmaz.
   // Bildirim ekrani da ayni istegi kullanir (rozetSayisiniYaz). Gorunur olunca bayatsa tazelenir.
   const ROZET_ARALIK = 15_000;
@@ -916,10 +920,12 @@
   });
   function gezinmeCiz(aktif) {
     gezinme.hidden = false;
-    if (!gezinme.querySelector('.gosterge')) {
+    const liste = sekmeler();
+    if (gezinme.dataset.son !== liste.at(-1).k) {
+      gezinme.dataset.son = liste.at(-1).k;
       gezinme.innerHTML =
         '<span class="gosterge" aria-hidden="true"></span>' +
-        SEKMELER.map((s) => `<a href="#/${s.k}" data-sekme="${s.k}" class="${s.sinif || ''}" aria-label="${s.ad}">${svg(s.ikon)}<span>${s.ad}</span></a>`).join('');
+        liste.map((s) => `<a href="#/${s.k}" data-sekme="${s.k}" class="${s.sinif || ''}" aria-label="${s.ad}">${svg(s.ikon)}<span>${s.ad}</span></a>`).join('');
     }
     let aktifA = null;
     gezinme.querySelectorAll('a[data-sekme]').forEach((a) => {
@@ -929,11 +935,10 @@
         a.setAttribute('aria-current', 'page');
         aktifA = a;
       } else a.removeAttribute('aria-current');
-      if (a.dataset.sekme === 'bildirim') {
-        const eski = a.querySelector('.sayi');
-        if (eski) eski.remove();
-        if (bildirimSayisi) a.insertAdjacentHTML('beforeend', `<b class="sayi">${bildirimSayisi > 99 ? '99+' : bildirimSayisi}</b>`);
-      }
+    });
+    document.querySelectorAll('.zil, #alt-gezinme [data-sekme=bildirim]').forEach((a) => {
+      a.querySelector('.sayi')?.remove();
+      if (bildirimSayisi) a.insertAdjacentHTML('beforeend', `<b class="sayi">${bildirimSayisi > 99 ? '99+' : bildirimSayisi}</b>`);
     });
     const gosterge = gezinme.querySelector('.gosterge');
     // Asistan sekmesinin kendi renkli dugmesi var; orada ve sekmesiz ekranlarda gosterge gizlenir
@@ -956,6 +961,12 @@
     document.body.classList.toggle('karekod-zemin', karekod);
     document.body.classList.toggle('kamera-tam-ekran', tamEkranKamera);
     mobilTemaUygula();
+    // Fatura adresleri (tarama dahil) Faturalar sekmesine bağlıdır: sekme seçili kalır, Geri listeye döner
+    const faturaAdresi = faturaSekmesiVar() && /^#\/fatura(lar|-tara)(\?|$)/.test(location.hash);
+    if (faturaAdresi) {
+      aktif = 'faturalar';
+      if (geri === true) geri = '#/faturalar';
+    }
     if (tamEkranKamera || rafOzeti) {
       uyg.innerHTML = `<main${tamEkranKamera ? ' class="ekran-giris rs-tam-main"' : ''}>${icerik}</main>`;
       gezinme.hidden = true;
@@ -968,16 +979,16 @@
       ${
         karekod
           ? `<header class="km-ust"><a class="km-marka" href="#/ozet" aria-label="Eczam ana sayfa"><img src="../img/logo-isaret.svg" alt="" />Eczam</a>
-             <span id="km-baglanti" role="status"></span></header>`
+             <span id="km-baglanti" role="status"></span>${faturaSekmesiVar() ? zilDugmesi() : ''}</header>`
           : selam
           ? `<header class="ust-bar selam-bar">
         <a class="selam" href="#/profil" aria-label="Profil"><span class="yuvarlak avatar">${esc(baslar(kisi.ad_soyad))}</span><span><small>${selamMetni()}</small><b>${esc(kisi.ad_soyad || '')}</b></span></a>
-        <a class="yuvarlak" href="#/bildirim" aria-label="Bildirimler">${svg('zil')}${bildirimSayisi ? '<i class="nokta"></i>' : ''}</a>
+        ${faturaSekmesiVar() ? zilDugmesi() : ''}
       </header>`
           : `<header class="ust-bar">
         ${geri ? `<a class="yuvarlak" href="${typeof geri === 'string' ? geri : karekodMenuAcik && aktif === 'tara' ? '#/tara' : '#/ozet'}" aria-label="Geri">${svg('geri')}</a>` : `<a class="yuvarlak" href="#/ozet" aria-label="Eczam ana sayfa"><img src="../img/logo-isaret.svg" alt="" /></a>`}
         <h1>${esc(baslik)}</h1>
-        ${avatar}
+        ${faturaSekmesiVar() && aktif !== 'bildirim' ? zilDugmesi() : avatar}
       </header>`
       }
       <main class="ekran-giris">${icerik}</main>`;
@@ -2838,6 +2849,8 @@
   let sonHazirOturum;
   const cekirdekYardimcilari = { gorunurYoklama, $, esc, tl, svg, get, post, put, katalogdaAra, mobilSatis, mobilIslemKimligi, turkiyeGunu, kuyrukKaydiSil, katalogKampanyalari: () => window.EczamKatalog.kampanyalar(katalogSahibi()).catch(() => null), katalogUrunu: (id) => window.EczamKatalog.urun(katalogSahibi(), id).catch(() => null), kapanisUyarisi, kuyruklaGonder, toast, sayfaAc, cerceve, hataKutusu, cevrimdisiNot, oturum, oturumTemizle, oturumHazir, oturumuKapat, sunucuErisiminiDogrula, bagliKurulumMu: () => Boolean(bagliKurulum), sunucuBagliMi: () => Boolean(cevrimiciMi && sunucuYanitVerdi), uyg, urunKarti, barkodCoz, kameraBaslat, paylasimVar, paylas, whatsAppAc, yerel, yerelYaz, ekranTemizle, ekranGuncelligi, karekodMenuAcik };
   if (typeof window.EczamEklenti === 'function') Object.assign(EKRANLAR, window.EczamEklenti(cekirdekYardimcilari));
+  // Faturalar sekmesi (faturalar.js)
+  if (typeof window.EczamFaturalar === 'function') Object.assign(EKRANLAR, window.EczamFaturalar(cekirdekYardimcilari));
   // Karekodla raf sayımı (raf-sayim.js): giriş, kamera ve sonuç ekranları
   if (typeof window.EczamRafSayim === 'function') Object.assign(EKRANLAR, window.EczamRafSayim(cekirdekYardimcilari));
   async function yonlendir() {

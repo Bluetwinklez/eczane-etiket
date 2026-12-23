@@ -146,3 +146,12 @@ test('mobil işlem ekranları: eklenti dosyası mobil.js’ten önce yüklenir v
     assert.ok(cekirdek.includes(`k: '${yol}'`) || cekirdek.includes('#/' + yol), yol);
   assert.match(cekirdek, /HIZLI_ISLEMLER\.filter\(\(x\) => !x\.yetkili \|\| \['admin', 'eczaci'\]/, 'yetkili islemler rol ile suzulur');
 });
+
+test('mobil PWA: Faturalar sekmesi kabukta kayıtlı, yetki kuralı özet ekranıyla aynı ve tarama ekranından ayrı dosyada', () => {
+  const oku = (ad) => fs.readFileSync(path.join(__dirname, '..', 'public', 'mobil', ad), 'utf8');
+  const html = oku('index.html');
+  assert.ok(html.indexOf('src="faturalar.js"') > html.indexOf('src="mobil-islemler.js"') && html.indexOf('src="faturalar.js"') < html.indexOf('src="mobil.js"'), 'betik sırası');
+  assert.match(oku('sw.js'), /'\/mobil\/faturalar\.js'/);
+  assert.match(oku('mobil.js'), /faturaSekmesiVar = \(\) => \['admin', 'eczaci'\]/);
+  assert.match(oku('faturalar.js'), /return \{ faturalar: faturalarEkrani \}/);
+});

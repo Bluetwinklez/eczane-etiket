@@ -88,6 +88,6 @@
       <p class="alt-yazi">Ödeme girişi ve düzenleme bilgisayardan yapılır.</p>`;
   }
 
-  global.FaturaIslemleri = { islemler, teslimAnahtari, cariOzeti, YETKILI_ROLLER, mukerrerFaturaId, gonderimHatasi, listeSatiri };
+  global.FaturaIslemleri = { FATURA_DURUM, islemler, teslimAnahtari, cariOzeti, YETKILI_ROLLER, mukerrerFaturaId, gonderimHatasi, listeSatiri };
   if (typeof module !== 'undefined' && module.exports) module.exports = global.FaturaIslemleri;
 })(typeof window !== 'undefined' ? window : globalThis);

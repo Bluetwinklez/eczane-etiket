@@ -1,0 +1,227 @@
+// Eczam Mobil — Faturalar sekmesi: liste, arama, durum seçimi. mobil-islemler.js'ten sonra, mobil.js'ten önce yüklenir.
+// Tarama (#/fatura-tara) ve fatura ayrıntısı mobil-islemler.js'tedir; burada yalnız açılır.
+window.EczamFaturalar = (M) => {
+  'use strict';
+  const { $, esc, get, svg, cerceve, hataKutusu, oturum, uyg, toast, gorunurYoklama } = M;
+  const SAYFA = 30;
+  const SUZGECLER = [
+    ['', 'Tümü', ''],
+    ['kontrol', 'Kontrol bekleyen', 'durum=onay_bekleyen'],
+    ['odenmemis', 'Ödenmemiş', 'odeme_durumu=odenmemis_vadeli'],
+    ['stokta', 'Stoğa alınan', 'durum=stokta']
+  ];
+  const BOS_METIN = {
+    kontrol: 'Kontrol bekleyen fatura yok.', odenmemis: 'Ödenmemiş vadeli fatura yok.', stokta: 'Stoğa alınmış fatura yok.'
+  };
+  const DURUM_RENK = { bekliyor: 'sari', kontrol: 'sari', hata: 'kirmizi', onaylandi: 'yesil' };
+  const tarih = (t) => (t ? String(t).slice(0, 10).split('-').reverse().join('.') : '—');
+  const yetkili = () => ['admin', 'eczaci'].includes(oturum.kullanici?.rol);
+
+  // Tarama ekranından ya da başka sekmeden dönünce aynı yer açılır; yalnız aynı kişi ve şube için, bellekte
+  const yeniDurum = (sahip) => ({ sahip, suzgec: '', q: '', liste: [], imlec: null, sayilar: {}, kaydirma: 0, yuklendi: false });
+  let durum = yeniDurum('');
+  let yoklama = null;
+  let acikPencere = null;
+  M.ekranTemizle.push(() => { yoklama?.durdur(); yoklama = null; acikPencere = null; });
+  M.oturumTemizle.push(() => { durum = yeniDurum(''); });
+
+  // Telefonun Geri hareketi ayrıntıyı kapatır, listeden çıkarmaz (adres değişmediği için ekran yeniden çizilmez)
+  window.addEventListener('popstate', () => {
+    if (!acikPencere?.isConnected || !acikPencere.open) return;
+    acikPencere.querySelector('.ft-kalem-pencere-ust button, [data-g=kapat]')?.click();
+    // Kayıt sürüyorsa pencere kapanmaz; bir sonraki Geri yine pencereye gelsin
+    if (acikPencere.open) history.pushState({ fatura: true }, '', location.hash);
+  });
+  function geriyeBagla(secici) {
+    const pencere = document.querySelector(secici);
+    if (!pencere?.open) return;
+    acikPencere = pencere;
+    history.pushState({ fatura: true }, '', location.hash);
+    pencere.addEventListener('close', () => {
+      acikPencere = null;
+      if (history.state?.fatura && /^#\/faturalar/.test(location.hash)) history.back();
+    }, { once: true });
+  }
+
+  function satir(f) {
+    const asil = window.FaturaIslemleri.mukerrerFaturaId(f);
+    const no = f.fatura_no || `#${Number(f.id)}`;
+    const [ad, renk] = asil ? ['Mükerrer', 'sari'] : f.mal_kabul_id ? ['Stokta', 'yesil']
+      : [window.FaturaIslemleri.FATURA_DURUM[f.durum] || f.durum, DURUM_RENK[f.durum] || ''];
+    const tutar = f.toplam == null ? '' : `${f.belge_tipi === 'iade' ? '−' : ''}${M.faturaParaBirimli(f.toplam, f.para_birimi)}`;
+    const resim = f.sayfa_sayisi
+      ? `<button type="button" class="fl-resim" data-fatura="${Number(f.id)}" aria-label="Fatura görüntüsünü aç"><img src="${esc(M.faturaSayfaUrl(f, 1))}" alt="" loading="lazy" decoding="async" /></button>`
+      : `<span class="fl-resim" aria-hidden="true">${svg('fatura')}</span>`;
+    return `<div class="fl-satir">${resim}<button type="button" class="fl-ac" data-ft-kalem="${Number(asil || f.id)}" data-sira-id="${Number(f.id)}">
+        <span class="fl-ad"><b>${esc(asil ? 'Mükerrer belge' : f.tedarikci_ad || 'Fatura')}</b><small>${esc(asil ? `Asıl fatura #${asil}` : no)}</small>
+          <small>${esc(tarih(f.tarih || f.olusturma))}${f.vade_tarihi ? ` · <span>vade ${esc(tarih(f.vade_tarihi))}</span>` : ''}</small></span>
+        <span class="fl-sag"><b>${esc(tutar)}</b>${f.belge_tipi === 'iade' ? '<span class="rozet sari">İade</span>' : ''}<span class="rozet ${renk}">${esc(ad)}</span></span></button></div>`;
+  }
+
+  async function faturalarEkrani(sorgu) {
+    if (!yetkili()) return cerceve('Faturalar', 'ozet', hataKutusu({ message: 'Bu ekran eczacı ve yöneticiler içindir.' }), { geri: true });
+    const { id, sube_id } = oturum.kullanici;
+    const sahip = `${id}:${sube_id}`;
+    if (durum.sahip !== sahip) durum = yeniDurum(sahip);
+    const d = durum;
+    cerceve('Faturalar', 'faturalar', `
+      <input class="alan" id="fl-ara" type="search" placeholder="Depo, fatura no veya ürün ara" aria-label="Fatura ara" autocomplete="off" />
+      <div class="cipler fl-suzgec" role="group" aria-label="Fatura durumu">${SUZGECLER.map(([k, ad]) =>
+        `<button type="button" class="hap" data-suzgec="${k}"><span>${ad}</span><b></b></button>`).join('')}</div>
+      <div id="fl-durum" role="status"></div>
+      <section class="kart liste-kart" id="fl-liste" aria-label="Faturalar"><div class="yukleniyor">Yükleniyor…</div></section>
+      <button type="button" class="hap" id="fl-daha" hidden>Daha fazla göster</button>
+      <div class="alt-eylem"><a class="hap siyah" id="fl-ekle" href="#/fatura-tara">${svg('arti')}<span>Fatura ekle</span></a></div>`);
+    const ara = $('#fl-ara');
+    const kutu = $('#fl-liste');
+    const bilgi = $('#fl-durum');
+    const daha = $('#fl-daha');
+    const etkin = () => durum === d && kutu.isConnected;
+    let istek = 0;
+    let yukleniyor = false;
+    let zaman;
+    ara.value = d.q;
+
+    const adres = (ek) => '/api/faturalar?' + new URLSearchParams({ sayfali: 1, ...ek, ...(d.q ? { q: d.q } : {}) }) +
+      (d.suzgec ? '&' + SUZGECLER.find(([k]) => k === d.suzgec)[2] : '');
+    const suzgecCiz = () => uyg.querySelectorAll('[data-suzgec]').forEach((b) => {
+      const secili = b.dataset.suzgec === d.suzgec;
+      b.classList.toggle('secili', secili);
+      b.setAttribute('aria-pressed', secili);
+      const n = d.sayilar[b.dataset.suzgec];
+      $('b', b).textContent = Number.isInteger(n) ? n : '';
+    });
+    const ciz = () => {
+      kutu.innerHTML = d.liste.length ? d.liste.map(satir).join('')
+        : `<div class="bos"><p>${d.q ? 'Aramaya uyan fatura yok.' : BOS_METIN[d.suzgec] || 'Henüz fatura yok'}</p>
+            ${d.q || d.suzgec ? '<button type="button" class="hap" data-temizle>Tüm faturaları göster</button>' : '<p class="alt-yazi">Aşağıdaki “Fatura ekle” ile ilk faturanızı çekin.</p>'}</div>`;
+      daha.hidden = !d.imlec;
+    };
+    const hataGoster = (e) => {
+      // Ekranda liste varken hata onu silmez: ne gösterildiği söylenir
+      if (d.liste.length) {
+        bilgi.innerHTML = `<div class="hata-kutu fl-hata"><span>${e.cevrimdisi ? 'Bağlantı yok; son yüklenen liste gösteriliyor.' : esc(e.message)}</span> <button type="button" class="hap" data-tekrar>Tekrar dene</button></div>`;
+      } else kutu.innerHTML = `${hataKutusu(e)}<button type="button" class="hap" data-tekrar>Tekrar dene</button>`;
+    };
+
+    // Sayılar aramaya göre; liste beklemez. Sayılamazsa düğmeler sayısız kalır.
+    async function sayilariYukle(no) {
+      for (const [k, , suzgec] of [SUZGECLER[0], SUZGECLER[1], SUZGECLER[2]]) {
+        const p = [d.q ? 'q=' + encodeURIComponent(d.q) : '', suzgec].filter(Boolean).join('&');
+        const o = await get('/api/faturalar/ozet' + (p ? '?' + p : '')).catch(() => null);
+        if (no !== istek || !etkin()) return;
+        if (!o) continue;
+        d.sayilar[k] = o.adet;
+        if (!k) d.sayilar.stokta = o.stokta;
+        suzgecCiz();
+      }
+    }
+    // hedef: dönüşte ve tazelemede en az bu kadar satır yeniden okunur, yer kaybolmaz
+    async function yukle({ devam = false, hedef = SAYFA, sayilar = !devam } = {}) {
+      const no = ++istek;
+      yukleniyor = true;
+      daha.disabled = true;
+      try {
+        let liste = devam ? d.liste : [];
+        let imlec = devam ? d.imlec : null;
+        let kayitli;
+        do {
+          const v = await get(adres({ limit: Math.min(100, Math.max(SAYFA, hedef - liste.length)), ...(imlec ? { imlec } : {}) }), { onbellek: !devam && !d.q });
+          if (no !== istek || !etkin()) return;
+          liste = liste.concat(v.kayitlar);
+          imlec = v.sonraki_imlec;
+          kayitli ??= v.__onbellekten;
+        } while (imlec && !devam && liste.length < hedef);
+        Object.assign(d, { liste, imlec, yuklendi: true });
+        ciz();
+        bilgi.innerHTML = kayitli ? M.cevrimdisiNot({ __onbellekten: kayitli }) : '';
+        if (sayilar && !kayitli) sayilariYukle(no);
+      } catch (e) {
+        if (no === istek && etkin()) hataGoster(e);
+      } finally {
+        if (no === istek && etkin()) {
+          yukleniyor = false;
+          daha.disabled = false;
+          yoklama?.planla();
+        }
+      }
+    }
+    const tazele = () => (etkin() ? yukle({ hedef: Math.max(SAYFA, d.liste.length) }) : undefined);
+    const bastan = () => {
+      Object.assign(d, { liste: [], imlec: null, kaydirma: 0 });
+      daha.hidden = true;
+      bilgi.innerHTML = '';
+      kutu.innerHTML = '<div class="yukleniyor">Yükleniyor…</div>';
+      window.scrollTo(0, 0);
+      return yukle();
+    };
+    const suzgecSec = (k) => { d.suzgec = k; suzgecCiz(); bastan(); };
+
+    uyg.querySelectorAll('[data-suzgec]').forEach((b) => (b.onclick = () => b.dataset.suzgec !== d.suzgec && suzgecSec(b.dataset.suzgec)));
+    ara.addEventListener('input', () => {
+      clearTimeout(zaman);
+      zaman = setTimeout(() => {
+        if (!etkin() || d.q === ara.value.trim()) return;
+        d.q = ara.value.trim();
+        bastan();
+      }, 250);
+    });
+    daha.onclick = () => yukle({ devam: true });
+    $('main', uyg).addEventListener('click', async (e) => {
+      if (e.target.closest('[data-tekrar]')) return tazele();
+      if (e.target.closest('[data-temizle]')) { d.q = ara.value = ''; return suzgecSec(''); }
+      const resim = e.target.closest('button[data-fatura]');
+      if (resim) {
+        M.faturaGoruntule(d.liste.find((f) => f.id === Number(resim.dataset.fatura)), resim, kutu);
+        return geriyeBagla('dialog.ft-gorucu');
+      }
+      const ac = e.target.closest('[data-ft-kalem]');
+      if (!ac) return;
+      const kayit = d.liste.find((f) => f.id === Number(ac.dataset.siraId));
+      const hedef = Number(ac.dataset.ftKalem);
+      ayrintiAc({ id: hedef, fatura_no: hedef === kayit?.id && kayit.fatura_no || `Fatura #${hedef}` }, ac);
+    });
+    async function ayrintiAc(f, dugme) {
+      try {
+        await M.faturaAyrintisi(f, dugme, kutu, tazele, () => geriyeBagla('dialog.ft-kalem-pencere'));
+      } catch (e) { toast(e.message); }
+    }
+
+    // Aşağı inince devamı kendiliğinden gelir; düğme, gözlemci olmayan ya da hata alan telefon için kalır
+    if ('IntersectionObserver' in window) {
+      const gozcu = new IntersectionObserver((g) => {
+        if (!kutu.isConnected) return gozcu.disconnect();
+        if (g.some((x) => x.isIntersecting) && d.imlec && !yukleniyor) yukle({ devam: true });
+      }, { rootMargin: '500px' });
+      gozcu.observe(daha);
+    }
+    const kaydir = () => {
+      if (!etkin()) return window.removeEventListener('scroll', kaydir);
+      d.kaydirma = window.scrollY;
+    };
+
+    // Okunmakta olan fatura varken durum kendiliğinden yenilenir; ekran gizliyken sorulmaz
+    yoklama = gorunurYoklama({
+      canli: etkin,
+      etkin: () => d.liste.some((f) => f.durum === 'okunuyor') && !document.querySelector('dialog[open]'),
+      bekle: (n) => (n < 3 ? 5000 : n < 8 ? 10000 : n < 20 ? 30000 : 60000),
+      calis: () => (yukleniyor ? undefined : yukle({ hedef: Math.max(SAYFA, d.liste.length), sayilar: false }))
+    });
+
+    suzgecCiz();
+    const donus = d.yuklendi && d.liste.length > 0;
+    if (donus) {
+      ciz();
+      window.scrollTo(0, d.kaydirma);
+    }
+    window.addEventListener('scroll', kaydir, { passive: true });
+    const acilacak = Number(sorgu?.get('fatura'));
+    if (Number.isSafeInteger(acilacak) && acilacak > 0) {
+      history.replaceState(null, '', '#/faturalar');
+      ayrintiAc({ id: acilacak, fatura_no: `Fatura #${acilacak}` }, kutu);
+    }
+    await yukle({ hedef: Math.max(SAYFA, donus ? d.liste.length : 0) });
+  }
+
+  return { faturalar: faturalarEkrani };
+};
