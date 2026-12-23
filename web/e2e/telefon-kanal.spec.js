@@ -41,12 +41,14 @@ test.use({
 const islemler = (page) => page.evaluate(() => globalThis.kanalIslemleri.map((x) => x.islem));
 
 for (const tur of ['calisir', 'red', 'yanitsiz', 'yok']) {
-  test(`cihaz kanalı ${tur}: barkod tarama ve gün sonu paylaşımı takılmaz`, async ({ page, eczam }) => {
+  test(`cihaz kanalı ${tur}: barkod tarama ve gün sonu paylaşımı takılmaz`, async ({ page, context, eczam }) => {
+    await context.route('https://wa.me/**', (rota) => rota.fulfill({ body: 'WhatsApp' }));
     await page.clock.install();
     await page.addInitScript(sahteKabuk, tur);
     await girisYap(page.request, eczam);
     await page.goto(eczam.base + '/mobil/#/gun-sonu');
     const paylas = page.getByRole('button', { name: 'Özeti paylaş' });
+    const whatsApp = tur === 'yok' ? context.waitForEvent('page') : null;
     await paylas.click();
     if (tur === 'yanitsiz') {
       await expect.poll(() => islemler(page)).toContain('paylas');
@@ -58,6 +60,8 @@ for (const tur of ['calisir', 'red', 'yanitsiz', 'yok']) {
       expect(Object.keys(paket).sort()).toEqual(['islem', 'metin']);
       expect(paket.metin.length).toBeGreaterThan(10);
       expect(await page.evaluate(() => globalThis.kopyalanan)).toBe('');
+    } else if (tur === 'yok') {
+      expect((await whatsApp).url()).toContain('wa.me/?text=');
     } else {
       await expect(page.getByText('Paylaşım menüsü açılamadı; metin kopyalandı.')).toBeVisible();
       expect((await page.evaluate(() => globalThis.kopyalanan)).length).toBeGreaterThan(10);

@@ -1885,7 +1885,8 @@
   function paylasimVar() {
     return Boolean(navigator.share || yerlesikEklenti('Share') || window.EczamCihaz);
   }
-  async function paylas(veri) {
+  // yedek: paylaşım menüsü hiç olmayan eski uygulamada yapılacak iş; verilmezse metin kopyalanır
+  async function paylas(veri, yedek = null) {
     // iPhone'da güvenli sayfada tarayıcının paylaşımı, dokunuş hakkı düşmeden hemen açılır
     if (navigator.share && !androidEklenti('Share')) return navigator.share(veri);
     const eklenti = yerlesikEklenti('Share');
@@ -1894,7 +1895,7 @@
       const paket = { metin: veri.text, ...(veri.title ? { baslik: String(veri.title).slice(0, 200) } : {}) };
       const sonuc = await window.EczamCihaz.istek('paylas', paket, 10000).catch(() => null);
       if (sonuc?.durum === 'tamam' || sonuc?.durum === 'mesgul') return;
-    }
+    } else if (yedek) return yedek();
     await metniKopyala(veri.text);
     toast('Paylaşım menüsü açılamadı; metin kopyalandı.');
   }

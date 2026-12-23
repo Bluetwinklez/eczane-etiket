@@ -98,6 +98,10 @@ for (const [ad, kanal] of [
     await k.paylas({ text: 'özet' });
     assert.deepEqual(k.kayit.kopya, ['özet']);
     assert.match(k.kayit.toast[0], /metin kopyalandı/);
+    let yedek = 0;
+    await k.paylas({ text: 'özet' }, () => { yedek++; });
+    assert.equal(yedek, 1);
+    assert.equal(k.kayit.kopya.length, 1);
     assert.ok(!k.kayit.istek.some(([islem]) => islem === 'tara' || islem === 'paylas'));
   });
 }
