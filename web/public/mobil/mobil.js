@@ -828,7 +828,7 @@
       perde.remove();
       if (acan?.isConnected && !document.querySelector('.perde')) acan.focus({ preventScroll: true });
     };
-    const ms = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--normal')) || 0;
+    const ms = sure('--normal');
     if (!ms) return kaldir();
     const sayfa = perde.querySelector('.sayfa');
     sayfa.style.transition = '';
@@ -955,12 +955,6 @@
   ];
 
   // Alt menu bir kez kurulur, sonra yalnizca aktif sekme ve rozet guncellenir
-  const gostergeyiYerlestir = () => {
-    const a = gezinme.querySelector('a.aktif');
-    const g = gezinme.querySelector('.gosterge');
-    if (a && g) g.style.transform = `translateX(${a.offsetLeft + (a.offsetWidth - g.offsetWidth) / 2}px)`;
-  };
-  window.addEventListener('resize', gostergeyiYerlestir);
   function gezinmeCiz(aktif) {
     gezinme.hidden = false;
     const liste = sekmeler();
@@ -984,14 +978,26 @@
       a.querySelector('.sayi')?.remove();
       if (bildirimSayisi) a.insertAdjacentHTML('beforeend', `<b class="sayi">${bildirimSayisi > 99 ? '99+' : bildirimSayisi}</b>`);
     });
-    gezinme.querySelector('.gosterge').classList.toggle('gizli', !aktifA);
-    if (gezinme.offsetWidth) gostergeyiYerlestir();
-    else requestAnimationFrame(gostergeyiYerlestir);
+    // Zemin etkin sekmenin içine taşınır: yer ölçmeye gerek kalmaz
+    const gosterge = gezinme.querySelector('.gosterge');
+    gosterge.classList.toggle('gizli', !aktifA);
+    if (aktifA && gosterge.parentElement !== aktifA) aktifA.prepend(gosterge);
   }
 
   // ---------- Ekran geçişi ve kaldığı yer ----------
   // Derine inince sağdan kısa kayar, geri dönünce tersi; ana sekmeler arasında yalnız belirir. Yeni dokunuş geçişi keser.
-  const sure = (ad) => parseFloat(getComputedStyle(document.documentElement).getPropertyValue(ad)) || 0;
+  // Süreler mobil.css'teki değişkenlerden bir kez okunur; her geçişte okumak yavaş telefonu bekletir
+  const azHareket = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+  let sureler = null;
+  azHareket?.addEventListener?.('change', () => { sureler = null; });
+  const sure = (ad) => {
+    if (!sureler) {
+      const s = getComputedStyle(document.documentElement);
+      sureler = Object.fromEntries(['--hizli', '--normal', '--yavas'].map((x) => [x, parseFloat(s.getPropertyValue(x)) || 0]));
+      sureler.egri = s.getPropertyValue('--giris-egrisi').trim() || 'ease-out';
+    }
+    return sureler[ad];
+  };
   const KONUM = new Map(); // adres -> son kaydırma
   const gezilen = [];
   let geriBasildi = false;
@@ -1024,7 +1030,7 @@
     document.body.classList.add('gecis');
     const x = sekme ? 0 : geri ? -28 : 28;
     gecis = uyg.animate([{ opacity: 0, transform: x ? `translateX(${x}px)` : 'none' }, { opacity: 1, transform: 'none' }],
-      { duration: ms, easing: getComputedStyle(document.documentElement).getPropertyValue('--giris-egrisi').trim() || 'ease-out' });
+      { duration: ms, easing: sureler.egri });
     const bitti = gecis;
     bitti.onfinish = bitti.oncancel = () => { if (gecis === bitti) { gecis = null; document.body.classList.remove('gecis'); } };
   }

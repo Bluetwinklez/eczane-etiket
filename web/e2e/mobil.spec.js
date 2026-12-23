@@ -416,7 +416,7 @@ test('özet yüklenirken oturum biterse mobil giriş hatasız açılır', async 
   page.on('pageerror', (hata) => hatalar.push(hata.message));
   await girisYap(page.request, eczam);
   await page.route('**/api/hedefler/aktif', (route) => route.fulfill({ status: 401, json: { error: 'Oturum sona erdi' } }));
-  await page.goto(eczam.base + '/mobil/#/ozet');
+  await page.goto(eczam.base + '/mobil/#/satis'); // aylık hedef satış ayrıntılarına taşındı
   await expect(page).toHaveURL(/#\/giris$/);
   await page.getByRole('button', { name: 'Kullanıcı adı ve şifreyle gir' }).click();
   await expect(page.locator('#giris-form')).toBeVisible();
@@ -1306,6 +1306,7 @@ test('iPhone Fatura Tara seçilen sayfa aynı oturumda korunur, çıkış yapıp
   await expect(page.locator('#ft-sayfalar img').first()).toHaveAttribute('src', ilkSayfaSrc);
   await expect(page.locator('#ft-gonder')).toBeEnabled();
 
+  await page.getByRole('link', { name: 'Ana Sayfa' }).click(); // profil ana sayfadan açılır
   await page.getByRole('link', { name: 'Profil' }).click();
   await expect(page).toHaveURL(/#\/profil/);
   await page.getByRole('button', { name: 'Çıkış yap' }).click();
@@ -2291,6 +2292,7 @@ test('iPhone Fatura Tara yerel OCR sürerken çıkış yapılırsa eski OCR sonu
   await page.locator('#ft-gonder').click();
   await expect.poll(() => page.evaluate(() => globalThis.__ocrCikisBekleyenler.length)).toBe(1);
 
+  await page.getByRole('link', { name: 'Ana Sayfa' }).click(); // profil ana sayfadan açılır
   await page.getByRole('link', { name: 'Profil' }).click();
   await expect(page).toHaveURL(/#\/profil/);
   await page.getByRole('button', { name: 'Çıkış yap' }).click();

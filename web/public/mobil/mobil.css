@@ -235,7 +235,7 @@ label.etiket { display: block; font-weight: 700; margin: 0 0 6px 6px; font-size:
   padding: 0 max(4px, calc(50% - 260px)) env(safe-area-inset-bottom); background: var(--beyaz); border-top: 1px solid var(--ince);
 }
 .alt-gezinme .gosterge {
-  position: absolute; left: 0; top: 5px; width: 52px; height: 30px; border-radius: 10px; z-index: 0; background: var(--ana-acik);
+  position: absolute; left: calc(50% - 26px); top: 5px; width: 52px; height: 30px; border-radius: 10px; z-index: -1; background: var(--ana-acik);
   transition: opacity var(--hizli) linear;
 }
 .alt-gezinme .gosterge.gizli { opacity: 0; }

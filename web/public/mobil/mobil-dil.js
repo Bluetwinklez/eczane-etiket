@@ -60,7 +60,7 @@
     'Soğuk zincir ölçümü gir': 'Log cold-chain temperature',
     'Hesap ve uygulama': 'Account and app',
     'Özeti paylaş': 'Share summary',
-    'Gelen ürünü barkodla okutun ya da arayın.': 'Scan or search for the delivered product.',
+    'Henüz ürün eklenmedi. Gelen ürünü okutun ya da arayın.': 'Scan or search for the delivered product.',
     'İlacı 7 gün içinde bitecek hastalar': 'Patients whose medicine runs out within 7 days',
     'Stoklar rahat görünüyor': 'Stock looks fine',
     'Bekleyen görev yok': 'No pending tasks',

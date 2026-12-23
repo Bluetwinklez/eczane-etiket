@@ -1029,7 +1029,7 @@ window.EczamEklenti = (M) => {
               </div></div>`
           )
           .join('')
-      : bos('Gelen ürünü barkodla okutun ya da arayın.');
+      : bos('Henüz ürün eklenmedi. Gelen ürünü okutun ya da arayın.');
     liste.querySelectorAll('[data-arti]').forEach((b) => (b.onclick = () => ((kabul.kalemler.get(Number(b.dataset.arti)).adet += 1), ciz())));
     liste.querySelectorAll('[data-eksi]').forEach(
       (b) =>
