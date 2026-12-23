@@ -128,7 +128,7 @@ function bulutuTamamla(hedef, { bulut, bulutHatasi }) {
     for (const eski of bulutYedekleri(hedef.klasor).slice(Math.max(1, Number(hedef.sakla) || 30))) fs.unlinkSync(path.join(hedef.klasor, eski.dosya));
     return { durum: 'tamam', dosya: hedef.dosya, boyut: bulut.boyut, sifreli: Boolean(hedef.sifre) };
   } catch (err) {
-    fs.rmSync(hedef.gecici, { force: true });
+    require('./yedekYazici').geciciyiSil(hedef.gecici);
     return { durum: 'hata', mesaj: err.code === 'ENOSPC' ? 'Diskte yer kalmadı' : err.message };
   }
 }

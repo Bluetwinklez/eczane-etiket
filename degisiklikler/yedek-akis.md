@@ -4,3 +4,4 @@
 - Yedek alınamıyorsa ana sayfa ve Sistem ekranı hangi tarihten beri sağlam yedek olmadığını yazar. Bulut kopyası alınamadığında Sistem ekranı bunu da gösterir.
 - Yedek geri yüklenirken e-posta ve klasör faturaları, Medula, İTS ve diğer arka plan işleri bekler; bu sırada gelen kayıtlar kaybolmaz.
 - “Yedeği sına”, güncellemeden önce alınmış sağlam yedeği artık “Eksik tablolar” diye hatalı göstermez.
+- Bulut klasöründeki geçici dosya silinemezse (ör. eşitleme programı kilitlediyse) artık yalnız bulut kopyası düşer; bilgisayardaki yedek yine alınır.

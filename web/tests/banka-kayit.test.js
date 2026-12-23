@@ -65,9 +65,9 @@ test('gider: tutar ve tarih hareketten gelir, gider toplamı artar, kasa değiş
   assert.deepEqual([r.hareket.durum, r.hareket.eslesme_tip, r.hareket.eslesme_ref], ['eslesti', 'gider', String(g.id)]);
   assert.equal(Math.round((await isletmeGideri() - once) * 100), Math.round(tutar * 100));
   assert.deepEqual(await kasa(), nakit);
-  // Kendi ekranından girilen giderle aynı satır: yalnız kaynak bilgisi farklı
+  // Kendi ekranından girilen giderle aynı satır: yalnız kimliği, kaydedildiği an ve kaynak bilgisi farklı
   const elle = iyi(await eczaci.post('/api/giderler', { ...kira, tur: undefined, tutar, tarih: gun }));
-  const sade = (x) => ({ ...x, id: 0, kaynak_ref: null });
+  const sade = (x) => ({ ...x, id: 0, kaynak_ref: null, olusturma_tarihi: null });
   assert.deepEqual(sade({ ...g }), sade({ ...db.prepare('SELECT * FROM giderler WHERE id = ?').get(elle.id) }));
   // Banka ekranı açılınca eşleşme bozulmaz
   iyi(await eczaci.get('/api/banka/hesaplar'));
