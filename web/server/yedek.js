@@ -8,7 +8,7 @@ const { SEMA_SURUMU, db, dbContext, aktarimIzleriniTemizle, aktarimGuncelMiSql, 
 const { yerelGun } = require('./zaman');
 const { partileriEsitle } = require('./partiler');
 const { listeMi, adimlariYurut, yerHatasiMi, sinirlar } = require('./yedekAkisi');
-const { YedekYazici, geciciyiSil, eskiGecicileriSil } = require('./yedekYazici');
+const { ISARETLER, isaretliAd, silinecekYedekler, YedekYazici, geciciyiSil, eskiGecicileriSil } = require('./yedekYazici');
 
 const TABLO_SIRASI = [
   'subeler',
@@ -218,7 +218,7 @@ function ayarlariYedekle() {
   return ayarlar;
 }
 
-const DOSYA_DESENI = /^eczanem-otomatik-\d{4}-\d{2}-\d{2}-\d{6}(?:-\d{3})?\.(?:json|eczam)$/;
+const DOSYA_DESENI = /^eczanem-otomatik-\d{4}-\d{2}-\d{2}-\d{6}(?:-\d{3})?(?:-(?:eksik|kayip))?\.(?:json|eczam)$/;
 const GECICI_DESENI = /^eczanem-otomatik-.*\.tmp$/;
 const GUN_MS = 24 * 60 * 60 * 1000;
 // Büyük eczanenin yedeği yavaş diskte ağır işlerin 5 dakikalık sınırını aşabilir
@@ -685,7 +685,8 @@ function* yereleVeBulutaYaz({ yerel, bulut }, sabit, belgesiz) {
       kopya = { bulutHatasi: err };
     }
   }
-  yazilan.bulut = B.bulutuTamamla(hedef, kopya);
+  const eksikVar = eksik.belge.length || eksik.fatura.length;
+  yazilan.bulut = B.bulutuTamamla({ ...hedef, dosya: isaretliAd(hedef.dosya, eksikVar && eksik.neden) }, kopya);
   if (yazilan.bulut.durum === 'tamam') yazilan.bulut.eksik = eksik;
   eskiGecicileriSil(bulut.klasor, /^Eczam-yedek-.*\.tmp$/);
   return yazilan;
@@ -895,7 +896,8 @@ function yedekHedefi() {
   const ad = `eczanem-otomatik-${damga.slice(0, 4)}-${damga.slice(4, 6)}-${damga.slice(6, 8)}-${damga.slice(9, 15)}`;
   const uzanti = sifre ? '.eczam' : '.json';
   let dosya = ad + uzanti;
-  for (let sayi = 1; fs.existsSync(path.join(dizin, dosya)); sayi++) {
+  const adDolu = () => ISARETLER.some((isaret) => fs.existsSync(path.join(dizin, dosya.replace('.', isaret + '.'))));
+  for (let sayi = 1; adDolu(); sayi++) {
     if (sayi > 999) throw new YedekHatasi('Bu saniyede yeni yedek dosyası oluşturulamadı');
     dosya = ad + '-' + String(sayi).padStart(3, '0') + uzanti;
   }
@@ -906,7 +908,9 @@ function yedekHedefi() {
 }
 
 // Tamamlanıp diske işlenmiş geçici dosya yedek adını ancak burada alır; eskiler bundan sonra silinir.
-function yedegiYerlestir({ dizin, dosya, hedefler }, { gecici, bulut, eksik: disarida }) {
+function yedegiYerlestir({ dizin, dosya: asilAd, hedefler }, { gecici, bulut, eksik: disarida }) {
+  const eksik = eksikSay(disarida);
+  const dosya = isaretliAd(asilAd, eksik?.neden);
   try {
     fs.renameSync(gecici, path.join(dizin, dosya));
   } catch (err) {
@@ -917,7 +921,6 @@ function yedegiYerlestir({ dizin, dosya, hedefler }, { gecici, bulut, eksik: dis
   if (ayarOku('son_yedek_hatasi')) ayarYaz('son_yedek_hatasi', '');
   const sonTest = sonYedekDogrulama();
   const testGerekli = !sonTest || Date.now() - Date.parse(sonTest.zaman) >= 7 * GUN_MS;
-  const eksik = eksikSay(disarida);
   if (eksik || ayarOku('son_yedek_eksik')) ayarYaz('son_yedek_eksik', eksik ? JSON.stringify({ ...eksik, zaman: new Date().toISOString(), dosya }) : '');
   if (bulut) {
     if (bulut.eksik) bulut.eksik = eksikSay(bulut.eksik) || undefined;
@@ -925,9 +928,9 @@ function yedegiYerlestir({ dizin, dosya, hedefler }, { gecici, bulut, eksik: dis
   }
 
   const silinenler = [];
-  for (const eski of otomatikYedekleriListele().slice(saklanacakSayi())) {
-    fs.unlinkSync(path.join(dizin, eski.dosya));
-    silinenler.push(eski.dosya);
+  for (const eski of silinecekYedekler(otomatikYedekleriListele().map((y) => y.dosya), saklanacakSayi())) {
+    fs.unlinkSync(path.join(dizin, eski));
+    silinenler.push(eski);
   }
   return { alindi: true, dosya, silinenler, bulut, eksik, testGerekli };
 }

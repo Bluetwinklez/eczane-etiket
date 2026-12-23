@@ -9,7 +9,7 @@ const { ayarOku, ayarYaz } = require('./db');
 
 const AYAR = 'bulut_yedek';
 const IMZA = Buffer.from('ECZAMYDK1');
-const DESEN = /^Eczam-yedek-\d{4}-\d{2}-\d{2}-\d{6}\.(eczam|json\.gz)$/;
+const DESEN = /^Eczam-yedek-\d{4}-\d{2}-\d{2}-\d{6}(?:-(?:eksik|kayip))?\.(eczam|json\.gz)$/;
 const VARSAYILAN = { aktif: false, klasor: '', sifre: '', sakla: 30, son: null };
 
 function ayarlar() {
@@ -129,7 +129,8 @@ function bulutuTamamla(hedef, { bulut, bulutHatasi }) {
   try {
     if (bulutHatasi) throw bulutHatasi;
     fs.renameSync(hedef.gecici, path.join(hedef.klasor, hedef.dosya));
-    for (const eski of bulutYedekleri(hedef.klasor).slice(Math.max(1, Number(hedef.sakla) || 30))) fs.unlinkSync(path.join(hedef.klasor, eski.dosya));
+    const adlar = bulutYedekleri(hedef.klasor).map((y) => y.dosya);
+    for (const eski of require('./yedekYazici').silinecekYedekler(adlar, Math.max(1, Number(hedef.sakla) || 30))) fs.unlinkSync(path.join(hedef.klasor, eski));
     return { durum: 'tamam', dosya: hedef.dosya, boyut: bulut.boyut, sifreli: Boolean(hedef.sifre) };
   } catch (err) {
     require('./yedekYazici').geciciyiSil(hedef.gecici);

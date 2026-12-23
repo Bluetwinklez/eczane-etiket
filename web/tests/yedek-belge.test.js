@@ -25,6 +25,7 @@ const B = require('../server/bulutYedek');
 const BD = require('../server/belgeDosyalari');
 const FB = require('../server/faturaBelge');
 const agirIs = require('../server/agirIs');
+const { silinecekYedekler, isaretliAd } = require('../server/yedekYazici');
 const { yedekSaglik } = require('../server/kurulum');
 
 const MB = 1024 * 1024;
@@ -309,4 +310,71 @@ test('geri yükleme: eksik listesi kayıtlarla tutmalıdır; yarıda kalırsa me
   assert.equal(fs.readFileSync(ilkYol, 'utf8'), 'mevcut');
   assert.ok(!fs.existsSync(path.join(belgeKoku, 'geri-yukleme-suruyor.json')));
   fs.writeFileSync(ilkYol, once[0]);
+});
+
+test('art arda 16 eksik yedek son tam yedeği silmez; tam yedek alınınca olağan silme sürer (yerel ve bulut)', async (t) => {
+  belgeEkle();
+  bulutAyari({ sakla: 14 });
+  const bas = Date.parse('2026-12-01T10:00:00Z');
+  t.mock.timers.enable({ apis: ['Date'], now: bas });
+  let gun = 0;
+  const al = async () => {
+    t.mock.timers.setTime(bas + gun++ * 24 * 3600 * 1000);
+    const s = await Y.aktarimOncesiYedekAl();
+    // Yerel liste değişiklik zamanına göre sıralanır; gerçek saat sahte günle aynı yapılır
+    fs.utimesSync(path.join(yedekler, s.dosya), new Date(), new Date());
+    return s;
+  };
+  const adlar = () => [yedekler, bulut].map((d) => fs.readdirSync(d).sort());
+  const onceki = await al();
+  const tam = await al();
+  assert.doesNotMatch(tam.dosya + tam.bulut.dosya, /eksik|kayip/);
+  A.sinirlar.bosAlan = () => 1024;
+  for (let i = 0; i < 16; i++) {
+    const s = await al();
+    assert.match(s.dosya, /-eksik\.json$/);
+    assert.match(s.bulut.dosya, /-eksik\.json\.gz$/);
+  }
+  for (const [liste, ad, eski] of [[adlar()[0], tam.dosya, onceki.dosya], [adlar()[1], tam.bulut.dosya, onceki.bulut.dosya]]) {
+    assert.equal(liste.length, 15, 'en çok bir yedek fazladan saklanır');
+    assert.ok(liste.includes(ad));
+    assert.ok(!liste.includes(eski));
+  }
+  // Belgeler korunan dosyada gerçekten var; eksik adlı yedek de listelenir ve indirilebilir
+  assert.equal(oku(tam.dosya).belge_dosyalari.length, 1);
+  assert.equal(Y.otomatikYedekleriListele().length, 15);
+  assert.ok(Y.yedekDosyaYolu(adlar()[0].at(-1)));
+
+  A.sinirlar.bosAlan = asilAlan;
+  const yeni = await al();
+  for (const [liste, ad, eski] of [[adlar()[0], yeni.dosya, tam.dosya], [adlar()[1], yeni.bulut.dosya, tam.bulut.dosya]]) {
+    assert.equal(liste.length, 14);
+    assert.ok(liste.includes(ad));
+    assert.ok(!liste.includes(eski));
+  }
+});
+
+test('hangi eski yedek korunur: kayıp belge 90 günü geçince eski dosyayı tutmaz, hiçbir durumda birden çok fazlalık olmaz', () => {
+  const GUN = 24 * 3600 * 1000;
+  const simdi = Date.parse('2026-12-22T10:00:00Z');
+  // Yeniden eskiye: t tam, e eksik (yer), k kayıp (dosya)
+  const kur = (dizi) => [...dizi].map((x, i) => {
+    const d = new Date(simdi - i * GUN).toISOString().replace(/[-:]/g, '').replace('T', '-');
+    return isaretliAd(`eczanem-otomatik-${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)}-${d.slice(9, 15)}.eczam`, { t: '', e: 'yer', k: 'dosya' }[x]);
+  });
+  const korunan = (dizi, sakla = 14) => {
+    const adlar = kur(dizi);
+    const silinen = new Set(silinecekYedekler(adlar, sakla, simdi));
+    return adlar.map((ad, i) => (i >= sakla && !silinen.has(ad) ? i : -1)).filter((i) => i >= 0);
+  };
+  assert.deepEqual(korunan('t'.repeat(20)), []);
+  assert.deepEqual(korunan('e'.repeat(14) + 'tt'), [14]);
+  assert.deepEqual(korunan('e'.repeat(200) + 'tt'), [200], 'yer yokken süre sınırı yoktur');
+  assert.deepEqual(korunan('e'.repeat(14) + 'ekt'), [15], 'okunabilen bütün belgeler bir yeni yedektedir');
+  assert.deepEqual(korunan('k'.repeat(14) + 'kktt'), [16]);
+  assert.deepEqual(korunan('k'.repeat(89) + 't'), [89]);
+  assert.deepEqual(korunan('k'.repeat(90) + 't'), []);
+  assert.deepEqual(korunan('ek'.repeat(10) + 'tt'), [20]);
+  assert.deepEqual(korunan('et', 1), [1]);
+  assert.deepEqual(korunan('e'.repeat(20)), []);
 });

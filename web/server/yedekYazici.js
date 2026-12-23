@@ -142,4 +142,35 @@ function eskiGecicileriSil(dizin, desen) {
   }
 }
 
-module.exports = { YedekYazici, geciciyiSil, eskiGecicileriSil, PARCA };
+// ---- Eksik yedeğin adı ve eskilerin silinmesi ----
+// Yedeğin tam olup olmadığı dosya adından bilinir: dosya açılmaz (şifreli de olabilir), veritabanı kaybolsa da bilgi durur
+// ve eczacı klasöre bakınca görür. "-eksik": okunabilen dosyalar yer olmadığı ya da yazılamadığı için dışarıda bırakıldı.
+// "-kayip": okunabilen her şey yedekte, yalnız silinmiş/bozuk dosyalar yok. İşaretsiz: tam. Önceki sürümlerin dosyaları
+// işaretsizdir; onlar belgesi eksik yedeği hiç almadığından tam sayılır.
+const ISARETLER = ['', '-eksik', '-kayip'];
+const ISARET_DESENI = /-(eksik|kayip)(?=\.[a-z.]+$)/;
+function isaretliAd(ad, neden) {
+  if (!neden) return ad;
+  const nokta = ad.indexOf('.');
+  return ad.slice(0, nokta) + (neden === 'dosya' ? '-kayip' : '-eksik') + ad.slice(nokta);
+}
+
+const KAYIP_SAKLAMA_MS = 90 * 24 * 60 * 60 * 1000;
+function adTarihi(ad) {
+  const t = /(\d{4}-\d{2}-\d{2})-(\d{2})(\d{2})(\d{2})/.exec(ad);
+  return t ? Date.parse(`${t[1]}T${t[2]}:${t[3]}:${t[4]}Z`) : NaN;
+}
+// adlar: yeniden eskiye. Son `sakla` yedek dışındakileri verir; en çok bir eski yedek ayrıca korunur:
+// 1) Kalanların hepsi "-eksik" ise belgeleri içeren en yeni yedek, süresiz (yer açılıp yeni bir yedek alınana kadar).
+// 2) Değilse ve kalanlarda tam yedek yoksa son tam yedek, 90 günlük olana kadar: kayıp belgeler yalnız onda olabilir,
+//    ama kalıcı olarak kaybolmuş bir belge eski dosyayı sonsuza dek tutmasın.
+function silinecekYedekler(adlar, sakla, simdi = Date.now()) {
+  const isaret = (ad) => ISARET_DESENI.exec(ad)?.[1];
+  const [kalan, eski] = [adlar.slice(0, sakla), adlar.slice(sakla)];
+  let koru;
+  if (kalan.every((ad) => isaret(ad) === 'eksik')) koru = eski.find((ad) => isaret(ad) !== 'eksik');
+  else if (kalan.every(isaret)) koru = eski.find((ad) => !isaret(ad) && simdi - adTarihi(ad) < KAYIP_SAKLAMA_MS);
+  return eski.filter((ad) => ad !== koru);
+}
+
+module.exports = { ISARETLER, isaretliAd, silinecekYedekler, YedekYazici, geciciyiSil, eskiGecicileriSil, PARCA };
