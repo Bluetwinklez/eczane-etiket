@@ -5,6 +5,26 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.128]
+
+### Günlük kullanım
+
+- Kaydet düğmesine iki kez basmak artık iki kayıt oluşturmuyor; yazılmış bir pencere yanlışlıkla kapanmıyor.
+- Kasada "Tahsilat al", "Eksik defterine ekle" ve "Yeni ürün ekle"; stok listesinde "Stok ekle", ana sayfada "Gider ekle" ve "Kasayı kapat", üst şeride sayfa sabitleme ve geçmiş satışın fiş kopyası eklendi.
+- Ekran taşmaları, tarih ve yüzde biçimleri düzeltildi; İngilizce görünümde ilk karşılaşılan ekranların yazılarının çoğu çevrildi.
+
+### SGK
+
+- Medula bağlantısı için durum kartı ve **Bağlantıyı sına** düğmesi eklendi. Bağlantı durursa hangi adımda durduğunu ve ne yapacağınızı yazar. Şifre reddedilirse kendiliğinden deneme durur.
+- Reçeteleri canlı bağlantıda da kaydetmeden önizleyebilir, alınmamış günleri görüp **Eksik günleri al** ile tamamlayabilirsiniz.
+- Medula'dan gönderilen fatura sayfaları program yeniden başlasa da bekler. Çok sayfalı listeler birlikte aktarılır; tanınmayan sütunları siz seçebilirsiniz. Tampermonkey kodunu yeniden kopyalayın (sürüm 1.2).
+- **Sorun raporu** düğmesi, hasta bilgisi ve şifre içermeyen bir metin hazırlar; hiçbir yere göndermez.
+- Bu bağlantılar gerçek bir Medula hesabında denenmedi. İlk denemede ekrandaki "Medula'yı ilk kez deneyin" listesini izleyin.
+- Yeni **SGK Alacakları** ekranı: SGK'nın ne kadar ödeyeceğini adım adım gösterir. Bir tutara basınca dayandığı fatura, kesinti ve reçeteler açılır; geciken ve sıradaki ödemeler takvimde görünür.
+- SGK kesintileri tür, neden ve reçeteyle listelenir. İtiraz durumunu ve geri ödenen parayı izleyebilir, listeleri muhasebeciniz için PDF, Excel ya da CSV olarak indirebilirsiniz.
+- Medula'daki fatura, kesinti ve ek fatura sayfaları önizlenip onayınızla aktarılır. Bu bölüm gerçek Medula hesabında denenmedi; ilk aktarımı Medula ekranıyla karşılaştırın. Fatura düğmesi için Tampermonkey kodunu yeniden kopyalayın.
+- Banka Mutabakatı'nda gelen parayı SGK faturalarına dağıtabilirsiniz. Birden çok seçenek uyuyorsa program kendiliğinden seçmez.
+
 ## [1.14.127]
 
 - Banka mutabakatında eşleştiği gider, çek/senet, sigorta tahsilatı ya da depo ödemesi silinen veya geri alınan hareket yeniden "bekliyor" listesine döner.
