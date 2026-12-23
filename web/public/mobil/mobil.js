@@ -1938,7 +1938,7 @@
           return (await sureli(eklenti.scanBarcode(secenek), 180000)).ScanResult || '';
         } catch (err) {
           if (/cancel/i.test(err.message || '')) return '';
-          throw new Error(/0007$/.test(err.code || '') ? izinYok : acilmadi);
+          throw new Error(/0007$/.test(err.code || '') ? izinYok : acilmadi, { cause: err });
         }
       };
     }
