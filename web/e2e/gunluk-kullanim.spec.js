@@ -159,6 +159,7 @@ test('stok ekle, sayfa sabitleme, gider kısayolu ve geçmiş fiş kopyası', as
   await expect(page.locator('#gider-form')).toBeVisible();
   await page.locator('#gider-form [data-action="kapat"]').click();
 
+  await page.locator('#sayfa-diger > summary').click();
   await page.getByRole('button', { name: /Üste sabitle/ }).click();
   await expect(page.locator('#nav > a[data-key="giderler"]')).toBeVisible();
   await page.reload();

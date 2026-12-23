@@ -1,3 +1,4 @@
 <!-- bolum: Görünüm -->
-- Yapay zekâ asistanı ve "Hızlı satış" düğmeleri artık listelerin ve düğmelerin üstünü örtmez; ekranın altındaki ayrılmış ince şeritte durur.
-- Telefonda asistan düğmesi alt gezinmenin yanındadır; "Hızlı satış" penceresi "Tüm menü" içinden açılır.
+- Bilgisayarda menü sola alındı: en çok kullanılan sayfalar üstte, kalanlar beş grupta. Menü simgelere daraltılabilir ve seçim hatırlanır; küçük ekranda eskisi gibi çekmecededir.
+- Üst çubukta yalnız arama, bağlantı, bildirim ve hesap kaldı; tema seçimi hesap menüsündedir. "Hızlı satış" ve yapay zekâ asistanı sol menünün altındadır, hiçbir şeyin üstünü örtmez.
+- Ana Sayfa uyarıları birer satırda, günün rakamlarını tek sırada gösterir; ardından ilgilenilecek işler ve son işlemler gelir.

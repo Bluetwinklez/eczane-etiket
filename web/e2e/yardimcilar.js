@@ -84,12 +84,21 @@ async function menudenSec(page, key) {
   const link = page.locator(`#nav a[data-key="${key}"]`);
   const cekmece = page.locator('#menu-ac-btn');
   if (await cekmece.isVisible() && (await cekmece.getAttribute('aria-expanded')) === 'false') await cekmece.click();
-  const digerde = await page.locator(`#nav-diger a[data-key="${key}"]`).count();
-  if (digerde) {
-    const diger = page.locator('#nav-diger');
-    if (!(await diger.evaluate((el) => el.open))) await page.locator('#nav-diger > summary').click();
-  }
+  await menuGrubunuAc(page, key);
   await link.click();
 }
 
-module.exports = { test, expect, girisYap, menudenSec };
+// Sayfa menüde bir grubun içindeyse grubun yana açılan listesini açar
+async function menuGrubunuAc(page, key) {
+  const grup = page.locator('#nav-diger > details').filter({ has: page.locator(`a[data-key="${key}"]`) });
+  if (await grup.count() && !(await grup.evaluate((el) => el.open))) await grup.locator('summary').click();
+}
+
+// Alış Faturaları: 14 görünüm sekme satırının sağındaki "Görünüm" menüsündedir
+async function faturaGorunumu(page, key) {
+  const menu = page.locator('#fa-gorunum');
+  if (!(await menu.evaluate((el) => el.open))) await menu.locator('summary').click();
+  await page.locator(`[data-fa-sekme="${key}"]`).click();
+}
+
+module.exports = { test, expect, girisYap, menudenSec, menuGrubunuAc, faturaGorunumu };

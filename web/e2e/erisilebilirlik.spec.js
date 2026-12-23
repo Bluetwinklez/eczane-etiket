@@ -1,7 +1,7 @@
 /* global NAV, TITLES, menuIcinRolUygunMu -- page.evaluate icindeki kod tarayicida calisir */
 const { randomBytes } = require('node:crypto');
 const { AxeBuilder } = require('@axe-core/playwright');
-const { test, expect, girisYap, menudenSec } = require('./yardimcilar');
+const { test, expect, girisYap, menudenSec, menuGrubunuAc } = require('./yardimcilar');
 const { hashPassword } = require('../server/db');
 
 async function rolIleGir(page, eczam, rol) {
@@ -117,10 +117,7 @@ test('menü seçilince yazı ve zemin aynı anda değişir (arada okunmaz renk g
   await page.goto(eczam.base);
   await expect(page.locator('#content .card').first()).toBeVisible();
   for (const ekran of ['ilaclar', 'raporlar']) {
-    if (await page.locator(`#nav-diger a[data-key="${ekran}"]`).count()) {
-      const diger = page.locator('#nav-diger');
-      if (!(await diger.evaluate((el) => el.open))) await page.locator('#nav-diger > summary').click();
-    }
+    await menuGrubunuAc(page, ekran);
     await page.locator(`#nav a[data-key="${ekran}"]`).hover();
     // Tıklamadan sonra 600 ms boyunca her fırsatta seçili ögenin yazı ve zemin rengi okunur
     const renkler = await page.evaluate(async (key) => {
@@ -149,7 +146,7 @@ test('menü seçilince yazı ve zemin aynı anda değişir (arada okunmaz renk g
   }
 });
 
-test('üst menü Diğer açılır listesi ve 1440 px altı kırılımlar taşmadan çalışır', async ({ page, eczam }) => {
+test('menü grubunun açılır listesi ve 1440 px altı kırılımlar taşmadan çalışır', async ({ page, eczam }) => {
   await girisYap(page.request, eczam);
   await page.setViewportSize({ width: 1366, height: 768 });
   await page.goto(eczam.base);
@@ -161,14 +158,15 @@ test('üst menü Diğer açılır listesi ve 1440 px altı kırılımlar taşmad
   await menudenSec(page, 'raporlar');
   await expect(page.locator('#rapor-tip')).toBeVisible();
   await expect(page.locator('#nav a[data-key="raporlar"]')).toHaveClass(/active/);
-  await expect(page.locator('#nav-diger > summary')).toHaveClass(/aktif-grup/);
-  await expect(page.locator('#nav-diger')).not.toHaveAttribute('open', '');
+  const grup = page.locator('#nav-diger > details').filter({ has: page.locator('a[data-key="raporlar"]') });
+  await expect(grup.locator('summary')).toHaveClass(/aktif-grup/);
+  await expect(grup).not.toHaveAttribute('open', '');
 
-  const diger = page.locator('#nav-diger > summary');
+  const diger = grup.locator('summary');
   await diger.press('Enter');
-  await expect(page.locator('#nav-diger')).toHaveAttribute('open', '');
+  await expect(grup).toHaveAttribute('open', '');
   await page.keyboard.press('Escape');
-  await expect(page.locator('#nav-diger')).not.toHaveAttribute('open', '');
+  await expect(grup).not.toHaveAttribute('open', '');
   await expect(diger).toBeFocused();
 
   await page.setViewportSize({ width: 1200, height: 768 });
@@ -215,7 +213,7 @@ test('dar ekran bildirimi yeni açılan menü çekmecesini kapatmaz', async ({ p
   await expect(menuAc).toHaveAttribute('aria-expanded', 'false');
 });
 
-test('üst menü klasik görünümde boyut değişse de seçili ögenin zemini ve işareti ögeye bağlıdır', async ({ page, eczam }) => {
+test('menü klasik görünümde boyut değişse de seçili ögenin zemini ve işareti ögeye bağlıdır', async ({ page, eczam }) => {
   await page.addInitScript(() => globalThis.localStorage.setItem('eczanem-tasarim', 'klasik'));
   await girisYap(page.request, eczam);
   await page.goto(eczam.base);
@@ -242,10 +240,10 @@ test('üst menü klasik görünümde boyut değişse de seçili ögenin zemini v
   }).toPass({ timeout: 5000 });
   const konum = await secili.boundingBox();
   await page.locator('#nav a[data-key="anasayfa"]').evaluate((el) => {
-    const onceki = el.ownerDocument.defaultView.getComputedStyle(el).paddingRight;
-    el.style.paddingRight = `calc(${onceki} + 24px)`;
+    const onceki = el.ownerDocument.defaultView.getComputedStyle(el).height;
+    el.style.height = `calc(${onceki} + 24px)`;
   });
-  await expect.poll(async () => (await secili.boundingBox()).x).toBeGreaterThan(konum.x);
+  await expect.poll(async () => (await secili.boundingBox()).y).toBeGreaterThan(konum.y);
   expect(await stiller()).toEqual(once);
 });
 

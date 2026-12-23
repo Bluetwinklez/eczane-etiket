@@ -1,8 +1,8 @@
-/* global document, window, innerHeight, getComputedStyle -- page.evaluate icindeki kod tarayicida calisir */
+/* global document, window, innerHeight, innerWidth, getComputedStyle -- page.evaluate icindeki kod tarayicida calisir */
 // Sadeleştirilen ekranlar: asıl içerik kaydırmadan görünür, aynı işlem iki kez durmaz, taşınan her işleve
 // en çok iki tıkla ulaşılır, menüler klavyeyle çalışır ve sabit düğmeler içeriğin üstünü örtmez.
 const { AxeBuilder } = require('@axe-core/playwright');
-const { test, expect, girisYap } = require('./yardimcilar');
+const { test, expect, girisYap, menudenSec, faturaGorunumu } = require('./yardimcilar');
 
 test.use({ reducedMotion: 'reduce' });
 
@@ -51,22 +51,22 @@ test('alış faturaları: 14 görünümün hepsine en çok iki tıkla ulaşılı
   for (const [ana, altlar] of Object.entries(gruplar)) {
     for (const alt of altlar) {
       await page.locator(`[data-fa-ana="${ana}"]`).click();
-      await page.locator(`[data-fa-sekme="${alt}"]`).click();
-      await expect(page.locator(`[data-fa-sekme="${alt}"]`)).toHaveAttribute('aria-selected', 'true');
+      await faturaGorunumu(page, alt);
+      await expect(page.locator(`[data-fa-sekme="${alt}"]`)).toHaveAttribute('aria-current', 'true');
       await expect(page.locator(`[data-fa-ana="${ana}"]`)).toHaveAttribute('aria-selected', 'true');
       await expect(page.locator('#fa-govde')).not.toBeEmpty();
     }
   }
   await page.goto(eczam.base + '/#anasayfa');
   await page.goto(eczam.base + '/#faturalar?sekme=ekstre');
-  await expect(page.locator('[data-fa-sekme="ekstre"]')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('[data-fa-sekme="ekstre"]')).toHaveAttribute('aria-current', 'true');
   await expect(page.locator('[data-fa-ana="odemeler"]')).toHaveAttribute('aria-selected', 'true');
   // Ok tuşu sekmeler arasında gezer
   await page.locator('[data-fa-ana="odemeler"]').focus();
   await page.keyboard.press('ArrowRight');
   await expect(page.locator('[data-fa-ana="urunler"]')).toBeFocused();
   await page.keyboard.press('Enter');
-  await expect(page.locator('[data-fa-sekme="kalemler"]')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('[data-fa-sekme="kalemler"]')).toHaveAttribute('aria-current', 'true');
 });
 
 test('alış faturaları: "Fatura ekle" ve "Diğer işlemler" menüleri klavyeyle çalışır, süzgeç sayısı ve dönem doğru', async ({ page, eczam }) => {
@@ -159,15 +159,18 @@ const ortulenler = (page) => page.evaluate(() => {
   const serit = document.querySelector('.kabuk');
   const alt = innerHeight - (parseFloat(getComputedStyle(serit, '::after').height) || 0);
   const sabit = ['#hs-fab', '#asistan-ac', '#alt-cubuk'].map((s) => document.querySelector(s)).filter((e) => e && gorunur(e));
-  const sorun = sabit.filter((e) => e.getBoundingClientRect().top < alt).map((e) => `#${e.id} ayrılmış şeridin dışında`);
+  const menude = (e) => innerWidth > 1120 && e.getBoundingClientRect().right <= document.querySelector('#nav').getBoundingClientRect().right;
+  const sorun = sabit.filter((e) => e.getBoundingClientRect().top < alt && !menude(e)).map((e) => `#${e.id} ayrılmış şeridin dışında`);
   sabit.forEach((a, i) => sabit.slice(i + 1).forEach((b) => {
     const x = a.getBoundingClientRect(), y = b.getBoundingClientRect();
     if (x.left < y.right && y.left < x.right && x.top < y.bottom && y.top < x.bottom) sorun.push(`#${a.id} ile #${b.id} çakışıyor`);
   }));
   window.scrollTo(0, document.documentElement.scrollHeight);
+  const yan = document.querySelector('#nav').getBoundingClientRect();
+  const solda = innerWidth > 1120 ? yan.right : 0;
   for (const e of document.querySelectorAll('#content :is(button, a, input, select, textarea, summary)')) {
     const k = e.getBoundingClientRect();
-    if (gorunur(e) && k.height && k.bottom > alt + 1) sorun.push(`sayfa sonunda örtülü: ${e.id || e.textContent.trim().slice(0, 30)}`);
+    if (gorunur(e) && k.height && (k.bottom > alt + 1 || k.right <= solda)) sorun.push(`sayfa sonunda örtülü: ${e.id || e.textContent.trim().slice(0, 30)}`);
   }
   return sorun;
 });
@@ -185,12 +188,12 @@ for (const [en, boy] of [[1366, 768], [1280, 720], [790, 720], [390, 844], [360,
   });
 }
 
-test('hızlı satış: masaüstünde şeritten ve F9 ile, telefonda "Tüm menü" içinden açılır; satış ekranında gizlidir', async ({ page, eczam }) => {
+test('hızlı satış: masaüstünde menüden ve F9 ile, telefonda "Tüm menü" içinden açılır; satış ekranında gizlidir', async ({ page, eczam }) => {
   const pencere = page.getByRole('dialog', { name: 'Hızlı satış' });
   await page.setViewportSize({ width: 1366, height: 768 });
   await girisYap(page.request, eczam);
   await page.goto(eczam.base + '/#ilaclar');
-  await page.locator('#hs-fab').click();
+  await page.locator('#nav-hizli-satis').click();
   await expect(pencere).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(pencere).toHaveCount(0);
@@ -198,7 +201,7 @@ test('hızlı satış: masaüstünde şeritten ve F9 ile, telefonda "Tüm menü"
   await expect(pencere).toBeVisible();
   await page.keyboard.press('Escape');
   await page.goto(eczam.base + '/#satis');
-  await expect(page.locator('#hs-fab')).toBeHidden();
+  await expect(page.locator('#nav-hizli-satis')).toBeHidden();
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(eczam.base + '/#ilaclar');
@@ -240,4 +243,70 @@ test('sistem durumu: tek bölüm görünür, bölüm adresi ve arama çalışır
   await expect(page.locator('#fatura-yz-izin-kart')).toBeVisible();
   await page.locator('#ayar-arama').press('Escape');
   await expect(bolumler).toHaveCount(1);
+});
+
+test('fatura yan paneli: kapalı gelir; satırla açılır; Esc, Kapat ve geri düğmesi kapatır, odak satıra döner', async ({ page, eczam }) => {
+  faturaEkle(eczam, 3);
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await girisYap(page.request, eczam);
+  await page.goto(eczam.base + '/#faturalar');
+  const panel = page.locator('#fa-secili-detay');
+  const satir = page.locator('#fa-liste-kart .fa-fatura-sec').first();
+  await expect(satir).toBeVisible();
+  await expect(panel).toBeHidden();
+  for (const kapat of [() => page.keyboard.press('Escape'), () => page.locator('#fa-panel-kapat').click(), () => page.goBack()]) {
+    await satir.press('Enter');
+    await expect(panel.locator('#fa-onizleme-ac')).toBeInViewport({ ratio: 1 });
+    await kapat();
+    await expect(panel).toBeHidden();
+    await expect(satir).toBeFocused();
+    await expect(page).toHaveURL(/#faturalar$/);
+  }
+  // Toplu seçim yalnız "Seç" açıkken görünür
+  await expect(page.locator('[data-toplu]').first()).toBeHidden();
+  await page.locator('#fa-sec').click();
+  await expect(page.locator('[data-toplu]').first()).toBeVisible();
+  await expect(page.locator('#fa-secim-onayla')).toBeVisible();
+  await page.locator('#fa-sec').click();
+  await expect(page.locator('#fa-secim-onayla')).toBeHidden();
+});
+
+test('sol menü: en çok beş grup, daraltma hatırlanır, dar menüde de her sayfaya gidilir', async ({ page, eczam }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await girisYap(page.request, eczam);
+  await page.goto(eczam.base + '/#anasayfa');
+  expect(await page.locator('#nav-diger > details').count()).toBeLessThanOrEqual(5);
+  await expect(page.locator('#ez-yeni-satis-btn')).toBeVisible();
+  const genis = (await page.locator('#nav').boundingBox()).width;
+  await page.locator('#kenar-btn').click();
+  await expect.poll(async () => (await page.locator('#nav').boundingBox()).width).toBeLessThan(genis / 2);
+  await page.reload();
+  await expect(page.locator('#kenar-btn')).toHaveAttribute('aria-expanded', 'false');
+  for (const sayfa of ['raporlar', 'sistem', 'ilaclar']) {
+    await menudenSec(page, sayfa);
+    await expect(page.locator(`#nav a[data-key="${sayfa}"]`)).toHaveAttribute('aria-current', 'page');
+    await expect(page.locator('#ez-yeni-satis-btn')).toBeHidden();
+  }
+  const liste = page.locator('#nav-diger > details').last();
+  await liste.locator('summary').click();
+  for (const oge of [liste.locator('a').first(), liste.locator('a').last()]) await expect(oge).toBeInViewport({ ratio: 1 });
+});
+
+test('ana sayfa: uyarı ve günün rakamları kaydırmadan görünür, iki temada kontrastı geçer', async ({ page, eczam }) => {
+  faturaEkle(eczam, 3);
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await girisYap(page.request, eczam);
+  await page.goto(eczam.base + '/#anasayfa');
+  for (const secici of ['.operasyon-kpiler', '.ozet-uyarilar > section >> nth=0']) await expect(page.locator(secici)).toBeInViewport({ ratio: 1 });
+  await page.waitForLoadState('networkidle');
+  for (const rota of ['anasayfa', 'faturalar', 'satis']) {
+    await page.goto(`${eczam.base}/#${rota}`);
+    await page.waitForLoadState('networkidle');
+    if (rota === 'faturalar') await page.locator('#fa-liste-kart .fa-fatura-sec').first().click();
+    for (const tema of ['light', 'dark']) {
+      await page.evaluate((t) => document.documentElement.setAttribute('data-theme', t), tema);
+      const { violations } = await new AxeBuilder({ page }).withRules(['color-contrast']).analyze();
+      expect(violations.flatMap((v) => v.nodes.map((n) => n.html)), `${rota} ${tema}`).toEqual([]);
+    }
+  }
 });

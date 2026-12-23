@@ -13,6 +13,7 @@
   <link rel="stylesheet" href="css/tema-mavi.css" />
   <link rel="stylesheet" href="css/canli.css" />
   <link rel="stylesheet" href="css/eczam-pro.css" />
+  <link rel="stylesheet" href="css/calisma-masasi.css" />
   <link rel="stylesheet" href="css/asistan-pencere.css" />
   <script src="js/tema-baslangic.js"></script>
 </head>
@@ -59,10 +60,6 @@
           </div>
         </details>
 
-        <button class="ikon-btn" id="ez-hizli-tema" type="button" aria-label="Gündüz / Gece Teması" title="Gündüz / Gece Teması">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
-        </button>
-
         <div class="zil-kutu">
           <button class="ikon-btn zil-btn" id="zil-btn" type="button" aria-label="Bildirim merkezi" title="Bildirim merkezi"><span id="zil-ikon"></span><span class="zil-sayi" id="zil-sayi" hidden>0</span></button>
           <div class="zil-panel" id="zil-panel" hidden></div>
@@ -95,12 +92,14 @@
         <h1 id="page-title"><span data-web-dil="Yükleniyor...">Yükleniyor...</span></h1>
       </div>
       <div class="topbar-sag sayfa-eylemler">
-        <button type="button" class="secondary" id="sabitle-btn" aria-pressed="false" hidden></button>
-        <a class="ez-dugme ez-dugme--ikincil" href="#faturalar?durum=onay_bekleyen" data-sayfa-eylemi="anasayfa" hidden>Fatura işle</a>
-        <a class="ez-dugme ez-dugme--ikincil" href="#siparisler" data-sayfa-eylemi="ilaclar" hidden>Siparişler</a>
-        <a class="ez-dugme ez-dugme--ikincil" href="#sayim" data-sayfa-eylemi="ilaclar" hidden>Stok Sayımı</a>
-        <button type="button" class="secondary" data-sayfa-komutu="yeni-ilac-btn">+ Yeni Ürün</button>
-        <a class="ez-top-cta" href="#satis" id="ez-yeni-satis-btn">+ Yeni Satış <span class="ez-cta-k">F2</span></a>
+        <details class="satir-menu islem-menu" id="sayfa-diger" hidden><summary data-web-dil="Diğer">Diğer</summary><div class="satir-menu-liste">
+          <a class="dugme secondary" href="#faturalar?durum=onay_bekleyen" data-sayfa-eylemi="anasayfa" hidden>Fatura işle</a>
+          <a class="dugme secondary" href="#siparisler" data-sayfa-eylemi="ilaclar" hidden>Siparişler</a>
+          <a class="dugme secondary" href="#sayim" data-sayfa-eylemi="ilaclar" hidden>Stok Sayımı</a>
+          <button type="button" class="secondary" id="sabitle-btn" aria-pressed="false" hidden></button>
+        </div></details>
+        <button type="button" data-sayfa-komutu="yeni-ilac-btn">Yeni ürün</button>
+        <a class="ez-top-cta" href="#satis" id="ez-yeni-satis-btn">Yeni satış <span class="ez-cta-k">F2</span></a>
       </div>
     </div>
 

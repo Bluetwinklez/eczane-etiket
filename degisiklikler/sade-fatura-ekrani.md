@@ -1,4 +1,5 @@
 <!-- bolum: Fatura -->
-- Alış Faturaları ekranı sadeleşti: 14 sekme beş başlıkta toplandı (Faturalar, Ödemeler, Ürünler ve fiyatlar, İade ve eksikler, Raporlar); liste ekranın üst yarısında başlar.
-- Fotoğraf, PDF, kamera, çoklu belge, e-Fatura XML, depodan alma ve elle giriş tek "Fatura ekle" menüsünde; Excel, CSV ve ay sonu raporu "Diğer işlemler" menüsündedir.
-- Dönem listeden seçilir; öteki süzgeçler "Süzgeç" düğmesiyle açılır ve düğmede kaç süzgecin etkin olduğu yazar. Telefonda fatura satırları yana kaydırmadan okunur.
+- Alış Faturaları baştan düzenlendi: liste bütün genişliği kullanır; her satırda depo ve numara, tarih ve vade, toplam ve durum yazar. Renk yalnız dikkat isteyen faturalarda görünür.
+- Satıra basınca ayrıntı sağda açılır; Esc, "Kapat" ya da geri düğmesiyle kapanır. KDV, kaynak ve sayfa bilgisi bu paneldedir.
+- Beş ana sekme vardır; öteki görünümler sekmelerin sağındaki listeden seçilir. Yükleme yolları "Fatura ekle", Excel ve ay sonu "Diğer işlemler" menüsündedir.
+- Toplu onay kutuları yalnız "Seç" düğmesine basınca görünür.

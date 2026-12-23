@@ -133,7 +133,14 @@ function menuIcinRolUygunMu(item) {
   return !item.roles || item.roles.includes(CURRENT_USER.rol);
 }
 
-// Üst yatay şeritte doğrudan görünen ana sekmeler; kalanlar "Diğer ▾" altında gruplanır
+// Sol menüde doğrudan duran sayfalar; kalanlar beş grubun yana açılan listesindedir
+const MENU_GRUPLARI = [
+  ['satis', WebDil.t('Satış'), ['Satış']],
+  ['ilaclar', WebDil.t('Stok ve alış'), ['Stok', 'Alış']],
+  ['musteriler', WebDil.t('Hastalar'), ['Müşteri & Eczacılık', 'Hastalar']],
+  ['raporlar', WebDil.t('Raporlar ve mali'), ['Rapor']],
+  ['sistem', WebDil.t('Yönetim'), ['Ekip', 'Yönetim', '']]
+].map(([ikon, ad, gruplar]) => ({ ikon, ad, gruplar: gruplar.map((g) => g && WebDil.t(g)) }));
 const UST_SEKMELER = ['anasayfa', 'satis', 'ilaclar', 'faturalar'];
 const SEKME_KISAYOL = { satis: 'F2' };
 
@@ -156,7 +163,7 @@ function sabitDugmesiniGuncelle(key) {
   const sabit = sabitSayfalar().includes(key);
   dugme.dataset.sayfa = key;
   dugme.setAttribute('aria-pressed', String(sabit));
-  dugme.innerHTML = `${sabit ? '★' : '☆'} <span class="sabit-yazi">${UI.esc(WebDil.t(sabit ? 'Sabitlemeyi kaldır' : 'Üste sabitle'))}</span>`;
+  dugme.textContent = WebDil.t(sabit ? 'Sabitlemeyi kaldır' : 'Üste sabitle');
 }
 function sabitDegistir(key) {
   const liste = sabitSayfalar();
@@ -177,8 +184,6 @@ function sabitDegistir(key) {
 function navOlustur() {
   const nav = document.getElementById('nav');
   const uygun = NAV.filter(menuIcinRolUygunMu);
-  const grupNo = new Map();
-  for (const item of NAV) if (item.grup && !grupNo.has(item.grup)) grupNo.set(item.grup, grupNo.size + 1);
 
   const sira = [...UST_SEKMELER, ...sabitSayfalar()];
   const birincil = [];
@@ -190,34 +195,26 @@ function navOlustur() {
   birincil.sort((a, b) => sira.indexOf(a.key) - sira.indexOf(b.key));
 
   const birincilHtml = birincil.map((item) => {
-    const g = item.grup ? ` data-g="${grupNo.get(item.grup)}"` : '';
     const tus = SEKME_KISAYOL[item.key] ? `<span class="sekme-tus">${SEKME_KISAYOL[item.key]}</span>` : '';
     const sayac = item.key === 'ilaclar' || item.key === 'faturalar'
       ? `<span class="sekme-sayac" data-sekme-sayac="${item.key}" hidden></span>`
       : '';
-    return `<a class="ust-sekme" href="#${item.key}" data-key="${item.key}"${g} title="${item.label}">${Ikon.svg(item.key)}<span>${item.label}</span>${tus}${sayac}</a>`;
+    return `<a class="ust-sekme" href="#${item.key}" data-key="${item.key}" title="${item.label}">${Ikon.svg(item.key)}<span>${item.label}</span>${tus}${sayac}</a>`;
   }).join('');
 
-  let sonGrup = null;
-  const digerOgeler = diger.map((item) => {
-    const g = item.grup ? ` data-g="${grupNo.get(item.grup)}"` : '';
-    const baslik = item.grup && item.grup !== sonGrup ? `<div class="nav-grup"${g}>${item.grup}</div>` : '';
-    sonGrup = item.grup;
-    return `${baslik}<a class="diger-oge" href="#${item.key}" data-key="${item.key}"${g} title="${item.label}">${Ikon.svg(item.key)}<span>${item.label}</span></a>`;
+  const grupHtml = MENU_GRUPLARI.map(({ ikon, ad, gruplar }) => {
+    const ogeler = diger.filter((item) => gruplar.includes(item.grup));
+    if (!ogeler.length) return '';
+    return `<details class="nav-grubu"><summary class="ust-sekme" title="${ad}">${Ikon.svg(ikon)}<span>${ad}</span><i class="nav-ok" aria-hidden="true"></i></summary>
+        <div class="diger-menu" role="group" aria-label="${ad}">${ogeler.map((item) =>
+          `<a class="diger-oge" href="#${item.key}" data-key="${item.key}">${Ikon.svg(item.key)}<span>${item.label}</span></a>`).join('')}</div>
+      </details>`;
   }).join('');
 
-  const digerHtml = diger.length
-    ? `<details class="nav-diger" id="nav-diger">
-        <summary class="ust-sekme"><span>${WebDil.t('Diğer')}</span><span class="diger-ok" aria-hidden="true">▾</span></summary>
-        <div class="diger-menu" id="nav-diger-menu">${digerOgeler}</div>
-      </details>`
-    : '';
-
-  nav.innerHTML = birincilHtml + `<button type="button" class="diger-oge nav-hizli-satis" id="nav-hizli-satis">${Ikon.svg('satis')}<span>${WebDil.t('Hızlı satış')}</span></button>` + digerHtml;
-  document.getElementById('nav-hizli-satis').addEventListener('click', () => {
-    cekmeceAc(false);
-    window.EczamHizliSatis?.ac();
-  });
+  nav.innerHTML = birincilHtml + `<div id="nav-diger">${grupHtml}</div>
+    <button type="button" class="ust-sekme nav-hizli-satis" id="nav-hizli-satis">${Ikon.svg('satis')}<span>${WebDil.t('Hızlı satış')}</span></button>
+    <button type="button" class="ust-sekme kenar-btn" id="kenar-btn">${Ikon.svg('menu')}<span></span></button>`;
+  if (typeof SistemAraclari !== 'undefined') SistemAraclari.tasarimUygula();
 }
 
 function ustMenuRozetGuncelle(veri) {
@@ -255,6 +252,7 @@ function altCubukOlustur() {
   document.getElementById('alt-menu-btn').addEventListener('click', (e) => cekmeceAc(true, e.currentTarget));
 }
 
+const navGruplari = () => document.querySelectorAll('#nav-diger > details');
 let cekmeceyiAcan = null;
 function cekmeceAc(acik, acan) {
   const onceAcik = document.body.classList.contains('cekmece-acik');
@@ -264,8 +262,7 @@ function cekmeceAc(acik, acan) {
   for (const id of ['menu-ac-btn', 'alt-menu-btn']) {
     document.getElementById(id)?.setAttribute('aria-expanded', String(acik));
   }
-  const diger = document.getElementById('nav-diger');
-  if (diger) diger.open = acik;
+  for (const grup of navGruplari()) grup.open = acik;
   if (acik) {
     cekmeceyiAcan = acan;
     (nav.querySelector('a.active') || nav.querySelector('a'))?.focus();
@@ -277,26 +274,26 @@ function cekmeceAc(acik, acan) {
 
 function aktifLinkiGuncelle(key) {
   document.querySelectorAll('#alt-cubuk a').forEach((a) => a.classList.toggle('aktif', a.dataset.key === key));
-  let digerdeAktif = false;
   document.querySelectorAll('#nav a').forEach((a) => {
     const aktif = a.dataset.key === key;
     a.classList.toggle('active', aktif);
     if (aktif) {
       a.setAttribute('aria-current', 'page');
-      if (a.closest('#nav-diger')) digerdeAktif = true;
     } else {
       a.removeAttribute('aria-current');
     }
   });
-  const digerOzet = document.querySelector('#nav-diger > summary');
-  if (digerOzet) digerOzet.classList.toggle('aktif-grup', digerdeAktif);
+  for (const grup of navGruplari()) grup.firstElementChild.classList.toggle('aktif-grup', Boolean(grup.querySelector('a.active')));
   document.querySelectorAll('[data-sayfa-eylemi]').forEach((link) => {
     const hedef = link.hash.slice(1).split('?')[0];
     link.hidden = link.dataset.sayfaEylemi !== key || !NAV.some((oge) => oge.key === hedef && menuIcinRolUygunMu(oge));
   });
-  // Satış ekranındayken aynı sayfaya giden düğme gösterilmez
-  document.getElementById('ez-yeni-satis-btn').hidden = key === 'satis';
+  // "Yeni satış" yalnız ana sayfanın ana işidir; diğer sayfalarda menüdeki Satış (F2) kullanılır
+  document.getElementById('ez-yeni-satis-btn').hidden = key !== 'anasayfa';
   sabitDugmesiniGuncelle(key);
+  const sayfaDiger = document.getElementById('sayfa-diger');
+  sayfaDiger.open = false;
+  sayfaDiger.hidden = !sayfaDiger.querySelector('.satir-menu-liste > :not([hidden])');
 }
 
 function ustMenuOlaylariniBagla() {
@@ -307,8 +304,8 @@ function ustMenuOlaylariniBagla() {
 
   function acilirlariKapat(disinda = null) {
     const cekmeceAcik = document.body.classList.contains('cekmece-acik');
-    // Sabitleme menüyü yeniden çizer; "Diğer" her seferinde güncel düğümden okunur
-    for (const detay of [cekmeceAcik ? null : document.getElementById('nav-diger'), baglanti]) {
+    // Sabitleme menüyü yeniden çizer; gruplar her seferinde güncel düğümden okunur
+    for (const detay of [...(cekmeceAcik ? [] : navGruplari()), baglanti]) {
       if (detay?.open && !detay.contains(disinda)) {
         if (detay.contains(document.activeElement)) detay.querySelector('summary').focus();
         detay.open = false;
@@ -325,10 +322,26 @@ function ustMenuOlaylariniBagla() {
     acilirlariKapat();
   });
   nav.addEventListener('click', (e) => {
+    if (e.target.closest('#nav-hizli-satis')) {
+      cekmeceAc(false);
+      window.EczamHizliSatis?.ac();
+      return;
+    }
+    if (e.target.closest('#kenar-btn')) {
+      SistemAraclari.kenarDegistir();
+      return;
+    }
     if (!e.target.closest('a[data-key]')) return;
     acilirlariKapat();
     cekmeceAc(false);
   });
+  // Grup listesi sol menünün yanında, başlığının hizasında açılır; ekrandan taşarsa yukarı alınır
+  nav.addEventListener('toggle', (e) => {
+    const grup = e.target;
+    if (!grup.open || !grup.matches('.nav-grubu') || cekmeceEkrani.matches) return;
+    const liste = grup.lastElementChild;
+    liste.style.top = `${Math.max(8, Math.min(grup.getBoundingClientRect().top, window.innerHeight - liste.offsetHeight - 8))}px`;
+  }, true);
   baglanti.addEventListener('toggle', () => {
     if (baglanti.open) window.EczamGosterge?.sistemDurumu().catch(() => {});
   });
@@ -989,10 +1002,6 @@ async function init() {
   document.getElementById('logout-btn').insertAdjacentHTML('afterbegin', Ikon.svg('cikis') + ' ');
 
   document.getElementById('ez-top-search')?.addEventListener('click', () => CommandPalette.ac());
-  document.getElementById('ez-hizli-tema')?.addEventListener('click', () => {
-    UI.temaDegistir();
-    temaButonMetniGuncelle();
-  });
 
   document.getElementById('sifre-btn').addEventListener('click', UI.kilitli(() => {
     menuKapat();

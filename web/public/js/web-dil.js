@@ -2,6 +2,18 @@
 const WebDil = (() => {
   const ANAHTAR = 'eczam:web:dil';
   const EN = {
+    "Stok ve alış": "Stock and purchasing",
+    "Hastalar": "Patients",
+    "Raporlar ve mali": "Reports and finance",
+    "Menüyü genişlet": "Expand menu",
+    "Yeni ürün": "New product",
+    "Tarih ve vade": "Date and due date",
+    "Tedarikçi belirtilmemiş": "No supplier given",
+    "Sırala": "Sort",
+    "Sıra yönü": "Sort direction",
+    "Büyükten küçüğe": "Descending",
+    "Küçükten büyüğe": "Ascending",
+    "Kalem sayısı": "Number of lines",
     "Ayarlarda ara: yedek, yazıcı…": "Search settings: backup, printer…",
     "Fatura bölümleri": "Invoice sections",
     "Onay bekleyen (tüm tarihler)": "Awaiting approval (all dates)",

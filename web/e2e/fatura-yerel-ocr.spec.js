@@ -2,7 +2,7 @@
 // Alis faturalari: yapay zeka kapaliyken tarayicida yerel OCR ile okuma, satir guven bayraklari,
 // supheli satirlari suzme/uste alma ve masaustu + 390 px mobil gorunum kontrolu.
 const PDFDocument = require('pdfkit');
-const { test, expect, girisYap } = require('./yardimcilar');
+const { test, expect, girisYap, faturaGorunumu } = require('./yardimcilar');
 
 function parolaliPdfUret() {
   return new Promise((resolve, reject) => {
@@ -365,7 +365,7 @@ test('gecikmeli yerel OCR sırasında başka bölüme geçilince eski iş yeni e
 
     await page.locator('#fa-geri').click();
     await page.locator('[data-fa-ana="urunler"]').click();
-    await page.locator('button[data-fa-sekme="depo"]').click();
+    await faturaGorunumu(page, 'depo');
     await expect(page.locator('#dk-bas')).toBeVisible();
 
     const yanitA = page.waitForResponse(
@@ -388,7 +388,7 @@ test('gecikmeli yerel OCR sırasında başka bölüme geçilince eski iş yeni e
 
     // 2) Fatura ayrintisindan baska ana bolume (#ilaclar) gecis
     await page.locator('[data-fa-ana="faturalar"]').click();
-    await page.locator('button[data-fa-sekme="liste"]').click();
+    await faturaGorunumu(page, 'liste');
     await page.locator(`#fa-liste-kart tbody tr[data-id="${faturaB.id}"]`).click();
     await page.locator('#fa-onizleme-ac').click();
     await page.locator('#fa-yerel-oku').click();
@@ -876,7 +876,7 @@ test('çoklu belge: belirsiz belgeler önizlemede sürükleyerek ve klavyeyle gr
   await girisYap(page.request, eczam);
   await page.setViewportSize({ width: 1366, height: 900 });
   await page.goto(eczam.base + '/#faturalar');
-  await page.locator('[data-fa-sekme="kuyruk"]').click();
+  await faturaGorunumu(page, 'kuyruk');
   await page.getByLabel('Otomatik grupla (belirsizlerde önizleme)').check();
   await page.locator('#fa-kuyruk-dosya').setInputFiles(await belgeGorselleri(page, 4, 'KARISIK'));
   // Fotoğrafta fatura numarası okunmadığından her belge kontrol bekleyen ayrı grup olarak önerilir

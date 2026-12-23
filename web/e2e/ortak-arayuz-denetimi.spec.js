@@ -45,7 +45,7 @@ for (const [rol, etiket] of [['admin', 'Yönetici'], ['eczaci', 'Eczacı'], ['ka
         for (const tema of ['light', 'dark']) {
           await page.locator('html').evaluate((html, deger) => { html.dataset.theme = deger; }, tema);
           const cakismalar = await page.locator('.ust-nav').evaluate((nav) => {
-            const secici = '.marka, #nav > a, #nav-diger > summary, .ust-sag :is(button, .durum-ozet)';
+            const secici = '.marka, #nav > a, #nav-diger summary, .ust-sag :is(button, .durum-ozet)';
             const kutular = [...nav.querySelectorAll(secici)]
               .filter((el) => el.getClientRects().length && getComputedStyle(el).visibility === 'visible')
               .map((el) => ({ ad: el.id || el.textContent.trim(), kutu: el.getBoundingClientRect() }));

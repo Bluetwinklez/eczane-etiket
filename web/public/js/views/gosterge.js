@@ -758,11 +758,11 @@
           ${ozetKpi('Miadı Yaklaşan', ozetSayi(uyarilar?.miadi_yaklasan), '<a href="#ilaclar?filtre=miadi_yaklasan">90 gün içinde</a>', 'uyari')}
         </section>
         <div class="ozet-ana-izgara">
-          ${ozetPaneli('Son İşlemler', islemlerHtml(), `<a href="${yonetici ? '#raporlar' : '#kasa-kapanisi'}">${yonetici ? 'Raporlar' : 'Kasa kapanışı'}</a>`, 'ozet-islemler')}
           <div class="ozet-uyarilar">
             ${ozetPaneli('Acil Stok ve Miat Uyarıları', stokUyarilari(uyarilar), '<a href="#ilaclar">Stok listesi</a>')}
             ${yonetici ? ozetPaneli('Onay Bekleyen Faturalar', onayHtml(), '<a href="#faturalar?durum=onay_bekleyen">Tümünü gör</a>', 'ozet-faturalar') : ''}
           </div>
+          ${ozetPaneli('Son İşlemler', islemlerHtml(), `<a href="${yonetici ? '#raporlar' : '#kasa-kapanisi'}">${yonetici ? 'Raporlar' : 'Kasa kapanışı'}</a>`, 'ozet-islemler')}
         </div>
         <div class="ozet-alt-izgara">
           ${ozetPaneli('Saatlik Satış Dağılımı', saatlikSatis(ozet?.saatlik_tam))}

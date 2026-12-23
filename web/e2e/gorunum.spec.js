@@ -128,12 +128,12 @@ test('yüzen "Hızlı satış" düğmesi sayfanın sonunda alt şeridin ve sağ 
   await girisYap(page.request, eczam);
   await page.setViewportSize({ width: 1600, height: 760 });
   await page.goto(eczam.base + '/#anasayfa');
-  await expect(page.locator('#hs-fab')).toBeVisible();
+  await expect(page.locator('#nav-hizli-satis')).toBeVisible();
   await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
   await page.locator('#content').evaluate((el) => { el.scrollTop = el.scrollHeight; });
   await page.waitForTimeout(200);
   const ust = (a, b) => !(a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y);
-  const fab = await page.locator('#hs-fab').boundingBox();
+  const fab = await page.locator('#nav-hizli-satis').boundingBox();
   for (const secici of ['.v15-footer', '.v15-srow .v15-sbtn >> nth=-1', '.v15-f12']) {
     const k = await page.locator(secici).boundingBox();
     expect(ust(fab, k), secici).toBe(false);
@@ -199,7 +199,7 @@ test('yüzen "Hızlı satış" düğmesi hiçbir sayfada sayfanın son satırın
   await page.setViewportSize({ width: 1366, height: 700 });
   for (const ekran of ['kasa-kapanisi', 'ilaclar', 'veresiye']) {
     await page.goto(eczam.base + '/#' + ekran);
-    await expect(page.locator('#hs-fab')).toBeVisible();
+    await expect(page.locator('#nav-hizli-satis')).toBeVisible();
     await page.waitForLoadState('networkidle');
     // Sayfanin en altina inilir; son ogenin alt kenari dugmenin ust kenarindan yukarida kalmali
     const sonuc = await page.evaluate(() => {
@@ -208,7 +208,10 @@ test('yüzen "Hızlı satış" düğmesi hiçbir sayfada sayfanın son satırın
       icerik.scrollTop = icerik.scrollHeight;
       const ogeler = [...icerik.querySelectorAll('*')].filter((el) => el.offsetParent && el.getBoundingClientRect().height > 0);
       const enAlt = Math.max(...ogeler.map((el) => el.getBoundingClientRect().bottom));
-      return { enAlt, fabUst: document.getElementById('hs-fab').getBoundingClientRect().top };
+      const fab = document.getElementById('nav-hizli-satis').getBoundingClientRect();
+      // Düğme sol menüdeyse içerikle yan yanadır; örtme yalnız yatayda kesişirse olur
+      const enSol = Math.min(...ogeler.map((el) => el.getBoundingClientRect().left));
+      return { enAlt, fabUst: enSol >= fab.right ? Infinity : fab.top };
     });
     expect(sonuc.enAlt, ekran).toBeLessThanOrEqual(sonuc.fabUst);
   }

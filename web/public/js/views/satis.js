@@ -753,7 +753,7 @@
                   <div class="satis-ust-sag">
                     ${
                       aktifKampanyalar.length
-                        ? `<span class="satis-rozet satis-rozet--mavi">🏷️ ${aktifKampanyalar.map((k) => UI.esc(k.ad)).join(' · ')}</span>`
+                        ? `<span class="satis-rozet satis-rozet--mavi">${aktifKampanyalar.map((k) => UI.esc(k.ad)).join(' · ')}</span>`
                         : ''
                     }
                     <span id="pos-secili-satir" class="satis-kart-alt"></span>

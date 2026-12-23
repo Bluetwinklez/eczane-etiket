@@ -7,7 +7,7 @@ const { runInNewContext } = require('node:vm');
 const kok = join(__dirname, '..', '..');
 const oku = (yol) => readFileSync(join(kok, yol), 'utf8');
 
-test('web kabuğu sol dikey menüsüz, iki satırlı yatay üst gezinme kullanır', () => {
+test('web kabuğunda tek menü, üst çubuk ve sayfa başlığı vardır', () => {
   const html = oku('web/public/index.html');
   assert.doesNotMatch(html, /<aside[^>]*class="sidebar"/);
   assert.doesNotMatch(html, /id="kenar-btn"/);
@@ -22,7 +22,7 @@ test('web kabuğu sol dikey menüsüz, iki satırlı yatay üst gezinme kullanı
   assert.match(html, /id="ez-yeni-satis-btn"/);
 });
 
-test('üst menü sekmeleri ve Diğer açılır menüsü rol yetkilerini korur', () => {
+test('menü sayfaları ve açılır grupları rol yetkilerini korur', () => {
   const nav = {};
   const app = oku('web/public/js/app.js').replace(/\binit\(\);\s*$/, '');
   const { sayfalar, ciz } = runInNewContext(app + `
@@ -42,7 +42,7 @@ test('üst menü sekmeleri ve Diğer açılır menüsü rol yetkilerini korur', 
   ciz('admin', true);
   const anahtarlar = () => Array.from(nav.innerHTML.matchAll(/data-key="([^"]+)"/g), ([, key]) => key);
   assert.deepEqual(anahtarlar().sort(), Array.from(sayfalar).sort());
-  const [ust, diger] = nav.innerHTML.split('<details');
+  const [ust, diger] = nav.innerHTML.split('id="nav-diger"');
   assert.match(ust, /data-key="anasayfa".*data-key="satis".*data-key="ilaclar".*data-key="faturalar"/s);
   assert.match(diger, /data-key="raporlar"/);
 

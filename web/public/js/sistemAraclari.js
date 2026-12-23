@@ -39,10 +39,10 @@ const SistemAraclari = (() => {
     const btn = document.getElementById('kenar-btn');
     if (btn) {
       const dar = oku(ANAHTAR.kenar, 'genis') === 'dar';
-      btn.setAttribute('aria-label', dar ? 'Menüyü genişlet' : 'Menüyü daralt');
+      btn.setAttribute('aria-label', WebDil.t(dar ? 'Menüyü genişlet' : 'Menüyü daralt'));
       btn.setAttribute('aria-expanded', String(!dar));
       const yazi = btn.querySelector('span');
-      if (yazi) yazi.textContent = dar ? 'Genişlet' : 'Daralt';
+      if (yazi) yazi.textContent = WebDil.t(dar ? 'Menüyü genişlet' : 'Menüyü daralt');
     }
   }
   function kenarDegistir() {
@@ -265,8 +265,6 @@ const SistemAraclari = (() => {
     temaUygula();
     yaziUygula();
     tasarimUygula();
-    const kenarBtn = document.getElementById('kenar-btn');
-    if (kenarBtn) kenarBtn.addEventListener('click', kenarDegistir);
     window.addEventListener('eczanem:baglanti', (e) => baglantiDurumu(e.detail.var));
     window.addEventListener('offline', () => baglantiDurumu(false));
     ['pointerdown', 'keydown', 'wheel', 'touchstart'].forEach((t) => document.addEventListener(t, etkinlikOldu, { passive: true }));

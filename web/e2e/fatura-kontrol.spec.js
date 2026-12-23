@@ -188,6 +188,7 @@ test('toplu onay: temiz ve dövizli onaylanır, elle kontrol gereken ve sonradan
   const degisen = await hazirla('TO-DEGISEN');
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(eczam.base + '/#faturalar');
+  await page.locator('#fa-sec').click();
   await page.locator('#fa-secim-hepsi').check();
   await expect(page.locator('.fa-secim-cubugu')).toContainText('4 fatura seçildi');
   await expect(page.locator('.fa-secim-cubugu')).toContainText('1.199,00 TL');
