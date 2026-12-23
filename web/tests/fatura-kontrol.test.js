@@ -205,7 +205,8 @@ test('stoga alinmis fatura duzenlenemez, satiri baglanamaz', async () => {
     onayla: true, kontrol_onay: kontrol.maddeler.filter((m) => m.sorun).map((m) => m.kod)
   });
   assert.equal(onay.status, 200, JSON.stringify(onay.data));
-  const mk = await eczaci.post('/api/mal-kabul', { fatura_no: 'ST-1', fatura_tarihi: '2026-12-07', fatura_id: id, kalemler: [{ ilac_id: parol.id, adet: 1, alis_fiyati: 17.05 }] });
+  const depo = Number(db.prepare("INSERT INTO tedarikciler (firma_adi) VALUES ('Stok Deposu')").run().lastInsertRowid);
+  const mk = await eczaci.post('/api/mal-kabul', { tedarikci_id: depo, fatura_no: 'ST-1', fatura_tarihi: '2026-12-07', fatura_id: id, kalemler: [{ ilac_id: parol.id, adet: 1, alis_fiyati: 17.05 }] });
   assert.equal(mk.status, 201, JSON.stringify(mk.data));
   const d = await eczaci.put(`/api/faturalar/${id}`, { kalemler: [{ urun_adi: 'PAROL', barkod: parol.barkod, miktar: 50, tutar: 775 }] });
   assert.equal(d.status, 409);

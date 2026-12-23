@@ -17,6 +17,24 @@
   document.documentElement.lang = dil;
 
   const SOZLUK = {
+    'İskonto %': 'Discount %',
+    'Tedarikçiyi seçin': 'Choose the supplier',
+    'Vergi no': 'Tax number',
+    'Firma adı': 'Company name',
+    'Vergi numarası aynı': 'Same tax number',
+    'Adı benziyor': 'Similar name',
+    'Tüm tedarikçiler': 'All suppliers',
+    'Faturada yazan': 'On the invoice',
+    'Ürünler stoğa girerken borç da yazılır. Borç hangi tedarikçinin?': 'The debt is recorded together with the stock entry. Which supplier is it owed to?',
+    'Borcu bu tedarikçiye yaz': 'Record the debt to this supplier',
+    'Listeden bir tedarikçi seçin.': 'Choose a supplier from the list.',
+    'Firma adını yazın.': 'Enter the company name.',
+    'Vergi/TC kimlik no 10 veya 11 haneli olmalı': 'The tax/ID number must have 10 or 11 digits',
+    'Tedarikçi': 'Supplier',
+    'Seçin…': 'Choose…',
+    '+ Yeni tedarikçi aç': '+ Create a new supplier',
+    'Faturadaki vergi numarasını bu karta da ekle': 'Also add the tax number on the invoice to this supplier',
+    'Dikkat: bu kartın vergi numarası faturadakinden farklı.': 'Note: this supplier\'s tax number differs from the one on the invoice.',
     'Bu parti geri çağrıldı. Satılamaz, kutuyu ayırın!': 'This batch has been recalled. It cannot be sold; set the box aside!',
     'Geri çağrılan kutu satılmış': 'A recalled box has been sold',
     'Açık geri çağırma satışı durduruyor': 'An open recall is blocking sales',
@@ -340,6 +358,7 @@
     'Soğuk zincir dolabı için bugün kayıt girilmedi': 'No reading was entered today for the cold-chain fridge', 'Bugün doğum günü olan müşteri': 'Customer birthday today',
     'Kutlama mesajı gönderebilirsiniz (ileti izni olanlara)': 'You can send a greeting (to customers who opted in)', 'İlacı biten müşteri': 'Customer running out of medicine',
     '3 gün içinde bitecek/bitmiş kronik ilaçlar, henüz hatırlatılmadı': 'Chronic medicines ending within 3 days or already finished, not yet reminded', 'İstenen ürün geldi': 'Requested product arrived',
+    'Borcu yazılmamış alış faturası': 'Purchase invoice without a recorded debt', 'Ürünleri stokta ama borcu hiçbir tedarikçiye yazılmamış; Ödemeler ve Vadeler sekmesinden yazın': 'The products are in stock but the debt is not recorded for any supplier; record it in the Payments tab',
     'İstek defterindeki ürün stokta; müşteriye haber verin': 'A product from the request book is in stock; notify the customer', '30 günü geçen veresiye': 'Credit overdue by 30+ days', 'Taksiti geciken müşteri': 'Customers with overdue instalments', 'Okunamayan alış faturası': 'Unreadable purchase invoice', 'Fotoğraf ya da dosya okunamadı; yeniden okutun ya da elle girin': 'The photo or file could not be read; scan it again or enter it manually', 'Onay bekleyen alış faturası': 'Purchase invoice awaiting approval', 'Okunan ya da girilen, henüz kontrol edilip onaylanmamış faturalar': 'Invoices read or entered but not yet checked and approved', 'Stoğa alınmamış fatura': 'Invoice not received into stock', '2 günden uzun süredir onaylı ama stoğa alınmamış alış faturaları': 'Purchase invoices approved more than 2 days ago but not received into stock', 'Ödeme planında vadesi geçmiş, ödenmemiş taksiti olan müşteriler': 'Customers whose payment plan has an unpaid instalment past its due date',
     'Son tahsilattan (yoksa ilk borçtan) bu yana 30 günü geçen açık hesaplar': 'Open accounts more than 30 days past the last payment (or first debt)', 'Dünün kasası kapatılmadı': "Yesterday's till was not closed",
     'Dün satış yapıldı ama gün sonu kasa kapanışı yapılmadı': 'Sales were made yesterday but the end-of-day closing was not done', 'Açık devir notu': 'Open handover note',
@@ -512,6 +531,7 @@
 
   // Birlesik / degiskenli metinler icin kurallar: [desen, uretici]
   const KURALLAR = [
+    [/^Tutar uyuşmuyor\. Miktar × fiyat: (.+)$/, (m) => `The amount does not match. Quantity × price: ${m[1]}`],
     [/^(\d+) satış · ([\d.,]+ ₺)$/, (m) => `${m[1]} ${m[1] === '1' ? 'sale' : 'sales'} · ${m[2]}`],
     [/^Kaydedilemeyen diğer kayıt: (\d+)$/, (m) => `Other entries not recorded: ${m[1]}`],
     [/^(\d+) kayıt kabul edilmedi; ana ekrandan inceleyin$/, (m) => `${m[1]} ${m[1] === '1' ? 'entry was' : 'entries were'} refused; review from the home screen`],

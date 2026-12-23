@@ -16,6 +16,7 @@ test.before(async () => {
   s = await sunucuBaslat();
   e = await girisliIstemci(s.base, 'eczaci');
   ikinciSekme = await girisliIstemci(s.base, 'eczaci');
+  db.prepare("INSERT INTO tedarikciler (firma_adi, vergi_no) VALUES ('Sentetik Depo', '1234567890')").run();
 });
 test.after(async () => {
   await s?.kapat();
@@ -128,7 +129,7 @@ test('kuruş sınırı: 6,03 TL / (3+3) = 1,01 TL; alış ve öneri aynı yuvarl
   const u = urun();
   const r = await oku(u, { adet: 3, mf: 3, fiyat: '1.82666667', iskonto: 0, net: 5.48, kdv: 0.55, toplam: 6.03 });
   assert.equal((await onay(r.id)).status, 200);
-  const kabul = await e.post('/api/mal-kabul', await kabulGovdesi(r.id));
+  const kabul = await e.post('/api/mal-kabul', await kabulGovdesi(r.id, { alis_dususu_onay: true }));
   assert.equal(kabul.status, 201, JSON.stringify(kabul.data));
   assert.equal(maliKayit(kabul.data.id)[0].birim_maliyet, 1.01);
   assert.equal(kabul.data.fiyat_onerileri[0].yeni_alis, 1.01);
@@ -225,7 +226,7 @@ test('ücretli kutu ve MF ayrı teslim edilirse maliyet ağırlıklı kalır; ay
   const u = urun();
   const r = await oku(u, { adet: 3, mf: 3, fiyat: '1.82666667', iskonto: 0, net: 5.48, kdv: 0.55, toplam: 6.03 });
   assert.equal((await onay(r.id)).status, 200);
-  const govde = await kabulGovdesi(r.id);
+  const govde = await kabulGovdesi(r.id, { alis_dususu_onay: true });
   const ilk = { ...govde, teslim_istek_anahtari: 'a'.repeat(32), kalemler: [{ ...govde.kalemler[0], mf: 0 }] };
   const kabul = await e.post('/api/mal-kabul', ilk);
   assert.equal(kabul.status, 201, JSON.stringify(kabul.data));
@@ -248,7 +249,7 @@ test('ücretli kutu ve MF ayrı teslim edilirse maliyet ağırlıklı kalır; ay
 
 test('satır toplamı ve etkin maliyet yarım kuruşta aynı kuralla hesaplanır', async () => {
   const u = urun();
-  const kabul = await e.post('/api/mal-kabul', { kalemler: [{ ilac_id: u.id, adet: 1, alis_fiyati: 1.005 }] });
+  const kabul = await e.post('/api/mal-kabul', { alis_dususu_onay: true, kalemler: [{ ilac_id: u.id, adet: 1, alis_fiyati: 1.005 }] });
   assert.equal(kabul.status, 201, JSON.stringify(kabul.data));
   assert.equal(kabul.data.toplam_tutar, 1.01);
   assert.equal(maliKayit(kabul.data.id)[0].birim_maliyet, 1.01);

@@ -56,6 +56,38 @@ function adaGoreOneri(ad) {
 
 const kisalt = (dizi) => (dizi.length > EN_FAZLA_DETAY ? [...dizi.slice(0, EN_FAZLA_DETAY), `+${dizi.length - EN_FAZLA_DETAY} satır daha`] : dizi);
 
+// Satırın miktar, fiyat, iskonto ve tutarı belgeden okunduğu gibi mi duruyor? Belgede yazan net fiyat ya da birleşik
+// iskonto tek iskontoyla çarpılınca tutmayabilir; elle değiştirilen ya da eklenen satır için böyle bir gerekçe yoktur.
+function belgedekiGibi(fatura) {
+  const satirlar = new Map();
+  if (fatura.id) {
+    for (const r of db.prepare(`SELECT revizyon, kalem_sira, alan, deger FROM fatura_alan_kaynaklari
+      WHERE fatura_id = ? AND yol <> 'elle' AND secili = 1 AND kalem_sira IS NOT NULL
+        AND alan IN ('miktar', 'birim_fiyat', 'iskonto_orani', 'tutar') ORDER BY id`).all(fatura.id)) {
+      const anahtar = `${r.revizyon}:${r.kalem_sira}`;
+      if (!satirlar.has(anahtar)) satirlar.set(anahtar, {});
+      satirlar.get(anahtar)[r.alan] = r.deger === null ? null : Number(JSON.parse(r.deger));
+    }
+  }
+  // Kaynağı saklanmamış eski belge olduğu gibi kabul edilir
+  if (!satirlar.size) return () => fatura.kaynak !== 'elle';
+  const yakin = (a, b, pay) => ((a ?? null) === null || (b ?? null) === null ? (a ?? null) === (b ?? null) : Math.abs(a - b) <= pay);
+  return (k) => [...satirlar.values()].some((b) => yakin(b.miktar, k.miktar, 1e-6) && yakin(b.birim_fiyat, k.birim_fiyat, 1e-4)
+    && yakin(b.iskonto_orani, k.iskonto_orani, 0.01) && yakin(b.tutar, k.tutar, 0.005));
+}
+const satirFarki = (m) => (m.bildirilen_tutar === null || m.hesaplanan_tutar === null ? 0n : kurus(m.hesaplanan_tutar) - kurus(m.bildirilen_tutar));
+const payiAsti = (fark) => fark > TOPLAM_PAYI_KURUS || fark < -TOPLAM_PAYI_KURUS;
+
+// Elle değiştirilmiş ve tutarı miktar × fiyat − iskonto ile uyuşmayan ilk satır; stok maliyeti böyle satırdan hesaplanmaz.
+function elleTutarsizSatir(fatura, kalemler) {
+  const belgeden = belgedekiGibi(fatura);
+  const i = kalemler.findIndex((k) => payiAsti(satirFarki(satirMaliyeti({ ...k, para_birimi: fatura.para_birimi }))) && !belgeden(k));
+  if (i < 0) return null;
+  const k = kalemler[i];
+  const m = satirMaliyeti({ ...k, para_birimi: fatura.para_birimi });
+  return `${k.sira || i + 1}. satırda (${k.urun_adi}) miktar × fiyat − iskonto ${trSayi(m.hesaplanan_tutar)}, tutar ${trSayi(m.bildirilen_tutar)}. Satırı düzeltmeden ürünler stoğa alınmaz.`;
+}
+
 // fatura: faturalar satiri (sube_id, id, tedarikci_*, fatura_no, kdv_haric, kdv, toplam)
 // kalemler: fatura_kalemleri satirlari (sira, urun_adi, barkod, miktar, mf, birim_fiyat, iskonto_orani, kdv_orani, kdv_tutari, tutar, ilac_id)
 function kontrolListesi(fatura, kalemler) {
@@ -111,10 +143,11 @@ function kontrolListesi(fatura, kalemler) {
       fark('KDV hariç', net, fatura.kdv_haric, netSonra);
       fark('KDV', kdv, fatura.kdv, kdvSonra);
       fark('Genel toplam', net === null || kdv === null ? null : net + kdv, fatura.toplam, netSonra === null || kdvSonra === null ? null : netSonra + kdvSonra);
+      const belgeden = fatura.kaynak === 'xml' ? belgedekiGibi(fatura) : null;
       maliyetler.forEach((m, i) => {
-        if (fatura.kaynak === 'xml' || m.bildirilen_tutar === null || m.hesaplanan_tutar === null) return;
-        const farkKurus = kurus(m.hesaplanan_tutar) - kurus(m.bildirilen_tutar);
-        const asti = farkKurus > TOPLAM_PAYI_KURUS || farkKurus < -TOPLAM_PAYI_KURUS;
+        const farkKurus = satirFarki(m);
+        if (!farkKurus || belgeden?.(kalemler[i])) return;
+        const asti = payiAsti(farkKurus);
         if (farkKurus) {
           detay.push(`${sira(kalemler[i], i)}. satır (${kalemler[i].urun_adi}): tutar ${trSayi(m.bildirilen_tutar)}, hesaplanan ${trSayi(m.hesaplanan_tutar)} (fark ${trSayi(para(farkKurus))})`);
           kurallar.push(kural('TOPLAM_SATIR', asti ? 'kritik' : 'bilgi', detay[detay.length - 1], sira(kalemler[i], i)));
@@ -356,4 +389,4 @@ function birlesikKurallar(maddeler, { olasiAdaylar = [], kalemler = [], teslimle
   return liste.sort((a, b) => SEVIYE_SIRASI[a.seviye] - SEVIYE_SIRASI[b.seviye]);
 }
 
-module.exports = { mfBelirsizUyarilari, kontrolListesi, isaretsizSorunlar, birlesikKurallar, adaGoreOneri, GECERLI_KDV, KRITIK_FIYAT_ESIGI };
+module.exports = { elleTutarsizSatir, mfBelirsizUyarilari, kontrolListesi, isaretsizSorunlar, birlesikKurallar, adaGoreOneri, GECERLI_KDV, KRITIK_FIYAT_ESIGI };

@@ -6,7 +6,8 @@
 (function (kok) {
   // ---- Tablo durumu ----
   // Satır: { urun_adi, barkod, miktar, mf, birim, birim_fiyat, iskonto_orani, kdv_orani, kdv_tutari, tutar, psf } (giriş
-  // kutularındaki metinler), _elle: { tutar, kdv_tutari } (elle yazılmış, otomatik hesap ezmez), _ds: satır bağlamı
+  // kutularındaki metinler), _elle: { tutar, kdv_tutari } (true: elle yazılmış, otomatik hesap ezmez;
+  // 'belge': belgeden okunmuş ya da kayıtlı, miktar/fiyat/iskonto değişince yeniden hesaplanır), _ds: satır bağlamı
   // (kalem kimliği, katalog bağı, parti/SKT, okuma güveni), _anahtar: ekrandaki rozet bilgisinin anahtarı.
   const ALANLAR = ['urun_adi', 'barkod', 'miktar', 'mf', 'birim', 'birim_fiyat', 'iskonto_orani', 'kdv_orani', 'kdv_tutari', 'tutar', 'psf'];
   const SAYISAL = new Set(['miktar', 'mf', 'birim_fiyat', 'iskonto_orani', 'kdv_orani', 'kdv_tutari', 'tutar', 'psf']);
@@ -68,6 +69,14 @@
     const oran = sayiAl(s.kdv_orani);
     const tutar = sayiAl(s.tutar);
     if (!s._elle.kdv_tutari && oran !== null && tutar !== null && Number.isFinite(tutar * oran)) s.kdv_tutari = metin((tutar * oran) / 100);
+    return s;
+  }
+
+  // Miktar, fiyat ya da iskonto elle değişince belgeden okunan tutar ve KDV geçersizdir; kullanıcının yazdığı tutar kalır.
+  function alanDegisti(satir, alan) {
+    const s = satirKopya(satir);
+    if (['miktar', 'birim_fiyat', 'iskonto_orani'].includes(alan) && s._elle.tutar === 'belge') delete s._elle.tutar;
+    if (['miktar', 'birim_fiyat', 'iskonto_orani', 'kdv_orani', 'tutar'].includes(alan) && s._elle.kdv_tutari === 'belge') delete s._elle.kdv_tutari;
     return s;
   }
 
@@ -248,6 +257,7 @@
           atlanan += 1;
           return;
         }
+        if (yeni[hedef][a] !== h.deger) yeni[hedef] = alanDegisti(yeni[hedef], a);
         yeni[hedef][a] = h.deger;
         if (OTOMATIK.includes(a)) yeni[hedef]._elle[a] = h.deger !== '';
         if (a === 'urun_adi' || a === 'barkod') delete yeni[hedef]._ds.ilac;
@@ -276,7 +286,7 @@
     if (!secili.size) return { hata: 'Önce satır seçin' };
     const yeni = satirlar.map((s, i) => {
       if (!secili.has(i)) return s;
-      const k = satirKopya(s);
+      const k = s[alan] === h.deger ? satirKopya(s) : alanDegisti(s, alan);
       k[alan] = h.deger;
       if (OTOMATIK.includes(alan)) k._elle[alan] = h.deger !== '';
       if (alan === 'urun_adi' || alan === 'barkod') delete k._ds.ilac;
@@ -551,7 +561,7 @@
 
   const FaturaTablo = {
     ALANLAR, ALAN_ADI, OTOMATIK, YOL_ADI, BELGE_DURUMU,
-    sayiCoz, bosSatir, satirHesapla, bol, birlestir, birlestirmeEngeli, satirSil, gecmisOlustur,
+    sayiCoz, bosSatir, satirHesapla, alanDegisti, bol, birlestir, birlestirmeEngeli, satirSil, gecmisOlustur,
     yapistirmaCoz, cokHucreliMi, yapistir, kopyalaMetni, topluDuzenle, ozet, hatalar, sonrakiHata, gtinGecerli,
     konumKutusu, kaynakBul, ilerleme, duzenKur, sayfaTasi, sayfaKaydir, grupAyir, grupBirlestir, gruplaGovdesi, oneriOnaylanabilir
   };
