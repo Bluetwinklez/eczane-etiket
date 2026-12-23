@@ -51,7 +51,8 @@ const anaDugme = (page) => page.evaluateHandle(() => {
     || aday('#content', 'button:not(.secondary, .danger, :disabled, [role="tab"], [aria-pressed], td *)') || null;
 });
 
-for (const [en, boy] of [[1366, 768], [390, 844]]) {
+// 683 piksel, 1366 piksellik ekranın %200 yakınlaştırılmış hâlidir
+for (const [en, boy] of [[390, 844], [683, 384], [1100, 768], [1366, 768], [1920, 1080]]) {
   test(`her sayfada ${en} pikselde görünen düğme ve bağlantılar örtülmez, ana düğme fareyle tıklanır`, async ({ page, eczam }) => {
     test.setTimeout(420000);
     await page.emulateMedia({ reducedMotion: 'reduce' });

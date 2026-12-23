@@ -270,7 +270,7 @@
 @media (max-width: 600px) {
   .alt-cubuk a.aktif { flex: 0 0 auto; padding: 0; width: 44px; }
   .alt-cubuk a.aktif span { display: none; }
-  .alt-cubuk { justify-content: space-between; }
+  .alt-cubuk { justify-content: space-between; padding: 5px 6px; }
   :root body:has(.satis-ekran) > .kabuk ~ #asistan-pencere#asistan-pencere { bottom: calc(max(12px, env(safe-area-inset-bottom)) + 8px); }
   .kabuk .operasyon-kpi, .kabuk .operasyon-kpi:first-child { flex: 1 1 45%; padding: 4px 0; border: 0; }
   .kabuk .operasyon-liste a.badge { min-height: 0; padding: 4px 8px; }
@@ -305,3 +305,8 @@
 .sayfa-ustu-eylem > button { min-height: 36px; margin: 0; }
 .sayfa-eylemler:has(#sayfa-ozel .islem-menu) #sayfa-diger { display: none; }
 @media (max-width: 380px) { .topbar.sayfa-ust { flex-wrap: wrap; } }
+
+/* Sabit fatura paneli, sayfa belirirken kayan alanın içinde yer değiştirmesin */
+:root[data-renk="mavi"] .content:has(.fa-yan-panel) > * { animation: none; }
+/* Telefonda klavyeyle ya da kaydırmayla gelinen öğe alt gezinmenin altında kalmaz */
+@media (max-width: 800px) { html:has(#alt-cubuk) { scroll-padding-bottom: 90px; } }
