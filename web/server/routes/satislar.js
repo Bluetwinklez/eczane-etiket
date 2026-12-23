@@ -182,6 +182,17 @@ router.post('/onizleme', (req, res) => {
   });
 });
 
+// Aynı sepetin çevrimiçi denemesi ile kuyruktaki kaydı bu özetle karşılaştırılır (kişi ya da reçete bilgisi içermez)
+function sepetOzeti({ kalemler, odeme_tipi, musteri_id, indirim_yuzdesi }) {
+  const adetler = new Map();
+  for (const k of Array.isArray(kalemler) ? kalemler : []) {
+    const id = Number(k?.ilac_id);
+    adetler.set(id, (adetler.get(id) || 0) + Number(k?.adet));
+  }
+  const sepet = [[...adetler].sort((a, b) => a[0] - b[0]), odeme_tipi || 'nakit', Number(musteri_id) || 0, indirimYuzdesiOku(indirim_yuzdesi)];
+  return createHash('sha256').update(JSON.stringify(sepet)).digest('hex');
+}
+
 router.post('/', (req, res) => {
   const { musteri_id, odeme_tipi, sgk_recete, kalemler, indirim_yuzdesi } = req.body;
   const subeId = req.user.sube_id;
@@ -193,16 +204,27 @@ router.post('/', (req, res) => {
        odeme_tipi !== 'nakit' || indirimYuzdesiOku(indirim_yuzdesi) !== 0)) {
     return res.status(400).json({ error: 'Çevrimdışı satış yalnızca müşteri seçilmeden ve nakit olarak kaydedilebilir.' });
   }
-  const cevrimdisiOzet = cevrimdisiTutar === undefined ? null : createHash('sha256').update(JSON.stringify(req.body)).digest('hex');
   if (aktarim != null) {
     if (typeof aktarim !== 'string' || !/^[0-9a-f-]{36}$/.test(aktarim)) return res.status(400).json({error:'Aktarım kimliği geçersiz.'});
-    const onceki = db.prepare('SELECT id, sube_id, kullanici_id, toplam_tutar, cevrimdisi_ozet FROM satislar WHERE yerel_aktarim_id = ?').get(aktarim);
+    const onceki = db.prepare('SELECT id, sube_id, kullanici_id, tarih, toplam_tutar, odeme_tipi, cevrimdisi_ozet, iptal_tarihi FROM satislar WHERE yerel_aktarim_id = ?').get(aktarim);
     if (onceki) {
-      if (cevrimdisiTutar !== undefined && onceki.sube_id === subeId && onceki.kullanici_id === req.user.id &&
-          onceki.cevrimdisi_ozet === cevrimdisiOzet) {
-        return res.json({ id: onceki.id, toplam_tutar: onceki.toplam_tutar, tekrar: true });
+      const mesaj = 'Bu aktarım için satış zaten kaydedildi. Etiketi satış geçmişinden açın.';
+      if (onceki.sube_id !== subeId || onceki.kullanici_id !== req.user.id) return res.status(409).json({ error: mesaj });
+      // Eski sürümün kaydettiği çevrimdışı satışlarda özet bütün gövdeden alınmıştı
+      const ayni = [sepetOzeti(req.body), createHash('sha256').update(JSON.stringify(req.body)).digest('hex')].includes(onceki.cevrimdisi_ozet);
+      const iptal = onceki.iptal_tarihi != null;
+      const kapali = require('../kasaKapanisSonrasi').kapaliBilgisi(subeId);
+      if (ayni && !iptal && cevrimdisiTutar !== undefined && Math.round(onceki.toplam_tutar * 100) === cevrimdisiTutar) {
+        return res.json({ id: onceki.id, toplam_tutar: onceki.toplam_tutar, tekrar: true, ...kapali });
       }
-      return res.status(409).json({error:'Bu aktarım için satış zaten kaydedildi. Etiketi satış geçmişinden açın.'});
+      // Sepet değiştiyse, tutar farklıysa ya da kayıt iptal edildiyse karar telefondaki eczacınındır; ikinci satış kendiliğinden yazılmaz
+      return res.status(409).json({
+        error: mesaj, kod: 'satis_kayitli', ayni, iptal, ...kapali,
+        satis: {
+          id: onceki.id, tarih: onceki.tarih, toplam_tutar: onceki.toplam_tutar, odeme_tipi: onceki.odeme_tipi,
+          kalemler: db.prepare('SELECT ilac_adi AS ad, adet FROM satis_kalemleri WHERE satis_id = ? ORDER BY id').all(onceki.id)
+        }
+      });
     }
   }
 
@@ -223,7 +245,10 @@ router.post('/', (req, res) => {
       return res.status(400).json({ error: 'Reçeteye tabi ürünler bağlantı varken satılabilir.' });
     }
     if (Math.round(hesap.toplam_tutar * 100) !== cevrimdisiTutar) {
-      return res.status(409).json({ error: 'Satış tutarı değişti. Bekleyen kaydı inceleyip kasada yeniden oluşturun.' });
+      return res.status(409).json({
+        error: 'Satış tutarı değişti. Bekleyen kaydı inceleyip kasada yeniden oluşturun.',
+        kod: 'tutar_degisti', yeni_tutar_kurus: Math.round(hesap.toplam_tutar * 100)
+      });
     }
   }
 
@@ -428,7 +453,7 @@ router.post('/', (req, res) => {
       );
 
     const satisId = satisInfo.lastInsertRowid;
-    if (aktarim) db.prepare('UPDATE satislar SET yerel_aktarim_id = ?, cevrimdisi_ozet = ? WHERE id = ?').run(aktarim, cevrimdisiOzet, satisId);
+    if (aktarim) db.prepare('UPDATE satislar SET yerel_aktarim_id = ?, cevrimdisi_ozet = ? WHERE id = ?').run(aktarim, sepetOzeti(req.body), satisId);
     const insertKalem = db.prepare(
       `INSERT INTO satis_kalemleri (satis_id, ilac_id, ilac_adi, adet, birim_fiyat, alis_fiyati, ara_toplam, kalem_indirimi, kampanya_id, kampanya_adi, kamu_fiyati)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT kamu_fiyati FROM ilac_bilgi WHERE ilac_id = ?))`

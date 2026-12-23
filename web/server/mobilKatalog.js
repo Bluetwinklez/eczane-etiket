@@ -1,4 +1,5 @@
 const { db, ayarOku } = require('./db');
+const { telefonKampanyalari } = require('./kampanyalar');
 
 const URUN = `i.id, i.ad, i.barkod, i.satis_fiyati, i.raf_konumu, i.kritik_stok, i.etken_madde,
   i.kategori, i.receteli, i.recete_turu, i.urun_tipi, i.guncelleme, COALESCE(s.stok, 0) AS stok`;
@@ -36,5 +37,6 @@ module.exports = function mobilKatalog(req, res) {
   const urunler = idler.length ? db.prepare(`SELECT ${URUN} FROM ilaclar i ${STOK}
     WHERE i.id IN (${idler.map(() => '?').join(',')})`).all(sube, ...idler) : [];
   const bulunan = new Set(urunler.map((u) => u.id));
-  res.json({ seri, sonra: devam ? degisenler.at(-1).sira : ust, urunler, devam, silinenler: idler.filter((id) => !bulunan.has(id)) });
+  res.json({ seri, sonra: devam ? degisenler.at(-1).sira : ust, urunler, devam, silinenler: idler.filter((id) => !bulunan.has(id)),
+    ...(devam ? {} : { kampanyalar: telefonKampanyalari(sube) }) });
 };
