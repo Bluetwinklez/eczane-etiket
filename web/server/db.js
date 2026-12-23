@@ -1707,6 +1707,7 @@ db.exec(`
 sutunEkleGerekirse('cari_hareketler', 'cek_senet_id', 'INTEGER REFERENCES cek_senetler(id) ON DELETE SET NULL');
 sutunEkleGerekirse('tedarikci_hareketleri', 'cek_senet_id', 'INTEGER REFERENCES cek_senetler(id) ON DELETE SET NULL');
 db.exec(`
+  CREATE INDEX IF NOT EXISTS idx_cari_hareketler_sube_tarih ON cari_hareketler (sube_id, tarih);
   CREATE INDEX IF NOT EXISTS idx_cari_cek_senet ON cari_hareketler (cek_senet_id) WHERE cek_senet_id IS NOT NULL;
   CREATE INDEX IF NOT EXISTS idx_tedarikci_cek_senet ON tedarikci_hareketleri (cek_senet_id) WHERE cek_senet_id IS NOT NULL;
 `);

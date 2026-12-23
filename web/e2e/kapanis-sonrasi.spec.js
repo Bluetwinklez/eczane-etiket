@@ -54,7 +54,11 @@ for (const [width, height] of [[390, 844], [1024, 768]]) {
     await expect(ozet.locator('summary')).toContainText('Kapanıştan sonra: 1 işlem, nakit');
     await ozet.locator('summary').press('Enter');
     await expect(ozet.locator('li')).toContainText(`Satış #${sonra.id}`);
-    await expect(page.locator('#zr-gecmis .kapanis-sonrasi summary')).toContainText('Kapanıştan sonra: 1 işlem');
+    const gecmis = page.locator('#zr-gecmis .kapanis-sonrasi');
+    await expect(gecmis.locator('summary')).toHaveText('Kapanıştan sonra: 1 işlem');
+    await gecmis.locator('summary').press('Enter');
+    await expect(gecmis.locator('summary')).toContainText('Kapanıştan sonra: 1 işlem, nakit');
+    await expect(gecmis.locator('li')).toContainText(`Satış #${sonra.id}`);
     expect(await tasma(page)).toBeLessThanOrEqual(1);
     await kontrast(page, '.kapanis-sonrasi');
     await kontrast(page, '#kh-kasa-uyari');

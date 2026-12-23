@@ -230,6 +230,7 @@
   "CREATE INDEX idx_vt_tedarikci_vergi ON tedarikciler (vergi_no)",
   "CREATE UNIQUE INDEX idx_sicaklik_sensor_tarih\n  ON sicaklik_kayitlari (sensor_id, tarih) WHERE sensor_id IS NOT NULL",
   "CREATE INDEX idx_cek_senet_vade ON cek_senetler (sube_id, durum, vade_tarihi)",
+  "CREATE INDEX idx_cari_hareketler_sube_tarih ON cari_hareketler (sube_id, tarih)",
   "CREATE INDEX idx_cari_cek_senet ON cari_hareketler (cek_senet_id) WHERE cek_senet_id IS NOT NULL",
   "CREATE INDEX idx_tedarikci_cek_senet ON tedarikci_hareketleri (cek_senet_id) WHERE cek_senet_id IS NOT NULL",
   "CREATE INDEX idx_ileri_fiyat_bekleyen ON ileri_fiyatlar (durum, gecerlilik_tarihi)",

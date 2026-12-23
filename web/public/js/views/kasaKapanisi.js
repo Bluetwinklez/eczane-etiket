@@ -6,10 +6,17 @@
   // Kapanış kaydı değişmez; sonradan yapılan işlemler kayıtlardan sayılıp altında gösterilir
   function sonrasiHtml(s) {
     if (!s) return '';
+    return `<details class="kapanis-sonrasi">${sonrasiIcerik(s)}</details>`;
+  }
+  function sonrasiIcerik(s) {
     const baslik = WebDil.t('Kapanıştan sonra: {n} işlem, nakit {nakit}, kart {kart}', { n: s.adet, nakit: UI.tl(s.nakit), kart: UI.tl(s.kart) });
     const satirlar = s.islemler.map((i) => `<li>${UI.tarih(i.tarih).slice(-5)} · ${UI.esc(WebDil.t(TUR[i.tur]))}${i.tur === 'tahsilat' ? '' : ` #${i.id}`} · ${UI.esc(WebDil.t(ODEME[i.odeme_tipi] || i.odeme_tipi))} · ${UI.tl(i.tutar)}</li>`);
-    return `<details class="kapanis-sonrasi"><summary>${UI.esc(baslik)}</summary><ul>${satirlar.join('')}</ul></details>`;
+    return `<summary>${UI.esc(baslik)}</summary><ul>${satirlar.join('')}</ul>`;
   }
+  // Geçmiş satırında yalnız adet vardır; tutarlar ve liste açılınca istenir
+  const gecmisSonrasiHtml = (k) => (k.sonrasi
+    ? `<details class="kapanis-sonrasi" data-kapanis="${k.id}"><summary>${UI.esc(WebDil.t('Kapanıştan sonra: {n} işlem', { n: k.sonrasi.adet }))}</summary></details>`
+    : '');
   const devirMetni = (tutar) => WebDil.t(tutar > 0 ? 'Önceki kapanıştan sonra kasaya giren nakit' : 'Önceki kapanıştan sonra kasadan çıkan nakit');
   const view = {
     async render(container, ctx) {
@@ -185,10 +192,21 @@
                   <td class="num">${UI.tl(k.nakit_sayilan)}</td>
                   <td class="num">${k.fark === undefined ? '—' : k.fark === 0 ? '<span class="badge ok">Tam</span>' : k.fark > 0 ? `<span class="badge warn">+${UI.tl(k.fark)}</span>` : `<span class="badge danger">${UI.tl(k.fark)}</span>`}</td>
                   <td>${UI.esc(k.kapatan || '-')}</td>
-                </tr>${k.devir_nakit_sistem || k.sonrasi ? `<tr><td colspan="6">${k.devir_nakit_sistem ? `<small>${devirMetni(k.devir_nakit_sistem)}: ${UI.tl(k.devir_nakit_sistem)}</small>` : ''}${sonrasiHtml(k.sonrasi)}</td></tr>` : ''}`
+                </tr>${k.devir_nakit_sistem || k.sonrasi ? `<tr><td colspan="6">${k.devir_nakit_sistem ? `<small>${devirMetni(k.devir_nakit_sistem)}: ${UI.tl(k.devir_nakit_sistem)}</small>` : ''}${gecmisSonrasiHtml(k)}</td></tr>` : ''}`
               )
               .join('')
           : '<tr><td colspan="6" class="empty-state">Henüz kasa kapanışı yapılmadı</td></tr>';
+        for (const kutu of container.querySelectorAll('#zr-gecmis [data-kapanis]')) {
+          kutu.addEventListener('toggle', async () => {
+            if (!kutu.open || kutu.querySelector('ul')) return;
+            try {
+              const s = await Api.get(`/api/kasa-kapanislari/${kutu.dataset.kapanis}/sonrasi`);
+              if (s && !kutu.querySelector('ul')) kutu.innerHTML = sonrasiIcerik(s);
+            } catch (err) {
+              UI.toast(err.message, 'error');
+            }
+          });
+        }
       };
 
       container.querySelector('#zr-tarih').addEventListener('change', ozetYukle);

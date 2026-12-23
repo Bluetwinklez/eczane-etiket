@@ -4,7 +4,7 @@ const { tutarOku } = require('../girdi');
 const { db } = require('../db');
 const { gecerliGun, sqlSaatFarki, yerelGun, sqlYerelGun, sqlDizinliYerelGunAraligi } = require('../zaman');
 const { yuvarla, gunlukTahsilat } = require('../cari');
-const { kasaKapaliMi, sonraKosulu, sonrakiIslemler } = require('../kasaKapanisSonrasi');
+const { kasaKapaliMi, sonraKosulu, sonrakiIslemler, sonrakiAdetler } = require('../kasaKapanisSonrasi');
 
 const router = express.Router();
 // Kor kapanis acikken kasiyer, sayimdan once beklenen tutarlari ve kapanistan sonra farki gormez
@@ -302,7 +302,16 @@ router.get('/', (req, res) => {
   if (korMu(req)) {
     return res.json(satirlar.map((k) => Object.fromEntries(Object.entries(k).filter(([a]) => !a.endsWith('_sistem') && !a.startsWith('son_') && a !== 'fark'))));
   }
-  res.json(satirlar.map((k) => ({ ...k, sonrasi: sonrasi(k) })));
+  // Listede yalnız adet; tutarlar ve liste satır açılınca istenir
+  const adetler = sonrakiAdetler(satirlar.map((k) => k.id));
+  res.json(satirlar.map((k) => ({ ...k, sonrasi: adetler.get(k.id) ? { adet: adetler.get(k.id) } : null })));
+});
+
+router.get('/:id/sonrasi', (req, res) => {
+  if (korMu(req)) return res.status(403).json({ error: 'Kör kapanışta tutarlar gösterilmez' });
+  const k = db.prepare('SELECT * FROM kasa_kapanislari WHERE id = ?').get(Number(req.params.id) || 0);
+  if (!k || (req.user.rol !== 'admin' && k.sube_id !== req.user.sube_id)) return res.status(404).json({ error: 'Kapanış bulunamadı' });
+  res.json(sonrasi(k));
 });
 
 router.post('/', (req, res) => {

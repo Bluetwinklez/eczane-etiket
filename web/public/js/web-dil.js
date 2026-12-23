@@ -2150,6 +2150,8 @@ const WebDil = (() => {
     "Bugünün kasası kapatıldı; bu işlem kapanışa girmedi": "Today's till is closed; this entry is not in the closing",
     "Bugünün kasası kapatıldı; hareket eklenemez": "Today's till is closed; no cash movement can be added",
     "Kapanıştan sonra: {n} işlem, nakit {nakit}, kart {kart}": "After closing: {n} entries, cash {nakit}, card {kart}",
+    "Kapanıştan sonra: {n} işlem": "After closing: {n} entries",
+    "Kör kapanışta tutarlar gösterilmez": "Totals are hidden with blind closing",
     "Önceki kapanıştan sonra kasaya giren nakit": "Cash received after the previous closing",
     "Önceki kapanıştan sonra kasadan çıkan nakit": "Cash paid out after the previous closing",
     "Sayımda beklenen nakit": "Cash expected in the count",

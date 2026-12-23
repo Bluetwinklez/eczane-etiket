@@ -4,7 +4,7 @@
 const { db } = require('./db');
 const { iptalsizSatis, iptalsizIade } = require('./satisIptali');
 const { gecerliTahsilat } = require('./cari');
-const { yerelGun, sqlDizinliYerelGunAraligi } = require('./zaman');
+const { yerelGun, sqlYerelGun, sqlDizinliYerelGunAraligi } = require('./zaman');
 
 const kasaKapaliMi = (subeId, tarih = yerelGun()) =>
   Boolean(db.prepare('SELECT 1 FROM kasa_kapanislari WHERE sube_id = ? AND tarih = ?').get(subeId, tarih));
@@ -35,4 +35,18 @@ function sonrakiIslemler(kapanis) {
   ].sort((a, b) => a.tarih.localeCompare(b.tarih) || a.id - b.id);
 }
 
-module.exports = { kasaKapaliMi, kapaliBilgisi, sonraKosulu, sonrakiIslemler };
+// Kapanış listesi için sonraki işlem adetleri: satır sayısı ne olursa olsun tek sorgu. Koşullar yukarıdakilerle aynıdır.
+function sonrakiAdetler(kapanisIdleri) {
+  if (!kapanisIdleri.length) return new Map();
+  const say = (tablo, sutun, kosul) => `(SELECT COUNT(*) FROM ${tablo} t WHERE ${kosul} AND t.sube_id = k.sube_id
+    AND t.tarih BETWEEN date(k.tarih, '-2 days') AND date(k.tarih, '+3 days') AND ${sqlYerelGun('t.tarih')} = k.tarih
+    AND CASE WHEN k.${sutun} IS NULL THEN t.tarih > k.olusturma_tarihi ELSE t.id > k.${sutun} END)`;
+  const satirlar = db
+    .prepare(`SELECT k.id, ${say('satislar', 'son_satis_id', iptalsizSatis('t'))} + ${say('iadeler', 'son_iade_id', iptalsizIade('t'))}
+      + ${say('cari_hareketler', 'son_cari_id', gecerliTahsilat('t'))} AS adet
+      FROM kasa_kapanislari k WHERE k.id IN (${kapanisIdleri.map(() => '?').join(',')})`)
+    .all(...kapanisIdleri);
+  return new Map(satirlar.map((r) => [r.id, r.adet]));
+}
+
+module.exports = { kasaKapaliMi, kapaliBilgisi, sonraKosulu, sonrakiIslemler, sonrakiAdetler };

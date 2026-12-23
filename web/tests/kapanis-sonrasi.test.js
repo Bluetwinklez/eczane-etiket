@@ -8,6 +8,14 @@ const { db } = require('../server/db');
 const KAPANIS = '/api/kasa-kapanislari';
 const k2 = (n) => Math.round(n * 100) / 100;
 
+// Listede yalnız adet vardır; tutarlar satır açılınca ayrı istenir
+async function gecmisSonrasi(c, k) {
+  const satir = k || (await c.get(KAPANIS)).data[0];
+  const sonrasi = (await c.get(`${KAPANIS}/${satir.id}/sonrasi`)).data;
+  assert.deepEqual(satir.sonrasi, { adet: sonrasi.adet });
+  return sonrasi;
+}
+
 async function satisYap(c, ek = {}) {
   const r = await c.post('/api/satislar', { kalemler: [{ ilac_id: 1, adet: 1 }], ...ek });
   assert.equal(r.status, 201, JSON.stringify(r.data));
@@ -68,7 +76,7 @@ test('kapanıştan sonraki satış, iade ve tahsilat ayrıca sayılır; kapanı�
     assert.equal((await eczaci.post(KAPANIS + '/hareketler', { tip: 'giris', tutar: 5, aciklama: 'bozuk' })).status, 409);
 
     const beklenenNakit = k2(nakit.toplam_tutar + 3 - once.toplam_tutar);
-    for (const sonrasi of [(await eczaci.get(KAPANIS + '/ozet')).data.sonrasi, (await eczaci.get(KAPANIS)).data[0].sonrasi]) {
+    for (const sonrasi of [(await eczaci.get(KAPANIS + '/ozet')).data.sonrasi, await gecmisSonrasi(eczaci)]) {
       assert.equal(sonrasi.adet, 4);
       assert.equal(sonrasi.nakit, beklenenNakit);
       assert.equal(sonrasi.kart, kart.toplam_tutar);
@@ -121,8 +129,9 @@ test('gün sınırı yerel saattir; kimlik sınırı olmayan eski kapanışta sa
     ekle.run(10, '2026-03-10 20:59:59'); // yerel 23:59: aynı gün
     ekle.run(100, '2026-03-10 21:00:00'); // yerel 11 Mart
     const k = (await eczaci.get(KAPANIS)).data.find((x) => x.tarih === '2026-03-10');
-    assert.equal(k.sonrasi.adet, 1);
-    assert.equal(k.sonrasi.nakit, 10);
+    const sonrasi = await gecmisSonrasi(eczaci, k);
+    assert.equal(sonrasi.adet, 1);
+    assert.equal(sonrasi.nakit, 10);
   } finally {
     temizle();
     await s.kapat();
@@ -142,7 +151,17 @@ test('kör kapanışta kasiyer kapanış sonrası tutarı, listeyi ve devri gör
     const izSiz = (v) => assert.doesNotMatch(JSON.stringify(v), /sonrasi|devir|_sistem|"fark"|son_satis_id/);
     izSiz((await kasiyer.get(KAPANIS + '/ozet')).data);
     izSiz((await kasiyer.get(KAPANIS)).data);
-    assert.equal((await admin.get(KAPANIS)).data[0].sonrasi.nakit, satis.toplam_tutar);
+    assert.equal((await gecmisSonrasi(admin)).nakit, satis.toplam_tutar);
+    const [satir] = (await admin.get(KAPANIS)).data;
+    const ret = await kasiyer.get(`${KAPANIS}/${satir.id}/sonrasi`);
+    assert.equal(ret.status, 403);
+    izSiz(ret.data);
+    // Başka şubenin kapanışı yönetici olmayana açılmaz
+    const eczaci = await girisliIstemci(s.base, 'eczaci');
+    db.prepare("INSERT OR IGNORE INTO subeler (id, ad) VALUES (78, 'Uzak Şube')").run();
+    const uzak = db.prepare("INSERT INTO kasa_kapanislari (sube_id, tarih) VALUES (78, '2026-01-05')").run().lastInsertRowid;
+    assert.equal((await eczaci.get(`${KAPANIS}/${uzak}/sonrasi`)).status, 404);
+    db.prepare('DELETE FROM kasa_kapanislari WHERE id = ?').run(uzak);
     gunGec();
     izSiz((await kasiyer.get(KAPANIS + '/ozet')).data);
     const kapat = await kasiyer.post(KAPANIS, { nakit_sayilan: 0 });
