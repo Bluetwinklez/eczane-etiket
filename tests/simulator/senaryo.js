@@ -368,6 +368,10 @@ async function dugmeleriDene() {
     await bekle(4000);
     const on = await surucu.onPlan();
     const m = (await durum().catch(() => ({ tostlar: '' }))).tostlar;
+    if (platform === 'ios' && !m) {
+      await bekle(6000);
+      if (on.bizim && await surucu.degerlendir("Boolean(document.querySelector('[data-yerlesik-tara]')?.disabled)")) return { sonuc: 'Dokununca 10 sn boyunca hiçbir şey olmadı, düğme kilitli kaldı: kabuk çağrıya yanıt vermiyor', calisir: false };
+    }
     return { sonuc: platform === 'ios' ? `Simülatörde kamera yok. İleti: ${m || 'yok'}` : `Önde: ${on.paket} ${on.etkinlik || ''} ${m}`.trim(), calisir: platform === 'android' ? !on.bizim : null };
   });
 }
@@ -383,7 +387,7 @@ async function yetenekOlc() {
     let depo = 'yok';
     if (globalThis.EczamCihaz) depo = await sureli(EczamCihaz.kimlik().then((k) => k ? 'eşleşmiş' : 'eşleşmemiş', (e) => 'hata: ' + e.message), 6000);
     return { adres: location.origin, guvenli: isSecureContext, servis: 'serviceWorker' in navigator, kamera: Boolean(navigator.mediaDevices?.getUserMedia), paylasim: Boolean(navigator.share), pano: Boolean(navigator.clipboard?.writeText),
-      platform: C?.getPlatform?.() || 'yok', eklentiler: Object.keys(C?.Plugins || {}).filter((a) => /Barcode|Share|Push|Browser/.test(a)), yanit, depo };`, 25000);
+      platform: C?.getPlatform?.() || 'yok', hamKapi: typeof globalThis.androidBridge !== 'undefined' || Boolean(globalThis.webkit?.messageHandlers?.bridge), eklentiler: Object.keys(C?.Plugins || {}).filter((a) => /Barcode|Share|Push|Browser/.test(a)), yanit, depo };`, 25000);
 }
 async function baglantiBicimleri() {
   turAdi = 'baglanti';
@@ -481,8 +485,8 @@ function ozetYaz(bilgi, sure) {
     '### Galeriden gönderilen fatura',
     ...faturalar.map((f) => `- ${f.yol}: **${f.okundu ? 'OKUNDU' : 'OKUNMADI'}** (Fatura #${f.id}, durum “${f.durum}”, ${f.kalem} kalem, no ${f.fatura_no || 'yok'}, toplam ${f.toplam ?? 'yok'}, ${f.sure} sn, ${f.goruntu})`),
     faturalar.length ? `- Okunmayan fatura bu çalıştırmada ${KATI ? 'işi düşürür (strict açık).' : 'yalnız yazılır, işi düşürmez (strict kapalı).'}` : '- Fatura gönderilemedi.',
-    ...(bicimler.length ? ['### Bağlantı biçimleri ve telefon eklentileri', '| Bağlantı | Adres | Capacitor | Eklenti çağrısı (Share.canShare) | Eczam cihaz deposu | Güvenli bağlam | Servis çalışanı | Web kamerası |', '|---|---|---|---|---|---|---|---|',
-      ...bicimler.map((b) => b.sorun ? `| ${b.ad} | ölçülemedi: ${h(b.sorun)} | | | | | | |` : `| ${b.ad} | ${b.adres} | ${b.platform} (${b.eklentiler.join(', ') || 'eklenti yok'}) | ${h(b.yanit)} | ${h(b.depo)} | ${b.guvenli ? 'evet' : 'hayır'} | ${b.servis ? 'var' : 'yok'} | ${b.kamera ? 'var' : 'yok'} |`)] : []),
+    ...(bicimler.length ? ['### Bağlantı biçimleri ve telefon eklentileri', '| Bağlantı | Adres | Capacitor | Ham köprü kapısı | Eklenti çağrısı (Share.canShare) | Eczam cihaz deposu | Güvenli bağlam | Servis çalışanı | Web kamerası |', '|---|---|---|---|---|---|---|---|---|',
+      ...bicimler.map((b) => b.sorun ? `| ${b.ad} | ölçülemedi: ${h(b.sorun)} | | | | | | | |` : `| ${b.ad} | ${b.adres} | ${b.platform} (${b.eklentiler.join(', ') || 'eklenti yok'}) | ${b.hamKapi ? 'var' : 'yok'} | ${h(b.yanit)} | ${h(b.depo)} | ${b.guvenli ? 'evet' : 'hayır'} | ${b.servis ? 'var' : 'yok'} | ${b.kamera ? 'var' : 'yok'} |`)] : []),
     '### Kabukta çalışmayan ya da denenemeyen düğmeler',
     '| Düğme | Ekran | Durum | Sonuç | Dosya/satır | Görüntü |', '|---|---|---|---|---|---|',
     ...dugmeler.map((d) => `| ${h(d.ad)} | ${d.ekran} | ${d.calisir === false ? '**çalışmıyor**' : d.calisir ? 'çalışıyor' : 'belirsiz'} | ${h(d.sonuc)} | ${d.yer} | ${h(d.goruntu)} |`),

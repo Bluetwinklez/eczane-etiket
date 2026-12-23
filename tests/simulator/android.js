@@ -222,7 +222,7 @@ class Android {
   }
 
   async gunluk(dosya) {
-    fs.writeFileSync(dosya, await kabuk('logcat', '-d', '-v', 'time', '*:E'));
+    fs.writeFileSync(dosya, await kabuk('logcat', '-d', '-v', 'time', '*:E', 'Capacitor:W', 'Capacitor/Console:S'));
     return (await kabuk('logcat', '-d', '-b', 'crash')).includes(PAKET);
   }
 }
