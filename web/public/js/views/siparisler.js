@@ -182,6 +182,8 @@
                 else return;
               } else if (err.data?.kod === 'skt_gecmis' && !govde.skt_gecmis_onay && await UI.onay(`${err.message} Yine de stoğa eklensin mi?`, { tehlikeli: true })) {
                 govde.skt_gecmis_onay = true;
+              } else if (err.data?.kod === 'geri_cagirma' && !govde.geri_cagirma_onay && await UI.onay(`${err.message} Yine de stoğa eklensin mi?`, { tehlikeli: true })) {
+                govde.geri_cagirma_onay = true;
               } else throw err;
             }
           }

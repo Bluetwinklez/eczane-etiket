@@ -126,7 +126,26 @@
     }));
   }
 
-  async function geriCagirmaCiz(kutu) {
+  const GC_DURUM = { acik: ['danger', 'Açık'], kapandi: ['ok', 'Kapandı'], iptal: ['muted', 'İptal edildi'] };
+
+  // Partinin şubelerdeki stoğu ve bu şubede partiden alan müşteriler
+  function partiDurumuHtml(r) {
+    return `<h3 style="margin-top:16px">${WebDil.t('Parti Durumu')}</h3>
+      <div class="tablo-kaydir"><table class="gc-stok"><thead><tr><th>Şube</th><th>SKT</th><th class="num">Giren</th><th class="num">Stokta</th></tr></thead><tbody>
+        ${r.partiler.length
+    ? r.partiler.map((p) => `<tr><td>${UI.esc(p.sube_adi)}</td><td>${UI.tarih(p.skt)}</td><td class="num">${p.giris_miktari}</td><td class="num">${p.miktar}</td></tr>`).join('')
+    : `<tr><td colspan="4" class="empty-state">${WebDil.t('Bu parti hiç stoğa girmemiş')}</td></tr>`}
+      </tbody></table></div>
+      <h3 style="margin-top:16px">${WebDil.t('Bu Partiden Yapılan Satışlar')} (${r.satislar.length})</h3>
+      <div class="tablo-kaydir"><table class="gc-satis"><thead><tr><th>Tarih</th><th>Satış</th><th>Müşteri</th><th>Telefon</th><th class="num">Adet</th><th>${WebDil.t('Dayanak')}</th></tr></thead><tbody>
+        ${r.satislar.length
+    ? r.satislar.map((s) => `<tr><td>${UI.tarih(s.tarih)}</td><td>#${s.satis_id}</td><td>${UI.esc(s.musteri_adi || 'Perakende (kayıtsız)')}</td><td>${UI.esc(s.telefon || '-')}</td><td class="num">${s.adet}</td>
+          <td>${WebDil.t(s.okutuldu ? 'Karekod okutuldu' : 'Stok kaydı')}</td></tr>`).join('')
+    : '<tr><td colspan="6" class="empty-state">Bu şubede bu partiden satış yok</td></tr>'}
+      </tbody></table></div>`;
+  }
+
+  async function geriCagirmaCiz(kutu, subeId, kaydedilen = null) {
     const gecmis = await Api.get('/api/kalite/geri-cagirmalar');
     kutu.innerHTML = `
       <div class="card">
@@ -136,25 +155,57 @@
           <div><label for="gc-parti">Parti / Lot No</label><input id="gc-parti" name="parti_no" required placeholder="örn. LOT2026A" /></div>
           <div style="align-self:end"><button type="submit">Sorgula</button></div>
         </form>
-        <p class="form-ipucu">Bakanlık veya üretici bir partiyi geri çağırdığında: bu partiden kime satış yapıldığını ve stokta ne kaldığını görün, kaydı oluşturup kalan stoğu satıştan çekin.</p>
+        <p class="form-ipucu">Bakanlık veya üretici bir partiyi geri çağırdığında: bu partiden kime satış yapıldığını ve stokta ne kaldığını görün, kaydı oluşturup kalan stoğu satıştan çekin. Kayıt açık kaldıkça bu parti bu şubede satılamaz.</p>
         <div id="gc-sonuc"></div>
       </div>
       <div class="card">
         <h3>Geri Çağırma Kayıtları</h3>
-        <table><thead><tr><th>Tarih</th><th>Ürün</th><th>Parti</th><th class="num">Etkilenen Satış</th><th class="num">Stoktan Çekilen</th><th>Kaydeden</th><th>Açıklama</th></tr></thead><tbody>
+        <p class="form-ipucu">${WebDil.t('Açık kaydın partisi bu şubede satılamaz ve onaysız stoğa alınmaz. İade, imha ve depoya iade yapılabilir. Kapatınca ya da iptal edince parti yeniden satılır.')}</p>
+        <div class="tablo-kaydir"><table class="gc-kayitlar"><thead><tr><th>Tarih</th><th>Ürün</th><th>Parti</th><th class="num">Etkilenen Satış</th><th class="num">Stoktan Çekilen</th><th>Kaydeden</th><th>Açıklama</th><th>Durum</th><th></th></tr></thead><tbody>
         ${
           gecmis.length
             ? gecmis
                 .map(
                   (g) => `<tr><td>${UI.tarih(g.tarih)}</td><td>${UI.esc(g.ilac_adi)}</td><td>${UI.esc(g.parti_no)}</td><td class="num">${g.etkilenen_satis}</td>
-                    <td class="num">${g.stoktan_cekilen}</td><td>${UI.esc(g.kullanici_adi || '-')}</td><td>${UI.esc(g.aciklama || '')}</td></tr>`
+                    <td class="num">${g.stoktan_cekilen}</td><td>${UI.esc(g.kullanici_adi || '-')}</td><td>${UI.esc(g.aciklama || '')}</td>
+                    <td><span class="badge ${GC_DURUM[g.durum][0]}">${WebDil.t(GC_DURUM[g.durum][1])}</span>${g.kapanis_tarihi ? `<br><small>${UI.tarih(g.kapanis_tarihi)} · ${UI.esc(g.kapatan || '-')}: ${UI.esc(g.kapanis_nedeni || '')}</small>` : ''}</td>
+                    <td class="actions-col"><button type="button" class="secondary" data-gc-ayrinti="${g.id}">${WebDil.t('Ayrıntı')}</button>
+                      ${g.durum === 'acik' ? `<button type="button" class="secondary" data-gc-kapat="${g.id}" data-durum="kapandi">${WebDil.t('Kapat')}</button>
+                        <button type="button" class="secondary" data-gc-kapat="${g.id}" data-durum="iptal">${WebDil.t('İptal et')}</button>` : ''}</td></tr>`
                 )
                 .join('')
-            : '<tr><td colspan="7" class="empty-state">Kayıt yok</td></tr>'
-        }</tbody></table>
+            : '<tr><td colspan="9" class="empty-state">Kayıt yok</td></tr>'
+        }</tbody></table></div>
       </div>`;
 
     window.UrunSecici.kur(kutu);
+    const sonucKutusu = kutu.querySelector('#gc-sonuc');
+    if (kaydedilen) {
+      sonucKutusu.innerHTML = `<p role="status"><span class="badge danger">${WebDil.t('Açık')}</span> <b>${UI.esc(kaydedilen.ilac_adi)}</b> · ${UI.esc(kaydedilen.parti_no)}</p>${partiDurumuHtml(kaydedilen)}`;
+    }
+    kutu.querySelectorAll('[data-gc-ayrinti]').forEach((b) => b.addEventListener('click', UI.kilitli(async () => {
+      const g = gecmis.find((x) => x.id === Number(b.dataset.gcAyrinti));
+      try {
+        const r = await Api.get(`/api/kalite/geri-cagirma/sorgu?ilac_id=${g.ilac_id}&parti_no=${encodeURIComponent(g.parti_no)}`);
+        const m = UI.openModal(`<h3 class="modal-genis">${UI.esc(g.ilac_adi)} · ${UI.esc(g.parti_no)}</h3>${partiDurumuHtml(r)}
+          <div class="modal-actions"><button type="button" class="secondary" data-action="kapat">${WebDil.t('Kapat')}</button></div>`);
+        m.querySelector('[data-action="kapat"]').addEventListener('click', () => UI.closeModal(m));
+      } catch (err) {
+        UI.toast(err.message, 'error');
+      }
+    })));
+    kutu.querySelectorAll('[data-gc-kapat]').forEach((b) => b.addEventListener('click', UI.kilitli(async () => {
+      const { durum } = b.dataset;
+      const neden = await UI.sor(WebDil.t(durum === 'iptal' ? 'Bu kayıt neden iptal ediliyor? Parti yeniden satılabilir olur.' : 'Geri çağırma nasıl sonuçlandı? Parti yeniden satılabilir olur.'));
+      if (neden === null) return;
+      try {
+        const g = await Api.post(`/api/kalite/geri-cagirmalar/${b.dataset.gcKapat}/kapat`, { durum, neden });
+        UI.toast(WebDil.t(g.hala_acik ? 'Kayıt kapatıldı. Aynı parti için başka açık kayıt var; parti hâlâ satılamaz.' : 'Kayıt kapatıldı; parti yeniden satılabilir.'), g.hala_acik ? 'warning' : 'success');
+        await geriCagirmaCiz(kutu, subeId);
+      } catch (err) {
+        UI.toast(err.message, 'error');
+      }
+    })));
     kutu.querySelector('#gc-form').addEventListener('submit', UI.kilitli(async (e) => {
       e.preventDefault();
       const ilacId = Number(e.target.ilac_id.value);
@@ -162,26 +213,12 @@
       const sonucDiv = kutu.querySelector('#gc-sonuc');
       try {
         const r = await Api.get(`/api/kalite/geri-cagirma/sorgu?ilac_id=${ilacId}&parti_no=${encodeURIComponent(partiNo)}`);
-        if (!r.partiler.length) {
-          sonucDiv.innerHTML = '<div class="empty-state">Bu ürün için bu parti numarası kayıtlı değil.</div>';
-          return;
-        }
-        const stokta = r.partiler.reduce((t, p) => t + p.miktar, 0);
+        const kayitsiz = !r.partiler.length && !r.satislar.length;
+        // Satıştan çekme yalnız bu şubenin stoğuna uygulanır
+        const stokta = r.partiler.filter((p) => p.sube_id === subeId).reduce((t, p) => t + p.miktar, 0);
         sonucDiv.innerHTML = `
-          <h3 style="margin-top:16px">Parti Durumu</h3>
-          <table><thead><tr><th>Şube</th><th>SKT</th><th class="num">Giren</th><th class="num">Stokta</th></tr></thead><tbody>
-            ${r.partiler.map((p) => `<tr><td>${UI.esc(p.sube_adi)}</td><td>${UI.tarih(p.skt)}</td><td class="num">${p.giris_miktari}</td><td class="num">${p.miktar}</td></tr>`).join('')}
-          </tbody></table>
-          <h3 style="margin-top:16px">Bu Partiden Yapılan Satışlar (${r.satislar.length})</h3>
-          <table><thead><tr><th>Tarih</th><th>Satış</th><th>Müşteri</th><th>Telefon</th><th class="num">Adet</th></tr></thead><tbody>
-            ${
-              r.satislar.length
-                ? r.satislar
-                    .map((s) => `<tr><td>${UI.tarih(s.tarih)}</td><td>#${s.satis_id}</td><td>${UI.esc(s.musteri_adi || 'Perakende (kayıtsız)')}</td><td>${UI.esc(s.telefon || '-')}</td><td class="num">${s.adet}</td></tr>`)
-                    .join('')
-                : '<tr><td colspan="5" class="empty-state">Bu şubede bu partiden satış yok</td></tr>'
-            }
-          </tbody></table>
+          ${r.acik ? `<p role="status"><span class="badge danger">${WebDil.t('Açık')}</span> ${WebDil.t('Bu parti zaten geri çağrılmış.')}</p>` : ''}
+          ${kayitsiz ? `<p role="status"><span class="badge warn">${WebDil.t('Kayıtlı değil')}</span> ${WebDil.t('Bu ürün için bu parti numarası kayıtlı değil. Numarayı kontrol edin; yine de kaydederseniz parti sonradan gelirse uyarılırsınız.')}</p>` : partiDurumuHtml(r)}
           <div class="form-grid" style="margin-top:12px">
             <div><label for="gc-aciklama">Açıklama</label><input id="gc-aciklama" placeholder="örn. TİTCK duyurusu 2026/14" /></div>
             <div style="align-self:end"><label><input type="checkbox" id="gc-cek" style="width:auto" ${stokta ? 'checked' : ''} /> Stoktaki ${stokta} kutuyu satıştan çek</label></div>
@@ -193,10 +230,11 @@
               ilac_id: ilacId,
               parti_no: partiNo,
               aciklama: sonucDiv.querySelector('#gc-aciklama').value || null,
-              stoktan_cek: sonucDiv.querySelector('#gc-cek').checked
+              stoktan_cek: sonucDiv.querySelector('#gc-cek').checked,
+              kayitsiz_onay: kayitsiz || undefined
             });
             UI.toast(`Geri çağırma kaydedildi; ${g.stoktan_cekilen} kutu stoktan çekildi`, 'success');
-            geriCagirmaCiz(kutu);
+            await geriCagirmaCiz(kutu, subeId, g);
           } catch (err) {
             UI.toast(err.message, 'error');
           }
@@ -212,7 +250,7 @@
     kutu.innerHTML = `
       <div class="card">
         <h3>İmha Edilecek Ürünler</h3>
-        <p class="form-ipucu">SKT'si geçmiş veya 30 gün içinde geçecek partiler. İmha edilecekleri seçip adet girin; stok düşülür ve tutanak oluşturulur.</p>
+        <p class="form-ipucu">Geri çağrılan ve SKT'si geçmiş veya 30 gün içinde geçecek partiler. İmha edilecekleri seçip adet girin; stok düşülür ve tutanak oluşturulur.</p>
         <table><thead><tr><th></th><th>Ürün</th><th>Parti</th><th>SKT</th><th class="num">Stokta</th><th class="num">İmha Adedi</th></tr></thead><tbody>
         ${
           adaylar.length
@@ -220,7 +258,7 @@
                 .map(
                   (a) => `<tr><td><input type="checkbox" class="imha-sec" data-parti="${a.parti_id}" style="width:auto" ${a.skt_gecmis ? 'checked' : ''} aria-label="${UI.esc(a.ilac_adi)} ${WebDil.t('seç')}" /></td>
                     <td>${UI.esc(a.ilac_adi)}</td><td>${UI.esc(a.parti_no || '-')}</td>
-                    <td>${UI.tarih(a.skt)} ${a.skt_gecmis ? '<span class="badge danger">Geçti</span>' : '<span class="badge warn">Yaklaşıyor</span>'}</td>
+                    <td>${UI.tarih(a.skt)} ${a.geri_cagirma ? `<span class="badge danger">${WebDil.t('Geri çağrıldı')}</span>` : a.skt_gecmis ? '<span class="badge danger">Geçti</span>' : '<span class="badge warn">Yaklaşıyor</span>'}</td>
                     <td class="num">${a.miktar}</td>
                     <td class="num"><input type="number" class="imha-adet" data-parti="${a.parti_id}" min="1" max="${a.miktar}" value="${a.miktar}" style="width:80px" aria-label="${UI.esc(a.ilac_adi)} ${WebDil.t('İmha adedi')}" /></td></tr>`
                 )
@@ -295,7 +333,7 @@
         const kutu = container.querySelector('#kalite-icerik');
         try {
           if (aktif === 'sicaklik') await sicaklikCiz(kutu, yonetici);
-          else if (aktif === 'geri') await geriCagirmaCiz(kutu);
+          else if (aktif === 'geri') await geriCagirmaCiz(kutu, user.sube_id);
           else await imhaCiz(kutu);
         } catch (err) {
           kutu.innerHTML = `<div class="empty-state hata">Hata: ${UI.esc(err.message)}</div>`;

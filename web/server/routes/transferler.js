@@ -1,6 +1,7 @@
 const express = require('express');
 const { db } = require('../db');
 const { partiGiris, partiCikis } = require('../partiler');
+const GC = require('../geriCagirma');
 const { yerelGun } = require('../zaman');
 const { transferOnerileri } = require('../transferOnerileri');
 
@@ -150,6 +151,19 @@ router.post('/', (req, res) => {
       }
     }
 
+    // Geri çağrılan parti başka şubeye gönderilmez: alan şubede kaydı olmayabilir, orada satılır
+    const cagrilan = new Map([...birlesik.keys()].map((id) => [id, GC.cagrilanPartiler(kaynak, id)]));
+    for (const [id, adet] of birlesik) {
+      const alt = enErkenSkt || (gecmisDahil ? '' : bugun);
+      const parti = cagrilan.get(id).filter((p) => !p.skt || p.skt >= alt);
+      const gecmisAdet = alt ? db.prepare('SELECT COALESCE(SUM(miktar),0) AS n FROM ilac_partileri WHERE ilac_id=? AND sube_id=? AND miktar>0 AND skt<?').get(id, kaynak, alt).n : 0;
+      const uygun = stokOku.get(id, kaynak).stok - gecmisAdet - parti.reduce((t, p) => t + p.miktar, 0);
+      if (parti.length && uygun < adet) {
+        db.exec('ROLLBACK');
+        return res.status(409).json({ error: `${ilacOku.get(id).ad}: geri çağrılan parti (${[...new Set(parti.map((p) => p.parti_no))].join(', ')}) başka şubeye gönderilmez. Gönderilebilir: ${Math.max(0, uygun)}`, kod: 'geri_cagirma' });
+      }
+    }
+
     transferId = Number(
       db
         .prepare('INSERT INTO transferler (kaynak_sube_id, hedef_sube_id, gonderen_id, aciklama) VALUES (?, ?, ?, ?)')
@@ -161,7 +175,7 @@ router.post('/', (req, res) => {
       stokDegistir(ilacId, kaynak, -adet, 'cikis', `Transfer #${transferId} -> ${hedefAdi}`);
       // SKT'si en yakin partiler gonderilir; parti bilgisi hedefe tasinir
       let kalan = adet;
-      for (const d of partiCikis(ilacId, kaynak, adet, null, { enErkenSkt: gecmisDahil ? null : bugun })) {
+      for (const d of partiCikis(ilacId, kaynak, adet, null, { enErkenSkt: gecmisDahil ? null : bugun, haric: new Set(cagrilan.get(ilacId).map((p) => p.id)) })) {
         const p = partiOku.get(d.parti_id);
         kalemEkle.run(transferId, ilacId, d.adet, p.parti_no, p.skt);
         kalan -= d.adet;
@@ -183,6 +197,11 @@ function transferiKapat(req, res, yeniDurum) {
   const teslim = yeniDurum === 'teslim_alindi';
   if (!yetkiliMi(req, t, teslim ? 'hedef' : 'kaynak')) {
     return res.status(403).json({ error: teslim ? 'Yalnizca alici sube teslim alabilir' : 'Yalnizca gonderen sube iptal edebilir' });
+  }
+
+  if (teslim && req.body?.geri_cagirma_onay !== true) {
+    const uyari = GC.girisUyarisi(t.hedef_sube_id, t.kalemler.map((k) => ({ ilac_id: k.ilac_id, ad: k.ilac_adi, partiler: [k.parti_no] })));
+    if (uyari) return res.status(409).json(uyari);
   }
 
   // Teslimde hedefe, iptalde kaynaga ayni parti/SKT ile girer

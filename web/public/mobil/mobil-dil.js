@@ -17,6 +17,10 @@
   document.documentElement.lang = dil;
 
   const SOZLUK = {
+    'Bu parti geri çağrıldı. Satılamaz, kutuyu ayırın!': 'This batch has been recalled. It cannot be sold; set the box aside!',
+    'Geri çağrılan kutu satılmış': 'A recalled box has been sold',
+    'Görevler ekranına da yazıldı.': 'It has also been added to Tasks.',
+    'Müşteriye ulaşıp kutuyu geri alın; bitince görevi tamamlayın': 'Contact the customer and take the box back, then complete the task',
     'Sabah İTS stok kontrolünde yeni fark': 'New difference in the morning ITS stock check',
     'Kaydedilmiş İTS listesi eski': 'The saved ITS list is outdated',
     'Kronik ilaç takvimi': 'Chronic medicine calendar',

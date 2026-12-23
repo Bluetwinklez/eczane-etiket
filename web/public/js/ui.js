@@ -267,6 +267,18 @@ const UI = (function () {
     return /^\][A-Za-z]\d/.test(s) || s.includes('\x1d') || s.startsWith('(01)') || /^01\d{14}(10|11|17|21)/.test(s);
   }
 
+  // Elle stok girişi: parti geri çağrılmışsa sunucu onay ister. Vazgeçilirse null döner.
+  async function stokHareketi(ilacId, govde) {
+    const yol = `/api/ilaclar/${ilacId}/stok`;
+    try {
+      return await Api.post(yol, govde);
+    } catch (err) {
+      if (err.data?.kod !== 'geri_cagirma') throw err;
+      if (!(await onay(`${err.message} Yine de stoğa eklensin mi?`, { onayMetni: 'Stoğa kaydet', tehlikeli: true }))) return null;
+      return Api.post(yol, { ...govde, geri_cagirma_onay: true });
+    }
+  }
+
   async function karekodSorgula(metin) {
     return Api.get('/api/ilaclar/karekod?kod=' + encodeURIComponent(String(metin).trim()));
   }
@@ -351,5 +363,5 @@ const UI = (function () {
     document.addEventListener('focusout', planla);
   }
 
-  return { toast, esc, tekSefer, kilitli, tl, tarih, yuzde, bugun, openModal, closeModal, vazgecSor, pencereOdagi, onay, bilgi, sor, confirmSil, temaAktifMi, temaDegistir, aramaSeedOku, URUN_TIPLERI, RECETE_TURLERI, karekodaBenziyor, karekodSorgula };
+  return { toast, esc, tekSefer, kilitli, tl, tarih, yuzde, bugun, openModal, closeModal, vazgecSor, pencereOdagi, onay, bilgi, sor, confirmSil, temaAktifMi, temaDegistir, aramaSeedOku, URUN_TIPLERI, RECETE_TURLERI, karekodaBenziyor, karekodSorgula, stokHareketi };
 })();

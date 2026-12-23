@@ -7,6 +7,7 @@ const { db } = require('../db');
 const { requireRole } = require('../auth');
 const { partiCikis } = require('../partiler');
 const { sendPdf } = require('../export');
+const GC = require('../geriCagirma');
 
 const router = express.Router();
 const yonetici = requireRole('admin', 'eczaci');
@@ -32,15 +33,19 @@ function partidenDus(ilacId, subeId, partiId, adet, aciklama) {
 }
 
 // ---- Geri cagirma: parti numarasiyla kime satildigini ve stoktaki miktari bulur ----
-function geriCagirmaSorgu(ilacId, partiNo, subeId) {
+// Stok: yonetici butun subeleri, eczaci kendi subesini gorur. Satislar her zaman kullanicinin subesindendir.
+function geriCagirmaSorgu(ilacId, partiNo, user) {
+  const subeId = user.sube_id;
+  const lot = GC.lotAnahtari(partiNo);
   const partiler = db
     .prepare(
       `SELECT p.id, p.parti_no, p.skt, p.miktar, p.giris_miktari, s.ad AS sube_adi, p.sube_id
        FROM ilac_partileri p JOIN subeler s ON s.id = p.sube_id
-       WHERE p.ilac_id = ? AND p.parti_no = ? ORDER BY p.sube_id`
+       WHERE p.ilac_id = ? AND p.parti_no IS NOT NULL AND (? OR p.sube_id = ?) ORDER BY p.sube_id, p.id`
     )
-    .all(ilacId, partiNo);
-  const satislar = db
+    .all(ilacId, user.rol === 'admin' ? 1 : 0, subeId)
+    .filter((p) => GC.lotAnahtari(p.parti_no) === lot);
+  const partidenSatislar = db
     .prepare(
       `SELECT sa.id AS satis_id, sa.tarih, SUM(skp.adet) AS adet, m.id AS musteri_id, m.ad_soyad AS musteri_adi, m.telefon
        FROM satis_kalemi_partileri skp
@@ -48,18 +53,55 @@ function geriCagirmaSorgu(ilacId, partiNo, subeId) {
        JOIN satis_kalemleri sk ON sk.id = skp.satis_kalem_id
        JOIN satislar sa ON sa.id = sk.satis_id
        LEFT JOIN musteriler m ON m.id = sa.musteri_id
-       WHERE p.ilac_id = ? AND p.parti_no = ? AND sa.sube_id = ? AND ${iptalsizSatis('sa')}
-       GROUP BY sa.id ORDER BY sa.tarih DESC`
+       WHERE p.id IN (SELECT value FROM json_each(?)) AND sa.sube_id = ? AND ${iptalsizSatis('sa')}
+       GROUP BY sa.id`
     )
-    .all(ilacId, partiNo, subeId);
-  return { partiler, satislar };
+    .all(JSON.stringify(partiler.filter((p) => p.sube_id === subeId).map((p) => p.id)), subeId);
+  // Kasada ya da Medula'da okutulan karekod kutunun gercek partisini gosterir; stok kaydi baska partiden dusmus olabilir
+  const okutulan = db
+    .prepare(
+      `SELECT kh.satis_id, kh.parti_no, COUNT(DISTINCT kh.seri_no) AS kutu, sa.tarih, m.id AS musteri_id, m.ad_soyad AS musteri_adi, m.telefon,
+         (SELECT SUM(sk.adet) FROM satis_kalemleri sk WHERE sk.satis_id = sa.id AND sk.ilac_id = kh.ilac_id) AS urun_adedi
+       FROM karekod_hareketleri kh
+       JOIN satislar sa ON sa.id = kh.satis_id
+       LEFT JOIN musteriler m ON m.id = sa.musteri_id
+       WHERE kh.ilac_id = ? AND kh.tip = 'satis' AND kh.parti_no IS NOT NULL AND kh.sube_id = ? AND sa.sube_id = ? AND ${iptalsizSatis('sa')}
+       GROUP BY kh.satis_id, kh.parti_no`
+    )
+    .all(ilacId, subeId, subeId);
+  const satislar = new Map(partidenSatislar.map((s) => [s.satis_id, { ...s, okutuldu: false }]));
+  const baska = new Map();
+  for (const o of okutulan) {
+    if (GC.lotAnahtari(o.parti_no) !== lot) baska.set(o.satis_id, (baska.get(o.satis_id) || 0) + o.kutu);
+    else {
+      const { satis_id, tarih, musteri_id, musteri_adi, telefon, kutu } = o;
+      const onceki = satislar.get(satis_id);
+      satislar.set(satis_id, { satis_id, tarih, adet: kutu + (onceki?.okutuldu ? onceki.adet : 0), musteri_id, musteri_adi, telefon, okutuldu: true });
+    }
+  }
+  // Butun kutulari baska partiden okutulan satis bu geri cagirmadan etkilenmez
+  for (const o of okutulan) {
+    if (!satislar.get(o.satis_id)?.okutuldu && (baska.get(o.satis_id) || 0) >= o.urun_adedi) satislar.delete(o.satis_id);
+  }
+  return { partiler, satislar: [...satislar.values()].sort((a, b) => b.tarih.localeCompare(a.tarih) || b.satis_id - a.satis_id) };
+}
+
+function geriCagirmaKaydi(id, subeId) {
+  const kayit = db
+    .prepare(
+      `SELECT g.*, i.ad AS ilac_adi, k.ad_soyad AS kullanici_adi FROM geri_cagirmalar g
+       JOIN ilaclar i ON i.id = g.ilac_id LEFT JOIN kullanicilar k ON k.id = g.kullanici_id
+       WHERE g.id = ? AND g.sube_id = ?`
+    )
+    .get(id, subeId);
+  return kayit ? GC.kayitCoz(kayit) : null;
 }
 
 router.get('/geri-cagirma/sorgu', yonetici, (req, res) => {
   const ilacId = Number(req.query.ilac_id);
   const partiNo = String(req.query.parti_no || '').trim();
   if (!ilacId || !partiNo) return res.status(400).json({ error: 'İlaç ve parti numarası zorunludur' });
-  res.json(geriCagirmaSorgu(ilacId, partiNo, req.user.sube_id));
+  res.json({ ...geriCagirmaSorgu(ilacId, partiNo, req.user), acik: GC.acikLotlar(req.user.sube_id, ilacId).has(GC.lotAnahtari(partiNo)) });
 });
 
 router.get('/geri-cagirmalar', yonetici, (req, res) => {
@@ -71,6 +113,7 @@ router.get('/geri-cagirmalar', yonetici, (req, res) => {
          WHERE g.sube_id = ? ORDER BY g.tarih DESC, g.id DESC LIMIT 200`
       )
       .all(req.user.sube_id)
+      .map(GC.kayitCoz)
   );
 });
 
@@ -83,14 +126,18 @@ router.post('/geri-cagirmalar', yonetici, (req, res) => {
   if (aciklama != null && (typeof aciklama !== 'string' || aciklama.length > 500)) {
     return res.status(400).json({ error: 'Açıklama en fazla 500 karakterlik yazı olmalı' });
   }
-  const { partiler, satislar } = geriCagirmaSorgu(ilacId, partiNo, req.user.sube_id);
-  if (!partiler.length) return res.status(404).json({ error: 'Bu parti numarası kayıtlı değil' });
+  if (partiNo.length > 100) return res.status(400).json({ error: 'Parti numarası en fazla 100 karakter olabilir' });
+  const { partiler, satislar } = geriCagirmaSorgu(ilacId, partiNo, req.user);
+  // Hic gelmemis parti de geri cagrilabilir (depodan sonra gelirse uyarilir); yazim hatasi olmasin diye ayrica onay istenir
+  if (!partiler.length && !satislar.length && req.body.kayitsiz_onay !== true) {
+    return res.status(404).json({ error: 'Bu parti numarası kayıtlı değil', kod: 'parti_kayitsiz' });
+  }
 
   db.exec('BEGIN IMMEDIATE');
   try {
     const info = db
       .prepare('INSERT INTO geri_cagirmalar (sube_id, ilac_id, parti_no, aciklama, etkilenen_satis, kullanici_id) VALUES (?, ?, ?, ?, ?, ?)')
-      .run(req.user.sube_id, ilacId, partiNo, (aciklama && aciklama.trim()) || null, satislar.length, req.user.id);
+      .run(req.user.sube_id, ilacId, partiNo, GC.aciklamaTemizle(aciklama), satislar.length, req.user.id);
     const id = Number(info.lastInsertRowid);
     let cekilen = 0;
     if (req.body.stoktan_cek) {
@@ -99,11 +146,34 @@ router.post('/geri-cagirmalar', yonetici, (req, res) => {
       }
       db.prepare('UPDATE geri_cagirmalar SET stoktan_cekilen = ? WHERE id = ?').run(cekilen, id);
     }
+    GC.dizinEsitle();
     db.exec('COMMIT');
-    res.status(201).json({ ...db.prepare('SELECT * FROM geri_cagirmalar WHERE id = ?').get(id), ilac_adi: ilac.ad, satislar });
+    res.status(201).json({ ...geriCagirmaKaydi(id, req.user.sube_id), ...geriCagirmaSorgu(ilacId, partiNo, req.user) });
   } catch {
     db.exec('ROLLBACK');
     res.status(500).json({ error: 'Geri çağırma kaydedilemedi' });
+  }
+});
+
+// Geri cagirmayi kapatir (is bitti) ya da iptal eder (yanlis kayit): parti yeniden satilabilir
+router.post('/geri-cagirmalar/:id/kapat', yonetici, (req, res) => {
+  const { durum, neden } = req.body || {};
+  if (!['kapandi', 'iptal'].includes(durum)) return res.status(400).json({ error: 'Kapatma ya da iptal seçin' });
+  if (typeof neden !== 'string' || neden.trim().length < 3 || neden.length > 300) return res.status(400).json({ error: 'Nedeni yazın (3-300 karakter)' });
+  db.exec('BEGIN IMMEDIATE');
+  let bitti = false;
+  try {
+    const kayit = geriCagirmaKaydi(req.params.id, req.user.sube_id);
+    if (!kayit) return res.status(404).json({ error: 'Geri çağırma bulunamadı' });
+    if (kayit.durum !== 'acik') return res.status(409).json({ error: 'Bu geri çağırma zaten kapatılmış' });
+    GC.kapat(kayit, { durum, neden, kapatan: req.user.ad_soyad || req.user.kullanici_adi || null });
+    db.exec('COMMIT');
+    bitti = true;
+    // Ayni parti icin acik baska kayit varsa parti hala satilamaz
+    const halaAcik = GC.acikLotlar(req.user.sube_id, kayit.ilac_id).has(GC.lotAnahtari(kayit.parti_no));
+    res.json({ ...geriCagirmaKaydi(kayit.id, req.user.sube_id), hala_acik: halaAcik });
+  } finally {
+    if (!bitti) db.exec('ROLLBACK');
   }
 });
 
@@ -112,16 +182,18 @@ router.get('/imha-adaylari', yonetici, (req, res) => {
   const bugun = yerelGun();
   const sinirli = req.query.limit !== undefined;
   const offset = Math.min(Number.MAX_SAFE_INTEGER, Math.max(0, Number.parseInt(req.query.offset, 10) || 0));
+  const cagrilan = JSON.stringify(GC.cagrilanPartiKimlikleri(req.user.sube_id));
   res.json(
     db
       .prepare(
         `SELECT p.id AS parti_id, p.ilac_id, i.ad AS ilac_adi, p.parti_no, p.skt, p.miktar, i.alis_fiyati,
-                CASE WHEN p.skt < ? THEN 1 ELSE 0 END AS skt_gecmis
+                CASE WHEN p.skt < ? THEN 1 ELSE 0 END AS skt_gecmis,
+                p.id IN (SELECT value FROM json_each(?)) AS geri_cagirma
          FROM ilac_partileri p JOIN ilaclar i ON i.id = p.ilac_id
-         WHERE p.sube_id = ? AND p.miktar > 0 AND p.skt IS NOT NULL AND p.skt < date(?, '+30 days')
-         ORDER BY p.skt, i.ad, p.id${sinirli ? ' LIMIT 100 OFFSET ?' : ''}`
+         WHERE p.sube_id = ? AND p.miktar > 0 AND ((p.skt IS NOT NULL AND p.skt < date(?, '+30 days')) OR p.id IN (SELECT value FROM json_each(?)))
+         ORDER BY geri_cagirma DESC, p.skt, i.ad, p.id${sinirli ? ' LIMIT 100 OFFSET ?' : ''}`
       )
-      .all(bugun, req.user.sube_id, bugun, ...(sinirli ? [offset] : []))
+      .all(bugun, cagrilan, req.user.sube_id, bugun, cagrilan, ...(sinirli ? [offset] : []))
   );
 });
 

@@ -39,6 +39,14 @@ function bildirimOgeleri(user, { yalnizUyarilar = false } = {}) {
     link: yonetici ? '#kalite' : '#stok'
   });
   ekle({
+    kod: 'geri_cagirma_satis',
+    baslik: 'Geri çağrılan kutu satılmış',
+    aciklama: 'Müşteriye ulaşıp kutuyu geri alın; bitince görevi tamamlayın',
+    sayi: () => require('../geriCagirma').acikGorevSayisi(sube),
+    seviye: 'danger',
+    link: '#gorevler'
+  });
+  ekle({
     kod: 'kritik_stok',
     baslik: 'Kritik stok',
     aciklama: 'Stoğu kritik sınırın altına düşen ürünler',
