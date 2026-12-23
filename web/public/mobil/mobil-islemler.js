@@ -395,11 +395,6 @@ window.EczamEklenti = (M) => {
     sepetCiz();
     kapanisUyarisi($('#hs-kapanis'));
     const ekran = $('#hs-alt');
-    katalogKampanyalari().then((liste) => {
-      if (!liste) return;
-      kampanyalar = liste;
-      if ($('#hs-alt') === ekran && liste.length && sepet.size) sepetCiz();
-    });
     get('/api/ayarlar').then((ayar) => {
       if ($('#hs-alt') !== ekran) return;
       indirimLimiti = oturum.kullanici.rol === 'kasiyer' ? ayar.kasiyer_indirim_limiti : 100;
@@ -423,6 +418,12 @@ window.EczamEklenti = (M) => {
           .join('')}</div>`
       : bos('Sepet boş. Ürün arayın ya da barkod okutun.');
     sepetUyarilari(kalemler);
+    // Kampanyalar katalogla birlikte iner; ekran açıldıktan sonra gelen ya da değişen liste tutara yansır
+    if (kalemler.length) katalogKampanyalari().then((liste) => {
+      if (!liste || JSON.stringify(liste) === JSON.stringify(kampanyalar)) return;
+      kampanyalar = liste;
+      if (kutu.isConnected && !satisBekliyor) sepetCiz();
+    });
     kutu.querySelectorAll('[data-arti]').forEach((b) => (b.onclick = () => ((sepet.get(Number(b.dataset.arti)).adet += 1), sepetCiz())));
     kutu.querySelectorAll('[data-eksi]').forEach(
       (b) =>
