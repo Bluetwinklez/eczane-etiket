@@ -44,7 +44,7 @@ class Ios {
   // İlk açılış birkaç dakika sürer; derleme sürerken başlatılır (iş akışındaki "Küçük telefonu önceden aç").
   async oncedenAc() {
     console.log(await this.hazirla());
-    await simctl('boot', this.#cihazlar.kucuk.kimlik);
+    for (const c of Object.values(this.#cihazlar)) await simctl('boot', c.kimlik);
   }
 
   async cihazAyarla({ boy, koyu, buyukYazi }) {
@@ -204,7 +204,7 @@ class Ios {
   }
 
   async gunluk(dosya) {
-    fs.writeFileSync(dosya, await simctl('spawn', this.#kimlik, 'log', 'show', '--last', '15m', '--style', 'compact', '--predicate', 'process == "App" AND messageType >= 16').catch((e) => e.message));
+    fs.writeFileSync(dosya, await simctl('spawn', this.#kimlik, 'log', 'show', '--last', '45m', '--style', 'compact', '--predicate', 'process == "App" AND (messageType >= 16 OR eventMessage CONTAINS "to present")').catch((e) => e.message));
     const dizin = path.join(os.homedir(), 'Library/Logs/DiagnosticReports');
     return fs.existsSync(dizin) && fs.readdirSync(dizin).some((d) => /^App-.*\.ips$/.test(d));
   }

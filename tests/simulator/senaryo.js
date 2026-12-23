@@ -480,13 +480,14 @@ async function baglantiBicimleri() {
     } catch (e) {
       const g = await goruntu(`bicim-${bicimler.length}-hata`).catch(() => ({}));
       bicimler.push({ ad, sorun: e.message, goruntu: g.dosya });
-      bulgu('uyari', 'baglanti', `${ad}: ölçülemedi: ${e.message}`, { goruntu: g.dosya });
+      bulgu('hata', 'baglanti', `${ad}: ölçülemedi: ${e.message}`, { goruntu: g.dosya });
     }
     console.log(JSON.stringify(bicimler.at(-1)));
   };
   const yazarak = async () => { await surucu.dokun('#elle'); await surucu.yaz('#adres', surucu.sunucuAdresi); await surucu.dokun('#baglan'); };
   const okutarak = (koken) => () => qrOkut(koken);
-  await dene('Adres elle yazıldı, sertifika kurulu değil', yazarak);
+  // iPhone'da her biçim yaklaşık bir dakika sürer; http sayfası orada QR ile ölçülür.
+  if (platform === 'android') await dene('Adres elle yazıldı, sertifika kurulu değil', yazarak);
   await dene('QR okutuldu (bilgisayarın varsayılan QR’ı: http)', okutarak(`http://${ip}:3000`));
   fs.writeFileSync(sertifika, await (await fetch('http://127.0.0.1:3000/eczam-ca.crt')).text());
   await surucu.sertifikaKur(sertifika);
@@ -507,7 +508,13 @@ async function tur(t) {
   const cihaz = await surucu.cihazAyarla(t);
   console.log(`== Tur ${t.ad}: ${cihaz}`);
   await surucu.ac();
-  await baglanVeGir();
+  await baglanVeGir().catch(async (e) => {
+    // Yalnız denetçi bağlantısı koptuysa bir kez yeniden açılır; uygulamanın kendi hatası turu durdurur.
+    if (!/^WebView (yanıt vermedi|bağlantısı yok)/.test(e.message)) throw e;
+    const { dosya } = await goruntu('denetci-koptu');
+    bulgu('uyari', 'acilis', `İlk bağlantıda WebView denetçisi yanıt vermedi, uygulama bir kez yeniden açıldı: ${e.message}`, { goruntu: dosya });
+    await yenidenAc();
+  });
   if (t.dil) {
     await git('#/profil');
     await oturmasiniBekle();
