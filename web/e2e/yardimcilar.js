@@ -84,12 +84,33 @@ async function menudenSec(page, key) {
   const link = page.locator(`#nav a[data-key="${key}"]`);
   const cekmece = page.locator('#menu-ac-btn');
   if (await cekmece.isVisible() && (await cekmece.getAttribute('aria-expanded')) === 'false') await cekmece.click();
-  const digerde = await page.locator(`#nav-diger a[data-key="${key}"]`).count();
-  if (digerde) {
-    const diger = page.locator('#nav-diger');
-    if (!(await diger.evaluate((el) => el.open))) await page.locator('#nav-diger > summary').click();
-  }
+  await menuGrubunuAc(page, key);
   await link.click();
 }
 
-module.exports = { test, expect, girisYap, menudenSec };
+// Sayfa menüde bir grubun içindeyse grubun yana açılan listesini açar
+async function menuGrubunuAc(page, key) {
+  const grup = page.locator('#nav-diger > details').filter({ has: page.locator(`a[data-key="${key}"]`) });
+  if (await grup.count() && !(await grup.evaluate((el) => el.open))) await grup.locator('summary').click();
+}
+
+// Alış Faturaları: 14 görünüm "Görünüm" menüsündedir
+async function faturaGorunumu(page, key) {
+  const menu = page.locator('#fa-gorunum');
+  if (!(await menu.evaluate((el) => el.open))) await menu.locator('summary').click();
+  await page.locator(`[data-fa-sekme="${key}"]`).click();
+}
+
+// Kapalı bir menüdeki ya da bölümdeki öğe: önce başlığına basılır, sonra öğe kullanılır
+async function bolumunuAc(oge) {
+  await oge.waitFor({ state: 'attached' });
+  const bolum = oge.locator('xpath=ancestor::details[1]');
+  if ((await bolum.count()) && !(await bolum.evaluate((d) => d.open))) await bolum.locator(':scope > summary').click();
+  return oge;
+}
+const menudenTikla = async (dugme) => (await bolumunuAc(dugme)).click();
+
+// Sayı kutusunun değeri (para kutusu ekranda 1.400,00 yazar; değeri 1400'dür)
+const kutuDegeri = (kutu, beklenen) => expect.poll(() => kutu.evaluate((el) => el.value)).toBe(beklenen);
+
+module.exports = { test, expect, girisYap, menudenSec, menuGrubunuAc, faturaGorunumu, bolumunuAc, menudenTikla, kutuDegeri };

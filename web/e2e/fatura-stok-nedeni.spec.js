@@ -64,6 +64,7 @@ test('toplu onay sonucunda her fatura için tedarikçi ayrı seçilir', async ({
   const iki = hazirla(db, 'NDN-1004', { vkn: '7700000004', ad: 'İkinci Depo' });
   await girisYap(page.request, eczam);
   await page.goto(`${eczam.base}/#faturalar`);
+  await page.locator('#fa-sec').click();
   for (const f of [bir, iki]) await page.locator(`[data-toplu="${f.id}"]`).check();
   await page.locator('#fa-secim-stok').check();
   await page.locator('#fa-secim-onayla').click();

@@ -933,7 +933,7 @@ function anlasilamadi(user, { eski, yerel }) {
     }
   }).map(({ etiket, soru }) => ({ etiket, soru }));
   return { yanit: `Bunu anlayamadım. ${GIZLI_NOT} Ürün adını yazabilir ya da birini seçebilirsiniz:`, secenekler,
-    ...(user.rol === 'admin' && !eski && { ipucu: { metin: 'Bu tür soruları yapay zekâ hizmeti de yanıtlayabilir. Ayarlar’daki “Serbest sohbet” bölümünden açılır.', sayfa: 'sistem' } }),
+    ...(user.rol === 'admin' && !eski && { ipucu: { metin: 'Bu tür soruları yapay zekâ hizmeti de yanıtlayabilir. Ayarlar’daki “Serbest sohbet” bölümünden açılır.', sayfa: 'sistem', bolum: 'yapay-zeka' } }),
     ...(eski && yerel && { netlestir: true }) };
 }
 

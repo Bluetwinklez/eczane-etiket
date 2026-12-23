@@ -457,9 +457,7 @@ body {
 }
 .sayfa-eylemler [hidden],
 .sayfa-eylemler [data-sayfa-komutu] { display: none; }
-.kabuk:has(#content #yeni-ilac-btn) [data-sayfa-komutu="yeni-ilac-btn"],
-.kabuk:has(#content #fa-foto) [data-sayfa-komutu="fa-foto"],
-.kabuk:has(#content #fa-depodan) [data-sayfa-komutu="fa-depodan"] { display: inline-flex; }
+.kabuk:has(#content #yeni-ilac-btn) [data-sayfa-komutu="yeni-ilac-btn"] { display: inline-flex; }
 
 .main,
 :root[data-tasarim="cam"] .main {
@@ -639,8 +637,21 @@ body {
   }
   .topbar h1#page-title { white-space: normal; overflow-wrap: anywhere; }
   .topbar.sayfa-ust { flex-wrap: wrap; }
-  .sayfa-baslik { flex-basis: 100%; }
+  .sayfa-baslik { flex: 1 1 auto; }
   .sayfa-eylemler { justify-content: flex-start; }
+  /* Telefonda satışa alt gezinmeden girilir; sabitleme düğmesi yalnız yıldızdır (adı ekran okuyucuya kalır) */
+  body:has(#alt-cubuk a[data-key="satis"]) .sayfa-eylemler > #ez-yeni-satis-btn { display: none; }
+  #sabitle-btn { min-width: 44px; justify-content: center; }
+  #sabitle-btn .sabit-yazi { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  /* Stok listesi: özet kartları, süzgeçler ve haplar tek satırda yana kayar; liste ilk ekranda başlar */
+  #stok-ozet-kartlari { display: flex; overflow-x: auto; gap: 8px; scrollbar-width: none; }
+  #stok-ozet-kartlari > * { flex: 0 0 150px; padding: 10px 12px; }
+  .stok-filtre-satiri { display: flex; flex-wrap: wrap; }
+  .stok-filtre-satiri > input { flex: 1 0 100%; }
+  .stok-filtre-satiri > select { flex: 1 1 40%; font-size: 13px; }
+  .stok-hap-satiri { flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+  .stok-haplar { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .stok-haplar .stok-hap { flex: 0 0 auto; }
 }
 
 @media print {
@@ -666,22 +677,66 @@ body {
 .toast.warning { background: var(--ez-surface); color: var(--ez-warn); border: 1px solid var(--ez-warn-border); }
 
 .content { padding: var(--ez-bosluk-4) var(--ez-bosluk-6) 96px !important; }
-body:has(#hs-fab:not([hidden]), #asistan-pencere:not([hidden])) #content:not(:has(.satis-ekran)) {
-  padding-bottom: 128px !important;
+/* Asistan ve "Hızlı satış" düğmeleri içeriğin üstünde yüzmez: ekranın altındaki ayrılmış şeritte durur.
+   Satış ekranında aynı yeri kısayol çubuğu tutar. */
+body:has(#hs-fab:not([hidden]), #asistan-pencere:not([hidden])) { --ez-serit: 44px; }
+body:has(#hs-fab:not([hidden]), #asistan-pencere:not([hidden])) .kabuk:not(:has(.satis-ekran))::after {
+  content: '';
+  position: fixed;
+  inset: auto 0 0;
+  z-index: 44;
+  height: var(--ez-serit);
+  background: var(--ez-surface);
+  border-top: 1px solid var(--ez-border);
 }
+body:has(#hs-fab:not([hidden]), #asistan-pencere:not([hidden])) #content:not(:has(.satis-ekran)) {
+  padding-bottom: calc(var(--ez-serit) + var(--ez-bosluk-4)) !important;
+}
+html:has(#hs-fab:not([hidden]), #asistan-pencere:not([hidden])) { scroll-padding-bottom: 60px; }
+body > #hs-fab { right: 60px; bottom: 4px; min-height: 36px; padding: 0 14px; font-size: 13px; border-radius: var(--ez-kose-kontrol); box-shadow: none; }
+body > .kabuk ~ #asistan-pencere { right: 16px; bottom: 4px; }
+body > .kabuk ~ #asistan-pencere > button#asistan-ac {
+  flex: 0 0 36px;
+  width: 36px;
+  height: 36px;
+  min-height: 36px;
+  margin-right: 0;
+  border: 1px solid var(--ez-border);
+  border-radius: var(--ez-kose-kontrol);
+  background: var(--ez-surface);
+  color: var(--ez-accent-fg);
+  box-shadow: none;
+}
+.nav-hizli-satis { display: none; }
 body:has(.modal-backdrop, .hs-perde, [aria-modal="true"]:not([hidden]), dialog[open]) :is(#hs-fab, #asistan-pencere) {
   visibility: hidden;
 }
-@media (min-width: 801px) {
-  body:has(.f-cubuk) #hs-fab { bottom: calc(var(--ez-alt-cubuk-yukseklik) + 22px); }
-  body:has(.f-cubuk) #asistan-pencere { bottom: calc(var(--ez-alt-cubuk-yukseklik) + max(16px, env(safe-area-inset-bottom))); }
+@media (min-width: 801px) and (pointer: coarse) {
+  body:has(#hs-fab:not([hidden]), #asistan-pencere:not([hidden])) { --ez-serit: 52px; }
+  body > #hs-fab { right: 68px; min-height: 44px; }
+  body > .kabuk:not(:has(.satis-ekran)) ~ #asistan-pencere > button#asistan-ac { flex-basis: 44px; width: 44px; height: 44px; min-height: 44px; }
 }
 @media (max-width: 800px) {
-  body #hs-fab { bottom: calc(max(12px, env(safe-area-inset-bottom)) + 80px); }
   .content { padding: 14px 14px 104px !important; }
-  body:has(#hs-fab:not([hidden]), #asistan-pencere:not([hidden])) #content:not(:has(.satis-ekran)) {
-    padding-bottom: calc(176px + env(safe-area-inset-bottom)) !important;
-  }
+  /* Şerit alt gezinmeyi de içine alır; düğmeler onun üstünde durur */
+  body:has(#hs-fab:not([hidden]), #asistan-pencere:not([hidden])) { --ez-serit: calc(max(12px, env(safe-area-inset-bottom)) + 120px); }
+  html:has(#hs-fab:not([hidden]), #asistan-pencere:not([hidden])) { scroll-padding-bottom: 140px; }
+  body > #hs-fab { right: 66px; bottom: calc(max(12px, env(safe-area-inset-bottom)) + 68px); min-height: 44px; }
+  body > #hs-fab .hs-fab-yazi { display: inline; }
+  body > .kabuk ~ #asistan-pencere { right: 0; bottom: calc(max(12px, env(safe-area-inset-bottom)) + 68px); }
+  body > .kabuk ~ #asistan-pencere > button#asistan-ac { flex-basis: 44px; width: 44px; height: 44px; min-height: 44px; margin-right: 14px; }
+}
+@media (max-width: 600px) {
+  /* Telefonda satışa alt gezinmeden girilir; hızlı satış "Tüm menü" içindedir, asistan gezinmenin yanında durur */
+  body:has(#hs-fab:not([hidden]), #asistan-pencere:not([hidden])) { --ez-serit: calc(max(12px, env(safe-area-inset-bottom)) + 68px); }
+  html:has(#hs-fab:not([hidden]), #asistan-pencere:not([hidden])) { scroll-padding-bottom: 90px; }
+  body > #hs-fab { display: none; }
+  body > .kabuk ~ #asistan-pencere { bottom: calc(max(12px, env(safe-area-inset-bottom)) + 8px); }
+  body:has(#asistan-pencere:not([hidden])) #alt-cubuk { right: 66px; }
+  .ust-menu .nav-hizli-satis { display: flex; width: 100%; min-height: 44px; border: 0; background: transparent; box-shadow: none; justify-content: flex-start; }
+}
+@media print {
+  .kabuk::after { display: none !important; }
 }
 
 /* ==========================================================================
@@ -788,7 +843,6 @@ body:has(.modal-backdrop, .hs-perde, [aria-modal="true"]:not([hidden]), dialog[o
 }
 @media (prefers-reduced-motion: reduce) { .v15-ins, .v15-ins.acik { transition: none; } }
 /* Sayfanın sonunda yüzen "Hızlı satış" düğmesi alt şeridin üstüne binmez */
-.v15-wrap { padding-bottom: 76px; }
 
 .v15-board {
   display: flex;
@@ -1823,7 +1877,9 @@ main textarea:focus {
   gap: var(--ez-bosluk-2);
 }
 .stok-filtre-satiri > :is(input, select) { min-width: 0; width: 100%; }
-.stok-haplar { display: flex; flex-wrap: wrap; gap: var(--ez-bosluk-2); margin-top: var(--ez-bosluk-3); }
+.stok-hap-satiri { display: flex; align-items: center; justify-content: space-between; gap: var(--ez-bosluk-3); margin-top: var(--ez-bosluk-3); }
+.stok-hap-satiri > :is(details, a) { flex: 0 0 auto; }
+.stok-haplar { display: flex; flex-wrap: wrap; gap: var(--ez-bosluk-2); min-width: 0; }
 .stok-haplar .stok-hap {
   display: inline-flex;
   align-items: center;
@@ -1855,7 +1911,6 @@ main textarea:focus {
 .stok-liste .operasyon-tablo .badge { white-space: nowrap; }
 .stok-liste .satir-menu-liste { right: max(var(--ez-bosluk-4), env(safe-area-inset-right)); }
 .stok-liste-alt { color: var(--ez-muted); font-variant-numeric: tabular-nums; }
-.stok-araclar { margin: var(--ez-bosluk-3) 0; }
 
 @media (max-width: 1100px) {
   .ozet-ana-izgara { grid-template-columns: minmax(0, 1fr); }
@@ -2260,8 +2315,7 @@ main textarea:focus {
   min-width: 0;
 }
 
-.recete-alan > label,
-.recete-alan small {
+.recete-alan > label:not(.satis-recete-onay) {
   display: block;
   font-size: 11px;
   font-weight: 700;
@@ -2275,14 +2329,14 @@ main textarea:focus {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 36px;
-  padding: 0 10px;
+  min-height: 40px;
+  padding: 0 12px;
   border-radius: var(--ez-kose-kontrol);
   border: 1px solid var(--ez-border);
-  background: var(--ez-surface-2);
+  background: var(--ez-surface);
   color: var(--ez-text);
-  font-size: 12.5px;
-  font-weight: 700;
+  font-size: 13px;
+  font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
   margin: 0 !important;
@@ -2876,12 +2930,7 @@ main textarea:focus {
 
 .odeme-tip-sec[hidden] { display: none; }
 
-body:has(.satis-ekran) #asistan-pencere {
-  bottom: 0;
-  right: 12px;
-}
-
-body:has(.satis-ekran) #asistan-ac { min-height: 40px; height: 40px; flex-basis: 40px; }
+body:has(.satis-ekran) > .kabuk ~ #asistan-pencere { bottom: 2px; }
 .satis-ekran .f-cubuk { right: 72px; }
 
 @media (max-width: 800px), (pointer: coarse) {
@@ -2889,6 +2938,7 @@ body:has(.satis-ekran) #asistan-ac { min-height: 40px; height: 40px; flex-basis:
 }
 
 @media (max-width: 800px) {
+  .satis-ekran .f-cubuk { display: none; }
   .satis-ekran .odeme-sonuc {
     position: fixed;
     left: 0;
@@ -2902,14 +2952,10 @@ body:has(.satis-ekran) #asistan-ac { min-height: 40px; height: 40px; flex-basis:
   .satis-ekran .odeme-alt .net-toplam-kutu { padding: 8px 12px; }
   .satis-ekran .odeme-alt .net-toplam-kutu strong { font-size: 26px; }
   .satis-ekran .odeme-alt .satis-dugme--buyuk { min-height: 44px; font-size: 14px; }
-  .satis-ekran .odeme-sonuc .satis-dugme--buyuk { width: calc(100% - 72px); }
   .satis-ekran .odeme-panel { overflow: visible; }
   body:has(.satis-ekran) #pos-sepet-cubuk { display: none; }
-  body:has(.satis-ekran) #asistan-pencere,
-  body:has(.satis-ekran):has(.pos-sepet-cubuk:not([hidden])) #asistan-pencere {
-    bottom: calc(86px + env(safe-area-inset-bottom));
-  }
-  body:has(.satis-ekran) #asistan-ac { height: 44px; min-height: 44px; flex-basis: 44px; }
+  body:has(.satis-ekran) > .kabuk ~ #asistan-pencere { bottom: calc(max(12px, env(safe-area-inset-bottom)) + 8px); }
+  body:has(.satis-ekran):has(#asistan-pencere:not([hidden])) #alt-cubuk { right: 66px; }
   .satis-ust-kutu { padding: 8px; gap: 8px; }
   .satis-ekran .segman { flex-wrap: nowrap; width: 100%; gap: 0; }
   .satis-ekran .segman-oge { flex: 1 1 auto; min-width: 0; min-height: 40px; padding: 0 4px !important; font-size: 11px !important; }
@@ -2985,36 +3031,6 @@ body:has(.satis-ekran) #asistan-ac { min-height: 40px; height: 40px; flex-basis:
   font-size: 10.5px;
   font-weight: 700;
   line-height: 1.3;
-}
-
-.f-tus--ana {
-  background: var(--ez-accent) !important;
-  border-color: var(--ez-accent) !important;
-  color: var(--ez-btn-fg) !important;
-  font-weight: 700 !important;
-}
-
-.f-tus--ana:hover {
-  background: var(--ez-accent-hover) !important;
-  color: var(--ez-btn-fg) !important;
-}
-
-.f-tus--ana kbd {
-  background: var(--ez-accent-hover);
-  border-color: var(--ez-btn-overlay);
-  color: var(--ez-btn-fg);
-}
-
-.f-tus--tehlike {
-  background: var(--ez-crit-soft) !important;
-  border-color: var(--ez-crit-border) !important;
-  color: var(--ez-crit) !important;
-}
-
-.f-tus--tehlike kbd {
-  background: var(--ez-surface);
-  border-color: var(--ez-crit-border);
-  color: var(--ez-crit);
 }
 
 /* 1024 px kasa ekranı: tahsilat yanda kalır, toplam ve "Satışı Tamamla" kaydırmadan görünür. */

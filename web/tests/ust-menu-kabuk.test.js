@@ -7,7 +7,7 @@ const { runInNewContext } = require('node:vm');
 const kok = join(__dirname, '..', '..');
 const oku = (yol) => readFileSync(join(kok, yol), 'utf8');
 
-test('web kabuğu sol dikey menüsüz, iki satırlı yatay üst gezinme kullanır', () => {
+test('web kabuğunda tek menü, üst çubuk ve sayfa başlığı vardır', () => {
   const html = oku('web/public/index.html');
   assert.doesNotMatch(html, /<aside[^>]*class="sidebar"/);
   assert.doesNotMatch(html, /id="kenar-btn"/);
@@ -22,7 +22,7 @@ test('web kabuğu sol dikey menüsüz, iki satırlı yatay üst gezinme kullanı
   assert.match(html, /id="ez-yeni-satis-btn"/);
 });
 
-test('üst menü sekmeleri ve Diğer açılır menüsü rol yetkilerini korur', () => {
+test('menü sayfaları ve açılır grupları rol yetkilerini korur', () => {
   const nav = {};
   const app = oku('web/public/js/app.js').replace(/\binit\(\);\s*$/, '');
   const { sayfalar, ciz } = runInNewContext(app + `
@@ -42,9 +42,11 @@ test('üst menü sekmeleri ve Diğer açılır menüsü rol yetkilerini korur', 
   ciz('admin', true);
   const anahtarlar = () => Array.from(nav.innerHTML.matchAll(/data-key="([^"]+)"/g), ([, key]) => key);
   assert.deepEqual(anahtarlar().sort(), Array.from(sayfalar).sort());
-  const [ust, diger] = nav.innerHTML.split('<details');
+  const [ust, diger] = nav.innerHTML.split('id="nav-diger"');
   assert.match(ust, /data-key="anasayfa".*data-key="satis".*data-key="ilaclar".*data-key="faturalar"/s);
   assert.match(diger, /data-key="raporlar"/);
+  // Her gün açılan sayfalar grubun içinde kaybolmaz: hiç sabitleme yapılmamışken de tek tıktadır
+  for (const key of ['kasa-kapanisi', 'veresiye', 'mal-kabul']) assert.match(ust, new RegExp(`data-key="${key}"`));
 
   ciz('admin', false);
   assert.ok(!anahtarlar().includes('telefon-bagla'));
@@ -56,7 +58,7 @@ test('üst menü sekmeleri ve Diğer açılır menüsü rol yetkilerini korur', 
   for (const key of ['faturalar', 'raporlar', 'kullanicilar', 'mal-kabul']) assert.ok(!anahtarlar().includes(key));
 });
 
-test('menü sayaçları güncel stok uyarılarını ve okunmamış fatura bildirimlerini gösterir', () => {
+test('menü sayaçları güncel stok uyarılarını ve onay bekleyen fatura sayısını gösterir', () => {
   const stok = {};
   const fatura = {};
   const app = oku('web/public/js/app.js').replace(/\binit\(\);\s*$/, '');
@@ -69,9 +71,10 @@ test('menü sayaçları güncel stok uyarılarını ve okunmamış fatura bildir
     ogeler: [
       { kod: 'skt_yakin', sayi: 2 },
       { kod: 'kritik_stok', sayi: 100 },
-      { kod: 'fatura_okunamadi', sayi: 2, link: '#faturalar?durum=hata' }
+      { kod: 'fatura_okunamadi', sayi: 7, link: '#faturalar?durum=hata' },
+      { kod: 'fatura_onay_bekliyor', sayi: 2 }
     ],
-    fatura: { okunmamis: 2 }
+    fatura: { okunmamis: 5 }
   });
   assert.equal(stok.hidden, false);
   assert.equal(stok.textContent, '99+');

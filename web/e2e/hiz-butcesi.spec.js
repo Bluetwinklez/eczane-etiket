@@ -124,7 +124,7 @@ test('ölçüm: cam girişinde ve hafif kipte en uzun görev', async ({ browser,
         await page.fill('#kullanici_adi', 'admin');
         await page.fill('#sifre', eczam.sifre);
         await page.locator('#login-form button[type="submit"]').click();
-        await expect(page.locator('.v15-kpi-deger').first()).toBeVisible({ timeout: 20000 });
+        await expect(page.locator('.operasyon-kpi > strong').first()).toBeVisible({ timeout: 20000 });
         sureler.push(await page.evaluate(async () => {
           await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
           return Math.max(Number(sessionStorage.getItem('posGirisEnUzun')), window.enUzunGorev());
@@ -368,7 +368,7 @@ test('kasa sayfasından çıkınca geciken parti yanıtı başka sayfada onay a�
   await arama.press('Enter');
   await partiIstegi.soz;
   await page.evaluate(() => { window.location.hash = '#anasayfa'; });
-  await expect(page.locator('.v15-kpi-deger').first()).toBeVisible();
+  await expect(page.locator('.operasyon-kpi > strong').first()).toBeVisible();
   await expect(page.locator('#sakli-sayfalar [data-sakli-sayfa="satis"]')).toHaveCount(1);
   partiYaniti.ac();
   await page.waitForLoadState('networkidle');
@@ -430,8 +430,11 @@ test('geciken destek kartlari ilk KPI yi bekletmez; fatura karti ve rozeti sonra
   await page.click('#login-form button[type="submit"]');
 
   // Tum destek karti istekleri kapida beklerken ilk KPI cizilir.
-  const kpiDeger = page.locator('.v15-kpiler .v15-kpi-deger').first();
+  const kpiDeger = page.locator('.operasyon-kpi > strong').first();
   await kpiDeger.waitFor({ state: 'visible', timeout: 20000 });
+  // Banko tahtası aynı sayfanın ikinci panosudur; istekler sürerken de açılır
+  await page.evaluate(() => { window.location.hash = '#anasayfa?pano=banko'; });
+  await expect(page.locator('.v15-kpiler .v15-kpi-deger').first()).toBeVisible();
   await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
 
   expect(bekleyenDestek).toBeGreaterThan(0);
@@ -465,7 +468,7 @@ test('yeni rotaya gecildiginde geciken ana sayfa destek karti yaniti yeni sayfay
     await route.continue();
   });
 
-  await page.goto(eczam.base + '/#anasayfa');
+  await page.goto(eczam.base + '/#anasayfa?pano=banko');
   await page.locator('.v15-kpiler .v15-kpi-deger').first().waitFor({ state: 'visible', timeout: 20000 });
 
   // Destek kartlari donmeden baska bir rotaya gec.
@@ -503,7 +506,7 @@ test('kasiyer rolunde fatura ve yonetici destek kartlari istenmez, ilk KPI hemen
   });
 
   await page.setViewportSize({ width: 1366, height: 768 });
-  await page.goto(eczam.base + '/#anasayfa');
+  await page.goto(eczam.base + '/#anasayfa?pano=banko');
   await expect(page.locator('.v15-kpiler .v15-kpi-deger').first()).toBeVisible({ timeout: 20000 });
   expect(bekleyenDestek).toBeGreaterThan(0);
 

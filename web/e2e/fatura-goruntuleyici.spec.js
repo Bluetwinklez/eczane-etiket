@@ -3,7 +3,7 @@
 // goruntuleyici acilir (buyut, dondur, sayfa, Esc), suzgec ve siralama calisir, Excel suzgecle ayni adresi kullanir.
 const { join } = require('node:path');
 const { mkdirSync } = require('node:fs');
-const { test, expect, girisYap } = require('./yardimcilar');
+const { test, expect, girisYap, bolumunuAc } = require('./yardimcilar');
 
 const GORUNTU = process.env.ECZAM_TARAMA_KLASORU || '';
 
@@ -82,6 +82,7 @@ test('fatura listesi: kucuk resim, goruntuleyici, suzgec, siralama ve Excel', as
   await expect(gorucu).toHaveCount(0);
 
   // Suzgec: okunamayanlar (yok) ve tedarikci
+  await page.locator('#fa-suzgec-ac').click();
   await page.locator('#fa-durum').selectOption('hata');
   await expect(page.locator(`tr[data-id="${id}"]`)).toHaveCount(0);
   await expect(page.locator('#fa-excel')).toHaveAttribute('href', /durum=hata/);
@@ -97,6 +98,7 @@ test('fatura listesi: kucuk resim, goruntuleyici, suzgec, siralama ve Excel', as
   await expect(page.locator('[data-sirala="toplam"]')).toContainText('▲');
   await expect(page.locator('#fa-excel')).toHaveAttribute('href', /sirala=toplam&yon=artan/);
   const indirme = page.waitForEvent('download');
+  await page.locator('#fa-diger > summary').click();
   await page.locator('#fa-excel').click();
   expect((await indirme).suggestedFilename()).toMatch(/^faturalar-.*\.xlsx$/);
 
@@ -145,7 +147,9 @@ test('fatura listesi ve kalem detayı yan yana; seçim ve durum çipi ilgili fat
     return { x: r.x, y: r.y, width: r.width };
   }));
   expect(sag.x).toBeGreaterThanOrEqual(sol.x + sol.width);
-  expect(sag.y).toBe(sol.y);
+  // Panel süzgeçlerin altından değil, içerik alanının en üstünden başlar
+  expect(sag.y).toBeLessThanOrEqual(sol.y);
+  expect(sag.y).toBe(await page.locator('.ust-nav').evaluate((e) => Math.round(e.getBoundingClientRect().bottom)));
 
   const chip = page.locator('[data-fa-durum="onay_bekleyen"]');
   await chip.click();
@@ -182,7 +186,7 @@ test('fatura ayrintisi yan onizleme: sayfa gecisi, dondurme, yakinlastirma ve fo
 
   // Formda kaydedilmemis duzenleme yap
   const notAlani = page.locator('#fa-form input[name="notlar"]');
-  await notAlani.fill('Yan onizleme kontrol notu');
+  await (await bolumunuAc(notAlani)).fill('Yan onizleme kontrol notu');
 
   // Sayfa gecisi (sonraki dugme ve kucuk resim)
   await onizleme.getByRole('button', { name: 'Sonraki sayfa' }).click();
@@ -234,8 +238,10 @@ test('fatura listesi telefonda tasmaz; yapay zeka yoksa uyari gorunur', async ({
   delete process.env.ANTHROPIC_API_KEY;
   try {
     await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(eczam.base + '/#sistem?bolum=yapay-zeka');
+    await expect(page.locator('#ai-kart')).toContainText('Yapay zekâ bağlantısı');
     await page.goto(eczam.base + '/#faturalar');
-    await expect(page.locator('#fa-yz-uyari')).toContainText('Yapay zekâ bağlantısı');
+    await expect(page.locator('#fa-liste-kart')).toBeVisible();
     const tasma = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(tasma).toBeLessThanOrEqual(4);
     if (GORUNTU) {
@@ -398,7 +404,7 @@ test('satın alma paneli: dört öncelikli kart, açılabilir göstergeler, onay
   await expect(page.locator(`#fa-liste-kart tbody tr[data-id="${onaysizId}"]`)).toBeFocused();
 
   // Faturalar -> Ay Sonu Raporu sekmesi ve Raporlar ekranındaki Ay Sonu Alış Özeti aynı rapor kimliğini gösterir
-  await page.locator('[data-fa-sekme="raporlar"]').click();
+  await page.locator('[data-fa-ana="raporlar"]').click();
   await expect(page.locator('#fa-rapor-genel')).toContainText('17.850,00');
   const kimlik1 = await page.locator('#fa-rapor-kimlik code').textContent();
   expect(kimlik1).toBeTruthy();
@@ -438,7 +444,7 @@ test.describe('tedarikçi ve maliyet grafikleri', () => {
       VALUES (?, 1, 'Deneme Grafik Urun', '8690000000035', 210, 0, 'Adet', 85, 0, 0, 17850, ?)`).run(id, urun);
 
     await page.goto(eczam.base + '/#tedarikciler');
-    await page.getByRole('link', { name: depo + ' alış grafikleri' }).tap();
+    await (await bolumunuAc(page.locator(`a[aria-label="${depo} alış grafikleri"]`))).tap();
     await expect(page.getByLabel('Tedarikçi', { exact: true })).toHaveValue(depo);
     const kart = page.locator('[data-net-alis="TRY"]');
     const nokta = page.getByRole('list', { name: 'Net alış grafiği · TRY' }).getByRole('button', { name: /17\.850,00 TL/ });
@@ -489,7 +495,7 @@ test('satın alma paneli ve sekmeler: 390, 768, 1366, 1440, 1920 ve açık/koyu 
     // Koyu ve açık temada sekme ve diğer göstergeler etkileşimi çalışır
     await page.locator('#fa-panel-diger summary').click();
     await expect(page.locator('#fa-panel-diger [data-fa-kart]')).toHaveCount(8);
-    await page.locator('[data-fa-sekme="raporlar"]').click();
+    await page.locator('[data-fa-ana="raporlar"]').click();
     await expect(page.locator('#fa-rapor-genel')).toBeVisible();
   }
 });

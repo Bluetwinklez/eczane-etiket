@@ -26,13 +26,13 @@ for (const [genislik, dil] of [[390, 'tr'], [1024, 'en']]) {
     let yanit = saglik();
     await page.goto(eczam.base + '/');
     expect((await (await yanit).json()).durum).toBe('kritik');
-    const kart = page.locator('.card', { has: page.locator('#yedek-saglam') });
+    const kart = page.locator('.ana-uyari', { has: page.locator('#yedek-saglam') });
     await expect(page.locator('#yedek-saglam')).toHaveText(metin);
     await expect(kart).toContainText('Diskte yer kalmadı');
-    expect((await new AxeBuilder({ page }).include('.card:has(#yedek-saglam)').analyze()).violations.map((v) => v.id)).toEqual([]);
+    expect((await new AxeBuilder({ page }).include('.ana-uyari:has(#yedek-saglam)').analyze()).violations.map((v) => v.id)).toEqual([]);
 
     yanit = saglik();
-    await kart.locator('a[href="#sistem"]').focus();
+    await kart.locator('a[href="#sistem?bolum=yedek"]').focus();
     await page.keyboard.press('Enter');
     await yanit;
     await expect(page.locator('#ys-saglam')).toHaveText(metin);

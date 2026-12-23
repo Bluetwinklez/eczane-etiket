@@ -97,7 +97,8 @@ const UI = (function () {
     (baslangic || dugmeler()[0] || pencere).focus();
     return () => {
       pencere.removeEventListener('keydown', tab);
-      if (onceki?.isConnected) onceki.focus();
+      // Kapanan bir menüden açılan pencere, odağı menünün düğmesine geri verir
+      if (onceki?.isConnected) (onceki.checkVisibility?.() === false && onceki.closest('details')?.querySelector('summary') || onceki).focus();
     };
   }
 

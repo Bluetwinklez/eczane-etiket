@@ -112,7 +112,8 @@ test('menüdeki bütün sayfalarda arama veya pencere taslağı korunur', async 
       const geri = (modal ? pencere(page) : icerik(page)).locator(metin).first();
       const korundu = (await geri.count()) > 0 && await geri.inputValue() === yazilan;
       console.log(`S1 | ${rota} | ${korundu ? 'korundu' : 'kayboldu'}`);
-      expect.soft(korundu, rota).toBe(true);
+      // Alış Faturaları'nda arama bilerek unutulur: eski arama fatura saklamasın (yazılı istek)
+      expect.soft(korundu, rota).toBe(rota !== 'faturalar');
     });
   }
 });
@@ -154,6 +155,7 @@ test('saklı fatura listesinin tarih düğmesi belge seçicilerine karışmaz', 
   const dugme = page.locator('#fa-tarihsiz');
   await expect(dugme).toBeVisible();
   const bekleme = await geciktir(page, '**/api/faturalar?*');
+  await page.locator('#fa-suzgec-ac').click();
   await page.locator('#fa-durum').selectOption('hata');
   await bekleme.istek;
   await git(page, 'destek');
@@ -244,6 +246,7 @@ test('fotoğraf yüklemesi ve OCR arkada tamamlanır', async ({ page, eczam }) =
     return okuyucu(...args);
   };
   try {
+    await page.locator('#fa-ekle > summary').click();
     await page.locator('#fa-dis-okuma').check();
     await page.locator('#fa-foto').setInputFiles({ name: 'test.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(jpg, 'base64') });
     await bekleme.istek;
@@ -261,7 +264,7 @@ test('fotoğraf yüklemesi ve OCR arkada tamamlanır', async ({ page, eczam }) =
     await icerik(page).locator('[data-sayfa]').first().click();
     const gorucu = page.getByRole('dialog', { name: 'Fatura görüntüleyici' });
     await gorucu.locator('[data-g=dondur]').click();
-    await gorucu.getByRole('combobox', { name: 'Başka sayfaya geç' }).selectOption('destek');
+    await git(page, 'destek');
     await expect(gorucu).toBeHidden();
     await kimliklerBenzersiz(page);
     await page.keyboard.press('Escape');
@@ -279,6 +282,7 @@ const csv = (ad) => ({
 
 test('CSV ürün içe aktarımı arkada biter ve liste yenilenir', async ({ page, eczam }) => {
   await ac(page, eczam, 'ilaclar');
+  await page.locator('#stok-diger > summary').click();
   await page.locator('#ice-aktar-btn').click();
   await page.locator('#ia-dosya').setInputFiles(csv('S1 CSV ürünü'));
   await expect(pencere(page).locator('[data-action=uygula]')).toBeEnabled();
@@ -296,6 +300,7 @@ test('toplu fiyat uygulaması arkada biter ve yeni fiyat görünür', async ({ p
   const fiyat = () => eczam.veritabani.prepare("SELECT satis_fiyati FROM ilaclar WHERE ad = 'Parol 500mg 20 Tablet'").get().satis_fiyati;
   const onceki = fiyat();
   await icerik(page).locator(metin).first().fill('Parol 500');
+  await page.locator('#stok-diger > summary').click();
   await page.locator('#toplu-fiyat-btn').click();
   await pencere(page).locator('[data-action=onizle]').click();
   await expect(pencere(page).locator('[data-action=uygula]')).toBeEnabled();
@@ -309,6 +314,7 @@ test('toplu fiyat uygulaması arkada biter ve yeni fiyat görünür', async ({ p
 
 test('geciken toplu fiyat penceresi yalnızca İlaçlar sayfasında açılır', async ({ page, eczam }) => {
   await ac(page, eczam, 'ilaclar');
+  await page.locator('#stok-diger > summary').click();
   await expect(page.locator('#toplu-fiyat-btn')).toBeVisible();
   const bekleme = await geciktir(page, '**/api/ilaclar/filtreler');
   await page.locator('#toplu-fiyat-btn').click();
@@ -362,7 +368,7 @@ test('veri taşıma: yoklama sayfa dışında sürer, sonuç penceresi kendi say
   const bekleme = await geciktir(page, '**/api/veri-tasima/aktarim');
   await page.locator('#vt-aktar').click();
   const onay = page.getByRole('dialog', { name: 'Veri aktarımını başlat' });
-  await onay.getByLabel('Başka sayfaya geç').selectOption('destek');
+  await git(page, 'destek');
   await expect(pencere(page)).toHaveCount(0);
   await git(page, 'veri-tasima');
   await onay.getByRole('button', { name: 'Aktarımı başlat' }).click();
@@ -429,6 +435,8 @@ test('Sistem sayfası toplu işin sonucunu bir sonraki yoklamada gösterir', asy
     return r.fulfill({ json: { eksik: Number(calisiyor), calisiyor, toplam: 1, tamamlanan: Number(!calisiyor), hatali: 0, bitis: !calisiyor } });
   });
   await ac(page, eczam, 'sistem');
+  // Yapay zekâ kartı kendi bölümündedir
+  await page.locator('#ayar-atlama a[href="#ayar-grup-yapay-zeka"]').click();
   await expect(page.getByRole('combobox', { name: 'Hazırlanacak ürün sayısı' })).toHaveValue('50');
   await page.locator('#toplu-basla').click();
   await expect.poll(() => basladi).toBe(true);
@@ -488,7 +496,7 @@ test('açık formdan menüye geçilir ve sorgulu dönüş taslağı silmez', asy
   await page.locator('#yeni-gider-btn').click();
   const alan = pencere(page).locator('[name=aciklama]');
   await alan.fill('S1 bekleyen form');
-  await pencere(page).getByRole('combobox', { name: 'Başka sayfaya geç' }).selectOption('destek');
+  await git(page, 'destek');
   await expect(page.locator('#nav a.active')).toHaveAttribute('href', '#destek');
   await kimliklerBenzersiz(page);
   await expect(pencere(page)).toHaveCount(0);
@@ -562,7 +570,8 @@ test('fatura listesi geç yanıtla çizilirken arama alanını ve odağı korur'
   expect(await ilkAlan.evaluate((eleman) => eleman === document.activeElement)).toBe(true);
   await git(page, 'destek');
   await git(page, 'faturalar');
-  await expect(alan).toHaveValue('Deneme Urun 1 ');
+  // Arama metni sayfalar arasında taşınmaz
+  await expect(alan).toHaveValue('');
 });
 
 test('Reçete Kontrol başvuru aramasının sonuçları alanı veya odağı değiştirmez', async ({ page, eczam }) => {

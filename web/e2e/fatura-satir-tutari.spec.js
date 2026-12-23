@@ -1,7 +1,7 @@
 // Miktar, fiyat ya da iskonto değişince satır tutarı ve KDV ekranda yeniden hesaplanır; elle yazılan tutardaki fark satırda görünür.
 const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
-const { test, expect, girisYap } = require('./yardimcilar');
+const { test, expect, girisYap, kutuDegeri } = require('./yardimcilar');
 
 async function faturaHazirla(page, eczam) {
   await girisYap(page.request, eczam);
@@ -18,11 +18,11 @@ test('masaüstünde miktar 10 → 20 olunca tutar ve KDV hemen iki katına çık
   await page.goto(`${eczam.base}/#faturalar?fatura=${id}`);
   const satir = page.locator('#fa-kalemler tbody tr').first();
   const alan = (a) => satir.locator(`[data-a="${a}"]`);
-  await expect(alan('tutar')).toHaveValue('150');
+  await kutuDegeri(alan('tutar'), '150');
   await alan('miktar').fill('20');
-  await expect.poll(async () => Number(await alan('tutar').inputValue())).toBeCloseTo(300, 0);
-  await expect.poll(async () => Number(await alan('kdv_tutari').inputValue())).toBeCloseTo(30, 0);
-  await expect(page.locator('#fa-sabit-toplam [data-t="fark"]')).toContainText('✗ Fark');
+  await expect.poll(async () => Number(await alan('tutar').evaluate((el) => el.value))).toBeCloseTo(300, 0);
+  await expect.poll(async () => Number(await alan('kdv_tutari').evaluate((el) => el.value))).toBeCloseTo(30, 0);
+  await expect(page.locator('#fa-sabit-toplam [data-t="fark"]')).toContainText('Fark');
   await page.getByRole('button', { name: 'Kaydet', exact: true }).click();
   await expect(page.getByText('Fatura kaydedildi')).toBeVisible();
   expect(kalem().miktar).toBe(20);
@@ -38,12 +38,12 @@ test('masaüstünde tutar elle yazılırsa korunur ve fark satırda ve özette h
   await satir.locator('[data-a="tutar"]').fill('150');
   await satir.locator('[data-a="miktar"]').fill('20');
   await expect(satir.locator('.fa-tutar-fark')).toHaveText('miktar × fiyat: 299,99 TL');
-  await expect(satir.locator('[data-a="tutar"]')).toHaveValue('150');
-  await expect(page.locator('#fa-sabit-toplam [data-t="fark"]')).toHaveText('✗ 1 satırda tutar, miktar × fiyatla uyuşmuyor');
+  await kutuDegeri(satir.locator('[data-a="tutar"]'), '150');
+  await expect(page.locator('#fa-sabit-toplam [data-t="fark"]')).toHaveText('1 satırda tutar, miktar × fiyatla uyuşmuyor');
   // Belge toplamı da tutmuyorsa ikisi birlikte görünür
   await satir.locator('[data-a="tutar"]').fill('100');
-  await expect(page.locator('#fa-sabit-toplam [data-t="fark"]')).toContainText('✗ Fark:');
-  await expect(page.locator('#fa-sabit-toplam')).toContainText('✗ 1 satırda tutar, miktar × fiyatla uyuşmuyor');
+  await expect(page.locator('#fa-sabit-toplam [data-t="fark"]')).toContainText('Fark:');
+  await expect(page.locator('#fa-sabit-toplam')).toContainText('1 satırda tutar, miktar × fiyatla uyuşmuyor');
 });
 
 test('telefonda miktar değişince tutar yeniden hesaplanır; elle yazılan tutarın farkı formda görünür', async ({ page, eczam }) => {

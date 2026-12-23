@@ -274,7 +274,7 @@
                     <td class="num"><input type="text" inputmode="numeric" role="spinbutton" data-sayi-alan="0" class="imha-adet" data-parti="${a.parti_id}" min="1" max="${a.miktar}" value="${a.miktar}" style="width:80px" aria-label="${UI.esc(a.ilac_adi)} ${WebDil.t('İmha adedi')}" /></td></tr>`
                 )
                 .join('')
-            : '<tr><td colspan="6" class="empty-state">İmha adayı ürün yok 🎉</td></tr>'
+            : '<tr><td colspan="6" class="empty-state">İmha adayı ürün yok</td></tr>'
         }</tbody></table>
         ${
           adaylar.length
@@ -333,7 +333,7 @@
   const view = {
     async render(container, { user, sorgu }) {
       const yonetici = user.rol === 'admin' || user.rol === 'eczaci';
-      const sekmeler = [{ k: 'sicaklik', ad: '❄️ Soğuk Zincir' }, ...(yonetici ? [{ k: 'geri', ad: '⚠️ Geri Çağırma' }, { k: 'imha', ad: '🗑️ İmha Tutanağı' }] : [])];
+      const sekmeler = [{ k: 'sicaklik', ad: 'Soğuk Zincir' }, ...(yonetici ? [{ k: 'geri', ad: 'Geri Çağırma' }, { k: 'imha', ad: 'İmha Tutanağı' }] : [])];
       let aktif = sekmeler.some((s) => s.k === sorgu?.get('sekme')) ? sorgu.get('sekme') : 'sicaklik';
       const ciz = async () => {
         container.innerHTML = sekmeCubugu(sekmeler, aktif) + '<div id="kalite-icerik"><div class="empty-state">Yükleniyor...</div></div>';

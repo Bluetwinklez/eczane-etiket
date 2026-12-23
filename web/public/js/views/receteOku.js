@@ -55,7 +55,7 @@
         </details>
         <div class="card" style="margin-bottom:14px">
           <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
-            <label class="dugme"><input type="file" id="ro-foto" accept="image/*" capture="environment" hidden />📷 Reçete fotoğrafı çek / seç</label>
+            <label class="dugme"><input type="file" id="ro-foto" accept="image/*" capture="environment" hidden />Reçete fotoğrafı çek / seç</label>
             <span id="ro-durum" class="form-ipucu">Fotoğraf yalnızca bu cihazda okunur, sunucuya gönderilmez.</span>
           </div>
           <img id="ro-onizleme" alt="" style="display:none;max-width:100%;max-height:260px;margin-top:10px;border-radius:10px;border:1px solid var(--border)" />

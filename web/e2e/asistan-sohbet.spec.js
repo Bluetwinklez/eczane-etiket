@@ -67,7 +67,7 @@ test('serbest sohbet penceresi neyin gönderildiğini söyler; vazgeçilirse kap
   await kutu.getByRole('button', { name: 'Kapat', exact: true }).click();
 
   await page.goto(eczam.base + '/#sistem');
-  await page.getByRole('link', { name: 'Güvenlik', exact: true }).click();
+  await page.getByRole('link', { name: 'Yapay zekâ', exact: true }).click();
   const izin = page.getByRole('checkbox', { name: 'Serbest sohbet: sorular yapay zekâ hizmetine gönderilsin' });
   await expect(izin).not.toBeChecked();
   await izin.focus();

@@ -1,5 +1,8 @@
 /* Yeni arayüz tasarım değişkenleri (--ez-*) ve 8 px ızgara bileşenleri */
 :root {
+  --ez-yan: 208px; /* sol menünün eni */
+  --fa-panel: 440px; /* fatura yan paneli */
+  --ez-serit: 0px; /* altta sabit düğmelere ayrılan boşluk */
   --operasyon-ton: initial;
   --operasyon-zemin: initial;
   --satis-orani: 0%;
@@ -335,8 +338,23 @@
 }
 .ayar-suzuldu { display: none !important; }
 #ayar-gruplari [data-ayar-eslesme] { outline: 2px solid var(--primary); outline-offset: -2px; }
-#ayar-gruplari > section { scroll-margin-top: 1rem; }
-.ayar-rehber summary { cursor: pointer; font-weight: 600; }
+#ayar-gruplari > section > h2 { margin: 0; scroll-margin-top: 140px; font-size: var(--ez-yazi-sayfa-baslik); }
+#ayar-gruplari > section > h2:focus { outline: none; }
+.ayar-duzen { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: var(--ez-bosluk-6); align-items: start; }
+.ayar-yan { position: sticky; top: calc(var(--ez-nav-yukseklik) + var(--ez-sayfa-ust-yukseklik) + 12px); display: grid; gap: 12px; }
+#ayar-atlama { display: grid; gap: 2px; }
+#ayar-atlama a { display: flex; align-items: center; min-height: 40px; padding: 0 12px; border-radius: var(--ez-kose-kontrol); color: var(--ez-text); font-weight: 600; text-decoration: none; white-space: nowrap; }
+#ayar-atlama a[hidden] { display: none; }
+#ayar-atlama a:hover { background: var(--ez-surface-2); }
+#ayar-atlama a[aria-current="true"] { background: var(--ez-accent-soft); color: var(--ez-accent-fg); }
+.ayar-rehber { margin: 4px 0 12px; }
+.ayar-rehber summary { width: fit-content; min-height: 24px; cursor: pointer; font-weight: 600; color: var(--ez-accent-fg); }
+@media (max-width: 900px) {
+  .ayar-duzen { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .ayar-yan { position: static; }
+  #ayar-atlama { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; }
+  #ayar-atlama a { flex: 0 0 auto; min-height: 44px; border: 1px solid var(--ez-border); background: var(--ez-surface); }
+  .ayar-rehber summary { min-height: 44px; align-content: center; }
+}
 .ayar-rehber ol { margin: 8px 0 0; padding-inline-start: 1.5em; }
 .ayar-rehber li + li { margin-top: 6px; }
-#ayar-atlama { margin-top: .75rem; }

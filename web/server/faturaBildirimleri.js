@@ -53,7 +53,7 @@ const TURLER = {
   stok_fazlasi: { ad: 'Stok fazlası', seviye: 'info', link: '#stok-analizi', roller: YONETICI,
     cozum: 'Çözüldü: stok satış hızına göre olağan düzeyde' },
   skt: { ad: 'Yaklaşan son kullanma tarihi', seviye: 'warn', link: '#stok', roller: TUM_ROLLER, kapanis: 'arsiv' },
-  eposta_alim: { ad: 'E-postadan fatura alınamıyor', seviye: 'warn', link: '#sistem', roller: ['admin'],
+  eposta_alim: { ad: 'E-postadan fatura alınamıyor', seviye: 'warn', link: '#sistem?bolum=baglantilar', roller: ['admin'],
     cozum: 'Çözüldü: e-posta kutusu yeniden okunuyor ya da ayar kapatıldı' },
   ay_sonu: { ad: 'Ay sonu raporu hazırlandı', seviye: 'ok', link: '#raporlar', roller: ['admin'], maliyet: true, kapanis: 'arsiv' }
 };

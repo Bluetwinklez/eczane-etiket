@@ -42,7 +42,7 @@ const Api = (function () {
 
     if (res.status === 401) {
       // Oturum başka sekmede kapatılmış ya da süresi dolmuş olabilir: uygulama yarım işi sorabilir
-      if (!girisSayfasindaMi) (api.oturumKapandi || girisSayfasinaGit)();
+      if (!girisSayfasindaMi) (api.oturumKapandi || girisSayfasinaGit)(ilkAcilisMi(url));
       throw new Error((data && data.error) || 'Oturum sona erdi');
     }
 
@@ -64,12 +64,28 @@ const Api = (function () {
     return data;
   }
 
+  // Bu sekmede oturum açılmış mı: ilk açılışta "Oturumunuz kapandı" denmez
+  const OTURUM_ANAHTARI = 'eczam:oturum-acildi';
+  function oturumAcildi(acik) {
+    try {
+      if (acik) sessionStorage.setItem(OTURUM_ANAHTARI, '1');
+      else sessionStorage.removeItem(OTURUM_ANAHTARI);
+    } catch { /* Depolama kapalıysa giriş sayfası nedensiz açılır. */ }
+  }
+  function ilkAcilisMi(url) {
+    try {
+      return url === '/api/auth/me' && !sessionStorage.getItem(OTURUM_ANAHTARI);
+    } catch {
+      return url === '/api/auth/me';
+    }
+  }
+
   // Giriş sayfası nedenini gösterir; girişten sonra kalınan sayfaya dönülür.
-  function girisSayfasinaGit() {
+  function girisSayfasinaGit(ilkAcilis = false) {
     try {
       if (/^#[a-z0-9-]+$/.test(location.hash)) sessionStorage.setItem('eczam:donus', location.hash);
     } catch { /* Depolama kapalıysa ana sayfaya dönülür. */ }
-    window.location.href = 'login.html?oturum=kapandi';
+    window.location.href = ilkAcilis === true ? 'login.html' : 'login.html?oturum=kapandi';
   }
 
   // Seyrek değişen seçim listeleri (kategori, raf, sigorta kurumu, döviz kuru) her sayfa geçişinde yeniden istenmez.
@@ -101,6 +117,7 @@ const Api = (function () {
     del: (url) => yaz('DELETE', url),
     downloadUrl: (url) => url,
     girisSayfasinaGit,
+    oturumAcildi,
     // Uygulama kabuğu atar: kaydedilmemiş iş varken kullanıcıya sorar (bkz. app.js)
     oturumKapandi: null
   };

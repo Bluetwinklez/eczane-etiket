@@ -8,9 +8,9 @@
       .map((u) => {
         const tr = (t) => String(t || '').split('-').reverse().join('.');
         const satir = [];
-        if (u.once_parti) satir.push(`⏳ <b>${UI.esc(u.ad)}</b>: önce SKT ${tr(u.once_parti.skt)} olan partiyi verin${u.once_parti.parti_no ? ` (parti ${UI.esc(u.once_parti.parti_no)})` : ''} · ${u.once_parti.kalan_gun} gün kaldı`);
-        if (u.indirim && !u.indirim.kampanya_var) satir.push(`🏷️ Miadı yaklaşan fazla stok (${u.indirim.fazla} kutu): %${u.indirim.yuzde} indirimle ${UI.tl(u.indirim.indirimli_fiyat)} önerilebilir`);
-        if (u.alternatif) satir.push(`🔁 Aynı etken madde: <b>${UI.esc(u.alternatif.ad)}</b> — SKT ${tr(u.alternatif.skt)}, ${u.alternatif.kalan_gun} gün; önce bunu verin${u.alternatif.onerilen_indirim ? ` (%${u.alternatif.onerilen_indirim} indirimle ${UI.tl(u.alternatif.indirimli_fiyat)})` : ''} <button type="button" class="secondary" data-oneri-ekle="${u.alternatif.ilac_id}" data-oneri="${u.alternatif.ilac_id}" style="padding:3px 9px;font-size:12px">${WebDil.t("+ Ekle")}</button>`);
+        if (u.once_parti) satir.push(`<b>${UI.esc(u.ad)}</b>: önce SKT ${tr(u.once_parti.skt)} olan partiyi verin${u.once_parti.parti_no ? ` (parti ${UI.esc(u.once_parti.parti_no)})` : ''} · ${u.once_parti.kalan_gun} gün kaldı`);
+        if (u.indirim && !u.indirim.kampanya_var) satir.push(`Miadı yaklaşan fazla stok (${u.indirim.fazla} kutu): %${u.indirim.yuzde} indirimle ${UI.tl(u.indirim.indirimli_fiyat)} önerilebilir`);
+        if (u.alternatif) satir.push(`Aynı etken madde: <b>${UI.esc(u.alternatif.ad)}</b> — SKT ${tr(u.alternatif.skt)}, ${u.alternatif.kalan_gun} gün; önce bunu verin${u.alternatif.onerilen_indirim ? ` (%${u.alternatif.onerilen_indirim} indirimle ${UI.tl(u.alternatif.indirimli_fiyat)})` : ''} <button type="button" class="secondary" data-oneri-ekle="${u.alternatif.ilac_id}" data-oneri="${u.alternatif.ilac_id}" style="padding:3px 9px;font-size:12px">${WebDil.t("+ Ekle")}</button>`);
         return `<div class="skt-kart">${satir.join('<br>')}</div>`;
       })
       .join('');
@@ -338,7 +338,7 @@
 
     kok.querySelectorAll('[data-odeme]').forEach((b) => b.classList.toggle('active', b.dataset.odeme === d.odeme));
     $('#hs-musteri-secili').innerHTML = d.musteri
-      ? `<div class="hs-musteri"><span>👤 <b>${esc(d.musteri.ad_soyad)}</b>${d.musteri.puan ? ` <small class="form-ipucu">${d.musteri.puan} puan</small>` : ''}</span><button type="button" class="secondary" id="hs-musteri-kaldir">${WebDil.t("Kaldır")}</button></div>`
+      ? `<div class="hs-musteri"><span><b>${esc(d.musteri.ad_soyad)}</b>${d.musteri.puan ? ` <small class="form-ipucu">${d.musteri.puan} puan</small>` : ''}</span><button type="button" class="secondary" id="hs-musteri-kaldir">${WebDil.t("Kaldır")}</button></div>`
       : '';
     const mk = $('#hs-musteri-kaldir');
     if (mk)

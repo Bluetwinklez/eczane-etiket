@@ -1,5 +1,5 @@
 const { AxeBuilder } = require('@axe-core/playwright');
-const { test, expect, girisYap } = require('./yardimcilar');
+const { test, expect, girisYap, menudenTikla } = require('./yardimcilar');
 
 test.use({ reducedMotion: 'reduce' });
 
@@ -51,7 +51,7 @@ for (const tema of ['light', 'dark']) test(`faturasız giriş faturaya bağlanı
   expect(db.prepare('SELECT fatura_id FROM mal_kabulleri WHERE id = ?').get(kabul).fatura_id).toBe(b.f);
 
   await page.goto(`${eczam.base}/#faturalar?fatura=${b.f}`);
-  await page.locator('#fa-stok-geri-al').click();
+  await menudenTikla(page.locator('#fa-stok-geri-al'));
   await page.locator('#fa-geri-al-neden').fill('Yanlış giriş');
   const geri = page.waitForResponse((x) => x.url().endsWith('/stok-girisini-geri-al'));
   await page.locator('#fa-geri-al-form button[type="submit"]').click();

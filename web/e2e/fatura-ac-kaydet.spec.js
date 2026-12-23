@@ -1,6 +1,6 @@
 // Faturayı açma, yeni elle fatura kaydı ve ikinci kez yüklenen belge: kullanıcı istediği faturaya ulaşır, yazdığı kaybolmaz.
 const fs = require('node:fs');
-const { test, expect, girisYap } = require('./yardimcilar');
+const { test, expect, girisYap, menudenTikla } = require('./yardimcilar');
 
 const ORNEK = require.resolve('../tests/ornekler/e-fatura-ornek.xml');
 const NO = 'DEP2026000012345';
@@ -56,13 +56,13 @@ test('satıra çift tık ve Enter faturayı açar', async ({ page, eczam }) => {
 test('vazgeçilen elle fatura kayıt bırakmaz; "Kaydet ve onayla" önce kaydeder, engeli aynı ekranda gösterir', async ({ page, eczam }) => {
   const db = eczam.veritabani;
   await ac(page, eczam);
-  await page.locator('#fa-elle').click();
+  await menudenTikla(page.locator('#fa-elle'));
   await expect(page.locator('#fa-form')).toBeVisible();
   await page.locator('#fa-geri').click();
   await expect(page.locator('#fa-liste-kart')).toBeVisible();
   expect(say(db)).toBe(0);
 
-  await page.locator('#fa-elle').click();
+  await menudenTikla(page.locator('#fa-elle'));
   const form = page.locator('#fa-form');
   await form.locator('[name=tedarikci_ad]').fill('Yeni Depo');
   await form.locator('[name=fatura_no]').fill('YENI-1');
@@ -86,7 +86,7 @@ test('vazgeçilen elle fatura kayıt bırakmaz; "Kaydet ve onayla" önce kaydede
 test('kaydedilemeyen yeni elle fatura boş kayıt bırakmaz, yazılanlar ekranda kalır', async ({ page, eczam }) => {
   eczam.veritabani.prepare("INSERT OR REPLACE INTO ayarlar (anahtar, deger) VALUES ('donem_kilidi', '2026-01-31')").run();
   await ac(page, eczam);
-  await page.locator('#fa-elle').click();
+  await menudenTikla(page.locator('#fa-elle'));
   const form = page.locator('#fa-form');
   await form.locator('[name=tedarikci_ad]').fill('Hatalı Depo');
   await form.locator('[name=tarih]').fill('2026-01-10');

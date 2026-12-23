@@ -4,7 +4,7 @@
 // Tip elle "Alış faturası" yapilinca stoga alma geri gelir. Masaustu ve telefon genisliginde ekran goruntusu alinir.
 const { readFileSync, mkdirSync } = require('node:fs');
 const { join } = require('node:path');
-const { test, expect, girisYap } = require('./yardimcilar');
+const { test, expect, girisYap, bolumunuAc } = require('./yardimcilar');
 
 const GORUNTU = process.env.ECZAM_TARAMA_KLASORU || '';
 async function goruntu(page, ad) {
@@ -40,6 +40,7 @@ test('iade faturası: rozet, süzgeç, net toplam, stoğa alınmaz; tip düzelti
   await page.locator('#fa-geri').click();
   await expect(page.locator('#fa-liste-kart')).toBeVisible();
   if (await page.locator('#fa-tarihsiz').count()) await page.locator('#fa-tarihsiz').click();
+  await page.locator('#fa-suzgec-ac').click();
   await page.locator('#fa-bas').fill('');
   await page.locator('#fa-bas').dispatchEvent('change');
   await page.locator('#fa-tip').selectOption('iade');
@@ -63,7 +64,7 @@ test('iade faturası: rozet, süzgeç, net toplam, stoğa alınmaz; tip düzelti
   // Tip elle "Alış faturası" yapilir: "Stoğa al" geri gelir, rozet kalkar
   await page.locator('#fa-liste-kart tbody tr', { hasText: 'IAD2026000000777' }).click();
   await page.locator('#fa-onizleme-ac').click();
-  await page.locator('#fa-belge-tipi').selectOption('alis');
+  await (await bolumunuAc(page.locator('#fa-belge-tipi'))).selectOption('alis');
   await page.locator('#fa-form button[type=submit]').first().click();
   await expect(page.locator('#fa-stok')).toBeVisible();
   await expect(page.locator('h3 .fa-iade')).toHaveCount(0);

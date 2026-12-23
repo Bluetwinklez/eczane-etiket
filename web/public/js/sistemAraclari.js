@@ -39,10 +39,10 @@ const SistemAraclari = (() => {
     const btn = document.getElementById('kenar-btn');
     if (btn) {
       const dar = oku(ANAHTAR.kenar, 'genis') === 'dar';
-      btn.setAttribute('aria-label', dar ? 'Menüyü genişlet' : 'Menüyü daralt');
+      btn.setAttribute('aria-label', WebDil.t(dar ? 'Menüyü genişlet' : 'Menüyü daralt'));
       btn.setAttribute('aria-expanded', String(!dar));
       const yazi = btn.querySelector('span');
-      if (yazi) yazi.textContent = dar ? 'Genişlet' : 'Daralt';
+      if (yazi) yazi.textContent = WebDil.t(dar ? 'Menüyü genişlet' : 'Menüyü daralt');
     }
   }
   function kenarDegistir() {
@@ -70,9 +70,9 @@ const SistemAraclari = (() => {
       <h3>Görünüm Ayarları</h3>
       <form id="gorunum-form">
         <label>Tasarım</label>
-        <div class="secim-grup">${secenek('tasarim', 'cam', tasarim, '✦ Cam')}${secenek('tasarim', 'klasik', tasarim, '▦ Klasik')}</div>
+        <div class="secim-grup">${secenek('tasarim', 'cam', tasarim, 'Cam')}${secenek('tasarim', 'klasik', tasarim, 'Klasik')}</div>
         <label style="margin-top:14px">Tema</label>
-        <div class="secim-grup">${secenek('tema', 'light', tema, '☀️ Aydınlık')}${secenek('tema', 'dark', tema, '🌙 Karanlık')}${secenek('tema', 'sistem', tema, '💻 Sistem')}</div>
+        <div class="secim-grup">${secenek('tema', 'light', tema, 'Aydınlık')}${secenek('tema', 'dark', tema, 'Karanlık')}${secenek('tema', 'sistem', tema, 'Sistem')}</div>
         <label style="margin-top:14px">Yazı boyutu</label>
         <div class="secim-grup">${secenek('yazi', 'kucuk', yazi, '<small>Aa</small> Küçük')}${secenek('yazi', 'normal', yazi, 'Aa Normal')}${secenek('yazi', 'buyuk', yazi, '<b>Aa</b> Büyük')}</div>
         <label style="margin-top:14px" for="kilit-dk">Boşta kalınca ekranı kilitle</label>
@@ -176,6 +176,7 @@ const SistemAraclari = (() => {
     try {
       sessionStorage.removeItem(ANAHTAR.kilitli);
       await Api.post('/api/auth/logout');
+      Api.oturumAcildi(false);
     } catch { /* İsteğe bağlı işlem başarısız olduğunda akış devam eder. */ }
     window.location.href = 'login.html';
   }
@@ -265,8 +266,6 @@ const SistemAraclari = (() => {
     temaUygula();
     yaziUygula();
     tasarimUygula();
-    const kenarBtn = document.getElementById('kenar-btn');
-    if (kenarBtn) kenarBtn.addEventListener('click', kenarDegistir);
     window.addEventListener('eczanem:baglanti', (e) => baglantiDurumu(e.detail.var));
     window.addEventListener('offline', () => baglantiDurumu(false));
     ['pointerdown', 'keydown', 'wheel', 'touchstart'].forEach((t) => document.addEventListener(t, etkinlikOldu, { passive: true }));

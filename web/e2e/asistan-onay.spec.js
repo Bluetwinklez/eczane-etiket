@@ -4,10 +4,10 @@ const app = require('../server/app');
 test('asistan izinleri rehberle bulunur ve kaydedildikten sonra araç listesine uygulanır', async ({ page, eczam }) => {
   await girisYap(page.request, eczam);
   await page.goto(eczam.base + '/#sistem');
-  await page.getByRole('link', { name: 'Güvenlik', exact: true }).click();
-  const guvenlik = page.locator('#ayar-grup-guvenlik');
-  await guvenlik.getByText('Nasıl kullanılır?', { exact: true }).click();
-  await expect(guvenlik.getByText(/bu şubede her rolün/)).toBeVisible();
+  await page.getByRole('link', { name: 'Yapay zekâ', exact: true }).click();
+  const bolum = page.locator('#ayar-grup-yapay-zeka');
+  await bolum.getByText('Nasıl kullanılır?', { exact: true }).click();
+  await expect(bolum.getByText(/bu şubede her rolün/)).toBeVisible();
   const kart = page.getByRole('region', { name: 'Asistan araç izinleri' });
   const yazma = kart.getByRole('group', { name: 'Yönetici' }).getByRole('checkbox', { name: 'Onaylı işlem' });
   await expect(yazma).toBeChecked();
@@ -20,7 +20,7 @@ test('asistan izinleri rehberle bulunur ve kaydedildikten sonra araç listesine 
   expect(araclar.some((arac) => arac.tur === 'yazma')).toBe(false);
   expect(araclar.some((arac) => arac.tur === 'okuma')).toBe(true);
   await page.reload();
-  await page.getByRole('link', { name: 'Güvenlik', exact: true }).click();
+  await page.getByRole('link', { name: 'Yapay zekâ', exact: true }).click();
   await expect(yazma).not.toBeChecked();
 });
 

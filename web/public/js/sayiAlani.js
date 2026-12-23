@@ -3,6 +3,7 @@
 // <input type="text" inputmode="decimal" data-sayi-alan="2" min max step required>  (data-sayi-alan: en çok ondalık basamak)
 //   data-kesin: küçük ve çok basamaklı değerler (kur, doz). "41.250" iki türlü okunabildiği için reddedilir.
 //   data-nokta: kayıtlı değer noktayla gösterilir (15.5); üç basamaklı ondalık yine virgülle yazılır.
+//   data-para: kayıtlı değer binlik ayraçlı ve en az iki basamaklı gösterilir (1.400,00); değer yine "1400" okunur.
 // Kutunun .value, .valueAsNumber ve FormData değeri type="number" gibidir: "1250.5"; okunamayan yazım boş metindir
 // ve form gönderilmez. Kod aynı biçimde yazar; dokunulmayan kayıtlı değer olduğu gibi geri okunur.
 const SayiAlani = (function () {
@@ -16,6 +17,12 @@ const SayiAlani = (function () {
   const bicim = (n) => n.toLocaleString(WebDil.yerel, { maximumFractionDigits: 6 });
 
   function goster(el, kanonik) {
+    if (el.dataset.para !== undefined && kanonik !== '') {
+      // Kayan nokta artığı (3616.2500000000005) kuruşa yuvarlanarak gösterilir; dokunulmayan değer yine olduğu gibi okunur
+      if ((kanonik.split('.')[1] || '').length > 6) return Number(kanonik).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      const para = Number(kanonik).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 6 });
+      if (window.SayiOku.oku(para, { basamak: 6, eksi: true }) === Number(kanonik)) return para;
+    }
     if (el.dataset.nokta !== undefined && window.SayiOku.oku(kanonik, { basamak: 20, eksi: true }) === Number(kanonik)) return kanonik;
     return window.SayiOku.yaz(kanonik);
   }
@@ -84,7 +91,7 @@ const SayiAlani = (function () {
     const k = {};
     kayit.set(el, k);
     // Sayfa çizilirken nitelikte sayı "12.345" olarak gelir; saklanıp yeniden çizilen sayfada virgüllü olabilir
-    const oku = (s) => (KANONIK.test(s) ? s : /^-?\d+,\d+$/.test(s) ? s.replace(',', '.') : '');
+    const oku = (s) => (KANONIK.test(s) ? s : /^-?(\d{1,3}(\.\d{3})+|\d+),\d+$/.test(s) ? s.replaceAll('.', '').replace(',', '.') : '');
     const simdiki = ham(el);
     const ilk = oku(ILK.get.call(el));
     const secili = document.activeElement === el && simdiki !== '' && el.selectionStart === 0 && el.selectionEnd === simdiki.length;

@@ -68,7 +68,7 @@ test('örnek verileri kaldır: liste ve sayılar gösterilir, onayla silinir', a
   await girisYap(page.request, eczam);
   eczam.veritabani.prepare("UPDATE musteriler SET telefon = '05320000000' WHERE id = 1").run();
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto(eczam.base + '/#sistem');
+  await page.goto(eczam.base + '/#sistem?bolum=bakim');
   const liste = page.waitForResponse((y) => y.url().endsWith('/api/sistem/ornek-veri'));
   await page.locator('#ornek-veri-bak').click();
   await liste;

@@ -1,5 +1,5 @@
 // Kayıtlı faturayı düzeltirken eczacının yazdığı ne ise o kalmalı: ürün bağlamak ya da listeye dönmek yazılanı sessizce silmez, belge iskontosu borcu şişirmez.
-const { test, expect, girisYap } = require('./yardimcilar');
+const { test, expect, girisYap, bolumunuAc, kutuDegeri } = require('./yardimcilar');
 
 async function faturaAc(page, eczam, baslik, kalemler) {
   await girisYap(page.request, eczam);
@@ -31,7 +31,7 @@ test('önerilen ürüne bağlamak kaydedilmemiş miktarı silmez', async ({ page
     { ad: 'Aspirin 100 mg 30 tb', miktar: 4, fiyat: 25, tutar: 100, kdv: 10, kdvTutari: 10 }
   ]);
   await yaz(page, 0, 'miktar', '7');
-  await page.locator('#fa-form [name=notlar]').fill('kapıda sayıldı');
+  await (await bolumunuAc(page.locator('#fa-form [name=notlar]'))).fill('kapıda sayıldı');
   const yenile = page.waitForResponse((r) => r.request().method() === 'GET' && new RegExp(`/api/faturalar/${id}(\\?|$)`).test(r.url()));
   await page.locator(`#fa-kontrol [data-bagla][data-ilac-id="${urun.id}"]`).click();
   await yenile;
@@ -81,9 +81,9 @@ test('belge iskontosu satırlardan doldurulan toplamdan düşülür ve alt topla
   const id = await faturaAc(page, eczam, { tedarikci_ad: 'Deneme Deposu', fatura_no: 'DUZ-5' }, [
     { ad: 'Sentetik A', miktar: 10, fiyat: 20, tutar: 200, kdv: 10, kdvTutari: 20 }
   ]);
-  await page.locator('#fa-form [name=iskonto]').fill('20');
+  await (await bolumunuAc(page.locator('#fa-form [name=iskonto]'))).fill('20');
   await page.locator('#fa-toplam-doldur').click();
-  await expect(page.locator('#fa-form [name=toplam]')).toHaveValue('198');
+  await kutuDegeri(page.locator('#fa-form [name=toplam]'), '198');
   await expect(page.locator('#fa-sabit-toplam')).toContainText('Fark yok');
   await kaydet(page, id);
   expect({ ...eczam.veritabani.prepare('SELECT kdv_haric, kdv, toplam FROM faturalar WHERE id = ?').get(id) }).toEqual({ kdv_haric: 180, kdv: 18, toplam: 198 });

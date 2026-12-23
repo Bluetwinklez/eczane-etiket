@@ -435,10 +435,10 @@
       </div>
       <p class="ftr-yonlendirme" role="status" aria-live="polite" style="margin:0;min-height:1.4em;font-weight:600;text-align:center">Kamera hazırlanıyor…</p>
       <div class="ftr-araclar" style="display:flex;gap:8px;align-items:center;justify-content:center;flex-wrap:wrap">
-        ${yet.fener ? `<button type="button" data-k="fener" aria-pressed="false" style="${STIL_DUGME}">🔦 Flaş</button>` : ''}
+        ${yet.fener ? `<button type="button" data-k="fener" aria-pressed="false" style="${STIL_DUGME}">Flaş</button>` : ''}
         ${yet.zoom ? `<label style="display:flex;align-items:center;gap:6px;font-size:.9rem">Yakınlaştırma <input type="range" data-k="zoom" min="${yet.zoom.min}" max="${yet.zoom.max}" step="${yet.zoom.adim}" value="${yet.zoom.min}" style="width:120px" /></label>` : ''}
         ${yet.odak.includes('single-shot') || yet.odak.includes('continuous') ? `<button type="button" data-k="odak" style="${STIL_DUGME}">Odakla</button>` : ''}
-        <button type="button" data-k="cek" style="${STIL_ANA};min-width:120px">📸 Çek</button>
+        <button type="button" data-k="cek" style="${STIL_ANA};min-width:120px">Çek</button>
         <button type="button" data-k="bitti" style="${STIL_DUGME}">Bitti</button>
       </div>
       <div class="ftr-onizleme" hidden style="flex:1;min-height:0;display:flex;flex-direction:column;gap:8px">
@@ -447,7 +447,7 @@
         <p class="ftr-saklama" style="margin:0;font-size:.82rem;color:#d7dee6"></p>
         <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center">
           <button type="button" data-o="yeniden" style="${STIL_DUGME}">↺ Yeniden çek</button>
-          <button type="button" data-o="duzenle" style="${STIL_DUGME}">✂ Kırp / köşeler</button>
+          <button type="button" data-o="duzenle" style="${STIL_DUGME}">Kırp / köşeler</button>
           <button type="button" data-o="dondur" aria-label="90° sağa döndür" style="${STIL_DUGME}">⟳ Döndür</button>
           <button type="button" data-o="ekle" style="${STIL_ANA}">Sayfayı ekle</button>
         </div>

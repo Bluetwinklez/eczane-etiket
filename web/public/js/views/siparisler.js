@@ -249,7 +249,7 @@
                 .join('')}</tbody></table></div></div>`
               )
               .join('')
-          : '<div class="empty-state">Yakında bitecek ürün yok 🎉</div>'
+          : '<div class="empty-state">Yakında bitecek ürün yok</div>'
       }
       <div class="modal-actions"><button class="secondary" data-action="kapat">Kapat</button>${v.gruplar.length ? '<button id="os-olustur">Seçilenleri taslak sipariş yap</button>' : ''}</div>`);
     m.querySelector('[data-action="kapat"]').addEventListener('click', () => UI.closeModal(m));
@@ -348,7 +348,7 @@
         <div class="toolbar">
           <div class="spacer"></div>
           <button class="secondary" id="oto-siparis-btn">Otomatik sipariş listesi</button>
-          <button id="yeni-siparis-btn">+ Yeni Sipariş</button>
+          <div class="sayfa-ustu-eylem"><button id="yeni-siparis-btn">Yeni sipariş</button></div>
         </div>
         <div class="card">
           <table>
@@ -375,7 +375,8 @@
             .join('')
         : '<tr><td colspan="6" class="empty-state">Henüz sipariş oluşturulmadı</td></tr>';
 
-      container.querySelector('#yeni-siparis-btn').addEventListener('click', () => {
+      const ustMenu = SayfaIsleri.ustEylem?.(container) || container;
+      ustMenu.querySelector('#yeni-siparis-btn').addEventListener('click', () => {
         if (tedarikciler.length === 0) {
           UI.toast('Önce bir tedarikçi ekleyin', 'error');
           return;

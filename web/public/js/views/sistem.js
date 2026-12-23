@@ -40,39 +40,47 @@
       'Bugünün özetini göster düğmesiyle içeriği inceleyin. Otomatik gönderimi açmadan önce e-posta bağlantısının yapılandırıldığını kontrol edin.',
       'Bu şubenin aylık raporunu kendi kartından ayrı ayarlayın. Bildirimleri varsayılana döndür seçeneği günlük özet ve aylık rapor e-posta ayarlarını sıfırlar.'
     ]],
-    ['baglantilar', 'Bağlantılar', ['kamu-kart', 'okc-kart', 'sms-kart', 'ai-kart', 'fatura-klasoru', 'fatura-eposta'], [
+    ['baglantilar', 'Bağlantılar', ['kamu-kart', 'okc-kart', 'sms-kart', 'fatura-klasoru', 'fatura-eposta'], [
       'Medula ve İTS ayarlarında doğru şubeyi ve çalışma modunu seçin. Deneme sonucunu canlı bağlantı doğrulaması olarak kullanmayın.',
       'ÖKC kartında cihaz bağlantısını kontrol edin. Canlı fiş işlemi öncesinde cihaz ve kurulum yetkilisiyle doğrulayın.',
       'SMS sağlayıcısı sunucudan ayarlanır. Bağlantıyı kontrol etmek için Test SMS düğmesini, gönderim izni olan bir test numarasıyla kullanın.',
-      'Yapay zekâ kartında bağlantı durumuna bakın. Anahtarı sunucu ortamında ayarlayın ve başkalarıyla paylaşmayın.',
       'Fatura klasörü kullanacaksanız sunucunun okuyabileceği klasörü seçin. Önce bir örnek fatura ile kontrol edin.',
       'Faturalar e-postayla geliyorsa posta kutusunu ve izinli gönderenleri yazın. Açmadan önce Bağlantıyı dene düğmesini kullanın; gelen faturaları kontrol edip siz onaylarsınız.'
     ]],
-    ['guvenlik', 'Güvenlik', ['https-kart', 'iki-adim-politika', 'kvkk-saklama', 'ekran-kilit-kart', 'asistan-izin-kart', 'asistan-serbest-kart', 'fatura-yz-izin-kart'], [
+    ['guvenlik', 'Güvenlik', ['https-kart', 'iki-adim-politika', 'kvkk-saklama', 'ekran-kilit-kart'], [
       'HTTPS kartında bağlantı durumunu inceleyin. Yönlendirmeyi değiştirmeden önce kullandığınız bilgisayar ve telefonun güvenli adrese eriştiğini kontrol edin.',
       'Yöneticiler için iki adımlı girişi zorunlu yapmadan önce doğrulama uygulamalarının ve kurtarma kodlarının hazır olduğunu doğrulayın.',
       'KVKK saklama alanını eczanenizin kayıt saklama planıyla karşılaştırın. Süreyi kısaltmadan önce hangi kayıtların etkileneceğini kontrol edin.',
-      'Ortak bilgisayarda boşta ekran kilidi süresini seçin. Ayar bu tarayıcıya uygulanır.',
+      'Ortak bilgisayarda boşta ekran kilidi süresini seçin. Ayar bu tarayıcıya uygulanır.'
+    ]],
+    ['yapay-zeka', 'Yapay zekâ', ['ai-kart', 'asistan-izin-kart', 'asistan-serbest-kart', 'fatura-yz-izin-kart'], [
+      'Yapay zekâ kartında bağlantı durumuna bakın. Anahtarı sunucu ortamında ayarlayın ve başkalarıyla paylaşmayın.',
       'Asistan araç izinlerinde, bu şubede her rolün hangi araçları kullanabileceğini seçip kaydedin. Bir izin değişince açık işlem önizlemelerini yeniden hazırlayın.',
       'Serbest sohbet kapalı gelir. Açmadan önce hangi bilgilerin gönderildiğini okuyun ve personele hasta bilgisi yazmamasını söyleyin.',
       'Faturaları yapay zekâ ile okuma iznini bu şube için bir kez açın ya da kapatın. Açıkken belge başına onay sorulmaz; kişisel bilgiler maskelenmiş kopya gönderilir.'
     ]],
-    ['sistem', 'Sistem', ['sistem-ozet', 'sunucu-kart', 'hiz-saglik', 'yavas-istekler', 'ayar-aktarim', 'ayar-gecmisi', 'ornek-veri-kart', 'tablo-kart'], [
-      'Önce sürümü, sunucu saatini, son yedek tarihini ve kayıt sayılarını kontrol edin.',
+    ['sistem', 'Sistem', ['sistem-ozet', 'guncelleme-kart', 'sunucu-kart'], [
+      'Sürümü, sunucu saatini ve son yedek tarihini kontrol edin.',
+      'Güncelleme biçimini seçin. Otomatik güncelleme, yazdığınız saat aralığında kasada işlem yokken çalışır.',
+      'Yenilikleri okumak için Sunucu kartındaki Sürüm notlarını göster düğmesini kullanın.'
+    ]],
+    ['bakim', 'Bakım', ['hiz-saglik', 'yavas-istekler', 'ayar-aktarim', 'ayar-gecmisi', 'ornek-veri-kart', 'tablo-kart'], [
       'Yavaşlama varsa Hız testini başlat düğmesini kullanın. Yavaş istekler kartıyla hangi işlemin beklettiğine bakın.',
       'Ayarları taşımak için JSON dosyasını dışa aktarın. İçe aktarırken önce ve sonra değerlerini inceleyip yalnızca beklediğiniz değişiklikleri onaylayın.',
       'Son değişiklikler bölümünden bu şubenin yakın tarihli sunucu ayarlarını ve kimin değiştirdiğini kontrol edin.'
     ]]
   ];
 
-  function ayarGruplariniKur(container) {
+  // Bir seferde tek bölüm görünür (#sistem?bolum=yedek); arama yazılınca eşleşen kartlar bütün bölümlerden gelir
+  function ayarGruplariniKur(container, ilkBolum) {
+    let aktif = AYAR_GRUPLARI.some(([id]) => id === ilkBolum) ? ilkBolum : 'sistem';
     const alan = container.querySelector('#ayar-gruplari');
     const nav = container.querySelector('#ayar-atlama');
     const gruplar = AYAR_GRUPLARI.map(([id, baslik, kartIdleri, adimlar]) => {
       const bolum = document.createElement('section');
       bolum.id = `ayar-grup-${id}`;
       bolum.innerHTML = `<h2 tabindex="-1">${UI.esc(baslik)}</h2>
-        <details class="card ayar-rehber"><summary>Nasıl kullanılır?</summary>
+        <details class="ayar-rehber"><summary>Nasıl kullanılır?</summary>
           <ol>${adimlar.map((adim) => `<li>${UI.esc(adim)}</li>`).join('')}</ol>
         </details>`;
       const rehber = bolum.querySelector('.ayar-rehber');
@@ -80,16 +88,18 @@
       bolum.append(...kartlar);
       alan.append(bolum);
       const link = document.createElement('a');
-      link.className = 'hap-link';
       link.href = `#${bolum.id}`;
       link.textContent = baslik;
       link.addEventListener('click', (e) => {
         e.preventDefault();
-        bolum.querySelector('h2').focus({ preventScroll: true });
-        bolum.scrollIntoView({ block: 'start' });
+        aktif = id;
+        arama.value = '';
+        suz();
+        history.replaceState(history.state, '', `#sistem?bolum=${id}`);
+        bolum.querySelector('h2').focus();
       });
       nav.append(link);
-      return { baslik, bolum, rehber, kartlar, link };
+      return { id, baslik, bolum, rehber, kartlar, link };
     });
 
     const arama = container.querySelector('#ayar-arama');
@@ -98,7 +108,7 @@
       const sorgu = aramaKatla(arama.value);
       const kelimeler = sorgu ? sorgu.split(' ') : [];
       let bulunan = 0;
-      for (const { baslik, bolum, rehber, kartlar, link } of gruplar) {
+      for (const { id, baslik, bolum, rehber, kartlar, link } of gruplar) {
         let eslesen = 0;
         for (const kart of kartlar) {
           const metinler = [...kart.querySelectorAll('h3, label, [data-ayar-aciklama]')].map((oge) => oge.textContent);
@@ -108,8 +118,10 @@
           kart.toggleAttribute('data-ayar-eslesme', Boolean(sorgu && eslesme && !kart.hidden));
           if (eslesme && !kart.hidden) eslesen++;
         }
-        bolum.hidden = eslesen === 0;
-        link.hidden = bolum.hidden;
+        link.hidden = eslesen === 0;
+        bolum.hidden = sorgu ? link.hidden : id !== aktif;
+        if (!sorgu && id === aktif) link.setAttribute('aria-current', 'true');
+        else link.removeAttribute('aria-current');
         rehber.hidden = Boolean(sorgu);
         bulunan += eslesen;
       }
@@ -133,7 +145,7 @@
 
   function yonlendirmeKarti(id, baslik, aciklama, adres, etiket, sozcukler = '') {
     return `<div class="card" id="${id}" data-ayar-sozcukleri="${sozcukler}"><h3>${baslik}</h3>
-      <p class="form-ipucu" data-ayar-aciklama>${aciklama}</p><a class="hap-link" href="${adres}">${etiket}</a></div>`;
+      <p class="form-ipucu" data-ayar-aciklama>${aciklama}</p><a class="hap-link ikincil-link" href="${adres}">${etiket}</a></div>`;
   }
 
   function ayarOnayi(baslik, icerik, eylem, uygula) {
@@ -401,33 +413,35 @@
       <p class="form-ipucu" role="status" data-hiz-durum data-ayar-aciklama>${hizTesti.length ? 'Hız testi tamamlandı.' : 'Her rota için üç isteğin ortanca süresi ölçülür.'}</p>
       ${hafifKipOner ? '<p class="form-ipucu" role="status" data-ayar-aciklama>Bu cihazda daha akıcı kullanım için hafif kipi deneyin.</p>' : ''}
       ${hizTesti.length ? tablo(['Rota', 'Ortanca süre'], hizTesti.map(olcumSatiri)) : ''}
-      <h4>Sunucu</h4>
+      <div class="ayar-ikili"><div><h4>Sunucu</h4>
       <table><tbody>
         <tr><td>Çalışma süresi</td><td>${sureYaz(sunucu.calismaSuresiSn)} ${sunucu.calismaSuresiSn % 60} sn</td></tr>
         <tr><td>Bellek (RSS / heap)</td><td>${mb(sunucu.bellek.rss)} / ${mb(sunucu.bellek.heapUsed)}</td></tr>
         <tr><td>Veritabanı boyutu</td><td>${boyutYaz(sunucu.veritabaniBoyutu)}</td></tr>
-      </tbody></table>
-      <h4>Ortalamaya göre en yavaş 10 rota</h4>
-      ${tablo(['Rota', 'Ortalama', 'En uzun'], sunucu.rotalar.map((r) => [rota(r), ms(r.ortalamaSureMs), ms(r.enUzunSureMs)]))}
-      <details>
-        <summary>500 ms’yi geçen son istekler (${sunucu.yavasIstekler.length})</summary>
-        ${tablo(['Rota', 'Zaman', 'Süre', 'HTTP'], sunucu.yavasIstekler.map((r) => [rota(r), tarih(r.zamanMs), ms(r.sureMs), r.durumKodu]))}
-      </details>
-      <h4>Tarayıcı</h4>
+      </tbody></table></div>
+      <div><h4>Tarayıcı</h4>
       <table><tbody>
         <tr><td>Kullanılan bellek</td><td>${tarayici.heapBayt == null ? 'bu tarayıcı vermiyor' : mb(tarayici.heapBayt)}</td></tr>
         <tr><td>Betik dosyası</td><td>${tarayici.betikDosyasiSayisi}</td></tr>
         <tr><td>Stil dosyası</td><td>${tarayici.stilDosyasiSayisi}</td></tr>
         <tr><td>DOM öğesi</td><td data-hiz-dom></td></tr>
-      </tbody></table>
-      <h4>Sağlık</h4>
+      </tbody></table></div>
+      <div><h4>Sağlık</h4>
       <table><tbody>
         <tr><td>Son başarılı yedek</td><td>${tarih(saglik.sonBasariliYedekMs)}</td></tr>
         <tr><td>Son yedek hatası</td><td>${hata ? UI.esc(hata.mesaj) + (hata.zamanMs == null ? '' : ` · ${tarih(hata.zamanMs)}`) : 'Yok'}</td></tr>
         <tr><td>Veritabanı diskinde boş alan</td><td>${saglik.bosDiskBayt == null ? 'bilinmiyor' : boyutYaz(saglik.bosDiskBayt)}</td></tr>
         <tr><td>Veritabanı kipi</td><td>${UI.esc(saglik.veritabaniKipi === 'wal' ? 'WAL' : saglik.veritabaniKipi)}</td></tr>
         <tr><td>Sürüm</td><td>${UI.esc(saglik.surum)}</td></tr>
-      </tbody></table>`;
+      </tbody></table></div></div>
+      <details>
+        <summary>Ortalamaya göre en yavaş 10 rota</summary>
+        ${tablo(['Rota', 'Ortalama', 'En uzun'], sunucu.rotalar.map((r) => [rota(r), ms(r.ortalamaSureMs), ms(r.enUzunSureMs)]))}
+      </details>
+      <details>
+        <summary>500 ms’yi geçen son istekler (${sunucu.yavasIstekler.length})</summary>
+        ${tablo(['Rota', 'Zaman', 'Süre', 'HTTP'], sunucu.yavasIstekler.map((r) => [rota(r), tarih(r.zamanMs), ms(r.sureMs), r.durumKodu]))}
+      </details>`;
     rapor.tarayici.domOgeSayisi = document.querySelectorAll('*').length;
     kart.querySelector('[data-hiz-dom]').textContent = rapor.tarayici.domOgeSayisi;
     kart.querySelector('[data-hiz-kaydet]').addEventListener('click', () => olcumRaporuIndir(rapor));
@@ -466,14 +480,14 @@
     const ms = (sure) => sure.toLocaleString(yerel, { maximumFractionDigits: 1 }) + ' ms';
     kart.innerHTML = `<h3>${t('Yavaş istekler')}</h3>
       <p class="form-ipucu"><span>${t('Olay döngüsünün en uzun gecikmesi (son 5 dakika)')}</span> <strong>${ms(en_uzun_gecikme_ms)}</strong></p>
-      ${yollar.length ? `<table>
+      ${yollar.length ? `<details><summary>${t('200 ms’yi geçen istekler')} (${yollar.length})</summary><table>
         <thead><tr><th>${t('API adresi')}</th><th class="num">${t('Kaç kez')}</th><th class="num">${t('En uzun')}</th><th class="num">${t('Ortalama')}</th></tr></thead>
         <tbody>${yollar.map((r) => `<tr>
           <td><code>${UI.esc(`${r.yontem} ${r.yol}`)}</code></td>
           <td class="num">${r.adet.toLocaleString(yerel)}</td>
           <td class="num">${ms(r.en_uzun_ms)}</td><td class="num">${ms(r.ortalama_ms)}</td>
         </tr>`).join('')}</tbody>
-      </table>` : `<p class="form-ipucu" role="status">${t("200 ms'den uzun süren istek olmadı")}</p>`}
+      </table></details>` : `<p class="form-ipucu" role="status">${t("200 ms'den uzun süren istek olmadı")}</p>`}
       <button type="button" class="secondary" data-yavas-istek-sifirla>${t('Sıfırla')}</button>`;
 
     const sifirla = kart.querySelector('[data-yavas-istek-sifirla]');
@@ -952,7 +966,7 @@
       return;
     }
     const R = { iyi: ['ok', 'Sağlıklı'], uyari: ['warn', 'Dikkat'], kritik: ['danger', 'Sorun var'] }[y.durum];
-    const satir = (ok, metin) => `<li>${ok === true ? '✅' : ok === false ? '❌' : '⚠️'} ${metin}</li>`;
+    const satir = (ok, metin) => `<li>${ok === true ? '✓' : ok === false ? '✕' : '!'} ${metin}</li>`;
     const test = y.son_geri_yukleme_testi;
     const gun = test ? Math.max(0, Math.floor((Date.now() - Date.parse(test.zaman)) / 86400000)) : 0;
     const testZamani = gun ? `${gun} gün önce` : 'bugün';
@@ -1086,17 +1100,21 @@
 
   const view = {
     aramaKatla,
-    async render(container) {
+    async render(container, ctx) {
       const d = await Api.get('/api/sistem/durum');
       const yedekYasi = d.son_yedek ? Math.floor((Date.now() - new Date(d.son_yedek.tarih).getTime()) / 3600000) : null;
       container.innerHTML = `
-        <div class="card">
-          <label for="ayar-arama">Ayarlarda ara</label>
-          <input type="search" id="ayar-arama" placeholder="Örneğin yedek, yazıcı veya iki adımlı giriş" aria-controls="ayar-gruplari" />
-          <nav class="toolbar" id="ayar-atlama" aria-label="Ayar bölümleri"></nav>
+        <div class="ayar-duzen">
+          <div class="ayar-yan">
+            <label for="ayar-arama" class="gizli-metin">Ayarlarda ara</label>
+            <input type="search" id="ayar-arama" placeholder="Ayarlarda ara: yedek, yazıcı…" aria-controls="ayar-gruplari" />
+            <nav id="ayar-atlama" aria-label="Ayar bölümleri"></nav>
+          </div>
+          <div class="ayar-icerik">
+            <p class="card" role="status" id="ayar-sonuc-yok" hidden>Aramanıza uygun ayar bulunamadı.</p>
+            <div id="ayar-gruplari"></div>
+          </div>
         </div>
-        <p class="card" role="status" id="ayar-sonuc-yok" hidden>Aramanıza uygun ayar bulunamadı.</p>
-        <div id="ayar-gruplari"></div>
         ${yonlendirmeKarti('isletme-kart', 'İşletme ayarları', 'Kasiyer indirim üst sınırını, kör kasa kapanışını ve döviz kurlarını düzenleyin.', '#kullanicilar', 'İşletme ayarlarını aç', 'şube eczane kasa satış usd eur gbp')}
         ${yonlendirmeKarti('kullanicilar-kart', 'Kullanıcı ve şube yönetimi', 'Kullanıcıları, rollerini ve bağlı oldukları şubeleri düzenleyin.', '#kullanicilar', 'Kullanıcıları aç', 'yetki hesap personel')}
         ${yonlendirmeKarti('etiket-kart', 'Raf ve fiyat etiketleri', 'Etiket ölçüsünü seçin ve yazdırmak için etiket hazırlayın.', '#etiketler', 'Raf etiketlerini aç', 'barkod ölçü çıktı yazıcı')}
@@ -1243,12 +1261,13 @@
         </div>
         <div class="card" id="tablo-kart">
           <h3>Tablolar</h3>
+          <details><summary>Kayıt sayılarını göster (${d.tablolar.length} tablo)</summary>
           <table><thead><tr><th>Tablo</th><th class="num">Kayıt</th></tr></thead><tbody>
             ${d.tablolar.map((t) => `<tr><td><code>${UI.esc(t.tablo)}</code></td><td class="num">${t.kayit.toLocaleString('tr-TR')}</td></tr>`).join('')}
-          </tbody></table>
+          </tbody></table></details>
         </div>`;
 
-      ayarGruplariniKur(container);
+      ayarGruplariniKur(container, ctx?.sorgu?.get('bolum'));
       gorunumAraclari(container);
       ayarAktarimAraclari(container);
       ornekVeriAraclari(container);

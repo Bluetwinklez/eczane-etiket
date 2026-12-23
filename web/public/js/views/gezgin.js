@@ -3,7 +3,6 @@
     async render(container, ctx) {
       const yazma = ctx && ['admin', 'eczaci'].includes(ctx.user.rol);
       const durum = { tip: '', ana: '', alt: '', kategori: '', marka: '', q: '', stokta: false, sirala: '', limit: 48 };
-      const IKON = { 'Anne & Bebek': '👶', 'Kişisel Bakım': '🧴', 'Saç Bakımı': '💇', 'Cilt Bakımı': '✋', 'Yüz - Boyun Bakımı': '🙂', 'Güneş Bakımı': '☀️' };
 
       container.innerHTML = `
         <div class="toolbar" id="gz-tipler"></div>
@@ -39,7 +38,7 @@
           if (d) {
             const secili = d.agac.find((a) => a.ana === durum.ana);
             dermaKutusu.innerHTML = `<div class="toolbar">${d.agac
-              .map((a) => `<button class="secondary${durum.ana === a.ana ? ' active' : ''}" data-ana="${UI.esc(a.ana)}">${IKON[a.ana] || ''} ${UI.esc(a.ana)} <small>(${a.adet})</small></button>`)
+              .map((a) => `<button class="secondary${durum.ana === a.ana ? ' active' : ''}" data-ana="${UI.esc(a.ana)}">${UI.esc(a.ana)} <small>(${a.adet})</small></button>`)
               .join('')}${durum.ana ? '<button class="secondary" data-ana="">✕ Kategoriyi kaldır</button>' : ''}</div>
               ${secili ? `<div class="card" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:4px 16px;margin-bottom:12px;background:var(--lime-soft)">${secili.altlar
                 .map((a) => `<div class="satir" data-alt="${UI.esc(a.alt)}" style="cursor:pointer;padding:6px 2px;font-weight:${durum.alt === a.alt ? 800 : 600};text-transform:uppercase;font-size:.85em">${UI.esc(a.alt)} <small style="color:var(--text-muted)">(${a.adet})</small></div>`)

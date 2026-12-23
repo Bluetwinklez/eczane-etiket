@@ -259,7 +259,7 @@ const AnaSayfaView = (() => {
             return `<li><span class="islem-metin"><b>${UI.esc(b.ad)}</b><small>Stok ${b.stok} · günde ~${b.gunluk_ortalama} adet · önerilen sipariş ${b.onerilen_adet}</small></span><span class="oneri-etiket ${ton}">${et}${b.durum === 'yakinda' ? ` · ${b.yetecek_gun} gün` : ''}</span></li>`;
           })
           .join('')
-      : bos('Stoklar rahat görünüyor 👍');
+      : bos('Stoklar rahat görünüyor');
     const skt = o.skt_indirim.length
       ? o.skt_indirim
           .slice(0, 5)
@@ -291,7 +291,7 @@ const AnaSayfaView = (() => {
             ${gs.kar !== undefined ? `<div><span>Tahmini kâr</span><b>${UI.tl(gs.kar)}</b></div>` : ''}
             <div><span>Satış</span><b>${gs.satis_adedi}</b></div></div>
           ${gs.en_cok_satan ? `<p class="oneri-not">En çok satan: <b>${UI.esc(gs.en_cok_satan.ad)}</b> (${gs.en_cok_satan.adet} adet)</p>` : ''}
-          ${o.olu_stok.adet ? `<p class="oneri-not">💤 ${o.olu_stok.adet} ürün ${o.olu_stok.gun} gündür satılmadı${o.olu_stok.bagli_sermaye !== undefined ? ` · bağlı sermaye <b>${UI.tl(o.olu_stok.bagli_sermaye)}</b>` : ''}</p>` : ''}</div>
+          ${o.olu_stok.adet ? `<p class="oneri-not">${o.olu_stok.adet} ürün ${o.olu_stok.gun} gündür satılmadı${o.olu_stok.bagli_sermaye !== undefined ? ` · bağlı sermaye <b>${UI.tl(o.olu_stok.bagli_sermaye)}</b>` : ''}</p>` : ''}</div>
       </div>
     </section>`;
   }
@@ -693,7 +693,7 @@ const AnaSayfaView = (() => {
     cubuk.className = 'gorunum-cubugu';
     cubuk.innerHTML = `<div role="group" aria-label="Ana sayfa görünümü"><small>Görünüm</small>
       <button type="button" data-g="gosterge" class="${aktif === 'gosterge' ? 'aktif' : ''}" aria-pressed="${aktif === 'gosterge'}">Gösterge</button>
-      <button type="button" data-g="klasik" class="${aktif === 'klasik' ? 'aktif' : ''}" aria-pressed="${aktif === 'klasik'}">▦ Klasik</button></div>`;
+      <button type="button" data-g="klasik" class="${aktif === 'klasik' ? 'aktif' : ''}" aria-pressed="${aktif === 'klasik'}">Klasik</button></div>`;
     cubuk.querySelectorAll('button').forEach((b) =>
       b.addEventListener('click', () => {
         if (b.dataset.g === aktif) return;
@@ -730,13 +730,13 @@ const AnaSayfaView = (() => {
           : !y.son ? 'Henüz hiç yedek alınmadı.'
             : y.gecerli === false ? 'Son yedek dosyası okunamıyor.'
               : `Son yedek ${y.yas_saat} saat önce alındı.`;
-      kutu.innerHTML += `<div class="card" style="border-left:4px solid var(--danger);margin-bottom:14px"><b>⚠️ Yedekleme sorunu:</b> ${UI.esc(mesaj)}
+      kutu.innerHTML += `<div class="ana-uyari" data-ton="tehlike"><b>Yedekleme sorunu:</b> ${UI.esc(mesaj)}
         ${y.son && y.otomatik_acik ? `<b id="yedek-saglam">${UI.esc(y.son_saglam ? WebDil.t('{tarih} tarihinden beri sağlam yedek alınmadı.', { tarih: UI.tarih(y.son_saglam) }) : WebDil.t('Elde sağlam yedek yok.'))}</b>` : ''}
-        ${y.hata ? ` Son hata: ${UI.esc(y.hata.mesaj)}.` : ''} <a href="#sistem">Yedek sağlığına git →</a></div>`;
+        ${y.hata ? ` Son hata: ${UI.esc(y.hata.mesaj)}.` : ''} <a href="#sistem?bolum=yedek">Yedek sağlığına git</a></div>`;
     }
     const eksikler = UI.yedekEksikleri(y);
     if (eksikler.length) {
-      kutu.innerHTML += `<div class="card" id="yedek-eksik" style="border-left:4px solid var(--danger);margin-bottom:14px"><b>⚠️ ${UI.esc(WebDil.t('Yedekte eksik dosya var.'))}</b>
+      kutu.innerHTML += `<div class="ana-uyari" data-ton="tehlike" id="yedek-eksik"><b>${UI.esc(WebDil.t('Yedekte eksik dosya var.'))}</b>
         ${eksikler.map((m) => UI.esc(m)).join(' ')} <a href="#yedekleme">${UI.esc(WebDil.t('Yedeklemeyi aç'))} →</a></div>`;
     }
     if (k.tamamlanan < k.toplam && !gizli) {
@@ -748,11 +748,11 @@ const AnaSayfaView = (() => {
       } catch {
         /* depolama yok */
       }
-      kutu.innerHTML += `<div class="card kurulum-karti" style="margin-bottom:14px">
+      kutu.innerHTML += `<div class="kurulum-karti">
         <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><h3 style="margin:0;flex:1">Kurulumu tamamlayın <small class="form-ipucu">${k.tamamlanan}/${k.toplam}</small></h3><button class="secondary" id="kurulum-ac" aria-expanded="${acik}" aria-controls="kurulum-adimlar">${acik ? 'Adımları gizle' : 'Adımları göster'}</button><button class="secondary" id="kurulum-gizle">Gizle</button></div>
         <div class="kurulum-cubuk"><div style="width:${yuzde}%"></div></div>
         <ul class="kurulum-liste" id="kurulum-adimlar"${acik ? '' : ' hidden'}>${k.adimlar
-          .map((a) => `<li class="${a.tamam ? 'tamam' : ''}"><span>${a.tamam ? '✅' : a.istege_bagli ? '◻️' : '⭕'}</span><div><b>${UI.esc(a.ad)}</b>${a.istege_bagli ? ' <small class="form-ipucu">isteğe bağlı</small>' : ''}<br><small class="form-ipucu">${UI.esc(a.aciklama)}</small></div>${a.tamam ? '' : `<a class="dugme secondary" href="#${a.hedef}">Aç</a>`}</li>`)
+          .map((a) => `<li class="${a.tamam ? 'tamam' : ''}"><span>${a.tamam ? '✓' : '○'}</span><div><b>${UI.esc(a.ad)}</b>${a.istege_bagli ? ' <small class="form-ipucu">isteğe bağlı</small>' : ''}<br><small class="form-ipucu">${UI.esc(a.aciklama)}</small></div>${a.tamam ? '' : `<a class="dugme secondary" href="#${a.hedef}">Aç</a>`}</li>`)
           .join('')}</ul></div>`;
     }
     if (!kutu.innerHTML) return;
@@ -783,9 +783,23 @@ const AnaSayfaView = (() => {
       });
   }
 
-  async function render(container) {
+  function panoSec(container, sorgu) {
+    if (!container.dataset) return;
+    container.dataset.pano = sorgu?.get('pano') === 'banko' ? 'banko' : 'ozet';
+    document.getElementById('page-title').textContent = container.dataset.pano === 'banko' ? WebDil.t('Banko tahtası') : WebDil.t('Günün Özeti');
+  }
+  // Özet ile tahta arasında geçerken sayfa yeniden yüklenmez: süren istekler ve yazılan arama korunur
+  function panoDegistir(container, sorgu) {
+    if (gorunum() === 'klasik') return false;
+    panoSec(container, sorgu);
+    return true;
+  }
+
+  async function render(container, ctx = {}) {
     const buRender = ++renderSayaci;
-    const g = gorunum();
+    panoSec(container, ctx.sorgu);
+    // Banko tahtası Gösterge görünümünün parçasıdır; adresini açan, seçimi Klasik olsa da onu görür
+    const g = container.dataset?.pano === 'banko' ? 'gosterge' : gorunum();
     if (g === 'gosterge' && window.EczamGosterge) await window.EczamGosterge.render(container);
     else await klasikRender(container, buRender);
     if (buRender !== renderSayaci || container.isConnected === false) return;
@@ -797,5 +811,5 @@ const AnaSayfaView = (() => {
     }
   }
 
-  return { render, basHarfler };
+  return { render, panoDegistir, basHarfler };
 })();

@@ -2,7 +2,7 @@
 // kataloga baglanmayan satir ada gore onerilen urune tek tikla baglanir; stoga alinan faturada "Stoğa al" pasif gorunur.
 const { join } = require('node:path');
 const { mkdirSync } = require('node:fs');
-const { test, expect, girisYap } = require('./yardimcilar');
+const { test, expect, girisYap, bolumunuAc } = require('./yardimcilar');
 
 const GORUNTU = process.env.ECZAM_TARAMA_KLASORU || '';
 
@@ -37,7 +37,7 @@ test('fatura kontrol listesi: isaretlenmeden onaylanmaz, satir kataloga baglanir
   const kart = page.locator('#fa-kontrol');
   await expect(kart).toContainText('Onaydan önce kontrol listesi');
   await expect(kart).toContainText('KDV %18 olağan değil');
-  await expect(kart).toContainText('faturada 300,00');
+  await expect(kart).toContainText('fatura toplamından (300,00 TL) farklı');
   const onay = page.locator('#fa-onayla');
   await expect(onay).toBeDisabled();
 
@@ -151,14 +151,14 @@ test('fatura ayrintisi klavye kisayollari: Alt+N satir ekler, Ctrl+S kaydeder, E
   const form = page.locator('#fa-form');
   await expect(form).toBeVisible();
   await expect(page.locator('#fa-kisayollar')).toContainText('Ctrl+S');
-  await form.locator('[name=notlar]').click();
+  await (await bolumunuAc(form.locator('[name=notlar]'))).click();
   await page.keyboard.press('Alt+n');
   await expect(form.locator('#fa-kalemler tbody tr')).toHaveCount(2);
   await form.locator('#fa-kalemler tbody tr').nth(1).locator('[data-a=urun_adi]').fill('KISAYOL SATIRI');
   await page.keyboard.press('Control+s');
   await expect.poll(() => eczam.veritabani.prepare('SELECT COUNT(*) AS n FROM fatura_kalemleri WHERE fatura_id = ?').get(id).n).toBe(2);
   // Alana yazarken Esc listeye dondurmez
-  await page.locator('#fa-form [name=notlar]').click();
+  await (await bolumunuAc(page.locator('#fa-form [name=notlar]'))).click();
   await page.keyboard.press('Escape');
   await expect(page.locator('#fa-form')).toBeVisible();
   await page.locator('#fa-form h4').click();
@@ -190,6 +190,7 @@ test('toplu onay: temiz ve dövizli onaylanır, elle kontrol gereken ve sonradan
   const degisen = await hazirla('TO-DEGISEN');
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(eczam.base + '/#faturalar');
+  await page.locator('#fa-sec').click();
   await page.locator('#fa-secim-hepsi').check();
   await expect(page.locator('.fa-secim-cubugu')).toContainText('4 fatura seçildi');
   await expect(page.locator('.fa-secim-cubugu')).toContainText('1.199,00 TL');

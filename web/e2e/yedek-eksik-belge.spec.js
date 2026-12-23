@@ -24,7 +24,7 @@ for (const [genislik, dil] of [[390, 'tr'], [1024, 'en']]) {
 
     await page.goto(eczam.base + '/');
     await uygun('#yedek-eksik');
-    await page.goto(eczam.base + '/#sistem');
+    await page.goto(eczam.base + '/#sistem?bolum=yedek');
     await uygun('.ys-eksik');
     await page.goto(eczam.base + '/#yedekleme');
     await uygun('#oto-eksik');

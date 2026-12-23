@@ -1,7 +1,7 @@
 /* global location, document, window, MutationObserver */
 // Aynı tarayıcı bağlamında (aynı çerez/oturum) iki sekme birlikte çalışır:
 // biri uzun iş yürütürken diğeri satış, arama, düzenleme ve gezinme yapar.
-const { test, expect, girisYap } = require('./yardimcilar');
+const { test, expect, girisYap, menudenTikla } = require('./yardimcilar');
 const app = require('../server/app');
 
 const PAROL = /Parol 500\s*mg\s*20 Tablet/i;
@@ -120,13 +120,14 @@ test('b) alış faturası okunurken diğer sekmede stok aranır ve ürün düzen
   };
   try {
     const yuklendi = a.waitForResponse((r) => r.url().endsWith('/api/faturalar') && r.request().method() === 'POST');
+    await a.locator('#fa-ekle > summary').click();
     await a.locator('#fa-dis-okuma').check();
     await a.locator('#fa-foto').setInputFiles({ name: 'iki-sekme.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(jpg, 'base64') });
     expect((await yuklendi).status()).toBe(201);
     await b.locator('#ilac-ara').fill('Parol 500');
     const satir = b.locator('#ilac-tbody tr').filter({ hasText: PAROL });
     await expect(satir).toHaveCount(1);
-    await satir.locator('[data-action=duzenle]').click();
+    await menudenTikla(satir.locator('[data-action=duzenle]'));
     const form = b.locator('#ilac-form');
     await form.locator('[name=kategori]').fill('Ağrı kesici (iki sekme)');
     await form.getByRole('button', { name: 'Kaydet' }).click();
@@ -186,7 +187,7 @@ test('d) iki sekmede aynı ürünün fiyatı art arda değişir: eski form sessi
     await p.locator('#ilac-ara').fill('Parol 500');
     const satir = p.locator('#ilac-tbody tr').filter({ hasText: PAROL });
     await expect(satir).toHaveCount(1);
-    await satir.locator('[data-action=duzenle]').click();
+    await menudenTikla(satir.locator('[data-action=duzenle]'));
     return p.locator('#ilac-form');
   };
   const formA = await formAc(a);
@@ -219,7 +220,7 @@ test('d) iki sekmede aynı ürünün fiyatı art arda değişir: eski form sessi
 
 test('e) bir sekmede çıkış yapılınca diğer sekme giriş sayfasına anlaşılır uyarıyla gider', async ({ context, eczam }) => {
   const { a, b } = await ikiSekme(context, eczam, 'ilaclar', 'anasayfa');
-  await a.locator('#yeni-ilac-btn').click();
+  await a.locator('.sayfa-eylemler [data-sayfa-komutu="yeni-ilac-btn"]').click();
   await a.locator('#ilac-form [name=ad]').fill('Deneme Urun yarım form');
   await b.locator('#kullanici-btn').click();
   await b.locator('#logout-btn').click();

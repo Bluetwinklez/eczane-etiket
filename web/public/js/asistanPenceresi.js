@@ -158,7 +158,7 @@ window.AsistanPenceresi = {
         p.className = 'asistan-ipucu';
         p.textContent = WebDil.t(ipucu.metin);
         mesaj.append(p);
-        if (sayfalar.has(ipucu.sayfa)) mesaj.append(dugme('Ayarları aç', () => { location.hash = ipucu.sayfa; }));
+        if (sayfalar.has(ipucu.sayfa)) mesaj.append(dugme('Ayarları aç', () => { location.hash = ipucu.sayfa + (ipucu.bolum ? `?bolum=${ipucu.bolum}` : ''); }));
       }
     }
 

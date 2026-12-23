@@ -13,7 +13,7 @@ test('ana sayfada onay bekleyen ve okunamayan fatura kartlari; tiklayinca eski a
   ekle('hata', 'BOZUK-1', 'Bozuk Depo');
   await girisYap(page.request, eczam);
   await page.setViewportSize({ width: 1600, height: 1000 });
-  await page.goto(eczam.base + '/#anasayfa');
+  await page.goto(eczam.base + '/#anasayfa?pano=banko');
   await expect(page.locator('.v15-card', { hasText: 'Eski Depo' })).toHaveCount(2);
   await expect(page.locator('.v15-card', { hasText: 'Bozuk Depo' })).toContainText('okunamadı');
 

@@ -946,7 +946,7 @@
         kok2.append(el('div', { sinif: `card fa-kuyruk-grup${g.kontrol ? ' fa-kuyruk-kontrol' : ''}`, veri: { grup: String(gi) } },
           el('div', { sinif: 'fa-kuyruk-grup-ust' },
             el('b', { metin: `Fatura ${gi + 1}` }),
-            el('span', { sinif: `badge ${g.kontrol ? 'warn' : 'ok'}`, metin: g.kontrol ? '⚠ Kontrol edin' : '✓ Önerildi' }),
+            el('span', { sinif: `badge ${g.kontrol ? 'warn' : 'ok'}`, metin: g.kontrol ? 'Kontrol edin' : '✓ Önerildi' }),
             el('small', { sinif: 'form-ipucu', metin: `${g.belgeler.length} belge` }),
             gi < dz.gruplar.length - 1 ? el('button', { type: 'button', sinif: 'secondary', veri: { odak: `birlestir-${gi}` }, onclick: () => duzenle(grupBirlestir(dz, gi)) }, `Fatura ${gi + 2} ile birleştir`) : null),
           g.gerekceler.length || g.hata ? el('ul', { sinif: 'fa-kuyruk-gerekce form-ipucu' }, [...(g.hata ? [g.hata] : []), ...g.gerekceler].map((m) => el('li', { metin: m }))) : null,
@@ -1057,26 +1057,6 @@
     }
   }
 
-  // ---- Birleşik kontrol kuralları listesi (Paket 19 "kurallar") ----
-  const SEVIYE = { kritik: ['⛔', 'Kritik', 'danger'], uyari: ['⚠', 'Uyarı', 'warn'], bilgi: ['ℹ', 'Bilgi', 'muted'] };
-  const GRUP_ADI = { finans: 'Finans', kimlik: 'Kimlik', eslesme: 'Eşleşme', stok: 'Stok', kampanya: 'Kampanya', belge: 'Belge', teslim: 'Teslim' };
-  function kurallarListesi(kurallar, { satiraGit } = {}) {
-    const sira = { kritik: 0, uyari: 1, bilgi: 2 };
-    const liste = [...kurallar].sort((a, b) => (sira[a.seviye] ?? 3) - (sira[b.seviye] ?? 3));
-    const say = (s) => liste.filter((k) => k.seviye === s).length;
-    return el('details', { id: 'fa-kurallar', sinif: 'fa-kurallar', open: say('kritik') > 0 },
-      el('summary', { metin: `Kontrol kuralları (${liste.length}) · ${say('kritik')} kritik · ${say('uyari')} uyarı · ${say('bilgi')} bilgi` }),
-      el('ul', {}, liste.map((k) => {
-        const [ikon, ad, sinif] = SEVIYE[k.seviye] || ['•', k.seviye, 'muted'];
-        return el('li', { veri: { kural: k.kod || '', seviye: k.seviye || '' } },
-          el('span', { sinif: `badge ${sinif}`, metin: `${ikon} ${ad}` }), ' ',
-          el('small', { sinif: 'form-ipucu', metin: `${GRUP_ADI[k.grup] || k.grup || ''} · ${k.kod || ''}` }), ' ',
-          el('span', { metin: k.gerekce || '' }),
-          k.onay_gerekli ? el('small', { sinif: 'form-ipucu', metin: ' · onaydan önce işaretlenmeli' }) : null,
-          k.satir && satiraGit ? el('button', { type: 'button', sinif: 'secondary fa-satira-git', veri: { satir: String(k.satir) }, onclick: () => satiraGit(k.satir) }, `${k.satir}. satıra git`) : null);
-      })));
-  }
-
   // ---- Ürün eşleşme hafızası (Paket 19 uçları): arama, Unut ve geçmişten geri alma ----
   const ISLEM_ADI = { ogren: 'Öğrenildi', duzelt: 'Düzeltildi', unut: 'Unutuldu', geri_al: 'Geri alındı' };
   const ANAHTAR_ADI = { kod: 'Tedarikçi kodu', barkod: 'Barkod', ad: 'Ad' };
@@ -1148,7 +1128,6 @@
   }
 
   FaturaTablo.kuyrukCiz = kuyrukCiz;
-  FaturaTablo.kurallarListesi = kurallarListesi;
   FaturaTablo.hafizaCiz = hafizaCiz;
   FaturaTablo.el = el;
 

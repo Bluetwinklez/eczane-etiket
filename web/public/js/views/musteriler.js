@@ -1,3 +1,4 @@
+/* global SayfaIsleri */
 (function () {
 
   function formHtml(m, adresEtiketi = false) {
@@ -150,7 +151,7 @@
       <div class="kullanim-karti yazdirilabilir">
         <h2 class="modal-genis">İlaç Kullanım Kartı</h2>
         <p><b>${UI.esc(k.musteri.ad_soyad)}</b> · TC: ${tcMaskeli} · ${UI.tarih(k.tarih)}</p>
-        ${k.musteri.saglik_notu ? `<p>⚕ <b>Sağlık notu:</b> ${UI.esc(k.musteri.saglik_notu)}</p>` : ''}
+        ${k.musteri.saglik_notu ? `<p><b>Sağlık notu:</b> ${UI.esc(k.musteri.saglik_notu)}</p>` : ''}
         <table>
           <thead><tr><th>İlaç</th><th>Etken Madde</th><th>Nasıl Kullanılır</th><th>Son Alım</th></tr></thead>
           <tbody>${
@@ -311,12 +312,14 @@
           <select id="musteri-sirala" aria-label="Müşteri sıralaması">
             <option value="ad">Ad (A–Z)</option><option value="ad_ters">Ad (Z–A)</option><option value="puan">Puana göre</option>
           </select>
-          <div class="spacer"></div>
-          ${ctx && ctx.user.rol === 'admin' ? '<button class="secondary" id="sadakat-ayar-btn">Puan Ayarları</button>' : ''}
+          <div class="sayfa-ustu-eylem"><details class="satir-menu islem-menu" id="musteri-diger" data-kaydirirken-konumla><summary>${WebDil.t('Diğer')}</summary><div class="satir-menu-liste">
           ${ctx && ['admin', 'eczaci'].includes(ctx.user.rol) ? '<button class="secondary" id="cift-kayit-btn">Çift kayıtları birleştir</button>' : ''}
-          ${ctx && ['admin', 'eczaci'].includes(ctx.user.rol) ? '<a class="hap-link ikincil-link" href="/api/musteriler/disa-aktar" download>CSV Dışa Aktar</a>' : ''}
+          ${ctx && ['admin', 'eczaci'].includes(ctx.user.rol) ? '<a class="dugme secondary" href="/api/musteriler/disa-aktar" download>CSV olarak aktar</a>' : ''}
           ${ctx && ['admin', 'eczaci'].includes(ctx.user.rol) ? `<button class="secondary" id="musteri-gruplari-btn">${WebDil.t('Aile ve kurum hesapları')}</button>` : ''}
-          <button id="yeni-musteri-btn">+ Yeni Müşteri</button>
+            ${ctx && ctx.user.rol === 'admin' ? '<button class="secondary" id="sadakat-ayar-btn">Puan ayarları</button>' : ''}
+            <button type="button" class="secondary" data-sabitle>${WebDil.t('Üste sabitle')}</button>
+          </div></details>
+          <button id="yeni-musteri-btn">Yeni müşteri</button>
         </div>
         <div class="musteri-ust">
           <div class="card" id="segment-kart"></div>
@@ -337,7 +340,8 @@
       const sonraki = container.querySelector('#musteri-sonraki');
       const sirala = container.querySelector('#musteri-sirala');
 
-      container.querySelector('#musteri-gruplari-btn')?.addEventListener('click', () => ortakHesaplar().catch((err) => UI.toast(err.message, 'error')));
+      const ustMenu = SayfaIsleri.ustEylem?.(container) || container;
+      ustMenu.querySelector('#musteri-gruplari-btn')?.addEventListener('click', () => ortakHesaplar().catch((err) => UI.toast(err.message, 'error')));
       // Segmentler: hangi musteri sadik, hangisi kaybedilmek uzere; tiklayinca liste filtrelenir
       const SEGMENT_RENK = { sadik: 'ok', yeni: 'ok', risk: 'warn', kayip: 'danger', ara: 'muted', hic: 'muted' };
       let segmentFiltre = null;
@@ -423,7 +427,7 @@
           ? satirlar
               .map(
                 (m) => `<tr>
-                  <td>${UI.esc(m.ad_soyad)} ${m.saglik_notu ? '<span class="badge danger" title="' + UI.esc(m.saglik_notu) + '">⚕ Sağlık Notu</span>' : ''}</td>
+                  <td>${UI.esc(m.ad_soyad)} ${m.saglik_notu ? '<span class="badge danger" title="' + UI.esc(m.saglik_notu) + '">Sağlık Notu</span>' : ''}</td>
                   <td>${m.segment ? `<span class="badge ${SEGMENT_RENK[m.segment]}" title="${m.son_alim ? 'Son alım: ' + UI.esc(m.son_alim.slice(0, 10)) : ''}">${m.segment_adi}</span>` : '-'}</td>
                   <td>${UI.esc(m.telefon || '-')}</td>
                   <td>${UI.esc(m.email || '-')}</td>
@@ -431,12 +435,14 @@
                   <td class="actions-col">
                     <button class="secondary" data-action="kart" data-id="${m.id}">Kullanım Kartı</button>
                     <button class="secondary" data-action="gecmis" data-id="${m.id}">Satış Geçmişi</button>
+                    <details class="satir-menu" data-kaydirirken-konumla><summary class="dugme secondary">${WebDil.t('Diğer')}</summary><div class="satir-menu-liste">
                     <button class="secondary" data-action="takip" data-id="${m.id}">Takip</button>
                     ${EczamWA.dugme(m.telefon, '')}
                     <button class="secondary" data-action="aydinlatma" data-id="${m.id}">Aydınlatma</button>
                     ${m.anonimlestirme_tarihi ? '' : `<button class="secondary" data-action="duzenle" data-id="${m.id}">Düzenle</button>`}
                     ${ctx.user.rol === 'admin' ? `<button class="secondary" data-action="kvkk" data-id="${m.id}">Veri talebi</button>` : ''}
                     ${ctx.user.rol === 'admin' && !m.anonimlestirme_tarihi ? `<button class="danger" data-action="sil" data-id="${m.id}">Sil</button>` : ''}
+                    </div></details>
                   </td>
                 </tr>`
               )
@@ -455,7 +461,7 @@
       sirala.addEventListener('change', () => yenile());
       sonraki.addEventListener('click', () => yenile(arama.value, true));
 
-      document.getElementById('sadakat-ayar-btn')?.addEventListener('click', UI.kilitli(async () => {
+      ustMenu.querySelector('#sadakat-ayar-btn')?.addEventListener('click', UI.kilitli(async () => {
         const a = await Api.get('/api/musteriler/sadakat/ayarlar');
         const modal = UI.openModal(`
           <h3>Sadakat Puanı Ayarları</h3>
@@ -483,7 +489,7 @@
       }));
 
       // Ayni kisinin iki karti: satis, veresiye, puan ve raporlari tek kartta toplanir
-      document.getElementById('cift-kayit-btn')?.addEventListener('click', UI.kilitli(async () => {
+      ustMenu.querySelector('#cift-kayit-btn')?.addEventListener('click', UI.kilitli(async () => {
         const modal = UI.openModal('<h3 class="modal-genis">Çift kayıtlar</h3><div id="ck-govde">Aranıyor…</div><div class="modal-actions"><button type="button" class="secondary" data-action="kapat">Kapat</button></div>');
         modal.querySelector('[data-action="kapat"]').addEventListener('click', () => UI.closeModal(modal));
         const ciz = async () => {
@@ -496,7 +502,7 @@
                 <table><tbody>${g.musteriler.map((m, i) => `<tr><td><input type="radio" name="ck-${gi}" value="${m.id}" ${i === 0 ? 'checked' : ''} style="width:auto" /></td>
                   <td>${UI.esc(m.ad_soyad)}</td><td>${UI.esc(m.telefon || '')}</td><td>${UI.esc(m.tc_no || (m.tc_kayitli ? 'Kayıtlı' : ''))}</td><td>${m.satis_sayisi} satış</td><td><small>#${m.id}</small></td></tr>`).join('')}</tbody></table>
                 <button type="button" data-ck-grup="${gi}">Seçilen kartta birleştir</button></div>`).join('')}`
-            : '<p>Çift kayıt bulunamadı 👍</p>';
+            : '<p>Çift kayıt bulunamadı</p>';
           govde.querySelectorAll('[data-ck-grup]').forEach((b) =>
             b.addEventListener('click', UI.kilitli(async () => {
               const g = gruplar[Number(b.dataset.ckGrup)];
@@ -520,7 +526,7 @@
         ciz().catch((err) => UI.toast(err.message, 'error'));
       }));
 
-      document.getElementById('yeni-musteri-btn').addEventListener('click', () => {
+      ustMenu.querySelector('#yeni-musteri-btn').addEventListener('click', () => {
         const modal = UI.openModal(formHtml(null));
         formuBagla(modal, null, () => yenile(document.getElementById('musteri-ara').value));
       });

@@ -22,9 +22,10 @@ test('AY3 ayar araması Türkçe süzer ve hafif kip klavyeyle uygulanır', asyn
   await expect(page.getByText('Aramanıza uygun ayar bulunamadı.')).toBeVisible();
   await arama.press('Escape');
   await expect(arama).toHaveValue('');
+  await page.getByRole('navigation', { name: 'Ayar bölümleri' }).getByRole('link', { name: 'Bakım' }).press('Enter');
+  await expect(page.getByText('Bu cihazda daha akıcı kullanım için hafif kipi deneyin.')).toBeVisible();
   await page.getByRole('navigation', { name: 'Ayar bölümleri' }).getByRole('link', { name: 'Görünüm' }).press('Enter');
   await expect(page.getByRole('heading', { name: 'Görünüm', exact: true })).toBeFocused();
-  await expect(page.getByText('Bu cihazda daha akıcı kullanım için hafif kipi deneyin.')).toBeVisible();
   const hafif = page.getByRole('button', { name: 'Hafif kip', exact: true });
   await hafif.press('Space');
   await expect(hafif).toHaveAttribute('aria-pressed', 'true');
@@ -46,7 +47,7 @@ test('ayar bölümlerinin tamamında klavyeyle açılan kullanım rehberi vardı
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(eczam.base + '/#sistem');
   const bolumler = page.getByRole('navigation', { name: 'Ayar bölümleri' }).getByRole('link');
-  await expect(bolumler).toHaveCount(9);
+  await expect(bolumler).toHaveCount(11);
   for (const link of await bolumler.all()) {
     await link.press('Enter');
     const section = page.locator(await link.getAttribute('href'));

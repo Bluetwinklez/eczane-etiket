@@ -32,7 +32,7 @@ test('ana sayfa: satis karti gercek tutar, kalem, odeme, yerel saat ve satanin b
 
   await girisYap(page.request, eczam);
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto(eczam.base + '/#anasayfa');
+  await page.goto(eczam.base + '/#anasayfa?pano=banko');
   const kart = page.locator(`.v15-card[data-kid="satis-${sid}"]`);
   await expect(kart).toContainText('2 kalem · Kart');
   const yerelSaat = await page.evaluate(() => {
@@ -59,7 +59,7 @@ test('ana sayfa: satis karti gercek tutar, kalem, odeme, yerel saat ve satanin b
 
 test('ana sayfa: Medula ve ITS kapaliyken "bagli" yazmaz; sahte etiket ve calismayan baglanti yok', async ({ page, eczam }) => {
   await girisYap(page.request, eczam);
-  await page.goto(eczam.base + '/#anasayfa');
+  await page.goto(eczam.base + '/#anasayfa?pano=banko');
   const serit = page.locator('.v15-footer .v15-kamu');
   await expect(serit).toContainText('Medula: kapalı');
   await expect(serit).toContainText('İTS: kapalı');
@@ -80,7 +80,7 @@ test('ana sayfa: Medula ve ITS kapaliyken "bagli" yazmaz; sahte etiket ve calism
 
 test('ana sayfa kisayollari: F5 yakalanmaz, F3 yalnizca ana sayfada calisir', async ({ page, eczam }) => {
   await girisYap(page.request, eczam);
-  await page.goto(eczam.base + '/#anasayfa');
+  await page.goto(eczam.base + '/#anasayfa?pano=banko');
   await expect(page.locator('.v15-board')).toBeVisible();
   expect(await tusBas(page, 'F5')).toBe(false);
   expect(await tusBas(page, 'F10')).toBe(false);
@@ -99,7 +99,7 @@ test('kasiyer ana sayfada yetkisi olmayan istegi atmaz, Emanet ve Mal Kabul bagl
     if (r.url().includes('/api/') && r.status() >= 400) hatalar.push(`${r.status()} ${r.url()}`);
   });
   await rolIleGir(page, eczam, 'kasiyer');
-  await page.goto(eczam.base + '/#anasayfa');
+  await page.goto(eczam.base + '/#anasayfa?pano=banko');
   await expect(page.locator('.v15-board')).toBeVisible();
   await page.waitForLoadState('networkidle');
   expect(hatalar).toEqual([]);
@@ -118,7 +118,7 @@ test('ana sayfadan hızlı satış: barkodla ürün eklenir, para üstü gerçek
   expect(urun.length).toBe(2);
   await girisYap(page.request, eczam);
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto(eczam.base + '/#anasayfa');
+  await page.goto(eczam.base + '/#anasayfa?pano=banko');
   const ara = page.locator('#v15-urun-ara');
   // Barkod okutulur (Enter): dogrudan eklenir; ayni barkod ikinci kez adedi arttirir
   await ara.fill(urun[0].barkod);
@@ -153,7 +153,7 @@ test('ana sayfa: seçili satış için kullanım etiketi (F10) 4 bölmeli doz ç
   vt.prepare("UPDATE satis_kalemleri SET kullanim = '2x1 tok' WHERE satis_id = ?").run(sid);
   await girisYap(page.request, eczam);
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto(eczam.base + '/#anasayfa');
+  await page.goto(eczam.base + '/#anasayfa?pano=banko');
   await page.locator(`.v15-card[data-kid="satis-${sid}"]`).click();
   await page.locator('.v15-board h2').click(); // odak bir girdide olmasin
   await page.keyboard.press('F10');
@@ -193,7 +193,7 @@ test('açık emanet: ana sayfa kartından ve Emanet Defteri\'nden tek tıkla Wha
     VALUES (1, 'verilen', 'Deniz Eczanesi', '0532 111 22 33', 1, 2)`).run().lastInsertRowid);
   await girisYap(page.request, eczam);
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto(eczam.base + '/#anasayfa');
+  await page.goto(eczam.base + '/#anasayfa?pano=banko');
   await page.locator(`.v15-card[data-kid="emanet-${id}"]`).click();
   const panel = page.locator('#v15-ins');
   await expect(panel.locator('a[href^="https://wa.me/905321112233?text="]')).toHaveCount(1);
@@ -237,7 +237,7 @@ test('ana sayfa: SGK A/B/C şeridi yöneticide kayıtlara göre görünür; C sa
   vt.prepare(`INSERT INTO recete_kontrolleri (sube_id, recete_no, rapor) VALUES (1, 'E2ESGKA', '{"var":true}')`).run();
   satis('E2ESGKB', 30);
   await girisYap(page.request, eczam);
-  await page.goto(eczam.base + '/#anasayfa');
+  await page.goto(eczam.base + '/#anasayfa?pano=banko');
   const serit = page.locator('.v15-sgk');
   await expect(serit).toContainText('SGK reçete grupları');
   await expect(serit.locator('.v15-fg').first()).toContainText('A 1 · 120,00');
@@ -253,7 +253,7 @@ test('ana sayfa: SGK A/B/C şeridi yöneticide kayıtlara göre görünür; C sa
   vt.prepare("UPDATE kullanicilar SET sifre_hash = ?, sifre_salt = ?, sifre_degistirilmeli = 0 WHERE kullanici_adi = 'kasiyer'").run(hash, salt);
   await page.request.post(eczam.base + '/api/auth/logout');
   await page.request.post(eczam.base + '/api/auth/login', { data: { kullanici_adi: 'kasiyer', sifre } });
-  await page.goto(eczam.base + '/#anasayfa');
+  await page.goto(eczam.base + '/#anasayfa?pano=banko');
   await expect(page.locator('.v15-board')).toBeVisible();
   await expect(page.locator('.v15-sgk')).toHaveCount(0);
   expect(istekler.filter((u) => u.includes('sgk-gruplari'))).toEqual([]);
