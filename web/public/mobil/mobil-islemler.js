@@ -1262,8 +1262,9 @@ window.EczamEklenti = (M) => {
   async function depoCariEkrani(sorgu) {
     if (!yonetici()) return cerceve('Depo cari', 'ozet', hataKutusu({ message: 'Bu ekran eczacı ve yöneticiler içindir.' }), { geri: true });
     const tid = Number(sorgu && sorgu.get('id')) || null;
-    const guncel = ekranGuncelligi($('main', uyg));
     cerceve('Depo cari', 'ozet', '<div class="yukleniyor">Yükleniyor…</div>', { geri: true });
+    // Çerçeve <main> öğesini yeniler; güncellik yeni öğeye bağlanır
+    const guncel = ekranGuncelligi($('main', uyg));
     try {
       if (!tid) {
         const liste = await get('/api/tedarikciler');
