@@ -166,6 +166,9 @@ test('iPhone kanalı: ana çerçeve, eşleşme ve açık sayfa her istekte denet
   assert.match(giris, /utf16\.count <= 20_000/);
   assert.match(giris, /utf16\.count <= 200 /);
   assert.match(giris, /activityItems: \[metin\]/);
+  // Çift dokunuşta ikinci pencere açılmaz ve pencere açılmasa da istek yanıtsız kalmaz.
+  assert.match(giris, /presentedViewController == nil && paylasimPenceresi == nil/);
+  assert.match(giris, /asyncAfter\(deadline: \.now\(\) \+ 8\) \{ \[weak self\] in\s*yanitla\(/);
   assert.match(giris, /default:\s*bitti\(\["durum": "izin"\]\)/);
   assert.deepEqual([...swift.matchAll(/plugin\(withName: "(\w+)"\)/g)].map((m) => m[1]), ['CapacitorBarcodeScanner', 'PushNotifications']);
   assert.deepEqual([...swift.matchAll(/NSSelectorFromString\("(.+?)"\)/g)].map((m) => m[1]), ['scanBarcode:']);

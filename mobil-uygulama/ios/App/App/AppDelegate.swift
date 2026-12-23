@@ -240,6 +240,7 @@ private final class CihazDeposu: NSObject, WKScriptMessageHandlerWithReply {
     private var kurulumKimligi: String?
     private weak var controller: EczamBridgeViewController?
     private var bildirimHedefi: [String: String]?
+    private weak var paylasimPenceresi: UIActivityViewController?
 
     init(_ controller: EczamBridgeViewController) {
         self.controller = controller
@@ -322,9 +323,10 @@ private final class CihazDeposu: NSObject, WKScriptMessageHandlerWithReply {
         return kaynak.string
     }
 
-    // Açık bir pencere varken ya da uygulama arkadayken ikinci pencere açılmaz.
+    // Açık bir pencere varken ya da uygulama arkadayken ikinci pencere açılmaz. iPhone paylaşım penceresini hazırlarken
+    // presentedViewController boş kalabilir; bu yüzden pencerenin kendisi de izlenir.
     private var ekranBos: Bool {
-        controller?.viewIfLoaded?.window != nil && controller?.presentedViewController == nil
+        controller?.viewIfLoaded?.window != nil && controller?.presentedViewController == nil && paylasimPenceresi == nil
             && UIApplication.shared.applicationState == .active
     }
 
@@ -373,7 +375,18 @@ private final class CihazDeposu: NSObject, WKScriptMessageHandlerWithReply {
         let pencere = UIActivityViewController(activityItems: [metin], applicationActivities: nil)
         if !baslik.isEmpty { pencere.setValue(baslik, forKey: "subject") }
         pencere.popoverPresentationController?.sourceView = controller.view
-        controller.present(pencere, animated: true) { bitti(["durum": "tamam"]) }
+        paylasimPenceresi = pencere
+        var yanitlandi = false
+        let yanitla: (String) -> Void = { durum in
+            guard !yanitlandi else { return }
+            yanitlandi = true
+            bitti(["durum": durum])
+        }
+        controller.present(pencere, animated: true) { yanitla("tamam") }
+        // Sistem pencereyi açmazsa istek yanıtsız kalmaz.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self] in
+            yanitla(self?.paylasimPenceresi == nil ? "hata" : "tamam")
+        }
     }
 
     private func bildirim(_ islem: String, _ bitti: @escaping (Any?) -> Void) {
