@@ -157,9 +157,11 @@ async function fotografCiz(page, veri, { yon = 0, termal = false } = {}) {
     yaz([[80, 'Fatura Tarihi: 05.12.2026']]);
     yy += satir / 2;
     if (t) {
+      // Depo termal fişi: ürün adı ayrı satırda, sayılar altında; barkod basılmaz
+      yaz([[80, 'SN'], [140, 'PSF'], [250, 'Miktar'], [370, 'Ecz.Kari'], [510, 'DSF'], [610, 'Iskonto'], [740, 'KDV'], [830, 'Tutar']], 22);
       for (const [i, k] of v.kalemler.entries()) {
-        yaz([[80, `${i + 1} ${k.ad} ${k.barkod}`]], 26);
-        yaz([[80, `${k.miktar} KUTU x ${para[i].fiyat}`], [540, '%10'], [720, para[i].tutar]], 26);
+        yaz([[80, `${i + 1} ${k.ad}`]], 26);
+        yaz([[140, para[i].psf], [270, String(k.miktar)], [390, '12,00'], [510, para[i].fiyat], [750, '10'], [830, para[i].tutar]], 26);
       }
     } else {
       yaz([[80, 'Sıra'], [160, 'Ürün Adı'], [620, 'Barkod'], [880, 'Miktar'], [1020, 'Birim Fiyat'], [1220, 'KDV %'], [1340, 'KDV Tutarı'], [1530, 'Tutar']], 24);
@@ -184,7 +186,7 @@ async function fotografCiz(page, veri, { yon = 0, termal = false } = {}) {
     return d.toDataURL('image/jpeg', 0.92);
   }, {
     veri: { ...veri, haricYazi: kurus(veri.haric), kdvYazi: kurus(veri.kdv), toplamYazi: kurus(veri.toplam) }, yon, termal,
-    para: veri.kalemler.map((k) => ({ fiyat: kurus(k.fiyat), kdv: kurus(k.tutar / 10), tutar: kurus(k.tutar) }))
+    para: veri.kalemler.map((k) => ({ fiyat: kurus(k.fiyat), psf: kurus(k.fiyat * 1.5), kdv: kurus(k.tutar / 10), tutar: kurus(k.tutar) }))
   });
   return Buffer.from(uzun.split(',')[1], 'base64');
 }
@@ -219,7 +221,7 @@ for (const yzBagli of [false, true]) {
       const f = await (await page.request.get(eczam.base + '/api/faturalar/1')).json();
       expect({ no: f.fatura_no, vkn: f.tedarikci_vkn, tarih: f.tarih, haric: f.kdv_haric ?? f.mal_hizmet_toplam, kdv: f.kdv, toplam: f.toplam, okuyan: f.okuyan })
         .toEqual({ no: veri.no, vkn: '1234567890', tarih: '2026-12-05', haric: veri.haric, kdv: Number(veri.kdv.toFixed(2)), toplam: Number(veri.toplam.toFixed(2)), okuyan: 'yerel-ocr' });
-      expect(f.kalemler.map((k) => [k.barkod, k.miktar, k.birim_fiyat, k.tutar])).toEqual(veri.kalemler.map((k) => [k.barkod, k.miktar, k.fiyat, k.tutar]));
+      expect(f.kalemler.map((k) => [k.barkod, k.miktar, k.birim_fiyat, k.tutar])).toEqual(veri.kalemler.map((k) => [secenek.termal ? null : k.barkod, k.miktar, k.fiyat, k.tutar]));
       expect(yz).toBe(yzBagli ? 1 : 0);
       if (yzBagli) expect(f.uyarilar.join(' ')).toContain('Yapay zekâ okuyamadı');
       await expect(page.locator('#ft-son')).toContainText(veri.no);

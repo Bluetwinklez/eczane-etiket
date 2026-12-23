@@ -785,13 +785,13 @@
   const okunmamisMi = (f) => ['bekliyor', 'hata', 'okunuyor'].includes(f.durum) && !f.kalemler.length && f.kaynak !== 'elle' && !f.iptal_tarihi;
   function okumaDurumuHtml(f) {
     const suruyor = f.durum === 'okunuyor';
-    const cumle = !suruyor ? 'Bu fatura okunmadı.'
+    const cumle = !suruyor ? 'Bu fatura okunmadı.' : f.okuma_notu ? UI.esc(f.okuma_notu)
       : /^sunucu-ocr/.test(f.okuyan || '') ? 'Fatura bu eczanenin bilgisayarında okunuyor; bitince burada görünür.' : 'Yapay zekâ faturayı okuyor; bitince burada görünür.';
     const nedenler = suruyor ? [] : [...new Set([f.hata, ...(f.uyarilar || [])])].filter(Boolean).slice(0, 3);
     const okunur = !suruyor && f.kaynak === 'foto' && f.sayfa_sayisi > 0 && !mukerrerFaturaId(f);
     return `<div class="fa-detay-alt" id="fa-onizleme-okuma" style="border-top:0">
         <p role="status" style="margin:0"><strong>${cumle}</strong></p>
-        ${nedenler.map((n) => `<p class="form-ipucu" style="margin:6px 0 0">${UI.esc(WebDil.t(n))}</p>`).join('')}
+        ${nedenler.map((n) => `<p class="form-ipucu" style="margin:6px 0 0">${UI.esc(n)}</p>`).join('')}
         <div class="fa-liste-araclari">
           ${okunur ? '<button type="button" data-onizleme-oku="#fa-yerel-oku">Yerel OCR ile oku</button><button type="button" class="secondary" data-onizleme-oku="#fa-oku">Yapay zekâ ile oku</button>' : ''}
           <button type="button" class="secondary" id="fa-onizleme-ac">Faturayı aç</button>
@@ -1856,7 +1856,7 @@
         ${stokBagli || f.tedarikci_hareket_id || f.bagli_gecmis || f.durum === 'okunuyor' ? '' : '<button class="secondary" id="fa-sil">Sil</button>'}
       </div>
       <div class="card" id="fa-ocr-durum" role="status" hidden style="margin-bottom:12px"></div>
-      ${f.durum === 'okunuyor' ? '<div class="card" style="margin-bottom:12px">⏳ ' + (/^sunucu-ocr/.test(f.okuyan || '') ? 'Fatura bu eczanenin bilgisayarında yerel OCR ile okunuyor; bitince sayfa kendini yenileyecek.' : 'Yapay zekâ faturayı okuyor; sayfa birkaç saniyede kendini yenileyecek.') + '</div>' : ''}
+      ${f.durum === 'okunuyor' ? '<div class="card" style="margin-bottom:12px">⏳ ' + (f.okuma_notu ? UI.esc(f.okuma_notu) : /^sunucu-ocr/.test(f.okuyan || '') ? 'Fatura bu eczanenin bilgisayarında yerel OCR ile okunuyor; bitince sayfa kendini yenileyecek.' : 'Yapay zekâ faturayı okuyor; sayfa birkaç saniyede kendini yenileyecek.') + '</div>' : ''}
       ${f.hata ? `<div class="card" style="margin-bottom:12px;border-left:4px solid var(--danger)">${UI.esc(f.hata)}</div>` : ''}
       ${!f.kalemler.length && f.durum !== 'okunuyor' && !kilitli ? `<div class="card" id="fa-elle-kart" style="margin-bottom:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap">
         <span style="flex:1;min-width:200px">${f.kaynak === 'elle' ? 'Bu fatura elle giriliyor.' : 'Bu faturanın satırları okunamadı ya da henüz okunmadı.'} Tedarikçi, fatura no ve tutarları yazıp satırları tek tek girebilirsiniz.</span>

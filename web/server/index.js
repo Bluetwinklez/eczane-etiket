@@ -24,6 +24,8 @@ function kapat(bayrakla) {
     // Açık geçici SQL Server veritabanı kaldırılır; yetişmezse sonraki açılışta kaydından bulunur.
     await Promise.race([require('./sqlYedekSunucu').hepsiniKapat(), new Promise((bitti) => setTimeout(bitti, 8000).unref())]);
     // Çalışan ağır okuma işçisi kapanmadan WAL sıfırlanamaz (okuma anlık görüntüsü açık kalır).
+    // Fatura OCR süreci kapanır (node.exe güncellemede kilitli kalmasın); yarım kalan okuma sonraki açılışta sürer.
+    await Promise.race([require('./faturaSayfaIsi').kapat(), new Promise((bitti) => setTimeout(bitti, 1000).unref())]);
     await Promise.race([require('./agirIs').kapat(), new Promise((bitti) => setTimeout(bitti, 1000).unref())]);
     let kod = 0;
     try {

@@ -5,7 +5,6 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { execFileSync } = require('node:child_process');
 
 const GECICI = fs.mkdtempSync(path.join(os.tmpdir(), 'eczam-sunucuda-okuma-'));
 process.env.ECZAM_FATURA_KLASORU = path.join(GECICI, 'gorseller');
@@ -344,11 +343,90 @@ test('yeniden açılış: yarım kalan yerel okuma sürer, ikinci kez yarıda ka
   assert.equal(yzCagrisi, 0);
 });
 
-test('yerel OCR ağır iş işçisinde çalışır: ana iş parçacığının OCR işlevi hiç çağrılmaz ve zamanlayıcılar işler', { timeout: 240000 }, () => {
-  const kod = `
+// OCR ayrı süreçtedir. Sahte süreç dosyası gerçek süreçle aynı iletileri konuşur; böylece çökme anı denetlenir.
+const Isi = require('../server/faturaSayfaIsi');
+const surecBitir = async () => {
+  if (Isi.durum().pid) process.kill(Isi.durum().pid, 'SIGKILL');
+  await bekle(async () => !Isi.durum().pid);
+};
+async function sahteSurec(t, govde) {
+  await surecBitir(); // önceki testin açık bıraktığı gerçek süreç
+  const dosya = path.join(GECICI, `sahte-surec-${++sayac}.js`);
+  const sayacDosyasi = dosya + '.sayac';
+  fs.writeFileSync(dosya, `
+    const fs = require('node:fs');
+    fs.appendFileSync(${JSON.stringify(sayacDosyasi)}, 'x');
+    const kacinci = fs.readFileSync(${JSON.stringify(sayacDosyasi)}, 'utf8').length;
+    process.on('disconnect', () => process.exit(0));
+    process.on('message', ({ id }) => { (${govde})({ kacinci, yanitla: (sonuc) => process.send({ id, sonuc }) }); });`);
+  const eski = { ...Isi._ayar };
+  Object.assign(Isi._ayar, { surecDosyasi: dosya, yenidenDenemeMs: 50, bellekYoklamaMs: 50, bosBellek: () => 8e9 });
+  t.after(async () => {
+    await surecBitir();
+    Object.assign(Isi._ayar, eski);
+  });
+  return { acilis: () => (fs.existsSync(sayacDosyasi) ? fs.readFileSync(sayacDosyasi, 'utf8').length : 0) };
+}
+
+test('OCR süreci okuma sırasında öldürülür: sunucu yanıt verir, satış yapılır, fatura yeniden denenip okunur', async (t) => {
+  delete app.locals.faturaSayfaOcr;
+  const cevap = { metin: metin('DEN2026000000301').join('\n'), bos: [], hatali: [] };
+  // İlk süreç yanıt vermeden bekler (dışarıdan öldürülür), ikincisi okur
+  const surec = await sahteSurec(t, `({ kacinci, yanitla }) => { if (kacinci > 1) setTimeout(() => yanitla(${JSON.stringify(cevap)}), 200); }`);
+  const ilac = Number(db.prepare("INSERT INTO ilaclar (ad, barkod, satis_fiyati) VALUES ('DENEME SATIS', '8690000000999', 25)").run().lastInsertRowid);
+  db.prepare('INSERT INTO ilac_stok (ilac_id, sube_id, stok) VALUES (?, 1, 5) ON CONFLICT(ilac_id, sube_id) DO UPDATE SET stok = 5').run(ilac);
+  const { id } = await gonder();
+  const pid = await bekle(async () => surec.acilis() === 1 && Isi.durum().pid);
+  process.kill(pid, 'SIGKILL');
+  assert.equal((await eczaci.get('/api/health')).data.ok, true);
+  const satis = await eczaci.post('/api/satislar', { kalemler: [{ ilac_id: ilac, adet: 1 }], odeme_tipi: 'nakit' });
+  assert.equal(satis.status, 201, JSON.stringify(satis.data));
+  assert.equal(satir(id).durum, 'okunuyor', 'yeniden denenirken okunuyor kalır');
+  const f = await bitince(id);
+  assert.deepEqual([f.fatura_no, f.okuyan, surec.acilis()], ['DEN2026000000301', 'yerel-ocr', 2]);
+  assert.equal((await eczaci.get('/api/health')).data.ok, true);
+});
+
+test('OCR süreci iki kez çökerse fatura nedenle kapanır, sıradaki fatura okunur', async (t) => {
+  delete app.locals.faturaSayfaOcr;
+  const cevap = { metin: metin('DEN2026000000302').join('\n'), bos: [], hatali: [] };
+  const surec = await sahteSurec(t, `({ kacinci, yanitla }) => { if (kacinci <= 2) process.abort(); else yanitla(${JSON.stringify(cevap)}); }`);
+  const ilk = await gonder();
+  const ikinci = await gonder();
+  const f = await bitince(ilk.id);
+  assert.deepEqual([f.durum, f.fatura_no, f.kalemler.length], ['bekliyor', null, 0]);
+  assert.match(f.uyarilar[0], /iki denemede de yarıda kapandı.*yeniden çekip gönderin/);
+  assert.equal((await bitince(ikinci.id)).fatura_no, 'DEN2026000000302');
+  assert.equal(surec.acilis(), 3);
+});
+
+test('bilgisayarda bellek azsa süreç açılmaz, fatura sırada bekler; bellek açılınca okunur, hiç açılmazsa neden yazar', async (t) => {
+  delete app.locals.faturaSayfaOcr;
+  const cevap = { metin: metin('DEN2026000000303').join('\n'), bos: [], hatali: [] };
+  const surec = await sahteSurec(t, `({ yanitla }) => yanitla(${JSON.stringify(cevap)})`);
+  let bos = 100 * 1024 * 1024;
+  Isi._ayar.bosBellek = () => bos;
+  const { id } = await gonder();
+  await bekle(async () => Isi.durum().bellekBekliyor);
+  const d = (await eczaci.get(`/api/faturalar/${id}`)).data;
+  assert.deepEqual([d.durum, surec.acilis()], ['okunuyor', 0]);
+  assert.match(d.okuma_notu, /bellek az; fatura sırada/);
+  assert.equal((await eczaci.get('/api/faturalar?limit=10')).data.find((x) => x.id === id).okuma_notu, d.okuma_notu);
+  bos = 8e9;
+  const f = await bitince(id);
+  assert.deepEqual([f.fatura_no, f.okuma_notu], ['DEN2026000000303', null]);
+
+  bos = 100 * 1024 * 1024;
+  Isi._ayar.bellekEnCokMs = 120;
+  const az = await bitince((await gonder()).id);
+  assert.equal(az.durum, 'bekliyor');
+  assert.match(az.uyarilar[0], /boş bellek yetmedi/);
+});
+
+test('gerçek OCR ayrı süreçte çalışır: ana süreç beklemez; sunucu durunca ya da zorla kapanınca süreç kalmaz', { timeout: 300000 }, async () => {
+  const kod = (son) => `
     const sayfaOcr = require('./server/faturaSayfaOcr');
-    sayfaOcr.yukle = sayfaOcr.oku = async () => { throw new Error('ana iş parçacığında OCR'); };
-    require('./server/db');
+    sayfaOcr.yukle = sayfaOcr.oku = async () => { throw new Error('ana süreçte OCR'); };
     const fs = require('node:fs');
     (async () => {
       const g = [{ tur: 'image/jpeg', veri: fs.readFileSync('tests/ornekler/fatura-maske-termal-fis.jpg') }];
@@ -358,18 +436,35 @@ test('yerel OCR ağır iş işçisinde çalışır: ana iş parçacığının OC
       const bas = performance.now();
       const [okuma, maske] = await Promise.all([I.metinOku(g), I.maskele(g, { adlar: new Map(), eczaneAdi: 'DENEME' })]);
       clearInterval(z);
-      console.log(JSON.stringify({ enUzun, sure: performance.now() - bas, harf: okuma.metin.length, hatali: okuma.hatali, png: Buffer.isBuffer(maske.gorseller[0].veri), ayni: maske.metin === okuma.metin }));
-      await require('./server/agirIs').kapat();
-      process.exit(0);
+      const pid = I.durum().pid;
+      console.log(JSON.stringify({ pid, enUzun, sure: performance.now() - bas, harf: okuma.metin.length, hatali: okuma.hatali, png: Buffer.isBuffer(maske.gorseller[0].veri), ayni: maske.metin === okuma.metin }));
+      ${son}
     })().catch((e) => { console.error(e); process.exit(1); });
   `;
-  const cikti = execFileSync(process.execPath, ['--no-warnings', '-e', kod], {
-    cwd: path.join(__dirname, '..'), encoding: 'utf8', timeout: 220000,
-    env: { ...process.env, ECZANEM_DB_PATH: path.join(GECICI, 'isci.db'), ECZANEM_HATA_GUNLUGU: path.join(GECICI, 'isci.log') }
+  const yasiyor = (pid) => {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const calistir = (son) => new Promise((coz) => {
+    const c = require('node:child_process').spawn(process.execPath, ['--no-warnings', '-e', kod(son)], { cwd: path.join(__dirname, '..'), stdio: ['ignore', 'pipe', 'inherit'], windowsHide: true });
+    let cikti = '';
+    c.stdout.on('data', (v) => { cikti += v; });
+    c.once('exit', () => {
+      const bulunan = cikti.split('\n').find((x) => x.startsWith('{'));
+      coz(bulunan && JSON.parse(bulunan));
+    });
   });
-  const r = JSON.parse(cikti.trim().split('\n').findLast((x) => x.startsWith('{')));
-  console.log(`ana iş parçacığı en uzun bekleme ${r.enUzun.toFixed(1)} ms / okuma ${Math.round(r.sure)} ms`);
+  const r = await calistir('await I.kapat(); process.exit(0);');
+  assert.ok(r, 'okuma sonuç verdi');
+  console.log(`ana süreçte en uzun bekleme ${r.enUzun.toFixed(1)} ms / iki okuma ${Math.round(r.sure)} ms`);
   assert.deepEqual([r.hatali, r.png, r.ayni], [[], true, true]);
   assert.ok(r.harf > 100);
-  assert.ok(r.enUzun < r.sure / 2, 'okuma sürerken ana iş parçacığı çalıştı');
+  assert.ok(r.enUzun < r.sure / 2, 'okuma sürerken ana süreç çalıştı');
+  assert.equal(yasiyor(r.pid), false, 'düzenli kapanışta süreç kalmaz');
+  const zorla = await calistir("process.kill(process.pid, 'SIGKILL'); await new Promise(() => {});");
+  if (zorla) await bekle(async () => !yasiyor(zorla.pid));
 });

@@ -3263,7 +3263,8 @@ window.EczamEklenti = (M) => {
         // Okuma bilgisayarda sürüyor: sonuç gelmeden okundu denmez, liste yoklaması bitince yazı güncellenir
         if (d.durum === 'okunuyor') {
           taslak.okunanFatura = d.id;
-          gonderimDurumu(`Fatura #${d.id} web panele gönderildi, ${d.sunucuda_okunuyor ? 'bilgisayarda okunuyor' : 'okunuyor'}. Sonuç burada ve Son faturalar bölümünde görünecek.`);
+          taslak.okunuyorMetni = `Fatura #${d.id} web panele gönderildi, ${d.sunucuda_okunuyor ? 'bilgisayarda okunuyor' : 'okunuyor'}. Sonuç burada ve Son faturalar bölümünde görünecek.`;
+          gonderimDurumu(taslak.okunuyorMetni);
         } else gonderimDurumu(`Fatura #${d.id} web panele gönderildi. Kalemleri Son faturalar bölümünden kontrol edebilirsiniz.`);
         if (ekranEtkin()) disOkuma.checked = false;
         if (d.mal_kabul_id) {
@@ -3388,6 +3389,8 @@ window.EczamEklenti = (M) => {
         okunuyor = liste.some((f) => f.durum === 'okunuyor');
         bekleme.planla();
         const okunan = taslak.okunanFatura && liste.find((f) => f.id === taslak.okunanFatura);
+        // Bilgisayarda bellek azsa okuma sıradadır; neden beklendiği yazılır
+        if (okunan?.durum === 'okunuyor') gonderimDurumu(okunan.okuma_notu || taslak.okunuyorMetni);
         if (okunan && okunan.durum !== 'okunuyor') {
           taslak.okunanFatura = null;
           const asil = window.FaturaIslemleri.mukerrerFaturaId(okunan);

@@ -295,12 +295,19 @@ function okumaKilitleri() {
   if (!etkinOkumalar.has(baglanti)) etkinOkumalar.set(baglanti, new Set());
   return etkinOkumalar.get(baglanti);
 }
+// Bilgisayarda boş bellek azsa okuma başlamadan beklenir; bakım (geri yükleme) kilidi bu sırada tutulmaz
+async function okumaBellegiBekle(app) {
+  if (!app?.locals.faturaSayfaOcr) await sayfaIsi.bellekBekle().catch(() => {});
+}
+const BELLEK_NOTU = 'Bilgisayarda bellek az; fatura sırada, bellek açılınca okunacak.';
+const beklemeNotu = (f) => (f.durum === 'okunuyor' && f.kaynak === 'foto' && sayfaIsi.durum().bellekBekliyor ? BELLEK_NOTU : null);
 function arkaPlandaOkut(app, id, secenekler) {
   const kilitler = okumaKilitleri();
   if (kilitler.has(id)) return;
   kilitler.add(id);
   setImmediate(async () => {
     try {
+      await okumaBellegiBekle(app);
       await arkaIs(async () => {
         if (db.prepare('SELECT durum FROM faturalar WHERE id = ?').get(id)?.durum === 'okunuyor') {
           await okut(app, id, secenekler);
@@ -674,6 +681,8 @@ const SUNUCUDA_OKUMA = process.env.ECZAM_DEMO !== '1';
 const NE_YAPMALI = 'Sayfayı düz ve aydınlık bir yerde yeniden çekip gönderin; ya da bilgisayarda faturayı açıp yeniden okutun veya kalemleri elle girin.';
 const OKUNAMADI = {
   calismadi: `Fatura okunamadı: bilgisayardaki yerel okuma bu fotoğrafta çalışmadı. ${NE_YAPMALI}`,
+  bellek: `Fatura okunamadı: bilgisayarda boş bellek yetmedi. Açık programları kapatıp faturayı yeniden okutun ya da kalemleri elle girin.`,
+  coktu: `Fatura okunamadı: okuma iki denemede de yarıda kapandı (bilgisayarın belleği yetmemiş olabilir). ${NE_YAPMALI}`,
   yazi_yok: `Fatura okunamadı: fotoğrafta okunabilir yazı bulunamadı. ${NE_YAPMALI}`,
   bilgi_yok: `Fatura okunamadı: fotoğraftaki yazıdan fatura numarası, tedarikçi, tutar ya da ürün çıkarılamadı. ${NE_YAPMALI}`,
   yarida: `Fatura okunamadı: okuma iki kez yarıda kaldı. ${NE_YAPMALI}`
@@ -732,13 +741,14 @@ async function yerelOku(app, id, { kullaniciId = null } = {}) {
     // Sunucu kapanıyor: kayıt "okunuyor" kalır, okuma sonraki açılışta sürer
     if (err.code === 'AGIR_IS_KAPANDI') return false;
     console.error('Fatura yerel okuma yapilamadi', id, err.code || '');
-    neden = 'calismadi';
+    neden = { OCR_BELLEK_AZ: 'bellek', OCR_SURECI_KAPANDI: 'coktu' }[err.code] || 'calismadi';
   }
   if (yerelOkumaMi(faturaGetir(id, f.sube_id))) {
+    const ocrHatasi = ['calismadi', 'coktu', 'bellek'].includes(neden);
     // Yapay zekâ yolundan düşen okumanın işlem kaydı (nedeniyle) zaten yazıldı
     if (!oncekiUyarilar.length) okumaKaydiYaz({
-      faturaId: id, subeId: f.sube_id, kullaniciId: isleyen, yol: 'ocr', motor: YEREL_OKUMA, durum: neden === 'calismadi' ? 'hata' : 'bos',
-      hataKodu: neden === 'calismadi' ? 'bilinmeyen' : 'metin_yok', sayfaSayisi, sureMs: Date.now() - baslangic
+      faturaId: id, subeId: f.sube_id, kullaniciId: isleyen, yol: 'ocr', motor: YEREL_OKUMA, durum: ocrHatasi ? 'hata' : 'bos',
+      hataKodu: ocrHatasi ? 'bilinmeyen' : 'metin_yok', sayfaSayisi, sureMs: Date.now() - baslangic
     });
     // Yapay zekâ bağlıyken onaysız gönderilen belgede yapay zekânın neden okumadığı da yazılır
     const onaysiz = !oncekiUyarilar.length && db.prepare("SELECT 1 FROM fatura_okuma_kayitlari WHERE fatura_id = ? AND durum = 'onay_yok'").get(id);
@@ -754,6 +764,7 @@ function arkaPlandaYerelOku(app, id) {
   if (kilitler.has(id)) return;
   kilitler.add(id);
   yerelOkumaZinciri = yerelOkumaZinciri
+    .then(() => okumaBellegiBekle(app))
     .then(() => arkaIs(() => yerelOku(app || require('../app'), id), { bekle: true }))
     .catch((err) => console.error('Fatura yerel okuma hatasi', id, err.code || ''))
     .finally(() => kilitler.delete(id));
@@ -1600,7 +1611,8 @@ function faturalariListele(subeId, query) {
               (SELECT COUNT(*) FROM fatura_kalemleri k WHERE k.fatura_id = faturalar.id AND k.ilac_kaynak = 'hafiza') AS hafiza_kalem
        FROM faturalar WHERE ${where} ORDER BY ${sira} LIMIT ${limitOku(query.limit)}`
     )
-    .all(...p);
+    .all(...p)
+    .map((f) => ({ ...f, okuma_notu: f.okuma_notu ?? beklemeNotu(f) }));
 }
 
 function listeImleciOku(ham, kapsam) {
@@ -1659,7 +1671,7 @@ function faturaListeSayfasi(subeId, query) {
   return {
     kayitlar: kayitlar.map((f) => {
       delete f.sira_degeri;
-      return { ...f, ...(sayilar.get(f.id) || { kalem_sayisi: 0, hafiza_kalem: 0 }) };
+      return { ...f, okuma_notu: f.okuma_notu ?? beklemeNotu(f), ...(sayilar.get(f.id) || { kalem_sayisi: 0, hafiza_kalem: 0 }) };
     }),
     sonraki_imlec
   };
@@ -2335,6 +2347,7 @@ router.get('/:id', faturaYetki('goruntule'), (req, res) => {
   const bag = bagliMaliHareket(f);
   res.json({
     ...f,
+    okuma_notu: beklemeNotu(f),
     bagli_mal_kabul_id: bag.malKabulId,
     // Stok/cari geçmişi olan (geri alınmış olsa da) belge silinmez, iptal edilir
     bagli_gecmis: Boolean(bag.cariHareketId || bag.geriAlinanMalKabulId),
@@ -3461,7 +3474,7 @@ if (!demoKuyrugu) {
   kuyruk.baslat({
     taslakYaz: kuyrukTaslagiYaz,
     okut: (id) => {
-      kuyrukYzZinciri = kuyrukYzZinciri.then(() => arkaIs(() => okut(kuyrukUygulamasi, id), { bekle: true })).catch(() => {});
+      kuyrukYzZinciri = kuyrukYzZinciri.then(() => okumaBellegiBekle(kuyrukUygulamasi)).then(() => arkaIs(() => okut(kuyrukUygulamasi, id), { bekle: true })).catch(() => {});
     }
   });
 }

@@ -993,5 +993,5 @@ async function gorselleriMaskele(gorseller, { ocr = null, adlar = null, eczaneAd
 
 module.exports = {
   TURLER, tcGecerli, satirBulgulari, satirlariTara, metniMaskele, qrMaskele, gorselleriMaskele, sayfaMetniOku, MaskeHatasi, NEDEN_METNI,
-  pngCoz, griPngYaz, karart, boya, kucult, yerelSayfaOcr, sutunlaraBol, ppSatirlari, satirKutulari, donukKutu
+  goruntuCoz, pngCoz, griPngYaz, karart, boya, kucult, yerelSayfaOcr, sutunlaraBol, ppSatirlari, satirKutulari, donukKutu
 };
