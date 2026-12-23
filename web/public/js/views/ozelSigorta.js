@@ -1,5 +1,34 @@
 (function () {
   // Anlasmali ozel/tamamlayici sigorta kurumlari: kurum tanimi, alacak, satis dokumu (CSV) ve kurumdan gelen odeme
+  const DURUM = { odendi: ['ok', 'Ödendi'], kismen: ['warn', 'Kısmen'], acik: ['muted', 'Açık'], yok: ['muted', 'Borç yok'] };
+  const DILIMLER = [['gelmemis', 'Vadesi gelmemiş'], ['g1_30', '1-30 gün'], ['g31_60', '31-60 gün'], ['g61_90', '61-90 gün'], ['g90', '90 günden fazla']];
+  const durumRozeti = (d) => (DURUM[d] ? `<span class="badge ${DURUM[d][0]}">${DURUM[d][1]}</span>` : '-');
+
+  // Ekleme ve duzenleme ayni alanlari kullanir; on: kimlik oneki
+  const kurumAlanlari = (on, k = {}) => `
+    <div><label for="${on}-ad">Kurum adı</label><input id="${on}-ad" name="ad" maxlength="120" value="${UI.esc(k.ad || '')}" required /></div>
+    <div><label for="${on}-vkn">Vergi no (isteğe bağlı)</label><input id="${on}-vkn" name="vergi_no" inputmode="numeric" maxlength="11" value="${UI.esc(k.vergi_no || '')}" /></div>
+    <div><label for="${on}-vade">Ödeme vadesi (gün)</label><input id="${on}-vade" name="odeme_vadesi_gun" type="number" min="0" max="365" step="1" value="${UI.esc(k.odeme_vadesi_gun ?? '')}" /></div>`;
+
+  // Kurumun vade durumu: geciken tutar, en eski acik satis ve yaslandirma
+  const vadeBlogu = (k) => {
+    const e = k.en_eski;
+    return `<section class="os-vade-kurum" style="border-top:1px solid var(--border-soft);padding:10px 0">
+      <h4 style="margin:0 0 4px" data-veri>${UI.esc(k.ad)}</h4>
+      ${k.yaslandirma
+        ? `<div><span>Geciken</span>: <b class="os-geciken">${UI.tl(k.geciken)}</b></div>`
+        : `<div class="form-ipucu">Ödeme vadesi girilmediği için geciken tutar ve vade dağılımı hesaplanmaz.</div>
+           <button type="button" class="secondary" data-vade-gir="${k.id}" style="margin:4px 0">Vade girin</button>`}
+      <div class="os-en-eski">${e
+        ? UI.esc(WebDil.t('En eski açık satış: #{no}, {tarih}, kalan {tutar}', { no: e.satis_id, tarih: UI.tarih(e.gun), tutar: UI.tl(e.kalan) }))
+        : '<span>Açık satış yok.</span>'}</div>
+      ${k.yaslandirma
+        ? `<div style="display:flex;flex-wrap:wrap;gap:4px 16px;margin-top:4px">${DILIMLER.map(([alan, ad]) => `<span data-dilim="${alan}"><span class="form-ipucu">${ad}</span> <b>${UI.tl(k.yaslandirma[alan])}</b></span>`).join('')}</div>`
+        : ''}
+      ${k.fazla_odeme > 0 ? `<div><span>Satışlardan fazla ödeme</span>: <b>${UI.tl(k.fazla_odeme)}</b></div>` : ''}
+    </section>`;
+  };
+
   const view = {
     async render(container, ctx) {
       const admin = ctx && ctx.user && ctx.user.rol === 'admin';
@@ -7,9 +36,7 @@
         <div class="card">
           <h3>Kurum ekle</h3>
           <form id="os-form" class="form-grid">
-            <div><label for="os-ad">Kurum adı</label><input id="os-ad" name="ad" maxlength="120" required /></div>
-            <div><label for="os-vkn">Vergi no (isteğe bağlı)</label><input id="os-vkn" name="vergi_no" inputmode="numeric" maxlength="11" /></div>
-            <div><label for="os-vade">Ödeme vadesi (gün)</label><input id="os-vade" name="odeme_vadesi_gun" type="number" min="0" max="365" step="1" /></div>
+            ${kurumAlanlari('os')}
             <div style="align-self:end"><button type="submit">Ekle</button></div>
           </form>
           <p class="form-ipucu">Kasada "Özel sigorta" alanından kurum seçilip kurum payı girilir; hasta yalnızca kalanını öder. Kurum payı ciroya dahildir, kasaya girmez; kurumdan alacak olarak burada izlenir.</p>
@@ -18,9 +45,15 @@
           <div class="kart-bas"><h3>Kurumlar ve alacak</h3><span class="form-ipucu" id="os-toplam"></span></div>
           <div class="tablo-kaydir"><table><thead><tr><th>Kurum</th><th class="num">Satış</th><th class="num">Kurum payı</th><th class="num">İade</th><th class="num">Tahsil edilen</th><th class="num">Alacak</th><th>Durum</th><th></th></tr></thead><tbody id="os-liste"></tbody></table></div>
         </div>
+        <div class="card">
+          <h3>Vade durumu</h3>
+          <p class="form-ipucu">Kurumdan gelen ödemeler en eski satıştan başlayarak düşülür; iade edilen tutar borçtan çıkar.</p>
+          <div id="os-vade-durumu"></div>
+        </div>
         <div id="os-detay"></div>`;
 
       let veri = { kurumlar: [] };
+      let acikDetay = null;
       const yukle = async () => {
         veri = await Api.get('/api/ozel-sigorta');
         container.querySelector('#os-toplam').textContent = `Toplam alacak: ${UI.tl(veri.toplam_alacak)}`;
@@ -32,19 +65,23 @@
                   <td class="num">${k.satis_adedi}</td><td class="num">${UI.tl(k.kurum_payi)}</td><td class="num">${UI.tl(k.iade)}</td>
                   <td class="num">${UI.tl(k.tahsilat)}</td><td class="num"><b>${UI.tl(k.alacak)}</b></td>
                   <td>${k.aktif ? '<span class="badge ok">Aktif</span>' : '<span class="badge muted">Pasif</span>'}</td>
-                  <td style="white-space:nowrap"><button type="button" class="secondary" data-detay="${k.id}">Döküm</button> <button type="button" data-tahsilat="${k.id}">Ödeme gir</button> <button type="button" class="secondary" data-durum="${k.id}">${k.aktif ? 'Pasif yap' : 'Aktif yap'}</button></td>
+                  <td style="white-space:nowrap"><button type="button" class="secondary" data-detay="${k.id}">Döküm</button> <button type="button" data-tahsilat="${k.id}">Ödeme gir</button> <button type="button" class="secondary" data-duzenle="${k.id}">Düzenle</button> <button type="button" class="secondary" data-durum="${k.id}">${k.aktif ? 'Pasif yap' : 'Aktif yap'}</button></td>
                 </tr>`
               )
               .join('')
           : '<tr><td colspan="8" class="empty-state">Henüz anlaşmalı kurum yok</td></tr>';
+        container.querySelector('#os-vade-durumu').innerHTML = veri.kurumlar.length
+          ? veri.kurumlar.map(vadeBlogu).join('')
+          : '<p class="empty-state">Henüz anlaşmalı kurum yok</p>';
       };
 
-      const detayGoster = async (id) => {
+      const detayGoster = async (id, kaydir = true) => {
         const bas = container.querySelector('#os-bas')?.value || '';
         const bit = container.querySelector('#os-bit')?.value || '';
         const q = `bas=${encodeURIComponent(bas)}&bit=${encodeURIComponent(bit)}`;
         const [d, tahsilatlar] = await Promise.all([Api.get(`/api/ozel-sigorta/kurumlar/${id}/satislar?${q}`), Api.get(`/api/ozel-sigorta/kurumlar/${id}/tahsilatlar`)]);
         const kutu = container.querySelector('#os-detay');
+        acikDetay = id;
         kutu.innerHTML = `<div class="card">
             <div class="kart-bas"><h3>${UI.esc(d.kurum.ad)} — satış dökümü</h3><span class="form-ipucu">Net: <b>${UI.tl(d.toplam)}</b></span></div>
             <div class="form-grid" style="margin-bottom:8px">
@@ -52,8 +89,8 @@
               <div><label for="os-bit">Bitiş</label><input id="os-bit" type="date" value="${UI.esc(bit)}" /></div>
               <div style="align-self:end;display:flex;gap:6px"><button type="button" class="secondary" id="os-filtre">Göster</button><a class="dugme" id="os-csv" href="/api/ozel-sigorta/kurumlar/${id}/satislar?${q}&format=csv" download>CSV indir</a></div>
             </div>
-            <div class="tablo-kaydir"><table><thead><tr><th>Tarih</th><th>Satış</th><th>Provizyon</th><th>Hasta</th><th class="num">Satış tutarı</th><th class="num">Kurum payı</th><th class="num">İade</th><th class="num">Net</th></tr></thead><tbody>
-              ${d.satislar.length ? d.satislar.map((r) => `<tr><td>${UI.esc(r.gun)}</td><td>#${r.id}</td><td>${UI.esc(r.provizyon || '-')}</td><td>${UI.esc(r.hasta || '-')}</td><td class="num">${UI.tl(r.toplam_tutar)}</td><td class="num">${UI.tl(r.kurum_payi)}</td><td class="num">${UI.tl(r.iade)}</td><td class="num">${UI.tl(r.net)}</td></tr>`).join('') : '<tr><td colspan="8" class="empty-state">Bu aralıkta satış yok</td></tr>'}
+            <div class="tablo-kaydir"><table><thead><tr><th>Tarih</th><th>Satış</th><th>Provizyon</th><th>Hasta</th><th class="num">Satış tutarı</th><th class="num">Kurum payı</th><th class="num">İade</th><th class="num">Net</th><th>Vade tarihi</th><th>Durum</th></tr></thead><tbody>
+              ${d.satislar.length ? d.satislar.map((r) => `<tr><td>${UI.esc(r.gun)}</td><td>#${r.id}</td><td>${UI.esc(r.provizyon || '-')}</td><td>${UI.esc(r.hasta || '-')}</td><td class="num">${UI.tl(r.toplam_tutar)}</td><td class="num">${UI.tl(r.kurum_payi)}</td><td class="num">${UI.tl(r.iade)}</td><td class="num">${UI.tl(r.net)}</td><td>${r.vade_tarihi ? UI.tarih(r.vade_tarihi) : '-'}</td><td>${durumRozeti(r.durum)}</td></tr>`).join('') : '<tr><td colspan="10" class="empty-state">Bu aralıkta satış yok</td></tr>'}
             </tbody></table></div>
             <h4 style="margin:12px 0 6px">Kurumdan gelen ödemeler</h4>
             <div class="tablo-kaydir"><table><thead><tr><th>Tarih</th><th>Açıklama</th><th class="num">Tutar</th><th></th></tr></thead><tbody id="os-tahsilatlar">
@@ -73,7 +110,42 @@
             UI.toast(err.message, 'error');
           }
         });
-        kutu.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        if (kaydir) kutu.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      };
+
+      // Acik dokumdeki vade ve durum, degisiklikten hemen sonra yenilenir
+      const yenile = async (id) => {
+        await yukle();
+        if (acikDetay === id) await detayGoster(id, false);
+      };
+
+      const duzenleAc = (id, odak) => {
+        const k = veri.kurumlar.find((x) => x.id === id);
+        const m = UI.openModal(`<h3>Kurumu düzenle</h3>
+          <form id="os-d-form" class="form-grid">
+            ${kurumAlanlari('os-d', k)}
+            <div style="grid-column:1/-1"><label><input type="checkbox" name="aktif"${k.aktif ? ' checked' : ''} /> <span>Aktif (kasada seçilebilir)</span></label></div>
+            <div class="modal-actions" style="grid-column:1/-1"><button type="button" class="secondary" data-action="kapat">Vazgeç</button><button type="submit">Kaydet</button></div>
+          </form>`, { ilkOdak: odak });
+        m.querySelector('[data-action=kapat]').onclick = () => UI.closeModal(m);
+        m.querySelector('#os-d-form').onsubmit = UI.kilitli(async (e) => {
+          e.preventDefault();
+          const f = e.target;
+          try {
+            await Api.put(`/api/ozel-sigorta/kurumlar/${id}`, { ad: f.ad.value, vergi_no: f.vergi_no.value, odeme_vadesi_gun: f.odeme_vadesi_gun.value, aktif: f.aktif.checked });
+            UI.closeModal(m);
+            UI.toast('Kurum güncellendi', 'success');
+            await yenile(id);
+            container.querySelector(`[data-duzenle="${id}"]`)?.focus();
+          } catch (err) {
+            UI.toast(err.message, 'error');
+          }
+        });
+      };
+
+      container.querySelector('#os-vade-durumu').onclick = (e) => {
+        const d = e.target.closest('[data-vade-gir]');
+        if (d) duzenleAc(Number(d.dataset.vadeGir), '#os-d-vade');
       };
 
       const tahsilatAc = (k) => {
@@ -93,7 +165,7 @@
             await Api.post(`/api/ozel-sigorta/kurumlar/${k.id}/tahsilat`, { tutar: Number(f.tutar.value), tarih: f.tarih.value, aciklama: f.aciklama.value });
             UI.closeModal(m);
             UI.toast('Ödeme kaydedildi', 'success');
-            await yukle();
+            await yenile(k.id);
           } catch (err) {
             UI.toast(err.message, 'error');
           }
@@ -105,6 +177,8 @@
         if (d) return detayGoster(Number(d.dataset.detay));
         const t = e.target.closest('[data-tahsilat]');
         if (t) return tahsilatAc(veri.kurumlar.find((k) => k.id === Number(t.dataset.tahsilat)));
+        const g = e.target.closest('[data-duzenle]');
+        if (g) return duzenleAc(Number(g.dataset.duzenle));
         const a = e.target.closest('[data-durum]');
         if (!a) return;
         const k = veri.kurumlar.find((x) => x.id === Number(a.dataset.durum));

@@ -1,0 +1,1 @@
+- Müşteri kartı anonimleştirilince hasta raporları ve rapor belgeleri artık silinir; geçmiş satış ve reçete kayıtları saklanmaya devam eder.

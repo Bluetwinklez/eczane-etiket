@@ -5,7 +5,7 @@ const { depoKiyasi, donemMaliyetDegisimleri, esikOku } = require('../alisGecmisi
 const { rotaYanitla } = require('../alisStokAnalizi');
 const { sendCsv, sendPdf } = require('../export');
 const { URUN_TIPLERI, RECETE_TURLERI, KONTROLLU_TURLER } = require('../sabitler');
-const { sqlSaatFarki, yerelGun, sqlYerelGun } = require('../zaman');
+const { sqlSaatFarki, yerelGun, sqlYerelGun, sqlDizinliYerelGunAraligi } = require('../zaman');
 
 const router = express.Router();
 
@@ -20,18 +20,24 @@ function resolveSubeId(req, queryValue) {
   return req.user.sube_id;
 }
 
+function gunAraligiKosulu(alan, baslangic, bitis) {
+  if (baslangic && bitis) {
+    return { kosul: sqlDizinliYerelGunAraligi(alan), params: [baslangic, bitis, baslangic, bitis] };
+  }
+  if (baslangic) {
+    return { kosul: sqlDizinliYerelGunAraligi(alan, { bas: true, bit: false }), params: [baslangic, baslangic] };
+  }
+  if (bitis) {
+    return { kosul: sqlDizinliYerelGunAraligi(alan, { bas: false, bit: true }), params: [bitis, bitis] };
+  }
+  return { kosul: '', params: [] };
+}
+
 function tarihFiltresi(baslangic, bitis) {
   // Iptal edilen satis hicbir satis raporuna girmez
   const kosullar = [iptalsizSatis('sa')];
-  const params = [];
-  if (baslangic) {
-    kosullar.push(`${sqlYerelGun('sa.tarih')} >= ?`);
-    params.push(baslangic);
-  }
-  if (bitis) {
-    kosullar.push(`${sqlYerelGun('sa.tarih')} <= ?`);
-    params.push(bitis);
-  }
+  const { kosul, params } = gunAraligiKosulu('sa.tarih', baslangic, bitis);
+  if (kosul) kosullar.push(kosul);
   return { kosul: ' AND ' + kosullar.join(' AND '), params };
 }
 
@@ -305,13 +311,10 @@ router.get('/kontrollu-ilac', (req, res) => {
     LEFT JOIN musteriler m ON m.id = sa.musteri_id
     WHERE h.sube_id = ? AND i.recete_turu IN (${yer})`;
   const params = [subeId, ...KONTROLLU_TURLER];
-  if (req.query.baslangic) {
-    sql += ` AND ${sqlYerelGun('h.tarih')} >= ?`;
-    params.push(req.query.baslangic);
-  }
-  if (req.query.bitis) {
-    sql += ` AND ${sqlYerelGun('h.tarih')} <= ?`;
-    params.push(req.query.bitis);
+  const { kosul: tarihKosul, params: tarihParams } = gunAraligiKosulu('h.tarih', req.query.baslangic, req.query.bitis);
+  if (tarihKosul) {
+    sql += ` AND ${tarihKosul}`;
+    params.push(...tarihParams);
   }
   sql += ' ORDER BY i.ad, h.tarih, h.id';
   const hareketler = db.prepare(sql).all(...params);
@@ -1014,16 +1017,9 @@ router.get('/parti-skt', (req, res) => {
 // Tedarikci bazinda alim: mal kabul tutari, kutu ve MF orani
 router.get('/tedarikci-alim', (req, res) => {
   const subeId = resolveSubeId(req, req.query.sube_id);
-  const params = [];
-  let kosul = '';
-  if (req.query.baslangic) {
-    kosul += ` AND ${sqlYerelGun('mk.tarih')} >= ?`;
-    params.push(req.query.baslangic);
-  }
-  if (req.query.bitis) {
-    kosul += ` AND ${sqlYerelGun('mk.tarih')} <= ?`;
-    params.push(req.query.bitis);
-  }
+  const { kosul: tarihKosul, params: tarihParams } = gunAraligiKosulu('mk.tarih', req.query.baslangic, req.query.bitis);
+  let kosul = tarihKosul ? ` AND ${tarihKosul}` : '';
+  const params = [...tarihParams];
   if (subeId) {
     kosul += ' AND mk.sube_id = ?';
     params.push(subeId);

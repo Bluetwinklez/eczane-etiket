@@ -2,6 +2,29 @@
 const WebDil = (() => {
   const ANAHTAR = 'eczam:web:dil';
   const EN = {
+    "Fotoğraf net görünmüyor": "The photo is not clear",
+    "Bu fotoğraflardan okunan bilgiler yanlış ya da eksik çıkabilir:": "Information read from these photos may be wrong or missing:",
+    "Görüntü bulanık": "The image is blurred",
+    "Fotoğraf küçük (çözünürlük düşük)": "The photo is small (low resolution)",
+    "“Yeniden seç” derseniz hiçbir dosya gönderilmez.": "If you choose “Choose again”, no file is sent.",
+    "Yeniden seç": "Choose again",
+    "Yine de oku": "Read anyway",
+    "Tümünü seç": "Select all",
+    "Tablo": "Table",
+    "Bu dönemde reçete yok": "No prescriptions in this period",
+    "A grubu": "Group A",
+    "B grubu": "Group B",
+    "C grubu": "Group C",
+    "Reçete grupları": "Prescription groups",
+    "A ve B grubu kayıtlardan otomatik ayrılır. C ve diğer grupları siz seçin. Seçiminiz ana sayfadaki toplamlarda, dökümde, taslaklarda ve karşılaştırmada kullanılır.": "Groups A and B are separated automatically from your records. Choose group C and other groups yourself. Your choice is used in the home page totals, the breakdown, the drafts and the comparison.",
+    "Bu SGK dönemi kapalı. Grubu değiştirmek için yönetici SGK Dönem Kapanışı ekranından dönemi yeniden açsın.": "This SGK period is closed. To change a group, an administrator must reopen the period on the SGK Period Closing screen.",
+    "Seçilenlerin grubu": "Group for selected",
+    "Gruba ata": "Assign to group",
+    "Otomatiğe döndür": "Return to automatic",
+    "Medula faturasında {grup}: kabul et": "{grup} on the Medula invoice: accept",
+    "Reçete {no} seç": "Select prescription {no}",
+    "En az bir reçete seçin": "Select at least one prescription",
+    "Eczam A ve B grubunu kayıtlardan ayırır. C ve diğer grupları \"Reçete grupları\" listesinden siz seçersiniz.": "Eczam separates groups A and B from your records. You choose group C and other groups in the \"Prescription groups\" list.",
     "stokta": "in stock:",
     "adet var; sepete eklenmedi.": "units; not added to the basket.",
     "Barkod bulunamadı, sepete eklenmedi": "Barcode not found, not added to the basket",
@@ -119,8 +142,18 @@ const WebDil = (() => {
     "Asistan": "Assistant",
     "Canlı depo faturası bağlantısı henüz desteklenmiyor.": "Live supplier invoice connections are not supported yet.",
     "işlem tamamlandı, sayfaya dönünce sonucu görürsünüz": "task finished; open the page to see the result",
+    "Yerel yedek şifrelemesi kapalı. Açmak için Eczam’ın kurulu olduğu bilgisayarda web\\.env dosyasına ECZAM_YEDEK_SIFRESI satırını ekleyin (en az 8 karakter) ve programı yeniden başlatın.": "Local backup encryption is off. To turn it on, add an ECZAM_YEDEK_SIFRESI line (at least 8 characters) to the web\\.env file on the computer where Eczam is installed, then restart the program.",
+    "Bu şifreyi güvenli bir yere de yazın: kaybolursa şifreli yedekler bir daha açılamaz.": "Also write this password down somewhere safe: if it is lost, encrypted backups can never be opened.",
+    "Şifreyi değiştirirseniz eski yedekler eski şifreyle açılır; eski şifreyi de saklayın.": "If you change the password, older backups still open with the old one; keep the old password too.",
+    "Bu yedek 300 MB’tan büyük, tarayıcıdan gönderilemez. Dosyayı Eczam’ın kurulu olduğu bilgisayara kopyalayın ve “Eczam bilgisayarından seç” bölümünden geri yükleyin. Geri yükleme bitene kadar eski bilgisayardaki web\\data klasörünü saklayın.": "This backup is larger than 300 MB and cannot be sent from the browser. Copy the file to the computer where Eczam is installed and restore it from the “Choose from the Eczam computer” section. Keep the web\\data folder on the old computer until the restore finishes.",
+    "Eczam bilgisayarından seç (büyük yedekler için)": "Choose from the Eczam computer (for large backups)",
+    "Yedeği Eczam’ın kurulu olduğu bilgisayarın kendi diskine kopyalayıp buradan seçin. Dosya boyutu sınırı yoktur; yalnızca tek bir kayıt ya da belge 64 MB’ı aşamaz.": "Copy the backup to a local disk of the computer where Eczam is installed and choose it here. There is no file size limit; only a single record or document cannot exceed 64 MB.",
+    "Yedek kontrol ediliyor; büyük dosyada birkaç dakika sürebilir. Bu sırada satışa devam edebilirsiniz. Son adımda program kısa süre yanıt vermez.": "Checking the backup; a large file can take a few minutes. You can keep selling meanwhile. The program stops responding briefly during the last step.",
+    "Bu klasörde alt klasör ya da Eczam yedeği yok.": "This folder has no subfolders or Eczam backups.",
+    "Seçilen yedek:": "Selected backup:",
+    "Klasör okunuyor…": "Reading folder…",
+    "Üst klasör": "Parent folder",
     "Yerel yedek şifrelemesi açık": "Local backup encryption is enabled",
-    "Yerel yedek şifrelemesi kapalı. Sunucuda ECZAM_YEDEK_SIFRESI tanımlayın.": "Local backup encryption is disabled. Set ECZAM_YEDEK_SIFRESI on the server.",
     "Yerel yedek şifrelemesi açıksa .eczam, kapalıysa JSON dosyası indirilir.": "Download an .eczam file if local backup encryption is enabled, or a JSON file otherwise.",
     "Siparişle karşılaştır": "Compare with order",
     "Teslimi sıfırdan okut": "Scan delivery from scratch",
@@ -976,7 +1009,6 @@ const WebDil = (() => {
     "Kurulumla gelen deneme ürünlerini, müşterileri, depoları ve şubeyi kaldırır. Yalnız hiç kullanılmamış olanlar silinir; önce liste gösterilir.": "Removes the trial products, customers, wholesalers and branch that came with the installation. Only records that were never used are deleted; you see the list first.",
     "Kullanılmış, kaldırılmadı": "Used, not removed",
     "Kaldırılabilecek örnek kayıt yok.": "There are no sample records that can be removed.",
-    "Bu yedek 300 MB’tan büyük, ekrandan geri yüklenemiyor. Eski bilgisayar çalışıyorsa Yedekleme ekranında “Reçete ve rapor belgelerini yedeğe dahil et” seçeneğini kapatıp yeni bir yedek alın. Belgeler o yedekte olmaz; eski bilgisayardaki web\\data klasörünü saklayın.": "This backup is larger than 300 MB and cannot be restored from the screen. If the old computer still works, open Backups, turn off “Reçete ve rapor belgelerini yedeğe dahil et” and take a new backup. Documents will not be in that backup; keep the web\\data folder of the old computer.",
     "SKT": "Expiry date",
     "Soldan bir ürün seçin.": "Choose a product from the list on the left.",
     "Son Alım": "Last purchase",
@@ -1037,8 +1069,8 @@ const WebDil = (() => {
     "Çek iptal edilsin mi? Çekin parası müşteriye geri verilir ve bugünün kasasından düşülür.": "Cancel the gift voucher? Its value will be refunded to the customer and deducted from today’s cash drawer.",
     "Bu kullanıcının tüm açık oturumları kapatılsın mı?": "End all active sessions for this user?",
     "Bu kullanıcının iki adımlı girişi sıfırlanıp açık oturumları kapatılsın mı?": "Reset two-step verification for this user and end their active sessions?",
-    "Müşteri kartı anonimleştirilsin mi?": "Anonymize this customer card?",
-    "{adet} müşteri kartı anonimleştirilsin mi?": "Anonymize {adet} customer cards?",
+    "Müşteri kartı anonimleştirilsin mi? Hasta raporları ve rapor belgeleri silinir. Geçmiş satış ve reçete kayıtları saklanır.": "Anonymize this customer card? Health reports and report documents are deleted. Past sale and prescription records are kept.",
+    "{adet} müşteri kartı anonimleştirilsin mi? Hasta raporları ve rapor belgeleri silinir. Geçmiş satış ve reçete kayıtları saklanır.": "Anonymize {adet} customer cards? Health reports and report documents are deleted. Past sale and prescription records are kept.",
     "{kaynak} kartı #{hedef} ile birleştirilecek ve silinecek. Devam edilsin mi?": "The cards for {kaynak} will be merged into card #{hedef} and removed. Continue?",
     "Yine de stoğa kaydedilsin mi?": "Save to stock anyway?",
     "SKT geçmiş": "Expired",
@@ -1421,6 +1453,24 @@ const WebDil = (() => {
     "Tanımlı özel sigorta kurumu yok": "No private insurer is defined",
     "Stok sınırına ulaşıldı": "Stock limit reached",
     "Tahsilat al": "Take payment",
+    "Havale/EFT": "Bank transfer",
+    "havale/EFT": "bank transfer",
+    "Geri alma": "Reversal",
+    "nakit": "cash",
+    "kart": "card",
+    "kişi": "people",
+    "Havale/EFT borcu düşer, kasadaki nakde eklenmez.": "A bank transfer lowers the debt but is not added to the cash in the till.",
+    "Bu tahsilat geri alınsın mı?": "Undo this payment?",
+    "Bu ödeme ortak hesaptan alındı; bütün üyelerdeki payları birlikte geri alınır.": "This payment was taken from a shared account; the shares of all members are undone together.",
+    "Borç yeniden açılır; iki satır da hesapta görünür.": "The debt is reopened; both lines stay visible in the account.",
+    "Tahsilatı geri al": "Undo payment",
+    "Tahsilat geri alındı. Güncel borç:": "Payment undone. Current debt:",
+    "Banka eşleşmesi yeniden bekliyor": "The bank match is pending again",
+    "Yanlış tahsilatı Veresiye Defteri’nde üyelerden birinin hesabından geri alın; bütün üyelerdeki payı birlikte geri alınır.": "Undo a wrong payment from any member's account in the Credit Ledger; the shares of all members are undone together.",
+    "Tahsilatın havale/EFT kısmı": "Bank transfer part of payments",
+    "Havale/EFT tahsilat (bankada)": "Bank transfer payments (in the bank)",
+    "Havale/EFT ile alınan tahsilat kasaya ve karta eklenmez:": "Payments by bank transfer are not added to cash or card:",
+    "Veresiye tahsilatı: nakit / kart / havale-EFT": "Credit payments: cash / card / bank transfer",
     "Sepetteki tüm ürünler temizlensin mi?": "Clear every product in the basket?",
     "Eşdeğer aramak için sepete ürün ekleyin": "Add a product to the basket to search equivalents",
     "Satış Fişi": "Sales receipt",
@@ -1657,7 +1707,7 @@ const WebDil = (() => {
     "Sağlık notu ve gebelik bilgisi eklemek için sağlık verisi rızası gerekli.": "Health data consent is needed to add a health note or pregnancy.",
     "Kişisel veri talebi": "Personal data request",
     "JSON indir": "Download JSON",
-    "Anonimleştirme müşteri kartındaki kimlik, iletişim ve sağlık notlarını kaldırır. Satış, reçete, rapor ve fatura kayıtları saklanır.": "Anonymising removes identity, contact and health notes from the customer card. Sale, prescription, report and invoice records are kept.",
+    "Anonimleştirme müşteri kartındaki kimlik, iletişim ve sağlık notlarını kaldırır. Hasta raporları ve rapor belgeleri silinir. Geçmiş satış ve reçete kayıtları saklanır.": "Anonymising removes identity, contact and health notes from the customer card. Health reports and report documents are deleted. Past sale and prescription records are kept.",
     "Kartı anonimleştir": "Anonymise card",
     "Aydınlatma metni": "Privacy notice",
     "Aç / yazdır": "Open / print",
@@ -1786,6 +1836,11 @@ const WebDil = (() => {
     "{n} tablo bulundu.": "{n} tables found.",
     "İki tabloyu bağlayan sütunları seçin.": "Choose the columns that link the two tables.",
     "Deneme sonucu (henüz hiçbir şey yazılmadı)": "Trial result (nothing has been written yet)",
+    "Hedef şube": "Target branch",
+    "Hedef şube: {sube}.": "Target branch: {sube}.",
+    "Stok ve bakiyeler bu şubeye yazılır. Geçmiş aktarımlar ve geri alma da bu şubeye göre gösterilir.": "Stock and balances are written to this branch. Past imports and undo are also shown for this branch.",
+    "Dosya okunuyor": "Reading the file",
+    "Dosya okuma iptal edildi.": "File reading was cancelled.",
     "Öneri: {a} = {b}. Karşılığı bulunan satır oranı: %{oran}.": "Suggestion: {a} = {b}. {oran}% of the rows in this table have a match.",
     "Stok ve Miat": "Stock and expiry",
     "Telefonu Bağla": "Connect phone",
@@ -1993,7 +2048,29 @@ const WebDil = (() => {
     "SGK başka bir adrese yönlendirdi": "SGK redirected to another address",
     "Şifreniz başka adrese gönderilmedi. Servis adresi değişmiş olabilir; sorun raporunu kaydedin.": "Your password was not sent to the other address. The service address may have changed; save the problem report.",
     "Beklenmeyen bir hata oluştu": "An unexpected error occurred",
-    "Yeniden deneyin. Sürerse sorun raporunu kaydedin.": "Try again. If it continues, save the problem report."
+    "Yeniden deneyin. Sürerse sorun raporunu kaydedin.": "Try again. If it continues, save the problem report.",
+    "Vade durumu": "Due status",
+    "Vade tarihi": "Due date",
+    "Kısmen": "Partly paid",
+    "Borç yok": "Nothing owed",
+    "Geciken": "Overdue amount",
+    "Açık satış yok.": "No open sales.",
+    "Vadesi gelmemiş": "Not yet due",
+    "1-30 gün": "1-30 days",
+    "31-60 gün": "31-60 days",
+    "61-90 gün": "61-90 days",
+    "90 günden fazla": "Over 90 days",
+    "Satışlardan fazla ödeme": "Paid in excess of sales",
+    "Ödeme vadesi girilmediği için geciken tutar ve vade dağılımı hesaplanmaz.": "No payment term is set, so the overdue amount and ageing are not calculated.",
+    "Kurumdan gelen ödemeler en eski satıştan başlayarak düşülür; iade edilen tutar borçtan çıkar.": "Payments from the insurer are applied to the oldest sale first; returned amounts are deducted from what is owed.",
+    "En eski açık satış: #{no}, {tarih}, kalan {tutar}": "Oldest open sale: #{no}, {tarih}, remaining {tutar}",
+    "Kurumu düzenle": "Edit insurer",
+    "Vade girin": "Set payment term",
+    "Kurum güncellendi": "Insurer updated",
+    "Aktif (kasada seçilebilir)": "Active (selectable at the till)",
+    "Kurum adı": "Insurer name",
+    "Vergi no (isteğe bağlı)": "Tax number (optional)",
+    "Ödeme vadesi (gün)": "Payment term (days)"
   };
 
   let dil = 'tr';
@@ -2027,6 +2104,54 @@ const WebDil = (() => {
     return true;
   }
 
+  // ---- İçinde sayı olan program yazıları ("1 satış", saat grafiği etiketi, birimli sayılar) ----
+  // Kalıplar yazının (ya da " · " ile ayrılmış bir parçasının) tamamına uyar; ürün adı ve kullanıcı verisi uymaz.
+  const BIRIMLER = {
+    'satış': ['sale', 'sales'], 'ürün': ['product', 'products'], 'fatura': ['invoice', 'invoices'], 'reçete': ['prescription', 'prescriptions'],
+    'kalem': ['item', 'items'], 'fiş': ['receipt', 'receipts'], 'kutu': ['box', 'boxes'], 'adet': ['unit', 'units'],
+    'kritik ürün': ['critical product', 'critical products'], 'kritik stok': ['critical stock item', 'critical stock items'],
+    'ürün satmıyor': ['product not selling', 'products not selling'], 'ürün stok dışı': ['product out of stock', 'products out of stock'],
+    'hatalı': ['with errors', 'with errors'], 'incele': ['to review', 'to review'], 'bekliyor': ['waiting', 'waiting']
+  };
+  const coklu = (sayi, [tek, cok]) => (sayi === '1' ? tek : cok);
+  const BIRIM = new RegExp(`^(\\d[\\d.,]*) (${Object.keys(BIRIMLER).join('|')})$`);
+  const KALIPLAR = [
+    [BIRIM, (_, n, b) => `${n} ${coklu(n, BIRIMLER[b])}`],
+    [/^Fiş #(\d+)$/, 'Receipt #$1'],
+    [/^Emanet #(\d+)$/, 'Deposit item #$1'],
+    [/^Stok (-?\d+) \/ Min (\d+)$/, 'Stock $1 / Min $2'],
+    [/^Stok: (-?\d+) kutu$/, (_, n) => `Stock: ${n} ${coklu(n, BIRIMLER.kutu)}`],
+    [/^Parti (\S*\d\S*)$/, 'Batch $1'],
+    [/^SKT: (\d.*)$/, 'Expiry: $1'],
+    [/^SKT \(<(\d+) gün\):$/, 'Expiry (<$1 days):'],
+    [/^(\d+) ürün SKT riskli \((.+)\)$/, (_, n, tutar) => `${n} ${coklu(n, BIRIMLER['ürün'])} at expiry risk (${tutar})`],
+    [/^Alış değeri (TRY.+)$/, 'Purchase value $1'],
+    [/^Toplam (TRY.+)$/, 'Total $1'],
+    [/^Bakılacak reçete: (\d+)$/, 'Prescriptions to check: $1'],
+    [/^(\d+) reçete kontrol bekliyor \(bu ay toplam (\d+)\)\.$/, '$1 prescriptions waiting for check ($2 this month).'],
+    [/^(.*\d.*): diğer işlemler$/, '$1: more actions']
+  ];
+  function kalipCevir(parca) {
+    for (const [desen, yeni] of KALIPLAR) if (desen.test(parca)) return parca.replace(desen, yeni);
+    return null;
+  }
+  // Sözlükte yoksa ve sayı içeriyorsa kalıpla çevirir; en az bir parça kalıba uymadıkça yazıya dokunulmaz
+  function metinEn(metin) {
+    if (Object.hasOwn(EN, metin)) return EN[metin];
+    if (!/\d/.test(metin)) return null;
+    const butun = kalipCevir(metin);
+    if (butun !== null) return butun;
+    const ayrac = /^\((.*)\)$/.exec(metin);
+    let uyan = false;
+    const parcalar = (ayrac ? ayrac[1] : metin).split(' · ').map((p) => {
+      const c = kalipCevir(p);
+      if (c !== null) uyan = true;
+      return c ?? (Object.hasOwn(EN, p) ? EN[p] : p);
+    });
+    if (!uyan) return null;
+    return ayrac ? `(${parcalar.join(' · ')})` : parcalar.join(' · ');
+  }
+
   // İngilizcede ekrandaki sabit program yazıları aynı sözlükten çevrilir. Yalnız yazının tamamı bir sözlük
   // anahtarıysa değişir; tablo hücrelerindeki veri (ürün, kişi, açıklama) olduğu gibi kalır.
   const NITELIKLER = ['placeholder', 'title', 'aria-label', 'data-et'];
@@ -2035,11 +2160,12 @@ const WebDil = (() => {
   function metinCevir(dugum) {
     const ham = dugum.nodeValue;
     const ic = ham.trim().replace(/\s+/g, ' ');
-    if (ic && Object.hasOwn(EN, ic) && dugum.parentElement && !veriMi(dugum.parentElement)) {
+    const ceviri = ic ? metinEn(ic) : null;
+    if (ceviri !== null && ceviri !== ic && dugum.parentElement && !veriMi(dugum.parentElement)) {
       // value'su olmayan seçenekte gönderilen değer yazının kendisidir: Türkçesi korunur
       const el = dugum.parentElement;
       if (el.tagName === 'OPTION' && !el.hasAttribute('value')) el.setAttribute('value', el.value);
-      dugum.nodeValue = ham.match(/^\s*/)[0] + EN[ic] + ham.match(/\s*$/)[0];
+      dugum.nodeValue = ham.match(/^\s*/)[0] + ceviri + ham.match(/\s*$/)[0];
     }
   }
   function cevir(kok) {
@@ -2048,7 +2174,8 @@ const WebDil = (() => {
     for (const el of [kok, ...kok.querySelectorAll('*')]) {
       for (const ad of NITELIKLER) {
         const deger = el.getAttribute(ad);
-        if (deger && Object.hasOwn(EN, deger)) el.setAttribute(ad, EN[deger]);
+        const ceviri = deger ? metinEn(deger) : null;
+        if (ceviri !== null && ceviri !== deger) el.setAttribute(ad, ceviri);
       }
       for (const cocuk of el.childNodes) if (cocuk.nodeType === 3) metinCevir(cocuk);
     }
@@ -2065,6 +2192,7 @@ const WebDil = (() => {
 
   return {
     t, dil, yerel, ayarla,
+    metin: (m) => (dil === 'en' ? metinEn(m) ?? m : m),
     para: (sayi) => {
       const n = Number(sayi) || 0;
       return para.format(Math.abs(n) < 0.005 ? 0 : n) + (dil === 'tr' ? ' TL' : '');

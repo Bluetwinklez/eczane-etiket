@@ -89,3 +89,129 @@ test('KVKK: müşteriye bağlı çek/senet kişisel veri kopyasına girer; vades
     await s.kapat();
   }
 });
+
+test('KVKK anonimleştirme: hasta raporları ve rapor belgeleri silinir; satış, reçete ve satış TC kayıtları kalır', () => {
+  const kvkk = require('../server/kvkk');
+  const ekle = (ad, tc) => Number(db.prepare(
+    "INSERT INTO musteriler (ad_soyad, tc_no, telefon, olusturma_tarihi) VALUES (?, ?, '05000000001', '2020-01-01')"
+  ).run(ad, tc).lastInsertRowid);
+  const rapor = (musteri, tani) => Number(db.prepare(
+    "INSERT INTO hasta_raporlari (musteri_id, sube_id, rapor_no, tani, ilac, doktor, bitis) VALUES (?, 1, 'RPR-1', ?, 'Örnek ilaç', 'Dr. Örnek Hekim', '2027-01-01')"
+  ).run(musteri, tani).lastInsertRowid);
+  const belge = (raporId, ad) => db.prepare(
+    "INSERT INTO belgeler (sube_id, tur, hasta_rapor_id, dosya_adi, mime, boyut, sha256) VALUES (1, 'rapor', ?, ?, 'application/pdf', 10, 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa')"
+  ).run(raporId, ad).lastInsertRowid;
+  const satisKaydet = (musteri, tc, recete) => Number(db.prepare(
+    'INSERT INTO satislar (musteri_id, sube_id, toplam_tutar, hasta_tc, recete_no) VALUES (?, 1, 77.25, ?, ?)'
+  ).run(musteri, tc, recete).lastInsertRowid);
+  const sayi = (sql, ...deger) => db.prepare(sql).get(...deger).n;
+
+  const a = ekle('Örnek Rapor Hastası A', '10000000146');
+  const b = ekle('Örnek Rapor Hastası B', '10000000245');
+  const raporA = rapor(a, 'Örnek tanı A');
+  const raporB = rapor(b, 'Örnek tanı B');
+  const belgeA = belge(raporA, 'a-rapor.pdf');
+  const belgeB = belge(raporB, 'b-rapor.pdf');
+  const satisA = satisKaydet(a, '10000000146', 'RC-A-1');
+  const satisB = satisKaydet(b, '10000000245', 'RC-B-1');
+  const toplamOnce = sayi('SELECT SUM(toplam_tutar) AS n FROM satislar');
+
+  assert.equal(kvkk.anonimlestir([a]), 1);
+
+  assert.equal(sayi('SELECT COUNT(*) AS n FROM hasta_raporlari WHERE musteri_id = ?', a), 0, 'hastanın raporları silinmeli');
+  assert.equal(sayi('SELECT COUNT(*) AS n FROM belgeler WHERE id = ?', belgeA), 0, 'rapor belgesi silinmeli');
+  assert.equal(sayi('SELECT COUNT(*) AS n FROM hasta_raporlari WHERE id = ?', raporB), 1, 'başka müşterinin raporu kalmalı');
+  assert.equal(sayi('SELECT COUNT(*) AS n FROM belgeler WHERE id = ?', belgeB), 1, 'başka müşterinin belgesi kalmalı');
+  assert.equal(sayi('SELECT SUM(toplam_tutar) AS n FROM satislar'), toplamOnce, 'satış toplamı değişmemeli');
+  const satis = db.prepare('SELECT hasta_tc, recete_no, musteri_id FROM satislar WHERE id = ?').get(satisA);
+  assert.equal(satis.hasta_tc, '10000000146', 'satıştaki TC kalmalı');
+  assert.equal(satis.recete_no, 'RC-A-1', 'reçete numarası kalmalı');
+  assert.equal(satis.musteri_id, a, 'satış bağlantısı kalmalı');
+  assert.equal(db.prepare('SELECT hasta_tc FROM satislar WHERE id = ?').get(satisB).hasta_tc, '10000000245');
+});
+
+test('KVKK anonimleştirme: bir hata olursa rapor silme ve diğer müşteriler dahil hiçbir değişiklik kalmaz', () => {
+  const kvkk = require('../server/kvkk');
+  const ekle = (ad) => Number(db.prepare(
+    "INSERT INTO musteriler (ad_soyad, olusturma_tarihi) VALUES (?, '2020-01-01')"
+  ).run(ad).lastInsertRowid);
+  const rapor = (musteri, tani) => Number(db.prepare(
+    "INSERT INTO hasta_raporlari (musteri_id, sube_id, tani, ilac, doktor, bitis) VALUES (?, 1, ?, 'Örnek ilaç', 'Dr. Örnek Hekim', '2027-01-01')"
+  ).run(musteri, tani).lastInsertRowid);
+  const sayi = (sql, ...deger) => db.prepare(sql).get(...deger).n;
+
+  const a = ekle('Örnek Geri Alma A');
+  const b = ekle('Örnek Geri Alma B');
+  const raporA = rapor(a, 'Örnek tanı A');
+  const raporB = rapor(b, 'Örnek tanı B');
+  db.prepare(
+    "INSERT INTO belgeler (sube_id, tur, hasta_rapor_id, dosya_adi, mime, boyut, sha256) VALUES (1, 'rapor', ?, 'a.pdf', 'application/pdf', 10, 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb')"
+  ).run(raporA);
+  // Ikinci musterinin raporu silinirken hata: ilk musterinin islemi de geri alinmali
+  db.exec(`CREATE TEMP TRIGGER geri_alma_test BEFORE DELETE ON hasta_raporlari
+    WHEN OLD.musteri_id = ${b} BEGIN SELECT RAISE(ABORT, 'Örnek hata'); END`);
+  try {
+    assert.throws(() => kvkk.anonimlestir([a, b]), /Örnek hata/);
+  } finally {
+    db.exec('DROP TRIGGER geri_alma_test');
+  }
+
+  assert.equal(db.prepare('SELECT ad_soyad FROM musteriler WHERE id = ?').get(a).ad_soyad, 'Örnek Geri Alma A');
+  assert.equal(sayi('SELECT COUNT(*) AS n FROM hasta_raporlari WHERE id = ?', raporA), 1, 'hata olunca A raporu kalmalı');
+  assert.equal(sayi('SELECT COUNT(*) AS n FROM belgeler WHERE hasta_rapor_id = ?', raporA), 1, 'hata olunca A belgesi kalmalı');
+  assert.equal(sayi('SELECT COUNT(*) AS n FROM hasta_raporlari WHERE id = ?', raporB), 1, 'hata olunca B raporu kalmalı');
+  assert.equal(db.prepare('SELECT ad_soyad FROM musteriler WHERE id = ?').get(b).ad_soyad, 'Örnek Geri Alma B');
+});
+
+test('KVKK anonimleştirme: yalnız rapor yüzünden A olan reçetenin SGK grubu değişmez; elle seçim korunur, hata olursa iz kalmaz', () => {
+  const kvkk = require('../server/kvkk');
+  const { sgkGruplari } = require('../server/sgkGruplari');
+  const gun = '2026-03-10';
+  const sube2 = Number(db.prepare("INSERT INTO subeler (ad) VALUES ('Örnek ikinci şube')").run().lastInsertRowid);
+  const ekle = (ad) => {
+    const id = Number(db.prepare("INSERT INTO musteriler (ad_soyad, olusturma_tarihi) VALUES (?, '2020-01-01')").run(ad).lastInsertRowid);
+    db.prepare("INSERT INTO hasta_raporlari (musteri_id, sube_id, tani, ilac, bitis) VALUES (?, 1, 'Örnek tanı', 'Raporluilac 5 mg', '2027-01-01')").run(id);
+    return id;
+  };
+  const sat = (musteri, recete, { sube = 1, ilac = 'RAPORLUILAC 5 MG', tutar = 100, iptal = null } = {}) => {
+    const satis = Number(db.prepare(
+      'INSERT INTO satislar (musteri_id, sube_id, toplam_tutar, recete_no, tarih, iptal_tarihi) VALUES (?, ?, ?, ?, ?, ?)'
+    ).run(musteri, sube, tutar, recete, `${gun} 09:00:00`, iptal).lastInsertRowid);
+    db.prepare('INSERT INTO satis_kalemleri (satis_id, ilac_id, ilac_adi, adet, birim_fiyat, alis_fiyati, ara_toplam) VALUES (?, 1, ?, 1, ?, 1, ?)')
+      .run(satis, ilac, tutar, tutar);
+  };
+  const a = ekle('Örnek Grup Hastası');
+  const b = ekle('Örnek Diğer Hasta');
+  sat(a, 'GRP-RAPOR');
+  sat(a, 'GRP-SUBE2', { sube: sube2, tutar: 40 });
+  sat(a, 'GRP-ELLE', { tutar: 30 });
+  sat(a, 'GRP-KONTROL', { tutar: 20 });
+  sat(a, 'GRP-B', { ilac: 'Başka ürün', tutar: 10 });
+  sat(a, 'GRP-IPTAL', { iptal: `${gun} 10:00:00` });
+  sat(b, 'GRP-BASKA', { tutar: 50 });
+  db.prepare("INSERT INTO sgk_recete_gruplari (sube_id, recete_no, grup, kullanici_id) VALUES (1, 'GRP-ELLE', 'C', 1)").run();
+  db.prepare("INSERT INTO recete_kontrolleri (sube_id, recete_no, rapor) VALUES (1, 'GRP-KONTROL', '{\"var\":true}')").run();
+  const toplamlar = () => [sgkGruplari(1, gun, gun), sgkGruplari(sube2, gun, gun)];
+  const secimler = () => db.prepare("SELECT sube_id, recete_no, grup, kullanici_id FROM sgk_recete_gruplari WHERE recete_no LIKE 'GRP-%' ORDER BY recete_no")
+    .all().map((r) => ({ ...r }));
+  const once = toplamlar();
+  const elle = secimler();
+  assert.deepEqual([once[0].A, once[0].B, once[0].C, once[1].A], [{ adet: 3, tutar: 170 }, { adet: 1, tutar: 10 }, { adet: 1, tutar: 30 }, { adet: 1, tutar: 40 }]);
+
+  db.exec(`CREATE TEMP TRIGGER grup_geri_alma BEFORE DELETE ON hasta_raporlari
+    WHEN OLD.musteri_id = ${a} BEGIN SELECT RAISE(ABORT, 'Örnek hata'); END`);
+  try {
+    assert.throws(() => kvkk.anonimlestir([a]), /Örnek hata/);
+  } finally {
+    db.exec('DROP TRIGGER grup_geri_alma');
+  }
+  assert.deepEqual(secimler(), elle, 'hata olunca saklanan grup kalmaz');
+
+  assert.equal(kvkk.anonimlestir([a]), 1);
+  assert.deepEqual(toplamlar(), once, 'grup toplamları değişmemeli');
+  assert.deepEqual(secimler(), [
+    { sube_id: 1, recete_no: 'GRP-ELLE', grup: 'C', kullanici_id: 1 },
+    { sube_id: 1, recete_no: 'GRP-RAPOR', grup: 'A', kullanici_id: null },
+    { sube_id: sube2, recete_no: 'GRP-SUBE2', grup: 'A', kullanici_id: null }
+  ]);
+});

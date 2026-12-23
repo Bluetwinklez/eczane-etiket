@@ -751,7 +751,7 @@
       kart.querySelector('[data-saklama-anonim]')?.addEventListener('click', UI.kilitli(async () => {
         const idler = [...kart.querySelectorAll('[data-saklama-id]:checked')].map((x) => Number(x.dataset.saklamaId));
         if (!idler.length) return UI.toast('En az bir kayıt seçin.', 'error');
-        if (!(await UI.onay(WebDil.t('{adet} müşteri kartı anonimleştirilsin mi?', { adet: idler.length }), { onayMetni: 'Anonimleştir', tehlikeli: true }))) return;
+        if (!(await UI.onay(WebDil.t('{adet} müşteri kartı anonimleştirilsin mi? Hasta raporları ve rapor belgeleri silinir. Geçmiş satış ve reçete kayıtları saklanır.', { adet: idler.length }), { onayMetni: 'Anonimleştir', tehlikeli: true }))) return;
         try {
           const sonuc = await Api.post('/api/musteriler/kvkk/saklama/anonimlestir', { idler });
           UI.toast(`${sonuc.anonimlestirilen} kart anonimleştirildi`, 'success');
@@ -912,7 +912,7 @@
     const testZamani = gun ? `${gun} gün önce` : 'bugün';
     kart.innerHTML = `<h3>Yedek sağlığı <span class="badge ${R[0]}">${R[1]}</span></h3>
       <ul style="list-style:none;padding:0;margin:0;line-height:1.9">
-        ${satir(y.yerel_sifreli ? true : null, UI.esc(WebDil.t(y.yerel_sifreli ? 'Yerel yedek şifrelemesi açık' : 'Yerel yedek şifrelemesi kapalı. Sunucuda ECZAM_YEDEK_SIFRESI tanımlayın.')))}
+        ${satir(y.yerel_sifreli ? true : null, y.yerel_sifreli ? UI.esc(WebDil.t('Yerel yedek şifrelemesi açık')) : ['Yerel yedek şifrelemesi kapalı. Açmak için Eczam’ın kurulu olduğu bilgisayarda web\\.env dosyasına ECZAM_YEDEK_SIFRESI satırını ekleyin (en az 8 karakter) ve programı yeniden başlatın.', 'Bu şifreyi güvenli bir yere de yazın: kaybolursa şifreli yedekler bir daha açılamaz.', 'Şifreyi değiştirirseniz eski yedekler eski şifreyle açılır; eski şifreyi de saklayın.'].map((m) => UI.esc(WebDil.t(m))).join(' '))}
         ${y.disk_sifreli == null ? '' : satir(y.disk_sifreli ? true : null, UI.esc(WebDil.t(y.disk_sifreli ? 'Sunucu diski şifreli (BitLocker açık)' : 'Sunucu diski şifreli değil. Bilgisayar çalınırsa hasta bilgileri okunabilir; Windows\'ta BitLocker\'ı açın.')))}
         ${satir(y.otomatik_acik, y.otomatik_acik ? 'Otomatik yedek açık (günde bir)' : 'Otomatik yedek kapalı (ECZANEM_OTOMATIK_YEDEK=0)')}
         ${satir(y.son ? (y.yas_saat <= 26 ? true : null) : false, y.son ? `Son yedek ${y.yas_saat} saat önce · ${(y.son.boyut / 1048576).toLocaleString('tr-TR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} MB · toplam ${y.yedek_sayisi} yedek` : 'Henüz yedek yok')}

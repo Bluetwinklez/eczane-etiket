@@ -63,6 +63,7 @@ router.get('/kesinti-raporu', sar((req, res) => res.json(R.kesintiRaporu(req.sgk
 router.get('/fark-raporu', sar((req, res) => res.json(R.farkRaporu(req.sgkSube, farkSuzgeci(req.query)))));
 router.get('/dokum/:donem', sar((req, res) => res.json(R.dokum(req.sgkSube, donemOku(req)))));
 router.get('/receteler/:donem', sar((req, res) => res.json(R.receteKarsilastir(req.sgkSube, donemOku(req), req.query.grup ? String(req.query.grup) : null))));
+router.put('/receteler/:donem/grup', sar((req, res) => res.json(R.receteGrubuSec(req.sgkSube, req.user.id, donemOku(req), req.body))));
 router.get('/taslak/:donem', sar((req, res) => res.json(R.taslakOnizle(req.sgkSube, donemOku(req)))));
 router.post('/taslak/:donem', sar((req, res) => res.status(201).json(R.taslakOlustur(req.sgkSube, req.user.id, donemOku(req)))));
 

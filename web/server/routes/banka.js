@@ -137,7 +137,7 @@ router.post('/hareketler/:id/eslestir', (req, res) => {
   const { tip, ref } = req.body || {};
   const aday = BM.adaylar(req.user.sube_id, h).find((a) => a.tip === tip && a.ref === String(ref));
   if (!aday) return res.status(400).json({ error: 'Bu kayıt hareketle eşleşmiyor ya da başka bir hareketle eşleştirilmiş' });
-  const not = `${aday.tip_adi} · ${aday.aciklama || ''}${aday.fark ? ` · fark ${aday.fark.toFixed(2)} TL` : ''}`.slice(0, 200);
+  const not = `${aday.tip_adi} · ${aday.not || ''}${aday.fark ? ` · fark ${aday.fark.toFixed(2)} TL` : ''}`.slice(0, 200);
   db.prepare("UPDATE banka_hareketleri SET durum = 'eslesti', eslesme_tip = ?, eslesme_ref = ?, eslesme_notu = ?, kullanici_id = ? WHERE id = ?").run(aday.tip, aday.ref, not, req.user.id, h.id);
   res.json(db.prepare('SELECT * FROM banka_hareketleri WHERE id = ?').get(h.id));
 });

@@ -11,6 +11,8 @@ const EN_COK_BEKLEME_MS = 60000;
 const BUSY_TIMEOUT_MS = 5000;
 const yazicilar = new Map();
 
+const bakimlar = new Set();
+
 const dosyaAdi = () => db.prepare('PRAGMA database_list').get()?.file || '';
 
 // Arka plan yazicisi basladi; donen islev bittiginde cagrilir.
@@ -25,6 +27,14 @@ function arkaYaziciBasladi(dosya) {
     if (kalan) yazicilar.set(dosya, kalan);
     else yazicilar.delete(dosya);
   };
+}
+
+// Yedek geri yuklenirken yeni kayit alinmaz: guvenlik yedeginden sonra yazilan satis kaybolurdu.
+// Okumalar surer. Donen islev bakimi bitirir.
+function bakimBasladi() {
+  const dosya = dosyaAdi();
+  bakimlar.add(dosya);
+  return () => bakimlar.delete(dosya);
 }
 
 // Kilit su an alinabiliyor mu? Beklemeden dener (busy_timeout 0), alirsa hemen birakir.
@@ -44,8 +54,9 @@ function kilitBos() {
 }
 
 function araKatman(req, res, next) {
-  if (!YAZMA_YONTEMLERI.has(req.method) || !yazicilar.size) return next();
+  if (!YAZMA_YONTEMLERI.has(req.method) || !(yazicilar.size || bakimlar.size)) return next();
   const dosya = dosyaAdi();
+  if (bakimlar.has(dosya)) return res.status(503).set('Retry-After', '30').json({ error: 'Yedek geri yükleniyor; şu anda kayıt yapılamaz. Birkaç dakika sonra yeniden deneyin.' });
   if (!yazicilar.has(dosya)) return next();
   const bas = Date.now();
   const dene = () => {
@@ -62,4 +73,4 @@ function araKatman(req, res, next) {
   dene();
 }
 
-module.exports = { araKatman, arkaYaziciBasladi, kilitBos };
+module.exports = { bakimBasladi, araKatman, arkaYaziciBasladi, kilitBos };

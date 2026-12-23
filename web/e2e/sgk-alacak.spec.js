@@ -161,3 +161,46 @@ test('Medula betigi: ad, TC, sifre ve gizli alan sayfadan cikmaz', async ({ page
   const o = sayfaOku(v, { gruplar: [{ kod: 'A', ad: 'A grubu' }] });
   expect([o.tur, o.satirlar[0].alanlar.tutar.deger, o.satirlar[0].alanlar.dokum_no.deger]).toEqual(['kesinti', 5000, 'D-9']);
 });
+
+test('reçete grubu elle seçilir, öneri kabul edilir ve otomatiğe döndürülür (390 px)', async ({ page, eczam }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 390, height: 844 });
+  const vt = eczam.veritabani;
+  const bugun = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Istanbul' }).format(new Date());
+  const donem = bugun.slice(0, 7);
+  for (const no of ['GRUPE2E1', 'GRUPE2E2']) {
+    const satis = Number(vt.prepare("INSERT INTO satislar (sube_id, ara_toplam, toplam_tutar, odeme_tipi, recete_no) VALUES (1, 100, 100, 'sgk', ?)").run(no).lastInsertRowid);
+    vt.prepare('INSERT INTO medula_receteler (sube_id, recete_no, alim_tarihi, toplam, odenecek, satis_id) VALUES (1, ?, ?, 100, 90, ?)').run(no, bugun, satis);
+  }
+  const fatura = Number(vt.prepare("INSERT INTO sgk_faturalari (sube_id, donem, grup, odenecek_kurus) VALUES (1, ?, 'C', 9000)").run(donem).lastInsertRowid);
+  vt.prepare("INSERT INTO sgk_fatura_receteleri (sube_id, fatura_id, recete_no) VALUES (1, ?, 'GRUPE2E1')").run(fatura);
+  await girisYap(page.request, eczam);
+  await page.goto(`${eczam.base}/#sgk-mali?sekme=dokum&donem=${donem}`);
+  await page.locator('#sgk-panel [data-gruplar]').click();
+  const pencere = page.getByRole('dialog');
+  await expect(pencere).toContainText('GRUPE2E2');
+  const kaydet = () => page.waitForResponse((r) => r.url().includes('/grup') && r.request().method() === 'PUT');
+
+  let bekle = kaydet();
+  await pencere.getByRole('button', { name: 'Medula faturasında C grubu: kabul et' }).click();
+  expect((await bekle).status()).toBe(200);
+  await expect(pencere.getByRole('row', { name: /GRUPE2E1/ })).toContainText('C grubu Elle seçildi');
+
+  await pencere.getByLabel('Tümünü seç').check();
+  await pencere.getByLabel('Seçilenlerin grubu').selectOption('kan');
+  bekle = kaydet();
+  await pencere.getByRole('button', { name: 'Gruba ata' }).click();
+  expect((await bekle).status()).toBe(200);
+  await expect(pencere.getByRole('row', { name: /GRUPE2E2/ })).toContainText('Kan ürünü Elle seçildi');
+  const tarama = await new AxeBuilder({ page }).include('.modal').withTags(['wcag2a', 'wcag2aa']).analyze();
+  expect(tarama.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target).join(' ')}`)).toEqual([]);
+
+  await pencere.getByRole('checkbox', { name: 'Reçete GRUPE2E2 seç' }).check();
+  bekle = kaydet();
+  await pencere.getByRole('button', { name: 'Otomatiğe döndür' }).press('Enter');
+  expect((await bekle).status()).toBe(200);
+  await expect(pencere.getByRole('row', { name: /GRUPE2E2/ })).not.toContainText('Elle seçildi');
+  expect(vt.prepare('SELECT recete_no, grup FROM sgk_recete_gruplari ORDER BY recete_no').all().map((r) => [r.recete_no, r.grup])).toEqual([['GRUPE2E1', 'kan']]);
+  await pencere.getByRole('button', { name: 'Kapat' }).click();
+  await expect(page.locator('#sgk-panel')).toContainText('Kan ürünü');
+});

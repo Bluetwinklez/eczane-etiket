@@ -131,6 +131,8 @@ function ayarKaydet(sube, b) {
   const kalan = new Set(s.gruplar.map((g) => g.kod));
   const kullanilan = db.prepare("SELECT DISTINCT grup FROM sgk_faturalari WHERE sube_id = ? AND durum <> 'iptal'").all(sube).map((r) => r.grup).filter((g) => !kalan.has(g));
   if (kullanilan.length) throw hata(409, `Faturası olan grup kaldırılamaz: ${kullanilan.join(', ')}`);
+  const secili = db.prepare('SELECT DISTINCT grup FROM sgk_recete_gruplari WHERE sube_id = ?').all(sube).map((r) => r.grup).filter((g) => !kalan.has(g));
+  if (secili.length) throw hata(409, `Elle reçete atanmış grup kaldırılamaz: ${secili.join(', ')}`);
   ayarYaz(AYAR_ANAHTARI + sube, JSON.stringify(s));
   return s;
 }

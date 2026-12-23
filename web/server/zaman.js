@@ -21,10 +21,22 @@ function sqlYerelGun(alan) {
 }
 
 // ISO zaman damgalarını önce dizinle daralt. Geniş sınırlar, T ayracını ve saat dilimi
-// eki olan eski kayıtları korur. Kesin yerel günü SQLite hesaplar. Parametreler: bas, bit, bas, bit.
-function sqlDizinliYerelGunAraligi(alan) {
-  return `${alan} BETWEEN COALESCE(date(?, '-2 days'), '') AND COALESCE(date(?, '+3 days'), ':')
+// eki olan eski kayıtları korur. Kesin yerel günü SQLite hesaplar.
+// Parametreler: iki uçta (bas, bit, bas, bit); tek uçta (sinir, sinir).
+function sqlDizinliYerelGunAraligi(alan, { bas = true, bit = true } = {}) {
+  if (bas && bit) {
+    return `${alan} BETWEEN COALESCE(date(?, '-2 days'), '') AND COALESCE(date(?, '+3 days'), ':')
     AND ${sqlYerelGun(alan)} BETWEEN ? AND ?`;
+  }
+  if (bas) {
+    return `${alan} >= COALESCE(date(?, '-2 days'), '')
+    AND ${sqlYerelGun(alan)} >= ?`;
+  }
+  if (bit) {
+    return `${alan} <= COALESCE(date(?, '+3 days'), ':')
+    AND ${sqlYerelGun(alan)} <= ?`;
+  }
+  throw new RangeError('En az bir tarih sınırı gerekli');
 }
 
 function yerelGun(gunFarki = 0) {

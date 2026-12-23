@@ -6,7 +6,8 @@ const path = require('node:path');
 const fs = require('node:fs');
 const { db, dbContext, aktarimIzleriniTemizle, ayarOku, ayarYaz } = require('../db');
 const { tablolariAktar } = require('../veriTasimaIsi');
-const { dosyadanTablolar, okumaHatasiMetni } = require('../veriOkuyucu');
+const { okumaHatasiMetni } = require('../veriOkuyucu');
+const { dosyaCoz, tabloBayti } = require('../veriDosyaCoz');
 const V = require('../veriTasima');
 const Y = require('../yerelKaynak');
 const yedek = require('../yedek');
@@ -52,18 +53,6 @@ function temizle() {
   const simdi = Date.now();
   for (const [k, v] of oturumlar) if (simdi - v.zaman > OMUR) oturumSil(k);
   for (const [k, v] of aktarimlar) if (v.durum !== 'suruyor' && simdi - v.zaman > OMUR) aktarimlar.delete(k);
-}
-// Ayrıştırılmış tablonun bellekteki yaklaşık boyutu (UTF-16 metin + hücre başına sabit pay).
-function tabloBayti(t) {
-  if (t.bayt !== undefined) return t.bayt;
-  let n = 0;
-  for (const s of t.basliklar || []) n += 2 * String(s ?? '').length + 16;
-  for (const satir of t.satirlar || []) {
-    n += 16;
-    for (const h of Array.isArray(satir) ? satir : []) n += 16 + (typeof h === 'string' ? 2 * h.length : 8);
-  }
-  Object.defineProperty(t, 'bayt', { value: n });
-  return n;
 }
 // asillar: birleştirilmiş tabloların birleşmeden önceki hâli (birleştirme geri alınabilsin diye)
 const oturumBayti = (o) => [...o.tablolar, ...(o.asillar?.values() || [])].reduce((n, t) => n + tabloBayti(t), 0);
@@ -237,7 +226,7 @@ async function zipSonucu(yol, ad, sifre, secenek) {
     for (const g of icler) {
       if (g.hata) sonuc.uyarilar.push(`${ad} › ${g.ad}: ${g.hata}`);
       if (!g.veri) continue;
-      const r = dosyadanTablolar(g.veri, `${ad} › ${g.ad}`, 1, { tipli: true });
+      const r = await dosyaCoz({ veri: g.veri, ad: `${ad} › ${g.ad}`, derinlik: 1 }, secenek);
       sonuc.tablolar.push(...r.tablolar);
       sonuc.uyarilar.push(...r.uyarilar);
     }
@@ -696,12 +685,19 @@ router.post('/analiz', yedekYukle, govdeOku, async (req, res) => {
   // Şifreli ya da içinde SQL Server yedeği olan ZIP diske alınır ve oradan açılır.
   const zip = /\.(xlsx|xlsm)$/i.test(ad) ? null : Z.incele(req.body);
   if (zip) return zipAnaliz(req, res, o, ad, zip.sifreli);
-  const { tablolar, uyarilar } = dosyadanTablolar(req.body, ad, 0, { tipli: true });
-  const dosyaOzeti = crypto.createHash('sha256').update(req.body).digest('hex');
-  for (const t of tablolar) {
-    t.dosya_adi = ad;
-    t.dosya_ozeti = dosyaOzeti;
+  let cozum;
+  try {
+    cozum = await dosyaCoz({ veri: req.body, ad, yukleme: true }, istekIptali(res));
+  } catch (err) {
+    if (!o.tablolar.length && oturumlar.get(o.token) === o) oturumSil(o.token);
+    if (res.destroyed) return undefined;
+    if (err?.code === 'AGIR_IS_SIRA_DOLU') return res.status(503).json({ error: 'Program şu anda meşgul; biraz sonra yeniden deneyin.' });
+    return res.status(422).json({ error: 'Dosya okunamadı. Daha küçük parçalar hâlinde yüklemeyi deneyin.' });
   }
+  if (res.destroyed) return undefined;
+  if (oturumlar.get(o.token) !== o) return res.status(409).json({ error: 'Analizin süresi doldu. Dosyayı yeniden seçin.' });
+  const { tablolar, uyarilar, dosyaOzeti } = cozum;
+  for (const t of tablolar) t.dosya_adi = ad;
   const ilk = o.tablolar.length;
   o.tablolar.push(...tablolar.slice(0, dosyaYeri(o)));
   if (!baytButcesi(o, ilk)) return res.status(413).json({ error: BUTCE_HATASI });
@@ -735,8 +731,25 @@ function istekCoz(req, is) {
   }
   return { t, eslestirme, haric: haric.map(({ sutun, deger }) => ({ sutun, deger: V.bayrakDegeri(deger) })) };
 }
+// Hedef şube: istekte yoksa kullanıcının şubesi. Başka şube yalnız yöneticiye ve kayıtlı şubeye açıktır.
+const cokSubeli = () => db.prepare('SELECT COUNT(*) AS n FROM subeler').get().n > 1;
+const SUBE_HATASI = 'Seçilen şube bulunamadı ya da bu şubeye yetkiniz yok.';
+function subeBelirle(req, res, next) {
+  const ham = req.body?.sube_id ?? req.query.sube_id;
+  if (ham === undefined || ham === null || ham === '') {
+    req.hedefSube = req.user.sube_id;
+    return next();
+  }
+  const id = Number(ham);
+  if (!Number.isSafeInteger(id) || (id !== req.user.sube_id && req.user.rol !== 'admin') || !db.prepare('SELECT 1 FROM subeler WHERE id = ?').get(id)) {
+    return res.status(403).json({ error: SUBE_HATASI });
+  }
+  req.hedefSube = id;
+  req.subeSecildi = true;
+  return next();
+}
 const secenek = (req, kuru) => ({
-  subeId: req.user.sube_id,
+  subeId: req.hedefSube,
   kullaniciId: req.user.id,
   stokUzerineYaz: req.body.stok_uzerine_yaz !== false,
   stogaDokunma: req.body.stoga_dokunma === true,
@@ -757,7 +770,7 @@ router.post('/profil', (req, res) => {
 });
 
 // Kuru calistirma (tek tablo): kac kayit eklenecek / guncellenecek / atlanacak / hatali
-router.post('/onizle', (req, res) => {
+router.post('/onizle', subeBelirle, (req, res) => {
   const c = istekCoz(req, req.body || {});
   if (c.hata) return res.status(400).json({ error: c.hata });
   const rapor = V.aktar(req.body.tur, c.t, c.eslestirme, { ...secenek(req, true), haric: c.haric });
@@ -784,7 +797,7 @@ function aktarimHazirla(req) {
 }
 
 // Kuru calistirma (secili tum tablolar): hicbir sey yazmadan rapor ve karsilastirma doner
-router.post('/kuru-calistir', (req, res) => {
+router.post('/kuru-calistir', subeBelirle, (req, res) => {
   const { hazir, hata } = aktarimHazirla(req);
   if (hata) return res.status(400).json({ error: hata });
   const rapor = V.kuruCalistir(hazir, secenek(req, true));
@@ -832,7 +845,7 @@ function aktarimBaslatHazirlik(req, hazir, { yedekIsciye = false } = {}) {
   }
   const dosyaAdi = [...new Set(hazir.map((h) => h.t.dosya_adi || h.t.kaynak))].join(', ').slice(0, 200);
   const aktarimId = V.aktarimKaydiOlustur({
-    subeId: req.user.sube_id,
+    subeId: req.hedefSube,
     kullaniciId: req.user.id,
     dosyaAdi,
     dosyaOzeti,
@@ -842,7 +855,7 @@ function aktarimBaslatHazirlik(req, hazir, { yedekIsciye = false } = {}) {
   return { aktarimId, yedekDosyasi: yedekSonuc?.dosya || null, dosyaAdi, dosyaOzeti };
 }
 
-router.post('/aktar', (req, res) => {
+router.post('/aktar', subeBelirle, (req, res) => {
   if (surenAktarim(veritabaniDosyasi())) return res.status(409).json({ error: 'Bu veritabanında aktarım sürüyor.' });
   const { hazir, hata } = aktarimHazirla(req);
   if (hata) return res.status(400).json({ error: hata });
@@ -860,7 +873,7 @@ router.post('/aktar', (req, res) => {
   });
 });
 
-router.post('/aktarim', (req, res) => {
+router.post('/aktarim', subeBelirle, (req, res) => {
   temizle();
   const veritabani = veritabaniDosyasi();
   const id = String(req.body?.is_id || '');
@@ -951,11 +964,17 @@ router.post('/aktarim', (req, res) => {
   res.status(202).json({ id, aktarim_id: on.aktarimId, yedek_dosyasi: on.yedekDosyasi });
 });
 
-router.get('/aktarimlar', (req, res) => {
-  res.set('Cache-Control', 'no-store').json({ aktarimlar: V.aktarimlariListele(req.query.limit) });
+router.get('/aktarimlar', subeBelirle, (req, res) => {
+  const subeId = req.subeSecildi ? req.hedefSube : null;
+  res.set('Cache-Control', 'no-store').json({ aktarimlar: V.aktarimlariListele(req.query.limit, subeId) });
 });
 
-router.post('/aktarimlar/:id/geri-al', (req, res) => {
+router.post('/aktarimlar/:id/geri-al', subeBelirle, (req, res) => {
+  // Geri alma aktarımın yapıldığı şubeye bağlıdır
+  if (req.subeSecildi || cokSubeli()) {
+    const kayit = db.prepare('SELECT sube_id FROM veri_aktarimlari WHERE id = ?').get(Number(req.params.id) || 0);
+    if (kayit && kayit.sube_id !== req.hedefSube) return res.status(409).json({ error: 'Bu aktarım seçili şubeye ait değil. Aktarımın yapıldığı şubeyi seçin.' });
+  }
   if (surenAktarim(veritabaniDosyasi())) return res.status(409).json({ error: 'Bu veritabanında aktarım sürüyor.' });
   try {
     res.json(V.aktarimiGeriAl(req.params.id, req.user.id));

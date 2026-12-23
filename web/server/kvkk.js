@@ -1,5 +1,6 @@
 const { db, ayarOku } = require('./db');
 const { yerelGun } = require('./zaman');
+const { raporGruplariniSakla } = require('./sgkGruplari');
 
 const RIZA_KAPSAMLARI = ['saglik', 'iletisim'];
 const RIZA_KAYNAKLARI = ['sozlu', 'yazili', 'dijital'];
@@ -56,6 +57,8 @@ function musteriVerisi(musteri) {
   // SGK kesintisinde hasta adı tutulmaz; hastanın reçete numarasına yazılan kesinti kopyaya girer
   tablolar.sgk_kesintileri = db.prepare(`SELECT * FROM sgk_kesintileri WHERE recete_no IN (
     SELECT recete_no FROM satislar WHERE (musteri_id = ? OR hasta_tc = ?) AND recete_no IS NOT NULL) ORDER BY id`).all(id, tc || null);
+  tablolar.sgk_recete_gruplari = db.prepare(`SELECT * FROM sgk_recete_gruplari WHERE recete_no IN (
+    SELECT recete_no FROM satislar WHERE (musteri_id = ? OR hasta_tc = ?) AND recete_no IS NOT NULL) ORDER BY id`).all(id, tc || null);
   // Musteriye bagli cek/senet (taraf adi, belge no, banka, tutar) de kisisel veri kopyasina girer
   tablolar.cek_senetler = db.prepare('SELECT * FROM cek_senetler WHERE musteri_id = ? ORDER BY id').all(id);
   tablolar.bekleyen_sepetler = db.prepare(
@@ -98,6 +101,15 @@ function saklamaAdaylari(limit = 100) {
   ).all(tarih, `-${yil} years`, limit);
 }
 
+// Tekrar gelen istek icin saklanan yanitlarda kisinin bilgisi kalmaz; islem kimligi durur, tekrar gelen istek yine yazilmaz.
+function yanitlardanSil(id, kisi) {
+  const izler = [kisi.ad_soyad, kisi.tc_no, kisi.telefon, kisi.email].filter((v) => typeof v === 'string' && v.trim().length > 2)
+    .map((v) => JSON.stringify(v).slice(1, -1));
+  db.prepare(`UPDATE mobil_istekler SET yanit = json_object('id', CASE WHEN json_type(yanit) = 'object' THEN json_extract(yanit, '$.id') END)
+    WHERE anahtar NOT LIKE 'fatura:%' AND json_valid(yanit) AND ((json_type(yanit) = 'object' AND json_extract(yanit, '$.musteri_id') = ?)
+      ${izler.map(() => 'OR instr(yanit, ?) > 0').join(' ')})`).run(id, ...izler);
+}
+
 // Finansal kayitlar ve fatura/recete baglantilari korunur.
 function anonimlestir(idler) {
   const belgeDosyalari = require('./belgeDosyalari');
@@ -106,7 +118,8 @@ function anonimlestir(idler) {
   let sayi = 0;
   try {
     for (const id of idler) {
-      const tc = db.prepare('SELECT tc_no FROM musteriler WHERE id = ?').get(id)?.tc_no ?? null;
+      const kisi = db.prepare('SELECT ad_soyad, tc_no, telefon, email FROM musteriler WHERE id = ?').get(id);
+      const tc = kisi?.tc_no ?? null;
       const { changes } = db.prepare(
         `UPDATE musteriler SET ad_soyad = ?, telefon = NULL, email = NULL, tc_no = NULL, adres = NULL, grup_id = NULL,
           saglik_notu = NULL, dogum_tarihi = NULL, gebelik_durumu = NULL, ileti_izni = 0,
@@ -114,11 +127,16 @@ function anonimlestir(idler) {
           anonimlestirme_tarihi = datetime('now') WHERE id = ? AND anonimlestirme_tarihi IS NULL`
       ).run(`Silinmiş müşteri #${id}`, id);
       if (!changes) continue;
+      yanitlardanSil(id, kisi);
       const belgeler = db.prepare(`SELECT b.* FROM belgeler b
         WHERE b.satis_id IN (SELECT id FROM satislar WHERE musteri_id = ? OR hasta_tc = ?)
            OR b.hasta_rapor_id IN (SELECT id FROM hasta_raporlari WHERE musteri_id = ?)`).all(id, tc, id);
       geriAlmalari.push(belgeDosyalari.kaldir(belgeler));
       for (const b of belgeler) db.prepare('DELETE FROM belgeler WHERE id = ?').run(b.id);
+      // Tani, ilac ve doktor bilgisi tasiyan hasta raporlari saklanmaz; satis ve recete kayitlari kalir.
+      // Raporlar silinince SGK grup toplamlari kaymasin: yalniz grup kodu saklanir.
+      raporGruplariniSakla(id);
+      db.prepare('DELETE FROM hasta_raporlari WHERE musteri_id = ?').run(id);
       for (const tablo of ['bildirimler', 'ilac_hatirlatmalari', 'ilac_takipleri', 'musteri_olcumleri']) {
         db.prepare(`DELETE FROM ${tablo} WHERE musteri_id = ?`).run(id);
       }

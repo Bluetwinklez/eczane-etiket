@@ -8,6 +8,7 @@ const path = require('node:path');
 const os = require('node:os');
 const { createHash, randomUUID } = require('node:crypto');
 const { db, dbContext } = require('./db');
+const { listeMi } = require('./yedekAkisi');
 
 const MB = 1024 * 1024;
 const TURLER = {
@@ -481,11 +482,13 @@ function yedegeAl(kayitlar) {
 function yuklemeyeHazirla(tablolar, paket) {
   const kayitlar = Array.isArray(tablolar?.fatura_ozgun_belgeleri) ? tablolar.fatura_ozgun_belgeleri : [];
   if (paket === undefined || paket === null) return null;
-  if (typeof paket !== 'object' || !Array.isArray(paket.dosyalar)) throw Object.assign(new Error('Özgün fatura belgesi yedeği geçersiz'), { kullanici: true });
+  if (typeof paket !== 'object' || !listeMi(paket.dosyalar)) throw Object.assign(new Error('Özgün fatura belgesi yedeği geçersiz'), { kullanici: true });
   const beklenen = new Map(kayitlar.map((k) => [`${k.sube_id}:${k.sha256}:${k.uzanti}`, k]));
   const yazilacak = [];
   let toplam = 0;
+  let sira = -1;
   for (const d of paket.dosyalar) {
+    const no = ++sira;
     const anahtar = `${d?.sube_id}:${d?.sha256}:${d?.uzanti}`;
     const kayit = beklenen.get(anahtar);
     if (!kayit || typeof d.veri !== 'string') throw Object.assign(new Error('Yedekteki özgün fatura belgesi kayıtla eşleşmiyor'), { kullanici: true });
@@ -495,13 +498,15 @@ function yuklemeyeHazirla(tablolar, paket) {
       throw Object.assign(new Error('Yedekteki özgün fatura belgesi bozuk'), { kullanici: true });
     }
     dosyaYolu(Number(d.sube_id), d.sha256, d.uzanti);
-    yazilacak.push({ subeId: Number(d.sube_id), veri, uzanti: d.uzanti });
+    // Dosyadan okunan büyük yedekte belge bellekte tutulmaz, yazılırken yeniden okunur
+    yazilacak.push({ subeId: Number(d.sube_id), uzanti: d.uzanti,
+      al: Array.isArray(paket.dosyalar) ? () => veri : () => Buffer.from(paket.dosyalar.oku(no).veri, 'base64') });
   }
   return () => {
     const yazilanlar = [];
     try {
       for (const y of yazilacak) {
-        const sonuc = dosyaYaz(y.subeId, y.veri, y.uzanti);
+        const sonuc = dosyaYaz(y.subeId, y.al(), y.uzanti);
         if (sonuc.yeni) yazilanlar.push(sonuc.yol);
       }
     } catch (err) {

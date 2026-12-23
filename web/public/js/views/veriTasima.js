@@ -338,10 +338,13 @@
       });
     });
     const es = t.secilen_eslestirme || t.eslestirme;
+    const sube = durum.subeId;
     try {
       const r = await SayfaIsleri.istek(container, () =>
         Api.post('/api/veri-tasima/onizle', { token: durum.token, id: t.id, tur, eslestirme: es, haric: t.haric || [], ...secenekler(container) })
       );
+      // Bu arada şube değiştiyse eski şubenin sayıları yazılmaz
+      if (sube !== durum.subeId) return;
       kutu.innerHTML = `Kuru çalıştırma: <b>${r.eklendi.toLocaleString('tr-TR')}</b> yeni, <b>${r.guncellendi.toLocaleString('tr-TR')}</b> güncellenecek${r.atlandi ? `, ${r.atlandi.toLocaleString('tr-TR')} atlanacak` : ''}${r.hatali ? `, <span style="color:var(--danger)"><b>${r.hatali.toLocaleString('tr-TR')}</b> hatalı</span>` : ''}.${r.onceki_aktarim ? ` <span style="color:var(--warning)">⚠ Bu dosya daha önce (${UI.tarih(r.onceki_aktarim.zaman)}) aktarılmış.</span>` : ''}${dikkatHtml(r.dikkat)}`;
       const uyarilar = Array.isArray(r.uyarilar) ? r.uyarilar : [];
       if (uyariKutu && r.onizleme_uyarili_satir > 0) {
@@ -381,7 +384,40 @@
       kutu.innerHTML = `<span style="color:var(--danger)">${UI.esc(err.message)}</span>`;
     }
   }
+  // Birden çok şubeli kurulumda hedef şube seçilir; tek şubede alan hiç görünmez
+  const cokSubeli = () => (durum.subeler?.length || 0) > 1;
+  const subeAdi = () => durum.subeler?.find((s) => s.id === durum.subeId)?.ad || '';
+  const subeGovdesi = () => (cokSubeli() ? { sube_id: durum.subeId } : {});
+
+  async function subeleriAl() {
+    try {
+      const subeler = await Api.get('/api/subeler');
+      durum.subeler = Array.isArray(subeler) ? subeler : [];
+    } catch {
+      durum.subeler = []; // liste alınamazsa kullanıcının şubesine aktarılır
+    }
+  }
+  function subeAlaniKur(container) {
+    const kutu = container.querySelector('#vt-sube-alani');
+    if (!kutu || !cokSubeli()) return;
+    if (!durum.subeler.some((s) => s.id === durum.subeId)) {
+      const kendi = typeof CURRENT_USER === 'undefined' ? null : CURRENT_USER?.sube_id;
+      durum.subeId = durum.subeler.some((s) => s.id === kendi) ? kendi : durum.subeler[0].id;
+    }
+    kutu.innerHTML = `<div class="card" style="margin-bottom:12px">
+      <label for="vt-sube">${cev('Hedef şube')}</label>
+      <select id="vt-sube" style="max-width:100%">${durum.subeler.map((s) => `<option value="${s.id}" ${s.id === durum.subeId ? 'selected' : ''}>${UI.esc(s.ad)}</option>`).join('')}</select>
+      <p class="form-ipucu" style="margin:4px 0 0">${cev('Stok ve bakiyeler bu şubeye yazılır. Geçmiş aktarımlar ve geri alma da bu şubeye göre gösterilir.')}</p>
+    </div>`;
+    kutu.querySelector('#vt-sube').addEventListener('change', (e) => {
+      durum.subeId = Number(e.target.value);
+      for (const t of durum.tablolar) onizle(container, t);
+      gecmisiYukle(container);
+    });
+  }
+
   const secenekler = (c) => ({
+    ...subeGovdesi(),
     stok_uzerine_yaz: (c.querySelector('#vt-stok') || {}).value !== 'ekle',
     stoga_dokunma: Boolean(c.querySelector('#vt-stoga-dokunma')?.checked),
     fiyat_guncelle: Boolean((c.querySelector('#vt-fiyat') || {}).checked)
@@ -1261,8 +1297,11 @@
 
   async function dosyalariYukle(container, dosyalar) {
     const durumKutu = container.querySelector('#vt-durum');
+    const iptal = new AbortController();
     for (const [i, d] of [...dosyalar].entries()) {
-      durumKutu.textContent = `Okunuyor: ${d.name} (${i + 1}/${dosyalar.length})…`;
+      if (iptal.signal.aborted) break;
+      durumKutu.innerHTML = `<progress aria-label="${cev('Dosya okunuyor')}"></progress> <span role="status">${UI.esc(`Okunuyor: ${d.name} (${i + 1}/${dosyalar.length})…`)}</span> <button type="button" class="secondary" data-vt-vazgec>${cev('Vazgeç')}</button>`;
+      durumKutu.querySelector?.('[data-vt-vazgec]')?.addEventListener('click', () => iptal.abort());
       if (/\.(fdb|gdb)$/i.test(d.name)) durum.firebirdDosyalari.push(d.name);
       if (d.size > YUKLEME_SINIRI) {
         durum.uyarilar.push(`${d.name}: 150 MB yükleme sınırından büyük. Eczam'ın kurulu olduğu bilgisayarda yukarıdaki "Klasör seç" ya da "Bilgisayarı tara" ile seçin; orada bu sınır yoktur.`);
@@ -1274,14 +1313,16 @@
           method: 'POST',
           credentials: 'same-origin',
           headers: { 'Content-Type': 'application/octet-stream' },
-          body: d
+          body: d,
+          signal: iptal.signal
         }));
         const v = await res.json();
         if (!res.ok) throw new Error(v.error || 'Dosya okunamadı');
         yanitiEkle(v);
         durum.otomatik = v.otomatik || [];
       } catch (err) {
-        durum.uyarilar.push(`${d.name}: ${err.message}`);
+        if (iptal.signal.aborted) UI.toast(cev('Dosya okuma iptal edildi.'));
+        else durum.uyarilar.push(`${d.name}: ${err.message}`);
       }
     }
     durumKutu.textContent = '';
@@ -1379,7 +1420,7 @@
     return false;
   }
 
-  const kuruCalistir = (container, islemler) => Api.post('/api/veri-tasima/kuru-calistir', { token: durum.token, islemler, ...secenekler(container) });
+  const kuruCalistir = (container, islemler, secim = secenekler(container)) => Api.post('/api/veri-tasima/kuru-calistir', { token: durum.token, islemler, ...secim });
   function kuruRaporHtml(r) {
     const hataliSatirlar = (r.tablolar || []).flatMap((t) =>
       (t.hatali_satirlar || []).map((h) => ({ kaynak: t.kaynak, ...h }))
@@ -1638,27 +1679,33 @@
         if (!islemler.length) return UI.toast('Aktarılacak tablo yok', 'error');
         if (durum.tablolar.some((t) => t.yalniz_onizleme && t.secilen_tur && t.secilen_tur !== 'atla')) return UI.toast('Önce seçilen tabloların aktarım satırlarını okuyun.', 'error');
         // Kuru çalıştırma zorunludur: onay penceresi bu seçimin deneme sonucunu gösterir
+        // Deneme ve aktarım aynı seçimle (şube dahil) yapılır; deneme sürerken şube değiştirilemez
+        const secim = secenekler(container);
+        const hedef = cokSubeli() ? subeAdi() : '';
+        const subeKutusu = container.querySelector('#vt-sube');
         aktar.disabled = true;
+        if (subeKutusu) subeKutusu.disabled = true;
         let deneme;
         try {
-          deneme = await SayfaIsleri.izle(container, () => kuruCalistir(container, islemler), false);
+          deneme = await SayfaIsleri.izle(container, () => kuruCalistir(container, islemler, secim), false);
         } catch (err) {
           UI.toast(err.message, 'error');
           return;
         } finally {
           aktar.disabled = false;
+          if (subeKutusu) subeKutusu.disabled = false;
         }
         const onay = await onayPenceresi(
           container,
           'Veri aktarımını başlat',
-          `${islemler.length} tablo aktarılacak. Aktarımdan önce otomatik güvenlik yedeği alınır; yedek alınamazsa aktarım başlamaz. Devam edilsin mi?`,
+          `${hedef ? cev('Hedef şube: {sube}.', { sube: hedef }) + ' ' : ''}${islemler.length} tablo aktarılacak. Aktarımdan önce otomatik güvenlik yedeği alınır; yedek alınamazsa aktarım başlamaz. Devam edilsin mi?`,
           'Aktarımı başlat',
           false,
           `<div data-deneme><h4 class="modal-genis" style="margin:0 0 6px">${cev('Deneme sonucu (henüz hiçbir şey yazılmadı)')}</h4>${kuruRaporHtml(deneme)}</div>`
         );
         if (!onay) return;
         const id = Array.from(crypto.getRandomValues(new Uint8Array(18)), (n) => n.toString(16).padStart(2, '0')).join('');
-        bekleyenAktarim = { id, veri: { token: durum.token, islemler, ...secenekler(container), duzenle: Boolean((container.querySelector('#vt-duzenle') || {}).checked) } };
+        bekleyenAktarim = { id, veri: { token: durum.token, islemler, ...secim, duzenle: Boolean((container.querySelector('#vt-duzenle') || {}).checked) } };
         sessionStorage.setItem(AKTARIM_ANAHTARI, id);
         aktarimiIzle(container, bekleyenAktarim);
       });
@@ -1733,15 +1780,17 @@
   async function gecmisiYukle(container) {
     const kutu = container.querySelector('#vt-gecmis');
     if (!kutu) return;
+    const sube = durum.subeId;
+    const baslik = cokSubeli() ? `Geçmiş aktarımlar — ${UI.esc(subeAdi())}` : 'Geçmiş aktarımlar';
     try {
-      const { aktarimlar } = await SayfaIsleri.istek(container, () => Api.get('/api/veri-tasima/aktarimlar'));
-      if (!kutu.isConnected) return;
+      const { aktarimlar } = await SayfaIsleri.istek(container, () => Api.get('/api/veri-tasima/aktarimlar' + (cokSubeli() ? `?sube_id=${sube}` : '')));
+      if (!kutu.isConnected || sube !== durum.subeId) return;
       if (!aktarimlar || !aktarimlar.length) {
-        kutu.innerHTML = `<div class="card" style="margin-top:12px"><h3 style="margin-top:0">Geçmiş aktarımlar</h3><p class="form-ipucu">Henüz kaydedilmiş bir aktarım yok.</p></div>`;
+        kutu.innerHTML = `<div class="card" style="margin-top:12px"><h3 style="margin-top:0">${baslik}</h3><p class="form-ipucu">Henüz kaydedilmiş bir aktarım yok.</p></div>`;
         return;
       }
       kutu.innerHTML = `<div class="card" style="margin-top:12px">
-        <h3 style="margin-top:0">Geçmiş aktarımlar</h3>
+        <h3 style="margin-top:0">${baslik}</h3>
         <div class="tablo-kaydir"><table><thead><tr><th>Tarih</th><th>Dosya</th><th>Sayılar</th><th>Durum</th><th>İşlem</th></tr></thead><tbody>
         ${aktarimlar
           .map((a) => {
@@ -1781,13 +1830,13 @@
             const onay = await onayPenceresi(
               container,
               'Aktarımı geri al',
-              `"${a.dosya_adi}" aktarımı geri alınacak: yeni eklenen kayıtlar silinir, güncellenen kayıtlar eski değerine döner. Satış yapılan, değişen veya mali hareketi olan kayıtlar korunur. Devam edilsin mi?`,
+              `${cokSubeli() ? cev('Hedef şube: {sube}.', { sube: subeAdi() }) + ' ' : ''}"${a.dosya_adi}" aktarımı geri alınacak: yeni eklenen kayıtlar silinir, güncellenen kayıtlar eski değerine döner. Satış yapılan, değişen veya mali hareketi olan kayıtlar korunur. Devam edilsin mi?`,
               'Evet, geri al',
               true
             );
             if (!onay) return;
             await SayfaIsleri.izle(container, async () => {
-              const r = await Api.post(`/api/veri-tasima/aktarimlar/${a.id}/geri-al`, {});
+              const r = await Api.post(`/api/veri-tasima/aktarimlar/${a.id}/geri-al`, cokSubeli() ? { sube_id: sube } : {});
               geriAlmaSonucGoster(container, r);
               await gecmisiYukle(container);
             }, false);
@@ -1808,6 +1857,7 @@
     async render(container) {
       SayfaIsleri.taslak(container, () => durum.tablolar.length > 0 || Boolean(bekleyenAktarim));
       if (!durum.alanlar) durum.alanlar = (await Api.get('/api/veri-tasima/alanlar')).alanlar;
+      await subeleriAl();
       container.innerHTML = `
         <div class="card" style="margin-bottom:12px;border-left:4px solid var(--btn-bg);min-width:0;overflow-wrap:anywhere">
           <h3 style="margin-top:0">Nereye bakılsın?</h3>
@@ -1833,8 +1883,10 @@
               <li>Access (.mdb) dosyası bu alandan yüklenemez, yukarıdaki tarama ile okunur. Firebird (.fdb) yedeği doğrudan okunamaz; bu durumda listeleri Excel'e aktarın ya da programın destek hattından "Excel/CSV dışa aktarım" isteyin.</li>
             </ol></details>
         </div>
+        <div id="vt-sube-alani"></div>
         <div id="vt-govde"></div>
         <div id="vt-gecmis"></div>`;
+      subeAlaniKur(container);
       yerelSecenekleriYukle(container);
       const girdi = container.querySelector('#vt-dosya');
       const birak = container.querySelector('#vt-birak');

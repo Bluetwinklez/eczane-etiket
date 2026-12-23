@@ -6,6 +6,25 @@
     iade: '<span class="badge muted">İade</span>'
   };
 
+  const ODEME_ADI = { nakit: 'nakit', kredi_karti: 'kart', havale: 'havale/EFT' };
+
+  function hareketSatiri(h) {
+    const ters = h.ters_hareket_id;
+    const etiket = ters ? `<span class="badge warn">${WebDil.t('Geri alma')}</span>` : HAREKET_ETIKETI[h.tip] || UI.esc(h.tip);
+    const islem = h.geri_alinabilir
+      ? `<button type="button" class="secondary" data-tahsilat-geri-al="${h.id}">${WebDil.t('Geri al')}</button>`
+      : h.geri_alindi ? `<span class="badge muted">${WebDil.t('Geri alındı')}</span>` : '';
+    return `<tr data-hareket="${h.id}">
+      <td>${UI.tarih(h.tarih)}</td>
+      <td>${etiket}</td>
+      <td>${UI.esc(h.aciklama || '-')}${h.odeme_tipi ? ` <small>(${UI.esc(WebDil.t(ODEME_ADI[h.odeme_tipi] || h.odeme_tipi))})</small>` : ''}</td>
+      <td class="num ${h.tip === 'borc' ? 'tutar-borc' : 'tutar-alacak'}">${h.tip === 'borc' ? '+' : '-'}${UI.tl(h.tutar)}</td>
+      <td class="num">${UI.tl(h.bakiye)}</td>
+      <td>${UI.esc(h.kullanici_adi || '-')}</td>
+      <td class="actions-col">${islem}</td>
+    </tr>`;
+  }
+
   const TAKSIT_ETIKETI = {
     odendi: '<span class="badge ok">Ödendi</span>',
     kismi: '<span class="badge warn">Kısmi</span>',
@@ -70,19 +89,8 @@
   async function detayGoster(musteriId, onDegisti, yonetici, secenek = {}) {
     const d = await Api.get(`/api/veresiye/${musteriId}`);
     const satirlar = d.hareketler.length
-      ? d.hareketler
-          .map(
-            (h) => `<tr>
-              <td>${UI.tarih(h.tarih)}</td>
-              <td>${HAREKET_ETIKETI[h.tip] || h.tip}</td>
-              <td>${UI.esc(h.aciklama || '-')}${h.odeme_tipi ? ` <small>(${h.odeme_tipi === 'kredi_karti' ? 'kart' : h.odeme_tipi})</small>` : ''}</td>
-              <td class="num ${h.tip === 'borc' ? 'tutar-borc' : 'tutar-alacak'}">${h.tip === 'borc' ? '+' : '-'}${UI.tl(h.tutar)}</td>
-              <td class="num">${UI.tl(h.bakiye)}</td>
-              <td>${UI.esc(h.kullanici_adi || '-')}</td>
-            </tr>`
-          )
-          .join('')
-      : '<tr><td colspan="6" class="empty-state">Hareket yok</td></tr>';
+      ? d.hareketler.map(hareketSatiri).join('')
+      : '<tr><td colspan="7" class="empty-state">Hareket yok</td></tr>';
 
     const modal = UI.openModal(`
       <h3 class="modal-genis">Cari Hesap — ${UI.esc(d.musteri.ad_soyad)}</h3>
@@ -96,17 +104,19 @@
               <h3 style="margin-bottom:8px">Tahsilat Al</h3>
               <div class="form-grid">
                 <div><label>Tutar (TL)</label><input name="tutar" type="number" step="0.01" min="0.01" max="${d.bakiye}" value="${d.bakiye}" required /></div>
-                <div><label>Ödeme</label><select name="odeme_tipi"><option value="nakit">Nakit</option><option value="kredi_karti">Kredi Kartı</option></select></div>
+                <div><label for="tahsilat-odeme">Ödeme</label><select id="tahsilat-odeme" name="odeme_tipi"><option value="nakit">Nakit</option><option value="kredi_karti">Kredi Kartı</option><option value="havale">${WebDil.t('Havale/EFT')}</option></select></div>
                 <div><label>Açıklama</label><input name="aciklama" placeholder="opsiyonel" /></div>
               </div>
+              <p class="form-ipucu">${WebDil.t('Havale/EFT borcu düşer, kasadaki nakde eklenmez.')}</p>
               <button type="submit">Tahsil Et</button>
             </form>`
           : ''
       }
       ${planBolumu(d, yonetici)}
+      <p id="tahsilat-geri-al-mesaj" class="form-ipucu" role="alert"></p>
       <div class="tablo-kaydir">
-        <table>
-          <thead><tr><th>Tarih</th><th>İşlem</th><th>Açıklama</th><th class="num">Tutar</th><th class="num">Bakiye</th><th>Kullanıcı</th></tr></thead>
+        <table id="cari-hareketler">
+          <thead><tr><th>Tarih</th><th>İşlem</th><th>Açıklama</th><th class="num">Tutar</th><th class="num">Bakiye</th><th>Kullanıcı</th><th></th></tr></thead>
           <tbody>${satirlar}</tbody>
         </table>
       </div>
@@ -150,6 +160,28 @@
     });
     ekstreOzeti();
     modal.querySelector('[data-action="kapat"]').addEventListener('click', () => UI.closeModal(modal));
+    modal.querySelector('#cari-hareketler').addEventListener('click', UI.kilitli(async (e) => {
+      const btn = e.target.closest('[data-tahsilat-geri-al]');
+      if (!btn) return;
+      const h = d.hareketler.find((x) => x.id === Number(btn.dataset.tahsilatGeriAl));
+      const soru = h.toplu
+        ? `${WebDil.t('Bu ödeme ortak hesaptan alındı; bütün üyelerdeki payları birlikte geri alınır.')} ${WebDil.t('Toplam')}: ${UI.tl(h.toplu.tutar)} (${h.toplu.adet} ${WebDil.t('kişi')}).`
+        : `${WebDil.t('Bu tahsilat geri alınsın mı?')} ${UI.tl(h.tutar)}.`;
+      if (!(await UI.onay(`${soru} ${WebDil.t('Borç yeniden açılır; iki satır da hesapta görünür.')}`, { onayMetni: WebDil.t('Tahsilatı geri al'), tehlikeli: true }))) return;
+      const mesaj = modal.querySelector('#tahsilat-geri-al-mesaj');
+      mesaj.textContent = '';
+      try {
+        const sonuc = await Api.post(`/api/veresiye/tahsilat/${h.id}/geri-al`, {});
+        UI.toast(`${WebDil.t('Tahsilat geri alındı. Güncel borç:')} ${UI.tl(sonuc.bakiye)}${sonuc.cozulen_banka_eslesmesi ? ' · ' + WebDil.t('Banka eşleşmesi yeniden bekliyor') : ''}`, 'success');
+        UI.closeModal(modal);
+        onDegisti();
+        detayGoster(musteriId, onDegisti, yonetici, secenek);
+      } catch (err) {
+        // Neden geri alınamadığı ve ne yapılacağı okunana kadar ekranda kalır
+        mesaj.textContent = err.message;
+        mesaj.scrollIntoView({ block: 'center' });
+      }
+    }));
     const planForm = modal.querySelector('#plan-form');
     if (planForm) {
       planForm.addEventListener('submit', UI.kilitli(async (e) => {

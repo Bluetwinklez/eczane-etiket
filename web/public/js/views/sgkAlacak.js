@@ -95,6 +95,7 @@
           const v = await Api.get(`${U}/dokum/${donem}`);
           if (!gecerli()) return;
           kap.innerHTML = `<div class="toolbar"><div><label for="sgk-d-donem">${t('Fatura dönemi')}</label><input id="sgk-d-donem" class="ay-secici" type="month" value="${donem}" max="${UI.bugun().slice(0, 7)}"></div>
+              <button type="button" class="secondary" data-gruplar>${t('Reçete grupları')}</button>
               <button type="button" class="secondary" data-yazdir>${t('Yazdır')}</button></div>
             <p class="form-ipucu">${t('Her satırın adına basınca o tutarı oluşturan fatura, kesinti ya da reçeteler açılır. Kayıtla açıklanamayan tutar ayrı satırda gösterilir.')}</p>
             ${v.gruplar.length ? `<div class="stat-row">${kutu('Bu dönemden beklenen', tl(v.toplam.beklenen_kurus))}${kutu('Ödenen', tl(v.toplam.odenen_kurus))}${kutu('Kalan', tl(v.toplam.kalan_kurus))}${kutu('Günü geçen', tl(v.toplam.gecikmis_kurus), v.toplam.gecikmis_kurus ? 'c-rose' : '')}</div>` : `<p class="empty-state">${t('Bu dönemde fatura ya da icmale dahil reçete yok')}</p>`}
@@ -109,6 +110,7 @@
           kap.onclick = (e) => {
             const b = e.target.closest('button');
             if (b?.dataset.karsilastir) return receteAc(donem, b.dataset.karsilastir);
+            if (b?.dataset.gruplar !== undefined) return grupAc(donem);
             if (b?.dataset.adim) { const [g, a] = b.dataset.adim.split(':'); return adimAc(v.gruplar[g], v.gruplar[g].adimlar[a]); }
             if (b?.dataset.yazdir !== undefined) {
               pencere(`<h3>${t('Beklenen SGK ödemesi')} · ${UI.esc(donem)}</h3>${v.gruplar.map((g) => `<h4>${t(g.grup_adi)}</h4><table><tbody>${g.adimlar.map((a) => `<tr><td>${t(a.ad)}</td>${num(a.kurus)}</tr>`).join('')}</tbody></table>`).join('')}
@@ -253,13 +255,64 @@
         try { v = await Api.get(`${U}/receteler/${d}?grup=${encodeURIComponent(grup)}`); } catch (err) { UI.toast(err.message, 'error'); return; }
         const m = pencere(`<h3>${t('Reçete karşılaştırması')} · ${UI.esc(d)}</h3>
           ${tablo(['', "Eczam'daki reçeteler", "Medula'daki fatura"], [`<tr><td>${t('Reçete sayısı')}</td><td>${v.eczam.adet}</td><td>${v.medula.recete_sayisi ?? '—'}</td></tr>`, `<tr><td>${t('Ödenecek')}</td><td>${tl(v.eczam.odenecek_kurus)}</td><td>${tl(v.medula.odenecek_kurus)}</td></tr>`, `<tr><td>${t('Fark')}</td><td></td><td><b>${tl(v.fark_kurus)}</b></td></tr>`])}
-          <p class="form-ipucu">${t("Eczam'da A ve B grubu kayıtlardan ayrılır; C ve diğer gruplar ayrılamadığı için \"Diğer\" altında görünür.")}</p>
+          <p class="form-ipucu">${t("Eczam A ve B grubunu kayıtlardan ayırır. C ve diğer grupları \"Reçete grupları\" listesinden siz seçersiniz.")}</p>
           ${v.medula_listesi ? `<h4>${t("Medula'da var, Eczam'da yok")}</h4>${tablo(['Reçete no', '#Medula tutarı'], v.eczamda_yok.map((r) => `<tr><td>${UI.esc(r.recete_no)}</td>${num(r.medula_kurus)}</tr>`), { bos: 'Yok' })}
             <h4>${t("Eczam'da var, Medula listesinde yok")}</h4>${v.medulada_yok.length ? receteTablosu(v.medulada_yok, 'odenecek_kurus') : `<p>${t('Yok')}</p>`}
             <h4>${t('Tutarı farklı olanlar')}</h4>${tablo(['Reçete no', '#Medula tutarı', '#Eczam reçete toplamı', '#Eczam ödenecek'], v.farkli.map((r) => `<tr><td>${receteDugme(r)}</td>${num(r.medula_kurus)}${num(r.brut_kurus)}${num(r.odenecek_kurus)}</tr>`), { bos: 'Yok' })}`
             : `<p class="form-ipucu">${t("Reçete reçete karşılaştırmak için Medula'daki fatura reçete listesini \"Medula'dan aktar\" sekmesinden alın. Şimdilik yalnız toplamlar karşılaştırıldı.")}</p>`}
           <div class="modal-actions"><button type="button" class="secondary" data-kapat>${t('Kapat')}</button></div>`, { genis: true });
         m.addEventListener('click', (e) => { const b = e.target.closest('[data-satis]'); if (b) satisAc(b.dataset.satis); });
+      }
+
+      // ---- Reçete grupları: bir ya da birkaç reçetenin grubu elle seçilir ya da otomatiğe döndürülür ----
+      async function grupAc(d) {
+        const oku = () => Api.get(`${U}/receteler/${d}`);
+        let v;
+        try { v = await oku(); } catch (err) { UI.toast(err.message, 'error'); return; }
+        const m = pencere(`<h3 tabindex="-1">${t('Reçete grupları')} · ${UI.esc(d)}</h3>
+          <p class="form-ipucu">${t('A ve B grubu kayıtlardan otomatik ayrılır. C ve diğer grupları siz seçin. Seçiminiz ana sayfadaki toplamlarda, dökümde, taslaklarda ve karşılaştırmada kullanılır.')}</p>
+          ${v.kapali ? `<p role="status">${t('Bu SGK dönemi kapalı. Grubu değiştirmek için yönetici SGK Dönem Kapanışı ekranından dönemi yeniden açsın.')}</p>`
+            : v.receteler.length ? `<div class="toolbar">${alan('grup', 'Seçilenlerin grubu', v.gruplar[0]?.kod, { secenekler: v.gruplar.map((g) => [g.kod, g.ad]) })}
+              <button type="button" data-ata>${t('Gruba ata')}</button><button type="button" class="secondary" data-oto>${t('Otomatiğe döndür')}</button></div>
+              <label><input type="checkbox" data-hepsi> ${t('Tümünü seç')}</label>` : ''}
+          <div data-liste></div>
+          <div class="modal-actions"><button type="button" class="secondary" data-kapat>${t('Kapat')}</button></div>`, { genis: true });
+        const ciz = () => {
+          m.querySelector('[data-liste]').innerHTML = tablo(['Seç', 'Reçete no', 'Alım tarihi', '#Ödenecek', 'Grup'], v.receteler.map((r) => `<tr>
+            <td>${v.kapali ? '' : `<input type="checkbox" data-no="${UI.esc(r.recete_no)}" aria-label="${t('Reçete {no} seç', { no: r.recete_no })}">`}</td>
+            <td>${receteDugme(r)}</td><td>${r.alim_tarihi ? UI.tarih(r.alim_tarihi) : '—'}</td>${num(r.odenecek_kurus)}
+            <td>${t(r.grup_adi)}${r.elle ? ` <span class="badge muted">${t('Elle seçildi')}</span>` : ''}${r.oneri && !v.kapali
+              ? `<br><button type="button" class="secondary" data-oneri="${UI.esc(r.recete_no)}">${t('Medula faturasında {grup}: kabul et', { grup: WebDil.t(r.oneri.grup_adi) })}</button>` : ''}</td></tr>`), { bos: 'Bu dönemde reçete yok' });
+        };
+        const yaz = async (nolar, grup) => {
+          if (!nolar.length) return UI.toast(WebDil.t('En az bir reçete seçin'), 'error');
+          try {
+            await Api.put(`${U}/receteler/${d}/grup`, { recete_nolar: nolar, grup });
+            v = await oku();
+            ciz();
+            const hepsi = m.querySelector('[data-hepsi]');
+            if (hepsi) hepsi.checked = false;
+            m.querySelector('h3').focus();
+            UI.toast(WebDil.t('Kaydedildi'), 'success');
+            await yukle();
+          } catch (err) { UI.toast(err.message, 'error'); }
+        };
+        const secilenler = () => [...m.querySelectorAll('[data-no]:checked')].map((c) => c.dataset.no);
+        // İşaret kutuları yazılmış veri sayılmaz: pencere sormadan kapanır
+        m.addEventListener('change', (e) => {
+          delete m.dataset.yazildi;
+          if (e.target.matches('[data-hepsi]')) m.querySelectorAll('[data-no]').forEach((c) => { c.checked = e.target.checked; });
+        });
+        m.addEventListener('input', () => { delete m.dataset.yazildi; });
+        m.addEventListener('click', UI.kilitli((e) => {
+          const b = e.target.closest('button');
+          if (!b) return;
+          if (b.dataset.satis) return satisAc(b.dataset.satis);
+          if (b.dataset.ata !== undefined) return yaz(secilenler(), m.querySelector('select').value);
+          if (b.dataset.oto !== undefined) return yaz(secilenler(), null);
+          if (b.dataset.oneri) return yaz([b.dataset.oneri], v.receteler.find((r) => r.recete_no === b.dataset.oneri).oneri.grup);
+        }));
+        ciz();
       }
 
       // ---- Fatura ----
