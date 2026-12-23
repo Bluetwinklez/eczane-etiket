@@ -45,3 +45,39 @@ test('telefon: aynı fatura numarası sorulur; onaylanınca mal kabul kaybolmaz'
   expect(sorular.join()).toContain('TEK-1');
   expect(stok(db, urun)).toBe(2);
 });
+
+test('masaüstü 1366: arşivde olmayan e-Faturada tedarikçi sorulur; vazgeçince hiçbir şey yazılmaz, seçilince borç yazılır', async ({ page, eczam }) => {
+  const db = eczam.veritabani;
+  const urun = ekle(db, "INSERT INTO ilaclar (ad, barkod, alis_fiyati, satis_fiyati) VALUES ('Arşivsiz Deneme', '8691234567890', 40, 90)");
+  const p = 'currencyID="TRY"';
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<Invoice xmlns="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2" xmlns:cac="urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2" xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2">
+<cbc:ID>ARS2026000000001</cbc:ID><cbc:UUID>7c1d9a52-1111-4222-8333-944455556666</cbc:UUID><cbc:IssueDate>2026-12-01</cbc:IssueDate><cbc:InvoiceTypeCode>SATIS</cbc:InvoiceTypeCode><cbc:DocumentCurrencyCode>TRY</cbc:DocumentCurrencyCode>
+<cac:AccountingSupplierParty><cac:Party><cac:PartyIdentification><cbc:ID schemeID="VKN">7300000077</cbc:ID></cac:PartyIdentification><cac:PartyName><cbc:Name>Arşivsiz Sağlık Deposu</cbc:Name></cac:PartyName></cac:Party></cac:AccountingSupplierParty>
+<cac:TaxTotal><cbc:TaxAmount ${p}>15.00</cbc:TaxAmount></cac:TaxTotal>
+<cac:LegalMonetaryTotal><cbc:TaxExclusiveAmount ${p}>150.00</cbc:TaxExclusiveAmount><cbc:PayableAmount ${p}>165.00</cbc:PayableAmount></cac:LegalMonetaryTotal>
+<cac:InvoiceLine><cbc:ID>1</cbc:ID><cbc:InvoicedQuantity unitCode="NIU">3</cbc:InvoicedQuantity><cbc:LineExtensionAmount ${p}>150.00</cbc:LineExtensionAmount>
+<cac:TaxTotal><cbc:TaxAmount ${p}>15.00</cbc:TaxAmount><cac:TaxSubtotal><cbc:TaxAmount ${p}>15.00</cbc:TaxAmount><cbc:Percent>10</cbc:Percent></cac:TaxSubtotal></cac:TaxTotal>
+<cac:Item><cbc:Name>Arşivsiz Deneme</cbc:Name><cac:StandardItemIdentification><cbc:ID>8691234567890</cbc:ID></cac:StandardItemIdentification></cac:Item><cac:Price><cbc:PriceAmount ${p}>50</cbc:PriceAmount></cac:Price></cac:InvoiceLine></Invoice>`;
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await girisYap(page.request, eczam);
+  await page.goto(`${eczam.base}/#mal-kabul`);
+  await page.locator('#mk-efatura').setInputFiles({ name: 'fatura.xml', mimeType: 'application/xml', buffer: Buffer.from(xml) });
+  await page.locator('#ef-aktar').click();
+  await expect(page.locator('#mk-fatura')).toHaveValue('ARS2026000000001');
+  await page.locator('#mk-kaydet').click();
+  const soru = page.getByRole('dialog', { name: 'Tedarikçiyi seçin' });
+  await expect(soru).toContainText('Arşivsiz Sağlık Deposu');
+  await expect(soru).toContainText('7300000077');
+  await soru.getByRole('button', { name: 'Vazgeç' }).click();
+  await expect(page.locator('#mk-kaydet')).toBeEnabled();
+  expect(stok(db, urun)).toBe(0);
+  await page.locator('#mk-kaydet').click();
+  await soru.getByLabel('Faturadaki bilgilerle yeni tedarikçi aç').check();
+  await expect(soru.locator('#ts-ad')).toHaveValue('Arşivsiz Sağlık Deposu');
+  await soru.getByRole('button', { name: 'Borcu bu tedarikçiye yaz' }).click();
+  await expect(page.getByText(/Mal kabul #\d+ kaydedildi/)).toBeVisible();
+  expect(db.prepare("SELECT h.tutar, t.firma_adi, t.vergi_no FROM tedarikci_hareketleri h JOIN tedarikciler t ON t.id = h.tedarikci_id WHERE h.belge_no = 'ARS2026000000001'").all().map((x) => ({ ...x })))
+    .toEqual([{ tutar: 165, firma_adi: 'Arşivsiz Sağlık Deposu', vergi_no: '7300000077' }]);
+  expect(stok(db, urun)).toBe(3);
+});

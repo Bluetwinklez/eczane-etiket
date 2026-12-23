@@ -4,6 +4,11 @@ const { AxeBuilder } = require('@axe-core/playwright');
 const { test, expect, girisYap } = require('./yardimcilar');
 
 const UYARI = 'Bugünün kasası kapatıldı; bu işlem kapanışa girmedi';
+// Bilgisayar ekranı kasanın gününü Türkiye saatiyle yazar
+const pcUyarisi = () => {
+  const [y, a, g] = new Date(Date.now() + 3 * 3600000).toISOString().slice(0, 10).split('-');
+  return `Kasa kapalı: bu işlem ${g}.${a}.${y} tarihli kasaya kapanıştan sonra yazılır; nakdi sonraki kapanışa yansır`;
+};
 const tasma = (page) => page.evaluate(() => globalThis.document.documentElement.scrollWidth - globalThis.document.documentElement.clientWidth);
 const tema = (page, t) => page.evaluate((deger) => {
   const kok = globalThis.document.documentElement;
@@ -39,12 +44,12 @@ for (const [width, height] of [[390, 844], [1024, 768]]) {
 
     for (const [rota, kutu] of [['satis', '#pos-kasa-uyari'], ['iadeler', '#iade-kasa-uyari']]) {
       await page.goto(`${eczam.base}/#${rota}`);
-      await expect(page.locator(kutu)).toHaveText(UYARI);
+      await expect(page.locator(kutu)).toHaveText(pcUyarisi());
       expect(await tasma(page)).toBeLessThanOrEqual(1);
       await kontrast(page, kutu);
     }
     await page.keyboard.press('F9');
-    await expect(page.locator('#hs-kapanis-uyari')).toHaveText(UYARI);
+    await expect(page.locator('#hs-kapanis-uyari')).toHaveText(pcUyarisi());
     await kontrast(page, '#hs-kapanis-uyari');
     await page.keyboard.press('Escape');
 
@@ -88,6 +93,41 @@ for (const [width, height] of [[390, 844], [1024, 768]]) {
     }
     expect(await tasma(page)).toBeLessThanOrEqual(1);
     await kontrast(page, '#content');
+    expect(hatalar).toEqual([]);
+  });
+}
+
+for (const [width, height] of [[1366, 768], [390, 844]]) {
+  test(`kapanıştan sonra satış sürer; ekran kasanın gününü, sonraki kapanış kart tutarını gösterir (${width} px)`, async ({ page, eczam }) => {
+    const hatalar = [];
+    page.on('pageerror', (e) => hatalar.push(e.message));
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.setViewportSize({ width, height });
+    await girisYap(page.request, eczam);
+    const api = async (yol, data) => {
+      const r = await page.request.post(eczam.base + yol, { data });
+      expect(r.status(), yol).toBe(201);
+      return r.json();
+    };
+    const { id: ilac } = eczam.veritabani.prepare(`SELECT i.id FROM ilaclar i JOIN ilac_stok s ON s.ilac_id = i.id
+      WHERE s.sube_id = (SELECT sube_id FROM kullanicilar WHERE kullanici_adi = 'admin') AND s.stok >= 5 AND i.receteli = 0 ORDER BY i.id LIMIT 1`).get();
+    await api('/api/kasa-kapanislari', { nakit_sayilan: 0 });
+    await page.goto(`${eczam.base}/#satis`);
+    await expect(page.locator('#pos-kasa-uyari')).toHaveText(pcUyarisi());
+    expect(await tasma(page)).toBeLessThanOrEqual(1);
+    await kontrast(page, '#pos-kasa-uyari');
+    const sonra = await api('/api/satislar', { kalemler: [{ ilac_id: ilac, adet: 1 }], odeme_tipi: 'kredi_karti' });
+
+    eczam.veritabani.exec(`UPDATE kasa_kapanislari SET tarih = date(tarih, '-1 day'), olusturma_tarihi = datetime(olusturma_tarihi, '-1 day');
+      UPDATE satislar SET tarih = datetime(tarih, '-1 day')`);
+    await page.goto(`${eczam.base}/#kasa-kapanisi`);
+    const onceki = page.locator('#zr-onceki-sonrasi');
+    await expect(onceki.locator('summary')).toContainText('kapanışından sonra: 1 işlem');
+    await onceki.locator('summary').press('Enter');
+    await expect(onceki.locator('li')).toContainText(`Satış #${sonra.id}`);
+    await expect(onceki.locator('li')).toContainText('Kart');
+    expect(await tasma(page)).toBeLessThanOrEqual(1);
+    await kontrast(page, '#zr-onceki-sonrasi');
     expect(hatalar).toEqual([]);
   });
 }

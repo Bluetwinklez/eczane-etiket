@@ -2,6 +2,7 @@
   let satirlar = [];
   let karsilastirma = null;
   let faturaVkn = null; // e-faturadan gelen tedarikci vergi no (kayitta tedarikciye islenir)
+  let faturaSatici = null; // e-faturadaki tedarikci adi (kart bulunamazsa secim penceresinde gorunur)
   let faturaId = null; // Alis Faturalari ekranindan gelen fatura (kayitta mal kabule baglanir)
   let faturaVade = null; // faturada yazan vade (cari hesaba bu vadeyle islenir)
   let faturaOdenecek = null;
@@ -242,6 +243,7 @@
     async render(container) {
       satirlar = [];
       faturaVkn = null;
+      faturaSatici = null;
       faturaId = null;
       faturaVade = null;
       faturaOdenecek = null;
@@ -674,6 +676,7 @@
           document.getElementById('mk-fatura').value = f.no || '';
           if (f.tarih) document.getElementById('mk-tarih').value = f.tarih;
           faturaVkn = f.tedarikci.vkn || null;
+          faturaSatici = f.tedarikci.ad || null;
           faturaId = v.fatura_id || null;
           if (faturaId) {
             const uyarilar = await Api.get(`/api/mal-kabul/psf-uyarilari/${faturaId}`);
@@ -719,6 +722,7 @@
             fatura_tarihi: document.getElementById('mk-tarih').value || null,
             alis_fiyati_guncelle: document.getElementById('mk-alis-guncelle').checked,
             tedarikci_vkn: faturaVkn,
+            tedarikci_ad: faturaSatici,
             fatura_id: faturaId,
             vade_tarihi: faturaVade,
             fatura_odenecek: faturaOdenecek,
