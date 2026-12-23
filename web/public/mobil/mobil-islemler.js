@@ -1202,6 +1202,7 @@ window.EczamEklenti = (M) => {
          ${k.tahsilat_havale ? `<div class="satir"><div class="ad">Havale/EFT tahsilat<small>Bankaya gelir, kasaya girmez</small></div><span class="rozet">${tl(k.tahsilat_havale)}</span></div>` : ''}
          ${k.tahsilat_cek ? `<div class="satir"><div class="ad">Çek/senet tahsilat<small>Kasaya ve karta girmez</small></div><span class="rozet">${tl(k.tahsilat_cek)}</span></div>` : ''}
          ${k.iade ? `<div class="satir"><div class="ad">İadeler</div><span class="rozet kirmizi">${tl(k.iade)}</span></div>` : ''}</div>
+       ${k.eski_kapanis && !k.zaten_kapatildi ? `<p class="alt-yazi"><span>Son kapanış:</span> ${tarihKisa(k.eski_kapanis)} · <span>Daha eski günlerin nakdi devredilmez.</span></p>` : ''}
        ${kapanis}`,
       { geri: true }
     );

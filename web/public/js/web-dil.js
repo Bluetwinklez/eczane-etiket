@@ -2249,6 +2249,7 @@ const WebDil = (() => {
     "Sayımda beklenen nakit": "Cash expected in the count",
     "yukarıdaki tutara dahil": "included in the amount above",
     "Kapatılmayan günler": "Days not closed",
+    "Son kapanış {tarih} tarihinde yapılmış; daha eski günlerin nakdi devredilmez.": "The last closing was on {tarih}; cash from older days is not carried.",
     "Kapatılmayan günlerden devir": "Carried from days not closed",
     "Her günü ayrıca kapatabilirsiniz; en eskisinden başlayın. Kapatmazsanız bu günlerin nakdi bu kapanışın beklenen nakdine eklenir ve o günler sonradan kapatılamaz.": "You can close each day separately; start with the oldest. If you do not, their cash is added to the cash expected in this closing and those days can no longer be closed.",
     "Net nakit": "Net cash",

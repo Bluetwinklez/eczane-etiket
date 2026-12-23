@@ -136,3 +136,30 @@ test('kasa hareketi eklemek ve silmek yazılan sayımı ve notu silmez', async (
   await expect(page.locator('#zr-ozet')).not.toContainText('1.100,00');
   await kalir();
 });
+
+test('son kapanış 31 günden eskiyse tek satır bilgi çıkar, eski günler listelenmez; taşınan alacak telefonda da nakit değildir', async ({ page, eczam }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const k = await hazirla(page, eczam);
+  await k.kapat(60, 0);
+  k.satis(40, 9000);
+  k.satis(0, 1000);
+  const r = await page.request.post(eczam.base + '/api/veri-tasima/analiz?ad=musteri.csv', {
+    headers: { 'Content-Type': 'application/octet-stream' }, data: Buffer.from('Ad Soyad;Telefon;Borç;Alacak\nDeneme Taşınan;05550000009;0;640\n')
+  });
+  const { token, tablolar: [t] } = await r.json();
+  const y = await page.request.post(eczam.base + '/api/veri-tasima/aktarim', { data: { is_id: 'a'.repeat(36), token, islemler: [{ id: t.id, tur: 'musteri', eslestirme: t.eslestirme }] } });
+  expect([200, 202]).toContain(y.status());
+  await expect.poll(() => eczam.veritabani.prepare("SELECT COUNT(*) AS n FROM cari_hareketler WHERE tutar = 640 AND tip = 'tahsilat'").get().n).toBe(1);
+
+  await page.goto(eczam.base + '/#kasa-kapanisi');
+  await expect(page.locator('#zr-eski-kapanis')).toContainText('daha eski günlerin nakdi devredilmez');
+  await expect(page.locator('#zr-acik-gunler')).toHaveCount(0);
+  await expect(page.locator('#zr-ozet .stat-tile').first()).toContainText('1.000,00');
+  expect(await tasma(page)).toBeLessThanOrEqual(1);
+  await page.goto(eczam.base + '/mobil/#/kasa');
+  const main = page.locator('main');
+  await expect(main).toContainText('Daha eski günlerin nakdi devredilmez.');
+  await expect(main.locator('.satir').first()).toContainText('1.000,00');
+  await expect(main).not.toContainText('640,00');
+  expect(await tasma(page)).toBeLessThanOrEqual(1);
+});

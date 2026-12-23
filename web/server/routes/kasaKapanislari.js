@@ -181,6 +181,8 @@ function sonrasi(kapanis) {
   const { nakit, kart } = gununOzeti(kapanis.sube_id, kapanis.tarih, kapanis);
   return { adet: islemler.length, nakit, kart, islemler };
 }
+// Son kapanış bundan eskiyse ilk kapanış gibi davranılır: aradaki günler listelenmez ve devredilmez
+const EN_UZUN_ARA_GUN = 31;
 const kurus = (n) => Math.round((n || 0) * 100);
 // İki tarih arasında (uçlar hariç) nakit hareketi olan günler ve net nakitleri, eskiden yeniye
 function nakitliGunler(subeId, onceki, tarih) {
@@ -209,24 +211,32 @@ function nakitliGunler(subeId, onceki, tarih) {
 // Kapanışın beklenen nakdine eklenen iki devir:
 //  devir_nakit: önceki kapanıştan sonra, aynı gün kasaya giren (ya da çıkan) nakit
 //  devir_acik_nakit: önceki kapanıştan beri hiç kapatılmamış günlerin (acik_gunler) nakdi
-// Hiç kapanış yoksa ya da daha ileri tarihli kapanış varsa (devir ona yazılmıştır) devir yoktur.
+// Hiç kapanış yoksa, son kapanış 31 günden eskiyse (eski_kapanis) ya da daha ileri tarihli kapanış varsa (devir ona yazılmıştır) devir yoktur.
 // kapanis: kayıtlı kapanış verilirse yapıldığı andaki devir bulunur; ondan sonra yapılmış kapanışlar (id) sayılmaz.
 function devir(subeId, tarih, kapanis) {
-  const yok = { devir_nakit: 0, devir_tarih: null, devir_acik_nakit: 0, acik_gunler: [] };
+  const yok = { devir_nakit: 0, devir_tarih: null, devir_acik_nakit: 0, acik_gunler: [], eski_kapanis: null };
   const sinir = kapanis ? kapanis.id : Number.MAX_SAFE_INTEGER;
   if (db.prepare('SELECT 1 FROM kasa_kapanislari WHERE sube_id = ? AND tarih > ? AND id < ?').get(subeId, tarih, sinir)) return yok;
   const onceki = db.prepare('SELECT * FROM kasa_kapanislari WHERE sube_id = ? AND tarih < ? AND id < ? ORDER BY tarih DESC LIMIT 1').get(subeId, tarih, sinir);
   if (!onceki) return yok;
+  const { ara } = db.prepare('SELECT julianday(?) - julianday(?) AS ara').get(tarih, onceki.tarih);
+  if (ara > EN_UZUN_ARA_GUN) {
+    // Eski sürüm uzun arada da önceki kapanışın sonrasını devrederdi: kayıtlı kapanışta saklanan tutar geçerlidir
+    const eski = kapanis?.devir_nakit_sistem || 0;
+    return { ...yok, devir_nakit: eski, devir_tarih: eski ? onceki.tarih : null, eski_kapanis: onceki.tarih };
+  }
   const nakit = sonrasi(onceki)?.nakit || 0;
   let gunler = nakitliGunler(subeId, onceki.tarih, tarih);
   let acik = gunler.reduce((t, g) => t + kurus(g.nakit), 0);
   if (kapanis && gunler.length) {
-    // Eski sürüm açık günleri devretmezdi: saklanan devir yalnız önceki kapanışın sonrasıysa bu günler devredilmemiştir
-    const saklanan = kurus(kapanis.devir_nakit_sistem) - kurus(nakit);
-    if (kapanis.son_satis_id == null || (saklanan === 0 && acik !== 0)) gunler = [];
-    acik = gunler.length ? saklanan : 0;
+    // Eski sürüm açık günleri devretmezdi: saklanan devir iki devrin toplamı değilse bu günler devredilmemiştir.
+    // Devredilen günün nakdi sonradan değişemediği için toplam hep tutar
+    if (kapanis.son_satis_id == null || kurus(kapanis.devir_nakit_sistem) !== kurus(nakit) + acik) {
+      gunler = [];
+      acik = 0;
+    }
   }
-  return { devir_nakit: nakit, devir_tarih: nakit ? onceki.tarih : null, devir_acik_nakit: acik / 100, acik_gunler: gunler };
+  return { devir_nakit: nakit, devir_tarih: nakit ? onceki.tarih : null, devir_acik_nakit: acik / 100, acik_gunler: gunler, eski_kapanis: null };
 }
 const beklenenNakit = (ozet, d) => (kurus(ozet.nakit) + kurus(d.devir_nakit) + kurus(d.devir_acik_nakit)) / 100;
 
@@ -337,7 +347,7 @@ router.get('/ozet', (req, res) => {
   const devredildi = mevcutKapanis ? null : devredildigiKapanis(subeId, tarih);
   // Kör kapanışta kapatılmamış günlerin yalnız tarihi görünür
   if (korMu(req)) {
-    return res.json({ tarih, kor: true, zaten_kapatildi: Boolean(mevcutKapanis), devredildi, acik_gunler: d.acik_gunler.map((g) => ({ tarih: g.tarih })) });
+    return res.json({ tarih, kor: true, zaten_kapatildi: Boolean(mevcutKapanis), devredildi, eski_kapanis: d.eski_kapanis, acik_gunler: d.acik_gunler.map((g) => ({ tarih: g.tarih })) });
   }
   const ozet = gununOzeti(subeId, tarih);
   const alanlar = ['nakit', 'kart', 'sgk', 'veresiye', 'tahsilat', 'iade', 'toplam'];

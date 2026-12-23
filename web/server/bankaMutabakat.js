@@ -2,7 +2,7 @@
 // Giris: POS gunu (kart tahsilati, komisyon payi kesilmis olabilir), ozel sigorta tahsilati, veresiye havalesi, alinan cek/senet.
 // Cikis: tedarikci odemesi (havale), gider, verilen cek/senet.
 const { db } = require('./db');
-const { gecerliTahsilat } = require('./cari');
+const { gecerliTahsilat, devirOdemesiDegil } = require('./cari');
 
 const y2 = (n) => Math.round(n * 100) / 100;
 const PENCERE = 5; // gun
@@ -60,7 +60,7 @@ function tedarikciOdemeleri(subeId, h, sekil) {
   const { sqlYerelGun } = require('./zaman');
   const gunTed = `COALESCE(h.belge_tarihi, ${sqlYerelGun('h.tarih')})`;
   return db.prepare(`SELECT h.id, ${gunTed} AS g, h.tutar, t.firma_adi, h.belge_no, h.odeme_sekli FROM tedarikci_hareketleri h JOIN tedarikciler t ON t.id = h.tedarikci_id
-    WHERE h.sube_id = ? AND h.tip = 'odeme' AND COALESCE(h.odeme_sekli, 'havale') ${sekil} AND ${gunTed} BETWEEN ? AND ? AND ABS(h.tutar - ?) < 0.005 AND ${tersKayitsiz('h')}`)
+    WHERE h.sube_id = ? AND h.tip = 'odeme' AND COALESCE(h.odeme_sekli, 'havale') ${sekil} AND ${gunTed} BETWEEN ? AND ? AND ABS(h.tutar - ?) < 0.005 AND ${tersKayitsiz('h')} AND ${devirOdemesiDegil('h')}`)
     .all(subeId, gunEkle(h.tarih, -PENCERE), gunEkle(h.tarih, PENCERE), Math.abs(h.tutar));
 }
 

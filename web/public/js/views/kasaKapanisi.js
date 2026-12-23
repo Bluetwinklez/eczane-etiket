@@ -33,6 +33,8 @@
     ].join('');
     return satirlar && `<tr><td colspan="6">${satirlar}</td></tr>`;
   }
+  const eskiKapanisMetni = (o) => WebDil.t('Son kapanış {tarih} tarihinde yapılmış; daha eski günlerin nakdi devredilmez.', { tarih: UI.tarih(o.eski_kapanis) });
+  const eskiKapanisHtml = (o) => (o.eski_kapanis ? `<p class="form-ipucu" id="zr-eski-kapanis">${eskiKapanisMetni(o)}</p>` : '');
   // Son kapanıştan beri kapatılmamış günler. Kör kapanışta yalnız tarih gelir
   function acikGunlerHtml(gunler, kor) {
     if (!gunler?.length) return '';
@@ -109,7 +111,7 @@
         if (ozet.kor) {
           ozetDiv.innerHTML = ozet.zaten_kapatildi
             ? `<div class="empty-state">${UI.tarih(tarih)} için kasa kapatıldı.</div>`
-            : `${acikGunlerHtml(ozet.acik_gunler, true)}<p class="form-ipucu" id="zr-kor">Kör kapanış açık: kasadaki nakdi sayıp yazın. Sistemin beklediği tutar ve fark eczacıya gösterilir.</p>
+            : `${eskiKapanisHtml(ozet)}${acikGunlerHtml(ozet.acik_gunler, true)}<p class="form-ipucu" id="zr-kor">Kör kapanış açık: kasadaki nakdi sayıp yazın. Sistemin beklediği tutar ve fark eczacıya gösterilir.</p>
           <form id="zr-form">
             <div class="form-grid"><div><label for="zr-nakit-sayilan">Sayılan Nakit Tutarı (TL)</label><input id="zr-nakit-sayilan" name="nakit_sayilan" type="text" inputmode="decimal" data-sayi-alan="2" step="0.01" min="0" required /></div></div>
             <div><label for="zr-not-metni">Not (opsiyonel)</label><textarea id="zr-not-metni" name="not_metni" rows="2"></textarea></div>
@@ -185,7 +187,7 @@
               ? `<p class="form-ipucu">Nakit ve kart tutarlarına veresiye tahsilatları dahildir (nakit ${UI.tl(ozet.tahsilat_nakit)}, kart ${UI.tl(ozet.tahsilat_kart)}).${ozet.tahsilat_havale ? ` ${WebDil.t('Havale/EFT ile alınan tahsilat kasaya ve karta eklenmez:')} ${UI.tl(ozet.tahsilat_havale)}.` : ''}${ozet.tahsilat_cek ? ` ${WebDil.t('Çek/senetle düşen borç kasaya ve karta eklenmez:')} ${UI.tl(ozet.tahsilat_cek)}.` : ''}</p>`
               : ''
           }
-          ${acikGunlerHtml(ozet.acik_gunler)}
+          ${eskiKapanisHtml(ozet)}${acikGunlerHtml(ozet.acik_gunler)}
           <form id="zr-form">
             <div class="form-grid">
               <div><label for="zr-nakit-sayilan">Sayılan Nakit Tutarı (TL)</label><input id="zr-nakit-sayilan" name="nakit_sayilan" type="text" inputmode="decimal" data-sayi-alan="2" step="0.01" min="0" required /></div>
@@ -344,7 +346,7 @@
           const modal = SayfaIsleri.pencereAc(container, `
             <div class="modal-genis yazdirilabilir">
               <h3>X Raporu — ${UI.tarih(x.tarih)} ${new Date(x.olusturma).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })}</h3>
-              <p class="form-ipucu">Ara rapordur; kasayı kapatmaz.${x.zaten_kapatildi ? ' (Bugünün kasası kapatılmış.)' : ''}</p>
+              <p class="form-ipucu">Ara rapordur; kasayı kapatmaz.${x.zaten_kapatildi ? ' (Bugünün kasası kapatılmış.)' : ''}${x.eski_kapanis ? ` ${eskiKapanisMetni(x)}` : ''}</p>
               <table><tbody>
                 <tr><td>Satış adedi</td><td class="num">${x.satis_adedi}</td></tr>
                 <tr><td>Nakit (kasada olması gereken)</td><td class="num">${UI.tl(x.beklenen_nakit)}</td></tr>

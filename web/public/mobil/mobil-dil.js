@@ -438,6 +438,7 @@
     'Bekleyen görev yok 🎉': 'No pending tasks 🎉', 'Son tamamlananlar': 'Recently completed', 'Herkes': 'Everyone', 'Görev eklendi': 'Task added', 'Tamamla': 'Complete',
     'Günün cirosu': "Today's revenue", 'Kasa kapatıldı ✓': 'Till closed ✓', 'Kasa henüz kapatılmadı': 'Till not closed yet',
     'Önceki kapanıştan sonra kasaya giren nakit': 'Cash received after the previous closing', 'Önceki kapanıştan sonra kasadan çıkan nakit': 'Cash paid out after the previous closing',
+    'Son kapanış:': 'Last closing:', 'Daha eski günlerin nakdi devredilmez.': 'Cash from older days is not carried.',
     'Kapatılmayan günlerden devir': 'Carried from days not closed', 'Sayımda beklenen nakit': 'Cash expected in the count',
     'SGK': 'SGK (insurance)', 'Veresiye tahsilatı': 'Credit collections',
     'Nakit/kart toplamına dahil': 'Included in cash/card totals', 'İadeler': 'Refunds', 'Kasa kapanışı bilgisayardan yapılır.': 'Till closing is done from the computer.', 'Aylık hedef': 'Monthly target',

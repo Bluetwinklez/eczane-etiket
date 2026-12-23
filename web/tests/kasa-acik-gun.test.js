@@ -182,6 +182,57 @@ test('eski sürümün devretmediği gün devredilmiş sayılmaz, sonradan kapat�
   assert.equal(k.devir_nakit_sistem, 0);
 });
 
+test('son kapanış 31 gün önceyse devir sürer, 32 gün önceyse ilk kapanış gibi davranılır', async () => {
+  await kapatildi(32, 0);
+  satis(32, 5); // kapanıştan sonra, aynı gün
+  satis(20, 700);
+  satis(0, 100);
+  // Dünün ekranında ara 31 gündür
+  const dun = await ozet(1);
+  assert.equal(dun.eski_kapanis, null);
+  assert.deepEqual([dun.devir_nakit, dun.devir_acik_nakit], [5, 700]);
+
+  const o = await ozet();
+  assert.equal(o.eski_kapanis, gun(32));
+  assert.deepEqual([o.devir_nakit, o.devir_acik_nakit, o.acik_gunler, o.beklenen_nakit], [0, 0, [], 100]);
+  const x = (await c.get(KAPANIS + '/x-raporu')).data;
+  assert.deepEqual([x.eski_kapanis, x.beklenen_nakit], [gun(32), 100]);
+  const k = await kapatildi(0, 100);
+  assert.deepEqual([k.fark, k.devir_nakit_sistem, k.devir_acik], [0, 0, null]);
+  assert.equal((await c.get(KAPANIS)).data[0].devir_acik, null);
+  assert.equal((await ozet()).beklenen_nakit, 100);
+
+  // Devredilmeyen gün sonradan kapatılabilir; parası yalnız kendi kapanışındadır
+  assert.equal((await ozet(20)).devredildi, null);
+  const eski = await kapatildi(20, 700);
+  assert.deepEqual([eski.fark, eski.devir_nakit_sistem], [0, 0]);
+  assert.equal((await c.get(KAPANIS)).data[0].devir_acik, null);
+});
+
+test('uzun arada önce ara gün kapatılırsa kalan günler ona göre devredilir, para bir kez sayılır', async () => {
+  await kapatildi(40, 0);
+  satis(35, 11);
+  satis(15, 200);
+  satis(3, 30);
+  satis(0, 1);
+  assert.equal((await ozet()).beklenen_nakit, 1);
+  const ara = await kapatildi(15, 211);
+  assert.deepEqual([ara.fark, ara.devir_acik.gunler], [0, [{ tarih: gun(35), nakit: 11 }]]);
+  const o = await ozet();
+  assert.deepEqual([o.eski_kapanis, o.acik_gunler], [null, [{ tarih: gun(3), nakit: 30 }]]);
+  assert.equal((await kapatildi(0, 31)).fark, 0);
+  assert.equal((await kapat(35, 11)).status, 409);
+});
+
+test('eski sürümün uzun arada devrettiği kapanış sonrası nakit kayıtta değişmez', async () => {
+  await kapatildi(50, 0);
+  satis(50, 5);
+  await kapatildi(0, 5);
+  db.prepare('UPDATE kasa_kapanislari SET devir_nakit_sistem = 5, fark = 0 WHERE tarih = ?').run(gun(0));
+  const x = (await c.get(KAPANIS + '/x-raporu')).data;
+  assert.deepEqual([x.devir_nakit, x.beklenen_nakit], [5, 5]);
+});
+
 test('ekranda görülen beklenen nakit değiştiyse kapanış yazılmaz', async () => {
   satis(0, 1000);
   const { beklenen_nakit: gorulen } = await ozet();
