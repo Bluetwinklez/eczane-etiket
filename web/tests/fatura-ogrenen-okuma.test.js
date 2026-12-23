@@ -13,7 +13,7 @@ process.env.ECZAM_FATURA_KUYRUK_DIZINI = path.join(GECICI, 'kuyruk');
 process.env.ECZAM_AI_ANAHTAR_DOSYASI = path.join(GECICI, 'olmayan-ayar');
 delete process.env.OPENAI_API_KEY;
 
-const { sunucuBaslat, girisliIstemci } = require('./helpers');
+const { sunucuBaslat, girisliIstemci, okumaBitince } = require('./helpers');
 const app = require('../server/app');
 const { db } = require('../server/db');
 const M = require('../server/faturaKisiselMaske');
@@ -194,7 +194,10 @@ test('depo 3 tutarlı faturadan sonra öğrenilir; yapay zekâya sorulmaz, kural
     throw Object.assign(new Error('Sentetik sağlayıcı hatası'), { yzKullanimi: { saglayici: 'anthropic', model: 'sentetik-model', giris: 21, cikis: 5 } });
   };
   const hatali = await eczaci.post('/api/faturalar', { sayfalar: [SAYFA(8)], ocr_metin: ocrMetni('08') });
-  await bekle(async () => (await admin.get(`/api/faturalar/${hatali.data.id}`)).data.durum === 'hata');
+  const yedek = await okumaBitince(admin, hatali.data.id);
+  // Yapay zekâ hatasında telefonun yerel okuması kullanılır, hata uyarıda görünür
+  assert.deepEqual([yedek.durum, yedek.okuyan], ['kontrol', 'yerel-ocr']);
+  assert.match(yedek.uyarilar[0], /Yapay zekâ okuyamadı/);
   const kullanim = (await admin.get(`/api/faturalar/${hatali.data.id}/yz-kullanim`)).data;
   assert.equal(kullanim.basarisiz_tokenlu, 1);
   assert.equal(kullanim.giris, 21);

@@ -14,7 +14,7 @@ process.env.ECZAM_FATURA_KUYRUK_DIZINI = path.join(GECICI, 'kuyruk');
 process.env.ECZAM_AI_ANAHTAR_DOSYASI = path.join(GECICI, 'olmayan-ayar');
 delete process.env.OPENAI_API_KEY;
 
-const { sunucuBaslat, girisliIstemci } = require('./helpers');
+const { sunucuBaslat, girisliIstemci, okumaBitince } = require('./helpers');
 const app = require('../server/app');
 const { db } = require('../server/db');
 const M = require('../server/faturaKisiselMaske');
@@ -203,7 +203,9 @@ test('kalıcı izin: yalnız yönetici açar/kapatır, şube bazında; açıkken
   // İzin kapalı: onaysız yükleme gönderilmez, yeniden okuma 409
   const kapali = await eczaci.post('/api/faturalar', { sayfalar: [SAYFA(1)] });
   assert.equal(kapali.status, 201);
-  assert.deepEqual([kapali.data.durum, kapali.data.dis_aktarim_onayi_gerekli], ['bekliyor', true]);
+  assert.deepEqual([kapali.data.durum, kapali.data.dis_aktarim_onayi_gerekli], ['okunuyor', true]);
+  await okumaBitince(eczaci, kapali.data.id);
+  assert.equal(giden.length, 0, 'izinsiz belge yalnız bu bilgisayarda okunur');
   assert.equal((await eczaci.post(`/api/faturalar/${kapali.data.id}/yeniden-oku`, {})).status, 409);
 
   // Yönetici açar: kim ve ne zaman ayar değişikliği kaydında
@@ -245,7 +247,8 @@ test('kalıcı izin: yalnız yönetici açar/kapatır, şube bazında; açıkken
   try {
     assert.equal((await eczaci.get('/api/faturalar/yz-izni')).data.kalici_izin.acik, false);
     const diger = await eczaci.post('/api/faturalar', { sayfalar: [SAYFA(3)] });
-    assert.deepEqual([diger.data.durum, diger.data.dis_aktarim_onayi_gerekli], ['bekliyor', true]);
+    assert.deepEqual([diger.data.durum, diger.data.dis_aktarim_onayi_gerekli], ['okunuyor', true]);
+    await okumaBitince(eczaci, diger.data.id);
   } finally {
     db.prepare("UPDATE kullanicilar SET sube_id = ? WHERE kullanici_adi = 'eczaci'").run(subeId);
   }
@@ -254,7 +257,9 @@ test('kalıcı izin: yalnız yönetici açar/kapatır, şube bazında; açıkken
   // Yönetici kapatır: belge başına onay yolu aynen geri gelir
   assert.equal((await admin.put('/api/faturalar/yz-izni', { acik: false })).data.kalici_izin.acik, false);
   const tekrarKapali = await eczaci.post('/api/faturalar', { sayfalar: [SAYFA(4)] });
-  assert.deepEqual([tekrarKapali.data.durum, tekrarKapali.data.dis_aktarim_onayi_gerekli], ['bekliyor', true]);
+  assert.deepEqual([tekrarKapali.data.durum, tekrarKapali.data.dis_aktarim_onayi_gerekli], ['okunuyor', true]);
+  await okumaBitince(eczaci, tekrarKapali.data.id);
+  assert.equal(giden.length, 2);
   const onayli = await eczaci.post('/api/faturalar', { sayfalar: [SAYFA(5)], dis_aktarim_onayi: true });
   await durumu(onayli.data.id);
   assert.equal(giden.length, 3);

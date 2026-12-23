@@ -21,8 +21,9 @@ delete process.env.ANTHROPIC_AUTH_TOKEN;
 delete process.env.ANTHROPIC_API_KEY;
 delete process.env.OPENAI_API_KEY;
 
-const { sunucuBaslat, girisliIstemci } = require('./helpers');
+const { sunucuBaslat, girisliIstemci, bilgisizSayfaOcr, okumaBitince } = require('./helpers');
 const app = require('../server/app');
+app.locals.faturaSayfaOcr = bilgisizSayfaOcr();
 const { db } = require('../server/db');
 const FB = require('../server/faturaBelge');
 const AR = require('../server/alisRaporu');
@@ -124,6 +125,7 @@ test('taranmış PDF: eksik sayfalarla yükleme reddedilir; eksik eski kayıt on
   assert.equal(faturaSayisi(), once);
   const kisa = await gonder(eczaci, [['iki-sayfa.pdf', await taranmisPdf(2)]], { sayfalar: [sayfa(), sayfa()] });
   assert.equal(kisa.status, 201, JSON.stringify(kisa.data));
+  await okumaBitince(eczaci, kisa.data.id);
   // Önceki sürümün saklamış olabileceği eksik sayfalı belgeyi benzet.
   db.prepare('UPDATE faturalar SET sayfa_sayisi = 1 WHERE id = ?').run(kisa.data.id);
   const onay = await eczaci.put(`/api/faturalar/${kisa.data.id}`, { onayla: true, kontrol_onay: ['katalog', 'toplam', 'bos_kalem'] });
@@ -258,7 +260,8 @@ test('kabul 2: metinli PDF metin katmanından, taranmış PDF OCR yolundan okunu
   assert.equal(b.status, 201, JSON.stringify(b.data));
   assert.equal(b.data.okuma_yolu, 'ocr');
   assert.notEqual(b.data.okuyan, 'pdf-metin');
-  const fb = (await eczaci.get(`/api/faturalar/${b.data.id}`)).data;
+  assert.equal(b.data.durum, 'okunuyor');
+  const fb = await okumaBitince(eczaci, b.data.id);
   assert.equal(fb.durum, 'bekliyor');
   assert.equal(fb.kalemler.length, 0);
   assert.equal(fb.toplam, null);
