@@ -120,7 +120,7 @@
         </div>` : ''}
         <form id="cari-form" class="form-grid">
           <div><label>İşlem</label><select name="tip"><option value="odeme">Ödeme yaptık</option><option value="fatura">Fatura geldi</option></select></div>
-          <div><label>Tutar (TL)</label><input name="tutar" type="number" step="0.01" min="0.01" required /></div>
+          <div><label>Tutar (TL)</label><input name="tutar" type="text" inputmode="decimal" data-sayi-alan="2" step="0.01" min="0.01" required /></div>
           <div><label>Belge No</label><input name="belge_no" /></div>
           <div><label>Tarih</label><input name="belge_tarihi" type="date" value="${bugun}" /></div>
           <div><label>Ödeme Şekli</label><select name="odeme_sekli">${Object.entries(ODEME_SEKLI).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></div>
@@ -130,7 +130,7 @@
             ${acikTryFaturalar.length ? '<button type="button" class="secondary" id="cari-otomatik-dagit" style="margin-bottom:6px">Vade sırasıyla doldur</button>' : ''}
             ${acikTryFaturalar.map((f) => `<label style="display:block">
               ${UI.esc(belgeAdi(f))} · Kalan ${UI.tl(f.kalan)}
-              <input data-fatura="${f.id}" type="number" min="0.01" max="${f.kalan}" step="0.01">
+              <input data-fatura="${f.id}" type="text" inputmode="decimal" data-sayi-alan="2" min="0.01" max="${f.kalan}" step="0.01">
             </label>`).join('') || '<p class="form-ipucu">Dağıtılabilecek açık TL faturası yok.</p>'}
           </details>
           <div style="align-self:end"><button type="submit">Kaydet</button></div>
@@ -174,6 +174,7 @@
       const otomatikDagitDugme = form.querySelector('#cari-otomatik-dagit');
       if (otomatikDagitDugme) {
         otomatikDagitDugme.addEventListener('click', () => {
+          if (SayiAlani.engel(form)) return;
           let kalan = Number(form.tutar.value) || acikBorc;
           if (!form.tutar.value && acikBorc > 0) form.tutar.value = acikBorc.toFixed(2);
           for (const alan of tahsisAlanlari) {

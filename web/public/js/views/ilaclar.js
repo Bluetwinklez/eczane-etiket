@@ -89,9 +89,9 @@
           <div><label>Bir Kutu Kaç Gün Yeter?</label><input name="kutu_gun" type="number" min="1" max="365" value="${i.kutu_gun ?? ''}" placeholder="Kronik ilaçlar için (boş = takip yok)" title="Bitiş hatırlatması için" /></div>
           <div><label>Etken Madde</label><input name="etken_madde" value="${UI.esc(i.etken_madde || '')}" placeholder="örn. amoksisilin, klavulanik asit" title="Etkileşim kontrolü için; birden fazlaysa virgülle ayırın" /></div>
           <div><label>Üretici</label><input name="uretici" value="${UI.esc(i.uretici || '')}" /></div>
-          <div><label>Alış Fiyatı</label><input name="alis_fiyati" type="number" step="0.01" min="0" value="${i.alis_fiyati ?? ''}" /></div>
-          <div><label>Satış Fiyatı</label><input name="satis_fiyati" type="number" step="0.01" min="0" required value="${i.satis_fiyati ?? ''}" /></div>
-          <div><label>Kritik Stok Sınırı</label><input name="kritik_stok" type="number" min="0" value="${i.kritik_stok ?? 10}" /></div>
+          <div><label>Alış Fiyatı</label><input name="alis_fiyati" type="text" inputmode="decimal" data-sayi-alan="2" data-nokta step="0.01" min="0" value="${i.alis_fiyati ?? ''}" /></div>
+          <div><label>Satış Fiyatı</label><input name="satis_fiyati" type="text" inputmode="decimal" data-sayi-alan="2" data-nokta step="0.01" min="0" required value="${i.satis_fiyati ?? ''}" /></div>
+          <div><label>Kritik Stok Sınırı</label><input name="kritik_stok" type="text" inputmode="numeric" role="spinbutton" data-sayi-alan="0" min="0" value="${i.kritik_stok ?? 10}" /></div>
           <div><label>Varsayılan SKT</label><input name="skt" type="date" value="${UI.esc(i.skt || '')}" title="SKT girilmeyen stok girişlerinde kullanılır" /></div>
           <div><label>Raf Konumu</label><input name="raf_konumu" value="${UI.esc(i.raf_konumu || '')}" placeholder="örn. A3, Buzdolabı" maxlength="40" /></div>
           <div>
@@ -103,7 +103,7 @@
             </select>
           </div>
           <div><label>En Küçük Kullanım Yaşı</label><input name="min_yas" type="number" min="0" max="99" value="${i.min_yas ?? ''}" placeholder="Boş = sınır yok" /></div>
-          ${!ilac ? '<div><label>Başlangıç Stoku</label><input name="stok" type="number" min="0" value="0" /></div><div><label>Parti / Lot No</label><input name="parti_no" placeholder="opsiyonel" /></div>' : ''}
+          ${!ilac ? '<div><label>Başlangıç Stoku</label><input name="stok" type="text" inputmode="numeric" role="spinbutton" data-sayi-alan="0" min="0" value="0" /></div><div><label>Parti / Lot No</label><input name="parti_no" placeholder="opsiyonel" /></div>' : ''}
         </div>
         <div><label><input type="checkbox" name="receteli" style="width:auto" ${i.receteli ? 'checked' : ''} /> Reçeteli ilaç</label></div>
         <div><label><input type="checkbox" name="yasli_uyari" style="width:auto" ${i.yasli_uyari ? 'checked' : ''} /> 65 yaş üstünde dikkat gerektirir (kasada uyarı)</label></div>
@@ -200,7 +200,7 @@
       <h3>${WebDil.t('Stok ekle')} — ${UI.esc(ilac.ad)}</h3>
       <form id="stok-ekle-form">
         <div class="form-grid">
-          <div><label>${WebDil.t('Adet')}<input name="adet" type="number" min="1" step="1" required /></label></div>
+          <div><label>${WebDil.t('Adet')}<input name="adet" type="text" inputmode="numeric" role="spinbutton" data-sayi-alan="0" min="1" step="1" required /></label></div>
           <div><label>${WebDil.t('Parti No')}<input name="parti_no" maxlength="50" /></label></div>
           <div><label>SKT<input name="skt" type="date" /></label></div>
           <div><label>${WebDil.t('Açıklama')}<input name="aciklama" maxlength="200" /></label></div>
@@ -282,7 +282,8 @@
         const azami = Number(btn.dataset.miktar);
         const girdi = await UI.sor(WebDil.t('Bu partiden kaç adet çıkış yapılsın? (en fazla {azami})', { azami }), { varsayilan: String(azami) });
         if (girdi === null) return;
-        const adet = Number(girdi);
+        const adet = SayiAlani.sorulan(girdi, 0);
+        if (adet === null) return;
         if (!Number.isInteger(adet) || adet <= 0 || adet > azami) {
           UI.toast('Geçersiz adet', 'error');
           return;
@@ -382,7 +383,7 @@
             <optgroup label="Kategori">${kategoriler.map((k) => `<option value="kategori|${UI.esc(k)}">${UI.esc(k)}</option>`).join('')}</optgroup>
           </select>
         </div>
-        <div><label>Değişim (%)</label><input name="yuzde" type="number" step="0.1" value="10" title="Zam için pozitif, indirim için negatif" /></div>
+        <div><label>Değişim (%)</label><input name="yuzde" type="text" inputmode="decimal" data-sayi-alan="1" step="0.1" value="10" title="Zam için pozitif, indirim için negatif" /></div>
         <div>
           <label>Hangi Fiyat</label>
           <select name="alan"><option value="satis">Satış fiyatı</option><option value="alis">Alış fiyatı</option><option value="ikisi">İkisi birden</option></select>
