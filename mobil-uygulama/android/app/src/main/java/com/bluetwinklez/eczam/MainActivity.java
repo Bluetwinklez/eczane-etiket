@@ -49,6 +49,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -60,11 +61,15 @@ public class MainActivity extends BridgeActivity {
     private String kurulumKimligi;
     private ActivityResultLauncher<String> izinIsteyici;
     private volatile CountDownLatch izinBekleyen;
+    // Dokunulan bildirimin turu ve kayit numarasi; sayfa bir kez alir.
+    private final AtomicReference<JSONObject> bildirimHedefi = new AtomicReference<>();
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
+        // Ekran yeniden kurulurken eski dokunus yinelenmez.
+        if (savedInstanceState == null) bildirimHedefiniAl(getIntent());
         izinIsteyici = registerForActivityResult(new ActivityResultContracts.RequestPermission(), verildi -> {
             CountDownLatch bekleyen = izinBekleyen;
             if (bekleyen != null) bekleyen.countDown();
@@ -121,6 +126,31 @@ public class MainActivity extends BridgeActivity {
                 return super.shouldOverrideUrlLoading(view, request);
             }
         });
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        if (bildirimHedefiniAl(intent)) {
+            bridge.getWebView().evaluateJavascript("window.dispatchEvent(new Event('eczam-bildirim'))", null);
+        }
+    }
+
+    // FCM veri alanlari dokunulan bildirimde baslatma ekine gelir. Yalniz tur ve kayit numarasi okunur;
+    // adres ya da rota alinmaz. Son uygulamalar listesinden acilis dokunus sayilmaz.
+    private boolean bildirimHedefiniAl(Intent intent) {
+        if (intent == null || (intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return false;
+        String tur = intent.getStringExtra("tur");
+        if (tur == null || !tur.matches("[a-z_]{1,32}")) return false;
+        String kayit = intent.getStringExtra("kayit");
+        try {
+            JSONObject hedef = new JSONObject().put("tur", tur);
+            if (kayit != null && kayit.matches("[1-9][0-9]{0,14}")) hedef.put("kayit", kayit);
+            bildirimHedefi.set(hedef);
+        } catch (org.json.JSONException e) {
+            return false;
+        }
+        return true;
     }
 
     @Override
@@ -259,6 +289,10 @@ public class MainActivity extends BridgeActivity {
     // Telefon bildirimi: yalniz eslesmis bilgisayarin sayfasina acik. google-services.json olmadan derlenen
     // uygulamada Firebase baslamaz; bu durumda Firebase'e hic dokunulmaz.
     private Object bildirimIstegi(String islem) throws Exception {
+        if ("bildirim-hedef".equals(islem)) {
+            JSONObject hedef = bildirimHedefi.getAndSet(null);
+            return hedef == null ? JSONObject.NULL : hedef;
+        }
         boolean kullanilabilir = !FirebaseApp.getApps(this).isEmpty();
         if ("bildirim-durum".equals(islem)) {
             return new JSONObject().put("kullanilabilir", kullanilabilir).put("izin", bildirimIzni());

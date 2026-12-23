@@ -582,15 +582,19 @@ function olaylariYaz(subeId, olaylar, calisanTurler) {
 // Telefon bildirimi: yeni ya da yeniden duyurulan, kullanıcının görebildiği olay varsa kişi başına tek genel ileti.
 // İleti içeriği sabittir (tutar, tedarikçi, belge no yoktur). Anahtar, cihaz ya da izin yoksa gönderilmez.
 async function telefonaGonder(subeId, { gonderici } = {}) {
-  const bekleyen = db.prepare(`SELECT id, tur, esik FROM fatura_bildirimleri WHERE sube_id = ? AND durum = 'acik' AND push_durum IS NULL`).all(subeId);
+  const bekleyen = db.prepare(`SELECT id, tur, esik, fatura_id FROM fatura_bildirimleri WHERE sube_id = ? AND durum = 'acik' AND push_durum IS NULL`).all(subeId);
   if (!bekleyen.length) return { gonderilen: 0 };
   const { pushGonder } = require('./push');
   let gonderilen = 0;
   for (const u of subeKullanicilari(subeId)) {
-    if (!bekleyen.some((o) => gorunurMu(u, u.tercih, o))) continue;
+    const gorunen = bekleyen.filter((o) => gorunurMu(u, u.tercih, o));
+    if (!gorunen.length) continue;
     if (!db.prepare('SELECT 1 FROM bildirim_cihazlari WHERE kullanici_id = ? LIMIT 1').get(u.id)) continue;
     try {
-      const r = await pushGonder('fatura_bildirimi', { kullanici: u.id, ...(gonderici ? { gonderici } : {}) });
+      // Görünen olayların tümü aynı faturaya aitse dokunuş onu açar.
+      const faturalar = new Set(gorunen.map((o) => o.fatura_id));
+      const kayit = faturalar.size === 1 ? [...faturalar][0] : null;
+      const r = await pushGonder('fatura_bildirimi', { kullanici: u.id, kayit, ...(gonderici ? { gonderici } : {}) });
       gonderilen += r.gonderilen;
     } catch { /* Sağlayıcı hatası bildirimi uygulama içinde bırakır. */ }
   }

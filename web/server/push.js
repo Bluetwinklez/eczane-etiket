@@ -74,7 +74,9 @@ function tercihOku(ham, rol) {
   ]));
 }
 
-async function pushGonder(tur, { sube, kullanici, gun = yerelGun(), gonderici, istek, bekle } = {}) {
+// kayit: dokunuşta açılacak kaydın numarası. İçeriğe yalnız tür ve pozitif tam sayı numara eklenir; ad, tutar, belge no
+// ya da adres hiçbir zaman eklenmez.
+async function pushGonder(tur, { sube, kullanici, kayit, gun = yerelGun(), gonderici, istek, bekle } = {}) {
   const ayarlar = { ios: apnsAyar(), android: fcmAyar() };
   const tip = TURLER[tur];
   if ((!gonderici && !ayarlar.ios && !ayarlar.android) || !tip || process.env.ECZAM_DEMO === '1') return { gonderilen: 0 };
@@ -85,6 +87,7 @@ async function pushGonder(tur, { sube, kullanici, gun = yerelGun(), gonderici, i
      WHERE u.aktif = 1 AND (? IS NULL OR u.sube_id = ?) AND (? IS NULL OR u.id = ?)`
   ).all(sube ?? null, sube ?? null, kullanici ?? null, kullanici ?? null);
   const icerik = { aps: { alert: { title: tip.baslik, body: tip.mesaj }, sound: 'default' }, tur };
+  if (Number.isSafeInteger(kayit) && kayit > 0) icerik.kayit = kayit;
   let gonderilen = 0;
   for (const cihaz of cihazlar) {
     const ayar = ayarlar[cihaz.platform];
@@ -121,9 +124,10 @@ async function zamanliPush(simdi, saat) {
   for (const { id: sube } of db.prepare('SELECT id FROM subeler').all()) {
     if (!db.prepare('SELECT 1 FROM bildirim_cihazlari b JOIN kullanicilar u ON u.id=b.kullanici_id WHERE u.sube_id=? AND u.aktif=1 LIMIT 1').get(sube)) continue;
     const dusuk = db.prepare(
-      'SELECT 1 FROM ilaclar i LEFT JOIN ilac_stok s ON s.ilac_id=i.id AND s.sube_id=? WHERE COALESCE(s.stok, 0) <= i.kritik_stok LIMIT 1'
-    ).get(sube);
-    if (dusuk) await pushGonder('kritik_stok', { sube, gun });
+      'SELECT i.id FROM ilaclar i LEFT JOIN ilac_stok s ON s.ilac_id=i.id AND s.sube_id=? WHERE COALESCE(s.stok, 0) <= i.kritik_stok LIMIT 2'
+    ).all(sube);
+    // Tek ürün kritikse dokunuş onu açar; birden çoksa biri seçilmez, bildirim listesi açılır.
+    if (dusuk.length) await pushGonder('kritik_stok', { sube, gun, kayit: dusuk.length === 1 ? dusuk[0].id : undefined });
     if (yerelSaat >= saat) await pushGonder('gun_sonu', { sube, gun });
     if (yerelSaat < '09:00') continue;
     const hatirlatma = bitisTahminleri(sube).some((r) => r.kalan_gun <= 3 && r.kalan_gun >= -30 && !r.hatirlatildi);

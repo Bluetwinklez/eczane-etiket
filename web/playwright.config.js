@@ -27,6 +27,7 @@ module.exports = defineConfig({
       'sql-yedek-sunucu.spec.js',
       'eposta-fatura.spec.js',
       'android-bildirim.spec.js',
+      'bildirim-kayit.spec.js',
       'sql-yedek.spec.js',
       'satis-iptal.spec.js',
       'alis-kokpiti.spec.js',

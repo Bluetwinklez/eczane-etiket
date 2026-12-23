@@ -2589,7 +2589,7 @@ window.EczamEklenti = (M) => {
     kap.hidden = false;
   }
 
-  async function faturaTaraEkrani() {
+  async function faturaTaraEkrani(sorgu) {
     if (!yonetici()) return cerceve('Fatura Tara', 'ozet', hataKutusu({ message: 'Bu ekran eczacı ve yöneticiler içindir.' }), { geri: true });
     const acilisNo = ++faturaAcilisNo;
     const rotaEtkin = () => acilisNo === faturaAcilisNo && location.hash.replace(/^#\/?/, '').split('?')[0] === 'fatura-tara';
@@ -3388,6 +3388,12 @@ window.EczamEklenti = (M) => {
     };
     taslak.listeYenile = sonCiz;
     sonCiz();
+    // Bildirime dokunus: ilgili faturanin kalemleri bir kez acilir (adres sadelesir)
+    const acilacak = Number(sorgu?.get('fatura'));
+    if (Number.isSafeInteger(acilacak) && acilacak > 0) {
+      history.replaceState(null, '', '#/fatura-tara');
+      faturaKalemleriniAc({ id: acilacak, fatura_no: `Fatura #${acilacak}` }, kutu, kutu, sonCiz);
+    }
     odemeOzetiniCiz($('#ft-odeme-ozet'));
     faturaBaglaninca();
     bekleyenKalemleriEsitle();
