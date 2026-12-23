@@ -284,6 +284,7 @@ test('gosterge: ilk KPI destek kartlari beklerken hemen cizilir, geciken kartlar
   runInNewContext(kaynak, {
     window,
     CURRENT_USER: { rol: 'admin' },
+    Ikon: { svg: () => '' },
     document: { getElementById: () => null, addEventListener() {} },
     UI: { esc: String, tarih: (v) => String(v || ''), tl: (n) => `${n} TL` },
     Api: {
@@ -345,6 +346,7 @@ test('gosterge: yeni rotaya gecildiginde eski destek karti yaniti DOM uzerine ya
   runInNewContext(kaynak, {
     window,
     CURRENT_USER: { rol: 'admin' },
+    Ikon: { svg: () => '' },
     document: { getElementById: () => null, addEventListener() {} },
     UI: { esc: String, tarih: (v) => String(v || ''), tl: (n) => `${n} TL` },
     Api: {

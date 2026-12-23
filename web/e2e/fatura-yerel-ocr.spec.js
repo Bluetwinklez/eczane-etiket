@@ -542,10 +542,10 @@ test('fatura kalem tablosu: Enter ile alt satira gecer ve iki satiri tek tikla b
   await expect(ust.locator('[data-a=mf]')).toHaveValue('2');
   await expect(alt.locator('[data-a=mf]')).toHaveValue('1');
   await expect(alt.locator('[data-a=miktar]')).toBeFocused();
-  const ustTutar = Number(await ust.locator('[data-a=tutar]').inputValue());
-  const altTutar = Number(await alt.locator('[data-a=tutar]').inputValue());
-  const ustKdv = Number(await ust.locator('[data-a=kdv_tutari]').inputValue());
-  const altKdv = Number(await alt.locator('[data-a=kdv_tutari]').inputValue());
+  const ustTutar = Number(await ust.locator('[data-a=tutar]').evaluate((el) => el.value));
+  const altTutar = Number(await alt.locator('[data-a=tutar]').evaluate((el) => el.value));
+  const ustKdv = Number(await ust.locator('[data-a=kdv_tutari]').evaluate((el) => el.value));
+  const altKdv = Number(await alt.locator('[data-a=kdv_tutari]').evaluate((el) => el.value));
   expect(Math.round((ustTutar + altTutar) * 100) / 100).toBe(211.5);
   expect(Math.round((ustKdv + altKdv) * 100) / 100).toBe(21.15);
 

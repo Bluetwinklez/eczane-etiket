@@ -1,5 +1,8 @@
 /* Yeni arayüz tasarım değişkenleri (--ez-*) ve 8 px ızgara bileşenleri */
 :root {
+  --ez-yan: 208px; /* sol menünün eni */
+  --fa-panel: 440px; /* fatura yan paneli */
+  --ez-serit: 0px; /* altta sabit düğmelere ayrılan boşluk */
   --operasyon-ton: initial;
   --operasyon-zemin: initial;
   --satis-orani: 0%;

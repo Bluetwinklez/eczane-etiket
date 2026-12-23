@@ -14,14 +14,18 @@ const ortulenler = (page) => page.evaluate(() => {
     const n = nokta(el);
     if (!n || n.en < 2 || n.boy < 2 || !el.checkVisibility({ checkVisibilityCSS: true, checkOpacity: true })) return false;
     if (n.x < 0 || n.y < 0 || n.x >= innerWidth || n.y >= innerHeight) return false;
-    // Kaydırılan kutunun dışında kalan öğe zaten görünmez
+    // Kaydırılan kutunun dışında kalan öğe zaten görünmez. Mutlak konumlu öğeyi, konumlandırıldığı kutunun içindeki
+    // kaydırma kutuları kesmez (ilk sürümdeki örtülen "Fatura ekle" böyleydi).
+    let kap = getComputedStyle(el).position === 'absolute' ? el.offsetParent : null;
     for (let u = el.parentElement; u && u !== document.body; u = u.parentElement) {
       const stil = getComputedStyle(u);
-      if (/(auto|scroll|hidden|clip)/.test(stil.overflowX + stil.overflowY)) {
+      if (u === kap) kap = null;
+      if (!kap && /(auto|scroll|hidden|clip)/.test(stil.overflowX + stil.overflowY)) {
         const k = u.getBoundingClientRect();
         if (n.x < k.left || n.x > k.right || n.y < k.top || n.y > k.bottom) return false;
       }
       if (stil.position === 'fixed') break;
+      if (!kap && stil.position === 'absolute') kap = u.offsetParent;
     }
     return true;
   };

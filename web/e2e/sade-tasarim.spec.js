@@ -257,6 +257,8 @@ test('sistem durumu: tek bölüm görünür, bölüm adresi ve arama çalışır
 
 test('fatura yan paneli: kapalı gelir; satırla açılır; Esc, Kapat ve geri düğmesi kapatır, odak satıra döner', async ({ page, eczam }) => {
   faturaEkle(eczam, 3);
+  // Toplu onaya yalnız satırı olan fatura seçilebilir
+  eczam.veritabani.exec("INSERT INTO fatura_kalemleri (fatura_id, sira, urun_adi, miktar, birim_fiyat, tutar) SELECT id, 1, 'Deneme ürün', 1, 100, 100 FROM faturalar");
   await page.setViewportSize({ width: 1366, height: 768 });
   await girisYap(page.request, eczam);
   await page.goto(eczam.base + '/#faturalar');

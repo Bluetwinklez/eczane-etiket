@@ -58,7 +58,7 @@ test('menü sayfaları ve açılır grupları rol yetkilerini korur', () => {
   for (const key of ['faturalar', 'raporlar', 'kullanicilar', 'mal-kabul']) assert.ok(!anahtarlar().includes(key));
 });
 
-test('menü sayaçları güncel stok uyarılarını ve okunmamış fatura bildirimlerini gösterir', () => {
+test('menü sayaçları güncel stok uyarılarını ve onay bekleyen fatura sayısını gösterir', () => {
   const stok = {};
   const fatura = {};
   const app = oku('web/public/js/app.js').replace(/\binit\(\);\s*$/, '');
@@ -71,9 +71,10 @@ test('menü sayaçları güncel stok uyarılarını ve okunmamış fatura bildir
     ogeler: [
       { kod: 'skt_yakin', sayi: 2 },
       { kod: 'kritik_stok', sayi: 100 },
-      { kod: 'fatura_okunamadi', sayi: 2, link: '#faturalar?durum=hata' }
+      { kod: 'fatura_okunamadi', sayi: 7, link: '#faturalar?durum=hata' },
+      { kod: 'fatura_onay_bekliyor', sayi: 2 }
     ],
-    fatura: { okunmamis: 2 }
+    fatura: { okunmamis: 5 }
   });
   assert.equal(stok.hidden, false);
   assert.equal(stok.textContent, '99+');

@@ -1738,13 +1738,17 @@
       return k?.katalog_satis == null ? '' : ` · satış ${UI.tl(k.katalog_satis)}`;
     };
     const yazilan = new Set();
+    // Aynı tutarları yazan okuma uyarısı ikinci kez yazılmaz; ne ile ne arasında fark olduğunu açıkça söylediği için o cümle kalır
+    const tutarlar = (metin) => metin.match(/\d[\d.]*,\d{2}/g) || [];
+    const okumaCumlesi = (d) => uyarilar.find((u) => /^Satırların /.test(u) && tutarlar(u).length > 1 && tutarlar(u).slice(0, 2).every((t) => tutarlar(d).includes(t)));
     const cumleler = (m) => {
       const liste = kurallar.filter((x) => x.madde === m.kod);
       return (m.detay || []).map((d) => {
-        yazilan.add(d);
+        const cumle = okumaCumlesi(d) || d;
+        yazilan.add(d).add(cumle);
         const kural = liste.find((x) => String(x.gerekce || '').startsWith(d));
         const satir = kural?.satir ?? satirBul(d);
-        return `<li>${git(d + (m.kod === 'fiyat' ? satisFiyati(satir) : ''), satir, MADDE_ALANI[m.kod])}</li>`;
+        return `<li>${git(cumle + (m.kod === 'fiyat' ? satisFiyati(satir) : ''), satir, MADDE_ALANI[m.kod])}</li>`;
       }).join('');
     };
     const baglanacak = (m) => m.satirlar.map((s) => `<li>${git(`${s.sira}. satır: ${s.urun_adi}`, s.sira)}
@@ -1760,11 +1764,8 @@
     const sorunluHtml = sorunlular.map(madde).join('');
     const tamam = maddeler.filter((m) => !m.sorun && !m.bilgi);
     const tamamHtml = tamam.map((m) => `<li class="form-ipucu"><label><input type="checkbox" data-kontrol="${UI.esc(m.kod)}" checked disabled /> ${UI.esc(m.baslik)}</label></li>`).join('');
-    // Okuma uyarısı kontrol maddesinin yazdığı tutarları tekrar ediyorsa ikinci kez yazılmaz
-    const tutarlar = (metin) => metin.match(/\d[\d.]*,\d{2}/g) || [];
-    const ayniToplam = (metin) => /^Satırların /.test(metin) && [...yazilan].some((y) => tutarlar(metin).length > 1 && tutarlar(metin).slice(0, 2).every((t) => tutarlar(y).includes(t)));
     const ekler = [...maddeler.filter((m) => !m.sorun && m.bilgi).flatMap((m) => [m.bilgi, ...(m.detay || [])]).map((metin) => ({ metin })), ...kurallar.filter((x) => !x.madde).map((x) => ({ metin: x.gerekce, satir: x.satir })), ...uyarilar.map((u) => ({ metin: u }))]
-      .filter((x) => x.metin && !yazilan.has(x.metin) && !ayniToplam(x.metin) && yazilan.add(x.metin));
+      .filter((x) => x.metin && !yazilan.has(x.metin) && yazilan.add(x.metin));
     const alanBul = (metin) => /^Vade/.test(metin) ? 'vade_tarihi' : /^KDV hariç/.test(metin) ? 'kdv_haric' : '';
     const ozet = sorunlular.length ? `<span class="badge warn">${sorunlular.length} madde gözden geçirilecek</span>`
       : maddeler.some((m) => m.bilgi) ? '<span class="badge muted">Bilgi notu var</span>' : '<span class="badge ok">Sorun bulunmadı</span>';

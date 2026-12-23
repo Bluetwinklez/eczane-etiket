@@ -186,7 +186,7 @@ test('fatura ayrintisi yan onizleme: sayfa gecisi, dondurme, yakinlastirma ve fo
 
   // Formda kaydedilmemis duzenleme yap
   const notAlani = page.locator('#fa-form input[name="notlar"]');
-  await notAlani.fill('Yan onizleme kontrol notu');
+  await (await bolumunuAc(notAlani)).fill('Yan onizleme kontrol notu');
 
   // Sayfa gecisi (sonraki dugme ve kucuk resim)
   await onizleme.getByRole('button', { name: 'Sonraki sayfa' }).click();

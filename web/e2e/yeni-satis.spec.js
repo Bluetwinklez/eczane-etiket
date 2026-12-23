@@ -144,6 +144,7 @@ test('satış ekranı üç boyutta görüntülenir', async ({ page, eczam }) => 
       expect(new Set(satirlar).size).toBe(1);
       for (const ipucu of await page.locator('.satis-kisayol').all()) await expect(ipucu).toBeHidden();
     }
+    await page.locator('#pos-indirim').focus();
     for (const secici of ['[data-odeme-sec]', '[data-banknot]', '[data-indirim-sec]', '#pos-nakit-alinan']) {
       for (const oge of await page.locator(secici).all()) expect((await oge.boundingBox()).height, secici).toBeGreaterThanOrEqual(40);
     }
