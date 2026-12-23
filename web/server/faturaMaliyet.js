@@ -31,6 +31,14 @@ const adetOlcekle = (deger) => olcekle(deger, 8);
 const sayi = (deger) => deger === null ? null : Number(deger) / Number(OLCEK);
 const para = (deger) => deger === null ? null : Number(deger) / 100;
 const topla = (a, b) => a === null || b === null ? null : a + b;
+// Türkçe yazılışlar ve simgeler ISO koduna çevrilir: "TL" yazılı fatura dövizli sayılmasın
+const PARA_YAZILISI = new Map([['TL', 'TRY'], ['TRL', 'TRY'], ['YTL', 'TRY'], ['₺', 'TRY'], ['TÜRK LİRASI', 'TRY'], ['LİRA', 'TRY'],
+  ['$', 'USD'], ['DOLAR', 'USD'], ['€', 'EUR'], ['EURO', 'EUR'], ['AVRO', 'EUR'], ['£', 'GBP'], ['STERLİN', 'GBP']]);
+const paraKoduCoz = (deger) => {
+  const yazi = String(deger ?? '').trim().replace(/\.$/, '').toLocaleUpperCase('tr-TR');
+  const kod = PARA_YAZILISI.get(yazi) || yazi.replace(/İ/g, 'I');
+  return /^[A-Z]{3}$/.test(kod) ? kod : null;
+};
 const paraBirimi = (deger) => typeof deger === 'string' && /^[a-z]{3}$/i.test(deger.trim()) ? deger.trim().toUpperCase() : null;
 const oran = (deger) => {
   const n = olcekle(deger, 8);
@@ -212,5 +220,5 @@ function eskiNetBirim(kalem) {
 module.exports = {
   satirMaliyeti: (kalem) => sonuc(taban(kalem)).satir, belgeMaliyeti, eskiNetBirim,
   faturaSatirMaliyetleri, belgeIskontosuUygulayici, TOPLAM_PAYI_KURUS,
-  kurus, para, paraBirimi, adetOlcekle, birim, bolYuvarla
+  kurus, para, paraBirimi, paraKoduCoz, adetOlcekle, birim, bolYuvarla
 };
