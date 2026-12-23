@@ -205,3 +205,16 @@ test('sayım: bitmemiş ya da okunamayan adet kaydedilmez', async ({ page, eczam
   await page.waitForTimeout(600);
   expect(gidenler.length).toBe(onceki);
 });
+
+test('hesaplamalar: maliyet binlik okunur; hesap ve barkod dosyaları görünümle birlikte gelir', async ({ page, eczam }) => {
+  const hatalar = [];
+  page.on('pageerror', (e) => hatalar.push(e.message));
+  await girisYap(page.request, eczam);
+  await page.goto(eczam.base + '/#hesaplamalar');
+  const kutu = page.locator('form', { has: page.locator('#hs-kar-alis') }).locator('..');
+  await yazTus(page, page.locator('#hs-kar-alis'), '1.100'); // 10 adet + 1 MF: birim 1.000
+  await expect(kutu).toContainText('1.000,00');
+  await page.goto(eczam.base + '/#etiketler');
+  await expect.poll(() => page.evaluate(() => typeof globalThis.Barkod?.svg)).toBe('function');
+  expect(hatalar).toEqual([]);
+});
