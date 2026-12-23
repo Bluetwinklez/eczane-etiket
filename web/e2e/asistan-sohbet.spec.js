@@ -72,7 +72,7 @@ test('serbest sohbet penceresi neyin gönderildiğini söyler; vazgeçilirse kap
   await expect(izin).not.toBeChecked();
   await izin.focus();
   await page.keyboard.press('Space');
-  const soru = page.getByRole('dialog').filter({ hasText: 'Serbest sohbet açılsın mı?' });
+  const soru = page.getByRole('alertdialog').filter({ hasText: 'Serbest sohbet açılsın mı?' });
   await expect(soru).toContainText('Gönderilmez: müşteri, hasta, reçete ve veresiye kayıtları');
   await expect(soru).toContainText('kayıtlı olmayan bir ad tanınmayabilir');
   await soru.getByRole('button', { name: 'Vazgeç' }).click();

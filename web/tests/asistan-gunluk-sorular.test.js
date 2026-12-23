@@ -88,6 +88,8 @@ for (const [soru, var_, yok = []] of SORULAR) {
       const metin = metinYap(d);
       for (const k of var_) assert.match(metin, k);
       for (const k of yok) assert.doesNotMatch(metin, k);
+      // Telefonda süzgeç ve rapor numarası dökümü çıkmaz.
+      if (!d.kart) assert.doesNotMatch(d.yanit, /Filtreler:|AAR-/);
     }
   });
 }

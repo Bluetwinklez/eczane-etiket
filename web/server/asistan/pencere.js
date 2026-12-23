@@ -307,6 +307,8 @@ async function finansYaniti({ komut, user, ip, eski, yerel, client, disKotaAl, y
   }
   aracKaydet(user, ip, ad, 200);
   const yerelKart = degeriGizle(kart, musteriAdlari());
+  // Telefon: bir cümle ve kısa liste; süzgeç ve kaynak dökümü masaüstü kartında kalır.
+  if (eski && yerel) return { yanit: finansCumlesi(yerelKart, true), ...finansTablosu(yerelKart) };
   if (eski) return { yanit: kartMetni(yerelKart) };
   const yerelYanitMetni = kartMetni(yerelKart, { kisa: true });
   if (yerel) return { yanit: yerelYanitMetni, kart: yerelKart };
@@ -715,7 +717,16 @@ function odemeYaniti(sonuc, { gorunum, donem }) {
 }
 
 // Finans kartının üstündeki tek cümle; rakamlar karttan aynen alınır.
-function finansCumlesi(kart) {
+function finansTablosu({ liste, liste_toplam }) {
+  if (!liste.length) return {};
+  const ekli = liste.some((s) => s.ek);
+  const satirlar = liste.slice(0, 10).map((s) => [s.ad, Object.hasOwn(s, 'deger') ? finansDegeri(s.deger, s.birim) : '—', ...(ekli ? [s.ek || '—'] : [])]);
+  if (liste_toplam > satirlar.length) satirlar.push([`… ve ${liste_toplam - satirlar.length} kayıt daha`, '—', ...(ekli ? ['—'] : [])]);
+  return { tablo: { basliklar: ['Kayıt', 'Tutar', ...(ekli ? ['Bilgi'] : [])], satirlar } };
+}
+
+function finansCumlesi(kart, telefon = false) {
+  if (kart.indir.length) return `${kart.baslik} hazır: ${kart.donem.etiket}. ${telefon ? 'Dosyaları bilgisayardaki asistan penceresinden indirebilirsiniz.' : 'Dosyaları aşağıdan indirebilirsiniz.'}`;
   if (!kart.liste.length && !kart.ozet.some((o) => o.deger)) return `${kart.baslik}: bu soru için gösterilecek doğrulanmış kayıt yok.`;
   return `${kart.baslik}: ${kart.ozet.slice(0, 3).map((o) => `${o.etiket.toLocaleLowerCase('tr-TR').replace('kdv', 'KDV')} ${finansDegeri(o.deger, o.birim)}`).join(', ')}.` +
     (kart.notlar.length ? '\n' + kart.notlar.join('\n') : '');
@@ -802,7 +813,9 @@ async function yerelSohbet({ mesajlar, user, ip, eski, yetkiyiDogrula }) {
   }
   const finans = async (ad, girdi) => {
     const cevap = await finansYaniti({ komut: { ad, girdi }, user, ip, eski, yerel: true, yetkiyiDogrula });
-    return cevap.kart ? { ...cevap, yanit: finansCumlesi(cevap.kart) } : cevap;
+    const { kart } = cevap;
+    // Boş kart yalnız süzgeç dökümü olurdu; cümle yeterlidir.
+    return kart ? { yanit: finansCumlesi(kart), ...((kart.liste.length || kart.indir.length || kart.ozet.some((o) => o.deger)) && { kart }) } : cevap;
   };
   const urunBul = (urun) => (urun.ilac_id ? araciCalistir('stok.urun', { ilac_id: urun.ilac_id }, { kaydet: false })
     : araciCalistir('stok.ara', { sorgu: urun.sorgu }, { kaydet: false }));
