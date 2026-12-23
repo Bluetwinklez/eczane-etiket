@@ -8,8 +8,9 @@
 const { db } = require('./db');
 const { sqlTurkceKucuk: sqlKucuk, sqlTurkceSira } = require('./aramaMetni');
 
-// Aramada I/ı ile İ/i aynı sayılır: belgeden okunan "ASPIRIN", "aspirin" yazınca da bulunur
-const sqlTurkceKucuk = (alan) => `replace(${sqlKucuk(alan)}, 'ı', 'i')`;
+// Aramada Türkçe harfler Türkçesiz yazılışlarıyla aynı sayılır: "ASPIRIN", "şifa" ve "sifa" aynı kaydı bulur
+const YALIN = [['ı', 'i'], ['ç', 'c'], ['ğ', 'g'], ['ö', 'o'], ['ş', 's'], ['ü', 'u']];
+const sqlTurkceKucuk = (alan) => YALIN.reduce((ifade, [a, b]) => `replace(${ifade}, '${a}', '${b}')`, sqlKucuk(alan));
 const { metniGizle, musteriAdlari } = require('./kisiselVeriMaske');
 const { yerelGun } = require('./zaman');
 const { TUM_BELGE_TURLERI, belgeTuruOku } = require('./faturaHareketi');
@@ -61,7 +62,7 @@ const SIRALAMA = {
 const y2 = (n) => Math.round(n * 100) / 100;
 const tekDeger = (v) => (typeof v === 'string' ? v.trim() : '');
 const trKucuk = (s) => String(s ?? '').toLocaleLowerCase('tr-TR');
-const aramaKucuk = (s) => trKucuk(s).replace(/ı/g, 'i');
+const aramaKucuk = (s) => YALIN.reduce((m, [a, b]) => m.replaceAll(a, b), trKucuk(s));
 const likeKacis = (s) => aramaKucuk(s).replace(/\\/g, '\\\\').replace(/%/g, '\\%').replace(/_/g, '\\_');
 const likeDesen = (s) => `%${likeKacis(s)}%`;
 

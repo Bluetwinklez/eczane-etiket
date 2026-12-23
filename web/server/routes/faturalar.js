@@ -1842,7 +1842,7 @@ function disaAktarimVerisi(baglanti, { subeId, query }) {
   const gruplar = new Map();
   for (const f of faturalar) {
     const ks = kalemSorgu.all(f.id);
-    const durum = f.mukerrer_fatura_id ? 'Mükerrer' : f.mal_kabul_id ? 'Stoğa alındı' : DURUM_ADI[f.durum] || f.durum;
+    const durum = f.iptal_tarihi ? 'İptal edildi' : f.mukerrer_fatura_id ? 'Mükerrer' : f.mal_kabul_id ? 'Stoğa alındı' : DURUM_ADI[f.durum] || f.durum;
     const tur = belgeTuruOku(f);
     const iade = tur === 'iade';
     const isaret = iade ? -1 : ['irsaliye', 'hizmet', 'genel_gider'].includes(tur) ? 0 : 1;
@@ -2287,16 +2287,22 @@ async function ekstreOnizle(req, res, next) {
   const ad = tedarikci.trim();
   const sube = req.user.sube_id;
   const belgeGunu = `COALESCE(date(tarih), ${sqlYerelGun('olusturma')})`;
+  // Aynı deponun faturaları farklı yazılmış unvanlarla gelebilir. Bu addaki faturalar tek vergi numarası taşıyorsa numara esas alınır.
+  const ayniAd = db.prepare(`SELECT DISTINCT tedarikci_vkn FROM faturalar
+    WHERE sube_id = ? AND iptal_tarihi IS NULL AND COALESCE(NULLIF(tedarikci_ad, ''), '—') = ?`).all(sube, ad);
+  const vknler = new Set(ayniAd.map((f) => FT.vknOku(f.tedarikci_vkn)).filter(Boolean));
+  const vkn = ad !== '—' && vknler.size === 1 ? [...vknler][0] : null;
   const faturalar = db.prepare(
     `SELECT id, fatura_no, tarih, ${belgeGunu} AS kayit_gunu, toplam, belge_tipi, belge_turu, durum, ettn,
        para_birimi, fiyat_farki_yonu, fiyat_farki_toplam FROM faturalar
      WHERE sube_id = ? AND iptal_tarihi IS NULL AND ters_islem_hareket_id IS NULL
-       AND COALESCE(NULLIF(tedarikci_ad, ''), '—') = ? AND durum NOT IN ('hata', 'okunuyor')
+       AND (COALESCE(NULLIF(tedarikci_ad, ''), '—') = ? OR (? IS NOT NULL AND trim(tedarikci_vkn) = ?)) AND durum NOT IN ('hata', 'okunuyor')
        AND COALESCE(NULLIF(upper(trim(para_birimi)), ''), 'TRY') = 'TRY'
        AND ${belgeGunu} BETWEEN ? AND ? ORDER BY ${belgeGunu}, id`
-  ).all(sube, ad, bas, bit);
-  const tedarikciler = db.prepare('SELECT id FROM tedarikciler WHERE firma_adi = ? LIMIT 2').all(ad);
-  const hareketler = tedarikciler.length === 1 ? cariHareketleri(sube, tedarikciler[0].id) : [];
+  ).all(sube, ad, vkn, vkn, bas, bit);
+  const kartlar = vkn ? db.prepare('SELECT id FROM tedarikciler WHERE trim(vergi_no) = ?').all(vkn) : [];
+  const tedarikciler = kartlar.length ? kartlar : db.prepare('SELECT id FROM tedarikciler WHERE firma_adi = ? LIMIT 2').all(ad);
+  const hareketler = kartlar.length || tedarikciler.length === 1 ? tedarikciler.flatMap((t) => cariHareketleri(sube, t.id)) : [];
   const tersKayitlar = new Set(hareketler.flatMap((h) => [h.ters_odeme_id, h.ters_hareket_id]));
   const bagliCari = db.prepare('SELECT 1 FROM faturalar WHERE sube_id = ? AND tedarikci_hareket_id = ?');
   const cariKayitlar = hareketler.filter((h) => ['odeme', 'iade'].includes(h.hareket_turu) && h.para_birimi === 'TRY' && h.tutar > 0

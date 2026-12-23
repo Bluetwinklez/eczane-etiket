@@ -67,4 +67,4 @@ function secimUygula(secim, f) {
   return { id: kart.id };
 }
 
-module.exports = { KOD, tekEslesen, secenekler, secimIste, secimUygula };
+module.exports = { KOD, vknOku, tekEslesen, secenekler, secimIste, secimUygula };

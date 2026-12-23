@@ -31,6 +31,18 @@ test('fatura listesi araması büyük/küçük ve Türkçesiz yazımda aynı fat
   assert.deepEqual(await nolar('IŞIK'), ['ISK_9']);
 });
 
+test('arşiv araması ve alan süzgeçleri de Türkçesiz yazımda aynı faturayı bulur', async () => {
+  const arsiv = async (alan, q) => {
+    const r = await eczaci.get(`/api/faturalar/arsiv?${alan}=${encodeURIComponent(q)}`);
+    assert.equal(r.status, 200);
+    return (r.data.kayitlar || r.data.faturalar || r.data.satirlar).map((f) => f.fatura_no);
+  };
+  for (const q of ['sifa cigdem', 'ŞİFA', 'şifa', 'oksuruk', 'ASPIRIN']) assert.deepEqual(await arsiv('q', q), ['SFC-1'], q);
+  assert.deepEqual(await arsiv('tedarikci', 'isik'), ['ISK_9']);
+  assert.deepEqual(await arsiv('urun', 'oksuruk'), ['SFC-1']);
+  assert.deepEqual(await arsiv('q', '%5'), ['SFC-1']);
+});
+
 test('aramada %, _, * ve [ düz karakterdir', async () => {
   assert.deepEqual(await nolar('%5'), ['SFC-1']);
   assert.deepEqual(await nolar('_'), ['ISK_9']);
