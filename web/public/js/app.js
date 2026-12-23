@@ -138,21 +138,23 @@ const MENU_GRUPLARI = [
   ['kasa-kapanisi', WebDil.t('Kasa ve reçete'), ['Satış']],
   ['siparisler', WebDil.t('Ürün ve depo'), ['Stok', 'Alış']],
   ['musteriler', WebDil.t('Hastalar'), ['Müşteri & Eczacılık', 'Hastalar']],
-  ['raporlar', WebDil.t('Raporlar ve mali'), ['Rapor']],
+  ['raporlar', WebDil.t('Mali işler ve analiz'), ['Rapor']],
   ['sistem', WebDil.t('Yönetim'), ['Ekip', 'Yönetim', '']]
 ].map(([ikon, ad, gruplar]) => ({ ikon, ad, gruplar: gruplar.map((g) => g && WebDil.t(g)) }));
 const UST_SEKMELER = ['anasayfa', 'satis', 'ilaclar', 'faturalar'];
 const SEKME_KISAYOL = { satis: 'F2' };
 
-// Kullanıcının üst şeride sabitlediği sayfalar (en çok 6); bu bilgisayarda kullanıcı başına saklanır
+// Kullanıcının menünün üstüne sabitlediği sayfalar (en çok 6); bu bilgisayarda kullanıcı başına saklanır.
+// Hiç seçim yapmamış kullanıcıda her gün açılan üç sayfa oradadır; ilk sabitleme ya da kaldırma kendi listesini başlatır.
 const EN_COK_SABIT = 6;
+const ONTANIMLI_SABIT = ['kasa-kapanisi', 'veresiye', 'mal-kabul'];
 const sabitAnahtari = () => 'eczam:sabit-sayfalar:' + (CURRENT_USER?.id ?? '');
 function sabitSayfalar() {
   try {
     const liste = JSON.parse(localStorage.getItem(sabitAnahtari()));
-    return Array.isArray(liste) ? liste.filter((k) => !UST_SEKMELER.includes(k)).slice(0, EN_COK_SABIT) : [];
+    return Array.isArray(liste) ? liste.filter((k) => !UST_SEKMELER.includes(k)).slice(0, EN_COK_SABIT) : ONTANIMLI_SABIT;
   } catch {
-    return [];
+    return ONTANIMLI_SABIT;
   }
 }
 function sabitDugmesiniGuncelle(key) {
@@ -166,7 +168,8 @@ function sabitDugmesiniGuncelle(key) {
   dugme.textContent = WebDil.t(sabit ? 'Sabitlemeyi kaldır' : 'Üste sabitle');
 }
 function sabitDegistir(key) {
-  const liste = sabitSayfalar();
+  // Yetkisi olmayan öntanımlı sayfa (ör. kasiyerde Mal Kabul) kaldırılamayacağı için yer tutmaz
+  const liste = sabitSayfalar().filter((k) => NAV.some((n) => n.key === k && menuIcinRolUygunMu(n)));
   if (!liste.includes(key) && liste.length >= EN_COK_SABIT) {
     UI.toast(WebDil.t('En çok {n} sayfa sabitlenebilir; önce birini kaldırın.', { n: EN_COK_SABIT }), 'error');
     return;

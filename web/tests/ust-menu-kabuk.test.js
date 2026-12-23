@@ -45,6 +45,8 @@ test('menü sayfaları ve açılır grupları rol yetkilerini korur', () => {
   const [ust, diger] = nav.innerHTML.split('id="nav-diger"');
   assert.match(ust, /data-key="anasayfa".*data-key="satis".*data-key="ilaclar".*data-key="faturalar"/s);
   assert.match(diger, /data-key="raporlar"/);
+  // Her gün açılan sayfalar grubun içinde kaybolmaz: hiç sabitleme yapılmamışken de tek tıktadır
+  for (const key of ['kasa-kapanisi', 'veresiye', 'mal-kabul']) assert.match(ust, new RegExp(`data-key="${key}"`));
 
   ciz('admin', false);
   assert.ok(!anahtarlar().includes('telefon-bagla'));

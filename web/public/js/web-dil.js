@@ -55,7 +55,7 @@ const WebDil = (() => {
     "Ürün ve depo": "Products and suppliers",
     "Kasa ve reçete": "Register and prescriptions",
     "Hastalar": "Patients",
-    "Raporlar ve mali": "Reports and finance",
+    "Mali işler ve analiz": "Finance and analysis",
     "Menüyü genişlet": "Expand menu",
     "Yeni ürün": "New product",
     "Tarih ve vade": "Date and due date",
