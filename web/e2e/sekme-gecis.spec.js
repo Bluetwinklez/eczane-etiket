@@ -112,7 +112,8 @@ test('menüdeki bütün sayfalarda arama veya pencere taslağı korunur', async 
       const geri = (modal ? pencere(page) : icerik(page)).locator(metin).first();
       const korundu = (await geri.count()) > 0 && await geri.inputValue() === yazilan;
       console.log(`S1 | ${rota} | ${korundu ? 'korundu' : 'kayboldu'}`);
-      expect.soft(korundu, rota).toBe(true);
+      // Alış Faturaları'nda arama bilerek unutulur: eski arama fatura saklamasın (yazılı istek)
+      expect.soft(korundu, rota).toBe(rota !== 'faturalar');
     });
   }
 });
@@ -431,6 +432,8 @@ test('Sistem sayfası toplu işin sonucunu bir sonraki yoklamada gösterir', asy
     const calisiyor = ++yoklama === 1;
     return r.fulfill({ json: { eksik: Number(calisiyor), calisiyor, toplam: 1, tamamlanan: Number(!calisiyor), hatali: 0, bitis: !calisiyor } });
   });
+  // Yapay zekâ kartı kendi bölümündedir
+  await page.locator('#ayar-atlama a[href="#ayar-grup-baglantilar"]').click();
   await ac(page, eczam, 'sistem');
   await expect(page.getByRole('combobox', { name: 'Hazırlanacak ürün sayısı' })).toHaveValue('50');
   await page.locator('#toplu-basla').click();

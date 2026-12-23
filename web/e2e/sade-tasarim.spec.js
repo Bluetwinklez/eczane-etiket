@@ -57,7 +57,7 @@ test('alış faturaları: 14 görünümün hepsine en çok iki tıkla ulaşılı
       await expect(page.locator('#fa-govde')).not.toBeEmpty();
     }
   }
-  await page.goto(eczam.base + '/#anasayfa');
+  await page.goto('about:blank');
   await page.goto(eczam.base + '/#faturalar?sekme=ekstre');
   await expect(page.locator('[data-fa-sekme="ekstre"]')).toHaveAttribute('aria-current', 'true');
   await expect(page.locator('[data-fa-ana="odemeler"]')).toHaveAttribute('aria-selected', 'true');
@@ -119,7 +119,9 @@ for (const [en, boy] of [[1366, 768], [1280, 720], [1024, 768], [390, 844]]) {
     await page.locator('#arama-tbody tr[data-id]').first().click();
     await expect(page.locator('#sepet-liste tr.cart-item')).toHaveCount(1);
     for (const secici of ['#sepet-liste tr.cart-item', '#sepet-toplam', '#pos-tamamla']) {
-      await expect(page.locator(secici), secici).toBeInViewport({ ratio: 1 });
+      // 390 pikselde sepet tablosu kendi içinde yana kayar; satırın yüksekliği bütünüyle görünür
+      if (en === 390 && secici.endsWith('.cart-item')) expect(await ekrandaTam(page, secici)).toBe(1);
+      else await expect(page.locator(secici), secici).toBeInViewport({ ratio: 1 });
     }
     expect(await tekrarlar(page, DUGMELER)).toEqual([]);
     await expect(page.locator('#ez-yeni-satis-btn')).toBeHidden();
@@ -127,7 +129,7 @@ for (const [en, boy] of [[1366, 768], [1280, 720], [1024, 768], [390, 844]]) {
     if (en === 390) await expect(page.locator('.f-cubuk')).toBeHidden();
     // Ürün eklenince arama sonuçları kapanır; müşteri alanı kaydırmadan görünür, yeni aramada liste geri gelir
     await expect(page.locator('.satis-arama-sar')).toBeHidden();
-    if (en === 1366) await expect(page.locator('#pos-musteri')).toBeInViewport({ ratio: 1 });
+    if (en === 1366) await expect(page.locator('#pos-musteri-ara')).toBeInViewport({ ratio: 1 });
     await page.locator('#pos-arama').fill('Aspirin');
     await expect(page.locator('#arama-tbody tr[data-id]').first()).toBeVisible();
     await page.locator('#arama-tbody tr[data-id]').first().click();
@@ -156,6 +158,7 @@ test('satış: çubuktan kalkan düğmelerin tuşları çalışır, çubukta kal
   await page.locator('[data-ftus="F2"]').click();
   await expect(page.locator('#pos-arama')).toBeFocused();
   await page.keyboard.press('F8');
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Tamam' }).click();
   await expect(page.locator('#sepet-liste tr.cart-item')).toHaveCount(0);
   await expect(page.locator('#pos-bekleyen-sayi')).toHaveText('1');
 });

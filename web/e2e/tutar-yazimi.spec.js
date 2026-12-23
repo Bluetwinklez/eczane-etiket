@@ -172,7 +172,7 @@ test('döviz kuru: iki türlü okunabilen "41.250" reddedilir, "41,25" kaydedili
 test('fatura satırı: yazılan tutar yazım sürerken ezilmez', async ({ page, eczam }) => {
   await girisYap(page.request, eczam);
   await page.goto(eczam.base + '/#faturalar');
-  await page.getByRole('button', { name: /Elle/ }).first().click();
+  await menudenTikla(page.locator('#fa-elle'));
   const satir = page.locator('#fa-kalemler tbody tr').first();
   await yazTus(page, satir.locator('[data-a=miktar]'), '1.000');
   await yazTus(page, satir.locator('[data-a=birim_fiyat]'), '1.250,5');

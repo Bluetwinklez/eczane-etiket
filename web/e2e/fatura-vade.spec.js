@@ -56,7 +56,7 @@ test('fatura vadesi: okunur, listede görünür, düzeltilir, stoğa alınınca 
   await expect(vade).toHaveValue('2099-01-15');
   await (await bolumunuAc(vade)).fill('2026-11-01');
   await page.locator('#fa-form button[type=submit]').first().click();
-  await expect(page.locator('.card', { hasText: 'Kontrol edin' })).toContainText('Vade tarihi fatura tarihinden önce');
+  await expect(page.locator('#fa-kontrol', { hasText: 'Kontrol edin' })).toContainText('Vade tarihi fatura tarihinden önce');
   await page.locator('#fa-geri').click();
   await expect(page.locator('#fa-liste-kart tbody tr', { hasText: 'VD-1' }).locator('.fa-vade')).toHaveText('Vade 01.11.2026 · geçti');
   if (GORUNTU) {

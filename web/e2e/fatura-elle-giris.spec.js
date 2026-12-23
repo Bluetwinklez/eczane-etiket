@@ -3,7 +3,7 @@
 // Stoga alinmis fatura silinemez; yuklenen ama baska doneme dusen fatura icin listede uyari cikar.
 const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
-const { test, expect, girisYap, menudenTikla, kutuDegeri } = require('./yardimcilar');
+const { test, expect, girisYap, menudenTikla, kutuDegeri, bolumunuAc } = require('./yardimcilar');
 
 test('XML faturasındaki parti ve SKT webde görünür ve kaydederken korunur', async ({ page, eczam }) => {
   await girisYap(page.request, eczam);
@@ -17,7 +17,7 @@ test('XML faturasındaki parti ve SKT webde görünür ve kaydederken korunur', 
   await page.locator('#fa-onizleme-ac').click();
   const parti = page.locator('#fa-kalemler').getByText(/Parti L2610A.*SKT/);
   await expect(parti).toBeVisible();
-  await page.locator('#fa-form [name="notlar"]').fill('Sentetik düzeltme');
+  await (await bolumunuAc(page.locator('#fa-form [name="notlar"]'))).fill('Sentetik düzeltme');
   await page.getByRole('button', { name: 'Kaydet', exact: true }).click();
   await expect(page.getByText('Fatura kaydedildi')).toBeVisible();
   await expect(parti).toBeVisible();
@@ -212,7 +212,7 @@ test('fatura düzenleme formu kayıt sürerken ikinci PUT başlatmaz, başarıs�
   const form = page.locator('#fa-form');
   const kaydetBtn = form.locator('button[type=submit]:not([data-onay])');
   const onayBtn = form.locator('#fa-onayla');
-  const notlar = form.locator('[name="notlar"]');
+  const notlar = await bolumunuAc(form.locator('[name="notlar"]'));
   await expect(kaydetBtn).toBeEnabled();
   await expect(onayBtn).toBeEnabled();
 

@@ -101,7 +101,7 @@ for (const [en, boy] of [[390, 844], [683, 384], [1100, 768], [1366, 768], [1920
       if (!dugme) continue;
       anaDugmeler[sayfa] = await dugme.evaluate((e) => e.textContent.trim());
       await dugme.evaluate((e) => {
-        e.scrollIntoView({ block: 'nearest' });
+        e.scrollIntoView({ block: 'center' });
         // İşlem başlatılmaz; yalnız tıklamanın düğmeye ulaştığı yazılır
         window.addEventListener('click', (o) => {
           window.__ulasti = e.contains(o.target);

@@ -164,7 +164,8 @@
 .kabuk .fa-calisma-alani .fa-yan-panel { position: fixed; inset: var(--ez-nav-yukseklik) 0 0 auto; z-index: 20; width: var(--fa-panel); overflow: auto; background: var(--ez-surface); border: 0; border-left: 1px solid var(--ez-border); border-radius: 0; }
 @media screen and (min-width: 1001px) {
   :root { --fa-panel: 440px; }
-  body:has(#fa-secili-detay:not([hidden])) :is(.sayfa-ust, #content) { margin-right: var(--fa-panel); }
+  /* Başlık şeridi panelin üstüne uzanırsa "Kapat" düğmesini örter; eczam-pro.css margin'i !important yazar */
+  body:has(#fa-secili-detay:not([hidden])) :is(.topbar.sayfa-ust, #content) { margin-right: var(--fa-panel) !important; }
 }
 .fa-yan-panel:has(.fa-detay-alt) { display: flex; flex-direction: column; }
 .fa-yan-panel > * { flex: 0 0 auto; }

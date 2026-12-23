@@ -112,8 +112,8 @@ test('satış ekranı üç boyutta görüntülenir', async ({ page, eczam }) => 
     await expect(page.locator('#pos-nakit-alinan')).toHaveValue('50');
     await expect(page.locator('#pos-para-ustu')).not.toBeEmpty();
     await asistanCarpismasiYok(page);
-    await page.locator('#pos-indirim').focus();
     if (boyut.width > 800) {
+      await page.locator('#pos-indirim').focus();
       for (const secici of ['label[for="pos-nakit-alinan"]', '.nakit-etiket', '#pos-nakit-alinan', '#pos-para-ustu',
         '[data-banknot="tam"]', '[data-banknot="200"]', '[data-banknot="500"]', '[data-banknot="1000"]']) {
         await gorunurVeAcik(page, secici);

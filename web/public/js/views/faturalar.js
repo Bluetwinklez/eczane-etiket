@@ -1982,7 +1982,7 @@
       if (f.durum !== 'onaylandi') return '<button type="button" id="fa-stok" class="secondary" disabled title="Önce faturayı onaylayın">Stoğa al</button>';
       return '<button type="button" id="fa-stok">Stoğa al</button>';
     };
-    const alan = (ad, etiket, tur = 'text', ek = '') => `<div><label>${etiket}</label><input name="${ad}" ${tur === 'tutar' ? 'type="text" inputmode="decimal" data-sayi-alan="2" data-nokta data-para' : `type="${tur}"`} value="${UI.esc(sayi(f[ad]))}" ${ek} /></div>`;
+    const alan = (ad, etiket, tur = 'text', ek = '') => `<div><label for="fa-a-${ad}">${etiket}</label><input id="fa-a-${ad}" name="${ad}" ${tur === 'tutar' ? 'type="text" inputmode="decimal" data-sayi-alan="2" data-nokta data-para' : `type="${tur}"`} value="${UI.esc(sayi(f[ad]))}" ${ek} /></div>`;
     // Okunmuş faturada okuma düğmeleri "Diğer" menüsündedir; satırı olmayan belgede açıkta durur
     const okuDugmeleri = `${f.kaynak === 'foto' && (f.sayfa_sayisi || 0) > 0 && !kilitli && f.durum !== 'okunuyor' ? '<button type="button" class="secondary" id="fa-yerel-oku" title="Yapay zekâ olmadan tarayıcıda yerel OCR ile oku">Yerel OCR ile oku</button>' : ''}
         ${f.kaynak === 'foto' && !kilitli ? '<button type="button" class="secondary" id="fa-oku">Yeniden oku</button>' : ''}`;
