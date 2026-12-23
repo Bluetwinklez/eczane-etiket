@@ -92,7 +92,8 @@ jobs:
           retention-days: 14
 
   ios:
-    if: ${{ inputs.platform != 'android' }}
+    # Mac çalıştırıcısı az: push'ta yalnız commit iletisinde [ios] varsa, elle başlatmada seçilirse çalışır.
+    if: ${{ inputs.platform == 'ikisi' || inputs.platform == 'ios' || (github.event_name == 'push' && contains(github.event.head_commit.message, '[ios]')) }}
     runs-on: macos-26
     timeout-minutes: 45
     steps:
