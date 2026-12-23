@@ -56,6 +56,17 @@ test('neden listede (masaüstü ve telefon) ve ayrıntıda aynıdır; tedarikçi
   assert.deepEqual(db.prepare('SELECT h.tutar FROM tedarikci_hareketleri h JOIN tedarikciler t ON t.id = h.tedarikci_id WHERE t.vergi_no = ?').all('7600000001').map((x) => x.tutar), [521.4]);
 });
 
+test('eksik başlık alanı adıyla söylenir', async () => {
+  const id = await yukle('NDN2026000000003', '33333333-5d6a-4e7f-9a0b-1c2d3e4f5a6b', '521.40');
+  for (const [alan, deger, beklenen] of [['fatura_no', null, 'Fatura numarasını yazın.'], ['tarih', null, 'Fatura tarihini yazın.'],
+    ['tarih', '2999-01-01', 'Fatura tarihi ileri bir gün; belgeyle karşılaştırın.'], ['toplam', null, 'Fatura toplamını yazın.']]) {
+    const eski = db.prepare(`SELECT ${alan} AS d FROM faturalar WHERE id = ?`).get(id).d;
+    db.prepare(`UPDATE faturalar SET ${alan} = ? WHERE id = ?`).run(deger, id);
+    assert.equal((await satir(id)).stok_bekleme_nedeni, beklenen);
+    db.prepare(`UPDATE faturalar SET ${alan} = ? WHERE id = ?`).run(eski, id);
+  }
+});
+
 test('iptal edilen, iade ve elle girilen taslak faturada neden yazmaz; olası tekrar listede de ayrıntıda da yazar', async () => {
   const id = await yukle('NDN2026000000002', '22222222-5d6a-4e7f-9a0b-1c2d3e4f5a6b', '531.40');
   urunleriBagla(id);

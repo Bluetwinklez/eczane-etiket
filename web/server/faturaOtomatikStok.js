@@ -19,9 +19,12 @@ function engel(f, satirlar, onayli, tekrarOlabilir = () => true) {
   if (f.iptal_tarihi || !stogaAlinabilirMi(f).izinli) return 'Yalnızca geçerli alış faturaları stoğa girer.';
   if (f.siparis_id || bagliMaliHareket(f).aktifBagli) return 'Bağlı işlem var. Mal kabul ekranını kontrol edin.';
   if (f.durum !== (onayli ? 'onaylandi' : 'okundu')) return 'Faturayı kontrol edip onaylayın.';
-  if (!f.fatura_no?.trim() || !(f.tedarikci_ad?.trim() || f.tedarikci_vkn) ||
-      !gecerliGun(f.tarih) || f.tarih > yerelGun() || kilitliMi(f.tarih) ||
-      f.para_birimi !== 'TRY' || !(f.toplam > 0)) return 'Belge bilgilerini, dönemi ve toplamı kontrol edin.';
+  if (!f.fatura_no?.trim()) return 'Fatura numarasını yazın.';
+  if (!(f.tedarikci_ad?.trim() || f.tedarikci_vkn)) return 'Tedarikçi adını ya da vergi numarasını yazın.';
+  if (!gecerliGun(f.tarih)) return 'Fatura tarihini yazın.';
+  if (f.tarih > yerelGun()) return 'Fatura tarihi ileri bir gün; belgeyle karşılaştırın.';
+  if (kilitliMi(f.tarih)) return 'Fatura tarihi kilitli dönemde; yönetici dönem kilidini açmadan stoğa alınamaz.';
+  if (!(f.toplam > 0)) return 'Fatura toplamını yazın.';
   if (!satirlar.length) return 'Ürün satırı bulunamadı.';
   const aday = tekrarOlabilir(f) ? belgeAdaylari(f.sube_id, f, { haricId: f.id, kalemler: satirlar }) : null;
   if (aday && (aday.kesin.length || aday.olasi.length)) return 'Mükerrer belge olasılığını kontrol edin.';
