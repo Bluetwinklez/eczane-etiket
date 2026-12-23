@@ -1636,7 +1636,7 @@
   }
 
   // ---- Elle satir girisi: otomatik hesap, barkoddan urun, ada gore katalog, tedarikci listesi ----
-  const y2 = (n) => Math.round(n * 100) / 100;
+  const y2 = (n) => Math.round(Number((n * 100).toPrecision(12))) / 100;
   const deger = (tr, a) => tr.querySelector(`[data-a=${a}]`);
   const bos = (el) => el.value.trim() === '';
   // Tutar = miktar x birim fiyat x (1 - iskonto); KDV = tutar x oran. Elle yazilan tutar/KDV ezilmez (alan bosaltilinca yeniden otomatik).
@@ -1674,6 +1674,13 @@
         const u = d.urun;
         const son = u ? u.son_alim : d.son_alim;
         if (u) {
+          // Barkod düzeltilip satır başka ürüne geçtiyse eski ürünün katalog adı satırda kalmasın; belgeden okunan ad korunur
+          const eskiIlac = tr.dataset.ilac;
+          if (sorgu.barkod && eskiIlac && eskiIlac !== String(u.id) && !bos(deger(tr, 'urun_adi'))) {
+            const eski = await Api.get(`/api/faturalar/yardim/urun?ilac_id=${Number(eskiIlac)}`).catch(() => null);
+            if (!tr.isConnected || deger(tr, 'barkod').value.trim() !== sorgu.barkod) return;
+            if (eski?.urun?.ad === deger(tr, 'urun_adi').value.trim()) deger(tr, 'urun_adi').value = u.ad;
+          }
           doldur(tr, 'urun_adi', u.ad);
           doldur(tr, 'barkod', u.barkod);
           tr.dataset.ilac = String(u.id);
@@ -1760,16 +1767,15 @@
       }
     });
     form.querySelector('#fa-toplam-doldur').addEventListener('click', () => {
-      let net = 0;
-      let kdv = 0;
-      govde.querySelectorAll('tr').forEach((tr) => {
-        net += Number(deger(tr, 'tutar').value) || 0;
-        kdv += Number(deger(tr, 'kdv_tutari').value) || 0;
-      });
-      form.elements.kdv_haric.value = String(y2(net));
-      form.elements.kdv.value = String(y2(kdv));
+      const satirlar = [...govde.querySelectorAll('tr')].map((tr) =>
+        Object.fromEntries(['miktar', 'birim_fiyat', 'iskonto_orani', 'tutar', 'kdv_tutari'].map((a) => [a, deger(tr, a).value])));
+      const { net, kdv, dusuldu } = FaturaTablo.satirToplamlari(satirlar, form.elements.iskonto.value);
+      form.elements.kdv_haric.value = String(net);
+      form.elements.kdv.value = String(kdv);
       form.elements.toplam.value = String(y2(net + kdv));
-      UI.toast('Fatura toplamları satırlardan dolduruldu', 'success');
+      form.elements.toplam.dispatchEvent(new Event('change', { bubbles: true }));
+      form.elements.toplam.dispatchEvent(new Event('input', { bubbles: true }));
+      UI.toast(dusuldu ? 'Fatura toplamları satırlardan dolduruldu; toplam iskonto düşüldü' : 'Fatura toplamları satırlardan dolduruldu', 'success');
     });
     // Tedarikci listesi: secilince VKN bossa doldurulur
     const tedarikciler = new Map();
@@ -1789,7 +1795,8 @@
   // Henüz kaydedilmemiş elle fatura; kayıt ilk "Kaydet"te açılır
   const YENI_ELLE = 'yeni';
 
-  async function ayrintiCiz(container, view) {
+  // korunan: aynı faturada kaydedilmemiş yazılanlar; yeniden çizimden sonra (ürün bağlama, belge ekleme) forma geri konur
+  async function ayrintiCiz(container, view, korunan = null) {
     const beklenenId = view.acik;
     if (!beklenenId) return;
     const oturum = ++ayrintiOturumu;
@@ -2239,7 +2246,7 @@
     const sabitKutu = form.querySelector('#fa-sabit-toplam');
     // Faturada yazan toplam boşsa fark "hesaplanamadı" görünür; eksik değer sıfır sayılmaz
     const sabitGuncelle = () => {
-      const o = FT.ozet(tabloDurumu(), form.elements.toplam.value, kaynakKontrol);
+      const o = FT.ozet(tabloDurumu(), form.elements.toplam.value, kaynakKontrol, form.elements.iskonto?.value);
       const yaz = (t, metin, sinif = '') => {
         const s = sabitKutu.querySelector(`[data-t=${t}]`);
         s.textContent = metin;
@@ -2274,7 +2281,7 @@
       sabitGuncelle();
       if (odak) satirlarEl()[odak.satir]?.querySelector(`[data-a=${odak.alan}]`)?.focus();
     };
-    const BASLIK_ALANLARI = ['tedarikci_ad', 'tedarikci_vkn', 'fatura_no', 'tarih', 'vade_tarihi', 'belge_turu', 'kaynak_fatura_id', 'iade_nedeni', 'fiyat_farki_yonu', 'ettn', 'para_birimi', 'vade_gunu', 'mal_hizmet_toplam', 'kdv_haric', 'iskonto', 'kdv', 'toplam', 'notlar', ...[0, 1, 2, 3].flatMap((n) => ['oran', 'matrah', 'kdv'].map((a) => `kdv_dilim_${n}_${a}`))];
+    const BASLIK_ALANLARI = ['tedarikci_ad', 'tedarikci_vkn', 'fatura_no', 'tarih', 'vade_tarihi', 'belge_turu', 'kaynak_fatura_id', 'iade_nedeni', 'fiyat_farki_yonu', 'odeme_sekli', 'ettn', 'para_birimi', 'vade_gunu', 'mal_hizmet_toplam', 'kdv_haric', 'iskonto', 'kdv', 'toplam', 'notlar', ...[0, 1, 2, 3].flatMap((n) => ['oran', 'matrah', 'kdv'].map((a) => `kdv_dilim_${n}_${a}`))];
     const anlik = () => ({ baslik: Object.fromEntries(BASLIK_ALANLARI.map((a) => [a, form.elements[a]?.value ?? ''])), satirlar: tabloDurumu() });
     // Sunucunun bulduğu tutarsız alanlar (satır toplamı, matrah + KDV, vade günü) işaretlenir
     for (const t of f.tutarsiz_alanlar || []) {
@@ -2291,6 +2298,17 @@
       if (!gecmis) return;
       geriBtn.disabled = !gecmis.geriVar();
       ileriBtn.disabled = !gecmis.ileriVar();
+    };
+    let kayitliHal = null;
+    const kaydedilmemisVar = () => kayitliHal !== null && !kaydediliyor && form.isConnected && JSON.stringify(anlik()) !== kayitliHal;
+    const yazilaniKoruyarakCiz = () => ayrintiCiz(container, view, kaydedilmemisVar() ? anlik() : null);
+    // Sekme kapanırken ya da yenilenirken yazılanlar sessizce kaybolmasın
+    const ayrilmaUyarisi = (e) => {
+      if (!form.isConnected) window.removeEventListener('beforeunload', ayrilmaUyarisi);
+      else if (kaydedilmemisVar()) {
+        e.preventDefault();
+        e.returnValue = '';
+      }
     };
     const gecmiseYaz = () => {
       if (!gecmis) return;
@@ -2387,7 +2405,9 @@
         try {
           await Api.put(`/api/faturalar/${f.id}/kalem/${unut.dataset.unut}/ilac`, { ilac_id: null, revizyon: f.revizyon });
           UI.toast('Bağlantı kaldırıldı; bu tedarikçi için unutuldu', 'success');
-          ayrintiCiz(container, view);
+          tr.dataset.ilac = '';
+          tr.dataset.bagli = '';
+          await yazilaniKoruyarakCiz();
         } catch (err) {
           unut.disabled = false;
           UI.toast(err.message, 'error');
@@ -2524,7 +2544,14 @@
     sabitGuncelle();
     if (araclar) {
       gecmis = FT.gecmisOlustur(anlik());
+      kayitliHal = JSON.stringify(anlik());
+      if (korunan) {
+        for (const [a, v] of Object.entries(korunan.baslik)) if (form.elements[a]) form.elements[a].value = v;
+        tabloyuYaz(korunan.satirlar);
+        gecmis.kaydet(anlik());
+      }
       gecmisDugmeleri();
+      window.addEventListener('beforeunload', ayrilmaUyarisi);
     }
     const kaydetDugmesi = form.querySelector('button[type=submit]:not([data-onay])');
     const onayDugmesi = form.querySelector('#fa-onayla');
@@ -2562,6 +2589,13 @@
     form.addEventListener('submit', UI.kilitli(async (e) => {
       e.preventDefault();
       if (kaydediliyor || kilitli || !formAktifMi()) return;
+      // Adı yazılmamış dolu satır kaydederken atılmasın; önce adı istenir
+      const adsiz = satirlarEl().find((tr) => bos(deger(tr, 'urun_adi')) && ['barkod', 'miktar', 'birim_fiyat', 'tutar'].some((a) => !bos(deger(tr, a))));
+      if (adsiz) {
+        adsiz.hidden = false;
+        deger(adsiz, 'urun_adi').focus();
+        return UI.toast(WebDil.t('{n}. satırın ürün adı boş. Adını yazın ya da satırı silin.', { n: satirlarEl().indexOf(adsiz) + 1 }), 'error');
+      }
       const v = Object.fromEntries(new FormData(form));
       // KDV dilimleri satır satır alanlardan listeye çevrilir (boş satır atılır)
       v.kdv_dilimleri = [0, 1, 2, 3].map((n) => {
@@ -2704,7 +2738,9 @@
     };
     document.addEventListener('keydown', kisayol);
 
-    container.querySelector('#fa-geri').addEventListener('click', () => {
+    container.querySelector('#fa-geri').addEventListener('click', async () => {
+      if (kaydedilmemisVar() && !(await UI.onay('Bu faturada kaydedilmemiş değişiklik var. Listeye dönerseniz yazdıklarınız kaybolur.', { baslik: 'Kaydedilmemiş değişiklik', onayMetni: 'Kaydetmeden dön', vazgecMetni: 'Faturada kal', tehlikeli: true }))) return;
+      if (!container.isConnected || view.acik !== f.id) return;
       view.acik = null;
       view.render(view.kok || container);
     });
@@ -2721,7 +2757,7 @@
         const d = await res.json().catch(() => null);
         if (!res.ok) throw new Error(d?.error || 'Özgün belge kaydedilemedi');
         UI.toast(d.okuma_yolu === 'ocr' && d.uzanti === 'pdf' ? 'Özgün PDF saklandı; metin katmanı yok, OCR ile okunmalı' : 'Özgün belge saklandı', 'success');
-        if (ayrintiOturumu === oturum) await ayrintiCiz(container, view);
+        if (ayrintiOturumu === oturum) await yazilaniKoruyarakCiz();
       } catch (err) {
         UI.toast(err.message, 'error');
       }
@@ -2850,7 +2886,11 @@
         try {
           await Api.put(`/api/faturalar/${f.id}/kalem/${b.dataset.bagla}/ilac`, { ilac_id: Number(b.dataset.ilacId), revizyon: f.revizyon });
           UI.toast('Satır katalogdaki ürüne bağlandı', 'success');
-          ayrintiCiz(container, view);
+          if (kaydedilmemisVar()) {
+            const tr = govde.querySelector(`tr[data-sira="${Number(b.dataset.bagla)}"]`);
+            if (tr) tr.dataset.ilac = String(Number(b.dataset.ilacId));
+          }
+          await yazilaniKoruyarakCiz();
         } catch (err) {
           b.disabled = false;
           UI.toast(err.message, 'error');

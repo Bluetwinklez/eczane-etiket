@@ -55,6 +55,7 @@ module.exports = defineConfig({
       'stok-analizi.spec.js',
       'fatura-kontrol.spec.js',
       'fatura-elle-giris.spec.js',
+      'fatura-duzeltme.spec.js',
       'kor-kapanis.spec.js',
       'kasa-acik-gun.spec.js',
       'skt-etiketi.spec.js',

@@ -18,7 +18,8 @@
     iskonto_orani: 'İskonto %', kdv_orani: 'KDV %', kdv_tutari: 'KDV', tutar: 'Tutar', psf: 'PSF'
   };
 
-  const y2 = (n) => Math.round(n * 100) / 100;
+  // İkili kayan noktadaki kıl payı eksik (1,005 x 100 = 100,49999…) kuruşu aşağı yuvarlatmasın
+  const y2 = (n) => Math.round(Number((n * 100).toPrecision(12))) / 100;
   const bosMu = (v) => v === null || v === undefined || String(v).trim() === '';
   const sayiAl = (v) => {
     if (bosMu(v)) return null;
@@ -78,6 +79,30 @@
     if (['miktar', 'birim_fiyat', 'iskonto_orani'].includes(alan) && s._elle.tutar === 'belge') delete s._elle.tutar;
     if (['miktar', 'birim_fiyat', 'iskonto_orani', 'kdv_orani', 'tutar'].includes(alan) && s._elle.kdv_tutari === 'belge') delete s._elle.kdv_tutari;
     return s;
+  }
+
+  // Başlıktaki belge iskontosu satır toplamından düşülür, KDV orantılı azalır (sunucudaki faturaKontrol ile aynı kural).
+  function belgeIskontosuDus(netTl, kdvTl, iskontoTl) {
+    const [net, kdv, isk] = [netTl, kdvTl, iskontoTl].map((v) => kurus(Number(v) || 0));
+    if (!(isk > 0) || !(net > 0) || isk >= net) return { net: net / 100, kdv: kdv / 100, dusuldu: false };
+    return { net: (net - isk) / 100, kdv: Math.round((kdv * (net - isk)) / net) / 100, dusuldu: true };
+  }
+
+  // Satırlardan fatura toplamları. Satırlarda zaten indirilmiş iskonto başlıkta da toplam olarak yazıyorsa ikinci kez düşülmez.
+  function satirToplamlari(satirlar, iskonto) {
+    let net = 0;
+    let kdv = 0;
+    let satirIskontosu = 0;
+    for (const s of satirlar) {
+      const tutar = kurus(Number(s.tutar) || 0);
+      net += tutar;
+      kdv += kurus(Number(s.kdv_tutari) || 0);
+      const brut = Number(s.miktar) * Number(s.birim_fiyat);
+      if (Number(s.iskonto_orani) > 0 && Number.isFinite(brut)) satirIskontosu += Math.max(0, kurus(brut) - tutar);
+    }
+    const basliktaki = kurus(Number(sayiAl(iskonto)) || 0);
+    const satirdaVar = satirIskontosu > 0 && Math.abs(basliktaki - satirIskontosu) <= 100;
+    return belgeIskontosuDus(net / 100, kdv / 100, satirdaVar ? 0 : basliktaki / 100);
   }
 
   // Satırı ikiye böler: miktar ve MF tam sayı olarak paylaşılır, tutar ve KDV miktar oranında kuruşa bölünür;
@@ -297,7 +322,7 @@
 
   // ---- Sabit toplam alanı ----
   // Faturada yazan toplam boşsa fark hesaplanmaz (eksik değer sıfır sayılmaz).
-  function ozet(satirlar, faturaToplami, ekKontrol = 0) {
+  function ozet(satirlar, faturaToplami, ekKontrol = 0, iskonto = null) {
     let net = 0;
     let kdv = 0;
     let adet = 0;
@@ -322,6 +347,13 @@
     const faturada = sayiAl(faturaToplami);
     const yazan = faturada === null || Number.isNaN(faturada) ? null : faturada;
     const hata = hatalar(satirlar);
+    // Belge iskontosu satırlarda düşülmüş de olabilir, yalnız başlıkta da: yazan toplama yakın olan kullanılır
+    const indirimli = belgeIskontosuDus(net / 100, kdv / 100, sayiAl(iskonto));
+    if (yazan !== null && indirimli.dusuldu) {
+      const uzaklik = (n, k) => Math.abs(kurus(yazan) - (n + k));
+      const [n, k] = [kurus(indirimli.net), kurus(indirimli.kdv)];
+      if (uzaklik(n, k) < uzaklik(net, kdv)) [net, kdv] = [n, k];
+    }
     return {
       net: net / 100, kdv: kdv / 100, hesaplanan: (net + kdv) / 100, faturada: yazan,
       fark: yazan === null ? null : (kurus(yazan) - (net + kdv)) / 100,
@@ -562,7 +594,7 @@
   const FaturaTablo = {
     ALANLAR, ALAN_ADI, OTOMATIK, YOL_ADI, BELGE_DURUMU,
     sayiCoz, bosSatir, satirHesapla, alanDegisti, bol, birlestir, birlestirmeEngeli, satirSil, gecmisOlustur,
-    yapistirmaCoz, cokHucreliMi, yapistir, kopyalaMetni, topluDuzenle, ozet, hatalar, sonrakiHata, gtinGecerli,
+    yapistirmaCoz, cokHucreliMi, yapistir, kopyalaMetni, topluDuzenle, satirToplamlari, ozet, hatalar, sonrakiHata, gtinGecerli,
     konumKutusu, kaynakBul, ilerleme, duzenKur, sayfaTasi, sayfaKaydir, grupAyir, grupBirlestir, gruplaGovdesi, oneriOnaylanabilir
   };
 

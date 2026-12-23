@@ -439,6 +439,8 @@ function duzeltmeHatasi(b) {
     }
     for (const [alan, [ad, alt, ust]] of Object.entries(KALEM_SAYI)) if (sayiHatasi(k[alan], alt, ust)) return `${sira}: ${ad} geçersiz`;
     if (!bos(k.parti_no) && (!metinMi(k.parti_no) || String(k.parti_no).length > 100)) return `${sira}: Parti numarası geçersiz`;
+    // Adı olmayan satır kayda girmez; yazılmış miktar ve tutar sessizce atılmaz
+    if ((bos(k.urun_adi) || !String(k.urun_adi).trim()) && ['barkod', 'miktar', 'birim_fiyat', 'tutar'].some((alan) => !bos(k[alan]) && String(k[alan]).trim())) return `${sira}: ürün adı boş. Adını yazın ya da satırı silin.`;
     if (!bos(k.skt) && !(typeof k.skt === 'string' && gecerliGun(k.skt.trim()))) return `${sira}: SKT takvimde olan bir gün olmalı`;
   }
   return null;
