@@ -560,7 +560,7 @@
     const boyut = () => (kok.isConnected ? yerlestir() : window.removeEventListener('resize', boyut));
     window.addEventListener('resize', boyut);
     document.body.appendChild(kok);
-    SayfaIsleri.pencereBagla(container, kok, kok.querySelector('.fa-gorucu-ust'));
+    SayfaIsleri.pencereBagla(container, kok);
     cizim();
     kok.querySelector('[data-g=kapat]').focus();
     return kok;
@@ -903,9 +903,21 @@
     const listeSorgu = new URLSearchParams(qs);
     listeSorgu.set('sayfali', '1');
     if (imlecler.at(-1)) listeSorgu.set('imlec', imlecler.at(-1));
-    const [{ kayitlar: liste, sonraki_imlec: sonrakiImlec }, klasor, o] = await Promise.all([
-      Api.get(`/api/faturalar?${listeSorgu}`), Api.get('/api/faturalar/klasor'), Api.get(`/api/faturalar/ozet?${qs}`)
+    // Onay bekleyen fatura seçili dönemin dışında kalsa da gösterilir ve sayılır
+    const bekleyenQs = (f.bas || f.bit) && !f.durum
+      ? new URLSearchParams(Object.entries({ ...f, bas: '', bit: '', durum: 'onay_bekleyen' }).filter(([, v]) => v)).toString() : '';
+    const [{ kayitlar: donemListesi, sonraki_imlec: sonrakiImlec }, klasor, o, bekleyenler, bekleyenOzet] = await Promise.all([
+      Api.get(`/api/faturalar?${listeSorgu}`), Api.get('/api/faturalar/klasor'), Api.get(`/api/faturalar/ozet?${qs}`),
+      bekleyenQs ? Api.get(`/api/faturalar?${bekleyenQs}&sayfali=1`) : null, bekleyenQs ? Api.get(`/api/faturalar/ozet?${bekleyenQs}`) : null
     ]);
+    if (bekleyenOzet) o.onay_bekleyen = bekleyenOzet.adet;
+    else if (f.durum === 'onay_bekleyen') o.onay_bekleyen = o.adet;
+    const donemDisi = (x) => {
+      const gun = x.tarih || x.olusturma.slice(0, 10);
+      return Boolean(f.bas && gun < f.bas || f.bit && gun > f.bit);
+    };
+    const onceden = imlecler.length === 1 ? (bekleyenler?.kayitlar || []).filter(donemDisi).slice(0, 5) : [];
+    const liste = [...onceden, ...donemListesi];
     if (!container.isConnected || listeIstekleri.get(container) !== istek) return;
     // İstek sürerken başlayan yazma da geç gelen yanıtın çizilmesini erteler.
     if (otomatik && aramaSuruyor()) {
@@ -913,6 +925,10 @@
       return;
     }
     view.listeSayfasi = { qs, imlecler };
+    // Yan menüdeki sayı bu listeninkiyle aynı kalır
+    if (typeof CustomEvent === 'function' && (bekleyenQs || !f.bas && !f.bit) && (!f.durum || f.durum === 'onay_bekleyen') && !f.q && !f.tip && !f.tedarikci && !f.odeme_sekli && !f.odeme_durumu) {
+      document.dispatchEvent(new CustomEvent('eczam:onay-bekleyen', { detail: Number(o.onay_bekleyen) || 0 }));
+    }
     const siralamaDugmesi = ([a, e]) => {
       const aktif = f.sirala === a;
       const ok = aktif ? (f.yon === 'artan' ? ' ▲' : ' ▼') : '';
@@ -933,6 +949,8 @@
           <header class="fa-calisma-baslik">
             <h2 id="fa-liste-baslik" class="gizli-metin">Gelen faturalar (${faturaSayisi(o.adet)})</h2>
           </header>
+          ${f.q || suzgecOzeti(f).length ? `<p class="fa-suzgec-etkin" id="fa-suzgec-etkin"><span>Süzgeç etkin: ${UI.esc(suzgecOzeti(f).join(' · '))}</span> <button type="button" class="secondary" data-fa-temizle>Temizle</button></p>` : ''}
+          ${onceden.length && !(ilkCizim ? o.aralik_disi : container.querySelector('#fa-aralik-disi')) ? `<p class="fa-suzgec-etkin" id="fa-bekleyen-notu"><span>İlk ${onceden.length} fatura başka dönemden; onayınızı beklediği için gösteriliyor, toplama girmez.</span> <button type="button" class="secondary" data-fa-bekleyenler>Onay bekleyenlerin hepsi (${faturaSayisi(o.onay_bekleyen)})</button></p>` : ''}
           ${
           liste.length
             ? `<div class="tablo-kaydir fa-calisma-tablo" tabindex="0" role="region" aria-label="Gelen faturalar tablosu"><table aria-label="Gelen faturalar">
@@ -968,7 +986,7 @@
     if (ilkCizim) container.innerHTML = `
       <div class="fa-liste-filtre">
         <div class="fa-arac-satiri">
-          <div class="fa-filtre-ara"><label for="fa-q" class="gizli-metin">Ara</label><input id="fa-q" placeholder="Tedarikçi, fatura no, VKN, ürün ya da barkod" value="${UI.esc(f.q || '')}" /></div>
+          <div class="fa-filtre-ara"><label for="fa-q" class="gizli-metin">Ara</label><input id="fa-q" data-sayfa-gecisi placeholder="Tedarikçi, fatura no, VKN, ürün ya da barkod" value="${UI.esc(f.q || '')}" /></div>
           <label for="fa-donem" class="gizli-metin">Dönem</label>
           <select id="fa-donem">${DONEMLER.map(([k, ad]) => `<option value="${k}" ${donemBul(f) === k ? 'selected' : ''}>${ad}</option>`).join('')}</select>
           <button type="button" class="secondary" id="fa-suzgec-ac" aria-expanded="${Boolean(view.suzgecAcik)}" aria-controls="fa-suzgec"><span>Süzgeç</span> <span class="badge" id="fa-suzgec-sayi" ${suzgecSayisi(f) ? '' : 'hidden'}>${suzgecSayisi(f)}</span></button>
@@ -1013,7 +1031,7 @@
         </div>
       </div>
         <div id="fa-yukleme" role="status" hidden><div style="display:flex;gap:8px;align-items:center;margin-bottom:10px"><progress max="1" style="flex:1" aria-label="Yükleme"></progress><span class="form-ipucu"></span></div></div>
-        ${o.aralik_disi ? `<div class="card" id="fa-aralik-disi" style="margin-bottom:8px;padding:8px 16px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span style="flex:1;min-width:200px">Bu tarih aralığında yüklenen <b>${o.aralik_disi}</b> faturanın fatura tarihi başka bir döneme düşüyor; bu yüzden listede görünmüyor.</span><button type="button" class="secondary" id="fa-tarihsiz">Tarih süzgecini kaldır</button></div>` : ''}
+        ${o.aralik_disi ? `<div class="fa-suzgec-etkin" id="fa-aralik-disi"><span>Bu tarih aralığında yüklenen <b>${o.aralik_disi}</b> faturanın fatura tarihi başka bir döneme düşüyor${onceden.length ? '; onayınızı bekleyenler listenin başında, toplama girmez' : ', bu yüzden listede görünmüyor'}.</span> <button type="button" class="secondary" id="fa-tarihsiz">Tarih süzgecini kaldır</button></div>` : ''}
         ${klasor.aktif ? `<p class="form-ipucu" id="fa-klasor-durum">Gelen fatura klasörü açık.${klasor.son ?
           ` Son tarama: ${UI.tarih(klasor.son.tarih)} · ${klasor.son.alinan} alındı · ${klasor.son.tekrar} tekrar · ${klasor.son.hatali} hatalı.${klasor.son.hata ? ' ' + UI.esc(klasor.son.hata) : ''}` : ' Henüz tarama yapılmadı.'}</p>` : ''}
       <div class="fa-calisma-alani" data-secim="${view.secimAcik ? '1' : ''}">
@@ -1158,14 +1176,44 @@
 
     }
     const yenile = () => listeCiz(container, view, [null]).catch((e) => UI.toast(e.message, 'error'));
+    // Onay bekleyenler dönemden bağımsız listelenir; başka duruma geçince önceki dönem geri gelir
+    const durumSec = (k) => {
+      if (k === 'onay_bekleyen') {
+        view.oncekiDonem = [f.bas, f.bit];
+        f.bas = f.bit = '';
+      } else if (f.durum === 'onay_bekleyen' && view.oncekiDonem) {
+        [f.bas, f.bit] = view.oncekiDonem;
+        view.oncekiDonem = null;
+      }
+      f.durum = k;
+    };
+    const suzgeciTemizle = () => {
+      durumSec('');
+      Object.assign(f, { tip: '', tedarikci: '', odeme_sekli: '', odeme_durumu: '', q: '' });
+      const alan = container.querySelector('#fa-q');
+      if (alan) alan.value = '';
+      return yenile();
+    };
+    container.querySelector('[data-fa-temizle]')?.addEventListener('click', () => suzgeciTemizle().then(() => container.querySelector('#fa-q')?.focus()));
+    container.querySelector('[data-fa-bekleyenler]')?.addEventListener('click', () => {
+      durumSec('onay_bekleyen');
+      yenile().then(() => container.querySelector('[data-fa-durum="onay_bekleyen"]')?.focus());
+    });
     if (ilkCizim) {
+      // Arama metni yalnız bu ziyarette kalır: sayfa saklanıp geri gelirse de boş başlar
+      view.kok?.addEventListener?.('eczam:sayfa-gosterildi', () => {
+        const alan = container.querySelector('#fa-q');
+        if (!alan || !view.filtre?.q) return;
+        alan.value = view.filtre.q = '';
+        yenile();
+      });
       for (const dugme of container.querySelectorAll('[data-fa-dosya]')) {
         dugme.addEventListener('click', () => container.querySelector(`#${dugme.dataset.faDosya}`).click());
       }
       container.querySelectorAll('[data-fa-durum]').forEach((dugme) =>
         dugme.addEventListener('click', () => {
           if ((f.durum || '') === dugme.dataset.faDurum) return;
-          f.durum = dugme.dataset.faDurum;
+          durumSec(dugme.dataset.faDurum);
           yenile().then(() => container.querySelector(`[data-fa-durum="${f.durum}"]`)?.focus());
         })
       );
@@ -1198,10 +1246,7 @@
         container.querySelector('.fa-calisma-alani').dataset.secim = view.secimAcik ? '1' : '';
       });
       container.querySelector('#fa-suzgec-ac').addEventListener('click', () => suzgecAc(!view.suzgecAcik));
-      container.querySelector('#fa-suzgec-temizle').addEventListener('click', () => {
-        Object.assign(f, { durum: '', tip: '', tedarikci: '', odeme_sekli: '', odeme_durumu: '' });
-        yenile();
-      });
+      container.querySelector('#fa-suzgec-temizle').addEventListener('click', suzgeciTemizle);
       container.querySelector('#fa-donem').addEventListener('change', (e) => {
         if (e.target.value === 'ozel') {
           suzgecAc(true);
@@ -1220,7 +1265,8 @@
         depodanFaturaAc(container, view, yenile).catch((e) => UI.toast(e.message, 'error')));
       for (const [id, alan] of [['#fa-bas', 'bas'], ['#fa-bit', 'bit'], ['#fa-durum', 'durum'], ['#fa-tip', 'tip'], ['#fa-tedarikci', 'tedarikci'], ['#fa-odeme-sekli', 'odeme_sekli'], ['#fa-sirala', 'sirala'], ['#fa-yon', 'yon']])
         container.querySelector(id).addEventListener('change', (e) => {
-          f[alan] = e.target.value;
+          if (alan === 'durum') durumSec(e.target.value);
+          else f[alan] = e.target.value;
           yenile();
         });
     }
@@ -1581,6 +1627,15 @@
   }
   // Kapalı panelde kalan etkin seçimler; çiplerde zaten görünen durum sayılmaz
   const suzgecSayisi = (f) => [f.tip, f.tedarikci, f.odeme_sekli, f.odeme_durumu, f.durum && !DURUM_CIPLERI.some(([k]) => k === f.durum)].filter(Boolean).length;
+  // Listenin üstünde yazan etkin arama ve süzgeçler
+  const suzgecOzeti = (f) => [
+    f.q && `arama “${f.q}”`,
+    f.durum && DURUM_SECENEK.find(([k]) => k === f.durum)?.[1],
+    f.tip && TIP_SECENEK.find(([k]) => k === f.tip)?.[1],
+    f.tedarikci,
+    f.odeme_sekli && ODEME_SEKLI[f.odeme_sekli]?.[1],
+    f.odeme_durumu && ODEME_HIZLI.find(([k]) => k === f.odeme_durumu)?.[1]
+  ].filter(Boolean);
 
   const KOLON = [
     ['urun_adi', 'Ürün', 'text', '260px'],
@@ -3619,11 +3674,14 @@
       }
       // "#faturalar?durum=hata", "#faturalar?sekme=raporlar", "#faturalar?tedarikci=...", "#faturalar?fatura=12" gibi adresler
       const sorgu = ctx?.sorgu;
+      // Başka sayfadan gelince arama boş başlar
+      if (ctx && view.kok !== container && view.filtre) view.filtre.q = '';
       const gecerliSekmeler = ['liste', 'onay', 'kalemler', 'tedarikciler', 'fiyat', 'odemeler', 'iadeler', 'eksik', 'analizler', 'raporlar', 'arsiv', 'kuyruk', 'depo', 'ekstre'];
       let sorguUygulandi = false;
       const durumSorgu = sorgu?.get?.('durum');
       if (durumSorgu && DURUM_SECENEK.some(([k]) => k === durumSorgu)) {
         view.filtre = { bas: '', bit: '', q: '', durum: durumSorgu };
+        view.oncekiDonem = [ayBasi(), bugun()];
         view.sekme = 'liste';
         view.acik = null;
         sorguUygulandi = true;

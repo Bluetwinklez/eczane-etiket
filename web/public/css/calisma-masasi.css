@@ -267,6 +267,14 @@
 .kabuk :is(.zil-sayi, .avatar, .ez-cta-k, .ozet-saat, .tk, .v15-cnt, .v15-kpi-baslik, .gst-not, .v15-ctype, .v15-tag, .v15-time, .v15-asgn, .badge), .kabuk .content :is(small, .form-ipucu), .kabuk .v15-wrap :is(.ez-kbd, .v15-fpill, .v15-ccnt, .v15-cnum, .v15-cdesc, .mono, .gst-gorev-ikon, .v15-sgk *, .v15-footer *, .v15-ins-sub, .v15-pbnet-baslik, .v15-f12-k, .v15-sbtn, .v15-tool, .v15-tool *, .v15-kpi a, .gst-gorevler *), .kabuk :is(.marka-alt, .rol) { font-size: 12.5px !important; }
 
 /* ---- Telefon alt gezinmesi: beş simge, yanında asistan ---- */
+@media (min-width: 601px) and (max-width: 800px) {
+  body > #hs-fab { display: none; }
+  body > .kabuk ~ #asistan-pencere { bottom: calc(max(12px, env(safe-area-inset-bottom)) + 8px); }
+  body:has(#asistan-pencere:not([hidden])) #alt-cubuk { right: 66px; }
+  /* %200 yakınlaştırma: ödeme satırı tek sıra olur, okutma alanı görünür kalır */
+  .satis-ekran .odeme-sonuc { flex-direction: row; align-items: stretch; }
+  .satis-ekran .odeme-sonuc > * { flex: 1 1 50%; }
+}
 @media (max-width: 600px) {
   .alt-cubuk a.aktif { flex: 0 0 auto; padding: 0; width: 44px; }
   .alt-cubuk a.aktif span { display: none; }
@@ -310,3 +318,5 @@
 :root[data-renk="mavi"] .content:has(.fa-yan-panel) > * { animation: none; }
 /* Telefonda klavyeyle ya da kaydırmayla gelinen öğe alt gezinmenin altında kalmaz */
 @media (max-width: 800px) { html:has(#alt-cubuk) { scroll-padding-bottom: 90px; } }
+.fa-suzgec-etkin { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 0; padding: 6px 0; color: var(--ez-text-2); font-size: 14px; }
+.kabuk .content .fa-suzgec-etkin button { min-height: 32px; padding: 0 8px; border-color: transparent; background: transparent; color: var(--ez-accent-fg); }

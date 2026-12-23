@@ -16,6 +16,7 @@ module.exports = defineConfig({
       'sade-tasarim.spec.js',
       'tiklanabilirlik.spec.js',
       'kasa-okutma.spec.js',
+      'fatura-bekleyen-suzgec.spec.js',
       'fatura-yukleme-netlik.spec.js',
       'tutar-yazimi.spec.js',
       'siparis-teslim.spec.js',

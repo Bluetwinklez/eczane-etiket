@@ -261,7 +261,7 @@ test('fotoğraf yüklemesi ve OCR arkada tamamlanır', async ({ page, eczam }) =
     await icerik(page).locator('[data-sayfa]').first().click();
     const gorucu = page.getByRole('dialog', { name: 'Fatura görüntüleyici' });
     await gorucu.locator('[data-g=dondur]').click();
-    await gorucu.getByRole('combobox', { name: 'Başka sayfaya geç' }).selectOption('destek');
+    await git(page, 'destek');
     await expect(gorucu).toBeHidden();
     await kimliklerBenzersiz(page);
     await page.keyboard.press('Escape');
@@ -365,7 +365,7 @@ test('veri taşıma: yoklama sayfa dışında sürer, sonuç penceresi kendi say
   const bekleme = await geciktir(page, '**/api/veri-tasima/aktarim');
   await page.locator('#vt-aktar').click();
   const onay = page.getByRole('dialog', { name: 'Veri aktarımını başlat' });
-  await onay.getByLabel('Başka sayfaya geç').selectOption('destek');
+  await git(page, 'destek');
   await expect(pencere(page)).toHaveCount(0);
   await git(page, 'veri-tasima');
   await onay.getByRole('button', { name: 'Aktarımı başlat' }).click();
@@ -491,7 +491,7 @@ test('açık formdan menüye geçilir ve sorgulu dönüş taslağı silmez', asy
   await page.locator('#yeni-gider-btn').click();
   const alan = pencere(page).locator('[name=aciklama]');
   await alan.fill('S1 bekleyen form');
-  await pencere(page).getByRole('combobox', { name: 'Başka sayfaya geç' }).selectOption('destek');
+  await git(page, 'destek');
   await expect(page.locator('#nav a.active')).toHaveAttribute('href', '#destek');
   await kimliklerBenzersiz(page);
   await expect(pencere(page)).toHaveCount(0);
@@ -565,7 +565,8 @@ test('fatura listesi geç yanıtla çizilirken arama alanını ve odağı korur'
   expect(await ilkAlan.evaluate((eleman) => eleman === document.activeElement)).toBe(true);
   await git(page, 'destek');
   await git(page, 'faturalar');
-  await expect(alan).toHaveValue('Deneme Urun 1 ');
+  // Arama metni sayfalar arasında taşınmaz
+  await expect(alan).toHaveValue('');
 });
 
 test('Reçete Kontrol başvuru aramasının sonuçları alanı veya odağı değiştirmez', async ({ page, eczam }) => {

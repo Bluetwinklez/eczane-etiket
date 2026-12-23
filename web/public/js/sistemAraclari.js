@@ -176,6 +176,7 @@ const SistemAraclari = (() => {
     try {
       sessionStorage.removeItem(ANAHTAR.kilitli);
       await Api.post('/api/auth/logout');
+      Api.oturumAcildi(false);
     } catch { /* İsteğe bağlı işlem başarısız olduğunda akış devam eder. */ }
     window.location.href = 'login.html';
   }

@@ -217,6 +217,15 @@ function navOlustur() {
   if (typeof SistemAraclari !== 'undefined') SistemAraclari.tasarimUygula();
 }
 
+function sekmeSayaciYaz(anahtar, sayi, sinif) {
+  const el = document.querySelector(`[data-sekme-sayac="${anahtar}"]`);
+  if (!el) return;
+  el.hidden = !sayi;
+  el.textContent = sayi > 99 ? '99+' : String(sayi);
+  el.className = `sekme-sayac ${sinif}`;
+  if (anahtar === 'faturalar') el.title = WebDil.t('Onay bekleyen faturaları göster');
+}
+
 function ustMenuRozetGuncelle(veri) {
   const ogeler = Array.isArray(veri?.ogeler) ? veri.ogeler : [];
   const stokKodlari = new Set(['kritik_stok', 'skt_gecmis', 'skt_yakin']);
@@ -228,15 +237,9 @@ function ustMenuRozetGuncelle(veri) {
     stokSayi += o.sayi;
     stokKritik ||= o.seviye === 'danger' || o.kod === 'kritik_stok';
   }
-  const yaz = (anahtar, sayi, sinif) => {
-    const el = document.querySelector(`[data-sekme-sayac="${anahtar}"]`);
-    if (!el) return;
-    el.hidden = !sayi;
-    el.textContent = sayi > 99 ? '99+' : String(sayi);
-    el.className = `sekme-sayac ${sinif}`;
-  };
-  yaz('ilaclar', stokSayi, stokKritik ? 'sekme-sayac--kritik' : 'sekme-sayac--uyari');
-  yaz('faturalar', adet(veri?.fatura?.okunmamis), 'sekme-sayac--uyari');
+  sekmeSayaciYaz('ilaclar', stokSayi, stokKritik ? 'sekme-sayac--kritik' : 'sekme-sayac--uyari');
+  // Fatura listesindeki "Onay bekleyen" ile aynı sayı; tıklanınca o faturalar açılır
+  sekmeSayaciYaz('faturalar', adet(ogeler.find((o) => o.kod === 'fatura_onay_bekliyor')?.sayi), 'sekme-sayac--uyari');
 }
 
 // Telefondaki alt sekme cubugu: en sik kullanilan sayfalar + tum menuyu acan dugme
@@ -332,6 +335,10 @@ function ustMenuOlaylariniBagla() {
       return;
     }
     if (!e.target.closest('a[data-key]')) return;
+    if (e.target.closest('[data-sekme-sayac="faturalar"]') && !e.ctrlKey && !e.metaKey) {
+      e.preventDefault();
+      location.hash = 'faturalar?durum=onay_bekleyen';
+    }
     acilirlariKapat();
     cekmeceAc(false);
   });
@@ -597,12 +604,12 @@ function alanIlkDegeri(alan) {
 function sayfaPenceresiAc(sayfa, html, secenek) {
   const odak = document.activeElement;
   const modal = kabukPencereAc(html, secenek);
-  if (sayfa) sayfaPenceresiniBagla(sayfa, modal, modal.firstElementChild);
+  if (sayfa) sayfaPenceresiniBagla(sayfa, modal);
   if (sayfa && sayfa !== aktifSayfa && odak?.isConnected) odak.focus();
   return modal;
 }
 
-function sayfaPenceresiniBagla(sayfa, modal, menuYeri) {
+function sayfaPenceresiniBagla(sayfa, modal) {
   if (sayfa !== aktifSayfa && !sayfa.sakliKok) {
     modal.remove();
     return;
@@ -613,21 +620,6 @@ function sayfaPenceresiniBagla(sayfa, modal, menuYeri) {
     modal.dataset.sayfadaSakla = '';
     sayfa.sakliKok.appendChild(modal);
   }
-  const secim = document.createElement('select');
-  secim.dataset.sayfaGecisi = '';
-  secim.style.width = 'auto';
-  secim.style.maxWidth = '100%';
-  secim.setAttribute('aria-label', WebDil.t('Başka sayfaya geç'));
-  secim.add(new Option(WebDil.t('Başka sayfaya geç'), ''));
-  for (const item of NAV.filter(menuIcinRolUygunMu)) {
-    if (item.key !== sayfa.key) secim.add(new Option(item.label, item.key));
-  }
-  secim.addEventListener('change', () => {
-    const hedef = secim.value;
-    secim.value = '';
-    if (hedef) location.hash = hedef;
-  });
-  menuYeri.appendChild(secim);
 }
 
 const SEKME_OLAYI = 'eczam:sekme';
@@ -725,11 +717,11 @@ const SayfaIsleri = {
       document.addEventListener('visibilitychange', degisti);
     });
   },
-  pencereBagla(content, modal, menuYeri) {
+  pencereBagla(content, modal) {
     const sayfa = SAYFA_KAYITLARI.get(content);
     if (sayfa) {
       modal.dataset.sayfadaSakla = '';
-      sayfaPenceresiniBagla(sayfa, modal, menuYeri);
+      sayfaPenceresiniBagla(sayfa, modal);
     }
   },
   async izle(content, is, bildir = true) {
@@ -924,6 +916,7 @@ async function oturumKapandi() {
 async function init() {
   try {
     const { user } = await Api.get('/api/auth/me');
+    Api.oturumAcildi(true);
     if (user.sifre_degistirilmeli || user.iki_adim_kurulum_gerekli) {
       window.location.href = 'login.html';
       return;
@@ -1194,12 +1187,14 @@ async function init() {
 
   document.getElementById('logout-btn').addEventListener('click', UI.kilitli(async () => {
     await Api.post('/api/auth/logout');
+    Api.oturumAcildi(false);
     window.location.href = 'login.html';
   }));
 
   sayfaIsleriniIzle();
   window.addEventListener('hashchange', rotayiRenderEt);
   BildirimMerkezi.baslat(ustMenuRozetGuncelle);
+  document.addEventListener('eczam:onay-bekleyen', (e) => sekmeSayaciYaz('faturalar', e.detail, 'sekme-sayac--uyari'));
   TelefonEslesme.baslat(CURRENT_USER);
   SistemAraclari.baslat(CURRENT_USER);
   window.AsistanPenceresi.baslat(NAV.filter(menuIcinRolUygunMu).map(({ key }) => key));
