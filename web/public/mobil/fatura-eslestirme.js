@@ -286,7 +286,35 @@
     form.elements.kart.focus();
   }
 
+  // Satır formunda miktar, fiyat, iskonto ya da KDV oranı değişince tutar ve KDV yeniden hesaplanır.
+  // Kullanıcının yazdığı tutar korunur; o zaman fark formda hemen görünür.
+  function kalemHesabiBagla(form, para) {
+    const y2 = (n) => Math.round(Number((n * 100).toPrecision(12))) / 100;
+    const oku = (ad) => global.SayiOku.alan(form.elements[ad]);
+    const yazildi = {};
+    const not = form.querySelector('[data-kalem-fark]');
+    const yaz = (ad, n) => {
+      form.elements[ad].value = global.SayiOku.yaz(n);
+      const okunan = form.elements[ad].nextElementSibling;
+      if (okunan?.classList.contains('sayi-okunan')) okunan.hidden = true;
+    };
+    form.addEventListener('input', (e) => {
+      const ad = e.target.name;
+      if (ad === 'tutar' || ad === 'kdv_tutari') yazildi[ad] = e.target.value.trim() !== '';
+      const [miktar, fiyat, iskonto, oran] = ['miktar', 'birim_fiyat', 'iskonto_orani', 'kdv_orani'].map(oku);
+      const hesap = miktar === null || fiyat === null ? NaN : y2(miktar * fiyat * (1 - (iskonto || 0) / 100));
+      if (['miktar', 'birim_fiyat', 'iskonto_orani', 'tutar'].includes(ad) && !yazildi.tutar && Number.isFinite(hesap)) yaz('tutar', hesap);
+      const tutar = oku('tutar');
+      if (['miktar', 'birim_fiyat', 'iskonto_orani', 'tutar', 'kdv_orani', 'kdv_tutari'].includes(ad) && !yazildi.kdv_tutari
+        && oran !== null && tutar !== null && Number.isFinite(tutar * oran)) yaz('kdv_tutari', y2((tutar * oran) / 100));
+      const farkli = yazildi.tutar && Number.isFinite(hesap) && Number.isFinite(tutar) && Math.abs(tutar - hesap) >= 0.015;
+      not.hidden = !farkli;
+      not.textContent = farkli ? `Tutar uyuşmuyor. Miktar × fiyat: ${para(hesap)}` : '';
+    });
+  }
+
   global.FaturaEslestirme = {
+    kalemHesabiBagla,
     tedarikciSecAc,
     duzenlenebilirMi, eslesmeyenler, stokEngeliMetni, baslikDegisiklikleri, satirOnerileri, kartHtml, uyarilarHtml, eslestirmeAc, baslikAc
   };

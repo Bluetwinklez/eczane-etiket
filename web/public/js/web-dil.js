@@ -2362,6 +2362,8 @@ const WebDil = (() => {
     "Gider tipi": "Expense type",
     "Gider": "Expense",
     "Seçin…": "Choose…",
+    "miktar × fiyat: {tutar}": "quantity × price: {tutar}",
+    "✗ {n} satırda tutar, miktar × fiyatla uyuşmuyor": "✗ Amount does not match quantity × price in {n} row(s)",
     "Tedarikçiyi seçin": "Choose the supplier",
     "Vergi no": "Tax number",
     "Firma adı": "Company name",

@@ -2340,12 +2340,14 @@ window.EczamEklenti = (M) => {
         <label class="ft-kalem-alan"><span>Miktar</span><input name="miktar" type="text" inputmode="decimal" data-sayi="2" data-eksi value="${esc(window.SayiOku.yaz(kalem.miktar))}" /></label>
         <label class="ft-kalem-alan"><span>MF</span><input name="mf" type="text" inputmode="decimal" data-sayi="2" data-eksi value="${esc(window.SayiOku.yaz(kalem.mf))}" /></label>
         <label class="ft-kalem-alan"><span>Birim fiyat</span><input name="birim_fiyat" type="text" inputmode="decimal" data-sayi="6" data-eksi value="${esc(window.SayiOku.yaz(kalem.birim_fiyat))}" /></label>
+        <label class="ft-kalem-alan"><span>İskonto %</span><input name="iskonto_orani" type="text" inputmode="decimal" data-sayi="4" value="${esc(window.SayiOku.yaz(kalem.iskonto_orani))}" /></label>
         <label class="ft-kalem-alan"><span>KDV %</span><input name="kdv_orani" type="text" inputmode="decimal" data-sayi="2" data-eksi value="${esc(window.SayiOku.yaz(kalem.kdv_orani))}" /></label>
         <label class="ft-kalem-alan"><span>KDV tutarı</span><input name="kdv_tutari" type="text" inputmode="decimal" data-sayi="2" data-eksi value="${esc(window.SayiOku.yaz(kalem.kdv_tutari))}" /></label>
         <label class="ft-kalem-alan"><span>Tutar</span><input name="tutar" type="text" inputmode="decimal" data-sayi="2" data-eksi value="${esc(window.SayiOku.yaz(kalem.tutar))}" /></label>
         <label class="ft-kalem-alan"><span>Parti no</span><input name="parti_no" type="text" maxlength="100" value="${esc(kalem.parti_no || '')}" /></label>
         <label class="ft-kalem-alan"><span>SKT</span><input name="skt" type="date" value="${esc(kalem.skt || '')}" /></label>
       </div>
+      <p class="ft-kalem-uyari" data-kalem-fark role="status" hidden></p>
       <div class="ft-kalem-form-dugmeler">
         <button type="submit" class="hap">Kaydet</button>
         <button type="button" class="hap" data-vazgec>Vazgeç</button>
@@ -2505,6 +2507,7 @@ window.EczamEklenti = (M) => {
         const form = document.createElement('form');
         form.className = 'ft-kalem-form';
         form.innerHTML = kalemFormHtml({ miktar: 1, mf: 0, kdv_orani: 10 });
+        FE.kalemHesabiBagla(form, tl);
         form.querySelector('[data-vazgec]').addEventListener('click', () => {
           if (islem !== 'duzenle') return;
           form.remove();
@@ -2552,6 +2555,7 @@ window.EczamEklenti = (M) => {
       const form = document.createElement('form');
       form.className = 'ft-kalem-form';
       form.innerHTML = kalemFormHtml(kalem);
+      FE.kalemHesabiBagla(form, tl);
       form.querySelector('[data-vazgec]').addEventListener('click', () => {
         if (islem !== 'duzenle') return;
         form.remove();

@@ -5,7 +5,7 @@ const { stogaAlinabilirMi } = require('./faturaHareketi');
 const { anlikGoruntu, olayKaydet, bagliMaliHareket } = require('./faturaGecmisi');
 const { belgeAdaylari } = require('./faturaKimligi');
 const { barkodlaBul } = require('./faturaEslesme');
-const { kontrolListesi } = require('./faturaKontrol');
+const { kontrolListesi, elleTutarsizSatir } = require('./faturaKontrol');
 const { faturaSatirMaliyetleri } = require('./faturaMaliyet');
 const { kabulKaydet } = require('./routes/malKabul');
 const { koliTuru, carpanOku } = require('./koliCarpani');
@@ -36,6 +36,8 @@ function engel(f, satirlar, onayli) {
   }
   const koliEksik = satirlar.find((k) => koliTuru(k.birim) && !carpanOku(f.sube_id, f, k.ilac_id, koliTuru(k.birim)));
   if (koliEksik) return `${koliEksik.sira}. satırın birimi "${koliEksik.birim.trim()}". Mal Kabul ekranında 1 ${koliTuru(koliEksik.birim)} içinde kaç kutu olduğunu girin.`;
+  const tutarsiz = elleTutarsizSatir(f, satirlar);
+  if (tutarsiz) return tutarsiz;
   // Kontrol kutusunu işaretlemek yanlış okunan miktarı düzeltmez.
   const sorun = kontrolListesi(f, satirlar).find((m) => m.sorun &&
     (!onayli || ['toplam', 'kdv', 'mukerrer'].includes(m.kod)));

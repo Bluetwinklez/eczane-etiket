@@ -17,6 +17,7 @@
   document.documentElement.lang = dil;
 
   const SOZLUK = {
+    'İskonto %': 'Discount %',
     'Tedarikçiyi seçin': 'Choose the supplier',
     'Vergi no': 'Tax number',
     'Firma adı': 'Company name',
@@ -529,6 +530,7 @@
 
   // Birlesik / degiskenli metinler icin kurallar: [desen, uretici]
   const KURALLAR = [
+    [/^Tutar uyuşmuyor\. Miktar × fiyat: (.+)$/, (m) => `The amount does not match. Quantity × price: ${m[1]}`],
     [/^(\d+) satış · ([\d.,]+ ₺)$/, (m) => `${m[1]} ${m[1] === '1' ? 'sale' : 'sales'} · ${m[2]}`],
     [/^Kaydedilemeyen diğer kayıt: (\d+)$/, (m) => `Other entries not recorded: ${m[1]}`],
     [/^(\d+) kayıt kabul edilmedi; ana ekrandan inceleyin$/, (m) => `${m[1]} ${m[1] === '1' ? 'entry was' : 'entries were'} refused; review from the home screen`],

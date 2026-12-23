@@ -14,6 +14,7 @@ const { malKabulGeriAl } = require('../malKabulGeriAl');
 const { adaylariBul, faturayaBagla } = require('../malKabulBaglama');
 const { kabulBorcuYaz } = require('../malKabulBorc');
 const FT = require('../faturaTedarikcisi');
+const { elleTutarsizSatir } = require('../faturaKontrol');
 const KOLI = require('../koliCarpani');
 const SKT = require('../sktUyari');
 
@@ -594,6 +595,10 @@ function kabulKaydet(req) {
   }
   const stokIzni = stogaAlinabilirMi(fatura);
   if (!stokIzni.izinli) return yanit(409, { error: stokIzni.hata, kod: stokIzni.kod });
+  if (fatura) {
+    const tutarsiz = elleTutarsizSatir(fatura, db.prepare('SELECT * FROM fatura_kalemleri WHERE fatura_id = ? ORDER BY sira').all(fatura.id));
+    if (tutarsiz) return yanit(409, { error: tutarsiz, kod: 'satir_tutarsiz' });
+  }
   if (fatura && fatura.para_birimi !== 'TRY') return yanit(409, {
     error: 'Dövizli veya para birimi belirsiz fatura stoğa alınamaz. Stok maliyeti, alış fiyatı ve tedarikçi borcu yalnız TL ile işlenir.', kod: 'fatura_doviz'
   });
