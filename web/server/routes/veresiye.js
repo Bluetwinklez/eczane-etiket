@@ -2,7 +2,7 @@ const { yerelGun, sqlYerelGun } = require('../zaman');
 const express = require('express');
 const { tutarOku } = require('../girdi');
 const { db } = require('../db');
-const { TAHSILAT_ODEMELERI, gecerliTahsilat, tahsilatTarihi, musteriBakiyesi, veresiyeAlacagi, cariHareketEkle, yuvarla } = require('../cari');
+const { TAHSILAT_ODEMELERI, alinanTahsilat, tahsilatTarihi, musteriBakiyesi, veresiyeAlacagi, cariHareketEkle, yuvarla } = require('../cari');
 const { requireRole } = require('../auth');
 const OP = require('../odemePlani');
 const CC = require('../cariCiktilar');
@@ -21,7 +21,7 @@ router.get('/', (req, res) => {
       `SELECT m.id, m.ad_soyad, m.telefon, m.veresiye_limiti,
               ${BAKIYE_SQL} AS bakiye,
               MAX(c.tarih) AS son_hareket,
-              MAX(CASE WHEN ${gecerliTahsilat('c')} THEN ${tahsilatTarihi('c')} END) AS son_tahsilat,
+              MAX(CASE WHEN ${alinanTahsilat('c')} THEN ${tahsilatTarihi('c')} END) AS son_tahsilat,
               MIN(CASE WHEN c.tip = 'borc' AND c.ters_hareket_id IS NULL THEN c.tarih END) AS ilk_borc
        FROM musteriler m
        JOIN cari_hareketler c ON c.musteri_id = m.id
@@ -50,7 +50,7 @@ router.get('/', (req, res) => {
 
   const ayBasi = yerelGun().slice(0, 7) + '-01';
   const buAyTahsilat = db
-    .prepare(`SELECT COALESCE(SUM(tutar), 0) AS t FROM cari_hareketler WHERE ${gecerliTahsilat()} AND ${sqlYerelGun('tarih')} >= ?`)
+    .prepare(`SELECT COALESCE(SUM(tutar), 0) AS t FROM cari_hareketler WHERE ${alinanTahsilat()} AND ${sqlYerelGun('tarih')} >= ?`)
     .get(ayBasi).t;
 
   res.json({

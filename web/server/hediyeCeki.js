@@ -58,7 +58,7 @@ function cekSatislariGunluk(subeId, gunSql, bas, bit) {
     sonuc[g] ||= { satis_nakit: 0, satis_kart: 0, iptal_nakit: 0, iptal_kart: 0 };
     sonuc[g][alan] = y2(sonuc[g][alan] + t);
   };
-  for (const r of db.prepare(`SELECT ${gunSql('olusturma')} AS g, odeme_tipi, SUM(tutar) AS t FROM hediye_cekleri WHERE sube_id = ? AND ${gunSql('olusturma')} BETWEEN ? AND ? GROUP BY g, odeme_tipi`).all(subeId, bas, bit))
+  for (const r of db.prepare(`SELECT ${gunSql('olusturma')} AS g, odeme_tipi, SUM(tutar) AS t FROM hediye_cekleri WHERE sube_id = ? AND olusturma BETWEEN date(?, '-2 days') AND date(?, '+3 days') AND ${gunSql('olusturma')} BETWEEN ? AND ? GROUP BY g, odeme_tipi`).all(subeId, bas, bit, bas, bit))
     ekle(r.g, r.odeme_tipi === 'nakit' ? 'satis_nakit' : 'satis_kart', r.t);
   // Iptal: kullanilmamis cek iade edildi, para musteriye geri verildi
   for (const r of db.prepare(`SELECT ${gunSql('iptal_tarihi')} AS g, odeme_tipi, SUM(tutar) AS t FROM hediye_cekleri WHERE sube_id = ? AND durum = 'iptal' AND iptal_tarihi IS NOT NULL AND ${gunSql('iptal_tarihi')} BETWEEN ? AND ? GROUP BY g, odeme_tipi`).all(subeId, bas, bit))

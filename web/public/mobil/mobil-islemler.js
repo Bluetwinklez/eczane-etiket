@@ -1185,7 +1185,11 @@ window.EczamEklenti = (M) => {
         <div class="kart bg-krem"><h2>Kör kasa kapanışı</h2><p>${durum}</p>${kapanis}</div>`, { geri: true });
     }
     const satirlar = [
-      ['Nakit', k.nakit], ['Kart', k.kart], ['SGK', k.sgk], ['Veresiye', k.veresiye]
+      ['Nakit', k.nakit],
+      ...(k.devir_nakit ? [[k.devir_nakit > 0 ? 'Önceki kapanıştan sonra kasaya giren nakit' : 'Önceki kapanıştan sonra kasadan çıkan nakit', k.devir_nakit, tarihKisa(k.devir_tarih)]] : []),
+      ...(k.devir_acik_nakit ? [['Kapatılmayan günlerden devir', k.devir_acik_nakit, k.acik_gunler.map((g) => tarihKisa(g.tarih)).join(', ')]] : []),
+      ...(k.devir_nakit || k.devir_acik_nakit ? [['Sayımda beklenen nakit', k.beklenen_nakit]] : []),
+      ['Kart', k.kart], ['SGK', k.sgk], ['Veresiye', k.veresiye]
     ];
     cerceve(
       'Günün Kasası',
@@ -1193,11 +1197,12 @@ window.EczamEklenti = (M) => {
       `${cevrimdisiNot(k)}
        <div class="kart bg-yesil"><h2>Günün cirosu</h2><div class="tutar">${tl(k.toplam)}</div>
          <div class="fark">${k.zaten_kapatildi ? 'Kasa kapatıldı ✓' : 'Kasa henüz kapatılmadı'}</div></div>
-       <div class="kart bg-krem" style="padding:8px 16px">${satirlar.map(([a, v]) => `<div class="satir"><div class="ad">${a}</div><span class="rozet">${tl(v)}</span></div>`).join('')}
+       <div class="kart bg-krem" style="padding:8px 16px">${satirlar.map(([a, v, alt]) => `<div class="satir"><div class="ad">${a}${alt ? `<small>${esc(alt)}</small>` : ''}</div><span class="rozet">${tl(v)}</span></div>`).join('')}
          ${k.tahsilat ? `<div class="satir"><div class="ad">Veresiye tahsilatı<small>${k.tahsilat_cek ? 'Yalnız nakit ve kartla alınan kısım kasa toplamına dahil' : k.tahsilat_havale ? 'Havale/EFT dışındaki kısım nakit/kart toplamına dahil' : 'Nakit/kart toplamına dahil'}</small></div><span class="rozet yesil">${tl(k.tahsilat)}</span></div>` : ''}
          ${k.tahsilat_havale ? `<div class="satir"><div class="ad">Havale/EFT tahsilat<small>Bankaya gelir, kasaya girmez</small></div><span class="rozet">${tl(k.tahsilat_havale)}</span></div>` : ''}
          ${k.tahsilat_cek ? `<div class="satir"><div class="ad">Çek/senet tahsilat<small>Kasaya ve karta girmez</small></div><span class="rozet">${tl(k.tahsilat_cek)}</span></div>` : ''}
          ${k.iade ? `<div class="satir"><div class="ad">İadeler</div><span class="rozet kirmizi">${tl(k.iade)}</span></div>` : ''}</div>
+       ${k.eski_kapanis && !k.zaten_kapatildi ? `<p class="alt-yazi"><span>Son kapanış:</span> ${tarihKisa(k.eski_kapanis)} · <span>Daha eski günlerin nakdi devredilmez.</span></p>` : ''}
        ${kapanis}`,
       { geri: true }
     );

@@ -246,7 +246,7 @@ function islemler(subeId, { bas, bit }) {
   const kabul = db.prepare(`SELECT COUNT(*) AS teslimat, COALESCE(SUM((SELECT SUM(k.adet + k.mf) FROM mal_kabul_kalemleri k
       WHERE k.mal_kabul_id = m.id)), 0) AS urun FROM mal_kabulleri m WHERE m.sube_id = ? AND m.geri_alma_tarihi IS NULL AND ${yerel('m.tarih')}`).get(subeId, bas, bit);
   const hareket = db.prepare(`SELECT
-      COUNT(*) FILTER (WHERE tip = 'odeme' AND COALESCE(odeme_sekli, '') <> 'iade' AND ters_odeme_id IS NULL AND ters_hareket_id IS NULL) AS odeme,
+      COUNT(*) FILTER (WHERE tip = 'odeme' AND ${require('./cari').devirOdemesiDegil()} AND COALESCE(odeme_sekli, '') <> 'iade' AND ters_odeme_id IS NULL AND ters_hareket_id IS NULL) AS odeme,
       COUNT(*) FILTER (WHERE tip = 'odeme' AND odeme_sekli = 'iade' AND ters_hareket_id IS NULL) AS cari_iade
     FROM tedarikci_hareketleri WHERE sube_id = ? AND ${yerel('tarih')}`).get(subeId, bas, bit);
   const uyusmazlik = ekstreUyusmazliklari(subeId);
