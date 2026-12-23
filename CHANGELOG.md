@@ -5,6 +5,22 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.132]
+
+### Kasa
+
+- Son kapanıştan beri kapatılmamış günler Kasa Kapanışı ekranında tarih ve net nakitle listelenir; her biri oradan ayrıca kapatılabilir. Kapatılmazsa nakitleri bugünün beklenen nakdine "Kapatılmayan günlerden devir" satırıyla eklenir ve kapanış geçmişinde, X raporunda ve telefondaki Günün Kasası'nda da görünür.
+- Nakdi bir kapanışa devredilen gün sonradan ayrıca kapatılamaz; o günün kasa hareketi silinemez, tahsilatı geri alınamaz. Hiç kapanış yapmamış ya da son kapanışı 31 günden eski olan eczanede geçmiş günler devredilmez; ekran son kapanışın tarihini yazar.
+- Kasa kapatılırken beklenen nakit yeniden okunur; ekran açıkken başka kasada satış yapıldıysa yeni tutar gösterilip onay istenir.
+- Kasa hareketi eklemek ya da silmek, yazılmış sayılan nakdi ve notu artık silmez.
+- Eski programdan taşınan müşteri alacağı artık kasada nakit ve tahsilat sayılmaz, "son tahsilat" tarihini değiştirmez; daha önce taşınmış kayıtlar da düzelir, müşteri bakiyesi aynı kalır. Taşınan tedarikçi alacağı da yapılmış ödeme gibi sayılmaz ve banka hareketine önerilmez.
+
+### Telefon
+
+- Telefon bildirimine dokununca ilgili kayıt açılır (fatura, gün sonu, tek ürün kritik stoktaysa o ürün); kayıt silinmişse ya da yetki yoksa bildirim listesi uyarıyla açılır.
+- Oturum kapalıyken dokunulan kayıt girişten sonra açılır, başka kullanıcı girerse açılmaz. Bildirimde yalnız tür ve kayıt numarası gider.
+- Android'de telefon uygulamasının güncellenmesi gerekir. iPhone ve Android yolu taklit eklentiyle denendi; gerçek telefonda denenmedi.
+
 ## [1.14.131]
 
 ### Veresiye
