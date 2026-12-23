@@ -246,6 +246,35 @@ function dosyaAc(yol) {
   }
 }
 
+function cozucuSec(fd, sifre) {
+  const bas = Buffer.alloc(64);
+  const okunan = fs.readSync(fd, bas, 0, bas.length, 0);
+  return require('./bulutYedek').yedekCozuculeri(bas.subarray(0, okunan), sifre);
+}
+
+async function akisiAyir(akis, { cozuculer, sifreli }, ayirici, parcadan) {
+  try {
+    await pipeline(akis, ...cozuculer, async (kaynak) => {
+      for await (const parca of kaynak) {
+        ayirici.yaz(parca);
+        parcadan(parca.length);
+      }
+      ayirici.bitir();
+    });
+  } catch (err) {
+    if (yerHatasiMi(err)) throw err;
+    // Şifreli dosyada içerik ancak sonda doğrulanır; çözülemeyen veri de yanlış şifre ya da bozuk dosyadır.
+    const nedenBelli = err.code === 'YEDEK_GECERSIZ' && err.message !== BOZUK && err.message !== TUR_YANLIS;
+    if (sifreli && !nedenBelli) throw kullaniciHatasi('Şifre yanlış ya da dosya bozuk.');
+    throw err.code === 'YEDEK_GECERSIZ' ? err : kullaniciHatasi(BOZUK);
+  }
+}
+
+async function akisiKapat(fd, akis) {
+  if (!akis) fs.closeSync(fd);
+  else if (!akis.closed) await new Promise((resolve) => akis.once('close', resolve).destroy());
+}
+
 // Dosyayı hazırlık veritabanına aktarır; yalnızca özet (sıra aralıkları, sütun adları, küçük alanlar) döner.
 async function asamayaYaz({ yol, sifre, dizin }) {
   const { yedekSurumuDenetle } = require('./yedek');
@@ -254,9 +283,7 @@ async function asamayaYaz({ yol, sifre, dizin }) {
   let akis;
   try {
     alanDenetle(dizin, fs.fstatSync(fd).size);
-    const bas = Buffer.alloc(64);
-    const okunan = fs.readSync(fd, bas, 0, bas.length, 0);
-    const { atla, cozuculer, sifreli } = require('./bulutYedek').yedekCozuculeri(bas.subarray(0, okunan), sifre);
+    const cozum = cozucuSec(fd, sifre);
     baglanti = new DatabaseSync(path.join(dizin, ASAMA));
     // Yarım kalırsa dosya silinir; geri alma günlüğü ve disk eşitlemesi gerekmez.
     baglanti.exec('PRAGMA journal_mode = OFF; PRAGMA synchronous = OFF; CREATE TABLE satirlar (id INTEGER PRIMARY KEY, veri TEXT NOT NULL); BEGIN');
@@ -295,34 +322,41 @@ async function asamayaYaz({ yol, sifre, dizin }) {
     });
     let sonrakiDenetim = 32 * MB;
     // Dosyayı bundan sonra akış kapatır (hata olsa da).
-    akis = fs.createReadStream(null, { fd, start: atla, highWaterMark: MB });
-    try {
-      await pipeline(akis, ...cozuculer, async (kaynak) => {
-        for await (const parca of kaynak) {
-          ayirici.yaz(parca);
-          ozet.bayt += parca.length;
-          if (ozet.bayt >= sonrakiDenetim) {
-            sonrakiDenetim += 32 * MB;
-            alanDenetle(dizin, 0);
-          }
-        }
-        ayirici.bitir();
-      });
-    } catch (err) {
-      if (yerHatasiMi(err)) throw err;
-      // Şifreli dosyada içerik ancak sonda doğrulanır; çözülemeyen veri de yanlış şifre ya da bozuk dosyadır.
-      const nedenBelli = err.code === 'YEDEK_GECERSIZ' && err.message !== BOZUK && err.message !== TUR_YANLIS;
-      if (sifreli && !nedenBelli) throw kullaniciHatasi('Şifre yanlış ya da dosya bozuk.');
-      throw err.code === 'YEDEK_GECERSIZ' ? err : kullaniciHatasi(BOZUK);
-    }
+    akis = fs.createReadStream(null, { fd, start: cozum.atla, highWaterMark: MB });
+    await akisiAyir(akis, cozum, ayirici, (boy) => {
+      ozet.bayt += boy;
+      if (ozet.bayt >= sonrakiDenetim) {
+        sonrakiDenetim += 32 * MB;
+        alanDenetle(dizin, 0);
+      }
+    });
     baglanti.exec('COMMIT');
     if (!ozet.tablolar.length) throw kullaniciHatasi(TUR_YANLIS);
     for (const [, t] of ozet.tablolar) t.kolonlar = [...t.kolonlar];
     return ozet;
   } finally {
     baglanti?.close();
-    if (!akis) fs.closeSync(fd);
-    else if (!akis.closed) await new Promise((resolve) => akis.once('close', resolve).destroy());
+    await akisiKapat(fd, akis);
+  }
+}
+
+// Yedeğin tablolarını ve satır sayılarını dosyayı baştan sona okuyarak çıkarır; hiçbir yere yazmaz.
+async function tabloSayilari({ yol, sifre }) {
+  const fd = dosyaAc(yol);
+  let akis;
+  try {
+    const cozum = cozucuSec(fd, sifre);
+    const sayilar = {};
+    const ayirici = new YedekAyirici({
+      liste(p) { if (p[0] === 'tablolar') sayilar[p[1]] = 0; },
+      eleman(p) { if (p[0] === 'tablolar') sayilar[p[1]]++; },
+      deger() {}
+    });
+    akis = fs.createReadStream(null, { fd, start: cozum.atla, highWaterMark: MB });
+    await akisiAyir(akis, cozum, ayirici, () => {});
+    return sayilar;
+  } finally {
+    await akisiKapat(fd, akis);
   }
 }
 
@@ -391,4 +425,4 @@ async function geciciKalintilariSil() {
   }
 }
 
-module.exports = { YER_YOK, yerHatasiMi, geciciKalintilariSil, sinirlar, YedekAyirici, AsamaListesi, listeMi, alanDenetle, asamaAc, hazirla };
+module.exports = { YER_YOK, BOZUK, TUR_YANLIS, yerHatasiMi, geciciKalintilariSil, sinirlar, YedekAyirici, AsamaListesi, listeMi, alanDenetle, asamaAc, hazirla, tabloSayilari };

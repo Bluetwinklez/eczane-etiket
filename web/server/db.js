@@ -2964,7 +2964,7 @@ function bakimiBaslat() {
     setTimeout(guvenli('optimize', () => vtOptimize()), 2 * 60 * 1000),
     setInterval(guvenli('optimize', () => vtOptimize()), 6 * 60 * 60 * 1000),
     setInterval(guvenli('wal', () => walBakimi()), 60 * 1000),
-    setInterval(guvenli('bos alan', () => bosAlanBakimi()), 60 * 60 * 1000),
+    setInterval(guvenli('bos alan', () => (require('./yazmaKilidi').bakimda() ? null : bosAlanBakimi())), 60 * 60 * 1000),
   ];
   for (const z of bakimZamanlayicilari) z.unref();
   return true;

@@ -7,6 +7,7 @@
 // Kapanmış ayın raporu değişmez sürüm olarak saklanır; sonradan değişen veri yeni sürüm ve fark kaydı üretir.
 const { createHash } = require('node:crypto');
 const { db, ayarOku } = require('./db');
+const { arkaIs, bakimda } = require('./yazmaKilidi');
 const { alisDonemi } = require('./alisDonem');
 const { cariDonemi, cariHareketleri, acikCariFaturalari } = require('./cariDonem');
 const { ayDegisimi, ayAraligi, giderDonemi } = require('./alisDegisim');
@@ -722,6 +723,7 @@ async function kapanisKuyrugunuIsle({ simdiAy = oAy(), subeId = null, sinir = 12
       ORDER BY ay, sube_id LIMIT ?`).all(...(subeId ? [simdiAy, subeId, sinir] : [simdiAy, sinir]));
     const olaylar = [];
     for (const s of satirlar) {
+      if (bakimda()) break; // geri yükleme bekliyor: kalan aylar kuyrukta durur
       let veri;
       try {
         veri = await hesapla(s.sube_id, s.ay);
@@ -796,7 +798,7 @@ const kuyruktaMi = (subeId, ay) => kuyrukDegisimi(subeId, ay) !== null;
 
 function kapanisZamanlayicisiBaslat() {
   if (process.env.ECZAM_DEMO === '1') return null;
-  const tik = () => kapanisKuyrugunuIsle().catch((hata) => console.error('Ay sonu alış arşivi işlenemedi:', hata?.message));
+  const tik = () => arkaIs(() => kapanisKuyrugunuIsle()).catch((hata) => console.error('Ay sonu alış arşivi işlenemedi:', hata?.message));
   // Açılışı bekletmez: ilk tur sunucu açıldıktan bir dakika sonra, sonra her on dakikada bir.
   setTimeout(tik, 60_000).unref();
   const t = setInterval(tik, 10 * 60_000);

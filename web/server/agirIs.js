@@ -591,6 +591,7 @@ if (!isMainThread && workerData?.hafif) {
     ['ilacTamListe', () => require('./routes/ilaclar').agirIsler.tamListe],
     ['yedekExport', () => require('./yedek').yedekDisaAktar],
     ['yedekTesti', () => (_baglanti, veri) => require('./yedek').yedekTestiSonucuAkisla(veri.dosya, veri)],
+    ['yedekOzeti', () => (_baglanti, veri) => require('./yedekAkisi').tabloSayilari(veri)],
     ['yedekHazirla', () => (_baglanti, veri) => require('./yedekAkisi').hazirla(veri)],
     ['gunlukYedek', () => (baglanti, veri) => require('./yedek').gunlukYedekIsi(baglanti, veri)],
     ['harcamaDegisimi', () => require('./routes/aylikRapor').agirIsler.harcamaDegisimi],

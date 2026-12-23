@@ -4,6 +4,7 @@ const { yerelGun, gecerliGun, saatFarki } = require('../zaman');
 // Eczam bunlari recete satisi olarak kaydeder ve stoktan duser. Resmi, yayinlanmis servistir:
 // https://medeczane.sgk.gov.tr/eczane/EczaneStokWebServisleri.pdf
 const { db, ayarOku, ayarYaz } = require('../db');
+const { arkaIs, bakimda } = require('../yazmaKilidi');
 const { partiCikis } = require('../partiler');
 const { gtinAnahtar, hareketYaz } = require('../its');
 const { iptalsizSatis } = require('../satisIptali');
@@ -523,7 +524,7 @@ async function kilitle(subeId, ne, is) {
     throw new X.KamuHatasi(T.kilitli(subeId) === 'eksik' ? 'Eksik günler alınıyor; bitmesini bekleyin ya da durdurun' : 'Medula ile bağlantı şu an sürüyor; bitmesini bekleyin', null, 'mesgul');
   }
   try {
-    return await is();
+    return await arkaIs(is, { bekle: true });
   } finally {
     birak();
   }
@@ -557,6 +558,7 @@ const otomatikEsitle = (subeId) => kilitle(subeId, 'alma', async () => {
   try {
     const sonuclar = [];
     for (const g of gunler) {
+      if (bakimda()) break; // geri yükleme bekliyor: kalan günler sonraki turda alınır
       const sonuc = await kayitliAl(subeId, null, g, { otomatik: true });
       sonuclar.push(sonuc);
       // Ilerleme yalnizca canli aktarim tamamlandiginda saklanir; deneme/test onizlemesi telafi penceresini kapatmaz
@@ -605,6 +607,7 @@ function isiYurut(subeId, is) {
     T.isYaz(subeId, is);
     while (is.sira < is.gunler.length) {
       if (durdurulacak.has(subeId)) { is.durum = 'iptal'; break; }
+      if (bakimda()) return; // geri yükleme bekliyor: iş yarım kalır, zamanlayıcı kaldığı günden sürdürür
       try {
         if (ayarlar(subeId).mod !== 'canli') throw new X.KamuHatasi('Bağlantı canlı değil', null, 'ayar');
         const kullanici = db.prepare('SELECT id FROM kullanicilar WHERE id = ?').get(is.kullanici_id ?? 0)?.id ?? null;
@@ -628,7 +631,7 @@ function isiYurut(subeId, is) {
 }
 // 5 dakikada bir: yarım kalan iş sürdürülür, zamanı gelen şubenin günü alınır
 async function zamanlayiciTuru(subeId) {
-  if (T.kilitli(subeId)) return;
+  if (T.kilitli(subeId) || bakimda()) return;
   const d = durum(subeId);
   if (d.takip.is?.yarim && d.mod === 'canli' && d.hazir && !d.takip.durduruldu) await eksikSurdur(subeId);
   if (d.otomatik && d.hazir && d.kayit_yapar && T.zamaniGeldi(subeId)) await otomatikEsitle(subeId);

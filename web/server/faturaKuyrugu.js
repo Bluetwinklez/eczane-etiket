@@ -10,6 +10,7 @@ const path = require('node:path');
 const os = require('node:os');
 const { randomUUID } = require('node:crypto');
 const { db } = require('./db');
+const { arkaIs, bakimda } = require('./yazmaKilidi');
 const FB = require('./faturaBelge');
 const { metindenFaturaCoz } = require('./faturaMetinCoz');
 const { qrCoz, sayiCoz } = require('./faturaOku');
@@ -712,13 +713,18 @@ async function grupTaslagi(grup) {
 
 function pompala() {
   if (!calisma.bagimlilar) return;
+  // Yedek geri yüklenirken yeni belge başlamaz; bakım bitince kuyruk kendiliğinden sürer
+  if (bakimda()) {
+    void arkaIs(() => {}, { bekle: true }).then(tetikle);
+    return;
+  }
   const sinir = eszamanli();
   // Taslak hazırlığı da dosya okur ve PDF işler. Aynı bütçeden bir yer kullanır.
   if (!calisma.taslakta && calisma.aktif.size < sinir) {
     const grup = siradakiGrup();
     if (grup) {
       calisma.taslakta = grup;
-      grupTaslagi(grup).finally(() => {
+      arkaIs(() => grupTaslagi(grup)).finally(() => {
         calisma.taslakta = null;
         tetikle();
       });
@@ -730,7 +736,7 @@ function pompala() {
     const belge = siradakiBelge([...calisanSubeler]) || (calisanSubeler.size ? siradakiBelge() : null);
     if (!belge) break;
     calisma.aktif.set(belge.id, belge.sube_id);
-    belgeIsle(belge).finally(() => {
+    arkaIs(() => belgeIsle(belge)).finally(() => {
       calisma.aktif.delete(belge.id);
       tetikle();
     });

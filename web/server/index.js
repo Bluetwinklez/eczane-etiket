@@ -78,8 +78,10 @@ if (demo) console.log(`Demo modu acik (${demo.satis} ornek satis eklendi)`);
 // boylece /api/health hazirlik yaniti agir zamanlayici modullerini beklemez.
 function arkaPlanIsleriniBaslat() {
   if (kapaniyor) return;
+  const { arkaIs, bakimda } = require('./yazmaKilidi');
   const kalintiSil = () => void require('./yedekAkisi').geciciKalintilariSil();
   kalintiSil();
+  require('./belgeDosyalari').sabitKalintilariSil();
   setInterval(kalintiSil, 60 * 60 * 1000).unref();
   // Geri yükleme yarıda kesildiyse eski belgeler yerine konur
   try {
@@ -107,13 +109,15 @@ function arkaPlanIsleriniBaslat() {
   {
     const { db: vt } = require('./db');
     setInterval(async () => {
+      if (bakimda()) return;
       const its = require('./kamu/its');
       for (const { id } of vt.prepare('SELECT id FROM subeler').all()) {
-        if (its.ayarlar(id).mod !== 'kapali') await its.gonder(id).catch((err) => console.error('ITS gonderim hatasi', err.message));
+        if (its.ayarlar(id).mod !== 'kapali') await arkaIs(() => its.gonder(id)).catch((err) => console.error('ITS gonderim hatasi', err.message));
       }
     }, 2 * 60 * 1000).unref();
     // Bekleme suresi, durdurma ve yarim kalan is medulaTakip.js'te tutulur; burada yalnizca bakilir
     setInterval(async () => {
+      if (bakimda()) return;
       const medula = require('./kamu/medula');
       for (const { id } of vt.prepare('SELECT id FROM subeler').all()) {
         await medula.zamanlayiciTuru(id).catch((err) => console.error('Medula esitleme hatasi', err.message));
@@ -124,6 +128,7 @@ function arkaPlanIsleriniBaslat() {
   {
     const { db: vt } = require('./db');
     const calistir = () => {
+      if (bakimda()) return;
       try {
         if (!vt.prepare("SELECT 1 FROM ileri_fiyatlar WHERE durum = 'bekliyor' LIMIT 1").get()) return;
         require('./routes/fiyatListesi').ileriFiyatlariUygula();

@@ -451,9 +451,8 @@ function paketOzgunBelgeleri(subeId, faturaIdleri) {
 }
 
 // ---- Yedek ----
-function yedegeAl(kayitlar) {
-  const dosyalar = [];
-  const disarida = [];
+// Dosyaları teker teker verir; sığmayan ya da okunamayan belgenin numarası disarida listesine eklenir.
+function* yedekParcalari(kayitlar, disarida) {
   const gorulen = new Set();
   let toplam = 0;
   for (const k of kayitlar) {
@@ -472,9 +471,12 @@ function yedegeAl(kayitlar) {
       continue;
     }
     toplam += veri.length;
-    dosyalar.push({ sube_id: k.sube_id, sha256: k.sha256, uzanti: k.uzanti, veri: veri.toString('base64') });
+    yield { sube_id: k.sube_id, sha256: k.sha256, uzanti: k.uzanti, veri: veri.toString('base64') };
   }
-  return { dosyalar, disarida };
+}
+function yedegeAl(kayitlar) {
+  const disarida = [];
+  return { dosyalar: [...yedekParcalari(kayitlar, disarida)], disarida };
 }
 
 // Geri yüklemeden önce doğrular; dönen işlev dosyaları yazar ({ geriAl, tamamla }).
@@ -523,5 +525,5 @@ module.exports = {
   pdfMetniCikar, pdfOku, pdfHatasi, satirlar, hucreler, metinOlustur, metinKatmani,
   ekstreTablosu, ekstrePdfTablosu, bakiyeDogrula, bakiyeCoz,
   ozgunListesi, ozgunGetir, ayniOzgun, ozgunKaydet, yazilanlariGeriAl, sahipsizleriKaldir, govdedenOzgunler,
-  paketOzgunBelgeleri, yedegeAl, yuklemeyeHazirla
+  paketOzgunBelgeleri, yedekParcalari, yedegeAl, yuklemeyeHazirla
 };

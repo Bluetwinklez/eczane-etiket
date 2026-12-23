@@ -111,41 +111,33 @@ function bulutYedekleri(klasor) {
     .sort((a, b) => (a.dosya < b.dosya ? 1 : -1));
 }
 
-const bulutVerisi = (metin, a) => (a.sifre ? sifrele(metin, a.sifre) : zlib.gzipSync(Buffer.from(metin)));
-
-// Ağır işçide sıkıştırma ve şifreleme önceden yapılır: { ayar, veri } ya da { ayar, hata }. Ayarlı değilse null.
-function bulutaHazirla(metin) {
+// Ayarlıysa bulut kopyasının hedefi; değilse null. Kopya yerel yedekle aynı anda, aynı parçalardan yazılır (yedekYazici.js).
+function bulutHedefi(simdi = new Date()) {
   const a = ayarlar();
   if (!a.aktif || !a.klasor) return null;
+  const d = simdi.toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
+  const dosya = `Eczam-yedek-${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)}-${d.slice(9, 15)}.${a.sifre ? 'eczam' : 'json.gz'}`;
+  return { klasor: a.klasor, dosya, gecici: path.join(a.klasor, dosya + '.' + crypto.randomUUID() + '.tmp'), sifre: a.sifre, gzip: true, sakla: a.sakla, tarih: simdi.toISOString() };
+}
+
+// Tamamlanan kopyayı yerine koyar, eskileri temizler. İşçide çalışır: yavaş bir eşitleme klasörü kasaları bekletmez.
+function bulutuTamamla(hedef, { bulut, bulutHatasi }) {
   try {
-    return { ayar: a, veri: bulutVerisi(metin, a) };
+    if (bulutHatasi) throw bulutHatasi;
+    fs.renameSync(hedef.gecici, path.join(hedef.klasor, hedef.dosya));
+    for (const eski of bulutYedekleri(hedef.klasor).slice(Math.max(1, Number(hedef.sakla) || 30))) fs.unlinkSync(path.join(hedef.klasor, eski.dosya));
+    return { durum: 'tamam', dosya: hedef.dosya, boyut: bulut.boyut, sifreli: Boolean(hedef.sifre) };
   } catch (err) {
-    return { ayar: a, hata: err.message };
+    fs.rmSync(hedef.gecici, { force: true });
+    return { durum: 'hata', mesaj: err.code === 'ENOSPC' ? 'Diskte yer kalmadı' : err.message };
   }
 }
 
-// Yedek metnini bulut klasorune yazar; eskileri temizler. Ayarli degilse null.
-// hazir: bulutaHazirla sonucu (ayar ve veri ana iş parçacığı dışında üretilmiş).
-function bulutaYaz(metin, simdi = new Date(), hazir = null) {
-  const a = hazir ? hazir.ayar : ayarlar();
-  if (!hazir && (!a.aktif || !a.klasor)) return null;
-  let sonuc;
-  try {
-    fs.mkdirSync(a.klasor, { recursive: true });
-    const d = simdi.toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
-    const ad = `Eczam-yedek-${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)}-${d.slice(9, 15)}.${a.sifre ? 'eczam' : 'json.gz'}`;
-    if (hazir?.hata) throw new Error(hazir.hata);
-    const veri = hazir ? hazir.veri : bulutVerisi(metin, a);
-    const gecici = path.join(a.klasor, ad + '.tmp');
-    fs.writeFileSync(gecici, veri);
-    fs.renameSync(gecici, path.join(a.klasor, ad));
-    for (const eski of bulutYedekleri(a.klasor).slice(Math.max(1, Number(a.sakla) || 30))) fs.unlinkSync(path.join(a.klasor, eski.dosya));
-    sonuc = { durum: 'tamam', dosya: ad, boyut: veri.length, sifreli: Boolean(a.sifre) };
-  } catch (err) {
-    sonuc = { durum: 'hata', mesaj: err.message };
-  }
-  ayarlariYaz({ son: { ...sonuc, tarih: simdi.toISOString() } });
-  return sonuc;
+// son_basarili: hata sürerken en son ne zaman kopya alındığı ekranda söylenebilsin
+function bulutSonucuYaz(sonuc, tarih) {
+  const once = ayarlar().son;
+  const sonBasarili = sonuc.durum === 'tamam' ? tarih : once?.durum === 'tamam' ? once.tarih : once?.son_basarili;
+  ayarlariYaz({ son: { ...sonuc, tarih, ...(sonBasarili ? { son_basarili: sonBasarili } : {}) } });
 }
 
-module.exports = { sifreliYedekMi, ayarlar, ayarlariYaz, disaAcik, sifrele, yedegiAc, yedekCozuculeri, klasorAdaylari, bulutYedekleri, bulutaYaz, bulutaHazirla };
+module.exports = { IMZA, anahtar, sifreliYedekMi, ayarlar, ayarlariYaz, disaAcik, sifrele, yedegiAc, yedekCozuculeri, klasorAdaylari, bulutYedekleri, bulutHedefi, bulutuTamamla, bulutSonucuYaz };

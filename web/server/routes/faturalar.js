@@ -7,6 +7,7 @@ const os = require('os');
 const path = require('path');
 const { db, baseDb, dbContext, ekstreIzlemeDeposu, ayarOku, ayarYaz } = require('../db');
 const { requireRole } = require('../auth');
+const { arkaIs } = require('../yazmaKilidi');
 const { dosyadanFatura, netBirim, XML_ALAN_YOLLARI } = require('../eFatura');
 const {
   qrCoz, normalize, qrUygula, vadeTamamla, sayiCoz, kontrolEt, tutarsizAlanlar, kdvDilimleriCoz, duzeltmeHatasi, yapayZekaIleOku, kalemGuveni,
@@ -291,9 +292,11 @@ function arkaPlandaOkut(app, id, secenekler) {
   kilitler.add(id);
   setImmediate(async () => {
     try {
-      if (db.prepare('SELECT durum FROM faturalar WHERE id = ?').get(id)?.durum === 'okunuyor') {
-        await okut(app, id, secenekler);
-      }
+      await arkaIs(async () => {
+        if (db.prepare('SELECT durum FROM faturalar WHERE id = ?').get(id)?.durum === 'okunuyor') {
+          await okut(app, id, secenekler);
+        }
+      }, { bekle: true });
     } finally {
       kilitler.delete(id);
     }
@@ -3303,7 +3306,7 @@ if (!demoKuyrugu) {
   kuyruk.baslat({
     taslakYaz: kuyrukTaslagiYaz,
     okut: (id) => {
-      kuyrukYzZinciri = kuyrukYzZinciri.then(() => okut(kuyrukUygulamasi, id)).catch(() => {});
+      kuyrukYzZinciri = kuyrukYzZinciri.then(() => arkaIs(() => okut(kuyrukUygulamasi, id), { bekle: true })).catch(() => {});
     }
   });
 }

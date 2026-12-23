@@ -12,6 +12,7 @@ const os = require('node:os');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const surum = require('./surum');
+const { arkaIs, bakimda } = require('./yazmaKilidi');
 
 const ALTI_SAAT = 6 * 60 * 60 * 1000;
 const PENCERE_KONTROL_ARALIGI = 30 * 60 * 1000;
@@ -65,8 +66,8 @@ function varsayilanOnbellekYolu() {
 
 async function varsayilanYedek() {
   const yedek = require('./yedek');
-  const alinan = await yedek.aktarimOncesiYedekAl();
-  const test = yedek.yedekTestiSonucu(alinan.dosya);
+  const alinan = await yedek.gunlukYedekAl({ zorla: true, bekle: true });
+  const test = await yedek.yedekTestiIscide(alinan.dosya);
   return { basarili: Boolean(test.basarili), dosya: alinan.dosya, hata: test.hata };
 }
 
@@ -317,6 +318,7 @@ function kontrolSuresi() {
 }
 
 async function zamanlayiciAdimi() {
+  if (bakimda()) return undefined;
   bekleyeniSonuclandir();
   if (!onbellekTaze(kontrolSuresi())) await kontrolEt().catch(() => {});
   return otomatikDene();
@@ -459,6 +461,7 @@ class GuncellemeErtelemesi extends GuncellemeHatasi {}
 
 // İndirmeden ve yedekten sonra yeniden okunur; denetim ile başlatıcı arasında await yoktur.
 function kurulumOncesiDenetle(otomatik) {
+  if (bakimda()) throw new GuncellemeErtelemesi('Yedek geri yükleniyor; güncelleme sonra yapılacak', 'geri_yukleme');
   const e = erteleme();
   const mesgul = otomatik ? mesgulMu() : (etkinlikler().some((v) => v.acik)
     ? { kod: 'acik_islem', mesaj: 'Açık satış veya stok çalışması var; işlem bitene kadar bekleniyor' } : null);
@@ -826,7 +829,7 @@ async function guncelle({ hedef, kullanici, otomatik = false } = {}) {
     throw hata;
   }
   const adimlar = tur === 'sihirbaz' ? sihirbazAdimlari : gitAdimlari;
-  islemSozu = adimlar(uzak, yerel, kullanici, otomatik).catch((hata) => {
+  islemSozu = arkaIs(() => adimlar(uzak, yerel, kullanici, otomatik), { bekle: true }).catch((hata) => {
     if (hata instanceof GuncellemeErtelemesi) {
       islem = otomatik ? null : { ...islem, asama: 'hata', hata: hata.message };
       return;

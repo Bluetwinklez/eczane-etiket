@@ -731,6 +731,7 @@ const AnaSayfaView = (() => {
             : y.gecerli === false ? 'Son yedek dosyası okunamıyor.'
               : `Son yedek ${y.yas_saat} saat önce alındı.`;
       kutu.innerHTML += `<div class="card" style="border-left:4px solid var(--danger);margin-bottom:14px"><b>⚠️ Yedekleme sorunu:</b> ${UI.esc(mesaj)}
+        ${y.son && y.otomatik_acik ? `<b id="yedek-saglam">${UI.esc(y.son_saglam ? WebDil.t('{tarih} tarihinden beri sağlam yedek alınmadı.', { tarih: UI.tarih(y.son_saglam) }) : WebDil.t('Elde sağlam yedek yok.'))}</b>` : ''}
         ${y.hata ? ` Son hata: ${UI.esc(y.hata.mesaj)}.` : ''} <a href="#sistem">Yedek sağlığına git →</a></div>`;
     }
     if (k.tamamlanan < k.toplam && !gizli) {

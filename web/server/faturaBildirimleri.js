@@ -12,6 +12,7 @@
 // yalnız uygulama içinde görünür. SMS ya da e-posta gönderilmez.
 const { setImmediate: sonrakiTur } = require('node:timers/promises');
 const { db, ayarOku } = require('./db');
+const { arkaIs } = require('./yazmaKilidi');
 const { yerelGun, gecerliGun } = require('./zaman');
 const { rolUygunMu } = require('./auth');
 
@@ -648,7 +649,7 @@ function zamanlayiciBaslat({ ilkGecikme = 2 * 60_000, aralik = 5 * 60_000 } = {}
     calisiyor = true;
     try {
       for (const { id } of db.prepare('SELECT id FROM subeler ORDER BY id').all()) {
-        if (!surenler.has(id)) await esitle(id);
+        if (!surenler.has(id)) await arkaIs(() => esitle(id));
       }
     } catch (hata) {
       console.error('Fatura bildirimleri denetimi:', hata?.message);
