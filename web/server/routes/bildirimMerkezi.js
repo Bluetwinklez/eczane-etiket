@@ -188,7 +188,8 @@ function bildirimOgeleri(user, { yalnizUyarilar = false } = {}) {
     aciklama: 'Dün satış yapıldı ama gün sonu kasa kapanışı yapılmadı',
     sayi:
       db.prepare(`SELECT 1 FROM satislar WHERE sube_id = ? AND ${sqlDizinliYerelGunAraligi('tarih')} LIMIT 1`).get(sube, dun, dun, dun, dun) &&
-      !db.prepare('SELECT id FROM kasa_kapanislari WHERE sube_id = ? AND tarih = ?').get(sube, dun)
+      !db.prepare('SELECT id FROM kasa_kapanislari WHERE sube_id = ? AND tarih = ?').get(sube, dun) &&
+      !require('./kasaKapanislari').devredildigiKapanis(sube, dun)
         ? 1
         : 0,
     seviye: 'warn',
