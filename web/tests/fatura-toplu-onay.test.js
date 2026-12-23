@@ -87,7 +87,8 @@ test('kontrol listesi maddesi (kataloğa bağlı olmayan satır) kendiliğinden 
 });
 
 test('stoğa alma: TL fatura stoğa girer, dövizli fatura onaylanmaz ya da stokta bekler', async () => {
-  const tl = await fatura();
+  db.prepare("INSERT INTO tedarikciler (firma_adi, vergi_no) VALUES ('Toplu Depo', '7800000001')").run();
+  const tl = await fatura({ tedarikci_vkn: '7800000001' });
   const doviz = await fatura({ para_birimi: 'USD' });
   const s = await T.calistir(apiYap(eczaci), await secimler(tl, doviz), { stok: true });
   assert.equal(s[0].tur, 'stok', s[0].neden);
