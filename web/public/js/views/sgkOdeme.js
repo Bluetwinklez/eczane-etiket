@@ -4,7 +4,7 @@
   const t = (s, d) => UI.esc(WebDil.t(String(s ?? ''), d));
   const tl = (k) => (k === null || k === undefined ? '—' : UI.tl(k / 100));
   const num = (k, sinif = '') => `<td class="num${sinif ? ' ' + sinif : ''}">${tl(k)}</td>`;
-  const kurus = (m) => Math.round(Number(String(m).replace(',', '.')) * 100);
+  const kurus = (m) => Math.round(Number(m) * 100);
 
   function tablo(basliklar, satirlar, { bos = 'Kayıt yok', alt = '' } = {}) {
     if (!satirlar.length) return `<p class="empty-state">${t(bos)}</p>`;
@@ -12,6 +12,8 @@
     return `<div class="tablo-kaydir" tabindex="0" role="region" aria-label="${t('Tablo')}"><table><thead><tr>${basliklar.map((b) => `<th${b[0] === '#' ? ' class="num"' : ''}>${t(b.replace(/^#/, ''))}</th>`).join('')}</tr></thead>
       <tbody>${satirlar.join('')}</tbody>${alt ? `<tfoot>${alt}</tfoot>` : ''}</table></div>`;
   }
+  // Tutar ve oran kutuları: sayiAlani.js okur ("1.000" bindir)
+  const SAYI = { tutar: 'type="text" inputmode="decimal" data-sayi-alan="2" step="0.01"', oran: 'type="text" inputmode="decimal" data-sayi-alan="2"', adet: 'type="text" inputmode="numeric" role="spinbutton" data-sayi-alan="0"' };
   let alanNo = 0;
   function alan(ad, etiket, deger, { tip = 'text', secenekler, ek = '', ipucu } = {}) {
     const id = `sgk-a-${++alanNo}`;
@@ -19,7 +21,7 @@
     const giris = secenekler
       ? `<select id="${id}" name="${ad}" ${ek}>${secenekler.map(([k, a]) => `<option value="${UI.esc(k)}" ${String(k) === String(deger ?? '') ? 'selected' : ''}>${t(a)}</option>`).join('')}</select>`
       : tip === 'textarea' ? `<textarea id="${id}" name="${ad}" ${ek}>${v}</textarea>`
-        : `<input id="${id}" name="${ad}" type="${tip === 'tutar' ? 'number' : tip}" ${tip === 'tutar' ? 'step="0.01"' : ''} value="${v}" ${ek}>`;
+        : `<input id="${id}" name="${ad}" ${SAYI[tip] || `type="${tip}"`} value="${v}" ${ek}>`;
     return `<div><label for="${id}">${t(etiket)}</label>${giris}${ipucu ? `<small class="form-ipucu">${t(ipucu)}</small>` : ''}</div>`;
   }
   function pencere(html, { genis = false, yazdir = false } = {}) {
@@ -85,7 +87,7 @@
         : oneri.oneriler.length ? '' : `<p class="form-ipucu" role="status">${t('Tutara kuruşu kuruşuna uyan fatura bulunamadı. Faturaları ve tutarları elle seçin.')}</p>`}
         ${oneri.oneriler.map((o, i) => `<button type="button" class="secondary" data-oneri="${i}">${t('Seçenek {no}', { no: i + 1 })}: ${o.map((x) => acik.find((a) => a.fatura_id === x.fatura_id && !a.kesinti_id)?.ad || '').join(' + ')}</button>`).join(' ')}</div>` : ''}
       ${tablo(['Seç', 'Fatura', 'Beklenen gün', '#Açık tutar', '#Dağıtılacak (TL)'], acik.map((a, i) => `<tr><td><input type="checkbox" data-sec="${i}" aria-label="${a.ad}" ${secili(a) ? 'checked' : ''}></td>
-        <td>${a.ad}</td><td>${a.beklenen ? UI.tarih(a.beklenen) : '—'}</td>${num(a.kurus)}<td class="num"><input type="number" step="0.01" data-tutar="${i}" aria-label="${t('Dağıtılacak tutar')} · ${a.ad}" value="${(a.kurus / 100).toFixed(2)}" ${secili(a) ? '' : 'disabled'}></td></tr>`), { bos: 'Açık SGK faturası yok. Ödeme dağıtılmadan kaydedilir.' })}
+        <td>${a.ad}</td><td>${a.beklenen ? UI.tarih(a.beklenen) : '—'}</td>${num(a.kurus)}<td class="num"><input type="text" inputmode="decimal" data-sayi-alan="2" step="0.01" data-tutar="${i}" aria-label="${t('Dağıtılacak tutar')} · ${a.ad}" value="${(a.kurus / 100).toFixed(2)}" ${secili(a) ? '' : 'disabled'}></td></tr>`), { bos: 'Açık SGK faturası yok. Ödeme dağıtılmadan kaydedilir.' })}
       <p role="status" data-toplam></p>${dugmeler('Kaydet')}</form>`, { genis: true });
     const f = m.querySelector('form');
     const secimler = () => [...f.querySelectorAll('[data-sec]:checked')].map((c) => {

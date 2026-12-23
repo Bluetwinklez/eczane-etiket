@@ -151,7 +151,7 @@
       const tahsilatAc = (k) => {
         const m = UI.openModal(`<h3>${UI.esc(k.ad)} — ödeme gir</h3>
           <form id="os-t-form" class="form-grid">
-            <div><label for="os-t-tutar">Tutar (TL)</label><input id="os-t-tutar" name="tutar" type="number" min="0.01" step="0.01" value="${k.alacak > 0 ? k.alacak : ''}" required /></div>
+            <div><label for="os-t-tutar">Tutar (TL)</label><input id="os-t-tutar" name="tutar" type="text" inputmode="decimal" data-sayi-alan="2" min="0.01" step="0.01" value="${k.alacak > 0 ? k.alacak : ''}" required /></div>
             <div><label for="os-t-tarih">Tarih</label><input id="os-t-tarih" name="tarih" type="date" value="${UI.bugun()}" max="${UI.bugun()}" required /></div>
             <div style="grid-column:1/-1"><label for="os-t-aciklama">Açıklama</label><input id="os-t-aciklama" name="aciklama" maxlength="200" placeholder="Ör. havale, dekont no" /></div>
             <div class="modal-actions" style="grid-column:1/-1"><button type="button" class="secondary" data-action="kapat">Vazgeç</button><button type="submit">Kaydet</button></div>

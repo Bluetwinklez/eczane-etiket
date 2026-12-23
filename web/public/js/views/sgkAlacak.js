@@ -200,7 +200,7 @@
             <p class="form-ipucu">${t('Boş bırakılan süre için tarih gösterilmez. Süreleri yürürlükteki sözleşmenize göre siz girin; program varsayılan süre önermez.')}</p>
             <div class="form-grid">${alan('odeme_ay', 'Ödeme, dönemden kaç ay sonra', a.odeme_ay, { tip: 'number', ek: `min="0" max="12" ${kapali}` })}${alan('odeme_gun', 'Ödeme günü (ayın kaçı)', a.odeme_gun, { tip: 'number', ek: `min="1" max="31" ${kapali}` })}
               ${alan('son_teslim_gun', 'Son teslim günü (geçilirse ödeme bir ay kayar)', a.son_teslim_gun, { tip: 'number', ek: `min="1" max="31" ${kapali}` })}${alan('itiraz_gun', 'İtiraz süresi (gün)', a.itiraz_gun, { tip: 'number', ek: `min="1" max="365" ${kapali}` })}
-              ${alan('indirim_kdv', 'Ek fatura: indirim KDV oranı (%)', a.indirim_kdv, { tip: 'number', ek: `min="0" max="100" step="0.01" required ${kapali}` })}${alan('hizmet_kdv', 'Ek fatura: hizmet bedeli KDV oranı (%)', a.hizmet_kdv, { tip: 'number', ek: `min="0" max="100" step="0.01" required ${kapali}` })}</div>
+              ${alan('indirim_kdv', 'Ek fatura: indirim KDV oranı (%)', a.indirim_kdv, { tip: 'oran', ek: `min="0" max="100" step="0.01" required ${kapali}` })}${alan('hizmet_kdv', 'Ek fatura: hizmet bedeli KDV oranı (%)', a.hizmet_kdv, { tip: 'oran', ek: `min="0" max="100" step="0.01" required ${kapali}` })}</div>
             ${alan('gruplar', 'Fatura grupları (her satıra "kod = ad")', a.gruplar.map((g) => `${g.kod} = ${g.ad}`).join('\n'), { tip: 'textarea', ek: `rows="8" ${kapali}` })}
             ${admin ? `<button type="submit">${t('Kaydet')}</button>` : ''}</form>`;
           kap.onsubmit = UI.kilitli(async (e) => {
@@ -367,7 +367,7 @@
             ${alan('tur', 'Tür', f?.tur || 'ana', { secenekler: Object.entries(veri.turler) })}${f ? '' : alan('durum', 'Durum', 'teslim', { secenekler: [['teslim', 'Teslim edildi'], ['taslak', 'Taslak']] })}
             ${alan('dokum_no', 'Döküm / evrak no', f?.dokum_no, { ek: 'maxlength="50"' })}${alan('efatura_no', 'e-Fatura no', f?.efatura_no, { ek: 'maxlength="50"' })}
             ${alan('fatura_tarihi', 'Fatura tarihi', f?.fatura_tarihi, { tip: 'date' })}${alan('teslim_tarihi', 'Teslim tarihi', f?.teslim_tarihi, { tip: 'date' })}${alan('beklenen_tarih', 'Beklenen ödeme günü (elle)', f?.beklenen_tarih, { tip: 'date' })}
-            ${alan('recete_sayisi', 'Reçete sayısı', f?.recete_sayisi, { tip: 'number', ek: 'min="0" step="1"' })}${alan('brut', 'Reçete toplamı', k('brut_kurus'), g())}${alan('indirim', 'Eczane indirimi', k('indirim_kurus'), g())}
+            ${alan('recete_sayisi', 'Reçete sayısı', f?.recete_sayisi, { tip: 'adet', ek: 'min="0" step="1"' })}${alan('brut', 'Reçete toplamı', k('brut_kurus'), g())}${alan('indirim', 'Eczane indirimi', k('indirim_kurus'), g())}
             ${alan('katilim', 'Katılım payı', k('katilim_kurus'), g())}${alan('hizmet', 'Hizmet bedeli', k('hizmet_kurus'), g())}${alan('kdv', 'KDV', k('kdv_kurus'), g())}${alan('odenecek', 'Ödenecek (TL)', k('odenecek_kurus'), g('required'))}</div>
           <p class="form-ipucu">${t("Ek faturada SGK'ya geri ödenecek tutarı eksi yazın.")}</p>
           <div data-ek hidden><button type="button" class="secondary" data-hesapla>${t('Ek fatura tutarını hesapla')}</button> <small>${t('İndirim ve hizmet bedeline ayarlardaki KDV oranları (%{i} ve %{h}) eklenir; oranları kontrol edin.', { i: veri.ayar.indirim_kdv, h: veri.ayar.hizmet_kdv })}</small></div>

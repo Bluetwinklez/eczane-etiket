@@ -82,7 +82,7 @@
         </div>
         <p style="margin:14px 0 6px"><b>KDV oranları (%)</b> <span class="form-ipucu">Satış fiyatları KDV dahildir; oranları muhasebecinizle doğrulayın.</span></p>
         <div class="form-grid">
-          ${TIPLER.map(([t, ad]) => `<div><label for="ea-ayar-kdv-${t}">${ad}</label><input id="ea-ayar-kdv-${t}" name="kdv_${t}" type="number" min="0" max="100" step="1" value="${a.kdv[t]}" ${admin ? '' : 'disabled'} /></div>`).join('')}
+          ${TIPLER.map(([t, ad]) => `<div><label for="ea-ayar-kdv-${t}">${ad}</label><input id="ea-ayar-kdv-${t}" name="kdv_${t}" type="text" inputmode="numeric" role="spinbutton" data-sayi-alan="0" min="0" max="100" step="1" value="${a.kdv[t]}" ${admin ? '' : 'disabled'} /></div>`).join('')}
         </div>
         ${admin ? '<div class="modal-actions" style="justify-content:flex-start"><button type="submit">Kaydet</button></div>' : '<p class="form-ipucu">Bilgileri yalnızca yönetici değiştirebilir.</p>'}
       </form></details>`;
