@@ -29,7 +29,7 @@ const { toCsv } = require('../export');
 const agirIs = require('../agirIs');
 const { otomatikStogaAl } = require('../faturaOtomatikStok');
 const FT = require('../faturaTedarikcisi');
-const { yazilmayanBorc, yazilmayanBorcuYaz, borcuYazilmayanFaturalar } = require('../malKabulBorc');
+const { yazilmayanBorc, yazilmayanBorcuYaz, borcuYazilmayanFaturalar, arsivsizBorcuYaz } = require('../malKabulBorc');
 const { koliTuru } = require('../koliCarpani');
 const { onizlemeHazirla, faturaOnizlemeTeslimleri, kabulGeriAlVeIsle } = require('./malKabul');
 const { mfBelirsizUyarilari, kontrolListesi, isaretsizSorunlar, birlesikKurallar } = require('../faturaKontrol');
@@ -2164,6 +2164,22 @@ router.get(uyusmazlikYolu, faturaYetki('goruntule'), (req, res) => {
 router.get('/borcu-yazilmayanlar', faturaYetki('goruntule'), (req, res) => {
   res.set('Cache-Control', 'no-store');
   res.json(borcuYazilmayanFaturalar(req.user.sube_id));
+});
+
+// Aynı listedeki, arşivde faturası olmayan mal kabulün borcunu yazar; stok değişmez. Kim yazdı işlem kayıtlarında durur.
+router.post('/borcu-yazilmayanlar/:kabulId', faturaYetki('cari_isle'), (req, res) => {
+  if (req.body !== undefined && !duzNesneMi(req.body)) return res.status(400).json({ error: 'Geçersiz istek gövdesi' });
+  const kabulId = /^\d{1,15}$/.test(req.params.kabulId) ? Number(req.params.kabulId) : 0;
+  const tarih = db.prepare('SELECT fatura_tarihi AS t FROM mal_kabulleri WHERE id = ? AND sube_id = ?').get(kabulId, req.user.sube_id)?.t;
+  if (kilitliyseReddet(res, GUN_RE.test(String(tarih || '')) ? tarih : yerelGun())) return;
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const { kod, veri } = arsivsizBorcuYaz({ kabulId, secim: req.body?.tedarikci_secimi, subeId: req.user.sube_id, kullaniciId: req.user.id });
+    if (kod === 201) db.exec('COMMIT');
+    res.status(kod).json(veri);
+  } finally {
+    if (db.isTransaction) db.exec('ROLLBACK');
+  }
 });
 
 router.get('/:id', faturaYetki('goruntule'), (req, res) => {

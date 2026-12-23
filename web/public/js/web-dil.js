@@ -2390,6 +2390,7 @@ const WebDil = (() => {
     "Stoğa alındı, borcu yazılmadı ({n})": "In stock, debt not recorded ({n})",
     "Bu ürünler stokta, ama borçları hiçbir tedarikçinin hesabında yok.": "These products are in stock, but their debt is not in any supplier's account.",
     "Borcu yaz": "Record the debt",
+    "Mal kabul #{no}": "Goods receipt #{no}",
     "Borç yazılmadı": "Debt not recorded",
     "Ürünler stokta, ama {tutar} borç hiçbir tedarikçinin hesabında yok.": "The products are in stock, but the {tutar} debt is not in any supplier's account.",
     "Borcu yazılmamış alış faturası": "Purchase invoice without a recorded debt",
