@@ -161,7 +161,7 @@ a { color: inherit; }
 .arama { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; background: var(--beyaz); border-radius: var(--kose); padding: 0 14px; box-shadow: var(--golge-kucuk); text-decoration: none; color: var(--gri); min-height: 48px; font-weight: 500; font-size: var(--yazi); }
 .arama span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .arama svg { width: 19px; height: 19px; flex: none; }
-.arama-satir .yuvarlak { width: 48px; height: 48px; border-radius: var(--kose); }
+.arama-satir .yuvarlak, #ua-kamera { width: 48px; height: 48px; border-radius: var(--kose); }
 
 /* Bolum basligi + "Tumu" */
 .bolum { display: flex; align-items: center; justify-content: space-between; margin: 20px 0 10px; }
@@ -243,6 +243,7 @@ label.etiket { display: block; font-weight: 700; margin: 0 0 6px 6px; font-size:
   flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; color: var(--gri);
   background: transparent; text-decoration: none; position: relative; z-index: 1; font-size: 12px; line-height: 1.2; font-weight: 600; white-space: nowrap;
 }
+.alt-gezinme a span:not(.sayi) { max-width: 100%; overflow: hidden; }
 .alt-gezinme a svg { width: 22px; height: 22px; }
 .alt-gezinme a.aktif { color: var(--ana-metin); font-weight: 700; }
 /* Asistan da öteki sekmeler gibidir */
@@ -294,8 +295,8 @@ label.etiket { display: block; font-weight: 700; margin: 0 0 6px 6px; font-size:
 
 /* Urun detay: buyuk gorsel, adet secici, toplam fiyat */
 .urun-gorsel { background: var(--dolgu); border-radius: var(--yaricap); height: 132px; display: flex; align-items: center; justify-content: center; margin: 6px 0 14px; position: relative; }
-.urun-gorsel svg { width: 170px; height: auto; }
-.urun-gorsel .rozet { position: absolute; top: 14px; left: 14px; }
+.urun-gorsel svg { width: auto; height: 108px; }
+.urun-gorsel .rozet { position: absolute; top: 14px; left: 14px; padding: 4px 8px; }
 .urun-ust { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px; }
 .urun-ust h2 { flex: 1 1 8rem; font-family: var(--font-baslik); font-size: 22px; line-height: 1.2; margin: 0; letter-spacing: -0.02em; }
 .adet-secici { display: inline-flex; align-items: center; gap: 4px; background: var(--beyaz); border-radius: var(--kose); box-shadow: var(--golge-kucuk); padding: 4px; }

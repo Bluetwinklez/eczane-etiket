@@ -34,7 +34,7 @@ window.EczamEklenti = (M) => {
   function urunAraKutusu(kapsayici, secildi, { kamera = true, rozet = 'Ekle' } = {}) {
     kapsayici.innerHTML = `<div style="display:flex;gap:10px;margin-bottom:10px">
         <input class="alan" id="ua-ara" inputmode="search" placeholder="Ürün adı veya barkod" aria-label="Ürün ara" autocomplete="off" />
-        ${kamera ? `<button class="yuvarlak" type="button" id="ua-kamera" style="background:var(--mavi);width:56px;height:56px;flex:none" aria-label="Kamerayı aç/kapat">${svg('tara')}</button>` : ''}
+        ${kamera ? `<button class="yuvarlak" type="button" id="ua-kamera" aria-label="Kamerayı aç/kapat">${svg('tara')}</button>` : ''}
       </div>
       <div class="kamera kapali" id="ua-kutu" hidden></div>
       <div id="ua-sonuc"></div>`;

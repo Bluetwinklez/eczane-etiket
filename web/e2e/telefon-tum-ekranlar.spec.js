@@ -48,7 +48,7 @@ test('İngilizcede Fatura Tara ve Depo cari ekranlarında Türkçe yazı kalmaz;
   const db = eczam.veritabani;
   const depo = db.prepare("INSERT INTO tedarikciler (firma_adi) VALUES ('Sample Supplier')").run().lastInsertRowid;
   // Kayıttaki depo ve yetkili adları çevrilmez
-  const depoAdlari = db.prepare('SELECT * FROM tedarikciler').all().flatMap((k) => [k.firma_adi, k.yetkili_kisi]).filter(Boolean);
+  const depoAdlari = db.prepare('SELECT * FROM tedarikciler').all().flatMap((k) => Object.values(k)).filter((v) => typeof v === 'string' && v.length > 3);
   for (const yol of ['fatura-tara', 'depo-cari', `depo-cari?id=${depo}`]) {
     await page.goto(eczam.base + '/mobil/#/' + yol);
     await expect(page.locator('#uygulama .yukleniyor, #uygulama .iskelet')).toHaveCount(0);

@@ -141,21 +141,25 @@ test('ekran geçişi kısa ve bir kez; hareketi azaltan telefonda hiçbir şey k
     globalThis.Element.prototype.animate = function animate(k, a) { globalThis.gecisler.push({ ms: a.duration, x: k[0].transform }); return asil.call(this, k, a); };
   });
   const al = () => page.evaluate(() => globalThis.gecisler.splice(0));
+  const olur = async (beklenen) => {
+    await expect.poll(() => page.evaluate(() => globalThis.gecisler)).toEqual(beklenen);
+    await al();
+  };
   await page.goto(eczam.base + '/mobil/#/ozet');
   await hazir(page);
   await al();
   await page.locator('#alt-gezinme a[data-sekme="urunler"]').click();
   await hazir(page);
-  expect(await al()).toEqual([{ ms: 120, x: 'none' }]);
+  await olur([{ ms: 120, x: 'none' }]);
   await page.locator('#alt-gezinme a[data-sekme="faturalar"]').click();
+  await olur([{ ms: 120, x: 'none' }]);
   await hazir(page);
-  await al();
   await page.locator('#fl-ekle').click();
   await expect(page.locator('#ft-gonder')).toBeAttached();
-  expect(await al()).toEqual([{ ms: 280, x: 'translateX(28px)' }]);
+  await olur([{ ms: 280, x: 'translateX(28px)' }]);
   await page.getByRole('link', { name: 'Geri' }).click();
   await expect(page.locator('#fl-ekle')).toBeVisible();
-  expect(await al()).toEqual([{ ms: 280, x: 'translateX(-28px)' }]);
+  await olur([{ ms: 280, x: 'translateX(-28px)' }]);
   // Dinlenen ekranda dönüp duran hareket yok
   for (const adres of ['ozet', 'faturalar', 'asistan']) {
     await page.goto(eczam.base + '/mobil/#/' + adres);
