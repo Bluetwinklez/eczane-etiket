@@ -72,11 +72,33 @@ const Api = (function () {
     window.location.href = 'login.html?oturum=kapandi';
   }
 
+  // Seyrek değişen seçim listeleri (kategori, raf, sigorta kurumu, döviz kuru) her sayfa geçişinde yeniden istenmez.
+  // Bu sekmeden bir kayıt yazılınca boşalır; başka bilgisayardaki değişiklik en geç bir dakikada görünür.
+  const KISA_SURE_MS = 60000;
+  const kisaBellek = new Map();
+  function kisaSureli(url) {
+    const kayit = kisaBellek.get(url);
+    if (kayit && Date.now() - kayit.zaman < KISA_SURE_MS) return kayit.istek.then(structuredClone);
+    const yeni = { zaman: Date.now(), istek: request('GET', url) };
+    kisaBellek.set(url, yeni);
+    yeni.istek.catch(() => {
+      if (kisaBellek.get(url) === yeni) kisaBellek.delete(url);
+    });
+    return yeni.istek.then(structuredClone);
+  }
+
+  // Kullanıcının kaydı değil, açık sayfanın kendi bildirimi: listeleri değiştirmez
+  const BILDIRIM = '/api/sistem/guncelleme/etkinlik';
+  const yaz = (method, url, body) => request(method, url, body).finally(() => {
+    if (url !== BILDIRIM) kisaBellek.clear();
+  });
+
   const api = {
     get: (url) => request('GET', url),
-    post: (url, body) => request('POST', url, body),
-    put: (url, body) => request('PUT', url, body),
-    del: (url) => request('DELETE', url),
+    kisaSureli,
+    post: (url, body) => yaz('POST', url, body),
+    put: (url, body) => yaz('PUT', url, body),
+    del: (url) => yaz('DELETE', url),
     downloadUrl: (url) => url,
     girisSayfasinaGit,
     // Uygulama kabuğu atar: kaydedilmemiş iş varken kullanıcıya sorar (bkz. app.js)
