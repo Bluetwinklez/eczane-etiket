@@ -5,6 +5,12 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.133]
+
+### Düzeltildi
+
+- Güncelleme sırasında programın dosyaları başka bir işlem tarafından kullanılıyorsa kurulum artık hiçbir şey silmeden vazgeçer ve eski sürümü yeniden açar; program kapalı kalmaz.
+
 ## [1.14.132]
 
 ### Kasa
