@@ -32,6 +32,7 @@ for (const [width, height] of [[360, 640], [390, 844]]) {
     for (const adres of ADRESLER) {
       await page.goto(eczam.base + '/mobil/#/' + adres);
       await hazir(page);
+      await page.waitForLoadState('networkidle'); // sonradan dolan liste sayfayı uzatır
       for (const alt of [false, true]) {
         if (alt) await page.evaluate(() => globalThis.scrollTo(0, globalThis.document.documentElement.scrollHeight));
         const ortulu = await page.evaluate((sonda) => {

@@ -1054,7 +1054,7 @@ main > :nth-last-child(2):not(.alt-eylem) { margin-bottom: 14px; }
 .fl-suzgec { margin-top: 10px; padding-bottom: 10px; }
 .fl-suzgec .hap { min-height: 44px; padding: 10px 14px; }
 #fl-daha { display: block; width: 100%; min-height: 48px; margin-top: 12px; }
-.fl-satir { display: flex; align-items: center; gap: 12px; border-top: 1px solid var(--ince); content-visibility: auto; contain-intrinsic-size: auto 92px; }
+.fl-satir { display: flex; align-items: center; gap: 12px; border-top: 1px solid var(--ince); }
 .fl-satir:first-child { border-top: none; }
 .fl-resim { flex: none; width: 46px; height: 60px; padding: 0; border: 0; border-radius: 8px; overflow: hidden; background: var(--dolgu); color: var(--gri); display: grid; place-items: center; }
 .fl-resim img { width: 100%; height: 100%; object-fit: cover; }
