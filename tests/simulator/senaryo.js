@@ -478,8 +478,9 @@ async function baglantiBicimleri() {
       if (!bicimler.length) bicimler.push({ ad: 'Uygulamanın kendi bağlantı ekranı (karşılaştırma)', ...await yetenekOlc() });
       if (bicimler.length === 1 && !/^yanıt/.test(bicimler[0].yanit)) bulgu('hata', 'baglanti', 'Uygulamanın kendi sayfasında eklentiler yanıt vermiyor: ' + bicimler[0].yanit);
       await baglan();
-      await kosulBekle('mobil arayüz', () => surucu.degerlendir("/\\/mobil\\//.test(location.href) && document.readyState === 'complete' && Boolean(document.querySelector('#giris-form'))"), { sure: 45000 });
+      await kosulBekle('mobil arayüz', () => surucu.degerlendir("/\\/mobil\\//.test(location.href) && document.readyState === 'complete' && Boolean(document.querySelector('#giris-form, #alt-gezinme:not([hidden]) a'))"), { sure: 45000 });
       await bekle(1500);
+      if (!await surucu.degerlendir("Boolean(document.querySelector('#giris-form'))")) notlar.push(`${ad}: uygulama silinip yeniden kurulduğu halde oturum açık geldi (gerçek telefonda denetlenmeli).`);
       const o = { ad, ...await yetenekOlc() };
       // Eklentiler yalnız uygulamanın kendi sayfasına açıktır; sunucu sayfası EczamDepo kanalını kullanır.
       if (/YANIT VERDİ|^yanıt/.test([o.hamKapi, o.cerceve].join(' ')) || /^yanıt/.test(o.yanit)) bulgu('hata', 'baglanti', `${ad}: Capacitor köprüsü sunucu sayfasına yanıt veriyor (sayfa: ${o.hamKapi}; çerçeve: ${o.cerceve}; eklenti: ${o.yanit})`);
