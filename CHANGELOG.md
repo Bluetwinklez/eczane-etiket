@@ -5,6 +5,49 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.129]
+
+- Müşteri kartı anonimleştirilince hasta raporları ve rapor belgeleri artık silinir; geçmiş satış ve reçete kayıtları saklanmaya devam eder.
+- Satış, reçete ve alış raporlarının tarih aralığı sorguları büyük veride hızlandırıldı.
+
+### Yedekleme
+
+- 300 MB'tan büyük yedekler artık ekrandan geri yüklenebiliyor: yedeği Eczam'ın kurulu olduğu bilgisayara kopyalayıp **Yedekleme → Eczam bilgisayarından seç** bölümünden seçin. Dosya önce denenir, mevcut verinin güvenlik yedeği alınıp sınanır, sonra geri yükleme başlar.
+- Yanlış şifre, bozuk dosya, daha yeni sürümün yedeği ve dolu disk ayrı ayrı açıklanır; bu durumlarda mevcut veri değişmez.
+- Yedek şifresinin nereye yazılacağı ve kaybolursa ne olacağı Yedekleme ve Sistem ekranlarında anlatılır.
+
+### Günlük kullanım
+
+- Bağlantı kopup aynı işlem yeniden gönderildiğinde ya da düğmeye iki kez basıldığında satış, iade, tahsilat, stok, emanet, sipariş, mal kabul ve transfer artık ikinci kez yazılmıyor; telefonda da aynı.
+
+### Fatura
+
+- Bilgisayardan "Fotoğraf / PDF yükle" ile seçilen fotoğraf bulanık ya da çok küçükse, gönderilmeden önce hangi dosyanın neden sorunlu olduğu gösterilir; isterseniz yeniden seçer, isterseniz yine de okutursunuz.
+
+### Sigorta ve SGK
+
+- Anonimleştirilen müşterinin raporlu reçeteleri SGK A grubunda kalır; dönem toplamları B grubuna kaymaz.
+- Özel sigortada her kurumun geciken tutarı, en eski açık satışı ve vade dağılımı görünür; satış dökümü ve CSV vade tarihiyle ödendi, kısmen ya da açık durumunu gösterir.
+- Kayıtlı sigorta kurumunun adı, vergi numarası ve ödeme vadesi artık "Düzenle" ile değiştirilebilir.
+
+### SGK
+
+- **SGK Alacakları > Beklenen ödeme > Reçete grupları**: reçetenin grubunu (C, kan ürünü ya da kendi tanımladığınız grup) tek tek ya da toplu siz seçebilir, isterseniz otomatiğe döndürebilirsiniz. Ana sayfa toplamları, döküm, taslaklar ve karşılaştırma seçiminizi kullanır; Medula fatura listesi başka grup gösteriyorsa öneri çıkar, siz kabul etmeden uygulanmaz.
+- Yana kayan tablolara klavyeyle de ulaşılır ve ok tuşlarıyla kaydırılır.
+- İngilizce görünümde sayı içeren yazılar ("1 satış" gibi) da İngilizce görünür.
+
+### Veresiye
+
+- Veresiye ve ortak hesap tahsilatında "Havale/EFT" seçilebiliyor: borç düşer, kasadaki nakde eklenmez. Kasa kapanışı, muhasebe, gün sonu özeti ve telefonda havale tutarı ayrı görünür; gelen havale banka hareketiyle eşleştirilebilir.
+- Yanlış girilen tahsilatı eczacı ya da yönetici müşterinin hesap penceresinden tek adımda geri alabiliyor. İki satır da hesapta ve ekstrede kalır; taksitler ve banka eşleşmesi düzelir. Ortak hesap tahsilatı bütün üyelerde birlikte geri alınır.
+- Kasası kapatılmış ya da muhasebeye kilitlenmiş günün tahsilatı geri alınamaz; program nedenini ve ne yapılacağını söyler.
+- Aile ya da kurum hesabı içeren JSON yedeğin geri yüklenememesi düzeltildi.
+
+### Ayarlar
+
+- Veri Taşıma: birden çok şubeniz varsa eski programdan alınan verilerin hangi şubeye aktarılacağını seçebilirsiniz; geçmiş aktarımlar ve geri alma da seçtiğiniz şubeye göre çalışır.
+- Büyük Excel/CSV dosyası okunurken kasalar artık beklemez; okumayı "Vazgeç" ile durdurabilirsiniz.
+
 ## [1.14.128]
 
 ### Günlük kullanım
