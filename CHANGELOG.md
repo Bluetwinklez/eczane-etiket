@@ -5,6 +5,19 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.135]
+
+### Alış Faturaları
+
+- Mal Kabul ekranına yüklenip borcu yazılmadan stoğa giren eski e-Faturalar da "Stoğa alındı, borcu yazılmadı" listesinde görünür. "Borcu yaz" tedarikçiyi sorar ve borcu bir kez yazar; stok değişmez.
+- Mal Kabul ekranına doğrudan yüklenen e-Fatura'nın tedarikçisi tanınmıyorsa program tedarikçiyi sorar; siz seçmeden ne stok ne borç yazılır. Önceden mal stoğa giriyor, borcu yazılmıyordu.
+- Aynı vergi numarası iki tedarikçi kartında kayıtlıysa program ilk kartı kendiliğinden seçmez; önceden girilen malı faturaya bağlarken de borcun hangi karta yazılacağını sorar.
+
+### Kasa
+
+- Gün kasası kapatıldıktan sonra satış ekranı, işlemin hangi günün kasasına yazılacağını tarihiyle söyler; satış engellenmez.
+- Sonraki kasa kapanışı ekranında, önceki kapanıştan sonra yapılan satış, iade ve tahsilatlar kart tutarlarıyla birlikte listelenir.
+
 ## [1.14.134]
 
 ### Alış Faturaları
