@@ -1862,8 +1862,8 @@
     return platform === 'android' || platform === 'ios' ? window.Capacitor.Plugins?.[ad] : null;
   };
   // Uygulama içinde sırasıyla denenir: yanıt veren Capacitor eklentisi, eşleşmiş bilgisayara açık cihaz kanalı
-  // (EczamCihaz), tarayıcının kendisi. http sayfasında Android'de köprü hiç yoktur; iPhone'da eklentiler görünür
-  // ama çağrılar yanıtsız kalır. Bu yüzden köprü bir kez yoklanır ve her yerel çağrının süresi vardır.
+  // (EczamCihaz), tarayıcının kendisi. Yeni uygulama köprüyü sunucu sayfasına kapatır (iPhone'da window.eczamKanal
+  // bunu bildirir); eski iPhone uygulamasında http sayfasında eklentiler görünür ama çağrılar yanıtsız kalır. Bu yüzden köprü bir kez yoklanır ve her yerel çağrının süresi vardır.
   function sureli(soz, sureMs) {
     let zaman;
     return Promise.race([
@@ -1873,6 +1873,7 @@
   }
   let kopru;
   const kopruYanitliyor = () => kopru ??= (async () => {
+    if (window.eczamKanal) return false;
     const eklenti = yerlesikEklenti('Share');
     return eklenti?.canShare ? sureli(eklenti.canShare(), 1500).then(() => true, () => false) : true;
   })();
@@ -2526,7 +2527,7 @@
   }
 
   const PUSH_CIHAZ = 'eczanem:push-cihaz';
-  // Android'de sunucu sayfasına Capacitor köprüsü gelmez, iPhone'da http sayfasında yanıt vermez; kabuk aynı işlemleri
+  // Android'de sunucu sayfasına Capacitor köprüsü gelmez, iPhone'da kapalıdır (eski uygulamada yalnız http sayfasında); kabuk aynı işlemleri
   // cihaz kanalından verir (MainActivity, AppDelegate). Arayüz PushNotifications eklentisiyle aynıdır.
   const kanalDinleyicileri = {};
   const kanalPush = {
@@ -2549,7 +2550,7 @@
   const pushEklenti = () => {
     if (androidKabugu()) return kanalPush;
     if (window.Capacitor?.getPlatform?.() !== 'ios') return null;
-    if (location.protocol !== 'http:') return window.Capacitor.Plugins?.PushNotifications;
+    if (location.protocol !== 'http:' && !window.eczamKanal) return window.Capacitor.Plugins?.PushNotifications;
     return window.EczamCihaz ? kanalPush : null;
   };
   const pushAyarAdresi = () => '/api/bildirim-cihazlari' + (androidKabugu() ? '?platform=android' : '');

@@ -96,6 +96,12 @@ final class EczamBridgeViewController: CAPBridgeViewController {
         webView?.underPageBackgroundColor = .systemBackground
         webView?.scrollView.backgroundColor = .systemBackground
         guard let icerik = webView?.configuration.userContentController else { return }
+        // Capacitor eklentileri yalnız uygulamanın kendi sayfasına yanıt verir. allowNavigation "*" bütün https
+        // adreslerini de güvenilir saydığından köprünün kapısı kaynağı denetleyen sınıfla değiştirilir.
+        icerik.removeScriptMessageHandler(forName: "bridge")
+        if let asil = (bridge as? CapacitorBridge)?.webViewDelegationHandler {
+            icerik.add(KabukKoprusu(asil), name: "bridge")
+        }
         icerik.add(AcilisMesajlari(self), name: "eczamAcilis")
         icerik.addScriptMessageHandler(CihazDeposu(self), contentWorld: .page, name: "eczamDepo")
         icerik.addUserScript(WKUserScript(
@@ -181,6 +187,7 @@ final class EczamBridgeViewController: CAPBridgeViewController {
 
     private static let olcumKodu = """
     (() => {
+      window.eczamKanal = 1;
       const olc = (asama, ms) => window.webkit.messageHandlers.eczamAcilis.postMessage({ asama, ms });
       olc('webview_belge_baslangici', performance.now());
       addEventListener('load', () => {
@@ -199,6 +206,20 @@ final class EczamBridgeViewController: CAPBridgeViewController {
       gozlemci.observe(document, { childList: true, subtree: true });
     })();
     """
+}
+
+private final class KabukKoprusu: NSObject, WKScriptMessageHandler {
+    private weak var asil: WebViewDelegationHandler?
+
+    init(_ asil: WebViewDelegationHandler) {
+        self.asil = asil
+    }
+
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        let kaynak = message.frameInfo.securityOrigin
+        guard message.frameInfo.isMainFrame, kaynak.protocol == "capacitor", kaynak.host == "localhost" else { return }
+        asil?.userContentController(userContentController, didReceive: message)
+    }
 }
 
 private final class AcilisMesajlari: NSObject, WKScriptMessageHandler {

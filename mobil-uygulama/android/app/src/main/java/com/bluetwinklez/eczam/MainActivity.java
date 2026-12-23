@@ -22,9 +22,12 @@ import androidx.activity.EdgeToEdge;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.lifecycle.Lifecycle;
+import androidx.webkit.WebViewCompat;
+import androidx.webkit.WebViewFeature;
 import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.BridgeWebViewClient;
 import com.getcapacitor.JSObject;
+import com.getcapacitor.MessageHandler;
 import com.getcapacitor.PluginCall;
 import com.google.android.gms.tasks.Tasks;
 import com.google.firebase.FirebaseApp;
@@ -76,6 +79,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        kopruyuKabugaBagla();
         EdgeToEdge.enable(this);
         // Ekran yeniden kurulurken eski dokunus yinelenmez.
         if (savedInstanceState == null) bildirimHedefiniAl(getIntent());
@@ -142,6 +146,29 @@ public class MainActivity extends BridgeActivity {
                 return super.shouldOverrideUrlLoading(view, request);
             }
         });
+    }
+
+    // Capacitor eklentileri yalniz uygulamanin kendi sayfasina yanit verir. allowNavigation "*" kuralini WebView
+    // reddettigi icin Capacitor kopruyu butun sayfa ve cercevelere acan eski yola (addJavascriptInterface) duser.
+    // Ilk sayfa acilmadan iki yol da kaldirilir; yerine kaynagi ve ana cerceveyi her iletide WebView'in bildirdigi
+    // dinleyici konur. Bu dinleyiciyi tanimayan eski WebView'de kopru kapali kalir.
+    private void kopruyuKabugaBagla() {
+        String kopru = "androidBridge";
+        WebView view = bridge.getWebView();
+        view.removeJavascriptInterface(kopru);
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) return;
+        WebViewCompat.removeWebMessageListener(view, kopru);
+        WebViewCompat.addWebMessageListener(view, kopru, Collections.singleton("https://localhost"),
+            (sayfa, mesaj, kaynak, anaCerceve, yanit) -> {
+                if (!anaCerceve || !isShell(kaynak) || mesaj.getData() == null) return;
+                try {
+                    JSObject veri = new JSObject(mesaj.getData());
+                    MessageHandler.Interceptor isleyen = bridge.getCallInterceptor(veri.getString("type", "message"));
+                    if (isleyen != null) isleyen.intercept(veri);
+                } catch (org.json.JSONException e) {
+                    // Bozuk ileti yanitsiz kalir.
+                }
+            });
     }
 
     @Override
