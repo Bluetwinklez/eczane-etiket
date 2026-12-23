@@ -91,3 +91,59 @@ for (const [width, height] of [[390, 844], [1024, 768]]) {
     expect(hatalar).toEqual([]);
   });
 }
+
+test('telefonda satış, iade ve tahsilat ekranı kapanışı tek satırla bildirir; okutma başına istek yoktur', async ({ page, eczam }) => {
+  const hatalar = [];
+  page.on('pageerror', (e) => hatalar.push(e.message));
+  let durumIstegi = 0;
+  page.on('request', (r) => { if (r.url().includes('/api/kasa-kapanislari/durum')) durumIstegi++; });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await girisYap(page.request, eczam);
+  const api = async (yol, data) => {
+    const r = await page.request.post(eczam.base + yol, { data });
+    expect(r.status(), yol).toBe(201);
+    return r.json();
+  };
+  const kontrastMobil = async (secici) => {
+    for (const colorScheme of ['light', 'dark']) {
+      await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+      const { violations } = await new AxeBuilder({ page }).include(secici).withRules(['color-contrast']).analyze();
+      expect(violations.map((v) => [colorScheme, v.id, v.nodes.map((n) => n.target)])).toEqual([]);
+    }
+  };
+  const musteri = await api('/api/musteriler', { ad_soyad: 'Deneme Telefon' });
+  const { id: ilac } = eczam.veritabani.prepare("SELECT id FROM ilaclar WHERE ad LIKE 'Parol 500mg%' ORDER BY id LIMIT 1").get();
+  await api('/api/satislar', { kalemler: [{ ilac_id: ilac, adet: 1 }], musteri_id: musteri.id, odeme_tipi: 'veresiye' });
+  await api('/api/kasa-kapanislari', { nakit_sayilan: 0 });
+
+  await page.goto(eczam.base + '/mobil/#/hizli-satis');
+  await expect(page.locator('#hs-kapanis')).toHaveText(UYARI);
+  await kontrastMobil('#hs-kapanis');
+  const once = durumIstegi;
+  for (let i = 0; i < 2; i++) {
+    await page.locator('#ua-ara').fill('Parol 500');
+    await page.locator('#hs-ara button[data-id]').filter({ hasText: /Parol 500mg/ }).click();
+  }
+  await page.locator('#hs-tamamla').click();
+  await expect(page.getByText('Satış tamamlandı', { exact: false })).toBeVisible();
+  await expect(page.getByText(UYARI, { exact: true })).toHaveCount(2);
+  expect(durumIstegi).toBe(once);
+  expect(await tasma(page)).toBeLessThanOrEqual(1);
+
+  await page.goto(eczam.base + '/mobil/#/iade');
+  await expect(page.locator('#ia-kapanis')).toHaveText(UYARI);
+  await kontrastMobil('#ia-kapanis');
+  await page.locator('main button[data-id]').first().click();
+  await expect(page.locator('#ia-onayla')).toBeVisible();
+  await expect(page.getByText(UYARI, { exact: true })).toHaveCount(2);
+
+  await page.goto(eczam.base + '/mobil/#/musteriler');
+  await page.reload();
+  await page.locator('button[data-id]').filter({ hasText: 'Deneme Telefon' }).click();
+  await expect(page.locator('#mk-kapanis')).toHaveText(UYARI);
+  await kontrastMobil('#mk-kapanis');
+  expect(await tasma(page)).toBeLessThanOrEqual(1);
+  expect(hatalar).toEqual([]);
+});
+

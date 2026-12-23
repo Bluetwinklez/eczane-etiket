@@ -2,7 +2,7 @@
 // mobil.js'ten ONCE yuklenir ve window.EczamEklenti(M) ile ekranlari kaydeder; M, cekirdegin yardimcilarini verir.
 window.EczamEklenti = (M) => {
   'use strict';
-  const { gorunurYoklama, $, esc, tl, svg, get, post, put, katalogdaAra, mobilSatis, toast, sayfaAc, cerceve, hataKutusu, cevrimdisiNot, oturum, uyg, barkodCoz, kameraBaslat, paylasimVar, paylas, whatsAppAc, ekranGuncelligi } = M;
+  const { gorunurYoklama, $, esc, tl, svg, get, post, put, katalogdaAra, mobilSatis, kapanisUyarisi, toast, sayfaAc, cerceve, hataKutusu, cevrimdisiNot, oturum, uyg, barkodCoz, kameraBaslat, paylasimVar, paylas, whatsAppAc, ekranGuncelligi } = M;
   const yonetici = () => ['admin', 'eczaci'].includes(oturum.kullanici.rol);
   const bos = (m) => `<div class="bos-kart">${m}</div>`;
   const listeKart = (satirlar) => `<div class="kart bg-krem liste-kart">${satirlar}</div>`;
@@ -309,7 +309,8 @@ window.EczamEklenti = (M) => {
     cerceve(
       'Hızlı Satış',
       'satis',
-      `<div id="hs-ara"></div>
+      `<p class="alt-yazi" id="hs-kapanis" role="status" hidden></p>
+       <div id="hs-ara"></div>
        <div id="hs-sepet"></div>
        <div id="hs-alt"></div>`,
       { geri: true }
@@ -324,6 +325,7 @@ window.EczamEklenti = (M) => {
       sepetCiz();
     });
     sepetCiz();
+    kapanisUyarisi($('#hs-kapanis'));
     const ekran = $('#hs-alt');
     get('/api/ayarlar').then((ayar) => {
       if ($('#hs-alt') !== ekran) return;
@@ -407,8 +409,10 @@ window.EczamEklenti = (M) => {
           sepetIndirim = '';
           if (!guncel()) return;
           if (s.kuyrukta) return toast('Satış kuyruğa alındı. Bağlantı gelene kadar satış tamamlanmış sayılmaz.');
+          if (s.kasa_kapali) kapanisUyarisi($('#hs-kapanis'), true);
           const perde = sayfaAc(`<h2 style="font-family:var(--font-baslik);font-size:26px;margin:0 0 6px">Satış tamamlandı ✓</h2>
             <div class="kart bg-yesil"><h2>Toplam</h2><div class="tutar">${tl(s.toplam_tutar)}</div><div class="fark">Fiş no #${s.id}</div></div>
+            ${s.kasa_kapali ? '<p class="alt-yazi">Bugünün kasası kapatıldı; bu işlem kapanışa girmedi</p>' : ''}
             ${(s.uyarilar || []).map((u) => `<div class="hata-kutu" style="background:var(--sari)">${esc(u.mesaj || u)}</div>`).join('')}
             <button class="hap" id="hs-not" style="margin-top:14px;width:100%">📲 Hastaya kullanım notu gönder</button>
             <button class="hap siyah" id="hs-yeni" style="margin-top:10px">Yeni satış</button>`, { animasyon: false });
@@ -682,11 +686,13 @@ window.EczamEklenti = (M) => {
         }
         <div style="display:grid;gap:10px;margin-top:16px">
           ${bakiye > 0 ? `<label>Tahsilat ödeme şekli<select id="mk-odeme"><option value="nakit">Nakit</option><option value="kredi_karti">Kart</option><option value="havale">Havale/EFT</option></select></label>
+          <p class="alt-yazi" id="mk-kapanis" role="status" hidden></p>
           <button class="hap siyah" id="mk-tahsilat">Tahsilat al</button>` : ''}
           <button class="hap" id="mk-satis">Bu müşteriye satış yap</button>
           <button class="hap" id="mk-kapat">Kapat</button>
         </div>`;
       $('#mk-kapat', perde).onclick = () => perde.remove();
+      kapanisUyarisi($('#mk-kapanis', perde));
       $('#mk-satis', perde).onclick = () => {
         sepetMusteri = { id: m.id, ad_soyad: m.ad_soyad };
         perde.remove();
@@ -1117,6 +1123,7 @@ window.EczamEklenti = (M) => {
       'İade',
       'satis',
       `${cevrimdisiNot(liste)}<p class="alt-yazi">Son 7 günün satışları. İade edilecek satışı seçin.</p>
+       <p class="alt-yazi" id="ia-kapanis" role="status" hidden></p>
        <div class="kart bg-krem" style="padding:8px 16px">${
          liste.length
            ? liste
@@ -1127,6 +1134,7 @@ window.EczamEklenti = (M) => {
       { geri: true }
     );
     uyg.querySelectorAll('[data-id]').forEach((b) => (b.onclick = () => iadeKarti(Number(b.dataset.id))));
+    kapanisUyarisi($('#ia-kapanis'));
   }
 
   async function iadeKarti(satisId) {
@@ -1161,6 +1169,7 @@ window.EczamEklenti = (M) => {
               : ''
           }
           <input class="alan" id="ia-neden" placeholder="İade nedeni (isteğe bağlı)" aria-label="İade nedeni" autocomplete="off" style="margin-top:6px" value="${esc(form.neden)}" />
+          ${$('#ia-kapanis')?.hidden === false ? '<p class="alt-yazi" style="margin-top:8px">Bugünün kasası kapatıldı; bu işlem kapanışa girmedi</p>' : ''}
           <div class="kart bg-mercan" style="margin-top:12px"><h2>İade tutarı</h2><div class="tutar">${tl(toplam)}</div></div>
           <div style="display:grid;gap:10px;margin-top:12px"><button class="hap siyah" id="ia-onayla" ${toplam > 0 ? '' : 'disabled'}>İadeyi tamamla</button><button class="hap" id="ia-kapat">Vazgeç</button></div>`;
         $('#ia-kapat', perde).onclick = kapat;
