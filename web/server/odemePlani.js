@@ -1,6 +1,5 @@
 // Veresiye odeme plani (taksitlendirme) hesaplari
 const { db } = require('./db');
-const { gecerliTahsilat } = require('./cari');
 const { yerelGun, gecerliGun } = require('./zaman');
 
 const y2 = (n) => Math.round(n * 100) / 100;
@@ -26,21 +25,27 @@ function taksitleriBol(toplam, sayi, ilkVade) {
   return liste;
 }
 
+// Plandan sonraki hareketlerin plana etkisi. Tahsilat ödemedir; geri alınması (karşılıksız çek dahil) aynı tutarı geri
+// düşer, asıl satır plandan önce olsa bile: böylece yeniden portföye alınan çek ya da düzeltilen tahsilat yeni ödeme
+// sayılmaz, yalnız eski durumu geri getirir. İade ve satış iptali ancak satışın borcu plandan önce yazılmışsa planı
+// azaltır; plandan sonraki satışın iadesi kendi borcunu kapatır, planı etkilemez.
 function planOdenen(plan) {
   return y2(
     db
       .prepare(
-        `SELECT COALESCE(SUM(tutar), 0) AS t FROM cari_hareketler
-         WHERE musteri_id = ? AND id > ? AND (tip = 'iade' OR ${gecerliTahsilat()})`
+        `SELECT COALESCE(SUM(CASE WHEN c.tip = 'borc' THEN -c.tutar ELSE c.tutar END), 0) AS t FROM cari_hareketler c
+         WHERE c.musteri_id = ? AND c.id > ? AND (c.tip = 'tahsilat' OR c.ters_hareket_id IS NOT NULL
+           OR (c.tip = 'iade' AND NOT EXISTS (SELECT 1 FROM cari_hareketler s
+             WHERE s.musteri_id = c.musteri_id AND s.satis_id = c.satis_id AND s.tip = 'borc' AND s.id > ?)))`
       )
-      .get(plan.musteri_id, plan.baslangic_hareket_id).t
+      .get(plan.musteri_id, plan.baslangic_hareket_id, plan.baslangic_hareket_id).t
   );
 }
 
 // Planin taksitlerine odenen tutari en eskiden dagitir ve ozet cikarir
 function planDurumu(plan, bugun = yerelGun()) {
   const taksitler = db.prepare('SELECT sira, vade, tutar FROM odeme_plani_taksitleri WHERE plan_id = ? ORDER BY sira').all(plan.id);
-  const odenen = Math.min(planOdenen(plan), plan.toplam);
+  const odenen = Math.max(0, Math.min(planOdenen(plan), plan.toplam));
   let kalanOdeme = odenen;
   let gecikenTutar = 0;
   let gecikenSayi = 0;
