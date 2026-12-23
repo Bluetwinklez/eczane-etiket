@@ -225,6 +225,48 @@ test('iyi yapay zekâ sonucu, başarısız yeniden okumada yerel okumayla ezilme
   assert.deepEqual([f.durum, f.okuyan, f.toplam, f.kalemler.map((k) => k.urun_adi)], ['hata', 'test', 550, ['YZ ÜRÜNÜ']]);
 });
 
+test('yapay zekâ cevabı yazılırken veritabanı meşgulse cevap atılmaz: yazma yinelenir, yapay zekâ bir kez çağrılır', async () => {
+  process.env.ANTHROPIC_API_KEY = ['test', 'test', 'test'].join('-');
+  app.locals.faturaSayfaOcr = async () => sahteSayfa(metin('DEN2026000000041'));
+  let cagri = 0;
+  app.locals.faturaOkuyucu = async () => {
+    cagri++;
+    // Cevap geldiği anda aynı bağlantıda başka bir işlem açık
+    db.exec('BEGIN');
+    setTimeout(() => db.exec('COMMIT'), 400);
+    return { okuyan: 'test', veri: { baslik: { fatura_no: 'DEN2026000000041', tarih: '2026-12-05', toplam: 550 }, kalemler: [{ urun_adi: 'YZ ÜRÜNÜ', miktar: 3 }] } };
+  };
+  const r = await gonder({ dis_aktarim_onayi: true });
+  const f = await bitince(r.id);
+  assert.deepEqual([f.okuyan, f.hata, f.kalemler.map((k) => k.urun_adi), cagri], ['test', null, ['YZ ÜRÜNÜ'], 1]);
+});
+
+test('yapay zekâ cevabı kalıcı bir hatayla yazılamazsa neden açıkça görünür; günlükte yalnız hata adı ve kodu bulunur', async () => {
+  process.env.ANTHROPIC_API_KEY = ['test', 'test', 'test'].join('-');
+  app.locals.faturaSayfaOcr = async () => sahteSayfa(metin('DEN2026000000042'));
+  let cagri = 0;
+  app.locals.faturaOkuyucu = async () => {
+    cagri++;
+    return { okuyan: 'test', veri: { baslik: { fatura_no: 'DEN2026000000042', tarih: '2026-12-05', toplam: 550 }, kalemler: [{ urun_adi: 'YZ ÜRÜNÜ', miktar: 3 }] } };
+  };
+  db.exec("CREATE TEMP TRIGGER yz_yazilamaz BEFORE INSERT ON fatura_kalemleri WHEN NEW.urun_adi = 'YZ ÜRÜNÜ' BEGIN SELECT RAISE(ABORT, 'GIZLI BELGE METNI'); END");
+  const gunluk = [];
+  const asil = console.error;
+  console.error = (...a) => gunluk.push(a.join(' '));
+  let f;
+  try {
+    f = await bitince((await gonder({ dis_aktarim_onayi: true })).id);
+  } finally {
+    console.error = asil;
+    db.exec('DROP TRIGGER yz_yazilamaz');
+  }
+  assert.deepEqual([f.durum, f.okuyan, f.fatura_no, cagri], ['kontrol', 'yerel-ocr', 'DEN2026000000042', 1]);
+  assert.match(f.uyarilar[0], /okudu ama sonucu kaydedilemedi.*yerel okumadan alındı/);
+  assert.equal(db.prepare("SELECT hata_kodu FROM fatura_okuma_kayitlari WHERE fatura_id = ? AND yol = 'yapay_zeka' ORDER BY id DESC").get(f.id).hata_kodu, 'kayit_hatasi');
+  assert.match(gunluk.join('\n'), /Fatura okuma hatasi \d+ {2}kayit_hatasi Error\/ERR_SQLITE_ERROR\/\d+/);
+  assert.doesNotMatch(gunluk.join('\n'), /GIZLI|YZ ÜRÜNÜ/);
+});
+
 test('okuma sürerken silinen, değişen ya da kapatılan faturaya yazılmaz; süren okumada düzenleme ve silme reddedilir', async () => {
   // Silinen
   let k = kapiliOcr(metin('DEN2026000000050'));
@@ -279,14 +321,26 @@ test('otomatik stok seçimi arka plan okumasına taşınır; seçilmediyse stok 
   k.ac();
   assert.deepEqual([(await bitince(secimsiz.id)).mal_kabul_id, stok()], [null, 0]);
 
+  // Tedarikçi kartı yoksa borç yazılamaz: stok da değişmez, nedeni faturada görünür
+  const borclar = () => db.prepare('SELECT tip, tutar FROM tedarikci_hareketleri').all().map((h) => ({ ...h }));
+  const oncekiBorc = borclar().length;
+  k = kapiliOcr(belge('DEN2026000000072', '06'));
+  const kartsiz = await gonder({ otomatik_stok: true });
+  k.ac();
+  let f = await bitince(kartsiz.id);
+  assert.deepEqual([f.durum, f.mal_kabul_id, stok(), borclar().length], ['okundu', null, 0, oncekiBorc]);
+  assert.match(f.uyarilar.join(' '), /Stoğa alınmadı\. Tedarikçiyi seçin\./);
+
+  db.prepare("INSERT INTO tedarikciler (firma_adi, vergi_no) VALUES ('DENEME ECZA DEPOSU', '1234567890')").run();
   k = kapiliOcr(belge('DEN2026000000071', '08'));
   const secimli = await gonder({ otomatik_stok: true });
   assert.equal(satir(secimli.id).okuyan, 'sunucu-ocr+stok');
   k.ac();
-  const f = await bitince(secimli.id);
+  f = await bitince(secimli.id);
   assert.equal(f.durum, 'onaylandi', JSON.stringify(f.uyarilar));
   assert.ok(f.mal_kabul_id);
   assert.equal(stok(), 12);
+  assert.deepEqual(borclar().slice(oncekiBorc), [{ tip: 'fatura', tutar: 550 }]);
 });
 
 test('karekodlu ama yazısı okunamayan fotoğraf: karekod bilgisi kalır, okundu sayılmaz', async () => {
@@ -455,15 +509,16 @@ test('gerçek OCR ayrı süreçte çalışır: ana süreç beklemez; sunucu duru
     c.stdout.on('data', (v) => { cikti += v; });
     c.once('exit', () => {
       const bulunan = cikti.split('\n').find((x) => x.startsWith('{'));
-      coz(bulunan && JSON.parse(bulunan));
+      coz(bulunan && { ...JSON.parse(bulunan), beklendi: cikti.includes('kapanis beklendi') });
     });
   });
-  const r = await calistir('await I.kapat(); process.exit(0);');
+  const r = await calistir('await I.kapat(); console.log("kapanis beklendi"); process.exit(0);');
   assert.ok(r, 'okuma sonuç verdi');
   console.log(`ana süreçte en uzun bekleme ${r.enUzun.toFixed(1)} ms / iki okuma ${Math.round(r.sure)} ms`);
   assert.deepEqual([r.hatali, r.png, r.ayni], [[], true, true]);
   assert.ok(r.harf > 100);
   assert.ok(r.enUzun < r.sure / 2, 'okuma sürerken ana süreç çalıştı');
+  assert.equal(r.beklendi, true, 'kapanış OCR sürecinin çıkışını bekler');
   assert.equal(yasiyor(r.pid), false, 'düzenli kapanışta süreç kalmaz');
   const zorla = await calistir("process.kill(process.pid, 'SIGKILL'); await new Promise(() => {});");
   if (zorla) await bekle(async () => !yasiyor(zorla.pid));
