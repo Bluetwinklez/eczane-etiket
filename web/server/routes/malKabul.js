@@ -12,6 +12,8 @@ const { belgeAdaylari, belgeAnahtari, ozetle } = require('../faturaKimligi');
 const { faturaYetki, baslikKontrolu, revizyonOku, sayfaOnbellekBasliklari, gerekceOku, anlikGoruntu, revizyonArtir, olayKaydet } = require('../faturaGecmisi');
 const { malKabulGeriAl } = require('../malKabulGeriAl');
 const { adaylariBul, faturayaBagla } = require('../malKabulBaglama');
+const { kabulBorcuYaz } = require('../malKabulBorc');
+const FT = require('../faturaTedarikcisi');
 const KOLI = require('../koliCarpani');
 const SKT = require('../sktUyari');
 
@@ -545,7 +547,7 @@ function kabulKaydet(req) {
   const metinMi = (v) => v == null || typeof v === 'string' || typeof v === 'number';
   if (!metinMi(fatura_no) || !metinMi(req.body.tedarikci_vkn) || (fatura_tarihi != null && typeof fatura_tarihi !== 'string')) return yanit(400, { error: 'Fatura bilgisi geçersiz' });
   if (req.body.fiyat_farki_notu != null && typeof req.body.fiyat_farki_notu !== 'string') return yanit(400, { error: 'Fiyat farkı notu geçersiz' });
-  const tedarikci_id = req.body.tedarikci_id == null || req.body.tedarikci_id === '' ? null : pozitifTamSayi(req.body.tedarikci_id);
+  let tedarikci_id = req.body.tedarikci_id == null || req.body.tedarikci_id === '' ? null : pozitifTamSayi(req.body.tedarikci_id);
   if (req.body.tedarikci_id != null && req.body.tedarikci_id !== '' && !tedarikci_id) return yanit(400, { error: 'Tedarikçi geçersiz' });
   let faturaId = req.body.fatura_id == null || req.body.fatura_id === '' ? null : pozitifTamSayi(req.body.fatura_id);
   if (req.body.fatura_id != null && req.body.fatura_id !== '' && !faturaId) return yanit(400, { error: 'Fatura geçersiz' });
@@ -584,6 +586,11 @@ function kabulKaydet(req) {
   if (fatura?.iptal_tarihi) return yanit(409, { error: 'İptal edilmiş fatura stoğa alınamaz.', kod: 'fatura_iptal' });
   if (fatura && belgeAdaylari(subeId, fatura, { haricId: fatura.id }).kesin.length) {
     return yanit(409, { error: 'Bu belge başka bir faturayla eşleşiyor.', kod: 'kesin_mukerrer' });
+  }
+  if (fatura && req.body.tedarikci_secimi != null) {
+    const secilen = FT.secimUygula(req.body.tedarikci_secimi, fatura);
+    if (secilen.hata) return yanit(secilen.durum, secilen.hata);
+    tedarikci_id = secilen.id;
   }
   const stokIzni = stogaAlinabilirMi(fatura);
   if (!stokIzni.izinli) return yanit(409, { error: stokIzni.hata, kod: stokIzni.kod });
@@ -642,11 +649,8 @@ function kabulKaydet(req) {
   const oncekiKabul = fatura && db.prepare(`SELECT tedarikci_id FROM mal_kabulleri
     WHERE sube_id = ? AND fatura_id = ? AND tedarikci_id IS NOT NULL AND geri_alma_tarihi IS NULL ORDER BY id LIMIT 1`).get(subeId, fatura.id);
   // Fatura yukarıda kullanıcının şubesinden okunur. Ad benzerliği cari eşleştirmesi için yeterli değildir.
-  const faturaVkn = String(fatura?.tedarikci_vkn || '').replace(/\D/g, '');
-  const vknEslesmeleri = /^\d{10,11}$/.test(faturaVkn)
-    ? db.prepare('SELECT id FROM tedarikciler WHERE vergi_no = ? ORDER BY id LIMIT 2').all(faturaVkn) : [];
   const tedarikciId = tedarikci_id || siparis?.tedarikci_id || oncekiKabul?.tedarikci_id
-    || (vknEslesmeleri.length === 1 ? vknEslesmeleri[0].id : null);
+    || FT.tekEslesen(fatura)?.id || null;
   if (oncekiKabul && oncekiKabul.tedarikci_id !== tedarikciId) {
     return yanit(409, { error: 'Tedarikçi önceki teslimle eşleşmiyor' });
   }
@@ -767,6 +771,8 @@ function kabulKaydet(req) {
   } else if (!fatura && odenecekGirdisi != null) {
     toplamKurus = odenecekKurusu;
   }
+  // Alış faturasının borcu yazılmadan malı stoğa girmez; tedarikçi ekranda seçilir
+  if (fatura && !tedarikciId && toplamKurus > 0n) return yanit(409, FT.secimIste(fatura));
   const toplam = para(toplamKurus);
   const belgeNo = String(fatura?.fatura_no || fatura_no || '').trim() || null;
   const belgeTarihi = fatura?.tarih || fatura_tarihi || null;
@@ -939,23 +945,8 @@ function kabulKaydet(req) {
       db.prepare("UPDATE siparisler SET durum = ?, teslim_tarihi = CASE WHEN ? THEN datetime('now') ELSE NULL END WHERE id = ?")
         .run(tamam ? 'teslim_alindi' : 'kismi_teslim', Number(tamam), siparis.id);
     }
-    // Faturali mal kabul tedarikci cari hesabina borc olarak islenir (vade: faturada yazan vade, yoksa fatura tarihi + tedarikci vade gunu)
-    const tedarikci = tedarikciId ? db.prepare('SELECT id, vade_gun, varsayilan_odeme_sekli, haftalik_odeme_gunu FROM tedarikciler WHERE id = ?').get(tedarikciId) : null;
-    if (tedarikci && toplam > 0) {
-      const cariTarihi = belgeTarihi || yerelGun();
-      const vade = faturaVadesi || require('../odemeSekli').tedarikciVadesi(cariTarihi, tedarikci, 30);
-      const { lastInsertRowid: hareketId } = db.prepare(
-        `INSERT INTO tedarikci_hareketleri (tedarikci_id, sube_id, tip, tutar, belge_no, belge_tarihi, vade_tarihi, aciklama, mal_kabul_id, kullanici_id, belge_anahtari)
-         VALUES (?, ?, 'fatura', ?, ?, ?, ?, ?, ?, ?, ?)`
-      ).run(tedarikci.id, subeId, toplam, belgeNo, cariTarihi, vade, `Mal kabul #${kabulId}`, kabulId, req.user.id, anahtar);
-      // Fatura, bağlı cari hareketi bilsin (ters işlem ve geri alma bu kayıt üzerinden yürür)
-      // Vadesi belirsiz faturada cariye yazılan varsayılan vade faturada da görünsün (ödeme şekli değişmez)
-      if (faturaId && !faturaVadesi) db.prepare("UPDATE faturalar SET vade_tarihi = ?, vade_hesaplanan = 1 WHERE id = ? AND sube_id = ? AND (vade_tarihi IS NULL OR vade_tarihi = '')").run(vade, faturaId, subeId);
-      if (faturaId) db.prepare(`UPDATE faturalar SET tedarikci_hareket_id = ?, ters_islem_hareket_id = NULL WHERE id = ? AND sube_id = ?
-        AND NOT EXISTS (SELECT 1 FROM tedarikci_hareketleri h WHERE h.id = faturalar.tedarikci_hareket_id AND ${TERSLENMEMIS})`).run(hareketId, faturaId, subeId);
-      // Peşin fatura: borçla birlikte aynı tutarda ödeme hareketi (bakiye etkisi sıfır, tek sefer)
-      if (faturaId) require('../odemeSekliServis').pesinOdemeYaz({ hareketId: Number(hareketId), faturaId, subeId, kullaniciId: req.user.id });
-    }
+    // Faturali mal kabul tedarikci cari hesabina borc olarak islenir
+    kabulBorcuYaz({ kabulId, faturaId, tedarikciId, subeId, kullaniciId: req.user.id, tutar: toplam, belgeNo, belgeTarihi, faturaVadesi, anahtar });
     return yanit(201, { ...kabulGetir(kabulId), fiyat_onerileri: fiyatOnerileri(hazir), psf_uyarilari: faturaId ? psfUyarilari(faturaId) : [], skt_uyarilari: sktListesi('yakin') });
   } catch (err) {
     // Günlüğe yalnızca hata türü ve kodu yazılır; ileti metni kişisel veri içerebileceği için yazılmaz

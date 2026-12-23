@@ -28,6 +28,8 @@ const { xlsxYaz } = require('../xlsxYaz');
 const { toCsv } = require('../export');
 const agirIs = require('../agirIs');
 const { otomatikStogaAl } = require('../faturaOtomatikStok');
+const FT = require('../faturaTedarikcisi');
+const { yazilmayanBorc, yazilmayanBorcuYaz, borcuYazilmayanFaturalar } = require('../malKabulBorc');
 const { koliTuru } = require('../koliCarpani');
 const { onizlemeHazirla, faturaOnizlemeTeslimleri, kabulGeriAlVeIsle } = require('./malKabul');
 const { mfBelirsizUyarilari, kontrolListesi, isaretsizSorunlar, birlesikKurallar } = require('../faturaKontrol');
@@ -2158,6 +2160,12 @@ router.get(uyusmazlikYolu, faturaYetki('goruntule'), (req, res) => {
   res.json(ekstreIzlemeDeposu(req.user.sube_id).listele(req.query.onceki ?? 'g'));
 });
 
+// Stoğa girmiş ama borcu hiçbir tedarikçiye yazılmamış faturalar
+router.get('/borcu-yazilmayanlar', faturaYetki('goruntule'), (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.json(borcuYazilmayanFaturalar(req.user.sube_id));
+});
+
 router.get('/:id', faturaYetki('goruntule'), (req, res) => {
   if (req.query.kalemler === 'gerektiginde') {
     const ozet = db.prepare(`
@@ -2181,6 +2189,7 @@ router.get('/:id', faturaYetki('goruntule'), (req, res) => {
   res.json({
     ...f,
     bagli_mal_kabul_id: bag.malKabulId,
+    ...(bag.malKabulId ? { borc_yazilmadi: yazilmayanBorc(f.id, f.sube_id) || undefined } : {}),
     // Stok/cari geçmişi olan (geri alınmış olsa da) belge silinmez, iptal edilir
     bagli_gecmis: Boolean(bag.cariHareketId || bag.geriAlinanMalKabulId),
     belge_turu: belgeTuruOku(f),
@@ -2355,6 +2364,46 @@ router.put(uyusmazlikYolu + '/:id', faturaYetki('duzenle'), (req, res) => {
 
 // Fiyat farki (+ veya -), iade, hizmet ve genel gider faturalarini tedarikci cari hesabina isler (mal stogu degismez).
 // Tedarikci verilmezse faturadaki vergi numarasiyla bulunur; bulunamazsa secilmesi istenir.
+// Tedarikçisi bilinmeden stoğa girmiş (eski) alış faturası: stok yerinde kalır, borç seçilen tedarikçiye bir kez yazılır.
+function stokBorcunuIsle(req, res, f, rev, ger) {
+  const b = req.body || {};
+  if (b.tedarikci_id != null && !(Number.isInteger(b.tedarikci_id) && b.tedarikci_id > 0)) return res.status(400).json({ error: 'Tedarikçi geçersiz' });
+  if (kilitliyseReddet(res, GUN_RE.test(String(f.tarih || '')) ? f.tarih : yerelGun())) return;
+  const reddet = (durum, veri) => {
+    db.exec('ROLLBACK');
+    return res.status(durum).json(veri);
+  };
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const taze = faturaGetir(f.id, f.sube_id);
+    const art = revizyonArtir(taze.id, taze.sube_id, rev.revizyon ?? taze.revizyon);
+    if (!art.ok) {
+      db.exec('ROLLBACK');
+      return revizyonCakismasiYaniti(res, art.guncelRevizyon);
+    }
+    const secim = b.tedarikci_secimi ?? (b.tedarikci_id ? { id: b.tedarikci_id } : null);
+    const secilen = secim ? FT.secimUygula(secim, taze) : FT.tekEslesen(taze);
+    if (!secilen) return reddet(409, FT.secimIste(taze));
+    if (secilen.hata) return reddet(secilen.durum, secilen.hata);
+    const ted = db.prepare('SELECT id, firma_adi FROM tedarikciler WHERE id = ?').get(secilen.id);
+    const yazilan = yazilmayanBorcuYaz({ fatura: taze, tedarikciId: ted.id, subeId: taze.sube_id, kullaniciId: req.user.id });
+    if (!yazilan.hareketler.length) return reddet(409, { error: 'Bu fatura tedarikçi hesabına zaten işlendi', kod: 'zaten_islendi' });
+    olayKaydet({
+      faturaId: taze.id, subeId: taze.sube_id, revizyon: art.revizyon, islemTuru: 'cari_isle', kullanici: req.user,
+      faturaNo: taze.fatura_no, gerekce: ger.gerekce, onceki: anlikGoruntu(taze), sonraki: anlikGoruntu(faturaGetir(taze.id, taze.sube_id))
+    });
+    db.exec('COMMIT');
+    etagYaz(res, art.revizyon);
+    return res.status(201).json({
+      hareket_id: yazilan.hareketler[0], tedarikci: ted, tutar: yazilan.tutar, hareket_turu: 'yeni_borc',
+      gercek_odeme: false, belge_turu: 'alis', revizyon: art.revizyon
+    });
+  } catch (err) {
+    if (db.isTransaction) db.exec('ROLLBACK');
+    throw err;
+  }
+}
+
 router.post('/:id/tedarikci-hesabina-isle', faturaYetki('cari_isle'), (req, res) => {
   if (req.body !== undefined && !duzNesneMi(req.body)) return res.status(400).json({ error: 'Geçersiz istek gövdesi' });
   const rev = revizyonOku(req, req.body);
@@ -2364,6 +2413,7 @@ router.post('/:id/tedarikci-hesabina-isle', faturaYetki('cari_isle'), (req, res)
   const f = faturaGetir(req.params.id, req.user.sube_id);
   if (!f) return res.status(404).json({ error: 'Fatura bulunamadı' });
   if (f.iptal_tarihi) return res.status(409).json({ error: 'İptal edilmiş fatura tedarikçi hesabına işlenemez.', kod: 'fatura_iptal' });
+  if (belgeTuruOku(f) === 'alis' && yazilmayanBorc(f.id, f.sube_id) > 0) return stokBorcunuIsle(req, res, f, rev, ger);
   const cariIzni = cariyeIslenebilirMi(f);
   if (!cariIzni.izinli) return res.status(409).json({ error: cariIzni.hata, kod: cariIzni.kod });
   const belgeTuru = cariIzni.belge_turu;
@@ -2380,10 +2430,8 @@ router.post('/:id/tedarikci-hesabina-isle', faturaYetki('cari_isle'), (req, res)
   }
   const istenen = (req.body || {}).tedarikci_id;
   if (istenen !== undefined && istenen !== null && !(Number.isInteger(istenen) && istenen > 0)) return res.status(400).json({ error: 'Tedarikçi geçersiz' });
-  const vkn = String(f.tedarikci_vkn || '').replace(/\D/g, '');
-  const ted = istenen
-    ? db.prepare('SELECT * FROM tedarikciler WHERE id = ?').get(istenen)
-    : vkn ? db.prepare('SELECT * FROM tedarikciler WHERE vergi_no = ? ORDER BY id LIMIT 1').get(vkn) : null;
+  // Aynı vergi numarası iki kartta varsa borç kendiliğinden birine yazılmaz
+  const ted = db.prepare('SELECT * FROM tedarikciler WHERE id = ?').get(istenen || FT.tekEslesen(f)?.id || null);
   if (!ted) return res.status(istenen ? 404 : 409).json({ error: istenen ? 'Tedarikçi bulunamadı' : 'Tedarikçiyi seçin (vergi numarasıyla eşleşen kayıt yok)', kod: istenen ? undefined : 'tedarikci_secin' });
   const belgeTarihi = GUN_RE.test(String(f.tarih || '')) ? f.tarih : yerelGun();
   if (kilitliyseReddet(res, belgeTarihi)) return;
@@ -2856,7 +2904,23 @@ function faturaGuncelle(req, res, onizle) {
     // Öğrenen okuma: elle düzeltme en güçlü öğrenme kaydıdır (ürün adı kuralları; kritik alan değiştiyse depo yeniden öğrenir)
     OG.kullaniciDuzeltmesi(taze.sube_id, oncekiGoruntu, sonrakiGoruntu, taze.id);
     yeniRevizyon = art.revizyon;
-    if (onayla && b.otomatik_stok === true) stok = otomatikStogaAl(taze.id, taze.sube_id, req.user.id, true);
+    if (onayla && b.otomatik_stok === true) {
+      let secilen = null;
+      if (b.tedarikci_secimi != null) {
+        secilen = FT.secimUygula(b.tedarikci_secimi, faturaGetir(taze.id, taze.sube_id));
+        if (secilen.hata) {
+          if (kendiIslemi) db.exec('ROLLBACK');
+          return res.status(secilen.durum).json(secilen.hata);
+        }
+      }
+      stok = otomatikStogaAl(taze.id, taze.sube_id, req.user.id, true, secilen?.id ?? null);
+      // Ekran başında kullanıcı varken onay yarım bırakılmaz: tedarikçi sorulur, sonra stok ve borç birlikte yazılır
+      if (stok.stok_bekleme_kodu === FT.KOD && b.tedarikci_sor === true) {
+        const soru = FT.secimIste(faturaGetir(taze.id, taze.sube_id));
+        if (kendiIslemi) db.exec('ROLLBACK');
+        return res.status(409).json(soru);
+      }
+    }
     if (kendiIslemi) db.exec('COMMIT');
   } catch (err) {
     if (kendiIslemi) db.exec('ROLLBACK');

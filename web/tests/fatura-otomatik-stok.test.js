@@ -35,6 +35,7 @@ test.before(async () => {
   const ekle = db.prepare('INSERT INTO ilaclar(ad,barkod,alis_fiyati,satis_fiyati) VALUES (?,?,0,90)');
   id = Number(ekle.run('DENEME KREM', barkod).lastInsertRowid);
   ekle.run('DENEME JEL', '8691234567883');
+  db.prepare("INSERT INTO tedarikciler (firma_adi, vergi_no) VALUES ('DENEME ECZA DEPOSU', '1234567890')").run();
 });
 test.after(() => s.kapat());
 

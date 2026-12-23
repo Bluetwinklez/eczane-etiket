@@ -120,7 +120,8 @@ test('XML fatura satırının parti ve SKT bilgisi düzenleme sonrası mal kabul
   const { data: onizleme } = await e.get(`/api/faturalar/${id}/mal-kabul-onizleme`);
   const satir = onizleme.satirlar.find((kalem) => kalem.ilac_id === parol.ilac_id);
   assert.deepEqual([satir.parti_no, satir.skt], ['L2610A', '2028-06-30']);
-  const malKabul = await e.post('/api/mal-kabul', { fatura_id: id, kalemler: [{
+  const depo = (await e.post('/api/tedarikciler', { firma_adi: 'Parti Deposu' })).data;
+  const malKabul = await e.post('/api/mal-kabul', { fatura_id: id, tedarikci_id: depo.id, kalemler: [{
     ilac_id: satir.ilac_id, adet: satir.adet, mf: satir.mf, alis_fiyati: satir.birim_fiyat_kdv_dahil,
     parti_no: satir.parti_no, skt: satir.skt
   }] });

@@ -17,6 +17,23 @@
   document.documentElement.lang = dil;
 
   const SOZLUK = {
+    'Tedarikçiyi seçin': 'Choose the supplier',
+    'Vergi no': 'Tax number',
+    'Firma adı': 'Company name',
+    'Vergi numarası aynı': 'Same tax number',
+    'Adı benziyor': 'Similar name',
+    'Tüm tedarikçiler': 'All suppliers',
+    'Faturada yazan': 'On the invoice',
+    'Ürünler stoğa girerken borç da yazılır. Borç hangi tedarikçinin?': 'The debt is recorded together with the stock entry. Which supplier is it owed to?',
+    'Borcu bu tedarikçiye yaz': 'Record the debt to this supplier',
+    'Listeden bir tedarikçi seçin.': 'Choose a supplier from the list.',
+    'Firma adını yazın.': 'Enter the company name.',
+    'Vergi/TC kimlik no 10 veya 11 haneli olmalı': 'The tax/ID number must have 10 or 11 digits',
+    'Tedarikçi': 'Supplier',
+    'Seçin…': 'Choose…',
+    '+ Yeni tedarikçi aç': '+ Create a new supplier',
+    'Faturadaki vergi numarasını bu karta da ekle': 'Also add the tax number on the invoice to this supplier',
+    'Dikkat: bu kartın vergi numarası faturadakinden farklı.': 'Note: this supplier\'s tax number differs from the one on the invoice.',
     'Bu parti geri çağrıldı. Satılamaz, kutuyu ayırın!': 'This batch has been recalled. It cannot be sold; set the box aside!',
     'Geri çağrılan kutu satılmış': 'A recalled box has been sold',
     'Açık geri çağırma satışı durduruyor': 'An open recall is blocking sales',

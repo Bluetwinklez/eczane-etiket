@@ -1824,7 +1824,7 @@
       ${!f.kalemler.length && f.durum !== 'okunuyor' && !kilitli ? `<div class="card" id="fa-elle-kart" style="margin-bottom:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap">
         <span style="flex:1;min-width:200px">${f.kaynak === 'elle' ? 'Bu fatura elle giriliyor.' : 'Bu faturanın satırları okunamadı ya da henüz okunmadı.'} Tedarikçi, fatura no ve tutarları yazıp satırları tek tek girebilirsiniz.</span>
         <button type="button" id="fa-elle-gir">✍️ Satırları elle gir</button></div>` : ''}
-      ${stokBagli ? `<div class="card" style="margin-bottom:12px">📦 ${f.mal_kabul_id ? 'Bu fatura stoğa alındı' : `Bu fatura kısmen stoğa alındı (mal kabul #${f.bagli_mal_kabul_id})`}; satırları ve tutarları artık değiştirilemez.${f.onay_kontrol ? ` Onaylayan: ${UI.esc(f.onay_kontrol.kullanici)} (${UI.tarih(f.onay_kontrol.zaman)}).` : ''}${cariSatiri(f.cari)}</div>` : ''}
+      ${stokBagli ? `<div class="card" style="margin-bottom:12px">📦 ${f.mal_kabul_id ? 'Bu fatura stoğa alındı' : `Bu fatura kısmen stoğa alındı (mal kabul #${f.bagli_mal_kabul_id})`}; satırları ve tutarları artık değiştirilemez.${f.onay_kontrol ? ` Onaylayan: ${UI.esc(f.onay_kontrol.kullanici)} (${UI.tarih(f.onay_kontrol.zaman)}).` : ''}${cariSatiri(f.cari)}${f.borc_yazilmadi && !f.iptal_tarihi ? `<div id="fa-borc-yok" role="alert" style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;align-items:center"><span class="badge danger">Borç yazılmadı</span> <span>${UI.esc(WebDil.t('Ürünler stokta, ama {tutar} borç hiçbir tedarikçinin hesabında yok.', { tutar: UI.tl(f.borc_yazilmadi) }))}</span> <button type="button" id="fa-borc-yaz">Borcu yaz</button></div>` : ''}</div>` : ''}
       ${f.kalemler.length && f.durum !== 'okunuyor' ? '<div class="card" id="fa-kontrol" style="margin-bottom:12px"><span class="form-ipucu">Kontrol listesi hazırlanıyor…</span></div>' : ''}
       ${fiyatOzeti(f)}
       ${f.uyarilar.length ? `<div class="card" style="margin-bottom:12px;border-left:4px solid var(--warning)"><b>Kontrol edin</b><ul style="margin:6px 0 0;padding-left:18px">${f.uyarilar.map((u) => `<li>${UI.esc(u)}</li>`).join('')}</ul></div>` : ''}
@@ -2518,7 +2518,19 @@
       let sonuc;
       try {
         const otomatik_stok = onayla && Boolean(form.querySelector('#fa-stok-sec')?.checked);
-        sonuc = await Api.put(`/api/faturalar/${f.id}`, { ...v, kalemler, onayla, otomatik_stok, kontrol_onay, revizyon: f.revizyon });
+        const govdeVerisi = { ...v, kalemler, onayla, otomatik_stok, kontrol_onay, revizyon: f.revizyon };
+        // Tedarikçi bilinmiyorsa sunucu hiçbir şey yazmadan sorar; seçimle onay, stok ve borç birlikte yazılır
+        sonuc = otomatik_stok
+          ? await TedarikciSecimi.sorarak((ek) => Api.put(`/api/faturalar/${f.id}`, { ...govdeVerisi, ...ek, tedarikci_sor: true }))
+          : await Api.put(`/api/faturalar/${f.id}`, govdeVerisi);
+        if (!sonuc) {
+          kaydediliyor = false;
+          if (ayniFormMu()) {
+            kilidiAc();
+            onayDurumu();
+          }
+          return;
+        }
       } catch (err) {
         kaydediliyor = false;
         if (ayniFormMu()) {
@@ -2651,6 +2663,14 @@
     const stok = container.querySelector('#fa-stok');
     stok?.addEventListener('click', () => malKabuleGit(f.id));
     // Fiyat farki faturasi: tedarikci cari hesabina islenir. Vergi numarasiyla eslesen tedarikci yoksa secilir.
+    container.querySelector('#fa-borc-yaz')?.addEventListener('click', UI.kilitli(async () => {
+      try {
+        if (!(await TedarikciSecimi.borcuYaz({ id: f.id, revizyon: f.revizyon, tutar: f.borc_yazilmadi }))) return;
+        await ayrintiCiz(container, view);
+      } catch (err) {
+        UI.toast(err.message, 'error');
+      }
+    }));
     container.querySelector('#fa-ff-isle')?.addEventListener('click', UI.kilitli(async (e) => {
       const dugme = e.currentTarget;
       const isle = async (tedarikciId) => {

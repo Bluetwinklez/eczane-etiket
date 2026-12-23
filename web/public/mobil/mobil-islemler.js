@@ -2018,11 +2018,18 @@ window.EczamEklenti = (M) => {
       }
     });
 
-    const onaylaGonder = async (kontrolOnay, hataDurumu) => {
+    // Sunucu tedarikçi sorduysa seçim penceresi açılır; pencere aynı işlemi seçimle yeniden dener
+    const tedarikciSor = (err, gonder) => {
+      if (err?.kod !== 'tedarikci_secin' || !err.data?.tedarikci || !acikMi()) return false;
+      FE.tedarikciSecAc({ pencere, acici: onayAlan.querySelector('button:not([hidden])'), bilgi: err.data.tedarikci, esc, gonder, hataMesaji });
+      return true;
+    };
+
+    const onaylaGonder = async (kontrolOnay, hataDurumu, tedarikci_secimi) => {
       durumAyarla('onayliyor');
       try {
         const otomatik_stok = Boolean(onayAlan.querySelector('.ft-stok-sec')?.checked);
-        const sonuc = await put(`/api/faturalar/${fatura.id}`, { onayla: true, otomatik_stok, kontrol_onay: kontrolOnay, revizyon: sonVeri?.revizyon });
+        const sonuc = await put(`/api/faturalar/${fatura.id}`, { onayla: true, otomatik_stok, tedarikci_sor: true, tedarikci_secimi, kontrol_onay: kontrolOnay, revizyon: sonVeri?.revizyon });
         if (sonuc?.mal_kabul_id) toast(`Stoğa ${sonuc.stok_adedi} adet eklendi`);
         else if (sonuc?.stok_bekleme_nedeni) toast('Stok bekliyor. ' + sonuc.stok_bekleme_nedeni);
         else toast('Fatura onaylandı');
@@ -2031,13 +2038,15 @@ window.EczamEklenti = (M) => {
         durumAyarla('bosta');
         if (acikMi() && !pencere.contains(document.activeElement)) (tekrar.hidden ? kapat : tekrar).focus();
       } catch (err) {
+        durumAyarla(hataDurumu);
+        // Seçim penceresinden gelen isteğin hatası o pencerede görünür
+        if (tedarikci_secimi && err?.kod !== 'revizyon_cakismasi') throw err;
+        if (tedarikciSor(err, (secim) => onaylaGonder(kontrolOnay, hataDurumu, secim))) return;
         toast(hataMesaji(err));
         if (err?.kod === 'revizyon_cakismasi') {
           await yukle();
           durumAyarla('bosta');
-          return;
         }
-        durumAyarla(hataDurumu);
       }
     };
 
@@ -2074,6 +2083,7 @@ window.EczamEklenti = (M) => {
     let faturasizKabulOnayi = false;
     let sktGecmisOnayi = false;
     let geriCagirmaOnayi = false;
+    let tedarikciSecimi = null;
 
     // Cariye işle / iptal et / stok girişini geri al: onay penceresi ve sonuç mesajıyla
     const islemAlaniniCiz = (veri) => {
@@ -2131,6 +2141,15 @@ window.EczamEklenti = (M) => {
           if (typeof onaySonrasi === 'function') onaySonrasi();
         } catch (err) {
           gonderiliyor = false;
+          if (tedarikciSor(err, async (secim) => {
+            await post(o.adres, { tedarikci_secimi: secim, revizyon: sonVeri?.revizyon });
+            toast(o.tamam);
+            await yukle();
+            if (typeof onaySonrasi === 'function') onaySonrasi();
+          })) {
+            durumAyarla('bosta');
+            return onay.close();
+          }
           hata.textContent = hataMesaji(err);
           hata.hidden = false;
           tamam.disabled = vazgec.disabled = false;
@@ -2188,13 +2207,14 @@ window.EczamEklenti = (M) => {
                 return;
               }
               teslimIstekAnahtari ??= window.FaturaIslemleri.teslimAnahtari();
-              const kabul = await post('/api/mal-kabul', {
+              await post('/api/mal-kabul', {
                 fatura_id: fatura.id,
                 teslim_istek_anahtari: teslimIstekAnahtari,
                 faturasiz_kabul_onay: faturasizKabulOnayi,
                 skt_gecmis_onay: sktGecmisOnayi || undefined,
                 geri_cagirma_onay: geriCagirmaOnayi || undefined,
                 tedarikci_id: depo?.id || null,
+                tedarikci_secimi: tedarikciSecimi || undefined,
                 fatura_no: oniz.fatura?.no || veri.fatura_no || null,
                 fatura_tarihi: oniz.fatura?.tarih || veri.tarih || null,
                 vade_tarihi: oniz.fatura?.vade || veri.vade_tarihi || null,
@@ -2209,7 +2229,8 @@ window.EczamEklenti = (M) => {
                 }))
               });
               teslimIstekAnahtari = null;
-              toast(kabul?.tedarikci_id === null ? 'Fatura stoğa alındı. Tedarikçi eşleşmediği için borç yazılmadı.' : 'Fatura stoğa alındı');
+              tedarikciSecimi = null;
+              toast('Fatura stoğa alındı');
               await yukle();
               if (typeof onaySonrasi === 'function') onaySonrasi();
               durumAyarla('bosta');
@@ -2218,6 +2239,7 @@ window.EczamEklenti = (M) => {
               // Bağlantı koptuysa sonuç bilinmiyor: aynı anahtarla yeniden denenir. Sunucu yanıt verdiyse anahtar yenilenir.
               if (!err?.cevrimdisi) teslimIstekAnahtari = null;
               durumAyarla('bosta');
+              if (tedarikciSor(err, async (secim) => { tedarikciSecimi = secim; setTimeout(() => stogaBtn.click()); })) return;
               if (err?.kod === 'faturasiz_kabul_var' && !faturasizKabulOnayi) {
                 faturasizKabulOnayi = window.confirm(`${err.message} Yine de stoğa alınsın mı?`);
                 if (faturasizKabulOnayi) stogaBtn.click();

@@ -733,6 +733,12 @@
           } catch (err) {
             // Ayni fatura daha once islenmis ya da ayni mal faturasiz girilmis: eczaci bilerek onaylarsa yine kaydedilir
             const kod = err.data?.kod;
+            if (kod === 'tedarikci_secin' && err.data.tedarikci) {
+              const secim = await window.TedarikciSecimi.sec(err.data.tedarikci);
+              if (!secim) return;
+              onaylar.tedarikci_secimi = secim;
+              continue;
+            }
             const onay = kod === 'faturasiz_kabul_var' ? 'faturasiz_kabul_onay' : kod === 'skt_gecmis' ? 'skt_gecmis_onay' : kod === 'geri_cagirma' ? 'geri_cagirma_onay' : err.data?.mukerrer ? 'mukerrer_onay' : null;
             if (!onay || onaylar[onay]) throw err;
             if (faturaId && onay !== 'skt_gecmis_onay' && onay !== 'geri_cagirma_onay') {
