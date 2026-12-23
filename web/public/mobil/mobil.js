@@ -367,23 +367,53 @@
   }
 
   // Gün kasası kapatıldıysa satış, iade ve tahsilat ekranında tek satır. Durum ekrana girerken bir kez sorulur.
+  const KAPANIS_DURUMU = '/api/kasa-kapanislari/durum';
+  // Bağlantı yokken: bugün sorulmuş son bilgi. Bilinmiyorsa false; kuyruk gönderilince sunucu yine bildirir.
+  function kasaKapaliydi() {
+    const kayit = yerel('onb:' + KAPANIS_DURUMU, null);
+    return Boolean(kayit?.veri?.kapali) && turkiyeGunu(kayit.zaman) === turkiyeGunu();
+  }
   async function kapanisUyarisi(yer, kapali) {
+    if (kapali) yerelYaz('onb:' + KAPANIS_DURUMU, { zaman: Date.now(), veri: { kapali: true } });
     if (!yer) return;
-    const acik = kapali ?? await get('/api/kasa-kapanislari/durum').then((d) => d.kapali, () => false);
+    const acik = kapali ?? await get(KAPANIS_DURUMU, { onbellek: true }).then((d) => (d.__onbellekten ? kasaKapaliydi() : d.kapali), () => false);
     yer.textContent = acik ? 'Bugünün kasası kapatıldı; bu işlem kapanışa girmedi' : '';
     yer.hidden = !acik;
   }
 
-  async function mobilSatis(govde, kalemler) {
-    if (cevrimiciMi && navigator.onLine) return post('/api/satislar', govde);
+  // Sunucunun günü: telefonun saat dilimi farklı olsa da kampanya ve kasa günü Türkiye'ye göredir
+  const turkiyeGunu = (zaman = Date.now()) => new Date(zaman + 3 * 3600000).toISOString().slice(0, 10);
+
+  // gosterilenKurus: ekranda müşteriye söylenen tutar. kuyrukId: satış ekranında yeniden açılan bekleyen kayıt.
+  async function mobilSatis(govde, kalemler, { gosterilenKurus, kuyrukId } = {}) {
+    if (cevrimiciMi && navigator.onLine) {
+      try {
+        return await post('/api/satislar', govde);
+      } catch (e) {
+        // Yanıtı gelmeyen ilk deneme sunucuya ulaşmış: aynı sepet, aynı satış
+        if (e.kod !== 'satis_kayitli' || !e.data.ayni || e.data.iptal) throw e;
+        return { ...e.data.satis, kasa_kapali: e.data.kasa_kapali, tekrar: true };
+      }
+    }
     if (govde.indirim_yuzdesi) throw new Error('İndirimli satış için sunucu bağlantısı gerekir.');
     if (govde.musteri_id || govde.odeme_tipi !== 'nakit' || kalemler.some((k) => k.ilac.receteli || k.ilac.recete_turu)) {
       throw new Error('Çevrimdışı satış yalnızca reçetesiz ürünlerle, müşteri seçilmeden ve nakit olarak kuyruğa alınabilir.');
     }
-    const tutar = kalemler.reduce((t, k) => t + Math.round(Number(k.ilac.satis_fiyati) * 100) * k.adet, 0);
-    return kuyruklaGonder('POST', '/api/satislar', {
-      ...govde, yerel_aktarim_id: mobilIslemKimligi(), cevrimdisi_tutari_kurus: tutar
-    }, 'Çevrimdışı nakit satış');
+    const fiyatsiz = kalemler.find((k) => !(Number(k.ilac.satis_fiyati) > 0));
+    if (fiyatsiz) throw new Error(`Satış fiyatı tanımlı değil: ${fiyatsiz.ilac.ad}. Önce ürün kartından fiyat girin.`);
+    const liste = await window.EczamKatalog.kampanyalar(katalogSahibi()).catch(() => null);
+    if (!liste) throw new Error('Kampanya bilgisi bu telefona henüz inmedi; doğru tutar bilinmiyor. Bağlantı gerekir, parayı almayın.');
+    const { sabit, skt } = window.KampanyaHesap.gundekiler(liste, turkiyeGunu());
+    const sktUrunu = kalemler.find((k) => skt.some((x) => window.KampanyaHesap.uygunMu(x, k.ilac)));
+    if (sktUrunu) throw new Error(`${sktUrunu.ilac.ad}: indirimi partideki kutu sayısına bağlı. Bağlantı gerekir, parayı almayın.`);
+    const tutar = Math.round(window.KampanyaHesap.sepet(kalemler, 0, sabit).toplam_tutar * 100);
+    if (gosterilenKurus !== undefined && gosterilenKurus !== tutar) {
+      throw Object.assign(new Error(`Kampanya nedeniyle tutar ${tl(tutar / 100)} oldu. Müşteriye bu tutarı söyleyip yeniden dokunun.`), { kod: 'tutar_yenilendi' });
+    }
+    const s = await kuyruklaGonder('POST', '/api/satislar', { ...govde, cevrimdisi_tutari_kurus: tutar }, 'Çevrimdışı nakit satış', {
+      satis: { tutar_kurus: tutar, kalemler: kalemler.map((k) => ({ ad: k.ilac.ad, adet: k.adet })) }, yerine: kuyrukId
+    });
+    return s.kuyrukta ? { ...s, tutar_kurus: tutar, kasa_kapali: kasaKapaliydi() } : s;
   }
 
   // ---------- Gorunur sekme yoklamasi ----------
@@ -470,16 +500,18 @@
     localStorage.setItem(KUYRUK, JSON.stringify(degistir(kuyrukOku())));
     kuyrukPlanla();
   }
-  async function kuyruklaGonder(yontem, url, govde, aciklama) {
+  async function kuyruklaGonder(yontem, url, govde, aciklama, { satis, yerine } = {}) {
     const id = mobilIslemKimligi();
-    const oge = { id, yontem, url, govde, aciklama, zaman: Date.now(), kullaniciId: oturum.kullanici.id, subeId: oturum.kullanici.sube_id };
-    const yaz = kuyrukKaydet((k) => [...k, oge]);
+    const oge = { id, yontem, url, govde, aciklama, zaman: Date.now(), kullaniciId: oturum.kullanici.id, subeId: oturum.kullanici.sube_id, ...(satis ? { satis } : {}) };
+    // Satış ekranında yeniden açılan kaydın yerine geçer: eskisi aynı yazmada çıkar, ikisi birden gitmez
+    const yaz = kuyrukKaydet((k) => [...k.filter((x) => !yerine || x.id !== yerine), oge]);
     if (yaz) await yaz;
     const sonuclar = await kuyruguBosalt();
     const kalan = kuyrukOku().find((x) => x.id === id);
     if (kalan) toast(kalan.hata || 'Kayıt cihazda saklandı; bağlantı geldiğinde tekrar gönderilecek');
-    return kalan ? { kuyrukta: true } : (sonuclar?.get(id) || {});
+    return kalan ? { kuyrukta: true, ret: kuyrukReddi(kalan) ? kalan.hata : undefined } : (sonuclar?.get(id) || {});
   }
+  const kuyrukKaydiSil = async (id) => { await kuyrukKaydet((k) => k.filter((x) => x.id !== id)); kuyrukRozeti(); };
   function aktifKuyrukOgesiMi(oge) {
     const u = oturum.kullanici;
     if (!u || !oge) return false;
@@ -487,6 +519,8 @@
     if (oge.subeId != null && u.sube_id != null && oge.subeId !== u.sube_id) return false;
     return true;
   }
+  // Sunucunun kabul etmediği kayıt. Bağlantı ya da oturum bekleyen kayıt ret sayılmaz.
+  const kuyrukReddi = (oge) => Boolean(oge.hata && (!oge.yeniden || oge.sunucuHatasi));
   function kuyruguBosalt() {
     if (kuyrukIslemi) return kuyrukIslemi;
     if (!oturum.kullanici || !cevrimiciMi) return Promise.resolve();
@@ -495,6 +529,8 @@
       let gonderilen = 0;
       const sonuclar = new Map();
       const geriCagrilan = [];
+      const kapanisSonrasi = [];
+      let yeniRet = 0;
       for (const oge of kuyrukOku()) {
         // Başka hesap veya başka şubeye ait kayıtlar otomatik gönderilmez.
         if (!aktifKuyrukOgesiMi(oge)) continue;
@@ -502,16 +538,28 @@
           const yanit = await api(oge.yontem, oge.url, oge.govde, { istekId: String(oge.id) });
           sonuclar.set(oge.id, yanit);
           if (oge.url === '/api/satislar') geriCagrilan.push(...(yanit?.uyarilar || []).filter((u) => u.tur === 'satildi'));
+          if (oge.url === '/api/satislar' && yanit?.kasa_kapali) kapanisSonrasi.push(Number(yanit.toplam_tutar) || 0);
           await kuyrukKaydet((k) => k.filter((x) => x.id !== oge.id));
           gonderilen++;
         } catch (e) {
           await kuyrukKaydet((k) => k.map((x) => x.id === oge.id ? {
-            ...x, hata: e.message, sonDeneme: Date.now(), yeniden: Boolean(e.cevrimdisi || e.durum === 429 || e.durum >= 500)
+            ...x, hata: e.message, sonDeneme: Date.now(), yeniden: Boolean(e.cevrimdisi || e.durum === 401 || e.durum === 429 || e.durum >= 500),
+            sunucuHatasi: e.durum >= 500 || undefined,
+            ret: e.kod ? { kod: e.kod, ayni: e.data?.ayni, iptal: e.data?.iptal, satis: e.data?.satis, yeni_tutar_kurus: e.data?.yeni_tutar_kurus } : undefined
           } : x));
+          if (!kuyrukReddi(oge) && kuyrukOku().some((x) => x.id === oge.id && kuyrukReddi(x))) yeniRet++;
           if (e.cevrimdisi || !oturum.kullanici || e.durum === 429 || e.durum >= 500) break;
         }
       }
-      if (gonderilen) toast(`${gonderilen} bekleyen kayıt gönderildi`);
+      if (yeniRet) toast(`${yeniRet} kayıt kabul edilmedi; ana ekrandan inceleyin`);
+      else if (gonderilen) toast(`${gonderilen} bekleyen kayıt gönderildi`);
+      if (kapanisSonrasi.length) {
+        kapanisUyarisi($('#hs-kapanis'), true);
+        sayfaAc(`<h2>Kasa kapanışına girmeyen satış</h2>
+          <div class="hata-kutu" role="alert">Bugünün kasası kapatıldı; bu işlem kapanışa girmedi</div>
+          <div class="satir"><div class="ad">Kuyruktan gönderilen satış</div><b>${kapanisSonrasi.length}</b></div>
+          <div class="satir"><div class="ad">Toplam</div><b>${tl(kapanisSonrasi.reduce((t, n) => t + n, 0))}</b></div>`);
+      }
       // Çevrimdışıyken satılmış geri çağrılan kutu: kapatılana kadar ekranda durur
       if (geriCagrilan.length) sayfaAc(`<h2>Geri çağrılan kutu satılmış</h2>${geriCagrilan.map((u) => `<div class="hata-kutu" role="alert">${esc(u.mesaj)}</div>`).join('')}<p class="alt-yazi">Görevler ekranına da yazıldı.</p>`);
       kuyrukRozeti();
@@ -539,7 +587,110 @@
       r.textContent = n;
       r.hidden = n === 0;
     }
+    const yer = $('#kuyruk-ret');
+    if (yer) yer.innerHTML = retUyarisi();
   }
+
+  // ---------- Kabul edilmeyen kayıtlar: ana ekranda kalıcı uyarı ve ayrıntı ----------
+  const ODEME_ADI = { nakit: 'Nakit', kredi_karti: 'Kart', veresiye: 'Veresiye' };
+  const satisKaydiMi = (oge) => oge.url === '/api/satislar';
+  function retUyarisi() {
+    const retler = kuyrukOku().filter((x) => aktifKuyrukOgesiMi(x) && kuyrukReddi(x));
+    if (!retler.length) return '';
+    const satislar = retler.filter(satisKaydiMi);
+    const kurus = satislar.reduce((t, x) => t + (Number(x.govde?.cevrimdisi_tutari_kurus) || 0), 0);
+    return `<div class="hata-kutu" role="alert">
+      ${satislar.length ? `<p style="margin:0">Kaydedilemeyen çevrimdışı satış</p><p style="margin:4px 0">${satislar.length} satış · ${tl(kurus / 100)}</p>` : ''}
+      ${retler.length > satislar.length ? `<p style="margin:0 0 4px">Kaydedilemeyen diğer kayıt: ${retler.length - satislar.length}</p>` : ''}
+      <button type="button" class="hap" data-ret-ac style="width:100%;margin-top:6px">İncele</button></div>`;
+  }
+  // Eski sürümün kaydında ürün adı yoktur; telefondaki katalogdan bulunur
+  async function kuyrukKalemleri(oge) {
+    if (oge.satis?.kalemler) return oge.satis.kalemler;
+    return Promise.all((oge.govde?.kalemler || []).map(async (k) => {
+      const u = await window.EczamKatalog.urun(katalogSahibi(), Number(k.ilac_id)).catch(() => null);
+      return { ad: u?.ad || `Ürün no ${k.ilac_id}`, adet: k.adet };
+    }));
+  }
+  const satirYaz = (ad, deger) => `<div class="satir"><div class="ad">${ad}</div><b>${deger}</b></div>`;
+  function retAyrintisi(oge) {
+    const r = oge.ret || {};
+    const kurus = oge.govde?.cevrimdisi_tutari_kurus;
+    if (r.kod === 'tutar_degisti' && Number.isFinite(r.yeni_tutar_kurus)) {
+      return satirYaz('Bugünkü tutar', tl(r.yeni_tutar_kurus / 100)) + satirYaz('Fark', tl((r.yeni_tutar_kurus - kurus) / 100)) +
+        '<p class="alt-yazi">Müşteri eski tutarı ödedi; başka tutar kendiliğinden yazılmaz. Satış ekranında açarsanız bugünkü tutarla kaydedilir, fark kasada görünür.</p>';
+    }
+    if (r.kod === 'satis_kayitli' && r.satis) {
+      return satirYaz('Bu sepetin önceki denemesi', `Fiş no #${Number(r.satis.id)}`) + satirYaz('Kayıtlı tutar', tl(r.satis.toplam_tutar)) + satirYaz('Ödeme', ODEME_ADI[r.satis.odeme_tipi] || '—') +
+        r.satis.kalemler.map((k) => `<p class="alt-yazi" style="margin:2px 0">${Number(k.adet)} × ${esc(k.ad)}</p>`).join('') +
+        `<p class="alt-yazi">${r.iptal ? 'Önceki deneme sonradan iptal edilmiş. Bu satış yapıldıysa ayrı satış olarak gönderin.'
+          : r.ayni ? 'Satış zaten yazılmış; yalnız tutarı farklı. Farkı kontrol edip bu kaydı silin.'
+            : 'Sepet önceki denemeden sonra değiştirilmiş. Müşteri yalnız bu sepeti aldıysa önceki satışı bilgisayardan iptal edin, sonra bunu ayrı satış olarak gönderin. Önceki satış doğruysa bu kaydı silin.'}</p>`;
+    }
+    return '';
+  }
+  async function bekleyenleriAc() {
+    const kendi = kuyrukOku().filter(aktifKuyrukOgesiMi).sort((a, b) => kuyrukReddi(b) - kuyrukReddi(a));
+    const kalemler = await Promise.all(kendi.map((x) => (satisKaydiMi(x) ? kuyrukKalemleri(x) : [])));
+    const yenidenAyri = (x) => x.ret?.kod === 'satis_kayitli' && (x.ret.iptal || !x.ret.ayni);
+    const perde = sayfaAc(`<h2>Bekleyen kayıtlar</h2>${kendi.map((x, i) => `<div class="kart" data-kayit="${esc(x.id)}"><strong>${esc(x.aciklama)}</strong>
+      <p class="alt-yazi" style="margin:4px 0">${new Date(x.zaman).toLocaleString(YEREL, { dateStyle: 'short', timeStyle: 'short' })}</p>
+      ${kalemler[i].map((k) => `<div class="satir"><div class="ad">${esc(k.ad)}</div><b>${Number(k.adet)} adet</b></div>`).join('')}
+      ${satisKaydiMi(x) ? satirYaz('Müşteriden alınan', tl((Number(x.govde?.cevrimdisi_tutari_kurus) || 0) / 100)) : ''}
+      ${kuyrukReddi(x) ? `<div class="hata-kutu" style="margin-top:8px">${esc(x.hata)}</div>${retAyrintisi(x)}` : `<p>${esc(x.hata || 'Gönderim bekliyor')}</p>`}
+      <div style="display:grid;gap:8px">
+        ${kuyrukReddi(x) ? '<button type="button" class="hap" data-kayit-dene>Yeniden dene</button>' : ''}
+        ${yenidenAyri(x) ? '<button type="button" class="hap" data-kayit-ayri>Ayrı satış olarak gönder</button>' : ''}
+        ${satisKaydiMi(x) && kuyrukReddi(x) ? '<button type="button" class="hap" data-kayit-sepet>Ürünleri satış ekranında aç</button>' : ''}
+        <button type="button" class="hap" data-kayit-sil>Cihazdan sil</button>
+      </div></div>`).join('')}`);
+    const bitti = () => {
+      perde.remove();
+      kuyrukRozeti();
+      if (location.hash.startsWith('#/profil')) profilEkrani();
+    };
+    const gonder = async (id) => {
+      const ulasildi = await sunucuErisiminiDogrula();
+      if (ulasildi) await kuyruguBosalt();
+      bitti();
+      if (!ulasildi) return toast('Bilgisayara ulaşılamıyor; kayıt telefonda duruyor');
+      if (kuyrukOku().some((x) => x.id === id && kuyrukReddi(x))) {
+        await bekleyenleriAc();
+        toast('Kayıt yine kabul edilmedi');
+      }
+    };
+    // Önce süren gönderim biter: silinen ya da kimliği değişen kayıt o sırada gidiyor olmasın
+    const kaydet = async (degistir) => {
+      if (kuyrukIslemi) await kuyrukIslemi;
+      try { await kuyrukKaydet(degistir); return true; }
+      catch { toast('Kayıt telefonda güncellenemedi'); return false; }
+    };
+    perde.querySelectorAll('[data-kayit]').forEach((kart) => {
+      const oge = kendi.find((x) => String(x.id) === kart.dataset.kayit);
+      const bagla = (secici, is) => {
+        const d = $(secici, kart);
+        if (d) d.onclick = async () => {
+          d.disabled = true;
+          try { await is(); } catch (e) { toast(e.message); } finally { d.disabled = false; }
+        };
+      };
+      bagla('[data-kayit-dene]', () => gonder(oge.id));
+      bagla('[data-kayit-ayri]', async () => {
+        if (!window.confirm('Bu sepet önceki satıştan ayrı, ikinci bir satış olarak yazılsın mı?')) return;
+        const yeni = { id: mobilIslemKimligi(), aktarim: mobilIslemKimligi() };
+        if (await kaydet((k) => k.map((x) => (x.id === oge.id
+          ? { ...x, id: yeni.id, govde: { ...x.govde, yerel_aktarim_id: yeni.aktarim }, hata: undefined, ret: undefined } : x)))) await gonder(yeni.id);
+      });
+      bagla('[data-kayit-sepet]', () => window.EczamSepet.kayittanAc(oge));
+      bagla('[data-kayit-sil]', async () => {
+        if (!window.confirm(satisKaydiMi(oge)
+          ? 'Bu satış kaydı telefondan kalıcı olarak silinsin mi? Satış ciroya, kasaya ve stoğa yazılmaz.'
+          : 'Bu bekleyen kayıt cihazdan kalıcı olarak silinsin mi?')) return;
+        if (await kaydet((k) => k.filter((x) => x.id !== oge.id))) bitti();
+      });
+    });
+  }
+  document.addEventListener('click', (e) => { if (e.target.closest?.('[data-ret-ac]')) bekleyenleriAc(); });
   let sunucuYoklamasi;
   function sunucuErisiminiDogrula() {
     return sunucuYoklamasi ??= sunucuYokla().finally(() => { sunucuYoklamasi = null; });
@@ -1145,14 +1296,15 @@
   async function ozetEkrani() {
     const kisi = oturum.kullanici;
     if (!kisi) return;
-    cerceve('Eczane Özeti', 'ozet', '<div class="yukleniyor">Yükleniyor…</div>', { selam: true });
+    const ret = () => `<div id="kuyruk-ret">${retUyarisi()}</div>`;
+    cerceve('Eczane Özeti', 'ozet', ret() + '<div class="yukleniyor">Yükleniyor…</div>', { selam: true });
     const yukleme = uyg.querySelector('main');
     const guncel = () => oturum.kullanici === kisi && yukleme.isConnected;
     let d;
     try {
       d = await get('/api/mobil/ozet?donem=' + donem, { onbellek: true });
     } catch (e) {
-      if (guncel()) cerceve('Eczane Özeti', 'ozet', hataKutusu(e), { selam: true });
+      if (guncel()) cerceve('Eczane Özeti', 'ozet', ret() + hataKutusu(e), { selam: true });
       return;
     }
     if (!guncel()) return;
@@ -1162,7 +1314,7 @@
     cerceve(
       'Eczane Özeti',
       'ozet',
-      `${cevrimdisiNot(d)}
+      `${ret()}${cevrimdisiNot(d)}
       <div class="arama-satir">
         <a class="arama" href="#/urunler?ara=1">${svg('ara')}<span>İlaç, barkod veya etken madde ara</span></a>
         <a class="yuvarlak" href="#/tara" aria-label="Barkod tara">${svg('tara')}</a>
@@ -2474,17 +2626,7 @@
     const g = $('#p-gonder');
     if (g) g.onclick = async () => { await kuyruguBosalt(); profilEkrani(); };
     const incele = $('#p-bekleyen');
-    if (incele) incele.onclick = () => {
-      const kendi = kuyrukOku().filter(aktifKuyrukOgesiMi);
-      const perde = sayfaAc(`<h2>Bekleyen kayıtlar</h2>${kendi.map((x) => `<div class="kart"><strong>${esc(x.aciklama)}</strong><p>${esc(x.hata || 'Gönderim bekliyor')}</p><small>Bu hesabın ve şubenin kaydı</small><button class="hap" data-kayit-sil="${esc(x.id)}">Cihazdan sil</button></div>`).join('')}`);
-      perde.querySelectorAll('[data-kayit-sil]').forEach((b) => b.onclick = async () => {
-        if (!window.confirm('Bu bekleyen kayıt cihazdan kalıcı olarak silinsin mi?')) return;
-        if (kuyrukIslemi) await kuyrukIslemi;
-        try { await kuyrukKaydet((k) => k.filter((x) => String(x.id) !== b.dataset.kayitSil)); }
-        catch { return toast('Kayıt cihazdan silinemedi.'); }
-        perde.remove(); profilEkrani();
-      });
-    };
+    if (incele) incele.onclick = bekleyenleriAc;
     async function cikisTamamla({ bekleyenleriKoru = true } = {}) {
       if (kuyrukIslemi) await kuyrukIslemi;
       taramayiDurdur();
@@ -2621,7 +2763,7 @@
   });
   const oturumHazir = [];
   let sonHazirOturum;
-  const cekirdekYardimcilari = { gorunurYoklama, $, esc, tl, svg, get, post, put, katalogdaAra, mobilSatis, kapanisUyarisi, kuyruklaGonder, toast, sayfaAc, cerceve, hataKutusu, cevrimdisiNot, oturum, oturumTemizle, oturumHazir, oturumuKapat, sunucuErisiminiDogrula, bagliKurulumMu: () => Boolean(bagliKurulum), sunucuBagliMi: () => Boolean(cevrimiciMi && sunucuYanitVerdi), uyg, urunKarti, barkodCoz, kameraBaslat, paylasimVar, paylas, whatsAppAc, yerel, yerelYaz, ekranTemizle, ekranGuncelligi, karekodMenuAcik };
+  const cekirdekYardimcilari = { gorunurYoklama, $, esc, tl, svg, get, post, put, katalogdaAra, mobilSatis, mobilIslemKimligi, turkiyeGunu, kuyrukKaydiSil, katalogKampanyalari: () => window.EczamKatalog.kampanyalar(katalogSahibi()).catch(() => null), katalogUrunu: (id) => window.EczamKatalog.urun(katalogSahibi(), id).catch(() => null), kapanisUyarisi, kuyruklaGonder, toast, sayfaAc, cerceve, hataKutusu, cevrimdisiNot, oturum, oturumTemizle, oturumHazir, oturumuKapat, sunucuErisiminiDogrula, bagliKurulumMu: () => Boolean(bagliKurulum), sunucuBagliMi: () => Boolean(cevrimiciMi && sunucuYanitVerdi), uyg, urunKarti, barkodCoz, kameraBaslat, paylasimVar, paylas, whatsAppAc, yerel, yerelYaz, ekranTemizle, ekranGuncelligi, karekodMenuAcik };
   if (typeof window.EczamEklenti === 'function') Object.assign(EKRANLAR, window.EczamEklenti(cekirdekYardimcilari));
   // Karekodla raf sayımı (raf-sayim.js): giriş, kamera ve sonuç ekranları
   if (typeof window.EczamRafSayim === 'function') Object.assign(EKRANLAR, window.EczamRafSayim(cekirdekYardimcilari));

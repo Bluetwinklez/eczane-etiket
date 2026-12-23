@@ -2,7 +2,7 @@
 // mobil.js'ten ONCE yuklenir ve window.EczamEklenti(M) ile ekranlari kaydeder; M, cekirdegin yardimcilarini verir.
 window.EczamEklenti = (M) => {
   'use strict';
-  const { gorunurYoklama, $, esc, tl, svg, get, post, put, katalogdaAra, mobilSatis, kapanisUyarisi, toast, sayfaAc, cerceve, hataKutusu, cevrimdisiNot, oturum, uyg, barkodCoz, kameraBaslat, paylasimVar, paylas, whatsAppAc, ekranGuncelligi } = M;
+  const { gorunurYoklama, $, esc, tl, svg, get, post, put, katalogdaAra, mobilSatis, mobilIslemKimligi, turkiyeGunu, kuyrukKaydiSil, katalogKampanyalari, katalogUrunu, kapanisUyarisi, toast, sayfaAc, cerceve, hataKutusu, cevrimdisiNot, oturum, uyg, barkodCoz, kameraBaslat, paylasimVar, paylas, whatsAppAc, ekranGuncelligi } = M;
   const yonetici = () => ['admin', 'eczaci'].includes(oturum.kullanici.rol);
   const bos = (m) => `<div class="bos-kart">${m}</div>`;
   const listeKart = (satirlar) => `<div class="kart bg-krem liste-kart">${satirlar}</div>`;
@@ -286,7 +286,19 @@ window.EczamEklenti = (M) => {
   let indirimLimiti = null;
   let satisBekliyor = false;
   const ODEMELER = [['nakit', 'Nakit'], ['kredi_karti', 'Kart'], ['veresiye', 'Veresiye']];
-  const sepetToplam = () => [...sepet.values()].reduce((t, k) => t + k.ilac.satis_fiyati * k.adet, 0);
+  // Sepet başına tek kimlik: çevrimiçi deneme de kuyruktaki kayıt da bununla gider, sunucu ikinciyi yazmaz.
+  // Sepet değişse de kimlik kalır; önceki deneme yazılmışsa sunucu bildirir, kararı eczacı verir.
+  // belirsiz: gönderildi ama yanıtı gelmedi. kuyrukId: bekleyen kayıtlardan yeniden açılan satış.
+  let deneme = {};
+  let kampanyalar = [];
+  const sepetHesabi = () => window.KampanyaHesap.sepet([...sepet.values()], 0, window.KampanyaHesap.gundekiler(kampanyalar, turkiyeGunu()).sabit);
+  function sepetiSifirla() {
+    sepet.clear();
+    sepetMusteri = null;
+    sepetIndirim = '';
+    deneme = {};
+  }
+  const sepetBirakilsinMi = () => !deneme.belirsiz || window.confirm('Son denemenin yanıtı gelmedi; satış kaydedilmiş olabilir. Sepet boşaltılsın mı? Günün satışlarından kontrol edin.');
 
   // Urun kartindan ("Sepete ekle") hizli satis sepetine ekleme
   window.EczamSepet = {
@@ -301,8 +313,61 @@ window.EczamEklenti = (M) => {
         toast(`${ilac.ad} eklendi`);
         sepetCiz();
       } else toast(`${ilac.ad} eklendi · sepette ${sayac} ürün`);
+    },
+    // Kabul edilmeyen çevrimdışı satış: aynı kimlikle açılır, tamamlanınca bekleyen kayıt silinir
+    async kayittanAc(oge) {
+      if (satisBekliyor) return;
+      const satirlar = [];
+      for (const k of oge.govde.kalemler) {
+        const id = Number(k.ilac_id);
+        const ilac = await get('/api/ilaclar/' + id).catch((e) => (e.cevrimdisi ? katalogUrunu(id) : null));
+        if (!ilac) return toast('Ürünlerden biri artık kayıtlı değil; kayıt telefonda duruyor');
+        const partiler = (oge.govde.okutulan_partiler || []).filter((p) => Number(p.ilac_id) === id).map((p) => p.parti_no);
+        satirlar.push({ ilac, adet: Number(k.adet), ...(partiler.length ? { partiler } : {}) });
+      }
+      if (sepet.size && !window.confirm('Satış ekranındaki sepet boşaltılıp bu satışın ürünleri açılsın mı?')) return;
+      if (!sepetBirakilsinMi()) return;
+      sepetiSifirla();
+      satirlar.forEach((k) => sepet.set(k.ilac.id, k));
+      sepetOdeme = 'nakit';
+      deneme = { id: oge.govde.yerel_aktarim_id, kuyrukId: oge.id };
+      document.querySelectorAll('.perde').forEach((p) => p.remove());
+      if (location.hash === '#/hizli-satis') sepetCiz();
+      else location.hash = '#/hizli-satis';
     }
   };
+
+  // Yanıtı gelmeyen denemeden sonra sepet değişti ve o deneme yazılmış: ikinci satış kendiliğinden yazılmaz
+  function oncekiDenemeSayfasi({ satis, iptal }) {
+    const perde = sayfaAc(`<h2>${iptal ? 'Önceki deneme iptal edilmiş' : 'Önceki deneme kaydedilmiş'}</h2>
+      <div class="kart bg-krem"><div class="satir"><div class="ad">Fiş no #${Number(satis.id)}<small>${ODEME_ADI[satis.odeme_tipi] || ''}</small></div><b>${tl(satis.toplam_tutar)}</b></div>
+        ${satis.kalemler.map((k) => `<div class="satir"><div class="ad">${esc(k.ad)}</div><b>${Number(k.adet)} adet</b></div>`).join('')}</div>
+      <p class="alt-yazi">${iptal ? 'Bu satış yapıldıysa ayrı satış olarak yazın.' : 'Yanıtı gelmeyen deneme bu içerikle yazıldı, sepet sonradan değişti. Müşteri yalnız şimdiki sepeti aldıysa önceki satışı bilgisayardan iptal edin.'}</p>
+      ${iptal ? '' : '<button type="button" class="hap" id="hs-onceki" style="width:100%">Önceki satış doğru, sepeti boşalt</button>'}
+      <button type="button" class="hap siyah" id="hs-ayri" style="margin-top:10px">Bu sepeti ayrı satış olarak yaz</button>
+      <button type="button" class="hap" id="hs-onceki-vazgec" style="width:100%;margin-top:10px">Vazgeç</button>`);
+    $('#hs-onceki-vazgec', perde).onclick = () => perde.remove();
+    const onceki = $('#hs-onceki', perde);
+    if (onceki) onceki.onclick = async () => {
+      if (deneme.kuyrukId) await kuyrukKaydiSil(deneme.kuyrukId).catch(() => {});
+      sepetiSifirla();
+      perde.remove();
+      sepetCiz();
+    };
+    $('#hs-ayri', perde).onclick = () => {
+      deneme = { kuyrukId: deneme.kuyrukId };
+      perde.remove();
+      $('#hs-tamamla')?.click();
+    };
+  }
+
+  function kuyrukSayfasi(s) {
+    sayfaAc(`<h2>${s.ret ? 'Satış kabul edilmedi' : 'Satış kuyruğa alındı'}</h2>
+      ${s.ret ? `<div class="hata-kutu" role="alert">${esc(s.ret)}</div>` : ''}
+      <div class="kart bg-yesil"><h2>Müşteriden alınacak nakit</h2><div class="tutar">${tl(s.tutar_kurus / 100)}</div></div>
+      ${s.kasa_kapali ? '<div class="hata-kutu" role="alert" style="margin-top:12px">Bugünün kasası kapatıldı; bu satış kapanışa girmeyecek</div>' : ''}
+      <p class="alt-yazi">${s.ret ? 'Kayıt telefonda duruyor; ana ekrandan inceleyin.' : 'Satış kuyruğa alındı. Bağlantı gelene kadar satış tamamlanmış sayılmaz.'}</p>`);
+  }
 
   function hizliSatisEkrani() {
     indirimLimiti = null;
@@ -330,6 +395,11 @@ window.EczamEklenti = (M) => {
     sepetCiz();
     kapanisUyarisi($('#hs-kapanis'));
     const ekran = $('#hs-alt');
+    katalogKampanyalari().then((liste) => {
+      if (!liste) return;
+      kampanyalar = liste;
+      if ($('#hs-alt') === ekran && liste.length && sepet.size) sepetCiz();
+    });
     get('/api/ayarlar').then((ayar) => {
       if ($('#hs-alt') !== ekran) return;
       indirimLimiti = oturum.kullanici.rol === 'kasiyer' ? ayar.kasiyer_indirim_limiti : 100;
@@ -363,12 +433,14 @@ window.EczamEklenti = (M) => {
           sepetCiz();
         })
     );
+    const hesap = sepetHesabi();
     alt.innerHTML = kalemler.length
-      ? `<div class="cipler">${ODEMELER.map(([k, a]) => `<button class="hap ${sepetOdeme === k ? 'secili' : ''}" data-odeme="${k}">${a}</button>`).join('')}</div>
+      ? `${deneme.belirsiz ? '<div class="hata-kutu" id="hs-belirsiz" role="alert">Son denemenin yanıtı gelmedi; satış kaydedilmiş olabilir. Aynı sepeti yeniden gönderin: satış ikinci kez yazılmaz.</div>' : ''}
+         <div class="cipler">${ODEMELER.map(([k, a]) => `<button class="hap ${sepetOdeme === k ? 'secili' : ''}" data-odeme="${k}">${a}</button>`).join('')}</div>
          <div class="satir" style="border-top:none"><div class="ad">Müşteri<small>${sepetMusteri ? esc(sepetMusteri.ad_soyad) : sepetOdeme === 'veresiye' ? 'Veresiye için müşteri seçin' : 'Perakende'}</small></div>
            <button class="hap" id="hs-musteri" type="button">${sepetMusteri ? 'Değiştir' : 'Seç'}</button></div>
-         ${Number.isFinite(indirimLimiti) ? `<label>İndirim (%)<input id="hs-indirim" class="alan" type="number" inputmode="decimal" min="0" max="${indirimLimiti}" step="any" value="${esc(sepetIndirim)}" /></label>` : ''}
-         <div class="kart bg-yesil" style="margin-top:8px"><h2>Tahmini toplam</h2><div class="tutar">${tl(sepetToplam())}</div><div class="fark">Kampanya ve indirimler satışta uygulanır</div></div>
+         ${Number.isFinite(indirimLimiti) ? `<label>İndirim (%)<input id="hs-indirim" class="alan" type="text" inputmode="decimal" autocomplete="off" data-sayi="2" /></label>` : ''}
+         <div class="kart bg-yesil" style="margin-top:8px"><h2>Tahmini toplam</h2><div class="tutar">${tl(hesap.toplam_tutar)}</div>${hesap.kampanya_indirimi > 0 ? `<div class="fark">Kampanya indirimi: ${tl(hesap.kampanya_indirimi)}</div>` : ''}<div class="fark">Kampanya ve indirimler satışta uygulanır</div></div>
          <button class="hap siyah" id="hs-tamamla" style="margin-top:12px">Satışı tamamla</button>
          <button class="hap" id="hs-temizle" style="margin-top:10px;width:100%">Sepeti boşalt</button>`
       : '';
@@ -382,13 +454,16 @@ window.EczamEklenti = (M) => {
     const mus = $('#hs-musteri');
     if (mus) mus.onclick = () => musteriSec((m) => ((sepetMusteri = m), sepetCiz()));
     const indirim = $('#hs-indirim');
-    if (indirim) indirim.oninput = () => { sepetIndirim = indirim.value; };
+    if (indirim) {
+      // Özellik olarak yazılır: yarım yazı "kayıtlı değer" sayılıp başka okunmasın
+      indirim.value = sepetIndirim;
+      indirim.oninput = () => { sepetIndirim = indirim.value; };
+    }
     const tem = $('#hs-temizle');
     if (tem)
       tem.onclick = () => {
-        sepet.clear();
-        sepetMusteri = null;
-        sepetIndirim = '';
+        if (!sepetBirakilsinMi()) return;
+        sepetiSifirla();
         sepetCiz();
       };
     const tam = $('#hs-tamamla');
@@ -396,8 +471,11 @@ window.EczamEklenti = (M) => {
       tam.onclick = async () => {
         if (satisBekliyor) return;
         if (sepetOdeme === 'veresiye' && !sepetMusteri) return toast('Veresiye için müşteri seçin');
-        if (indirim && !indirim.reportValidity()) return;
-        if (!indirim && Number(sepetIndirim) > 0) return toast('İndirimli satış için sunucu bağlantısı gerekir.');
+        const yuzde = window.SayiOku.oku(sepetIndirim);
+        if (Number.isNaN(yuzde)) return toast('İndirim okunamadı; örnek: 5 ya da 7,5');
+        if (!indirim && yuzde > 0) return toast('İndirimli satış için sunucu bağlantısı gerekir.');
+        if (indirim && yuzde > indirimLimiti) return toast(`İndirim en fazla %${ondalik(indirimLimiti)} olabilir`);
+        deneme.id ??= mobilIslemKimligi();
         const guncel = ekranGuncelligi(kutu);
         satisBekliyor = true;
         sepetCiz();
@@ -406,14 +484,14 @@ window.EczamEklenti = (M) => {
             kalemler: kalemler.map((k) => ({ ilac_id: k.ilac.id, adet: k.adet, oneri: k.oneri ? 1 : undefined })),
             okutulan_partiler: kalemler.flatMap((k) => (k.partiler || []).map((parti_no) => ({ ilac_id: k.ilac.id, parti_no }))),
             odeme_tipi: sepetOdeme,
-            indirim_yuzdesi: indirim?.value ? Number(indirim.value) : undefined,
-            musteri_id: sepetMusteri ? sepetMusteri.id : undefined
-          }, kalemler);
-          sepet.clear();
-          sepetMusteri = null;
-          sepetIndirim = '';
+            indirim_yuzdesi: yuzde || undefined,
+            musteri_id: sepetMusteri ? sepetMusteri.id : undefined,
+            yerel_aktarim_id: deneme.id
+          }, kalemler, { gosterilenKurus: Math.round(hesap.toplam_tutar * 100), kuyrukId: deneme.kuyrukId });
+          if (deneme.kuyrukId && !s.kuyrukta) await kuyrukKaydiSil(deneme.kuyrukId).catch(() => {});
+          sepetiSifirla();
           if (!guncel()) return;
-          if (s.kuyrukta) return toast('Satış kuyruğa alındı. Bağlantı gelene kadar satış tamamlanmış sayılmaz.');
+          if (s.kuyrukta) return kuyrukSayfasi(s);
           if (s.kasa_kapali) kapanisUyarisi($('#hs-kapanis'), true);
           const perde = sayfaAc(`<h2 style="font-family:var(--font-baslik);font-size:26px;margin:0 0 6px">Satış tamamlandı ✓</h2>
             <div class="kart bg-yesil"><h2>Toplam</h2><div class="tutar">${tl(s.toplam_tutar)}</div><div class="fark">Fiş no #${s.id}</div></div>
@@ -424,6 +502,18 @@ window.EczamEklenti = (M) => {
           $('#hs-yeni', perde).onclick = () => (perde.remove(), sepetCiz());
           $('#hs-not', perde).onclick = () => hastaNotu(s.id);
         } catch (e) {
+          // Yanıt gelmediyse satış yazılmış olabilir; kesin ret geldiyse yazılmamıştır
+          if (e.cevrimdisi || e.durum >= 500) deneme.belirsiz = true;
+          else if ([400, 404, 409].includes(e.durum)) deneme.belirsiz = false;
+          if (e.kod === 'satis_kayitli') {
+            if (guncel()) oncekiDenemeSayfasi(e.data);
+            return;
+          }
+          if (e.kod === 'tutar_yenilendi') kampanyalar = await katalogKampanyalari() || [];
+          if (e.cevrimdisi) {
+            if (guncel()) toast('Sunucudan yanıt gelmedi; satış kaydedilmiş olabilir');
+            return;
+          }
           const ipucu = /reçete|recete/i.test(e.message) ? ' Reçeteli ürünler için bilgisayardaki satış ekranını kullanın.' : '';
           if (guncel()) toast(hataMesaji(e) + ipucu);
         } finally {
