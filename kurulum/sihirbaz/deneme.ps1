@@ -323,8 +323,11 @@ try {
   Adim '3b) Programın node.exe dosyası kullanımdayken güncelleme: hiçbir dosya silinmez, eski sürüm açılır'
   $tutan = Start-Process -FilePath (Join-Path $Hedef 'node\node.exe') -ArgumentList '-e', '"setTimeout(() => {}, 600000)"' -PassThru -WindowStyle Hidden
   try {
-    $kilitli = Start-Process -FilePath $Kurulum -Wait -PassThru -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-',
+    # -Wait alt süreçleri de bekler: vazgeçen kurulumun yeniden açtığı sunucu kapanmadığı için hiç dönmezdi.
+    $kilitli = Start-Process -FilePath $Kurulum -PassThru -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-',
       "/DIR=`"$Hedef`"", "/LOG=`"$(Join-Path $Gecici 'kurulum-kilitli.log')`"")
+    $null = $kilitli.Handle
+    Dogrula ($kilitli.WaitForExit(180000)) 'kilitli dosyada kurulum 3 dakika içinde kapandı'
     Dogrula ($kilitli.ExitCode -ne 0) "kilitli dosyada kurulum vazgeçti (kod $($kilitli.ExitCode))"
     foreach ($d in 'node\node.exe', 'web\server\index.js', 'web\public\index.html', 'web\node_modules\express\package.json') { DosyaVar (Join-Path $Hedef $d) }
     if (-not (SunucuBekle)) { GunlukGoster $Hedef; throw 'Vazgeçilen güncellemeden sonra eski sürüm açılmadı' }
