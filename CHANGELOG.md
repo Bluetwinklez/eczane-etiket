@@ -5,6 +5,25 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.134]
+
+### Alış Faturaları
+
+- Tutarı sıfır olan bedelsiz satır, ürünün katalogdaki alış fiyatını artık değiştirmez.
+- Stok girişinde alış fiyatı değişen her ürün eski ve yeni fiyatıyla listelenir.
+- Alış fiyatı yarısından fazla düşüyorsa program yeni fiyatı yazmadan önce sorar; stok her durumda girer.
+- Satırda miktar, fiyat ya da iskonto değiştirilince tutar ve KDV hemen yeniden hesaplanır; bilgisayarda ve telefonda aynıdır. Kendi yazdığınız tutar korunur, fark satırda görünür.
+- Elle değiştirilen satırda miktar × fiyat − iskonto tutarı vermiyorsa onay listesi bunu söyler ve satır düzeltilmeden ürünler stoğa girmez.
+- Telefondaki satır düzenleme formuna iskonto alanı eklendi.
+- Fatura onaylanıp stoğa alınırken tedarikçi bulunamazsa program tedarikçiyi sorar: kayıtlı kartı seçin ya da faturadaki ad ve vergi numarasıyla yeni kart açın. Stok ve borç birlikte, bir kez yazılır.
+- Kendiliğinden okunan faturada tedarikçi bilinmiyorsa ürünler stoğa alınmaz, fatura "Tedarikçiyi seçin" nedeniyle bekler.
+- Daha önce stoğa alınıp borcu yazılmamış faturalar Ödemeler ve Vadeler ile Tedarikçiler ekranında listelenir; "Borcu yaz" düğmesi borcu yazar, stoğa dokunmaz.
+
+### Mal Kabul
+
+- Daha önce girilen mal, tedarikçisi kayıtlı olmayan bir faturaya bağlanırken tedarikçi sorulur; seçmeden ya da yeni kart açmadan işlem yarım kalmaz.
+- Telefonda mal kabul yaparken aynı fatura numarası daha önce kullanılmışsa onay sorulur; önceden yalnızca hata çıkıyor, kayıt yapılamıyordu.
+
 ## [1.14.133]
 
 ### Düzeltildi
