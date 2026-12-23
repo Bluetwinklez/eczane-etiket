@@ -5,6 +5,64 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.130]
+
+### Banka mutabakatı
+
+- Ekstrede çıkan paranın programda kaydı yoksa “Kayıt oluştur” ile gider ya da tedarikçi ödemesi ekleyebilirsiniz; hareket aynı anda eşleşir. Tarih ve tutar ekstreden gelir, kategori ve tedarikçi yalnız önerilir.
+- Aynı tutarda, yakın tarihli bir kayıt varsa program önce onu gösterir; onunla eşleştirebilir ya da ayrı ödeme olduğunu onaylayabilirsiniz. EFT olarak girilmiş tedarikçi ödemeleri de artık eşleştirme listesinde çıkar.
+- Eşleşmeyi geri alırken oluşturulan kayıt programda kalır; isterseniz gideri de silebilir, yönetici tedarikçi ödemesini de geri alabilir. Bankadan yapılan ödeme kasadaki nakdi ve kasa kapanışını değiştirmez.
+
+### Çek / Senet
+
+- Çek ya da senet kaydederken müşteri veya tedarikçi seçebilirsiniz: alınan belge müşterinin borcunu, verilen belge tedarikçiye borcunuzu düşürür. Ekstrede "Çek/senet" yazar; kasadaki nakde ve karta eklenmez, tahsil ya da ödeme olunca ikinci kez yazılmaz.
+- Belge karşılıksız çıkarsa ya da iade edilirse borç bugünün tarihiyle bir kez yeniden açılır, ilk kayıt da görünür kalır. Kapatılmış kasanın ve muhasebeye kilitlenen dönemin tutarları değişmez.
+- Alınan belge tedarikçiye ciro edilebilir: borcunuz düşer, belge karşılıksız çıkarsa iki borç birden açılır. Ciro etmeden önce bu risk hatırlatılır.
+- Eski kayıtlar kendiliğinden işlenmez; tek tek "Hesaba işle" diyebilirsiniz. Aynı ödeme yakın tarihte elle girilmişse program önce sorar.
+
+### Stok
+
+- Yanlış girilen **depoya iade** ve **imha** kaydı artık "Geri al" ile geri alınabiliyor. Kutular çıktıkları partiye (aynı parti no ve son kullanma tarihi) bir kez döner; kayıt silinmez, listede tarih, kişi ve nedeniyle "Geri alındı" görünür.
+- Depoya iade geri alınınca depo hesabına bugünün tarihiyle ters kayıt yazılır; eski kayıt ve muhasebeye kilitlenen dönemin tutarları değişmez. İade faturası kayıtlıysa önce ne yapmanız gerektiği söylenir.
+- Program İTS'ye bir şey göndermez: kutular İTS'ye bildirildiyse bildirimi ayrıca iptal etmeniz gerektiği hatırlatılır.
+- Şubeler arası transferde artık **eksik teslim** alınabiliyor: alıcı şube gelen adedi yazar, yalnız gelen kutular stoğa girer. Gelmeyen kutu hiçbir şubenin satılabilir stoğunda görünmez; transferde "eksik" olarak bekler ve Şube Transferleri sayfasındaki listede iki şubeye de görünür.
+- Eksik kutu bir kez çözülür: "Alıcıda bulundu" alıcının, "Gönderende kaldı" gönderenin çıktığı partinin stoğuna döner; "Kayıp" neden yazılarak düşülür ve gönderen şubenin aylık yönetici raporunda maliyetiyle gösterilir.
+- Transfer gönderirken kutuların karekodları isteğe bağlı okutulabilir. O zaman alıcı da okutarak teslim alır, eksik kutu seri numarasıyla bilinir ve çözülene kadar satılamaz. Program İTS'ye bir şey göndermez.
+- Geri çağrılan partiden okutulan kutu başka şubeye gönderilmez. Teslimde geri çağırma onayı yalnız gerçekten gelen kutular için sorulur; "Alıcıda bulundu" da kutuyu stoğa eklediği için aynı onayı ister.
+
+### Emanet Defteri
+
+- Karekod okutmadan verilen ya da alınan emanetin bir kısmı kapatılabilir: "3 kutunun 1'i geldi" deyip adedi yazın; yalnız o kadar kutu stoğa işlenir, kalanı açık kalır. Mahsup da adetle yapılabilir.
+- Her kapatma adımı tarih, kullanıcı ve adetle defterde görünür. Verdiğiniz kutular, biliniyorsa çıktıkları partiye döner.
+- Aynı emanette karekodlu ve karekodsuz kutular birlikte tutulabilir; bunun için "Okutulmayan kutular karekodsuz" kutusunu işaretleyin.
+
+### Kalite
+
+- Geri çağırma kaydettiğiniz parti artık kasada, hızlı satışta ve telefonda satılamaz, komşu eczaneye emanet verilemez. Karekod okutulmadan yapılan satışta stok başka partiden düşer. Çevrimdışıyken satılmış ya da Medula'da verilmiş kutunun kaydı kaybolmaz; uyarı ve görev açılır.
+- Geri çağrılan parti mal kabulde, sipariş tesliminde, stok girişinde, transferde, emanet iadesinde ve toplu stok aktarımında onayınız olmadan stoğa alınmaz. Stok sayımında yalnız uyarı çıkar.
+- Geri çağırma kaydı partinin şube stoğunu ve partiden alan müşterileri gösterir; kaydı kapatınca ya da iptal edince parti yeniden satılır. Eski kayıtlarınız da açık sayılır: stokta kutusu olanlar güncellemeden sonra bir kez bildirilir, işi biteni Kalite ekranından kapatın.
+
+### Kasa
+
+- Gün kasası kapatıldıktan sonra yapılan satış, iade ve tahsilat ekranda tek satırla uyarılır; satış engellenmez. Telefondaki satış, iade ve tahsilat ekranları da aynı satırı gösterir. Kapanış ekranı bu işlemleri adet, nakit, kart ve listeyle ayrıca gösterir.
+- Kapanıştan sonra kasaya giren nakit, sıradaki kapanışta ayrı satır olarak beklenen nakde eklenir. Eski kapanış kayıtları değişmez.
+- İşlem kaydı artık kimlik numarası, kişi ve doktor adı, telefon, adres, e-posta ve açıklama metinlerini tutmaz; yerlerine *** yazılır.
+- Müşteri anonimleştirilince eski işlem kayıtlarındaki adı ve kimlik numarasını taşıyan ayrıntılar da silinir.
+- Emanet ekranının İngilizce görünümündeki eksik başlık ve açıklamalar tamamlandı.
+
+### Hız
+
+- Kategori, raf, sigorta kurumu ve döviz kuru listeleri her sayfa geçişinde yeniden istenmez; ağ ve bilgisayar daha az yorulur. Bu ekrandan bir kayıt yazılınca liste hemen, başka bilgisayardaki değişiklik en geç bir dakikada tazelenir.
+
+### Yedekleme
+
+- Çok büyük eczanelerde de yedek alınır. Yedek artık parça parça yazılır; önceden yaklaşık 512 MB’ı aşan yedek hiç oluşmuyordu. Dosya biçimleri aynıdır, eski yedekler açılır.
+- Yarıda kalan yedek (disk dolması, elektrik kesintisi) hiçbir zaman sağlam yedek gibi görünmez, önceki yedekler durur.
+- Yedek alınamıyorsa ana sayfa ve Sistem ekranı hangi tarihten beri sağlam yedek olmadığını yazar. Bulut kopyası alınamadığında Sistem ekranı bunu da gösterir.
+- Yedek geri yüklenirken e-posta ve klasör faturaları, Medula, İTS ve diğer arka plan işleri bekler; bu sırada gelen kayıtlar kaybolmaz.
+- “Yedeği sına”, güncellemeden önce alınmış sağlam yedeği artık “Eksik tablolar” diye hatalı göstermez.
+- Bulut klasöründeki geçici dosya silinemezse (ör. eşitleme programı kilitlediyse) artık yalnız bulut kopyası düşer; bilgisayardaki yedek yine alınır.
+
 ## [1.14.129]
 
 - Müşteri kartı anonimleştirilince hasta raporları ve rapor belgeleri artık silinir; geçmiş satış ve reçete kayıtları saklanmaya devam eder.
