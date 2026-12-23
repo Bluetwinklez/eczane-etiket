@@ -211,10 +211,10 @@
     modal.querySelector('form').addEventListener('submit', UI.kilitli(async (e) => {
       const fd = new FormData(e.target);
       try {
-        await Api.post(`/api/ilaclar/${ilac.id}/stok`, {
+        if (!(await UI.stokHareketi(ilac.id, {
           tip: 'giris', adet: Number(fd.get('adet')), aciklama: fd.get('aciklama') || null,
           parti_no: fd.get('parti_no') || null, skt: fd.get('skt') || null
-        });
+        }))) return;
         UI.toast(WebDil.t('Stok hareketi kaydedildi'), 'success');
         UI.closeModal(modal);
         SayfaIsleri.yayinla({ tur: 'ilac', id: ilac.id });

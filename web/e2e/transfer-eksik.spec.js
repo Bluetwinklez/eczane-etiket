@@ -151,4 +151,68 @@ for (const [width, height] of [[390, 844], [1024, 768]]) {
     await expect(page.locator('#te-acik')).toHaveCount(0);
     expect(stok(2)).toBe(3);
   });
+
+  test(`geri çağrılan parti: okutulan kutu gönderilmez, gelmeyen satır sorulmaz, bulunan kutu onay ister (${width} px)`, async ({ page, eczam }) => {
+    const hatalar = [];
+    page.on('pageerror', (e) => hatalar.push(e.message));
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.setViewportSize({ width, height });
+    const { gonder, ilac, stok } = await hazirla(page, eczam);
+    const t = await gonder('/api/transferler', { hedef_sube_id: 2, kalemler: [{ ilac_id: ilac, adet: 4 }] });
+    const toplam = () => stok(1) + stok(2) + eczam.veritabani.prepare('SELECT COALESCE(SUM(kalan), 0) AS n FROM transfer_eksikleri').get().n;
+    // Hem gönderen hem alıcı şubede geri çağrıldı
+    const cagir = eczam.veritabani.prepare("INSERT INTO geri_cagirmalar (sube_id, ilac_id, parti_no) VALUES (?, ?, 'EK1')");
+    for (const sube of [1, 2]) cagir.run(sube, ilac);
+    const pencere = page.locator('.modal-backdrop').first();
+    const uyari = page.getByRole('alertdialog').filter({ hasText: 'Geri çağrılan parti var' });
+
+    await page.goto(eczam.base + '/#transferler');
+    await page.locator('#tr-ilac-ara').fill('Eksik Gelen');
+    await page.getByRole('option', { name: /Eksik Gelen Ürün/ }).first().click();
+    await page.locator('#tr-ekle').click();
+    await page.locator('#tr-hedef').selectOption('2');
+    await page.getByLabel('Kutu karekodları (isteğe bağlı, her satıra bir kutu)').fill(`(01)08690000077788(21)GC1(17)${SKT.slice(2).replaceAll('-', '')}(10)EK1`);
+    let cevap = yanit(page, '/api/transferler');
+    await page.locator('#tr-gonder').click();
+    expect((await cevap).status()).toBe(409);
+    await expect(page.getByText('Eksik Gelen Ürün: geri çağrılan parti (EK1) başka şubeye gönderilmez')).toBeVisible();
+    expect(stok(1)).toBe(8);
+
+    // Hiç kutu gelmedi: yalnız eksik onayı sorulur
+    await page.locator('tbody tr', { hasText: `#${t.id}` }).getByRole('button', { name: 'Detay' }).click();
+    await pencere.getByLabel(/Eksik Gelen Ürün · Parti EK1/).fill('0');
+    await pencere.getByRole('button', { name: 'Teslim Al', exact: true }).click();
+    cevap = yanit(page, `/${t.id}/teslim-al`);
+    await page.locator('.modal-backdrop').last().getByRole('button', { name: 'Teslim al', exact: true }).click();
+    expect((await cevap).status()).toBe(200);
+    await expect(page.locator('.modal-backdrop')).toHaveCount(0);
+    expect([stok(2), toplam()]).toEqual([0, 12]);
+
+    // Alıcıda bulunan kutu stoğa girer: önce vazgeçilir, sonra onaylanır
+    await page.locator('#te-acik').getByRole('button').click();
+    const eksik = pencere.locator('#te-eksikler');
+    await eksik.getByLabel('Kutuya ne oldu?').selectOption('alicida');
+    await eksik.getByLabel('Kutu adedi').fill('1');
+    await eksik.getByRole('button', { name: 'Kaydet' }).click();
+    await expect(uyari).toContainText('Eksik Gelen Ürün (parti EK1)');
+    await denetle(page, '[role="alertdialog"]');
+    expect(await tasma(page)).toBeLessThanOrEqual(1);
+    await uyari.getByRole('button', { name: 'Vazgeç' }).click();
+    await expect(uyari).toHaveCount(0);
+    expect([stok(2), toplam()]).toEqual([0, 12]);
+    await expect(eksik).toContainText('4 kutu çözüm bekliyor');
+    await eksik.getByRole('button', { name: 'Kaydet' }).click();
+    await uyari.getByRole('button', { name: 'Stoğa kaydet', exact: true }).click();
+    await expect(eksik).toContainText('3 kutu çözüm bekliyor');
+    expect([stok(2), toplam()]).toEqual([1, 12]);
+
+    // Gönderene dönen kutu sorulmadan yazılır
+    await eksik.getByLabel('Kutuya ne oldu?').selectOption('gonderende');
+    cevap = yanit(page, `/${t.id}/eksik-coz`);
+    await eksik.getByRole('button', { name: 'Kaydet' }).click();
+    expect((await cevap).status()).toBe(200);
+    await expect(page.locator('#te-acik')).toHaveCount(0);
+    expect([stok(1), stok(2)]).toEqual([11, 1]);
+    expect(hatalar).toEqual([]);
+  });
 }

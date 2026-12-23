@@ -561,7 +561,7 @@ function karsilastirmaBirlestir(sonuclar) {
   return karsilastirmaFarkHesapla(toplam);
 }
 
-function urunAktar(satirlar, { subeId, kullaniciId, stokUzerineYaz, stogaDokunma, fiyatGuncelle, aktarimId, sutunStilleri = {} }) {
+function urunAktar(satirlar, { subeId, kullaniciId, stokUzerineYaz, stogaDokunma, fiyatGuncelle, aktarimId, sutunStilleri = {}, kuru, geriCagirmaOnay }) {
   const sonuc = { eklendi: 0, guncellendi: 0, atlandi: 0, hatali: 0, stok_girisi: 0, hatalar: [], hata_kayitlari: [], dikkat: [] };
   const kars = bosKarsilastirma();
   const farkEkle = (satir, durum, neden) => {
@@ -851,6 +851,16 @@ function urunAktar(satirlar, { subeId, kullaniciId, stokUzerineYaz, stogaDokunma
   const partiArtir = db.prepare('UPDATE ilac_partileri SET miktar = miktar + ?, giris_miktari = giris_miktari + ? WHERE id = ?');
   const partileriSifirla = db.prepare('UPDATE ilac_partileri SET miktar = 0 WHERE ilac_id = ? AND sube_id = ? AND miktar > 0');
   const tumPartiler = iz ? db.prepare('SELECT id, miktar, giris_miktari FROM ilac_partileri WHERE ilac_id = ? AND sube_id = ?') : null;
+  // Geri çağrılan parti onaysız stoğa girmez: kuru çalıştırma listeler, onaysız aktarım hiçbir satırı yazmadan durur
+  const GC = require('./geriCagirma');
+  const cagrilan = GC.cagrilanUrunler(subeId);
+  const geriCagirma = stogaDokunma || !cagrilan.size ? null : GC.girisUyarisi(subeId, [...gorulenUrunler.values()].filter((u) => cagrilan.has(u.id))
+    .map((u) => ({ ilac_id: u.id, ad: cagrilan.get(u.id), partiler: [...u.partiGruplari.values()].filter((g) => g.adet > 0).map((g) => g.parti_no) })));
+  if (geriCagirma) {
+    if (!kuru && !geriCagirmaOnay) throw Object.assign(new Error(geriCagirma.error), { kod: 'geri_cagirma' });
+    sonuc.geri_cagirma = geriCagirma.urunler;
+    sonuc.dikkat.push(geriCagirma.error);
+  }
   for (const u of stogaDokunma ? [] : gorulenUrunler.values()) {
     if (!u.partiGruplari.size) continue;
     let toplamAdet = 0;

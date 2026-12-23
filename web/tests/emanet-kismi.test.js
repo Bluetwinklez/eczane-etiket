@@ -197,7 +197,7 @@ test('32 sürümündeki veritabanı açılışta emanet adım tablolarını alı
     acDb();
     vt = new DatabaseSync(dbYolu);
     try {
-      assert.equal(vt.prepare('PRAGMA user_version').get().user_version, 34);
+      assert.equal(vt.prepare('PRAGMA user_version').get().user_version, require('../server/db').SEMA_SURUMU);
       assert.equal(vt.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE name IN ('emanet_adimlari', 'emanet_cikis_partileri')").get().n, 2);
       assert.deepEqual({ ...vt.prepare('SELECT adet, durum FROM emanetler WHERE id = 9001').get() }, { adet: 3, durum: 'acik' });
     } finally {

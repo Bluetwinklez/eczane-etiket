@@ -4,8 +4,8 @@ const { yerelGun, gecerliGun, saatFarki } = require('../zaman');
 // Eczam bunlari recete satisi olarak kaydeder ve stoktan duser. Resmi, yayinlanmis servistir:
 // https://medeczane.sgk.gov.tr/eczane/EczaneStokWebServisleri.pdf
 const { db, ayarOku, ayarYaz } = require('../db');
+const GC = require('../geriCagirma');
 const { arkaIs, bakimda } = require('../yazmaKilidi');
-const { partiCikis } = require('../partiler');
 const { gtinAnahtar, hareketYaz } = require('../its');
 const { iptalsizSatis } = require('../satisIptali');
 const X = require('./xml');
@@ -319,17 +319,27 @@ function satisaBagla(subeId, kullaniciId, r, satisId) {
   const toplam = Math.round((r.toplam || r.ilaclar.reduce((t, i) => t + i.tutar, 0) + r.majistral) * 100) / 100;
   const kayitli = new Set(db.prepare("SELECT gtin, seri_no FROM karekod_hareketleri WHERE satis_id = ? AND tip = 'satis'").all(satisId)
     .map((k) => gtinAnahtar(k.gtin) + '|' + k.seri_no));
+  const uyarilar = [];
+  const uyarilan = new Set();
   for (const kod of r.karekodlar) {
     if (!kod.gtin || !kod.seri_no || kayitli.has(gtinAnahtar(kod.gtin) + '|' + kod.seri_no)) continue;
     hareketYaz({ subeId, tip: 'satis', k: { gtin: String(kod.gtin).padStart(14, '0'), seri_no: kod.seri_no, parti_no: kod.parti_no, skt: kod.skt }, ilacId: ilacBul(kod.gtin)?.id ?? null, satisId, kullaniciId, itsBildir: false });
+    const ilac = ilacBul(kod.gtin);
+    const lot = GC.lotAnahtari(kod.parti_no);
+    if (!ilac || uyarilan.has(ilac.id + '|' + lot) || !GC.acikLotlar(subeId, ilac.id).has(lot)) continue;
+    uyarilan.add(ilac.id + '|' + lot);
+    uyarilar.push({ tur: 'satildi', ilac_id: ilac.id, ad: ilac.ad, parti_no: kod.parti_no,
+      mesaj: `${ilac.ad}: geri çağrılan ${kod.parti_no} partisinden kutu Medula'da verilmiş. Müşteriye ulaşıp kutuyu geri alın.` });
   }
   receteKaydiYaz(subeId, r, toplam, satisId);
+  GC.gorevAc(subeId, kullaniciId, satisId, uyarilar);
+  return uyarilar;
 }
 
 // Receteleri satis olarak kaydet: zaten aktarilanlar atlanir, stok FEFO ile duser.
 // karar: eczacının elle verdiği karar ({ satis_id } bağlar, { yeni: true } yeni satış yazar)
 function aktar(subeId, kullaniciId, veri, karar = null) {
-  const sonuc = { baglanan: [], karar_bekleyen: [], aktarilan: 0, atlanan: 0, yeni_kart: 0, stok_yetersiz: [], silinen: [], satislar: [], hatali: [] };
+  const sonuc = { baglanan: [], karar_bekleyen: [], aktarilan: 0, atlanan: 0, yeni_kart: 0, stok_yetersiz: [], silinen: [], satislar: [], hatali: [], geri_cagirma: [] };
   const varMi = db.prepare('SELECT id, satis_id, silindi, alim_tarihi, recete_tarihi FROM medula_receteler WHERE sube_id = ? AND recete_no = ?');
   const kapaliMi = db.prepare("SELECT 1 FROM sgk_donemleri WHERE sube_id = ? AND donem = ? AND durum = 'kapandi'");
   sonuc.kapali_donem = [];
@@ -348,14 +358,15 @@ function aktar(subeId, kullaniciId, veri, karar = null) {
         continue;
       }
       // Her recete kendi kayit noktasinda islenir: biri bozuksa yalnizca o geri alinir, digerleri aktarilir
-      const yerel = { yeni_kart: 0, stok_yetersiz: [] };
+      const yerel = { yeni_kart: 0, stok_yetersiz: [], geri_cagirma: [] };
       db.exec('SAVEPOINT recete');
       try {
         const kasada = karar?.yeni ? [] : kasaSatislari(dizin, r);
         const bagli = karar ? kasada.find((s) => s.satis_id === karar.satis_id) : kasada.length === 1 && !kasada[0].farklar.length && !r.sorunlar?.length ? kasada[0] : null;
         if (bagli) {
-          satisaBagla(subeId, kullaniciId, r, bagli.satis_id);
+          const uyarilar = satisaBagla(subeId, kullaniciId, r, bagli.satis_id);
           db.exec('RELEASE recete');
+          sonuc.geri_cagirma.push(...uyarilar.map((u) => ({ ...u, satis_id: bagli.satis_id })));
           sonuc.baglanan.push({ recete_no: r.recete_no, satis_id: bagli.satis_id });
           continue;
         }
@@ -382,6 +393,13 @@ function aktar(subeId, kullaniciId, veri, karar = null) {
           subeId, kullaniciId, toplam, Math.round(r.eczane_indirimi * 100) / 100, toplam,
           r.recete_no, r.recete_turu, r.recete_tarihi, r.alim_tarihi ? r.alim_tarihi + ' 12:00:00' : null
         ).lastInsertRowid);
+        const okutulan = new Map();
+        for (const kod of r.karekodlar) {
+          const k = kod.gtin && kalemler.find((x) => gtinAnahtar(x.ilac.barkod) === gtinAnahtar(kod.gtin));
+          if (!k) continue;
+          if (!okutulan.has(k.ilac.id)) okutulan.set(k.ilac.id, new Map());
+          GC.okutulanEkle(okutulan.get(k.ilac.id), kod.parti_no);
+        }
         for (const k of kalemler) {
           const birim = k.adet ? Math.round((k.tutar / k.adet) * 100) / 100 : 0;
           const kalemId = db.prepare(
@@ -397,7 +415,10 @@ function aktar(subeId, kullaniciId, veri, karar = null) {
             `INSERT INTO ilac_stok (ilac_id, sube_id, stok) VALUES (?, ?, 0)
              ON CONFLICT(ilac_id, sube_id) DO UPDATE SET stok = stok - ?`
           ).run(k.ilac.id, subeId, dus);
-          for (const d of partiCikis(k.ilac.id, subeId, dus)) {
+          // İlaç verildi: geri çağrılan parti de olsa reçete yazılır, uyarı ve görev açılır
+          const cikis = GC.satisPartileri({ subeId, ilac: k.ilac, adet: dus, eksik: k.adet - dus, okutulan: okutulan.get(k.ilac.id), gerceklesmis: true });
+          yerel.geri_cagirma.push(...cikis.uyarilar);
+          for (const d of cikis.dagilim) {
             db.prepare('INSERT INTO satis_kalemi_partileri (satis_kalem_id, parti_id, adet) VALUES (?, ?, ?)').run(kalemId, d.parti_id, d.adet);
           }
           if (dus) db.prepare(`INSERT INTO stok_hareketleri (ilac_id, sube_id, tip, adet, aciklama) VALUES (?, ?, 'cikis', ?, ?)`).run(k.ilac.id, subeId, dus, `Satış #${satisId}`);
@@ -409,7 +430,9 @@ function aktar(subeId, kullaniciId, veri, karar = null) {
           hareketYaz({ subeId, tip: 'satis', k: { gtin: String(kod.gtin).padStart(14, '0'), seri_no: kod.seri_no, parti_no: kod.parti_no, skt: kod.skt }, ilacId: k ? k.ilac.id : null, satisId, kullaniciId, itsBildir: false });
         }
         receteKaydiYaz(subeId, r, toplam, satisId);
+        GC.gorevAc(subeId, kullaniciId, satisId, yerel.geri_cagirma);
         db.exec('RELEASE recete');
+        sonuc.geri_cagirma.push(...yerel.geri_cagirma.map((u) => ({ ...u, satis_id: satisId })));
         sonuc.yeni_kart += yerel.yeni_kart;
         sonuc.stok_yetersiz.push(...yerel.stok_yetersiz);
         sonuc.aktarilan++;

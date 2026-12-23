@@ -9,8 +9,8 @@ function tablolariAktar(hazir, secenekler, ilerleme = () => {}, tabloBitti = () 
       Object.assign(sonuc, aktar(tur, t, eslestirme, {
         ...secenekler, haric, ilerleme: (islenen) => ilerleme(tamamlanan + islenen)
       }));
-    } catch {
-      sonuc.hata = 'Bu tablo aktarılamadı; hiçbir kaydı değiştirilmedi.';
+    } catch (err) {
+      sonuc.hata = err?.kod === 'geri_cagirma' ? `${err.message} Onay alınmadığı için bu tablo aktarılmadı.` : 'Bu tablo aktarılamadı; hiçbir kaydı değiştirilmedi.';
     }
     tamamlanan += t.satirlar.length;
     ilerleme(tamamlanan);

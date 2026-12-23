@@ -250,7 +250,21 @@ test('önceki sürümün yazdığı yedekler okunur ve geri yüklenir', async ()
     // Yeni yazıcının ürettiği dosyada eski yedekteki her alan aynı sırada durur
     const yeni = JSON.parse([...Y.yedekParcalari()].join(''));
     assert.deepEqual(Object.keys(yeni).filter((x) => x !== 'belge_dosyalari' && x !== 'totp_kasasi'), Object.keys(veri).filter((x) => x !== 'belge_dosyalari' && x !== 'totp_kasasi'));
-    assert.deepEqual(Object.keys(yeni.tablolar), Object.keys(veri.tablolar));
+    const eskiTablolar = Object.keys(veri.tablolar);
+    assert.deepEqual(Object.keys(yeni.tablolar).filter((x) => eskiTablolar.includes(x)), eskiTablolar);
+  }
+});
+
+test('sınama: güncellemeden önceki yedekte olmayan yeni tablo hata sayılmaz, aynı sürümün yedeğinde sayılır', async () => {
+  const veri = JSON.parse([...Y.yedekParcalari()].join(''));
+  delete veri.tablolar.emanet_adimlari;
+  for (const [sema, basarili] of [[veri.sema_surumu - 1, true], [veri.sema_surumu, false]]) {
+    const yol = path.join(kok, `sinama-${sema}.json`);
+    fs.writeFileSync(yol, JSON.stringify({ ...veri, sema_surumu: sema }));
+    for (const sonuc of [await Y.yedekTestiSonucuAkisla('sinama.json', { yol, sifre: '' }), Y.yedekTestiSonucu('sinama.json', { yol, sifre: '' })]) {
+      assert.equal(sonuc.basarili, basarili, sonuc.hata || 'geçti');
+      if (!basarili) assert.match(sonuc.hata, /Eksik tablolar: emanet_adimlari/);
+    }
   }
 });
 

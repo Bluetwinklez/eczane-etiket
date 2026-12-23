@@ -17,6 +17,11 @@
   document.documentElement.lang = dil;
 
   const SOZLUK = {
+    'Bu parti geri çağrıldı. Satılamaz, kutuyu ayırın!': 'This batch has been recalled. It cannot be sold; set the box aside!',
+    'Geri çağrılan kutu satılmış': 'A recalled box has been sold',
+    'Açık geri çağırma satışı durduruyor': 'An open recall is blocking sales',
+    'Görevler ekranına da yazıldı.': 'It has also been added to Tasks.',
+    'Müşteriye ulaşıp kutuyu geri alın; bitince görevi tamamlayın': 'Contact the customer and take the box back, then complete the task',
     'Sabah İTS stok kontrolünde yeni fark': 'New difference in the morning ITS stock check',
     'Kaydedilmiş İTS listesi eski': 'The saved ITS list is outdated',
     'Kronik ilaç takvimi': 'Chronic medicine calendar',
@@ -456,6 +461,7 @@
   // Birlesik / degiskenli metinler icin kurallar: [desen, uretici]
   const KURALLAR = [
     [/^Kaydedilmiş İTS listesi (\d+) gün önce kaydedildi\. Güncel karşılaştırma için listeyi yenileyin\.$/, (m) => `The saved ITS list was saved ${m[1]} days ago. Refresh the list for an up-to-date comparison.`],
+    [/^(.+)\. Bu partiler artık satılamaz; işi biten kaydı kapatın$/, (m) => `${m[1].replace(/ \(parti (.+?), (\d+) kutu\)/g, (_, p, n) => ` (batch ${p}, ${n} ${n === '1' ? 'box' : 'boxes'})`).replace(/ ve (\d+) kayıt daha$/, ' and $1 more records')}. These batches can no longer be sold; close the records that are finished`],
     [/^(\d{4}-\d{2}-\d{2}): (\d+) yeni fark\. Kaydedilmiş listeyle yerel karşılaştırma; canlı İTS sorgusu değildir\.(.*)$/, (m) => `${m[1]}: ${m[2]} new differences. Local comparison with the saved list; this is not a live ITS query.${m[3] ? ' ' + cevirMetin(m[3].trim()) : ''}`],
     [/^Merhaba (.+)!$/, (m) => `Hello ${m[1]}!`],
     [/^(\d+) satış · (\d+) iade$/, (m) => `${m[1]} sales · ${m[2]} refunds`],

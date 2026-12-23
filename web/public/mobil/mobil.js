@@ -486,11 +486,14 @@
       if (bagliKurulum && !await sunucuErisiminiDogrula()) return;
       let gonderilen = 0;
       const sonuclar = new Map();
+      const geriCagrilan = [];
       for (const oge of kuyrukOku()) {
         // Başka hesap veya başka şubeye ait kayıtlar otomatik gönderilmez.
         if (!aktifKuyrukOgesiMi(oge)) continue;
         try {
-          sonuclar.set(oge.id, await api(oge.yontem, oge.url, oge.govde, { istekId: String(oge.id) }));
+          const yanit = await api(oge.yontem, oge.url, oge.govde, { istekId: String(oge.id) });
+          sonuclar.set(oge.id, yanit);
+          if (oge.url === '/api/satislar') geriCagrilan.push(...(yanit?.uyarilar || []).filter((u) => u.tur === 'satildi'));
           await kuyrukKaydet((k) => k.filter((x) => x.id !== oge.id));
           gonderilen++;
         } catch (e) {
@@ -501,6 +504,8 @@
         }
       }
       if (gonderilen) toast(`${gonderilen} bekleyen kayıt gönderildi`);
+      // Çevrimdışıyken satılmış geri çağrılan kutu: kapatılana kadar ekranda durur
+      if (geriCagrilan.length) sayfaAc(`<h2>Geri çağrılan kutu satılmış</h2>${geriCagrilan.map((u) => `<div class="hata-kutu" role="alert">${esc(u.mesaj)}</div>`).join('')}<p class="alt-yazi">Görevler ekranına da yazıldı.</p>`);
       kuyrukRozeti();
       return sonuclar;
     })().finally(() => { kuyrukIslemi = null; });
@@ -1818,7 +1823,7 @@
         }
         if (islem && ek?.karekod) {
           sayfaAc(`<h2>${esc(ilac.ad)}</h2><div class="satir"><div class="ad">Stok <b>${esc(ilac.stok)}</b>
-            <small>Parti ${esc(ek.karekod.parti_no || '—')} · SKT ${esc(ek.karekod.skt || '—')}</small></div></div>`);
+            <small>Parti ${esc(ek.karekod.parti_no || '—')} · SKT ${esc(ek.karekod.skt || '—')}</small></div></div>${ek.geri_cagirma ? '<div class="hata-kutu" role="alert">Bu parti geri çağrıldı. Satılamaz, kutuyu ayırın!</div>' : ''}`);
         } else urunKarti(ilac);
       } catch (e) {
         toast(e.message);

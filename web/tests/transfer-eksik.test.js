@@ -308,7 +308,7 @@ test('karekodlu eksik alıcıda bulununca seri alıcının stoğuna girer; iptal
   assert.equal((await sat(gonderen, 'B1')).status, 409, 'satılan kutu gönderende yeniden satılmaz');
 });
 
-test('yazma yarıda kalırsa teslim ve çözüm bütünüyle geri alınır', async () => {
+test('yazma yarıda kalırsa teslim ve çözüm bütünüyle geri alınır', async (tt) => {
   const { id } = await urun(4);
   const t = await yolla(id, 4);
   const bozuk = async (tablo, istek) => {
@@ -323,7 +323,10 @@ test('yazma yarıda kalırsa teslim ve çözüm bütünüyle geri alınır', asy
   await bozuk('transfer_eksikleri', () => teslim(t, [3]));
   assert.equal(yolda(id), 4);
   const { eksikler: [e] } = iyi(await teslim(t, [3]));
+  const gunluk = tt.mock.method(console, 'error', () => {});
   await bozuk('stok_hareketleri', () => coz(t, e, { sekil: 'alicida', adet: 1 }, alici));
+  assert.deepEqual(gunluk.mock.calls.map((c) => c.arguments[0]), ['[transfer] eksik kutu kayıt hatası:']);
+  assert.ok(!JSON.stringify(gunluk.mock.calls.map((c) => c.arguments)).includes('deneme hatasi'), 'ileti metni günlüğe yazılmaz');
   assert.equal(acikEksik(id), 1);
 });
 
@@ -389,4 +392,94 @@ test('eski kayıtta (çıktığı parti yazılı değil) gönderene dönen kutu 
   iyi(await coz(t, e, { sekil: 'gonderende', adet: 1 }, gonderen));
   assert.deepEqual(partiler(id, 1), [['L1', SKT, 3]]);
   toplamTut(id, 5);
+});
+
+const cagir = async (id, parti_no, c) => iyi(await c.post('/api/kalite/geri-cagirmalar', { ilac_id: id, parti_no, kayitsiz_onay: true })).id;
+const uyarildi = (r, parti) => {
+  assert.equal(r.status, 409, JSON.stringify(r.data));
+  assert.equal(r.data.kod, 'geri_cagirma');
+  assert.match(r.data.error, new RegExp(`Eksik Ürün ${no}.*${parti}`));
+};
+
+test('geri çağrılan partinin okutulan kutusu gönderilmez; kutunun üstündeki parti de çıkacağı parti de sayılır', async () => {
+  const u = await urun(6, [['G1', SKT, 2], ['G2', SKT, 2], [null, SKT, 2]]);
+  await cagir(u.id, 'G1', gonderen);
+  await cagir(u.id, 'G9', gonderen);
+  const gonder = (kutu) => gonderen.post(YOL, { hedef_sube_id: 2, kalemler: [{ ilac_id: u.id, adet: kutu.length }], karekodlar: kutu });
+  uyarildi(await gonder([kod(u, 'GC1', 'G1')]), 'G1');
+  uyarildi(await gonder([kod(u, 'GC1', 'g1')]), 'g1');
+  uyarildi(await gonder([kod(u, 'GC2', 'G2'), kod(u, 'GC1', 'G1')]), 'G1');
+  // Stokta parti numarasız duran kutunun üstünde geri çağrılan parti yazıyor
+  const r = await gonder([kod(u, 'GC9', 'G9')]);
+  uyarildi(r, 'G9');
+  assert.equal(r.data.urunler, undefined, 'onayla geçilemez');
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM transfer_kalemleri WHERE ilac_id = ?').get(u.id).n, 0);
+  assert.equal(stok(u.id, 1), 6);
+  toplamTut(u.id, 6);
+  // Geri çağrılmamış kutu gider; alıcı şubenin kaydı göndermeyi durdurmaz
+  await cagir(u.id, 'G2', alici);
+  iyi(await gonder([kod(u, 'GC2', 'G2')]));
+  assert.deepEqual(partiler(u.id, 1), [['G1', SKT, 2], ['G2', SKT, 1], [null, SKT, 2]]);
+  toplamTut(u.id, 6);
+});
+
+test('teslimde geri çağırma onayı yalnız gerçekten gelen satır için istenir', async () => {
+  const { id } = await urun(6, [['R1', SKT, 3], ['R2', yerelGun(400), 3]]);
+  const t = await yolla(id, 6);
+  await cagir(id, 'R1', alici);
+  uyarildi(await alici.post(`${YOL}/${t.id}/teslim-al`, {}), 'R1');
+  uyarildi(await teslim(t, [1, 3]), 'R1');
+  assert.equal(yolda(id), 6);
+  toplamTut(id, 6);
+  // Geri çağrılan partiden hiç kutu gelmedi: soru yok
+  iyi(await teslim(t, [0, 3]));
+  assert.deepEqual(partiler(id, 2), [['R2', yerelGun(400), 3]]);
+  toplamTut(id, 6);
+
+  const u = await urun(2);
+  const t2 = await yolla(u.id, 2, { karekodlar: [kod(u, 'R1'), kod(u, 'R2')] });
+  await cagir(u.id, 'L1', alici);
+  uyarildi(await alici.post(`${YOL}/${t2.id}/teslim-al`, { karekodlar: [kod(u, 'R1')] }), 'L1');
+  iyi(await alici.post(`${YOL}/${t2.id}/teslim-al`, { karekodlar: [] }));
+  assert.equal(stok(u.id, 2), 0);
+  toplamTut(u.id, 2);
+});
+
+test('parti numarasız satırda okutulan kutunun üstündeki geri çağrılmış parti de teslimde ve bulununca onay ister', async () => {
+  const u = await urun(2, [[null, SKT, 2]]);
+  const t = await yolla(u.id, 2, { karekodlar: [kod(u, 'N1', 'N5'), kod(u, 'N2', 'N6')] });
+  await cagir(u.id, 'N5', alici);
+  await cagir(u.id, 'N6', alici);
+  const govde = { karekodlar: [kod(u, 'N1', 'N5')] };
+  uyarildi(await alici.post(`${YOL}/${t.id}/teslim-al`, govde), 'N5');
+  const { eksikler: [e] } = iyi(await alici.post(`${YOL}/${t.id}/teslim-al`, { ...govde, geri_cagirma_onay: true }));
+  toplamTut(u.id, 2);
+  const cozum = { sekil: 'alicida', karekod_idler: [e.kutular[0].id] };
+  uyarildi(await coz(t, e, cozum, alici), 'N6');
+  iyi(await coz(t, e, { ...cozum, geri_cagirma_onay: true }, alici));
+  assert.equal(stok(u.id, 2), 2);
+  toplamTut(u.id, 2);
+});
+
+test('alıcıda bulunan geri çağrılmış kutu onay ister; gönderene dönen ve kayıp yazılan istemez', async () => {
+  const { id } = await urun(6);
+  const t = await yolla(id, 6);
+  let { eksikler: [e] } = iyi(await teslim(t, [2]));
+  await cagir(id, 'L1', alici);
+  await cagir(id, 'L1', gonderen);
+  const r = await coz(t, e, { sekil: 'alicida', adet: 1 }, alici);
+  uyarildi(r, 'L1');
+  assert.ok(r.data.urunler.length, 'ekran onay sorabilir');
+  assert.deepEqual([acikEksik(id), stok(id, 2)], [4, 2], 'onaysız hiçbir şey yazılmaz');
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM transfer_eksik_cozumleri WHERE eksik_id = ?').get(e.id).n, 0);
+  uyarildi(await coz(t, e, { sekil: 'alicida', adet: 1, geri_cagirma_onay: 'true' }, alici), 'L1');
+  toplamTut(id, 6);
+  [e] = iyi(await coz(t, e, { sekil: 'alicida', adet: 1, geri_cagirma_onay: true }, alici)).eksikler;
+  assert.deepEqual([e.kalan, stok(id, 2)], [3, 3]);
+  toplamTut(id, 6);
+  [e] = iyi(await coz(t, e, { sekil: 'gonderende', adet: 2 }, gonderen)).eksikler;
+  toplamTut(id, 6);
+  [e] = iyi(await coz(t, e, { sekil: 'kayip', adet: 1, neden: 'Kargoda kayboldu' }, gonderen)).eksikler;
+  assert.equal(e.kalan, 0);
+  toplamTut(id, 6);
 });

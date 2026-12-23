@@ -5,6 +5,7 @@ const { db } = require('./db');
 const { partiGiris } = require('./partiler');
 const { partiyeDondur } = require('./stokCikisiGeriAl');
 const { gtinAnahtar, kodlariCoz, hareketYaz, transferKutusu } = require('./its');
+const { acikLotlar, lotAnahtari, girisUyarisi } = require('./geriCagirma');
 const { yerelGun, sqlYerelGun } = require('./zaman');
 
 const SEKILLER = ['alicida', 'gonderende', 'kayip'];
@@ -53,8 +54,13 @@ function kutuPlani(urunler, subeId, gecmisDahil) {
   for (const [ilacId, { ad, kutular }] of urunler) {
     const partiler = db.prepare(`SELECT id, parti_no, skt, miktar FROM ilac_partileri WHERE ilac_id = ? AND sube_id = ? AND miktar > 0
       ORDER BY (skt IS NULL), skt, id`).all(ilacId, subeId).filter((p) => gecmisDahil || !p.skt || p.skt >= bugun);
+    const lotlar = acikLotlar(subeId, ilacId);
+    const cagrilmis = (partiNo) => (lotlar.has(lotAnahtari(partiNo))
+      ? { engel: hata(409, `${ad}: geri çağrılan parti (${partiNo}) başka şubeye gönderilmez. Kutuyu ayırın.`, 'geri_cagirma') } : null);
     const satirlar = new Map();
     for (const k of kutular) {
+      const kutuEngeli = cagrilmis(k.parti_no);
+      if (kutuEngeli) return kutuEngeli;
       const acik = transferKutusu(k.gtin, k.seri_no);
       if (acik) return { engel: hata(409, `${ad}: ${acik.metin}`, 'kutu_uygun_degil') };
       const son = sonHareket.get(gtinAnahtar(k.gtin), k.seri_no);
@@ -70,6 +76,8 @@ function kutuPlani(urunler, subeId, gecmisDahil) {
       if (!parti) {
         return { engel: hata(409, `${ad}: seri ${k.seri_no} için ${k.parti_no || '-'} partisinde stok yok. Parti stokunu düzeltin ya da bu ürünü karekodsuz gönderin.`, 'parti_yok') };
       }
+      const partiEngeli = cagrilmis(parti.parti_no);
+      if (partiEngeli) return partiEngeli;
       parti.miktar -= 1;
       if (!satirlar.has(parti.id)) satirlar.set(parti.id, { parti, kutular: [] });
       satirlar.get(parti.id).kutular.push(k);
@@ -129,6 +137,12 @@ function gelenOku(t, govde) {
   }
   return { adetler, gelenKutular };
 }
+
+// Stoğa gerçekten girecek satırlardan geri çağrılanlar için onay yanıtı; yoksa null. Hiç gelmeyen satır sorulmaz.
+const teslimUyarisi = (t, gelen) => girisUyarisi(t.hedef_sube_id, t.kalemler.filter((k) => gelen.adetler.get(k.id) > 0).map((k) => ({
+  ilac_id: k.ilac_id, ad: k.ilac_adi,
+  partiler: [k.parti_no, ...t.karekodlar.filter((x) => x.kalem_id === k.id && gelen.gelenKutular.has(x.id)).map((x) => x.parti_no)]
+})));
 
 const alicidaYaz = (t, kalem, kutu, kullanici) => hareketYaz({
   subeId: t.hedef_sube_id, tip: 'giris', k: { ...kutu, gtin: kutu.gtin.padStart(14, '0') }, ilacId: kalem.ilac_id, kullaniciId: kullanici.id, itsBildir: false
@@ -214,6 +228,11 @@ function coz(t, govde, user, stokDegistir) {
   }
   if (adet === null || adet < 1 || adet > eksik.kalan) return hata(400, `${kalem.ilac_adi}: adet 1 ile ${eksik.kalan} arasında olmalı`);
 
+  if (sekil === 'alicida' && govde.geri_cagirma_onay !== true) {
+    const uyari = girisUyarisi(t.hedef_sube_id, [{ ilac_id: kalem.ilac_id, ad: kalem.ilac_adi, partiler: [kalem.parti_no, ...kutular.map((k) => k.parti_no)] }]);
+    if (uyari) return { status: 409, govde: uyari };
+  }
+
   const dus = db.prepare('UPDATE transfer_eksikleri SET kalan = kalan - ? WHERE id = ? AND kalan = ?').run(adet, eksik.id, eksik.kalan);
   if (!dus.changes) return hata(409, 'Bu eksik kaydı siz bakarken değişti. Güncel durumu görüp yeniden deneyin.', 'eksik_degisti');
   const maliyet = sekil === 'kayip' ? Math.round((Number(kalem.alis_fiyati) || 0) * 100) : null;
@@ -245,4 +264,4 @@ function kayipOzeti(subeId, bas, bit) {
   return { adet: r.adet, kayip: r.kurus / 100 };
 }
 
-module.exports = { gonderilenKutular, kutuPlani, kutulariGonder, gelenOku, kapanisYaz, ayrintiEkle, acikEksikler, coz, kayipOzeti };
+module.exports = { gonderilenKutular, kutuPlani, kutulariGonder, gelenOku, teslimUyarisi, kapanisYaz, ayrintiEkle, acikEksikler, coz, kayipOzeti };

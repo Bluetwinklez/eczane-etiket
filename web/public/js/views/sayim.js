@@ -843,7 +843,8 @@
         const son = await Api.get(`/api/sayimlar/${s.id}?limit=1`);
         const skt = son.skt_inceleme === true;
         const uyari = skt ? WebDil.t('SKT uyarılarını ve kullanılabilir adetleri kontrol ederek stok farklarını onaylayın.') + ' ' : '';
-        if (!(await UI.onay(uyari + mesaj, { tehlikeli: true }))) return;
+        const geriCagirma = (son.geri_cagirma || []).map((u) => u + ' ').join('');
+        if (!(await UI.onay(geriCagirma + uyari + mesaj, { tehlikeli: true }))) return;
         await Api.post(`/api/sayimlar/${s.id}/tamamla`, { skt_incelendi: skt, surum: son.surum });
         UI.toast('Sayım onaylandı, stoklar düzeltildi', 'success');
         sayimiAc(container, s.id);

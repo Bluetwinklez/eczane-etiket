@@ -2,9 +2,9 @@
 // Depoya iade: miadi yaklasan partiler depoya gore gruplanir; secilenler iade edilir ve iade formu yazdirilir
 (function () {
   const kalanRozet = (k) =>
-    k.gecti
+    (k.geri_cagirma ? `<span class="badge danger">${WebDil.t('Geri çağrıldı')}</span> ` : '') + (k.kalan_gun === null ? '-' : k.gecti
       ? `<span class="badge danger">Miadı geçti (${-k.kalan_gun} gün)</span>`
-      : `<span class="badge ${k.kalan_gun <= 30 ? 'danger' : k.kalan_gun <= 90 ? 'warn' : 'muted'}">${k.kalan_gun} gün</span>`;
+      : `<span class="badge ${k.kalan_gun <= 30 ? 'danger' : k.kalan_gun <= 90 ? 'warn' : 'muted'}">${k.kalan_gun} gün</span>`);
 
   async function formAc(id) {
     const d = await Api.get('/api/depo-iade/' + id);

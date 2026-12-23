@@ -140,9 +140,9 @@ window.EczamEklenti = (M) => {
             sonZaman = simdi;
             if (navigator.vibrate) navigator.vibrate(40);
             try {
-              const { ilac } = await barkodCoz(metin);
+              const { ilac, ek } = await barkodCoz(metin);
               if (!oturumEtkin(oturumNo)) return;
-              if (ilac) secildi(ilac);
+              if (ilac) secildi(ilac, ek);
               else toast('Ürün bulunamadı');
             } catch (e) {
               if (!oturumEtkin(oturumNo)) return;
@@ -314,11 +314,14 @@ window.EczamEklenti = (M) => {
        <div id="hs-alt"></div>`,
       { geri: true }
     );
-    urunAraKutusu($('#hs-ara'), (ilac) => {
+    urunAraKutusu($('#hs-ara'), (ilac, ek) => {
       if (satisBekliyor) return;
-      const k = sepet.get(ilac.id);
-      if (k) k.adet += 1;
-      else sepet.set(ilac.id, { ilac, adet: 1 });
+      const parti = ek?.karekod?.parti_no;
+      if (ek?.geri_cagirma) return toast(`${ilac.ad}: ${parti} partisi geri çağrıldı. Satılamaz, kutuyu ayırın!`);
+      const k = sepet.get(ilac.id) || { ilac, adet: 0 };
+      k.adet += 1;
+      if (parti) k.partiler = [...(k.partiler || []), parti];
+      sepet.set(ilac.id, k);
       if (ilac.stok <= 0) toast(`${ilac.ad}: stokta yok görünüyor`);
       else toast(`${ilac.ad} eklendi`);
       sepetCiz();
@@ -354,6 +357,7 @@ window.EczamEklenti = (M) => {
         (b.onclick = () => {
           const k = sepet.get(Number(b.dataset.eksi));
           if (--k.adet <= 0) sepet.delete(k.ilac.id);
+          else if (k.partiler) k.partiler = k.partiler.slice(0, k.adet);
           sepetCiz();
         })
     );
@@ -398,6 +402,7 @@ window.EczamEklenti = (M) => {
         try {
           const s = await mobilSatis({
             kalemler: kalemler.map((k) => ({ ilac_id: k.ilac.id, adet: k.adet, oneri: k.oneri ? 1 : undefined })),
+            okutulan_partiler: kalemler.flatMap((k) => (k.partiler || []).map((parti_no) => ({ ilac_id: k.ilac.id, parti_no }))),
             odeme_tipi: sepetOdeme,
             indirim_yuzdesi: indirim?.value ? Number(indirim.value) : undefined,
             musteri_id: sepetMusteri ? sepetMusteri.id : undefined
@@ -888,17 +893,22 @@ window.EczamEklenti = (M) => {
         kabul.gonderiliyor = true;
         ciz();
         try {
-          const gonder = (sktOnay) => post('/api/mal-kabul', {
-            skt_gecmis_onay: sktOnay || undefined,
+          const onaylar = {};
+          const gonder = () => post('/api/mal-kabul', {
+            ...onaylar,
             siparis_id: kabul.siparis ? kabul.siparis.id : undefined,
             fatura_no: kabul.fatura || undefined,
             alis_fiyati_guncelle: false,
             kalemler: kalemler.map((k) => ({ ilac_id: k.ilac.id, adet: k.adet, mf: 0, alis_fiyati: Number(k.ilac.alis_fiyati) || 0, parti_no: k.parti || undefined, skt: k.skt || undefined }))
           });
-          const r = await gonder(false).catch((e) => {
-            if (e?.kod !== 'skt_gecmis' || !window.confirm(`${e.message} Yine de stoğa girilsin mi?`)) throw e;
-            return gonder(true);
-          });
+          let r;
+          while (!r) try {
+            r = await gonder();
+          } catch (e) {
+            const onay = { skt_gecmis: 'skt_gecmis_onay', geri_cagirma: 'geri_cagirma_onay' }[e?.kod];
+            if (!onay || onaylar[onay] || !window.confirm(`${e.message} Yine de stoğa girilsin mi?`)) throw e;
+            onaylar[onay] = true;
+          }
           kabulTaslaklari.delete(anahtar);
           kabul.tamamlandi = true;
           kabul.kalemler.clear();
@@ -1858,6 +1868,7 @@ window.EczamEklenti = (M) => {
     let teslimIstekAnahtari = null;
     let faturasizKabulOnayi = false;
     let sktGecmisOnayi = false;
+    let geriCagirmaOnayi = false;
 
     // Cariye işle / iptal et / stok girişini geri al: onay penceresi ve sonuç mesajıyla
     const islemAlaniniCiz = (veri) => {
@@ -1977,6 +1988,7 @@ window.EczamEklenti = (M) => {
                 teslim_istek_anahtari: teslimIstekAnahtari,
                 faturasiz_kabul_onay: faturasizKabulOnayi,
                 skt_gecmis_onay: sktGecmisOnayi || undefined,
+                geri_cagirma_onay: geriCagirmaOnayi || undefined,
                 tedarikci_id: depo?.id || null,
                 fatura_no: oniz.fatura?.no || veri.fatura_no || null,
                 fatura_tarihi: oniz.fatura?.tarih || veri.tarih || null,
@@ -2009,6 +2021,11 @@ window.EczamEklenti = (M) => {
               if (err?.kod === 'skt_gecmis' && !sktGecmisOnayi) {
                 sktGecmisOnayi = window.confirm(`${err.message} Yine de stoğa alınsın mı?`);
                 if (sktGecmisOnayi) stogaBtn.click();
+                return;
+              }
+              if (err?.kod === 'geri_cagirma' && !geriCagirmaOnayi) {
+                geriCagirmaOnayi = window.confirm(`${err.message} Yine de stoğa alınsın mı?`);
+                if (geriCagirmaOnayi) stogaBtn.click();
                 return;
               }
               toast(hataMesaji(err));

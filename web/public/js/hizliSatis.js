@@ -191,6 +191,7 @@
         if (!r.ilac) throw new Error('Karekoddaki ürün katalogda yok');
         if (r.seri_durum === 'satis') throw new Error(`Seri ${r.karekod.seri_no} daha önce satılmış görünüyor`);
         if (r.karekod.skt && r.karekod.skt < UI.bugun()) throw new Error(`Bu kutunun miadı geçmiş (${UI.tarih(r.karekod.skt)})`);
+        if (r.geri_cagirma) throw new Error(WebDil.t('{urun}: {parti} partisi geri çağrıldı. Satılamaz, kutuyu ayırın!', { urun: r.ilac.ad, parti: r.karekod.parti_no }));
         if (d.karekodlar.some((k) => k.kod === q)) throw new Error('Bu kutu zaten sepette');
         d.karekodlar.push({ kod: q, ilac_id: r.ilac.id, seri_no: r.karekod.seri_no });
         return ekle(r.ilac);
@@ -288,6 +289,7 @@
       const s = d.sonSatis;
       sepet.innerHTML = `<div class="hs-bitti"><div class="hs-bitti-ikon">✓</div><h3>${WebDil.t("Satış tamamlandı")}</h3><p>${WebDil.t("Fiş")} #${s.id} · <b>${UI.tl(s.toplam_tutar)}</b></p>
         ${(s.kritik_stok_uyarisi || []).length ? `<p class="form-ipucu">${WebDil.t("Kritik stok:")} ${s.kritik_stok_uyarisi.map((u) => esc(u.ad || u)).join(', ')}</p>` : ''}
+        ${(s.uyarilar || []).map((u) => `<p role="alert"><span class="badge danger">${WebDil.t('Geri çağırma')}</span> ${esc(u.mesaj)}</p>`).join('')}
         <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap"><button type="button" class="secondary" id="hs-not">${WebDil.t("Kullanım notu gönder")}</button><button type="button" class="secondary" id="hs-etiket">${WebDil.t("Kullanım etiketi")}</button><button type="button" id="hs-yeni">${WebDil.t("Yeni satış")}</button></div></div>`;
       $('#hs-not').addEventListener('click', () => hastaNotu(s.id));
       $('#hs-etiket').addEventListener('click', () => window.KullanimEtiketleriAc && window.KullanimEtiketleriAc(s.id));

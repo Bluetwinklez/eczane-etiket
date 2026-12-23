@@ -114,7 +114,8 @@
       }
       let guncel;
       try {
-        guncel = await Api.post(`/api/transferler/${t.id}/eksik-coz`, govde);
+        guncel = await UI.stogaGonder(`/api/transferler/${t.id}/eksik-coz`, govde);
+        if (!guncel) return undefined;
         UI.toast(WebDil.t('Eksik kutu kaydedildi'), 'success');
       } catch (err) {
         UI.toast(WebDil.t(err.message), 'error');

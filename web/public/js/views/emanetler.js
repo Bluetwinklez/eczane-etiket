@@ -32,9 +32,11 @@
       </form>`);
     const gonder = async (yol, govde) => {
       try {
-        await Api.post(`/api/emanetler/${e.id}/${yol}`, govde);
+        const r = await UI.stogaGonder(`/api/emanetler/${e.id}/${yol}`, govde);
+        if (!r) return;
         UI.closeModal(modal);
         UI.toast(WebDil.t('Emanet kaydı güncellendi'), 'success');
+        for (const u of r.uyarilar || []) UI.toast(u, 'warning');
         await yenile();
       } catch (err) { UI.toast(err.message, 'error'); }
     };
@@ -122,7 +124,7 @@
         e.preventDefault();
         const fd = new FormData(e.target);
         try {
-          const r = await Api.post('/api/emanetler', {
+          const r = await UI.stogaGonder('/api/emanetler', {
             yon: fd.get('yon'),
             karsi_eczane: fd.get('karsi_eczane'),
             telefon: fd.get('telefon') || null,
@@ -133,8 +135,10 @@
             karekodlar: String(fd.get('karekodlar') || '').split(/\r?\n/).map((k) => k.trim()).filter(Boolean),
             notlar: fd.get('notlar') || null
           });
+          if (!r) return;
           if (r.onizleme) return UI.toast('Deneme önizlemesi hazır');
           UI.toast('Emanet kaydedildi, stok güncellendi', 'success');
+          for (const u of r.uyarilar || []) UI.toast(u, 'warning');
           e.target.reset();
           yenile();
         } catch (err) {

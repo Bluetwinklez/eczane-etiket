@@ -40,6 +40,14 @@ function bildirimOgeleri(user, { yalnizUyarilar = false } = {}) {
     link: yonetici ? '#kalite' : '#stok'
   });
   ekle({
+    kod: 'geri_cagirma_satis',
+    baslik: 'Geri çağrılan kutu satılmış',
+    aciklama: 'Müşteriye ulaşıp kutuyu geri alın; bitince görevi tamamlayın',
+    sayi: () => require('../geriCagirma').acikGorevSayisi(sube),
+    seviye: 'danger',
+    link: '#gorevler'
+  });
+  ekle({
     kod: 'kritik_stok',
     baslik: 'Kritik stok',
     aciklama: 'Stoğu kritik sınırın altına düşen ürünler',
@@ -204,6 +212,15 @@ function bildirimOgeleri(user, { yalnizUyarilar = false } = {}) {
   });
 
   if (yonetici) {
+    const eskiGeriCagirmalar = require('../geriCagirma').gozdenGecirilecekler(sube);
+    ekle({
+      kod: 'geri_cagirma_eski',
+      baslik: 'Açık geri çağırma satışı durduruyor',
+      aciklama: `${eskiGeriCagirmalar.slice(0, 5).map((g) => `${g.ad} (parti ${g.parti_no}, ${g.stok} kutu)`).join(', ')}${eskiGeriCagirmalar.length > 5 ? ` ve ${eskiGeriCagirmalar.length - 5} kayıt daha` : ''}. Bu partiler artık satılamaz; işi biten kaydı kapatın`,
+      sayi: eskiGeriCagirmalar.length,
+      seviye: 'warn',
+      link: '#kalite?sekme=geri'
+    });
     // Alis faturalari: okunamayan, onay bekleyen ve onaylanip stoga alinmayan faturalar gozden kacmasin
     ekle({
       kod: 'fatura_okunamadi',
