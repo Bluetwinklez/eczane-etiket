@@ -197,6 +197,8 @@ function kalemleriYaz(faturaId, kalemler, baglantilar = [], tedarikci = null, ka
     const ek = kalemEkleri[i] || {};
     const urunKodu = ek.urun_kodu !== undefined ? ek.urun_kodu : (urunKoduOku(k.urun_kodu) ?? null);
     const satir = { ...k, urun_kodu: urunKodu };
+    // Belgede bulunmayan alan NULL yazılır (Node 22 ve 24 undefined bağlamayı reddeder)
+    const alanlar = [k.urun_adi, k.barkod, k.miktar, k.mf || null, k.birim, k.birim_fiyat, k.iskonto_orani, k.kdv_orani, k.kdv_tutari, k.tutar].map((v) => v ?? null);
     let ilac = k.barkod ? barkodlaIlac.get(k.barkod) : null;
     let kaynak = ilac ? 'barkod' : null;
     if (!ilac) {
@@ -221,9 +223,9 @@ function kalemleriYaz(faturaId, kalemler, baglantilar = [], tedarikci = null, ka
     if (Number.isSafeInteger(hedefId) && mevcutIdler.has(hedefId) && !kullanilanIdler.has(hedefId)) {
       kullanilanIdler.add(hedefId);
       korunan.push(hedefId);
-      guncelle.run(i + 1, k.urun_adi, k.barkod, k.miktar, k.mf || null, k.birim, k.birim_fiyat, k.iskonto_orani, k.kdv_orani, k.kdv_tutari, k.tutar, ilac ? ilac.id : null, kaynak, k.parti_no ?? null, k.skt ?? null, kaynakKalemId, satirIadeNedeni, urunKodu, k.psf ?? null, hedefId, faturaId);
+      guncelle.run(i + 1, ...alanlar, ilac ? ilac.id : null, kaynak, k.parti_no ?? null, k.skt ?? null, kaynakKalemId, satirIadeNedeni, urunKodu, k.psf ?? null, hedefId, faturaId);
     } else {
-      const yeniId = Number(ekle.run(faturaId, i + 1, k.urun_adi, k.barkod, k.miktar, k.mf || null, k.birim, k.birim_fiyat, k.iskonto_orani, k.kdv_orani, k.kdv_tutari, k.tutar, ilac ? ilac.id : null, kaynak, k.parti_no ?? null, k.skt ?? null, kaynakKalemId, satirIadeNedeni, urunKodu, k.psf ?? null).lastInsertRowid);
+      const yeniId = Number(ekle.run(faturaId, i + 1, ...alanlar, ilac ? ilac.id : null, kaynak, k.parti_no ?? null, k.skt ?? null, kaynakKalemId, satirIadeNedeni, urunKodu, k.psf ?? null).lastInsertRowid);
       korunan.push(yeniId);
     }
   });
@@ -462,6 +464,13 @@ function yerelOcrAlanlariniYaz(fatura, sonuc, okuyan = 'yerel-ocr', metin = null
 }
 // qrMetin: istemcinin sayfalarda çözdüğü, sunucuda doğrulanmış karekod; fatura kayıtlı karekodsuzsa saklanır.
 // yalnizOkunuyorsa: arka plan okumasında (okut) fatura bu arada "okunuyor"dan çıktıysa hiçbir şey yazılmaz.
+// Arka plan okumasında otomatik stok sonucu ekrana dönmez: tedarikçi kartı eksikse nedeni faturada görünür
+function stokBeklemesiniYaz(id, stok) {
+  if (stok?.stok_bekleme_kodu !== FT.KOD) return;
+  const uyarilar = JSON.parse(db.prepare('SELECT uyarilar FROM faturalar WHERE id = ?').get(id)?.uyarilar || '[]');
+  basligiYaz(id, {}, { uyarilar: JSON.stringify([...uyarilar, `Stoğa alınmadı. ${stok.stok_bekleme_nedeni}`]) });
+}
+
 function yerelOcrYaz(fatura, sonuc, { otomatikStok = false, kullanici = null, beklenenRevizyon = null, gerekce = null, konumlar = null, motor = null, metin = null, qrMetin = null, yalnizOkunuyorsa = false, ekUyarilar = [] } = {}) {
   db.exec('BEGIN IMMEDIATE');
   try {
@@ -517,6 +526,7 @@ function yerelOcrYaz(fatura, sonuc, { otomatikStok = false, kullanici = null, be
     okumaKaynaklariniYaz({ fatura: taze, revizyon: art.revizyon, kullaniciId: kullanici?.id ?? null, yol: 'ocr', kaynak, motor, sayfaSayisi: taze.sayfa_sayisi || null });
     kayit.alan_kaynaklari = { ...kaynakOzeti(kaynak), celiskiler: kaynak.celiskiler };
     if (otomatikStok) Object.assign(kayit, otomatikStogaAl(taze.id, taze.sube_id, kullanici.id));
+    if (yalnizOkunuyorsa) stokBeklemesiniYaz(taze.id, kayit);
     db.exec('COMMIT');
     return { ...kayit, revizyon: art.revizyon };
   } catch (err) {
@@ -798,6 +808,23 @@ async function yerelYedekOku(app, id, neden, { otomatikStok, kullaniciId }) {
   return yerelOku(app, id, { kullaniciId });
 }
 
+// Geçici veritabanı engeli: başka bir bağlantı yazıyor (SQLITE_BUSY 5, SQLITE_LOCKED 6) ya da bu bağlantıda işlem açık.
+// Ücreti ödenmiş yapay zekâ cevabı bu yüzden atılmaz; yazma yinelenir, yapay zekâ yeniden çağrılmaz.
+const YAZMA_BEKLEMELERI = [250, 1000, 3000, 10000];
+const geciciKilitMi = (err) => [5, 6].includes(err?.errcode & 0xff) || /within a transaction|database (?:table )?is locked/i.test(String(err?.message));
+async function kilitteYinele(yaz) {
+  for (const sure of [...YAZMA_BEKLEMELERI, null]) {
+    try {
+      return yaz();
+    } catch (err) {
+      if (sure === null || !geciciKilitMi(err)) throw err;
+      await new Promise((r) => setTimeout(r, sure));
+    }
+  }
+}
+// Günlük için güvenli hata izi: yalnız ad ve kod (ileti belge metni içerebilir)
+const hataIzi = (err) => [err?.name, err?.code, err?.errcode].map((v) => String(v ?? '')).filter((v) => /^[\w.-]{1,60}$/.test(v)).join('/');
+
 // Arka planda yapay zekayla oku (istek hemen doner; ekran durumu yoklar).
 // Paket 18: belge dış hizmete yalnız bu belge için verilmiş, kullanılmamış bir onayla gider (onayId); onay yoksa
 // dış istemci hiç çağrılmaz. Hata günlüğüne sağlayıcı iletisi (belge metni içerebilir) yazılmaz, yalnız sabit kod.
@@ -823,6 +850,7 @@ async function okut(app, id, { otomatikStok = false, onayId = null, kullaniciId 
   const izin = onayKullanildi ? 'belge_onayi' : 'kalici_izin';
   const isleyen = kullaniciId ?? f.kullanici_id ?? null;
   const baslangic = Date.now();
+  let yzCevapladi = false;
   try {
     let maske;
     try {
@@ -866,7 +894,9 @@ async function okut(app, id, { otomatikStok = false, onayId = null, kullaniciId 
     maskeKaydiYaz({ fatura: f, kullaniciId: isleyen, izin, gonderildi: true, turler: maske.turler, sayfaSayisi });
     const okuyucu = app?.locals.faturaOkuyucu || ((g) => yapayZekaIleOku({ ...g, client: app?.locals.faturaYzIstemcisi }));
     const { veri, okuyan, ham, kullanim } = await okuyucu({ gorseller: maske.gorseller, qr: maske.qr });
-    YK.kaydet(id, f.sube_id, kullanim, true);
+    yzCevapladi = true;
+    // Kullanım kaydı yazılamasa da ücreti ödenmiş cevap faturaya yazılır
+    await kilitteYinele(() => YK.kaydet(id, f.sube_id, kullanim, true)).catch((err) => console.error('Fatura kullanim kaydi yazilamadi', id, hataIzi(err)));
     // Karekodun maskelenen kimlik alanı dahil kesin değerleri yerelde yeniden uygulanır
     qrUygula(veri.baslik, qr);
     const oncekiFaturaNo = veri.baslik.fatura_no;
@@ -885,98 +915,104 @@ async function okut(app, id, { otomatikStok = false, onayId = null, kullaniciId 
     if (!OG.faturaNoUzlastir(veri.baslik, qr?.fatura_no)) OG.faturaNoUzlastir(veri.baslik, yerelBaslik?.fatura_no);
     OG.kendiVknAyikla(veri.baslik, yerelBaslik?.tedarikci_vkn);
     // Okuma surerken fatura silindiyse sonuc yazilmaz (sahipsiz satir kalmasin)
-    db.exec('BEGIN IMMEDIATE');
-    try {
-      const guncel = faturaGetir(id, f.sube_id);
-      if (!guncel || guncel.durum !== 'okunuyor' || guncel.iptal_tarihi || bagliMaliHareket(guncel).aktifBagli) {
-        db.exec('ROLLBACK');
-        return;
-      }
-      // Harfli numaralar ve geçerli GİB numaraları korunur. Kullanıcının düzelttiği
-      // numara yeniden okumada da önceliklidir; kaynak işlem içinde yeniden okunur.
-      const noKaynagi = guncelKaynaklar(guncel).baslik.fatura_no;
-      const elleNo = noKaynagi?.yol === 'elle' ? noKaynagi : null;
-      if (elleNo) veri.baslik.fatura_no = guncel.fatura_no;
-      else if (/^\d+$/.test(String(oncekiFaturaNo || '')) && !/^[A-Z0-9]{3}\d{13}$/i.test(oncekiFaturaNo)) {
-        gibDuzeltmesi = tekilSunucuGibNo(maske.metin);
-        if (gibDuzeltmesi) veri.baslik.fatura_no = gibDuzeltmesi.no;
-      }
-      veri.baslik.ettn ??= guncel.ettn;
-      const tekrarlar = kesinTekrarlar(guncel, veri.baslik);
-      if (tekrarlar.length) {
-        basligiYaz(id, {}, { durum: 'hata', hata: `Bu belge #${tekrarlar[0].kayit.id} numaralı faturayla eşleşiyor.` });
-        db.exec('COMMIT');
-        return;
-      }
-      const onceki = anlikGoruntu(guncel, kalemlerGetir(id));
-      const art = revizyonArtir(id, f.sube_id, guncel.revizyon);
-      if (!art.ok) {
-        db.exec('ROLLBACK');
-        return;
-      }
-      kalemleriYaz(id, veri.kalemler, [], veri.baslik);
-      // Yeniden okunan satirlar icin eski onay isaretleri gecerli degildir
-      db.prepare('UPDATE faturalar SET onay_kontrol = NULL WHERE id = ?').run(id);
-      const uyarilar = okumaUyarilari(guncel, veri);
-      basligiYaz(id, veri.baslik, { durum: uyarilar.length ? 'kontrol' : 'okundu', okuyan, uyarilar: uyarilar.length ? JSON.stringify(uyarilar) : null, hata: null });
-      if (veri.baslik.belge_tipi === 'iade' || veri.baslik.belge_tipi === 'fiyat_farki') {
-        db.prepare('UPDATE faturalar SET belge_tipi = ?, belge_turu = ? WHERE id = ?').run(veri.baslik.belge_tipi, veri.baslik.belge_tipi, id);
-      }
-      // Öğrenen okuma: yerel sonuçla alan alan karşılaştırma ve depo kuralları (ödeme şekli dahil) tespitten önce yazılır
+    const yazildi = await kilitteYinele(() => {
+      db.exec('BEGIN IMMEDIATE');
       try {
-        const karsilastirma = OG.yzIleKarsilastir(f.sube_id, yerel, veri, guncel.tedarikci_vkn, id);
-        const farklar = karsilastirma?.farklar;
-        if (farklar?.length) console.log('Fatura ogrenme farki', id, farklar.join(','));
+        const guncel = faturaGetir(id, f.sube_id);
+        if (!guncel || guncel.durum !== 'okunuyor' || guncel.iptal_tarihi || bagliMaliHareket(guncel).aktifBagli) {
+          db.exec('ROLLBACK');
+          return false;
+        }
+        // Harfli numaralar ve geçerli GİB numaraları korunur. Kullanıcının düzelttiği
+        // numara yeniden okumada da önceliklidir; kaynak işlem içinde yeniden okunur.
+        const noKaynagi = guncelKaynaklar(guncel).baslik.fatura_no;
+        const elleNo = noKaynagi?.yol === 'elle' ? noKaynagi : null;
+        if (elleNo) veri.baslik.fatura_no = guncel.fatura_no;
+        else if (/^\d+$/.test(String(oncekiFaturaNo || '')) && !/^[A-Z0-9]{3}\d{13}$/i.test(oncekiFaturaNo)) {
+          gibDuzeltmesi = tekilSunucuGibNo(maske.metin);
+          if (gibDuzeltmesi) veri.baslik.fatura_no = gibDuzeltmesi.no;
+        }
+        veri.baslik.ettn ??= guncel.ettn;
+        const tekrarlar = kesinTekrarlar(guncel, veri.baslik);
+        if (tekrarlar.length) {
+          basligiYaz(id, {}, { durum: 'hata', hata: `Bu belge #${tekrarlar[0].kayit.id} numaralı faturayla eşleşiyor.` });
+          db.exec('COMMIT');
+          return false;
+        }
+        const onceki = anlikGoruntu(guncel, kalemlerGetir(id));
+        const art = revizyonArtir(id, f.sube_id, guncel.revizyon);
+        if (!art.ok) {
+          db.exec('ROLLBACK');
+          return false;
+        }
+        kalemleriYaz(id, veri.kalemler, [], veri.baslik);
+        // Yeniden okunan satirlar icin eski onay isaretleri gecerli degildir
+        db.prepare('UPDATE faturalar SET onay_kontrol = NULL WHERE id = ?').run(id);
+        const uyarilar = okumaUyarilari(guncel, veri);
+        basligiYaz(id, veri.baslik, { durum: uyarilar.length ? 'kontrol' : 'okundu', okuyan, uyarilar: uyarilar.length ? JSON.stringify(uyarilar) : null, hata: null });
+        if (veri.baslik.belge_tipi === 'iade' || veri.baslik.belge_tipi === 'fiyat_farki') {
+          db.prepare('UPDATE faturalar SET belge_tipi = ?, belge_turu = ? WHERE id = ?').run(veri.baslik.belge_tipi, veri.baslik.belge_tipi, id);
+        }
+        // Öğrenen okuma: yerel sonuçla alan alan karşılaştırma ve depo kuralları (ödeme şekli dahil) tespitten önce yazılır
+        try {
+          const karsilastirma = OG.yzIleKarsilastir(f.sube_id, yerel, veri, guncel.tedarikci_vkn, id);
+          const farklar = karsilastirma?.farklar;
+          if (farklar?.length) console.log('Fatura ogrenme farki', id, farklar.join(','));
+        } catch (err) {
+          console.error('Fatura ogrenme kaydi yazilamadi', id, err.code || '');
+        }
+        // Maskeleme için zaten okunan metin bellekte ortak ödeme kuralına gider; ikinci OCR ya da metin kaydı gerekmez.
+        odemeTespiti(id, null, { yzSekli: veri.baslik.odeme_sekli, yzDayanak: veri.baslik.odeme_dayanak, metin: maske.metin });
+        // Elle yazılmış "Ödendi" notu: fatura peşin (ödendi) işaretlenir; kullanıcı ödeme şeklini değiştirerek geri alabilir
+        if (veri.baslik.odendi_notu === true) OSS.odendiNotuUygula(id, f.sube_id);
+        const sonraki = anlikGoruntu(faturaGetir(id, f.sube_id), kalemlerGetir(id));
+        olayKaydet({
+          faturaId: id, subeId: f.sube_id, revizyon: art.revizyon, islemTuru: 'yz_oku',
+          faturaNo: sonraki.fatura_no, onceki, sonraki
+        });
+        const yzKaynaklari = yapisalKaynaklar(veri, { yol: 'yapay_zeka', qr, hamBaslik: ham || null });
+        if (elleNo) {
+          const kaynak = yzKaynaklari.satirlar.find((s) => s.alan === 'fatura_no');
+          if (kaynak) Object.assign(kaynak, { deger: oncekiFaturaNo, secili: false });
+        }
+        if (gibDuzeltmesi) {
+          const kaynak = yzKaynaklari.satirlar.find((s) => s.alan === 'fatura_no');
+          const gerekce = `Yapay zekâ numarası (${oncekiFaturaNo || 'boş'}) yerine sunucu OCR metnindeki tek GİB biçimli numara alındı`;
+          if (kaynak) Object.assign(kaynak, { yol: 'ocr', orijinal_metin: gibDuzeltmesi.satir.slice(0, 500), kontrol: true, gerekce });
+          if (oncekiFaturaNo) yzKaynaklari.satirlar.push({ ...kaynak, deger: oncekiFaturaNo, yol: 'yapay_zeka', orijinal_metin: null, secili: false });
+        }
+        okumaKaynaklariniYaz({
+          fatura: f, revizyon: art.revizyon, kullaniciId: null, yol: 'yapay_zeka',
+          kaynak: yzKaynaklari,
+          motor: String(okuyan || '').slice(0, 40), sayfaSayisi, sureMs: Date.now() - baslangic
+        });
+        if (elleNo) kaynaklariYaz({ faturaId: id, subeId: f.sube_id, revizyon: art.revizyon, kullaniciId: elleNo.kullanici_id, satirlar: [elleNo] });
+        if (otomatikStok) stokBeklemesiniYaz(id, otomatikStogaAl(id, f.sube_id, kullaniciId));
+        db.exec('COMMIT');
+        return true;
       } catch (err) {
-        console.error('Fatura ogrenme kaydi yazilamadi', id, err.code || '');
+        try {
+          db.exec('ROLLBACK');
+        } catch { /* SQLite işlemi kendisi geri aldıysa asıl hata bildirilir */ }
+        throw err;
       }
-      // Maskeleme için zaten okunan metin bellekte ortak ödeme kuralına gider; ikinci OCR ya da metin kaydı gerekmez.
-      odemeTespiti(id, null, { yzSekli: veri.baslik.odeme_sekli, yzDayanak: veri.baslik.odeme_dayanak, metin: maske.metin });
-      // Elle yazılmış "Ödendi" notu: fatura peşin (ödendi) işaretlenir; kullanıcı ödeme şeklini değiştirerek geri alabilir
-      if (veri.baslik.odendi_notu === true) OSS.odendiNotuUygula(id, f.sube_id);
-      const sonraki = anlikGoruntu(faturaGetir(id, f.sube_id), kalemlerGetir(id));
-      olayKaydet({
-        faturaId: id, subeId: f.sube_id, revizyon: art.revizyon, islemTuru: 'yz_oku',
-        faturaNo: sonraki.fatura_no, onceki, sonraki
-      });
-      const yzKaynaklari = yapisalKaynaklar(veri, { yol: 'yapay_zeka', qr, hamBaslik: ham || null });
-      if (elleNo) {
-        const kaynak = yzKaynaklari.satirlar.find((s) => s.alan === 'fatura_no');
-        if (kaynak) Object.assign(kaynak, { deger: oncekiFaturaNo, secili: false });
-      }
-      if (gibDuzeltmesi) {
-        const kaynak = yzKaynaklari.satirlar.find((s) => s.alan === 'fatura_no');
-        const gerekce = `Yapay zekâ numarası (${oncekiFaturaNo || 'boş'}) yerine sunucu OCR metnindeki tek GİB biçimli numara alındı`;
-        if (kaynak) Object.assign(kaynak, { yol: 'ocr', orijinal_metin: gibDuzeltmesi.satir.slice(0, 500), kontrol: true, gerekce });
-        if (oncekiFaturaNo) yzKaynaklari.satirlar.push({ ...kaynak, deger: oncekiFaturaNo, yol: 'yapay_zeka', orijinal_metin: null, secili: false });
-      }
-      okumaKaynaklariniYaz({
-        fatura: f, revizyon: art.revizyon, kullaniciId: null, yol: 'yapay_zeka',
-        kaynak: yzKaynaklari,
-        motor: String(okuyan || '').slice(0, 40), sayfaSayisi, sureMs: Date.now() - baslangic
-      });
-      if (elleNo) kaynaklariYaz({ faturaId: id, subeId: f.sube_id, revizyon: art.revizyon, kullaniciId: elleNo.kullanici_id, satirlar: [elleNo] });
-      if (otomatikStok) otomatikStogaAl(id, f.sube_id, kullaniciId);
-      db.exec('COMMIT');
-    } catch (err) {
-      db.exec('ROLLBACK');
-      throw err;
-    }
+    });
+    if (!yazildi) return;
     await require('../push').pushGonder('fatura', { sube: f.sube_id, kullanici: f.kullanici_id, kayit: f.id }).catch(() => {});
   } catch (err) {
     YK.kaydet(id, f.sube_id, err.yzKullanimi, false);
-    const hataKodu = okumaHataKodu(err);
-    console.error('Fatura okuma hatasi', id, err.status || '', hataKodu);
+    const hataKodu = yzCevapladi ? 'kayit_hatasi' : okumaHataKodu(err);
+    console.error('Fatura okuma hatasi', id, err.status || '', hataKodu, hataIzi(err));
     try {
       okumaKaydiYaz({ faturaId: id, subeId: f.sube_id, yol: 'yapay_zeka', durum: 'hata', hataKodu, sayfaSayisi, sureMs: Date.now() - baslangic });
     } catch { /* kayıt yazılamazsa okuma hatası yine bildirilir */ }
     const okunacak = faturaGetir(id, f.sube_id);
-    const mesaj = err.kullanici ? err.message : err.status === 401 ? 'Yapay zeka anahtarı geçersiz.' : /credit|quota/i.test(String(err.message)) ? 'Yapay zeka hesabında kredi kalmadı.' : 'Fatura okunamadı; yeniden okumayı deneyin veya satırları elle girin.';
+    const mesaj = yzCevapladi ? 'Yapay zekâ faturayı okudu ama sonucu kaydedilemedi; yeniden okutun ya da satırları elle girin.' : err.kullanici ? err.message : err.status === 401 ? 'Yapay zeka anahtarı geçersiz.' : /credit|quota/i.test(String(err.message)) ? 'Yapay zeka hesabında kredi kalmadı.' : 'Fatura okunamadı; yeniden okumayı deneyin veya satırları elle girin.';
     // Maskeleme için zaten okunan metnin yerel sonucu varsa fatura boş kalmaz; yapay zekâ hatası uyarı olarak görünür
     if (yerel?.sonuc && yerelYedekUygunMu(okunacak)) {
       let yazildi = false;
       try {
-        if (yazidanOkunduMu(yerel)) yazildi = yerelSonucuYaz(okunacak, yerel, { otomatikStok, kullaniciId: isleyen, ekUyarilar: [`Yapay zekâ okuyamadı: ${mesaj} Bilgiler bilgisayardaki yerel okumadan alındı; belgeyle karşılaştırın.`] });
+        if (yazidanOkunduMu(yerel)) yazildi = yerelSonucuYaz(okunacak, yerel, { otomatikStok, kullaniciId: isleyen, ekUyarilar: [`${yzCevapladi ? '' : 'Yapay zekâ okuyamadı: '}${mesaj} Bilgiler bilgisayardaki yerel okumadan alındı; belgeyle karşılaştırın.`] });
       } catch (hata) {
         console.error('Fatura yerel yedek yazilamadi', id, hata.code || '');
       }

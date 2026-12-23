@@ -73,6 +73,8 @@ function surecKapat() {
   const s = surec;
   surec = null;
   if (!s || s.exitCode !== null || s.signalCode !== null) return Promise.resolve();
+  // Boştaki süreç unref edilmiştir: ref edilmezse ana süreç çıkış olayını beklemeden biter ve OCR süreci arkada kalabilir
+  s.ref();
   return new Promise((tamam) => {
     s.once('exit', tamam);
     s.kill('SIGKILL');
