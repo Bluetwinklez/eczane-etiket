@@ -147,9 +147,19 @@ async function baglanVeGir() {
     // Eczanedeki olağan yol: bilgisayarın QR kodu (http adresi)
     await qrOkut(`http://${surucu.sunucuAdresi}`);
   }
+  let tekrarlandi = false;
   await kosulBekle('mobil arayüzün açılması', async () => {
     const d = await surucu.degerlendir("({ url: location.href, hata: document.querySelector('#hata:not([hidden])')?.innerText || '' })");
-    if (d.hata && !/\/mobil\//.test(d.url)) throw new Error('Bağlantı ekranı hatası: ' + d.hata.slice(0, 300));
+    if (d.hata && !/\/mobil\//.test(d.url)) {
+      // Kullanıcının yapacağı gibi bir kez “Yeniden dene”ye basılır; geçici mi kalıcı mı olduğu özette görünür.
+      if (!yeni && !tekrarlandi && await surucu.degerlendir("Boolean(document.querySelector('#tekrar-ara')?.getClientRects().length)")) {
+        tekrarlandi = true;
+        const { dosya } = await goruntu('yeniden-dene');
+        bulgu('uyari', 'baglanti', 'Uygulama yeniden açılınca kayıtlı sunucuya bağlanamadı; “Yeniden dene”ye basıldı', { goruntu: dosya });
+        await surucu.dokun('#tekrar-ara');
+      }
+      throw new Error('Bağlantı ekranı hatası: ' + d.hata.slice(0, 300));
+    }
     return /\/mobil\//.test(d.url);
   }, { sure: 60000 });
   sunucuKoku = await surucu.degerlendir('location.origin');
