@@ -200,6 +200,61 @@ function satiriHesaplaCoz(parcalar, sutunlar, birimMi, secenek = {}) {
   return k;
 }
 
+// ---- Okunamayan adet: yazılı tutar ÷ net birim tek bir tam sayı veriyorsa hesaplanır (her zaman uyarıyla) ----
+// Adet hücresinde rakam yerine kalan iz: "↑", "|", "?" ya da bir hanesi okunamayan "1?"
+const adetIzi = (tok) => /^[^\p{L}\d%]+$/u.test(tok) || (/^[\d?*#_]+$/.test(tok) && /[?*#_]/.test(tok));
+const izeUyar = (tok, adet) => !/\d/.test(tok) || new RegExp(`^${tok.replace(/[?*#_]/g, '\\d')}$`).test(String(adet));
+function tekAdet(birim_fiyat, tutar, iskonto_orani = null) {
+  const net = Number(birim_fiyat) * (1 - (iskonto_orani || 0) / 100);
+  if (!(net > 0) || !(tutar > 0)) return null;
+  const adet = Math.round(tutar / net);
+  const tutar_ = (n) => n > 0 && yakin(satirMaliyeti({ miktar: n, birim_fiyat, iskonto_orani }).hesaplanan_tutar, tutar);
+  return adet < 100000 && tutar_(adet) && !tutar_(adet - 1) && !tutar_(adet + 1) ? adet : null;
+}
+// Adet hücresi iz olan ya da hiç okunmayan satır. Diğer hücreler harf düzeltmesiz okunmalıdır; olası dizilişler farklı sonuç
+// veriyorsa null döner.
+function adetiHesapla(parcalar, sutunlar, birimMi) {
+  if (!['miktar', 'birim_fiyat', 'tutar'].every((a) => sutunlar.includes(a))) return null;
+  const acik = (liste) => liste.find((a) => !a.degisim);
+  const yerler = [];
+  parcalar.forEach((p, i) => { if (!(i > 0 && birimMi(p) && adetIzi(parcalar[i - 1]))) yerler.push(i); });
+  const bos = ['mf', 'iskonto_orani'].filter((a) => sutunlar.includes(a));
+  const bulunan = new Map();
+  for (const izli of [true, false]) for (let m = 0; m < 1 << bos.length; m++) {
+    const dolu = sutunlar.filter((a) => !bos.some((b, j) => b === a && m & (1 << j)) && (izli || a !== 'miktar'));
+    if (!izli && dolu.includes('mf')) continue; // tek tam sayının adet mi mal fazlası mı olduğu bilinmez
+    const secilen = yerler.slice(yerler.length - dolu.length);
+    if (yerler.length <= dolu.length) continue;
+    const adParcalari = parcalar.slice(0, secilen[0]);
+    const sonAd = adParcalari[adParcalari.length - 1];
+    if (!/\p{L}{3}/u.test(adParcalari.join(' ')) || adetIzi(sonAd) || (!izli && hucreMi(sonAd))) continue;
+    const hucre = Object.fromEntries(dolu.map((a, j) => [a, parcalar[secilen[j]]]));
+    if (izli && !adetIzi(hucre.miktar)) continue;
+    const p = acik(paraAdaylari(hucre.birim_fiyat));
+    const t = acik(paraAdaylari(hucre.tutar));
+    const i = hucre.iskonto_orani === undefined ? null : acik(oranAdaylari(hucre.iskonto_orani));
+    const n = hucre.net === undefined ? null : acik(paraAdaylari(hucre.net));
+    const k = hucre.kdv_orani === undefined ? null : acik(kdvAdaylari(hucre.kdv_orani));
+    if (!p || !t || i === undefined || n === undefined || k === undefined || (hucre.psf !== undefined && !paraAdaylari(hucre.psf).length)) continue;
+    const isk = i ? i.deger : null;
+    if (n && !yakin(satirMaliyeti({ miktar: 1, birim_fiyat: p.deger, iskonto_orani: isk }).hesaplanan_tutar, n.deger)) continue;
+    const adetler = new Set([tekAdet(p.deger, t.deger, isk), n && tekAdet(n.deger, t.deger)].filter(Boolean));
+    // Tek yüzde okunduysa KDV değil iskonto da olabilir; o okuma başka adet veriyorsa hesap kesin değildir
+    if (!n && !i && k?.deger && sutunlar.includes('iskonto_orani')) adetler.add(tekAdet(p.deger, t.deger, k.deger) ?? [...adetler][0]);
+    if (adetler.size !== 1) continue;
+    const [adet] = adetler;
+    if (!adet || (izli && !izeUyar(hucre.miktar, adet))) continue;
+    const birim = izli ? birimMi(parcalar[secilen[dolu.indexOf('miktar')] + 1] || '') || null : null;
+    const c = { ad: adParcalari.join(' '), birim, hucre, tam: false, mfHam: hucre.mf, maliyet: 0, secim: { miktar: { deger: adet }, birim_fiyat: p, iskonto_orani: i, tutar: t } };
+    bulunan.set(JSON.stringify([c.ad, adet, p.deger, isk, t.deger, k?.deger ?? null]), c);
+  }
+  if (bulunan.size !== 1) return null;
+  const k = kalemYap([...bulunan.values()][0]);
+  if (sutunlar.includes('mf') && k.mf !== null && [...bulunan.values()][0].mfHam === undefined) (k.mf = null, k._meta.belirsiz.push('mf'));
+  k._meta.adet_hesap = true;
+  return k;
+}
+
 // Satır tablo kalemine benziyor mu: ad + sonda en az üç sayı hücresi, en az ikisi kuruşlu
 function sonHucreler(parcalar, birimMi) {
   let bas = parcalar.length;
@@ -208,7 +263,15 @@ function sonHucreler(parcalar, birimMi) {
 }
 function kalemeBenzer(parcalar, birimMi) {
   const son = sonHucreler(parcalar, birimMi);
-  return son.length >= 3 && son.filter(paraMi).length >= 2 && /\p{L}{3}/u.test(parcalar.slice(0, parcalar.length - son.length).join(' '));
+  const iz = adetIzi(parcalar[parcalar.length - son.length - 1] || 'x') ? 1 : 0;
+  return son.length + iz >= 3 && son.filter(paraMi).length >= 2 && /\p{L}{3}/u.test(parcalar.slice(0, parcalar.length - son.length).join(' '));
+}
+// Başlığı bilinen tabloda en çok bir hücresi eksik satır: tek para hücresi kalsa da kalemdir
+function hucresiEksikKalem(parcalar, sutunlar, birimMi) {
+  let bas = parcalar.length;
+  while (bas > 1 && (hucreMi(parcalar[bas - 1]) || adetIzi(parcalar[bas - 1]) || birimMi(parcalar[bas - 1]))) bas--;
+  const son = parcalar.slice(bas).filter((p) => hucreMi(p) || adetIzi(p));
+  return son.length >= Math.max(3, sutunlar.length - 1) && son.some((p) => paraMi(p) && /\d/.test(p)) && /\p{L}{3}/u.test(parcalar.slice(0, bas).join(' '));
 }
 
 const BENZER_RAKAM = { 0: '869', 1: '74', 2: '7', 3: '89', 4: '19', 5: '63', 6: '580', 7: '12', 8: '036', 9: '0348' };
@@ -231,7 +294,8 @@ function supheliKalem(parcalar, sutunlar, birimMi) {
   if (!h || son.length < sutunlar.length) {
     // Hücre eksik: hangi sayının hangi sütun olduğu bilinmez; yalnız sondaki tutar açıksa alınır
     const ilk = parcalar.length - son.length;
-    k.urun_adi = parcalar.slice(0, ilk).join(' ');
+    // Hücre sayısı tamsa ve okunamayanlar yalnız iz ise adın nerede bittiği bellidir ("TABLET 7 ↑ 10 149,45")
+    k.urun_adi = h && Object.values(h.hucre).every((x) => hucreMi(x) || adetIzi(x)) ? h.ad : parcalar.slice(0, ilk).join(' ');
     const t = sutunlar[sutunlar.length - 1] === 'tutar' ? paraAdaylari(parcalar[parcalar.length - 1]).find((a) => !a.degisim) : null;
     k.tutar = t ? t.deger : null;
     k._meta.belirsiz.push('miktar', 'birim_fiyat', ...(sutunlar.includes('kdv_orani') ? ['kdv_orani'] : []), ...(t ? [] : ['tutar']));
@@ -246,6 +310,8 @@ function supheliKalem(parcalar, sutunlar, birimMi) {
     if (!a) k._meta.belirsiz.push(alan);
   };
   al('miktar', mh.adaylar);
+  // Fiyat hücresinde para yoksa sütunlar kaymıştır; adet sanılan sayı adın parçası olabilir
+  if (k.miktar !== null && !paraMi(h.hucre.birim_fiyat)) (k.miktar = null, k._meta.belirsiz.push('miktar'));
   al('birim_fiyat', paraAdaylari(h.hucre.birim_fiyat));
   if (h.hucre.iskonto_orani !== undefined) al('iskonto_orani', oranAdaylari(h.hucre.iskonto_orani));
   if (h.hucre.tutar !== undefined) al('tutar', paraAdaylari(h.hucre.tutar));
@@ -261,7 +327,14 @@ function supheliKalem(parcalar, sutunlar, birimMi) {
       for (const alan of kusurlu) k[alan] = null;
       k._meta.belirsiz.push(...kusurlu);
     } else {
+      // Fiyat ve tutar başka bir tam adedi veriyorsa okunan sayı adet değil adın parçası olabilir ("ORNEKSIN 20")
+      const baska = tekAdet(k.birim_fiyat, k.tutar, k.iskonto_orani);
       k._meta.okunan_fiyat = k.birim_fiyat;
+      if (baska && baska !== k.miktar) {
+        k.miktar = null;
+        k._meta.belirsiz.push('miktar');
+        delete k._meta.okunan_fiyat;
+      }
       k.birim_fiyat = null;
       k._meta.belirsiz.push('birim_fiyat');
     }
@@ -342,6 +415,25 @@ const T_SAYI = '[\\dTtIİıil|OoQDSsBZz.,]+';
 const TERMAL_ADET = new RegExp(`^(${T_SAYI})(?:\\s*\\+\\s*(${T_SAYI}))?\\s*(?:(AD|ADET|KT|KUTU)\\.?\\s*)?[xX×*]\\s*(${T_SAYI})$`, 'i');
 const TERMAL_ORAN = new RegExp(`^((?:%\\s*)?\\S{1,4})\\s+(${T_SAYI})$`);
 const TERMAL_TEK = new RegExp(`^(${T_SAYI}(?:\\s*\\+\\s*${T_SAYI})?\\s*(?:(?:AD|ADET|KT|KUTU)\\.?\\s*)?[xX×*]\\s*${T_SAYI})\\s+((?:%\\s*)?\\S{1,4}\\s+${T_SAYI})$`, 'i');
+// Adedi okunamayan fiş kalemi: "↑ AD x 20,00" / "%10 60,00" (oran ve tutar aynı satırda da olabilir)
+const TERMAL_IZLI = new RegExp(`^([^\\p{L}\\d\\s]{1,3})?\\s*(?:(AD|ADET|KT|KUTU)\\.?\\s*)?[xX×*]\\s*(${T_SAYI})(?:\\s+((?:%\\s*)?\\S{1,4}\\s+${T_SAYI}))?$`, 'iu');
+function termalAdetsiz(ad, alt1, alt2) {
+  const m = String(alt1 || '').match(TERMAL_IZLI);
+  const v = m && String(m[4] || alt2 || '').match(TERMAL_ORAN);
+  if (!v || !paraMi(m[3]) || !paraMi(v[2])) return null;
+  const oranHam = v[1].replace(/\s+/g, '');
+  const [p, t] = [m[3], v[2]].map((x) => paraAdaylari(x).find((a) => !a.degisim));
+  if (!p || !t || !kdvAdaylari(oranHam).length) return null;
+  const adet = tekAdet(p.deger, t.deger);
+  const k = kalemYap({ ad, birim: m[2] ? katlaAscii(m[2]) : null, hucre: { kdv_orani: oranHam }, maliyet: 0, secim: { miktar: { deger: adet }, birim_fiyat: p, tutar: t } });
+  if (adet) k._meta.adet_hesap = true;
+  else {
+    Object.assign(k, { birim_fiyat: null });
+    k._meta.belirsiz.push('miktar', 'birim_fiyat');
+    k._meta.supheli = true;
+  }
+  return { kalem: k, supheli: !adet, devam: m[4] ? 1 : 2 };
+}
 // Dönüş: null (termal kalem biçimi değil) ya da { kalem, supheli, devam: satır sayısı }; oran/tutar satırı okunamadıysa kalem null
 function termalCoz(ad, alt1, alt2) {
   let m = String(alt1 || '').match(TERMAL_ADET);
@@ -349,7 +441,7 @@ function termalCoz(ad, alt1, alt2) {
   let devam = 2;
   if (!m || !v) {
     const tek = String(alt1 || '').match(TERMAL_TEK);
-    if (!tek) return m && paraMi(m[4]) ? { kalem: null, supheli: true, devam: 1 } : null;
+    if (!tek) return m && paraMi(m[4]) ? { kalem: null, supheli: true, devam: 1 } : termalAdetsiz(ad, alt1, alt2);
     m = tek[1].match(TERMAL_ADET);
     v = tek[2].match(TERMAL_ORAN);
     devam = 1;
@@ -483,6 +575,21 @@ function barkoduAyir(ad, sutun, gecerli) {
   const sonuc = dene(0, 1) || dene(n - 1, n) || (sutun && n > 2 ? dene(0, 2) || dene(n - 2, n) : null);
   return sonuc || { ad, barkod: null };
 }
+// ---- Raf (yer) sütunu ----
+const rafSutunuVar = (satir) => {
+  const k = katlaAscii(satir).replace(/[|]/g, ' ').replace(/\s+/g, ' ').trim();
+  return /^(?:(?:SIRA(?: NO)?|S\.?NO|NO|SN|#)\.? )?(?:RAF )?YER[I1L](?= )/.test(k) && (k.match(/\b(?:URUN|ISIM|MAL|MIKTAR|ADET|FIYAT\w*|TUTAR\w*|PSF|DSF|KDV)\b/g) || []).length >= 2;
+};
+// Yalnız başlıkta "Yeri" sütunu varken: "4DG- ORNEKSOL" -> "ORNEKSOL". Raf kodu rakam ve harf içerir; 3M, 0,1, 7 GUN gibi ad başları kalır.
+const RAF_KODU = /^(?:(?=[A-Z]*\d)(?=\d*[A-Z])(?!3M)[A-Z\d]{2,5}(?:\s?-(?=\s)|-[A-Z]?\d{1,3}[A-Z]?(?:-(?=\s))?(?=\s))|\d{1,2}(?!(?:MG|ML|GR|IU|KG|CC|LI|LU|LIK|LUK|GUN|MCG)\s)[A-Z]{2,3}\d{0,2}(?=\s))\s+/;
+function rafKodunuAyir(ad) {
+  const kalan = String(ad || '').replace(RAF_KODU, '');
+  return /\p{L}{3}/u.test(kalan) ? kalan : ad;
+}
+
+// ---- Dozdaki O harfi: "2OMG", "1O ML", "5OO MG" -> 0. Yalnız rakamla başlayıp ölçü birimiyle biten parçada ----
+const dozHarfiDuzelt = (ad) => String(ad || '').replace(/(?<![\p{L}\d])(\d[\dOo]*)(\s?)(?=(?:MG|MCG|ML|GR|G|IU|KG|CC)(?![\p{L}\d]))/giu, (_, sayi, bosluk) => sayi.replace(/[Oo]/g, '0') + bosluk);
+
 // Eski okuma adın sonundaki "1 FLAKON" gibi parçayı miktar + birim sanıp adı kısaltmış olabilir. Hesapla bulunan sütun sınırı
 // adı daha uzun gösteriyorsa ve fark yalnız sayı ile sözcükse tam ad, sayı hücreleri ada karışmışsa kısa ad döner.
 function eksikAdiTamamla(kisa, uzun, barkod) {
@@ -538,6 +645,6 @@ function esnekSutunlar(duzeltilmis) {
 }
 
 module.exports = {
-  satiriHesaplaCoz, supheliKalem, kalemeBenzer, termalCoz, dizilisBul, belgeyleKesinlestir, kurusSuphesi, ilkCozum, siraNumaralariniAyir,
-  barkodSutunuVar, barkoduAyir, eksikAdiTamamla, tekFark, baslikDuzelt, siraBasligiMi, esnekSutunlar, SIRA_BASI, paraMi, hucreMi
+  satiriHesaplaCoz, supheliKalem, kalemeBenzer, hucresiEksikKalem, termalCoz, dizilisBul, belgeyleKesinlestir, kurusSuphesi, ilkCozum, siraNumaralariniAyir,
+  barkodSutunuVar, barkoduAyir, eksikAdiTamamla, tekFark, baslikDuzelt, siraBasligiMi, esnekSutunlar, adetIzi, izeUyar, tekAdet, adetiHesapla, rafSutunuVar, rafKodunuAyir, dozHarfiDuzelt, rakamlastir, SIRA_BASI, paraMi, hucreMi
 };

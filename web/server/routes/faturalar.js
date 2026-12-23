@@ -444,9 +444,19 @@ function tekilSunucuGibNo(metin) {
   }
   return adaylar.size === 1 ? [...adaylar.values()][0] : null;
 }
-// Satıcı adı okunamadı ama vergi numarası tek tedarikçi kartında kayıtlıysa kartın adı yazılır
-function saticiAdiniTamamla(baslik) {
-  if (!String(baslik.tedarikci_ad || '').trim()) baslik.tedarikci_ad = FT.tekEslesen(baslik)?.firma_adi || null;
+// Vergi numarası tek tedarikçi kartında kayıtlıysa kartın adı yazılır: fotoğrafta logodan okunan ad bozuk olabilir.
+// PDF metnindeki ad kesin olduğundan orada yalnız boş ad tamamlanır.
+function saticiAdiniTamamla(sonuc, okuyan) {
+  const { baslik, kaynak } = sonuc;
+  const okunan = String(baslik.tedarikci_ad || '').trim();
+  if (okunan && okuyan !== 'yerel-ocr') return;
+  const kart = FT.tekEslesen(baslik)?.firma_adi || null;
+  if (!kart || kart === okunan) return void (baslik.tedarikci_ad = okunan || null);
+  baslik.tedarikci_ad = kart;
+  if (okunan && kaynak?.baslik) {
+    kaynak.metinBaslik.tedarikci_ad = kart;
+    kaynak.baslik.tedarikci_ad = { ...kaynak.baslik.tedarikci_ad, kart: okunan };
+  }
 }
 // metin: okunan belge metni; tablo başlığından tedarikçi şablonu imzası çıkarılır (Paket 19)
 // ve kişisel veriden arındırılmış arşiv metni saklanır (Paket 24).
@@ -454,7 +464,7 @@ function saticiAdiniTamamla(baslik) {
 function yerelOcrAlanlariniYaz(fatura, sonuc, okuyan = 'yerel-ocr', metin = null, ekUyarilar = []) {
   const { id } = fatura;
   okunanIadeAlanlari(fatura, sonuc.baslik, metin);
-  saticiAdiniTamamla(sonuc.baslik);
+  saticiAdiniTamamla(sonuc, okuyan);
   kalemleriYaz(id, sonuc.kalemler, [], sonuc.baslik);
   const imza = sablonImzasi(metin);
   const arsivMetni = ocrMetniTemizle(metin);
