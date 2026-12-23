@@ -40,6 +40,8 @@ test('kapanıştan sonraki satış, iade ve tahsilat ayrıca sayılır; kapanı�
     const eczaci = await girisliIstemci(s.base, 'eczaci');
     const m = (await eczaci.post('/api/musteriler', { ad_soyad: 'Deneme Kişi' })).data;
     assert.equal((await eczaci.get(KAPANIS + '/durum')).data.kapali, false);
+    // Satış ekranı bu bilgiyi ayarlar yanıtından alır
+    assert.equal((await eczaci.get('/api/ayarlar')).data.kasa_kapali, undefined);
 
     const once = await satisYap(eczaci);
     assert.equal(once.kasa_kapali, undefined);
@@ -54,6 +56,7 @@ test('kapanıştan sonraki satış, iade ve tahsilat ayrıca sayılır; kapanı�
     const saklanan = db.prepare('SELECT * FROM kasa_kapanislari').get();
     assert.equal(saklanan.fark, 0);
     assert.equal((await eczaci.get(KAPANIS + '/durum')).data.kapali, true);
+    assert.equal((await eczaci.get('/api/ayarlar')).data.kasa_kapali, true);
     assert.equal((await eczaci.get(KAPANIS + '/ozet')).data.sonrasi, null);
     assert.equal((await eczaci.get(KAPANIS)).data[0].sonrasi, null);
 

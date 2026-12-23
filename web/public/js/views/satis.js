@@ -947,7 +947,7 @@
           </footer>
         </div>
       `;
-      UI.kasaUyarisiYukle?.(container.querySelector('#pos-kasa-uyari'));
+      UI.kasaUyarisi?.(container.querySelector('#pos-kasa-uyari'), ayarlar.kasa_kapali);
 
       sepetiCiz();
       const musteriInput = container.querySelector('#pos-musteri');
