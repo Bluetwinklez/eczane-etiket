@@ -76,7 +76,7 @@
         });
 
         if (yazmaYetkisiVar(ctx)) {
-          document.getElementById('nobet-grid').addEventListener('click', async (e) => {
+          document.getElementById('nobet-grid').addEventListener('click', UI.kilitli(async (e) => {
             const gunDiv = e.target.closest('.nobet-gun');
             if (!gunDiv) return;
             try {
@@ -91,7 +91,7 @@
             } catch (err) {
               UI.toast(err.message, 'error');
             }
-          });
+          }));
         }
       };
 

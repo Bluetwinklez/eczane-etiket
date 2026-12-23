@@ -136,6 +136,15 @@ const TABLO_SIRASI = [
   'sigorta_tahsilatlari',
   'banka_hesaplari',
   'banka_hareketleri',
+  // SGK alacak defteri: fatura, kesinti, ödeme ve dağıtım birlikte taşınır
+  'sgk_faturalari',
+  'sgk_fatura_gecmisi',
+  'sgk_fatura_receteleri',
+  'sgk_kesintileri',
+  'sgk_odemeleri',
+  'sgk_odeme_dagitimlari',
+  'sgk_emekli_katilim',
+  'sgk_sayfa_eslemeleri',
   'uts_bildirimleri',
   'odeme_planlari',
   'odeme_plani_taksitleri',
@@ -151,7 +160,7 @@ const YEDEKLENEN_AYARLAR = ['isletme_ayarlari', 'sadakat_ayarlari', 'kvkk_saklam
 
 function yedekAyarAnahtarlari() {
   return YEDEKLENEN_AYARLAR.concat(db.prepare('SELECT id FROM subeler').all()
-    .flatMap(({ id }) => [`kamu:medula:${id}`, `kamu:its:${id}`, `mal_kabul_skt_ay:${id}`]));
+    .flatMap(({ id }) => [`kamu:medula:${id}`, `kamu:its:${id}`, `mal_kabul_skt_ay:${id}`, `sgk_alacak:${id}`]));
 }
 
 function tasinabilirAyar(anahtar, deger, geriAliniyor = false) {
@@ -276,6 +285,8 @@ function geriYukle(tablolar, ayarlar) {
       const ornek = [...new Set(kirik.map((r) => `${r.table} → ${r.parent}`))].slice(0, 3).join(', ');
       throw new YedekHatasi(`Yedekte ${kirik.length} kırık kayıt bağlantısı var (${ornek}). Mevcut veri değiştirilmedi.`);
     }
+    // Medula'nin gun gun alinma kaydi ve bekleyen kopru sayfalari eski veriye aittir: kalirsa yedekten sonraki gunler alinmis sanilir
+    db.prepare("DELETE FROM ayarlar WHERE anahtar GLOB 'kamu:medula-[dghist]*:*' OR anahtar GLOB 'medula_kopru:*'").run();
     // Eski yedeklerde ayar bolumu yoktur; o zaman mevcut ayarlara dokunulmaz
     if (ayarlar && typeof ayarlar === 'object' && !Array.isArray(ayarlar)) {
       for (const anahtar of yedekAyarAnahtarlari()) {

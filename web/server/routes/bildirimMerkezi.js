@@ -231,6 +231,13 @@ function bildirimOgeleri(user, { yalnizUyarilar = false } = {}) {
       seviye: 'warn',
       link: '#faturalar?durum=onaylandi'
     });
+    const sgkAlacak = require('../sgkAlacakRapor').bildirimSayilari(sube);
+    if (sgkAlacak) {
+      ekle({ kod: 'sgk_odeme_gecikti', baslik: 'Günü geçen SGK ödemesi', aciklama: 'Beklenen ödeme günü geçti, para faturaya işlenmedi', sayi: sgkAlacak.gecikmis, seviye: 'danger', link: '#sgk-mali?sekme=takvim' });
+      ekle({ kod: 'sgk_yeni_kesinti', baslik: 'Yeni SGK kesintisi', aciklama: 'Son 7 günde kaydedilen, itiraz durumu işaretlenmemiş kesintiler', sayi: sgkAlacak.yeni_kesinti, seviye: 'warn', link: '#sgk-mali?sekme=kesinti' });
+      ekle({ kod: 'sgk_itiraz_yakin', baslik: 'İtiraz süresi doluyor', aciklama: 'Ayarladığınız itiraz süresinin bitmesine 7 gün ya da daha az kalan kesintiler', sayi: sgkAlacak.itiraz_yakin, seviye: 'danger', link: '#sgk-mali?sekme=kesinti' });
+      ekle({ kod: 'sgk_ek_fatura', baslik: 'Kesilmemiş ek fatura', aciklama: 'SGK ek fatura alacağı var, faturası henüz kesilmedi', sayi: sgkAlacak.ek_kesilmedi, seviye: 'warn', link: '#sgk-mali' });
+    }
     // Vadesi gecmis veya 7 gun icinde dolacak tedarikci faturalari
     const sinir = yerelGun(7);
     let gecikmis = 0;

@@ -72,7 +72,7 @@
                   <td>${UI.esc(h.eslesme_notu || '')}</td>
                   <td style="white-space:nowrap">${
                     h.durum === 'bekliyor'
-                      ? `<button type="button" data-eslestir="${h.id}">Eşleştir</button> <button type="button" class="secondary" data-acikla="${h.id}">Açıkla</button>${admin ? ` <button type="button" class="secondary" data-sil="${h.id}">Sil</button>` : ''}`
+                      ? `<button type="button" data-eslestir="${h.id}">Eşleştir</button>${h.tutar > 0 && Views.sgkOdeme ? ` <button type="button" class="secondary" data-sgk="${h.id}">SGK ödemesi</button>` : ''} <button type="button" class="secondary" data-acikla="${h.id}">Açıkla</button>${admin ? ` <button type="button" class="secondary" data-sil="${h.id}">Sil</button>` : ''}`
                       : `<button type="button" class="secondary" data-geri="${h.id}">Geri al</button>`
                   }</td>
                 </tr>`;
@@ -99,7 +99,7 @@
           <p class="form-ipucu">POS günü, bankanın komisyon kesip yatırdığı tutarla (%5'e kadar düşük) de önerilir; fark notta yazar.</p>
           <div class="modal-actions"><button type="button" class="secondary" data-action="kapat">Kapat</button></div>`);
         m.querySelector('[data-action=kapat]').onclick = () => UI.closeModal(m);
-        m.onclick = async (e) => {
+        m.onclick = UI.kilitli(async (e) => {
           const b = e.target.closest('[data-aday]');
           if (!b) return;
           const a = adaylar[Number(b.dataset.aday)];
@@ -112,7 +112,7 @@
           } catch (err) {
             UI.toast(err.message, 'error');
           }
-        };
+        });
       };
 
       const aciklaAc = (id) => {
@@ -120,7 +120,7 @@
           <form id="bm-acikla-form"><label for="bm-not">Açıklama</label><input id="bm-not" name="not" maxlength="200" required placeholder="Ör. banka masrafı, faiz, ortak çekimi" />
           <div class="modal-actions"><button type="button" class="secondary" data-action="kapat">Vazgeç</button><button type="submit">Kaydet</button></div></form>`);
         m.querySelector('[data-action=kapat]').onclick = () => UI.closeModal(m);
-        m.querySelector('form').onsubmit = async (e) => {
+        m.querySelector('form').onsubmit = UI.kilitli(async (e) => {
           e.preventDefault();
           try {
             await Api.post(`/api/banka/hareketler/${id}/acikla`, { not: e.target.not.value });
@@ -130,14 +130,16 @@
           } catch (err) {
             UI.toast(err.message, 'error');
           }
-        };
+        });
       };
 
-      container.querySelector('#bm-liste').onclick = async (e) => {
+      container.querySelector('#bm-liste').onclick = UI.kilitli(async (e) => {
         const es = e.target.closest('[data-eslestir]');
         if (es) return eslestirAc(Number(es.dataset.eslestir));
         const ac = e.target.closest('[data-acikla]');
         if (ac) return aciklaAc(Number(ac.dataset.acikla));
+        const sgk = e.target.closest('[data-sgk]');
+        if (sgk) return Views.sgkOdeme.odemeAc({ hareketId: Number(sgk.dataset.sgk), kaydedildi: async () => { await hesaplariYenile(); await listeYukle(); } });
         const geri = e.target.closest('[data-geri]');
         const sil = e.target.closest('[data-sil]');
         try {
@@ -151,7 +153,7 @@
         } catch (err) {
           UI.toast(err.message, 'error');
         }
-      };
+      });
 
       container.querySelector('#bm-sekmeler').onclick = (e) => {
         const b = e.target.closest('[data-durum]');
@@ -163,7 +165,7 @@
         seciliHesap = Number(e.target.value) || null;
         listeYukle();
       };
-      container.querySelector('#bm-yeni-hesap').onclick = () => {
+      container.querySelector('#bm-yeni-hesap').onclick = UI.kilitli(() => {
         const m = UI.openModal(`<h3>Banka hesabı ekle</h3>
           <form id="bm-hesap-form" class="form-grid">
             <div><label for="bm-h-ad">Hesap adı</label><input id="bm-h-ad" name="ad" maxlength="80" required placeholder="Ör. Ziraat vadesiz" /></div>
@@ -171,7 +173,7 @@
             <div class="modal-actions" style="grid-column:1/-1"><button type="button" class="secondary" data-action="kapat">Vazgeç</button><button type="submit">Ekle</button></div>
           </form>`);
         m.querySelector('[data-action=kapat]').onclick = () => UI.closeModal(m);
-        m.querySelector('form').onsubmit = async (e) => {
+        m.querySelector('form').onsubmit = UI.kilitli(async (e) => {
           e.preventDefault();
           try {
             const h = await Api.post('/api/banka/hesaplar', { ad: e.target.ad.value, iban: e.target.iban.value });
@@ -182,9 +184,9 @@
           } catch (err) {
             UI.toast(err.message, 'error');
           }
-        };
-      };
-      container.querySelector('#bm-yukle').onclick = async () => {
+        });
+      });
+      container.querySelector('#bm-yukle').onclick = UI.kilitli(async () => {
         const dosya = container.querySelector('#bm-dosya').files[0];
         if (!seciliHesap) return UI.toast('Önce banka hesabı ekleyin', 'error');
         if (!dosya) return UI.toast('Ekstre dosyası seçin', 'error');
@@ -198,8 +200,8 @@
         } catch (err) {
           UI.toast(err.message, 'error');
         }
-      };
-      container.querySelector('#bm-otomatik').onclick = async () => {
+      });
+      container.querySelector('#bm-otomatik').onclick = UI.kilitli(async () => {
         if (!seciliHesap) return;
         try {
           const r = await Api.post(`/api/banka/hesaplar/${seciliHesap}/otomatik`, {});
@@ -209,7 +211,7 @@
         } catch (err) {
           UI.toast(err.message, 'error');
         }
-      };
+      });
 
       hesapSecimiCiz();
       await listeYukle();

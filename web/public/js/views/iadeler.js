@@ -102,7 +102,7 @@
     modal.querySelector('[data-action="kapat"]').addEventListener('click', () => UI.closeModal(modal));
     const iadeBtn = modal.querySelector('[data-action="iade"]');
     if (iadeBtn) {
-      iadeBtn.addEventListener('click', async () => {
+      iadeBtn.addEventListener('click', UI.kilitli(async () => {
         const kalemler = [];
         modal.querySelectorAll('.iade-adet').forEach((inp) => {
           const adet = Number(inp.value) || 0;
@@ -139,7 +139,7 @@
         } catch (err) {
           UI.toast(err.message, 'error');
         }
-      });
+      }));
     }
   }
 
@@ -232,7 +232,7 @@
         </div>
       </form>`, { ilkOdak: '#iptal-neden' });
     modal.querySelector('[data-action="kapat"]').addEventListener('click', () => UI.closeModal(modal));
-    modal.querySelector('#iptal-form').addEventListener('submit', async (e) => {
+    modal.querySelector('#iptal-form').addEventListener('submit', UI.kilitli(async (e) => {
       e.preventDefault();
       const dugme = e.target.querySelector('[type="submit"]');
       if (dugme.disabled) return;
@@ -247,7 +247,7 @@
         dugme.disabled = false;
         UI.toast(err.message, 'error');
       }
-    });
+    }));
   }
 
   const view = {
@@ -288,7 +288,7 @@
                   <td>${UI.esc(s.musteri_adi || '-')}</td>
                   <td>${ODEME_ETIKETI[s.odeme_tipi] || s.odeme_tipi}</td>
                   <td class="num">${UI.tl(s.toplam_tutar)}</td>
-                  <td class="actions-col">${s.iptal_tarihi
+                  <td class="actions-col"><button type="button" class="secondary" data-fis-goster="${s.id}">${WebDil.t('Fiş')}</button> ${s.iptal_tarihi
                     ? `<span class="badge danger">${WebDil.t('İptal')}</span> <small>${UI.tarih(s.iptal_tarihi)} · ${UI.esc(s.iptal_eden || '-')} · ${UI.esc(s.iptal_nedeni || '')}</small>`
                     : `<button class="secondary" data-iade-satis="${s.id}">İade</button> ${bugunMu(s.tarih) ? `<button class="secondary" data-iptal-satis="${s.id}">${WebDil.t('İptal et')}</button>` : ''}`}</td>
                 </tr>`

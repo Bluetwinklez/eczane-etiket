@@ -72,7 +72,7 @@
               .join('')
           : '<tr><td colspan="8" class="empty-state">Kayıt yok</td></tr>';
         container.querySelectorAll('[data-cs-durum]').forEach((sel) =>
-          sel.addEventListener('change', async () => {
+          sel.addEventListener('change', UI.kilitli(async () => {
             if (!sel.value) return;
             try {
               await Api.put(`/api/cek-senet/${sel.dataset.csDurum}/durum`, { durum: sel.value });
@@ -81,21 +81,21 @@
             } catch (err) {
               UI.toast(err.message, 'error');
             }
-          })
+          }))
         );
         container.querySelectorAll('[data-cs-geri]').forEach((btn) =>
-          btn.addEventListener('click', async () => {
+          btn.addEventListener('click', UI.kilitli(async () => {
             try {
               await Api.put(`/api/cek-senet/${btn.dataset.csGeri}/durum`, { durum: 'portfoyde' });
               yenile();
             } catch (err) {
               UI.toast(err.message, 'error');
             }
-          })
+          }))
         );
       };
       filtre.addEventListener('change', () => yenile().catch((err) => UI.toast(err.message, 'error')));
-      form.addEventListener('submit', async (e) => {
+      form.addEventListener('submit', UI.kilitli(async (e) => {
         e.preventDefault();
         const veri = Object.fromEntries(new FormData(form).entries());
         const ted = tedarikciler.find((t) => t.firma_adi === veri.taraf);
@@ -108,7 +108,7 @@
         } catch (err) {
           UI.toast(err.message, 'error');
         }
-      });
+      }));
       await yenile();
     }
   };

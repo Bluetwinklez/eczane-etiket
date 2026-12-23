@@ -3,13 +3,15 @@
 ## Bankoda kurulum
 
 1. Web kasasında kendi eczacı veya yönetici hesabınızla **Reçete Oku → Medula’dan gelen reçeteler → Bu kullanıcı için 8 saatlik bağlantı oluştur** seçeneğini açın. Aynı bilgisayarda localhost, ağdaki sunucu için HTTPS kullanın. Genel demo bu özelliği kapatır.
-2. Masaüstü Medula ayarlarında **Tampermonkey Kodu** seçeneğine bu bağlantıyı yapıştırın. Üretilen betik kişiye ve kuruluma özeldir. Sadece o kişinin Medula tarayıcısına kurun. Yeni eşleştirme eskisini iptal eder. Sunucu yeniden başlatılırsa yeniden eşleştirin. Tampermonkey Kodu alanını boş bırakırsanız sadece masaüstüne aktarım yapılır.
+2. Masaüstü Medula ayarlarında **Tampermonkey Kodu** seçeneğine bu bağlantıyı yapıştırın. Üretilen betik kişiye ve kuruluma özeldir. Sadece o kişinin Medula tarayıcısına kurun. Yeni eşleştirme eskisini iptal eder. Eşleştirme, sunucu yeniden başlatılsa da 8 saat dolana kadar geçerlidir. Tampermonkey Kodu alanını boş bırakırsanız sadece masaüstüne aktarım yapılır.
 3. SGK’nın yönlendirdiği HTTPS Medula Eczane girişini kullanın. [Resmî giriş](https://medeczane.sgk.gov.tr/eczane/login.jsp)
 
-   Medula reçete sayfasında **Etiket Yazdır** düğmesine basın. Tarayıcı masaüstü ve web sonuçlarını ayrı gösterir. Yerel ağ izni tarayıcıya göre değişir. Web kasasında **Gelenleri yenile** düğmesiyle kaydı açın. Kutu kullanıcıya ve şubeye özeldir. Metin bellekte bir saat tutulur. İşiniz bittiğinde listeden kaldırabilirsiniz.
+   Medula reçete sayfasında **Etiket Yazdır** düğmesine basın. Tarayıcı masaüstü ve web sonuçlarını ayrı gösterir. Yerel ağ izni tarayıcıya göre değişir. Web kasasında **Gelenleri yenile** düğmesiyle kaydı açın. Kutu kullanıcıya ve şubeye özeldir. Metin yalnız bellekte, bir saat tutulur; sunucu yeniden başlatılırsa silinir. İşiniz bittiğinde listeden kaldırabilirsiniz.
 4. Tanı ve satırları karşılaştırın. Sarı satırda doğru ürünü seçip işaretleyin. Adet ve kullanım metni düzenlenebilir. Eşleşmeyen satırları satış öncesi ayrıca çözün.
 5. Kasaya geçmeden önce yerel SUT listesinin kaynağı ve yükleme tarihini okuyun. Eksik kaynak veya eksik tanı, hasta için onay anlamına gelmez. EK-4/E ve F metinlerindeki koşulları eczacı değerlendirir. Tarih takibi eklenmeden önce yüklenen kaynakların kendi yükleme tarihi bilinmeyebilir.
 6. Satışı tamamlayın. Satış sonucunda **Kullanım etiketi** ile önizlemeyi açın. Web baskısı A4 veya 50 × 30 mm termal çıktı sunar. **Masaüstüne kopyala** seçili satırları ad, düzenlenmiş talimat ve kopya sayısıyla yerel panoya aktarır. Masaüstünde Ctrl+M ile toplu önizlemeyi açın. Pano kişisel veri içerebilir. Baskıdan önce kullanım metnini doğrulayın. Yeniden baskı mevcut satış üzerinden yürür.
+
+Fatura, kesinti ve ödeme sayfalarının aktarımı için [SGK Alacakları anlatımına](MEDULA-ODEME.md) bakın. Gerçek hesapta ilk deneme için [deneme listesini](MEDULA-DENEME.md) izleyin.
 
 ## Ölçüm
 

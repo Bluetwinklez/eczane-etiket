@@ -35,6 +35,7 @@ test('Depo iadesi onay beklerken ikinci kez başlatılamaz ve vazgeçince tekrar
   runInNewContext(readFileSync(require.resolve('../public/js/views/depoIade.js'), 'utf8'), {
     Views, document: { getElementById: () => alan }, WebDil: { t: String },
     UI: {
+      kilitli: (f) => f,
       esc: String, tl: String, toast: assert.fail,
       onay: () => { onaySayisi += 1; return bekleyenOnay.promise; }
     },

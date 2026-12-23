@@ -58,15 +58,15 @@
         kaydet({ tip: h.tip, baslangic: h.baslangic ? saatDuzelt(h.baslangic) : null, bitis: h.bitis ? saatDuzelt(h.bitis) : null, notlar: form.notlar.value || null });
       })
     );
-    modal.querySelector('[data-action="kaydet"]').addEventListener('click', () =>
-      kaydet({ tip: 'calisma', baslangic: form.baslangic.value, bitis: form.bitis.value, notlar: form.notlar.value || null })
+    modal.querySelector('[data-action="kaydet"]').addEventListener('click', UI.kilitli(() =>
+      kaydet({ tip: 'calisma', baslangic: form.baslangic.value, bitis: form.bitis.value, notlar: form.notlar.value || null }))
     );
     modal.querySelector('[data-action="kapat"]').addEventListener('click', () => UI.closeModal(modal));
-    modal.querySelector('[data-action="sil"]')?.addEventListener('click', async () => {
+    modal.querySelector('[data-action="sil"]')?.addEventListener('click', UI.kilitli(async () => {
       await Api.del(`/api/vardiyalar?kullanici_id=${kisi.id}&tarih=${tarih}`);
       UI.closeModal(modal);
       onDegisti();
-    });
+    }));
   }
 
   const view = {
@@ -81,7 +81,7 @@
       container.innerHTML = `
         <div class="toolbar">
           <button class="secondary" id="hafta-onceki">◀</button>
-          <b>${veri.gunler[0]} – ${veri.gunler[6]}</b>
+          <b>${UI.tarih(veri.gunler[0])} – ${UI.tarih(veri.gunler[6])}</b>
           <button class="secondary" id="hafta-sonraki">▶</button>
           <button class="secondary" id="hafta-bugun">Bu hafta</button>
           <div class="spacer"></div>
@@ -124,7 +124,7 @@
       document.getElementById('hafta-onceki').addEventListener('click', () => { hafta = gunEkle(hafta, -7); yenile(); });
       document.getElementById('hafta-sonraki').addEventListener('click', () => { hafta = gunEkle(hafta, 7); yenile(); });
       document.getElementById('hafta-bugun').addEventListener('click', () => { hafta = null; yenile(); });
-      document.getElementById('hafta-kopyala')?.addEventListener('click', async () => {
+      document.getElementById('hafta-kopyala')?.addEventListener('click', UI.kilitli(async () => {
         try {
           const r = await Api.post('/api/vardiyalar/kopyala', { kaynak_hafta: gunEkle(hafta, -7), hedef_hafta: hafta });
           UI.toast(`${r.eklenen} vardiya kopyalandı${r.atlanan ? `, ${r.atlanan} dolu gün atlandı` : ''}`, 'success');
@@ -132,7 +132,7 @@
         } catch (err) {
           UI.toast(err.message, 'error');
         }
-      });
+      }));
       if (yazabilir) {
         container.querySelectorAll('.vardiya-hucre').forEach((td) =>
           td.addEventListener('click', () => {
@@ -141,7 +141,7 @@
           })
         );
       }
-      document.getElementById('not-form').addEventListener('submit', async (e) => {
+      document.getElementById('not-form').addEventListener('submit', UI.kilitli(async (e) => {
         e.preventDefault();
         try {
           await Api.post('/api/vardiyalar/notlar', { metin: e.target.metin.value });
@@ -149,12 +149,12 @@
         } catch (err) {
           UI.toast(err.message, 'error');
         }
-      });
+      }));
       container.querySelectorAll('[data-not]').forEach((cb) =>
-        cb.addEventListener('change', async () => {
+        cb.addEventListener('change', UI.kilitli(async () => {
           await Api.put(`/api/vardiyalar/notlar/${cb.dataset.not}`, { tamamlandi: cb.checked });
           cb.closest('li').classList.toggle('tamam', cb.checked);
-        })
+        }))
       );
     }
   };

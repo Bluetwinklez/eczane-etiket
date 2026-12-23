@@ -200,7 +200,7 @@
     kok.querySelector('#sa-kartlar').innerHTML = [
       kart('Stok değeri (alış)', UI.tl(o.stok_degeri), `${o.urun} ürün`),
       kart(`Ciro · ${o.gun} gün`, UI.tl(o.ciro), `Brüt kâr ${UI.tl(o.kar)}`),
-      kart('Çok satan', o.cok_satan, `İlk 10 ürün cironun %${o.ilk10_pay}'i`, 'cok_satan'),
+      kart('Çok satan', o.cok_satan, `İlk 10 ürün cironun ${UI.yuzde(o.ilk10_pay)}'i`, 'cok_satan'),
       kart('Bitecek / tükenen', o.bitecek, `${d.esikler.bitecek} günden az yetenler`, 'bitecek'),
       kart('Satmayan', o.satmayan, `Bağlı para ${UI.tl(o.satmayan_deger)}`, 'satmayan'),
       kart('Yavaş giden', o.yavas, `${d.esikler.yavas} günden uzun yetenler`, 'yavas'),

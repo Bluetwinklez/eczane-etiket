@@ -58,7 +58,7 @@
     `);
 
     modal.querySelector('[data-action="kapat"]').addEventListener('click', () => UI.closeModal(modal));
-    modal.querySelector('[data-action="olustur"]').addEventListener('click', async () => {
+    modal.querySelector('[data-action="olustur"]').addEventListener('click', UI.kilitli(async () => {
       const kalemler = [];
       modal.querySelectorAll('.sp-sec:checked').forEach((cb) => {
         const id = Number(cb.dataset.id);
@@ -81,7 +81,7 @@
       } catch (err) {
         UI.toast(err.message, 'error');
       }
-    });
+    }));
   }
 
   async function detayGoster(container, siparis) {
@@ -124,7 +124,7 @@
     modal.querySelector('[data-action="kapat"]').addEventListener('click', () => UI.closeModal(modal));
     const epostaBtn = modal.querySelector('[data-action="eposta"]');
     if (epostaBtn)
-      epostaBtn.addEventListener('click', async () => {
+      epostaBtn.addEventListener('click', UI.kilitli(async () => {
         let adres = detay.tedarikci_email || '';
         if (!adres) {
           const mesaj = WebDil.t('{firma} için e-posta adresi:', { firma: detay.firma_adi || WebDil.t('Tedarikçi') });
@@ -148,19 +148,19 @@
         } finally {
           epostaBtn.disabled = false;
         }
-      });
-    modal.querySelector('[data-action="kismi-kapat"]')?.addEventListener('click', async () => {
+      }));
+    modal.querySelector('[data-action="kismi-kapat"]')?.addEventListener('click', UI.kilitli(async () => {
       try {
         await Api.post(`/api/siparisler/${detay.id}/kapat`, { gerekce: modal.querySelector('#sp-kapatma').value });
         UI.closeModal(modal);
         UI.toast('Sipariş durumu güncellendi', 'success');
         await view.render(container);
       } catch (err) { UI.toast(err.message, 'error'); }
-    });
+    }));
     ['gonderildi', 'teslim_alindi', 'iptal'].forEach((durum) => {
       const btn = modal.querySelector(`[data-action="${durum}"]`);
       if (!btn) return;
-      btn.addEventListener('click', async () => {
+      btn.addEventListener('click', UI.kilitli(async () => {
         try {
           const govde = { durum };
           if (durum === 'teslim_alindi') {
@@ -191,7 +191,7 @@
         } catch (err) {
           UI.toast(err.message, 'error');
         }
-      });
+      }));
     });
   }
 
@@ -258,7 +258,7 @@
         dugme.hidden = !canliDepolar.has(Number(secim.value));
         hedef.replaceChildren();
       });
-      dugme.addEventListener('click', async () => {
+      dugme.addEventListener('click', UI.kilitli(async () => {
         const id = Number(secim.value);
         const idler = [...grup.querySelectorAll('.os-kalem:checked')].map((x) => g.kalemler[Number(x.dataset.k)].ilac_id);
         if (!idler.length) return UI.toast('Önce sorgulanacak ürünleri seçin.', 'error');
@@ -277,11 +277,11 @@
         } finally {
           dugme.disabled = false;
         }
-      });
+      }));
     }
     const olustur = m.querySelector('#os-olustur');
     if (olustur)
-      olustur.addEventListener('click', async () => {
+      olustur.addEventListener('click', UI.kilitli(async () => {
         const gruplar = v.gruplar
           .map((g, gi) => ({
             secili: m.querySelector(`.os-grup[data-g="${gi}"]`).checked,
@@ -301,7 +301,7 @@
         } catch (err) {
           UI.toast(err.message, 'error');
         }
-      });
+      }));
   }
 
   const view = {

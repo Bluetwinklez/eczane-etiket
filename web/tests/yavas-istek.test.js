@@ -127,7 +127,7 @@ test('yavaş istek kartı adresi, ölçümleri ve sıfırlama sonrası boş duru
       },
       del: async (url) => { assert.equal(url, adres); silindi = true; }
     },
-    UI: { esc: String }
+    UI: { esc: String, kilitli: (f) => f }
   });
   await ciz('tr')(kart);
   for (const metin of ['Yavaş istekler', 'GET /api/musteriler/:id', '<td class="num">3</td>', '420 ms', '310 ms', '250 ms', 'Sıfırla']) {

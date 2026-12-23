@@ -141,7 +141,7 @@ test('Stok Analizi görünmeyen sekmedeki aramayı taslak olarak bildirir', asyn
   };
   let taslakVar = () => false;
   runInNewContext(betik, {
-    Views, URLSearchParams, UI: { tl: String },
+    Views, URLSearchParams, UI: { tl: String, yuzde: String, kilitli: (f) => f },
     Api: { get: async () => ({ ozet: {}, esikler: {}, urunler: [], skt: [], siparis_idleri: [], toplam: 0 }) },
     SayfaIsleri: { taslak: (_kok, denetle) => { taslakVar = denetle; } },
     setTimeout() {}, clearTimeout() {}
@@ -190,7 +190,7 @@ test('başvuru formu bekleyen kategori isteği sırasında gösterilen türle ka
   };
   let kaydedilenTur;
   runInNewContext(betik.slice(betik.indexOf('  function basvuruBagla()'), betik.indexOf('  const view =')) + '\nbasvuruBagla();', {
-    $: () => kart, durum: { bvTur: 'brans_rapor' }, basvuruCiz() {}, UI: { toast() {} },
+    $: () => kart, durum: { bvTur: 'brans_rapor' }, basvuruCiz() {}, UI: { toast() {}, kilitli: (f) => f },
     Api: { post: async (_adres, govde) => { kaydedilenTur = govde.tur; } }
   });
   await dinleyiciler.submit({ target: form, preventDefault() {}, stopPropagation() {} });
@@ -226,7 +226,7 @@ test('Faturalar listesi geç çizildiğinde arama düğümü ve odağı korunur'
   const cizim = runInNewContext(betik.slice(betik.indexOf('  async function listeCiz('), betik.indexOf('    async function fotoGonder(')) + '\n} listeCiz(container, view);', {
     container, view: { filtre: { q: 'Deneme' } }, listeIstekleri: new WeakMap(), URLSearchParams,
     Api: { get: (adres) => adres.startsWith('/api/faturalar?') ? yanit : { tedarikciler: [] } },
-    DURUM_SECENEK: [], DURUM_CIPLERI: [], ODEME_HIZLI: [], ODEME_SEKLI: {}, TIP_SECENEK: [], UI: { tl: String, esc: String }, WebDil: { t: String }, yzUyarisi: () => '',
+    DURUM_SECENEK: [], DURUM_CIPLERI: [], ODEME_HIZLI: [], ODEME_SEKLI: {}, TIP_SECENEK: [], UI: { tl: String, esc: String, kilitli: (f) => f }, WebDil: { t: String }, yzUyarisi: () => '',
     faturaSayisi: String, belgeParasi: String
   });
   alan.value = 'Deneme Urun 1 ';

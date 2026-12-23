@@ -21,7 +21,7 @@
       <ul>${sensorler.map((c) => `<li>${UI.esc(c.ad)} · #${c.id} · ${c.alt_esik}–${c.ust_esik} °C
         ${c.iptal_zamani ? '<span class="badge muted">İptal edildi</span>' : `<button type="button" class="secondary" data-sensor-iptal="${c.id}">Belirteci iptal et</button>`}
       </li>`).join('')}</ul>`;
-    kutu.querySelector('form').addEventListener('submit', async (e) => {
+    kutu.querySelector('form').addEventListener('submit', UI.kilitli(async (e) => {
       e.preventDefault();
       const form = e.currentTarget;
       const dugme = form.querySelector('button');
@@ -42,8 +42,8 @@
         UI.toast(err.message, 'error');
         dugme.disabled = false;
       }
-    });
-    kutu.querySelectorAll('[data-sensor-iptal]').forEach((b) => b.addEventListener('click', async () => {
+    }));
+    kutu.querySelectorAll('[data-sensor-iptal]').forEach((b) => b.addEventListener('click', UI.kilitli(async () => {
       if (!(await UI.onay('Bu cihaz bağlantısı iptal edilsin mi?', { onayMetni: 'Bağlantıyı iptal et', tehlikeli: true }))) return;
       try {
         await Api.del('/api/kalite/sensorler/' + b.dataset.sensorIptal);
@@ -51,7 +51,7 @@
       } catch (err) {
         UI.toast(err.message, 'error');
       }
-    }));
+    })));
   }
 
   async function sicaklikCiz(kutu, yonetici) {
@@ -113,7 +113,7 @@
       </div>`;
 
     if (yonetici) await sensorleriCiz(kutu.querySelector('#sensorler'));
-    kutu.querySelector('#sic-form').addEventListener('submit', async (e) => {
+    kutu.querySelector('#sic-form').addEventListener('submit', UI.kilitli(async (e) => {
       e.preventDefault();
       const f = e.target;
       try {
@@ -123,7 +123,7 @@
       } catch (err) {
         UI.toast(err.message, 'error');
       }
-    });
+    }));
   }
 
   async function geriCagirmaCiz(kutu) {
@@ -155,7 +155,7 @@
       </div>`;
 
     window.UrunSecici.kur(kutu);
-    kutu.querySelector('#gc-form').addEventListener('submit', async (e) => {
+    kutu.querySelector('#gc-form').addEventListener('submit', UI.kilitli(async (e) => {
       e.preventDefault();
       const ilacId = Number(e.target.ilac_id.value);
       const partiNo = e.target.parti_no.value.trim();
@@ -187,7 +187,7 @@
             <div style="align-self:end"><label><input type="checkbox" id="gc-cek" style="width:auto" ${stokta ? 'checked' : ''} /> Stoktaki ${stokta} kutuyu satıştan çek</label></div>
             <div style="align-self:end"><button type="button" class="danger" id="gc-kaydet">Geri Çağırmayı Kaydet</button></div>
           </div>`;
-        sonucDiv.querySelector('#gc-kaydet').addEventListener('click', async () => {
+        sonucDiv.querySelector('#gc-kaydet').addEventListener('click', UI.kilitli(async () => {
           try {
             const g = await Api.post('/api/kalite/geri-cagirmalar', {
               ilac_id: ilacId,
@@ -200,11 +200,11 @@
           } catch (err) {
             UI.toast(err.message, 'error');
           }
-        });
+        }));
       } catch (err) {
         UI.toast(err.message, 'error');
       }
-    });
+    }));
   }
 
   async function imhaCiz(kutu, offset = 0) {
@@ -260,7 +260,7 @@
     kutu.querySelector('#imha-sonra').onclick = () => ac(offset + 100);
     const form = kutu.querySelector('#imha-form');
     if (!form) return;
-    form.addEventListener('submit', async (e) => {
+    form.addEventListener('submit', UI.kilitli(async (e) => {
       e.preventDefault();
       const kalemler = [...kutu.querySelectorAll('.imha-sec:checked')].map((c) => ({
         parti_id: Number(c.dataset.parti),
@@ -276,7 +276,7 @@
       } catch (err) {
         UI.toast(err.message, 'error');
       }
-    });
+    }));
   }
 
   const view = {

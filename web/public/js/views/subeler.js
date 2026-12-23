@@ -21,7 +21,7 @@
 
   function formuBagla(modal, sube, onKaydedildi) {
     modal.querySelector('[data-action="kapat"]').addEventListener('click', () => UI.closeModal(modal));
-    modal.querySelector('#sube-form').addEventListener('submit', async (e) => {
+    modal.querySelector('#sube-form').addEventListener('submit', UI.kilitli(async (e) => {
       e.preventDefault();
       const fd = new FormData(e.target);
       const veri = { ad: fd.get('ad'), adres: fd.get('adres') || null, telefon: fd.get('telefon') || null };
@@ -38,7 +38,7 @@
       } catch (err) {
         UI.toast(err.message, 'error');
       }
-    });
+    }));
   }
 
   const view = {
@@ -77,7 +77,7 @@
         formuBagla(modal, null, () => rotayiRenderEt());
       });
 
-      container.addEventListener('click', async (e) => {
+      container.addEventListener('click', UI.kilitli(async (e) => {
         const btn = e.target.closest('button[data-action]');
         if (!btn) return;
         const id = Number(btn.dataset.id);
@@ -96,7 +96,7 @@
             UI.toast(err.message, 'error');
           }
         }
-      });
+      }));
     }
   };
 

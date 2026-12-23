@@ -67,7 +67,7 @@
     return `<span class="badge muted">${m.bekleyen_gun} gün</span>`;
   }
 
-  async function detayGoster(musteriId, onDegisti, yonetici) {
+  async function detayGoster(musteriId, onDegisti, yonetici, secenek = {}) {
     const d = await Api.get(`/api/veresiye/${musteriId}`);
     const satirlar = d.hareketler.length
       ? d.hareketler
@@ -124,7 +124,7 @@
         </div>
       </form>
       <div class="modal-actions"><button class="secondary" data-action="kapat">Kapat</button></div>
-    `);
+    `, { kapaninca: secenek.kapaninca });
     const ekstreForm = modal.querySelector('#ekstre-form');
     const ekstreYolu = (bicim) => `/api/veresiye/${musteriId}/ekstre?` + new URLSearchParams({
       baslangic: ekstreForm.elements.baslangic.value, bitis: ekstreForm.elements.bitis.value, ...(bicim ? { bicim } : {})
@@ -152,7 +152,7 @@
     modal.querySelector('[data-action="kapat"]').addEventListener('click', () => UI.closeModal(modal));
     const planForm = modal.querySelector('#plan-form');
     if (planForm) {
-      planForm.addEventListener('submit', async (e) => {
+      planForm.addEventListener('submit', UI.kilitli(async (e) => {
         e.preventDefault();
         const btn = planForm.querySelector('button[type="submit"]');
         if (btn.disabled) return;
@@ -174,11 +174,11 @@
         } finally {
           btn.disabled = false;
         }
-      });
+      }));
     }
     const iptalBtn = modal.querySelector('[data-action="plan-iptal"]');
     if (iptalBtn) {
-      iptalBtn.addEventListener('click', async () => {
+      iptalBtn.addEventListener('click', UI.kilitli(async () => {
         if (!(await UI.onay('Ödeme planı iptal edilsin mi? Müşterinin borcu değişmez.', { onayMetni: 'Planı iptal et', tehlikeli: true }))) return;
         try {
           await Api.del(`/api/veresiye/plan/${iptalBtn.dataset.plan}`);
@@ -189,13 +189,13 @@
         } catch (err) {
           UI.toast(err.message, 'error');
         }
-      });
+      }));
     }
     const form = modal.querySelector('#tahsilat-form');
     if (form) {
       const gonder = form.querySelector('button[type="submit"]');
       let sonIstek;
-      form.addEventListener('submit', async (e) => {
+      form.addEventListener('submit', UI.kilitli(async (e) => {
         e.preventDefault();
         if (gonder.disabled) return;
         const fd = new FormData(form);
@@ -215,13 +215,13 @@
           UI.toast(`Tahsilat alındı. Kalan borç: ${UI.tl(sonuc.bakiye)}`, 'success');
           UI.closeModal(modal);
           onDegisti();
-          detayGoster(musteriId, onDegisti, yonetici);
+          if (!secenek.tahsilattaKapat) detayGoster(musteriId, onDegisti, yonetici);
         } catch (err) {
           UI.toast(err.message, 'error');
         } finally {
           gonder.disabled = false;
         }
-      });
+      }));
     }
   }
 
@@ -300,4 +300,6 @@
   };
 
   Views.veresiye = view;
+  // Satış ekranındaki "Tahsilat al" aynı cari hesap penceresini açar
+  window.VeresiyeHesabi = detayGoster;
 })();

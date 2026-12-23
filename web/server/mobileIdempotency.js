@@ -2,10 +2,14 @@ const crypto = require('node:crypto');
 const { db } = require('./db');
 const { requireLogin } = require('./auth');
 
-// Only synchronous, queueable mobile writes participate in this transaction.
+// Only synchronous writes participate in this transaction: the route must answer with res.json and
+// must not open its own transaction (BEGIN inside the savepoint fails).
+const TEKRAR_REDDEDILEN = new Set(['/api/istekler', '/api/kalite/sicaklik', '/api/kasa-kapanislari/hareketler', '/api/giderler',
+  '/api/cek-senet', '/api/gorevler', '/api/vardiyalar/notlar', '/api/tedarikciler', '/api/musteriler']);
 module.exports = function mobileIdempotency(req, res, next) {
   const key = req.get('Idempotency-Key');
-  const supported = req.method === 'POST' && ['/api/istekler', '/api/kalite/sicaklik'].includes(req.path) || req.method === 'PUT' && /^\/api\/sayimlar\/\d+\/kalemler$/.test(req.path);
+  const supported = req.method === 'POST' && (TEKRAR_REDDEDILEN.has(req.path) || /^\/api\/ozel-sigorta\/kurumlar\/\d+\/tahsilat$/.test(req.path))
+    || req.method === 'PUT' && /^\/api\/sayimlar\/\d+\/kalemler$/.test(req.path);
   if (!key || !supported) return next();
   if (!/^[a-zA-Z0-9._-]{1,128}$/.test(key)) return res.status(400).json({ error: 'Geçersiz işlem kimliği' });
   requireLogin(req, res, () => {

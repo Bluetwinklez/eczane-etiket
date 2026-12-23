@@ -80,7 +80,7 @@ function ortam() {
         return {};
       }
     },
-    UI: { tl: String, esc: String, tarih: String, toast: (mesaj) => assert.fail(mesaj) },
+    UI: { kilitli: (f) => f, tl: String, esc: String, tarih: String, toast: (mesaj) => assert.fail(mesaj) },
     WebDil: { t: String }, SayfaIsleri: { istek: (_kok, fn) => fn() },
     DURUM_SECENEK: [], DURUM_CIPLERI: [['', 'Tümü', 'adet', ''], ['mukerrer', 'Mükerrer', 'mukerrer', 'warn']],
     ODEME_HIZLI: [], ODEME_SEKLI: {}, TIP_SECENEK: [], KAYNAK: {},

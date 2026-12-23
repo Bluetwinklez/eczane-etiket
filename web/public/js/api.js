@@ -1,6 +1,18 @@
 /* exported Api */
 const Api = (function () {
+  // Yanıtı henüz bilinmeyen aynı POST aynı işlem kimliğiyle gider: sunucu ikinci kez kaydetmez
+  // (server/mobileIdempotency.js). Kesin yanıt gelince kimlik bırakılır; sonraki kayıt yenidir.
+  const bekleyenler = new Map();
+  function islemKimligi(imza) {
+    const onceki = bekleyenler.get(imza);
+    if (onceki && Date.now() - onceki.zaman < 5 * 60000) return onceki.anahtar;
+    const anahtar = `w-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}-${Math.random().toString(36).slice(2, 12)}`;
+    bekleyenler.set(imza, { anahtar, zaman: Date.now() });
+    return anahtar;
+  }
+
   async function request(method, url, body) {
+    const imza = method === 'POST' ? url + ' ' + JSON.stringify(body) : null;
     const opts = {
       method,
       headers: {},
@@ -10,6 +22,7 @@ const Api = (function () {
       opts.headers['Content-Type'] = 'application/json';
       opts.body = JSON.stringify(body);
     }
+    if (imza) opts.headers['Idempotency-Key'] = islemKimligi(imza);
     let res;
     try {
       res = await fetch(url, opts);
@@ -19,6 +32,7 @@ const Api = (function () {
       throw new Error('Sunucuya ulaşılamıyor; bağlantıyı kontrol edin');
     }
     window.dispatchEvent(new CustomEvent('eczanem:baglanti', { detail: { var: true } }));
+    if (imza && res.status < 500) bekleyenler.delete(imza);
     const girisSayfasindaMi = location.pathname.endsWith('login.html');
 
     if (res.status === 204) return null;

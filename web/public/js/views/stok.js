@@ -157,7 +157,7 @@
           }
         });
 
-        stokForm.addEventListener('submit', async (e) => {
+        stokForm.addEventListener('submit', UI.kilitli(async (e) => {
           e.preventDefault();
           const fd = new FormData(e.target);
           try {
@@ -173,7 +173,7 @@
           } catch (err) {
             UI.toast(err.message, 'error');
           }
-        });
+        }));
       }
       await ilkSayfa;
     }

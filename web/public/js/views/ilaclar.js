@@ -36,7 +36,8 @@
     const yazma = yazmaYetkisiVar(ctx);
     const aksiyonlar = `
         <button class="secondary" data-action="kart" data-id="${ilac.id}">Kart</button>
-        ${yazma ? `<button class="secondary" data-action="duzenle" data-id="${ilac.id}">Düzenle</button>` : ''}
+        ${yazma ? `<button class="secondary" data-action="stok-ekle" data-id="${ilac.id}">${WebDil.t('Stok ekle')}</button>
+        <button class="secondary" data-action="duzenle" data-id="${ilac.id}">Düzenle</button>` : ''}
         <details class="satir-menu">
           <summary class="dugme secondary" aria-label="${UI.esc(ilac.ad)}: diğer işlemler">Diğer ▾</summary>
           <div class="satir-menu-liste" role="menu">
@@ -165,7 +166,7 @@
   function formuBagla(modal, ilac, onKaydedildi) {
     modal.querySelector('[data-action="kapat"]').addEventListener('click', () => UI.closeModal(modal));
     const onceki = ilac ? oncekiDegerler(ilac) : null;
-    modal.querySelector('#ilac-form').addEventListener('submit', async (e) => {
+    modal.querySelector('#ilac-form').addEventListener('submit', UI.kilitli(async (e) => {
       e.preventDefault();
       const form = e.target;
       const veri = formVerisiTopla(form);
@@ -190,7 +191,38 @@
         }
         UI.toast(err.message, 'error');
       }
-    });
+    }));
+  }
+
+  // Listeden hızlı stok girişi: Stok Hareketleri sayfasındaki girişle aynı uç
+  function stokEkleModali(ilac, onKaydedildi) {
+    const modal = UI.openModal(`
+      <h3>${WebDil.t('Stok ekle')} — ${UI.esc(ilac.ad)}</h3>
+      <form id="stok-ekle-form">
+        <div class="form-grid">
+          <div><label>${WebDil.t('Adet')}<input name="adet" type="number" min="1" step="1" required /></label></div>
+          <div><label>${WebDil.t('Parti No')}<input name="parti_no" maxlength="50" /></label></div>
+          <div><label>SKT<input name="skt" type="date" /></label></div>
+          <div><label>${WebDil.t('Açıklama')}<input name="aciklama" maxlength="200" /></label></div>
+        </div>
+        <div class="modal-actions"><button type="button" class="secondary" data-action="kapat">${WebDil.t('Vazgeç')}</button><button type="submit">${WebDil.t('Kaydet')}</button></div>
+      </form>`, { ilkOdak: '[name="adet"]' });
+    modal.querySelector('[data-action="kapat"]').addEventListener('click', () => UI.closeModal(modal));
+    modal.querySelector('form').addEventListener('submit', UI.kilitli(async (e) => {
+      const fd = new FormData(e.target);
+      try {
+        await Api.post(`/api/ilaclar/${ilac.id}/stok`, {
+          tip: 'giris', adet: Number(fd.get('adet')), aciklama: fd.get('aciklama') || null,
+          parti_no: fd.get('parti_no') || null, skt: fd.get('skt') || null
+        });
+        UI.toast(WebDil.t('Stok hareketi kaydedildi'), 'success');
+        UI.closeModal(modal);
+        SayfaIsleri.yayinla({ tur: 'ilac', id: ilac.id });
+        onKaydedildi();
+      } catch (err) {
+        UI.toast(err.message, 'error');
+      }
+    }));
   }
 
   async function fiyatGecmisiGoster(id) {
@@ -246,7 +278,7 @@
     `);
     modal.querySelector('[data-action="kapat"]').addEventListener('click', () => UI.closeModal(modal));
     modal.querySelectorAll('[data-parti-cikis]').forEach((btn) => {
-      btn.addEventListener('click', async () => {
+      btn.addEventListener('click', UI.kilitli(async () => {
         const azami = Number(btn.dataset.miktar);
         const girdi = await UI.sor(WebDil.t('Bu partiden kaç adet çıkış yapılsın? (en fazla {azami})', { azami }), { varsayilan: String(azami) });
         if (girdi === null) return;
@@ -269,7 +301,7 @@
         } catch (err) {
           UI.toast(err.message, 'error');
         }
-      });
+      }));
     });
   }
 
@@ -295,7 +327,7 @@
     `);
     const uygulaBtn = modal.querySelector('[data-action="uygula"]');
     modal.querySelector('[data-action="kapat"]').addEventListener('click', () => UI.closeModal(modal));
-    modal.querySelector('#ia-dosya').addEventListener('change', async (e) => {
+    modal.querySelector('#ia-dosya').addEventListener('change', UI.kilitli(async (e) => {
       const dosya = e.target.files[0];
       if (!dosya) return;
       // Excel bazen Windows-1254 kaydeder; UTF-8 bozuksa Turkce kodlamayla tekrar oku
@@ -322,8 +354,8 @@
       } catch (err) {
         UI.toast(err.message, 'error');
       }
-    });
-    uygulaBtn.addEventListener('click', async () => {
+    }));
+    uygulaBtn.addEventListener('click', UI.kilitli(async () => {
       try {
         const r = await Api.post('/api/ilaclar/ice-aktar', { csv });
         UI.toast(`${r.ozet.yeni} ürün eklendi, ${r.ozet.guncelle} ürün güncellendi`, 'success');
@@ -332,7 +364,7 @@
       } catch (err) {
         UI.toast(err.message, 'error');
       }
-    });
+    }));
   }
 
   async function topluFiyatModali(container, onUygulandi) {
@@ -375,7 +407,7 @@
     const uygulaBtn = modal.querySelector('[data-action="uygula"]');
     form.addEventListener('input', () => (uygulaBtn.disabled = true));
     modal.querySelector('[data-action="kapat"]').addEventListener('click', () => UI.closeModal(modal));
-    modal.querySelector('[data-action="onizle"]').addEventListener('click', async () => {
+    modal.querySelector('[data-action="onizle"]').addEventListener('click', UI.kilitli(async () => {
       try {
         const r = await Api.post('/api/ilaclar/toplu-fiyat', govde(true));
         const zararina = r.degisiklikler.filter((d) => d.zararina).length;
@@ -395,8 +427,8 @@
       } catch (err) {
         UI.toast(err.message, 'error');
       }
-    });
-    uygulaBtn.addEventListener('click', async () => {
+    }));
+    uygulaBtn.addEventListener('click', UI.kilitli(async () => {
       if (!(await UI.onay('Fiyatlar güncellenecek. Emin misiniz?', { tehlikeli: true }))) return;
       try {
         const r = await Api.post('/api/ilaclar/toplu-fiyat', govde(false));
@@ -406,7 +438,7 @@
       } catch (err) {
         UI.toast(err.message, 'error');
       }
-    });
+    }));
   }
 
   const HAREKET_ROZETI = {
@@ -592,7 +624,7 @@
         });
       }
 
-      container.addEventListener('click', async (e) => {
+      container.addEventListener('click', UI.kilitli(async (e) => {
         const btn = e.target.closest('button[data-action]');
         if (!btn) return;
         const id = Number(btn.dataset.id);
@@ -600,6 +632,8 @@
 
         if (btn.dataset.action === 'kart') {
           window.IlacKartiAc(id);
+        } else if (btn.dataset.action === 'stok-ekle') {
+          stokEkleModali(ilac, () => yenile(document.getElementById('ilac-ara').value));
         } else if (btn.dataset.action === 'duzenle') {
           const modal = UI.openModal(formHtml(ilac));
           formuBagla(modal, ilac, () => yenile(document.getElementById('ilac-ara').value));
@@ -619,7 +653,7 @@
             UI.toast(err.message, 'error');
           }
         }
-      });
+      }));
 
       const seed = UI.aramaSeedOku();
       if (seed) document.getElementById('ilac-ara').value = seed;

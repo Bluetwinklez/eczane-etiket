@@ -68,7 +68,7 @@ test('Kaynak sunucusu değişince önceki profilin veritabanları ve parolası t
     });
     return alanlar.get(ad);
   }
-  const sec = runInNewContext(js.replace('  Views.veriTasima = view;', '  globalThis.sec = sqlSecimi;') + '\nsec;', { clearTimeout });
+  const sec = runInNewContext(js.replace('  Views.veriTasima = view;', '  globalThis.sec = sqlSecimi;') + '\nsec;', { clearTimeout, UI: { kilitli: (f) => f } });
   const kontrol = sec(alan('sayfa'));
   kontrol.uygula({ sql: { sunucu: 'localhost', giris: 'sql', kullanici: 'oku', veritabanlari: ['Ornek'] } });
   assert.equal(kontrol.oku().veritabanlari.length, 1);

@@ -24,7 +24,7 @@ const TelefonEslesme = (function () {
         <button type="button" data-eslesme="onayla">İzin ver</button>
       </div>`);
     acikPencere.dataset.eslesmeId = String(istek.id);
-    acikPencere.addEventListener('click', async (e) => {
+    acikPencere.addEventListener('click', UI.kilitli(async (e) => {
       const d = e.target.closest('[data-eslesme]');
       if (!d) return;
       d.disabled = true;
@@ -35,7 +35,7 @@ const TelefonEslesme = (function () {
         UI.toast(err.message, 'error');
       }
       kapat();
-    });
+    }));
   }
 
   function kapat() {

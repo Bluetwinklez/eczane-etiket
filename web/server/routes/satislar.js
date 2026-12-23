@@ -837,7 +837,8 @@ router.get('/:id', (req, res) => {
     for (const k of kalemler) delete k.alis_fiyati;
     delete satis.hasta_tc;
   }
-  res.json({ ...satis, kalemler });
+  const odemeler = db.prepare('SELECT odeme_tipi, tutar FROM satis_odemeleri WHERE satis_id = ?').all(satis.id);
+  res.json({ ...satis, kalemler, odemeler });
 });
 
 module.exports = router;

@@ -44,7 +44,7 @@
         <div class="modal-actions"><button type="button" class="secondary" data-action="kapat">Vazgeç</button><button type="submit">Faturayı oluştur</button></div>
       </form>`);
     m.querySelector('[data-action="kapat"]').addEventListener('click', () => UI.closeModal(m));
-    m.querySelector('#ea-form').addEventListener('submit', async (e) => {
+    m.querySelector('#ea-form').addEventListener('submit', UI.kilitli(async (e) => {
       e.preventDefault();
       const alici = Object.fromEntries(new FormData(e.target));
       const dugme = e.target.querySelector('button[type=submit]');
@@ -58,7 +58,7 @@
         UI.toast(err.message, 'error');
         dugme.disabled = false;
       }
-    });
+    }));
   }
 
   function ayarFormu(a, admin) {
@@ -117,13 +117,13 @@
         view.ay = e.target.value;
         view.render(container, ctx);
       });
-      container.querySelector('#ea-yeni').addEventListener('submit', async (e) => {
+      container.querySelector('#ea-yeni').addEventListener('submit', UI.kilitli(async (e) => {
         e.preventDefault();
         await faturaAc(Number(e.target.satis.value)).catch((err) => UI.toast(err.message, 'error'));
-      });
+      }));
       const form = container.querySelector('#ea-ayar');
       if (admin)
-        form.addEventListener('submit', async (e) => {
+        form.addEventListener('submit', UI.kilitli(async (e) => {
           e.preventDefault();
           const v = Object.fromEntries(new FormData(form));
           const kdv = {};
@@ -135,7 +135,7 @@
           } catch (err) {
             UI.toast(err.message, 'error');
           }
-        });
+        }));
     }
   };
 

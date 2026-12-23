@@ -1,7 +1,7 @@
 /* global SayfaIsleri */
 (function () {
   const view = {
-    async render(container) {
+    async render(container, ctx) {
       const bugun = UI.bugun();
 
       container.innerHTML = `
@@ -48,7 +48,7 @@
             <button type="submit">Kasayı Kapat</button>
           </form>`;
           container.querySelector('#x-raporu-btn').hidden = true;
-          container.querySelector('#zr-form')?.addEventListener('submit', async (e) => {
+          container.querySelector('#zr-form')?.addEventListener('submit', UI.kilitli(async (e) => {
             e.preventDefault();
             const fd = new FormData(e.target);
             try {
@@ -59,7 +59,7 @@
             } catch (err) {
               UI.toast(err.message, 'error');
             }
-          });
+          }));
           return;
         }
 
@@ -115,7 +115,7 @@
           </form>
         `;
 
-        container.querySelector('#zr-form').addEventListener('submit', async (e) => {
+        container.querySelector('#zr-form').addEventListener('submit', UI.kilitli(async (e) => {
           e.preventDefault();
           const fd = new FormData(e.target);
           const nakitSayilan = Number(fd.get('nakit_sayilan'));
@@ -149,7 +149,7 @@
           } catch (err) {
             UI.toast(err.message, 'error');
           }
-        });
+        }));
       };
 
       const gecmisYukle = async () => {
@@ -187,7 +187,7 @@
               .join('')
           : '<tr><td colspan="6" class="empty-state">Bugün kasa hareketi yok</td></tr>';
       };
-      container.querySelector('#kh-form').addEventListener('submit', async (e) => {
+      container.querySelector('#kh-form').addEventListener('submit', UI.kilitli(async (e) => {
         e.preventDefault();
         const f = e.target;
         try {
@@ -198,8 +198,8 @@
         } catch (err) {
           UI.toast(err.message, 'error');
         }
-      });
-      container.querySelector('#kh-tbody').addEventListener('click', async (e) => {
+      }));
+      container.querySelector('#kh-tbody').addEventListener('click', UI.kilitli(async (e) => {
         const btn = e.target.closest('[data-kh-sil]');
         if (!btn || !(await UI.confirmSil('Bu kasa hareketi silinsin mi?'))) return;
         try {
@@ -208,7 +208,9 @@
         } catch (err) {
           UI.toast(err.message, 'error');
         }
-      });
+      }));
+      // Ana sayfadaki "Kasayı kapat" kısayolu imleci sayılan nakit alanına getirir
+      if (ctx?.sorgu?.get('kapat')) container.querySelector('#zr-nakit-sayilan')?.focus();
       container.querySelector('#x-raporu-btn').addEventListener('click', () => {
         SayfaIsleri.izle(container, async () => {
           const x = await Api.get('/api/kasa-kapanislari/x-raporu');

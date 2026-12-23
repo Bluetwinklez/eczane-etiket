@@ -32,7 +32,8 @@ function raporluMu(satis, kalemler, kontrolRaporlu, raporlar) {
 }
 
 // bas / bit: yerel takvim gunu (YYYY-AA-GG). Donus: { A, B, C, toplam, medula } (C ayirt edilemedigi icin null)
-function sgkGruplari(subeId, bas, bit) {
+// ayrinti verilirse (Map) her satışın grubu da yazılır: satis_id -> 'A' | 'B'
+function sgkGruplari(subeId, bas, bit, ayrinti = null) {
   const gunIfadesi = sqlYerelGun('sa.tarih');
   const satislar = db
     .prepare(
@@ -72,6 +73,7 @@ function sgkGruplari(subeId, bas, bit) {
   for (const s of satislar) {
     const tutar = s.medula_id != null && Number.isFinite(s.medula_toplam) ? s.medula_toplam : Math.max(0, (Number(s.toplam_tutar) || 0) - s.iade_tutari);
     const grup = raporluMu(s, kalemSorgu.all(s.id), kontrolRaporlu, raporlar) ? 'A' : 'B';
+    ayrinti?.set(s.id, grup);
     sonuc[grup].adet += 1;
     sonuc[grup].tutar += tutar;
     sonuc.toplam.adet += 1;

@@ -154,7 +154,7 @@
 
   function ornekVeriAraclari(container) {
     const dugme = container.querySelector('#ornek-veri-bak');
-    dugme.addEventListener('click', async () => {
+    dugme.addEventListener('click', UI.kilitli(async () => {
       dugme.disabled = true;
       try {
         const d = await Api.get('/api/sistem/ornek-veri');
@@ -173,7 +173,7 @@
         // Kaydirilabilir liste odagi almasin: varsayilan secim vazgecmek
         requestAnimationFrame(() => modal.querySelector('[data-vazgec]').focus());
         const sil = modal.querySelector('[data-uygula]');
-        sil?.addEventListener('click', async () => {
+        sil?.addEventListener('click', UI.kilitli(async () => {
           sil.disabled = true;
           try {
             const sonuc = await Api.post('/api/sistem/ornek-veri/kaldir', { onay: d.onay });
@@ -183,13 +183,13 @@
             UI.closeModal(modal);
             UI.toast(err.message, 'error');
           }
-        });
+        }));
       } catch (err) {
         UI.toast(err.message, 'error');
       } finally {
         dugme.disabled = false;
       }
-    });
+    }));
   }
 
   const ayarDegeriYaz = (deger) => UI.esc(typeof deger === 'boolean' ? (deger ? 'Açık' : 'Kapalı') : JSON.stringify(deger));
@@ -210,7 +210,7 @@
 
   function ayarAktarimAraclari(container) {
     const dosya = container.querySelector('#ayar-dosyasi');
-    dosya.addEventListener('change', async () => {
+    dosya.addEventListener('change', UI.kilitli(async () => {
       const secilen = dosya.files[0];
       if (!secilen) return;
       try {
@@ -234,7 +234,7 @@
       } finally {
         dosya.value = '';
       }
-    });
+    }));
   }
 
   function gorunumAraclari(container) {
@@ -276,7 +276,7 @@
     const kaydet = kart.querySelector('[data-okc-kaydet]');
     kaydet.disabled = true;
     secim.addEventListener('change', () => { kaydet.disabled = secim.value === ayar.mod; });
-    kaydet.addEventListener('click', async () => {
+    kaydet.addEventListener('click', UI.kilitli(async () => {
       kaydet.disabled = true;
       try {
         await Api.put('/api/okc/ayar', { mod: secim.value });
@@ -287,7 +287,7 @@
         UI.toast(err.message, 'error');
         kaydet.disabled = false;
       }
-    });
+    }));
   }
 
   function boyutYaz(bayt) {
@@ -476,7 +476,7 @@
       <button type="button" class="secondary" data-yavas-istek-sifirla>${t('Sıfırla')}</button>`;
 
     const sifirla = kart.querySelector('[data-yavas-istek-sifirla]');
-    sifirla.addEventListener('click', async () => {
+    sifirla.addEventListener('click', UI.kilitli(async () => {
       sifirla.disabled = true;
       try {
         await Api.del(adres);
@@ -486,7 +486,7 @@
       } finally {
         sifirla.disabled = false;
       }
-    });
+    }));
   }
 
   // Yapay zeka (Eczam Asistan) baglantisi: yonetici Anthropic API anahtarini buraya bir kez yapistirir
@@ -510,7 +510,7 @@
       durum.textContent = err.message;
       return;
     }
-    form.addEventListener('submit', async (e) => {
+    form.addEventListener('submit', UI.kilitli(async (e) => {
       e.preventDefault();
       const kapali = { admin: [], eczaci: [], kasiyer: [] };
       for (const kutu of kutular) if (!kutu.checked) kapali[kutu.dataset.rol].push(kutu.value);
@@ -525,7 +525,7 @@
       } finally {
         for (const oge of [...kutular, dugme]) oge.disabled = false;
       }
-    });
+    }));
   }
 
   // Faturaları yapay zekâ ile okuma kalıcı izni (yalnız yönetici; şube bazında, kim ve ne zaman işlem kaydında)
@@ -549,7 +549,7 @@
     }
     kart.hidden = false;
     goster(ayar);
-    dugme.addEventListener('click', async () => {
+    dugme.addEventListener('click', UI.kilitli(async () => {
       kutu.disabled = dugme.disabled = true;
       try {
         ayar = await Api.put('/api/faturalar/yz-izni', { acik: kutu.checked });
@@ -561,7 +561,7 @@
       } finally {
         kutu.disabled = dugme.disabled = false;
       }
-    });
+    }));
   }
 
   // Öğrenen okuma: yapay zekâ kontrolü ayarı ve depo başına öğrenme durumu (sıfırlanabilir)
@@ -600,21 +600,21 @@
     }
     ciz(veri);
     const gecmis = kutu.querySelector('#ogrenme-gecmis');
-    kutu.querySelector('#ogrenme-geri-al').addEventListener('click', async () => {
+    kutu.querySelector('#ogrenme-geri-al').addEventListener('click', UI.kilitli(async () => {
       if (!(await UI.onay('Son sıfırlamadan sonraki öğrenme yerine önceki durum geri yüklensin mi? Bu işlem bir kez yapılabilir.', { baslik: 'Sıfırlamayı geri al' }))) return;
       try {
         await Api.post('/api/faturalar/ogrenme-geri-al');
         gecmis.innerHTML = '';
         ciz(await Api.get('/api/faturalar/ogrenme'));
       } catch (err) { UI.toast(err.message, 'error'); }
-    });
+    }));
     const gecmisCiz = async (vkn) => {
       const d = await Api.get(`/api/faturalar/ogrenme/${encodeURIComponent(vkn)}`);
       gecmis.innerHTML = `<h4>Kurallar ve kaynak faturalar</h4>${d.kurallar.length ? d.kurallar.map((k) => `<p>${UI.esc(k.anahtar)} → ${UI.esc(k.deger)} — ${k.kapali ? 'Kapalı' : k.etkin ? 'Etkin' : 'Öğreniyor'}<br>
         ${k.faturalar.map((f) => `<a href="#faturalar?fatura=${UI.esc(f.id)}">${UI.esc(f.fatura_no || '#' + f.id)}</a>`).join(' · ') || 'Kaynak fatura kaydı yok'}
         ${k.kapali ? '' : `<button type="button" class="secondary" data-kural-kapat="${UI.esc(k.id)}" data-vkn="${UI.esc(vkn)}">Kuralı kapat</button>`}</p>`).join('') : '<p>Kural kaydı yok.</p>'}`;
     };
-    gecmis.addEventListener('click', async (e) => {
+    gecmis.addEventListener('click', UI.kilitli(async (e) => {
       const b = e.target.closest('[data-kural-kapat]');
       if (!b || !(await UI.onay('Bu kural kapatılsın mı? Depo yeniden öğrenmeye başlayacak.', { baslik: 'Kuralı kapat' }))) return;
       try {
@@ -622,9 +622,9 @@
         await gecmisCiz(b.dataset.vkn);
         ciz(await Api.get('/api/faturalar/ogrenme'));
       } catch (err) { UI.toast(err.message, 'error'); }
-    });
+    }));
     await faturaYzKullanimKarti(kutu);
-    dugme.addEventListener('click', async () => {
+    dugme.addEventListener('click', UI.kilitli(async () => {
       secim.disabled = dugme.disabled = true;
       try {
         await Api.put('/api/faturalar/ogrenme', { kip: secim.value });
@@ -634,8 +634,8 @@
       } finally {
         secim.disabled = dugme.disabled = false;
       }
-    });
-    liste.addEventListener('click', async (e) => {
+    }));
+    liste.addEventListener('click', UI.kilitli(async (e) => {
       const kaynak = e.target.closest('[data-ogrenme-gecmis]')?.dataset.ogrenmeGecmis;
       if (kaynak) {
         try { await gecmisCiz(kaynak); } catch (err) { UI.toast(err.message, 'error'); }
@@ -651,7 +651,7 @@
       } catch (err) {
         UI.toast(err.message, 'error');
       }
-    });
+    }));
   }
 
   async function faturaYzKullanimKarti(kutu) {
@@ -668,7 +668,7 @@
     form.elements.model.addEventListener('change', () => {
       for (const a of alanlar) form.elements[a].value = d.fiyatlar[form.elements.model.value]?.[a] || '';
     });
-    form.addEventListener('submit', async (e) => {
+    form.addEventListener('submit', UI.kilitli(async (e) => {
       e.preventDefault();
       const b = Object.fromEntries(['model', ...alanlar].map((a) => [a, form.elements[a].value.trim()]));
       try {
@@ -676,7 +676,7 @@
         await ciz();
         UI.toast('Token fiyatları kaydedildi', 'success');
       } catch (err) { UI.toast(err.message, 'error'); }
-    });
+    }));
   }
 
   async function aiKartiCiz() {
@@ -738,7 +738,7 @@
         <ul>${veri.satirlar.map((m) => `<li><label><input type="checkbox" style="width:auto" data-saklama-id="${m.id}" /> ${UI.esc(m.ad_soyad)} · ${UI.esc(m.son_islem)}</label></li>`).join('')}</ul>
         ${veri.devam ? '<p class="form-ipucu">İlk 100 kayıt gösteriliyor.</p>' : ''}
         ${veri.satirlar.length ? '<button type="button" data-saklama-anonim class="danger">Seçilenleri anonimleştir</button>' : '<p>Listelenecek kayıt yok.</p>'}`;
-      kart.querySelector('[data-saklama-form]').addEventListener('submit', async (e) => {
+      kart.querySelector('[data-saklama-form]').addEventListener('submit', UI.kilitli(async (e) => {
         e.preventDefault();
         try {
           await Api.put('/api/musteriler/kvkk/saklama', { yil: Number(e.target.elements.yil.value) });
@@ -747,8 +747,8 @@
         } catch (err) {
           UI.toast(err.message, 'error');
         }
-      });
-      kart.querySelector('[data-saklama-anonim]')?.addEventListener('click', async () => {
+      }));
+      kart.querySelector('[data-saklama-anonim]')?.addEventListener('click', UI.kilitli(async () => {
         const idler = [...kart.querySelectorAll('[data-saklama-id]:checked')].map((x) => Number(x.dataset.saklamaId));
         if (!idler.length) return UI.toast('En az bir kayıt seçin.', 'error');
         if (!(await UI.onay(WebDil.t('{adet} müşteri kartı anonimleştirilsin mi?', { adet: idler.length }), { onayMetni: 'Anonimleştir', tehlikeli: true }))) return;
@@ -759,7 +759,7 @@
         } catch (err) {
           UI.toast(err.message, 'error');
         }
-      });
+      }));
     }
     await yenile();
   }
@@ -776,7 +776,7 @@
       <p class="form-ipucu" data-ayar-aciklama>XML ve ZIP dosyaları her dakika taranır. Boş bırakırsanız bu ayar kapanır.</p>
       ${ayar.son ? `<p>Son tarama ${UI.tarih(ayar.son.tarih)} · ${ayar.son.alinan} alındı, ${ayar.son.tekrar} tekrar, ${ayar.son.hatali} hatalı, ${ayar.son.bekleyen} bekliyor.</p>` : ''}
       ${ayar.son?.hata ? `<p class="form-ipucu">${UI.esc(ayar.son.hata)}</p>` : ''}`;
-    kart.querySelector('form').addEventListener('submit', async (e) => {
+    kart.querySelector('form').addEventListener('submit', UI.kilitli(async (e) => {
       e.preventDefault();
       try {
         await Api.put('/api/faturalar/klasor', { yol: e.target.elements.yol.value });
@@ -785,8 +785,8 @@
       } catch (err) {
         UI.toast(err.message, 'error');
       }
-    });
-    kart.querySelector('[data-klasor-tara]')?.addEventListener('click', async (e) => {
+    }));
+    kart.querySelector('[data-klasor-tara]')?.addEventListener('click', UI.kilitli(async (e) => {
       e.target.disabled = true;
       try {
         const sonuc = await Api.post('/api/faturalar/klasor/tara');
@@ -796,7 +796,7 @@
         UI.toast(err.message, 'error');
         e.target.disabled = false;
       }
-    });
+    }));
   }
 
   // E-posta kutusundan fatura alma (sunucu: faturaEposta.js). Şifre bu ekrana girilmez; yalnız tanımlı olup olmadığı gösterilir.
@@ -874,24 +874,24 @@
       const yeni = kart.querySelector('[data-eposta-durum]');
       if (yeni) yeni.textContent = mesaj;
     };
-    form.addEventListener('submit', (e) => {
+    form.addEventListener('submit', UI.kilitli((e) => {
       e.preventDefault();
       calistir(async () => {
         await Api.put('/api/faturalar/eposta', girdi());
         await yenile(t('E-posta ayarı kaydedildi.'));
       });
-    });
-    kart.querySelector('[data-eposta-dene]').addEventListener('click', () => {
+    }));
+    kart.querySelector('[data-eposta-dene]').addEventListener('click', UI.kilitli(() => {
       if (!form.reportValidity()) return;
       calistir(async () => {
         const r = await Api.post('/api/faturalar/eposta/dene', girdi());
         return r.tamam ? t('Bağlantı kuruldu. Seçilen günlerde {n} ileti var; hiçbiri indirilmedi.', { n: r.ileti }) : t(r.hata);
       });
-    });
-    kart.querySelector('[data-eposta-tara]')?.addEventListener('click', () => calistir(async () => {
+    }));
+    kart.querySelector('[data-eposta-tara]')?.addEventListener('click', UI.kilitli(() => calistir(async () => {
       const r = await Api.post('/api/faturalar/eposta/tara');
       await yenile(r.hata ? '' : t('E-posta kutusu denetlendi.'));
-    }));
+    })));
   }
 
   // Yedek sagligi: son yedegin yasi, dosyanin okunabilirligi, bulut kopyasi, disk alani
@@ -923,7 +923,7 @@
         ${y.hata ? satir(false, `Son yedekleme hatası (${UI.tarih(y.hata.zaman)}): ${UI.esc(y.hata.mesaj)}`) : ''}
       </ul>
       <div style="display:flex;gap:8px;margin-top:10px"><button id="ys-simdi">Şimdi yedek al</button><button id="ys-test" class="secondary" ${y.son ? '' : 'disabled'}>Şimdi test et</button><a class="dugme secondary" href="#yedekleme">Yedekleme ayarları</a></div>`;
-    kart.querySelector('#ys-test').addEventListener('click', async (e) => {
+    kart.querySelector('#ys-test').addEventListener('click', UI.kilitli(async (e) => {
       e.target.disabled = true;
       try {
         const sonuc = await Api.post('/api/sistem/yedek-saglik/test');
@@ -933,8 +933,8 @@
         UI.toast(err.message, 'error');
         e.target.disabled = false;
       }
-    });
-    kart.querySelector('#ys-simdi').addEventListener('click', async (e) => {
+    }));
+    kart.querySelector('#ys-simdi').addEventListener('click', UI.kilitli(async (e) => {
       e.target.disabled = true;
       try {
         await Api.post('/api/yedekleme/otomatik/simdi');
@@ -944,7 +944,7 @@
         UI.toast(err.message, 'error');
         e.target.disabled = false;
       }
-    });
+    }));
   }
 
   // Urun bilgilerini (kullanim, uyarilar, oneriler) en cok satanlardan baslayarak toplu hazirlama
@@ -982,7 +982,7 @@
       }`;
     const basla = kutu.querySelector('#toplu-basla');
     if (basla)
-      basla.addEventListener('click', async () => {
+      basla.addEventListener('click', UI.kilitli(async () => {
         basla.disabled = true;
         try {
           await SayfaIsleri.izle(container, async () => {
@@ -994,15 +994,15 @@
         } finally {
           basla.disabled = false;
         }
-      });
+      }));
     const durdur = kutu.querySelector('#toplu-durdur');
-    if (durdur) durdur.addEventListener('click', async () => {
+    if (durdur) durdur.addEventListener('click', UI.kilitli(async () => {
       try {
         await Api.post('/api/urun-rehberi/toplu/durdur');
       } catch (err) {
         UI.toast(err.message, 'error');
       }
-    });
+    }));
   }
 
   async function aylikRaporAyarlariniCiz(kutu) {
@@ -1024,7 +1024,7 @@
             : (ayar.smtp ? '' : 'PDF indirilebilir. E-posta için SMTP ayarı gerekir.')}</span>
         </div>
       </form>`;
-    kutu.querySelector('form').addEventListener('submit', async (e) => {
+    kutu.querySelector('form').addEventListener('submit', UI.kilitli(async (e) => {
       e.preventDefault();
       const f = e.currentTarget;
       try {
@@ -1033,7 +1033,7 @@
       } catch (err) {
         UI.toast(err.message, 'error');
       }
-    });
+    }));
   }
 
   const view = {
@@ -1239,7 +1239,7 @@
             </ul>
             <p class="form-ipucu">Bu sertifika yalnızca bu eczanenin sunucusu için üretildi. Eczam telefon uygulaması eski adresle (http) çalışmaya devam eder.</p>
           </details>` : ''}`}`;
-        kart.querySelector('#https-yonlendirme')?.addEventListener('change', async (e) => {
+        kart.querySelector('#https-yonlendirme')?.addEventListener('change', UI.kilitli(async (e) => {
           try {
             await Api.put('/api/sistem/https', { yonlendirme: e.target.value });
             UI.toast('Yönlendirme ayarı kaydedildi', 'success');
@@ -1247,16 +1247,16 @@
           } catch (err) {
             UI.toast(err.message, 'error');
           }
-        });
+        }));
       }).catch(() => {});
-      container.querySelector('#sms-test-btn')?.addEventListener('click', async () => {
+      container.querySelector('#sms-test-btn')?.addEventListener('click', UI.kilitli(async () => {
         try {
           await Api.post('/api/sistem/sms-test', { telefon: container.querySelector('#sms-test-no').value });
           UI.toast('Test SMS gönderildi', 'success');
         } catch (err) {
           UI.toast(err.message, 'error');
         }
-      });
+      }));
       const politika = container.querySelector('#iki-adim-politika');
       const zorunlu = politika.querySelector('#iki-adim-zorunlu');
       const politikaKaydet = politika.querySelector('#iki-adim-politika-kaydet');
@@ -1265,7 +1265,7 @@
         kayitliZorunlu = zorunlu.checked = ayar.zorunlu;
         politika.hidden = false;
       }).catch((err) => UI.toast(err.message, 'error'));
-      politikaKaydet.addEventListener('click', async () => {
+      politikaKaydet.addEventListener('click', UI.kilitli(async () => {
         if (kayitliZorunlu === undefined || politikaKaydet.disabled) return;
         politikaKaydet.disabled = zorunlu.disabled = true;
         try {
@@ -1280,7 +1280,7 @@
         }
         UI.toast('İki adımlı giriş ayarı kaydedildi', 'success');
         ayarGecmisiniCiz(container);
-      });
+      }));
       aiKartiCiz();
       asistanIzinKarti(container);
       faturaYzIzinKarti(container);
@@ -1297,14 +1297,14 @@
         container.querySelector('#gs-aktif').checked = gs.aktif;
         container.querySelector('#gs-son').textContent = gs.son_gonderim ? `Son: ${gs.son_gonderim} · ${DURUM[gs.son_durum] || ''}` : '';
       }
-      container.querySelector('#bildirim-sifirla').addEventListener('click', () => ayarOnayi('Bildirimleri varsayılana döndür',
+      container.querySelector('#bildirim-sifirla').addEventListener('click', UI.kilitli(() => ayarOnayi('Bildirimleri varsayılana döndür',
         '<p>Otomatik e-postalar kapanır, alıcı adresleri temizlenir ve saatler varsayılana döner.</p>', 'Varsayılana döndür', async () => {
           await Api.post(`${AYAR_API}/bildirimleri-sifirla`, { onay: true });
           UI.toast('Bildirimler varsayılana döndü', 'success');
           await Promise.all([bildirimleriCiz(), ayarGecmisiniCiz(container)]);
-        }));
+        })));
       await bildirimleriCiz();
-      document.getElementById('gs-kaydet').addEventListener('click', async () => {
+      document.getElementById('gs-kaydet').addEventListener('click', UI.kilitli(async () => {
         try {
           await Api.put('/api/gun-sonu/ayar', { adres: document.getElementById('gs-adres').value, saat: document.getElementById('gs-saat').value, aktif: document.getElementById('gs-aktif').checked });
           UI.toast('Gün sonu özeti ayarı kaydedildi', 'success');
@@ -1312,7 +1312,7 @@
         } catch (err) {
           UI.toast(err.message, 'error');
         }
-      });
+      }));
       document.getElementById('gs-onizle').addEventListener('click', async () => {
         try {
           const o = await Api.get('/api/gun-sonu/onizleme');
@@ -1328,14 +1328,14 @@
           UI.toast(err.message, 'error');
         }
       });
-      document.getElementById('gs-gonder').addEventListener('click', async () => {
+      document.getElementById('gs-gonder').addEventListener('click', UI.kilitli(async () => {
         try {
           const r = await Api.post('/api/gun-sonu/gonder', { adres: document.getElementById('gs-adres').value });
           UI.toast(r.durum === 'gonderildi' ? 'Özet e-postayla gönderildi' : r.mesaj || 'Gönderilemedi', r.durum === 'gonderildi' ? 'success' : 'error');
         } catch (err) {
           UI.toast(err.message, 'error');
         }
-      });
+      }));
     }
   };
 

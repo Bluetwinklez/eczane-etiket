@@ -123,7 +123,7 @@
     const yonetici = user?.rol === 'admin';
     for (const el of bul('#its-sabah-form').elements) el.disabled = !yonetici;
     if (!yonetici) mesaj.textContent = 'Günlük kontrolü yalnızca yönetici açabilir ve saatini değiştirebilir.';
-    bul('#its-sabah-form').addEventListener('submit', async (e) => {
+    bul('#its-sabah-form').addEventListener('submit', UI.kilitli(async (e) => {
       e.preventDefault();
       const dugme = bul('#its-sabah-kaydet');
       dugme.disabled = true;
@@ -135,10 +135,10 @@
         mesaj.textContent = 'Bu şubenin günlük kontrol ayarı kaydedildi.';
       } catch (err) { mesaj.textContent = err.message; }
       finally { dugme.disabled = !yonetici; }
-    });
+    }));
     bul('#its-sabah-gecmis').addEventListener('change', (e) => { secili = e.target.value; void detay(secili); });
     bul('#its-sabah-yenile').addEventListener('click', () => yenile().catch((err) => { mesaj.textContent = err.message; }));
-    bul('#its-sabah-yeniden').addEventListener('click', async (e) => {
+    bul('#its-sabah-yeniden').addEventListener('click', UI.kilitli(async (e) => {
       const dugme = e.currentTarget;
       dugme.disabled = true;
       try {
@@ -148,7 +148,7 @@
         await yenile();
       } catch (err) { mesaj.textContent = err.message; }
       finally { dugme.disabled = false; }
-    });
+    }));
     try { await yenile(); } catch (err) { mesaj.textContent = 'Kontrol geçmişi okunamadı: ' + err.message; }
   }
 
@@ -245,7 +245,7 @@
           <div id="its-es-sonuc"></div>`;
         const kaydet = hedef.querySelector('#its-liste-kaydet');
         kaydet.hidden = user?.rol !== 'admin';
-        kaydet.addEventListener('click', async () => {
+        kaydet.addEventListener('click', UI.kilitli(async () => {
           kaydet.disabled = true;
           const durum = hedef.querySelector('#its-liste-durum');
           durum.textContent = '';
@@ -262,12 +262,12 @@
           } finally {
             kaydet.disabled = false;
           }
-        });
+        }));
         document.getElementById('its-dosya').addEventListener('change', async (e) => {
           const f = e.target.files[0];
           if (f) document.getElementById('its-metin').value = await f.text();
         });
-        document.getElementById('its-karsilastir').addEventListener('click', async () => {
+        document.getElementById('its-karsilastir').addEventListener('click', UI.kilitli(async () => {
           try {
             const v = await Api.post('/api/its/karsilastir', { metin: document.getElementById('its-metin').value });
             sonKarsilastirma = v.satirlar;
@@ -298,7 +298,7 @@
           } catch (err) {
             UI.toast(err.message, 'error');
           }
-        });
+        }));
       };
 
       const goster = async () => {

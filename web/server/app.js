@@ -141,6 +141,7 @@ app.use('/api/titck', requireLogin, tembelRota('./routes/titck'));
 app.use('/api/takip', requireLogin, tembelRota('./routes/takip'));
 app.use('/api/sgk', requireLogin, tembelRota('./routes/sgk'));
 app.use('/api/sgk-mali', requireLogin, requireRole('admin', 'eczaci'), tembelRota('./routes/sgkMali'));
+app.use('/api/sgk-alacak', requireLogin, requireRole('admin', 'eczaci'), tembelRota('./routes/sgkAlacak'));
 app.use('/api/sgk-donem', requireLogin, requireRole('admin', 'eczaci'), tembelRota('./routes/sgkDonem'));
 app.use('/api/recete-oku', requireLogin, tembelRota('./routes/receteOku'));
 app.use('/api/recete-kontrol', requireLogin, tembelRota('./routes/receteKontrol'));

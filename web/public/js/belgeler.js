@@ -19,12 +19,12 @@
       </li>`).join('') + '</ul>' : `<p class="empty-state">${WebDil.t('Henüz belge yok')}</p>`;
     }
     modal.querySelector('[data-kapat]').addEventListener('click', () => UI.closeModal(modal));
-    liste.addEventListener('click', async (e) => {
+    liste.addEventListener('click', UI.kilitli(async (e) => {
       const b = e.target.closest('[data-sil]');
       if (!b || !await UI.confirmSil('Belge silinsin mi?')) return;
       try { await Api.del('/api/belgeler/' + b.dataset.sil); await yenile(); }
       catch (err) { UI.toast(err.message, 'error'); }
-    });
+    }));
     modal.querySelector('form').addEventListener('submit', async (e) => {
       e.preventDefault();
       const form = e.currentTarget;

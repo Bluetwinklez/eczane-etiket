@@ -328,6 +328,7 @@
   function hucre(kolon, deger) {
     if (kolon.cevir) return UI.esc(WebDil.t(deger));
     if (kolon.tl) return deger == null ? '—' : UI.tl(deger);
+    if (typeof deger === 'string' && /^\d{4}-\d{2}-\d{2}([ T]|$)/.test(deger)) return UI.esc(UI.tarih(deger));
     if (typeof deger === 'number' && Number.isFinite(deger)) {
       if (/(?:^|_)id$/.test(kolon.alan)) return UI.esc(String(deger));
       const temiz = Object.is(deger, -0) || Math.abs(deger) < 1e-9 ? 0 : deger;

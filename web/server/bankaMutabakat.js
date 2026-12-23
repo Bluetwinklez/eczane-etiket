@@ -6,7 +6,7 @@ const { db } = require('./db');
 const y2 = (n) => Math.round(n * 100) / 100;
 const PENCERE = 5; // gun
 const KOMISYON_EN_FAZLA = 0.05; // POS'ta bankanin kestigi en yuksek oran
-const TIPLER = { pos: 'POS günü', sigorta_tahsilat: 'Özel sigorta ödemesi', cek_senet: 'Çek/senet', tedarikci_odeme: 'Tedarikçi ödemesi', gider: 'Gider' };
+const TIPLER = { pos: 'POS günü', sgk_odeme: 'SGK ödemesi', sigorta_tahsilat: 'Özel sigorta ödemesi', cek_senet: 'Çek/senet', tedarikci_odeme: 'Tedarikçi ödemesi', gider: 'Gider' };
 
 function gunEkle(gun, n) {
   const d = new Date(gun + 'T00:00:00Z');
@@ -60,6 +60,7 @@ function adaylar(subeId, h) {
     for (const r of db.prepare(`SELECT t.id, t.tarih, t.tutar, k.ad FROM sigorta_tahsilatlari t JOIN sigorta_kurumlari k ON k.id = t.kurum_id WHERE t.sube_id = ? AND t.tarih BETWEEN ? AND ? AND ${esit.replace('tutar', 't.tutar')}`).all(subeId, bas, bit, tutar)) {
       ekle('sigorta_tahsilat', r.id, r.tarih, r.tutar, r.ad);
     }
+    for (const r of require('./sgkAlacak').bankaAdaylari(subeId, bas, bit, tutar)) ekle('sgk_odeme', r.id, r.tarih, r.tutar_kurus / 100, r.metin);
     for (const r of db.prepare(`SELECT id, COALESCE(durum_tarihi, vade_tarihi) AS g, tutar, taraf, tur FROM cek_senetler WHERE sube_id = ? AND yon = 'alinan' AND durum IN ('portfoyde', 'tahsil_edildi') AND substr(COALESCE(durum_tarihi, vade_tarihi), 1, 10) BETWEEN ? AND ? AND ${esit}`).all(subeId, bas, bit, tutar)) {
       ekle('cek_senet', r.id, r.g.slice(0, 10), r.tutar, `${r.tur === 'cek' ? 'Çek' : 'Senet'} · ${r.taraf}`);
     }

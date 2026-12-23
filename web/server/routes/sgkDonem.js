@@ -200,3 +200,4 @@ router.get('/:donem/fatura-taslak', (req, res) => {
 });
 
 module.exports = router;
+module.exports.gorunum = gorunum;

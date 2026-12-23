@@ -61,7 +61,7 @@
             </tbody></table></div>
           </div>`;
         kutu.querySelector('#os-filtre').onclick = () => detayGoster(id);
-        kutu.querySelector('#os-tahsilatlar').onclick = async (e) => {
+        kutu.querySelector('#os-tahsilatlar').onclick = UI.kilitli(async (e) => {
           const b = e.target.closest('[data-tahsilat-sil]');
           if (!b || !(await UI.confirmSil('Ödeme kaydı silinsin mi? Kurumun alacağı yeniden artar.'))) return;
           try {
@@ -72,7 +72,7 @@
           } catch (err) {
             UI.toast(err.message, 'error');
           }
-        };
+        });
         kutu.scrollIntoView({ behavior: 'smooth', block: 'start' });
       };
 
@@ -86,7 +86,7 @@
           </form>
           <p class="form-ipucu">Kurumdan gelen ödeme kasaya girmez (genelde bankaya gelir); yalnızca kurumun alacağını kapatır.</p>`);
         m.querySelector('[data-action=kapat]').onclick = () => UI.closeModal(m);
-        m.querySelector('#os-t-form').onsubmit = async (e) => {
+        m.querySelector('#os-t-form').onsubmit = UI.kilitli(async (e) => {
           e.preventDefault();
           const f = e.target;
           try {
@@ -97,10 +97,10 @@
           } catch (err) {
             UI.toast(err.message, 'error');
           }
-        };
+        });
       };
 
-      container.querySelector('#os-liste').onclick = async (e) => {
+      container.querySelector('#os-liste').onclick = UI.kilitli(async (e) => {
         const d = e.target.closest('[data-detay]');
         if (d) return detayGoster(Number(d.dataset.detay));
         const t = e.target.closest('[data-tahsilat]');
@@ -114,9 +114,9 @@
         } catch (err) {
           UI.toast(err.message, 'error');
         }
-      };
+      });
 
-      container.querySelector('#os-form').addEventListener('submit', async (e) => {
+      container.querySelector('#os-form').addEventListener('submit', UI.kilitli(async (e) => {
         e.preventDefault();
         const f = e.target;
         try {
@@ -127,7 +127,7 @@
         } catch (err) {
           UI.toast(err.message, 'error');
         }
-      });
+      }));
 
       await yukle();
     }

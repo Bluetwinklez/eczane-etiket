@@ -237,7 +237,7 @@ for (const [vknIle, beklenen] of [[false, true], [true, false]]) {
     const onizleme = { fatura: { no: 'S1', tarih: '2026-01-10', odenecek: 1, kdv: 0,
       tedarikci: { ad: 'Depo', vkn: '1', eslesen: { id: 7, vkn_ile: vknIle } } }, uyarilar: [], satirlar: [] };
     const ortam = { Views: {}, document: { getElementById: al }, window: { UrunSecici: { html: () => '', kur() {}, bagla: () => ({ sec() {} }) } },
-      UI: { esc: String, tl: String, tarih: String, bugun: () => '2026-01-10', openModal(h) { modal.innerHTML = h; return modal; }, closeModal() {}, toast(m) { throw new Error(m); } },
+      UI: { esc: String, tl: String, tarih: String, kilitli: (f) => f, bugun: () => '2026-01-10', openModal(h) { modal.innerHTML = h; return modal; }, closeModal() {}, toast(m) { throw new Error(m); } },
       WebDil: { t: String }, Api: { get: async () => [] }, URLSearchParams, location: { hash: '' },
       fetch: async () => ({ ok: true, json: async () => onizleme }) };
     vm.runInNewContext(fs.readFileSync(require.resolve('../public/js/views/malKabul.js'), 'utf8'), ortam);

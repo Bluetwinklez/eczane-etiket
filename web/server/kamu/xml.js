@@ -97,10 +97,16 @@ async function govdeOku(yanit) {
   return Buffer.concat(parcalar).toString('utf8');
 }
 
-const ulasilamadi = (err) =>
-  new KamuHatasi('Servise ulaşılamadı: ' + (err.name === 'TimeoutError' ? 'zaman aşımı' : err.message), null, 'baglanti');
+// ag: işletim sisteminin ya da TLS'in verdiği hata kodu (ENOTFOUND, CERT_HAS_EXPIRED...); nedeni ayırmak için saklanır
+const agKodu = (err) => {
+  for (let e = err, i = 0; e && i < 4; e = e.cause || e.errors?.[0], i++) if (typeof e.code === 'string' && /^[A-Z][A-Z0-9_]{2,60}$/.test(e.code)) return e.code;
+  return err?.name === 'TimeoutError' ? 'ETIMEDOUT' : null;
+};
+const ulasilamadi = (err) => Object.assign(
+  new KamuHatasi('Servise ulaşılamadı: ' + (err.name === 'TimeoutError' ? 'zaman aşımı' : err.message), null, 'baglanti'), { ag: agKodu(err) });
 
-async function birKezGonder(url, xml, { kullanici, sifre, soapAction, sure }) {
+// bilgi: çağıranın verdiği nesneye HTTP durumu ve sunucu saatiyle fark (dakika; artı: bu bilgisayar ileri) yazılır
+async function birKezGonder(url, xml, { kullanici, sifre, soapAction, sure, bilgi = {} }) {
   const basliklar = { 'Content-Type': 'text/xml; charset=utf-8', SOAPAction: `"${soapAction}"` };
   if (kullanici) basliklar.Authorization = 'Basic ' + Buffer.from(`${kullanici}:${sifre}`).toString('base64');
   let yanit;
@@ -110,8 +116,12 @@ async function birKezGonder(url, xml, { kullanici, sifre, soapAction, sure }) {
   } catch (err) {
     throw ulasilamadi(err);
   }
+  bilgi.http = yanit.status;
+  const sunucuSaati = Date.parse(yanit.headers && typeof yanit.headers.get === 'function' ? yanit.headers.get('date') || '' : '');
+  if (Number.isFinite(sunucuSaati)) bilgi.saat_farki = Math.round((Date.now() - sunucuSaati) / 60000);
+  const httpHatasi = (mesaj, tur) => Object.assign(new KamuHatasi(mesaj, String(yanit.status), tur), { http: yanit.status });
   if (yanit.status >= 300 && yanit.status < 400) {
-    throw new KamuHatasi('Servis başka bir adrese yönlendirdi; istek gönderilmedi. Servis adresini kontrol edin', String(yanit.status));
+    throw httpHatasi('Servis başka bir adrese yönlendirdi; istek gönderilmedi. Servis adresini kontrol edin');
   }
   let metin;
   try {
@@ -121,20 +131,20 @@ async function birKezGonder(url, xml, { kullanici, sifre, soapAction, sure }) {
     throw ulasilamadi(err);
   }
   const hata = hataBul(metin);
-  if (hata) throw new KamuHatasi(hata.mesaj, hata.kod);
-  if (yanit.status === 401 || yanit.status === 403) throw new KamuHatasi('Kullanıcı adı veya şifre kabul edilmedi', String(yanit.status), 'yetki');
-  if ([429, 502, 503, 504].includes(yanit.status)) throw new KamuHatasi('Servis şu an yanıt vermiyor (HTTP ' + yanit.status + '); daha sonra tekrar denenecek', String(yanit.status), 'baglanti');
-  if (!yanit.ok) throw new KamuHatasi('Servis HTTP ' + yanit.status + ' döndürdü', String(yanit.status));
+  if (hata) throw Object.assign(new KamuHatasi(hata.mesaj, hata.kod), { http: yanit.status, servis_mesaji: hata.mesaj });
+  if (yanit.status === 401 || yanit.status === 403) throw httpHatasi('Kullanıcı adı veya şifre kabul edilmedi', 'yetki');
+  if ([429, 502, 503, 504].includes(yanit.status)) throw httpHatasi('Servis şu an yanıt vermiyor (HTTP ' + yanit.status + '); daha sonra tekrar denenecek', 'baglanti');
+  if (!yanit.ok) throw httpHatasi('Servis HTTP ' + yanit.status + ' döndürdü');
   return metin;
 }
 
 // Basic Authentication + SOAP; HTTP 500 donse de govdedeki Fault okunur.
 // tekrar: yalnizca baglanti hatasinda (ulasilamadi, zaman asimi, 502/503/504) kac kez daha denenecegi.
 // Yalnizca sorgularda kullanilir; bildirimler kuyruktan tekrar denenir.
-async function soapGonder(url, xml, { kullanici, sifre, soapAction = '', sure = 30000, tekrar = 0 } = {}) {
+async function soapGonder(url, xml, { kullanici, sifre, soapAction = '', sure = 30000, tekrar = 0, bilgi } = {}) {
   for (let deneme = 0; ; deneme++) {
     try {
-      return await birKezGonder(url, xml, { kullanici, sifre, soapAction, sure });
+      return await birKezGonder(url, xml, { kullanici, sifre, soapAction, sure, bilgi });
     } catch (err) {
       if (!(err instanceof KamuHatasi) || err.tur !== 'baglanti' || deneme >= tekrar) throw err;
       await bekleFn(2000 * (deneme + 1));
@@ -142,4 +152,6 @@ async function soapGonder(url, xml, { kullanici, sifre, soapAction = '', sure = 
   }
 }
 
-module.exports = { kacis, bloklar, deger, hataBul, guvenlikBasligi, zarf, soapGonder, ayarla, KamuHatasi };
+const bekle = (ms) => bekleFn(ms);
+
+module.exports = { bekle, kacis, bloklar, deger, hataBul, guvenlikBasligi, zarf, soapGonder, ayarla, KamuHatasi };

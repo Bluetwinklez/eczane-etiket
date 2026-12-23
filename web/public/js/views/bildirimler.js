@@ -73,7 +73,7 @@
           : '<tr><td colspan="5" class="empty-state">Bildirim kaydı yok</td></tr>';
       };
 
-      document.getElementById('bildirim-form').addEventListener('submit', async (e) => {
+      document.getElementById('bildirim-form').addEventListener('submit', UI.kilitli(async (e) => {
         e.preventDefault();
         const fd = new FormData(e.target);
         try {
@@ -88,7 +88,7 @@
         } catch (err) {
           UI.toast(err.message, 'error');
         }
-      });
+      }));
 
       await yenile();
 
@@ -105,7 +105,7 @@
         const n = tf.mesaj.value.length;
         document.getElementById('toplu-sayac').textContent = tf.kanal.value === 'sms' ? `${n} karakter · ${Math.ceil(n / 153) || 1} SMS` : `${n} karakter`;
       });
-      document.getElementById('toplu-onizle').addEventListener('click', async () => {
+      document.getElementById('toplu-onizle').addEventListener('click', UI.kilitli(async () => {
         try {
           const r = await Api.post('/api/bildirimler/toplu', govde(true));
           document.getElementById('toplu-sonuc').innerHTML = `<p><b>${r.alici_sayisi}</b> alıcı${r.ornek_alicilar.length ? ': ' + r.ornek_alicilar.map(UI.esc).join(', ') + (r.alici_sayisi > 5 ? '…' : '') : ''}</p>
@@ -114,8 +114,8 @@
         } catch (err) {
           UI.toast(err.message, 'error');
         }
-      });
-      tf.addEventListener('submit', async (e) => {
+      }));
+      tf.addEventListener('submit', UI.kilitli(async (e) => {
         e.preventDefault();
         if (!(await UI.onay('Mesaj gruptaki tüm onaylı müşterilere gönderilecek. Emin misiniz?'))) return;
         try {
@@ -125,7 +125,7 @@
         } catch (err) {
           UI.toast(err.message, 'error');
         }
-      });
+      }));
     }
   };
 

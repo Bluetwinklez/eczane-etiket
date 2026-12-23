@@ -200,7 +200,7 @@ test('depo fatura ekranında canlı seçenek sadece servisle eklenir', async () 
   let durum = { mod: 'kapali', servisler: [] };
   const ctx = {
     Api: { get: async (adres) => adres === '/api/tedarikciler' ? [{ id: 1, firma_adi: 'Deneme' }] : durum },
-    UI: { esc: String, openModal: (metin) => { html = metin; return { querySelector: (s) => s === 'form' ? f : alan[s] }; }, toast: assert.fail },
+    UI: { esc: String, openModal: (metin) => { html = metin; return { querySelector: (s) => s === 'form' ? f : alan[s] }; }, toast: assert.fail, kilitli: (f) => f },
     document: { activeElement: null },
     WebDil: { t: String }, ayBasi: () => '2026-01-01', bugun: () => '2026-01-01',
     Option: class { constructor(_, value) { this.value = value; } }
@@ -231,7 +231,7 @@ test('web etiket boyutu sonraki pencerede korunur', async () => {
     Api: { get: async () => ({ kalemler: [], tarih: '2026-01-01 12:00' }) },
     WebDil: { t: String },
     localStorage: { getItem: (k) => depo.get(k), setItem: (k, v) => depo.set(k, v) },
-    UI: { esc: String, openModal: () => {
+    UI: { esc: String, kilitli: (f) => f, openModal: () => {
       secim = { value: 'a4' };
       return {
         querySelector: (s) => s === '#ke-boyut' ? secim : { addEventListener() {} },

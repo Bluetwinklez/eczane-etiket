@@ -19,6 +19,8 @@ const YEDEK_AKTARIM_YOLU = /^\/api\/yedekleme\/import(?:-dosya)?(?:[/?]|$)/i;
 
 function detayOzetle(yol, body) {
   if (AYAR_YOLLARI.some((kalip) => kalip.test(yol.split('?')[0]))) return null;
+  // SGK alacak defteri: Medula sayfası gövdeye girer; değişiklik geçmişi defterin kendi tablosundadır
+  if (yol.startsWith('/api/sgk-alacak')) return null;
   if (yol.startsWith("/api/medula-kopru") || yol.startsWith("/api/recete-oku")) return null;
   if (yol.startsWith('/api/belgeler')) return null;
   if (!body || typeof body !== 'object' || /^\/api\/bildirim-cihazlari(?:[/?]|$)/i.test(yol)) return null;
@@ -61,6 +63,8 @@ function islemKaydiMiddleware(req, res, next) {
   if (!DEGISTIREN_YONTEMLER.has(req.method)) return next();
   // Musteri ekrani her sepet degisiminde durum gonderir; veri degistirmez, kayda girmez
   if (req.originalUrl.startsWith('/api/musteri-ekrani')) return next();
+  // "Ekran acik" sinyali (dakikada bir) veri degistirmez; kaydi doldurmasin
+  if (/^\/api\/sistem\/guncelleme\/etkinlik\/?(?:\?|$)/i.test(yol)) return next();
   // Yapay zeka sohbeti veri degistirmez; soru metinleri islem kaydinda tutulmaz
   // (anahtar baglama/kaldirma islemleri ise kayda girer; anahtarin kendisi *** olarak gizlenir)
   if (/^\/api\/asistan\/?(?:\?|$)/i.test(yol)) return next();

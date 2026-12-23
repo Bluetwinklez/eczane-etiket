@@ -381,7 +381,7 @@
     }
     f.depo.addEventListener('change', () => durumAl().catch((e) => UI.toast(e.message, 'error')));
     m.querySelector('[data-kapat]').addEventListener('click', () => UI.closeModal(m));
-    kaydet?.addEventListener('click', async () => {
+    kaydet?.addEventListener('click', UI.kilitli(async () => {
       if (!f.depo.value) return;
       const id = f.depo.value;
       const istek = durumIstegi;
@@ -393,8 +393,8 @@
         if (istek === durumIstegi) kaydet.disabled = false;
         UI.toast(e.message, 'error');
       }
-    });
-    f.addEventListener('submit', async (e) => {
+    }));
+    f.addEventListener('submit', UI.kilitli(async (e) => {
       e.preventDefault();
       const b = m.querySelector('#fa-depo-cek');
       b.disabled = true;
@@ -405,7 +405,7 @@
         if (d.eklenen.length) await yenile();
       } catch (err) { UI.toast(err.message, 'error'); }
       finally { b.disabled = false; }
-    });
+    }));
   }
 
   // ---- Fatura goruntuleyici: buyut / kucult / sigdir / dondur, sayfa ve fatura gecisi ----
@@ -1415,7 +1415,7 @@
         if (!dosyalar.length) return;
         gonder(dosyalar);
       });
-      container.querySelector('#fa-elle').addEventListener('click', async () => {
+      container.querySelector('#fa-elle').addEventListener('click', UI.kilitli(async () => {
         try {
           const r = await Api.post('/api/faturalar/elle', {});
           view.acik = r.id;
@@ -1424,7 +1424,7 @@
         } catch (err) {
           UI.toast(err.message, 'error');
         }
-      });
+      }));
       container.querySelector('#fa-xml').addEventListener('change', async (e) => {
         const dosya = e.target.files[0];
         if (!dosya) return;
@@ -1917,7 +1917,7 @@
     const arsivKaydetBtn = container.querySelector('#fa-arsiv-kaydet');
     if (favoriBtn) {
       let favoriDurum = Boolean(f.favori);
-      favoriBtn.addEventListener('click', async () => {
+      favoriBtn.addEventListener('click', UI.kilitli(async () => {
         favoriBtn.disabled = true;
         try {
           const r = await Api.put(`/api/faturalar/${f.id}/arsiv`, { favori: !favoriDurum });
@@ -1930,10 +1930,10 @@
         } finally {
           favoriBtn.disabled = false;
         }
-      });
+      }));
     }
     if (arsivKaydetBtn && etiketGirdi) {
-      arsivKaydetBtn.addEventListener('click', async () => {
+      arsivKaydetBtn.addEventListener('click', UI.kilitli(async () => {
         arsivKaydetBtn.disabled = true;
         try {
           const notDeger = form.elements.notlar ? form.elements.notlar.value : (f.notlar || '');
@@ -1948,7 +1948,7 @@
         } finally {
           arsivKaydetBtn.disabled = false;
         }
-      });
+      }));
     }
     // Yan onizleme: secili sayfa degistirme, 90 derece dondurme, yakinlastirma ve secili sayfayi tam ekranda acma (formu bozmadan)
     const onizlemeKart = container.querySelector('.fa-onizleme-kart');
@@ -2267,7 +2267,7 @@
       if (e.target.closest?.('.fa-tablo-araclar') || e.target.matches?.('[data-sec]')) return;
       gecmiseYaz();
     });
-    govde.addEventListener('click', async (e) => {
+    govde.addEventListener('click', UI.kilitli(async (e) => {
       const tr = e.target.closest('tr');
       const i = tr ? satirlarEl().indexOf(tr) : -1;
       if (e.target.closest('[data-bol]')) {
@@ -2311,7 +2311,7 @@
           UI.toast(err.message, 'error');
         }
       }
-    });
+    }));
     form.querySelector('#fa-ekle').addEventListener('click', () => {
       govde.insertAdjacentHTML('beforeend', satirHtml({}));
       govde.lastElementChild.querySelector('input').focus();
@@ -2453,7 +2453,7 @@
       container.contains(form);
     const formAktifMi = () => ayniFormMu() && container.getRootNode() === document;
     let kaydediliyor = false;
-    form.addEventListener('submit', async (e) => {
+    form.addEventListener('submit', UI.kilitli(async (e) => {
       e.preventDefault();
       if (kaydediliyor || kilitli || !formAktifMi()) return;
       const v = Object.fromEntries(new FormData(form));
@@ -2531,7 +2531,7 @@
           if (formAktifMi()) UI.toast(err.message, 'error');
         }
       }
-    });
+    }));
     const tabloKisayoluMu = () => {
       const a = document.activeElement;
       if (!a || a === document.body) return true;
@@ -2615,7 +2615,7 @@
     });
     const oku = container.querySelector('#fa-oku');
     if (oku)
-      oku.addEventListener('click', async () => {
+      oku.addEventListener('click', UI.kilitli(async () => {
         if (f.kalemler.length && !(await UI.onay('Yeniden okununca elle yaptığınız düzeltmeler kaybolur. Devam edilsin mi?', { onayMetni: 'Yeniden oku', tehlikeli: true }))) return;
         // Belge bazında dış aktarım onayı (Paket 18): sayfalar yalnız bu onayla ya da şubenin kalıcı izniyle gider
         const kalici = await Api.get('/api/faturalar/yz-izni').then((d) => d.kalici_izin.acik, () => false);
@@ -2629,11 +2629,11 @@
         } catch (err) {
           UI.toast(err.message, 'error');
         }
-      });
+      }));
     const stok = container.querySelector('#fa-stok');
     stok?.addEventListener('click', () => malKabuleGit(f.id));
     // Fiyat farki faturasi: tedarikci cari hesabina islenir. Vergi numarasiyla eslesen tedarikci yoksa secilir.
-    container.querySelector('#fa-ff-isle')?.addEventListener('click', async (e) => {
+    container.querySelector('#fa-ff-isle')?.addEventListener('click', UI.kilitli(async (e) => {
       const dugme = e.currentTarget;
       const isle = async (tedarikciId) => {
         dugme.disabled = true;
@@ -2662,13 +2662,13 @@
           <div class="modal-actions"><button type="button" class="secondary" data-kapat>Vazgeç</button><button type="submit" ${liste.length ? '' : 'disabled'}>Hesaba işle</button></div></form>
         ${liste.length ? '' : '<p class="form-ipucu">Önce Tedarikçiler ekranından tedarikçiyi ekleyin.</p>'}`);
       m.querySelector('[data-kapat]').addEventListener('click', () => UI.closeModal(m));
-      m.querySelector('#fa-ff-form').addEventListener('submit', async (ev) => {
+      m.querySelector('#fa-ff-form').addEventListener('submit', UI.kilitli(async (ev) => {
         ev.preventDefault();
         UI.closeModal(m);
         await isle(Number(m.querySelector('#fa-ff-ted').value));
-      });
-    });
-    container.querySelector('#fa-sil')?.addEventListener('click', async () => {
+      }));
+    }));
+    container.querySelector('#fa-sil')?.addEventListener('click', UI.kilitli(async () => {
       if (!(await UI.confirmSil('Fatura ve fotoğrafları silinsin mi?'))) return;
       try {
         await Api.del(`/api/faturalar/${f.id}`);
@@ -2678,7 +2678,7 @@
       }
       view.acik = null;
       view.render(view.kok || container);
-    });
+    }));
     const kontrolKutu = container.querySelector('#fa-kontrol');
     // Sorunlu maddelerin hepsi isaretlenmeden onay dugmesi kapali kalir
     const onayDurumu = () => {
@@ -2708,7 +2708,7 @@
     }
     if (kontrolKutu) {
       kontrolKutu.addEventListener('change', onayDurumu);
-      kontrolKutu.addEventListener('click', async (e) => {
+      kontrolKutu.addEventListener('click', UI.kilitli(async (e) => {
         const b = e.target.closest('[data-bagla]');
         if (!b || kaydediliyor) return;
         b.disabled = true;
@@ -2720,7 +2720,7 @@
           b.disabled = false;
           UI.toast(err.message, 'error');
         }
-      });
+      }));
       Api.get(`/api/faturalar/${f.id}/kontrol`)
         .then((k) => kontrolCiz(k.maddeler, k.kurallar))
         .catch(() => (kontrolKutu.innerHTML = '<span class="form-ipucu">Kontrol listesi yüklenemedi.</span>'));
@@ -2738,7 +2738,7 @@
       };
       turSecici.addEventListener('change', turAlanlariniGuncelle);
     }
-    container.querySelector('#fa-stok-geri-al')?.addEventListener('click', () => {
+    container.querySelector('#fa-stok-geri-al')?.addEventListener('click', UI.kilitli(() => {
       const m = UI.openModal(`<h3>Stok girişini geri al</h3>
         <p class="form-ipucu">Bu faturayla stoğa giren ürünler stoktan düşülür, tedarikçi borcu ters kayıtla kapatılır. Kayıtlar silinmez; işlem geçmişte görünür. Ürünlerden satılan varsa işlem yapılmaz. Fatura daha önce girilmiş mala bağlandıysa yalnız bağlantı kaldırılır; stok değişmez, eski borç geri gelir.</p>
         <form id="fa-geri-al-form">
@@ -2747,7 +2747,7 @@
           <div class="modal-actions"><button type="button" class="secondary" data-kapat>Vazgeç</button><button type="submit" class="danger">Stok girişini geri al</button></div>
         </form>`);
       m.querySelector('[data-kapat]').addEventListener('click', () => UI.closeModal(m));
-      m.querySelector('#fa-geri-al-form').addEventListener('submit', async (ev) => {
+      m.querySelector('#fa-geri-al-form').addEventListener('submit', UI.kilitli(async (ev) => {
         ev.preventDefault();
         const gerekce = m.querySelector('#fa-geri-al-neden').value.trim();
         if (gerekce.length < 3) return UI.toast('Geri alma nedenini yazın (en az 3 harf)', 'error');
@@ -2764,9 +2764,9 @@
           btn.disabled = false;
           UI.toast(err.message, 'error');
         }
-      });
-    });
-    container.querySelector('#fa-ters-islem')?.addEventListener('click', () => {
+      }));
+    }));
+    container.querySelector('#fa-ters-islem')?.addEventListener('click', UI.kilitli(() => {
       const m = UI.openModal(`<h3>Cari ters kayıt</h3>
         <p class="form-ipucu">Bu faturanın tedarikçi cari hareketi silinmez; ters yönde düzeltme kaydı oluşturulur.</p>
         <form id="fa-ters-form">
@@ -2775,7 +2775,7 @@
           <div class="modal-actions"><button type="button" class="secondary" data-kapat>Vazgeç</button><button type="submit">Ters kayıt oluştur</button></div>
         </form>`);
       m.querySelector('[data-kapat]').addEventListener('click', () => UI.closeModal(m));
-      m.querySelector('#fa-ters-form').addEventListener('submit', async (ev) => {
+      m.querySelector('#fa-ters-form').addEventListener('submit', UI.kilitli(async (ev) => {
         ev.preventDefault();
         const gerekce = m.querySelector('#fa-ters-gerekce').value.trim();
         if (!gerekce) return;
@@ -2790,8 +2790,8 @@
           btn.disabled = false;
           UI.toast(err.message, 'error');
         }
-      });
-    });
+      }));
+    }));
     const giderKart = container.querySelector('#fa-gider-baglanti');
     if (giderKart) {
       const giderBaglantiCiz = async () => {
@@ -2837,7 +2837,7 @@
             const sec = katListe.find((k) => k.kod === katSel.value);
             if (sec && sec.onerilen_tip && tipSel) tipSel.value = sec.onerilen_tip;
           });
-          giderKart.querySelector('#fa-gider-bagla-form')?.addEventListener('submit', async (ev) => {
+          giderKart.querySelector('#fa-gider-bagla-form')?.addEventListener('submit', UI.kilitli(async (ev) => {
             ev.preventDefault();
             const btn = giderKart.querySelector('#fa-gb-btn');
             btn.disabled = true;
@@ -2855,7 +2855,7 @@
               btn.disabled = false;
               UI.toast(err.message, 'error');
             }
-          });
+          }));
         } catch {
           if (giderKart.isConnected) giderKart.innerHTML = '<span class="form-ipucu">Gider bağlantısı bilgisi yüklenemedi.</span>';
         }
@@ -2881,7 +2881,7 @@
       }).catch(() => {});
     }
     if (kilitli) form.querySelectorAll('input, select, button').forEach((el) => (el.disabled = true));
-    container.querySelector('#fa-odeme-kaydet')?.addEventListener('click', async (e) => {
+    container.querySelector('#fa-odeme-kaydet')?.addEventListener('click', UI.kilitli(async (e) => {
       const dugme = e.currentTarget;
       const secim = container.querySelector('#fa-odeme-sekli-sec');
       if (!secim || secim.value === (f.odeme_sekli || 'belirsiz')) return UI.toast('Ödeme şekli değişmedi', 'info');
@@ -2895,7 +2895,7 @@
         UI.toast(err.message, 'error');
         if (err.data?.kod === 'revizyon_cakismasi') ayrintiCiz(container, view).catch(() => {});
       }
-    });
+    }));
     if (f.durum === 'okunuyor' && !izlenenFaturalar.has(f.id)) yoklamayiKur(container, () => ayrintiCiz(container, view).catch(() => {}));
   }
 
@@ -3015,7 +3015,7 @@
           </div>
         </form>`);
       m.querySelector('[data-kapat]').addEventListener('click', () => UI.closeModal(m));
-      m.querySelector('#ek-takip-form').addEventListener('submit', async (ev) => {
+      m.querySelector('#ek-takip-form').addEventListener('submit', UI.kilitli(async (ev) => {
         ev.preventDefault();
         const btn = m.querySelector('button[type="submit"]');
         btn.disabled = true;
@@ -3046,7 +3046,7 @@
             await takipYukle();
           }
         }
-      });
+      }));
     }
     // Telefonda satirlar alt alta kart olur (style.css .ek-tablo); data-et sutun adini etiket olarak verir
     const tablo = (baslik, satirlar, sutunlar) => satirlar.length ? `<h4>${baslik} (${satirlar.length})</h4><div class="table-wrap"><table class="ek-tablo"><thead><tr>${sutunlar.map(([e, , n]) => `<th class="${n || ''}">${e}</th>`).join('')}</tr></thead><tbody>${satirlar.map((x) => `<tr>${sutunlar.map(([e, f, n]) => `<td class="${n || ''}" data-et="${UI.esc(e)}">${f(x)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>` : '';
@@ -3189,7 +3189,7 @@
         ${ekTablolar}`;
       // Sistemde olmayan faturayi tek tikla elle girise ac: ust bilgiler ekstreden dolar, kalemler elle girilir
       sonuc.querySelectorAll('[data-ek-elle]').forEach((d) =>
-        d.addEventListener('click', async () => {
+        d.addEventListener('click', UI.kilitli(async () => {
           const x = v.sadece_ekstrede[Number(d.dataset.ekElle)];
           d.disabled = true;
           try {
@@ -3208,7 +3208,7 @@
             d.disabled = false;
             UI.toast(err.message, 'error');
           }
-        })
+        }))
       );
     };
     container.addEventListener('click', (ev) => {
@@ -3254,7 +3254,7 @@
         });
       }
     });
-    container.querySelector('#ek-form').addEventListener('submit', async (e) => {
+    container.querySelector('#ek-form').addEventListener('submit', UI.kilitli(async (e) => {
       e.preventDefault();
       const dosya = container.querySelector('#ek-dosya').files[0];
       const tedarikci = container.querySelector('#ek-ted').value;
@@ -3291,7 +3291,7 @@
       sonGovde = govde;
       sonSonuc = v;
       onizlemeCiz(v);
-    });
+    }));
     await takipYukle();
   }
 
@@ -3879,7 +3879,7 @@
           });
         });
         sonucAlani.querySelectorAll('[data-arsiv-fav]').forEach((b) => {
-          b.addEventListener('click', async () => {
+          b.addEventListener('click', UI.kilitli(async () => {
             const id = Number(b.dataset.arsivFav);
             const yeni = b.dataset.fav !== '1';
             b.disabled = true;
@@ -3892,7 +3892,7 @@
             } finally {
               b.disabled = false;
             }
-          });
+          }));
         });
         sonucAlani.querySelectorAll('[data-arsiv-grup]').forEach((b) => {
           b.addEventListener('click', () => {

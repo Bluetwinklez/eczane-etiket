@@ -95,10 +95,10 @@
         </div>
       `;
 
-      document.getElementById('yeni-gorev-btn').addEventListener('click', () => {
+      document.getElementById('yeni-gorev-btn').addEventListener('click', UI.kilitli(() => {
         const modal = UI.openModal(formHtml());
         modal.querySelector('[data-action="kapat"]').addEventListener('click', () => UI.closeModal(modal));
-        modal.querySelector('#gorev-form').addEventListener('submit', async (e) => {
+        modal.querySelector('#gorev-form').addEventListener('submit', UI.kilitli(async (e) => {
           e.preventDefault();
           const fd = new FormData(e.target);
           try {
@@ -115,8 +115,8 @@
           } catch (err) {
             UI.toast(err.message, 'error');
           }
-        });
-      });
+        }));
+      }));
 
       container.querySelectorAll('[data-suz]').forEach((b) =>
         b.addEventListener('click', () => {
@@ -125,7 +125,7 @@
         })
       );
 
-      document.getElementById('gorev-listesi').addEventListener('click', async (e) => {
+      document.getElementById('gorev-listesi').addEventListener('click', UI.kilitli(async (e) => {
         const check = e.target.closest('.gorev-check');
         const silBtn = e.target.closest('[data-action="sil"]');
 
@@ -148,7 +148,7 @@
             UI.toast(err.message, 'error');
           }
         }
-      });
+      }));
     }
   };
 

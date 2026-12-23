@@ -246,6 +246,16 @@
     return aktifSistemDurumu;
   }
 
+  // SGK alacak defteri: açık tutar, günü geçen ve sıradaki ödeme. Defter boşsa çizilmez.
+  function sgkAlacakSeridi(o) {
+    if (!o || !o.fatura_adedi) return '';
+    const k = (n) => UI.tl(n / 100);
+    return `<div class="v15-sgk" role="group" aria-label="SGK alacakları"><div class="v15-fg"><a class="v15-sgk-baslik" href="#sgk-mali">SGK alacakları</a>
+      <span>Beklenen: <b>${k(o.acik_net_kurus)}</b></span>${o.gecikmis_kurus ? `<span>Günü geçen: <b>${k(o.gecikmis_kurus)}</b></span>` : ''}
+      <span>Sıradaki: <b>${o.siradaki ? `${UI.tarih(o.siradaki.gun)} · ${k(o.siradaki.kurus)}` : '—'}</b></span></div>
+      <div class="v15-fg"><a href="#sgk-mali?sekme=takvim">Beklenen tahsilatlar</a></div></div>`;
+  }
+
   // SGK recete gruplari (A/B/C), bugun ve bu ay. Kayitlara gore hesaplanir; Medula fatura dokumu degildir.
   // C grubu (kan urunu, sirali dagitim) kayitlarda ayirt edilemez: "—" gosterilir, sayi uydurulmaz.
   function sgkSeridi(sgk) {
@@ -526,6 +536,10 @@
         veri.sgk = sgk;
         if (ilkCizildi) sgkYenile();
       });
+      destekIzle(Api.get('/api/sgk-alacak/ozet').catch(() => null), (alacak) => {
+        veri.sgkAlacak = alacak;
+        if (ilkCizildi) sgkYenile();
+      });
     }
 
     const [ozet, uyarilar] = await Promise.all([ozetP, uyarilarP]);
@@ -588,8 +602,10 @@
         <a href="#satis"><strong>Hızlı Satış</strong><small>F2</small></a>
         <a href="#ilaclar?filtre=miadi_yaklasan"><strong>Miat Kontrolü</strong>${uyarilar?.miadi_yaklasan == null ? '' : `<small>${ozetSayi(uyarilar.miadi_yaklasan)} ürün</small>`}</a>
         ${yonetici ? `<a href="#faturalar?durum=onay_bekleyen"><strong>Fatura Onayla</strong>${veri.faturaErisim ? `<small>${ozetSayi(veri.faturaBekleyen.length)} fatura</small>` : ''}</a>
-        <a href="#siparisler"><strong>Depo Siparişi</strong>${uyarilar?.kritik_stok == null ? '' : `<small>${ozetSayi(kritikSayi)} kritik ürün</small>`}</a>`
-        : '<a href="#recete-oku"><strong>Reçete Oku</strong></a><a href="#kasa-kapanisi"><strong>Kasa Kapanışı</strong></a>'}
+        <a href="#siparisler"><strong>Depo Siparişi</strong>${uyarilar?.kritik_stok == null ? '' : `<small>${ozetSayi(kritikSayi)} kritik ürün</small>`}</a>
+        <a href="#giderler?yeni=1"><strong>Gider ekle</strong></a>`
+        : '<a href="#recete-oku"><strong>Reçete Oku</strong></a>'}
+        <a href="#kasa-kapanisi?kapat=1"><strong>Kasayı kapat</strong></a>
       </div>
       <a class="ozet-nobet" href="#nobetler">Sıradaki nöbet <strong>${n ? esc(gun(n.tarih)) : veri.nobetYuklendi ? 'Kayıt yok' : '…'}</strong></a>`;
     };
@@ -694,7 +710,8 @@
         <div class="v15-thermal">
           ${etiketOnizlemeHtml()}
         </div>
-        <button type="button" class="secondary v15-etiket-ac" data-satis="${k.satisId}">Kullanım etiketi <span class="v15-f12-k">F10</span></button>` : ''}
+        <button type="button" class="secondary v15-etiket-ac" data-satis="${k.satisId}">Kullanım etiketi <span class="v15-f12-k">F10</span></button>
+        <button type="button" class="secondary" data-fis-goster="${k.satisId}">Fişi göster</button>` : ''}
         ${k.iletisim ? `<div class="v15-iletisim">${k.iletisim}</div>` : ''}
         ${altButonlar}`;
     };
@@ -815,7 +832,7 @@
           <aside class="v15-ins" id="v15-ins" aria-label="Seçili kart"></aside>
         </div>
 
-        <div data-slot="sgk">${sgkSeridi(veri.sgk)}</div>
+        <div data-slot="sgk">${sgkSeridi(veri.sgk)}${sgkAlacakSeridi(veri.sgkAlacak)}</div>
         <footer class="v15-footer" aria-label="Durum şeridi">
           <div class="v15-fg">
             <span data-footer="kamu">${kamu ? `<span class="v15-kamu"><span class="sb-nokta ${kamu.sinif}"></span><b>${esc(kamu.metin)}</b></span>` : ''}</span>
@@ -943,7 +960,7 @@
     };
     sgkYenile = () => {
       const slot = container.querySelector('[data-slot="sgk"]');
-      if (slot) slot.innerHTML = sgkSeridi(veri.sgk);
+      if (slot) slot.innerHTML = sgkSeridi(veri.sgk) + sgkAlacakSeridi(veri.sgkAlacak);
     };
 
     container.querySelectorAll('.v15-fpill').forEach((btn) => {

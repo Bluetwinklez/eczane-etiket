@@ -108,7 +108,7 @@
         catch (err) { if (container.isConnected) UI.toast(err.message, 'error'); }
         finally { dugme.disabled = false; }
       };
-      ekle.onsubmit = (e) => {
+      ekle.onsubmit = UI.kilitli((e) => {
         e.preventDefault();
         return kaydet(ekle, async () => {
           const adlar = alan('are-adlar').value.split(/\r?\n/).map((ad) => ad.trim()).filter(Boolean);
@@ -121,7 +121,7 @@
           listeCiz();
           onizle();
         });
-      };
+      });
       const duzenleKapat = () => { duzenle.reset(); duzenle.hidden = true; ekle.hidden = false; };
       liste.onclick = (e) => {
         const dugme = e.target.closest('[data-raf-duzenle]');
@@ -134,7 +134,7 @@
         alan('are-ad').focus();
       };
       alan('are-vazgec').onclick = duzenleKapat;
-      duzenle.onsubmit = (e) => {
+      duzenle.onsubmit = UI.kilitli((e) => {
         e.preventDefault();
         return kaydet(duzenle, async () => {
           const raf = await Api.put(RAF_ETIKETI_YOLU + '/' + duzenle.dataset.id, { ad: alan('are-ad').value });
@@ -143,7 +143,7 @@
           listeCiz();
           onizle();
         });
-      };
+      });
     }
     listeCiz();
     onizle();
@@ -346,7 +346,7 @@
         });
         onizlemeCiz();
       });
-      container.querySelector('#et-temizle').addEventListener('click', async () => {
+      container.querySelector('#et-temizle').addEventListener('click', UI.kilitli(async () => {
         if (asistanKuyruguVar) {
           try {
             await Api.del('/api/asistan/etiket-kuyrugu');
@@ -360,7 +360,7 @@
         seciliUrunler.clear();
         listeCiz();
         onizlemeCiz();
-      });
+      }));
       // Fiyat listesi: PSF'si satis fiyatindan farkli urunler → uygula → etiket secimine ekle
       let farkIstegi = 0;
       const farklariCiz = async (offset = 0) => {
@@ -399,14 +399,14 @@
             <p class="form-ipucu" style="margin:4px 0 0">Fiyatlar o günün ilk saatinde kendiliğinden değişir. Etiketleri o sabah "değişen fiyatlar" seçeneğiyle yazdırabilirsiniz.</p>`
           : '';
         hedef.querySelectorAll('[data-ileri-iptal]').forEach((b) =>
-          b.addEventListener('click', async () => {
+          b.addEventListener('click', UI.kilitli(async () => {
             try {
               await Api.del('/api/fiyat-listesi/ileri/' + b.dataset.ileriIptal);
               await ileriCiz();
             } catch (err) {
               UI.toast(err.message, 'error');
             }
-          })
+          }))
         );
       };
       const uygulandi = async (idler) => {
@@ -443,7 +443,7 @@
         container.querySelector('#fl-farklar').addEventListener('change', (e) => {
           if (e.target.id === 'fl-hepsi') container.querySelectorAll('.fl-sec').forEach((cb) => (cb.checked = e.target.checked));
         });
-        container.querySelector('#fl-farklar').addEventListener('click', async (e) => {
+        container.querySelector('#fl-farklar').addEventListener('click', UI.kilitli(async (e) => {
           if (e.target.id === 'fl-planla') {
             const idler = [...container.querySelectorAll('.fl-sec:checked')].map((cb) => Number(cb.value));
             const tarih = container.querySelector('#fl-tarih').value;
@@ -469,7 +469,7 @@
           } catch (err) {
             UI.toast(err.message, 'error');
           }
-        });
+        }));
         container.querySelector('#fl-dosya').disabled = false;
       }
 
