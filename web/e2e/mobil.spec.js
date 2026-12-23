@@ -1,5 +1,6 @@
 const { Buffer } = require('node:buffer');
 const { test, expect, girisYap } = require('./yardimcilar');
+const app = require('../server/app');
 const { AxeBuilder } = require('@axe-core/playwright');
 
 async function sentetikFaturaSayfasiEkle(page) {
@@ -556,7 +557,7 @@ test('iPhone görünümünde fatura fotoğrafı sunucuya gönderilir', async ({ 
   expect(eczam.veritabani.prepare("SELECT kaynak FROM faturalar WHERE fatura_no = 'E2E-DEMO'").get().kaynak).toBe('foto');
 });
 
-test('iPhone Fatura Tara dış aktarım onay kutusu: işaretsizken belge bekliyor kalır, işaretliyken yapay zekâyla okunur', async ({ page, eczam }) => {
+test('iPhone Fatura Tara dış aktarım onay kutusu: işaretsizken belge yalnız eczane bilgisayarında okunur, işaretliyken yapay zekâyla okunur', async ({ page, eczam }) => {
   await girisYap(page.request, eczam);
   await page.goto(eczam.base + '/mobil/#/fatura-tara');
   const resim = (yazi) => page.evaluate((m) => {
@@ -577,13 +578,24 @@ test('iPhone Fatura Tara dış aktarım onay kutusu: işaretsizken belge bekliyo
     if (r.method() === 'POST' && r.url().endsWith('/api/faturalar')) govdeler.push(r.postDataJSON());
   });
 
-  // İşaretsiz: belge dış hizmete gönderilmez, fatura bekliyor kalır
+  let yzCagrisi = 0;
+  const yzOkuyucu = app.locals.faturaOkuyucu;
+  app.locals.faturaOkuyucu = async (g) => {
+    yzCagrisi++;
+    return yzOkuyucu(g);
+  };
+
+  // İşaretsiz: belge dış hizmete gönderilmez, sunucunun yerel OCR'ı okur
   await page.locator('#ft-galeri').setInputFiles({ name: 'onaysiz.png', mimeType: 'image/png', buffer: Buffer.from(await resim('Onaysiz'), 'base64') });
   await page.locator('#ft-gonder').click();
   await expect(page.getByText(/belge yapay zekâya gönderilmedi/)).toBeVisible();
   await expect.poll(() => eczam.veritabani.prepare('SELECT COUNT(*) AS n FROM faturalar').get().n).toBe(1);
-  expect(eczam.veritabani.prepare('SELECT durum, fatura_no FROM faturalar').get()).toEqual({ durum: 'bekliyor', fatura_no: null });
+  await expect.poll(() => eczam.veritabani.prepare('SELECT okuyan, fatura_no FROM faturalar').get()).toEqual({ okuyan: 'yerel-ocr', fatura_no: 'DNM2026000000001' });
   expect(govdeler[0].dis_aktarim_onayi).toBeUndefined();
+  expect(yzCagrisi).toBe(0);
+  expect(eczam.veritabani.prepare('SELECT COUNT(*) AS n FROM fatura_dis_aktarim_onaylari').get().n).toBe(0);
+  expect(eczam.veritabani.prepare("SELECT COUNT(*) AS n FROM islem_kayitlari WHERE kaynak = 'fatura_maskeleme'").get().n).toBe(0);
+  expect(eczam.veritabani.prepare("SELECT COUNT(*) AS n FROM fatura_okuma_kayitlari WHERE yol = 'yapay_zeka'").get().n).toBe(0);
 
   // İşaretli: onay bu belgeyle gider, belge okunur; kutu gönderimden sonra temizlenir
   await page.locator('#ft-galeri').setInputFiles({ name: 'onayli.png', mimeType: 'image/png', buffer: Buffer.from(await resim('Onayli'), 'base64') });
@@ -591,6 +603,7 @@ test('iPhone Fatura Tara dış aktarım onay kutusu: işaretsizken belge bekliyo
   await page.locator('#ft-gonder').click();
   await expect(page.locator('#ft-son')).toContainText('E2E-DEMO');
   expect(govdeler[1].dis_aktarim_onayi).toBe(true);
+  expect(yzCagrisi).toBe(1);
   await expect(onay).not.toBeChecked();
   expect(eczam.veritabani.prepare("SELECT COUNT(*) AS n FROM fatura_dis_aktarim_onaylari WHERE kullanildi = 1").get().n).toBe(1);
 });

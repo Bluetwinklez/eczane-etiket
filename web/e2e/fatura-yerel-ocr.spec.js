@@ -3,6 +3,18 @@
 // supheli satirlari suzme/uste alma ve masaustu + 390 px mobil gorunum kontrolu.
 const PDFDocument = require('pdfkit');
 const { test, expect, girisYap } = require('./yardimcilar');
+const app = require('../server/app');
+const { griPngYaz } = require('../server/faturaKisiselMaske');
+
+// Gönderilen fotoğrafı sunucu kendi yerel OCR'ıyla da okur; test bu okumanın sonucunu belirler ve bitmesini bekler
+const SAYFA_PNG = griPngYaz({ genislik: 60, yukseklik: 40, gri: new Uint8Array(60 * 40).fill(255) });
+const sunucuOcrKur = (metinler) => {
+  app.locals.faturaSayfaOcr = async () => ({
+    png: SAYFA_PNG, satirlar: metinler.map((metin, i) => ({ metin, x: 2, y: 2 + i * 10, genislik: 50, yukseklik: 6, kelimeler: [] }))
+  });
+};
+const sunucuOkumasiBitsin = (eczam, id, durum) => expect
+  .poll(() => eczam.veritabani.prepare('SELECT durum FROM faturalar WHERE id = ?').get(id).durum, { timeout: 15000 }).toMatch(durum);
 
 function parolaliPdfUret() {
   return new Promise((resolve, reject) => {
@@ -151,11 +163,15 @@ test('fatura yerel OCR: AI kapaliyken okur, guven bayraklarini gosterir ve tasma
     eczam.veritabani.prepare('UPDATE ilaclar SET barkod = ? WHERE id = ?').run(gecerliBarkod, parol.id);
     const sayfalar = await ornekFaturaGorseli(page);
 
+    // Sunucu fotoğrafta yazı bulamaz: fatura boş ve "bekliyor" kalır, kullanıcı tarayıcıda okutur
+    sunucuOcrKur([]);
     const ekle = await page.request.post(eczam.base + '/api/faturalar', { data: { sayfalar } });
     expect(ekle.status()).toBe(201);
     const eklendi = await ekle.json();
     const { id } = eklendi;
-    expect(eklendi.durum).toBe('bekliyor');
+    expect(eklendi.durum).toBe('okunuyor');
+    await sunucuOkumasiBitsin(eczam, id, /^bekliyor$/);
+    expect(eczam.veritabani.prepare('SELECT okuyan, fatura_no FROM faturalar WHERE id = ?').get(id)).toEqual({ okuyan: null, fatura_no: null });
 
     const sahteMetin = [
       'ANADOLU ECZA DEPOSU A.S.',
@@ -280,12 +296,23 @@ test('gecikmeli yerel OCR sırasında başka faturaya geçilince eski iş yeni f
     const sayfalarA = await ornekFaturaGorseli(page, 'A');
     const sayfalarB = await ornekFaturaGorseli(page, 'B');
 
-    const ekleA = await page.request.post(eczam.base + '/api/faturalar', { data: { sayfalar: sayfalarA } });
-    const ekleB = await page.request.post(eczam.base + '/api/faturalar', { data: { sayfalar: sayfalarB } });
-    expect(ekleA.status()).toBe(201);
-    expect(ekleB.status()).toBe(201);
-    const faturaA = await ekleA.json();
-    const faturaB = await ekleB.json();
+    // Sunucu iki faturayı ayrı ayrı okur: her birinin kendi numarası olur, tarayıcıdaki eski işin numarası üçüncü bir numaradır
+    const ekleVeOkut = async (sayfalar, no) => {
+      sunucuOcrKur(['DENEME ECZA DEPOSU', `FATURA NO ${no}`]);
+      const ekle = await page.request.post(eczam.base + '/api/faturalar', { data: { sayfalar } });
+      expect(ekle.status()).toBe(201);
+      const fatura = await ekle.json();
+      await sunucuOkumasiBitsin(eczam, fatura.id, /^(okundu|kontrol)$/);
+      return fatura;
+    };
+    const faturaA = await ekleVeOkut(sayfalarA, 'DNM2026000000011');
+    const faturaB = await ekleVeOkut(sayfalarB, 'DNM2026000000012');
+    const kayitB = () => ({
+      fatura: eczam.veritabani.prepare('SELECT * FROM faturalar WHERE id = ?').get(faturaB.id),
+      kalemler: eczam.veritabani.prepare('SELECT * FROM fatura_kalemleri WHERE fatura_id = ? ORDER BY id').all(faturaB.id)
+    });
+    const oncekiB = kayitB();
+    expect(oncekiB.fatura.fatura_no).toBe('DNM2026000000012');
 
     await page.setViewportSize({ width: 1366, height: 900 });
     await page.goto(eczam.base + '/#faturalar');
@@ -323,10 +350,11 @@ test('gecikmeli yerel OCR sırasında başka faturaya geçilince eski iş yeni f
       .toEqual({ okuyan: 'yerel-ocr', fatura_no: 'YRL2026000000201' });
 
     await expect(notAlani).toHaveValue('IKINCI FATURA TASLAK');
-    await expect(page.locator('#fa-form input[name="fatura_no"]')).toHaveValue('');
+    await expect(page.locator('#fa-form input[name="fatura_no"]')).toHaveValue('DNM2026000000012');
     await expect(page.locator('#fa-ocr-durum')).toBeHidden();
     await expect(page.locator('#fa-yerel-oku')).toBeEnabled();
-    expect(eczam.veritabani.prepare('SELECT okuyan FROM faturalar WHERE id = ?').get(faturaB.id).okuyan).toBeNull();
+    // Eski iş ikinci faturanın hiçbir alanına ve satırına dokunmadı
+    expect(kayitB()).toEqual(oncekiB);
     expect(hatalar).toEqual([]);
   } finally {
     if (oncekiAnahtar === undefined) delete process.env.ANTHROPIC_API_KEY;
