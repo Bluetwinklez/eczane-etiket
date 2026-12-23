@@ -83,7 +83,7 @@ function ortam() {
     UI: { kilitli: (f) => f, tl: String, esc: String, tarih: String, toast: (mesaj) => assert.fail(mesaj) },
     WebDil: { t: String }, SayfaIsleri: { istek: (_kok, fn) => fn() },
     ONAY_ROLLERI: ['admin', 'eczaci'], ustOge: (kok, secici) => kok.querySelector(secici),
-    DURUM_SECENEK: [], DURUM_CIPLERI: [['', 'Tümü', 'adet', ''], ['mukerrer', 'Mükerrer', 'mukerrer', 'warn']],
+    DURUM_SECENEK: [], SIRALAR: [], DURUM_CIPLERI: [['', 'Tümü', 'adet', ''], ['mukerrer', 'Mükerrer', 'mukerrer', 'warn']],
     ODEME_HIZLI: [], ODEME_SEKLI: {}, TIP_SECENEK: [], KAYNAK: {},
     yzUyarisi: () => '', faturaSayisi: String, fotoYuklemeDurumunuYansit() {},
     faturaAdi: (f) => f.fatura_no, mukerrerBaglantisi: () => '', belgeRozeti: () => '',

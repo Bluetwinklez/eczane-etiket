@@ -1731,6 +1731,7 @@ const WebDil = (() => {
     "Yapay zekâ": "AI",
     "Bakım": "Maintenance",
     "Telefon bağlanmak istiyor": "A phone wants to connect",
+    "200 ms’yi geçen istekler": "Requests over 200 ms",
     "Hızlı Satış": "Quick sale",
     "Miat Kontrolü": "Expiry check",
     "Fatura Onayla": "Approve invoice",

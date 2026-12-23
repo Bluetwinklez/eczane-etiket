@@ -1998,6 +1998,9 @@
     // Okunmuş faturada okuma düğmeleri "Diğer" menüsündedir; satırı olmayan belgede açıkta durur
     const okuDugmeleri = `${f.kaynak === 'foto' && (f.sayfa_sayisi || 0) > 0 && !kilitli && f.durum !== 'okunuyor' ? '<button type="button" class="secondary" id="fa-yerel-oku" title="Yapay zekâ olmadan tarayıcıda yerel OCR ile oku">Yerel OCR ile oku</button>' : ''}
         ${f.kaynak === 'foto' && !kilitli ? '<button type="button" class="secondary" id="fa-oku">Yeniden oku</button>' : ''}`;
+    // Aynı fatura kaydedilince yeniden çizilir; kullanıcının açtığı bölümler açık kalır
+    const acikBolumler = view.cizilenAyrinti === f.id ? [...container.querySelectorAll('details[id^="fa-ay-"][open]')].map((d) => d.id) : [];
+    view.cizilenAyrinti = f.id;
     container.innerHTML = `
       <div class="fa-ay-ust">
         <button type="button" class="secondary" id="fa-geri">← Faturalar</button>
@@ -2132,6 +2135,10 @@
           <p class="form-ipucu" id="fa-kisayollar">Kısayollar: Ctrl+S kaydet · Ctrl+Enter kaydet ve onayla · Alt+N satır ekle · Ctrl+Z geri al · Ctrl+Y ileri al · F8 sonraki hata · Tablodan kopyalanan hücreler yapıştırılabilir · Esc listeye dön (bir alana yazmıyorken)</p>
         </details>
       </div>`;
+    for (const id of acikBolumler) {
+      const bolum = container.querySelector('#' + id);
+      if (bolum && id !== 'fa-ay-diger') bolum.open = true;
+    }
 
     const form = container.querySelector('#fa-form');
     const govde = form.querySelector('#fa-kalemler tbody');

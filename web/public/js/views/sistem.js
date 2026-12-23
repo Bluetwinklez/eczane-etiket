@@ -478,14 +478,14 @@
     const ms = (sure) => sure.toLocaleString(yerel, { maximumFractionDigits: 1 }) + ' ms';
     kart.innerHTML = `<h3>${t('Yavaş istekler')}</h3>
       <p class="form-ipucu"><span>${t('Olay döngüsünün en uzun gecikmesi (son 5 dakika)')}</span> <strong>${ms(en_uzun_gecikme_ms)}</strong></p>
-      ${yollar.length ? `<table>
+      ${yollar.length ? `<details><summary>${t('200 ms’yi geçen istekler')} (${yollar.length})</summary><table>
         <thead><tr><th>${t('API adresi')}</th><th class="num">${t('Kaç kez')}</th><th class="num">${t('En uzun')}</th><th class="num">${t('Ortalama')}</th></tr></thead>
         <tbody>${yollar.map((r) => `<tr>
           <td><code>${UI.esc(`${r.yontem} ${r.yol}`)}</code></td>
           <td class="num">${r.adet.toLocaleString(yerel)}</td>
           <td class="num">${ms(r.en_uzun_ms)}</td><td class="num">${ms(r.ortalama_ms)}</td>
         </tr>`).join('')}</tbody>
-      </table>` : `<p class="form-ipucu" role="status">${t("200 ms'den uzun süren istek olmadı")}</p>`}
+      </table></details>` : `<p class="form-ipucu" role="status">${t("200 ms'den uzun süren istek olmadı")}</p>`}
       <button type="button" class="secondary" data-yavas-istek-sifirla>${t('Sıfırla')}</button>`;
 
     const sifirla = kart.querySelector('[data-yavas-istek-sifirla]');

@@ -153,7 +153,8 @@ test('satış ekranı üç boyutta görüntülenir', async ({ page, eczam }) => 
       await page.locator('#pos-nakit').scrollIntoViewIfNeeded();
       // Sabit alt alanın üzerinde nakit kontrollerini denetle.
       await page.evaluate(() => {
-        const el = document.getElementById('content');
+        const icerik = document.getElementById('content');
+        const el = icerik.scrollHeight > icerik.clientHeight + 1 ? icerik : document.scrollingElement; // telefon genişliğinde sayfanın kendisi kayar
         el.scrollTop += document.getElementById('pos-nakit').getBoundingClientRect().top - 180;
       });
       for (const secici of ['#pos-nakit-alinan', '#pos-para-ustu', '[data-banknot="tam"]', '[data-banknot="1000"]']) await gorunurVeAcik(page, secici);

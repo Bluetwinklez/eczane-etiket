@@ -772,14 +772,14 @@ test('fatura tablosu: alana tıklayınca belgede satır kutusu, F8 ile hatalı a
   // Belgeden okunan KDV yeni tutara göre yenilenir; elle yazılan KDV kalır ve oranla uyuşmazsa hata olarak gezilir
   await tutar.fill('555');
   await tutar.press('Tab');
-  await expect(kdvTutari).toHaveValue('55.5');
+  await kutuDegeri(kdvTutari, '55.5');
   await page.keyboard.press('Control+z');
-  await expect(tutar).toHaveValue('500');
+  await kutuDegeri(tutar, '500');
   await kdvTutari.fill('51');
   await kdvTutari.press('Tab');
   await tutar.fill('555');
   await tutar.press('Tab');
-  await expect(kdvTutari).toHaveValue('51');
+  await kutuDegeri(kdvTutari, '51');
   await expect(tutar).toHaveAttribute('aria-invalid', 'true');
   await expect(page.locator('#fa-sabit-toplam')).toContainText('Fark');
   await satir(0).locator('[data-a=urun_adi]').focus();

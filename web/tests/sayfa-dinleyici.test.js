@@ -19,6 +19,7 @@ test('Escape/"/" gibi belge dinleyicileri sayfadan çıkınca kalkar, saklanan s
   const kabuk = runInNewContext(kaynak.slice(kaynak.indexOf('const SAKLI_SAYFALAR'), kaynak.indexOf('async function init()')) + `
     const escDinle = () => {};
     globalThis.AnaSayfaView = {
+      panoDegistir: () => false,
       render: (kok) => {
         SayfaIsleri.belgeDinleyicisi(kok, 'keydown', escDinle);
         return UI.surenIstek;
