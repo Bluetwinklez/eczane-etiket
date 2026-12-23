@@ -28,3 +28,16 @@ for (const rol of ['eczaci', 'kasiyer']) {
     expect(hatalar).toEqual([]);
   });
 }
+
+// iPhone'da tarih kutusu kendi genişliğini dayatıp 22 px taşıyordu; masaüstü motoru taşmayı üretmediği için kuralın kendisi denetlenir
+test('iade: tarih kutusu telefonun kendi genişliğini almaz', async ({ page, eczam }) => {
+  await girisYap(page.request, eczam);
+  await page.goto(eczam.base + '/mobil/#/iade');
+  const o = await page.locator('#ia-gun').evaluate((x) => {
+    const s = globalThis.getComputedStyle(x);
+    return { gorunum: s.appearance, enAz: s.minWidth, sag: globalThis.innerWidth - x.getBoundingClientRect().right };
+  });
+  expect(o.gorunum).toBe('none');
+  expect(o.enAz).toBe('0px');
+  expect(o.sag).toBeGreaterThanOrEqual(0);
+});

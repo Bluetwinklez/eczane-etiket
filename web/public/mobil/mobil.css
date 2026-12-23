@@ -1099,3 +1099,6 @@ main > .alt-eylem { margin-top: auto; padding-top: 14px; }
 
 .tara-alt { display: flex; flex-wrap: wrap; gap: 10px; margin: 12px 0; }
 .tara-alt .hap { min-height: 44px; }
+
+/* iPhone tarih kutusu kendi genişliğini dayatır; kart dışına taşmasın */
+input[type="date"].alan { -webkit-appearance: none; appearance: none; min-width: 0; max-width: 100%; min-height: 50px; }
