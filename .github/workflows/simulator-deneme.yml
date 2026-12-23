@@ -27,7 +27,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  SIM_KATI: ${{ inputs.strict == true }}
+  SIM_KATI: ${{ github.event_name == 'push' || inputs.strict == true }}
   SIM_CIKTI: ${{ github.workspace }}/simulator-cikti
 
 jobs:
