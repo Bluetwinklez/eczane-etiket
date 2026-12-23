@@ -764,7 +764,7 @@
     return btoa(ikili);
   }
   function stokBildir(r) {
-    if (r?.mal_kabul_id) UI.toast(`Stoğa ${r.stok_adedi} adet eklendi · Mal kabul #${r.mal_kabul_id}`, 'success');
+    if (r?.mal_kabul_id) UI.toast([`Stoğa ${r.stok_adedi} adet eklendi · Mal kabul #${r.mal_kabul_id}`, window.TedarikciSecimi?.fiyatKaldi(r)].filter(Boolean).join('. '), 'success');
     else if (r?.stok_bekleme_nedeni) UI.toast('Stok bekliyor. ' + r.stok_bekleme_nedeni);
     else return false;
     return true;
@@ -1889,6 +1889,7 @@
         <span style="flex:1;min-width:200px">${f.kaynak === 'elle' ? 'Bu fatura elle giriliyor.' : 'Bu faturanın satırları okunamadı ya da henüz okunmadı.'} Tedarikçi, fatura no ve tutarları yazıp satırları tek tek girebilirsiniz.</span>
         <button type="button" id="fa-elle-gir">✍️ Satırları elle gir</button></div>` : ''}
       ${stokBagli ? `<div class="card" style="margin-bottom:12px">📦 ${f.mal_kabul_id ? 'Bu fatura stoğa alındı' : `Bu fatura kısmen stoğa alındı (mal kabul #${f.bagli_mal_kabul_id})`}; satırları ve tutarları artık değiştirilemez.${f.onay_kontrol ? ` Onaylayan: ${UI.esc(f.onay_kontrol.kullanici)} (${UI.tarih(f.onay_kontrol.zaman)}).` : ''}${cariSatiri(f.cari)}${f.borc_yazilmadi && !f.iptal_tarihi ? `<div id="fa-borc-yok" role="alert" style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;align-items:center"><span class="badge danger">Borç yazılmadı</span> <span>${UI.esc(WebDil.t('Ürünler stokta, ama {tutar} borç hiçbir tedarikçinin hesabında yok.', { tutar: UI.tl(f.borc_yazilmadi) }))}</span> <button type="button" id="fa-borc-yaz">Borcu yaz</button></div>` : ''}</div>` : ''}
+      ${window.TedarikciSecimi?.fiyatNotu(f, stokYetkisi(view)) || ''}
       ${f.stok_bekleme_nedeni ? `<div class="card" id="fa-stok-nedeni" style="margin-bottom:12px">${window.TedarikciSecimi?.stokNotu(f, stokYetkisi(view)) || ''}</div>` : ''}
       ${f.kalemler.length && f.durum !== 'okunuyor' ? '<div class="card" id="fa-kontrol" style="margin-bottom:12px"><span class="form-ipucu">Kontrol listesi hazırlanıyor…</span></div>' : ''}
       ${fiyatOzeti(f)}
@@ -2801,6 +2802,7 @@
           UI.toast(err.message, 'error');
         }
       }));
+    window.TedarikciSecimi?.fiyatNotuBagla(container, f.id, () => ayrintiCiz(container, view));
     const stokNedeni = container.querySelector('#fa-stok-nedeni');
     if (stokNedeni) window.TedarikciSecimi?.stokNotuBagla(stokNedeni, () => f.revizyon, () => ayrintiCiz(container, view), () => {
       if (!kaydedilmemisVar()) return true;

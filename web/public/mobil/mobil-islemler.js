@@ -2042,7 +2042,7 @@ window.EczamEklenti = (M) => {
       try {
         const otomatik_stok = Boolean(onayAlan.querySelector('.ft-stok-sec')?.checked);
         const sonuc = await put(`/api/faturalar/${fatura.id}`, { onayla: true, otomatik_stok, tedarikci_sor: true, tedarikci_secimi, skt_bos_sor: true, skt_bos_onay, kontrol_onay: kontrolOnay, revizyon: sonVeri?.revizyon });
-        if (sonuc?.mal_kabul_id) toast(`Stoğa ${sonuc.stok_adedi} adet eklendi`);
+        if (sonuc?.mal_kabul_id) toast([`Stoğa ${sonuc.stok_adedi} adet eklendi`, window.FaturaIslemleri.fiyatKaldi(sonuc)].filter(Boolean).join('. '));
         else if (sonuc?.stok_bekleme_nedeni) toast('Stok bekliyor. ' + sonuc.stok_bekleme_nedeni);
         else toast('Fatura onaylandı');
         await yukle();
@@ -2179,11 +2179,33 @@ window.EczamEklenti = (M) => {
       (neden || tamam).focus();
     };
 
+    // Otomatik stok girişinde eski kalan alış fiyatları; yarıdan fazla düşen sorulur, istenmezse eski fiyat kalır
+    const fiyatlariYaz = async (alis_dususu_onay) => {
+      if (islem !== 'bosta') return;
+      durumAyarla('islem-yapiyor');
+      try {
+        const { degisen } = await post('/api/mal-kabul/alis-fiyati-uygula', { fatura_id: fatura.id, alis_dususu_onay });
+        toast(degisen.length ? `${degisen.length} ürünün alış fiyatı yazıldı` : 'Alış fiyatı değiştirilmedi');
+        await yukle();
+        durumAyarla('bosta');
+      } catch (err) {
+        durumAyarla('bosta');
+        if (err?.kod === 'alis_dususu' && alis_dususu_onay === undefined) {
+          return fiyatlariYaz(window.confirm(`${err.message} Tamam: yeni fiyat yazılır. İptal: eski fiyat kalır.`));
+        }
+        toast(hataMesaji(err));
+      }
+    };
+
     const onayAlaniniCiz = (veri) => {
       onayAlan.replaceChildren();
       if (veri.mal_kabul_id) {
-        onayAlan.innerHTML = '<span class="ft-kalem-durum">✓ Stoğa alındı</span>';
+        const kalan = window.FaturaIslemleri.fiyatKaldi(veri);
+        onayAlan.innerHTML = `<span class="ft-kalem-durum">✓ Stoğa alındı</span>${kalan ? `<div class="ft-kalem-uyari" data-fiyat-kaldi role="status"><p>${esc(kalan)}</p>
+          <ul>${veri.alis_fiyati_bekleyen.map((k) => `<li>${esc(k.ad)}: ${esc(tl(k.eski))} → ${esc(tl(k.yeni))}</li>`).join('')}</ul>
+          ${yonetici() ? '<button type="button" class="hap" data-fiyat-yaz>Yeni alış fiyatlarını yaz</button>' : ''}</div>` : ''}`;
         onayAlan.hidden = false;
+        onayAlan.querySelector('[data-fiyat-yaz]')?.addEventListener('click', () => fiyatlariYaz());
         return;
       }
       if (veri.durum === 'onaylandi') {
@@ -3321,7 +3343,7 @@ window.EczamEklenti = (M) => {
         gonderimDurumu(`Fatura #${d.id} web panele gönderildi. Kalemleri Son faturalar bölümünden kontrol edebilirsiniz.`);
         if (ekranEtkin()) disOkuma.checked = false;
         if (d.mal_kabul_id) {
-          toast(`Stoğa ${d.stok_adedi} adet eklendi · Mal kabul #${d.mal_kabul_id}`);
+          toast([`Stoğa ${d.stok_adedi} adet eklendi · Mal kabul #${d.mal_kabul_id}`, window.FaturaIslemleri.fiyatKaldi(d)].filter(Boolean).join('. '));
         } else if (d.stok_bekleme_nedeni) {
           toast('Stok bekliyor. ' + d.stok_bekleme_nedeni);
         } else if (d.okuyan === 'pdf-metin') {

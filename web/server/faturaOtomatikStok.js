@@ -10,6 +10,7 @@ const { faturaSatirMaliyetleri } = require('./faturaMaliyet');
 const { kabulKaydet } = require('./routes/malKabul');
 const { koliTuru, carpanOku } = require('./koliCarpani');
 const FT = require('./faturaTedarikcisi');
+const { bekleyenBirak, bekleyenFiyatlar } = require('./alisFiyati');
 
 const bekle = (neden, ek) => ({ stok_bekleme_nedeni: neden, ...ek });
 
@@ -118,6 +119,9 @@ function otomatikStogaAl(id, subeId, kullaniciId, onayli = false, tedarikciId = 
     if (kod !== 201) return bekle(veri.error, veri.kod === FT.KOD ? { stok_bekleme_kodu: FT.KOD } : veri.kod === 'skt_bos' ? { stok_bekleme_kodu: 'skt_bos', skt_bos: veri } : undefined);
     const sonra = getir.get(id, subeId);
     if (!veri.id || sonra.mal_kabul_id !== veri.id) return bekle('Teslim tamamlanamadı.');
+    bekleyenBirak(veri.id);
+    const fiyatlar = bekleyenFiyatlar(id, subeId);
+    const fiyatEki = fiyatlar.length ? { alis_fiyati_bekleyen: fiyatlar } : {};
     const adet = kalemler.reduce((n, k) => n + k.adet + k.mf, 0);
     olayKaydet({
       faturaId: id, subeId, revizyon: f.revizyon, islemTuru: 'stok_aktar', kullanici: user, faturaNo: f.fatura_no,
@@ -132,10 +136,10 @@ function otomatikStogaAl(id, subeId, kullaniciId, onayli = false, tedarikciId = 
       }
       db.prepare('UPDATE faturalar SET uyarilar = ? WHERE id = ? AND sube_id = ?').run(JSON.stringify(uyarilar), id, subeId);
       tamam = true;
-      return { mal_kabul_id: veri.id, stok_adedi: adet, durum: sonra.durum, psf_uyarilari: psfUyarilari, uyarilar };
+      return { mal_kabul_id: veri.id, stok_adedi: adet, durum: sonra.durum, psf_uyarilari: psfUyarilari, uyarilar, ...fiyatEki };
     }
     tamam = true;
-    return { mal_kabul_id: veri.id, stok_adedi: adet, durum: sonra.durum, psf_uyarilari: [] };
+    return { mal_kabul_id: veri.id, stok_adedi: adet, durum: sonra.durum, psf_uyarilari: [], ...fiyatEki };
   } catch {
     return bekle('Stok kaydı tamamlanamadı. Mal kabul ekranını kontrol edin.');
   } finally {

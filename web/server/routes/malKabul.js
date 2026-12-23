@@ -14,7 +14,7 @@ const { malKabulGeriAl } = require('../malKabulGeriAl');
 const { adaylariBul, faturayaBagla } = require('../malKabulBaglama');
 const { kabulBorcuYaz } = require('../malKabulBorc');
 const FT = require('../faturaTedarikcisi');
-const { alisFiyatiKarari } = require('../alisFiyati');
+const { alisFiyatiKarari, satirKurusu, teslimFiyatlari, bekleyenleriYaz } = require('../alisFiyati');
 const { elleTutarsizSatir } = require('../faturaKontrol');
 const KOLI = require('../koliCarpani');
 const SKT = require('../sktUyari');
@@ -33,9 +33,6 @@ const pozitifTamSayi = (v) => {
 function yuvarla(n) {
   return Math.round(n * 100) / 100;
 }
-
-// Hassas birim fiyatı önce satır tutarına, ardından MF dahil birim maliyete çevir.
-const satirKurusu = (fiyat, adet) => kurus(satirMaliyeti({ miktar: adet, birim_fiyat: fiyat }).tutar);
 
 function psfUyarisi(psf, ilac) {
   const eski = kurus(ilac?.satis_fiyati), yeni = kurus(psf);
@@ -88,6 +85,30 @@ router.post('/psf-guncelle', faturaYetki('stok_aktar'), baslikKontrolu, (req, re
     res.json({ ok: true, ...uyari });
   } catch {
     res.status(500).json({ error: 'PSF güncellenemedi' });
+  } finally {
+    if (db.isTransaction) db.exec('ROLLBACK');
+  }
+});
+
+// Otomatik stok girişinde katalogda eski kalan alış fiyatları kullanıcı isteyince yazılır
+router.post('/alis-fiyati-uygula', faturaYetki('stok_aktar'), baslikKontrolu, (req, res) => {
+  if (!duzNesneMi(req.body)) return res.status(400).json({ error: 'Geçersiz istek gövdesi' });
+  const faturaId = pozitifTamSayi(req.body.fatura_id);
+  if (!faturaId) return res.status(400).json({ error: 'Fatura bilgisi geçersiz' });
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const f = db.prepare('SELECT * FROM faturalar WHERE id = ? AND sube_id = ?').get(faturaId, req.user.sube_id);
+    if (!f) return res.status(404).json({ error: 'Fatura bulunamadı' });
+    const { soru, degisen } = bekleyenleriYaz(f.id, f.sube_id, req.body.alis_dususu_onay);
+    if (soru) return res.status(409).json(soru);
+    const fiyatlar = (alan) => degisen.map((a) => ({ ilac_id: a.ilac_id, ad: a.ad, alis_fiyati: a[alan] }));
+    if (degisen.length) olayKaydet({ faturaId: f.id, subeId: f.sube_id, revizyon: f.revizyon, islemTuru: 'alis_fiyati_uygula', kullanici: req.user,
+      faturaNo: f.fatura_no, gerekce: 'Faturadaki alış fiyatları kullanıcı isteğiyle kataloğa yazıldı',
+      onceki: { alis_fiyatlari: fiyatlar('eski') }, sonraki: { alis_fiyatlari: fiyatlar('yeni') } });
+    db.exec('COMMIT');
+    res.json({ ok: true, degisen: degisen.map(({ ilac_id, ad, eski, yeni }) => ({ ilac_id, ad, eski, yeni })) });
+  } catch {
+    res.status(500).json({ error: 'Alış fiyatları yazılamadı' });
   } finally {
     if (db.isTransaction) db.exec('ROLLBACK');
   }
@@ -919,22 +940,8 @@ function kabulKaydet(req) {
       if (alisGuncelle && !bagliFatura && k.adet && k.birim > 0) yeniFiyatlar.set(k.ilac.id, k.birim);
     }
     if (alisGuncelle && bagliFatura) {
-      const teslimler = db.prepare(`SELECT k.ilac_id, k.adet, k.mf, k.alis_fiyati
-        FROM mal_kabul_kalemleri k JOIN mal_kabulleri mk ON mk.id = k.mal_kabul_id
-        WHERE mk.sube_id = ? AND mk.fatura_id = ? AND mk.geri_alma_tarihi IS NULL`).all(subeId, faturaId);
-      const maliyetler = new Map();
-      for (const k of teslimler) {
-        const m = maliyetler.get(k.ilac_id) || { ucretli: 0, gelen: 0, tutar: 0n };
-        m.ucretli += k.adet;
-        m.gelen += k.adet + k.mf;
-        m.tutar += satirKurusu(k.alis_fiyati, k.adet);
-        maliyetler.set(k.ilac_id, m);
-      }
       const urunler = new Set(hazir.map((k) => k.ilac.id));
-      for (const [ilacId, k] of maliyetler) {
-        if (!k.ucretli || !urunler.has(ilacId)) continue;
-        yeniFiyatlar.set(ilacId, para(bolYuvarla(k.tutar, BigInt(k.gelen))));
-      }
+      for (const [ilacId, yeni] of teslimFiyatlari(faturaId, subeId)) if (urunler.has(ilacId)) yeniFiyatlar.set(ilacId, yeni);
     }
     const fiyatKarari = alisFiyatiKarari([...yeniFiyatlar].map(([id, yeni]) => {
       const { ilac } = hazir.find((k) => k.ilac.id === id);

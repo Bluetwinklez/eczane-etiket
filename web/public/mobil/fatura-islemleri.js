@@ -28,6 +28,9 @@
     return kisa ? `Stoğa alınmadı: ${kisa.charAt(0).toLocaleLowerCase('tr-TR')}${kisa.slice(1)}` : '';
   }
 
+  // Otomatik stok girişinde katalogdaki alış fiyatı eski kaldıysa tek cümle; kalmadıysa boş metin
+  const fiyatKaldi = (f) => (f?.alis_fiyati_bekleyen?.length ? `${f.alis_fiyati_bekleyen.length} ürünün katalogdaki alış fiyatı değişmedi` : '');
+
   function listeSatiri(f, { esc, tl, tarih, sayfaUrl, odemeRozeti, bekleyen = false }) {
     const asilId = mukerrerFaturaId(f);
     if (asilId) return `<div class="ft-fatura-oge"><div class="satir"><div class="ad">Mükerrer belge<small>${esc(tarih(f.tarih || f.olusturma))}</small></div><span class="rozet sari">Mükerrer</span></div>
@@ -94,6 +97,6 @@
       <p class="alt-yazi">Ödeme girişi ve düzenleme bilgisayardan yapılır.</p>`;
   }
 
-  global.FaturaIslemleri = { islemler, teslimAnahtari, cariOzeti, YETKILI_ROLLER, mukerrerFaturaId, gonderimHatasi, listeSatiri, stokNedeni };
+  global.FaturaIslemleri = { islemler, teslimAnahtari, cariOzeti, YETKILI_ROLLER, mukerrerFaturaId, gonderimHatasi, listeSatiri, stokNedeni, fiyatKaldi };
   if (typeof module !== 'undefined' && module.exports) module.exports = global.FaturaIslemleri;
 })(typeof window !== 'undefined' ? window : globalThis);

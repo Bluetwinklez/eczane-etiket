@@ -126,9 +126,40 @@
       kontrol_onay: f.durum === 'onaylandi' ? f.onay_kontrol?.isaretlenen || [] : []
     }), { mesaj: f.durum === 'onaylandi' ? undefined : t('Seçince fatura onaylanır, ürünler stoğa girer ve borç yazılır. Borç hangi tedarikçinin?') });
     if (!r) return null;
-    if (r.mal_kabul_id) UI.toast(t('Stoğa {adet} adet eklendi · Mal kabul #{no}', { adet: r.stok_adedi, no: r.mal_kabul_id }), 'success');
+    if (r.mal_kabul_id) UI.toast(t('Stoğa {adet} adet eklendi · Mal kabul #{no}', { adet: r.stok_adedi, no: r.mal_kabul_id }) + (fiyatKaldi(r) ? `. ${fiyatKaldi(r)}` : ''), 'success');
     else UI.toast(`${t('Stok bekliyor.')} ${r.stok_bekleme_nedeni || ''}`, 'warning');
     return r;
+  }
+
+  // Otomatik stok girişinde katalogdaki alış fiyatı eski kaldıysa tek cümle; kalmadıysa boş metin
+  const fiyatKaldi = (r) => (r?.alis_fiyati_bekleyen?.length ? t('{n} ürünün katalogdaki alış fiyatı değişmedi', { n: r.alis_fiyati_bekleyen.length }) : '');
+
+  // Aynı cümle eski → yeni fiyatlarla; yetkiliye yazma düğmesi
+  function fiyatNotu(f, dugmeli) {
+    if (!fiyatKaldi(f)) return '';
+    return `<div class="card" id="fa-fiyat-kaldi" role="status" style="margin-bottom:12px"><b>${esc(fiyatKaldi(f))}</b>
+      <ul style="margin:6px 0;padding-left:18px;overflow-wrap:anywhere">${f.alis_fiyati_bekleyen.map((k) => `<li>${esc(k.ad)}: ${esc(UI.tl(k.eski))} → <b>${esc(UI.tl(k.yeni))}</b></li>`).join('')}</ul>
+      ${dugmeli ? `<button type="button" class="secondary" data-fiyat-yaz>${esc(t('Yeni alış fiyatlarını yaz'))}</button>` : ''}</div>`;
+  }
+
+  // Yarıdan fazla düşen fiyat sorulur; istenmezse o ürünün eski fiyatı kalır
+  function fiyatNotuBagla(kok, faturaId, sonra) {
+    kok.querySelector('[data-fiyat-yaz]')?.addEventListener('click', UI.kilitli(async () => {
+      const govde = { fatura_id: faturaId };
+      try {
+        let r;
+        while (!r) try {
+          r = await Api.post('/api/mal-kabul/alis-fiyati-uygula', govde);
+        } catch (err) {
+          if (err.data?.kod !== 'alis_dususu' || govde.alis_dususu_onay !== undefined) throw err;
+          govde.alis_dususu_onay = await UI.onay(`${err.message} ${t('Katalogdaki alış fiyatı yenisiyle değişsin mi?')}`, { baslik: 'Alış fiyatı çok düştü', onayMetni: 'Yeni fiyatı yaz', vazgecMetni: 'Eski fiyat kalsın' });
+        }
+        UI.toast(r.degisen.length ? t('{n} ürünün alış fiyatı yazıldı', { n: r.degisen.length }) : t('Alış fiyatı değiştirilmedi'), r.degisen.length ? 'success' : 'info');
+        await sonra();
+      } catch (err) {
+        UI.toast(err.message, 'error');
+      }
+    }));
   }
 
   // Notun düğmesine bağlanır. once: false dönerse işlem başlamaz.
@@ -178,5 +209,5 @@
     })));
   }
 
-  window.TedarikciSecimi = { sec, sorarak, borcuYaz, borcsuzKartiCiz, stokNotu, stogaAl, stokNotuBagla };
+  window.TedarikciSecimi = { sec, sorarak, borcuYaz, borcsuzKartiCiz, stokNotu, stogaAl, stokNotuBagla, fiyatKaldi, fiyatNotu, fiyatNotuBagla };
 })();

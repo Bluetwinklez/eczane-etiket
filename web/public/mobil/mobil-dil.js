@@ -19,6 +19,8 @@
   const SOZLUK = {
     'İskonto %': 'Discount %',
     'Tedarikçiyi seçin': 'Choose the supplier',
+    'Yeni alış fiyatlarını yaz': 'Save the new purchase prices',
+    'Alış fiyatı değiştirilmedi': 'Purchase price not changed',
     'Tedarikçi seç': 'Choose supplier',
     'Stoğa alınmadı: tedarikçiyi seçin': 'Not added to stock: choose the supplier',
     'Vergi no': 'Tax number',
@@ -533,6 +535,9 @@
 
   // Birlesik / degiskenli metinler icin kurallar: [desen, uretici]
   const KURALLAR = [
+    [/^(\d+) ürünün katalogdaki alış fiyatı değişmedi$/, (m) => `Catalogue purchase price not changed for ${m[1]} products`],
+    [/^Stoğa (\d+) adet eklendi( · Mal kabul #\d+)?\. (\d+) ürünün katalogdaki alış fiyatı değişmedi$/, (m) => `${m[1]} units added to stock${(m[2] || '').replace('Mal kabul', 'Goods receipt')}. Catalogue purchase price not changed for ${m[3]} products`],
+    [/^(\d+) ürünün alış fiyatı yazıldı$/, (m) => `Purchase price saved for ${m[1]} products`],
     [/^Tutar uyuşmuyor\. Miktar × fiyat: (.+)$/, (m) => `The amount does not match. Quantity × price: ${m[1]}`],
     [/^(\d+) satış · ([\d.,]+ ₺)$/, (m) => `${m[1]} ${m[1] === '1' ? 'sale' : 'sales'} · ${m[2]}`],
     [/^Kaydedilemeyen diğer kayıt: (\d+)$/, (m) => `Other entries not recorded: ${m[1]}`],

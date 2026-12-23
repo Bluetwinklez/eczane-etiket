@@ -37,6 +37,9 @@
     }
   };
 
+  const stokYazisi = (r) => [t('{adet} adet · Mal kabul #{no}', { adet: r.stok_adedi, no: r.mal_kabul_id }),
+    r.alis_fiyati_bekleyen?.length && t('{n} ürünün katalogdaki alış fiyatı değişmedi', { n: r.alis_fiyati_bekleyen.length })].filter(Boolean).join('. ');
+
   async function birFatura(api, secim, stok) {
     const yol = `/api/faturalar/${secim.id}`;
     const sonuc = (tur, neden = '') => ({ id: secim.id, ad: secim.ad, tur, neden });
@@ -56,7 +59,7 @@
       if (nedenler.length) return sonuc('elle', nedenler.join('; '));
       yaziliyor = true;
       const r = await api.put(yol, { onayla: true, otomatik_stok: stok, kontrol_onay: [], revizyon: secim.revizyon });
-      if (r.mal_kabul_id) return sonuc('stok', t('{adet} adet · Mal kabul #{no}', { adet: r.stok_adedi, no: r.mal_kabul_id }));
+      if (r.mal_kabul_id) return sonuc('stok', stokYazisi(r));
       if (r.stok_bekleme_nedeni) return { ...sonuc('bekliyor', r.stok_bekleme_nedeni), kod: r.stok_bekleme_kodu, revizyon: r.revizyon };
       return sonuc('onay');
     } catch (err) {
@@ -176,7 +179,7 @@
         // Sonuç satırı yerinde güncellenir; kalan faturaların düğmeleri durur
         const s = bul(id);
         if (s) Object.assign(s, r.mal_kabul_id
-          ? { tur: 'stok', neden: t('{adet} adet · Mal kabul #{no}', { adet: r.stok_adedi, no: r.mal_kabul_id }), kod: undefined }
+          ? { tur: 'stok', neden: stokYazisi(r), kod: undefined }
           : { neden: r.stok_bekleme_nedeni || '', kod: r.stok_bekleme_kodu, revizyon: r.revizyon });
         d.ciz();
         d.yenile();

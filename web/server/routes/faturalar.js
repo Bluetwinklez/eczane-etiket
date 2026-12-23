@@ -29,6 +29,7 @@ const { xlsxYaz } = require('../xlsxYaz');
 const { toCsv } = require('../export');
 const agirIs = require('../agirIs');
 const { otomatikStogaAl, stokBeklemesi, stokBeklemeleri } = require('../faturaOtomatikStok');
+const { bekleyenFiyatlar } = require('../alisFiyati');
 const FT = require('../faturaTedarikcisi');
 const { yazilmayanBorc, yazilmayanBorcuYaz, borcuYazilmayanFaturalar } = require('../malKabulBorc');
 const { koliTuru } = require('../koliCarpani');
@@ -2211,6 +2212,7 @@ router.get('/:id', faturaYetki('goruntule'), (req, res) => {
     ...f,
     bagli_mal_kabul_id: bag.malKabulId,
     ...stokBeklemesi(f, hamKalemler),
+    alis_fiyati_bekleyen: bag.malKabulId ? bekleyenFiyatlar(f.id, f.sube_id) : undefined,
     ...(bag.malKabulId ? { borc_yazilmadi: yazilmayanBorc(f.id, f.sube_id) || undefined } : {}),
     // Stok/cari geçmişi olan (geri alınmış olsa da) belge silinmez, iptal edilir
     bagli_gecmis: Boolean(bag.cariHareketId || bag.geriAlinanMalKabulId),
@@ -3096,7 +3098,7 @@ router.post('/:id/yerel-oku', faturaYetki('duzenle'), (req, res) => {
   if (kayit.kalemYok) return res.status(422).json({ error: 'Ürün satırı okunamadı. Mevcut kalemler korundu. Sayfayı daha net çekip yeniden deneyin.', korundu: true });
   if (kayit.tekrarlar) return tekrarYaniti(res, kayit.tekrarlar, { korundu: true });
   etagYaz(res, kayit.revizyon);
-  res.json({ ok: true, durum: kayit.durum, mal_kabul_id: kayit.mal_kabul_id, stok_adedi: kayit.stok_adedi, stok_bekleme_nedeni: kayit.stok_bekleme_nedeni, okuyan: 'yerel-ocr', kalem_sayisi: sonuc.kalemler.length, uyarilar: kayit.uyarilar, revizyon: kayit.revizyon, alan_kaynaklari: kayit.alan_kaynaklari });
+  res.json({ ok: true, durum: kayit.durum, mal_kabul_id: kayit.mal_kabul_id, stok_adedi: kayit.stok_adedi, alis_fiyati_bekleyen: kayit.alis_fiyati_bekleyen, stok_bekleme_nedeni: kayit.stok_bekleme_nedeni, okuyan: 'yerel-ocr', kalem_sayisi: sonuc.kalemler.length, uyarilar: kayit.uyarilar, revizyon: kayit.revizyon, alan_kaynaklari: kayit.alan_kaynaklari });
 });
 
 router.post('/:id/yeniden-oku', faturaYetki('duzenle'), (req, res) => {
