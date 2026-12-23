@@ -173,6 +173,7 @@ test('kampanyalı ürün kampanyalı tutarla kuyruğa girer ve yazılır; SKT ka
   await page.locator('#hs-tamamla').click();
   await expect(page.locator('.toast')).toContainText('parayı almayın');
   expect(await kuyruk(page)).toEqual([]);
+  await page.locator('#hs-ek summary').click();
   await page.locator('#hs-temizle').click();
   await sepeteEkle(page, 'Kampanyalı Sabun');
   await expect(page.locator('#hs-alt .tutar')).toHaveText('90,00 ₺');
@@ -230,6 +231,7 @@ test('indirim kutusu Türkçe yazımı okur; okunamayan ve sınırı aşan indir
   const id = urunEkle(eczam, 'İndirimli Tonik', 200);
   await satisAc(page, eczam, id);
   await sepeteEkle(page, 'İndirimli Tonik');
+  await page.locator('#hs-ek summary').click();
   const kutu = page.locator('#hs-indirim');
   await expect(kutu).toHaveAttribute('type', 'text');
   for (const [yazi, uyari] of [['1.000', 'en fazla'], ['5x', 'okunamadı']]) {

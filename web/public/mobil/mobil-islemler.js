@@ -369,7 +369,9 @@ window.EczamEklenti = (M) => {
       <p class="alt-yazi">${s.ret ? 'Kayıt telefonda duruyor; ana ekrandan inceleyin.' : 'Satış kuyruğa alındı. Bağlantı gelene kadar satış tamamlanmış sayılmaz.'}</p>`);
   }
 
+  let ekAcik = false; // satışta "Diğer seçenekler" açık mı (sepet yeniden çizilince korunur)
   function hizliSatisEkrani() {
+    ekAcik = Boolean(sepetIndirim);
     indirimLimiti = null;
     cerceve(
       'Hızlı Satış',
@@ -411,9 +413,9 @@ window.EczamEklenti = (M) => {
       ? `<div class="kart bg-krem" style="padding:12px 16px">${kalemler
           .map(
             (k) => `<div class="satir"><div class="ad">${esc(k.ilac.ad)}<small>${tl(k.ilac.satis_fiyati)} × ${k.adet}${k.ilac.receteli ? ' · reçeteli' : ''}</small></div>
-              <button class="yuvarlak" data-eksi="${k.ilac.id}" style="width:40px;height:40px;background:var(--beyaz)" aria-label="Azalt">−</button>
+              <button class="yuvarlak" data-eksi="${k.ilac.id}" style="background:var(--beyaz)" aria-label="Azalt">−</button>
               <b>${k.adet}</b>
-              <button class="yuvarlak" data-arti="${k.ilac.id}" style="width:40px;height:40px;background:var(--yesil)" aria-label="Artır">+</button></div>`
+              <button class="yuvarlak" data-arti="${k.ilac.id}" style="background:var(--yesil)" aria-label="Artır">+</button></div>`
           )
           .join('')}</div>`
       : bos('Sepet boş. Ürün arayın ya da barkod okutun.');
@@ -437,13 +439,16 @@ window.EczamEklenti = (M) => {
     const hesap = sepetHesabi();
     alt.innerHTML = kalemler.length
       ? `${deneme.belirsiz ? '<div class="hata-kutu" id="hs-belirsiz" role="alert">Son denemenin yanıtı gelmedi; satış kaydedilmiş olabilir. Aynı sepeti yeniden gönderin: satış ikinci kez yazılmaz.</div>' : ''}
-         <div class="cipler">${ODEMELER.map(([k, a]) => `<button class="hap ${sepetOdeme === k ? 'secili' : ''}" data-odeme="${k}">${a}</button>`).join('')}</div>
-         <div class="satir" style="border-top:none"><div class="ad">Müşteri<small>${sepetMusteri ? esc(sepetMusteri.ad_soyad) : sepetOdeme === 'veresiye' ? 'Veresiye için müşteri seçin' : 'Perakende'}</small></div>
-           <button class="hap" id="hs-musteri" type="button">${sepetMusteri ? 'Değiştir' : 'Seç'}</button></div>
-         ${Number.isFinite(indirimLimiti) ? `<label>İndirim (%)<input id="hs-indirim" class="alan" type="text" inputmode="decimal" autocomplete="off" data-sayi="2" /></label>` : ''}
-         <div class="kart bg-yesil" style="margin-top:8px"><h2>Tahmini toplam</h2><div class="tutar">${tl(hesap.toplam_tutar)}</div>${hesap.kampanya_indirimi > 0 ? `<div class="fark">Kampanya indirimi: ${tl(hesap.kampanya_indirimi)}</div>` : ''}<div class="fark">Kampanya ve indirimler satışta uygulanır</div></div>
-         <button class="hap siyah" id="hs-tamamla" style="margin-top:12px">Satışı tamamla</button>
-         <button class="hap" id="hs-temizle" style="margin-top:10px;width:100%">Sepeti boşalt</button>`
+         <div class="cipler hs-odeme" role="group" aria-label="Ödeme">${ODEMELER.map(([k, a]) => `<button class="hap ${sepetOdeme === k ? 'secili' : ''}" data-odeme="${k}" aria-pressed="${sepetOdeme === k}">${a}</button>`).join('')}</div>
+         <details class="kart liste-kart ek-secenek" id="hs-ek" ${ekAcik || (sepetOdeme === 'veresiye' && !sepetMusteri) ? 'open' : ''}>
+           <summary><span>Diğer seçenekler</span><small>${sepetMusteri ? esc(sepetMusteri.ad_soyad) : sepetOdeme === 'veresiye' ? 'Veresiye için müşteri seçin' : 'Müşteri, indirim'}</small></summary>
+           <div class="satir"><div class="ad">Müşteri<small>${sepetMusteri ? esc(sepetMusteri.ad_soyad) : 'Perakende'}</small></div>
+             <button class="hap" id="hs-musteri" type="button">${sepetMusteri ? 'Değiştir' : 'Seç'}</button></div>
+           ${Number.isFinite(indirimLimiti) ? `<label class="satir"><span class="ad">İndirim (%)</span><input id="hs-indirim" class="alan" type="text" inputmode="decimal" autocomplete="off" data-sayi="2" /></label>` : ''}
+           <div class="satir"><button class="hap" id="hs-temizle" type="button">Sepeti boşalt</button></div>
+         </details>
+         <div class="alt-eylem hs-ode"><div><small>Tahmini toplam</small><b class="tutar">${tl(hesap.toplam_tutar)}</b>${hesap.kampanya_indirimi > 0 ? `<small>Kampanya indirimi: ${tl(hesap.kampanya_indirimi)}</small>` : ''}</div>
+           <button class="hap siyah" id="hs-tamamla">Satışı tamamla</button></div>`
       : '';
     alt.querySelectorAll('[data-odeme]').forEach(
       (b) =>
@@ -452,6 +457,8 @@ window.EczamEklenti = (M) => {
           sepetCiz();
         })
     );
+    const ek = $('#hs-ek');
+    if (ek) ek.ontoggle = () => { ekAcik = ek.open; };
     const mus = $('#hs-musteri');
     if (mus) mus.onclick = () => musteriSec((m) => ((sepetMusteri = m), sepetCiz()));
     const indirim = $('#hs-indirim');
@@ -498,7 +505,7 @@ window.EczamEklenti = (M) => {
             <div class="kart bg-yesil"><h2>Toplam</h2><div class="tutar">${tl(s.toplam_tutar)}</div><div class="fark">Fiş no #${s.id}</div></div>
             ${s.kasa_kapali ? '<p class="alt-yazi">Bugünün kasası kapatıldı; bu işlem kapanışa girmedi</p>' : ''}
             ${(s.uyarilar || []).map((u) => `<div class="hata-kutu" style="background:var(--sari)">${esc(u.mesaj || u)}</div>`).join('')}
-            <button class="hap" id="hs-not" style="margin-top:14px;width:100%">📲 Hastaya kullanım notu gönder</button>
+            <button class="hap" id="hs-not" style="margin-top:14px;width:100%">Hastaya kullanım notu gönder</button>
             <button class="hap siyah" id="hs-yeni" style="margin-top:10px">Yeni satış</button>`, { animasyon: false });
           $('#hs-yeni', perde).onclick = () => (perde.remove(), sepetCiz());
           $('#hs-not', perde).onclick = () => hastaNotu(s.id);
@@ -565,7 +572,7 @@ window.EczamEklenti = (M) => {
        ${uyarilar.length ? `<div class="hata-kutu" style="background:${ciddi ? 'rgba(229,72,77,0.18)' : 'var(--sari)'};margin-top:10px">⚠️ ${uyarilar.join('<br>')}</div>` : ''}
        ${
          oneriler.length
-           ? `<details class="kart liste-kart rehber-bolumler" style="margin-top:10px" open><summary class="rehber-baslik" style="padding:12px 0;font-weight:800;cursor:pointer">💡 Satış önerileri</summary>${oneriler
+           ? `<details class="kart liste-kart rehber-bolumler" style="margin-top:10px"><summary class="rehber-baslik" style="padding:12px 0;font-weight:800;cursor:pointer"><span>Satış önerileri</span> (${oneriler.length})</summary>${oneriler
                .map(
                  (u) => `<div style="padding-bottom:10px"><b>${esc(u.ad)}</b>${u.hastaya_sorun.length ? `<small class="rehber-alt">Hastaya sorun</small><ul class="rehber-liste">${u.hastaya_sorun.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
                    ${u.oneriler.length ? `<small class="rehber-alt">Birlikte önerin</small><div class="cipler">${u.oneriler.map((o) => o.urunler.map((x) => `<button type="button" class="hap" data-oneri="${x.id}">+ ${esc(x.ad)} · ${tl(x.satis_fiyati)}</button>`).join('')).join('')}</div>` : ''}</div>`
