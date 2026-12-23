@@ -208,6 +208,12 @@ test('yedek klasörü yoksa ve açılamıyorsa hata kaydedilir; bulut klasörü 
   assert.deepEqual(listele(yedekDizini), [s.dosya]);
 });
 
+test('bulut klasöründeki geçici dosya silinemezse yalnız kopya düşer, asıl neden bildirilir', (t) => {
+  t.mock.method(fs, 'rmSync', () => { throw Object.assign(new Error('EPERM: kilitli'), { code: 'EPERM' }); });
+  const hedef = { klasor: bulutDizini, dosya: 'x.json.gz', gecici: path.join(bulutDizini, 'x.tmp') };
+  assert.deepEqual(B.bulutuTamamla(hedef, { bulutHatasi: new Error('asıl neden') }), { durum: 'hata', mesaj: 'asıl neden' });
+});
+
 test('yazma ortasında süreç ölürse kalan dosya yedek sayılmaz, açılmaz ve sonra silinir', async () => {
   process.env.ECZAM_YEDEK_SIFRESI = YEREL;
   const ilk = await Y.gunlukYedekAl({ zorla: true });

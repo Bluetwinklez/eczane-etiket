@@ -9,7 +9,7 @@ const { SEMA_SURUMU, db, dbContext, aktarimIzleriniTemizle, aktarimGuncelMiSql, 
 const { yerelGun } = require('./zaman');
 const { partileriEsitle } = require('./partiler');
 const { listeMi } = require('./yedekAkisi');
-const { YedekYazici, eskiGecicileriSil } = require('./yedekYazici');
+const { YedekYazici, geciciyiSil, eskiGecicileriSil } = require('./yedekYazici');
 
 const TABLO_SIRASI = [
   'subeler',
@@ -733,7 +733,7 @@ async function yeniYedek(zorla) {
   }
   // Bu sirada elle yedek alindiysa ayni gun ikinci dosyayi yazma.
   if (!zorla && !yedekGerekliMi()) {
-    fs.rmSync(hedef.hedefler.yerel.gecici, { force: true });
+    geciciyiSil(hedef.hedefler.yerel.gecici);
     return alinamadi();
   }
   return sinayarakBitir(yedegiYerlestir(hedef, yazilan));
@@ -780,7 +780,7 @@ function yedegiYerlestir({ dizin, dosya, hedefler }, { bulut }) {
   try {
     fs.renameSync(hedefler.yerel.gecici, path.join(dizin, dosya));
   } catch (err) {
-    fs.rmSync(hedefler.yerel.gecici, { force: true });
+    geciciyiSil(hedefler.yerel.gecici);
     throw err;
   }
   ayarYaz('son_otomatik_yedek', String(Date.now()));

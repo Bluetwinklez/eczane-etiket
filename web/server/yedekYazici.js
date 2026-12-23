@@ -60,10 +60,15 @@ class Hedef {
       if (this.fd != null) fs.closeSync(this.fd);
     } catch { /* yine de silinir */ }
     this.fd = null;
-    try {
-      fs.rmSync(this.gecici, { force: true });
-    } catch { /* sonraki yedekte eskiGecicileriSil kaldırır */ }
+    geciciyiSil(this.gecici);
   }
+}
+
+// Silinemeyen geçici dosya (eşitleme programı kilitlemiş, klasör yok) yedeği düşürmez; asıl hatanın yerine de geçmez.
+function geciciyiSil(yol) {
+  try {
+    fs.rmSync(yol, { force: true });
+  } catch { /* sonraki yedekte eskiGecicileriSil kaldırır */ }
 }
 
 // yerel: bu dosyadaki hata yedeği düşürür. bulut: hatası yalnızca bulut kopyasını düşürür, sonuçta bildirilir.
@@ -137,4 +142,4 @@ function eskiGecicileriSil(dizin, desen) {
   }
 }
 
-module.exports = { YedekYazici, eskiGecicileriSil, PARCA };
+module.exports = { YedekYazici, geciciyiSil, eskiGecicileriSil, PARCA };
