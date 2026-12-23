@@ -57,7 +57,8 @@ function geriCagirmaSorgu(ilacId, partiNo, user) {
        GROUP BY sa.id`
     )
     .all(JSON.stringify(partiler.filter((p) => p.sube_id === subeId).map((p) => p.id)), subeId);
-  // Kasada ya da Medula'da okutulan karekod kutunun gercek partisini gosterir; stok kaydi baska partiden dusmus olabilir
+  // Okutulan karekod kutunun gercek partisini gosterir. Okutulan kutu artik kendi partisinden duser; eski satislarda ve partisi
+  // kayitta bulunmayan kutuda stok kaydi baska partiden dusmustur. Okutulmayan (ve telefondan okutulan) kutu yalniz stok kaydindan bulunur.
   const okutulan = db
     .prepare(
       `SELECT kh.satis_id, kh.parti_no, COUNT(DISTINCT kh.seri_no) AS kutu, sa.tarih, m.id AS musteri_id, m.ad_soyad AS musteri_adi, m.telefon,
@@ -70,18 +71,17 @@ function geriCagirmaSorgu(ilacId, partiNo, user) {
     )
     .all(ilacId, subeId, subeId);
   const satislar = new Map(partidenSatislar.map((s) => [s.satis_id, { ...s, okutuldu: false }]));
-  const baska = new Map();
-  for (const o of okutulan) {
-    if (GC.lotAnahtari(o.parti_no) !== lot) baska.set(o.satis_id, (baska.get(o.satis_id) || 0) + o.kutu);
-    else {
-      const { satis_id, tarih, musteri_id, musteri_adi, telefon, kutu } = o;
-      const onceki = satislar.get(satis_id);
-      satislar.set(satis_id, { satis_id, tarih, adet: kutu + (onceki?.okutuldu ? onceki.adet : 0), musteri_id, musteri_adi, telefon, okutuldu: true });
-    }
+  const okunan = new Map();
+  for (const { satis_id, tarih, musteri_id, musteri_adi, telefon, ...o } of okutulan) {
+    const s = okunan.get(satis_id) || { satis: { satis_id, tarih, musteri_id, musteri_adi, telefon }, urun_adedi: o.urun_adedi || 0, bu: 0, baska: 0 };
+    s[GC.lotAnahtari(o.parti_no) === lot ? 'bu' : 'baska'] += o.kutu;
+    okunan.set(satis_id, s);
   }
-  // Butun kutulari baska partiden okutulan satis bu geri cagirmadan etkilenmez
-  for (const o of okutulan) {
-    if (!satislar.get(o.satis_id)?.okutuldu && (baska.get(o.satis_id) || 0) >= o.urun_adedi) satislar.delete(o.satis_id);
+  // Baska partiden okutulan kutular stok kaydina gore bu partiden gorunse de sayilmaz; hepsi oyleyse satis etkilenmez
+  for (const [id, o] of okunan) {
+    const adet = Math.max(o.bu, Math.min(satislar.get(id)?.adet || 0, o.urun_adedi - o.baska));
+    if (adet > 0) satislar.set(id, { ...o.satis, adet, okutuldu: o.bu > 0 });
+    else satislar.delete(id);
   }
   return { partiler, satislar: [...satislar.values()].sort((a, b) => b.tarih.localeCompare(a.tarih) || b.satis_id - a.satis_id) };
 }

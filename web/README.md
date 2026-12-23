@@ -15,7 +15,7 @@ Open http://localhost:3000. The initial login is `admin` / `admin123`; complete 
 
 ## Daily operation
 
-The interface covers products, branch stock, GS1 codes, FEFO batch deductions, sales/returns, customer accounts, supplier receipts/orders, stock counts, transfers, expenses, cash closing and reports. Features target Turkish pharmacy workflows. The drug-interaction dataset is limited and requires professional review. Official service connectivity must be configured and verified separately.
+The interface covers products, branch stock, GS1 codes, batch deductions (a scanned box leaves its own batch, unscanned boxes follow FEFO), sales/returns, customer accounts, supplier receipts/orders, stock counts, transfers, expenses, cash closing and reports. Features target Turkish pharmacy workflows. The drug-interaction dataset is limited and requires professional review. Official service connectivity must be configured and verified separately.
 
 The mobile PWA is served at `/mobil`. Connect phones on the same trusted LAN using the host computer's IP address. For a native iOS shell, see [the mobile application](../mobil-uygulama/README.md).
 

@@ -4,6 +4,7 @@ const { partiGiris, partiCikis, partiyeGeriEkle, partiMiktariniKontrolEt, FEFO_S
 const { gtinAnahtar, kodlariCoz, transferKutusu, hareketYaz } = require('../its');
 const its = require('../kamu/its');
 const GC = require('../geriCagirma');
+const { yerelGun } = require('../zaman');
 const { subeErisimi } = require('../subeErisim');
 const { sendPdf, sendCsv } = require('../export');
 const { URUN_SINIRLARI: SINIRLAR } = require('../sabitler');
@@ -31,15 +32,16 @@ function stokYaz(ilacId, subeId, fark, aciklama) {
   );
 }
 
-// partiId: kutunun bilinen partisi (çıkacağı ya da geri döneceği). Çıkışta kutuların düştüğü partileri döner.
-function stokDegistir(ilacId, subeId, fark, aciklama, kutu, partiId) {
+// partiId: kutunun bilinen partisi (çıkacağı ya da geri döneceği). enErkenSkt: çıkışta miadı geçmişler sona kalır.
+// Çıkışta kutuların düştüğü partileri döner.
+function stokDegistir(ilacId, subeId, fark, aciklama, kutu, partiId, enErkenSkt) {
   stokYaz(ilacId, subeId, fark, aciklama);
   if (fark > 0 && partiId) {
     partiyeGeriEkle(partiId, fark);
     // Eski sürümde başka partiden düşülmüş kutu da buraya döner: kalan, giren adedi aşmasın
     db.prepare('UPDATE ilac_partileri SET giris_miktari = miktar WHERE id = ? AND giris_miktari < miktar').run(partiId);
   } else if (fark > 0) partiGiris(ilacId, subeId, fark, { kaynak: aciklama, parti_no: kutu?.parti_no, skt: kutu?.skt });
-  else return partiId ? partiCikis(ilacId, subeId, -fark, partiId) : GC.saglamOnceCikis(subeId, ilacId, -fark);
+  else return partiId ? partiCikis(ilacId, subeId, -fark, partiId) : GC.saglamOnceCikis(subeId, ilacId, -fark, { enErkenSkt });
   return [];
 }
 
@@ -55,8 +57,8 @@ const emanetUrunu = (e) => ({ id: e.ilac_id, ad: db.prepare('SELECT ad FROM ilac
 const kayitOku = (id) => db.prepare('SELECT * FROM emanetler WHERE id = ?').get(id);
 const subeOku = (req) => req.user.rol === 'admin' && req.query.sube_id ? Number(req.query.sube_id) : req.user.sube_id;
 
-function seriHareketi(e, k, giris, kullaniciId, partiId) {
-  stokDegistir(e.ilac_id, e.sube_id, giris ? 1 : -1, `Emanet #${e.id}`, k, partiId);
+function seriHareketi(e, k, giris, kullaniciId, partiId, enErkenSkt) {
+  stokDegistir(e.ilac_id, e.sube_id, giris ? 1 : -1, `Emanet #${e.id}`, k, partiId, enErkenSkt);
   hareketYaz({ subeId: e.sube_id, tip: giris ? 'giris' : 'satis', k: { ...k, gtin: k.gtin.padStart(14, '0') },
     ilacId: e.ilac_id, kullaniciId, itsBildir: false });
 }
@@ -198,6 +200,12 @@ router.post('/', (req, res) => {
         return res.status(409).json({ error: 'Kutu açık bir emanette veya son karekod hareketi bu takasa uygun değil' });
       }
     }
+    const bugun = yerelGun();
+    const miadiGecmis = yon === 'verilen' && req.body.miadi_gecmis_dahil !== true && GC.emanetMiadiGecmis(subeId, ilac, adet, kayitlar, bugun);
+    if (miadiGecmis) {
+      db.exec('ROLLBACK');
+      return res.status(409).json(miadiGecmis);
+    }
     if (kayitlar.length && mod === 'deneme') {
       db.exec('ROLLBACK');
       return res.json({ onizleme: true, mod, adet });
@@ -211,13 +219,13 @@ router.post('/', (req, res) => {
       const partiler = yon === 'verilen' ? GC.kutuPartileri(partileriOku(ilac.id, subeId), kayitlar) : new Map();
       for (const k of [...partiler.keys(), ...kayitlar.filter((x) => !partiler.has(x))]) {
         ekle.run(id, gtinAnahtar(k.gtin), k.seri_no, k.parti_no, k.skt);
-        seriHareketi(e, k, yon === 'alinan', req.user.id, partiler.get(k)?.id);
+        seriHareketi(e, k, yon === 'alinan', req.user.id, partiler.get(k)?.id, bugun);
         if (yon === 'verilen' && mod === 'canli') its.kuyrugaEkle({ subeId, tip: 'devir', k, togln: gln });
       }
     }
     const karekodsuz = adet - kayitlar.length;
     if (karekodsuz) {
-      const dagilim = stokDegistir(ilac.id, subeId, yon === 'alinan' ? karekodsuz : -karekodsuz, `Emanet #${id} · ${e.karsi_eczane}`);
+      const dagilim = stokDegistir(ilac.id, subeId, yon === 'alinan' ? karekodsuz : -karekodsuz, `Emanet #${id} · ${e.karsi_eczane}`, null, null, bugun);
       if (yon === 'verilen') cikisDagilimiYaz(id, dagilim);
     }
     db.exec('COMMIT');

@@ -297,7 +297,7 @@ router.post('/', (req, res) => {
     return res.status(400).json({ error: 'Okutulan parti bilgisi geçersiz' });
   }
   const okutulanPartiler = new Map(hazirlanmis.map((h) => [h.ilac.id, new Map()]));
-  karekod.kayitlar.forEach((k, i) => GC.okutulanEkle(okutulanPartiler.get(karekodIlac[i]), k.parti_no));
+  karekod.kayitlar.forEach((k, i) => GC.okutulanEkle(okutulanPartiler.get(karekodIlac[i]), k.parti_no, k.skt));
   for (const p of partiBilgisi || []) {
     const harita = okutulanPartiler.get(Number(p.ilac_id));
     if (harita) GC.okutulanEkle(harita, p.parti_no);
@@ -470,7 +470,7 @@ router.post('/', (req, res) => {
         throw Object.assign(new Error(`Yetersiz stok: ${ilac.ad} (mevcut: ${kalan})`), { status: 409 });
       }
       hazirlanmis[idx].mevcutStok = db.prepare('SELECT stok FROM ilac_stok WHERE ilac_id = ? AND sube_id = ?').get(ilac.id, subeId).stok + dus;
-      // FEFO: SKT'si en yakin partiden dus (geri cagrilan parti atlanir), iade icin dagilimi sakla
+      // Okutulan kutu kendi partisinden, kalani SKT'si en yakin partiden duser (geri cagrilan parti atlanir); iade icin dagilimi sakla
       const cikis = GC.satisPartileri({ subeId, ilac, adet: dus, eksik: adet - dus, okutulan: okutulanPartiler.get(ilac.id), enErkenSkt: yerelGun(), gerceklesmis });
       geriCagirmaUyarilari.push(...cikis.uyarilar);
       for (const d of cikis.dagilim) {

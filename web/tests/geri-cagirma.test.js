@@ -258,13 +258,13 @@ test('kayıt şube stoğunu ve partiden alan müşteriyi döner; kasiyer göreme
   const u = await urun({ E1: 2, E2: 5 });
   const [a, b] = await Promise.all(['Bir', 'İki'].map(async (x) => iyi(await eczaci.post('/api/musteriler', { ad_soyad: `Sentetik Kişi ${x}` }))));
   const ilk = iyi(await sat(u, 1, { musteri_id: a.id }));
-  // Kutu E2'den; stok kaydı miadı yakın E1'den düşer. Liste kutuyu esas alır.
+  // Kutu E2'den okutuldu: stok kaydı da E2'den düşer
   const ikinci = iyi(await sat(u, 1, { musteri_id: b.id, karekodlar: [kod(u, 'E2')] }));
   const e1 = await cagir(u, 'E1');
   assert.deepEqual(e1.satislar.map((s) => [s.satis_id, s.musteri_adi, s.okutuldu]), [[ilk.id, 'Sentetik Kişi Bir', false]]);
   const e2 = await cagir(u, 'E2');
   assert.deepEqual(e2.satislar.map((s) => [s.satis_id, s.okutuldu]), [[ikinci.id, true]]);
-  assert.equal(e2.partiler[0].miktar, 5);
+  assert.equal(e2.partiler[0].miktar, 4);
   for (const yol of [`/api/kalite/geri-cagirma/sorgu?ilac_id=${u.id}&parti_no=E1`, '/api/kalite/geri-cagirmalar']) assert.equal((await kasiyer.get(yol)).status, 403);
   assert.equal((await kasiyer.post('/api/kalite/geri-cagirmalar', { ilac_id: u.id, parti_no: 'E1' })).status, 403);
 });
@@ -357,8 +357,8 @@ test('iade, imha ve depoya iade geri çağrılan kutuda sürer', async () => {
   await cagir(u, 'I2');
   const okunan = db.prepare("SELECT gtin, seri_no, parti_no FROM karekod_hareketleri WHERE satis_id = ? AND parti_no = 'I2'").get(s.id);
   iyi(await eczaci.post('/api/iadeler', { satis_id: s.id, kalemler: [{ satis_kalem_id: s.kalemler[0].id, adet: 1 }], karekodlar: [`01${okunan.gtin}21${okunan.seri_no}${GS}17310101${GS}10I2`] }));
-  // Stok kaydı kutuyu I1'den düşmüştü; dönen kutu geri çağrılan I2'dir ve satılabilir stoğa karışmaz
-  assert.deepEqual([partide(u, 'I1'), partide(u, 'I2'), stok(u), partiToplami(u)], [2, 5, 7, 7]);
+  // Okutulan kutular kendi partilerinden düştü; dönen kutu geri çağrılan I2'dir ve satılabilir stoğa karışmaz
+  assert.deepEqual([partide(u, 'I1'), partide(u, 'I2'), stok(u), partiToplami(u)], [3, 4, 7, 7]);
 
   const adaylar = (await eczaci.get('/api/kalite/imha-adaylari')).data;
   const aday = adaylar.find((a) => a.ilac_adi === u.ad || a.ad === u.ad);
@@ -369,7 +369,7 @@ test('iade, imha ve depoya iade geri çağrılan kutuda sürer', async () => {
   const satir = depo.gruplar.flatMap((g) => g.kalemler).find((k) => k.parti_id === parti);
   assert.ok(satir?.geri_cagirma);
   iyi(await eczaci.post('/api/depo-iade', { kalemler: [{ parti_id: parti, adet: 1 }] }));
-  assert.equal(partide(u, 'I2'), 3);
+  assert.equal(partide(u, 'I2'), 2);
 });
 
 test('açık kayıt dizinden okunur: satışta çalışan sorgunun kendisi tabloyu taramaz', (t) => {

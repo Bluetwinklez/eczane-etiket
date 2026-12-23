@@ -126,11 +126,24 @@ function iadeYaz({ satis, mevcutKalemler, secilen, stogaAl, karekodlar, karekodI
     const cagrilan = lotlar.size ? karekodlar.filter((k, i) => karekodIlac[i] === kalem.ilac_id && !donen.has(k) && lotlar.has(GC.lotAnahtari(k.parti_no))) : [];
     const cagrilanParti = (id) => lotlar.size > 0 && lotlar.has(GC.lotAnahtari(db.prepare('SELECT parti_no FROM ilac_partileri WHERE id = ?').get(id)?.parti_no));
 
-    // Urun satildigi partilere geri doner (son dusulen parti once)
+    // Urun satildigi partilere geri doner: once okutulan kutu ciktigi partiye, sonra son dusulen parti once
     let kalan = adet;
     const dagilim = db
       .prepare('SELECT * FROM satis_kalemi_partileri WHERE satis_kalem_id = ? ORDER BY id DESC')
       .all(kalem.id);
+    const partiNosu = new Map(dagilim.map((d) => [d, GC.lotAnahtari(db.prepare('SELECT parti_no FROM ilac_partileri WHERE id = ?').get(d.parti_id)?.parti_no)]));
+    for (const [i, k] of karekodlar.entries()) {
+      const lot = GC.lotAnahtari(k.parti_no);
+      if (kalan <= 0) break;
+      if (!lot || karekodIlac[i] !== kalem.ilac_id || donen.has(k)) continue;
+      const d = dagilim.find((x) => x.adet > x.iade_edilen && partiNosu.get(x) === lot);
+      if (!d || !partiyeGeriEkle(d.parti_id, 1)) continue;
+      db.prepare('UPDATE satis_kalemi_partileri SET iade_edilen = iade_edilen + 1 WHERE id = ?').run(d.id);
+      d.iade_edilen += 1;
+      kalan -= 1;
+      donen.add(k);
+      if (cagrilan.includes(k)) cagrilan.splice(cagrilan.indexOf(k), 1);
+    }
     for (const d of dagilim) {
       if (kalan <= 0) break;
       const geriAlinabilir = d.adet - d.iade_edilen;

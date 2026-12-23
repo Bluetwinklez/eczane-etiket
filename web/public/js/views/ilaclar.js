@@ -269,7 +269,7 @@
 
     const modal = UI.openModal(`
       <h3 class="modal-genis">Partiler — ${UI.esc(ilac.ad)}</h3>
-      <p class="form-ipucu">Satışlarda stok, SKT'si en yakın partiden başlayarak düşülür (FEFO).</p>
+      <p class="form-ipucu">Karekodu okutulan kutu kendi partisinden düşülür; okutulmayanlar SKT'si en yakın partiden (FEFO).</p>
       <table>
         <thead><tr><th>Parti No</th><th>SKT</th><th class="num">Kalan / Giriş</th><th>Kaynak</th><th>Giriş Tarihi</th>${yazabilir ? '<th></th>' : ''}</tr></thead>
         <tbody>${satirlar}</tbody>

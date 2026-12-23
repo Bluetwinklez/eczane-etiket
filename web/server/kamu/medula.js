@@ -398,7 +398,7 @@ function aktar(subeId, kullaniciId, veri, karar = null) {
           const k = kod.gtin && kalemler.find((x) => gtinAnahtar(x.ilac.barkod) === gtinAnahtar(kod.gtin));
           if (!k) continue;
           if (!okutulan.has(k.ilac.id)) okutulan.set(k.ilac.id, new Map());
-          GC.okutulanEkle(okutulan.get(k.ilac.id), kod.parti_no);
+          GC.okutulanEkle(okutulan.get(k.ilac.id), kod.parti_no, kod.skt);
         }
         for (const k of kalemler) {
           const birim = k.adet ? Math.round((k.tutar / k.adet) * 100) / 100 : 0;
