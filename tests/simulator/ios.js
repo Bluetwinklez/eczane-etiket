@@ -6,7 +6,7 @@ const os = require('node:os');
 const path = require('node:path');
 const readline = require('node:readline');
 const { spawn } = require('node:child_process');
-const { bekle, komut, kosulBekle } = require('./ortak');
+const { agAdresi, bekle, komut, kosulBekle } = require('./ortak');
 
 const PAKET = 'com.bluetwinklez.eczam';
 const simctl = (...a) => komut('xcrun', ['simctl', ...a], { sure: 240000 });
@@ -23,11 +23,7 @@ class Ios {
   #secici;
   #uygulama;
 
-  // Telefon gibi: sunucuya 127.0.0.1 (güvenli bağlam sayılır) değil, bilgisayarın ağ adresiyle bağlanılır.
-  get sunucuAdresi() {
-    const ip = Object.values(os.networkInterfaces()).flat().find((a) => a.family === 'IPv4' && !a.internal && /^(10|192\.168|172\.(1[6-9]|2\d|3[01]))\./.test(a.address))?.address;
-    return `${ip || '127.0.0.1'}:3000`;
-  }
+  sunucuAdresi = `${agAdresi() || '127.0.0.1'}:3000`;
 
   async hazirla({ uygulama, secici } = {}) {
     this.#uygulama = uygulama;
@@ -65,6 +61,17 @@ class Ios {
     await simctl('ui', c.kimlik, 'content_size', buyukYazi ? 'accessibility-extra-extra-extra-large' : 'large');
     return c.ad;
   }
+
+  get telefon() { return this.#kimlik; }
+
+  async sifirla() {
+    await this.kapat();
+    await simctl('uninstall', this.#kimlik, PAKET);
+    await simctl('install', this.#kimlik, this.#uygulama);
+  }
+
+  // Kullanıcının kurup güven verdiği eczane sertifikasının karşılığı.
+  async sertifikaKur(dosya) { await simctl('keychain', this.#kimlik, 'add-root-cert', dosya); }
 
   async ac() {
     await simctl('launch', '--terminate-running-process', this.#kimlik, PAKET, '-AppleLanguages', '(tr)', '-AppleLocale', 'tr_TR');

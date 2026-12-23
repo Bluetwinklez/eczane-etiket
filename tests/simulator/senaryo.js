@@ -117,7 +117,9 @@ async function mobileDon(hash = '#/ozet') {
 }
 
 // ---- Bağlantı ve giriş ----
-async function baglanVeGir({ ilk }) {
+const baglanan = new Set(); // bir telefon yalnız ilk açılışta bağlanır; sonra kendi hatırlamalı
+async function baglanVeGir() {
+  const yeni = !baglanan.has(surucu.telefon);
   const acildi = () => kosulBekle('bağlantı ekranı ya da mobil arayüz', () => surucu.degerlendir("document.readyState === 'complete' && Boolean(document.querySelector('#qr-oku, #uygulama'))"), { sure: 60000 });
   await acildi().catch(async (e) => {
     const { dosya } = await goruntu('ilk-acilis-olmadi');
@@ -126,7 +128,7 @@ async function baglanVeGir({ ilk }) {
     await surucu.ac();
     await acildi();
   });
-  if (ilk) {
+  if (yeni) {
     const { dosya, pay } = await goruntu('baglanti');
     gezilen.push({ tur: turAdi, ekran: 'baglanti', goruntu: dosya });
     if (pay !== null && pay > 0.995) bulgu('hata', 'baglanti', 'Bağlantı ekranı boş', { goruntu: dosya });
@@ -141,6 +143,7 @@ async function baglanVeGir({ ilk }) {
     return /\/mobil\//.test(d.url);
   }, { sure: 60000 });
   sunucuKoku = await surucu.degerlendir('location.origin');
+  baglanan.add(surucu.telefon);
   await kosulBekle('giriş ya da özet ekranı', () => surucu.degerlendir("Boolean(document.querySelector('#sifre-ile, #alt-gezinme:not([hidden]) a'))"), { sure: 30000 });
   await bekle(1500);
   if (await surucu.degerlendir("Boolean(document.querySelector('#giris-form'))")) {
@@ -152,7 +155,7 @@ async function baglanVeGir({ ilk }) {
     gezilen.push({ tur: turAdi, ekran: 'giris', goruntu: dosya });
     await surucu.dokun('#giris-form button[type=submit]');
     await kosulBekle('özet ekranı', () => surucu.degerlendir("location.hash === '#/ozet' && Boolean(document.querySelector('#alt-gezinme:not([hidden]) a'))"), { sure: 30000 });
-    if (!ilk) notlar.push(`${turAdi}: uygulama kapatılıp açılınca oturum sürmedi, yeniden giriş yapıldı.`);
+    if (!yeni) notlar.push(`${turAdi}: uygulama kapatılıp açılınca oturum sürmedi, yeniden giriş yapıldı.`);
   } else notlar.push(`${turAdi}: uygulama yeniden açılınca kayıtlı sunucuya ve oturuma kendiliğinden döndü.`);
 }
 
@@ -187,7 +190,7 @@ async function adim(ekran, is) {
     if (!await surucu.calisiyor().catch(() => false)) {
       bulgu('hata', ekran, 'Uygulama kapandı (çöktü)');
       await surucu.ac();
-      await baglanVeGir({ ilk: false });
+      await baglanVeGir();
     }
     await mobileDon().catch(() => {});
   }
@@ -264,7 +267,7 @@ async function dugme(ad, ekran, yer, is) {
   if (!await surucu.calisiyor().catch(() => false)) {
     bulgu('hata', ekran, `“${ad}” düğmesinden sonra uygulama kapandı`);
     await surucu.ac();
-    await baglanVeGir({ ilk: false });
+    await baglanVeGir();
   }
   await mobileDon().catch((e) => bulgu('hata', ekran, `“${ad}” sonrası uygulamaya dönülemedi: ${e.message}`));
 }
@@ -369,6 +372,60 @@ async function dugmeleriDene() {
   });
 }
 
+// ---- Bağlantı biçimleri: Capacitor köprüsü ve eklentiler hangi adreste çalışıyor ----
+const bicimler = [];
+async function yetenekOlc() {
+  return esZamansiz(surucu, `
+    const C = globalThis.Capacitor;
+    const sureli = (s, ms) => Promise.race([s, new Promise((c) => setTimeout(() => c('YANIT YOK'), ms))]);
+    let yanit = 'köprü yok';
+    if (C?.nativePromise) yanit = await sureli(C.nativePromise('Share', 'canShare', {}).then((v) => 'yanıt: ' + JSON.stringify(v), (e) => 'hata: ' + e.message), 6000);
+    let depo = 'yok';
+    if (globalThis.EczamCihaz) depo = await sureli(EczamCihaz.kimlik().then((k) => k ? 'eşleşmiş' : 'eşleşmemiş', (e) => 'hata: ' + e.message), 6000);
+    return { adres: location.origin, guvenli: isSecureContext, servis: 'serviceWorker' in navigator, kamera: Boolean(navigator.mediaDevices?.getUserMedia), paylasim: Boolean(navigator.share), pano: Boolean(navigator.clipboard?.writeText),
+      platform: C?.getPlatform?.() || 'yok', eklentiler: Object.keys(C?.Plugins || {}).filter((a) => /Barcode|Share|Push|Browser/.test(a)), yanit, depo };`, 25000);
+}
+async function baglantiBicimleri() {
+  turAdi = 'baglanti';
+  const [ip] = surucu.sunucuAdresi.split(':');
+  const saglik = await (await fetch('http://127.0.0.1:3000/api/health?telefon=' + '0'.repeat(32))).json();
+  // Bilgisayardaki "Telefonu Bağla" ekranının yazdığı içerik (web/public/js/views/telefonBagla.js:69)
+  const qr = (koken) => JSON.stringify(['eczam-1', koken, saglik.bilgisayar, saglik.kimlik]);
+  const sertifika = path.join(CIKTI, '..', 'eczam-ca-deneme.crt');
+  const dene = async (ad, baglan) => {
+    console.log('Bağlantı biçimi: ' + ad);
+    try {
+      await surucu.sifirla();
+      await surucu.ac();
+      await kosulBekle('bağlantı ekranı', () => surucu.degerlendir("document.readyState === 'complete' && Boolean(document.querySelector('#qr-oku'))"), { sure: 60000 });
+      if (!bicimler.length) bicimler.push({ ad: 'Uygulamanın kendi bağlantı ekranı (karşılaştırma)', ...await yetenekOlc() });
+      await baglan();
+      await kosulBekle('mobil arayüz', () => surucu.degerlendir("/\\/mobil\\//.test(location.href) && document.readyState === 'complete' && Boolean(document.querySelector('#giris-form'))"), { sure: 45000 });
+      await bekle(1500);
+      const o = { ad, ...await yetenekOlc() };
+      o.goruntu = (await goruntu('bicim-' + (bicimler.length))).dosya;
+      bicimler.push(o);
+    } catch (e) {
+      const g = await goruntu(`bicim-${bicimler.length}-hata`).catch(() => ({}));
+      bicimler.push({ ad, sorun: e.message, goruntu: g.dosya });
+      bulgu('uyari', 'baglanti', `${ad}: ölçülemedi: ${e.message}`, { goruntu: g.dosya });
+    }
+    console.log(JSON.stringify(bicimler.at(-1)));
+  };
+  const yazarak = async () => { await surucu.dokun('#elle'); await surucu.yaz('#adres', surucu.sunucuAdresi); await surucu.dokun('#baglan'); };
+  // Öykünücüde okutulacak kâğıt yok: kamera eklentisinin yalnız yanıtı verilir, gerisi uygulamanın kendi kodu.
+  const okutarak = (koken) => async () => {
+    await surucu.degerlendir(`(() => { const P = Capacitor.Plugins; const sahte = { scanBarcode: async () => ({ ScanResult: ${JSON.stringify(qr(koken))} }) }; try { P.CapacitorBarcodeScanner = sahte; } catch {} if (P.CapacitorBarcodeScanner !== sahte) Capacitor.Plugins = { ...P, CapacitorBarcodeScanner: sahte }; return true; })()`);
+    await surucu.dokun('#qr-oku');
+  };
+  await dene('Adres elle yazıldı, sertifika kurulu değil', yazarak);
+  await dene('QR okutuldu (bilgisayarın varsayılan QR’ı: http)', okutarak(`http://${ip}:3000`));
+  fs.writeFileSync(sertifika, await (await fetch('http://127.0.0.1:3000/eczam-ca.crt')).text());
+  await surucu.sertifikaKur(sertifika);
+  await dene('Adres elle yazıldı, Eczam sertifikası telefonda kurulu', yazarak);
+  await dene('QR okutuldu (https adresi seçilmiş), sertifika kurulu', okutarak(`https://${ip}:3443`));
+}
+
 // ---- Turlar ----
 const TURLAR = [
   { ad: 'kucuk-acik-tr', boy: 'kucuk', tam: true },
@@ -382,7 +439,7 @@ async function tur(t) {
   const cihaz = await surucu.cihazAyarla(t);
   console.log(`== Tur ${t.ad}: ${cihaz}`);
   await surucu.ac();
-  await baglanVeGir({ ilk: t.tam || (platform === 'ios' && t.boy === 'buyuk') });
+  await baglanVeGir();
   if (t.dil) {
     await git('#/profil');
     await oturmasiniBekle();
@@ -424,6 +481,8 @@ function ozetYaz(bilgi, sure) {
     '### Galeriden gönderilen fatura',
     ...faturalar.map((f) => `- ${f.yol}: **${f.okundu ? 'OKUNDU' : 'OKUNMADI'}** (Fatura #${f.id}, durum “${f.durum}”, ${f.kalem} kalem, no ${f.fatura_no || 'yok'}, toplam ${f.toplam ?? 'yok'}, ${f.sure} sn, ${f.goruntu})`),
     faturalar.length ? `- Okunmayan fatura bu çalıştırmada ${KATI ? 'işi düşürür (strict açık).' : 'yalnız yazılır, işi düşürmez (strict kapalı).'}` : '- Fatura gönderilemedi.',
+    ...(bicimler.length ? ['### Bağlantı biçimleri ve telefon eklentileri', '| Bağlantı | Adres | Capacitor | Eklenti çağrısı (Share.canShare) | Eczam cihaz deposu | Güvenli bağlam | Servis çalışanı | Web kamerası |', '|---|---|---|---|---|---|---|---|',
+      ...bicimler.map((b) => b.sorun ? `| ${b.ad} | ölçülemedi: ${h(b.sorun)} | | | | | | |` : `| ${b.ad} | ${b.adres} | ${b.platform} (${b.eklentiler.join(', ') || 'eklenti yok'}) | ${h(b.yanit)} | ${h(b.depo)} | ${b.guvenli ? 'evet' : 'hayır'} | ${b.servis ? 'var' : 'yok'} | ${b.kamera ? 'var' : 'yok'} |`)] : []),
     '### Kabukta çalışmayan ya da denenemeyen düğmeler',
     '| Düğme | Ekran | Durum | Sonuç | Dosya/satır | Görüntü |', '|---|---|---|---|---|---|',
     ...dugmeler.map((d) => `| ${h(d.ad)} | ${d.ekran} | ${d.calisir === false ? '**çalışmıyor**' : d.calisir ? 'çalışıyor' : 'belirsiz'} | ${h(d.sonuc)} | ${d.yer} | ${h(d.goruntu)} |`),
@@ -434,7 +493,7 @@ function ozetYaz(bilgi, sure) {
   ];
   const metin = satirlar.join('\n\n').replace(/\|\n\n\|/g, '|\n|').replace(/\n\n- /g, '\n- ');
   fs.writeFileSync(path.join(CIKTI, 'ozet.md'), metin + '\n');
-  fs.writeFileSync(path.join(CIKTI, 'ozet.json'), JSON.stringify({ platform, bilgi, sure, bulgular, dugmeler, faturalar, gezilen, notlar }, null, 2));
+  fs.writeFileSync(path.join(CIKTI, 'ozet.json'), JSON.stringify({ platform, bilgi, sure, bulgular, dugmeler, faturalar, bicimler, gezilen, notlar }, null, 2));
   if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, metin + '\n');
 }
 
@@ -450,6 +509,7 @@ function ozetYaz(bilgi, sure) {
         await surucu.kapat().catch(() => {});
       }
     }
+    await baglantiBicimleri().catch((e) => bulgu('hata', 'baglanti', 'Bağlantı biçimleri denenemedi: ' + e.message));
     if (await surucu.gunluk(path.join(CIKTI, 'cihaz-gunlugu.txt')).catch(() => false)) bulgu('hata', 'uygulama', 'Cihazda uygulama çökmesi kaydı var (cihaz-gunlugu.txt)');
   } catch (e) {
     bulgu('hata', 'hazirlik', e.message);

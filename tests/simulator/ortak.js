@@ -1,6 +1,7 @@
 // Sürücülerin ortak parçaları: komut çalıştırma, bekleme, sayfada kod çalıştırma ve boş ekran denetimi.
 'use strict';
 const { execFile } = require('node:child_process');
+const os = require('node:os');
 const zlib = require('node:zlib');
 
 const bekle = (ms) => new Promise((coz) => setTimeout(coz, ms));
@@ -41,6 +42,9 @@ async function esZamansiz(surucu, govde, sure = 20000) {
   if (sonuc.hata) throw new Error(sonuc.hata);
   return sonuc.v;
 }
+
+// Telefon gibi: sunucuya 127.0.0.1 (güvenli bağlam sayılır) değil, bilgisayarın yerel ağ adresiyle bağlanılır.
+const agAdresi = () => Object.values(os.networkInterfaces()).flat().find((a) => a.family === 'IPv4' && !a.internal && /^(10|192\.168|172\.(1[6-9]|2\d|3[01]))\./.test(a.address))?.address;
 
 // PNG'nin en sık renginin payı (0-1). Durum çubuğu ve alt gezinme dışarıda kalsın diye orta %70 ölçülür.
 function tekRenkPayi(png) {
@@ -94,4 +98,4 @@ function tekRenkPayi(png) {
   return toplam ? Math.max(...sayac.values()) / toplam : null;
 }
 
-module.exports = { bekle, komut, kosulBekle, esZamansiz, tekRenkPayi };
+module.exports = { agAdresi, bekle, komut, kosulBekle, esZamansiz, tekRenkPayi };

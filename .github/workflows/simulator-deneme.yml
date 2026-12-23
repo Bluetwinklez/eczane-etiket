@@ -23,7 +23,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: simulator-deneme-${{ github.ref }}
+  group: simulator-deneme-${{ github.ref }}-${{ inputs.platform || 'ikisi' }}
   cancel-in-progress: true
 
 env:

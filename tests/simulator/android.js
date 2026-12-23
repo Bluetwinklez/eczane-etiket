@@ -1,7 +1,7 @@
 // Android öykünücüsü: adb + uiautomator (yerel pencereler) ve WebView hata ayıklama kapısı (sayfa içi).
 'use strict';
 const fs = require('node:fs');
-const { bekle, komut, kosulBekle } = require('./ortak');
+const { agAdresi, bekle, komut, kosulBekle } = require('./ortak');
 
 const PAKET = 'com.bluetwinklez.eczam';
 const KAPI = 9333;
@@ -10,7 +10,8 @@ const kabuk = (...a) => adb('shell', ...a);
 
 class Android {
   platform = 'android';
-  sunucuAdresi = '10.0.2.2:3000';
+  sunucuAdresi = `${agAdresi() || '10.0.2.2'}:3000`;
+  telefon = 'android'; // tek öykünücü; tur yalnız boyutu değiştirir
   sayfaHatalari = [];
   #soket;
   #no = 0;
@@ -98,8 +99,41 @@ class Android {
     return r.result.value;
   }
 
+  async sifirla() {
+    await this.kapat();
+    await kabuk('pm', 'clear', PAKET);
+  }
+
+  // Kullanıcının Ayarlar'dan kurduğu eczane sertifikasının karşılığı (kullanıcı deposu; sistem deposuna dokunulmaz).
+  async sertifikaKur(dosya) {
+    await adb('root');
+    await bekle(3000);
+    await adb('wait-for-device');
+    const ozet = (await komut('openssl', ['x509', '-in', dosya, '-noout', '-subject_hash_old'])).trim();
+    const dizin = '/data/misc/user/0/cacerts-added';
+    await kabuk('mkdir', '-p', dizin);
+    await adb('push', dosya, `${dizin}/${ozet}.0`);
+    await kabuk('chown', '-R', 'system:system', dizin);
+    await kabuk('chmod', '755', dizin);
+    await kabuk('chmod', '644', `${dizin}/${ozet}.0`);
+    await kabuk('restorecon', '-R', dizin);
+  }
+
   // Gerçek dokunma olayı: düğmenin üstünü başka bir şey örtüyorsa hata verir.
+  // Klavye kapanırken sayfa kayarsa dokunuş boşa düşebilir; tıklama öğeye ulaşmadıysa yeniden dokunulur.
   async dokun(secici) {
+    for (let deneme = 0; deneme < 3; deneme++) {
+      const no = ++this.#no;
+      await this.#birKezDokun(secici, no);
+      await bekle(500);
+      const bosa = await this.degerlendir(`globalThis.__simBekle === ${no} && globalThis.__simTik !== ${no}`).catch(() => false);
+      if (!bosa) return;
+      console.log(`Dokunuş ${secici} öğesine ulaşmadı, yeniden deneniyor`);
+    }
+    throw new Error(`${secici} öğesine üç kez dokunuldu, tıklama ulaşmadı`);
+  }
+
+  async #birKezDokun(secici, no) {
     // Geç gelen bir bölüm öğeyi kaydırabilir: yeri iki ölçümde aynı kalınca dokunulur.
     let onceki = '';
     const yer = await kosulBekle(`dokunulacak öğe ${secici}`, async () => {
@@ -109,6 +143,7 @@ class Android {
       return ayni ? o : null;
     }, { sure: 10000 });
     if (yer.orten) throw new Error(`${secici} öğesine dokunulamıyor; üstünde: ${yer.orten}`);
+    await this.degerlendir(`(() => { globalThis.__simBekle = ${no}; const e = [...document.querySelectorAll(${JSON.stringify(secici)})].find((x) => x.getClientRects().length); e?.addEventListener('click', () => { globalThis.__simTik = ${no}; }, { capture: true, once: true }); return true; })()`);
     const nokta = [{ x: yer.x, y: yer.y }];
     await this.#gonder('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: nokta });
     await this.#gonder('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
