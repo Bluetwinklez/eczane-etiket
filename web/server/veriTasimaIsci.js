@@ -31,10 +31,12 @@ async function calistir(baglanti) {
     parentPort.postMessage({ yedek: sonuc.dosya, yedekMs: performance.now() - bas });
   }
   const bas = performance.now();
-  tablolariAktar(hazir, secenekler,
+  const sonuclar = tablolariAktar(hazir, secenekler,
     (islenen) => parentPort.postMessage({ islenen }),
     (sonuc) => parentPort.postMessage({ sonuc })
   );
+  // İptalde önceden bildirilen geçmiş satış sonucu değişmiş olabilir; kesin liste sonda gönderilir
+  if (sonuclar.some((s) => s.iptal)) parentPort.postMessage({ sonuclar });
   parentPort.postMessage({ aktarimMs: performance.now() - bas });
 }
 

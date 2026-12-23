@@ -6,7 +6,7 @@ const path = require('node:path');
 const fs = require('node:fs');
 const { db, dbContext, aktarimIzleriniTemizle, ayarOku, ayarYaz } = require('../db');
 const { tablolariAktar } = require('../veriTasimaIsi');
-const { okumaHatasiMetni } = require('../veriOkuyucu');
+const { okumaHatasiMetni, EN_FAZLA_SATIR } = require('../veriOkuyucu');
 const { dosyaCoz, tabloBayti } = require('../veriDosyaCoz');
 const V = require('../veriTasima');
 const GC = require('../geriCagirma');
@@ -19,6 +19,8 @@ const agirIs = require('../agirIs');
 const { hucreOkuyucu } = require('../veriTurleri');
 const { tabloOnerileri, bayrakOnerileri } = require('../tabloOneri');
 const { arkaYaziciBasladi, arkaIs } = require('../yazmaKilidi');
+const gecmisSatis = require('../gecmisSatis');
+const { satirSayisi, DISK_ESIGI } = require('../tabloDisk');
 
 const router = express.Router();
 // Analiz edilen dosyalar kisa sure bellekte tutulur (kullaniciya ozel)
@@ -50,6 +52,11 @@ function geciciEkle(o, yol) {
   (o.geciciler ??= new Set()).add(yol);
   oturumuIzle(o);
 }
+// Dosyaya alınan büyük tabloların geçici dosyası da analizle birlikte silinir
+function diskleriEkle(o, tablolar) {
+  for (const t of tablolar) if (t.disk) geciciEkle(o, t.disk.yol);
+}
+const diskleriSil = (tablolar) => { for (const t of tablolar) if (t.disk) yedekIsleri.geciciSil(t.disk.yol); };
 function temizle() {
   const simdi = Date.now();
   for (const [k, v] of oturumlar) if (simdi - v.zaman > OMUR) oturumSil(k);
@@ -61,6 +68,10 @@ function bayraklar(t) {
   if (t.yalniz_onizleme) return [];
   if (t.bayraklar === undefined) Object.defineProperty(t, 'bayraklar', { value: bayrakOnerileri(t) });
   return t.bayraklar;
+}
+function yasakSutunlar(t) {
+  if (t.yasaklar === undefined) Object.defineProperty(t, 'yasaklar', { value: gecmisSatis.yasakSutunlar(t) });
+  return t.yasaklar;
 }
 function yeniOturum(req) {
   const kendi = [...oturumlar.values()].filter((v) => v.kullanici === req.user.id).sort((a, b) => a.zaman - b.zaman);
@@ -101,12 +112,16 @@ function ozet(t, id, kullaniciId) {
   const oneriler = Object.fromEntries(Object.keys(V.ALANLAR).map((k) => [k, V.eslestir(k, esleme)]));
   const oku = hucreOkuyucu(t);
   if (profil) oneriler[tur] = JSON.parse(profil.eslestirme);
+  const yasaklar = yasakSutunlar(t);
+  for (const i of yasaklar) delete oneriler.gecmis_satis[i];
   return {
     id, kaynak: t.kaynak, satir_sayisi: t.satirlar.length, toplam_satir: t.sql_kaynak ? t.toplam_satir : (t.toplam_satir ?? t.satirlar.length),
     kesildi: Boolean(t.kesildi), kesme_uyarisi: t.kesme_uyarisi || null,
     atlanan_satir: t.atlanan_satir || 0,
     okuma_uyarilari: t.okuma_uyarilari || [],
     hareket_uyarisi: tur === 'urun' && V.hareketListesiMi(t.asil_basliklar || t.basliklar) ? V.HAREKET_UYARISI : null,
+    gecmis_yasak: yasaklar, gecmis_satiri: satirSayisi(t),
+    gecmis_onerisi: V.hareketListesiMi(t.basliklar) && !V.eksikAlan('gecmis_satis', oneriler.gecmis_satis),
     basliklar: t.basliklar, ornek: t.satirlar.slice(0, 5).map((s) => s.map((_, i) => oku(s, i))), tur: t.sql_kaynak ? null : tur,
     eslestirme: t.sql_kaynak ? {} : oneriler[tur], oneriler, profil_adi: profil?.ad, bayraklar: bayraklar(t), birlestirme: t.birlestirme || null,
     ...(t.sql_kaynak && {
@@ -252,6 +267,7 @@ async function zipSonucu(yol, ad, sifre, secenek) {
 function sonucuEkle(req, o, r) {
   const ilk = o.tablolar.length;
   for (const yol of r.geciciler || []) geciciEkle(o, yol);
+  diskleriEkle(o, r.tablolar);
   let kalan = dosyaYeri(o);
   for (const t of r.tablolar) {
     if (!t.sql_kaynak && kalan-- <= 0) continue;
@@ -354,9 +370,13 @@ yerel.post('/sql/hazirla', async (req, res) => {
   if (!ayar) return res.status(400).json({ error: 'SQL kullanıcı adını ve şifresini girin.' });
   try {
     const hazir = await Y.sqlTabloHazirla(t, ayar);
-    if (oturumGetir(req, token) !== o) return res.status(409).json({ error: 'Analizin süresi doldu. Veritabanını yeniden okuyun.' });
+    if (oturumGetir(req, token) !== o) {
+      if (hazir) diskleriSil([hazir]);
+      return res.status(409).json({ error: 'Analizin süresi doldu. Veritabanını yeniden okuyun.' });
+    }
     if (o.tablolar[id] !== t) return res.json({ tablo: ozet(o.tablolar[id], id, req.user.id) });
     if (!hazir) return res.status(409).json({ error: 'Tablonun sütunları değişti. Veritabanını yeniden okuyun.' });
+    diskleriEkle(o, [hazir]);
     if (oturumBayti(o) - tabloBayti(t) + tabloBayti(hazir) > butce.token) return res.status(413).json({ error: BUTCE_HATASI });
     hazir.dosya_ozeti = V.tabloOzeti(hazir);
     o.tablolar[id] = hazir;
@@ -433,6 +453,7 @@ router.post('/zip/ac', async (req, res) => {
     const r = await zipSonucu(a.yol, a.ad, sifre, istekIptali(res));
     if (oturumGetir(req, token) !== o) {
       for (const yol of r.geciciler) yedekIsleri.geciciSil(yol);
+      diskleriSil(r.tablolar);
       return res.status(409).json({ error: 'Analizin süresi doldu. Dosyayı yeniden seçin.' });
     }
     for (const t of r.tablolar) {
@@ -463,7 +484,11 @@ router.post('/yedek/hazirla', async (req, res) => {
   }
   try {
     const hazir = await Y.yedekTabloHazirla(t, butce.token, istekIptali(res));
-    if (oturumGetir(req, token) !== o) return res.status(409).json({ error: 'Analizin süresi doldu. Yedek dosyasını yeniden seçin.' });
+    if (oturumGetir(req, token) !== o) {
+      diskleriSil([hazir]);
+      return res.status(409).json({ error: 'Analizin süresi doldu. Yedek dosyasını yeniden seçin.' });
+    }
+    diskleriEkle(o, [hazir]);
     if (o.tablolar[id] !== t) return res.json({ tablo: ozet(o.tablolar[id], id, req.user.id) });
     if (oturumBayti(o) - tabloBayti(t) + tabloBayti(hazir) > butce.token) return res.status(413).json({ error: BUTCE_HATASI });
     hazir.dosya_ozeti = V.tabloOzeti(hazir);
@@ -477,7 +502,7 @@ router.post('/yedek/hazirla', async (req, res) => {
 
 // ---- Tablo birleştirme: stok, barkod ya da fiyat başka tablodaysa anahtar sütunla eklenir ----
 const asilTablo = (o, id) => o.asillar?.get(id) || o.tablolar[id];
-const tasinan = (t) => ({ kaynak: t.kaynak, basliklar: t.basliklar, turler: t.turler, satirlar: t.satirlar });
+const tasinan = (t) => ({ kaynak: t.kaynak, basliklar: t.basliklar, turler: t.turler, satirlar: t.satirlar, disk: t.disk });
 function birlestirilecek(o, id) {
   const t = Number.isInteger(id) && id >= 0 ? o?.tablolar[id] : null;
   if (!t) return { hata: 'Tablo bulunamadı. Dosyayı yeniden seçin.' };
@@ -534,21 +559,29 @@ router.post('/birlestir', async (req, res) => {
     const topla = e.kural === 'ilk' ? [] : secili(['stok', 'bakiye', 'alacak']).filter((i) => !reddet.includes(i));
     liste.push({ id: e.id, t: ek.t, sutun: e.sutun, ek_sutun: e.ek_sutun, topla, reddet, kural: e.kural === 'ilk' ? 'ilk' : 'otomatik' });
   }
+  // Fiş başlığı + fiş satırı gibi büyük satış tabloları bütün satırlarıyla dosyada birleştirilir
+  const buyuk = ana.t.disk || liste.some((e) => e.t.disk)
+    || (ana.t.satirlar.length > DISK_ESIGI && V.buyukTabloMu([...ana.t.basliklar, ...liste.flatMap((e) => e.t.basliklar)]));
+  const diskYolu = buyuk ? yedekIsleri.geciciAc() : null;
   try {
     const kalan = butce.token - oturumBayti(o) + (o.asillar?.has(id) ? tabloBayti(onceki) : 0);
     const r = await agirIs.calistir('veriBirlestir', {
-      ana: tasinan(ana.t), enCokBayt: Math.max(0, kalan),
+      ana: tasinan(ana.t), enCokBayt: Math.max(0, kalan), disk: diskYolu ? { yol: diskYolu, enCokSatir: EN_FAZLA_SATIR } : null,
       ekler: liste.map((e) => ({ tablo: tasinan(e.t), sutun: e.sutun, ek_sutun: e.ek_sutun, topla: e.topla, reddet: e.reddet }))
     }, istekIptali(res));
-    if (oturumGetir(req, token) !== o || o.tablolar[id] !== onceki) return res.status(409).json({ error: 'Tablo bu sırada değişti. Yeniden deneyin.' });
+    if (oturumGetir(req, token) !== o || o.tablolar[id] !== onceki) {
+      if (diskYolu) yedekIsleri.geciciSil(diskYolu);
+      return res.status(409).json({ error: 'Tablo bu sırada değişti. Yeniden deneyin.' });
+    }
+    if (diskYolu) geciciEkle(o, diskYolu);
     const yeni = {
-      ...ana.t, basliklar: r.basliklar, turler: r.turler, satirlar: r.satirlar, asil_basliklar: ana.t.basliklar,
+      ...ana.t, disk: r.disk, basliklar: r.basliklar, turler: r.turler, satirlar: r.satirlar, asil_basliklar: ana.t.basliklar,
       // Aynı adlı ikinci sütun ve toplanamayan sütun kendiliğinden eşleştirilmez
       esleme_basliklari: [...ana.t.basliklar, ...r.ek_sutunlar.map((s) => (s.cakisan || liste[s.ek].reddet.includes(s.sutun) ? '' : liste[s.ek].t.basliklar[s.sutun]))],
       dosya_ozeti: V.tabloOzeti(ana.t),
       birlestirme: liste.map((e, i) => ({
         id: e.id, kaynak: e.t.kaynak, sutun: e.sutun, ek_sutun: e.ek_sutun, kural: e.kural, baslik: ana.t.basliklar[e.sutun], ek_baslik: e.t.basliklar[e.ek_sutun], ...r.bilgi[i],
-        uyari: e.reddet.length ? `${e.reddet.map((k) => e.t.basliklar[k]).join(', ')} hareket dökümünden geliyor; toplanmadı ve kendiliğinden eşleştirilmedi.` : null
+        uyari: tur === 'gecmis_satis' && r.bilgi[i].cok ? 'Bir satıra birden çok kayıt düştü ve yalnız ilki alındı. Satılan ürünlerin olduğu tabloyu asıl tablo yapın, fiş tablosunu ona ekleyin.' : e.reddet.length ? `${e.reddet.map((k) => e.t.basliklar[k]).join(', ')} hareket dökümünden geliyor; toplanmadı ve kendiliğinden eşleştirilmedi.` : null
       }))
     };
     (o.asillar ??= new Map()).set(id, ana.t);
@@ -556,6 +589,7 @@ router.post('/birlestir', async (req, res) => {
     baytButcesi(o, o.tablolar.length);
     return res.json({ tablo: ozet(yeni, id, req.user.id) });
   } catch (err) {
+    if (diskYolu) yedekIsleri.geciciSil(diskYolu);
     return birlestirmeHatasi(res, err);
   }
 });
@@ -644,6 +678,7 @@ async function zipAnaliz(req, res, o, ad, sifreli) {
   }
   if (res.destroyed || oturumlar.get(o.token) !== o) {
     for (const yol of r.geciciler || []) yedekIsleri.geciciSil(yol);
+    diskleriSil(r.tablolar);
     return res.destroyed ? undefined : res.status(409).json({ error: 'Analizin süresi doldu. Dosyayı yeniden seçin.' });
   }
   const yanit = sonucuEkle(req, o, r);
@@ -695,9 +730,12 @@ router.post('/analiz', yedekYukle, govdeOku, async (req, res) => {
     if (err?.code === 'AGIR_IS_SIRA_DOLU') return res.status(503).json({ error: 'Program şu anda meşgul; biraz sonra yeniden deneyin.' });
     return res.status(422).json({ error: 'Dosya okunamadı. Daha küçük parçalar hâlinde yüklemeyi deneyin.' });
   }
-  if (res.destroyed) return undefined;
-  if (oturumlar.get(o.token) !== o) return res.status(409).json({ error: 'Analizin süresi doldu. Dosyayı yeniden seçin.' });
   const { tablolar, uyarilar, dosyaOzeti } = cozum;
+  if (res.destroyed || oturumlar.get(o.token) !== o) {
+    diskleriSil(tablolar);
+    return res.destroyed ? undefined : res.status(409).json({ error: 'Analizin süresi doldu. Dosyayı yeniden seçin.' });
+  }
+  diskleriEkle(o, tablolar);
   for (const t of tablolar) t.dosya_adi = ad;
   const ilk = o.tablolar.length;
   o.tablolar.push(...tablolar.slice(0, dosyaYeri(o)));
@@ -719,6 +757,7 @@ function istekCoz(req, is) {
   const kullanilan = new Set();
   for (const [i, alan] of Object.entries(is.eslestirme || {})) {
     if (!/^(0|[1-9]\d*)$/.test(i) || Number(i) >= t.basliklar.length || !Object.hasOwn(V.ALANLAR[is.tur], alan)) continue;
+    if (is.tur === 'gecmis_satis' && yasakSutunlar(t).includes(Number(i))) return { hata: `"${t.basliklar[i]}" sütunu kimlik, tanı ya da reçete bilgisi içeriyor; geçmiş satışlara alınmaz.` };
     if (kullanilan.has(alan)) return { hata: 'Bir alan birden fazla sütuna eşleştirilemez.' };
     kullanilan.add(alan);
     eslestirme[i] = alan;
@@ -771,11 +810,28 @@ router.post('/profil', (req, res) => {
   res.json({ ad });
 });
 
+// Geçmiş satışların denemesi işçide yapılır: yüz binlerce satırda kasalar beklemez, yazma kilidi alınmaz.
+const gecmisKuru = (req, liste, iptal) => agirIs.calistir('gecmisSatisKuru', {
+  subeId: req.hedefSube, hazir: liste.map((h) => ({ t: gecmisSatis.isTablosu(h.t), eslestirme: h.eslestirme, haric: h.haric }))
+}, { ...iptal, zamanAsimi: 10 * 60 * 1000 });
+function denemeHatasi(res, err) {
+  if (res.writableEnded || res.destroyed) return undefined;
+  if (err?.code === 'AGIR_IS_SIRA_DOLU') return res.status(503).json({ error: 'Program şu anda meşgul; biraz sonra yeniden deneyin.' });
+  return res.status(422).json({ error: 'Satış geçmişi okunamadı. Dosyayı yeniden seçip deneyin.' });
+}
+
 // Kuru calistirma (tek tablo): kac kayit eklenecek / guncellenecek / atlanacak / hatali
-router.post('/onizle', subeBelirle, (req, res) => {
+router.post('/onizle', subeBelirle, async (req, res) => {
   const c = istekCoz(req, req.body || {});
   if (c.hata) return res.status(400).json({ error: c.hata });
-  const rapor = V.aktar(req.body.tur, c.t, c.eslestirme, { ...secenek(req, true), haric: c.haric });
+  let rapor;
+  if (req.body.tur === 'gecmis_satis') {
+    try {
+      [rapor] = await gecmisKuru(req, [c], istekIptali(res));
+    } catch (err) {
+      return denemeHatasi(res, err);
+    }
+  } else rapor = V.aktar(req.body.tur, c.t, c.eslestirme, { ...secenek(req, true), haric: c.haric });
   const onceki = V.oncekiAktarimBul(V.tabloOzeti(c.t));
   if (onceki) rapor.onceki_aktarim = onceki;
   res.json(rapor);
@@ -793,16 +849,35 @@ function aktarimHazirla(req) {
     idler.add(Number(is.id));
     hazir.push({ ...c, tur: is.tur });
   }
-  const sira = { tedarikci: 0, musteri: 1, urun: 2 };
+  // Geçmiş satışlar en sonda: aynı anda gelen ürün ve müşterilerle de eşleşir
+  const sira = { tedarikci: 0, musteri: 1, urun: 2, gecmis_satis: 3 };
   hazir.sort((a, b) => sira[a.tur] - sira[b.tur]);
   return { hazir };
 }
 
 // Kuru calistirma (secili tum tablolar): hicbir sey yazmadan rapor ve karsilastirma doner
-router.post('/kuru-calistir', subeBelirle, (req, res) => {
+router.post('/kuru-calistir', subeBelirle, async (req, res) => {
   const { hazir, hata } = aktarimHazirla(req);
   if (hata) return res.status(400).json({ error: hata });
-  const rapor = V.kuruCalistir(hazir, secenek(req, true));
+  const gecmis = hazir.filter((h) => h.tur === 'gecmis_satis');
+  const rapor = V.kuruCalistir(hazir.filter((h) => h.tur !== 'gecmis_satis'), secenek(req, true));
+  if (gecmis.length) {
+    let raporlar;
+    try {
+      raporlar = await gecmisKuru(req, gecmis, istekIptali(res));
+    } catch (err) {
+      return denemeHatasi(res, err);
+    }
+    const toplam = { eklendi: 0, guncellendi: 0, atlandi: 0, hatali: 0 };
+    for (const r of raporlar) {
+      for (const k of Object.keys(toplam)) toplam[k] += r[k];
+      if (r.gecmis.eslesmeyen && gecmis.length < hazir.length) r.dikkat.push('Seçili ürün ve müşteri listeleri satışlardan önce aktarılır; eşleşmeyen sayısı aktarımda azalabilir.');
+    }
+    rapor.tablolar.push(...raporlar);
+    rapor.turler.gecmis_satis = toplam;
+    // Yalnız geçmiş satış varsa stok ve bakiye karşılaştırması anlamsızdır
+    if (gecmis.length === hazir.length) rapor.karsilastirma = null;
+  }
   const onceki = V.oncekiAktarimBul(V.dosyaOzetiHesapla(hazir), hazir.map((h) => V.tabloOzeti(h.t)));
   res.json({ ...rapor, onceki_aktarim: onceki });
 });
@@ -847,6 +922,16 @@ async function aktarimBaslatHazirlik(req, hazir, { yedekIsciye = false } = {}) {
       }
     };
   }
+  const farkli = gecmisSatis.farkliEslestirmeVarMi(hazir, req.hedefSube);
+  if (farkli) {
+    return {
+      status: 409,
+      body: {
+        error: `Bu satışlar daha önce başka bir sütun eşleştirmesiyle alınmış ("${farkli.dosya_adi}"). Yeniden almadan önce o aktarımı geri alın; yoksa satışlar iki kez görünür.`,
+        kod: 'gecmis_farkli_eslestirme'
+      }
+    };
+  }
   const geriCagirma = geriCagirmaUyarisi(req, hazir);
   if (geriCagirma) return { status: 409, body: geriCagirma };
   let yedekSonuc = null;
@@ -882,6 +967,7 @@ router.post('/aktar', subeBelirle, (req, res) => arkaIs(async () => {
   if (surenAktarim(veritabani)) return res.status(409).json({ error: 'Bu veritabanında aktarım sürüyor.' });
   const { hazir, hata } = aktarimHazirla(req);
   if (hata) return res.status(400).json({ error: hata });
+  if (veritabani && hazir.some((h) => h.tur === 'gecmis_satis')) return res.status(400).json({ error: 'Geçmiş satışlar arka planda aktarılır (/aktarim).' });
   dogrudanAktarilan.add(veritabani);
   let on;
   try {
@@ -902,6 +988,17 @@ router.post('/aktar', subeBelirle, (req, res) => arkaIs(async () => {
   });
 }, { bekle: true }));
 
+// Aktarılan büyük tablonun dosyası, analiz kapansa da aktarım bitene kadar silinmez.
+function dosyalariAyir(hazir) {
+  const yollar = hazir.filter((h) => h.tur === 'gecmis_satis' && h.t.disk).map((h) => h.t.disk.yol);
+  const sahipler = yollar.map((yol) => [...oturumlar.values()].find((o) => o.geciciler?.delete(yol)));
+  return () => yollar.forEach((yol, i) => {
+    const o = sahipler[i];
+    if (o && oturumlar.get(o.token) === o) o.geciciler.add(yol);
+    else yedekIsleri.geciciSil(yol);
+  });
+}
+
 router.post('/aktarim', subeBelirle, async (req, res) => {
   temizle();
   const veritabani = veritabaniDosyasi();
@@ -915,11 +1012,15 @@ router.post('/aktarim', subeBelirle, async (req, res) => {
   if (hata) return res.status(400).json({ error: hata });
   const on = await aktarimBaslatHazirlik(req, hazir, { yedekIsciye: Boolean(veritabani) });
   if (on.status) return res.status(on.status).json(on.body);
-  const secenekler = { ...secenek(req, false), aktarimId: on.aktarimId };
+  const iptal = new SharedArrayBuffer(4);
+  // mola: geçmiş satış yazılırken her partiden sonra yazma kilidi bu kadar boş kalır (ms)
+  const secenekler = { ...secenek(req, false), aktarimId: on.aktarimId, ...(veritabani && { iptal, mola: 12 }) };
+  const isciTablolari = hazir.map((h) => (h.tur === 'gecmis_satis' ? { ...h, t: gecmisSatis.isTablosu(h.t) } : h));
   const is = {
     kullanici: req.user.id, veritabani, zaman: Date.now(), durum: 'suruyor',
     asama: veritabani ? 'yedek' : 'aktarim', sureler: { yedek_ms: null, aktarim_ms: null },
-    islenen: 0, toplam: hazir.reduce((n, h) => n + h.t.satirlar.length, 0), sonuclar: [],
+    islenen: 0, toplam: hazir.reduce((n, h) => n + (h.tur === 'gecmis_satis' ? satirSayisi(h.t) : h.t.satirlar.length), 0), sonuclar: [],
+    iptal: veritabani && hazir.some((h) => h.tur === 'gecmis_satis') ? iptal : null, iptal_istendi: false,
     duzenle: Boolean(req.body.duzenle), duzenleme: null, hata: null, kod: null,
     aktarim_id: on.aktarimId, yedek_dosyasi: on.yedekDosyasi, karsilastirma: null
   };
@@ -947,8 +1048,10 @@ router.post('/aktarim', subeBelirle, async (req, res) => {
       // Isci ana surecin ortamini devralir (yedek/belge klasoru, yedek sifresi);
       // kendi db.js semasini bellekte kurar ve asil dosyaya ayri baglantiyla yazar.
       const worker = new Worker(path.join(__dirname, '..', 'veriTasimaIsci.js'), {
-        workerData: { veritabani, hazir, secenekler, yedekAl: true }
+        workerData: { veritabani, hazir: isciTablolari, secenekler, yedekAl: true }
       });
+      gecmisSatis.surenler.add(on.aktarimId);
+      const birakDosyalar = dosyalariAyir(hazir);
       const yaziciBitti = arkaYaziciBasladi(veritabani);
       worker.once('exit', yaziciBitti);
       worker.on('message', (mesaj) => {
@@ -965,12 +1068,20 @@ router.post('/aktarim', subeBelirle, async (req, res) => {
         }
         if (mesaj.islenen !== undefined) is.islenen = mesaj.islenen;
         if (mesaj.sonuc) is.sonuclar.push(mesaj.sonuc);
+        if (mesaj.sonuclar) is.sonuclar = mesaj.sonuclar;
         if (mesaj.aktarimMs !== undefined) is.sureler.aktarim_ms = Math.round(mesaj.aktarimMs);
       });
       worker.on('error', (err) => console.error('Aktarim iscisi hatasi', err?.message)); // Durum exit olayinda kaydedilir.
       worker.on('exit', (kod) => {
         const basarili = kod === 0 && !is.hata;
+        gecmisSatis.surenler.delete(on.aktarimId);
+        birakDosyalar();
         const bitir = () => {
+          // İşçi yarıda kapandıysa geçmiş satışlar görünür olmamıştır; kalan satırlar arkada silinir
+          if (!basarili && isciTablolari.some((h) => h.tur === 'gecmis_satis') && !gecmisSatis.gecmisVarMi(on.aktarimId)) {
+            is.sonuclar = is.sonuclar.map((s) => (s.tur === 'gecmis_satis' && !s.hata ? { kaynak: s.kaynak, tur: s.tur, hata: 'Aktarım kesildi; geçmiş satışların hiçbiri yazılmadı.' } : s));
+            gecmisSatis.arkadaTemizle();
+          }
           try {
             is.karsilastirma = V.aktarimKaydiTamamla(on.aktarimId, is.hata ? [] : is.sonuclar, { hatali: !basarili }).karsilastirma;
           } catch (err) {
@@ -998,12 +1109,37 @@ router.get('/aktarimlar', subeBelirle, (req, res) => {
   res.set('Cache-Control', 'no-store').json({ aktarimlar: V.aktarimlariListele(req.query.limit, subeId) });
 });
 
-router.post('/aktarimlar/:id/geri-al', subeBelirle, (req, res) => {
-  // Geri alma aktarımın yapıldığı şubeye bağlıdır
+// Geri alma aktarımın yapıldığı şubeye bağlıdır
+function aktarimSubesi(req, res, next) {
   if (req.subeSecildi || cokSubeli()) {
     const kayit = db.prepare('SELECT sube_id FROM veri_aktarimlari WHERE id = ?').get(Number(req.params.id) || 0);
     if (kayit && kayit.sube_id !== req.hedefSube) return res.status(409).json({ error: 'Bu aktarım seçili şubeye ait değil. Aktarımın yapıldığı şubeyi seçin.' });
   }
+  return next();
+}
+
+// Geri almadan önce ne kalkacağını gösterir; hiçbir şey değiştirmez
+router.get('/aktarimlar/:id/geri-al-onizleme', subeBelirle, aktarimSubesi, async (req, res) => {
+  try {
+    const onizleme = V.geriAlmaOnizleme(req.params.id);
+    const gecmis = gecmisSatis.gecmisVarMi(onizleme.id) ? await agirIs.calistir('gecmisSatisOzet', { aktarimId: onizleme.id }) : null;
+    return res.set('Cache-Control', 'no-store').json({ ...onizleme, gecmis_satis: gecmis });
+  } catch (err) {
+    if (err instanceof V.GeriAlmaHatasi) return res.status(err.status).json({ error: err.message });
+    return res.status(503).json({ error: 'Geri alma dökümü hazırlanamadı. Biraz sonra yeniden deneyin.' });
+  }
+});
+
+// Eski programdan gelen satışlarda hiçbir ürüne bağlanmayan ürün adları
+router.get('/gecmis-satis/eslesmeyen', subeBelirle, async (req, res) => {
+  try {
+    return res.set('Cache-Control', 'no-store').json(await agirIs.calistir('gecmisSatisEslesmeyen', { subeId: req.hedefSube, sayfa: Number(req.query.sayfa) || 1 }));
+  } catch {
+    return res.status(503).json({ error: 'Liste hazırlanamadı. Biraz sonra yeniden deneyin.' });
+  }
+});
+
+router.post('/aktarimlar/:id/geri-al', subeBelirle, aktarimSubesi, (req, res) => {
   if (surenAktarim(veritabaniDosyasi())) return res.status(409).json({ error: 'Bu veritabanında aktarım sürüyor.' });
   try {
     res.json(V.aktarimiGeriAl(req.params.id, req.user.id));
@@ -1034,6 +1170,16 @@ router.get('/aktarim/:id/hatalar.csv', (req, res) => {
   res.send(V.hatalarCsv(kayitlar));
 });
 
+// Sürmekte olan aktarımı durdurur; işçi iki parti arasında bakar ve yazdığı geçmiş satışları siler
+router.post('/aktarim/:id/iptal', (req, res) => {
+  const is = aktarimlar.get(req.params.id);
+  if (!is || is.kullanici !== req.user.id || is.veritabani !== veritabaniDosyasi()) return res.status(404).json({ error: 'Aktarım durumu bulunamadı.' });
+  if (is.durum !== 'suruyor' || !is.iptal) return res.status(409).json({ error: 'Bu aktarım artık iptal edilemez.' });
+  Atomics.store(new Int32Array(is.iptal), 0, 1);
+  is.iptal_istendi = true;
+  return res.json({ ok: true });
+});
+
 router.get('/aktarim/:id', (req, res) => {
   temizle();
   const is = aktarimlar.get(req.params.id);
@@ -1051,6 +1197,8 @@ router.get('/aktarim/:id', (req, res) => {
     toplam: is.toplam,
     sonuclar,
     duzenleme: is.duzenleme,
+    iptal_edilebilir: Boolean(is.iptal) && is.durum === 'suruyor' && !is.iptal_istendi,
+    iptal_istendi: is.iptal_istendi,
     aktarim_id: is.aktarim_id,
     yedek_dosyasi: is.yedek_dosyasi,
     karsilastirma: is.karsilastirma

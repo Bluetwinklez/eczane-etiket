@@ -21,10 +21,10 @@
         <option value="mf">Mal fazlası</option><option value="yuzde_iskonto">Yüzde iskonto</option><option value="tutar_ustu_indirim">Tutar üzeri indirim</option></select></div>
       ${girdi('baslangic', 'Başlangıç', 'date', 'required')}${girdi('bitis', 'Bitiş', 'date', 'required')}
       </div><div class="form-grid" data-tur="mf">
-      ${girdi('baz_adet', 'Ücretli adet', 'number', 'min="1" max="100000" step="1"')}
-      ${girdi('mf_adet', 'Bedelsiz adet', 'number', 'min="1" max="100000" step="1"')}</div>
-      <div data-tur="yuzde_iskonto">${girdi('iskonto_orani', 'İskonto (%)', 'number', 'min="0.0001" max="99.9999" step="0.0001"')}</div>
-      <div class="form-grid" data-tur="tutar_ustu_indirim">${girdi('esik_tutar', 'Tutar eşiği (TL)', 'text', 'inputmode="decimal"')}${girdi('indirim_tutari', 'İndirim tutarı (TL)', 'text', 'inputmode="decimal"')}</div>
+      ${girdi('baz_adet', 'Ücretli adet', 'text', 'inputmode="numeric" role="spinbutton" data-sayi-alan="0" min="1" max="100000" step="1"')}
+      ${girdi('mf_adet', 'Bedelsiz adet', 'text', 'inputmode="numeric" role="spinbutton" data-sayi-alan="0" min="1" max="100000" step="1"')}</div>
+      <div data-tur="yuzde_iskonto">${girdi('iskonto_orani', 'İskonto (%)', 'text', 'inputmode="decimal" data-sayi-alan="4" data-kesin min="0.0001" max="99.9999" step="0.0001"')}</div>
+      <div class="form-grid" data-tur="tutar_ustu_indirim">${girdi('esik_tutar', 'Tutar eşiği (TL)', 'text', 'inputmode="decimal" data-sayi-alan="2"')}${girdi('indirim_tutari', 'İndirim tutarı (TL)', 'text', 'inputmode="decimal" data-sayi-alan="2"')}</div>
       <fieldset><legend>Ürünler</legend><p>MF için en az bir ürün seçin. İskontoda boş seçim bütün ürünlere uygulanır.</p>
       <div class="ak-urun-secimi">${fatura.kalemler.filter((s) => s.ilac_id || s.barkod).map((s, i) => `<label><input type="checkbox" name="urun" value="${esc(i)}" /> ${esc(s.urun_adi)} · ${esc(s.barkod)}</label>`).join('')}</div>
       <label for="ak-barkodlar">Diğer ürünlerin barkodları (her satıra bir tane)</label><textarea id="ak-barkodlar" rows="3"></textarea></fieldset>

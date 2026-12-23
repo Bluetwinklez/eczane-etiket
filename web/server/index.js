@@ -98,6 +98,8 @@ function arkaPlanIsleriniBaslat() {
   require('./aylikRapor').zamanlayiciBaslat();
   // Önceki çalışmadan kalan geçici SQL Server veritabanları (yalnız kayıtlı olanlar) kaldırılır.
   setTimeout(() => { require('./sqlYedekSunucu').kalanlariSil().catch(() => console.error('Kalan geçici SQL veritabanı kaldırılamadı.')); }, 45 * 1000).unref();
+  // Önceki çalışmada yarım kalan ya da geri alınan geçmiş satışların görünmeyen satırları parça parça silinir.
+  setTimeout(() => require('./gecmisSatis').arkadaTemizle(), 40 * 1000).unref();
   // Ay sonu alış raporu: eksik ayları kuyruklar, kapanmış ayları değişmez sürüm olarak arşivler (açılıştan 1 dk sonra).
   require('./alisRaporu').kapanisZamanlayicisiBaslat();
   // Fatura bildirimleri: ilk denetim 2 dk sonra, sonra 5 dk'da bir (ana iş parçacığını uzun tutmaz).

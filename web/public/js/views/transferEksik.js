@@ -13,7 +13,7 @@
         <p id="te-sayac" role="status">${WebDil.t('{okutulan} / {toplam} kutu okutuldu', { okutulan: 0, toplam: t.karekodlar.length })}</p>
         <p class="form-ipucu" id="te-ipucu">${WebDil.t('Yalnız okutulan kutular stoğa girer; okutulmayan kutu eksik yazılır.')}</p>`
       : `${t.kalemler.map((k) => `<div style="margin-bottom:8px"><label for="te-gelen-${k.id}" style="overflow-wrap:anywhere">${UI.esc(k.ilac_adi)} · ${partiMetni(k)} · ${WebDil.t('gönderilen {adet}', { adet: k.adet })}</label>
-          <input type="number" inputmode="numeric" id="te-gelen-${k.id}" data-te-gelen="${k.id}" min="0" max="${k.adet}" step="1" value="${k.adet}" required aria-describedby="te-ipucu" style="width:110px" /></div>`).join('')}
+          <input type="text" inputmode="numeric" role="spinbutton" data-sayi-alan="0" id="te-gelen-${k.id}" data-te-gelen="${k.id}" min="0" max="${k.adet}" step="1" value="${k.adet}" required aria-describedby="te-ipucu" style="width:110px" /></div>`).join('')}
         <p class="form-ipucu" id="te-ipucu">${WebDil.t('Eksik geldiyse gelen adedi yazın. Gelmeyen kutu stoğa girmez, bu transferde eksik olarak bekler.')}</p>`;
     return `<section id="te-teslim"><h4>${WebDil.t('Gelen kutular')}</h4>${govde}</section>`;
   }
@@ -74,7 +74,7 @@
         ${izinli.map((s) => `<option value="${s}">${WebDil.t(SEKIL[s])}</option>`).join('')}</select></div>
       ${e.kutular.length
         ? `<fieldset><legend>${WebDil.t('Kutular (seri no)')}</legend>${e.kutular.map((k) => `<label class="checkbox-label" style="overflow-wrap:anywhere"><input type="checkbox" name="kutu" value="${k.id}" style="width:auto" /> ${UI.esc(k.seri_no)}</label>`).join('')}</fieldset>`
-        : `<div><label for="te-adet-${no}">${WebDil.t('Kutu adedi')}</label><input id="te-adet-${no}" name="adet" type="number" inputmode="numeric" min="1" max="${e.kalan}" value="${e.kalan}" required /></div>`}
+        : `<div><label for="te-adet-${no}">${WebDil.t('Kutu adedi')}</label><input id="te-adet-${no}" name="adet" type="text" inputmode="numeric" role="spinbutton" data-sayi-alan="0" min="1" max="${e.kalan}" value="${e.kalan}" required /></div>`}
       <div><label for="te-neden-${no}">${WebDil.t('Neden (kayıpta zorunlu)')}</label><input id="te-neden-${no}" name="neden" maxlength="300" autocomplete="off" /></div>
       <div><button type="submit">${WebDil.t('Kaydet')}</button></div>
     </form>`;

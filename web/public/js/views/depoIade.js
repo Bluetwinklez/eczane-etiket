@@ -59,7 +59,7 @@
                   (k) => `<tr><td><input type="checkbox" class="di-sec" data-g="${gi}" data-parti="${k.parti_id}" style="width:auto" aria-label="${UI.esc(k.ad)} ${WebDil.t('seç')}" /></td>
                   <td>${UI.esc(k.ad)}${k.eslesme === 'son_alis' ? ' <small class="form-ipucu" title="Parti numarasıyla mal kabul bulunamadı">(son alış deposu)</small>' : ''}</td>
                   <td>${UI.esc(k.parti_no || '-')}</td><td>${UI.tarih(k.skt)}</td><td>${kalanRozet(k)}</td><td class="num">${k.miktar}</td>
-                  <td class="num"><input type="number" class="di-adet" data-parti="${k.parti_id}" min="1" max="${k.miktar}" value="${k.miktar}" style="width:70px" aria-label="${UI.esc(k.ad)} ${WebDil.t('İade adedi')}" /></td>
+                  <td class="num"><input type="text" inputmode="numeric" role="spinbutton" data-sayi-alan="0" class="di-adet" data-parti="${k.parti_id}" min="1" max="${k.miktar}" value="${k.miktar}" style="width:70px" aria-label="${UI.esc(k.ad)} ${WebDil.t('İade adedi')}" /></td>
                   <td class="num">${UI.tl(k.birim_maliyet)}</td></tr>`
                 )
                 .join('')}
@@ -97,6 +97,7 @@
         if (geri) return StokCikisiGeriAl.ac('iade', Number(geri.dataset.kayit), async () => { await yenile(); await gecmisCiz(); });
         const btn = e.target.closest('.di-iade');
         if (!btn || btn.disabled || onayBekleyenler.has(btn)) return;
+        if (SayiAlani.engel(container)) return;
         const gi = btn.dataset.g;
         const g = veri.gruplar[Number(gi)];
         const kalemler = [...container.querySelectorAll(`.di-sec[data-g="${gi}"]:checked`)].map((c) => ({

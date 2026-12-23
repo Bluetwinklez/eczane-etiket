@@ -308,7 +308,13 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-sp
 .pos-search-results tr { cursor: pointer; }
 .cart-item { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--border); }
 .cart-item .name { flex: 1; font-size: 13px; }
-.cart-item input[type="number"] { width: 60px; }
+.cart-item input.sepet-adet { width: 60px; }
+/* Sayı kutusunda yazılanın nasıl okunduğu (sayiAlani.js): sayfanın üstünde durur, düzeni kaydırmaz */
+.sayi-notu { position: fixed; z-index: 990; pointer-events: none; max-width: min(320px, calc(100vw - 8px)); padding: 4px 10px; border-radius: var(--radius-sm);
+  background: var(--surface); color: var(--text); border: 1px solid var(--border); box-shadow: var(--shadow-lg); font-size: 13px; font-weight: 600; }
+.sayi-notu[hidden] { display: none; }
+.sayi-notu--hata { background: var(--danger-soft); color: var(--danger); border-color: var(--danger); }
+input[data-sayi-hatali] { border-color: var(--danger) !important; }
 .cart-total { display: flex; justify-content: space-between; font-family: var(--font-baslik); font-size: 22px; font-weight: 700; padding: 14px 0; border-top: 2px solid var(--border); margin-top: 10px; }
 
 .modal-backdrop {

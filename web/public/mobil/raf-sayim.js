@@ -966,8 +966,18 @@ window.EczamRafSayim = (M) => {
 
   function adetAlani(etiket, deger, min, max) {
     return `<label for="ro-adet">${kmMetin(etiket)}</label><div class="ro-adet">${rafDugme('ro-azalt', '−')}
-      <input class="alan" type="number" inputmode="numeric" id="ro-adet" value="${deger}" min="${min}" max="${max}" required />
+      <input class="alan" type="text" inputmode="numeric" data-sayi="0" id="ro-adet" value="${deger}" data-min="${min}" data-max="${max}" autocomplete="off" required />
       ${rafDugme('ro-artir', '+')}</div>`;
+  }
+
+  // Adet kutusu: "1.000" bin okunur; tam sayı ve sınır içinde değilse NaN ve kutuda uyarı
+  function adetOku(girdi, min = Number(girdi.dataset.min), max = Number(girdi.dataset.max)) {
+    const n = window.SayiOku.alan(girdi);
+    const uygun = n !== null && n >= min && n <= max;
+    girdi.setCustomValidity(uygun ? '' : cevir('Geçerli bir adet girin'));
+    if (!uygun) girdi.reportValidity();
+    else girdi.addEventListener('input', () => girdi.setCustomValidity(''), { once: true });
+    return uygun ? n : NaN;
   }
 
   function adetDugmeleriniBagla(perde) {
@@ -976,9 +986,11 @@ window.EczamRafSayim = (M) => {
       const dugme = $('#' + id, perde);
       dugme.setAttribute('aria-label', cevir(ad));
       dugme.onclick = () => {
-        const min = Number(girdi.min);
-        const hedef = Number.isFinite(girdi.valueAsNumber) ? girdi.valueAsNumber + fark : min;
-        girdi.value = Math.max(min, Math.min(Number(girdi.max), hedef));
+        const min = Number(girdi.dataset.min);
+        const simdiki = window.SayiOku.alan(girdi);
+        const hedef = Number.isFinite(simdiki) ? simdiki + fark : min;
+        girdi.setCustomValidity('');
+        girdi.value = Math.max(min, Math.min(Number(girdi.dataset.max), hedef));
       };
     }
     return girdi;
@@ -1277,10 +1289,11 @@ window.EczamRafSayim = (M) => {
             `<p>${esc(satirAdi(s))}</p>${adetAlani('Sayım toplamı', onceki ?? 0, 0, 1000000)}`, 'Adedi düzelt',
             (gerekce, formPerdesi) => islemYap(async () => {
               const girdi = $('#ro-adet', formPerdesi);
-              if (!girdi.reportValidity()) throw new Error(cevir('Geçerli bir adet girin'));
+              const sayilan = adetOku(girdi);
+              if (Number.isNaN(sayilan)) throw new Error(cevir('Geçerli bir adet girin'));
               await post(`${api}/duzeltme`, {
                 ilac_id: ilac.ilac_id, bolum_id: raf.id || taslak.bolum.sunucu_id,
-                sayilan: girdi.valueAsNumber, beklenen_sayilan: onceki, gerekce
+                sayilan, beklenen_sayilan: onceki, gerekce
               });
               toast(cevir('Adet düzeltildi'));
             }));
@@ -2038,7 +2051,9 @@ window.EczamRafSayim = (M) => {
       $('form', perde).onsubmit = (e) => {
         e.preventDefault();
         if (!canli() || kayitDurduruldu) return;
-        const okumalar = C.serisizAdetEkle(taslak, ham, girdi.valueAsNumber);
+        const adet = adetOku(girdi);
+        if (Number.isNaN(adet)) return;
+        const okumalar = C.serisizAdetEkle(taslak, ham, adet);
         if (!okumalar.length) return;
         yeniOkumayiGoster(okumalar);
         perde.remove();
@@ -2723,7 +2738,7 @@ window.EczamRafSayim = (M) => {
         ${d.duzeltmeler.length ? `<h3>Elle düzeltmeler</h3><div class="kart liste-kart">${d.duzeltmeler.map((x) => `<div class="satir"><div class="ad">${x.onceki ?? '—'} → ${x.yeni}<small>${esc(x.gerekce)} · ${esc(x.kullanici_adi || '')}</small></div></div>`).join('')}</div>` : ''}
         ${hizliSayim ? rafDugme('rs-hizli-sayim', EK_AYARLAR.hizliSayim, 'tara') : ''}
         ${d.duzeltilebilir ? `<form id="rs-duzelt"><label class="etiket" for="rs-d-adet">Doğru adet</label>
-          <input class="alan" id="rs-d-adet" type="number" min="0" max="1000000" inputmode="numeric" required value="${d.urun.sayilan ?? ''}" />
+          <input class="alan" id="rs-d-adet" type="text" data-sayi="0" inputmode="numeric" autocomplete="off" required value="${d.urun.sayilan ?? ''}" />
           <label class="etiket" for="rs-d-gerekce" style="margin-top:10px">Gerekçe</label>
           <input class="alan" id="rs-d-gerekce" minlength="3" maxlength="300" required placeholder="ör. Arka rafta 2 kutu daha var" autocomplete="off" />
           <button class="hap siyah" type="submit" style="margin-top:12px">Adedi düzelt</button></form>` : ''}`);
@@ -2735,8 +2750,10 @@ window.EczamRafSayim = (M) => {
       const form = $('#rs-duzelt', perde);
       if (form) form.onsubmit = async (e) => {
         e.preventDefault();
+        const sayilan = adetOku($('#rs-d-adet', perde), 0, 1000000);
+        if (Number.isNaN(sayilan)) return;
         try {
-          await post(`/api/raf-sayim/${id}/duzeltme`, { ilac_id: ilacId, sayilan: Number($('#rs-d-adet', perde).value), gerekce: $('#rs-d-gerekce', perde).value.trim() });
+          await post(`/api/raf-sayim/${id}/duzeltme`, { ilac_id: ilacId, sayilan, gerekce: $('#rs-d-gerekce', perde).value.trim() });
           perde.remove();
           toast('Adet düzeltildi');
           yukle();
@@ -2750,14 +2767,15 @@ window.EczamRafSayim = (M) => {
       const yol = `/api/raf-sayim/${id}/ikinci-sayim`;
       const perde = rafPerde(cevir(EK_AYARLAR.hizliSayim), `<p>${esc(satir.ad)}</p>
         <form class="km-ayar" id="rs-hizli-form"><label for="rs-hizli-adet">${kmMetin('İkinci sayım adedi')}</label>
-          <input class="alan" id="rs-hizli-adet" type="number" min="0" max="1000000" inputmode="numeric" required>
+          <input class="alan" id="rs-hizli-adet" type="text" data-sayi="0" inputmode="numeric" autocomplete="off" required>
           <button type="submit" class="ro-dugme">${kmMetin('İkinci sayımı kaydet')}</button>
         </form><p role="status" id="rs-hizli-durum"></p>`);
       let baslatildi = satir.ikinci_sayim_durum === 'acik';
       $('#rs-hizli-form', perde).onsubmit = async (e) => {
         e.preventDefault();
         const dugme = e.submitter || $('button[type="submit"]', perde);
-        const adet = $('#rs-hizli-adet', perde).valueAsNumber;
+        const adet = adetOku($('#rs-hizli-adet', perde), 0, 1000000);
+        if (Number.isNaN(adet)) return;
         dugme.disabled = true;
         try {
           if (!baslatildi) {

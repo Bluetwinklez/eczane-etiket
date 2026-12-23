@@ -140,7 +140,7 @@ test('bozuk, yarım, yanlış türde ve yeni sürüm yedeği ayrı ayrı açıkl
   const gz = zlib.gzipSync(metin);
   yaz('yarim.json.gz', gz.subarray(0, gz.length - 100));
   await reddedilir('yarim.json.gz', /bozuk ya da yarım/);
-  for (const [ad, ek] of [['yeni-sema.json', { sema_surumu: SEMA_SURUMU + 1 }], ['yeni-bicim.json', { yedek_surumu: 3 }]]) {
+  for (const [ad, ek] of [['yeni-sema.json', { sema_surumu: SEMA_SURUMU + 1 }], ['yeni-bicim.json', { yedek_surumu: Y.YEDEK_SURUMU + 1 }]]) {
     yaz(ad, { ...yedek, ...ek });
     await reddedilir(ad, /daha yeni bir Eczam sürümü/);
   }

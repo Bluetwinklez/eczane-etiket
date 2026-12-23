@@ -6,9 +6,10 @@
     ad: 'Ürün adı', barkod: 'Barkod', satis_fiyati: 'Satış fiyatı (PSF)', alis_fiyati: 'Alış fiyatı', stok: 'Stok adedi', kategori: 'Kategori', uretici: 'Üretici / firma',
     etken_madde: 'Etken madde', receteli: 'Reçeteli mi', recete_turu: 'Reçete türü', kritik_stok: 'Kritik stok', skt: 'SKT', raf_konumu: 'Raf yeri', parti_no: 'Parti no',
     ad_soyad: 'Ad soyad', soyad: 'Soyad', tc_no: 'TC kimlik no', telefon: 'Telefon', email: 'E-posta', adres: 'Adres', dogum_tarihi: 'Doğum tarihi', saglik_notu: 'Not / sağlık notu',
-    bakiye: 'Bakiye (devir)', alacak: 'Alacak / ödenen (bakiyeden düşülür)', firma_adi: 'Firma adı', vergi_no: 'Vergi no', yetkili: 'Yetkili', vade_gun: 'Vade (gün)'
+    bakiye: 'Bakiye (devir)', alacak: 'Alacak / ödenen (bakiyeden düşülür)', firma_adi: 'Firma adı', vergi_no: 'Vergi no', yetkili: 'Yetkili', vade_gun: 'Vade (gün)',
+    tarih: 'Satış tarihi', adet: 'Satılan adet', tutar: 'Satır tutarı', birim_fiyat: 'Birim fiyat', odeme_tipi: 'Ödeme türü', fis_no: 'Fiş / belge no'
   };
-  const TUR = { urun: '💊 Ürün / stok', musteri: '👤 Müşteri / hasta', tedarikci: '🏭 Tedarikçi / depo', atla: '— Aktarma —' };
+  const TUR = { urun: '💊 Ürün / stok', musteri: '👤 Müşteri / hasta', tedarikci: '🏭 Tedarikçi / depo', gecmis_satis: '🕘 Geçmiş satışlar (yalnız görüntüleme)', atla: '— Aktarma —' };
   let durum = { token: null, tablolar: [], alanlar: null, uyarilar: [], firebirdDosyalari: [], oneriler: [], zipler: [], sunucular: null, aktifKaynakProfili: null };
   const AKTARIM_ANAHTARI = 'eczam:veri-tasima:son-aktarim';
   let bekleyenAktarim = null;
@@ -107,6 +108,46 @@
     </div>`;
   }
 
+  const gecmisMi = (t) => (t.secilen_tur || t.tur) === 'gecmis_satis';
+  const gunAraligi = (a, b) => (a === b ? UI.tarih(a) : `${UI.tarih(a)} – ${UI.tarih(b)}`);
+  // Geçmiş satışların dökümü (deneme ve sonuç)
+  function gecmisOzetHtml(g) {
+    if (!g?.satir) return '';
+    const liste = g.eslesmeyen_urunler || [];
+    return `<div data-gecmis-ozeti style="margin-top:8px;overflow-wrap:anywhere">
+      <p class="form-ipucu" style="margin:0">${UI.esc(cev('{aralik} · {adet} adet · {tutar}', { aralik: gunAraligi(g.ilk_tarih, g.son_tarih), adet: say(g.adet), tutar: UI.tl(g.tutar_kurus / 100) }))}<br>
+        ${UI.esc(cev('{n} satır ürününe, {m} satır müşterisine bağlandı.', { n: say(g.eslesen), m: say(g.musterili) }))}</p>
+      ${liste.length ? `<details style="margin-top:6px"><summary>${UI.esc(cev('Eşleşmeyen ürünler ({n})', { n: say(g.eslesmeyen_urun_sayisi) }))}</summary>
+        <div class="tablo-kaydir" style="max-height:200px;overflow:auto" role="region" tabindex="0" aria-label="${UI.esc(cev('Eşleşmeyen ürünler'))}">${eslesmeyenTablosu(liste)}</div></details>` : ''}
+    </div>`;
+  }
+  const eslesmeyenTablosu = (liste) => `<table><thead><tr><th>${cev('Ürün adı')}</th><th>${cev('Barkod')}</th><th class="num">${cev('Satır')}</th><th class="num">${cev('Adet')}</th></tr></thead><tbody>
+    ${liste.map((u) => `<tr><td>${UI.esc(u.urun_adi || '—')}</td><td>${UI.esc(u.barkod || '—')}</td><td class="num">${say(u.satir)}</td><td class="num">${say(u.adet)}</td></tr>`).join('')}</tbody></table>`;
+  async function eslesmeyenleriGoster(container) {
+    const m = pencereAc(container, `<h3 class="modal-genis">${cev('Eski program satışlarında eşleşmeyen ürünler')}</h3>
+      <p class="form-ipucu">${cev('Bu satışlar kendi adıyla saklanır. Aynı barkodla ürün eklerseniz satışlar o ürünün kartında görünür; ada bakarak eşleştirme yapılmaz.')}</p>
+      <div data-liste role="status">${cev('Yükleniyor…')}</div>
+      <div class="modal-actions"><button type="button" class="secondary" data-onceki hidden>${cev('Önceki')}</button><button type="button" class="secondary" data-sonraki hidden>${cev('Sonraki')}</button><button data-action="kapat">${cev('Kapat')}</button></div>`);
+    m.querySelector('[data-action="kapat"]').addEventListener('click', () => UI.closeModal(m));
+    const kutu = m.querySelector('[data-liste]');
+    let sayfa = 1;
+    const yukle = async () => {
+      try {
+        const r = await Api.get(`/api/veri-tasima/gecmis-satis/eslesmeyen?sayfa=${sayfa}${cokSubeli() ? `&sube_id=${durum.subeId}` : ''}`);
+        sayfa = r.sayfa;
+        kutu.innerHTML = r.toplam ? `<p class="form-ipucu">${UI.esc(cev('{n} ürün · sayfa {s} / {t}', { n: say(r.toplam), s: r.sayfa, t: r.sayfa_sayisi }))}</p>
+          <div class="tablo-kaydir" role="region" tabindex="0" aria-label="${UI.esc(cev('Eşleşmeyen ürünler'))}">${eslesmeyenTablosu(r.urunler)}</div>` : `<p>${cev('Eşleşmeyen ürün yok.')}</p>`;
+        m.querySelector('[data-onceki]').hidden = r.sayfa <= 1;
+        m.querySelector('[data-sonraki]').hidden = r.sayfa >= r.sayfa_sayisi;
+      } catch (err) {
+        kutu.textContent = err.message;
+      }
+    };
+    m.querySelector('[data-onceki]').addEventListener('click', UI.kilitli(() => { sayfa--; return yukle(); }));
+    m.querySelector('[data-sonraki]').addEventListener('click', UI.kilitli(() => { sayfa++; return yukle(); }));
+    await yukle();
+  }
+
   function sayiyaEk(n) {
     const abs = Math.abs(Number(n));
     const son = abs % 10;
@@ -144,7 +185,7 @@
     const ekli = new Set((t.birlestirme || []).map((b) => b.id));
     return durum.tablolar
       .filter((x) => x.id !== t.id && !ekli.has(x.id) && x.grup !== 'bos' && !x.onizleme_hatasi)
-      .map((x) => ({ x, yeni: [...new Set(Object.values(x.oneriler?.[tur] || {}))].filter((a) => ['stok', 'barkod', 'satis_fiyati', 'alis_fiyati', 'bakiye', 'telefon', 'tc_no', 'vergi_no', 'etken_madde', 'skt'].includes(a) && !var_.has(a)) }))
+      .map((x) => ({ x, yeni: [...new Set(Object.values(x.oneriler?.[tur] || {}))].filter((a) => ['stok', 'barkod', 'satis_fiyati', 'alis_fiyati', 'bakiye', 'telefon', 'tc_no', 'vergi_no', 'etken_madde', 'skt', ...(tur === 'gecmis_satis' ? ['tarih', 'ad', 'adet', 'tutar', 'birim_fiyat', 'odeme_tipi', 'fis_no', 'ad_soyad'] : [])].includes(a) && !var_.has(a)) }))
       .sort((a, b) => b.yeni.length - a.yeni.length || a.x.id - b.x.id);
   }
   function birlestirHtml(t) {
@@ -154,7 +195,7 @@
     const e = t.ekTaslak;
     const secenek = (basliklar, secili) => `<option value="">—</option>${basliklar.map((b, i) => `<option value="${i}" ${secili === i ? 'selected' : ''}>${UI.esc(b)}</option>`).join('')}`;
     return `<details data-birlestir ${t.birlestirAcik || bagli.length ? 'open' : ''} style="margin-top:8px">
-      <summary>${cev('Stok, barkod, fiyat ya da bakiye başka tabloda mı? Tablo ekleyin')}</summary>
+      <summary>${gecmisMi(t) ? cev('Tarih, fiş ya da ürün bilgisi başka tabloda mı? Tablo ekleyin') : cev('Stok, barkod, fiyat ya da bakiye başka tabloda mı? Tablo ekleyin')}</summary>
       ${bagli.map((b, i) => `<div data-bagli="${b.id}" style="margin:8px 0;border-left:3px solid var(--border);padding-left:10px">
         <b>${UI.esc(tabloKisaAdi(b))}</b> · ${UI.esc(b.baslik)} = ${UI.esc(b.ek_baslik)}
         <button type="button" class="secondary" data-ek-kaldir="${i}" aria-label="${UI.esc(tabloKisaAdi(b))}: ${cev('Kaldır')}">${cev('Kaldır')}</button>
@@ -273,7 +314,9 @@
     const tur = t.secilen_tur || (t.nesne_turu ? '' : t.tur);
     const es = t.secilen_eslestirme || t.eslestirme;
     const eslestir = tur && tur !== 'atla';
-    const sayi = t.nesne_turu ? t.toplam_satir : t.satir_sayisi;
+    const gecmis = tur === 'gecmis_satis';
+    const sayi = gecmis && !t.yalniz_onizleme ? t.gecmis_satiri : t.nesne_turu ? t.toplam_satir : t.satir_sayisi;
+    const alinmaz = (i) => gecmis && t.gecmis_yasak?.includes(i);
     const oneri = { urun: 'Ürün olabilir', musteri: 'Müşteri olabilir', tedarikci: 'Tedarikçi olabilir' }[t.oneri_turu];
     return `<div class="card" data-tablo="${t.id}" style="margin-bottom:12px;min-width:0;overflow-wrap:anywhere">
       <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
@@ -287,8 +330,10 @@
         </select>
       </div>
       ${oneri ? `<p class="form-ipucu">${oneri}${t.oneri_nedeni ? `: ${UI.esc(t.oneri_nedeni)}` : ''}</p>` : ''}
-      ${t.kesme_uyarisi ? `<div class="form-ipucu" style="color:var(--warning)">⚠ ${UI.esc(t.kesme_uyarisi)}</div>` : ''}
-      ${t.hareket_uyarisi ? `<div class="form-ipucu vt-hareket-uyari" style="color:var(--warning)">⚠ ${UI.esc(t.hareket_uyarisi)}</div>` : ''}
+      ${gecmis ? `<p class="form-ipucu" data-gecmis-bilgi>${cev('Yalnız görüntülenir: stok, kasa, veresiye, ciro, KDV, SGK ve kâr raporlarına girmez. Müşteri yalnız telefonu ve adı birlikte tutarsa bağlanır.')}</p>` : ''}
+      ${!gecmis && t.gecmis_onerisi ? `<p class="form-ipucu" data-gecmis-oneri>${cev('Bu tablo satış dökümüne benziyor.')} <button type="button" class="secondary" data-gecmis-sec>${cev('Geçmiş satış olarak al')}</button></p>` : ''}
+      ${t.kesme_uyarisi && !(gecmis && t.gecmis_satiri >= t.toplam_satir) ? `<div class="form-ipucu" style="color:var(--warning)">⚠ ${UI.esc(t.kesme_uyarisi)}</div>` : ''}
+      ${t.hareket_uyarisi && !gecmis ? `<div class="form-ipucu vt-hareket-uyari" style="color:var(--warning)">⚠ ${UI.esc(t.hareket_uyarisi)}</div>` : ''}
       ${(t.okuma_uyarilari || []).map((u) => `<div class="form-ipucu" data-okuma-uyari style="color:var(--warning)">⚠ ${UI.esc(u)}</div>`).join('')}
       ${tur === 'atla' ? '<p class="form-ipucu">Bu tablo aktarılmayacak.</p>' : ''}
       ${t.onizleme_hatasi ? '<p class="form-ipucu" role="status">Önizleme okunamadı.</p>' : ''}
@@ -296,7 +341,7 @@
       ${eslestir && !t.yalniz_onizleme ? bayrakHtml(t) + birlestirHtml(t) : ''}
       ${eslestir ? '<div class="form-ipucu" data-onizleme-uyari hidden style="color:var(--warning);background:var(--warning-soft);padding:6px 10px;border-radius:var(--radius-sm);margin-top:8px"></div>' : ''}
       ${eslestir || t.nesne_turu ? `<div class="tablo-kaydir" style="margin-top:8px;max-width:100%;overflow-x:auto" role="region" aria-label="İlk 5 satır" tabindex="0"><table class="vt-tablo"><thead><tr>${t.basliklar
-              .map((b, i) => `<th scope="col"><div class="form-ipucu" style="font-weight:600">${UI.esc(b)}</div>${eslestir ? `<select data-kolon="${i}" aria-label="${UI.esc(b)} eşleştirmesi" class="${es[i] ? 'vt-esli' : ''}">${alanSecenek(tur, es[i])}</select>` : ''}</th>`)
+              .map((b, i) => `<th scope="col"><div class="form-ipucu" style="font-weight:600">${UI.esc(b)}</div>${eslestir && alinmaz(i) ? `<span class="form-ipucu" data-alinmaz>${cev('Alınmaz (kimlik ya da sağlık bilgisi)')}</span>` : eslestir ? `<select data-kolon="${i}" aria-label="${UI.esc(b)} eşleştirmesi" class="${es[i] ? 'vt-esli' : ''}">${alanSecenek(tur, es[i])}</select>` : ''}</th>`)
               .join('')}</tr></thead>
             <tbody>${t.ornek.slice(0, 5)
               .map((s, si) => `<tr data-satir="${si + 2}">${s.map((h, hi) => `<td data-kolon-hucre="${hi}">${UI.esc(hucreMetni(h))}</td>`).join('')}</tr>`)
@@ -339,13 +384,14 @@
     });
     const es = t.secilen_eslestirme || t.eslestirme;
     const sube = durum.subeId;
+    const sira = t.onizlemeSirasi = (t.onizlemeSirasi || 0) + 1;
     try {
       const r = await SayfaIsleri.istek(container, () =>
         Api.post('/api/veri-tasima/onizle', { token: durum.token, id: t.id, tur, eslestirme: es, haric: t.haric || [], ...secenekler(container) })
       );
       // Bu arada şube değiştiyse eski şubenin sayıları yazılmaz
-      if (sube !== durum.subeId) return;
-      kutu.innerHTML = `Kuru çalıştırma: <b>${r.eklendi.toLocaleString('tr-TR')}</b> yeni, <b>${r.guncellendi.toLocaleString('tr-TR')}</b> güncellenecek${r.atlandi ? `, ${r.atlandi.toLocaleString('tr-TR')} atlanacak` : ''}${r.hatali ? `, <span style="color:var(--danger)"><b>${r.hatali.toLocaleString('tr-TR')}</b> hatalı</span>` : ''}.${r.onceki_aktarim ? ` <span style="color:var(--warning)">⚠ Bu dosya daha önce (${UI.tarih(r.onceki_aktarim.zaman)}) aktarılmış.</span>` : ''}${dikkatHtml(r.dikkat)}`;
+      if (sube !== durum.subeId || sira !== t.onizlemeSirasi) return;
+      kutu.innerHTML = tur === 'gecmis_satis' ? `${UI.esc(cev('Kuru çalıştırma: {n} satır eklenecek, {a} satır zaten var, {h} satır hatalı.', { n: say(r.eklendi), a: say(r.atlandi), h: say(r.hatali) }))}${gecmisOzetHtml(r.gecmis)}${dikkatHtml(r.dikkat)}` : `Kuru çalıştırma: <b>${r.eklendi.toLocaleString('tr-TR')}</b> yeni, <b>${r.guncellendi.toLocaleString('tr-TR')}</b> güncellenecek${r.atlandi ? `, ${r.atlandi.toLocaleString('tr-TR')} atlanacak` : ''}${r.hatali ? `, <span style="color:var(--danger)"><b>${r.hatali.toLocaleString('tr-TR')}</b> hatalı</span>` : ''}.${r.onceki_aktarim ? ` <span style="color:var(--warning)">⚠ Bu dosya daha önce (${UI.tarih(r.onceki_aktarim.zaman)}) aktarılmış.</span>` : ''}${dikkatHtml(r.dikkat)}`;
       const uyarilar = Array.isArray(r.uyarilar) ? r.uyarilar : [];
       if (uyariKutu && r.onizleme_uyarili_satir > 0) {
         const ozetMetin = `${r.onizleme_incelenen.toLocaleString('tr-TR')} satırdan ${r.onizleme_uyarili_satir.toLocaleString('tr-TR')}${sayiyaEk(r.onizleme_uyarili_satir)} uyarılı`;
@@ -381,6 +427,7 @@
         }
       }
     } catch (err) {
+      if (sira !== t.onizlemeSirasi) return;
       kutu.innerHTML = `<span style="color:var(--danger)">${UI.esc(err.message)}</span>`;
     }
   }
@@ -484,7 +531,7 @@
     let degisti = false;
     for (const t of tablolar || []) {
       const kayitliTur = turler[t.kaynak];
-      if (!kayitliTur || !['urun', 'musteri', 'tedarikci', 'atla'].includes(kayitliTur)) continue;
+      if (!kayitliTur || !Object.hasOwn(TUR, kayitliTur)) continue;
       t.secilen_tur = kayitliTur;
       t.secilen_eslestirme = kayitliTur === 'atla' ? {} : { ...(t.oneriler?.[kayitliTur] || t.eslestirme || {}) };
       degisti = true;
@@ -1343,11 +1390,22 @@
       <h3>Veri aktarımı</h3><progress id="vt-ilerleme" aria-label="Aktarım ilerlemesi"></progress>
       <p id="vt-ilerleme-yazi" role="status"></p>
       <button id="vt-aktarim-tekrar" hidden>Durumu tekrar kontrol et</button>
+      <button id="vt-aktarim-iptal" class="secondary" hidden>${cev('Aktarımı iptal et')}</button>
     </div>`;
     const cubuk = govde.querySelector('#vt-ilerleme');
     const yazi = govde.querySelector('#vt-ilerleme-yazi');
     const tekrar = govde.querySelector('#vt-aktarim-tekrar');
     tekrar.addEventListener('click', () => aktarimiIzle(container, is));
+    const iptal = govde.querySelector('#vt-aktarim-iptal');
+    iptal?.addEventListener('click', UI.kilitli(async () => {
+      iptal.disabled = true;
+      try {
+        await Api.post(`/api/veri-tasima/aktarim/${is.id}/iptal`);
+      } catch (err) {
+        iptal.disabled = false;
+        UI.toast(err.message, 'error');
+      }
+    }));
     try {
       // Sunucu sırayla iki onay isteyebilir: aynı dosya, dosyada geri çağrılan parti
       while (is.veri) {
@@ -1389,6 +1447,8 @@
         cubuk.max = Math.max(1, r.toplam);
         cubuk.value = r.islenen;
         yazi.textContent = `${r.islenen.toLocaleString('tr-TR')} / ${r.toplam.toLocaleString('tr-TR')} satır işlendi`;
+        if (r.iptal_istendi) yazi.textContent = cev('İptal ediliyor; yazılan geçmiş satışlar siliniyor…');
+        if (iptal) iptal.hidden = !r.iptal_edilebilir;
         if (r.durum === 'tamamlandi' || r.durum === 'kesildi') {
           bekleyenAktarim = null;
           sessionStorage.removeItem(AKTARIM_ANAHTARI);
@@ -1443,6 +1503,7 @@
       </tbody></table></div>
       ${r.tablolar?.length ? `<p class="form-ipucu" data-deneme-tablolar style="overflow-wrap:anywhere">${cev('Okunan tablolar')}: ${r.tablolar.map((t) => UI.esc(t.kaynak)).join(', ')}</p>` : ''}
       ${dikkatHtml(dikkat)}
+      ${(r.tablolar || []).map((t) => gecmisOzetHtml(t.gecmis)).join('')}
       ${karsilastirmaHtml(r.karsilastirma, 'Tahmini karşılaştırma özeti')}
       ${
         hataliSatirlar.length
@@ -1571,6 +1632,12 @@
         profilDugme.disabled = false;
       }
     }));
+    kart.querySelector('[data-gecmis-sec]')?.addEventListener('click', () => {
+      const tur = kart.querySelector('[data-tur]');
+      tur.value = 'gecmis_satis';
+      tur.focus();
+      tur.dispatchEvent(new Event('change'));
+    });
     kart.querySelector('[data-tur]').addEventListener('change', (e) => {
       t.secilen_tur = e.target.value;
       // Tur degisince o turun onerilen eslesmesi kullanilir
@@ -1714,7 +1781,7 @@
   }
 
   function sonucGoster(container, sonuclar, durumKod, duzenleme, isId, karsilastirma, yedekDosyasi) {
-    const baslik = durumKod === 'kesildi' ? 'Aktarım kesildi' : sonuclar.some((s) => s.hata) ? 'Aktarım hatalarla tamamlandı' : 'Aktarım tamamlandı';
+    const baslik = durumKod === 'kesildi' ? 'Aktarım kesildi' : sonuclar.some((s) => s.iptal) ? cev('Aktarım iptal edildi') : sonuclar.some((s) => s.hata) ? 'Aktarım hatalarla tamamlandı' : 'Aktarım tamamlandı';
     const m = pencereAc(container, `<h3 class="modal-genis">${baslik}</h3>
       ${durumKod === 'kesildi' ? '<p>Tablo sonuçlarını ve kaydedilen verileri kontrol edin.</p>' : ''}
       ${yedekDosyasi ? `<p class="form-ipucu">🛡️ Aktarım öncesi otomatik yedek alındı: <b>${UI.esc(yedekDosyasi)}</b></p>` : ''}
@@ -1724,13 +1791,13 @@
           const hataSayisi = s.hata_sayisi ?? s.hatalar?.length ?? 0;
           const indirBaglanti =
             hataSayisi && isId
-              ? `<br><a href="/api/veri-tasima/aktarim/${encodeURIComponent(isId)}/hatalar.csv?tablo=${idx}" download="aktarim-hatalari.csv">Tümünü indir (${hataSayisi.toLocaleString('tr-TR')} hata kaydı, CSV)</a>`
+              ? `<br><a href="/api/veri-tasima/aktarim/${encodeURIComponent(isId)}/hatalar.csv?tablo=${idx}" download="aktarim-hatalari.csv" style="color:inherit">Tümünü indir (${hataSayisi.toLocaleString('tr-TR')} hata kaydı, CSV)</a>`
               : '';
           return `<tr><td>${UI.esc(s.kaynak)}</td><td>${TUR[s.tur]}</td>${
             s.hata
               ? `<td colspan="5" style="color:var(--danger)">${UI.esc(s.hata)}</td>`
               : `<td class="num">${(s.eklendi || 0).toLocaleString('tr-TR')}</td><td class="num">${(s.guncellendi || 0).toLocaleString('tr-TR')}</td><td class="num">${(s.atlandi || 0).toLocaleString('tr-TR')}</td><td class="num" style="${s.hatali ? 'color:var(--danger);font-weight:600' : ''}">${(s.hatali || 0).toLocaleString('tr-TR')}</td>
-                <td>${s.stok_girisi ? `Stok farkı (net): ${s.stok_girisi > 0 ? '+' : ''}${s.stok_girisi} adet` : ''}${s.bakiye_aktarilan ? `Devir bakiyesi: ${UI.tl(s.bakiye_aktarilan)}` : ''}${s.kesme_uyarisi ? `<br><small style="color:var(--warning)">⚠ ${UI.esc(s.kesme_uyarisi)}</small>` : ''}${hataSayisi ? `<br><small style="color:var(--warning)">${(s.hatalar || []).slice(0, 5).map(UI.esc).join('<br>')}</small>${indirBaglanti}` : ''}${dikkatHtml(s.dikkat)}</td>`
+                <td>${s.stok_girisi ? `Stok farkı (net): ${s.stok_girisi > 0 ? '+' : ''}${s.stok_girisi} adet` : ''}${s.bakiye_aktarilan ? `Devir bakiyesi: ${UI.tl(s.bakiye_aktarilan)}` : ''}${s.kesme_uyarisi ? `<br><small style="color:var(--warning)">⚠ ${UI.esc(s.kesme_uyarisi)}</small>` : ''}${hataSayisi ? `<br><small style="color:var(--warning)">${(s.hatalar || []).slice(0, 5).map(UI.esc).join('<br>')}</small>${indirBaglanti}` : ''}${gecmisOzetHtml(s.gecmis)}${dikkatHtml(s.dikkat)}</td>`
           }</tr>`;
         })
         .join('')}</tbody></table></div>
@@ -1748,6 +1815,8 @@
     const korunanlar = Array.isArray(sonuc.korunanlar) ? sonuc.korunanlar : [];
     const m = pencereAc(container, `<h3 class="modal-genis">${korunanlar.length ? 'Aktarım kısmen geri alındı' : 'Aktarım geri alındı'}</h3>
       <p><b>${sonuc.silinen}</b> yeni kayıt silindi, <b>${sonuc.eski_haline_donen}</b> güncellenen kayıt eski değerine döndürüldü${korunanlar.length ? `, <b>${sonuc.korunan_sayisi}</b> kayıt korundu` : ''}.</p>
+      ${sonuc.gecmis_satis === undefined ? '' : `<p>${UI.esc(cev('Eski programdan gelen {n} satış satırı kaldırıldı.', { n: say(sonuc.gecmis_satis) }))}</p>`}
+      ${sonuc.suresi_dolan ? `<p>${cev('Aktarımın üzerinden 90 gün geçtiği için ürün, müşteri ve tedarikçi kayıtlarına dokunulmadı.')}</p>` : ''}
       ${
         korunanlar.length
           ? `<div class="tablo-kaydir" style="max-height:240px;overflow:auto"><table><thead><tr><th>Tablo</th><th>Kayıt</th><th>Neden korundu</th></tr></thead><tbody>
@@ -1773,10 +1842,24 @@
     const parcalar = [];
     for (const [tur, s] of Object.entries(sayilar)) {
       if (!s || typeof s !== 'object') continue;
-      const ad = { urun: 'Ürün', musteri: 'Müşteri', tedarikci: 'Tedarikçi' }[tur] || tur;
+      const ad = { urun: 'Ürün', musteri: 'Müşteri', tedarikci: 'Tedarikçi', gecmis_satis: cev('Geçmiş satış') }[tur] || tur;
       parcalar.push(`${ad}: +${s.eklendi || 0} / ↻${s.guncellendi || 0}`);
     }
     return parcalar.length ? parcalar.join(' · ') : '—';
+  }
+
+  function geriAlmaDokumHtml(o) {
+    const g = o.gecmis_satis;
+    const satirlar = [
+      ['Geçmiş satış satırı', g?.satir], ['Eklenen ürün', o.suresi_dolan ? 0 : o.eklenen.ilaclar],
+      ['Eklenen müşteri', o.suresi_dolan ? 0 : o.eklenen.musteriler], ['Eklenen tedarikçi', o.suresi_dolan ? 0 : o.eklenen.tedarikciler]
+    ].filter(([, n]) => n);
+    return `<div data-geri-alma-dokumu style="overflow-wrap:anywhere"><h4 style="margin:0 0 6px">${cev('Bu aktarımdan gelenler')}</h4>
+      <ul style="margin:0;padding-left:18px">${satirlar.map(([ad, n]) => `<li>${cev(ad)}: <b>${say(n)}</b></li>`).join('') || `<li>${cev('Kaldırılacak yeni kayıt yok')}</li>`}</ul>
+      ${g?.satir ? `<p class="form-ipucu">${UI.esc(cev('Geçmiş satışlar: {aralik} · {urun} ürün · {musteri} müşteri · {adet} adet · {tutar}', { aralik: gunAraligi(g.ilk_tarih, g.son_tarih), urun: say(g.urun), musteri: say(g.musteri), adet: say(g.adet), tutar: UI.tl(g.tutar_kurus / 100) }))}</p>` : ''}
+      ${g?.sonraki_atlanan ? `<p style="color:var(--warning)">⚠ ${UI.esc(cev('Sonraki aktarımlarda {n} satır "zaten var" diye yazılmamıştı. Bunların bir bölümü bu aktarımda olabilir; geri alırsanız o dosyayı yeniden aktarın.', { n: say(g.sonraki_atlanan) }))}</p>` : ''}
+      ${o.suresi_dolan ? `<p style="color:var(--warning)">⚠ ${cev('90 gün geçtiği için yalnız geçmiş satışlar kaldırılır; ürün, müşteri ve tedarikçi kayıtları kalır.')}</p>` : ''}
+    </div>`;
   }
 
   async function gecmisiYukle(container) {
@@ -1796,7 +1879,7 @@
         <div class="tablo-kaydir"><table><thead><tr><th>Tarih</th><th>Dosya</th><th>Sayılar</th><th>Durum</th><th>İşlem</th></tr></thead><tbody>
         ${aktarimlar
           .map((a) => {
-            const [sinif, etiket] = DURUM_ROZET[a.durum] || ['', a.durum];
+            const [sinif, etiket] = a.iptal_edildi && ['tamamlandi', 'hatali'].includes(a.durum) ? ['warn', cev('İptal edildi')] : DURUM_ROZET[a.durum] || ['', a.durum];
             return `<tr>
               <td>${UI.tarih(a.zaman)}</td>
               <td><b>${UI.esc(a.dosya_adi)}</b>${a.kullanici_adi ? `<br><small class="form-ipucu">${UI.esc(a.kullanici_adi)}</small>` : ''}</td>
@@ -1810,7 +1893,9 @@
           })
           .join('')}
         </tbody></table></div>
+        ${aktarimlar.some((a) => a.sayilar?.gecmis_satis) ? `<button type="button" class="secondary" data-eslesmeyen style="margin-top:8px">${cev('Eşleşmeyen ürünleri göster')}</button>` : ''}
       </div>`;
+      kutu.querySelectorAll('[data-eslesmeyen]').forEach((btn) => btn.addEventListener('click', UI.kilitli(() => eslesmeyenleriGoster(container))));
       kutu.querySelectorAll('[data-gecmis-ozet]').forEach((btn) => {
         btn.addEventListener('click', () => {
           const a = aktarimlar.find((x) => x.id === Number(btn.dataset.gecmisOzet));
@@ -1829,12 +1914,15 @@
           bekleyenGeriAlmalar.add(a.id);
           btn.disabled = true;
           try {
+            // Geçmiş satış varsa ne kalkacağı önce gösterilir
+            const onizleme = a.sayilar?.gecmis_satis && await Api.get(`/api/veri-tasima/aktarimlar/${a.id}/geri-al-onizleme${cokSubeli() ? `?sube_id=${sube}` : ''}`);
             const onay = await onayPenceresi(
               container,
               'Aktarımı geri al',
               `${cokSubeli() ? cev('Hedef şube: {sube}.', { sube: subeAdi() }) + ' ' : ''}"${a.dosya_adi}" aktarımı geri alınacak: yeni eklenen kayıtlar silinir, güncellenen kayıtlar eski değerine döner. Satış yapılan, değişen veya mali hareketi olan kayıtlar korunur. Devam edilsin mi?`,
               'Evet, geri al',
-              true
+              true,
+              onizleme ? geriAlmaDokumHtml(onizleme) : ''
             );
             if (!onay) return;
             await SayfaIsleri.izle(container, async () => {
@@ -1870,6 +1958,7 @@
         <div class="card" style="margin-bottom:12px">
           <h3 style="margin-top:0">…ya da dosya yükleyin</h3>
           <p>Eski eczane programınızdan ya da Excel listelerinizden <b>ürün/stok</b>, <b>müşteri/hasta (veresiye bakiyesiyle)</b> ve <b>tedarikçi/depo (borç bakiyesiyle)</b> bilgilerini tekrar yazmadan aktarın. Dosyanın türü ve sütunları otomatik tanınır; aynı kayıt barkod, TC, telefon, vergi no ya da adla eşleşir, tekrar aktarımda kopya oluşmaz.</p>
+          <p>${cev('Eski programın satış dökümünü de alabilirsiniz (geçmiş satışlar): yalnız ürün ve müşteri kartında görünür, stok, kasa ve raporları değiştirmez.')}</p>
           <label class="vt-birak" id="vt-birak">
             <input type="file" id="vt-dosya" multiple hidden accept=".xlsx,.xlsm,.xls,.csv,.txt,.dbf,.zip,.json,.sql,.db,.sqlite,.s3db,.htm,.html,.bak,.mdf" />
             <b>📂 Dosyaları buraya sürükleyin ya da tıklayıp seçin</b>

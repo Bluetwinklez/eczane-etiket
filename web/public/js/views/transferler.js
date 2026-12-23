@@ -8,14 +8,15 @@
   let subeler = [];
   let kalemler = [];
 
-  function kalemleriCiz() {
-    const tbody = document.getElementById('tr-kalemler');
+  // Yenileme yanıtı, kullanıcı başka sayfaya geçtikten sonra gelebilir; öğeler belgede değil bu sayfada aranır.
+  function kalemleriCiz(container) {
+    const tbody = container.querySelector('#tr-kalemler');
     tbody.innerHTML = kalemler.length
       ? kalemler
           .map((k, idx) => {
             const ilac = k.ilac;
             return `<tr><td>${UI.esc(ilac.ad)}</td><td class="num">${ilac.stok}</td>
-              <td class="num"><input type="number" min="1" max="${ilac.stok}" value="${k.adet}" data-idx="${idx}" class="tr-adet" aria-label="${UI.esc(ilac.ad)} ${WebDil.t('gönderilecek adet')}" style="width:80px" /></td>
+              <td class="num"><input type="text" inputmode="numeric" role="spinbutton" data-sayi-alan="0" min="1" max="${ilac.stok}" value="${k.adet}" data-idx="${idx}" class="tr-adet" aria-label="${UI.esc(ilac.ad)} ${WebDil.t('gönderilecek adet')}" style="width:80px" /></td>
               <td><button type="button" class="secondary" data-cikar="${idx}">Sil</button></td></tr>`;
           })
           .join('')
@@ -93,7 +94,7 @@
           <p>${UI.esc(g.kaynak_sube)} → ${UI.esc(g.hedef_sube)}</p>
           <form data-oneri-form>
           <table><thead><tr><th>Ürün</th><th>Adet</th></tr></thead><tbody>
-            ${kalemler.map((k,i) => `<tr><td>${UI.esc(k.ad)}</td><td><input type="number" min="1" max="${k.adet}" value="${k.adet}" required data-adet="${i}" aria-label="${UI.esc(k.ad)} adedi" /></td></tr>`).join('')}
+            ${kalemler.map((k,i) => `<tr><td>${UI.esc(k.ad)}</td><td><input type="text" inputmode="numeric" role="spinbutton" data-sayi-alan="0" min="1" max="${k.adet}" value="${k.adet}" required data-adet="${i}" aria-label="${UI.esc(k.ad)} adedi" /></td></tr>`).join('')}
           </tbody></table><div class="modal-actions"><button type="button" class="secondary" data-taslak-kapat>Vazgeç</button>
           <button type="submit">Transferi Gönder</button></div></form>`);
         modal.querySelector('[data-taslak-kapat]').addEventListener('click', () => UI.closeModal(modal));
@@ -192,37 +193,38 @@
       if (!hedefler.length) return;
 
       window.UrunSecici.kur(container);
-      kalemleriCiz();
-      document.getElementById('tr-ekle').addEventListener('click', () => {
-        const ilac = window.UrunSecici.al(document.getElementById('tr-ilac'));
+      kalemleriCiz(container);
+      container.querySelector('#tr-ekle').addEventListener('click', () => {
+        const ilac = window.UrunSecici.al(container.querySelector('#tr-ilac'));
         if (!ilac) return UI.toast('Ürün seçin', 'error');
         const id = ilac.id;
         const mevcut = kalemler.find((k) => k.ilac_id === id);
         if (mevcut) mevcut.adet += 1;
         else kalemler.push({ ilac_id: id, adet: 1, ilac });
-        kalemleriCiz();
+        kalemleriCiz(container);
       });
-      document.getElementById('tr-kalemler').addEventListener('input', (e) => {
+      container.querySelector('#tr-kalemler').addEventListener('input', (e) => {
         if (e.target.classList.contains('tr-adet')) kalemler[Number(e.target.dataset.idx)].adet = Number(e.target.value) || 0;
       });
-      document.getElementById('tr-kalemler').addEventListener('click', (e) => {
+      container.querySelector('#tr-kalemler').addEventListener('click', (e) => {
         const b = e.target.closest('[data-cikar]');
         if (b) {
           kalemler.splice(Number(b.dataset.cikar), 1);
-          kalemleriCiz();
+          kalemleriCiz(container);
         }
       });
-      document.getElementById('tr-gonder').addEventListener('click', UI.kilitli(async () => {
+      container.querySelector('#tr-gonder').addEventListener('click', UI.kilitli(async () => {
         if (!kalemler.length) {
           UI.toast('Ürün ekleyin', 'error');
           return;
         }
+        if (SayiAlani.engel(container.querySelector('#tr-kalemler'))) return;
         try {
           const govde = {
-            hedef_sube_id: Number(document.getElementById('tr-hedef').value),
+            hedef_sube_id: Number(container.querySelector('#tr-hedef').value),
             kalemler,
-            aciklama: document.getElementById('tr-aciklama').value || null,
-            karekodlar: window.TransferEksik.kodlar(document.getElementById('tr-karekodlar').value)
+            aciklama: container.querySelector('#tr-aciklama').value || null,
+            karekodlar: window.TransferEksik.kodlar(container.querySelector('#tr-karekodlar').value)
           };
           let t;
           try {

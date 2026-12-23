@@ -759,6 +759,13 @@ router.get('/:id/analiz', (req, res) => {
   res.json(urunAnalizi(ilac.id, req.user.sube_id));
 });
 
+// Eski programdan alınan satışların aylık adedi (yalnız görüntüleme; hiçbir hesaba girmez)
+router.get('/:id/gecmis-satis', (req, res) => {
+  const sonuc = require('../gecmisSatis').urunAylari(Number(req.params.id) || 0, resolveSubeId(req, req.query.sube_id));
+  if (!sonuc) return res.status(404).json({ error: 'İlaç bulunamadı' });
+  res.json(sonuc);
+});
+
 router.get('/:id/fiyat-gecmisi', (req, res) => {
   const rows = db
     .prepare('SELECT * FROM fiyat_gecmisi WHERE ilac_id = ? ORDER BY tarih DESC')
@@ -1055,8 +1062,10 @@ router.post('/:id/stok', requireRole('admin', 'eczaci'), (req, res) => {
 
     if (tip === 'giris') {
       partiGiris(ilac.id, subeId, miktar, { parti_no, skt, kaynak: 'stok_girisi' });
+    } else if (parti_id) {
+      partiCikis(ilac.id, subeId, miktar, Number(parti_id));
     } else {
-      partiCikis(ilac.id, subeId, miktar, parti_id ? Number(parti_id) : null);
+      GC.saglamOnceCikis(subeId, ilac.id, miktar);
     }
 
     db.prepare(

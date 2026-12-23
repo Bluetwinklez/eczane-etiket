@@ -22,7 +22,7 @@
             <div class="tablo-kaydir"><table><thead><tr>${kolonlar.map((k) => `<th>${t(k)}</th>`).join('')}</tr></thead>
             <tbody>${v.ozet.map((r) => `<tr><td>${t(r.ad)}</td><td>${tl(r.beklenen)}</td><td>${tl(r.alinan)}</td><td>${tl(r.fark)}</td>
               <td>${r.eksik}</td><td>${r.tahmini}</td><td><form data-kalem="${r.kod}" class="toolbar">
-                <input aria-label="${t('Alınan tutar')}" name="tutar" type="number" min="0" step=".01" value="${r.alinan ?? ''}" />
+                <input aria-label="${t('Alınan tutar')}" name="tutar" type="text" inputmode="decimal" data-sayi-alan="2" min="0" step=".01" value="${r.alinan ?? ''}" />
                 <button class="secondary">${t('Kaydet')}</button></form></td></tr>`).join('')}</tbody>
             </table></div>`;
           alan.querySelectorAll('form').forEach((f) => f.addEventListener('submit', UI.kilitli(async (e) => {

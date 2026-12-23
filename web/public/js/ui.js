@@ -376,5 +376,20 @@ const UI = (function () {
     Promise.resolve(Api.get('/api/kasa-kapanislari/durum')).then((d) => kasaUyarisi(kutu, d?.kapali, metin)).catch(() => {});
   }
 
-  return { kasaUyarisi, kasaUyarisiYukle, toast, esc, tekSefer, kilitli, tl, tarih, yuzde, bugun, openModal, closeModal, vazgecSor, pencereOdagi, onay, bilgi, sor, confirmSil, temaAktifMi, temaDegistir, aramaSeedOku, URUN_TIPLERI, RECETE_TURLERI, karekodaBenziyor, karekodSorgula, stogaGonder, stokHareketi };
+  // Yedeğin dışında kalan belge ve fatura asılları; eksik: { belge, fatura, neden }. baslik: {n}, {belge}, {fatura} içeren cümle
+  const YEDEK_EKSIK_NEDENI = {
+    yer: 'Yedeğin yazıldığı diskte yeterli boş yer yok. Yer açıp yeniden yedek alın.',
+    yazilamadi: 'Dosyalar yedeğe yazılamadı. Yeniden yedek alın; sürerse yedek klasörü için başka bir disk seçin.',
+    dosya: 'Bu dosyalar silinmiş, bozulmuş ya da başka bir program tarafından kullanılıyor olabilir.'
+  };
+  function yedekEksigi(eksik, baslik = 'Son yedekte {n} dosya eksik: {belge} reçete/rapor belgesi, {fatura} fatura aslı. Diğer bütün kayıtlar yedekte.') {
+    if (!eksik) return '';
+    const sayi = (n) => Number(n || 0).toLocaleString('tr-TR');
+    const cumle = WebDil.t(baslik, { n: sayi((eksik.belge || 0) + (eksik.fatura || 0)), belge: sayi(eksik.belge), fatura: sayi(eksik.fatura) });
+    return eksik.neden ? `${cumle} ${WebDil.t(YEDEK_EKSIK_NEDENI[eksik.neden] || YEDEK_EKSIK_NEDENI.dosya)}` : cumle;
+  }
+  const BULUT_EKSIGI = 'Son bulut kopyasında {n} dosya eksik: {belge} reçete/rapor belgesi, {fatura} fatura aslı.';
+  const yedekEksikleri = (y) => [yedekEksigi(y.eksik_dosya), yedekEksigi(y.bulut_eksik_dosya, BULUT_EKSIGI)].filter(Boolean);
+
+  return { yedekEksigi, yedekEksikleri, kasaUyarisi, kasaUyarisiYukle, toast, esc, tekSefer, kilitli, tl, tarih, yuzde, bugun, openModal, closeModal, vazgecSor, pencereOdagi, onay, bilgi, sor, confirmSil, temaAktifMi, temaDegistir, aramaSeedOku, URUN_TIPLERI, RECETE_TURLERI, karekodaBenziyor, karekodSorgula, stogaGonder, stokHareketi };
 })();

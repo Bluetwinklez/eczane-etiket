@@ -92,6 +92,8 @@ test('telefon ekranı: tahsilatta havale seçilir ve hareket listesinde görün�
   page.once('dialog', (d) => d.accept('40,10'));
   const cevap = yanit(page, `/api/veresiye/${id}/tahsilat`);
   await page.locator('#mk-tahsilat').click();
+  // Okunan tutar onaylanmadan tahsilat yazılmaz
+  await page.locator('#th-onayla').click();
   expect((await cevap).status()).toBe(201);
   await expect(page.locator('.perde .satir', { hasText: 'Havale/EFT' })).toContainText('40,10');
   const satir = eczam.veritabani.prepare("SELECT tutar, odeme_tipi FROM cari_hareketler WHERE musteri_id = ? AND tip = 'tahsilat'").get(id);

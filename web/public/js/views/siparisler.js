@@ -44,7 +44,7 @@
                 <td class="num">${o.stok}</td>
                 <td class="num">${o.son_satis}</td>
                 <td class="num">${o.yetecek_gun === null ? '-' : o.yetecek_gun + ' gün'}</td>
-                <td class="num"><input type="number" class="sp-adet" data-id="${o.ilac_id}" min="1" value="${o.onerilen_adet}" style="width:80px" /></td>
+                <td class="num"><input type="text" inputmode="numeric" role="spinbutton" data-sayi-alan="0" class="sp-adet" data-id="${o.ilac_id}" min="1" value="${o.onerilen_adet}" style="width:80px" /></td>
               </tr>`
             )
             .join('') || '<tr><td colspan="6" class="empty-state">Sipariş önerisi yok</td></tr>'}
@@ -59,6 +59,7 @@
 
     modal.querySelector('[data-action="kapat"]').addEventListener('click', () => UI.closeModal(modal));
     modal.querySelector('[data-action="olustur"]').addEventListener('click', UI.kilitli(async () => {
+      if (SayiAlani.engel(modal)) return;
       const kalemler = [];
       modal.querySelectorAll('.sp-sec:checked').forEach((cb) => {
         const id = Number(cb.dataset.id);
@@ -237,7 +238,7 @@
               ${g.kalemler
                 .map(
                   (k, ki) => `<tr><td><input type="checkbox" class="os-kalem" aria-label="Ürünü siparişe ekle" data-g="${esc(gi)}" data-k="${esc(ki)}" checked style="width:auto" /></td><td>${UI.esc(k.ad)}</td><td class="num">${esc(k.stok)}</td><td class="num">${esc(k.yetecek_gun)} gün</td><td class="num">${esc(k.yolda || '-')}</td>
-                    <td class="num"><input type="number" min="1" class="os-adet" aria-label="Sipariş adedi" data-g="${esc(gi)}" data-k="${esc(ki)}" value="${esc(k.istenen_adet)}" style="width:70px" /></td><td class="num">${k.tahmini_birim_fiyat == null ? 'Fiyat girilmedi' : esc(UI.tl(k.tahmini_birim_fiyat))}</td>
+                    <td class="num"><input type="text" inputmode="numeric" role="spinbutton" data-sayi-alan="0" min="1" class="os-adet" aria-label="Sipariş adedi" data-g="${esc(gi)}" data-k="${esc(ki)}" value="${esc(k.istenen_adet)}" style="width:70px" /></td><td class="num">${k.tahmini_birim_fiyat == null ? 'Fiyat girilmedi' : esc(UI.tl(k.tahmini_birim_fiyat))}</td>
                     <td><small class="form-ipucu">${k.alternatifler.map((a) => `${UI.esc(a.tedarikci)} ${a.fark_yuzde !== null ? `+%${a.fark_yuzde.toLocaleString('tr-TR')}` : ''}`).join(' · ') || '-'}</small></td></tr>`
                 )
                 .join('')}</tbody></table></div></div>`
@@ -284,6 +285,7 @@
     const olustur = m.querySelector('#os-olustur');
     if (olustur)
       olustur.addEventListener('click', UI.kilitli(async () => {
+        if (SayiAlani.engel(m)) return;
         const gruplar = v.gruplar
           .map((g, gi) => ({
             secili: m.querySelector(`.os-grup[data-g="${gi}"]`).checked,

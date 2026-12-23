@@ -22,7 +22,7 @@
       <p>${UI.esc(e.karsi_eczane)} · ${UI.esc(e.ilac_adi)} · ${e.acik_adet} ${WebDil.t('kutu açık')}</p>
       <form>
         ${e.acik_karekodsuz ? `<label>${WebDil.t(e.karekod_sayisi ? 'Karekodsuz kutu adedi' : 'Kutu adedi')}
-          <input name="adet" type="number" inputmode="numeric" min="${karekodlu ? 0 : 1}" max="${e.acik_karekodsuz}" value="${karekodlu ? 0 : e.acik_karekodsuz}" required /></label>` : ''}
+          <input name="adet" type="text" inputmode="numeric" role="spinbutton" data-sayi-alan="0" min="${karekodlu ? 0 : 1}" max="${e.acik_karekodsuz}" value="${karekodlu ? 0 : e.acik_karekodsuz}" required /></label>` : ''}
         ${karekodlu ? `<label>${WebDil.t('Kutu karekodları (her satıra bir kutu)')}<textarea name="kodlar" rows="6"${e.acik_karekodsuz ? '' : ' required'}></textarea></label>` : ''}
         <p class="form-ipucu">${WebDil.t(mahsup ? 'Mahsupta stoğa dokunulmaz.' : 'Yazdığınız kadar kutu stoğa işlenir; kalanı açık kalır.')}</p>
         <div class="modal-actions">
@@ -63,7 +63,7 @@
             <div><label for="em-karekodlar">${WebDil.t('Kutu karekodları (her satıra bir kutu)')}</label><textarea id="em-karekodlar" name="karekodlar" rows="3"></textarea><label class="checkbox-label"><input type="checkbox" name="karekodsuz_kalan" /> ${WebDil.t('Okutulmayan kutular karekodsuz')}</label></div>
             <div><label for="em-telefon">Telefon</label><input id="em-telefon" name="telefon" /></div>
             <div><label>Ürün</label>${window.UrunSecici.html({ name: 'ilac_id' })}</div>
-            <div><label for="em-adet">Adet</label><input id="em-adet" name="adet" type="number" min="1" max="1000000" value="1" required /></div>
+            <div><label for="em-adet">Adet</label><input id="em-adet" name="adet" type="text" inputmode="numeric" role="spinbutton" data-sayi-alan="0" min="1" max="1000000" value="1" required /></div>
             <div><label for="em-notlar">Not</label><input id="em-notlar" name="notlar" /></div>
             <div><button type="submit">Kaydet</button></div>
           </form>
@@ -124,7 +124,7 @@
         e.preventDefault();
         const fd = new FormData(e.target);
         try {
-          const r = await UI.stogaGonder('/api/emanetler', {
+          const govde = {
             yon: fd.get('yon'),
             karsi_eczane: fd.get('karsi_eczane'),
             telefon: fd.get('telefon') || null,
@@ -134,7 +134,15 @@
             karekodsuz_kalan: fd.has('karekodsuz_kalan'),
             karekodlar: String(fd.get('karekodlar') || '').split(/\r?\n/).map((k) => k.trim()).filter(Boolean),
             notlar: fd.get('notlar') || null
-          });
+          };
+          let r;
+          try {
+            r = await UI.stogaGonder('/api/emanetler', govde);
+          } catch (err) {
+            if (err.data?.kod !== 'miadi_gecmis') throw err;
+            if (!(await UI.onay(`${err.message}. Miadı geçmiş kutular da gönderilsin mi?`))) return;
+            r = await UI.stogaGonder('/api/emanetler', { ...govde, miadi_gecmis_dahil: true });
+          }
           if (!r) return;
           if (r.onizleme) return UI.toast('Deneme önizlemesi hazır');
           UI.toast('Emanet kaydedildi, stok güncellendi', 'success');

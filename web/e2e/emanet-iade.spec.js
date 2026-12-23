@@ -78,3 +78,32 @@ for (const [width, height] of [[390, 844], [1024, 768]]) {
     expect(hatalar).toEqual([]);
   });
 }
+
+test('miadı geçmiş kutu transferdeki gibi onayla verilir; vazgeçilirse kayıt açılmaz', async ({ page, eczam }) => {
+  await girisYap(page.request, eczam);
+  const db = eczam.veritabani;
+  const { id, ad, sube } = db.prepare(`SELECT i.id, i.ad, s.sube_id AS sube FROM ilaclar i JOIN ilac_stok s ON s.ilac_id = i.id
+    WHERE s.sube_id = (SELECT sube_id FROM kullanicilar WHERE kullanici_adi = 'admin') AND s.stok >= 2 ORDER BY i.id LIMIT 1`).get();
+  db.prepare("UPDATE ilac_partileri SET skt = '2020-01-01' WHERE ilac_id = ? AND sube_id = ?").run(id, sube);
+  const kayit = () => db.prepare('SELECT COUNT(*) AS n FROM emanetler WHERE ilac_id = ?').get(id).n;
+  const once = kayit();
+  await page.addInitScript(() => globalThis.localStorage.setItem('eczam:web:dil', 'en'));
+  await page.goto(eczam.base + '/#emanetler');
+  const form = page.locator('#em-form');
+  await form.locator('[name="yon"]').selectOption('verilen');
+  await form.locator('[name="karsi_eczane"]').fill('Deneme Komşu');
+  await form.locator('[name="adet"]').fill('2');
+  await form.locator('input[role="combobox"]').fill(ad);
+  await form.getByRole('option').filter({ hasText: ad }).first().click();
+  await expect(form.locator('[name="ilac_id"]')).toHaveValue(String(id));
+  const gonder = () => form.locator('button[type="submit"]').click();
+  const pencere = page.locator('.modal-backdrop');
+  await gonder();
+  await expect(pencere).toContainText(`Not enough unexpired stock: ${ad} (unexpired: 0, requested: 2). Send the expired boxes too?`);
+  await page.keyboard.press('Escape');
+  await expect(pencere).toHaveCount(0);
+  expect(kayit()).toBe(once);
+  await gonder();
+  await pencere.locator('[data-uyari-onay]').click();
+  await expect.poll(kayit).toBe(once + 1);
+});

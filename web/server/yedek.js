@@ -4,12 +4,11 @@ const path = require('node:path');
 const os = require('node:os');
 const { isMainThread } = require('node:worker_threads');
 const { DatabaseSync } = require('node:sqlite');
-const { setImmediate: sonrakiTur } = require('node:timers/promises');
 const { SEMA_SURUMU, db, dbContext, aktarimIzleriniTemizle, aktarimGuncelMiSql, ayarOku, ayarYaz, baslangicReceteKurallari, baslangicBasvuru, baslangicCaprazSatis, depoIadeCariBagiKur } = require('./db');
 const { yerelGun } = require('./zaman');
 const { partileriEsitle } = require('./partiler');
-const { listeMi } = require('./yedekAkisi');
-const { YedekYazici, geciciyiSil, eskiGecicileriSil } = require('./yedekYazici');
+const { listeMi, adimlariYurut, yerHatasiMi, sinirlar } = require('./yedekAkisi');
+const { ISARETLER, isaretliAd, silinecekYedekler, YedekYazici, geciciyiSil, eskiGecicileriSil } = require('./yedekYazici');
 
 const TABLO_SIRASI = [
   'subeler',
@@ -158,6 +157,8 @@ const TABLO_SIRASI = [
   'odeme_plani_taksitleri',
   'veri_aktarimlari',
   'veri_aktarim_kayitlari',
+  'gecmis_satis_aktarimlari',
+  'gecmis_satislar',
   'fatura_bildirimleri',
   'fatura_bildirim_okunmalari',
 ];
@@ -217,7 +218,7 @@ function ayarlariYedekle() {
   return ayarlar;
 }
 
-const DOSYA_DESENI = /^eczanem-otomatik-\d{4}-\d{2}-\d{2}-\d{6}(?:-\d{3})?\.(?:json|eczam)$/;
+const DOSYA_DESENI = /^eczanem-otomatik-\d{4}-\d{2}-\d{2}-\d{6}(?:-\d{3})?(?:-(?:eksik|kayip))?\.(?:json|eczam)$/;
 const GECICI_DESENI = /^eczanem-otomatik-.*\.tmp$/;
 const GUN_MS = 24 * 60 * 60 * 1000;
 // Büyük eczanenin yedeği yavaş diskte ağır işlerin 5 dakikalık sınırını aşabilir
@@ -227,7 +228,10 @@ const YEDEK_SURESI_MS = 60 * 60 * 1000;
 const ZORUNLU_TABLOLAR = ['subeler', 'kullanicilar', 'ilaclar'];
 class YedekHatasi extends Error {}
 
-const YEDEK_SURUMU = 2;
+// Bu programın okuyabildiği en yeni yedek biçimi. 3: belgeler 150 MB'ı aşabilir ve bazıları eksik olabilir
+// (belge_disarida). Önceki sürümler bunu açamaz; "önce Eczam'ı güncelleyin" desinler diye yalnız gerektiğinde 3 yazılır.
+const YEDEK_SURUMU = 3;
+const ESKI_BELGE_SINIRI = 150 * 1024 * 1024;
 // Daha yeni programın yedeği bu sürümde eksik yüklenirdi. Eski yedeklerde sema_surumu yoktur.
 // Eski sürümün yedeğinde sonradan eklenen tablolar yoktur; eksik tablo yalnız aynı şemanın yedeğinde hatadır.
 const guncelSemaMi = (veri) => veri?.sema_surumu === SEMA_SURUMU;
@@ -381,7 +385,7 @@ function yedegiDogrula(dosya, ayar = {}) {
     tam = guncelSemaMi(veri);
     tablolar = veri.tablolar;
     veriAyarlari = veri.ayarlar;
-    require('./belgeDosyalari').yuklemeyeHazirla(tablolar, veri.belge_dosyalari);
+    require('./belgeDosyalari').yuklemeyeHazirla(tablolar, veri.belge_dosyalari, { disarida: veri.belge_disarida });
     require('./faturaBelge').yuklemeyeHazirla(tablolar, veri.fatura_ozgun_dosyalari);
   } catch (err) {
     throw new YedekHatasi(err.kullanici ? err.message : 'Yedek dosyası okunamadı veya JSON biçimi bozuk.');
@@ -502,7 +506,66 @@ function yedekTablosu(tablo, kesim) {
       "WHERE a.durum NOT IN ('geri_alindi', 'kismi_geri_alindi') AND " + aktarimGuncelMiSql('a.zaman')
     ).iterate(kesim);
   }
+  // Yarım kalan ya da silinmekte olan geçmiş satışlar yedeğe girmez
+  if (tablo === 'gecmis_satis_aktarimlari') return db.prepare("SELECT * FROM gecmis_satis_aktarimlari WHERE durum = 'tamam'").iterate();
+  if (tablo === 'gecmis_satislar') {
+    return db.prepare("SELECT g.* FROM gecmis_satislar g JOIN gecmis_satis_aktarimlari a ON a.id = g.gecmis_aktarim_id WHERE a.durum = 'tamam'").iterate();
+  }
   return db.prepare('SELECT * FROM ' + tablo).iterate();
+}
+
+// ---- Yedeğe girecek dosyalar (reçete/rapor belgeleri ve faturaların asılları) ----
+// Dosyalar hiçbir durumda veritabanı yedeğini düşürmez: sığmayan, silinmiş ya da okunamayan dosya dışarıda bırakılır ve sayılır.
+const toplamBoyut = (kayitlar) => kayitlar.reduce((n, k) => n + k.boyut, 0);
+
+// Dosyalar base64 yazılır: düz yedekte üçte bir büyür, sıkıştırılınca yaklaşık kendi boyuna iner. Veritabanının
+// metin hali kendisinden büyük olabilir; tahmin tutmaz ve disk yine dolarsa yedek belgesiz yeniden alınır (yedekYazimi).
+function sigarMi(hedefler, dosyaBayti) {
+  if (!dosyaBayti) return true;
+  const vt = db.prepare('PRAGMA page_count').get().page_count * db.prepare('PRAGMA page_size').get().page_size;
+  const diskler = new Map();
+  for (const h of hedefler) {
+    const klasor = path.dirname(h.gecici);
+    let disk;
+    let bos;
+    try {
+      disk = fs.statSync(klasor).dev;
+      bos = sinirlar.bosAlan(klasor);
+    } catch {
+      continue; // boş alanı bildirmeyen diskte yazma hatası yine yakalanır
+    }
+    const sikisik = Boolean(h.gzip || h.sifre);
+    const d = diskler.get(disk) || { bos, gereken: sinirlar.payAlan };
+    d.gereken += sikisik ? vt + dosyaBayti * 1.02 : 2 * vt + dosyaBayti * 4 / 3;
+    diskler.set(disk, d);
+  }
+  return [...diskler.values()].every((d) => d.bos >= d.gereken);
+}
+
+// hedefler: boş alanı sorulacak dosyalar. belgesiz: dosyalar hiç denenmez; değeri nedendir ('yer' ya da 'yazilamadi').
+function dosyaKapsami(sabit, { hedefler = [], belgesiz = '' } = {}) {
+  const belgeler = require('./belgeDosyalari');
+  const belgeKayitlari = sabit ? sabit.belgeKayitlari : belgeler.yedegeDahilMi() ? db.prepare('SELECT * FROM belgeler').all() : null;
+  const ozgunKayitlari = db.prepare('SELECT id, sube_id, sha256, uzanti, boyut FROM fatura_ozgun_belgeleri').all();
+  let [belge, belgeYok] = belgeler.dosyasinaGore(belgeKayitlari || [], sabit);
+  let [ozgun, ozgunYok] = require('./faturaBelge').dosyasinaGore(ozgunKayitlari);
+  const eksik = { belge: belgeYok, fatura: ozgunYok, neden: 'dosya' };
+  const [b, f] = [toplamBoyut(belge), toplamBoyut(ozgun)];
+  // Hepsi sığmıyorsa sığan küme alınır
+  const [belgeAl, ozgunAl] = belgesiz ? [false, false]
+    : [[true, true], [true, false], [false, true]].find(([x, y]) => sigarMi(hedefler, (x ? b : 0) + (y ? f : 0))) || [false, false];
+  if ((!belgeAl && belge.length) || (!ozgunAl && ozgun.length)) eksik.neden = belgesiz || 'yer';
+  if (!belgeAl) {
+    eksik.belge.push(...belge.map((k) => k.id));
+    belge = [];
+  }
+  if (!ozgunAl) {
+    eksik.fatura.push(...ozgun.map((k) => k.id));
+    ozgun = [];
+  }
+  const bayt = (belgeAl ? b : 0) + (ozgunAl ? f : 0);
+  const surum = eksik.belge.length || (belgeAl && b > ESKI_BELGE_SINIRI) || (ozgunAl && f > ESKI_BELGE_SINIRI) ? 3 : 2;
+  return { belgeKayitlari, belge, ozgun, eksik, bayt, surum };
 }
 
 // Yedeğin tamamını nesne olarak verir. Yalnızca küçük veri ve testler içindir; dosyaya yazan yollar yedekParcalari kullanır.
@@ -510,22 +573,21 @@ function yedekVerisi() {
   const tablolar = {};
   const kesim = yerelGun(-90);
   for (const tablo of TABLO_SIRASI) tablolar[tablo] = [...yedekTablosu(tablo, kesim)];
-  const belgeler = require('./belgeDosyalari');
-  const belge_dosyalari = belgeler.yedegeDahilMi() ? belgeler.yedekle(tablolar.belgeler) : undefined;
-  // Özgün fatura belgeleri (Paket 16) her yedeğe girer; sınırı aşan ya da okunamayan dosya listelenir.
-  const fatura_ozgun_dosyalari = require('./faturaBelge').yedegeAl(tablolar.fatura_ozgun_belgeleri);
+  const { belgeKayitlari, belge, ozgun, eksik, surum } = dosyaKapsami();
+  const belge_dosyalari = belgeKayitlari ? [...require('./belgeDosyalari').yedekParcalari(belge, eksik.belge)] : undefined;
+  // Özgün fatura belgeleri (Paket 16) her yedeğe girer; okunamayan dosya listelenir.
+  const fatura_ozgun_dosyalari = { dosyalar: [...require('./faturaBelge').yedekParcalari(ozgun, eksik.fatura)], disarida: eksik.fatura };
   const totp_kasasi = require('./totpYedek').yedekTotpAyir(tablolar);
-  return { yedek_surumu: YEDEK_SURUMU, sema_surumu: SEMA_SURUMU, olusturma_tarihi: new Date().toISOString(), tablolar, ayarlar: ayarlariYedekle(), belge_dosyalari, fatura_ozgun_dosyalari, totp_kasasi };
+  return { yedek_surumu: surum, sema_surumu: SEMA_SURUMU, olusturma_tarihi: new Date().toISOString(), tablolar, ayarlar: ayarlariYedekle(), belge_dosyalari,
+    belge_disarida: eksik.belge.length ? eksik.belge : undefined, fatura_ozgun_dosyalari, totp_kasasi };
 }
 
 // Yedeğin JSON metni, küçük parçalar hâlinde ve yedekVerisi() ile aynı sırada. Bağlamdaki (dbContext) bağlantının
 // tek okuma görüntüsünden okunur. sabit: belgeDosyalari.sabitle() sonucu; yoksa belgeler o an okunur.
-function* yedekParcalari(sabit) {
-  const belgeler = require('./belgeDosyalari');
-  const faturaBelge = require('./faturaBelge');
-  const belgeKayitlari = sabit ? sabit.belgeKayitlari : belgeler.yedegeDahilMi() ? db.prepare('SELECT * FROM belgeler').all() : null;
+// Yazarken okunamadığı anlaşılan dosyalar kapsam.eksik listelerine eklenir.
+function* yedekParcalari(sabit, kapsam = dosyaKapsami(sabit)) {
+  const { belgeKayitlari, belge, ozgun, eksik, surum } = kapsam;
   const kesim = yerelGun(-90);
-  let ozgunKayitlari = [];
   let totp;
   function* liste(degerler) {
     let ayirac = '';
@@ -534,10 +596,17 @@ function* yedekParcalari(sabit) {
       ayirac = ',';
     }
   }
-  yield `{"yedek_surumu":${YEDEK_SURUMU},"sema_surumu":${SEMA_SURUMU},"olusturma_tarihi":${JSON.stringify(new Date().toISOString())},"tablolar":{`;
+  yield `{"yedek_surumu":${surum},"sema_surumu":${SEMA_SURUMU},"olusturma_tarihi":${JSON.stringify(new Date().toISOString())},"tablolar":{`;
   for (const [i, tablo] of TABLO_SIRASI.entries()) {
     let satirlar = tablo === 'belgeler' && belgeKayitlari ? belgeKayitlari : yedekTablosu(tablo, kesim);
-    if (tablo === 'fatura_ozgun_belgeleri') satirlar = ozgunKayitlari = [...satirlar];
+    if (tablo === 'belge_erisimleri' && sabit) {
+      // Belgeler sabitlendikten sonra eklenen belge bu yedekte yoktur; erişim kaydı kalırsa yedek geri yüklenemez
+      const yedekteki = new Set(belgeKayitlari.map((b) => b.id));
+      const hepsi = satirlar;
+      satirlar = (function* () {
+        for (const r of hepsi) if (yedekteki.has(r.belge_id)) yield r;
+      })();
+    }
     if (tablo === 'kullanicilar') {
       satirlar = [...satirlar];
       totp = require('./totpYedek').yedekTotpAyir({ kullanicilar: satirlar });
@@ -549,41 +618,83 @@ function* yedekParcalari(sabit) {
   yield '},"ayarlar":' + JSON.stringify(ayarlariYedekle());
   if (belgeKayitlari) {
     yield ',"belge_dosyalari":[';
-    yield* liste(belgeler.yedekParcalari(belgeKayitlari, sabit?.belgeDizini || undefined));
+    yield* liste(require('./belgeDosyalari').yedekParcalari(belge, eksik.belge, sabit));
     yield ']';
+    if (eksik.belge.length) yield ',"belge_disarida":' + JSON.stringify(eksik.belge);
   }
   // Özgün fatura dosyaları aynı okuma görüntüsündeki kayıtlardan alınır (Paket 16)
-  const disarida = [];
   yield ',"fatura_ozgun_dosyalari":{"dosyalar":[';
-  yield* liste(faturaBelge.yedekParcalari(ozgunKayitlari, disarida));
-  yield `],"disarida":${JSON.stringify(disarida)}}`;
+  yield* liste(require('./faturaBelge').yedekParcalari(ozgun, eksik.fatura));
+  yield `],"disarida":${JSON.stringify(eksik.fatura)}}`;
   if (totp !== undefined) yield ',"totp_kasasi":' + JSON.stringify(totp);
   yield '}';
 }
 
+// ---- Yedeğin dosyaya yazılması ----
+// Üç işlev de üreteçtir: işçide aralıksız, bu iş parçacığında olay döngüsüne sıra vererek yürütülür (adimlariYurut).
 // Hata olursa geçici dosyalar silinir; yarım dosya hiçbir zaman yedek adını almaz.
-function yedegiYaz(hedefler, sabit) {
+function* hedeflereYaz(hedefler, sabit, kapsam) {
   const yazici = new YedekYazici(hedefler);
   try {
-    for (const parca of yedekParcalari(sabit)) yazici.yaz(parca);
-    return yaziciyiBitir(yazici, hedefler);
+    for (const parca of yedekParcalari(sabit, kapsam)) {
+      yazici.yaz(parca);
+      yield parca === ']';
+    }
+    return yazici.bitir();
   } catch (err) {
     yazici.birak();
     throw err;
   }
 }
-function yaziciyiBitir(yazici, { bulut }) {
-  const sonuc = yazici.bitir();
-  if (!bulut) return { boyut: sonuc.boyut, bulut: null };
+
+// Yeniden denemede ayrı ad kullanılır: silinemeyen ilk geçici dosya ikinci denemeyi düşürmesin
+const yeniGecici = (hedef) => ({ ...hedef, gecici: hedef.gecici + '-2.tmp' });
+const yeniHedefler = ({ yerel, bulut }) => ({ yerel: yeniGecici(yerel), bulut: bulut && yeniGecici(bulut) });
+const yedekteDosyaVarMi = () => Boolean(db.prepare('SELECT 1 FROM fatura_ozgun_belgeleri LIMIT 1').get() ||
+  (require('./belgeDosyalari').yedegeDahilMi() && db.prepare('SELECT 1 FROM belgeler LIMIT 1').get()));
+
+function* yedekYazimi(hedefler, sabit, belgesiz = '') {
+  try {
+    return yield* yereleVeBulutaYaz(hedefler, sabit, belgesiz);
+  } catch (err) {
+    if (belgesiz || !yedekteDosyaVarMi()) throw err;
+    // Neden belge dosyaları olabilir (disk doldu, dosya boyu sınırı): veritabanı yedeği onlarsız alınır
+    return yield* yereleVeBulutaYaz(yeniHedefler(hedefler), sabit, yerHatasiMi(err) ? 'yer' : 'yazilamadi');
+  }
+}
+
+function* yereleVeBulutaYaz({ yerel, bulut }, sabit, belgesiz) {
+  const kapsam = dosyaKapsami(sabit, { hedefler: [yerel], belgesiz });
+  // Dosyalar bulut klasörüne sığmıyorsa yerel yedek yine tam alınır, bulut kopyası ayrıca yazılır
+  const birlikte = Boolean(bulut) && sigarMi([yerel, bulut], kapsam.bayt);
+  const sonuc = yield* hedeflereYaz({ yerel, bulut: birlikte ? bulut : null }, sabit, kapsam);
+  const yazilan = { boyut: sonuc.boyut, gecici: yerel.gecici, eksik: kapsam.eksik, bulut: null };
+  if (!bulut) return yazilan;
   const B = require('./bulutYedek');
-  const kopya = B.bulutuTamamla(bulut, sonuc);
+  let hedef = bulut;
+  let kopya = sonuc;
+  let { eksik } = kapsam;
+  if (!birlikte || (sonuc.bulutHatasi && kapsam.bayt)) {
+    try {
+      if (birlikte) hedef = yeniGecici(bulut);
+      fs.mkdirSync(hedef.klasor, { recursive: true });
+      const kendi = dosyaKapsami(sabit, { hedefler: [hedef], belgesiz: belgesiz || (birlikte ? (yerHatasiMi(sonuc.bulutHatasi) ? 'yer' : 'yazilamadi') : '') });
+      kopya = { bulut: { boyut: (yield* hedeflereYaz({ yerel: hedef }, sabit, kendi)).boyut } };
+      ({ eksik } = kendi);
+    } catch (err) {
+      kopya = { bulutHatasi: err };
+    }
+  }
+  const eksikVar = eksik.belge.length || eksik.fatura.length;
+  yazilan.bulut = B.bulutuTamamla({ ...hedef, dosya: isaretliAd(hedef.dosya, eksikVar && eksik.neden) }, kopya);
+  if (yazilan.bulut.durum === 'tamam') yazilan.bulut.eksik = eksik;
   eskiGecicileriSil(bulut.klasor, /^Eczam-yedek-.*\.tmp$/);
-  return { boyut: sonuc.boyut, bulut: kopya };
+  return yazilan;
 }
 
 // Ağır okuma işçisindeki işler. Bağlamı ve tek okuma görüntüsünü çağıran kurar.
-const gunlukYedekIsi = (_baglanti, { hedefler, sabit }) => yedegiYaz(hedefler, sabit);
-const yedekDisaAktar = (_baglanti, { yol, sifre, sabit }) => yedegiYaz({ yerel: { gecici: yol, sifre } }, sabit);
+const gunlukYedekIsi = (_baglanti, { hedefler, sabit, belgesiz }) => adimlariYurut(yedekYazimi(hedefler, sabit, belgesiz));
+const yedekDisaAktar = (_baglanti, { yol, sifre, sabit, belgesiz }) => adimlariYurut(yedekYazimi({ yerel: { gecici: yol, sifre } }, sabit, belgesiz));
 
 async function belgelerSabitken(is) {
   const belgeler = require('./belgeDosyalari');
@@ -591,42 +702,59 @@ async function belgelerSabitken(is) {
   try {
     return await is(sabit);
   } finally {
-    belgeler.sabitiBirak(sabit?.belgeDizini);
+    await belgeler.sabitiBirak(sabit?.belgeDizini);
   }
 }
 
-// Ekrandan indirilen yedek: verilen yola yazılır.
-const disaAktar = (yol) => belgelerSabitken((sabit) =>
-  require('./agirIs').calistir('yedekExport', { yol, sifre: yerelYedekSifresi(), sabit }, { zamanAsimi: YEDEK_SURESI_MS }));
+// İşçi süreyi ya da belleği aştıysa kendi içinde yeniden deneyememiştir: veritabanı yedeği burada belgesiz istenir.
+const ISCI_YARIDA = new Set(['AGIR_IS_ZAMAN_ASIMI', 'ERR_WORKER_OUT_OF_MEMORY']);
+async function iscideYaz(isAdi, veri, belgesizVeri) {
+  const calistir = (v) => require('./agirIs').calistir(isAdi, v, { zamanAsimi: YEDEK_SURESI_MS });
+  try {
+    return await calistir(veri);
+  } catch (err) {
+    if (!ISCI_YARIDA.has(err.code) || !yedekteDosyaVarMi()) throw err;
+    return calistir({ ...veri, ...belgesizVeri, belgesiz: 'yazilamadi' });
+  }
+}
+
+// Ekrandan indirilen yedek: verilen yolun yanına yazılır; yazılan dosyanın yolu ve dışarıda kalan dosya sayısı döner.
+const disaAktar = (yol) => belgelerSabitken(async (sabit) => {
+  const yazilan = await iscideYaz('yedekExport', { yol, sifre: yerelYedekSifresi(), sabit }, { yol: yeniGecici({ gecici: yol }).gecici });
+  return { yol: yazilan.gecici, eksik: eksikSay(yazilan.eksik) };
+});
 
 // Bu iş parçacığında yazar. Dosya veritabanında ayrı bağlantının okuma görüntüsü çağrı anında alınır, araya giren
 // yazmalar yedeğe girmez ve olay döngüsü sırasını alır. Bellek içi veritabanında araya yazma girmesin diye beklenmez.
 async function yedegiBuradaYaz(hedefler) {
   const dosya = db.prepare('PRAGMA database_list').all().find((x) => x.name === 'main')?.file;
-  if (!dosya) return yedegiYaz(hedefler);
+  if (!dosya) return adimlariYurut(yedekYazimi(hedefler));
   const okuyucu = new DatabaseSync(dosya, { readOnly: true });
   try {
     okuyucu.exec('PRAGMA busy_timeout = 5000; BEGIN');
     okuyucu.prepare('SELECT 1 FROM subeler LIMIT 1').get(); // görüntü ilk okumada sabitlenir
-    return await belgelerSabitken((sabit) => dbContext.run(okuyucu, async () => {
-      const yazici = new YedekYazici(hedefler);
-      try {
-        let bas = performance.now();
-        for (const parca of yedekParcalari(sabit)) {
-          yazici.yaz(parca);
-          if (parca === ']' || performance.now() - bas > 10) {
-            await sonrakiTur();
-            bas = performance.now();
-          }
-        }
-        return yaziciyiBitir(yazici, hedefler);
-      } catch (err) {
-        yazici.birak();
-        throw err;
-      }
-    }));
+    return await belgelerSabitken((sabit) => dbContext.run(okuyucu, () => adimlariYurut(yedekYazimi(hedefler, sabit), true)));
   } finally {
     okuyucu.close();
+  }
+}
+
+// Dışarıda kalan dosyaların sayısı; yedek sürerken silinen kayıt eksik sayılmaz. Eksik yoksa null.
+function eksikSay(eksik) {
+  const say = (tablo, idler) => {
+    const varMi = db.prepare(`SELECT 1 FROM ${tablo} WHERE id = ?`);
+    return idler.filter((id) => varMi.get(id)).length;
+  };
+  const belge = say('belgeler', eksik.belge);
+  const fatura = say('fatura_ozgun_belgeleri', eksik.fatura);
+  return belge || fatura ? { belge, fatura, neden: eksik.neden } : null;
+}
+// Son otomatik yedeğin dışında kalan dosyalar: { belge, fatura, neden, zaman, dosya } ya da null
+function sonYedekEksigi() {
+  try {
+    return JSON.parse(ayarOku('son_yedek_eksik') || 'null');
+  } catch {
+    return null;
   }
 }
 
@@ -677,7 +805,7 @@ const alinamadi = () => ({ alindi: false, sebep: 'son 24 saat icinde alinmis' })
 function otomatikYedekAl({ zorla = false } = {}) {
   if (!zorla && !yedekGerekliMi()) return alinamadi();
   const hedef = yedekHedefi();
-  const { testGerekli, ...sonuc } = yedegiYerlestir(hedef, yedegiYaz(hedef.hedefler));
+  const { testGerekli, ...sonuc } = yedegiYerlestir(hedef, adimlariYurut(yedekYazimi(hedef.hedefler)));
   if (testGerekli) yedekTestiKaydet(sonuc.dosya);
   return sonuc;
 }
@@ -724,16 +852,19 @@ async function yeniYedek(zorla) {
   try {
     // Dosya veritabanında üretim, sıkıştırma, şifreleme ve dosya yazımı ana iş parçacığı dışında yapılır.
     yazilan = dosyaDb && isMainThread
-      ? await belgelerSabitken((sabit) => require('./agirIs').calistir('gunlukYedek', { hedefler: hedef.hedefler, sabit }, { zamanAsimi: YEDEK_SURESI_MS }))
+      ? await belgelerSabitken((sabit) => iscideYaz('gunlukYedek', { hedefler: hedef.hedefler, sabit },
+        { hedefler: yeniHedefler(hedef.hedefler) }))
       : await yedegiBuradaYaz(hedef.hedefler);
   } catch (err) {
     // İşçi yarıda sonlandıysa kendi geçici dosyalarını silememiştir
-    for (const h of [hedef.hedefler.yerel, hedef.hedefler.bulut]) if (h) await fs.promises.rm(h.gecici, { force: true }).catch(() => {});
+    for (const h of [hedef.hedefler.yerel, hedef.hedefler.bulut]) {
+      if (h) for (const g of [h, yeniGecici(h)]) await fs.promises.rm(g.gecici, { force: true }).catch(() => {});
+    }
     throw err;
   }
   // Bu sirada elle yedek alindiysa ayni gun ikinci dosyayi yazma.
   if (!zorla && !yedekGerekliMi()) {
-    geciciyiSil(hedef.hedefler.yerel.gecici);
+    geciciyiSil(yazilan.gecici);
     return alinamadi();
   }
   return sinayarakBitir(yedegiYerlestir(hedef, yazilan));
@@ -765,7 +896,8 @@ function yedekHedefi() {
   const ad = `eczanem-otomatik-${damga.slice(0, 4)}-${damga.slice(4, 6)}-${damga.slice(6, 8)}-${damga.slice(9, 15)}`;
   const uzanti = sifre ? '.eczam' : '.json';
   let dosya = ad + uzanti;
-  for (let sayi = 1; fs.existsSync(path.join(dizin, dosya)); sayi++) {
+  const adDolu = () => ISARETLER.some((isaret) => fs.existsSync(path.join(dizin, dosya.replace('.', isaret + '.'))));
+  for (let sayi = 1; adDolu(); sayi++) {
     if (sayi > 999) throw new YedekHatasi('Bu saniyede yeni yedek dosyası oluşturulamadı');
     dosya = ad + '-' + String(sayi).padStart(3, '0') + uzanti;
   }
@@ -776,25 +908,31 @@ function yedekHedefi() {
 }
 
 // Tamamlanıp diske işlenmiş geçici dosya yedek adını ancak burada alır; eskiler bundan sonra silinir.
-function yedegiYerlestir({ dizin, dosya, hedefler }, { bulut }) {
+function yedegiYerlestir({ dizin, dosya: asilAd, hedefler }, { gecici, bulut, eksik: disarida }) {
+  const eksik = eksikSay(disarida);
+  const dosya = isaretliAd(asilAd, eksik?.neden);
   try {
-    fs.renameSync(hedefler.yerel.gecici, path.join(dizin, dosya));
+    fs.renameSync(gecici, path.join(dizin, dosya));
   } catch (err) {
-    geciciyiSil(hedefler.yerel.gecici);
+    geciciyiSil(gecici);
     throw err;
   }
   ayarYaz('son_otomatik_yedek', String(Date.now()));
   if (ayarOku('son_yedek_hatasi')) ayarYaz('son_yedek_hatasi', '');
   const sonTest = sonYedekDogrulama();
   const testGerekli = !sonTest || Date.now() - Date.parse(sonTest.zaman) >= 7 * GUN_MS;
-  if (bulut) require('./bulutYedek').bulutSonucuYaz(bulut, hedefler.bulut.tarih);
+  if (eksik || ayarOku('son_yedek_eksik')) ayarYaz('son_yedek_eksik', eksik ? JSON.stringify({ ...eksik, zaman: new Date().toISOString(), dosya }) : '');
+  if (bulut) {
+    if (bulut.eksik) bulut.eksik = eksikSay(bulut.eksik) || undefined;
+    require('./bulutYedek').bulutSonucuYaz(bulut, hedefler.bulut.tarih);
+  }
 
   const silinenler = [];
-  for (const eski of otomatikYedekleriListele().slice(saklanacakSayi())) {
-    fs.unlinkSync(path.join(dizin, eski.dosya));
-    silinenler.push(eski.dosya);
+  for (const eski of silinecekYedekler(otomatikYedekleriListele().map((y) => y.dosya), saklanacakSayi())) {
+    fs.unlinkSync(path.join(dizin, eski));
+    silinenler.push(eski);
   }
-  return { alindi: true, dosya, silinenler, bulut, testGerekli };
+  return { alindi: true, dosya, silinenler, bulut, eksik, testGerekli };
 }
 
 // Sunucu acikken saatte bir kontrol eder; gunde bir yedek alinir
@@ -817,4 +955,4 @@ function otomatikYedeklemeyiBaslat() {
   return zamanlayici;
 }
 
-module.exports = { guncelSemaMi, yedekSurumuDenetle, geciciyeYukle, yedekTestiIscide, yedekTestiKaydetIscide, yedekTestiSonucuAkisla, disaAktar, yedekParcalari, YEDEKLENEN_AYARLAR, yerelYedekOku, yerelYedekSifreliMi, YedekHatasi, yedekDogrula, geriYukle, yedegiDogrula, sonYedekDogrulama, yedekTestiKaydet, yedekTestiSonucu, TABLO_SIRASI, yedekVerisi, yedekDisaAktar, otomatikYedekAl, aktarimOncesiYedekAl, gunlukYedekIsi, gunlukYedekAl, otomatikYedekAyari, otomatikYedekleriListele, yedekDosyaYolu, otomatikYedeklemeyiBaslat };
+module.exports = { YEDEK_SURUMU, sonYedekEksigi, guncelSemaMi, yedekSurumuDenetle, geciciyeYukle, yedekTestiIscide, yedekTestiKaydetIscide, yedekTestiSonucuAkisla, disaAktar, yedekParcalari, YEDEKLENEN_AYARLAR, yerelYedekOku, yerelYedekSifreliMi, YedekHatasi, yedekDogrula, geriYukle, yedegiDogrula, sonYedekDogrulama, yedekTestiKaydet, yedekTestiSonucu, TABLO_SIRASI, yedekVerisi, yedekDisaAktar, otomatikYedekAl, aktarimOncesiYedekAl, gunlukYedekIsi, gunlukYedekAl, otomatikYedekAyari, otomatikYedekleriListele, yedekDosyaYolu, otomatikYedeklemeyiBaslat };

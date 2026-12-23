@@ -54,7 +54,8 @@
         ${satir('TİTCK durumu', t ? `<span class="badge ${DURUM[t.durum][1]}">${DURUM[t.durum][0]}</span>${t.recete_turu ? ` · ${RECETE[t.recete_turu] || ''} reçete` : ''}${t.temel_ilac ? ' · Temel ilaç listesinde' : ''}` : `<span class="form-ipucu">${WebDil.t("TİTCK listesinde bulunamadı veya liste yüklenmemiş")}</span>`)}
         ${satir('SGK kapsamı', k.bilgi.sgk_kapsaminda ? 'Kapsamda' : '-')}
       </tbody></table>
-      ${t && t.durum !== 'aktif' ? `<div class="uyari-kutu" style="margin-top:12px;padding:10px 14px;border-radius:10px;background:var(--warning-soft);color:var(--warning)"><b>${WebDil.t("Dikkat:")}</b> ${WebDil.t("Bu ürün TİTCK listesinde aktif görünmüyor. Satış ve reçete uygunluğunu kontrol edin.")}</div>` : ''}`;
+      ${t && t.durum !== 'aktif' ? `<div class="uyari-kutu" style="margin-top:12px;padding:10px 14px;border-radius:10px;background:var(--warning-soft);color:var(--warning)"><b>${WebDil.t("Dikkat:")}</b> ${WebDil.t("Bu ürün TİTCK listesinde aktif görünmüyor. Satış ve reçete uygunluğunu kontrol edin.")}</div>` : ''}
+      <section id="kart-eski-satis" hidden style="margin-top:14px"></section>`;
     },
     fiyat(k) {
       const h = k.hareketler;
@@ -118,7 +119,7 @@
     maliyet() {
       return `<div class="form-grid" style="max-width:640px">
           <div><label>${WebDil.t("Hasta türü")}</label><select id="hm-hasta">${Object.entries(HASTA).map(([v, a]) => `<option value="${v}">${a}</option>`).join('')}</select></div>
-          <div><label>${WebDil.t("Kutu adedi")}</label><input id="hm-adet" type="number" min="1" max="99" value="1" /></div>
+          <div><label>${WebDil.t("Kutu adedi")}</label><input id="hm-adet" type="text" inputmode="numeric" role="spinbutton" data-sayi-alan="0" min="1" max="99" value="1" /></div>
         </div>
         <div id="hm-sonuc" style="margin-top:14px"></div>`;
     },
@@ -257,11 +258,34 @@
             <div class="toolbar" id="kart-sekmeler">${SEKMELER.map(([k, e]) => `<button class="secondary${sekme === k ? ' active' : ''}" data-sekme="${k}">${e}</button>`).join('')}</div>
             <div id="kart-icerik">${sekmeHtml[sekme](kart, yazma)}</div>
           </div>`;
+        if (sekme === 'ozet') eskiSatisCiz();
         if (sekme === 'rehber') window.UrunRehberiWeb.ciz(document.getElementById('kart-rehber'), kart.ilac, yazma);
         if (sekme === 'maliyet') maliyetBagla();
         if (sekme === 'aile') aileCiz();
         if (sekme === 'sut') sgkCiz();
         if (sekme === 'tablet' && yazma) formBagla();
+      };
+
+      // Eski programdan alınan satışların aylık adedi; kayıt yoksa bölüm görünmez
+      const eskiSatisCiz = async () => {
+        const hedef = document.getElementById('kart-eski-satis');
+        const id = kart.ilac.id;
+        let r;
+        try {
+          r = await Api.get(`/api/ilaclar/${id}/gecmis-satis`);
+        } catch {
+          return; // ek bilgi; kartın kendisi yine açılır
+        }
+        if (!hedef.isConnected || !r.aylar.length) return;
+        const say = (n) => n.toLocaleString('tr-TR');
+        const ayAdi = (ay) => new Date(ay + '-15T12:00:00').toLocaleDateString(WebDil.dil === 'en' ? 'en-GB' : 'tr-TR', { month: 'long', year: 'numeric' });
+        hedef.hidden = false;
+        hedef.innerHTML = `<h4 style="margin:0 0 4px">${WebDil.t('Eski programdan alınan aylık satış')}</h4>
+          <p class="form-ipucu">${WebDil.t('Eczam öncesinde satılan adet (iadeler düşülmüş). Yalnız bilgi içindir; stok, sipariş önerisi ve raporlara girmez.')}</p>
+          <div class="tablo-kaydir" style="max-height:260px;overflow:auto" role="region" tabindex="0" aria-label="${UI.esc(WebDil.t('Eski programdan alınan aylık satış'))}"><table>
+            <thead><tr><th>${WebDil.t('Ay')}</th><th class="num">${WebDil.t('Satılan adet')}</th></tr></thead>
+            <tbody>${r.aylar.map((a) => `<tr><td>${UI.esc(ayAdi(a.ay))}</td><td class="num">${say(a.adet)}</td></tr>`).join('')}</tbody></table></div>
+          <p class="form-ipucu">${UI.esc(WebDil.t('Toplam {adet} adet, satış olan {ay} ay.', { adet: say(r.toplam_adet), ay: r.toplam_ay }))}${r.toplam_ay > r.aylar.length ? ' ' + UI.esc(WebDil.t('Son {n} ay gösteriliyor.', { n: r.aylar.length })) : ''}</p>`;
       };
 
       const sgkCiz = async () => {
@@ -306,6 +330,7 @@
       const maliyetBagla = () => {
         const hesapla = async () => {
           const hedef = document.getElementById('hm-sonuc');
+          if (SayiAlani.hatali(document.getElementById('hm-adet'))) return (hedef.innerHTML = '');
           try {
             const r = await Api.get(`/api/ilac-bilgi/${secili}/hasta-maliyet?hasta=${document.getElementById('hm-hasta').value}&adet=${document.getElementById('hm-adet').value || 1}`);
             hedef.innerHTML = `<table><tbody>
@@ -387,8 +412,10 @@
         if (ekle && yazma) {
           const fiyat = await UI.sor('Satış fiyatı (TL):');
           if (fiyat === null) return;
+          const satis_fiyati = SayiAlani.sorulan(fiyat);
+          if (satis_fiyati === null) return;
           try {
-            const r = await Api.post('/api/titck/urune-ekle', { barkod: ekle.dataset.ekle, satis_fiyati: Number(String(fiyat).replace(',', '.')) });
+            const r = await Api.post('/api/titck/urune-ekle', { barkod: ekle.dataset.ekle, satis_fiyati });
             UI.toast(WebDil.t("Kataloğa eklendi"), 'success');
             await kartAc(r.id, 'ozet');
             ara();

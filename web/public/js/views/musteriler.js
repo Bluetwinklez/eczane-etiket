@@ -11,7 +11,7 @@
           <div><label>Telefon</label><input name="telefon" value="${UI.esc(x.telefon || '')}" /></div>
           <div><label>E-posta</label><input name="email" type="email" value="${UI.esc(x.email || '')}" /></div>
           <div><label>TC No</label><input name="tc_no" value="${UI.esc(x.tc_no || '')}" ${x.tc_kayitli ? 'disabled placeholder="Kayıtlı (gizli)"' : ''} /></div>
-          <div><label>Veresiye Limiti (TL)</label><input name="veresiye_limiti" type="number" step="0.01" min="0" placeholder="Boş = limitsiz" value="${x.veresiye_limiti ?? ''}" /></div>
+          <div><label>Veresiye Limiti (TL)</label><input name="veresiye_limiti" type="text" inputmode="decimal" data-sayi-alan="2" step="0.01" min="0" placeholder="Boş = limitsiz" value="${x.veresiye_limiti ?? ''}" /></div>
           <div><label>Doğum Tarihi</label><input name="dogum_tarihi" type="date" value="${x.dogum_tarihi || ''}" title="Yaşa bağlı ilaç uyarıları ve doğum günü listesi için" /></div>
           <div>
             <label>Gebelik / Emzirme</label>
@@ -184,9 +184,33 @@
       <h3>${UI.esc(m.ad_soyad)} - Satış Geçmişi</h3>
       <table><thead><tr><th>Tarih</th><th>Ödeme</th><th class="num">Tutar</th></tr></thead>
       <tbody>${satirlar}</tbody></table>
+      <section id="musteri-eski-satis" hidden></section>
       <div class="modal-actions"><button data-action="kapat">Kapat</button></div>
     `);
     modal.querySelector('[data-action="kapat"]').addEventListener('click', () => UI.closeModal(modal));
+    if (['admin', 'eczaci'].includes(CURRENT_USER?.rol)) await eskiSatislariGoster(modal.querySelector('#musteri-eski-satis'), m.id);
+  }
+
+  // Eski programdan alınan satışlar (veri taşıma); kayıt yoksa bölüm hiç görünmez
+  async function eskiSatislariGoster(kutu, id, sayfa = 1) {
+    let r;
+    try {
+      r = await Api.get(`/api/musteriler/${id}/gecmis-satis?sayfa=${sayfa}`);
+    } catch (err) {
+      kutu.hidden = false;
+      kutu.innerHTML = `<p class="form-ipucu" role="status">${UI.esc(err.message)}</p>`;
+      return;
+    }
+    if (!r.toplam) return;
+    kutu.hidden = false;
+    kutu.innerHTML = `<h4 style="margin:16px 0 4px">${WebDil.t('Eski programdan alınan satışlar')}</h4>
+      <p class="form-ipucu">${WebDil.t('Yalnız bilgi içindir; bakiyeye, ciroya ve raporlara girmez.')} ${UI.esc(WebDil.t('{n} satır · sayfa {s} / {t}', { n: r.toplam.toLocaleString('tr-TR'), s: r.sayfa, t: r.sayfa_sayisi }))}</p>
+      <div class="tablo-kaydir" role="region" tabindex="0" aria-label="${UI.esc(WebDil.t('Eski programdan alınan satışlar'))}"><table>
+        <thead><tr><th>${WebDil.t('Tarih')}</th><th>${WebDil.t('Ürün')}</th><th class="num">${WebDil.t('Adet')}</th><th class="num">${WebDil.t('Tutar')}</th><th>${WebDil.t('Ödeme')}</th><th>${WebDil.t('Fiş no')}</th></tr></thead>
+        <tbody>${r.satirlar.map((s) => `<tr><td>${UI.tarih(s.tarih)}</td><td>${UI.esc(s.ilac_adi || s.urun_adi || s.barkod)}</td><td class="num">${s.adet}</td><td class="num">${s.tutar_kurus === null ? '—' : UI.tl(s.tutar_kurus / 100)}</td><td>${UI.esc(s.odeme_tipi || '—')}</td><td>${UI.esc(s.fis_no || '—')}</td></tr>`).join('')}</tbody>
+      </table></div>
+      ${r.sayfa_sayisi > 1 ? `<div class="toolbar" style="margin-top:6px"><button type="button" class="secondary" data-eski-sayfa="${r.sayfa - 1}" ${r.sayfa <= 1 ? 'disabled' : ''}>${WebDil.t('Önceki')}</button><button type="button" class="secondary" data-eski-sayfa="${r.sayfa + 1}" ${r.sayfa >= r.sayfa_sayisi ? 'disabled' : ''}>${WebDil.t('Sonraki')}</button></div>` : ''}`;
+    kutu.querySelectorAll('[data-eski-sayfa]').forEach((b) => b.addEventListener('click', UI.kilitli(() => eskiSatislariGoster(kutu, id, Number(b.dataset.eskiSayfa)))));
   }
 
   async function ortakHesaplar() {
@@ -194,7 +218,7 @@
       <form id="grup-olustur" class="form-grid">
         <label>${WebDil.t('Grup adı')}<input name="ad" maxlength="120" required></label>
         <label>${WebDil.t('Tür')}<select name="tur"><option value="aile">${WebDil.t('Aile')}</option><option value="kurum">${WebDil.t('Kurum')}</option></select></label>
-        <label>${WebDil.t('Ortak veresiye limiti')}<input name="limit" type="number" min="0" step=".01"></label>
+        <label>${WebDil.t('Ortak veresiye limiti')}<input name="limit" type="text" inputmode="decimal" data-sayi-alan="2" min="0" step=".01"></label>
         <button type="submit">${WebDil.t('Grup oluştur')}</button>
       </form>
       <label>${WebDil.t('Ortak hesap seçin')}<select id="grup-sec"></select></label>
@@ -217,7 +241,7 @@
         <div data-uyeler></div>
         <div data-kasa-uyari hidden></div>
         ${g.bakiye > 0 ? `<form data-tahsilat class="form-grid">
-          <label>${WebDil.t('Tutar')}<input type="number" name="tutar" min=".01" max="${g.bakiye}" step=".01" required></label>
+          <label>${WebDil.t('Tutar')}<input type="text" inputmode="decimal" data-sayi-alan="2" name="tutar" min=".01" max="${g.bakiye}" step=".01" required></label>
           <label>${WebDil.t('Ödeme tipi')}<select name="odeme_tipi"><option value="nakit">${WebDil.t('Nakit')}</option><option value="kredi_karti">${WebDil.t('Kredi kartı')}</option><option value="havale">${WebDil.t('Havale/EFT')}</option></select></label>
           <button type="submit">${WebDil.t('Ortak hesaptan tahsil et')}</button></form>
           <p class="form-ipucu">${WebDil.t('Yanlış tahsilatı Veresiye Defteri’nde üyelerden birinin hesabından geri alın; bütün üyelerdeki payı birlikte geri alınır.')}</p>` : ''}`;
@@ -437,8 +461,8 @@
           <h3>Sadakat Puanı Ayarları</h3>
           <form id="sadakat-form">
             <div class="form-grid">
-              <div><label>1 TL alışverişte kazanılan puan</label><input name="kazanim_orani" type="number" step="0.1" min="0" value="${a.kazanim_orani}" /></div>
-              <div><label>1 puanın değeri (TL)</label><input name="puan_degeri" type="number" step="0.001" min="0.001" value="${a.puan_degeri}" /></div>
+              <div><label>1 TL alışverişte kazanılan puan</label><input name="kazanim_orani" type="text" inputmode="decimal" data-sayi-alan="1" data-kesin step="0.1" min="0" value="${a.kazanim_orani}" /></div>
+              <div><label>1 puanın değeri (TL)</label><input name="puan_degeri" type="text" inputmode="decimal" data-sayi-alan="3" data-kesin step="0.001" min="0.001" value="${a.puan_degeri}" /></div>
             </div>
             <label><input type="checkbox" name="aktif" style="width:auto" ${a.aktif ? 'checked' : ''} /> Puan sistemi açık</label>
             <p class="form-ipucu">Reçeteli ilaçlar ve SGK satışları puan kazandırmaz, puanla ödenemez. Varsayılan: 1 TL = 1 puan, 100 puan = 1 TL (%1).</p>

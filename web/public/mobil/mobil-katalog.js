@@ -80,7 +80,7 @@ window.EczamKatalog = (() => {
       const tamdi = meta.tamam;
       meta = {
         sahip, seri: veri.seri, sonra: veri.sonra, sonId: veri.son_id,
-        tamam: tamdi || !veri.devam, zaman: Date.now()
+        tamam: tamdi || !veri.devam, zaman: Date.now(), kampanyalar: veri.kampanyalar ?? meta.kampanyalar
       };
       await yaz(meta, veri.urunler, veri.silinenler, false, oturumNo);
       if (tamdi && !veri.devam) break;
@@ -121,11 +121,22 @@ window.EczamKatalog = (() => {
     return { satirlar: liste.slice(offset, offset + limit).map(({ u }) => u), toplam: liste.length, __onbellekten: meta.zaman };
   }
 
+  // Eşitlenmemişse null: "kampanya yok" ile karışmasın
+  async function kampanyalar(sahip) {
+    const meta = await oku('meta', 'durum');
+    return meta?.sahip === sahip && meta.tamam ? meta.kampanyalar ?? null : null;
+  }
+
+  async function urun(sahip, id) {
+    const meta = await oku('meta', 'durum');
+    return meta?.sahip === sahip ? await oku('urunler', id) ?? null : null;
+  }
+
   function temizle() {
     oturum++;
     is = null;
     bellek = null;
     return yaz(null, [], [], true);
   }
-  return { esitle, ara, temizle };
+  return { esitle, ara, kampanyalar, urun, temizle };
 })();

@@ -734,6 +734,11 @@ const AnaSayfaView = (() => {
         ${y.son && y.otomatik_acik ? `<b id="yedek-saglam">${UI.esc(y.son_saglam ? WebDil.t('{tarih} tarihinden beri sağlam yedek alınmadı.', { tarih: UI.tarih(y.son_saglam) }) : WebDil.t('Elde sağlam yedek yok.'))}</b>` : ''}
         ${y.hata ? ` Son hata: ${UI.esc(y.hata.mesaj)}.` : ''} <a href="#sistem">Yedek sağlığına git →</a></div>`;
     }
+    const eksikler = UI.yedekEksikleri(y);
+    if (eksikler.length) {
+      kutu.innerHTML += `<div class="card" id="yedek-eksik" style="border-left:4px solid var(--danger);margin-bottom:14px"><b>⚠️ ${UI.esc(WebDil.t('Yedekte eksik dosya var.'))}</b>
+        ${eksikler.map((m) => UI.esc(m)).join(' ')} <a href="#yedekleme">${UI.esc(WebDil.t('Yedeklemeyi aç'))} →</a></div>`;
+    }
     if (k.tamamlanan < k.toplam && !gizli) {
       const yuzde = Math.round((k.tamamlanan / k.toplam) * 100);
       // Liste kapali gelir (ciro ve satis kartlari ilk ekranda gorunsun); acik birakildiysa oyle hatirlanir

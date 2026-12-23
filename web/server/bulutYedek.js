@@ -9,7 +9,7 @@ const { ayarOku, ayarYaz } = require('./db');
 
 const AYAR = 'bulut_yedek';
 const IMZA = Buffer.from('ECZAMYDK1');
-const DESEN = /^Eczam-yedek-\d{4}-\d{2}-\d{2}-\d{6}\.(eczam|json\.gz)$/;
+const DESEN = /^Eczam-yedek-\d{4}-\d{2}-\d{2}-\d{6}(?:-(?:eksik|kayip))?\.(eczam|json\.gz)$/;
 const VARSAYILAN = { aktif: false, klasor: '', sifre: '', sakla: 30, son: null };
 
 function ayarlar() {
@@ -38,6 +38,9 @@ function sifrele(metin, sifre) {
 
 const sifreliYedekMi = (tampon) => tampon.subarray(0, IMZA.length).equals(IMZA);
 
+// Açılınca tek metne sığmayan (yaklaşık 512 MB) yedek bozuk değildir; dosyadan akışla geri yüklenir
+const BUYUK_KODLARI = new Set(['ERR_STRING_TOO_LONG', 'ERR_BUFFER_TOO_LARGE']);
+
 // Sifreli (.eczam), gzip (.json.gz) ya da duz JSON yedegi metne cevirir
 function yedegiAc(tampon, sifre) {
   if (sifreliYedekMi(tampon)) {
@@ -54,7 +57,8 @@ function yedegiAc(tampon, sifre) {
     d.setAuthTag(etiket);
     try {
       return zlib.gunzipSync(Buffer.concat([d.update(tampon.subarray(o + 44)), d.final()])).toString('utf8');
-    } catch {
+    } catch (err) {
+      if (BUYUK_KODLARI.has(err.code)) throw err;
       const e = new Error('Şifre yanlış ya da dosya bozuk');
       e.kullanici = true;
       throw e;
@@ -125,7 +129,8 @@ function bulutuTamamla(hedef, { bulut, bulutHatasi }) {
   try {
     if (bulutHatasi) throw bulutHatasi;
     fs.renameSync(hedef.gecici, path.join(hedef.klasor, hedef.dosya));
-    for (const eski of bulutYedekleri(hedef.klasor).slice(Math.max(1, Number(hedef.sakla) || 30))) fs.unlinkSync(path.join(hedef.klasor, eski.dosya));
+    const adlar = bulutYedekleri(hedef.klasor).map((y) => y.dosya);
+    for (const eski of require('./yedekYazici').silinecekYedekler(adlar, Math.max(1, Number(hedef.sakla) || 30))) fs.unlinkSync(path.join(hedef.klasor, eski));
     return { durum: 'tamam', dosya: hedef.dosya, boyut: bulut.boyut, sifreli: Boolean(hedef.sifre) };
   } catch (err) {
     require('./yedekYazici').geciciyiSil(hedef.gecici);
@@ -140,4 +145,4 @@ function bulutSonucuYaz(sonuc, tarih) {
   ayarlariYaz({ son: { ...sonuc, tarih, ...(sonBasarili ? { son_basarili: sonBasarili } : {}) } });
 }
 
-module.exports = { IMZA, anahtar, sifreliYedekMi, ayarlar, ayarlariYaz, disaAcik, sifrele, yedegiAc, yedekCozuculeri, klasorAdaylari, bulutYedekleri, bulutHedefi, bulutuTamamla, bulutSonucuYaz };
+module.exports = { BUYUK_KODLARI, IMZA, anahtar, sifreliYedekMi, ayarlar, ayarlariYaz, disaAcik, sifrele, yedegiAc, yedekCozuculeri, klasorAdaylari, bulutYedekleri, bulutHedefi, bulutuTamamla, bulutSonucuYaz };

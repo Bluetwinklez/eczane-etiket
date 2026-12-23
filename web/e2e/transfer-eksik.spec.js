@@ -216,3 +216,32 @@ for (const [width, height] of [[390, 844], [1024, 768]]) {
     expect(hatalar).toEqual([]);
   });
 }
+
+test('işlemden sonra liste yenilenirken başka sayfaya geçilirse ekran bozulmaz, dönünce ürün eklenir', async ({ page, eczam }) => {
+  const hatalar = [];
+  page.on('pageerror', (e) => hatalar.push(e.message));
+  const { gonder, ilac } = await hazirla(page, eczam);
+  const t = await gonder('/api/transferler', { hedef_sube_id: 2, kalemler: [{ ilac_id: ilac, adet: 1 }] });
+  await page.goto(eczam.base + '/#transferler');
+  await page.locator(`[data-detay="${t.id}"]`).first().click();
+  // Yenileme isteği, kullanıcı öbür sayfaya geçene kadar bekletilir
+  let birak;
+  const bekle = new Promise((c) => { birak = c; });
+  const liste = (x) => new URL(x.url()).pathname === '/api/transferler';
+  await page.route((u) => u.pathname === '/api/transferler', async (r) => { await bekle; await r.continue(); });
+  const istek = page.waitForRequest(liste);
+  await page.locator('[data-action="iptal"]').click();
+  await page.getByRole('alertdialog').getByRole('button').last().click();
+  await istek;
+  await page.goto(eczam.base + '/#siparisler');
+  await expect(page.locator('#yeni-siparis-btn')).toBeVisible();
+  const yanitGeldi = page.waitForResponse(liste);
+  birak();
+  await yanitGeldi;
+  await page.goto(eczam.base + '/#transferler');
+  await page.locator('#tr-ilac-ara').fill('Eksik Gelen');
+  await page.getByRole('option', { name: /Eksik Gelen Ürün/ }).first().click();
+  await page.locator('#tr-ekle').click();
+  await expect(page.locator('#tr-kalemler .tr-adet')).toHaveCount(1);
+  expect(hatalar).toEqual([]);
+});

@@ -3,7 +3,7 @@
 const express = require('express');
 const { iptalsizSatis, iptalsizIade } = require('../satisIptali');
 const { db } = require('../db');
-const { gunlukTahsilat } = require('../cari');
+const { gunlukTahsilat, veresiyeAlacagi } = require('../cari');
 const { requireRole } = require('../auth');
 const { sendCsv, sendPdf } = require('../export');
 const { yerelGun, sqlYerelGun: gunSql, sqlDizinliYerelGunAraligi, GUN_DENETIMI: TARIH } = require('../zaman');
@@ -98,12 +98,7 @@ function borcDurumu(subeId, hareketler) {
     const vade = f.vade_tarihi || f.hareket_gunu;
     if (vade && vade < bugun) gecikmis += f.kalan;
   }
-  const veresiye = db
-    .prepare(
-      `SELECT COALESCE(SUM(CASE WHEN tip = 'borc' THEN tutar ELSE -tutar END), 0) AS b FROM cari_hareketler WHERE sube_id = ? OR sube_id IS NULL`
-    )
-    .get(subeId).b;
-  return { tedarikci_borcu: y2(borc), vadesi_gecmis_borc: y2(gecikmis), veresiye_alacagi: y2(Math.max(veresiye, 0)) };
+  return { tedarikci_borcu: y2(borc), vadesi_gecmis_borc: y2(gecikmis), veresiye_alacagi: veresiyeAlacagi(subeId) };
 }
 
 // SGK'ya kesilen faturanın geliri satış anında ciroya girmiştir: alacak, ödeme ve kesinti burada yalnız bilgidir, kâra karışmaz
@@ -275,12 +270,16 @@ function kasaHesapla(subeId, bas, bit) {
     .prepare(
       `SELECT ${gunSql('i.tarih')} AS g, i.toplam_tutar - COALESCE(i.hediye_ceki_tutari, 0) - COALESCE(i.sigorta_tutari, 0) AS t, COALESCE(i.hediye_ceki_tutari, 0) AS cek,
               COALESCE(i.sigorta_tutari, 0) AS sig,
+              (SELECT COALESCE(SUM(toplam_tutar - COALESCE(hediye_ceki_tutari, 0) - COALESCE(sigorta_tutari, 0)), 0) FROM iadeler
+               WHERE satis_id = i.satis_id AND odeme_tipi = 'karma' AND id < i.id) AS onceki_iade,
               (SELECT COALESCE(SUM(tutar), 0) FROM satis_odemeleri WHERE satis_id = i.satis_id AND odeme_tipi = 'nakit') AS nakit,
               (SELECT COALESCE(SUM(tutar), 0) FROM satis_odemeleri WHERE satis_id = i.satis_id) AS toplam
        FROM iadeler i WHERE ${iptalsizIade('i')} AND i.sube_id = ? AND ${gunSql('i.tarih')} BETWEEN ? AND ? AND i.odeme_tipi = 'karma'`
     )
     .all(subeId, bas, bit)) {
-    const nakitPay = r.toplam ? y2(r.t * (r.nakit / r.toplam)) : 0;
+    // Nakit payı kasa kapanışındaki gibi birikimli yuvarlanır (routes/kasaKapanislari.js gununOzeti): parça iadelerin toplamı satışın nakdini aşmaz
+    const oran = r.toplam ? r.nakit / r.toplam : 0;
+    const nakitPay = y2((r.onceki_iade + r.t) * oran) - y2(r.onceki_iade * oran);
     const d = gun(r.g);
     d.iade += r.t + r.cek + r.sig;
     d.hediye_ceki -= r.cek;

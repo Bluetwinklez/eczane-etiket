@@ -52,9 +52,9 @@
               <option value="x_al_y_ode" ${x.tip === 'x_al_y_ode' ? 'selected' : ''}>X al Y öde</option>
             </select>
           </div>
-          <div class="tip-yuzde"><label>İndirim (%)</label><input name="indirim_yuzdesi" type="number" min="1" max="90" step="0.5" value="${x.indirim_yuzdesi ?? 10}" /></div>
-          <div class="tip-xy"><label>Al (adet)</label><input name="al_adet" type="number" min="2" max="20" value="${x.al_adet ?? 3}" /></div>
-          <div class="tip-xy"><label>Öde (adet)</label><input name="ode_adet" type="number" min="1" max="19" value="${x.ode_adet ?? 2}" /></div>
+          <div class="tip-yuzde"><label>İndirim (%)</label><input name="indirim_yuzdesi" type="text" inputmode="decimal" data-sayi-alan="1" min="1" max="90" step="0.5" value="${x.indirim_yuzdesi ?? 10}" /></div>
+          <div class="tip-xy"><label>Al (adet)</label><input name="al_adet" type="text" inputmode="numeric" role="spinbutton" data-sayi-alan="0" min="2" max="20" value="${x.al_adet ?? 3}" /></div>
+          <div class="tip-xy"><label>Öde (adet)</label><input name="ode_adet" type="text" inputmode="numeric" role="spinbutton" data-sayi-alan="0" min="1" max="19" value="${x.ode_adet ?? 2}" /></div>
           <div>
             <label>Hedef</label>
             <select name="hedef_tip">
@@ -224,7 +224,7 @@
                   ${liste
                     .map(
                       (o) => `<tr><td>${UI.esc(o.ad)}</td><td>${UI.tarih(o.skt)}</td><td class="num">${o.kalan_gun} gün</td><td class="num">${o.miktar}</td>
-                        <td class="num"><input type="number" class="skt-yuzde" data-ilac="${o.ilac_id}" min="1" max="90" value="${o.onerilen_yuzde}" style="width:70px" /> %</td>
+                        <td class="num"><input type="text" inputmode="decimal" role="spinbutton" data-sayi-alan="1" class="skt-yuzde" data-ilac="${o.ilac_id}" min="1" max="90" value="${o.onerilen_yuzde}" style="width:70px" /> %</td>
                         <td class="actions-col"><button type="button" data-skt-kampanya="${o.ilac_id}">Kampanya Oluştur</button></td></tr>`
                     )
                     .join('')}</tbody></table>
@@ -240,6 +240,7 @@
         });
         kart.querySelectorAll('[data-skt-kampanya]').forEach((b) =>
           b.addEventListener('click', UI.kilitli(async () => {
+            if (SayiAlani.engel(b.closest('tr'))) return;
             const o = liste.find((x) => x.ilac_id === Number(b.dataset.sktKampanya));
             const yuzde = Number(kart.querySelector(`.skt-yuzde[data-ilac="${o.ilac_id}"]`).value);
             try {

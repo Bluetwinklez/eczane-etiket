@@ -88,7 +88,7 @@
             <div><label for="rk-kalem-ad-${i}">İlaç</label><input id="rk-kalem-ad-${i}" data-alan="ad" value="${esc(k.ad)}" maxlength="200" required /></div>
             <div><label for="rk-kalem-etken-${i}">Etken madde</label><input id="rk-kalem-etken-${i}" data-alan="etken_madde" value="${esc(k.etken_madde || '')}" maxlength="200" placeholder="Bilinmiyorsa boş" /></div>
             <div><label for="rk-kalem-kullanim-${i}">Kullanım</label><input id="rk-kalem-kullanim-${i}" data-alan="kullanim" value="${esc(k.kullanim || '')}" maxlength="100" placeholder="ör. 2x1" /></div>
-            <div><label for="rk-kalem-doz-${i}">Günlük doz (mg)</label><input id="rk-kalem-doz-${i}" data-alan="gunluk_doz" type="number" min="0" step="any" value="${k.gunluk_doz ?? ''}" placeholder="Boşsa hesaplanır" /></div>
+            <div><label for="rk-kalem-doz-${i}">Günlük doz (mg)</label><input id="rk-kalem-doz-${i}" data-alan="gunluk_doz" type="text" inputmode="decimal" data-sayi-alan="4" data-kesin min="0" step="any" value="${k.gunluk_doz ?? ''}" placeholder="Boşsa hesaplanır" /></div>
             <div><button type="button" class="secondary" data-kalem-sil="${i}" aria-label="${esc(k.ad)} ilacını çıkar">✕</button></div>
           </div>`
           )
@@ -283,7 +283,7 @@
           <div><label><input type="checkbox" name="rapor_gerekli" /> Rapor gerekli</label></div>
           <div><label for="rk-kural-branslar">Raporu yazabilen branşlar</label><input id="rk-kural-branslar" name="branslar" maxlength="500" placeholder="virgülle" /></div>
           <div><label for="rk-kural-icd">ICD-10 başlangıçları</label><input id="rk-kural-icd" name="icd" maxlength="300" placeholder="ör. E11, J45" /></div>
-          <div><label for="rk-kural-doz">En yüksek günlük doz</label><input id="rk-kural-doz" name="max_gunluk_doz" type="number" min="0" step="any" /></div>
+          <div><label for="rk-kural-doz">En yüksek günlük doz</label><input id="rk-kural-doz" name="max_gunluk_doz" type="text" inputmode="decimal" data-sayi-alan="4" data-kesin min="0" step="any" /></div>
           <div><label for="rk-kural-birim">Doz birimi</label><input id="rk-kural-birim" name="doz_birimi" maxlength="20" placeholder="mg" /></div>
           <div><label for="rk-kural-min-yas">En az yaş</label><input id="rk-kural-min-yas" name="min_yas" type="number" min="0" max="130" step="1" /></div>
           <div><label for="rk-kural-max-yas">En fazla yaş</label><input id="rk-kural-max-yas" name="max_yas" type="number" min="0" max="130" step="1" /></div>
@@ -327,6 +327,7 @@
           durum.kalemler.splice(Number(t.dataset.kalemSil), 1);
           kalemleriCiz();
         } else if (t.id === 'rk-ilac-ekle') {
+          if (SayiAlani.engel(kok)) return;
           formOku();
           const u = window.UrunSecici.al($('#rk-ilac'));
           const ad = $('#rk-serbest').value.trim();
@@ -340,6 +341,7 @@
           sonucCiz(null);
           $('#rk-form').elements.recete_no.focus();
         } else if (t.id === 'rk-metin-doldur') {
+          if (SayiAlani.engel(kok)) return;
           const metin = $('#rk-metin').value;
           const d = await Api.post('/api/recete-oku', { metin });
           formOku();

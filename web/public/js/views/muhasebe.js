@@ -327,13 +327,13 @@
           <form id="mh-iade-form">
             <div class="form-grid">
               <div><label for="mh-iade-tedarikci">Tedarikçi</label><select id="mh-iade-tedarikci" name="tedarikci_id" required>${tedarikciler.map((t) => `<option value="${t.id}">${UI.esc(t.firma_adi)}</option>`).join('')}</select></div>
-              <div><label for="mh-iade-tutar">Tutar (TL)</label><input id="mh-iade-tutar" name="tutar" type="number" step="0.01" min="0.01" required /></div>
+              <div><label for="mh-iade-tutar">Tutar (TL)</label><input id="mh-iade-tutar" name="tutar" type="text" inputmode="decimal" data-sayi-alan="2" step="0.01" min="0.01" required /></div>
               <div><label for="mh-iade-nedeni">İade nedeni</label><select id="mh-iade-nedeni" name="iade_nedeni"><option value="">Seçin…</option>${Object.entries(IADE_NEDEN_ADI).map(([k, ad]) => `<option value="${k}">${ad}</option>`).join('')}</select></div>
               <div><label for="mh-iade-kaynak">Kaynak fatura ID (isteğe bağlı)</label><input id="mh-iade-kaynak" name="kaynak_fatura_id" type="number" min="1" step="1" placeholder="Orijinal alış faturası ID" /></div>
               <div><label for="mh-iade-belge">Belge no</label><input id="mh-iade-belge" name="belge_no" /></div>
               <div><label for="mh-iade-tarih">Tarih</label><input id="mh-iade-tarih" name="belge_tarihi" type="date" value="${yerel(new Date())}" /></div>
-              <div><label for="mh-iade-kdv-haric">KDV hariç (isteğe bağlı)</label><input id="mh-iade-kdv-haric" name="kdv_haric" type="number" step="0.01" min="0" /></div>
-              <div><label for="mh-iade-kdv">KDV (isteğe bağlı)</label><input id="mh-iade-kdv" name="kdv" type="number" step="0.01" min="0" /></div>
+              <div><label for="mh-iade-kdv-haric">KDV hariç (isteğe bağlı)</label><input id="mh-iade-kdv-haric" name="kdv_haric" type="text" inputmode="decimal" data-sayi-alan="2" step="0.01" min="0" /></div>
+              <div><label for="mh-iade-kdv">KDV (isteğe bağlı)</label><input id="mh-iade-kdv" name="kdv" type="text" inputmode="decimal" data-sayi-alan="2" step="0.01" min="0" /></div>
             </div>
             <div><label for="mh-iade-aciklama">Açıklama</label><input id="mh-iade-aciklama" name="aciklama" /></div>
             <div class="modal-actions">

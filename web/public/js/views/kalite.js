@@ -14,8 +14,8 @@
     kutu.innerHTML = `<h3>Soğuk zincir sensörleri</h3>
       <form id="sensor-form" class="form-grid">
         <div><label for="sensor-ad">Cihaz adı</label><input id="sensor-ad" name="ad" maxlength="40" required /></div>
-        <div><label for="sensor-alt">Alt eşik (°C)</label><input id="sensor-alt" name="alt" type="number" step="0.1" value="2" required /></div>
-        <div><label for="sensor-ust">Üst eşik (°C)</label><input id="sensor-ust" name="ust" type="number" step="0.1" value="8" required /></div>
+        <div><label for="sensor-alt">Alt eşik (°C)</label><input id="sensor-alt" name="alt" type="text" inputmode="decimal" data-sayi-alan="1" step="0.1" value="2" required /></div>
+        <div><label for="sensor-ust">Üst eşik (°C)</label><input id="sensor-ust" name="ust" type="text" inputmode="decimal" data-sayi-alan="1" step="0.1" value="8" required /></div>
         <div><button type="submit">Cihaz belirteci oluştur</button></div>
       </form>
       <ul>${sensorler.map((c) => `<li>${UI.esc(c.ad)} · #${c.id} · ${c.alt_esik}–${c.ust_esik} °C
@@ -87,7 +87,7 @@
         <h3>Yeni Ölçüm</h3>
         <form id="sic-form" class="form-grid">
           <div><label for="sic-dolap">Dolap</label><input id="sic-dolap" name="dolap" value="Buzdolabı" list="sic-dolaplar" /><datalist id="sic-dolaplar">${[...new Set(veri.kayitlar.map((k) => k.dolap))].map((d) => `<option value="${UI.esc(d)}">`).join('')}</datalist></div>
-          <div><label for="sic-sicaklik">Sıcaklık (°C)</label><input id="sic-sicaklik" name="sicaklik" type="number" step="0.1" required placeholder="örn. 4.5" /></div>
+          <div><label for="sic-sicaklik">Sıcaklık (°C)</label><input id="sic-sicaklik" name="sicaklik" type="text" inputmode="decimal" data-sayi-alan="1" step="0.1" required placeholder="örn. 4.5" /></div>
           <div><label for="sic-notlar">Not</label><input id="sic-notlar" name="notlar" placeholder="örn. kapı açık kalmış" /></div>
           <div style="align-self:end"><button type="submit">Kaydet</button></div>
         </form>
@@ -271,7 +271,7 @@
                     <td>${UI.esc(a.ilac_adi)}</td><td>${UI.esc(a.parti_no || '-')}</td>
                     <td>${UI.tarih(a.skt)} ${a.geri_cagirma ? `<span class="badge danger">${WebDil.t('Geri çağrıldı')}</span>` : a.skt_gecmis ? '<span class="badge danger">Geçti</span>' : '<span class="badge warn">Yaklaşıyor</span>'}</td>
                     <td class="num">${a.miktar}</td>
-                    <td class="num"><input type="number" class="imha-adet" data-parti="${a.parti_id}" min="1" max="${a.miktar}" value="${a.miktar}" style="width:80px" aria-label="${UI.esc(a.ilac_adi)} ${WebDil.t('İmha adedi')}" /></td></tr>`
+                    <td class="num"><input type="text" inputmode="numeric" role="spinbutton" data-sayi-alan="0" class="imha-adet" data-parti="${a.parti_id}" min="1" max="${a.miktar}" value="${a.miktar}" style="width:80px" aria-label="${UI.esc(a.ilac_adi)} ${WebDil.t('İmha adedi')}" /></td></tr>`
                 )
                 .join('')
             : '<tr><td colspan="6" class="empty-state">İmha adayı ürün yok 🎉</td></tr>'
@@ -312,6 +312,7 @@
     if (!form) return;
     form.addEventListener('submit', UI.kilitli(async (e) => {
       e.preventDefault();
+      if (SayiAlani.engel(kutu)) return;
       const kalemler = [...kutu.querySelectorAll('.imha-sec:checked')].map((c) => ({
         parti_id: Number(c.dataset.parti),
         adet: Number(kutu.querySelector(`.imha-adet[data-parti="${c.dataset.parti}"]`).value)

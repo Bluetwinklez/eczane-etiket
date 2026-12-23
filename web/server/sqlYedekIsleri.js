@@ -78,7 +78,8 @@ function listeleIc(yollar) {
   });
 }
 
-function tabloOku({ yollar, kayit, sema, tablo, enCokSatir, enCokBayt }) {
+// disk: bütün satırlar bu dosyaya yazılır (en çok diskSatir), bellekte ilk enCokSatir satır kalır.
+function tabloOku({ yollar, kayit, sema, tablo, enCokSatir, enCokBayt, disk = null, diskSatir = 0 }) {
   const { yedekle } = require('./sqlYedekOkuyucu');
   const { TUR_ADI } = require('./sqlYedekDeger');
   return yedekle(yollar, { kayitli: kayit }, (y) => {
@@ -86,17 +87,28 @@ function tabloOku({ yollar, kayit, sema, tablo, enCokSatir, enCokBayt }) {
     const satirlar = [];
     let bayt = 0;
     let fazla = false;
-    for (const s of y.satirlar(t, { enCokMetin: EN_COK_METIN })) {
-      if (satirlar.length >= enCokSatir) { fazla = true; break; }
-      for (const h of s) bayt += 16 + (h === null ? 8 : 2 * h.length);
-      if (bayt > enCokBayt) throw new Error('Tablo bellek sınırını aşıyor; bu tabloyu eski programdan Excel\'e aktarıp parçalar hâlinde yükleyin.');
-      satirlar.push(s);
+    let okunan = 0;
+    const yazici = disk ? require('./tabloDisk').yazici(disk) : null;
+    let dosya;
+    try {
+      for (const s of y.satirlar(t, { enCokMetin: EN_COK_METIN })) {
+        if (okunan >= (yazici ? diskSatir : enCokSatir)) { fazla = true; break; }
+        okunan++;
+        if (yazici) yazici.yaz(s);
+        if (satirlar.length >= enCokSatir) continue;
+        for (const h of s) bayt += 16 + (h === null ? 8 : 2 * h.length);
+        if (bayt > enCokBayt) throw new Error('Tablo bellek sınırını aşıyor; bu tabloyu eski programdan Excel\'e aktarıp parçalar hâlinde yükleyin.');
+        satirlar.push(s);
+      }
+    } finally {
+      dosya = yazici?.bitir() || null;
     }
     const bildirilen = t.kumeler.reduce((n, k) => n + Math.max(0, k.satir || 0), 0);
     return {
       basliklar: t.sutunlar.map((s) => s.ad), turler: t.sutunlar.map((s) => TUR_ADI.get(s.tur) || ''), satirlar,
-      satir: fazla ? Math.max(bildirilen, satirlar.length + 1) : satirlar.length,
-      uyarilar: y.okumaUyarilari(t, fazla ? null : satirlar.length)
+      satir: fazla ? Math.max(bildirilen, okunan + 1) : okunan,
+      ...(dosya && { disk: dosya }),
+      uyarilar: y.okumaUyarilari(t, fazla ? null : okunan)
     };
   });
 }

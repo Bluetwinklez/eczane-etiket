@@ -25,7 +25,7 @@ const db = new Proxy(baseDb, { get(target, key) {
 
 // Sema surumu: tablo, sutun, dizin, gorunum, tetikleyici veya baslangic verisi degistiginde artirilir.
 // Mevcut veritabani ayni surumdeyse her acilista yuzlerce DDL ve tablo taramasi tekrarlanmaz.
-const SEMA_SURUMU = 37;
+const SEMA_SURUMU = 38;
 // WAL dosyası denetim noktasından sonra en çok 16 MiB'a kısaltılır (yalnız dosya veritabanında).
 if (dbPath !== ':memory:') baseDb.exec('PRAGMA journal_size_limit = 16777216');
 
@@ -60,7 +60,7 @@ const KAYDA_ACIK_ONEKLI = [
 ];
 
 // Ayarlar tablosu arka plan işlerinin durumunu da tutar.
-const ISLETIM_DURUMU = /^(?:katalog_(?:seri|geri_yukleniyor)$|son_(?:otomatik_yedek|yedek_dogrulama|yedek_hatasi)$|guncelleme_(?:bekleyen|gecmisi)$|gelen_fatura_eposta_durum:|kamu:medula-(?:hata|son|dun|karar|takip|gunler|is):|medula_kopru:)/;
+const ISLETIM_DURUMU = /^(?:katalog_(?:seri|geri_yukleniyor)$|son_(?:otomatik_yedek|yedek_dogrulama|yedek_hatasi|yedek_eksik)$|guncelleme_(?:bekleyen|gecmisi)$|gelen_fatura_eposta_durum:|kamu:medula-(?:hata|son|dun|karar|takip|gunler|is):|medula_kopru:)/;
 
 function ayarOku(anahtar) {
   const row = db.prepare('SELECT deger FROM ayarlar WHERE anahtar = ?').get(anahtar);
@@ -245,6 +245,15 @@ function bildirimCihaziCheckGocunuYap() {
   } finally {
     db.exec('PRAGMA foreign_keys = ON');
   }
+}
+
+// Eşleştirme profiline geçmiş satış türü (sürüm 38). Tabloya bağlı başka tablo yoktur; semaKur işlemi içinde kurulur.
+function veriProfiliCheckGocunuYap() {
+  const sema = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'veri_tasima_profilleri'").get()?.sql;
+  if (!sema || sema.includes("'gecmis_satis'")) return;
+  db.exec(sema.replace(/^CREATE TABLE "?veri_tasima_profilleri"?\s*\(/i, 'CREATE TABLE veri_tasima_profilleri_yeni (')
+    .replace("'tedarikci')", "'tedarikci', 'gecmis_satis')"));
+  db.exec('INSERT INTO veri_tasima_profilleri_yeni SELECT * FROM veri_tasima_profilleri; DROP TABLE veri_tasima_profilleri; ALTER TABLE veri_tasima_profilleri_yeni RENAME TO veri_tasima_profilleri;');
 }
 
 // Sürüm 35'ten önceki depoya iadelerin hesap satırı yalnız açıklamadaki iade numarasıyla bulunur; bağ bir kez kurulur
@@ -1676,12 +1685,13 @@ db.exec(`CREATE TABLE IF NOT EXISTS mobil_istekler (
   PRIMARY KEY (kullanici_id, anahtar)
 )`);
 
+veriProfiliCheckGocunuYap();
 db.exec(`
   CREATE TABLE IF NOT EXISTS veri_tasima_profilleri (
     kullanici_id INTEGER NOT NULL REFERENCES kullanicilar(id) ON DELETE CASCADE,
     baslik_imzasi TEXT NOT NULL,
     ad TEXT NOT NULL,
-    tur TEXT NOT NULL CHECK (tur IN ('urun', 'musteri', 'tedarikci')),
+    tur TEXT NOT NULL CHECK (tur IN ('urun', 'musteri', 'tedarikci', 'gecmis_satis')),
     eslestirme TEXT NOT NULL,
     PRIMARY KEY (kullanici_id, baslik_imzasi)
   );
@@ -2211,6 +2221,47 @@ db.exec(`
   );
   CREATE INDEX IF NOT EXISTS idx_veri_aktarim_kayitlari_aktarim ON veri_aktarim_kayitlari (aktarim_id, id);
   CREATE INDEX IF NOT EXISTS idx_veri_aktarim_kayitlari_kayit ON veri_aktarim_kayitlari (aktarim_id, tablo, kayit_id);
+
+  -- Eski programdan alinan satislar yalniz goruntulenir; satis, stok, kasa ve rapor sorgulari bu tablolari okumaz.
+  -- Yalniz durum = 'tamam' olan aktarimin satirlari gosterilir (yarim kalan ve silinen gorunmez).
+  CREATE TABLE IF NOT EXISTS gecmis_satis_aktarimlari (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    aktarim_id INTEGER NOT NULL REFERENCES veri_aktarimlari(id) ON DELETE CASCADE,
+    sube_id INTEGER NOT NULL REFERENCES subeler(id),
+    kaynak TEXT NOT NULL,
+    tablo_ozeti TEXT NOT NULL,
+    eslestirme_ozeti TEXT NOT NULL,
+    durum TEXT NOT NULL DEFAULT 'yaziliyor' CHECK (durum IN ('yaziliyor', 'tamam', 'siliniyor')),
+    satir_sayisi INTEGER NOT NULL DEFAULT 0,
+    atlanan_satir INTEGER NOT NULL DEFAULT 0,
+    ilk_tarih TEXT,
+    son_tarih TEXT,
+    zaman TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX IF NOT EXISTS idx_gecmis_satis_aktarimlari_aktarim ON gecmis_satis_aktarimlari (aktarim_id);
+
+  CREATE TABLE IF NOT EXISTS gecmis_satislar (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    gecmis_aktarim_id INTEGER NOT NULL REFERENCES gecmis_satis_aktarimlari(id) ON DELETE CASCADE,
+    sube_id INTEGER NOT NULL REFERENCES subeler(id),
+    tarih TEXT NOT NULL,
+    ilac_id INTEGER REFERENCES ilaclar(id) ON DELETE SET NULL,
+    barkod TEXT,
+    urun_adi TEXT,
+    adet INTEGER NOT NULL,
+    tutar_kurus INTEGER,
+    musteri_id INTEGER REFERENCES musteriler(id) ON DELETE SET NULL,
+    odeme_tipi TEXT,
+    fis_no TEXT,
+    ozet TEXT NOT NULL,
+    sira INTEGER NOT NULL DEFAULT 1,
+    CHECK (barkod IS NOT NULL OR urun_adi IS NOT NULL),
+    UNIQUE (sube_id, ozet, sira)
+  );
+  CREATE INDEX IF NOT EXISTS idx_gecmis_satislar_aktarim ON gecmis_satislar (gecmis_aktarim_id);
+  CREATE INDEX IF NOT EXISTS idx_gecmis_satislar_ilac ON gecmis_satislar (ilac_id, sube_id, tarih) WHERE ilac_id IS NOT NULL;
+  CREATE INDEX IF NOT EXISTS idx_gecmis_satislar_barkod ON gecmis_satislar (barkod, sube_id, tarih) WHERE ilac_id IS NULL;
+  CREATE INDEX IF NOT EXISTS idx_gecmis_satislar_musteri ON gecmis_satislar (musteri_id, tarih) WHERE musteri_id IS NOT NULL;
 `);
 // Fatura paketi 14: ay sonu alış raporu arşivi (şartname 22, 35). Sürüm satırı değiştirilemez; düzeltme yeni
 // sürüm olarak eklenir. Kuyruk, raporu etkileyen her yazımda ilgili (şube, ay) satırının sayacını artırır.

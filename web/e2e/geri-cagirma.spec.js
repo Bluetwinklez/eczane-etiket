@@ -401,7 +401,7 @@ test('telefon: sorgu uyarır; çevrimdışı satılmış geri çağrılan kutu b
   for (let i = 1; i < 3; i++) await page.getByRole('button', { name: 'Artır' }).click();
   await page.context().setOffline(true);
   await page.locator('#hs-tamamla').click();
-  await expect(page.getByText(/kuyruğa alındı|cihazda saklandı/).first()).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Satış kuyruğa alındı' })).toBeVisible();
   // Kalan 4 kutunun 2'si geri çağrılan partiden: 3 kutuluk satış birini oradan karşılar
   await page.context().setOffline(false);
   await expect(page.getByRole('heading', { name: 'Geri çağrılan kutu satılmış' })).toBeVisible({ timeout: 20000 });

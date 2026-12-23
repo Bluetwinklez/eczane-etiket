@@ -11,14 +11,14 @@
             Kayıtlı alış ve satış fiyatları kullanılır; tahmini kazanç, alışı öne çekmenin maliyet avantajıdır. Gerçekleşmiş kâr değildir.</p>
           <form id="zam-form">
             <div class="form-grid">
-              <div><label for="zam-oran">Beklenen artış (%)</label><input id="zam-oran" name="oran" inputmode="decimal" required autocomplete="off" /></div>
+              <div><label for="zam-oran">Beklenen artış (%)</label><input id="zam-oran" name="oran" type="text" inputmode="decimal" data-sayi-alan="4" data-kesin required autocomplete="off" /></div>
               <div><label for="zam-tarih">Beklenen artış tarihi</label><input id="zam-tarih" name="tarih" type="date" required /></div>
               <div><label for="zam-kapsam">Kapsam</label><select id="zam-kapsam" name="kapsam">
                 <option value="tumu">Tüm ürünler</option><option value="receteli">Reçeteli ürünler</option><option value="kategori">Kategori</option>
               </select></div>
               <div id="zam-kategori-alani" hidden><label for="zam-kategori">Kategori</label><select id="zam-kategori" name="kategori" disabled><option value="">Kategori seçin</option></select></div>
               <div><label for="zam-hafta">Kaç haftalık stok karşılansın?</label><input id="zam-hafta" name="hafta" type="number" min="1" max="52" step="1" value="6" required /></div>
-              <div><label for="zam-nakit">Nakit sınırı (TL, isteğe bağlı)</label><input id="zam-nakit" name="nakit" inputmode="decimal" autocomplete="off" /><small>Boş bırakılırsa sınır uygulanmaz.</small></div>
+              <div><label for="zam-nakit">Nakit sınırı (TL, isteğe bağlı)</label><input id="zam-nakit" name="nakit" type="text" inputmode="decimal" data-sayi-alan="2" autocomplete="off" /><small>Boş bırakılırsa sınır uygulanmaz.</small></div>
             </div>
             <div class="toolbar"><button type="submit" id="zam-hesapla">Hesapla</button><a class="dugme secondary" href="#etiketler?zam=1">Fiyat listesi yükle</a></div>
           </form>

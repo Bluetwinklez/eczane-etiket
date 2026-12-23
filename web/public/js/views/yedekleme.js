@@ -67,7 +67,7 @@
       container.innerHTML = `
         <div class="card">
           <h3>Veritabanını Dışa Aktar</h3>
-          <p style="color:var(--text-muted);font-size:13px">${WebDil.t('Yerel yedek şifrelemesi açıksa .eczam, kapalıysa JSON dosyası indirilir.')}</p>
+          <p style="color:var(--text-muted);font-size:13px">${WebDil.t('Yerel yedek şifrelemesi açıksa .eczam, kapalıysa JSON dosyası indirilir.')} ${WebDil.t('Yedeğe girmeyen belge olursa indirilen dosyanın adında “dosya-eksik” yazar.')}</p>
           <a href="/api/yedekleme/export" download="eczanem-yedek.json"><button type="button">Yedeği İndir</button></a>
         </div>
         <div class="card">
@@ -75,6 +75,7 @@
           <p><label><input type="checkbox" id="yedek-belgeler" style="width:auto" disabled> ${WebDil.t('Reçete ve rapor belgelerini yedeğe dahil et')}</label></p>
           <p class="form-ipucu">${WebDil.t('Belgeler dahil edilmezse belge klasörünü ayrıca yedekleyin.')}</p>
           <p class="form-ipucu" id="oto-ayar">Yerel yedek ayarları yükleniyor…</p>
+          <p id="oto-eksik" role="status" style="color:var(--danger);font-weight:600" hidden></p>
           <div id="oto-sifre" class="form-ipucu" hidden></div>
           <button class="secondary" id="oto-simdi">Şimdi Yedek Al</button>
           <table style="margin-top:10px"><thead><tr><th>Dosya</th><th>Tarih</th><th class="num">Boyut</th><th></th></tr></thead><tbody id="oto-liste"></tbody></table>
@@ -121,6 +122,7 @@
       }));
       const otoAyar = container.querySelector('#oto-ayar');
       Api.get('/api/yedekleme/otomatik/ayar').then((ayar) => {
+        eksigiGoster(ayar.eksik_dosya);
         const durum = ayar.aktif ? 'Sunucu çalışırken günlük yedek alınır.' : 'Otomatik yedek kapalı. Elle yedek alabilirsiniz.';
         const sifreNotu = container.querySelector('#oto-sifre');
         // Şifre yalnızca ayar dosyasında durur; burada istenmez ve gösterilmez.
@@ -130,6 +132,11 @@
         sifreNotu.hidden = false;
         otoAyar.textContent = `${durum} Son ${ayar.sakla} yedek ${ayar.klasor} klasöründe saklanır. Ortam ayarlarını değiştirdikten sonra sunucuyu yeniden başlatın.`;
       }).catch(() => { otoAyar.textContent = 'Yerel yedek ayarları okunamadı.'; });
+      const eksigiGoster = (eksik) => {
+        const yer = container.querySelector('#oto-eksik');
+        yer.textContent = UI.yedekEksigi(eksik);
+        yer.hidden = !eksik;
+      };
       const otoYenile = async () => {
         const liste = await Api.get('/api/yedekleme/otomatik');
         const hedef = container.querySelector('#oto-liste');
@@ -146,6 +153,7 @@
         try {
           await SayfaIsleri.izle(container, async () => {
             const r = await Api.post('/api/yedekleme/otomatik/simdi', {});
+            eksigiGoster(r.eksik);
             UI.toast(`Yedek alındı: ${r.dosya}`, 'success');
             await otoYenile();
           });
@@ -189,7 +197,8 @@
             const v = await yanit.json();
             if (!yanit.ok) throw new Error(v.error || 'Geri yüklenemedi');
             sunucudan.temizle();
-            sonuc.textContent = `Yedek geri yüklendi (${v.satir_sayisi} kayıt). Önceki veri güvenlik yedeğinde: ${v.guvenlik_yedegi}`;
+            sonuc.textContent = `Yedek geri yüklendi (${v.satir_sayisi} kayıt). Önceki veri güvenlik yedeğinde: ${v.guvenlik_yedegi}` +
+              (v.eksik_dosya ? ' ' + UI.yedekEksigi(v.eksik_dosya, 'Bu yedekte {n} dosya zaten eksikti: {belge} reçete/rapor belgesi, {fatura} fatura aslı.') : '');
             sonuc.hidden = false;
             sifre.value = '';
             dosyaInput.value = '';
@@ -213,7 +222,7 @@
         container.querySelector('#bu-adaylar').innerHTML = b.adaylar.length
           ? `<span class="form-ipucu" style="margin:0">Bulunan klasörler:</span>${b.adaylar.map((a) => `<button type="button" class="secondary" data-klasor="${UI.esc(a.yol)}">${UI.esc(a.ad)}</button>`).join('')}`
           : '<span class="form-ipucu" style="margin:0">Bu bilgisayarda OneDrive / Google Drive / Dropbox klasörü bulunamadı; programını kurup klasör yolunu yazın.</span>';
-        container.querySelector('#bu-son').textContent = b.son ? `Son: ${UI.tarih(b.son.tarih)} · ${b.son.durum === 'tamam' ? b.son.dosya : 'HATA: ' + b.son.mesaj}` : '';
+        container.querySelector('#bu-son').textContent = b.son ? `Son: ${UI.tarih(b.son.tarih)} · ${b.son.durum === 'tamam' ? b.son.dosya : 'HATA: ' + b.son.mesaj}${b.son.eksik ? ' · ' + UI.yedekEksikleri({ bulut_eksik_dosya: b.son.eksik })[0] : ''}` : '';
         container.querySelector('#bu-dosyalar').innerHTML = b.dosyalar.length
           ? `<small class="form-ipucu">Klasördeki yedekler: ${b.dosyalar.map((d) => `${UI.esc(d.dosya)} (${Math.round(d.boyut / 1024).toLocaleString('tr-TR')} KB)`).join(', ')}</small>`
           : '';
@@ -238,6 +247,7 @@
       container.querySelector('#bu-simdi').addEventListener('click', UI.kilitli(async () => {
         try {
           const r = await Api.post('/api/yedekleme/otomatik/simdi', {});
+          eksigiGoster(r.eksik);
           if (!r.bulut) UI.toast('Yerel yedek alındı; bulut yedeği kapalı', 'error');
           else if (r.bulut.durum === 'tamam') UI.toast(`Buluta yazıldı: ${r.bulut.dosya}`, 'success');
           else UI.toast('Bulut kopyası yazılamadı: ' + r.bulut.mesaj, 'error');

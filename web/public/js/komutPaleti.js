@@ -143,9 +143,11 @@
           el.append(option);
         }
       } else if (kural.type === 'number' || kural.type === 'integer') {
-        el.type = 'number';
+        el.type = 'text';
+        el.inputMode = kural.type === 'integer' ? 'numeric' : 'decimal';
+        el.dataset.sayiAlan = kural.type === 'integer' ? '0' : '2';
         el.min = kural.minimum ?? '0.01';
-        el.max = kural.maximum;
+        if (kural.maximum !== undefined) el.max = kural.maximum;
         el.step = kural.type === 'integer' ? '1' : 'any';
       } else {
         el.maxLength = kural.maxLength;

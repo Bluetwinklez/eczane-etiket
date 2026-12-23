@@ -4,11 +4,10 @@ const os = require('node:os');
 const crypto = require('node:crypto');
 const { ayarOku, db, dbContext } = require('./db');
 const { setImmediate: sonrakiTur } = require('node:timers/promises');
-const { listeMi } = require('./yedekAkisi');
+const { listeMi, adimlariYurut, icerikOkuyucu, sinirlar } = require('./yedekAkisi');
 
 const TUR = { 'image/jpeg': 'jpg', 'image/png': 'png', 'application/pdf': 'pdf' };
 const SINIR = 10 * 1024 * 1024;
-const YEDEK_SINIR = 150 * 1024 * 1024;
 const ISARET = 'geri-yukleme-suruyor.json';
 const BELGE_AYARI = 'yedek_belgeler_dahil';
 
@@ -73,56 +72,86 @@ function kaldir(belgeler) {
   } };
 }
 
-// Belgeleri teker teker verir; hepsi birden belleğe alınmaz.
-function* yedekParcalari(belgeler, kok) {
-  let boyut = 0;
+// Belgeleri teker teker verir; hepsi birden belleğe alınmaz. Silinmiş, kilitli ya da bozuk dosya yedeği düşürmez:
+// belgenin numarası disarida listesine eklenir. sabit: sabitle() sonucu.
+function* yedekParcalari(belgeler, disarida = [], sabit = null) {
   for (const b of belgeler) {
-    boyut += b.boyut;
-    if (boyut > YEDEK_SINIR) throw new Error('Belge yedeği 150 MB sınırını aşıyor');
-    yield { id: b.id, veri: oku(b, kok).toString('base64') };
+    let veri;
+    try {
+      veri = sabitiOku(b, sabit);
+    } catch {
+      disarida.push(b.id);
+      continue;
+    }
+    yield { id: b.id, veri: veri.toString('base64') };
   }
 }
-const yedekle = (belgeler) => [...yedekParcalari(belgeler)];
+// Sabit adı yoksa ya da okunamıyorsa belgenin kendi dosyasına bakılır
+function sabitiOku(b, sabit) {
+  if (sabit?.belgeDizini) {
+    try {
+      return oku(b, sabit.belgeDizini);
+    } catch { /* asıl dosyaya bakılır */ }
+  }
+  return oku(b, sabit?.kok);
+}
+// İçeriği okumadan ayırır: [yerinde duran ve boyutu kaydıyla aynı olan belgeler, ötekilerin numaraları]
+function dosyasinaGore(belgeler, sabit = null) {
+  const kokler = [sabit?.belgeDizini, sabit?.kok || dizin()].filter(Boolean);
+  const yerinde = (b) => kokler.some((kok) => {
+    try {
+      const durum = fs.lstatSync(path.join(kok, dosyaAdi(b)));
+      return durum.isFile() && durum.size === b.boyut;
+    } catch {
+      return false;
+    }
+  });
+  const olan = belgeler.filter(yerinde);
+  const idler = new Set(olan.map((b) => b.id));
+  return [olan, belgeler.filter((b) => !idler.has(b.id)).map((b) => b.id)];
+}
 
 // Yedek işçide sürerken silinen belge yedekten düşmesin: belgeler yedek başlarken sabitlenir. Dosya kopyalanmaz,
 // aynı dosyaya ikinci bir ad verilir (bağlantı desteklemeyen diskte kopyalanır); içerik işçide okunur.
+// Sabitlenemeyen belge yedeği durdurmaz: işçi onu kendi yerinden okur, orada da yoksa eksik diye sayar.
 const SABIT_ON = '.yedek-';
 async function sabitle() {
   const belgeKayitlari = db.prepare('SELECT * FROM belgeler').all();
-  if (belgeKayitlari.reduce((n, b) => n + b.boyut, 0) > YEDEK_SINIR) throw new Error('Belge yedeği 150 MB sınırını aşıyor');
-  if (!belgeKayitlari.length) return { belgeKayitlari, belgeDizini: null };
   const kok = dizin();
+  if (!belgeKayitlari.length) return { belgeKayitlari, belgeDizini: null, kok };
   const belgeDizini = path.join(kok, SABIT_ON + crypto.randomUUID());
-  fs.mkdirSync(belgeDizini, { recursive: true, mode: 0o700 });
+  try {
+    fs.mkdirSync(belgeDizini, { recursive: true, mode: 0o700 });
+  } catch {
+    return { belgeKayitlari, belgeDizini: null, kok };
+  }
   const varMi = db.prepare('SELECT 1 FROM belgeler WHERE id = ?');
   const kalan = [];
-  try {
-    for (const [i, b] of belgeKayitlari.entries()) {
-      if (i && i % 100 === 0) await sonrakiTur();
+  let bas = performance.now();
+  for (const b of belgeKayitlari) {
+    if (performance.now() - bas > 10) {
+      await sonrakiTur();
+      bas = performance.now();
+    }
+    try {
       const ad = dosyaAdi(b);
       try {
-        try {
-          fs.linkSync(path.join(kok, ad), path.join(belgeDizini, ad));
-        } catch (err) {
-          if (err.code === 'ENOENT') throw err;
-          fs.copyFileSync(path.join(kok, ad), path.join(belgeDizini, ad));
-        }
+        fs.linkSync(path.join(kok, ad), path.join(belgeDizini, ad));
       } catch (err) {
-        if (err.code === 'ENOENT' && !varMi.get(b.id)) continue; // sabitleme sürerken silindi
-        throw err.code === 'ENOENT' ? new Error('Belge dosyası bulunamadı veya geçersiz') : err;
+        if (err.code === 'ENOENT') throw err;
+        // Kopya, veritabanının da durduğu diski doldurmasın
+        if (sinirlar.bosAlan(kok) > b.boyut + sinirlar.payAlan) await fs.promises.copyFile(path.join(kok, ad), path.join(belgeDizini, ad));
       }
-      kalan.push(b);
+    } catch (err) {
+      if (err.code === 'ENOENT' && !varMi.get(b.id)) continue; // sabitleme sürerken silindi
     }
-  } catch (err) {
-    sabitiBirak(belgeDizini);
-    throw err;
+    kalan.push(b);
   }
-  return { belgeKayitlari: kalan, belgeDizini };
+  return { belgeKayitlari: kalan, belgeDizini, kok };
 }
-function sabitiBirak(belgeDizini) {
-  try {
-    if (belgeDizini) fs.rmSync(belgeDizini, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 });
-  } catch { /* sabitKalintilariSil sonra kaldırır */ }
+// Binlerce ad silinirken kasalar beklemesin diye eşzamansızdır. Silinemeyeni sabitKalintilariSil sonra kaldırır.
+async function sabitiBirak(belgeDizini) {
+  if (belgeDizini) await fs.promises.rm(belgeDizini, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 }).catch(() => {});
 }
 // Yedek sürerken program kapandıysa kalan adlar, silinmiş bir belgeyi diskte tutmasın
 function sabitKalintilariSil() {
@@ -135,68 +164,99 @@ function sabitKalintilariSil() {
   for (const ad of adlar) {
     if (!ad.startsWith(SABIT_ON)) continue;
     const yol = path.join(dizin(), ad);
-    if (Date.now() - (fs.statSync(yol, { throwIfNoEntry: false })?.mtimeMs ?? Date.now()) > 3 * 60 * 60 * 1000) sabitiBirak(yol);
+    if (Date.now() - (fs.statSync(yol, { throwIfNoEntry: false })?.mtimeMs ?? Date.now()) > 3 * 60 * 60 * 1000) void sabitiBirak(yol);
   }
 }
 
-function yuklemeyeHazirla(tablolar, dosyalar) {
+// Geri yüklemeden önce doğrular; dönen işlev belgeleri yerine koyar ({ geriAl, tamamla }).
+// disarida: yedek alınırken okunamadığı için yedekte bulunmayan belgelerin numaraları; diskteki dosyalarına dokunulmaz.
+// parcali: üç adım da olay döngüsüne sıra vererek yürür ve söz (promise) döner.
+const yuklemeyeHazirla = (tablolar, dosyalar, { disarida = [], parcali = false } = {}) =>
+  adimlariYurut(hazirlamaAdimlari(tablolar, dosyalar, disarida, parcali), parcali);
+
+function* hazirlamaAdimlari(tablolar, dosyalar, disarida, parcali) {
   const belgeler = tablolar.belgeler || [];
   const kaynak = new Map();
-  let boyut = 0;
   if (!listeMi(dosyalar)) {
     // Harici dosyalar ayrica yedeklendiyse kimlik ve hash dogrulamasi okuma aninda yapilir.
     if (dosyalar === undefined) return null;
     throw new Error('Belge yedek listesi geçersiz');
   }
-  if (dosyalar.length !== belgeler.length) throw new Error('Yedekte belge dosyası eksik');
+  const eksik = new Set(Array.isArray(disarida) ? disarida : [null]);
   const kayitlar = new Map(belgeler.map((b) => [b.id, b]));
+  if ([...eksik].some((id) => !kayitlar.has(id))) throw new Error('Belge yedek listesi geçersiz');
+  if (dosyalar.length + eksik.size !== belgeler.length) throw new Error('Yedekte belge dosyası eksik');
   let sira = -1;
   for (const d of dosyalar) {
     const no = ++sira;
-    if (!Number.isSafeInteger(d?.id) || typeof d.veri !== 'string' || kaynak.has(d.id) || d.veri.length > Math.ceil(SINIR / 3) * 4) {
+    if (!Number.isSafeInteger(d?.id) || typeof d.veri !== 'string' || kaynak.has(d.id) || eksik.has(d.id) || d.veri.length > Math.ceil(SINIR / 3) * 4) {
       throw new Error('Yedekte geçersiz belge dosyası');
     }
     const veri = Buffer.from(d.veri, 'base64');
-    boyut += veri.length;
-    if (boyut > YEDEK_SINIR) throw new Error('Belge yedeği 150 MB sınırını aşıyor');
     const kayit = kayitlar.get(d.id);
-    // Dosyadan okunan büyük yedekte belge bellekte tutulmaz, yerine konurken yeniden okunur.
-    kaynak.set(d.id, { dogru: Boolean(kayit) && dogruDosya(kayit, veri),
-      al: Array.isArray(dosyalar) ? () => veri : () => Buffer.from(dosyalar.oku(no).veri, 'base64') });
+    // Belge bellekte tutulmaz, yerine konurken yeniden okunur.
+    kaynak.set(d.id, { dogru: Boolean(kayit) && dogruDosya(kayit, veri), al: icerikOkuyucu(dosyalar, no) });
+    yield;
   }
-  for (const b of belgeler) {
+  const yazilacak = belgeler.filter((b) => !eksik.has(b.id));
+  for (const b of yazilacak) {
     dosyaAdi(b);
     if (!kaynak.get(b.id)?.dogru) throw new Error('Yedekteki belge kaydı dosyayla eşleşmiyor');
   }
-  return () => {
-    // İşaret, bilgisayar tam bu sırada kapanırsa eski belgelerin açılışta geri konmasını sağlar (yarimKalaniOnar).
-    fs.mkdirSync(dizin(), { recursive: true, mode: 0o700 });
-    const isaret = path.join(dizin(), ISARET);
-    const adlar = belgeler.map(dosyaAdi);
-    fs.writeFileSync(isaret, JSON.stringify(adlar), { mode: 0o600 });
-    let onceki;
-    try {
-      onceki = kaldir(belgeler);
-    } catch (err) {
-      fs.rmSync(isaret, { force: true });
-      throw err;
+  return () => adimlariYurut(yerlestirmeAdimlari(yazilacak, (b) => kaynak.get(b.id).al(), parcali), parcali);
+}
+
+// Önce bütün belgeler ayrı bir klasöre yazılır, sonra ad değiştirilerek yerlerine konur: yer yetmezse ya da bir belge
+// okunamazsa mevcut dosyalara hiç dokunulmamış olur.
+function* yerlestirmeAdimlari(belgeler, al, parcali) {
+  const kok = dizin();
+  const hazirlik = path.join(kok, SABIT_ON + 'geri-' + crypto.randomUUID());
+  const isaret = path.join(kok, ISARET);
+  const degisen = []; // [yeni dosya, kenara alınan eskisi ya da null]
+  const geriAl = () => {
+    for (const [yol, eski] of degisen.splice(0).reverse()) {
+      fs.rmSync(yol, { force: true });
+      if (eski) fs.renameSync(eski, yol);
     }
-    const geriAl = () => {
-      for (const ad of adlar) fs.rmSync(path.join(dizin(), ad), { force: true });
-      onceki.geriAl();
-      fs.rmSync(isaret, { force: true });
-    };
-    try {
-      for (const b of belgeler) yaz(b, kaynak.get(b.id).al());
-    } catch (err) {
-      geriAl();
-      throw err;
-    }
-    return { geriAl, tamamla: () => {
-      onceki.tamamla();
-      fs.rmSync(isaret, { force: true });
-    } };
+    fs.rmSync(isaret, { force: true });
+    void sabitiBirak(hazirlik);
   };
+  fs.mkdirSync(hazirlik, { recursive: true, mode: 0o700 });
+  try {
+    for (const b of belgeler) {
+      fs.writeFileSync(path.join(hazirlik, dosyaAdi(b)), al(b), { mode: 0o600, flag: 'wx' });
+      yield;
+    }
+    // İşaret, bilgisayar tam bu sırada kapanırsa eski belgelerin açılışta geri konmasını sağlar (yarimKalaniOnar).
+    fs.writeFileSync(isaret, JSON.stringify(belgeler.map(dosyaAdi)), { mode: 0o600 });
+    for (const b of belgeler) {
+      const yol = path.join(kok, dosyaAdi(b));
+      let eski = yol + '.' + crypto.randomUUID() + '.sil';
+      try {
+        fs.renameSync(yol, eski);
+      } catch (err) {
+        if (err.code !== 'ENOENT') throw err;
+        eski = null;
+      }
+      degisen.push([yol, eski]);
+      fs.renameSync(path.join(hazirlik, dosyaAdi(b)), yol);
+      yield;
+    }
+  } catch (err) {
+    geriAl();
+    throw err;
+  }
+  try {
+    fs.rmdirSync(hazirlik);
+  } catch { /* sabitKalintilariSil sonra kaldırır */ }
+  function* tamamlamaAdimlari() {
+    for (const [, eski] of degisen) {
+      if (eski) fs.rmSync(eski, { force: true });
+      yield;
+    }
+    fs.rmSync(isaret, { force: true });
+  }
+  return { geriAl, tamamla: () => adimlariYurut(tamamlamaAdimlari(), parcali) };
 }
 
 // Geri yükleme elektrik kesintisi ya da kapanmayla yarıda kaldıysa veritabanı kendiliğinden eski haline döner;
@@ -236,5 +296,5 @@ function yarimKalaniOnar() {
   return onarilan;
 }
 
-module.exports = { SINIR, BELGE_AYARI, mimeOku, sha, oku, yaz, kaldir, yedekle, yedekParcalari, sabitle, sabitiBirak, sabitKalintilariSil, yuklemeyeHazirla, yarimKalaniOnar,
+module.exports = { SINIR, BELGE_AYARI, mimeOku, sha, oku, yaz, kaldir, yedekParcalari, dosyasinaGore, sabitle, sabitiBirak, sabitKalintilariSil, yuklemeyeHazirla, yarimKalaniOnar,
   yedegeDahilMi: () => ayarOku(BELGE_AYARI) === '1' };

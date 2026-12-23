@@ -14,8 +14,10 @@ module.exports = defineConfig({
   projects: [
     { name: 'web', testMatch: [
       'fatura-yukleme-netlik.spec.js',
+      'tutar-yazimi.spec.js',
       'siparis-teslim.spec.js',
       'geri-cagirma.spec.js',
+      'gecmis-satis.spec.js',
       'sgk-alacak.spec.js',
       'ingilizce-sayi.spec.js',
       'tablo-kaydirma.spec.js',
@@ -91,11 +93,14 @@ module.exports = defineConfig({
       'transfer-eksik.spec.js',
       'buyuk-yedek.spec.js',
       'yedek-uyarisi.spec.js',
+      'yedek-eksik-belge.spec.js',
       'emanet-iade.spec.js',
       'kapanis-sonrasi.spec.js',
     ], use: { ...devices['Desktop Chrome'] } },
     { name: 'iPhone 13', testMatch: [
       'mobil.spec.js',
+      'telefon-tahsilat.spec.js',
+      'telefon-cevrimdisi.spec.js',
       'mobil-ios.spec.js',
       'raf-sayim-mobil.spec.js',
       'fatura-kamera.spec.js',

@@ -32,7 +32,7 @@
           <td class="num">${UI.tl(Math.max(0, k.satir_iade_tutari - k.iade_edilen_tutar))}</td>
           <td class="num">${
             k.iade_edilebilir_adet > 0
-              ? `<input type="number" class="iade-adet" data-kalem="${k.id}" min="0" max="${k.iade_edilebilir_adet}" value="0" style="width:80px" />`
+              ? `<input type="text" inputmode="numeric" role="spinbutton" data-sayi-alan="0" class="iade-adet" data-kalem="${k.id}" min="0" max="${k.iade_edilebilir_adet}" value="0" style="width:80px" />`
               : '<span class="badge muted">Tamamı iade</span>'
           }</td>
         </tr>`
@@ -103,6 +103,7 @@
     const iadeBtn = modal.querySelector('[data-action="iade"]');
     if (iadeBtn) {
       iadeBtn.addEventListener('click', UI.kilitli(async () => {
+        if (SayiAlani.engel(modal)) return;
         const kalemler = [];
         modal.querySelectorAll('.iade-adet').forEach((inp) => {
           const adet = Number(inp.value) || 0;
