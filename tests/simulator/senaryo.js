@@ -17,8 +17,7 @@ fs.mkdirSync(CIKTI, { recursive: true });
 
 // Bugün bilinen hatalar: işi durdurmaz, özette yeri ile yazılır. Düzeltilince satır buradan silinir.
 const BILINEN = [
-  { desen: /Çevrimdışı hazırlama bu tarayıcıda kullanılamıyor|Offline (setup|preparation).*(browser|available)/i, ekran: /^fatura-tara/, yer: 'web/public/mobil/fatura-cevrimdisi.js:30', ad: '“Çevrimdışına hazırla” kabukta hiç çalışmaz: servis çalışanı yok, hata kutusu ekran açılır açılmaz çıkar' },
-  { desen: /^20 sn içinde yüklenmedi/, ekran: /^depo-cari$/, yer: 'web/public/mobil/mobil-islemler.js:1258', ad: 'Depo cari hep “Yükleniyor…”da kalır: güncellik denetimi, cerceve() ekranı değiştirmeden önce alınıyor (1258 ile 1259. satır ters)' }
+  { desen: /Çevrimdışı hazırlama bu tarayıcıda kullanılamıyor|Offline (setup|preparation).*(browser|available)/i, ekran: /^fatura-tara/, yer: 'web/public/mobil/fatura-cevrimdisi.js:30', ad: '“Çevrimdışına hazırla” kabukta hiç çalışmaz: servis çalışanı yok, hata kutusu ekran açılır açılmaz çıkar' }
 ];
 
 const SEKMELER = ['ozet', 'urunler', 'asistan', 'tara', 'bildirim'];
@@ -117,6 +116,17 @@ async function mobileDon(hash = '#/ozet') {
 }
 
 // ---- Bağlantı ve giriş ----
+async function qrIcerik(koken) {
+  // Bilgisayardaki "Telefonu Bağla" ekranının yazdığı içerik (web/public/js/views/telefonBagla.js:69)
+  const saglik = await (await fetch('http://127.0.0.1:3000/api/health?telefon=' + '0'.repeat(32))).json();
+  return JSON.stringify(['eczam-1', koken, saglik.bilgisayar, saglik.kimlik]);
+}
+// Öykünücüde okutulacak kâğıt yok: kamera eklentisinin yalnız yanıtı verilir, gerisi uygulamanın kendi kodu.
+async function qrOkut(koken) {
+  const icerik = await qrIcerik(koken);
+  await surucu.degerlendir(`(() => { const P = Capacitor.Plugins; const sahte = { scanBarcode: async () => ({ ScanResult: ${JSON.stringify(icerik)} }) }; try { P.CapacitorBarcodeScanner = sahte; } catch {} if (P.CapacitorBarcodeScanner !== sahte) Capacitor.Plugins = { ...P, CapacitorBarcodeScanner: sahte }; return true; })()`);
+  await surucu.dokun('#qr-oku');
+}
 const baglanan = new Set(); // bir telefon yalnız ilk açılışta bağlanır; sonra kendi hatırlamalı
 async function baglanVeGir() {
   const yeni = !baglanan.has(surucu.telefon);
@@ -132,10 +142,8 @@ async function baglanVeGir() {
     const { dosya, pay } = await goruntu('baglanti');
     gezilen.push({ tur: turAdi, ekran: 'baglanti', goruntu: dosya });
     if (pay !== null && pay > 0.995) bulgu('hata', 'baglanti', 'Bağlantı ekranı boş', { goruntu: dosya });
-    await surucu.dokun('#elle');
-    await surucu.yaz('#adres', surucu.sunucuAdresi);
-    await goruntu('baglanti-adres');
-    await surucu.dokun('#baglan');
+    // Eczanedeki olağan yol: bilgisayarın QR kodu (http adresi)
+    await qrOkut(`http://${surucu.sunucuAdresi}`);
   }
   await kosulBekle('mobil arayüzün açılması', async () => {
     const d = await surucu.degerlendir("({ url: location.href, hata: document.querySelector('#hata:not([hidden])')?.innerText || '' })");
@@ -214,6 +222,10 @@ async function taslakNedeni() {
   return ` [asıl neden: ${[...new Set(l)].join('; ') || 'ikinci denemede hata yok'}; ikinci deneme: ${son.replace(/\s+/g, ' ')}]`;
 }
 
+const BEKLENEN = {
+  'fatura-1.jpg': { fatura_no: 'SYN2026000000001', tarih: '2026-11-02', toplam: 321, kalem: 2 },
+  'fatura-2.jpg': { fatura_no: 'SYN2026000000003', toplam: 681, kalem: 3 }
+};
 async function faturaGonder(dosya, { yerelOcr = false } = {}) {
   await surucu.fotografEkle(path.join(__dirname, dosya));
   await git('#/fatura-tara');
@@ -234,17 +246,22 @@ async function faturaGonder(dosya, { yerelOcr = false } = {}) {
     if (d.hata) throw Object.assign(new Error('Gönderim hatası: ' + d.hata + await taslakNedeni()), { kesin: true });
     return /gönderildi|sent/i.test(d.durum);
   }, { sure: yerelOcr ? 240000 : 60000, aralik: 1000 });
-  await bekle(8000); // arka planda okuma varsa sonuçlansın
-  const yeni = await esZamansiz(surucu, `const l = await (await fetch('/api/faturalar')).json(); const f = l.find((x) => !${JSON.stringify(onceki)}.includes(x.id)); return f ? await (await fetch('/api/faturalar/' + f.id)).json() : null;`);
+  await bekle(3000);
+  // Bilgisayar fotoğrafı arka planda okur; durum "okunuyor"dan çıkınca sonuç kesindir.
+  const oku = () => esZamansiz(surucu, `const l = await (await fetch('/api/faturalar')).json(); const f = l.find((x) => !${JSON.stringify(onceki)}.includes(x.id)); return f ? await (await fetch('/api/faturalar/' + f.id)).json() : null;`);
+  let yeni = await oku();
+  for (let i = 0; yeni?.durum === 'okunuyor' && i < 60; i++) { await bekle(3000); yeni = await oku(); }
   if (!yeni) throw new Error('Sunucuda yeni fatura kaydı yok');
   const { dosya: ekran } = await goruntu(yerelOcr ? 'fatura-ocr-sonuc' : 'fatura-sonuc');
   const kalem = (yeni.kalemler || []).length;
-  const okundu = kalem > 0;
-  const kayit = { yol: yerelOcr ? 'Galeri + “Telefonda yerel OCR”' : 'Galeri, hiçbir kutuya dokunulmadan', id: yeni.id, durum: yeni.durum, kalem, fatura_no: yeni.fatura_no || null, toplam: yeni.toplam ?? null, okundu, sure: Math.round((Date.now() - basla) / 1000), goruntu: ekran };
+  const deger = { fatura_no: yeni.fatura_no, tarih: yeni.tarih, toplam: Number(yeni.toplam), kalem };
+  const farkli = Object.entries(BEKLENEN[dosya]).filter(([k, v]) => deger[k] !== v).map(([k, v]) => `${k}: beklenen ${v}, sunucuda ${deger[k] ?? 'yok'}`);
+  const okundu = !farkli.length;
+  const kayit = { yol: yerelOcr ? 'Galeri + “Telefonda yerel OCR”' : 'Galeri, hiçbir kutuya dokunulmadan', id: yeni.id, durum: yeni.durum, kalem, fatura_no: yeni.fatura_no || null, tarih: yeni.tarih || null, toplam: yeni.toplam ?? null, okundu, sure: Math.round((Date.now() - basla) / 1000), goruntu: ekran };
   faturalar.push(kayit);
   console.log('Fatura: ' + JSON.stringify(kayit));
   if (!okundu) {
-    const mesaj = `Galeriden gönderilen fatura okunmadı: durum “${yeni.durum}”, sunucuda kalem yok`;
+    const mesaj = `Galeriden gönderilen fatura doğru okunmadı: durum “${yeni.durum}”; ${farkli.join('; ')}${yeni.uyarilar?.length ? ' [' + [].concat(yeni.uyarilar).join(' ').slice(0, 300) + ']' : ''}`;
     if (yerelOcr) bulgu('uyari', 'fatura-tara', 'Yerel OCR kutusu işaretliyken de: ' + mesaj, { goruntu: ekran });
     else bulgu(KATI ? 'hata' : 'bilinen', 'fatura-tara', mesaj, { goruntu: ekran, yer: 'web/public/mobil/mobil-islemler.js (taraVeGonder: yerelOcr kutusu varsayılan kapalı), web/server/routes/faturalar.js:975' });
   }
@@ -252,15 +269,17 @@ async function faturaGonder(dosya, { yerelOcr = false } = {}) {
 }
 
 // ---- Kabukta çalışmayan düğmeler ----
-async function dugme(ad, ekran, yer, is) {
+async function dugme(ad, ekran, yer, is, { zorunlu = false } = {}) {
   try {
     const { sonuc, calisir } = await is();
     const g = await goruntu('dugme-' + ad).catch(() => ({}));
     dugmeler.push({ ad, ekran, yer, sonuc, calisir, goruntu: g.dosya });
+    if (zorunlu && !calisir) bulgu('hata', ekran, `“${ad}” çalışmıyor: ${sonuc}`, { yer, goruntu: g.dosya });
     console.log(`[düğme] ${ad}: ${calisir === false ? 'ÇALIŞMIYOR' : calisir ? 'çalışıyor' : 'belirsiz'} · ${sonuc}`);
   } catch (e) {
     const g = await goruntu('dugme-' + ad).catch(() => ({}));
     dugmeler.push({ ad, ekran, yer, sonuc: 'Denenemedi: ' + e.message.slice(0, 250), calisir: null, goruntu: g.dosya });
+    if (zorunlu) bulgu('hata', ekran, `“${ad}” denenemedi: ${e.message}`, { yer, goruntu: g.dosya });
     console.log(`[düğme] ${ad}: denenemedi · ${e.message}`);
   }
   gorulenHata = surucu.sayfaHatalari.length;
@@ -270,6 +289,12 @@ async function dugme(ad, ekran, yer, is) {
     await baglanVeGir();
   }
   await mobileDon().catch((e) => bulgu('hata', ekran, `“${ad}” sonrası uygulamaya dönülemedi: ${e.message}`));
+}
+
+async function yenidenAc() {
+  await surucu.kapat();
+  await surucu.ac();
+  await baglanVeGir();
 }
 
 async function dugmeleriDene() {
@@ -303,18 +328,25 @@ async function dugmeleriDene() {
     await kosulBekle('okutma ekranı', () => surucu.degerlendir("location.hash.startsWith('#/raf-sayim-tara')"));
     await bekle(4000);
     const m = await surucu.degerlendir("(document.querySelector('#rs-kamera')?.innerText || document.querySelector('#uygulama main').innerText).replace(/\\s+/g, ' ').slice(0, 300)");
-    const goruntuVar = await surucu.degerlendir("Boolean(document.querySelector('#rs-kamera video')?.videoWidth)");
-    return { sonuc: goruntuVar ? 'Kamera görüntüsü geldi' : m, calisir: goruntuVar };
+    const goruntuVar = await surucu.degerlendir("Boolean(document.querySelector('#rs-kamera video')?.videoWidth || document.querySelector('#rs-kamera-tek'))");
+    return { sonuc: goruntuVar ? `Kamera ya da tek tek okuma düğmesi var: ${m}` : m, calisir: goruntuVar };
   });
   await dugme('Özeti paylaş', 'gun-sonu', 'web/public/mobil/mobil.js:1758', async () => {
     await git('#/gun-sonu');
     await oturmasiniBekle();
     await surucu.dokun('#gs-paylas');
     await bekle(4000);
-    const on = await surucu.onPlan();
-    const paylasim = platform === 'android' ? /intentresolver|ChooserActivity|resolver/i.test(on.paket + on.etkinlik) : false;
-    return { sonuc: `Önde: ${on.paket} ${on.etkinlik || ''}`.trim() + (paylasim ? ' (telefonun paylaşım penceresi)' : platform === 'ios' && !on.bizim ? ' (paylaşım penceresi yerine Safari’de wa.me)' : ''), calisir: paylasim };
-  });
+    const { tostlar } = await durum();
+    if (platform === 'android') {
+      const on = await surucu.onPlan();
+      return { sonuc: `Önde: ${on.paket} ${on.etkinlik || ''} ${tostlar}`.trim(), calisir: /intentresolver|ChooserActivity|resolver/i.test(on.paket + on.etkinlik) };
+    }
+    // iPhone'da paylaşım penceresi uygulamanın üstünde açılır; açıkken ikinci istek "mesgul" yanıtı alır.
+    const ikinci = await esZamansiz(surucu, "return (await EczamCihaz.istek('paylas', { metin: 'deneme' }, 8000).catch((e) => ({ durum: e.message })))?.durum ?? 'kanal yok'");
+    await goruntu('paylasim-penceresi');
+    await yenidenAc();
+    return { sonuc: `Paylaşım penceresi: ${ikinci === 'mesgul' ? 'açıldı' : 'açılmadı (' + ikinci + ')'} ${tostlar}`.trim(), calisir: ikinci === 'mesgul' && !tostlar };
+  }, { zorunlu: true });
   await dugme('Parmak izini kopyala', 'profil', 'web/public/mobil/mobil.js:2536', async () => {
     await git('#/profil');
     await oturmasiniBekle();
@@ -361,19 +393,34 @@ async function dugmeleriDene() {
     await git('#/tara-islem');
     await oturmasiniBekle();
     await bekle(1500);
-    if (!await surucu.degerlendir("Boolean(document.querySelector('[data-yerlesik-tara]'))")) {
-      return { sonuc: 'Düğme yok; sayfaya Capacitor köprüsü gelmiyor. Ekranda: ' + await surucu.degerlendir("(document.querySelector('.kamera') || document.querySelector('#uygulama main')).innerText.replace(/\\s+/g, ' ').slice(0, 200)"), calisir: false };
+    const dugmeVar = await kosulBekle('Barkod tara düğmesi', () => surucu.degerlendir("Boolean(document.querySelector('[data-yerlesik-tara]'))"), { sure: 12000 }).catch(() => false);
+    if (!dugmeVar) return { sonuc: 'Düğme yok. Ekranda: ' + await surucu.degerlendir("(document.querySelector('.kamera') || document.querySelector('#uygulama main')).innerText.replace(/\\s+/g, ' ').slice(0, 200)"), calisir: false };
+    const ileti = () => kosulBekle('ileti', async () => (await durum()).tostlar, { sure: 8000, aralik: 200 }).catch(() => '');
+    const acik = () => surucu.degerlendir("!document.querySelector('[data-yerlesik-tara]').disabled");
+    if (platform === 'ios') {
+      // Simülatörde kamera yoktur: beklenen, telefonun bunu hemen ve açık cümleyle söylemesidir.
+      await surucu.dokun('[data-yerlesik-tara]');
+      const m = await ileti();
+      return { sonuc: `Simülatörde kamera yok; uygulamanın yanıtı: ${m || 'yok'}; düğme ${await acik() ? 'açık' : 'KİLİTLİ'}`, calisir: /kamera kullanılamıyor/.test(m) && await acik() };
     }
+    const izinPenceresi = await surucu.kameraIzni('sor');
     await surucu.dokun('[data-yerlesik-tara]');
-    await bekle(4000);
-    const on = await surucu.onPlan();
-    const m = (await durum().catch(() => ({ tostlar: '' }))).tostlar;
-    if (platform === 'ios' && !m) {
-      await bekle(6000);
-      if (on.bizim && await surucu.degerlendir("Boolean(document.querySelector('[data-yerlesik-tara]')?.disabled)")) return { sonuc: 'Dokununca 10 sn boyunca hiçbir şey olmadı, düğme kilitli kaldı: kabuk çağrıya yanıt vermiyor', calisir: false };
-    }
-    return { sonuc: platform === 'ios' ? `Simülatörde kamera yok. İleti: ${m || 'yok'}` : `Önde: ${on.paket} ${on.etkinlik || ''} ${m}`.trim(), calisir: platform === 'android' ? !on.bizim : null };
-  });
+    const reddedildi = izinPenceresi && await surucu.izniReddet();
+    const redIletisi = await ileti();
+    await goruntu('barkod-izin-red');
+    await surucu.kameraIzni('ver');
+    await kosulBekle('uygulamanın öne gelmesi', async () => (await surucu.onPlan()).bizim);
+    await surucu.dokun('[data-yerlesik-tara]');
+    const on = await kosulBekle('barkod okuyucu', async () => { const o = await surucu.onPlan(); return /Scanner/i.test(o.etkinlik || '') && o; }, { sure: 10000 }).catch(() => null);
+    await bekle(2000);
+    await goruntu('barkod-okuyucu');
+    await surucu.geri();
+    await kosulBekle('okuyucunun kapanması', async () => (await surucu.onPlan()).bizim);
+    await bekle(1000);
+    const son = await acik();
+    return { sonuc: `İzin penceresi ${reddedildi ? 'reddedildi' : 'çıkmadı'}, ileti “${redIletisi}”; izin verilince ${on ? on.etkinlik + ' açıldı' : 'okuyucu açılmadı'}; geri dönünce düğme ${son ? 'açık' : 'KİLİTLİ'}`,
+      calisir: Boolean(reddedildi && /Kamera izni kapalı/.test(redIletisi) && on && son) };
+  }, { zorunlu: true });
 }
 
 // ---- Bağlantı biçimleri: Capacitor köprüsü ve eklentiler hangi adreste çalışıyor ----
@@ -392,9 +439,6 @@ async function yetenekOlc() {
 async function baglantiBicimleri() {
   turAdi = 'baglanti';
   const [ip] = surucu.sunucuAdresi.split(':');
-  const saglik = await (await fetch('http://127.0.0.1:3000/api/health?telefon=' + '0'.repeat(32))).json();
-  // Bilgisayardaki "Telefonu Bağla" ekranının yazdığı içerik (web/public/js/views/telefonBagla.js:69)
-  const qr = (koken) => JSON.stringify(['eczam-1', koken, saglik.bilgisayar, saglik.kimlik]);
   const sertifika = path.join(CIKTI, '..', 'eczam-ca-deneme.crt');
   const dene = async (ad, baglan) => {
     console.log('Bağlantı biçimi: ' + ad);
@@ -417,11 +461,7 @@ async function baglantiBicimleri() {
     console.log(JSON.stringify(bicimler.at(-1)));
   };
   const yazarak = async () => { await surucu.dokun('#elle'); await surucu.yaz('#adres', surucu.sunucuAdresi); await surucu.dokun('#baglan'); };
-  // Öykünücüde okutulacak kâğıt yok: kamera eklentisinin yalnız yanıtı verilir, gerisi uygulamanın kendi kodu.
-  const okutarak = (koken) => async () => {
-    await surucu.degerlendir(`(() => { const P = Capacitor.Plugins; const sahte = { scanBarcode: async () => ({ ScanResult: ${JSON.stringify(qr(koken))} }) }; try { P.CapacitorBarcodeScanner = sahte; } catch {} if (P.CapacitorBarcodeScanner !== sahte) Capacitor.Plugins = { ...P, CapacitorBarcodeScanner: sahte }; return true; })()`);
-    await surucu.dokun('#qr-oku');
-  };
+  const okutarak = (koken) => () => qrOkut(koken);
   await dene('Adres elle yazıldı, sertifika kurulu değil', yazarak);
   await dene('QR okutuldu (bilgisayarın varsayılan QR’ı: http)', okutarak(`http://${ip}:3000`));
   fs.writeFileSync(sertifika, await (await fetch('http://127.0.0.1:3000/eczam-ca.crt')).text());
@@ -483,7 +523,7 @@ function ozetYaz(bilgi, sure) {
     `## Gerçek telefon uygulaması denemesi: ${platform === 'ios' ? 'iOS Simülatörü' : 'Android öykünücüsü'}`,
     `${bilgi} · ${Math.round(sure / 60)} dk · ${gezilen.length} ekran görüldü · ${sayi('hata').length} hata, ${sayi('bilinen').length} bilinen hata, ${sayi('uyari').length} uyarı`,
     '### Galeriden gönderilen fatura',
-    ...faturalar.map((f) => `- ${f.yol}: **${f.okundu ? 'OKUNDU' : 'OKUNMADI'}** (Fatura #${f.id}, durum “${f.durum}”, ${f.kalem} kalem, no ${f.fatura_no || 'yok'}, toplam ${f.toplam ?? 'yok'}, ${f.sure} sn, ${f.goruntu})`),
+    ...faturalar.map((f) => `- ${f.yol}: **${f.okundu ? 'OKUNDU' : 'OKUNMADI'}** (Fatura #${f.id}, durum “${f.durum}”, ${f.kalem} kalem, no ${f.fatura_no || 'yok'}, tarih ${f.tarih || 'yok'}, toplam ${f.toplam ?? 'yok'}, ${f.sure} sn, ${f.goruntu})`),
     faturalar.length ? `- Okunmayan fatura bu çalıştırmada ${KATI ? 'işi düşürür (strict açık).' : 'yalnız yazılır, işi düşürmez (strict kapalı).'}` : '- Fatura gönderilemedi.',
     ...(bicimler.length ? ['### Bağlantı biçimleri ve telefon eklentileri', '| Bağlantı | Adres | Capacitor | Ham köprü kapısı | Eklenti çağrısı (Share.canShare) | Eczam cihaz deposu | Güvenli bağlam | Servis çalışanı | Web kamerası |', '|---|---|---|---|---|---|---|---|---|',
       ...bicimler.map((b) => b.sorun ? `| ${b.ad} | ölçülemedi: ${h(b.sorun)} | | | | | | | |` : `| ${b.ad} | ${b.adres} | ${b.platform} (${b.eklentiler.join(', ') || 'eklenti yok'}) | ${b.hamKapi ? 'var' : 'yok'} | ${h(b.yanit)} | ${h(b.depo)} | ${b.guvenli ? 'evet' : 'hayır'} | ${b.servis ? 'var' : 'yok'} | ${b.kamera ? 'var' : 'yok'} |`)] : []),

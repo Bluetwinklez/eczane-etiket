@@ -195,6 +195,21 @@ class Android {
     });
   }
 
+  // 'sor': kamera izni henüz verilmemişse doğru döner; 'ver': kullanıcının Ayarlar'dan izin vermesinin karşılığı.
+  async kameraIzni(durum) {
+    if (durum === 'ver') { await kabuk('pm', 'grant', PAKET, 'android.permission.CAMERA'); return true; }
+    return !/android\.permission\.CAMERA: granted=true/.test(await kabuk('dumpsys', 'package', PAKET));
+  }
+
+  async izniReddet() {
+    for (let i = 0; i < 8; i++) {
+      await bekle(1000);
+      const o = (await this.#pencere().catch(() => [])).find((x) => /permission_deny_button$/.test(x.kimlik) || /^(Don.t allow|İzin verme)$/i.test(x.metin));
+      if (o) { await kabuk('input', 'tap', String(o.x), String(o.y)); return true; }
+    }
+    return false;
+  }
+
   async fotografEkle(dosya) {
     const ad = dosya.replace(/^.*[\\/]/, '');
     await adb('push', dosya, `/sdcard/Pictures/${ad}`);
