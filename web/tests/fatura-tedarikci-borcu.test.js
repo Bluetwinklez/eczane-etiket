@@ -44,6 +44,9 @@ test('numarasız "Selçuk Ecza Deposu" kartı varken XML faturası sormadan sto�
   const { id } = await y.json();
   const f = await oku(id);
   const kalemler = f.kalemler.map((k) => ({ ...k, ilac_id: urun, kdv_orani: k.kdv_orani ?? 10, kdv_tutari: k.kdv_tutari ?? 0 }));
+  // Barkodu katalogda olan satırlar kendi ürününe girer: her satır kaydedildiği üründe sayılır
+  const stoklar = () => new Map(db.prepare('SELECT ilac_id, stok FROM ilac_stok WHERE sube_id = 1').all().map((x) => [x.ilac_id, x.stok]));
+  const oncekiler = stoklar();
   const once = stok();
   const r = await onayla(id, { kalemler });
   assert.deepEqual([r.status, r.data.kod], [409, 'tedarikci_secin'], JSON.stringify(r.data));
@@ -57,7 +60,11 @@ test('numarasız "Selçuk Ecza Deposu" kartı varken XML faturası sormadan sto�
   const tamam = await onayla(id, { kalemler, tedarikci_secimi: { id: depo, vkn_ekle: true } });
   assert.equal(tamam.status, 200, JSON.stringify(tamam.data));
   assert.ok(tamam.data.mal_kabul_id, JSON.stringify(tamam.data));
-  assert.equal(stok(), once + tamam.data.stok_adedi);
+  const beklenen = new Map();
+  for (const k of (await oku(id)).kalemler) beklenen.set(k.ilac_id, (beklenen.get(k.ilac_id) || 0) + k.miktar + (k.mf || 0));
+  assert.deepEqual([...beklenen.values()].reduce((t, n) => t + n, 0), tamam.data.stok_adedi);
+  const artan = [...stoklar()].map(([ilac, n]) => [ilac, n - (oncekiler.get(ilac) || 0)]).filter(([, n]) => n);
+  assert.deepEqual(new Map(artan), beklenen);
   assert.deepEqual(hareketler(depo), [{ tip: 'fatura', tutar: 521.4 }]);
   assert.equal(db.prepare('SELECT vergi_no FROM tedarikciler WHERE id = ?').get(depo).vergi_no, '4560012345');
   assert.equal((await onayla(id, { tedarikci_secimi: { id: depo } })).status, 409);
