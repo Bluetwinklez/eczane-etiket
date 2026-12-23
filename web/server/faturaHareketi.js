@@ -400,7 +400,8 @@ function ayniIadeHareketi(subeId, tedarikciId, belgeNo) {
       AND ${TERSLENMEMIS} ORDER BY h.id`).all(subeId, tedarikciId).find((h) => belgeNoSade(h.belge_no) === no) || null;
 }
 
-function cariTersKayitOlustur({ hareket, subeId, kullanici, gerekce, faturaId = null, tersAnahtar, kaynakTarihFallback = null }) {
+// kaynakKilidiSerbest: asıl satır kilitli dönemdeyse de yalnız bugüne ters kayıt yazılır (kilitli dönemin tutarı değişmez)
+function cariTersKayitOlustur({ hareket, subeId, kullanici, gerekce, faturaId = null, tersAnahtar, kaynakTarihFallback = null, kaynakKilidiSerbest = false }) {
   if (!hareket || hareket.sube_id !== subeId) {
     return { durum: 404, kod: 'cari_hareket_yok', hata: 'Bağlı tedarikçi hareketi bulunamadı.' };
   }
@@ -425,7 +426,7 @@ function cariTersKayitOlustur({ hareket, subeId, kullanici, gerekce, faturaId = 
   const adayTarih = [hareket.belge_tarihi, kaynakTarihFallback, String(hareket.tarih || '').slice(0, 10)]
     .find((t) => GUN_DENETIMI.test(String(t || '')));
   const kaynakTarih = adayTarih || null;
-  for (const tarih of [kaynakTarih, belgeTarihi]) {
+  for (const tarih of [kaynakKilidiSerbest ? null : kaynakTarih, belgeTarihi]) {
     if (!tarih) continue;
     if (kilitliMi(tarih)) {
       const kilit = kilitTarihi();
@@ -489,6 +490,7 @@ function cariTersKayitOlustur({ hareket, subeId, kullanici, gerekce, faturaId = 
 module.exports = {
   TERSLENMEMIS,
   ayniIadeHareketi,
+  belgeNoSade,
   ESKI_BELGE_TIPLERI,
   EK_BELGE_TURLERI,
   TUM_BELGE_TURLERI,

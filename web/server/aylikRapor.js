@@ -50,7 +50,7 @@ function raporVerisi(sube, ay) {
   const skt = db.prepare(`SELECT COALESCE(SUM(k.adet), 0) AS adet,
       ROUND(COALESCE(SUM(k.adet * k.birim_maliyet), 0), 2) AS kayip
     FROM imha_kalemleri k JOIN imhalar i ON i.id = k.imha_id
-    WHERE i.sube_id = ? AND ${sqlYerelGun('i.tarih')} BETWEEN ? AND ?
+    WHERE i.sube_id = ? AND i.geri_alma_tarihi IS NULL AND ${sqlYerelGun('i.tarih')} BETWEEN ? AND ?
       AND k.skt IS NOT NULL AND k.skt < ${sqlYerelGun('i.tarih')}`)
     .get(sube, bas, bit);
   const toplamTasarruf = depo.urunler.filter((u) => u.depo_sayisi > 1).reduce((t, u) => t + u.olasi_tasarruf, 0);

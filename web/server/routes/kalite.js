@@ -129,13 +129,17 @@ router.get('/imhalar', yonetici, (req, res) => {
   res.json(
     db
       .prepare(
-        `SELECT im.*, k.ad_soyad AS kullanici_adi, (SELECT COUNT(*) FROM imha_kalemleri WHERE imha_id = im.id) AS kalem_sayisi
+        `SELECT im.*, k.ad_soyad AS kullanici_adi, (SELECT ad_soyad FROM kullanicilar WHERE id = im.geri_alan_kullanici_id) AS geri_alan_adi, (SELECT COUNT(*) FROM imha_kalemleri WHERE imha_id = im.id) AS kalem_sayisi
          FROM imhalar im LEFT JOIN kullanicilar k ON k.id = im.kullanici_id
          WHERE im.sube_id = ? ORDER BY im.tarih DESC, im.id DESC LIMIT 200`
       )
       .all(req.user.sube_id)
   );
 });
+
+const imhaGeriAlma = require('../stokCikisiGeriAl').rotalar('imha');
+router.get('/imhalar/:id/geri-al', yonetici, imhaGeriAlma.onizle);
+router.post('/imhalar/:id/geri-al', yonetici, imhaGeriAlma.uygula);
 
 const IMHA_YONTEMLERI = ['lisansli_firma', 'depo_iadesi', 'diger'];
 router.post('/imhalar', yonetici, (req, res) => {
@@ -195,7 +199,7 @@ router.get('/imhalar/:id/tutanak', yonetici, (req, res) => {
   const imha = db.prepare('SELECT * FROM imhalar WHERE id = ? AND sube_id = ?').get(req.params.id, req.user.sube_id);
   if (!imha) return res.status(404).json({ error: 'İmha kaydı bulunamadı' });
   const kalemler = db.prepare('SELECT * FROM imha_kalemleri WHERE imha_id = ? ORDER BY id').all(imha.id);
-  const baslik = `İmha Tutanağı #${imha.id} — ${imha.tarih.slice(0, 10)} — ${YONTEM_ADI[imha.yontem]}${imha.tanik ? ' — Tanık: ' + imha.tanik : ''}`;
+  const baslik = `İmha Tutanağı #${imha.id} — ${imha.tarih.slice(0, 10)} — ${YONTEM_ADI[imha.yontem]}${imha.tanik ? ' — Tanık: ' + imha.tanik : ''}${imha.geri_alma_tarihi ? ' — GERİ ALINDI' : ''}`;
   if (req.query.format === 'pdf') {
     return sendPdf(res, `imha-tutanagi-${imha.id}.pdf`, baslik, kalemler, [
       { alan: 'ilac_adi', baslik: 'Ürün' },

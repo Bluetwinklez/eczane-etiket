@@ -7,6 +7,7 @@ const { partiCikis } = require('../partiler');
 const { yerelGun } = require('../zaman');
 const agirIs = require('../agirIs');
 const { ayniIadeHareketi } = require('../faturaHareketi');
+const geriAlma = require('../stokCikisiGeriAl').rotalar('iade');
 
 const router = express.Router();
 const yonetici = requireRole('admin', 'eczaci');
@@ -49,7 +50,7 @@ router.get('/', (req, res) => {
   res.json(
     db
       .prepare(
-        `SELECT d.*, t.firma_adi, u.ad_soyad AS kullanici_adi, (SELECT SUM(adet) FROM depo_iade_kalemleri WHERE iade_id = d.id) AS adet
+        `SELECT d.*, t.firma_adi, u.ad_soyad AS kullanici_adi, (SELECT ad_soyad FROM kullanicilar WHERE id = d.geri_alan_kullanici_id) AS geri_alan_adi, (SELECT SUM(adet) FROM depo_iade_kalemleri WHERE iade_id = d.id) AS adet
          FROM depo_iadeleri d LEFT JOIN tedarikciler t ON t.id = d.tedarikci_id LEFT JOIN kullanicilar u ON u.id = d.kullanici_id
          WHERE d.sube_id = ? ORDER BY d.tarih DESC, d.id DESC LIMIT 100`
       )
@@ -60,7 +61,8 @@ router.get('/', (req, res) => {
 router.get('/:id', (req, res) => {
   const d = db
     .prepare(
-      `SELECT d.*, t.firma_adi, t.telefon AS tedarikci_telefon, t.vergi_no, s.ad AS sube_adi, s.adres AS sube_adres, s.telefon AS sube_telefon, u.ad_soyad AS kullanici_adi
+      `SELECT d.*, t.firma_adi, t.telefon AS tedarikci_telefon, t.vergi_no, s.ad AS sube_adi, s.adres AS sube_adres, s.telefon AS sube_telefon, u.ad_soyad AS kullanici_adi,
+         (SELECT ad_soyad FROM kullanicilar WHERE id = d.geri_alan_kullanici_id) AS geri_alan_adi
        FROM depo_iadeleri d LEFT JOIN tedarikciler t ON t.id = d.tedarikci_id JOIN subeler s ON s.id = d.sube_id LEFT JOIN kullanicilar u ON u.id = d.kullanici_id
        WHERE d.id = ? AND d.sube_id = ?`
     )
@@ -72,6 +74,9 @@ router.get('/:id', (req, res) => {
     .map((k) => ({ ...k, tutar: y2(k.adet * k.birim_maliyet) }));
   res.json(d);
 });
+
+router.get('/:id/geri-al', geriAlma.onizle);
+router.post('/:id/geri-al', geriAlma.uygula);
 
 router.post('/', yonetici, (req, res) => {
   if (!duzNesneMi(req.body)) return res.status(400).json({ error: 'Geçersiz istek gövdesi' });
@@ -110,7 +115,7 @@ router.post('/', yonetici, (req, res) => {
   const depoAdi = tedarikciId ? db.prepare('SELECT firma_adi FROM tedarikciler WHERE id = ?').get(tedarikciId).firma_adi : 'depo';
   db.exec('BEGIN IMMEDIATE');
   try {
-    if (belgeNo && db.prepare('SELECT 1 FROM depo_iadeleri WHERE sube_id = ? AND tedarikci_id IS ? AND trim(belge_no) = ?')
+    if (belgeNo && db.prepare('SELECT 1 FROM depo_iadeleri WHERE sube_id = ? AND tedarikci_id IS ? AND trim(belge_no) = ? AND geri_alma_tarihi IS NULL')
       .get(sube, tedarikciId, belgeNo)) {
       db.exec('ROLLBACK');
       return res.status(409).json({ error: 'Bu iade belgesi zaten kaydedilmiş' });
@@ -143,10 +148,11 @@ router.post('/', yonetici, (req, res) => {
     }
     // Tedarikci carisinde alacak (iade) olarak gorunur
     if (tedarikciId && toplam > 0) {
-      db.prepare(
+      const cariId = db.prepare(
         `INSERT INTO tedarikci_hareketleri (tedarikci_id, sube_id, tip, tutar, belge_no, belge_tarihi, odeme_sekli, aciklama, kullanici_id)
          VALUES (?, ?, 'odeme', ?, ?, ?, 'iade', ?, ?)`
-      ).run(tedarikciId, sube, toplam, belgeNo || `IADE-${iadeId}`, yerelGun(), `Miadı yaklaşan ürün iadesi #${iadeId}`, req.user.id);
+      ).run(tedarikciId, sube, toplam, belgeNo || `IADE-${iadeId}`, yerelGun(), `Miadı yaklaşan ürün iadesi #${iadeId}`, req.user.id).lastInsertRowid;
+      db.prepare('UPDATE depo_iadeleri SET cari_hareket_id = ? WHERE id = ?').run(cariId, iadeId);
     }
     db.exec('COMMIT');
     res.status(201).json({ id: iadeId, toplam });

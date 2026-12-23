@@ -387,6 +387,10 @@ const IDOR = [
   ['kasiyer', 'DELETE', `/api/satislar/bekleyen/${KIMLIK}`, 'bekleyen_sepetler'],
   ['kasiyer', 'POST', `/api/satislar/bekleyen/${KIMLIK}/geri-al`, 'bekleyen_sepetler'],
   ['eczaci', 'GET', `/api/kalite/imhalar/${KIMLIK}/tutanak`, 'imhalar'],
+  ['eczaci', 'GET', `/api/kalite/imhalar/${KIMLIK}/geri-al`, 'imhalar'],
+  ['eczaci', 'POST', `/api/kalite/imhalar/${KIMLIK}/geri-al`, 'imhalar', { neden: 'Yanlış kayıt' }],
+  ['eczaci', 'GET', `/api/depo-iade/${KIMLIK}/geri-al`, 'depo_iadeleri'],
+  ['eczaci', 'POST', `/api/depo-iade/${KIMLIK}/geri-al`, 'depo_iadeleri', { neden: 'Yanlış kayıt' }],
   ['eczaci', 'POST', `/api/bildirim-merkezi/fatura/${KIMLIK}/okundu`, 'fatura_bildirimleri'],
   ['kasiyer', 'POST', `/api/bildirim-merkezi/fatura/${KIMLIK}/okundu`, 'fatura_bildirimleri'],
   ['admin', 'POST', `/api/bildirim-merkezi/fatura/${KIMLIK}/okundu`, 'fatura_bildirimleri']

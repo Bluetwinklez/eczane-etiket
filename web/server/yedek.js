@@ -5,7 +5,7 @@ const os = require('node:os');
 const { isMainThread } = require('node:worker_threads');
 const { DatabaseSync } = require('node:sqlite');
 const { setImmediate: sonrakiTur } = require('node:timers/promises');
-const { SEMA_SURUMU, db, dbContext, aktarimIzleriniTemizle, aktarimGuncelMiSql, ayarOku, ayarYaz, baslangicReceteKurallari, baslangicBasvuru, baslangicCaprazSatis } = require('./db');
+const { SEMA_SURUMU, db, dbContext, aktarimIzleriniTemizle, aktarimGuncelMiSql, ayarOku, ayarYaz, baslangicReceteKurallari, baslangicBasvuru, baslangicCaprazSatis, depoIadeCariBagiKur } = require('./db');
 const { yerelGun } = require('./zaman');
 const { partileriEsitle } = require('./partiler');
 const { listeMi } = require('./yedekAkisi');
@@ -294,6 +294,7 @@ function geriYukle(tablolar, ayarlar) {
     // Parti icermeyen eski yedeklerde stoklar acilis partisine donusturulur; mal kabul satirinin parti bagi bosalir
     if (!listeMi(tablolar.ilac_partileri)) db.exec('UPDATE mal_kabul_kalemleri SET parti_id = NULL');
     partileriEsitle();
+    depoIadeCariBagiKur();
     // Recete kontrol kurallari olmayan eski yedeklerde hazir kurallar yeniden eklenir
     baslangicReceteKurallari();
     baslangicBasvuru();
