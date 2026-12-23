@@ -5,9 +5,10 @@ const os = require('node:os');
 const { isMainThread } = require('node:worker_threads');
 const { DatabaseSync } = require('node:sqlite');
 const { setImmediate: sonrakiTur } = require('node:timers/promises');
-const { db, dbContext, aktarimIzleriniTemizle, aktarimGuncelMiSql, ayarOku, ayarYaz, baslangicReceteKurallari, baslangicBasvuru, baslangicCaprazSatis } = require('./db');
+const { SEMA_SURUMU, db, dbContext, aktarimIzleriniTemizle, aktarimGuncelMiSql, ayarOku, ayarYaz, baslangicReceteKurallari, baslangicBasvuru, baslangicCaprazSatis } = require('./db');
 const { yerelGun } = require('./zaman');
 const { partileriEsitle } = require('./partiler');
+const { listeMi } = require('./yedekAkisi');
 
 const TABLO_SIRASI = [
   'subeler',
@@ -217,11 +218,19 @@ const GUN_MS = 24 * 60 * 60 * 1000;
 const ZORUNLU_TABLOLAR = ['subeler', 'kullanicilar', 'ilaclar'];
 class YedekHatasi extends Error {}
 
+const YEDEK_SURUMU = 2;
+// Daha yeni programın yedeği bu sürümde eksik yüklenirdi. Eski yedeklerde sema_surumu yoktur.
+function yedekSurumuDenetle(veri) {
+  if (Number(veri?.yedek_surumu) > YEDEK_SURUMU || Number(veri?.sema_surumu) > SEMA_SURUMU) {
+    throw new YedekHatasi('Bu yedek daha yeni bir Eczam sürümüyle alınmış. Önce bu bilgisayardaki Eczam’ı güncelleyin, sonra yeniden deneyin.');
+  }
+}
+
 // Yedegi mevcut veriye DOKUNMADAN dogrular. Hata varsa YedekHatasi firlatir.
 function yedekDogrula(tablolar) {
   if (!tablolar || typeof tablolar !== 'object' || Array.isArray(tablolar)) throw new YedekHatasi('Geçersiz yedek dosyası');
   for (const t of ZORUNLU_TABLOLAR) {
-    if (!Array.isArray(tablolar[t])) throw new YedekHatasi(`Yedekte "${t}" tablosu eksik; bu dosya geri yüklenemez.`);
+    if (!listeMi(tablolar[t])) throw new YedekHatasi(`Yedekte "${t}" tablosu eksik; bu dosya geri yüklenemez.`);
   }
   if (!tablolar.subeler.length) throw new YedekHatasi('Yedekte hiç şube yok.');
   const yonetici = tablolar.kullanicilar.some((k) => k && k.rol === 'admin' && Number(k.aktif ?? 1) === 1);
@@ -232,10 +241,12 @@ function yedekDogrula(tablolar) {
   for (const tablo of TABLO_SIRASI) {
     if (!(tablo in tablolar)) continue;
     const satirlar = tablolar[tablo];
-    if (!Array.isArray(satirlar)) throw new YedekHatasi(`"${tablo}" tablosu bozuk (liste değil).`);
+    if (!listeMi(satirlar)) throw new YedekHatasi(`"${tablo}" tablosu bozuk (liste değil).`);
     const gecerli = new Set(db.prepare(`PRAGMA table_info(${tablo})`).all().map((k) => k.name));
     const kullanilan = new Set();
-    for (const satir of satirlar) {
+    // Dosyadan parça parça okunan tabloda satırlar okunurken denetlenmiş, sütun adları toplanmıştır.
+    const adlar = Array.isArray(satirlar) ? null : satirlar.kolonlar;
+    for (const satir of adlar ? [Object.fromEntries(adlar.map((k) => [k, null]))] : satirlar) {
       if (!satir || typeof satir !== 'object' || Array.isArray(satir)) throw new YedekHatasi(`"${tablo}" tablosunda bozuk satır var.`);
       for (const k of Object.keys(satir)) {
         // Kolon adlari SQL'e yazildigi icin yalnizca gercek kolonlar kabul edilir
@@ -263,9 +274,10 @@ function geriYukle(tablolar, ayarlar) {
     let satirSayisi = 0;
     for (const tablo of TABLO_SIRASI) {
       const satirlar = tablolar[tablo];
-      if (!Array.isArray(satirlar) || satirlar.length === 0) continue;
+      if (!listeMi(satirlar) || satirlar.length === 0) continue;
       const k = kolonlar[tablo];
-      const insert = db.prepare(`INSERT INTO ${tablo} (${k.join(', ')}) VALUES (${k.map(() => '?').join(', ')})`);
+      // Sütun adı SQL sözcüğü olabilir (musteri_gruplari.limit): tırnaksız yazılırsa ortak hesap içeren yedek geri yüklenemez
+      const insert = db.prepare(`INSERT INTO ${tablo} (${k.map((ad) => `"${ad}"`).join(', ')}) VALUES (${k.map(() => '?').join(', ')})`);
       for (const satir of satirlar) {
         insert.run(...k.map((ad) => (satir[ad] === undefined ? null : satir[ad])));
         satirSayisi++;
@@ -274,7 +286,7 @@ function geriYukle(tablolar, ayarlar) {
 
     aktarimIzleriniTemizle();
     // Parti icermeyen eski yedeklerde stoklar acilis partisine donusturulur; mal kabul satirinin parti bagi bosalir
-    if (!Array.isArray(tablolar.ilac_partileri)) db.exec('UPDATE mal_kabul_kalemleri SET parti_id = NULL');
+    if (!listeMi(tablolar.ilac_partileri)) db.exec('UPDATE mal_kabul_kalemleri SET parti_id = NULL');
     partileriEsitle();
     // Recete kontrol kurallari olmayan eski yedeklerde hazir kurallar yeniden eklenir
     baslangicReceteKurallari();
@@ -331,7 +343,8 @@ function kuyrukSatirlariniDenetle(yedektekiler) {
 // 'acilis' partisi ekler (uygulama açılışında da böyle). Yedeğin tüm parti satırları yerinde olmalı;
 // fazladan yalnızca bu açılış partileri olabilir.
 function partiSatirlariniDenetle(yedektekiler) {
-  const yedekteki = new Set(yedektekiler.map((x) => x.id));
+  const yedekteki = new Set();
+  for (const { id } of yedektekiler) yedekteki.add(id);
   const yuklenen = new Set();
   for (const { id, kaynak } of db.prepare('SELECT id, kaynak FROM ilac_partileri').all()) {
     if (!yedekteki.has(id) && kaynak !== 'acilis') throw new YedekHatasi('"ilac_partileri" tablosunda yedekte olmayan satır var.');
@@ -359,6 +372,16 @@ function yedegiDogrula(dosya, ayar = {}) {
     throw new YedekHatasi(err.kullanici ? err.message : 'Yedek dosyası okunamadı veya JSON biçimi bozuk.');
   }
   const dizin = fs.mkdtempSync(path.join(os.tmpdir(), 'eczam-yedek-test-'));
+  try {
+    return geciciyeYukle(dizin, tablolar, veriAyarlari);
+  } finally {
+    fs.rmSync(dizin, { recursive: true, force: true });
+  }
+}
+
+// Yedeği verilen klasördeki boş bir veritabanına yükler. tam: eksik tablo ve satır sayısı farkı da hatadır;
+// eski sürümün yedeğinde ikisi de olağandır (eksik tablo boş kalır, hazır kurallar yeniden eklenir).
+function geciciyeYukle(dizin, tablolar, veriAyarlari, { tam = true } = {}) {
   let gecici;
   try {
     const sema = db.prepare(
@@ -368,20 +391,21 @@ function yedegiDogrula(dosya, ayar = {}) {
        ORDER BY CASE type WHEN 'table' THEN 1 WHEN 'index' THEN 2 WHEN 'view' THEN 3 ELSE 4 END, rowid`
     ).all();
     gecici = new DatabaseSync(path.join(dizin, 'test.sqlite'));
+    gecici.exec('PRAGMA synchronous = OFF');
     // Geçici şemayı tek işlemde kurarak her tablo ve dizin için ayrı disk eşitlemesini önle.
     gecici.exec('BEGIN IMMEDIATE');
     for (const { sql } of sema) gecici.exec(sql);
     gecici.exec('COMMIT');
     return dbContext.run(gecici, () => {
       const yuklenen = geriYukle(tablolar, veriAyarlari);
-      if (yuklenen.eksik_tablolar.length) {
+      if (tam && yuklenen.eksik_tablolar.length) {
         throw new YedekHatasi(`Eksik tablolar: ${yuklenen.eksik_tablolar.join(', ')}`);
       }
       const butunluk = db.prepare('PRAGMA integrity_check').all();
       if (butunluk.length !== 1 || butunluk[0].integrity_check !== 'ok') {
         throw new YedekHatasi('Geçici veritabanı bütünlük kontrolünden geçmedi.');
       }
-      for (const tablo of TABLO_SIRASI) {
+      for (const tablo of tam ? TABLO_SIRASI : []) {
         if (tablo === 'ilac_partileri') {
           partiSatirlariniDenetle(tablolar[tablo]);
           continue;
@@ -396,11 +420,7 @@ function yedegiDogrula(dosya, ayar = {}) {
       return yuklenen.satir_sayisi;
     });
   } finally {
-    try {
-      gecici?.close();
-    } finally {
-      fs.rmSync(dizin, { recursive: true, force: true });
-    }
+    gecici?.close();
   }
 }
 
@@ -412,8 +432,25 @@ function sonYedekDogrulama() {
   }
 }
 
+const bosTestSonucu = (dosya) => ({ dosya, zaman: new Date().toISOString(), basarili: false, kayit_sayisi: null, hata: null });
+
+// İşçideki sınama: aynı denetimler, dosya belleğe bütün alınmadan.
+async function yedekTestiSonucuAkisla(dosya, { yol, sifre }) {
+  const sonuc = bosTestSonucu(dosya);
+  const dizin = fs.mkdtempSync(path.join(os.tmpdir(), 'eczam-yedek-test-'));
+  try {
+    sonuc.kayit_sayisi = (await require('./yedekAkisi').hazirla({ yol, sifre, dizin, tam: true })).satir_sayisi;
+    sonuc.basarili = true;
+  } catch (err) {
+    sonuc.hata = err.message;
+  } finally {
+    fs.rmSync(dizin, { recursive: true, force: true, maxRetries: 6, retryDelay: 100 });
+  }
+  return sonuc;
+}
+
 function yedekTestiSonucu(dosya, ayar) {
-  const sonuc = { dosya, zaman: new Date().toISOString(), basarili: false, kayit_sayisi: null, hata: null };
+  const sonuc = bosTestSonucu(dosya);
   try {
     sonuc.kayit_sayisi = yedegiDogrula(dosya, ayar);
     sonuc.basarili = true;
@@ -457,7 +494,7 @@ function yedekVerisi() {
   // Özgün fatura belgeleri (Paket 16) her yedeğe girer; sınırı aşan ya da okunamayan dosya listelenir.
   const fatura_ozgun_dosyalari = require('./faturaBelge').yedegeAl(tablolar.fatura_ozgun_belgeleri);
   const totp_kasasi = require('./totpYedek').yedekTotpAyir(tablolar);
-  return { yedek_surumu: 2, olusturma_tarihi: new Date().toISOString(), tablolar, ayarlar: ayarlariYedekle(), belge_dosyalari, fatura_ozgun_dosyalari, totp_kasasi };
+  return { yedek_surumu: YEDEK_SURUMU, sema_surumu: SEMA_SURUMU, olusturma_tarihi: new Date().toISOString(), tablolar, ayarlar: ayarlariYedekle(), belge_dosyalari, fatura_ozgun_dosyalari, totp_kasasi };
 }
 
 function yedekDisaAktar(_baglanti, { yol, sifre }) {
@@ -510,7 +547,7 @@ function* yedekMetniParcalari(kaynakBaglanti, sabit) {
     totp_kasasi: totp
   };
   return {
-    bas: `{"yedek_surumu":2,"olusturma_tarihi":${JSON.stringify(new Date().toISOString())},"tablolar":{`,
+    bas: `{"yedek_surumu":${YEDEK_SURUMU},"sema_surumu":${SEMA_SURUMU},"olusturma_tarihi":${JSON.stringify(new Date().toISOString())},"tablolar":{`,
     son: '},' + JSON.stringify(ek).slice(1)
   };
 }
@@ -741,4 +778,4 @@ function otomatikYedeklemeyiBaslat() {
   return zamanlayici;
 }
 
-module.exports = { YEDEKLENEN_AYARLAR, yerelYedekOku, yerelYedekSifreliMi, YedekHatasi, yedekDogrula, geriYukle, yedegiDogrula, sonYedekDogrulama, yedekTestiKaydet, yedekTestiSonucu, TABLO_SIRASI, yedekVerisi, yedekDisaAktar, otomatikYedekAl, aktarimOncesiYedekAl, gunlukYedekIsi, gunlukYedekAl, otomatikYedekAyari, otomatikYedekleriListele, yedekDosyaYolu, otomatikYedeklemeyiBaslat };
+module.exports = { yedekSurumuDenetle, geciciyeYukle, yedekTestiKaydetIscide, yedekTestiSonucuAkisla, YEDEKLENEN_AYARLAR, yerelYedekOku, yerelYedekSifreliMi, YedekHatasi, yedekDogrula, geriYukle, yedegiDogrula, sonYedekDogrulama, yedekTestiKaydet, yedekTestiSonucu, TABLO_SIRASI, yedekVerisi, yedekDisaAktar, otomatikYedekAl, aktarimOncesiYedekAl, gunlukYedekIsi, gunlukYedekAl, otomatikYedekAyari, otomatikYedekleriListele, yedekDosyaYolu, otomatikYedeklemeyiBaslat };

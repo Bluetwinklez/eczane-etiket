@@ -78,6 +78,15 @@ if (demo) console.log(`Demo modu acik (${demo.satis} ornek satis eklendi)`);
 // boylece /api/health hazirlik yaniti agir zamanlayici modullerini beklemez.
 function arkaPlanIsleriniBaslat() {
   if (kapaniyor) return;
+  const kalintiSil = () => void require('./yedekAkisi').geciciKalintilariSil();
+  kalintiSil();
+  setInterval(kalintiSil, 60 * 60 * 1000).unref();
+  // Geri yükleme yarıda kesildiyse eski belgeler yerine konur
+  try {
+    require('./belgeDosyalari').yarimKalaniOnar();
+  } catch (err) {
+    hataKaydet('yedek', 'Yarım kalan geri yüklemenin belgeleri onarılamadı: ' + err.message);
+  }
   require('./yedek').otomatikYedeklemeyiBaslat();
   // Güncelleme kontrolü: açılıştan 30 sn sonra, sonra önbellek 6 saati geçince (GitHub istek sınırı).
   require('./guncellemeServisi').zamanlayiciBaslat();

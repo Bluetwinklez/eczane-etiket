@@ -1,5 +1,6 @@
 const { db, ayarOku } = require('./db');
 const { yerelGun } = require('./zaman');
+const { raporGruplariniSakla } = require('./sgkGruplari');
 
 const RIZA_KAPSAMLARI = ['saglik', 'iletisim'];
 const RIZA_KAYNAKLARI = ['sozlu', 'yazili', 'dijital'];
@@ -133,6 +134,8 @@ function anonimlestir(idler) {
       geriAlmalari.push(belgeDosyalari.kaldir(belgeler));
       for (const b of belgeler) db.prepare('DELETE FROM belgeler WHERE id = ?').run(b.id);
       // Tani, ilac ve doktor bilgisi tasiyan hasta raporlari saklanmaz; satis ve recete kayitlari kalir.
+      // Raporlar silinince SGK grup toplamlari kaymasin: yalniz grup kodu saklanir.
+      raporGruplariniSakla(id);
       db.prepare('DELETE FROM hasta_raporlari WHERE musteri_id = ?').run(id);
       for (const tablo of ['bildirimler', 'ilac_hatirlatmalari', 'ilac_takipleri', 'musteri_olcumleri']) {
         db.prepare(`DELETE FROM ${tablo} WHERE musteri_id = ?`).run(id);

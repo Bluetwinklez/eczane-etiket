@@ -3,7 +3,7 @@ const { iptalsizSatis, iptalsizIade } = require('../satisIptali');
 const { tutarOku } = require('../girdi');
 const { db } = require('../db');
 const { gecerliGun, sqlSaatFarki, yerelGun, sqlYerelGun, sqlDizinliYerelGunAraligi } = require('../zaman');
-const { yuvarla } = require('../cari');
+const { yuvarla, gunlukTahsilat } = require('../cari');
 
 const router = express.Router();
 // Kor kapanis acikken kasiyer, sayimdan once beklenen tutarlari ve kapanistan sonra farki gormez
@@ -55,21 +55,27 @@ function gununOzeti(subeId, tarih) {
   // toplam: gunun satis cirosu (veresiye ve hediye cekiyle odenen dahil)
   ozet.toplam = ozet.nakit + ozet.kart + ozet.sgk + ozet.veresiye + ozet.hediye_ceki + ozet.ozel_sigorta;
 
-  // Veresiye tahsilatlari kasaya/POS'a girer: beklenen nakit ve karta eklenir
+  // Veresiye tahsilatlari kasaya/POS'a girer: beklenen nakit ve karta eklenir. Havale/EFT bankaya gelir,
+  // cek/senet kasada para degildir: ikisi yalniz tahsilat toplamina girer
+  const gt = gunlukTahsilat();
   const tahsilatlar = db
     .prepare(
-      `SELECT odeme_tipi, SUM(tutar) AS toplam FROM cari_hareketler
-       WHERE tip = 'tahsilat' AND sube_id = ? AND ${sqlDizinliYerelGunAraligi('tarih')}
+      `SELECT odeme_tipi, SUM(${gt.tutar}) AS toplam FROM cari_hareketler
+       WHERE ${gt.kosul} AND sube_id = ? AND ${sqlDizinliYerelGunAraligi('tarih')}
        GROUP BY odeme_tipi`
     )
     .all(subeId, tarih, tarih, tarih, tarih);
   ozet.tahsilat_nakit = 0;
   ozet.tahsilat_kart = 0;
+  ozet.tahsilat_havale = 0;
+  ozet.tahsilat_cek = 0;
   for (const t of tahsilatlar) {
     if (t.odeme_tipi === 'kredi_karti') ozet.tahsilat_kart = t.toplam;
-    else ozet.tahsilat_nakit = t.toplam;
+    else if (t.odeme_tipi === 'havale') ozet.tahsilat_havale = t.toplam;
+    else if (t.odeme_tipi === 'cek_senet') ozet.tahsilat_cek = t.toplam;
+    else ozet.tahsilat_nakit += t.toplam;
   }
-  ozet.tahsilat = ozet.tahsilat_nakit + ozet.tahsilat_kart;
+  ozet.tahsilat = ozet.tahsilat_nakit + ozet.tahsilat_kart + ozet.tahsilat_havale + ozet.tahsilat_cek;
   ozet.nakit += ozet.tahsilat_nakit;
   ozet.kart += ozet.tahsilat_kart;
 
@@ -139,7 +145,7 @@ function gununOzeti(subeId, tarih) {
     .all(subeId, tarih, tarih, tarih, tarih);
   ozet.doviz_tl = ozet.doviz.reduce((t, d) => t + d.tl, 0);
   ozet.nakit -= ozet.doviz_tl;
-  for (const alan of ['nakit', 'kart', 'sgk', 'veresiye', 'toplam', 'iade', 'hediye_ceki', 'ozel_sigorta', 'doviz_tl']) {
+  for (const alan of ['nakit', 'kart', 'sgk', 'veresiye', 'toplam', 'iade', 'hediye_ceki', 'ozel_sigorta', 'doviz_tl', 'tahsilat', 'tahsilat_nakit', 'tahsilat_kart', 'tahsilat_havale', 'tahsilat_cek']) {
     ozet[alan] = Math.round(ozet[alan] * 100) / 100;
   }
   const satisAdedi = db

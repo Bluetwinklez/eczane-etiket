@@ -60,6 +60,15 @@ const YOLLAR = [
     return [`/api/musteri-gruplari/${g.id}/tahsilat`, { tutar: 20 }];
   } },
   { ad: 'veresiye tahsilatı', tablo: 'cari_hareketler', istek: () => [`/api/veresiye/${musteri}/tahsilat`, { tutar: 25 }], ikinci: true },
+  { ad: 'veresiye tahsilatını geri alma', tablo: 'cari_hareketler', istek: async () => {
+    const t = await olustur(`/api/veresiye/${musteri}/tahsilat`, { tutar: 25 });
+    return [`/api/veresiye/tahsilat/${t.id}/geri-al`, {}];
+  } },
+  { ad: 'çek/senet', tablo: 'cek_senetler', son: 'cari_hareketler', istek: () => ['/api/cek-senet', { tur: 'cek', yon: 'alinan', taraf: 'Deneme', tutar: 60 + ++no, vade_tarihi: gun(30), musteri_id: musteri }] },
+  { ad: 'çek/senedi hesaba işleme', tablo: 'cari_hareketler', tek: true, istek: async () => {
+    const c = await olustur('/api/cek-senet', { tur: 'senet', yon: 'alinan', taraf: 'Deneme', tutar: 60 + ++no, vade_tarihi: gun(30) });
+    return [`/api/cek-senet/${c.id}/hesaba-isle`, { musteri_id: musteri }];
+  } },
   { ad: 'ödeme planı', tablo: 'odeme_planlari', son: 'odeme_plani_taksitleri', istek: async () => {
     const m = await olustur('/api/musteriler', { ad_soyad: `Taksitli ${++no}` });
     borclandir(m.id, 300);

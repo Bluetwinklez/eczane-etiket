@@ -7,6 +7,7 @@ const { acikFaturalar } = require('./tedarikciler');
 const { yaklasanDogumGunleri } = require('./musteriler');
 const { raporBitisSayisi } = require('./takip');
 const { acikPlanlar } = require('../odemePlani');
+const { gecerliTahsilat } = require('../cari');
 
 const router = express.Router();
 const onbellekler = new WeakMap();
@@ -165,7 +166,7 @@ function bildirimOgeleri(user, { yalnizUyarilar = false } = {}) {
     sayi: sayi(
       `SELECT COUNT(*) AS c FROM (
          SELECT musteri_id, SUM(CASE WHEN tip = 'borc' THEN tutar ELSE -tutar END) AS bakiye,
-                COALESCE(MAX(CASE WHEN tip = 'tahsilat' THEN tarih END), MIN(CASE WHEN tip = 'borc' THEN tarih END)) AS referans
+                COALESCE(MAX(CASE WHEN ${gecerliTahsilat()} THEN tarih END), MIN(CASE WHEN tip = 'borc' AND ters_hareket_id IS NULL THEN tarih END)) AS referans
          FROM cari_hareketler GROUP BY musteri_id)
        WHERE bakiye > 0.001 AND referans < datetime('now', '-30 days')`
     ),

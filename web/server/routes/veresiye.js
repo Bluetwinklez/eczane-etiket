@@ -2,10 +2,11 @@ const { yerelGun, sqlYerelGun } = require('../zaman');
 const express = require('express');
 const { tutarOku } = require('../girdi');
 const { db } = require('../db');
-const { musteriBakiyesi, cariHareketEkle, yuvarla } = require('../cari');
+const { TAHSILAT_ODEMELERI, gecerliTahsilat, musteriBakiyesi, cariHareketEkle, yuvarla } = require('../cari');
 const { requireRole } = require('../auth');
 const OP = require('../odemePlani');
 const CC = require('../cariCiktilar');
+const TG = require('../tahsilatGeriAl');
 const BAKIYE_SQL = "ROUND(SUM(CASE WHEN c.tip = 'borc' THEN c.tutar ELSE -c.tutar END), 2)";
 
 function veresiyeToplami(subeId) {
@@ -30,8 +31,8 @@ router.get('/', (req, res) => {
       `SELECT m.id, m.ad_soyad, m.telefon, m.veresiye_limiti,
               ${BAKIYE_SQL} AS bakiye,
               MAX(c.tarih) AS son_hareket,
-              MAX(CASE WHEN c.tip = 'tahsilat' THEN c.tarih END) AS son_tahsilat,
-              MIN(CASE WHEN c.tip = 'borc' THEN c.tarih END) AS ilk_borc
+              MAX(CASE WHEN ${gecerliTahsilat('c')} THEN c.tarih END) AS son_tahsilat,
+              MIN(CASE WHEN c.tip = 'borc' AND c.ters_hareket_id IS NULL THEN c.tarih END) AS ilk_borc
        FROM musteriler m
        JOIN cari_hareketler c ON c.musteri_id = m.id
        GROUP BY m.id
@@ -59,7 +60,7 @@ router.get('/', (req, res) => {
 
   const ayBasi = yerelGun().slice(0, 7) + '-01';
   const buAyTahsilat = db
-    .prepare(`SELECT COALESCE(SUM(tutar), 0) AS t FROM cari_hareketler WHERE tip = 'tahsilat' AND ${sqlYerelGun('tarih')} >= ?`)
+    .prepare(`SELECT COALESCE(SUM(tutar), 0) AS t FROM cari_hareketler WHERE ${gecerliTahsilat()} AND ${sqlYerelGun('tarih')} >= ?`)
     .get(ayBasi).t;
 
   res.json({
@@ -118,7 +119,7 @@ router.get('/:musteriId', (req, res) => {
     return { ...h, bakiye: yuruyen };
   });
   const aktif = OP.aktifPlan(musteri.id);
-  res.json({ musteri, bakiye: musteriBakiyesi(musteri.id), hareketler: detay.reverse(), plan: aktif ? OP.planDurumu(aktif) : null });
+  res.json({ musteri, bakiye: musteriBakiyesi(musteri.id), hareketler: TG.satirBilgisi(req, detay).reverse(), plan: aktif ? OP.planDurumu(aktif) : null });
 });
 
 // Veresiye ekstresi: donem acilisi, hareketler, kapanis. Cari hesap ekraniyla ayni roller gorur.
@@ -179,6 +180,26 @@ router.post('/:musteriId/plan', yonetim, (req, res) => {
   }
 });
 
+// Yanlış tahsilatı geri al: asıl satır kalır, aynı güne ters satır yazılır (kurallar tahsilatGeriAl.js)
+router.post('/tahsilat/:id/geri-al', yonetim, (req, res) => {
+  if (!duzNesneMi(req.body)) return res.status(400).json({ error: 'Geçersiz istek gövdesi' });
+  if (req.body.neden != null && (typeof req.body.neden !== 'string' || req.body.neden.length > 200)) {
+    return res.status(400).json({ error: 'Neden en fazla 200 karakterlik metin olmalı' });
+  }
+  db.exec('BEGIN IMMEDIATE');
+  let kaydedildi = false;
+  try {
+    const sonuc = TG.geriAl(req);
+    if (sonuc.status === 201) {
+      db.exec('COMMIT');
+      kaydedildi = true;
+    }
+    res.status(sonuc.status).json(sonuc.govde);
+  } finally {
+    if (!kaydedildi) db.exec('ROLLBACK');
+  }
+});
+
 router.post('/:musteriId/tahsilat', (req, res) => {
   if (!duzNesneMi(req.body)) return res.status(400).json({ error: 'Geçersiz istek gövdesi' });
   const { istek_id: istekId } = req.body;
@@ -186,7 +207,7 @@ router.post('/:musteriId/tahsilat', (req, res) => {
   const tutar = yuvarla(tutarOku(req.body.tutar));
   if (!(tutar > 0)) return res.status(400).json({ error: 'Geçerli bir tutar girin' });
   const odemeTipi = req.body.odeme_tipi || 'nakit';
-  if (!['nakit', 'kredi_karti'].includes(odemeTipi)) return res.status(400).json({ error: 'Geçersiz ödeme tipi' });
+  if (!TAHSILAT_ODEMELERI.includes(odemeTipi)) return res.status(400).json({ error: 'Geçersiz ödeme tipi' });
   if (istekId != null && (typeof istekId !== 'string' || !/^[a-zA-Z0-9._-]{1,128}$/.test(istekId))) {
     return res.status(400).json({ error: 'Geçersiz tahsilat kimliği' });
   }

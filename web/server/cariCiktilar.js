@@ -8,7 +8,7 @@ const { P, xlsxUret, tabloluPdf, yazdirmaUret } = require('./alisRaporCiktilari'
 const kurus = (n) => Math.round((Number(n) || 0) * 100);
 const gunMetni = (g) => g.split('-').reverse().join('.');
 const HAREKET_ADI = { borc: 'Borç', tahsilat: 'Tahsilat', iade: 'İade' };
-const ODEME_ADI = { nakit: 'nakit', kredi_karti: 'kart' };
+const ODEME_ADI = { nakit: 'nakit', kredi_karti: 'kart', havale: 'havale/EFT', cek_senet: 'Çek/senet' };
 const EKSTRE_BICIMLERI = ['json', 'pdf', 'xlsx', 'yazdir'];
 
 function eczaneBasligi(subeId) {
@@ -29,7 +29,7 @@ function ekstreDonemi({ baslangic, bitis }) {
 function veresiyeEkstresi(musteriId, { bas, bit }) {
   const satirlar = db
     .prepare(
-      `SELECT c.id, c.tarih, ${sqlYerelGun('c.tarih')} AS gun, c.tip, c.tutar, c.odeme_tipi, c.aciklama, s.ad AS sube_adi
+      `SELECT c.id, c.tarih, ${sqlYerelGun('c.tarih')} AS gun, c.tip, c.tutar, c.odeme_tipi, c.aciklama, c.ters_hareket_id, s.ad AS sube_adi
        FROM cari_hareketler c LEFT JOIN subeler s ON s.id = c.sube_id
        WHERE c.musteri_id = ? AND ${sqlYerelGun('c.tarih')} <= ? ORDER BY c.tarih, c.id`
     )
@@ -44,7 +44,9 @@ function veresiyeEkstresi(musteriId, { bas, bit }) {
       acilis += h.tip === 'borc' ? k : -k;
       continue;
     }
-    if (h.tip === 'borc') borc += k;
+    // Geri alınan tahsilatın ters satırı borç değil, tahsilat toplamından düşüştür
+    if (h.ters_hareket_id) alacak -= k;
+    else if (h.tip === 'borc') borc += k;
     else alacak += k;
     hareketler.push({ ...h, bakiye: (acilis + borc - alacak) / 100 });
   }
@@ -74,8 +76,8 @@ async function ekstreCiktisi(musteri, ekstre, eczane, bicim) {
     satirlar: [
       bos(ekstre.baslangic, 'Açılış bakiyesi', ekstre.acilis_bakiyesi),
       ...ekstre.hareketler.map((h) => [
-        gunMetni(h.gun), HAREKET_ADI[h.tip] || h.tip, `${h.aciklama || ''}${ODEME_ADI[h.odeme_tipi] ? ` (${ODEME_ADI[h.odeme_tipi]})` : ''}`,
-        h.tip === 'borc' ? P(h.tutar) : '', h.tip === 'borc' ? '' : P(h.tutar), P(h.bakiye)
+        gunMetni(h.gun), h.ters_hareket_id ? (h.odeme_tipi === 'cek_senet' ? 'Çek/senet geri alma' : 'Tahsilat geri alma') : HAREKET_ADI[h.tip] || h.tip, `${h.aciklama || ''}${ODEME_ADI[h.odeme_tipi] ? ` (${ODEME_ADI[h.odeme_tipi]})` : ''}`,
+        h.tip === 'borc' && !h.ters_hareket_id ? P(h.tutar) : '', h.ters_hareket_id ? P(-h.tutar) : h.tip === 'borc' ? '' : P(h.tutar), P(h.bakiye)
       ]),
       bos(ekstre.bitis, 'Kapanış bakiyesi', ekstre.kapanis_bakiyesi)
     ]

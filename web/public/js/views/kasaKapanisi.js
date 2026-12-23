@@ -79,6 +79,8 @@
             <div class="stat-tile c-lilac"><div class="label">Kredi Kartı</div><div class="value">${UI.tl(ozet.kart)}</div></div>
             <div class="stat-tile c-amber"><div class="label">SGK</div><div class="value">${UI.tl(ozet.sgk)}</div></div>
             <div class="stat-tile c-rose"><div class="label">Veresiye Satış</div><div class="value">${UI.tl(ozet.veresiye)}</div></div>
+            ${ozet.tahsilat_havale ? `<div class="stat-tile"><div class="label">${WebDil.t('Havale/EFT tahsilat (bankada)')}</div><div class="value">${UI.tl(ozet.tahsilat_havale)}</div></div>` : ''}
+            ${ozet.tahsilat_cek ? `<div class="stat-tile"><div class="label">${WebDil.t('Çek/senet tahsilat (kasada değil)')}</div><div class="value">${UI.tl(ozet.tahsilat_cek)}</div></div>` : ''}
             ${ozet.iade > 0 ? `<div class="stat-tile c-amber"><div class="label">İadeler</div><div class="value">-${UI.tl(ozet.iade)}</div></div>` : ''}
             ${ozet.iptal_adedi > 0 ? `<div class="stat-tile"><div class="label">${WebDil.t('İptal edilen satış')} (${ozet.iptal_adedi})</div><div class="value">${UI.tl(ozet.iptal_tutari)}</div></div>` : ''}
             ${ozet.ozel_sigorta ? `<div class="stat-tile"><div class="label">Özel sigorta payı (alacak)</div><div class="value">${UI.tl(ozet.ozel_sigorta)}</div></div>` : ''}
@@ -102,8 +104,8 @@
               : ''
           }
           ${
-            ozet.tahsilat > 0
-              ? `<p class="form-ipucu">Nakit ve kart tutarlarına veresiye tahsilatları dahildir (nakit ${UI.tl(ozet.tahsilat_nakit)}, kart ${UI.tl(ozet.tahsilat_kart)}).</p>`
+            ozet.tahsilat
+              ? `<p class="form-ipucu">Nakit ve kart tutarlarına veresiye tahsilatları dahildir (nakit ${UI.tl(ozet.tahsilat_nakit)}, kart ${UI.tl(ozet.tahsilat_kart)}).${ozet.tahsilat_havale ? ` ${WebDil.t('Havale/EFT ile alınan tahsilat kasaya ve karta eklenmez:')} ${UI.tl(ozet.tahsilat_havale)}.` : ''}${ozet.tahsilat_cek ? ` ${WebDil.t('Çek/senetle düşen borç kasaya ve karta eklenmez:')} ${UI.tl(ozet.tahsilat_cek)}.` : ''}</p>`
               : ''
           }
           <form id="zr-form">
@@ -224,6 +226,8 @@
                 <tr><td>Kredi kartı</td><td class="num">${UI.tl(x.kart)}</td></tr>
                 <tr><td>SGK</td><td class="num">${UI.tl(x.sgk)}</td></tr>
                 <tr><td>Veresiye</td><td class="num">${UI.tl(x.veresiye)}</td></tr>
+                ${x.tahsilat ? `<tr><td>${WebDil.t('Veresiye tahsilatı: nakit / kart / havale-EFT')}</td><td class="num">${UI.tl(x.tahsilat_nakit)} / ${UI.tl(x.tahsilat_kart)} / ${UI.tl(x.tahsilat_havale)}</td></tr>` : ''}
+                ${x.tahsilat_cek ? `<tr><td>${WebDil.t('Çek/senet tahsilat (kasada değil)')}</td><td class="num">${UI.tl(x.tahsilat_cek)}</td></tr>` : ''}
                 <tr><td>İade</td><td class="num">${x.iade > 0 ? '-' + UI.tl(x.iade) : UI.tl(0)}</td></tr>
                 ${x.iptal_adedi > 0 ? `<tr><td>${WebDil.t('İptal edilen satış')} (${x.iptal_adedi}) — ${WebDil.t('tutarlara dahil değil')}</td><td class="num">${UI.tl(x.iptal_tutari)}</td></tr>` : ''}
                 <tr><td>Kasa giriş / çıkış</td><td class="num">${UI.tl(x.kasa_giris)} / ${UI.tl(x.kasa_cikis)}</td></tr>
