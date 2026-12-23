@@ -1,4 +1,4 @@
-/* global SayfaIsleri */
+/* global SayfaIsleri, StokCikisiGeriAl */
 // Kalite ve guvenlik: soguk zincir sicaklik defteri, ilac geri cagirma takibi, imha tutanagi
 (function () {
   const YONTEMLER = { lisansli_firma: 'Lisanslı imha firması', depo_iadesi: 'Depoya iade', diger: 'Diğer' };
@@ -245,9 +245,9 @@
           gecmis.length
             ? gecmis
                 .map(
-                  (g) => `<tr><td>#${g.id}</td><td>${UI.tarih(g.tarih)}</td><td>${YONTEMLER[g.yontem] || g.yontem}</td><td>${UI.esc(g.tanik || '-')}</td>
+                  (g) => `<tr><td>#${g.id}</td><td>${UI.tarih(g.tarih)}</td><td>${YONTEMLER[g.yontem] || g.yontem}${StokCikisiGeriAl.bilgi(g)}</td><td>${UI.esc(g.tanik || '-')}</td>
                     <td class="num">${g.kalem_sayisi}</td><td class="num">${g.toplam_adet}</td><td class="num">${UI.tl(g.toplam_maliyet)}</td>
-                    <td class="actions-col"><a class="hap-link" href="/api/kalite/imhalar/${g.id}/tutanak?format=pdf" target="_blank" rel="noopener">PDF ${Ikon.svg('ok')}</a></td></tr>`
+                    <td class="actions-col"><a class="hap-link" href="/api/kalite/imhalar/${g.id}/tutanak?format=pdf" target="_blank" rel="noopener">PDF ${Ikon.svg('ok')}</a> ${StokCikisiGeriAl.dugme('imha', g)}</td></tr>`
                 )
                 .join('')
             : '<tr><td colspan="8" class="empty-state">Henüz imha kaydı yok</td></tr>'
@@ -258,6 +258,7 @@
     const ac = (sayfa) => imhaCiz(kutu, sayfa).catch(err => UI.toast(err.message, 'error'));
     kutu.querySelector('#imha-once').onclick = () => ac(offset - 100);
     kutu.querySelector('#imha-sonra').onclick = () => ac(offset + 100);
+    kutu.querySelectorAll('[data-geri-al]').forEach((b) => b.addEventListener('click', UI.kilitli(() => StokCikisiGeriAl.ac('imha', Number(b.dataset.kayit), () => imhaCiz(kutu, offset)))));
     const form = kutu.querySelector('#imha-form');
     if (!form) return;
     form.addEventListener('submit', UI.kilitli(async (e) => {
