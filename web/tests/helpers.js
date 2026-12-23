@@ -94,4 +94,24 @@ function sahteSayfaOcr(faturaNo = 'DNM2026000000001') {
   });
 }
 
-module.exports = { sunucuBaslat, istemci, girisliIstemci, DEMO, sahteSayfaOcr };
+// Yazısı bulunan ama fatura bilgisi taşımayan sayfa: maskeleme çalışır, yerel okuma sonuç vermez
+function bilgisizSayfaOcr() {
+  const { griPngYaz } = require('../server/faturaKisiselMaske');
+  const png = griPngYaz({ genislik: 60, yukseklik: 40, gri: new Uint8Array(60 * 40).fill(255) });
+  return async () => ({
+    png,
+    satirlar: ['zzz yyy xxx', 'www vvv uuu ttt'].map((metin, i) => ({ metin, x: 2, y: 2 + i * 10, genislik: 50, yukseklik: 6, kelimeler: [] }))
+  });
+}
+
+// Yüklenen fotoğraf sunucuda arka planda okunur; okuma bitince faturanın son hâlini döner
+async function okumaBitince(istemci, id) {
+  for (let i = 0; i < 1000; i++) {
+    const f = (await istemci.get(`/api/faturalar/${id}`)).data;
+    if (f.durum !== 'okunuyor') return f;
+    await new Promise((coz) => setTimeout(coz, 20));
+  }
+  throw new Error(`Fatura #${id} okuması bitmedi`);
+}
+
+module.exports = { bilgisizSayfaOcr, okumaBitince, sunucuBaslat, istemci, girisliIstemci, DEMO, sahteSayfaOcr };

@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 process.env.ECZAM_FATURA_KLASORU = fs.mkdtempSync(path.join(os.tmpdir(), 'eczam-fatura-test-'));
-const { sunucuBaslat, girisliIstemci, sahteSayfaOcr } = require('./helpers');
+const { sunucuBaslat, girisliIstemci, sahteSayfaOcr, bilgisizSayfaOcr, okumaBitince } = require('./helpers');
 const app = require('../server/app');
 // Sahte sayfa baytları gerçek OCR'la okunamaz; maskeleme sahte OCR konumlarıyla çalışır
 app.locals.faturaSayfaOcr = sahteSayfaOcr();
@@ -134,12 +134,14 @@ test('fatura tarama: telefon gonderir, yapay zeka okur, web duzeltir, Excel indi
 
 test('yapay zeka bagli degilken QR basligiyla kaydedilir, okuma hatasi kullaniciya iletilir', async () => {
   delete process.env.ANTHROPIC_API_KEY;
+  app.locals.faturaSayfaOcr = bilgisizSayfaOcr();
   const s = await sunucuBaslat();
   try {
     const eczaci = await girisliIstemci(s.base, 'eczaci');
     const r = await eczaci.post('/api/faturalar', { sayfalar: [SAYFA], qr: QR });
-    assert.equal(r.data.durum, 'bekliyor');
-    const f = (await eczaci.get(`/api/faturalar/${r.data.id}`)).data;
+    assert.equal(r.data.durum, 'okunuyor');
+    const f = await okumaBitince(eczaci, r.data.id);
+    assert.equal(f.durum, 'bekliyor');
     assert.equal(f.fatura_no, 'ABC2026000000012');
     assert.equal(f.toplam, 1100);
     assert.equal((await eczaci.post(`/api/faturalar/${f.id}/yeniden-oku`)).status, 503);
@@ -157,6 +159,7 @@ test('yapay zeka bagli degilken QR basligiyla kaydedilir, okuma hatasi kullanici
   } finally {
     delete process.env.ANTHROPIC_API_KEY;
     delete app.locals.faturaOkuyucu;
+    app.locals.faturaSayfaOcr = sahteSayfaOcr();
     await s.kapat();
   }
 });

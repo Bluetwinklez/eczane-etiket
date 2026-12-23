@@ -4,7 +4,8 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const { sunucuBaslat, girisliIstemci } = require('./helpers');
+const { sunucuBaslat, girisliIstemci, bilgisizSayfaOcr, okumaBitince } = require('./helpers');
+require('../server/app').locals.faturaSayfaOcr = bilgisizSayfaOcr();
 const { db } = require('../server/db');
 
 const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(300, 7), Buffer.from([0xff, 0xd9])]);
@@ -62,7 +63,8 @@ test('foto fatura kabulunde ayni ETTN QR ile ikinci kez kaydedilmez', async () =
     const ilk = await eczaci.post('/api/faturalar', { sayfalar: [SAYFA], qr: qrIlk });
     assert.equal(ilk.status, 201, JSON.stringify(ilk.data));
     assert.equal(ilk.data.qr, true);
-    assert.equal(ilk.data.durum, 'bekliyor');
+    assert.equal(ilk.data.durum, 'okunuyor');
+    assert.equal((await okumaBitince(eczaci, ilk.data.id)).durum, 'bekliyor');
 
     const qrTekrar = JSON.stringify({
       vkntckn: SENTETIK_VKN,

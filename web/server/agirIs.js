@@ -602,6 +602,8 @@ if (!isMainThread && workerData?.hafif) {
     ['alisRaporu', () => require('./alisRaporu').agirIs],
     // Fatura paketi 16: PDF metin katmanı (sayfa ve konumla), parola ve bozukluk denetimi
     ['pdfMetin', () => (_baglanti, veri) => require('./faturaBelge').pdfMetniCikar(veri.veri)],
+    // Fatura fotoğrafının yerel OCR'ı ve maskelenmesi (dakika sürebilir; satış ekranlarını bekletmez)
+    ['faturaSayfaOcr', () => (_baglanti, veri) => require('./faturaSayfaIsi').iscide(veri)],
     // E-postadan gelen faturalar: ileti ve ZIP eklerinin açılması
     ['epostaEkleri', () => (_baglanti, veri) => require('./epostaMime').ekleriCikar(veri.veri)],
     ['alisRaporCikti', () => {
