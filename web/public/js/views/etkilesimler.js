@@ -51,7 +51,7 @@
       secilenler = [];
       container.innerHTML = `
         <div class="card" style="border-left:4px solid var(--warning)">
-          <p style="margin:0;font-size:13px">⚠️ Bu modüldeki etkileşim listesi <b>sınırlı bir örnek veri setidir</b> ve klinik karar destek sisteminin
+          <p style="margin:0;font-size:13px">Bu modüldeki etkileşim listesi <b>sınırlı bir örnek veri setidir</b> ve klinik karar destek sisteminin
           ya da eczacı değerlendirmesinin yerini tutmaz. Kendi eczanenizin kaynaklarına göre kuralları ekleyip düzenleyebilirsiniz.</p>
         </div>
         <div class="card">

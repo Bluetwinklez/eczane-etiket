@@ -61,20 +61,20 @@
   ];
 
   const SEKMELER = [
-    ['liste', '🧾 Faturalar'],
-    ['onay', '⏳ Onay Bekleyenler'],
-    ['kalemler', '📦 Ürün Kalemleri'],
-    ['tedarikciler', '🏢 Tedarikçiler'],
-    ['fiyat', '📈 Fiyat Geçmişi'],
-    ['odemeler', '💳 Ödemeler ve Vadeler'],
+    ['liste', 'Faturalar'],
+    ['onay', 'Onay Bekleyenler'],
+    ['kalemler', 'Ürün Kalemleri'],
+    ['tedarikciler', 'Tedarikçiler'],
+    ['fiyat', 'Fiyat Geçmişi'],
+    ['odemeler', 'Ödemeler ve Vadeler'],
     ['iadeler', '↩ İadeler'],
-    ['eksik', '⚠ Eksik Teslimatlar'],
-    ['analizler', '📊 Analizler'],
-    ['raporlar', '📋 Ay Sonu Raporu'],
-    ['arsiv', '🗂 Arşiv'],
-    ['kuyruk', '📚 Çoklu belge'],
-    ['depo', '🏭 Depo karşılaştırma'],
-    ['ekstre', '📑 Ekstre karşılaştır']
+    ['eksik', 'Eksik Teslimatlar'],
+    ['analizler', 'Analizler'],
+    ['raporlar', 'Ay Sonu Raporu'],
+    ['arsiv', 'Arşiv'],
+    ['kuyruk', 'Çoklu belge'],
+    ['depo', 'Depo karşılaştırma'],
+    ['ekstre', 'Ekstre karşılaştır']
   ];
 
   const VADE_ARALIKLARI = [
@@ -508,10 +508,10 @@
       const p = raporSorgusu(durum);
       if (baglam === 'faturalar') {
         p.set('tip', 'alis-ozeti');
-        return `<a class="dugme secondary" href="#raporlar?${esc(p.toString())}">📊 Raporlar ekranında aç</a>`;
+        return `<a class="dugme secondary" href="#raporlar?${esc(p.toString())}">Raporlar ekranında aç</a>`;
       }
       p.set('sekme', 'raporlar');
-      return `<a class="dugme secondary" href="#faturalar?${esc(p.toString())}">🧾 Faturalar ekranında aç</a>`;
+      return `<a class="dugme secondary" href="#faturalar?${esc(p.toString())}">Faturalar ekranında aç</a>`;
     };
 
     const guncelle = async () => {
@@ -555,12 +555,12 @@
             <span class="form-ipucu">Dönem: <b>${esc(tarihBicim(r.donem.bas))} – ${esc(tarihBicim(r.donem.bit))}</b></span>
             ${kimlik ? `<span class="form-ipucu" id="fa-rapor-kimlik" title="Ekran, PDF, Excel, CSV ve ZIP çıktıları bu kimlikle doğrulanır">Kimlik: <code>${esc(kimlik)}</code></span>` : ''}
             <span style="flex:1"></span>
-            <a class="dugme secondary" href="/api/aylik-rapor/alis/cikti?${esc(ciktiQs({ bicim: 'pdf', tur: 'yonetici' }))}" download>📄 Özet PDF</a>
-            <a class="dugme secondary" href="/api/aylik-rapor/alis/cikti?${esc(ciktiQs({ bicim: 'pdf', tur: 'ayrintili' }))}" download>📑 Ayrıntılı PDF</a>
-            <a class="dugme secondary" href="/api/aylik-rapor/alis/cikti?${esc(ciktiQs({ bicim: 'xlsx' }))}" download>⬇ Excel</a>
+            <a class="dugme secondary" href="/api/aylik-rapor/alis/cikti?${esc(ciktiQs({ bicim: 'pdf', tur: 'yonetici' }))}" download>Özet PDF</a>
+            <a class="dugme secondary" href="/api/aylik-rapor/alis/cikti?${esc(ciktiQs({ bicim: 'pdf', tur: 'ayrintili' }))}" download>Ayrıntılı PDF</a>
+            <a class="dugme secondary" href="/api/aylik-rapor/alis/cikti?${esc(ciktiQs({ bicim: 'xlsx' }))}" download>Excel</a>
             <a class="dugme secondary" href="/api/aylik-rapor/alis/cikti?${esc(ciktiQs({ bicim: 'csv', tablo: 'genel' }))}" download>CSV</a>
-            <a class="dugme secondary" href="/api/aylik-rapor/alis/cikti?${esc(ciktiQs({ bicim: 'yazdir' }))}" target="_blank" rel="noopener">🖨 Yazdır</a>
-            <button type="button" class="secondary" id="fa-rapor-zip">📦 Muhasebe Paketi (ZIP)</button>
+            <a class="dugme secondary" href="/api/aylik-rapor/alis/cikti?${esc(ciktiQs({ bicim: 'yazdir' }))}" target="_blank" rel="noopener">Yazdır</a>
+            <button type="button" class="secondary" id="fa-rapor-zip">Muhasebe Paketi (ZIP)</button>
           </div>
           ${r.yonetici_ozeti?.maddeler?.length ? `<div style="border-left:3px solid var(--btn-bg);padding-left:10px;margin-bottom:8px">
             <b style="display:block;margin-bottom:4px">Yönetici Özeti</b>
@@ -1043,7 +1043,7 @@
         <div class="card" id="fa-analizler-sekme" style="margin-bottom:12px">
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px">
             <h3 style="margin:0;flex:1">Harcama Değişimi ve Stok Analizi</h3>
-            <button type="button" class="secondary" id="fa-analiz-depo">🏭 Depo Karşılaştırma</button>
+            <button type="button" class="secondary" id="fa-analiz-depo">Depo Karşılaştırma</button>
           </div>
           ${degisimP ? `<h4>Geçen Aya Göre Değişim (${esc(degisim.onceki_ay)} → ${esc(degisim.ay)})</h4>
             <p class="form-ipucu">Önceki: <b>${tlBicim(degisimP.onceki_toplam, degisimP.para_birimi)}</b> · Güncel: <b>${tlBicim(degisimP.guncel_toplam, degisimP.para_birimi)}</b>

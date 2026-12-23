@@ -259,7 +259,7 @@ const AnaSayfaView = (() => {
             return `<li><span class="islem-metin"><b>${UI.esc(b.ad)}</b><small>Stok ${b.stok} · günde ~${b.gunluk_ortalama} adet · önerilen sipariş ${b.onerilen_adet}</small></span><span class="oneri-etiket ${ton}">${et}${b.durum === 'yakinda' ? ` · ${b.yetecek_gun} gün` : ''}</span></li>`;
           })
           .join('')
-      : bos('Stoklar rahat görünüyor 👍');
+      : bos('Stoklar rahat görünüyor');
     const skt = o.skt_indirim.length
       ? o.skt_indirim
           .slice(0, 5)
@@ -291,7 +291,7 @@ const AnaSayfaView = (() => {
             ${gs.kar !== undefined ? `<div><span>Tahmini kâr</span><b>${UI.tl(gs.kar)}</b></div>` : ''}
             <div><span>Satış</span><b>${gs.satis_adedi}</b></div></div>
           ${gs.en_cok_satan ? `<p class="oneri-not">En çok satan: <b>${UI.esc(gs.en_cok_satan.ad)}</b> (${gs.en_cok_satan.adet} adet)</p>` : ''}
-          ${o.olu_stok.adet ? `<p class="oneri-not">💤 ${o.olu_stok.adet} ürün ${o.olu_stok.gun} gündür satılmadı${o.olu_stok.bagli_sermaye !== undefined ? ` · bağlı sermaye <b>${UI.tl(o.olu_stok.bagli_sermaye)}</b>` : ''}</p>` : ''}</div>
+          ${o.olu_stok.adet ? `<p class="oneri-not">${o.olu_stok.adet} ürün ${o.olu_stok.gun} gündür satılmadı${o.olu_stok.bagli_sermaye !== undefined ? ` · bağlı sermaye <b>${UI.tl(o.olu_stok.bagli_sermaye)}</b>` : ''}</p>` : ''}</div>
       </div>
     </section>`;
   }

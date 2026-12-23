@@ -280,7 +280,7 @@
       const kilitDurumu = async () => {
         const { tarih } = await Api.get('/api/ayarlar/donem-kilidi');
         const yer = document.getElementById('mh-kilit-durum');
-        if (yer) yer.textContent = tarih ? `🔒 ${UI.tarih(tarih)} tarihine kadarki dönem kilitli: o güne kadarki giderler, tedarikçi hareketleri, çek/senet ve alış faturaları değiştirilemez.` : '';
+        if (yer) yer.textContent = tarih ? `${UI.tarih(tarih)} tarihine kadarki dönem kilitli: o güne kadarki giderler, tedarikçi hareketleri, çek/senet ve alış faturaları değiştirilemez.` : '';
         return tarih;
       };
       kilitDurumu().catch(() => {});

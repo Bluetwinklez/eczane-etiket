@@ -22,7 +22,7 @@
       <div class="modal-actions"><button type="button" class="secondary" data-action="kapat">Kapat</button></div>`);
   }
   const rozet = (s, elle) =>
-    s ? `<span class="badge ${SONUC[s].sinif}">${SONUC[s].ad}${elle ? ' ✋' : ''}</span>` : '<span class="badge muted">Bekliyor</span>';
+    s ? `<span class="badge ${SONUC[s].sinif}">${SONUC[s].ad}${elle ? ' (elle)' : ''}</span>` : '<span class="badge muted">Bekliyor</span>';
   const SAYACLAR = [
     ['', 'Toplam', 'toplam'],
     ['bekleyen', 'Bekleyen', 'bekleyen'],
@@ -74,7 +74,7 @@
         <div class="toolbar" style="margin:8px 0 0;flex-wrap:wrap">
           <button type="button" class="secondary" id="rk-toplu" ${durum.secimler.size ? '' : 'disabled'}>Seçilenleri kontrol et (<span id="rk-secim-sayi">${durum.secimler.size}</span>)</button>
           <label style="display:flex;gap:6px;align-items:center;margin:0"><input type="checkbox" id="rk-atla" ${durum.atla ? 'checked' : ''} /> "Kendim kontrol ettim" denenleri atla</label>
-          ${d.sayac.bekleyen ? `<button type="button" class="secondary" id="rk-medula" title="Bekleyen numaraların ilaçlarını Medula'dan (ya da daha önce alınmış reçetelerden) doldurur">⬇ Bekleyenleri Medula'dan doldur (${d.sayac.bekleyen})</button>` : ''}
+          ${d.sayac.bekleyen ? `<button type="button" class="secondary" id="rk-medula" title="Bekleyen numaraların ilaçlarını Medula'dan (ya da daha önce alınmış reçetelerden) doldurur">Bekleyenleri Medula'dan doldur (${d.sayac.bekleyen})</button>` : ''}
         </div>${d.fazla ? `<p class="form-ipucu">İlk ${d.sinir} kayıt gösteriliyor; aramayı daraltın.</p>` : ''}`
       : '<div class="empty-state">Bu süzgece uyan reçete yok.</div>';
   }
@@ -163,7 +163,7 @@
         <button type="button" class="secondary" data-git="-1" ${sira <= 0 ? 'disabled' : ''} aria-label="Önceki reçete">◀ Önceki</button>
         <button type="button" class="secondary" data-git="1" ${sira < 0 || sira >= durum.liste.length - 1 ? 'disabled' : ''} aria-label="Sonraki reçete">Sonraki ▶</button>
       </div>
-      ${r.elle_sonuc ? `<p class="form-ipucu">Otomatik sonuç: ${SONUC[r.oto_sonuc].ad}. Elle değiştirilen ilaçlar ✋ ile gösterilir.</p>` : ''}
+      ${r.elle_sonuc ? `<p class="form-ipucu">Otomatik sonuç: ${SONUC[r.oto_sonuc].ad}. Elle değiştirilen ilaçların yanında “(elle)” yazar.</p>` : ''}
       ${r.recete_nedenleri.map((n) => `<div class="etkilesim orta">${esc(n.metin)}</div>`).join('')}
       ${(r.skt_uyarilari || []).map((u) => `<div class="etkilesim ${u.gecmis ? 'yuksek' : 'orta'} rk-skt">SKT: ${esc(u.ad)} — stoktaki ${u.parti_no ? 'parti ' + esc(u.parti_no) + ', ' : ''}${esc(u.miktar)} kutunun SKT'si ${UI.tarih(u.skt)}${u.gecmis ? ' (geçmiş, verilmez)' : '; önce bu parti verilir'}.</div>`).join('')}
       ${
@@ -199,7 +199,7 @@
         <button type="submit" class="secondary">Not ekle</button>
       </form>
       <p class="form-ipucu">Kayıt: ${esc(r.olusturan || '')} · ${UI.tarih(r.olusturma)}</p>
-      ${r.kalemler.length ? '<h4 style="margin:12px 0 4px">🛒 Çapraz satış</h4><div id="rk-capraz"></div>' : ''}`;
+      ${r.kalemler.length ? '<h4 style="margin:12px 0 4px">Çapraz satış</h4><div id="rk-capraz"></div>' : ''}`;
     if (r.kalemler.length) window.CaprazSatis.receteIcin(el.querySelector('#rk-capraz'), r);
     kok.querySelectorAll('#rk-liste tr[data-id]').forEach((tr) => tr.classList.toggle('fa-secili', Number(tr.dataset.id) === r.id));
   }
@@ -652,7 +652,7 @@
       durum = { suzgec: '', q: '', liste: [], secili: null, kalemler: [], yazabilir: ctx.user.rol === 'admin' || ctx.user.rol === 'eczaci', kurallar: [], secimler: new Set(), atla: true, bvTur: 'medula_uyari', bvQ: '', bvKayitlar: [], bvYuklendi: false, bvIstek: 0 };
       container.innerHTML = `
         <div class="card" style="border-left:4px solid var(--warning)">
-          <p style="margin:0;font-size:13px">⚠️ Reçete kontrolü <b>karar desteğidir, resmi SGK kararı değildir</b>. Hazır gelen kurallar genel bilgiden yazılmıştır ve
+          <p style="margin:0;font-size:13px">Reçete kontrolü <b>karar desteğidir, resmi SGK kararı değildir</b>. Hazır gelen kurallar genel bilgiden yazılmıştır ve
           <b>doğrulanmamıştır</b>; kullanmadan önce güncel SUT metni ve kısa ürün bilgisiyle karşılaştırıp düzeltin. Canlı Medula bağlantısı burada denenmemiştir.</p>
         </div>
         <div id="rk-sayaclar" class="kpi-satir" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-bottom:6px"></div>
@@ -699,7 +699,7 @@
         </div>
         <div class="card" id="rk-sonuc" hidden></div>
         <details class="card"><summary><b>Kurallar ve genel kontroller</b></summary><div id="rk-kurallar" style="margin-top:10px"></div></details>
-        <details class="card" id="rk-cs-form-kart"><summary><b>🛒 Reçetesiz müşteri için öneri</b></summary><div id="rk-cs-form" style="margin-top:10px"></div></details>
+        <details class="card" id="rk-cs-form-kart"><summary><b>Reçetesiz müşteri için öneri</b></summary><div id="rk-cs-form" style="margin-top:10px"></div></details>
         <details class="card" id="rk-cs-kural-kart"><summary><b>Çapraz satış kuralları</b></summary><div id="rk-cs-kurallar" style="margin-top:10px"></div></details>
         <details class="card" id="rk-basvuru-kart"><summary><b>Başvuru: Medula uyarıları ve hangi branş hangi raporu yazar</b></summary><div id="rk-basvuru" style="margin-top:10px"></div></details>`;
       window.UrunSecici.kur(container);

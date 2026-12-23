@@ -291,7 +291,8 @@
 .kabuk .content .stat-tile .label { color: var(--ez-muted) !important; font-size: 12.5px; font-weight: 500; }
 .kabuk .content .stat-tile .value { margin-top: 2px; color: var(--ez-text) !important; font-size: 18px; letter-spacing: 0; overflow-wrap: anywhere; }
 /* Seçili sekme ve süzgeç açık mavi; dolu mavi yalnız sayfanın ana işidir */
-.kabuk .content :is(.toolbar, [role="tablist"], .sekmeler) button:is(.active, .aktif, [aria-pressed="true"], [aria-selected="true"]):not(.fa-sekme) { background: var(--ez-accent-soft) !important; border-color: transparent !important; color: var(--ez-accent-fg) !important; box-shadow: none !important; font-weight: 600; }
+.kabuk .content .sekme:not(.aktif) { border-color: transparent !important; background: transparent !important; box-shadow: none !important; }
+.kabuk .content :is(button.secondary.active, .sekme.aktif, .toolbar button[aria-pressed="true"], [role="tablist"] button[aria-selected="true"]:not(.fa-sekme)) { background: var(--ez-accent-soft) !important; border-color: transparent !important; color: var(--ez-accent-fg) !important; box-shadow: none !important; font-weight: 600; }
 .kabuk .content :is(.toolbar, [role="tablist"], .sekmeler) button:is([aria-pressed="false"], [aria-selected="false"]):not(.fa-sekme) { border-color: transparent !important; background: transparent !important; box-shadow: none !important; color: var(--ez-text-2) !important; }
 .kabuk .content .toolbar > :is(select, input:not([type="checkbox"], [type="radio"])) { width: auto; }
 /* Satır işlemleri sakin; silme yalnız kırmızı yazıdır */

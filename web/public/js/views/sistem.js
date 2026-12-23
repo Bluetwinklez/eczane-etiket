@@ -912,7 +912,7 @@
       return;
     }
     const R = { iyi: ['ok', 'Sağlıklı'], uyari: ['warn', 'Dikkat'], kritik: ['danger', 'Sorun var'] }[y.durum];
-    const satir = (ok, metin) => `<li>${ok === true ? '✅' : ok === false ? '❌' : '⚠️'} ${metin}</li>`;
+    const satir = (ok, metin) => `<li>${ok === true ? '✓' : ok === false ? '✕' : '!'} ${metin}</li>`;
     const test = y.son_geri_yukleme_testi;
     const gun = test ? Math.max(0, Math.floor((Date.now() - Date.parse(test.zaman)) / 86400000)) : 0;
     const testZamani = gun ? `${gun} gün önce` : 'bugün';

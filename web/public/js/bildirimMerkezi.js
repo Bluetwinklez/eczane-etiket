@@ -1,7 +1,7 @@
 /* exported BildirimMerkezi */
 // Üst bardaki zil, sekme görünürken dakikada bir yenilenir.
 const BildirimMerkezi = (function () {
-  const SIMGE = { danger: '⛔', warn: '⚠️', ok: '✅', info: 'ℹ️' };
+  const SIMGE = { danger: '!', warn: '!', ok: '✓', info: 'i' };
   let son = { toplam: 0, ogeler: [] };
   let yukleniyor = false;
   let bekleyenYenileme = null;
@@ -22,7 +22,7 @@ const BildirimMerkezi = (function () {
                 </a>`
               )
               .join('')
-          : '<div class="empty-state">Her şey yolunda 👍</div>'
+          : '<div class="empty-state">Her şey yolunda</div>'
       }${faturaBolumu()}`;
   }
 

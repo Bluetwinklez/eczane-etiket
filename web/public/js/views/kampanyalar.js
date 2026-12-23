@@ -218,7 +218,7 @@
         const limit = 100;
         const { satirlar: liste, devam } = await Api.get(`/api/kampanyalar/skt-onerileri?limit=${limit}&offset=${offset}`);
         kart.innerHTML = `
-          <h3>⏳ Miadı Yaklaşan Ürünler İçin İndirim Önerisi</h3>
+          <h3>Miadı Yaklaşan Ürünler İçin İndirim Önerisi</h3>
           ${
             liste.length
               ? `<table><thead><tr><th>Ürün</th><th>SKT</th><th class="num">Kalan</th><th class="num">Stok</th><th class="num">Önerilen</th><th></th></tr></thead><tbody>

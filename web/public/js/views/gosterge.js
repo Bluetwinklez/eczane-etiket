@@ -271,7 +271,7 @@
 
   function stokSatiri(stok) {
     if (!stok || !(stok.bitecek || stok.skt_riskli || stok.satmayan)) return '';
-    return `<li class="gst-stok"><span class="gst-gorev-ikon ${stok.bitecek ? 'yuksek' : ''}" aria-hidden="true">📦</span>
+    return `<li class="gst-stok"><span class="gst-gorev-ikon ${stok.bitecek ? 'yuksek' : ''}" aria-hidden="true">${Ikon.svg('stok')}</span>
       <div><small>Stok durumu · son 30 gün</small><b><a href="#stok-analizi">Bitecek / tükenen: ${esc(stok.bitecek)}</a></b>
       <span>${esc(stok.skt_riskli)} ürün SKT riskli (${UI.tl(stok.skt_risk_deger)}) · ${esc(stok.satmayan)} ürün satmıyor</span></div></li>`;
   }

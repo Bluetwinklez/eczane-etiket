@@ -37,7 +37,7 @@
       hucreler += `
         <div class="nobet-gun ${nobet ? 'nobet-aktif' : ''} ${bugunMu ? 'nobet-bugun' : ''}" data-tarih="${tarihStr}" ${nobet ? `data-id="${nobet.id}"` : ''} title="${nobet ? UI.esc(nobet.notlar || 'Nöbetçi') : ''}">
           <span>${gun}</span>
-          ${nobet ? '<small>⚕ Nöbetçi</small>' : ''}
+          ${nobet ? '<small>Nöbetçi</small>' : ''}
         </div>
       `;
     }

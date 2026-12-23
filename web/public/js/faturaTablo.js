@@ -904,7 +904,7 @@
         kok2.append(el('div', { sinif: `card fa-kuyruk-grup${g.kontrol ? ' fa-kuyruk-kontrol' : ''}`, veri: { grup: String(gi) } },
           el('div', { sinif: 'fa-kuyruk-grup-ust' },
             el('b', { metin: `Fatura ${gi + 1}` }),
-            el('span', { sinif: `badge ${g.kontrol ? 'warn' : 'ok'}`, metin: g.kontrol ? '⚠ Kontrol edin' : '✓ Önerildi' }),
+            el('span', { sinif: `badge ${g.kontrol ? 'warn' : 'ok'}`, metin: g.kontrol ? 'Kontrol edin' : '✓ Önerildi' }),
             el('small', { sinif: 'form-ipucu', metin: `${g.belgeler.length} belge` }),
             gi < dz.gruplar.length - 1 ? el('button', { type: 'button', sinif: 'secondary', veri: { odak: `birlestir-${gi}` }, onclick: () => duzenle(grupBirlestir(dz, gi)) }, `Fatura ${gi + 2} ile birleştir`) : null),
           g.gerekceler.length || g.hata ? el('ul', { sinif: 'fa-kuyruk-gerekce form-ipucu' }, [...(g.hata ? [g.hata] : []), ...g.gerekceler].map((m) => el('li', { metin: m }))) : null,
@@ -1016,7 +1016,7 @@
   }
 
   // ---- Birleşik kontrol kuralları listesi (Paket 19 "kurallar") ----
-  const SEVIYE = { kritik: ['⛔', 'Kritik', 'danger'], uyari: ['⚠', 'Uyarı', 'warn'], bilgi: ['ℹ', 'Bilgi', 'muted'] };
+  const SEVIYE = { kritik: ['!', 'Kritik', 'danger'], uyari: ['!', 'Uyarı', 'warn'], bilgi: ['i', 'Bilgi', 'muted'] };
   const GRUP_ADI = { finans: 'Finans', kimlik: 'Kimlik', eslesme: 'Eşleşme', stok: 'Stok', kampanya: 'Kampanya', belge: 'Belge', teslim: 'Teslim' };
   function kurallarListesi(kurallar, { satiraGit } = {}) {
     const sira = { kritik: 0, uyari: 1, bilgi: 2 };

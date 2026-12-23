@@ -227,7 +227,7 @@
       ${liste
         .map(
           (u) => `<div class="pos-oneri-urun"><b>${UI.esc(u.ad)}</b>
-            ${u.ne_zaman ? `<div class="form-ipucu">🕒 ${UI.esc(u.ne_zaman)}</div>` : ''}
+            ${u.ne_zaman ? `<div class="form-ipucu">${UI.esc(u.ne_zaman)}</div>` : ''}
             ${u.hastaya_sorun.length ? `<div class="pos-oneri-baslik">${WebDil.t("Hastaya sorun")}</div><ul>${u.hastaya_sorun.map((x) => `<li>${UI.esc(x)}</li>`).join('')}</ul>` : ''}
             ${
               u.oneriler.length
@@ -503,7 +503,7 @@
         const el = document.querySelector(`.kampanya-etiketi[data-ilac="${k.ilac_id}"]`);
         if (el) {
           el.innerHTML = k.kampanya_adi
-            ? `<span class="badge ok">🏷️ ${UI.esc(k.kampanya_adi)}: -${UI.esc(UI.tl(k.kalem_indirimi))}</span>`
+            ? `<span class="badge ok">${UI.esc(k.kampanya_adi)}: -${UI.esc(UI.tl(k.kalem_indirimi))}</span>`
             : '';
         }
       });
@@ -1467,7 +1467,7 @@
         if (id) {
           const detay = await Api.get('/api/musteriler/' + id).catch(() => null);
           if (!detay || !musteriInput.isConnected || musteriInput.value !== id) return;
-          if (detay.saglik_notu) uyariDiv.innerHTML = `<p style="background:var(--danger-soft);color:var(--danger);padding:8px 10px;border-radius:var(--radius-sm);font-size:12px;margin-top:6px">⚕ ${UI.esc(detay.saglik_notu)}</p>`;
+          if (detay.saglik_notu) uyariDiv.innerHTML = `<p style="background:var(--danger-soft);color:var(--danger);padding:8px 10px;border-radius:var(--radius-sm);font-size:12px;margin-top:6px">${UI.esc(detay.saglik_notu)}</p>`;
           if (detay.veresiye_bakiyesi > 0 || detay.veresiye_limiti != null) {
             uyariDiv.insertAdjacentHTML(
               'beforeend',

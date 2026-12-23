@@ -1,6 +1,6 @@
 /* global document -- page.evaluate icindeki kod tarayicida calisir */
 // Urun adi hafizasi ekranda: ayni tedarikcinin onceki faturasinda elle baglanan satir yeni faturada
-// "🧠 Önceki faturadan" rozetiyle bagli gelir; "Unut" bağlantıyı kaldırır. Masaustu ve telefon genisliginde goruntu.
+// "Önceki faturadan" rozetiyle bagli gelir; "Unut" bağlantıyı kaldırır. Masaustu ve telefon genisliginde goruntu.
 const { mkdirSync } = require('node:fs');
 const { join } = require('node:path');
 const { test, expect, girisYap } = require('./yardimcilar');
@@ -42,7 +42,7 @@ test('ürün adı hafızası: önceki faturadan bağlanan satır rozetle gelir, 
   await page.locator('#fa-onizleme-ac').click();
   const rozet = page.locator('#fa-kalemler .fa-hafiza');
   await expect(rozet).toBeVisible();
-  await expect(rozet).toHaveText('🧠 Önceki faturadan');
+  await expect(rozet).toHaveText('Önceki faturadan');
   // Rozet urun adinin altinda: tablo yana kaydirilmadan gorunur (1366 px)
   const kutu = await rozet.boundingBox();
   const kap = await page.locator('#fa-kalemler').locator('xpath=ancestor::div[contains(@class,"tablo-kaydir")]').boundingBox();

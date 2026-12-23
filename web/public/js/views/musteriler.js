@@ -151,7 +151,7 @@
       <div class="kullanim-karti yazdirilabilir">
         <h2 class="modal-genis">İlaç Kullanım Kartı</h2>
         <p><b>${UI.esc(k.musteri.ad_soyad)}</b> · TC: ${tcMaskeli} · ${UI.tarih(k.tarih)}</p>
-        ${k.musteri.saglik_notu ? `<p>⚕ <b>Sağlık notu:</b> ${UI.esc(k.musteri.saglik_notu)}</p>` : ''}
+        ${k.musteri.saglik_notu ? `<p><b>Sağlık notu:</b> ${UI.esc(k.musteri.saglik_notu)}</p>` : ''}
         <table>
           <thead><tr><th>İlaç</th><th>Etken Madde</th><th>Nasıl Kullanılır</th><th>Son Alım</th></tr></thead>
           <tbody>${
@@ -427,7 +427,7 @@
           ? satirlar
               .map(
                 (m) => `<tr>
-                  <td>${UI.esc(m.ad_soyad)} ${m.saglik_notu ? '<span class="badge danger" title="' + UI.esc(m.saglik_notu) + '">⚕ Sağlık Notu</span>' : ''}</td>
+                  <td>${UI.esc(m.ad_soyad)} ${m.saglik_notu ? '<span class="badge danger" title="' + UI.esc(m.saglik_notu) + '">Sağlık Notu</span>' : ''}</td>
                   <td>${m.segment ? `<span class="badge ${SEGMENT_RENK[m.segment]}" title="${m.son_alim ? 'Son alım: ' + UI.esc(m.son_alim.slice(0, 10)) : ''}">${m.segment_adi}</span>` : '-'}</td>
                   <td>${UI.esc(m.telefon || '-')}</td>
                   <td>${UI.esc(m.email || '-')}</td>
@@ -502,7 +502,7 @@
                 <table><tbody>${g.musteriler.map((m, i) => `<tr><td><input type="radio" name="ck-${gi}" value="${m.id}" ${i === 0 ? 'checked' : ''} style="width:auto" /></td>
                   <td>${UI.esc(m.ad_soyad)}</td><td>${UI.esc(m.telefon || '')}</td><td>${UI.esc(m.tc_no || (m.tc_kayitli ? 'Kayıtlı' : ''))}</td><td>${m.satis_sayisi} satış</td><td><small>#${m.id}</small></td></tr>`).join('')}</tbody></table>
                 <button type="button" data-ck-grup="${gi}">Seçilen kartta birleştir</button></div>`).join('')}`
-            : '<p>Çift kayıt bulunamadı 👍</p>';
+            : '<p>Çift kayıt bulunamadı</p>';
           govde.querySelectorAll('[data-ck-grup]').forEach((b) =>
             b.addEventListener('click', UI.kilitli(async () => {
               const g = gruplar[Number(b.dataset.ckGrup)];

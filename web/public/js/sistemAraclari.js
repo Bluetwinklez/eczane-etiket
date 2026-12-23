@@ -70,9 +70,9 @@ const SistemAraclari = (() => {
       <h3>Görünüm Ayarları</h3>
       <form id="gorunum-form">
         <label>Tasarım</label>
-        <div class="secim-grup">${secenek('tasarim', 'cam', tasarim, '✦ Cam')}${secenek('tasarim', 'klasik', tasarim, '▦ Klasik')}</div>
+        <div class="secim-grup">${secenek('tasarim', 'cam', tasarim, 'Cam')}${secenek('tasarim', 'klasik', tasarim, 'Klasik')}</div>
         <label style="margin-top:14px">Tema</label>
-        <div class="secim-grup">${secenek('tema', 'light', tema, '☀️ Aydınlık')}${secenek('tema', 'dark', tema, '🌙 Karanlık')}${secenek('tema', 'sistem', tema, '💻 Sistem')}</div>
+        <div class="secim-grup">${secenek('tema', 'light', tema, 'Aydınlık')}${secenek('tema', 'dark', tema, 'Karanlık')}${secenek('tema', 'sistem', tema, 'Sistem')}</div>
         <label style="margin-top:14px">Yazı boyutu</label>
         <div class="secim-grup">${secenek('yazi', 'kucuk', yazi, '<small>Aa</small> Küçük')}${secenek('yazi', 'normal', yazi, 'Aa Normal')}${secenek('yazi', 'buyuk', yazi, '<b>Aa</b> Büyük')}</div>
         <label style="margin-top:14px" for="kilit-dk">Boşta kalınca ekranı kilitle</label>

@@ -149,7 +149,7 @@
     kok.querySelector('#sa-icerik').innerHTML = `
       <div class="toolbar" style="margin:0 0 10px;flex-wrap:wrap">
         ${SUZGECLER.map(([k, e]) => `<button type="button" class="${durum.suzgec === k ? '' : 'secondary'}" data-suz="${k}" aria-pressed="${durum.suzgec === k}">${e}</button>`).join('')}
-        ${d.siparis_idleri.length ? '<button type="button" class="secondary" id="sa-siparis" title="Satış hızına göre bu listedeki ürünlerden taslak sipariş">🛒 Sipariş önerisi</button>' : ''}
+        ${d.siparis_idleri.length ? '<button type="button" class="secondary" id="sa-siparis" title="Satış hızına göre bu listedeki ürünlerden taslak sipariş">Sipariş önerisi</button>' : ''}
       </div>
       ${
         uyan.length

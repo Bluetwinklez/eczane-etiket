@@ -1626,7 +1626,7 @@
   const katalogRozeti = (k) =>
     !k.ilac_id ? ''
       : k.ilac_kaynak === 'hafiza'
-        ? `<span class="badge muted fa-hafiza" title="Bu tedarikçinin önceki faturasında bu ürün elle bağlanmıştı; kendiliğinden bağlandı">🧠 Önceki faturadan</span>${k.sira ? ` <button type="button" class="secondary" data-unut="${k.sira}" title="Bu bağlantıyı kaldır ve bu tedarikçi için unut">Unut</button>` : ''}`
+        ? `<span class="badge muted fa-hafiza" title="Bu tedarikçinin önceki faturasında bu ürün elle bağlanmıştı; kendiliğinden bağlandı">Önceki faturadan</span>${k.sira ? ` <button type="button" class="secondary" data-unut="${k.sira}" title="Bu bağlantıyı kaldır ve bu tedarikçi için unut">Unut</button>` : ''}`
         : '<span class="badge ok" title="Katalogdaki ürüne bağlı (barkodla ya da elle)">Katalog</span>';
   const BAYRAK_ETIKET = {
     tutar_uyusmaz: 'Tutar?',
@@ -1657,7 +1657,7 @@
     const d = f.kalemler.filter((k) => k.alis_degisim !== null && k.alis_degisim !== undefined && Math.abs(k.alis_degisim) >= 1);
     if (!d.length) return '';
     const artan = d.filter((k) => k.alis_degisim > 0);
-    return `<div class="card" style="margin-bottom:12px;border-left:4px solid var(--btn-bg)"><b>💹 ${d.length} ürünün alış fiyatı değişmiş</b> ${artan.length ? `(${artan.length} ürün zamlı)` : ''}
+    return `<div class="card" style="margin-bottom:12px;border-left:4px solid var(--btn-bg)"><b>${d.length} ürünün alış fiyatı değişmiş</b> ${artan.length ? `(${artan.length} ürün zamlı)` : ''}
       <ul style="margin:6px 0 0;padding-left:18px">${d
         .slice(0, 8)
         .map((k) => `<li>${UI.esc(k.urun_adi)}: ${UI.tl(k.katalog_alis)} → <b>${UI.tl(k.birim_maliyet)}</b> (${k.alis_degisim > 0 ? '+' : '−'}%${Math.abs(k.alis_degisim).toLocaleString('tr-TR', { maximumFractionDigits: 2 })}) · satış ${UI.tl(k.katalog_satis)}</li>`)
@@ -1675,7 +1675,7 @@
                 (s) =>
                   `<li>${s.sira}. ${UI.esc(s.urun_adi)}${s.barkod ? ` <small class="form-ipucu">(${UI.esc(s.barkod)})</small>` : ''}: ${
                     s.oneriler.length
-                      ? s.oneriler.map((o) => `<button type="button" class="secondary" data-bagla="${s.sira}" data-ilac-id="${o.id}" title="Bu satırı katalogdaki ürüne bağla">🔗 ${UI.esc(o.ad)}</button>`).join(' ')
+                      ? s.oneriler.map((o) => `<button type="button" class="secondary" data-bagla="${s.sira}" data-ilac-id="${o.id}" title="Bu satırı katalogdaki ürüne bağla">${UI.esc(o.ad)}</button>`).join(' ')
                       : '<span class="form-ipucu">Katalogda benzer adlı ürün bulunamadı.</span>'
                   }${s.gerekce ? `<br><small class="form-ipucu fa-eslesme-gerekce">${s.kural_kodu ? `<code>${UI.esc(s.kural_kodu)}</code> ` : ''}${UI.esc(s.gerekce)}</small>` : ''}${
                     // Dozu, formu ya da ambalajı farklı adaylar tek tıkla bağlanmaz; neden farklı sayıldıkları gösterilir (Paket 19)
@@ -1688,10 +1688,10 @@
           : m.detay.length
             ? `<ul style="margin:4px 0 0;padding-left:18px">${m.detay.map((d) => `<li>${UI.esc(d)}</li>`).join('')}</ul>`
             : '';
-      if (m.bilgi) return `<li class="form-ipucu" style="list-style:none;margin:6px 0">ℹ️ ${UI.esc(m.bilgi)}${satirlar}</li>`;
+      if (m.bilgi) return `<li class="form-ipucu" style="list-style:none;margin:6px 0">${UI.esc(m.bilgi)}${satirlar}</li>`;
       return `<li style="list-style:none;margin:6px 0"><label style="display:flex;gap:8px;align-items:flex-start;font-weight:normal">
         <input type="checkbox" data-kontrol="${UI.esc(m.kod)}" ${m.sorun ? '' : 'checked disabled'} ${kilitli ? 'disabled' : ''} style="width:auto;margin-top:3px" />
-        <span>${m.sorun ? '⚠️' : '✅'} <b>${UI.esc(m.sorun ? m.sorun_baslik || m.baslik : m.baslik)}</b>${m.sorun ? ' <small class="form-ipucu">— kontrol ettiyseniz işaretleyin</small>' : ''}</span></label>${satirlar}</li>`;
+        <span>${m.sorun ? '!' : '✓'} <b>${UI.esc(m.sorun ? m.sorun_baslik || m.baslik : m.baslik)}</b>${m.sorun ? ' <small class="form-ipucu">— kontrol ettiyseniz işaretleyin</small>' : ''}</span></label>${satirlar}</li>`;
     };
     const sorunlu = maddeler.filter((m) => m.sorun).length;
     const ozet = sorunlu ? `<span class="badge warn">${sorunlu} madde gözden geçirilecek</span>`
@@ -1885,7 +1885,7 @@
     const kilitli = Boolean(stokBagli || cariKilitli || f.iptal_tarihi);
     const belgeTuru = f.belge_turu || f.belge_tipi || 'alis';
     const ustIslemDugmesi = () => {
-      if (f.mal_kabul_id) return `<button type="button" class="secondary" id="fa-stok-alindi" disabled title="Bu fatura mal kabul #${f.mal_kabul_id} ile stoğa işlendi">📦 Stoğa alındı (mal kabul #${f.mal_kabul_id})</button>`;
+      if (f.mal_kabul_id) return `<button type="button" class="secondary" id="fa-stok-alindi" disabled title="Bu fatura mal kabul #${f.mal_kabul_id} ile stoğa işlendi">Stoğa alındı (mal kabul #${f.mal_kabul_id})</button>`;
       if (belgeTuru === 'irsaliye') return '<button type="button" class="secondary" id="fa-stok-irsaliye" disabled title="İrsaliye mal stok girişi ve cari borç olarak işlenmez">İrsaliye · stoğa alınmaz</button>';
       if (belgeTuru === 'iade') {
         return cariKilitli
@@ -1916,7 +1916,7 @@
         ${stokBagli && !f.iptal_tarihi ? '<button type="button" class="secondary" id="fa-stok-geri-al" title="Stoğa giren ürünleri düşer ve tedarikçi borcunu ters kayıtla kapatır; fatura yeniden düzenlenip stoğa alınabilir">↶ Stok girişini geri al</button>' : ''}
         ${cariKilitli && !stokBagli && !f.iptal_tarihi ? '<button type="button" class="secondary" id="fa-ters-islem" title="Cari hareketi silmeden ters kayıtla düzeltir">↺ Cari ters kayıt</button>' : ''}
         ${f.ters_islem_hareket_id ? `<span class="badge muted" title="Bu faturanın cari hareketi ters kayıt #${f.ters_islem_hareket_id} ile düzeltildi">↺ Ters kayıt (#${f.ters_islem_hareket_id})</span>` : ''}
-        <a class="dugme secondary" href="/api/faturalar/${f.id}/excel" download>⬇ Excel</a>
+        <a class="dugme secondary" href="/api/faturalar/${f.id}/excel" download>Excel</a>
         ${f.kaynak === 'foto' && (f.sayfa_sayisi || 0) > 0 && !kilitli && f.durum !== 'okunuyor' ? '<button type="button" class="secondary" id="fa-yerel-oku" title="Yapay zekâ olmadan tarayıcıda yerel OCR ile oku">🔍 Yerel OCR ile oku</button>' : ''}
         ${f.kaynak === 'foto' && !kilitli ? '<button class="secondary" id="fa-oku">↻ Yeniden oku</button>' : ''}
         ${stokBagli || f.tedarikci_hareket_id || f.bagli_gecmis || f.durum === 'okunuyor' ? '' : '<button class="secondary" id="fa-sil">Sil</button>'}
@@ -1927,7 +1927,7 @@
       ${!f.kalemler.length && f.durum !== 'okunuyor' && !kilitli ? `<div class="card" id="fa-elle-kart" style="margin-bottom:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap">
         <span style="flex:1;min-width:200px">${f.kaynak === 'elle' ? 'Bu fatura elle giriliyor.' : 'Bu faturanın satırları okunamadı ya da henüz okunmadı.'} Tedarikçi, fatura no ve tutarları yazıp satırları tek tek girebilirsiniz.</span>
         <button type="button" id="fa-elle-gir">✍️ Satırları elle gir</button></div>` : ''}
-      ${stokBagli ? `<div class="card" style="margin-bottom:12px">📦 ${f.mal_kabul_id ? 'Bu fatura stoğa alındı' : `Bu fatura kısmen stoğa alındı (mal kabul #${f.bagli_mal_kabul_id})`}; satırları ve tutarları artık değiştirilemez.${f.onay_kontrol ? ` Onaylayan: ${UI.esc(f.onay_kontrol.kullanici)} (${UI.tarih(f.onay_kontrol.zaman)}).` : ''}${cariSatiri(f.cari)}</div>` : ''}
+      ${stokBagli ? `<div class="card" style="margin-bottom:12px">${f.mal_kabul_id ? 'Bu fatura stoğa alındı' : `Bu fatura kısmen stoğa alındı (mal kabul #${f.bagli_mal_kabul_id})`}; satırları ve tutarları artık değiştirilemez.${f.onay_kontrol ? ` Onaylayan: ${UI.esc(f.onay_kontrol.kullanici)} (${UI.tarih(f.onay_kontrol.zaman)}).` : ''}${cariSatiri(f.cari)}</div>` : ''}
       ${f.kalemler.length && f.durum !== 'okunuyor' ? '<div class="card" id="fa-kontrol" style="margin-bottom:12px"><span class="form-ipucu">Kontrol listesi hazırlanıyor…</span></div>' : ''}
       ${fiyatOzeti(f)}
       ${f.uyarilar.length ? `<div class="card" style="margin-bottom:12px;border-left:4px solid var(--warning)"><b>Kontrol edin</b><ul style="margin:6px 0 0;padding-left:18px">${f.uyarilar.map((u) => `<li>${UI.esc(u)}</li>`).join('')}</ul></div>` : ''}
@@ -1948,7 +1948,7 @@
           <div class="fa-onizleme-ust">
             <div class="fa-onizleme-baslik">
               <span class="fa-onizleme-durum form-ipucu" aria-live="polite">Sayfa 1 / ${sayfalar.length} · %100</span>
-              <button type="button" class="secondary fa-onizleme-tam" data-onizleme="tam-ekran" aria-label="Seçili sayfayı tam ekran aç" title="Seçili sayfayı tam ekran aç">⛶ Tam ekran</button>
+              <button type="button" class="secondary fa-onizleme-tam" data-onizleme="tam-ekran" aria-label="Seçili sayfayı tam ekran aç" title="Seçili sayfayı tam ekran aç">Tam ekran</button>
             </div>
             <div class="fa-onizleme-araclar" role="toolbar" aria-label="Fatura önizleme araçları">
               ${sayfalar.length > 1 ? '<button type="button" class="secondary" data-onizleme="onceki" aria-label="Önceki sayfa" title="Önceki sayfa" disabled>‹</button><button type="button" class="secondary" data-onizleme="sonraki" aria-label="Sonraki sayfa" title="Sonraki sayfa">›</button>' : ''}
@@ -2001,14 +2001,14 @@
             ${(() => {
               const supheli = f.kalemler.filter((k) => k.guven && k.guven !== 'yuksek').length;
               return supheli
-                ? `<button type="button" class="secondary" id="fa-supheli-suz">⚠️ Yalnız şüpheliler (${supheli})</button><button type="button" class="secondary" id="fa-supheli-uste">↑ Şüphelileri üste al</button>`
+                ? `<button type="button" class="secondary" id="fa-supheli-suz">Yalnız şüpheliler (${supheli})</button><button type="button" class="secondary" id="fa-supheli-uste">↑ Şüphelileri üste al</button>`
                 : '';
             })()}
           </div>
           ${kilitli ? '' : `<div class="fa-tablo-araclar" role="toolbar" aria-label="Kalem tablosu araçları">
             <button type="button" class="secondary" id="fa-tablo-geri" title="Geri al (Ctrl+Z)" disabled>↶ Geri al</button>
             <button type="button" class="secondary" id="fa-tablo-ileri" title="İleri al (Ctrl+Y)" disabled>↷ İleri al</button>
-            <button type="button" class="secondary" id="fa-sonraki-hata" title="Sonraki hatalı alan (F8; önceki: Shift+F8)">⚠ Sonraki hata</button>
+            <button type="button" class="secondary" id="fa-sonraki-hata" title="Sonraki hatalı alan (F8; önceki: Shift+F8)">Sonraki hata</button>
             <button type="button" class="secondary" id="fa-yalniz-hatali" aria-pressed="false" title="Yalnız hatalı alanı olan satırları göster">Yalnız hatalı satırlar</button>
             <span class="fa-toplu"><label for="fa-toplu-alan">Seçili satırlarda</label>
               <select id="fa-toplu-alan">${KOLON.map(([a, e]) => `<option value="${a}"${a === 'kdv_orani' ? ' selected' : ''}>${e}</option>`).join('')}</select>
@@ -2289,9 +2289,9 @@
       const adet = (n) => n.toLocaleString('tr-TR', { maximumFractionDigits: 2 });
       yaz('faturada', `Faturada yazan: ${o.faturada === null ? 'okunmadı' : UI.tl(o.faturada)}`);
       yaz('hesaplanan', `Hesaplanan: ${UI.tl(o.hesaplanan)}`);
-      yaz('fark', o.fark === null ? '⚠ Fark: hesaplanamadı' : o.fark === 0 ? '✓ Fark yok' : `✗ Fark: ${UI.tl(o.fark)}`, `badge ${o.fark === null ? 'warn' : o.fark === 0 ? 'ok' : 'danger'}`);
-      yaz('kontrol', `${o.kontrol ? '⚠' : '✓'} Kontrol bekleyen alan: ${o.kontrol}`, `badge ${o.kontrol ? 'warn' : 'ok'}`);
-      yaz('eslesmeyen', `${o.eslesmeyen ? '⚠' : '✓'} Eşleşmeyen ürün: ${o.eslesmeyen}`, `badge ${o.eslesmeyen ? 'warn' : 'ok'}`);
+      yaz('fark', o.fark === null ? 'Fark: hesaplanamadı' : o.fark === 0 ? '✓ Fark yok' : `✗ Fark: ${UI.tl(o.fark)}`, `badge ${o.fark === null ? 'warn' : o.fark === 0 ? 'ok' : 'danger'}`);
+      yaz('kontrol', `${o.kontrol ? '!' : '✓'} Kontrol bekleyen alan: ${o.kontrol}`, `badge ${o.kontrol ? 'warn' : 'ok'}`);
+      yaz('eslesmeyen', `${o.eslesmeyen ? '!' : '✓'} Eşleşmeyen ürün: ${o.eslesmeyen}`, `badge ${o.eslesmeyen ? 'warn' : 'ok'}`);
       yaz('adet', `Toplam adet: ${adet(o.adet)}${o.mf ? ` + ${adet(o.mf)} MF` : ''} (${o.urun} ürün)`);
       sabitKutu.dataset.fark = o.fark === null ? '' : String(o.fark);
     };
@@ -2368,7 +2368,7 @@
       } catch {
         /* sayı alanında seçim desteklenmeyebilir */
       }
-      hataBilgi.textContent = `⚠ ${sonHatalar.indexOf(h) + 1}/${sonHatalar.length} · ${h.satir + 1}. satır · ${FT.ALAN_ADI[h.alan]}: ${h.mesaj}`;
+      hataBilgi.textContent = `${sonHatalar.indexOf(h) + 1}/${sonHatalar.length} · ${h.satir + 1}. satır · ${FT.ALAN_ADI[h.alan]}: ${h.mesaj}`;
     };
     const secililer = () => satirlarEl().map((tr, i) => (tr.querySelector('[data-sec]')?.checked ? i : -1)).filter((i) => i >= 0);
 
@@ -2466,7 +2466,7 @@
       });
       govde.addEventListener('focusin', (e) => {
         if (!e.target.matches?.('[data-a]')) return;
-        hataBilgi.textContent = e.target.dataset.hata ? `⚠ ${FT.ALAN_ADI[e.target.dataset.a]}: ${e.target.dataset.hata}` : '';
+        hataBilgi.textContent = e.target.dataset.hata ? `${FT.ALAN_ADI[e.target.dataset.a]}: ${e.target.dataset.hata}` : '';
       });
       geriBtn.addEventListener('click', geriAl);
       ileriBtn.addEventListener('click', ileriAl);
@@ -3292,7 +3292,7 @@
           ['Tarih', (x) => UI.esc(UI.tarih(x.tarih))], ['Belge no', no], ['Açıklama', (x) => UI.esc(x.aciklama || '')],
           ['Borç', (x) => (x.borc ? UI.tl(x.borc) : ''), 'num'], ['Alacak', (x) => (x.alacak ? UI.tl(x.alacak) : ''), 'num'],
           ['Kaynak satırı', (x) => `<small style="word-break:break-word">${UI.esc(ekstreKaynakMetni(x.kaynak) || '—')}</small>`],
-          ['', (x) => `<div style="display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end"><button type="button" class="secondary" data-ek-elle="${x._i}" title="Tedarikçi, numara, tarih ve tutar dolu bir elle fatura açar">✍️ Elle gir</button>${takipDugmeleri('sadece_ekstrede', x._i)}</div>`]
+          ['', (x) => `<div style="display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end"><button type="button" class="secondary" data-ek-elle="${x._i}" title="Tedarikçi, numara, tarih ve tutar dolu bir elle fatura açar">Elle gir</button>${takipDugmeleri('sadece_ekstrede', x._i)}</div>`]
         ])}
         ${tablo('Tutarı farklı', v.farkli.map((x, i) => ({ ...x, _i: i })), [
           ['Tarih', (x) => tarih(x.ekstre)], ['Belge no', (x) => `${no(x.ekstre)} ${faturaAcDugmesi(x.fatura?.id)}`],
@@ -3473,7 +3473,7 @@
             <input id="dk-coklu" type="checkbox"${df.sadece_coklu ? ' checked' : ''} /> Yalnızca çoklu depo
           </label>
           <span style="flex:1"></span>
-          <a id="dk-excel" class="dugme" href="/api/faturalar/depo-karsilastirma/excel?${excelQs}" download>⬇ Excel'e aktar</a>
+          <a id="dk-excel" class="dugme" href="/api/faturalar/depo-karsilastirma/excel?${excelQs}" download>Excel'e aktar</a>
         </div>
         <p class="form-ipucu" style="margin-top:0">Stoğa alınan mal kabuller ve okunan faturalardan, aynı ürünü hangi depodan kaça aldığınız (mal fazlası dahil birim maliyet) karşılaştırılır.</p>
         <div class="kpi-satir" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin-bottom:12px">
@@ -3983,8 +3983,8 @@
             ${veri.kayitlar.map((k) => {
               const [odSinif, odAd] = ARSIV_ODEME_ETIKET[k.odeme_durumu] || ['muted', k.odeme_durumu];
               const ozgunler = (k.ozgun_belgeler || []).map((b) => b.izinli && b.indir_url
-                ? `<a class="badge ok" href="${UI.esc(b.indir_url)}" download title="Özgün belgeyi indir">📄 ${UI.esc(b.ad)}</a>`
-                : `<span class="badge muted" title="İndirme izni yok">🔒 ${UI.esc(b.ad)}</span>`).join(' ');
+                ? `<a class="badge ok" href="${UI.esc(b.indir_url)}" download title="Özgün belgeyi indir">${UI.esc(b.ad)}</a>`
+                : `<span class="badge muted" title="İndirme izni yok">${UI.esc(b.ad)}</span>`).join(' ');
               const urunler = (k.urun_baglantilari || []).filter((u) => u.ilac_id).slice(0, 3)
                 .map((u) => `<button type="button" class="secondary" style="padding:1px 6px;font-size:11px" data-arsiv-ilac="${u.ilac_id}" title="Bu ürünün geçmiş faturalarını aç">${UI.esc(u.ilac_adi || u.urun_adi)}${u.parti_no ? ` · ${UI.esc(u.parti_no)}` : ''}</button>`).join(' ');
               return `<tr data-arsiv-id="${k.id}">

@@ -244,7 +244,7 @@
                 .join('')}</tbody></table></div></div>`
               )
               .join('')
-          : '<div class="empty-state">Yakında bitecek ürün yok 🎉</div>'
+          : '<div class="empty-state">Yakında bitecek ürün yok</div>'
       }
       <div class="modal-actions"><button class="secondary" data-action="kapat">Kapat</button>${v.gruplar.length ? '<button id="os-olustur">Seçilenleri taslak sipariş yap</button>' : ''}</div>`);
     m.querySelector('[data-action="kapat"]').addEventListener('click', () => UI.closeModal(m));
