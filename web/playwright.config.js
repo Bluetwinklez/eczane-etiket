@@ -76,6 +76,7 @@ module.exports = defineConfig({
       'sekme-gecis.spec.js',
       'komut-paleti.spec.js',
       'asistan-pencere.spec.js',
+      'asistan-sohbet.spec.js',
       'uyari-penceresi.spec.js',
       'asistan-onay.spec.js',
       'iki-sekme.spec.js',

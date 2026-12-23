@@ -48,4 +48,33 @@ function izinleriYaz(subeId, surum, kapali) {
   }
 }
 
-module.exports = { kapaliKategoriler, izinleriOku, izinleriYaz };
+// Serbest sohbet: yerelde yanıtlanamayan soruların yapay zekâ hizmetine gönderilmesi. Varsayılan kapalıdır; yalnız
+// yönetici, yalnız kendi şubesi için açar. Kim, ne zaman: ayar değişikliği olarak işlem kaydında ve değerin içinde.
+// Bozuk ya da okunamayan değer sohbeti açmaz.
+const serbestAnahtar = (subeId) => `asistan_serbest_sohbet:${subeId}`;
+
+function serbestSohbetOku(subeId) {
+  const ham = Number.isSafeInteger(subeId) && subeId > 0 ? ayarOku(serbestAnahtar(subeId)) : null;
+  try {
+    const v = JSON.parse(ham);
+    return { acik: v?.acik === true, kullanici_adi: v?.kullanici_adi ?? null, tarih: v?.tarih ?? null };
+  } catch {
+    return { acik: false, kullanici_adi: null, tarih: null };
+  }
+}
+
+function serbestSohbetYaz(subeId, acik, kullanici) {
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    if (serbestSohbetOku(subeId).acik !== acik) {
+      ayarYaz(serbestAnahtar(subeId), JSON.stringify({ acik, kullanici_adi: kullanici.kullanici_adi, tarih: new Date().toISOString() }));
+    }
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+  return serbestSohbetOku(subeId);
+}
+
+module.exports = { kapaliKategoriler, izinleriOku, izinleriYaz, serbestSohbetOku, serbestSohbetYaz };

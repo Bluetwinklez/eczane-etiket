@@ -2019,6 +2019,8 @@
   let aiGecmis = [];
   let aiSahip = '';
   let aiKapat = null;
+  // Masaüstü ekran adı -> telefondaki karşılığı; karşılığı olmayan ekran için düğme çıkmaz.
+  const AI_SAYFALAR = { ilaclar: '#/urunler', siparisler: '#/siparisler', faturalar: '#/fatura-tara', satis: '#/satis' };
   const saatYaz = (t) => new Date(t).toLocaleTimeString(YEREL, { hour: '2-digit', minute: '2-digit' });
   function asistanEkrani() {
     const kisi = oturum.kullanici;
@@ -2055,6 +2057,7 @@
     const guncel = ekranGuncelligi(sohbet);
     let bekliyor = false;
     let saglayici = '';
+    let serbest = false;
     let dinleyici = null;
     let sesliMod = false;
     let istekNo = 0;
@@ -2100,7 +2103,11 @@
     const eylemler = m => {
       if (m.yardim) return secenekler();
       const r = m.rapor;
-      if (!r) return '';
+      const secim = (m.secenekler || []).map((s) => (s.soru
+        ? `<button type="button" data-oneri="${esc(s.soru)}" data-etiket="${esc(s.etiket)}">${esc(s.etiket)}</button>`
+        : AI_SAYFALAR[s.sayfa] ? `<a href="${AI_SAYFALAR[s.sayfa]}">${esc(s.etiket)}</a>` : '')).join('') +
+        (AI_SAYFALAR[m.sayfa] ? `<a href="${AI_SAYFALAR[m.sayfa]}">Ekranı aç</a>` : '');
+      if (!r) return secim && `<div class="ai-eylemler">${secim}</div>`;
       const btn = (s, ad) => `<button type="button" data-oneri="${esc(s)}">${esc(ad)}</button>`;
       const aralik = r.tur === 'stok'
         ? btn('Kritik stok', 'Kritik stok') + btn('Miadı yaklaşanlar', 'Miadı yaklaşanlar')
@@ -2120,7 +2127,8 @@
           <h2>Bugün neye bakalım?</h2>
           <p>Bir rapor seçin veya “Parol stokta var mı?” gibi bir soru sorun.</p>
           ${secenekler()}
-          <p class="ai-gizlilik">Raporlar Eczam’da hazırlanır. Dış yorum için yalnızca özet paylaşılır. Hasta bilgisi yazmayın.</p>
+          <p class="ai-gizlilik">${serbest ? 'Eczam’ın yanıtlayamadığı sorular yapay zekâ hizmetine gönderilir. Hasta bilgisi yazmayın.'
+            : 'Raporlar Eczam’da hazırlanır. Dış yorum için yalnızca özet paylaşılır. Hasta bilgisi yazmayın.'}</p>
         </div>`;
         return;
       }
@@ -2128,8 +2136,9 @@
       sohbet.innerHTML = aiGecmis.map((m, i) => m.rol === 'kullanici'
         ? `<div class="balon kullanici">${esc(m.metin)}</div>`
         : `<article class="balon asistan${m.hata ? ' ai-hata' : ''}">
-            <div class="ai-kaynak">${svg('ai')} ${esc(m.yorum || 'Eczam')}<span class="saat">${saatYaz(m.zaman)}</span></div>
+            <div class="ai-kaynak">${svg('ai')} ${esc(m.yorum || (m.kaynak === 'yapay_zeka' ? 'Yapay zekâ hizmeti' : 'Eczam'))}<span class="saat">${saatYaz(m.zaman)}</span></div>
             <div class="ai-yanit">${m.urunler?.length ? esc(m.metin) : bicim(m.metin, esc)}</div>
+            ${m.uyari ? `<p class="ai-uyari">${esc(m.uyari)}</p>` : ''}
             ${m.urunler?.length ? `<div class="ai-urunler">${m.urunler.map((u, j) =>
               `<button type="button" data-ai-urun="${i}:${j}">${urunGorseli(u)}${esc(u.ad)}<small>${tl(u.satis_fiyati)} · ${u.stok} adet</small></button>`).join('')}</div>` : ''}
             ${i === aiGecmis.length - 1 ? eylemler(m) : ''}
@@ -2139,7 +2148,10 @@
       sohbet.scrollTop = sona ? Math.min(sohbet.scrollHeight, son.offsetTop - 6) : once;
     };
     get('/api/asistan/durum').then(d => {
-      if (!guncel() || !d.etkin) return;
+      if (!guncel()) return;
+      serbest = d.serbest === true;
+      if (serbest && !aiGecmis.length) ciz();
+      if (!d.etkin) return;
       saglayici = { anthropic: 'Claude', openai: 'ChatGPT' }[d.saglayici] || '';
       if (aiGecmis.at(-1)?.rapor) ciz();
     }).catch(() => { /* Yerel sorgular sağlayıcıya bağlı değildir. */ });
@@ -2155,7 +2167,7 @@
         speechSynthesis.speak(u);
       } catch { /* ses yoksa sessiz */ }
     };
-    async function yanitla(soru, yorum) {
+    async function yanitla(soru, yorum, dugme) {
       const niyet = anla(soru, sonRapor);
       if (niyet.yardim) return { metin: 'Merhaba! Hangi bilgiye bakayım?', yardim: true };
       if (niyet.acikla) {
@@ -2172,36 +2184,46 @@
       }
       if (niyet.urun) {
         const { satirlar, toplam } = await get('/api/ilaclar/ara?' + new URLSearchParams({ q: niyet.urun, limit: 4 }));
-        if (!satirlar.length) return { metin: 'Ürünü bulamadım. Adını veya barkodunu kontrol edin.' };
+        // Yazım yanlışı ve ekli adlar Eczam sunucusunda aranır.
+        if (!satirlar.length) return sor(soru, soru, '', dugme);
         const u = satirlar[0];
         if (toplam > 1 || satirlar.length > 1) return { metin: 'Hangi ürünü arıyorsunuz?', urunler: satirlar };
         return { metin: `${u.ad} · ${u.stok <= 0 ? 'Stokta yok' : u.stok + ' adet'}${u.raf_konumu ? ' · Raf ' + u.raf_konumu : ''}${u.stok > 0 && u.stok <= u.kritik_stok ? ' · Kritik stok' : ''}`, urunler: [u] };
       }
-      // Aynı oturumdaki önceki sorular, ürün adları ve yanıtlar tekrar gönderilmez.
-      const r = await post('/api/asistan', { mobilYerel: !yorum, mesajlar: [{ rol: 'kullanici', metin: niyet.komut }] });
-      if (r.netlestir || /^Gizlilik nedeniyle/.test(r.yanit)) return { metin: 'Hangi bilgiye bakayım? Bir konu seçebilir veya ürünün stok durumunu sorabilirsiniz.', yardim: true };
-      return { metin: r.yanit, urunler: r.urunler, rapor: yorum ? sonRapor : r.rapor, yorum };
+      return sor(soru, niyet.komut, yorum, dugme);
     }
-    async function gonder(soru, yorum = '') {
+    // Yazılan soruda önceki mesajlar Eczam sunucusuna gider ("fiyatı ne?" hangi ürünü soruyor). Düğme ve dış yorum kendi başına yeterlidir.
+    // Dış hizmete yalnız serbest sohbet açıkken yazılmış, serbest işaretli mesajlar verilebilir.
+    async function sor(soru, komutMetni, yorum, dugme) {
+      const isaret = serbest && !yorum ? { serbest: true } : {};
+      const gecmis = yorum || dugme ? [] : aiGecmis.slice(0, -1).filter((m) => !m.hata && m.metin).slice(-12)
+        .map((m) => ({ rol: m.rol, metin: (m.soru || m.metin).slice(0, 2000), ...(m.serbest && { serbest: true }) }));
+      while (gecmis.length && gecmis[0].rol !== 'kullanici') gecmis.shift();
+      const r = await post('/api/asistan', { mobilYerel: !yorum, ...isaret, mesajlar: [...gecmis, { rol: 'kullanici', metin: komutMetni, ...isaret }] });
+      if (r.netlestir && !r.secenekler?.length) return { metin: 'Hangi bilgiye bakayım? Bir konu seçebilir veya ürünün stok durumunu sorabilirsiniz.', yardim: true };
+      return { metin: r.yanit, urunler: r.urunler, rapor: yorum ? sonRapor : r.rapor, yorum,
+        secenekler: r.secenekler, sayfa: r.sayfa, uyari: r.uyari, kaynak: r.kaynak };
+    }
+    async function gonder(soru, yorum = '', etiket = '') {
       soru = String(soru || '').trim();
       if (!soru || bekliyor || !guncel()) return;
       const no = ++istekNo;
       const sesli = sesliMod;
       sesliMod = false;
-      aiGecmis.push({ rol: 'kullanici', metin: yorum ? soru + ' · ' + yorum + ' yorumu' : soru });
+      aiGecmis.push({ rol: 'kullanici', metin: yorum ? soru + ' · ' + yorum + ' yorumu' : etiket || soru, soru, serbest });
       bekliyor = true;
       if (metin.value.trim() === soru) metin.value = '';
       ciz(true);
       let sonuc;
       try {
-        sonuc = await yanitla(soru, yorum);
+        sonuc = await yanitla(soru, yorum, Boolean(etiket));
       } catch (e) {
         sonuc = { hata: true, metin: e.cevrimdisi ? 'Eczam’a ulaşılamıyor. Bağlantıyı kontrol edip tekrar deneyin.' : e.message };
       }
       if (no !== istekNo || !guncel()) return;
       const altta = sohbet.scrollHeight - sohbet.clientHeight - sohbet.scrollTop < 64;
       sonRapor = sonuc.rapor;
-      aiGecmis.push({ rol: 'asistan', zaman: Date.now(), ...sonuc });
+      aiGecmis.push({ rol: 'asistan', zaman: Date.now(), serbest, ...sonuc });
       if (aiGecmis.length > 40) aiGecmis.splice(0, 2);
       bekliyor = false;
       if (sonuc.hata && !metin.value && !yorum) metin.value = soru;
@@ -2220,7 +2242,7 @@
     sohbet.onclick = async e => {
       const b = e.target.closest('button');
       if (!b || bekliyor) return;
-      if (b.dataset.oneri) return gonder(b.dataset.oneri);
+      if (b.dataset.oneri) return gonder(b.dataset.oneri, '', b.dataset.etiket || b.dataset.oneri);
       if (b.dataset.yorum && saglayici) {
         if (window.confirm(`${saglayici} ile yorum almak için raporun güncel sayısal özeti dış hizmete gönderilecek. Devam edilsin mi?`)) {
           return gonder(b.dataset.yorum, saglayici);

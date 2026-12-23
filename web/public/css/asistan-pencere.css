@@ -85,6 +85,20 @@ body:has(#hs-fab:not([hidden])) #asistan-ac { margin-right: 174px; }
   border-bottom-right-radius: 4px;
 }
 .asistan-mesaj p { margin: 0; white-space: pre-wrap; }
+.asistan-mesaj.genis { width: 100%; max-width: 100%; }
+.asistan-kaynak { font-weight: 400; font-size: 0.8125rem; color: var(--ez-text); }
+.asistan-kaynak::before { content: '· '; }
+.asistan-mesaj .asistan-uyari, .asistan-mesaj .asistan-ipucu { margin-top: var(--ez-bosluk-2); font-size: 0.8125rem; }
+.asistan-uyari { font-weight: 700; }
+.asistan-secenekler { display: flex; flex-wrap: wrap; gap: var(--ez-bosluk-2); }
+.asistan-secenekler[hidden] { display: none; }
+.asistan-mesaj .asistan-secenekler { margin-top: var(--ez-bosluk-2); }
+.asistan-secenekler button { margin: 0; max-width: 100%; white-space: normal; text-align: start; }
+#asistan-oneriler { margin-bottom: var(--ez-bosluk-2); }
+.asistan-tablo { overflow-x: auto; margin-top: var(--ez-bosluk-2); }
+.asistan-tablo table { width: 100%; border-collapse: collapse; font-size: 0.8125rem; }
+.asistan-tablo th, .asistan-tablo td { padding: 4px 6px; text-align: start; border-bottom: 1px solid var(--ez-border-soft); }
+.asistan-tablo td:not(:first-child) { font-variant-numeric: tabular-nums; }
 .asistan-mesaj button { margin-top: var(--ez-bosluk-2); }
 .asistan-onay {
   background: var(--ez-surface);

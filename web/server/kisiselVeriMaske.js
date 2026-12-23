@@ -199,10 +199,34 @@ const ASISTAN_SATIS_KOSULU = `AND sa.odeme_tipi NOT IN ('veresiye', 'sgk', 'ozel
   AND NULLIF(sa.recete_tarihi, '') IS NULL AND NULLIF(sa.doktor_adi, '') IS NULL
   AND NULLIF(sa.hasta_tc, '') IS NULL`;
 
+// ---- Serbest sohbet (yönetici izniyle dış hizmete giden soru) ----
+const ADRES = /(?:[\p{L}\d.]+[ \t]+){0,3}(?:mah(?:allesi)?|mh|cad(?:desi)?|cd|sok(?:ak|a[ğg][ıi])?|sk|bulvar[ıi]|blv|apt|apartman[ıi])(?![\p{L}\d])\.?[^\r\n]*/giu;
+const sohbetMetniGizle = (metin, adlar) => saglayiciMetniGizle(metin, adlar).replace(ADRES, '[ADRES]');
+
+// Hasta, reçete ya da tanı anlatan soru maskelenerek de gönderilmez. Kurallar bilerek geniştir: şüphede soru yerelde kalır.
+const KISISEL_KONU = new RegExp('(?<!\\p{L})(?:hasta(?!l|ne)|hastal[ıi][ğg][ıi]|m[üu][şs]teri|re[çc]ete|veresiye|protokol|rapor(?:lu|u var)|' +
+  'te[şs]his|tan[ıi](?:s[ıi]|l[ıi])?(?!\\p{L})|icd|ameliyat|tahlil|gebe|hamile|emzir|kanser|kemoterapi|epilepsi|sara hastas|' +
+  '[şs]izofren|bipolar|depresyon|hiv|aids|hepatit|diyabet|[şs]eker hastas|tansiyon hastas|astım hastas|verem(?!\\p{L})|t[üu]berk[üu]loz|' +
+  'komşu(?:m|nun)|annem|babam|e[şs]im|o[ğg]lum|k[ıi]z[ıi]m|amca|teyze)', 'iu');
+// Yaygın ön adlar: programda kayıtlı olmayan kişiyi tanımaya yardım eder, güvence değildir (ayar ekranı bunu söyler).
+const ON_ADLAR = new Set(('ahmet mehmet mustafa hüseyin hasan ibrahim ismail osman yusuf murat ömer ramazan halil süleyman abdullah ' +
+  'mahmut recep salih fatih kadir emre hakan adem kemal bekir musa serkan orhan burak furkan selim cemal tuncay ' +
+  'ayşe fatma emine hatice zeynep elif şerife zehra hanife havva zeliha esra fadime özlem hacer meryem yasemin hülya leyla nurcan ' +
+  'songül rukiye kübra merve büşra gülsüm aysel gülay nurten sevim sibel filiz tuğba').split(' '));
+const AD_EKI = /^(?:['’].*|(?:y?[ıiuüae]|n?[ıiuü]n|[dt][ae]n?|l[ae]|yl[ae]))?$/u;
+function kisiselSoruMu(metin) {
+  const s = kucuk(String(metin).normalize('NFC'));
+  if (KISISEL_KONU.test(s)) return true;
+  return (s.match(/[\p{L}'’]+/gu) || []).some((k) => {
+    for (let n = Math.min(k.length, 9); n >= 4; n--) if (ON_ADLAR.has(k.slice(0, n)) && AD_EKI.test(k.slice(n))) return true;
+    return false;
+  });
+}
+
 // Sohbet mesajlarinin hepsi gizlenir; musteri listesi istek basina bir kez okunur
 function mesajlariGizle(mesajlar) {
   const adlar = musteriAdlari();
   return mesajlar.map((m) => (typeof m.content === 'string' ? { ...m, content: metniGizle(m.content, adlar) } : m));
 }
 
-module.exports = { metniGizle, degeriGizle, saglayiciMetniGizle, saglayiciDegeriGizle, saglayiciRaporu, mesajlariGizle, musteriAdlari, ASISTAN_SATIS_KOSULU };
+module.exports = { metniGizle, degeriGizle, saglayiciMetniGizle, saglayiciDegeriGizle, saglayiciRaporu, mesajlariGizle, sohbetMetniGizle, kisiselSoruMu, musteriAdlari, ASISTAN_SATIS_KOSULU };
