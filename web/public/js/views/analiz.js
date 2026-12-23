@@ -29,7 +29,7 @@
         ${
           yazabilir
             ? `<form id="hedef-form" class="toolbar" style="margin:8px 0 0">
-                <input name="hedef_tutar" type="number" min="1" step="any" placeholder="Hedef tutar (TL)" aria-label="${WebDil.t('Hedef tutar (TL)')}" value="${h.hedef || ''}" style="max-width:220px" />
+                <input name="hedef_tutar" type="text" inputmode="decimal" data-sayi-alan="2" min="1" step="any" placeholder="Hedef tutar (TL)" aria-label="${WebDil.t('Hedef tutar (TL)')}" value="${h.hedef || ''}" style="max-width:220px" />
                 <button type="submit">Hedefi Kaydet</button>
               </form>`
             : ''

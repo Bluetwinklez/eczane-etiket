@@ -6,6 +6,7 @@ const sharedScripts = {
   'app.js': ['CURRENT_USER', 'rotayiRenderEt'],
   'ui.js': 'UI',
   'web-dil.js': 'WebDil',
+  'sayiAlani.js': 'SayiAlani',
   'ikonlar.js': 'Ikon',
   'views/anasayfa.js': 'AnaSayfaView',
   'sistemAraclari.js': ['SistemAraclari', 'SurumNotlari', 'Guncelleme'],

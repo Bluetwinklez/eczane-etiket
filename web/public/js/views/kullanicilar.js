@@ -111,7 +111,7 @@
         <div class="card">
           <h3>Yetki Ayarları</h3>
           <form id="ayar-form" class="form-grid">
-            <div><label for="ayar-kasiyer-indirim">Kasiyerin uygulayabileceği en yüksek indirim (%)</label><input id="ayar-kasiyer-indirim" name="kasiyer_indirim_limiti" type="number" min="0" max="100" step="1" value="${ayarlar.kasiyer_indirim_limiti}" /></div>
+            <div><label for="ayar-kasiyer-indirim">Kasiyerin uygulayabileceği en yüksek indirim (%)</label><input id="ayar-kasiyer-indirim" name="kasiyer_indirim_limiti" type="text" inputmode="numeric" role="spinbutton" data-sayi-alan="0" min="0" max="100" step="1" value="${ayarlar.kasiyer_indirim_limiti}" /></div>
             <div style="align-self:end"><label style="display:flex;gap:8px;align-items:center;font-weight:normal"><input name="kor_kapanis" type="checkbox" style="width:auto" ${ayarlar.kor_kapanis ? 'checked' : ''} /> Kör kasa kapanışı</label></div>
             <div style="align-self:end"><button type="submit">Kaydet</button></div>
           </form>
@@ -127,7 +127,7 @@
         const ciz = (d) => {
           kart.innerHTML = `<h3>Döviz kurları</h3>
             <form id="doviz-form" class="form-grid">
-              ${d.cinsler.map((c) => `<div><label for="doviz-${c}">${c} (1 ${c} = ? TL)</label><input id="doviz-${c}" name="${c}" type="number" min="0" step="0.0001" value="${d.kurlar[c] ? d.kurlar[c].kur : ''}" placeholder="Kapalı" />${d.kurlar[c] && d.kurlar[c].guncelleme ? `<small class="form-ipucu">${d.kurlar[c].kaynak === 'tcmb' ? 'TCMB' : 'Elle'} · ${UI.tarih(d.kurlar[c].guncelleme)}</small>` : ''}</div>`).join('')}
+              ${d.cinsler.map((c) => `<div><label for="doviz-${c}">${c} (1 ${c} = ? TL)</label><input id="doviz-${c}" name="${c}" type="text" inputmode="decimal" data-sayi-alan="4" data-kesin min="0" step="0.0001" value="${d.kurlar[c] ? d.kurlar[c].kur : ''}" placeholder="Kapalı" />${d.kurlar[c] && d.kurlar[c].guncelleme ? `<small class="form-ipucu">${d.kurlar[c].kaynak === 'tcmb' ? 'TCMB' : 'Elle'} · ${UI.tarih(d.kurlar[c].guncelleme)}</small>` : ''}</div>`).join('')}
               <div style="align-self:end;display:flex;gap:6px"><button type="submit">Kaydet</button><button type="button" class="secondary" id="doviz-tcmb">TCMB'den al</button></div>
             </form>
             <p class="form-ipucu">Kur girilen döviz kasada nakit ödemede seçilebilir; para üstü TL verilir. Boş bırakılan döviz kapalıdır. TCMB'den alınan kur efektif alış kurudur.</p>`;

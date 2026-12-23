@@ -79,7 +79,7 @@
               <option value="degisken" ${x.gider_tipi === 'degisken' ? 'selected' : ''}>Değişken gider</option>
             </select>
           </div>
-          <div><label for="gider-tutar">Tutar (TL)</label><input id="gider-tutar" name="tutar" type="number" step="0.01" min="0.01" required value="${x.tutar ?? ''}" ${faturayaBagli ? 'disabled' : ''} /></div>
+          <div><label for="gider-tutar">Tutar (TL)</label><input id="gider-tutar" name="tutar" type="text" inputmode="decimal" data-sayi-alan="2" step="0.01" min="0.01" required value="${x.tutar ?? ''}" ${faturayaBagli ? 'disabled' : ''} /></div>
           <div><label for="gider-tarih">Tarih</label><input id="gider-tarih" name="tarih" type="date" required value="${UI.esc(x.tarih || UI.bugun())}" ${faturayaBagli ? 'disabled' : ''} /></div>
         </div>
         ${faturayaBagli ? '' : `

@@ -92,7 +92,7 @@
                 <td><select class="ro-urun" data-i="${i}">${k.adaylar
                   .map((a, j) => `<option value="${j}">${UI.esc(a.ad)}${a.kaynak === 'katalog' ? ` — stok ${a.stok}` : ' — katalogda yok (TİTCK)'}</option>`)
                   .join('')}</select></td>
-                <td class="num"><input type="number" class="ro-adet" data-i="${i}" min="1" max="20" value="${k.adet}" style="width:70px" /></td>
+                <td class="num"><input type="text" inputmode="numeric" role="spinbutton" data-sayi-alan="0" class="ro-adet" data-i="${i}" min="1" max="20" value="${k.adet}" style="width:70px" /></td>
                 <td><input class="ro-kullanim" maxlength="200" data-i="${i}" value="${UI.esc(k.kullanim || '')}" aria-label="Kullanım talimatı" /></td></tr>`;
             })
             .join('')}</tbody></table>
@@ -206,6 +206,7 @@
           return;
         }
         if (e.target.id !== 'ro-sepete') return;
+        if (SayiAlani.engel(container)) return;
         const rows = [];
         for (const cb of container.querySelectorAll('.ro-sec:checked')) {
           const i = Number(cb.dataset.i);

@@ -48,7 +48,7 @@
                   <option value="cikis">Çıkış (stok düş)</option>
                 </select>
               </div>
-              <div><label for="stok-adet">Adet</label><input id="stok-adet" name="adet" type="number" min="1" required /></div>
+              <div><label for="stok-adet">Adet</label><input id="stok-adet" name="adet" type="text" inputmode="numeric" role="spinbutton" data-sayi-alan="0" min="1" required /></div>
               <div><label for="stok-aciklama">Açıklama</label><input id="stok-aciklama" name="aciklama" placeholder="örn. Tedarikçi sevkiyatı" /></div>
               <div class="giris-alani"><label for="stok-parti">Parti / Lot No</label><input id="stok-parti" name="parti_no" placeholder="örn. LOT2026A" /></div>
               <div class="giris-alani"><label for="stok-skt">Son Kullanma Tarihi</label><input id="stok-skt" name="skt" type="date" /></div>

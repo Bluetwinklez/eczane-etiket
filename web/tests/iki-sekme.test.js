@@ -175,7 +175,7 @@ function kabukOrtami(ek = {}) {
   };
   const zamanlayicilar = [];
   const ortam = {
-    document, UI: {}, TITLES: {}, WebDil: { t: (m) => m },
+    document, UI: {}, SayiAlani: { hatali: () => false }, TITLES: {}, WebDil: { t: (m) => m },
     setTimeout: (f, ms) => zamanlayicilar.push({ f, ms }) && zamanlayicilar.length,
     clearTimeout: (n) => { if (zamanlayicilar[n - 1]) zamanlayicilar[n - 1].f = null; },
     ...ek

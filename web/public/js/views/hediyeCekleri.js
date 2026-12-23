@@ -8,7 +8,7 @@
         <div class="card">
           <h3>Hediye çeki sat</h3>
           <form id="hc-form" class="form-grid">
-            <div><label for="hc-tutar">Tutar (TL)</label><input id="hc-tutar" name="tutar" type="number" min="1" step="0.01" required /></div>
+            <div><label for="hc-tutar">Tutar (TL)</label><input id="hc-tutar" name="tutar" type="text" inputmode="decimal" data-sayi-alan="2" min="1" step="0.01" required /></div>
             <div><label for="hc-odeme">Ödeme</label><select id="hc-odeme" name="odeme_tipi"><option value="nakit">Nakit</option><option value="kredi_karti">Kredi kartı</option></select></div>
             <div><label for="hc-alici">Alıcı / not (isteğe bağlı)</label><input id="hc-alici" name="alici_adi" maxlength="100" /></div>
             <div><label for="hc-skt">Son kullanma (isteğe bağlı)</label><input id="hc-skt" name="son_kullanma" type="date" min="${UI.bugun()}" /></div>

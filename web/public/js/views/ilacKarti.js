@@ -119,7 +119,7 @@
     maliyet() {
       return `<div class="form-grid" style="max-width:640px">
           <div><label>${WebDil.t("Hasta türü")}</label><select id="hm-hasta">${Object.entries(HASTA).map(([v, a]) => `<option value="${v}">${a}</option>`).join('')}</select></div>
-          <div><label>${WebDil.t("Kutu adedi")}</label><input id="hm-adet" type="number" min="1" max="99" value="1" /></div>
+          <div><label>${WebDil.t("Kutu adedi")}</label><input id="hm-adet" type="text" inputmode="numeric" role="spinbutton" data-sayi-alan="0" min="1" max="99" value="1" /></div>
         </div>
         <div id="hm-sonuc" style="margin-top:14px"></div>`;
     },
@@ -330,6 +330,7 @@
       const maliyetBagla = () => {
         const hesapla = async () => {
           const hedef = document.getElementById('hm-sonuc');
+          if (SayiAlani.hatali(document.getElementById('hm-adet'))) return (hedef.innerHTML = '');
           try {
             const r = await Api.get(`/api/ilac-bilgi/${secili}/hasta-maliyet?hasta=${document.getElementById('hm-hasta').value}&adet=${document.getElementById('hm-adet').value || 1}`);
             hedef.innerHTML = `<table><tbody>
@@ -411,8 +412,10 @@
         if (ekle && yazma) {
           const fiyat = await UI.sor('Satış fiyatı (TL):');
           if (fiyat === null) return;
+          const satis_fiyati = SayiAlani.sorulan(fiyat);
+          if (satis_fiyati === null) return;
           try {
-            const r = await Api.post('/api/titck/urune-ekle', { barkod: ekle.dataset.ekle, satis_fiyati: Number(String(fiyat).replace(',', '.')) });
+            const r = await Api.post('/api/titck/urune-ekle', { barkod: ekle.dataset.ekle, satis_fiyati });
             UI.toast(WebDil.t("Kataloğa eklendi"), 'success');
             await kartAc(r.id, 'ozet');
             ara();

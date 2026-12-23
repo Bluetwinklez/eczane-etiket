@@ -447,7 +447,8 @@
       kutu.querySelectorAll('[data-ikinci-gir]').forEach((b) => b.addEventListener('click', UI.kilitli(async () => {
         const girilen = await UI.sor('İkinci sayım fiziksel adedini girin (birinci sayıma eklenmez):');
         if (girilen === null || girilen.trim() === '') return;
-        const adet = Number(girilen.trim());
+        const adet = SayiAlani.sorulan(girilen, 0);
+        if (adet === null) return;
         if (!Number.isInteger(adet) || adet < 0) return UI.toast('Geçerli bir tam sayı girin', 'error');
         try {
           await Api.post(`/api/raf-sayim/${sayim.id}/ikinci-sayim/okumalar`, {
@@ -552,7 +553,7 @@
           <td>${UI.esc(k.seri_no)}</td><td>${UI.esc(k.skt || '-')} ${SKT_ROZETI[k.skt_durumu] || ''}</td><td>${UI.esc(k.parti_no || '-')}</td><td>${UI.esc(k.bolum_adi || '-')}</td><td>${UI.esc(k.kullanici_adi || '-')}</td></tr>`).join('')}</tbody></table></div>` : ''}
         ${d.seri_yok.length ? `<p>Seri numarasız okuma: ${d.seri_yok.length}</p>` : ''}
         ${d.duzeltmeler.length ? `<p><strong>Elle düzeltmeler</strong></p><ul>${d.duzeltmeler.map((x) => `<li>${x.onceki ?? '-'} → ${x.yeni}: ${UI.esc(x.gerekce)} (${UI.esc(x.kullanici_adi || '-')}, ${UI.tarih(x.zaman)})</li>`).join('')}</ul>` : ''}
-        ${d.duzeltilebilir ? `<form id="raf-duzelt" class="form-grid"><div><label for="raf-d-adet">Doğru adet</label><input id="raf-d-adet" type="number" min="0" max="1000000" required value="${d.urun.sayilan ?? ''}"></div>
+        ${d.duzeltilebilir ? `<form id="raf-duzelt" class="form-grid"><div><label for="raf-d-adet">Doğru adet</label><input id="raf-d-adet" type="text" inputmode="numeric" role="spinbutton" data-sayi-alan="0" min="0" max="1000000" required value="${d.urun.sayilan ?? ''}"></div>
           <div><label for="raf-d-gerekce">Gerekçe</label><input id="raf-d-gerekce" minlength="3" maxlength="300" required placeholder="örn. Arka rafta koli"></div>
           <div class="modal-actions"><button type="button" class="secondary" data-kapat>Kapat</button><button type="submit">Adedi düzelt</button></div></form>`
           : '<div class="modal-actions"><button type="button" class="secondary" data-kapat>Kapat</button></div>'}`);
@@ -690,7 +691,7 @@
                 ${kor ? '' : `<td class="num">${s.durum === 'tamamlandi' ? u.kapanis_stok : u.sistem_stok}</td>`}
                 <td class="num">${
                   acik
-                    ? `<input type="number" min="0" max="1000000" class="sayim-adet" data-ilac="${u.id}" value="${u.sayilan ?? ''}" style="width:90px" />`
+                    ? `<input type="text" inputmode="numeric" role="spinbutton" data-sayi-alan="0" min="0" max="1000000" class="sayim-adet" data-ilac="${u.id}" value="${u.sayilan ?? ''}" style="width:90px" />`
                     : u.sayilan
                 }</td>
                 ${kor ? '' : `<td class="sayim-fark">${farkHucre(u)}</td><td class="num sayim-deger">${u.fark ? UI.tl(u.fark * u.alis_fiyati) : '-'}</td>`}
@@ -773,6 +774,7 @@
       const u = s.urunler.find((x) => x.id === ilacId);
       const deger = e.target.value === '' ? null : Number(e.target.value);
       kaydetZamanlayicilari.get(ilacId)?.();
+      if (SayiAlani.hatali(e.target)) return; // "1." bitmemiş ya da okunamayan yazım: boş ya da yanlış adet kaydedilmez
       SayfaIsleri.izle(container, async () => {
         const kaydet = await new Promise((resolve) => {
           const zaman = setTimeout(() => {
@@ -835,6 +837,7 @@
     });
 
     document.getElementById('sayim-tamamla')?.addEventListener('click', UI.kilitli(async () => {
+      if (SayiAlani.engel(tbody)) return;
       const { sayilan_urun, fazla, eksik } = s.ozet;
       const mesaj = WebDil.t('{sayilan} ürün sayıldı, {fark} üründe fark var. Stoklar sayılan adetlere göre düzeltilecek (sayımdan sonraki satış ve girişler hesaba katılır) ve her fark "sayım farkı" hareketi olarak kaydedilecek. Onaylıyor musunuz?', {
         sayilan: sayilan_urun, fark: fazla + eksik

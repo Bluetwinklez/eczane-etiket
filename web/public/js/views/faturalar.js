@@ -1482,15 +1482,15 @@
   const KOLON = [
     ['urun_adi', 'Ürün', 'text', '260px'],
     ['barkod', 'Barkod', 'text', '130px'],
-    ['miktar', 'Miktar', 'number', '70px'],
-    ['mf', 'MF', 'number', '55px'],
+    ['miktar', 'Miktar', 'sayi', '70px', '2'],
+    ['mf', 'MF', 'sayi', '55px', '2'],
     ['birim', 'Birim', 'text', '70px'],
-    ['birim_fiyat', 'Birim fiyat', 'number', '90px'],
-    ['iskonto_orani', 'İsk. %', 'number', '65px'],
-    ['kdv_orani', 'KDV %', 'number', '60px'],
-    ['kdv_tutari', 'KDV', 'number', '85px'],
-    ['tutar', 'Tutar', 'number', '95px'],
-    ['psf', 'PSF', 'number', '85px']
+    ['birim_fiyat', 'Birim fiyat', 'sayi', '90px', '6'],
+    ['iskonto_orani', 'İsk. %', 'sayi', '65px', '4', 'data-kesin'],
+    ['kdv_orani', 'KDV %', 'sayi', '60px', '2'],
+    ['kdv_tutari', 'KDV', 'sayi', '85px', '2'],
+    ['tutar', 'Tutar', 'sayi', '95px', '2'],
+    ['psf', 'PSF', 'sayi', '85px', '2']
   ];
   // Katalogdaki alis fiyatina gore degisim (MF dahil birim maliyet)
   const degisimRozeti = (k) =>
@@ -1547,7 +1547,7 @@
     const altBilgi = k.ilac_id || (k.uyari_bayraklari && k.uyari_bayraklari.length);
     const partiBilgi = [k.parti_no && `Parti ${k.parti_no}`, k.skt && `SKT ${UI.tarih(k.skt)}`].filter(Boolean).join(' · ');
     // data-sira: alan kaynağı (Paket 18) kalem sırasıyla bağlanır; data-bagli: hafızadan bağlı satır da eşleşmiş sayılır
-    return `<tr data-kalem-id="${Number(k.id) || ''}" data-sira="${Number(k.sira) || ''}" data-anahtar="${UI.esc(k._anahtar ?? (Number(k.id) || ''))}" data-bagli="${k.ilac_id ? '1' : ''}" data-ilac="${k.ilac_kaynak === 'hafiza' ? '' : Number(k.ilac_id) || ''}" data-parti="${UI.esc(k.parti_no || '')}" data-skt="${UI.esc(k.skt || '')}" data-guven="${UI.esc(k.guven || 'yuksek')}" class="${guvenSinif}">${KOLON.map(([a, etiket, tur, gen]) => `<td style="padding:2px"><input data-a="${a}" aria-label="${etiket}" type="${tur}" ${tur === 'number' ? 'step="any"' : ''} value="${UI.esc(sayi(k[a]))}" style="width:${gen};min-width:${gen}"${a === 'urun_adi' ? ' list="fa-urun-listesi" autocomplete="off"' : ''}${a === 'barkod' ? ' inputmode="numeric" title="Barkodu okutun ya da yazın: katalogdaki ürün ve son alış bilgisi dolar"' : ''}${OTOMATIK.includes(a) && sayi(k[a]) !== '' ? ' data-elle="1"' : ''}${OTOMATIK.includes(a) ? ' placeholder="otomatik"' : ''} />${a === 'urun_adi' && altBilgi ? `<div class="fa-bag" style="margin-top:2px;white-space:nowrap">${katalogRozeti(k)}${bayrakRozetleri(k)}</div>` : ''}${a === 'psf' ? psfRozeti(k) : ''}${a === 'urun_adi' && partiBilgi ? `<div class="form-ipucu">${UI.esc(partiBilgi)}</div>` : ''}</td>`).join('')}<td style="padding:2px;white-space:nowrap">${degisimRozeti(k)} <input type="checkbox" data-sec class="fa-satir-sec" aria-label="Satırı seç (toplu düzenleme ve kopyalama)" title="Toplu düzenleme ve kopyalama için seç" /> <button type="button" class="secondary" data-sil title="Satırı sil">✕</button> <button type="button" class="secondary" data-bol title="Satırı ikiye böl (miktar, MF, tutar ve KDV paylaştırılır)">÷</button> <button type="button" class="secondary" data-birlestir title="Üstteki satırla birleştir (miktar, MF, tutar ve KDV toplanır)">↑⊕</button></td></tr>`;
+    return `<tr data-kalem-id="${Number(k.id) || ''}" data-sira="${Number(k.sira) || ''}" data-anahtar="${UI.esc(k._anahtar ?? (Number(k.id) || ''))}" data-bagli="${k.ilac_id ? '1' : ''}" data-ilac="${k.ilac_kaynak === 'hafiza' ? '' : Number(k.ilac_id) || ''}" data-parti="${UI.esc(k.parti_no || '')}" data-skt="${UI.esc(k.skt || '')}" data-guven="${UI.esc(k.guven || 'yuksek')}" class="${guvenSinif}">${KOLON.map(([a, etiket, tur, gen, basamak, ek = '']) => `<td style="padding:2px"><input data-a="${a}" aria-label="${etiket}" ${tur === 'sayi' ? `type="text" inputmode="decimal" data-nokta step="any" data-sayi-alan="${basamak}" ${ek}` : 'type="text"'} value="${UI.esc(sayi(k[a]))}" style="width:${gen};min-width:${gen}"${a === 'urun_adi' ? ' list="fa-urun-listesi" autocomplete="off"' : ''}${a === 'barkod' ? ' inputmode="numeric" title="Barkodu okutun ya da yazın: katalogdaki ürün ve son alış bilgisi dolar"' : ''}${OTOMATIK.includes(a) && sayi(k[a]) !== '' ? ' data-elle="1"' : ''}${OTOMATIK.includes(a) ? ' placeholder="otomatik"' : ''} />${a === 'urun_adi' && altBilgi ? `<div class="fa-bag" style="margin-top:2px;white-space:nowrap">${katalogRozeti(k)}${bayrakRozetleri(k)}</div>` : ''}${a === 'psf' ? psfRozeti(k) : ''}${a === 'urun_adi' && partiBilgi ? `<div class="form-ipucu">${UI.esc(partiBilgi)}</div>` : ''}</td>`).join('')}<td style="padding:2px;white-space:nowrap">${degisimRozeti(k)} <input type="checkbox" data-sec class="fa-satir-sec" aria-label="Satırı seç (toplu düzenleme ve kopyalama)" title="Toplu düzenleme ve kopyalama için seç" /> <button type="button" class="secondary" data-sil title="Satırı sil">✕</button> <button type="button" class="secondary" data-bol title="Satırı ikiye böl (miktar, MF, tutar ve KDV paylaştırılır)">÷</button> <button type="button" class="secondary" data-birlestir title="Üstteki satırla birleştir (miktar, MF, tutar ve KDV toplanır)">↑⊕</button></td></tr>`;
   };
 
   function fiyatOzeti(f) {
@@ -1653,6 +1653,7 @@
     govde.addEventListener('input', (e) => {
       const el = e.target.closest('[data-a]');
       if (!el) return;
+      if (SayiAlani.hatali(el)) return; // yazım bitmeden ("1.") satır yeniden hesaplanıp yazılan silinmesin
       const tr = el.closest('tr');
       const a = el.dataset.a;
       if (OTOMATIK.includes(a)) {
@@ -1802,7 +1803,7 @@
       if (f.durum !== 'onaylandi') return '<button type="button" id="fa-stok" disabled title="Önce faturayı onaylayın">Stoğa al</button>';
       return '<button type="button" id="fa-stok">Stoğa al</button>';
     };
-    const alan = (ad, etiket, tur = 'text', ek = '') => `<div><label>${etiket}</label><input name="${ad}" type="${tur}" ${tur === 'number' ? 'step="any"' : ''} value="${UI.esc(sayi(f[ad]))}" ${ek} /></div>`;
+    const alan = (ad, etiket, tur = 'text', ek = '') => `<div><label>${etiket}</label><input name="${ad}" ${tur === 'tutar' ? 'type="text" inputmode="decimal" data-sayi-alan="2" data-nokta' : `type="${tur}"`} value="${UI.esc(sayi(f[ad]))}" ${ek} /></div>`;
     container.innerHTML = `
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px">
         <button class="secondary" id="fa-geri">← Faturalar</button>
@@ -1880,15 +1881,15 @@
             ${alan('ettn', 'ETTN', 'text', 'maxlength="60"')}
             ${alan('para_birimi', 'Para birimi', 'text', 'maxlength="3"')}
             ${alan('vade_gunu', 'Vade günü', 'number', 'min="0" max="1000" step="1" title="Faturada yazan vade gün sayısı; fatura ve vade tarihinden de hesaplanır"')}
-            ${alan('mal_hizmet_toplam', 'Mal/hizmet toplamı', 'number')}
-            ${alan('iskonto', 'Toplam iskonto', 'number')}
-            ${alan('kdv_haric', 'KDV hariç toplam', 'number')}
-            ${alan('kdv', 'KDV toplamı', 'number')}
-            ${alan('toplam', 'Ödenecek toplam', 'number')}
+            ${alan('mal_hizmet_toplam', 'Mal/hizmet toplamı', 'tutar')}
+            ${alan('iskonto', 'Toplam iskonto', 'tutar')}
+            ${alan('kdv_haric', 'KDV hariç toplam', 'tutar')}
+            ${alan('kdv', 'KDV toplamı', 'tutar')}
+            ${alan('toplam', 'Ödenecek toplam', 'tutar')}
             <fieldset id="fa-kdv-dilimleri" style="grid-column:1/-1;border:1px solid var(--border);border-radius:6px;padding:6px 10px"><legend>KDV oranına göre matrah ve KDV</legend>
               <div style="display:flex;flex-direction:column;gap:4px">${[0, 1, 2, 3].map((n) => {
       const d = (f.kdv_dilimleri || [])[n] || {};
-      return `<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center"><input name="kdv_dilim_${n}_oran" type="number" step="any" min="0" max="100" aria-label="${n + 1}. KDV oranı (%)" placeholder="KDV %" value="${UI.esc(sayi(d.oran))}" style="width:80px" /><input name="kdv_dilim_${n}_matrah" type="number" step="any" aria-label="${n + 1}. matrah" placeholder="Matrah" value="${UI.esc(sayi(d.matrah))}" style="width:120px" /><input name="kdv_dilim_${n}_kdv" type="number" step="any" aria-label="${n + 1}. KDV tutarı" placeholder="KDV tutarı" value="${UI.esc(sayi(d.kdv))}" style="width:120px" /></div>`;
+      return `<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center"><input name="kdv_dilim_${n}_oran" type="text" inputmode="decimal" data-sayi-alan="4" data-kesin data-nokta step="any" min="0" max="100" aria-label="${n + 1}. KDV oranı (%)" placeholder="KDV %" value="${UI.esc(sayi(d.oran))}" style="width:80px" /><input name="kdv_dilim_${n}_matrah" type="text" inputmode="decimal" data-sayi-alan="2" data-nokta step="any" aria-label="${n + 1}. matrah" placeholder="Matrah" value="${UI.esc(sayi(d.matrah))}" style="width:120px" /><input name="kdv_dilim_${n}_kdv" type="text" inputmode="decimal" data-sayi-alan="2" data-nokta step="any" aria-label="${n + 1}. KDV tutarı" placeholder="KDV tutarı" value="${UI.esc(sayi(d.kdv))}" style="width:120px" /></div>`;
     }).join('')}</div></fieldset>
             <div style="grid-column:1/-1"><label>Not</label><input name="notlar" value="${UI.esc(f.notlar || '')}" maxlength="300" /></div>
           </div>
@@ -3758,8 +3759,8 @@
                 <option value="">Tümü</option>
                 ${Object.entries(ARSIV_BELGE_TURU).map(([k, ad]) => `<option value="${k}" ${f.belge_turu === k ? 'selected' : ''}>${ad}</option>`).join('')}
               </select></div>
-              <div><label>En düşük tutar</label><input name="tutar_min" type="number" step="any" value="${UI.esc(f.tutar_min)}" /></div>
-              <div><label>En yüksek tutar</label><input name="tutar_max" type="number" step="any" value="${UI.esc(f.tutar_max)}" /></div>
+              <div><label>En düşük tutar</label><input name="tutar_min" type="text" inputmode="decimal" data-sayi-alan="2" step="any" value="${UI.esc(f.tutar_min)}" /></div>
+              <div><label>En yüksek tutar</label><input name="tutar_max" type="text" inputmode="decimal" data-sayi-alan="2" step="any" value="${UI.esc(f.tutar_max)}" /></div>
               <div><label>Başlangıç tarihi</label><input name="bas" type="date" value="${UI.esc(f.bas)}" /></div>
               <div><label>Bitiş tarihi</label><input name="bit" type="date" value="${UI.esc(f.bit)}" /></div>
               <div><label>Vade başlangıç</label><input name="vade_bas" type="date" value="${UI.esc(f.vade_bas)}" /></div>

@@ -105,7 +105,7 @@
             <div data-hesap="alinan" hidden><label for="cs-musteri-ara">${WebDil.t('Hangi müşterinin borcundan düşsün? (isteğe bağlı)')}</label>${window.UrunSecici.html({ id: 'cs-musteri', musteri: true, gerekli: false })}</div>
             <div><label for="cs-taraf">Kimden / Kime</label><input id="cs-taraf" name="taraf" list="cs-taraflar" required maxlength="200" />
               <datalist id="cs-taraflar">${tedarikciler.map((t) => `<option value="${UI.esc(t.firma_adi)}">`).join('')}</datalist></div>
-            <div><label for="cs-tutar">Tutar (TL)</label><input id="cs-tutar" name="tutar" type="number" min="0.01" step="0.01" required /></div>
+            <div><label for="cs-tutar">Tutar (TL)</label><input id="cs-tutar" name="tutar" type="text" inputmode="decimal" data-sayi-alan="2" min="0.01" step="0.01" required /></div>
             <div><label for="cs-vade">Vade tarihi</label><input id="cs-vade" name="vade_tarihi" type="date" required /></div>
             <div><label for="cs-duzenleme">Düzenleme tarihi</label><input id="cs-duzenleme" name="duzenleme_tarihi" type="date" /></div>
             <div><label for="cs-belge-no">Çek / senet no</label><input id="cs-belge-no" name="belge_no" maxlength="60" /></div>

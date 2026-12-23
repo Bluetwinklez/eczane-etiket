@@ -1,7 +1,7 @@
 (function () {
   const tl = (n) => UI.tl(n);
   const sayi = (form, ad) => {
-    const v = form.elements[ad] ? String(form.elements[ad].value).replace(',', '.') : '';
+    const v = form.elements[ad] ? form.elements[ad].value : '';
     return v === '' ? undefined : Number(v);
   };
   const sonucHtml = (r, satirlar) =>
@@ -15,13 +15,13 @@
       baslik: 'Kiloya göre doz (çocuk şurubu)',
       form: () => `
         <div><label for="hs-doz-ayar">Hazır ayar</label><select id="hs-doz-ayar" name="ayar">${Object.entries(Hesap.ON_AYARLAR).map(([k, v]) => `<option value="${k}">${UI.esc(v.ad)}</option>`).join('')}<option value="">Elle gir</option></select></div>
-        <div><label for="hs-doz-kilo">Kilo (kg)</label><input id="hs-doz-kilo" name="kilo" type="number" step="0.1" min="0" value="15" /></div>
-        <div><label for="hs-doz-min">Tek doz (mg/kg) en az</label><input id="hs-doz-min" name="minMgKg" type="number" step="0.1" /></div>
-        <div><label for="hs-doz-max">Tek doz (mg/kg) en çok</label><input id="hs-doz-max" name="maxMgKg" type="number" step="0.1" /></div>
-        <div><label for="hs-doz-gunluk">Günlük en çok (mg/kg)</label><input id="hs-doz-gunluk" name="gunlukMaxMgKg" type="number" step="0.1" /></div>
-        <div><label for="hs-doz-ust">Yetişkin tek doz üst sınırı (mg)</label><input id="hs-doz-ust" name="tekDozUst" type="number" /></div>
-        <div><label for="hs-doz-mg">Şurup: … mg</label><input id="hs-doz-mg" name="mg" type="number" step="0.1" /></div>
-        <div><label for="hs-doz-ml">… ml içinde</label><input id="hs-doz-ml" name="ml" type="number" step="0.1" /></div>`,
+        <div><label for="hs-doz-kilo">Kilo (kg)</label><input id="hs-doz-kilo" name="kilo" type="text" inputmode="decimal" data-sayi-alan="3" data-kesin step="0.1" min="0" value="15" /></div>
+        <div><label for="hs-doz-min">Tek doz (mg/kg) en az</label><input id="hs-doz-min" name="minMgKg" type="text" inputmode="decimal" data-sayi-alan="4" data-kesin step="0.1" /></div>
+        <div><label for="hs-doz-max">Tek doz (mg/kg) en çok</label><input id="hs-doz-max" name="maxMgKg" type="text" inputmode="decimal" data-sayi-alan="4" data-kesin step="0.1" /></div>
+        <div><label for="hs-doz-gunluk">Günlük en çok (mg/kg)</label><input id="hs-doz-gunluk" name="gunlukMaxMgKg" type="text" inputmode="decimal" data-sayi-alan="4" data-kesin step="0.1" /></div>
+        <div><label for="hs-doz-ust">Yetişkin tek doz üst sınırı (mg)</label><input id="hs-doz-ust" name="tekDozUst" type="text" inputmode="decimal" data-sayi-alan="4" data-kesin /></div>
+        <div><label for="hs-doz-mg">Şurup: … mg</label><input id="hs-doz-mg" name="mg" type="text" inputmode="decimal" data-sayi-alan="4" data-kesin step="0.1" /></div>
+        <div><label for="hs-doz-ml">… ml içinde</label><input id="hs-doz-ml" name="ml" type="text" inputmode="decimal" data-sayi-alan="4" data-kesin step="0.1" /></div>`,
       bagla(form) {
         const doldur = () => {
           const a = Hesap.ON_AYARLAR[form.ayar.value];
@@ -48,8 +48,8 @@
       id: 'kutu',
       baslik: 'Kutu ne zaman biter?',
       form: () => `
-        <div><label for="hs-kutu-icerik">Kutudaki miktar (tablet / ml)</label><input id="hs-kutu-icerik" name="kutuIcerik" type="number" value="28" /></div>
-        <div><label for="hs-kutu-adedi">Kutu adedi</label><input id="hs-kutu-adedi" name="kutuAdedi" type="number" value="1" min="1" /></div>
+        <div><label for="hs-kutu-icerik">Kutudaki miktar (tablet / ml)</label><input id="hs-kutu-icerik" name="kutuIcerik" type="text" inputmode="decimal" data-sayi-alan="2" value="28" /></div>
+        <div><label for="hs-kutu-adedi">Kutu adedi</label><input id="hs-kutu-adedi" name="kutuAdedi" type="text" inputmode="numeric" role="spinbutton" data-sayi-alan="0" value="1" min="1" /></div>
         <div><label for="hs-kutu-kullanim">Kullanım</label><input id="hs-kutu-kullanim" name="kullanim" value="2x1" placeholder="2x1, 3x5, günde 2 kez 1" /></div>
         <div><label for="hs-kutu-baslangic">Başlangıç</label><input id="hs-kutu-baslangic" name="baslangic" type="date" value="${UI.bugun()}" /></div>`,
       hesapla(form) {
@@ -66,8 +66,8 @@
       id: 'sise',
       baslik: 'Şişe kaç gün yeter?',
       form: () => `
-        <div><label for="hs-sise-ml">Şişe hacmi (ml)</label><input id="hs-sise-ml" name="siseMl" type="number" value="150" /></div>
-        <div><label for="hs-sise-doz">Tek doz (ml)</label><input id="hs-sise-doz" name="tekDozMl" type="number" step="0.5" value="5" /></div>
+        <div><label for="hs-sise-ml">Şişe hacmi (ml)</label><input id="hs-sise-ml" name="siseMl" type="text" inputmode="decimal" data-sayi-alan="2" value="150" /></div>
+        <div><label for="hs-sise-doz">Tek doz (ml)</label><input id="hs-sise-doz" name="tekDozMl" type="text" inputmode="decimal" data-sayi-alan="3" data-kesin step="0.5" value="5" /></div>
         <div><label for="hs-sise-kez">Günde kaç kez</label><input id="hs-sise-kez" name="gundeKez" type="number" value="3" /></div>
         <div><label for="hs-sise-gun">Tedavi süresi (gün, isteğe bağlı)</label><input id="hs-sise-gun" name="tedaviGun" type="number" value="10" /></div>`,
       hesapla(form) {
@@ -79,8 +79,8 @@
       id: 'vki',
       baslik: 'Vücut kitle indeksi ve vücut yüzey alanı',
       form: () => `
-        <div><label for="hs-vki-kilo">Kilo (kg)</label><input id="hs-vki-kilo" name="kilo" type="number" step="0.1" value="70" /></div>
-        <div><label for="hs-vki-boy">Boy (cm)</label><input id="hs-vki-boy" name="boyCm" type="number" value="170" /></div>`,
+        <div><label for="hs-vki-kilo">Kilo (kg)</label><input id="hs-vki-kilo" name="kilo" type="text" inputmode="decimal" data-sayi-alan="3" data-kesin step="0.1" value="70" /></div>
+        <div><label for="hs-vki-boy">Boy (cm)</label><input id="hs-vki-boy" name="boyCm" type="text" inputmode="decimal" data-sayi-alan="2" value="170" /></div>`,
       hesapla(form) {
         const r = Hesap.vki({ kilo: sayi(form, 'kilo'), boyCm: sayi(form, 'boyCm') });
         return sonucHtml(r, [['VKİ', `${f(r.vki)} kg/m² · ${r.sinif}`], ['Vücut yüzey alanı (Mosteller)', `${f(r.vya_m2)} m²`]]);
@@ -91,8 +91,8 @@
       baslik: 'Kreatinin klirensi (Cockcroft-Gault)',
       form: () => `
         <div><label for="hs-kkl-yas">Yaş</label><input id="hs-kkl-yas" name="yas" type="number" value="70" /></div>
-        <div><label for="hs-kkl-kilo">Kilo (kg)</label><input id="hs-kkl-kilo" name="kilo" type="number" value="65" /></div>
-        <div><label for="hs-kkl-kreatinin">Serum kreatinin (mg/dl)</label><input id="hs-kkl-kreatinin" name="kreatinin" type="number" step="0.01" value="1.1" /></div>
+        <div><label for="hs-kkl-kilo">Kilo (kg)</label><input id="hs-kkl-kilo" name="kilo" type="text" inputmode="decimal" data-sayi-alan="3" data-kesin value="65" /></div>
+        <div><label for="hs-kkl-kreatinin">Serum kreatinin (mg/dl)</label><input id="hs-kkl-kreatinin" name="kreatinin" type="text" inputmode="decimal" data-sayi-alan="3" data-kesin step="0.01" value="1.1" /></div>
         <div><label><input type="checkbox" name="kadin" /> Kadın</label></div>`,
       hesapla(form) {
         const r = Hesap.kreatininKlirensi({ yas: sayi(form, 'yas'), kilo: sayi(form, 'kilo'), kreatinin: sayi(form, 'kreatinin'), kadin: form.kadin.checked });
@@ -103,11 +103,11 @@
       id: 'kar',
       baslik: 'Mal fazlası ile maliyet ve kâr',
       form: () => `
-        <div><label for="hs-kar-alis">Alış birim fiyatı</label><input id="hs-kar-alis" name="alis" type="number" step="0.01" value="110" /></div>
-        <div><label for="hs-kar-adet">Adet</label><input id="hs-kar-adet" name="adet" type="number" value="10" /></div>
-        <div><label for="hs-kar-mf">Mal fazlası (MF)</label><input id="hs-kar-mf" name="mf" type="number" value="1" /></div>
-        <div><label for="hs-kar-satis">Satış fiyatı</label><input id="hs-kar-satis" name="satis" type="number" step="0.01" value="150" /></div>
-        <div><label for="hs-kar-kdv">KDV %</label><input id="hs-kar-kdv" name="kdvOrani" type="number" value="10" /></div>
+        <div><label for="hs-kar-alis">Alış birim fiyatı</label><input id="hs-kar-alis" name="alis" type="text" inputmode="decimal" data-sayi-alan="4" step="0.01" value="110" /></div>
+        <div><label for="hs-kar-adet">Adet</label><input id="hs-kar-adet" name="adet" type="text" inputmode="numeric" role="spinbutton" data-sayi-alan="0" value="10" /></div>
+        <div><label for="hs-kar-mf">Mal fazlası (MF)</label><input id="hs-kar-mf" name="mf" type="text" inputmode="numeric" role="spinbutton" data-sayi-alan="0" value="1" /></div>
+        <div><label for="hs-kar-satis">Satış fiyatı</label><input id="hs-kar-satis" name="satis" type="text" inputmode="decimal" data-sayi-alan="2" step="0.01" value="150" /></div>
+        <div><label for="hs-kar-kdv">KDV %</label><input id="hs-kar-kdv" name="kdvOrani" type="text" inputmode="decimal" data-sayi-alan="2" value="10" /></div>
         <div><label><input type="checkbox" name="alisKdvDahil" checked /> Alış fiyatı KDV dahil</label></div>`,
       hesapla(form) {
         const r = Hesap.maliyetKar({ alis: sayi(form, 'alis'), adet: sayi(form, 'adet'), mf: sayi(form, 'mf'), satis: sayi(form, 'satis'), kdvOrani: sayi(form, 'kdvOrani') ?? 10, alisKdvDahil: form.alisKdvDahil.checked });
@@ -132,7 +132,10 @@
       for (const k of KARTLAR) {
         const form = container.querySelector(`form[data-kart="${k.id}"]`);
         const hedef = container.querySelector(`[data-sonuc="${k.id}"]`);
-        const guncelle = () => (hedef.innerHTML = k.hesapla(form));
+        // Okunamayan bir sayı varken eksik ya da varsayılan değerle sonuç gösterilmez
+        const guncelle = () => {
+          hedef.innerHTML = [...form.elements].some(SayiAlani.hatali) ? `<p class="form-ipucu">${UI.esc(WebDil.t('Okunamayan sayıyı düzeltin'))}</p>` : k.hesapla(form);
+        };
         if (k.bagla) k.bagla(form);
         form.addEventListener('submit', (e) => e.preventDefault());
         form.addEventListener('input', guncelle);
