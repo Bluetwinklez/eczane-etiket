@@ -1,0 +1,67 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 60;
+	objects = {
+		EC0000000000000000000001 /* SeciciTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC0000000000000000000002 /* SeciciTest.swift */; };
+		EC0000000000000000000002 /* SeciciTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SeciciTest.swift; sourceTree = "<group>"; };
+		EC0000000000000000000003 /* SeciciTest.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = SeciciTest.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		EC0000000000000000000004 = {isa = PBXGroup; children = (EC0000000000000000000005, EC0000000000000000000006, ); sourceTree = "<group>"; };
+		EC0000000000000000000005 /* SeciciTest */ = {isa = PBXGroup; children = (EC0000000000000000000002, ); path = SeciciTest; sourceTree = "<group>"; };
+		EC0000000000000000000006 /* Products */ = {isa = PBXGroup; children = (EC0000000000000000000003, ); name = Products; sourceTree = "<group>"; };
+		EC0000000000000000000007 /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (EC0000000000000000000001, ); runOnlyForDeploymentPostprocessing = 0; };
+		EC0000000000000000000008 /* SeciciTest */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = EC000000000000000000000B;
+			buildPhases = (EC0000000000000000000007, );
+			buildRules = ();
+			dependencies = ();
+			name = SeciciTest;
+			productName = SeciciTest;
+			productReference = EC0000000000000000000003;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+		EC0000000000000000000009 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {BuildIndependentTargetsInParallel = 1; };
+			buildConfigurationList = EC000000000000000000000A;
+			compatibilityVersion = "Xcode 15.0";
+			developmentRegion = tr;
+			hasScannedForEncodings = 0;
+			knownRegions = (tr, Base, );
+			mainGroup = EC0000000000000000000004;
+			productRefGroup = EC0000000000000000000006;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (EC0000000000000000000008, );
+		};
+		EC000000000000000000000C /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = iphoneos;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		EC000000000000000000000D /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = com.bluetwinklez.eczam.simulatortest;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		EC000000000000000000000A = {isa = XCConfigurationList; buildConfigurations = (EC000000000000000000000C, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Debug; };
+		EC000000000000000000000B = {isa = XCConfigurationList; buildConfigurations = (EC000000000000000000000D, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Debug; };
+	};
+	rootObject = EC0000000000000000000009 /* Project object */;
+}

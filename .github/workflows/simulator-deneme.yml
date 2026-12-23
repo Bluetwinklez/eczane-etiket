@@ -1,0 +1,144 @@
+name: Gerçek telefon uygulaması denemesi
+
+# Yüklü Eczam uygulamasını (Capacitor kabuğu) Android öykünücüsünde ve iOS Simülatöründe açar, aynı
+# çalıştırıcıda başlatılan Eczam sunucusuna bağlar ve ekranları gezer (tests/simulator/).
+# Zorunlu kontrol DEĞİLDİR: macOS çalıştırıcısı her zaman bulunmaz. Yalnız örnek veri; secret gerekmez.
+on:
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: 'Hangi cihazlar'
+        type: choice
+        options: [ikisi, android, ios]
+        default: ikisi
+      strict:
+        description: 'Galeriden gönderilen fatura okunmazsa işi düşür'
+        type: boolean
+        default: false
+  push:
+    branches: [is/simulator-deneme]
+    paths: ['tests/simulator/**', '.github/workflows/simulator-deneme.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: simulator-deneme-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  SIM_KATI: ${{ inputs.strict == true }}
+  SIM_CIKTI: ${{ github.workspace }}/simulator-cikti
+
+jobs:
+  android:
+    if: ${{ inputs.platform != 'ios' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.x
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with:
+          cmdline-tools-version: '13114758'
+          log-accepted-android-sdk-licenses: false
+          packages: platform-tools platforms;android-37.0 build-tools;36.0.0 build-tools;37.0.0
+      - name: Bağımlılıklar
+        run: |
+          (cd web && npm ci --omit=dev)
+          cd mobil-uygulama
+          npm ci
+          npm run senkron:android
+      - name: Debug APK
+        working-directory: mobil-uygulama/android
+        run: ./gradlew --no-daemon :app:assembleDebug
+      - name: Eczam sunucusu (geçici veritabanı, örnek veri)
+        run: |
+          nohup node tests/simulator/sunucu.js "$RUNNER_TEMP/eczam-veri" > "$RUNNER_TEMP/sunucu.log" 2>&1 &
+          curl --retry 40 --retry-delay 1 --retry-all-errors -fsS http://127.0.0.1:3000/api/health
+      - name: Android emülatörü için KVM izni
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-eczam-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Uygulamayı kur ve gez
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
+        env:
+          SIM_UYGULAMA: ${{ github.workspace }}/mobil-uygulama/android/app/build/outputs/apk/debug/app-debug.apk
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back emulated
+          script: node tests/simulator/senaryo.js android
+      - name: Sunucu günlüğü
+        if: always()
+        run: mkdir -p "$SIM_CIKTI" && cp "$RUNNER_TEMP/sunucu.log" "$SIM_CIKTI/" && tail -n 40 "$RUNNER_TEMP/sunucu.log"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: simulator-android
+          path: simulator-cikti
+          retention-days: 14
+
+  ios:
+    if: ${{ inputs.platform != 'android' }}
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.x
+      - name: Bağımlılıklar
+        run: |
+          (cd web && npm ci --omit=dev)
+          cd mobil-uygulama
+          npm ci
+          npm run senkron
+      - name: Simülatör için derle (imzasız)
+        run: |
+          xcodebuild build -quiet \
+            -project mobil-uygulama/ios/App/App.xcodeproj \
+            -scheme App \
+            -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/dd-uygulama" \
+            ARCHS=arm64 CODE_SIGNING_ALLOWED=NO
+          xcodebuild build-for-testing -quiet \
+            -project tests/simulator/ios-secici/Secici.xcodeproj \
+            -scheme SeciciTest \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/dd-secici" \
+            ARCHS=arm64
+      - name: Eczam sunucusu (geçici veritabanı, örnek veri)
+        run: |
+          nohup node tests/simulator/sunucu.js "$RUNNER_TEMP/eczam-veri" > "$RUNNER_TEMP/sunucu.log" 2>&1 &
+          curl --retry 40 --retry-delay 1 --retry-all-errors -fsS http://127.0.0.1:3000/api/health
+      - name: Uygulamayı kur ve gez
+        run: |
+          export SIM_UYGULAMA="$RUNNER_TEMP/dd-uygulama/Build/Products/Debug-iphonesimulator/App.app"
+          SIM_SECICI="$(ls "$RUNNER_TEMP"/dd-secici/Build/Products/*.xctestrun)"
+          export SIM_SECICI
+          node tests/simulator/senaryo.js ios
+      - name: Sunucu günlüğü
+        if: always()
+        run: mkdir -p "$SIM_CIKTI" && cp "$RUNNER_TEMP/sunucu.log" "$SIM_CIKTI/" && tail -n 40 "$RUNNER_TEMP/sunucu.log"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: simulator-ios
+          path: simulator-cikti
+          retention-days: 14
