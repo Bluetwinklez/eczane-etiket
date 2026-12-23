@@ -144,7 +144,9 @@ test('telefonda 390 pikselde “?” düğme verir, yanlış yazılan ürün ve 
   const alan = page.locator('#ai-metin');
   const sor = async (metin) => { await alan.fill(metin); await page.locator('.ai-gonder').click(); };
   await sor('?');
-  await expect(page.locator('.balon.asistan')).toHaveCount(1);
+  // "Yazıyor" balonu da .balon.asistan sınıfındadır; düğmeler ancak cevap gelince sayılır
+  await expect(page.locator('.balon.asistan.yaziyor')).toHaveCount(0);
+  await expect(page.locator('.balon.asistan:not(.yaziyor)')).toHaveCount(1);
   expect(await page.locator('.balon.asistan button').count()).toBeGreaterThanOrEqual(2);
   await sor('mavlin var mı');
   await page.locator('.balon.asistan').last().getByRole('button', { name: 'Mavilin Tablet 20' }).click();
