@@ -11,7 +11,7 @@ const KORUNAN = new RegExp(`^/api/(?:${[
   'musteriler(?:/N/birlestir)?', 'musteri-gruplari(?:/N/tahsilat)?', 'takip/(?:raporlar|olcumler)',
   'kasa-kapanislari(?:/hareketler)?', 'giderler(?:/faturadan)?', 'cek-senet(?:/N/hesaba-isle)?',
   'tedarikciler(?:/kampanyalar|/N/(?:hareketler|avans-dagit))?', 'muhasebe/(?:alis-iadesi|hareket/N/ters-islem)',
-  'banka/(?:hesaplar(?:/N/(?:ekstre|otomatik))?|hareketler/N/(?:eslestir|acikla|geri-al))',
+  'banka/(?:hesaplar(?:/N/(?:ekstre|otomatik))?|hareketler/N/(?:eslestir|acikla|geri-al|kayit))',
   'sgk-alacak/(?:taslak/[0-9-]+|faturalar(?:/N/(?:durum|kesintiler))?|kesintiler/N/geri-al|odemeler(?:/N/(?:dagit|geri-al))?|banka/N)',
   'ilaclar(?:/ice-aktar|/toplu-fiyat|/N/stok)?', 'titck/urune-ekle', 'fiyat-listesi/(?:uygula|planla|ileri)', 'kampanyalar(?:/skt)?',
   'mal-kabul(?:/psf-guncelle|/satis-fiyatlari|/N/(?:faturaya-bagla|geri-al))?', 'siparisler(?:/oneri|/N/kapat)?',

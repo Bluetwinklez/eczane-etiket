@@ -4,6 +4,7 @@ const { db } = require('../db');
 const { requireRole } = require('../auth');
 const { ekstreAyristir } = require('../bankaEkstre');
 const BM = require('../bankaMutabakat');
+const BK = require('../bankaKayit');
 
 const router = express.Router();
 const y2 = (n) => Math.round(n * 100) / 100;
@@ -137,8 +138,7 @@ router.post('/hareketler/:id/eslestir', (req, res) => {
   const { tip, ref } = req.body || {};
   const aday = BM.adaylar(req.user.sube_id, h).find((a) => a.tip === tip && a.ref === String(ref));
   if (!aday) return res.status(400).json({ error: 'Bu kayıt hareketle eşleşmiyor ya da başka bir hareketle eşleştirilmiş' });
-  const not = `${aday.tip_adi} · ${aday.not || ''}${aday.fark ? ` · fark ${aday.fark.toFixed(2)} TL` : ''}`.slice(0, 200);
-  db.prepare("UPDATE banka_hareketleri SET durum = 'eslesti', eslesme_tip = ?, eslesme_ref = ?, eslesme_notu = ?, kullanici_id = ? WHERE id = ?").run(aday.tip, aday.ref, not, req.user.id, h.id);
+  if (!BM.eslesmeYaz(h.id, aday, req.user.id)) return res.status(409).json({ error: 'Hareket zaten kapatılmış; önce geri alın' });
   res.json(db.prepare('SELECT * FROM banka_hareketleri WHERE id = ?').get(h.id));
 });
 
@@ -153,12 +153,25 @@ router.post('/hareketler/:id/acikla', (req, res) => {
   res.json(db.prepare('SELECT * FROM banka_hareketleri WHERE id = ?').get(h.id));
 });
 
-router.post('/hareketler/:id/geri-al', (req, res) => {
+// Kaydi olmayan cikis: hareketten gider ya da tedarikci odemesi olusturulur ve ayni islemde eslestirilir
+const kayitYaniti = (is) => (req, res) => {
+  try {
+    is(req, res);
+  } catch (err) {
+    if (!err.ek) throw err;
+    res.status(err.status).json({ error: err.message, ...err.ek });
+  }
+};
+router.get('/hareketler/:id/kayit', kayitYaniti((req, res) => res.json(BK.kayitOnerisi(req.user.sube_id, req.params.id))));
+router.post('/hareketler/:id/kayit', kayitYaniti((req, res) => res.status(201).json(BK.kayitOlustur(req.user, req.params.id, req.body))));
+
+// Geri alma: hareketten olusturulmus kayit varsa durur; yalniz kullanici isterse o da kaldirilir
+router.get('/hareketler/:id/geri-al', (req, res) => {
   const h = hareketGetir(req);
   if (!h) return res.status(404).json({ error: 'Hareket bulunamadı' });
-  db.prepare("UPDATE banka_hareketleri SET durum = 'bekliyor', eslesme_tip = NULL, eslesme_ref = NULL, eslesme_notu = NULL WHERE id = ?").run(h.id);
-  res.json(db.prepare('SELECT * FROM banka_hareketleri WHERE id = ?').get(h.id));
+  res.json(BK.geriAlmaBilgisi(req.user, h));
 });
+router.post('/hareketler/:id/geri-al', kayitYaniti((req, res) => res.json(BK.eslesmeyiGeriAl(req.user, req.params.id, req.body))));
 
 // Yanlis yuklenen satir: yalnizca bekleyen hareket, yalnizca yonetici
 router.delete('/hareketler/:id', requireRole('admin'), (req, res) => {

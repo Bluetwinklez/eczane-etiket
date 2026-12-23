@@ -42,6 +42,11 @@ after(() => server.kapat());
 
 // tablo: kaydın yazıldığı tablo; istek: her çağrıda yeni hedef gerekiyorsa onu hazırlar. ikinci: yeni kimlikle ikinci kayıt mümkün mü.
 const partiId = () => db.prepare('SELECT id FROM ilac_partileri WHERE ilac_id = ? AND sube_id = ? AND miktar > 0 ORDER BY id LIMIT 1').get(ilac, sube).id;
+const bankaCikisi = async () => {
+  const hesap = (await olustur('/api/banka/hesaplar', { ad: `Banka ${++no}` })).id;
+  const id = db.prepare("INSERT INTO banka_hareketleri (sube_id, hesap_id, tarih, aciklama, tutar, anahtar) VALUES (?, ?, ?, 'Deneme', ?, 'x')").run(sube, hesap, gun(), -(7000 + no)).lastInsertRowid;
+  return `/api/banka/hareketler/${id}/kayit`;
+};
 const acikFatura = async () => (await olustur('/api/faturalar/elle', { tedarikci_ad: 'Deneme Depo', fatura_no: `EL${++no}` })).id;
 const YOLLAR = [
   { ad: 'emanet', tablo: 'emanetler', istek: () => ['/api/emanetler', { yon: 'alinan', karsi_eczane: 'Komşu', ilac_id: ilac, adet: 2 }], ikinci: true, stok: 2 },
@@ -124,6 +129,8 @@ const YOLLAR = [
   { ad: 'fatura iptali', tablo: 'fatura_gecmisi', son: 'faturalar', olay: 'UPDATE', istek: async () => [`/api/faturalar/${await acikFatura()}/iptal`, { gerekce: 'Yanlış fatura' }] },
   { ad: 'SGK faturası', tablo: 'sgk_faturalari', istek: () => ['/api/sgk-alacak/faturalar', { donem: gun().slice(0, 7), grup: 'A', tur: 'ek', dokum_no: `D${++no}`, odenecek: 100 }] },
   { ad: 'banka hesabı', tablo: 'banka_hesaplari', ikinci: true, istek: () => ['/api/banka/hesaplar', { ad: `Banka ${++no}` }] },
+  { ad: 'bankadan gider', tablo: 'giderler', son: 'banka_hareketleri', olay: 'UPDATE', istek: async () => [await bankaCikisi(), { tur: 'gider', kategori: 'kira' }] },
+  { ad: 'bankadan tedarikçi ödemesi', tablo: 'tedarikci_hareketleri', son: 'banka_hareketleri', olay: 'UPDATE', istek: async () => [await bankaCikisi(), { tur: 'tedarikci_odeme', tedarikci_id: tedarikci, avans_onay: true }] },
   { ad: 'hasta raporu', tablo: 'hasta_raporlari', ikinci: true, istek: () => ['/api/takip/raporlar', { musteri_id: musteri, ilac: 'Deneme', baslangic: '2026-01-01', bitis: '2027-01-01' }] },
   { ad: 'ölçüm', tablo: 'musteri_olcumleri', ikinci: true, istek: () => ['/api/takip/olcumler', { musteri_id: musteri, tip: 'tansiyon', deger1: 120, deger2: 80 }] },
   { ad: 'kampanya', tablo: 'kampanyalar', ikinci: true, istek: () => ['/api/kampanyalar', { ad: 'Deneme', tip: 'yuzde', hedef_tip: 'kategori', hedef_deger: 'Yok', indirim_yuzdesi: 5 }] },

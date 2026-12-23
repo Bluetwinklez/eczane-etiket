@@ -24,10 +24,14 @@ const mesaj = () =>
   `${kilitTarihi().split('-').reverse().join('.')} tarihine kadarki dönem kilitli (muhasebeye kapatıldı). ` +
   'Bu tarihten sonraki bir tarih kullanın ya da yönetici dönem kilidini geri alsın.';
 
+// Gunlerden biri kilitliyse hata metni ve kilit tarihi, degilse null (yaniti yazmayan ortak kayit islevleri icin)
+const kilitHatasi = (...gunler) => (gunler.some(kilitliMi) ? { hata: mesaj(), donem_kilidi: kilitTarihi() } : null);
+
 // Gunlerden biri kilitliyse 409 yazar ve true doner (cagiran hemen return eder)
 function kilitliyseReddet(res, ...gunler) {
-  if (!gunler.some(kilitliMi)) return false;
-  res.status(409).json({ error: mesaj(), donem_kilidi: kilitTarihi() });
+  const kilit = kilitHatasi(...gunler);
+  if (!kilit) return false;
+  res.status(409).json({ error: kilit.hata, donem_kilidi: kilit.donem_kilidi });
   return true;
 }
 
@@ -45,4 +49,4 @@ function kilitAyarla(tarih) {
   return tarih;
 }
 
-module.exports = { kilitTarihi, kilitliMi, kilitliyseReddet, kilitAyarla };
+module.exports = { kilitTarihi, kilitliMi, kilitHatasi, kilitliyseReddet, kilitAyarla };
