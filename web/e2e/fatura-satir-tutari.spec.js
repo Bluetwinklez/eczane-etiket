@@ -54,10 +54,10 @@ test('telefonda miktar değişince tutar yeniden hesaplanır; elle yazılan tuta
   const pencere = page.getByRole('dialog', { name: /fatura kalemleri/ });
   await pencere.locator('[data-duzenle]').first().click();
   const form = pencere.locator('.ft-kalem-form');
-  await form.getByLabel('Tutar', { exact: true }).fill('140');
+  await form.getByRole('textbox', { name: 'Tutar', exact: true }).fill('140');
   await form.getByLabel('Miktar').fill('20');
   await expect(form.locator('[data-kalem-fark]')).toContainText('Tutar uyuşmuyor. Miktar × fiyat: 299,99 ₺');
-  await form.getByLabel('Tutar', { exact: true }).fill('');
+  await form.getByRole('textbox', { name: 'Tutar', exact: true }).fill('');
   await form.getByLabel('Miktar').fill('2');
   await form.getByLabel('Miktar').fill('20');
   await expect(form.locator('[data-kalem-fark]')).toBeHidden();
