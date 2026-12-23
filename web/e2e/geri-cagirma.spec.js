@@ -315,14 +315,15 @@ for (const genislik of [390, 1024]) {
   });
 }
 
-test('telefon: faturayı stoğa alırken geri çağrılan parti onay ister', async ({ page, eczam }) => {
+for (const kayitli of [true, false]) test(`telefon: faturayı stoğa alırken geri çağrılan parti onay ister${kayitli ? '' : '; tedarikçi seçildikten sonra da sorulur'}`, async ({ page, eczam }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const { id, iste, hatalar } = await hazirla(page, eczam);
   await iste('/api/kalite/geri-cagirmalar', { ilac_id: id, parti_no: 'ESKI1' }, 201);
   const db = eczam.veritabani;
   db.prepare('UPDATE ilaclar SET alis_fiyati = 55 WHERE id = ?').run(id);
-  const fatura = Number(db.prepare(`INSERT INTO faturalar (sube_id, kaynak, durum, tedarikci_ad, fatura_no, tarih, toplam, kdv_haric, kdv, para_birimi, belge_tipi, belge_turu)
-    VALUES (1, 'elle', 'onaylandi', 'Sentetik Depo', 'GERI-E2E', '2026-12-10', 110, 100, 10, 'TRY', 'alis', 'alis')`).run().lastInsertRowid);
+  if (kayitli) db.prepare("INSERT INTO tedarikciler (firma_adi, vergi_no) VALUES ('Sentetik Depo', '7800000006')").run();
+  const fatura = Number(db.prepare(`INSERT INTO faturalar (sube_id, kaynak, durum, tedarikci_ad, tedarikci_vkn, fatura_no, tarih, toplam, kdv_haric, kdv, para_birimi, belge_tipi, belge_turu)
+    VALUES (1, 'elle', 'onaylandi', 'Sentetik Depo', '7800000006', 'GERI-E2E', '2026-12-10', 110, 100, 10, 'TRY', 'alis', 'alis')`).run().lastInsertRowid);
   db.prepare(`INSERT INTO fatura_kalemleri (fatura_id, sira, urun_adi, barkod, miktar, mf, birim_fiyat, kdv_orani, kdv_tutari, tutar, ilac_id, parti_no, skt)
     VALUES (?, 1, 'Sentetik Geri Çağrılan', ?, 2, 0, 50, 10, 10, 100, ?, 'eski1', '2030-01-01')`).run(fatura, BARKOD, id);
   const stok = () => db.prepare('SELECT stok FROM ilac_stok WHERE ilac_id = ? AND sube_id = 1').get(id).stok;
@@ -334,6 +335,11 @@ test('telefon: faturayı stoğa alırken geri çağrılan parti onay ister', asy
   const pencere = page.getByRole('dialog', { name: /GERI-E2E fatura kalemleri/ });
   const stogaAl = pencere.getByRole('button', { name: 'Stoğa al' });
   await stogaAl.click();
+  if (!kayitli) {
+    const secim = page.getByRole('dialog', { name: 'Tedarikçiyi seçin' });
+    await secim.locator('[name=kart]').selectOption('yeni');
+    await secim.getByRole('button', { name: 'Borcu bu tedarikçiye yaz' }).click();
+  }
   await expect.poll(() => sorular.length).toBe(1);
   expect(sorular[0]).toContain('Geri çağrılan parti var: Sentetik Geri Çağrılan (parti eski1)');
   await expect(stogaAl).toBeEnabled();
@@ -342,6 +348,7 @@ test('telefon: faturayı stoğa alırken geri çağrılan parti onay ister', asy
   await stogaAl.click();
   await expect(pencere.getByText('Stoğa alındı')).toBeVisible();
   expect([stok(), sorular.length]).toEqual([7, 2]);
+  expect(db.prepare("SELECT h.tip, h.tutar, t.vergi_no FROM tedarikci_hareketleri h JOIN tedarikciler t ON t.id = h.tedarikci_id WHERE h.belge_no = 'GERI-E2E'").all().map((x) => ({ ...x }))).toEqual([{ tip: 'fatura', tutar: 110, vergi_no: '7800000006' }]);
   expect(hatalar).toEqual([]);
 });
 

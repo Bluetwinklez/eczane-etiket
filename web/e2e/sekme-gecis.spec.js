@@ -179,6 +179,7 @@ test('fatura kısayolu başka sayfadayken açık taslağı kapatmaz', async ({ p
 });
 
 test('geciken alış fiyatı önerisi Faturalar sayfasını örtmez', async ({ page, eczam }) => {
+  eczam.veritabani.prepare("INSERT INTO tedarikciler (firma_adi, vergi_no) VALUES ('Sekme Deposu', '4560012345')").run();
   await ac(page, eczam, 'faturalar');
   await page.locator('#fa-xml').setInputFiles(require.resolve('../tests/ornekler/e-fatura-ornek.xml'));
   await expect(page.locator('#fa-kontrol')).toContainText('Onaydan önce kontrol listesi');

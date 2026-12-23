@@ -47,7 +47,8 @@ test('ayni faturadan ayni anda iki "stoga al" istegi stogu bir kez artirir', asy
     const { id } = (await e.post('/api/faturalar/elle')).data;
     db.prepare("UPDATE faturalar SET fatura_no = 'ESZ-1', durum = 'onaylandi' WHERE id = ?").run(id);
     const once = stok(ilac);
-    const govde = { fatura_id: id, kalemler: [{ ilac_id: ilac, adet: 4, mf: 0, alis_fiyati: 10 }] };
+    const tedarikci_id = db.prepare('SELECT id FROM tedarikciler ORDER BY id LIMIT 1').get().id;
+    const govde = { fatura_id: id, tedarikci_id, kalemler: [{ ilac_id: ilac, adet: 4, mf: 0, alis_fiyati: 10 }] };
     const sonuc = await Promise.all([e.post('/api/mal-kabul', govde), e.post('/api/mal-kabul', govde), e.post('/api/mal-kabul', govde)]);
     const durumlar = sonuc.map((r) => r.status).sort();
     assert.deepEqual(durumlar, [201, 409, 409]);

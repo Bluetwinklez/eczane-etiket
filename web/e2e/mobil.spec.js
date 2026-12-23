@@ -753,7 +753,8 @@ test('mobilde fatura kalemleri penceresinden tek dokunusla fatura onaylanir', as
   });
   expect(yanit.status()).toBe(201);
   const { id } = await yanit.json();
-  db.prepare('UPDATE faturalar SET kdv_haric = 100, kdv = 10 WHERE id = ?').run(id);
+  db.prepare("INSERT INTO tedarikciler (firma_adi, vergi_no) VALUES ('Deneme Depo', '7800000004')").run();
+  db.prepare("UPDATE faturalar SET kdv_haric = 100, kdv = 10, tedarikci_vkn = '7800000004' WHERE id = ?").run(id);
   db.prepare(`INSERT INTO fatura_kalemleri
     (fatura_id, sira, urun_adi, barkod, miktar, mf, birim_fiyat, kdv_orani, kdv_tutari, tutar, ilac_id)
     VALUES (?, 1, ?, ?, 2, 0, 50, 10, 10, 100, ?)`).run(id, urun.ad, urun.barkod, urun.id);
@@ -775,7 +776,7 @@ test('mobilde fatura kalemleri penceresinden tek dokunusla fatura onaylanir', as
   expect(await pencere.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
 });
 
-test('mobilde stoğa al: adla eşleşen depo onay ister, eşleşmeyen depoda borç yazılmadığı söylenir', async ({ page, eczam }) => {
+test('mobilde stoğa al: adla eşleşen depo onay ister, eşleşmeyen depoda tedarikçi sorulur ve borç yazılır', async ({ page, eczam }) => {
   await girisYap(page.request, eczam);
   const db = eczam.veritabani;
   const urun = db.prepare("SELECT id, ad, barkod FROM ilaclar WHERE ad LIKE 'Parol%' LIMIT 1").get();
@@ -813,9 +814,20 @@ test('mobilde stoğa al: adla eşleşen depo onay ister, eşleşmeyen depoda bor
 
   pencere = await ac('BORCSUZ-E2E');
   await pencere.getByRole('button', { name: 'Stoğa al' }).click();
-  await expect(page.getByText('Tedarikçi eşleşmediği için borç yazılmadı')).toBeVisible();
+  const secim = page.getByRole('dialog', { name: 'Tedarikçiyi seçin' });
+  await expect(secim.locator('[name="kart"]')).toHaveValue('');
+  expect(kabul('BORCSUZ-E2E')).toBeUndefined();
+  await secim.getByRole('combobox', { name: 'Tedarikçi', exact: true }).selectOption('yeni');
+  await expect(secim.getByLabel('Firma adı')).toHaveValue('Kayıtsız Sentetik Firma');
+  await expect(secim.getByLabel('Vergi no')).toHaveValue('9876543210');
+  expect(await secim.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await secim.getByRole('button', { name: 'Borcu bu tedarikçiye yaz' }).click();
+  await expect(pencere.getByText('Stoğa alındı')).toBeVisible();
   expect(sorular).toHaveLength(2);
-  expect(kabul('BORCSUZ-E2E').tedarikci_id).toBeNull();
+  const yeni = db.prepare("SELECT id, vergi_no FROM tedarikciler WHERE firma_adi = 'Kayıtsız Sentetik Firma'").get();
+  expect(yeni.vergi_no).toBe('9876543210');
+  expect(kabul('BORCSUZ-E2E').tedarikci_id).toBe(yeni.id);
+  expect(db.prepare('SELECT tip, tutar FROM tedarikci_hareketleri WHERE tedarikci_id = ?').all(yeni.id).map((h) => ({ ...h }))).toEqual([{ tip: 'fatura', tutar: 110 }]);
 });
 
 test('mobilde fatura kalemleri penceresinden satir eklenip silinir', async ({ page, eczam }) => {
@@ -2915,6 +2927,7 @@ test('Mobil Fatura Tara doğrulanmış 10+2 kutuyu mal kabul üzerinden stoğa e
   const db = eczam.veritabani;
   const id = Number(db.prepare('INSERT INTO ilaclar(ad,barkod,alis_fiyati,satis_fiyati) VALUES (?,?,0,90)')
     .run('DENEME KREM', '8691234567890').lastInsertRowid);
+  db.prepare("INSERT INTO tedarikciler (firma_adi, vergi_no) VALUES ('DENEME ECZA DEPOSU', '1234567890')").run();
   await page.goto(eczam.base + '/mobil/#/fatura-tara');
   await expect(page.locator('#ft-otomatik-stok')).toBeChecked();
   const resim = await page.evaluate(() => {
@@ -3023,6 +3036,7 @@ test('telefonda eşleşmeyen satırlar ürüne bağlanır, fatura yeniden onayla
   const baska = db.prepare("SELECT id, ad, barkod FROM ilaclar WHERE ad NOT LIKE 'Parol%' AND barkod IS NOT NULL LIMIT 1").get();
   const id = Number(db.prepare(`INSERT INTO faturalar (sube_id, kaynak, durum, tedarikci_ad, tedarikci_vkn, fatura_no, tarih, toplam, kdv_haric, kdv, para_birimi, belge_tipi, belge_turu)
     VALUES (1, 'elle', 'onaylandi', 'Sentetik Depo', '9876543210', 'ESLE-E2E', '2026-12-10', 220, 200, 20, 'TRY', 'alis', 'alis')`).run().lastInsertRowid);
+  db.prepare("INSERT INTO tedarikciler (firma_adi, vergi_no) VALUES ('Sentetik Depo', '9876543210')").run();
   const ekle = db.prepare(`INSERT INTO fatura_kalemleri (fatura_id, sira, urun_adi, miktar, mf, birim_fiyat, kdv_orani, kdv_tutari, tutar)
     VALUES (?, ?, ?, 2, 0, 50, 10, 10, 100)`);
   ekle.run(id, 1, `${parol.ad} DEPO`);

@@ -1,0 +1,138 @@
+// Alış faturasının borcu hangi tedarikçiye yazılacak? Vergi numarası tek karta uymuyorsa kullanıcı seçer:
+// kayıtlı kart (isterse numarası eklenir) ya da faturadaki bilgilerle yeni kart. Ad benzerliği yalnız sıralar, seçmez.
+(() => {
+  const t = (metin, d) => WebDil.t(metin, d);
+  const esc = (s) => UI.esc(s);
+  const SECIN = 'tedarikci_secin';
+
+  function secenekGrubu(baslik, kartlar) {
+    return kartlar.length ? `<optgroup label="${esc(t(baslik))}">${kartlar.map((k) =>
+      `<option value="${Number(k.id)}">${esc(k.firma_adi)}${k.vergi_no ? ` · ${esc(k.vergi_no)}` : ''}</option>`).join('')}</optgroup>` : '';
+  }
+
+  // bilgi: sunucunun { ad, vkn, ayni_vkn, kartlar } yanıtı. Seçim yapılınca tedarikci_secimi nesnesi, vazgeçilince null döner.
+  function sec(bilgi, { mesaj, onayMetni = 'Borcu bu tedarikçiye yaz' } = {}) {
+    const kartlar = bilgi.kartlar || [];
+    const ayni = kartlar.filter((k) => k.ayni_vkn);
+    const benzer = kartlar.filter((k) => !k.ayni_vkn && k.benzer);
+    const diger = kartlar.filter((k) => !k.ayni_vkn && !k.benzer);
+    return new Promise((bitir) => {
+      let sonuc = null;
+      const m = UI.openModal(`<h3>${esc(t('Tedarikçiyi seçin'))}</h3>
+        <p>${esc(mesaj || t('Ürünler stoğa girerken borç da yazılır. Borç hangi tedarikçinin?'))}</p>
+        <p class="form-ipucu">${esc(t('Faturada yazan'))}: <b>${esc(bilgi.ad || '—')}</b> · ${esc(t('Vergi no'))}: <b>${esc(bilgi.vkn || '—')}</b></p>
+        <form id="ts-form" novalidate>
+          <label><input type="radio" name="ts-tur" value="kart" ${kartlar.length ? 'checked' : 'disabled'} /> ${esc(t('Kayıtlı tedarikçi'))}</label>
+          <div id="ts-kart-alani">
+            <select id="ts-kart" aria-label="${esc(t('Kayıtlı tedarikçi'))}"><option value="">${esc(t('Seçin…'))}</option>
+              ${secenekGrubu('Vergi numarası aynı', ayni)}${secenekGrubu('Adı benziyor', benzer)}${secenekGrubu('Tüm tedarikçiler', diger)}</select>
+            <label id="ts-vkn-alani" hidden><input type="checkbox" id="ts-vkn-ekle" /> <span></span></label>
+            <p id="ts-farkli" class="form-ipucu" role="status" hidden></p>
+          </div>
+          <label><input type="radio" name="ts-tur" value="yeni" ${kartlar.length ? '' : 'checked'} /> ${esc(t('Faturadaki bilgilerle yeni tedarikçi aç'))}</label>
+          <div id="ts-yeni-alani">
+            <label for="ts-ad">${esc(t('Firma adı'))}</label><input id="ts-ad" maxlength="200" value="${esc(bilgi.ad || '')}" />
+            <label for="ts-vkn">${esc(t('Vergi no'))}</label><input id="ts-vkn" inputmode="numeric" maxlength="11" value="${esc(bilgi.vkn || '')}" />
+          </div>
+          <p id="ts-hata" class="alan-hatasi" role="alert" hidden></p>
+          <div class="modal-actions"><button type="button" class="secondary" data-kapat>${esc(t('Vazgeç'))}</button><button type="submit">${esc(t(onayMetni))}</button></div>
+        </form>`, { kapaninca: () => bitir(sonuc) });
+      const al = (s) => m.querySelector(s);
+      const tur = () => m.querySelector('[name="ts-tur"]:checked')?.value;
+      const kart = () => kartlar.find((k) => k.id === Number(al('#ts-kart').value));
+      const hataYaz = (metin, alan) => {
+        al('#ts-hata').textContent = metin ? t(metin) : '';
+        al('#ts-hata').hidden = !metin;
+        alan?.focus();
+      };
+      const ciz = () => {
+        const k = kart();
+        al('#ts-kart-alani').hidden = tur() !== 'kart';
+        al('#ts-yeni-alani').hidden = tur() !== 'yeni';
+        const eklenebilir = Boolean(k && bilgi.vkn && !k.vergi_no && !bilgi.ayni_vkn);
+        al('#ts-vkn-alani').hidden = !eklenebilir;
+        al('#ts-vkn-alani span').textContent = t('{vkn} numarasını bu karta da ekle; sonraki faturalar kendiliğinden eşleşir', { vkn: bilgi.vkn });
+        if (!eklenebilir) al('#ts-vkn-ekle').checked = false;
+        const farkli = Boolean(k && bilgi.vkn && k.vergi_no && k.vergi_no !== bilgi.vkn);
+        al('#ts-farkli').hidden = !farkli;
+        al('#ts-farkli').textContent = farkli ? t('Dikkat: bu kartın vergi numarası ({no}) faturadakinden farklı.', { no: k.vergi_no }) : '';
+        hataYaz('');
+      };
+      al('#ts-form').addEventListener('change', ciz);
+      ciz();
+      al('[data-kapat]').addEventListener('click', () => UI.closeModal(m));
+      al('#ts-form').addEventListener('submit', (e) => {
+        e.preventDefault();
+        if (tur() === 'kart') {
+          const k = kart();
+          if (!k) return hataYaz('Listeden bir tedarikçi seçin.', al('#ts-kart'));
+          sonuc = { id: k.id, ...(al('#ts-vkn-ekle').checked ? { vkn_ekle: true } : {}) };
+        } else {
+          const firma_adi = al('#ts-ad').value.trim();
+          const vergi_no = al('#ts-vkn').value.trim();
+          if (!firma_adi) return hataYaz('Firma adını yazın.', al('#ts-ad'));
+          if (vergi_no && !/^\d{10,11}$/.test(vergi_no)) return hataYaz('Vergi/TC kimlik no 10 veya 11 haneli olmalı', al('#ts-vkn'));
+          sonuc = { yeni: { firma_adi, vergi_no: vergi_no || null } };
+        }
+        UI.closeModal(m);
+      });
+    });
+  }
+
+  // istek(secim): sunucu tedarikçi sorarsa pencereyi açıp seçimle yeniden dener. Vazgeçilirse null döner.
+  async function sorarak(istek, secenek) {
+    let secim = null;
+    for (;;) {
+      try {
+        return await istek(secim ? { tedarikci_secimi: secim } : {});
+      } catch (err) {
+        if (err.data?.kod !== SECIN || !err.data.tedarikci) throw err;
+        secim = await sec(err.data.tedarikci, secenek);
+        if (!secim) return null;
+      }
+    }
+  }
+
+  // Stoğa girmiş ama borcu yazılmamış faturanın borcunu yazar; yazıldıysa true
+  async function borcuYaz(f) {
+    const r = await sorarak((ek) => Api.post(`/api/faturalar/${f.id}/tedarikci-hesabina-isle`, { ...ek, revizyon: f.revizyon }),
+      { mesaj: t('Ürünler daha önce stoğa girdi; yalnız {tutar} borç yazılacak, stok değişmeyecek.', { tutar: UI.tl(f.tutar) }) });
+    if (!r) return false;
+    UI.toast(t('{ad} hesabına {tutar} borç yazıldı', { ad: r.tedarikci.firma_adi, tutar: UI.tl(r.tutar) }), 'success');
+    return true;
+  }
+
+  // Ödemeler ve Tedarikçiler ekranındaki "Stoğa alındı, borcu yazılmadı (n)" kartı; kayıt yoksa görünmez
+  async function borcsuzKartiCiz(kutu, sonra) {
+    let liste;
+    try {
+      liste = await Api.get('/api/faturalar/borcu-yazilmayanlar');
+    } catch (err) {
+      kutu.innerHTML = `<div class="card" role="alert">${esc(err.message)}</div>`;
+      return;
+    }
+    if (!kutu.isConnected) return;
+    if (!liste.length) {
+      kutu.innerHTML = '';
+      return;
+    }
+    kutu.innerHTML = `<div class="card" data-borcsuz style="margin-bottom:12px"><h3 style="margin-top:0">${esc(t('Stoğa alındı, borcu yazılmadı ({n})', { n: liste.length }))}</h3>
+      <p class="form-ipucu">${esc(t('Bu ürünler stokta, ama borçları hiçbir tedarikçinin hesabında yok.'))}</p>
+      <div class="tablo-kaydir"><table><thead><tr><th>Tarih</th><th>Tedarikçi</th><th>Fatura No</th><th class="num">Tutar</th><th></th></tr></thead><tbody>
+      ${liste.map((f) => `<tr><td>${esc(f.tarih ? UI.tarih(f.tarih) : '—')}</td><td>${esc(f.tedarikci_ad || '—')}</td>
+        <td><a href="#faturalar?fatura=${Number(f.id)}">${esc(f.fatura_no || `#${f.id}`)}</a></td><td class="num">${esc(UI.tl(f.tutar))}</td>
+        <td><button type="button" data-borc-yaz="${Number(f.id)}">${esc(t('Borcu yaz'))}</button></td></tr>`).join('')}
+      </tbody></table></div></div>`;
+    kutu.querySelectorAll('[data-borc-yaz]').forEach((b) => b.addEventListener('click', UI.kilitli(async () => {
+      try {
+        if (!(await borcuYaz(liste.find((f) => f.id === Number(b.dataset.borcYaz))))) return;
+        sonra?.();
+      } catch (err) {
+        UI.toast(err.message, 'error');
+      }
+      await borcsuzKartiCiz(kutu, sonra);
+    })));
+  }
+
+  window.TedarikciSecimi = { sec, sorarak, borcuYaz, borcsuzKartiCiz };
+})();

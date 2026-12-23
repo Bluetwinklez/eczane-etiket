@@ -11,11 +11,12 @@ async function faturaHazirla(page, eczam) {
   const db = eczam.veritabani;
   const parol = db.prepare("SELECT id, barkod FROM ilaclar WHERE ad LIKE 'Parol%' LIMIT 1").get();
   const urun = Number(db.prepare("INSERT INTO ilaclar (ad, barkod, alis_fiyati, satis_fiyati) VALUES ('SUPRADYN ENERJİ 30 TABLET', '8690000000099', 200, 300)").run().lastInsertRowid);
+  db.prepare("INSERT INTO tedarikciler (firma_adi, vergi_no) VALUES ('Kontrol Deposu', '7800000002')").run();
   const r = await page.request.post(eczam.base + '/api/faturalar/elle', { data: {} });
   const id = (await r.json()).id;
   await page.request.put(`${eczam.base}/api/faturalar/${id}`, {
     data: {
-      tedarikci_ad: 'Kontrol Deposu', fatura_no: 'KD-1', tarih: '2026-12-08', kdv_haric: 300, kdv: 30, toplam: 330,
+      tedarikci_ad: 'Kontrol Deposu', tedarikci_vkn: '7800000002', fatura_no: 'KD-1', tarih: '2026-12-08', kdv_haric: 300, kdv: 30, toplam: 330,
       kalemler: [
         { urun_adi: 'PAROL 500 MG', barkod: parol.barkod, miktar: 10, birim_fiyat: 14.1, kdv_orani: 10, kdv_tutari: 14.1, tutar: 141 },
         { urun_adi: 'Supradyn Enerji 30 Tb', barkod: '8699999999990', miktar: 1, birim_fiyat: 100, kdv_orani: 18, kdv_tutari: 18, tutar: 100 }
@@ -90,7 +91,7 @@ test('fatura kontrol listesi: telefon genisliginde tasma yok; stoga alinan fatur
   expect(onay.status()).toBe(200);
   const mk = await page.request.post(eczam.base + '/api/mal-kabul', {
     data: {
-      fatura_no: 'KD-1', fatura_tarihi: '2026-12-08', fatura_id: id,
+      fatura_no: 'KD-1', fatura_tarihi: '2026-12-08', fatura_id: id, alis_dususu_onay: true,
       kalemler: [{ ilac_id: parol.id, adet: 10, alis_fiyati: 15.51 }, { ilac_id: urun, adet: 1, alis_fiyati: 118 }]
     }
   });
@@ -182,7 +183,8 @@ test('toplu onay: temiz ve dövizli onaylanır, elle kontrol gereken ve sonradan
     expect(r.ok()).toBeTruthy();
     return id;
   };
-  const temiz = await hazirla('TO-TEMIZ');
+  db.prepare("INSERT INTO tedarikciler (firma_adi, vergi_no) VALUES ('Depo TO-TEMIZ', '7800000003')").run();
+  const temiz = await hazirla('TO-TEMIZ', { tedarikci_vkn: '7800000003' });
   const eksik = await hazirla('TO-ELLE', { toplam: 999 });
   const doviz = await hazirla('TO-USD', { para_birimi: 'USD' });
   const degisen = await hazirla('TO-DEGISEN');

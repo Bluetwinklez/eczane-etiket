@@ -164,7 +164,7 @@ test('teslimde elle eşleştirilen fatura satırı sonraki kabullerde aynı ür�
   const e = await girisliIstemci(s.base, 'admin');
   const { id, kalemId } = denemeFaturasi(null, 2, 0);
   const teslim = (ilac_id, anahtar) => e.post('/api/mal-kabul', {
-    fatura_id: id, teslim_istek_anahtari: anahtar.repeat(32),
+    fatura_id: id, tedarikci_id: 1, teslim_istek_anahtari: anahtar.repeat(32),
     kalemler: [{ ilac_id, fatura_kalem_id: kalemId, adet: 1, alis_fiyati: 20 }]
   });
   const [eslesmeyen] = (await e.get(`/api/mal-kabul/uclu?fatura_id=${id}`)).data.kalemler;
@@ -186,7 +186,7 @@ test('eski kabulün lotu aynı ürünün doğru fatura satırından düşülür'
   db.prepare("UPDATE fatura_kalemleri SET parti_no = 'DENEME-A' WHERE id = ?").run(kalemId);
   db.prepare(`INSERT INTO fatura_kalemleri (fatura_id, sira, ilac_id, urun_adi, miktar, birim_fiyat, kdv_orani, parti_no)
     VALUES (?, 2, 1, 'Deneme Urun 1', 1, 20, 0, 'DENEME-B')`).run(id);
-  const onceki = db.prepare('INSERT INTO mal_kabulleri (sube_id, fatura_id) VALUES (1, ?)').run(id).lastInsertRowid;
+  const onceki = db.prepare('INSERT INTO mal_kabulleri (sube_id, fatura_id, tedarikci_id) VALUES (1, ?, 1)').run(id).lastInsertRowid;
   db.prepare(`INSERT INTO mal_kabul_kalemleri (mal_kabul_id, ilac_id, adet, alis_fiyati, birim_maliyet, parti_no)
     VALUES (?, 1, 1, 20, 20, 'DENEME-B')`).run(onceki);
   const onizleme = await e.get(`/api/faturalar/${id}/mal-kabul-onizleme`);
@@ -311,7 +311,7 @@ test('ikinci subenin siparisine erisilemez, eksik teslim gerekceyle stoksuz kapa
     db.prepare("UPDATE kullanicilar SET sube_id = ? WHERE rol = 'eczaci'").run(subeId);
     assert.equal((await eczaci.get(`/api/mal-kabul/uclu?siparis_id=${siparis.id}`)).status, 404);
     assert.equal((await eczaci.post(`/api/siparisler/${siparis.id}/kapat`, { gerekce: 'iptal' })).status, 404);
-    const teslim = await admin.post('/api/mal-kabul', { siparis_id: siparis.id, kalemler: [{ ilac_id: ilac.id, adet: 2, alis_fiyati: 10 }] });
+    const teslim = await admin.post('/api/mal-kabul', { siparis_id: siparis.id, alis_dususu_onay: true, kalemler: [{ ilac_id: ilac.id, adet: 2, alis_fiyati: 10 }] });
     assert.equal(teslim.status, 201);
     assert.equal((await admin.post(`/api/siparisler/${siparis.id}/kapat`, {})).status, 400);
     const kapandi = await admin.post(`/api/siparisler/${siparis.id}/kapat`, { gerekce: 'depo_gonderemedi' });

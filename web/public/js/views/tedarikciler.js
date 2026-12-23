@@ -375,7 +375,7 @@
       const qSorgu = sorgu?.get?.('q') || '';
       if (vadeSorgu || qSorgu) history.replaceState(null, '', '#tedarikciler');
       container.innerHTML = `
-        ${yonetici ? `<div class="card" id="vade-kart">
+        ${yonetici ? `<div id="borcsuz-kart"></div><div class="card" id="vade-kart">
           <div class="kart-bas"><h3>Ödemeler ve Vadeler</h3></div>
           <div class="toolbar">
             <label>Vade aralığı <select id="vade-aralik">${['bugun', 'yarin', '7', '15', '30', 'gecikmis']
@@ -492,6 +492,7 @@
         }
       }));
 
+      if (yonetici) window.TedarikciSecimi.borcsuzKartiCiz(container.querySelector('#borcsuz-kart'), vadeleriYukle);
       await Promise.all([yenile(qSorgu || undefined), vadeleriYukle()]);
     }
   };

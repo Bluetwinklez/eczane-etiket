@@ -441,3 +441,5 @@ body:has(#content #fa-form) #content { overflow: visible; }
 }
 @media (max-width: 1120px) { .fa-cip-satiri > .fa-durum-cipleri { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; } }
 @media (max-width: 600px) { .fa-cip-satiri > #fa-gorunum > summary > span { display: none; } }
+.fa-borc-yok { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
+#fa-kalemler .fa-tutar-fark { text-align: right; }

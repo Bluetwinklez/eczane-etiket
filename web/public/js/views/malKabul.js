@@ -67,17 +67,23 @@
       const yol = `/api/mal-kabul/${Number(b.dataset.gbBagla)}/faturaya-bagla`;
       try {
         let r;
-        try {
+        while (!r) try {
           r = await Api.post(yol, govde);
         } catch (err) {
-          if (err.data?.kod !== 'fazla_teslim') throw err;
-          if (!(await UI.onay(`${err.message} ${WebDil.t('Yine de bağlansın mı?')}`, { onayMetni: 'Bağla' }))) return;
-          r = await Api.post(yol, { ...govde, fazla_onay: true });
+          if (err.data?.kod === 'tedarikci_secin' && err.data.tedarikci && !govde.tedarikci_secimi) {
+            govde.tedarikci_secimi = await window.TedarikciSecimi.sec(err.data.tedarikci, { mesaj: WebDil.t('Giriş faturaya bağlanırken borç da yazılır. Borç hangi tedarikçinin?') });
+            if (!govde.tedarikci_secimi) return;
+          } else if (err.data?.kod === 'alis_dususu' && govde.alis_dususu_onay === undefined) govde.alis_dususu_onay = await dususSor(err.message);
+          else if (err.data?.kod === 'fazla_teslim' && !govde.fazla_onay) {
+            if (!(await UI.onay(`${err.message} ${WebDil.t('Yine de bağlansın mı?')}`, { onayMetni: 'Bağla' }))) return;
+            govde.fazla_onay = true;
+          } else throw err;
         }
         UI.closeModal(m);
         UI.toast(WebDil.t(r.tam === false ? 'Mal kabul #{no} faturaya bağlandı; eksik kutular teslim bekliyor' : 'Mal kabul #{no} faturaya bağlandı; stok değişmedi', { no: r.mal_kabul_id }), 'success');
         for (const u of r.uyarilar || []) UI.toast(u, 'info');
         await baglandi();
+        if (r.fiyat_onerileri?.length) fiyatOnerisiGoster(r.fiyat_onerileri);
       } catch (err) {
         UI.toast(err.message, 'error');
       } finally {
@@ -102,6 +108,9 @@
       });
     });
   }
+
+  // Alış fiyatı yarısından fazla düşüyor: true yeni fiyat yazılır, false eski fiyat kalır (stok iki durumda da girer)
+  const dususSor = (mesaj) => UI.onay(`${mesaj} ${WebDil.t('Katalogdaki alış fiyatı yenisiyle değişsin mi?')}`, { baslik: 'Alış fiyatı çok düştü', onayMetni: 'Yeni fiyatı yaz', vazgecMetni: 'Eski fiyat kalsın' });
 
   function psfHtml(u, belgeId, kalemId) {
     if (!u) return kalemId ? `<div data-psf-kalem="${UI.esc(kalemId)}"></div>` : '';
@@ -733,6 +742,16 @@
           } catch (err) {
             // Ayni fatura daha once islenmis ya da ayni mal faturasiz girilmis: eczaci bilerek onaylarsa yine kaydedilir
             const kod = err.data?.kod;
+            if (kod === 'tedarikci_secin' && err.data.tedarikci) {
+              const secim = await window.TedarikciSecimi.sec(err.data.tedarikci);
+              if (!secim) return;
+              onaylar.tedarikci_secimi = secim;
+              continue;
+            }
+            if (kod === 'alis_dususu' && onaylar.alis_dususu_onay === undefined) {
+              onaylar.alis_dususu_onay = await dususSor(err.message);
+              continue;
+            }
             const onay = kod === 'faturasiz_kabul_var' ? 'faturasiz_kabul_onay' : kod === 'skt_gecmis' ? 'skt_gecmis_onay' : kod === 'geri_cagirma' ? 'geri_cagirma_onay' : err.data?.mukerrer ? 'mukerrer_onay' : null;
             if (!onay || onaylar[onay]) throw err;
             if (faturaId && onay !== 'skt_gecmis_onay' && onay !== 'geri_cagirma_onay') {
@@ -788,7 +807,7 @@
       ${liste
         .map(
           (o, i) => `<tr><td><input type="checkbox" data-sec="${i}" ${o.onerilen_satis && o.degisim_yuzde > 0 ? 'checked' : ''} style="width:auto" aria-label="${UI.esc(o.ad)} ${WebDil.t('seç')}" /></td><td>${UI.esc(o.ad)}</td><td class="num">${UI.tl(o.eski_alis)}</td><td class="num">${UI.tl(o.yeni_alis)}</td>
-            <td class="num"><span class="badge ${o.degisim_yuzde > 0 ? 'danger' : 'ok'}">${o.degisim_yuzde > 0 ? '+' : ''}%${o.degisim_yuzde.toLocaleString('tr-TR')}</span></td><td class="num">${UI.tl(o.satis_fiyati)}</td>
+            <td class="num">${o.degisim_yuzde === null ? '—' : `<span class="badge ${o.degisim_yuzde > 0 ? 'danger' : 'ok'}">${o.degisim_yuzde > 0 ? '+' : ''}%${o.degisim_yuzde.toLocaleString('tr-TR')}</span>`}</td><td class="num">${UI.tl(o.satis_fiyati)}</td>
             <td><input type="text" inputmode="decimal" data-sayi-alan="2" step="0.01" min="0" data-fiyat="${i}" value="${o.onerilen_satis ?? ''}" style="width:100px" aria-label="${UI.esc(o.ad)} ${WebDil.t('Yeni satış fiyatı')}" /></td></tr>`
         )
         .join('')}</tbody></table></div>

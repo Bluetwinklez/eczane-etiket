@@ -1476,3 +1476,5 @@ th.num .fa-sirala { text-align: right; width: 100%; }
   .fa-sirala { min-width: 36px; min-height: 36px; }
   .gst-bolum-baslik a { display: inline-flex; align-items: center; min-width: 36px; min-height: 36px; justify-content: flex-end; }
 }
+
+.fa-tutar-fark { color: var(--ez-crit, var(--danger)); font-size: 0.8125rem; white-space: nowrap; }

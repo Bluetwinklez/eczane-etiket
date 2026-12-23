@@ -31,7 +31,7 @@ async function kur(t, firmaAdi) {
   const ted = (await e.post('/api/tedarikciler', { firma_adi: firmaAdi })).data;
   const stogaAl = async (f) => {
     const r = await e.post('/api/mal-kabul', { tedarikci_id: ted.id, fatura_id: f.id, fatura_no: f.no, fatura_tarihi: f.tarih,
-      vade_tarihi: f.vade, kalemler: [{ ilac_id: ilac(), adet: 1, alis_fiyati: f.toplam, fatura_kalem_id: f.kalem }] });
+      vade_tarihi: f.vade, alis_dususu_onay: true, kalemler: [{ ilac_id: ilac(), adet: 1, alis_fiyati: f.toplam, fatura_kalem_id: f.kalem }] });
     assert.equal(r.status, 201, JSON.stringify(r.data));
     return r.data.id;
   };

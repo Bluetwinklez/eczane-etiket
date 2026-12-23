@@ -141,7 +141,7 @@ test('eksik ve fazla: eksik kutu parçalı teslimde kalır, sonradan gelince bor
 
 test('bir giriş satırı iki fatura satırına bölünür, aynı parti önce eşleşir, geri almada eklenen satır silinir', async () => {
   const [a, ted] = [urun(), depo()];
-  const kabul = await giris(ted, [{ ilac_id: a, adet: 8, alis_fiyati: 1, parti_no: 'P2', skt: '2032-05-31' }]);
+  const kabul = await giris(ted, [{ ilac_id: a, adet: 8, alis_fiyati: 1, parti_no: 'P2', skt: '2032-05-31' }], { alis_dususu_onay: true });
   const f = fatura(ted, [{ ilac: a, miktar: 5, fiyat: 10, parti_no: 'P1' }, { ilac: a, miktar: 5, fiyat: 20, parti_no: 'P2' }]);
   const once = goruntu(kabul, f, [a], ted);
   assert.equal((await bagla(kabul, f)).status, 200);

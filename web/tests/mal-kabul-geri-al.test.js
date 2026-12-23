@@ -30,7 +30,7 @@ function ortam() {
 }
 
 async function stogaAl(e, f, ted, kalemler) {
-  const r = await e.post('/api/mal-kabul', { fatura_id: f.id, tedarikci_id: ted, kalemler });
+  const r = await e.post('/api/mal-kabul', { fatura_id: f.id, tedarikci_id: ted, alis_dususu_onay: true, kalemler });
   assert.equal(r.status, 201, JSON.stringify(r.data));
   return r.data;
 }

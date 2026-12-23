@@ -85,7 +85,7 @@
       mesgulMu: () => mesgul,
       mesgulYap(v) {
         mesgul = v;
-        for (const el of d.querySelectorAll('button, input')) el.disabled = v;
+        for (const el of d.querySelectorAll('button, input, select')) el.disabled = v;
       },
       hataYaz(m) {
         hata.textContent = m || '';
@@ -235,7 +235,87 @@
     });
   }
 
+  // Borcun yazılacağı tedarikçi: kayıtlı kart ya da faturadaki bilgilerle yeni kart. gonder(secim) hatada fırlatır.
+  function tedarikciSecAc({ pencere, acici, bilgi, esc, gonder, hataMesaji }) {
+    const kartlar = bilgi.kartlar || [];
+    const grup = (ad, liste) => (liste.length ? `<optgroup label="${ad}">${liste.map((k) => `<option value="${esc(k.id)}">${esc(k.firma_adi)}${k.vergi_no ? ` · ${esc(k.vergi_no)}` : ''}</option>`).join('')}</optgroup>` : '');
+    const p = pencereAc({
+      pencere, acici, esc, baslik: 'Tedarikçiyi seçin',
+      icerik: `<p>Ürünler stoğa girerken borç da yazılır. Borç hangi tedarikçinin?</p>
+        <p class="ft-esle-not"><span>Faturada yazan</span>: <strong>${esc(bilgi.ad || '—')}</strong> · <span>Vergi no</span>: <strong>${esc(bilgi.vkn || '—')}</strong></p>
+        <form class="ft-esle-form" novalidate>
+          <label class="ft-kalem-alan"><span>Tedarikçi</span><select name="kart"><option value="">Seçin…</option>
+            ${grup('Vergi numarası aynı', kartlar.filter((k) => k.ayni_vkn))}${grup('Adı benziyor', kartlar.filter((k) => !k.ayni_vkn && k.benzer))}${grup('Tüm tedarikçiler', kartlar.filter((k) => !k.ayni_vkn && !k.benzer))}
+            <option value="yeni">+ Yeni tedarikçi aç</option></select></label>
+          <label class="ft-ocr-secim" data-ts-vkn hidden><input type="checkbox" name="vkn_ekle" /> <span>Faturadaki vergi numarasını bu karta da ekle</span></label>
+          <p class="ft-kalem-uyari" data-ts-farkli hidden>Dikkat: bu kartın vergi numarası faturadakinden farklı.</p>
+          <div data-ts-yeni hidden>
+            <label class="ft-kalem-alan"><span>Firma adı</span><input name="firma_adi" maxlength="200" value="${esc(bilgi.ad || '')}" /></label>
+            <label class="ft-kalem-alan"><span>Vergi no</span><input name="vergi_no" inputmode="numeric" maxlength="11" value="${esc(bilgi.vkn || '')}" /></label>
+          </div>
+          <div class="ft-kalem-form-dugmeler"><button type="submit" class="hap siyah">Borcu bu tedarikçiye yaz</button></div></form>`
+    });
+    const form = p.kok.querySelector('form');
+    const secili = () => kartlar.find((k) => String(k.id) === form.elements.kart.value);
+    form.elements.kart.addEventListener('change', () => {
+      const k = secili();
+      const eklenebilir = Boolean(k && bilgi.vkn && !k.vergi_no && !bilgi.ayni_vkn);
+      p.kok.querySelector('[data-ts-vkn]').hidden = !eklenebilir;
+      if (!eklenebilir) form.elements.vkn_ekle.checked = false;
+      p.kok.querySelector('[data-ts-farkli]').hidden = !(k && bilgi.vkn && k.vergi_no && k.vergi_no !== bilgi.vkn);
+      p.kok.querySelector('[data-ts-yeni]').hidden = form.elements.kart.value !== 'yeni';
+      p.hataYaz('');
+    });
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (p.mesgulMu()) return;
+      let secim;
+      if (form.elements.kart.value === 'yeni') {
+        const firma_adi = form.elements.firma_adi.value.trim();
+        const vergi_no = form.elements.vergi_no.value.trim();
+        if (!firma_adi) return p.hataYaz('Firma adını yazın.');
+        if (vergi_no && !/^\d{10,11}$/.test(vergi_no)) return p.hataYaz('Vergi/TC kimlik no 10 veya 11 haneli olmalı');
+        secim = { yeni: { firma_adi, vergi_no: vergi_no || null } };
+      } else {
+        const k = secili();
+        if (!k) return p.hataYaz('Listeden bir tedarikçi seçin.');
+        secim = { id: k.id, ...(form.elements.vkn_ekle.checked ? { vkn_ekle: true } : {}) };
+      }
+      await kaydedipKapat(p, () => gonder(secim), hataMesaji);
+    });
+    form.elements.kart.focus();
+  }
+
+  // Satır formunda miktar, fiyat, iskonto ya da KDV oranı değişince tutar ve KDV yeniden hesaplanır.
+  // Kullanıcının yazdığı tutar korunur; o zaman fark formda hemen görünür.
+  function kalemHesabiBagla(form, para) {
+    const y2 = (n) => Math.round(Number((n * 100).toPrecision(12))) / 100;
+    const oku = (ad) => global.SayiOku.alan(form.elements[ad]);
+    const yazildi = {};
+    const not = form.querySelector('[data-kalem-fark]');
+    const yaz = (ad, n) => {
+      form.elements[ad].value = global.SayiOku.yaz(n);
+      const okunan = form.elements[ad].nextElementSibling;
+      if (okunan?.classList.contains('sayi-okunan')) okunan.hidden = true;
+    };
+    form.addEventListener('input', (e) => {
+      const ad = e.target.name;
+      if (ad === 'tutar' || ad === 'kdv_tutari') yazildi[ad] = e.target.value.trim() !== '';
+      const [miktar, fiyat, iskonto, oran] = ['miktar', 'birim_fiyat', 'iskonto_orani', 'kdv_orani'].map(oku);
+      const hesap = miktar === null || fiyat === null ? NaN : y2(miktar * fiyat * (1 - (iskonto || 0) / 100));
+      if (['miktar', 'birim_fiyat', 'iskonto_orani', 'tutar'].includes(ad) && !yazildi.tutar && Number.isFinite(hesap)) yaz('tutar', hesap);
+      const tutar = oku('tutar');
+      if (['miktar', 'birim_fiyat', 'iskonto_orani', 'tutar', 'kdv_orani', 'kdv_tutari'].includes(ad) && !yazildi.kdv_tutari
+        && oran !== null && tutar !== null && Number.isFinite(tutar * oran)) yaz('kdv_tutari', y2((tutar * oran) / 100));
+      const farkli = yazildi.tutar && Number.isFinite(hesap) && Number.isFinite(tutar) && Math.abs(tutar - hesap) >= 0.015;
+      not.hidden = !farkli;
+      not.textContent = farkli ? `Tutar uyuşmuyor. Miktar × fiyat: ${para(hesap)}` : '';
+    });
+  }
+
   global.FaturaEslestirme = {
+    kalemHesabiBagla,
+    tedarikciSecAc,
     duzenlenebilirMi, eslesmeyenler, stokEngeliMetni, baslikDegisiklikleri, satirOnerileri, kartHtml, uyarilarHtml, eslestirmeAc, baslikAc
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = global.FaturaEslestirme;

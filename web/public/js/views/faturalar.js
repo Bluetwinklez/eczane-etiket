@@ -1715,7 +1715,7 @@
       bayrakRozetleri(k), degisimRozeti(k),
       partiBilgi ? `<span class="form-ipucu">${UI.esc(partiBilgi)}</span>` : '', psfRozeti(k)
     ].join('');
-    const hucre = ([a, etiket, tur, gen, basamak, ek = '']) => `<td><input data-a="${a}" aria-label="${etiket}" ${tur === 'sayi' ? `type="text" inputmode="decimal" data-nokta step="any" data-sayi-alan="${basamak}" ${ek}` : 'type="text"'} value="${UI.esc(sayi(a === 'birim' ? birimAdi(k[a]) : k[a]))}" style="min-width:${gen}"${a === 'birim' && k[a] ? ` data-ham="${UI.esc(k[a])}"` : ''}${a === 'urun_adi' ? ` list="fa-urun-listesi" autocomplete="off" title="${UI.esc(k[a] || '')}"` : ''}${a === 'barkod' ? ' inputmode="numeric" title="Barkodu okutun ya da yazın: katalogdaki ürün ve son alış bilgisi dolar"' : ''}${OTOMATIK.includes(a) && sayi(k[a]) !== '' ? ' data-elle="1"' : ''}${OTOMATIK.includes(a) ? ' placeholder="otomatik"' : ''} />${a === 'urun_adi' && altBilgi.trim() ? `<div class="fa-bag">${altBilgi}</div>` : ''}</td>`;
+    const hucre = ([a, etiket, tur, gen, basamak, ek = '']) => `<td><input data-a="${a}" aria-label="${etiket}" ${tur === 'sayi' ? `type="text" inputmode="decimal" data-nokta step="any" data-sayi-alan="${basamak}" ${ek}` : 'type="text"'} value="${UI.esc(sayi(a === 'birim' ? birimAdi(k[a]) : k[a]))}" style="min-width:${gen}"${a === 'birim' && k[a] ? ` data-ham="${UI.esc(k[a])}"` : ''}${a === 'urun_adi' ? ` list="fa-urun-listesi" autocomplete="off" title="${UI.esc(k[a] || '')}"` : ''}${a === 'barkod' ? ' inputmode="numeric" title="Barkodu okutun ya da yazın: katalogdaki ürün ve son alış bilgisi dolar"' : ''}${OTOMATIK.includes(a) && sayi(k[a]) !== '' ? ' data-elle="belge"' : ''}${OTOMATIK.includes(a) ? ' placeholder="otomatik"' : ''} />${a === 'tutar' ? '<div class="fa-tutar-fark" hidden></div>' : ''}${a === 'urun_adi' && altBilgi.trim() ? `<div class="fa-bag">${altBilgi}</div>` : ''}</td>`;
     const islemler = kilitli ? '' : `<input type="checkbox" data-sec class="fa-satir-sec" aria-label="Satırı seç (toplu düzenleme ve kopyalama)" title="Toplu düzenleme ve kopyalama için seç" /> <details class="satir-menu islem-menu" data-kaydirirken-konumla><summary aria-label="Satır işlemleri" title="Satır işlemleri">⋯</summary><div class="satir-menu-liste">
         <button type="button" class="secondary" data-bol title="Miktar, MF, tutar ve KDV paylaştırılır">Satırı ikiye böl</button>
         <button type="button" class="secondary" data-birlestir title="Miktar, MF, tutar ve KDV toplanır">Üstteki satırla birleştir</button>
@@ -1796,6 +1796,12 @@
     const oran = sayiAl('kdv_orani');
     if (!kdv.dataset.elle && oran !== null && !bos(tutar) && Number.isFinite(Number(tutar.value) * oran)) kdv.value = String(y2((Number(tutar.value) * oran) / 100));
   }
+  // Yazılan tutar ile miktar × fiyat − iskonto arasındaki fark (TL); eksik alanda 0
+  function tutarFarki(tr) {
+    const [miktar, fiyat, tutar] = ['miktar', 'birim_fiyat', 'tutar'].map((a) => (bos(deger(tr, a)) ? NaN : Number(deger(tr, a).value)));
+    const fark = tutar - y2(miktar * fiyat * (1 - (Number(deger(tr, 'iskonto_orani').value) || 0) / 100));
+    return Number.isFinite(fark) ? y2(fark) : 0;
+  }
   function satirYardimcilari(form, govde, ozet) {
     const urunListesi = form.querySelector('#fa-urun-listesi');
     const bulunan = new Map();
@@ -1840,7 +1846,12 @@
         if (bos(el)) delete el.dataset.elle;
         else el.dataset.elle = '1';
       }
-      if (['miktar', 'birim_fiyat', 'iskonto_orani', 'kdv_orani', 'tutar'].includes(a)) satiriHesapla(tr);
+      if (['miktar', 'birim_fiyat', 'iskonto_orani', 'kdv_orani', 'tutar'].includes(a)) {
+        const elle = Object.fromEntries(OTOMATIK.map((x) => [x, deger(tr, x).dataset.elle]));
+        const kalan = window.FaturaTablo.alanDegisti({ _elle: elle }, a)._elle;
+        for (const x of OTOMATIK) if (elle[x] && !kalan[x]) delete deger(tr, x).dataset.elle;
+        satiriHesapla(tr);
+      }
       if (a === 'urun_adi') {
         // Ad degisince eski katalog baglantisi gecerli degil (barkod katalogdaysa sunucu yine baglar)
         if (!bulunan.has(el.value)) {
@@ -2009,7 +2020,7 @@
       ${!f.kalemler.length && f.durum !== 'okunuyor' && !kilitli ? `<div class="card" id="fa-elle-kart">
         <span>${f.kaynak === 'elle' ? 'Bu fatura elle giriliyor.' : 'Bu faturanın satırları okunamadı ya da henüz okunmadı.'} Tedarikçi, fatura no ve tutarları yazıp satırları tek tek girebilirsiniz.</span>
         <button type="button" class="secondary" id="fa-elle-gir">Satırları elle gir</button></div>` : ''}
-      ${stokBagli ? `<div class="card fa-ay-not">${f.mal_kabul_id ? 'Bu fatura stoğa alındı' : `Bu fatura kısmen stoğa alındı (mal kabul #${f.bagli_mal_kabul_id})`}; satırları ve tutarları artık değiştirilemez.${f.onay_kontrol ? ` Onaylayan: ${UI.esc(f.onay_kontrol.kullanici)} (${UI.tarih(f.onay_kontrol.zaman)}).` : ''}${cariSatiri(f.cari)}</div>` : ''}
+      ${stokBagli ? `<div class="card fa-ay-not">${f.mal_kabul_id ? 'Bu fatura stoğa alındı' : `Bu fatura kısmen stoğa alındı (mal kabul #${f.bagli_mal_kabul_id})`}; satırları ve tutarları artık değiştirilemez.${f.onay_kontrol ? ` Onaylayan: ${UI.esc(f.onay_kontrol.kullanici)} (${UI.tarih(f.onay_kontrol.zaman)}).` : ''}${cariSatiri(f.cari)}${f.borc_yazilmadi && !f.iptal_tarihi ? `<div id="fa-borc-yok" role="alert" class="fa-borc-yok"><span class="badge danger">Borç yazılmadı</span> <span>${UI.esc(WebDil.t('Ürünler stokta, ama {tutar} borç hiçbir tedarikçinin hesabında yok.', { tutar: UI.tl(f.borc_yazilmadi) }))}</span> <button type="button" id="fa-borc-yaz">Borcu yaz</button></div>` : ''}</div>` : ''}
       ${!f.kalemler.length && f.uyarilar.length ? `<div class="card"><b>Kontrol edin</b><ul>${f.uyarilar.map((u) => `<li>${UI.esc(u)}</li>`).join('')}</ul></div>` : ''}
       <div class="fa-izgara${sayfalar.length ? ' fa-izgara--resimli' : ''}">
         <div class="fa-ay-yan">
@@ -2095,7 +2106,7 @@
           <div class="fa-ay-altlik"><span id="fa-ozet" class="form-ipucu"></span> <button type="button" class="secondary" id="fa-toplam-doldur" title="Faturanın KDV hariç, KDV ve ödenecek toplam alanlarını satırların toplamıyla doldurur">Toplamları satırlardan doldur</button></div>
           <div class="fa-kaydet-cubuk">
             <div class="fa-sabit-toplam" id="fa-sabit-toplam" role="group" aria-label="Fatura toplam özeti">
-              <span data-t="faturada"></span><span data-t="hesaplanan"></span><span data-t="fark"></span><span data-t="kontrol"></span><span data-t="eslesmeyen"></span><span data-t="adet"></span>
+              <span data-t="faturada"></span><span data-t="hesaplanan"></span><span data-t="fark"></span><span data-t="tutarsiz"></span><span data-t="kontrol"></span><span data-t="eslesmeyen"></span><span data-t="adet"></span>
             </div>
             ${kilitli ? '' : '<p class="form-ipucu fa-hata-bilgi" id="fa-hata-bilgi" role="status" aria-live="polite"></p>'}
             ${!kilitli && belgeTuru === 'alis' ? `<label class="form-ipucu"><input type="checkbox" id="fa-stok-sec" ${view.stokSec !== false && ['foto', 'xml'].includes(f.kaynak) ? 'checked' : ''} /> Okuma veya onay sonrası tüm ürünleri stoğa ekle</label>` : ''}
@@ -2319,7 +2330,7 @@
         _ds: { kalemId: tr.dataset.kalemId || '', sira: tr.dataset.sira || '', ilac: tr.dataset.ilac || '', bagli: tr.dataset.bagli || '', parti: tr.dataset.parti || '', skt: tr.dataset.skt || '', guven: tr.dataset.guven || 'yuksek' }
       };
       for (const a of FT.ALANLAR) s[a] = kutuDegeri(deger(tr, a));
-      for (const a of FT.OTOMATIK) if (deger(tr, a)?.dataset.elle) s._elle[a] = true;
+      for (const a of FT.OTOMATIK) if (deger(tr, a)?.dataset.elle) s._elle[a] = deger(tr, a).dataset.elle === 'belge' ? 'belge' : true;
       return s;
     };
     const tabloDurumu = () => satirlarEl().map(trOku);
@@ -2365,6 +2376,14 @@
         el.classList.add(`fa-hucre-${h.seviye}`);
         el.dataset.hata = el.dataset.hata ? `${el.dataset.hata}; ${h.mesaj}` : h.mesaj;
       }
+      // Elle yazılan tutar miktar × fiyatla uyuşmuyorsa fark satırda yazıyla da görünür
+      satirlar.forEach((tr) => {
+        const el = deger(tr, 'tutar');
+        const fark = el.dataset.elle === '1' ? tutarFarki(tr) : 0;
+        const not = tr.querySelector('.fa-tutar-fark');
+        not.hidden = Math.abs(fark) < 0.015;
+        not.textContent = not.hidden ? '' : WebDil.t('miktar × fiyat: {tutar}', { tutar: UI.tl(Number(el.value) - fark) });
+      });
     };
     let kaynaklar = null;
     let kaynakKontrol = 0;
@@ -2380,7 +2399,13 @@
       const adet = (n) => n.toLocaleString('tr-TR', { maximumFractionDigits: 2 });
       yaz('faturada', `Faturada yazan: ${o.faturada === null ? 'okunmadı' : UI.tl(o.faturada)}`);
       yaz('hesaplanan', `Hesaplanan: ${UI.tl(o.hesaplanan)}`);
-      yaz('fark', o.fark === null ? 'Fark: hesaplanamadı' : o.fark === 0 ? 'Fark yok' : `Fark: ${UI.tl(o.fark)}`, `badge ${o.fark === null ? 'warn' : o.fark === 0 ? 'ok' : 'danger'}`);
+      const tutarsiz = satirlarEl().filter((tr) => !tr.querySelector('.fa-tutar-fark').hidden).length;
+      const satirUyarisi = tutarsiz ? WebDil.t('{n} satırda tutar, miktar × fiyatla uyuşmuyor', { n: tutarsiz }) : '';
+      // Toplam tutsa bile yanlış satır varken "Fark yok" yazılmaz; fark varken satır uyarısı onun yanında ayrıca görünür
+      const farkYerine = satirUyarisi && o.fark === 0;
+      yaz('tutarsiz', farkYerine ? '' : satirUyarisi, satirUyarisi && !farkYerine ? 'badge danger' : '');
+      if (farkYerine) yaz('fark', satirUyarisi, 'badge danger');
+      else yaz('fark', o.fark === null ? 'Fark: hesaplanamadı' : o.fark === 0 ? 'Fark yok' : `Fark: ${UI.tl(o.fark)}`, `badge ${o.fark === null ? 'warn' : o.fark === 0 ? 'ok' : 'danger'}`);
       yaz('kontrol', `Kontrol bekleyen alan: ${o.kontrol}`, `badge ${o.kontrol ? 'warn' : 'ok'}`);
       yaz('eslesmeyen', `Eşleşmeyen ürün: ${o.eslesmeyen}`, `badge ${o.eslesmeyen ? 'warn' : 'ok'}`);
       yaz('adet', `Toplam adet: ${adet(o.adet)}${o.mf ? ` + ${adet(o.mf)} MF` : ''} (${o.urun} ürün)`);
@@ -2392,7 +2417,7 @@
         const s = satirlar[i];
         for (const a of FT.OTOMATIK) {
           const el = deger(tr, a);
-          if (s._elle[a] && el.value !== '') el.dataset.elle = '1';
+          if (s._elle[a] && el.value !== '') el.dataset.elle = s._elle[a] === 'belge' ? 'belge' : '1';
           else delete el.dataset.elle;
         }
         tr.dataset.ilac = s._ds.ilac || '';
@@ -2712,7 +2737,19 @@
       let sonuc;
       try {
         const otomatik_stok = onayla && Boolean(form.querySelector('#fa-stok-sec')?.checked);
-        sonuc = await Api.put(`/api/faturalar/${f.id}`, { ...v, kalemler, onayla, otomatik_stok, kontrol_onay, revizyon: f.revizyon });
+        const govdeVerisi = { ...v, kalemler, onayla, otomatik_stok, kontrol_onay, revizyon: f.revizyon };
+        // Tedarikçi bilinmiyorsa sunucu hiçbir şey yazmadan sorar; seçimle onay, stok ve borç birlikte yazılır
+        sonuc = otomatik_stok
+          ? await window.TedarikciSecimi.sorarak((ek) => Api.put(`/api/faturalar/${f.id}`, { ...govdeVerisi, ...ek, tedarikci_sor: true }))
+          : await Api.put(`/api/faturalar/${f.id}`, govdeVerisi);
+        if (!sonuc) {
+          kaydediliyor = false;
+          if (ayniFormMu()) {
+            kilidiAc();
+            onayDurumu();
+          }
+          return;
+        }
       } catch (err) {
         kaydediliyor = false;
         if (ayniFormMu()) {
@@ -2845,6 +2882,14 @@
     const stok = container.querySelector('#fa-stok');
     stok?.addEventListener('click', () => malKabuleGit(f.id));
     // Fiyat farki faturasi: tedarikci cari hesabina islenir. Vergi numarasiyla eslesen tedarikci yoksa secilir.
+    container.querySelector('#fa-borc-yaz')?.addEventListener('click', UI.kilitli(async () => {
+      try {
+        if (!(await window.TedarikciSecimi.borcuYaz({ id: f.id, revizyon: f.revizyon, tutar: f.borc_yazilmadi }))) return;
+        await ayrintiCiz(container, view);
+      } catch (err) {
+        UI.toast(err.message, 'error');
+      }
+    }));
     container.querySelector('#fa-ff-isle')?.addEventListener('click', UI.kilitli(async (e) => {
       const dugme = e.currentTarget;
       const isle = async (tedarikciId) => {
