@@ -2021,7 +2021,22 @@ const WebDil = (() => {
     "SGK başka bir adrese yönlendirdi": "SGK redirected to another address",
     "Şifreniz başka adrese gönderilmedi. Servis adresi değişmiş olabilir; sorun raporunu kaydedin.": "Your password was not sent to the other address. The service address may have changed; save the problem report.",
     "Beklenmeyen bir hata oluştu": "An unexpected error occurred",
-    "Yeniden deneyin. Sürerse sorun raporunu kaydedin.": "Try again. If it continues, save the problem report."
+    "Yeniden deneyin. Sürerse sorun raporunu kaydedin.": "Try again. If it continues, save the problem report.",
+    "Vade durumu": "Due status",
+    "Vade tarihi": "Due date",
+    "Kısmen": "Partly paid",
+    "Borç yok": "Nothing owed",
+    "Geciken": "Overdue amount",
+    "Açık satış yok.": "No open sales.",
+    "Vadesi gelmemiş": "Not yet due",
+    "1-30 gün": "1-30 days",
+    "31-60 gün": "31-60 days",
+    "61-90 gün": "61-90 days",
+    "90 günden fazla": "Over 90 days",
+    "Satışlardan fazla ödeme": "Paid in excess of sales",
+    "Ödeme vadesi girilmediği için geciken tutar ve vade dağılımı hesaplanmaz.": "No payment term is set, so the overdue amount and ageing are not calculated.",
+    "Kurumdan gelen ödemeler en eski satıştan başlayarak düşülür; iade edilen tutar borçtan çıkar.": "Payments from the insurer are applied to the oldest sale first; returned amounts are deducted from what is owed.",
+    "En eski açık satış: #{no}, {tarih}, kalan {tutar}": "Oldest open sale: #{no}, {tarih}, remaining {tutar}"
   };
 
   let dil = 'tr';

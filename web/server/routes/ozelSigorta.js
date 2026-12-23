@@ -11,6 +11,7 @@ const OS = require('../ozelSigorta');
 const router = express.Router();
 const y2 = (n) => Math.round(n * 100) / 100;
 const yonetim = requireRole('admin', 'eczaci');
+const DURUM_ADI = { odendi: 'Ödendi', kismen: 'Kısmen', acik: 'Açık', yok: 'Borç yok' };
 
 // Kasa icin: aktif kurumlarin adi (kasiyer dahil)
 router.get('/kurumlar', (req, res) => {
@@ -70,6 +71,9 @@ router.get('/kurumlar/:id/satislar', yonetim, (req, res) => {
   const bas = gecerliGun(req.query.bas || '') ? req.query.bas : '0000-01-01';
   const bit = gecerliGun(req.query.bit || '') ? req.query.bit : '9999-12-31';
   const gun = sqlYerelGun('s.tarih');
+  // Vade ve odeme durumu tum satislar uzerinden hesaplanir; tarih suzgeci yalniz listeyi daraltir
+  const durumlar = new Map();
+  OS.alacaklar(req.user.sube_id, durumlar);
   const satirlar = db
     .prepare(
       `SELECT s.id, ${gun} AS gun, s.tarih, s.sigorta_provizyon AS provizyon, s.toplam_tutar, s.sigorta_tutari AS kurum_payi,
@@ -80,7 +84,7 @@ router.get('/kurumlar/:id/satislar', yonetim, (req, res) => {
        ORDER BY s.tarih`
     )
     .all(req.user.sube_id, k.id, bas, bit)
-    .map((r) => ({ ...r, net: y2(r.kurum_payi - r.iade) }));
+    .map((r) => ({ ...r, net: y2(r.kurum_payi - r.iade), ...durumlar.get(r.id) }));
   const toplam = y2(satirlar.reduce((t, r) => t + r.net, 0));
   if (req.query.format === 'csv') {
     const kac = (v) => {
@@ -88,8 +92,8 @@ router.get('/kurumlar/:id/satislar', yonetim, (req, res) => {
       return /[;"\n\r]/.test(s) || /^[=+\-@]/.test(s) ? `"${(/^[=+\-@]/.test(s) ? "'" : '') + s.replace(/"/g, '""')}"` : s;
     };
     const tl = (n) => n.toFixed(2).replace('.', ',');
-    const satir = ['Tarih;Satış No;Provizyon No;Hasta;Satış Tutarı;Kurum Payı;İade;Net'];
-    for (const r of satirlar) satir.push([r.gun, r.id, kac(r.provizyon), kac(r.hasta), tl(r.toplam_tutar), tl(r.kurum_payi), tl(r.iade), tl(r.net)].join(';'));
+    const satir = ['Tarih;Satış No;Provizyon No;Hasta;Satış Tutarı;Kurum Payı;İade;Net;Vade Tarihi;Durum'];
+    for (const r of satirlar) satir.push([r.gun, r.id, kac(r.provizyon), kac(r.hasta), tl(r.toplam_tutar), tl(r.kurum_payi), tl(r.iade), tl(r.net), r.vade_tarihi || '', DURUM_ADI[r.durum]].join(';'));
     satir.push(`;;;;;;Toplam;${tl(toplam)}`);
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     const ad = `ozel-sigorta-${k.id}-${bas}-${bit}.csv`.replace(/0000-01-01|9999-12-31/g, 'tum');

@@ -74,3 +74,43 @@ test('doviz ile nakit ve ozel sigortali satis', async ({ page, eczam }) => {
   await expect(page.locator('#os-toplam')).toContainText('0,00');
   expect(hatalar).toEqual([]);
 });
+
+for (const genislik of [390, 1024]) {
+  test(`ozel sigorta vade durumu ${genislik} px`, async ({ page, eczam }) => {
+    const hatalar = [];
+    page.on('pageerror', (e) => hatalar.push(e.message));
+    await girisYap(page.request, eczam);
+    await page.setViewportSize({ width: genislik, height: 860 });
+    const vt = eczam.veritabani;
+    const kurum = (ad, vade) => Number(vt.prepare('INSERT INTO sigorta_kurumlari (sube_id, ad, odeme_vadesi_gun) VALUES (1, ?, ?)').run(ad, vade).lastInsertRowid);
+    const sat = (id, kacGunOnce, tutar, provizyon) => vt.prepare(
+      `INSERT INTO satislar (sube_id, ara_toplam, toplam_tutar, odeme_tipi, tarih, sigorta_kurum_id, sigorta_tutari, sigorta_provizyon)
+        VALUES (1, ?, ?, 'nakit', datetime('now', ?), ?, ?, ?)`
+    ).run(tutar, tutar, `-${kacGunOnce} days`, id, tutar, provizyon);
+    const vadeli = kurum('Vade Sigorta', 30);
+    sat(vadeli, 100, 100, 'V-1');
+    sat(vadeli, 40, 50, 'V-2');
+    sat(vadeli, 1, 25, 'V-3');
+    sat(kurum('Vadesiz Sigorta', null), 100, 10, 'Y-1');
+    vt.prepare("INSERT INTO sigorta_tahsilatlari (sube_id, kurum_id, tutar, tarih) VALUES (1, ?, 120, date('now'))").run(vadeli);
+
+    await page.goto(eczam.base + '/#ozel-sigorta');
+    const blok = page.locator('.os-vade-kurum').filter({ hasText: 'Vade Sigorta' });
+    await expect(blok.locator('.os-geciken')).toContainText('30,00');
+    await expect(blok.locator('.os-en-eski')).toContainText('30,00');
+    await expect(blok.locator('[data-dilim=g1_30]')).toContainText('30,00');
+    await expect(blok.locator('[data-dilim=gelmemis]')).toContainText('25,00');
+    const vadesiz = page.locator('.os-vade-kurum').filter({ hasText: 'Vadesiz Sigorta' });
+    await expect(vadesiz).toContainText('Ödeme vadesi girilmediği için');
+    await expect(vadesiz.locator('.os-geciken')).toHaveCount(0);
+
+    await page.locator(`[data-detay="${vadeli}"]`).click();
+    const satir = (p) => page.locator('#os-detay tbody tr').filter({ hasText: p });
+    await expect(satir('V-1')).toContainText('Ödendi');
+    await expect(satir('V-2')).toContainText('Kısmen');
+    await expect(satir('V-3')).toContainText('Açık');
+    // Sayfa yana kaymaz; genis tablolar kendi kutusunda kayar
+    expect(await page.locator('html').evaluate((h) => h.scrollWidth - h.clientWidth)).toBeLessThanOrEqual(0);
+    expect(hatalar).toEqual([]);
+  });
+}
