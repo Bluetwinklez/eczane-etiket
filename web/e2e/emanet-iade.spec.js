@@ -5,6 +5,18 @@ const { test, expect, girisYap } = require('./yardimcilar');
 const tasma = (page) => page.evaluate(() => globalThis.document.documentElement.scrollWidth - globalThis.document.documentElement.clientWidth);
 const yanit = (page, yol) => page.waitForResponse((r) => r.url().includes(yol) && r.request().method() === 'POST');
 
+// Kapatma geçmişi satırları açık ve koyu temada okunur
+async function gecmisKontrasti(page) {
+  for (const tema of ['light', 'dark']) {
+    await page.evaluate((t) => {
+      const kok = globalThis.document.documentElement;
+      if (t === 'dark') kok.setAttribute('data-theme', 'dark'); else kok.removeAttribute('data-theme');
+    }, tema);
+    const { violations } = await new AxeBuilder({ page }).include('.em-adimlar').withRules(['color-contrast']).analyze();
+    expect(violations.map((v) => [tema, v.id, v.nodes.map((n) => n.target)])).toEqual([]);
+  }
+}
+
 for (const [width, height] of [[390, 844], [1024, 768]]) {
   test(`3 kutunun 1'i geri gelir, kalanı mahsup edilir (${width} px)`, async ({ page, eczam }) => {
     const hatalar = [];
@@ -43,6 +55,7 @@ for (const [width, height] of [[390, 844], [1024, 768]]) {
     await expect(satir.locator('.em-adimlar li')).toContainText('1 kutu geri geldi');
     expect(stok()).toBe(ilac.stok - 2);
     expect(await tasma(page)).toBeLessThanOrEqual(1);
+    await gecmisKontrasti(page);
 
     await satir.getByRole('button', { name: 'Mahsup' }).click();
     await expect(pencere.getByLabel('Kutu adedi')).toHaveValue('2');
@@ -52,6 +65,15 @@ for (const [width, height] of [[390, 844], [1024, 768]]) {
     const kapanan = page.locator('#em-tbody tr').filter({ hasText: '2 kutu mahsup edildi' });
     await expect(kapanan).toContainText('Kapandı');
     await expect(kapanan.locator('.em-adimlar li')).toHaveCount(2);
+    await gecmisKontrasti(page);
+
+    // İngilizce arayüz: geçmiş satırları çevrilmiş görünür
+    await page.addInitScript(() => globalThis.localStorage.setItem('eczam:web:dil', 'en'));
+    await page.reload();
+    await expect(page.locator('.em-adimlar li').filter({ hasText: '1 box(es) returned' })).toHaveCount(1);
+    await expect(page.locator('.em-adimlar li').filter({ hasText: '2 box(es) offset' })).toHaveCount(1);
+    await expect(page.locator('.em-adimlar').first()).toHaveAttribute('aria-label', 'Closing history');
+    await page.screenshot({ path: test.info().outputPath('emanet-en.png'), fullPage: true });
     expect(stok()).toBe(ilac.stok - 2);
     expect(hatalar).toEqual([]);
   });
