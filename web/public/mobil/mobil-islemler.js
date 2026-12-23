@@ -676,12 +676,13 @@ window.EczamEklenti = (M) => {
           v && v.hareketler.length
             ? `<h3 style="font-family:var(--font-baslik);margin:10px 0 4px">Son hareketler</h3>${v.hareketler
                 .slice(0, 5)
-                .map((h) => `<div class="satir"><div class="ad">${h.tip === 'borc' ? 'Borç' : 'Tahsilat'}<small>${tarihKisa(h.tarih)} · ${esc(h.aciklama || '')}</small></div><span class="rozet ${h.tip === 'borc' ? 'kirmizi' : 'yesil'}">${tl(h.tutar)}</span></div>`)
+                .map((h) => `<div class="satir"><div class="ad">${h.ters_hareket_id ? 'Tahsilat geri alma' : h.tip === 'borc' ? 'Borç' : h.tip === 'iade' ? 'İade' : 'Tahsilat'}<small>${tarihKisa(h.tarih)}${h.odeme_tipi ? ' · ' + ({ nakit: 'Nakit', kredi_karti: 'Kart', havale: 'Havale/EFT' }[h.odeme_tipi] || esc(h.odeme_tipi)) : ''} · ${esc(h.aciklama || '')}</small></div><span class="rozet ${h.tip === 'borc' ? 'kirmizi' : 'yesil'}">${tl(h.tutar)}</span></div>`)
                 .join('')}`
             : ''
         }
         <div style="display:grid;gap:10px;margin-top:16px">
-          ${bakiye > 0 ? '<button class="hap siyah" id="mk-tahsilat">Tahsilat al</button>' : ''}
+          ${bakiye > 0 ? `<label>Tahsilat ödeme şekli<select id="mk-odeme"><option value="nakit">Nakit</option><option value="kredi_karti">Kart</option><option value="havale">Havale/EFT</option></select></label>
+          <button class="hap siyah" id="mk-tahsilat">Tahsilat al</button>` : ''}
           <button class="hap" id="mk-satis">Bu müşteriye satış yap</button>
           <button class="hap" id="mk-kapat">Kapat</button>
         </div>`;
@@ -699,7 +700,7 @@ window.EczamEklenti = (M) => {
           const tutar = Number(String(girilen).replace(',', '.'));
           if (!(tutar > 0)) return toast('Geçerli bir tutar girin');
           try {
-            const r = await post(`/api/veresiye/${id}/tahsilat`, { tutar, odeme_tipi: 'nakit' });
+            const r = await post(`/api/veresiye/${id}/tahsilat`, { tutar, odeme_tipi: $('#mk-odeme', perde).value });
             toast(`Tahsil edildi. Kalan borç: ${tl(r.bakiye)}`);
             perde.remove();
             musteriKarti(id);
@@ -1017,7 +1018,8 @@ window.EczamEklenti = (M) => {
        <div class="kart bg-yesil"><h2>Günün cirosu</h2><div class="tutar">${tl(k.toplam)}</div>
          <div class="fark">${k.zaten_kapatildi ? 'Kasa kapatıldı ✓' : 'Kasa henüz kapatılmadı'}</div></div>
        <div class="kart bg-krem" style="padding:8px 16px">${satirlar.map(([a, v]) => `<div class="satir"><div class="ad">${a}</div><span class="rozet">${tl(v)}</span></div>`).join('')}
-         ${k.tahsilat ? `<div class="satir"><div class="ad">Veresiye tahsilatı<small>Nakit/kart toplamına dahil</small></div><span class="rozet yesil">${tl(k.tahsilat)}</span></div>` : ''}
+         ${k.tahsilat ? `<div class="satir"><div class="ad">Veresiye tahsilatı<small>${k.tahsilat_havale ? 'Havale/EFT dışındaki kısım nakit/kart toplamına dahil' : 'Nakit/kart toplamına dahil'}</small></div><span class="rozet yesil">${tl(k.tahsilat)}</span></div>` : ''}
+         ${k.tahsilat_havale ? `<div class="satir"><div class="ad">Havale/EFT tahsilat<small>Bankaya gelir, kasaya girmez</small></div><span class="rozet">${tl(k.tahsilat_havale)}</span></div>` : ''}
          ${k.iade ? `<div class="satir"><div class="ad">İadeler</div><span class="rozet kirmizi">${tl(k.iade)}</span></div>` : ''}</div>
        ${kapanis}`,
       { geri: true }
@@ -3231,14 +3233,14 @@ window.EczamEklenti = (M) => {
     if (!guncel()) return;
     const o = d.ozet;
     const fark = o.dun_ciro ? Math.round(((o.net_hasilat - o.dun_ciro) / o.dun_ciro) * 100) : null;
-    const metin = `🌙 ${o.sube || 'Eczane'} gün sonu ${tarihKisa(o.tarih)}\nCiro: ${tl(o.net_hasilat)} (${o.satis_adedi} satış)${fark !== null ? ` · düne göre ${fark > 0 ? '+' : ''}%${fark}` : ''}\nBrüt kâr: ${tl(o.brut_kar)} · Net kâr: ${tl(o.net_kar)}\nKasa: nakit ${tl(o.kasa.nakit)}, kart ${tl(o.kasa.kart)}, veresiye ${tl(o.kasa.veresiye)}\n${o.en_cok_satanlar.length ? `En çok satan: ${o.en_cok_satanlar.slice(0, 3).map((x) => `${x.ad} (${x.adet})`).join(', ')}\n` : ''}${o.dikkat.length ? `Dikkat: ${o.dikkat.map((x) => `${x.baslik} ${x.sayi}`).join(', ')}` : ''}`;
+    const metin = `🌙 ${o.sube || 'Eczane'} gün sonu ${tarihKisa(o.tarih)}\nCiro: ${tl(o.net_hasilat)} (${o.satis_adedi} satış)${fark !== null ? ` · düne göre ${fark > 0 ? '+' : ''}%${fark}` : ''}\nBrüt kâr: ${tl(o.brut_kar)} · Net kâr: ${tl(o.net_kar)}\nKasa: nakit ${tl(o.kasa.nakit)}, kart ${tl(o.kasa.kart)}, veresiye ${tl(o.kasa.veresiye)}${o.kasa.tahsilat_havale ? `, havale/EFT tahsilat ${tl(o.kasa.tahsilat_havale)}` : ''}\n${o.en_cok_satanlar.length ? `En çok satan: ${o.en_cok_satanlar.slice(0, 3).map((x) => `${x.ad} (${x.adet})`).join(', ')}\n` : ''}${o.dikkat.length ? `Dikkat: ${o.dikkat.map((x) => `${x.baslik} ${x.sayi}`).join(', ')}` : ''}`;
     cerceve(
       'Gün Sonu',
       'ozet',
       `<div class="kart bg-yesil"><h2>Bugünkü ciro</h2><div class="tutar">${tl(o.net_hasilat)}</div><div class="fark">${o.satis_adedi} satış${fark !== null ? ` · düne göre ${fark > 0 ? '+' : ''}%${fark}` : ''}</div></div>
        <div class="kart bg-mor" style="margin-top:10px"><h2>Kâr</h2><div class="tutar">${tl(o.net_kar)}</div><div class="fark">Brüt ${tl(o.brut_kar)} · %${ondalik(o.brut_marj)} marj · gider ${tl(o.giderler)}</div></div>
        ${baslik('Kasa')}
-       ${listeKart([['Nakit', o.kasa.nakit], ['Kart', o.kasa.kart], ['SGK', o.kasa.sgk], ['Veresiye', o.kasa.veresiye], ['Tahsilat', o.kasa.tahsilat]].map(([a, t]) => `<div class="satir"><div class="ad">${a}</div><b>${tl(t)}</b></div>`).join(''))}
+       ${listeKart([['Nakit', o.kasa.nakit], ['Kart', o.kasa.kart], ['SGK', o.kasa.sgk], ['Veresiye', o.kasa.veresiye], ['Tahsilat', o.kasa.tahsilat], ...(o.kasa.tahsilat_havale ? [['Tahsilatın havale/EFT kısmı', o.kasa.tahsilat_havale]] : [])].map(([a, t]) => `<div class="satir"><div class="ad">${a}</div><b>${tl(t)}</b></div>`).join(''))}
        ${o.en_cok_satanlar.length ? baslik('En çok satanlar') + listeKart(o.en_cok_satanlar.map((x) => `<div class="satir"><div class="ad">${esc(x.ad)}<small>${tl(x.tutar)}</small></div><span class="rozet">${x.adet} adet</span></div>`).join('')) : ''}
        ${o.dikkat.length ? baslik('Dikkat') + listeKart(o.dikkat.map((x) => `<div class="satir"><div class="ad">${esc(x.baslik)}</div><span class="rozet ${x.seviye === 'danger' ? 'kirmizi' : 'sari'}">${x.sayi}</span></div>`).join('')) : ''}
        <button class="hap siyah" id="gs-paylas" style="margin-top:14px;width:100%">📤 Özeti paylaş (WhatsApp vb.)</button>`,

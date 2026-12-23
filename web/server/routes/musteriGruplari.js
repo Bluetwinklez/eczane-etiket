@@ -1,7 +1,7 @@
 const express = require('express');
 const { db } = require('../db');
 const { subeErisimi } = require('../subeErisim');
-const { cariHareketEkle } = require('../cari');
+const { TAHSILAT_ODEMELERI, cariHareketEkle } = require('../cari');
 const { grupBakiyeKalemleri } = require('../musteriGrubu');
 
 const router = express.Router();
@@ -65,7 +65,7 @@ router.post('/:id/tahsilat', (req, res) => {
   const g = req.grup;
   const tutar = Math.round(sayiOku(req.body.tutar) * 100);
   const odeme = req.body.odeme_tipi || 'nakit';
-  if (!Number.isSafeInteger(tutar) || tutar <= 0 || !['nakit', 'kredi_karti'].includes(odeme)) {
+  if (!Number.isSafeInteger(tutar) || tutar <= 0 || !TAHSILAT_ODEMELERI.includes(odeme)) {
     return res.status(400).json({ error: 'Geçerli bir tahsilat tutarı ve ödeme tipi girin' });
   }
   db.exec('BEGIN IMMEDIATE');
@@ -90,6 +90,9 @@ router.post('/:id/tahsilat', (req, res) => {
         odeme_tipi: odeme, aciklama: `Ortak hesap #${g.id} tahsilatı`, kullanici_id: req.user.id });
       dagitim.push({ id: hareketId, musteri_id: id, tutar: pay / 100 });
     }
+    // Üyelere bölünen satırlar tek ödemedir: birlikte geri alınır ve bankada tek havale olarak eşleşir
+    const topluNo = db.prepare('UPDATE cari_hareketler SET toplu_tahsilat_no = ? WHERE id = ?');
+    for (const d of dagitim) topluNo.run(dagitim[0].id, d.id);
     db.exec('COMMIT');
     res.status(201).json({ bakiye: (toplam - tutar) / 100, dagitim });
   } catch (err) {

@@ -4,6 +4,13 @@ function yuvarla(n) {
   return Math.round(n * 100) / 100;
 }
 
+// Tahsilatın alınabildiği yollar: nakit kasaya, kart POS'a, havale/EFT banka hesabına girer (kasaya girmez)
+const TAHSILAT_ODEMELERI = ['nakit', 'kredi_karti', 'havale'];
+
+// Toplamlara giren tahsilat satırı: geri alınanlar (ters satırı olanlar) sayılmaz. ad: sorgudaki tablo takma adı (yoksa boş)
+const gecerliTahsilat = (ad = 'cari_hareketler') =>
+  `(${ad}.tip = 'tahsilat' AND NOT EXISTS (SELECT 1 FROM cari_hareketler trs WHERE trs.ters_hareket_id = ${ad}.id))`;
+
 function musteriBakiyesi(musteriId) {
   const row = db
     .prepare(
@@ -24,4 +31,4 @@ function cariHareketEkle({ musteri_id, sube_id, tip, tutar, satis_id, odeme_tipi
   return Number(info.lastInsertRowid);
 }
 
-module.exports = { musteriBakiyesi, cariHareketEkle, yuvarla };
+module.exports = { TAHSILAT_ODEMELERI, gecerliTahsilat, musteriBakiyesi, cariHareketEkle, yuvarla };

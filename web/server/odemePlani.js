@@ -1,5 +1,6 @@
 // Veresiye odeme plani (taksitlendirme) hesaplari
 const { db } = require('./db');
+const { gecerliTahsilat } = require('./cari');
 const { yerelGun, gecerliGun } = require('./zaman');
 
 const y2 = (n) => Math.round(n * 100) / 100;
@@ -30,7 +31,7 @@ function planOdenen(plan) {
     db
       .prepare(
         `SELECT COALESCE(SUM(tutar), 0) AS t FROM cari_hareketler
-         WHERE musteri_id = ? AND id > ? AND tip IN ('tahsilat', 'iade')`
+         WHERE musteri_id = ? AND id > ? AND (tip = 'iade' OR ${gecerliTahsilat()})`
       )
       .get(plan.musteri_id, plan.baslangic_hareket_id).t
   );

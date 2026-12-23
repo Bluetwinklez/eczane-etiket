@@ -60,6 +60,10 @@ const YOLLAR = [
     return [`/api/musteri-gruplari/${g.id}/tahsilat`, { tutar: 20 }];
   } },
   { ad: 'veresiye tahsilatı', tablo: 'cari_hareketler', istek: () => [`/api/veresiye/${musteri}/tahsilat`, { tutar: 25 }], ikinci: true },
+  { ad: 'veresiye tahsilatını geri alma', tablo: 'cari_hareketler', istek: async () => {
+    const t = await olustur(`/api/veresiye/${musteri}/tahsilat`, { tutar: 25 });
+    return [`/api/veresiye/tahsilat/${t.id}/geri-al`, {}];
+  } },
   { ad: 'ödeme planı', tablo: 'odeme_planlari', son: 'odeme_plani_taksitleri', istek: async () => {
     const m = await olustur('/api/musteriler', { ad_soyad: `Taksitli ${++no}` });
     borclandir(m.id, 300);

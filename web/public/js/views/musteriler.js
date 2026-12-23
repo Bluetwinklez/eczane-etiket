@@ -217,8 +217,9 @@
         <div data-uyeler></div>
         ${g.bakiye > 0 ? `<form data-tahsilat class="form-grid">
           <label>${WebDil.t('Tutar')}<input type="number" name="tutar" min=".01" max="${g.bakiye}" step=".01" required></label>
-          <label>${WebDil.t('Ödeme tipi')}<select name="odeme_tipi"><option value="nakit">${WebDil.t('Nakit')}</option><option value="kredi_karti">${WebDil.t('Kredi kartı')}</option></select></label>
-          <button type="submit">${WebDil.t('Ortak hesaptan tahsil et')}</button></form>` : ''}`;
+          <label>${WebDil.t('Ödeme tipi')}<select name="odeme_tipi"><option value="nakit">${WebDil.t('Nakit')}</option><option value="kredi_karti">${WebDil.t('Kredi kartı')}</option><option value="havale">${WebDil.t('Havale/EFT')}</option></select></label>
+          <button type="submit">${WebDil.t('Ortak hesaptan tahsil et')}</button></form>
+          <p class="form-ipucu">${WebDil.t('Yanlış tahsilatı Veresiye Defteri’nde üyelerden birinin hesabından geri alın; bütün üyelerdeki payı birlikte geri alınır.')}</p>` : ''}`;
       detay.querySelector('[data-ara]').addEventListener('submit', UI.kilitli(async (e) => {
         e.preventDefault();
         const alan = detay.querySelector('[data-uyeler]');
