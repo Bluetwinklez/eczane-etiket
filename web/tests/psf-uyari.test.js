@@ -136,6 +136,8 @@ test('otomatik stok sonucu PSF uyarısını taşır; satış, alış, maliyet ve
   const b = await belge();
   const kullanici = db.prepare("SELECT id FROM kullanicilar WHERE rol='eczaci' AND sube_id=1 LIMIT 1").get();
   db.exec('BEGIN');
+  db.prepare("INSERT INTO tedarikciler (firma_adi, vergi_no) VALUES ('Sentetik PSF Deposu', '7770001111')").run();
+  db.prepare("UPDATE faturalar SET tedarikci_vkn = '7770001111' WHERE id = ?").run(b.f);
   let r;
   try { r = otomatikStogaAl(b.f, 1, kullanici.id, true); db.exec('COMMIT'); }
   finally { if (db.isTransaction) db.exec('ROLLBACK'); }
