@@ -108,6 +108,8 @@ jobs:
           cd mobil-uygulama
           npm ci
           npm run senkron
+      - name: Küçük telefonu önceden aç
+        run: node tests/simulator/ios.js
       - name: Simülatör için derle (imzasız)
         run: |
           xcodebuild build -quiet \

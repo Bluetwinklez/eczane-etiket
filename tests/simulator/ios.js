@@ -29,19 +29,26 @@ class Ios {
     return `${ip || '127.0.0.1'}:3000`;
   }
 
-  async hazirla({ uygulama, secici }) {
+  async hazirla({ uygulama, secici } = {}) {
     this.#uygulama = uygulama;
     this.#secici = secici;
+    const varOlan = Object.values(JSON.parse(await simctl('list', 'devices', 'available', '-j')).devices).flat();
     const { runtimes } = JSON.parse(await simctl('list', 'runtimes', 'available', '-j'));
     const sira = (s) => s.split('.').reduce((t, n) => t * 1000 + Number(n), 0) * (s.split('.').length === 2 ? 1000 : 1);
     const calisma = runtimes.filter((r) => /iOS/.test(r.name)).sort((a, b) => sira(b.version) - sira(a.version))[0];
     const turler = calisma.supportedDeviceTypes.filter((t) => /^iPhone/.test(t.name));
-    const bul = (...desenler) => desenler.map((d) => turler.filter((t) => d.test(t.name)).at(-1)).find(Boolean) || turler[0];
+    const bul = (...desenler) => desenler.map((d) => turler.find((t) => d.test(t.name))).find(Boolean) || turler[0];
     for (const [boy, tur] of [['kucuk', bul(/^iPhone SE/, /mini$/, /^iPhone \d+e$/)], ['buyuk', bul(/Pro Max$/, /Plus$/)]]) {
-      const kimlik = (await simctl('create', `Eczam ${boy}`, tur.identifier, calisma.identifier)).trim();
+      const kimlik = varOlan.find((c) => c.name === `Eczam ${boy}`)?.udid || (await simctl('create', `Eczam ${boy}`, tur.identifier, calisma.identifier)).trim();
       this.#cihazlar[boy] = { kimlik, ad: tur.name };
     }
     return `${calisma.name}: ${this.#cihazlar.kucuk.ad}, ${this.#cihazlar.buyuk.ad}`;
+  }
+
+  // İlk açılış birkaç dakika sürer; derleme sürerken başlatılır (iş akışındaki "Küçük telefonu önceden aç").
+  async oncedenAc() {
+    console.log(await this.hazirla());
+    await simctl('boot', this.#cihazlar.kucuk.kimlik);
   }
 
   async cihazAyarla({ boy, koyu, buyukYazi }) {
@@ -49,7 +56,7 @@ class Ios {
     if (this.#kimlik && this.#kimlik !== c.kimlik) await simctl('shutdown', this.#kimlik).catch(() => {});
     if (this.#kimlik === c.kimlik) await simctl('terminate', c.kimlik, PAKET).catch(() => {});
     this.#kimlik = c.kimlik;
-    await simctl('bootstatus', c.kimlik, '-b');
+    await komut('xcrun', ['simctl', 'bootstatus', c.kimlik, '-b'], { sure: 600000 });
     if (!c.kurulu) {
       await simctl('install', c.kimlik, this.#uygulama);
       c.kurulu = true;
@@ -197,3 +204,4 @@ class Ios {
 }
 
 module.exports = { Ios };
+if (require.main === module) new Ios().oncedenAc().catch((e) => { console.error(e.message); process.exit(1); });

@@ -100,17 +100,28 @@ class Android {
 
   // Gerçek dokunma olayı: düğmenin üstünü başka bir şey örtüyorsa hata verir.
   async dokun(secici) {
-    const yer = await kosulBekle(`dokunulacak öğe ${secici}`, () => this.degerlendir(`(() => {
+    // Geç gelen bir bölüm öğeyi kaydırabilir: yeri iki ölçümde aynı kalınca dokunulur.
+    let onceki = '';
+    const yer = await kosulBekle(`dokunulacak öğe ${secici}`, async () => {
+      const o = await this.#yerOlc(secici);
+      const ayni = o && onceki === `${o.x},${o.y}`;
+      onceki = o ? `${o.x},${o.y}` : '';
+      return ayni ? o : null;
+    }, { sure: 10000 });
+    if (yer.orten) throw new Error(`${secici} öğesine dokunulamıyor; üstünde: ${yer.orten}`);
+    const nokta = [{ x: yer.x, y: yer.y }];
+    await this.#gonder('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: nokta });
+    await this.#gonder('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  }
+
+  #yerOlc(secici) {
+    return this.degerlendir(`(() => {
       const e = [...document.querySelectorAll(${JSON.stringify(secici)})].find((x) => x.getClientRects().length); if (!e) return null;
       e.scrollIntoView({ block: 'center', behavior: 'instant' });
       const r = e.getBoundingClientRect(); const x = r.left + r.width / 2; const y = r.top + r.height / 2;
       const ust = document.elementFromPoint(x, y);
       return { x, y, orten: ust && (e.contains(ust) || ust.contains(e)) ? '' : (ust ? ust.outerHTML.slice(0, 120) : 'ekran dışı') };
-    })()`), { sure: 10000 });
-    if (yer.orten) throw new Error(`${secici} öğesine dokunulamıyor; üstünde: ${yer.orten}`);
-    const nokta = [{ x: yer.x, y: yer.y }];
-    await this.#gonder('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: nokta });
-    await this.#gonder('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    })()`);
   }
 
   async yaz(secici, metin) {

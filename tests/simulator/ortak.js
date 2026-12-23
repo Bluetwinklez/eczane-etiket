@@ -23,7 +23,10 @@ async function kosulBekle(ad, dene, { sure = 20000, aralik = 300 } = {}) {
       const deger = await dene();
       if (deger) return deger;
       hata = null;
-    } catch (e) { hata = e; }
+    } catch (e) {
+      if (e.kesin) throw e; // sonuç belli: beklemeye gerek yok
+      hata = e;
+    }
     await bekle(aralik);
   }
   throw new Error(`Beklenen olmadı (${Math.round(sure / 1000)} sn): ${ad}${hata ? ' · ' + hata.message : ''}`);

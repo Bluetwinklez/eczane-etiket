@@ -17,7 +17,8 @@ fs.mkdirSync(CIKTI, { recursive: true });
 
 // Bugün bilinen hatalar: işi durdurmaz, özette yeri ile yazılır. Düzeltilince satır buradan silinir.
 const BILINEN = [
-  { desen: /Çevrimdışı hazırlama bu tarayıcıda kullanılamıyor|Offline (setup|preparation).*(browser|available)/i, ekran: /^fatura-tara/, yer: 'web/public/mobil/fatura-cevrimdisi.js:30', ad: '“Çevrimdışına hazırla” kabukta hiç çalışmaz: servis çalışanı yok, hata kutusu ekran açılır açılmaz çıkar' }
+  { desen: /Çevrimdışı hazırlama bu tarayıcıda kullanılamıyor|Offline (setup|preparation).*(browser|available)/i, ekran: /^fatura-tara/, yer: 'web/public/mobil/fatura-cevrimdisi.js:30', ad: '“Çevrimdışına hazırla” kabukta hiç çalışmaz: servis çalışanı yok, hata kutusu ekran açılır açılmaz çıkar' },
+  { desen: /^20 sn içinde yüklenmedi/, ekran: /^depo-cari$/, yer: 'web/public/mobil/mobil-islemler.js:1258', ad: 'Depo cari hep “Yükleniyor…”da kalır: güncellik denetimi, cerceve() ekranı değiştirmeden önce alınıyor (1258 ile 1259. satır ters)' }
 ];
 
 const SEKMELER = ['ozet', 'urunler', 'asistan', 'tara', 'bildirim'];
@@ -33,6 +34,8 @@ let sunucuKoku = '';
 let gorulenHata = 0;
 
 const bulgu = (siddet, ekran, mesaj, ek = {}) => {
+  const bilinen = siddet === 'hata' && BILINEN.find((b) => b.desen.test(mesaj) && b.ekran.test(ekran));
+  if (bilinen) { siddet = 'bilinen'; mesaj = bilinen.ad; ek = { ...ek, yer: bilinen.yer }; }
   const b = { siddet, tur: turAdi, ekran, mesaj, ...ek };
   bulgular.push(b);
   console.log(`[${siddet}] ${turAdi} / ${ekran}: ${mesaj}`);
@@ -68,7 +71,7 @@ const DURUM = `(() => {
     url: location.href, hash: location.hash, harf: ana.innerText.trim().length,
     yukleniyor: /^(Yükleniyor|Loading)/m.test(ana.innerText) || [...document.querySelectorAll('.yukleniyor')].some(gor),
     hatalar: [...document.querySelectorAll('.hata-kutu, .hata, [role=alert]')].filter(gor).map((e) => e.innerText.trim().replace(/\\s+/g, ' ')).filter((t, i, l) => t && l.indexOf(t) === i),
-    tasma: Math.round(kok.scrollWidth - innerWidth), tasan, ustBosluk, ustOge: ustOge ?? null, tostlar: document.querySelector('#toast-yer')?.innerText.trim() || ''
+    tasma: Math.round(kok.scrollWidth - innerWidth), tasan, ustBosluk, ustOge: ustOge ?? null, tostlar: document.querySelector('.toast:not([hidden])')?.innerText.trim() || ''
   };
 })()`;
 const durum = () => surucu.degerlendir(DURUM);
@@ -93,11 +96,8 @@ async function ekraniDenetle(ekran, { beklenen = `#/${ekran}` } = {}) {
   gezilen.push({ tur: turAdi, ekran, goruntu: dosya });
   if (beklenen && !d.hash.startsWith(beklenen)) bulgu('hata', ekran, `Beklenen ekran açılmadı (adres: ${d.hash || d.url})`, { goruntu: dosya });
   if (d.zamanAsimi) bulgu('hata', ekran, '20 sn içinde yüklenmedi', { goruntu: dosya });
-  if (d.harf < 10 || (pay !== null && pay > 0.995)) bulgu('hata', ekran, `Boş ekran (yazı: ${d.harf} harf, tek renk payı: %${Math.round((pay || 0) * 100)})`, { goruntu: dosya });
-  for (const h of d.hatalar) {
-    const bilinen = BILINEN.find((b) => b.desen.test(h) && b.ekran.test(ekran));
-    bulgu(bilinen ? 'bilinen' : 'hata', ekran, bilinen ? bilinen.ad : `Görünen hata kutusu: ${h.slice(0, 300)}`, { yer: bilinen?.yer, goruntu: dosya });
-  }
+  else if (d.harf < 10 || (pay !== null && pay > 0.995)) bulgu('hata', ekran, `Boş ekran (yazı: ${d.harf} harf, tek renk payı: %${Math.round((pay || 0) * 100)})`, { goruntu: dosya });
+  for (const h of d.hatalar) bulgu('hata', ekran, `Görünen hata kutusu: ${h.slice(0, 300)}`, { goruntu: dosya });
   if (d.tasma > 1 || d.tasan.length) bulgu('uyari', ekran, `Yana taşma: ${d.tasma} px ${d.tasan.join(', ')}`, { goruntu: dosya });
   if (d.ustOge !== null && d.ustOge < d.ustBosluk - 1) bulgu('uyari', ekran, `Başlık durum çubuğunun altında kalıyor (${Math.round(d.ustOge)} < ${d.ustBosluk} px)`, { goruntu: dosya });
   sayfaHatalariniAl(ekran, dosya);
@@ -118,7 +118,14 @@ async function mobileDon(hash = '#/ozet') {
 
 // ---- Bağlantı ve giriş ----
 async function baglanVeGir({ ilk }) {
-  await kosulBekle('bağlantı ekranı ya da mobil arayüz', () => surucu.degerlendir("document.readyState === 'complete' && Boolean(document.querySelector('#qr-oku, #uygulama'))"), { sure: 60000 });
+  const acildi = () => kosulBekle('bağlantı ekranı ya da mobil arayüz', () => surucu.degerlendir("document.readyState === 'complete' && Boolean(document.querySelector('#qr-oku, #uygulama'))"), { sure: 60000 });
+  await acildi().catch(async (e) => {
+    const { dosya } = await goruntu('ilk-acilis-olmadi');
+    bulgu('uyari', 'acilis', `Uygulama ilk açılışta ekranını getirmedi, kapatılıp yeniden açıldı: ${e.message}`, { goruntu: dosya });
+    await surucu.kapat();
+    await surucu.ac();
+    await acildi();
+  });
   if (ilk) {
     const { dosya, pay } = await goruntu('baglanti');
     gezilen.push({ tur: turAdi, ekran: 'baglanti', goruntu: dosya });
@@ -187,6 +194,23 @@ async function adim(ekran, is) {
 }
 
 // ---- Galeriden fatura ----
+// Uygulama taslak yazma hatasının nedenini göstermez; gönderim bir kez daha denenip asıl hata dinlenir.
+async function taslakNedeni() {
+  await surucu.degerlendir(`(() => {
+    const l = globalThis.__simHata = [];
+    const sar = (nesne, ad, etiket) => { const o = nesne?.[ad]; if (o) nesne[ad] = async function (...a) { try { return await o.apply(this, a); } catch (e) { l.push(etiket + ': ' + e.name + ' ' + e.message); throw e; } }; };
+    sar(globalThis.EczamCihaz?.depo, 'yaz', 'telefon deposu'); sar(globalThis.EczamCihaz, 'kimlik', 'kimlik'); sar(Blob.prototype, 'arrayBuffer', 'fotoğrafı okuma');
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (...a) { const t = this.transaction; t.addEventListener('abort', () => l.push('IndexedDB: ' + (t.error?.name || '?') + ' ' + (t.error?.message || ''))); try { return put.apply(this, a); } catch (e) { l.push('IndexedDB: ' + e.name + ' ' + e.message); throw e; } };
+    return true;
+  })()`);
+  await surucu.dokun('#ft-gonder').catch(() => {});
+  await bekle(20000);
+  const l = await surucu.degerlendir('globalThis.__simHata');
+  const son = await surucu.degerlendir("(document.querySelector('#ft-gonderim-durum')?.innerText || '') + ' / ' + (document.querySelector('#ft-gonderim-hata:not([hidden])')?.innerText || 'hata yok')");
+  return ` [asıl neden: ${[...new Set(l)].join('; ') || 'ikinci denemede hata yok'}; ikinci deneme: ${son.replace(/\s+/g, ' ')}]`;
+}
+
 async function faturaGonder(dosya, { yerelOcr = false } = {}) {
   await surucu.fotografEkle(path.join(__dirname, dosya));
   await git('#/fatura-tara');
@@ -198,11 +222,13 @@ async function faturaGonder(dosya, { yerelOcr = false } = {}) {
   if (Math.abs(oran - 1500 / 2100) > 0.03) throw new Error(`Seçilen fotoğraf eklenen fatura değil (en/boy ${oran.toFixed(2)})`);
   if (yerelOcr) await surucu.dokun('label:has(> #ft-yerel-ocr)');
   await goruntu(yerelOcr ? 'fatura-ocr-secildi' : 'fatura-secildi');
+  await bekle(1500);
+  notlar.push(`${turAdi}: taslak durumu “${await surucu.degerlendir("document.querySelector('#ft-taslak-durum')?.innerText || ''")}”, cihaz deposu ${await esZamansiz(surucu, "return !globalThis.EczamCihaz ? 'yok (IndexedDB)' : await EczamCihaz.kimlik() ? 'eşleşmiş (telefonun deposu)' : 'eşleşmemiş (IndexedDB)'").catch((e) => 'yanıt vermiyor: ' + e.message)}`);
   const basla = Date.now();
   await surucu.dokun('#ft-gonder');
   await kosulBekle('gönderim sonucu', async () => {
     const d = await surucu.degerlendir("({ hata: document.querySelector('#ft-gonderim-hata:not([hidden])')?.innerText || '', durum: document.querySelector('#ft-gonderim-durum')?.innerText || '' })");
-    if (d.hata) throw Object.assign(new Error('Gönderim hatası: ' + d.hata), { kesin: true });
+    if (d.hata) throw Object.assign(new Error('Gönderim hatası: ' + d.hata + await taslakNedeni()), { kesin: true });
     return /gönderildi|sent/i.test(d.durum);
   }, { sure: yerelOcr ? 240000 : 60000, aralik: 1000 });
   await bekle(8000); // arka planda okuma varsa sonuçlansın
@@ -291,8 +317,7 @@ async function dugmeleriDene() {
     await oturmasiniBekle();
     await surucu.dokun('#p-sertifika-ac');
     await surucu.dokun('#p-parmak-kopyala');
-    await bekle(700);
-    const m = (await durum()).tostlar;
+    const m = await kosulBekle('kopyalama iletisi', async () => (await durum()).tostlar, { sure: 5000, aralik: 200 }).catch(() => '');
     return { sonuc: m || 'İleti yok', calisir: /kopyalandı|copied/i.test(m) };
   });
   await dugme('Sertifikayı indir', 'profil', 'web/public/mobil/mobil.js:2529', async () => {
@@ -332,6 +357,10 @@ async function dugmeleriDene() {
   await dugme('Barkod tara', 'tara-islem', 'web/public/mobil/mobil.js:1776', async () => {
     await git('#/tara-islem');
     await oturmasiniBekle();
+    await bekle(1500);
+    if (!await surucu.degerlendir("Boolean(document.querySelector('[data-yerlesik-tara]'))")) {
+      return { sonuc: 'Düğme yok; sayfaya Capacitor köprüsü gelmiyor. Ekranda: ' + await surucu.degerlendir("(document.querySelector('.kamera') || document.querySelector('#uygulama main')).innerText.replace(/\\s+/g, ' ').slice(0, 200)"), calisir: false };
+    }
     await surucu.dokun('[data-yerlesik-tara]');
     await bekle(4000);
     const on = await surucu.onPlan();
@@ -343,8 +372,8 @@ async function dugmeleriDene() {
 // ---- Turlar ----
 const TURLAR = [
   { ad: 'kucuk-acik-tr', boy: 'kucuk', tam: true },
-  { ad: 'buyuk-koyu-en', boy: 'buyuk', koyu: true, dil: 'en', ocr: true },
-  { ad: 'kucuk-dev-yazi-tr', boy: 'kucuk', buyukYazi: true, dil: 'tr' }
+  { ad: 'kucuk-dev-yazi-tr', boy: 'kucuk', buyukYazi: true },
+  { ad: 'buyuk-koyu-en', boy: 'buyuk', koyu: true, dil: 'en', ocr: true }
 ];
 
 async function tur(t) {
