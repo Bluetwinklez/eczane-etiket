@@ -1062,8 +1062,10 @@ router.post('/:id/stok', requireRole('admin', 'eczaci'), (req, res) => {
 
     if (tip === 'giris') {
       partiGiris(ilac.id, subeId, miktar, { parti_no, skt, kaynak: 'stok_girisi' });
+    } else if (parti_id) {
+      partiCikis(ilac.id, subeId, miktar, Number(parti_id));
     } else {
-      partiCikis(ilac.id, subeId, miktar, parti_id ? Number(parti_id) : null);
+      GC.saglamOnceCikis(subeId, ilac.id, miktar);
     }
 
     db.prepare(
