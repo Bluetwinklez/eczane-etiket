@@ -229,8 +229,8 @@ test('fotoğraf yüklemesi ve OCR arkada tamamlanır', async ({ page, eczam }) =
   await ac(page, eczam, 'faturalar');
   const jpg = await page.evaluate(() => {
     const tuval = document.createElement('canvas');
-    tuval.width = 100;
-    tuval.height = 120;
+    tuval.width = 800;
+    tuval.height = 900;
     return tuval.toDataURL('image/jpeg').split(',')[1];
   });
   const bekleme = await geciktir(page, '**/api/faturalar', (r) => r.method() === 'POST');
