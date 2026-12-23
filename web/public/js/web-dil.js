@@ -1730,6 +1730,7 @@ const WebDil = (() => {
     "Tedarikçi yazılmamış": "No supplier name",
     "Yapay zekâ": "AI",
     "Bakım": "Maintenance",
+    "Telefon bağlanmak istiyor": "A phone wants to connect",
     "Hızlı Satış": "Quick sale",
     "Miat Kontrolü": "Expiry check",
     "Fatura Onayla": "Approve invoice",

@@ -353,3 +353,29 @@ test('ana sayfa: uyarı ve günün rakamları kaydırmadan görünür, iki temad
     }
   }
 });
+
+test('telefon bağlama isteği kasada pencere açmaz: köşede bildirilir, zilde kalır, oradan onaylanır', async ({ page, eczam }) => {
+  await girisYap(page.request, eczam);
+  await page.goto(eczam.base + '/#satis');
+  const barkod = page.locator('#pos-arama');
+  await expect(barkod).toBeFocused();
+  const sayi = page.locator('#zil-sayi');
+  await page.waitForLoadState('networkidle');
+  const once = Number(await sayi.textContent());
+  const id = Number(eczam.veritabani.prepare("INSERT INTO mobil_cihazlar (ad, anahtar_ozet, kod, ip) VALUES ('Deneme Telefonu', 'sentetik-ozet', '123456', '10.0.0.9')").run().lastInsertRowid);
+  const bildirim = page.locator('.eslesme-bildirim');
+  await expect(bildirim).toContainText('Deneme Telefonu', { timeout: 10000 });
+  await expect(page.locator('.modal-backdrop')).toHaveCount(0);
+  await expect(barkod).toBeFocused();
+  await expect(sayi).toHaveText(String(once + 1));
+  const [b, o] = [await bildirim.boundingBox(), await page.locator('.odeme-panel').boundingBox()];
+  expect(b.y + b.height).toBeLessThanOrEqual(o.y);
+  await expect(bildirim).toHaveCount(0, { timeout: 15000 });
+  await page.locator('#zil-btn').click();
+  await page.locator('#zil-panel').getByRole('button', { name: /Telefon bağlanmak istiyor/ }).click();
+  const pencere = page.getByRole('dialog');
+  await expect(pencere).toContainText('123 456');
+  await pencere.getByRole('button', { name: 'İzin ver' }).click();
+  await expect.poll(() => eczam.veritabani.prepare('SELECT durum FROM mobil_cihazlar WHERE id = ?').get(id).durum).toBe('onaylandi');
+  await expect(sayi).toHaveText(String(once), { timeout: 10000 });
+});

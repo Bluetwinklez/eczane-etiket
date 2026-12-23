@@ -1,17 +1,18 @@
 /* exported TelefonEslesme */
 // Telefon eslestirme (bilgisayar tarafi): telefon yerel agdan baglanmak isteyince bu bilgisayarda oturumu acik
-// kullaniciya "Telefon baglanmak istiyor" penceresi acilir. Kod telefondakiyle ayniysa "Izin ver" denir; telefon
+// kullanicinin ziline "Telefon baglanmak istiyor" satiri duser ve kosede kisa bir bildirim cikar; pencere yalniz
+// "Goster"e basinca acilir, kasada okutmanin onune gecmez. Kod telefondakiyle ayniysa "Izin ver" denir; telefon
 // bu kullanicinin hesabiyla sifresiz acilir. Bekleyen istekler 4 saniyede bir (sayfa gorunurken) sorulur.
 const TelefonEslesme = (function () {
   const ARALIK_MS = 4000;
   const gosterilen = new Set();
+  const BILDIRIM_MS = 12000;
   let acikPencere = null;
   let zamanlayici = null;
 
   const kodBicim = (k) => String(k).replace(/^(\d{3})(\d{3})$/, '$1 $2');
 
   function pencereAc(istek, kullanici) {
-    gosterilen.add(istek.id);
     acikPencere = UI.openModal(`
       <h3>Telefon bağlanmak istiyor</h3>
       <p><b>${UI.esc(istek.ad)}</b>${istek.ip ? ` · ${UI.esc(istek.ip)}` : ''}</p>
@@ -38,6 +39,21 @@ const TelefonEslesme = (function () {
     }));
   }
 
+  function bildir(istek, goster) {
+    gosterilen.add(istek.id);
+    const el = document.createElement('div');
+    el.className = 'toast info eslesme-bildirim';
+    el.setAttribute('role', 'status');
+    el.dataset.eslesmeBildirim = String(istek.id);
+    el.innerHTML = `<span><b>Telefon bağlanmak istiyor</b> <small>${UI.esc(istek.ad)}</small></span> <button type="button" class="secondary">Göster</button>`;
+    el.querySelector('button').addEventListener('click', () => {
+      el.remove();
+      goster();
+    });
+    document.getElementById('toast-wrap').appendChild(el);
+    setTimeout(() => el.remove(), BILDIRIM_MS);
+  }
+
   function kapat() {
     if (acikPencere) UI.closeModal(acikPencere);
     acikPencere = null;
@@ -54,9 +70,14 @@ const TelefonEslesme = (function () {
     if (!Array.isArray(liste)) return;
     // Baska bilgisayarda karar verildiyse ya da suresi dolduysa acik pencere kapanir
     if (acikPencere && !liste.some((x) => String(x.id) === acikPencere.dataset.eslesmeId)) kapat();
-    if (acikPencere || document.querySelector('.modal-backdrop')) return;
-    const yeni = liste.find((x) => !gosterilen.has(x.id));
-    if (yeni) pencereAc(yeni, kullanici);
+    const goster = (istek) => {
+      if (!acikPencere) pencereAc(istek, kullanici);
+    };
+    for (const el of document.querySelectorAll('[data-eslesme-bildirim]')) {
+      if (!liste.some((x) => String(x.id) === el.dataset.eslesmeBildirim)) el.remove();
+    }
+    BildirimMerkezi.yerelOgeler(liste.map((x) => ({ seviye: 'warn', baslik: 'Telefon bağlanmak istiyor', aciklama: x.ad, ac: () => goster(x) })));
+    for (const x of liste) if (!gosterilen.has(x.id)) bildir(x, () => goster(x));
   }
 
   function baslat(kullanici) {

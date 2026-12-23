@@ -329,7 +329,7 @@
 
 /* ---- Fatura ayrıntısı: künye üstte, satırlar ortada, kontrol listesi ve belge yanda, kaydetme çubuğu altta ---- */
 body:has(#content #fa-form) .topbar.sayfa-ust { position: absolute !important; width: 1px; height: 1px; padding: 0 !important; overflow: hidden; clip-path: inset(50%); }
-body:has(#content #fa-form) #content { overflow: visible; }
+body:has(#content :is(#fa-form, .ayar-duzen)) #content { overflow: visible; }
 .fa-ay-ust { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: -8px 0 8px; }
 .fa-ay-ust > h3 { flex: 1 1 260px; min-width: 0; margin: 0; font-size: 18px; }
 .kabuk .fa-ay-ust > :is(button, .islem-menu > summary) { min-height: 36px; padding: 6px 14px; font-size: 14px; }
@@ -473,3 +473,8 @@ body:has(#content #fa-form) #content { overflow: visible; }
 #fatura-yz-kullanim form { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 8px 16px; align-items: end; }
 #fatura-yz-kullanim form button { justify-self: start; }
 [data-pano="banko"] :is(.gorunum-cubugu, .kurulum-karti) { display: none; }
+.eslesme-bildirim { display: flex; align-items: center; gap: 12px; pointer-events: auto; }
+.eslesme-bildirim button { width: auto; margin: 0; flex: none; }
+.kabuk button.zil-oge { width: 100%; margin: 0; border-width: 0 0 1px; border-radius: 0; background: none; color: inherit; font: inherit; text-align: left; justify-content: flex-start; }
+/* Kasada bildirim boş başlık satırına oturur; ödeme panelini örtmez */
+body:has(#content .satis-ekran) .eslesme-bildirim { position: fixed; top: calc(var(--ez-nav-yukseklik) + 6px); right: 24px; margin: 0 !important; padding-block: 4px; }
