@@ -1,4 +1,5 @@
 // Eski programdan alınan satış geçmişi: yalnız görüntülenir, hiçbir hesaba girmez.
+require('./ozelGecici');
 const { test, before, beforeEach, after } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');

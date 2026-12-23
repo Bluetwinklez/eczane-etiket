@@ -1,5 +1,6 @@
 // "SQL Server ile aç" ve ZIP içindeki yedekler. PowerShell sahtedir: komut metinleri, adlar ve her hata
 // yolundaki temizlik denetlenir. Gerçek SQL Server denemesi tool/bak-ornek/sqlserver-dene.js'tedir.
+require('./ozelGecici');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');

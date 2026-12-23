@@ -1,4 +1,5 @@
 // Büyük satış tablolarının SQL Server ve .bak kaynağından bütün satırlarıyla geçici dosyaya alınması.
+require('./ozelGecici');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');

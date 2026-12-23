@@ -1,6 +1,7 @@
 // Sıkıştırılmış SQL Server yedeği (MSSQLBAK). Örnekler, tests/fixtures/sql-yedek/tam.bak'ın (uydurma veri)
 // tests/sikisik-yedek-ornek.js ile paketlenmiş hâlidir. Microsoft'un örnek yedekleri depoda durmaz; klasörü
 // ECZAM_BAK_ORNEK_MS ile verilirse her tablo SQL Server'ın kendi dökümüyle karşılaştırılır.
+require('./ozelGecici');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');

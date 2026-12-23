@@ -1,5 +1,6 @@
 // SQL Server yedeği (.bak) ve veri dosyası (.mdf) okuyucusu. Örnekler gerçek SQL Server 2025 Express
 // yedekleridir (uydurma veri; üretimi tool/bak-ornek), beklenen satırları SQL Server'ın kendisi yazdı.
+require('./ozelGecici');
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
