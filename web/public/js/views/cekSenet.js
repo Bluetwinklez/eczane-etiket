@@ -96,8 +96,7 @@
     async render(container) {
       const tedarikciler = await Api.get('/api/tedarikciler').catch(() => []);
       container.innerHTML = `
-        <div class="card">
-          <h3>Yeni Çek / Senet</h3>
+        <details class="card cs-yeni" id="cs-yeni"><summary class="dugme">Yeni Çek / Senet</summary>
           <form id="cs-form" class="form-grid">
             <div><label for="cs-tur">Tür</label><select id="cs-tur" name="tur"><option value="cek">Çek</option><option value="senet">Senet</option></select></div>
             <div><label for="cs-yon">Yön</label><select id="cs-yon" name="yon"><option value="verilen">Verilen (depoya / firmaya)</option><option value="alinan">Alınan (hastadan / kurumdan)</option></select></div>
@@ -115,11 +114,11 @@
           </form>
           <p class="form-ipucu">${WebDil.t('Hesap seçerseniz borç belge tutarı kadar düşer; kasaya ve karta eklenmez. Karşılıksız çıkar ya da iade edilirse borç yeniden açılır. Seçmezseniz yalnız bu listede tutulur.')}</p>
           <p id="cs-form-mesaj" class="form-ipucu" role="alert"></p>
-        </div>
+        </details>
         <div id="cs-ozet" style="display:flex;gap:12px;flex-wrap:wrap;margin:12px 0"></div>
         <div class="card">
           <div class="toolbar"><h3 style="margin:0">Belgeler</h3><div class="spacer"></div>
-            <select id="cs-filtre" aria-label="${WebDil.t('Belge durumu filtresi')}"><option value="acik">Yalnızca portföyde</option><option value="">Tümü</option></select>
+            <select id="cs-filtre" style="width:auto" aria-label="${WebDil.t('Belge durumu filtresi')}"><option value="acik">Yalnızca portföyde</option><option value="">Tümü</option></select>
           </div>
           <p id="cs-liste-mesaj" class="form-ipucu" role="alert"></p>
           <div class="tablo-kaydir"><table><thead><tr><th>Vade</th><th>Tür</th><th>Yön</th><th>Kimden / Kime</th><th>No</th><th class="num">Tutar</th><th>Durum</th><th></th></tr></thead>

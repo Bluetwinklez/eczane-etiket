@@ -220,7 +220,7 @@ test('d) iki sekmede aynı ürünün fiyatı art arda değişir: eski form sessi
 
 test('e) bir sekmede çıkış yapılınca diğer sekme giriş sayfasına anlaşılır uyarıyla gider', async ({ context, eczam }) => {
   const { a, b } = await ikiSekme(context, eczam, 'ilaclar', 'anasayfa');
-  await a.locator('#yeni-ilac-btn').click();
+  await a.locator('.sayfa-eylemler [data-sayfa-komutu="yeni-ilac-btn"]').click();
   await a.locator('#ilac-form [name=ad]').fill('Deneme Urun yarım form');
   await b.locator('#kullanici-btn').click();
   await b.locator('#logout-btn').click();

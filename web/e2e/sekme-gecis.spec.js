@@ -279,6 +279,7 @@ const csv = (ad) => ({
 
 test('CSV ürün içe aktarımı arkada biter ve liste yenilenir', async ({ page, eczam }) => {
   await ac(page, eczam, 'ilaclar');
+  await page.locator('#stok-diger > summary').click();
   await page.locator('#ice-aktar-btn').click();
   await page.locator('#ia-dosya').setInputFiles(csv('S1 CSV ürünü'));
   await expect(pencere(page).locator('[data-action=uygula]')).toBeEnabled();
@@ -296,6 +297,7 @@ test('toplu fiyat uygulaması arkada biter ve yeni fiyat görünür', async ({ p
   const fiyat = () => eczam.veritabani.prepare("SELECT satis_fiyati FROM ilaclar WHERE ad = 'Parol 500mg 20 Tablet'").get().satis_fiyati;
   const onceki = fiyat();
   await icerik(page).locator(metin).first().fill('Parol 500');
+  await page.locator('#stok-diger > summary').click();
   await page.locator('#toplu-fiyat-btn').click();
   await pencere(page).locator('[data-action=onizle]').click();
   await expect(pencere(page).locator('[data-action=uygula]')).toBeEnabled();
@@ -309,6 +311,7 @@ test('toplu fiyat uygulaması arkada biter ve yeni fiyat görünür', async ({ p
 
 test('geciken toplu fiyat penceresi yalnızca İlaçlar sayfasında açılır', async ({ page, eczam }) => {
   await ac(page, eczam, 'ilaclar');
+  await page.locator('#stok-diger > summary').click();
   await expect(page.locator('#toplu-fiyat-btn')).toBeVisible();
   const bekleme = await geciktir(page, '**/api/ilaclar/filtreler');
   await page.locator('#toplu-fiyat-btn').click();

@@ -35,6 +35,7 @@ for (const [width, height] of [[390, 844], [1024, 768]]) {
 
     await page.goto(eczam.base + '/#cek-senet');
     const form = page.locator('#cs-form');
+    await page.locator('#cs-yeni > summary').click();
     await form.getByLabel('Yön').selectOption('alinan');
     const musteri = form.getByRole('combobox', { name: 'Müşteri ara' });
     await musteri.fill('Çekli');

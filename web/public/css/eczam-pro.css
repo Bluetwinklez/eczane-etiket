@@ -639,6 +639,19 @@ body {
   .topbar.sayfa-ust { flex-wrap: wrap; }
   .sayfa-baslik { flex: 1 1 auto; }
   .sayfa-eylemler { justify-content: flex-start; }
+  /* Telefonda satışa alt gezinmeden girilir; sabitleme düğmesi yalnız yıldızdır (adı ekran okuyucuya kalır) */
+  body:has(#alt-cubuk a[data-key="satis"]) .sayfa-eylemler > #ez-yeni-satis-btn { display: none; }
+  #sabitle-btn { min-width: 44px; justify-content: center; }
+  #sabitle-btn .sabit-yazi { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  /* Stok listesi: özet kartları, süzgeçler ve haplar tek satırda yana kayar; liste ilk ekranda başlar */
+  #stok-ozet-kartlari { display: flex; overflow-x: auto; gap: 8px; scrollbar-width: none; }
+  #stok-ozet-kartlari > * { flex: 0 0 150px; padding: 10px 12px; }
+  .stok-filtre-satiri { display: flex; flex-wrap: wrap; }
+  .stok-filtre-satiri > input { flex: 1 0 100%; }
+  .stok-filtre-satiri > select { flex: 1 1 40%; font-size: 13px; }
+  .stok-hap-satiri { flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+  .stok-haplar { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .stok-haplar .stok-hap { flex: 0 0 auto; }
 }
 
 @media print {
@@ -1864,7 +1877,9 @@ main textarea:focus {
   gap: var(--ez-bosluk-2);
 }
 .stok-filtre-satiri > :is(input, select) { min-width: 0; width: 100%; }
-.stok-haplar { display: flex; flex-wrap: wrap; gap: var(--ez-bosluk-2); margin-top: var(--ez-bosluk-3); }
+.stok-hap-satiri { display: flex; align-items: center; justify-content: space-between; gap: var(--ez-bosluk-3); margin-top: var(--ez-bosluk-3); }
+.stok-hap-satiri > :is(details, a) { flex: 0 0 auto; }
+.stok-haplar { display: flex; flex-wrap: wrap; gap: var(--ez-bosluk-2); min-width: 0; }
 .stok-haplar .stok-hap {
   display: inline-flex;
   align-items: center;
@@ -1896,7 +1911,6 @@ main textarea:focus {
 .stok-liste .operasyon-tablo .badge { white-space: nowrap; }
 .stok-liste .satir-menu-liste { right: max(var(--ez-bosluk-4), env(safe-area-inset-right)); }
 .stok-liste-alt { color: var(--ez-muted); font-variant-numeric: tabular-nums; }
-.stok-araclar { margin: var(--ez-bosluk-3) 0; }
 
 @media (max-width: 1100px) {
   .ozet-ana-izgara { grid-template-columns: minmax(0, 1fr); }

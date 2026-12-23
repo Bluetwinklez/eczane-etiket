@@ -156,7 +156,7 @@ function sabitDugmesiniGuncelle(key) {
   const sabit = sabitSayfalar().includes(key);
   dugme.dataset.sayfa = key;
   dugme.setAttribute('aria-pressed', String(sabit));
-  dugme.textContent = sabit ? '★ ' + WebDil.t('Sabitlemeyi kaldır') : '☆ ' + WebDil.t('Üste sabitle');
+  dugme.innerHTML = `${sabit ? '★' : '☆'} <span class="sabit-yazi">${UI.esc(WebDil.t(sabit ? 'Sabitlemeyi kaldır' : 'Üste sabitle'))}</span>`;
 }
 function sabitDegistir(key) {
   const liste = sabitSayfalar();

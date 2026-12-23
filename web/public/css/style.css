@@ -1458,6 +1458,12 @@ th.num .fa-sirala { text-align: right; width: 100%; }
   background: #fff;
 }
 
+/* Listeden önce duran kayıt formu: düğmeyle açılır */
+.kabuk .cs-yeni:not([open]) { padding: 0; border: 0; background: none !important; box-shadow: none !important; }
+.cs-yeni > summary { width: fit-content; list-style: none; cursor: pointer; }
+.cs-yeni > summary::-webkit-details-marker { display: none; }
+.cs-yeni[open] > summary { margin-bottom: 12px; }
+
 /* Ay secici (SGK donem sayfalari): butun satiri kaplamasin */
 .ay-secici { max-width: 240px; }
 
