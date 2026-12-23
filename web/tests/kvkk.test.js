@@ -215,3 +215,31 @@ test('KVKK anonimleştirme: yalnız rapor yüzünden A olan reçetenin SGK grubu
     { sube_id: sube2, recete_no: 'GRP-SUBE2', grup: 'A', kullanici_id: null }
   ]);
 });
+
+test('KVKK anonimleştirme: müşteriye bağlı çek/senette taraf adı ve açıklamadaki ad silinir; bağlı olmayan kayıtlar ve tutarlar aynı kalır', () => {
+  const kvkk = require('../server/kvkk');
+  const ad = 'Işıl İnceoğlu';
+  const musteri = Number(db.prepare("INSERT INTO musteriler (ad_soyad, olusturma_tarihi) VALUES (?, '2020-01-01')").run(ad).lastInsertRowid);
+  const belge = (musteriId, taraf, aciklama) => Number(db.prepare(`INSERT INTO cek_senetler (sube_id, tur, yon, taraf, musteri_id, belge_no, tutar, vade_tarihi, aciklama)
+    VALUES (1, 'senet', 'alinan', ?, ?, 'SN-1', 320.50, '2027-01-15', ?)`).run(taraf, musteriId, aciklama).lastInsertRowid);
+  const kartli = belge(musteri, ad, 'IŞIL İNCEOĞLU elden getirdi');
+  const hesapli = belge(null, 'I. İnceoğlu', 'I. İnceoğlu imzaladı; ışıl inceoğlu teslim etti');
+  db.prepare("INSERT INTO cari_hareketler (musteri_id, sube_id, tip, tutar, odeme_tipi, cek_senet_id) VALUES (?, 1, 'tahsilat', 320.50, 'cek_senet', ?)").run(musteri, hesapli);
+  const bagsiz = belge(null, ad, `${ad} adına yazıldı`);
+  const oku = (id) => db.prepare('SELECT * FROM cek_senetler WHERE id = ?').get(id);
+  const bagsizOnce = oku(bagsiz);
+  const toplam = () => db.prepare('SELECT SUM(tutar) AS n FROM cek_senetler').get().n;
+  const toplamOnce = toplam();
+
+  assert.equal(kvkk.anonimlestir([musteri]), 1);
+
+  const notr = `Silinmiş müşteri #${musteri}`;
+  assert.equal(oku(kartli).taraf, notr);
+  assert.equal(oku(kartli).aciklama, `${notr} elden getirdi`);
+  assert.equal(oku(hesapli).taraf, notr);
+  assert.equal(oku(hesapli).aciklama, `${notr} imzaladı; ${notr} teslim etti`);
+  assert.equal(oku(kartli).belge_no, 'SN-1');
+  assert.equal(oku(kartli).vade_tarihi, '2027-01-15');
+  assert.deepEqual(oku(bagsiz), bagsizOnce, 'bağlı olmayan kayda dokunulmaz');
+  assert.equal(toplam(), toplamOnce);
+});
