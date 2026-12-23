@@ -35,24 +35,39 @@ const DUZENLER = [
   { ad: 'termal-uc', termal: 3 },
   { ad: 'termal-iki', termal: 2 }
 ];
+// Barkod sütunlu dizilişler: barkod adın önünde (bar 1) ya da arkasında (bar 2); adlar "1 FLAKON" gibi sayı + birimle biter
+const BARKODLU = [
+  { ad: 'barkod-psf', baslik: 'Barkod Malzeme / Hizmet Açıklaması Adet PSF B.Fiyat İsk % Net Tutar KDV %', s: 'qSpDtK', bar: 1 },
+  { ad: 'sira-barkod-mf', baslik: 'No Barkod No Mal Hizmet Cinsi PSF Miktar MF Br. Fiyat İsk % Tutar KDV %', s: 'SqMpDtK', bar: 1, sira: 1 },
+  { ad: 'ad-barkod', baslik: 'Sıra Ürün Adı Barkod Miktar Birim Fiyat İsk. % KDV % Tutar', s: 'qpDKt', bar: 2, sira: 1 },
+  { ad: 'gtin-psf-sonda', baslik: 'GTIN Ürün Açıklaması Adet Fiyat KDV % Tutar PSF', s: 'qpKtS', bar: 1 }
+];
+const BARKODLU_URUNLER = ['TESTASEF 1000 MG 1 FLAKON', '3M DENEMON KREM 28 G', '0,1 DENEKORT POMAD 30 G', '7 GUN VITAMIN 30 KAPSUL', 'TESTOMAX 2X1 14 SASE', 'ORNEKSOL %0,9 100 ML SET',
+  'ORNEKVIT D3 50.000 IU 1 AMPUL', 'B12 DENEVIT 1000 MCG 10 AMPUL', 'DENEKAST 4 MG 28 TABLET'];
+function ean13(govde) {
+  const t = [...govde].reduce((x, c, i) => x + Number(c) * (i % 2 ? 3 : 1), 0);
+  return govde + ((10 - (t % 10)) % 10);
+}
 const HARFLER = { 0: ['O', 'o', 'Q', 'D'], 1: ['T', 'I', 'l', '|'], 5: ['S'], 8: ['B'], 2: ['Z'] };
 const RAKAMLAR = { 0: '8', 1: '7', 2: '7', 3: '8', 5: '6', 6: '5', 7: '1', 8: '3', 9: '4', 4: '9' };
 
 // tur 'harf': rakam yerine benzer harf; 'rakam': rakam yerine benzer başka rakam. oran: rakam başına olasılık
 function faturaUret({ duzen, satir, tohum, oran = 0, tur = 'harf', toplamli = true }) {
   const r = rastgele(tohum);
-  const d = DUZENLER.find((x) => x.ad === duzen);
+  const d = [...DUZENLER, ...BARKODLU].find((x) => x.ad === duzen);
   const sec = (liste) => liste[Math.floor(r() * liste.length)];
   const boz = (hucre) => hucre.replace(/\d/g, (h) => {
     if (r() >= oran) return h;
     return tur === 'rakam' ? RAKAMLAR[h] : HARFLER[h] ? sec(HARFLER[h]) : h;
   }).replace(/^%(?=\d)/, (y) => (oran && r() < oran * 3 ? sec(['*', '4', '9', '96']) : y));
   const kalemler = [];
+  const ekler = [];
   const metin = [];
   const kdvler = new Map();
   let net = 0n;
   for (let i = 0; i < satir; i++) {
-    const ad = URUNLER[(i + Math.floor(r() * 3)) % URUNLER.length];
+    const urunler = d.bar ? BARKODLU_URUNLER : URUNLER;
+    const ad = urunler[(i + Math.floor(r() * 3)) % urunler.length];
     const q = sec([1, 2, 3, 4, 5, 6, 10, 12, 15, 20, 30, 50, 100]);
     const p = Math.round((4 + r() * (r() < 0.2 ? 3000 : 300)) * 100) / 100;
     const D = d.termal || !d.s.includes('D') ? null : sec([0, 0, 0, 5, 10, 12, 2.5]);
@@ -71,13 +86,15 @@ function faturaUret({ duzen, satir, tohum, oran = 0, tur = 'harf', toplamli = tr
     }
     const y = d.y ? '%' : '';
     const hucre = { q: String(q), p: tr(p), D: `${y}${String(D).replace('.', ',')}`, K: `${y}${K}`, t: tr(t), M: String(M), S: tr(S) };
-    metin.push([...(d.sira ? [String(i + 1)] : []), ad, ...[...d.s].map((h) => boz(hucre[h]))].join(' '));
+    const bar = d.bar ? ean13(`869200${String((tohum % 1000) * 100 + i).padStart(6, '0')}`) : null;
+    if (bar) ekler.push({ barkod: bar, psf: d.s.includes('S') ? S : null });
+    metin.push([...(d.sira ? [String(i + 1)] : []), ...(d.bar === 1 ? [bar] : []), ad, ...(d.bar === 2 ? [bar] : []), ...[...d.s].map((h) => boz(hucre[h]))].join(' '));
   }
   const kdv = para([...kdvler].reduce((x, [o, m]) => x + kurus(satirMaliyeti({ tutar: para(m), kdv_orani: o }).kdv_tutari), 0n));
   const baslik = { kdv_haric: para(net), kdv, toplam: para(net + kurus(kdv)) };
   const ust = ['--- SAYFA 1 ---', 'ÖRNEK ECZA DEPOSU A.Ş.', 'VKN: 4445556667', `Fatura No: SET2026${String(tohum % 1e9).padStart(9, '0')}`, 'Fatura Tarihi: 10.12.2026', 'SAYIN', 'DENEME ECZANESİ'];
   const alt = toplamli ? [`KDV Matrahı: ${tr(baslik.kdv_haric)}`, `Hesaplanan KDV: ${tr(kdv)}`, `Ödenecek Tutar: ${tr(baslik.toplam)} TL`] : [];
-  return { metin: [...ust, ...(d.baslik ? [d.baslik] : []), ...metin, ...alt].join('\n'), kalemler, baslik };
+  return { metin: [...ust, ...(d.baslik ? [d.baslik] : []), ...metin, ...alt].join('\n'), kalemler, baslik, ekler };
 }
 
-module.exports = { faturaUret, DUZENLER, rastgele };
+module.exports = { faturaUret, DUZENLER, BARKODLU, rastgele };

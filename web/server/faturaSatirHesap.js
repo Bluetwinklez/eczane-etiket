@@ -141,7 +141,11 @@ function kalemYap(c) {
     tutar: c.secim.tutar ? c.secim.tutar.deger : null, parti_no: null, skt: null
   };
   for (const [alan, a] of Object.entries(c.secim)) if (a?.degisim) k._meta.duzeltilen.push({ alan, ham: a.ham, yeni: a.yeni });
-  if (c.mfHam !== undefined && c.mfHam !== null) dogrudanHucre(k, 'mf', c.mfHam, true);
+  if (c.mfHam !== undefined && c.mfHam !== null) {
+    // Tek başına "o" sıfırdan başka rakam olamaz; diğer harfli okumalar doğrulanamadığından boş kalır
+    if (/^[oO]$/.test(c.mfHam)) k._meta.duzeltilen.push({ alan: 'mf', ham: c.mfHam, yeni: '0' });
+    else dogrudanHucre(k, 'mf', c.mfHam, true);
+  }
   if (c.hucre.psf !== undefined) dogrudanHucre(k, 'psf', c.hucre.psf);
   if (c.hucre.kdv_orani !== undefined) kdvHucresi(k, c.hucre.kdv_orani);
   k._meta.degisim = c.maliyet;
@@ -443,6 +447,46 @@ function siraNumaralariniAyir(adlar, sirali) {
   });
 }
 
+// ---- Barkod sütunu ----
+const barkodSutunuVar = (satir) => /(?:^|\s)(?:BARKODU?|BARK0D|GTIN|EAN(?:-?13)?)(?=\s|$)/.test(katlaAscii(satir)) && !/\d{3}/.test(satir);
+// Adın başındaki ya da sonundaki barkod hücresi addan ayrılır. sutun: başlıkta barkod sütunu var (kontrol hanesi tutmayan ya
+// da eksik okunan numara da addan çıkar ama kaydedilmez); yoksa yalnız geçerli barkod ayrılır.
+function barkoduAyir(ad, sutun, gecerli) {
+  const parcalar = String(ad || '').split(/\s+/);
+  const coz = (tok) => {
+    const { yeni } = rakamlastir(tok);
+    return (tok.match(/\d/g) || []).length >= 6 && /^\d{8,14}$/.test(yeni) ? yeni : null;
+  };
+  const dene = (bas, son) => {
+    const ham = parcalar.slice(bas, son).join('');
+    const no = coz(ham);
+    const tek = son - bas === 1;
+    if (!no || !/\p{L}{3}/u.test([...parcalar.slice(0, bas), ...parcalar.slice(son)].join(' '))) return null;
+    const gecer = gecerli(no);
+    if (!gecer && !(sutun && tek)) return null;
+    return { ad: [...parcalar.slice(0, bas), ...parcalar.slice(son)].join(' '), barkod: gecer ? no : null };
+  };
+  const n = parcalar.length;
+  // Boşlukla bölünmüş okuma ("8691000 000002") yalnız birleşince geçerliyse barkoddur
+  const sonuc = dene(0, 1) || dene(n - 1, n) || (sutun && n > 2 ? dene(0, 2) || dene(n - 2, n) : null);
+  return sonuc || { ad, barkod: null };
+}
+// Eski okuma adın sonundaki "1 FLAKON" gibi parçayı miktar + birim sanıp adı kısaltmış olabilir. Hesapla bulunan sütun sınırı
+// adı daha uzun gösteriyorsa ve fark yalnız sayı ile sözcükse tam ad, sayı hücreleri ada karışmışsa kısa ad döner.
+function eksikAdiTamamla(kisa, uzun, barkod) {
+  const sade = (ad) => String(ad || '').split(/\s+/).filter((p) => p !== barkod).join(' ');
+  const [k, tam] = [sade(kisa), sade(uzun)];
+  const sirasiz = tam.replace(/^\d{1,3}\s+/, '');
+  for (const t of [tam, sirasiz]) {
+    const fazla = k.startsWith(`${t} `) ? k.slice(t.length).trim().split(' ') : [];
+    if (fazla.length && fazla.every(hucreMi)) return t;
+  }
+  const yer = tam.indexOf(k);
+  if (!k || yer < 0 || (yer > 0 && !/^\S{1,3}\s$/.test(tam.slice(0, yer)))) return null;
+  const ek = tam.slice(yer + k.length);
+  return /^(?:\s+\d+(?:[.,]\d+)?\s*\p{L}+){1,2}$/u.test(ek) ? k + ek : null;
+}
+
 // ---- Tablo başlığı sözcükleri: tek harfi bozuk okunan başlık ("Siıra", "Mıktar", "Tular") düzeltilir ----
 const BASLIK_SOZCUKLERI = ['SIRA', 'URUN', 'MIKTAR', 'BIRIM', 'FIYAT', 'TUTAR', 'ISKONTO', 'ADET', 'BARKOD'];
 function tekFark(a, b) {
@@ -483,5 +527,5 @@ function esnekSutunlar(duzeltilmis) {
 
 module.exports = {
   satiriHesaplaCoz, supheliKalem, kalemeBenzer, termalCoz, dizilisBul, belgeyleKesinlestir, kurusSuphesi, ilkCozum, siraNumaralariniAyir,
-  baslikDuzelt, siraBasligiMi, esnekSutunlar, SIRA_BASI, paraMi, hucreMi
+  barkodSutunuVar, barkoduAyir, eksikAdiTamamla, baslikDuzelt, siraBasligiMi, esnekSutunlar, SIRA_BASI, paraMi, hucreMi
 };
