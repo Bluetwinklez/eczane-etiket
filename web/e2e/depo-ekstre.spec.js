@@ -13,6 +13,7 @@ test('depo ekstresi faturalarla karsilastirilir', async ({ page, eczam }) => {
   await girisYap(page.request, eczam);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(eczam.base + '/#faturalar');
+  await page.locator('[data-fa-ana="odemeler"]').click();
   await page.locator('[data-fa-sekme="ekstre"]').click();
   await page.locator('#ek-ted').selectOption('Ekstre Ecza Deposu');
   // Turkce basliklar (Açıklama, Borç) ve Turkce sayi bicimi
@@ -41,6 +42,7 @@ test('ekstre karsilastirma sonucu telefonda kart olur: Elle gir dugmesi ve tutar
   await girisYap(page.request, eczam);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(eczam.base + '/#faturalar');
+  await page.locator('[data-fa-ana="odemeler"]').click();
   await page.locator('[data-fa-sekme="ekstre"]').click();
   await page.locator('#ek-ted').selectOption('Dar Ekran Deposu');
   const metin = 'Tarih;Belge No;Açıklama;Borç;Alacak\n05.06.2025;UZUN-BELGE-NUMARASI-2025-000012777;Satış faturası;999,90;\n09.06.2025;DE-1;Satış faturası;400,00;\n';
@@ -65,6 +67,7 @@ test('depo ekstresi Excel (.xlsx) dosyasi olarak yuklenir ve karsilastirilir', a
   await girisYap(page.request, eczam);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(eczam.base + '/#faturalar');
+  await page.locator('[data-fa-ana="odemeler"]').click();
   await page.locator('[data-fa-sekme="ekstre"]').click();
   await page.locator('#ek-ted').selectOption('Excel Ecza Deposu');
   const xlsx = xlsxYaz([{ ad: 'Ekstre', satirlar: [['Tarih', 'Evrak No', 'Açıklama', 'Borç', 'Alacak'], [45810, 'XL-1', 'Satış', 150, null], [45812, 'XL-7', 'Satış', 70, null]] }]);
@@ -92,6 +95,7 @@ test('depo karsilastirma sekmesi filtreleri uygular ve Excel dosyasini indirir',
   await girisYap(page.request, eczam);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(eczam.base + '/#faturalar');
+  await page.locator('[data-fa-ana="urunler"]').click();
   await page.locator('[data-fa-sekme="depo"]').click();
 
   await expect(page.locator('#fa-govde')).toContainText('Deneme Urun Kiyas A');
@@ -149,6 +153,7 @@ test('ekstre 6.000/6.030 farkinda uyusmazlik takibi, gonderimsiz mesaj taslagi v
   await girisYap(page.request, eczam);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(eczam.base + '/#faturalar');
+  await page.locator('[data-fa-ana="odemeler"]').click();
   await page.locator('[data-fa-sekme="ekstre"]').click();
   await page.locator('#ek-ted').selectOption(ad);
   const metin = 'Tarih;Belge No;Açıklama;Borç;Alacak\n10.10.2026;F-6000;Satış Faturası;6.030,00;\n';

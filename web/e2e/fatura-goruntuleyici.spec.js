@@ -82,6 +82,7 @@ test('fatura listesi: kucuk resim, goruntuleyici, suzgec, siralama ve Excel', as
   await expect(gorucu).toHaveCount(0);
 
   // Suzgec: okunamayanlar (yok) ve tedarikci
+  await page.locator('#fa-suzgec-ac').click();
   await page.locator('#fa-durum').selectOption('hata');
   await expect(page.locator(`tr[data-id="${id}"]`)).toHaveCount(0);
   await expect(page.locator('#fa-excel')).toHaveAttribute('href', /durum=hata/);
@@ -97,6 +98,7 @@ test('fatura listesi: kucuk resim, goruntuleyici, suzgec, siralama ve Excel', as
   await expect(page.locator('[data-sirala="toplam"]')).toContainText('▲');
   await expect(page.locator('#fa-excel')).toHaveAttribute('href', /sirala=toplam&yon=artan/);
   const indirme = page.waitForEvent('download');
+  await page.locator('#fa-diger > summary').click();
   await page.locator('#fa-excel').click();
   expect((await indirme).suggestedFilename()).toMatch(/^faturalar-.*\.xlsx$/);
 
@@ -398,7 +400,7 @@ test('satın alma paneli: dört öncelikli kart, açılabilir göstergeler, onay
   await expect(page.locator(`#fa-liste-kart tbody tr[data-id="${onaysizId}"]`)).toBeFocused();
 
   // Faturalar -> Ay Sonu Raporu sekmesi ve Raporlar ekranındaki Ay Sonu Alış Özeti aynı rapor kimliğini gösterir
-  await page.locator('[data-fa-sekme="raporlar"]').click();
+  await page.locator('[data-fa-ana="raporlar"]').click();
   await expect(page.locator('#fa-rapor-genel')).toContainText('17.850,00');
   const kimlik1 = await page.locator('#fa-rapor-kimlik code').textContent();
   expect(kimlik1).toBeTruthy();
@@ -489,7 +491,7 @@ test('satın alma paneli ve sekmeler: 390, 768, 1366, 1440, 1920 ve açık/koyu 
     // Koyu ve açık temada sekme ve diğer göstergeler etkileşimi çalışır
     await page.locator('#fa-panel-diger summary').click();
     await expect(page.locator('#fa-panel-diger [data-fa-kart]')).toHaveCount(8);
-    await page.locator('[data-fa-sekme="raporlar"]').click();
+    await page.locator('[data-fa-ana="raporlar"]').click();
     await expect(page.locator('#fa-rapor-genel')).toBeVisible();
   }
 });

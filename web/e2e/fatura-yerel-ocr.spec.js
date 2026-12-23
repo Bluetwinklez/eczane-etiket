@@ -364,6 +364,7 @@ test('gecikmeli yerel OCR sırasında başka bölüme geçilince eski iş yeni e
     await page.waitForFunction(() => window.__ocrIsler.length === 1);
 
     await page.locator('#fa-geri').click();
+    await page.locator('[data-fa-ana="urunler"]').click();
     await page.locator('button[data-fa-sekme="depo"]').click();
     await expect(page.locator('#dk-bas')).toBeVisible();
 
@@ -386,6 +387,7 @@ test('gecikmeli yerel OCR sırasında başka bölüme geçilince eski iş yeni e
     await expect(page.locator('#content #fa-ocr-durum')).toHaveCount(0);
 
     // 2) Fatura ayrintisindan baska ana bolume (#ilaclar) gecis
+    await page.locator('[data-fa-ana="faturalar"]').click();
     await page.locator('button[data-fa-sekme="liste"]').click();
     await page.locator(`#fa-liste-kart tbody tr[data-id="${faturaB.id}"]`).click();
     await page.locator('#fa-onizleme-ac').click();
@@ -849,6 +851,7 @@ test('çoklu belge: yedi sayfalık uzun fatura kuyrukla tek taslak olur, hiçbir
   await girisYap(page.request, eczam);
   await page.setViewportSize({ width: 1366, height: 900 });
   await page.goto(eczam.base + '/#faturalar');
+  await page.locator('#fa-ekle > summary').click();
   await page.locator('#fa-coklu').click();
   await expect(page.locator('#fa-kuyruk')).toBeVisible();
   await page.getByLabel('Dosyalar aynı faturanın sayfaları').check();

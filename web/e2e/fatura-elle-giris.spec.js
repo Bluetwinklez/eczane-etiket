@@ -81,6 +81,7 @@ test('fatura: elle giriste barkod, ada gore urun, otomatik tutar/KDV ve toplamla
     await expect(page.locator('tr[data-id]')).toHaveCount(1);
   }
 
+  await page.locator('#fa-ekle > summary').click();
   await page.locator('#fa-elle').click();
   await expect(page.locator('#fa-form')).toBeVisible();
   // Tarih bugunle dolar

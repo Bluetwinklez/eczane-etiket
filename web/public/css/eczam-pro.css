@@ -457,9 +457,7 @@ body {
 }
 .sayfa-eylemler [hidden],
 .sayfa-eylemler [data-sayfa-komutu] { display: none; }
-.kabuk:has(#content #yeni-ilac-btn) [data-sayfa-komutu="yeni-ilac-btn"],
-.kabuk:has(#content #fa-foto) [data-sayfa-komutu="fa-foto"],
-.kabuk:has(#content #fa-depodan) [data-sayfa-komutu="fa-depodan"] { display: inline-flex; }
+.kabuk:has(#content #yeni-ilac-btn) [data-sayfa-komutu="yeni-ilac-btn"] { display: inline-flex; }
 
 .main,
 :root[data-tasarim="cam"] .main {
@@ -639,7 +637,7 @@ body {
   }
   .topbar h1#page-title { white-space: normal; overflow-wrap: anywhere; }
   .topbar.sayfa-ust { flex-wrap: wrap; }
-  .sayfa-baslik { flex-basis: 100%; }
+  .sayfa-baslik { flex: 1 1 auto; }
   .sayfa-eylemler { justify-content: flex-start; }
 }
 

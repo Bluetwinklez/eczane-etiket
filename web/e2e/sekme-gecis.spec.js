@@ -154,6 +154,7 @@ test('saklı fatura listesinin tarih düğmesi belge seçicilerine karışmaz', 
   const dugme = page.locator('#fa-tarihsiz');
   await expect(dugme).toBeVisible();
   const bekleme = await geciktir(page, '**/api/faturalar?*');
+  await page.locator('#fa-suzgec-ac').click();
   await page.locator('#fa-durum').selectOption('hata');
   await bekleme.istek;
   await git(page, 'destek');
@@ -242,6 +243,7 @@ test('fotoğraf yüklemesi ve OCR arkada tamamlanır', async ({ page, eczam }) =
     return okuyucu(...args);
   };
   try {
+    await page.locator('#fa-ekle > summary').click();
     await page.locator('#fa-dis-okuma').check();
     await page.locator('#fa-foto').setInputFiles({ name: 'test.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(jpg, 'base64') });
     await bekleme.istek;

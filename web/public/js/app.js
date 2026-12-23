@@ -85,7 +85,7 @@ const TITLES = {
   tedarikciler: WebDil.t("Tedarikçiler"),
   siparisler: WebDil.t("Siparişler"),
   'mal-kabul': WebDil.t("Mal Kabul (İrsaliye / Fatura)"),
-  faturalar: WebDil.t("Alış Faturaları (taranan + e-Fatura)"),
+  faturalar: WebDil.t("Alış Faturaları"),
   'alis-kokpiti': WebDil.t('Alış kokpiti'),
   'sgk-donem': WebDil.t('SGK Dönem Kapanışı'),
   raporlar: WebDil.t("Raporlar"),

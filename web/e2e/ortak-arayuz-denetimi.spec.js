@@ -144,6 +144,7 @@ test('fatura formunun sonuna kaydırınca alanlar yüzen düğmelerin üstünde 
   await page.setViewportSize({ width: 790, height: 720 });
   await girisYap(page.request, eczam);
   await page.goto(eczam.base + '/#faturalar');
+  await page.locator('#fa-ekle > summary').click();
   await page.locator('#fa-elle').click();
   const form = page.locator('#fa-form');
   await expect(form.locator('[name=vade_tarihi]')).toBeVisible();

@@ -40,6 +40,7 @@ test('iade faturası: rozet, süzgeç, net toplam, stoğa alınmaz; tip düzelti
   await page.locator('#fa-geri').click();
   await expect(page.locator('#fa-liste-kart')).toBeVisible();
   if (await page.locator('#fa-tarihsiz').count()) await page.locator('#fa-tarihsiz').click();
+  await page.locator('#fa-suzgec-ac').click();
   await page.locator('#fa-bas').fill('');
   await page.locator('#fa-bas').dispatchEvent('change');
   await page.locator('#fa-tip').selectOption('iade');
