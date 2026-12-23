@@ -50,7 +50,8 @@ test('kaydedilmemiş düzeltme varken listeye dönüş sorulur; değişiklik yok
   await page.locator('#fa-geri').click();
   await page.getByRole('button', { name: 'Faturada kal' }).click();
   await expect(hucre(page, 0, 'miktar')).toHaveValue('12');
-  const [soru] = await Promise.all([page.waitForEvent('dialog'), page.reload({ waitUntil: 'commit' }).catch(() => {})]);
+  // Sayfa kapatılırken de yenilenirken de tarayıcı aynı soruyu sorar; "Vazgeç" yazılanı yerinde bırakır
+  const [soru] = await Promise.all([page.waitForEvent('dialog'), page.close({ runBeforeUnload: true })]);
   expect(soru.type()).toBe('beforeunload');
   await soru.dismiss();
   await expect(hucre(page, 0, 'miktar')).toHaveValue('12');

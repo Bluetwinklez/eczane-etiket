@@ -67,7 +67,7 @@ test('toplu onay sonucunda her fatura için tedarikçi ayrı seçilir', async ({
   for (const f of [bir, iki]) await page.locator(`[data-toplu="${f.id}"]`).check();
   await page.locator('#fa-secim-stok').check();
   await page.locator('#fa-secim-onayla').click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Onayla' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Onayla' }).click();
   const sonuc = page.locator('.fa-secim-sonuc');
   await expect(sonuc.locator('[data-sonuc=bekliyor]')).toHaveCount(2);
   await sonuc.getByRole('button', { name: /Tedarikçi seç: NDN-1003/ }).click();
