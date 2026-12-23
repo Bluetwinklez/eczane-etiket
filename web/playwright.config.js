@@ -84,6 +84,7 @@ module.exports = defineConfig({
       'bos-kurulum.spec.js',
       'gunluk-kullanim.spec.js',
       'veresiye-havale.spec.js',
+      'cek-cari.spec.js',
       'buyuk-yedek.spec.js',
       'yedek-uyarisi.spec.js',
     ], use: { ...devices['Desktop Chrome'] } },

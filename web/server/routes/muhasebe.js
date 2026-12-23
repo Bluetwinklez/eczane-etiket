@@ -3,7 +3,7 @@
 const express = require('express');
 const { iptalsizSatis, iptalsizIade } = require('../satisIptali');
 const { db } = require('../db');
-const { gecerliTahsilat } = require('../cari');
+const { gunlukTahsilat } = require('../cari');
 const { requireRole } = require('../auth');
 const { sendCsv, sendPdf } = require('../export');
 const { yerelGun, sqlYerelGun: gunSql, sqlDizinliYerelGunAraligi, GUN_DENETIMI: TARIH } = require('../zaman');
@@ -206,7 +206,7 @@ function gunlukHesapla(subeId, bas, bit) {
 // Kasa raporu: gunluk odeme kirilimi (nakit/kart/SGK/veresiye), tahsilat, iade, kasa giris-cikis
 function kasaHesapla(subeId, bas, bit) {
   const gunler = {};
-  const bos = (t) => ({ tarih: t, nakit: 0, kart: 0, sgk: 0, veresiye: 0, hediye_ceki: 0, ozel_sigorta: 0, doviz: 0, tahsilat: 0, tahsilat_havale: 0, iade: 0, kasa_giris: 0, kasa_cikis: 0, cek_satis: 0 });
+  const bos = (t) => ({ tarih: t, nakit: 0, kart: 0, sgk: 0, veresiye: 0, hediye_ceki: 0, ozel_sigorta: 0, doviz: 0, tahsilat: 0, tahsilat_havale: 0, tahsilat_cek: 0, iade: 0, kasa_giris: 0, kasa_cikis: 0, cek_satis: 0 });
   const gun = (t) => (gunler[t] ||= bos(t));
   const alanOf = (tip) => (tip === 'nakit' ? 'nakit' : tip === 'sgk' ? 'sgk' : tip === 'veresiye' ? 'veresiye' : 'kart');
 
@@ -247,16 +247,17 @@ function kasaHesapla(subeId, bas, bit) {
     .all(subeId, bas, bit, bas, bit)) {
     gun(r.g)[alanOf(r.odeme_tipi)] += r.t;
   }
+  const gt = gunlukTahsilat();
   for (const r of db
     .prepare(
-      `SELECT ${gunSql('tarih')} AS g, odeme_tipi, SUM(tutar) AS t FROM cari_hareketler
-       WHERE ${gecerliTahsilat()} AND sube_id = ? AND ${gunSql('tarih')} BETWEEN ? AND ? GROUP BY g, odeme_tipi`
+      `SELECT ${gunSql('tarih')} AS g, odeme_tipi, SUM(${gt.tutar}) AS t FROM cari_hareketler
+       WHERE ${gt.kosul} AND sube_id = ? AND ${gunSql('tarih')} BETWEEN ? AND ? GROUP BY g, odeme_tipi`
     )
     .all(subeId, bas, bit)) {
     const d = gun(r.g);
     d.tahsilat += r.t;
-    // Havale/EFT bankaya gelir: nakit ve karta girmez
-    d[r.odeme_tipi === 'kredi_karti' ? 'kart' : r.odeme_tipi === 'havale' ? 'tahsilat_havale' : 'nakit'] += r.t;
+    // Havale/EFT bankaya gelir, çek/senet kasada para değildir: nakit ve karta girmez
+    d[r.odeme_tipi === 'kredi_karti' ? 'kart' : r.odeme_tipi === 'havale' ? 'tahsilat_havale' : r.odeme_tipi === 'cek_senet' ? 'tahsilat_cek' : 'nakit'] += r.t;
   }
   for (const r of db
     .prepare(
@@ -312,7 +313,7 @@ function kasaHesapla(subeId, bas, bit) {
     .map((d) => {
       const satirlar = {};
       for (const [k, v] of Object.entries(d)) satirlar[k] = k === 'tarih' ? v : y2(v);
-      satirlar.ciro = y2(d.nakit + d.kart + d.sgk + d.veresiye + d.hediye_ceki + d.ozel_sigorta + d.doviz - (d.tahsilat - d.tahsilat_havale) - d.cek_satis);
+      satirlar.ciro = y2(d.nakit + d.kart + d.sgk + d.veresiye + d.hediye_ceki + d.ozel_sigorta + d.doviz - (d.tahsilat - d.tahsilat_havale - d.tahsilat_cek) - d.cek_satis);
       satirlar.beklenen_nakit = y2(d.nakit + d.kasa_giris - d.kasa_cikis);
       satirlar.kasa_farki = d.tarih in kapanislar ? y2(kapanislar[d.tarih]) : null;
       return satirlar;
@@ -386,6 +387,7 @@ const KASA_KOLON = [
   { baslik: 'Döviz (TL karşılığı)', alan: 'doviz' },
   { baslik: 'Tahsilat', alan: 'tahsilat' },
   { baslik: 'Tahsilatın havale/EFT kısmı', alan: 'tahsilat_havale' },
+  { baslik: 'Tahsilatın çek/senet kısmı', alan: 'tahsilat_cek' },
   { baslik: 'Hediye çeki satışı', alan: 'cek_satis' },
   { baslik: 'İade', alan: 'iade' },
   { baslik: 'Kasa giriş', alan: 'kasa_giris' },

@@ -253,15 +253,26 @@ function cozucuSec(fd, sifre) {
 }
 
 async function akisiAyir(akis, { cozuculer, sifreli }, ayirici, parcadan) {
+  // Okuma ortada kesilince akış (Node 22) asıl neden yerine şifre çözücünün hatasını verebilir: ilk neden saklanır.
+  let neden;
+  const denetle = (islem) => {
+    try {
+      islem();
+    } catch (err) {
+      neden = err;
+      throw err;
+    }
+  };
   try {
     await pipeline(akis, ...cozuculer, async (kaynak) => {
       for await (const parca of kaynak) {
-        ayirici.yaz(parca);
-        parcadan(parca.length);
+        denetle(() => ayirici.yaz(parca));
+        denetle(() => parcadan(parca.length));
       }
-      ayirici.bitir();
+      denetle(() => ayirici.bitir());
     });
-  } catch (err) {
+  } catch (akisHatasi) {
+    const err = neden || akisHatasi;
     if (yerHatasiMi(err)) throw err;
     // Şifreli dosyada içerik ancak sonda doğrulanır; çözülemeyen veri de yanlış şifre ya da bozuk dosyadır.
     const nedenBelli = err.code === 'YEDEK_GECERSIZ' && err.message !== BOZUK && err.message !== TUR_YANLIS;

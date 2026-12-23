@@ -1,5 +1,6 @@
 // Doviz kurlari ayarlanir, kasada EUR ile nakit odemede para ustu TL hesaplanir; ozel sigorta kurumu eklenir,
 // kasada kurum payi girilir, satis kurum alacagina yazilir ve kurum sayfasinda gorunur.
+const { AxeBuilder } = require('@axe-core/playwright');
 const { test, expect, girisYap } = require('./yardimcilar');
 
 const PAROL = 'Parol 500mg 20 Tablet';
@@ -109,8 +110,68 @@ for (const genislik of [390, 1024]) {
     await expect(satir('V-1')).toContainText('Ödendi');
     await expect(satir('V-2')).toContainText('Kısmen');
     await expect(satir('V-3')).toContainText('Açık');
+    // Vadesi olmayan kurum karttaki dugmeden duzenlenir; rakamlar ve acik dokum hemen yenilenir
+    const kaydet = async () => {
+      const yanit = page.waitForResponse((r) => r.request().method() === 'PUT' && r.url().includes('/api/ozel-sigorta/kurumlar/'));
+      await page.locator('#os-d-form button[type=submit]').click();
+      expect((await yanit).status()).toBe(200);
+      await expect(page.locator('#os-d-form')).toHaveCount(0);
+    };
+    await vadesiz.getByRole('button', { name: 'Vade girin' }).click();
+    await expect(page.locator('#os-d-ad')).toHaveValue('Vadesiz Sigorta');
+    await expect(page.locator('#os-d-vade')).toBeFocused();
+    await expect(page.locator('#os-d-vade')).toHaveValue('');
+    await page.locator('#os-d-vade').fill('30');
+    await kaydet();
+    await expect(vadesiz.locator('.os-geciken')).toContainText('10,00');
+    await expect(vadesiz.getByRole('button', { name: 'Vade girin' })).toHaveCount(0);
+
+    // Listedeki Duzenle: dolu form, klavyeyle acilir; kaydedince odak ayni dugmeye doner
+    const duzenle = page.locator(`[data-duzenle="${vadeli}"]`);
+    await duzenle.focus();
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#os-d-vade')).toHaveValue('30');
+    await page.locator('#os-d-vade').fill('365');
+    await kaydet();
+    await expect(blok.locator('.os-geciken')).toContainText('0,00');
+    await expect(blok.locator('[data-dilim=gelmemis]')).toContainText('55,00');
+    await expect(duzenle).toBeFocused();
+    await duzenle.click();
+    await expect(page.locator('#os-d-ad')).toHaveValue('Vade Sigorta');
+    await page.locator('#os-d-vade').fill('');
+    await kaydet();
+    await expect(blok).toContainText('Ödeme vadesi girilmediği için');
+    await expect(satir('V-3').locator('td').nth(8)).toHaveText('-');
+
     // Sayfa yana kaymaz; genis tablolar kendi kutusunda kayar
     expect(await page.locator('html').evaluate((h) => h.scrollWidth - h.clientWidth)).toBeLessThanOrEqual(0);
     expect(hatalar).toEqual([]);
+  });
+}
+
+for (const tema of ['light', 'dark']) {
+  test(`ozel sigorta vade durumu kontrasti: ${tema}`, async ({ page, eczam }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.addInitScript((t) => localStorage.setItem('eczanem-tema', t), tema);
+    await girisYap(page.request, eczam);
+    const vt = eczam.veritabani;
+    for (const [ad, vade] of [['Vade Sigorta', 30], ['Vadesiz Sigorta', null]]) {
+      const id = Number(vt.prepare('INSERT INTO sigorta_kurumlari (sube_id, ad, odeme_vadesi_gun) VALUES (1, ?, ?)').run(ad, vade).lastInsertRowid);
+      vt.prepare(`INSERT INTO satislar (sube_id, ara_toplam, toplam_tutar, odeme_tipi, tarih, sigorta_kurum_id, sigorta_tutari)
+        VALUES (1, 80, 80, 'nakit', datetime('now', '-100 days'), ?, 80)`).run(id);
+    }
+    await page.goto(eczam.base + '/#ozel-sigorta');
+    await expect(page.locator('.os-vade-kurum')).toHaveCount(2);
+    const tara = async (alan) => {
+      const sonuc = await new AxeBuilder({ page }).include(alan).withRules(['color-contrast']).analyze();
+      expect(sonuc.violations.flatMap((v) => v.nodes.map((n) => n.target.join(' ')))).toEqual([]);
+    };
+    await tara('#content');
+    await page.locator('[data-detay]').first().click();
+    await expect(page.locator('#os-detay .badge').first()).toBeVisible();
+    await tara('#os-detay');
+    await page.locator('[data-vade-gir]').click();
+    await expect(page.locator('#os-d-form')).toBeVisible();
+    await tara('.modal');
   });
 }

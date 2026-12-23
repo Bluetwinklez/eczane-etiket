@@ -407,6 +407,9 @@ function cariTersKayitOlustur({ hareket, subeId, kullanici, gerekce, faturaId = 
   if (hareket.ters_hareket_id || hareket.ters_odeme_id) {
     return { durum: 409, kod: 'ters_kayit_terslenemez', hata: 'Ters kayıt hareketi yeniden terslenemez.' };
   }
+  if (hareket.cek_senet_id) {
+    return { durum: 409, kod: 'cek_senet', hata: 'Bu ödeme çek/senet kaydından geldi; Çek / Senet ekranından geri alın.' };
+  }
   const mevcutTers = db.prepare(
     'SELECT id FROM tedarikci_hareketleri WHERE sube_id = ? AND (ters_hareket_id = ? OR ters_odeme_id = ? OR (? IS NOT NULL AND belge_anahtari = ?)) LIMIT 1'
   ).get(subeId, hareket.id, hareket.id, tersAnahtar ?? null, tersAnahtar ?? null);

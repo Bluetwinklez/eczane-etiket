@@ -6,7 +6,7 @@
     iade: '<span class="badge muted">İade</span>'
   };
 
-  const ODEME_ADI = { nakit: 'nakit', kredi_karti: 'kart', havale: 'havale/EFT' };
+  const ODEME_ADI = { nakit: 'nakit', kredi_karti: 'kart', havale: 'havale/EFT', cek_senet: 'Çek/senet' };
 
   function hareketSatiri(h) {
     const ters = h.ters_hareket_id;

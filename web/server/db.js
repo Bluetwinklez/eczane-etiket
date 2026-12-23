@@ -25,7 +25,7 @@ const db = new Proxy(baseDb, { get(target, key) {
 
 // Sema surumu: tablo, sutun, dizin, gorunum, tetikleyici veya baslangic verisi degistiginde artirilir.
 // Mevcut veritabani ayni surumdeyse her acilista yuzlerce DDL ve tablo taramasi tekrarlanmaz.
-const SEMA_SURUMU = 31;
+const SEMA_SURUMU = 32;
 // WAL dosyası denetim noktasından sonra en çok 16 MiB'a kısaltılır (yalnız dosya veritabanında).
 if (dbPath !== ':memory:') baseDb.exec('PRAGMA journal_size_limit = 16777216');
 
@@ -1654,6 +1654,13 @@ db.exec(`
     olusturma TEXT NOT NULL DEFAULT (datetime('now'))
   );
   CREATE INDEX IF NOT EXISTS idx_cek_senet_vade ON cek_senetler (sube_id, durum, vade_tarihi);
+`);
+// Çek/senedin hesaba işlenmesi (SEMA_SURUMU 32): hesap satırı hangi belgeden geldiğini gösterir (NULL = belgeyle ilgisiz)
+sutunEkleGerekirse('cari_hareketler', 'cek_senet_id', 'INTEGER REFERENCES cek_senetler(id) ON DELETE SET NULL');
+sutunEkleGerekirse('tedarikci_hareketleri', 'cek_senet_id', 'INTEGER REFERENCES cek_senetler(id) ON DELETE SET NULL');
+db.exec(`
+  CREATE INDEX IF NOT EXISTS idx_cari_cek_senet ON cari_hareketler (cek_senet_id) WHERE cek_senet_id IS NOT NULL;
+  CREATE INDEX IF NOT EXISTS idx_tedarikci_cek_senet ON tedarikci_hareketleri (cek_senet_id) WHERE cek_senet_id IS NOT NULL;
 `);
 
 // Ileri tarihli fiyat: belirtilen gun gelince satis fiyati kendiliginden degisir

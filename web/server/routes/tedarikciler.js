@@ -276,6 +276,7 @@ router.delete('/hareketler/:id', requireRole('admin'), (req, res) => {
     if (db.prepare('SELECT 1 FROM tedarikci_hareketleri WHERE ters_hareket_id = ?').get(h.id)) {
       return h.tip === 'odeme' ? { durum: 204 } : { durum: 409, hata: 'Ters işlemle kapatılmış hareket silinemez' };
     }
+    if (h.cek_senet_id) return { durum: 409, hata: 'Bu ödeme çek/senet kaydından geldi; Çek / Senet ekranından geri alın.' };
     const gun = hareketGunu(h);
     if (kilitliyseReddet(res, gun)) return null;
     if (h.tip === 'odeme' && h.tutar > 0 && h.odeme_sekli !== 'iade' && h.aciklama !== 'Veri taşıma: devir bakiyesi') {
@@ -471,7 +472,7 @@ router.delete('/:id', yonetici, (req, res) => {
     return res.status(409).json({ error: 'Kampanya koşulu kayıtlı tedarikçi silinemez' });
   }
   const hareketler = cariHareketleri(undefined, existing.id);
-  if (hareketler.some((h) => h.istek_anahtari !== null || h.ters_odeme_id !== null)) {
+  if (hareketler.some((h) => h.istek_anahtari !== null || h.ters_odeme_id !== null || h.cek_senet_id !== null)) {
     return res.status(409).json({ error: 'Ödeme işlem geçmişi olan tedarikçi silinemez' });
   }
   const kilit = kilitTarihi();

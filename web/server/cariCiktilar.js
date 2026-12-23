@@ -8,7 +8,7 @@ const { P, xlsxUret, tabloluPdf, yazdirmaUret } = require('./alisRaporCiktilari'
 const kurus = (n) => Math.round((Number(n) || 0) * 100);
 const gunMetni = (g) => g.split('-').reverse().join('.');
 const HAREKET_ADI = { borc: 'Borç', tahsilat: 'Tahsilat', iade: 'İade' };
-const ODEME_ADI = { nakit: 'nakit', kredi_karti: 'kart', havale: 'havale/EFT' };
+const ODEME_ADI = { nakit: 'nakit', kredi_karti: 'kart', havale: 'havale/EFT', cek_senet: 'Çek/senet' };
 const EKSTRE_BICIMLERI = ['json', 'pdf', 'xlsx', 'yazdir'];
 
 function eczaneBasligi(subeId) {
@@ -76,7 +76,7 @@ async function ekstreCiktisi(musteri, ekstre, eczane, bicim) {
     satirlar: [
       bos(ekstre.baslangic, 'Açılış bakiyesi', ekstre.acilis_bakiyesi),
       ...ekstre.hareketler.map((h) => [
-        gunMetni(h.gun), h.ters_hareket_id ? 'Tahsilat geri alma' : HAREKET_ADI[h.tip] || h.tip, `${h.aciklama || ''}${ODEME_ADI[h.odeme_tipi] ? ` (${ODEME_ADI[h.odeme_tipi]})` : ''}`,
+        gunMetni(h.gun), h.ters_hareket_id ? (h.odeme_tipi === 'cek_senet' ? 'Çek/senet geri alma' : 'Tahsilat geri alma') : HAREKET_ADI[h.tip] || h.tip, `${h.aciklama || ''}${ODEME_ADI[h.odeme_tipi] ? ` (${ODEME_ADI[h.odeme_tipi]})` : ''}`,
         h.tip === 'borc' && !h.ters_hareket_id ? P(h.tutar) : '', h.ters_hareket_id ? P(-h.tutar) : h.tip === 'borc' ? '' : P(h.tutar), P(h.bakiye)
       ]),
       bos(ekstre.bitis, 'Kapanış bakiyesi', ekstre.kapanis_bakiyesi)
