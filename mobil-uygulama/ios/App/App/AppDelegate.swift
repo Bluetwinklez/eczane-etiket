@@ -3,6 +3,8 @@ import Capacitor
 import WebKit
 import OSLog
 import CryptoKit
+import AVFoundation
+import UserNotifications
 
 private enum Acilis {
     static let gunluk = Logger(subsystem: Bundle.main.bundleIdentifier ?? "Eczam", category: "Acilis")
@@ -95,7 +97,7 @@ final class EczamBridgeViewController: CAPBridgeViewController {
         webView?.scrollView.backgroundColor = .systemBackground
         guard let icerik = webView?.configuration.userContentController else { return }
         icerik.add(AcilisMesajlari(self), name: "eczamAcilis")
-        icerik.addScriptMessageHandler(CihazDeposu(), contentWorld: .page, name: "eczamDepo")
+        icerik.addScriptMessageHandler(CihazDeposu(self), contentWorld: .page, name: "eczamDepo")
         icerik.addUserScript(WKUserScript(
             source: Self.olcumKodu, injectionTime: .atDocumentStart, forMainFrameOnly: true
         ))
@@ -215,12 +217,17 @@ private final class CihazDeposu: NSObject, WKScriptMessageHandlerWithReply {
     private let isler = DispatchQueue(label: "eczam.cihaz-deposu")
     private var yetkiliAdres: String?
     private var kurulumKimligi: String?
+    private weak var controller: EczamBridgeViewController?
+    private var bildirimHedefi: [String: String]?
+
+    init(_ controller: EczamBridgeViewController) {
+        self.controller = controller
+    }
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage,
                                replyHandler: @escaping (Any?, String?) -> Void) {
         guard message.frameInfo.isMainFrame, let url = message.frameInfo.request.url,
-              let veri = message.body as? [String: Any], let islem = veri["islem"] as? String,
-              let bilesenler = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
+              let veri = message.body as? [String: Any], let islem = veri["islem"] as? String else {
             replyHandler(nil, "Geçersiz cihaz deposu isteği.")
             return
         }
@@ -229,11 +236,15 @@ private final class CihazDeposu: NSObject, WKScriptMessageHandlerWithReply {
             replyHandler(nil, "Geçersiz cihaz deposu kaynağı.")
             return
         }
-        var kaynak = URLComponents()
-        kaynak.scheme = bilesenler.scheme
-        kaynak.host = bilesenler.host
-        kaynak.port = bilesenler.port
-        let adres = kaynak.string
+        let adres = Self.kaynagi(url)
+        if !yerel, Self.cihazIsleri.contains(islem) {
+            cihazIstegi(islem, veri: veri, adres: adres, sayfa: message.webView) { sonuc in
+                DispatchQueue.main.async {
+                    if let sonuc { replyHandler(sonuc, nil) } else { replyHandler(nil, "Cihaz deposu işlemi tamamlanamadı.") }
+                }
+            }
+            return
+        }
         isler.async {
             do {
                 let sonuc = try self.calistir(islem, veri: veri, kabuk: yerel, adres: adres)
@@ -242,6 +253,184 @@ private final class CihazDeposu: NSObject, WKScriptMessageHandlerWithReply {
                 DispatchQueue.main.async { replyHandler(nil, "Cihaz deposu işlemi tamamlanamadı.") }
             }
         }
+    }
+
+    // Barkod okuma, paylaşma ve bildirim. Capacitor köprüsü http sayfasında kapalı kalır; yalnız bu işler, eşleşmiş
+    // bilgisayarın açık sayfasına verilir. Adres, dosya yolu ya da tarama seçeneği kabul edilmez.
+    private static let cihazIsleri: Set<String> = [
+        "cihaz-durum", "tara", "paylas",
+        "bildirim-durum", "bildirim-izin", "bildirim-kaydet", "bildirim-kapat", "bildirim-hedef"
+    ]
+
+    private func cihazIstegi(_ islem: String, veri: [String: Any], adres: String?, sayfa: WKWebView?,
+                             bitti: @escaping (Any?) -> Void) {
+        isler.async {
+            let kimlik = self.kurulumKimligi ?? ""
+            let yetkili = adres != nil && adres == self.yetkiliAdres && !kimlik.isEmpty
+            guard yetkili else {
+                bitti(NSNull())
+                return
+            }
+            let alanlar: Set<String> = islem == "paylas" ? ["islem", "baslik", "metin"] : ["islem"]
+            guard Set(veri.keys).isSubset(of: alanlar) else {
+                bitti(nil)
+                return
+            }
+            DispatchQueue.main.async {
+                // İstek yola çıktıktan sonra sayfa değişmiş olabilir.
+                guard let acik = sayfa?.url, Self.kaynagi(acik) == adres else {
+                    bitti(nil)
+                    return
+                }
+                switch islem {
+                case "cihaz-durum": bitti(["tara": true, "paylas": true])
+                case "tara": self.tara(bitti)
+                case "paylas": self.paylas(veri, bitti)
+                default: self.bildirim(islem, bitti)
+                }
+            }
+        }
+    }
+
+    private static func kaynagi(_ url: URL) -> String? {
+        guard let bilesenler = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
+        var kaynak = URLComponents()
+        kaynak.scheme = bilesenler.scheme
+        kaynak.host = bilesenler.host
+        kaynak.port = bilesenler.port
+        return kaynak.string
+    }
+
+    // Açık bir pencere varken ya da uygulama arkadayken ikinci pencere açılmaz.
+    private var ekranBos: Bool {
+        controller?.viewIfLoaded?.window != nil && controller?.presentedViewController == nil
+            && UIApplication.shared.applicationState == .active
+    }
+
+    private func tara(_ bitti: @escaping (Any?) -> Void) {
+        guard ekranBos else { return bitti(["durum": "mesgul"]) }
+        guard AVCaptureDevice.default(for: .video) != nil else { return bitti(["durum": "kamera-yok"]) }
+        switch AVCaptureDevice.authorizationStatus(for: .video) {
+        case .authorized:
+            taramayiAc(bitti)
+        case .notDetermined:
+            AVCaptureDevice.requestAccess(for: .video) { verildi in
+                DispatchQueue.main.async {
+                    if verildi { self.taramayiAc(bitti) } else { bitti(["durum": "izin"]) }
+                }
+            }
+        default:
+            bitti(["durum": "izin"])
+        }
+    }
+
+    private func taramayiAc(_ bitti: @escaping (Any?) -> Void) {
+        let secenek: [String: Any] = [
+            "hint": 17, "cameraDirection": 1, "scanOrientation": 1, "scanInstructions": " ", "scanButton": false
+        ]
+        let yontem = NSSelectorFromString("scanBarcode:")
+        guard let eklenti = controller?.bridge?.plugin(withName: "CapacitorBarcodeScanner"), eklenti.responds(to: yontem),
+              let cagri = CAPPluginCall(callbackId: "eczam-tara", methodName: "scanBarcode", options: secenek,
+                                        success: { (sonuc: CAPPluginCallResult?, _: CAPPluginCall?) in
+                                            let metin = sonuc?.data?["ScanResult"] as? String ?? ""
+                                            bitti(metin.isEmpty || metin.count > 4096 ? ["durum": "hata"] : ["durum": "tamam", "metin": metin])
+                                        }, error: { (hata: CAPPluginCallError?) in
+                                            let kod = hata?.code ?? ""
+                                            bitti(["durum": kod.hasSuffix("0006") ? "iptal" : kod.hasSuffix("0007") ? "izin" : "hata"])
+                                        }) else {
+            return bitti(["durum": "hata"])
+        }
+        _ = eklenti.perform(yontem, with: cagri)
+    }
+
+    private func paylas(_ veri: [String: Any], _ bitti: @escaping (Any?) -> Void) {
+        guard let metin = veri["metin"] as? String, !metin.isEmpty, metin.utf16.count <= 20_000,
+              veri["baslik"] == nil || veri["baslik"] is String else { return bitti(nil) }
+        let baslik = veri["baslik"] as? String ?? ""
+        guard baslik.utf16.count <= 200 else { return bitti(nil) }
+        guard ekranBos, let controller else { return bitti(["durum": "mesgul"]) }
+        let pencere = UIActivityViewController(activityItems: [metin], applicationActivities: nil)
+        if !baslik.isEmpty { pencere.setValue(baslik, forKey: "subject") }
+        pencere.popoverPresentationController?.sourceView = controller.view
+        controller.present(pencere, animated: true) { bitti(["durum": "tamam"]) }
+    }
+
+    private func bildirim(_ islem: String, _ bitti: @escaping (Any?) -> Void) {
+        let merkez = UNUserNotificationCenter.current()
+        switch islem {
+        case "bildirim-hedef":
+            bildirimiDinle()
+            let hedef = bildirimHedefi
+            bildirimHedefi = nil
+            if let hedef { bitti(hedef) } else { bitti(NSNull()) }
+        case "bildirim-durum":
+            merkez.getNotificationSettings { bitti(["kullanilabilir": true, "izin": Self.izin($0)] as [String: Any]) }
+        case "bildirim-izin":
+            merkez.requestAuthorization(options: [.alert, .sound, .badge]) { verildi, _ in bitti(verildi ? "granted" : "denied") }
+        case "bildirim-kaydet":
+            merkez.getNotificationSettings { ayar in
+                DispatchQueue.main.async {
+                    if Self.izin(ayar) == "granted" { self.bildirimeKaydol(bitti) } else { bitti(nil) }
+                }
+            }
+        default:
+            UIApplication.shared.unregisterForRemoteNotifications()
+            bitti(true)
+        }
+    }
+
+    private static func izin(_ ayar: UNNotificationSettings) -> String {
+        switch ayar.authorizationStatus {
+        case .authorized, .provisional, .ephemeral: return "granted"
+        case .denied: return "denied"
+        default: return "prompt"
+        }
+    }
+
+    // Belirteç, AppDelegate'in duyurduğu Apple yanıtından bir kez alınır.
+    private func bildirimeKaydol(_ bitti: @escaping (Any?) -> Void) {
+        let merkez = NotificationCenter.default
+        var izleyiciler = [NSObjectProtocol]()
+        let kapat: (Any?) -> Void = { sonuc in
+            guard !izleyiciler.isEmpty else { return }
+            izleyiciler.forEach { merkez.removeObserver($0) }
+            izleyiciler.removeAll()
+            bitti(sonuc)
+        }
+        izleyiciler = [
+            merkez.addObserver(forName: .capacitorDidRegisterForRemoteNotifications, object: nil, queue: .main) { olay in
+                kapat((olay.object as? Data)?.map { String(format: "%02X", $0) }.joined())
+            },
+            merkez.addObserver(forName: .capacitorDidFailToRegisterForRemoteNotifications, object: nil, queue: .main) { _ in
+                kapat(nil)
+            }
+        ]
+        DispatchQueue.main.asyncAfter(deadline: .now() + 10) { kapat(nil) }
+        UIApplication.shared.registerForRemoteNotifications()
+    }
+
+    // Dokunulan bildirimin yalnız türü ve kayıt numarası sayfaya verilir; adres ya da rota alınmaz.
+    // Eklenti dinleyicileri her sayfa açılışında silinir, bu yüzden sayfa sorduğunda yeniden kurulur.
+    private func bildirimiDinle() {
+        let olay = "pushNotificationActionPerformed"
+        guard let eklenti = controller?.bridge?.plugin(withName: "PushNotifications"), !eklenti.hasListeners(olay),
+              let dinleyici = CAPPluginCall(callbackId: "eczam-bildirim", methodName: "addListener", options: ["eventName": olay],
+                                            success: { [weak self] (sonuc: CAPPluginCallResult?, _: CAPPluginCall?) in
+                                                let bildirim = sonuc?.data?["notification"] as? [String: Any]
+                                                self?.bildirimeDokunuldu(bildirim?["data"] as? [String: Any])
+                                            }, error: { (_: CAPPluginCallError?) in }) else { return }
+        eklenti.addEventListener(olay, listener: dinleyici)
+    }
+
+    private func bildirimeDokunuldu(_ veri: [String: Any]?) {
+        guard let tur = veri?["tur"] as? String, gecerli(tur, desen: "^[a-z_]{1,32}$") else { return }
+        var hedef = ["tur": tur]
+        if let ham = veri?["kayit"] {
+            let kayit = "\(ham)"
+            if gecerli(kayit, desen: "^[1-9][0-9]{0,14}$") { hedef["kayit"] = kayit }
+        }
+        bildirimHedefi = hedef
+        controller?.webView?.evaluateJavaScript("window.dispatchEvent(new Event('eczam-bildirim'))")
     }
 
     private func calistir(_ islem: String, veri: [String: Any], kabuk: Bool, adres: String?) throws -> Any {

@@ -225,6 +225,11 @@
     "Telefon bildirimleri": "Phone notifications",
     'Bağlantı açılamadı': 'Could not open the link',
     'Kamera açılamadı. Barkodu elle yazabilirsiniz.': 'Could not open the camera. Enter the barcode manually.',
+    'Kamera izni kapalı. Telefonun Ayarlar bölümünden Eczam için kamerayı açın ya da barkodu elle yazın.': 'Camera access is off. Allow the camera for Eczam in the phone Settings or enter the barcode manually.',
+    'Barkod taramak için Eczam uygulamasını güncelleyip bilgisayarın QR koduyla bağlanın veya barkodu elle yazın.': 'To scan barcodes, update the Eczam app and connect with the computer’s QR code, or enter the barcode manually.',
+    'Paylaşım menüsü açılamadı; metin kopyalandı.': 'Could not open the share menu; the text was copied.',
+    'Kutuları tek tek okutabilirsiniz.': 'You can scan the boxes one by one.',
+    'Bu bağlantıda sürekli açık kamera kullanılamaz.': 'The continuous camera is not available on this connection.',
     // Gezinme ve basliklar
     'Özet': 'Summary', 'Satış': 'Sales', 'Tara': 'Scan', 'Ürünler': 'Products', 'Bildirim': 'Alerts', 'Bildirimler': 'Notifications',
     'Profil': 'Profile', 'Eczane Özeti': 'Pharmacy Summary', 'Stok & Satış': 'Stock & Sales', 'Ana gezinme': 'Main navigation',

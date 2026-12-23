@@ -1861,13 +1861,42 @@
     const platform = window.Capacitor?.getPlatform?.();
     return platform === 'android' || platform === 'ios' ? window.Capacitor.Plugins?.[ad] : null;
   };
-  function paylasimVar() {
-    return Boolean(navigator.share || yerlesikEklenti('Share'));
+  // Uygulama içinde sırasıyla denenir: yanıt veren Capacitor eklentisi, eşleşmiş bilgisayara açık cihaz kanalı
+  // (EczamCihaz), tarayıcının kendisi. http sayfasında Android'de köprü hiç yoktur; iPhone'da eklentiler görünür
+  // ama çağrılar yanıtsız kalır. Bu yüzden köprü bir kez yoklanır ve her yerel çağrının süresi vardır.
+  function sureli(soz, sureMs) {
+    let zaman;
+    return Promise.race([
+      soz,
+      new Promise((_, reddet) => { zaman = setTimeout(() => reddet(new Error('Telefon yanıt vermedi')), sureMs); })
+    ]).finally(() => clearTimeout(zaman));
   }
-  function paylas(veri) {
-    // iPhone uygulamasında http adresinde navigator.share yoktur; paylaşım uygulamanın eklentisinden açılır
-    const eklenti = androidEklenti('Share') || (navigator.share ? null : yerlesikEklenti('Share'));
-    return eklenti ? eklenti.share(veri) : navigator.share(veri);
+  let kopru;
+  const kopruYanitliyor = () => kopru ??= (async () => {
+    const eklenti = yerlesikEklenti('Share');
+    return eklenti?.canShare ? sureli(eklenti.canShare(), 1500).then(() => true, () => false) : true;
+  })();
+  // Eski uygulama bu işi tanımaz (Android hata, iPhone null döner); yanıt yoksa sonraki istekte yeniden sorulur.
+  let kanal = null;
+  async function kanalYetenegi(ad) {
+    kanal ??= await window.EczamCihaz?.istek('cihaz-durum', {}, 5000).catch(() => null) || null;
+    return kanal?.[ad] === true;
+  }
+  function paylasimVar() {
+    return Boolean(navigator.share || yerlesikEklenti('Share') || window.EczamCihaz);
+  }
+  async function paylas(veri) {
+    // iPhone'da güvenli sayfada tarayıcının paylaşımı, dokunuş hakkı düşmeden hemen açılır
+    if (navigator.share && !androidEklenti('Share')) return navigator.share(veri);
+    const eklenti = yerlesikEklenti('Share');
+    if (eklenti && await kopruYanitliyor()) return sureli(eklenti.share(veri), 180000);
+    if (await kanalYetenegi('paylas')) {
+      const paket = { metin: veri.text, ...(veri.title ? { baslik: String(veri.title).slice(0, 200) } : {}) };
+      const sonuc = await window.EczamCihaz.istek('paylas', paket, 10000).catch(() => null);
+      if (sonuc?.durum === 'tamam' || sonuc?.durum === 'mesgul') return;
+    }
+    await metniKopyala(veri.text);
+    toast('Paylaşım menüsü açılamadı; metin kopyalandı.');
   }
   // Pano arayüzü http adresinde yoktur; o zaman eski kopyalama komutu kullanılır
   async function metniKopyala(metin) {
@@ -1894,11 +1923,37 @@
     }
   }
 
-  // Kamera: iOS/Android kabugunda yerlesik CapacitorBarcodeScanner (HTTP dahil); tarayicida yerel zxing.
+  // Telefonun kendi barkod okuyucusu: okunan metni, vazgeçilirse boş metin döner. Yoksa null.
+  async function yerelTarayici() {
+    const eklenti = yerlesikEklenti('CapacitorBarcodeScanner');
+    const acilmadi = 'Kamera açılamadı. Barkodu elle yazabilirsiniz.';
+    const izinYok = 'Kamera izni kapalı. Telefonun Ayarlar bölümünden Eczam için kamerayı açın ya da barkodu elle yazın.';
+    if (eklenti?.scanBarcode && await kopruYanitliyor()) {
+      return async () => {
+        const secenek = { hint: 17, cameraDirection: 1, scanOrientation: 1 };
+        if (window.Capacitor?.getPlatform?.() === 'android') secenek.android = { scanningLibrary: 'zxing' };
+        try {
+          return (await sureli(eklenti.scanBarcode(secenek), 180000)).ScanResult || '';
+        } catch (err) {
+          if (/cancel/i.test(err.message || '')) return '';
+          throw new Error(/0007$/.test(err.code || '') ? izinYok : acilmadi);
+        }
+      };
+    }
+    if (!await kanalYetenegi('tara')) return null;
+    return async () => {
+      const sonuc = await window.EczamCihaz.istek('tara', {}, 180000).catch(() => null);
+      if (sonuc?.durum === 'tamam') return sonuc.metin;
+      if (sonuc?.durum === 'iptal' || sonuc?.durum === 'mesgul') return '';
+      throw new Error({ izin: izinYok, 'kamera-yok': 'Bu cihazda kamera kullanılamıyor. Barkodu elle yazabilirsiniz.' }[sonuc?.durum] || acilmadi);
+    };
+  }
+
   // kamera: kapsayici eleman, okundu(metin): her okumada cagrilir. Donus: durdurma fonksiyonu (kamera yoksa null).
   async function kameraBaslat(kamera, okundu) {
-    const tarayici = yerlesikEklenti('CapacitorBarcodeScanner');
-    if (tarayici?.scanBarcode) {
+    const tara = await yerelTarayici();
+    if (tara) {
+      if (!kamera.isConnected) return null;
       kamera.classList.remove('kapali');
       kamera.innerHTML = '<button type="button" class="hap" data-yerlesik-tara>Barkod tara</button>';
       const dugme = kamera.querySelector('[data-yerlesik-tara]');
@@ -1906,12 +1961,10 @@
       dugme.onclick = async () => {
         dugme.disabled = true;
         try {
-          const secenek = { hint: 17, cameraDirection: 1, scanOrientation: 1 };
-          if (window.Capacitor?.getPlatform?.() === 'android') secenek.android = { scanningLibrary: 'zxing' };
-          const { ScanResult } = await tarayici.scanBarcode(secenek);
-          if (!kapali && kamera.isConnected && ScanResult) await okundu(ScanResult);
+          const metin = await tara();
+          if (!kapali && kamera.isConnected && metin) await okundu(metin);
         } catch (err) {
-          if (!kapali && !/cancel/i.test(err.message || '')) toast('Kamera açılamadı. Barkodu elle yazabilirsiniz.');
+          if (!kapali) toast(err.message);
         } finally {
           dugme.disabled = false;
         }
@@ -1919,7 +1972,9 @@
       return () => { kapali = true; dugme.onclick = null; };
     }
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.ZXing) {
-      kamera.innerHTML = window.isSecureContext === false
+      kamera.innerHTML = window.EczamCihaz && window.isSecureContext === false
+        ? '<div>Barkod taramak için Eczam uygulamasını güncelleyip bilgisayarın QR koduyla bağlanın veya barkodu elle yazın.</div>'
+        : window.isSecureContext === false
         ? '<div>Tarayıcı kamerası güvenli (HTTPS) bağlantı gerektirir. iPhone Safari için Profil ekranından Eczam sertifikasını kurabilir veya barkodu elle yazabilirsiniz.</div>'
         : '<div>Bu cihazda kamera kullanılamıyor. Barkodu elle yazabilirsiniz.</div>';
       return null;
@@ -2470,28 +2525,32 @@
   }
 
   const PUSH_CIHAZ = 'eczanem:push-cihaz';
-  // Android'de sunucu sayfasına Capacitor köprüsü gelmez; kabuk aynı işlemleri cihaz kanalından verir
-  // (MainActivity). Arayüz, iPhone'daki PushNotifications eklentisiyle aynıdır.
-  const androidDinleyiciler = {};
-  const androidPush = {
+  // Android'de sunucu sayfasına Capacitor köprüsü gelmez, iPhone'da http sayfasında yanıt vermez; kabuk aynı işlemleri
+  // cihaz kanalından verir (MainActivity, AppDelegate). Arayüz PushNotifications eklentisiyle aynıdır.
+  const kanalDinleyicileri = {};
+  const kanalPush = {
     durum: () => window.EczamCihaz.istek('bildirim-durum'),
-    checkPermissions: async () => ({ receive: (await androidPush.durum())?.izin }),
+    checkPermissions: async () => ({ receive: (await kanalPush.durum())?.izin }),
     requestPermissions: async () => ({ receive: await window.EczamCihaz.istek('bildirim-izin', {}, 90000) }),
     addListener: async (ad, f) => {
-      androidDinleyiciler[ad] = f;
-      return { remove: async () => { delete androidDinleyiciler[ad]; } };
+      kanalDinleyicileri[ad] = f;
+      return { remove: async () => { delete kanalDinleyicileri[ad]; } };
     },
     register: async () => {
       let value;
       try { value = await window.EczamCihaz.istek('bildirim-kaydet'); } catch { /* Aşağıda kayıt hatası bildirilir. */ }
-      if (value) androidDinleyiciler.registration?.({ value });
-      else androidDinleyiciler.registrationError?.({});
+      if (value) kanalDinleyicileri.registration?.({ value });
+      else kanalDinleyicileri.registrationError?.({});
     },
     unregister: () => window.EczamCihaz.istek('bildirim-kapat')
   };
   const androidKabugu = () => /EczamDepo\//.test(navigator.userAgent) && Boolean(window.EczamCihaz);
-  const pushEklenti = () => androidKabugu() ? androidPush
-    : window.Capacitor?.getPlatform?.() === 'ios' ? window.Capacitor.Plugins?.PushNotifications : null;
+  const pushEklenti = () => {
+    if (androidKabugu()) return kanalPush;
+    if (window.Capacitor?.getPlatform?.() !== 'ios') return null;
+    if (location.protocol !== 'http:') return window.Capacitor.Plugins?.PushNotifications;
+    return window.EczamCihaz ? kanalPush : null;
+  };
   const pushAyarAdresi = () => '/api/bildirim-cihazlari' + (androidKabugu() ? '?platform=android' : '');
   let pushIslemi;
   let pushKisi;
@@ -2536,11 +2595,11 @@
       const ayar = await get(pushAyarAdresi());
       if (!ayar.aktif) return false;
       // Firebase yapılandırması olmayan Android derlemesinde kayıt istenmez.
-      if (eklenti === androidPush && !(await eklenti.durum().catch(() => null))?.kullanilabilir) return false;
+      if (eklenti === kanalPush && !(await eklenti.durum().catch(() => null))?.kullanilabilir) return false;
       let izin = await eklenti.checkPermissions();
       if (izinSor && izin.receive === 'prompt') izin = await eklenti.requestPermissions();
       if (izin.receive !== 'granted') {
-        if (izinSor) throw new Error(cevirPush(eklenti === androidPush ? 'Bildirim iznini telefonun Ayarlar bölümünden açın.' : 'Bildirim iznini iPhone Ayarları’ndan açın.'));
+        if (izinSor) throw new Error(cevirPush(androidKabugu() ? 'Bildirim iznini telefonun Ayarlar bölümünden açın.' : 'Bildirim iznini iPhone Ayarları’ndan açın.'));
         return false;
       }
       let dinleyici;
@@ -2556,7 +2615,7 @@
           })().catch(reject);
         });
         if (oturum.kullanici?.id !== kim) return false;
-        await post('/api/bildirim-cihazlari', { platform: eklenti === androidPush ? 'android' : 'ios', belirtec: sonuc.value });
+        await post('/api/bildirim-cihazlari', { platform: androidKabugu() ? 'android' : 'ios', belirtec: sonuc.value });
         yerelYaz(PUSH_CIHAZ, { belirtec: sonuc.value, kullanici: kim });
         pushKisi = kim;
         return true;
@@ -2583,12 +2642,14 @@
 
   async function pushProfili(hedef) {
     if (!pushEklenti()) return;
-    const android = pushEklenti() === androidPush;
+    const android = androidKabugu();
+    const kanaldan = pushEklenti() === kanalPush;
     // null: eşleşmemiş ya da eski kabuk; kullanilabilir=false: Firebase yapılandırması olmayan derleme.
-    const durum = android ? await androidPush.durum().catch(() => null) : null;
+    const durum = kanaldan ? await kanalPush.durum().catch(() => null) : null;
     const ayar = await get(pushAyarAdresi());
     if (!hedef.isConnected) return;
-    if (android && (!durum?.kullanilabilir || !ayar.aktif)) {
+    if (!android && !ayar.aktif) return;
+    if (kanaldan && (!durum?.kullanilabilir || !ayar.aktif)) {
       const neden = durum?.kullanilabilir ? 'Bu bilgisayarda Android telefon bildirimi henüz kurulmamış.'
         : durum ? 'Bu uygulama sürümünde telefon bildirimi yok.'
           : 'Telefon bildirimi için uygulamayı güncelleyin ve bilgisayarın QR koduyla bağlanın.';
@@ -2596,7 +2657,6 @@
       hedef.innerHTML = `<summary>Telefon bildirimleri</summary><p class="alt-yazi">${neden}</p>`;
       return;
     }
-    if (!ayar.aktif) return;
     const bagli = yerel(PUSH_CIHAZ, null)?.kullanici === oturum.kullanici?.id;
     hedef.hidden = false;
     hedef.innerHTML = `<summary>Telefon bildirimleri</summary>
@@ -2923,8 +2983,8 @@
       bildirimeDokunuldu(olay?.notification?.data);
     })).catch(() => {});
   }
-  // Android kabugu dokunulan bildirimi cihaz kanalindan bir kez verir; eski kabuk bu istegi reddeder.
-  if (androidKabugu()) {
+  // Kabuk dokunulan bildirimi cihaz kanalindan bir kez verir; eski kabuk bu istegi reddeder.
+  if (pushEklenti() === kanalPush) {
     const sor = async () => {
       const veri = await window.EczamCihaz.istek('bildirim-hedef').catch(() => null);
       if (veri?.tur) bildirimeDokunuldu(veri);
@@ -2948,7 +3008,7 @@
   });
   const oturumHazir = [];
   let sonHazirOturum;
-  const cekirdekYardimcilari = { gorunurYoklama, $, esc, tl, svg, get, post, put, katalogdaAra, mobilSatis, mobilIslemKimligi, turkiyeGunu, kuyrukKaydiSil, katalogKampanyalari: () => window.EczamKatalog.kampanyalar(katalogSahibi()).catch(() => null), katalogUrunu: (id) => window.EczamKatalog.urun(katalogSahibi(), id).catch(() => null), kapanisUyarisi, kuyruklaGonder, toast, sayfaAc, cerceve, hataKutusu, cevrimdisiNot, oturum, oturumTemizle, oturumHazir, oturumuKapat, sunucuErisiminiDogrula, bagliKurulumMu: () => Boolean(bagliKurulum), sunucuBagliMi: () => Boolean(cevrimiciMi && sunucuYanitVerdi), uyg, urunKarti, barkodCoz, kameraBaslat, paylasimVar, paylas, metniKopyala, vurgula, titre, geriDurak, whatsAppAc, yerel, yerelYaz, ekranTemizle, ekranGuncelligi, karekodMenuAcik };
+  const cekirdekYardimcilari = { gorunurYoklama, $, esc, tl, svg, get, post, put, katalogdaAra, mobilSatis, mobilIslemKimligi, turkiyeGunu, kuyrukKaydiSil, katalogKampanyalari: () => window.EczamKatalog.kampanyalar(katalogSahibi()).catch(() => null), katalogUrunu: (id) => window.EczamKatalog.urun(katalogSahibi(), id).catch(() => null), kapanisUyarisi, kuyruklaGonder, toast, sayfaAc, cerceve, hataKutusu, cevrimdisiNot, oturum, oturumTemizle, oturumHazir, oturumuKapat, sunucuErisiminiDogrula, bagliKurulumMu: () => Boolean(bagliKurulum), sunucuBagliMi: () => Boolean(cevrimiciMi && sunucuYanitVerdi), uyg, urunKarti, barkodCoz, kameraBaslat, yerelTarayici, paylasimVar, paylas, metniKopyala, vurgula, titre, geriDurak, whatsAppAc, yerel, yerelYaz, ekranTemizle, ekranGuncelligi, karekodMenuAcik };
   if (typeof window.EczamEklenti === 'function') Object.assign(EKRANLAR, window.EczamEklenti(cekirdekYardimcilari));
   // Faturalar sekmesi (faturalar.js)
   if (typeof window.EczamFaturalar === 'function') Object.assign(EKRANLAR, window.EczamFaturalar(cekirdekYardimcilari));
