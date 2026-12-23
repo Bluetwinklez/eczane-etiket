@@ -732,7 +732,7 @@ const AnaSayfaView = (() => {
               : `Son yedek ${y.yas_saat} saat önce alındı.`;
       kutu.innerHTML += `<div class="ana-uyari" data-ton="tehlike"><b>Yedekleme sorunu:</b> ${UI.esc(mesaj)}
         ${y.son && y.otomatik_acik ? `<b id="yedek-saglam">${UI.esc(y.son_saglam ? WebDil.t('{tarih} tarihinden beri sağlam yedek alınmadı.', { tarih: UI.tarih(y.son_saglam) }) : WebDil.t('Elde sağlam yedek yok.'))}</b>` : ''}
-        ${y.hata ? ` Son hata: ${UI.esc(y.hata.mesaj)}.` : ''} <a href="#sistem?bolum=yedek">Yedek sağlığına git →</a></div>`;
+        ${y.hata ? ` Son hata: ${UI.esc(y.hata.mesaj)}.` : ''} <a href="#sistem?bolum=yedek">Yedek sağlığına git</a></div>`;
     }
     const eksikler = UI.yedekEksikleri(y);
     if (eksikler.length) {

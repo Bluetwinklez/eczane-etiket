@@ -147,7 +147,9 @@ test('fatura listesi ve kalem detayı yan yana; seçim ve durum çipi ilgili fat
     return { x: r.x, y: r.y, width: r.width };
   }));
   expect(sag.x).toBeGreaterThanOrEqual(sol.x + sol.width);
-  expect(sag.y).toBe(sol.y);
+  // Panel süzgeçlerin altından değil, içerik alanının en üstünden başlar
+  expect(sag.y).toBeLessThanOrEqual(sol.y);
+  expect(sag.y).toBe(await page.locator('.ust-nav').evaluate((e) => Math.round(e.getBoundingClientRect().bottom)));
 
   const chip = page.locator('[data-fa-durum="onay_bekleyen"]');
   await chip.click();
@@ -236,8 +238,10 @@ test('fatura listesi telefonda tasmaz; yapay zeka yoksa uyari gorunur', async ({
   delete process.env.ANTHROPIC_API_KEY;
   try {
     await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(eczam.base + '/#sistem?bolum=baglantilar');
+    await expect(page.locator('#ai-kart')).toContainText('Yapay zekâ bağlantısı');
     await page.goto(eczam.base + '/#faturalar');
-    await expect(page.locator('#fa-yz-uyari')).toContainText('Yapay zekâ bağlantısı');
+    await expect(page.locator('#fa-liste-kart')).toBeVisible();
     const tasma = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(tasma).toBeLessThanOrEqual(4);
     if (GORUNTU) {

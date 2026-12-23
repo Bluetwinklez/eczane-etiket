@@ -370,7 +370,7 @@
         yeni.push({
           iptal: Boolean(s.iptal_tarihi),
           id: 'satis-' + s.id, sutun: 'gelen', satis: true, satisId: s.id,
-          tur: s.recete_no || s.sgk_recete ? 'REÇETE' : 'SATIŞ',
+          tur: s.recete_no || s.sgk_recete ? 'Reçete' : 'Satış',
           ad: s.musteri_adi || `Fiş #${s.id}`,
           adet: kalem,
           ozet: `${s.iptal_tarihi ? WebDil.t('İptal') + ' · ' : ''}${kalem} kalem · ${odeme}`,
@@ -577,9 +577,9 @@
         .sort((a, b) => zaman(b).localeCompare(zaman(a))).slice(0, 7);
       if (!islemler.length) return ozetBos(veri.satisErisim ? 'Henüz işlem kaydı yok.' : 'Son işlemler yüklenemedi.');
       return `<div class="operasyon-tablo-kapsayici"><table class="operasyon-tablo">
-        <thead><tr><th class="num">Tarih / Saat</th><th>İşlem</th><th>Fiş / Müşteri</th><th>İşlemi yapan</th><th>Ödeme</th><th class="num">Tutar</th><th>Durum</th></tr></thead>
+        <thead><tr><th>Tarih / Saat</th><th>İşlem</th><th>Fiş / Müşteri</th><th>İşlemi yapan</th><th>Ödeme</th><th class="num">Tutar</th><th>Durum</th></tr></thead>
         <tbody>${islemler.map((k) => `<tr>
-          <td class="num nowrap">${esc(k.tarih ? UI.tarih(k.tarih) : '—')}</td>
+          <td class="nowrap">${esc(k.tarih ? UI.tarih(k.tarih) : '—')}</td>
           <td><span class="badge ${k.satis ? 'operasyon-mavi' : 'danger'}">${esc(k.tur)}</span></td>
           <td>${k.satis ? `<button type="button" class="secondary ozet-islem" data-ozet-kart="${esc(k.id)}" aria-controls="v15-ins">${esc(k.ad)}</button>`
             : `<a href="#iadeler">${esc(k.ad)}</a>`}</td>

@@ -135,8 +135,8 @@ function menuIcinRolUygunMu(item) {
 
 // Sol menüde doğrudan duran sayfalar; kalanlar beş grubun yana açılan listesindedir
 const MENU_GRUPLARI = [
-  ['satis', WebDil.t('Satış'), ['Satış']],
-  ['ilaclar', WebDil.t('Stok ve alış'), ['Stok', 'Alış']],
+  ['kasa-kapanisi', WebDil.t('Kasa ve reçete'), ['Satış']],
+  ['siparisler', WebDil.t('Ürün ve depo'), ['Stok', 'Alış']],
   ['musteriler', WebDil.t('Hastalar'), ['Müşteri & Eczacılık', 'Hastalar']],
   ['raporlar', WebDil.t('Raporlar ve mali'), ['Rapor']],
   ['sistem', WebDil.t('Yönetim'), ['Ekip', 'Yönetim', '']]
@@ -212,7 +212,7 @@ function navOlustur() {
   }).join('');
 
   nav.innerHTML = birincilHtml + `<div id="nav-diger">${grupHtml}</div>
-    <button type="button" class="ust-sekme nav-hizli-satis" id="nav-hizli-satis">${Ikon.svg('satis')}<span>${WebDil.t('Hızlı satış')}</span></button>
+    <button type="button" class="ust-sekme nav-hizli-satis" id="nav-hizli-satis">${Ikon.svg('arti')}<span>${WebDil.t('Hızlı satış')}</span></button>
     <button type="button" class="ust-sekme kenar-btn" id="kenar-btn">${Ikon.svg('menu')}<span></span></button>`;
   if (typeof SistemAraclari !== 'undefined') SistemAraclari.tasarimUygula();
 }

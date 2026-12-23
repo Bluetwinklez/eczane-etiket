@@ -453,7 +453,9 @@
     kampanyaSatiri.hidden = !(h.kampanya_indirimi > 0);
     document.getElementById('pos-kampanya-tutari').textContent = '-' + UI.tl(h.kampanya_indirimi);
     // Indirim yokken "-0,00 TL" yerine "0,00 TL"
-    document.getElementById('pos-indirim-tutari').textContent = (h.indirim_tutari > 0 ? '-' : '') + UI.tl(h.indirim_tutari);
+    const indirimTutari = document.getElementById('pos-indirim-tutari');
+    indirimTutari.textContent = (h.indirim_tutari > 0 ? '-' : '') + UI.tl(h.indirim_tutari);
+    indirimTutari.className = h.indirim_tutari > 0 ? 'ozet-deger indirim-var' : 'ozet-deger';
     const puanSatiri = document.getElementById('pos-puan-satiri');
     puanSatiri.hidden = !(h.puan_indirimi > 0);
     document.getElementById('pos-puan-tutari').textContent = '-' + UI.tl(h.puan_indirimi || 0);
@@ -515,6 +517,11 @@
   // Kullanim etiketleri penceresi: views/kullanimEtiketleri.js
   const kullanimEtiketleriAc = (satisId) => window.KullanimEtiketleriAc(satisId);
 
+  function aramaListesiniGoster(acik) {
+    const liste = document.querySelector('.satis-arama-sar');
+    if (liste) liste.hidden = !acik;
+  }
+
   function sepeteEkle(ilac, enterZamani) {
     const fiyat = Number(ilac && ilac.satis_fiyati);
     if (!Number.isFinite(fiyat) || fiyat <= 0) {
@@ -551,6 +558,8 @@
       seciliSatirIdx = sepet.length - 1;
     }
     sepetiCiz();
+    // Ürün eklenince arama sonuçları kapanır; sepet ve müşteri alanı kaydırmadan görünür
+    aramaListesiniGoster(false);
     if (enterZamani !== undefined) {
       performance.clearMarks('pos-sepet-mutasyonu');
       performance.clearMeasures('pos-enter-sepet');
@@ -656,6 +665,7 @@
 
   function aramaSonuclariniCiz(tbody, sonuclar) {
     sonAramaSonuclari = sonuclar;
+    if (sonuclar.length || !sepet.length) aramaListesiniGoster(true);
     tbody.innerHTML = sonuclar.length
       ? sonuclar
           .map(
@@ -899,8 +909,8 @@
                   <p class="form-ipucu" id="pos-cek-bilgi" aria-live="polite" style="margin:4px 0 0"></p>
                 </details>
                 <div class="odeme-ikincil-satir">
-                  <button type="button" id="pos-beklet" class="satis-dugme satis-dugme--ikincil satis-dugme--kucuk" title="${WebDil.t('Sepeti beklet (F8)')}">${WebDil.t('Sepeti Askıya Al')} <span class="satis-kisayol">(F8)</span></button>
-                  <button type="button" id="pos-iptal" class="satis-dugme satis-dugme--tehlike-acik satis-dugme--kucuk" title="${WebDil.t('Sepeti temizle (F3)')}">${WebDil.t('İptal Et')} <span class="satis-kisayol">(F3)</span></button>
+                  <button type="button" id="pos-beklet" class="satis-dugme satis-dugme--ikincil satis-dugme--kucuk" title="${WebDil.t('Sepeti beklet (F8)')}">${WebDil.t('Sepeti askıya al')} <span class="satis-kisayol">(F8)</span></button>
+                  <button type="button" id="pos-iptal" class="satis-dugme satis-dugme--tehlike-acik satis-dugme--kucuk" title="${WebDil.t('Sepeti temizle (F3)')}">${WebDil.t('İptal et')} <span class="satis-kisayol">(F3)</span></button>
                 </div>
                 </div>
               </div>
@@ -928,7 +938,7 @@
 
                 <div class="odeme-sonuc">
                   <div class="net-toplam-kutu">
-                    <span>${WebDil.t('Tahsil Edilecek')}</span>
+                    <span>${WebDil.t('Tahsil edilecek')}</span>
                     <strong id="sepet-toplam">${WebDil.t('0,00 TL')}</strong>
                   </div>
                   <button type="button" id="pos-tamamla" class="satis-dugme satis-dugme--buyuk">${WebDil.t('Satışı Tamamla')} <span class="satis-kisayol">(Ctrl+Enter)</span></button>

@@ -94,7 +94,7 @@ async function menuGrubunuAc(page, key) {
   if (await grup.count() && !(await grup.evaluate((el) => el.open))) await grup.locator('summary').click();
 }
 
-// Alış Faturaları: 14 görünüm sekme satırının sağındaki "Görünüm" menüsündedir
+// Alış Faturaları: 14 görünüm "Görünüm" menüsündedir
 async function faturaGorunumu(page, key) {
   const menu = page.locator('#fa-gorunum');
   if (!(await menu.evaluate((el) => el.open))) await menu.locator('summary').click();

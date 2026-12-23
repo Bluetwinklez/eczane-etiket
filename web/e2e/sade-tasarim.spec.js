@@ -125,6 +125,13 @@ for (const [en, boy] of [[1366, 768], [1280, 720], [1024, 768], [390, 844]]) {
     await expect(page.locator('#ez-yeni-satis-btn')).toBeHidden();
     await expect(page.locator('a[href="#recete-oku"]:visible')).toHaveCount(1);
     if (en === 390) await expect(page.locator('.f-cubuk')).toBeHidden();
+    // Ürün eklenince arama sonuçları kapanır; müşteri alanı kaydırmadan görünür, yeni aramada liste geri gelir
+    await expect(page.locator('.satis-arama-sar')).toBeHidden();
+    if (en === 1366) await expect(page.locator('#pos-musteri')).toBeInViewport({ ratio: 1 });
+    await page.locator('#pos-arama').fill('Aspirin');
+    await expect(page.locator('#arama-tbody tr[data-id]').first()).toBeVisible();
+    await page.locator('#arama-tbody tr[data-id]').first().click();
+    await expect(page.locator('#sepet-liste tr.cart-item')).toHaveCount(2);
     // Onay kutusu ile yazısı aynı satırda, kutunun içinde durur
     const kutu = await page.locator('.satis-recete-onay').boundingBox();
     const isaret = await page.locator('#pos-recete').boundingBox();
@@ -256,7 +263,8 @@ test('fatura yan paneli: kapalı gelir; satırla açılır; Esc, Kapat ve geri d
   await expect(panel).toBeHidden();
   for (const kapat of [() => page.keyboard.press('Escape'), () => page.locator('#fa-panel-kapat').click(), () => page.goBack()]) {
     await satir.press('Enter');
-    await expect(panel.locator('#fa-onizleme-ac')).toBeInViewport({ ratio: 1 });
+    for (const s of ['#fa-onizleme-ac', '.fa-genel-toplam', '.fa-calisma-baslik']) await expect(panel.locator(s)).toBeInViewport({ ratio: 1 });
+    expect(await panel.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(1);
     await kapat();
     await expect(panel).toBeHidden();
     await expect(satir).toBeFocused();

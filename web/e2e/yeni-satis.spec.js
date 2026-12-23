@@ -89,6 +89,8 @@ test('satış ekranı üç boyutta görüntülenir', async ({ page, eczam }) => 
     await expect(page.locator('#pos-nakit')).toBeVisible();
     await page.locator('[data-banknot="tam"]').click();
     await expect(page.locator('#pos-para-ustu')).toHaveText('Para üstü: 0,00 TL');
+    // Hazır indirimler indirim alanına girilince açılır
+    await page.locator('#pos-indirim').focus();
     await page.locator('[data-indirim-sec]:not([data-indirim-sec="0"])').click();
     await expect(page.locator('#pos-indirim')).toHaveValue('10');
     await page.locator('[data-indirim-sec="0"]').click();
@@ -110,6 +112,7 @@ test('satış ekranı üç boyutta görüntülenir', async ({ page, eczam }) => 
     await expect(page.locator('#pos-nakit-alinan')).toHaveValue('50');
     await expect(page.locator('#pos-para-ustu')).not.toBeEmpty();
     await asistanCarpismasiYok(page);
+    await page.locator('#pos-indirim').focus();
     if (boyut.width > 800) {
       for (const secici of ['label[for="pos-nakit-alinan"]', '.nakit-etiket', '#pos-nakit-alinan', '#pos-para-ustu',
         '[data-banknot="tam"]', '[data-banknot="200"]', '[data-banknot="500"]', '[data-banknot="1000"]']) {
