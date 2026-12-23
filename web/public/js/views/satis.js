@@ -1585,7 +1585,7 @@
                 <h3>Satış Tamamlandı #${UI.esc(satis.id)}</h3>
                 ${window.SatisFisi.govde(satis)}
                 ${uyariMetni}
-                ${satis.kasa_kapali ? `<p class="pos-cari-bilgi">${WebDil.t('Bugünün kasası kapatıldı; bu işlem kapanışa girmedi')}</p>` : ''}
+                ${satis.kasa_kapali ? `<p class="pos-cari-bilgi">${UI.esc(UI.kasaMetni())}</p>` : ''}
               </div>
               <div class="modal-actions" style="flex-wrap:wrap"><button class="secondary" data-action="not">${WebDil.t("Kullanım notu gönder")}</button><button class="secondary" data-action="fatura">${WebDil.t("e-Arşiv fatura")}</button><button class="secondary" data-action="etiket">${WebDil.t("Kullanım etiketi")}</button>${['admin', 'eczaci'].includes(ctx?.user?.rol) ? `<button class="secondary" data-action="belgeler">${WebDil.t('Belgeler')}</button>` : ''}<button class="secondary" data-action="yazdir">${WebDil.t("Fiş Yazdır")}</button><button data-action="kapat">${WebDil.t("Tamam")}</button></div>
             `);

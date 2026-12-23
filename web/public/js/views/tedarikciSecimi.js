@@ -95,7 +95,8 @@
 
   // Stoğa girmiş ama borcu yazılmamış faturanın borcunu yazar; yazıldıysa true
   async function borcuYaz(f) {
-    const r = await sorarak((ek) => Api.post(`/api/faturalar/${f.id}/tedarikci-hesabina-isle`, { ...ek, revizyon: f.revizyon }),
+    const r = await sorarak((ek) => (f.mal_kabul_id ? Api.post(`/api/faturalar/borcu-yazilmayanlar/${f.mal_kabul_id}`, ek)
+      : Api.post(`/api/faturalar/${f.id}/tedarikci-hesabina-isle`, { ...ek, revizyon: f.revizyon })),
       { mesaj: t('Ürünler daha önce stoğa girdi; yalnız {tutar} borç yazılacak, stok değişmeyecek.', { tutar: UI.tl(f.tutar) }) });
     if (!r) return false;
     UI.toast(t('{ad} hesabına {tutar} borç yazıldı', { ad: r.tedarikci.firma_adi, tutar: UI.tl(r.tutar) }), 'success');
@@ -119,13 +120,14 @@
     kutu.innerHTML = `<div class="card" data-borcsuz style="margin-bottom:12px"><h3 style="margin-top:0">${esc(t('Stoğa alındı, borcu yazılmadı ({n})', { n: liste.length }))}</h3>
       <p class="form-ipucu">${esc(t('Bu ürünler stokta, ama borçları hiçbir tedarikçinin hesabında yok.'))}</p>
       <div class="tablo-kaydir"><table><thead><tr><th>Tarih</th><th>Tedarikçi</th><th>Fatura No</th><th class="num">Tutar</th><th></th></tr></thead><tbody>
-      ${liste.map((f) => `<tr><td>${esc(f.tarih ? UI.tarih(f.tarih) : '—')}</td><td>${esc(f.tedarikci_ad || '—')}</td>
-        <td><a href="#faturalar?fatura=${Number(f.id)}">${esc(f.fatura_no || `#${f.id}`)}</a></td><td class="num">${esc(UI.tl(f.tutar))}</td>
-        <td><button type="button" data-borc-yaz="${Number(f.id)}">${esc(t('Borcu yaz'))}</button></td></tr>`).join('')}
+      ${liste.map((f, i) => `<tr><td>${esc(f.tarih ? UI.tarih(f.tarih) : '—')}</td><td>${esc(f.tedarikci_ad || '—')}</td>
+        <td>${f.mal_kabul_id ? esc(`${t('Mal kabul #{no}', { no: f.mal_kabul_id })} · ${f.fatura_no || '—'}`)
+          : `<a href="#faturalar?fatura=${Number(f.id)}">${esc(f.fatura_no || `#${f.id}`)}</a>`}</td><td class="num">${esc(UI.tl(f.tutar))}</td>
+        <td><button type="button" data-borc-yaz="${i}">${esc(t('Borcu yaz'))}</button></td></tr>`).join('')}
       </tbody></table></div></div>`;
     kutu.querySelectorAll('[data-borc-yaz]').forEach((b) => b.addEventListener('click', UI.kilitli(async () => {
       try {
-        if (!(await borcuYaz(liste.find((f) => f.id === Number(b.dataset.borcYaz))))) return;
+        if (!(await borcuYaz(liste[Number(b.dataset.borcYaz)]))) return;
         sonra?.();
       } catch (err) {
         UI.toast(err.message, 'error');

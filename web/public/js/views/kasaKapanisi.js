@@ -8,10 +8,16 @@
     if (!s) return '';
     return `<details class="kapanis-sonrasi">${sonrasiIcerik(s)}</details>`;
   }
-  function sonrasiIcerik(s) {
-    const baslik = WebDil.t('Kapanıştan sonra: {n} işlem, nakit {nakit}, kart {kart}', { n: s.adet, nakit: UI.tl(s.nakit), kart: UI.tl(s.kart) });
+  function sonrasiIcerik(s, baslik = WebDil.t('Kapanıştan sonra: {n} işlem, nakit {nakit}, kart {kart}', { n: s.adet, nakit: UI.tl(s.nakit), kart: UI.tl(s.kart) })) {
     const satirlar = s.islemler.map((i) => `<li>${UI.tarih(i.tarih).slice(-5)} · ${UI.esc(WebDil.t(TUR[i.tur]))}${i.tur === 'tahsilat' ? '' : ` #${i.id}`} · ${UI.esc(WebDil.t(ODEME[i.odeme_tipi] || i.odeme_tipi))} · ${UI.tl(i.tutar)}</li>`);
     return `<summary>${UI.esc(baslik)}</summary><ul>${satirlar.join('')}</ul>`;
+  }
+  // Bir önceki kapanıştan sonra yapılanlar sonraki kapanışta da görünür: nakdi devirle sayılır, kartı burada okunur
+  function oncekiSonrasiHtml(s) {
+    if (!s) return '';
+    const baslik = WebDil.t('{gun} kapanışından sonra: {n} işlem, nakit {nakit}, kart {kart}', { gun: UI.tarih(s.tarih), n: s.adet, nakit: UI.tl(s.nakit), kart: UI.tl(s.kart) });
+    return `<details class="kapanis-sonrasi" id="zr-onceki-sonrasi">${sonrasiIcerik(s, baslik)}</details>
+      <p class="form-ipucu">${WebDil.t('Bu işlemlerin nakdi sonraki kapanışın beklenen nakdine eklenir; kart tutarı sonraki günün kart toplamına eklenmez.')}</p>`;
   }
   // Geçmiş satırında yalnız adet vardır; tutarlar ve liste açılınca istenir
   const gecmisSonrasiHtml = (k) => (k.sonrasi
@@ -141,7 +147,7 @@
             .map(([alan, tutar]) => `${etiketler[alan]} ${tutar > 0 ? '+' : ''}${UI.tl(tutar)}`);
           ozetDiv.innerHTML = `<div class="empty-state">${UI.tarih(tarih)} için kasa zaten kapatılmış. Geçmiş listesinden detayları görebilirsiniz.</div>
             ${farklar.length ? `<p class="form-ipucu"><strong>Kayıtlı kapanışa göre güncel fark:</strong> ${farklar.join(' · ')}</p>` : ''}
-            ${sonrasiHtml(ozet.sonrasi)}`;
+            ${oncekiSonrasiHtml(ozet.onceki_sonrasi)}${sonrasiHtml(ozet.sonrasi)}`;
           return;
         }
 
@@ -187,7 +193,7 @@
               ? `<p class="form-ipucu">Nakit ve kart tutarlarına veresiye tahsilatları dahildir (nakit ${UI.tl(ozet.tahsilat_nakit)}, kart ${UI.tl(ozet.tahsilat_kart)}).${ozet.tahsilat_havale ? ` ${WebDil.t('Havale/EFT ile alınan tahsilat kasaya ve karta eklenmez:')} ${UI.tl(ozet.tahsilat_havale)}.` : ''}${ozet.tahsilat_cek ? ` ${WebDil.t('Çek/senetle düşen borç kasaya ve karta eklenmez:')} ${UI.tl(ozet.tahsilat_cek)}.` : ''}</p>`
               : ''
           }
-          ${eskiKapanisHtml(ozet)}${acikGunlerHtml(ozet.acik_gunler)}
+          ${oncekiSonrasiHtml(ozet.onceki_sonrasi)}${eskiKapanisHtml(ozet)}${acikGunlerHtml(ozet.acik_gunler)}
           <form id="zr-form">
             <div class="form-grid">
               <div><label for="zr-nakit-sayilan">Sayılan Nakit Tutarı (TL)</label><input id="zr-nakit-sayilan" name="nakit_sayilan" type="text" inputmode="decimal" data-sayi-alan="2" step="0.01" min="0" required /></div>

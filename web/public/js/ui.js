@@ -365,10 +365,13 @@ const UI = (function () {
   }
 
   // Gün kasası kapatıldıktan sonra tek satır uyarı; satışı ve tahsilatı engellemez
-  function kasaUyarisi(kutu, kapali, metin = 'Bugünün kasası kapatıldı; bu işlem kapanışa girmedi') {
+  // Kasanın günü bilgisayarın saat dilimine değil Türkiye saatine göredir (sunucudaki gibi)
+  const kasaGunu = (simdi = new Date()) => new Date(simdi.getTime() + 3 * 3600000).toISOString().slice(0, 10);
+  const kasaMetni = () => WebDil.t('Kasa kapalı: bu işlem {gun} tarihli kasaya kapanıştan sonra yazılır; nakdi sonraki kapanışa yansır', { gun: tarih(kasaGunu()) });
+  function kasaUyarisi(kutu, kapali, metin) {
     if (!kutu) return;
     kutu.hidden = !kapali;
-    kutu.innerHTML = kapali ? `<p class="pos-cari-bilgi kasa-uyarisi" role="status">${esc(WebDil.t(metin))}</p>` : '';
+    kutu.innerHTML = kapali ? `<p class="pos-cari-bilgi kasa-uyarisi" role="status">${esc(metin ? WebDil.t(metin) : kasaMetni())}</p>` : '';
   }
   // Ekran açılırken bir kez sorulur (barkod okutmada istek atılmaz)
   function kasaUyarisiYukle(kutu, metin) {
@@ -391,5 +394,5 @@ const UI = (function () {
   const BULUT_EKSIGI = 'Son bulut kopyasında {n} dosya eksik: {belge} reçete/rapor belgesi, {fatura} fatura aslı.';
   const yedekEksikleri = (y) => [yedekEksigi(y.eksik_dosya), yedekEksigi(y.bulut_eksik_dosya, BULUT_EKSIGI)].filter(Boolean);
 
-  return { yedekEksigi, yedekEksikleri, kasaUyarisi, kasaUyarisiYukle, toast, esc, tekSefer, kilitli, tl, tarih, yuzde, bugun, openModal, closeModal, vazgecSor, pencereOdagi, onay, bilgi, sor, confirmSil, temaAktifMi, temaDegistir, aramaSeedOku, URUN_TIPLERI, RECETE_TURLERI, karekodaBenziyor, karekodSorgula, stogaGonder, stokHareketi };
+  return { yedekEksigi, yedekEksikleri, kasaUyarisi, kasaUyarisiYukle, kasaMetni, kasaGunu, toast, esc, tekSefer, kilitli, tl, tarih, yuzde, bugun, openModal, closeModal, vazgecSor, pencereOdagi, onay, bilgi, sor, confirmSil, temaAktifMi, temaDegistir, aramaSeedOku, URUN_TIPLERI, RECETE_TURLERI, karekodaBenziyor, karekodSorgula, stogaGonder, stokHareketi };
 })();

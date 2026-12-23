@@ -214,7 +214,7 @@ function nakitliGunler(subeId, onceki, tarih) {
 // Hiç kapanış yoksa, son kapanış 31 günden eskiyse (eski_kapanis) ya da daha ileri tarihli kapanış varsa (devir ona yazılmıştır) devir yoktur.
 // kapanis: kayıtlı kapanış verilirse yapıldığı andaki devir bulunur; ondan sonra yapılmış kapanışlar (id) sayılmaz.
 function devir(subeId, tarih, kapanis) {
-  const yok = { devir_nakit: 0, devir_tarih: null, devir_acik_nakit: 0, acik_gunler: [], eski_kapanis: null };
+  const yok = { devir_nakit: 0, devir_tarih: null, devir_acik_nakit: 0, acik_gunler: [], eski_kapanis: null, onceki_sonrasi: null };
   const sinir = kapanis ? kapanis.id : Number.MAX_SAFE_INTEGER;
   if (db.prepare('SELECT 1 FROM kasa_kapanislari WHERE sube_id = ? AND tarih > ? AND id < ?').get(subeId, tarih, sinir)) return yok;
   const onceki = db.prepare('SELECT * FROM kasa_kapanislari WHERE sube_id = ? AND tarih < ? AND id < ? ORDER BY tarih DESC LIMIT 1').get(subeId, tarih, sinir);
@@ -225,7 +225,9 @@ function devir(subeId, tarih, kapanis) {
     const eski = kapanis?.devir_nakit_sistem || 0;
     return { ...yok, devir_nakit: eski, devir_tarih: eski ? onceki.tarih : null, eski_kapanis: onceki.tarih };
   }
-  const nakit = sonrasi(onceki)?.nakit || 0;
+  // Önceki kapanıştan sonraki işlemler (kart dahil) bu kapanışın ekranında da görünür
+  const son = sonrasi(onceki);
+  const nakit = son?.nakit || 0;
   let gunler = nakitliGunler(subeId, onceki.tarih, tarih);
   let acik = gunler.reduce((t, g) => t + kurus(g.nakit), 0);
   if (kapanis && gunler.length) {
@@ -236,7 +238,7 @@ function devir(subeId, tarih, kapanis) {
       acik = 0;
     }
   }
-  return { devir_nakit: nakit, devir_tarih: nakit ? onceki.tarih : null, devir_acik_nakit: acik / 100, acik_gunler: gunler, eski_kapanis: null };
+  return { devir_nakit: nakit, devir_tarih: nakit ? onceki.tarih : null, devir_acik_nakit: acik / 100, acik_gunler: gunler, eski_kapanis: null, onceki_sonrasi: son && { tarih: onceki.tarih, ...son } };
 }
 const beklenenNakit = (ozet, d) => (kurus(ozet.nakit) + kurus(d.devir_nakit) + kurus(d.devir_acik_nakit)) / 100;
 
