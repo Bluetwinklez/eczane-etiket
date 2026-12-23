@@ -102,6 +102,7 @@
         d.bakiye > 0
           ? `<form id="tahsilat-form" class="card" style="margin:12px 0">
               <h3 style="margin-bottom:8px">Tahsilat Al</h3>
+              <div data-kasa-uyari hidden></div>
               <div class="form-grid">
                 <div><label>Tutar (TL)</label><input name="tutar" type="number" step="0.01" min="0.01" max="${d.bakiye}" value="${d.bakiye}" required /></div>
                 <div><label for="tahsilat-odeme">Ödeme</label><select id="tahsilat-odeme" name="odeme_tipi"><option value="nakit">Nakit</option><option value="kredi_karti">Kredi Kartı</option><option value="havale">${WebDil.t('Havale/EFT')}</option></select></div>
@@ -225,6 +226,7 @@
     }
     const form = modal.querySelector('#tahsilat-form');
     if (form) {
+      UI.kasaUyarisiYukle?.(form.querySelector('[data-kasa-uyari]'));
       const gonder = form.querySelector('button[type="submit"]');
       let sonIstek;
       form.addEventListener('submit', UI.kilitli(async (e) => {

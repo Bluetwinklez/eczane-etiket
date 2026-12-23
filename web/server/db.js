@@ -25,7 +25,7 @@ const db = new Proxy(baseDb, { get(target, key) {
 
 // Sema surumu: tablo, sutun, dizin, gorunum, tetikleyici veya baslangic verisi degistiginde artirilir.
 // Mevcut veritabani ayni surumdeyse her acilista yuzlerce DDL ve tablo taramasi tekrarlanmaz.
-const SEMA_SURUMU = 34;
+const SEMA_SURUMU = 36;
 // WAL dosyası denetim noktasından sonra en çok 16 MiB'a kısaltılır (yalnız dosya veritabanında).
 if (dbPath !== ':memory:') baseDb.exec('PRAGMA journal_size_limit = 16777216');
 
@@ -747,6 +747,12 @@ sutunEkleGerekirse('siparisler', 'kapatma_gerekcesi', 'TEXT');
 sutunEkleGerekirse('tedarikciler', 'vergi_no', 'TEXT');
 sutunEkleGerekirse('kasa_kapanislari', 'kasa_giris_sistem', 'REAL NOT NULL DEFAULT 0');
 sutunEkleGerekirse('kasa_kapanislari', 'kasa_cikis_sistem', 'REAL NOT NULL DEFAULT 0');
+// Kapanıştan sonraki işlemler (SEMA_SURUMU 36): kapanış anındaki son kayıt kimlikleri (NULL = eski kapanış, saat
+// kullanılır) ve önceki kapanıştan sonra kasaya giren, bu kapanışta beklenen nakde eklenen tutar
+sutunEkleGerekirse('kasa_kapanislari', 'devir_nakit_sistem', 'REAL NOT NULL DEFAULT 0');
+sutunEkleGerekirse('kasa_kapanislari', 'son_satis_id', 'INTEGER');
+sutunEkleGerekirse('kasa_kapanislari', 'son_iade_id', 'INTEGER');
+sutunEkleGerekirse('kasa_kapanislari', 'son_cari_id', 'INTEGER');
 
 // Kalite: geri cagirma, imha tutanagi, soguk zincir sicaklik defteri
 db.exec(`

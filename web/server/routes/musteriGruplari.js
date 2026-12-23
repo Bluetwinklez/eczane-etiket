@@ -94,7 +94,7 @@ router.post('/:id/tahsilat', (req, res) => {
     const topluNo = db.prepare('UPDATE cari_hareketler SET toplu_tahsilat_no = ? WHERE id = ?');
     for (const d of dagitim) topluNo.run(dagitim[0].id, d.id);
     db.exec('COMMIT');
-    res.status(201).json({ bakiye: (toplam - tutar) / 100, dagitim });
+    res.status(201).json({ bakiye: (toplam - tutar) / 100, dagitim, ...require('../kasaKapanisSonrasi').kapaliBilgisi(g.sube_id) });
   } catch (err) {
     db.exec('ROLLBACK');
     throw err;

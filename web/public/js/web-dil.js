@@ -2146,7 +2146,16 @@ const WebDil = (() => {
     "Ürün, barkod veya etken madde ara": "Search by product, barcode or active ingredient",
     "Ürün ara": "Search for a product",
     "Ürün sonuçları": "Product results",
-    "Alınan emanet stoğa girer, verilen emanet stoktan düşer. Kapatırken \"Geri verdik\" / \"Geri geldi\" seçilirse yazılan adet kadar stok ters işlenir; \"Mahsup\" (para veya başka ürünle kapandı) seçilirse stoğa dokunulmaz. Kalan kutular açık kalır.": "A borrowed item is added to stock and a lent item is removed from stock. If you close with \"We gave it back\" / \"It came back\", stock is reversed by the quantity you enter; with \"Offset\" (settled with money or another product) stock does not change. The remaining boxes stay open."
+    "Alınan emanet stoğa girer, verilen emanet stoktan düşer. Kapatırken \"Geri verdik\" / \"Geri geldi\" seçilirse yazılan adet kadar stok ters işlenir; \"Mahsup\" (para veya başka ürünle kapandı) seçilirse stoğa dokunulmaz. Kalan kutular açık kalır.": "A borrowed item is added to stock and a lent item is removed from stock. If you close with \"We gave it back\" / \"It came back\", stock is reversed by the quantity you enter; with \"Offset\" (settled with money or another product) stock does not change. The remaining boxes stay open.",
+    "Bugünün kasası kapatıldı; bu işlem kapanışa girmedi": "Today's till is closed; this entry is not in the closing",
+    "Bugünün kasası kapatıldı; hareket eklenemez": "Today's till is closed; no cash movement can be added",
+    "Kapanıştan sonra: {n} işlem, nakit {nakit}, kart {kart}": "After closing: {n} entries, cash {nakit}, card {kart}",
+    "Önceki kapanıştan sonra kasaya giren nakit": "Cash received after the previous closing",
+    "Önceki kapanıştan sonra kasadan çıkan nakit": "Cash paid out after the previous closing",
+    "Sayımda beklenen nakit": "Cash expected in the count",
+    "yukarıdaki tutara dahil": "included in the amount above",
+    "Nakit + kart": "Cash + card",
+    "SGK": "SGK"
   };
 
   let dil = 'tr';
