@@ -563,7 +563,7 @@ function kabulKaydet(req) {
   if (!duzNesneMi(req.body)) return yanit(400, { error: 'Geçersiz istek gövdesi' });
   const { fatura_no, fatura_tarihi } = req.body;
   const metinMi = (v) => v == null || typeof v === 'string' || typeof v === 'number';
-  if (!metinMi(fatura_no) || !metinMi(req.body.tedarikci_vkn) || (fatura_tarihi != null && typeof fatura_tarihi !== 'string')) return yanit(400, { error: 'Fatura bilgisi geçersiz' });
+  if (!metinMi(fatura_no) || !metinMi(req.body.tedarikci_vkn) || !metinMi(req.body.tedarikci_ad) || (fatura_tarihi != null && typeof fatura_tarihi !== 'string')) return yanit(400, { error: 'Fatura bilgisi geçersiz' });
   if (req.body.fiyat_farki_notu != null && typeof req.body.fiyat_farki_notu !== 'string') return yanit(400, { error: 'Fiyat farkı notu geçersiz' });
   let tedarikci_id = req.body.tedarikci_id == null || req.body.tedarikci_id === '' ? null : pozitifTamSayi(req.body.tedarikci_id);
   if (req.body.tedarikci_id != null && req.body.tedarikci_id !== '' && !tedarikci_id) return yanit(400, { error: 'Tedarikçi geçersiz' });
@@ -605,8 +605,10 @@ function kabulKaydet(req) {
   if (fatura && belgeAdaylari(subeId, fatura, { haricId: fatura.id }).kesin.length) {
     return yanit(409, { error: 'Bu belge başka bir faturayla eşleşiyor.', kod: 'kesin_mukerrer' });
   }
-  if (fatura && req.body.tedarikci_secimi != null) {
-    const secilen = FT.secimUygula(req.body.tedarikci_secimi, fatura);
+  // Arşivde kaydı olmadan aktarılan e-Fatura (ödenecek tutarı bellidir) da borcunu yazacak tedarikçiyi ister
+  const belge = fatura || (odenecekKurusu > 0n ? { tedarikci_ad: req.body.tedarikci_ad, tedarikci_vkn: req.body.tedarikci_vkn, toplam: para(odenecekKurusu) } : null);
+  if (belge && req.body.tedarikci_secimi != null) {
+    const secilen = FT.secimUygula(req.body.tedarikci_secimi, belge);
     if (secilen.hata) return yanit(secilen.durum, secilen.hata);
     tedarikci_id = secilen.id;
   }
@@ -672,7 +674,7 @@ function kabulKaydet(req) {
     WHERE sube_id = ? AND fatura_id = ? AND tedarikci_id IS NOT NULL AND geri_alma_tarihi IS NULL ORDER BY id LIMIT 1`).get(subeId, fatura.id);
   // Fatura yukarıda kullanıcının şubesinden okunur. Ad benzerliği cari eşleştirmesi için yeterli değildir.
   const tedarikciId = tedarikci_id || siparis?.tedarikci_id || oncekiKabul?.tedarikci_id
-    || FT.tekEslesen(fatura)?.id || null;
+    || FT.tekEslesen(belge)?.id || null;
   if (oncekiKabul && oncekiKabul.tedarikci_id !== tedarikciId) {
     return yanit(409, { error: 'Tedarikçi önceki teslimle eşleşmiyor' });
   }
@@ -794,7 +796,7 @@ function kabulKaydet(req) {
     toplamKurus = odenecekKurusu;
   }
   // Alış faturasının borcu yazılmadan malı stoğa girmez; tedarikçi ekranda seçilir
-  if (fatura && !tedarikciId && toplamKurus > 0n) return yanit(409, FT.secimIste(fatura));
+  if (belge && !tedarikciId && toplamKurus > 0n) return yanit(409, FT.secimIste(belge));
   const toplam = para(toplamKurus);
   const belgeNo = String(fatura?.fatura_no || fatura_no || '').trim() || null;
   const belgeTarihi = fatura?.tarih || fatura_tarihi || null;
