@@ -77,6 +77,8 @@ test('Telefonu Bağla menüden ve Sistem kartından açılır, QR kodu eşleşti
     await ekran.goto(eczam.base + '/mobil/#/giris');
     const kod = ekran.locator('.eslesme-kod');
     await expect(kod).toHaveText(/^\d{3} \d{3}$/);
+    // İstek kasanın üstüne pencere açmaz; bildirimdeki düğmeyle açılır
+    await page.locator('.eslesme-bildirim').getByRole('button', { name: 'Göster' }).click({ timeout: 10000 });
     const onay = page.locator('.modal', { hasText: 'Telefon bağlanmak istiyor' });
     await expect(onay.locator('.eslesme-pc-kod')).toHaveText(await kod.textContent(), { timeout: 10000 });
     await onay.getByRole('button', { name: 'İzin ver' }).click();

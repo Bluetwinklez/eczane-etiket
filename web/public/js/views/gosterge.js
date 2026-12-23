@@ -131,7 +131,7 @@
   }
 
   // Ana sayfa kisayollari yalnizca ana sayfa acikken calisir; F5 (sayfayi yenile) hic yakalanmaz.
-  const anaSayfadaMi = () => ['', '#', '#anasayfa'].includes(location.hash);
+  const anaSayfadaMi = () => ['', '#', '#anasayfa'].includes(location.hash.split('?')[0]);
   function kisayolRotasi(tus) {
     const rota = { F3: '#recete-kontrol', F6: '#veresiye' };
     if (yoneticiMi()) rota.F4 = '#faturalar';

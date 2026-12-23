@@ -1,6 +1,6 @@
 /* global document -- page.evaluate tarayıcıda çalışır */
 const { AxeBuilder } = require('@axe-core/playwright');
-const { test, expect, girisYap } = require('./yardimcilar');
+const { test, expect, girisYap, bolumunuAc } = require('./yardimcilar');
 test.use({ reducedMotion: 'reduce' });
 
 function hazirla(vt) {
@@ -36,6 +36,7 @@ test('kaynak faturaya gidilir; tek kural kapatılır ve son sıfırlama bir kez 
   await expect(kart.locator('#ogrenme-gecmis')).toContainText('Kapalı');
   await kart.getByRole('link', { name: 'SENTETIK-GECMIS' }).click();
   await expect(page).toHaveURL(new RegExp(`fatura=${id}`));
+  await bolumunuAc(page.locator('section[aria-label="Faturanın yapay zekâ kullanımı"]'));
   await expect(page.getByRole('region', { name: 'Faturanın yapay zekâ kullanımı' })).toContainText('sentetik-model');
 });
 
