@@ -435,7 +435,7 @@ test('Sistem sayfası toplu işin sonucunu bir sonraki yoklamada gösterir', asy
   });
   await ac(page, eczam, 'sistem');
   // Yapay zekâ kartı kendi bölümündedir
-  await page.locator('#ayar-atlama a[href="#ayar-grup-baglantilar"]').click();
+  await page.locator('#ayar-atlama a[href="#ayar-grup-yapay-zeka"]').click();
   await expect(page.getByRole('combobox', { name: 'Hazırlanacak ürün sayısı' })).toHaveValue('50');
   await page.locator('#toplu-basla').click();
   await expect.poll(() => basladi).toBe(true);

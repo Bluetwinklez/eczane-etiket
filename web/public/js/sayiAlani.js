@@ -17,7 +17,9 @@ const SayiAlani = (function () {
   const bicim = (n) => n.toLocaleString(WebDil.yerel, { maximumFractionDigits: 6 });
 
   function goster(el, kanonik) {
-    if (el.dataset.para !== undefined && kanonik !== '' && (kanonik.split('.')[1] || '').length <= 6) {
+    if (el.dataset.para !== undefined && kanonik !== '') {
+      // Kayan nokta artığı (3616.2500000000005) kuruşa yuvarlanarak gösterilir; dokunulmayan değer yine olduğu gibi okunur
+      if ((kanonik.split('.')[1] || '').length > 6) return Number(kanonik).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
       const para = Number(kanonik).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 6 });
       if (window.SayiOku.oku(para, { basamak: 6, eksi: true }) === Number(kanonik)) return para;
     }

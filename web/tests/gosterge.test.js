@@ -242,7 +242,7 @@ test('günün özeti API verilerini, gerçek kısayolları ve yetkili fatura pan
   assert.match(html, /Onay Bekleyen Faturalar[\s\S]*?Deneme Fatura/);
   assert.match(html, /02:00 · 180 · 2 satış/);
   assert.match(html, /Tahsilat Kırılımı[\s\S]*?Kart<\/span><strong>120<\/strong>/);
-  assert.match(html, /href="#satis"><strong>Hızlı Satış<\/strong><small>F2<\/small>/);
+  assert.match(html, /href="#satis"><span>Satış <span class="tk">F2<\/span>/);
   const kasiyer = await gostergeyiAc();
   assert.doesNotMatch(kasiyer.container.innerHTML, /Onay Bekleyen Faturalar/);
   assert.match(kasiyer.container.innerHTML, /Bugünkü Satış<\/h3><strong>—<\/strong>/);

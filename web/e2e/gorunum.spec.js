@@ -97,7 +97,7 @@ test('1366 piksel: sağ panel karta tıklayınca sağdan açılır, Esc ile kapa
   vt.prepare("INSERT INTO satis_kalemleri (satis_id, ilac_id, ilac_adi, adet, birim_fiyat, alis_fiyati, ara_toplam) VALUES (?, 1, 'X', 1, 12.5, 1, 12.5)").run(sid);
   await girisYap(page.request, eczam);
   await page.setViewportSize({ width: 1366, height: 768 });
-  await page.goto(eczam.base + '/#anasayfa');
+  await page.goto(eczam.base + '/#anasayfa?pano=banko');
   const panel = page.locator('#v15-ins');
   await expect(panel).toBeHidden();
   const kart = page.locator(`.v15-card[data-kid="satis-${sid}"]`);
@@ -127,7 +127,7 @@ test('1366 piksel: sağ panel karta tıklayınca sağdan açılır, Esc ile kapa
 test('yüzen "Hızlı satış" düğmesi sayfanın sonunda alt şeridin ve sağ paneldeki düğmelerin üstüne binmez', async ({ page, eczam }) => {
   await girisYap(page.request, eczam);
   await page.setViewportSize({ width: 1600, height: 760 });
-  await page.goto(eczam.base + '/#anasayfa');
+  await page.goto(eczam.base + '/#anasayfa?pano=banko');
   await expect(page.locator('#nav-hizli-satis')).toBeVisible();
   await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
   await page.locator('#content').evaluate((el) => { el.scrollTop = el.scrollHeight; });
@@ -174,13 +174,13 @@ test('oturum kilitliyken biterse yeniden girişte şifre ikinci kez sorulmaz; gi
   await page.fill('#sifre', eczam.sifre);
   await page.locator('#login-form button[type="submit"]').click();
   await page.waitForURL(/index\.html|\/$|#/);
-  await expect(page.locator('.v15-board')).toBeVisible();
+  await expect(page.locator('.operasyon-kpiler')).toBeVisible();
   await expect(page.locator('#ekran-kilidi')).toHaveCount(0);
 });
 
 test('kilitliyken geçilen sayfa kilit açılınca kendiliğinden yüklenir', async ({ page, eczam }) => {
   await girisYap(page.request, eczam);
-  await page.goto(eczam.base + '/#anasayfa');
+  await page.goto(eczam.base + '/#anasayfa?pano=banko');
   await expect(page.locator('.v15-board')).toBeVisible();
   // Oturum sunucuda kilitlenir (ör. başka sekme); açık sayfa bunu ilk istekte öğrenir
   expect((await page.request.post(eczam.base + '/api/auth/kilitle')).ok()).toBeTruthy();

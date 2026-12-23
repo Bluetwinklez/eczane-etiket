@@ -40,24 +40,29 @@
       'Bugünün özetini göster düğmesiyle içeriği inceleyin. Otomatik gönderimi açmadan önce e-posta bağlantısının yapılandırıldığını kontrol edin.',
       'Bu şubenin aylık raporunu kendi kartından ayrı ayarlayın. Bildirimleri varsayılana döndür seçeneği günlük özet ve aylık rapor e-posta ayarlarını sıfırlar.'
     ]],
-    ['baglantilar', 'Bağlantılar', ['kamu-kart', 'okc-kart', 'sms-kart', 'ai-kart', 'fatura-klasoru', 'fatura-eposta'], [
+    ['baglantilar', 'Bağlantılar', ['kamu-kart', 'okc-kart', 'sms-kart', 'fatura-klasoru', 'fatura-eposta'], [
       'Medula ve İTS ayarlarında doğru şubeyi ve çalışma modunu seçin. Deneme sonucunu canlı bağlantı doğrulaması olarak kullanmayın.',
       'ÖKC kartında cihaz bağlantısını kontrol edin. Canlı fiş işlemi öncesinde cihaz ve kurulum yetkilisiyle doğrulayın.',
       'SMS sağlayıcısı sunucudan ayarlanır. Bağlantıyı kontrol etmek için Test SMS düğmesini, gönderim izni olan bir test numarasıyla kullanın.',
-      'Yapay zekâ kartında bağlantı durumuna bakın. Anahtarı sunucu ortamında ayarlayın ve başkalarıyla paylaşmayın.',
       'Fatura klasörü kullanacaksanız sunucunun okuyabileceği klasörü seçin. Önce bir örnek fatura ile kontrol edin.',
       'Faturalar e-postayla geliyorsa posta kutusunu ve izinli gönderenleri yazın. Açmadan önce Bağlantıyı dene düğmesini kullanın; gelen faturaları kontrol edip siz onaylarsınız.'
     ]],
-    ['guvenlik', 'Güvenlik', ['https-kart', 'iki-adim-politika', 'kvkk-saklama', 'ekran-kilit-kart', 'asistan-izin-kart', 'fatura-yz-izin-kart'], [
+    ['guvenlik', 'Güvenlik', ['https-kart', 'iki-adim-politika', 'kvkk-saklama', 'ekran-kilit-kart'], [
       'HTTPS kartında bağlantı durumunu inceleyin. Yönlendirmeyi değiştirmeden önce kullandığınız bilgisayar ve telefonun güvenli adrese eriştiğini kontrol edin.',
       'Yöneticiler için iki adımlı girişi zorunlu yapmadan önce doğrulama uygulamalarının ve kurtarma kodlarının hazır olduğunu doğrulayın.',
       'KVKK saklama alanını eczanenizin kayıt saklama planıyla karşılaştırın. Süreyi kısaltmadan önce hangi kayıtların etkileneceğini kontrol edin.',
-      'Ortak bilgisayarda boşta ekran kilidi süresini seçin. Ayar bu tarayıcıya uygulanır.',
+      'Ortak bilgisayarda boşta ekran kilidi süresini seçin. Ayar bu tarayıcıya uygulanır.'
+    ]],
+    ['yapay-zeka', 'Yapay zekâ', ['ai-kart', 'asistan-izin-kart', 'fatura-yz-izin-kart'], [
+      'Yapay zekâ kartında bağlantı durumuna bakın. Anahtarı sunucu ortamında ayarlayın ve başkalarıyla paylaşmayın.',
       'Asistan araç izinlerinde, bu şubede her rolün hangi araçları kullanabileceğini seçip kaydedin. Bir izin değişince açık işlem önizlemelerini yeniden hazırlayın.',
       'Faturaları yapay zekâ ile okuma iznini bu şube için bir kez açın ya da kapatın. Açıkken belge başına onay sorulmaz; kişisel bilgiler maskelenmiş kopya gönderilir.'
     ]],
-    ['sistem', 'Sistem', ['sistem-ozet', 'guncelleme-kart', 'sunucu-kart', 'hiz-saglik', 'yavas-istekler', 'ayar-aktarim', 'ayar-gecmisi', 'ornek-veri-kart', 'tablo-kart'], [
-      'Önce sürümü, sunucu saatini, son yedek tarihini ve kayıt sayılarını kontrol edin.',
+    ['sistem', 'Sistem', ['sistem-ozet', 'guncelleme-kart', 'sunucu-kart'], [
+      'Sürümü, sunucu saatini ve son yedek tarihini kontrol edin.',
+      'Güncelleme biçimini seçin. Otomatik güncelleme, yazdığınız saat aralığında kasada işlem yokken çalışır.'
+    ]],
+    ['bakim', 'Bakım', ['hiz-saglik', 'yavas-istekler', 'ayar-aktarim', 'ayar-gecmisi', 'ornek-veri-kart', 'tablo-kart'], [
       'Yavaşlama varsa Hız testini başlat düğmesini kullanın. Yavaş istekler kartıyla hangi işlemin beklettiğine bakın.',
       'Ayarları taşımak için JSON dosyasını dışa aktarın. İçe aktarırken önce ve sonra değerlerini inceleyip yalnızca beklediğiniz değişiklikleri onaylayın.',
       'Son değişiklikler bölümünden bu şubenin yakın tarihli sunucu ayarlarını ve kimin değiştirdiğini kontrol edin.'
@@ -406,33 +411,35 @@
       <p class="form-ipucu" role="status" data-hiz-durum data-ayar-aciklama>${hizTesti.length ? 'Hız testi tamamlandı.' : 'Her rota için üç isteğin ortanca süresi ölçülür.'}</p>
       ${hafifKipOner ? '<p class="form-ipucu" role="status" data-ayar-aciklama>Bu cihazda daha akıcı kullanım için hafif kipi deneyin.</p>' : ''}
       ${hizTesti.length ? tablo(['Rota', 'Ortanca süre'], hizTesti.map(olcumSatiri)) : ''}
-      <h4>Sunucu</h4>
+      <div class="ayar-ikili"><div><h4>Sunucu</h4>
       <table><tbody>
         <tr><td>Çalışma süresi</td><td>${sureYaz(sunucu.calismaSuresiSn)} ${sunucu.calismaSuresiSn % 60} sn</td></tr>
         <tr><td>Bellek (RSS / heap)</td><td>${mb(sunucu.bellek.rss)} / ${mb(sunucu.bellek.heapUsed)}</td></tr>
         <tr><td>Veritabanı boyutu</td><td>${boyutYaz(sunucu.veritabaniBoyutu)}</td></tr>
-      </tbody></table>
-      <h4>Ortalamaya göre en yavaş 10 rota</h4>
-      ${tablo(['Rota', 'Ortalama', 'En uzun'], sunucu.rotalar.map((r) => [rota(r), ms(r.ortalamaSureMs), ms(r.enUzunSureMs)]))}
-      <details>
-        <summary>500 ms’yi geçen son istekler (${sunucu.yavasIstekler.length})</summary>
-        ${tablo(['Rota', 'Zaman', 'Süre', 'HTTP'], sunucu.yavasIstekler.map((r) => [rota(r), tarih(r.zamanMs), ms(r.sureMs), r.durumKodu]))}
-      </details>
-      <h4>Tarayıcı</h4>
+      </tbody></table></div>
+      <div><h4>Tarayıcı</h4>
       <table><tbody>
         <tr><td>Kullanılan bellek</td><td>${tarayici.heapBayt == null ? 'bu tarayıcı vermiyor' : mb(tarayici.heapBayt)}</td></tr>
         <tr><td>Betik dosyası</td><td>${tarayici.betikDosyasiSayisi}</td></tr>
         <tr><td>Stil dosyası</td><td>${tarayici.stilDosyasiSayisi}</td></tr>
         <tr><td>DOM öğesi</td><td data-hiz-dom></td></tr>
-      </tbody></table>
-      <h4>Sağlık</h4>
+      </tbody></table></div>
+      <div><h4>Sağlık</h4>
       <table><tbody>
         <tr><td>Son başarılı yedek</td><td>${tarih(saglik.sonBasariliYedekMs)}</td></tr>
         <tr><td>Son yedek hatası</td><td>${hata ? UI.esc(hata.mesaj) + (hata.zamanMs == null ? '' : ` · ${tarih(hata.zamanMs)}`) : 'Yok'}</td></tr>
         <tr><td>Veritabanı diskinde boş alan</td><td>${saglik.bosDiskBayt == null ? 'bilinmiyor' : boyutYaz(saglik.bosDiskBayt)}</td></tr>
         <tr><td>Veritabanı kipi</td><td>${UI.esc(saglik.veritabaniKipi === 'wal' ? 'WAL' : saglik.veritabaniKipi)}</td></tr>
         <tr><td>Sürüm</td><td>${UI.esc(saglik.surum)}</td></tr>
-      </tbody></table>`;
+      </tbody></table></div></div>
+      <details>
+        <summary>Ortalamaya göre en yavaş 10 rota</summary>
+        ${tablo(['Rota', 'Ortalama', 'En uzun'], sunucu.rotalar.map((r) => [rota(r), ms(r.ortalamaSureMs), ms(r.enUzunSureMs)]))}
+      </details>
+      <details>
+        <summary>500 ms’yi geçen son istekler (${sunucu.yavasIstekler.length})</summary>
+        ${tablo(['Rota', 'Zaman', 'Süre', 'HTTP'], sunucu.yavasIstekler.map((r) => [rota(r), tarih(r.zamanMs), ms(r.sureMs), r.durumKodu]))}
+      </details>`;
     rapor.tarayici.domOgeSayisi = document.querySelectorAll('*').length;
     kart.querySelector('[data-hiz-dom]').textContent = rapor.tarayici.domOgeSayisi;
     kart.querySelector('[data-hiz-kaydet]').addEventListener('click', () => olcumRaporuIndir(rapor));
@@ -1201,9 +1208,10 @@
         </div>
         <div class="card" id="tablo-kart">
           <h3>Tablolar</h3>
+          <details><summary>Kayıt sayılarını göster (${d.tablolar.length} tablo)</summary>
           <table><thead><tr><th>Tablo</th><th class="num">Kayıt</th></tr></thead><tbody>
             ${d.tablolar.map((t) => `<tr><td><code>${UI.esc(t.tablo)}</code></td><td class="num">${t.kayit.toLocaleString('tr-TR')}</td></tr>`).join('')}
-          </tbody></table>
+          </tbody></table></details>
         </div>`;
 
       ayarGruplariniKur(container, ctx?.sorgu?.get('bolum'));

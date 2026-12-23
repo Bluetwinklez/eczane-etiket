@@ -826,6 +826,11 @@ async function rotayiRenderEt() {
   const sorgu = new URLSearchParams(rotaHatasi ? '' : hashSorgu);
   const adres = '#' + key + (!rotaHatasi && hashSorgu ? '?' + hashSorgu : '');
   if (rotaHatasi) UI.toast(WebDil.t(rotaHatasi), 'warning');
+  if (key === 'anasayfa' && aktifSayfa?.key === key && aktifSayfa.adres !== adres && AnaSayfaView.panoDegistir(aktifSayfa.content, sorgu)) {
+    aktifSayfa.adres = adres;
+    aktifLinkiGuncelle(key);
+    return;
+  }
   if (!sayfayiBirak(key, adres)) return;
   if (rotaHatasi) history.replaceState(history.state, '', adres);
   aktifLinkiGuncelle(key);
@@ -840,6 +845,7 @@ async function rotayiRenderEt() {
   const sakli = SAKLI_SAYFALAR.get(key);
   if (sakli && (!hashSorgu || adres === sakli.adres || sakli.mesgul || taslakVar(sakli))) {
     SAKLI_SAYFALAR.delete(key);
+    if (key === 'anasayfa' && AnaSayfaView.panoDegistir(sakli.content, sorgu)) sakli.adres = adres;
     if (hashSorgu && adres !== sakli.adres) history.replaceState(null, '', sakli.adres);
     eskiContent.replaceWith(sakli.content);
     sakli.content.id = 'content';

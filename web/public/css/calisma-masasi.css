@@ -443,3 +443,33 @@ body:has(#content #fa-form) #content { overflow: visible; }
 @media (max-width: 600px) { .fa-cip-satiri > #fa-gorunum > summary > span { display: none; } }
 .fa-borc-yok { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
 #fa-kalemler .fa-tutar-fark { text-align: right; }
+
+/* Ana sayfa: günün özeti ve banko tahtası ayrı adreslerdedir. Kart ayrıntısı (sağ panel) ikisinde de açılır. */
+.pano-ozet, .pano-banko { display: grid; gap: 16px; min-width: 0; }
+[data-pano="banko"] .pano-ozet { display: none; }
+[data-pano="ozet"] .pano-banko { display: contents; }
+[data-pano="ozet"] .pano-banko > :not(.v15-main), [data-pano="ozet"] .v15-main > .v15-board { display: none !important; }
+[data-pano="ozet"] .v15-main { display: contents; }
+@media (min-width: 1440px) {
+  [data-pano="ozet"] .v15-ins { position: fixed; top: 0; right: 0; bottom: 0; z-index: 900; width: 400px; max-height: none; border-radius: 0 !important; transform: translateX(105%); visibility: hidden; box-shadow: var(--ez-shadow-modal) !important; }
+  [data-pano="ozet"] .v15-ins.acik { transform: none; visibility: visible; }
+  [data-pano="ozet"] .v15-ins-kapat { display: inline-flex !important; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0 !important; border-radius: 8px !important; font-size: 14px; }
+}
+.kabuk .gorunum-cubugu { position: static; justify-content: flex-start; }
+.kabuk .gorunum-cubugu div { padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; }
+.kabuk .gorunum-cubugu small { padding-left: 0; font-size: 12.5px; font-weight: 500; letter-spacing: 0; text-transform: none; }
+:root .kabuk .content .gorunum-cubugu button.aktif { background: var(--ez-surface-2) !important; color: var(--ez-text) !important; }
+.kabuk .pano-ozet .ozet-uyarilar { grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr)); }
+.kabuk .pano-ozet .card.operasyon-panel.operasyon-panel { margin-bottom: 0 !important; padding-bottom: 0 !important; }
+.kabuk .pano-ozet .ozet-hizli-islemler { padding: 4px 0; gap: 0 16px; }
+.kabuk .pano-ozet .ozet-hizli-islemler a { min-height: 40px; padding: 4px 0; border: 0; border-bottom: 1px solid var(--ez-border); border-radius: 0; background: none; text-decoration: none; }
+.kabuk .pano-ozet .ozet-nobet { padding: 8px 0; background: none; }
+.kabuk .pano-banko .v15-title { font-size: 16px; }
+/* Ayarlar: kısa alanlar yan yana; bölüm iki ekrandan uzun olmaz */
+.ayar-ikili { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr)); gap: 0 24px; align-items: start; }
+#asistan-izin-kart form { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: end; }
+#asistan-izin-kart form[hidden] { display: none; }
+#asistan-izin-kart fieldset { flex: 1 1 200px; margin: 0; border: 1px solid var(--ez-border); border-radius: var(--ez-kose-kontrol); }
+#fatura-yz-kullanim form { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 8px 16px; align-items: end; }
+#fatura-yz-kullanim form button { justify-self: start; }
+[data-pano="banko"] :is(.gorunum-cubugu, .kurulum-karti) { display: none; }

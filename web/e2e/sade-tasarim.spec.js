@@ -221,7 +221,7 @@ test('hızlı satış: masaüstünde menüden ve F9 ile, telefonda "Tüm menü" 
   await expect(pencere).toBeVisible();
 });
 
-test('sistem durumu: tek bölüm görünür, bölüm adresi ve arama çalışır, dokuz bölüm iki temada kontrastı geçer', async ({ page, eczam }) => {
+test('sistem durumu: tek bölüm görünür, bölüm adresi ve arama çalışır, her bölüm iki ekrana sığar ve iki temada kontrastı geçer', async ({ page, eczam }) => {
   test.setTimeout(120000);
   await page.setViewportSize({ width: 1366, height: 768 });
   await girisYap(page.request, eczam);
@@ -237,6 +237,7 @@ test('sistem durumu: tek bölüm görünür, bölüm adresi ve arama çalışır
     await expect(link).toHaveAttribute('aria-current', 'true');
     await expect(bolumler).toHaveCount(1);
     await expect(page.locator(await link.getAttribute('href'))).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollHeight), await link.textContent()).toBeLessThanOrEqual(2 * 768);
     for (const tema of ['light', 'dark']) {
       await page.evaluate((t) => document.documentElement.setAttribute('data-theme', t), tema);
       const { violations } = await new AxeBuilder({ page }).include('.ayar-duzen').withRules(['color-contrast']).analyze();
@@ -251,6 +252,11 @@ test('sistem durumu: tek bölüm görünür, bölüm adresi ve arama çalışır
   await page.locator('#ayar-arama').fill('fatura');
   await expect(page.locator('#fatura-klasoru')).toBeVisible();
   await expect(page.locator('#fatura-yz-izin-kart')).toBeVisible();
+  // Her kart adıyla bulunur
+  for (const baslik of await page.locator('#ayar-gruplari .card:not([hidden]) > h3').evaluateAll((l) => l.map((h) => h.firstChild.textContent.trim()))) {
+    await page.locator('#ayar-arama').fill(baslik);
+    await expect(page.locator('#ayar-gruplari .card:visible h3', { hasText: baslik }).first()).toBeVisible();
+  }
   await page.locator('#ayar-arama').press('Escape');
   await expect(bolumler).toHaveCount(1);
 });
@@ -303,6 +309,30 @@ test('sol menü: en çok beş grup, daraltma hatırlanır, dar menüde de her sa
   const liste = page.locator('#nav-diger > details').last();
   await liste.locator('summary').click();
   for (const oge of [liste.locator('a').first(), liste.locator('a').last()]) await expect(oge).toBeInViewport({ ratio: 1 });
+});
+
+test('ana sayfa: satış, stok, miat, bekleyen fatura ve ödemeler ilk ekrandadır; banko tahtası ayrı adreste açılır', async ({ page, eczam }) => {
+  faturaEkle(eczam, 3);
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await girisYap(page.request, eczam);
+  await page.goto(eczam.base + '/#anasayfa');
+  await expect(page.locator('.ozet-uyarilar > section')).toHaveCount(3);
+  for (const bolum of await page.locator('.operasyon-kpiler, .ozet-uyarilar > section').all()) await expect(bolum).toBeInViewport({ ratio: 1 });
+  await expect(page.locator('.sayfa-ust, #content').locator('a[href="#satis"]:visible')).toHaveCount(1);
+  await expect(page.locator('.v15-board')).toBeHidden();
+
+  await page.locator('#sayfa-diger summary').click();
+  await page.locator('#sayfa-diger').getByRole('link', { name: 'Banko tahtası' }).click();
+  await expect(page).toHaveURL(/#anasayfa\?pano=banko$/);
+  await expect(page.locator('.v15-board')).toBeVisible();
+  await expect(page.locator('.pano-ozet')).toBeHidden();
+  // Tahtadaki yarım arama geçişte kaybolmaz; geri tuşu tahtaya döner
+  await page.locator('#v16-board-ara').fill('Deneme');
+  await page.locator('.v15-ribbon').getByRole('link', { name: /Günün özeti/ }).click();
+  await expect(page.locator('.pano-ozet')).toBeVisible();
+  await page.goBack();
+  await expect(page.locator('.v15-board')).toBeVisible();
+  await expect(page.locator('#v16-board-ara')).toHaveValue('Deneme');
 });
 
 test('ana sayfa: uyarı ve günün rakamları kaydırmadan görünür, iki temada kontrastı geçer', async ({ page, eczam }) => {

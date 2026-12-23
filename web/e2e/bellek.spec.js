@@ -15,7 +15,7 @@ async function sayfaAc(page, anahtar) {
   await page.waitForFunction((k) => aktifSayfa?.key === k && aktifSayfa.mesgul === 0 &&
     document.querySelector('#content').childElementCount > 0, anahtar);
   await expect(page.locator('#content > .empty-state.hata')).toHaveCount(0);
-  if (anahtar === 'anasayfa') await expect(page.locator('#content #v15-cols')).toBeVisible();
+  if (anahtar === 'anasayfa') await expect(page.locator('#content .operasyon-kpiler')).toBeVisible();
 }
 
 async function bellekOlc(page) {
@@ -151,7 +151,7 @@ test('Sistem ekranı gerçek hız ölçümü yapar ve kişisel verisiz JSON indi
   await page.request.get(eczam.base + '/api/ilaclar/917831?q=ozel-sorgu-ornek');
   eczam.veritabani.prepare('INSERT INTO ayarlar (anahtar, deger) VALUES (?, ?) ON CONFLICT(anahtar) DO UPDATE SET deger = excluded.deger')
     .run('son_yedek_hatasi', JSON.stringify({ zaman: '2026-12-11T10:00:00.000Z', mesaj: 'Yedek hatası ozel-kullanici-ornek' }));
-  await page.goto(eczam.base + '/#sistem');
+  await page.goto(eczam.base + '/#sistem?bolum=bakim');
   const kart = page.locator('#hiz-saglik');
   await expect(kart.getByRole('heading', { name: 'Hız testi ve sağlık' })).toBeVisible();
   await expect(kart).toContainText('ozel-kullanici-ornek');

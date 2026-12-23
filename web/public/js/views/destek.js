@@ -33,10 +33,10 @@
     const sonHtml = `<ol id="ds-son-teslim" style="list-style:none;padding:0;margin:12px 0 0;display:grid;gap:10px">${surumOgesiHtml(sonTeslim, 'h4')}</ol>`;
     const oncekiHtml = oncekiTeslimler.length
       ? `
-        <h4 id="ds-onceki-baslik" style="margin:14px 0 8px;font-size:0.95em;color:var(--text-muted)">Önceki sürümler</h4>
+        <details><summary id="ds-onceki-baslik" style="margin:14px 0 8px">Önceki sürümler (${oncekiTeslimler.length})</summary>
         <ol id="ds-onceki-teslimler" aria-labelledby="ds-onceki-baslik" style="list-style:none;padding:0;margin:0;display:grid;gap:10px">
           ${oncekiTeslimler.map((g) => surumOgesiHtml(g, 'h5')).join('')}
-        </ol>`
+        </ol></details>`
       : '';
     return sonHtml + oncekiHtml;
   }

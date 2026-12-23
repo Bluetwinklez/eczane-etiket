@@ -85,7 +85,7 @@ test('recete kontrol ekrani uctan uca', async ({ page, eczam }) => {
   await expect(page.locator('.toast').last()).toContainText('1 reçete kontrol edildi, 2 reçetenin ilacı girilmemiş');
 
   // Ana sayfa (gosterge gorunumu) Yapilacaklar: bu ayki recete kontrol satiri
-  await page.goto(eczam.base + '/#anasayfa');
+  await page.goto(eczam.base + '/#anasayfa?pano=banko');
   const satir = page.locator('.gst-recete');
   await expect(satir).toContainText('Bakılacak reçete: 2'); // hatali olan "kendim kontrol ettim" ile isaretli
   await expect(satir).toContainText('3 reçete · 1 hatalı');

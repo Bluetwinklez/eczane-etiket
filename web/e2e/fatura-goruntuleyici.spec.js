@@ -238,7 +238,7 @@ test('fatura listesi telefonda tasmaz; yapay zeka yoksa uyari gorunur', async ({
   delete process.env.ANTHROPIC_API_KEY;
   try {
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.goto(eczam.base + '/#sistem?bolum=baglantilar');
+    await page.goto(eczam.base + '/#sistem?bolum=yapay-zeka');
     await expect(page.locator('#ai-kart')).toContainText('Yapay zekâ bağlantısı');
     await page.goto(eczam.base + '/#faturalar');
     await expect(page.locator('#fa-liste-kart')).toBeVisible();

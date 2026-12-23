@@ -783,9 +783,23 @@ const AnaSayfaView = (() => {
       });
   }
 
-  async function render(container) {
+  function panoSec(container, sorgu) {
+    if (!container.dataset) return;
+    container.dataset.pano = sorgu?.get('pano') === 'banko' ? 'banko' : 'ozet';
+    document.getElementById('page-title').textContent = container.dataset.pano === 'banko' ? WebDil.t('Banko tahtası') : WebDil.t('Günün Özeti');
+  }
+  // Özet ile tahta arasında geçerken sayfa yeniden yüklenmez: süren istekler ve yazılan arama korunur
+  function panoDegistir(container, sorgu) {
+    if (gorunum() === 'klasik') return false;
+    panoSec(container, sorgu);
+    return true;
+  }
+
+  async function render(container, ctx = {}) {
     const buRender = ++renderSayaci;
-    const g = gorunum();
+    panoSec(container, ctx.sorgu);
+    // Banko tahtası Gösterge görünümünün parçasıdır; adresini açan, seçimi Klasik olsa da onu görür
+    const g = container.dataset?.pano === 'banko' ? 'gosterge' : gorunum();
     if (g === 'gosterge' && window.EczamGosterge) await window.EczamGosterge.render(container);
     else await klasikRender(container, buRender);
     if (buRender !== renderSayaci || container.isConnected === false) return;
@@ -797,5 +811,5 @@ const AnaSayfaView = (() => {
     }
   }
 
-  return { render, basHarfler };
+  return { render, panoDegistir, basHarfler };
 })();
