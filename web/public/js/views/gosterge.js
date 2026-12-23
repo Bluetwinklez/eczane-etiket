@@ -1043,7 +1043,7 @@
           <button type="button" class="secondary v15-hizli-sil" data-sil="${i}" aria-label="${esc(u.ad)} listeden çıkar">✕</button></li>`).join('')}</ul>
         <div class="v15-hizli-alt">
           <span>Toplam: <b class="mono" id="v15-hizli-toplam">${UI.tl(o.toplam)}</b></span>
-          <label>Alınan: <input id="v15-hizli-alinan" type="number" min="0" step="0.01" inputmode="decimal" value="${esc(alinan)}" /> ₺</label>
+          <label>Alınan: <input id="v15-hizli-alinan" type="text" inputmode="decimal" data-sayi-alan="2" min="0" step="0.01" value="${esc(alinan)}" /> ₺</label>
           <span id="v15-hizli-ustu">${o.paraUstu != null ? `Para üstü: <b class="mono">${UI.tl(o.paraUstu)}</b>` : o.eksik != null ? `Eksik: <b class="mono v15-kritik">${UI.tl(o.eksik)}</b>` : ''}</span>
           <a class="v15-f12 v15-hizli-git" href="#satis">Satışa aktar <span class="v15-f12-k">F2</span></a>
         </div>

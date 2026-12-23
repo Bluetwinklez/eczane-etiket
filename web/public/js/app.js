@@ -556,6 +556,7 @@ function alanDegeri(alan) {
   if (alan.type === 'checkbox' || alan.type === 'radio') return alan.checked;
   if (alan.type === 'file') return alan.files.length;
   if (alan.multiple) return [...alan.selectedOptions].map((s) => s.value).join('\n');
+  if (SayiAlani.hatali(alan)) return null; // okunamayan sayı da taslaktır, sayfa atılmaz
   return alan.value;
 }
 

@@ -2,6 +2,15 @@
 const WebDil = (() => {
   const ANAHTAR = 'eczam:web:dil';
   const EN = {
+    "Okunan: {n}": "Read as: {n}",
+    "Sayı okunamadı. Örnek: 1.250,50": "The number could not be read. Use a comma for decimals: 1.250,50",
+    "\"{metin}\" iki türlü okunabilir. Ondalık için virgül kullanın: {ornek}": "\"{metin}\" can be read in two ways. Use a comma for decimals: {ornek}",
+    "Virgülden sonra en çok {n} basamak yazılabilir": "At most {n} decimal places are allowed",
+    "Tam sayı yazın": "Enter a whole number",
+    "En az {n} olmalı": "Must be at least {n}",
+    "En çok {n} olmalı": "Must be at most {n}",
+    "{n} ve katları yazılabilir": "Must be a multiple of {n}",
+    "Okunamayan sayıyı düzeltin": "Correct the number that could not be read",
     "Fotoğraf net görünmüyor": "The photo is not clear",
     "Bu fotoğraflardan okunan bilgiler yanlış ya da eksik çıkabilir:": "Information read from these photos may be wrong or missing:",
     "Görüntü bulanık": "The image is blurred",

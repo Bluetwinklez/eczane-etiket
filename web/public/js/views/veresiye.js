@@ -69,7 +69,7 @@
     return `<form id="plan-form" class="card" style="margin:12px 0">
         <h3 style="margin-bottom:8px">Taksitlendir</h3>
         <div class="form-grid">
-          <div><label>Tutar (TL)</label><input name="toplam" type="number" step="0.01" min="2" max="${d.bakiye}" value="${d.bakiye}" required /></div>
+          <div><label>Tutar (TL)</label><input name="toplam" type="text" inputmode="decimal" data-sayi-alan="2" step="0.01" min="2" max="${d.bakiye}" value="${d.bakiye}" required /></div>
           <div><label>Taksit sayısı</label><input name="taksit_sayisi" type="number" min="2" max="24" step="1" value="3" required /></div>
           <div><label>İlk vade</label><input name="ilk_vade" type="date" value="${ayaEkle(1)}" required /></div>
           <div><label>Not</label><input name="notlar" maxlength="300" placeholder="opsiyonel" /></div>
@@ -104,7 +104,7 @@
               <h3 style="margin-bottom:8px">Tahsilat Al</h3>
               <div data-kasa-uyari hidden></div>
               <div class="form-grid">
-                <div><label>Tutar (TL)</label><input name="tutar" type="number" step="0.01" min="0.01" max="${d.bakiye}" value="${d.bakiye}" required /></div>
+                <div><label>Tutar (TL)</label><input name="tutar" type="text" inputmode="decimal" data-sayi-alan="2" step="0.01" min="0.01" max="${d.bakiye}" value="${d.bakiye}" required /></div>
                 <div><label for="tahsilat-odeme">Ödeme</label><select id="tahsilat-odeme" name="odeme_tipi"><option value="nakit">Nakit</option><option value="kredi_karti">Kredi Kartı</option><option value="havale">${WebDil.t('Havale/EFT')}</option></select></div>
                 <div><label>Açıklama</label><input name="aciklama" placeholder="opsiyonel" /></div>
               </div>

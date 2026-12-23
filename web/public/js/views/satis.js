@@ -70,8 +70,9 @@
     const uyari = document.getElementById('pos-indirim-uyari');
     if (!el) return { yuzde: 0, limit: 100, asim: false };
     const durum = indirimDurumuOku();
-    el.classList.toggle('indirim-hatali', durum.asim);
-    el.setAttribute('aria-invalid', durum.asim ? 'true' : 'false');
+    const hatali = durum.asim || SayiAlani.hatali(el);
+    el.classList.toggle('indirim-hatali', hatali);
+    el.setAttribute('aria-invalid', hatali ? 'true' : 'false');
     if (uyari) {
       uyari.hidden = !durum.asim;
       uyari.textContent = durum.asim ? `Bu rol için en çok %${durum.limit} indirim` : '';
@@ -163,7 +164,7 @@
           <td class="orta">
             <div class="adet-kontrol">
               <button type="button" class="adet-btn" data-action="azalt" data-idx="${UI.esc(idx)}" aria-label="${WebDil.t('Azalt')} · ${UI.esc(k.ad)}">−</button>
-              <input type="number" min="1" max="${UI.esc(k.mevcutStok)}" value="${UI.esc(k.adet)}" data-idx="${UI.esc(idx)}" class="sepet-adet" aria-label="${WebDil.t('Adet')} · ${UI.esc(k.ad)}" />
+              <input type="text" inputmode="numeric" role="spinbutton" data-sayi-alan="0" min="1" max="${UI.esc(k.mevcutStok)}" value="${UI.esc(k.adet)}" data-idx="${UI.esc(idx)}" class="sepet-adet" aria-label="${WebDil.t('Adet')} · ${UI.esc(k.ad)}" />
               <button type="button" class="adet-btn" data-action="artir" data-idx="${UI.esc(idx)}" aria-label="${WebDil.t('Artır')} · ${UI.esc(k.ad)}">+</button>
             </div>
           </td>
@@ -793,7 +794,7 @@
                   </div>
                   <div class="recete-alan" id="pos-puan" hidden>
                     <label for="pos-puan-kullan">${WebDil.t('Puan Kullan')} <span class="form-ipucu" id="pos-puan-bakiye"></span></label>
-                    <div style="display:flex;gap:6px"><input id="pos-puan-kullan" type="number" min="0" step="1" value="0" /><button type="button" class="secondary" id="pos-puan-tumu">${WebDil.t('Tümü')}</button></div>
+                    <div style="display:flex;gap:6px"><input id="pos-puan-kullan" type="text" inputmode="numeric" role="spinbutton" data-sayi-alan="0" min="0" step="1" value="0" /><button type="button" class="secondary" id="pos-puan-tumu">${WebDil.t('Tümü')}</button></div>
                   </div>
                 </div>
                 <div class="recete-panel" id="pos-recete-panel" hidden>
@@ -849,7 +850,7 @@
                   <p class="form-ipucu" id="pos-kazanilacak" hidden style="margin:0"></p>
                   <div class="ozet-indirim-satir">
                     <label for="pos-indirim">${WebDil.t('İndirim (%)')}</label>
-                    <input id="pos-indirim" type="number" min="0" max="${UI.esc(indirimLimiti)}" step="1" value="0" aria-describedby="pos-indirim-uyari" title="${indirimLimiti < 100 ? `Kasiyer indirim limiti: %${UI.esc(indirimLimiti)}` : ''}" />
+                    <input id="pos-indirim" type="text" inputmode="decimal" role="spinbutton" data-sayi-alan="2" min="0" max="${UI.esc(indirimLimiti)}" step="1" value="0" aria-describedby="pos-indirim-uyari" title="${indirimLimiti < 100 ? `Kasiyer indirim limiti: %${UI.esc(indirimLimiti)}` : ''}" />
                     <div class="pos-indirim-cipler" role="group" aria-label="Hızlı indirim">
                       <button type="button" class="secondary" data-indirim-sec="0">Yok</button>
                       ${!ayarlar.yuklenemedi && Number.isFinite(Number(ayarlar.kasiyer_indirim_limiti)) && Number(ayarlar.kasiyer_indirim_limiti) > 0 && Number(ayarlar.kasiyer_indirim_limiti) <= indirimLimiti ? `<button type="button" class="secondary" data-indirim-sec="${UI.esc(ayarlar.kasiyer_indirim_limiti)}">%${UI.esc(ayarlar.kasiyer_indirim_limiti)} · Sınır</button>` : ''}
@@ -882,7 +883,7 @@
 
                 <div id="pos-karma" class="nakit-hesap" hidden>
                   <label for="pos-karma-nakit">${WebDil.t('Nakit Alınan')}</label>
-                  <input id="pos-karma-nakit" type="number" min="0" step="0.01" placeholder="0,00" />
+                  <input id="pos-karma-nakit" type="text" inputmode="decimal" data-sayi-alan="2" min="0" step="0.01" placeholder="0,00" />
                   <p class="form-ipucu" style="margin:0">${WebDil.t('Karttan:')} <b id="pos-karma-kart">${WebDil.t('0,00 TL')}</b></p>
                 </div>
 
@@ -890,7 +891,7 @@
                 ${sigortaKurumlari.length ? `<details id="pos-sigorta" class="satis-ek-detay"><summary>${WebDil.t('Özel sigorta')}</summary>
                   <label for="pos-sigorta-kurum" style="margin-top:6px">${WebDil.t('Kurum')}</label>
                   <select id="pos-sigorta-kurum"><option value="">—</option>${sigortaKurumlari.map((k) => `<option value="${UI.esc(k.id)}">${UI.esc(k.ad)}</option>`).join('')}</select>
-                  <div style="display:flex;gap:6px;margin-top:6px"><input id="pos-sigorta-tutar" type="number" min="0" step="0.01" inputmode="decimal" placeholder="${WebDil.t('Kurum payı (TL)')}" aria-label="${WebDil.t('Kurum payı (TL)')}" /><input id="pos-sigorta-provizyon" placeholder="${WebDil.t('Provizyon no')}" aria-label="${WebDil.t('Provizyon no')}" maxlength="50" /></div>
+                  <div style="display:flex;gap:6px;margin-top:6px"><input id="pos-sigorta-tutar" type="text" inputmode="decimal" data-sayi-alan="2" min="0" step="0.01" placeholder="${WebDil.t('Kurum payı (TL)')}" aria-label="${WebDil.t('Kurum payı (TL)')}" /><input id="pos-sigorta-provizyon" placeholder="${WebDil.t('Provizyon no')}" aria-label="${WebDil.t('Provizyon no')}" maxlength="50" /></div>
                   <p class="form-ipucu" id="pos-sigorta-bilgi" aria-live="polite" style="margin:4px 0 0"></p>
                 </details>` : ''}
 
@@ -911,7 +912,7 @@
                   <div class="nakit-satir">
                     <div class="nakit-kutu">
                       <label for="pos-nakit-alinan">${WebDil.t('Nakit Alınan')}</label>
-                      <input id="pos-nakit-alinan" type="number" min="0" step="0.01" inputmode="decimal" placeholder="0,00" />
+                      <input id="pos-nakit-alinan" type="text" inputmode="decimal" data-sayi-alan="2" min="0" step="0.01" placeholder="0,00" />
                     </div>
                     <div class="nakit-kutu">
                       <span class="nakit-etiket">${WebDil.t('Para Üstü')}</span>
@@ -1111,8 +1112,8 @@
             <div class="form-grid">
               <div><label>${WebDil.t('Barkod')}<input name="barkod" value="${UI.esc(barkod)}" readonly /></label></div>
               <div><label>${WebDil.t('Ürün adı')}<input name="ad" value="${UI.esc(titck?.ad || '')}" maxlength="200" required /></label></div>
-              <div><label>${WebDil.t('Satış fiyatı (TL)')}<input name="satis_fiyati" type="number" min="0.01" step="0.01" inputmode="decimal" required /></label></div>
-              <div><label>${WebDil.t('Raftaki adet')}<input name="stok" type="number" min="1" step="1" value="1" required /></label></div>
+              <div><label>${WebDil.t('Satış fiyatı (TL)')}<input name="satis_fiyati" type="text" inputmode="decimal" data-sayi-alan="2" min="0.01" step="0.01" required /></label></div>
+              <div><label>${WebDil.t('Raftaki adet')}<input name="stok" type="text" inputmode="numeric" role="spinbutton" data-sayi-alan="0" min="1" step="1" value="1" required /></label></div>
             </div>
             <div class="modal-actions"><button type="button" class="secondary" data-action="kapat">${WebDil.t('Vazgeç')}</button><button type="submit">${WebDil.t('Ekle ve sepete at')}</button></div>
           </form>`, { ilkOdak: titck ? '[name="satis_fiyati"]' : '[name="ad"]', kapaninca: aramayaDon });
@@ -1340,15 +1341,13 @@
         const yeniKutu = document.querySelector(`#sepet-liste .sepet-adet[data-idx="${idx}"]`);
         if (yeniKutu) {
           yeniKutu.focus();
-          // number alanında imleç başa gelir; uca almak için kısa süre metin alanı yapılır
-          yeniKutu.type = 'text';
           yeniKutu.setSelectionRange(yeniKutu.value.length, yeniKutu.value.length);
-          yeniKutu.type = 'number';
         }
       });
       // Yazılan adet alandan çıkınca kesinleşir; ara değerler (12 -> 1 -> 13) okutulan seriyi silmez. Satış gönderilirken de kırpılır.
       document.getElementById('sepet-liste').addEventListener('focusout', (e) => {
         if (sepetCiziliyor || !e.target.classList?.contains('sepet-adet')) return;
+        if (SayiAlani.hatali(e.target)) return; // okunamayan yazım kırmızı kalır, eski adet sessizce geri gelmez
         if (karekodlariAdedeKirp() || e.target.value === '') sepetiCiz({ kirpmadan: true });
       });
 
@@ -1499,6 +1498,7 @@
             UI.toast(WebDil.t("Sepet boş"), 'error');
             return;
           }
+          if (SayiAlani.engel(container)) return;
           const indirimDurumu = indirimDurumunuGuncelle();
           if (indirimDurumu.asim) {
             UI.toast(`Bu rol için en çok %${indirimDurumu.limit} indirim`, 'error');
@@ -1692,6 +1692,7 @@
         }
         const musteriSel = document.getElementById('pos-musteri');
         const musteriAdi = musteriSecici.urun()?.ad_soyad || '';
+        if (SayiAlani.engel(container)) return;
         const etiket = await UI.sor('Bekleyen sepet için kısa not (örn. müşteri adı):', { varsayilan: musteriAdi });
         if (etiket === null) return;
         try {
