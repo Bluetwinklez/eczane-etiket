@@ -312,6 +312,29 @@ begin
     Calistir(ExpandConstant('{sys}\wscript.exe'), '"' + Klasor + '\kurulum\eczam-gizli-baslat.vbs"');
 end;
 
+{ Programın kendi node.exe dosyası başka bir süreçte açıksa [InstallDelete] eski dosyaları siler, kurulum yarıda kalır ve
+  program açılmaz. Dosya bırakılana kadar en çok 20 sn beklenir; bırakılmazsa hiçbir şey silinmeden vazgeçilir. }
+function DosyaSerbest(Dosya: String): Boolean;
+var
+  Akis: TFileStream;
+  Deneme: Integer;
+begin
+  Result := not FileExists(Dosya);
+  Deneme := 0;
+  while not Result and (Deneme < 40) do
+  begin
+    try
+      Akis := TFileStream.Create(Dosya, fmOpenReadWrite or fmShareExclusive);
+      Akis.Free;
+      Result := True;
+    except
+      Deneme := Deneme + 1;
+      Sleep(500);
+    end;
+  end;
+  if not Result then Log('Dosya kullanımda: ' + Dosya);
+end;
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   Kurulum, Veri: String;
@@ -326,6 +349,13 @@ begin
   end;
   { Sunucunun yeniden başlatma döngüsü kapansın, dosya kilitleri bırakılsın. }
   Sleep(1500);
+  if not DosyaSerbest(Kurulum + '\node\node.exe') then
+  begin
+    EskiSunucuyuAc(Kurulum);
+    Result := 'Eczam dosyaları başka bir program tarafından kullanılıyor. Güncelleme durduruldu, ' +
+      'eski sürüm çalışmaya devam ediyor. Biraz sonra yeniden deneyin.';
+    Exit;
+  end;
   if VeritabaniDosyasiVar(Veri + '\eczane.db') then
     if not VeritabaniYedekle('yedek', Veri + '\eczane.db', Veri + '\yedekler') then
     begin

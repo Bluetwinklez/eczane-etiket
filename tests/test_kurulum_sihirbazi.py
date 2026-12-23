@@ -81,6 +81,10 @@ def test_kurulum_calisan_programi_once_kapatir():
     )
     assert kapatma and yedek, "Kapatma veya yedek başarısızsa kurulum durmalı"
     assert kurulum < kapatma.start() < yedek.start(), "Yedekten önce çalışan program kapatılmalı"
+    # node.exe başka süreçte açıksa eski dosyalar silinmeden vazgeçilir ve eski sürüm açılır
+    kilit = hazirlik.index("if not DosyaSerbest(Kurulum + '\\node\\node.exe') then")
+    assert kapatma.start() < kilit < yedek.start()
+    assert "EskiSunucuyuAc(Kurulum);" in hazirlik[kilit:yedek.start()] and "Exit;" in hazirlik[kilit:yedek.start()]
     assert "eczam-durdur.bat" in iss and "/F /IM EczaneEtiket.exe" in iss
     assert re.search(r"\[UninstallRun\].*eczam-durdur\.bat", iss, re.S)
 
