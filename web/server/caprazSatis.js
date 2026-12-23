@@ -4,6 +4,7 @@
 // - Kacinma kurallari ve etkilesim listesi (etkilesimler) bir urunu "kacinilacak" listesine alir.
 const { db } = require('./db');
 const { etkilesimleriBul } = require('./etkilesim');
+const { etkenSesi } = require('./etkenMadde');
 
 const { SIKAYETLER, KRONIKLER, YAS_GRUPLARI, TETIK_TURLERI, BASLANGIC } = require('./caprazSatisVeri');
 
@@ -40,7 +41,7 @@ function kuralUyar(k, g) {
   if (k.cinsiyet && g.cinsiyet && k.cinsiyet !== g.cinsiyet) return false;
   const tetik = liste(k.tetik);
   if (k.tetik_tur === 'tani') return g.tanilar.some((t) => tetik.some((p) => t.startsWith(p.toUpperCase())));
-  if (k.tetik_tur === 'etken') return g.etkenler.some((e) => tetik.some((p) => kucuk(p).length >= 3 && kucuk(e).includes(kucuk(p))));
+  if (k.tetik_tur === 'etken') return g.etkenler.some((e) => tetik.some((p) => kucuk(p).length >= 3 && (kucuk(e).includes(kucuk(p)) || (etkenSesi(p).length >= 4 && etkenSesi(e).includes(etkenSesi(p))))));
   if (k.tetik_tur === 'sikayet') return g.sikayetler.some((s) => tetik.includes(s));
   if (k.tetik_tur === 'kronik') return g.kronikler.some((s) => tetik.includes(s));
   return false;

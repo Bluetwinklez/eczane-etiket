@@ -104,6 +104,7 @@ module.exports = defineConfig({
       'yedek-eksik-belge.spec.js',
       'emanet-iade.spec.js',
       'kapanis-sonrasi.spec.js',
+      'etkilesim-tuz.spec.js',
     ], use: { ...devices['Desktop Chrome'] } },
     { name: 'iPhone 13', testMatch: [
       'mobil.spec.js',
