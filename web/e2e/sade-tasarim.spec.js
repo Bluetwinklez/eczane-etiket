@@ -1,4 +1,4 @@
-/* global document, innerHeight, getComputedStyle -- page.evaluate icindeki kod tarayicida calisir */
+/* global document, window, innerHeight, getComputedStyle -- page.evaluate icindeki kod tarayicida calisir */
 // Sadeleştirilen ekranlar: asıl içerik kaydırmadan görünür, aynı işlem iki kez durmaz, taşınan her işleve
 // en çok iki tıkla ulaşılır, menüler klavyeyle çalışır ve sabit düğmeler içeriğin üstünü örtmez.
 const { test, expect, girisYap } = require('./yardimcilar');
@@ -14,8 +14,7 @@ function faturaEkle(eczam, adet = 12) {
 
 // Verilen öğelerden kaçı ekranın içinde bütün olarak duruyor (sabit alt çubukların üstünde kalarak)
 const ekrandaTam = (page, secici) => page.evaluate((s) => {
-  const alt = [...document.querySelectorAll('#alt-cubuk, .f-cubuk, .yuzen-serit')].filter((e) => e.checkVisibility() && getComputedStyle(e).position === 'fixed')
-    .reduce((enUst, e) => Math.min(enUst, e.getBoundingClientRect().top), innerHeight);
+  const alt = innerHeight - (parseFloat(getComputedStyle(document.querySelector('.kabuk'), '::after').height) || 0); // ayrılmış alt şeridin üstü
   return [...document.querySelectorAll(s)].filter((e) => { const k = e.getBoundingClientRect(); return k.height > 0 && k.top >= 0 && k.bottom <= alt + 1; }).length;
 }, secici);
 
@@ -149,4 +148,59 @@ test('satış: çubuktan kalkan düğmelerin tuşları çalışır, çubukta kal
   await page.keyboard.press('F8');
   await expect(page.locator('#sepet-liste tr.cart-item')).toHaveCount(0);
   await expect(page.locator('#pos-bekleyen-sayi')).toHaveText('1');
+});
+
+// Alttaki sabit düğmelerin (asistan, hızlı satış, alt gezinme) altında kalan ve şeridin dışına taşan kontrol var mı
+const ortulenler = (page) => page.evaluate(() => {
+  const gorunur = (e) => e.checkVisibility({ checkVisibilityCSS: true });
+  const serit = document.querySelector('.kabuk');
+  const alt = innerHeight - (parseFloat(getComputedStyle(serit, '::after').height) || 0);
+  const sabit = ['#hs-fab', '#asistan-ac', '#alt-cubuk'].map((s) => document.querySelector(s)).filter((e) => e && gorunur(e));
+  const sorun = sabit.filter((e) => e.getBoundingClientRect().top < alt).map((e) => `#${e.id} ayrılmış şeridin dışında`);
+  sabit.forEach((a, i) => sabit.slice(i + 1).forEach((b) => {
+    const x = a.getBoundingClientRect(), y = b.getBoundingClientRect();
+    if (x.left < y.right && y.left < x.right && x.top < y.bottom && y.top < x.bottom) sorun.push(`#${a.id} ile #${b.id} çakışıyor`);
+  }));
+  window.scrollTo(0, document.documentElement.scrollHeight);
+  for (const e of document.querySelectorAll('#content :is(button, a, input, select, textarea, summary)')) {
+    const k = e.getBoundingClientRect();
+    if (gorunur(e) && k.height && k.bottom > alt + 1) sorun.push(`sayfa sonunda örtülü: ${e.id || e.textContent.trim().slice(0, 30)}`);
+  }
+  return sorun;
+});
+
+for (const [en, boy] of [[1366, 768], [1280, 720], [790, 720], [390, 844], [360, 740]]) {
+  test(`sabit düğmeler ${en}x${boy}: içeriğin ve birbirinin üstüne binmez`, async ({ page, eczam }) => {
+    await page.setViewportSize({ width: en, height: boy });
+    await girisYap(page.request, eczam);
+    for (const ekran of ['anasayfa', 'ilaclar', 'faturalar', 'musteriler', 'sistem', 'raporlar']) {
+      await page.goto(`${eczam.base}/#${ekran}`);
+      await expect(page.locator('#asistan-ac')).toBeVisible();
+      await page.waitForLoadState('networkidle');
+      expect(await ortulenler(page), ekran).toEqual([]);
+    }
+  });
+}
+
+test('hızlı satış: masaüstünde şeritten ve F9 ile, telefonda "Tüm menü" içinden açılır; satış ekranında gizlidir', async ({ page, eczam }) => {
+  const pencere = page.getByRole('dialog', { name: 'Hızlı satış' });
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await girisYap(page.request, eczam);
+  await page.goto(eczam.base + '/#ilaclar');
+  await page.locator('#hs-fab').click();
+  await expect(pencere).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(pencere).toHaveCount(0);
+  await page.keyboard.press('F9');
+  await expect(pencere).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.goto(eczam.base + '/#satis');
+  await expect(page.locator('#hs-fab')).toBeHidden();
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(eczam.base + '/#ilaclar');
+  await expect(page.locator('#hs-fab')).toBeHidden();
+  await page.locator('#alt-menu-btn').click();
+  await page.locator('#nav-hizli-satis').click();
+  await expect(pencere).toBeVisible();
 });

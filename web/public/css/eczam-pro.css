@@ -664,22 +664,66 @@ body {
 .toast.warning { background: var(--ez-surface); color: var(--ez-warn); border: 1px solid var(--ez-warn-border); }
 
 .content { padding: var(--ez-bosluk-4) var(--ez-bosluk-6) 96px !important; }
-body:has(#hs-fab:not([hidden]), #asistan-pencere:not([hidden])) #content:not(:has(.satis-ekran)) {
-  padding-bottom: 128px !important;
+/* Asistan ve "Hızlı satış" düğmeleri içeriğin üstünde yüzmez: ekranın altındaki ayrılmış şeritte durur.
+   Satış ekranında aynı yeri kısayol çubuğu tutar. */
+body:has(#hs-fab:not([hidden]), #asistan-pencere:not([hidden])) { --ez-serit: 44px; }
+body:has(#hs-fab:not([hidden]), #asistan-pencere:not([hidden])) .kabuk:not(:has(.satis-ekran))::after {
+  content: '';
+  position: fixed;
+  inset: auto 0 0;
+  z-index: 44;
+  height: var(--ez-serit);
+  background: var(--ez-surface);
+  border-top: 1px solid var(--ez-border);
 }
+body:has(#hs-fab:not([hidden]), #asistan-pencere:not([hidden])) #content:not(:has(.satis-ekran)) {
+  padding-bottom: calc(var(--ez-serit) + var(--ez-bosluk-4)) !important;
+}
+html:has(#hs-fab:not([hidden]), #asistan-pencere:not([hidden])) { scroll-padding-bottom: 60px; }
+body > #hs-fab { right: 60px; bottom: 4px; min-height: 36px; padding: 0 14px; font-size: 13px; border-radius: var(--ez-kose-kontrol); box-shadow: none; }
+body > .kabuk ~ #asistan-pencere { right: 16px; bottom: 4px; }
+body > .kabuk ~ #asistan-pencere > button#asistan-ac {
+  flex: 0 0 36px;
+  width: 36px;
+  height: 36px;
+  min-height: 36px;
+  margin-right: 0;
+  border: 1px solid var(--ez-border);
+  border-radius: var(--ez-kose-kontrol);
+  background: var(--ez-surface);
+  color: var(--ez-accent-fg);
+  box-shadow: none;
+}
+.nav-hizli-satis { display: none; }
 body:has(.modal-backdrop, .hs-perde, [aria-modal="true"]:not([hidden]), dialog[open]) :is(#hs-fab, #asistan-pencere) {
   visibility: hidden;
 }
-@media (min-width: 801px) {
-  body:has(.f-cubuk) #hs-fab { bottom: calc(var(--ez-alt-cubuk-yukseklik) + 22px); }
-  body:has(.f-cubuk) #asistan-pencere { bottom: calc(var(--ez-alt-cubuk-yukseklik) + max(16px, env(safe-area-inset-bottom))); }
+@media (min-width: 801px) and (pointer: coarse) {
+  body:has(#hs-fab:not([hidden]), #asistan-pencere:not([hidden])) { --ez-serit: 52px; }
+  body > #hs-fab { right: 68px; min-height: 44px; }
+  body > .kabuk:not(:has(.satis-ekran)) ~ #asistan-pencere > button#asistan-ac { flex-basis: 44px; width: 44px; height: 44px; min-height: 44px; }
 }
 @media (max-width: 800px) {
-  body #hs-fab { bottom: calc(max(12px, env(safe-area-inset-bottom)) + 80px); }
   .content { padding: 14px 14px 104px !important; }
-  body:has(#hs-fab:not([hidden]), #asistan-pencere:not([hidden])) #content:not(:has(.satis-ekran)) {
-    padding-bottom: calc(176px + env(safe-area-inset-bottom)) !important;
-  }
+  /* Şerit alt gezinmeyi de içine alır; düğmeler onun üstünde durur */
+  body:has(#hs-fab:not([hidden]), #asistan-pencere:not([hidden])) { --ez-serit: calc(max(12px, env(safe-area-inset-bottom)) + 120px); }
+  html:has(#hs-fab:not([hidden]), #asistan-pencere:not([hidden])) { scroll-padding-bottom: 140px; }
+  body > #hs-fab { right: 66px; bottom: calc(max(12px, env(safe-area-inset-bottom)) + 68px); min-height: 44px; }
+  body > #hs-fab .hs-fab-yazi { display: inline; }
+  body > .kabuk ~ #asistan-pencere { right: 0; bottom: calc(max(12px, env(safe-area-inset-bottom)) + 68px); }
+  body > .kabuk ~ #asistan-pencere > button#asistan-ac { flex-basis: 44px; width: 44px; height: 44px; min-height: 44px; margin-right: 14px; }
+}
+@media (max-width: 600px) {
+  /* Telefonda satışa alt gezinmeden girilir; hızlı satış "Tüm menü" içindedir, asistan gezinmenin yanında durur */
+  body:has(#hs-fab:not([hidden]), #asistan-pencere:not([hidden])) { --ez-serit: calc(max(12px, env(safe-area-inset-bottom)) + 68px); }
+  html:has(#hs-fab:not([hidden]), #asistan-pencere:not([hidden])) { scroll-padding-bottom: 90px; }
+  body > #hs-fab { display: none; }
+  body > .kabuk ~ #asistan-pencere { bottom: calc(max(12px, env(safe-area-inset-bottom)) + 8px); }
+  body:has(#asistan-pencere:not([hidden])) #alt-cubuk { right: 66px; }
+  .ust-menu .nav-hizli-satis { display: flex; width: 100%; min-height: 44px; border: 0; background: transparent; box-shadow: none; justify-content: flex-start; }
+}
+@media print {
+  .kabuk::after { display: none !important; }
 }
 
 /* ==========================================================================
@@ -786,7 +830,6 @@ body:has(.modal-backdrop, .hs-perde, [aria-modal="true"]:not([hidden]), dialog[o
 }
 @media (prefers-reduced-motion: reduce) { .v15-ins, .v15-ins.acik { transition: none; } }
 /* Sayfanın sonunda yüzen "Hızlı satış" düğmesi alt şeridin üstüne binmez */
-.v15-wrap { padding-bottom: 76px; }
 
 .v15-board {
   display: flex;
@@ -2873,12 +2916,7 @@ main textarea:focus {
 
 .odeme-tip-sec[hidden] { display: none; }
 
-body:has(.satis-ekran) #asistan-pencere {
-  bottom: 0;
-  right: 12px;
-}
-
-body:has(.satis-ekran) #asistan-ac { min-height: 40px; height: 40px; flex-basis: 40px; }
+body:has(.satis-ekran) > .kabuk ~ #asistan-pencere { bottom: 2px; }
 .satis-ekran .f-cubuk { right: 72px; }
 
 @media (max-width: 800px), (pointer: coarse) {
@@ -2900,14 +2938,10 @@ body:has(.satis-ekran) #asistan-ac { min-height: 40px; height: 40px; flex-basis:
   .satis-ekran .odeme-alt .net-toplam-kutu { padding: 8px 12px; }
   .satis-ekran .odeme-alt .net-toplam-kutu strong { font-size: 26px; }
   .satis-ekran .odeme-alt .satis-dugme--buyuk { min-height: 44px; font-size: 14px; }
-  .satis-ekran .odeme-sonuc .satis-dugme--buyuk { width: calc(100% - 72px); }
   .satis-ekran .odeme-panel { overflow: visible; }
   body:has(.satis-ekran) #pos-sepet-cubuk { display: none; }
-  body:has(.satis-ekran) #asistan-pencere,
-  body:has(.satis-ekran):has(.pos-sepet-cubuk:not([hidden])) #asistan-pencere {
-    bottom: calc(86px + env(safe-area-inset-bottom));
-  }
-  body:has(.satis-ekran) #asistan-ac { height: 44px; min-height: 44px; flex-basis: 44px; }
+  body:has(.satis-ekran) > .kabuk ~ #asistan-pencere { bottom: calc(max(12px, env(safe-area-inset-bottom)) + 8px); }
+  body:has(.satis-ekran):has(#asistan-pencere:not([hidden])) #alt-cubuk { right: 66px; }
   .satis-ust-kutu { padding: 8px; gap: 8px; }
   .satis-ekran .segman { flex-wrap: nowrap; width: 100%; gap: 0; }
   .satis-ekran .segman-oge { flex: 1 1 auto; min-width: 0; min-height: 40px; padding: 0 4px !important; font-size: 11px !important; }

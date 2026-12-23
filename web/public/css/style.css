@@ -918,11 +918,10 @@ kbd {
 .kurulum-liste .dugme { padding: 5px 12px; font-size: 12.5px; }
 
 /* Acilir hizli satis penceresi */
-#hs-fab { position: fixed; right: 22px; bottom: 22px; z-index: 850; display: flex; align-items: center; gap: 8px; padding: 12px 18px; font-size: 14.5px; border-radius: 999px; box-shadow: var(--ez-shadow-btn); animation: hs-fab-gir .35s var(--ease-standard, ease); }
+#hs-fab { position: fixed; z-index: 850; display: flex; align-items: center; gap: 8px; padding: 12px 18px; font-size: 14.5px; border-radius: 999px; box-shadow: var(--ez-shadow-btn); animation: hs-fab-gir .35s var(--ease-standard, ease); }
 #hs-fab[hidden] { display: none; }
 #hs-fab .hs-fab-sayi { background: var(--ez-btn-fg); color: var(--btn-bg); border-radius: 99px; min-width: 22px; padding: 1px 6px; font-size: 12px; font-weight: 800; text-align: center; }
 @keyframes hs-fab-gir { from { opacity: 0; transform: translateY(12px) scale(.9); } }
-@media (max-width: 760px) { #hs-fab { bottom: 92px; right: 14px; } #hs-fab .hs-fab-yazi { display: none; } }
 .hs-perde { position: fixed; inset: 0; z-index: 1300; background: var(--ez-perde); display: flex; align-items: center; justify-content: center; padding: 16px; opacity: 0; transition: opacity .18s ease; backdrop-filter: blur(3px); }
 .hs-perde.acik { opacity: 1; }
 .hs-pencere { width: min(1020px, 100%); max-height: calc(100vh - 32px); display: flex; flex-direction: column; background: var(--surface); border-radius: 20px; box-shadow: var(--shadow-lg); overflow: hidden; transform: translateY(14px) scale(.98); transition: transform .2s var(--ease-standard, ease); }
@@ -1031,10 +1030,6 @@ kbd {
 /* Etiket ekrani dar ekranda saga tasmasin */
 .etiket-duzen > * { min-width: 0; }
 @media (max-width: 900px) { .etiket-duzen { grid-template-columns: minmax(0, 1fr); } }
-/* Hizli satis dugmesi listenin son satirini ortmesin: icerigin altinda dugme kadar bosluk */
-body:has(#hs-fab:not([hidden])) .content { padding-bottom: 96px; }
-@media (max-width: 760px) { body:has(#hs-fab:not([hidden])) .content { padding-bottom: 168px; } }
-
 /* Kurulum listesi kapali gelebilir (hidden, grid gorunumunu ezer) */
 .kurulum-liste[hidden] { display: none; }
 /* Telefonda satis ekrani: altta sabit sepet ozeti */
@@ -1387,7 +1382,7 @@ th.num .fa-sirala { text-align: right; width: 100%; }
 #fa-kalemler input.fa-hucre-uyari { border-color: var(--ez-warn, var(--warning)); box-shadow: inset 0 -2px 0 var(--ez-warn, var(--warning)); }
 #fa-kalemler thead th { position: sticky; top: 0; z-index: 1; background: var(--surface); }
 .fa-satir-sec { width: auto; margin: 0 2px; vertical-align: middle; }
-.fa-sabit-toplam { position: sticky; bottom: 0; z-index: 2; display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; padding: 8px 10px; margin-top: 8px; background: var(--surface); border-top: 1px solid var(--border); font-variant-numeric: tabular-nums; }
+.fa-sabit-toplam { position: sticky; bottom: var(--ez-serit, 0); z-index: 2; display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; padding: 8px 10px; margin-top: 8px; background: var(--surface); border-top: 1px solid var(--border); font-variant-numeric: tabular-nums; }
 .fa-kurallar { margin: 0; }
 .fa-kurallar ul { margin: 6px 0 0; padding-left: 0; list-style: none; }
 .fa-kurallar li { margin: 4px 0; overflow-wrap: anywhere; }

@@ -213,7 +213,11 @@ function navOlustur() {
       </details>`
     : '';
 
-  nav.innerHTML = birincilHtml + digerHtml;
+  nav.innerHTML = birincilHtml + `<button type="button" class="diger-oge nav-hizli-satis" id="nav-hizli-satis">${Ikon.svg('satis')}<span>${WebDil.t('Hızlı satış')}</span></button>` + digerHtml;
+  document.getElementById('nav-hizli-satis').addEventListener('click', () => {
+    cekmeceAc(false);
+    window.EczamHizliSatis?.ac();
+  });
 }
 
 function ustMenuRozetGuncelle(veri) {
