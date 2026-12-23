@@ -706,9 +706,9 @@ window.EczamEklenti = (M) => {
       const t = $('#mk-tahsilat', perde);
       if (t)
         t.onclick = async () => {
-          const girilen = window.prompt(`Tahsil edilen tutar (borç: ${tl(bakiye)}):`, String(bakiye));
+          const girilen = window.prompt(`Tahsil edilen tutar (borç: ${tl(bakiye)}):`, window.SayiOku.yaz(bakiye));
           if (!girilen) return;
-          const tutar = Number(String(girilen).replace(',', '.'));
+          const tutar = window.SayiOku.oku(girilen);
           if (!(tutar > 0)) return toast('Geçerli bir tutar girin');
           try {
             const r = await post(`/api/veresiye/${id}/tahsilat`, { tutar, odeme_tipi: $('#mk-odeme', perde).value });
@@ -2099,7 +2099,6 @@ window.EczamEklenti = (M) => {
       });
     };
 
-    const sayiDegeri = (v) => (v === null || v === undefined ? '' : String(v));
     const kalemGovdesi = (kaynak) => ({
       id: kaynak.id,
       urun_adi: kaynak.urun_adi,
@@ -2120,12 +2119,12 @@ window.EczamEklenti = (M) => {
     const kalemFormHtml = (kalem) => `<div class="ft-kalem-form-grid">
         <label class="ft-kalem-alan ft-kalem-tam"><span>Ürün adı</span><input name="urun_adi" type="text" required value="${esc(kalem.urun_adi || '')}" /></label>
         <label class="ft-kalem-alan ft-kalem-tam"><span>Barkod</span><input name="barkod" type="text" inputmode="numeric" value="${esc(kalem.barkod || '')}" /></label>
-        <label class="ft-kalem-alan"><span>Miktar</span><input name="miktar" type="number" step="any" value="${esc(sayiDegeri(kalem.miktar))}" /></label>
-        <label class="ft-kalem-alan"><span>MF</span><input name="mf" type="number" step="any" value="${esc(sayiDegeri(kalem.mf))}" /></label>
-        <label class="ft-kalem-alan"><span>Birim fiyat</span><input name="birim_fiyat" type="number" step="any" value="${esc(sayiDegeri(kalem.birim_fiyat))}" /></label>
-        <label class="ft-kalem-alan"><span>KDV %</span><input name="kdv_orani" type="number" step="any" value="${esc(sayiDegeri(kalem.kdv_orani))}" /></label>
-        <label class="ft-kalem-alan"><span>KDV tutarı</span><input name="kdv_tutari" type="number" step="any" value="${esc(sayiDegeri(kalem.kdv_tutari))}" /></label>
-        <label class="ft-kalem-alan"><span>Tutar</span><input name="tutar" type="number" step="any" value="${esc(sayiDegeri(kalem.tutar))}" /></label>
+        <label class="ft-kalem-alan"><span>Miktar</span><input name="miktar" type="text" inputmode="decimal" data-sayi="2" data-eksi value="${esc(window.SayiOku.yaz(kalem.miktar))}" /></label>
+        <label class="ft-kalem-alan"><span>MF</span><input name="mf" type="text" inputmode="decimal" data-sayi="2" data-eksi value="${esc(window.SayiOku.yaz(kalem.mf))}" /></label>
+        <label class="ft-kalem-alan"><span>Birim fiyat</span><input name="birim_fiyat" type="text" inputmode="decimal" data-sayi="6" data-eksi value="${esc(window.SayiOku.yaz(kalem.birim_fiyat))}" /></label>
+        <label class="ft-kalem-alan"><span>KDV %</span><input name="kdv_orani" type="text" inputmode="decimal" data-sayi="2" data-eksi value="${esc(window.SayiOku.yaz(kalem.kdv_orani))}" /></label>
+        <label class="ft-kalem-alan"><span>KDV tutarı</span><input name="kdv_tutari" type="text" inputmode="decimal" data-sayi="2" data-eksi value="${esc(window.SayiOku.yaz(kalem.kdv_tutari))}" /></label>
+        <label class="ft-kalem-alan"><span>Tutar</span><input name="tutar" type="text" inputmode="decimal" data-sayi="2" data-eksi value="${esc(window.SayiOku.yaz(kalem.tutar))}" /></label>
         <label class="ft-kalem-alan"><span>Parti no</span><input name="parti_no" type="text" maxlength="100" value="${esc(kalem.parti_no || '')}" /></label>
         <label class="ft-kalem-alan"><span>SKT</span><input name="skt" type="date" value="${esc(kalem.skt || '')}" /></label>
       </div>
@@ -2133,18 +2132,24 @@ window.EczamEklenti = (M) => {
         <button type="submit" class="hap">Kaydet</button>
         <button type="button" class="hap" data-vazgec>Vazgeç</button>
       </div>`;
+    // Sayı alanları Türkçe yazımdan okunur; okunamayan alan varsa kayıt yapılmaz (null döner)
     const formdanKalem = (form, taban = {}) => {
       const fd = new FormData(form);
+      const sayilar = {};
+      for (const girdi of form.querySelectorAll('[data-sayi]')) {
+        const n = window.SayiOku.alan(girdi);
+        if (Number.isNaN(n)) {
+          toast(`Sayı okunamadı: ${girdi.previousElementSibling.textContent}`);
+          girdi.focus();
+          return null;
+        }
+        sayilar[girdi.name] = n === null ? '' : String(n);
+      }
       return {
         ...taban,
         urun_adi: String(fd.get('urun_adi') || '').trim(),
         barkod: String(fd.get('barkod') || '').trim() || null,
-        miktar: fd.get('miktar'),
-        mf: fd.get('mf'),
-        birim_fiyat: fd.get('birim_fiyat'),
-        kdv_orani: fd.get('kdv_orani'),
-        kdv_tutari: fd.get('kdv_tutari'),
-        tutar: fd.get('tutar'),
+        ...sayilar,
         parti_no: String(fd.get('parti_no') || '').trim() || null,
         skt: String(fd.get('skt') || '').trim() || null
       };
@@ -2293,6 +2298,7 @@ window.EczamEklenti = (M) => {
           ev.preventDefault();
           if (islem !== 'duzenle') return;
           const yeni = formdanKalem(form);
+          if (!yeni) return;
           if (!yeni.urun_adi) return toast('Ürün adı gerekli');
           await kalemleriKaydet([...sonVeri.kalemler.map(kalemGovdesi), kalemGovdesi(yeni)], 'Satır eklendi');
         });
@@ -2339,6 +2345,7 @@ window.EczamEklenti = (M) => {
         ev.preventDefault();
         if (islem !== 'duzenle') return;
         const duz = formdanKalem(form, kalem);
+        if (!duz) return;
         if (!duz.urun_adi) return toast('Ürün adı gerekli');
         const guncelKalemler = sonVeri.kalemler.map((k) => kalemGovdesi(k.sira === sira ? duz : k));
         await kalemleriKaydet(guncelKalemler, 'Kalem kaydedildi');

@@ -455,11 +455,13 @@
     'Tarih': 'Date', 'Fatura no': 'Invoice no.', 'Not': 'Note', 'Kontrol edin': 'Please check',
     'Vade tarihi': 'Due date', 'KDV hariç toplam': 'Total excl. VAT', 'KDV toplamı': 'VAT total', 'Ödenecek toplam': 'Total payable', 'Para birimi': 'Currency',
     'Bu fatura onaylı. Değişiklik kaydedilince yeniden onaylamanız gerekir.': 'This invoice is approved. Saving a change means you must approve it again.',
-    'Değişiklik yapmadınız.': 'You made no changes.', 'Fatura bilgileri kaydedildi.': 'Invoice details saved.'
+    'Değişiklik yapmadınız.': 'You made no changes.', 'Sayı okunamadı': 'Could not read the number', 'Fatura bilgileri kaydedildi.': 'Invoice details saved.'
   };
 
   // Birlesik / degiskenli metinler icin kurallar: [desen, uretici]
   const KURALLAR = [
+    [/^Okunan: (.+)$/, (m) => `Read as: ${m[1]}`],
+    [/^Sayı okunamadı: (.+)$/, (m) => `Could not read the number: ${SOZLUK[m[1]] || m[1]}`],
     [/^Kaydedilmiş İTS listesi (\d+) gün önce kaydedildi\. Güncel karşılaştırma için listeyi yenileyin\.$/, (m) => `The saved ITS list was saved ${m[1]} days ago. Refresh the list for an up-to-date comparison.`],
     [/^(.+)\. Bu partiler artık satılamaz; işi biten kaydı kapatın$/, (m) => `${m[1].replace(/ \(parti (.+?), (\d+) kutu\)/g, (_, p, n) => ` (batch ${p}, ${n} ${n === '1' ? 'box' : 'boxes'})`).replace(/ ve (\d+) kayıt daha$/, ' and $1 more records')}. These batches can no longer be sold; close the records that are finished`],
     [/^(\d{4}-\d{2}-\d{2}): (\d+) yeni fark\. Kaydedilmiş listeyle yerel karşılaştırma; canlı İTS sorgusu değildir\.(.*)$/, (m) => `${m[1]}: ${m[2]} new differences. Local comparison with the saved list; this is not a live ITS query.${m[3] ? ' ' + cevirMetin(m[3].trim()) : ''}`],
