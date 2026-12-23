@@ -3496,8 +3496,9 @@ window.EczamEklenti = (M) => {
     );
     $('#gs-paylas').onclick = async () => {
       try {
-        if (paylasimVar()) await paylas({ text: metin });
-        else whatsAppAc(`https://wa.me/?text=${encodeURIComponent(metin)}`);
+        const whatsApp = () => whatsAppAc(`https://wa.me/?text=${encodeURIComponent(metin)}`);
+        if (paylasimVar()) await paylas({ text: metin }, whatsApp);
+        else whatsApp();
       } catch (e) {
         if (e && e.name !== 'AbortError') toast('Paylaşılamadı');
       }
