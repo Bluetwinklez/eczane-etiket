@@ -595,12 +595,8 @@ test('iPhone Fatura Tara dış aktarım onay kutusu: işaretsizken belge yalnız
   expect(yzCagrisi).toBe(0);
   expect(eczam.veritabani.prepare('SELECT COUNT(*) AS n FROM fatura_dis_aktarim_onaylari').get().n).toBe(0);
   expect(eczam.veritabani.prepare("SELECT COUNT(*) AS n FROM islem_kayitlari WHERE kaynak = 'fatura_maskeleme'").get().n).toBe(0);
-<<<<<<< HEAD
-  expect(eczam.veritabani.prepare("SELECT COUNT(*) AS n FROM fatura_okuma_kayitlari WHERE yol = 'yapay_zeka'").get().n).toBe(0);
-=======
   // Yapay zekâ yolunda yalnız "onay yok" izi kalır: gönderim ya da deneme kaydı yoktur
   expect(eczam.veritabani.prepare("SELECT durum FROM fatura_okuma_kayitlari WHERE yol = 'yapay_zeka'").all()).toEqual([{ durum: 'onay_yok' }]);
->>>>>>> is/telefon-okuma
 
   // İşaretli: onay bu belgeyle gider, belge okunur; kutu gönderimden sonra temizlenir
   await page.locator('#ft-galeri').setInputFiles({ name: 'onayli.png', mimeType: 'image/png', buffer: Buffer.from(await resim('Onayli'), 'base64') });
