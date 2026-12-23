@@ -6,6 +6,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { db, baseDb, dbContext, ekstreIzlemeDeposu, ayarOku, ayarYaz } = require('../db');
+const { globKalibi, sqlTurkceSira } = require('../aramaMetni');
 const { requireRole } = require('../auth');
 const { arkaIs } = require('../yazmaKilidi');
 const { dosyadanFatura, netBirim, XML_ALAN_YOLLARI } = require('../eFatura');
@@ -1370,7 +1371,7 @@ const DURUM_SUZGECI = {
 };
 const SIRALAMA = {
   tarih: 'COALESCE(tarih, date(olusturma))',
-  tedarikci: 'lower(COALESCE(tedarikci_ad, \'\'))',
+  tedarikci: sqlTurkceSira("COALESCE(tedarikci_ad, '')"),
   fatura_no: 'lower(COALESCE(fatura_no, \'\'))',
   kalem: '(SELECT COUNT(*) FROM fatura_kalemleri k WHERE k.fatura_id = faturalar.id)',
   kdv_haric: 'COALESCE(kdv_haric, 0)',
@@ -1405,9 +1406,10 @@ function listeSorgusu(subeId, query) {
   const q = tekDeger(query.q).slice(0, 100);
   if (q) {
     // Urun adi, barkod, urun kodu, parti no veya not ile de aranir: "bu urun hangi faturayla geldi?"
-    kosul.push(`(tedarikci_ad LIKE ? OR fatura_no LIKE ? OR tedarikci_vkn LIKE ? OR notlar LIKE ? OR EXISTS (
-      SELECT 1 FROM fatura_kalemleri k WHERE k.fatura_id = faturalar.id AND (k.urun_adi LIKE ? OR k.barkod = ? OR k.urun_kodu LIKE ? OR k.parti_no LIKE ?)))`);
-    p.push(`%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`, q, `%${q}%`, `%${q}%`);
+    kosul.push(`(tedarikci_ad GLOB ? OR fatura_no GLOB ? OR tedarikci_vkn GLOB ? OR notlar GLOB ? OR EXISTS (
+      SELECT 1 FROM fatura_kalemleri k WHERE k.fatura_id = faturalar.id AND (k.urun_adi GLOB ? OR k.barkod = ? OR k.urun_kodu GLOB ? OR k.parti_no GLOB ?)))`);
+    const kalip = globKalibi(q);
+    p.push(kalip, kalip, kalip, kalip, kalip, q, kalip, kalip);
   }
   const durum = tekDeger(query.durum);
   if (Object.hasOwn(DURUM_SUZGECI, durum)) kosul.push(DURUM_SUZGECI[durum]);

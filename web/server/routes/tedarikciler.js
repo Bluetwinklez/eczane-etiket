@@ -1,6 +1,7 @@
 const { yerelGun, sqlYerelGun, gecerliGun } = require('../zaman');
 const express = require('express');
 const { db } = require('../db');
+const { globKalibi, sqlTurkceSira } = require('../aramaMetni');
 const { requireRole } = require('../auth');
 const { cariDonemOku, cariDonemi, cariHareketleri, cariBakiye, hareketGunu } = require('../cariDonem');
 const { kurus, para } = require('../faturaMaliyet');
@@ -39,11 +40,11 @@ function vadeGunOku(deger, varsayilan) {
 const router = express.Router();
 
 function tedarikcileriAra(q) {
-  if (q) {
-    const like = `%${q}%`;
-    return db
-        .prepare('SELECT * FROM tedarikciler WHERE firma_adi LIKE ? OR yetkili LIKE ? ORDER BY firma_adi')
-        .all(like, like);
+  const sira = sqlTurkceSira('firma_adi');
+  const aranan = typeof q === 'string' ? q.trim().slice(0, 100) : '';
+  if (aranan) {
+    const kalip = globKalibi(aranan);
+    return db.prepare(`SELECT * FROM tedarikciler WHERE firma_adi GLOB ? OR yetkili GLOB ? ORDER BY ${sira}, id`).all(kalip, kalip);
   }
   return db.prepare('SELECT * FROM tedarikciler ORDER BY firma_adi').all();
 }
