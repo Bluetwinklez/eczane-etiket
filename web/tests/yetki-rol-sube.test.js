@@ -338,6 +338,7 @@ const IDOR = [
   ['eczaci', 'POST', `/api/banka/hareketler/${KIMLIK}/geri-al`, 'banka_hareketleri'],
   ['admin', 'DELETE', `/api/banka/hareketler/${KIMLIK}`, 'banka_hareketleri'],
   ['eczaci', 'PUT', `/api/cek-senet/${KIMLIK}/durum`, 'cek_senetler'],
+  ['eczaci', 'POST', `/api/cek-senet/${KIMLIK}/hesaba-isle`, 'cek_senetler'],
   ['kasiyer', 'DELETE', `/api/kasa-kapanislari/hareketler/${KIMLIK}`, 'kasa_hareketleri'],
   ['eczaci', 'POST', `/api/emanetler/${KIMLIK}/kapat`, 'emanetler'],
   ['eczaci', 'PUT', `/api/emanetler/${KIMLIK}/kabul`, 'emanetler'],

@@ -9,7 +9,7 @@ const KORUNAN = new RegExp(`^/api/(?:${[
   'satislar(?:/bekleyen(?:/N/geri-al)?)?', 'iadeler(?:/iptal/N)?', 'e-arsiv/satis/N',
   'hediye-cekleri(?:/N/iptal)?', 'veresiye(?:/N/(?:tahsilat|plan)|/tahsilat/N/geri-al)', 'ozel-sigorta/kurumlar(?:/N/tahsilat)?',
   'musteriler(?:/N/birlestir)?', 'musteri-gruplari(?:/N/tahsilat)?', 'takip/(?:raporlar|olcumler)',
-  'kasa-kapanislari(?:/hareketler)?', 'giderler(?:/faturadan)?', 'cek-senet',
+  'kasa-kapanislari(?:/hareketler)?', 'giderler(?:/faturadan)?', 'cek-senet(?:/N/hesaba-isle)?',
   'tedarikciler(?:/kampanyalar|/N/(?:hareketler|avans-dagit))?', 'muhasebe/(?:alis-iadesi|hareket/N/ters-islem)',
   'banka/(?:hesaplar(?:/N/(?:ekstre|otomatik))?|hareketler/N/(?:eslestir|acikla|geri-al))',
   'sgk-alacak/(?:taslak/[0-9-]+|faturalar(?:/N/(?:durum|kesintiler))?|kesintiler/N/geri-al|odemeler(?:/N/(?:dagit|geri-al))?|banka/N)',

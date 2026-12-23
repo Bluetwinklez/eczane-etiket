@@ -3,7 +3,7 @@
 const { db } = require('./db');
 const { sqlYerelGun, yerelSimdi } = require('./zaman');
 const { subeErisimi } = require('./subeErisim');
-const { gecerliTahsilat, musteriBakiyesi } = require('./cari');
+const { CEK_ODEMESI, gecerliTahsilat, musteriBakiyesi } = require('./cari');
 const { kilitliMi, kilitTarihi } = require('./donemKilidi');
 const BM = require('./bankaMutabakat');
 
@@ -30,6 +30,7 @@ function geriAl(req) {
   if (!subeErisimi(req, secili)) return hata(404, 'Tahsilat bulunamadı');
   // Ödeme türü olmayan satır veri taşımadan gelen devir alacağıdır, kasada alınmış tahsilat değildir
   if (!secili.odeme_tipi) return hata(409, 'Bu satır eski programdan taşınan devir bakiyesidir; tahsilat gibi geri alınamaz.', { kod: 'devir' });
+  if (secili.odeme_tipi === CEK_ODEMESI) return hata(409, 'Bu satır çek/senet kaydından geldi. Karşılıksız ya da iade işlemini Çek / Senet ekranından yapın; borç kendiliğinden yeniden açılır.', { kod: 'cek_senet' });
   const satirlar = db.prepare(
     `SELECT c.*, ${sqlYerelGun('c.tarih')} AS gun, m.anonimlestirme_tarihi, t.id AS ters_id
      FROM cari_hareketler c JOIN musteriler m ON m.id = c.musteri_id LEFT JOIN cari_hareketler t ON t.ters_hareket_id = c.id
@@ -69,7 +70,7 @@ function satirBilgisi(req, hareketler) {
   const toplu = db.prepare(`SELECT COUNT(*) AS adet, SUM(tutar) AS tutar FROM cari_hareketler WHERE toplu_tahsilat_no = ? AND ${gecerliTahsilat()}`);
   return hareketler.map((h) => {
     if (h.tip !== 'tahsilat') return h;
-    const geri_alinabilir = yetkili && Boolean(h.odeme_tipi) && !terslenen.has(h.id) && subeErisimi(req, h);
+    const geri_alinabilir = yetkili && Boolean(h.odeme_tipi) && h.odeme_tipi !== CEK_ODEMESI && !terslenen.has(h.id) && subeErisimi(req, h);
     const t = geri_alinabilir && h.toplu_tahsilat_no ? toplu.get(h.toplu_tahsilat_no) : null;
     return { ...h, geri_alindi: terslenen.has(h.id), geri_alinabilir, toplu: t && t.adet > 1 ? { adet: t.adet, tutar: Math.round(t.tutar * 100) / 100 } : null };
   });
