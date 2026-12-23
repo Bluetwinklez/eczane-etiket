@@ -112,6 +112,35 @@
     }
   }
 
+  // Bilgisayardan seçilen fotoğraf gönderilmeden önce ölçülür. Yalnız bulanık ya da küçük olan sorulur;
+  // PDF ölçülmez, ölçülemeyen dosya bekletilmez (yükleme yolu kendi hatasını verir). Hiçbir yere bir şey gönderilmez.
+  const YUKLEME_UYARISI = { bulanik: 'Görüntü bulanık', 'dusuk-cozunurluk': 'Fotoğraf küçük (çözünürlük düşük)' };
+  const cevir = (yazi) => (typeof WebDil === 'undefined' ? yazi : WebDil.t(yazi));
+  async function netlikKontrolu(dosyalar, olc = analizEt) {
+    const sorunlu = [];
+    for (const d of dosyalar) {
+      if (!/^image\//.test(d.type || '')) continue;
+      try {
+        const nedenler = (await olc(d)).uyarilar.filter((kod) => YUKLEME_UYARISI[kod]).map((kod) => cevir(YUKLEME_UYARISI[kod]));
+        if (nedenler.length) sorunlu.push({ ad: d.name, nedenler });
+      } catch { /* Ölçüm yüklemeyi engellemez. */ }
+    }
+    return sorunlu;
+  }
+
+  // true: yüklemeye devam; false: kullanıcı yeniden seçecek. Bütün dosyalar tek pencerede sorulur.
+  async function yuklemeOnayi(dosyalar, onay, olc) {
+    const sorunlu = await netlikKontrolu(dosyalar, olc);
+    if (!sorunlu.length) return true;
+    const mesaj = [
+      cevir('Bu fotoğraflardan okunan bilgiler yanlış ya da eksik çıkabilir:'),
+      ...sorunlu.map((s) => `• ${s.ad}: ${s.nedenler.join(', ')}`),
+      cevir('“Yeniden seç” derseniz hiçbir dosya gönderilmez.')
+    ].join('\n');
+    // tehlikeli: Enter, odaktaki "Yeniden seç" düğmesinde onay sayılmaz
+    return onay(mesaj, { baslik: 'Fotoğraf net görünmüyor', onayMetni: 'Yine de oku', vazgecMetni: 'Yeniden seç', tehlikeli: true });
+  }
+
   function aciDuzelt(aci) {
     return ((Math.round(Number(aci) / 90) * 90) % 360 + 360) % 360;
   }
@@ -614,6 +643,7 @@
 
   return {
     kaliteModulu, heicMi, ozgunSaklanabilirMi, gorselAc, analizEt, isle, duzenle,
-    yetenekler, kameraOturumu, kameraHataMesaji, hataSinifla, izYetenekleri, aciDuzelt
+    yetenekler, kameraOturumu, kameraHataMesaji, hataSinifla, izYetenekleri, aciDuzelt,
+    netlikKontrolu, yuklemeOnayi
   };
 });

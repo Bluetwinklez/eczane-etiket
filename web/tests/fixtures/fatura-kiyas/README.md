@@ -65,3 +65,25 @@ Maskelemede taban toleransı yoktur: her sayfadaki dört türün tamamı kapanma
 
 Bu kıyas OCR motorunun fotoğraf okuma başarısını ölçmez. Gerçek fotoğraf, gerçek
 belge ve cihaz, yazıcı, telefon, Medula, İTS, ÖKC ve SMS doğrulanmadı.
+
+## Küçültülmüş ve bulanık sürümler
+
+`bozuk/` klasörü, sentetik `zor-fatura/zor-duz.jpg` görselinin bilerek bozulmuş
+sürümlerini ölçer. Görseller saklanmaz; `bozuk/uret.js` bellekte üretir ve
+`node tests/fixtures/fatura-kiyas/bozuk/uret.js` sunucudaki yerel OCR ile okuyup
+`.txt` dosyalarını yazar. `tests/fatura-kiyas-bozuk.test.js` modeli çalıştırmaz:
+kayıtlı metinleri ayrıştırır ve `bozuk/baseline.json` ile karşılaştırır. Tabanda
+doğru olan hiçbir alan yanlışa dönemez.
+
+| Sürüm | Doğru alan (39 alanda) | Yükleme öncesi uyarı |
+| --- | --- | --- |
+| özgün (1068×1000) | 39 | yok |
+| kucuk-70 (748×700) | 15 | küçük |
+| kucuk-50 (534×500) | 14 | küçük |
+| bulanik-1 (kutu yarıçapı 1) | 23 | yok |
+| bulanik-2 (kutu yarıçapı 2) | 4 | bulanık |
+
+Mevcut eşikler hafif bulanıklığı (bulanik-1) yakalamaz. Çok ağır bulanıklıkta da
+ölçüm kenar bulamadığı için karar vermez. Bu tablo yalnız ayrıştırmadaki düşüşü
+yakalar; OCR modeli ya da ön işlemesi değişirse `.txt` dosyaları yeniden
+üretilip karşılaştırılmalıdır.

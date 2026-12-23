@@ -108,8 +108,8 @@ test('b) alış faturası okunurken diğer sekmede stok aranır ve ürün düzen
   const { a, b, durumlar } = await ikiSekme(context, eczam, 'faturalar', 'ilaclar');
   const jpg = await a.evaluate(() => {
     const tuval = document.createElement('canvas');
-    tuval.width = 100;
-    tuval.height = 120;
+    tuval.width = 800;
+    tuval.height = 900;
     return tuval.toDataURL('image/jpeg').split(',')[1];
   });
   const okuyucu = app.locals.faturaOkuyucu;
@@ -405,8 +405,8 @@ test('iki sekmenin olağan kullanımı istek sınırına takılmaz', async ({ co
   try {
     const jpg = await b.evaluate(() => {
       const tuval = document.createElement('canvas');
-      tuval.width = 80;
-      tuval.height = 80;
+      tuval.width = 800;
+      tuval.height = 900;
       return tuval.toDataURL('image/jpeg').split(',')[1];
     });
     await b.locator('#fa-foto').setInputFiles({ name: 'butce.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(jpg, 'base64') });

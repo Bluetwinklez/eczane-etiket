@@ -13,6 +13,7 @@ module.exports = defineConfig({
   },
   projects: [
     { name: 'web', testMatch: [
+      'fatura-yukleme-netlik.spec.js',
       'siparis-teslim.spec.js',
       'sgk-alacak.spec.js',
       'ingilizce-sayi.spec.js',

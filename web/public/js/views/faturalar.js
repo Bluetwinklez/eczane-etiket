@@ -832,6 +832,7 @@
 
   const listeIstekleri = new WeakMap();
   let aktifFotoYukleme = null;
+  let netlikBakiliyor = false;
 
   function fotoYuklemeDurumunuYansit(kok) {
     if (!kok) return;
@@ -1388,6 +1389,22 @@
         throw err;
       }
     };
+    // Seçilen fotoğraf gönderilmeden önce ölçülür (bulanık / küçük); yalnız PDF seçildiyse doğrudan gider
+    const netlikliGonder = async (dosyalar) => {
+      const secilecek = [...(dosyalar || [])];
+      if (!secilecek.some((d) => /^image\//.test(d.type))) return gonder(secilecek);
+      if (netlikBakiliyor || aktifFotoYukleme) return;
+      netlikBakiliyor = true;
+      let devam;
+      try {
+        devam = await taramaModulu().then((FT) => FT.yuklemeOnayi(secilecek, UI.onay)).catch(() => true);
+      } finally {
+        netlikBakiliyor = false;
+      }
+      const girdi = kok.querySelector('#fa-foto');
+      if (!girdi) return; // ölçüm sürerken başka ekrana geçildi
+      return devam ? gonder(secilecek) : girdi.click();
+    };
     if (ilkCizim) {
       fotoYuklemeDurumunuYansit(kok);
       // Bilgisayar kamerası: canlı yönlendirme, çok sayfa, önizleme, kırpma/döndürme; sayfalar aynı yükleme yolundan gider.
@@ -1413,7 +1430,7 @@
         const dosyalar = [...(e.target.files || [])];
         e.target.value = '';
         if (!dosyalar.length) return;
-        gonder(dosyalar);
+        netlikliGonder(dosyalar);
       });
       container.querySelector('#fa-elle').addEventListener('click', UI.kilitli(async () => {
         try {
@@ -1457,7 +1474,7 @@
       if (!e.dataTransfer?.files?.length) return;
       e.preventDefault();
       birakma.classList.remove('fa-birak');
-      gonder(e.dataTransfer.files);
+      netlikliGonder(e.dataTransfer.files);
     });
     if (o.okunuyor || liste.some((x) => x.durum === 'okunuyor')) yoklamayiKur(container, gorunum.yenile);
   }

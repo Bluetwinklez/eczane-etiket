@@ -2,6 +2,13 @@
 const WebDil = (() => {
   const ANAHTAR = 'eczam:web:dil';
   const EN = {
+    "Fotoğraf net görünmüyor": "The photo is not clear",
+    "Bu fotoğraflardan okunan bilgiler yanlış ya da eksik çıkabilir:": "Information read from these photos may be wrong or missing:",
+    "Görüntü bulanık": "The image is blurred",
+    "Fotoğraf küçük (çözünürlük düşük)": "The photo is small (low resolution)",
+    "“Yeniden seç” derseniz hiçbir dosya gönderilmez.": "If you choose “Choose again”, no file is sent.",
+    "Yeniden seç": "Choose again",
+    "Yine de oku": "Read anyway",
     "Tümünü seç": "Select all",
     "Tablo": "Table",
     "Bu dönemde reçete yok": "No prescriptions in this period",
