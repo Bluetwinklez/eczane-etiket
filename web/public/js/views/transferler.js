@@ -8,8 +8,9 @@
   let subeler = [];
   let kalemler = [];
 
-  function kalemleriCiz() {
-    const tbody = document.getElementById('tr-kalemler');
+  // Yenileme yanıtı, kullanıcı başka sayfaya geçtikten sonra gelebilir; öğeler belgede değil bu sayfada aranır.
+  function kalemleriCiz(container) {
+    const tbody = container.querySelector('#tr-kalemler');
     tbody.innerHTML = kalemler.length
       ? kalemler
           .map((k, idx) => {
@@ -192,38 +193,38 @@
       if (!hedefler.length) return;
 
       window.UrunSecici.kur(container);
-      kalemleriCiz();
-      document.getElementById('tr-ekle').addEventListener('click', () => {
-        const ilac = window.UrunSecici.al(document.getElementById('tr-ilac'));
+      kalemleriCiz(container);
+      container.querySelector('#tr-ekle').addEventListener('click', () => {
+        const ilac = window.UrunSecici.al(container.querySelector('#tr-ilac'));
         if (!ilac) return UI.toast('Ürün seçin', 'error');
         const id = ilac.id;
         const mevcut = kalemler.find((k) => k.ilac_id === id);
         if (mevcut) mevcut.adet += 1;
         else kalemler.push({ ilac_id: id, adet: 1, ilac });
-        kalemleriCiz();
+        kalemleriCiz(container);
       });
-      document.getElementById('tr-kalemler').addEventListener('input', (e) => {
+      container.querySelector('#tr-kalemler').addEventListener('input', (e) => {
         if (e.target.classList.contains('tr-adet')) kalemler[Number(e.target.dataset.idx)].adet = Number(e.target.value) || 0;
       });
-      document.getElementById('tr-kalemler').addEventListener('click', (e) => {
+      container.querySelector('#tr-kalemler').addEventListener('click', (e) => {
         const b = e.target.closest('[data-cikar]');
         if (b) {
           kalemler.splice(Number(b.dataset.cikar), 1);
-          kalemleriCiz();
+          kalemleriCiz(container);
         }
       });
-      document.getElementById('tr-gonder').addEventListener('click', UI.kilitli(async () => {
+      container.querySelector('#tr-gonder').addEventListener('click', UI.kilitli(async () => {
         if (!kalemler.length) {
           UI.toast('Ürün ekleyin', 'error');
           return;
         }
-        if (SayiAlani.engel(document.getElementById('tr-kalemler'))) return;
+        if (SayiAlani.engel(container.querySelector('#tr-kalemler'))) return;
         try {
           const govde = {
-            hedef_sube_id: Number(document.getElementById('tr-hedef').value),
+            hedef_sube_id: Number(container.querySelector('#tr-hedef').value),
             kalemler,
-            aciklama: document.getElementById('tr-aciklama').value || null,
-            karekodlar: window.TransferEksik.kodlar(document.getElementById('tr-karekodlar').value)
+            aciklama: container.querySelector('#tr-aciklama').value || null,
+            karekodlar: window.TransferEksik.kodlar(container.querySelector('#tr-karekodlar').value)
           };
           let t;
           try {
