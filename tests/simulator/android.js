@@ -155,7 +155,9 @@ class Android {
       e.scrollIntoView({ block: 'center', behavior: 'instant' });
       const r = e.getBoundingClientRect(); const x = r.left + r.width / 2; const y = r.top + r.height / 2;
       const ust = document.elementFromPoint(x, y);
-      return { x, y, orten: ust && (e.contains(ust) || ust.contains(e)) ? '' : (ust ? ust.outerHTML.slice(0, 120) : 'ekran dışı') };
+      // Sayfa ekrandan genişse görünen bölüm kayar; dokunma noktası görünen bölüme göredir.
+      const g = visualViewport;
+      return { x: (x - g.offsetLeft) * g.scale, y: (y - g.offsetTop) * g.scale, orten: ust && (e.contains(ust) || ust.contains(e)) ? '' : (ust ? ust.outerHTML.slice(0, 120) : 'ekran dışı') };
     })()`);
   }
 
