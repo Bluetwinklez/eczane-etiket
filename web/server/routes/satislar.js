@@ -535,7 +535,7 @@ router.post('/', (req, res) => {
       .map((k) => ({ ilac_id: k.ilac.id, ad: k.ilac.ad, kalan_stok: Math.max(0, k.mevcutStok - k.adet) }));
 
     const odemeDokumu = db.prepare('SELECT odeme_tipi, tutar FROM satis_odemeleri WHERE satis_id = ?').all(satisId);
-    res.status(201).json({ ...satis, kalemler: items, odemeler: odemeDokumu, kritik_stok_uyarisi: dusukStokUyarisi, uyarilar: geriCagirmaUyarilari, ...(doviz ? { doviz_tl: doviz.tl, doviz_para_ustu: doviz.para_ustu } : {}) });
+    res.status(201).json({ ...satis, kalemler: items, odemeler: odemeDokumu, kritik_stok_uyarisi: dusukStokUyarisi, uyarilar: geriCagirmaUyarilari, ...(doviz ? { doviz_tl: doviz.tl, doviz_para_ustu: doviz.para_ustu } : {}), ...require('../kasaKapanisSonrasi').kapaliBilgisi(subeId) });
   } catch (err) {
     db.exec('ROLLBACK');
     if (err.status === 409) return res.status(409).json({ error: err.message, kod: err.kod });

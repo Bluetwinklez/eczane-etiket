@@ -2,6 +2,7 @@ const express = require('express');
 const { ayarOku, ayarYaz } = require('../db');
 const { requireRole } = require('../auth');
 const { isletmeAyariniCoz } = require('../ayarDenetimi');
+const { kapaliBilgisi } = require('../kasaKapanisSonrasi');
 
 const router = express.Router();
 
@@ -11,7 +12,8 @@ function isletmeAyarlari() {
   return isletmeAyariniCoz(ayarOku('isletme_ayarlari'));
 }
 
-router.get('/', (req, res) => res.json(isletmeAyarlari()));
+// Satış ekranı açılırken bu yanıtı zaten alır: kasa kapalıysa uyarı için ayrı istek atılmaz
+router.get('/', (req, res) => res.json({ ...isletmeAyarlari(), ...kapaliBilgisi(req.user.sube_id) }));
 
 router.put('/', requireRole('admin'), (req, res) => {
   const govde = req.body || {};

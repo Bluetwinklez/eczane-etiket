@@ -364,5 +364,17 @@ const UI = (function () {
     document.addEventListener('focusout', planla);
   }
 
-  return { toast, esc, tekSefer, kilitli, tl, tarih, yuzde, bugun, openModal, closeModal, vazgecSor, pencereOdagi, onay, bilgi, sor, confirmSil, temaAktifMi, temaDegistir, aramaSeedOku, URUN_TIPLERI, RECETE_TURLERI, karekodaBenziyor, karekodSorgula, stogaGonder, stokHareketi };
+  // Gün kasası kapatıldıktan sonra tek satır uyarı; satışı ve tahsilatı engellemez
+  function kasaUyarisi(kutu, kapali, metin = 'Bugünün kasası kapatıldı; bu işlem kapanışa girmedi') {
+    if (!kutu) return;
+    kutu.hidden = !kapali;
+    kutu.innerHTML = kapali ? `<p class="pos-cari-bilgi kasa-uyarisi" role="status">${esc(WebDil.t(metin))}</p>` : '';
+  }
+  // Ekran açılırken bir kez sorulur (barkod okutmada istek atılmaz)
+  function kasaUyarisiYukle(kutu, metin) {
+    if (!kutu) return;
+    Promise.resolve(Api.get('/api/kasa-kapanislari/durum')).then((d) => kasaUyarisi(kutu, d?.kapali, metin)).catch(() => {});
+  }
+
+  return { kasaUyarisi, kasaUyarisiYukle, toast, esc, tekSefer, kilitli, tl, tarih, yuzde, bugun, openModal, closeModal, vazgecSor, pencereOdagi, onay, bilgi, sor, confirmSil, temaAktifMi, temaDegistir, aramaSeedOku, URUN_TIPLERI, RECETE_TURLERI, karekodaBenziyor, karekodSorgula, stogaGonder, stokHareketi };
 })();

@@ -76,6 +76,7 @@
       <div class="hs-ust"><b>${WebDil.t("Hızlı satış")}</b><span class="form-ipucu">${WebDil.t("Barkodu okutun ya da arayın · Enter ekler · Ctrl+Enter satar · Esc kapatır")}</span><button type="button" class="secondary hs-kapat" aria-label="${WebDil.t("Kapat")}">✕</button></div>
       <div class="hs-govde">
         <div class="hs-sol">
+          <div id="hs-kapanis-uyari" hidden></div>
           <div class="hs-ara-kutu"><input id="hs-ara" aria-label="${WebDil.dil === 'en' ? 'Search for a product' : 'Ürün ara'}" autocomplete="off" placeholder="${WebDil.t("Ürün adı, barkod ya da karekod…")}" /><div id="hs-sonuc" class="hs-sonuc" hidden></div></div>
           <div id="hs-sepet" class="hs-sepet"></div>
           <div id="hs-uyari"></div>
@@ -124,6 +125,7 @@
       window.EczamSecim.sepeteGonder(idler);
     });
     ciz();
+    UI.kasaUyarisiYukle?.($('#hs-kapanis-uyari'));
     requestAnimationFrame(() => kok && kok.classList.add('acik'));
     odagiGeriVer = UI.pencereOdagi(kok.firstElementChild, $('#hs-ara'));
   }
@@ -444,6 +446,7 @@
       aktarim = null;
       Object.assign(d, { sepet: [], karekodlar: [], musteri: null, recete: {}, sonSatis: s, odeme: 'nakit' });
       UI.toast(`Satış #${s.id} tamamlandı`, 'success');
+      UI.kasaUyarisi?.($('#hs-kapanis-uyari'), s.kasa_kapali);
       ciz();
     } catch (err) {
       // Ayni satis tekrar gonderilirse sunucu 409 doner; yeni deneme icin anahtar yalnizca basarida sifirlanir

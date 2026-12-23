@@ -3,6 +3,13 @@ const test = require('node:test');
 const { sunucuBaslat, girisliIstemci } = require('./helpers');
 const { db } = require('../server/db');
 
+// Eski sürüm gövdeyi açık yazıyordu: kaynağın son satırlarına sırayla o gövdeler konur
+function eskiSurumGibiYaz(kaynak, govdeler) {
+  const idler = db.prepare('SELECT id FROM islem_kayitlari WHERE kaynak = ? ORDER BY id DESC LIMIT ?').all(kaynak, govdeler.length).reverse();
+  assert.equal(idler.length, govdeler.length);
+  idler.forEach(({ id }, i) => db.prepare('UPDATE islem_kayitlari SET detay = ? WHERE id = ?').run(JSON.stringify(govdeler[i]), id));
+}
+
 test('KVKK rızası, dışa aktarım, kayıt temizliği ve saklama süresi', async () => {
   const s = await sunucuBaslat();
   const yol = '/api/musteriler/kvkk';
@@ -263,6 +270,9 @@ test('KVKK anonimleştirme: işlem kaydında müşteriye bağlı çek/senet iste
     const kayitlar = () => db.prepare("SELECT kayit_id, detay FROM islem_kayitlari WHERE kaynak = 'cek-senet' ORDER BY id").all();
     const bekle = async () => { for (let i = 0; i < 100 && kayitlar().length < 4; i++) await new Promise((r) => setTimeout(r, 20)); };
     await bekle();
+    // Yeni kayıtlar adı hiç tutmaz (islem-maske.test.js); temizlenen, eski sürümün açık yazdığı satırlardır
+    eskiSurumGibiYaz('cek-senet', [{ taraf: 'GÜNLÜK DENEME KİŞİSİ', musteri_id: musteri }, { taraf: 'G. Kişisi', musteri_id: musteri },
+      { taraf: 'Başka Taraf' }, { durum: 'iade', aciklama: `${ad} geri aldı` }]);
     assert.equal(kayitlar().filter((k) => k.detay).length, 4, 'anonimleştirmeden önce ayrıntılar durur');
 
     assert.equal((await admin.post(`/api/musteriler/kvkk/${musteri}/anonimlestir`)).data.anonimlestirilen, 1);
@@ -273,3 +283,69 @@ test('KVKK anonimleştirme: işlem kaydında müşteriye bağlı çek/senet iste
     await s.kapat();
   }
 });
+
+test('KVKK anonimleştirme: işlem kaydında müşteriye bağlı ürün isteklerinin ayrıntısı silinir; başkasınınki kalır', async () => {
+  const s = await sunucuBaslat();
+  try {
+    const admin = await girisliIstemci(s.base, 'admin');
+    const ad = 'İstek Deneme Kişisi';
+    const musteri = (await admin.post('/api/musteriler', { ad_soyad: ad })).data.id;
+    const baska = (await admin.post('/api/musteriler', { ad_soyad: `${ad}oğlu` })).data.id;
+    const yaz = async (govde) => {
+      const r = await admin.post('/api/istekler', { urun_adi: 'Deneme ürün', ...govde });
+      assert.equal(r.status, 201, JSON.stringify(r.data));
+      return r.data.id;
+    };
+    const kayitli = await yaz({ musteri_id: musteri });
+    await yaz({ musteri_adi: 'İSTEK DENEME KİŞİSİ', telefon: '05000000000' });
+    await yaz({ musteri_adi: 'Takma Ad', notlar: `${ad} için` });
+    await yaz({ musteri_id: baska });
+    await yaz({ musteri_adi: `${ad}oğlu` });
+    assert.equal((await admin.put(`/api/istekler/${kayitli}/durum`, { durum: 'iptal', not: 'gövdede ad yok' })).status, 200);
+    const kayitlar = () => db.prepare("SELECT kayit_id, detay FROM islem_kayitlari WHERE kaynak = 'istekler' ORDER BY id").all();
+    for (let i = 0; i < 100 && kayitlar().length < 6; i++) await new Promise((r) => setTimeout(r, 20));
+    eskiSurumGibiYaz('istekler', [{ musteri_id: musteri }, { musteri_adi: 'İSTEK DENEME KİŞİSİ', telefon: '05000000000' },
+      { musteri_adi: 'Takma Ad', notlar: `${ad} için` }, { musteri_id: baska }, { musteri_adi: `${ad}oğlu` }, { durum: 'iptal' }]);
+    assert.equal(kayitlar().filter((k) => k.detay).length, 6, 'anonimleştirmeden önce ayrıntılar durur');
+
+    assert.equal((await admin.post(`/api/musteriler/kvkk/${musteri}/anonimlestir`)).data.anonimlestirilen, 1);
+
+    assert.deepEqual(kayitlar().filter((k) => k.detay).map((k) => JSON.parse(k.detay)).map((d) => d.musteri_id ?? d.musteri_adi), [baska, `${ad}oğlu`]);
+  } finally {
+    await s.kapat();
+  }
+});
+
+test('KVKK anonimleştirme: eski işlem kayıtlarında müşterinin adı ve TC numarası bütün kaynaklardan silinir', async () => {
+  const s = await sunucuBaslat();
+  try {
+    const admin = await girisliIstemci(s.base, 'admin');
+    const ad = 'Kaynak Deneme Kişisi';
+    const tc = '10000000146';
+    const musteri = (await admin.post('/api/musteriler', { ad_soyad: ad })).data.id;
+    db.prepare('UPDATE musteriler SET tc_no = ? WHERE id = ?').run(tc, musteri);
+    const satis = db.prepare('INSERT INTO satislar (musteri_id, sube_id) VALUES (?, 1)').run(musteri).lastInsertRowid;
+    const ekle = db.prepare("INSERT INTO islem_kayitlari (yontem, yol, kaynak, kayit_id, durum_kodu, detay) VALUES ('POST', ?, ?, ?, 201, ?)");
+    const yaz = (yol, kaynak, govde, kayitId = null) => Number(ekle.run(yol, kaynak, kayitId, JSON.stringify(govde)).lastInsertRowid);
+    const silinecek = [
+      yaz('/api/satislar', 'satislar', { hasta_tc: tc, doktor_adi: 'Deneme Doktor' }),
+      yaz('/api/satislar/bekleyen', 'satislar', { etiket: ad.toLocaleUpperCase('tr'), veri: { sepet: [] } }),
+      yaz(`/api/e-arsiv/satis/${satis}`, 'e-arsiv', { alici: { ad_soyad: 'Başka Ünvan' } }),
+      yaz('/api/hediye-cekleri', 'hediye-cekleri', { tutar: 5, alici_adi: ad }),
+      yaz('/api/bildirimler', 'bildirimler', { musteri_id: musteri, mesaj: 'Hazır' }),
+      yaz(`/api/veresiye/${musteri}/tahsilat`, 'veresiye', { tutar: 5, aciklama: 'elden' }, String(musteri))
+    ];
+    const kalacak = [
+      yaz('/api/satislar', 'satislar', { hasta_tc: `${tc}9`, doktor_adi: 'Deneme Doktor' }),
+      yaz('/api/hediye-cekleri', 'hediye-cekleri', { alici_adi: `${ad}oğlu` }),
+      yaz('/api/bildirimler', 'bildirimler', { musteri_id: Number(`${musteri}9`), mesaj: 'Hazır' })
+    ];
+    assert.equal((await admin.post(`/api/musteriler/kvkk/${musteri}/anonimlestir`)).data.anonimlestirilen, 1);
+    const detay = (id) => db.prepare('SELECT detay FROM islem_kayitlari WHERE id = ?').get(id).detay;
+    assert.deepEqual(silinecek.map(detay), silinecek.map(() => null));
+    assert.ok(kalacak.every((id) => detay(id)));
+  } finally {
+    await s.kapat();
+  }
+});
+

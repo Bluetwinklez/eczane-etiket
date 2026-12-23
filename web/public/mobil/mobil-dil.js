@@ -403,7 +403,7 @@
     'Sepet boş. Ürün arayın ya da barkod okutun.': 'The cart is empty. Search for a product or scan a barcode.', 'Nakit': 'Cash', 'Kart': 'Card', 'Veresiye': 'On credit', 'Müşteri': 'Customer',
     'Perakende': 'Walk-in', 'Veresiye için müşteri seçin': 'Pick a customer for credit sales', 'Seç': 'Pick', 'Değiştir': 'Change', 'Tahmini toplam': 'Estimated total',
     'Kampanya ve indirimler satışta uygulanır': 'Campaigns and discounts are applied at checkout', 'Satışı tamamla': 'Complete sale', 'Sepeti boşalt': 'Empty cart',
-    'Satış tamamlandı ✓': 'Sale completed ✓', 'Toplam': 'Total', 'Yeni satış': 'New sale', 'Reçeteli ürünler için bilgisayardaki satış ekranını kullanın.': 'For prescription items use the sales screen on the computer.',
+    'Satış tamamlandı ✓': 'Sale completed ✓', 'Toplam': 'Total', 'Yeni satış': 'New sale', 'Bugünün kasası kapatıldı; bu işlem kapanışa girmedi': "Today's till is closed; this entry is not in the closing", 'Reçeteli ürünler için bilgisayardaki satış ekranını kullanın.': 'For prescription items use the sales screen on the computer.',
     'Bu işlem için internet bağlantısı gerekir.': 'This action needs an internet connection.',
     // Musteriler
     'Müşteri ara': 'Search customers', 'Ad veya telefon ara': 'Search by name or phone', 'Ad veya telefon': 'Name or phone', 'Müşteri seç': 'Pick a customer', 'Müşteri bulunamadı': 'Customer not found',
