@@ -161,6 +161,9 @@
       <div class="card">
         <h3>Geri Çağırma Kayıtları</h3>
         <p class="form-ipucu">${WebDil.t('Açık kaydın partisi bu şubede satılamaz ve onaysız stoğa alınmaz. İade, imha ve depoya iade yapılabilir. Kapatınca ya da iptal edince parti yeniden satılır.')}</p>
+        ${gecmis.some((g) => g.gozden_gecirilecek) ? `<div role="status" class="gc-eski"><p><span class="badge warn">${WebDil.t('Kontrol edin')}</span> ${WebDil.t('Eski geri çağırma kayıtları da artık satışı durduruyor. Stokta kutusu olanlar:')}</p>
+          <ul>${gecmis.filter((g) => g.gozden_gecirilecek).map((g) => `<li>${UI.esc(g.ilac_adi)} · ${UI.esc(g.parti_no)}</li>`).join('')}</ul>
+          <p>${WebDil.t('İşi biten kaydı aşağıdan kapatın. Açık kalacaksa bildirimi kaldırın.')} <button type="button" class="secondary" id="gc-goruldu">${WebDil.t('Gördüm, açık kalsın')}</button></p></div>` : ''}
         <div class="tablo-kaydir"><table class="gc-kayitlar"><thead><tr><th>Tarih</th><th>Ürün</th><th>Parti</th><th class="num">Etkilenen Satış</th><th class="num">Stoktan Çekilen</th><th>Kaydeden</th><th>Açıklama</th><th>Durum</th><th></th></tr></thead><tbody>
         ${
           gecmis.length
@@ -183,6 +186,14 @@
     if (kaydedilen) {
       sonucKutusu.innerHTML = `<p role="status"><span class="badge danger">${WebDil.t('Açık')}</span> <b>${UI.esc(kaydedilen.ilac_adi)}</b> · ${UI.esc(kaydedilen.parti_no)}</p>${partiDurumuHtml(kaydedilen)}`;
     }
+    kutu.querySelector('#gc-goruldu')?.addEventListener('click', UI.kilitli(async () => {
+      try {
+        await Api.post('/api/kalite/geri-cagirmalar/gozden-gecir', {});
+        await geriCagirmaCiz(kutu, subeId);
+      } catch (err) {
+        UI.toast(err.message, 'error');
+      }
+    }));
     kutu.querySelectorAll('[data-gc-ayrinti]').forEach((b) => b.addEventListener('click', UI.kilitli(async () => {
       const g = gecmis.find((x) => x.id === Number(b.dataset.gcAyrinti));
       try {
@@ -318,10 +329,10 @@
   }
 
   const view = {
-    async render(container, { user }) {
+    async render(container, { user, sorgu }) {
       const yonetici = user.rol === 'admin' || user.rol === 'eczaci';
       const sekmeler = [{ k: 'sicaklik', ad: '❄️ Soğuk Zincir' }, ...(yonetici ? [{ k: 'geri', ad: '⚠️ Geri Çağırma' }, { k: 'imha', ad: '🗑️ İmha Tutanağı' }] : [])];
-      let aktif = 'sicaklik';
+      let aktif = sekmeler.some((s) => s.k === sorgu?.get('sekme')) ? sorgu.get('sekme') : 'sicaklik';
       const ciz = async () => {
         container.innerHTML = sekmeCubugu(sekmeler, aktif) + '<div id="kalite-icerik"><div class="empty-state">Yükleniyor...</div></div>';
         container.querySelectorAll('[data-sekme]').forEach((b) =>

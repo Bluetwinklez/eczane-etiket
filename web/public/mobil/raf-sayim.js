@@ -2661,6 +2661,7 @@ window.EczamRafSayim = (M) => {
         ${acik && !kor ? `<div class="kart rs-onay"><p>${acikBolum ? `<b>${acikBolum} bölüm hâlâ teslim edilmedi.</b> ` : ''}Onaylayınca yalnız sayılan ürünlerin stoğu düzeltilir; her fark "sayım farkı" hareketi olarak kaydedilir. Sayılmayan ürünlere dokunulmaz.</p>
             ${engeller.length ? `<ul class="rs-alt">${engeller.map((e) => `<li>${esc(e.mesaj)}</li>`).join('')}</ul>` : ''}
             ${veri.skt_inceleme ? `<p class="rozet sari">${cevir('Stok onayından önce SKT uyarılarını inceleyin.')}</p>` : ''}
+            ${(veri.geri_cagirma || []).map((u) => `<p class="rs-alt" role="status"><b>${esc(u)}</b></p>`).join('')}
             <button type="button" class="hap siyah" id="rs-onayla">Farkları onayla ve stoğu güncelle</button></div>` : ''}
         ${acik && kor ? '<p class="rs-alt">Stok farklarını eczacı onaylar.</p>' : ''}`;
 
@@ -2687,7 +2688,8 @@ window.EczamRafSayim = (M) => {
         const bekleyen = (await taslaklar()).filter((t) => t.sayim_id === id && !t.kapali).reduce((n, t) => n + C.ozet(t).bekleyen, 0);
         const mesaj = `${ozet.sayilan_urun} ürün sayıldı: ${ozet.eksik} eksik, ${ozet.fazla} fazla.${bekleyen ? ` Bu telefonda gönderilmemiş ${bekleyen} okuma var.` : ''} Stoklar sayılan adetlere göre düzeltilecek. Onaylıyor musunuz?`;
         const uyari = veri.skt_inceleme ? cevir(SKT_INCELEME) + ' ' : '';
-        if (!window.confirm(uyari + mesaj)) return;
+        const geriCagirma = (veri.geri_cagirma || []).map((u) => u + ' ').join('');
+        if (!window.confirm(geriCagirma + uyari + mesaj)) return;
         onay.disabled = true;
         try {
           await post(`/api/sayimlar/${id}/tamamla`, { skt_incelendi: veri.skt_inceleme === true, surum: sayim.surum });

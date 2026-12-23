@@ -212,6 +212,15 @@ function bildirimOgeleri(user, { yalnizUyarilar = false } = {}) {
   });
 
   if (yonetici) {
+    const eskiGeriCagirmalar = require('../geriCagirma').gozdenGecirilecekler(sube);
+    ekle({
+      kod: 'geri_cagirma_eski',
+      baslik: 'Açık geri çağırma satışı durduruyor',
+      aciklama: `${eskiGeriCagirmalar.slice(0, 5).map((g) => `${g.ad} (parti ${g.parti_no}, ${g.stok} kutu)`).join(', ')}${eskiGeriCagirmalar.length > 5 ? ` ve ${eskiGeriCagirmalar.length - 5} kayıt daha` : ''}. Bu partiler artık satılamaz; işi biten kaydı kapatın`,
+      sayi: eskiGeriCagirmalar.length,
+      seviye: 'warn',
+      link: '#kalite?sekme=geri'
+    });
     // Alis faturalari: okunamayan, onay bekleyen ve onaylanip stoga alinmayan faturalar gozden kacmasin
     ekle({
       kod: 'fatura_okunamadi',

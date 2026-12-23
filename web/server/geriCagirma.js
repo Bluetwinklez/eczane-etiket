@@ -1,49 +1,21 @@
 // Geri çağrılan parti denetimi: açık kaydı olan (ürün, parti) kutusu satılmaz, onaysız stoğa alınmaz.
-// Kayıt geri_cagirmalar tablosundadır. Kapanış bilgisi açıklamanın sonunda ayraçtan sonra JSON olarak durur (ayrı sütun yok);
-// ayraç kullanıcının yazdığı metinden atılır. Satışta tablo taranmasın diye açık kayıtlar ayarlar tablosunun birincil
-// anahtarında dizinlenir: "geri_cagirma:<şube>:<ilaç>:<kayıt>:". Dizin kayıttan türetilir; açılışta ve yedekten dönüşte kurulur.
+// Satışta yalnız açık kayıtların dizini (idx_geri_cagirma_acik) okunur.
 const { db } = require('./db');
 
-const AYRAC = '\u001f';
-const ACIK = (t) => `instr(COALESCE(${t}.aciklama, ''), char(31)) = 0`;
-const ANAHTAR = (t) => `'geri_cagirma:' || ${t}.sube_id || ':' || ${t}.ilac_id || ':' || ${t}.id || ':'`;
 const GOREV_BASLIGI = 'Geri çağrılan kutu satılmış: ';
 
 // Yalnız büyük/küçük harf ve baştaki/sondaki boşluk farkı yok sayılır
 const lotAnahtari = (v) => String(v ?? '').trim().toUpperCase();
 
-function kayitCoz({ aciklama, ...kayit }) {
-  const [metin, kapanis] = String(aciklama ?? '').split(AYRAC);
-  const k = kapanis === undefined ? null : JSON.parse(kapanis);
-  return {
-    ...kayit, aciklama: metin || null, durum: k ? k.durum : 'acik',
-    kapanis_tarihi: k?.tarih ?? null, kapatan: k?.kapatan ?? null, kapanis_nedeni: k?.neden ?? null
-  };
-}
-
-const aciklamaTemizle = (v) => (v ? v.replaceAll(AYRAC, ' ').trim() || null : null);
-
-function dizinEsitle() {
-  db.prepare(`DELETE FROM ayarlar WHERE anahtar >= 'geri_cagirma:' AND anahtar < 'geri_cagirma;'
-    AND anahtar NOT IN (SELECT ${ANAHTAR('g')} FROM geri_cagirmalar g WHERE ${ACIK('g')})`).run();
-  db.prepare(`INSERT INTO ayarlar (anahtar, deger) SELECT ${ANAHTAR('g')}, CAST(g.id AS TEXT) FROM geri_cagirmalar g
-    WHERE ${ACIK('g')} ON CONFLICT (anahtar) DO NOTHING`).run();
-}
-
-function kapat(kayit, { durum, neden, kapatan }) {
-  const tarih = db.prepare("SELECT datetime('now') AS t").get().t;
-  const son = JSON.stringify({ durum, tarih, kapatan, neden: aciklamaTemizle(neden) });
-  db.prepare("UPDATE geri_cagirmalar SET aciklama = COALESCE(aciklama, '') || ? WHERE id = ?").run(AYRAC + son, kayit.id);
-  dizinEsitle();
-}
-
 // Ürünün bu şubedeki açık geri çağırmaları: Map(parti anahtarı -> kayıttaki parti no)
 function acikLotlar(subeId, ilacId) {
-  const on = `geri_cagirma:${Number(subeId)}:${Number(ilacId)}`;
-  return new Map(db.prepare(`SELECT g.parti_no FROM ayarlar a CROSS JOIN geri_cagirmalar g ON g.id = CAST(a.deger AS INTEGER)
-    WHERE a.anahtar >= ? AND a.anahtar < ? AND g.sube_id = ? AND g.ilac_id = ? AND ${ACIK('g')}`)
-    .all(on + ':', on + ';', subeId, ilacId).map((r) => [lotAnahtari(r.parti_no), r.parti_no]));
+  return new Map(db.prepare("SELECT parti_no FROM geri_cagirmalar WHERE sube_id = ? AND ilac_id = ? AND durum = 'acik'")
+    .all(subeId, ilacId).map((r) => [lotAnahtari(r.parti_no), r.parti_no]));
 }
+
+// Şubede açık geri çağırması olan ürünler: Map(ilaç kimliği -> ad). Toplu işlerde ürün başına sorgu yapılmasın diye.
+const cagrilanUrunler = (subeId) => new Map(db.prepare(`SELECT DISTINCT g.ilac_id, i.ad FROM geri_cagirmalar g JOIN ilaclar i ON i.id = g.ilac_id
+  WHERE g.sube_id = ? AND g.durum = 'acik'`).all(subeId).map((r) => [r.ilac_id, r.ad]));
 
 // Ürünün stokta kutusu olan geri çağrılmış partileri
 function cagrilanPartiler(subeId, ilacId, lotlar = acikLotlar(subeId, ilacId)) {
@@ -54,9 +26,7 @@ function cagrilanPartiler(subeId, ilacId, lotlar = acikLotlar(subeId, ilacId)) {
 
 // Şubede stokta duran bütün geri çağrılmış partilerin kimlikleri (imha ve depo iadesi listeleri)
 function cagrilanPartiKimlikleri(subeId) {
-  const on = `geri_cagirma:${Number(subeId)}`;
-  return db.prepare(`SELECT DISTINCT g.ilac_id FROM ayarlar a CROSS JOIN geri_cagirmalar g ON g.id = CAST(a.deger AS INTEGER)
-    WHERE a.anahtar >= ? AND a.anahtar < ? AND g.sube_id = ? AND ${ACIK('g')}`).all(on + ':', on + ';', subeId)
+  return db.prepare("SELECT DISTINCT ilac_id FROM geri_cagirmalar WHERE sube_id = ? AND durum = 'acik'").all(subeId)
     .flatMap((r) => cagrilanPartiler(subeId, r.ilac_id).map((p) => p.id));
 }
 
@@ -66,14 +36,16 @@ const lotMetni = (partiler) => [...new Set(partiler.map((p) => p.parti_no))].joi
 const guvenliSayisi = (okutulan, lotlar) => [...okutulan].reduce((t, [lot, o]) => t + (lot && !lotlar.has(lot) ? o.adet : 0), 0);
 
 // Partisi okutulmamış kutular için geri çağrılan parti satılabilir stoktan sayılmaz. Yetmiyorsa hata metni döner.
-function stokEngeli(subeId, ilac, adet, satilabilirStok, bugun, okutulan = new Map()) {
+const SATIS = { olmaz: 'satılamaz', kalan: 'Satılabilir' };
+const EMANET = { olmaz: 'başka eczaneye verilemez', kalan: 'Verilebilir' };
+function stokEngeli(subeId, ilac, adet, satilabilirStok, bugun, okutulan = new Map(), soz = SATIS) {
   const partiler = cagrilanPartiler(subeId, ilac.id).filter((p) => !p.skt || p.skt >= bugun);
   const cagrilan = partiler.reduce((t, p) => t + p.miktar, 0);
   const kalan = Math.max(0, satilabilirStok - cagrilan);
   if (!cagrilan || kalan >= adet - guvenliSayisi(okutulan, acikLotlar(subeId, ilac.id))) return null;
   return kalan
-    ? `${ilac.ad}: ${cagrilan} kutu geri çağrılan partiden (${lotMetni(partiler)}), satılamaz. Satılabilir: ${kalan}.`
-    : `${ilac.ad}: stokta yalnız geri çağrılan parti (${lotMetni(partiler)}) kaldı, satılamaz.`;
+    ? `${ilac.ad}: ${cagrilan} kutu geri çağrılan partiden (${lotMetni(partiler)}), ${soz.olmaz}. ${soz.kalan}: ${kalan}.`
+    : `${ilac.ad}: stokta yalnız geri çağrılan parti (${lotMetni(partiler)}) kaldı, ${soz.olmaz}.`;
 }
 
 // Satışın partilerini düşer. okutulan: Map(parti anahtarı -> { parti_no, adet }).
@@ -167,11 +139,11 @@ function okutulanEkle(harita, partiNo) {
 }
 
 // Okutulan kutular geri çağrılmışsa satışı durduran metin
-function okutulanEngeli(subeId, ilac, okutulan) {
+function okutulanEngeli(subeId, ilac, okutulan, soz = SATIS) {
   if (!okutulan?.size) return null;
   const lotlar = acikLotlar(subeId, ilac.id);
   const o = [...okutulan].find(([lot]) => lotlar.has(lot));
-  return o ? `${ilac.ad}: okutulan kutu geri çağrılan ${o[1].parti_no} partisinden, satılamaz. Kutuyu ayırın.` : null;
+  return o ? `${ilac.ad}: okutulan kutu geri çağrılan ${o[1].parti_no} partisinden, ${soz.olmaz}. Kutuyu ayırın.` : null;
 }
 
 // Verilmiş geri çağrılmış kutu gözden kaçmasın: görev açılır. Görevi kasiyer de görür; hasta ve reçete bilgisi yazılmaz.
@@ -206,7 +178,59 @@ function girisUyarisi(subeId, kalemler) {
   };
 }
 
+// Komşu eczaneye emanet verme satışla aynı kurala bağlıdır. kutular: okutulan karekodlar. Engel yoksa null döner.
+function emanetEngeli(subeId, ilac, adet, stok, kutular) {
+  const okutulan = new Map();
+  for (const k of kutular) okutulanEkle(okutulan, k.parti_no);
+  const error = okutulanEngeli(subeId, ilac, okutulan, EMANET) || stokEngeli(subeId, ilac, adet, stok, '', okutulan, EMANET);
+  return error ? { error, kod: 'geri_cagirma' } : null;
+}
+
+// Emanet kutusunu düşer: önce geri çağrılmamış partiler. Verirken engel önceden denetlenir; ödünç alınan kutu sahibine
+// geri verilirken yalnız geri çağrılan parti kaldıysa ondan düşer (iade serbesttir).
+function emanetCikisi(subeId, ilacId, adet) {
+  const { partiCikis } = require('./partiler');
+  const haric = new Set(cagrilanPartiler(subeId, ilacId).map((p) => p.id));
+  const kalan = partiCikis(ilacId, subeId, adet, null, { haric }).reduce((t, d) => t - d.adet, adet);
+  if (kalan > 0 && haric.size) partiCikis(ilacId, subeId, kalan);
+}
+
+// Partisi okutulmayan emanet kutusu durdurulmaz, uyarılır
+function partisizUyari(subeId, ilac, kutular = []) {
+  const lotlar = kutular.length && kutular.every((k) => k.parti_no) ? new Map() : acikLotlar(subeId, ilac.id);
+  return lotlar.size ? [`${ilac.ad}: ${[...lotlar.values()].join(', ')} partisi geri çağrıldı. Kutunun üstündeki parti numarasına bakın.`] : [];
+}
+
+// Sayım onayını durdurmaz: sayılan ürünlerden geri çağrılanlar için uyarı metinleri
+function sayimUyarilari(sayimId, subeId) {
+  const acik = db.prepare(`SELECT DISTINCT g.ilac_id, g.parti_no, i.ad FROM geri_cagirmalar g JOIN ilaclar i ON i.id = g.ilac_id
+    JOIN sayim_kalemleri k ON k.sayim_id = ? AND k.ilac_id = g.ilac_id WHERE g.sube_id = ? AND g.durum = 'acik'`).all(sayimId, subeId);
+  const gorulen = new Set();
+  const uyarilar = [];
+  for (const g of acik) {
+    const lot = lotAnahtari(g.parti_no);
+    if (gorulen.has(`${g.ilac_id}:${lot}`)) continue;
+    gorulen.add(`${g.ilac_id}:${lot}`);
+    const kutu = db.prepare('SELECT parti_no FROM sayim_karekodlari WHERE sayim_id = ? AND ilac_id = ? AND parti_no IS NOT NULL')
+      .all(sayimId, g.ilac_id).filter((k) => lotAnahtari(k.parti_no) === lot).length;
+    uyarilar.push(kutu
+      ? `${g.ad}: geri çağrılan ${g.parti_no} partisinden ${kutu} kutu sayıldı. Bu kutuları ayırın.`
+      : `${g.ad}: ${g.parti_no} partisi geri çağrıldı. Sayılan kutuların parti numarasına bakın.`);
+  }
+  return uyarilar;
+}
+
+// Güncellemeden önce yazılmış (ya da eski yedekten gelmiş) kayıtlar açık sayılır ve satışı durdurur. Stokta kutusu olanlar
+// eczacı görene ya da kayıt kapanana kadar bildirilir.
+function gozdenGecirilecekler(subeId) {
+  return db.prepare(`SELECT g.id, g.ilac_id, g.parti_no, i.ad FROM geri_cagirmalar g JOIN ilaclar i ON i.id = g.ilac_id
+    WHERE g.sube_id = ? AND g.durum = 'acik' AND g.gozden_gecirildi = 0 ORDER BY g.id`).all(subeId)
+    .map((g) => ({ ...g, stok: cagrilanPartiler(subeId, g.ilac_id, new Map([[lotAnahtari(g.parti_no), g.parti_no]])).reduce((t, p) => t + p.miktar, 0) }))
+    .filter((g) => g.stok > 0);
+}
+
 module.exports = {
-  lotAnahtari, kayitCoz, aciklamaTemizle, dizinEsitle, kapat, acikLotlar, cagrilanPartiler, cagrilanPartiKimlikleri, stokEngeli,
-  satisPartileri, okutulanEkle, okutulanEngeli, gorevAc, acikGorevSayisi, girisUyarisi
+  lotAnahtari, acikLotlar, cagrilanUrunler, cagrilanPartiler, cagrilanPartiKimlikleri, stokEngeli, satisPartileri, okutulanEkle,
+  okutulanEngeli, gorevAc, acikGorevSayisi, girisUyarisi, gozdenGecirilecekler,
+  emanetEngeli, emanetCikisi, partisizUyari, sayimUyarilari
 };

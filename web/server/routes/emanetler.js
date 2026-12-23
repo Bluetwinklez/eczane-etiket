@@ -3,6 +3,7 @@ const { db } = require('../db');
 const { partiGiris, partiCikis } = require('../partiler');
 const { gtinAnahtar, kodlariCoz, hareketYaz } = require('../its');
 const its = require('../kamu/its');
+const GC = require('../geriCagirma');
 const { subeErisimi } = require('../subeErisim');
 const { sendPdf, sendCsv } = require('../export');
 const { URUN_SINIRLARI: SINIRLAR } = require('../sabitler');
@@ -22,7 +23,8 @@ function stokDegistir(ilacId, subeId, fark, aciklama, kutu, cikisPartiId) {
      ON CONFLICT(ilac_id, sube_id) DO UPDATE SET stok = stok + excluded.stok`
   ).run(ilacId, subeId, fark);
   if (fark > 0) partiGiris(ilacId, subeId, fark, { kaynak: aciklama, parti_no: kutu?.parti_no, skt: kutu?.skt });
-  else partiCikis(ilacId, subeId, -fark, cikisPartiId);
+  else if (cikisPartiId) partiCikis(ilacId, subeId, -fark, cikisPartiId);
+  else GC.emanetCikisi(subeId, ilacId, -fark);
   db.prepare('INSERT INTO stok_hareketleri (ilac_id, sube_id, tip, adet, aciklama) VALUES (?, ?, ?, ?, ?)').run(
     ilacId,
     subeId,
@@ -32,10 +34,12 @@ function stokDegistir(ilacId, subeId, fark, aciklama, kutu, cikisPartiId) {
   );
 }
 
-function stokYeterliMi(ilacId, subeId, adet) {
-  const r = db.prepare('SELECT stok FROM ilac_stok WHERE ilac_id = ? AND sube_id = ?').get(ilacId, subeId);
-  return (r ? r.stok : 0) >= adet;
-}
+const stokAdedi = (ilacId, subeId) => db.prepare('SELECT stok FROM ilac_stok WHERE ilac_id = ? AND sube_id = ?').get(ilacId, subeId)?.stok ?? 0;
+const stokYeterliMi = (ilacId, subeId, adet) => stokAdedi(ilacId, subeId) >= adet;
+// Stoga giren kutu geri cagrilmissa mal kabuldeki gibi onay istenir
+const girisUyarisi = (req, ilac, kutular, subeId = req.user.sube_id) => req.body?.geri_cagirma_onay === true ? null
+  : GC.girisUyarisi(subeId, [{ ilac_id: ilac.id, ad: ilac.ad, partiler: kutular.map((k) => k.parti_no) }]);
+const emanetUrunu = (e) => ({ id: e.ilac_id, ad: db.prepare('SELECT ad FROM ilaclar WHERE id = ?').get(e.ilac_id).ad });
 
 const kayitOku = (id) => db.prepare('SELECT * FROM emanetler WHERE id = ?').get(id);
 const subeOku = (req) => req.user.rol === 'admin' && req.query.sube_id ? Number(req.query.sube_id) : req.user.sube_id;
@@ -110,6 +114,11 @@ router.post('/', (req, res) => {
       db.exec('ROLLBACK');
       return res.status(400).json({ error: `Yetersiz stok: ${ilac.ad}` });
     }
+    const geriCagirma = yon === 'verilen' ? GC.emanetEngeli(subeId, ilac, adet, stokAdedi(ilac.id, subeId), kayitlar) : girisUyarisi(req, ilac, kayitlar);
+    if (geriCagirma) {
+      db.exec('ROLLBACK');
+      return res.status(409).json(geriCagirma);
+    }
     const acik = db.prepare("SELECT 1 FROM emanet_karekodlari WHERE gtin = ? AND seri_no = ? AND durum = 'gitti'");
     const son = db.prepare("SELECT sube_id, tip FROM karekod_hareketleri WHERE ltrim(gtin, '0') = ? AND seri_no = ? ORDER BY id DESC LIMIT 1");
     for (const k of kayitlar) {
@@ -137,7 +146,7 @@ router.post('/', (req, res) => {
       }
     } else stokDegistir(ilac.id, subeId, yon === 'alinan' ? adet : -adet, `Emanet #${id} · ${e.karsi_eczane}`);
     db.exec('COMMIT');
-    res.status(201).json(db.prepare('SELECT * FROM emanetler WHERE id = ?').get(id));
+    res.status(201).json({ ...kayitOku(id), uyarilar: GC.partisizUyari(subeId, ilac, kayitlar) });
   } catch {
     db.exec('ROLLBACK');
     res.status(500).json({ error: 'Emanet kaydedilemedi' });
@@ -235,6 +244,11 @@ router.post('/:id/kismi-kapat', (req, res) => {
       db.exec('ROLLBACK');
       return res.status(409).json({ error: 'Kutunun son karekod hareketi iadeye uygun değil' });
     }
+    const geriCagirma = e.yon === 'verilen' && girisUyarisi(req, emanetUrunu(e), yeni, e.sube_id);
+    if (geriCagirma) {
+      db.exec('ROLLBACK');
+      return res.status(409).json(geriCagirma);
+    }
     const guncelle = db.prepare("UPDATE emanet_karekodlari SET durum = 'geri_geldi' WHERE id = ?");
     const partiBul = db.prepare(`SELECT p.id FROM ilac_partileri p JOIN ilaclar i ON i.id = p.ilac_id
       WHERE p.ilac_id = ? AND p.sube_id = ? AND p.parti_no IS ? AND p.skt IS COALESCE(?, i.skt) AND p.miktar >= 1
@@ -295,7 +309,7 @@ router.post('/:id/kapat', (req, res) => {
     db.exec('ROLLBACK');
     return res.status(500).json({ error: 'Emanet kapatılamadı' });
   }
-  res.json(db.prepare('SELECT * FROM emanetler WHERE id = ?').get(e.id));
+  res.json({ ...kayitOku(e.id), uyarilar: sekil === 'urun_iade' ? GC.partisizUyari(e.sube_id, emanetUrunu(e)) : [] });
 });
 
 module.exports = router;

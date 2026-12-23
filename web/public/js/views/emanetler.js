@@ -77,7 +77,7 @@
         e.preventDefault();
         const fd = new FormData(e.target);
         try {
-          const r = await Api.post('/api/emanetler', {
+          const r = await UI.stogaGonder('/api/emanetler', {
             yon: fd.get('yon'),
             karsi_eczane: fd.get('karsi_eczane'),
             telefon: fd.get('telefon') || null,
@@ -87,8 +87,10 @@
             karekodlar: String(fd.get('karekodlar') || '').split(/\r?\n/).map((k) => k.trim()).filter(Boolean),
             notlar: fd.get('notlar') || null
           });
+          if (!r) return;
           if (r.onizleme) return UI.toast('Deneme önizlemesi hazır');
           UI.toast('Emanet kaydedildi, stok güncellendi', 'success');
+          for (const u of r.uyarilar || []) UI.toast(u, 'warning');
           e.target.reset();
           yenile();
         } catch (err) {
@@ -121,7 +123,7 @@
             ce.preventDefault();
             try {
               const karekodlar = ce.currentTarget.kodlar.value.split(/\r?\n/).map((k) => k.trim()).filter(Boolean);
-              await Api.post(`/api/emanetler/${b.dataset.kapat}/kismi-kapat`, { karekodlar });
+              if (!(await UI.stogaGonder(`/api/emanetler/${b.dataset.kapat}/kismi-kapat`, { karekodlar }))) return;
               UI.closeModal(modal);
               await yenile();
             } catch (err) { UI.toast(err.message, 'error'); }
@@ -131,8 +133,9 @@
         const metin = b.dataset.sekil === 'mahsup' ? 'Emanet mahsup edilerek kapatılsın mı? (stoğa dokunulmaz)' : 'Emanet ürün iadesiyle kapatılsın mı? (stok güncellenir)';
         if (!(await UI.onay(metin))) return;
         try {
-          await Api.post(`/api/emanetler/${b.dataset.kapat}/kapat`, { sekil: b.dataset.sekil });
+          const r = await Api.post(`/api/emanetler/${b.dataset.kapat}/kapat`, { sekil: b.dataset.sekil });
           UI.toast('Emanet kapatıldı', 'success');
+          for (const u of r.uyarilar || []) UI.toast(u, 'warning');
           yenile();
         } catch (err) {
           UI.toast(err.message, 'error');

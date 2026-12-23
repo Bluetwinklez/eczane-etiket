@@ -1349,20 +1349,24 @@
     const tekrar = govde.querySelector('#vt-aktarim-tekrar');
     tekrar.addEventListener('click', () => aktarimiIzle(container, is));
     try {
-      if (is.veri) {
+      // Sunucu sırayla iki onay isteyebilir: aynı dosya, dosyada geri çağrılan parti
+      while (is.veri) {
         try {
-          await Api.post('/api/veri-tasima/aktarim', { ...is.veri, is_id: is.id });
+          await SayfaIsleri.istek(container, () => Api.post('/api/veri-tasima/aktarim', { ...is.veri, is_id: is.id }));
           is.veri = null;
         } catch (err) {
-          if (err.status === 409 && err.data && err.data.kod === 'cift_aktarim') {
+          const onayAlani = err.status === 409 && { cift_aktarim: 'yine_de_aktar', geri_cagirma: 'geri_cagirma_onay' }[err.data?.kod];
+          if (onayAlani && !is.veri[onayAlani]) {
             const onceki = err.data.onceki_aktarim || {};
-            const devam = await onayPenceresi(
-              container,
-              'Aynı dosya daha önce aktarılmış',
-              `"${onceki.dosya_adi || 'Bu dosya'}" daha önce ${onceki.zaman ? UI.tarih(onceki.zaman) : ''} tarihinde aktarılmış. Yine de aktarmak istiyor musunuz?`,
-              'Yine de aktar',
-              true
-            );
+            const devam = onayAlani === 'geri_cagirma_onay'
+              ? await onayPenceresi(container, 'Dosyada geri çağrılan parti var', `${err.message} Yine de aktarılsın mı?`, 'Yine de aktar', true)
+              : await onayPenceresi(
+                container,
+                'Aynı dosya daha önce aktarılmış',
+                `"${onceki.dosya_adi || 'Bu dosya'}" daha önce ${onceki.zaman ? UI.tarih(onceki.zaman) : ''} tarihinde aktarılmış. Yine de aktarmak istiyor musunuz?`,
+                'Yine de aktar',
+                true
+              );
             if (!devam) {
               bekleyenAktarim = null;
               sessionStorage.removeItem(AKTARIM_ANAHTARI);
@@ -1372,10 +1376,8 @@
             }
             const yeniId = Array.from(crypto.getRandomValues(new Uint8Array(18)), (n) => n.toString(16).padStart(2, '0')).join('');
             is.id = yeniId;
-            is.veri = { ...is.veri, yine_de_aktar: true };
+            is.veri = { ...is.veri, [onayAlani]: true };
             sessionStorage.setItem(AKTARIM_ANAHTARI, yeniId);
-            await SayfaIsleri.istek(container, () => Api.post('/api/veri-tasima/aktarim', { ...is.veri, is_id: is.id }));
-            is.veri = null;
           } else {
             throw err;
           }

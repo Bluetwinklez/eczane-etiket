@@ -3,6 +3,7 @@ const express = require('express');
 const { db } = require('../db');
 const { sqlTurkceKucuk } = require('../aramaMetni');
 const { partiGiris, partiCikis } = require('../partiler');
+const { sayimUyarilari } = require('../geriCagirma');
 const { subeErisimi } = require('../subeErisim');
 const { rafOkumasiCoz } = require('../../public/mobil/gs1.js');
 const { sktDurumu } = require('../sayimKarsilastir');
@@ -419,7 +420,8 @@ router.get('/:id', (req, res) => {
   const ozet = kor ? { toplam_urun: hamOzet.toplam_urun, sayilan_urun: hamOzet.sayilan_urun } : hamOzet;
   const toplam = sayfali ? db.prepare(`SELECT COUNT(*) AS n FROM (${gorunenSql})`).get(...gorunenParametreler).n : urunler.length;
   const sktInceleme = !kor && sayim.durum === 'acik' && sktIncelemesiGerekli(sayim.id);
-  res.json({ ...sayim, kor, its_stok_listesi: undefined, its_listesi_var: Boolean(sayim.its_stok_listesi), kapsam: sayim.kapsam ? JSON.parse(sayim.kapsam) : null, urunler, ozet, toplam, skt_inceleme: sktInceleme });
+  res.json({ ...sayim, kor, its_stok_listesi: undefined, its_listesi_var: Boolean(sayim.its_stok_listesi), kapsam: sayim.kapsam ? JSON.parse(sayim.kapsam) : null, urunler, ozet, toplam, skt_inceleme: sktInceleme,
+    geri_cagirma: !kor && sayim.durum === 'acik' ? sayimUyarilari(sayim.id, sayim.sube_id) : [] });
 });
 
 router.put('/:id/karekod', (req, res) => {
@@ -670,7 +672,7 @@ router.post('/:id/tamamla', (req, res) => {
     try { db.exec('ROLLBACK'); } catch { /* İşlem zaten kapanmış olabilir. */ }
     return res.status(500).json({ error: 'Sayım tamamlanamadı' });
   }
-  res.json({ ...db.prepare('SELECT * FROM sayimlar WHERE id = ?').get(sayim.id), its_stok_listesi: undefined });
+  res.json({ ...db.prepare('SELECT * FROM sayimlar WHERE id = ?').get(sayim.id), its_stok_listesi: undefined, geri_cagirma: sayimUyarilari(sayim.id, sayim.sube_id) });
 });
 
 router.post('/:id/iptal', (req, res) => {

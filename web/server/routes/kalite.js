@@ -86,16 +86,9 @@ function geriCagirmaSorgu(ilacId, partiNo, user) {
   return { partiler, satislar: [...satislar.values()].sort((a, b) => b.tarih.localeCompare(a.tarih) || b.satis_id - a.satis_id) };
 }
 
-function geriCagirmaKaydi(id, subeId) {
-  const kayit = db
-    .prepare(
-      `SELECT g.*, i.ad AS ilac_adi, k.ad_soyad AS kullanici_adi FROM geri_cagirmalar g
-       JOIN ilaclar i ON i.id = g.ilac_id LEFT JOIN kullanicilar k ON k.id = g.kullanici_id
-       WHERE g.id = ? AND g.sube_id = ?`
-    )
-    .get(id, subeId);
-  return kayit ? GC.kayitCoz(kayit) : null;
-}
+const GERI_CAGIRMA_SQL = `SELECT g.*, i.ad AS ilac_adi, k.ad_soyad AS kullanici_adi, kp.ad_soyad AS kapatan FROM geri_cagirmalar g
+  JOIN ilaclar i ON i.id = g.ilac_id LEFT JOIN kullanicilar k ON k.id = g.kullanici_id LEFT JOIN kullanicilar kp ON kp.id = g.kapatan_id`;
+const geriCagirmaKaydi = (id, subeId) => db.prepare(`${GERI_CAGIRMA_SQL} WHERE g.id = ? AND g.sube_id = ?`).get(id, subeId);
 
 router.get('/geri-cagirma/sorgu', yonetici, (req, res) => {
   const ilacId = Number(req.query.ilac_id);
@@ -105,16 +98,16 @@ router.get('/geri-cagirma/sorgu', yonetici, (req, res) => {
 });
 
 router.get('/geri-cagirmalar', yonetici, (req, res) => {
-  res.json(
-    db
-      .prepare(
-        `SELECT g.*, i.ad AS ilac_adi, k.ad_soyad AS kullanici_adi FROM geri_cagirmalar g
-         JOIN ilaclar i ON i.id = g.ilac_id LEFT JOIN kullanicilar k ON k.id = g.kullanici_id
-         WHERE g.sube_id = ? ORDER BY g.tarih DESC, g.id DESC LIMIT 200`
-      )
-      .all(req.user.sube_id)
-      .map(GC.kayitCoz)
-  );
+  // Acik kayit eski de olsa listede kalir: kapatilabildigi tek ekran burasi
+  const kayitlar = db.prepare(`${GERI_CAGIRMA_SQL} WHERE g.sube_id = ? ORDER BY g.durum <> 'acik', g.tarih DESC, g.id DESC LIMIT 200`).all(req.user.sube_id);
+  const bekleyen = new Set(GC.gozdenGecirilecekler(req.user.sube_id).map((g) => g.id));
+  res.json(kayitlar.map((g) => ({ ...g, gozden_gecirilecek: bekleyen.has(g.id) })));
+});
+
+// Guncellemeden onceki acik kayitlarin bildirimi: eczaci gordum deyince bir daha gosterilmez, kayitlar acik kalir
+router.post('/geri-cagirmalar/gozden-gecir', yonetici, (req, res) => {
+  const { changes } = db.prepare("UPDATE geri_cagirmalar SET gozden_gecirildi = 1 WHERE sube_id = ? AND durum = 'acik' AND gozden_gecirildi = 0").run(req.user.sube_id);
+  res.json({ isaretlenen: changes });
 });
 
 router.post('/geri-cagirmalar', yonetici, (req, res) => {
@@ -136,8 +129,8 @@ router.post('/geri-cagirmalar', yonetici, (req, res) => {
   db.exec('BEGIN IMMEDIATE');
   try {
     const info = db
-      .prepare('INSERT INTO geri_cagirmalar (sube_id, ilac_id, parti_no, aciklama, etkilenen_satis, kullanici_id) VALUES (?, ?, ?, ?, ?, ?)')
-      .run(req.user.sube_id, ilacId, partiNo, GC.aciklamaTemizle(aciklama), satislar.length, req.user.id);
+      .prepare('INSERT INTO geri_cagirmalar (sube_id, ilac_id, parti_no, aciklama, etkilenen_satis, kullanici_id, gozden_gecirildi) VALUES (?, ?, ?, ?, ?, ?, 1)')
+      .run(req.user.sube_id, ilacId, partiNo, aciklama?.trim() || null, satislar.length, req.user.id);
     const id = Number(info.lastInsertRowid);
     let cekilen = 0;
     if (req.body.stoktan_cek) {
@@ -146,7 +139,6 @@ router.post('/geri-cagirmalar', yonetici, (req, res) => {
       }
       db.prepare('UPDATE geri_cagirmalar SET stoktan_cekilen = ? WHERE id = ?').run(cekilen, id);
     }
-    GC.dizinEsitle();
     db.exec('COMMIT');
     res.status(201).json({ ...geriCagirmaKaydi(id, req.user.sube_id), ...geriCagirmaSorgu(ilacId, partiNo, req.user) });
   } catch {
@@ -166,7 +158,8 @@ router.post('/geri-cagirmalar/:id/kapat', yonetici, (req, res) => {
     const kayit = geriCagirmaKaydi(req.params.id, req.user.sube_id);
     if (!kayit) return res.status(404).json({ error: 'Geri çağırma bulunamadı' });
     if (kayit.durum !== 'acik') return res.status(409).json({ error: 'Bu geri çağırma zaten kapatılmış' });
-    GC.kapat(kayit, { durum, neden, kapatan: req.user.ad_soyad || req.user.kullanici_adi || null });
+    db.prepare("UPDATE geri_cagirmalar SET durum = ?, kapanis_nedeni = ?, kapatan_id = ?, kapanis_tarihi = datetime('now') WHERE id = ?")
+      .run(durum, neden.trim(), req.user.id, kayit.id);
     db.exec('COMMIT');
     bitti = true;
     // Ayni parti icin acik baska kayit varsa parti hala satilamaz

@@ -1,5 +1,5 @@
 // Geri çağrılan parti: hiçbir satış yolundan satılmaz, onaysız stoğa girmez; kapanınca yeniden satılır. Veriler sentetiktir.
-const { test, before, after } = require('node:test');
+const { test, before, beforeEach, after } = require('node:test');
 const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
 const fs = require('node:fs');
@@ -30,6 +30,8 @@ before(async () => {
   await sube2.girisYap('eczaci2', 'IlkSifre2026');
   await sube2.post('/api/auth/sifre-degistir', { mevcut_sifre: 'IlkSifre2026', yeni_sifre: 'YeniSifre2026' });
 });
+// Dosyanın tamamı tek adresten bir dakikadan kısa sürer: istek sınırı testler arasında birikmesin
+beforeEach(() => require('../server/app').locals.apiSinirlayici.sifirla());
 after(async () => {
   await sunucu.kapat();
   fs.rmSync(GECICI, { recursive: true, force: true });
@@ -207,8 +209,8 @@ test('kasada satılmış reçete Medula ile eşleşince karekodu geri çağrılm
 
 test('kapatma ve iptal partiyi yeniden satılabilir yapar; ikinci açık kayıt varsa engel sürer', async () => {
   const u = await urun({ K1: 5 });
-  const ilk = await cagir(u, 'K1', { aciklama: 'Üretici yazısı\u001f{"durum":"iptal"}' });
-  assert.equal(ilk.durum, 'acik');
+  const ilk = await cagir(u, 'K1', { aciklama: ' Üretici yazısı ' });
+  assert.deepEqual([ilk.durum, ilk.aciklama], ['acik', 'Üretici yazısı']);
   const ikinci = await cagir(u, 'k1');
   engellendi(await sat(u, 1), u, 'K1');
   const kapat = (id, durum, c = eczaci, neden = 'İş bitti') => c.post(`/api/kalite/geri-cagirmalar/${id}/kapat`, { durum, neden });
@@ -224,7 +226,8 @@ test('kapatma ve iptal partiyi yeniden satılabilir yapar; ikinci açık kayıt 
   assert.deepEqual(iyi(await sat(u, 1, { karekodlar: [kod(u, 'K1')] })).uyarilar, []);
   const liste = (await eczaci.get('/api/kalite/geri-cagirmalar')).data.filter((g) => g.ilac_id === u.id);
   assert.deepEqual(liste.map((g) => g.durum).sort(), ['iptal', 'kapandi']);
-  assert.ok(!JSON.stringify(liste).includes('\\u001f'));
+  assert.ok(liste.every((g) => g.kapatan && g.kapanis_tarihi && g.aciklama !== undefined));
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM ayarlar WHERE anahtar LIKE 'geri_cagirma%'").get().n, 0);
 });
 
 test('kapatma isteği yinelenirse ilk yanıt döner', async () => {
@@ -369,18 +372,214 @@ test('iade, imha ve depoya iade geri çağrılan kutuda sürer', async () => {
   assert.equal(partide(u, 'I2'), 3);
 });
 
-test('açık kayıt dizinden okunur: satışta geri çağırma tablosu taranmaz', () => {
-  const plan = db.prepare(`EXPLAIN QUERY PLAN SELECT g.parti_no FROM ayarlar a CROSS JOIN geri_cagirmalar g ON g.id = CAST(a.deger AS INTEGER)
-    WHERE a.anahtar >= 'geri_cagirma:1:1:' AND a.anahtar < 'geri_cagirma:1:1;'`).all().map((p) => p.detail).join('\n');
-  assert.match(plan, /SEARCH a USING/);
-  assert.match(plan, /SEARCH g USING INTEGER PRIMARY KEY/);
-  assert.doesNotMatch(plan, /SCAN/);
+test('açık kayıt dizinden okunur: satışta çalışan sorgunun kendisi tabloyu taramaz', (t) => {
+  const { baseDb } = require('../server/db');
+  const GC = require('../server/geriCagirma');
+  const casus = t.mock.method(baseDb, 'prepare');
+  GC.acikLotlar(1, 1);
+  GC.cagrilanPartiKimlikleri(1);
+  const sorgular = [...new Set(casus.mock.calls.map((c) => c.arguments[0]).filter((sql) => /FROM geri_cagirmalar/.test(sql)))];
+  casus.mock.restore();
+  assert.equal(sorgular.length, 2);
+  const [satis, liste] = sorgular.map((sql) => baseDb.prepare('EXPLAIN QUERY PLAN ' + sql).all(...Array((sql.match(/\?/g)).length).fill(1)).map((p) => p.detail).join('\n'));
+  assert.match(satis, /SEARCH geri_cagirmalar USING COVERING INDEX idx_geri_cagirma_acik \(sube_id=\? AND ilac_id=\?\)/);
+  assert.match(liste, /SEARCH geri_cagirmalar USING COVERING INDEX idx_geri_cagirma_acik \(sube_id=\?\)/);
+  assert.doesNotMatch(satis + liste, /SCAN/);
 });
 
-test('dizin silinse de açılışta ve yedekten dönüşte açık kayıtlardan yeniden kurulur', async () => {
-  const u = await urun({ X1: 2 });
-  await cagir(u, 'X1');
-  db.prepare("DELETE FROM ayarlar WHERE anahtar LIKE 'geri_cagirma:%'").run();
-  require('../server/partiler').partileriEsitle();
-  engellendi(await sat(u, 1), u, 'X1');
+test('32 sürümündeki veritabanı yükselince eski geri çağırma açık sayılır ve boş kurulumla aynı şema çıkar', () => {
+  const { execFileSync } = require('node:child_process');
+  const { DatabaseSync } = require('node:sqlite');
+  const { bosDiskDbOlustur } = require('./hiz-fiksturu');
+  const { dbYolu, temizle } = bosDiskDbOlustur('eczam-geri-sema-');
+  const calistir = (kod) => execFileSync(process.execPath, ['--no-warnings=ExperimentalWarning', '-e', kod],
+    { cwd: path.join(__dirname, '..'), env: { ...process.env, ECZANEM_DB_PATH: dbYolu }, encoding: 'utf8' });
+  const ac = () => calistir("require('./server/db').baseDb.close()");
+  const kullan = (is) => { const vt = new DatabaseSync(dbYolu); try { return is(vt); } finally { vt.close(); } };
+  const sema = () => kullan((vt) => ({
+    sutunlar: vt.prepare('SELECT name, type, "notnull", dflt_value FROM pragma_table_info(\'geri_cagirmalar\')').all().map((r) => ({ ...r })),
+    dizin: vt.prepare("SELECT sql FROM sqlite_master WHERE name = 'idx_geri_cagirma_acik'").get()?.sql
+  }));
+  try {
+    ac();
+    const bos = sema();
+    assert.ok(bos.dizin);
+    kullan((vt) => vt.exec(`DROP INDEX idx_geri_cagirma_acik;
+      ${['durum', 'kapanis_tarihi', 'kapatan_id', 'kapanis_nedeni', 'gozden_gecirildi'].map((k) => `ALTER TABLE geri_cagirmalar DROP COLUMN ${k};`).join('')}
+      INSERT INTO ilaclar (id, ad, satis_fiyati) VALUES (9001, 'Eski Ürün', 10);
+      INSERT INTO ilac_stok (ilac_id, sube_id, stok) VALUES (9001, 1, 2);
+      INSERT INTO ilac_partileri (ilac_id, sube_id, parti_no, giris_miktari, miktar) VALUES (9001, 1, 'ESKI', 2, 2);
+      INSERT INTO geri_cagirmalar (id, sube_id, ilac_id, parti_no, aciklama) VALUES (9001, 1, 9001, 'eski', 'Eski kayıt');
+      PRAGMA user_version = 32`));
+    ac();
+    assert.deepEqual(sema(), bos);
+    kullan((vt) => {
+      assert.equal(vt.prepare('PRAGMA user_version').get().user_version, 33);
+      const g = vt.prepare('SELECT durum, kapanis_tarihi, kapatan_id, kapanis_nedeni, gozden_gecirildi, aciklama FROM geri_cagirmalar WHERE id = 9001').get();
+      assert.deepEqual({ ...g }, { durum: 'acik', kapanis_tarihi: null, kapatan_id: null, kapanis_nedeni: null, gozden_gecirildi: 0, aciklama: 'Eski kayıt' });
+      assert.throws(() => vt.exec("UPDATE geri_cagirmalar SET durum = 'bitti'"), /CHECK/);
+    });
+    const bekleyen = JSON.parse(calistir("const GC = require('./server/geriCagirma'); console.log(JSON.stringify(GC.gozdenGecirilecekler(1))); require('./server/db').baseDb.close()").trim().split('\n').pop());
+    assert.deepEqual(bekleyen.map((g) => [g.ad, g.parti_no, g.stok]), [['Eski Ürün', 'eski', 2]]);
+  } finally {
+    temizle();
+  }
+});
+
+test('JSON yedeği durum bilgisini taşır; sütunları olmayan eski yedekte kayıtlar açık döner', () => {
+  // Geri yükleme bütün veritabanını değiştirir: ayrı süreçte, ayrı bellekte yapılır
+  const { execFileSync } = require('node:child_process');
+  const cikti = execFileSync(process.execPath, ['--no-warnings=ExperimentalWarning', '-e', `
+    const { db } = require('./server/db');
+    const Y = require('./server/yedek');
+    db.exec("INSERT INTO ilaclar (id, ad, satis_fiyati) VALUES (9001, 'Yedek Ürün', 10)");
+    const k = db.prepare('SELECT id FROM kullanicilar ORDER BY id LIMIT 1').get().id;
+    const ekle = db.prepare('INSERT INTO geri_cagirmalar (id, sube_id, ilac_id, parti_no, durum, kapanis_tarihi, kapatan_id, kapanis_nedeni, gozden_gecirildi) VALUES (?, 1, 9001, ?, ?, ?, ?, ?, 1)');
+    ekle.run(1, 'A', 'acik', null, null, null);
+    ekle.run(2, 'B', 'kapandi', '2026-01-02 10:00:00', k, 'Bitti');
+    const oku = () => db.prepare('SELECT id, durum, kapanis_tarihi, kapanis_nedeni, kapatan_id IS NOT NULL AS kapatan, gozden_gecirildi AS g FROM geri_cagirmalar ORDER BY id').all();
+    const y = JSON.parse(JSON.stringify(Y.yedekVerisi()));
+    db.exec('DELETE FROM geri_cagirmalar');
+    Y.geriYukle(y.tablolar, y.ayarlar);
+    const yeni = oku();
+    y.tablolar.geri_cagirmalar = y.tablolar.geri_cagirmalar.map(({ durum, kapanis_tarihi, kapatan_id, kapanis_nedeni, gozden_gecirildi, ...g }) => g);
+    Y.geriYukle(y.tablolar, y.ayarlar);
+    console.log(JSON.stringify({ yeni, eski: oku() }));
+    require('./server/db').baseDb.close();`],
+  { cwd: path.join(__dirname, '..'), env: { ...process.env, ECZANEM_DB_PATH: ':memory:' }, encoding: 'utf8' });
+  const { yeni, eski } = JSON.parse(cikti.trim().split('\n').pop());
+  assert.deepEqual(yeni, [
+    { id: 1, durum: 'acik', kapanis_tarihi: null, kapanis_nedeni: null, kapatan: 0, g: 1 },
+    { id: 2, durum: 'kapandi', kapanis_tarihi: '2026-01-02 10:00:00', kapanis_nedeni: 'Bitti', kapatan: 1, g: 1 }
+  ]);
+  assert.deepEqual(eski.map((g) => [g.id, g.durum, g.g]), [[1, 'acik', 0], [2, 'acik', 0]]);
+});
+
+test('güncellemeden önceki açık kayıt bir kez bildirilir; görülünce ya da kapanınca bildirim kalkar, engel sürer', async () => {
+  const u = await urun({ N1: 4 });
+  const bos = await urun({ N2: 1 });
+  const g = await cagir(u, 'N1');
+  const b = await cagir(bos, 'YOK1', { kayitsiz_onay: true });
+  const bildirim = async (c) => (await c.get('/api/bildirim-merkezi?taze=1')).data.ogeler.find((o) => o.kod === 'geri_cagirma_eski');
+  assert.equal(await bildirim(eczaci), undefined, 'yeni kayıt bildirim açmaz');
+  const eskit = () => db.prepare('UPDATE geri_cagirmalar SET gozden_gecirildi = 0 WHERE id IN (?, ?)').run(g.id, b.id);
+  eskit();
+  for (const c of [eczaci, admin]) {
+    const o = await bildirim(c);
+    assert.deepEqual([o.sayi, o.link], [1, '#kalite?sekme=geri']);
+    assert.ok(o.aciklama.includes(`${u.ad} (parti N1, 4 kutu)`) && !o.aciklama.includes(bos.ad), o.aciklama);
+  }
+  assert.equal(await bildirim(kasiyer), undefined);
+  assert.equal(await bildirim(sube2), undefined);
+  assert.deepEqual((await eczaci.get('/api/kalite/geri-cagirmalar')).data.filter((x) => x.gozden_gecirilecek).map((x) => x.id), [g.id]);
+  assert.equal((await kasiyer.post('/api/kalite/geri-cagirmalar/gozden-gecir', {})).status, 403);
+  assert.equal(iyi(await sube2.post('/api/kalite/geri-cagirmalar/gozden-gecir', {}), 200).isaretlenen, 0);
+  assert.ok(await bildirim(eczaci));
+  assert.equal(iyi(await eczaci.post('/api/kalite/geri-cagirmalar/gozden-gecir', {}), 200).isaretlenen, 2);
+  assert.equal(await bildirim(eczaci), undefined);
+  engellendi(await sat(u, 1), u, 'N1');
+  eskit();
+  iyi(await eczaci.post(`/api/kalite/geri-cagirmalar/${g.id}/kapat`, { durum: 'kapandi', neden: 'İş bitti' }), 200);
+  assert.equal(await bildirim(eczaci), undefined);
+});
+
+const GLN = '8680000000001';
+const emanet = (u, yon, adet, ek = {}, c = eczaci) => c.post('/api/emanetler', { yon, karsi_eczane: 'Komşu Eczane', ilac_id: u.id, adet, ...ek });
+const karekodlu = (...karekodlar) => ({ karsi_gln: GLN, karekodlar });
+
+test('emanet verme: okutulan geri çağrılan kutu reddedilir; okutulmadan verilirse o parti atlanır', async () => {
+  const u = await urun({ E1: 3, E2: 2 });
+  await cagir(u, 'E1');
+  engellendi(await emanet(u, 'verilen', 1, karekodlu(kod(u, ' e1'))), u, 'e1');
+  engellendi(await emanet(u, 'verilen', 3), u, 'E1');
+  assert.deepEqual([stok(u), partide(u, 'E1'), partide(u, 'E2')], [5, 3, 2]);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM emanetler WHERE ilac_id = ?').get(u.id).n, 0);
+  const e = iyi(await emanet(u, 'verilen', 1));
+  assert.match(e.uyarilar[0], /E1 partisi geri çağrıldı/);
+  assert.deepEqual(iyi(await emanet(u, 'verilen', 1, karekodlu(kod(u, 'E2')))).uyarilar, []);
+  assert.deepEqual([partide(u, 'E1'), partide(u, 'E2')], [3, 0]);
+  engellendi(await emanet(u, 'verilen', 1), u, 'E1');
+  assert.deepEqual([stok(u), partiToplami(u)], [3, 3]);
+  // Başka şubenin kaydı bu şubeyi bağlamaz
+  const v = await urun({ F1: 1 });
+  await cagir(v, 'F1', { kayitsiz_onay: true }, sube2);
+  assert.deepEqual(iyi(await emanet(v, 'verilen', 1, karekodlu(kod(v, 'F1')))).uyarilar, []);
+});
+
+test('emanetten geri gelen ve ödünç alınan geri çağrılmış kutu onaysız stoğa girmez', async () => {
+  const u = await urun({ G1: 2 });
+  const kutular = [kod(u, 'G1'), kod(u, 'G1')];
+  const e = iyi(await emanet(u, 'verilen', 2, karekodlu(...kutular)));
+  await cagir(u, 'G1');
+  const don = (ek) => eczaci.post(`/api/emanetler/${e.id}/kismi-kapat`, { karekodlar: [kutular[0]], ...ek });
+  engellendi(await don({}), u, 'G1');
+  assert.equal(stok(u), 0);
+  assert.equal(iyi(await don({ geri_cagirma_onay: true }), 200).kalan, 1);
+  assert.deepEqual([stok(u), partide(u, 'G1')], [1, 1]);
+  engellendi(await sat(u, 1), u, 'G1');
+
+  const al = (ek) => emanet(u, 'alinan', 1, { ...karekodlu(kod(u, 'G1')), ...ek });
+  engellendi(await al({}), u, 'G1');
+  iyi(await al({ geri_cagirma_onay: true }));
+  assert.deepEqual([stok(u), partide(u, 'G1')], [2, 2]);
+});
+
+test('karekodsuz emanet: geri gelende uyarılır, ödünç alınan sahibine yalnız geri çağrılan parti kalsa da verilir', async () => {
+  const u = await urun({ H1: 2, H2: 1 });
+  const verilen = iyi(await emanet(u, 'verilen', 1));
+  assert.deepEqual(verilen.uyarilar, []);
+  const alinan = iyi(await emanet(u, 'alinan', 2));
+  await cagir(u, 'H1');
+  assert.match(iyi(await eczaci.post(`/api/emanetler/${verilen.id}/kapat`, { sekil: 'urun_iade' }), 200).uyarilar[0], /H1/);
+  db.prepare('UPDATE ilac_partileri SET miktar = 0 WHERE ilac_id = ? AND parti_no IS NOT ?').run(u.id, 'H1');
+  db.prepare("UPDATE ilac_partileri SET miktar = 2 WHERE ilac_id = ? AND parti_no = 'H1'").run(u.id);
+  db.prepare('UPDATE ilac_stok SET stok = 2 WHERE ilac_id = ? AND sube_id = 1').run(u.id);
+  iyi(await eczaci.post(`/api/emanetler/${alinan.id}/kapat`, { sekil: 'urun_iade' }), 200);
+  assert.deepEqual([stok(u), partide(u, 'H1')], [0, 0]);
+});
+
+test('toplu stok aktarımı: geri çağrılan parti önceden gösterilir ve onaysız hiçbir satır yazılmaz', async () => {
+  const u = await urun({ T1: 1 });
+  const temiz = await urun({ T9: 1 });
+  await cagir(u, 'T1');
+  const yukle = async (satirlar) => {
+    const r = await fetch(`${sunucu.base}/api/veri-tasima/analiz?ad=stok.csv`, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream', Cookie: admin.cerez() },
+      body: 'Barkod;Ürün Adı;Stok;Parti No;SKT\n' + satirlar.map((x) => x.join(';')).join('\n') });
+    return (await r.json()).token;
+  };
+  const eslestirme = { 0: 'barkod', 1: 'ad', 2: 'stok', 3: 'parti_no', 4: 'skt' };
+  const istek = (token, ek = {}) => ({ token, stok_uzerine_yaz: false, islemler: [{ id: 0, tur: 'urun', eslestirme }], ...ek });
+  const token = await yukle([[u.barkod, u.ad, 5, ' t1 ', '2030-01-01'], [temiz.barkod, temiz.ad, 2, 'T9', '2030-01-01']]);
+  const on = iyi(await admin.post('/api/veri-tasima/onizle', { token, id: 0, tur: 'urun', eslestirme }), 200);
+  assert.ok(on.dikkat.some((d) => d.includes(u.ad) && d.includes('t1')), JSON.stringify(on.dikkat));
+  const kayitSayisi = () => db.prepare('SELECT COUNT(*) AS n FROM veri_aktarimlari').get().n;
+  const once = kayitSayisi();
+  engellendi(await admin.post('/api/veri-tasima/aktar', istek(token)), u, 't1');
+  engellendi(await admin.post('/api/veri-tasima/aktarim', istek(token, { is_id: 'a'.repeat(36) })), u, 't1');
+  assert.deepEqual([stok(u), stok(temiz), kayitSayisi()], [1, 1, once]);
+  // Hedef şubede geri çağrılmamışsa ve stoğa dokunulmayacaksa onay istenmez
+  assert.equal(iyi(await admin.post('/api/veri-tasima/kuru-calistir', istek(token, { sube_id: 2 })), 200).tablolar[0].geri_cagirma, undefined);
+  iyi(await admin.post('/api/veri-tasima/aktar', istek(token, { stoga_dokunma: true })), 200);
+  assert.deepEqual([stok(u), stok(temiz)], [1, 1]);
+  const r = iyi(await admin.post('/api/veri-tasima/aktar', istek(token, { yine_de_aktar: true, geri_cagirma_onay: true })), 200);
+  assert.equal(r.sonuclar[0].hata, undefined);
+  assert.deepEqual([stok(u), stok(temiz)], [6, 3]);
+  engellendi(await sat(u, 1), u, 'T1');
+  // Onaydan sonra açılan kayıt da aktarımı sessizce geçirmez
+  const V = require('../server/veriTasimaIsi');
+  const tablo = { kaynak: 'stok', basliklar: ['Barkod', 'Stok', 'Parti No'], satirlar: [[u.barkod, '3', 'T1']] };
+  const [s] = V.tablolariAktar([{ t: tablo, tur: 'urun', eslestirme: { 0: 'barkod', 1: 'stok', 2: 'parti_no' } }], { subeId: 1, kullaniciId: 1, stokUzerineYaz: false, fiyatGuncelle: false, kuru: false });
+  assert.match(s.hata, /T1.*Onay alınmadığı/);
+  assert.equal(stok(u), 6);
+});
+
+test('sayım farkı onayı geri çağrılan partide durmaz, yalnız uyarır', async () => {
+  const u = await urun({ S1: 2 });
+  await cagir(u, 'S1');
+  const { id } = iyi(await admin.post('/api/sayimlar', {}));
+  iyi(await admin.put(`/api/sayimlar/${id}/karekod`, { karekodlar: [kod(u, 's1')] }), 200);
+  const d = iyi(await admin.get(`/api/sayimlar/${id}?limit=1`), 200);
+  assert.deepEqual(d.geri_cagirma, [`${u.ad}: geri çağrılan S1 partisinden 1 kutu sayıldı. Bu kutuları ayırın.`]);
+  const r = iyi(await admin.post(`/api/sayimlar/${id}/tamamla`, { surum: d.surum, skt_incelendi: true }), 200);
+  assert.deepEqual([r.durum, r.geri_cagirma.length, stok(u)], ['tamamlandi', 1, 1]);
 });
