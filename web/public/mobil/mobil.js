@@ -113,12 +113,6 @@
     <rect x="34" y="89" width="52" height="4" rx="2" fill="#c7d6e5"/><rect x="34" y="98" width="30" height="4" rx="2" fill="#c7d6e5"/>
     <path d="M40 46c-4 8-5 60-1 84" stroke="#fff" stroke-opacity=".35" stroke-width="5" fill="none" stroke-linecap="round"/>
   </svg>`;
-  const ILAC_KUTUSU = `<svg viewBox="0 0 170 130" aria-hidden="true">
-    <g transform="translate(70 4) scale(.82)">${SISE.replace(/<\/?svg[^>]*>/g, '')}</g>
-    <g transform="rotate(-28 40 92)"><rect x="8" y="80" width="64" height="26" rx="13" fill="#fff"/><path d="M40 80h19a13 13 0 0 1 0 26H40z" fill="#4aa3ef"/></g>
-    <g transform="rotate(20 30 50)"><rect x="12" y="40" width="40" height="17" rx="8.5" fill="#cfe6fb"/><path d="M32 40h11.5a8.5 8.5 0 0 1 0 17H32z" fill="#2f8fe6"/></g>
-    <circle cx="66" cy="118" r="5" fill="#fff"/><circle cx="150" cy="122" r="4" fill="#a9d2f7"/><circle cx="8" cy="20" r="3.5" fill="#a9d2f7"/>
-  </svg>`;
   // Yapay zeka asistani maskotu (ozgun: yuvarlak ekranli kafa, iki goz, arti rozet)
   const AI_MASKOT = `<svg viewBox="0 0 160 150" aria-hidden="true">
     <defs><linearGradient id="mk-cerceve" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7cd3f7"/><stop offset=".5" stop-color="#8b7cf6"/><stop offset="1" stop-color="#f59ad0"/></linearGradient>
@@ -892,22 +886,21 @@
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden && oturum.kullanici) rozetTazele();
   });
-  // Ozet ekranindaki hizli islemler menusu (yetkili: yalnizca yonetici/eczaci)
+  // Ozet ekranindaki islemler, sik kullanilan once (yetkili: yalnizca yonetici/eczaci). Ilk 7'si gorunur, gerisi "Tümü" ile acilir.
+  // Yeni satis (#/hizli-satis) ve satis grafigi (#/satis) ayni ekranda kendi yerinde oldugu icin listede yok.
   const HIZLI_ISLEMLER = [
-    { k: 'hizli-satis', ad: 'Hızlı satış', ikon: 'sepet', renk: 'bg-mavi' },
-    { k: 'satis', ad: 'Satış grafiği', ikon: 'grafik', renk: 'bg-mor' },
-    { k: 'musteriler', ad: 'Müşteriler', ikon: 'kisi', renk: 'bg-pembe' },
-    { k: 'kasa', ad: 'Günün kasası', ikon: 'kasa', renk: 'bg-yesil' },
-    { k: 'gorevler', ad: 'Görevler', ikon: 'liste', renk: 'bg-sari' },
-    { k: 'raf-sayim', ad: 'Raf sayımı', ikon: 'raf', renk: 'bg-turuncu' },
-    { k: 'iade', ad: 'İade', ikon: 'iade', renk: 'bg-mercan', yetkili: true },
-    { k: 'muhasebe', ad: 'Muhasebe', ikon: 'hesap', renk: 'bg-mor', yetkili: true },
-    { k: 'mal-kabul', ad: 'Mal kabul', ikon: 'kamyon', renk: 'bg-turuncu', yetkili: true },
     { k: 'fatura-tara', ad: 'Fatura tara', ikon: 'fatura', renk: 'bg-sari', yetkili: true },
-    { k: 'depo-cari', ad: 'Depo cari', ikon: 'hesap', renk: 'bg-mor', yetkili: true },
-    { k: 'hatirlatma', ad: 'Hatırlatma', ikon: 'zil', renk: 'bg-pembe' },
-    { k: 'gun-sonu', ad: 'Gün sonu', ikon: 'grafik', renk: 'bg-mor', yetkili: true },
+    { k: 'musteriler', ad: 'Müşteriler', ikon: 'kisi', renk: 'bg-pembe' },
+    { k: 'raf-sayim', ad: 'Raf sayımı', ikon: 'raf', renk: 'bg-turuncu' },
+    { k: 'gorevler', ad: 'Görevler', ikon: 'liste', renk: 'bg-sari' },
     { k: 'siparisler', ad: 'Siparişler', ikon: 'siparis', renk: 'bg-krem', yetkili: true },
+    { k: 'mal-kabul', ad: 'Mal kabul', ikon: 'kamyon', renk: 'bg-turuncu', yetkili: true },
+    { k: 'kasa', ad: 'Günün kasası', ikon: 'kasa', renk: 'bg-yesil' },
+    { k: 'hatirlatma', ad: 'Hatırlatma', ikon: 'zil', renk: 'bg-pembe' },
+    { k: 'iade', ad: 'İade', ikon: 'iade', renk: 'bg-mercan', yetkili: true },
+    { k: 'gun-sonu', ad: 'Gün sonu', ikon: 'grafik', renk: 'bg-mor', yetkili: true },
+    { k: 'muhasebe', ad: 'Muhasebe', ikon: 'hesap', renk: 'bg-mor', yetkili: true },
+    { k: 'depo-cari', ad: 'Depo cari', ikon: 'hesap', renk: 'bg-mor', yetkili: true },
     { k: 'oneri', ad: 'Öneriler', ikon: 'ampul', renk: 'bg-yesil' }
   ];
 
@@ -1319,9 +1312,7 @@
       return;
     }
     if (!guncel()) return;
-    const hedef = await get('/api/hedefler/aktif', { onbellek: true }).catch(() => null);
-    if (!guncel()) return;
-    const populer = Array.isArray(d.populer) ? d.populer : [];
+    const islemler = HIZLI_ISLEMLER.filter((x) => !x.yetkili || ['admin', 'eczaci'].includes(kisi.rol));
     cerceve(
       'Eczane Özeti',
       'ozet',
@@ -1330,65 +1321,55 @@
         <a class="arama" href="#/urunler?ara=1">${svg('ara')}<span>İlaç, barkod veya etken madde ara</span></a>
         <a class="yuvarlak" href="#/tara" aria-label="Barkod tara">${svg('tara')}</a>
       </div>
-      <div class="vitrin">
-        <h2>${DONEM_BASLIK[donem]}</h2>
+      <section class="vitrin">
+        <div class="vitrin-ust"><h2>${DONEM_BASLIK[donem]}</h2>${donemSecici()}</div>
         <div class="tutar">${tl(d.toplam)}</div>
         <div class="fark">${d.adet} satış · ${esc(farkMetni(d.toplam, d.onceki.toplam, d.donem))}</div>
         ${d.iade > 0 ? `<div class="fark">İade ${tl(d.iade)} · Net ${tl(d.net)}</div>` : ''}
-        <a class="hap" href="#/satis">Satışa git</a>
-        ${ILAC_KUTUSU.replace('<svg', '<svg class="resim"')}
-      </div>
-      <div class="cipler" role="tablist">${[['gun', 'Bugün'], ['hafta', 'Hafta'], ['ay', 'Ay']]
-        .map(([k, a]) => `<button class="hap ${donem === k ? 'secili' : ''}" data-donem="${k}" role="tab" aria-selected="${donem === k}">${a}</button>`)
-        .join('')}</div>
+        <a class="vitrin-bag" href="#/satis"><span>Satış ayrıntıları</span>${svg('ileri')}</a>
+      </section>
+      <nav class="islem-izgara" aria-label="İşlemler">${islemler
+        .map((x, i) => `<a class="islem" href="#/${x.k}" ${islemler.length > 8 && i > 6 ? 'hidden' : ''}><span class="islem-ikon ${x.renk}">${svg(x.ikon)}</span><span class="islem-ad">${x.ad}</span></a>`)
+        .join('')}${islemler.length > 8 ? `<button type="button" class="islem" id="o-tumu" aria-expanded="false"><span class="islem-ikon bg-krem">${svg('menu')}</span><span class="islem-ad">Tümü</span></button>` : ''}</nav>
       <div class="kart-ikili">
-        <a class="kart kart-dokun" href="#/satis"><h2>Reçeteli ilaçlar</h2><div class="tutar">${tl(d.receteli)}</div></a>
-        <a class="kart kart-dokun" href="#/satis"><h2>Reçetesiz ürünler</h2><div class="tutar">${tl(d.recetesiz)}</div></a>
         <a class="kart kart-dokun bg-sari" href="#/urunler?filtre=kritik"><h2>Kritik stok</h2><div class="tutar">${d.kritik_stok}</div><div class="fark" style="max-width:none">ürün azaldı</div></a>
         <a class="kart kart-dokun bg-mavi" href="#/urunler?filtre=skt"><h2>SKT uyarısı</h2><div class="tutar">${d.skt_yakin}</div><div class="fark" style="max-width:none">parti 30 gün içinde</div></a>
       </div>
-      ${
-        hedef && hedef.hedef
-          ? `<a class="kart kart-dokun" href="#/satis" style="margin-top:14px"><h2>Aylık hedef · %${Math.round(hedef.yuzde)}</h2>
-              <div class="fark" style="max-width:none">${tl(hedef.gerceklesen)} / ${tl(hedef.hedef)}${hedef.gunluk_gereken ? ` · günde ${tl(hedef.gunluk_gereken)} gerekli` : ''}</div>
-              <div style="height:10px;border-radius:999px;background:var(--ana-acik);margin-top:10px;overflow:hidden"><div style="height:100%;width:${Math.min(100, hedef.yuzde)}%;background:var(--ana);border-radius:999px"></div></div></a>`
-          : ''
-      }
-      <a class="kart kart-dokun ai-tanitim" href="#/asistan" style="margin-top:14px;display:flex;align-items:center;gap:12px;background:linear-gradient(120deg,#e3efff,#efeaff 60%,#fff1e6)">
-        <span style="width:58px;flex:none">${AI_MASKOT}</span>
-        <span style="flex:1"><h2 style="margin:0">Eczam Asistan</h2><span class="fark" style="max-width:none;display:block">Stok, satış ve ilaçlar hakkında yapay zekaya sorun</span></span>
-        <span class="yuvarlak" style="width:38px;height:38px;background:#17191e;color:#fff">${svg('ai')}</span>
-      </a>
-      <div class="bolum"><h3>Hızlı işlemler</h3></div>
-      <nav class="islem-izgara" aria-label="Hızlı işlemler">${HIZLI_ISLEMLER.filter((x) => !x.yetkili || ['admin', 'eczaci'].includes(kisi.rol))
-        .map((x) => `<a class="islem" href="#/${x.k}"><span class="islem-ikon ${x.renk}">${svg(x.ikon)}</span><span class="islem-ad">${x.ad}</span></a>`)
-        .join('')}</nav>
-      <div class="bolum"><h3>Popüler ürünler</h3><a href="#/urunler">Tümünü gör</a></div>
-      ${populer.length ? `<div class="urun-izgara">${populer.map(urunKutu).join('')}</div>` : '<div class="bos-kart">Son 30 günde satış yok</div>'}`,
+      <div class="alt-eylem"><a class="hap siyah" href="#/hizli-satis">${svg('sepet')}<span>Yeni satış</span></a></div>`,
       { selam: true }
     );
-    uyg.querySelectorAll('[data-urun]').forEach((b) => (b.onclick = () => urunKarti(populer[Number(b.dataset.urun)])));
-    uyg.querySelectorAll('[data-donem]').forEach((b) =>
-      b.addEventListener('click', () => {
-        donem = b.dataset.donem;
-        yerelYaz('eczanem:donem', donem);
-        ozetEkrani();
-      })
-    );
+    donemBagla(ozetEkrani);
+    const tumu = $('#o-tumu');
+    if (tumu) tumu.onclick = () => {
+      const ac = tumu.getAttribute('aria-expanded') !== 'true';
+      uyg.querySelectorAll('a.islem').forEach((a, i) => { a.hidden = !ac && i > 6; });
+      tumu.setAttribute('aria-expanded', ac);
+      $('.islem-ad', tumu).textContent = ac ? 'Daha az' : 'Tümü';
+    };
   }
+  const donemSecici = () => `<div class="donem-sec" role="group" aria-label="Dönem">${[['gun', 'Bugün'], ['hafta', 'Hafta'], ['ay', 'Ay']]
+    .map(([k, a]) => `<button type="button" data-donem="${k}" aria-pressed="${donem === k}">${a}</button>`).join('')}</div>`;
+  const donemBagla = (yenile) => uyg.querySelectorAll('[data-donem]').forEach((b) => (b.onclick = () => {
+    donem = b.dataset.donem;
+    yerelYaz('eczanem:donem', donem);
+    yenile();
+  }));
 
   // ---------- Ekran: stok ve satis (grafik) ----------
   async function satisEkrani() {
-    cerceve('Stok & Satış', 'satis', '<div class="yukleniyor">Yükleniyor…</div>');
+    cerceve('Stok & Satış', 'satis', '<div class="yukleniyor">Yükleniyor…</div>', { geri: true });
     const guncel = ekranGuncelligi($('main', uyg));
     let d;
     try {
       d = await get('/api/mobil/ozet?donem=' + donem, { onbellek: true });
     } catch (e) {
-      if (guncel()) cerceve('Stok & Satış', 'satis', hataKutusu(e));
+      if (guncel()) cerceve('Stok & Satış', 'satis', hataKutusu(e), { geri: true });
       return;
     }
     if (!guncel()) return;
+    const hedef = await get('/api/hedefler/aktif', { onbellek: true }).catch(() => null);
+    if (!guncel()) return;
+    const populer = Array.isArray(d.populer) ? d.populer : [];
     const maks = Math.max(1, ...d.seri.map((s) => s.toplam));
     let secili = d.seri.length - 1;
     const BG = ['bg-turuncu', 'bg-pembe', 'bg-mavi', 'bg-sari'];
@@ -1396,11 +1377,8 @@
       'Stok & Satış',
       'satis',
       `${cevrimdisiNot(d)}
-      <div class="cipler">${[['gun', 'Gün'], ['hafta', 'Hafta'], ['ay', 'Ay']]
-        .map(([k, a]) => `<button class="hap ${donem === k ? 'secili' : ''}" data-donem="${k}">${a}</button>`)
-        .join('')}</div>
       <section class="kart bg-mor" aria-label="Satış grafiği">
-        <h2 style="font-size:17px;font-weight:600">Toplam satış</h2>
+        <div class="vitrin-ust"><h2>Toplam satış</h2>${donemSecici()}</div>
         <div class="tutar" id="g-tutar">${tl(d.toplam)}</div>
         <div class="grafik" id="grafik">${d.seri
           .map(
@@ -1410,21 +1388,25 @@
           )
           .join('')}</div>
       </section>
+      <div class="kart liste-kart">
+        <div class="satir"><div class="ad">Reçeteli ilaçlar</div><b>${tl(d.receteli)}</b></div>
+        <div class="satir"><div class="ad">Reçetesiz ürünler</div><b>${tl(d.recetesiz)}</b></div>
+        ${hedef && hedef.hedef ? `<div class="satir"><div class="ad">Aylık hedef · %${Math.round(hedef.yuzde)}<small>${tl(hedef.gerceklesen)} / ${tl(hedef.hedef)}${hedef.gunluk_gereken ? ` · günde ${tl(hedef.gunluk_gereken)} gerekli` : ''}</small>
+          <span class="hedef-cubuk"><i style="width:${Math.min(100, hedef.yuzde)}%"></i></span></div></div>` : ''}
+      </div>
       <h2 style="font-family:var(--font-baslik);margin:20px 4px 10px">Şubeler</h2>
       <div class="kart-ikili">${d.subeler
         .map(
           (s, i) => `<div class="kart ${BG[i % BG.length]}"><h2 style="font-size:16px">${esc(s.ad)}</h2><div class="tutar" style="font-size:24px">${tl(s.toplam)}</div>
             <div class="fark" style="max-width:none">${s.fark >= 0 ? '+' : '−'}${tl(Math.abs(s.fark))}</div></div>`
         )
-        .join('')}</div>`
+        .join('')}</div>
+      <div class="bolum"><h3>Popüler ürünler</h3></div>
+      ${populer.length ? `<div class="urun-izgara">${populer.map(urunKutu).join('')}</div>` : '<div class="bos-kart">Son 30 günde satış yok</div>'}`,
+      { geri: true }
     );
-    uyg.querySelectorAll('[data-donem]').forEach((b) =>
-      b.addEventListener('click', () => {
-        donem = b.dataset.donem;
-        yerelYaz('eczanem:donem', donem);
-        satisEkrani();
-      })
-    );
+    uyg.querySelectorAll('[data-urun]').forEach((b) => (b.onclick = () => urunKarti(populer[Number(b.dataset.urun)])));
+    donemBagla(satisEkrani);
     $('#grafik').addEventListener('click', (e) => {
       const c = e.target.closest('.cubuk');
       if (!c) return;
@@ -1775,11 +1757,25 @@
     return platform === 'android' || platform === 'ios' ? window.Capacitor.Plugins?.[ad] : null;
   };
   function paylasimVar() {
-    return Boolean(androidEklenti('Share') || navigator.share);
+    return Boolean(navigator.share || yerlesikEklenti('Share'));
   }
   function paylas(veri) {
-    const eklenti = androidEklenti('Share');
+    // iPhone uygulamasında http adresinde navigator.share yoktur; paylaşım uygulamanın eklentisinden açılır
+    const eklenti = androidEklenti('Share') || (navigator.share ? null : yerlesikEklenti('Share'));
     return eklenti ? eklenti.share(veri) : navigator.share(veri);
+  }
+  // Pano arayüzü http adresinde yoktur; o zaman eski kopyalama komutu kullanılır
+  async function metniKopyala(metin) {
+    if (navigator.clipboard?.writeText) return navigator.clipboard.writeText(metin);
+    const kutu = document.createElement('textarea');
+    kutu.value = metin;
+    kutu.readOnly = true;
+    kutu.style.cssText = 'position:fixed;top:0;opacity:0;font-size:16px';
+    (document.querySelector('.perde .sayfa') || document.body).appendChild(kutu);
+    kutu.select();
+    const oldu = document.execCommand('copy');
+    kutu.remove();
+    if (!oldu) throw new Error('Kopyalanamadı; metni seçip kopyalayabilirsiniz.');
   }
   async function whatsAppAc(url) {
     const eklenti = androidEklenti('Browser');
