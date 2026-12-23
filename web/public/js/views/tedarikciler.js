@@ -355,6 +355,7 @@
 
   function hareketEtiketi(h) {
     if (h.ters_odeme_id) return `Ödeme geri alma · #${h.ters_odeme_id}`;
+    if (h.ters_hareket_id) return `Ters kayıt · #${h.ters_hareket_id}`;
     if (h.geri_alindi) return '<span class="badge muted">Ödeme geri alındı</span>';
     if (h.hareket_turu === 'iade') return 'İade';
     if (h.hareket_turu === 'duzeltme') return 'Düzeltme';

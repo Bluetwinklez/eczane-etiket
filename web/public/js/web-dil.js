@@ -2108,7 +2108,23 @@ const WebDil = (() => {
     "Aktif (kasada seçilebilir)": "Active (selectable at the till)",
     "Kurum adı": "Insurer name",
     "Vergi no (isteğe bağlı)": "Tax number (optional)",
-    "Ödeme vadesi (gün)": "Payment term (days)"
+    "Ödeme vadesi (gün)": "Payment term (days)",
+    "Depoya iadeyi geri al": "Undo the supplier return",
+    "İmhayı geri al": "Undo the disposal",
+    "Depoya iade geri alındı": "Supplier return undone",
+    "İmha geri alındı": "Disposal undone",
+    "Depo hesabına bugünün tarihiyle {tutar} ters kayıt yazılır; eski kayıt değişmez.": "A reversing entry of {tutar} is written to the supplier account with today's date; the old entry does not change.",
+    "Bu iadenin depo hesabındaki kaydı daha önce geri alınmış; hesaba yeni kayıt yazılmaz.": "The supplier account entry of this return was already reversed; no new entry is written.",
+    "Bu iadenin depo hesabındaki kaydı bulunamadı; hesaba kayıt yazılmaz. Depo hesabını kontrol edin.": "The supplier account entry of this return was not found; nothing is written to the account. Check the supplier account.",
+    "İTS'ye bildirildi": "Reported to ITS",
+    "İTS'ye ulaşmış olabilir": "May have reached ITS",
+    "gönderim sırasında bekliyor": "waiting to be sent",
+    "Program İTS'ye bir şey göndermez. Bu kutular için İTS bildirimi yapıldıysa bildirimi ayrıca iptal etmeniz gerekir.": "The program sends nothing to ITS. If these boxes were reported to ITS, you must cancel that notification separately.",
+    "seri no": "serial no.",
+    "Kutular çıktıkları partiye geri eklenir. Kutuların elinizde olduğunu kontrol edin; stoğu elle düzelttiyseniz geri almayın, stok iki kez artar.": "The boxes are added back to the batch they left. Check that you have the boxes; if you already corrected stock by hand, do not undo, or stock will increase twice.",
+    "Geri alma nedeni (zorunlu)": "Reason for undoing (required)",
+    "Bu kayıt zaten geri alınmış.": "This record has already been undone.",
+    "Geri alma nedenini yazın (3-300 karakter)": "Enter the reason for undoing (3-300 characters)"
   };
 
   let dil = 'tr';

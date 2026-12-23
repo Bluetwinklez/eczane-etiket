@@ -25,7 +25,7 @@ const db = new Proxy(baseDb, { get(target, key) {
 
 // Sema surumu: tablo, sutun, dizin, gorunum, tetikleyici veya baslangic verisi degistiginde artirilir.
 // Mevcut veritabani ayni surumdeyse her acilista yuzlerce DDL ve tablo taramasi tekrarlanmaz.
-const SEMA_SURUMU = 32;
+const SEMA_SURUMU = 35;
 // WAL dosyası denetim noktasından sonra en çok 16 MiB'a kısaltılır (yalnız dosya veritabanında).
 if (dbPath !== ':memory:') baseDb.exec('PRAGMA journal_size_limit = 16777216');
 
@@ -245,6 +245,16 @@ function bildirimCihaziCheckGocunuYap() {
   } finally {
     db.exec('PRAGMA foreign_keys = ON');
   }
+}
+
+// Sürüm 35'ten önceki depoya iadelerin hesap satırı yalnız açıklamadaki iade numarasıyla bulunur; bağ bir kez kurulur
+// (göçte ve eski yedek geri yüklenince). Hesap satırına dokunulmaz.
+function depoIadeCariBagiKur() {
+  db.exec(`UPDATE depo_iadeleri SET cari_hareket_id = (
+      SELECT MAX(h.id) FROM tedarikci_hareketleri h
+      WHERE h.sube_id = depo_iadeleri.sube_id AND h.tedarikci_id = depo_iadeleri.tedarikci_id AND h.tip = 'odeme' AND h.odeme_sekli = 'iade'
+        AND h.aciklama = 'Miadı yaklaşan ürün iadesi #' || depo_iadeleri.id AND ABS(h.tutar - depo_iadeleri.toplam) < 0.005)
+    WHERE cari_hareket_id IS NULL AND tedarikci_id IS NOT NULL AND toplam > 0`);
 }
 
 function semaKur() {
@@ -1465,6 +1475,15 @@ db.exec(`
     olusturma_tarihi TEXT NOT NULL DEFAULT (datetime('now'))
   );
 `);
+// Depoya iade ve imhayı geri alma (SEMA_SURUMU 35): kayıt silinmez, bu alanlarla işaretlenir (NULL = geçerli kayıt).
+// cari_hareket_id: iadenin depo hesabındaki satırı (NULL = hesaba işlenmemiş ya da satır silinmiş)
+for (const tablo of ['depo_iadeleri', 'imhalar']) {
+  sutunEkleGerekirse(tablo, 'geri_alma_tarihi', 'TEXT');
+  sutunEkleGerekirse(tablo, 'geri_alma_nedeni', 'TEXT');
+  sutunEkleGerekirse(tablo, 'geri_alan_kullanici_id', 'INTEGER REFERENCES kullanicilar(id) ON DELETE SET NULL');
+}
+sutunEkleGerekirse('depo_iadeleri', 'cari_hareket_id', 'INTEGER REFERENCES tedarikci_hareketleri(id) ON DELETE SET NULL');
+depoIadeCariBagiKur();
 sutunEkleGerekirse('kullanicilar', 'push_tercihleri', 'TEXT');
 db.exec(`
   CREATE TABLE IF NOT EXISTS bildirim_cihazlari (
@@ -2982,4 +3001,4 @@ function bakimiDurdur() {
 }
 if (process.env.ECZAM_VT_BAKIMI !== '0') bakimiBaslat();
 
-module.exports = { SEMA_SURUMU, WAL_TIPIK_BAYT, WAL_YOGUN_BAYT, walBayti, vtDurumu, walBakimi, vtOptimize, bosAlanBakimiGerekli, bosAlanBakimi, bakimiBaslat, bakimiDurdur, aktarimIzleriniTemizle, aktarimGuncelMiSql, baseDb, dbContext, db, hashPassword, verifyPassword, ayarOku, ayarYaz, ayarIstekBaglami, ekstreIzlemeDeposu, baslangicReceteKurallari, baslangicBasvuru, baslangicCaprazSatis, demoMetinleriniDuzelt: require('./ornekVeri').demoMetinleriniDuzelt };
+module.exports = { SEMA_SURUMU, WAL_TIPIK_BAYT, WAL_YOGUN_BAYT, walBayti, vtDurumu, walBakimi, vtOptimize, bosAlanBakimiGerekli, bosAlanBakimi, bakimiBaslat, bakimiDurdur, aktarimIzleriniTemizle, aktarimGuncelMiSql, baseDb, dbContext, db, hashPassword, verifyPassword, ayarOku, ayarYaz, ayarIstekBaglami, ekstreIzlemeDeposu, baslangicReceteKurallari, baslangicBasvuru, baslangicCaprazSatis, depoIadeCariBagiKur, demoMetinleriniDuzelt: require('./ornekVeri').demoMetinleriniDuzelt };
