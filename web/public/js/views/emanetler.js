@@ -2,8 +2,51 @@
   // Acik emanet icin karsi eczaneye tek tikla WhatsApp / SMS (hazir metin; eczaci gozden gecirip gonderir)
   function emanetIletisi(e) {
     if (!e.telefon || !window.EczamWA) return '';
-    const mesaj = window.EczamWA.SABLONLAR.emanet({ ad: e.karsi_eczane, ilac: e.ilac_adi, adet: e.adet, tarih: e.tarih, yon: e.yon });
+    const mesaj = window.EczamWA.SABLONLAR.emanet({ ad: e.karsi_eczane, ilac: e.ilac_adi, adet: e.acik_adet, tarih: e.tarih, yon: e.yon });
     return window.EczamWA.dugme(e.telefon, mesaj) + window.EczamWA.smsDugme(e.telefon, mesaj);
+  }
+
+  // Kapatma adımları: tarih, kullanıcı, adet
+  function adimlar(e) {
+    if (!e.adimlar.length) return '';
+    const olay = (a) => a.sekil === 'mahsup' ? '{adet} kutu mahsup edildi' : e.yon === 'alinan' ? '{adet} kutu geri verildi' : '{adet} kutu geri geldi';
+    return `<ul class="em-adimlar" aria-label="${WebDil.t('Kapatma geçmişi')}">${e.adimlar.map((a) =>
+      `<li><small>${UI.tarih(a.tarih)} · ${UI.esc(a.kullanici)} · ${UI.esc(WebDil.t(olay(a), { adet: a.adet }))}</small></li>`).join('')}</ul>`;
+  }
+
+  // Açık kutuların tamamını ya da bir kısmını kapatır: karekodsuz kutular adetle, karekodlular okutularak
+  function kapatmaPenceresi(e, sekil, yenile) {
+    const mahsup = sekil === 'mahsup';
+    const karekodlu = !mahsup && e.acik_karekodlu;
+    const modal = UI.openModal(`<h3>${UI.esc(WebDil.t(mahsup ? 'Mahsup edilen kutular' : e.yon === 'alinan' ? 'Geri verilen kutular' : 'Geri gelen kutular'))}</h3>
+      <p>${UI.esc(e.karsi_eczane)} · ${UI.esc(e.ilac_adi)} · ${e.acik_adet} ${WebDil.t('kutu açık')}</p>
+      <form>
+        ${e.acik_karekodsuz ? `<label>${WebDil.t(e.karekod_sayisi ? 'Karekodsuz kutu adedi' : 'Kutu adedi')}
+          <input name="adet" type="number" inputmode="numeric" min="${karekodlu ? 0 : 1}" max="${e.acik_karekodsuz}" value="${karekodlu ? 0 : e.acik_karekodsuz}" required /></label>` : ''}
+        ${karekodlu ? `<label>${WebDil.t('Kutu karekodları (her satıra bir kutu)')}<textarea name="kodlar" rows="6"${e.acik_karekodsuz ? '' : ' required'}></textarea></label>` : ''}
+        <p class="form-ipucu">${WebDil.t(mahsup ? 'Mahsupta stoğa dokunulmaz.' : 'Yazdığınız kadar kutu stoğa işlenir; kalanı açık kalır.')}</p>
+        <div class="modal-actions">
+          ${mahsup && e.acik_karekodlu ? `<button type="button" class="secondary" data-tumu>${WebDil.t('Karekodlular dahil tümünü mahsup et')}</button>` : ''}
+          <button type="submit">${WebDil.t(mahsup ? 'Mahsubu kaydet' : 'İadeyi kaydet')}</button>
+        </div>
+      </form>`);
+    const gonder = async (yol, govde) => {
+      try {
+        await Api.post(`/api/emanetler/${e.id}/${yol}`, govde);
+        UI.closeModal(modal);
+        UI.toast(WebDil.t('Emanet kaydı güncellendi'), 'success');
+        await yenile();
+      } catch (err) { UI.toast(err.message, 'error'); }
+    };
+    modal.querySelector('form').addEventListener('submit', UI.kilitli(async (ce) => {
+      ce.preventDefault();
+      const { adet, kodlar } = ce.target.elements;
+      const govde = { sekil };
+      if (Number(adet?.value)) govde.adet = Number(adet.value);
+      if (kodlar) govde.karekodlar = kodlar.value.split(/\r?\n/).map((k) => k.trim()).filter(Boolean);
+      await gonder('kismi-kapat', govde);
+    }));
+    modal.querySelector('[data-tumu]')?.addEventListener('click', UI.kilitli(() => gonder('kapat', { sekil: 'mahsup' })));
   }
 
   const view = {
@@ -15,14 +58,14 @@
             <div><label for="em-yon">Yön</label><select id="em-yon" name="yon"><option value="alinan">Alınan (başka eczaneden aldık)</option><option value="verilen">Verilen (başka eczaneye verdik)</option></select></div>
             <div><label for="em-karsi-eczane">Karşı Eczane</label><input id="em-karsi-eczane" name="karsi_eczane" list="em-eczaneler" required /><datalist id="em-eczaneler"></datalist></div>
             <div><label for="em-karsi-gln">${WebDil.t('Karşı eczane GLN')}</label><input id="em-karsi-gln" name="karsi_gln" maxlength="13" inputmode="numeric" /></div>
-            <div><label for="em-karekodlar">${WebDil.t('Kutu karekodları (her satıra bir kutu)')}</label><textarea id="em-karekodlar" name="karekodlar" rows="3"></textarea></div>
+            <div><label for="em-karekodlar">${WebDil.t('Kutu karekodları (her satıra bir kutu)')}</label><textarea id="em-karekodlar" name="karekodlar" rows="3"></textarea><label class="checkbox-label"><input type="checkbox" name="karekodsuz_kalan" /> ${WebDil.t('Okutulmayan kutular karekodsuz')}</label></div>
             <div><label for="em-telefon">Telefon</label><input id="em-telefon" name="telefon" /></div>
             <div><label>Ürün</label>${window.UrunSecici.html({ name: 'ilac_id' })}</div>
             <div><label for="em-adet">Adet</label><input id="em-adet" name="adet" type="number" min="1" max="1000000" value="1" required /></div>
             <div><label for="em-notlar">Not</label><input id="em-notlar" name="notlar" /></div>
             <div><button type="submit">Kaydet</button></div>
           </form>
-          <p class="form-ipucu">Alınan emanet stoğa girer, verilen emanet stoktan düşer. Kapatırken "ürün olarak iade" seçilirse stok ters işlenir; "mahsup" (para veya başka ürünle kapandı) seçilirse stoğa dokunulmaz.</p>
+          <p class="form-ipucu">Alınan emanet stoğa girer, verilen emanet stoktan düşer. Kapatırken "Geri verdik" / "Geri geldi" seçilirse yazılan adet kadar stok ters işlenir; "Mahsup" (para veya başka ürünle kapandı) seçilirse stoğa dokunulmaz. Kalan kutular açık kalır.</p>
         </div>
         <div class="card">
           <h3>Eczane Bazında Açık Emanetler</h3>
@@ -34,8 +77,10 @@
         </div>
       `;
 
+      let kayitlar = [];
       const yenile = async () => {
         const { emanetler, eczaneler } = await Api.get('/api/emanetler');
+        kayitlar = emanetler;
         document.getElementById('em-eczaneler').innerHTML = [...new Set(emanetler.map((e) => e.karsi_eczane))].map((a) => `<option value="${UI.esc(a)}">`).join('');
         document.getElementById('em-ozet').innerHTML = eczaneler.length
           ? eczaneler
@@ -55,12 +100,12 @@
                   <td>${e.yon === 'alinan' ? '<span class="badge warn">Alınan</span>' : '<span class="badge muted">Verilen</span>'}</td>
                   <td>${UI.esc(e.karsi_eczane)}${e.telefon ? `<br><small>${UI.esc(e.telefon)}</small>` : ''}${e.karsi_gln ? `<br><small>GLN ${UI.esc(e.karsi_gln)} · ${UI.esc(WebDil.t(({ bekliyor: 'Yanıt bekliyor', kabul: 'Kabul kaydedildi', ret: 'Ret kaydedildi' })[e.kabul_durumu]))}</small>` : ''}</td>
                   <td>${UI.esc(e.ilac_adi)}</td>
-                  <td class="num">${e.adet}${e.karekod_sayisi && e.durum === 'acik' ? ` · ${e.adet - e.iade_adedi} ${WebDil.t('kutu açık')}` : ''}</td>
-                  <td>${e.durum === 'acik' ? '<span class="badge danger">Açık</span>' : `<span class="badge ok">Kapandı</span> <small>${e.kapanis_sekli === 'mahsup' ? 'mahsup' : 'ürün iadesi'}</small>`}</td>
+                  <td class="num">${e.adet}${e.durum === 'acik' && (e.karekod_sayisi || e.acik_adet < e.adet) ? ` · ${e.acik_adet} ${WebDil.t('kutu açık')}` : ''}</td>
+                  <td>${e.durum === 'acik' ? '<span class="badge danger">Açık</span>' : `<span class="badge ok">Kapandı</span> <small>${e.kapanis_sekli === 'mahsup' ? 'mahsup' : 'ürün iadesi'}</small>`}${adimlar(e)}</td>
                   <td>${UI.esc(e.notlar || '')}</td>
                   <td class="actions-col">${
                     e.durum === 'acik'
-                      ? `<button class="secondary" data-kapat="${e.id}" data-sekil="${e.karekod_sayisi ? 'karekod' : 'urun_iade'}">${e.yon === 'alinan' ? 'Geri verdik' : 'Geri geldi'}</button>
+                      ? `<button class="secondary" data-kapat="${e.id}" data-sekil="urun_iade">${e.yon === 'alinan' ? 'Geri verdik' : 'Geri geldi'}</button>
                          <button class="secondary" data-kapat="${e.id}" data-sekil="mahsup">Mahsup</button>
                          ${e.karsi_gln ? `<button class="secondary" data-karsi="${e.id}">${WebDil.t('Karşı taraf yanıtını kaydet')}</button>` : ''}
                          ${emanetIletisi(e)}`
@@ -84,6 +129,7 @@
             ilac_id: Number(fd.get('ilac_id')),
             adet: Number(fd.get('adet')),
             karsi_gln: fd.get('karsi_gln'),
+            karekodsuz_kalan: fd.has('karekodsuz_kalan'),
             karekodlar: String(fd.get('karekodlar') || '').split(/\r?\n/).map((k) => k.trim()).filter(Boolean),
             notlar: fd.get('notlar') || null
           });
@@ -113,23 +159,10 @@
         }
         const b = e.target.closest('[data-kapat]');
         if (!b) return;
-        if (b.dataset.sekil === 'karekod') {
-          const modal = UI.openModal(`<h3>${WebDil.t('İade edilen kutuları okutun')}</h3>
-            <form><label>${WebDil.t('Kutu karekodları (her satıra bir kutu)')}<textarea name="kodlar" rows="6" required></textarea></label>
-            <button type="submit">${WebDil.t('İadeyi kaydet')}</button></form>`);
-          modal.querySelector('form').addEventListener('submit', UI.kilitli(async (ce) => {
-            ce.preventDefault();
-            try {
-              const karekodlar = ce.currentTarget.kodlar.value.split(/\r?\n/).map((k) => k.trim()).filter(Boolean);
-              await Api.post(`/api/emanetler/${b.dataset.kapat}/kismi-kapat`, { karekodlar });
-              UI.closeModal(modal);
-              await yenile();
-            } catch (err) { UI.toast(err.message, 'error'); }
-          }));
-          return;
-        }
-        const metin = b.dataset.sekil === 'mahsup' ? 'Emanet mahsup edilerek kapatılsın mı? (stoğa dokunulmaz)' : 'Emanet ürün iadesiyle kapatılsın mı? (stok güncellenir)';
-        if (!(await UI.onay(metin))) return;
+        const kayit = kayitlar.find((x) => x.id === Number(b.dataset.kapat));
+        if (!kayit) return;
+        if (b.dataset.sekil !== 'mahsup' || kayit.acik_karekodsuz) return kapatmaPenceresi(kayit, b.dataset.sekil, yenile);
+        if (!(await UI.onay('Emanet mahsup edilerek kapatılsın mı? (stoğa dokunulmaz)'))) return;
         try {
           await Api.post(`/api/emanetler/${b.dataset.kapat}/kapat`, { sekil: b.dataset.sekil });
           UI.toast('Emanet kapatıldı', 'success');
