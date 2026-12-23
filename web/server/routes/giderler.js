@@ -26,12 +26,12 @@ const ALT_KATEGORILER = {
   dogalgaz: { ad: 'Doğalgaz', kategori: 'fatura', tip: 'degisken', anahtar: ['doğalgaz', 'doğal gaz', 'gaz dağıtım', 'gaz tüketim'] },
   internet: { ad: 'İnternet', kategori: 'fatura', tip: 'sabit', anahtar: ['internet', 'fiber', 'adsl', 'vdsl', 'genişbant', 'geniş bant'] },
   telefon: { ad: 'Telefon', kategori: 'fatura', tip: 'sabit', anahtar: ['telefon', 'gsm', 'mobil hat', 'sabit hat', 'konuşma'] },
-  kira: { ad: 'Kira', kategori: 'kira', tip: 'sabit', anahtar: ['kira', 'kiralama', 'işyeri kirası'] },
+  kira: { ad: 'Kira', kategori: 'kira', tip: 'sabit', anahtar: [' kira ', ' kirası', 'kiralama'] },
   kirtasiye: { ad: 'Kırtasiye', kategori: 'diger', tip: 'degisken', anahtar: ['kırtasiye', 'fotokopi kağıdı', 'zarf', 'klasör'] },
   temizlik: { ad: 'Temizlik', kategori: 'diger', tip: 'degisken', anahtar: ['temizlik', 'deterjan', 'dezenfektan', 'çamaşır suyu'] },
   yazilim: { ad: 'Yazılım', kategori: 'diger', tip: 'sabit', anahtar: ['yazılım', 'lisans', 'abonelik', 'bulut hizmet'] },
   teknik_servis: { ad: 'Teknik servis', kategori: 'diger', tip: 'degisken', anahtar: ['teknik servis', 'servis bedeli', 'arıza', 'kurulum'] },
-  kargo: { ad: 'Kargo', kategori: 'diger', tip: 'degisken', anahtar: ['kargo', 'kurye', 'gönderi'] },
+  kargo: { ad: 'Kargo', kategori: 'diger', tip: 'degisken', anahtar: ['kargo', 'kurye', ' gönderi '] },
   sarf_malzemeleri: { ad: 'Sarf malzemeleri', kategori: 'diger', tip: 'degisken', anahtar: ['sarf', 'toner', 'kartuş', 'termal rulo', 'poşet'] },
   bakim_onarim: { ad: 'Bakım ve onarım', kategori: 'diger', tip: 'degisken', anahtar: ['bakım', 'onarım', 'tamir', 'tadilat'] },
   diger: { ad: 'Diğer', kategori: 'diger', tip: null, anahtar: [] }
@@ -148,7 +148,9 @@ function giderEkle({ sube_id, kategori, aciklama, tutar, tarih, alt_kategori = n
   return db.prepare('SELECT * FROM giderler WHERE id = ?').get(info.lastInsertRowid);
 }
 
-const kucuk = (m) => String(m || '').toLocaleLowerCase('tr-TR');
+// Basinda ve sonunda bosluk olan anahtar tam sozcuk arar ("kiraz" kira, "gonderilen havale" kargo degildir).
+// Banka yazilari ve bazi belgeler Turkce harfsizdir: "KIRA" ile "Kira", "DOGALGAZ" ile "doğalgaz" ayni sayilir
+const sade = (m) => String(m || '').toLocaleLowerCase('tr-TR').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ı/g, 'i').replace(/[^a-z0-9]+/g, ' ');
 
 // Kategori onerisi: ayni firmanin onceki gider kaydi, yoksa belge metnindeki anahtar sozcukler.
 function giderOnerisi(f, kalemler) {
@@ -161,15 +163,15 @@ function giderOnerisi(f, kalemler) {
       if (a) return { alt_kategori: onceki.alt_kategori, ad: a.ad, kategori: a.kategori, gider_tipi: onceki.gider_tipi ?? a.tip, kaynak: 'gecmis', neden: 'Aynı firmanın önceki gider kaydı' };
     }
   }
-  const metin = ` ${kucuk([f.tedarikci_ad, f.notlar, ...kalemler.map((k) => k.urun_adi)].filter(Boolean).join(' '))} `;
+  const metin = ` ${sade([f.tedarikci_ad, f.notlar, ...kalemler.map((k) => k.urun_adi)].filter(Boolean).join(' '))} `;
   let enIyi = null;
   for (const [kod, a] of Object.entries(ALT_KATEGORILER)) {
-    const bulunan = a.anahtar.filter((s) => metin.includes(s));
+    const bulunan = a.anahtar.filter((s) => metin.includes(sade(s)));
     if (bulunan.length && (!enIyi || bulunan.length > enIyi.bulunan.length)) enIyi = { kod, bulunan };
   }
   if (!enIyi) return { alt_kategori: 'diger', ad: 'Diğer', kategori: 'diger', gider_tipi: null, kaynak: 'yok', neden: 'Belge metninde kategori ipucu bulunamadı; kategoriyi seçin' };
   const a = ALT_KATEGORILER[enIyi.kod];
-  return { alt_kategori: enIyi.kod, ad: a.ad, kategori: a.kategori, gider_tipi: a.tip, kaynak: 'anahtar', neden: `Belgede geçen: ${enIyi.bulunan.join(', ')}` };
+  return { alt_kategori: enIyi.kod, ad: a.ad, kategori: a.kategori, gider_tipi: a.tip, kaynak: 'anahtar', neden: `Belgede geçen: ${enIyi.bulunan.map((s) => s.trim()).join(', ')}` };
 }
 
 router.get('/kategoriler', (_req, res) => {

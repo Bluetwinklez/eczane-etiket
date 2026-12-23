@@ -293,3 +293,12 @@ test('öneri: firma adı, aynı yazılı önceki seçim; belirsizse öneri yok',
   const ad = iyi(await eczaci.get(yol(hareket(-yeniTutar(), 'EFT ZUMRUTOVA ECZA'))));
   assert.deepEqual([ad.tur, ad.tedarikci], ['tedarikci_odeme', { id: t, kaynak: 'ad' }]);
 });
+
+test('kategori önerisi Türkçe harfsiz banka yazısını tanır, benzeyen sözcüğe takılmaz', () => {
+  const { giderOnerisi } = require('../server/routes/giderler');
+  const oneri = (yazi) => giderOnerisi({ sube_id: 1, tedarikci_ad: yazi }, []).alt_kategori;
+  for (const [yazi, beklenen] of [['KIRA ODEMESI', 'kira'], ['KİRA-OCAK', 'kira'], ['Dükkan kirası', 'kira'], ['ELEKTRIK FATURASI', 'elektrik'], ['DOGALGAZ', 'dogalgaz'],
+    ['SURAT KARGO', 'kargo'], ['KIRAZ GIDA', 'diger'], ['GONDERILEN HAVALE', 'diger'], ['SUBAT ODEMESI', 'diger']]) {
+    assert.equal(oneri(yazi), beklenen, yazi);
+  }
+});
