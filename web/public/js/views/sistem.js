@@ -48,12 +48,13 @@
       'Fatura klasörü kullanacaksanız sunucunun okuyabileceği klasörü seçin. Önce bir örnek fatura ile kontrol edin.',
       'Faturalar e-postayla geliyorsa posta kutusunu ve izinli gönderenleri yazın. Açmadan önce Bağlantıyı dene düğmesini kullanın; gelen faturaları kontrol edip siz onaylarsınız.'
     ]],
-    ['guvenlik', 'Güvenlik', ['https-kart', 'iki-adim-politika', 'kvkk-saklama', 'ekran-kilit-kart', 'asistan-izin-kart', 'fatura-yz-izin-kart'], [
+    ['guvenlik', 'Güvenlik', ['https-kart', 'iki-adim-politika', 'kvkk-saklama', 'ekran-kilit-kart', 'asistan-izin-kart', 'asistan-serbest-kart', 'fatura-yz-izin-kart'], [
       'HTTPS kartında bağlantı durumunu inceleyin. Yönlendirmeyi değiştirmeden önce kullandığınız bilgisayar ve telefonun güvenli adrese eriştiğini kontrol edin.',
       'Yöneticiler için iki adımlı girişi zorunlu yapmadan önce doğrulama uygulamalarının ve kurtarma kodlarının hazır olduğunu doğrulayın.',
       'KVKK saklama alanını eczanenizin kayıt saklama planıyla karşılaştırın. Süreyi kısaltmadan önce hangi kayıtların etkileneceğini kontrol edin.',
       'Ortak bilgisayarda boşta ekran kilidi süresini seçin. Ayar bu tarayıcıya uygulanır.',
       'Asistan araç izinlerinde, bu şubede her rolün hangi araçları kullanabileceğini seçip kaydedin. Bir izin değişince açık işlem önizlemelerini yeniden hazırlayın.',
+      'Serbest sohbet kapalı gelir. Açmadan önce hangi bilgilerin gönderildiğini okuyun ve personele hasta bilgisi yazmamasını söyleyin.',
       'Faturaları yapay zekâ ile okuma iznini bu şube için bir kez açın ya da kapatın. Açıkken belge başına onay sorulmaz; kişisel bilgiler maskelenmiş kopya gönderilir.'
     ]],
     ['sistem', 'Sistem', ['sistem-ozet', 'sunucu-kart', 'hiz-saglik', 'yavas-istekler', 'ayar-aktarim', 'ayar-gecmisi', 'ornek-veri-kart', 'tablo-kart'], [
@@ -528,6 +529,51 @@
     }));
   }
 
+  // Serbest sohbet izni: yalnız yönetici, yalnız bu şube. Açmadan önce ne gönderildiği sorulur; kapatma hemen geçerlidir.
+  async function serbestSohbetKarti(container) {
+    const kart = container.querySelector('#asistan-serbest-kart');
+    const kutu = kart.querySelector('#asistan-serbest');
+    const durum = kart.querySelector('#asistan-serbest-durum');
+    const adres = '/api/asistan/serbest-sohbet';
+    const goster = (d) => {
+      kutu.checked = d.acik;
+      durum.textContent = (d.acik ? 'Serbest sohbet açık' : 'Serbest sohbet kapalı; sorular bu bilgisayardan çıkmaz')
+        + (d.tarih ? ` (${d.kullanici_adi || 'bilinmeyen kullanıcı'}, ${UI.tarih(d.tarih)})` : '')
+        + (d.anahtarVar ? '' : '. Yapay zekâ bağlantısı kurulmadan soru gönderilmez.');
+    };
+    let ayar;
+    try {
+      ayar = await Api.get(adres);
+    } catch {
+      return; // yonetici degilse kart gizli kalir
+    }
+    kart.hidden = false;
+    goster(ayar);
+    kutu.addEventListener('change', UI.kilitli(async () => {
+      const acik = kutu.checked;
+      if (acik && !await UI.onay(
+        'Gönderilir: programın yanıtlayamadığı sorunun metni, son birkaç mesaj ve yanıt için okunan stok, satış, sipariş, tedarikçi ve fatura bilgileri. ' +
+        'Gönderilmez: müşteri, hasta, reçete ve veresiye kayıtları. TC kimlik no, telefon, e-posta, adres ve kayıtlı müşteri adları gizlenir. ' +
+        'Programda kayıtlı olmayan bir ad tanınmayabilir; bu yüzden personel soruya hasta adı, hastalık ya da reçete bilgisi yazmamalıdır.',
+        { baslik: 'Serbest sohbet açılsın mı?', onayMetni: 'Serbest sohbeti aç', vazgecMetni: 'Vazgeç' })) {
+        kutu.checked = false;
+        return;
+      }
+      kutu.disabled = true;
+      try {
+        ayar = await Api.put(adres, { acik });
+        UI.toast(acik ? 'Serbest sohbet açıldı' : 'Serbest sohbet kapatıldı', 'success');
+        goster(ayar);
+        ayarGecmisiniCiz(container);
+      } catch (err) {
+        goster(ayar);
+        durum.textContent = err.message;
+      } finally {
+        kutu.disabled = false;
+      }
+    }));
+  }
+
   // Faturaları yapay zekâ ile okuma kalıcı izni (yalnız yönetici; şube bazında, kim ve ne zaman işlem kaydında)
   async function faturaYzIzinKarti(container) {
     const kart = container.querySelector('#fatura-yz-izin-kart');
@@ -714,7 +760,7 @@
           <li>Sunucuyu yeniden başlatın; durum kartı kaynağı otomatik olarak <b>Sunucu ortam değişkeni</b> şeklinde gösterir.</li>
         </ol></details>
       ${b.bagli ? '<div id="ai-toplu" style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border)"></div>' : ''}
-      <p class="form-ipucu" style="margin-top:10px">Dış sağlayıcı yalnızca sunucuda oluşturulan izinli özetleri alır; müşteri/hasta kişisel verisi gönderilmez. Kasiyerler kâr ve maliyet rakamlarını göremez.</p>`;
+      <p class="form-ipucu" style="margin-top:10px">Serbest sohbet kapalıyken dış sağlayıcı yalnızca sunucuda oluşturulan izinli özetleri alır; soru metni gönderilmez. Müşteri, hasta ve reçete kayıtları hiçbir durumda gönderilmez. Kasiyerler kâr ve maliyet rakamlarını göremez.</p>`;
     if (b.bagli) {
       const kutu = kart.querySelector('#ai-toplu');
       const container = kart.closest('main');
@@ -1137,6 +1183,12 @@
           </form>
           <p role="status">İzinler yükleniyor…</p>
         </section>
+        <section class="card" id="asistan-serbest-kart" aria-labelledby="asistan-serbest-baslik" data-ayar-sozcukleri="yapay zeka asistan sohbet soru gizlilik" hidden>
+          <h3 id="asistan-serbest-baslik">Serbest sohbet</h3>
+          <p class="form-ipucu" data-ayar-aciklama>Kapalıyken asistan soruları bu bilgisayarda yanıtlar ve soru metni dışarı çıkmaz. Açıkken yalnız burada yanıtlanamayan sorular, kişisel bilgiler gizlenerek gönderilir. Asistan kayıt değiştiremez. Yalnız bu şubede geçerlidir.</p>
+          <label><input type="checkbox" id="asistan-serbest" style="width:auto" /> Serbest sohbet: sorular yapay zekâ hizmetine gönderilsin</label>
+          <p class="form-ipucu" id="asistan-serbest-durum" role="status"></p>
+        </section>
         <section class="card" id="fatura-yz-izin-kart" aria-labelledby="fatura-yz-izin-baslik" data-ayar-sozcukleri="yapay zeka fatura okuma izin kişisel bilgi maskeleme" hidden>
           <h3 id="fatura-yz-izin-baslik">Faturaları yapay zekâ ile oku</h3>
           <p class="form-ipucu" data-ayar-aciklama>Kalıcı izin yalnız bu şubede geçerlidir. Açıkken yüklenen, yeniden okunan ve kuyruktaki faturalar belge başına onay sorulmadan yapay zekâya gönderilir. Her gönderimde TC kimlik no, telefon, e-posta, IBAN, kişi adı ve kişi adresi önce maskelenir; maskelenemeyen belge gönderilmez. Kapalıyken her belge için ayrı onay istenir.</p>
@@ -1285,6 +1337,7 @@
       }));
       aiKartiCiz();
       asistanIzinKarti(container);
+      serbestSohbetKarti(container);
       faturaYzIzinKarti(container);
       faturaOgrenmeKarti(container);
       saklamaKartiCiz(container.querySelector('#kvkk-saklama')).catch((err) => UI.toast(err.message, 'error'));

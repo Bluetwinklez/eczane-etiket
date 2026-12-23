@@ -1095,5 +1095,6 @@ router.get('/:id/hareketler', (req, res) => {
 module.exports = router;
 module.exports.katalogOzeti = katalogOzeti;
 module.exports.sktUyarilari = sktUyarilari;
+module.exports.korSayimAktifMi = korSayimAktifMi;
 module.exports.ilacGuncelle = ilacGuncelle;
 module.exports.agirIsler = { csv: ilacCsv, tamListe: ilacTamListe };

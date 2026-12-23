@@ -142,6 +142,8 @@ function oku(resim) {
     const kutular = await I.detCalistir(motor, img);
     const kelimeler = [];
     for (const k of kutular) {
+      // Olay döngüsü döner: ana süreç kapanınca OCR süreci sayfa bitmeden çıkabilir
+      await new Promise((r) => setImmediate(r));
       const o = await I.recCalistir(motor, img, k);
       const [, T, C] = o.dims;
       Object.assign(k, I.ctcCoz(o.data, T, C, motor.sozluk));

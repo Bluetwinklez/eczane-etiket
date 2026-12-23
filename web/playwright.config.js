@@ -18,6 +18,7 @@ module.exports = defineConfig({
       'fatura-satir-tutari.spec.js',
       'fatura-tedarikci-secimi.spec.js',
       'fatura-yukleme-netlik.spec.js',
+      'fatura-sunucuda-okuma.spec.js',
       'tutar-yazimi.spec.js',
       'siparis-teslim.spec.js',
       'geri-cagirma.spec.js',
@@ -80,6 +81,7 @@ module.exports = defineConfig({
       'sekme-gecis.spec.js',
       'komut-paleti.spec.js',
       'asistan-pencere.spec.js',
+      'asistan-sohbet.spec.js',
       'uyari-penceresi.spec.js',
       'asistan-onay.spec.js',
       'iki-sekme.spec.js',
@@ -113,6 +115,7 @@ module.exports = defineConfig({
       'raf-sayim-mobil.spec.js',
       'fatura-kamera.spec.js',
       'fatura-cevrimdisi.spec.js',
+      'fatura-telefondan-okuma.spec.js',
     ], use: { ...devices['iPhone 13'], defaultBrowserType: 'chromium' } },
     ...(process.env.ECZAM_WEBKIT === '1' ? [{ name: 'iPhone WebKit', testMatch: ['mobil-ios.spec.js'], use: { ...devices['iPhone 13'], browserName: 'webkit', launchOptions: {} } }] : [])
   ]

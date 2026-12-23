@@ -7,7 +7,7 @@ const { satisOzeti } = require('../asistan');
 const { maliyetGorebilirMi } = require('../oneriler');
 const { otomatikYedekleriListele, sonYedekDogrulama } = require('../yedek');
 const { kilitliMi } = require('../donemKilidi');
-const { katalogOzeti, sktUyarilari } = require('../routes/ilaclar');
+const { katalogOzeti, sktUyarilari, korSayimAktifMi } = require('../routes/ilaclar');
 const { giderHazirla, giderEkle, KATEGORILER } = require('../routes/giderler');
 const { siparisleriListele, taslakKalemiHazirla, taslakKalemiEkle } = require('../routes/siparisler');
 const { tedarikcileriAra } = require('../routes/tedarikciler');
@@ -101,6 +101,66 @@ function hata(status, mesaj) {
 
 function urunOzet({ id, ad, barkod, stok, kritik_stok, satis_fiyati }) {
   return { id, ad, barkod, stok, kritik_stok, satis_fiyati };
+}
+
+// Türkçe harf, büyük/küçük harf ve şapka farkını siler: "Şurup", "SURUP" ve "surup" aynı olur.
+const katla = (s) => String(s).toLocaleLowerCase('tr-TR').normalize('NFD').replace(/\p{M}/gu, '').replace(/ı/g, 'i');
+
+// Tek harf eksik, fazla, yanlış ya da yer değiştirmiş yazımlar (Damerau-Levenshtein); sınırı aşınca durur.
+function yazimFarki(a, b, sinir) {
+  if (Math.abs(a.length - b.length) > sinir) return sinir + 1;
+  let iki = [];
+  let bir = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const satir = [i];
+    for (let j = 1; j <= b.length; j++) {
+      satir[j] = Math.min(bir[j] + 1, satir[j - 1] + 1, bir[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) satir[j] = Math.min(satir[j], iki[j - 2] + 1);
+    }
+    if (Math.min(...satir) > sinir) return sinir + 1;
+    [iki, bir] = [bir, satir];
+  }
+  return bir[b.length];
+}
+
+const AD_SON_EKI = /(?:l[ae]r)?(?:n?[iu]n|[dt][ae]n?|n?[dt]?[ae]|y?[iu]|s[iu]|yl[ae]|l[ae])$/;
+const kelimeleri = (s) => katla(s).match(/[\p{L}\d]+/gu) || [];
+
+// Kelimenin kendisi, eksiz hali ve yumuşamış son harfi sertleşmiş hali: "selcuga" -> selcuga, selcug, selcuk.
+function ekliBicimler(k) {
+  const govde = k.replace(AD_SON_EKI, '');
+  if (/\d/.test(k) || govde === k || govde.length < 4) return [k];
+  const sert = govde.replace(/[gbd]$/, (h) => ({ g: 'k', b: 'p', d: 't' })[h]);
+  return [...new Set([k, govde, sert])];
+}
+
+// Firma adını Türkçe harfsiz ve ekli yazımla da tanır.
+function firmaUyar(sorgu) {
+  const aranan = kelimeleri(sorgu).map(ekliBicimler);
+  return (ad) => aranan.length > 0 && aranan.every((bicimler) => bicimler.some((b) => kelimeleri(ad).some((k) => k.startsWith(b))));
+}
+
+// Katalog araması ad parçasını aynen ister. Bulamazsa ad kelimeleri eksiz ve Türkçe harfsiz, o da yoksa bir iki harf
+// yanlış yazılmış sayılarak aranır. Sonuncusu yakin: true döner; kesin sonuç gibi gösterilmez.
+function urunAra(user, sorgu) {
+  const dogrudan = katalog(user, { q: sorgu });
+  if (dogrudan.length) return dogrudan;
+  const aranan = kelimeleri(sorgu).map(ekliBicimler);
+  if (!aranan.length || !aranan.some(([k]) => k.length >= 3)) return [];
+  const adlar = db.prepare('SELECT id, ad FROM ilaclar').all().map(({ id, ad }) => ({ id, kelimeler: kelimeleri(ad) }));
+  const bul = (uyar) => adlar.filter(({ kelimeler }) => aranan.every((secenekler, i) => uyar(secenekler, kelimeler, i)))
+    .slice(0, LIMIT).map(({ id }) => id);
+  const basta = (secenekler, kelimeler) => secenekler.some((s) => kelimeler.some((k) => k.startsWith(s)));
+  let idler = bul(basta);
+  const yakin = !idler.length;
+  if (yakin) {
+    const benzer = (s, ad = '') => {
+      const sinir = s.length >= 7 ? 2 : 1;
+      return s.length >= 4 && ad.length >= 4 && s[0] === ad[0] && yazimFarki(s, ad, sinir) <= sinir;
+    };
+    idler = bul((secenekler, kelimeler, i) => basta(secenekler, kelimeler) || (i === 0 && secenekler.some((s) => benzer(s, kelimeler[0]))));
+  }
+  return idler.length ? katalog(user, { idler: idler.join(',') }).map((r) => ({ ...r, yakin })) : [];
 }
 
 function katalog(user, sorgu) {
@@ -400,17 +460,30 @@ async function finansUrunler(user, girdi) {
   });
 }
 
+// Süzülmüş satırların para birimine göre toplamı; bir tutar bilinmiyorsa toplam da bilinmez.
+function paraToplamlari(satirlar, etiket) {
+  const toplam = new Map();
+  for (const { tutar, para_birimi: p } of satirlar) {
+    const n = toplam.has(p) ? toplam.get(p) : 0;
+    toplam.set(p, n === null || !Number.isFinite(tutar) ? null : n + Math.round(tutar * 100));
+  }
+  return [...toplam].map(([p, kurus]) => deger(etiket, kurus === null ? null : kurus / 100, p));
+}
+
 async function finansTedarikciler(user, girdi) {
   const donem = finansDonemi(girdi);
   const { rapor, kimlik } = await alisRaporuAl(user, donem);
   const borc = girdi.siralama === 'borc';
   const alan = borc ? 'kalan_borc' : 'toplam';
-  const liste = rapor.c_tedarikci.filter((t) => (borc ? t.kalan_borc !== 0 : t.belge_adedi > 0))
+  const uyar = girdi.tedarikci ? firmaUyar(girdi.tedarikci) : null;
+  const liste = rapor.c_tedarikci.filter((t) => (borc ? t.kalan_borc !== 0 : t.belge_adedi > 0) && (!uyar || uyar(t.tedarikci)))
     .sort((a, b) => (b[alan] ?? -Infinity) - (a[alan] ?? -Infinity));
   return kartKur(user, {
     baslik: borc ? 'Depolara kalan borç' : 'Tedarikçilere göre alış', donem: donemKarti(donem), kaynak: raporKaynagi(kimlik, rapor),
-    filtreler: [...RAPOR_FILTRELERI, { alan: 'Sıralama', deger: borc ? 'Dönem sonu kalan borç' : 'KDV dahil net alış' }],
-    ozet: genelSatirlari(rapor, borc ? [['donem_sonu_borc', 'Dönem sonu borcu', 'para'], ['odeme', 'Ödeme', 'para']]
+    filtreler: [...RAPOR_FILTRELERI, { alan: 'Sıralama', deger: borc ? 'Dönem sonu kalan borç' : 'KDV dahil net alış' },
+      ...(uyar ? [{ alan: 'Tedarikçi', deger: girdi.tedarikci }] : [])],
+    // Tek firma sorulduğunda genel toplam gösterilmez; yalnız o firmanın toplamı yazılır.
+    ozet: uyar ? paraToplamlari(liste.map((t) => ({ tutar: t[alan], para_birimi: t.para_birimi })), borc ? 'Kalan borç' : 'KDV dahil net alış') : genelSatirlari(rapor, borc ? [['donem_sonu_borc', 'Dönem sonu borcu', 'para'], ['odeme', 'Ödeme', 'para']]
       : [['toplam', 'KDV dahil net alış', 'para'], ['belge_adedi', 'Belge sayısı', 'adet']]),
     liste: liste.map((t) => ({ ad: t.tedarikci, deger: t[alan], birim: t.para_birimi })),
     kayitlar: [...belgeKayitlari(rapor, liste.flatMap((t) => t.belgeler)),
@@ -449,12 +522,18 @@ function kontrolKayitlari(kod, kayitlar) {
 async function finansKontrol(user, girdi) {
   const donem = finansDonemi(girdi);
   const { rapor, kimlik } = await alisRaporuAl(user, donem);
-  const k = rapor.f_kontrol.find((x) => x.kod === girdi.kod);
+  let k = rapor.f_kontrol.find((x) => x.kod === girdi.kod);
   if (!k) hata(404, 'Kontrol listesi bulunamadı');
+  if (girdi.vade) {
+    if (k.kod !== 'odenmemis') hata(400, 'Vade süzgeci yalnız ödenmemiş faturalarda kullanılır');
+    const gun = rapor.donem.referans_gun;
+    const kayitlar = k.kayitlar.filter((x) => x.vade && (girdi.vade === 'gelen' ? x.vade <= gun : x.vade < gun));
+    k = { ...k, kayitlar, adet: kayitlar.length, baslik: girdi.vade === 'gelen' ? 'Vadesi gelen ödenmemiş faturalar' : 'Vadesi geçmiş faturalar' };
+  }
   const vadeli = ['odenmemis', 'yaklasan_vade'].includes(k.kod);
   const ozet = [deger('Kayıt sayısı', k.adet, 'adet'),
     ...(k.kod === 'yaklasan_vade' ? genelSatirlari(rapor, [['yaklasan_odeme', '7 gün içinde vadesi gelen', 'para']]) : []),
-    ...(k.kod === 'odenmemis' ? genelSatirlari(rapor, [['donem_sonu_borc', 'Dönem sonu borcu', 'para'],
+    ...(girdi.vade ? paraToplamlari(k.kayitlar.map((x) => ({ tutar: x.kalan, para_birimi: x.para_birimi })), 'Toplam açık tutar') : k.kod === 'odenmemis' ? genelSatirlari(rapor, [['donem_sonu_borc', 'Dönem sonu borcu', 'para'],
       ['vadesi_gecmis_borc', 'Vadesi geçmiş borç', 'para']]) : [])];
   return kartKur(user, {
     baslik: k.baslik, donem: donemKarti(donem), kaynak: raporKaynagi(kimlik, rapor),
@@ -596,9 +675,11 @@ const FINANS_ARACLARI = [
   finans('finans.urunler', 'Ürün alışları', 'Dönemde en çok harcanan, en pahalı ya da bedelsiz gelen ürünler', ADMIN, finansUrunler,
     donemSemasi({ siralama: { type: 'string', enum: Object.keys(URUN_SIRALARI), description: 'Sıralama' } }, ['siralama'])),
   finans('finans.tedarikciler', 'Tedarikçi alış ve borçları', 'Depolara göre alış ya da kalan borç', ADMIN, finansTedarikciler,
-    donemSemasi({ siralama: { type: 'string', enum: ['alis', 'borc'], description: 'Sıralama' } }, ['siralama'])),
+    donemSemasi({ siralama: { type: 'string', enum: ['alis', 'borc'], description: 'Sıralama' },
+      tedarikci: metin('Yalnız bu firma (adın bir parçası)', 100) }, ['siralama'])),
   finans('finans.kontrol', 'Fatura kontrol listesi', 'Ödenmemiş, vadesi yaklaşan, stoğa işlenmemiş ya da ekstreyle uyuşmayan kayıtlar', ADMIN,
-    finansKontrol, donemSemasi({ kod: { type: 'string', enum: KONTROL_KODLARI, description: 'Kontrol' } }, ['kod'])),
+    finansKontrol, donemSemasi({ kod: { type: 'string', enum: KONTROL_KODLARI, description: 'Kontrol' },
+      vade: { type: 'string', enum: ['gelen', 'gecmis'], description: 'Yalnız odenmemis için: vadesi bugün dahil gelmiş ya da geçmiş olanlar' } }, ['kod'])),
   finans('finans.degisim', 'Harcama değişimi', 'Ayın net alışının önceki aya göre değişimi ve nedenleri', ADMIN, finansDegisim, donemSemasi()),
   finans('finans.karsilastir', 'Aylık alış karşılaştırması', 'Tamamlanmış son ayların net alış toplamları', ADMIN, finansKarsilastir,
     sema({ ay_sayisi: adet('Ay sayısı', 12) }, [])),
@@ -610,36 +691,61 @@ const FINANS_ARACLARI = [
 
 // Pencereye yeni araçlar kendiliğinden açılmaz. Menü araçları yalnızca sayfa anahtarı döndürür.
 const PENCERE_OKUMA = new Set([
-  'stok.urun', 'stok.fiyat', 'stok.kritik', 'stok.miad', 'stok.ozet', 'stok.fiyat-degisen',
+  'stok.fiyat', 'stok.kritik', 'stok.miad', 'stok.ozet', 'stok.fiyat-degisen',
   'siparis.acik', 'siparis.taslaklar',
 ]);
 const donem = sema({ gun: adet('Gün sayısı', 90) });
+const satisDonemi = sema({ ...donem.properties, geri: { type: 'integer', minimum: 0, maximum: 366,
+  description: 'Dönemin son günü bugünden kaç gün önce (0: bugün, 1: dün)' } }, ['gun']);
+
+// Serbest sohbette modelin çağırabileceği araçlar. Yalnız okuma; hasta, müşteri, reçete ve veresiye aracı yoktur.
+// Yeni araç kendiliğinden açılmaz. Rol, şube ve kategori izni her çağrıda ayrıca denetlenir.
+const SOHBET_ARACLARI = new Set([
+  'stok.ara', 'stok.urun', 'stok.fiyat', 'stok.skt', 'stok.kritik', 'stok.miad', 'stok.ozet', 'stok.fiyat-degisen',
+  'satis.ozet', 'siparis.acik', 'siparis.taslaklar', 'tedarikci.ara', 'fatura.liste', 'fatura.ozet',
+  'finans.ozet', 'finans.urunler', 'finans.tedarikciler', 'finans.kontrol', 'finans.degisim', 'finans.karsilastir',
+  'finans.fiyat-gecmisi', 'finans.fazla-stok',
+]);
+
+// Kör sayım açıkken kasiyer stok adedini hiçbir ekranda görmez (routes/ilaclar.js); asistan da söylemez.
+const korSayimaUy = (arac) => (!arac.ad.startsWith('stok.') || arac.tur !== 'okuma' || arac.ad === 'stok.ozet' ? arac : { ...arac,
+  calistir: (baglam, girdi) => {
+    const sonuc = arac.calistir(baglam, girdi);
+    if (!korSayimAktifMi?.({ user: baglam.user })) return sonuc;
+    const gizle = (r) => (r && Object.hasOwn(r, 'stok') ? { ...r, stok: null } : r);
+    return Array.isArray(sonuc) ? sonuc.map(gizle) : gizle(sonuc);
+  } });
 
 function pencereKaydiOlustur() {
   return kaydiOlustur([
     ...araclar.filter((arac) => PENCERE_OKUMA.has(arac.ad) || arac.tur === 'gezinme' || arac.sayfa),
     // Yalnız yerel arama için eski mobil ürün kartının alanları.
     oku('stok.ara', 'İlaç ve stok ara', 'Ürün adı, barkod, etken madde veya kategoriye göre ara', TUMU,
-      (user, { sorgu }) => katalog(user, { q: sorgu }).map((r) => ({ ...urunOzet(r),
-        receteli: Boolean(r.receteli), gorsel_surum: r.gorsel_surum ?? 0 })), arama),
+      (user, { sorgu }) => urunAra(user, sorgu).map((r) => ({ ...urunOzet(r), raf_konumu: r.raf_konumu ?? null,
+        en_yakin_skt: r.en_yakin_skt, receteli: Boolean(r.receteli), gorsel_surum: r.gorsel_surum ?? 0,
+        ...(r.yakin && { yakin: true }) })), arama),
+    oku('stok.urun', 'Ürün stok durumu', 'Ürünün şubedeki stok adedi, satış fiyatı, rafı ve en yakın son kullanma tarihi', TUMU,
+      (user, { ilac_id }) => {
+        const r = urun(user, ilac_id);
+        return { ...urunOzet(r), raf_konumu: r.raf_konumu ?? null, en_yakin_skt: r.en_yakin_skt };
+      }, urunGirdisi),
     // Ortak firma kataloğunda yetkili kişi üzerinden eşleşme, sağlayıcıya
     // kişi-firma ilişkisini dolaylı olarak açıklayabilir. Yalnız firma adını ara.
     oku('tedarikci.ara', 'Tedarikçi ara', 'Tedarikçi firma kayıtlarını ara', TUMU,
       (_user, { sorgu }) => db.prepare(`
-        SELECT id, firma_adi FROM tedarikciler WHERE firma_adi LIKE ?
-        ORDER BY firma_adi LIMIT ?
-      `).all(`%${sorgu}%`, LIMIT), arama),
+        SELECT id, firma_adi FROM tedarikciler ORDER BY firma_adi
+      `).all().filter(((uyar) => (t) => t.firma_adi.includes(sorgu) || uyar(t.firma_adi))(firmaUyar(sorgu))).slice(0, LIMIT), arama),
     oku('stok.skt', 'Ürünün son kullanma tarihi', 'Stokta kalan partilerdeki en yakın SKT', TUMU,
       (user, { ilac_id }) => {
         const { ad, en_yakin_skt } = urun(user, ilac_id);
         return { ad, en_yakin_skt };
       }, urunGirdisi),
     oku('satis.ozet', 'Satış özeti', 'Son 1–90 günün müşteri, reçete ve veresiye kayıtları hariç satış adedi, cirosu ve en çok satan ürünleri', TUMU,
-      (user, { gun }) => {
-        const sonuc = satisOzeti(user.sube_id, gun);
+      (user, { gun, geri = 0 }) => {
+        const sonuc = satisOzeti(user.sube_id, gun, geri);
         if (!maliyetGorebilirMi(user.rol)) delete sonuc.tahmini_kar;
         return sonuc;
-      }, donem),
+      }, satisDonemi),
     oku('fatura.liste', 'Alış faturalarını listele', 'Son 25 fatura. Tedarikçi, numara, ürün veya belge tipiyle ara.', YONETIM,
       (user, { sorgu, belge_tipi = 'alis' }) => faturaListesi(user, sorgu, belge_tipi),
       sema({ ...arama.properties, belge_tipi: { type: 'string', enum: ['alis', 'iade', 'fiyat_farki'], description: 'Belge tipi' } }, [])),
@@ -651,7 +757,7 @@ function pencereKaydiOlustur() {
         GROUP BY para_birimi
       `).all(user.sube_id, yerelGun(1 - gun), yerelGun()), donem),
     ...FINANS_ARACLARI,
-  ]);
+  ].map(korSayimaUy));
 }
 
 function erisilebilirMi(arac, user, { kapali }) {
@@ -703,5 +809,6 @@ function kaydiOlustur(tanimlar = araclar) {
   };
 }
 
-module.exports = { kaydiOlustur, pencereKaydiOlustur, girdiDogrula, hata, etiketKuyrugu, etiketKuyruguTemizle, kartDogrula };
+module.exports = { kaydiOlustur, pencereKaydiOlustur, girdiDogrula, hata, etiketKuyrugu, etiketKuyruguTemizle, kartDogrula,
+  katla, yazimFarki, SOHBET_ARACLARI, SAYFALAR, bugun: yerelGun };
 

@@ -6,7 +6,8 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const { sunucuBaslat, girisliIstemci } = require('./helpers');
+const { sunucuBaslat, girisliIstemci, bilgisizSayfaOcr, okumaBitince } = require('./helpers');
+require('../server/app').locals.faturaSayfaOcr = bilgisizSayfaOcr();
 const { db } = require('../server/db');
 
 const sayfaYap = (dolgu) => `data:image/jpeg;base64,${Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(300, dolgu), Buffer.from([0xff, 0xd9])]).toString('base64')}`;
@@ -74,6 +75,7 @@ test('yerel OCR ile yeniden okuma: sayfada çözülen karekod OCR\'a üstün gel
       const r = await eczaci.post('/api/faturalar', { sayfalar: [sayfaYap(dolgu)] });
       assert.equal(r.status, 201, JSON.stringify(r.data));
       assert.equal(r.data.qr, false);
+      await okumaBitince(eczaci, r.data.id);
       return r.data.id;
     };
     const id = await yukle(41);

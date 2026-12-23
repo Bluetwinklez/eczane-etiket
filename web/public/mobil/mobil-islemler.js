@@ -3310,7 +3310,12 @@ window.EczamEklenti = (M) => {
         await taslagiSakla(gonderim.anahtar);
         if (!gecerliTaslak()) return;
         gonderildi = true;
-        gonderimDurumu(`Fatura #${d.id} web panele gönderildi. Kalemleri Son faturalar bölümünden kontrol edebilirsiniz.`);
+        // Okuma bilgisayarda sürüyor: sonuç gelmeden okundu denmez, liste yoklaması bitince yazı güncellenir
+        if (d.durum === 'okunuyor') {
+          taslak.okunanFatura = d.id;
+          taslak.okunuyorMetni = `Fatura #${d.id} web panele gönderildi, ${d.sunucuda_okunuyor ? 'bilgisayarda okunuyor' : 'okunuyor'}. Sonuç burada ve Son faturalar bölümünde görünecek.`;
+          gonderimDurumu(taslak.okunuyorMetni);
+        } else gonderimDurumu(`Fatura #${d.id} web panele gönderildi. Kalemleri Son faturalar bölümünden kontrol edebilirsiniz.`);
         if (ekranEtkin()) disOkuma.checked = false;
         if (d.mal_kabul_id) {
           toast(`Stoğa ${d.stok_adedi} adet eklendi · Mal kabul #${d.mal_kabul_id}`);
@@ -3320,6 +3325,8 @@ window.EczamEklenti = (M) => {
           toast('Gönderildi; PDF metin katmanından okunan kalemleri web panelinde kontrol edin');
         } else if (d.okuyan === 'yerel-ocr') {
           toast('Gönderildi; yerel OCR ile okunan kalemleri web panelinde kontrol edin');
+        } else if (d.sunucuda_okunuyor) {
+          toast(d.dis_aktarim_onayi_gerekli ? 'Gönderildi; belge yapay zekâya gönderilmedi, bilgisayarda okunuyor' : 'Gönderildi; fatura bilgisayarda okunuyor');
         } else if (d.durum === 'okunuyor') {
           toast('Gönderildi; yapay zeka okuyor');
         } else if (d.dis_aktarim_onayi_gerekli) {
@@ -3388,11 +3395,14 @@ window.EczamEklenti = (M) => {
     };
     // Okunan fatura varken liste 4 sn'de bir, sonra giderek seyrek sorulur (10 dk sonra dakikada bir);
     // sekme gorunmezken sorulmaz, gorununce tek tazeleme hemen yapilir.
+    // Okuma takılı kalırsa bir saat sonra sorulmaz; yeni gönderim ya da ekranı yeniden açmak süreyi başlatır.
+    const YOKLAMA_SURESI = 60 * 60 * 1000;
+    let yoklamaSonu = Date.now() + YOKLAMA_SURESI;
     let okunuyor = false;
     faturaBekleme?.durdur();
     const bekleme = gorunurYoklama({
       canli: listeEtkin,
-      etkin: () => okunuyor,
+      etkin: () => okunuyor && Date.now() < yoklamaSonu,
       bekle: (n) => (n < 3 ? 4000 : n < 8 ? 10000 : n < 20 ? 30000 : 60000),
       calis: () => sonCiz()
     });
@@ -3428,6 +3438,18 @@ window.EczamEklenti = (M) => {
         });
         okunuyor = liste.some((f) => f.durum === 'okunuyor');
         bekleme.planla();
+        const okunan = taslak.okunanFatura && liste.find((f) => f.id === taslak.okunanFatura);
+        // Bilgisayarda bellek azsa okuma sıradadır; neden beklendiği yazılır
+        if (okunan?.durum === 'okunuyor') gonderimDurumu(okunan.okuma_notu || taslak.okunuyorMetni);
+        if (okunan && okunan.durum !== 'okunuyor') {
+          taslak.okunanFatura = null;
+          const asil = window.FaturaIslemleri.mukerrerFaturaId(okunan);
+          const okundu = ['okundu', 'kontrol', 'onaylandi'].includes(okunan.durum);
+          if (asil) gonderimDurumu(`Bu belge daha önce yüklenmiş (Fatura #${asil}).`, false, null, true, asil);
+          else if (okundu && !okunan.kalem_sayisi) gonderimDurumu(`Fatura #${okunan.id} web panele gönderildi; ürün satırları okunamadı. Sayfayı yeniden çekip gönderin ya da kalemleri bilgisayarda elle girin.`, false, null, true);
+          else if (okundu) gonderimDurumu(`Fatura #${okunan.id} web panele gönderildi ve okundu: ${okunan.kalem_sayisi} kalem. Bilgileri belgeyle karşılaştırın.`);
+          else gonderimDurumu(okunan.okuma_notu || 'Fatura okunamadı. Sayfayı yeniden çekip gönderin ya da kalemleri bilgisayarda elle girin.', false, null, true);
+        }
         await eksikTaslaklariCiz(liste, bekleyenBelgeler);
       } catch (err) {
         if (listeEtkin()) {
@@ -3436,7 +3458,11 @@ window.EczamEklenti = (M) => {
         }
       }
     };
-    taslak.listeYenile = sonCiz;
+    taslak.listeYenile = () => {
+      yoklamaSonu = Date.now() + YOKLAMA_SURESI;
+      bekleme.sifirla();
+      return sonCiz();
+    };
     sonCiz();
     // Bildirime dokunus: ilgili faturanin kalemleri bir kez acilir (adres sadelesir)
     const acilacak = Number(sorgu?.get('fatura'));

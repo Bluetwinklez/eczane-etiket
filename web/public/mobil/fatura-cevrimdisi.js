@@ -6,6 +6,14 @@
     const hata = alan.querySelector('[role="alert"]');
     const ilerleme = alan.querySelector('progress');
     let mesgul = false;
+    // Service worker yoksa (iPhone uygulaması, http bağlantı) dosya saklanamaz: düğme ve hata yerine tek cümle kalır
+    function yerineNot() {
+      dugme.hidden = true;
+      durum.hidden = false;
+      ilerleme.hidden = true;
+      hata.hidden = true;
+      durum.textContent = 'Fotoğraflar gönderilince bilgisayarda okunur.';
+    }
     const boyut = (bayt) => `${(bayt / (1024 * 1024)).toLocaleString('tr-TR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} MB`;
     function goster(bilgi) {
       hata.hidden = bilgi.durum !== 'hata';
@@ -21,14 +29,11 @@
         durum.textContent = 'Çevrimdışı OCR hazır değil.';
         hata.textContent = bilgi.kod === 'kota'
           ? 'Cihazda yeterli depolama alanı yok. Yer açıp yeniden deneyin.'
-          : bilgi.kod === 'destek'
-            ? 'Çevrimdışı hazırlama bu tarayıcıda kullanılamıyor. Güvenli bağlantıyla desteklenen bir tarayıcıda açın.'
-            : 'OCR dosyaları indirilemedi. Bağlantıyı kontrol edip yeniden deneyin.';
+          : 'OCR dosyaları indirilemedi. Bağlantıyı kontrol edip yeniden deneyin.';
       } else durum.textContent = 'Yerel OCR dosyalarını bağlantı varken bu telefona indirin. Güncellemeden sonra yeniden hazırlayın.';
     }
     async function calisanaBaglan() {
       const sw = navigator.serviceWorker;
-      if (!sw) throw new Error('destek');
       if (sw.controller) return sw.controller;
       return new Promise((tamam, reddet) => {
         const son = () => {
@@ -67,9 +72,12 @@
           zamanla();
           sw.postMessage({ tur }, [kanal.port2]);
         });
-      } catch (e) { goster({ durum: 'hata', kod: e.message }); }
-      finally { mesgul = false; dugme.disabled = false; }
+      } catch (e) {
+        if (e.message === 'destek') yerineNot();
+        else goster({ durum: 'hata', kod: e.message });
+      } finally { mesgul = false; dugme.disabled = false; }
     }
+    if (!navigator.serviceWorker) return yerineNot();
     dugme.addEventListener('click', () => sorgula('ocr-hazirla'));
     goster({ durum: 'eksik' });
     void sorgula('ocr-durum');
