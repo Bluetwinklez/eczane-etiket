@@ -15,7 +15,7 @@
           .map((k, idx) => {
             const ilac = k.ilac;
             return `<tr><td>${UI.esc(ilac.ad)}</td><td class="num">${ilac.stok}</td>
-              <td class="num"><input type="number" min="1" max="${ilac.stok}" value="${k.adet}" data-idx="${idx}" class="tr-adet" aria-label="${UI.esc(ilac.ad)} ${WebDil.t('gönderilecek adet')}" style="width:80px" /></td>
+              <td class="num"><input type="text" inputmode="numeric" role="spinbutton" data-sayi-alan="0" min="1" max="${ilac.stok}" value="${k.adet}" data-idx="${idx}" class="tr-adet" aria-label="${UI.esc(ilac.ad)} ${WebDil.t('gönderilecek adet')}" style="width:80px" /></td>
               <td><button type="button" class="secondary" data-cikar="${idx}">Sil</button></td></tr>`;
           })
           .join('')
@@ -93,7 +93,7 @@
           <p>${UI.esc(g.kaynak_sube)} → ${UI.esc(g.hedef_sube)}</p>
           <form data-oneri-form>
           <table><thead><tr><th>Ürün</th><th>Adet</th></tr></thead><tbody>
-            ${kalemler.map((k,i) => `<tr><td>${UI.esc(k.ad)}</td><td><input type="number" min="1" max="${k.adet}" value="${k.adet}" required data-adet="${i}" aria-label="${UI.esc(k.ad)} adedi" /></td></tr>`).join('')}
+            ${kalemler.map((k,i) => `<tr><td>${UI.esc(k.ad)}</td><td><input type="text" inputmode="numeric" role="spinbutton" data-sayi-alan="0" min="1" max="${k.adet}" value="${k.adet}" required data-adet="${i}" aria-label="${UI.esc(k.ad)} adedi" /></td></tr>`).join('')}
           </tbody></table><div class="modal-actions"><button type="button" class="secondary" data-taslak-kapat>Vazgeç</button>
           <button type="submit">Transferi Gönder</button></div></form>`);
         modal.querySelector('[data-taslak-kapat]').addEventListener('click', () => UI.closeModal(modal));
@@ -217,6 +217,7 @@
           UI.toast('Ürün ekleyin', 'error');
           return;
         }
+        if (SayiAlani.engel(document.getElementById('tr-kalemler'))) return;
         try {
           const govde = {
             hedef_sube_id: Number(document.getElementById('tr-hedef').value),

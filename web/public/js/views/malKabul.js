@@ -30,7 +30,7 @@
     if (!s.koli) return '';
     const ad = WebDil.t(s.koli.tur);
     return `<div class="mk-koli"><small>${s.koli.miktar.toLocaleString('tr-TR')}${s.koli.mf ? ` + ${s.koli.mf.toLocaleString('tr-TR')} MF` : ''} ${UI.esc(ad)}</small>
-      <label style="white-space:nowrap;font-weight:normal;margin:0">1 ${UI.esc(ad)} = <input type="number" min="1" max="10000" step="1" data-ef-koli="${i}" value="${s.koli.kutu_adedi ?? ''}" ${s.koli.kilitli ? 'disabled' : ''} style="width:76px;display:inline-block" aria-label="${UI.esc(s.ad)}: ${UI.esc(WebDil.t('1 {birim} içindeki kutu adedi', { birim: ad }))}" /> ${UI.esc(WebDil.t('kutu'))}</label></div>`;
+      <label style="white-space:nowrap;font-weight:normal;margin:0">1 ${UI.esc(ad)} = <input type="text" inputmode="numeric" role="spinbutton" data-sayi-alan="0" min="1" max="10000" step="1" data-ef-koli="${i}" value="${s.koli.kutu_adedi ?? ''}" ${s.koli.kilitli ? 'disabled' : ''} style="width:76px;display:inline-block" aria-label="${UI.esc(s.ad)}: ${UI.esc(WebDil.t('1 {birim} içindeki kutu adedi', { birim: ad }))}" /> ${UI.esc(WebDil.t('kutu'))}</label></div>`;
   }
 
   // Daha önce faturasız girilmiş malı bu faturaya bağlama penceresi. Hangi girişin bağlanacağını her zaman eczacı seçer.
@@ -143,9 +143,9 @@
           .map((s, i) => {
             return `<tr>
               <td>${UI.esc(s.ilac_adi || '?')}${psfHtml(s.psf_uyarisi, faturaId, s.fatura_kalem_id)}</td>
-              <td><input type="number" min="0" data-i="${i}" data-alan="adet" value="${s.adet}" style="width:70px" aria-label="${UI.esc(s.ilac_adi || '')} ${WebDil.t('Adet')}" /></td>
-              <td><input type="number" min="0" data-i="${i}" data-alan="mf" value="${s.mf}" style="width:60px" title="Mal fazlası (bedelsiz)" aria-label="${UI.esc(s.ilac_adi || '')} ${WebDil.t('Mal fazlası')}" /></td>
-              <td><input type="number" min="0" step="0.01" data-i="${i}" data-alan="alis_fiyati" value="${s.alis_fiyati}" style="width:90px" aria-label="${UI.esc(s.ilac_adi || '')} ${WebDil.t('Alış Fiyatı')}" /></td>
+              <td><input type="text" inputmode="numeric" role="spinbutton" data-sayi-alan="0" min="0" data-i="${i}" data-alan="adet" value="${s.adet}" style="width:70px" aria-label="${UI.esc(s.ilac_adi || '')} ${WebDil.t('Adet')}" /></td>
+              <td><input type="text" inputmode="numeric" role="spinbutton" data-sayi-alan="0" min="0" data-i="${i}" data-alan="mf" value="${s.mf}" style="width:60px" title="Mal fazlası (bedelsiz)" aria-label="${UI.esc(s.ilac_adi || '')} ${WebDil.t('Mal fazlası')}" /></td>
+              <td><input type="text" inputmode="decimal" data-sayi-alan="4" min="0" step="0.01" data-i="${i}" data-alan="alis_fiyati" value="${s.alis_fiyati}" style="width:90px" aria-label="${UI.esc(s.ilac_adi || '')} ${WebDil.t('Alış Fiyatı')}" /></td>
               <td><input data-i="${i}" data-alan="parti_no" value="${UI.esc(s.parti_no || '')}" style="width:100px" aria-label="${UI.esc(s.ilac_adi || '')} ${WebDil.t('Parti No')}" /></td>
               <td><input type="date" data-i="${i}" data-alan="skt" value="${UI.esc(s.skt || '')}" aria-label="${UI.esc(s.ilac_adi || '')} ${WebDil.t('SKT')}" /><div class="mk-skt-uyari" role="status">${sktUyarisi(s.skt)}</div></td>
               <td class="num mk-birim">${UI.tl(birimMaliyet(s))}</td>
@@ -613,8 +613,10 @@
           const s = v.satirlar[Number(b.dataset.efTitck)];
           const fiyat = await UI.sor(s.titck.ad + '\n' + WebDil.t('Satış fiyatı (TL):'));
           if (fiyat === null) return;
+          const satis_fiyati = SayiAlani.sorulan(fiyat);
+          if (satis_fiyati === null) return;
           try {
-            const r = await Api.post('/api/titck/urune-ekle', { barkod: s.titck.barkod, satis_fiyati: Number(String(fiyat).replace(',', '.')), alis_fiyati: s.birim_fiyat_kdv_dahil });
+            const r = await Api.post('/api/titck/urune-ekle', { barkod: s.titck.barkod, satis_fiyati, alis_fiyati: s.birim_fiyat_kdv_dahil });
             seciciler[Number(b.dataset.efTitck)].sec(r);
             b.remove();
             UI.toast('Ürün kataloğa eklendi', 'success');
@@ -623,6 +625,7 @@
           }
         }));
         modal.querySelector('#ef-aktar').addEventListener('click', UI.kilitli(async () => {
+          if (SayiAlani.engel(modal)) return;
           for (const [i, secici] of seciciler.entries()) {
             const s = v.satirlar[i];
             const ilac = secici.urun();
@@ -694,6 +697,7 @@
         }
         // Cift tiklama ayni mal kabulu iki kez gondermesin
         if (kaydetDugmesi.disabled) return;
+        if (SayiAlani.engel(tbody)) return;
         if (satirlar.some((s) => Number(s.adet) > 0 && s.alis_fiyati === '')) return UI.toast('Ücretli kutular için alış fiyatını girin', 'error');
         kaydetDugmesi.disabled = true;
         const onaylar = {};
@@ -785,12 +789,13 @@
         .map(
           (o, i) => `<tr><td><input type="checkbox" data-sec="${i}" ${o.onerilen_satis && o.degisim_yuzde > 0 ? 'checked' : ''} style="width:auto" aria-label="${UI.esc(o.ad)} ${WebDil.t('seç')}" /></td><td>${UI.esc(o.ad)}</td><td class="num">${UI.tl(o.eski_alis)}</td><td class="num">${UI.tl(o.yeni_alis)}</td>
             <td class="num"><span class="badge ${o.degisim_yuzde > 0 ? 'danger' : 'ok'}">${o.degisim_yuzde > 0 ? '+' : ''}%${o.degisim_yuzde.toLocaleString('tr-TR')}</span></td><td class="num">${UI.tl(o.satis_fiyati)}</td>
-            <td><input type="number" step="0.01" min="0" data-fiyat="${i}" value="${o.onerilen_satis ?? ''}" style="width:100px" aria-label="${UI.esc(o.ad)} ${WebDil.t('Yeni satış fiyatı')}" /></td></tr>`
+            <td><input type="text" inputmode="decimal" data-sayi-alan="2" step="0.01" min="0" data-fiyat="${i}" value="${o.onerilen_satis ?? ''}" style="width:100px" aria-label="${UI.esc(o.ad)} ${WebDil.t('Yeni satış fiyatı')}" /></td></tr>`
         )
         .join('')}</tbody></table></div>
       <div class="modal-actions"><button class="secondary" data-action="kapat">Şimdilik değiştirme</button><button id="fo-uygula">Seçilenleri güncelle</button></div>`);
     m.querySelector('[data-action="kapat"]').addEventListener('click', () => UI.closeModal(m));
     m.querySelector('#fo-uygula').addEventListener('click', UI.kilitli(async () => {
+      if (SayiAlani.engel(m)) return;
       const fiyatlar = [...m.querySelectorAll('[data-sec]:checked')].map((c) => ({ ilac_id: liste[Number(c.dataset.sec)].ilac_id, satis_fiyati: Number(m.querySelector(`[data-fiyat="${c.dataset.sec}"]`).value) }));
       if (!fiyatlar.length) return UI.closeModal(m);
       try {

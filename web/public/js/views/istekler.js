@@ -19,7 +19,7 @@
             <div class="ist-kayitsiz"><label for="ist-telefon">Telefon</label><input id="ist-telefon" name="telefon" /></div>
             <div><label>Ürün (katalogdan)</label>${window.UrunSecici.html({ name: 'ilac_id', gerekli: false })}</div>
             <div><label for="ist-urun-adi">veya Ürün Adı</label><input id="ist-urun-adi" name="urun_adi" placeholder="Katalogda olmayan ürün" /></div>
-            <div><label for="ist-adet">Adet</label><input id="ist-adet" name="adet" type="number" min="1" value="1" /></div>
+            <div><label for="ist-adet">Adet</label><input id="ist-adet" name="adet" type="text" inputmode="numeric" role="spinbutton" data-sayi-alan="0" min="1" value="1" /></div>
             <div style="grid-column:1/-1"><label for="ist-notlar">Not</label><input id="ist-notlar" name="notlar" /></div>
             <div><button type="submit">Kaydet</button></div>
           </form>
