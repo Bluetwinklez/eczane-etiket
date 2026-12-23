@@ -1,4 +1,4 @@
-/* global module */
+/* global SayfaIsleri, module */
 (function () {
   let liste = [];
   let ayrintiliKategoriler = [
@@ -187,8 +187,7 @@
           <div><label for="gider-baslangic">Başlangıç</label><input id="gider-baslangic" type="date" value="${UI.bugun().slice(0, 8)}01" /></div>
           <div><label for="gider-bitis">Bitiş</label><input id="gider-bitis" type="date" value="${UI.bugun()}" /></div>
           <button id="gider-filtrele" class="secondary">Filtrele</button>
-          <div class="spacer"></div>
-          <button id="yeni-gider-btn">+ Yeni Gider</button>
+          <div class="sayfa-ustu-eylem"><button id="yeni-gider-btn">Yeni gider</button></div>
         </div>
         <div class="stat-row" id="gider-ozet"></div>
         <div id="gider-kiyas"></div>
@@ -248,7 +247,8 @@
       document.getElementById('gider-filtrele').addEventListener('click', yenile);
       // Tarih degisince liste kendiliginden yenilenir (Filtrele dugmesi de durur)
       for (const id of ['gider-baslangic', 'gider-bitis']) document.getElementById(id).addEventListener('change', yenile);
-      document.getElementById('yeni-gider-btn').addEventListener('click', () => {
+      const ustMenu = SayfaIsleri.ustEylem?.(container) || container;
+      ustMenu.querySelector('#yeni-gider-btn').addEventListener('click', () => {
         const modal = UI.openModal(formHtml(null));
         formuBagla(modal, null, yenile);
       });

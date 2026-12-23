@@ -1,4 +1,4 @@
-/* global module */
+/* global SayfaIsleri, module */
 (function () {
   const SEKMELER = [
     ['ozet', 'Özet'],
@@ -205,12 +205,14 @@
           <input id="mh-bas" style="width:auto" type="date" aria-label="${WebDil.t('Başlangıç tarihi')}" value="${yerel(new Date(bugun.getFullYear(), bugun.getMonth(), 1))}" />
           <input id="mh-bit" style="width:auto" type="date" aria-label="${WebDil.t('Bitiş tarihi')}" value="${yerel(bugun)}" />
           <button id="mh-filtre" class="secondary">Göster</button>
-          <div class="spacer"></div>
-          <a id="mh-csv" style="text-decoration:none" download><button type="button" class="secondary">CSV</button></a>
-          <a id="mh-pdf" style="text-decoration:none" download><button type="button" class="secondary">PDF</button></a>
-          <button id="mh-paket">Aylık muhasebe paketi</button>
-          <button id="mh-alis-iade">+ Alış iadesi</button>
-          <button type="button" class="secondary" id="mh-kilit" title="Muhasebeye kapatılan dönemin kayıtları değiştirilemez">🔒 Dönem kilidi</button>
+          <div class="sayfa-ustu-eylem"><details class="satir-menu islem-menu" id="mh-diger" data-kaydirirken-konumla><summary>${WebDil.t('Diğer')}</summary><div class="satir-menu-liste">
+            <a class="dugme secondary" id="mh-csv" download>CSV olarak aktar</a>
+            <a class="dugme secondary" id="mh-pdf" download>PDF olarak aktar</a>
+            <button type="button" class="secondary" id="mh-alis-iade">Alış iadesi gir</button>
+            <button type="button" class="secondary" id="mh-kilit" title="Muhasebeye kapatılan dönemin kayıtları değiştirilemez">Dönem kilidi</button>
+            <button type="button" class="secondary" data-sabitle>${WebDil.t('Üste sabitle')}</button>
+          </div></details>
+          <button id="mh-paket">Aylık paket</button></div>
         </div>
         <p class="form-ipucu" id="mh-kilit-durum"></p>
         <div class="toolbar" id="mh-sekmeler">
@@ -282,7 +284,8 @@
         return tarih;
       };
       kilitDurumu().catch(() => {});
-      container.querySelector('#mh-kilit').addEventListener('click', UI.kilitli(async () => {
+      const ustMenu = SayfaIsleri.ustEylem?.(container) || container;
+      ustMenu.querySelector('#mh-kilit').addEventListener('click', UI.kilitli(async () => {
         const tarih = await kilitDurumu().catch(() => null);
         const dun = yerel(new Date(Date.now() - 86400000));
         const modal = UI.openModal(`
@@ -315,11 +318,11 @@
         }));
       }));
 
-      container.querySelector('#mh-paket').addEventListener('click', () => {
+      ustMenu.querySelector('#mh-paket').addEventListener('click', () => {
         paketPenceresi(container.querySelector('#mh-bas').value.slice(0, 7)).catch((err) => UI.toast(err.message, 'error'));
       });
 
-      document.getElementById('mh-alis-iade').addEventListener('click', UI.kilitli(async () => {
+      ustMenu.querySelector('#mh-alis-iade').addEventListener('click', UI.kilitli(async () => {
         const tedarikciler = await Api.get('/api/tedarikciler');
         const modal = UI.openModal(`
           <h3>Alış iadesi</h3>

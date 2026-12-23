@@ -846,6 +846,8 @@
     });
   }
   const listeIstekleri = new WeakMap();
+  // Başlık satırına taşınan "Fatura ekle" ve "Diğer" menülerinin öğeleri
+  const ustOge = (kok, secici) => kok.querySelector(secici) || view.ustEylem?.querySelector(secici);
   let aktifFotoYukleme = null;
   let netlikBakiliyor = false;
 
@@ -1052,8 +1054,8 @@
       const etkin = container.querySelector('#fa-suzgec-sayi');
       etkin.hidden = !suzgecSayisi(f);
       etkin.textContent = String(suzgecSayisi(f));
-      container.querySelector('#fa-excel').href = `/api/faturalar/excel?${qs}`;
-      container.querySelector('#fa-csv').href = `/api/faturalar/csv?${qs}`;
+      ustOge(container, '#fa-excel').href = `/api/faturalar/excel?${qs}`;
+      ustOge(container, '#fa-csv').href = `/api/faturalar/csv?${qs}`;
     }
 
     if (ilkCizim) {
@@ -1416,7 +1418,7 @@
         // Telefon yolundaki gibi: karekod metni gider, sunucu doğrulayıp başlık ve toplamları ondan doldurur
         if (karekod) govde.qr = karekod;
         // Belge bazında dış aktarım onayı: kutu yalnız bu yükleme için geçerlidir, gönderimden sonra temizlenir
-        const disOnay = kok.querySelector('#fa-dis-okuma');
+        const disOnay = ustOge(kok, '#fa-dis-okuma');
         if (disOnay?.checked) govde.dis_aktarim_onayi = true;
         if (disOnay) disOnay.checked = false;
         const r = await ilerlemeliGonder('/api/faturalar', govde, (o) => goster(`Gönderiliyor (${sayfalar.length} sayfa)… %${Math.round(o * 100)}`, o));
@@ -1528,7 +1530,7 @@
         if (!dosya) return;
         try {
           const headers = { 'Content-Type': 'application/octet-stream' };
-          if (kok.querySelector('#fa-otomatik-stok').checked) headers['X-Eczam-Otomatik-Stok'] = '1';
+          if (ustOge(kok, '#fa-otomatik-stok').checked) headers['X-Eczam-Otomatik-Stok'] = '1';
           const res = await fetch('/api/faturalar/xml', { method: 'POST', credentials: 'same-origin', headers, body: dosya });
           const d = await res.json();
           if (!res.ok) throw new Error(d.error || 'Yüklenemedi');
@@ -1541,6 +1543,7 @@
         }
       });
     }
+    if (ilkCizim) view.ustEylem = SayfaIsleri.ustEylem?.(view.kok || container, container);
     // Sonuç kartı her çizimde yenidir; sürükle-bırak da güncel karta bağlanır.
     const birakma = container.querySelector('#fa-liste-kart');
     birakma.addEventListener('dragover', (e) => {
@@ -3681,6 +3684,7 @@
         history.replaceState(null, '', '#faturalar');
       }
       view.kok = container;
+      view.ustEylem = SayfaIsleri.ustEylem?.(container);
       if (view.kalemleriAcikId !== view.acik) view.kalemleriAcikId = null;
       if (view.acik) return ayrintiCiz(container, view);
       ayrintiOturumu += 1;

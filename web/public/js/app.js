@@ -641,6 +641,10 @@ function sekmeKanali() {
   return sekmeKanaliNesnesi;
 }
 
+function ustEylemleriGoster(sayfa) {
+  document.getElementById('sayfa-ozel')?.replaceChildren(...(sayfa.ustEylem ? [sayfa.ustEylem] : []));
+}
+
 const SayfaIsleri = {
   istek(content, is) {
     const onceki = istekSayfasi;
@@ -660,6 +664,17 @@ const SayfaIsleri = {
     } finally {
       sayfasizIstek = onceki;
     }
+  },
+  // Sayfanın kendi düğmeleri ("Diğer" menüsü, ana düğme) başlık satırındaki yuvaya taşınır; olay bağları korunur.
+  // Sayfa saklanınca düğmeleri de onunla saklanır. Alanda düğme yoksa yuva boşaltılır.
+  ustEylem(content, alan = content) {
+    const sayfa = SAYFA_KAYITLARI.get(content);
+    const oge = alan.querySelector('.sayfa-ustu-eylem');
+    if (!sayfa) return oge;
+    sayfa.ustEylem = oge;
+    if (sayfa === aktifSayfa) ustEylemleriGoster(sayfa);
+    else oge?.remove();
+    return oge;
   },
   taslak(content, denetle) {
     const sayfa = SAYFA_KAYITLARI.get(content);
@@ -776,7 +791,7 @@ function sayfaIsleriniIzle() {
     const sayfa = aktifSayfa;
     const hedef = e.target;
     if (!sayfa || !e.isTrusted || !hedef.matches?.('input, select, textarea') || hedef.dataset.sayfaGecisi !== undefined) return;
-    if (!sayfa.content.contains(hedef) && !sayfa.pencereler.some((m) => m.contains(hedef))) return;
+    if (!sayfa.content.contains(hedef) && !sayfa.ustEylem?.contains(hedef) && !sayfa.pencereler.some((m) => m.contains(hedef))) return;
     for (const alan of sayfa.alanlar.keys()) if (!alan.isConnected) sayfa.alanlar.delete(alan);
     const ilk = sayfa.alanlar.has(hedef) ? sayfa.alanlar.get(hedef) : alanIlkDegeri(hedef);
     if (alanDegeri(hedef) === ilk) sayfa.alanlar.delete(hedef);
@@ -841,6 +856,7 @@ async function rotayiRenderEt() {
     sakli.bitti = false;
     sakli.bildir = false;
     aktifSayfa = sakli;
+    ustEylemleriGoster(sakli);
     belgeDinleyicileriniAc(sakli, true);
     sakli.content.dispatchEvent(new CustomEvent('eczam:sayfa-gosterildi'));
     return;
@@ -850,6 +866,7 @@ async function rotayiRenderEt() {
   eskiContent.replaceWith(content);
   const sayfa = { key, adres, content, mesgul: 0, izlenen: 0, bitti: false, bildir: false, alanlar: new Map(), pencereler: [], belgeDinleyicileri: [] };
   aktifSayfa = sayfa;
+  ustEylemleriGoster(sayfa);
   SAYFA_KAYITLARI.set(content, sayfa);
   const betikler = SAYFA_BETIKLERI[key];
   if (betikler) {
@@ -948,6 +965,14 @@ async function init() {
   });
   altCubukOlustur();
   ustMenuOlaylariniBagla();
+  // Kendi "Diğer" menüsü olan sayfalarda sabitleme o menünün son satırıdır
+  document.addEventListener('toggle', (e) => {
+    const dugme = e.target.open && e.target.querySelector?.('[data-sabitle]');
+    if (dugme) dugme.textContent = document.getElementById('sabitle-btn').textContent;
+  }, true);
+  document.addEventListener('click', (e) => {
+    if (e.target.closest?.('[data-sabitle]')) sabitDegistir(document.getElementById('sabitle-btn').dataset.sayfa);
+  });
   document.getElementById('sabitle-btn').addEventListener('click', (e) => sabitDegistir(e.currentTarget.dataset.sayfa));
   document.querySelector('.sayfa-eylemler').addEventListener('click', (e) => {
     const komut = e.target.closest('[data-sayfa-komutu]');

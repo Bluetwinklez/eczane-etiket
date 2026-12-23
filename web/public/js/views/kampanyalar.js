@@ -1,3 +1,4 @@
+/* global SayfaIsleri */
 (function () {
   let liste = [];
   let kategoriler = [];
@@ -136,8 +137,7 @@
       container.innerHTML = `
         <div class="toolbar">
           <p class="form-ipucu" style="margin:0">Aktif kampanyalar POS ekranında sepete otomatik uygulanır.</p>
-          <div class="spacer"></div>
-          ${yazabilir ? '<button id="yeni-kampanya-btn">+ Yeni Kampanya</button>' : ''}
+          ${yazabilir ? '<div class="sayfa-ustu-eylem"><button id="yeni-kampanya-btn">Yeni kampanya</button></div>' : ''}
         </div>
         <div class="stat-row" id="kampanya-ozet"></div>
         ${yazabilir ? '<div class="card" id="skt-oneri-kart"></div>' : ''}
@@ -184,7 +184,8 @@
       };
 
       if (yazabilir) {
-        document.getElementById('yeni-kampanya-btn').addEventListener('click', () => {
+        const ustMenu = SayfaIsleri.ustEylem?.(container) || container;
+        ustMenu.querySelector('#yeni-kampanya-btn').addEventListener('click', () => {
           const modal = UI.openModal(formHtml(null));
           formuBagla(modal, null, yenile);
         });

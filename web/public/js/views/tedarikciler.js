@@ -1,3 +1,4 @@
+/* global SayfaIsleri */
 (function () {
   const VARSAYILAN_ODEME = { pesin: ['ok', 'Peşin'], vadeli: ['warn', 'Vadeli'], haftalik: ['operasyon-mavi', 'Haftalık'] };
   const HAFTA_GUNLERI = ['Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi', 'Pazar'];
@@ -381,15 +382,14 @@
               .map((k) => `<option value="${k}" ${k === ilkVade ? 'selected' : ''}>${VADE_ARALIKLARI[k]}</option>`).join('')}</select></label>
             <label>Görünüm <select id="vade-gorunum"><option value="liste">Liste</option><option value="takvim">Takvim</option></select></label>
             <span class="spacer"></span>
-            <a class="dugme secondary" href="#faturalar?sekme=raporlar">📋 Ay Sonu Alış Özeti</a>
-            <a class="dugme secondary" href="#faturalar?sekme=odemeler">🧾 Faturalar Ödemeler</a>
+            <a class="dugme secondary" href="#faturalar?sekme=raporlar">Ay sonu alış özeti</a>
+            <a class="dugme secondary" href="#faturalar?sekme=odemeler">Fatura ödemeleri</a>
           </div>
           <div id="vade-sonuc" aria-live="polite"></div>
         </div>` : ''}
         <div class="toolbar">
           <input id="tedarikci-ara" placeholder="Tedarikçi ara..." value="${UI.esc(qSorgu)}" style="max-width:320px" />
-          <div class="spacer"></div>
-          ${yonetici ? '<button id="yeni-tedarikci-btn">+ Yeni Tedarikçi</button>' : ''}
+          ${yonetici ? '<div class="sayfa-ustu-eylem"><button id="yeni-tedarikci-btn">Yeni tedarikçi</button></div>' : ''}
         </div>
         <div class="card">
           <table class="ek-tablo">
@@ -414,10 +414,11 @@
                   <td class="actions-col" data-et="" style="flex-wrap:wrap;white-space:normal">${
                     yonetici
                       ? `<a class="dugme secondary" href="#faturalar?tedarikci=${encodeURIComponent(t.firma_adi)}">Faturalar</a>
-                    <a class="dugme secondary" href="#raporlar?tip=alis-grafikleri&amp;tedarikci=${encodeURIComponent(t.firma_adi)}&amp;tedarikci_id=${Number(t.id)}" aria-label="${UI.esc(t.firma_adi)} alış grafikleri">Alış Grafikleri</a>
                     <button class="secondary" data-action="cari" data-id="${t.id}">Cari Hesap</button>
+                    <details class="satir-menu" data-kaydirirken-konumla><summary class="dugme secondary">${WebDil.t('Diğer')}</summary><div class="satir-menu-liste">
+                    <a class="dugme secondary" href="#raporlar?tip=alis-grafikleri&amp;tedarikci=${encodeURIComponent(t.firma_adi)}&amp;tedarikci_id=${Number(t.id)}" aria-label="${UI.esc(t.firma_adi)} alış grafikleri">Alış Grafikleri</a>
                     <button class="secondary" data-action="duzenle" data-id="${t.id}">Düzenle</button>
-                    <button class="danger" data-action="sil" data-id="${t.id}">Sil</button>`
+                    <button class="danger" data-action="sil" data-id="${t.id}">Sil</button></div></details>`
                       : ''
                   }</td>
                 </tr>`
@@ -461,7 +462,8 @@
       if (yonetici) {
         vadeAralik.addEventListener('change', vadeleriYukle);
         vadeGorunum.addEventListener('change', vadeleriYukle);
-        container.querySelector('#yeni-tedarikci-btn').addEventListener('click', () => {
+        const ustMenu = SayfaIsleri.ustEylem?.(container) || container;
+        ustMenu.querySelector('#yeni-tedarikci-btn').addEventListener('click', () => {
           const modal = UI.openModal(formHtml(null));
           formuBagla(modal, null, () => yenile(container.querySelector('#tedarikci-ara').value));
         });
