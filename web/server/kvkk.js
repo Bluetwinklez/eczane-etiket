@@ -149,6 +149,22 @@ function cekIstekAyrintilariniSil(id, adlar, belgeIdleri) {
   }
 }
 
+// Urun isteklerinin islem kaydi: istegin kimligi, musteri_id ya da tam ad (buyuk/kucuk harf Turkce, baska sozcugun
+// parcasi degil) ile bu musteriye baglanan satirlarin ayrintisi silinir.
+function istekAyrintilariniSil(id, adlar, istekIdleri) {
+  const izler = adlar.map((ad) => String(ad || '').trim()).filter((ad) => ad.length > 2).map((ad) => {
+    const metin = JSON.stringify(ad).slice(1, -1).toLocaleLowerCase('tr').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return new RegExp(`(?<![\\p{L}\\p{N}])${metin}(?![\\p{L}\\p{N}])`, 'u');
+  });
+  const idler = new Set(istekIdleri.map(String));
+  const musteriIzi = new RegExp(`"musteri_id":"?${Number(id)}(?![0-9])`);
+  const sil = db.prepare('UPDATE islem_kayitlari SET detay = NULL WHERE id = ?');
+  for (const k of db.prepare("SELECT id, kayit_id, detay FROM islem_kayitlari WHERE kaynak = 'istekler' AND detay IS NOT NULL").all()) {
+    const metin = k.detay.toLocaleLowerCase('tr');
+    if (idler.has(k.kayit_id) || musteriIzi.test(k.detay) || izler.some((iz) => iz.test(metin))) sil.run(k.id);
+  }
+}
+
 // Finansal kayitlar ve fatura/recete baglantilari korunur.
 function anonimlestir(idler) {
   const belgeDosyalari = require('./belgeDosyalari');
@@ -180,6 +196,8 @@ function anonimlestir(idler) {
       for (const tablo of ['bildirimler', 'ilac_hatirlatmalari', 'ilac_takipleri', 'musteri_olcumleri']) {
         db.prepare(`DELETE FROM ${tablo} WHERE musteri_id = ?`).run(id);
       }
+      const istekleri = db.prepare('SELECT id, musteri_adi FROM istekler WHERE musteri_id = ?').all(id);
+      istekAyrintilariniSil(id, [kisi.ad_soyad, ...istekleri.map((i) => i.musteri_adi)], istekleri.map((i) => i.id));
       db.prepare(
         'UPDATE istekler SET musteri_adi = NULL, telefon = NULL, notlar = NULL WHERE musteri_id = ?'
       ).run(id);
