@@ -881,6 +881,67 @@ function goruntuCoz(veri) {
   }
 }
 
+// Sayfaları sırayla okuyan yerel OCR: PP-OCRv5; modeller yüklenemezse ya da görüntü çözülemezse tesseract (gerekirse açılır).
+// ocr: test için yerine geçen OCR işlevi. oku(g) döner: { satirlar, metin, resim, egim, png }; kapat() tesseract'ı bırakır.
+function sayfaOkuyucu(ocr = null) {
+  let isci = null;
+  let ppYok = false;
+  async function hamOku(g) {
+    if (ocr) return { okuma: await ocr(g.veri, g.tur), resim: null, egim: 0, metin: null };
+    const resim = goruntuCoz(g.veri);
+    if (resim && !ppYok) {
+      try {
+        await sayfaOcr.yukle();
+      } catch {
+        ppYok = true;
+      }
+    }
+    if (resim && !ppYok) {
+      // Yan ya da ters çekilmiş sayfa okunurken döndürülür; maske ve gönderim döndürülmüş (düz) sayfa üzerinde yapılır
+      const pp = await sayfaOcr.oku(resim);
+      return { okuma: { satirlar: ppSatirlari(pp.kelimeler, pp.egim) }, resim: pp.resim || resim, egim: pp.egim, metin: typeof pp.metin === 'string' ? pp.metin : null };
+    }
+    isci ??= await ocrIscisi();
+    return { okuma: await yerelSayfaOcr(g.veri, isci), resim: null, egim: 0, metin: null };
+  }
+  return {
+    async oku(g) {
+      const { okuma, resim, egim, metin } = await hamOku(g);
+      const satirlar = (okuma?.satirlar || []).filter((s) => s && typeof s.metin === 'string' && [s.x, s.y, s.genislik, s.yukseklik].every(Number.isFinite));
+      // Öğrenen okumanın metni tarayıcıdaki okumayla aynı biçimde: PP-OCR'da işçinin satır dizmesi (maskenin kelime
+      // satırları değil)
+      return { satirlar, metin: (metin ?? satirlar.map((s) => s.metin).join('\n')).trim(), resim, egim, png: okuma?.png };
+    },
+    async kapat() {
+      if (isci) await isci.terminate().catch(() => {});
+    }
+  };
+}
+const sayfaBasligi = (n, metin) => `--- SAYFA ${n} ---\n${metin}`;
+
+// Yalnız yerel okuma (maskesiz, gönderimsiz): sayfaların düz metni. Okunamayan ya da yazısız sayfa öbürlerini düşürmez.
+// Döner: { metin, bos: [yazı bulunmayan sayfa no], hatali: [OCR'ın çalışmadığı sayfa no] }
+async function sayfaMetniOku(gorseller, { ocr = null } = {}) {
+  const okuyucu = sayfaOkuyucu(ocr);
+  const metinler = [];
+  const bos = [];
+  const hatali = [];
+  try {
+    for (const [i, g] of gorseller.entries()) {
+      try {
+        const { metin } = await okuyucu.oku(g);
+        if (metin) metinler.push(sayfaBasligi(i + 1, metin));
+        else bos.push(i + 1);
+      } catch {
+        hatali.push(i + 1);
+      }
+    }
+  } finally {
+    await okuyucu.kapat();
+  }
+  return { metin: metinler.join('\n'), bos, hatali };
+}
+
 // Gönderilecek sayfaları maskeler. gorseller: [{ tur, veri }]; ocr: test için yerine geçen OCR işlevi ({ png, satirlar }).
 // eczaneAdi: kişi adının yerine yazılacak ad (ayarlardaki şube/eczane adı; yoksa "ECZANE").
 // Yerel OCR: PP-OCRv5 (faturaSayfaOcr, döndürülmüş kutular, yan/ters sayfa düzeltilir); modeller yüklenemezse ya da görüntü
@@ -890,50 +951,22 @@ function goruntuCoz(veri) {
 // OCR ikinci kez çalıştırılmaz. Yalnız bellekte kalır; dışarı gönderilmez.
 async function gorselleriMaskele(gorseller, { ocr = null, adlar = null, eczaneAdi = null } = {}) {
   if (!Array.isArray(gorseller) || !gorseller.length) throw new MaskeHatasi('konum_yok', NEDEN_METNI.konum_yok);
-  let isci = null;
-  let ppYok = false;
+  const okuyucu = sayfaOkuyucu(ocr);
   const turler = new Set();
   const cikti = [];
   const metinler = [];
   try {
     for (const g of gorseller) {
       let okuma;
-      let resim = null;
-      let egim = 0;
-      let sayfaMetni = null;
       try {
-        if (ocr) okuma = await ocr(g.veri, g.tur);
-        else {
-          resim = goruntuCoz(g.veri);
-          if (resim && !ppYok) {
-            try {
-              await sayfaOcr.yukle();
-            } catch {
-              ppYok = true;
-            }
-          }
-          if (resim && !ppYok) {
-            // Yan ya da ters çekilmiş sayfa okunurken döndürülür; maske ve gönderim döndürülmüş (düz) sayfa üzerinde yapılır
-            const pp = await sayfaOcr.oku(resim);
-            egim = pp.egim;
-            if (typeof pp.metin === 'string') sayfaMetni = pp.metin;
-            if (pp.resim) resim = pp.resim;
-            okuma = { satirlar: ppSatirlari(pp.kelimeler, egim) };
-          } else {
-            resim = null;
-            isci ??= await ocrIscisi();
-            okuma = await yerelSayfaOcr(g.veri, isci);
-          }
-        }
+        okuma = await okuyucu.oku(g);
       } catch {
         throw new MaskeHatasi('ocr_calismadi', NEDEN_METNI.ocr_calismadi);
       }
-      const hamSatirlar = (okuma?.satirlar || []).filter((s) => s && typeof s.metin === 'string' && [s.x, s.y, s.genislik, s.yukseklik].every(Number.isFinite));
-      // Öğrenen okumanın metni tarayıcıdaki okumayla aynı biçimde: PP-OCR'da işçinin satır dizmesi (maskenin kelime
-      // satırları değil), sayfa başlığıyla ("--- SAYFA n ---")
-      const duzMetin = (sayfaMetni ?? hamSatirlar.map((s) => s.metin).join('\n')).trim();
-      if (duzMetin) metinler.push(`--- SAYFA ${cikti.length + 1} ---\n${duzMetin}`);
-      const satirlar = sutunlaraBol(hamSatirlar);
+      let { resim } = okuma;
+      const { egim } = okuma;
+      if (okuma.metin) metinler.push(sayfaBasligi(cikti.length + 1, okuma.metin));
+      const satirlar = sutunlaraBol(okuma.satirlar);
       const yaziHarfi = satirlar.reduce((t, s) => t + s.metin.replace(/[^\p{L}\p{N}]/gu, '').length, 0);
       if (satirlar.length < 2 || yaziHarfi < 15) throw new MaskeHatasi('konum_yok', NEDEN_METNI.konum_yok);
       if (!resim) {
@@ -953,12 +986,12 @@ async function gorselleriMaskele(gorseller, { ocr = null, adlar = null, eczaneAd
       cikti.push({ tur: 'image/png', veri: griPngYaz(kopya), maskeli: true });
     }
   } finally {
-    if (isci) await isci.terminate().catch(() => {});
+    await okuyucu.kapat();
   }
   return { gorseller: cikti, turler: TURLER.filter((t) => turler.has(t)), metin: metinler.join('\n') };
 }
 
 module.exports = {
-  TURLER, tcGecerli, satirBulgulari, satirlariTara, metniMaskele, qrMaskele, gorselleriMaskele, MaskeHatasi, NEDEN_METNI,
-  pngCoz, griPngYaz, karart, boya, kucult, yerelSayfaOcr, sutunlaraBol, ppSatirlari, satirKutulari, donukKutu
+  TURLER, tcGecerli, satirBulgulari, satirlariTara, metniMaskele, qrMaskele, gorselleriMaskele, sayfaMetniOku, MaskeHatasi, NEDEN_METNI,
+  goruntuCoz, pngCoz, griPngYaz, karart, boya, kucult, yerelSayfaOcr, sutunlaraBol, ppSatirlari, satirKutulari, donukKutu
 };

@@ -323,7 +323,9 @@
       if (view.acik === id) await view.render(container);
       listeYenilemesiniIste(container, view);
       if (f.durum === 'hata') UI.toast(f.hata || 'Fatura okunamadı', 'error');
-      return f.durum !== 'hata';
+      const okunamadi = f.durum === 'bekliyor' && !f.kalemler.length && f.uyarilar[0];
+      if (okunamadi) UI.toast(WebDil.t(okunamadi), 'error');
+      return f.durum !== 'hata' && !okunamadi;
     } finally {
       izlenenFaturalar.delete(id);
     }
@@ -771,15 +773,36 @@
   }
 
   function yzKullanimHtml(d) {
-    if (!d) return '';
+    if (!d?.satirlar?.length) return '';
     const tl = d.maliyet_kurus === null ? 'Fiyat veya kullanım bilgisi eksik; TL hesaplanmadı.' : `${(BigInt(d.maliyet_kurus) / 100n).toString()},${(BigInt(d.maliyet_kurus) % 100n).toString().padStart(2, '0')} TL (güncel fiyatlarla tahmin)`;
     return `<section class="card" aria-label="Faturanın yapay zekâ kullanımı"><h3>Yapay zekâ kullanımı</h3>
       <p>${UI.esc(d.cagri)} çağrı · Bildirilen ${UI.esc(d.giris)} giriş / ${UI.esc(d.cikis)} çıkış tokenı · ${UI.esc(d.basarisiz)} başarısız (${UI.esc(d.basarisiz_tokenlu)} token bildirilen). Eksik kullanım: ${UI.esc(d.eksik_kullanim)}.</p>
       <p>${UI.esc(tl)}</p>${d.satirlar.map((r) => `<p>${UI.esc(r.olusturma)} — ${UI.esc(r.model || 'Model bildirilmedi')} (${UI.esc(r.saglayici)}) — ${r.basarili ? 'Başarılı' : 'Başarısız'}<br>
-      Giriş: ${UI.esc(r.giris ?? 'Bildirilmedi')} · Çıkış: ${UI.esc(r.cikis ?? 'Bildirilmedi')} · Önbellek okuma: ${UI.esc(r.onbellek_okuma ?? 'Bildirilmedi')} · Önbellek yazma: ${UI.esc(r.onbellek_yazma ?? 'Bildirilmedi')}</p>`).join('') || '<p>Bu fatura için kullanım kaydı yok.</p>'}</section>`;
+      Giriş: ${UI.esc(r.giris ?? 'Bildirilmedi')} · Çıkış: ${UI.esc(r.cikis ?? 'Bildirilmedi')} · Önbellek okuma: ${UI.esc(r.onbellek_okuma ?? 'Bildirilmedi')} · Önbellek yazma: ${UI.esc(r.onbellek_yazma ?? 'Bildirilmedi')}</p>`).join('')}</section>`;
+  }
+
+  // Okunmayı bekleyen, okunan ya da okunamayan belge: önizlemede önce durum, neden ve yeniden okutma düğmeleri görünür
+  const okunmamisMi = (f) => ['bekliyor', 'hata', 'okunuyor'].includes(f.durum) && !f.kalemler.length && f.kaynak !== 'elle' && !f.iptal_tarihi;
+  function okumaDurumuHtml(f) {
+    const suruyor = f.durum === 'okunuyor';
+    const cumle = !suruyor ? 'Bu fatura okunmadı.' : f.okuma_notu ? UI.esc(f.okuma_notu)
+      : /^sunucu-ocr/.test(f.okuyan || '') ? 'Fatura bu eczanenin bilgisayarında okunuyor; bitince burada görünür.' : 'Yapay zekâ faturayı okuyor; bitince burada görünür.';
+    const nedenler = suruyor ? [] : [...new Set([f.hata, ...(f.uyarilar || [])])].filter(Boolean).slice(0, 3);
+    const okunur = !suruyor && f.kaynak === 'foto' && f.sayfa_sayisi > 0 && !mukerrerFaturaId(f);
+    return `<div class="fa-detay-alt" id="fa-onizleme-okuma" style="border-top:0">
+        <p role="status" style="margin:0"><strong>${cumle}</strong></p>
+        ${nedenler.map((n) => `<p class="form-ipucu" style="margin:6px 0 0">${UI.esc(n)}</p>`).join('')}
+        <div class="fa-liste-araclari">
+          ${okunur ? '<button type="button" data-onizleme-oku="#fa-yerel-oku">Yerel OCR ile oku</button><button type="button" class="secondary" data-onizleme-oku="#fa-oku">Yapay zekâ ile oku</button>' : ''}
+          <button type="button" class="secondary" id="fa-onizleme-ac">Faturayı aç</button>
+        </div>
+      </div>`;
   }
 
   function faturaOnizlemeHtml(f) {
+    const okunmamis = okunmamisMi(f);
+    // Karekoddan gelen bilgi varsa tarih ve tutarlar yine gösterilir
+    const bilgiVar = !okunmamis || Boolean(f.tarih) || f.toplam != null;
     const kalemler = f.kalemler;
     const adet = kalemler.reduce((toplam, k) => toplam + Number(k.miktar || 0), 0);
     const mf = kalemler.reduce((toplam, k) => toplam + Number(k.mf || 0), 0);
@@ -796,14 +819,14 @@
           <span class="form-ipucu">${UI.esc(f.tedarikci_ad || 'Tedarikçi belirtilmemiş')}${KAYNAK[f.kaynak] ? ' · ' + KAYNAK[f.kaynak] : ''}</span></div>
         <div>${durumRozeti(f)}${belgeRozeti(belgeTuru, f.fiyat_farki_yonu)}</div>
       </header>
-      <dl class="fa-detay-meta">
+      ${okunmamis ? okumaDurumuHtml(f) : ''}
+      ${bilgiVar ? `<dl class="fa-detay-meta">
         ${alan('Fatura tarihi', tarih(f.tarih))}
         ${alan('Vade tarihi', tarih(f.vade_tarihi) + (f.vade_tarihi && f.vade_hesaplanan ? ' <small class="form-ipucu">(varsayılan vade)</small>' : ''))}
         ${f.vade_gunu !== null && f.vade_gunu !== undefined ? alan('Vade günü', `${faturaSayisi(f.vade_gunu)} gün`) : ''}
         ${alan('Toplam adet', kalemler.some((k) => k.miktar == null) || !kalemler.length ? '—' : faturaSayisi(adet) + (mf ? ` + ${faturaSayisi(mf)} MF` : ''))}
-      </dl>
+      </dl>` : ''}
       ${f.qr ? '<p class="fa-detay-karekod form-ipucu">Belge karekodu kayıtlı.</p>' : ''}
-      ${yzKullanimHtml(f.yz_kullanimi)}
       ${kalemler.length ? `<div class="tablo-kaydir fa-calisma-tablo" tabindex="0" role="region" aria-label="Fatura kalemleri">
         <table aria-label="Fatura kalemleri"><thead><tr><th>Kalem / Ürün</th><th class="num">Adet</th><th class="num">Miat</th><th class="num">Birim fiyat</th><th class="num">PSF</th><th class="num">İsk. %</th><th class="num">KDV %</th><th class="num">KDV</th><th class="num">Net tutar</th></tr></thead>
         <tbody>${kalemler.map((k) => `<tr>
@@ -812,8 +835,8 @@
           <td class="num">${tarih(k.skt)}</td><td class="num">${para(k.birim_fiyat)}</td><td class="num">${k.psf == null ? '—' : para(k.psf)}</td>
           <td class="num">${faturaSayisi(k.iskonto_orani)}</td><td class="num">${faturaSayisi(k.kdv_orani)}</td><td class="num">${k.kdv_tutari == null ? '—' : para(k.kdv_tutari)}</td><td class="num"><strong>${para(k.tutar)}</strong></td>
         </tr>`).join('')}</tbody></table>
-      </div>` : '<p class="fa-detay-bos form-ipucu">Bu faturada görüntülenecek kalem yok.</p>'}
-      <div class="fa-detay-alt">
+      </div>` : okunmamis ? '' : '<p class="fa-detay-bos form-ipucu">Bu faturada görüntülenecek kalem yok.</p>'}
+      ${bilgiVar ? `<div class="fa-detay-alt">
         <dl class="fa-detay-toplam">
           ${alan('Brüt tutar', para(brut))}
           ${f.mal_hizmet_toplam == null ? '' : alan('Mal/hizmet toplamı', para(f.mal_hizmet_toplam))}
@@ -823,11 +846,12 @@
           ${alan('KDV', para(f.kdv))}
           ${alan('Genel toplam', para(f.toplam), 'fa-genel-toplam')}
         </dl>
-        <div class="fa-liste-araclari">
+        ${okunmamis ? '' : `<div class="fa-liste-araclari">
           ${stokEylemi ? '<button type="button" id="fa-onizleme-stok">Stoğa al</button>' : ''}
           <button type="button" id="fa-onizleme-ac" class="${stokEylemi ? 'secondary' : ''}">Faturayı aç</button>
-        </div>
-      </div>`;
+        </div>`}
+      </div>` : ''}
+      ${yzKullanimHtml(f.yz_kullanimi)}`;
   }
 
   const listeIstekleri = new WeakMap();
@@ -940,7 +964,7 @@
                     <td class="num"><b>${belgeParasi(x.toplam, x.para_birimi)}</b>
                       <small class="fa-hucre-alt form-ipucu">Hariç ${belgeParasi(x.kdv_haric, x.para_birimi)}</small>
                       <small class="fa-hucre-alt form-ipucu">KDV ${belgeParasi(x.kdv, x.para_birimi)}</small></td>
-                    <td>${durumRozeti(x)}</td></tr>`
+                    <td>${durumRozeti(x)}${!x.kalem_sayisi && x.okuma_notu && !mukerrerFaturaId(x) ? `<small class="fa-hucre-alt form-ipucu fa-okuma-notu">${UI.esc(WebDil.t(x.okuma_notu))}</small>` : ''}</td></tr>`
                 )
                 .join('')}
             </tbody></table></div>
@@ -1219,11 +1243,18 @@
         if (!detay.isConnected || gorunum.detayIstegi !== detayIstegi) return;
         detay.innerHTML = faturaOnizlemeHtml(fatura);
         detay.querySelector('#fa-onizleme-stok')?.addEventListener('click', () => malKabuleGit(id));
-        detay.querySelector('#fa-onizleme-ac').addEventListener('click', () => {
+        view.seciliDurum = fatura.durum;
+        const ac = () => {
           view.donusFaturaId = id;
           view.acik = id;
-          view.render(view.kok || container);
-        });
+          return view.render(view.kok || container);
+        };
+        detay.querySelector('#fa-onizleme-ac').addEventListener('click', ac);
+        // Okuma faturanın kendi ekranında sürer: onay sorusu, ilerleme ve sonuç oradaki düğmeyle aynıdır
+        detay.querySelectorAll('[data-onizleme-oku]').forEach((b) => b.addEventListener('click', async () => {
+          await ac();
+          if (view.acik === id) (view.kok || container).querySelector(b.dataset.onizlemeOku)?.click();
+        }));
       } catch {
         if (!detay.isConnected || gorunum.detayIstegi !== detayIstegi) return;
         gosterilenId = null;
@@ -1240,6 +1271,11 @@
         gosterilenId = view.seciliFaturaId;
         secili.classList.add('fa-liste-secili');
         secili.querySelector('.fa-fatura-sec').setAttribute('aria-pressed', 'true');
+        // Önizlemesi "okunuyor" kalan faturanın okuması bitti: sonuç gösterilir
+        if (view.seciliDurum === 'okunuyor' && liste.find((x) => x.id === gosterilenId)?.durum !== 'okunuyor') {
+          gosterilenId = null;
+          sec(secili);
+        }
       }
     } else if (secili) sec(secili);
     else {
@@ -1340,7 +1376,8 @@
         if (disOnay) disOnay.checked = false;
         const r = await ilerlemeliGonder('/api/faturalar', govde, (o) => goster(`Gönderiliyor (${sayfalar.length} sayfa)… %${Math.round(o * 100)}`, o));
         listeYenilemesiniIste(kok, view);
-        if (r.dis_aktarim_onayi_gerekli) UI.toast('Belge yapay zekâya gönderilmedi; yerel OCR ile okuyabilir ya da onay vererek yapay zekâyla okutabilirsiniz.');
+        if (r.sunucuda_okunuyor) UI.toast('Fatura bilgisayarda yerel OCR ile okunuyor; yapay zekâya gönderilmedi.');
+        else if (r.dis_aktarim_onayi_gerekli) UI.toast('Belge yapay zekâya gönderilmedi; yerel OCR ile okuyabilir ya da onay vererek yapay zekâyla okutabilirsiniz.');
         if (!stokBildir(r) && r.okuma_yolu === 'pdf_metin') UI.toast('PDF metin katmanından okundu; satırları kontrol edin.', 'success');
         else if (r.okuma_yolu === 'ocr' && r.durum !== 'okunuyor') UI.toast('PDF’te kullanılabilir metin katmanı yok; fatura OCR ile okunmalı.');
         view.acik = r.id;
@@ -1819,7 +1856,7 @@
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px">
         <button class="secondary" id="fa-geri">← Faturalar</button>
         <h3 style="margin:0;flex:1">${UI.esc(f.tedarikci_ad || 'Fatura')} ${f.fatura_no ? `· ${UI.esc(f.fatura_no)}` : ''} ${rozet(f.durum)}${belgeRozeti(belgeTuru, f.fiyat_farki_yonu)}</h3>
-        <span class="form-ipucu">${KAYNAK[f.kaynak] || ''}${f.klasorden ? ' · Klasörden gelen' : ''}${f.epostadan ? ' · ' + WebDil.t('E-postadan gelen') : ''}${f.okuyan ? ` · okuyan: ${UI.esc(f.okuyan)}` : ''}${f.qr ? ' · karekod ✓' : ''}</span>
+        <span class="form-ipucu">${KAYNAK[f.kaynak] || ''}${f.klasorden ? ' · Klasörden gelen' : ''}${f.epostadan ? ' · ' + WebDil.t('E-postadan gelen') : ''}${f.okuyan && f.durum !== 'okunuyor' ? ` · okuyan: ${UI.esc(f.okuyan)}` : ''}${f.qr ? ' · karekod ✓' : ''}</span>
         ${ustIslemDugmesi()}
         ${stokBagli && !f.iptal_tarihi ? '<button type="button" class="secondary" id="fa-stok-geri-al" title="Stoğa giren ürünleri düşer ve tedarikçi borcunu ters kayıtla kapatır; fatura yeniden düzenlenip stoğa alınabilir">↶ Stok girişini geri al</button>' : ''}
         ${cariKilitli && !stokBagli && !f.iptal_tarihi ? '<button type="button" class="secondary" id="fa-ters-islem" title="Cari hareketi silmeden ters kayıtla düzeltir">↺ Cari ters kayıt</button>' : ''}
@@ -1830,7 +1867,7 @@
         ${stokBagli || f.tedarikci_hareket_id || f.bagli_gecmis || f.durum === 'okunuyor' ? '' : '<button class="secondary" id="fa-sil">Sil</button>'}
       </div>
       <div class="card" id="fa-ocr-durum" role="status" hidden style="margin-bottom:12px"></div>
-      ${f.durum === 'okunuyor' ? '<div class="card" style="margin-bottom:12px">⏳ Yapay zekâ faturayı okuyor; sayfa birkaç saniyede kendini yenileyecek.</div>' : ''}
+      ${f.durum === 'okunuyor' ? '<div class="card" style="margin-bottom:12px">⏳ ' + (f.okuma_notu ? UI.esc(f.okuma_notu) : /^sunucu-ocr/.test(f.okuyan || '') ? 'Fatura bu eczanenin bilgisayarında yerel OCR ile okunuyor; bitince sayfa kendini yenileyecek.' : 'Yapay zekâ faturayı okuyor; sayfa birkaç saniyede kendini yenileyecek.') + '</div>' : ''}
       ${f.hata ? `<div class="card" style="margin-bottom:12px;border-left:4px solid var(--danger)">${UI.esc(f.hata)}</div>` : ''}
       ${!f.kalemler.length && f.durum !== 'okunuyor' && !kilitli ? `<div class="card" id="fa-elle-kart" style="margin-bottom:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap">
         <span style="flex:1;min-width:200px">${f.kaynak === 'elle' ? 'Bu fatura elle giriliyor.' : 'Bu faturanın satırları okunamadı ya da henüz okunmadı.'} Tedarikçi, fatura no ve tutarları yazıp satırları tek tek girebilirsiniz.</span>
@@ -1840,7 +1877,6 @@
       ${fiyatOzeti(f)}
       ${f.uyarilar.length ? `<div class="card" style="margin-bottom:12px;border-left:4px solid var(--warning)"><b>Kontrol edin</b><ul style="margin:6px 0 0;padding-left:18px">${f.uyarilar.map((u) => `<li>${UI.esc(u)}</li>`).join('')}</ul></div>` : ''}
       ${ozgunKart(f)}
-      ${yzKullanimHtml(f.yz_kullanimi)}
       ${(belgeTuru === 'genel_gider' || belgeTuru === 'hizmet') && !f.iptal_tarihi ? '<div class="card" id="fa-gider-baglanti" style="margin-bottom:12px"><span class="form-ipucu">Gider bağlantısı kontrol ediliyor…</span></div>' : ''}
       ${belgeTuru === 'alis' && f.kalemler.length && f.durum !== 'okunuyor' ? '<div id="fa-kampanya-kart"></div>' : ''}
       ${f.iptal_tarihi ? '' : `<div class="card" id="fa-arsiv-meta" style="margin-bottom:12px">
@@ -1937,7 +1973,8 @@
             <span style="display:flex;gap:8px;align-items:center">${f.durum === 'onaylandi' && f.onay_kontrol && !kilitli ? `<small class="form-ipucu">Onaylayan: ${UI.esc(f.onay_kontrol.kullanici)} · ${UI.tarih(f.onay_kontrol.zaman)}</small>` : ''}<button type="submit" ${kilitli ? 'disabled' : ''}>Kaydet</button><button type="submit" data-onay="1" id="fa-onayla" ${kilitli ? 'disabled' : ''}>Kaydet ve onayla</button></span>
           </div>
         </form>
-      </div>`;
+      </div>
+      ${yzKullanimHtml(f.yz_kullanimi)}`;
 
     const form = container.querySelector('#fa-form');
     const govde = form.querySelector('#fa-kalemler tbody');
