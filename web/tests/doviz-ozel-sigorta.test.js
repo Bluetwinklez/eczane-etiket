@@ -270,3 +270,25 @@ test('ozel sigorta vadesi: kismi iade borcu azaltir, iptal edilen satis sayilmaz
     await s.kapat();
   }
 });
+
+test('ozel sigorta kurumu duzenlenir: gonderilmeyen alanlar kalir, bos vade silinir, yetki ve sube siniri', async () => {
+  const s = await sunucuBaslat();
+  try {
+    const admin = await girisliIstemci(s.base, 'admin');
+    const kasiyer = await girisliIstemci(s.base, 'kasiyer');
+    const id = (await admin.post('/api/ozel-sigorta/kurumlar', { ad: 'Duzen Kurumu', vergi_no: '1234567890', odeme_vadesi_gun: 30, aktif: false })).data.id;
+    const yol = `/api/ozel-sigorta/kurumlar/${id}`;
+    const alanlar = (k) => [k.ad, k.vergi_no, k.odeme_vadesi_gun, k.aktif, k.sube_id];
+    assert.deepEqual(alanlar((await admin.put(yol, { odeme_vadesi_gun: 45 })).data), ['Duzen Kurumu', '1234567890', 45, 0, 1]);
+    assert.deepEqual(alanlar((await admin.put(yol, { ad: 'Duzen Yeni', sube_id: 99 })).data), ['Duzen Yeni', '1234567890', 45, 0, 1]);
+    assert.deepEqual(alanlar((await admin.put(yol, { odeme_vadesi_gun: '' })).data), ['Duzen Yeni', '1234567890', null, 0, 1]);
+    assert.equal((await admin.put(yol, { odeme_vadesi_gun: 400 })).status, 400);
+    assert.equal((await kasiyer.put(yol, { odeme_vadesi_gun: 5 })).status, 403);
+    const sube2 = Number(db.prepare("INSERT INTO subeler (ad) VALUES ('Duzen ikinci')").run().lastInsertRowid);
+    const diger = kurumEkle('Duzen Diger Sube', 10, sube2);
+    assert.equal((await admin.put(`/api/ozel-sigorta/kurumlar/${diger}`, { odeme_vadesi_gun: 5 })).status, 404);
+    assert.equal(db.prepare('SELECT odeme_vadesi_gun AS v FROM sigorta_kurumlari WHERE id = ?').get(diger).v, 10);
+  } finally {
+    await s.kapat();
+  }
+});

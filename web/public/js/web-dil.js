@@ -2063,7 +2063,14 @@ const WebDil = (() => {
     "Satışlardan fazla ödeme": "Paid in excess of sales",
     "Ödeme vadesi girilmediği için geciken tutar ve vade dağılımı hesaplanmaz.": "No payment term is set, so the overdue amount and ageing are not calculated.",
     "Kurumdan gelen ödemeler en eski satıştan başlayarak düşülür; iade edilen tutar borçtan çıkar.": "Payments from the insurer are applied to the oldest sale first; returned amounts are deducted from what is owed.",
-    "En eski açık satış: #{no}, {tarih}, kalan {tutar}": "Oldest open sale: #{no}, {tarih}, remaining {tutar}"
+    "En eski açık satış: #{no}, {tarih}, kalan {tutar}": "Oldest open sale: #{no}, {tarih}, remaining {tutar}",
+    "Kurumu düzenle": "Edit insurer",
+    "Vade girin": "Set payment term",
+    "Kurum güncellendi": "Insurer updated",
+    "Aktif (kasada seçilebilir)": "Active (selectable at the till)",
+    "Kurum adı": "Insurer name",
+    "Vergi no (isteğe bağlı)": "Tax number (optional)",
+    "Ödeme vadesi (gün)": "Payment term (days)"
   };
 
   let dil = 'tr';
