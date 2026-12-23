@@ -14,6 +14,7 @@ const { malKabulGeriAl } = require('../malKabulGeriAl');
 const { adaylariBul, faturayaBagla } = require('../malKabulBaglama');
 const { kabulBorcuYaz } = require('../malKabulBorc');
 const FT = require('../faturaTedarikcisi');
+const { alisFiyatiKarari } = require('../alisFiyati');
 const { elleTutarsizSatir } = require('../faturaKontrol');
 const KOLI = require('../koliCarpani');
 const SKT = require('../sktUyari');
@@ -220,7 +221,7 @@ router.post('/:id/faturaya-bagla', faturaYetki('stok_aktar'), baslikKontrolu, (r
     const onceki = anlikGoruntu(db.prepare('SELECT * FROM faturalar WHERE id = ? AND sube_id = ?').get(faturaId, req.user.sube_id));
     const { kod, veri } = faturayaBagla({
       kabulId, faturaId, subeId: req.user.sube_id, kullanici: req.user, revizyon: rev.revizyon, tedarikciId,
-      alisGuncelle: req.body.alis_fiyati_guncelle !== false, fazlaOnay: req.body.fazla_onay === true
+      alisGuncelle: req.body.alis_fiyati_guncelle !== false, dususOnay: req.body.alis_dususu_onay, fazlaOnay: req.body.fazla_onay === true
     });
     if (kod !== 200 || veri.tekrar) return res.status(kod).json(veri);
     const f = db.prepare('SELECT * FROM faturalar WHERE id = ? AND sube_id = ?').get(faturaId, req.user.sube_id);
@@ -228,7 +229,7 @@ router.post('/:id/faturaya-bagla', faturaYetki('stok_aktar'), baslikKontrolu, (r
     olayKaydet({ faturaId: f.id, subeId: f.sube_id, revizyon: art.revizyon, islemTuru: 'girise_bagla', kullanici: req.user, faturaNo: f.fatura_no,
       gerekce: `Daha önce girilen mal kabul #${kabulId} bu faturaya bağlandı`, onceki, sonraki: anlikGoruntu(f) });
     db.exec('COMMIT');
-    res.json({ ...veri, revizyon: art.revizyon });
+    res.json({ ...veri, fiyat_onerileri: fiyatOnerileri([], veri.degisen_fiyatlar), degisen_fiyatlar: undefined, revizyon: art.revizyon });
   } finally {
     if (db.isTransaction) db.exec('ROLLBACK');
   }
@@ -348,8 +349,16 @@ function onizlemeHazirla({ fatura, satirlar, uyarilar }, subeId, faturaId = null
     paket_varsayilani: KOLI.paketVarsayilani(subeId, { tedarikci_vkn: fatura.tedarikci.vkn, tedarikci_ad: fatura.tedarikci.ad }), ozet: { satir: satirlar.length, eslesen: satirlar.filter((s) => s.ilac_id).length } };
 }
 
-// Alis fiyati %1'den fazla degisen urunler icin satis fiyati onerisi (mevcut kar marjini korunur)
-function fiyatOnerileri(hazir) {
+// Katalog alış fiyatı değişen her ürün; %1'den fazla değişende satış fiyatı önerisi de (mevcut kâr marjını korur).
+// yazilan: bu girişin katalogda değiştirdiği fiyatlar; katalog güncellenmediyse null, o zaman yalnız öneri döner.
+function fiyatOnerileri(hazir, yazilan) {
+  if (yazilan) return yazilan.map(({ ilac_id: id, ad, eski, yeni, satis }) => {
+    const oran = eski > 0 ? (yeni - eski) / eski : null;
+    return {
+      ilac_id: id, ad, eski_alis: eski, yeni_alis: yeni, degisim_yuzde: oran === null ? null : yuvarla(oran * 100), satis_fiyati: satis,
+      onerilen_satis: oran !== null && Math.abs(oran) >= 0.01 && satis > 0 ? Math.max(yeni, Math.round(((satis * yeni) / eski) * 2) / 2) : null
+    };
+  });
   const goruldu = new Set();
   const sonuc = [];
   for (const k of hazir) {
@@ -861,7 +870,7 @@ function kabulKaydet(req) {
       `INSERT INTO mal_kabul_kalemleri (mal_kabul_id, ilac_id, adet, mf, alis_fiyati, birim_maliyet, parti_no, skt, siparis_kalem_id, fatura_kalem_id, parti_id)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     );
-    const fiyatiYazilan = new Set();
+    const yeniFiyatlar = new Map();
     for (const k of hazir) {
       const giren = k.adet + k.mf;
       let kalan = k.adet;
@@ -894,10 +903,7 @@ function kabulKaydet(req) {
           WHERE mal_kabul_id = ? AND ilac_id = ? AND gtin = ? AND seri_no = ?`).run(kalemId, kabulId, k.ilac.id, kod.gtin, kod.seri_no);
       }
       // Kar hesaplari icin urunun alis fiyati MF dahil gercek birim maliyete cekilir
-      if (alisGuncelle && !bagliFatura && k.adet) {
-        db.prepare('UPDATE ilaclar SET alis_fiyati = ? WHERE id = ?').run(k.birim, k.ilac.id);
-        fiyatiYazilan.add(k.ilac.id);
-      }
+      if (alisGuncelle && !bagliFatura && k.adet && k.birim > 0) yeniFiyatlar.set(k.ilac.id, k.birim);
     }
     if (alisGuncelle && bagliFatura) {
       const teslimler = db.prepare(`SELECT k.ilac_id, k.adet, k.mf, k.alis_fiyati
@@ -912,17 +918,22 @@ function kabulKaydet(req) {
         maliyetler.set(k.ilac_id, m);
       }
       const urunler = new Set(hazir.map((k) => k.ilac.id));
-      const guncelle = db.prepare('UPDATE ilaclar SET alis_fiyati = ? WHERE id = ?');
       for (const [ilacId, k] of maliyetler) {
         if (!k.ucretli || !urunler.has(ilacId)) continue;
-        guncelle.run(para(bolYuvarla(k.tutar, BigInt(k.gelen))), ilacId);
-        fiyatiYazilan.add(ilacId);
+        yeniFiyatlar.set(ilacId, para(bolYuvarla(k.tutar, BigInt(k.gelen))));
       }
     }
+    const fiyatKarari = alisFiyatiKarari([...yeniFiyatlar].map(([id, yeni]) => {
+      const { ilac } = hazir.find((k) => k.ilac.id === id);
+      return { ilac_id: id, ad: ilac.ad, eski: Number(ilac.alis_fiyati) || 0, yeni, satis: Number(ilac.satis_fiyati) || 0 };
+    }), req.body.alis_dususu_onay);
+    if (fiyatKarari.soru) return yanit(409, fiyatKarari.soru);
+    const alisYaz = db.prepare('UPDATE ilaclar SET alis_fiyati = ? WHERE id = ?');
+    for (const a of fiyatKarari.yaz) alisYaz.run(a.yeni, a.ilac_id);
     // Stok girişi geri alınırsa alış fiyatı eski hâline dönebilsin (hazir'daki fiyat bu kabulden önceki katalog fiyatıdır)
     const fiyatIzi = db.prepare(`UPDATE mal_kabul_kalemleri SET onceki_alis_fiyati = ?,
       yazilan_alis_fiyati = (SELECT alis_fiyati FROM ilaclar WHERE id = ilac_id) WHERE mal_kabul_id = ? AND ilac_id = ?`);
-    for (const ilacId of fiyatiYazilan) fiyatIzi.run(hazir.find((k) => k.ilac.id === ilacId).ilac.alis_fiyati, kabulId, ilacId);
+    for (const { ilac_id: ilacId } of fiyatKarari.yaz) fiyatIzi.run(hazir.find((k) => k.ilac.id === ilacId).ilac.alis_fiyati, kabulId, ilacId);
     // e-faturadan gelen vergi no, tedarikci kaydinda yoksa eklenir (sonraki faturalarda otomatik eslesir)
     const vknYeni = String(req.body.tedarikci_vkn || '').replace(/\D/g, '');
     if (tedarikci_id && /^\d{10,11}$/.test(vknYeni)) {
@@ -952,7 +963,7 @@ function kabulKaydet(req) {
     }
     // Faturali mal kabul tedarikci cari hesabina borc olarak islenir
     kabulBorcuYaz({ kabulId, faturaId, tedarikciId, subeId, kullaniciId: req.user.id, tutar: toplam, belgeNo, belgeTarihi, faturaVadesi, anahtar });
-    return yanit(201, { ...kabulGetir(kabulId), fiyat_onerileri: fiyatOnerileri(hazir), psf_uyarilari: faturaId ? psfUyarilari(faturaId) : [], skt_uyarilari: sktListesi('yakin') });
+    return yanit(201, { ...kabulGetir(kabulId), fiyat_onerileri: fiyatOnerileri(hazir, alisGuncelle ? fiyatKarari.degisen : null), psf_uyarilari: faturaId ? psfUyarilari(faturaId) : [], skt_uyarilari: sktListesi('yakin') });
   } catch (err) {
     // Günlüğe yalnızca hata türü ve kodu yazılır; ileti metni kişisel veri içerebileceği için yazılmaz
     console.error('[mal-kabul] kayıt hatası:', err?.name || 'Error', err?.code || err?.errcode || '-');

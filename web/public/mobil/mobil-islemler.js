@@ -2084,6 +2084,7 @@ window.EczamEklenti = (M) => {
     let sktGecmisOnayi = false;
     let geriCagirmaOnayi = false;
     let tedarikciSecimi = null;
+    let alisDususuOnayi;
 
     // Cariye işle / iptal et / stok girişini geri al: onay penceresi ve sonuç mesajıyla
     const islemAlaniniCiz = (veri) => {
@@ -2207,7 +2208,7 @@ window.EczamEklenti = (M) => {
                 return;
               }
               teslimIstekAnahtari ??= window.FaturaIslemleri.teslimAnahtari();
-              await post('/api/mal-kabul', {
+              const kabul = await post('/api/mal-kabul', {
                 fatura_id: fatura.id,
                 teslim_istek_anahtari: teslimIstekAnahtari,
                 faturasiz_kabul_onay: faturasizKabulOnayi,
@@ -2215,6 +2216,7 @@ window.EczamEklenti = (M) => {
                 geri_cagirma_onay: geriCagirmaOnayi || undefined,
                 tedarikci_id: depo?.id || null,
                 tedarikci_secimi: tedarikciSecimi || undefined,
+                alis_dususu_onay: alisDususuOnayi,
                 fatura_no: oniz.fatura?.no || veri.fatura_no || null,
                 fatura_tarihi: oniz.fatura?.tarih || veri.tarih || null,
                 vade_tarihi: oniz.fatura?.vade || veri.vade_tarihi || null,
@@ -2230,8 +2232,10 @@ window.EczamEklenti = (M) => {
               });
               teslimIstekAnahtari = null;
               tedarikciSecimi = null;
+              alisDususuOnayi = undefined;
               toast('Fatura stoğa alındı');
               await yukle();
+              if (kabul?.fiyat_onerileri?.length) eslesmeDurumu.textContent = `Alış fiyatı değişti: ${kabul.fiyat_onerileri.map((o) => `${o.ad} ${tl(o.eski_alis)} → ${tl(o.yeni_alis)}`).join(', ')}`;
               if (typeof onaySonrasi === 'function') onaySonrasi();
               durumAyarla('bosta');
               if (acikMi() && !pencere.contains(document.activeElement)) (tekrar.hidden ? kapat : tekrar).focus();
@@ -2240,6 +2244,11 @@ window.EczamEklenti = (M) => {
               if (!err?.cevrimdisi) teslimIstekAnahtari = null;
               durumAyarla('bosta');
               if (tedarikciSor(err, async (secim) => { tedarikciSecimi = secim; setTimeout(() => stogaBtn.click()); })) return;
+              if (err?.kod === 'alis_dususu' && alisDususuOnayi === undefined) {
+                alisDususuOnayi = window.confirm(`${err.message} Tamam: yeni fiyat yazılır. İptal: eski fiyat kalır.`);
+                stogaBtn.click();
+                return;
+              }
               if (err?.kod === 'faturasiz_kabul_var' && !faturasizKabulOnayi) {
                 faturasizKabulOnayi = window.confirm(`${err.message} Yine de stoğa alınsın mı?`);
                 if (faturasizKabulOnayi) stogaBtn.click();

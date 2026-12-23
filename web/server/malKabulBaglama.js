@@ -5,6 +5,7 @@ const { db } = require('./db');
 const { yerelGun, sqlYerelGun, gecerliGun } = require('./zaman');
 const { kilitliMi, kilitTarihi } = require('./donemKilidi');
 const { kurus, para, bolYuvarla, faturaSatirMaliyetleri } = require('./faturaMaliyet');
+const { alisFiyatiKarari } = require('./alisFiyati');
 const { stogaAlinabilirMi, cariTersKayitOlustur, TERSLENMEMIS } = require('./faturaHareketi');
 const { belgeAdaylari, belgeAnahtari } = require('./faturaKimligi');
 const { eksikMetni } = require('./koliCarpani');
@@ -149,30 +150,31 @@ const ayniFiyat = (a, b) => a !== null && b !== null && kurus(a) === kurus(b);
 const fiyatAlanYaz = (alan, deger, kabulId, ilacId) =>
   db.prepare(`UPDATE mal_kabul_kalemleri SET ${alan} = ? WHERE mal_kabul_id = ? AND ilac_id = ?`).run(deger, kabulId, ilacId);
 
-function fiyatlariYaz(kabul, kalemler, bagliIlaclar, satirlar, maliyetler) {
+function fiyatlariYaz(kabul, kalemler, bagliIlaclar, satirlar, maliyetler, dususOnay) {
   const fiyatlar = [];
   const uyarilar = [];
+  const adaylar = [];
   for (const ilacId of bagliIlaclar) {
     let tutar = 0n;
     let kutu = 0;
     let ucretli = 0;
+    let eksik = false;
     satirlar.forEach((f, i) => {
       if (f.eslesen_id !== ilacId || !(f.adet + f.mf)) return;
-      tutar += kurus(maliyetler[i].kdv_dahil) ?? 0n;
+      const dahil = kurus(maliyetler[i].kdv_dahil);
+      eksik ||= dahil === null;
+      tutar += dahil ?? 0n;
       kutu += f.adet + f.mf;
       ucretli += f.adet;
     });
-    if (!ucretli) continue;
+    if (!ucretli || eksik || tutar <= 0n) continue;
     const yeni = para(bolYuvarla(tutar, BigInt(kutu)));
     const satir = kalemler.find((k) => k.ilac_id === ilacId);
     const eskiYazilan = satir.yazilan_alis_fiyati;
     const sonraki = sonrakiFiyat(ilacId, kabul.id);
     if (!sonraki) {
-      const katalog = katalogFiyati(ilacId);
-      db.prepare('UPDATE ilaclar SET alis_fiyati = ? WHERE id = ?').run(yeni, ilacId);
-      if (eskiYazilan === null) fiyatAlanYaz('onceki_alis_fiyati', katalog, kabul.id, ilacId);
-      fiyatAlanYaz('yazilan_alis_fiyati', yeni, kabul.id, ilacId);
-      fiyatlar.push({ ilac_id: ilacId, yeni, hedef: katalog, eski_yazilan: eskiYazilan });
+      const urun = db.prepare('SELECT ad, alis_fiyati, satis_fiyati FROM ilaclar WHERE id = ?').get(ilacId);
+      adaylar.push({ ilac_id: ilacId, ad: urun.ad, eski: Number(urun.alis_fiyati) || 0, yeni, satis: Number(urun.satis_fiyati) || 0, katalog: urun.alis_fiyati, eskiYazilan });
       continue;
     }
     uyarilar.push(`${satir.ilac_adi}: bu girişten sonra daha yeni bir alış fiyatı yazılmış; katalogdaki alış fiyatı değiştirilmedi.`);
@@ -182,7 +184,15 @@ function fiyatlariYaz(kabul, kalemler, bagliIlaclar, satirlar, maliyetler) {
       fiyatlar.push({ ilac_id: ilacId, yeni, hedef: eskiYazilan, eski_yazilan: eskiYazilan });
     }
   }
-  return { fiyatlar, uyarilar };
+  const karar = alisFiyatiKarari(adaylar, dususOnay);
+  if (karar.soru) return karar;
+  for (const a of karar.yaz) {
+    db.prepare('UPDATE ilaclar SET alis_fiyati = ? WHERE id = ?').run(a.yeni, a.ilac_id);
+    if (a.eskiYazilan === null) fiyatAlanYaz('onceki_alis_fiyati', a.katalog, kabul.id, a.ilac_id);
+    fiyatAlanYaz('yazilan_alis_fiyati', a.yeni, kabul.id, a.ilac_id);
+    fiyatlar.push({ ilac_id: a.ilac_id, yeni: a.yeni, hedef: a.katalog, eski_yazilan: a.eskiYazilan });
+  }
+  return { fiyatlar, uyarilar, degisen: karar.degisen };
 }
 
 function fiyatlariGeriAl(kabulId, fiyatlar, adlar) {
@@ -203,7 +213,7 @@ function fiyatlariGeriAl(kabulId, fiyatlar, adlar) {
 }
 
 // Açık işlem (BEGIN) içinde çağrılır; 200 dışında dönen her yanıtta çağıran ROLLBACK yapar.
-function faturayaBagla({ kabulId, faturaId, subeId, kullanici, revizyon = null, tedarikciId = null, alisGuncelle = true, fazlaOnay = false }) {
+function faturayaBagla({ kabulId, faturaId, subeId, kullanici, revizyon = null, tedarikciId = null, alisGuncelle = true, dususOnay, fazlaOnay = false }) {
   if (!db.isTransaction) throw new Error('Faturaya bağlama için açık işlem gerekli');
   const f = faturaOku(faturaId, subeId);
   if (!f) return hata('Fatura bulunamadı', undefined, {}, 404);
@@ -303,7 +313,8 @@ function faturayaBagla({ kabulId, faturaId, subeId, kullanici, revizyon = null, 
         p.kalemId, g.k.parti_id, g.k.onceki_alis_fiyati, g.k.yazilan_alis_fiyati).lastInsertRowid));
     });
   }
-  const fiyat = alisGuncelle ? fiyatlariYaz(kabul, kalemler, bagliIlaclar, satirlar, maliyetler) : { fiyatlar: [], uyarilar: [] };
+  const fiyat = alisGuncelle ? fiyatlariYaz(kabul, kalemler, bagliIlaclar, satirlar, maliyetler, dususOnay) : { fiyatlar: [], uyarilar: [], degisen: [] };
+  if (fiyat.soru) return yanit(409, fiyat.soru);
   veri.fiyatlar = fiyat.fiyatlar;
 
   // 3) Kabul ve fatura birbirine bağlanır; eksik kalan satır varsa fatura "parçalı teslim" durumunda kalır
@@ -331,7 +342,7 @@ function faturayaBagla({ kabulId, faturaId, subeId, kullanici, revizyon = null, 
     OSS.pesinOdemeYaz({ hareketId: veri.yeni_hareket_id, faturaId: f.id, subeId, kullaniciId: kullanici?.id ?? null });
   }
   db.prepare('UPDATE mal_kabulleri SET baglama_verisi = ? WHERE id = ?').run(JSON.stringify(veri), kabul.id);
-  return yanit(200, { ok: true, mal_kabul_id: kabul.id, fatura_id: f.id, tam: tamam, borc: para(borcKurus), uyarilar: fiyat.uyarilar });
+  return yanit(200, { ok: true, mal_kabul_id: kabul.id, fatura_id: f.id, tam: tamam, borc: para(borcKurus), uyarilar: fiyat.uyarilar, degisen_fiyatlar: fiyat.degisen });
 }
 
 // malKabulGeriAl içinden çağrılır (açık işlem): bağlantı kalkar, giriş ve borcu bağlamadan önceki hâline döner. Stok değişmez.
