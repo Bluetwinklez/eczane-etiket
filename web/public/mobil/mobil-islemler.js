@@ -2697,7 +2697,7 @@ window.EczamEklenti = (M) => {
       const alan = $('#ft-taslak-durum');
       if (!alan || !gecerliTaslak()) return;
       alan.textContent = taslak.depolamaHatasi
-        ? 'Taslak cihaza kaydedilemedi. Depolama alanını kontrol edin ve bu ekranı açık tutun.'
+        ? taslak.sayfalar.length ? 'Taslak bu telefona kaydedilemedi. Yine de gönderebilirsiniz; uygulama kapanırsa sayfalar silinir.' : ''
         : taslak.sonGonderim ? 'Taslak cihazda kayıtlı. Bağlantı geldiğinde gönderim yeniden denenecek.'
           : taslak.sayfalar.length ? 'Taslak cihaza kaydedildi.' : '';
       alan.hidden = !alan.textContent;
@@ -2707,15 +2707,19 @@ window.EczamEklenti = (M) => {
       try {
         const { sayfalar, ozgunler, kaynaklar, qr, qrKaynak, uyarilar, sonGonderim } = taslak;
         if (sayfalar.length) {
+          taslak.saklanamadi = true;
           await depo.yaz('tarama', structuredClone({ sayfalar, ozgunler, kaynaklar, qr, qrKaynak, uyarilar, sonGonderim }));
-        } else if (tamamlananAnahtar) {
+        } else if (tamamlananAnahtar && !taslak.saklanamadi) {
           await depo.taramayiTamamla(tamamlananAnahtar);
         } else {
+          // Son hali saklanamamış taslağın eski kopyası da silinir; yoksa gönderilen fatura yeniden gönderilebilirdi
           await depo.sil('tarama');
         }
+        taslak.saklanamadi = false;
         taslak.depolamaHatasi = false;
-      } catch {
+      } catch (hata) {
         taslak.depolamaHatasi = true;
+        console.warn('Fatura taslağı saklanamadı:', hata?.name, hata?.message);
       }
       depolamaDurumu();
       return gecerliTaslak() && !taslak.depolamaHatasi;
@@ -3013,13 +3017,15 @@ window.EczamEklenti = (M) => {
       taslak.sayfaEkleniyor = true;
       taslagiYenile();
       try {
-        for (const d of [...dosyalar]) {
+        for (const secilen of [...dosyalar]) {
           if (!gecerliTaslak()) return;
           if (taslak.sayfalar.length >= 6) {
             toast('En fazla 6 sayfa');
             break;
           }
           try {
+            // Galeriden seçilen dosya sonradan okunamayabilir (Android): baytları hemen kopyalanır
+            const d = new File([await secilen.arrayBuffer()], secilen.name, { type: secilen.type, lastModified: secilen.lastModified });
             const { gorsel, uyarilar } = await faturaSayfasiHazirla(d);
             if (!gecerliTaslak()) return;
             if (taslak.sayfalar.length >= 6) {
@@ -3226,7 +3232,9 @@ window.EczamEklenti = (M) => {
         }
         if (!gecerliTaslak()) return;
         taslak.sonGonderim = gonderim;
-        if (!await taslagiSakla()) throw new Error('Taslak cihaza kaydedilemedi. Depolama alanını kontrol edip tekrar deneyin.');
+        // Saklanamayan taslak gönderimi durdurmaz; aynı anahtar bellekte kalır, tekrar denenince ikinci fatura oluşmaz
+        await taslagiSakla();
+        if (!gecerliTaslak()) return;
         if (!await faturaOturumunuDogrula(depo)) return;
         const kontrol = new AbortController();
         taslak.gonderim = kontrol;

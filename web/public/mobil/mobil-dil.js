@@ -67,6 +67,7 @@
     'Veresiye borcu olan müşteri yok': 'No customers with credit debt',
     'Bu hafta biten ilaç yok': 'No medicines running out this week',
     'Okunan kod Eczam’a kaydedilmez; paylaşım menüsünden Notlar’a gönderilir.': 'The scanned code is not saved in Eczam; send it to Notes from the share menu.',
+    'Taslak bu telefona kaydedilemedi. Yine de gönderebilirsiniz; uygulama kapanırsa sayfalar silinir.': 'The draft could not be saved on this phone. You can still send it; the pages are lost if the app closes.',
     'Tema': 'Theme', 'Cihaz teması': 'Device theme', 'Aydınlık': 'Light', 'Karanlık': 'Dark',
     'Tema tercihi kaydedilemedi': 'Could not save the theme preference',
     'Sunucu seçim ekranı açılsın mı? Bu iPhone’daki sunucu bildirimleri kapatılır.': 'Open server selection? Server notifications on this iPhone will be turned off.',
