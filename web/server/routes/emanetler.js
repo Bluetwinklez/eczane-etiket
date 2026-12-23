@@ -1,6 +1,6 @@
 const express = require('express');
 const { db } = require('../db');
-const { partiGiris, partiCikis, partiyeGeriEkle, partiMiktariniKontrolEt } = require('../partiler');
+const { partiGiris, partiCikis, partiyeGeriEkle, partiMiktariniKontrolEt, FEFO_SIRASI } = require('../partiler');
 const { gtinAnahtar, kodlariCoz, transferKutusu, hareketYaz } = require('../its');
 const its = require('../kamu/its');
 const GC = require('../geriCagirma');
@@ -31,14 +31,20 @@ function stokYaz(ilacId, subeId, fark, aciklama) {
   );
 }
 
-// Çıkışta kutuların düştüğü partileri döner
-function stokDegistir(ilacId, subeId, fark, aciklama, kutu, cikisPartiId) {
+// partiId: kutunun bilinen partisi (çıkacağı ya da geri döneceği). Çıkışta kutuların düştüğü partileri döner.
+function stokDegistir(ilacId, subeId, fark, aciklama, kutu, partiId) {
   stokYaz(ilacId, subeId, fark, aciklama);
-  if (fark > 0) partiGiris(ilacId, subeId, fark, { kaynak: aciklama, parti_no: kutu?.parti_no, skt: kutu?.skt });
-  else return cikisPartiId ? partiCikis(ilacId, subeId, -fark, cikisPartiId) : GC.emanetCikisi(subeId, ilacId, -fark);
+  if (fark > 0 && partiId) {
+    partiyeGeriEkle(partiId, fark);
+    // Eski sürümde başka partiden düşülmüş kutu da buraya döner: kalan, giren adedi aşmasın
+    db.prepare('UPDATE ilac_partileri SET giris_miktari = miktar WHERE id = ? AND giris_miktari < miktar').run(partiId);
+  } else if (fark > 0) partiGiris(ilacId, subeId, fark, { kaynak: aciklama, parti_no: kutu?.parti_no, skt: kutu?.skt });
+  else return partiId ? partiCikis(ilacId, subeId, -fark, partiId) : GC.saglamOnceCikis(subeId, ilacId, -fark);
   return [];
 }
 
+const partileriOku = (ilacId, subeId) => db.prepare(`SELECT id, parti_no, skt, miktar FROM ilac_partileri WHERE ilac_id = ? AND sube_id = ? ${FEFO_SIRASI}`)
+  .all(ilacId, subeId);
 const stokAdedi = (ilacId, subeId) => db.prepare('SELECT stok FROM ilac_stok WHERE ilac_id = ? AND sube_id = ?').get(ilacId, subeId)?.stok ?? 0;
 const stokYeterliMi = (ilacId, subeId, adet) => stokAdedi(ilacId, subeId) >= adet;
 // Stoga giren kutu geri cagrilmissa mal kabuldeki gibi onay istenir
@@ -49,8 +55,8 @@ const emanetUrunu = (e) => ({ id: e.ilac_id, ad: db.prepare('SELECT ad FROM ilac
 const kayitOku = (id) => db.prepare('SELECT * FROM emanetler WHERE id = ?').get(id);
 const subeOku = (req) => req.user.rol === 'admin' && req.query.sube_id ? Number(req.query.sube_id) : req.user.sube_id;
 
-function seriHareketi(e, k, giris, kullaniciId, cikisPartiId) {
-  stokDegistir(e.ilac_id, e.sube_id, giris ? 1 : -1, `Emanet #${e.id}`, k, cikisPartiId);
+function seriHareketi(e, k, giris, kullaniciId, partiId) {
+  stokDegistir(e.ilac_id, e.sube_id, giris ? 1 : -1, `Emanet #${e.id}`, k, partiId);
   hareketYaz({ subeId: e.sube_id, tip: giris ? 'giris' : 'satis', k: { ...k, gtin: k.gtin.padStart(14, '0') },
     ilacId: e.ilac_id, kullaniciId, itsBildir: false });
 }
@@ -201,9 +207,11 @@ router.post('/', (req, res) => {
     const e = kayitOku(id);
     if (kayitlar.length) {
       const ekle = db.prepare('INSERT INTO emanet_karekodlari (emanet_id, gtin, seri_no, parti_no, skt) VALUES (?, ?, ?, ?, ?)');
-      for (const k of kayitlar) {
+      // Okutulan kutu kendi partisinden düşer. Partisi bulunamayanlar en sona kalır: diğer kutuların partisini tüketmesin.
+      const partiler = yon === 'verilen' ? GC.kutuPartileri(partileriOku(ilac.id, subeId), kayitlar) : new Map();
+      for (const k of [...partiler.keys(), ...kayitlar.filter((x) => !partiler.has(x))]) {
         ekle.run(id, gtinAnahtar(k.gtin), k.seri_no, k.parti_no, k.skt);
-        seriHareketi(e, k, yon === 'alinan', req.user.id);
+        seriHareketi(e, k, yon === 'alinan', req.user.id, partiler.get(k)?.id);
         if (yon === 'verilen' && mod === 'canli') its.kuyrugaEkle({ subeId, tip: 'devir', k, togln: gln });
       }
     }
@@ -328,13 +336,16 @@ router.post('/:id/kismi-kapat', (req, res) => {
     const partiBul = db.prepare(`SELECT p.id FROM ilac_partileri p JOIN ilaclar i ON i.id = p.ilac_id
       WHERE p.ilac_id = ? AND p.sube_id = ? AND p.parti_no IS ? AND p.skt IS COALESCE(?, i.skt) AND p.miktar >= 1
       ORDER BY p.id LIMIT 1`);
+    // Verilen kutu partisine döner; parti bu arada bitmiş olabilir. Bulunamazsa kutunun parti numarasıyla yeniden açılır.
+    const donus = e.yon === 'verilen'
+      ? GC.kutuPartileri(partileriOku(e.ilac_id, e.sube_id).map((p) => ({ ...p, miktar: Infinity })), yeni) : new Map();
     for (const k of yeni) {
-      let cikisPartiId;
+      let partiId = donus.get(k)?.id;
       if (e.yon === 'alinan' && (k.parti_no || k.skt)) {
-        cikisPartiId = partiBul.get(e.ilac_id, e.sube_id, k.parti_no, k.skt)?.id;
-        if (!cikisPartiId) return reddet(409, 'İade edilen kutunun parti stoku yetersiz');
+        partiId = partiBul.get(e.ilac_id, e.sube_id, k.parti_no, k.skt)?.id;
+        if (!partiId) return reddet(409, 'İade edilen kutunun parti stoku yetersiz');
       }
-      seriHareketi(e, k, e.yon === 'verilen', req.user.id, cikisPartiId);
+      seriHareketi(e, k, e.yon === 'verilen', req.user.id, partiId);
       guncelle.run(k.id);
     }
     if (adet && sekil === 'urun_iade') adetleIade(e, adet, `Emanet #${e.id} kısmi iade (${e.karsi_eczane})`);

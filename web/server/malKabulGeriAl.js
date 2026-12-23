@@ -5,7 +5,7 @@
 const { db } = require('./db');
 const { yerelGun } = require('./zaman');
 const { kilitliMi, kilitTarihi } = require('./donemKilidi');
-const { partiCikis } = require('./partiler');
+const { saglamOnceCikis } = require('./geriCagirma');
 const { kurus } = require('./faturaMaliyet');
 const { cariTersKayitOlustur } = require('./faturaHareketi');
 
@@ -110,7 +110,7 @@ function malKabulGeriAl({ kabulId, subeId, kullanici, neden }) {
       partiDus.run(dus, dus, parti.id);
       kalan -= dus;
     }
-    if (kalan > 0) partiCikis(s.ilac_id, subeId, kalan);
+    if (kalan > 0) saglamOnceCikis(subeId, s.ilac_id, kalan);
     hareketYaz.run(s.ilac_id, subeId, 'cikis', giren, aciklama, k.belge_anahtari ?? null);
     toplamAdet += giren;
   }

@@ -3,7 +3,7 @@
 const { createHash } = require('node:crypto');
 const { db, aktarimIzleriniTemizle, aktarimGuncelMiSql } = require('./db');
 const { yerelGun } = require('./zaman');
-const { partiGiris, partiCikis } = require('./partiler');
+const { partiGiris } = require('./partiler');
 const { URUN_SINIRLARI } = require('./sabitler');
 const { normallestir } = require('./etkilesim');
 const { barkodOku, barkodAdaylari, urunEsleyiciOlustur, sayiOku, sutunSayiStili, tarih, tarihBosMu } = require('./csvIceAktar');
@@ -919,7 +919,7 @@ function urunAktar(satirlar, { subeId, kullaniciId, stokUzerineYaz, stogaDokunma
         if (iz) iz('stok_hareketleri', hId, 'ekle', null, { ilac_id: u.id, sube_id: subeId, tip: fark > 0 ? 'giris' : 'cikis', adet: Math.abs(fark) });
         if (fark > 0) partiGiris(u.id, subeId, fark, { parti_no: null, skt: null, kaynak: 'veri taşıma' });
         // Stok azaltiliyorsa partiler de azalir: yoksa parti toplami stoktan fazla kalir (SKT ve parti ekranlari yanlis gosterir)
-        else partiCikis(u.id, subeId, -fark);
+        else GC.saglamOnceCikis(subeId, u.id, -fark);
         sonuc.stok_girisi += fark;
       }
     } else {

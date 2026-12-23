@@ -2,8 +2,8 @@ const { randomUUID } = require('node:crypto');
 const express = require('express');
 const { db } = require('../db');
 const { sqlTurkceKucuk } = require('../aramaMetni');
-const { partiGiris, partiCikis } = require('../partiler');
-const { sayimUyarilari } = require('../geriCagirma');
+const { partiGiris } = require('../partiler');
+const { sayimCikisi, sayimUyarilari } = require('../geriCagirma');
 const { subeErisimi } = require('../subeErisim');
 const { rafOkumasiCoz } = require('../../public/mobil/gs1.js');
 const { sktDurumu } = require('../sayimKarsilastir');
@@ -644,7 +644,7 @@ router.post('/:id/tamamla', (req, res) => {
          ON CONFLICT(ilac_id, sube_id) DO UPDATE SET stok = excluded.stok`
       ).run(k.ilac_id, guncel.sube_id, beklenen);
       if (fark > 0) partiGiris(k.ilac_id, guncel.sube_id, fark, { kaynak: `sayım #${sayim.id}` });
-      else partiCikis(k.ilac_id, guncel.sube_id, -fark);
+      else sayimCikisi(sayim.id, guncel.sube_id, k, -fark);
       db.prepare('INSERT INTO stok_hareketleri (ilac_id, sube_id, tip, adet, aciklama) VALUES (?, ?, ?, ?, ?)').run(
         k.ilac_id,
         guncel.sube_id,

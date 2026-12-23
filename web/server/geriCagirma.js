@@ -188,14 +188,60 @@ function emanetEngeli(subeId, ilac, adet, stok, kutular) {
   return error ? { error, kod: 'geri_cagirma' } : null;
 }
 
-// Emanet kutusunu düşer: önce geri çağrılmamış partiler. Verirken engel önceden denetlenir; ödünç alınan kutu sahibine
-// geri verilirken yalnız geri çağrılan parti kaldıysa ondan düşer (iade serbesttir). partiCikis gibi düşülen partileri döner.
-function emanetCikisi(subeId, ilacId, adet) {
+// Partisi bilinmeyen kutuyu düşer: önce geri çağrılmamış partiler, onlar bitince geri çağrılan. Emanet verirken engel
+// önceden denetlenir; ödünç alınanı geri verme, sayım eksiği ve elle çıkış serbesttir. partiCikis gibi düşülen partileri döner.
+function saglamOnceCikis(subeId, ilacId, adet) {
   const { partiCikis } = require('./partiler');
   const haric = new Set(cagrilanPartiler(subeId, ilacId).map((p) => p.id));
   const dagilim = partiCikis(ilacId, subeId, adet, null, { haric });
   const kalan = dagilim.reduce((t, d) => t - d.adet, adet);
   return kalan > 0 && haric.size ? [...dagilim, ...partiCikis(ilacId, subeId, kalan)] : dagilim;
+}
+
+// Okutulan kutuları kayıttaki partilerle eşler: önce parti no ve SKT, sonra yalnız parti no. Eşlenen partinin miktarı azalır.
+// Map(kutu -> parti) döner; partisi bulunamayan kutu listede olmaz.
+function kutuPartileri(partiler, kutular) {
+  const eslesen = new Map();
+  for (const sktAyni of [true, false]) {
+    for (const k of kutular) {
+      const lot = lotAnahtari(k.parti_no);
+      if (!lot || eslesen.has(k)) continue;
+      const parti = partiler.find((p) => p.miktar > 0 && lotAnahtari(p.parti_no) === lot && (!sktAyni || p.skt === k.skt));
+      if (!parti) continue;
+      parti.miktar -= 1;
+      eslesen.set(k, parti);
+    }
+  }
+  return eslesen;
+}
+
+// Sayım eksiğini düşer. Sayılan kutuların tamamı partisiyle okutulduysa eksik çıkan parti bellidir ve önce o düşer.
+function sayimCikisi(sayimId, subeId, { ilac_id: ilacId, sayilan }, adet) {
+  const { partiCikis, FEFO_SIRASI } = require('./partiler');
+  const kutular = db.prepare('SELECT parti_no, skt FROM sayim_karekodlari WHERE sayim_id = ? AND ilac_id = ?').all(sayimId, ilacId);
+  let kalan = adet;
+  if (kutular.length && kutular.length === sayilan && kutular.every((k) => lotAnahtari(k.parti_no))) {
+    const partiler = db.prepare(`SELECT id, parti_no, skt, miktar FROM ilac_partileri WHERE ilac_id = ? AND sube_id = ? AND miktar > 0 ${FEFO_SIRASI}`)
+      .all(ilacId, subeId);
+    const eslesen = kutuPartileri(partiler, kutular);
+    const sayilanlar = new Set(eslesen.values());
+    // Kayıtta partisi olmayan kutular partisiz stoktan sayılır
+    let partisiz = kutular.length - eslesen.size;
+    for (const p of partiler.filter((x) => !lotAnahtari(x.parti_no))) {
+      const n = Math.min(p.miktar, partisiz);
+      p.miktar -= n;
+      partisiz -= n;
+    }
+    // Hiç okutulmayan parti sayımdan sonra girmiş ya da adı değişmiş olabilir: sayılan partilerden sonra gelir
+    const lotlar = acikLotlar(subeId, ilacId);
+    const sira = (p) => (sayilanlar.has(p) ? 0 : 2) + (lotlar.has(lotAnahtari(p.parti_no)) ? 1 : 0);
+    for (const p of partiler.sort((a, b) => sira(a) - sira(b))) {
+      const n = Math.min(p.miktar, kalan);
+      if (n > 0) partiCikis(ilacId, subeId, n, p.id);
+      kalan -= n;
+    }
+  }
+  if (kalan > 0) saglamOnceCikis(subeId, ilacId, kalan);
 }
 
 // Partisi okutulmayan emanet kutusu durdurulmaz, uyarılır
@@ -235,5 +281,5 @@ function gozdenGecirilecekler(subeId) {
 module.exports = {
   lotAnahtari, acikLotlar, cagrilanUrunler, cagrilanPartiler, cagrilanPartiKimlikleri, stokEngeli, satisPartileri, okutulanEkle,
   okutulanEngeli, gorevAc, acikGorevSayisi, girisUyarisi, gozdenGecirilecekler,
-  emanetEngeli, emanetCikisi, partisizUyari, sayimUyarilari
+  emanetEngeli, emanetCikisi: saglamOnceCikis, saglamOnceCikis, kutuPartileri, sayimCikisi, partisizUyari, sayimUyarilari
 };
