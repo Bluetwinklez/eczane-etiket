@@ -53,6 +53,7 @@ function sema() {
 }
 
 const NEDENLER = [
+  [/^gecmis_satis/, 'eski programın satış geçmişinde geçiyor'],
   [/^satis/, 'satışta kullanılmış'],
   [/^cari_|^odeme_planlari/, 'veresiye / borç kaydı var'],
   [/^stok_hareket|^ilac_partileri/, 'stok hareketi ya da parti kaydı var'],

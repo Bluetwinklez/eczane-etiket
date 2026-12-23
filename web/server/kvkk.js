@@ -47,6 +47,7 @@ function musteriVerisi(musteri) {
   ).all(id, tc || null);
   const satisSecimi = 'SELECT id FROM satislar WHERE musteri_id = ? OR hasta_tc = ?';
   const tablolar = { musteri, satislar };
+  tablolar.gecmis_satislar = require('./gecmisSatis').musteriKayitlari(id);
   tablolar.ilac_takipleri = db.prepare('SELECT * FROM ilac_takipleri WHERE musteri_id = ? ORDER BY sube_id, ilac_id').all(id);
   for (const tablo of MUSTERI_TABLOLARI) {
     tablolar[tablo] = db.prepare(`SELECT * FROM ${tablo} WHERE musteri_id = ? ORDER BY id`).all(id);
@@ -89,6 +90,7 @@ function saklamaAdaylari(limit = 100) {
          date(m.olusturma_tarihi),
          COALESCE(date(m.kvkk_guncelleme), ''),
          COALESCE((SELECT MAX(date(s.tarih)) FROM satislar s WHERE s.musteri_id = m.id), ''),
+         COALESCE((SELECT MAX(g.tarih) FROM gecmis_satislar g WHERE g.musteri_id = m.id), ''),
          ${MUSTERI_TABLOLARI.map(t => `COALESCE((SELECT MAX(date(r.tarih)) FROM ${t} r WHERE r.musteri_id = m.id), '')`).join(',\n         ')},
          -- Vadesi gelmemis ya da yeni islem gormus cek/senet de etkinliktir: bu musteri saklama suresi dolmus sayilmaz
          COALESCE((SELECT MAX(MAX(date(c.olusturma), COALESCE(date(c.vade_tarihi), ''), COALESCE(date(c.durum_tarihi), '')))
@@ -187,6 +189,7 @@ function anonimlestir(idler) {
         `UPDATE bekleyen_sepetler SET etiket = NULL, veri = json_remove(veri, '$.musteri_id', '$.recete_no', '$.yerel_aktarim_id')
          WHERE json_valid(veri) AND CAST(json_extract(veri, '$.musteri_id') AS TEXT) = ?`
       ).run(String(id));
+      require('./gecmisSatis').musteriBaginiSil(id);
       // Eski surumler musteri formunun govdesini islem kaydinda sakliyordu.
       db.prepare("UPDATE islem_kayitlari SET detay = NULL WHERE kaynak = 'musteriler' AND kayit_id = ?").run(id);
       sayi++;

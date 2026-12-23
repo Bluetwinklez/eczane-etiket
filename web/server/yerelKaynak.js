@@ -12,6 +12,7 @@ const path = require('path');
 const crypto = require('crypto');
 const childProcess = require('child_process');
 const { okumaHatasiMetni, veritabaniTablosu, EN_FAZLA_SATIR } = require('./veriOkuyucu');
+const { DISK_ESIGI, EN_COK_DISK_SATIRI, satirMetinleri } = require('./tabloDisk');
 const V = require('./veriTasima');
 const yedekIsleri = require('./sqlYedekIsleri');
 
@@ -25,7 +26,7 @@ const KAYNAK_PROFIL_ANAHTARLARI = Object.freeze({
   eski: 'Eski program',
   ana: 'Ana program'
 });
-const PROFIL_TABLO_TURLERI = new Set(['urun', 'musteri', 'tedarikci', 'atla']);
+const PROFIL_TABLO_TURLERI = new Set(['urun', 'musteri', 'tedarikci', 'gecmis_satis', 'atla']);
 const AYAR_UZANTI = new Set(['ini', 'config', 'xml']);
 const EN_FAZLA_AYAR_DOSYA = 100;
 const EN_BUYUK_AYAR_DOSYA = 1024 * 1024;
@@ -644,6 +645,42 @@ function Oku-Satirlar($komut) {
   } finally { $r.Dispose() }
 }`;
 
+// Büyük tablo: satırlar bellekte ve çıktıda toplanmaz, her satır bir JSON dizisi olarak dosyaya yazılır.
+const SQL_DOSYAYA = `
+Add-Type -AssemblyName System.Web.Extensions
+function Yaz-Satirlar($komut, $yol) {
+  $json = New-Object System.Web.Script.Serialization.JavaScriptSerializer
+  $json.MaxJsonLength = [int]::MaxValue
+  $y = New-Object System.IO.StreamWriter($yol, $false, (New-Object System.Text.UTF8Encoding($false)))
+  try {
+    $r = $komut.ExecuteReader()
+    try {
+      $n = $r.FieldCount
+      $basliklar = @(for ($i = 0; $i -lt $n; $i++) { $r.GetName($i) })
+      $sql = $r -is [System.Data.SqlClient.SqlDataReader]
+      $turler = @(for ($i = 0; $i -lt $n; $i++) { if ($sql) { $r.GetDataTypeName($i) } else { $r.GetFieldType($i).Name } })
+      $ondalik = @($turler | ForEach-Object { $_ -ceq 'decimal' })
+      $kultur = [Globalization.CultureInfo]::InvariantCulture
+      $yazilan = 0
+      while ($r.Read()) {
+        $satir = New-Object 'object[]' $n
+        for ($i = 0; $i -lt $n; $i++) {
+          if ($r.IsDBNull($i)) { continue }
+          if ($ondalik[$i]) { $satir[$i] = $r.GetSqlDecimal($i).ToString(); continue }
+          $deger = $r.GetValue($i)
+          if ($deger -is [byte[]]) { continue }
+          if ($deger -is [datetime] -or $deger -is [datetimeoffset]) { $satir[$i] = $deger.ToString('yyyy-MM-dd HH:mm:ss.fffffff', $kultur) }
+          elseif ($deger -is [System.IFormattable]) { $satir[$i] = $deger.ToString($null, $kultur) }
+          else { $satir[$i] = $deger.ToString() }
+        }
+        $y.Write($json.Serialize($satir)); $y.Write([char]10)
+        $yazilan++
+      }
+      return @{ basliklar = $basliklar; turler = $turler; yazilan = $yazilan }
+    } finally { $r.Dispose() }
+  } finally { $y.Dispose() }
+}`;
+
 const BETIKLER = {
   // Kayit defterindeki yuklu programlar ve yerel SQL Server ornekleri (64/32 bit kayit, calisan servisler, LocalDB)
   programlar: () => `
@@ -746,16 +783,18 @@ foreach ($d in $dbs) {
 }
 ConvertTo-Json -InputObject ($sonuc.ToArray()) -Depth 6 -Compress`,
   // Seçilen tabloyu bir aktarım için oku.
-  sqlAktar: ({ sunucu, veritabani, sema, tablo, ust, sqlGiris }) => `
+  // dosya verilirse satırlar oraya yazılır, çıktıda yalnız başlıklar ve sayılar döner.
+  sqlAktar: ({ sunucu, veritabani, sema, tablo, ust, sqlGiris, dosya }) => `
 ${sqlBaslat(sunucu, sqlGiris)}
 ${SQL_SATIRLARI}
+${dosya ? SQL_DOSYAYA : ''}
 $cn = Ac-Kaynak ${psMetin(veritabani)}
 try {
   $c = $cn.CreateCommand(); $c.CommandTimeout = 120
   $c.CommandText = ${psMetin(`SELECT COUNT_BIG(*) FROM ${sqlNesneAdi(sema, tablo)}`)}
   $sayim = [int64]$c.ExecuteScalar()
-  $c.CommandText = ${psMetin(`SELECT TOP ${Math.min(EN_FAZLA_SATIR, Math.max(1, Number.parseInt(ust, 10) || EN_FAZLA_SATIR))} * FROM ${sqlNesneAdi(sema, tablo)}`)}
-  $sonuc = Oku-Satirlar $c
+  $c.CommandText = ${psMetin(`SELECT TOP ${Math.min(dosya ? EN_COK_DISK_SATIRI : EN_FAZLA_SATIR, Math.max(1, Number.parseInt(ust, 10) || EN_FAZLA_SATIR))} * FROM ${sqlNesneAdi(sema, tablo)}`)}
+  $sonuc = ${dosya ? `Yaz-Satirlar $c ${psMetin(dosya)}` : 'Oku-Satirlar $c'}
   $sonuc.satir = $sayim
   ConvertTo-Json -InputObject $sonuc -Depth 6 -Compress
 } finally { $cn.Dispose() }`,
@@ -1079,7 +1118,40 @@ async function sqlSecileniOku(ayar, veritabani) {
   return tablolar.length ? { tablolar, uyarilar: [] } : uyari('Tablo veya görünüm bulunamadı.');
 }
 
+// Büyük satış/hareket tablosu mu: bütün satırları geçici dosyaya alınır (tabloDisk.js)
+const diskeAlinir = (t) => t.toplam_satir > DISK_ESIGI && V.buyukTabloMu(t.basliklar);
+
+// İşçide çalışır: PowerShell'in yazdığı dosyadan bellekte tutulacak ilk satırları ve satır özetini çıkarır.
+function sqlDosyasiniOku({ dosya, enCokSatir }) {
+  const ozet = crypto.createHash('sha256');
+  const satirlar = [];
+  for (const metin of satirMetinleri(dosya)) {
+    ozet.update(metin + '\n');
+    if (satirlar.length < enCokSatir) satirlar.push(JSON.parse(metin));
+  }
+  return { satirlar, ozet: ozet.digest('hex') };
+}
+
 async function sqlTabloHazirla(t, ayar) {
+  if (diskeAlinir(t)) {
+    const dosya = yedekIsleri.geciciAc();
+    try {
+      const r = await powershell('sqlAktar', { ...t.sql_kaynak, ...ayar, ust: EN_COK_DISK_SATIRI, dosya, sureMs: 20 * 60 * 1000 });
+      const ayni = r?.basliklar?.length === t.basliklar.length && r.basliklar.every((ad, i) => ad === t.basliklar[i]);
+      if (!ayni) {
+        yedekIsleri.geciciSil(dosya);
+        return null;
+      }
+      const { satirlar, ozet } = await agirIs().calistir('sqlDosyaOku', { dosya, enCokSatir: EN_FAZLA_SATIR });
+      return {
+        ...t, ...sqlTablo(t.kaynak, { ...r, satirlar }, ayar.sqlGiris), yalniz_onizleme: false, onizleme_hatasi: false,
+        disk: { yol: dosya, satir: r.yazilan }, dosya_ozeti: crypto.createHash('sha256').update(`${t.kaynak}\0${JSON.stringify(t.basliklar)}\0${ozet}`).digest('hex')
+      };
+    } catch (err) {
+      yedekIsleri.geciciSil(dosya);
+      throw err;
+    }
+  }
   const sonuc = await powershell('sqlAktar', { ...t.sql_kaynak, ...ayar, ust: EN_FAZLA_SATIR });
   if (!sonuc.basliklar || sonuc.basliklar.length !== t.basliklar.length || sonuc.basliklar.some((ad, i) => ad !== t.basliklar[i])) return null;
   return { ...t, ...sqlTablo(t.kaynak, sonuc, ayar.sqlGiris), yalniz_onizleme: false, onizleme_hatasi: false };
@@ -1230,12 +1302,17 @@ async function yedekOku(yollar, ad, secenek) {
 async function yedekTabloHazirla(t, enCokBayt, secenek) {
   const { yollar, kayit, sema, tablo } = t.sql_kaynak;
   let sonuc;
+  const disk = diskeAlinir(t) ? yedekIsleri.geciciAc() : null;
   try {
-    sonuc = await agirIs().calistir('sqlYedekTablo', { yollar, kayit, sema, tablo, enCokSatir: EN_FAZLA_SATIR, enCokBayt }, secenek);
+    sonuc = await agirIs().calistir('sqlYedekTablo', { yollar, kayit, sema, tablo, enCokSatir: EN_FAZLA_SATIR, enCokBayt, disk, diskSatir: EN_COK_DISK_SATIRI }, secenek);
   } catch (err) {
+    if (disk) yedekIsleri.geciciSil(disk);
     throw yedekHatasi(err);
   }
-  return { ...t, ...sqlTablo(t.kaynak, sonuc, null), okuma_uyarilari: sonuc.uyarilar, yalniz_onizleme: false, onizleme_hatasi: false };
+  return {
+    ...t, ...sqlTablo(t.kaynak, sonuc, null), okuma_uyarilari: sonuc.uyarilar, yalniz_onizleme: false, onizleme_hatasi: false,
+    ...(sonuc.disk && { disk: sonuc.disk })
+  };
 }
 
 // SQL Server'da açılan geçici veritabanının tabloları; kaynak adında asıl veritabanı görünür.
@@ -1301,4 +1378,4 @@ async function kaynakOku(k, secenek) {
   return { tablolar, uyarilar };
 }
 
-module.exports = { desteklenirMi, tara, kaynakOku, klasorTara, ayarMetnindenIpucuCikar, ayarDosyasiOku, gezginKokleri, gezginYolu, klasorListele, sqlSunuculari, sqlAyarlari, sqlDene, sqlSecileniOku, sqlTabloHazirla, geciciVtOku, psCalistir, yedekleriGrupla, yedekOku, yedekTabloHazirla, KAYNAK_PROFIL_ANAHTARLARI, kaynakProfiliTemizle, kaynakProfiliOkuJson, tabloPuani, powershellAyarla, BETIKLER };
+module.exports = { sqlDosyasiniOku, desteklenirMi, tara, kaynakOku, klasorTara, ayarMetnindenIpucuCikar, ayarDosyasiOku, gezginKokleri, gezginYolu, klasorListele, sqlSunuculari, sqlAyarlari, sqlDene, sqlSecileniOku, sqlTabloHazirla, geciciVtOku, psCalistir, yedekleriGrupla, yedekOku, yedekTabloHazirla, KAYNAK_PROFIL_ANAHTARLARI, kaynakProfiliTemizle, kaynakProfiliOkuJson, tabloPuani, powershellAyarla, BETIKLER };

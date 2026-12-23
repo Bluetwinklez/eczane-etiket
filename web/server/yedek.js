@@ -158,6 +158,8 @@ const TABLO_SIRASI = [
   'odeme_plani_taksitleri',
   'veri_aktarimlari',
   'veri_aktarim_kayitlari',
+  'gecmis_satis_aktarimlari',
+  'gecmis_satislar',
   'fatura_bildirimleri',
   'fatura_bildirim_okunmalari',
 ];
@@ -501,6 +503,11 @@ function yedekTablosu(tablo, kesim) {
       "SELECT k.* FROM veri_aktarim_kayitlari k JOIN veri_aktarimlari a ON a.id = k.aktarim_id " +
       "WHERE a.durum NOT IN ('geri_alindi', 'kismi_geri_alindi') AND " + aktarimGuncelMiSql('a.zaman')
     ).iterate(kesim);
+  }
+  // Yarım kalan ya da silinmekte olan geçmiş satışlar yedeğe girmez
+  if (tablo === 'gecmis_satis_aktarimlari') return db.prepare("SELECT * FROM gecmis_satis_aktarimlari WHERE durum = 'tamam'").iterate();
+  if (tablo === 'gecmis_satislar') {
+    return db.prepare("SELECT g.* FROM gecmis_satislar g JOIN gecmis_satis_aktarimlari a ON a.id = g.gecmis_aktarim_id WHERE a.durum = 'tamam'").iterate();
   }
   return db.prepare('SELECT * FROM ' + tablo).iterate();
 }

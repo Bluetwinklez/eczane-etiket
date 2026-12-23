@@ -1,6 +1,7 @@
 // Veri taşımada kaynak tabloları anahtar sütunla birleştirme (ürün + stok + barkod + fiyat gibi).
 // İşçide çalışır (agirIs.js, hafif yol): veritabanına dokunmaz, yalnız verilen satırlarla iş görür.
 const { hucreOkuyucu, sayiSutunuMu, sayiOku, sutunSayiStili } = require('./veriTurleri');
+const { satirlari, yazici } = require('./tabloDisk');
 
 const EN_COK_ADAY_SUTUN = 15;
 const ORNEK_SAYISI = 500;
@@ -64,24 +65,22 @@ const hucreBayti = (h) => 16 + (typeof h === 'string' ? 2 * h.length : 8);
 
 // Ana tablonun her satırı korunur (sol birleştirme). ekler: [{ tablo, sutun, ek_sutun, topla: [sütun], reddet: [sütun] }]
 // Birden çok ek satır eşleşirse: topla sütunları toplanır, reddet sütunları okunamaz bırakılır, kalanlarda ilk dolu değer alınır.
-function birlestir({ ana, ekler, enCokBayt }) {
-  let satirlar = ana.satirlar.map((s) => ana.basliklar.map((_, i) => s[i] ?? null));
+// disk: { yol, enCokSatir } verilirse bütün satırlar dosyaya yazılır, sonuçta yalnız ilk enCokSatir satır bulunur (tabloDisk.js).
+function birlestir({ ana, ekler, enCokBayt, disk = null }) {
   const basliklar = [...ana.basliklar];
   const turler = ana.basliklar.map((_, i) => ana.turler?.[i] || '');
   const ekSutunlar = [];
-  let bayt = 0;
-  for (const s of satirlar) {
-    bayt += 16;
-    for (const h of s) bayt += hucreBayti(h);
-  }
   const bilgi = [];
+  const baglar = [];
   for (const { tablo: ek, sutun, ek_sutun: ekSutun, topla = [], reddet = [] } of ekler) {
     const sifirsiz = sayiYanli(ana, sutun, ek, ekSutun);
     const ekAnahtar = anahtarOkuyucu(ek, ekSutun, sifirsiz);
     const oku = hucreOkuyucu(ek);
     const dizin = new Map();
     let anahtarsiz = 0;
-    for (const s of ek.satirlar) {
+    let ekSatir = 0;
+    for (const s of satirlari(ek)) {
+      ekSatir++;
       const k = ekAnahtar(s);
       if (!k) { anahtarsiz++; continue; }
       const l = dizin.get(k);
@@ -89,7 +88,7 @@ function birlestir({ ana, ekler, enCokBayt }) {
       else dizin.set(k, [s]);
     }
     const sutunlar = ek.basliklar.map((_, i) => i).filter((i) => i !== ekSutun);
-    const stil = new Map(topla.map((i) => [i, sayiSutunuMu(ek, i) ? null : sutunSayiStili(ek.satirlar, i)]));
+    const stil = new Map(topla.map((i) => [i, sayiSutunuMu(ek, i) ? null : sutunSayiStili(satirlari(ek), i)]));
     const birlesik = (l, i) => {
       if (l.length === 1) return oku(l[0], i) ?? null;
       const degerler = l.map((s) => oku(s, i)).filter(dolu);
@@ -104,30 +103,31 @@ function birlestir({ ana, ekler, enCokBayt }) {
       }
       return toplam / 10000;
     };
-    const kullanilan = new Set();
     const gorulen = new Set();
-    const b = { eslesen: 0, eslesmeyen: 0, cok: 0, ana_tekrar: 0, kullanilmayan: 0, ek_satir: ek.satirlar.length, topla: topla.filter((i) => i !== ekSutun).map((i) => ek.basliklar[i]) };
+    const b = { eslesen: 0, eslesmeyen: 0, cok: 0, ana_tekrar: 0, kullanilmayan: 0, ek_satir: ekSatir, topla: topla.filter((i) => i !== ekSutun).map((i) => ek.basliklar[i]) };
     const anaAnahtar = anahtarOkuyucu(ana, sutun, sifirsiz);
     const onbellek = new Map(); // aynı anahtarlı ana satırlar için toplam bir kez hesaplanır
-    satirlar = satirlar.map((s) => {
-      const k = anaAnahtar(s);
-      const l = k ? dizin.get(k) : null;
-      if (!l) b.eslesmeyen++;
-      else {
+    const bos = sutunlar.map(() => null);
+    baglar.push({
+      ekle(s) {
+        const k = anaAnahtar(s);
+        const l = k ? dizin.get(k) : null;
+        if (!l) {
+          b.eslesmeyen++;
+          return bos;
+        }
         b.eslesen++;
         if (l.length > 1) b.cok++;
         if (gorulen.has(k)) b.ana_tekrar++;
         gorulen.add(k);
-        kullanilan.add(k);
         if (!onbellek.has(k)) onbellek.set(k, sutunlar.map((i) => birlesik(l, i)));
+        return onbellek.get(k);
+      },
+      bitir() {
+        b.kullanilmayan = anahtarsiz;
+        for (const [k, l] of dizin) if (!gorulen.has(k)) b.kullanilmayan += l.length;
       }
-      const eklenen = l ? onbellek.get(k) : sutunlar.map(() => null);
-      for (const h of eklenen) bayt += hucreBayti(h);
-      if (bayt > enCokBayt) throw new Error('Birleşen tablo bellek sınırını aşıyor. Daha az tablo ekleyin ya da listeleri eski programdan tek dosya olarak alın.');
-      return s.concat(eklenen);
     });
-    b.kullanilmayan = anahtarsiz;
-    for (const [k, l] of dizin) if (!kullanilan.has(k)) b.kullanilmayan += l.length;
     const ad = String(ek.kaynak || 'ek tablo').split('›').pop().trim();
     for (const i of sutunlar) {
       const cakisan = basliklar.includes(ek.basliklar[i]);
@@ -137,7 +137,26 @@ function birlestir({ ana, ekler, enCokBayt }) {
     }
     bilgi.push(b);
   }
-  return { basliklar, turler, satirlar, ek_sutunlar: ekSutunlar, bilgi };
+  const satirlar = [];
+  let bayt = 0;
+  const dosya = disk ? yazici(disk.yol) : null;
+  let yazilan;
+  try {
+    for (const ham of satirlari(ana)) {
+      const s = ana.basliklar.map((_, i) => ham[i] ?? null);
+      for (const bag of baglar) s.push(...bag.ekle(ham));
+      dosya?.yaz(s);
+      if (disk && satirlar.length >= disk.enCokSatir) continue;
+      bayt += 16;
+      for (const h of s) bayt += hucreBayti(h);
+      if (bayt > enCokBayt) throw new Error('Birleşen tablo bellek sınırını aşıyor. Daha az tablo ekleyin ya da listeleri eski programdan tek dosya olarak alın.');
+      satirlar.push(s);
+    }
+  } finally {
+    yazilan = dosya?.bitir() || null;
+  }
+  for (const bag of baglar) bag.bitir();
+  return { basliklar, turler, satirlar, ek_sutunlar: ekSutunlar, bilgi, ...(yazilan && { disk: yazilan }) };
 }
 
 module.exports = { anahtarOner, birlestir };

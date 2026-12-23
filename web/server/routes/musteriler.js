@@ -367,6 +367,13 @@ router.get('/:id/satislar', (req, res) => {
   res.json(satislar);
 });
 
+// Eski programdan alınan satışlar. İlaç geçmişi sağlık bilgisidir: kasiyer göremez, eczacı yalnız kendi şubesini görür.
+router.get('/:id/gecmis-satis', requireRole('admin', 'eczaci'), (req, res) => {
+  const musteri = db.prepare('SELECT id FROM musteriler WHERE id = ?').get(req.params.id);
+  if (!musteri) return res.status(404).json({ error: 'Müşteri bulunamadı' });
+  res.set('Cache-Control', 'no-store').json(require('../gecmisSatis').musteriSatislari(musteri.id, req.user.rol === 'admin' ? null : req.user.sube_id || -1, req.query.sayfa));
+});
+
 const { rizaHazirla } = require('../kvkk');
 const GEBELIK_DURUMLARI = ['gebe', 'emziren'];
 function hastaAlanlariHatasi(govde) {

@@ -62,9 +62,24 @@ const ALANLAR = {
     email: ['e posta', 'eposta', 'email', 'mail'],
     vade_gun: ['vade', 'vade gun', 'vade gunu'],
     bakiye: ['bakiye', 'borc', 'borcumuz', 'kalan', 'balance']
+  },
+  // Yalnız görüntülenen satış geçmişi (gecmisSatis.js). Ad soyad ve telefon müşteriyi bulmak içindir, saklanmaz.
+  gecmis_satis: {
+    tarih: ['satis tarihi', 'islem tarihi', 'fis tarihi', 'fatura tarihi', 'belge tarihi', 'tarih', 'satistarihi', 'islemtarihi', 'fistarihi', 'date'],
+    barkod: ['barkod', 'barkod no', 'barkodu', 'ean', 'gtin', 'barcode', 'barkodno'],
+    ad: ['urun adi', 'ilac adi', 'malzeme adi', 'stok adi', 'mal adi', 'urun', 'ilac', 'urunadi', 'ilacadi', 'stokadi', 'product'],
+    adet: ['satilan adet', 'satis adedi', 'satis miktari', 'adet', 'adedi', 'miktar', 'miktari', 'qty', 'quantity'],
+    tutar: ['satir tutari', 'satis tutari', 'satir toplami', 'toplam tutar', 'net tutar', 'tutar', 'tutari', 'toplam', 'amount', 'total'],
+    birim_fiyat: ['birim fiyat', 'birim fiyati', 'satis fiyati', 'birimfiyat', 'fiyat', 'fiyati', 'psf', 'price'],
+    odeme_tipi: ['odeme turu', 'odeme tipi', 'odeme sekli', 'odeme', 'odemetipi', 'odemeturu', 'payment'],
+    fis_no: ['fis no', 'fis numarasi', 'fatura no', 'belge no', 'evrak no', 'islem no', 'satis no', 'fisno', 'faturano', 'belgeno', 'fis id', 'satis id', 'satisid', 'receipt'],
+    ad_soyad: ['musteri adi', 'ad soyad', 'adi soyadi', 'hasta adi', 'hasta adi soyadi', 'musteri', 'hasta', 'cari adi', 'adsoyad', 'musteriadi', 'hastaadi', 'customer'],
+    telefon: ['telefon', 'tel', 'gsm', 'cep', 'cep telefonu', 'telefon no', 'phone']
   }
 };
-const TUR_ADLARI = { urun: 'Ürün / stok', musteri: 'Müşteri / hasta', tedarikci: 'Tedarikçi / depo' };
+const TUR_ADLARI = { urun: 'Ürün / stok', musteri: 'Müşteri / hasta', tedarikci: 'Tedarikçi / depo', gecmis_satis: 'Geçmiş satışlar (yalnız görüntüleme)' };
+// Kendiliğinden önerilen türler; geçmiş satış yalnız kullanıcı seçince aktarılır
+const TAHMIN_TURLERI = ['urun', 'musteri', 'tedarikci'];
 const ALAN_ADLARI = {
   ad: 'Ürün adı',
   barkod: 'Barkod',
@@ -93,7 +108,13 @@ const ALAN_ADLARI = {
   firma_adi: 'Firma adı',
   vergi_no: 'Vergi no',
   yetkili: 'Yetkili',
-  vade_gun: 'Vade (gün)'
+  vade_gun: 'Vade (gün)',
+  tarih: 'Satış tarihi',
+  adet: 'Satılan adet',
+  tutar: 'Satır tutarı',
+  birim_fiyat: 'Birim fiyat',
+  odeme_tipi: 'Ödeme türü',
+  fis_no: 'Fiş / belge no'
 };
 const alanEtiketi = (alan) => ALAN_ADLARI[alan] || alan;
 const IPUCU = {
@@ -102,8 +123,14 @@ const IPUCU = {
   tedarikci: ['depo', 'tedarikci', 'firma', 'cari']
 };
 
-const MIKTAR_ALANLARI = new Set(['stok', 'kritik_stok']);
-const FIYAT_ALANLARI = new Set(['satis_fiyati', 'alis_fiyati', 'bakiye', 'alacak']);
+const MIKTAR_ALANLARI = new Set(['stok', 'kritik_stok', 'adet']);
+const FIYAT_ALANLARI = new Set(['satis_fiyati', 'alis_fiyati', 'bakiye', 'alacak', 'tutar', 'birim_fiyat']);
+// Geçmiş satışta alınmayan sütunlar: kimlik no, tanı, reçete/rapor, hekim, şifre
+const GECMIS_YASAK_RE = /kimlik|tckn|pasaport|nufus|teshis|hastalik|\bicd|\btani(?:lar|si|kodu|adi|no)?\b|recete|\brapor|protokol|doktor|hekim|sifre|parola|password|token|secret|connstr|connectionstring|(?:^|\s)t c(?:\s|$)|(?:^|\s)\w*tc(?:no)?(?:\s|$)/;
+const gecmisYasakBaslik = (baslik) => GECMIS_YASAK_RE.test(kucuk(baslik));
+// Satırın değil fişin toplamı, vergi ve indirim sütunları satır tutarı sanılmaz; kartın kendi tarihi satış günü değildir
+const GECMIS_TUTAR_DEGIL_RE = /\b(?:fis|fatura|belge|genel|kdv|iskonto|indirim|kurum|maliyet|alis|kar)\b|(?:fis|fatura|genel|kdv|iskonto|indirim)(?:tutar|toplam)/;
+const GECMIS_TARIH_DEGIL_RE = /\b(?:son|skt|miad|miat|dogum|uretim|kayit|acilis|vade|guncelleme|degisim)\b|^(?:son|skt|dogum|kayit|vade|uretim)/;
 const AD_ALANLARI = new Set(['ad_soyad', 'ad', 'soyad', 'firma_adi']);
 const KOD_NO_RE = /(?:id|kod|no)$|(?:kod(?:u|lar(?:i)?)?|numara(?:si|lar(?:i)?)?)\b|\bno(?:su|lar(?:i)?)?\b|(?:stok|fiyat|satis|alis|urun|malzeme|ilac)no(?:su|lar(?:i)?)?\b/;
 const MIKTAR_ADET_RE = /(?:miktar(?:i|lar(?:i)?)?|adet(?:i|ler(?:i)?)?|adedi|qty|quantity)\b/;
@@ -121,7 +148,7 @@ function baslikEslesmePuani(b, kelimeler, ad) {
 
 function alanBul(tur, baslik) {
   const b = kucuk(baslik);
-  if (!b) return null;
+  if (!b || (tur === 'gecmis_satis' && gecmisYasakBaslik(baslik))) return null;
   // Satır toplamını birim fiyat veya stok adedi sanma; açık eşleştirmeler ayrı işlenir.
   if (tur === 'urun' && (
     /\b(ciro|deger|degeri)\b/.test(b) ||
@@ -138,6 +165,7 @@ function alanBul(tur, baslik) {
     if (kodNoVar && (MIKTAR_ALANLARI.has(alan) || FIYAT_ALANLARI.has(alan) || AD_ALANLARI.has(alan))) continue;
     // Kamu (kurum) fiyati perakende satis fiyati degildir
     if (tur === 'urun' && alan === 'satis_fiyati' && /\bkamu\b/.test(b)) continue;
+    if (tur === 'gecmis_satis' && ((alan === 'tarih' && GECMIS_TARIH_DEGIL_RE.test(b)) || (FIYAT_ALANLARI.has(alan) && GECMIS_TUTAR_DEGIL_RE.test(b)))) continue;
     // "miktar", "adet" iceren baslik fiyat alanina eslenmez
     if (miktarAdetVar && FIYAT_ALANLARI.has(alan)) continue;
     // "Satis Miktari" / "Alis Adedi" gibi hareket sutunlari eldeki stok sanilmaz
@@ -194,7 +222,7 @@ function turTahmin(kaynak, basliklar) {
   const ad = kucuk(kaynak);
   let enIyi = 'urun';
   let enPuan = -1;
-  for (const tur of Object.keys(ALANLAR)) {
+  for (const tur of TAHMIN_TURLERI) {
     const e = eslestir(tur, basliklar);
     const alanlar = new Set(Object.values(e));
     let p = alanlar.size;
@@ -212,14 +240,23 @@ function turTahmin(kaynak, basliklar) {
 // Veritabanı sütunlarında ad bitişik yazılır: FATURANO, FISID, ISLEMTARIHI
 const BELGE_NO_RE = /\b(?:fis|fatura|belge|evrak|islem|recete|satis) ?(?:no|nosu|numarasi)\b|\b(?:fis|fatura|belge|evrak|satis) ?id\b/;
 const BITISIK_TARIH_RE = /^(?!son|skt|mia[dt]|dogum|uretim|kayit|acilis|olusturma|guncelleme|degis)[a-z]+tarihi?$/;
-function hareketListesiMi(basliklar) {
+function hareketIzleri(basliklar) {
   const b = basliklar.map(kucuk);
-  const tarihVar = b.some((x) => BITISIK_TARIH_RE.test(x) || /\b(?:tarih|tarihi|tar|saat)\b/.test(x) && !/\b(?:son kul|skt|miad|miat|dogum|uretim)/.test(x));
-  if (!tarihVar) return false;
-  const belgeVar = b.some((x) => BELGE_NO_RE.test(x));
-  const tutarVar = b.some((x) => /\b(?:tutar|tutari|toplam)\b/.test(x));
-  const adetVar = b.some((x) => MIKTAR_ADET_RE.test(x));
-  return belgeVar || (tutarVar && adetVar);
+  return {
+    tarih: b.some((x) => BITISIK_TARIH_RE.test(x) || /\b(?:tarih|tarihi|tar|saat)\b/.test(x) && !/\b(?:son kul|skt|miad|miat|dogum|uretim)/.test(x)),
+    belge: b.some((x) => BELGE_NO_RE.test(x)),
+    tutar: b.some((x) => /\b(?:tutar|tutari|toplam)\b/.test(x)),
+    adet: b.some((x) => MIKTAR_ADET_RE.test(x))
+  };
+}
+function hareketListesiMi(basliklar) {
+  const { tarih: tarihVar, belge, tutar, adet } = hareketIzleri(basliklar);
+  return tarihVar && (belge || (tutar && adet));
+}
+// Yüz binlerce satırı olabilen satış tablosu (fiş başlığı ya da satırı): 100.000 satır sınırı uygulanmadan okunur
+function buyukTabloMu(basliklar) {
+  const { tarih: tarihVar, belge, tutar, adet } = hareketIzleri(basliklar);
+  return [tarihVar, belge, tutar || adet].filter(Boolean).length > 1;
 }
 // Kartın kendi tarihi (kayıt, açılış, son işlem) listeyi hareket dökümü yapmaz
 const hareketTarihiVar = (basliklar) => basliklar.map(kucuk).some((x) => BITISIK_TARIH_RE.test(x) || /\b(?:tarih|tarihi|tar)\b/.test(x)
@@ -1172,7 +1209,7 @@ function tedarikciAktar(satirlar, { subeId, kullaniciId, aktarimId, sutunStiller
 }
 
 const AKTARICI = { urun: urunAktar, musteri: musteriAktar, tedarikci: tedarikciAktar };
-const SAYI_ALANLARI = new Set(['satis_fiyati', 'alis_fiyati', 'bakiye', 'alacak', 'stok', 'kritik_stok', 'vade_gun']);
+const SAYI_ALANLARI = new Set(['satis_fiyati', 'alis_fiyati', 'bakiye', 'alacak', 'stok', 'kritik_stok', 'vade_gun', 'adet', 'tutar', 'birim_fiyat']);
 
 function sutunStilleriniHesapla(tablo, eslestirme) {
   const stiller = {};
@@ -1192,13 +1229,13 @@ function sutunUyarilari(tablo, eslestirme, sutunStilleri) {
   for (const [i, alan] of Object.entries(eslestirme || {})) {
     if (!MIKTAR_ALANLARI.has(alan) || sutunStilleri[alan] || sayiSutunuMu(tablo, i)) continue;
     let ornek = null;
-    const hepsi = tablo.satirlar.every((s) => {
+    let hepsi = true;
+    for (const s of tablo.satirlar) {
       const v = s[i];
-      if (!doluMu(v) || String(v).trim() === '0') return true;
-      if (typeof v !== 'string' || !/^\s*[1-9]\d{0,2}[.,]\d{3}\s*$/.test(v)) return false;
+      if (!doluMu(v) || String(v).trim() === '0') continue;
+      if (typeof v !== 'string' || !/^\s*[1-9]\d{0,2}[.,]\d{3}\s*$/.test(v)) { hepsi = false; break; }
       ornek ??= v.trim();
-      return true;
-    });
+    }
     if (hepsi && ornek) uyarilar.push(`${alanEtiketi(alan)} sütunundaki bütün sayılar "${ornek}" biçiminde; binlik sayıldı (${ornek.replace(/[.,]/, '')} adet). Eski programda ${ornek.slice(0, -4)} adet görünüyorsa aktarmayın, listeyi ondalıksız alın.`);
   }
   return uyarilar;
@@ -1286,6 +1323,7 @@ function kesmeBilgisiEkle(sonuc, tablo) {
 }
 
 function aktar(tur, tablo, eslestirme, secenekler = {}) {
+  if (tur === 'gecmis_satis') return require('./gecmisSatis')[secenekler.kuru ? 'kuru' : 'aktar'](tablo, eslestirme, secenekler);
   const sutunStilleri = sutunStilleriniHesapla(tablo, eslestirme);
   const { haric } = secenekler;
   const aktarSecenek = { ...secenekler, sutunStilleri, bakiyeKipi: tur === 'urun' ? null : bakiyeKipi(tur, tablo, eslestirme) };
@@ -1401,10 +1439,11 @@ function aktarimKaydiTamamla(aktarimId, sonuclar, { hatali = false } = {}) {
   const turler = aktarimSayilariTopla(sonuclar);
   const karsilastirma = karsilastirmaBirlestir(sonuclar);
   const onceki = jsonCoz(db.prepare('SELECT sayilar FROM veri_aktarimlari WHERE id = ?').get(aktarimId)?.sayilar, {});
-  const tumuHata = (hatali || sonuclar.some((s) => s.hata)) && !db.prepare('SELECT 1 FROM veri_aktarim_kayitlari WHERE aktarim_id = ? LIMIT 1').get(aktarimId);
+  const yazildi = db.prepare('SELECT 1 FROM veri_aktarim_kayitlari WHERE aktarim_id = ? LIMIT 1').get(aktarimId) || require('./gecmisSatis').gecmisVarMi(aktarimId);
+  const tumuHata = (hatali || sonuclar.some((s) => s.hata)) && !yazildi;
   const durum = tumuHata ? 'hatali' : 'tamamlandi';
   db.prepare('UPDATE veri_aktarimlari SET sayilar = ?, karsilastirma = ?, durum = ? WHERE id = ?').run(
-    JSON.stringify({ ...onceki, turler }),
+    JSON.stringify({ ...onceki, turler, ...(sonuclar.some((s) => s.iptal) && { iptal: true }) }),
     JSON.stringify(karsilastirma),
     durum,
     aktarimId
@@ -1427,7 +1466,8 @@ function aktarimlariListele(limit = 50, subeId = null) {
     .prepare(
       `SELECT a.id, a.sube_id, a.kullanici_id, k.ad_soyad AS kullanici_adi, a.dosya_adi, a.dosya_ozeti,
               a.sayilar, a.karsilastirma, a.yedek_dosyasi, a.durum, a.zaman, a.geri_alma_zamani, a.geri_alma_ozeti,
-              a.durum = 'tamamlandi' AND ${aktarimGuncelMiSql('a.zaman')} AS geri_alinabilir
+              a.durum = 'tamamlandi' AND (${aktarimGuncelMiSql('a.zaman')}
+                OR EXISTS (SELECT 1 FROM gecmis_satis_aktarimlari g WHERE g.aktarim_id = a.id AND g.durum = 'tamam')) AS geri_alinabilir
        FROM veri_aktarimlari a
        LEFT JOIN kullanicilar k ON k.id = a.kullanici_id
        WHERE ? IS NULL OR a.sube_id = ?
@@ -1447,6 +1487,7 @@ function aktarimlariListele(limit = 50, subeId = null) {
       karsilastirma: jsonCoz(r.karsilastirma, null),
       yedek_dosyasi: r.yedek_dosyasi || null,
       durum: r.durum,
+      iptal_edildi: Boolean(sayilarObj.iptal),
       geri_alinabilir: Boolean(r.geri_alinabilir && sayilarObj.baslangic_idleri),
       zaman: r.zaman,
       geri_alma_zamani: r.geri_alma_zamani || null,
@@ -1489,12 +1530,20 @@ function bagliKayitSorgulari() {
   const sorgular = new Map();
   for (const { tablo, alan, ana } of baglar) {
     if (!Object.hasOwn(IZLEME_ALANI, ana) && ana !== 'ilac_partileri') continue;
+    // Eski program satışı ürünün silinmesini engellemez: satır kendi adı ve barkoduyla kalır
+    if (tablo === 'gecmis_satislar' && ana === 'ilaclar') continue;
     const izAnahtari = tablo === 'ilac_stok' ? "b.ilac_id || ':' || b.sube_id" : 'CAST(b.id AS TEXT)';
     const izKosulu = SILINEBILEN_COCUKLAR.includes(tablo)
       ? ' AND NOT EXISTS (SELECT 1 FROM veri_aktarim_kayitlari WHERE aktarim_id = ? AND tablo = ? AND kayit_id = ' + izAnahtari + " AND islem = 'ekle')"
       : '';
-    const sorgu = db.prepare('SELECT 1 FROM ' + sqlAd(tablo) + ' b WHERE b.' + sqlAd(alan) + ' = ?' + izKosulu + ' LIMIT 1');
     const liste = sorgular.get(ana) || [];
+    // Müşteri bağı sonradan kurulamaz; başka bir aktarımla gelen geçmişi olan kart korunur
+    if (tablo === 'gecmis_satislar') {
+      const baska = db.prepare("SELECT 1 FROM gecmis_satislar b JOIN gecmis_satis_aktarimlari g ON g.id = b.gecmis_aktarim_id WHERE b.musteri_id = ? AND g.durum = 'tamam' AND g.aktarim_id <> ? LIMIT 1");
+      sorgular.set(ana, [...liste, (id, aktarim) => baska.get(id, aktarim)]);
+      continue;
+    }
+    const sorgu = db.prepare('SELECT 1 FROM ' + sqlAd(tablo) + ' b WHERE b.' + sqlAd(alan) + ' = ?' + izKosulu + ' LIMIT 1');
     liste.push(izKosulu ? (id, aktarim) => sorgu.get(id, aktarim, tablo) : (id) => sorgu.get(id));
     sorgular.set(ana, liste);
   }
@@ -1511,11 +1560,13 @@ function aktarimiGeriAl(aktarimId, kullaniciId) {
   const id = Number(aktarimId);
   if (!Number.isSafeInteger(id) || id <= 0) throw new GeriAlmaHatasi('Geçersiz aktarım kimliği', 400);
   aktarimIzleriniTemizle();
+  const gecmisSatis = require('./gecmisSatis');
   db.exec('BEGIN IMMEDIATE');
   try {
     const aktarim = db.prepare('SELECT *, ' + aktarimGuncelMiSql('zaman') + ' AS guncel FROM veri_aktarimlari WHERE id = ?').get(yerelGun(-90), id);
     if (!aktarim) throw new GeriAlmaHatasi('Aktarım kaydı bulunamadı', 404);
-    if (!aktarim.guncel) throw new GeriAlmaHatasi('Aktarımın 90 günlük geri alma süresi dolmuş', 409);
+    const gecmisVar = gecmisSatis.gecmisVarMi(id);
+    if (!aktarim.guncel && !gecmisVar) throw new GeriAlmaHatasi('Aktarımın 90 günlük geri alma süresi dolmuş', 409);
     if (aktarim.durum !== 'tamamlandi') throw new GeriAlmaHatasi('Bu aktarım geri alınamaz', 409);
     const bas = jsonCoz(aktarim.sayilar, {}).baslangic_idleri;
     if (!bas) throw new GeriAlmaHatasi('Bu aktarım için güvenli geri alma bilgisi yok', 409);
@@ -1626,8 +1677,12 @@ function aktarimiGeriAl(aktarimId, kullaniciId) {
       if (!grup.eklendi && tablo === 'ilac_stok') donen.add(grup);
     }
 
-    const durum = korunanlar.length ? 'kismi_geri_alindi' : 'geri_alindi';
+    const gecmisSatir = gecmisVar ? gecmisSatis.gizle(id) : 0;
+    // 90 gün geçtiyse yalnız geçmiş satışlar kalkar; aynı aktarımın ürün, müşteri ve depo kayıtları yerinde durur
+    const suresiDolan = !aktarim.guncel && Object.keys(jsonCoz(aktarim.sayilar, {}).turler || {}).some((t) => t !== 'gecmis_satis');
+    const durum = korunanlar.length || suresiDolan ? 'kismi_geri_alindi' : 'geri_alindi';
     const ozet = {
+      ...(gecmisVar && { gecmis_satis: gecmisSatir }), ...(suresiDolan && { suresi_dolan: true }),
       silinen: silinen.size, eski_haline_donen: donen.size, korunan_sayisi: korunanlar.length,
       korunanlar: korunanlar.slice(0, EN_FAZLA_FARK_SATIRI)
     };
@@ -1636,6 +1691,7 @@ function aktarimiGeriAl(aktarimId, kullaniciId) {
     ).run(durum, kullaniciId || null, JSON.stringify(ozet), id);
     db.prepare('DELETE FROM veri_aktarim_kayitlari WHERE aktarim_id = ?').run(id);
     db.exec('COMMIT');
+    if (gecmisVar) gecmisSatis.arkadaTemizle();
     return { id, durum, ...ozet };
   } catch (err) {
     db.exec('ROLLBACK');
@@ -1643,8 +1699,26 @@ function aktarimiGeriAl(aktarimId, kullaniciId) {
   }
 }
 
+// Geri almadan önce gösterilen döküm: bu aktarımdan gelen kayıt sayıları
+function geriAlmaOnizleme(aktarimId) {
+  const a = db.prepare('SELECT id, dosya_adi, durum, zaman, sayilar, ' + aktarimGuncelMiSql('zaman') + ' AS guncel FROM veri_aktarimlari WHERE id = ?').get(yerelGun(-90), Number(aktarimId) || 0);
+  if (!a) throw new GeriAlmaHatasi('Aktarım kaydı bulunamadı', 404);
+  const say = db.prepare("SELECT COUNT(*) AS n FROM veri_aktarim_kayitlari WHERE aktarim_id = ? AND tablo = ? AND islem = 'ekle'");
+  const digerTurler = Object.keys(jsonCoz(a.sayilar, {}).turler || {}).some((t) => t !== 'gecmis_satis');
+  return {
+    id: a.id, dosya_adi: a.dosya_adi, zaman: a.zaman, durum: a.durum, suresi_dolan: !a.guncel && digerTurler,
+    eklenen: Object.fromEntries(['ilaclar', 'musteriler', 'tedarikciler'].map((t) => [t, say.get(a.id, t).n]))
+  };
+}
+
 function eksikAlan(tur, eslestirme) {
   const a = new Set(Object.values(eslestirme).filter(Boolean));
+  if (tur === 'gecmis_satis') {
+    if (!a.has('tarih')) return 'Satış tarihi sütunu seçilmeli';
+    if (!a.has('barkod') && !a.has('ad')) return 'Barkod ya da ürün adı sütunu seçilmeli';
+    if (!a.has('adet')) return 'Satılan adet sütunu seçilmeli';
+    if (!a.has('tutar') && !a.has('birim_fiyat')) return 'Satır tutarı ya da birim fiyat sütunu seçilmeli';
+  }
   if (tur === 'urun' && !a.has('ad') && !a.has('barkod')) return 'Ürün adı ya da barkod sütunu seçilmeli';
   if (tur === 'musteri' && !a.has('ad_soyad') && !a.has('ad')) return 'Ad soyad sütunu seçilmeli';
   if (tur === 'tedarikci' && !a.has('firma_adi')) return 'Firma adı sütunu seçilmeli';
@@ -1732,6 +1806,14 @@ function katalogDuzenle() {
 
 module.exports = {
   hareketListesiMi,
+  buyukTabloMu,
+  gecmisYasakBaslik,
+  geriAlmaOnizleme,
+  haricDenetimi,
+  sutunStilleriniHesapla,
+  sutunUyarilari,
+  hataEkle,
+  telefonTemiz,
   bakiyeKipi,
   bayrakDegeri,
   HAREKET_UYARISI,

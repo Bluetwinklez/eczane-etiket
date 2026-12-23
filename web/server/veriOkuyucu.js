@@ -8,8 +8,17 @@ const path = require('path');
 const { DatabaseSync } = require('node:sqlite');
 const { xlsxOku, zipDosyalari, dosyaOkuIkili } = require('./xlsxOku');
 const { csvAyristir } = require('./csvIceAktar');
+const { DISK_ESIGI, EN_COK_DISK_SATIRI } = require('./tabloDisk');
 
 const EN_FAZLA_SATIR = 100000;
+// Satış/hareket dökümünde bütün satırlar okunur; bellekteki tablo yine ilk 100.000 satırdır (tabloDisk.js)
+const satirSiniri = (basliklar) => (require('./veriTasima').buyukTabloMu(basliklar) ? EN_COK_DISK_SATIRI : EN_FAZLA_SATIR);
+function tumSatirlariBagla(tablo, satirlar) {
+  if (satirlar.length > DISK_ESIGI && satirSiniri(tablo.basliklar) > EN_FAZLA_SATIR) {
+    Object.defineProperty(tablo, 'tum', { value: satirlar.length > EN_COK_DISK_SATIRI ? satirlar.slice(0, EN_COK_DISK_SATIRI) : satirlar });
+  }
+  return tablo;
+}
 const sayiBicim = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
 
 // ---- Metin kodlamasi: UTF-8 degilse Turkce Windows (1254) ya da DOS (857) ----
@@ -111,19 +120,19 @@ function tabloYap(kaynak, satirlar, toplamSatir = null) {
   const temizlikUyarisi = atlanan
     ? `${kaynak}: ${sayiBicim(atlanan)} satır veri olmadığı için atlandı (tekrarlanan başlık, sayfa ya da toplam satırı).`
     : null;
-  return {
+  return tumSatirlariBagla({
     kaynak, basliklar, satirlar: govde, toplam_satir: gercekToplam, kesildi, kesme_uyarisi: kesmeUyarisi,
     atlanan_satir: atlanan, temizlik_uyarisi: temizlikUyarisi
-  };
+  }, veri);
 }
 
 // Veritabanı sütunları şemadan gelir. Boş tablolar ve tek sütunlu tablolar da geçerlidir.
 function veritabaniTablosu(kaynak, basliklar, satirlar, toplamSatir, onizleme = false) {
   const kesildi = !onizleme && toplamSatir > EN_FAZLA_SATIR;
-  return {
-    kaynak, basliklar, satirlar, toplam_satir: toplamSatir, kesildi,
+  return tumSatirlariBagla({
+    kaynak, basliklar, satirlar: satirlar.length > EN_FAZLA_SATIR ? satirlar.slice(0, EN_FAZLA_SATIR) : satirlar, toplam_satir: toplamSatir, kesildi,
     kesme_uyarisi: kesildi ? `${kaynak}: veritabanında ${sayiBicim(toplamSatir)} satır var, ilk ${sayiBicim(EN_FAZLA_SATIR)} okundu.` : null
-  };
+  }, satirlar);
 }
 
 // ---- Eski Excel (.xls, BIFF8): OLE bilesik dosyadan "Workbook" akisini oku ----
@@ -334,12 +343,13 @@ function dbfOku(buf) {
   const ipucu = [0x6b, 0x87, 0x02, 0x64].includes(dil) ? 'dos' : null;
   const satirlar = [alanlar.map((a) => a.ad)];
   let toplam = 0;
+  const sinir = satirSiniri(satirlar[0]);
   for (let r = 0; r < kayitSayisi; r++) {
     const o = basBoy + r * kayitBoy;
     if (o + kayitBoy > buf.length) break;
     if (buf[o] === 0x2a) continue; // silinmis kayit
     toplam++;
-    if (toplam > EN_FAZLA_SATIR) continue;
+    if (toplam > sinir) continue;
     let k = o + 1;
     const satir = [];
     for (const a of alanlar) {
@@ -373,7 +383,7 @@ function sqliteOku(buf) {
       return tablolar.map(({ name }) => {
         const kolonlar = vt.prepare(`PRAGMA table_info("${name.replace(/"/g, '""')}")`).all().map((k) => k.name);
         const toplam = vt.prepare(`SELECT COUNT(*) AS n FROM "${name.replace(/"/g, '""')}"`).get().n;
-        const veri = vt.prepare(`SELECT * FROM "${name.replace(/"/g, '""')}" LIMIT ${EN_FAZLA_SATIR}`).all();
+        const veri = vt.prepare(`SELECT * FROM "${name.replace(/"/g, '""')}" LIMIT ${satirSiniri(kolonlar)}`).all();
         return { ad: name, satirlar: [kolonlar, ...veri.map((s) => kolonlar.map((k) => (s[k] instanceof Uint8Array ? null : s[k])))], toplam_satir: toplam };
       });
     } finally {
@@ -434,7 +444,7 @@ function sqlOku(metin) {
       t = oku();
     }
     if (!/^VALUES$/i.test(t)) bozuk();
-    if (!tablolar.has(anahtar)) tablolar.set(anahtar, { ad: isim, kolonlar: sutunlar, satirlar: [], toplam_satir: 0 });
+    if (!tablolar.has(anahtar)) tablolar.set(anahtar, { ad: isim, kolonlar: sutunlar, satirlar: [], toplam_satir: 0, sinir: satirSiniri(sutunlar) });
     const tablo = tablolar.get(anahtar);
     const sira = new Map(sutunlar.map((k, i) => [k, i]));
     if (tablo.kolonlar.length !== sutunlar.length || tablo.kolonlar.some(k => !sira.has(k))) bozuk();
@@ -447,7 +457,7 @@ function sqlOku(metin) {
         t = oku();
       } while (t === ',');
       if (t !== ')' || satir.length !== (sutunlar.length || tablo.satirlar[0]?.length || satir.length)) bozuk();
-      if (tablo.toplam_satir++ < EN_FAZLA_SATIR) tablo.satirlar.push(konum.length ? konum.map(i => satir[i]) : satir);
+      if (tablo.toplam_satir++ < tablo.sinir) tablo.satirlar.push(konum.length ? konum.map(i => satir[i]) : satir);
       t = oku();
     } while (t === ',');
   }

@@ -184,9 +184,33 @@
       <h3>${UI.esc(m.ad_soyad)} - Satış Geçmişi</h3>
       <table><thead><tr><th>Tarih</th><th>Ödeme</th><th class="num">Tutar</th></tr></thead>
       <tbody>${satirlar}</tbody></table>
+      <section id="musteri-eski-satis" hidden></section>
       <div class="modal-actions"><button data-action="kapat">Kapat</button></div>
     `);
     modal.querySelector('[data-action="kapat"]').addEventListener('click', () => UI.closeModal(modal));
+    if (['admin', 'eczaci'].includes(CURRENT_USER?.rol)) await eskiSatislariGoster(modal.querySelector('#musteri-eski-satis'), m.id);
+  }
+
+  // Eski programdan alınan satışlar (veri taşıma); kayıt yoksa bölüm hiç görünmez
+  async function eskiSatislariGoster(kutu, id, sayfa = 1) {
+    let r;
+    try {
+      r = await Api.get(`/api/musteriler/${id}/gecmis-satis?sayfa=${sayfa}`);
+    } catch (err) {
+      kutu.hidden = false;
+      kutu.innerHTML = `<p class="form-ipucu" role="status">${UI.esc(err.message)}</p>`;
+      return;
+    }
+    if (!r.toplam) return;
+    kutu.hidden = false;
+    kutu.innerHTML = `<h4 style="margin:16px 0 4px">${WebDil.t('Eski programdan alınan satışlar')}</h4>
+      <p class="form-ipucu">${WebDil.t('Yalnız bilgi içindir; bakiyeye, ciroya ve raporlara girmez.')} ${UI.esc(WebDil.t('{n} satır · sayfa {s} / {t}', { n: r.toplam.toLocaleString('tr-TR'), s: r.sayfa, t: r.sayfa_sayisi }))}</p>
+      <div class="tablo-kaydir" role="region" tabindex="0" aria-label="${UI.esc(WebDil.t('Eski programdan alınan satışlar'))}"><table>
+        <thead><tr><th>${WebDil.t('Tarih')}</th><th>${WebDil.t('Ürün')}</th><th class="num">${WebDil.t('Adet')}</th><th class="num">${WebDil.t('Tutar')}</th><th>${WebDil.t('Ödeme')}</th><th>${WebDil.t('Fiş no')}</th></tr></thead>
+        <tbody>${r.satirlar.map((s) => `<tr><td>${UI.tarih(s.tarih)}</td><td>${UI.esc(s.ilac_adi || s.urun_adi || s.barkod)}</td><td class="num">${s.adet}</td><td class="num">${s.tutar_kurus === null ? '—' : UI.tl(s.tutar_kurus / 100)}</td><td>${UI.esc(s.odeme_tipi || '—')}</td><td>${UI.esc(s.fis_no || '—')}</td></tr>`).join('')}</tbody>
+      </table></div>
+      ${r.sayfa_sayisi > 1 ? `<div class="toolbar" style="margin-top:6px"><button type="button" class="secondary" data-eski-sayfa="${r.sayfa - 1}" ${r.sayfa <= 1 ? 'disabled' : ''}>${WebDil.t('Önceki')}</button><button type="button" class="secondary" data-eski-sayfa="${r.sayfa + 1}" ${r.sayfa >= r.sayfa_sayisi ? 'disabled' : ''}>${WebDil.t('Sonraki')}</button></div>` : ''}`;
+    kutu.querySelectorAll('[data-eski-sayfa]').forEach((b) => b.addEventListener('click', UI.kilitli(() => eskiSatislariGoster(kutu, id, Number(b.dataset.eskiSayfa)))));
   }
 
   async function ortakHesaplar() {

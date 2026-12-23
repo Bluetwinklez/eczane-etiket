@@ -5,6 +5,7 @@ const { createHash } = require('node:crypto');
 const { dosyadanTablolar } = require('./veriOkuyucu');
 const { tabloOzeti } = require('./veriTasima');
 const { bayrakOnerileri } = require('./tabloOneri');
+const { yazici, satirlari } = require('./tabloDisk');
 
 // Ayrıştırılmış tablonun bellekteki yaklaşık boyutu (UTF-16 metin + hücre başına sabit pay).
 function tabloBayti(t) {
@@ -20,12 +21,23 @@ function tabloBayti(t) {
 }
 
 // yukleme: yüklenen dosyada tekrar aktarım denetimi dosyanın kendisinden, öbürlerinde tablo içeriğinden yapılır.
-function coz({ veri, yol, ad, derinlik = 0, yukleme = false }) {
+// disk: büyük satış/hareket tablolarının satırlarının yazılacağı geçici dosyanın yolu (tabloDisk.js).
+function coz({ veri, yol, ad, derinlik = 0, yukleme = false, disk = null }) {
   // İşçiye giden Buffer düz Uint8Array olarak gelir
   const buf = yol ? fs.readFileSync(yol) : Buffer.from(veri.buffer, veri.byteOffset, veri.byteLength);
   const { tablolar, uyarilar } = dosyadanTablolar(buf, ad, derinlik, { tipli: true });
   const ozet = yukleme ? createHash('sha256').update(buf).digest('hex') : null;
-  for (const t of tablolar) t.dosya_ozeti = ozet || tabloOzeti(t);
+  for (const [i, t] of tablolar.entries()) {
+    if (disk && t.tum) {
+      const y = yazici(`${disk}.${i}`);
+      try {
+        for (const s of t.tum) y.yaz(t.basliklar.map((_, k) => s[k] ?? null));
+      } finally {
+        t.disk = y.bitir();
+      }
+    }
+    t.dosya_ozeti = ozet || tabloOzeti(t.disk ? { ...t, satirlar: satirlari(t) } : t);
+  }
   return {
     tablolar, uyarilar, dosyaOzeti: ozet,
     bayraklar: tablolar.map((t) => (t.yalniz_onizleme ? [] : bayrakOnerileri(t))),
@@ -33,9 +45,18 @@ function coz({ veri, yol, ad, derinlik = 0, yukleme = false }) {
   };
 }
 
+const EN_AZ_DISK_BOYU = 200 * 1024; // 20.000 satır, sıkıştırılmış dosyada bile bundan büyüktür
 // İstek iş parçacığından çağrılır: çözme işçide yapılır, sayılmış değerler tablolara geri takılır.
 async function dosyaCoz(veri, secenek) {
-  const r = await require('./agirIs').calistir('veriDosyaCoz', veri, secenek);
+  const { geciciAc, geciciSil } = require('./sqlYedekIsleri');
+  const boy = veri.yol ? fs.statSync(veri.yol, { throwIfNoEntry: false })?.size : veri.veri?.length;
+  const disk = boy > EN_AZ_DISK_BOYU ? geciciAc() : null;
+  let r;
+  try {
+    r = await require('./agirIs').calistir('veriDosyaCoz', { ...veri, disk }, secenek);
+  } finally {
+    if (disk && !r?.tablolar.some((t) => t.disk)) geciciSil(disk);
+  }
   r.tablolar.forEach((t, i) => {
     Object.defineProperty(t, 'bayraklar', { value: r.bayraklar[i], configurable: true });
     if (t.bayt === undefined) Object.defineProperty(t, 'bayt', { value: r.baytlar[i] });

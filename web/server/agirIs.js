@@ -583,6 +583,10 @@ if (!isMainThread && workerData?.hafif) {
     ['sqlYedekTablo', () => HAFIF_ISLER.get('sqlYedekTablo')],
     ['veriAnahtarOner', () => HAFIF_ISLER.get('veriAnahtarOner')],
     ['veriBirlestir', () => HAFIF_ISLER.get('veriBirlestir')],
+    ['gecmisSatisKuru', () => require('./gecmisSatis').agirIsler.kuru],
+    ['gecmisSatisEslesmeyen', () => require('./gecmisSatis').agirIsler.eslesmeyen],
+    ['gecmisSatisOzet', () => require('./gecmisSatis').agirIsler.ozet],
+    ['sqlDosyaOku', () => (_baglanti, veri) => require('./yerelKaynak').sqlDosyasiniOku(veri)],
     ['veriDosyaCoz', () => {
       const { coz } = require('./veriDosyaCoz');
       return (_baglanti, veri) => coz(veri);
