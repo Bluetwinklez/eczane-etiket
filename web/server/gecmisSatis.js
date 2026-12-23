@@ -146,7 +146,7 @@ function farkliEslestirmeVarMi(hazir, subeId) {
   return null;
 }
 
-// Satırları okur, her geçerli satır için yaz(kayit, ozet, sira, ilacId, musteriId) çağırır (true: yeni satır).
+// Satırları okur ve eşleştirir; geçerli satırları partiler hâlinde yaz(parti) işlevine verir (satır başına true: yeni satır).
 function isle(t, eslestirme, { haric, ilerleme = () => {} }, yaz) {
   const sonuc = { eklendi: 0, guncellendi: 0, atlandi: 0, hatali: 0, hatalar: [], hata_kayitlari: [], dikkat: [] };
   const tablo = { ...t, satirlar: satirlari(t) };
@@ -163,6 +163,26 @@ function isle(t, eslestirme, { haric, ilerleme = () => {} }, yaz) {
   const g = { satir: 0, ilk_tarih: null, son_tarih: null, adet: 0, tutar_kurus: 0, eslesen: 0, eslesmeyen: 0, musterili: 0 };
   let haricSatir = 0;
   let no = 1;
+  let parti = [];
+  const partiyiYaz = () => {
+    const yeniler = parti.length ? yaz(parti) : [];
+    for (const [i, { kayit, ilacId, musteriId }] of parti.entries()) {
+      if (!yeniler[i]) { sonuc.atlandi++; continue; }
+      sonuc.eklendi++;
+      g.adet += kayit.adet;
+      g.tutar_kurus += kayit.tutar || 0;
+      if (!g.ilk_tarih || kayit.gun < g.ilk_tarih) g.ilk_tarih = kayit.gun;
+      if (!g.son_tarih || kayit.gun > g.son_tarih) g.son_tarih = kayit.gun;
+      if (musteriId) g.musterili++;
+      if (ilacId) { g.eslesen++; continue; }
+      g.eslesmeyen++;
+      const k = (kayit.barkod || '') + '|' + (kayit.ad || '');
+      const u = eslesmeyen.get(k);
+      if (u) { u.satir++; u.adet += kayit.adet; }
+      else eslesmeyen.set(k, { barkod: kayit.barkod, urun_adi: kayit.ad, satir: 1, adet: kayit.adet });
+    }
+    parti = [];
+  };
   for (const satir of tablo.satirlar) {
     no++;
     if ((no - 1) % PARTI === 0) ilerleme(no - 1);
@@ -178,22 +198,10 @@ function isle(t, eslestirme, { haric, ilerleme = () => {} }, yaz) {
     const ozet = parmakIzi(kayit);
     const sira = (siralar.get(ozet) || 0) + 1;
     siralar.set(ozet, sira);
-    const ilacId = urunBul(kayit.barkod);
-    const musteriId = musteriBul(r.ad_soyad, r.telefon);
-    if (!yaz(kayit, ozet, sira, ilacId, musteriId)) { sonuc.atlandi++; continue; }
-    sonuc.eklendi++;
-    g.adet += kayit.adet;
-    g.tutar_kurus += kayit.tutar || 0;
-    if (!g.ilk_tarih || kayit.gun < g.ilk_tarih) g.ilk_tarih = kayit.gun;
-    if (!g.son_tarih || kayit.gun > g.son_tarih) g.son_tarih = kayit.gun;
-    if (musteriId) g.musterili++;
-    if (ilacId) { g.eslesen++; continue; }
-    g.eslesmeyen++;
-    const k = (kayit.barkod || '') + '|' + (kayit.ad || '');
-    const u = eslesmeyen.get(k);
-    if (u) { u.satir++; u.adet += kayit.adet; }
-    else eslesmeyen.set(k, { barkod: kayit.barkod, urun_adi: kayit.ad, satir: 1, adet: kayit.adet });
+    parti.push({ kayit, ozet, sira, ilacId: urunBul(kayit.barkod), musteriId: musteriBul(r.ad_soyad, r.telefon) });
+    if (parti.length >= PARTI) partiyiYaz();
   }
+  partiyiYaz();
   ilerleme(no - 1);
   g.satir = sonuc.eklendi;
   g.eslesmeyen_urun_sayisi = eslesmeyen.size;
@@ -219,12 +227,12 @@ function isle(t, eslestirme, { haric, ilerleme = () => {} }, yaz) {
 // Deneme: veritabanına yazmaz, yazma kilidi almaz. onceki: aynı denemede daha önce bakılan tabloların satırları.
 function kuru(t, eslestirme, { subeId, haric, onceki = new Set() }) {
   const varMi = db.prepare('SELECT 1 FROM gecmis_satislar g JOIN gecmis_satis_aktarimlari a ON a.id = g.gecmis_aktarim_id WHERE g.sube_id = ? AND g.ozet = ? AND g.sira = ? AND ' + gorunen);
-  const sonuc = isle(t, eslestirme, { haric }, (_kayit, ozet, sira) => {
+  const sonuc = isle(t, eslestirme, { haric }, (parti) => parti.map(({ ozet, sira }) => {
     const anahtar = ozet + sira;
     if (onceki.has(anahtar) || varMi.get(subeId, ozet, sira)) return false;
     onceki.add(anahtar);
     return true;
-  });
+  }));
   sonuc.hatali_satirlar = sonuc.hata_kayitlari.slice(0, EN_COK_LISTE);
   delete sonuc.hata_kayitlari;
   // Önizlemede satırlar kuru çalıştırmanın kendi hatalarıyla işaretlenir
@@ -239,25 +247,21 @@ function aktar(t, eslestirme, { subeId, aktarimId, haric, ilerleme, iptal, mola 
     .run(aktarimId, subeId, String(t.kaynak || '').slice(0, 200), gecmisTabloOzeti(t), eslestirmeOzeti(eslestirme)).lastInsertRowid);
   const ekle = db.prepare(`INSERT INTO gecmis_satislar (gecmis_aktarim_id, sube_id, tarih, ilac_id, barkod, urun_adi, adet, tutar_kurus, musteri_id, odeme_tipi, fis_no, ozet, sira)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (sube_id, ozet, sira) DO NOTHING`);
-  let acik = 0;
-  const kapat = () => {
-    if (!acik) return;
-    db.exec('COMMIT');
-    acik = 0;
-    bekle(mola);
-  };
+  const varMi = db.prepare('SELECT 1 FROM gecmis_satislar WHERE sube_id = ? AND ozet = ? AND sira = ?');
   try {
-    const sonuc = isle(t, eslestirme, { haric, ilerleme }, (k, ozet, sira, ilacId, musteriId) => {
-      if (!acik) {
-        if (iptalMi(iptal)) throw new IptalHatasi();
-        db.exec('BEGIN IMMEDIATE');
-      }
-      acik++;
-      const { changes } = ekle.run(aktarim, subeId, k.gun, ilacId, k.barkod, k.ad, k.adet, k.tutar, musteriId, k.odeme, k.fis, ozet, sira);
-      if (acik >= PARTI) kapat();
-      return Boolean(changes);
+    // Okuma, eşleştirme ve "zaten var mı" bakışı kilitsiz yapılır; yazma kilidi yalnız ekleme süresince tutulur
+    const sonuc = isle(t, eslestirme, { haric, ilerleme }, (parti) => {
+      if (iptalMi(iptal)) throw new IptalHatasi();
+      const yeniler = parti.map(({ ozet, sira }) => !varMi.get(subeId, ozet, sira));
+      if (!yeniler.includes(true)) return yeniler;
+      db.exec('BEGIN IMMEDIATE');
+      parti.forEach(({ kayit: k, ozet, sira, ilacId, musteriId }, i) => {
+        if (yeniler[i]) yeniler[i] = Boolean(ekle.run(aktarim, subeId, k.gun, ilacId, k.barkod, k.ad, k.adet, k.tutar, musteriId, k.odeme, k.fis, ozet, sira).changes);
+      });
+      db.exec('COMMIT');
+      bekle(mola);
+      return yeniler;
     });
-    kapat();
     if (iptalMi(iptal)) throw new IptalHatasi();
     db.prepare('UPDATE gecmis_satis_aktarimlari SET satir_sayisi = ?, atlanan_satir = ?, ilk_tarih = ?, son_tarih = ? WHERE id = ?')
       .run(sonuc.eklendi, sonuc.atlandi, sonuc.gecmis.ilk_tarih, sonuc.gecmis.son_tarih, aktarim);
