@@ -1979,7 +1979,7 @@
           : '<button type="button" id="fa-ff-isle" title="Mal stoğuna alınmaz; tutar tedarikçi cari hesabına işlenir">Tedarikçi hesabına işle</button>';
       }
       if (!f.kalemler.length) return '';
-      if (f.durum !== 'onaylandi') return '<button type="button" id="fa-stok" disabled title="Önce faturayı onaylayın">Stoğa al</button>';
+      if (f.durum !== 'onaylandi') return '<button type="button" id="fa-stok" class="secondary" disabled title="Önce faturayı onaylayın">Stoğa al</button>';
       return '<button type="button" id="fa-stok">Stoğa al</button>';
     };
     const alan = (ad, etiket, tur = 'text', ek = '') => `<div><label>${etiket}</label><input name="${ad}" ${tur === 'tutar' ? 'type="text" inputmode="decimal" data-sayi-alan="2" data-nokta data-para' : `type="${tur}"`} value="${UI.esc(sayi(f[ad]))}" ${ek} /></div>`;
@@ -2099,7 +2099,7 @@
             ${kilitli ? '' : '<p class="form-ipucu fa-hata-bilgi" id="fa-hata-bilgi" role="status" aria-live="polite"></p>'}
             ${!kilitli && belgeTuru === 'alis' ? `<label class="form-ipucu"><input type="checkbox" id="fa-stok-sec" ${view.stokSec !== false && ['foto', 'xml'].includes(f.kaynak) ? 'checked' : ''} /> Okuma veya onay sonrası tüm ürünleri stoğa ekle</label>` : ''}
             ${f.durum === 'onaylandi' && f.onay_kontrol && !kilitli ? `<small class="form-ipucu">Onaylayan: ${UI.esc(f.onay_kontrol.kullanici)} · ${UI.tarih(f.onay_kontrol.zaman)}</small>` : ''}
-            <span class="fa-kaydet-dugmeler"><button type="button" class="secondary" id="fa-onay-bekleyen" hidden></button><button type="submit" class="secondary" ${kilitli ? 'disabled' : ''}>Kaydet</button><button type="submit" data-onay="1" id="fa-onayla" ${kilitli ? 'disabled' : ''}>Kaydet ve onayla</button></span>
+            <span class="fa-kaydet-dugmeler"><button type="button" class="secondary" id="fa-onay-bekleyen" hidden></button><button type="submit" class="secondary" ${kilitli ? 'disabled' : ''}>Kaydet</button><button type="submit" ${f.durum === 'onaylandi' ? 'class="secondary"' : ''} data-onay="1" id="fa-onayla" ${kilitli ? 'disabled' : ''}>Kaydet ve onayla</button></span>
           </div>
         </form>
       </div>
