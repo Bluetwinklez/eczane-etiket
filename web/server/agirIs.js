@@ -586,7 +586,8 @@ if (!isMainThread && workerData?.hafif) {
     ['ilacCsv', () => require('./routes/ilaclar').agirIsler.csv],
     ['ilacTamListe', () => require('./routes/ilaclar').agirIsler.tamListe],
     ['yedekExport', () => require('./yedek').yedekDisaAktar],
-    ['yedekTesti', () => (_baglanti, veri) => require('./yedek').yedekTestiSonucu(veri.dosya, { yol: veri.yol, sifre: veri.sifre })],
+    ['yedekTesti', () => (_baglanti, veri) => require('./yedek').yedekTestiSonucuAkisla(veri.dosya, veri)],
+    ['yedekHazirla', () => (_baglanti, veri) => require('./yedekAkisi').hazirla(veri)],
     ['gunlukYedek', () => (baglanti, veri) => require('./yedek').gunlukYedekIsi(baglanti, veri)],
     ['harcamaDegisimi', () => require('./routes/aylikRapor').agirIsler.harcamaDegisimi],
     ['alisRaporu', () => require('./alisRaporu').agirIs],
@@ -722,7 +723,7 @@ if (!isMainThread && workerData?.hafif) {
     if (signal) signal.addEventListener('abort', calismaIptal, { once: true });
     const zamanlayici = setTimeout(() => {
       sonlandir(Object.assign(new Error('Ağır okuma işi zaman aşımına uğradı'), { code: 'AGIR_IS_ZAMAN_ASIMI' }));
-    }, ZAMAN_ASIMI_MS);
+    }, gorev.zamanAsimi);
     zamanlayici.unref();
     const mesajAl = (mesaj) => {
       if (sonlandirmaHatasi || mesaj.id !== id) return;
@@ -772,7 +773,7 @@ if (!isMainThread && workerData?.hafif) {
     if (signal) signal.addEventListener('abort', calismaIptal, { once: true });
     const zamanlayici = setTimeout(() => {
       sonlandir(Object.assign(new Error('Ağır okuma işi zaman aşımına uğradı'), { code: 'AGIR_IS_ZAMAN_ASIMI' }));
-    }, ZAMAN_ASIMI_MS);
+    }, gorev.zamanAsimi);
     zamanlayici.unref();
     isci.once('message', (sonuc) => { mesaj = sonuc; });
     isci.once('error', (err) => { hata ??= err; });
@@ -807,7 +808,8 @@ if (!isMainThread && workerData?.hafif) {
     }
   }
 
-  async function calistir(isAdi, veri, { signal } = {}) {
+  // zamanAsimi: büyük yedek denetimi gibi uzun süreceği bilinen işler için
+  async function calistir(isAdi, veri, { signal, zamanAsimi = ZAMAN_ASIMI_MS } = {}) {
     if (!isler.has(isAdi)) throw new Error(`Bilinmeyen ağır okuma işi: ${isAdi}`);
     if (signal?.aborted) throw iptalHatasi();
     const baglanti = dbContext.getStore() || baseDb;
@@ -819,7 +821,7 @@ if (!isMainThread && workerData?.hafif) {
       throw Object.assign(new Error('Ağır okuma sırası dolu; biraz sonra yeniden deneyin'), { code: 'AGIR_IS_SIRA_DOLU', status: 503 });
     }
     return new Promise((resolve, reject) => {
-      const gorev = { isAdi, veri, veritabani, nesil: veri?.nesil ?? null, signal, siraIptal: null, resolve, reject };
+      const gorev = { isAdi, veri, veritabani, nesil: veri?.nesil ?? null, signal, zamanAsimi, siraIptal: null, resolve, reject };
       if (signal) {
         gorev.siraIptal = () => {
           const konum = sira.indexOf(gorev);

@@ -179,7 +179,7 @@ test('müşteri satış geçmişi: ortak kart üzerindeki satışlar etkin şube
 
 const kasiyereKapali = [
   ['post', '/api/sistem/guncelleme/baslat'],
-  ['post', '/api/yedekleme/import'], ['post', '/api/yedekleme/import-dosya'],
+  ['post', '/api/yedekleme/import'], ['post', '/api/yedekleme/import-dosya'], ['post', '/api/yedekleme/import-sunucu'],
   ['put', '/api/ayarlar', { kasiyer_indirim_limiti: 100 }],
   ['post', '/api/sistem/ayarlar/ice-aktar'],
   ['get', '/api/kullanicilar'], ['post', '/api/kullanicilar'],

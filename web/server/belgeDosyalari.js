@@ -2,11 +2,13 @@ const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
 const crypto = require('node:crypto');
-const { ayarOku, dbContext } = require('./db');
+const { ayarOku, db, dbContext } = require('./db');
+const { listeMi } = require('./yedekAkisi');
 
 const TUR = { 'image/jpeg': 'jpg', 'image/png': 'png', 'application/pdf': 'pdf' };
 const SINIR = 10 * 1024 * 1024;
 const YEDEK_SINIR = 150 * 1024 * 1024;
+const ISARET = 'geri-yukleme-suruyor.json';
 const BELGE_AYARI = 'yedek_belgeler_dahil';
 
 function dizin() {
@@ -83,45 +85,98 @@ function yuklemeyeHazirla(tablolar, dosyalar) {
   const belgeler = tablolar.belgeler || [];
   const kaynak = new Map();
   let boyut = 0;
-  if (!Array.isArray(dosyalar)) {
+  if (!listeMi(dosyalar)) {
     // Harici dosyalar ayrica yedeklendiyse kimlik ve hash dogrulamasi okuma aninda yapilir.
     if (dosyalar === undefined) return null;
     throw new Error('Belge yedek listesi geçersiz');
   }
   if (dosyalar.length !== belgeler.length) throw new Error('Yedekte belge dosyası eksik');
+  const kayitlar = new Map(belgeler.map((b) => [b.id, b]));
+  let sira = -1;
   for (const d of dosyalar) {
+    const no = ++sira;
     if (!Number.isSafeInteger(d?.id) || typeof d.veri !== 'string' || kaynak.has(d.id) || d.veri.length > Math.ceil(SINIR / 3) * 4) {
       throw new Error('Yedekte geçersiz belge dosyası');
     }
     const veri = Buffer.from(d.veri, 'base64');
     boyut += veri.length;
     if (boyut > YEDEK_SINIR) throw new Error('Belge yedeği 150 MB sınırını aşıyor');
-    kaynak.set(d.id, veri);
+    const kayit = kayitlar.get(d.id);
+    // Dosyadan okunan büyük yedekte belge bellekte tutulmaz, yerine konurken yeniden okunur.
+    kaynak.set(d.id, { dogru: Boolean(kayit) && dogruDosya(kayit, veri),
+      al: Array.isArray(dosyalar) ? () => veri : () => Buffer.from(dosyalar.oku(no).veri, 'base64') });
   }
   for (const b of belgeler) {
-    const veri = kaynak.get(b.id);
     dosyaAdi(b);
-    if (!veri || !dogruDosya(b, veri)) throw new Error('Yedekteki belge kaydı dosyayla eşleşmiyor');
+    if (!kaynak.get(b.id)?.dogru) throw new Error('Yedekteki belge kaydı dosyayla eşleşmiyor');
   }
   return () => {
-    const onceki = kaldir(belgeler);
-    const yazilan = [];
+    // İşaret, bilgisayar tam bu sırada kapanırsa eski belgelerin açılışta geri konmasını sağlar (yarimKalaniOnar).
+    fs.mkdirSync(dizin(), { recursive: true, mode: 0o700 });
+    const isaret = path.join(dizin(), ISARET);
+    const adlar = belgeler.map(dosyaAdi);
+    fs.writeFileSync(isaret, JSON.stringify(adlar), { mode: 0o600 });
+    let onceki;
+    try {
+      onceki = kaldir(belgeler);
+    } catch (err) {
+      fs.rmSync(isaret, { force: true });
+      throw err;
+    }
     const geriAl = () => {
-      for (const b of yazilan) fs.rmSync(path.join(dizin(), dosyaAdi(b)), { force: true });
+      for (const ad of adlar) fs.rmSync(path.join(dizin(), ad), { force: true });
       onceki.geriAl();
+      fs.rmSync(isaret, { force: true });
     };
     try {
-      for (const b of belgeler) {
-        yaz(b, kaynak.get(b.id));
-        yazilan.push(b);
-      }
+      for (const b of belgeler) yaz(b, kaynak.get(b.id).al());
     } catch (err) {
       geriAl();
       throw err;
     }
-    return { geriAl, tamamla: onceki.tamamla };
+    return { geriAl, tamamla: () => {
+      onceki.tamamla();
+      fs.rmSync(isaret, { force: true });
+    } };
   };
 }
 
-module.exports = { SINIR, BELGE_AYARI, mimeOku, sha, oku, yaz, kaldir, yedekle, yuklemeyeHazirla,
+// Geri yükleme elektrik kesintisi ya da kapanmayla yarıda kaldıysa veritabanı kendiliğinden eski haline döner;
+// belge dosyaları da kayıtlara bakılarak aynı hale getirilir. Açılışta çalışır; işaret yoksa hiçbir şey yapmaz.
+function yarimKalaniOnar() {
+  const kok = dizin();
+  const isaret = path.join(kok, ISARET);
+  let adlar;
+  try {
+    adlar = JSON.parse(fs.readFileSync(isaret, 'utf8'));
+  } catch (err) {
+    if (err.code !== 'ENOENT') fs.rmSync(isaret, { force: true }); // işaret yarım yazıldı: dosyalara dokunulmamıştı
+    return 0;
+  }
+  const girdiler = fs.readdirSync(kok);
+  const uyuyor = (b, ad, dosya = ad) => {
+    try {
+      return Boolean(b) && dosyaAdi(b) === ad && dogruDosya(b, fs.readFileSync(path.join(kok, dosya)));
+    } catch {
+      return false;
+    }
+  };
+  let onarilan = 0;
+  for (const ad of adlar.filter((x) => /^\d+\.(?:jpg|png|pdf)$/.test(x))) {
+    const yol = path.join(kok, ad);
+    const eskiler = girdiler.filter((g) => g.startsWith(ad + '.') && g.endsWith('.sil'));
+    const b = db.prepare('SELECT * FROM belgeler WHERE id = ?').get(Number.parseInt(ad, 10));
+    if (uyuyor(b, ad)) {
+      for (const eski of eskiler) fs.rmSync(path.join(kok, eski), { force: true });
+    } else if (eskiler.length) {
+      fs.rmSync(yol, { force: true });
+      fs.renameSync(path.join(kok, eskiler.find((g) => uyuyor(b, ad, g)) || eskiler[0]), yol);
+      onarilan++;
+    } else if (!b || dosyaAdi(b) !== ad) fs.rmSync(yol, { force: true });
+  }
+  fs.rmSync(isaret, { force: true });
+  return onarilan;
+}
+
+module.exports = { SINIR, BELGE_AYARI, mimeOku, sha, oku, yaz, kaldir, yedekle, yuklemeyeHazirla, yarimKalaniOnar,
   yedegeDahilMi: () => ayarOku(BELGE_AYARI) === '1' };
