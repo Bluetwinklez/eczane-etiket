@@ -2190,6 +2190,7 @@ const WebDil = (() => {
     [/^Toplam (TRY.+)$/, 'Total $1'],
     [/^Bakılacak reçete: (\d+)$/, 'Prescriptions to check: $1'],
     [/^(\d+) reçete kontrol bekliyor \(bu ay toplam (\d+)\)\.$/, '$1 prescriptions waiting for check ($2 this month).'],
+    [/^(.+)\. Bu partiler artık satılamaz; işi biten kaydı kapatın$/, (_, liste) => `${liste.replace(/ \(parti (.+?), (\d+) kutu\)/g, (_t, p, n) => ` (batch ${p}, ${n} ${coklu(n, BIRIMLER.kutu)})`).replace(/ ve (\d+) kayıt daha$/, ' and $1 more records')}. These batches can no longer be sold; close the records that are finished`],
     [/^(.*\d.*): diğer işlemler$/, '$1: more actions']
   ];
   function kalipCevir(parca) {
