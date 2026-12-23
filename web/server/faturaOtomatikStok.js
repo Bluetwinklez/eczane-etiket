@@ -17,7 +17,7 @@ function engel(f, satirlar, onayli) {
   if (f.epostadan && !onayli) return 'E-postadan gelen fatura siz onaylamadan stoğa alınmaz.';
   if (f.para_birimi !== 'TRY') return 'Dövizli veya para birimi belirsiz fatura stoğa alınamaz. Stok maliyeti, alış fiyatı ve tedarikçi borcu yalnız TL ile işlenir.';
   if (f.iptal_tarihi || !stogaAlinabilirMi(f).izinli) return 'Yalnızca geçerli alış faturaları stoğa girer.';
-  if (f.siparis_id || bagliMaliHareket(f).bagli) return 'Bağlı işlem var. Mal kabul ekranını kontrol edin.';
+  if (f.siparis_id || bagliMaliHareket(f).aktifBagli) return 'Bağlı işlem var. Mal kabul ekranını kontrol edin.';
   if (f.durum !== (onayli ? 'onaylandi' : 'okundu')) return 'Faturayı kontrol edip onaylayın.';
   if (!f.fatura_no?.trim() || !(f.tedarikci_ad?.trim() || f.tedarikci_vkn) ||
       !gecerliGun(f.tarih) || f.tarih > yerelGun() || kilitliMi(f.tarih) ||
@@ -26,9 +26,11 @@ function engel(f, satirlar, onayli) {
   const aday = belgeAdaylari(f.sube_id, f, { haricId: f.id, kalemler: satirlar });
   if (aday.kesin.length || aday.olasi.length) return 'Mükerrer belge olasılığını kontrol edin.';
   for (const k of satirlar) {
-    if (!Number.isSafeInteger(k.miktar) || k.miktar <= 0 || !Number.isSafeInteger(k.mf ?? 0) || k.mf < 0 ||
-        !(koliTuru(k.birim) || /^(KUTU|ADET|AD|NIU|C62|PCE|EA|BX)$/i.test(k.birim?.trim() || '')) ||
-        (k.skt && (!gecerliGun(k.skt) || k.skt < yerelGun()))) return `${k.sira}. satırın miktarını, birimini ve SKT’sini kontrol edin.`;
+    if (!Number.isSafeInteger(k.miktar) || k.miktar <= 0 || !Number.isSafeInteger(k.mf ?? 0) || k.mf < 0) return `${k.sira}. satırın miktarını ve mal fazlasını kontrol edin.`;
+    // Elle girilip onaylanan satırda boş birim kutudur (Mal Kabul ekranı da öyle sayar); belgeden okunan satırda birim aranır
+    const birim = k.birim?.trim() || (onayli && f.kaynak === 'elle' ? 'KUTU' : '');
+    if (!koliTuru(birim) && !/^(KUTU|ADET|AD|NIU|C62|PCE|EA|BX)$/i.test(birim)) return birim ? `${k.sira}. satırın birimi "${birim}" tanınmadı; KUTU ya da ADET yazın.` : `${k.sira}. satırın birimi boş; KUTU ya da ADET yazın.`;
+    if (k.skt && (!gecerliGun(k.skt) || k.skt < yerelGun())) return `${k.sira}. satırın son kullanma tarihi geçmiş ya da hatalı; belgeyle karşılaştırın.`;
     const es = barkodlaBul(k.barkod);
     if (!k.ilac_id || (es && es.ilac.id !== k.ilac_id) || (!onayli && !es?.dogrulandi)) {
       return `${k.sira}. satırdaki ürünü katalogla eşleştirin.`;
