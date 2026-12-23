@@ -116,8 +116,14 @@ window.EczamFaturalar = (M) => {
         } while (imlec && !devam && liste.length < hedef);
         const onceki = d.yuklendi && !devam ? new Map(d.liste.map((x) => [x.id, imza(x)])) : null;
         const aramaAyni = d.sonArama === d.q + '|' + d.suzgec;
+        // Değişmeyen liste yeniden çizilmez, devamı yalnız sona eklenir: yavaş telefon takılmaz
+        const cizili = kutu.querySelectorAll('.fl-satir').length;
+        const eklenen = devam && cizili > 0 && cizili === d.liste.length ? liste.slice(cizili) : null;
+        const ayni = Boolean(onceki) && cizili === liste.length && cizili > 0 && JSON.stringify(d.liste) === JSON.stringify(liste);
         Object.assign(d, { liste, imlec, yuklendi: true, sonArama: d.q + '|' + d.suzgec });
-        ciz();
+        if (eklenen) kutu.insertAdjacentHTML('beforeend', eklenen.map(satir).join(''));
+        else if (!ayni) ciz();
+        daha.hidden = !d.imlec;
         // Yalnız yeni gelen ya da durumu değişen satır belirginleşir
         if (onceki?.size && aramaAyni) for (const x of liste.slice(0, onceki.size + 3)) {
           if (onceki.get(x.id) !== imza(x)) M.vurgula($(`[data-sira-id="${Number(x.id)}"]`, kutu)?.closest('.fl-satir'));

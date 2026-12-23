@@ -108,6 +108,19 @@ test('satış: toplam ve ana düğme sepet dolunca da görünür; müşteri, ind
     db.prepare(`INSERT INTO ilac_stok (ilac_id, sube_id, stok) VALUES (?, ${SUBE}, 9)`).run(id);
   }
   await ac(page, eczam, 'hizli-satis');
+  // Kısa sepette de düğme menünün hemen üstünde; "eklendi" bildirimi toplamı örtmez
+  await page.setViewportSize({ width: 360, height: 640 });
+  await page.locator('#ua-ara').fill('Sade Deneme 1');
+  await page.locator('#ua-sonuc button[data-id]').first().click();
+  await expect(page.locator('#hs-tamamla')).toBeVisible();
+  await expect(page.locator('.toast')).toBeVisible();
+  const o = await page.evaluate(() => {
+    const kutu = (s) => globalThis.document.querySelector(s).getBoundingClientRect();
+    return { bosluk: kutu('#alt-gezinme').top - kutu('.hs-ode').bottom, ortu: kutu('.toast').bottom - kutu('.hs-ode').top };
+  });
+  expect(Math.abs(o.bosluk)).toBeLessThanOrEqual(1);
+  expect(o.ortu).toBeLessThanOrEqual(0);
+  await page.locator('#hs-sepet [data-eksi]').click();
   for (let i = 1; i <= 6; i++) {
     await page.locator('#ua-ara').fill(`Sade Deneme ${i}`);
     await page.locator('#ua-sonuc button[data-id]').first().click();

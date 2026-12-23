@@ -32,11 +32,10 @@ for (const [width, height] of [[360, 640], [390, 844]]) {
     for (const adres of ADRESLER) {
       await page.goto(eczam.base + '/mobil/#/' + adres);
       await hazir(page);
-      await page.waitForLoadState('networkidle'); // sonradan dolan liste sayfayı uzatır
       for (const alt of [false, true]) {
-        if (alt) await page.evaluate(() => globalThis.scrollTo(0, globalThis.document.documentElement.scrollHeight));
-        const ortulu = await page.evaluate((sonda) => {
+        const olc = () => page.evaluate((sonda) => {
           const { document, innerHeight } = globalThis;
+          if (sonda) globalThis.scrollTo(0, document.documentElement.scrollHeight);
           const menu = document.querySelector('#alt-gezinme');
           const sinir = menu.offsetHeight ? menu.getBoundingClientRect().top : innerHeight;
           const seritAlt = document.querySelector('.alt-eylem');
@@ -52,7 +51,8 @@ for (const [width, height] of [[360, 640], [390, 844]]) {
             return !(u && (x.contains(u) || u.contains(x) || x.closest('label')?.contains(u) || x.labels?.[0]?.contains(u)));
           }).map((x) => x.id || x.textContent.trim().slice(0, 40) || x.outerHTML.slice(0, 60));
         }, alt);
-        expect.soft(ortulu, `${adres} ${alt ? 'en altta' : 'en üstte'}`).toEqual([]);
+        // Sonradan dolan liste sayfayı uzatır; ekran yerleşince hepsi açıkta olmalı
+        await expect.poll(olc, { message: `${adres} ${alt ? 'en altta' : 'en üstte'}`, timeout: 5000 }).toEqual([]);
       }
     }
   });
@@ -68,7 +68,7 @@ test('alt menü tam genişlikte ve sabit; her simgenin altında adı yazar, arka
       const r = m.getBoundingClientRect();
       return {
         sol: r.left, sag: g - r.right, alt: globalThis.innerHeight - r.bottom, zemin: globalThis.getComputedStyle(m).backgroundColor,
-        yazilar: [...m.querySelectorAll('a span:not(.sayi)')].map((s) => ({ gorunur: s.getBoundingClientRect().height > 8, sigar: s.getBoundingClientRect().width <= s.closest('a').getBoundingClientRect().width })),
+        yazilar: [...m.querySelectorAll('a span:not(.sayi, .gosterge)')].map((s) => ({ gorunur: s.getBoundingClientRect().height > 8, sigar: s.getBoundingClientRect().width <= s.closest('a').getBoundingClientRect().width })),
         hedef: Math.min(...[...m.querySelectorAll('a')].map((a) => Math.min(a.offsetHeight, a.offsetWidth)))
       };
     }, genislik);
