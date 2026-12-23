@@ -44,7 +44,7 @@ class Ios {
   // İlk açılış birkaç dakika sürer; derleme sürerken başlatılır (iş akışındaki "Küçük telefonu önceden aç").
   async oncedenAc() {
     console.log(await this.hazirla());
-    for (const c of Object.values(this.#cihazlar)) await simctl('boot', c.kimlik);
+    await simctl('boot', this.#cihazlar.kucuk.kimlik); // ikisi birden açılırsa derleme üç kat uzuyor
   }
 
   async cihazAyarla({ boy, koyu, buyukYazi }) {

@@ -578,6 +578,7 @@ function ozetYaz(bilgi, sure) {
   try {
     bilgi = await surucu.hazirla({ uygulama: process.env.SIM_UYGULAMA, secici: process.env.SIM_SECICI });
     for (const t of TURLAR) {
+      if (platform === 'ios' && t.buyukYazi) continue; // iPhone'da büyük yazı ayarı uygulamayı etkilemiyor (ölçüldü: 16 px yazı büyümüyor)
       try { await tur(t); } catch (e) {
         const g = await goruntu('tur-durdu').catch(() => ({}));
         bulgu('hata', 'tur', 'Tur yarıda kaldı: ' + e.message, { goruntu: g.dosya });
