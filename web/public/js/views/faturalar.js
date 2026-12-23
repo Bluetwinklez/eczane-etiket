@@ -976,7 +976,7 @@
           <select id="fa-donem">${DONEMLER.map(([k, ad]) => `<option value="${k}" ${donemBul(f) === k ? 'selected' : ''}>${ad}</option>`).join('')}</select>
           <button type="button" class="secondary" id="fa-suzgec-ac" aria-expanded="${Boolean(view.suzgecAcik)}" aria-controls="fa-suzgec"><span>Süzgeç</span> <span class="badge" id="fa-suzgec-sayi" ${suzgecSayisi(f) ? '' : 'hidden'}>${suzgecSayisi(f)}</span></button>
           ${ONAY_ROLLERI.includes(view.kullanici?.rol) ? `<button type="button" class="secondary" id="fa-sec" aria-pressed="${Boolean(view.secimAcik)}">Seç</button>` : ''}
-          <div class="sayfa-ustu-eylem"><details class="satir-menu islem-menu" id="fa-diger" data-kaydirirken-konumla><summary>Diğer işlemler</summary><div class="satir-menu-liste">
+          <div class="sayfa-ustu-eylem"><details class="satir-menu islem-menu" id="fa-diger" data-kaydirirken-konumla><summary>Diğer</summary><div class="satir-menu-liste">
             <a class="dugme secondary" id="fa-excel" href="/api/faturalar/excel?${qs}" download>Excel'e aktar</a>
             <a class="dugme secondary" id="fa-csv" href="/api/faturalar/csv?${qs}" download title="Kalemler, tek dosya">CSV'ye aktar</a>
             <button class="secondary" type="button" id="fa-ay-sonu-btn">Ay sonu raporunu aç</button>

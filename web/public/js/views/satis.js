@@ -631,7 +631,7 @@
             ? `<table><thead><tr><th>${WebDil.t("Ürün")}</th><th class="num">${WebDil.t("Stok")}</th><th class="num">${WebDil.t("Fiyat")}</th><th></th></tr></thead><tbody>
               ${liste
                 .map(
-                  (m) => `<tr><td>${UI.esc(m.ad)}${m.raf_konumu ? ` <span class="badge muted">📍 ${UI.esc(m.raf_konumu)}</span>` : ''}</td>
+                  (m) => `<tr><td>${UI.esc(m.ad)}${m.raf_konumu ? ` <span class="badge muted">${UI.esc(m.raf_konumu)}</span>` : ''}</td>
                     <td class="num">${UI.esc(m.stok)}</td><td class="num">${UI.esc(UI.tl(m.satis_fiyati))}</td>
                     <td class="actions-col">${m.stok > 0 ? `<button data-ekle="${UI.esc(m.id)}">${WebDil.t("Sepete ekle")}</button>` : `<span class="badge danger">${WebDil.t("Stok yok")}</span>`}</td></tr>`
                 )
@@ -660,7 +660,7 @@
       ? sonuclar
           .map(
             (i) => `<tr data-id="${UI.esc(i.id)}">
-              <td><button type="button" class="secondary pos-urun-sec">${UI.esc(i.ad)}</button>${i.raf_konumu ? ` <span class="badge muted" title="${WebDil.t("Raf konumu")}">📍 ${UI.esc(i.raf_konumu)}</span>` : ''}${
+              <td><button type="button" class="secondary pos-urun-sec">${UI.esc(i.ad)}</button>${i.raf_konumu ? ` <span class="badge muted" title="${WebDil.t("Raf konumu")}">${UI.esc(i.raf_konumu)}</span>` : ''}${
                 i.stok <= 0 && i.etken_madde ? ` <button type="button" class="secondary muadil-btn" data-muadil="${UI.esc(i.id)}">${WebDil.t("Muadil bul")}</button>` : ''
               }</td>
               <td>${UI.esc(i.barkod || '-')}</td>
