@@ -107,3 +107,46 @@ test('alış faturaları: "Fatura ekle" ve "Diğer işlemler" menüleri klavyeyl
   await page.locator('#fa-donem').selectOption('ozel');
   await expect(page.locator('#fa-bas')).toBeFocused();
 });
+
+for (const [en, boy] of [[1366, 768], [1280, 720], [1024, 768], [390, 844]]) {
+  test(`satış ${en}x${boy}: sepet, toplam ve "Satışı Tamamla" kaydırmadan görünür, işlem tekrarı yok`, async ({ page, eczam }) => {
+    await page.setViewportSize({ width: en, height: boy });
+    await girisYap(page.request, eczam);
+    await page.goto(eczam.base + '/#satis');
+    await page.locator('#pos-arama').fill('Parol 500');
+    await page.locator('#arama-tbody tr[data-id]').first().click();
+    await expect(page.locator('#sepet-liste tr.cart-item')).toHaveCount(1);
+    for (const secici of ['#sepet-liste tr.cart-item', '#sepet-toplam', '#pos-tamamla']) {
+      await expect(page.locator(secici), secici).toBeInViewport({ ratio: 1 });
+    }
+    expect(await tekrarlar(page, DUGMELER)).toEqual([]);
+    await expect(page.locator('#ez-yeni-satis-btn')).toBeHidden();
+    await expect(page.locator('a[href="#recete-oku"]:visible')).toHaveCount(1);
+    if (en === 390) await expect(page.locator('.f-cubuk')).toBeHidden();
+    // Onay kutusu ile yazısı aynı satırda, kutunun içinde durur
+    const kutu = await page.locator('.satis-recete-onay').boundingBox();
+    const isaret = await page.locator('#pos-recete').boundingBox();
+    expect(Math.abs((isaret.y + isaret.height / 2) - (kutu.y + kutu.height / 2))).toBeLessThanOrEqual(2);
+  });
+}
+
+test('satış: çubuktan kalkan düğmelerin tuşları çalışır, çubukta kalanlar tıklanır', async ({ page, eczam }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await girisYap(page.request, eczam);
+  await page.goto(eczam.base + '/#satis');
+  await page.locator('#pos-arama').fill('Parol 500');
+  await page.locator('#arama-tbody tr[data-id]').first().click();
+  await expect(page.locator('#sepet-liste tr.cart-item')).toHaveCount(1);
+  for (const [tus, deger] of [['F12', 'kredi_karti'], ['F11', 'veresiye'], ['Alt+1', 'nakit']]) {
+    await page.keyboard.press(tus);
+    await expect(page.locator('#pos-odeme')).toHaveValue(deger);
+  }
+  await page.keyboard.press('F5');
+  await expect(page.locator('#pos-arama')).toBeFocused();
+  await page.locator('#pos-tamamla').focus();
+  await page.locator('[data-ftus="F2"]').click();
+  await expect(page.locator('#pos-arama')).toBeFocused();
+  await page.keyboard.press('F8');
+  await expect(page.locator('#sepet-liste tr.cart-item')).toHaveCount(0);
+  await expect(page.locator('#pos-bekleyen-sayi')).toHaveText('1');
+});

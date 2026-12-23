@@ -789,7 +789,6 @@
                     <div id="pos-saglik-uyarisi"></div>
                   </div>
                   <div class="recete-alan">
-                    <small>${WebDil.t('Reçete / SGK')}</small>
                     <label class="satis-recete-onay"><input type="checkbox" id="pos-recete" /> ${WebDil.t('Reçeteli / SGK işlemi')}</label>
                   </div>
                   <div class="recete-alan" id="pos-puan" hidden>
@@ -900,7 +899,7 @@
                   <p class="form-ipucu" id="pos-cek-bilgi" aria-live="polite" style="margin:4px 0 0"></p>
                 </details>
                 <div class="odeme-ikincil-satir">
-                  <button type="button" id="pos-beklet" class="satis-dugme satis-dugme--ikincil satis-dugme--kucuk" title="${WebDil.t('Sepeti beklet (F8)')}">${WebDil.t('Sepeti Askıya Al')}</button>
+                  <button type="button" id="pos-beklet" class="satis-dugme satis-dugme--ikincil satis-dugme--kucuk" title="${WebDil.t('Sepeti beklet (F8)')}">${WebDil.t('Sepeti Askıya Al')} <span class="satis-kisayol">(F8)</span></button>
                   <button type="button" id="pos-iptal" class="satis-dugme satis-dugme--tehlike-acik satis-dugme--kucuk" title="${WebDil.t('Sepeti temizle (F3)')}">${WebDil.t('İptal Et')} <span class="satis-kisayol">(F3)</span></button>
                 </div>
                 </div>
@@ -938,17 +937,11 @@
             </aside>
           </div>
 
-          <!-- Alt F-Tuşu Kısayol Çubuğu -->
+          <!-- Kısayol çubuğu: yalnız ekranda düğmesi olmayan işlemler; F3, F5, F8, F11, F12 ve Ctrl+Enter tuşları çalışmayı sürdürür -->
           <footer class="f-cubuk" aria-label="${WebDil.t('Klavye kısayolları')}">
             <button type="button" class="f-tus" data-ftus="F1"><kbd>F1</kbd> ${WebDil.t('Yardım')}</button>
             <button type="button" class="f-tus" data-ftus="F2"><kbd>F2</kbd> ${WebDil.t('Barkod Odağı')}</button>
-            <button type="button" class="f-tus f-tus--tehlike" data-ftus="F3"><kbd>F3</kbd> ${WebDil.t('İptal')}</button>
-            <button type="button" class="f-tus" data-ftus="F5"><kbd>F5</kbd> ${WebDil.t('Barkod')}</button>
             <button type="button" class="f-tus" data-ftus="F7"><kbd>F7</kbd> ${WebDil.t('Eşdeğer İlaç')}</button>
-            <button type="button" class="f-tus" data-ftus="F8"><kbd>F8</kbd> ${WebDil.t('Askıya Al')}</button>
-            <button type="button" class="f-tus" data-ftus="F11"><kbd>F11</kbd> ${WebDil.t('Veresiye')}</button>
-            <button type="button" class="f-tus" data-ftus="F12"><kbd>F12</kbd> ${WebDil.t('Kartla Öde')}</button>
-            <button type="button" class="f-tus f-tus--ana" data-ftus="tamamla"><kbd>Ctrl+Enter</kbd> ${WebDil.t('Satışı Tamamla')}</button>
           </footer>
         </div>
       `;

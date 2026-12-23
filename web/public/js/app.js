@@ -290,6 +290,8 @@ function aktifLinkiGuncelle(key) {
     const hedef = link.hash.slice(1).split('?')[0];
     link.hidden = link.dataset.sayfaEylemi !== key || !NAV.some((oge) => oge.key === hedef && menuIcinRolUygunMu(oge));
   });
+  // Satış ekranındayken aynı sayfaya giden düğme gösterilmez
+  document.getElementById('ez-yeni-satis-btn').hidden = key === 'satis';
   sabitDugmesiniGuncelle(key);
 }
 
