@@ -2,9 +2,11 @@
 const { test, expect, girisYap } = require('./yardimcilar');
 
 const ekle = (db, sql, ...p) => Number(db.prepare(sql).run(...p).lastInsertRowid);
+// Okunan faturada satırın kataloğa bağlı sayılması için barkodun son hanesi (GTIN) doğru olmalı
+const gtin = (ilk12) => ilk12 + ((10 - ([...ilk12].reduce((t, r, i) => t + Number(r) * (i % 2 ? 3 : 1), 0) % 10)) % 10);
 function hazirla(db, no, { durum = 'okundu', vkn = '7700000001', ad = 'Adsız Kart Deposu' } = {}) {
-  const barkod = `86900${no.replace(/\D/g, '').padStart(8, '0')}`;
-  const urun = ekle(db, "INSERT INTO ilaclar (ad, barkod, alis_fiyati, satis_fiyati) VALUES (?, ?, 100, 150)", `Neden ${no}`, barkod);
+  const barkod = gtin(`86900${no.replace(/\D/g, '').padStart(7, '0')}`);
+  const urun = ekle(db, "INSERT INTO ilaclar (ad, barkod, alis_fiyati, satis_fiyati) VALUES (?, ?, 110, 150)", `Neden ${no}`, barkod);
   const id = ekle(db, `INSERT INTO faturalar (sube_id, kaynak, durum, tedarikci_ad, tedarikci_vkn, fatura_no, tarih, para_birimi, kdv_haric, kdv, toplam)
     VALUES (1, 'xml', ?, ?, ?, ?, date('now', '-1 day'), 'TRY', 300, 30, ?)`, durum, ad, vkn, no, 330);
   ekle(db, `INSERT INTO fatura_kalemleri (fatura_id, sira, urun_adi, barkod, ilac_id, miktar, birim, birim_fiyat, tutar, kdv_orani, kdv_tutari)
