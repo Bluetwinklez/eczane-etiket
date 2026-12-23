@@ -2163,7 +2163,6 @@ const WebDil = (() => {
     "Mutabakat": "Reconciliation",
     "Açık emanet yok": "No open loans",
     "Verilen": "Lent",
-    "Kapandı": "Closed",
     "mahsup": "offset",
     "ürün iadesi": "product returned",
     "Geri verdik": "We gave it back",
