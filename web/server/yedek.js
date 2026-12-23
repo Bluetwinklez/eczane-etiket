@@ -89,6 +89,8 @@ const TABLO_SIRASI = [
   'hasta_istek_takip',
   'emanetler',
   'emanet_karekodlari',
+  'emanet_adimlari',
+  'emanet_cikis_partileri',
   'satis_hedefleri',
   'vardiyalar',
   'vardiya_notlari',
