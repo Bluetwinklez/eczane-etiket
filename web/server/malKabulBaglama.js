@@ -9,6 +9,7 @@ const { alisFiyatiKarari } = require('./alisFiyati');
 const { stogaAlinabilirMi, cariTersKayitOlustur, TERSLENMEMIS } = require('./faturaHareketi');
 const { belgeAdaylari, belgeAnahtari } = require('./faturaKimligi');
 const { eksikMetni } = require('./koliCarpani');
+const FT = require('./faturaTedarikcisi');
 const OSS = require('./odemeSekliServis');
 
 const GUN_SINIRI = 60;
@@ -236,7 +237,7 @@ function faturayaBagla({ kabulId, faturaId, subeId, kullanici, revizyon = null, 
 
   const saticiId = faturaSaticisi(f)?.id ?? kabul.tedarikci_id ?? tedarikciId;
   const satici = saticiId ? db.prepare('SELECT id, firma_adi, vergi_no, vade_gun, varsayilan_odeme_sekli, haftalik_odeme_gunu FROM tedarikciler WHERE id = ?').get(saticiId) : null;
-  if (!satici) return hata('Faturanın tedarikçisi kayıtlı değil. Tedarikçiyi seçin.', 'tedarikci_gerekli');
+  if (!satici) return yanit(409, FT.secimIste(f));
   if ((kabul.tedarikci_id && kabul.tedarikci_id !== satici.id) || (tedarikciId && tedarikciId !== satici.id) || vknFarkli(f, satici)) {
     return hata('Bu giriş başka bir tedarikçiden yapılmış; faturaya bağlanamaz.', 'farkli_tedarikci');
   }

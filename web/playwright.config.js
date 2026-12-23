@@ -15,6 +15,7 @@ module.exports = defineConfig({
     { name: 'web', testMatch: [
       'alis-fiyati-koruma.spec.js',
       'mal-kabul-bos-skt.spec.js',
+      'mal-kabul-sorular.spec.js',
       'fatura-ac-kaydet.spec.js',
       'fatura-satir-tutari.spec.js',
       'fatura-tedarikci-secimi.spec.js',

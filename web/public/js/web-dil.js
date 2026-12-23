@@ -2388,6 +2388,7 @@ const WebDil = (() => {
     "Adı benziyor": "Similar name",
     "Tüm tedarikçiler": "All suppliers",
     "Faturada yazan": "On the invoice",
+    "Giriş faturaya bağlanırken borç da yazılır. Borç hangi tedarikçinin?": "The debt is recorded when the stock entry is linked to the invoice. Which supplier is it owed to?",
     "Ürünler stoğa girerken borç da yazılır. Borç hangi tedarikçinin?": "The debt is recorded together with the stock entry. Which supplier is it owed to?",
     "Borcu bu tedarikçiye yaz": "Record the debt to this supplier",
     "Listeden bir tedarikçi seçin.": "Choose a supplier from the list.",
