@@ -22,6 +22,12 @@ function engel(satirlar, gun) {
     return hata(409, `${gunMetni(gun)} gününün kasası kapatılmış; tahsilat geri alınamaz. Kapanış kaydı sonradan değişmez. ` +
       'Yanlışlığı not alıp düzeltmeyi muhasebecinizle birlikte yapın.', { kod: 'kasa_kapali' });
   }
+  // Kapatılmamış günün nakdi sonraki kapanışa eklenmişse o gün de kapanmış sayılır
+  const devredilen = require('./routes/kasaKapanislari').devredildigiKapanis(satirlar[0].sube_id, gun);
+  if (devredilen) {
+    return hata(409, `${gunMetni(gun)} gününün nakdi ${gunMetni(devredilen)} kapanışına devredildi; tahsilat geri alınamaz. Kapanış kaydı sonradan değişmez. ` +
+      'Yanlışlığı not alıp düzeltmeyi muhasebecinizle birlikte yapın.', { kod: 'kasa_kapali' });
+  }
   return null;
 }
 

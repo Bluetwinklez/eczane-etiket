@@ -2816,7 +2816,7 @@ test.describe(() => {
     await page.goto(eczam.base + '/mobil/#/ozet');
     // İlk rozet yanıtı işlenmeden saklamak, görünürlükte yeni isteğin devam
     // eden istek sanılıp atlanmasına yol açar. Süre yerine sonucunu bekle.
-    await expect(page.locator('#alt-gezinme [data-sekme=bildirim] .sayi')).toHaveText('7');
+    await expect(page.locator('#uygulama header .zil .sayi')).toHaveText('7');
     await sekmeGorunur(page, false);
     await page.clock.fastForward('20:00');
     oturumBitti = true;

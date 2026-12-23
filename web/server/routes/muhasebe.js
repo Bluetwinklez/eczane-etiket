@@ -246,9 +246,9 @@ function kasaHesapla(subeId, bas, bit) {
   for (const r of db
     .prepare(
       `SELECT ${gunSql('tarih')} AS g, odeme_tipi, SUM(${gt.tutar}) AS t FROM cari_hareketler
-       WHERE ${gt.kosul} AND sube_id = ? AND ${gunSql('tarih')} BETWEEN ? AND ? GROUP BY g, odeme_tipi`
+       WHERE ${gt.kosul} AND sube_id = ? AND ${sqlDizinliYerelGunAraligi('tarih')} GROUP BY g, odeme_tipi`
     )
-    .all(subeId, bas, bit)) {
+    .all(subeId, bas, bit, bas, bit)) {
     const d = gun(r.g);
     d.tahsilat += r.t;
     // Havale/EFT bankaya gelir, çek/senet kasada para değildir: nakit ve karta girmez
@@ -257,9 +257,9 @@ function kasaHesapla(subeId, bas, bit) {
   for (const r of db
     .prepare(
       `SELECT ${gunSql('tarih')} AS g, odeme_tipi, SUM(toplam_tutar) AS t, SUM(COALESCE(hediye_ceki_tutari, 0)) AS cek, SUM(COALESCE(sigorta_tutari, 0)) AS sig FROM iadeler
-       WHERE ${iptalsizIade()} AND sube_id = ? AND ${gunSql('tarih')} BETWEEN ? AND ? AND odeme_tipi != 'karma' GROUP BY g, odeme_tipi`
+       WHERE ${iptalsizIade()} AND sube_id = ? AND ${sqlDizinliYerelGunAraligi('tarih')} AND odeme_tipi != 'karma' GROUP BY g, odeme_tipi`
     )
-    .all(subeId, bas, bit)) {
+    .all(subeId, bas, bit, bas, bit)) {
     const d = gun(r.g);
     d.iade += r.t;
     d.hediye_ceki -= r.cek;
@@ -274,9 +274,9 @@ function kasaHesapla(subeId, bas, bit) {
                WHERE satis_id = i.satis_id AND odeme_tipi = 'karma' AND id < i.id) AS onceki_iade,
               (SELECT COALESCE(SUM(tutar), 0) FROM satis_odemeleri WHERE satis_id = i.satis_id AND odeme_tipi = 'nakit') AS nakit,
               (SELECT COALESCE(SUM(tutar), 0) FROM satis_odemeleri WHERE satis_id = i.satis_id) AS toplam
-       FROM iadeler i WHERE ${iptalsizIade('i')} AND i.sube_id = ? AND ${gunSql('i.tarih')} BETWEEN ? AND ? AND i.odeme_tipi = 'karma'`
+       FROM iadeler i WHERE ${iptalsizIade('i')} AND i.sube_id = ? AND ${sqlDizinliYerelGunAraligi('i.tarih')} AND i.odeme_tipi = 'karma'`
     )
-    .all(subeId, bas, bit)) {
+    .all(subeId, bas, bit, bas, bit)) {
     // Nakit payı kasa kapanışındaki gibi birikimli yuvarlanır (routes/kasaKapanislari.js gununOzeti): parça iadelerin toplamı satışın nakdini aşmaz
     const oran = r.toplam ? r.nakit / r.toplam : 0;
     const nakitPay = y2((r.onceki_iade + r.t) * oran) - y2(r.onceki_iade * oran);
@@ -297,9 +297,9 @@ function kasaHesapla(subeId, bas, bit) {
   for (const r of db
     .prepare(
       `SELECT ${gunSql('tarih')} AS g, tip, SUM(tutar) AS t FROM kasa_hareketleri
-       WHERE sube_id = ? AND ${gunSql('tarih')} BETWEEN ? AND ? GROUP BY g, tip`
+       WHERE sube_id = ? AND ${sqlDizinliYerelGunAraligi('tarih')} GROUP BY g, tip`
     )
-    .all(subeId, bas, bit)) {
+    .all(subeId, bas, bit, bas, bit)) {
     gun(r.g)[r.tip === 'giris' ? 'kasa_giris' : 'kasa_cikis'] += r.t;
   }
 

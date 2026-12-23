@@ -11,6 +11,15 @@ const TAHSILAT_ODEMELERI = ['nakit', 'kredi_karti', 'havale'];
 const gecerliTahsilat = (ad = 'cari_hareketler') =>
   `(${ad}.tip = 'tahsilat' AND NOT EXISTS (SELECT 1 FROM cari_hareketler trs WHERE trs.ters_hareket_id = ${ad}.id))`;
 
+// Veri taşımanın yazdığı açılış bakiyesi (veriTasima.js): bakiyeye girer, alınmış ya da ödenmiş para değildir. İlk sürümden
+// beri hep bu açıklamayla ve ödeme türü boş yazılır. Ödeme türü boş olan öbür eski tahsilatlar gerçek nakittir.
+const DEVIR_ACIKLAMASI = 'Veri taşıma: devir bakiyesi';
+const devirDegil = (ad, odemeSutunu) => `NOT (${ad}.${odemeSutunu} IS NULL AND COALESCE(${ad}.aciklama, '') = '${DEVIR_ACIKLAMASI}')`;
+// Müşteriden gerçekten alınan tahsilat: kasa ve tahsilat toplamları ile "son tahsilat" bunu kullanır
+const alinanTahsilat = (ad = 'cari_hareketler') => `(${gecerliTahsilat(ad)} AND ${devirDegil(ad, 'odeme_tipi')})`;
+// Tedarikçiye gerçekten yapılan ödeme (tedarikci_hareketleri)
+const devirOdemesiDegil = (ad = 'tedarikci_hareketleri') => devirDegil(ad, 'odeme_sekli');
+
 // Tahsilatın bekleme gününe esas tarihi: yeniden portföye alınan çek yeni ödeme değildir, ilk işlendiği gün geçerlidir
 const tahsilatTarihi = (ad = 'cari_hareketler') =>
   `COALESCE((SELECT MIN(ilk.tarih) FROM cari_hareketler ilk WHERE ilk.cek_senet_id = ${ad}.cek_senet_id
@@ -22,7 +31,7 @@ const CEK_ODEMESI = 'cek_senet';
 // Gün gün toplanan tahsilat. Yanlış tahsilat aynı güne geri alındığı için hiç sayılmaz; çek/senet ise alındığı gün artı,
 // karşılıksız ya da iade edildiği gün eksi sayılır (kapanmış günün toplamı sonradan değişmesin).
 const gunlukTahsilat = (ad = 'cari_hareketler') => ({
-  kosul: `(${gecerliTahsilat(ad)} OR ${ad}.odeme_tipi = '${CEK_ODEMESI}')`,
+  kosul: `(${alinanTahsilat(ad)} OR ${ad}.odeme_tipi = '${CEK_ODEMESI}')`,
   tutar: `CASE WHEN ${ad}.tip = 'borc' THEN -${ad}.tutar ELSE ${ad}.tutar END`
 });
 
@@ -60,4 +69,4 @@ function cariHareketEkle({ musteri_id, sube_id, tip, tutar, satis_id, odeme_tipi
   return Number(info.lastInsertRowid);
 }
 
-module.exports = { TAHSILAT_ODEMELERI, CEK_ODEMESI, gecerliTahsilat, tahsilatTarihi, gunlukTahsilat, musteriBakiyesi, veresiyeAlacagi, cariHareketEkle, yuvarla };
+module.exports = { TAHSILAT_ODEMELERI, CEK_ODEMESI, gecerliTahsilat, alinanTahsilat, devirOdemesiDegil, tahsilatTarihi, gunlukTahsilat, musteriBakiyesi, veresiyeAlacagi, cariHareketEkle, yuvarla };

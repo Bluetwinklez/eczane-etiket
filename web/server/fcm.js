@@ -64,7 +64,7 @@ async function fcmYetki(ayar, { istek = varsayilanIstek, bekle = varsayilanBekle
   return onbellek.jeton;
 }
 
-// icerik push.js'in ürettiği ortak bildirimdir (iPhone ile aynı başlık/metin); buraya yeni alan eklenmez.
+// icerik push.js'in ürettiği ortak bildirimdir (iPhone ile aynı başlık/metin); buraya tür ve kayıt numarası dışında alan eklenmez.
 // 200: gönderildi, 410: belirteç artık kayıtlı değil (çağıran siler), diğerleri: gönderilemedi.
 async function fcmGonder(cihaz, icerik, ayar, secenek = {}) {
   const { istek = varsayilanIstek, bekle = varsayilanBekle } = secenek;
@@ -72,7 +72,8 @@ async function fcmGonder(cihaz, icerik, ayar, secenek = {}) {
     message: {
       token: cihaz.belirtec,
       notification: { title: icerik.aps.alert.title, body: icerik.aps.alert.body },
-      data: { tur: icerik.tur },
+      // FCM veri alanları yalnız metin olabilir.
+      data: { tur: icerik.tur, ...(icerik.kayit ? { kayit: String(icerik.kayit) } : {}) },
       android: { priority: 'HIGH', notification: { channel_id: 'eczam_genel' } }
     }
   });

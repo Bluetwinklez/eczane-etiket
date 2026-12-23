@@ -1590,7 +1590,7 @@ window.EczamRafSayim = (M) => {
     : `<div class="rs-sayac" role="status" aria-atomic="true">${Object.entries(C.SAYAC_DURUMLARI).map(([durum, { ad, simge }]) =>
         `<div><span><span aria-hidden="true">${simge}</span> ${cevir(ad)}</span><b id="${durum === 'onayli' ? 'rs-adet' : 'rs-' + durum}">0</b></div>`).join('')}</div>`;
 
-  function kameraHatasi(e, { elleAc = null } = {}) {
+  function kameraHatasi(e, { elleAc = null, tekTek = null } = {}) {
     const yer = $('#rs-kamera');
     if (!yer) return;
     const tur = T.hataSinifla(e);
@@ -1601,16 +1601,27 @@ window.EczamRafSayim = (M) => {
           <li>Tarayıcıda: adres çubuğundaki kilit simgesinden kamera iznini açın.</li></ul>`,
       yok: `<b>${kmMetin('Bu cihazda kullanılabilir kamera bulunamadı.')}</b>`,
       mesgul: `<b>${kmMetin('Kamera başka bir uygulamada açık.')}</b> ${kmMetin('O uygulamayı kapatıp tekrar deneyin.')}`,
-      guvensiz: `<b>${kmMetin('Kamera yalnız güvenli bağlantıda açılır.')}</b> ${kmMetin('Eczam uygulamasını ya da https adresini kullanın.')}`,
+      guvensiz: tekTek ? `<b>${kmMetin('Kutuları tek tek okutabilirsiniz.')}</b> ${kmMetin('Bu bağlantıda sürekli açık kamera kullanılamaz.')}`
+        : `<b>${kmMetin('Kamera yalnız güvenli bağlantıda açılır.')}</b> ${kmMetin('Eczam uygulamasını ya da https adresini kullanın.')}`,
       diger: `<b>${kmMetin('Kamera açılamadı.')}</b> ${esc(e && e.message)}`
     }[tur];
     yer.classList.add('kapali');
     yer.innerHTML = `<div class="rs-kamera-hata" role="alert">${metin}<p>${kmMetin('Bu arada kodları elle girebilirsiniz.')}</p>
       <div class="rs-kamera-hata-dugmeler">
-        <button type="button" class="hap siyah" id="rs-kamera-tekrar">${kmMetin('Tekrar dene')}</button>
+        ${tekTek ? `<button type="button" class="hap siyah" id="rs-kamera-tek">${kmMetin('Barkod tara')}</button>`
+          : `<button type="button" class="hap siyah" id="rs-kamera-tekrar">${kmMetin('Tekrar dene')}</button>`}
         ${elleAc ? `<button type="button" class="hap" id="rs-kamera-elle">${kmMetin('Elle giriş')}</button>` : ''}
       </div></div>`;
-    $('#rs-kamera-tekrar').onclick = () => aktif && aktif.kameraAc();
+    if (tekTek) {
+      $('#rs-kamera-tek').onclick = async (olay) => {
+        const dugme = olay.currentTarget;
+        dugme.disabled = true;
+        try {
+          const metin = await tekTek();
+          if (metin && dugme.isConnected) aktif?.tekOku(metin);
+        } catch (hata) { toast(cevir(hata.message)); } finally { dugme.disabled = false; }
+      };
+    } else $('#rs-kamera-tekrar').onclick = () => aktif && aktif.kameraAc();
     const elleBtn = $('#rs-kamera-elle');
     if (elleBtn && elleAc) elleBtn.onclick = () => elleAc();
   }
@@ -2365,7 +2376,8 @@ window.EczamRafSayim = (M) => {
           }).catch(() => {});
         };
       } catch (e) {
-        if ($('#rs-kamera')) kameraHatasi(e, { elleAc: tamEkran ? elleGirisAc : null });
+        const tekTek = T.hataSinifla(e) === 'guvensiz' ? await M.yerelTarayici?.() : null;
+        if ($('#rs-kamera')) kameraHatasi(e, { elleAc: tamEkran ? elleGirisAc : null, tekTek });
         guncelle();
       }
     }
@@ -2412,6 +2424,7 @@ window.EczamRafSayim = (M) => {
       taslak,
       esitlePlanla,
       kameraAc,
+      tekOku: (metin) => isle([metin]),
       onlineOldu: () => {
         sunucuDurumu = 'belirsiz';
         guncelle();

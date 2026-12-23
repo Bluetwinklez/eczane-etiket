@@ -181,14 +181,81 @@ function sonrasi(kapanis) {
   const { nakit, kart } = gununOzeti(kapanis.sube_id, kapanis.tarih, kapanis);
   return { adet: islemler.length, nakit, kart, islemler };
 }
-// Bir önceki kapanıştan sonra kasaya giren (ya da çıkan) nakit, sıradaki kapanışın beklenen nakdine eklenir.
-// Daha ileri tarihli kapanış varsa devir ona yazılmıştır.
-function devir(subeId, tarih) {
-  const yok = { devir_nakit: 0, devir_tarih: null };
-  if (db.prepare('SELECT 1 FROM kasa_kapanislari WHERE sube_id = ? AND tarih > ?').get(subeId, tarih)) return yok;
-  const onceki = db.prepare('SELECT * FROM kasa_kapanislari WHERE sube_id = ? AND tarih < ? ORDER BY tarih DESC LIMIT 1').get(subeId, tarih);
-  const nakit = (onceki && sonrasi(onceki)?.nakit) || 0;
-  return nakit ? { devir_nakit: nakit, devir_tarih: onceki.tarih } : yok;
+// Son kapanış bundan eskiyse ilk kapanış gibi davranılır: aradaki günler listelenmez ve devredilmez
+const EN_UZUN_ARA_GUN = 31;
+const kurus = (n) => Math.round((n || 0) * 100);
+// İki tarih arasında (uçlar hariç) nakit hareketi olan günler ve net nakitleri, eskiden yeniye
+function nakitliGunler(subeId, onceki, tarih) {
+  const { bas, bit } = db.prepare("SELECT date(?, '+1 day') AS bas, date(?, '-1 day') AS bit").get(onceki, tarih);
+  if (bas > bit) return [];
+  const gt = gunlukTahsilat();
+  const kaynaklar = [
+    ['satislar', 'tarih', `${iptalsizSatis()} AND odeme_tipi = 'nakit'`],
+    ['satislar', 'tarih', `${iptalsizSatis()} AND odeme_tipi = 'karma' AND EXISTS (SELECT 1 FROM satis_odemeleri so WHERE so.satis_id = satislar.id AND so.odeme_tipi = 'nakit')`],
+    ['iadeler', 'tarih', `${iptalsizIade()} AND (odeme_tipi = 'nakit' OR (odeme_tipi = 'karma' AND EXISTS (SELECT 1 FROM satis_odemeleri so WHERE so.satis_id = iadeler.satis_id AND so.odeme_tipi = 'nakit')))`],
+    ['cari_hareketler', 'tarih', `${gt.kosul} AND COALESCE(odeme_tipi, 'nakit') NOT IN ('kredi_karti', 'havale', 'cek_senet')`],
+    ['kasa_hareketleri', 'tarih', '1 = 1'],
+    ['hediye_cekleri', 'olusturma', "odeme_tipi = 'nakit'"],
+    ['hediye_cekleri', 'iptal_tarihi', "odeme_tipi = 'nakit' AND durum = 'iptal'"]
+  ];
+  const gunler = db
+    .prepare(kaynaklar.map(([tablo, alan, kosul]) =>
+      `SELECT ${sqlYerelGun(alan)} AS gun FROM ${tablo} WHERE sube_id = ? AND ${sqlDizinliYerelGunAraligi(alan)} AND ${kosul}`).join(' UNION ') + ' ORDER BY gun')
+    .all(...kaynaklar.flatMap(() => [subeId, bas, bit, bas, bit]));
+  if (!gunler.length) return [];
+  // Net nakit muhasebe kasa raporundaki günlük tutardır: tek geçişte bütün aralık
+  const netler = new Map(require('./muhasebe').kasaHesapla(subeId, bas, bit).map((g) => [g.tarih, g.beklenen_nakit]));
+  return gunler.map(({ gun }) => ({ tarih: gun, nakit: netler.get(gun) || 0 }));
+}
+
+// Kapanışın beklenen nakdine eklenen iki devir:
+//  devir_nakit: önceki kapanıştan sonra, aynı gün kasaya giren (ya da çıkan) nakit
+//  devir_acik_nakit: önceki kapanıştan beri hiç kapatılmamış günlerin (acik_gunler) nakdi
+// Hiç kapanış yoksa, son kapanış 31 günden eskiyse (eski_kapanis) ya da daha ileri tarihli kapanış varsa (devir ona yazılmıştır) devir yoktur.
+// kapanis: kayıtlı kapanış verilirse yapıldığı andaki devir bulunur; ondan sonra yapılmış kapanışlar (id) sayılmaz.
+function devir(subeId, tarih, kapanis) {
+  const yok = { devir_nakit: 0, devir_tarih: null, devir_acik_nakit: 0, acik_gunler: [], eski_kapanis: null };
+  const sinir = kapanis ? kapanis.id : Number.MAX_SAFE_INTEGER;
+  if (db.prepare('SELECT 1 FROM kasa_kapanislari WHERE sube_id = ? AND tarih > ? AND id < ?').get(subeId, tarih, sinir)) return yok;
+  const onceki = db.prepare('SELECT * FROM kasa_kapanislari WHERE sube_id = ? AND tarih < ? AND id < ? ORDER BY tarih DESC LIMIT 1').get(subeId, tarih, sinir);
+  if (!onceki) return yok;
+  const { ara } = db.prepare('SELECT julianday(?) - julianday(?) AS ara').get(tarih, onceki.tarih);
+  if (ara > EN_UZUN_ARA_GUN) {
+    // Eski sürüm uzun arada da önceki kapanışın sonrasını devrederdi: kayıtlı kapanışta saklanan tutar geçerlidir
+    const eski = kapanis?.devir_nakit_sistem || 0;
+    return { ...yok, devir_nakit: eski, devir_tarih: eski ? onceki.tarih : null, eski_kapanis: onceki.tarih };
+  }
+  const nakit = sonrasi(onceki)?.nakit || 0;
+  let gunler = nakitliGunler(subeId, onceki.tarih, tarih);
+  let acik = gunler.reduce((t, g) => t + kurus(g.nakit), 0);
+  if (kapanis && gunler.length) {
+    // Eski sürüm açık günleri devretmezdi: saklanan devir iki devrin toplamı değilse bu günler devredilmemiştir.
+    // Devredilen günün nakdi sonradan değişemediği için toplam hep tutar
+    if (kapanis.son_satis_id == null || kurus(kapanis.devir_nakit_sistem) !== kurus(nakit) + acik) {
+      gunler = [];
+      acik = 0;
+    }
+  }
+  return { devir_nakit: nakit, devir_tarih: nakit ? onceki.tarih : null, devir_acik_nakit: acik / 100, acik_gunler: gunler, eski_kapanis: null };
+}
+const beklenenNakit = (ozet, d) => (kurus(ozet.nakit) + kurus(d.devir_nakit) + kurus(d.devir_acik_nakit)) / 100;
+
+// Günün nakdi sonraki bir kapanışa devredildiyse o kapanışın tarihi, yoksa null. Devredilen gün ayrıca kapatılamaz ve
+// nakdi değiştirilemez: aynı para iki kez sayılırdı. Gün, kendisinden sonraki tarihe yapılan ilk kapanışa devredilir.
+function devredildigiKapanis(subeId, gun) {
+  const k = db.prepare('SELECT * FROM kasa_kapanislari WHERE sube_id = ? AND tarih > ? ORDER BY id LIMIT 1').get(subeId, gun);
+  if (!k || db.prepare('SELECT 1 FROM kasa_kapanislari WHERE sube_id = ? AND tarih = ? AND id < ?').get(subeId, gun, k.id)) return null;
+  return devir(subeId, k.tarih, k).acik_gunler.some((g) => g.tarih === gun) ? k.tarih : null;
+}
+const gunMetni = (g) => g.split('-').reverse().join('.');
+
+// Kayıtlı kapanışa eklenen kapatılmamış günler; arada gün yoksa hesap yapılmaz
+function kapanisAcikDevri(k) {
+  if (k.son_satis_id == null) return null;
+  const { ara } = db.prepare("SELECT MAX(tarih) < date(?, '-1 day') AS ara FROM kasa_kapanislari WHERE sube_id = ? AND tarih < ? AND id < ?").get(k.tarih, k.sube_id, k.tarih, k.id);
+  if (!ara) return null;
+  const d = devir(k.sube_id, k.tarih, k);
+  return d.acik_gunler.length ? { nakit: d.devir_acik_nakit, gunler: d.acik_gunler } : null;
 }
 
 router.get('/durum', (req, res) => res.json({ kapali: kasaKapaliMi(req.user.sube_id, bugun()) }));
@@ -200,9 +267,9 @@ router.get('/hareketler', (req, res) => {
     db
       .prepare(
         `SELECT h.*, k.ad_soyad AS kullanici_adi FROM kasa_hareketleri h LEFT JOIN kullanicilar k ON k.id = h.kullanici_id
-         WHERE h.sube_id = ? AND ${sqlYerelGun('h.tarih')} = ? ORDER BY h.tarih DESC, h.id DESC`
+         WHERE h.sube_id = ? AND ${sqlDizinliYerelGunAraligi('h.tarih')} ORDER BY h.tarih DESC, h.id DESC`
       )
-      .all(req.user.sube_id, tarih)
+      .all(req.user.sube_id, tarih, tarih, tarih, tarih)
   );
 });
 
@@ -228,6 +295,8 @@ router.delete('/hareketler/:id', (req, res) => {
   const yonetici = req.user.rol === 'admin' || req.user.rol === 'eczaci';
   if (!yonetici && h.kullanici_id !== req.user.id) return res.status(403).json({ error: 'Yalnızca kendi kaydınızı silebilirsiniz' });
   if (kasaKapaliMi(h.sube_id, h.yerel_gun)) return res.status(409).json({ error: 'Kasası kapatılmış günün hareketi silinemez' });
+  const devredilen = devredildigiKapanis(h.sube_id, h.yerel_gun);
+  if (devredilen) return res.status(409).json({ error: `Bu günün nakdi ${gunMetni(devredilen)} kapanışına devredildi; hareketi silinemez` });
   db.prepare('DELETE FROM kasa_hareketleri WHERE id = ?').run(h.id);
   res.status(204).end();
 });
@@ -240,26 +309,30 @@ router.get('/x-raporu', (req, res) => {
   const saatlik = db
     .prepare(
       `SELECT CAST(strftime('%H', tarih, ?) AS INTEGER) AS saat, COUNT(*) AS adet, SUM(toplam_tutar) AS ciro
-       FROM satislar WHERE ${iptalsizSatis()} AND sube_id = ? AND ${sqlYerelGun('tarih')} = ? GROUP BY saat ORDER BY saat`
+       FROM satislar WHERE ${iptalsizSatis()} AND sube_id = ? AND ${sqlDizinliYerelGunAraligi('tarih')} GROUP BY saat ORDER BY saat`
     )
-    .all(sqlSaatFarki(), subeId, tarih);
+    .all(sqlSaatFarki(), subeId, tarih, tarih, tarih, tarih);
   const personel = db
     .prepare(
       `SELECT k.ad_soyad AS personel, COUNT(*) AS adet, SUM(sa.toplam_tutar) AS ciro
        FROM satislar sa LEFT JOIN kullanicilar k ON k.id = sa.kullanici_id
-       WHERE ${iptalsizSatis('sa')} AND sa.sube_id = ? AND ${sqlYerelGun('sa.tarih')} = ? GROUP BY sa.kullanici_id ORDER BY ciro DESC`
+       WHERE ${iptalsizSatis('sa')} AND sa.sube_id = ? AND ${sqlDizinliYerelGunAraligi('sa.tarih')} GROUP BY sa.kullanici_id ORDER BY ciro DESC`
     )
-    .all(subeId, tarih);
+    .all(subeId, tarih, tarih, tarih, tarih);
   const yuvarla = (r) => ({ ...r, ciro: Math.round((r.ciro || 0) * 100) / 100 });
+  const ozet = gununOzeti(subeId, tarih);
+  const kapanis = db.prepare('SELECT * FROM kasa_kapanislari WHERE sube_id = ? AND tarih = ?').get(subeId, tarih);
+  const d = devir(subeId, tarih, kapanis);
   res.json({
-    ...gununOzeti(subeId, tarih),
-    ...devir(subeId, tarih),
+    ...ozet,
+    ...d,
+    beklenen_nakit: beklenenNakit(ozet, d),
     tarih,
     olusturma: new Date().toISOString(),
-    zaten_kapatildi: kasaKapaliMi(subeId, tarih),
+    zaten_kapatildi: Boolean(kapanis),
     saatlik: saatlik.map(yuvarla),
     personel: personel.map(yuvarla),
-    hareketler: db.prepare(`SELECT tip, tutar, aciklama, tarih FROM kasa_hareketleri WHERE sube_id = ? AND ${sqlYerelGun('tarih')} = ? ORDER BY tarih`).all(subeId, tarih)
+    hareketler: db.prepare(`SELECT tip, tutar, aciklama, tarih FROM kasa_hareketleri WHERE sube_id = ? AND ${sqlDizinliYerelGunAraligi('tarih')} ORDER BY tarih`).all(subeId, tarih, tarih, tarih, tarih)
   });
 });
 
@@ -270,14 +343,19 @@ router.get('/ozet', (req, res) => {
   const mevcutKapanis = db
     .prepare('SELECT * FROM kasa_kapanislari WHERE sube_id = ? AND tarih = ?')
     .get(subeId, tarih);
-  if (korMu(req)) return res.json({ tarih, kor: true, zaten_kapatildi: Boolean(mevcutKapanis) });
+  const d = devir(subeId, tarih, mevcutKapanis);
+  const devredildi = mevcutKapanis ? null : devredildigiKapanis(subeId, tarih);
+  // Kör kapanışta kapatılmamış günlerin yalnız tarihi görünür
+  if (korMu(req)) {
+    return res.json({ tarih, kor: true, zaten_kapatildi: Boolean(mevcutKapanis), devredildi, eski_kapanis: d.eski_kapanis, acik_gunler: d.acik_gunler.map((g) => ({ tarih: g.tarih })) });
+  }
   const ozet = gununOzeti(subeId, tarih);
   const alanlar = ['nakit', 'kart', 'sgk', 'veresiye', 'tahsilat', 'iade', 'toplam'];
   const fark = mevcutKapanis && Object.fromEntries(alanlar.map((alan) => [
     alan, yuvarla(ozet[alan] - mevcutKapanis[alan + '_sistem'])
   ]));
   res.json({
-    ...ozet, ...devir(subeId, tarih), tarih, zaten_kapatildi: Boolean(mevcutKapanis), kapanis_farki: fark || null,
+    ...ozet, ...d, beklenen_nakit: beklenenNakit(ozet, d), devredildi, tarih, zaten_kapatildi: Boolean(mevcutKapanis), kapanis_farki: fark || null,
     sonrasi: mevcutKapanis ? sonrasi(mevcutKapanis) : null
   });
 });
@@ -304,7 +382,7 @@ router.get('/', (req, res) => {
   }
   // Listede yalnız adet; tutarlar ve liste satır açılınca istenir
   const adetler = sonrakiAdetler(satirlar.map((k) => k.id));
-  res.json(satirlar.map((k) => ({ ...k, sonrasi: adetler.get(k.id) ? { adet: adetler.get(k.id) } : null })));
+  res.json(satirlar.map((k) => ({ ...k, sonrasi: adetler.get(k.id) ? { adet: adetler.get(k.id) } : null, devir_acik: kapanisAcikDevri(k) })));
 });
 
 router.get('/:id/sonrasi', (req, res) => {
@@ -333,14 +411,42 @@ router.post('/', (req, res) => {
     return res.status(400).json({ error: 'Geçerli bir sayılan nakit tutarı girin' });
   }
 
+  // Okunan tutar ile yazılan kapanış arasına başka kayıt girmesin
+  db.exec('BEGIN IMMEDIATE');
+  let sonuc;
+  try {
+    sonuc = kapanisYaz(req, { subeId, tarih, nakitSayilan, notMetni });
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+  res.status(sonuc.status).json(sonuc.govde);
+});
+
+function kapanisYaz(req, { subeId, tarih, nakitSayilan, notMetni }) {
   const mevcut = db.prepare('SELECT id FROM kasa_kapanislari WHERE sube_id = ? AND tarih = ?').get(subeId, tarih);
   if (mevcut) {
-    return res.status(409).json({ error: `${tarih} tarihi için kasa zaten kapatılmış` });
+    return { status: 409, govde: { error: `${tarih} tarihi için kasa zaten kapatılmış` } };
+  }
+
+  const devredilen = devredildigiKapanis(subeId, tarih);
+  if (devredilen) {
+    return { status: 409, govde: {
+      error: `${gunMetni(tarih)} gününün nakdi ${gunMetni(devredilen)} kapanışına devredildi; ayrıca kapatılamaz`, kod: 'devredildi'
+    } };
   }
 
   const ozet = gununOzeti(subeId, tarih);
-  const { devir_nakit: devirNakit } = devir(subeId, tarih);
-  const fark = (Math.round(nakitSayilan * 100) - Math.round(ozet.nakit * 100) - Math.round(devirNakit * 100)) / 100;
+  const d = devir(subeId, tarih);
+  const beklenen = beklenenNakit(ozet, d);
+  // Ekranda onaylanan tutar bu arada değiştiyse kayıt yapılmaz. Kör kapanışta yanıt tutarı ele vermesin diye bakılmaz
+  const gorulen = req.body.beklenen_nakit;
+  if (gorulen !== undefined && gorulen !== null && !korMu(req) && kurus(tutarOku(gorulen)) !== kurus(beklenen)) {
+    return { status: 409, govde: { error: 'Beklenen nakit bu arada değişti. Yeni tutarı kontrol edip yeniden kapatın.', kod: 'beklenen_degisti', beklenen_nakit: beklenen } };
+  }
+  const devirNakit = (kurus(d.devir_nakit) + kurus(d.devir_acik_nakit)) / 100;
+  const fark = (kurus(nakitSayilan) - kurus(beklenen)) / 100;
 
   const info = db
     .prepare(
@@ -370,8 +476,9 @@ router.post('/', (req, res) => {
     );
 
   const kapanis = db.prepare('SELECT * FROM kasa_kapanislari WHERE id = ?').get(info.lastInsertRowid);
-  if (korMu(req)) return res.status(201).json({ id: kapanis.id, tarih: kapanis.tarih, nakit_sayilan: kapanis.nakit_sayilan, kor: true });
-  res.status(201).json(kapanis);
-});
+  if (korMu(req)) return { status: 201, govde: { id: kapanis.id, tarih: kapanis.tarih, nakit_sayilan: kapanis.nakit_sayilan, kor: true } };
+  return { status: 201, govde: { ...kapanis, devir_acik: kapanisAcikDevri(kapanis) } };
+}
 
 module.exports = router;
+module.exports.devredildigiKapanis = devredildigiKapanis;
