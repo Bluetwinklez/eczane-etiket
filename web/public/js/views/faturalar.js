@@ -2542,7 +2542,7 @@
         const govdeVerisi = { ...v, kalemler, onayla, otomatik_stok, kontrol_onay, revizyon: f.revizyon };
         // Tedarikçi bilinmiyorsa sunucu hiçbir şey yazmadan sorar; seçimle onay, stok ve borç birlikte yazılır
         sonuc = otomatik_stok
-          ? await window.TedarikciSecimi.sorarak((ek) => Api.put(`/api/faturalar/${f.id}`, { ...govdeVerisi, ...ek, tedarikci_sor: true }))
+          ? await window.TedarikciSecimi.sorarak((ek) => Api.put(`/api/faturalar/${f.id}`, { ...govdeVerisi, ...ek, tedarikci_sor: true, skt_bos_sor: true }))
           : await Api.put(`/api/faturalar/${f.id}`, govdeVerisi);
         if (!sonuc) {
           kaydediliyor = false;

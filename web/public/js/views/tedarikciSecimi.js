@@ -79,16 +79,22 @@
     });
   }
 
-  // istek(secim): sunucu tedarikçi sorarsa pencereyi açıp seçimle yeniden dener. Vazgeçilirse null döner.
+  // istek(ek): sunucu tedarikçiyi ya da boş SKT'yi sorarsa pencereyi açıp seçimle yeniden dener. Vazgeçilirse null döner.
   async function sorarak(istek, secenek) {
-    let secim = null;
+    const ek = {};
     for (;;) {
       try {
-        return await istek(secim ? { tedarikci_secimi: secim } : {});
+        return await istek({ ...ek });
       } catch (err) {
+        if (err.data?.kod === 'skt_bos' && ek.skt_bos_onay === undefined) {
+          const karar = await UI.sktBosSor(err.message);
+          if (karar === null) return null;
+          ek.skt_bos_onay = karar;
+          continue;
+        }
         if (err.data?.kod !== SECIN || !err.data.tedarikci) throw err;
-        secim = await sec(err.data.tedarikci, secenek);
-        if (!secim) return null;
+        ek.tedarikci_secimi = await sec(err.data.tedarikci, secenek);
+        if (!ek.tedarikci_secimi) return null;
       }
     }
   }

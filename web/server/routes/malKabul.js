@@ -479,6 +479,8 @@ function faturaTeslimleri(faturaId, satirlar) {
   return { satir, urun };
 }
 
+const kartSkt = (ilac) => (TARIH.test(ilac.skt || '') ? ilac.skt : null);
+
 function partiEslesiyor(satir, partiNo, skt) {
   return partiNo && satir.parti_no === partiNo && (!satir.skt || satir.skt === skt);
 }
@@ -684,7 +686,7 @@ function kabulKaydet(req) {
     if ((k.skt != null && typeof k.skt !== 'string') || !(k.parti_no == null || typeof k.parti_no === 'string' || typeof k.parti_no === 'number') || String(k.parti_no ?? '').length > 100) {
       return yanit(400, { error: 'Parti no ya da SKT geçersiz' });
     }
-    const ilac = db.prepare('SELECT id, ad, barkod, alis_fiyati, satis_fiyati FROM ilaclar WHERE id = ?').get(ilacId);
+    const ilac = db.prepare('SELECT id, ad, barkod, alis_fiyati, satis_fiyati, skt FROM ilaclar WHERE id = ?').get(ilacId);
     if (!ilac) return yanit(404, { error: `Ürün bulunamadı: ${ilacId}` });
     const adet = Number(k.adet);
     const mf = Number(k.mf || 0);
@@ -760,7 +762,7 @@ function kabulKaydet(req) {
       ilac, adet, mf, alis, tutarKurus,
       birim: para(bolYuvarla(tutarKurus, BigInt(adet + mf))),
       parti_no: partiNo ?? (k.parti_no == null ? faturaKalemi?.parti_no ?? null : null),
-      skt: skt ?? (k.skt == null ? faturaKalemi?.skt ?? null : null),
+      skt: skt ?? (k.skt == null ? faturaKalemi?.skt ?? null : null) ?? (req.body.skt_bos_onay === true ? kartSkt(ilac) : null),
       karekodlar: kc.kayitlar, faturaKalemId: faturaKalemi?.id ?? null
     });
   }
@@ -837,6 +839,11 @@ function kabulKaydet(req) {
       return yanit(409, { error: `Bu fatura (${belgeNo}) daha önce mal kabul #${onceki.id} ile stoğa işlenmiş. Aynı ürünler ikinci kez stoğa girer.`, mukerrer: onceki.id });
     }
   }
+  // SKT boş bırakıldıysa karttaki eski tarih sessizce yazılmaz: ekran başındaki kullanıcıya sorulur, yoksa SKT'siz girer
+  const sktsiz = [...new Map(hazir.filter((k) => !k.skt && kartSkt(k.ilac)).map((k) => [k.ilac.id, { ilac_id: k.ilac.id, ad: k.ilac.ad, skt: k.ilac.skt }])).values()];
+  if (sktsiz.length && req.body.skt_bos_sor === true && typeof req.body.skt_bos_onay !== 'boolean') {
+    return yanit(409, { error: `Son kullanma tarihi girilmedi: ${sktsiz.map((k) => `${k.ad} (ürün kartındaki tarih ${k.skt.split('-').reverse().join('.')})`).join(', ')}.`, kod: 'skt_bos', urunler: sktsiz });
+  }
   const sktAy = SKT.ayOku(subeId);
   const sktListesi = (durum) => hazir.filter((k) => SKT.sktDurumu(k.skt, sktAy) === durum).map((k) => ({ ilac_id: k.ilac.id, ad: k.ilac.ad, skt: k.skt }));
   const gecmisSkt = sktListesi('gecmis');
@@ -887,7 +894,7 @@ function kabulKaydet(req) {
         `INSERT INTO ilac_stok (ilac_id, sube_id, stok) VALUES (?, ?, ?)
          ON CONFLICT(ilac_id, sube_id) DO UPDATE SET stok = stok + excluded.stok`
       ).run(k.ilac.id, subeId, giren);
-      const partiId = partiGiris(k.ilac.id, subeId, giren, { parti_no: k.parti_no, skt: k.skt, kaynak: `mal kabul #${kabulId}` });
+      const partiId = partiGiris(k.ilac.id, subeId, giren, { parti_no: k.parti_no, skt: k.skt, kaynak: `mal kabul #${kabulId}`, karttanSkt: false });
       const { lastInsertRowid: kalemId } = kalemEkle.run(kabulId, k.ilac.id, k.adet, k.mf, k.alis, k.birim, k.parti_no, k.skt, siparisKalemId, k.faturaKalemId, partiId);
       db.prepare('INSERT INTO stok_hareketleri (ilac_id, sube_id, tip, adet, aciklama, belge_anahtari) VALUES (?, ?, ?, ?, ?, ?)').run(
         k.ilac.id,

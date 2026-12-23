@@ -166,6 +166,7 @@
           const govde = { durum };
           if (durum === 'teslim_alindi') {
             govde.partiler = {};
+            govde.skt_bos_sor = true;
             detay.kalemler.forEach((k) => {
               const partiNo = modal.querySelector(`.sp-parti[data-kalem="${k.id}"]`).value.trim();
               const skt = modal.querySelector(`.sp-skt[data-kalem="${k.id}"]`).value;
@@ -181,6 +182,10 @@
                 if (await UI.onay(`${err.message} Sipariş bu girişe bağlansın mı? Stok değişmez.`)) govde.mal_kabul_id = err.data.mal_kabul_id;
                 else if (await UI.onay('Bu ayrı bir teslimat mı? Onaylarsanız ürünler stoğa ayrıca eklenir.', { tehlikeli: true })) govde.ayri_mal_onay = true;
                 else return;
+              } else if (err.data?.kod === 'skt_bos' && govde.skt_bos_onay === undefined) {
+                const karar = await UI.sktBosSor(err.message);
+                if (karar === null) return;
+                govde.skt_bos_onay = karar;
               } else if (err.data?.kod === 'skt_gecmis' && !govde.skt_gecmis_onay && await UI.onay(`${err.message} Yine de stoğa eklensin mi?`, { tehlikeli: true })) {
                 govde.skt_gecmis_onay = true;
               } else if (err.data?.kod === 'geri_cagirma' && !govde.geri_cagirma_onay && await UI.onay(`${err.message} Yine de stoğa eklensin mi?`, { tehlikeli: true })) {

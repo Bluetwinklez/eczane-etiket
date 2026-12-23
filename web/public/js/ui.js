@@ -222,6 +222,26 @@ const UI = (function () {
     return uyariPenceresi(mesaj, { baslik, onayMetni, vazgecMetni, tehlikeli, iptal: false, tamam: true });
   }
 
+  // Birden çok yolu olan soru. secenekler: [[deger, etiket, sinif]]; seçilen değer, vazgeçilirse null döner
+  function secim(mesaj, secenekler, { baslik = 'Onay' } = {}) {
+    return new Promise((bitir) => {
+      let sonuc = null;
+      const m = openModal(`<h3>${esc(WebDil.t(baslik))}</h3><p style="white-space:pre-line">${esc(mesaj)}</p>
+        <div class="modal-actions"><button type="button" class="secondary" data-secim="">${esc(WebDil.t('Vazgeç'))}</button>${secenekler.map(([, etiket, sinif = ''], i) =>
+          `<button type="button" class="${sinif}" data-secim="${i}">${esc(WebDil.t(etiket))}</button>`).join('')}</div>`, { kapaninca: () => bitir(sonuc) });
+      m.addEventListener('click', (e) => {
+        const b = e.target.closest('[data-secim]');
+        if (!b) return;
+        if (b.dataset.secim !== '') sonuc = secenekler[Number(b.dataset.secim)][0];
+        closeModal(m);
+      });
+    });
+  }
+
+  // Mal girişinde boş bırakılan SKT: true karttaki tarih, false SKT'siz giriş, null geri dön ve elle gir
+  const sktBosSor = (mesaj) => secim(`${mesaj} ${WebDil.t('Kutunun üzerindeki tarihi girmek için vazgeçin.')}`,
+    [[false, 'SKT’siz kaydet', 'secondary'], [true, 'Karttaki tarihi kullan']], { baslik: 'SKT girilmedi' });
+
   function bilgi(mesaj, { baslik = 'Bilgi' } = {}) {
     return uyariPenceresi(mesaj, { baslik, onayMetni: 'Tamam' });
   }
@@ -391,5 +411,5 @@ const UI = (function () {
   const BULUT_EKSIGI = 'Son bulut kopyasında {n} dosya eksik: {belge} reçete/rapor belgesi, {fatura} fatura aslı.';
   const yedekEksikleri = (y) => [yedekEksigi(y.eksik_dosya), yedekEksigi(y.bulut_eksik_dosya, BULUT_EKSIGI)].filter(Boolean);
 
-  return { yedekEksigi, yedekEksikleri, kasaUyarisi, kasaUyarisiYukle, toast, esc, tekSefer, kilitli, tl, tarih, yuzde, bugun, openModal, closeModal, vazgecSor, pencereOdagi, onay, bilgi, sor, confirmSil, temaAktifMi, temaDegistir, aramaSeedOku, URUN_TIPLERI, RECETE_TURLERI, karekodaBenziyor, karekodSorgula, stogaGonder, stokHareketi };
+  return { yedekEksigi, yedekEksikleri, kasaUyarisi, kasaUyarisiYukle, toast, esc, tekSefer, kilitli, tl, tarih, yuzde, bugun, openModal, closeModal, vazgecSor, pencereOdagi, onay, secim, sktBosSor, bilgi, sor, confirmSil, temaAktifMi, temaDegistir, aramaSeedOku, URUN_TIPLERI, RECETE_TURLERI, karekodaBenziyor, karekodSorgula, stogaGonder, stokHareketi };
 })();

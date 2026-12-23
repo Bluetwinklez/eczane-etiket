@@ -2025,11 +2025,13 @@ window.EczamEklenti = (M) => {
       return true;
     };
 
-    const onaylaGonder = async (kontrolOnay, hataDurumu, tedarikci_secimi) => {
+    // Boş SKT karttan sessizce kopyalanmaz: kullanıcı seçer
+    const sktBosSor = (err) => window.confirm(`${err.message} Tamam: karttaki tarih kullanılır. İptal: SKT’siz girilir.`);
+    const onaylaGonder = async (kontrolOnay, hataDurumu, tedarikci_secimi, skt_bos_onay) => {
       durumAyarla('onayliyor');
       try {
         const otomatik_stok = Boolean(onayAlan.querySelector('.ft-stok-sec')?.checked);
-        const sonuc = await put(`/api/faturalar/${fatura.id}`, { onayla: true, otomatik_stok, tedarikci_sor: true, tedarikci_secimi, kontrol_onay: kontrolOnay, revizyon: sonVeri?.revizyon });
+        const sonuc = await put(`/api/faturalar/${fatura.id}`, { onayla: true, otomatik_stok, tedarikci_sor: true, tedarikci_secimi, skt_bos_sor: true, skt_bos_onay, kontrol_onay: kontrolOnay, revizyon: sonVeri?.revizyon });
         if (sonuc?.mal_kabul_id) toast(`Stoğa ${sonuc.stok_adedi} adet eklendi`);
         else if (sonuc?.stok_bekleme_nedeni) toast('Stok bekliyor. ' + sonuc.stok_bekleme_nedeni);
         else toast('Fatura onaylandı');
@@ -2039,9 +2041,10 @@ window.EczamEklenti = (M) => {
         if (acikMi() && !pencere.contains(document.activeElement)) (tekrar.hidden ? kapat : tekrar).focus();
       } catch (err) {
         durumAyarla(hataDurumu);
+        if (err?.kod === 'skt_bos' && skt_bos_onay === undefined) return onaylaGonder(kontrolOnay, hataDurumu, tedarikci_secimi, sktBosSor(err));
         // Seçim penceresinden gelen isteğin hatası o pencerede görünür
         if (tedarikci_secimi && err?.kod !== 'revizyon_cakismasi') throw err;
-        if (tedarikciSor(err, (secim) => onaylaGonder(kontrolOnay, hataDurumu, secim))) return;
+        if (tedarikciSor(err, (secim) => onaylaGonder(kontrolOnay, hataDurumu, secim, skt_bos_onay))) return;
         toast(hataMesaji(err));
         if (err?.kod === 'revizyon_cakismasi') {
           await yukle();
@@ -2085,6 +2088,7 @@ window.EczamEklenti = (M) => {
     let geriCagirmaOnayi = false;
     let tedarikciSecimi = null;
     let alisDususuOnayi;
+    let sktBosOnayi;
 
     // Cariye işle / iptal et / stok girişini geri al: onay penceresi ve sonuç mesajıyla
     const islemAlaniniCiz = (veri) => {
@@ -2217,6 +2221,8 @@ window.EczamEklenti = (M) => {
                 tedarikci_id: depo?.id || null,
                 tedarikci_secimi: tedarikciSecimi || undefined,
                 alis_dususu_onay: alisDususuOnayi,
+                skt_bos_sor: true,
+                skt_bos_onay: sktBosOnayi,
                 fatura_no: oniz.fatura?.no || veri.fatura_no || null,
                 fatura_tarihi: oniz.fatura?.tarih || veri.tarih || null,
                 vade_tarihi: oniz.fatura?.vade || veri.vade_tarihi || null,
@@ -2232,7 +2238,7 @@ window.EczamEklenti = (M) => {
               });
               teslimIstekAnahtari = null;
               tedarikciSecimi = null;
-              alisDususuOnayi = undefined;
+              alisDususuOnayi = sktBosOnayi = undefined;
               toast('Fatura stoğa alındı');
               await yukle();
               if (kabul?.fiyat_onerileri?.length) eslesmeDurumu.textContent = `Alış fiyatı değişti: ${kabul.fiyat_onerileri.map((o) => `${o.ad} ${tl(o.eski_alis)} → ${tl(o.yeni_alis)}`).join(', ')}`;
@@ -2244,6 +2250,11 @@ window.EczamEklenti = (M) => {
               if (!err?.cevrimdisi) teslimIstekAnahtari = null;
               durumAyarla('bosta');
               if (tedarikciSor(err, async (secim) => { tedarikciSecimi = secim; setTimeout(() => stogaBtn.click()); })) return;
+              if (err?.kod === 'skt_bos' && sktBosOnayi === undefined) {
+                sktBosOnayi = sktBosSor(err);
+                stogaBtn.click();
+                return;
+              }
               if (err?.kod === 'alis_dususu' && alisDususuOnayi === undefined) {
                 alisDususuOnayi = window.confirm(`${err.message} Tamam: yeni fiyat yazılır. İptal: eski fiyat kalır.`);
                 stogaBtn.click();

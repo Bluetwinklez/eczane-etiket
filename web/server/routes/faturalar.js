@@ -2913,12 +2913,16 @@ function faturaGuncelle(req, res, onizle) {
           return res.status(secilen.durum).json(secilen.hata);
         }
       }
-      stok = otomatikStogaAl(taze.id, taze.sube_id, req.user.id, true, secilen?.id ?? null);
+      stok = otomatikStogaAl(taze.id, taze.sube_id, req.user.id, true, secilen?.id ?? null, { skt_bos_sor: b.skt_bos_sor, skt_bos_onay: b.skt_bos_onay });
       // Ekran başında kullanıcı varken onay yarım bırakılmaz: tedarikçi sorulur, sonra stok ve borç birlikte yazılır
       if (stok.stok_bekleme_kodu === FT.KOD && b.tedarikci_sor === true) {
         const soru = FT.secimIste(faturaGetir(taze.id, taze.sube_id));
         if (kendiIslemi) db.exec('ROLLBACK');
         return res.status(409).json(soru);
+      }
+      if (stok.stok_bekleme_kodu === 'skt_bos') {
+        if (kendiIslemi) db.exec('ROLLBACK');
+        return res.status(409).json(stok.skt_bos);
       }
     }
     if (kendiIslemi) db.exec('COMMIT');

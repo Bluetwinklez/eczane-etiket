@@ -51,8 +51,9 @@ function engel(f, satirlar, onayli) {
 }
 
 // Belge okuması korunur. Onay ve tüm stok satırları birlikte yazılır veya birlikte geri alınır.
+// sktSecimi: onay ekranında boş SKT için { skt_bos_sor, skt_bos_onay }; ekran başında kimse yoksa SKT'siz girer.
 // tedarikciId: onay ekranında seçilen kart; yoksa vergi numarası tek karta uymalıdır.
-function otomatikStogaAl(id, subeId, kullaniciId, onayli = false, tedarikciId = null) {
+function otomatikStogaAl(id, subeId, kullaniciId, onayli = false, tedarikciId = null, sktSecimi = {}) {
   if (!db.isTransaction) throw new Error('Fatura işlemi gerekli');
   const user = db.prepare(`SELECT id, sube_id, kullanici_adi, ad_soyad, rol FROM kullanicilar
     WHERE id=? AND sube_id=? AND aktif=1 AND rol IN ('admin','eczaci')`).get(kullaniciId, subeId);
@@ -82,8 +83,8 @@ function otomatikStogaAl(id, subeId, kullaniciId, onayli = false, tedarikciId = 
       const kayit = { otomatik: true, kullanici: user.ad_soyad || user.kullanici_adi, zaman: new Date().toISOString(), isaretlenen: [] };
       db.prepare("UPDATE faturalar SET durum='onaylandi', onay_kontrol=? WHERE id=?").run(JSON.stringify(kayit), id);
     }
-    const { kod, veri } = kabulKaydet({ user, body: { fatura_id: id, tedarikci_id: tedarikciId, alis_fiyati_guncelle: false, kalemler } });
-    if (kod !== 201) return bekle(veri.error, veri.kod === FT.KOD ? { stok_bekleme_kodu: FT.KOD } : undefined);
+    const { kod, veri } = kabulKaydet({ user, body: { fatura_id: id, tedarikci_id: tedarikciId, alis_fiyati_guncelle: false, kalemler, ...sktSecimi } });
+    if (kod !== 201) return bekle(veri.error, veri.kod === FT.KOD ? { stok_bekleme_kodu: FT.KOD } : veri.kod === 'skt_bos' ? { stok_bekleme_kodu: 'skt_bos', skt_bos: veri } : undefined);
     const sonra = getir.get(id, subeId);
     if (!veri.id || sonra.mal_kabul_id !== veri.id) return bekle('Teslim tamamlanamadı.');
     const adet = kalemler.reduce((n, k) => n + k.adet + k.mf, 0);
