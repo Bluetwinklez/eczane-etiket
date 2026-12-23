@@ -41,3 +41,20 @@ test('iade: tarih kutusu telefonun kendi genişliğini almaz', async ({ page, ec
   expect(o.enAz).toBe('0px');
   expect(o.sag).toBeGreaterThanOrEqual(0);
 });
+
+test('İngilizcede Fatura Tara ve Depo cari ekranlarında Türkçe yazı kalmaz; düğmelerde çizgi simge var', async ({ page, eczam }) => {
+  await girisYap(page.request, eczam);
+  await page.addInitScript(() => { globalThis.localStorage.setItem('eczam:web:dil', 'en'); });
+  const db = eczam.veritabani;
+  const depo = db.prepare("INSERT INTO tedarikciler (firma_adi) VALUES ('Sample Supplier')").run().lastInsertRowid;
+  for (const yol of ['fatura-tara', 'depo-cari', `depo-cari?id=${depo}`]) {
+    await page.goto(eczam.base + '/mobil/#/' + yol);
+    await expect(page.locator('#uygulama .yukleniyor, #uygulama .iskelet')).toHaveCount(0);
+    const satirlar = (await page.locator('#uygulama').innerText()).split('\n').filter((s) => /[çğıöşüÇĞİÖŞÜ]/.test(s) && !/Eczacı|Örnek|Ecza/.test(s));
+    expect.soft(satirlar, yol).toEqual([]);
+  }
+  await page.goto(eczam.base + '/mobil/#/fatura-tara');
+  await expect(page.locator('#ft-son')).toContainText('No invoices yet');
+  await expect(page.locator('.ft-girisler .hap svg')).toHaveCount(3);
+  expect(await page.locator('.ft-girisler').innerText()).not.toMatch(/\p{Extended_Pictographic}/u);
+});

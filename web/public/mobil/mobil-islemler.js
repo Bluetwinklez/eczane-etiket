@@ -2636,11 +2636,11 @@ window.EczamEklenti = (M) => {
        <div id="ft-duzen"></div>
        <div id="ft-kalite" class="ft-kalite" role="status" hidden></div>
        <div id="ft-ozgun-durum" class="alt-yazi" role="status" hidden></div>
-       ${navigator.mediaDevices && typeof navigator.mediaDevices.getUserMedia === 'function' ? '<button class="hap ft-kamera-ac" id="ft-kamera-ac" type="button">🎥 Rehberli çekim <small>kenar, bulanıklık ve ışık kontrolü</small></button>' : ''}
+       ${navigator.mediaDevices && typeof navigator.mediaDevices.getUserMedia === 'function' ? `<button class="hap ft-kamera-ac" id="ft-kamera-ac" type="button">${svg('tara')}<span>Rehberli çekim</span> <small>kenar, bulanıklık ve ışık kontrolü</small></button>` : ''}
        <div class="ft-girisler" style="display:flex;gap:10px;margin:12px 0">
-         <label class="hap" style="flex:1;text-align:center;background:var(--ana);color:#fff">📷 Sayfa çek<input id="ft-foto" type="file" accept="image/*" capture="environment" hidden /></label>
-         <label class="hap" style="flex:1;text-align:center">🖼 Galeriden<input id="ft-galeri" type="file" accept="image/*" multiple hidden /></label>
-         <label class="hap" style="flex:1;text-align:center">📄 PDF<input id="ft-pdf" type="file" accept="application/pdf" hidden /></label>
+         <label class="hap" style="flex:1;text-align:center;background:var(--ana);color:#fff">${svg('kamera')}<span>Sayfa çek</span><input id="ft-foto" type="file" accept="image/*" capture="environment" hidden /></label>
+         <label class="hap" style="flex:1;text-align:center">${svg('galeri')}<span>Galeriden</span><input id="ft-galeri" type="file" accept="image/*" multiple hidden /></label>
+         <label class="hap" style="flex:1;text-align:center">${svg('siparis')}<span>PDF</span><input id="ft-pdf" type="file" accept="application/pdf" hidden /></label>
        </div>
        <div id="ft-qr"></div>
        <div class="kamera kapali" id="ft-kamera" hidden></div>
@@ -3143,7 +3143,7 @@ window.EczamEklenti = (M) => {
           taslak.sayfaEkleniyor = false;
           taslagiYenile();
           kalite.hidden = false;
-          kalite.innerHTML = `<p id="ft-kamera-hata">${esc(mesaj)}</p><p>“📷 Sayfa çek” ile telefonun kendi kamerasını ya da galeriyi kullanabilirsiniz.</p>`;
+          kalite.innerHTML = `<p id="ft-kamera-hata">${esc(mesaj)}</p><p>“Sayfa çek” ile telefonun kendi kamerasını ya da galeriyi kullanabilirsiniz.</p>`;
           return;
         }
       } finally {
