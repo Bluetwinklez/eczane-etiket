@@ -36,8 +36,11 @@ const OZET_GUCLU = new Set([
   'TASIMA', 'VKN', 'TCKN', 'MERSIS', 'ETTN', 'IBAN', 'FATURA', 'SAATI', 'ORTALAMA', 'YEKUN', 'NAKLI', 'DEVREDEN', 'HESAPLANAN'
 ]);
 const OZET_BAS = new Set(['KDV', 'KDV.', 'ISK', 'ISK.', 'ISKONTO', 'TOPLAM', 'ARA', 'NET', 'BRUT', 'TUTAR', 'GENEL']);
+// Toplamların solundaki iskonto özeti: "MF isk. Top. 0,00", "Web. Isk. Top.", "Anlaşma Cp. 621,00"
+const ISKONTO_OZETI = /(?:^|\s)[I1L]SK(?:ONTO)?\.?\s*TOP(?:LAM[I]?)?(?=[\s.:]|$)|^ANLA[SŞ]MA\s+CP(?=[\s.:%]|$)/;
 function ozetSatiriMi(satir) {
   if (/^(?:KDV|KY)\s+HARIC(?=\s|:|$)/.test(katla(satir))) return true;
+  if (ISKONTO_OZETI.test(katla(satir))) return true;
   if (/^(?:TARIH\s*\/\s*SAAT|MAL\s+BEDELI)(?=\s|:|$)/.test(katla(satir))) return true;
   const kelimeler = katla(satir).split(/[^A-Z0-9.]+/).map((k) => k.replace(/^\.+|\.+$/g, '')).filter(Boolean);
   if (kelimeler.some((k) => OZET_GUCLU.has(k))) return true;
@@ -249,9 +252,25 @@ function etiketDilimleriniBul(ust, etiketDeseni) {
   }));
 }
 
+// Tek harfi yanlış okunan tarih etiketi ("Fatura Taribi", "Fatura Tarih1", "Fatuna Tarihi") düzeltilir. Bir etikette en çok bir
+// harf düzelir; ikinci sözcük tanınmıyorsa (irsaliye, üretim...) satır olduğu gibi kalır.
+const TARIH_ON_SOZ = ['FATURA', 'BELGE', 'DUZENLEME', 'VADE', 'ODEME'];
+function tarihEtiketiDuzelt(ust) {
+  return ust.replace(/(?:([\p{L}\d]{4,10})(\s*))?(?<![\p{L}\d])([\p{L}\d]{5,6})(?=\s*[:=;.-]?\s*\d)/gu, (ham, on, ara, soz, yer) => {
+    const [o, t] = [katla(on || ''), katla(soz)];
+    const tarihTam = t === 'TARIHI' || t === 'TARIH';
+    const tarih = tarihTam ? soz : /[A-Z]{3}/.test(t) && SH.tekFark(t, 'TARIHI') ? 'TARİHİ' : null;
+    if (!tarih) return ham;
+    if (!on) return tarihTam || yer > 0 ? ham : tarih;
+    if (TARIH_ON_SOZ.includes(o)) return `${on}${ara}${tarih}`;
+    const onSoz = tarihTam ? TARIH_ON_SOZ.find((x) => SH.tekFark(o, x)) : null;
+    return onSoz ? `${{ DUZENLEME: 'DÜZENLEME', ODEME: 'ÖDEME' }[onSoz] || onSoz}${ara || ' '}${tarih}` : ham;
+  });
+}
+
 function satirTarihleriniAyristir(ust, sonrakiSatir = '') {
   const sonuc = { tarih: null, vade_tarihi: null };
-  const dilimler = etiketDilimleriniBul(ust.replace(/\bD[ÜU]ZENLENME\s*:/, 'TARIH:'), TARIH_ETIKETI);
+  const dilimler = etiketDilimleriniBul(tarihEtiketiDuzelt(ust).replace(/\bD[ÜU]ZENLENME\s*:/, 'TARIH:'), TARIH_ETIKETI);
   for (const { alan, onEk, parca } of dilimler) {
     let bulunan = tarihBul(parca, true);
     if (!bulunan && dilimler.length === 1 && !TARIH_ADAYI.test(parca)) {
@@ -1753,6 +1772,51 @@ function belgeParaOnEkleriniCoz(baslik, satirlar, dolu, kalemler) {
   }
 }
 
+// Geniş depo tablosu: ad, miktar, [MF], PSF, depocu fiyatı, 0-4 iskonto yüzdesi, net birim, KDV'siz tutar, KDV %, vade.
+// Boş hücreler OCR'da düşer; adet ile MF'yi net birim × adet = tutar hesabı ayırır. Dönüş: null (satır bu biçimde değil),
+// { kalem, vade } ya da hesabı tutmayan satırda { kalem: şüpheli, vade }.
+const genisPara = (tok) => {
+  const m = String(tok).match(/^(\d{1,3}(?:[.,]\d{3})*|\d+)[.,](\d{2})$/);
+  return m ? sayiCoz(`${m[1].replace(/[.,]/g, '')},${m[2]}`) : null;
+};
+function genisDepoSatiri(satir) {
+  const toks = satir.replace(/\|/g, ' ').replace(/(\d{1,2})\s*([./-])\s*(\d{1,2})\s*\2\s*(\d{2}|\d{4})$/, '$1$2$3$2$4').trim().split(/\s+/);
+  let vade = null;
+  const v = toks[toks.length - 1].match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{2}|\d{4})$/);
+  if (v) {
+    const iso = `${v[3].length === 2 ? '20' : ''}${v[3]}-${v[2].padStart(2, '0')}-${v[1].padStart(2, '0')}`;
+    if (gecerliGun(iso)) vade = iso;
+    toks.pop();
+  }
+  const kdv = Number(String(toks.pop()).replace(/^%/, ''));
+  const [tutar, net] = [genisPara(toks.pop()), genisPara(toks.pop())];
+  if (!KDV_ORANLARI.has(kdv) || tutar === null || net === null) return null;
+  const yuzdeler = [];
+  while (yuzdeler.length < 4 && toks.length > 4 && /^%?\d{1,3}(?:[.,]\d{1,2})?%?$/.test(toks[toks.length - 1]) && sayiCoz(toks[toks.length - 1]) <= 100
+    && toks.slice(0, -1).filter((x) => genisPara(x) !== null).length >= 2) yuzdeler.unshift(sayiCoz(toks.pop()));
+  const [depocu, psf] = [genisPara(toks.pop()), genisPara(toks.pop())];
+  if (depocu === null || psf === null) return null;
+  const tam = (x) => (/^\d{1,5}$/.test(x || '') ? Number(x) : null);
+  const tutuyor = (q) => q > 0 && kurusYakin(satirMaliyeti({ miktar: q, birim_fiyat: net }).hesaplanan_tutar, tutar);
+  const [son, once] = [tam(toks[toks.length - 1]), tam(toks[toks.length - 2])];
+  if (son === null) return null;
+  const meta = { belirsiz: [], duzeltilen: [], hesaplanan: [], net_fiyat: { dsf: depocu, iskonto: yuzdeler } };
+  // "5 5": MF mi adın son sayısı mı bilinmez
+  const mfli = once !== null && tutuyor(once);
+  const kalem = { _meta: meta, urun_adi: toks.slice(0, mfli ? -2 : -1).join(' '), barkod: null, miktar: mfli ? once : son, mf: mfli ? son : 0, birim: null, birim_fiyat: net, psf,
+    iskonto_orani: null, kdv_orani: kdv, kdv_tutari: null, tutar, parti_no: null, skt: null };
+  if (!/\p{L}{3}/u.test(kalem.urun_adi)) return null;
+  if (mfli && tutuyor(son)) (kalem.mf = null, meta.belirsiz.push('mf'));
+  if (!mfli && !tutuyor(son)) {
+    Object.assign(kalem, { miktar: null, birim_fiyat: null });
+    meta.belirsiz.push('miktar', 'birim_fiyat');
+    meta.supheli = true;
+  }
+  kalem.kdv_tutari = satirMaliyeti({ tutar, kdv_orani: kdv }).kdv_tutari;
+  meta.hesaplanan.push('kdv_tutari');
+  return { kalem, vade };
+}
+
 // A4 sütunları yalnız tanınan tablo başlığından sonra çözülür. Ürün adındaki doz,
 // yüzde ve hacim rakamları sağdan eşlenen sütunlara karışmaz.
 function a4KalemleriniCoz(satirlar) {
@@ -1771,7 +1835,6 @@ function a4KalemleriniCoz(satirlar) {
   let tabloBas = null;
   const para = '(\\d+(?:\\.\\d{3})*,\\d{2}|\\d+\\.\\d{2})';
   const desen1 = new RegExp(`^(.+?)\\s+(\\d+)\\s+${para}\\s+(?:(\\d+)\\s+)?(\\d+)\\s+${para}\\s+(0|1|10|20)\\s+(\\d[\\d.,]*)$`);
-  const desen2 = new RegExp(`^(.+?)\\s+(\\d+)\\s+${para}\\s+${para}\\s+(\\d+)\\s+(\\d+)\\s+${para}\\s+${para}\\s+(0|1|10|20)\\s+(\\d{2}-\\d{2}-\\d{2})$`);
   const desen3 = new RegExp(`^(.+?)\\s+${para}\\s+(\\d+)\\s+%\\d+\\s+${para}\\s+(0|1|10|20)\\s+\\d+\\s+${para}\\s+(\\d+)\\s+${para}$`);
   for (let i = 0; i < satirlar.length; i++) {
     const s = satirlar[i];
@@ -1827,10 +1890,22 @@ function a4KalemleriniCoz(satirlar) {
       continue;
     }
     if (/MIKTAR D\.F[IL]YATI.*VADE NET FYT/.test(k)) { tip = 1; tabloBas ??= i; continue; }
-    if (/ISIM MIKTAR MF PSF/.test(k) && /VADE/.test(k)) { tip = 2; tabloBas ??= i; continue; }
+    if (/[I1L]S[I1L]M\s+MIKTAR\s+M\.?F\.?\s+PSF/.test(k) && /VADE/.test(k)) { tip = 2; tabloBas ??= i; continue; }
     if (/URUN ADI.*NET FIYATI.*MIKTARI TUTARI/.test(k)) { tip = 3; tabloBas ??= i; continue; }
     if (!tip || ozetSatiriMi(s)) continue;
-    const m = s.match(tip === 1 ? desen1 : tip === 2 ? desen2 : desen3);
+    if (tip === 2) {
+      const g = genisDepoSatiri(s);
+      if (!g) {
+        // Başlığın ikinci satırı ve notlar değil, ad + para hücreleri taşıyan satır sessizce düşmez
+        if (SH.kalemeBenzer(hucreParcalari(s), birimCoz)) (baslikli.add(i), okunamayan.push({ i, metin: s, kalem: null }));
+        continue;
+      }
+      if (g.vade) tarihler.set(i, g.vade);
+      if (g.kalem._meta.supheli) (baslikli.add(i), okunamayan.push({ i, metin: s, kalem: g.kalem }));
+      else kalemler.set(i, g.kalem);
+      continue;
+    }
+    const m = s.match(tip === 1 ? desen1 : desen3);
     if (!m) continue;
     const kalem = { urun_adi: m[1], miktar: null, birim_fiyat: null, iskonto_orani: null, kdv_orani: null, tutar: null };
     if (tip === 1) {
@@ -1844,16 +1919,6 @@ function a4KalemleriniCoz(satirlar) {
       if (!tamTutar) hesaplananTutarlar.add(kalem);
       const gun = Number(m[5]);
       if (gun <= 1000) gunler.set(i, gun);
-    } else if (tip === 2) {
-      kalem.miktar = Number(m[2]);
-      kalem.psf = sayiCoz(m[3]);
-      kalem.iskonto_orani = Number(m[5]);
-      kalem.birim_fiyat = sayiCoz(m[7]);
-      kalem.tutar = sayiCoz(m[8]);
-      kalem.kdv_orani = Number(m[9]);
-      const [gun, ay, yil] = m[10].split('-');
-      const iso = `20${yil}-${ay}-${gun}`;
-      if (gecerliGun(iso)) tarihler.set(i, iso);
     } else {
       kalem.psf = sayiCoz(m[2]);
       kalem.miktar = Number(m[7]);
@@ -2016,6 +2081,24 @@ function serbestSatirHesabi(cozum, bas, haric, kdvToplami) {
 // Eski yolun okuduğu satır hesapla tutuyorsa ve sütunları kesinse olduğu gibi kalır
 const kalemKesinMi = (k, sutunlar) => Boolean(k && k.miktar > 0 && k.birim_fiyat !== null && k.tutar !== null && !k._meta.atama_belirsiz
   && !(sutunlar?.includes('kdv_orani') && k.kdv_orani === null) && kurusYakin(satirMaliyeti(k).hesaplanan_tutar, k.tutar));
+
+const gunYaz = (iso) => iso.split('-').reverse().join('.');
+// Etiketi okunamamış fatura tarihi: tablonun üstünde saatle birlikte yazılmış tek tam tarih ("T:18.12.2026 14:57:54").
+// Vade, ödeme, irsaliye ve sipariş satırları sayılmaz. Üst bölümde başka tarih de varsa seçim yapılmaz.
+function saatliTarihBul(satirlar, bas) {
+  const tarihli = [];
+  for (let i = 0; i < bas; i++) {
+    const k = katla(satirlar[i]);
+    if (/VADE|ODEME|SKT|KULLANMA|[I1L]RSAL[I1L]YE|S[I1L]PAR[I1L]S|SEVK|TESL[I1L]M/.test(k)) continue;
+    for (const m of k.matchAll(/(?<![\d./-])(\d{1,2}\s?[./-]\s?\d{1,2}\s?[./-]\s?20\d{2}|20\d{2}-\d{2}-\d{2})(?!\d)(\s*[-T]?\s*(?:[01]?\d|2[0-3])[:.][0-5]\d(?:[:.][0-5]\d)?(?!\d))?/g)) {
+      const tarih = tarihBul(m[1].replace(/\s/g, ''));
+      if (tarih) tarihli.push({ tarih, saat: Boolean(m[2]), i });
+    }
+  }
+  const saatli = tarihli.find((t) => t.saat);
+  if (!saatli) return {};
+  return new Set(tarihli.map((t) => t.tarih)).size === 1 ? saatli : { cok: true };
+}
 
 function metindenFaturaCoz(metin, qr = null, secenek = {}) {
   const hamMetin = String(metin || '');
@@ -2275,6 +2358,15 @@ function metindenFaturaCoz(metin, qr = null, secenek = {}) {
   const { _yer: yerler, _kdv_oranlari: kdvOranlari, _ciplak_toplam: ciplakToplam, _tarih_irsaliyeden: tarihIrsaliyeden, ...baslikAlanlari } = baslikHam;
   SH.belgeyleKesinlestir(kalemlerHam, baslikAlanlari);
   const uyarilar = [];
+  if (!baslikAlanlari.tarih && !qr?.tarih) {
+    const ilkKalem = kalemSatirlari.length ? kalemSatirlari[0].satir : satirlar.findIndex((s) => ozetSatiriMi(s) && /\d[.,]\d{2}/.test(s));
+    const saatli = saatliTarihBul(satirlar, tabloBas > 0 ? tabloBas : ilkKalem);
+    if (saatli.tarih) {
+      baslikAlanlari.tarih = saatli.tarih;
+      yerler.tarih = { i: dolu.indexOf(saatli.i) };
+      uyarilar.push(`Fatura tarihi etiketi okunamadı; belgenin üstündeki saatli tarih (${gunYaz(saatli.tarih)}) alındı, belgeyle kontrol edin.`);
+    } else if (saatli.cok) uyarilar.push('Belgede birden çok tarih var, hangisinin fatura tarihi olduğu okunamadı; boş bırakıldı, belgeyle kontrol edin.');
+  }
   if (tarihIrsaliyeden) uyarilar.push('Fatura tarihi bulunamadı; İrsaliye tarihi fatura tarihi olarak alındı, belgeyle kontrol edin.');
   const onarimlar = {};
   if (gurultulu) {
@@ -2301,8 +2393,11 @@ function metindenFaturaCoz(metin, qr = null, secenek = {}) {
     uyarilar.unshift('Belge fotoğrafı gürültülü okundu; tüm alanları belgeyle karşılaştırın.');
   }
   if (!baslikAlanlari.vade_tarihi && a4.tarihler.size) {
-    const [i, tarih] = a4.tarihler.entries().next().value;
+    // Satırların vadesi farklıysa en uzun olan alınır (vade günü sütunuyla aynı kural)
+    const [i, tarih] = [...a4.tarihler].reduce((a, b) => (b[1] > a[1] ? b : a));
     baslikAlanlari.vade_tarihi = tarih;
+    const farkli = [...new Set(a4.tarihler.values())].sort();
+    if (farkli.length > 1) uyarilar.push(`Satırlarda farklı vade tarihleri var (${farkli.map(gunYaz).join(', ')}); en uzun vade (${gunYaz(tarih)}) alındı.`);
     yerler.vade_tarihi = { i: dolu.indexOf(i) };
   }
   // Satırlarda "Vade" (gün) sütunu varsa ve başlıkta vade yoksa en uzun vade alınır; vade tarihi

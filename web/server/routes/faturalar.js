@@ -437,12 +437,17 @@ function tekilSunucuGibNo(metin) {
   }
   return adaylar.size === 1 ? [...adaylar.values()][0] : null;
 }
+// Satıcı adı okunamadı ama vergi numarası tek tedarikçi kartında kayıtlıysa kartın adı yazılır
+function saticiAdiniTamamla(baslik) {
+  if (!String(baslik.tedarikci_ad || '').trim()) baslik.tedarikci_ad = FT.tekEslesen(baslik)?.firma_adi || null;
+}
 // metin: okunan belge metni; tablo başlığından tedarikçi şablonu imzası çıkarılır (Paket 19)
 // ve kişisel veriden arındırılmış arşiv metni saklanır (Paket 24).
 // ekUyarilar: okuma yolunun nedeni (yapay zekâ okuyamadı, bir sayfa okunamadı); doluysa fatura "kontrol"de kalır.
 function yerelOcrAlanlariniYaz(fatura, sonuc, okuyan = 'yerel-ocr', metin = null, ekUyarilar = []) {
   const { id } = fatura;
   okunanIadeAlanlari(fatura, sonuc.baslik, metin);
+  saticiAdiniTamamla(sonuc.baslik);
   kalemleriYaz(id, sonuc.kalemler, [], sonuc.baslik);
   const imza = sablonImzasi(metin);
   const arsivMetni = ocrMetniTemizle(metin);
@@ -945,6 +950,7 @@ async function okut(app, id, { otomatikStok = false, onayId = null, kullaniciId 
           db.exec('ROLLBACK');
           return false;
         }
+        saticiAdiniTamamla(veri.baslik);
         kalemleriYaz(id, veri.kalemler, [], veri.baslik);
         // Yeniden okunan satirlar icin eski onay isaretleri gecerli degildir
         db.prepare('UPDATE faturalar SET onay_kontrol = NULL WHERE id = ?').run(id);

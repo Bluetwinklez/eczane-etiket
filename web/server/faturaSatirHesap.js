@@ -527,5 +527,5 @@ function esnekSutunlar(duzeltilmis) {
 
 module.exports = {
   satiriHesaplaCoz, supheliKalem, kalemeBenzer, termalCoz, dizilisBul, belgeyleKesinlestir, kurusSuphesi, ilkCozum, siraNumaralariniAyir,
-  barkodSutunuVar, barkoduAyir, eksikAdiTamamla, baslikDuzelt, siraBasligiMi, esnekSutunlar, SIRA_BASI, paraMi, hucreMi
+  barkodSutunuVar, barkoduAyir, eksikAdiTamamla, tekFark, baslikDuzelt, siraBasligiMi, esnekSutunlar, SIRA_BASI, paraMi, hucreMi
 };
