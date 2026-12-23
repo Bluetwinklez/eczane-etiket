@@ -46,11 +46,11 @@ function donemHatasi(gunler, eylem) {
   return hata(`${kilit.split('-').reverse().join('.')} tarihine kadarki dönem kilitli — ${eylem}.`, 'donem_kilitli', { donem_kilidi: kilit });
 }
 
-// Faturanın satıcısı: önceki teslim, sonra vergi numarası ya da birebir ad. Bulunamazsa null.
+// Faturanın satıcısı: önceki teslim, sonra vergi numarası ya da birebir ad. Bulunamazsa ya da numara birden çok kartta varsa null.
 function faturaSaticisi(f) {
   const onceki = db.prepare(`SELECT tedarikci_id FROM mal_kabulleri WHERE sube_id = ? AND fatura_id = ? AND tedarikci_id IS NOT NULL
     AND geri_alma_tarihi IS NULL ORDER BY id LIMIT 1`).get(f.sube_id, f.id)?.tedarikci_id;
-  const bulunan = onceki ? db.prepare('SELECT * FROM tedarikciler WHERE id = ?').get(onceki) : OSS.faturaTedarikcisi(f);
+  const bulunan = onceki ? db.prepare('SELECT * FROM tedarikciler WHERE id = ?').get(onceki) : FT.cokEslesen(f) ? null : OSS.faturaTedarikcisi(f);
   return bulunan && !vknFarkli(f, bulunan) ? bulunan : null;
 }
 const vknFarkli = (f, ted) => Boolean(rakam(f.tedarikci_vkn) && rakam(ted?.vergi_no) && rakam(f.tedarikci_vkn) !== rakam(ted.vergi_no));

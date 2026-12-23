@@ -309,11 +309,13 @@ function onizlemeHazirla({ fatura, satirlar, uyarilar }, subeId, faturaId = null
   // İki vergi numarası da yazılı ve farklıysa ad benzese de başka firmadır
   const vknOku = (t) => String(t.vergi_no || '').replace(/\D/g, '');
   const adAnahtar = sadelestir(fatura.tedarikci.ad).split(' ').slice(0, 2).join(' ');
-  const ted =
-    (vkn && tedarikciler.find((t) => t.vergi_no === vkn)) ||
+  // Aynı numara birden çok karttaysa hiçbiri kendiliğinden seçilmez
+  const ayniVkn = vkn ? tedarikciler.filter((t) => vknOku(t) === vkn) : [];
+  const ted = ayniVkn.length > 1 ? null :
+    ayniVkn[0] ||
     (adAnahtar && tedarikciler.filter((t) => !vkn || !vknOku(t) || vknOku(t) === vkn).find((t) => sadelestir(t.firma_adi).startsWith(adAnahtar) || adAnahtar.startsWith(sadelestir(t.firma_adi)))) ||
     null;
-  fatura.tedarikci.eslesen = ted ? { id: ted.id, firma_adi: ted.firma_adi, vkn_ile: Boolean(vkn && ted.vergi_no === vkn) } : null;
+  fatura.tedarikci.eslesen = ted ? { id: ted.id, firma_adi: ted.firma_adi, vkn_ile: Boolean(ayniVkn.length) } : null;
   if (!faturaId) {
     const { kesin } = belgeAdaylari(subeId, {
       ettn: fatura.ettn, fatura_no: fatura.no, tarih: fatura.tarih, toplam: fatura.odenecek,

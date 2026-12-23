@@ -15,6 +15,8 @@ function tekEslesen(f) {
   return kartlar.length === 1 ? kartlar[0] : null;
 }
 
+const cokEslesen = (f) => vknKartlari(vknOku(f?.tedarikci_vkn)).length > 1;
+
 // Unvandaki ortak sözcükler benzerlik sayılmaz ("ecza deposu" her depoda var)
 const ORTAK = new Set(['ecza', 'eczane', 'depo', 'deposu', 'depoculuk', 'ilac', 'dagitim', 'pazarlama', 'ticaret', 'tic', 'sanayi', 'san', 'anonim', 'limited', 'ltd', 'sti', 'sirketi', 'as', 'a', 's', 've']);
 const sozcukler = (ad) => katla(ad).split(/[^a-z0-9]+/).filter((s) => s.length > 1 && !ORTAK.has(s));
@@ -67,4 +69,4 @@ function secimUygula(secim, f) {
   return { id: kart.id };
 }
 
-module.exports = { KOD, tekEslesen, secenekler, secimIste, secimUygula };
+module.exports = { KOD, tekEslesen, cokEslesen, secenekler, secimIste, secimUygula };
