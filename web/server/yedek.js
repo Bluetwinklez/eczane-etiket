@@ -226,6 +226,9 @@ class YedekHatasi extends Error {}
 
 const YEDEK_SURUMU = 2;
 // Daha yeni programın yedeği bu sürümde eksik yüklenirdi. Eski yedeklerde sema_surumu yoktur.
+// Eski sürümün yedeğinde sonradan eklenen tablolar yoktur; eksik tablo yalnız aynı şemanın yedeğinde hatadır.
+const guncelSemaMi = (veri) => veri?.sema_surumu === SEMA_SURUMU;
+
 function yedekSurumuDenetle(veri) {
   if (Number(veri?.yedek_surumu) > YEDEK_SURUMU || Number(veri?.sema_surumu) > SEMA_SURUMU) {
     throw new YedekHatasi('Bu yedek daha yeni bir Eczam sürümüyle alınmış. Önce bu bilgisayardaki Eczam’ı güncelleyin, sonra yeniden deneyin.');
@@ -369,8 +372,10 @@ function yedegiDogrula(dosya, ayar = {}) {
   if (!yol) throw new YedekHatasi('Yedek bulunamadı');
   let tablolar;
   let veriAyarlari;
+  let tam;
   try {
     const veri = yerelYedekOku(yol, ayar.sifre);
+    tam = guncelSemaMi(veri);
     tablolar = veri.tablolar;
     veriAyarlari = veri.ayarlar;
     require('./belgeDosyalari').yuklemeyeHazirla(tablolar, veri.belge_dosyalari);
@@ -380,7 +385,7 @@ function yedegiDogrula(dosya, ayar = {}) {
   }
   const dizin = fs.mkdtempSync(path.join(os.tmpdir(), 'eczam-yedek-test-'));
   try {
-    return geciciyeYukle(dizin, tablolar, veriAyarlari);
+    return geciciyeYukle(dizin, tablolar, veriAyarlari, { tam });
   } finally {
     fs.rmSync(dizin, { recursive: true, force: true });
   }
@@ -809,4 +814,4 @@ function otomatikYedeklemeyiBaslat() {
   return zamanlayici;
 }
 
-module.exports = { yedekSurumuDenetle, geciciyeYukle, yedekTestiIscide, yedekTestiKaydetIscide, yedekTestiSonucuAkisla, disaAktar, yedekParcalari, YEDEKLENEN_AYARLAR, yerelYedekOku, yerelYedekSifreliMi, YedekHatasi, yedekDogrula, geriYukle, yedegiDogrula, sonYedekDogrulama, yedekTestiKaydet, yedekTestiSonucu, TABLO_SIRASI, yedekVerisi, yedekDisaAktar, otomatikYedekAl, aktarimOncesiYedekAl, gunlukYedekIsi, gunlukYedekAl, otomatikYedekAyari, otomatikYedekleriListele, yedekDosyaYolu, otomatikYedeklemeyiBaslat };
+module.exports = { guncelSemaMi, yedekSurumuDenetle, geciciyeYukle, yedekTestiIscide, yedekTestiKaydetIscide, yedekTestiSonucuAkisla, disaAktar, yedekParcalari, YEDEKLENEN_AYARLAR, yerelYedekOku, yerelYedekSifreliMi, YedekHatasi, yedekDogrula, geriYukle, yedegiDogrula, sonYedekDogrulama, yedekTestiKaydet, yedekTestiSonucu, TABLO_SIRASI, yedekVerisi, yedekDisaAktar, otomatikYedekAl, aktarimOncesiYedekAl, gunlukYedekIsi, gunlukYedekAl, otomatikYedekAyari, otomatikYedekleriListele, yedekDosyaYolu, otomatikYedeklemeyiBaslat };

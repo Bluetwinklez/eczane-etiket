@@ -389,7 +389,7 @@ function asamaAc(dizin, ozet) {
 
 // Ağır okuma işçisinde çalışır: dosyayı okur, bütün denetimleri yapar ve yedeği geçici bir veritabanına
 // gerçekten yükler. Asıl veritabanına ve belge klasörlerine dokunmaz.
-// tam: programın kendi yeni yedeği sınanıyor; eksik tablo ve satır sayısı farkı da hatadır.
+// tam: programın kendi yedeği sınanıyor; aynı şema sürümündeyse eksik tablo ve satır sayısı farkı da hatadır.
 async function hazirla({ yol, sifre, dizin, tam = false }) {
   const Y = require('./yedek');
   let asama;
@@ -407,7 +407,7 @@ async function hazirla({ yol, sifre, dizin, tam = false }) {
     } catch (err) {
       throw kullaniciHatasi(err.message);
     }
-    const satir_sayisi = Y.geciciyeYukle(dizin, tablolar, veri.ayarlar, { tam });
+    const satir_sayisi = Y.geciciyeYukle(dizin, tablolar, veri.ayarlar, { tam: tam && Y.guncelSemaMi(ozet.ust) });
     return { ozet, satir_sayisi };
   } catch (err) {
     if (yerHatasiMi(err)) throw kullaniciHatasi(YER_YOK, 'YEDEK_YER_YOK');

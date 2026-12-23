@@ -417,7 +417,7 @@ test('32 sürümündeki veritabanı yükselince eski geri çağırma açık say�
     ac();
     assert.deepEqual(sema(), bos);
     kullan((vt) => {
-      assert.equal(vt.prepare('PRAGMA user_version').get().user_version, 34);
+      assert.equal(vt.prepare('PRAGMA user_version').get().user_version, require('../server/db').SEMA_SURUMU);
       const g = vt.prepare('SELECT durum, kapanis_tarihi, kapatan_id, kapanis_nedeni, gozden_gecirildi, aciklama FROM geri_cagirmalar WHERE id = 9001').get();
       assert.deepEqual({ ...g }, { durum: 'acik', kapanis_tarihi: null, kapatan_id: null, kapanis_nedeni: null, gozden_gecirildi: 0, aciklama: 'Eski kayıt' });
       assert.throws(() => vt.exec("UPDATE geri_cagirmalar SET durum = 'bitti'"), /CHECK/);
@@ -432,7 +432,7 @@ test('32 sürümündeki veritabanı yükselince eski geri çağırma açık say�
     ac();
     assert.deepEqual(sema(), bos);
     kullan((vt) => {
-      assert.equal(vt.prepare('PRAGMA user_version').get().user_version, 34);
+      assert.equal(vt.prepare('PRAGMA user_version').get().user_version, require('../server/db').SEMA_SURUMU);
       assert.equal(vt.prepare('SELECT durum FROM geri_cagirmalar WHERE id = 9001').get().durum, 'acik');
       assert.equal(vt.prepare('SELECT COUNT(*) AS n FROM emanet_adimlari').get().n, 1);
     });
