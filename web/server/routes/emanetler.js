@@ -52,18 +52,15 @@ function seriHareketi(e, k, giris, kullaniciId, cikisPartiId) {
     ilacId: e.ilac_id, kullaniciId, itsBildir: false });
 }
 
-// Karekodsuz kutuların kaydı da emanet_karekodlari tablosundadır: gtin boştur, parti_no alanında JSON durur.
-// seri_no 'cikis:<emanet>' verirken hangi partiden kaç kutu çıktığını, 'adim:<sıra>' her kapatma adımını tutar.
-const adimlariOku = (emanetId) => db.prepare("SELECT * FROM emanet_karekodlari WHERE emanet_id = ? AND gtin = '' AND seri_no LIKE 'adim:%' ORDER BY id")
-  .all(emanetId).map((r) => ({ ...JSON.parse(r.parti_no), sekil: r.durum === 'mahsup' ? 'mahsup' : 'urun_iade' }));
+const adimlariOku = (emanetId) => db.prepare(`SELECT a.tarih, COALESCE(u.ad_soyad, u.kullanici_adi) AS kullanici, a.sekil, a.adet, a.karekodsuz_adet
+  FROM emanet_adimlari a LEFT JOIN kullanicilar u ON u.id = a.kullanici_id WHERE a.emanet_id = ? ORDER BY a.id`).all(emanetId);
 
 function sayilar(e) {
   const seri = db.prepare(`SELECT COUNT(*) AS toplam, COUNT(CASE WHEN durum = 'gitti' THEN 1 END) AS gitti,
     COUNT(CASE WHEN durum = 'geri_geldi' THEN 1 END) AS geri, COUNT(CASE WHEN durum = 'mahsup' THEN 1 END) AS mahsup
-    FROM emanet_karekodlari WHERE emanet_id = ? AND gtin <> ''`).get(e.id);
+    FROM emanet_karekodlari WHERE emanet_id = ?`).get(e.id);
   const adimlar = adimlariOku(e.id);
-  // sayim: adımda okutulmadan, adetle kapatılan kutular
-  const adetle = (sekil) => adimlar.filter((a) => a.sekil === sekil).reduce((t, a) => t + a.sayim, 0);
+  const adetle = (sekil) => adimlar.filter((a) => a.sekil === sekil).reduce((t, a) => t + a.karekodsuz_adet, 0);
   const iade_adedi = seri.geri + adetle('urun_iade');
   const mahsup_adedi = seri.mahsup + adetle('mahsup');
   const acik_adet = e.durum === 'acik' ? e.adet - iade_adedi - mahsup_adedi : 0;
@@ -71,36 +68,32 @@ function sayilar(e) {
   return { karekod_sayisi: seri.toplam, iade_adedi, mahsup_adedi, acik_adet, acik_karekodlu, acik_karekodsuz: acik_adet - acik_karekodlu, adimlar };
 }
 
-function adimYaz(e, user, sekil, adet, sayim) {
-  const sira = adimlariOku(e.id).length + 1;
-  const tarih = db.prepare("SELECT datetime('now') AS t").get().t;
-  db.prepare("INSERT INTO emanet_karekodlari (emanet_id, gtin, seri_no, parti_no, durum) VALUES (?, '', ?, ?, ?)")
-    .run(e.id, `adim:${sira}`, JSON.stringify({ tarih, kullanici: user.ad_soyad || user.kullanici_adi, adet, sayim }), sekil === 'mahsup' ? 'mahsup' : 'geri_geldi');
+function adimYaz(e, user, sekil, adet, karekodsuzAdet) {
+  db.prepare('INSERT INTO emanet_adimlari (emanet_id, kullanici_id, sekil, adet, karekodsuz_adet) VALUES (?, ?, ?, ?, ?)')
+    .run(e.id, user.id, sekil, adet, karekodsuzAdet);
 }
 
 function cikisDagilimiYaz(emanetId, dagilim) {
-  const oku = db.prepare('SELECT parti_no, skt FROM ilac_partileri WHERE id = ?');
-  db.prepare("INSERT INTO emanet_karekodlari (emanet_id, gtin, seri_no, parti_no) VALUES (?, '', ?, ?)")
-    .run(emanetId, `cikis:${emanetId}`, JSON.stringify(dagilim.map((d) => ({ ...d, ...oku.get(d.parti_id) }))));
+  const ekle = db.prepare(`INSERT INTO emanet_cikis_partileri (emanet_id, parti_id, parti_no, skt, kalan)
+    SELECT ?, id, parti_no, skt, ? FROM ilac_partileri WHERE id = ?`);
+  for (const d of dagilim) ekle.run(emanetId, d.adet, d.parti_id);
 }
 
 // Karekodsuz kutuların ürün iadesi: verilen kutu çıktığı partiye döner (kaydı yoksa ürünün varsayılan SKT'siyle girer)
 function adetleIade(e, adet, aciklama) {
   if (e.yon === 'alinan') return void stokDegistir(e.ilac_id, e.sube_id, -adet, aciklama);
   stokYaz(e.ilac_id, e.sube_id, adet, aciklama);
-  const kayit = db.prepare("SELECT id, parti_no FROM emanet_karekodlari WHERE emanet_id = ? AND gtin = '' AND seri_no = ?").get(e.id, `cikis:${e.id}`);
-  const dagilim = kayit ? JSON.parse(kayit.parti_no) : [];
+  const dus = db.prepare('UPDATE emanet_cikis_partileri SET kalan = kalan - ? WHERE id = ?');
   let kalan = adet;
-  for (const d of dagilim) {
-    const n = Math.min(kalan, d.adet);
-    if (!n) continue;
-    const parti = partiMiktariniKontrolEt(d.parti_id, e.ilac_id, e.sube_id);
+  for (const d of db.prepare('SELECT * FROM emanet_cikis_partileri WHERE emanet_id = ? AND kalan > 0 ORDER BY id').all(e.id)) {
+    const n = Math.min(kalan, d.kalan);
+    if (!n) break;
+    const parti = d.parti_id && partiMiktariniKontrolEt(d.parti_id, e.ilac_id, e.sube_id);
     if (parti && parti.parti_no === d.parti_no && parti.skt === d.skt) partiyeGeriEkle(parti.id, n);
     else partiGiris(e.ilac_id, e.sube_id, n, { parti_no: d.parti_no, skt: d.skt, kaynak: aciklama });
-    d.adet -= n;
+    dus.run(n, d.id);
     kalan -= n;
   }
-  if (kayit) db.prepare('UPDATE emanet_karekodlari SET parti_no = ? WHERE id = ?').run(JSON.stringify(dagilim), kayit.id);
   if (kalan) partiGiris(e.ilac_id, e.sube_id, kalan, { kaynak: aciklama });
 }
 
@@ -223,7 +216,7 @@ router.get('/mutabakat', (req, res) => {
     .all(subeId, eczane);
   let net = 0;
   const rows = kalemler.map((k) => {
-    const barkodlar = db.prepare("SELECT seri_no, durum FROM emanet_karekodlari WHERE emanet_id = ? AND gtin <> '' ORDER BY id").all(k.id);
+    const barkodlar = db.prepare('SELECT seri_no, durum FROM emanet_karekodlari WHERE emanet_id = ? ORDER BY id').all(k.id);
     const acik = sayilar(k).acik_adet;
     const deger = Math.round(acik * k.alis_fiyati * 100) / 100;
     net += k.yon === 'verilen' ? deger : -deger;
@@ -359,7 +352,7 @@ router.post('/:id/kapat', (req, res) => {
       }
       adetleIade(e, acik_karekodsuz, `Emanet #${e.id} kapanış (${e.karsi_eczane})`);
     }
-    if (sekil === 'mahsup') db.prepare("UPDATE emanet_karekodlari SET durum = 'mahsup' WHERE emanet_id = ? AND durum = 'gitti' AND gtin <> ''").run(e.id);
+    if (sekil === 'mahsup') db.prepare("UPDATE emanet_karekodlari SET durum = 'mahsup' WHERE emanet_id = ? AND durum = 'gitti'").run(e.id);
     adimYaz(e, req.user, sekil, acik_adet, acik_karekodsuz);
     db.exec('COMMIT');
   } catch {

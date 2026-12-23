@@ -11,7 +11,7 @@
     if (!e.adimlar.length) return '';
     const olay = (a) => a.sekil === 'mahsup' ? '{adet} kutu mahsup edildi' : e.yon === 'alinan' ? '{adet} kutu geri verildi' : '{adet} kutu geri geldi';
     return `<ul class="em-adimlar" aria-label="${WebDil.t('Kapatma geçmişi')}">${e.adimlar.map((a) =>
-      `<li><small>${UI.tarih(a.tarih)} · ${UI.esc(a.kullanici)} · ${UI.esc(WebDil.t(olay(a), { adet: a.adet }))}</small></li>`).join('')}</ul>`;
+      `<li><small>${UI.tarih(a.tarih)} · ${UI.esc(a.kullanici || '-')} · ${UI.esc(WebDil.t(olay(a), { adet: a.adet }))}</small></li>`).join('')}</ul>`;
   }
 
   // Açık kutuların tamamını ya da bir kısmını kapatır: karekodsuz kutular adetle, karekodlular okutularak

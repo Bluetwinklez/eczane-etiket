@@ -143,3 +143,67 @@ test('aynı işlem kimliğiyle tekrar gelen kısmi iade kutuyu ikinci kez dönd�
   assert.equal((await kismi(id, { adet: 1 }, eczaci)).status, 404);
   assert.equal(stok(ilac), 3);
 });
+
+test('adımdaki kullanıcı: adı değişince yeni adıyla görünür, hesap silinince adım tarih ve adetle kalır', async () => {
+  const ilac = await urun('Kullanıcılı adım', '8690000055506');
+  const id = await ac(ilac, 3);
+  assert.equal((await kismi(id, { adet: 1 })).status, 200);
+  const kisi = await admin.post('/api/kullanicilar', { kullanici_adi: 'emanetci', sifre: 'emanetciSifre2026', ad_soyad: 'Deneme Kalfa', rol: 'eczaci' });
+  assert.equal(kisi.status, 201, JSON.stringify(kisi.data));
+  db.prepare('UPDATE emanet_adimlari SET kullanici_id = ? WHERE emanet_id = ?').run(kisi.data.id, id);
+  assert.equal((await admin.put(`/api/kullanicilar/${kisi.data.id}`, { ad_soyad: 'Yeni Ad', rol: 'eczaci' })).status, 200);
+  assert.equal((await oku(id)).adimlar[0].kullanici, 'Yeni Ad');
+  assert.equal((await admin.del(`/api/kullanicilar/${kisi.data.id}`)).status, 204);
+  const e = await oku(id);
+  assert.deepEqual([e.adimlar.length, e.adimlar[0].kullanici, e.adimlar[0].adet, e.acik_adet], [1, null, 1, 2]);
+});
+
+test('yedek: adımlar ve çıkış partileri geri yüklenir; bu tabloları olmayan eski yedekte boş kalır', async () => {
+  const { geriYukle, TABLO_SIRASI } = require('../server/yedek');
+  const ilac = await urun('Yedekli emanet', '8690000055507');
+  const id = await ac(ilac, 3);
+  assert.equal((await kismi(id, { adet: 1 })).status, 200);
+  const al = () => JSON.parse(JSON.stringify(Object.fromEntries(TABLO_SIRASI.map((t) => [t, db.prepare(`SELECT * FROM ${t}`).all()]))));
+  const satirlar = () => ['emanet_adimlari', 'emanet_cikis_partileri'].map((t) => db.prepare(`SELECT * FROM ${t} ORDER BY id`).all().map((r) => ({ ...r })));
+  const once = satirlar();
+  const yedek = al();
+  geriYukle(yedek, {});
+  assert.deepEqual(satirlar(), once);
+
+  delete yedek.emanet_adimlari;
+  delete yedek.emanet_cikis_partileri;
+  geriYukle(yedek, {});
+  assert.deepEqual(satirlar(), [[], []]);
+  const once2 = stok(ilac);
+  assert.equal((await kismi(id, { adet: 1 })).status, 200, 'eski yedekten gelen açık emanet adetle kapanır');
+  assert.equal(stok(ilac), once2 + 1);
+});
+
+test('32 sürümündeki veritabanı açılışta emanet adım tablolarını alır; eski emanet aynen kalır', () => {
+  const { execFileSync } = require('node:child_process');
+  const { DatabaseSync } = require('node:sqlite');
+  const { bosDiskDbOlustur } = require('./hiz-fiksturu');
+  const { dbYolu, temizle } = bosDiskDbOlustur('eczam-emanet-sema-');
+  const acDb = () => execFileSync(process.execPath, ['--no-warnings=ExperimentalWarning', '-e', "require('./server/db').baseDb.close()"],
+    { cwd: require('node:path').join(__dirname, '..'), env: { ...process.env, ECZANEM_DB_PATH: dbYolu } });
+  try {
+    acDb();
+    let vt = new DatabaseSync(dbYolu);
+    vt.exec(`DROP TABLE emanet_adimlari; DROP TABLE emanet_cikis_partileri;
+      INSERT INTO ilaclar (id, ad) VALUES (9001, 'Eski ürün');
+      INSERT INTO emanetler (id, sube_id, yon, karsi_eczane, ilac_id, adet) VALUES (9001, 1, 'verilen', 'Deneme Komşu', 9001, 3);
+      PRAGMA user_version = 32`);
+    vt.close();
+    acDb();
+    vt = new DatabaseSync(dbYolu);
+    try {
+      assert.equal(vt.prepare('PRAGMA user_version').get().user_version, 34);
+      assert.equal(vt.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE name IN ('emanet_adimlari', 'emanet_cikis_partileri')").get().n, 2);
+      assert.deepEqual({ ...vt.prepare('SELECT adet, durum FROM emanetler WHERE id = 9001').get() }, { adet: 3, durum: 'acik' });
+    } finally {
+      vt.close();
+    }
+  } finally {
+    temizle();
+  }
+});
