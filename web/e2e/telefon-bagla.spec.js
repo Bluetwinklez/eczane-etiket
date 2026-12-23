@@ -20,7 +20,7 @@ test('Telefonu Bağla menüden ve Sistem kartından açılır, QR kodu eşleşti
   await page.route('**/api/sistem/telefon-baglanti', (rota) => rota.fulfill({ json: durum }));
   await page.setViewportSize({ width: 390, height: 844 });
   await girisYap(page.request, eczam);
-  await page.goto(eczam.base + '/#sistem');
+  await page.goto(eczam.base + '/#sistem?bolum=guvenlik');
   const sistemLinki = page.locator('#https-kart').getByRole('link', { name: 'Telefonu Bağla' });
   await expect(sistemLinki).toHaveAttribute('href', '#telefon-bagla');
   await sistemLinki.click();

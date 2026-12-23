@@ -56,7 +56,7 @@
       'Asistan araç izinlerinde, bu şubede her rolün hangi araçları kullanabileceğini seçip kaydedin. Bir izin değişince açık işlem önizlemelerini yeniden hazırlayın.',
       'Faturaları yapay zekâ ile okuma iznini bu şube için bir kez açın ya da kapatın. Açıkken belge başına onay sorulmaz; kişisel bilgiler maskelenmiş kopya gönderilir.'
     ]],
-    ['sistem', 'Sistem', ['sistem-ozet', 'sunucu-kart', 'hiz-saglik', 'yavas-istekler', 'ayar-aktarim', 'ayar-gecmisi', 'ornek-veri-kart', 'tablo-kart'], [
+    ['sistem', 'Sistem', ['sistem-ozet', 'guncelleme-kart', 'sunucu-kart', 'hiz-saglik', 'yavas-istekler', 'ayar-aktarim', 'ayar-gecmisi', 'ornek-veri-kart', 'tablo-kart'], [
       'Önce sürümü, sunucu saatini, son yedek tarihini ve kayıt sayılarını kontrol edin.',
       'Yavaşlama varsa Hız testini başlat düğmesini kullanın. Yavaş istekler kartıyla hangi işlemin beklettiğine bakın.',
       'Ayarları taşımak için JSON dosyasını dışa aktarın. İçe aktarırken önce ve sonra değerlerini inceleyip yalnızca beklediğiniz değişiklikleri onaylayın.',
@@ -64,14 +64,16 @@
     ]]
   ];
 
-  function ayarGruplariniKur(container) {
+  // Bir seferde tek bölüm görünür (#sistem?bolum=yedek); arama yazılınca eşleşen kartlar bütün bölümlerden gelir
+  function ayarGruplariniKur(container, ilkBolum) {
+    let aktif = AYAR_GRUPLARI.some(([id]) => id === ilkBolum) ? ilkBolum : 'sistem';
     const alan = container.querySelector('#ayar-gruplari');
     const nav = container.querySelector('#ayar-atlama');
     const gruplar = AYAR_GRUPLARI.map(([id, baslik, kartIdleri, adimlar]) => {
       const bolum = document.createElement('section');
       bolum.id = `ayar-grup-${id}`;
       bolum.innerHTML = `<h2 tabindex="-1">${UI.esc(baslik)}</h2>
-        <details class="card ayar-rehber"><summary>Nasıl kullanılır?</summary>
+        <details class="ayar-rehber"><summary>Nasıl kullanılır?</summary>
           <ol>${adimlar.map((adim) => `<li>${UI.esc(adim)}</li>`).join('')}</ol>
         </details>`;
       const rehber = bolum.querySelector('.ayar-rehber');
@@ -79,16 +81,18 @@
       bolum.append(...kartlar);
       alan.append(bolum);
       const link = document.createElement('a');
-      link.className = 'hap-link';
       link.href = `#${bolum.id}`;
       link.textContent = baslik;
       link.addEventListener('click', (e) => {
         e.preventDefault();
-        bolum.querySelector('h2').focus({ preventScroll: true });
-        bolum.scrollIntoView({ block: 'start' });
+        aktif = id;
+        arama.value = '';
+        suz();
+        history.replaceState(history.state, '', `#sistem?bolum=${id}`);
+        bolum.querySelector('h2').focus();
       });
       nav.append(link);
-      return { baslik, bolum, rehber, kartlar, link };
+      return { id, baslik, bolum, rehber, kartlar, link };
     });
 
     const arama = container.querySelector('#ayar-arama');
@@ -97,7 +101,7 @@
       const sorgu = aramaKatla(arama.value);
       const kelimeler = sorgu ? sorgu.split(' ') : [];
       let bulunan = 0;
-      for (const { baslik, bolum, rehber, kartlar, link } of gruplar) {
+      for (const { id, baslik, bolum, rehber, kartlar, link } of gruplar) {
         let eslesen = 0;
         for (const kart of kartlar) {
           const metinler = [...kart.querySelectorAll('h3, label, [data-ayar-aciklama]')].map((oge) => oge.textContent);
@@ -107,8 +111,10 @@
           kart.toggleAttribute('data-ayar-eslesme', Boolean(sorgu && eslesme && !kart.hidden));
           if (eslesme && !kart.hidden) eslesen++;
         }
-        bolum.hidden = eslesen === 0;
-        link.hidden = bolum.hidden;
+        link.hidden = eslesen === 0;
+        bolum.hidden = sorgu ? link.hidden : id !== aktif;
+        if (!sorgu && id === aktif) link.setAttribute('aria-current', 'true');
+        else link.removeAttribute('aria-current');
         rehber.hidden = Boolean(sorgu);
         bulunan += eslesen;
       }
@@ -132,7 +138,7 @@
 
   function yonlendirmeKarti(id, baslik, aciklama, adres, etiket, sozcukler = '') {
     return `<div class="card" id="${id}" data-ayar-sozcukleri="${sozcukler}"><h3>${baslik}</h3>
-      <p class="form-ipucu" data-ayar-aciklama>${aciklama}</p><a class="hap-link" href="${adres}">${etiket}</a></div>`;
+      <p class="form-ipucu" data-ayar-aciklama>${aciklama}</p><a class="hap-link ikincil-link" href="${adres}">${etiket}</a></div>`;
   }
 
   function ayarOnayi(baslik, icerik, eylem, uygula) {
@@ -1040,17 +1046,21 @@
 
   const view = {
     aramaKatla,
-    async render(container) {
+    async render(container, ctx) {
       const d = await Api.get('/api/sistem/durum');
       const yedekYasi = d.son_yedek ? Math.floor((Date.now() - new Date(d.son_yedek.tarih).getTime()) / 3600000) : null;
       container.innerHTML = `
-        <div class="card">
-          <label for="ayar-arama">Ayarlarda ara</label>
-          <input type="search" id="ayar-arama" placeholder="Örneğin yedek, yazıcı veya iki adımlı giriş" aria-controls="ayar-gruplari" />
-          <nav class="toolbar" id="ayar-atlama" aria-label="Ayar bölümleri"></nav>
+        <div class="ayar-duzen">
+          <div class="ayar-yan">
+            <label for="ayar-arama" class="gizli-metin">Ayarlarda ara</label>
+            <input type="search" id="ayar-arama" placeholder="Ayarlarda ara: yedek, yazıcı…" aria-controls="ayar-gruplari" />
+            <nav id="ayar-atlama" aria-label="Ayar bölümleri"></nav>
+          </div>
+          <div class="ayar-icerik">
+            <p class="card" role="status" id="ayar-sonuc-yok" hidden>Aramanıza uygun ayar bulunamadı.</p>
+            <div id="ayar-gruplari"></div>
+          </div>
         </div>
-        <p class="card" role="status" id="ayar-sonuc-yok" hidden>Aramanıza uygun ayar bulunamadı.</p>
-        <div id="ayar-gruplari"></div>
         ${yonlendirmeKarti('isletme-kart', 'İşletme ayarları', 'Kasiyer indirim üst sınırını, kör kasa kapanışını ve döviz kurlarını düzenleyin.', '#kullanicilar', 'İşletme ayarlarını aç', 'şube eczane kasa satış usd eur gbp')}
         ${yonlendirmeKarti('kullanicilar-kart', 'Kullanıcı ve şube yönetimi', 'Kullanıcıları, rollerini ve bağlı oldukları şubeleri düzenleyin.', '#kullanicilar', 'Kullanıcıları aç', 'yetki hesap personel')}
         ${yonlendirmeKarti('etiket-kart', 'Raf ve fiyat etiketleri', 'Etiket ölçüsünü seçin ve yazdırmak için etiket hazırlayın.', '#etiketler', 'Raf etiketlerini aç', 'barkod ölçü çıktı yazıcı')}
@@ -1196,7 +1206,7 @@
           </tbody></table>
         </div>`;
 
-      ayarGruplariniKur(container);
+      ayarGruplariniKur(container, ctx?.sorgu?.get('bolum'));
       gorunumAraclari(container);
       ayarAktarimAraclari(container);
       ornekVeriAraclari(container);

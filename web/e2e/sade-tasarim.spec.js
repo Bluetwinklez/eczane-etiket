@@ -1,7 +1,10 @@
 /* global document, window, innerHeight, getComputedStyle -- page.evaluate icindeki kod tarayicida calisir */
 // Sadeleştirilen ekranlar: asıl içerik kaydırmadan görünür, aynı işlem iki kez durmaz, taşınan her işleve
 // en çok iki tıkla ulaşılır, menüler klavyeyle çalışır ve sabit düğmeler içeriğin üstünü örtmez.
+const { AxeBuilder } = require('@axe-core/playwright');
 const { test, expect, girisYap } = require('./yardimcilar');
+
+test.use({ reducedMotion: 'reduce' });
 
 function faturaEkle(eczam, adet = 12) {
   const bugun = new Date().toISOString().slice(0, 10);
@@ -203,4 +206,38 @@ test('hızlı satış: masaüstünde şeritten ve F9 ile, telefonda "Tüm menü"
   await page.locator('#alt-menu-btn').click();
   await page.locator('#nav-hizli-satis').click();
   await expect(pencere).toBeVisible();
+});
+
+test('sistem durumu: tek bölüm görünür, bölüm adresi ve arama çalışır, dokuz bölüm iki temada kontrastı geçer', async ({ page, eczam }) => {
+  test.setTimeout(120000);
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await girisYap(page.request, eczam);
+  await page.goto(eczam.base + '/#sistem');
+  const bolumler = page.locator('#ayar-gruplari > section:visible');
+  await expect(bolumler).toHaveCount(1);
+  await expect(page.locator('#sistem-ozet')).toBeInViewport({ ratio: 1 });
+  await expect(page.locator('.ayar-rehber:visible')).toHaveCount(1);
+  expect(await tekrarlar(page, DUGMELER)).toEqual([]);
+  await page.waitForLoadState('networkidle');
+  for (const link of await page.locator('#ayar-atlama a').all()) {
+    await link.click();
+    await expect(link).toHaveAttribute('aria-current', 'true');
+    await expect(bolumler).toHaveCount(1);
+    await expect(page.locator(await link.getAttribute('href'))).toBeVisible();
+    for (const tema of ['light', 'dark']) {
+      await page.evaluate((t) => document.documentElement.setAttribute('data-theme', t), tema);
+      const { violations } = await new AxeBuilder({ page }).include('.ayar-duzen').withRules(['color-contrast']).analyze();
+      expect(violations.flatMap((v) => v.nodes.map((n) => n.html)), `${await link.textContent()} ${tema}`).toEqual([]);
+    }
+  }
+  await page.goto(eczam.base + '/#anasayfa');
+  await page.goto(eczam.base + '/#sistem?bolum=yedek');
+  await expect(page.locator('#ayar-grup-yedek')).toBeVisible();
+  await expect(bolumler).toHaveCount(1);
+  // Arama bölüm sınırı tanımaz
+  await page.locator('#ayar-arama').fill('fatura');
+  await expect(page.locator('#fatura-klasoru')).toBeVisible();
+  await expect(page.locator('#fatura-yz-izin-kart')).toBeVisible();
+  await page.locator('#ayar-arama').press('Escape');
+  await expect(bolumler).toHaveCount(1);
 });

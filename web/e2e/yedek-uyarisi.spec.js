@@ -32,7 +32,7 @@ for (const [genislik, dil] of [[390, 'tr'], [1024, 'en']]) {
     expect((await new AxeBuilder({ page }).include('.card:has(#yedek-saglam)').analyze()).violations.map((v) => v.id)).toEqual([]);
 
     yanit = saglik();
-    await kart.locator('a[href="#sistem"]').focus();
+    await kart.locator('a[href="#sistem?bolum=yedek"]').focus();
     await page.keyboard.press('Enter');
     await yanit;
     await expect(page.locator('#ys-saglam')).toHaveText(metin);

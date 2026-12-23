@@ -16,7 +16,7 @@ function hazirla(vt) {
 test('kaynak faturaya gidilir; tek kural kapatılır ve son sıfırlama bir kez geri alınır', async ({ page, eczam }) => {
   const id = hazirla(eczam.veritabani);
   await girisYap(page.request, eczam);
-  await page.goto(eczam.base + '/#sistem');
+  await page.goto(eczam.base + '/#sistem?bolum=guvenlik');
   const kart = page.locator('#fatura-ogrenme');
   await expect(kart).toBeVisible();
   await expect(kart).toContainText('2026-12-20 10:00:00');
@@ -42,7 +42,7 @@ test('kaynak faturaya gidilir; tek kural kapatılır ve son sıfırlama bir kez 
 test('aylık kullanım fiyat girilince TL gösterir; belge kartı başarısız çağrıyı içerir', async ({ page, eczam }) => {
   const id = hazirla(eczam.veritabani);
   await girisYap(page.request, eczam);
-  await page.goto(eczam.base + '/#sistem');
+  await page.goto(eczam.base + '/#sistem?bolum=guvenlik');
   const kart = page.locator('#fatura-yz-kullanim');
   await expect(kart).toContainText('100 giriş / 50 çıkış');
   await expect(kart).toContainText('TL hesaplanmadı');
@@ -63,7 +63,7 @@ test('aylık kullanım fiyat girilince TL gösterir; belge kartı başarısız �
 test('öğrenme ve kullanım alanları açık ve koyu temada kontrastı geçer', async ({ page, eczam }) => {
   const id = hazirla(eczam.veritabani);
   await girisYap(page.request, eczam);
-  await page.goto(eczam.base + '/#sistem');
+  await page.goto(eczam.base + '/#sistem?bolum=guvenlik');
   await page.getByRole('button', { name: 'Kurallar ve kaynaklar' }).click();
   for (const tema of ['light', 'dark']) {
     await page.evaluate((t) => document.documentElement.setAttribute('data-theme', t), tema);

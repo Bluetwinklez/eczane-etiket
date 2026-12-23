@@ -2,6 +2,7 @@
 const WebDil = (() => {
   const ANAHTAR = 'eczam:web:dil';
   const EN = {
+    "Ayarlarda ara: yedek, yazıcı…": "Search settings: backup, printer…",
     "Fatura bölümleri": "Invoice sections",
     "Onay bekleyen (tüm tarihler)": "Awaiting approval (all dates)",
     "Yükleme kuyruğu": "Upload queue",

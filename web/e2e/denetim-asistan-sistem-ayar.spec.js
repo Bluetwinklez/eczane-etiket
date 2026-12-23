@@ -21,7 +21,7 @@ test.afterEach(() => G.sifirla());
 
 test('iki adımlı giriş ilkesi reddedildiğinde kutu kayıtlı değere döner', async ({ page, eczam }) => {
   await girisYap(page.request, eczam);
-  await page.goto(eczam.base + '/#sistem');
+  await page.goto(eczam.base + '/#sistem?bolum=guvenlik');
   const kutu = page.locator('#iki-adim-zorunlu');
   await expect(kutu).toBeVisible();
   await expect(kutu).not.toBeChecked();
