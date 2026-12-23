@@ -37,9 +37,13 @@ test('masaüstünde tutar elle yazılırsa korunur ve fark satırda ve özette h
   await satir.locator('[data-a="tutar"]').fill('151');
   await satir.locator('[data-a="tutar"]').fill('150');
   await satir.locator('[data-a="miktar"]').fill('20');
-  await expect(satir.locator('.fa-tutar-fark')).toContainText('miktar × fiyat: ₺3');
+  await expect(satir.locator('.fa-tutar-fark')).toHaveText('miktar × fiyat: 299,99 TL');
   await expect(satir.locator('[data-a="tutar"]')).toHaveValue('150');
   await expect(page.locator('#fa-sabit-toplam [data-t="fark"]')).toHaveText('✗ 1 satırda tutar, miktar × fiyatla uyuşmuyor');
+  // Belge toplamı da tutmuyorsa ikisi birlikte görünür
+  await satir.locator('[data-a="tutar"]').fill('100');
+  await expect(page.locator('#fa-sabit-toplam [data-t="fark"]')).toContainText('✗ Fark:');
+  await expect(page.locator('#fa-sabit-toplam')).toContainText('✗ 1 satırda tutar, miktar × fiyatla uyuşmuyor');
 });
 
 test('telefonda miktar değişince tutar yeniden hesaplanır; elle yazılan tutarın farkı formda görünür', async ({ page, eczam }) => {
@@ -52,7 +56,7 @@ test('telefonda miktar değişince tutar yeniden hesaplanır; elle yazılan tuta
   const form = pencere.locator('.ft-kalem-form');
   await form.getByLabel('Tutar', { exact: true }).fill('140');
   await form.getByLabel('Miktar').fill('20');
-  await expect(form.locator('[data-kalem-fark]')).toContainText('Tutar uyuşmuyor. Miktar × fiyat: ₺3');
+  await expect(form.locator('[data-kalem-fark]')).toContainText('Tutar uyuşmuyor. Miktar × fiyat: 299,99 ₺');
   await form.getByLabel('Tutar', { exact: true }).fill('');
   await form.getByLabel('Miktar').fill('2');
   await form.getByLabel('Miktar').fill('20');

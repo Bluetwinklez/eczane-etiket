@@ -21,13 +21,13 @@ for (const yer of ['masaüstü', 'telefon']) test(`${yer}: bedelsiz satır fiyat
     await page.goto(`${eczam.base}/#mal-kabul`);
     await page.locator('#ef-aktar').click();
     await page.locator('#mk-kaydet').click();
-    const soru = page.getByRole('dialog', { name: 'Alış fiyatı çok düştü' });
+    const soru = page.getByRole('alertdialog', { name: 'Alış fiyatı çok düştü' });
     await expect(soru).toContainText('Düşen Sentetik 20,00 → 5,00 TL');
     expect(stok(dusen)).toBe(0);
     await soru.getByRole('button', { name: 'Yeni fiyatı yaz' }).click();
     const satirlar = page.getByRole('dialog', { name: 'Alış fiyatı değişen ürünler' }).locator('tbody tr');
     await expect(satirlar).toHaveCount(1);
-    await expect(satirlar).toContainText('Düşen Sentetik₺20,00₺5,00');
+    await expect(satirlar).toContainText('Düşen Sentetik20,00 TL5,00 TL');
   } else {
     await page.setViewportSize({ width: 390, height: 844 });
     const sorular = [];

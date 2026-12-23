@@ -44,7 +44,7 @@ for (const tema of ['light', 'dark']) test(`faturasız giriş faturaya bağlanı
   await page.keyboard.press('Enter');
   expect((await yanit).status()).toBe(200);
   const fiyatlar = page.getByRole('dialog', { name: 'Alış fiyatı değişen ürünler' });
-  await expect(fiyatlar.locator('tbody tr')).toContainText(['₺10,00₺22,00']);
+  await expect(fiyatlar.locator('tbody tr')).toContainText(['10,00 TL22,00 TL']);
   await fiyatlar.getByRole('button', { name: 'Şimdilik değiştirme' }).click();
   await expect(page.locator('.modal')).toHaveCount(0);
   expect(stok()).toBe(6);

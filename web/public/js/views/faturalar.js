@@ -1982,7 +1982,7 @@
             <tbody>${f.kalemler.map(satirHtml).join('')}</tbody>
             <tfoot><tr><td colspan="${KOLON.length + 1}"><span id="fa-ozet" class="form-ipucu"></span> <button type="button" class="secondary" id="fa-toplam-doldur" title="Faturanın KDV hariç, KDV ve ödenecek toplam alanlarını satırların toplamıyla doldurur">Toplamları satırlardan doldur</button></td></tr></tfoot></table></div>
           <div class="fa-sabit-toplam" id="fa-sabit-toplam" role="group" aria-label="Fatura toplam özeti">
-            <span data-t="faturada"></span><span data-t="hesaplanan"></span><span data-t="fark"></span><span data-t="kontrol"></span><span data-t="eslesmeyen"></span><span data-t="adet"></span>
+            <span data-t="faturada"></span><span data-t="hesaplanan"></span><span data-t="fark"></span><span data-t="tutarsiz"></span><span data-t="kontrol"></span><span data-t="eslesmeyen"></span><span data-t="adet"></span>
           </div>
           <div class="modal-actions" style="justify-content:space-between;flex-wrap:wrap">
             <button type="button" class="secondary" id="fa-ekle" title="Alt+N">+ Satır ekle</button>
@@ -2260,7 +2260,11 @@
       yaz('faturada', `Faturada yazan: ${o.faturada === null ? 'okunmadı' : UI.tl(o.faturada)}`);
       yaz('hesaplanan', `Hesaplanan: ${UI.tl(o.hesaplanan)}`);
       const tutarsiz = satirlarEl().filter((tr) => !tr.querySelector('.fa-tutar-fark').hidden).length;
-      if (tutarsiz) yaz('fark', WebDil.t('✗ {n} satırda tutar, miktar × fiyatla uyuşmuyor', { n: tutarsiz }), 'badge danger');
+      const satirUyarisi = tutarsiz ? WebDil.t('✗ {n} satırda tutar, miktar × fiyatla uyuşmuyor', { n: tutarsiz }) : '';
+      // Toplam tutsa bile yanlış satır varken "Fark yok" yazılmaz; fark varken satır uyarısı onun yanında ayrıca görünür
+      const farkYerine = satirUyarisi && o.fark === 0;
+      yaz('tutarsiz', farkYerine ? '' : satirUyarisi, satirUyarisi && !farkYerine ? 'badge danger' : '');
+      if (farkYerine) yaz('fark', satirUyarisi, 'badge danger');
       else yaz('fark', o.fark === null ? '⚠ Fark: hesaplanamadı' : o.fark === 0 ? '✓ Fark yok' : `✗ Fark: ${UI.tl(o.fark)}`, `badge ${o.fark === null ? 'warn' : o.fark === 0 ? 'ok' : 'danger'}`);
       yaz('kontrol', `${o.kontrol ? '⚠' : '✓'} Kontrol bekleyen alan: ${o.kontrol}`, `badge ${o.kontrol ? 'warn' : 'ok'}`);
       yaz('eslesmeyen', `${o.eslesmeyen ? '⚠' : '✓'} Eşleşmeyen ürün: ${o.eslesmeyen}`, `badge ${o.eslesmeyen ? 'warn' : 'ok'}`);

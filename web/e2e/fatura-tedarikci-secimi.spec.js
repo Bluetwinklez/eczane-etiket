@@ -11,7 +11,8 @@ async function xmlFaturasi(page, eczam) {
   expect(y.status()).toBe(201);
   const { id } = await y.json();
   const urun = db.prepare("SELECT id FROM ilaclar WHERE ad LIKE 'Parol%' LIMIT 1").get().id;
-  db.prepare('UPDATE fatura_kalemleri SET ilac_id = ? WHERE fatura_id = ?').run(urun, id);
+  // Örnek faturada başka ürünün barkodu da var; barkodu başka ürüne ait satır stoğa girmez
+  db.prepare('UPDATE fatura_kalemleri SET ilac_id = ?, barkod = NULL WHERE fatura_id = ?').run(urun, id);
   db.prepare("DELETE FROM tedarikciler WHERE vergi_no = '4560012345'").run();
   const stok = () => db.prepare('SELECT COALESCE(SUM(miktar), 0) AS m FROM ilac_partileri WHERE ilac_id = ? AND sube_id = 1').get(urun).m;
   const borc = (ted) => db.prepare('SELECT tip, tutar FROM tedarikci_hareketleri WHERE tedarikci_id = ?').all(ted).map((h) => ({ ...h }));
@@ -58,7 +59,7 @@ test('eskiden borcu yazılmamış fatura Ödemeler ve Tedarikçiler ekranında g
   await expect(page.getByRole('heading', { name: 'Stoğa alındı, borcu yazılmadı (1)' })).toBeVisible();
   await page.goto(`${eczam.base}/#faturalar?sekme=odemeler`);
   const kart = page.locator('[data-borcsuz]');
-  await expect(kart).toContainText('₺521,40');
+  await expect(kart).toContainText('521,40 TL');
   await kart.getByRole('button', { name: 'Borcu yaz' }).click();
   const pencere = page.getByRole('dialog', { name: 'Tedarikçiyi seçin' });
   await pencere.getByLabel('Faturadaki bilgilerle yeni tedarikçi aç').check();
