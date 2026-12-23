@@ -2,7 +2,7 @@
 const fs = require('fs');
 const path = require('path');
 const { db, ayarOku, verifyPassword } = require('./db');
-const { otomatikYedekleriListele, yedekDosyaYolu, sonYedekDogrulama, yerelYedekOku, yerelYedekSifreliMi } = require('./yedek');
+const { otomatikYedekleriListele, yedekDosyaYolu, sonYedekDogrulama, sonYedekEksigi, yerelYedekOku, yerelYedekSifreliMi } = require('./yedek');
 const eArsiv = require('./eArsiv');
 const bulut = require('./bulutYedek');
 const agirIs = require('./agirIs');
@@ -100,13 +100,16 @@ async function yedekSaglik() {
   sonuc.son_geri_yukleme_testi = sonYedekDogrulama();
   const b = bulut.disaAcik(bulut.ayarlar());
   sonuc.bulut = { aktif: Boolean(b.aktif && b.klasor), son: b.son || null };
+  // Son yedeğin ve bulut kopyasının dışında kalan belge ve fatura asılları
+  sonuc.eksik_dosya = son ? sonYedekEksigi() : null;
+  sonuc.bulut_eksik_dosya = (sonuc.bulut.aktif && b.son?.durum === 'tamam' && b.son.eksik) || null;
   sonuc.son_saglam = sonSaglamYedek(liste, sonuc);
   const saglamYas = sonuc.son_saglam ? (Date.now() - Date.parse(sonuc.son_saglam)) / SAAT : Infinity;
   // Günlük yedek alınamıyor: hata var ve bir günden uzun süredir sağlam yedek yok. Üç gün beklenmeden ana sayfada söylenir.
   sonuc.alinamiyor = Boolean(sonuc.hata) && saglamYas > 26;
   const bulutHatali = sonuc.bulut.aktif && b.son?.durum === 'hata';
   // Genel durum: iyi / uyari / kritik
-  sonuc.durum = !sonuc.otomatik_acik || !son || sonuc.gecerli === false || sonuc.son_geri_yukleme_testi?.basarili === false || sonuc.yas_saat > 72 || sonuc.alinamiyor ? 'kritik' : sonuc.yas_saat > 26 || sonuc.hata || !sonuc.bulut.aktif || bulutHatali || !sonuc.yerel_sifreli ? 'uyari' : 'iyi';
+  sonuc.durum = !sonuc.otomatik_acik || !son || sonuc.gecerli === false || sonuc.son_geri_yukleme_testi?.basarili === false || sonuc.yas_saat > 72 || sonuc.alinamiyor ? 'kritik' : sonuc.yas_saat > 26 || sonuc.hata || sonuc.eksik_dosya || sonuc.bulut_eksik_dosya || !sonuc.bulut.aktif || bulutHatali || !sonuc.yerel_sifreli ? 'uyari' : 'iyi';
   return sonuc;
 }
 

@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { pipeline } = require('node:stream/promises');
 const { DatabaseSync } = require('node:sqlite');
+const { setImmediate: sonrakiTur } = require('node:timers/promises');
 
 const MB = 1024 * 1024;
 // bosAlan testlerde değiştirilir.
@@ -37,6 +38,26 @@ function alanDenetle(dizin, gereken) {
     return; // Boş alanı bildirmeyen diskte yazma hatası yine yakalanır
   }
   if (bos < gereken + sinirlar.payAlan) throw kullaniciHatasi(YER_YOK, 'YEDEK_YER_YOK');
+}
+
+// Çok dosyalı bir işin adımlarını (üreteç) sonuna kadar yürütür. parcali: arada olay döngüsüne sıra verilir, kasalar
+// yanıt alır; sonuç o zaman söz (promise) olarak döner. Adım true verirse süreye bakılmadan sıra verilir.
+function adimlariYurut(adimlar, parcali = false) {
+  if (parcali) return parcaParca(adimlar);
+  for (;;) {
+    const { done, value } = adimlar.next();
+    if (done) return value;
+  }
+}
+async function parcaParca(adimlar) {
+  let bas = performance.now();
+  for (;;) {
+    const { done, value } = adimlar.next();
+    if (done) return value;
+    if (value !== true && performance.now() - bas <= 10) continue;
+    await sonrakiTur();
+    bas = performance.now();
+  }
 }
 
 const BOSLUK = new Set([0x20, 0x09, 0x0a, 0x0d]);
@@ -232,6 +253,8 @@ class AsamaListesi {
     return JSON.parse(this.baglanti.prepare('SELECT veri FROM satirlar WHERE id = ?').get(this.ilk + sira).veri);
   }
 }
+// Doğrulanan belgenin içeriğini sonra yeniden verir. Ayrı işlevdir: aynı kapsamdaki tamponu tutsaydı bütün belgeler bellekte birikirdi.
+const icerikOkuyucu = (liste, sira) => () => Buffer.from((Array.isArray(liste) ? liste[sira] : liste.oku(sira)).veri, 'base64');
 const listeMi = (v) => Array.isArray(v) || v instanceof AsamaListesi;
 
 function dosyaAc(yol) {
@@ -299,7 +322,7 @@ async function asamayaYaz({ yol, sifre, dizin }) {
     // Yarım kalırsa dosya silinir; geri alma günlüğü ve disk eşitlemesi gerekmez.
     baglanti.exec('PRAGMA journal_mode = OFF; PRAGMA synchronous = OFF; CREATE TABLE satirlar (id INTEGER PRIMARY KEY, veri TEXT NOT NULL); BEGIN');
     const ekle = baglanti.prepare('INSERT INTO satirlar (id, veri) VALUES (?, ?)');
-    const ozet = { ust: {}, tablolar: [], belgeler: null, ozgun: null, bayt: 0 };
+    const ozet = { ust: {}, tablolar: [], belgeler: null, ozgun: null, ozgunDisarida: [], bayt: 0 };
     let sira = 0;
     let acik;
     const ayirici = new YedekAyirici({
@@ -321,7 +344,10 @@ async function asamayaYaz({ yol, sifre, dizin }) {
         if (p[0] === 'tablolar') {
           throw kullaniciHatasi(p.length === 2 ? `"${p[1]}" tablosu bozuk (liste değil).` : TUR_YANLIS);
         }
-        if (p.length > 1) return; // yedeğe sığmayan özgün belgelerin listesi geri yüklemede kullanılmaz
+        if (p.length > 1) {
+          if (p[1] === 'disarida' && Array.isArray(deger)) ozet.ozgunDisarida = deger; // yalnızca kaç dosyanın eksik olduğunu söylemek için
+          return;
+        }
         ozet.ust[p[0]] = deger;
         if (p[0] !== 'yedek_surumu' && p[0] !== 'sema_surumu') return;
         try {
@@ -381,7 +407,7 @@ function asamaAc(dizin, ozet) {
       ...ozet.ust,
       tablolar,
       ...(ozet.belgeler ? { belge_dosyalari: liste(ozet.belgeler) } : {}),
-      ...(ozet.ozgun ? { fatura_ozgun_dosyalari: { dosyalar: liste(ozet.ozgun) } } : {})
+      ...(ozet.ozgun ? { fatura_ozgun_dosyalari: { dosyalar: liste(ozet.ozgun), disarida: ozet.ozgunDisarida } } : {})
     },
     kapat: () => baglanti.close()
   };
@@ -402,7 +428,7 @@ async function hazirla({ yol, sifre, dizin, tam = false }) {
     try {
       tablolar = require('./totpYedek').yedekTotpAc(veri.tablolar, veri.totp_kasasi);
       Y.yedekDogrula(tablolar);
-      require('./belgeDosyalari').yuklemeyeHazirla(tablolar, veri.belge_dosyalari);
+      require('./belgeDosyalari').yuklemeyeHazirla(tablolar, veri.belge_dosyalari, { disarida: veri.belge_disarida });
       require('./faturaBelge').yuklemeyeHazirla(tablolar, veri.fatura_ozgun_dosyalari);
     } catch (err) {
       throw kullaniciHatasi(err.message);
@@ -436,4 +462,4 @@ async function geciciKalintilariSil() {
   }
 }
 
-module.exports = { YER_YOK, BOZUK, TUR_YANLIS, yerHatasiMi, geciciKalintilariSil, sinirlar, YedekAyirici, AsamaListesi, listeMi, alanDenetle, asamaAc, hazirla, tabloSayilari };
+module.exports = { adimlariYurut, icerikOkuyucu, YER_YOK, BOZUK, TUR_YANLIS, yerHatasiMi, geciciKalintilariSil, sinirlar, YedekAyirici, AsamaListesi, listeMi, alanDenetle, asamaAc, hazirla, tabloSayilari };

@@ -38,6 +38,9 @@ function sifrele(metin, sifre) {
 
 const sifreliYedekMi = (tampon) => tampon.subarray(0, IMZA.length).equals(IMZA);
 
+// Açılınca tek metne sığmayan (yaklaşık 512 MB) yedek bozuk değildir; dosyadan akışla geri yüklenir
+const BUYUK_KODLARI = new Set(['ERR_STRING_TOO_LONG', 'ERR_BUFFER_TOO_LARGE']);
+
 // Sifreli (.eczam), gzip (.json.gz) ya da duz JSON yedegi metne cevirir
 function yedegiAc(tampon, sifre) {
   if (sifreliYedekMi(tampon)) {
@@ -54,7 +57,8 @@ function yedegiAc(tampon, sifre) {
     d.setAuthTag(etiket);
     try {
       return zlib.gunzipSync(Buffer.concat([d.update(tampon.subarray(o + 44)), d.final()])).toString('utf8');
-    } catch {
+    } catch (err) {
+      if (BUYUK_KODLARI.has(err.code)) throw err;
       const e = new Error('Şifre yanlış ya da dosya bozuk');
       e.kullanici = true;
       throw e;
@@ -140,4 +144,4 @@ function bulutSonucuYaz(sonuc, tarih) {
   ayarlariYaz({ son: { ...sonuc, tarih, ...(sonBasarili ? { son_basarili: sonBasarili } : {}) } });
 }
 
-module.exports = { IMZA, anahtar, sifreliYedekMi, ayarlar, ayarlariYaz, disaAcik, sifrele, yedegiAc, yedekCozuculeri, klasorAdaylari, bulutYedekleri, bulutHedefi, bulutuTamamla, bulutSonucuYaz };
+module.exports = { BUYUK_KODLARI, IMZA, anahtar, sifreliYedekMi, ayarlar, ayarlariYaz, disaAcik, sifrele, yedegiAc, yedekCozuculeri, klasorAdaylari, bulutYedekleri, bulutHedefi, bulutuTamamla, bulutSonucuYaz };

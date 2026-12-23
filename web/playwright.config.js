@@ -92,6 +92,7 @@ module.exports = defineConfig({
       'transfer-eksik.spec.js',
       'buyuk-yedek.spec.js',
       'yedek-uyarisi.spec.js',
+      'yedek-eksik-belge.spec.js',
       'emanet-iade.spec.js',
       'kapanis-sonrasi.spec.js',
     ], use: { ...devices['Desktop Chrome'] } },

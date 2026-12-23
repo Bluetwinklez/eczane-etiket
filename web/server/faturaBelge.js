@@ -8,7 +8,7 @@ const path = require('node:path');
 const os = require('node:os');
 const { createHash, randomUUID } = require('node:crypto');
 const { db, dbContext } = require('./db');
-const { listeMi } = require('./yedekAkisi');
+const { listeMi, adimlariYurut, icerikOkuyucu } = require('./yedekAkisi');
 
 const MB = 1024 * 1024;
 const TURLER = {
@@ -29,7 +29,6 @@ const METIN_KATMANI_SINIRI = 3 * MB;
 const SAYFA_METIN_ESIGI = 16;
 const PAKET_TOPLAM_SINIRI = 200 * MB;
 const PAKET_ADET_SINIRI = 5000;
-const YEDEK_SINIRI = 150 * MB;
 // Rol yetkileri sunucuda uygulanır. Kasiyer fatura ve maliyet göremez.
 const OZGUN_YETKILERI = { indir: ['admin', 'eczaci'], pakete_ekle: ['admin'] };
 
@@ -112,8 +111,8 @@ function dosyaYaz(subeId, veri, uzanti) {
   if (dosyaGecerliMi(yol, veri.length, sha256)) return { sha256, yol, yeni: false };
   fs.mkdirSync(path.dirname(yol), { recursive: true, mode: 0o700 });
   const gecici = `${yol}.${randomUUID()}.tmp`;
-  fs.writeFileSync(gecici, veri, { mode: 0o600, flag: 'wx' });
   try {
+    fs.writeFileSync(gecici, veri, { mode: 0o600, flag: 'wx' });
     fs.renameSync(gecici, yol);
   } catch (err) {
     fs.rmSync(gecici, { force: true });
@@ -451,18 +450,33 @@ function paketOzgunBelgeleri(subeId, faturaIdleri) {
 }
 
 // ---- Yedek ----
-// Dosyaları teker teker verir; sığmayan ya da okunamayan belgenin numarası disarida listesine eklenir.
-function* yedekParcalari(kayitlar, disarida) {
+// Aynı dosyayı gösteren kayıtlardan yalnız ilki: yedeğe her dosya bir kez girer
+function* tekDosyalar(kayitlar) {
   const gorulen = new Set();
-  let toplam = 0;
   for (const k of kayitlar) {
     const anahtar = `${k.sube_id}:${k.sha256}:${k.uzanti}`;
     if (gorulen.has(anahtar)) continue;
     gorulen.add(anahtar);
-    if (toplam + k.boyut > YEDEK_SINIRI) {
-      disarida.push(k.id);
-      continue;
-    }
+    yield k;
+  }
+}
+// İçeriği okumadan ayırır: [yerinde duran ve boyutu kaydıyla aynı olan dosyalar, ötekilerin kayıt numaraları]
+function dosyasinaGore(kayitlar) {
+  const olan = [];
+  const olmayan = [];
+  for (const k of tekDosyalar(kayitlar)) {
+    let durum;
+    try {
+      durum = fs.lstatSync(dosyaYolu(k.sube_id, k.sha256, k.uzanti));
+    } catch { /* yok ya da açılamıyor */ }
+    if (durum?.isFile() && durum.size === k.boyut) olan.push(k);
+    else olmayan.push(k.id);
+  }
+  return [olan, olmayan];
+}
+// Dosyaları teker teker verir; okunamayan belgenin numarası disarida listesine eklenir.
+function* yedekParcalari(kayitlar, disarida = []) {
+  for (const k of tekDosyalar(kayitlar)) {
     let veri;
     try {
       veri = dosyaOku(k);
@@ -470,24 +484,21 @@ function* yedekParcalari(kayitlar, disarida) {
       disarida.push(k.id);
       continue;
     }
-    toplam += veri.length;
     yield { sube_id: k.sube_id, sha256: k.sha256, uzanti: k.uzanti, veri: veri.toString('base64') };
   }
-}
-function yedegeAl(kayitlar) {
-  const disarida = [];
-  return { dosyalar: [...yedekParcalari(kayitlar, disarida)], disarida };
 }
 
 // Geri yüklemeden önce doğrular; dönen işlev dosyaları yazar ({ geriAl, tamamla }).
 // Yedekte dosyası olmayan kayıt geri yüklenir; dosya yoksa indirmede açıkça "bulunamadı" denir.
-function yuklemeyeHazirla(tablolar, paket) {
+// parcali: adımlar olay döngüsüne sıra vererek yürür ve söz (promise) döner.
+const yuklemeyeHazirla = (tablolar, paket, { parcali = false } = {}) => adimlariYurut(hazirlamaAdimlari(tablolar, paket, parcali), parcali);
+
+function* hazirlamaAdimlari(tablolar, paket, parcali) {
   const kayitlar = Array.isArray(tablolar?.fatura_ozgun_belgeleri) ? tablolar.fatura_ozgun_belgeleri : [];
   if (paket === undefined || paket === null) return null;
   if (typeof paket !== 'object' || !listeMi(paket.dosyalar)) throw Object.assign(new Error('Özgün fatura belgesi yedeği geçersiz'), { kullanici: true });
   const beklenen = new Map(kayitlar.map((k) => [`${k.sube_id}:${k.sha256}:${k.uzanti}`, k]));
   const yazilacak = [];
-  let toplam = 0;
   let sira = -1;
   for (const d of paket.dosyalar) {
     const no = ++sira;
@@ -495,28 +506,29 @@ function yuklemeyeHazirla(tablolar, paket) {
     const kayit = beklenen.get(anahtar);
     if (!kayit || typeof d.veri !== 'string') throw Object.assign(new Error('Yedekteki özgün fatura belgesi kayıtla eşleşmiyor'), { kullanici: true });
     const veri = Buffer.from(d.veri, 'base64');
-    toplam += veri.length;
-    if (toplam > YEDEK_SINIRI || veri.length !== kayit.boyut || ozet(veri) !== d.sha256) {
+    if (veri.length !== kayit.boyut || ozet(veri) !== d.sha256) {
       throw Object.assign(new Error('Yedekteki özgün fatura belgesi bozuk'), { kullanici: true });
     }
     dosyaYolu(Number(d.sube_id), d.sha256, d.uzanti);
-    // Dosyadan okunan büyük yedekte belge bellekte tutulmaz, yazılırken yeniden okunur
-    yazilacak.push({ subeId: Number(d.sube_id), uzanti: d.uzanti,
-      al: Array.isArray(paket.dosyalar) ? () => veri : () => Buffer.from(paket.dosyalar.oku(no).veri, 'base64') });
+    // Belge bellekte tutulmaz, yazılırken yeniden okunur
+    yazilacak.push({ subeId: Number(d.sube_id), uzanti: d.uzanti, al: icerikOkuyucu(paket.dosyalar, no) });
+    yield;
   }
-  return () => {
+  function* yazmaAdimlari() {
     const yazilanlar = [];
     try {
       for (const y of yazilacak) {
         const sonuc = dosyaYaz(y.subeId, y.al(), y.uzanti);
         if (sonuc.yeni) yazilanlar.push(sonuc.yol);
+        yield;
       }
     } catch (err) {
       yazilanlariGeriAl(yazilanlar);
       throw err;
     }
     return { geriAl: () => yazilanlariGeriAl(yazilanlar), tamamla: () => {} };
-  };
+  }
+  return () => adimlariYurut(yazmaAdimlari(), parcali);
 }
 
 module.exports = {
@@ -525,5 +537,5 @@ module.exports = {
   pdfMetniCikar, pdfOku, pdfHatasi, satirlar, hucreler, metinOlustur, metinKatmani,
   ekstreTablosu, ekstrePdfTablosu, bakiyeDogrula, bakiyeCoz,
   ozgunListesi, ozgunGetir, ayniOzgun, ozgunKaydet, yazilanlariGeriAl, sahipsizleriKaldir, govdedenOzgunler,
-  paketOzgunBelgeleri, yedekParcalari, yedegeAl, yuklemeyeHazirla
+  paketOzgunBelgeleri, yedekParcalari, dosyasinaGore, yuklemeyeHazirla
 };
