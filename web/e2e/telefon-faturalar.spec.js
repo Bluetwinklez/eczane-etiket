@@ -210,5 +210,6 @@ test('iki boyda, iki temada ve büyük yazıda taşma yok; ilk üç satır ve te
     }
     await page.locator('#uygulama').evaluate((x) => { x.style.zoom = '1.3'; });
     expect(await tasma(page), 'büyük yazı').toBeLessThanOrEqual(1);
+    await page.locator('#uygulama').evaluate((x) => { x.style.zoom = ''; });
   }
 });

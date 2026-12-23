@@ -1037,13 +1037,6 @@
     beklenenKonum = null;
   }
   if ('ResizeObserver' in window) new ResizeObserver(konumaDon).observe(uyg);
-  // Tarama ayarlarındaki titreşim anahtarına uyar; iPhone web sayfasında titreşim vermez
-  function titre(desen) {
-    try {
-      const ayar = JSON.parse(localStorage.getItem('eczam:karekod-tarama') || '{}');
-      if (ayar.titresim !== false && !ayar.sessiz) navigator.vibrate?.(desen);
-    } catch { /* Titreşimsiz sürer. */ }
-  }
   // Eklenen ya da durumu değişen satır kısa süre belirginleşir
   function vurgula(el) {
     if (!el) return;
@@ -1983,6 +1976,13 @@
     }
   }
 
+  // Tarama ayarlarındaki titreşim anahtarına uyar; iPhone web sayfasında titreşim vermez
+  function titre(desen) {
+    try {
+      const ayar = JSON.parse(localStorage.getItem('eczam:karekod-tarama') || '{}');
+      if (ayar.titresim !== false && !ayar.sessiz) navigator.vibrate?.(desen);
+    } catch { /* Titreşimsiz sürer. */ }
+  }
   // ---------- Tarama ----------
   let tarayici = null; // { dur() }
   function taramayiDurdur() {

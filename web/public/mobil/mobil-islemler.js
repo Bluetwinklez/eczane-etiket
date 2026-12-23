@@ -1237,7 +1237,7 @@ window.EczamEklenti = (M) => {
       'Muhasebe',
       'satis',
       `${cevrimdisiNot(o)}
-       <div style="display:flex;gap:8px;margin-bottom:12px">${sekme('gun', 'Bugün')}${sekme('hafta', 'Bu hafta')}${sekme('ay', 'Bu ay')}</div>
+       <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px">${sekme('gun', 'Bugün')}${sekme('hafta', 'Bu hafta')}${sekme('ay', 'Bu ay')}</div>
        <div class="kart bg-yesil"><h2>Net hasılat</h2><div class="tutar">${tl(o.net_hasilat)}</div>
          <div class="fark">${o.satis_adedi} satış · ${o.iade_adedi} iade</div></div>
        <div class="kart bg-mor"><h2>Net kâr</h2><div class="tutar">${tl(o.net_kar)}</div>
@@ -1827,12 +1827,12 @@ window.EczamEklenti = (M) => {
       <p class="ft-esle-durum" role="status"></p>
       <div class="ft-baslik-alan" hidden></div>
       <div class="ft-kalem-esitleme" hidden></div>
-      <div class="ft-kalem-onay-alan" hidden></div>
-      <div class="ft-odeme-alan" hidden></div>
-      <div class="ft-kalem-ekle-alan" hidden></div>
-      <div class="ft-kalem-islem-alan" hidden></div>
       <button type="button" class="hap ft-kalem-tekrar" hidden>Tekrar dene</button>
-      <ul class="ft-kalem-liste" aria-label="Fatura kalemleri"></ul>`;
+      <ul class="ft-kalem-liste" aria-label="Fatura kalemleri"></ul>
+      <div class="ft-kalem-ekle-alan" hidden></div>
+      <div class="ft-odeme-alan" hidden></div>
+      <div class="ft-kalem-islem-alan" hidden></div>
+      <div class="ft-kalem-onay-alan" hidden></div>`;
     const kapat = pencere.querySelector('.ft-kalem-pencere-ust button');
     const filtre = pencere.querySelector('input');
     const bilgi = pencere.querySelector('.ft-kalem-bilgi');
@@ -2161,7 +2161,7 @@ window.EczamEklenti = (M) => {
       if (veri.durum === 'onaylandi') {
         const stogaAlinabilir = veri.belge_tipi !== 'iade' && veri.belge_tipi !== 'fiyat_farki' && veri.kalemler.length > 0;
         onayAlan.innerHTML = stogaAlinabilir
-          ? '<span class="ft-kalem-durum">✓ Onaylandı</span><button type="button" class="hap ft-kalem-stoga-al">Stoğa al</button>'
+          ? '<span class="ft-kalem-durum">✓ Onaylandı</span><button type="button" class="hap siyah ft-kalem-stoga-al">Stoğa al</button>'
           : '<span class="ft-kalem-durum">✓ Onaylandı</span>';
         onayAlan.hidden = false;
         const stogaBtn = onayAlan.querySelector('.ft-kalem-stoga-al');
@@ -2250,7 +2250,7 @@ window.EczamEklenti = (M) => {
         onayAlan.hidden = true;
         return;
       }
-      onayAlan.innerHTML = '<button type="button" class="hap ft-kalem-onayla">Faturayı onayla</button><div class="ft-kalem-kontrol" hidden></div>';
+      onayAlan.innerHTML = '<button type="button" class="hap siyah ft-kalem-onayla">Faturayı onayla</button><div class="ft-kalem-kontrol" hidden></div>';
       if ((veri.belge_turu || veri.belge_tipi || 'alis') === 'alis' && !veri.mal_kabul_id) {
         onayAlan.insertAdjacentHTML('afterbegin', '<label class="ft-ocr-secim"><input class="ft-stok-sec" type="checkbox" /> Onayla ve stoğa ekle</label>');
         onayAlan.querySelector('.ft-stok-sec').checked = ['foto', 'xml'].includes(veri.kaynak);

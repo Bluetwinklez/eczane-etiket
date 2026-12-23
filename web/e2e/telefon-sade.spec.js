@@ -33,7 +33,7 @@ for (const [width, height] of [[390, 844], [375, 667]]) {
       const o = await page.evaluate(([sec, genislik]) => {
         const { document, innerHeight } = globalThis;
         const kok = document.documentElement;
-        const gorunur = (x) => x.getClientRects().length > 0;
+        const gorunur = (x) => x.checkVisibility();
         const dugmeler = [...document.querySelectorAll('#uygulama main a[href], #uygulama main button')].filter(gorunur);
         const metin = (x) => (x.getAttribute('aria-label') || x.textContent).replace(/\s+/g, ' ').trim();
         const hedefler = dugmeler.filter((x) => x.matches('a')).map((x) => x.getAttribute('href'));
@@ -62,7 +62,7 @@ for (const [width, height] of [[390, 844], [375, 667]]) {
         const { document } = globalThis;
         const menu = document.querySelector('#alt-gezinme').getBoundingClientRect();
         return Math.max(0, ...[...document.querySelectorAll('#uygulama main button, #uygulama main a[href], #uygulama main input')]
-          .filter((x) => x.getClientRects().length).map((x) => x.getBoundingClientRect().bottom)) - menu.top;
+          .filter((x) => x.checkVisibility()).map((x) => x.getBoundingClientRect().bottom)) - menu.top;
       });
       expect(alt, `${yol}: son düğme`).toBeLessThanOrEqual(0);
     }
