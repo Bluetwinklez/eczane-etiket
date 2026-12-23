@@ -1,5 +1,27 @@
 (function () {
   // Anlasmali ozel/tamamlayici sigorta kurumlari: kurum tanimi, alacak, satis dokumu (CSV) ve kurumdan gelen odeme
+  const DURUM = { odendi: ['ok', 'Ödendi'], kismen: ['warn', 'Kısmen'], acik: ['muted', 'Açık'], yok: ['muted', 'Borç yok'] };
+  const DILIMLER = [['gelmemis', 'Vadesi gelmemiş'], ['g1_30', '1-30 gün'], ['g31_60', '31-60 gün'], ['g61_90', '61-90 gün'], ['g90', '90 günden fazla']];
+  const durumRozeti = (d) => (DURUM[d] ? `<span class="badge ${DURUM[d][0]}">${DURUM[d][1]}</span>` : '-');
+
+  // Kurumun vade durumu: geciken tutar, en eski acik satis ve yaslandirma
+  const vadeBlogu = (k) => {
+    const e = k.en_eski;
+    return `<section class="os-vade-kurum" style="border-top:1px solid var(--border-soft);padding:10px 0">
+      <h4 style="margin:0 0 4px" data-veri>${UI.esc(k.ad)}</h4>
+      ${k.yaslandirma
+        ? `<div><span>Geciken</span>: <b class="os-geciken">${UI.tl(k.geciken)}</b></div>`
+        : '<div class="form-ipucu">Ödeme vadesi girilmediği için geciken tutar ve vade dağılımı hesaplanmaz.</div>'}
+      <div class="os-en-eski">${e
+        ? UI.esc(WebDil.t('En eski açık satış: #{no}, {tarih}, kalan {tutar}', { no: e.satis_id, tarih: UI.tarih(e.gun), tutar: UI.tl(e.kalan) }))
+        : '<span>Açık satış yok.</span>'}</div>
+      ${k.yaslandirma
+        ? `<div style="display:flex;flex-wrap:wrap;gap:4px 16px;margin-top:4px">${DILIMLER.map(([alan, ad]) => `<span data-dilim="${alan}"><span class="form-ipucu">${ad}</span> <b>${UI.tl(k.yaslandirma[alan])}</b></span>`).join('')}</div>`
+        : ''}
+      ${k.fazla_odeme > 0 ? `<div><span>Satışlardan fazla ödeme</span>: <b>${UI.tl(k.fazla_odeme)}</b></div>` : ''}
+    </section>`;
+  };
+
   const view = {
     async render(container, ctx) {
       const admin = ctx && ctx.user && ctx.user.rol === 'admin';
@@ -17,6 +39,11 @@
         <div class="card">
           <div class="kart-bas"><h3>Kurumlar ve alacak</h3><span class="form-ipucu" id="os-toplam"></span></div>
           <div class="tablo-kaydir"><table><thead><tr><th>Kurum</th><th class="num">Satış</th><th class="num">Kurum payı</th><th class="num">İade</th><th class="num">Tahsil edilen</th><th class="num">Alacak</th><th>Durum</th><th></th></tr></thead><tbody id="os-liste"></tbody></table></div>
+        </div>
+        <div class="card">
+          <h3>Vade durumu</h3>
+          <p class="form-ipucu">Kurumdan gelen ödemeler en eski satıştan başlayarak düşülür; iade edilen tutar borçtan çıkar.</p>
+          <div id="os-vade-durumu"></div>
         </div>
         <div id="os-detay"></div>`;
 
@@ -37,6 +64,9 @@
               )
               .join('')
           : '<tr><td colspan="8" class="empty-state">Henüz anlaşmalı kurum yok</td></tr>';
+        container.querySelector('#os-vade-durumu').innerHTML = veri.kurumlar.length
+          ? veri.kurumlar.map(vadeBlogu).join('')
+          : '<p class="empty-state">Henüz anlaşmalı kurum yok</p>';
       };
 
       const detayGoster = async (id) => {
@@ -52,8 +82,8 @@
               <div><label for="os-bit">Bitiş</label><input id="os-bit" type="date" value="${UI.esc(bit)}" /></div>
               <div style="align-self:end;display:flex;gap:6px"><button type="button" class="secondary" id="os-filtre">Göster</button><a class="dugme" id="os-csv" href="/api/ozel-sigorta/kurumlar/${id}/satislar?${q}&format=csv" download>CSV indir</a></div>
             </div>
-            <div class="tablo-kaydir"><table><thead><tr><th>Tarih</th><th>Satış</th><th>Provizyon</th><th>Hasta</th><th class="num">Satış tutarı</th><th class="num">Kurum payı</th><th class="num">İade</th><th class="num">Net</th></tr></thead><tbody>
-              ${d.satislar.length ? d.satislar.map((r) => `<tr><td>${UI.esc(r.gun)}</td><td>#${r.id}</td><td>${UI.esc(r.provizyon || '-')}</td><td>${UI.esc(r.hasta || '-')}</td><td class="num">${UI.tl(r.toplam_tutar)}</td><td class="num">${UI.tl(r.kurum_payi)}</td><td class="num">${UI.tl(r.iade)}</td><td class="num">${UI.tl(r.net)}</td></tr>`).join('') : '<tr><td colspan="8" class="empty-state">Bu aralıkta satış yok</td></tr>'}
+            <div class="tablo-kaydir"><table><thead><tr><th>Tarih</th><th>Satış</th><th>Provizyon</th><th>Hasta</th><th class="num">Satış tutarı</th><th class="num">Kurum payı</th><th class="num">İade</th><th class="num">Net</th><th>Vade tarihi</th><th>Durum</th></tr></thead><tbody>
+              ${d.satislar.length ? d.satislar.map((r) => `<tr><td>${UI.esc(r.gun)}</td><td>#${r.id}</td><td>${UI.esc(r.provizyon || '-')}</td><td>${UI.esc(r.hasta || '-')}</td><td class="num">${UI.tl(r.toplam_tutar)}</td><td class="num">${UI.tl(r.kurum_payi)}</td><td class="num">${UI.tl(r.iade)}</td><td class="num">${UI.tl(r.net)}</td><td>${r.vade_tarihi ? UI.tarih(r.vade_tarihi) : '-'}</td><td>${durumRozeti(r.durum)}</td></tr>`).join('') : '<tr><td colspan="10" class="empty-state">Bu aralıkta satış yok</td></tr>'}
             </tbody></table></div>
             <h4 style="margin:12px 0 6px">Kurumdan gelen ödemeler</h4>
             <div class="tablo-kaydir"><table><thead><tr><th>Tarih</th><th>Açıklama</th><th class="num">Tutar</th><th></th></tr></thead><tbody id="os-tahsilatlar">

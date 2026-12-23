@@ -153,3 +153,120 @@ test('ozel sigorta: kurum payi alacak, hasta payi kasaya; iade ve tahsilat alaca
     await s.kapat();
   }
 });
+
+// ---- Odeme vadesi: tahsilat okuma aninda en eski satistan baslayarak dagitilir ----
+const { db } = require('../server/db');
+
+const kurumEkle = (ad, vade, sube = 1) => Number(db.prepare('INSERT INTO sigorta_kurumlari (sube_id, ad, odeme_vadesi_gun) VALUES (?, ?, ?)').run(sube, ad, vade).lastInsertRowid);
+const eskiSatis = (kurum, kacGunOnce, tutar, sube = 1) => Number(db.prepare(
+  "INSERT INTO satislar (sube_id, ara_toplam, toplam_tutar, odeme_tipi, tarih, sigorta_kurum_id, sigorta_tutari, sigorta_provizyon) VALUES (?, ?, ?, 'nakit', ?, ?, ?, ?)"
+).run(sube, tutar, tutar, `${yerelGun(-kacGunOnce)} 09:00:00`, kurum, tutar, `P${kacGunOnce}`).lastInsertRowid);
+// Onceki (vadesiz) alacak hesabi: kurum payi - iade - tahsilat
+const eskiAlacak = (kurum) => y2(
+  db.prepare('SELECT COALESCE(SUM(sigorta_tutari), 0) AS t FROM satislar WHERE sigorta_kurum_id = ? AND iptal_tarihi IS NULL').get(kurum).t
+  - db.prepare('SELECT COALESCE(SUM(i.sigorta_tutari), 0) AS t FROM iadeler i JOIN satislar s ON s.id = i.satis_id WHERE s.sigorta_kurum_id = ? AND i.satis_iptali = 0').get(kurum).t
+  - db.prepare('SELECT COALESCE(SUM(tutar), 0) AS t FROM sigorta_tahsilatlari WHERE kurum_id = ?').get(kurum).t
+);
+const dilimToplami = (y) => y2(y.gelmemis + y.g1_30 + y.g31_60 + y.g61_90 + y.g90);
+
+test('ozel sigorta vadesi: tahsilat en eskiden dagitilir, yaslandirma sinirlari, vadesiz kurum, sube siniri', async () => {
+  const s = await sunucuBaslat();
+  try {
+    const admin = await girisliIstemci(s.base, 'admin');
+    const oku = async (id) => (await admin.get('/api/ozel-sigorta')).data.kurumlar.find((k) => k.id === id);
+    const dokum = async (id) => (await admin.get(`/api/ozel-sigorta/kurumlar/${id}/satislar`)).data.satislar;
+    const tahsil = (id, tutar) => admin.post(`/api/ozel-sigorta/kurumlar/${id}/tahsilat`, { tutar });
+    const A = kurumEkle('Vadeli Kurum', 30);
+    // gecikme: 91, 90, 61, 60, 31, 30, 1, 0 gun ve vadesi gelmemis
+    const gunler = [121, 120, 91, 90, 61, 60, 31, 30, 0];
+    const tutarlar = [100.1, 200.2, 30.3, 40.4, 50.5, 60.6, 70.7, 80.8, 90.9];
+    // Ekleme sirasi tarih sirasindan farkli: dagitim satis tarihine gore yapilir
+    for (let i = gunler.length - 1; i >= 0; i--) eskiSatis(A, gunler[i], tutarlar[i]);
+    let k = await oku(A);
+    assert.deepEqual(k.yaslandirma, { gelmemis: 171.7, g1_30: 131.3, g31_60: 90.9, g61_90: 230.5, g90: 100.1 });
+    assert.equal(k.geciken, 552.8);
+    assert.equal(k.alacak, eskiAlacak(A));
+    assert.equal(dilimToplami(k.yaslandirma), k.alacak);
+    assert.deepEqual([k.en_eski.gun, k.en_eski.vade_tarihi, k.en_eski.provizyon, k.en_eski.kalan], [yerelGun(-121), yerelGun(-91), 'P121', 100.1]);
+
+    assert.equal((await tahsil(A, 150.15)).status, 201);
+    k = await oku(A);
+    assert.deepEqual([k.yaslandirma.g90, k.yaslandirma.g61_90, k.geciken, k.alacak], [0, 180.45, 402.65, eskiAlacak(A)]);
+    assert.deepEqual([k.en_eski.gun, k.en_eski.kalan], [yerelGun(-120), 150.15]);
+    const satirlar = await dokum(A);
+    assert.deepEqual(satirlar.slice(0, 3).map((r) => [r.provizyon, r.durum, r.vade_tarihi]), [
+      ['P121', 'odendi', yerelGun(-91)], ['P120', 'kismen', yerelGun(-90)], ['P91', 'acik', yerelGun(-61)]
+    ]);
+    // Tarih suzgeci dagitimi degistirmez
+    const suzulu = (await admin.get(`/api/ozel-sigorta/kurumlar/${A}/satislar?bas=${yerelGun(-120)}&bit=${yerelGun(-120)}`)).data.satislar;
+    assert.deepEqual(suzulu.map((r) => r.durum), ['kismen']);
+    const csv = await (await fetch(`${s.base}/api/ozel-sigorta/kurumlar/${A}/satislar?format=csv`, { headers: { cookie: admin.cerez() } })).text();
+    assert.match(csv, /;Net;Vade Tarihi;Durum\r\n/);
+    assert.match(csv, new RegExp(`;P121;[^\r\n]*;${yerelGun(-91)};Ödendi\r\n`));
+    assert.match(csv, new RegExp(`;P120;[^\r\n]*;${yerelGun(-90)};Kısmen\r\n`));
+    assert.match(csv, new RegExp(`;P91;[^\r\n]*;${yerelGun(-61)};Açık\r\n`));
+
+    // Alacaktan fazla tahsilat: alacak eski toplamla ayni (eksi), fazlasi ayrica gorunur
+    assert.equal((await tahsil(A, 600)).status, 201);
+    k = await oku(A);
+    assert.equal(k.alacak, eskiAlacak(A));
+    assert.equal(k.fazla_odeme, y2(-k.alacak));
+    assert.deepEqual([k.geciken, dilimToplami(k.yaslandirma), k.en_eski], [0, 0, null]);
+
+    // Vade girilmemis kurum: geciken ve yaslandirma yok; 0 gun gecerli bir vadedir
+    const B = kurumEkle('Vadesiz Kurum', null);
+    eskiSatis(B, 200, 25);
+    k = await oku(B);
+    assert.deepEqual([k.geciken, k.yaslandirma, k.alacak, k.en_eski.vade_tarihi, k.en_eski.kalan], [null, null, 25, null, 25]);
+    assert.deepEqual((await dokum(B)).map((r) => [r.vade_tarihi, r.durum]), [[null, 'acik']]);
+    const C = kurumEkle('Pesin Kurum', 0);
+    eskiSatis(C, 0, 5);
+    eskiSatis(C, 1, 7);
+    k = await oku(C);
+    assert.deepEqual([k.geciken, k.yaslandirma.gelmemis, k.yaslandirma.g1_30], [7, 5, 7]);
+
+    // Baska subenin satisi ve tahsilati bu subeyi etkilemez
+    const sube2 = Number(db.prepare("INSERT INTO subeler (ad) VALUES ('Vade ikinci')").run().lastInsertRowid);
+    const D = kurumEkle('Vadesiz Kurum', 30, sube2);
+    eskiSatis(D, 100, 999, sube2);
+    db.prepare('INSERT INTO sigorta_tahsilatlari (sube_id, kurum_id, tutar, tarih) VALUES (?, ?, 1, ?)').run(sube2, D, yerelGun());
+    assert.equal(await oku(D), undefined);
+    assert.equal((await admin.get(`/api/ozel-sigorta/kurumlar/${D}/satislar`)).status, 404);
+    assert.deepEqual([(await oku(B)).alacak, (await oku(B)).en_eski.kalan], [25, 25]);
+    const liste = (await admin.get('/api/ozel-sigorta')).data;
+    assert.equal(liste.toplam_alacak, y2(liste.kurumlar.reduce((t, x) => t + eskiAlacak(x.id), 0)));
+  } finally {
+    await s.kapat();
+  }
+});
+
+test('ozel sigorta vadesi: kismi iade borcu azaltir, iptal edilen satis sayilmaz', async () => {
+  const s = await sunucuBaslat();
+  try {
+    const admin = await girisliIstemci(s.base, 'admin');
+    const kurum = (await admin.post('/api/ozel-sigorta/kurumlar', { ad: 'Iade Kurumu', odeme_vadesi_gun: 10 })).data;
+    const sat = async (provizyon) => {
+      const r = await admin.post('/api/satislar', { kalemler: [{ ilac_id: 1, adet: 2 }], odeme_tipi: 'nakit', sigorta_kurum_id: kurum.id, sigorta_tutari: 20, sigorta_provizyon: provizyon });
+      assert.ok(r.data.id, JSON.stringify(r.data));
+      return r.data;
+    };
+    const ilk = await sat('IADE-1');
+    const iptal = await sat('IPTAL-1');
+    const detay = (await admin.get(`/api/iadeler/satis/${ilk.id}`)).data;
+    const iade = (await admin.post('/api/iadeler', { satis_id: ilk.id, kalemler: [{ satis_kalem_id: detay.kalemler[0].id, adet: 1 }], stoga_al: true })).data;
+    assert.equal(iade.sigorta_tutari, 10);
+    const r = await admin.post(`/api/iadeler/iptal/${iptal.id}`, { neden: 'Yanlış satış' });
+    assert.ok(r.status < 300, JSON.stringify(r.data));
+    const oku = async () => (await admin.get('/api/ozel-sigorta')).data.kurumlar.find((k) => k.id === kurum.id);
+    let k = await oku();
+    assert.deepEqual([k.alacak, k.satis_adedi, k.en_eski.kalan, k.yaslandirma.gelmemis, k.geciken], [10, 1, 10, 10, 0]);
+    assert.equal(k.alacak, eskiAlacak(kurum.id));
+    assert.equal((await admin.post(`/api/ozel-sigorta/kurumlar/${kurum.id}/tahsilat`, { tutar: 10 })).status, 201);
+    k = await oku();
+    assert.deepEqual([k.alacak, k.en_eski, k.fazla_odeme], [0, null, 0]);
+    const satirlar = (await admin.get(`/api/ozel-sigorta/kurumlar/${kurum.id}/satislar`)).data.satislar;
+    assert.deepEqual(satirlar.map((x) => [x.provizyon, x.iade, x.durum]), [['IADE-1', 10, 'odendi']]);
+  } finally {
+    await s.kapat();
+  }
+});
