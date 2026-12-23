@@ -28,7 +28,7 @@ const { turBul } = require('../urunGorsel');
 const { xlsxYaz } = require('../xlsxYaz');
 const { toCsv } = require('../export');
 const agirIs = require('../agirIs');
-const { otomatikStogaAl } = require('../faturaOtomatikStok');
+const { otomatikStogaAl, stokBeklemesi, stokBeklemeleri } = require('../faturaOtomatikStok');
 const FT = require('../faturaTedarikcisi');
 const { yazilmayanBorc, yazilmayanBorcuYaz, borcuYazilmayanFaturalar } = require('../malKabulBorc');
 const { koliTuru } = require('../koliCarpani');
@@ -1527,9 +1527,17 @@ router.get('/alis-kokpiti', faturaYetki('goruntule'), (req, res) => {
 router.get('/', faturaYetki('goruntule'), (req, res) => {
   const suzgecHatasi = listeSuzgecHatasi(req.query);
   if (suzgecHatasi) return res.status(400).json({ error: suzgecHatasi });
-  if (req.query.sayfali !== '1') return res.json(faturalariListele(req.user.sube_id, req.query));
+  if (req.query.sayfali !== '1') {
+    const liste = faturalariListele(req.user.sube_id, req.query);
+    // Neden, ekranda gösterilen kısa listelerde hesaplanır (telefon son 10 faturayı ister)
+    if (liste.length > 100) return res.json(liste);
+    const nedenler = stokBeklemeleri(req.user.sube_id, liste);
+    return res.json(liste.map((f) => ({ ...f, ...nedenler.get(f.id) })));
+  }
   const sayfa = faturaListeSayfasi(req.user.sube_id, req.query);
   if (!sayfa) return res.status(400).json({ error: 'Geçersiz fatura liste imleci' });
+  const nedenler = stokBeklemeleri(req.user.sube_id, sayfa.kayitlar);
+  sayfa.kayitlar = sayfa.kayitlar.map((f) => ({ ...f, ...nedenler.get(f.id) }));
   sayfaOnbellekBasliklari(res);
   res.json(sayfa);
 });
@@ -2202,6 +2210,7 @@ router.get('/:id', faturaYetki('goruntule'), (req, res) => {
   res.json({
     ...f,
     bagli_mal_kabul_id: bag.malKabulId,
+    ...stokBeklemesi(f, hamKalemler),
     ...(bag.malKabulId ? { borc_yazilmadi: yazilmayanBorc(f.id, f.sube_id) || undefined } : {}),
     // Stok/cari geçmişi olan (geri alınmış olsa da) belge silinmez, iptal edilir
     bagli_gecmis: Boolean(bag.cariHareketId || bag.geriAlinanMalKabulId),

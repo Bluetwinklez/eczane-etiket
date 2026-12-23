@@ -1944,6 +1944,16 @@ window.EczamEklenti = (M) => {
         if (veri.kalemler.length) filtreUygula();
         else bilgi.textContent = 'Bu faturada henüz kalem yok.';
         onayAlaniniCiz(veri);
+        const stokNedeni = window.FaturaIslemleri.stokNedeni(veri);
+        if (stokNedeni) {
+          onayAlan.insertAdjacentHTML('afterbegin', `<div class="ft-kalem-uyari" data-stok-notu><p>${esc(stokNedeni)}</p>${veri.stok_bekleme_kodu === 'tedarikci_secin' ? '<button type="button" class="hap" data-stok-tedarikci>Tedarikçi seç</button>' : ''}</div>`);
+          // Aynı onay ve stoğa alma yolundan geçer; tedarikçi orada sorulur
+          onayAlan.querySelector('[data-stok-tedarikci]')?.addEventListener('click', () => {
+            const sec = onayAlan.querySelector('.ft-stok-sec');
+            if (sec) sec.checked = true;
+            onayAlan.querySelector('.ft-kalem-stoga-al, .ft-kalem-onayla')?.click();
+          });
+        }
         if (veri.iptal_tarihi) odemeAlan.hidden = true; else odemeAlaniniCiz(veri);
         islemAlaniniCiz(veri);
         ekleAlaniniCiz(duzenlenebilir);

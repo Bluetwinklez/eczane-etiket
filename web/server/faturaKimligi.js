@@ -161,4 +161,21 @@ function belgeAnahtari(subeId, fatura, baslik) {
   return vkn && no && tarih ? `belge:${ozetle([subeId, vkn, no, tarih])}` : null;
 }
 
-module.exports = { dosyaOzeti, ozetleriOku, ozetBagla, belgeAdaylari, adayBilgileri, yuklemeKarari, belgeAnahtari, baslikKimligi, ozetle };
+// Liste için ön eleme: bir geçişte numara, ETTN ve tarih+tutar sayılır. false dönen fatura belgeAdaylari'nda da aday bulamaz.
+function tekrarOnElemesi(subeId) {
+  const sayac = new Map();
+  // ocrKimligi ile aynı katlama, yerel ayarlı harf çevirimi olmadan: binlerce faturada onlarca kat hızlıdır
+  const katla = (v) => String(v ?? '').normalize('NFC').trim().replace(/\s+/g, ' ').toUpperCase().replace(/[OQ]/g, '0').replace(/[IİL]/g, '1')
+    .replace(/S/g, '5').replace(/B/g, '8').replace(/Z/g, '2').replace(/F/g, 'E');
+  const anahtarlar = (f) => {
+    const no = katla(f.fatura_no);
+    const ettn = katla(f.ettn);
+    return [no && `n:${no}`, ettn && `e:${ettn}`, f.tarih && f.toplam != null && `t:${f.tarih}|${f.toplam}`].filter(Boolean);
+  };
+  for (const f of db.prepare('SELECT fatura_no, ettn, tarih, toplam FROM faturalar WHERE sube_id = ? AND iptal_tarihi IS NULL').iterate(subeId)) {
+    for (const a of anahtarlar(f)) sayac.set(a, (sayac.get(a) || 0) + 1);
+  }
+  return (f) => anahtarlar(f).some((a) => sayac.get(a) > 1);
+}
+
+module.exports = { tekrarOnElemesi, dosyaOzeti, ozetleriOku, ozetBagla, belgeAdaylari, adayBilgileri, yuklemeKarari, belgeAnahtari, baslikKimligi, ozetle };

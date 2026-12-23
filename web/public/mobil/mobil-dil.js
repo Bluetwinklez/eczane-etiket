@@ -19,6 +19,8 @@
   const SOZLUK = {
     'İskonto %': 'Discount %',
     'Tedarikçiyi seçin': 'Choose the supplier',
+    'Tedarikçi seç': 'Choose supplier',
+    'Stoğa alınmadı: tedarikçiyi seçin': 'Not added to stock: choose the supplier',
     'Vergi no': 'Tax number',
     'Firma adı': 'Company name',
     'Vergi numarası aynı': 'Same tax number',

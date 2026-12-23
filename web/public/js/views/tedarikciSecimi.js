@@ -108,6 +108,44 @@
     return true;
   }
 
+  // Stoğa alınmamış faturanın nedeni; neden tedarikçiyse seçim düğmesiyle. Engel yoksa boş metin döner.
+  function stokNotu(f, dugmeli) {
+    const neden = f.stok_bekleme_nedeni;
+    if (!neden) return '';
+    const kisa = neden.replace(/[.]$/, '');
+    return `<div class="fa-hucre-alt fa-stok-notu" data-stok-notu><small>${esc(t(`Stoğa alınmadı: ${kisa.charAt(0).toLocaleLowerCase('tr-TR')}${kisa.slice(1)}`))}</small>
+      ${dugmeli && f.stok_bekleme_kodu === SECIN ? `<button type="button" class="secondary" data-stok-tedarikci="${Number(f.id)}">${esc(t('Tedarikçi seç'))}</button>` : ''}</div>`;
+  }
+
+  // Tedarikçi seçilir; fatura (gerekiyorsa) onaylanır, stok ve borç birlikte yazılır. Vazgeçilirse null, yazıldıysa sunucu yanıtı döner.
+  async function stogaAl({ id, revizyon }) {
+    const f = await Api.get(`/api/faturalar/${id}`);
+    if (f.revizyon !== revizyon) throw new Error(t('Fatura bu arada değişti. Yenileyip tekrar deneyin.'));
+    const r = await sorarak((ek) => Api.put(`/api/faturalar/${id}`, {
+      ...ek, onayla: true, otomatik_stok: true, tedarikci_sor: true, skt_bos_sor: true, revizyon,
+      kontrol_onay: f.durum === 'onaylandi' ? f.onay_kontrol?.isaretlenen || [] : []
+    }), { mesaj: f.durum === 'onaylandi' ? undefined : t('Seçince fatura onaylanır, ürünler stoğa girer ve borç yazılır. Borç hangi tedarikçinin?') });
+    if (!r) return null;
+    if (r.mal_kabul_id) UI.toast(t('Stoğa {adet} adet eklendi · Mal kabul #{no}', { adet: r.stok_adedi, no: r.mal_kabul_id }), 'success');
+    else UI.toast(`${t('Stok bekliyor.')} ${r.stok_bekleme_nedeni || ''}`, 'warning');
+    return r;
+  }
+
+  // Notun düğmesine bağlanır. once: false dönerse işlem başlamaz.
+  function stokNotuBagla(kok, revizyonBul, sonra, once = () => true) {
+    kok.querySelectorAll('[data-stok-tedarikci]').forEach((b) => b.addEventListener('click', UI.kilitli(async (e) => {
+      e.stopPropagation();
+      if (!once()) return;
+      const id = Number(b.dataset.stokTedarikci);
+      try {
+        const r = await stogaAl({ id, revizyon: revizyonBul(id) });
+        if (r) await sonra(r, id);
+      } catch (err) {
+        UI.toast(err.message, 'error');
+      }
+    })));
+  }
+
   // Ödemeler ve Tedarikçiler ekranındaki "Stoğa alındı, borcu yazılmadı (n)" kartı; kayıt yoksa görünmez
   async function borcsuzKartiCiz(kutu, sonra) {
     let liste;
@@ -140,5 +178,5 @@
     })));
   }
 
-  window.TedarikciSecimi = { sec, sorarak, borcuYaz, borcsuzKartiCiz };
+  window.TedarikciSecimi = { sec, sorarak, borcuYaz, borcsuzKartiCiz, stokNotu, stogaAl, stokNotuBagla };
 })();

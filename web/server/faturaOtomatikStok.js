@@ -3,7 +3,7 @@ const { gecerliGun, yerelGun } = require('./zaman');
 const { kilitliMi } = require('./donemKilidi');
 const { stogaAlinabilirMi } = require('./faturaHareketi');
 const { anlikGoruntu, olayKaydet, bagliMaliHareket } = require('./faturaGecmisi');
-const { belgeAdaylari } = require('./faturaKimligi');
+const { belgeAdaylari, tekrarOnElemesi } = require('./faturaKimligi');
 const { barkodlaBul } = require('./faturaEslesme');
 const { kontrolListesi, elleTutarsizSatir } = require('./faturaKontrol');
 const { faturaSatirMaliyetleri } = require('./faturaMaliyet');
@@ -13,7 +13,7 @@ const FT = require('./faturaTedarikcisi');
 
 const bekle = (neden, ek) => ({ stok_bekleme_nedeni: neden, ...ek });
 
-function engel(f, satirlar, onayli) {
+function engel(f, satirlar, onayli, tekrarOlabilir = () => true) {
   if (f.epostadan && !onayli) return 'E-postadan gelen fatura siz onaylamadan stoğa alınmaz.';
   if (f.para_birimi !== 'TRY') return 'Dövizli veya para birimi belirsiz fatura stoğa alınamaz. Stok maliyeti, alış fiyatı ve tedarikçi borcu yalnız TL ile işlenir.';
   if (f.iptal_tarihi || !stogaAlinabilirMi(f).izinli) return 'Yalnızca geçerli alış faturaları stoğa girer.';
@@ -23,8 +23,8 @@ function engel(f, satirlar, onayli) {
       !gecerliGun(f.tarih) || f.tarih > yerelGun() || kilitliMi(f.tarih) ||
       f.para_birimi !== 'TRY' || !(f.toplam > 0)) return 'Belge bilgilerini, dönemi ve toplamı kontrol edin.';
   if (!satirlar.length) return 'Ürün satırı bulunamadı.';
-  const aday = belgeAdaylari(f.sube_id, f, { haricId: f.id, kalemler: satirlar });
-  if (aday.kesin.length || aday.olasi.length) return 'Mükerrer belge olasılığını kontrol edin.';
+  const aday = tekrarOlabilir(f) ? belgeAdaylari(f.sube_id, f, { haricId: f.id, kalemler: satirlar }) : null;
+  if (aday && (aday.kesin.length || aday.olasi.length)) return 'Mükerrer belge olasılığını kontrol edin.';
   for (const k of satirlar) {
     if (!Number.isSafeInteger(k.miktar) || k.miktar <= 0 || !Number.isSafeInteger(k.mf ?? 0) || k.mf < 0) return `${k.sira}. satırın miktarını ve mal fazlasını kontrol edin.`;
     // Elle girilip onaylanan satırda boş birim kutudur (Mal Kabul ekranı da öyle sayar); belgeden okunan satırda birim aranır
@@ -50,6 +50,32 @@ function engel(f, satirlar, onayli) {
       .get(f.id, f.revizyon)) return 'Okunan alanları belgeyle karşılaştırın.';
   }
   return null;
+}
+
+// Okunan ya da onaylanan alış faturası neden stoğa girmedi? Kayda yazılmaz, o anki duruma göre hesaplanır: engel kalkınca yazı da kalkar.
+// Elle girilen taslak, "Kontrol et" durumu ve kilitli dönem için yazı çıkmaz.
+function stokBeklemesi(f, satirlar, tekrarOlabilir) {
+  const onayli = f.durum === 'onaylandi';
+  if (f.iptal_tarihi || f.mal_kabul_id || !(onayli || (f.durum === 'okundu' && f.kaynak !== 'elle')) || !satirlar.length
+    || !stogaAlinabilirMi(f).izinli || kilitliMi(f.tarih) || bagliMaliHareket(f).aktifBagli) return {};
+  const neden = engel(f, satirlar, onayli, tekrarOlabilir);
+  if (neden) return bekle(neden);
+  return FT.tekEslesen(f) ? {} : bekle('Tedarikçiyi seçin.', { stok_bekleme_kodu: FT.KOD });
+}
+
+// Listedeki satırlara aynı nedeni ekler
+function stokBeklemeleri(subeId, kayitlar) {
+  const adaylar = kayitlar.filter((x) => !x.iptal_tarihi && !x.mal_kabul_id && ['okundu', 'onaylandi'].includes(x.durum)).map((x) => x.id);
+  const sonuc = new Map();
+  if (!adaylar.length) return sonuc;
+  const yer = adaylar.map(() => '?').join(',');
+  const satirlar = Map.groupBy(db.prepare(`SELECT * FROM fatura_kalemleri WHERE fatura_id IN (${yer}) ORDER BY fatura_id, sira`).all(...adaylar), (k) => k.fatura_id);
+  let suzgec;
+  const tekrarOlabilir = (f) => (suzgec ??= tekrarOnElemesi(subeId))(f);
+  for (const f of db.prepare(`SELECT * FROM faturalar WHERE sube_id = ? AND id IN (${yer})`).all(subeId, ...adaylar)) {
+    sonuc.set(f.id, stokBeklemesi(f, satirlar.get(f.id) || [], tekrarOlabilir));
+  }
+  return sonuc;
 }
 
 // Belge okuması korunur. Onay ve tüm stok satırları birlikte yazılır veya birlikte geri alınır.
@@ -115,4 +141,4 @@ function otomatikStogaAl(id, subeId, kullaniciId, onayli = false, tedarikciId = 
   }
 }
 
-module.exports = { otomatikStogaAl };
+module.exports = { otomatikStogaAl, stokBeklemesi, stokBeklemeleri };

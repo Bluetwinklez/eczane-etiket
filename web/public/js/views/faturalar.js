@@ -1,6 +1,6 @@
 // Alis faturalari: telefondan taranan (yapay zekayla okunan) ve e-fatura XML'inden gelen faturalar.
 // Liste -> fatura ayrintisi (sayfa fotograflari + duzenlenebilir kalem tablosu) -> Excel.
-/* global SayfaIsleri, module, FaturaTopluOnay */
+/* global SayfaIsleri, module, FaturaTopluOnay, FaturaTablo */
 (function () {
   const DURUM = {
     bekliyor: ['Elle girilecek', 'warn'],
@@ -769,6 +769,7 @@
     else return false;
     return true;
   }
+  const stokYetkisi = (view) => ['admin', 'eczaci'].includes(view.kullanici?.rol);
   const mukerrerFaturaId = (x) => {
     if (x.durum !== 'hata') return null;
     const id = x.mukerrer_fatura_id ?? Number(/^Bu belge #([1-9]\d*) numaralı faturayla eşleşiyor\.$/.exec(x.hata || '')?.[1]);
@@ -967,7 +968,7 @@
                     <td class="num"><b>${belgeParasi(x.toplam, x.para_birimi)}</b>
                       <small class="fa-hucre-alt form-ipucu">Hariç ${belgeParasi(x.kdv_haric, x.para_birimi)}</small>
                       <small class="fa-hucre-alt form-ipucu">KDV ${belgeParasi(x.kdv, x.para_birimi)}</small></td>
-                    <td>${durumRozeti(x)}</td></tr>`
+                    <td>${durumRozeti(x)}${window.TedarikciSecimi?.stokNotu(x, stokYetkisi(view)) || ''}</td></tr>`
                 )
                 .join('')}
             </tbody></table></div>
@@ -1227,6 +1228,8 @@
         if (container.querySelector('#fa-liste-kart') && !view.acik) listeCiz(container, view).catch((e) => UI.toast(e.message, 'error'));
       }
     });
+    window.TedarikciSecimi?.stokNotuBagla(container.querySelector('#fa-liste-kart'), (id) => liste.find((x) => x.id === id)?.revizyon,
+      () => listeCiz(container, view));
     const detay = container.querySelector('#fa-secili-detay');
     const satirlar = [...container.querySelectorAll('#fa-liste-kart tr[data-id]')];
     let gosterilenId = null;
@@ -1886,6 +1889,7 @@
         <span style="flex:1;min-width:200px">${f.kaynak === 'elle' ? 'Bu fatura elle giriliyor.' : 'Bu faturanın satırları okunamadı ya da henüz okunmadı.'} Tedarikçi, fatura no ve tutarları yazıp satırları tek tek girebilirsiniz.</span>
         <button type="button" id="fa-elle-gir">✍️ Satırları elle gir</button></div>` : ''}
       ${stokBagli ? `<div class="card" style="margin-bottom:12px">📦 ${f.mal_kabul_id ? 'Bu fatura stoğa alındı' : `Bu fatura kısmen stoğa alındı (mal kabul #${f.bagli_mal_kabul_id})`}; satırları ve tutarları artık değiştirilemez.${f.onay_kontrol ? ` Onaylayan: ${UI.esc(f.onay_kontrol.kullanici)} (${UI.tarih(f.onay_kontrol.zaman)}).` : ''}${cariSatiri(f.cari)}${f.borc_yazilmadi && !f.iptal_tarihi ? `<div id="fa-borc-yok" role="alert" style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;align-items:center"><span class="badge danger">Borç yazılmadı</span> <span>${UI.esc(WebDil.t('Ürünler stokta, ama {tutar} borç hiçbir tedarikçinin hesabında yok.', { tutar: UI.tl(f.borc_yazilmadi) }))}</span> <button type="button" id="fa-borc-yaz">Borcu yaz</button></div>` : ''}</div>` : ''}
+      ${f.stok_bekleme_nedeni ? `<div class="card" id="fa-stok-nedeni" style="margin-bottom:12px">${window.TedarikciSecimi?.stokNotu(f, stokYetkisi(view)) || ''}</div>` : ''}
       ${f.kalemler.length && f.durum !== 'okunuyor' ? '<div class="card" id="fa-kontrol" style="margin-bottom:12px"><span class="form-ipucu">Kontrol listesi hazırlanıyor…</span></div>' : ''}
       ${fiyatOzeti(f)}
       ${f.uyarilar.length ? `<div class="card" style="margin-bottom:12px;border-left:4px solid var(--warning)"><b>Kontrol edin</b><ul style="margin:6px 0 0;padding-left:18px">${f.uyarilar.map((u) => `<li>${UI.esc(u)}</li>`).join('')}</ul></div>` : ''}
@@ -2793,6 +2797,12 @@
           UI.toast(err.message, 'error');
         }
       }));
+    const stokNedeni = container.querySelector('#fa-stok-nedeni');
+    if (stokNedeni) window.TedarikciSecimi?.stokNotuBagla(stokNedeni, () => f.revizyon, () => ayrintiCiz(container, view), () => {
+      if (!kaydedilmemisVar()) return true;
+      UI.toast(WebDil.t('Önce yaptığınız değişiklikleri kaydedin.'), 'warning');
+      return false;
+    });
     const stok = container.querySelector('#fa-stok');
     stok?.addEventListener('click', () => malKabuleGit(f.id));
     // Fiyat farki faturasi: tedarikci cari hesabina islenir. Vergi numarasiyla eslesen tedarikci yoksa secilir.

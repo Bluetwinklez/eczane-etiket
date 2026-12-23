@@ -1,0 +1,74 @@
+// Arka planda okunan fatura stoğa girmediyse listede ve ayrıntıda nedeni yazar; tedarikçi seçilince stok ve borç birlikte yazılır.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { sunucuBaslat, girisliIstemci } = require('./helpers');
+const { db } = require('../server/db');
+
+const XML = fs.readFileSync(path.join(__dirname, 'ornekler', 'e-fatura-ornek.xml'), 'utf8');
+let s, a;
+test.before(async () => { s = await sunucuBaslat(); a = await girisliIstemci(s.base, 'eczaci'); });
+test.after(() => s.kapat());
+
+const yukle = async (no, ettn, toplam) => {
+  const r = await fetch(s.base + '/api/faturalar/xml', {
+    method: 'POST', headers: { Cookie: a.cerez(), 'Content-Type': 'application/xml', 'X-Otomatik-Stok': '1' },
+    body: XML.replace('DEP2026000012345', no).replace('3f2b8c1e-5d6a-4e7f-9a0b-1c2d3e4f5a6b', ettn).replace('4560012345', '7600000001').replaceAll('>521.40<', `>${toplam}<`)
+  });
+  assert.equal(r.status, 201);
+  return (await r.json()).id;
+};
+const satir = async (id, sorgu = '?sayfali=1') => {
+  const { data } = await a.get('/api/faturalar' + sorgu);
+  return (data.kayitlar || data).find((f) => f.id === id);
+};
+const neden = (f) => [f.stok_bekleme_nedeni, f.stok_bekleme_kodu];
+const urunleriBagla = (id) => {
+  const urun = Number(db.prepare("INSERT INTO ilaclar (ad, barkod, alis_fiyati, satis_fiyati) VALUES (?, ?, 10, 20)").run(`Neden ${id}`, `99000000${String(id).padStart(5, '0')}`).lastInsertRowid);
+  // Örnekteki üçüncü satırın KDV oranı boştur; o ayrı bir engel olduğundan çıkarılır
+  db.prepare('DELETE FROM fatura_kalemleri WHERE fatura_id = ? AND kdv_orani IS NULL').run(id);
+  db.prepare('UPDATE fatura_kalemleri SET ilac_id = ?, barkod = NULL WHERE fatura_id = ?').run(urun, id);
+  db.prepare("UPDATE faturalar SET durum = 'onaylandi' WHERE id = ?").run(id);
+  return urun;
+};
+
+test('neden listede (masaüstü ve telefon) ve ayrıntıda aynıdır; tedarikçi seçilince kalkar, stok ve borç bir kez yazılır', async () => {
+  const id = await yukle('NDN2026000000001', '11111111-5d6a-4e7f-9a0b-1c2d3e4f5a6b', '521.40');
+  const ilk = await satir(id);
+  assert.equal(ilk.mal_kabul_id, null);
+  assert.ok(ilk.stok_bekleme_nedeni, 'okunan ama stoğa girmeyen faturanın nedeni listede yazmalı');
+  assert.deepEqual(neden((await a.get('/api/faturalar/' + id)).data), neden(ilk));
+
+  const urun = urunleriBagla(id);
+  const TED = ['Tedarikçiyi seçin.', 'tedarikci_secin'];
+  assert.deepEqual(neden(await satir(id)), TED);
+  assert.deepEqual(neden(await satir(id, '?limit=10')), TED);
+  const f = (await a.get('/api/faturalar/' + id)).data;
+  assert.deepEqual(neden(f), TED);
+
+  const r = await a.put('/api/faturalar/' + id, { onayla: true, otomatik_stok: true, tedarikci_sor: true, skt_bos_onay: false,
+    kontrol_onay: ['toplam', 'kdv', 'mukerrer', 'katalog', 'fiyat', 'skt'], revizyon: f.revizyon, tedarikci_secimi: { yeni: { firma_adi: 'Neden Depo', vergi_no: '7600000001' } } });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.ok(r.data.mal_kabul_id, JSON.stringify(r.data));
+  assert.deepEqual(neden(await satir(id)), [undefined, undefined]);
+  assert.ok(db.prepare('SELECT stok FROM ilac_stok WHERE ilac_id = ? AND sube_id = 1').get(urun).stok > 0);
+  assert.deepEqual(db.prepare('SELECT h.tutar FROM tedarikci_hareketleri h JOIN tedarikciler t ON t.id = h.tedarikci_id WHERE t.vergi_no = ?').all('7600000001').map((x) => x.tutar), [521.4]);
+});
+
+test('iptal edilen, iade ve elle girilen taslak faturada neden yazmaz; olası tekrar listede de ayrıntıda da yazar', async () => {
+  const id = await yukle('NDN2026000000002', '22222222-5d6a-4e7f-9a0b-1c2d3e4f5a6b', '531.40');
+  urunleriBagla(id);
+  const kopya = Number(db.prepare(`INSERT INTO faturalar (sube_id, kaynak, durum, tedarikci_ad, tedarikci_vkn, fatura_no, tarih, para_birimi, toplam)
+    SELECT sube_id, 'elle', 'okundu', tedarikci_ad, tedarikci_vkn, fatura_no, tarih, para_birimi, toplam + 1 FROM faturalar WHERE id = ?`).run(id).lastInsertRowid);
+  const tekrar = await satir(id);
+  assert.match(tekrar.stok_bekleme_nedeni, /Mükerrer/);
+  assert.deepEqual(neden((await a.get('/api/faturalar/' + id)).data), neden(tekrar));
+  assert.equal((await satir(kopya)).stok_bekleme_nedeni, undefined);
+  db.prepare('DELETE FROM faturalar WHERE id = ?').run(kopya);
+  for (const [alan, deger] of [["belge_turu = 'iade', belge_tipi", 'iade'], ['iptal_tarihi', '2026-12-01 10:00:00']]) {
+    db.prepare(`UPDATE faturalar SET ${alan} = ? WHERE id = ?`).run(deger, id);
+    assert.equal((await satir(id, '?sayfali=1&iptaller=1')).stok_bekleme_nedeni, undefined, alan);
+    db.prepare("UPDATE faturalar SET belge_turu = 'alis', belge_tipi = 'alis', iptal_tarihi = NULL WHERE id = ?").run(id);
+  }
+});

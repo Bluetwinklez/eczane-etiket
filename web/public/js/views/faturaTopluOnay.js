@@ -57,7 +57,7 @@
       yaziliyor = true;
       const r = await api.put(yol, { onayla: true, otomatik_stok: stok, kontrol_onay: [], revizyon: secim.revizyon });
       if (r.mal_kabul_id) return sonuc('stok', t('{adet} adet · Mal kabul #{no}', { adet: r.stok_adedi, no: r.mal_kabul_id }));
-      if (r.stok_bekleme_nedeni) return sonuc('bekliyor', r.stok_bekleme_nedeni);
+      if (r.stok_bekleme_nedeni) return { ...sonuc('bekliyor', r.stok_bekleme_nedeni), kod: r.stok_bekleme_kodu, revizyon: r.revizyon };
       return sonuc('onay');
     } catch (err) {
       if (err.data?.kod === 'revizyon_cakismasi') return degisti();
@@ -156,7 +156,7 @@
         const say = (...turler) => d.sonuclar.filter((s) => turler.includes(s.tur)).length;
         html += `<section class="fa-secim-sonuc" aria-label="${UI.esc(t('Toplu onay sonucu'))}">
           <p role="status"><b>${UI.esc(t('Toplu onay bitti: {onay} onaylandı ({stok} stoğa alındı), {kalan} onaylanmadı.', { onay: say('onay', 'stok', 'bekliyor'), stok: say('stok'), kalan: say('elle', 'degisti', 'hata', 'calismadi') }))}</b></p>
-          <ul>${d.sonuclar.map((s) => `<li data-sonuc="${s.tur}"><span class="badge ${ETIKET[s.tur][0]}">${UI.esc(t(ETIKET[s.tur][1]))}</span> <b>${UI.esc(s.ad)}</b>${s.neden ? ` <span>${UI.esc(s.neden)}</span>` : ''} <button type="button" class="secondary" data-toplu-ac="${s.id}" aria-label="${UI.esc(t('Faturayı aç: {ad}', { ad: s.ad }))}">${UI.esc(t('Faturayı aç'))}</button></li>`).join('')}</ul>
+          <ul>${d.sonuclar.map((s) => `<li data-sonuc="${s.tur}"><span class="badge ${ETIKET[s.tur][0]}">${UI.esc(t(ETIKET[s.tur][1]))}</span> <b>${UI.esc(s.ad)}</b>${s.neden ? ` <span>${UI.esc(s.neden)}</span>` : ''} ${s.tur === 'bekliyor' && s.kod === 'tedarikci_secin' ? `<button type="button" data-stok-tedarikci="${s.id}" aria-label="${UI.esc(t('Tedarikçi seç: {ad}', { ad: s.ad }))}">${UI.esc(t('Tedarikçi seç'))}</button> ` : ''}<button type="button" class="secondary" data-toplu-ac="${s.id}" aria-label="${UI.esc(t('Faturayı aç: {ad}', { ad: s.ad }))}">${UI.esc(t('Faturayı aç'))}</button></li>`).join('')}</ul>
           <button type="button" class="secondary" id="fa-secim-kapat">${UI.esc(t('Sonuçları kapat'))}</button></section>`;
       }
       cubuk.innerHTML = html;
@@ -171,6 +171,16 @@
       cubuk.querySelector('#fa-secim-durdur')?.addEventListener('click', () => { d.iptal = true; ciz(); });
       cubuk.querySelector('#fa-secim-kapat')?.addEventListener('click', () => { d.sonuclar = null; ciz(); });
       for (const b of cubuk.querySelectorAll('[data-toplu-ac]')) b.addEventListener('click', () => faturayiAc(Number(b.dataset.topluAc)));
+      const bul = (id) => d.sonuclar?.find((s) => s.id === id);
+      window.TedarikciSecimi?.stokNotuBagla(cubuk, (id) => bul(id).revizyon, (r, id) => {
+        // Sonuç satırı yerinde güncellenir; kalan faturaların düğmeleri durur
+        const s = bul(id);
+        if (s) Object.assign(s, r.mal_kabul_id
+          ? { tur: 'stok', neden: t('{adet} adet · Mal kabul #{no}', { adet: r.stok_adedi, no: r.mal_kabul_id }), kod: undefined }
+          : { neden: r.stok_bekleme_nedeni || '', kod: r.stok_bekleme_kodu, revizyon: r.revizyon });
+        d.ciz();
+        d.yenile();
+      });
       if (odak) cubuk.querySelector(`#${odak}`)?.focus();
     }
 
