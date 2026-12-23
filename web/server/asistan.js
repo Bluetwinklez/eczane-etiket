@@ -17,9 +17,10 @@ function pencereEtkinMi() {
 
 const yuvarla = (n) => Math.round((Number(n) || 0) * 100) / 100;
 
-function satisOzeti(subeId, gun) {
+// geri: dönemin son günü bugünden kaç gün önce (dün, geçen hafta, geçen ay)
+function satisOzeti(subeId, gun, geri = 0) {
   const fark = sqlSaatFarki();
-  const bugun = yerelGun();
+  const bugun = yerelGun(-geri);
   const aralik = `-${Math.max(0, gun - 1)} days`;
   const odemeSuzgeci = ASISTAN_SATIS_KOSULU + ` AND ${iptalsizSatis('sa')}`;
   const toplam = db
@@ -58,7 +59,9 @@ function mesajlariHazirla(girdi) {
   const temiz = girdi
     .filter((m) => m && (m.rol === 'kullanici' || m.rol === 'asistan') && typeof m.metin === 'string' && m.metin.trim())
     .slice(-EN_FAZLA_MESAJ)
-    .map((m) => ({ role: m.rol === 'kullanici' ? 'user' : 'assistant', content: m.metin.trim().slice(0, EN_UZUN_METIN) }));
+    .map((m) => ({ role: m.rol === 'kullanici' ? 'user' : 'assistant', content: m.metin.trim().slice(0, EN_UZUN_METIN),
+      // Serbest sohbet açıkken yazılmış ileti; işareti olmayan geçmiş dış hizmete hiç verilmez.
+      ...(m.serbest === true && { serbest: true }) }));
   while (temiz.length && temiz[0].role !== 'user') temiz.shift();
   if (!temiz.length || temiz[temiz.length - 1].role !== 'user') return null;
   return temiz;

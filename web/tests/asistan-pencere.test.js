@@ -30,9 +30,9 @@ test('yerel kasiyer soruları kısa komutlara eşlenir ve yardım beş örnekle 
   assert.equal(await sor('stok'), stok);
   assert.equal(await sor('Kritik stokları göster'), await sor('Kritik stok'));
   assert.match(await sor('Fatura özeti'), /yetkiniz yok/);
-  const yardim = await sor('Deneme Soru 1');
-  assert.match(yardim, /Örnekler: /);
-  assert.ok(yardim.split('Örnekler: ')[1].split(', ').length <= 5);
+  const yardim = await c.post('/api/asistan', { pencere: true, yerel: true, mesajlar: [{ rol: 'kullanici', metin: 'Deneme Soru 1' }] });
+  assert.match(yardim.data.yanit, /birini seçebilirsiniz/);
+  assert.ok(yardim.data.secenekler.length >= 2 && yardim.data.secenekler.length <= 5);
   assert.equal(disCagri, 0);
 });
 

@@ -48,9 +48,10 @@ const KAYDA_ACIK_AYARLAR = new Map([
   ['donem_kilidi', (v) => require('./zaman').GUN_DENETIMI.test(v) ? v : null],
   ['guncelleme_otomatik', (v) => require('./guncellemeServisi').otomatikAyarCoz(v)]
 ]);
-// Şube anahtarlı ayarlar: faturaları yapay zekâ ile okuma kalıcı izni (faturaYzIzni.js); kayda yalnız açık/kapalı girer
+// Şube anahtarlı ayarlar: faturaları yapay zekâ ile okuma kalıcı izni (faturaYzIzni.js) ve asistanın serbest sohbeti
+// (asistan/izinler.js); kayda yalnız açık/kapalı girer
 const KAYDA_ACIK_ONEKLI = [
-  [/^fatura_yz_kalici_izin:\d+$/, (v) => {
+  [/^(?:fatura_yz_kalici_izin|asistan_serbest_sohbet):\d+$/, (v) => {
     try {
       return JSON.parse(v)?.acik === true;
     } catch {
