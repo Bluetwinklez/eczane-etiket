@@ -1071,7 +1071,7 @@ window.EczamEklenti = (M) => {
           while (!r) try {
             r = await gonder();
           } catch (e) {
-            const onay = { skt_gecmis: 'skt_gecmis_onay', geri_cagirma: 'geri_cagirma_onay' }[e?.kod];
+            const onay = { skt_gecmis: 'skt_gecmis_onay', geri_cagirma: 'geri_cagirma_onay', faturasiz_kabul_var: 'faturasiz_kabul_onay' }[e?.kod] || (e?.data?.mukerrer ? 'mukerrer_onay' : null);
             if (!onay || onaylar[onay] || !window.confirm(`${e.message} Yine de stoğa girilsin mi?`)) throw e;
             onaylar[onay] = true;
           }

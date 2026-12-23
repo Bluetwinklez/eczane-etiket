@@ -212,13 +212,19 @@ router.post('/:id/faturaya-bagla', faturaYetki('stok_aktar'), baslikKontrolu, (r
   const kabulId = pozitifTamSayi(req.params.id);
   const faturaId = pozitifTamSayi(req.body.fatura_id);
   if (!kabulId || !faturaId) return res.status(400).json({ error: 'Giriş ya da fatura geçersiz' });
-  const tedarikciId = req.body.tedarikci_id == null || req.body.tedarikci_id === '' ? null : pozitifTamSayi(req.body.tedarikci_id);
+  let tedarikciId = req.body.tedarikci_id == null || req.body.tedarikci_id === '' ? null : pozitifTamSayi(req.body.tedarikci_id);
   if (req.body.tedarikci_id != null && req.body.tedarikci_id !== '' && !tedarikciId) return res.status(400).json({ error: 'Tedarikçi geçersiz' });
   const rev = revizyonOku(req, req.body);
   if (rev.hata) return res.status(400).json({ error: rev.hata });
   db.exec('BEGIN IMMEDIATE');
   try {
-    const onceki = anlikGoruntu(db.prepare('SELECT * FROM faturalar WHERE id = ? AND sube_id = ?').get(faturaId, req.user.sube_id));
+    const bagliOlmayan = db.prepare('SELECT * FROM faturalar WHERE id = ? AND sube_id = ?').get(faturaId, req.user.sube_id);
+    const onceki = anlikGoruntu(bagliOlmayan);
+    if (req.body.tedarikci_secimi != null && bagliOlmayan) {
+      const secilen = FT.secimUygula(req.body.tedarikci_secimi, bagliOlmayan);
+      if (secilen.hata) return res.status(secilen.durum).json(secilen.hata);
+      tedarikciId = secilen.id;
+    }
     const { kod, veri } = faturayaBagla({
       kabulId, faturaId, subeId: req.user.sube_id, kullanici: req.user, revizyon: rev.revizyon, tedarikciId,
       alisGuncelle: req.body.alis_fiyati_guncelle !== false, dususOnay: req.body.alis_dususu_onay, fazlaOnay: req.body.fazla_onay === true

@@ -70,7 +70,10 @@
         while (!r) try {
           r = await Api.post(yol, govde);
         } catch (err) {
-          if (err.data?.kod === 'alis_dususu' && govde.alis_dususu_onay === undefined) govde.alis_dususu_onay = await dususSor(err.message);
+          if (err.data?.kod === 'tedarikci_secin' && err.data.tedarikci && !govde.tedarikci_secimi) {
+            govde.tedarikci_secimi = await window.TedarikciSecimi.sec(err.data.tedarikci, { mesaj: WebDil.t('Giriş faturaya bağlanırken borç da yazılır. Borç hangi tedarikçinin?') });
+            if (!govde.tedarikci_secimi) return;
+          } else if (err.data?.kod === 'alis_dususu' && govde.alis_dususu_onay === undefined) govde.alis_dususu_onay = await dususSor(err.message);
           else if (err.data?.kod === 'fazla_teslim' && !govde.fazla_onay) {
             if (!(await UI.onay(`${err.message} ${WebDil.t('Yine de bağlansın mı?')}`, { onayMetni: 'Bağla' }))) return;
             govde.fazla_onay = true;
