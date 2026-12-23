@@ -687,8 +687,8 @@
       sepetKarekod = [];
       hediyeCek = null;
       [sigortaKurumlari, dovizKurlari] = await Promise.all([
-        Api.get('/api/ozel-sigorta/kurumlar').catch(() => []),
-        Api.get('/api/ayarlar/doviz-kurlari').then((d) => d.kurlar || {}).catch(() => ({}))
+        Api.kisaSureli('/api/ozel-sigorta/kurumlar').catch(() => []),
+        Api.kisaSureli('/api/ayarlar/doviz-kurlari').then((d) => d.kurlar || {}).catch(() => ({}))
       ]);
       // Bu arada baska sayfaya gecildiyse (or. satis sonrasi yeniden cizim) eski kasa ekrani cizilmez:
       // asagidaki document.getElementById cagrilari yeni sayfada bos doner
