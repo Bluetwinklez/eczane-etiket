@@ -18,6 +18,7 @@ const { gecerliGun, yerelGun, yerelGunUtcAraligi } = require('../zaman');
 const { sqlTurkceKucuk } = require('../aramaMetni');
 const { URUN_SINIRLARI: SINIRLAR } = require('../sabitler');
 const { yardimcilar } = require('./sayimlar');
+const { sayimUyarilari } = require('../geriCagirma');
 
 const {
   sayimGetir, kapsamSorgusu, sonHareket, sonrakiNet, sktIncelemesiGerekli,
@@ -1598,7 +1599,7 @@ router.get('/:id/sonuc', (req, res) => {
   res.json({
     sayim: sayimOzeti(tam), kor, durum, ozet: kor ? korOzet : ozet, okuma_sayaclari: okumaSayaclari,
     bolumler: bolumler(sayim.id, null, { goruntuleyen: req.user, yetkili: !kor }), cihazlar: cihazlar(sayim.id), satirlar, toplam,
-    skt_inceleme: sktInceleme, engeller, kontroller, skt_fark_analizi_acik: sktFarkAnaliziAcik(),
+    skt_inceleme: sktInceleme, geri_cagirma: !kor && sayim.durum === 'acik' ? sayimUyarilari(sayim.id, sayim.sube_id) : [], engeller, kontroller, skt_fark_analizi_acik: sktFarkAnaliziAcik(),
     stok_karsilastirma_acik: !kor && process.env.ECZANEM_RAF_STOK_KARSILASTIRMA !== '0'
   });
 });

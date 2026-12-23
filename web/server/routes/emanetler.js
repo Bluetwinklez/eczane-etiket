@@ -3,6 +3,7 @@ const { db } = require('../db');
 const { partiGiris, partiCikis, partiyeGeriEkle, partiMiktariniKontrolEt } = require('../partiler');
 const { gtinAnahtar, kodlariCoz, hareketYaz } = require('../its');
 const its = require('../kamu/its');
+const GC = require('../geriCagirma');
 const { subeErisimi } = require('../subeErisim');
 const { sendPdf, sendCsv } = require('../export');
 const { URUN_SINIRLARI: SINIRLAR } = require('../sabitler');
@@ -34,14 +35,16 @@ function stokYaz(ilacId, subeId, fark, aciklama) {
 function stokDegistir(ilacId, subeId, fark, aciklama, kutu, cikisPartiId) {
   stokYaz(ilacId, subeId, fark, aciklama);
   if (fark > 0) partiGiris(ilacId, subeId, fark, { kaynak: aciklama, parti_no: kutu?.parti_no, skt: kutu?.skt });
-  else return partiCikis(ilacId, subeId, -fark, cikisPartiId);
+  else return cikisPartiId ? partiCikis(ilacId, subeId, -fark, cikisPartiId) : GC.emanetCikisi(subeId, ilacId, -fark);
   return [];
 }
 
-function stokYeterliMi(ilacId, subeId, adet) {
-  const r = db.prepare('SELECT stok FROM ilac_stok WHERE ilac_id = ? AND sube_id = ?').get(ilacId, subeId);
-  return (r ? r.stok : 0) >= adet;
-}
+const stokAdedi = (ilacId, subeId) => db.prepare('SELECT stok FROM ilac_stok WHERE ilac_id = ? AND sube_id = ?').get(ilacId, subeId)?.stok ?? 0;
+const stokYeterliMi = (ilacId, subeId, adet) => stokAdedi(ilacId, subeId) >= adet;
+// Stoga giren kutu geri cagrilmissa mal kabuldeki gibi onay istenir
+const girisUyarisi = (req, ilac, kutular, subeId = req.user.sube_id) => req.body?.geri_cagirma_onay === true ? null
+  : GC.girisUyarisi(subeId, [{ ilac_id: ilac.id, ad: ilac.ad, partiler: kutular.map((k) => k.parti_no) }]);
+const emanetUrunu = (e) => ({ id: e.ilac_id, ad: db.prepare('SELECT ad FROM ilaclar WHERE id = ?').get(e.ilac_id).ad });
 
 const kayitOku = (id) => db.prepare('SELECT * FROM emanetler WHERE id = ?').get(id);
 const subeOku = (req) => req.user.rol === 'admin' && req.query.sube_id ? Number(req.query.sube_id) : req.user.sube_id;
@@ -79,15 +82,26 @@ function cikisDagilimiYaz(emanetId, dagilim) {
   for (const d of dagilim) ekle.run(emanetId, d.adet, d.parti_id);
 }
 
+// Verilen karekodsuz kutular geri gelince hangi çıkış partisine kaçar kutu döner
+function donusPlani(e, adet) {
+  const plan = [];
+  let kalan = adet;
+  for (const d of db.prepare('SELECT * FROM emanet_cikis_partileri WHERE emanet_id = ? AND kalan > 0 ORDER BY id').all(e.id)) {
+    const n = Math.min(kalan, d.kalan);
+    if (!n) break;
+    plan.push({ ...d, n });
+    kalan -= n;
+  }
+  return plan;
+}
+
 // Karekodsuz kutuların ürün iadesi: verilen kutu çıktığı partiye döner (kaydı yoksa ürünün varsayılan SKT'siyle girer)
 function adetleIade(e, adet, aciklama) {
   if (e.yon === 'alinan') return void stokDegistir(e.ilac_id, e.sube_id, -adet, aciklama);
   stokYaz(e.ilac_id, e.sube_id, adet, aciklama);
   const dus = db.prepare('UPDATE emanet_cikis_partileri SET kalan = kalan - ? WHERE id = ?');
   let kalan = adet;
-  for (const d of db.prepare('SELECT * FROM emanet_cikis_partileri WHERE emanet_id = ? AND kalan > 0 ORDER BY id').all(e.id)) {
-    const n = Math.min(kalan, d.kalan);
-    if (!n) break;
+  for (const { n, ...d } of donusPlani(e, adet)) {
     const parti = d.parti_id && partiMiktariniKontrolEt(d.parti_id, e.ilac_id, e.sube_id);
     if (parti && parti.parti_no === d.parti_no && parti.skt === d.skt) partiyeGeriEkle(parti.id, n);
     else partiGiris(e.ilac_id, e.sube_id, n, { parti_no: d.parti_no, skt: d.skt, kaynak: aciklama });
@@ -161,6 +175,11 @@ router.post('/', (req, res) => {
       db.exec('ROLLBACK');
       return res.status(400).json({ error: `Yetersiz stok: ${ilac.ad}` });
     }
+    const geriCagirma = yon === 'verilen' ? GC.emanetEngeli(subeId, ilac, adet, stokAdedi(ilac.id, subeId), kayitlar) : girisUyarisi(req, ilac, kayitlar);
+    if (geriCagirma) {
+      db.exec('ROLLBACK');
+      return res.status(409).json(geriCagirma);
+    }
     const acik = db.prepare("SELECT 1 FROM emanet_karekodlari WHERE gtin = ? AND seri_no = ? AND durum = 'gitti'");
     const son = db.prepare("SELECT sube_id, tip FROM karekod_hareketleri WHERE ltrim(gtin, '0') = ? AND seri_no = ? ORDER BY id DESC LIMIT 1");
     for (const k of kayitlar) {
@@ -193,7 +212,7 @@ router.post('/', (req, res) => {
       if (yon === 'verilen') cikisDagilimiYaz(id, dagilim);
     }
     db.exec('COMMIT');
-    res.status(201).json(db.prepare('SELECT * FROM emanetler WHERE id = ?').get(id));
+    res.status(201).json({ ...kayitOku(id), uyarilar: GC.partisizUyari(subeId, ilac, karekodsuz ? [] : kayitlar) });
   } catch {
     db.exec('ROLLBACK');
     res.status(500).json({ error: 'Emanet kaydedilemedi' });
@@ -299,6 +318,11 @@ router.post('/:id/kismi-kapat', (req, res) => {
       const h = son.get(k.gtin, k.seri_no);
       return !h || h.sube_id !== e.sube_id || (e.yon === 'alinan' ? h.tip === 'satis' : h.tip !== 'satis');
     })) return reddet(409, 'Kutunun son karekod hareketi iadeye uygun değil');
+    const geriCagirma = sekil === 'urun_iade' && e.yon === 'verilen' && girisUyarisi(req, emanetUrunu(e), [...yeni, ...donusPlani(e, adet)], e.sube_id);
+    if (geriCagirma) {
+      db.exec('ROLLBACK');
+      return res.status(409).json(geriCagirma);
+    }
     const guncelle = db.prepare("UPDATE emanet_karekodlari SET durum = 'geri_geldi' WHERE id = ?");
     const partiBul = db.prepare(`SELECT p.id FROM ilac_partileri p JOIN ilaclar i ON i.id = p.ilac_id
       WHERE p.ilac_id = ? AND p.sube_id = ? AND p.parti_no IS ? AND p.skt IS COALESCE(?, i.skt) AND p.miktar >= 1
@@ -317,7 +341,8 @@ router.post('/:id/kismi-kapat', (req, res) => {
     const sonDurum = sayilar(kayitOku(e.id));
     if (toplam && !sonDurum.acik_adet) db.prepare("UPDATE emanetler SET durum = 'kapandi', kapanis_sekli = ?, kapanis_tarihi = datetime('now') WHERE id = ?").run(sekil, e.id);
     db.exec('COMMIT');
-    res.json({ ...kayitOku(e.id), iade_adedi: sonDurum.iade_adedi, kalan: sonDurum.acik_adet });
+    const uyarilar = toplam && sekil === 'urun_iade' ? GC.partisizUyari(e.sube_id, emanetUrunu(e), adet ? [] : yeni) : [];
+    res.json({ ...kayitOku(e.id), iade_adedi: sonDurum.iade_adedi, kalan: sonDurum.acik_adet, uyarilar });
   } catch (err) {
     db.exec('ROLLBACK');
     throw err;
@@ -350,6 +375,11 @@ router.post('/:id/kapat', (req, res) => {
         db.exec('ROLLBACK');
         return res.status(400).json({ error: 'Geri vermek için stok yetersiz' });
       }
+      const geriCagirma = e.yon === 'verilen' && girisUyarisi(req, emanetUrunu(e), donusPlani(e, acik_karekodsuz), e.sube_id);
+      if (geriCagirma) {
+        db.exec('ROLLBACK');
+        return res.status(409).json(geriCagirma);
+      }
       adetleIade(e, acik_karekodsuz, `Emanet #${e.id} kapanış (${e.karsi_eczane})`);
     }
     if (sekil === 'mahsup') db.prepare("UPDATE emanet_karekodlari SET durum = 'mahsup' WHERE emanet_id = ? AND durum = 'gitti'").run(e.id);
@@ -359,7 +389,7 @@ router.post('/:id/kapat', (req, res) => {
     db.exec('ROLLBACK');
     return res.status(500).json({ error: 'Emanet kapatılamadı' });
   }
-  res.json(kayitOku(e.id));
+  res.json({ ...kayitOku(e.id), uyarilar: sekil === 'urun_iade' ? GC.partisizUyari(e.sube_id, emanetUrunu(e)) : [] });
 });
 
 module.exports = router;

@@ -44,7 +44,13 @@
     modal.querySelector('[data-action="kapat"]').addEventListener('click', () => UI.closeModal(modal));
     const islem = async (yol, mesaj) => {
       try {
-        await Api.post(`/api/transferler/${t.id}/${yol}`, {});
+        try {
+          await Api.post(`/api/transferler/${t.id}/${yol}`, {});
+        } catch (err) {
+          if (err.data?.kod !== 'geri_cagirma') throw err;
+          if (!(await UI.onay(`${err.message} Yine de teslim alınsın mı?`, { onayMetni: 'Teslim al', tehlikeli: true }))) return;
+          await Api.post(`/api/transferler/${t.id}/${yol}`, { geri_cagirma_onay: true });
+        }
         UI.toast(mesaj, 'success');
         UI.closeModal(modal);
         onDegisti();

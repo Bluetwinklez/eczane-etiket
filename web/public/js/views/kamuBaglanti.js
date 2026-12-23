@@ -195,6 +195,7 @@
             ${r.karar_bekleyen.length ? `<br><span class="badge warn">${r.karar_bekleyen.length} reçete yazılmadı, elle karar verin: ${r.karar_bekleyen.map((k) => UI.esc(k.recete_no)).join(', ')}</span>` : ''}
             ${r.hatali && r.hatali.length ? `<br><span class="badge danger">Aktarılamayan reçete: ${r.hatali.map((h) => UI.esc(h.recete_no)).join(', ')}</span> <small>Nedenleri "Yazılamayan reçeteler" satırında.</small>` : ''}
             ${r.stok_yetersiz.length ? `<br><span class="badge warn">Stokta görünmeyen: ${r.stok_yetersiz.map((s) => UI.esc(`${s.ilac} (${s.eksik})`)).join(', ')} — sayım önerilir</span>` : ''}
+            ${r.geri_cagirma?.length ? `<br><span class="badge danger">${WebDil.t('Geri çağrılan parti')}</span> ${r.geri_cagirma.map((u) => UI.esc(`${u.mesaj} (satış #${u.satis_id})`)).join('<br>')}` : ''}
             ${r.silinen.length ? `<br><span class="badge danger">Medula'da silinen reçete: ${r.silinen.map((s) => UI.esc(s.recete_no)).join(', ')}</span>` : ''}
             ${r.uyari ? `<br>${UI.esc(r.uyari)}` : ''}</p>`;
           kararCiz((await Api.get('/api/kamu/durum')).medula.karar_bekleyen);

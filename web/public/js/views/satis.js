@@ -598,6 +598,10 @@
         UI.toast(`${sonuc.ilac.ad}: kutunun SKT'si geçmiş (${UI.tarih(sonuc.karekod.skt)}). Satılamaz!`, 'error');
         return;
       }
+      if (sonuc.geri_cagirma) {
+        UI.toast(WebDil.t('{urun}: {parti} partisi geri çağrıldı. Satılamaz, kutuyu ayırın!', { urun: sonuc.ilac.ad, parti: sonuc.karekod.parti_no }), 'error');
+        return;
+      }
       if (!(await yakinPartiOnayi(sonuc.ilac, sonuc.karekod, kasaAcikMi))) return;
       if (!kasaAcikMi() || !sepeteEkle(sonuc.ilac, enterZamani)) return;
       if (sonuc.karekod.seri_no) {
@@ -1570,7 +1574,10 @@
                 ' kritik stok seviyesinde.</p>'
               : '';
 
+            const geriCagirmaMetni = (satis.uyarilar || []).map((u) => `<p class="satis-geri-cagirma" role="alert"><span class="badge danger">${WebDil.t('Geri çağırma')}</span> ${UI.esc(u.mesaj)}</p>`).join('');
+
             const modal = SayfaIsleri.pencereAc(container, `
+              ${geriCagirmaMetni}
               <div id="fis-icerik">
                 <h3>Satış Tamamlandı #${UI.esc(satis.id)}</h3>
                 ${window.SatisFisi.govde(satis)}
@@ -1688,6 +1695,7 @@
             etiket,
             veri: {
               sepet,
+              karekodlar: (karekodlariAdedeKirp(), sepetKarekod.filter((k) => sepet.some((s) => s.ilac_id === k.ilac_id))),
               yerel_aktarim_id: aktarim,
               recete_no: document.getElementById('pos-recete-no').value,
               musteri_id: musteriSel.value || null,
@@ -1739,6 +1747,7 @@
               const veri = await Api.post(`/api/satislar/bekleyen/${geri.dataset.geri}/geri-al`, {});
               UI.closeModal(modal);
               sepet = veri.sepet;
+              sepetKarekod = Array.isArray(veri.karekodlar) ? veri.karekodlar : [];
               aktarim = veri.yerel_aktarim_id || null;
               document.getElementById('pos-recete-no').value = veri.recete_no || '';
               musteriSecici.sec(musteri);

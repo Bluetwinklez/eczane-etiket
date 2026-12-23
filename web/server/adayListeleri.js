@@ -132,7 +132,7 @@ function bitisTahminleri(baglanti, subeId, filtre = {}) {
     }));
 }
 
-function iadeAdaylari(baglanti, subeId, sinir) {
+function iadeAdaylari(baglanti, subeId, sinir, cagrilan) {
   // Adayları bir kez çıkar. SQLite, iki eşleşme tablosuna otomatik dizinle erişebilir.
   return baglanti
     .prepare(
@@ -141,6 +141,11 @@ function iadeAdaylari(baglanti, subeId, sinir) {
          FROM ilac_partileri p
          JOIN ilaclar i ON i.id = p.ilac_id
          WHERE p.sube_id = ? AND p.miktar > 0 AND p.skt IS NOT NULL AND p.skt <= ?
+         UNION
+         SELECT p.id, p.ilac_id, p.parti_no, p.skt, p.miktar, i.ad, i.barkod, i.alis_fiyati
+         FROM json_each(?) c CROSS JOIN ilac_partileri p ON p.id = c.value
+         JOIN ilaclar i ON i.id = p.ilac_id
+         WHERE p.sube_id = ? AND p.miktar > 0
        ),
        aday_ilaclar AS (
          SELECT DISTINCT ilac_id FROM adaylar
@@ -222,14 +227,15 @@ function iadeAdaylari(baglanti, subeId, sinir) {
            WHEN sa.ilac_id IS NOT NULL THEN sa.tedarikci_id
            ELSE NULL
          END
-       ORDER BY a.skt, a.ad`
+       ORDER BY (a.skt IS NULL), a.skt, a.ad`
     )
-    .all(subeId, sinir, subeId);
+    .all(subeId, sinir, JSON.stringify(cagrilan), subeId, subeId);
 }
 
-function depoIadeListesi(baglanti, { subeId, sinir, gun, bugun }) {
+function depoIadeListesi(baglanti, { subeId, sinir, gun, bugun, cagrilan = [] }) {
   const y2 = (n) => Math.round(n * 100) / 100;
-  const partiler = iadeAdaylari(baglanti, subeId, sinir);
+  // cagrilan: geri çağrılan partilerin kimlikleri; miadı uzak olsa da depoya iade edilebilir
+  const partiler = iadeAdaylari(baglanti, subeId, sinir, cagrilan);
   const gruplar = new Map();
   const bugunMs = new Date(bugun + 'T00:00:00Z').getTime();
   for (const p of partiler) {
@@ -244,7 +250,7 @@ function depoIadeListesi(baglanti, { subeId, sinir, gun, bugun }) {
     }
     const g = gruplar.get(anahtar);
     const birim = y2(p.kaynak_birim_maliyet ?? p.alis_fiyati ?? 0);
-    const kalan = Math.round((new Date(p.skt + 'T00:00:00Z').getTime() - bugunMs) / 86400000);
+    const kalan = p.skt ? Math.round((new Date(p.skt + 'T00:00:00Z').getTime() - bugunMs) / 86400000) : null;
     g.kalemler.push({
       parti_id: p.parti_id,
       ilac_id: p.ilac_id,
@@ -257,7 +263,8 @@ function depoIadeListesi(baglanti, { subeId, sinir, gun, bugun }) {
       birim_maliyet: birim,
       tutar: y2(birim * p.miktar),
       kalan_gun: kalan,
-      gecti: kalan < 0,
+      gecti: kalan !== null && kalan < 0,
+      geri_cagirma: cagrilan.includes(p.parti_id),
       eslesme: p.eslesme
     });
     g.toplam = y2(g.toplam + birim * p.miktar);

@@ -161,13 +161,13 @@
           e.preventDefault();
           const fd = new FormData(e.target);
           try {
-            await Api.post(`/api/ilaclar/${fd.get('ilac_id')}/stok`, {
+            if (!(await UI.stokHareketi(fd.get('ilac_id'), {
               tip: fd.get('tip'),
               adet: Number(fd.get('adet')),
               aciklama: fd.get('aciklama') || null,
               parti_no: fd.get('tip') === 'giris' ? fd.get('parti_no') || null : undefined,
               skt: fd.get('tip') === 'giris' ? fd.get('skt') || null : undefined
-            });
+            }))) return;
             UI.toast('Stok hareketi kaydedildi', 'success');
             view.render(container, ctx);
           } catch (err) {

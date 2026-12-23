@@ -5,6 +5,7 @@ const { db } = require('../db');
 const { requireRole } = require('../auth');
 const { partiCikis } = require('../partiler');
 const { yerelGun } = require('../zaman');
+const GC = require('../geriCagirma');
 const agirIs = require('../agirIs');
 const { ayniIadeHareketi } = require('../faturaHareketi');
 const geriAlma = require('../stokCikisiGeriAl').rotalar('iade');
@@ -42,7 +43,7 @@ function partiKaynagi(p, subeId) {
 router.get('/adaylar', async (req, res) => {
   const gun = Math.min(730, Math.max(1, Number(req.query.gun) || 120));
   const sinir = yerelGun(gun);
-  const sonuc = await agirIs.calistir('depoIadeAdaylari', { subeId: req.user.sube_id, sinir, gun, bugun: yerelGun() });
+  const sonuc = await agirIs.calistir('depoIadeAdaylari', { subeId: req.user.sube_id, sinir, gun, bugun: yerelGun(), cagrilan: GC.cagrilanPartiKimlikleri(req.user.sube_id) });
   res.type('json').send(sonuc);
 });
 

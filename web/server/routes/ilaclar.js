@@ -9,6 +9,7 @@ const agirIs = require('../agirIs');
 const { requireRole } = require('../auth');
 const { URUN_TIPLERI, RECETE_TURLERI, URUN_SINIRLARI } = require('../sabitler');
 const { partiGiris, partiCikis, partiMiktariniKontrolEt, FEFO_SIRASI } = require('../partiler');
+const GC = require('../geriCagirma');
 const { karekodCoz } = require('../karekod');
 const { seriDurumu } = require('../its');
 const { maddeleriAyir } = require('../etkilesim');
@@ -684,6 +685,8 @@ router.get('/karekod', (req, res) => {
     ilac,
     parti,
     skt_gecmis: Boolean(karekod.skt && karekod.skt < bugun),
+    // Kutunun partisi bu şubede geri çağrılmışsa true: kasa ek istek yapmadan sepete almaz
+    geri_cagirma: Boolean(ilac && karekod.parti_no && GC.acikLotlar(req.user.sube_id, ilac.id).has(GC.lotAnahtari(karekod.parti_no))),
     // 'giris' | 'satis' | 'iade' | null: bu seri no daha once defterde var mi?
     seri_durum: karekod.seri_no ? seriDurumu(karekod.gtin, karekod.seri_no) : null
   });
@@ -1029,6 +1032,11 @@ router.post('/:id/stok', requireRole('admin', 'eczaci'), (req, res) => {
   const yeniStok = tip === 'giris' ? mevcutStok + miktar : mevcutStok - miktar;
   if (yeniStok < 0) {
     return res.status(400).json({ error: 'Stok yetersiz' });
+  }
+
+  if (tip === 'giris' && req.body.geri_cagirma_onay !== true) {
+    const uyari = GC.girisUyarisi(subeId, [{ ilac_id: ilac.id, ad: ilac.ad, partiler: [parti_no] }]);
+    if (uyari) return res.status(409).json(uyari);
   }
 
   // Belirli bir partiden cikis (orn. SKT'si gecen lotun imhasi)
