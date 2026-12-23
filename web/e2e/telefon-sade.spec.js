@@ -30,8 +30,8 @@ for (const [width, height] of [[390, 844], [375, 667]]) {
     for (const [yol, ana] of EKRANLAR) {
       await ac(page, eczam, yol);
       await expect(page.locator(ana).first(), yol).toBeVisible();
-      const o = await page.evaluate((sec) => {
-        const { document, innerHeight, innerWidth } = globalThis;
+      const o = await page.evaluate(([sec, genislik]) => {
+        const { document, innerHeight } = globalThis;
         const kok = document.documentElement;
         const gorunur = (x) => x.getClientRects().length > 0;
         const dugmeler = [...document.querySelectorAll('#uygulama main a[href], #uygulama main button')].filter(gorunur);
@@ -41,14 +41,14 @@ for (const [width, height] of [[390, 844], [375, 667]]) {
         const eylem = document.querySelector('.alt-eylem')?.getBoundingClientRect();
         return {
           ust: document.querySelector(sec).getBoundingClientRect().top / innerHeight,
-          tasma: kok.scrollWidth - innerWidth,
+          tasma: kok.scrollWidth - genislik,
           anaDugme: dugmeler.filter((x) => x.matches('.hap.siyah')).map(metin),
           altta: eylem ? menu.top - eylem.bottom : 0,
           yer: eylem ? eylem.bottom / innerHeight : 1,
           tekrar: hedefler.filter((h, i) => hedefler.indexOf(h) !== i),
           kucuk: dugmeler.filter((x) => !x.closest('.grafik')).filter((x) => x.getBoundingClientRect().height < 43.5).map(metin)
         };
-      }, ana);
+      }, [ana, width]);
       expect(o.ust, `${yol}: asıl içerik`).toBeLessThanOrEqual(height > 700 ? 0.36 : 0.46);
       expect(o.tasma, `${yol}: taşma`).toBeLessThanOrEqual(1);
       expect(o.anaDugme.length, `${yol}: ana düğme ${o.anaDugme}`).toBeLessThanOrEqual(1);
@@ -173,7 +173,7 @@ test('sadeleşen ekranlarda iki temada okunurluk ve büyük yazıda taşma', asy
       expect(violations.map((v) => [yol, tema, v.id, v.nodes.map((n) => n.target)])).toEqual([]);
     }
     await page.locator('#uygulama').evaluate((x) => { x.style.zoom = '1.3'; });
-    expect(await page.evaluate(() => globalThis.document.documentElement.scrollWidth - globalThis.innerWidth), `${yol}: büyük yazı`).toBeLessThanOrEqual(1);
+    expect(await page.evaluate((g) => globalThis.document.documentElement.scrollWidth - g, page.viewportSize().width), `${yol}: büyük yazı`).toBeLessThanOrEqual(1);
     await page.locator('#uygulama').evaluate((x) => { x.style.zoom = ''; });
   }
 });
