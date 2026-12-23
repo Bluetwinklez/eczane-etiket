@@ -1512,7 +1512,7 @@
         ${r.ozet ? `<div class="kart rehber-ozet"><p>${esc(r.ozet)}</p></div>` : ''}
         <div class="kart liste-kart rehber-bolumler">${bolumler}</div>
         <div class="rehber-dugmeler">
-          <button type="button" class="hap" id="r-paylas">📤 Hastaya gönder</button>${resmi}
+          <button type="button" class="hap" id="r-paylas">Hastaya gönder</button>${resmi}
           ${d.duzenleyebilir && d.yapay_zeka ? '<button type="button" class="hap" id="r-olustur">↻ Yeniden oluştur</button>' : ''}
         </div>
         <p class="rehber-uyari">Bilgilendirme amaçlıdır; kesin bilgi için kullanma talimatı ve KÜB esas alınır. ${esc(KAYNAK_ADI[d.kaynak] || '')}${d.guncelleme ? ` · ${esc(String(d.guncelleme).slice(0, 10).split('-').reverse().join('.'))}` : ''}</p>`;
@@ -1521,7 +1521,7 @@
         try {
           if (paylasimVar()) await paylas({ title: ilac.ad, text });
           else {
-            await navigator.clipboard.writeText(text);
+            await metniKopyala(text);
             toast('Kopyalandı; mesaja yapıştırabilirsiniz');
           }
         } catch (e) {
@@ -1585,7 +1585,7 @@
     const perde = sayfaAc(`
       <div class="urun-gorsel${ilac.gorsel_surum ? ' foto-var' : ''}">${urunGorseli(ilac)}<span class="rozet ${stokRenk}">${stokEtiket} · ${ilac.stok}</span>${
         ['admin', 'eczaci'].includes(oturum.kullanici && oturum.kullanici.rol)
-          ? `<label class="foto-dugme" title="Fotoğraf çek veya yükle">📷 ${ilac.gorsel_surum ? 'Değiştir' : 'Fotoğraf ekle'}<input type="file" accept="image/*" capture="environment" id="u-foto" hidden /></label>`
+          ? `<label class="foto-dugme" title="Fotoğraf çek veya yükle"><span>${ilac.gorsel_surum ? 'Değiştir' : 'Fotoğraf ekle'}</span><input type="file" accept="image/*" capture="environment" id="u-foto" hidden /></label>`
           : ''
       }</div>
       <div class="urun-ust"><h2>${esc(ilac.ad)}</h2>${
@@ -1595,22 +1595,19 @@
       }</div>
       <p class="alt-yazi" style="margin:4px 0 12px">${esc(ilac.etken_madde || ilac.kategori || '')}</p>
       <div class="kart liste-kart" style="margin-bottom:6px">
-      <div class="satir"><div class="ad">Raf<small>${esc(ilac.raf_konumu || 'Belirtilmemiş')}</small></div><span class="rozet ${stokRenk}">${ilac.stok <= 0 ? 'Stok yok' : ilac.stok <= ilac.kritik_stok ? 'Kritik' : 'Yeterli'}</span></div>
+      <div class="satir"><div class="ad">Raf<small>${esc(ilac.raf_konumu || 'Belirtilmemiş')}</small></div></div>
       <div class="satir"><div class="ad">Barkod<small>${esc(ilac.barkod || '—')}</small></div></div>
       ${ilac.receteli ? '<div class="satir"><div class="ad">Reçeteli ilaç</div><span class="rozet sari">Reçete</span></div>' : ''}
       ${ilac.gebelik_uyari ? `<div class="satir"><div class="ad">Gebelik/emzirme<small>${ilac.gebelik_uyari === 'kontrendike' ? 'Kontrendike' : 'Dikkatli kullanılmalı'}</small></div><span class="rozet kirmizi">Uyarı</span></div>` : ''}
       </div>
-      ${
-        sepetVar
-          ? `<div class="satin-al"><div><small>Toplam fiyat</small><b id="u-toplam">${tl(ilac.satis_fiyati)}</b></div><button class="hap siyah" id="u-sepet">Sepete ekle</button></div>`
-          : ''
-      }
       <div id="u-ayrintilar"></div>
       <div id="u-rehber" class="rehber"><div class="yukleniyor">Ürün bilgisi yükleniyor…</div></div>
-      <div style="display:grid;gap:10px;margin-top:14px">
-        <button class="hap" id="u-istek">İstek defterine ekle</button>
-        <button class="hap" id="u-kapat">Kapat</button>
-      </div>`);
+      <button class="hap" id="u-istek" style="width:100%;min-height:44px;margin-top:14px">İstek defterine ekle</button>
+      ${
+        sepetVar
+          ? `<div class="satin-al satin-al-alt"><div><small>Toplam fiyat</small><b id="u-toplam">${tl(ilac.satis_fiyati)}</b></div><button class="hap siyah" id="u-sepet">Sepete ekle</button></div>`
+          : ''
+      }`);
     const ayrintilar = $('#u-ayrintilar', perde);
     get(`/api/ilaclar/${ilac.id}/analiz`, { onbellek: true }).then((analiz) => {
       if (ayrintilar.isConnected && Array.isArray(analiz?.haftalik)) ayrintilar.insertAdjacentHTML('afterbegin', hizHtml(analiz));
@@ -1628,7 +1625,6 @@
           .map((m) => `<div class="satir"><div class="ad">${esc(m.ad)}<small>${tl(m.satis_fiyati)}${m.raf_konumu ? ' · ' + esc(m.raf_konumu) : ''}</small></div><span class="rozet ${m.stok > 0 ? 'yesil' : 'kirmizi'}">${m.stok}</span></div>`).join('')}`);
       }).catch(() => {});
     }
-    $('#u-kapat', perde).onclick = () => perde.remove();
     rehberYukle(ilac, perde);
     const fotoGirdi = $('#u-foto', perde);
     if (fotoGirdi)
@@ -1679,10 +1675,10 @@
   async function urunlerEkrani(sorgu) {
     const filtre = (sorgu && sorgu.get('filtre')) || '';
     cerceve('Ürünler', 'urunler', `<input class="alan" id="u-ara" type="search" placeholder="Ürün, barkod veya etken madde ara" aria-label="Ara" autocomplete="off" />
-      <div class="cipler" style="margin-top:12px">${[['', 'Tümü'], ['kritik', 'Kritik stok'], ['skt', 'SKT yakın']]
+      <div class="cipler" role="group" aria-label="Süzgeç" style="margin-top:10px">${[['', 'Tümü'], ['kritik', 'Kritik stok'], ['skt', 'SKT yakın']]
         .map(([k, a]) => `<button class="hap ${filtre === k ? 'secili' : ''}" data-filtre="${k}">${a}</button>`)
         .join('')}</div>
-      <p id="u-durum" role="status"></p><section class="kart" id="u-liste" style="padding:8px 18px"><div class="yukleniyor">Yükleniyor…</div></section><button class="hap" id="u-daha" hidden>Daha fazla göster</button>`);
+      <p id="u-durum" class="alt-yazi liste-durum" role="status"></p><section class="kart" id="u-liste" style="padding:8px 18px"><div class="yukleniyor">Yükleniyor…</div></section><button class="hap" id="u-daha" hidden>Daha fazla göster</button>`);
     const arama = $('#u-ara');
     const hedef = $('#u-liste');
     const durum = $('#u-durum');
@@ -1705,7 +1701,7 @@
         surum = veri.surum;
         liste = devam ? liste.concat(veri.satirlar) : veri.satirlar;
         toplam = veri.toplam;
-        durum.textContent = `${toplam} ürün · ${liste.length} gösteriliyor`;
+        durum.textContent = liste.length < toplam ? `${toplam} ürün · ${liste.length} gösteriliyor` : `${toplam} ürün`;
         durum.textContent += veri.__onbellekten ? ' · Çevrimdışı katalog' : '';
         hedef.innerHTML = liste.length
           ? liste.map(i => `<button class="satir" data-id="${i.id}">
