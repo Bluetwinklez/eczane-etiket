@@ -84,15 +84,17 @@ test('vazgeçilen elle fatura kayıt bırakmaz; "Kaydet ve onayla" önce kaydede
 });
 
 test('kaydedilemeyen yeni elle fatura boş kayıt bırakmaz, yazılanlar ekranda kalır', async ({ page, eczam }) => {
+  eczam.veritabani.prepare("INSERT OR REPLACE INTO ayarlar (anahtar, deger) VALUES ('donem_kilidi', '2026-01-31')").run();
   await ac(page, eczam);
   await page.locator('#fa-elle').click();
   const form = page.locator('#fa-form');
   await form.locator('[name=tedarikci_ad]').fill('Hatalı Depo');
-  await form.locator('[name=tedarikci_vkn]').fill('123');
+  await form.locator('[name=tarih]').fill('2026-01-10');
   await form.locator('#fa-kalemler tbody tr [data-a=urun_adi]').first().fill('Kalan Satır');
   const yanit = page.waitForResponse((r) => r.request().method() === 'PUT' && /\/api\/faturalar\/\d+$/.test(r.url()));
   await form.getByRole('button', { name: 'Kaydet', exact: true }).click();
-  expect((await yanit).status()).toBe(400);
+  expect((await yanit).status()).toBe(409);
+  await expect(page.locator('.toast', { hasText: 'dönem kilitli' })).toBeVisible();
   await expect.poll(() => say(eczam.veritabani)).toBe(0);
   await expect(form.locator('#fa-kalemler tbody tr [data-a=urun_adi]').first()).toHaveValue('Kalan Satır');
 });
