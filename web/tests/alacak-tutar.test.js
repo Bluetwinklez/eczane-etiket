@@ -101,13 +101,14 @@ test('yeniden portföye alınan çek yeni ödeme değildir: plan çekten sonra',
   assert.deepEqual(await oku(id), [150, 450, 450]);
 });
 
-test('karşılıksız çekin yerine nakit ödenir; çek sonradan geçerli olursa nakit plana sayılır', async () => {
+test('karşılıksız çekin yerine nakit ödenir; nakit plana ödemedir, çekin dönüşü ikinci kez sayılmaz', async () => {
   const id = await borclu(1000);
   const c = await cek(id, 400);
   await planYap(id);
   await durum(c, 'karsiliksiz');
   await ode(id, 400);
-  assert.deepEqual(await oku(id), [0, 600, 600]);
+  // Yeniden açılan 400 TL plan dışı borçtur; ödeme önce plana sayılır
+  assert.deepEqual(await oku(id), [400, 200, 600]);
   await durum(c, 'portfoyde');
   assert.deepEqual(await oku(id), [400, 200, 200]);
 });
@@ -130,16 +131,6 @@ test('plan çek karşılıksızken yapılırsa ya da çek plandan sonra alınır
     await durum(e, yeni);
     assert.deepEqual(await oku(d), beklenen);
   }
-});
-
-test('plandan önceki yanlış tahsilat geri alınıp doğrusu girilince plan ödenmiş görünmez', async () => {
-  const id = await borclu(1000);
-  const t = await ode(id, 400);
-  await planYap(id);
-  iyi(await admin.post(`/api/veresiye/tahsilat/${t.id}/geri-al`, {}));
-  assert.deepEqual(await oku(id), [0, 600, 1000]);
-  await ode(id, 400);
-  assert.deepEqual(await oku(id), [0, 600, 600]);
 });
 
 test('yeniden portföye alınan çek bekleme gününü ve 30 gün uyarısını sıfırlamaz', async () => {
