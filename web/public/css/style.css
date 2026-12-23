@@ -1197,9 +1197,10 @@ kbd {
   .fa-secim-cubugu:has(#fa-secim-onayla:disabled) :is(#fa-secim-onayla, #fa-secim-stok, .fa-secim-etiket:has(#fa-secim-stok)) { display: none; }
 }
 @media (max-width: 600px) {
-  .kabuk .card.fa-liste-filtre { padding: 8px; }
-  .fa-calisma-baslik { padding-block: 4px; }
-  .fa-secim-cubugu { padding-block: 0; }
+  .kabuk .card.fa-liste-filtre { padding: 8px; gap: 6px; }
+  .fa-bilgi-satiri.form-ipucu { margin-bottom: 4px; line-height: 1.35; }
+  .fa-calisma-baslik { padding-block: 0; }
+  .fa-secim-cubugu { padding-block: 0; min-height: 0; }
   .fa-sekmeler { margin-bottom: 4px; }
   .fa-arac-satiri :is(select, button, summary) { padding-inline: 10px; font-size: 13px; }
   .fa-arac-satiri select { flex: 1 1 84px; min-width: 0; }
@@ -1212,11 +1213,11 @@ kbd {
   .card .fa-calisma-tablo :is(table, tbody) { display: block; }
   .card .fa-calisma-tablo thead tr { display: flex; gap: 8px; overflow-x: auto; padding: 0 12px; background: var(--ez-table-head); border-bottom: 1px solid var(--border); }
   .card .fa-calisma-tablo th { flex: 0 0 auto; position: static; padding: 0; border: 0; background: none; }
-  .card .fa-calisma-tablo tbody tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 8px; padding: 8px 12px; border-bottom: 1px solid var(--border-soft); }
+  .card .fa-calisma-tablo tbody tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 8px; padding: 6px 12px; border-bottom: 1px solid var(--border-soft); }
   .card .fa-calisma-tablo tbody td { padding: 0 !important; border: 0 !important; background: none; box-shadow: none; white-space: normal; }
   #fa-liste-kart .fa-calisma-tablo tbody tr:nth-child(even) { background: var(--ez-zebra); }
   #fa-liste-kart .fa-calisma-tablo tbody tr.fa-liste-secili { background: var(--ez-accent-soft); box-shadow: inset 3px 0 var(--ez-accent-fg); }
-  #fa-liste-kart .fa-calisma-tablo tbody tr > td, #fa-liste-kart .fa-calisma-tablo tbody tr.fa-liste-secili > td:first-child { background: none; box-shadow: none; }
+  #fa-liste-kart .fa-calisma-tablo tbody tr > td, #fa-liste-kart .fa-calisma-tablo tbody tr.fa-liste-secili > td:first-child { background: none !important; box-shadow: none !important; }
   .card .fa-calisma-tablo tbody td:nth-child(1) { grid-area: 1 / 1 / 4 / 2; }
   .card .fa-calisma-tablo tbody td:nth-child(4) { grid-area: 1 / 2; }
   .card .fa-calisma-tablo tbody td:nth-child(5) { grid-area: 2 / 2; text-align: right; }
