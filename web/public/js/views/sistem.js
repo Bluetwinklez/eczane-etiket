@@ -60,7 +60,8 @@
     ]],
     ['sistem', 'Sistem', ['sistem-ozet', 'guncelleme-kart', 'sunucu-kart'], [
       'Sürümü, sunucu saatini ve son yedek tarihini kontrol edin.',
-      'Güncelleme biçimini seçin. Otomatik güncelleme, yazdığınız saat aralığında kasada işlem yokken çalışır.'
+      'Güncelleme biçimini seçin. Otomatik güncelleme, yazdığınız saat aralığında kasada işlem yokken çalışır.',
+      'Yenilikleri okumak için Sunucu kartındaki Sürüm notlarını göster düğmesini kullanın.'
     ]],
     ['bakim', 'Bakım', ['hiz-saglik', 'yavas-istekler', 'ayar-aktarim', 'ayar-gecmisi', 'ornek-veri-kart', 'tablo-kart'], [
       'Yavaşlama varsa Hız testini başlat düğmesini kullanın. Yavaş istekler kartıyla hangi işlemin beklettiğine bakın.',
