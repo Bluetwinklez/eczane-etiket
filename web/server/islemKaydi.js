@@ -7,6 +7,38 @@ const DEGISTIREN_YONTEMLER = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 const GIZLI_ALANLAR = new Set(['sifre', 'mevcut_sifre', 'yeni_sifre', 'sifre_hash', 'sifre_salt', 'anahtar']);
 const MAKS_DETAY = 1000;
 
+// Kişisel veri işlem kaydına hiç girmez: aşağıdaki alan adları, gövdenin neresinde olursa olsun, '***' yazılır.
+// Kimlikler (musteri_id gibi) ve diğer alanlar durur; kayıtta ne yapıldığı görülür.
+const KISISEL_ALANLAR = new Set([
+  'tc', 'tckn', 'tc_no', 'hasta_tc', 'ad_soyad', 'musteri_adi', 'hasta_adi', 'alici_adi', 'doktor_adi', 'taraf', 'tanik', 'yetkili',
+  'telefon', 'gsm', 'email', 'eposta', 'adres', 'adres2', 'dogum_tarihi', 'saglik_notu', 'gebelik_durumu',
+  // Dosya içeriği ve okunan belge metni bütün kişisel alanları taşıyabilir
+  'dosya_base64', 'icerik', 'ocr_metin'
+]);
+// Bu adlar altındaki her yazı kişiye aittir (ör. e-Arşiv alici nesnesi)
+const KISI_NESNELERI = new Set(['alici', 'hasta', 'musteri', 'doktor']);
+// Müşteri adı taşıyabilen serbest metin. Yalnız ürün, stok ve tedarik işlemlerinde kayıtta kalır.
+const SERBEST_METIN = new Set([
+  'aciklama', 'notlar', 'not', 'not_metni', 'neden', 'gerekce', 'mesaj', 'metin', 'etiket', 'etiketler', 'baslik', 'sikayetler',
+  'itiraz_notu', 'iptal_gerekce', 'iade_nedeni', 'fiyat_farki_notu'
+]);
+const URUN_KAYNAKLARI = new Set([
+  'ilaclar', 'faturalar', 'mal-kabul', 'siparisler', 'sayimlar', 'raf-sayim', 'tedarikciler', 'transferler', 'depo-iade', 'kalite'
+]);
+const EN_DERIN = 20;
+
+function maskele(deger, { serbest, adi }, kisi = false, derinlik = 0) {
+  if (deger === null || typeof deger !== 'object') return kisi && typeof deger === 'string' && deger ? '***' : deger;
+  if (derinlik >= EN_DERIN) return '***';
+  if (Array.isArray(deger)) return deger.map((v) => maskele(v, { serbest, adi }, kisi, derinlik + 1));
+  return Object.fromEntries(Object.entries(deger).map(([k, v]) => {
+    const gizli = GIZLI_ALANLAR.has(k) || KISISEL_ALANLAR.has(k) || (serbest && SERBEST_METIN.has(k)) || (adi && k === 'ad');
+    if (gizli && v !== null && v !== '') return [k, '***'];
+    if (kisi && (k === 'id' || k.endsWith('_id'))) return [k, v];
+    return [k, maskele(v, { serbest, adi }, kisi || KISI_NESNELERI.has(k), derinlik + 1)];
+  }));
+}
+
 // Reddedilen ayar isteklerinde de ham gövde kayda alınmaz.
 const AYAR_YOLLARI = [
   /^\/api\/(?:ayarlar|sistem\/ayarlar)(?:\/|$)/i,
@@ -38,10 +70,13 @@ function detayOzetle(yol, body) {
     });
     return metin.length > MAKS_DETAY ? metin.slice(0, MAKS_DETAY) + '…' : metin;
   }
-  const temiz = {};
-  for (const [k, v] of Object.entries(body)) {
-    temiz[k] = GIZLI_ALANLAR.has(k) || (k === 'kod' && /^\/api\/auth\//i.test(yol)) ? '***' : v;
-  }
+  // Ham dosya gövdesi (bayt dizisi) kayda yazılmaz: içindeki adlar sayı olarak da olsa saklanmasın
+  if (Buffer.isBuffer(body)) return null;
+  // Gizleme kesmeden önce yapılır: uzun gövdede ad yarım kalarak kayda girmesin
+  const kaynak = String(kaynakVeKayit(yol).kaynak || '').toLowerCase();
+  // Ortak hesap adı çoğunlukla aile adıdır
+  const temiz = maskele(body, { serbest: !URUN_KAYNAKLARI.has(kaynak), adi: kaynak === 'musteri-gruplari' });
+  if (/^\/api\/auth\//i.test(yol) && temiz.kod !== undefined) temiz.kod = '***';
   const metin = JSON.stringify(temiz);
   return metin.length > MAKS_DETAY ? metin.slice(0, MAKS_DETAY) + '…' : metin;
 }

@@ -766,6 +766,12 @@ sutunEkleGerekirse('siparisler', 'kapatma_gerekcesi', 'TEXT');
 sutunEkleGerekirse('tedarikciler', 'vergi_no', 'TEXT');
 sutunEkleGerekirse('kasa_kapanislari', 'kasa_giris_sistem', 'REAL NOT NULL DEFAULT 0');
 sutunEkleGerekirse('kasa_kapanislari', 'kasa_cikis_sistem', 'REAL NOT NULL DEFAULT 0');
+// Kapanıştan sonraki işlemler (SEMA_SURUMU 36): kapanış anındaki son kayıt kimlikleri (NULL = eski kapanış, saat
+// kullanılır) ve önceki kapanıştan sonra kasaya giren, bu kapanışta beklenen nakde eklenen tutar
+sutunEkleGerekirse('kasa_kapanislari', 'devir_nakit_sistem', 'REAL NOT NULL DEFAULT 0');
+sutunEkleGerekirse('kasa_kapanislari', 'son_satis_id', 'INTEGER');
+sutunEkleGerekirse('kasa_kapanislari', 'son_iade_id', 'INTEGER');
+sutunEkleGerekirse('kasa_kapanislari', 'son_cari_id', 'INTEGER');
 
 // Kalite: geri cagirma, imha tutanagi, soguk zincir sicaklik defteri
 db.exec(`
@@ -1765,6 +1771,7 @@ db.exec(`
 sutunEkleGerekirse('cari_hareketler', 'cek_senet_id', 'INTEGER REFERENCES cek_senetler(id) ON DELETE SET NULL');
 sutunEkleGerekirse('tedarikci_hareketleri', 'cek_senet_id', 'INTEGER REFERENCES cek_senetler(id) ON DELETE SET NULL');
 db.exec(`
+  CREATE INDEX IF NOT EXISTS idx_cari_hareketler_sube_tarih ON cari_hareketler (sube_id, tarih);
   CREATE INDEX IF NOT EXISTS idx_cari_cek_senet ON cari_hareketler (cek_senet_id) WHERE cek_senet_id IS NOT NULL;
   CREATE INDEX IF NOT EXISTS idx_tedarikci_cek_senet ON tedarikci_hareketleri (cek_senet_id) WHERE cek_senet_id IS NOT NULL;
 `);
