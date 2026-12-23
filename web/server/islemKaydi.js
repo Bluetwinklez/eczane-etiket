@@ -15,7 +15,7 @@ const AYAR_YOLLARI = [
   /^\/api\/(?:sgk-donem\/[^/]+\/alici|siparisler\/depolar\/[^/]+\/ayar|faturalar\/(?:klasor|eposta(?:\/dene)?|depo\/[^/]+))\/?$/i
 ];
 const EKRAN_ANAHTAR_YOLU = /^\/api\/musteri-ekrani\/anahtar\/?$/i;
-const YEDEK_AKTARIM_YOLU = /^\/api\/yedekleme\/import(?:-dosya)?(?:[/?]|$)/i;
+const YEDEK_AKTARIM_YOLU = /^\/api\/yedekleme\/import(?:-dosya|-sunucu)?(?:[/?]|$)/i;
 
 function detayOzetle(yol, body) {
   if (AYAR_YOLLARI.some((kalip) => kalip.test(yol.split('?')[0]))) return null;
