@@ -271,7 +271,7 @@ test('A7: faturasız girişte aynı ürünün iki satırı da eski fiyata döner
 test('A12: faturasız gelmiş malın faturası stoğa alınırken uyarır, açık onay ister, otomatik girişi bekletir', async () => {
   const kalem = [{ m: 7, f: 20, t: 140, ilac: b }];
   const s0 = stok(b);
-  const ilk = tamam(await e.post('/api/mal-kabul', { tedarikci_id: T, kalemler: [{ ilac_id: b, adet: 3, alis_fiyati: 20, parti_no: 'X' }, { ilac_id: b, adet: 4, alis_fiyati: 20, parti_no: 'Y' }] })).data.id;
+  const ilk = tamam(await e.post('/api/mal-kabul', { tedarikci_id: T, alis_dususu_onay: true, kalemler: [{ ilac_id: b, adet: 3, alis_fiyati: 20, parti_no: 'X' }, { ilac_id: b, adet: 4, alis_fiyati: 20, parti_no: 'Y' }] })).data.id;
   const f = ek({ toplam: 140 }, kalem);
   const oniz = tamam(await e.get(`/api/faturalar/${f.id}/mal-kabul-onizleme`), 200).data;
   assert.equal(oniz.faturasiz_kabul.id, ilk);
@@ -297,7 +297,7 @@ test('A12: faturasız gelmiş malın faturası stoğa alınırken uyarır, açı
 test('A12: farklı miktar, farklı depo, eski ya da geri alınmış giriş uyarı üretmez', async () => {
   const f = () => ek({ toplam: 100 }, [{ m: 5, f: 20, t: 100, ilac: b }]);
   const dene = async (hazirla, tedarikci_id = T, adet = 5) => {
-    const id = tamam(await e.post('/api/mal-kabul', { tedarikci_id, kalemler: [{ ilac_id: b, adet, alis_fiyati: 20 }] })).data.id;
+    const id = tamam(await e.post('/api/mal-kabul', { tedarikci_id, alis_dususu_onay: true, kalemler: [{ ilac_id: b, adet, alis_fiyati: 20 }] })).data.id;
     if (hazirla) await hazirla(id);
     tamam(await al(f(), 5, { ilac: b, fiyat: 20, govde: { faturasiz_kabul_onay: undefined } }));
     db.prepare('DELETE FROM mal_kabul_kalemleri WHERE mal_kabul_id = ?').run(id);

@@ -137,7 +137,7 @@ test('A8: vergi numarası farklı depo ad benzese de önerilmez; yalnız adla e�
   assert.equal((await onizle(f.id)).fatura.tedarikci.eslesen.id, dogru);
 });
 
-test('A8: otomatik stok girişi borcu vergi numarası farklı benzer adlı depoya yazmaz', async () => {
+test('A8: otomatik stok girişi borcu vergi numarası farklı benzer adlı depoya yazmaz; tedarikçi seçilmeden stok da girmez', async () => {
   db.prepare("INSERT INTO tedarikciler (firma_adi, vergi_no) VALUES ('Vera Ecza Deposu', '4444444444')").run();
   const ilac = yeniIlac();
   const f = yeniFatura({ durum: 'okundu', tedarikci_ad: 'Vera Ecza Kooperatifi', tedarikci_vkn: '5555555555', kdv_haric: 1000, kdv: 100, toplam: 1100 },
@@ -145,8 +145,8 @@ test('A8: otomatik stok girişi borcu vergi numarası farklı benzer adlı depoy
   const r = await eczaci.put(`/api/faturalar/${f.id}`, { onayla: true, kontrol_onay: ONAY, otomatik_stok: true });
   assert.equal(r.status, 200);
   const kabul = db.prepare('SELECT tedarikci_id FROM mal_kabulleri WHERE fatura_id = ?').get(f.id);
-  assert.ok(kabul, JSON.stringify(r.data));
-  assert.equal(kabul.tedarikci_id, null);
+  assert.equal(kabul, undefined);
+  assert.match(r.data.stok_bekleme_nedeni, /^Tedarikçiyi seçin/);
   assert.equal(borc(f.no), 0);
 });
 

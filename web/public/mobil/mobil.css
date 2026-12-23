@@ -672,7 +672,7 @@ body.karekod-zemin {
 .sayi-okunan[hidden] { display: none; }
 .ft-kalem-alan { display: grid; gap: 4px; font-size: 0.85rem; min-width: 0; }
 .ft-kalem-tam { grid-column: 1 / -1; }
-.ft-kalem-alan input { width: 100%; min-width: 0; box-sizing: border-box; min-height: 44px; padding: 8px 10px; border: var(--k); border-radius: 10px; background: var(--beyaz); color: var(--metin); font: inherit; }
+.ft-kalem-alan input, .ft-esle-pencere select { width: 100%; min-width: 0; box-sizing: border-box; min-height: 44px; padding: 8px 10px; border: var(--k); border-radius: 10px; background: var(--beyaz); color: var(--metin); font: inherit; }
 .ft-kalem-form-dugmeler { display: flex; gap: 8px; flex-wrap: wrap; }
 .ft-kalem-onay-alan { display: grid; gap: 8px; margin-top: 8px; }
 .ft-kalem-durum { font-weight: 700; font-size: 0.9rem; }

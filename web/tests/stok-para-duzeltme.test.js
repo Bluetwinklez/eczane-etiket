@@ -332,5 +332,5 @@ test('D4: eski yolla teslim alınmış sipariş için fatura önizlemesi uyarır
   assert.equal((await stogaAl(ayni, d)).data.kod, 'faturasiz_kabul_var');
   assert.equal(stok(u.id), 10);
   assert.equal((await stogaAl(ayni, d, { faturasiz_kabul_onay: true })).status, 201);
-  assert.equal((await stogaAl(farkli, d)).status, 201, 'adedi farklı faturada yalnız önizleme uyarır');
+  assert.equal((await stogaAl(farkli, d, { alis_dususu_onay: true })).status, 201, 'adedi farklı faturada yalnız önizleme uyarır');
 });

@@ -5,6 +5,73 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.132]
+
+### Kasa
+
+- Son kapanıştan beri kapatılmamış günler Kasa Kapanışı ekranında tarih ve net nakitle listelenir; her biri oradan ayrıca kapatılabilir. Kapatılmazsa nakitleri bugünün beklenen nakdine "Kapatılmayan günlerden devir" satırıyla eklenir ve kapanış geçmişinde, X raporunda ve telefondaki Günün Kasası'nda da görünür.
+- Nakdi bir kapanışa devredilen gün sonradan ayrıca kapatılamaz; o günün kasa hareketi silinemez, tahsilatı geri alınamaz. Hiç kapanış yapmamış ya da son kapanışı 31 günden eski olan eczanede geçmiş günler devredilmez; ekran son kapanışın tarihini yazar.
+- Kasa kapatılırken beklenen nakit yeniden okunur; ekran açıkken başka kasada satış yapıldıysa yeni tutar gösterilip onay istenir.
+- Kasa hareketi eklemek ya da silmek, yazılmış sayılan nakdi ve notu artık silmez.
+- Eski programdan taşınan müşteri alacağı artık kasada nakit ve tahsilat sayılmaz, "son tahsilat" tarihini değiştirmez; daha önce taşınmış kayıtlar da düzelir, müşteri bakiyesi aynı kalır. Taşınan tedarikçi alacağı da yapılmış ödeme gibi sayılmaz ve banka hareketine önerilmez.
+
+### Telefon
+
+- Telefon bildirimine dokununca ilgili kayıt açılır (fatura, gün sonu, tek ürün kritik stoktaysa o ürün); kayıt silinmişse ya da yetki yoksa bildirim listesi uyarıyla açılır.
+- Oturum kapalıyken dokunulan kayıt girişten sonra açılır, başka kullanıcı girerse açılmaz. Bildirimde yalnız tür ve kayıt numarası gider.
+- Android'de telefon uygulamasının güncellenmesi gerekir. iPhone ve Android yolu taklit eklentiyle denendi; gerçek telefonda denenmedi.
+
+## [1.14.131]
+
+### Veresiye
+
+- Ödeme planı yalnız gerçek ödemeyi sayar: plandan sonra yapılan veresiye satışın iptali ya da iadesi taksiti ödenmiş göstermez. Plandan önce alınan malın iadesi planın kalanını düşürmeyi sürdürür.
+- Karşılıksız çıkan çek ya da senet yeniden portföye alınınca yeni ödeme sayılmaz; plan önceki durumuna döner, bekleme günü ve gecikme uyarıları sıfırlanmaz.
+- Muhasebedeki "Veresiye alacağı" artık Veresiye ekranı gibi müşteri müşteri toplanır; bir müşterinin alacağı ötekinin borcunu azaltmaz.
+- Nakit ve kartla ödenen satış parça parça iade edilince muhasebe kasa raporu kasa kapanışıyla kuruşu kuruşuna aynı çıkar.
+
+### Veri taşıma
+
+- Eski programdaki satışlar artık **geçmiş satış** olarak alınabiliyor: Veri Taşıma'da tablonun türünü "Geçmiş satışlar" seçin, sütunları eşleştirin, denemeyi görün, onaylayın. Bu satışlar yalnız görüntülenir; stok, kasa, veresiye, ciro, KDV, SGK ve kâr raporlarına girmez.
+- İlaç kartında ürünün Eczam öncesi aylık satış adedi, müşterinin satış geçmişinde eski programdan aldıkları ayrı başlık altında görünür. Ürün yalnız barkodla, müşteri yalnız telefonu ve adı birlikte tutunca bağlanır; eşleşmeyen ürünler listelenir. TC kimlik no, tanı ve reçete sütunları alınmaz.
+- Aynı dosya ikinci kez alınınca satışlar çoğalmaz. Süren aktarım iptal edilebilir, bitmiş aktarım da ne kalkacağı gösterildikten sonra tek seferde geri alınabilir.
+
+### Düzeltildi
+
+- Bilgisayar ekranlarında tutar ve adet "1.000" yazınca bin okunur; daha önce 1 okunuyordu. "1.250,50", "12,5" ve "12.5" de doğru okunur; tarayıcının dili sonucu değiştirmez.
+- Noktalı ya da virgüllü yazımda nasıl okunduğu kutunun altında görünür. Okunamayan yazım kaydedilmez, ileti alanda çıkar.
+- Döviz kuru, puan değeri ve doz gibi alanlarda iki türlü okunabilen yazım ("41.250") kabul edilmez; ondalık için virgül kullanın.
+- Telefonda tutar ve adet "1.000" yazınca bin okunur; daha önce 1 okunup 1 TL tahsil edilebiliyordu. "1.250,50" de kabul edilir; emin olunamayan yazım reddedilir.
+- Aynı okuma fatura bilgileri, fatura kalemi, ürün satış fiyatı ve raf sayımı adet kutularında da geçerlidir.
+- Transferler ekranı işlemden sonra yenilenirken başka sayfaya geçilirse ekran bozulmuyor; dönünce ürün eklenip transfer gönderilebiliyor.
+
+### Stok
+
+- Karekodunu okutarak sattığınız ya da komşu eczaneye verdiğiniz kutu artık kendi partisinden düşer ve geri gelince aynı partiye döner. Partisi kayıtta yoksa eskisi gibi miadı en yakın partiden düşer.
+- Komşu eczaneye miadı geçmiş kutu verilecekse transferdeki gibi onay istenir; karekod okutmadan verirken önce miadı geçmemiş kutular çıkar.
+- Sayım eksiği ve parti seçmeden yapılan stok çıkışı önce geri çağrılmamış partilerden düşer. Kutuların tamamını karekodla saydıysanız eksik çıkan parti düşer.
+- Mal kabulü geri alırken ve parti bilgisi olmayan stok aktarımında da geri çağrılan parti en sona kalır.
+
+### Satış
+
+- Telefonda yanıtı geciken satış yeniden gönderilince ikinci kez yazılmaz; sepet arada değiştiyse önceki satış gösterilir, karar size bırakılır.
+- Sunucunun kabul etmediği çevrimdışı satış ana ekranda uyarı olarak kalır; ürünleri, adedi, tutarı, saati ve nedeniyle açılır.
+- Kampanyalı ürün bağlantı yokken kampanyalı fiyatıyla satılır. İndirimi son kullanma tarihine bağlı üründe para alınmadan önce bağlantı istenir.
+- Kasa kapatıldıktan sonra yapılan ya da gönderilen çevrimdışı satış bildirilir; telefondaki indirim kutusu Türkçe yazımı okur.
+
+### Kasa
+
+- Telefonda tahsilat yazılmadan önce okunan tutar ve kalacak borç gösterilir, onay istenir.
+- Yetkili kullanıcı tahsilatı telefondan geri alabilir; bilgisayardaki kurallar (dönem kilidi, kapanmış kasa) aynen geçerlidir.
+- Kısmi teslim alınan sipariş telefonda açık listede görünür; mal kabul kalan adetle gelir.
+- Telefonda iade için fiş numarasıyla satış açılır, bir günün satışları seçilir ve 20'den fazlası listelenir.
+
+### Yedekleme
+
+- Reçete ve rapor belgeleri 150 MB’ı geçince yedek hiç alınmıyordu; bir belge dosyası silinmişse de aynısı oluyordu. Artık belgeler ve faturaların asılları boyut sınırı olmadan yedeğe girer, veritabanı yedeği belge yüzünden hiçbir zaman düşmez.
+- Diskte yer yetmediği ya da dosya okunamadığı için yedeğe girmeyen belge olursa ana sayfa, Yedekleme ve Sistem ekranı kaç dosyanın eksik olduğunu yazar. Eksik yedeğin adında “eksik” ya da “kayip” geçer; yer açılana kadar belgeleri içeren son yedek silinmez.
+- Çok belgeli yedek geri yüklenirken belgeler yerine konurken kasalar yanıt vermeyi sürdürür. Böyle bir yedeği eski Eczam sürümü açmaz, önce programı güncellemenizi ister.
+
 ## [1.14.130]
 
 ### Banka mutabakatı

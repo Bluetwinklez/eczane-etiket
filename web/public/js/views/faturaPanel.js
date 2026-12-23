@@ -948,6 +948,7 @@
     let secili = vadeAralik || '30';
     let istek = 0;
     container.innerHTML = `
+      <div id="fa-borcsuz"></div>
       <div class="card" id="fa-odemeler-sekme">
         <div class="toolbar">
           <label>Vade aralığı
@@ -990,6 +991,7 @@
       }
     };
     sel.addEventListener('change', yukle);
+    window.TedarikciSecimi.borcsuzKartiCiz(container.querySelector('#fa-borcsuz'), yukle);
     await yukle();
   }
 

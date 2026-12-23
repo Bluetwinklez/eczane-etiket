@@ -35,6 +35,7 @@ test.before(async () => {
   const ekle = db.prepare('INSERT INTO ilaclar(ad,barkod,alis_fiyati,satis_fiyati) VALUES (?,?,0,90)');
   id = Number(ekle.run('DENEME KREM', barkod).lastInsertRowid);
   ekle.run('DENEME JEL', '8691234567883');
+  db.prepare("INSERT INTO tedarikciler (firma_adi, vergi_no) VALUES ('DENEME ECZA DEPOSU', '1234567890')").run();
 });
 test.after(() => s.kapat());
 
@@ -49,7 +50,8 @@ test('Okuma 10+2 kutuyu doğru şubeye bir kez alır, partiyi ve maliyeti kayded
   assert.deepEqual([k.ilac_id, k.adet, k.mf, k.parti_no, k.skt, k.alis_fiyati], [id, 10, 2, 'TEST-1', '2029-06-30', 55]);
   assert.ok(k.parti_id && k.fatura_kalem_id);
   assert.equal(db.prepare('SELECT alis_fiyati FROM ilaclar WHERE id=?').get(id).alis_fiyati, 0);
-  assert.equal(db.prepare('SELECT id FROM tedarikci_hareketleri WHERE mal_kabul_id=?').get(r.data.mal_kabul_id), undefined);
+  // Tedarikçinin kartı var: stokla birlikte borç da bir kez yazılır
+  assert.deepEqual(db.prepare('SELECT tip, tutar FROM tedarikci_hareketleri WHERE mal_kabul_id=?').all(r.data.mal_kabul_id).map((h) => ({ ...h })), [{ tip: 'fatura', tutar: 550 }]);
   assert.deepEqual((await a.post(yol, belge(1), headers)).data, r.data);
   assert.equal((await a.post(yol, { ...belge(1), otomatik_stok: false }, headers)).status, 409);
   assert.equal((await a.post(yol, belge(1))).status, 409);
@@ -111,6 +113,7 @@ test('UBL XML alışında ürün ve bedelsiz kutu bir kez girer', async () => {
     .split('<cbc:ID>3</cbc:ID>')[0].replace(/<cac:InvoiceLine>\s*$/, '</Invoice>')
     .replaceAll('8699504010012', barkod).replaceAll('PAROL 500 MG 20 TABLET', 'DENEME KREM')
     .replace('47.40', '15.00').replace('474.00', '150.00').replace('521.40', '165.00');
+  db.prepare("INSERT INTO tedarikciler (firma_adi, vergi_no) VALUES ('Sentetik XML Deposu', '4560012345')").run();
   const once = stok();
   const yanit = await fetch(s.base + yol + '/xml', { method: 'POST',
     headers: { Cookie: admin.cerez(), 'Content-Type': 'application/octet-stream', 'X-Eczam-Otomatik-Stok': '1' }, body: xml });

@@ -250,6 +250,14 @@ function bildirimOgeleri(user, { yalnizUyarilar = false } = {}) {
       seviye: 'warn',
       link: '#faturalar?durum=onaylandi'
     });
+    ekle({
+      kod: 'fatura_borcu_yazilmadi',
+      baslik: 'Borcu yazılmamış alış faturası',
+      aciklama: 'Ürünleri stokta ama borcu hiçbir tedarikçiye yazılmamış; Ödemeler ve Vadeler sekmesinden yazın',
+      sayi: require('../malKabulBorc').borcuYazilmayanFaturaSayisi(sube),
+      seviye: 'danger',
+      link: '#faturalar?sekme=odemeler'
+    });
     const sgkAlacak = require('../sgkAlacakRapor').bildirimSayilari(sube);
     if (sgkAlacak) {
       ekle({ kod: 'sgk_odeme_gecikti', baslik: 'Günü geçen SGK ödemesi', aciklama: 'Beklenen ödeme günü geçti, para faturaya işlenmedi', sayi: sgkAlacak.gecikmis, seviye: 'danger', link: '#sgk-mali?sekme=takvim' });
