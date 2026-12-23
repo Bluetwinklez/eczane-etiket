@@ -243,3 +243,33 @@ test('KVKK anonimleştirme: müşteriye bağlı çek/senette taraf adı ve açı
   assert.deepEqual(oku(bagsiz), bagsizOnce, 'bağlı olmayan kayda dokunulmaz');
   assert.equal(toplam(), toplamOnce);
 });
+
+test('KVKK anonimleştirme: işlem kaydında müşteriye bağlı çek/senet isteklerinin ayrıntısı silinir; başka belgeninki kalır', async () => {
+  const s = await sunucuBaslat();
+  try {
+    const admin = await girisliIstemci(s.base, 'admin');
+    const ad = 'Günlük Deneme Kişisi';
+    const musteri = (await admin.post('/api/musteriler', { ad_soyad: ad })).data.id;
+    db.prepare("INSERT INTO cari_hareketler (musteri_id, sube_id, tip, tutar) VALUES (?, 1, 'borc', 500)").run(musteri);
+    const yaz = async (ek) => {
+      const r = await admin.post('/api/cek-senet', { tur: 'senet', yon: 'alinan', tutar: 15, vade_tarihi: '2027-02-01', ...ek });
+      assert.equal(r.status, 201, JSON.stringify(r.data));
+      return r.data.id;
+    };
+    await yaz({ taraf: 'GÜNLÜK DENEME KİŞİSİ', musteri_id: musteri });
+    const takma = await yaz({ taraf: 'G. Kişisi', musteri_id: musteri });
+    await yaz({ taraf: 'Başka Taraf' });
+    assert.equal((await admin.put(`/api/cek-senet/${takma}/durum`, { durum: 'iade', aciklama: `${ad} geri aldı` })).status, 200);
+    const kayitlar = () => db.prepare("SELECT kayit_id, detay FROM islem_kayitlari WHERE kaynak = 'cek-senet' ORDER BY id").all();
+    const bekle = async () => { for (let i = 0; i < 100 && kayitlar().length < 4; i++) await new Promise((r) => setTimeout(r, 20)); };
+    await bekle();
+    assert.equal(kayitlar().filter((k) => k.detay).length, 4, 'anonimleştirmeden önce ayrıntılar durur');
+
+    assert.equal((await admin.post(`/api/musteriler/kvkk/${musteri}/anonimlestir`)).data.anonimlestirilen, 1);
+
+    const kalan = kayitlar().filter((k) => k.detay).map((k) => JSON.parse(k.detay).taraf);
+    assert.deepEqual(kalan, ['Başka Taraf']);
+  } finally {
+    await s.kapat();
+  }
+});

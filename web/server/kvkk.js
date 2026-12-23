@@ -132,6 +132,21 @@ function cekAdlariniSil(id, kisiAdi, yeni) {
     const adlar = [kisiAdi, b.taraf];
     guncelle.run(yeni, ...['aciklama', 'belge_no', 'banka'].map((alan) => adiDegistir(b[alan], adlar, yeni)), b.id);
   }
+  cekIstekAyrintilariniSil(id, [kisiAdi, ...belgeler.map((b) => b.taraf)], belgeler.map((b) => b.id));
+}
+
+// Islem kaydinda musteri formunun govdesi tutulmaz; cek/senet isteklerinde kisiye ait ayrinti da silinir.
+// Kayit isteginde belge kimligi olmadigindan govde musteri_id ve adlarla da eslestirilir.
+function cekIstekAyrintilariniSil(id, adlar, belgeIdleri) {
+  const izler = adlar.map((ad) => String(ad || '').trim()).filter((ad) => ad.length > 2)
+    .map((ad) => JSON.stringify(ad).slice(1, -1).toLocaleLowerCase('tr'));
+  const idler = new Set(belgeIdleri.map(String));
+  const musteriIzi = new RegExp(`"musteri_id":"?${Number(id)}(?![0-9])`);
+  const sil = db.prepare('UPDATE islem_kayitlari SET detay = NULL WHERE id = ?');
+  for (const k of db.prepare("SELECT id, kayit_id, detay FROM islem_kayitlari WHERE kaynak = 'cek-senet' AND detay IS NOT NULL").all()) {
+    const metin = k.detay.toLocaleLowerCase('tr');
+    if (idler.has(k.kayit_id) || musteriIzi.test(k.detay) || izler.some((iz) => metin.includes(iz))) sil.run(k.id);
+  }
 }
 
 // Finansal kayitlar ve fatura/recete baglantilari korunur.
