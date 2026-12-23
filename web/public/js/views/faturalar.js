@@ -968,7 +968,7 @@
                     <td class="num"><b>${belgeParasi(x.toplam, x.para_birimi)}</b>
                       <small class="fa-hucre-alt form-ipucu">Hariç ${belgeParasi(x.kdv_haric, x.para_birimi)}</small>
                       <small class="fa-hucre-alt form-ipucu">KDV ${belgeParasi(x.kdv, x.para_birimi)}</small></td>
-                    <td>${durumRozeti(x)}${window.TedarikciSecimi?.stokNotu(x, stokYetkisi(view)) || ''}</td></tr>`
+                    <td>${durumRozeti(x)}${globalThis.TedarikciSecimi?.stokNotu(x, stokYetkisi(view)) || ''}</td></tr>`
                 )
                 .join('')}
             </tbody></table></div>
@@ -1228,7 +1228,7 @@
         if (container.querySelector('#fa-liste-kart') && !view.acik) listeCiz(container, view).catch((e) => UI.toast(e.message, 'error'));
       }
     });
-    window.TedarikciSecimi?.stokNotuBagla(container.querySelector('#fa-liste-kart'), (id) => liste.find((x) => x.id === id)?.revizyon,
+    globalThis.TedarikciSecimi?.stokNotuBagla(container.querySelector('#fa-liste-kart'), (id) => liste.find((x) => x.id === id)?.revizyon,
       () => listeCiz(container, view));
     const detay = container.querySelector('#fa-secili-detay');
     const satirlar = [...container.querySelectorAll('#fa-liste-kart tr[data-id]')];
