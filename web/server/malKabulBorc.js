@@ -2,6 +2,7 @@
 const { db } = require('./db');
 const { yerelGun, gecerliGun } = require('./zaman');
 const { TERSLENMEMIS } = require('./faturaHareketi');
+const FT = require('./faturaTedarikcisi');
 
 // Çağıran açık bir işlem (BEGIN) içinde çağırmalıdır.
 function kabulBorcuYaz({ kabulId, faturaId = null, tedarikciId, subeId, kullaniciId, tutar, belgeNo, belgeTarihi, faturaVadesi, anahtar }) {
@@ -57,7 +58,46 @@ function borcuYazilmayanFaturalar(subeId) {
     WHERE mk.sube_id = ? AND f.iptal_tarihi IS NULL AND ${BORCSUZ_KABUL_SQL}`).all(subeId);
   const getir = db.prepare('SELECT id, revizyon, fatura_no, tedarikci_ad, tarih FROM faturalar WHERE id = ? AND sube_id = ?');
   return idler.map(({ id }) => ({ ...getir.get(id, subeId), tutar: yazilmayanBorc(id, subeId) }))
-    .sort((a, b) => String(a.tarih || '').localeCompare(String(b.tarih || '')) || a.id - b.id);
+    .concat(borcsuzArsivsizKabuller(subeId).map((k) => ({
+      id: null, mal_kabul_id: k.id, fatura_no: k.fatura_no, tedarikci_ad: null, tarih: k.fatura_tarihi, tutar: k.toplam_tutar
+    })))
+    .sort((a, b) => String(a.tarih || '').localeCompare(String(b.tarih || '')) || (a.id ?? a.mal_kabul_id) - (b.id ?? b.mal_kabul_id));
 }
 
-module.exports = { borcuYazilmayanFaturalar, kabulBorcuYaz, yazilmayanBorc, yazilmayanBorcuYaz, borcuYazilmayanFaturaSayisi };
+// Mal Kabul ekranına yüklenip arşivde kaydı olmadan stoğa giren e-Faturalar. "belge:" anahtarı yalnız vergi numarası okunan belgede
+// oluşur; tedarikçisiz elle girilen malda yoktur. Borcu cariye elle yazılmışsa (aynı belge no ve tutar) listelenmez.
+function borcsuzArsivsizKabuller(subeId, kabulId = null) {
+  return db.prepare(`SELECT mk.* FROM mal_kabulleri mk
+    WHERE mk.sube_id = ? AND (? IS NULL OR mk.id = ?) AND mk.tedarikci_id IS NULL AND mk.fatura_id IS NULL AND mk.toplam_tutar > 0
+      AND mk.geri_alma_tarihi IS NULL AND mk.belge_anahtari LIKE 'belge:%'
+      AND NOT EXISTS (SELECT 1 FROM tedarikci_hareketleri h WHERE h.sube_id = mk.sube_id AND (h.mal_kabul_id = mk.id
+        OR (h.tip = 'fatura' AND h.belge_no = mk.fatura_no AND ABS(h.tutar - mk.toplam_tutar) < 0.005 AND ${TERSLENMEMIS})))
+    ORDER BY mk.id`).all(subeId, kabulId, kabulId);
+}
+
+// Arşivsiz kabulün borcunu seçilen tedarikçiye bir kez yazar. Satıcı saklanmadığı için tahmin edilmez, hep sorulur.
+// Açık işlem içinde çağrılır; kod 201 değilse çağıran geri alır.
+function arsivsizBorcuYaz({ kabulId, secim, subeId, kullaniciId }) {
+  if (!db.isTransaction) throw new Error('Tedarikçi borcu için açık işlem gerekli');
+  const [k] = borcsuzArsivsizKabuller(subeId, kabulId);
+  if (!k) {
+    return db.prepare('SELECT 1 FROM mal_kabulleri WHERE id = ? AND sube_id = ?').get(kabulId, subeId)
+      ? { kod: 409, veri: { error: 'Bu mal kabulün yazılacak borcu yok', kod: 'zaten_islendi' } }
+      : { kod: 404, veri: { error: 'Mal kabul bulunamadı' } };
+  }
+  const belge = { tedarikci_ad: null, tedarikci_vkn: null, toplam: k.toplam_tutar };
+  if (secim == null) return { kod: 409, veri: FT.secimIste(belge) };
+  const secilen = FT.secimUygula(secim, belge);
+  if (secilen.hata) return { kod: secilen.durum, veri: secilen.hata };
+  if (db.prepare(`SELECT 1 FROM tedarikci_hareketleri h WHERE h.sube_id = ? AND h.tedarikci_id = ? AND h.tip = 'fatura'
+    AND h.belge_no = ? AND ${TERSLENMEMIS}`).get(subeId, secilen.id, k.fatura_no)) {
+    return { kod: 409, veri: { error: 'Bu tedarikçinin hesabında aynı fatura numarasıyla borç zaten var; ikinci kez yazılmadı.', kod: 'zaten_islendi' } };
+  }
+  db.prepare('UPDATE mal_kabulleri SET tedarikci_id = ? WHERE id = ? AND sube_id = ?').run(secilen.id, k.id, subeId);
+  const hareketId = kabulBorcuYaz({ kabulId: k.id, tedarikciId: secilen.id, subeId, kullaniciId, tutar: k.toplam_tutar,
+    belgeNo: k.fatura_no, belgeTarihi: k.fatura_tarihi, anahtar: k.belge_anahtari });
+  return { kod: 201, veri: { hareket_id: hareketId, mal_kabul_id: k.id, tutar: k.toplam_tutar,
+    tedarikci: { ...db.prepare('SELECT id, firma_adi FROM tedarikciler WHERE id = ?').get(secilen.id) } } };
+}
+
+module.exports = { arsivsizBorcuYaz, borcuYazilmayanFaturalar, kabulBorcuYaz, yazilmayanBorc, yazilmayanBorcuYaz, borcuYazilmayanFaturaSayisi };

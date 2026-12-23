@@ -70,3 +70,23 @@ test('eskiden borcu yazılmamış fatura Ödemeler ve Tedarikçiler ekranında g
   expect(borc(ted)).toEqual([{ tip: 'fatura', tutar: 521.4 }]);
   expect(stok()).toBe(once);
 });
+
+test('arşivde faturası olmayan eski mal kabul aynı listede görünür; "Borcu yaz" borcu bir kez yazar', async ({ page, eczam }) => {
+  const db = eczam.veritabani;
+  const depo = Number(db.prepare("INSERT INTO tedarikciler (firma_adi) VALUES ('Eski Kayıt Deposu')").run().lastInsertRowid);
+  const kabul = Number(db.prepare("INSERT INTO mal_kabulleri (sube_id, fatura_no, fatura_tarihi, toplam_tutar, belge_anahtari) VALUES (1, 'ARS-E2E', '2026-12-01', 165.5, 'belge:deneme')").run().lastInsertRowid);
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await girisYap(page.request, eczam);
+  await page.goto(`${eczam.base}/#faturalar?sekme=odemeler`);
+  const kart = page.locator('[data-borcsuz]');
+  const satir = kart.locator('tbody tr');
+  await expect(satir).toContainText([`Mal kabul #${kabul} · ARS-E2E`]);
+  await expect(satir.locator('td').nth(1)).toHaveText('—');
+  await expect(satir).toContainText(['165,50 TL']);
+  await kart.getByRole('button', { name: 'Borcu yaz' }).click();
+  const pencere = page.getByRole('dialog', { name: 'Tedarikçiyi seçin' });
+  await pencere.locator('#ts-kart').selectOption(String(depo));
+  await pencere.getByRole('button', { name: 'Borcu bu tedarikçiye yaz' }).click();
+  await expect(kart).toHaveCount(0);
+  expect(db.prepare("SELECT tedarikci_id, tip, tutar FROM tedarikci_hareketleri WHERE belge_no = 'ARS-E2E'").all().map((x) => ({ ...x }))).toEqual([{ tedarikci_id: depo, tip: 'fatura', tutar: 165.5 }]);
+});
