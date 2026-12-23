@@ -342,14 +342,19 @@ router.put('/:id', (req, res) => {
   res.json(db.prepare('SELECT * FROM giderler WHERE id = ?').get(req.params.id));
 });
 
+// Giderin silinmesi ve banka eslesmesinin cozulmesi; donem kilidini ve islemi cagiran yonetir
+function giderSil(gider) {
+  db.prepare('DELETE FROM giderler WHERE id = ?').run(gider.id);
+  require('../bankaMutabakat').kopuklariCoz(gider.sube_id);
+}
+
 router.delete('/:id', (req, res) => {
   const mevcut = db.prepare('SELECT * FROM giderler WHERE id = ?').get(req.params.id);
   if (!subeErisimi(req, mevcut)) return res.status(404).json({ error: 'Gider bulunamadı' });
   if (kilitliyseReddet(res, mevcut.tarih)) return;
   db.exec('BEGIN IMMEDIATE');
   try {
-    db.prepare('DELETE FROM giderler WHERE id = ?').run(req.params.id);
-    require('../bankaMutabakat').kopuklariCoz(mevcut.sube_id);
+    giderSil(mevcut);
     db.exec('COMMIT');
   } catch (err) {
     db.exec('ROLLBACK');
@@ -361,6 +366,7 @@ router.delete('/:id', (req, res) => {
 module.exports = router;
 module.exports.giderHazirla = giderHazirla;
 module.exports.giderEkle = giderEkle;
+module.exports.giderSil = giderSil;
 module.exports.KATEGORILER = KATEGORILER;
 module.exports.ALT_KATEGORILER = ALT_KATEGORILER;
 module.exports.giderOnerisi = giderOnerisi;

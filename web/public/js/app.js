@@ -367,7 +367,7 @@ const SAYFA_BETIKLERI = {
   analiz: ['analiz'],
   'kasa-kapanisi': ['kasaKapanisi'],
   'hediye-cekleri': ['hediyeCekleri'],
-  'banka-mutabakati': ['sgkOdeme', 'bankaMutabakati'],
+  'banka-mutabakati': ['sgkOdeme', 'giderler', 'bankaMutabakati'],
   'ozel-sigorta': ['ozelSigorta'],
   'ilac-karti': ['urunRehberi', 'sut'],
   gezgin: ['gezgin'],

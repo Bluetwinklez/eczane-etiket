@@ -41,6 +41,9 @@
     if (g.kaynak_fatura_id) {
       return `<a class="badge ok" href="#faturalar?fatura=${Number(g.kaynak_fatura_id)}" title="Kaynak faturayı aç">🧾 Fatura #${Number(g.kaynak_fatura_id)}</a>`;
     }
+    if (g.kaynak_ref?.startsWith('banka:')) {
+      return '<span class="badge muted" title="Banka mutabakatında hareketten oluşturuldu">Banka hareketi</span>';
+    }
     if (g.kaynak_ref) {
       return '<span class="badge muted" title="Belge numarasıyla tekil kayıt">Belge bağlı</span>';
     }
@@ -280,7 +283,7 @@
     }
   };
 
-  if (typeof Views !== 'undefined') Views.giderler = view;
+  if (typeof Views !== 'undefined') Views.giderler = Object.assign(view, { KATEGORI_ETIKET });
   if (typeof module === 'object' && module.exports) {
     module.exports = { KATEGORI_ETIKET, GIDER_TIP_ETIKET, altKategoriAdi, kaynakRozeti, karsilastirmaHtml };
   }
