@@ -64,6 +64,20 @@ function yedegiAc(tampon, sifre) {
   return tampon.toString('utf8');
 }
 
+// yedegiAc ile ayni bicimler, dosyayi butun almadan: ilk baytlara gore cozucu akislar ve atlanacak baslik boyu.
+// Sifreli dosyanin etiketi akis bitince denetlenir; o ana kadar gelen veriye guvenilmez.
+function yedekCozuculeri(bas, sifre) {
+  if (sifreliYedekMi(bas)) {
+    if (!sifre) throw Object.assign(new (require('./yedek').YedekHatasi)('Bu yedek şifreli; şifreyi girin'), { code: 'YEDEK_GECERSIZ' });
+    const o = IMZA.length;
+    if (bas.length < o + 44) throw Object.assign(new (require('./yedek').YedekHatasi)('Şifre yanlış ya da dosya bozuk.'), { code: 'YEDEK_GECERSIZ' });
+    const d = crypto.createDecipheriv('aes-256-gcm', anahtar(sifre, bas.subarray(o, o + 16)), bas.subarray(o + 16, o + 28));
+    d.setAuthTag(bas.subarray(o + 28, o + 44));
+    return { atla: o + 44, cozuculer: [d, zlib.createGunzip()], sifreli: true };
+  }
+  return { atla: 0, cozuculer: bas[0] === 0x1f && bas[1] === 0x8b ? [zlib.createGunzip()] : [], sifreli: false };
+}
+
 // Windows/macOS'ta yaygin esitleme klasorleri (varsa)
 function klasorAdaylari(ev = os.homedir()) {
   const adaylar = [];
@@ -134,4 +148,4 @@ function bulutaYaz(metin, simdi = new Date(), hazir = null) {
   return sonuc;
 }
 
-module.exports = { sifreliYedekMi, ayarlar, ayarlariYaz, disaAcik, sifrele, yedegiAc, klasorAdaylari, bulutYedekleri, bulutaYaz, bulutaHazirla };
+module.exports = { sifreliYedekMi, ayarlar, ayarlariYaz, disaAcik, sifrele, yedegiAc, yedekCozuculeri, klasorAdaylari, bulutYedekleri, bulutaYaz, bulutaHazirla };

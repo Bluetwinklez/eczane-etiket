@@ -142,8 +142,18 @@ const WebDil = (() => {
     "Asistan": "Assistant",
     "Canlı depo faturası bağlantısı henüz desteklenmiyor.": "Live supplier invoice connections are not supported yet.",
     "işlem tamamlandı, sayfaya dönünce sonucu görürsünüz": "task finished; open the page to see the result",
+    "Yerel yedek şifrelemesi kapalı. Açmak için Eczam’ın kurulu olduğu bilgisayarda web\\.env dosyasına ECZAM_YEDEK_SIFRESI satırını ekleyin (en az 8 karakter) ve programı yeniden başlatın.": "Local backup encryption is off. To turn it on, add an ECZAM_YEDEK_SIFRESI line (at least 8 characters) to the web\\.env file on the computer where Eczam is installed, then restart the program.",
+    "Bu şifreyi güvenli bir yere de yazın: kaybolursa şifreli yedekler bir daha açılamaz.": "Also write this password down somewhere safe: if it is lost, encrypted backups can never be opened.",
+    "Şifreyi değiştirirseniz eski yedekler eski şifreyle açılır; eski şifreyi de saklayın.": "If you change the password, older backups still open with the old one; keep the old password too.",
+    "Bu yedek 300 MB’tan büyük, tarayıcıdan gönderilemez. Dosyayı Eczam’ın kurulu olduğu bilgisayara kopyalayın ve “Eczam bilgisayarından seç” bölümünden geri yükleyin. Geri yükleme bitene kadar eski bilgisayardaki web\\data klasörünü saklayın.": "This backup is larger than 300 MB and cannot be sent from the browser. Copy the file to the computer where Eczam is installed and restore it from the “Choose from the Eczam computer” section. Keep the web\\data folder on the old computer until the restore finishes.",
+    "Eczam bilgisayarından seç (büyük yedekler için)": "Choose from the Eczam computer (for large backups)",
+    "Yedeği Eczam’ın kurulu olduğu bilgisayarın kendi diskine kopyalayıp buradan seçin. Dosya boyutu sınırı yoktur; yalnızca tek bir kayıt ya da belge 64 MB’ı aşamaz.": "Copy the backup to a local disk of the computer where Eczam is installed and choose it here. There is no file size limit; only a single record or document cannot exceed 64 MB.",
+    "Yedek kontrol ediliyor; büyük dosyada birkaç dakika sürebilir. Bu sırada satışa devam edebilirsiniz. Son adımda program kısa süre yanıt vermez.": "Checking the backup; a large file can take a few minutes. You can keep selling meanwhile. The program stops responding briefly during the last step.",
+    "Bu klasörde alt klasör ya da Eczam yedeği yok.": "This folder has no subfolders or Eczam backups.",
+    "Seçilen yedek:": "Selected backup:",
+    "Klasör okunuyor…": "Reading folder…",
+    "Üst klasör": "Parent folder",
     "Yerel yedek şifrelemesi açık": "Local backup encryption is enabled",
-    "Yerel yedek şifrelemesi kapalı. Sunucuda ECZAM_YEDEK_SIFRESI tanımlayın.": "Local backup encryption is disabled. Set ECZAM_YEDEK_SIFRESI on the server.",
     "Yerel yedek şifrelemesi açıksa .eczam, kapalıysa JSON dosyası indirilir.": "Download an .eczam file if local backup encryption is enabled, or a JSON file otherwise.",
     "Siparişle karşılaştır": "Compare with order",
     "Teslimi sıfırdan okut": "Scan delivery from scratch",
@@ -999,7 +1009,6 @@ const WebDil = (() => {
     "Kurulumla gelen deneme ürünlerini, müşterileri, depoları ve şubeyi kaldırır. Yalnız hiç kullanılmamış olanlar silinir; önce liste gösterilir.": "Removes the trial products, customers, wholesalers and branch that came with the installation. Only records that were never used are deleted; you see the list first.",
     "Kullanılmış, kaldırılmadı": "Used, not removed",
     "Kaldırılabilecek örnek kayıt yok.": "There are no sample records that can be removed.",
-    "Bu yedek 300 MB’tan büyük, ekrandan geri yüklenemiyor. Eski bilgisayar çalışıyorsa Yedekleme ekranında “Reçete ve rapor belgelerini yedeğe dahil et” seçeneğini kapatıp yeni bir yedek alın. Belgeler o yedekte olmaz; eski bilgisayardaki web\\data klasörünü saklayın.": "This backup is larger than 300 MB and cannot be restored from the screen. If the old computer still works, open Backups, turn off “Reçete ve rapor belgelerini yedeğe dahil et” and take a new backup. Documents will not be in that backup; keep the web\\data folder of the old computer.",
     "SKT": "Expiry date",
     "Soldan bir ürün seçin.": "Choose a product from the list on the left.",
     "Son Alım": "Last purchase",
@@ -2087,7 +2096,14 @@ const WebDil = (() => {
     "Satışlardan fazla ödeme": "Paid in excess of sales",
     "Ödeme vadesi girilmediği için geciken tutar ve vade dağılımı hesaplanmaz.": "No payment term is set, so the overdue amount and ageing are not calculated.",
     "Kurumdan gelen ödemeler en eski satıştan başlayarak düşülür; iade edilen tutar borçtan çıkar.": "Payments from the insurer are applied to the oldest sale first; returned amounts are deducted from what is owed.",
-    "En eski açık satış: #{no}, {tarih}, kalan {tutar}": "Oldest open sale: #{no}, {tarih}, remaining {tutar}"
+    "En eski açık satış: #{no}, {tarih}, kalan {tutar}": "Oldest open sale: #{no}, {tarih}, remaining {tutar}",
+    "Kurumu düzenle": "Edit insurer",
+    "Vade girin": "Set payment term",
+    "Kurum güncellendi": "Insurer updated",
+    "Aktif (kasada seçilebilir)": "Active (selectable at the till)",
+    "Kurum adı": "Insurer name",
+    "Vergi no (isteğe bağlı)": "Tax number (optional)",
+    "Ödeme vadesi (gün)": "Payment term (days)"
   };
 
   let dil = 'tr';

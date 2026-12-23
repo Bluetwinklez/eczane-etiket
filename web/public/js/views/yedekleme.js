@@ -1,5 +1,67 @@
 /* global SayfaIsleri */
 (function () {
+  const YEREL_API = '/api/veri-tasima/yerel';
+
+  // Eczam'ın kurulu olduğu bilgisayarda klasör gezip tek yedek dosyası seçer (veri taşımadaki klasör listesiyle).
+  function sunucuDosyaSecici(container, secilince) {
+    const kutu = container.querySelector('#yedek-sunucu');
+    const liste = container.querySelector('#yedek-sunucu-liste');
+    const yazi = container.querySelector('#yedek-sunucu-secilen');
+    const konumlar = [];
+    let kokler = null;
+    let secilen = null;
+    let istek = 0;
+    const goster = async () => {
+      const sira = ++istek;
+      const konum = konumlar.at(-1);
+      let girdiler = [];
+      let mesaj = '';
+      liste.textContent = WebDil.t('Klasör okunuyor…');
+      try {
+        if (!kokler) {
+          const r = await Api.get(`${YEREL_API}/secenekler`);
+          if (r.destek) kokler = r.kokler.map((k) => ({ ...k, klasor: true }));
+          else mesaj = r.neden;
+        }
+        girdiler = konum ? (await Api.post(`${YEREL_API}/klasor`, { yol: konum.yol })).girdiler : kokler || [];
+      } catch (err) {
+        mesaj = err.message;
+      }
+      if (sira !== istek) return;
+      const gorunen = girdiler.filter((g) => g.klasor || /\.(?:json|gz|eczam)$/i.test(g.ad));
+      liste.innerHTML = `${konum ? `<button type="button" class="secondary" data-ust>${WebDil.t('Üst klasör')}</button>
+        <p style="overflow-wrap:anywhere">${UI.esc(konum.yol)}</p>` : ''}
+        ${mesaj ? `<p role="status">${UI.esc(mesaj)}</p>` : gorunen.length ? '' : `<p>${WebDil.t('Bu klasörde alt klasör ya da Eczam yedeği yok.')}</p>`}
+        <div style="display:grid;gap:5px;max-height:260px;overflow:auto;margin-top:8px">${gorunen.map((g, i) => `<div><button type="button" class="secondary" data-girdi="${i}" style="white-space:normal;text-align:left;max-width:100%;overflow-wrap:anywhere">${UI.esc(g.ad)}${g.klasor ? ' ›' : ''}</button></div>`).join('')}</div>`;
+      liste.querySelector('[data-ust]')?.addEventListener('click', () => {
+        konumlar.pop();
+        goster();
+      });
+      liste.querySelectorAll('[data-girdi]').forEach((d) => d.addEventListener('click', () => {
+        const g = gorunen[Number(d.dataset.girdi)];
+        if (g.klasor) {
+          konumlar.push(g);
+          goster();
+          return;
+        }
+        secilen = { klasor: konum.yol, dosya: g.ad };
+        yazi.textContent = `${WebDil.t('Seçilen yedek:')} ${g.ad}`;
+        yazi.hidden = false;
+        secilince();
+      }));
+    };
+    kutu.addEventListener('toggle', () => {
+      if (kutu.open && !liste.childElementCount) goster();
+    });
+    return {
+      secilen: () => secilen,
+      temizle() {
+        secilen = null;
+        yazi.hidden = true;
+      }
+    };
+  }
+
   const view = {
     async render(container) {
       container.innerHTML = `
@@ -13,6 +75,7 @@
           <p><label><input type="checkbox" id="yedek-belgeler" style="width:auto" disabled> ${WebDil.t('Reçete ve rapor belgelerini yedeğe dahil et')}</label></p>
           <p class="form-ipucu">${WebDil.t('Belgeler dahil edilmezse belge klasörünü ayrıca yedekleyin.')}</p>
           <p class="form-ipucu" id="oto-ayar">Yerel yedek ayarları yükleniyor…</p>
+          <div id="oto-sifre" class="form-ipucu" hidden></div>
           <button class="secondary" id="oto-simdi">Şimdi Yedek Al</button>
           <table style="margin-top:10px"><thead><tr><th>Dosya</th><th>Tarih</th><th class="num">Boyut</th><th></th></tr></thead><tbody id="oto-liste"></tbody></table>
         </div>
@@ -32,6 +95,12 @@
           <h3>Yedekten Geri Yükle</h3>
           <p style="color:var(--danger);font-size:13px">Dikkat: bu işlem mevcut tüm verinin üzerine yazar ve geri alınamaz.</p>
           <input type="file" id="yedek-dosya" accept=".json,.gz,.eczam,application/json" aria-label="${WebDil.t('Yedek dosyası')}" />
+          <details id="yedek-sunucu" style="margin-top:10px">
+            <summary>${WebDil.t('Eczam bilgisayarından seç (büyük yedekler için)')}</summary>
+            <p class="form-ipucu">${WebDil.t('Yedeği Eczam’ın kurulu olduğu bilgisayarın kendi diskine kopyalayıp buradan seçin. Dosya boyutu sınırı yoktur; yalnızca tek bir kayıt ya da belge 64 MB’ı aşamaz.')}</p>
+            <div id="yedek-sunucu-liste"></div>
+          </details>
+          <p id="yedek-sunucu-secilen" role="status" style="overflow-wrap:anywhere" hidden></p>
           <input type="password" id="yedek-sifre" placeholder="Şifreli (.eczam) yedekse şifresi" aria-label="${WebDil.t('Yedek şifresi')}" autocomplete="off" style="margin-top:8px;max-width:320px" />
           <button id="yedek-yukle-btn" class="danger" style="margin-top:10px">Yedeği Geri Yükle</button>
           <p id="yedek-yukle-sonuc" role="status" hidden></p>
@@ -53,6 +122,12 @@
       const otoAyar = container.querySelector('#oto-ayar');
       Api.get('/api/yedekleme/otomatik/ayar').then((ayar) => {
         const durum = ayar.aktif ? 'Sunucu çalışırken günlük yedek alınır.' : 'Otomatik yedek kapalı. Elle yedek alabilirsiniz.';
+        const sifreNotu = container.querySelector('#oto-sifre');
+        // Şifre yalnızca ayar dosyasında durur; burada istenmez ve gösterilmez.
+        sifreNotu.innerHTML = (ayar.sifreli ? ['Yerel yedek şifrelemesi açık'] : ['Yerel yedek şifrelemesi kapalı. Açmak için Eczam’ın kurulu olduğu bilgisayarda web\\.env dosyasına ECZAM_YEDEK_SIFRESI satırını ekleyin (en az 8 karakter) ve programı yeniden başlatın.'])
+          .concat('Bu şifreyi güvenli bir yere de yazın: kaybolursa şifreli yedekler bir daha açılamaz.', 'Şifreyi değiştirirseniz eski yedekler eski şifreyle açılır; eski şifreyi de saklayın.')
+          .map((m) => `<p>${UI.esc(WebDil.t(m))}</p>`).join('');
+        sifreNotu.hidden = false;
         otoAyar.textContent = `${durum} Son ${ayar.sakla} yedek ${ayar.klasor} klasöründe saklanır. Ortam ayarlarını değiştirdikten sonra sunucuyu yeniden başlatın.`;
       }).catch(() => { otoAyar.textContent = 'Yerel yedek ayarları okunamadı.'; });
       const otoYenile = async () => {
@@ -82,33 +157,38 @@
 
       const yukleBtn = container.querySelector('#yedek-yukle-btn');
       const sonuc = container.querySelector('#yedek-yukle-sonuc');
+      const dosyaInput = container.querySelector('#yedek-dosya');
+      const sunucudan = sunucuDosyaSecici(container, () => { dosyaInput.value = ''; });
+      dosyaInput.addEventListener('change', () => sunucudan.temizle());
       yukleBtn.addEventListener('click', async () => {
-        const dosyaInput = container.querySelector('#yedek-dosya');
         const dosya = dosyaInput.files[0];
-        if (!dosya) {
+        const secilen = sunucudan.secilen();
+        if (!dosya && !secilen) {
           UI.toast('Lütfen bir yedek dosyası seçin', 'error');
           return;
         }
         // Sunucu sınırı (import-dosya): büyük dosya boşuna gönderilmez
-        if (dosya.size > 300 * 1024 * 1024) {
-          sonuc.textContent = WebDil.t('Bu yedek 300 MB’tan büyük, ekrandan geri yüklenemiyor. Eski bilgisayar çalışıyorsa Yedekleme ekranında “Reçete ve rapor belgelerini yedeğe dahil et” seçeneğini kapatıp yeni bir yedek alın. Belgeler o yedekte olmaz; eski bilgisayardaki web\\data klasörünü saklayın.');
+        if (dosya?.size > 300 * 1024 * 1024) {
+          sonuc.textContent = WebDil.t('Bu yedek 300 MB’tan büyük, tarayıcıdan gönderilemez. Dosyayı Eczam’ın kurulu olduğu bilgisayara kopyalayın ve “Eczam bilgisayarından seç” bölümünden geri yükleyin. Geri yükleme bitene kadar eski bilgisayardaki web\\data klasörünü saklayın.');
           sonuc.hidden = false;
           return;
         }
         if (!(await UI.onay('Mevcut tüm veri yedekteki veriyle değiştirilecek. Önce yedek kontrol edilir ve mevcut verinin güvenlik yedeği alınır. Devam edilsin mi?', { onayMetni: 'Geri yükle', tehlikeli: true }))) return;
 
         yukleBtn.disabled = true;
-        sonuc.hidden = true;
+        sonuc.hidden = !secilen;
+        if (secilen) sonuc.textContent = WebDil.t('Yedek kontrol ediliyor; büyük dosyada birkaç dakika sürebilir. Bu sırada satışa devam edebilirsiniz. Son adımda program kısa süre yanıt vermez.');
         try {
           await SayfaIsleri.izle(container, async () => {
             const sifre = container.querySelector('#yedek-sifre');
-            const yanit = await fetch('/api/yedekleme/import-dosya', {
+            const yanit = await fetch(secilen ? '/api/yedekleme/import-sunucu' : '/api/yedekleme/import-dosya', {
               method: 'POST',
-              headers: { 'Content-Type': 'application/octet-stream', ...(sifre.value ? { 'X-Yedek-Sifre': encodeURIComponent(sifre.value) } : {}) },
-              body: dosya
+              headers: { 'Content-Type': secilen ? 'application/json' : 'application/octet-stream', ...(sifre.value ? { 'X-Yedek-Sifre': encodeURIComponent(sifre.value) } : {}) },
+              body: secilen ? JSON.stringify(secilen) : dosya
             });
             const v = await yanit.json();
             if (!yanit.ok) throw new Error(v.error || 'Geri yüklenemedi');
+            sunucudan.temizle();
             sonuc.textContent = `Yedek geri yüklendi (${v.satir_sayisi} kayıt). Önceki veri güvenlik yedeğinde: ${v.guvenlik_yedegi}`;
             sonuc.hidden = false;
             sifre.value = '';
@@ -116,6 +196,7 @@
             UI.toast(sonuc.textContent, 'success');
           });
         } catch (err) {
+          if (secilen) sonuc.textContent = err.message;
           UI.toast(err.message || 'Dosya okunamadı', 'error');
         } finally {
           yukleBtn.disabled = false;

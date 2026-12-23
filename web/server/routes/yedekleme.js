@@ -1,8 +1,11 @@
 const express = require('express');
-const { YedekHatasi, yedekDogrula, geriYukle, otomatikYedekAl, gunlukYedekAl, otomatikYedekAyari, otomatikYedekleriListele, yedekDosyaYolu } = require('../yedek');
+const { YedekHatasi, yedekDogrula, yedekSurumuDenetle, sonYedekDogrulama, yedekTestiKaydetIscide, geriYukle, otomatikYedekAl, gunlukYedekAl, otomatikYedekAyari, yerelYedekSifreliMi, otomatikYedekleriListele, yedekDosyaYolu } = require('../yedek');
 const agirIs = require('../agirIs');
 const { tutarOku } = require('../girdi');
 const B = require('../bulutYedek');
+const Y = require('../yerelKaynak');
+const A = require('../yedekAkisi');
+const { bakimBasladi } = require('../yazmaKilidi');
 const path = require('path');
 const fs = require('fs');
 const { mkdtemp, rm } = require('node:fs/promises');
@@ -12,22 +15,7 @@ const router = express.Router();
 
 
 
-// Sunucu bir dışa aktarım sırasında kapanırsa geçici yedek dosyası diskte kalabilir; içinde eczane verisi
-// olduğu için açılışta eski geçici klasörler silinir.
-(async () => {
-  try {
-    const { readdir, stat } = require('node:fs/promises');
-    for (const ad of await readdir(tmpdir())) {
-      if (!ad.startsWith('eczam-yedek-export-')) continue;
-      // Yalnizca bir saatten eski klasorler: baska bir surecin o an suren disa aktarimi silinmesin
-      const yol = path.join(tmpdir(), ad);
-      const { mtimeMs } = await stat(yol);
-      if (Date.now() - mtimeMs > 60 * 60 * 1000) await rm(yol, { recursive: true, force: true });
-    }
-  } catch {
-    // Geçici klasör okunamıyorsa temizlik atlanır
-  }
-})();
+void A.geciciKalintilariSil();
 
 router.get('/export', async (req, res) => {
   const damga = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
@@ -57,7 +45,7 @@ router.get('/otomatik', (req, res) => {
   res.json(otomatikYedekleriListele());
 });
 
-router.get('/otomatik/ayar', (req, res) => res.json(otomatikYedekAyari()));
+router.get('/otomatik/ayar', (req, res) => res.json({ ...otomatikYedekAyari(), sifreli: yerelYedekSifreliMi() }));
 
 // Elle yedek de günlük yedekle aynı işçi yolundan çalışır (kasalar donmaz); aynı anda tek yedek sürer.
 router.post('/otomatik/simdi', async (req, res) => {
@@ -73,10 +61,14 @@ router.get('/otomatik/:dosya', (req, res) => {
 });
 
 // Dogrulama -> guvenlik yedegi -> geri yukleme. Dogrulama hatasinda hicbir sey degismez.
-function geriYukleVeYanitla(res, tablolar, ek = {}, belgeDosyalari, totpKasasi, ayarlar, ozgunDosyalari) {
+// hazirGuvenlik: önceden alınıp sınanmış güvenlik yedeğinin dosya adı (bu bilgisayardan geri yükleme).
+function geriYukleVeYanitla(res, veri, ek = {}, hazirGuvenlik) {
+  const { belge_dosyalari: belgeDosyalari, totp_kasasi: totpKasasi, ayarlar, fatura_ozgun_dosyalari: ozgunDosyalari } = veri;
+  let { tablolar } = veri;
   let yerlestir;
   let ozgunYerlestir;
   try {
+    yedekSurumuDenetle(veri);
     tablolar = require('../totpYedek').yedekTotpAc(tablolar, totpKasasi);
     yedekDogrula(tablolar);
     yerlestir = require('../belgeDosyalari').yuklemeyeHazirla(tablolar, belgeDosyalari);
@@ -85,9 +77,9 @@ function geriYukleVeYanitla(res, tablolar, ek = {}, belgeDosyalari, totpKasasi, 
   } catch (err) {
     return res.status(400).json({ error: err.message });
   }
-  let guvenlik;
+  let guvenlik = hazirGuvenlik;
   try {
-    guvenlik = otomatikYedekAl({ zorla: true }).dosya;
+    guvenlik ||= otomatikYedekAl({ zorla: true }).dosya;
   } catch (err) {
     return res.status(500).json({ error: 'Geri yüklemeden önce mevcut verinin güvenlik yedeği alınamadı: ' + err.message });
   }
@@ -101,6 +93,7 @@ function geriYukleVeYanitla(res, tablolar, ek = {}, belgeDosyalari, totpKasasi, 
   } catch (err) {
     ozgunIslemi?.geriAl();
     dosyaIslemi?.geriAl();
+    if (A.yerHatasiMi(err)) return res.status(507).json({ error: `${A.YER_YOK} Mevcut veri değiştirilmedi.`, guvenlik_yedegi: guvenlik });
     if (err instanceof YedekHatasi) return res.status(400).json({ error: err.message, guvenlik_yedegi: guvenlik });
     return res.status(500).json({ error: 'Yedek geri yüklenemedi: ' + err.message, guvenlik_yedegi: guvenlik });
   }
@@ -119,11 +112,10 @@ function geriYukleVeYanitla(res, tablolar, ek = {}, belgeDosyalari, totpKasasi, 
 }
 
 router.post('/import', (req, res) => {
-  const { tablolar, belge_dosyalari, totp_kasasi, ayarlar, fatura_ozgun_dosyalari } = req.body || {};
-  geriYukleVeYanitla(res, tablolar, {}, belge_dosyalari, totp_kasasi, ayarlar, fatura_ozgun_dosyalari);
+  geriYukleVeYanitla(res, req.body || {});
 });
 
-const BUYUK_YEDEK = 'Bu yedek 300 MB’tan büyük, ekrandan geri yüklenemiyor. Eski bilgisayar çalışıyorsa Yedekleme ekranında “Reçete ve rapor belgelerini yedeğe dahil et” seçeneğini kapatıp yeni bir yedek alın. Belgeler o yedekte olmaz; eski bilgisayardaki web\\data klasörünü saklayın.';
+const BUYUK_YEDEK = 'Bu yedek 300 MB’tan büyük, tarayıcıdan gönderilemez. Dosyayı Eczam’ın kurulu olduğu bilgisayara kopyalayın ve “Eczam bilgisayarından seç” bölümünden geri yükleyin. Geri yükleme bitene kadar eski bilgisayardaki web\\data klasörünü saklayın.';
 
 // Dosyayla geri yukleme: duz JSON, .json.gz ya da sifreli .eczam (sifre X-Yedek-Sifre basliginda)
 router.post('/import-dosya', express.raw({ type: 'application/octet-stream', limit: '300mb' }), (req, res) => {
@@ -135,7 +127,91 @@ router.post('/import-dosya', express.raw({ type: 'application/octet-stream', lim
     return res.status(400).json({ error: err.kullanici ? err.message : 'Geçersiz yedek dosyası' });
   }
   if (!veri || typeof veri.tablolar !== 'object') return res.status(400).json({ error: 'Geçersiz yedek dosyası' });
-  geriYukleVeYanitla(res, veri.tablolar, { olusturma_tarihi: veri.olusturma_tarihi || null }, veri.belge_dosyalari, veri.totp_kasasi, veri.ayarlar, veri.fatura_ozgun_dosyalari);
+  geriYukleVeYanitla(res, veri, { olusturma_tarihi: veri.olusturma_tarihi || null });
+});
+
+// Bu bilgisayardaki dosyayla geri yükleme: boyut sınırı yoktur, dosya tarayıcıdan geçmez. Klasör ve dosya, veri
+// taşımadaki klasör seçicinin izin verdiği yerlerden olmalıdır (ağ yolu, kısayol ve sistem klasörü reddedilir).
+function sunucuYedekYolu({ klasor, dosya } = {}) {
+  if (typeof klasor !== 'string' || typeof dosya !== 'string' || path.basename(dosya) !== dosya || dosya.includes(':')) return null;
+  const dizin = Y.gezginYolu(klasor);
+  return dizin && Y.gezginYolu(path.join(dizin, dosya), undefined, true);
+}
+const boyut = (yol) => fs.statSync(yol, { throwIfNoEntry: false })?.size || 0;
+let sunucuGeriYukleniyor = false;
+
+router.post('/import-sunucu', async (req, res) => {
+  const ortam = Y.desteklenirMi();
+  if (!ortam.destek) return res.status(403).json({ error: ortam.neden });
+  const yol = sunucuYedekYolu(req.body);
+  if (!yol) return res.status(400).json({ error: 'Bu dosya seçilemez. Yedeği bu bilgisayarın kendi diskindeki bir klasöre kopyalayıp listeden seçin.' });
+  if (!/\.(?:json|gz|eczam)$/i.test(yol)) return res.status(400).json({ error: 'Bu dosya bir Eczam yedeği değil. .json, .json.gz ya da .eczam uzantılı Eczam yedeğini seçin.' });
+  let sifre;
+  try {
+    sifre = decodeURIComponent(req.get('x-yedek-sifre') || '');
+  } catch {
+    return res.status(400).json({ error: 'Yedek şifresi okunamadı' });
+  }
+  if (sunucuGeriYukleniyor) return res.status(409).json({ error: 'Bir geri yükleme zaten sürüyor, bitmesini bekleyin' });
+  sunucuGeriYukleniyor = true;
+  const iptal = new AbortController();
+  const birak = () => iptal.abort();
+  res.once('close', birak);
+  let dizin;
+  let asama;
+  let bakimBitti;
+  try {
+    dizin = await mkdtemp(path.join(tmpdir(), 'eczam-yedek-buyuk-'));
+    // 1) Dosya işçide okunur ve geçici bir veritabanına yüklenerek denenir; kasalar çalışmayı sürdürür.
+    const { ozet } = await agirIs.calistir('yedekHazirla', { yol, sifre, dizin }, { signal: iptal.signal, zamanAsimi: 60 * 60 * 1000 });
+    res.off('close', birak);
+    if (res.destroyed) return;
+    const vt = require('../db').db.prepare("SELECT file FROM pragma_database_list WHERE name = 'main'").get()?.file;
+    const yedekKlasoru = otomatikYedekAyari().klasor;
+    fs.mkdirSync(yedekKlasoru, { recursive: true, mode: 0o700 });
+    for (const d of [vt && path.dirname(vt), yedekKlasoru]) if (d) A.alanDenetle(d, 2 * ozet.bayt + 2 * boyut(vt || ''));
+    // 2) Güvenlik yedeği alınıp sınanır. Bu andan sonra yazılan kayıt kaybolacağı için yazma istekleri bekletilir.
+    bakimBitti = bakimBasladi();
+    let guvenlik;
+    try {
+      guvenlik = await gunlukYedekAl({ zorla: true });
+    } catch (err) {
+      if (A.yerHatasiMi(err)) throw err;
+      return res.status(500).json({ error: `Geri yüklemeden önce mevcut verinin güvenlik yedeği alınamadı: ${err.message}. Mevcut veri değiştirilmedi.` });
+    }
+    if (!guvenlik.alindi) return res.status(409).json({ error: 'Bir yedekleme zaten sürüyor, bitmesini bekleyin. Mevcut veri değiştirilmedi.' });
+    let sinama = sonYedekDogrulama();
+    if (sinama?.dosya !== guvenlik.dosya) sinama = await yedekTestiKaydetIscide(guvenlik.dosya);
+    if (!sinama.basarili) {
+      return res.status(500).json({ error: `Mevcut verinin güvenlik yedeği doğrulanamadı: ${sinama.hata} Mevcut veri değiştirilmedi.`, guvenlik_yedegi: guvenlik.dosya });
+    }
+    // 3) Yüklenen dosyayla aynı geri yükleme; satırlar hazırlık dosyasından sırayla gelir.
+    asama = A.asamaAc(dizin, ozet);
+    geriYukleVeYanitla(res, asama.veri, { olusturma_tarihi: asama.veri.olusturma_tarihi || null }, guvenlik.dosya);
+  } catch (err) {
+    if (res.destroyed || res.headersSent) return;
+    // Geri yükleme adımı başladıysa kendi hatalarını kendisi geri alıp yanıtlar; buraya düşen hata kayıttan sonradır.
+    if (asama) {
+      require('../hataGunlugu').hataKaydet('yedek', 'Geri yükleme sonrası: ' + err.message);
+      return res.status(500).json({ error: 'Yedek yüklendi ama son temizlik tamamlanamadı. Programı yeniden başlatıp kayıtları kontrol edin. Önceki veri güvenlik yedeğinde duruyor.' });
+    }
+    const sonuc = (kod, metin) => res.status(kod).json({ error: `${metin} Mevcut veri değiştirilmedi.` });
+    if (err.code === 'YEDEK_GECERSIZ') sonuc(400, err.message.replace(/([^.!?])$/, '$1.'));
+    else if (A.yerHatasiMi(err)) sonuc(507, A.YER_YOK);
+    else if (err.code === 'AGIR_IS_SIRA_DOLU') sonuc(503, 'Program şu anda meşgul; biraz sonra yeniden deneyin.');
+    else if (err.code === 'AGIR_IS_KAPANDI') sonuc(503, 'Program kapanıyor; geri yükleme yapılmadı.');
+    else if (err.code === 'AGIR_IS_ZAMAN_ASIMI') sonuc(500, 'Yedek bir saatte denetlenemedi. Dosyayı bu bilgisayarın kendi diskine kopyalayıp yeniden deneyin.');
+    else {
+      require('../hataGunlugu').hataKaydet('yedek', 'Bu bilgisayardan geri yükleme: ' + err.message);
+      sonuc(500, 'Geri yükleme tamamlanamadı.');
+    }
+  } finally {
+    res.off('close', birak);
+    asama?.kapat();
+    bakimBitti?.();
+    sunucuGeriYukleniyor = false;
+    if (dizin) await rm(dizin, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }).catch(() => {});
+  }
 });
 
 // Bulut yedegi (esitleme klasoru) ayarlari

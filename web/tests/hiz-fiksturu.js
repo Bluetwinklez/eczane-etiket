@@ -283,7 +283,7 @@ function bosDiskDbOlustur(onek = 'eczam-hiz-bos-') {
 function testCocuguBaslat(mod, dbYolu, ...argumanlar) {
   const dizin = path.dirname(dbYolu);
   const env = Object.fromEntries(Object.entries(process.env).filter(([anahtar]) =>
-    /^(PATH|SYSTEMROOT|WINDIR|COMSPEC|TEMP|TMP|TMPDIR|SYSTEMDRIVE|USERPROFILE)$/i.test(anahtar)
+    /^(PATH|SYSTEMROOT|WINDIR|COMSPEC|TEMP|TMP|TMPDIR|SYSTEMDRIVE|USERPROFILE|ECZAM_TARAMA_KOKLERI)$/i.test(anahtar)
   ));
   const cocuk = fork(
     __filename,
@@ -374,8 +374,8 @@ async function ayriSunucuBaslat({ dbYolu }) {
   }
 
   async function bellekOlc() {
-    const { rss, heapUsed, heapTotal, external, arrayBuffers } = await mesajBekle('bellek', { tip: 'bellek' }, 10000);
-    return { rss, heapUsed, heapTotal, external, arrayBuffers };
+    const { rss, tepeRss, heapUsed, heapTotal, external, arrayBuffers } = await mesajBekle('bellek', { tip: 'bellek' }, 10000);
+    return { rss, tepeRss, heapUsed, heapTotal, external, arrayBuffers };
   }
 
   async function sorguPlaniniAl(yol) {
@@ -636,7 +636,7 @@ async function cocukSunucuCalistir() {
       // Ölçümden önce çöp toplanır: V8'in boş bellekten fazla ayırdığı eski nesil, gerçek tutulan belleği gizlemesin.
       global.gc?.();
       const m = process.memoryUsage();
-      process.send({ tip: 'bellek', rss: m.rss, heapUsed: m.heapUsed, heapTotal: m.heapTotal, external: m.external, arrayBuffers: m.arrayBuffers });
+      process.send({ tip: 'bellek', rss: m.rss, tepeRss: process.resourceUsage().maxRSS * 1024, heapUsed: m.heapUsed, heapTotal: m.heapTotal, external: m.external, arrayBuffers: m.arrayBuffers });
     } else if (msg.tip === 'kapat') {
       temizKapat();
     } else if (msg.tip === 'yedek') {
