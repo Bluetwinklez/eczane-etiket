@@ -35,6 +35,8 @@
       ${t.aciklama ? `<p>${UI.esc(t.aciklama)}</p>` : ''}
       <table><thead><tr><th>Ürün</th><th>Parti No</th><th>SKT</th><th class="num">Adet</th></tr></thead>
       <tbody>${t.kalemler.map((k) => `<tr><td>${UI.esc(k.ilac_adi)}</td><td>${UI.esc(k.parti_no || '-')}</td><td>${UI.tarih(k.skt)}</td><td class="num">${k.adet}</td></tr>`).join('')}</tbody></table>
+      ${teslimAlabilir ? window.TransferEksik.teslimAlani(t) : ''}
+      ${window.TransferEksik.eksikAlani(t, ctx.user)}
       <div class="modal-actions">
         ${iptalEdebilir ? '<button class="danger" data-action="iptal">İptal Et (stok geri döner)</button>' : ''}
         ${teslimAlabilir ? '<button data-action="teslim">Teslim Al</button>' : ''}
@@ -52,7 +54,17 @@
         UI.toast(err.message, 'error');
       }
     };
-    modal.querySelector('[data-action="teslim"]')?.addEventListener('click', UI.kilitli(() => islem('teslim-al', 'Transfer teslim alındı, stoğa eklendi')));
+    modal.querySelector('[data-action="teslim"]')?.addEventListener('click', UI.kilitli(async () => {
+      if (!(await window.TransferEksik.teslimAl(modal, t))) return;
+      UI.closeModal(modal);
+      onDegisti();
+    }));
+    window.TransferEksik.teslimKur(modal, t);
+    window.TransferEksik.eksikKur(modal, t, async (acikVar) => {
+      UI.closeModal(modal);
+      await onDegisti();
+      if (acikVar) await detayGoster(id, ctx, onDegisti);
+    });
     modal.querySelector('[data-action="iptal"]')?.addEventListener('click', UI.kilitli(async () => {
       if (await UI.onay('Transfer iptal edilsin mi? Ürünler gönderen şubenin stoğuna geri döner.')) await islem('iptal', 'Transfer iptal edildi');
     }));
@@ -113,10 +125,11 @@
   const view = {
     async render(container, ctx) {
       kalemler = [];
-      let liste;
-      [subeler, liste] = await Promise.all([
+      let liste, eksikler;
+      [subeler, liste, eksikler] = await Promise.all([
         Api.get('/api/transferler/subeler'),
-        Api.get('/api/transferler')
+        Api.get('/api/transferler'),
+        Api.get('/api/transferler/eksikler')
       ]);
       const hedefler = subeler.filter((s) => s.id !== ctx.user.sube_id);
       const gelen = liste.filter((t) => t.durum === 'yolda' && t.hedef_sube_id === ctx.user.sube_id);
@@ -128,6 +141,7 @@
                 ${gelen.map((t) => `<button class="secondary" data-detay="${t.id}">#${t.id} · ${UI.esc(t.kaynak_sube)} · ${t.toplam_adet} adet</button>`).join(' ')}</div>`
             : ''
         }
+        ${window.TransferEksik.acikListe(eksikler)}
         ${subeler.length > 1 ? `<section class="card" id="tr-oneriler">
           <div class="toolbar"><h3 style="margin:0">Önerilen transferler</h3>
             <button type="button" class="secondary" data-transfer-oneri>Önerileri göster</button></div>
@@ -144,6 +158,8 @@
                 </div>
                 <table style="margin-top:10px"><thead><tr><th>Ürün</th><th class="num">Stok</th><th class="num">Gönderilecek</th><th></th></tr></thead><tbody id="tr-kalemler"></tbody></table>
                 <div><label for="tr-aciklama">Açıklama</label><input id="tr-aciklama" placeholder="örn. Merkez depodan takviye" /></div>
+                <div><label for="tr-karekodlar">${WebDil.t('Kutu karekodları (isteğe bağlı, her satıra bir kutu)')}</label><textarea id="tr-karekodlar" rows="3" aria-describedby="tr-karekod-ipucu"></textarea>
+                  <p class="form-ipucu" id="tr-karekod-ipucu">${WebDil.t('Okutursanız ürünün bütün kutularını okutun: alıcı da okutarak teslim alır, gelmeyen kutu seri numarasıyla bilinir.')}</p></div>
                 <button id="tr-gonder" style="margin-top:10px">Transferi Gönder</button>
                 <p class="form-ipucu">Gönderilen ürünler SKT'si en yakın partilerden düşer; alıcı şubeye aynı parti no ve SKT ile girer.</p>`
               : '<p class="empty-state">Transfer için en az iki şube olmalı.</p>'
@@ -158,7 +174,7 @@
                 ? liste
                     .map(
                       (t) => `<tr><td>#${t.id}</td><td>${UI.tarih(t.tarih)}</td><td>${UI.esc(t.kaynak_sube)} → ${UI.esc(t.hedef_sube)}</td>
-                        <td>${UI.esc(t.urunler || '-')}</td><td class="num">${t.toplam_adet}</td><td>${DURUM[t.durum]}</td>
+                        <td>${UI.esc(t.urunler || '-')}</td><td class="num">${t.toplam_adet}</td><td>${DURUM[t.durum]}${t.acik_eksik ? ` <span class="badge danger">${WebDil.t('{adet} eksik', { adet: t.acik_eksik })}</span>` : ''}</td>
                         <td class="actions-col"><button class="secondary" data-detay="${t.id}">Detay</button></td></tr>`
                     )
                     .join('')
@@ -205,7 +221,8 @@
           const govde = {
             hedef_sube_id: Number(document.getElementById('tr-hedef').value),
             kalemler,
-            aciklama: document.getElementById('tr-aciklama').value || null
+            aciklama: document.getElementById('tr-aciklama').value || null,
+            karekodlar: window.TransferEksik.kodlar(document.getElementById('tr-karekodlar').value)
           };
           let t;
           try {

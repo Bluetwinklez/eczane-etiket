@@ -76,6 +76,7 @@
       <div class="hs-ust"><b>${WebDil.t("Hızlı satış")}</b><span class="form-ipucu">${WebDil.t("Barkodu okutun ya da arayın · Enter ekler · Ctrl+Enter satar · Esc kapatır")}</span><button type="button" class="secondary hs-kapat" aria-label="${WebDil.t("Kapat")}">✕</button></div>
       <div class="hs-govde">
         <div class="hs-sol">
+          <div id="hs-kapanis-uyari" hidden></div>
           <div class="hs-ara-kutu"><input id="hs-ara" aria-label="${WebDil.dil === 'en' ? 'Search for a product' : 'Ürün ara'}" autocomplete="off" placeholder="${WebDil.t("Ürün adı, barkod ya da karekod…")}" /><div id="hs-sonuc" class="hs-sonuc" hidden></div></div>
           <div id="hs-sepet" class="hs-sepet"></div>
           <div id="hs-uyari"></div>
@@ -124,6 +125,7 @@
       window.EczamSecim.sepeteGonder(idler);
     });
     ciz();
+    UI.kasaUyarisiYukle?.($('#hs-kapanis-uyari'));
     requestAnimationFrame(() => kok && kok.classList.add('acik'));
     odagiGeriVer = UI.pencereOdagi(kok.firstElementChild, $('#hs-ara'));
   }
@@ -191,6 +193,7 @@
         if (!r.ilac) throw new Error('Karekoddaki ürün katalogda yok');
         if (r.seri_durum === 'satis') throw new Error(`Seri ${r.karekod.seri_no} daha önce satılmış görünüyor`);
         if (r.karekod.skt && r.karekod.skt < UI.bugun()) throw new Error(`Bu kutunun miadı geçmiş (${UI.tarih(r.karekod.skt)})`);
+        if (r.geri_cagirma) throw new Error(WebDil.t('{urun}: {parti} partisi geri çağrıldı. Satılamaz, kutuyu ayırın!', { urun: r.ilac.ad, parti: r.karekod.parti_no }));
         if (d.karekodlar.some((k) => k.kod === q)) throw new Error('Bu kutu zaten sepette');
         d.karekodlar.push({ kod: q, ilac_id: r.ilac.id, seri_no: r.karekod.seri_no });
         return ekle(r.ilac);
@@ -288,6 +291,7 @@
       const s = d.sonSatis;
       sepet.innerHTML = `<div class="hs-bitti"><div class="hs-bitti-ikon">✓</div><h3>${WebDil.t("Satış tamamlandı")}</h3><p>${WebDil.t("Fiş")} #${s.id} · <b>${UI.tl(s.toplam_tutar)}</b></p>
         ${(s.kritik_stok_uyarisi || []).length ? `<p class="form-ipucu">${WebDil.t("Kritik stok:")} ${s.kritik_stok_uyarisi.map((u) => esc(u.ad || u)).join(', ')}</p>` : ''}
+        ${(s.uyarilar || []).map((u) => `<p role="alert"><span class="badge danger">${WebDil.t('Geri çağırma')}</span> ${esc(u.mesaj)}</p>`).join('')}
         <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap"><button type="button" class="secondary" id="hs-not">${WebDil.t("Kullanım notu gönder")}</button><button type="button" class="secondary" id="hs-etiket">${WebDil.t("Kullanım etiketi")}</button><button type="button" id="hs-yeni">${WebDil.t("Yeni satış")}</button></div></div>`;
       $('#hs-not').addEventListener('click', () => hastaNotu(s.id));
       $('#hs-etiket').addEventListener('click', () => window.KullanimEtiketleriAc && window.KullanimEtiketleriAc(s.id));
@@ -442,6 +446,7 @@
       aktarim = null;
       Object.assign(d, { sepet: [], karekodlar: [], musteri: null, recete: {}, sonSatis: s, odeme: 'nakit' });
       UI.toast(`Satış #${s.id} tamamlandı`, 'success');
+      UI.kasaUyarisi?.($('#hs-kapanis-uyari'), s.kasa_kapali);
       ciz();
     } catch (err) {
       // Ayni satis tekrar gonderilirse sunucu 409 doner; yeni deneme icin anahtar yalnizca basarida sifirlanir

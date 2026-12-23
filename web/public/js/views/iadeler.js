@@ -134,6 +134,7 @@
             'success'
           );
           UI.closeModal(modal);
+          UI.kasaUyarisi?.(document.getElementById('iade-kasa-uyari'), iade.kasa_kapali);
           await onTamamlandi();
           await iadeFisiAc(iade.id);
         } catch (err) {
@@ -253,6 +254,7 @@
   const view = {
     async render(container) {
       container.innerHTML = `
+        <div id="iade-kasa-uyari" hidden></div>
         <div class="card">
           <h3>Fiş Numarası ile İade</h3>
           <form id="iade-ara-form" class="toolbar" style="margin:0">
@@ -276,6 +278,7 @@
         </div>
       `;
 
+      UI.kasaUyarisiYukle?.(container.querySelector('#iade-kasa-uyari'));
       const yenile = async () => {
         const [satislar, iadeler] = await Promise.all([Api.get('/api/satislar'), Api.get('/api/iadeler')]);
         document.getElementById('son-satislar').innerHTML = satislar.length

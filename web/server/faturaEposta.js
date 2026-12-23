@@ -8,6 +8,7 @@
 const { createHash, randomUUID } = require('node:crypto');
 const { setImmediate: sirayaVer } = require('node:timers/promises');
 const { db, ayarOku: dbAyarOku, ayarYaz } = require('./db');
+const { arkaIs, bakimda } = require('./yazmaKilidi');
 const { ImapIstemci, ImapHatasi } = require('./imapIstemci');
 const { gonderenBul, adresGecerliMi, alanGecerliMi } = require('./epostaMime');
 const FB = require('./faturaBelge');
@@ -229,7 +230,7 @@ async function kutuyuIsle(ayar, subeId, sonuc, simdi) {
       }
     }
     for (const [i, { uid, gonderen, boyut }] of alinacak.entries()) {
-      if (i >= EN_COK_ILETI || Date.now() - basladi > EN_COK_SURE_MS) {
+      if (i >= EN_COK_ILETI || Date.now() - basladi > EN_COK_SURE_MS || bakimda()) {
         sonuc.bekleyen += alinacak.length - i;
         break;
       }
@@ -309,13 +310,14 @@ async function calis(subeId, simdi) {
 // Şube başına tek denetim: süren varsa onun sonucu beklenir
 function tara(subeId, simdi = Date.now()) {
   if (surenler.has(subeId)) return surenler.get(subeId);
-  const is = calis(subeId, simdi).finally(() => surenler.delete(subeId));
+  const is = arkaIs(() => calis(subeId, simdi), { bekle: true }).finally(() => surenler.delete(subeId));
   surenler.set(subeId, is);
   return is;
 }
 
 async function zamaniGelenleriTara(simdi = Date.now()) {
   for (const { id } of db.prepare('SELECT id FROM subeler').all()) {
+    if (bakimda()) return;
     if (ayarOku(id).aktif && simdi >= durumOku(id).sonraki) await tara(id, simdi);
   }
 }

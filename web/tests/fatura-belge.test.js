@@ -395,7 +395,10 @@ test('yedek: özgün belge kayıtları ve dosyaları yedeğe girer, geri yüklem
   const pdf = await metinliPdf('DNM2026000000150');
   const r = await gonder(eczaci, [['yedek.pdf', pdf]]);
   assert.equal(r.status, 201, JSON.stringify(r.data));
-  const yedek = JSON.parse(gunlukYedekIsi(db, {}).yerel);
+  const yedekYolu = path.join(os.tmpdir(), `eczam-ozgun-yedek-${process.pid}.json`);
+  gunlukYedekIsi(db, { hedefler: { yerel: { gecici: yedekYolu } } });
+  const yedek = JSON.parse(fs.readFileSync(yedekYolu, 'utf8'));
+  fs.rmSync(yedekYolu);
   const kayit = yedek.tablolar.fatura_ozgun_belgeleri.find((k) => k.fatura_id === r.data.id);
   assert.ok(kayit);
   const dosya = yedek.fatura_ozgun_dosyalari.dosyalar.find((d) => d.sha256 === sha(pdf));

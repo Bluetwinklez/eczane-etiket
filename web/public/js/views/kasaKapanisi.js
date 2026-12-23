@@ -1,5 +1,23 @@
 /* global SayfaIsleri */
 (function () {
+  const TUR = { satis: 'Satış', iade: 'İade', tahsilat: 'Tahsilat' };
+  const ODEME = { nakit: 'Nakit', kredi_karti: 'Kart', karma: 'Nakit + kart', sgk: 'SGK', veresiye: 'Veresiye', havale: 'Havale/EFT' };
+  const topla = (a, b) => (Math.round(a * 100) + Math.round((b || 0) * 100)) / 100;
+  // Kapanış kaydı değişmez; sonradan yapılan işlemler kayıtlardan sayılıp altında gösterilir
+  function sonrasiHtml(s) {
+    if (!s) return '';
+    return `<details class="kapanis-sonrasi">${sonrasiIcerik(s)}</details>`;
+  }
+  function sonrasiIcerik(s) {
+    const baslik = WebDil.t('Kapanıştan sonra: {n} işlem, nakit {nakit}, kart {kart}', { n: s.adet, nakit: UI.tl(s.nakit), kart: UI.tl(s.kart) });
+    const satirlar = s.islemler.map((i) => `<li>${UI.tarih(i.tarih).slice(-5)} · ${UI.esc(WebDil.t(TUR[i.tur]))}${i.tur === 'tahsilat' ? '' : ` #${i.id}`} · ${UI.esc(WebDil.t(ODEME[i.odeme_tipi] || i.odeme_tipi))} · ${UI.tl(i.tutar)}</li>`);
+    return `<summary>${UI.esc(baslik)}</summary><ul>${satirlar.join('')}</ul>`;
+  }
+  // Geçmiş satırında yalnız adet vardır; tutarlar ve liste açılınca istenir
+  const gecmisSonrasiHtml = (k) => (k.sonrasi
+    ? `<details class="kapanis-sonrasi" data-kapanis="${k.id}"><summary>${UI.esc(WebDil.t('Kapanıştan sonra: {n} işlem', { n: k.sonrasi.adet }))}</summary></details>`
+    : '');
+  const devirMetni = (tutar) => WebDil.t(tutar > 0 ? 'Önceki kapanıştan sonra kasaya giren nakit' : 'Önceki kapanıştan sonra kasadan çıkan nakit');
   const view = {
     async render(container, ctx) {
       const bugun = UI.bugun();
@@ -21,6 +39,7 @@
             <div style="align-self:end"><button type="submit">Ekle</button></div>
           </form>
           <p class="form-ipucu">Bu hareketler ciroya yansımaz, yalnızca kasada olması gereken nakdi değiştirir.</p>
+          <div id="kh-kasa-uyari" hidden></div>
           <table><thead><tr><th>Saat</th><th>Tip</th><th class="num">Tutar</th><th>Açıklama</th><th>Kaydeden</th><th></th></tr></thead><tbody id="kh-tbody"></tbody></table>
         </div>
         <div class="card">
@@ -69,17 +88,24 @@
             .filter(([, tutar]) => tutar !== 0)
             .map(([alan, tutar]) => `${etiketler[alan]} ${tutar > 0 ? '+' : ''}${UI.tl(tutar)}`);
           ozetDiv.innerHTML = `<div class="empty-state">${UI.tarih(tarih)} için kasa zaten kapatılmış. Geçmiş listesinden detayları görebilirsiniz.</div>
-            ${farklar.length ? `<p class="form-ipucu"><strong>Kayıtlı kapanışa göre güncel fark:</strong> ${farklar.join(' · ')}</p>` : ''}`;
+            ${farklar.length ? `<p class="form-ipucu"><strong>Kayıtlı kapanışa göre güncel fark:</strong> ${farklar.join(' · ')}</p>` : ''}
+            ${sonrasiHtml(ozet.sonrasi)}`;
           return;
         }
+
+        const devir = ozet.devir_nakit || 0;
+        const beklenen = topla(ozet.nakit, devir);
 
         ozetDiv.innerHTML = `
           <div class="stat-row" style="margin-top:12px">
             <div class="stat-tile c-mint"><div class="label">Nakit (Sistem)</div><div class="value">${UI.tl(ozet.nakit)}</div></div>
+            ${devir ? `<div class="stat-tile c-amber" id="zr-devir"><div class="label">${devirMetni(devir)} (${UI.tarih(ozet.devir_tarih)})</div><div class="value">${UI.tl(devir)}</div></div>
+            <div class="stat-tile c-mint" id="zr-beklenen"><div class="label">${WebDil.t('Sayımda beklenen nakit')}</div><div class="value">${UI.tl(beklenen)}</div></div>` : ''}
             <div class="stat-tile c-lilac"><div class="label">Kredi Kartı</div><div class="value">${UI.tl(ozet.kart)}</div></div>
             <div class="stat-tile c-amber"><div class="label">SGK</div><div class="value">${UI.tl(ozet.sgk)}</div></div>
             <div class="stat-tile c-rose"><div class="label">Veresiye Satış</div><div class="value">${UI.tl(ozet.veresiye)}</div></div>
             ${ozet.tahsilat_havale ? `<div class="stat-tile"><div class="label">${WebDil.t('Havale/EFT tahsilat (bankada)')}</div><div class="value">${UI.tl(ozet.tahsilat_havale)}</div></div>` : ''}
+            ${ozet.tahsilat_cek ? `<div class="stat-tile"><div class="label">${WebDil.t('Çek/senet tahsilat (kasada değil)')}</div><div class="value">${UI.tl(ozet.tahsilat_cek)}</div></div>` : ''}
             ${ozet.iade > 0 ? `<div class="stat-tile c-amber"><div class="label">İadeler</div><div class="value">-${UI.tl(ozet.iade)}</div></div>` : ''}
             ${ozet.iptal_adedi > 0 ? `<div class="stat-tile"><div class="label">${WebDil.t('İptal edilen satış')} (${ozet.iptal_adedi})</div><div class="value">${UI.tl(ozet.iptal_tutari)}</div></div>` : ''}
             ${ozet.ozel_sigorta ? `<div class="stat-tile"><div class="label">Özel sigorta payı (alacak)</div><div class="value">${UI.tl(ozet.ozel_sigorta)}</div></div>` : ''}
@@ -103,8 +129,8 @@
               : ''
           }
           ${
-            ozet.tahsilat > 0
-              ? `<p class="form-ipucu">Nakit ve kart tutarlarına veresiye tahsilatları dahildir (nakit ${UI.tl(ozet.tahsilat_nakit)}, kart ${UI.tl(ozet.tahsilat_kart)}).${ozet.tahsilat_havale ? ` ${WebDil.t('Havale/EFT ile alınan tahsilat kasaya ve karta eklenmez:')} ${UI.tl(ozet.tahsilat_havale)}.` : ''}</p>`
+            ozet.tahsilat
+              ? `<p class="form-ipucu">Nakit ve kart tutarlarına veresiye tahsilatları dahildir (nakit ${UI.tl(ozet.tahsilat_nakit)}, kart ${UI.tl(ozet.tahsilat_kart)}).${ozet.tahsilat_havale ? ` ${WebDil.t('Havale/EFT ile alınan tahsilat kasaya ve karta eklenmez:')} ${UI.tl(ozet.tahsilat_havale)}.` : ''}${ozet.tahsilat_cek ? ` ${WebDil.t('Çek/senetle düşen borç kasaya ve karta eklenmez:')} ${UI.tl(ozet.tahsilat_cek)}.` : ''}</p>`
               : ''
           }
           <form id="zr-form">
@@ -120,14 +146,14 @@
           e.preventDefault();
           const fd = new FormData(e.target);
           const nakitSayilan = Number(fd.get('nakit_sayilan'));
-          const tahminiFark = Math.round((nakitSayilan - ozet.nakit) * 100) / 100;
+          const tahminiFark = Math.round((nakitSayilan - beklenen) * 100) / 100;
           if (Number.isFinite(tahminiFark) && tahminiFark !== 0) {
             const farkAciklama =
               tahminiFark > 0
                 ? `Kasada ${UI.tl(tahminiFark)} fazla görünüyor`
                 : `Kasada ${UI.tl(Math.abs(tahminiFark))} eksik görünüyor`;
             const onay = await UI.onay(
-              `${farkAciklama} (beklenen: ${UI.tl(ozet.nakit)}, sayılan: ${UI.tl(nakitSayilan)}). Yine de kasayı kapatmak istiyor musunuz?`,
+              `${farkAciklama} (beklenen: ${UI.tl(beklenen)}, sayılan: ${UI.tl(nakitSayilan)}). Yine de kasayı kapatmak istiyor musunuz?`,
               { onayMetni: 'Kasayı kapat', tehlikeli: false }
             );
             if (!onay) return;
@@ -155,6 +181,7 @@
 
       const gecmisYukle = async () => {
         const rows = await Api.get('/api/kasa-kapanislari');
+        UI.kasaUyarisiYukle?.(container.querySelector('#kh-kasa-uyari'), 'Bugünün kasası kapatıldı; hareket eklenemez');
         container.querySelector('#zr-gecmis').innerHTML = rows.length
           ? rows
               .map(
@@ -165,10 +192,21 @@
                   <td class="num">${UI.tl(k.nakit_sayilan)}</td>
                   <td class="num">${k.fark === undefined ? '—' : k.fark === 0 ? '<span class="badge ok">Tam</span>' : k.fark > 0 ? `<span class="badge warn">+${UI.tl(k.fark)}</span>` : `<span class="badge danger">${UI.tl(k.fark)}</span>`}</td>
                   <td>${UI.esc(k.kapatan || '-')}</td>
-                </tr>`
+                </tr>${k.devir_nakit_sistem || k.sonrasi ? `<tr><td colspan="6">${k.devir_nakit_sistem ? `<small>${devirMetni(k.devir_nakit_sistem)}: ${UI.tl(k.devir_nakit_sistem)}</small>` : ''}${gecmisSonrasiHtml(k)}</td></tr>` : ''}`
               )
               .join('')
           : '<tr><td colspan="6" class="empty-state">Henüz kasa kapanışı yapılmadı</td></tr>';
+        for (const kutu of container.querySelectorAll('#zr-gecmis [data-kapanis]')) {
+          kutu.addEventListener('toggle', async () => {
+            if (!kutu.open || kutu.querySelector('ul')) return;
+            try {
+              const s = await Api.get(`/api/kasa-kapanislari/${kutu.dataset.kapanis}/sonrasi`);
+              if (s && !kutu.querySelector('ul')) kutu.innerHTML = sonrasiIcerik(s);
+            } catch (err) {
+              UI.toast(err.message, 'error');
+            }
+          });
+        }
       };
 
       container.querySelector('#zr-tarih').addEventListener('change', ozetYukle);
@@ -221,11 +259,13 @@
               <p class="form-ipucu">Ara rapordur; kasayı kapatmaz.${x.zaten_kapatildi ? ' (Bugünün kasası kapatılmış.)' : ''}</p>
               <table><tbody>
                 <tr><td>Satış adedi</td><td class="num">${x.satis_adedi}</td></tr>
-                <tr><td>Nakit (kasada olması gereken)</td><td class="num">${UI.tl(x.nakit)}</td></tr>
+                <tr><td>Nakit (kasada olması gereken)</td><td class="num">${UI.tl(topla(x.nakit, x.devir_nakit))}</td></tr>
+                ${x.devir_nakit ? `<tr><td>${devirMetni(x.devir_nakit)} (${WebDil.t('yukarıdaki tutara dahil')})</td><td class="num">${UI.tl(x.devir_nakit)}</td></tr>` : ''}
                 <tr><td>Kredi kartı</td><td class="num">${UI.tl(x.kart)}</td></tr>
                 <tr><td>SGK</td><td class="num">${UI.tl(x.sgk)}</td></tr>
                 <tr><td>Veresiye</td><td class="num">${UI.tl(x.veresiye)}</td></tr>
                 ${x.tahsilat ? `<tr><td>${WebDil.t('Veresiye tahsilatı: nakit / kart / havale-EFT')}</td><td class="num">${UI.tl(x.tahsilat_nakit)} / ${UI.tl(x.tahsilat_kart)} / ${UI.tl(x.tahsilat_havale)}</td></tr>` : ''}
+                ${x.tahsilat_cek ? `<tr><td>${WebDil.t('Çek/senet tahsilat (kasada değil)')}</td><td class="num">${UI.tl(x.tahsilat_cek)}</td></tr>` : ''}
                 <tr><td>İade</td><td class="num">${x.iade > 0 ? '-' + UI.tl(x.iade) : UI.tl(0)}</td></tr>
                 ${x.iptal_adedi > 0 ? `<tr><td>${WebDil.t('İptal edilen satış')} (${x.iptal_adedi}) — ${WebDil.t('tutarlara dahil değil')}</td><td class="num">${UI.tl(x.iptal_tutari)}</td></tr>` : ''}
                 <tr><td>Kasa giriş / çıkış</td><td class="num">${UI.tl(x.kasa_giris)} / ${UI.tl(x.kasa_cikis)}</td></tr>

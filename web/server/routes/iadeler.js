@@ -1,6 +1,7 @@
 const express = require('express');
 const { db } = require('../db');
 const { partiGiris, partiyeGeriEkle } = require('../partiler');
+const GC = require('../geriCagirma');
 const { cariHareketEkle, yuvarla } = require('../cari');
 const { puanHareketi } = require('../sadakat');
 const { kodlariCoz, seriDurumu, gtinAnahtar, hareketYaz } = require('../its');
@@ -107,6 +108,7 @@ function iadeYaz({ satis, mevcutKalemler, secilen, stogaAl, karekodlar, karekodI
      VALUES (?, ?, ?, ?, ?, ?, ?)`
   );
 
+  const donen = new Set();
   for (const { kalem, adet, tutar } of secilen) {
     insertKalem.run(iadeId, kalem.id, kalem.ilac_id, kalem.ilac_adi, adet, tutar, kalem.alis_fiyati);
     if (!stogaAl) continue;
@@ -119,6 +121,11 @@ function iadeYaz({ satis, mevcutKalemler, secilen, stogaAl, karekodlar, karekodI
       `INSERT INTO stok_hareketleri (ilac_id, sube_id, tip, adet, aciklama) VALUES (?, ?, 'giris', ?, ?)`
     ).run(kalem.ilac_id, satis.sube_id, adet, `İade #${iadeId} (Satış #${satis.id}${iptal ? ' iptali' : ''})`);
 
+    // Karekodu okutulan kutu geri cagrilan partidense o partiye doner; satista baska partiden dusulmus olsa da satilabilir stoga karismaz
+    const lotlar = GC.acikLotlar(satis.sube_id, kalem.ilac_id);
+    const cagrilan = lotlar.size ? karekodlar.filter((k, i) => karekodIlac[i] === kalem.ilac_id && !donen.has(k) && lotlar.has(GC.lotAnahtari(k.parti_no))) : [];
+    const cagrilanParti = (id) => lotlar.size > 0 && lotlar.has(GC.lotAnahtari(db.prepare('SELECT parti_no FROM ilac_partileri WHERE id = ?').get(id)?.parti_no));
+
     // Urun satildigi partilere geri doner (son dusulen parti once)
     let kalan = adet;
     const dagilim = db
@@ -129,12 +136,29 @@ function iadeYaz({ satis, mevcutKalemler, secilen, stogaAl, karekodlar, karekodI
       const geriAlinabilir = d.adet - d.iade_edilen;
       if (geriAlinabilir <= 0 || !d.parti_id) continue;
       const miktar = Math.min(geriAlinabilir, kalan);
+      if (cagrilan.length) {
+        const kutular = cagrilan.splice(0, miktar);
+        kutular.forEach((k) => donen.add(k));
+        const ayniParti = cagrilanParti(d.parti_id);
+        for (const k of ayniParti ? [] : kutular) partiGiris(kalem.ilac_id, satis.sube_id, 1, { parti_no: k.parti_no, skt: k.skt, kaynak: `iade #${iadeId}` });
+        const kalanMiktar = ayniParti ? miktar : miktar - kutular.length;
+        if (kalanMiktar) partiyeGeriEkle(d.parti_id, kalanMiktar);
+        db.prepare('UPDATE satis_kalemi_partileri SET iade_edilen = iade_edilen + ? WHERE id = ?').run(miktar, d.id);
+        kalan -= miktar;
+        continue;
+      }
       if (partiyeGeriEkle(d.parti_id, miktar)) {
         db.prepare('UPDATE satis_kalemi_partileri SET iade_edilen = iade_edilen + ? WHERE id = ?').run(miktar, d.id);
         kalan -= miktar;
       }
     }
     // Parti kaydi bulunamayan kisim (eski satis veya silinmis parti) yeni bir iade partisi olur
+    while (kalan > 0 && cagrilan.length) {
+      const k = cagrilan.shift();
+      donen.add(k);
+      partiGiris(kalem.ilac_id, satis.sube_id, 1, { parti_no: k.parti_no, skt: k.skt, kaynak: `iade #${iadeId}` });
+      kalan -= 1;
+    }
     if (kalan > 0) partiGiris(kalem.ilac_id, satis.sube_id, kalan, { kaynak: `iade #${iadeId}` });
   }
 
@@ -391,7 +415,7 @@ router.post('/', (req, res) => {
     db.exec('COMMIT');
     const iade = db.prepare('SELECT * FROM iadeler WHERE id = ?').get(iadeId);
     const iadeKalemleri = db.prepare('SELECT * FROM iade_kalemleri WHERE iade_id = ?').all(iadeId);
-    res.status(201).json({ ...iade, kalemler: iadeKalemleri });
+    res.status(201).json({ ...iade, kalemler: iadeKalemleri, ...require('../kasaKapanisSonrasi').kapaliBilgisi(iade.sube_id) });
   } catch {
     db.exec('ROLLBACK');
     res.status(500).json({ error: 'İade kaydedilemedi' });

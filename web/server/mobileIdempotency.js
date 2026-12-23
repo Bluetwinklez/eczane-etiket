@@ -9,15 +9,15 @@ const KORUNAN = new RegExp(`^/api/(?:${[
   'satislar(?:/bekleyen(?:/N/geri-al)?)?', 'iadeler(?:/iptal/N)?', 'e-arsiv/satis/N',
   'hediye-cekleri(?:/N/iptal)?', 'veresiye(?:/N/(?:tahsilat|plan)|/tahsilat/N/geri-al)', 'ozel-sigorta/kurumlar(?:/N/tahsilat)?',
   'musteriler(?:/N/birlestir)?', 'musteri-gruplari(?:/N/tahsilat)?', 'takip/(?:raporlar|olcumler)',
-  'kasa-kapanislari(?:/hareketler)?', 'giderler(?:/faturadan)?', 'cek-senet',
+  'kasa-kapanislari(?:/hareketler)?', 'giderler(?:/faturadan)?', 'cek-senet(?:/N/hesaba-isle)?',
   'tedarikciler(?:/kampanyalar|/N/(?:hareketler|avans-dagit))?', 'muhasebe/(?:alis-iadesi|hareket/N/ters-islem)',
-  'banka/(?:hesaplar(?:/N/(?:ekstre|otomatik))?|hareketler/N/(?:eslestir|acikla|geri-al))',
+  'banka/(?:hesaplar(?:/N/(?:ekstre|otomatik))?|hareketler/N/(?:eslestir|acikla|geri-al|kayit))',
   'sgk-alacak/(?:taslak/[0-9-]+|faturalar(?:/N/(?:durum|kesintiler))?|kesintiler/N/geri-al|odemeler(?:/N/(?:dagit|geri-al))?|banka/N)',
   'ilaclar(?:/ice-aktar|/toplu-fiyat|/N/stok)?', 'titck/urune-ekle', 'fiyat-listesi/(?:uygula|planla|ileri)', 'kampanyalar(?:/skt)?',
   'mal-kabul(?:/psf-guncelle|/satis-fiyatlari|/N/(?:faturaya-bagla|geri-al))?', 'siparisler(?:/oneri|/N/kapat)?',
   'faturalar(?:/elle|/N/(?:tedarikci-hesabina-isle|iptal|ters-islem|stok-girisini-geri-al))',
-  'emanetler(?:/N/(?:kismi-kapat|kapat))?', 'transferler(?:/N/(?:teslim-al|iptal))?', 'depo-iade',
-  'sayimlar(?:/N/(?:tamamla|iptal))?', 'kalite/(?:sicaklik|imhalar|geri-cagirmalar)', 'kamu/(?:medula/karar|its/bildirim)',
+  'emanetler(?:/N/(?:kismi-kapat|kapat))?', 'transferler(?:/N/(?:teslim-al|iptal|eksik-coz))?', 'depo-iade(?:/N/geri-al)?',
+  'sayimlar(?:/N/(?:tamamla|iptal))?', 'kalite/(?:sicaklik|imhalar(?:/N/geri-al)?|geri-cagirmalar(?:/N/kapat|/gozden-gecir)?)', 'kamu/(?:medula/karar|its/bildirim)',
   'istekler', 'gorevler', 'vardiyalar/notlar', 'subeler'
 ].join('|').replaceAll('/N', '/\\d+')})$`);
 const KORUNAN_PUT = /^\/api\/sayimlar\/\d+\/kalemler$/;

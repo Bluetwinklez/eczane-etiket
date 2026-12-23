@@ -55,6 +55,15 @@ function kullanilanlar(subeId, haricId) {
   );
 }
 
+// Hareketle aynı tutarda, yakın tarihli, geri alınmamış tedarikçi ödemeleri
+function tedarikciOdemeleri(subeId, h, sekil) {
+  const { sqlYerelGun } = require('./zaman');
+  const gunTed = `COALESCE(h.belge_tarihi, ${sqlYerelGun('h.tarih')})`;
+  return db.prepare(`SELECT h.id, ${gunTed} AS g, h.tutar, t.firma_adi, h.belge_no, h.odeme_sekli FROM tedarikci_hareketleri h JOIN tedarikciler t ON t.id = h.tedarikci_id
+    WHERE h.sube_id = ? AND h.tip = 'odeme' AND COALESCE(h.odeme_sekli, 'havale') ${sekil} AND ${gunTed} BETWEEN ? AND ? AND ABS(h.tutar - ?) < 0.005 AND ${tersKayitsiz('h')}`)
+    .all(subeId, gunEkle(h.tarih, -PENCERE), gunEkle(h.tarih, PENCERE), Math.abs(h.tutar));
+}
+
 function adaylar(subeId, h) {
   const bas = gunEkle(h.tarih, -PENCERE);
   const bit = gunEkle(h.tarih, PENCERE);
@@ -86,10 +95,7 @@ function adaylar(subeId, h) {
       ekle('cek_senet', r.id, r.g.slice(0, 10), r.tutar, `${r.tur === 'cek' ? 'Çek' : 'Senet'} · ${r.taraf}`);
     }
   } else {
-    const { sqlYerelGun } = require('./zaman');
-    const gunTed = `COALESCE(h.belge_tarihi, ${sqlYerelGun('h.tarih')})`;
-    for (const r of db.prepare(`SELECT h.id, ${gunTed} AS g, h.tutar, t.firma_adi, h.belge_no FROM tedarikci_hareketleri h JOIN tedarikciler t ON t.id = h.tedarikci_id
-        WHERE h.sube_id = ? AND h.tip = 'odeme' AND COALESCE(h.odeme_sekli, 'havale') IN ('havale', 'kredi_karti') AND ${gunTed} BETWEEN ? AND ? AND ABS(h.tutar - ?) < 0.005 AND ${tersKayitsiz('h')}`).all(subeId, bas, bit, tutar)) {
+    for (const r of tedarikciOdemeleri(subeId, h, "IN ('havale', 'eft', 'kredi_karti')")) {
       ekle('tedarikci_odeme', r.id, r.g, r.tutar, `${r.firma_adi}${r.belge_no ? ' · ' + r.belge_no : ''}`);
     }
     for (const r of db.prepare(`SELECT id, tarih, tutar, kategori, aciklama FROM giderler WHERE sube_id = ? AND substr(tarih, 1, 10) BETWEEN ? AND ? AND ${esit}`).all(subeId, bas, bit, tutar)) {
@@ -103,6 +109,25 @@ function adaylar(subeId, h) {
   return liste
     .filter((a) => !dolu.has(`${a.tip}:${a.ref}`))
     .sort((a, b) => Number(b.kesin) - Number(a.kesin) || Math.abs(gunFarki(a.tarih, h.tarih)) - Math.abs(gunFarki(b.tarih, h.tarih)));
+}
+
+// Yeni kayıt açılmadan önce gösterilen olası tekrarlar: eşleştirilebilen adaylar ve bankadan ödenmiş görünmediği için
+// eşleştirilemeyen (nakit, çek, senet, diğer) tedarikçi ödemeleri. Çek/senet kaydından gelen ödeme zaten aday listesindedir.
+const SEKIL_ADI = { nakit: 'nakit', cek: 'çek', senet: 'senet', diger: 'diğer' };
+function benzerler(subeId, h) {
+  const baska = tedarikciOdemeleri(subeId, h, "IN ('nakit', 'cek', 'senet', 'diger') AND h.cek_senet_id IS NULL");
+  return [
+    ...adaylar(subeId, h).map((a) => ({ ...a, eslesebilir: true })),
+    ...baska.map((r) => ({ tip: 'tedarikci_odeme', tip_adi: TIPLER.tedarikci_odeme, ref: String(r.id), tarih: r.g, tutar: y2(r.tutar),
+      aciklama: `${r.firma_adi} · ${SEKIL_ADI[r.odeme_sekli]} olarak girilmiş`, eslesebilir: false }))
+  ];
+}
+
+// Bekleyen hareketi adayla kapatır; hareket bu arada kapatılmışsa hiçbir şey yazmaz ve false döner
+function eslesmeYaz(hareketId, aday, kullaniciId) {
+  const not = `${aday.tip_adi} · ${aday.not || ''}${aday.fark ? ` · fark ${aday.fark.toFixed(2)} TL` : ''}`.slice(0, 200);
+  return db.prepare("UPDATE banka_hareketleri SET durum = 'eslesti', eslesme_tip = ?, eslesme_ref = ?, eslesme_notu = ?, kullanici_id = ? WHERE id = ? AND durum = 'bekliyor'")
+    .run(aday.tip, aday.ref, not, kullaniciId, hareketId).changes === 1;
 }
 
 // Yalnizca tek kesin adayi olan hareketler eslestirilir; ayni kayit iki harekete verilmez
@@ -120,4 +145,4 @@ function otomatikEslestir(subeId, hesapId, kullaniciId) {
   return n;
 }
 
-module.exports = { adaylar, otomatikEslestir, kopuklariCoz, posKopuguCoz, TIPLER };
+module.exports = { adaylar, benzerler, eslesmeYaz, tersKayitsiz, otomatikEslestir, kopuklariCoz, posKopuguCoz, TIPLER };

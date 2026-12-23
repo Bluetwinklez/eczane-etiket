@@ -42,6 +42,11 @@ after(() => server.kapat());
 
 // tablo: kaydın yazıldığı tablo; istek: her çağrıda yeni hedef gerekiyorsa onu hazırlar. ikinci: yeni kimlikle ikinci kayıt mümkün mü.
 const partiId = () => db.prepare('SELECT id FROM ilac_partileri WHERE ilac_id = ? AND sube_id = ? AND miktar > 0 ORDER BY id LIMIT 1').get(ilac, sube).id;
+const bankaCikisi = async () => {
+  const hesap = (await olustur('/api/banka/hesaplar', { ad: `Banka ${++no}` })).id;
+  const id = db.prepare("INSERT INTO banka_hareketleri (sube_id, hesap_id, tarih, aciklama, tutar, anahtar) VALUES (?, ?, ?, 'Deneme', ?, 'x')").run(sube, hesap, gun(), -(7000 + no)).lastInsertRowid;
+  return `/api/banka/hareketler/${id}/kayit`;
+};
 const acikFatura = async () => (await olustur('/api/faturalar/elle', { tedarikci_ad: 'Deneme Depo', fatura_no: `EL${++no}` })).id;
 const YOLLAR = [
   { ad: 'emanet', tablo: 'emanetler', istek: () => ['/api/emanetler', { yon: 'alinan', karsi_eczane: 'Komşu', ilac_id: ilac, adet: 2 }], ikinci: true, stok: 2 },
@@ -63,6 +68,11 @@ const YOLLAR = [
   { ad: 'veresiye tahsilatını geri alma', tablo: 'cari_hareketler', istek: async () => {
     const t = await olustur(`/api/veresiye/${musteri}/tahsilat`, { tutar: 25 });
     return [`/api/veresiye/tahsilat/${t.id}/geri-al`, {}];
+  } },
+  { ad: 'çek/senet', tablo: 'cek_senetler', son: 'cari_hareketler', istek: () => ['/api/cek-senet', { tur: 'cek', yon: 'alinan', taraf: 'Deneme', tutar: 60 + ++no, vade_tarihi: gun(30), musteri_id: musteri }] },
+  { ad: 'çek/senedi hesaba işleme', tablo: 'cari_hareketler', tek: true, istek: async () => {
+    const c = await olustur('/api/cek-senet', { tur: 'senet', yon: 'alinan', taraf: 'Deneme', tutar: 60 + ++no, vade_tarihi: gun(30) });
+    return [`/api/cek-senet/${c.id}/hesaba-isle`, { musteri_id: musteri }];
   } },
   { ad: 'ödeme planı', tablo: 'odeme_planlari', son: 'odeme_plani_taksitleri', istek: async () => {
     const m = await olustur('/api/musteriler', { ad_soyad: `Taksitli ${++no}` });
@@ -101,13 +111,26 @@ const YOLLAR = [
   { ad: 'sipariş önerisi', tablo: 'siparisler', son: 'siparis_kalemleri', ikinci: true, istek: () => ['/api/siparisler/oneri', { gruplar: [{ tedarikci_id: tedarikci, kalemler: [{ ilac_id: ilac, istenen_adet: 5, tahmini_birim_fiyat: 50 }] }] }] },
   { ad: 'transfer', tablo: 'transferler', son: 'transfer_kalemleri', stok: -2, ikinci: true, istek: () => ['/api/transferler', { hedef_sube_id: digerSube, kalemler: [{ ilac_id: ilac, adet: 2 }] }] },
   { ad: 'transfer iptali', tablo: 'stok_hareketleri', stok: 2, istek: async () => [`/api/transferler/${(await olustur('/api/transferler', { hedef_sube_id: digerSube, kalemler: [{ ilac_id: ilac, adet: 2 }] })).id}/iptal`, {}] },
+  { ad: 'transferi eksik teslim alma', tablo: 'stok_hareketleri', son: 'transfer_eksikleri', istek: async () => {
+    const t = await olustur('/api/transferler', { hedef_sube_id: digerSube, kalemler: [{ ilac_id: ilac, adet: 2 }] });
+    return [`/api/transferler/${t.id}/teslim-al`, { kalemler: [{ id: t.kalemler[0].id, gelen: 1 }] }];
+  } },
+  { ad: 'transfer eksiğini çözme', tablo: 'transfer_eksik_cozumleri', son: 'stok_hareketleri', stok: 1, istek: async () => {
+    const t = await olustur('/api/transferler', { hedef_sube_id: digerSube, kalemler: [{ ilac_id: ilac, adet: 2 }] });
+    const { eksikler: [e] } = await olustur(`/api/transferler/${t.id}/teslim-al`, { kalemler: [{ id: t.kalemler[0].id, gelen: 0 }] });
+    return [`/api/transferler/${t.id}/eksik-coz`, { eksik_id: e.id, kalan: 2, adet: 1, sekil: 'gonderende' }];
+  } },
   { ad: 'depoya iade', tablo: 'depo_iadeleri', son: 'depo_iade_kalemleri', stok: -1, ikinci: true, istek: () => ['/api/depo-iade', { tedarikci_id: tedarikci, kalemler: [{ parti_id: partiId(), adet: 1 }] }] },
+  { ad: 'depoya iadeyi geri alma', tablo: 'stok_hareketleri', son: 'tedarikci_hareketleri', stok: 1, istek: async () => [`/api/depo-iade/${(await olustur('/api/depo-iade', { tedarikci_id: tedarikci, kalemler: [{ parti_id: partiId(), adet: 1 }] })).id}/geri-al`, { neden: 'Yanlış iade' }] },
+  { ad: 'imhayı geri alma', tablo: 'stok_hareketleri', stok: 1, istek: async () => [`/api/kalite/imhalar/${(await olustur('/api/kalite/imhalar', { yontem: 'diger', kalemler: [{ parti_id: partiId(), adet: 1 }] })).id}/geri-al`, { neden: 'Yanlış imha' }] },
   { ad: 'imha', tablo: 'imhalar', son: 'imha_kalemleri', stok: -1, ikinci: true, istek: () => ['/api/kalite/imhalar', { yontem: 'diger', kalemler: [{ parti_id: partiId(), adet: 1 }] }] },
   { ad: 'geri çağırma', tablo: 'geri_cagirmalar', ikinci: true, istek: () => ['/api/kalite/geri-cagirmalar', { ilac_id: ilac, parti_no: 'P1' }] },
   { ad: 'elle fatura', tablo: 'faturalar', ikinci: true, istek: () => ['/api/faturalar/elle', {}] },
   { ad: 'fatura iptali', tablo: 'fatura_gecmisi', son: 'faturalar', olay: 'UPDATE', istek: async () => [`/api/faturalar/${await acikFatura()}/iptal`, { gerekce: 'Yanlış fatura' }] },
   { ad: 'SGK faturası', tablo: 'sgk_faturalari', istek: () => ['/api/sgk-alacak/faturalar', { donem: gun().slice(0, 7), grup: 'A', tur: 'ek', dokum_no: `D${++no}`, odenecek: 100 }] },
   { ad: 'banka hesabı', tablo: 'banka_hesaplari', ikinci: true, istek: () => ['/api/banka/hesaplar', { ad: `Banka ${++no}` }] },
+  { ad: 'bankadan gider', tablo: 'giderler', son: 'banka_hareketleri', olay: 'UPDATE', istek: async () => [await bankaCikisi(), { tur: 'gider', kategori: 'kira' }] },
+  { ad: 'bankadan tedarikçi ödemesi', tablo: 'tedarikci_hareketleri', son: 'banka_hareketleri', olay: 'UPDATE', istek: async () => [await bankaCikisi(), { tur: 'tedarikci_odeme', tedarikci_id: tedarikci, avans_onay: true }] },
   { ad: 'hasta raporu', tablo: 'hasta_raporlari', ikinci: true, istek: () => ['/api/takip/raporlar', { musteri_id: musteri, ilac: 'Deneme', baslangic: '2026-01-01', bitis: '2027-01-01' }] },
   { ad: 'ölçüm', tablo: 'musteri_olcumleri', ikinci: true, istek: () => ['/api/takip/olcumler', { musteri_id: musteri, tip: 'tansiyon', deger1: 120, deger2: 80 }] },
   { ad: 'kampanya', tablo: 'kampanyalar', ikinci: true, istek: () => ['/api/kampanyalar', { ad: 'Deneme', tip: 'yuzde', hedef_tip: 'kategori', hedef_deger: 'Yok', indirim_yuzdesi: 5 }] },

@@ -598,6 +598,10 @@
         UI.toast(`${sonuc.ilac.ad}: kutunun SKT'si geçmiş (${UI.tarih(sonuc.karekod.skt)}). Satılamaz!`, 'error');
         return;
       }
+      if (sonuc.geri_cagirma) {
+        UI.toast(WebDil.t('{urun}: {parti} partisi geri çağrıldı. Satılamaz, kutuyu ayırın!', { urun: sonuc.ilac.ad, parti: sonuc.karekod.parti_no }), 'error');
+        return;
+      }
       if (!(await yakinPartiOnayi(sonuc.ilac, sonuc.karekod, kasaAcikMi))) return;
       if (!kasaAcikMi() || !sepeteEkle(sonuc.ilac, enterZamani)) return;
       if (sonuc.karekod.seri_no) {
@@ -683,8 +687,8 @@
       sepetKarekod = [];
       hediyeCek = null;
       [sigortaKurumlari, dovizKurlari] = await Promise.all([
-        Api.get('/api/ozel-sigorta/kurumlar').catch(() => []),
-        Api.get('/api/ayarlar/doviz-kurlari').then((d) => d.kurlar || {}).catch(() => ({}))
+        Api.kisaSureli('/api/ozel-sigorta/kurumlar').catch(() => []),
+        Api.kisaSureli('/api/ayarlar/doviz-kurlari').then((d) => d.kurlar || {}).catch(() => ({}))
       ]);
       // Bu arada baska sayfaya gecildiyse (or. satis sonrasi yeniden cizim) eski kasa ekrani cizilmez:
       // asagidaki document.getElementById cagrilari yeni sayfada bos doner
@@ -699,6 +703,7 @@
           <div class="satis-izgara">
             <!-- Sol Bölüm: Arama, sepet, isteğe bağlı hasta ve reçete bilgileri -->
             <section class="satis-sol" aria-label="${WebDil.t('Barkod okuma ve satış sepeti')}">
+              <div id="pos-kasa-uyari" hidden></div>
               <div class="satis-kart satis-ust-kutu">
                 <div class="satis-tur-serit">
                   <div class="segman" role="tablist" aria-label="${WebDil.t('Satış türü')}">
@@ -946,6 +951,7 @@
           </footer>
         </div>
       `;
+      UI.kasaUyarisi?.(container.querySelector('#pos-kasa-uyari'), ayarlar.kasa_kapali);
 
       sepetiCiz();
       const musteriInput = container.querySelector('#pos-musteri');
@@ -1563,6 +1569,7 @@
               kalemler: sepet.map((k) => ({ ilac_id: k.ilac_id, adet: k.adet, kullanim: k.kullanim || null, oneri: k.oneri ? 1 : undefined }))
             });
             sepetKarekod = [];
+            UI.kasaUyarisi?.(container.querySelector('#pos-kasa-uyari'), satis.kasa_kapali);
 
             const uyariMetni = satis.kritik_stok_uyarisi.length
               ? '<p style="color:var(--warning)">Uyarı: ' +
@@ -1570,11 +1577,15 @@
                 ' kritik stok seviyesinde.</p>'
               : '';
 
+            const geriCagirmaMetni = (satis.uyarilar || []).map((u) => `<p class="satis-geri-cagirma" role="alert"><span class="badge danger">${WebDil.t('Geri çağırma')}</span> ${UI.esc(u.mesaj)}</p>`).join('');
+
             const modal = SayfaIsleri.pencereAc(container, `
+              ${geriCagirmaMetni}
               <div id="fis-icerik">
                 <h3>Satış Tamamlandı #${UI.esc(satis.id)}</h3>
                 ${window.SatisFisi.govde(satis)}
                 ${uyariMetni}
+                ${satis.kasa_kapali ? `<p class="pos-cari-bilgi">${WebDil.t('Bugünün kasası kapatıldı; bu işlem kapanışa girmedi')}</p>` : ''}
               </div>
               <div class="modal-actions" style="flex-wrap:wrap"><button class="secondary" data-action="not">${WebDil.t("Kullanım notu gönder")}</button><button class="secondary" data-action="fatura">${WebDil.t("e-Arşiv fatura")}</button><button class="secondary" data-action="etiket">${WebDil.t("Kullanım etiketi")}</button>${['admin', 'eczaci'].includes(ctx?.user?.rol) ? `<button class="secondary" data-action="belgeler">${WebDil.t('Belgeler')}</button>` : ''}<button class="secondary" data-action="yazdir">${WebDil.t("Fiş Yazdır")}</button><button data-action="kapat">${WebDil.t("Tamam")}</button></div>
             `);
@@ -1688,6 +1699,7 @@
             etiket,
             veri: {
               sepet,
+              karekodlar: (karekodlariAdedeKirp(), sepetKarekod.filter((k) => sepet.some((s) => s.ilac_id === k.ilac_id))),
               yerel_aktarim_id: aktarim,
               recete_no: document.getElementById('pos-recete-no').value,
               musteri_id: musteriSel.value || null,
@@ -1739,6 +1751,7 @@
               const veri = await Api.post(`/api/satislar/bekleyen/${geri.dataset.geri}/geri-al`, {});
               UI.closeModal(modal);
               sepet = veri.sepet;
+              sepetKarekod = Array.isArray(veri.karekodlar) ? veri.karekodlar : [];
               aktarim = veri.yerel_aktarim_id || null;
               document.getElementById('pos-recete-no').value = veri.recete_no || '';
               musteriSecici.sec(musteri);

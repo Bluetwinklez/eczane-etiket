@@ -19,7 +19,7 @@ const PAKET_KOLONLARI = {
   ],
   kasa: [
     ['tarih', 'Gün'], ['nakit', 'Nakit'], ['kart', 'Kart'], ['sgk', 'SGK'], ['veresiye', 'Veresiye'],
-    ['iade', 'İade'], ['tahsilat', 'Tahsilat'], ['tahsilat_havale', 'Tahsilatın havale/EFT kısmı'], ['kasa_giris', 'Kasa giriş'], ['kasa_cikis', 'Kasa çıkış'],
+    ['iade', 'İade'], ['tahsilat', 'Tahsilat'], ['tahsilat_havale', 'Tahsilatın havale/EFT kısmı'], ['tahsilat_cek', 'Tahsilatın çek/senet kısmı'], ['kasa_giris', 'Kasa giriş'], ['kasa_cikis', 'Kasa çıkış'],
     ['beklenen_nakit', 'Beklenen nakit'], ['kapanis_farki', 'Kapanış farkı']
   ],
   giderler: [['tarih', 'Tarih'], ['kategori', 'Kategori'], ['aciklama', 'Açıklama'], ['tutar', 'Tutar']],

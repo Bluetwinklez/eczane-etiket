@@ -160,7 +160,7 @@
                       <td>${UI.esc(h.belge_no || h.aciklama || '-')}
                         ${h.tahsisler.map((s) => `<div>${UI.esc(s.belge_no || `Belge #${s.fatura_hareket_id}`)} · ${UI.tl(s.tutar)}</div>`).join('')}</td>
                       <td class="num">${h.para_birimi ? paraGoster(h.tutar, h.para_birimi) : '—'}</td><td>${UI.esc(h.kullanici_adi || '-')}</td>
-                      ${admin ? `<td>${h.hareket_turu === 'odeme' && h.tutar > 0 && !h.geri_alindi && !h.mal_kabul_id
+                      ${admin ? `<td>${h.hareket_turu === 'odeme' && h.tutar > 0 && !h.geri_alindi && !h.mal_kabul_id && !h.cek_senet_id
                         ? `<button type="button" class="secondary" data-odeme-geri="${h.id}">Geri al</button>` : ''}</td>` : ''}</tr>`
                   )
                   .join('')
@@ -355,6 +355,7 @@
 
   function hareketEtiketi(h) {
     if (h.ters_odeme_id) return `Ödeme geri alma · #${h.ters_odeme_id}`;
+    if (h.ters_hareket_id) return `Ters kayıt · #${h.ters_hareket_id}`;
     if (h.geri_alindi) return '<span class="badge muted">Ödeme geri alındı</span>';
     if (h.hareket_turu === 'iade') return 'İade';
     if (h.hareket_turu === 'duzeltme') return 'Düzeltme';

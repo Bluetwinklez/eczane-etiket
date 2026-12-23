@@ -339,6 +339,7 @@
             const k = sonuc.karekod;
             barkod = k.barkod;
             ek = { parti_no: k.parti_no || '', skt: k.skt || '' };
+            if (sonuc.geri_cagirma) UI.toast(WebDil.t('{urun}: {parti} partisi geri çağrıldı', { urun: sonuc.ilac.ad, parti: k.parti_no }), 'error');
             if (k.seri_no) {
               if (['giris', 'iade'].includes(sonuc.seri_durum) || satirlar.some((s) => (s.karekodlar || []).includes(metin))) {
                 UI.toast(`Seri ${k.seri_no} zaten stokta / bu listede görünüyor`, 'error');
@@ -728,9 +729,9 @@
           } catch (err) {
             // Ayni fatura daha once islenmis ya da ayni mal faturasiz girilmis: eczaci bilerek onaylarsa yine kaydedilir
             const kod = err.data?.kod;
-            const onay = kod === 'faturasiz_kabul_var' ? 'faturasiz_kabul_onay' : kod === 'skt_gecmis' ? 'skt_gecmis_onay' : err.data?.mukerrer ? 'mukerrer_onay' : null;
+            const onay = kod === 'faturasiz_kabul_var' ? 'faturasiz_kabul_onay' : kod === 'skt_gecmis' ? 'skt_gecmis_onay' : kod === 'geri_cagirma' ? 'geri_cagirma_onay' : err.data?.mukerrer ? 'mukerrer_onay' : null;
             if (!onay || onaylar[onay]) throw err;
-            if (faturaId && onay !== 'skt_gecmis_onay') {
+            if (faturaId && onay !== 'skt_gecmis_onay' && onay !== 'geri_cagirma_onay') {
               const karar = await faturasizKarari(err.message);
               if (karar === 'bagla') return void girisSec(faturaId, document.getElementById('mk-tedarikci').value, () => view.render(container));
               if (!karar) return;

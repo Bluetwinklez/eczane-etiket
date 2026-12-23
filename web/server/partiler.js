@@ -41,8 +41,8 @@ function partiGiris(ilacId, subeId, adet, { parti_no, skt, kaynak } = {}) {
 }
 
 // Verilen miktari partilerden duser ve hangi partiden ne kadar dusuldugunu
-// doner. parti_id verilirse sadece o partiden duser.
-function partiCikis(ilacId, subeId, adet, partiId, { enErkenSkt } = {}) {
+// doner. parti_id verilirse sadece o partiden duser. haric: atlanacak parti kimlikleri (Set).
+function partiCikis(ilacId, subeId, adet, partiId, { enErkenSkt, haric } = {}) {
   let kalan = Number(adet);
   const dagilim = [];
   const partiler = partiId
@@ -57,6 +57,7 @@ function partiCikis(ilacId, subeId, adet, partiId, { enErkenSkt } = {}) {
   const guncelle = db.prepare('UPDATE ilac_partileri SET miktar = miktar - ? WHERE id = ?');
   for (const parti of partiler) {
     if (kalan <= 0) break;
+    if (haric?.has(parti.id)) continue;
     const dus = Math.min(parti.miktar, kalan);
     guncelle.run(dus, parti.id);
     dagilim.push({ parti_id: parti.id, adet: dus });

@@ -110,12 +110,56 @@ function yanitlardanSil(id, kisi) {
       ${izler.map(() => 'OR instr(yanit, ?) > 0').join(' ')})`).run(id, ...izler);
 }
 
+// Serbest metinde kisi adi gecen yerler degisir; buyuk/kucuk harf Turkce kurala gore karsilastirilir.
+function adiDegistir(metin, adlar, yeni) {
+  let sonuc = metin;
+  for (const ad of adlar) {
+    const aranan = String(ad || '').trim().toLocaleLowerCase('tr');
+    if (typeof sonuc !== 'string' || aranan.length < 3) continue;
+    for (let i = sonuc.toLocaleLowerCase('tr').indexOf(aranan); i >= 0; i = sonuc.toLocaleLowerCase('tr').indexOf(aranan, i + yeni.length)) {
+      sonuc = sonuc.slice(0, i) + yeni + sonuc.slice(i + aranan.length);
+    }
+  }
+  return sonuc;
+}
+
+// Musteriye karttan ya da cari hesap satirindan bagli cek/senette taraf adi kalmaz; tutar ve tarihler degismez.
+function cekAdlariniSil(id, kisiAdi, yeni) {
+  const belgeler = db.prepare(`SELECT id, taraf, aciklama, belge_no, banka FROM cek_senetler WHERE musteri_id = ?
+    OR id IN (SELECT cek_senet_id FROM cari_hareketler WHERE musteri_id = ? AND cek_senet_id IS NOT NULL)`).all(id, id);
+  const guncelle = db.prepare('UPDATE cek_senetler SET taraf = ?, aciklama = ?, belge_no = ?, banka = ? WHERE id = ?');
+  for (const b of belgeler) {
+    const adlar = [kisiAdi, b.taraf];
+    guncelle.run(yeni, ...['aciklama', 'belge_no', 'banka'].map((alan) => adiDegistir(b[alan], adlar, yeni)), b.id);
+  }
+  return belgeler;
+}
+
+// Eski islem kayitlarinda (yeni kayitlar kisisel veriyi hic tutmaz, islemKaydi.js) anonimlestirilen musterilere
+// baglanan satirlarin ayrintisi silinir. Baglanti: kayit kimligi ya da adresi, musteri_id, tam ad ya da TC
+// (buyuk/kucuk harf Turkce kurala gore; baska bir sozcugun ya da sayinin parcasi degil). Tek gecis yapilir.
+function islemAyrintilariniSil({ musteriIdleri, izler, kayitlar, yollar }) {
+  if (!musteriIdleri.length) return;
+  const desenler = [...new Set(izler.map((v) => String(v || '').trim()).filter((v) => v.length > 2))]
+    .map((v) => JSON.stringify(v).slice(1, -1).toLocaleLowerCase('tr').replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  const izDeseni = desenler.length ? new RegExp(`(?<![\\p{L}\\p{N}])(?:${desenler.join('|')})(?![\\p{L}\\p{N}])`, 'u') : null;
+  const musteriDeseni = new RegExp(`"musteri_id":"?(?:${musteriIdleri.map(Number).join('|')})(?![0-9])`);
+  const sil = [];
+  for (const k of db.prepare('SELECT id, kaynak, kayit_id, yol, detay FROM islem_kayitlari WHERE detay IS NOT NULL').iterate()) {
+    if (kayitlar.has(`${k.kaynak}:${k.kayit_id}`) || yollar.has(k.yol) || musteriDeseni.test(k.detay) ||
+        izDeseni?.test(k.detay.toLocaleLowerCase('tr'))) sil.push(k.id);
+  }
+  const guncelle = db.prepare('UPDATE islem_kayitlari SET detay = NULL WHERE id = ?');
+  for (const id of sil) guncelle.run(id);
+}
+
 // Finansal kayitlar ve fatura/recete baglantilari korunur.
 function anonimlestir(idler) {
   const belgeDosyalari = require('./belgeDosyalari');
   const geriAlmalari = [];
   db.exec('BEGIN IMMEDIATE');
   let sayi = 0;
+  const iz = { musteriIdleri: [], izler: [], kayitlar: new Set(), yollar: new Set() };
   try {
     for (const id of idler) {
       const kisi = db.prepare('SELECT ad_soyad, tc_no, telefon, email FROM musteriler WHERE id = ?').get(id);
@@ -128,6 +172,17 @@ function anonimlestir(idler) {
       ).run(`Silinmiş müşteri #${id}`, id);
       if (!changes) continue;
       yanitlardanSil(id, kisi);
+      const cekler = cekAdlariniSil(id, kisi.ad_soyad, `Silinmiş müşteri #${id}`);
+      const istekleri = db.prepare('SELECT id, musteri_adi FROM istekler WHERE musteri_id = ?').all(id);
+      const satisIdleri = db.prepare('SELECT id FROM satislar WHERE musteri_id = ? OR hasta_tc = ?').all(id, tc).map((r) => r.id);
+      iz.musteriIdleri.push(id);
+      iz.izler.push(kisi.ad_soyad, tc, ...cekler.map((c) => c.taraf), ...istekleri.map((i) => i.musteri_adi));
+      // veresiye adresindeki kimlik müşterinindir
+      for (const [kaynak, idler] of [['musteriler', [id]], ['veresiye', [id]], ['satislar', satisIdleri],
+        ['cek-senet', cekler.map((c) => c.id)], ['istekler', istekleri.map((i) => i.id)]]) {
+        for (const kayitId of idler) iz.kayitlar.add(`${kaynak}:${kayitId}`);
+      }
+      for (const satisId of satisIdleri) iz.yollar.add(`/api/e-arsiv/satis/${satisId}`);
       const belgeler = db.prepare(`SELECT b.* FROM belgeler b
         WHERE b.satis_id IN (SELECT id FROM satislar WHERE musteri_id = ? OR hasta_tc = ?)
            OR b.hasta_rapor_id IN (SELECT id FROM hasta_raporlari WHERE musteri_id = ?)`).all(id, tc, id);
@@ -147,10 +202,9 @@ function anonimlestir(idler) {
         `UPDATE bekleyen_sepetler SET etiket = NULL, veri = json_remove(veri, '$.musteri_id', '$.recete_no', '$.yerel_aktarim_id')
          WHERE json_valid(veri) AND CAST(json_extract(veri, '$.musteri_id') AS TEXT) = ?`
       ).run(String(id));
-      // Eski surumler musteri formunun govdesini islem kaydinda sakliyordu.
-      db.prepare("UPDATE islem_kayitlari SET detay = NULL WHERE kaynak = 'musteriler' AND kayit_id = ?").run(id);
       sayi++;
     }
+    islemAyrintilariniSil(iz);
     db.exec('COMMIT');
   } catch (err) {
     db.exec('ROLLBACK');

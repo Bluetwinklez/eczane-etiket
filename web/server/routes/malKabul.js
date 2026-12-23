@@ -2,7 +2,7 @@ const { yerelGun, sqlYerelGun } = require('../zaman');
 const express = require('express');
 const { db } = require('../db');
 const { partiGiris } = require('../partiler');
-const { gtinAnahtar, kodlariCoz, seriDurumu, hareketYaz } = require('../its');
+const { gtinAnahtar, kodlariCoz, seriDurumu, transferKutusu, hareketYaz } = require('../its');
 const { dosyadanFatura } = require('../eFatura');
 const { satirMaliyeti, faturaSatirMaliyetleri, kurus, para, bolYuvarla } = require('../faturaMaliyet');
 const { stogaAlinabilirMi, TERSLENMEMIS } = require('../faturaHareketi');
@@ -694,6 +694,8 @@ function kabulKaydet(req) {
       const seri = JSON.stringify([gtinAnahtar(kod.gtin), kod.seri_no]);
       if (seriler.has(seri)) return yanit(400, { error: 'Aynı kutu birden fazla okutuldu' });
       seriler.add(seri);
+      const transferde = transferKutusu(kod.gtin, kod.seri_no);
+      if (transferde && transferde.durum !== 'kayip') return yanit(409, { error: `${ilac.ad}: ${transferde.metin}; mal kabulle alınamaz` });
       if (['giris', 'iade'].includes(seriDurumu(kod.gtin, kod.seri_no))) {
         return yanit(409, { error: `${ilac.ad}: seri ${kod.seri_no} zaten stokta görünüyor` });
       }
@@ -820,6 +822,12 @@ function kabulKaydet(req) {
   const gecmisSkt = sktListesi('gecmis');
   if (gecmisSkt.length && req.body.skt_gecmis_onay !== true) {
     return yanit(409, { error: `Son kullanma tarihi geçmiş ürün var: ${gecmisSkt.map((k) => `${k.ad} (${k.skt.split('-').reverse().join('.')})`).join(', ')}.`, kod: 'skt_gecmis', urunler: gecmisSkt });
+  }
+  if (req.body.geri_cagirma_onay !== true) {
+    const uyari = require('../geriCagirma').girisUyarisi(subeId, hazir.map((k) => ({
+      ilac_id: k.ilac.id, ad: k.ilac.ad, partiler: [k.parti_no, ...k.karekodlar.map((kod) => kod.parti_no)]
+    })));
+    if (uyari) return yanit(409, uyari);
   }
   // Fatura (ya da e-Fatura dosyası) stoğa alınırken aynı mal daha önce faturasız girilmişse eczacı açıkça onaylamalı
   if ((fatura || odenecekKurusu !== null) && req.body.faturasiz_kabul_onay !== true) {

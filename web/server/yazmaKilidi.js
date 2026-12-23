@@ -26,15 +26,71 @@ function arkaYaziciBasladi(dosya) {
     const kalan = (yazicilar.get(dosya) || 1) - 1;
     if (kalan) yazicilar.set(dosya, kalan);
     else yazicilar.delete(dosya);
+    degisti();
   };
 }
 
-// Yedek geri yuklenirken yeni kayit alinmaz: guvenlik yedeginden sonra yazilan satis kaybolurdu.
-// Okumalar surer. Donen islev bakimi bitirir.
-function bakimBasladi() {
+// ---- Bakim: yedek geri yuklenirken yeni kayit alinmaz ----
+// Guvenlik yedeginden sonra yazilan kayit geri yuklemede kaybolurdu. Istekler 503 alir (araKatman), arka plan isleri
+// (e-posta/klasor faturalari, Medula, ITS, gunluk isler) arkaIs ile calisir: bakim basladiginda sureni bitirilir,
+// yenisi baslamaz. Okumalar surer.
+const EN_COK_IS_BEKLEME_MS = 2 * 60 * 1000;
+const arkaIsler = new Map(); // dosya -> calisan is sayisi
+const degisimBekleyenler = new Set();
+const degisti = () => {
+  for (const coz of [...degisimBekleyenler]) coz();
+};
+// Kosul saglanana kadar bekler (isler bitince ya da bakim kalkinca yeniden bakilir); sure dolarsa false.
+function kosulBekle(kosul, enCokMs = 0) {
+  if (kosul()) return Promise.resolve(true);
+  return new Promise((resolve) => {
+    let sayac = null;
+    const bitir = (sonuc) => {
+      clearTimeout(sayac);
+      degisimBekleyenler.delete(bak);
+      resolve(sonuc);
+    };
+    const bak = () => { if (kosul()) bitir(true); };
+    degisimBekleyenler.add(bak);
+    if (enCokMs) sayac = setTimeout(() => bitir(false), enCokMs);
+  });
+}
+
+const bakimda = () => bakimlar.size > 0 && bakimlar.has(dosyaAdi());
+
+// Arka plan isini calistirir. Bakim surerken is atlanir (undefined doner); bekle: bakim bitince calisir.
+// Ic ice kullanilmaz: icteki bekleme bakimi, bakim da distaki isi beklerdi.
+// Uzun isler donguleri arasinda bakimda() sorup erken biter, kalanini sonraki tura birakir.
+async function arkaIs(is, { bekle = false } = {}) {
   const dosya = dosyaAdi();
+  while (bakimlar.has(dosya)) {
+    if (!bekle) return undefined;
+    await kosulBekle(() => !bakimlar.has(dosya));
+  }
+  arkaIsler.set(dosya, (arkaIsler.get(dosya) || 0) + 1);
+  try {
+    return await is();
+  } finally {
+    const kalan = arkaIsler.get(dosya) - 1;
+    if (kalan) arkaIsler.set(dosya, kalan);
+    else arkaIsler.delete(dosya);
+    degisti();
+  }
+}
+
+// Bakimi baslatir ve suren arka plan islerinin bitmesini bekler. Donen islev bakimi bitirir.
+// Isler surede bitmezse bakim baslamaz: BAKIM_MESGUL hatasi doner, veri degismez.
+async function bakimBasladi({ enCokMs = EN_COK_IS_BEKLEME_MS } = {}) {
+  const dosya = dosyaAdi();
+  const mesgul = (metin) => Object.assign(new Error(metin), { code: 'BAKIM_MESGUL' });
+  if (bakimlar.has(dosya)) throw mesgul('Bir geri yükleme zaten sürüyor, bitmesini bekleyin.');
   bakimlar.add(dosya);
-  return () => bakimlar.delete(dosya);
+  const bitir = () => {
+    if (bakimlar.delete(dosya)) degisti();
+  };
+  if (await kosulBekle(() => !arkaIsler.has(dosya) && !yazicilar.has(dosya), enCokMs)) return bitir;
+  bitir();
+  throw mesgul('Arka planda süren bir iş (veri aktarma, fatura alma ya da Medula) bitmedi. Birkaç dakika sonra yeniden deneyin.');
 }
 
 // Kilit su an alinabiliyor mu? Beklemeden dener (busy_timeout 0), alirsa hemen birakir.
@@ -73,4 +129,4 @@ function araKatman(req, res, next) {
   dene();
 }
 
-module.exports = { bakimBasladi, araKatman, arkaYaziciBasladi, kilitBos };
+module.exports = { bakimBasladi, bakimda, arkaIs, araKatman, arkaYaziciBasladi, kilitBos };

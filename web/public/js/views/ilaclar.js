@@ -211,10 +211,10 @@
     modal.querySelector('form').addEventListener('submit', UI.kilitli(async (e) => {
       const fd = new FormData(e.target);
       try {
-        await Api.post(`/api/ilaclar/${ilac.id}/stok`, {
+        if (!(await UI.stokHareketi(ilac.id, {
           tip: 'giris', adet: Number(fd.get('adet')), aciklama: fd.get('aciklama') || null,
           parti_no: fd.get('parti_no') || null, skt: fd.get('skt') || null
-        });
+        }))) return;
         UI.toast(WebDil.t('Stok hareketi kaydedildi'), 'success');
         UI.closeModal(modal);
         SayfaIsleri.yayinla({ tur: 'ilac', id: ilac.id });
@@ -523,7 +523,7 @@
       const haplar = Array.from(container.querySelectorAll('[data-stok-filtre]'));
       const secenekleriYukle = async (secim, yol) => {
         try {
-          const degerler = await Api.get(yol);
+          const degerler = await Api.kisaSureli(yol);
           if (!secim.isConnected || !Array.isArray(degerler)) return;
           for (const deger of degerler) secim.add(new Option(deger, deger));
         } catch (err) {

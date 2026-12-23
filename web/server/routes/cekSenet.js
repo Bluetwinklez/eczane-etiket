@@ -1,7 +1,8 @@
 // Cek / senet takibi: alinan ve verilen belgeler, vade yaklasanlar, ortalama vade
 const express = require('express');
 const { db } = require('../db');
-const { gecerliGun, yerelGun } = require('../zaman');
+const { gecerliGun, sqlYerelGun, yerelGun } = require('../zaman');
+const CH = require('../cekSenetHesap');
 
 const router = express.Router();
 const DURUMLAR = ['portfoyde', 'tahsil_edildi', 'odendi', 'ciro_edildi', 'karsiliksiz', 'iade'];
@@ -69,11 +70,29 @@ router.get('/', (req, res) => {
       ortalama_vade: ortalamaVade(l, bugun)
     };
   }
-  res.json({ belgeler, ozet });
+  res.json({ belgeler: CH.hesapBilgisi(req.user.sube_id, belgeler), ozet });
 });
 
 const { kilitliyseReddet } = require('../donemKilidi');
 const { kopuklariCoz } = require('../bankaMutabakat');
+
+const belgeOku = (id, subeId) => db.prepare(`SELECT *, ${sqlYerelGun('olusturma')} AS kayit_gunu FROM cek_senetler WHERE id = ? AND sube_id = ?`).get(id, subeId);
+const belgeYaniti = (id) => db.prepare('SELECT * FROM cek_senetler WHERE id = ?').get(id);
+
+// Belge ve hesap satırları tek işlemde yazılır; hesap engeli (CekHatasi) belgeyi de geri alır ve nedenini döner
+function islem(res, yaz) {
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const sonuc = yaz();
+    db.exec('COMMIT');
+    return sonuc;
+  } catch (err) {
+    db.exec('ROLLBACK');
+    if (!(err instanceof CH.CekHatasi)) throw err;
+    res.status(err.status).json(err.govde);
+    return null;
+  }
+}
 
 router.post('/', (req, res) => {
   if (!duzNesneMi(req.body)) return res.status(400).json({ error: 'Geçersiz istek gövdesi' });
@@ -114,25 +133,59 @@ router.post('/', (req, res) => {
       return res.status(404).json({ error: 'Müşteri bulunamadı' });
     }
   }
-  const id = db
-    .prepare(
-      `INSERT INTO cek_senetler (sube_id, tur, yon, taraf, tedarikci_id, musteri_id, belge_no, banka, tutar,
-         duzenleme_tarihi, vade_tarihi, aciklama, kullanici_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    )
-    .run(
-      req.user.sube_id, b.tur, b.yon, taraf, tedarikciId, musteriId,
-      belgeNo.deger, banka.deger,
-      yuvarla(tutar), b.duzenleme_tarihi || null, b.vade_tarihi,
-      aciklama.deger, req.user.id
-    ).lastInsertRowid;
-  res.status(201).json(db.prepare('SELECT * FROM cek_senetler WHERE id = ?').get(id));
+  // Seçilen hesap: alınan belge müşterinin borcunu, verilen belge tedarikçiye borcu düşürür. Hesap seçilmezse yalnız liste kaydıdır
+  const belge = islem(res, () => {
+    const id = db
+      .prepare(
+        `INSERT INTO cek_senetler (sube_id, tur, yon, taraf, tedarikci_id, musteri_id, belge_no, banka, tutar,
+           duzenleme_tarihi, vade_tarihi, aciklama, kullanici_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        req.user.sube_id, b.tur, b.yon, taraf, tedarikciId, musteriId,
+        belgeNo.deger, banka.deger,
+        yuvarla(tutar), b.duzenleme_tarihi || null, b.vade_tarihi,
+        aciklama.deger, req.user.id
+      ).lastInsertRowid;
+    const yeni = belgeOku(id, req.user.sube_id);
+    if (b.yon === 'alinan' && musteriId) CH.musteriyeIsle(yeni, musteriId, req.user.id, b.benzer_onay === true);
+    if (b.yon === 'verilen' && tedarikciId) CH.tedarikciyeIsle(yeni, tedarikciId, req.user.id, b.benzer_onay === true);
+    return belgeYaniti(id);
+  });
+  if (belge) res.status(201).json(belge);
+});
+
+// Hesap seçilmeden kaydedilmiş belgeyi sonradan tek tek hesaba işler (bugünün tarihiyle; eski kayıtlar kendiliğinden işlenmez)
+router.post('/:id/hesaba-isle', (req, res) => {
+  if (!duzNesneMi(req.body)) return res.status(400).json({ error: 'Geçersiz istek gövdesi' });
+  const belge = belgeOku(req.params.id, req.user.sube_id);
+  if (!belge) return res.status(404).json({ error: 'Belge bulunamadı' });
+  const [musteriId, tedarikciId] = ['musteri_id', 'tedarikci_id'].map((alan) => pozitifTamSayi(req.body[alan]));
+  if (Boolean(musteriId) === Boolean(tedarikciId)) return res.status(400).json({ error: 'İşlenecek müşteriyi ya da tedarikçiyi seçin' });
+  const sonuc = islem(res, () => {
+    if (['karsiliksiz', 'iade'].includes(belge.durum)) {
+      throw new CH.CekHatasi(409, 'Karşılıksız ya da iade edilmiş belge hesaba işlenmez; geçerliyse önce portföye alın.', { kod: 'durum' });
+    }
+    if (musteriId ? belge.yon !== 'alinan' : belge.yon !== 'verilen' && belge.durum !== 'ciro_edildi') {
+      throw new CH.CekHatasi(400, 'Alınan belge müşteriye, verilen ya da ciro edilen belge tedarikçiye işlenir');
+    }
+    const onay = req.body.benzer_onay === true;
+    if (musteriId) {
+      CH.musteriyeIsle(belge, musteriId, req.user.id, onay);
+      db.prepare('UPDATE cek_senetler SET musteri_id = ? WHERE id = ?').run(musteriId, belge.id);
+    } else {
+      CH.tedarikciyeIsle(belge, tedarikciId, req.user.id, onay);
+      if (belge.yon === 'verilen') db.prepare('UPDATE cek_senetler SET tedarikci_id = ? WHERE id = ?').run(tedarikciId, belge.id);
+    }
+    return belgeYaniti(belge.id);
+  });
+  if (sonuc) res.status(201).json(sonuc);
 });
 
 // Durum degisikligi: alinan belge tahsil/ciro/karsiliksiz/iade, verilen belge odendi/iade
 router.put('/:id/durum', (req, res) => {
   if (!duzNesneMi(req.body)) return res.status(400).json({ error: 'Geçersiz istek gövdesi' });
-  const belge = db.prepare('SELECT * FROM cek_senetler WHERE id = ? AND sube_id = ?').get(req.params.id, req.user.sube_id);
+  const belge = belgeOku(req.params.id, req.user.sube_id);
   if (!belge) return res.status(404).json({ error: 'Belge bulunamadı' });
   const durum = req.body.durum;
   const izinli = belge.yon === 'alinan'
@@ -141,12 +194,18 @@ router.put('/:id/durum', (req, res) => {
   if (!izinli.includes(durum)) return res.status(400).json({ error: 'Bu belge için geçersiz durum' });
   const aciklama = istegeBagliMetin(req.body.aciklama, 500);
   if (!aciklama.gecerli) return res.status(400).json({ error: 'Açıklama geçersiz' });
-  if (durum === belge.durum) return res.json(belge);
-  if (belge.durum !== 'portfoyde' && durum !== 'portfoyde') {
+  // Ciroda tedarikçi seçilirse ona borcumuz belge tutarı kadar düşer
+  const ciroSecili = req.body.tedarikci_id !== undefined && req.body.tedarikci_id !== null && req.body.tedarikci_id !== '';
+  const ciroId = ciroSecili ? pozitifTamSayi(req.body.tedarikci_id) : null;
+  if (ciroSecili && (!ciroId || durum !== 'ciro_edildi')) return res.status(400).json({ error: 'Tedarikçi yalnız ciro edilirken seçilir' });
+  if (durum === belge.durum) return res.json(belgeYaniti(belge.id));
+  // Ciro edilen belge sonradan karşılıksız çıkabilir: bu geri alma değil yeni olaydır, bugüne yazılır
+  const cirodanKarsiliksiz = belge.durum === 'ciro_edildi' && durum === 'karsiliksiz';
+  if (belge.durum !== 'portfoyde' && durum !== 'portfoyde' && !cirodanKarsiliksiz) {
     return res.status(409).json({ error: 'Yeni işlem için belgeyi önce portföye alın' });
   }
   // Kilitli dönemde yapılmış işlem geri alınamaz
-  if (kilitliyseReddet(res, belge.durum_tarihi)) return;
+  if (!cirodanKarsiliksiz && kilitliyseReddet(res, belge.durum_tarihi)) return;
   // Portföye geri alınırken tahsil/ödeme tarihi silinmeden önce açıklamaya yazılır
   let yeniAciklama = aciklama.deger;
   if (durum === 'portfoyde' && belge.durum_tarihi) {
@@ -154,26 +213,25 @@ router.put('/:id/durum', (req, res) => {
     const eski = aciklama.deger ?? belge.aciklama;
     yeniAciklama = eski ? `${eski.slice(0, 499 - iz.length)}\n${iz}` : iz;
   }
-  let sonuc;
-  db.exec('BEGIN IMMEDIATE');
-  try {
-    sonuc = db.prepare(
+  const sonuc = islem(res, () => {
+    const r = db.prepare(
       `UPDATE cek_senetler SET durum = ?, durum_tarihi = ?, aciklama = COALESCE(?, aciklama) WHERE id = ? AND durum = ?`
     ).run(durum, durum === 'portfoyde' ? null : yerelGun(), yeniAciklama, belge.id, belge.durum);
-    if (sonuc.changes) kopuklariCoz(belge.sube_id, durum === 'portfoyde' ? ['cek_senet', belge.id] : []);
-    db.exec('COMMIT');
-  } catch (err) {
-    db.exec('ROLLBACK');
-    throw err;
-  }
-  if (!sonuc.changes) return res.status(409).json({ error: 'Belgenin durumu değişti; listeyi yenileyin' });
-  res.json(db.prepare('SELECT * FROM cek_senetler WHERE id = ?').get(belge.id));
+    if (!r.changes) throw new CH.CekHatasi(409, 'Belgenin durumu değişti; listeyi yenileyin');
+    CH.durumaGoreIsle(belge, durum, { ciroId, benzerOnay: req.body.benzer_onay === true, kullaniciId: req.user.id });
+    kopuklariCoz(belge.sube_id, durum === 'portfoyde' ? ['cek_senet', belge.id] : []);
+    return belgeYaniti(belge.id);
+  });
+  if (sonuc) res.json(sonuc);
 });
 
 router.delete('/:id', (req, res) => {
   if (req.user.rol !== 'admin') return res.status(403).json({ error: 'Silmek için yönetici yetkisi gerekir' });
   const belge = db.prepare('SELECT duzenleme_tarihi, olusturma, durum_tarihi FROM cek_senetler WHERE id = ? AND sube_id = ?').get(req.params.id, req.user.sube_id);
   if (belge && kilitliyseReddet(res, belge.duzenleme_tarihi || belge.olusturma, belge.durum_tarihi)) return;
+  if (belge && CH.hesabaIslenmisMi(req.params.id)) {
+    return res.status(409).json({ error: 'Bu çek/senet hesaba işlenmiş; silinemez. Yanlış girildiyse "İade" seçin: hesap ters kayıtla düzelir. Sonra doğrusunu yeniden girin.', kod: 'hesaba_islenmis' });
+  }
   let r;
   db.exec('BEGIN IMMEDIATE');
   try {

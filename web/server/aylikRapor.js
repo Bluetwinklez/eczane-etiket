@@ -1,5 +1,6 @@
 const { iptalsizSatis } = require('./satisIptali');
 const { db, ayarOku, ayarYaz } = require('./db');
+const { arkaIs } = require('./yazmaKilidi');
 const { yerelSimdi, sqlYerelGun } = require('./zaman');
 const { gonder } = require('./gunSonuOzeti');
 const { pdfAkisi } = require('./export');
@@ -49,12 +50,12 @@ function raporVerisi(sube, ay) {
   const skt = db.prepare(`SELECT COALESCE(SUM(k.adet), 0) AS adet,
       ROUND(COALESCE(SUM(k.adet * k.birim_maliyet), 0), 2) AS kayip
     FROM imha_kalemleri k JOIN imhalar i ON i.id = k.imha_id
-    WHERE i.sube_id = ? AND ${sqlYerelGun('i.tarih')} BETWEEN ? AND ?
+    WHERE i.sube_id = ? AND i.geri_alma_tarihi IS NULL AND ${sqlYerelGun('i.tarih')} BETWEEN ? AND ?
       AND k.skt IS NOT NULL AND k.skt < ${sqlYerelGun('i.tarih')}`)
     .get(sube, bas, bit);
   const toplamTasarruf = depo.urunler.filter((u) => u.depo_sayisi > 1).reduce((t, u) => t + u.olasi_tasarruf, 0);
   return { ay, sube_adi: subeAdi, ozet, cok_satan: cokSatan, zararli, olasi_tasarruf: Math.round(toplamTasarruf * 100) / 100,
-    skt, personel: personelPerformansi(sube, bas, bit), alis_arsivi: alisArsivOzeti(sube, ay) };
+    skt, transfer_kayip: require('./transferEksik').kayipOzeti(sube, bas, bit), personel: personelPerformansi(sube, bas, bit), alis_arsivi: alisArsivOzeti(sube, ay) };
 }
 
 // Fatura paketi 14: kapanmış ayın arşivlenmiş alış raporu sürümü (kapanış anındaki tutarlar).
@@ -115,6 +116,10 @@ function pdfRapor(rapor) {
   ekle('Depolar', 'Karşılaştırılan alımlarda olası tasarruf', tl(rapor.olasi_tasarruf));
   ekle('SKT', 'İmha edilen ürün adedi', rapor.skt.adet);
   ekle('SKT', 'SKT nedeniyle kayıtlı imha maliyeti', tl(rapor.skt.kayip));
+  if (rapor.transfer_kayip.adet) {
+    ekle('Şube transferi', 'Transferde kaybolan kutu adedi', rapor.transfer_kayip.adet);
+    ekle('Şube transferi', 'Transferde kaybolan kutuların maliyeti', tl(rapor.transfer_kayip.kayip));
+  }
   rapor.cok_satan.forEach((u) => ekle('En çok satanlar', u.ad, `${u.adet} adet`));
   rapor.zararli.forEach((u) => ekle('Zararına satılanlar', u.ilac_adi, `${u.zararina_adet} adet · toplam ürün kârı ${tl(u.kar)}`));
   rapor.personel.forEach((p) => ekle('Personel satışları', p.personel,
@@ -173,7 +178,7 @@ async function zamaniGeldiyseGonder(simdi = yerelSimdi(), transporter) {
 
 function zamanlayiciBaslat() {
   if (process.env.ECZAM_DEMO === '1') return null;
-  const tik = () => zamaniGeldiyseGonder().catch(() => console.error('Aylık yönetici raporu oluşturulamadı.'));
+  const tik = () => arkaIs(() => zamaniGeldiyseGonder()).catch(() => console.error('Aylık yönetici raporu oluşturulamadı.'));
   const t = setInterval(tik, 5 * 60_000);
   t.unref();
   return t;

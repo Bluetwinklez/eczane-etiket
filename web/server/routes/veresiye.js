@@ -254,7 +254,7 @@ router.post('/:musteriId/tahsilat', (req, res) => {
     const kalanBakiye = musteriBakiyesi(musteri.id);
     db.exec('COMMIT');
     kaydedildi = true;
-    res.status(201).json({ id, bakiye: kalanBakiye });
+    res.status(201).json({ id, bakiye: kalanBakiye, ...require('../kasaKapanisSonrasi').kapaliBilgisi(subeId) });
   } finally {
     if (!kaydedildi) db.exec('ROLLBACK');
   }

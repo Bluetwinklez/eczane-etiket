@@ -75,6 +75,12 @@ test('sunucunun bildirim merkezi metinleri çevrilir', () => {
   assert.deepEqual(eksik, [], 'Çevirisi eksik bildirim metinleri');
 });
 
+test('eski geri çağırma bildirimi ürün ve parti adını koruyarak çevrilir', () => {
+  const { t } = yukle('en').EczamDil;
+  assert.equal(t('Sentetik A (parti K1, 4 kutu), Sentetik B (parti K2, 1 kutu) ve 2 kayıt daha. Bu partiler artık satılamaz; işi biten kaydı kapatın'),
+    'Sentetik A (batch K1, 4 boxes), Sentetik B (batch K2, 1 box) and 2 more records. These batches can no longer be sold; close the records that are finished');
+});
+
 test('sabah İTS bildirimi eski listenin yaşını da çevirir', () => {
   const { t } = yukle('en').EczamDil;
   const uyari = 'Kaydedilmiş İTS listesi 3 gün önce kaydedildi. Güncel karşılaştırma için listeyi yenileyin.';

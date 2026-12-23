@@ -1,9 +1,10 @@
+/* global StokCikisiGeriAl */
 // Depoya iade: miadi yaklasan partiler depoya gore gruplanir; secilenler iade edilir ve iade formu yazdirilir
 (function () {
   const kalanRozet = (k) =>
-    k.gecti
+    (k.geri_cagirma ? `<span class="badge danger">${WebDil.t('Geri çağrıldı')}</span> ` : '') + (k.kalan_gun === null ? '-' : k.gecti
       ? `<span class="badge danger">Miadı geçti (${-k.kalan_gun} gün)</span>`
-      : `<span class="badge ${k.kalan_gun <= 30 ? 'danger' : k.kalan_gun <= 90 ? 'warn' : 'muted'}">${k.kalan_gun} gün</span>`;
+      : `<span class="badge ${k.kalan_gun <= 30 ? 'danger' : k.kalan_gun <= 90 ? 'warn' : 'muted'}">${k.kalan_gun} gün</span>`);
 
   async function formAc(id) {
     const d = await Api.get('/api/depo-iade/' + id);
@@ -11,6 +12,7 @@
       <div class="modal-genis yazdirilabilir">
         <h3 style="margin:0">İADE FORMU</h3>
         <p style="margin:4px 0 12px">No: <b>${UI.esc(d.belge_no || 'IADE-' + d.id)}</b> · Tarih: ${UI.esc(d.tarih.slice(0, 10))}</p>
+        ${StokCikisiGeriAl.bilgi(d)}
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px">
           <div><b>İade eden</b><br>${UI.esc(d.sube_adi)}<br><small>${UI.esc(d.sube_adres || '')} ${UI.esc(d.sube_telefon || '')}</small></div>
           <div><b>Depo</b><br>${UI.esc(d.firma_adi || 'Belirtilmemiş')}<br><small>${d.vergi_no ? 'VKN ' + UI.esc(d.vergi_no) : ''} ${UI.esc(d.tedarikci_telefon || '')}</small></div>
@@ -75,7 +77,7 @@
         const l = await Api.get('/api/depo-iade');
         document.getElementById('di-gecmis').innerHTML = l.length
           ? `<table><thead><tr><th>Tarih</th><th>Depo</th><th>Belge</th><th class="num">Adet</th><th class="num">Tutar</th><th></th></tr></thead><tbody>
-            ${l.map((d) => `<tr><td>${UI.tarih(d.tarih)}</td><td>${UI.esc(d.firma_adi || '-')}</td><td>${UI.esc(d.belge_no || 'IADE-' + d.id)}</td><td class="num">${d.adet}</td><td class="num">${UI.tl(d.toplam)}</td><td><button class="secondary" data-form="${d.id}">Form</button></td></tr>`).join('')}</tbody></table>`
+            ${l.map((d) => `<tr><td>${UI.tarih(d.tarih)}</td><td>${UI.esc(d.firma_adi || '-')}</td><td>${UI.esc(d.belge_no || 'IADE-' + d.id)}${StokCikisiGeriAl.bilgi(d)}</td><td class="num">${d.adet}</td><td class="num">${UI.tl(d.toplam)}</td><td><button class="secondary" data-form="${d.id}">Form</button> ${StokCikisiGeriAl.dugme('iade', d)}</td></tr>`).join('')}</tbody></table>`
           : '<p class="form-ipucu">Henüz iade yok.</p>';
       };
       const yenile = async () => {
@@ -91,6 +93,8 @@
       container.addEventListener('click', UI.kilitli(async (e) => {
         const form = e.target.closest('[data-form]');
         if (form) return formAc(Number(form.dataset.form));
+        const geri = e.target.closest('[data-geri-al]');
+        if (geri) return StokCikisiGeriAl.ac('iade', Number(geri.dataset.kayit), async () => { await yenile(); await gecmisCiz(); });
         const btn = e.target.closest('.di-iade');
         if (!btn || btn.disabled || onayBekleyenler.has(btn)) return;
         const gi = btn.dataset.g;

@@ -4,6 +4,7 @@ const path = require('path');
 const fs = require('node:fs/promises');
 const { createHmac, randomBytes } = require('node:crypto');
 const { db, ayarOku, ayarYaz } = require('../db');
+const { arkaIs } = require('../yazmaKilidi');
 const { requireRole, yoneticiIkiAdimZorunlu } = require('../auth');
 const { demoHesabiMi } = require('../demo');
 const { TABLO_SIRASI, otomatikYedekleriListele } = require('../yedek');
@@ -83,7 +84,7 @@ router.get('/ornek-veri', requireRole('admin'), (req, res) => {
   res.set('Cache-Control', 'no-store').json(require('../ornekKaldir').incele(req.user.sube_id));
 });
 
-router.post('/ornek-veri/kaldir', requireRole('admin'), (req, res) => {
+router.post('/ornek-veri/kaldir', requireRole('admin'), (req, res) => arkaIs(async () => {
   if (process.env.ECZAM_DEMO === '1' || demoHesabiMi(req.user)) return res.status(403).json({ error: 'Demo sunucusunda örnek veriler kaldırılamaz' });
   const { incele } = require('../ornekKaldir');
   const degisti = 'Liste değişti ya da onay eksik. Listeyi yeniden açın.';
@@ -91,7 +92,7 @@ router.post('/ornek-veri/kaldir', requireRole('admin'), (req, res) => {
   if (!once.toplam || req.body?.onay !== once.onay) return res.status(409).json({ error: degisti });
   let yedek;
   try {
-    yedek = require('../yedek').otomatikYedekAl({ zorla: true }).dosya;
+    yedek = (await require('../yedek').gunlukYedekAl({ zorla: true, bekle: true })).dosya;
   } catch (err) {
     return res.status(500).json({ error: 'Silmeden önce yedek alınamadı, hiçbir şey silinmedi: ' + err.message });
   }
@@ -118,7 +119,7 @@ router.post('/ornek-veri/kaldir', requireRole('admin'), (req, res) => {
     if (db.isTransaction) db.exec('ROLLBACK');
     throw err;
   }
-});
+}, { bekle: true }));
 
 router.post('/ayarlar/bildirimleri-sifirla', requireRole('admin'), (req, res) => {
   if (req.body?.onay !== true) return res.status(400).json({ error: 'Varsayılana dönmek için onay gerekli.' });
@@ -317,17 +318,17 @@ router.put('/iki-adim-politikasi', requireRole('admin'), (req, res) => {
 });
 
 // ---- Kurulum kontrol listesi ve yedek sagligi (yonetici) ----
-router.get('/kurulum', requireRole('admin'), (req, res) => {
-  const liste = require('../kurulum').kontroller();
+router.get('/kurulum', requireRole('admin'), async (req, res) => {
+  const liste = await require('../kurulum').kontroller();
   const zorunlu = liste.filter((x) => !x.istege_bagli);
   res.json({ adimlar: liste, tamamlanan: zorunlu.filter((x) => x.tamam).length, toplam: zorunlu.length });
 });
-router.get('/yedek-saglik', requireRole('admin'), (req, res) => res.json(require('../kurulum').yedekSaglik()));
-router.post('/yedek-saglik/test', requireRole('admin'), (req, res) => {
-  const { otomatikYedekleriListele, yedekTestiKaydet } = require('../yedek');
+router.get('/yedek-saglik', requireRole('admin'), async (req, res) => res.json(await require('../kurulum').yedekSaglik()));
+router.post('/yedek-saglik/test', requireRole('admin'), async (req, res) => {
+  const { otomatikYedekleriListele, yedekTestiKaydetIscide } = require('../yedek');
   const son = otomatikYedekleriListele()[0];
   if (!son) return res.status(404).json({ error: 'Test edilecek otomatik yedek bulunamadı' });
-  res.json(yedekTestiKaydet(son.dosya));
+  res.json(await yedekTestiKaydetIscide(son.dosya));
 });
 
 

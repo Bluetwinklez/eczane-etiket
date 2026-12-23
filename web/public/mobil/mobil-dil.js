@@ -17,6 +17,11 @@
   document.documentElement.lang = dil;
 
   const SOZLUK = {
+    'Bu parti geri çağrıldı. Satılamaz, kutuyu ayırın!': 'This batch has been recalled. It cannot be sold; set the box aside!',
+    'Geri çağrılan kutu satılmış': 'A recalled box has been sold',
+    'Açık geri çağırma satışı durduruyor': 'An open recall is blocking sales',
+    'Görevler ekranına da yazıldı.': 'It has also been added to Tasks.',
+    'Müşteriye ulaşıp kutuyu geri alın; bitince görevi tamamlayın': 'Contact the customer and take the box back, then complete the task',
     'Sabah İTS stok kontrolünde yeni fark': 'New difference in the morning ITS stock check',
     'Kaydedilmiş İTS listesi eski': 'The saved ITS list is outdated',
     'Kronik ilaç takvimi': 'Chronic medicine calendar',
@@ -398,11 +403,11 @@
     'Sepet boş. Ürün arayın ya da barkod okutun.': 'The cart is empty. Search for a product or scan a barcode.', 'Nakit': 'Cash', 'Kart': 'Card', 'Veresiye': 'On credit', 'Müşteri': 'Customer',
     'Perakende': 'Walk-in', 'Veresiye için müşteri seçin': 'Pick a customer for credit sales', 'Seç': 'Pick', 'Değiştir': 'Change', 'Tahmini toplam': 'Estimated total',
     'Kampanya ve indirimler satışta uygulanır': 'Campaigns and discounts are applied at checkout', 'Satışı tamamla': 'Complete sale', 'Sepeti boşalt': 'Empty cart',
-    'Satış tamamlandı ✓': 'Sale completed ✓', 'Toplam': 'Total', 'Yeni satış': 'New sale', 'Reçeteli ürünler için bilgisayardaki satış ekranını kullanın.': 'For prescription items use the sales screen on the computer.',
+    'Satış tamamlandı ✓': 'Sale completed ✓', 'Toplam': 'Total', 'Yeni satış': 'New sale', 'Bugünün kasası kapatıldı; bu işlem kapanışa girmedi': "Today's till is closed; this entry is not in the closing", 'Reçeteli ürünler için bilgisayardaki satış ekranını kullanın.': 'For prescription items use the sales screen on the computer.',
     'Bu işlem için internet bağlantısı gerekir.': 'This action needs an internet connection.',
     // Musteriler
     'Müşteri ara': 'Search customers', 'Ad veya telefon ara': 'Search by name or phone', 'Ad veya telefon': 'Name or phone', 'Müşteri seç': 'Pick a customer', 'Müşteri bulunamadı': 'Customer not found',
-    'Veresiye borcu': 'Credit balance', 'Toplam alacak': 'Total receivable', 'Puan': 'Points', 'Son hareketler': 'Recent activity', 'Borç': 'Debt', 'Tahsilat': 'Payment', 'Tahsilat al': 'Collect payment', 'Tahsilat ödeme şekli': 'Payment method', 'Havale/EFT': 'Bank transfer', 'Tahsilat geri alma': 'Payment reversal', 'Havale/EFT tahsilat': 'Bank transfer payments', 'Bankaya gelir, kasaya girmez': 'Goes to the bank, not the till', 'Havale/EFT dışındaki kısım nakit/kart toplamına dahil': 'The part other than bank transfer is included in cash/card', 'Tahsilatın havale/EFT kısmı': 'Bank transfer part of payments',
+    'Veresiye borcu': 'Credit balance', 'Toplam alacak': 'Total receivable', 'Puan': 'Points', 'Son hareketler': 'Recent activity', 'Borç': 'Debt', 'Tahsilat': 'Payment', 'Tahsilat al': 'Collect payment', 'Tahsilat ödeme şekli': 'Payment method', 'Havale/EFT': 'Bank transfer', 'Tahsilat geri alma': 'Payment reversal', 'Çek/senet': 'Cheque/note', 'Çek/senet geri alma': 'Cheque/note reversal', 'Çek/senet tahsilat': 'Cheque/note payments', 'Kasaya ve karta girmez': 'Not counted as cash or card', 'Yalnız nakit ve kartla alınan kısım kasa toplamına dahil': 'Only the cash and card part is included in the till total', 'Tahsilatın çek/senet kısmı': 'Cheque/note part of payments', 'Havale/EFT tahsilat': 'Bank transfer payments', 'Bankaya gelir, kasaya girmez': 'Goes to the bank, not the till', 'Havale/EFT dışındaki kısım nakit/kart toplamına dahil': 'The part other than bank transfer is included in cash/card', 'Tahsilatın havale/EFT kısmı': 'Bank transfer part of payments',
     'Bu müşteriye satış yap': 'Sell to this customer', 'Veresiye borcu olan müşteri yok 🎉': 'No customers with an outstanding balance 🎉', 'Geçerli bir tutar girin': 'Enter a valid amount', 'Telefon yok': 'No phone',
     // Siparisler
     'Açık': 'Open', 'Beklemede': 'Pending', 'Gönderildi': 'Sent', 'Teslim alındı': 'Received', 'İptal': 'Cancelled', 'Kısmi': 'Partial', 'Sipariş yok': 'No orders',
@@ -456,6 +461,7 @@
   // Birlesik / degiskenli metinler icin kurallar: [desen, uretici]
   const KURALLAR = [
     [/^Kaydedilmiş İTS listesi (\d+) gün önce kaydedildi\. Güncel karşılaştırma için listeyi yenileyin\.$/, (m) => `The saved ITS list was saved ${m[1]} days ago. Refresh the list for an up-to-date comparison.`],
+    [/^(.+)\. Bu partiler artık satılamaz; işi biten kaydı kapatın$/, (m) => `${m[1].replace(/ \(parti (.+?), (\d+) kutu\)/g, (_, p, n) => ` (batch ${p}, ${n} ${n === '1' ? 'box' : 'boxes'})`).replace(/ ve (\d+) kayıt daha$/, ' and $1 more records')}. These batches can no longer be sold; close the records that are finished`],
     [/^(\d{4}-\d{2}-\d{2}): (\d+) yeni fark\. Kaydedilmiş listeyle yerel karşılaştırma; canlı İTS sorgusu değildir\.(.*)$/, (m) => `${m[1]}: ${m[2]} new differences. Local comparison with the saved list; this is not a live ITS query.${m[3] ? ' ' + cevirMetin(m[3].trim()) : ''}`],
     [/^Merhaba (.+)!$/, (m) => `Hello ${m[1]}!`],
     [/^(\d+) satış · (\d+) iade$/, (m) => `${m[1]} sales · ${m[2]} refunds`],

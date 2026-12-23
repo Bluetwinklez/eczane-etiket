@@ -3,6 +3,7 @@ const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const { setImmediate: sirayaVer } = require('node:timers/promises');
 const { db, ayarOku: dbAyarOku, ayarYaz } = require('./db');
+const { arkaIs, bakimda } = require('./yazmaKilidi');
 
 const AYAR = 'gelen_fatura_klasoru';
 const SON_TARAMA = 'gelen_fatura_son_tarama';
@@ -97,8 +98,9 @@ async function klasoruTara(subeId, simdi) {
     let kapasite = 20;
     for (const giris of fs.readdirSync(yol, { withFileTypes: true })) {
       if (!giris.isFile() || !/\.(xml|zip)$/i.test(giris.name)) continue;
-      if (!kapasite) { sonuc.bekleyen++; continue; }
+      if (!kapasite || bakimda()) { sonuc.bekleyen++; continue; }
       await sirayaVer();
+      if (bakimda()) { sonuc.bekleyen++; continue; }
       if (ayarOku(subeId).yol !== yol) return sonuc;
       const dosya = path.join(yol, giris.name);
       try {
@@ -127,7 +129,7 @@ async function klasoruTara(subeId, simdi) {
 function tara(subeId, simdi = Date.now()) {
   const suren = surenTaramalar.get(subeId);
   if (suren) return suren;
-  const tarama = klasoruTara(subeId, simdi).finally(() => surenTaramalar.delete(subeId));
+  const tarama = arkaIs(() => klasoruTara(subeId, simdi), { bekle: true }).finally(() => surenTaramalar.delete(subeId));
   surenTaramalar.set(subeId, tarama);
   return tarama;
 }
@@ -136,7 +138,7 @@ function izlemeyiBaslat() {
   if (process.env.ECZAM_DEMO === '1') return null;
   const zamanlayici = setInterval(async () => {
     try {
-      for (const { id } of db.prepare('SELECT id FROM subeler').all()) await tara(id);
+      for (const { id } of db.prepare('SELECT id FROM subeler').all()) if (!bakimda()) await tara(id);
     }
     catch { console.error('e-Fatura klasör taraması çalıştırılamadı'); }
   }, 60000);
