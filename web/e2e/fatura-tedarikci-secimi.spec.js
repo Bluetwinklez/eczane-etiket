@@ -11,8 +11,8 @@ async function xmlFaturasi(page, eczam) {
   expect(y.status()).toBe(201);
   const { id } = await y.json();
   const urun = db.prepare("SELECT id FROM ilaclar WHERE ad LIKE 'Parol%' LIMIT 1").get().id;
-  // Örnek faturada başka ürünün barkodu da var; barkodu başka ürüne ait satır stoğa girmez
-  db.prepare('UPDATE fatura_kalemleri SET ilac_id = ?, barkod = NULL WHERE fatura_id = ?').run(urun, id);
+  // Örnek faturada başka ürünün barkodu ve KDV'si boş bir satır var; ikisi de tedarikçiden önce stok girişini durdurur
+  db.prepare('UPDATE fatura_kalemleri SET ilac_id = ?, barkod = NULL, kdv_orani = COALESCE(kdv_orani, 10), kdv_tutari = COALESCE(kdv_tutari, 0) WHERE fatura_id = ?').run(urun, id);
   db.prepare("DELETE FROM tedarikciler WHERE vergi_no = '4560012345'").run();
   const stok = () => db.prepare('SELECT COALESCE(SUM(miktar), 0) AS m FROM ilac_partileri WHERE ilac_id = ? AND sube_id = 1').get(urun).m;
   const borc = (ted) => db.prepare('SELECT tip, tutar FROM tedarikci_hareketleri WHERE tedarikci_id = ?').all(ted).map((h) => ({ ...h }));
