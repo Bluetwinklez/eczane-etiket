@@ -358,6 +358,8 @@ function vadeler(hareketler, refGun, subeId = null) {
   return { gruplar, yaklasanlar, odenmemis, sinir };
 }
 
+// Bilgi için listelenir; dönemin kesinleşmesini bekletmez
+const KAPSAM_DISI = new Set(['iptal', 'irsaliye']);
 const ONEM = { yuksek: 1, orta: 2, dusuk: 3 };
 
 // Rapor verisi. Saat, kullanıcı ya da istek bilgisi içermez; aynı veritabanı durumunda aynı JSON üretilir.
@@ -365,7 +367,7 @@ function alisRaporu(subeId, { bas, bit, ay = null, suzgec = null, bugun = yerelG
   const refGun = bit < bugun ? bit : bugun;
   const donem = alisDonemi(subeId, { bas, bit, belgeler: true });
   const dahil = donem.belgeler;
-  const fBilgi = faturaBilgileri([...new Set([...dahil, ...donem.onaysiz, ...donem.haric]
+  const fBilgi = faturaBilgileri([...new Set([...dahil, ...donem.onaysiz, ...donem.haric, ...donem.kapsam_disi]
     .filter((b) => b.kaynak === 'fatura').map((b) => b.id))]);
   const kBilgi = kabulBilgileri(dahil.filter((b) => b.kaynak === 'mal_kabul').map((b) => b.id));
   const bilgi = (b) => (b.kaynak === 'fatura' ? fBilgi.get(b.id) : kBilgi.get(b.id)) || {};
@@ -457,12 +459,11 @@ function alisRaporu(subeId, { bas, bit, ay = null, suzgec = null, bugun = yerelG
   // Toplama girmeyen belgeler: onaysız, iptal, tarihi ya da para birimi okunamayan, tutarı eksik cari hareket.
   const haric = [
     ...donem.onaysiz.map((b) => {
-      const i = fBilgi.get(b.id) || {};
-      const neden = i.iptal_tarihi ? 'iptal' : b.durum === 'hata' ? 'okunamadi' : 'onaysiz';
+      const neden = b.durum === 'hata' ? 'okunamadi' : 'onaysiz';
       return { ...belgeBaglantisi('fatura', b.id), fatura_no: b.fatura_no, tedarikci_ad: b.tedarikci_ad, tarih: b.tarih,
         durum: b.durum, para_birimi: b.para_birimi, toplam: b.toplam, neden };
     }),
-    ...donem.haric.map((b) => ({ ...belgeBaglantisi(b.kaynak, b.id), fatura_no: b.fatura_no, tedarikci_ad: b.tedarikci_ad,
+    ...[...donem.haric, ...donem.kapsam_disi].map((b) => ({ ...belgeBaglantisi(b.kaynak, b.id), fatura_no: b.fatura_no, tedarikci_ad: b.tedarikci_ad,
       tarih: b.tarih, durum: b.durum ?? null, para_birimi: b.para_birimi, toplam: b.toplam, neden: b.neden })),
     ...cari.haric.map((h) => ({ kaynak: 'cari_hareket', id: h.id, tarih: h.hareket_gunu, neden: 'cari_' + h.neden }))
   ];
@@ -483,7 +484,7 @@ function alisRaporu(subeId, { bas, bit, ay = null, suzgec = null, bugun = yerelG
     ['stoga_aktarilmamis', 'Stoğa aktarılmamış faturalar', 'orta', teslim.aktarilmamis],
     ['eslesmeyen_urun', 'Kataloğa eşleşmeyen ürün satırları', 'orta', urun.eslesmeyen],
     ['olagan_disi_maliyet', 'Olağan dışı maliyet değişimleri', 'orta', urun.olagan_disi],
-    ['haric_belge', 'Tarihi ya da para birimi okunamayan kayıtlar', 'dusuk', haric.filter((h) => !['onaysiz', 'okunamadi', 'iptal'].includes(h.neden))]
+    ['haric_belge', 'Tarihi ya da para birimi okunamayan kayıtlar', 'dusuk', haric.filter((h) => !['onaysiz', 'okunamadi'].includes(h.neden) && !KAPSAM_DISI.has(h.neden))]
   ].map(([kod, baslik, onem, kayitlar]) => ({ kod, baslik, onem, adet: kayitlar.length, kayitlar }));
   const desteklenmeyen = [
     { kod: 'fiyat_uyusmazligi', baslik: 'Fiyat uyuşmazlıkları', neden: 'Satır bazında teklif ya da sipariş fiyatı kaydı yok; olağan dışı maliyet değişimleri ayrıca listelenir.' },
@@ -492,7 +493,7 @@ function alisRaporu(subeId, { bas, bit, ay = null, suzgec = null, bugun = yerelG
 
   const acikUyusmazlik = e._acik_uyusmazlik.length;
   delete e._acik_uyusmazlik;
-  const durum = donem.kontrol_bekliyor || cari.kontrol_bekliyor || acikUyusmazlik > 0 || haric.length > 0 ? 'kontrol_bekliyor' : 'kesin';
+  const durum = donem.kontrol_bekliyor || cari.kontrol_bekliyor || acikUyusmazlik > 0 || haric.some((h) => !KAPSAM_DISI.has(h.neden)) ? 'kontrol_bekliyor' : 'kesin';
   const rapor = {
     sozlesme: SOZLESME,
     sube_id: subeId,

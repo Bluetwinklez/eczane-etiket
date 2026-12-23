@@ -3,6 +3,11 @@
 // tarayıcıda window.FaturaPanel üzerinden faturalar.js, raporlar.js ve tedarikciler.js tarafından kullanılır.
 /* global module */
 (function (kok) {
+  const HARIC_NEDENI = {
+    onaysiz: 'Onay bekliyor', iptal: 'İptal edildi', okunamadi: 'Okunamadı', irsaliye: 'İrsaliye, tutarı faturasında', tarih: 'Tarihi okunamadı', para_birimi: 'Para birimi okunamadı',
+    cari_tarih: 'Tarihi okunamadı', cari_para_birimi: 'Para birimi okunamadı', cari_tutar: 'Tutarı yazılmamış'
+  };
+  const haricNedeni = (kod) => (HARIC_NEDENI[kod] && typeof WebDil !== 'undefined' ? WebDil.t(HARIC_NEDENI[kod]) : HARIC_NEDENI[kod] || kod);
   const esc = (v) => {
     if (typeof UI !== 'undefined' && typeof UI.esc === 'function') return UI.esc(v);
     return String(v ?? '')
@@ -660,7 +665,7 @@
           ${r.haric_belgeler?.length ? `<details style="margin-top:8px"><summary><b>Toplama girmeyen belgeler (${r.haric_belgeler.length})</b></summary>
             <div class="tablo-kaydir" style="margin-top:6px"><table><thead><tr><th>Belge</th><th>Tedarikçi</th><th>Tarih</th><th>Neden</th><th class="num">Tutar</th><th></th></tr></thead><tbody>
               ${r.haric_belgeler.map((h) => `<tr><td>${esc(h.fatura_no || `#${h.id}`)}</td><td>${esc(h.tedarikci_ad || '—')}</td><td>${esc(tarihBicim(h.tarih))}</td>
-                <td><span class="badge warn">${esc(h.neden)}</span></td><td class="num">${h.toplam != null ? tlBicim(h.toplam, h.para_birimi || 'TRY') : '—'}</td>
+                <td><span class="badge warn">${esc(haricNedeni(h.neden))}</span></td><td class="num">${h.toplam != null ? tlBicim(h.toplam, h.para_birimi || 'TRY') : '—'}</td>
                 <td>${h.kaynak === 'fatura' ? `<button type="button" class="secondary" data-rapor-fatura="${h.id}">Aç</button>` : ''}</td></tr>`).join('')}
             </tbody></table></div></details>` : ''}
         </div>`;
