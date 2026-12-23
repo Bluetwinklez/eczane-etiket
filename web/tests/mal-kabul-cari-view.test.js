@@ -35,7 +35,7 @@ for (const [secim, fiyat] of [['haric', 100], ['dahil', 110]]) {
       UI: { kilitli: (f) => f, esc: String, tl: (n) => `${n} TL`, tarih: String, bugun: () => '2026-01-10',
         openModal(html) { modal.innerHTML = html; return modal; }, closeModal() {},
         toast(metin, tur) { bildirimler.push({ metin, tur }); } },
-      WebDil: { t: (s) => s },
+      WebDil: { t: (s) => s }, SayiAlani: { engel: () => false },
       Api: {
         async get(yol) {
           if (yol === '/api/tedarikciler') return [{ id: 7, firma_adi: 'Sentetik Depo' }];

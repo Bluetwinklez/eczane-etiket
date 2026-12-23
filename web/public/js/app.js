@@ -400,12 +400,15 @@ const SAYFA_BETIKLERI = {
   destek: ['destek']
 };
 
+// Yalnızca bu görünümlerin kullandığı hesap dosyaları açılışta değil, görünümle birlikte ve ondan önce yüklenir.
+const GORUNUM_YARDIMCILARI = { hesaplamalar: '../hesap', etiketler: '../barkod', hediyeCekleri: '../barkod' };
 const SAYFA_BETIK_ISTEKLERI = new Map();
 const SAYFA_BETIK_SURUMU = document.currentScript ? new URL(document.currentScript.src).search : '';
 
 function sayfaBetiginiYukle(ad) {
   if (SAYFA_BETIK_ISTEKLERI.has(ad)) return SAYFA_BETIK_ISTEKLERI.get(ad);
-  const istek = new Promise((resolve, reject) => {
+  const yardimci = GORUNUM_YARDIMCILARI[ad];
+  const istek = Promise.all([yardimci && sayfaBetiginiYukle(yardimci), new Promise((resolve, reject) => {
     const betik = document.createElement('script');
     betik.src = `js/views/${ad}.js${SAYFA_BETIK_SURUMU}`;
     betik.async = false;
@@ -415,7 +418,7 @@ function sayfaBetiginiYukle(ad) {
       reject(new Error(WebDil.t('Sayfa betiği yüklenemedi.')));
     };
     document.head.appendChild(betik);
-  }).catch((err) => {
+  })]).catch((err) => {
     SAYFA_BETIK_ISTEKLERI.delete(ad);
     throw err;
   });
