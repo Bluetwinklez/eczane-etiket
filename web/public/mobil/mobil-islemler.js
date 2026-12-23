@@ -1604,6 +1604,8 @@ window.EczamEklenti = (M) => {
     });
   }
   M.oturumHazir?.push(bekleyenFaturalariGonder);
+  // Android seçilen dosyayı ikinci kez okutmaz (NotReadableError): baytlar bir kez okunur, sonrası hep bu kopyadandır
+  const dosyaKopyasi = async (d) => new File([await d.arrayBuffer()], d.name, { type: d.type, lastModified: d.lastModified });
   function blobBase64(blob) {
     return blob.arrayBuffer().then((tampon) => {
       const ham = new Uint8Array(tampon);
@@ -3026,8 +3028,7 @@ window.EczamEklenti = (M) => {
             break;
           }
           try {
-            // Galeriden seçilen dosya sonradan okunamayabilir (Android): baytları hemen kopyalanır
-            const d = new File([await secilen.arrayBuffer()], secilen.name, { type: secilen.type, lastModified: secilen.lastModified });
+            const d = await dosyaKopyasi(secilen);
             const { gorsel, uyarilar } = await faturaSayfasiHazirla(d);
             if (!gecerliTaslak()) return;
             if (taslak.sayfalar.length >= 6) {
@@ -3068,15 +3069,16 @@ window.EczamEklenti = (M) => {
       ekle(dosyalar);
     });
     pdfGirdi.addEventListener('change', async (e) => {
-      const d = e.target.files[0];
+      const secilen = e.target.files[0];
       e.target.value = '';
-      if (!d || !gecerliTaslak() || taslak.gonderiliyor || taslak.sayfaEkleniyor) return;
+      if (!secilen || !gecerliTaslak() || taslak.gonderiliyor || taslak.sayfaEkleniyor) return;
       const kalan = 6 - taslak.sayfalar.length;
       if (kalan <= 0) return toast('En fazla 6 sayfa');
       taslak.sayfaEkleniyor = true;
       taslagiYenile();
       toast('PDF sayfaları hazırlanıyor…');
       try {
+        const d = await dosyaKopyasi(secilen);
         const r = await pdfSayfalari(d, kalan);
         if (!gecerliTaslak()) return;
         const eklenecek = r.sayfalar.slice(0, Math.max(0, 6 - taslak.sayfalar.length));
