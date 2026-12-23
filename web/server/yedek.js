@@ -265,7 +265,8 @@ function geriYukle(tablolar, ayarlar) {
       const satirlar = tablolar[tablo];
       if (!Array.isArray(satirlar) || satirlar.length === 0) continue;
       const k = kolonlar[tablo];
-      const insert = db.prepare(`INSERT INTO ${tablo} (${k.join(', ')}) VALUES (${k.map(() => '?').join(', ')})`);
+      // Sütun adı SQL sözcüğü olabilir (musteri_gruplari.limit): tırnaksız yazılırsa ortak hesap içeren yedek geri yüklenemez
+      const insert = db.prepare(`INSERT INTO ${tablo} (${k.map((ad) => `"${ad}"`).join(', ')}) VALUES (${k.map(() => '?').join(', ')})`);
       for (const satir of satirlar) {
         insert.run(...k.map((ad) => (satir[ad] === undefined ? null : satir[ad])));
         satirSayisi++;

@@ -7,7 +7,7 @@ const { disIslem } = require('./icIslem');
 // Buraya yalnız yanıtını await etmeden res.json ile veren uçlar eklenir; gövdesini kendisi okuyan (ham dosya) uçlar eklenmez.
 const KORUNAN = new RegExp(`^/api/(?:${[
   'satislar(?:/bekleyen(?:/N/geri-al)?)?', 'iadeler(?:/iptal/N)?', 'e-arsiv/satis/N',
-  'hediye-cekleri(?:/N/iptal)?', 'veresiye/N/(?:tahsilat|plan)', 'ozel-sigorta/kurumlar(?:/N/tahsilat)?',
+  'hediye-cekleri(?:/N/iptal)?', 'veresiye(?:/N/(?:tahsilat|plan)|/tahsilat/N/geri-al)', 'ozel-sigorta/kurumlar(?:/N/tahsilat)?',
   'musteriler(?:/N/birlestir)?', 'musteri-gruplari(?:/N/tahsilat)?', 'takip/(?:raporlar|olcumler)',
   'kasa-kapanislari(?:/hareketler)?', 'giderler(?:/faturadan)?', 'cek-senet',
   'tedarikciler(?:/kampanyalar|/N/(?:hareketler|avans-dagit))?', 'muhasebe/(?:alis-iadesi|hareket/N/ters-islem)',

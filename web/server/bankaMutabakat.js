@@ -1,12 +1,13 @@
 // Banka mutabakati: ekstre hareketi icin programdaki karsilik adaylari ve otomatik eslestirme.
-// Giris: POS gunu (kart tahsilati, komisyon payi kesilmis olabilir), ozel sigorta tahsilati, alinan cek/senet.
+// Giris: POS gunu (kart tahsilati, komisyon payi kesilmis olabilir), ozel sigorta tahsilati, veresiye havalesi, alinan cek/senet.
 // Cikis: tedarikci odemesi (havale), gider, verilen cek/senet.
 const { db } = require('./db');
+const { gecerliTahsilat } = require('./cari');
 
 const y2 = (n) => Math.round(n * 100) / 100;
 const PENCERE = 5; // gun
 const KOMISYON_EN_FAZLA = 0.05; // POS'ta bankanin kestigi en yuksek oran
-const TIPLER = { pos: 'POS günü', sgk_odeme: 'SGK ödemesi', sigorta_tahsilat: 'Özel sigorta ödemesi', cek_senet: 'Çek/senet', tedarikci_odeme: 'Tedarikçi ödemesi', gider: 'Gider' };
+const TIPLER = { pos: 'POS günü', sgk_odeme: 'SGK ödemesi', sigorta_tahsilat: 'Özel sigorta ödemesi', veresiye_havale: 'Veresiye havalesi', cek_senet: 'Çek/senet', tedarikci_odeme: 'Tedarikçi ödemesi', gider: 'Gider' };
 
 function gunEkle(gun, n) {
   const d = new Date(gun + 'T00:00:00Z');
@@ -28,10 +29,24 @@ function kopuklariCoz(subeId, zorla = []) {
     WHERE h.sube_id = ? AND h.durum = 'eslesti' AND (
       (h.eslesme_tip = 'gider' AND NOT ${var_('giderler', '')})
       OR (h.eslesme_tip = 'sigorta_tahsilat' AND NOT ${var_('sigorta_tahsilatlari', '')})
+      OR (h.eslesme_tip = 'veresiye_havale' AND COALESCE(ABS(h.tutar - (SELECT SUM(k.tutar) FROM cari_hareketler k
+        WHERE (k.id = CAST(h.eslesme_ref AS INTEGER) OR k.toplu_tahsilat_no = CAST(h.eslesme_ref AS INTEGER))
+          AND k.sube_id = h.sube_id AND k.odeme_tipi = 'havale' AND ${gecerliTahsilat('k')})) >= 0.005, 1))
       OR (h.eslesme_tip = 'cek_senet' AND NOT ${var_('cek_senetler', " AND k.yon = CASE WHEN h.tutar > 0 THEN 'alinan' ELSE 'verilen' END AND k.durum IN ('portfoyde', CASE WHEN h.tutar > 0 THEN 'tahsil_edildi' ELSE 'odendi' END)")})
       OR (h.eslesme_tip = 'tedarikci_odeme' AND NOT ${var_('tedarikci_hareketleri', ` AND k.tip = 'odeme' AND ${tersKayitsiz('k')}`)})
       OR (h.eslesme_tip = ? AND h.eslesme_ref = ?)
     )`).run(subeId, zorla[0] ?? null, zorla[1] == null ? null : String(zorla[1])).changes;
+}
+
+// POS: bankaya geçen tutar günün net kartına eşit ya da en çok komisyon kadar eksiktir
+const posUyar = (tutar, kart) => kart > 0 && (Math.abs(tutar - kart) < 0.01 || (tutar < kart && tutar >= kart * (1 - KOMISYON_EN_FAZLA)));
+
+// Kart tahsilatı geri alınınca günün kart toplamı değişir; artık uymayan POS eşleşmesi "bekliyor" olur
+function posKopuguCoz(subeId, gun) {
+  const { kasaHesapla } = require('./routes/muhasebe');
+  const kart = kasaHesapla(subeId, gun, gun)[0]?.kart || 0;
+  const eslesen = db.prepare("SELECT tutar FROM banka_hareketleri WHERE sube_id = ? AND durum = 'eslesti' AND eslesme_tip = 'pos' AND eslesme_ref = ?").get(subeId, gun);
+  return eslesen && !posUyar(eslesen.tutar, kart) ? kopuklariCoz(subeId, ['pos', gun]) : 0;
 }
 
 function kullanilanlar(subeId, haricId) {
@@ -45,20 +60,26 @@ function adaylar(subeId, h) {
   const bit = gunEkle(h.tarih, PENCERE);
   const tutar = Math.abs(h.tutar);
   const liste = [];
-  const ekle = (tip, ref, tarih, t, aciklama) => {
+  // not: eşleşme notunda kalacak metin (kişi adı anonimleştirmeden sonra notta kalmasın diye ayrı verilebilir)
+  const ekle = (tip, ref, tarih, t, aciklama, not = aciklama) => {
     const fark = y2(tutar - t);
-    liste.push({ tip, tip_adi: TIPLER[tip], ref: String(ref), tarih, tutar: y2(t), aciklama, fark, kesin: Math.abs(fark) < 0.01 });
+    liste.push({ tip, tip_adi: TIPLER[tip], ref: String(ref), tarih, tutar: y2(t), aciklama, not, fark, kesin: Math.abs(fark) < 0.01 });
   };
   const esit = 'ABS(tutar - ?) < 0.005';
   if (h.tutar > 0) {
     // POS: gunun net kart tahsilati; banka komisyonu kesip yatirmis olabilir
     const { kasaHesapla } = require('./routes/muhasebe');
     for (const g of kasaHesapla(subeId, bas, h.tarih)) {
-      if (!(g.kart > 0)) continue;
-      if (Math.abs(tutar - g.kart) < 0.01 || (tutar < g.kart && tutar >= g.kart * (1 - KOMISYON_EN_FAZLA))) ekle('pos', g.tarih, g.tarih, g.kart, 'Kart tahsilatı (satış, tahsilat, iade dahil)');
+      if (posUyar(tutar, g.kart)) ekle('pos', g.tarih, g.tarih, g.kart, 'Kart tahsilatı (satış, tahsilat, iade dahil)');
     }
     for (const r of db.prepare(`SELECT t.id, t.tarih, t.tutar, k.ad FROM sigorta_tahsilatlari t JOIN sigorta_kurumlari k ON k.id = t.kurum_id WHERE t.sube_id = ? AND t.tarih BETWEEN ? AND ? AND ${esit.replace('tutar', 't.tutar')}`).all(subeId, bas, bit, tutar)) {
       ekle('sigorta_tahsilat', r.id, r.tarih, r.tutar, r.ad);
+    }
+    const { sqlYerelGun } = require('./zaman');
+    for (const r of db.prepare(`SELECT COALESCE(c.toplu_tahsilat_no, c.id) AS ref, MIN(${sqlYerelGun('c.tarih')}) AS g, SUM(c.tutar) AS t, COUNT(*) AS n, MIN(m.ad_soyad) AS ad
+        FROM cari_hareketler c JOIN musteriler m ON m.id = c.musteri_id WHERE c.sube_id = ? AND c.odeme_tipi = 'havale' AND ${gecerliTahsilat('c')}
+          AND ${sqlYerelGun('c.tarih')} BETWEEN ? AND ? GROUP BY ref HAVING ABS(SUM(c.tutar) - ?) < 0.005`).all(subeId, bas, bit, tutar)) {
+      ekle('veresiye_havale', r.ref, r.g, r.t, r.n > 1 ? `${r.ad} ve ${r.n - 1} kişi (ortak hesap)` : r.ad, `Hesap hareketi #${r.ref}`);
     }
     for (const r of require('./sgkAlacak').bankaAdaylari(subeId, bas, bit, tutar)) ekle('sgk_odeme', r.id, r.tarih, r.tutar_kurus / 100, r.metin);
     for (const r of db.prepare(`SELECT id, COALESCE(durum_tarihi, vade_tarihi) AS g, tutar, taraf, tur FROM cek_senetler WHERE sube_id = ? AND yon = 'alinan' AND durum IN ('portfoyde', 'tahsil_edildi') AND substr(COALESCE(durum_tarihi, vade_tarihi), 1, 10) BETWEEN ? AND ? AND ${esit}`).all(subeId, bas, bit, tutar)) {
@@ -94,9 +115,9 @@ function otomatikEslestir(subeId, hesapId, kullaniciId) {
   let n = 0;
   for (const { h, kesin } of oneriler) {
     if (kesin.length !== 1 || sayac.get(`${kesin[0].tip}:${kesin[0].ref}`) !== 1) continue;
-    n += yaz.run(kesin[0].tip, kesin[0].ref, `Otomatik: ${kesin[0].tip_adi} · ${kesin[0].aciklama || ''}`.slice(0, 200), kullaniciId, h.id).changes;
+    n += yaz.run(kesin[0].tip, kesin[0].ref, `Otomatik: ${kesin[0].tip_adi} · ${kesin[0].not || ''}`.slice(0, 200), kullaniciId, h.id).changes;
   }
   return n;
 }
 
-module.exports = { adaylar, otomatikEslestir, kopuklariCoz, TIPLER };
+module.exports = { adaylar, otomatikEslestir, kopuklariCoz, posKopuguCoz, TIPLER };
