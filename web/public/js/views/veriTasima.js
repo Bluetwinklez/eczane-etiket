@@ -1397,7 +1397,7 @@
     const tekrar = govde.querySelector('#vt-aktarim-tekrar');
     tekrar.addEventListener('click', () => aktarimiIzle(container, is));
     const iptal = govde.querySelector('#vt-aktarim-iptal');
-    iptal.addEventListener('click', UI.kilitli(async () => {
+    iptal?.addEventListener('click', UI.kilitli(async () => {
       iptal.disabled = true;
       try {
         await Api.post(`/api/veri-tasima/aktarim/${is.id}/iptal`);
@@ -1448,7 +1448,7 @@
         cubuk.value = r.islenen;
         yazi.textContent = `${r.islenen.toLocaleString('tr-TR')} / ${r.toplam.toLocaleString('tr-TR')} satır işlendi`;
         if (r.iptal_istendi) yazi.textContent = cev('İptal ediliyor; yazılan geçmiş satışlar siliniyor…');
-        iptal.hidden = !r.iptal_edilebilir;
+        if (iptal) iptal.hidden = !r.iptal_edilebilir;
         if (r.durum === 'tamamlandi' || r.durum === 'kesildi') {
           bekleyenAktarim = null;
           sessionStorage.removeItem(AKTARIM_ANAHTARI);
@@ -1895,7 +1895,7 @@
         </tbody></table></div>
         ${aktarimlar.some((a) => a.sayilar?.gecmis_satis) ? `<button type="button" class="secondary" data-eslesmeyen style="margin-top:8px">${cev('Eşleşmeyen ürünleri göster')}</button>` : ''}
       </div>`;
-      kutu.querySelector('[data-eslesmeyen]')?.addEventListener('click', UI.kilitli(() => eslesmeyenleriGoster(container)));
+      kutu.querySelectorAll('[data-eslesmeyen]').forEach((btn) => btn.addEventListener('click', UI.kilitli(() => eslesmeyenleriGoster(container))));
       kutu.querySelectorAll('[data-gecmis-ozet]').forEach((btn) => {
         btn.addEventListener('click', () => {
           const a = aktarimlar.find((x) => x.id === Number(btn.dataset.gecmisOzet));
@@ -1914,14 +1914,15 @@
           bekleyenGeriAlmalar.add(a.id);
           btn.disabled = true;
           try {
-            const onizleme = await Api.get(`/api/veri-tasima/aktarimlar/${a.id}/geri-al-onizleme${cokSubeli() ? `?sube_id=${sube}` : ''}`);
+            // Geçmiş satış varsa ne kalkacağı önce gösterilir
+            const onizleme = a.sayilar?.gecmis_satis && await Api.get(`/api/veri-tasima/aktarimlar/${a.id}/geri-al-onizleme${cokSubeli() ? `?sube_id=${sube}` : ''}`);
             const onay = await onayPenceresi(
               container,
               'Aktarımı geri al',
               `${cokSubeli() ? cev('Hedef şube: {sube}.', { sube: subeAdi() }) + ' ' : ''}"${a.dosya_adi}" aktarımı geri alınacak: yeni eklenen kayıtlar silinir, güncellenen kayıtlar eski değerine döner. Satış yapılan, değişen veya mali hareketi olan kayıtlar korunur. Devam edilsin mi?`,
               'Evet, geri al',
               true,
-              geriAlmaDokumHtml(onizleme)
+              onizleme ? geriAlmaDokumHtml(onizleme) : ''
             );
             if (!onay) return;
             await SayfaIsleri.izle(container, async () => {
