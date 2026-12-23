@@ -1902,12 +1902,13 @@
       islem ? (secim === 'sorgu' ? 'Ürün sorgula' : 'Notlar’a aktar') : 'Tara',
       'tara',
       `${islem ? '' : '<div class="cipler"><button class="hap secili" data-mod="notlar">Notlar</button><button class="hap" data-mod="sorgu">Sorgu</button><a class="hap" href="#/raf-sayim">Raf sayımı</a></div>'}
-      <div id="sayim-bilgi"></div><button class="hap" id="qr-toplu">Toplu okumayı aç</button><button class="hap" id="qr-liste" hidden>Okunan kodlar (0)</button>
       <div class="kamera kapali" id="kamera"><div>Kamera hazırlanıyor…</div></div>
       <form id="elle-form" style="display:flex;gap:10px">
         <input class="alan" id="elle" inputmode="search" placeholder="Barkod yazın veya karekod yapıştırın" aria-label="Barkod" autocomplete="off" />
         <button class="yuvarlak" style="background:var(--yesil);width:56px;height:56px" type="submit" aria-label="Ara">${svg('ara')}</button>
-      </form>`,
+      </form>
+      <div class="tara-alt"><button class="hap" id="qr-toplu">Toplu okumayı aç</button><button class="hap" id="qr-liste" hidden>Okunan kodlar (0)</button></div>
+      <div id="sayim-bilgi"></div>`,
       { geri: islem }
     );
     const kameraAlani = $('#kamera');
@@ -1919,7 +1920,7 @@
     const modGuncelle = () => {
       uyg.querySelectorAll('[data-mod]').forEach((b) => b.classList.toggle('secili', b.dataset.mod === mod));
       $('#qr-toplu').hidden = mod !== 'notlar';
-      $('#sayim-bilgi').innerHTML = mod === 'notlar' ? '<p>Okunan kodu Notlar’a göndermek için paylaşım menüsünden Notlar’ı seçin. Kod Eczam’a kaydedilmez.</p>' : '';
+      $('#sayim-bilgi').innerHTML = mod === 'notlar' ? '<p class="alt-yazi">Okunan kod Eczam’a kaydedilmez; paylaşım menüsünden Notlar’a gönderilir.</p>' : '';
     };
     uyg.querySelectorAll('[data-mod]').forEach((b) =>
       b.addEventListener('click', () => {
@@ -1940,6 +1941,7 @@
           <p>Paylaşım menüsünden Notlar’ı seçin. Kodlar yalnızca bu ekranda tutulur.</p><button class="hap siyah" id="qr-paylas">Notlar’a gönder</button>
           <button class="hap" id="qr-kopyala">Kopyala</button><button class="hap" id="qr-devam">Yeni kod oku</button><button class="hap" id="qr-temizle">Listeyi temizle</button>`);
         $('#qr-metin', perde).value = metin;
+        $('#qr-paylas', perde).hidden = !paylasimVar();
         const observer = new MutationObserver(() => { if (!perde.isConnected) { notAcik = false; observer.disconnect(); } });
         observer.observe(document.body, { childList: true });
         $('#qr-devam', perde).onclick = () => { perde.remove(); notAcik = false; };
@@ -1951,7 +1953,7 @@
           } catch (e) { if (e.name !== 'AbortError') toast('Paylaşılamadı. Kodu kopyalayabilirsiniz.'); }
         };
         $('#qr-kopyala', perde).onclick = async () => {
-          try { await navigator.clipboard.writeText(metin); toast('Kod kopyalandı'); }
+          try { await metniKopyala(metin); toast('Kod kopyalandı'); }
           catch { $('#qr-metin', perde).select(); toast('Seçili metni kopyalayın'); }
         };
     };
@@ -2305,12 +2307,11 @@
       'Bildirimler',
       'bildirim',
       `${cevrimdisiNot(d)}
-      <button class="hap siyah" id="sicaklik-ac" style="margin-bottom:16px">❄️ Soğuk zincir ölçümü gir</button>
       ${
         d.ogeler.length || fb.olaylar.length
           ? d.ogeler
               .map(
-                (o) => `<div class="kart ${SEVIYE_RENK[o.seviye] || 'bg-krem'}" style="padding:14px 16px"><div style="display:flex;gap:12px;align-items:center">
+                (o) => `<div class="kart bildirim-kart ${SEVIYE_RENK[o.seviye] || 'bg-krem'}"><div style="display:flex;gap:12px;align-items:center">
                   <div style="flex:1"><h2 style="font-size:17px;margin:0 0 2px">${esc(o.baslik)}</h2><div style="font-weight:600;font-size:13.5px">${esc(o.aciklama)}</div></div>
                   <span class="rozet" style="font-size:16px">${o.sayi}</span></div></div>`
               )
@@ -2320,13 +2321,13 @@
       ${fb.olaylar.length ? `<section id="fb-liste" style="margin-top:8px">
         <div style="display:flex;align-items:center;gap:8px;margin:8px 0"><h2 style="font-size:18px;margin:0;flex:1">Fatura bildirimleri</h2>
         ${fb.okunmamis && !d.__onbellekten ? '<button class="hap" id="fb-hepsi">Tümünü okundu say</button>' : ''}</div>
-        <p class="alt-yazi" style="margin:0 0 8px">Telefon bildirimi kapalı olsa da fatura bildirimleri burada listelenir.</p>
-        ${fb.olaylar.map((o) => `<div class="kart ${o.durum === 'cozuldu' ? 'bg-yesil' : SEVIYE_RENK[o.seviye] || 'bg-krem'}" style="padding:14px 16px">
+        ${fb.olaylar.map((o) => `<div class="kart ${o.durum === 'cozuldu' ? 'bg-yesil' : SEVIYE_RENK[o.seviye] || 'bg-krem'} bildirim-kart">
           <h2 style="font-size:16px;margin:0 0 2px">${o.okundu ? '' : '• '}${esc(o.baslik)}</h2>
           <div style="font-weight:600;font-size:13.5px">${esc(o.aciklama)}</div>
           ${o.cozum ? `<div style="font-size:13px;margin-top:4px">${esc(o.cozum)}</div>` : ''}
           ${o.okundu || d.__onbellekten ? '' : `<button class="hap" style="margin-top:8px" data-fb-okundu="${Number(o.id)}">Okundu</button>`}
-        </div>`).join('')}</section>` : ''}`
+        </div>`).join('')}</section>` : ''}
+      <div class="alt-eylem"><button class="hap siyah" id="sicaklik-ac">Soğuk zincir ölçümü gir</button></div>`
     );
     const okunduGonder = async (adres) => {
       try {
@@ -2397,7 +2398,7 @@
     if (!hedef.isConnected || !t.turler.length) return;
     hedef.hidden = false;
     const vadeVar = t.turler.some((x) => x.kod === 'vade_yaklasiyor');
-    hedef.innerHTML = `<h3>Fatura bildirimleri</h3>
+    hedef.innerHTML = `<summary>Fatura bildirimleri</summary>
       <form data-fatura-tercih>
         ${t.turler.map((x) => `<label class="satir"><span>${esc(x.ad)}</span><input type="checkbox" name="tur" value="${esc(x.kod)}" ${x.acik ? 'checked' : ''} /></label>`).join('')}
         ${vadeVar ? `<p class="alt-yazi" style="margin:10px 0 4px">Vade hatırlatması</p>
@@ -2483,13 +2484,13 @@
         : durum ? 'Bu uygulama sürümünde telefon bildirimi yok.'
           : 'Telefon bildirimi için uygulamayı güncelleyin ve bilgisayarın QR koduyla bağlanın.';
       hedef.hidden = false;
-      hedef.innerHTML = `<h3>Telefon bildirimleri</h3><p class="alt-yazi">${neden}</p>`;
+      hedef.innerHTML = `<summary>Telefon bildirimleri</summary><p class="alt-yazi">${neden}</p>`;
       return;
     }
     if (!ayar.aktif) return;
     const bagli = yerel(PUSH_CIHAZ, null)?.kullanici === oturum.kullanici?.id;
     hedef.hidden = false;
-    hedef.innerHTML = `<h3>Telefon bildirimleri</h3>
+    hedef.innerHTML = `<summary>Telefon bildirimleri</summary>
       <form data-push-tercihleri>
         ${Object.entries(PUSH_BASLIK).filter(([k]) => oturum.kullanici.rol !== 'kasiyer' || k === 'kritik_stok')
           .map(([k, baslik]) => `<label class="satir"><span>${baslik}</span><input type="checkbox" name="${k}" ${ayar.tercihler[k] ? 'checked' : ''} /></label>`).join('')}
@@ -2544,8 +2545,7 @@
     );
     const kopyala = async (metin, mesaj) => {
       try {
-        if (!navigator.clipboard?.writeText) throw new Error('yok');
-        await navigator.clipboard.writeText(metin);
+        await metniKopyala(metin);
         toast(mesaj);
       } catch {
         toast('Kopyalanamadı; metni seçip kopyalayabilirsiniz.');
@@ -2558,7 +2558,8 @@
   }
 
   async function sertifikaProfili(hedef) {
-    if (!hedef) return;
+    // Safari sertifikası uygulamanın içinde işe yaramaz; yalnız tarayıcıda gösterilir
+    if (!hedef || androidKabugu() || ['ios', 'android'].includes(window.Capacitor?.getPlatform?.())) return;
     const veri = await get('/api/mobil/sertifika');
     if (!hedef.isConnected || !veri?.ca_indirilebilir) return;
     hedef.hidden = false;
@@ -2586,33 +2587,32 @@
     cerceve(
       'Profil',
       'profil',
-      `<section class="kart bg-krem" style="text-align:center">
-        <span class="yuvarlak" style="background:var(--yesil);width:84px;height:84px;font-size:28px;margin:0 auto 10px;display:flex;pointer-events:none">${esc(baslar(u.ad_soyad))}</span>
-        <h2 style="margin:0">${esc(u.ad_soyad)}</h2><p class="alt-yazi" style="margin:4px 0 0">${esc(u.rol)} · ${esc(u.kullanici_adi)}</p>
-      </section>
-      <section class="kart">
-        <div class="satir"><div class="ad">Bekleyen kayıtlar<small>Bağlantı gelince gönderilir${rafBekleyenToplam ? ` · Raf sayımı: ${rafBekleyenToplam}` : ''}</small></div><span class="rozet ${toplamBekleyen ? 'sari' : 'yesil'}" id="kuyruk-rozet">${toplamBekleyen}</span></div>
+      `<section class="kart liste-kart">
+        <div class="satir"><span class="yuvarlak avatar" aria-hidden="true">${esc(baslar(u.ad_soyad))}</span><div class="ad">${esc(u.ad_soyad)}<small>${esc(u.rol)} · ${esc(u.kullanici_adi)}</small></div></div>
         <div class="satir"><div class="ad">Bağlantı<small>${baglantiMetni}</small></div><span class="rozet ${baglantiRozet[0]}">${baglantiRozet[1]}</span></div>
-        <div class="satir"><div class="ad">Sürüm<small>Eczam Mobil 1.0</small></div></div>
+        <div class="satir"><div class="ad">Bekleyen kayıtlar<small>Bağlantı gelince gönderilir${rafBekleyenToplam ? ` · Raf sayımı: ${rafBekleyenToplam}` : ''}</small></div><span class="rozet ${toplamBekleyen ? 'sari' : 'yesil'}" id="kuyruk-rozet">${toplamBekleyen}</span></div>
+        ${bekleyen.length ? '<button class="hap siyah" id="p-gonder">Bekleyenleri şimdi gönder</button><button class="hap" id="p-bekleyen">Bekleyen kayıtları incele</button>' : ''}
+        ${rafBekleyenToplam ? '<a class="hap" href="#/raf-sayim">Bekleyen raf taslaklarını incele</a>' : ''}
+        ${bagliKurulum && !bagli ? '<button class="hap" id="p-yeniden-baglan">Bilgisayara yeniden bağlan</button>' : ''}
       </section>
-      <section class="kart" id="p-sertifika" hidden></section>
-      <section class="kart" id="p-push" hidden></section>
-      <section class="kart" id="p-fatura-bildirim" hidden></section>
-      <div style="display:grid;gap:12px">
-        ${bekleyen.length ? '<button class="hap" id="p-gonder">Bekleyenleri şimdi gönder</button><button class="hap" id="p-bekleyen">Bekleyen kayıtları incele</button>' : ''}
-        ${rafBekleyenToplam ? '<a class="hap" style="text-align:center;text-decoration:none" href="#/raf-sayim">Bekleyen raf taslaklarını incele</a>' : ''}
-        <div class="cipler" role="group" aria-label="Dil"><button class="hap ${window.EczamDil && EczamDil.dil === 'tr' ? 'secili' : ''}" data-dil="tr">Türkçe</button><button class="hap ${window.EczamDil && EczamDil.dil === 'en' ? 'secili' : ''}" data-dil="en">English</button></div>
-        <label>Tema<select id="p-tema" class="alan">
+      <section class="kart liste-kart">
+        <label class="satir"><span class="ad">Tema</span><select id="p-tema" class="alan">
           <option value="sistem">Cihaz teması</option><option value="light">Aydınlık</option><option value="dark">Karanlık</option>
         </select></label>
+        <div class="satir"><div class="ad">Dil</div><div class="cipler" role="group" aria-label="Dil"><button class="hap ${window.EczamDil && EczamDil.dil === 'tr' ? 'secili' : ''}" data-dil="tr">Türkçe</button><button class="hap ${window.EczamDil && EczamDil.dil === 'en' ? 'secili' : ''}" data-dil="en">English</button></div></div>
         <label class="satir"><span class="ad">Karekod menüsü</span><input type="checkbox" id="p-karekod-menu" ${karekodMenuAcik ? 'checked' : ''} /></label>
-        <a class="hap" style="text-align:center;text-decoration:none" href="/gizlilik.html">Gizlilik politikası</a>
+      </section>
+      <details class="kart liste-kart ek-secenek profil-bolum" id="p-push" hidden></details>
+      <details class="kart liste-kart ek-secenek profil-bolum" id="p-fatura-bildirim" hidden></details>
+      <section class="kart liste-kart profil-bolum" id="p-hesap" aria-label="Hesap ve uygulama">
+        <div id="p-sertifika" hidden></div>
         <button class="hap" id="p-sifre">Şifremi değiştir</button>
-        ${bagliKurulum && !bagli ? '<button class="hap" id="p-yeniden-baglan">Bilgisayara yeniden bağlan</button>' : ''}
         ${(window.Capacitor?.getPlatform?.() === 'android' || /Ecza(nem|m)App\//.test(navigator.userAgent)) ? '<button class="hap" id="p-sunucu">Sunucuyu değiştir</button>' : ''}
-        <button class="hap siyah" id="p-cikis">Çıkış yap</button>
+        <a class="hap" href="/gizlilik.html">Gizlilik politikası</a>
+        <button class="hap" id="p-cikis">Çıkış yap</button>
         <button class="hap" id="p-sil" style="background:var(--mercan)">Hesabım ve veri silme</button>
-      </div>`,
+        <p class="alt-yazi">Eczam Mobil 1.0</p>
+      </section>`,
       { geri: true }
     );
     sertifikaProfili($('#p-sertifika')).catch(() => {});
@@ -2839,7 +2839,7 @@
   });
   const oturumHazir = [];
   let sonHazirOturum;
-  const cekirdekYardimcilari = { gorunurYoklama, $, esc, tl, svg, get, post, put, katalogdaAra, mobilSatis, mobilIslemKimligi, turkiyeGunu, kuyrukKaydiSil, katalogKampanyalari: () => window.EczamKatalog.kampanyalar(katalogSahibi()).catch(() => null), katalogUrunu: (id) => window.EczamKatalog.urun(katalogSahibi(), id).catch(() => null), kapanisUyarisi, kuyruklaGonder, toast, sayfaAc, cerceve, hataKutusu, cevrimdisiNot, oturum, oturumTemizle, oturumHazir, oturumuKapat, sunucuErisiminiDogrula, bagliKurulumMu: () => Boolean(bagliKurulum), sunucuBagliMi: () => Boolean(cevrimiciMi && sunucuYanitVerdi), uyg, urunKarti, barkodCoz, kameraBaslat, paylasimVar, paylas, whatsAppAc, yerel, yerelYaz, ekranTemizle, ekranGuncelligi, karekodMenuAcik };
+  const cekirdekYardimcilari = { gorunurYoklama, $, esc, tl, svg, get, post, put, katalogdaAra, mobilSatis, mobilIslemKimligi, turkiyeGunu, kuyrukKaydiSil, katalogKampanyalari: () => window.EczamKatalog.kampanyalar(katalogSahibi()).catch(() => null), katalogUrunu: (id) => window.EczamKatalog.urun(katalogSahibi(), id).catch(() => null), kapanisUyarisi, kuyruklaGonder, toast, sayfaAc, cerceve, hataKutusu, cevrimdisiNot, oturum, oturumTemizle, oturumHazir, oturumuKapat, sunucuErisiminiDogrula, bagliKurulumMu: () => Boolean(bagliKurulum), sunucuBagliMi: () => Boolean(cevrimiciMi && sunucuYanitVerdi), uyg, urunKarti, barkodCoz, kameraBaslat, paylasimVar, paylas, metniKopyala, whatsAppAc, yerel, yerelYaz, ekranTemizle, ekranGuncelligi, karekodMenuAcik };
   if (typeof window.EczamEklenti === 'function') Object.assign(EKRANLAR, window.EczamEklenti(cekirdekYardimcilari));
   // Faturalar sekmesi (faturalar.js)
   if (typeof window.EczamFaturalar === 'function') Object.assign(EKRANLAR, window.EczamFaturalar(cekirdekYardimcilari));
