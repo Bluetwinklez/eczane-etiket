@@ -294,21 +294,32 @@ async function asamayaYaz({ yol, sifre, dizin }) {
       }
     });
     let sonrakiDenetim = 32 * MB;
+    // Okuma ortada kesilince akış (Node 22) asıl neden yerine şifre çözücünün hatasını verebilir: ilk neden saklanır.
+    let neden;
+    const denetle = (islem) => {
+      try {
+        islem();
+      } catch (err) {
+        neden = err;
+        throw err;
+      }
+    };
     // Dosyayı bundan sonra akış kapatır (hata olsa da).
     akis = fs.createReadStream(null, { fd, start: atla, highWaterMark: MB });
     try {
       await pipeline(akis, ...cozuculer, async (kaynak) => {
         for await (const parca of kaynak) {
-          ayirici.yaz(parca);
+          denetle(() => ayirici.yaz(parca));
           ozet.bayt += parca.length;
           if (ozet.bayt >= sonrakiDenetim) {
             sonrakiDenetim += 32 * MB;
-            alanDenetle(dizin, 0);
+            denetle(() => alanDenetle(dizin, 0));
           }
         }
-        ayirici.bitir();
+        denetle(() => ayirici.bitir());
       });
-    } catch (err) {
+    } catch (akisHatasi) {
+      const err = neden || akisHatasi;
       if (yerHatasiMi(err)) throw err;
       // Şifreli dosyada içerik ancak sonda doğrulanır; çözülemeyen veri de yanlış şifre ya da bozuk dosyadır.
       const nedenBelli = err.code === 'YEDEK_GECERSIZ' && err.message !== BOZUK && err.message !== TUR_YANLIS;
