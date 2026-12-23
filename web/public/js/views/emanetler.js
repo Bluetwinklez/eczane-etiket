@@ -86,12 +86,12 @@
           ? eczaneler
               .map(
                 (o) => `<tr><td>${UI.esc(o.karsi_eczane)}</td>
-                  <td class="num">${o.alinan_adet ? `${o.alinan_adet} kutu · ${UI.tl(o.borc_degeri)}` : '-'}</td>
-                  <td class="num">${o.verilen_adet ? `${o.verilen_adet} kutu · ${UI.tl(o.alacak_degeri)}` : '-'}</td>
+                  <td class="num">${o.alinan_adet ? WebDil.t('{adet} kutu · {tutar}', { adet: o.alinan_adet, tutar: UI.tl(o.borc_degeri) }) : '-'}</td>
+                  <td class="num">${o.verilen_adet ? WebDil.t('{adet} kutu · {tutar}', { adet: o.verilen_adet, tutar: UI.tl(o.alacak_degeri) }) : '-'}</td>
                   <td><a href="/api/emanetler/mutabakat?eczane=${encodeURIComponent(o.karsi_eczane)}" download>PDF</a> · <a href="/api/emanetler/mutabakat?format=csv&eczane=${encodeURIComponent(o.karsi_eczane)}" download>Excel</a></td></tr>`
               )
               .join('')
-          : '<tr><td colspan="4" class="empty-state">Açık emanet yok</td></tr>';
+          : `<tr><td colspan="4" class="empty-state">${WebDil.t('Açık emanet yok')}</td></tr>`;
         document.getElementById('em-tbody').innerHTML = emanetler.length
           ? emanetler
               .map(
@@ -101,7 +101,7 @@
                   <td>${UI.esc(e.karsi_eczane)}${e.telefon ? `<br><small>${UI.esc(e.telefon)}</small>` : ''}${e.karsi_gln ? `<br><small>GLN ${UI.esc(e.karsi_gln)} · ${UI.esc(WebDil.t(({ bekliyor: 'Yanıt bekliyor', kabul: 'Kabul kaydedildi', ret: 'Ret kaydedildi' })[e.kabul_durumu]))}</small>` : ''}</td>
                   <td>${UI.esc(e.ilac_adi)}</td>
                   <td class="num">${e.adet}${e.durum === 'acik' && (e.karekod_sayisi || e.acik_adet < e.adet) ? ` · ${e.acik_adet} ${WebDil.t('kutu açık')}` : ''}</td>
-                  <td>${e.durum === 'acik' ? '<span class="badge danger">Açık</span>' : `<span class="badge ok">Kapandı</span> <small>${e.kapanis_sekli === 'mahsup' ? 'mahsup' : 'ürün iadesi'}</small>`}${adimlar(e)}</td>
+                  <td>${e.durum === 'acik' ? '<span class="badge danger">Açık</span>' : `<span class="badge ok">Kapandı</span> <small>${WebDil.t(e.kapanis_sekli === 'mahsup' ? 'mahsup' : 'ürün iadesi')}</small>`}${adimlar(e)}</td>
                   <td>${UI.esc(e.notlar || '')}</td>
                   <td class="actions-col">${
                     e.durum === 'acik'
@@ -114,7 +114,7 @@
                 </tr>`
               )
               .join('')
-          : '<tr><td colspan="8" class="empty-state">Kayıt yok</td></tr>';
+          : `<tr><td colspan="8" class="empty-state">${WebDil.t('Kayıt yok')}</td></tr>`;
       };
 
       window.UrunSecici.kur(container);

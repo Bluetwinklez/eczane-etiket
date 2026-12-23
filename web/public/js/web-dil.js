@@ -2122,7 +2122,31 @@ const WebDil = (() => {
     "Aktif (kasada seçilebilir)": "Active (selectable at the till)",
     "Kurum adı": "Insurer name",
     "Vergi no (isteğe bağlı)": "Tax number (optional)",
-    "Ödeme vadesi (gün)": "Payment term (days)"
+    "Ödeme vadesi (gün)": "Payment term (days)",
+    "Yeni Emanet Kaydı": "New loan record",
+    "Yön": "Direction",
+    "Alınan (başka eczaneden aldık)": "Borrowed (we took it from another pharmacy)",
+    "Verilen (başka eczaneye verdik)": "Lent (we gave it to another pharmacy)",
+    "Karşı Eczane": "Other pharmacy",
+    "Eczane Bazında Açık Emanetler": "Open loans by pharmacy",
+    "Eczane": "Pharmacy",
+    "Bizim Borcumuz": "We owe",
+    "Alacağımız": "Owed to us",
+    "Mutabakat": "Reconciliation",
+    "Açık emanet yok": "No open loans",
+    "Verilen": "Lent",
+    "Kapandı": "Closed",
+    "mahsup": "offset",
+    "ürün iadesi": "product returned",
+    "Geri verdik": "We gave it back",
+    "Geri geldi": "It came back",
+    "Emanet kapatıldı": "Loan closed",
+    "Emanet kaydedildi, stok güncellendi": "Loan saved and stock updated",
+    "{adet} kutu · {tutar}": "{adet} box(es) · {tutar}",
+    "Ürün, barkod veya etken madde ara": "Search by product, barcode or active ingredient",
+    "Ürün ara": "Search for a product",
+    "Ürün sonuçları": "Product results",
+    "Alınan emanet stoğa girer, verilen emanet stoktan düşer. Kapatırken \"Geri verdik\" / \"Geri geldi\" seçilirse yazılan adet kadar stok ters işlenir; \"Mahsup\" (para veya başka ürünle kapandı) seçilirse stoğa dokunulmaz. Kalan kutular açık kalır.": "A borrowed item is added to stock and a lent item is removed from stock. If you close with \"We gave it back\" / \"It came back\", stock is reversed by the quantity you enter; with \"Offset\" (settled with money or another product) stock does not change. The remaining boxes stay open."
   };
 
   let dil = 'tr';
