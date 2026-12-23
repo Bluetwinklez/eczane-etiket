@@ -2099,6 +2099,7 @@ window.EczamEklenti = (M) => {
     let tedarikciSecimi = null;
     let alisDususuOnayi;
     let sktBosOnayi;
+    let depoOnayi;
 
     // Cariye işle / iptal et / stok girişini geri al: onay penceresi ve sonuç mesajıyla
     const islemAlaniniCiz = (veri) => {
@@ -2216,11 +2217,12 @@ window.EczamEklenti = (M) => {
                 return;
               }
               const depo = oniz.fatura?.tedarikci?.eslesen;
-              if (depo && depo.vkn_ile === false
+              if (depo && depo.vkn_ile === false && depoOnayi !== depo.id
                 && !window.confirm(`Fatura, “${depo.firma_adi}” tedarikçisiyle adla eşleşti, kontrol edin. Borç bu depoya yazılacak. Devam edilsin mi?`)) {
                 durumAyarla('bosta');
                 return;
               }
+              depoOnayi = depo?.id;
               teslimIstekAnahtari ??= window.FaturaIslemleri.teslimAnahtari();
               const kabul = await post('/api/mal-kabul', {
                 fatura_id: fatura.id,
@@ -2248,7 +2250,7 @@ window.EczamEklenti = (M) => {
               });
               teslimIstekAnahtari = null;
               tedarikciSecimi = null;
-              alisDususuOnayi = sktBosOnayi = undefined;
+              alisDususuOnayi = sktBosOnayi = depoOnayi = undefined;
               toast('Fatura stoğa alındı');
               await yukle();
               if (kabul?.fiyat_onerileri?.length) eslesmeDurumu.textContent = `Alış fiyatı değişti: ${kabul.fiyat_onerileri.map((o) => `${o.ad} ${tl(o.eski_alis)} → ${tl(o.yeni_alis)}`).join(', ')}`;
