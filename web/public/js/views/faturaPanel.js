@@ -83,7 +83,8 @@
     ['yarin', 'Yarın'],
     ['7', 'Önümüzdeki 7 gün'],
     ['15', 'Önümüzdeki 15 gün'],
-    ['30', 'Önümüzdeki 30 gün']
+    ['30', 'Önümüzdeki 30 gün'],
+    ['tumu', 'Bütün açık borçlar']
   ];
 
   function yerelBugun(simdi = new Date()) {
@@ -786,9 +787,13 @@
       const qs = new URLSearchParams();
       if (bas) qs.set('bas', bas);
       if (bit) qs.set('bit', bit);
+      qs.set('limit', '500');
       const d = await Api.get(`/api/faturalar/alis-gecmisi/depo-kiyasi?${qs.toString()}`);
       if (!container.isConnected) return;
       const urunler = d.urunler || [];
+      // KDV oranı farklı alışlar ayrı ortalanır; aynı adlı satırlar oranıyla ayırt edilir
+      const ayniAd = new Map();
+      for (const u of urunler) ayniAd.set(u.ad, (ayniAd.get(u.ad) || 0) + 1);
       container.innerHTML = `
         <div class="card" id="fa-kalemler-sekme">
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px">
@@ -797,16 +802,16 @@
           </div>
           ${urunler.length ? `<div class="tablo-kaydir"><table><thead><tr>
             <th>Ürün</th><th>Para</th><th class="num">Depo</th><th class="num">En Düşük Ort.</th><th class="num">En Yüksek Ort.</th><th class="num">Olası Tasarruf</th><th>Son Belge</th>
-          </tr></thead><tbody>${urunler.slice(0, 100).map((u) => {
+          </tr></thead><tbody>${urunler.map((u) => {
             const sonDepo = u.depolar?.[0];
             return `<tr>
-              <td><b>${esc(u.ad)}</b></td><td>${esc(u.para_birimi || 'TRY')}</td><td class="num">${u.depolar?.length || 0}</td>
-              <td class="num">${tlBicim(u.en_dusuk_maliyet, u.para_birimi || 'TRY')}</td>
-              <td class="num">${tlBicim(u.en_yuksek_maliyet, u.para_birimi || 'TRY')}</td>
+              <td><b>${esc(u.ad)}</b>${ayniAd.get(u.ad) > 1 && u.kdv_orani != null ? ` <small class="form-ipucu">KDV %${sayiBicim(u.kdv_orani)}</small>` : ''}</td><td>${esc(u.para_birimi || 'TRY')}</td><td class="num">${u.depolar?.length || 0}</td>
+              <td class="num">${tlBicim(u.en_dusuk_ortalama, u.para_birimi || 'TRY')}</td>
+              <td class="num">${tlBicim(u.en_yuksek_ortalama, u.para_birimi || 'TRY')}</td>
               <td class="num">${u.olasi_tasarruf > 0 ? tlBicim(u.olasi_tasarruf, u.para_birimi || 'TRY') : '—'}</td>
               <td>${sonDepo?.son_baglanti?.fatura_id ? `<button type="button" class="secondary" data-ac-fatura="${sonDepo.son_baglanti.fatura_id}">#${sonDepo.son_baglanti.fatura_id}</button>` : '—'}</td>
             </tr>`;
-          }).join('')}</tbody></table></div>` : '<p class="form-ipucu">Bu dönemde onaylı ürün alış satırı bulunamadı.</p>'}
+          }).join('')}</tbody></table></div>${d.toplam_urun > urunler.length ? `<p class="form-ipucu">${WebDil.t('İlk {n} ürün gösteriliyor; hepsi {t} ürün. Tarih aralığını daraltın.', { n: urunler.length, t: d.toplam_urun })}</p>` : ''}` : '<p class="form-ipucu">Bu dönemde onaylı ürün alış satırı bulunamadı.</p>'}
         </div>`;
       container.querySelectorAll('[data-ac-fatura]').forEach((b) =>
         b.addEventListener('click', () => faturaAc && faturaAc(Number(b.dataset.acFatura)))
@@ -822,10 +827,10 @@
     try {
       const [tedarikciler, ozet] = await Promise.all([
         Api.get('/api/tedarikciler'),
-        Api.get('/api/faturalar/ozet')
+        Api.get('/api/faturalar/ozet?kayitli=1')
       ]);
       if (!container.isConnected) return;
-      const faturaHarita = new Map((ozet.tedarikciler || []).map((t) => [(t.ad || '').toLocaleLowerCase('tr-TR'), t]));
+      const faturaHarita = new Map((ozet.kayitli_tedarikciler || []).map((t) => [t.id, t]));
       container.innerHTML = `
         <div class="card" id="fa-tedarikciler-sekme">
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px">
@@ -835,7 +840,7 @@
           ${tedarikciler.length ? `<div class="tablo-kaydir"><table><thead><tr>
             <th>Tedarikçi</th><th>Vade</th><th class="num">Fatura Sayısı</th><th class="num">Toplam (TL)</th><th>İşlem</th>
           </tr></thead><tbody>${tedarikciler.map((t) => {
-            const f = faturaHarita.get((t.firma_adi || '').toLocaleLowerCase('tr-TR'));
+            const f = faturaHarita.get(t.id);
             return `<tr>
               <td><b>${esc(t.firma_adi)}</b></td><td>${t.vade_gun ?? 30} gün</td>
               <td class="num">${f ? f.adet : 0}</td><td class="num">${f ? tlBicim(f.toplam) : '—'}</td>

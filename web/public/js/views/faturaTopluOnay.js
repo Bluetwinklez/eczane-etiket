@@ -64,13 +64,15 @@
       if (Array.isArray(err.data?.maddeler)) {
         return sonuc('elle', err.data.maddeler.filter((m) => m.sorun).map((m) => m.sorun_baslik || m.baslik).join('; ') || err.message);
       }
+      // Dakikalık istek sınırı: istek işlenmedi, bekleyip aynı faturayı yeniden denemek güvenlidir
+      if (err.status === 429) return { ...sonuc('hata', err.message), sinir: true };
       // Yazma isteğinin yanıtı hiç gelmediyse onaylanmış olabilir; "onaylanmadı" denmez.
       return sonuc('hata', yaziliyor && !err.status ? `${err.message}. ${t('Sonuç alınamadı; faturayı açıp durumuna bakın.')}` : err.message);
     }
   }
 
   // Sırayla çalışır. Durdurulunca süren fatura biter, kalanlar "calismadi" olarak döner; bir hata diğerlerini durdurmaz.
-  async function calistir(api, secimler, { stok = false, iptalMi = () => false, ilerleme = () => {} } = {}) {
+  async function calistir(api, secimler, { stok = false, iptalMi = () => false, ilerleme = () => {}, bekle = (ms) => new Promise((coz) => setTimeout(coz, ms)) } = {}) {
     const sonuclar = [];
     for (const [i, secim] of secimler.entries()) {
       if (iptalMi()) {
@@ -78,7 +80,13 @@
         continue;
       }
       ilerleme({ sira: i + 1, toplam: secimler.length, ad: secim.ad });
-      sonuclar.push(await birFatura(api, secim, stok));
+      let s = await birFatura(api, secim, stok);
+      for (let deneme = 0; s.sinir && deneme < 14 && !iptalMi(); deneme++) {
+        await bekle(5000);
+        s = await birFatura(api, secim, stok);
+      }
+      delete s.sinir;
+      sonuclar.push(s);
     }
     return sonuclar;
   }

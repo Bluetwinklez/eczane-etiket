@@ -139,12 +139,14 @@ function tahsisGorunumu(sube, tedarikciId, hareketler = cariHareketleri(sube, te
 function vadeListesi(faturalar, aralik, gun, bugun = yerelGun()) {
   const sinir = new Date(Date.parse(bugun + 'T00:00:00Z') + gun * 86400000).toISOString().slice(0, 10);
   const liste = faturalar.filter((f) => {
-    if (!f.vade || f.kalan <= 0) return false;
+    if (f.kalan <= 0) return false;
+    if (aralik === 'tumu') return true;
+    if (!f.vade) return false;
     if (aralik === 'gecikmis') return f.vade < bugun;
     if (aralik === 'bugun') return f.vade === bugun;
     if (aralik === 'yarin') return f.vade === sinir;
     return f.vade <= sinir && (!aralik || f.vade >= bugun);
-  }).map((f) => ({ ...f, gecikmis: f.vade < bugun }));
+  }).map((f) => ({ ...f, gecikmis: Boolean(f.vade && f.vade < bugun) }));
   const toplamlar = new Map();
   for (const f of liste) {
     toplamlar.set(f.para_birimi, (toplamlar.get(f.para_birimi) || 0n) + kurus(f.kalan));

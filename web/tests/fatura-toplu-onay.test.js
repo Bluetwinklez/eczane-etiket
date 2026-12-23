@@ -123,3 +123,15 @@ test('yalnız onaylanabilir faturalar seçilir; toplam para birimine göre kuru�
   assert.deepEqual(T.toplamlar([x(0.1, 'TRY'), x(0.2, null), x(0.05, 'TRY', 'iade'), x(5, 'USD')]),
     [{ para: 'TRY', kurus: 25 }, { para: 'USD', kurus: 500 }]);
 });
+
+test('dakikalık istek sınırına takılan fatura hata sayılmaz; beklenip yeniden denenir', async () => {
+  const secim = await secimler(await fatura(), await fatura());
+  const api = apiYap(eczaci);
+  let ret = 2;
+  const sinirli = { get: api.get, put: (u, g) => (ret-- > 0 ? Promise.reject(Object.assign(new Error('İstek sınırına ulaşıldı.'), { status: 429 })) : api.put(u, g)) };
+  const beklemeler = [];
+  const s = await T.calistir(sinirli, secim, { bekle: async (ms) => { beklemeler.push(ms); } });
+  assert.deepEqual(s.map((x) => x.tur), ['onay', 'onay']);
+  assert.equal(beklemeler.length, 2);
+  assert.ok(secim.every((x) => satir(x.id).durum === 'onaylandi'));
+});

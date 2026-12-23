@@ -1425,7 +1425,8 @@ function listeSorgusu(subeId, query) {
     p.push(JSON.stringify(OSS.odemeDurumuFaturalari(subeId, odemeDurumu)));
   }
   const tedarikci = tekDeger(query.tedarikci).slice(0, 200);
-  if (tedarikci) (kosul.push("COALESCE(tedarikci_ad, '') = ?"), p.push(tedarikci === '—' ? '' : tedarikci));
+  // Kayıtlı tedarikçi seçildiyse belgede unvanı başka yazılan ama vergi numarası aynı faturalar da gelir
+  if (tedarikci) (kosul.push(`(COALESCE(tedarikci_ad, '') = ? OR tedarikci_vkn IN (SELECT vergi_no FROM tedarikciler WHERE firma_adi = ? AND vergi_no <> ''))`), p.push(tedarikci === '—' ? '' : tedarikci, tedarikci));
   const alan = Object.hasOwn(SIRALAMA, tekDeger(query.sirala)) ? tekDeger(query.sirala) : 'tarih';
   const yon = tekDeger(query.yon) === 'artan' ? 'ASC' : 'DESC';
   return { where: kosul.join(' AND '), p, alan: SIRALAMA[alan], yon, sira: `${SIRALAMA[alan]} ${yon}, id ${yon}` };
@@ -1650,6 +1651,14 @@ router.get('/ozet', faturaYetki('goruntule'), (req, res) => {
             ROUND(COALESCE(SUM(CASE WHEN ${PARA_SQL} = 'TRY' AND ${MUKERRER_ID_SQL} IS NULL THEN ${ISARET} * toplam END), 0), 2) AS toplam
      FROM faturalar WHERE sube_id = ? AND iptal_tarihi IS NULL GROUP BY 1 ORDER BY adet DESC, ad LIMIT 200`
   ).all(req.user.sube_id);
+  // Tedarikçiler sekmesi: kayıtlı tedarikçinin faturaları, süzgeçle aynı kurala göre (ad ya da vergi numarası)
+  const kayitli_tedarikciler = tekDeger(req.query.kayitli) !== '1' ? undefined : db.prepare(
+    `SELECT t.kid AS id, COUNT(*) AS adet,
+            ROUND(COALESCE(SUM(CASE WHEN ${PARA_SQL} = 'TRY' AND ${MUKERRER_ID_SQL} IS NULL THEN ${ISARET} * toplam END), 0), 2) AS toplam
+     FROM faturalar JOIN (SELECT id AS kid, firma_adi AS kad, NULLIF(vergi_no, '') AS kvkn FROM tedarikciler) t
+       ON tedarikci_ad = t.kad OR tedarikci_vkn = t.kvkn
+     WHERE sube_id = ? AND iptal_tarihi IS NULL GROUP BY t.kid`
+  ).all(req.user.sube_id);
   // Bu aralikta yuklenen ama fatura tarihi baska doneme dusen faturalar listede gorunmez; ekranda haber verilir
   let aralikDisi = 0;
   const bas = tekDeger(req.query.bas);
@@ -1667,7 +1676,7 @@ router.get('/ozet', faturaYetki('goruntule'), (req, res) => {
     bas, bit, faturaSuzgeci: secim.where === 'sube_id = ? AND iptal_tarihi IS NULL' ? undefined : secim
   });
   res.json({
-    ...o, ...sayilar, toplamlar, liste_siniri: 500, tedarikciler, yapay_zeka: asistanEtkinMi(), yz_kalici_izin: kaliciIzinAcikMi(req.user.sube_id),
+    ...o, ...sayilar, toplamlar, liste_siniri: 500, tedarikciler, kayitli_tedarikciler, yapay_zeka: asistanEtkinMi(), yz_kalici_izin: kaliciIzinAcikMi(req.user.sube_id),
     aralik_disi: aralikDisi, kesinlesmis_alis
   });
 });
@@ -1848,7 +1857,7 @@ function disaAktarimVerisi(baglanti, { subeId, query }) {
       t.iade ||= f.belge_tipi === 'iade';
       gruplar.set(f.para_kodu, t);
     }
-    for (const k of ks) kalemler.push([f.tarih, f.fatura_no, f.tedarikci_ad, k.sira, k.urun_adi, k.barkod, k.miktar, k.mf, k.birim, k.birim_fiyat, k.iskonto_orani, k.kdv_orani, k.kdv_tutari, k.tutar, KALEM_DAHIL(k)]);
+    for (const k of ks) kalemler.push([f.tarih, f.fatura_no, f.tedarikci_ad, k.sira, k.urun_adi, k.barkod, k.miktar, k.mf, k.birim, k.birim_fiyat, k.iskonto_orani, k.kdv_orani, k.kdv_tutari, k.tutar, KALEM_DAHIL(k), f.para_kodu, BELGE_KISA[tur] || 'Alış']);
   }
   const toplamlar = [...gruplar].sort(([a], [b]) => (a !== 'TRY') - (b !== 'TRY') || a.localeCompare(b)).map(([kod, t]) => [
     'TOPLAM', `${t.adet} fatura`, null, null, null, kurusTutar(t.kdv_haric), kurusTutar(t.iskonto), kurusTutar(t.kdv), kurusTutar(t.toplam), kod, t.kalem,
@@ -1856,7 +1865,7 @@ function disaAktarimVerisi(baglanti, { subeId, query }) {
   return { faturalar, ozet, kalemler, toplamlar };
 }
 const OZET_BASLIK = ['Tarih', 'Fatura No', 'Tedarikçi', 'VKN', 'ETTN', 'KDV Hariç', 'İskonto', 'KDV', 'Toplam', 'Para Birimi', 'Kalem Sayısı', 'Kaynak', 'Durum', 'Vade Tarihi', 'Belge Tipi', 'Ödeme Şekli'];
-const KALEM_BASLIK = ['Tarih', 'Fatura No', 'Tedarikçi', 'Sıra', 'Ürün', 'Barkod', 'Miktar', 'MF', 'Birim', 'Birim Fiyat', 'İskonto %', 'KDV %', 'KDV Tutarı', 'Tutar (KDV Hariç)', 'Tutar (KDV Dahil)'];
+const KALEM_BASLIK = ['Tarih', 'Fatura No', 'Tedarikçi', 'Sıra', 'Ürün', 'Barkod', 'Miktar', 'MF', 'Birim', 'Birim Fiyat', 'İskonto %', 'KDV %', 'KDV Tutarı', 'Tutar (KDV Hariç)', 'Tutar (KDV Dahil)', 'Para Birimi', 'Belge Tipi'];
 const dosyaAdi = (req, uzanti) => {
   const tarih = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(tekDeger(v)) ? tekDeger(v) : '');
   return `faturalar-${tarih(req.query.bas) || 'tum'}-${tarih(req.query.bit) || new Date().toISOString().slice(0, 10)}.${uzanti}`;
@@ -1866,7 +1875,7 @@ function excel(baglanti, veri) {
   const v = disaAktarimVerisi(baglanti, veri);
   return xlsxYaz([
     { ad: 'Faturalar', satirlar: [OZET_BASLIK, ...v.ozet, ...v.toplamlar], genislikler: [12, 20, 34, 14, 38, 14, 12, 12, 14, 8, 8, 10, 14, 12, 18, 12] },
-    { ad: 'Kalemler', satirlar: [KALEM_BASLIK, ...v.kalemler], genislikler: [12, 20, 30, 6, 42, 16, 9, 6, 10, 12, 9, 7, 12, 16, 16] }
+    { ad: 'Kalemler', satirlar: [KALEM_BASLIK, ...v.kalemler], genislikler: [12, 20, 30, 6, 42, 16, 9, 6, 10, 12, 9, 7, 12, 16, 16, 8, 12] }
   ]);
 }
 
@@ -1883,7 +1892,9 @@ function csv(baglanti, veri) {
   const kolonlar = KALEM_BASLIK.map((baslik, i) => ({ alan: String(i), baslik }));
   // Excel'de formul gibi calisabilecek hucreler (=, +, -, @ ile baslayan metin) etkisizlestirilir
   const guvenli = (d) => (typeof d === 'string' && /^[\s]*[=+@-]/.test(d) ? "'" + d : d);
-  const satirlar = v.kalemler.map((r) => Object.fromEntries(r.map((d, i) => [String(i), guvenli(d)])));
+  // Türkçe Excel noktalı sayıyı tarih ya da metin sayar (1.5 → 1 Mayıs); ondalık virgül yazılır
+  const hucre = (d) => (typeof d === 'number' ? String(d).replace('.', ',') : guvenli(d));
+  const satirlar = v.kalemler.map((r) => Object.fromEntries(r.map((d, i) => [String(i), hucre(d)])));
   return Buffer.from('\uFEFF' + toCsv(satirlar, kolonlar));
 }
 

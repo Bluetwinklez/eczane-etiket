@@ -65,14 +65,14 @@
 
   const ODEME_SEKLI = { havale: 'Havale', eft: 'EFT', nakit: 'Nakit', kredi_karti: 'Kredi kartı', cek: 'Çek', senet: 'Senet', diger: 'Diğer' };
   const VADE_ARALIKLARI = {
-    bugun: 'Bugün', yarin: 'Yarın', 7: 'Önümüzdeki 7 gün', 15: 'Önümüzdeki 15 gün', 30: 'Önümüzdeki 30 gün', gecikmis: 'Gecikmiş'
+    bugun: 'Bugün', yarin: 'Yarın', 7: 'Önümüzdeki 7 gün', 15: 'Önümüzdeki 15 gün', 30: 'Önümüzdeki 30 gün', gecikmis: 'Gecikmiş', tumu: 'Bütün açık borçlar'
   };
   const paraGoster = (tutar, birim) => birim === 'TRY' ? UI.tl(tutar)
     : new Intl.NumberFormat('tr-TR', { style: 'currency', currency: birim }).format(tutar);
   const belgeAdi = (f) => f.belge_no || f.aciklama || `Belge #${f.id}`;
 
   function vadeTakvimi(liste, bugun) {
-    const aylar = Map.groupBy(liste, (f) => f.vade.slice(0, 7));
+    const aylar = Map.groupBy(liste.filter((f) => f.vade), (f) => f.vade.slice(0, 7));
     const ayBicimi = new Intl.DateTimeFormat('tr-TR', { month: 'long', year: 'numeric', timeZone: 'UTC' });
     return [...aylar].map(([ay, kayitlar], i) => {
       const ilkGun = new Date(ay + '-01T00:00:00Z');
@@ -377,7 +377,7 @@
         ${yonetici ? `<div id="borcsuz-kart"></div><div class="card" id="vade-kart">
           <div class="kart-bas"><h3>Ödemeler ve Vadeler</h3></div>
           <div class="toolbar">
-            <label>Vade aralığı <select id="vade-aralik">${['bugun', 'yarin', '7', '15', '30', 'gecikmis']
+            <label>Vade aralığı <select id="vade-aralik">${['bugun', 'yarin', '7', '15', '30', 'gecikmis', 'tumu']
               .map((k) => `<option value="${k}" ${k === ilkVade ? 'selected' : ''}>${VADE_ARALIKLARI[k]}</option>`).join('')}</select></label>
             <label>Görünüm <select id="vade-gorunum"><option value="liste">Liste</option><option value="takvim">Takvim</option></select></label>
             <span class="spacer"></span>
