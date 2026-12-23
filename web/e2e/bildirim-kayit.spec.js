@@ -51,7 +51,7 @@ async function ac(page, eczam, adres = '/mobil/#/ozet') {
   await page.addInitScript(sahteIos);
   await girisYap(page.request, eczam);
   await page.goto(eczam.base + adres);
-  await expect(page.getByRole('link', { name: 'Profil' }).first()).toBeVisible();
+  await expect(page.locator('#alt-gezinme a').first()).toBeVisible();
 }
 
 test('dokunuş türün ekranını açar: fatura, ürün, gün sonu', async ({ page, eczam }) => {
@@ -208,7 +208,7 @@ test.describe('Android', () => {
     await page.addInitScript(sahteKabuk, true);
     await girisYap(page.request, eczam);
     await page.goto(eczam.base + '/mobil/#/ozet');
-    await expect(page.getByRole('link', { name: 'Profil' }).first()).toBeVisible();
+    await expect(page.locator('#alt-gezinme a').first()).toBeVisible();
     expect(hatalar).toEqual([]);
   });
 });
