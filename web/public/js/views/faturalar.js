@@ -1026,7 +1026,7 @@
                       ${belgeRozeti(x.belge_turu || x.belge_tipi, x.fiyat_farki_yonu)}</div></div></td>
                     <td>${UI.esc(UI.tarih(x.tarih || x.olusturma.slice(0, 10)))}<div class="fa-vade-satiri">${odemeSekliRozeti(x)}${vadeYazisi(x)}</div></td>
                     <td class="num"><b>${belgeParasi(x.toplam, x.para_birimi)}</b></td>
-                    <td><div class="fa-durum-hucre">${durumRozeti(x)}${!x.kalem_sayisi && x.okuma_notu && !mukerrerFaturaId(x) ? okumaNotuHtml(x.okuma_notu) : ''}${globalThis.TedarikciSecimi?.stokNotu(x, stokYetkisi(view), { kisa: true }) || ''}</div></td></tr>`
+                    <td><div class="fa-durum-hucre">${durumRozeti(x)}${!x.kalem_sayisi && x.okuma_notu && !mukerrerFaturaId(x) ? okumaNotuHtml(x.okuma_notu) : ''}${globalThis.TedarikciSecimi?.stokNotu({ ...x, ...(x.mal_kabul_id ? null : view.stokNedenleri?.[x.id]) }, stokYetkisi(view), { kisa: true }) || ''}</div></td></tr>`
                 )
                 .join('')}
             </tbody></table></div>
@@ -1368,8 +1368,23 @@
         if (container.querySelector('#fa-liste-kart') && !view.acik) listeCiz(container, view).catch((e) => UI.toast(e.message, 'error'));
       }
     });
-    globalThis.TedarikciSecimi?.stokNotuBagla(container.querySelector('#fa-liste-kart'), (id) => liste.find((x) => x.id === id)?.revizyon,
+    const notuBagla = (kok) => globalThis.TedarikciSecimi?.stokNotuBagla(kok, (id) => liste.find((x) => x.id === id)?.revizyon,
       () => listeCiz(container, view));
+    notuBagla(container.querySelector('#fa-liste-kart'));
+    // "Stoğa alınmadı" nedenleri ağır hesaplanır: liste beklemez, gelince yalnız değişen satırın notu yenilenir
+    if (liste.length) Api.get('/api/faturalar/stok-nedenleri?idler=' + liste.map((x) => x.id).join(',')).then((nedenler) => {
+      if (!container.isConnected || listeIstekleri.get(container) !== istek) return;
+      const eski = view.stokNedenleri || {};
+      view.stokNedenleri = nedenler;
+      for (const x of liste) {
+        if (JSON.stringify(eski[x.id]) === JSON.stringify(nedenler[x.id])) continue;
+        const hucre = container.querySelector(`#fa-liste-kart tr[data-id="${Number(x.id)}"] .fa-durum-hucre`);
+        if (!hucre) continue;
+        hucre.querySelector('[data-stok-notu]')?.remove();
+        hucre.insertAdjacentHTML('beforeend', globalThis.TedarikciSecimi?.stokNotu({ ...x, ...nedenler[x.id] }, stokYetkisi(view), { kisa: true }) || '');
+        notuBagla(hucre);
+      }
+    }).catch(() => {}); // neden gelmezse liste yine kullanılır; ayrıntı ekranı nedeni kendisi yazar
     const detay = container.querySelector('#fa-secili-detay');
     const satirlar = [...container.querySelectorAll('#fa-liste-kart tr[data-id]')];
     let gosterilenId = null;

@@ -27,7 +27,7 @@ test('ön eleme hiçbir mükerrer adayını kaçırmaz ve liste nedeni ayrıntı
   const tek = ekle({ fatura_no: 'ABC2026000000199', toplam: 999, tarih: '2026-03-09' });
   const idler = [...ciftler.flat(), tek];
   const kayitlar = idler.map((id) => db.prepare('SELECT * FROM faturalar WHERE id = ?').get(id));
-  const liste = await stokBeklemeleri(1, kayitlar);
+  const liste = await stokBeklemeleri(1, idler);
   const ortaklar = tekrarOnElemesi(1);
   for (const f of kayitlar) {
     const kalemler = db.prepare('SELECT * FROM fatura_kalemleri WHERE fatura_id = ?').all(f.id);
@@ -52,7 +52,7 @@ test('liste nedenleri hesaplanırken başka işler araya girebilir', async () =>
   let surer = true;
   const say = () => { ara++; if (surer) setImmediate(say); };
   setImmediate(say);
-  await stokBeklemeleri(1, kayitlar);
+  await stokBeklemeleri(1, kayitlar.map((f) => f.id));
   surer = false;
   assert.ok(ara >= kayitlar.length - 2, `${kayitlar.length} faturada yalnız ${ara} kez ara verildi`);
 });

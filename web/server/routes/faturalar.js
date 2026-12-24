@@ -1773,22 +1773,25 @@ router.get('/alis-kokpiti', faturaYetki('goruntule'), (req, res) => {
   res.json(require('../alisKokpiti').kokpitListesi(req.user.sube_id, once));
 });
 
-router.get('/', faturaYetki('goruntule'), async (req, res) => {
+router.get('/', faturaYetki('goruntule'), (req, res) => {
   const suzgecHatasi = listeSuzgecHatasi(req.query);
   if (suzgecHatasi) return res.status(400).json({ error: suzgecHatasi });
-  if (req.query.sayfali !== '1') {
-    const liste = faturalariListele(req.user.sube_id, req.query);
-    // Neden, ekranda gösterilen kısa listelerde hesaplanır (telefon son 10 faturayı ister)
-    if (liste.length > 100) return res.json(liste);
-    const nedenler = await stokBeklemeleri(req.user.sube_id, liste);
-    return res.json(liste.map((f) => ({ ...f, ...nedenler.get(f.id) })));
-  }
+  if (req.query.sayfali !== '1') return res.json(faturalariListele(req.user.sube_id, req.query));
   const sayfa = faturaListeSayfasi(req.user.sube_id, req.query);
   if (!sayfa) return res.status(400).json({ error: 'Geçersiz fatura liste imleci' });
-  const nedenler = await stokBeklemeleri(req.user.sube_id, sayfa.kayitlar);
-  sayfa.kayitlar = sayfa.kayitlar.map((f) => ({ ...f, ...nedenler.get(f.id) }));
   sayfaOnbellekBasliklari(res);
   res.json(sayfa);
+});
+
+// Listedeki faturalar neden stoğa girmedi? Satır başına ağır denetim ister; liste beklemesin diye ayrı sorulur.
+// Yanıt: { faturaId: { stok_bekleme_nedeni, ... } }; engeli olmayan fatura yanıtta yer almaz.
+router.get('/stok-nedenleri', faturaYetki('goruntule'), async (req, res) => {
+  const idler = typeof req.query.idler === 'string' && /^[1-9]\d{0,14}(,[1-9]\d{0,14}){0,199}$/.test(req.query.idler)
+    ? [...new Set(req.query.idler.split(',').map(Number))] : null;
+  if (!idler) return res.status(400).json({ error: 'Geçersiz fatura listesi' });
+  const nedenler = await stokBeklemeleri(req.user.sube_id, idler);
+  res.set('Cache-Control', 'no-store');
+  res.json(Object.fromEntries([...nedenler].filter(([, n]) => n.stok_bekleme_nedeni)));
 });
 
 // Faturaları yapay zekâ ile okuma kalıcı izni (şube bazında). Okuma: fatura görebilen herkes (telefon ve web

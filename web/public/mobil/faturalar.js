@@ -18,19 +18,23 @@ window.EczamFaturalar = (M) => {
   const yetkili = () => ['admin', 'eczaci'].includes(oturum.kullanici?.rol);
 
   // Tarama ekranından ya da başka sekmeden dönünce aynı yer açılır; yalnız aynı kişi ve şube için, bellekte
-  const yeniDurum = (sahip) => ({ sahip, suzgec: '', q: '', liste: [], imlec: null, sayilar: {}, kaydirma: 0, yuklendi: false });
+  const yeniDurum = (sahip) => ({ sahip, suzgec: '', q: '', liste: [], nedenler: {}, imlec: null, sayilar: {}, kaydirma: 0, yuklendi: false });
   let durum = yeniDurum('');
   let yoklama = null;
   M.ekranTemizle.push(() => { yoklama?.durdur(); yoklama = null; });
   M.oturumTemizle.push(() => { durum = yeniDurum(''); });
 
   const imza = (f) => [f.durum, f.mal_kabul_id, f.toplam, f.odeme_durumu].join('|');
+  const nedenNotu = (id) => {
+    const neden = window.FaturaIslemleri.stokNedeni(durum.nedenler[id] || {});
+    return neden ? `<small class="ft-stok-neden" data-stok-notu>${esc(neden)}</small>` : '';
+  };
   function satir(f) {
     const asil = window.FaturaIslemleri.mukerrerFaturaId(f);
     const no = f.fatura_no || `#${Number(f.id)}`;
     const [ad, renk] = asil ? ['Mükerrer', 'sari'] : f.mal_kabul_id ? ['Stokta', 'yesil']
       : [window.FaturaIslemleri.FATURA_DURUM[f.durum] || f.durum, DURUM_RENK[f.durum] || ''];
-    const neden = asil ? '' : window.FaturaIslemleri.stokNedeni(f);
+    const neden = asil || f.mal_kabul_id ? '' : nedenNotu(f.id);
     const tutar = f.toplam == null || asil ? '' : `${f.belge_tipi === 'iade' ? '−' : ''}${M.faturaParaBirimli(f.toplam, f.para_birimi)}`;
     const resim = f.sayfa_sayisi
       ? `<button type="button" class="fl-resim" data-fatura="${Number(f.id)}" aria-label="Fatura görüntüsünü aç"><img src="${esc(M.faturaSayfaUrl(f, 1))}" alt="" loading="lazy" decoding="async" /></button>`
@@ -38,7 +42,7 @@ window.EczamFaturalar = (M) => {
     return `<div class="fl-satir">${resim}<button type="button" class="fl-ac" data-ft-kalem="${Number(asil || f.id)}" data-sira-id="${Number(f.id)}">
         <span class="fl-ad"><b>${esc(asil ? 'Mükerrer belge' : f.tedarikci_ad || 'Fatura')}</b><small class="ft-no">${esc(asil ? `Asıl fatura #${asil}` : no)}</small>
           <small>${esc(tarih(f.tarih || f.olusturma))}${f.vade_tarihi ? ` · <span>vade ${esc(tarih(f.vade_tarihi))}</span>` : ''}</small>
-          ${f.hafiza_kalem ? `<small class="ft-hafiza">${Number(f.hafiza_kalem)} ürün önceki faturadan</small>` : ''}${neden ? `<small class="ft-stok-neden" data-stok-notu>${esc(neden)}</small>` : ''}</span>
+          ${f.hafiza_kalem ? `<small class="ft-hafiza">${Number(f.hafiza_kalem)} ürün önceki faturadan</small>` : ''}${neden}</span>
         <span class="fl-sag"><b>${esc(tutar)}</b>${f.belge_tipi === 'iade' ? '<span class="rozet sari ft-iade">İade</span>' : ''}<span class="rozet ${renk}">${esc(ad)}</span></span></button></div>`;
   }
 
@@ -118,6 +122,24 @@ window.EczamFaturalar = (M) => {
         suzgecCiz();
       }
     }
+    // "Stoğa alınmadı" nedenleri ağır hesaplanır: liste beklemez, gelince yalnız değişen satırın notu yenilenir
+    async function nedenleriYukle(no) {
+      const idler = d.liste.map((f) => f.id);
+      for (let i = 0; i < idler.length; i += 100) {
+        const parca = idler.slice(i, i + 100);
+        const yeni = await get('/api/faturalar/stok-nedenleri?idler=' + parca.join(',')).catch(() => null);
+        if (no !== istek || !etkin() || !yeni) return;
+        for (const id of parca) {
+          const eski = nedenNotu(id);
+          d.nedenler[id] = yeni[id];
+          if (nedenNotu(id) === eski) continue;
+          const ad = $(`[data-sira-id="${Number(id)}"] .fl-ad`, kutu);
+          if (!ad || window.FaturaIslemleri.mukerrerFaturaId(d.liste.find((f) => f.id === id))) continue;
+          $('[data-stok-notu]', ad)?.remove();
+          ad.insertAdjacentHTML('beforeend', nedenNotu(id));
+        }
+      }
+    }
     // hedef: dönüşte ve tazelemede en az bu kadar satır yeniden okunur, yer kaybolmaz
     async function yukle({ devam = false, hedef = SAYFA, sayilar = !devam } = {}) {
       const no = ++istek;
@@ -152,6 +174,7 @@ window.EczamFaturalar = (M) => {
         }
         bilgi.innerHTML = kayitli ? M.cevrimdisiNot({ __onbellekten: kayitli }) : '';
         if (sayilar && !kayitli) sayilariYukle(no);
+        if (!kayitli) nedenleriYukle(no);
       } catch (e) {
         if (no === istek && etkin()) hataGoster(e);
       } finally {

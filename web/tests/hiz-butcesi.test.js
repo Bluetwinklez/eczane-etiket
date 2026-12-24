@@ -35,6 +35,8 @@ const BUTCE_UCLARI = [
   { yol: '/api/musteriler?limit=50&sayfa=1', mutlakP95Ms: 180, prP95Ms: 400 },
   { yol: '/api/satislar?limit=50&sayfa=1', mutlakP95Ms: 180, prP95Ms: 400 },
   { yol: '/api/faturalar?limit=50&sayfa=1', mutlakP95Ms: 180, prP95Ms: 450 },
+  // Listeden ayrı sorulan "stoğa neden alınmadı" denetimi; kasayı bekletmemesi (yoklama) asıl sınırdır
+  { yol: `/api/faturalar/stok-nedenleri?idler=${Array.from({ length: 50 }, (_, i) => i + 1)}`, mutlakP95Ms: 1000, prP95Ms: 1500 },
   { yol: '/api/ilaclar/disa-aktar', mutlakP95Ms: 4000, prP95Ms: 4000, mutlakProbeP95Ms: 100, prProbeP95Ms: 100, enCokBayt: Infinity }
 ];
 const EN_COK_BAYT = 100 * 1024;
