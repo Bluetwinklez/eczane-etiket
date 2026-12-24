@@ -29,6 +29,6 @@ const tohum = spawnSync(process.execPath, ['--no-warnings', '-e', "const s = req
   { cwd: WEB, env: { ...env, ECZAM_DEMO: '1' }, stdio: 'inherit' });
 if (tohum.status !== 0) process.exit(tohum.status || 1);
 
-const sunucu = spawn(process.execPath, ['--no-warnings', 'server/index.js'], { cwd: WEB, env, stdio: 'inherit' });
+const sunucu = spawn(process.execPath, ['--no-warnings', ...(process.platform === 'darwin' ? ['-r', path.join(__dirname, 'mac-bellek.js')] : []), 'server/index.js'], { cwd: WEB, env, stdio: 'inherit' });
 for (const isaret of ['SIGINT', 'SIGTERM']) process.on(isaret, () => sunucu.kill(isaret));
 sunucu.on('exit', (kod) => process.exit(kod ?? 1));

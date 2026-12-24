@@ -12,7 +12,7 @@ final class SeciciTest: XCTestCase {
         continueAfterFailure = false
         let uygulama = XCUIApplication(bundleIdentifier: "com.bluetwinklez.eczam")
         uygulama.activate()
-        guard let galeri = ilk(uygulama.webViews.descendants(matching: .any), ".*(Galeriden|From gallery|Gallery).*") else {
+        guard let galeri = ilk(uygulama.webViews.descendants(matching: .any), ".*(Galeriden|from gallery).*") else {
             print(uygulama.debugDescription)
             return XCTFail("Galeriden düğmesi bulunamadı")
         }

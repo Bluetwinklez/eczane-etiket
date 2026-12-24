@@ -13,6 +13,7 @@ test('hızlı satış düğmesi zamanlayıcı kurmadan oturum ve sayfa değişim
     CURRENT_USER: null,
     location: { pathname: '/', hash: '' },
     WebDil: { t: (s) => s },
+    Views: { satis: { render() {} } },
     Ikon: { svg: () => '' },
     window: { addEventListener(tur, fn) { if (tur === 'hashchange') hashDegisti = fn; } },
     document: {
