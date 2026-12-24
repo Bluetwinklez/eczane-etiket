@@ -12,6 +12,8 @@ test('tedarikciler telefonda kart olur, islem dugmeleri ekranin icinde', async (
   const satir = page.locator('#tedarikci-tbody tr', { hasText: 'Dar Ekran Ecza' });
   await expect(satir).toBeVisible();
   for (const ad of ['Cari Hesap', 'Düzenle', 'Sil']) {
+    // Düzenle ve Sil satırın Diğer menüsündedir
+    if (ad === 'Düzenle') await satir.locator('.satir-menu > summary').click();
     const kutu = await satir.getByRole('button', { name: ad }).boundingBox();
     expect(kutu, ad).not.toBeNull();
     expect(kutu.x, ad + ' sol').toBeGreaterThanOrEqual(0);

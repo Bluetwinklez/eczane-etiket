@@ -136,7 +136,8 @@ test('fatura listesi ve kalem detayı yan yana; seçim ve durum çipi ilgili fat
   await expect(liste.locator('tbody tr')).toHaveCount(2);
   const ilkFatura = liste.getByRole('button', { name: /DENEME-ONAYLI/ });
   await ilkFatura.focus();
-  await page.keyboard.press('Enter');
+  // Enter faturayı, boşluk yan paneli açar
+  await page.keyboard.press('Space');
   await expect(ilkFatura).toHaveAttribute('aria-pressed', 'true');
   await expect(detay).toContainText('Deneme Urun 1');
   await expect(detay).toContainText('+1 MF');

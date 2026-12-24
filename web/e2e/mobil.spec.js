@@ -1168,6 +1168,8 @@ test('telefon şifresiz bağlanır: kod gösterir, bilgisayarda "İzin ver" deni
   const pcSayfa = await pc.newPage();
   await girisYap(pcSayfa.request, eczam);
   await pcSayfa.goto(eczam.base + '/#anasayfa');
+  // İstek bildirimdeki düğmeyle açılır
+  await pcSayfa.locator('.eslesme-bildirim').getByRole('button', { name: 'Göster' }).click({ timeout: 10000 });
   const pencere = pcSayfa.locator('.modal', { hasText: 'Telefon bağlanmak istiyor' });
   await expect(pencere).toBeVisible({ timeout: 10000 });
   await expect(pencere.locator('.eslesme-pc-kod')).toHaveText(telefondaki);

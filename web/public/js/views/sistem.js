@@ -1213,7 +1213,7 @@
           <label><input type="checkbox" id="fatura-yz-izin" style="width:auto" /> Faturaları yapay zekâ ile oku (kalıcı izin)</label>
           <button type="button" id="fatura-yz-izin-kaydet">Kaydet</button>
           <p class="form-ipucu" id="fatura-yz-izin-durum" role="status"></p>
-          <div id="fatura-ogrenme" style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border)">
+          <div id="fatura-ogrenme">
             <label for="fatura-yz-kip">Yapay zekâ kontrolü</label>
             <select id="fatura-yz-kip" style="width:auto">
               <option value="emin_degilse">Yalnız emin değilse</option>

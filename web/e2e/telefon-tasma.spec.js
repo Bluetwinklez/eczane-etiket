@@ -6,6 +6,8 @@ const { test, expect } = require('./yardimcilar');
 const { hashPassword } = require('../server/db');
 
 const EN_AZ_HEDEF = 36;
+// Sayfanın ana düğmeleri başlık satırındaki yuvadadır.
+const EYLEMLER = '#content button, #content a.btn, #content [role=button], #sayfa-ozel button';
 const GORUNUMLER = [{ ad: '390x844', width: 390, height: 844 }, { ad: '360x640', width: 360, height: 640 }];
 
 async function rolIleGir(page, eczam, rol) {
@@ -119,15 +121,17 @@ for (const gorunum of GORUNUMLER) {
         await page.waitForLoadState('networkidle');
         await expect.poll(() => page.locator('#content').evaluate((icerik) => icerik.innerHTML.length)).toBeGreaterThanOrEqual(80);
         await page.waitForTimeout(450);
-        for (const s of await page.evaluate(denetle, { kokSecici: '#content', enAzHedef: EN_AZ_HEDEF })) sorunlar.push(`${anahtar}: ${s}`);
+        for (const kokSecici of ['#content', '#sayfa-ozel']) {
+          for (const s of await page.evaluate(denetle, { kokSecici, enAzHedef: EN_AZ_HEDEF })) sorunlar.push(`${anahtar}: ${s}`);
+        }
         await page.evaluate(() => window.scrollTo(0, 0));
 
         // "Yeni / Ekle" penceresi
-        const dugmeler = await page.locator('#content button, #content a.btn, #content [role=button]').evaluateAll((liste) => liste
+        const dugmeler = await page.locator(EYLEMLER).evaluateAll((liste) => liste
           .map((e, i) => ({ i, metin: (e.innerText || '').replace(/\s+/g, ' ').trim(), gorunur: e.getBoundingClientRect().width > 0 && !e.disabled }))
           .filter((o) => o.gorunur && /^(\+|yeni\b|ekle\b|.{0,25}\bekle$|.{0,20}\byeni\b)/i.test(o.metin)).slice(0, 2));
         for (const d of dugmeler) {
-          const tumu = page.locator('#content button, #content a.btn, #content [role=button]');
+          const tumu = page.locator(EYLEMLER);
           const hedef = tumu.nth(d.i);
           if (!(await hedef.isVisible())) continue;
           await hedef.scrollIntoViewIfNeeded();

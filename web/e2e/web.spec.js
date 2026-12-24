@@ -149,6 +149,7 @@ test('UBL faturası stoğa alınır ve mal kabule bağlanır', async ({ page, ec
   await page.locator('#ef-aktar').click();
   await expect(page.locator('#mk-fatura')).toHaveValue('DEP2026000012345');
   await page.locator('#mk-kaydet').click();
+  await page.getByRole('dialog', { name: 'SKT girilmedi' }).getByRole('button', { name: 'SKT’siz kaydet' }).click();
   await expect.poll(() => eczam.veritabani.prepare('SELECT mk.id FROM mal_kabulleri mk JOIN faturalar f ON f.id = mk.fatura_id').get()?.id).toBeGreaterThan(0);
 });
 

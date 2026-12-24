@@ -86,6 +86,7 @@ test('fatura vadesi: okunur, listede görünür, düzeltilir, stoğa alınınca 
   await expect(page.locator('#ef-ted')).not.toHaveValue('');
   await page.locator('#ef-aktar').click();
   await page.locator('#mk-kaydet').click();
+  await page.getByRole('dialog', { name: 'SKT girilmedi' }).getByRole('button', { name: 'SKT’siz kaydet' }).click();
   const kabul = () => eczam.veritabani.prepare("SELECT mk.id FROM mal_kabulleri mk JOIN faturalar f ON f.id = mk.fatura_id WHERE f.fatura_no = 'DEP2026000012345'").get();
   await expect.poll(() => kabul()?.id).toBeGreaterThan(0);
   const hareket = eczam.veritabani.prepare("SELECT vade_tarihi, tutar FROM tedarikci_hareketleri WHERE mal_kabul_id = ? AND tip = 'fatura'").get(kabul().id);

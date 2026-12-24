@@ -221,7 +221,7 @@ test('5.000 ürünle açılış ve ana listeler 1 MB altında JSON alır', async
       yanitlar.push(r.body().then((body) => ({ url: r.url(), bayt: body.length }), (err) => ({ url: r.url(), hata: err.message })));
     }
   });
-  await page.goto(eczam.base + '/#anasayfa');
+  await page.goto(eczam.base + '/#anasayfa?pano=banko');
   await expect(page.locator('.gst-stok')).toBeVisible();
   for (const [sayfa, secici] of [
     ['ilaclar', '#ilac-tbody tr:nth-child(100)'],

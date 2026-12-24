@@ -136,7 +136,7 @@ test('ana sayfa: yonetici "Yapilacaklar"da stok durumu satirini gorur ve Stok An
   const sid = Number(db.prepare("INSERT INTO satislar (sube_id, ara_toplam, indirim_tutari, toplam_tutar, tarih) VALUES (1, 100, 0, 100, datetime('now', '-2 days'))").run().lastInsertRowid);
   db.prepare("INSERT INTO satis_kalemleri (satis_id, ilac_id, ilac_adi, adet, birim_fiyat, alis_fiyati, ara_toplam) VALUES (?, ?, 'ANA SAYFA BİTECEK', 10, 10, 10, 100)").run(sid, id);
   await page.setViewportSize({ width: 1366, height: 900 });
-  await page.goto(eczam.base + '/#anasayfa');
+  await page.goto(eczam.base + '/#anasayfa?pano=banko');
   const satir = page.locator('.gst-stok');
   await expect(satir).toContainText('Bitecek / tükenen');
   await satir.getByRole('link').click();

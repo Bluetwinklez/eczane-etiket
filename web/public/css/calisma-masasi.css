@@ -148,11 +148,13 @@
 #fa-liste-kart .fa-calisma-tablo td { padding: 8px 10px; border-bottom: 1px solid var(--ez-border); }
 #fa-liste-kart .fa-calisma-tablo :is(th, td):last-child { width: 150px; padding-left: 28px; }
 #fa-liste-kart .fa-calisma-tablo :is(th, td):first-child { padding-left: 0; }
+/* Durum hücresi okuma ve stok notunu da taşır; dar kalırsa satır uzar */
+@media (min-width: 1001px) { #fa-liste-kart .fa-calisma-tablo :is(th, td):last-child { width: 24%; } }
 @media (min-width: 601px) { #fa-liste-kart tbody tr.fa-liste-secili > td:first-child { box-shadow: -10px 0 0 var(--ez-accent-soft) !important; } }
 #fa-liste-kart tbody tr.fa-liste-secili > td { background: var(--ez-accent-soft) !important; }
 .fa-arac-satiri select { padding-block: 0 !important; }
 #fa-liste-kart .fa-fatura-sec, #fa-liste-kart .fa-fatura-sec > small { text-decoration: none; }
-#fa-liste-kart .fa-fatura-sec { font-size: 14px; font-weight: 600; }
+#fa-liste-kart .fa-fatura-sec { padding-left: 0; font-size: 14px; font-weight: 600; }
 #fa-liste-kart .fa-fatura-sec > small { font-size: 12.5px; }
 .kabuk .fa-vade-satiri { display: flex; flex-wrap: wrap; gap: 0 6px; align-items: baseline; font-size: 12.5px; }
 .kabuk .fa-vade-satiri .fa-odeme-sekli { padding: 0; background: transparent !important; border: 0 !important; color: var(--ez-muted) !important; font-size: 12.5px; font-weight: 500; }
@@ -442,7 +444,18 @@ body:has(#content :is(#fa-form, .ayar-duzen)) #content { overflow: visible; }
   .kabuk #fa-liste-kart .fa-fatura-sec { min-height: 0; padding-block: 1px; }
 }
 @media (max-width: 1120px) { .fa-cip-satiri > .fa-durum-cipleri { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; } }
-@media (max-width: 600px) { .fa-cip-satiri > #fa-gorunum > summary > span { display: none; } }
+@media (max-width: 600px) {
+  .fa-cip-satiri > #fa-gorunum > summary > span { display: none; }
+  /* Telefonda parmakla basılan her düğme en az 36 piksel */
+  .kabuk .content td :is(button, .dugme),
+  .kabuk .fa-durum-cipleri .fa-durum-cip.badge,
+  .kabuk .fa-cip-satiri > #fa-gorunum > summary,
+  .kabuk #fa-panel-kapat, .kabuk .kurulum-karti button,
+  .kabuk .content .fa-suzgec-etkin button,
+  .kabuk .content #fa-form .fa-tablo-araclar > button,
+  .kabuk .content .fa-ay-altlik button { min-height: 36px; }
+  .kabuk .content :is(.ana-uyari > a, a.badge) { display: inline-flex; align-items: center; min-height: 36px; }
+}
 .fa-borc-yok { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
 #fa-kalemler .fa-tutar-fark { text-align: right; }
 
@@ -472,6 +485,9 @@ body:has(#content :is(#fa-form, .ayar-duzen)) #content { overflow: visible; }
 #asistan-izin-kart form { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: end; }
 #asistan-izin-kart form[hidden] { display: none; }
 #asistan-izin-kart fieldset { flex: 1 1 200px; margin: 0; border: 1px solid var(--ez-border); border-radius: var(--ez-kose-kontrol); }
+#asistan-izin-kart fieldset { padding-block: 2px 4px; }
+#fatura-ogrenme { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--ez-border); }
+#fatura-ogrenme > label { display: inline-block; margin: 0 8px 0 0; }
 #fatura-yz-kullanim form { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 8px 16px; align-items: end; }
 #fatura-yz-kullanim form button { justify-self: start; }
 [data-pano="banko"] :is(.gorunum-cubugu, .kurulum-karti) { display: none; }
