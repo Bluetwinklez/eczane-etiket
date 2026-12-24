@@ -1,1 +1,0 @@
-- Eczam'ı durdururken ya da güncellerken aynı portu kullanan başka bir program artık kapatılmıyor; yalnız bu bilgisayardaki Eczam sunucusu kapatılıyor.

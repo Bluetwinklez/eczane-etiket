@@ -5,6 +5,35 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.137]
+
+- Eczam'ı durdururken ya da güncellerken aynı portu kullanan başka bir program artık kapatılmıyor; yalnız bu bilgisayardaki Eczam sunucusu kapatılıyor.
+
+### Asistan
+
+- Asistan artık iadeleri, iptal edilen satışları, kartla satışı, kasada olması gereken parayı, kasanın kapanıp kapanmadığını, stok değerini, en az satan ürünü, toplam veresiye alacağını ve en çok hangi depoya borçlu olduğunuzu söylüyor. “Peki onlardan en acili hangisi” gibi takip sorularını da anlıyor.
+- “Hangi faturaların vadesi geldi” sorusu artık “Yaklaşan ödemeler” kartıyla aynı faturaları ve toplamı veriyor; henüz onaylanmamış faturaları da gösterip kaçının onay beklediğini yazıyor. Hesaba girmeyen kayıt varsa sayısı ve nedeni söyleniyor.
+- Bilgisayarda hesaplanan satış yanıtı şubenin bütün satışlarını sayıyor ve kârdan iadeleri düşüyor; rakamlar raporlarla aynı. Yapay zekâ hizmetine giden özet eskisi gibi kısmi kalıyor ve yanıtın ilk satırı bunu söylüyor.
+
+### Hasta güvenliği
+
+- Etken maddesi tuzuyla, dozuyla ya da İngilizce adıyla kayıtlı ürünlerde ("diklofenak sodyum", "ibuprofen 400 mg", "escitalopram") etkileşim, aynı etken madde, alerji, gebelik ve yaş uyarıları artık atlanmıyor.
+
+### Fatura
+
+- Adedi okunamayan fatura satırı artık kaybolmaz: satır tutarı ve net fiyat tek bir adedi kesin gösteriyorsa adet hesaplanır ve uyarı yazılır, göstermiyorsa adet boş bırakılır.
+- Ayracı silik vade ve fatura tarihi uyarıyla okunur; eksik okunan fatura numarası tahminle tamamlanmaz, okunan kısmı uyarıda gösterilir.
+- Satıcı adı, vergi numarası kayıtlıysa tedarikçi kartından alınır. Raf kodu ürün adına karışmaz, “2OMG” gibi dozlar “20MG” olarak düzeltilir.
+- Telefonda "daha önce yüklenmiş" denilen fatura sayfaları yeni fotoğraf eklenince listeden çıkıyor; sonraki gönderime karışmıyor ve mevcut faturayı açma düğmesi görünüyor.
+- Aynı fotoğraf bir gönderimde iki kez varsa tek sayfa sayılıyor; sayfalarından biri başka faturada kayıtlıysa mükerrer olabileceği uyarılıyor.
+- Nöbetçi takvimindeki ay düğmeleri ve telefondaki "son 7 gün" iade listesi Türkiye saatine göre doğru günü gösteriyor.
+
+### Kayıt ve kasa
+
+- Aynı müşteri ya da ürün kartı iki pencerede açıkken, ikinci kayıt birincinin değişikliğini artık sessizce silmiyor. Program neyin değiştiğini gösteriyor; yazdıklarınız formda kalıyor.
+- Depoya nakit ödeme girerken “Kasadan ödendi” kutusu işaretli geliyor ve tutar kasadaki nakitten düşülüyor. Ödeme geri alınınca kasa da düzeliyor. Aynı ödemeyi Kasa Kapanışı sayfasında elle çıkış olarak girdiyseniz kutunun işaretini kaldırın.
+- Alış fiyatı boş ücretli mal kabul satırı, okunamayan tutar ve 0-100 dışındaki indirim artık kaydedilmiyor.
+
 ## [1.14.136]
 
 ### Asistan
