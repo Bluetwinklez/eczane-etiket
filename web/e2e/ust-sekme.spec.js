@@ -99,7 +99,7 @@ for (const rol of ['admin', 'eczaci', 'kasiyer']) {
     await page.setViewportSize({ width: 1366, height: 768 });
     await rolIleGir(page, eczam, rol);
     await page.goto(eczam.base + '/#anasayfa');
-    const izinliSayfalar = await page.evaluate(() => NAV.filter(menuIcinRolUygunMu).map((n) => n.key));
+    const izinliSayfalar = await page.evaluate('NAV.filter(menuIcinRolUygunMu).map((n) => n.key)');
     const menudekiSayfalar = await page.locator('#tam-menu a[data-key]').evaluateAll((l) => l.map((a) => a.dataset.key));
     expect(menudekiSayfalar.sort()).toEqual([...izinliSayfalar].sort());
 

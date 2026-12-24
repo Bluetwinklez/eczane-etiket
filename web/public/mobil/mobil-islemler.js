@@ -1222,7 +1222,8 @@ window.EczamEklenti = (M) => {
       let sayfa = null;
       try { sayfa = ic.contentDocument; } catch { /* Başka kaynağa düşmüş; aşağıda yol gösterilir. */ }
       if (sayfa?.URL === 'about:blank') return;
-      if (!sayfa?.querySelector('#page-title')) return olmadi();
+      // Giriş sayfası açık oturumu ana sayfaya geçirebilir; yalnız kasa kapanışı kabul edilir
+      if (!sayfa?.querySelector('#page-title') || !sayfa.URL.endsWith('#kasa-kapanisi')) return olmadi();
       clearTimeout(sure);
       durum.hidden = true;
     };

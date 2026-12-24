@@ -130,8 +130,8 @@ for (const [width, height] of [[1024, 768], [1280, 720]]) {
     });
     expect(await ustte('#asistan-metin')).toBe(true);
     expect(await ustte('#asistan-gonder')).toBe(true);
-    // Geniş ekranda Hızlı satış sol menüdedir.
-    const hizliSatis = width >= 1280 ? '#nav-hizli-satis' : '#hs-fab';
+    // Hızlı satış üst şerittedir; asistan penceresi onu kapatmaz.
+    const hizliSatis = '#nav-hizli-satis';
     await expect(page.locator(hizliSatis)).toBeVisible();
     expect(await ustte(hizliSatis)).toBe(true);
     await erisilebilir(page, '#asistan-pencere');
