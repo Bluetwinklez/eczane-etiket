@@ -969,7 +969,7 @@ async function okut(app, id, { otomatikStok = false, onayId = null, kullaniciId 
           db.exec('ROLLBACK');
           return false;
         }
-        saticiAdiniTamamla(veri.baslik);
+        saticiAdiniTamamla(veri, okuyan);
         kalemleriYaz(id, veri.kalemler, [], veri.baslik);
         // Yeniden okunan satirlar icin eski onay isaretleri gecerli degildir
         db.prepare('UPDATE faturalar SET onay_kontrol = NULL WHERE id = ?').run(id);

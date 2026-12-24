@@ -159,12 +159,15 @@ test('vergi numarası tek karta uyuyorsa kartın adı yazılır; yanlış okunan
   const dogru = ekle('Örnek Kart Deposu', '4445556667');
   ekle('YANLIS ECZA DEPOSU A.S.', '9998887776');
   const vknsiz = ekle('NUMARASIZ ECZA DEPOSU', null);
-  const gonder = (n, vkn) => e.post('/api/faturalar', {
-    sayfalar: ['data:image/jpeg;base64,' + Buffer.from([255, 216, 255, 224, n, 255, 217]).toString('base64')], okuma: 'yerel',
-    ocr_metin: ['YANLIS ECZA DEPOSU A.S.', `VKN: ${vkn}`, `Fatura No: ABC202600000080${n}`, 'Fatura Tarihi: 03.12.2026', SADE, 'ORNEKSIN TABLET 3 20,00 10 60,00', 'Genel Toplam: 66,00 TL'].join('\n')
-  });
+  const gonder = async (n, vkn) => {
+    const r = await e.post('/api/faturalar', {
+      sayfalar: ['data:image/jpeg;base64,' + Buffer.from([255, 216, 255, 224, n, 255, 217]).toString('base64')], okuma: 'yerel',
+      ocr_metin: ['YANLIS ECZA DEPOSU A.S.', `VKN: ${vkn}`, `Fatura No: ABC202600000080${n}`, 'Fatura Tarihi: 03.12.2026', SADE, 'ORNEKSIN TABLET 3 20,00 10 60,00', 'Genel Toplam: 66,00 TL'].join('\n')
+    });
+    assert.equal(r.status, 201, JSON.stringify(r.data));
+    return e.get(`/api/faturalar/${r.data.id}`);
+  };
   const f = await gonder(1, '4445556667');
-  assert.equal(f.status, 201, JSON.stringify(f.data));
   assert.equal(f.data.tedarikci_ad, 'Örnek Kart Deposu');
   assert.equal(faturaTedarikcisi(f.data).id, dogru);
   // Kartı olmayan vergi numarası: okunan ad kalır ama aynı adlı, başka numaralı kart seçilmez

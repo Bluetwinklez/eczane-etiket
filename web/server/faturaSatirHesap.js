@@ -322,6 +322,7 @@ function supheliKalem(parcalar, sutunlar, birimMi) {
   // Hepsi açık rakam ama hesap tutmuyor: bir rakam başka rakam okunmuştur. Hangi hücredeki tek benzer rakam değişince hesap
   // tutuyorsa o hücreler boş kalır (değiştirilmiş değer yazılmaz); bulunamazsa yazılı tutar kalır, fiyat boş bırakılır.
   if (!k._meta.belirsiz.some((a) => ['miktar', 'birim_fiyat', 'iskonto_orani', 'tutar'].includes(a))) {
+    k._meta.celiskili = true;
     const kusurlu = kusurluHucreler(k, h.hucre, mh);
     if (kusurlu.length && !(kusurlu.length === 1 && kusurlu[0] === 'birim_fiyat')) {
       for (const alan of kusurlu) k[alan] = null;
@@ -434,6 +435,32 @@ function termalAdetsiz(ad, alt1, alt2) {
   }
   return { kalem: k, supheli: !adet, devam: m[4] ? 1 : 2 };
 }
+// Fiyatı okunamayan fiş kalemi ("2 x ??" / "%10 91,20"): açık okunan adet ve tutar kalır, fiyat boş bırakılır
+const TERMAL_FIYATSIZ = /^(\d{1,4})\s*(?:(AD|ADET|KT|KUTU)\.?\s*)?[xX×*]\s*([\d?*#_.,]*[?#_][\d?*#_.,]*)(?:\s+(.+))?$/i;
+function termalFiyatsiz(ad, alt1, alt2) {
+  const m = String(alt1 || '').match(TERMAL_FIYATSIZ);
+  const v = m && String(m[4] || alt2 || '').match(TERMAL_ORAN);
+  if (!v || !paraMi(v[2])) return null;
+  const oranHam = v[1].replace(/\s+/g, '');
+  if (!kdvAdaylari(oranHam).length) return null;
+  const kalem = supheliKalem(['URUN', m[1], '0?,??', oranHam, v[2]], ['miktar', 'birim_fiyat', 'kdv_orani', 'tutar'], () => null);
+  Object.assign(kalem, { urun_adi: ad, birim: m[2] ? katlaAscii(m[2]) : null });
+  return { kalem, supheli: true, devam: m[4] ? 1 : 2 };
+}
+// Oranı yazılmayan ya da okunamayan fiş kalemi ("3 AD x 54,20" / "162,60"): adet ve fiyat açıksa kalır, oran boş bırakılır
+function termalOransiz(ad, m, alt2) {
+  const yalin = /^\d[\d.,]*$/.test(String(alt2 || '')) && paraMi(alt2) ? alt2 : null;
+  const kalem = supheliKalem(['URUN', m[2] ? `${m[1]}+${m[2]}` : m[1], m[4], ...(yalin ? [yalin] : [])], ['miktar', 'birim_fiyat', ...(yalin ? ['tutar'] : [])], () => null);
+  Object.assign(kalem, { urun_adi: ad, birim: m[3] ? katlaAscii(m[3]) : null });
+  if (yalin && kalem._meta.celiskili && yakin(satirMaliyeti({ miktar: kalem.miktar, birim_fiyat: kalem._meta.okunan_fiyat }).hesaplanan_tutar, kalem.tutar)) {
+    kalem.birim_fiyat = kalem._meta.okunan_fiyat;
+    delete kalem._meta.okunan_fiyat;
+    delete kalem._meta.celiskili;
+    kalem._meta.belirsiz = kalem._meta.belirsiz.filter((a) => a !== 'birim_fiyat');
+  }
+  kalem._meta.belirsiz.push('kdv_orani', ...(yalin ? [] : ['tutar']));
+  return { kalem, supheli: true, devam: yalin ? 2 : 1 };
+}
 // Dönüş: null (termal kalem biçimi değil) ya da { kalem, supheli, devam: satır sayısı }; oran/tutar satırı okunamadıysa kalem null
 function termalCoz(ad, alt1, alt2) {
   let m = String(alt1 || '').match(TERMAL_ADET);
@@ -441,7 +468,7 @@ function termalCoz(ad, alt1, alt2) {
   let devam = 2;
   if (!m || !v) {
     const tek = String(alt1 || '').match(TERMAL_TEK);
-    if (!tek) return m && paraMi(m[4]) ? { kalem: null, supheli: true, devam: 1 } : termalAdetsiz(ad, alt1, alt2);
+    if (!tek) return m && paraMi(m[4]) ? termalOransiz(ad, m, alt2) : termalAdetsiz(ad, alt1, alt2) || termalFiyatsiz(ad, alt1, alt2);
     m = tek[1].match(TERMAL_ADET);
     v = tek[2].match(TERMAL_ORAN);
     devam = 1;
@@ -459,7 +486,7 @@ function termalCoz(ad, alt1, alt2) {
     if (supheli) k._meta.supheli = true;
     return { kalem: k, supheli, devam };
   }
-  const kalem = supheliKalem([...String(ad).split(' '), m[2] ? `${m[1]}+${m[2]}` : m[1], m[4], oranHam, v[2]], ['miktar', 'birim_fiyat', 'kdv_orani', 'tutar'], () => null);
+  const kalem = supheliKalem(['URUN', m[2] ? `${m[1]}+${m[2]}` : m[1], m[4], oranHam, v[2]], ['miktar', 'birim_fiyat', 'kdv_orani', 'tutar'], () => null);
   kalem.urun_adi = ad;
   return { kalem, supheli: true, devam };
 }

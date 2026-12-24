@@ -71,6 +71,7 @@ async function bekle(kosul, sinirMs = 15000) {
   throw new Error('zaman aşımı');
 }
 const bitince = (id, sinirMs) => bekle(async () => {
+  app.locals.apiSinirlayici.sifirla(); // sık yoklama istek sınırına takılmasın (yavaş bilgisayarda OCR uzun sürer)
   const d = (await eczaci.get(`/api/faturalar/${id}`)).data;
   return d.durum !== 'okunuyor' && d;
 }, sinirMs);

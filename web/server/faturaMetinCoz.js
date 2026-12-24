@@ -1988,7 +1988,7 @@ function genisDepoSatiri(satir) {
   return { kalem, vade };
 }
 
-// Sütunları çözülemeyen ama ürün adı ve en az iki para hücresi taşıyan tablo satırı: ad kalır, bütün sayılar boş bırakılır
+// Sütunları çözülemeyen ama ürün adı ve en az iki para hücresi (ya da biri para olan üç sayı) taşıyan tablo satırı: ad kalır, bütün sayılar boş bırakılır
 function adFiyatSatiri(satir) {
   if (ozetSatiriMi(satir) || META_SATIR.test(buyukTr(satir)) || devirSatiriMi(satir) || ALICI_SATIR.test(buyukTr(satir)) || UNVAN_DEGIL.test(buyukTr(satir))) return null;
   const { toks } = sonTarihiAyir(hucreParcalari(satir).join(' '));
@@ -1996,7 +1996,7 @@ function adFiyatSatiri(satir) {
   while (ad >= 0 && (birimCoz(toks[ad]) || !/\p{L}{3}/u.test(toks[ad]))) ad--;
   if (ad < 0) return null;
   const paraHucresi = (t) => SH.paraMi(t) && /\d/.test(t);
-  const fiyatli = (j) => j >= 0 && toks.slice(j).filter(paraHucresi).length >= 2;
+  const fiyatli = (j) => j >= 0 && (toks.slice(j).filter(paraHucresi).length >= 2 || toks.slice(j).filter((t) => SH.hucreMi(t) && /\d/.test(t)).length >= 3);
   let para1 = toks.findIndex((t, j) => j > ad && paraHucresi(t));
   if (!fiyatli(para1)) {
     // Sayıların arkasında tek bir sözcük kalmış olabilir ("... 60,00 foo")
@@ -2006,7 +2006,7 @@ function adFiyatSatiri(satir) {
     if (!fiyatli(para1) || para1 > sozcukler[sozcukler.length - 1]) return null;
   }
   let son = para1;
-  while (son > ad + 1 && (SH.hucreMi(toks[son - 1]) || SH.adetIzi(toks[son - 1]))) son--;
+  while (son > ad + 1 && ((SH.hucreMi(toks[son - 1]) && /\d/.test(toks[son - 1])) || SH.adetIzi(toks[son - 1]))) son--;
   return bosKalem(toks.slice(0, son).join(' '));
 }
 const bosKalem = (urun_adi) => ({
@@ -2078,7 +2078,7 @@ function a4KalemleriniCoz(satirlar) {
         const parcalar = hucreBicimleri(s).find((b) => SH.kalemeBenzer(b, birimCoz)) || hucreParcalari(s);
         if (!kalem && !bitti && !devirSatiriMi(s)) {
           if (SH.kalemeBenzer(parcalar, birimCoz) || SH.hucresiEksikKalem(parcalar, sutunlar, birimCoz)) {
-            okunamayan.push({ i, metin: s, kalem: olagan ? SH.supheliKalem(parcalar, sutunlar, birimCoz) : null, onAd });
+            okunamayan.push({ i, metin: s, kalem: olagan ? SH.supheliKalem(parcalar, sutunlar, birimCoz) : adFiyatSatiri(s), onAd });
             sonKalem = i; onAd = null;
             continue;
           }
@@ -2428,10 +2428,19 @@ function metindenFaturaCoz(metin, qr = null, secenek = {}) {
     : serbestSatirHesabi(cozum, tabloBas, (i) => a4.baslikli.has(i) || a4.kalemler.has(i) || Boolean(bulanikSatir[i]) || sayfaAyirici.test(cozum[i]) || satirVadeGunleri.has(i), baslikHam.kdv ?? null);
   // Okunamayan kalem satırı sessizce düşmez: adı bilinen satır boş alanlarıyla listede kalır, her durumda uyarı yazılır
   const okunamayanlar = [];
+  const belgeToplamiVar = [baslikHam.kdv_haric, baslikHam.toplam].some((v) => v !== null && v !== undefined);
   const satirKaybi = (metinSatiri, kalem, i, devam) => {
     if (!kalem) {
       okunamayanlar.push(metinSatiri);
       return false;
+    }
+    // Adet, fiyat ve tutar birbirini tutmuyor ve karşılaştırılacak belge toplamı da yoksa hangisinin yanlış olduğu bilinmez
+    if (kalem._meta.celiskili && !belgeToplamiVar) {
+      const dolu = ['miktar', 'birim_fiyat', 'tutar'].filter((a) => kalem[a] !== null);
+      for (const a of dolu) kalem[a] = null;
+      kalem.kdv_tutari = null;
+      delete kalem._meta.okunan_fiyat;
+      kalem._meta.belirsiz.push(...dolu);
     }
     kalemlerHam.push(kalem);
     kalemSatirlari.push({ satir: i, devam, meta: kalem._meta });
