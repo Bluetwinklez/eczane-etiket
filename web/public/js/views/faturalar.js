@@ -1372,7 +1372,8 @@
       () => listeCiz(container, view));
     notuBagla(container.querySelector('#fa-liste-kart'));
     // "Stoğa alınmadı" nedenleri ağır hesaplanır: liste beklemez, gelince yalnız değişen satırın notu yenilenir
-    if (liste.length) Api.get('/api/faturalar/stok-nedenleri?idler=' + liste.map((x) => x.id).join(',')).then((nedenler) => {
+    const nedenSorulacak = liste.filter((x) => !x.mal_kabul_id && !x.iptal_tarihi && ['okundu', 'onaylandi'].includes(x.durum));
+    if (nedenSorulacak.length) Promise.resolve(Api.get('/api/faturalar/stok-nedenleri?idler=' + nedenSorulacak.map((x) => x.id).join(','))).then((nedenler) => {
       if (!container.isConnected || listeIstekleri.get(container) !== istek) return;
       const eski = view.stokNedenleri || {};
       view.stokNedenleri = nedenler;

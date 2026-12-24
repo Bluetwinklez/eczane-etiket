@@ -124,7 +124,7 @@ window.EczamFaturalar = (M) => {
     }
     // "Stoğa alınmadı" nedenleri ağır hesaplanır: liste beklemez, gelince yalnız değişen satırın notu yenilenir
     async function nedenleriYukle(no) {
-      const idler = d.liste.map((f) => f.id);
+      const idler = window.FaturaIslemleri.nedenSorulacaklar(d.liste);
       for (let i = 0; i < idler.length; i += 100) {
         const parca = idler.slice(i, i + 100);
         const yeni = await get('/api/faturalar/stok-nedenleri?idler=' + parca.join(',')).catch(() => null);

@@ -3645,7 +3645,8 @@ window.EczamEklenti = (M) => {
         // Burada yalnız süren iş durur: gönderilen, okunan ve taslağı bekleyen fatura. Bütün liste Faturalar sekmesindedir.
         for (const f of liste) if (f.durum === 'okunuyor') taslak.izlenen.add(f.id);
         const izlenen = liste.filter((f) => taslak.izlenen.has(f.id) || bekleyenBelgeler.has(f.id)).sort((a, b) => b.id - a.id);
-        const nedenler = izlenen.length ? await get('/api/faturalar/stok-nedenleri?idler=' + izlenen.map((f) => f.id).join(',')).catch(() => ({})) : {};
+        const sorulacak = window.FaturaIslemleri.nedenSorulacaklar(izlenen);
+        const nedenler = sorulacak.length ? await get('/api/faturalar/stok-nedenleri?idler=' + sorulacak.join(',')).catch(() => ({})) : {};
         if (!listeEtkin()) return;
         kutu.innerHTML = izlenen
                 .map((f) => window.FaturaIslemleri.listeSatiri({ ...f, ...nedenler[f.id] }, {
