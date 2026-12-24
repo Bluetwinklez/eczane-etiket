@@ -296,6 +296,7 @@ router.delete('/hareketler/:id', (req, res) => {
   if (!h) return res.status(404).json({ error: 'Kasa hareketi bulunamadı' });
   const yonetici = req.user.rol === 'admin' || req.user.rol === 'eczaci';
   if (!yonetici && h.kullanici_id !== req.user.id) return res.status(403).json({ error: 'Yalnızca kendi kaydınızı silebilirsiniz' });
+  if (h.tedarikci_hareket_id) return res.status(409).json({ error: 'Bu çıkış depo ödemesinden geldi; Tedarikçiler sayfasındaki cari hesaptan ödemeyi geri alın' });
   if (kasaKapaliMi(h.sube_id, h.yerel_gun)) return res.status(409).json({ error: 'Kasası kapatılmış günün hareketi silinemez' });
   const devredilen = devredildigiKapanis(h.sube_id, h.yerel_gun);
   if (devredilen) return res.status(409).json({ error: `Bu günün nakdi ${gunMetni(devredilen)} kapanışına devredildi; hareketi silinemez` });
@@ -484,3 +485,12 @@ function kapanisYaz(req, { subeId, tarih, nakitSayilan, notMetni }) {
 
 module.exports = router;
 module.exports.devredildigiKapanis = devredildigiKapanis;
+module.exports.gununOzeti = gununOzeti;
+module.exports.korKasaMi = (user) => Boolean(korMu({ user }));
+// Asistan için /ozet ile aynı beklenen nakit ve kapanış durumu
+module.exports.kasaDurumu = (user, tarih) => {
+  const kapanis = db.prepare('SELECT * FROM kasa_kapanislari WHERE sube_id = ? AND tarih = ?').get(user.sube_id, tarih);
+  const durum = { tarih, kapali: Boolean(kapanis), devredildi: kapanis ? null : devredildigiKapanis(user.sube_id, tarih) };
+  if (korMu({ user })) return { ...durum, kor: true };
+  return { ...durum, beklenen_nakit: beklenenNakit(gununOzeti(user.sube_id, tarih), devir(user.sube_id, tarih, kapanis)), sayilan: kapanis?.nakit_sayilan ?? null };
+};

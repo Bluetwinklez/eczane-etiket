@@ -317,7 +317,7 @@
                 (h) => `<tr><td>${UI.tarih(h.tarih).slice(-5)}</td>
                   <td>${h.tip === 'giris' ? '<span class="badge ok">Giriş</span>' : '<span class="badge warn">Çıkış</span>'}</td>
                   <td class="num">${UI.tl(h.tutar)}</td><td>${UI.esc(h.aciklama)}</td><td>${UI.esc(h.kullanici_adi || '-')}</td>
-                  <td class="actions-col"><button class="secondary" data-kh-sil="${h.id}">Sil</button></td></tr>`
+                  <td class="actions-col">${h.tedarikci_hareket_id ? '' : `<button class="secondary" data-kh-sil="${h.id}">Sil</button>`}</td></tr>`
               )
               .join('')
           : '<tr><td colspan="6" class="empty-state">Bugün kasa hareketi yok</td></tr>';

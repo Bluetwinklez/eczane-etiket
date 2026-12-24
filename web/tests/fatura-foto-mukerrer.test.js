@@ -10,6 +10,8 @@ const { db } = require('../server/db');
 
 const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(300, 7), Buffer.from([0xff, 0xd9])]);
 const SAYFA = `data:image/jpeg;base64,${JPEG.toString('base64')}`;
+// İkinci sayfa ayrı bir fotoğraftır; aynı fotoğraf iki kez gelirse tek sayfa sayılır
+const SAYFA2 = `data:image/jpeg;base64,${Buffer.concat([JPEG.subarray(0, 4), Buffer.alloc(300, 9), JPEG.subarray(-2)]).toString('base64')}`;
 const SENTETIK_VKN = '1234567890';
 const ALICI_VKN = '9876543210';
 
@@ -155,7 +157,7 @@ test('sayfa yazılamazsa fatura ve yarım görseller kalmaz, aynı fatura tekrar
       }
       return yaz(dosya, ...args);
     });
-    const govde = { sayfalar: [SAYFA, SAYFA], ocr_metin: ocrMetniOlustur('eeeeeeee-1111-4222-8333-ffffffffffff', 'TST2026000000202') };
+    const govde = { sayfalar: [SAYFA, SAYFA2], ocr_metin: ocrMetniOlustur('eeeeeeee-1111-4222-8333-ffffffffffff', 'TST2026000000202') };
     const basarisiz = await eczaci.post('/api/faturalar', govde);
     disk.mock.restore();
     assert.equal(basarisiz.status, 500);

@@ -228,3 +228,63 @@ for (const yzBagli of [false, true]) {
     });
   }
 }
+
+test('mükerrer diye reddedilen sayfa yeni fotoğraf eklenince listeden çıkar; sonraki gönderimde yalnız yeni fotoğraf gider', async ({ page, eczam }) => {
+  app.locals.faturaSayfaOcr = async () => sayfa([]);
+  await page.addInitScript(SW_YOK);
+  await ekran(page, eczam);
+  const gonder = async () => {
+    const istek = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/api/faturalar'));
+    await page.locator('#ft-gonder').tap();
+    return (await istek).postDataJSON().sayfalar.length;
+  };
+  await fotoEkle(page, ['DENEME AYNI SAYFA']);
+  await gonder();
+  await expect(page.locator('#ft-sayfalar [data-sil]')).toHaveCount(0);
+  await fotoEkle(page, ['DENEME AYNI SAYFA']);
+  await gonder();
+  await expect(page.locator('#ft-gonderim-hata')).toContainText('daha önce yüklenmiş (Fatura #1)');
+  await expect(page.locator('#ft-mevcut-fatura')).toHaveText('Mevcut faturayı aç (#1)');
+  // Reddedilen sayfa uyarıyla birlikte görünür kalır; ekran yeniden açılsa da yeni fotoğraf eklenince çıkar
+  await expect(page.locator('#ft-sayfalar [data-sil]')).toHaveCount(1);
+  await page.reload();
+  await expect(page.locator('#ft-sayfalar [data-sil]')).toHaveCount(1);
+  await fotoEkle(page, ['DENEME YENI SAYFA']);
+  await expect(page.locator('#ft-sayfalar [data-sil]')).toHaveCount(1);
+  expect(await gonder()).toBe(1);
+});
+
+test('bağlantı gelince arka planda reddedilen paket yeni belgeye karışmaz, mevcut fatura açılabilir', async ({ page, context, eczam }) => {
+  app.locals.faturaSayfaOcr = async () => sayfa([]);
+  await page.addInitScript(SW_YOK);
+  await ekran(page, eczam);
+  await fotoEkle(page, ['DENEME AYNI SAYFA']);
+  await page.locator('#ft-gonder').tap();
+  // Okumanın bitmesi beklenir: sonuç durum satırından hata alanına geçer, geç kalan sonuç aşağıdaki mesajı ezmesin
+  await expect(page.locator('#ft-gonderim-hata')).toContainText('fotoğrafta okunabilir yazı bulunamadı');
+  await fotoEkle(page, ['DENEME AYNI SAYFA']);
+  await context.setOffline(true);
+  await page.locator('#ft-gonder').tap();
+  await expect(page.locator('#ft-gonderim-hata')).toContainText('bağlantıyı kontrol');
+  await page.evaluate(() => { globalThis.location.hash = '#/ozet'; });
+  await expect(page.locator('#ft-gonder')).toHaveCount(0);
+  const yanit = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith('/api/faturalar'));
+  await context.setOffline(false);
+  expect((await yanit).status()).toBe(409);
+  await expect(page.getByText('daha önce yüklenmiş (Fatura #1)')).toBeVisible();
+  await page.evaluate(() => { globalThis.location.hash = '#/fatura-tara'; });
+  await expect(page.locator('#ft-mevcut-fatura')).toHaveText('Mevcut faturayı aç (#1)');
+  await fotoEkle(page, ['DENEME YENI SAYFA']);
+  await expect(page.locator('#ft-sayfalar [data-sil]')).toHaveCount(1);
+  const istek = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/api/faturalar'));
+  await page.locator('#ft-gonder').tap();
+  expect((await istek).postDataJSON().sayfalar.length).toBe(1);
+});
+
+test('iade ekranındaki son 7 gün Türkiye gününe göre başlar (gece yarısından sonra)', async ({ page, eczam }) => {
+  await girisYap(page.request, eczam);
+  await page.clock.setFixedTime(new Date('2026-12-20T00:30:00+03:00'));
+  const istek = page.waitForRequest((r) => r.url().includes('/api/satislar?baslangic='));
+  await page.goto(eczam.base + '/mobil/#/iade');
+  expect(new URL((await istek).url()).searchParams.get('baslangic')).toBe('2026-12-13');
+});

@@ -14,8 +14,9 @@
 
   function ayDegistir(fark) {
     const [yil, ay] = suankiAy.split('-').map(Number);
-    const tarih = new Date(yil, ay - 1 + fark, 1);
-    suankiAy = tarih.toISOString().slice(0, 7);
+    // Tarih nesnesi yok: yerel gece yarısı UTC'ye çevrilince Türkiye saatinde önceki aya düşer
+    const sira = yil * 12 + ay - 1 + fark;
+    suankiAy = `${Math.floor(sira / 12)}-${String((sira % 12) + 1).padStart(2, '0')}`;
   }
 
   function takvimCiz(ctx) {

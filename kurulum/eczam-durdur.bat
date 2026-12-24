@@ -19,14 +19,13 @@ if not exist data mkdir data
 echo dur>data\durdur.bayrak
 if errorlevel 1 goto hata
 rem Sunucu bayragi onaylar; ardindan baslatici kilidi birakir (guncelleme dosyalari ezerken kilitli kalmasin).
-powershell -NoProfile -Command "for ($i = 0; $i -lt 16; $i++) { $durum = Get-Content -LiteralPath 'data/durdur.bayrak' -ErrorAction SilentlyContinue; $serbest = $true; if (Test-Path -LiteralPath 'data/sunucu.kilit') { try { $f = [IO.File]::Open((Resolve-Path -LiteralPath 'data/sunucu.kilit').Path, 'Open', 'ReadWrite', 'None'); $f.Close() } catch { $serbest = $false } }; if ($durum -ne 'dur' -and $serbest) { exit 0 }; Start-Sleep -Milliseconds 250 }; exit 1"
-if errorlevel 1 (
-  rem Eski veya yanit vermeyen sunucu icin onceki durdurma yolu (yalniz node.exe).
-  for /f "tokens=5" %%p in ('netstat -ano ^| findstr /r /c:":%PORT% .*LISTENING"') do (
-    tasklist /fi "PID eq %%p" /nh 2>nul | findstr /i /c:"node.exe" >nul && taskkill /PID %%p /F >nul 2>&1
-  )
-  netstat -ano | findstr /r /c:":%PORT% .*LISTENING" >nul && goto hata
-)
+rem Onaylamazsa yalniz BU kurulumun sunucusu zorla kapatilir: kendi node\node.exe dosyasi ya da bu kurulumun
+rem eczam-sunucu.bat betiginin actigi node. Portu kullanan baska programa dokunulmaz.
+rem Yollar kisa ada cevrilip karsilastirilir (TEMP gibi 8.3 yazimli yollar da eslesir).
+rem Calisan Eczam yoksa ve portta node yoksa beklenmez. Yollar komut satirina degil ortama aktarilir.
+set "KURULUM=%~dp0"
+powershell -NoProfile -Command "$ErrorActionPreference = 'SilentlyContinue'; $fso = New-Object -ComObject Scripting.FileSystemObject; function Kisa($y) { if ($y -and $fso.FileExists($y)) { $fso.GetFile($y).ShortPath } }; $dugum = Kisa ($env:KURULUM + '..\node\node.exe'); $bat = Kisa ($env:KURULUM + 'eczam-sunucu.bat'); function Bizim { $s = @{}; foreach ($p in @(Get-CimInstance Win32_Process -Filter 'Name=''node.exe'' OR Name=''cmd.exe''')) { $s[$p.ProcessId] = $p }; foreach ($p in $s.Values) { if ($p.Name -ne 'node.exe' -or $p.CommandLine -notmatch 'server[\\/]index\.js') { continue }; $u = $s[$p.ParentProcessId]; $yol = if ($u.Name -eq 'cmd.exe' -and $u.CreationDate -le $p.CreationDate -and $u.CommandLine -match '[A-Za-z]:\\[^\x22:]*eczam-sunucu\.bat') { $Matches[0] }; if (($dugum -and (Kisa $p.ExecutablePath) -eq $dugum) -or ($yol -and (Kisa $yol) -eq $bat)) { $p } } }; function Serbest { if (-not (Test-Path -LiteralPath 'data/sunucu.kilit')) { return $true }; try { $f = [IO.File]::Open((Resolve-Path -LiteralPath 'data/sunucu.kilit').Path, 'Open', 'ReadWrite', 'None'); $f.Close(); return $true } catch { return $false } }; if ((Serbest) -and -not @(Bizim)) { $dinleyen = @(netstat -ano) | ForEach-Object { if ($_ -match (':' + $env:PORT + ' .*LISTENING\s+(\d+)')) { Get-Process -Id $Matches[1] } }; if (-not ($dinleyen | Where-Object { $_.ProcessName -eq 'node' })) { exit 0 } }; for ($i = 0; $i -lt 16; $i++) { $durum = Get-Content -LiteralPath 'data/durdur.bayrak'; if ($durum -ne 'dur' -and (Serbest)) { exit 0 }; Start-Sleep -Milliseconds 250 }; foreach ($p in @(Bizim)) { Stop-Process -Id $p.ProcessId -Force }; for ($i = 0; $i -lt 12; $i++) { if ((Serbest) -and -not @(Bizim)) { exit 0 }; Start-Sleep -Milliseconds 250 }; exit 1"
+if errorlevel 1 goto hata
 if not "%~1"=="sessiz" echo Eczam sunucusu durduruldu.
 exit /b 0
 

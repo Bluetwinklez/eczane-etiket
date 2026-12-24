@@ -124,6 +124,10 @@
           <div><label>Belge No</label><input name="belge_no" /></div>
           <div><label>Tarih</label><input name="belge_tarihi" type="date" value="${bugun}" /></div>
           <div><label>Ödeme Şekli</label><select name="odeme_sekli">${Object.entries(ODEME_SEKLI).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></div>
+          <div id="cari-kasadan" style="grid-column:1/-1" hidden>
+            <label><input type="checkbox" name="kasadan" style="width:auto" aria-describedby="cari-kasadan-not" /> ${WebDil.t('Kasadan ödendi')}</label>
+            <p class="form-ipucu" id="cari-kasadan-not">${WebDil.t('İşaretliyse aynı tutarda kasa çıkışı da yazılır. Bu ödemeyi Kasa Kapanışı sayfasında elle çıkış olarak girdiyseniz işareti kaldırın; yoksa para kasadan iki kez düşer. Tarihi bugün olmayan ödeme kasaya yazılmaz.')}</p>
+          </div>
           <details id="cari-tahsis" style="grid-column:1/-1">
             <summary>Faturalara dağıt (TL)</summary>
             <p class="form-ipucu">Seçim yapmazsanız ödeme vadesi en yakın açık faturalara otomatik dağıtılır; artan tutar avans olarak kaydedilir.</p>
@@ -203,6 +207,15 @@
           }
         }));
       }
+      // Nakit ödemede kutu işaretli gelir; kasa hareketi yalnız bugüne yazılabildiği için eski tarihte kapanır
+      const kasadanAyarla = () => {
+        const nakit = form.tip.value === 'odeme' && form.odeme_sekli.value === 'nakit';
+        form.kasadan.disabled = !nakit || (form.belge_tarihi.value || bugun) !== bugun;
+        form.kasadan.checked = !form.kasadan.disabled;
+        form.querySelector('#cari-kasadan').hidden = !nakit;
+      };
+      for (const ad of ['tip', 'odeme_sekli', 'belge_tarihi']) form[ad].addEventListener('change', kasadanAyarla);
+      kasadanAyarla();
       form.tip.addEventListener('change', () => {
         const odeme = form.tip.value === 'odeme';
         form.odeme_sekli.disabled = !odeme;
@@ -220,6 +233,7 @@
         };
         if (veri.tip === 'odeme') {
           veri.odeme_sekli = form.odeme_sekli.value;
+          if (veri.odeme_sekli === 'nakit') veri.kasadan = form.kasadan.checked;
           veri.tahsisler = tahsisAlanlari.filter((alan) => alan.value !== '').map((alan) => ({
             fatura_hareket_id: Number(alan.dataset.fatura), tutar: Number(alan.value)
           }));
@@ -245,7 +259,7 @@
         kaydet.disabled = true;
         try {
           const yanit = await Api.post(url + '/hareketler', veri);
-          UI.toast(veri.tip === 'odeme' ? (yanit?.uyari || 'Ödeme kaydedildi') : 'Fatura kaydedildi', yanit?.uyari ? 'info' : 'success');
+          UI.toast(veri.tip === 'odeme' ? (yanit?.uyari || (yanit?.kasadan ? WebDil.t('Ödeme kaydedildi, kasadan düşüldü') : 'Ödeme kaydedildi')) : 'Fatura kaydedildi', yanit?.uyari ? 'info' : 'success');
           await ciz(modal);
           await onDegisti();
         } catch (err) {

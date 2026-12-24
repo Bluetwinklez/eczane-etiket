@@ -57,10 +57,13 @@ for (const yol of ['SIGINT', 'SIGTERM', 'bayrak']) {
         fs.mkdirSync(kurulum);
         fs.copyFileSync(path.join(__dirname, '..', '..', 'kurulum', 'eczam-durdur.bat'),
           path.join(kurulum, 'eczam-durdur.bat'));
-        // Deneme geçici portta; eski zorla kapatma yolu gerçek süreçlere erişmesin.
-        fs.writeFileSync(path.join(kurulum, 'netstat.cmd'), '@exit /b 0\r\n');
-        await calistir('cmd.exe', ['/d', '/c', 'eczam-durdur.bat', 'sessiz'], {
-          cwd: kurulum, env: { ...process.env, PATH: kurulum + path.delimiter + process.env.PATH }, timeout: 12000,
+        // Boş bir port verilir: betik varsayılan 3000 portuna hiç bakmaz.
+        const bos = require('node:net').createServer().listen(0, '127.0.0.1');
+        await once(bos, 'listening');
+        const { port } = bos.address();
+        await new Promise((tamam) => bos.close(tamam));
+        await calistir('cmd.exe', ['/d', '/c', '.\\eczam-durdur.bat', 'sessiz'], {
+          cwd: kurulum, env: { ...process.env, PORT: String(port), HTTPS_PORT: String(port) }, timeout: 12000,
         });
       } else {
         fs.writeFileSync(path.join(veri, 'durdur.bayrak'), 'dur');

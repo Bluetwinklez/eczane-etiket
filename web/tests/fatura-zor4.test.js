@@ -62,7 +62,7 @@ test('zor4: belge para ön eki yalnız net + vergi = toplam eşitliğiyle ayıkl
   const normal = metindenFaturaCoz(`${baslik}\nSENTETIK URUN 1 676,86 10% 676,86`);
   assert.equal(normal.kalemler[0].birim_fiyat, 676.86, 'tutarlı gerçek 6 rakamı silinmez');
   const bozuk = metindenFaturaCoz(`${baslik}\nSENTETIK URUN 20 t76,86 10% t1.538,20`);
-  assert.equal(bozuk.kalemler.length, 0, 'eşitlik tutmuyorsa simge varsayılmaz');
+  assert.deepEqual(bozuk.kalemler.map((k) => [k.urun_adi, k.birim_fiyat, k.tutar]), [['SENTETIK URUN', null, null]], 'eşitlik tutmuyorsa simge varsayılmaz');
 });
 
 test('zor4: özet ve iskonto ürün değildir; yalnız açık sıfır fiyat bedelsiz olur', () => {

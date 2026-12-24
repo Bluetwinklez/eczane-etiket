@@ -715,7 +715,9 @@ test('yerel OCR metin cozumleyici: etiketli bosluklu GIB fatura numarasini birle
   assert.equal(metindenFaturaCoz(sentetikFaturaNo('Fatura No: ABC 2026 00000010')).baslik.fatura_no, null);
   assert.equal(metindenFaturaCoz(sentetikFaturaNo('Fatura No: ABC 1999 000000101')).baslik.fatura_no, null);
   assert.equal(metindenFaturaCoz(sentetikFaturaNo('Fatura No: MAN 2026 45')).baslik.fatura_no, null);
-  assert.equal(metindenFaturaCoz(sentetikFaturaNo('Fatura No: ABCD 2026 000000101')).baslik.fatura_no, 'ABCD');
+  const fazlaHarfli = metindenFaturaCoz(sentetikFaturaNo('Fatura No: ABCD 2026 000000101'));
+  assert.equal(fazlaHarfli.baslik.fatura_no, null);
+  assert.ok(fazlaHarfli.kaynak.uyarilar.some((u) => u.includes('ABCD2026000000101')));
   assert.equal(metindenFaturaCoz(sentetikFaturaNo('Fatura No: VKN 2026 000000101')).baslik.fatura_no, null);
   // Alt satira dusen fatura no, fatura tarihi ve vade tarihi ayristirilir
   const altSatirBaslik = metindenFaturaCoz([

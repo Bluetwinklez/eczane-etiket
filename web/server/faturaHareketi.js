@@ -449,6 +449,9 @@ function cariTersKayitOlustur({ hareket, subeId, kullanici, gerekce, faturaId = 
       odeme_id: tahsis.odeme_id
     };
   }
+  // Kasadan yapılan ödemenin kasa çıkışı da geri alınır
+  const kasaEngeli = require('./depoKasaCikisi').geriAl(hareket.id, subeId);
+  if (kasaEngeli) return { durum: 409, ...kasaEngeli };
 
   // İade hareketi cariDonem'de -|tutar| etki eder; ters kaydı tip='fatura' ve +|tutar| olarak tam sıfırlar.
   // Fiyat farkı ve diğer fatura hareketleri tip='fatura' ve -tutar olarak tam sıfırlar.

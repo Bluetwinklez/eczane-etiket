@@ -31,7 +31,7 @@
     const rapor = /^(?:(?:bugun|bugunun|bugunku|son ([1-9]|[1-8]\d|90) gun(?:un|luk)?) )?(?:(?:alis )?fatura(?:m|si|lar|lari|larim)?|kac fatura|satis(?:lar|larim|larimiz)?|ciro(?:m)?)(?: ozeti| ne kadar| kac| kac tl| nasil| var| yaptik| toplam[ıi]| ne durumda| goster)?$/.exec(k);
     if (rapor) return { komut: komut(k.includes('fatura') ? 'fatura' : 'satis', Number(rapor[1] || 1)) };
     // Genel rapor, finans veya tarih ifadesini ürün sorgusuna dönüştürme.
-    if (/\b(fatura\w*|alis|satis\w*|ciro\w*|tedarikci|kritik|siparis\w*|bugun|hafta|ay|gun|odeme\w*|borc\w*|hasta\w*|recete\w*|musteri\w*|degisen|ozeti)\b|[:;\r\n]/.test(k)) return { komut: soru };
+    if (/\b(fatura\w*|alis|satis\w*|ciro\w*|tedarikci|kritik|siparis\w*|bugun|hafta|ay|gun|odeme\w*|borc\w*|hasta\w*|recete\w*|musteri\w*|degisen|ozeti|deger\w*|iade\w*|iptal\w*|kasa|kasada\w*|veresiye\w*|alacak\w*)\b|[:;\r\n]/.test(k)) return { komut: soru };
     if (/\b(stok|stokta|stogu|fiyat|fiyati|kaca|raf|rafta|rafi|nerede|var mi|kac adet|kac tane|kaldi)\b/.test(k)) {
       const dolgu = new Set('stok stokta stogu kac tane adet kaldi var mi mu fiyati fiyat ne kadar kaca para rafi raf nerede hangi rafta lira tl acaba bizde'.split(' '));
       const ad = soru.replace(/[?!.]/g, ' ').split(/\s+/).filter(w => w && !dolgu.has(katla(w))).join(' ');

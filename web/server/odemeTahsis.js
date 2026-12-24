@@ -2,6 +2,7 @@ const { createHash } = require('node:crypto');
 const { db } = require('./db');
 const { cariHareketleri, tersKayitNetleri, netIsaretliTutar } = require('./cariDonem');
 const { kurus, para } = require('./faturaMaliyet');
+const { tutarOku: metinTutari } = require('./girdi');
 const { gecerliGun, yerelGun } = require('./zaman');
 
 const enAz = (a, b) => a < b ? a : b;
@@ -29,7 +30,7 @@ function tahsisleriOku(ham, toplam) {
   let kalan = toplam;
   for (const satir of ham) {
     const id = satir?.fatura_hareket_id;
-    const tutar = kurus(satir?.tutar);
+    const tutar = Number.isNaN(metinTutari(satir?.tutar)) ? null : kurus(satir?.tutar);
     if (!Number.isSafeInteger(id) || id <= 0 || gorulen.has(id) || tutar === null || tutar <= 0n || tutar > kalan) return false;
     gorulen.add(id);
     kalan -= tutar;
