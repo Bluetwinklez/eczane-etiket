@@ -844,6 +844,7 @@
     sayfa.style.transition = '';
     void sayfa.offsetWidth;
     perde.classList.add('kapaniyor');
+    perde.inert = true; // inerken klavye eski pencerenin formuna yazmasın
     sayfa.style.transform = 'translateY(100%)';
     setTimeout(kaldir, ms);
   }

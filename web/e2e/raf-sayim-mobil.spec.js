@@ -142,6 +142,7 @@ test('raf sayımı: kamera bir karede birden çok karekodu okur, tekrarı saymaz
   await expect(sayfa).toContainText('Parti ESKI');
   await expect(sayfa).toContainText('A1 üst raf');
   await sayfa.locator('.sayfa-kapat').click();
+  await expect(sayfa).toHaveCount(0); // ilk ürünün penceresi tamamen kapansın
 
   // Gerekçeli elle düzeltme
   await page.getByRole('tab', { name: /Sayılan/ }).click();
