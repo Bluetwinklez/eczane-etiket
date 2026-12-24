@@ -5,6 +5,33 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.136]
+
+### Asistan
+
+- Yapay zekâ asistanı artık günlük yazıyla sorulan soruları anlıyor: “parol var mı”, “augmentin kaça”, “dün ne kadar sattık”, “ödenmemiş faturalar”. Yazım yanlışı ve eksik Türkçe harf sorun olmuyor; emin olamazsa tıklanabilir seçenek sunuyor. Bu sorular bilgisayarınızdan çıkmıyor.
+- Yönetici isterse Ayarlar, Güvenlik bölümünden şubesi için “Serbest sohbet”i açabilir. Kapalı gelir. Açıkken yalnız programın yanıtlayamadığı sorular, kişisel bilgiler gizlenerek yapay zekâ hizmetine gönderilir; asistan kayıt değiştiremez. Programda kayıtlı olmayan adlar tanınmayabileceği için soruya hasta bilgisi yazılmamalıdır.
+- Asistan, kör sayım açıkken kasiyere stok adedini göstermiyor ve satış rakamlarında müşteriye bağlı, reçeteli ve veresiye satışların hariç olduğunu yazıyor.
+
+### Fatura
+
+- Telefonla çekilen faturada satırlar artık düşmüyor: rakam yerine harf okunan hücreler (10 yerine “TO”, 0 yerine “o”, %20 yerine “420” gibi) adet × fiyat − iskonto = tutar hesabı ve faturanın KDV toplamıyla doğrulanıp düzeltilir.
+- Hesabın doğrulamadığı satır listede kalır, okunamayan alan boş bırakılır ve hangi satırda ne eksik olduğu uyarıda yazar.
+- Sıra numarası ürün adının önünde kalmaz; adı sayıyla başlayan ürünler olduğu gibi korunur. Ürün adındaki sayılar (5 AMPUL, B12, 500 MG) adet sanılmaz.
+- Fotoğraftan okunan faturada barkod sütunu artık ürün adına karışmaz; geçerli barkod kalemin barkod alanına yazılır.
+- "1 FLAKON", "14 SASE" gibi sayı ve birimle biten ürün adları eksik okunmaz; adı alt satıra taşan ürünlerin adı doğru sırayla birleşir.
+- PSF, depocu fiyatı ve birden çok iskonto yüzdesi olan geniş depo faturası okunur, iskonto özeti ürün sanılmaz; tek harfi bozuk tarih etiketi tanınır. Aynı fişin ikinci fotoğrafı, ilkinde vergi numarası ya da tarih okunamamış olsa da “mükerrer olabilir” diye uyarır ve stoğa kendiliğinden girmez.
+- Telefon, adres, vergi no, irsaliye ve ödeme satırları ürün sanılmaz. Hesabı tutmayan satırda adet kesinmiş gibi yazılmaz; boş bırakılır ve uyarıda belirtilir.
+- Telefondan ya da bilgisayardan gönderilen fatura fotoğrafı, yapay zekâ seçilmese de artık eczane bilgisayarında kendiliğinden okunur; fotoğraf bilgisayardan çıkmaz. Okuma ayrı çalışır: satış ve kasa beklemez, bilgisayarın belleği yetmese de program kapanmaz; fatura sırada bekler ya da nedeni yazar.
+- Yapay zekâ okuyamazsa (internet, anahtar, kredi) fatura boş kalmaz: bilgisayardaki okumanın sonucu yazılır, nedeni uyarı olarak görünür.
+- Okunamayan faturada neden ve ne yapılacağı telefonda ve bilgisayarda yazar. Telefon, gönderilen faturanın okunmasını bekleyip sonucu gösterir; iPhone uygulamasında çalışamayan "Çevrimdışına hazırla" düğmesi ve kırmızı hatası artık görünmez.
+- Yapay zekânın okuduğu fatura, veritabanı o an meşgulse kaybolmaz: kayıt kısa aralıklarla yeniden denenir, ikinci kez ücret ödenmez. Tedarikçi kartı olmadığı için stoğa alınmayan faturada nedeni yazar.
+
+### Düzeltildi
+
+- Kâr–zarar raporu günün bütün satışlarını ve iadelerini toplar. Önceden aynı gün birden çok satış varsa yalnız sonuncusu sayılıyor, ciro ve kâr eksik görünüyordu; kayıtlar etkilenmedi.
+- Asistanın kâr ve en çok satan tutarları satış geneli indirimi düşülmüş tutardır.
+
 ## [1.14.135]
 
 ### Alış Faturaları
