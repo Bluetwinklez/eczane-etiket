@@ -17,7 +17,10 @@
   }
   document.addEventListener('toggle', (e) => {
     const d = e.target;
-    if (!(d instanceof HTMLElement) || !d.matches('details.satir-menu') || !d.open) return;
+    if (!(d instanceof HTMLElement) || !d.matches('details.satir-menu')) return;
+    // Yeri hesaplanana kadar liste görünmez (style.css); yoksa bir an ekranın dışında çiziliyordu
+    d.classList.toggle('yerlesti', d.open);
+    if (!d.open) return;
     kapat(d);
     yerlestir(d);
   }, true);
@@ -32,7 +35,11 @@
     const menu = (e.key === 'ArrowDown' || e.key === 'ArrowUp') && e.target.closest?.('details.islem-menu');
     if (menu && !e.defaultPrevented) {
       e.preventDefault();
-      menu.open = true;
+      if (!menu.open) {
+        menu.open = true;
+        menu.classList.add('yerlesti'); // görünmez öge odak alamaz
+        yerlestir(menu);
+      }
       const ogeler = [...menu.querySelectorAll('.satir-menu-liste :is(button, a, input)')].filter((o) => !o.disabled && o.checkVisibility());
       const sira = ogeler.indexOf(e.target);
       const yon = e.key === 'ArrowDown' ? 1 : -1;

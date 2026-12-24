@@ -929,6 +929,7 @@ kbd {
   background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md); box-shadow: var(--shadow-lg);
 }
 .satir-menu:not([open]) > .satir-menu-liste { display: none; }
+.satir-menu:not(.yerlesti) > .satir-menu-liste { visibility: hidden; }
 .actions-col .satir-menu-liste button { margin: 0; padding: 8px 12px; font-size: 13px; text-align: left; border-radius: var(--radius-sm); }
 
 /* ---- Gorsel duzeltmeler (ekran incelemesi) ---- */
