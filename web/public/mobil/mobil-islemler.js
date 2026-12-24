@@ -1012,6 +1012,15 @@ window.EczamEklenti = (M) => {
     ciz();
   }
 
+  // Kartında alışı olmayan ürünün fiyatı tahmin edilmez: girilir ya da bedelsiz olduğu seçilir
+  const alisBilinir = (k) => Number(k.ilac.alis_fiyati) > 0;
+  function kabulAlisi(k) {
+    if (alisBilinir(k)) return Number(k.ilac.alis_fiyati);
+    if (k.bedelsiz) return 0;
+    const v = window.SayiOku.oku(k.alis, { basamak: 4 });
+    return v > 0 ? v : null;
+  }
+
   function kabulCiz(kabul, liste, geri, anahtar) {
     if (!liste.isConnected) return;
     const alt = $('#mk-alt');
@@ -1030,7 +1039,11 @@ window.EczamEklenti = (M) => {
               <div class="mk-parti-skt">
                 <input class="alan" data-parti="${k.ilac.id}" placeholder="Parti no" value="${esc(k.parti)}" style="padding:10px 14px" aria-label="Parti no" />
                 <input class="alan" data-skt="${k.ilac.id}" type="date" value="${esc(k.skt)}" style="padding:10px 14px" aria-label="Son kullanma tarihi" />
-              </div></div>`
+              </div>${alisBilinir(k) ? '' : `<div class="mk-alis">
+                <label class="etiket" for="mk-alis-${k.ilac.id}">Alış fiyatı</label>
+                <input class="alan" id="mk-alis-${k.ilac.id}" data-alis="${k.ilac.id}" type="text" inputmode="decimal" data-sayi="4" autocomplete="off" placeholder="0,00 TL" value="${esc(k.bedelsiz ? '' : k.alis || '')}"${k.bedelsiz ? ' disabled' : ''} aria-describedby="mk-alis-hata-${k.ilac.id}" />
+                <label class="satir mk-bedelsiz"><span class="ad">Bedelsiz</span><input type="checkbox" data-bedelsiz="${k.ilac.id}"${k.bedelsiz ? ' checked' : ''} /></label>
+                <p class="hata-kutu" id="mk-alis-hata-${k.ilac.id}" role="alert" hidden>Alış fiyatını yazın ya da Bedelsiz’i seçin.</p></div>`}</div>`
           )
           .join('')
       : bos('Henüz ürün eklenmedi. Gelen ürünü okutun ya da arayın.');
@@ -1045,6 +1058,12 @@ window.EczamEklenti = (M) => {
     );
     liste.querySelectorAll('[data-parti]').forEach((i) => i.addEventListener('input', () => (kabul.kalemler.get(Number(i.dataset.parti)).parti = i.value)));
     liste.querySelectorAll('[data-skt]').forEach((i) => i.addEventListener('input', () => (kabul.kalemler.get(Number(i.dataset.skt)).skt = i.value)));
+    liste.querySelectorAll('[data-alis]').forEach((i) => i.addEventListener('input', () => {
+      kabul.kalemler.get(Number(i.dataset.alis)).alis = i.value;
+      i.removeAttribute('aria-invalid');
+      $('#mk-alis-hata-' + i.dataset.alis, liste).hidden = true;
+    }));
+    liste.querySelectorAll('[data-bedelsiz]').forEach((i) => (i.onchange = () => { kabul.kalemler.get(Number(i.dataset.bedelsiz)).bedelsiz = i.checked; ciz(); }));
     const toplamAdet = kalemler.reduce((t, k) => t + k.adet, 0);
     alt.innerHTML = kalemler.length
       ? `<label class="etiket" for="mk-fatura" style="margin-top:6px">Fatura no (isteğe bağlı)</label>
@@ -1065,6 +1084,16 @@ window.EczamEklenti = (M) => {
     if (kayit)
       kayit.onclick = async () => {
         if (kabul.gonderiliyor) return;
+        const eksik = kalemler.filter((k) => kabulAlisi(k) === null).map((k) => $('#mk-alis-' + k.ilac.id, liste));
+        if (eksik.length) {
+          for (const i of eksik) {
+            i.setAttribute('aria-invalid', 'true');
+            $('#mk-alis-hata-' + i.dataset.alis, liste).hidden = false;
+          }
+          eksik[0].scrollIntoView({ block: 'center' });
+          eksik[0].focus({ preventScroll: true });
+          return;
+        }
         kabul.gonderiliyor = true;
         ciz();
         try {
@@ -1074,7 +1103,7 @@ window.EczamEklenti = (M) => {
             siparis_id: kabul.siparis ? kabul.siparis.id : undefined,
             fatura_no: kabul.fatura || undefined,
             alis_fiyati_guncelle: false,
-            kalemler: kalemler.map((k) => ({ ilac_id: k.ilac.id, adet: k.adet, mf: 0, alis_fiyati: Number(k.ilac.alis_fiyati) || 0, parti_no: k.parti || undefined, skt: k.skt || undefined }))
+            kalemler: kalemler.map((k) => ({ ilac_id: k.ilac.id, adet: k.adet, mf: 0, alis_fiyati: kabulAlisi(k), parti_no: k.parti || undefined, skt: k.skt || undefined }))
           });
           let r;
           while (!r) try {
@@ -1175,6 +1204,39 @@ window.EczamEklenti = (M) => {
     };
   }
 
+  // Bilgisayar ekranı bu sayfanın içinde açılır: oturum aynıdır, telefon uygulaması dış tarayıcıya geçmez.
+  // Açılamazsa (oturum, bağlantı ya da uygulama izin vermezse) ne yapılacağı yazılır.
+  function kasaKapanisiAc() {
+    const perde = sayfaAc('<h2>Kasa kapanışı</h2><p id="kk-durum" role="status">Yükleniyor…</p><iframe id="kk-sayfa" title="Kasa kapanışı"></iframe>');
+    $('.sayfa', perde).classList.add('kk-kutu');
+    const ic = $('#kk-sayfa', perde);
+    const durum = $('#kk-durum', perde);
+    const olmadi = () => {
+      clearTimeout(sure);
+      ic.remove();
+      durum.hidden = false;
+      durum.textContent = 'Kasa kapanışı burada açılamadı. Bilgisayarda Eczam’ı açıp Kasa Kapanışı ekranından kapatın.';
+    };
+    const sure = setTimeout(olmadi, 15000);
+    ic.onload = () => {
+      let sayfa = null;
+      try { sayfa = ic.contentDocument; } catch { /* Başka kaynağa düşmüş; aşağıda yol gösterilir. */ }
+      if (sayfa?.URL === 'about:blank') return;
+      if (!sayfa?.querySelector('#page-title')) return olmadi();
+      clearTimeout(sure);
+      durum.hidden = true;
+    };
+    ic.src = '/#kasa-kapanisi';
+    // Pencere kapanınca kasanın yeni durumu gösterilir
+    const gozcu = new MutationObserver(() => {
+      if (perde.isConnected) return;
+      gozcu.disconnect();
+      clearTimeout(sure);
+      if (/^#\/kasa(\?|$)/.test(location.hash)) kasaEkrani();
+    });
+    gozcu.observe(document.body, { childList: true });
+  }
+
   // ---------- Gunun kasasi (salt okunur) ----------
   async function kasaEkrani() {
     cerceve('Günün Kasası', 'satis', '<div class="yukleniyor" role="status"><span>Yükleniyor…</span><i></i><i></i><i></i><i></i></div>', { geri: true });
@@ -1189,11 +1251,16 @@ window.EczamEklenti = (M) => {
       return;
     }
     if (!guncel()) return;
-    const kapanis = '<a class="hap" href="/#kasa-kapanisi" target="_blank" rel="noopener">Web kasa kapanışını aç</a>';
+    const kapanis = '<a class="hap" href="/#kasa-kapanisi" data-kapanis>Web kasa kapanışını aç</a>';
+    const bagla = () => {
+      const dugme = $('[data-kapanis]', uyg);
+      if (dugme) dugme.onclick = (e) => { e.preventDefault(); kasaKapanisiAc(); };
+    };
     if (k.kor) {
       const durum = k.zaten_kapatildi ? 'Kasa kapatıldı ✓' : 'Kasa henüz kapatılmadı';
-      return cerceve('Günün Kasası', 'satis', `${cevrimdisiNot(k)}
+      cerceve('Günün Kasası', 'satis', `${cevrimdisiNot(k)}
         <div class="kart bg-krem"><h2>Kör kasa kapanışı</h2><p>${durum}</p>${kapanis}</div>`, { geri: true });
+      return bagla();
     }
     const satirlar = [
       ['Nakit', k.nakit],
@@ -1217,6 +1284,7 @@ window.EczamEklenti = (M) => {
        ${kapanis}`,
       { geri: true }
     );
+    bagla();
   }
 
   // ---------- Muhasebe ozeti (salt okunur, eczaci/yonetici) ----------
@@ -2211,6 +2279,14 @@ window.EczamEklenti = (M) => {
               const gecersizAdet = satirlar.find((s) => !((Number(s.adet) || 0) + (Number(s.mf) || 0) > 0));
               if (gecersizAdet) {
                 toast(`${gecersizAdet.ad || 'Satır'} için adet veya mal fazlası sıfırdan büyük olmalı`);
+                durumAyarla('bosta');
+                return;
+              }
+              // Okunamayan fiyat 0 sayılmaz; faturada yazan 0 (bedelsiz satır) olduğu gibi gider
+              const fiyatsiz = satirlar.find((s) => Number(s.adet) > 0 && s.birim_fiyat_kdv_dahil == null);
+              if (fiyatsiz) {
+                eslesmeDurumu.textContent = `${fiyatsiz.ad || 'Satır'}: alış fiyatı faturada okunamadı. Bilgisayarda Mal Kabul ekranından fiyatı yazarak stoğa alın.`;
+                eslesmeDurumu.scrollIntoView({ block: 'nearest' });
                 durumAyarla('bosta');
                 return;
               }
