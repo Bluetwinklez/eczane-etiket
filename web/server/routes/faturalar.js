@@ -47,7 +47,7 @@ const { zipDosyalari, dosyaOku } = require('../xlsxOku');
 const { tarihCoz } = require('../bankaEkstre');
 const { acikFaturalar } = require('./tedarikciler');
 const {
-  dosyaOzeti, ozetBagla, ozetleriOku, belgeAdaylari, adayBilgileri, yuklemeKarari, belgeAnahtari
+  dosyaOzeti, ozetBagla, ozetleriOku, belgeAdaylari, adayBilgileri, yuklemeKarari, belgeAnahtari, ortakSayfaUyarilari
 } = require('../faturaKimligi');
 const FB = require('../faturaBelge');
 const {
@@ -255,6 +255,12 @@ function basligiYaz(id, b, ek = {}) {
   if (alanlar.belge_tipi === null || alanlar.belge_tipi === undefined) delete alanlar.belge_tipi;
   // KDV dilimleri veritabaninda JSON metni olarak durur
   if (alanlar.kdv_dilimleri !== undefined && alanlar.kdv_dilimleri !== null && typeof alanlar.kdv_dilimleri !== 'string') alanlar.kdv_dilimleri = JSON.stringify(alanlar.kdv_dilimleri);
+  // Ortak sayfa uyarısı, uyarıları yeniden yazan okuma yollarında da korunur
+  if (alanlar.uyarilar !== undefined) {
+    const sube = db.prepare('SELECT sube_id FROM faturalar WHERE id = ?').get(id)?.sube_id;
+    const ortak = ortakSayfaUyarilari(sube, id);
+    if (ortak.length) alanlar.uyarilar = JSON.stringify([...new Set([...JSON.parse(alanlar.uyarilar || '[]'), ...ortak])]);
+  }
   const set = Object.keys(alanlar).filter((k) => izinli.includes(k));
   if (!set.length) return;
   db.prepare(`UPDATE faturalar SET ${set.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`).run(...set.map((k) => (alanlar[k] === undefined ? null : alanlar[k])), id);
@@ -397,7 +403,8 @@ function eksikPdfSayfaHatasi(fatura) {
 }
 function okumaUyarilari(fatura, sonuc) {
   const { uyarilar } = belgeAdaylari(fatura.sube_id, sonuc.baslik, { haricId: fatura.id });
-  return [...new Set([...uyarilar, ...(sonuc.kaynak?.uyarilar || []), ...kontrolEt(sonuc)])].slice(0, 20);
+  const ortak = ortakSayfaUyarilari(fatura.sube_id, fatura.id);
+  return [...new Set([...ortak, ...uyarilar, ...(sonuc.kaynak?.uyarilar || []), ...kontrolEt(sonuc)])].slice(0, 20);
 }
 function tekrarYaniti(res, adaylar, ek = {}) {
   return res.status(409).json({
@@ -591,6 +598,7 @@ function fotoFaturaKaydet({ otomatikStok = false, kullanici, resimler, qr, qrMet
     const id = Number(db
       .prepare(`INSERT INTO faturalar (sube_id, kullanici_id, kaynak, durum, sayfa_sayisi, qr_veri, epostadan) VALUES (?, ?, 'foto', ?, ?, ?, ?)`)
       .run(kullanici.sube_id, kullanici.id, varsayilanDurum, resimler.length, qr ? qrMetin : null, Number(epostadan)).lastInsertRowid);
+    ozetBagla({ id, sube_id: kullanici.sube_id }, ozet);
     let durum = varsayilanDurum;
     if (yerelSonuc) {
       const metin = sablonMetni ?? (pdfSonuc && pdfBelge?.pdf ? FB.metinOlustur(pdfBelge.pdf.sayfalar) : ocrMetin);
@@ -611,7 +619,6 @@ function fotoFaturaKaydet({ otomatikStok = false, kullanici, resimler, qr, qrMet
     olusanKlasor = k;
     resimler.forEach((r, i) => fs.writeFileSync(path.join(k, `${i + 1}.${r.uzanti}`), r.veri));
     const ozgunBelgeler = ozgunleriYaz(id);
-    ozetBagla({ id, sube_id: kullanici.sube_id }, ozet);
     const olusan = faturaGetir(id, kullanici.sube_id);
     olayKaydet({
       faturaId: id, subeId: kullanici.sube_id, revizyon: olusan.revizyon, islemTuru: 'olusturma',
@@ -740,7 +747,9 @@ async function yerelOku(app, id, { kullaniciId = null } = {}) {
   if (!yerelOkumaMi(f)) return false;
   const isleyen = kullaniciId ?? f.kullanici_id ?? null;
   const sayfaSayisi = f.sayfa_sayisi || null;
-  const oncekiUyarilar = kayittakiUyarilar(f);
+  // Ortak sayfa uyarısı okuma denemesi sayılmaz; yazarken basligiYaz yeniden ekler
+  const ortak = ortakSayfaUyarilari(f.sube_id, id);
+  const oncekiUyarilar = kayittakiUyarilar(f).filter((u) => !ortak.includes(u));
   const baslangic = Date.now();
   let neden;
   try {
@@ -1031,6 +1040,22 @@ async function okut(app, id, { otomatikStok = false, onayId = null, kullaniciId 
   }
 }
 
+// Aynı fotoğraf pakette iki kez gelirse tek sayfa sayılır; telefonun okuduğu metin ve satır konumları da ayıklanır.
+function tekrarSayfalariAyikla(resimler, metin, konumlar) {
+  const ozetler = resimler.map((r) => createHash('sha256').update(r.veri).digest('hex'));
+  const tekrar = ozetler.flatMap((o, i) => (ozetler.indexOf(o) < i ? [i + 1] : []));
+  if (!tekrar.length) return { resimler, metin, konumlar };
+  const yeniNo = (n) => n - tekrar.filter((t) => t < n).length;
+  const baslik = /^--- SAYFA (\d+) ---/;
+  return {
+    resimler: resimler.filter((_, i) => !tekrar.includes(i + 1)),
+    metin: metin && metin.split(/^(?=--- SAYFA \d+ ---)/m)
+      .filter((p) => !tekrar.includes(Number(baslik.exec(p)?.[1])))
+      .map((p) => p.replace(baslik, (_, n) => `--- SAYFA ${yeniNo(Number(n))} ---`)).join(''),
+    konumlar: konumlar && konumlar.filter((k) => !tekrar.includes(k.sayfa)).map((k) => ({ ...k, sayfa: yeniNo(k.sayfa) }))
+  };
+}
+
 function yuklemeSecimi(req, res) {
   const { iliskili_fatura_id: id, ayri_belge: ayri } = req.query;
   if ((id !== undefined && (typeof id !== 'string' || !/^[1-9]\d*$/.test(id) || !Number.isSafeInteger(Number(id))))
@@ -1053,7 +1078,7 @@ router.post('/', faturaYetki('yukle'), express.json({ limit: '45mb' }), async (r
   const ham = Array.isArray(req.body && req.body.sayfalar) ? req.body.sayfalar : [];
   if (!ham.length) return res.status(400).json({ error: 'En az bir sayfa fotoğrafı gönderin' });
   if (ham.length > EN_FAZLA_SAYFA) return res.status(400).json({ error: `En fazla ${EN_FAZLA_SAYFA} sayfa gönderilebilir` });
-  const resimler = [];
+  let resimler = [];
   for (const d of ham) {
     const m = typeof d === 'string' && d.match(/^data:image\/[a-z]+;base64,([A-Za-z0-9+/=]+)$/);
     const veri = m ? Buffer.from(m[1], 'base64') : null;
@@ -1066,7 +1091,7 @@ router.post('/', faturaYetki('yukle'), express.json({ limit: '45mb' }), async (r
   if (ocrHam !== undefined && ocrHam !== null && (typeof ocrHam !== 'string' || ocrHam.length > 200000)) {
     return res.status(400).json({ error: 'OCR metni geçersiz' });
   }
-  const ocrMetin = typeof ocrHam === 'string' && ocrHam.trim() ? ocrHam : null;
+  let ocrMetin = typeof ocrHam === 'string' && ocrHam.trim() ? ocrHam : null;
   const yerelOkuma = req.body.okuma === 'yerel';
   if (yerelOkuma && !ocrMetin) return res.status(400).json({ error: 'Yerel OCR metni eksik' });
   const konum = konumlariOku(req.body.ocr_konumlar);
@@ -1083,6 +1108,10 @@ router.post('/', faturaYetki('yukle'), express.json({ limit: '45mb' }), async (r
   if (!['foto', 'pdf'].includes(kaynak)) return res.status(400).json({ error: 'Geçersiz belge kaynağı' });
   const ozgunler = FB.govdedenOzgunler(req.body.ozgun_belgeler);
   if (ozgunler.hata) return res.status(ozgunler.status).json({ error: ozgunler.hata, kod: 'ozgun_gecersiz' });
+  // PDF'in özdeş sayfaları (ör. boş sayfa) belgenin parçasıdır; yalnız fotoğraf paketi ayıklanır
+  if (kaynak === 'foto' && !ozgunler.some((b) => b.uzanti === 'pdf')) {
+    ({ resimler, metin: ocrMetin, konumlar: konum.konumlar } = tekrarSayfalariAyikla(resimler, ocrMetin, konum.konumlar));
+  }
   // PDF metin katmanı işçide okunur. Parolalı, bozuk ya da sınırı aşan PDF açık hatayla reddedilir; hiçbir şey yazılmaz.
   let pdfSonuc = null;
   let pdfBelge = null;

@@ -59,6 +59,22 @@ function gorselEslesme(ozet, kayit) {
   return { ayni, ortakSayfa };
 }
 
+// Çok sayfalı bir paketin sayfalarından biri daha önceki bir faturada da kayıtlıysa uyarılır; sayfa atılmaz (iki sayfalı
+// gerçek fatura kaydedilmelidir), kararı kullanıcı verir.
+function ortakSayfaUyarilari(subeId, id) {
+  const kendi = db.prepare('SELECT belge_ozetleri FROM faturalar WHERE id = ? AND sube_id = ?').get(id, subeId);
+  const sayfalar = kendi && ozetleriOku(kendi).find((x) => x.sayfalar)?.sayfalar;
+  if (!sayfalar || sayfalar.length < 2) return [];
+  const kayitlar = db.prepare(`SELECT id, belge_ozetleri FROM faturalar
+    WHERE sube_id = ? AND id < ? AND iptal_tarihi IS NULL AND belge_ozetleri <> '[]' ORDER BY id`).iterate(subeId, id);
+  for (const kayit of kayitlar) {
+    if (ozetleriOku(kayit).some((x) => x.sayfalar?.some((s) => sayfalar.includes(s)))) {
+      return [`Bu faturanın bir sayfası #${kayit.id} numaralı faturada da kayıtlı; mükerrer olabilir. Belgeleri karşılaştırın.`];
+    }
+  }
+  return [];
+}
+
 function satirKimlikleri(kalemler) {
   return new Set(kalemler.map((k) => {
     const urun = gtinAnahtar(k.barkod) || metin(k.urun_adi);
@@ -167,4 +183,4 @@ function belgeAnahtari(subeId, fatura, baslik) {
   return vkn && no && tarih ? `belge:${ozetle([subeId, vkn, no, tarih])}` : null;
 }
 
-module.exports = { dosyaOzeti, ozetleriOku, ozetBagla, belgeAdaylari, adayBilgileri, yuklemeKarari, belgeAnahtari, baslikKimligi, ozetle };
+module.exports = { ortakSayfaUyarilari, dosyaOzeti, ozetleriOku, ozetBagla, belgeAdaylari, adayBilgileri, yuklemeKarari, belgeAnahtari, baslikKimligi, ozetle };
