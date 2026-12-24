@@ -5,6 +5,62 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.137]
+
+- Eczam'ı durdururken ya da güncellerken aynı portu kullanan başka bir program artık kapatılmıyor; yalnız bu bilgisayardaki Eczam sunucusu kapatılıyor.
+
+### Asistan
+
+- Asistan artık iadeleri, iptal edilen satışları, kartla satışı, kasada olması gereken parayı, kasanın kapanıp kapanmadığını, stok değerini, en az satan ürünü, toplam veresiye alacağını ve en çok hangi depoya borçlu olduğunuzu söylüyor. “Peki onlardan en acili hangisi” gibi takip sorularını da anlıyor.
+- “Hangi faturaların vadesi geldi” sorusu artık “Yaklaşan ödemeler” kartıyla aynı faturaları ve toplamı veriyor; henüz onaylanmamış faturaları da gösterip kaçının onay beklediğini yazıyor. Hesaba girmeyen kayıt varsa sayısı ve nedeni söyleniyor.
+- Bilgisayarda hesaplanan satış yanıtı şubenin bütün satışlarını sayıyor ve kârdan iadeleri düşüyor; rakamlar raporlarla aynı. Yapay zekâ hizmetine giden özet eskisi gibi kısmi kalıyor ve yanıtın ilk satırı bunu söylüyor.
+
+### Hasta güvenliği
+
+- Etken maddesi tuzuyla, dozuyla ya da İngilizce adıyla kayıtlı ürünlerde ("diklofenak sodyum", "ibuprofen 400 mg", "escitalopram") etkileşim, aynı etken madde, alerji, gebelik ve yaş uyarıları artık atlanmıyor.
+
+### Fatura
+
+- Adedi okunamayan fatura satırı artık kaybolmaz: satır tutarı ve net fiyat tek bir adedi kesin gösteriyorsa adet hesaplanır ve uyarı yazılır, göstermiyorsa adet boş bırakılır.
+- Ayracı silik vade ve fatura tarihi uyarıyla okunur; eksik okunan fatura numarası tahminle tamamlanmaz, okunan kısmı uyarıda gösterilir.
+- Satıcı adı, vergi numarası kayıtlıysa tedarikçi kartından alınır. Raf kodu ürün adına karışmaz, “2OMG” gibi dozlar “20MG” olarak düzeltilir.
+- Telefonda "daha önce yüklenmiş" denilen fatura sayfaları yeni fotoğraf eklenince listeden çıkıyor; sonraki gönderime karışmıyor ve mevcut faturayı açma düğmesi görünüyor.
+- Aynı fotoğraf bir gönderimde iki kez varsa tek sayfa sayılıyor; sayfalarından biri başka faturada kayıtlıysa mükerrer olabileceği uyarılıyor.
+- Nöbetçi takvimindeki ay düğmeleri ve telefondaki "son 7 gün" iade listesi Türkiye saatine göre doğru günü gösteriyor.
+
+### Kayıt ve kasa
+
+- Aynı müşteri ya da ürün kartı iki pencerede açıkken, ikinci kayıt birincinin değişikliğini artık sessizce silmiyor. Program neyin değiştiğini gösteriyor; yazdıklarınız formda kalıyor.
+- Depoya nakit ödeme girerken “Kasadan ödendi” kutusu işaretli geliyor ve tutar kasadaki nakitten düşülüyor. Ödeme geri alınınca kasa da düzeliyor. Aynı ödemeyi Kasa Kapanışı sayfasında elle çıkış olarak girdiyseniz kutunun işaretini kaldırın.
+- Alış fiyatı boş ücretli mal kabul satırı, okunamayan tutar ve 0-100 dışındaki indirim artık kaydedilmiyor.
+
+## [1.14.136]
+
+### Asistan
+
+- Yapay zekâ asistanı artık günlük yazıyla sorulan soruları anlıyor: “parol var mı”, “augmentin kaça”, “dün ne kadar sattık”, “ödenmemiş faturalar”. Yazım yanlışı ve eksik Türkçe harf sorun olmuyor; emin olamazsa tıklanabilir seçenek sunuyor. Bu sorular bilgisayarınızdan çıkmıyor.
+- Yönetici isterse Ayarlar, Güvenlik bölümünden şubesi için “Serbest sohbet”i açabilir. Kapalı gelir. Açıkken yalnız programın yanıtlayamadığı sorular, kişisel bilgiler gizlenerek yapay zekâ hizmetine gönderilir; asistan kayıt değiştiremez. Programda kayıtlı olmayan adlar tanınmayabileceği için soruya hasta bilgisi yazılmamalıdır.
+- Asistan, kör sayım açıkken kasiyere stok adedini göstermiyor ve satış rakamlarında müşteriye bağlı, reçeteli ve veresiye satışların hariç olduğunu yazıyor.
+
+### Fatura
+
+- Telefonla çekilen faturada satırlar artık düşmüyor: rakam yerine harf okunan hücreler (10 yerine “TO”, 0 yerine “o”, %20 yerine “420” gibi) adet × fiyat − iskonto = tutar hesabı ve faturanın KDV toplamıyla doğrulanıp düzeltilir.
+- Hesabın doğrulamadığı satır listede kalır, okunamayan alan boş bırakılır ve hangi satırda ne eksik olduğu uyarıda yazar.
+- Sıra numarası ürün adının önünde kalmaz; adı sayıyla başlayan ürünler olduğu gibi korunur. Ürün adındaki sayılar (5 AMPUL, B12, 500 MG) adet sanılmaz.
+- Fotoğraftan okunan faturada barkod sütunu artık ürün adına karışmaz; geçerli barkod kalemin barkod alanına yazılır.
+- "1 FLAKON", "14 SASE" gibi sayı ve birimle biten ürün adları eksik okunmaz; adı alt satıra taşan ürünlerin adı doğru sırayla birleşir.
+- PSF, depocu fiyatı ve birden çok iskonto yüzdesi olan geniş depo faturası okunur, iskonto özeti ürün sanılmaz; tek harfi bozuk tarih etiketi tanınır. Aynı fişin ikinci fotoğrafı, ilkinde vergi numarası ya da tarih okunamamış olsa da “mükerrer olabilir” diye uyarır ve stoğa kendiliğinden girmez.
+- Telefon, adres, vergi no, irsaliye ve ödeme satırları ürün sanılmaz. Hesabı tutmayan satırda adet kesinmiş gibi yazılmaz; boş bırakılır ve uyarıda belirtilir.
+- Telefondan ya da bilgisayardan gönderilen fatura fotoğrafı, yapay zekâ seçilmese de artık eczane bilgisayarında kendiliğinden okunur; fotoğraf bilgisayardan çıkmaz. Okuma ayrı çalışır: satış ve kasa beklemez, bilgisayarın belleği yetmese de program kapanmaz; fatura sırada bekler ya da nedeni yazar.
+- Yapay zekâ okuyamazsa (internet, anahtar, kredi) fatura boş kalmaz: bilgisayardaki okumanın sonucu yazılır, nedeni uyarı olarak görünür.
+- Okunamayan faturada neden ve ne yapılacağı telefonda ve bilgisayarda yazar. Telefon, gönderilen faturanın okunmasını bekleyip sonucu gösterir; iPhone uygulamasında çalışamayan "Çevrimdışına hazırla" düğmesi ve kırmızı hatası artık görünmez.
+- Yapay zekânın okuduğu fatura, veritabanı o an meşgulse kaybolmaz: kayıt kısa aralıklarla yeniden denenir, ikinci kez ücret ödenmez. Tedarikçi kartı olmadığı için stoğa alınmayan faturada nedeni yazar.
+
+### Düzeltildi
+
+- Kâr–zarar raporu günün bütün satışlarını ve iadelerini toplar. Önceden aynı gün birden çok satış varsa yalnız sonuncusu sayılıyor, ciro ve kâr eksik görünüyordu; kayıtlar etkilenmedi.
+- Asistanın kâr ve en çok satan tutarları satış geneli indirimi düşülmüş tutardır.
+
 ## [1.14.135]
 
 ### Alış Faturaları

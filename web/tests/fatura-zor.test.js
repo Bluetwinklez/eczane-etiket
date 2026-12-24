@@ -49,9 +49,10 @@ test('zor: net birimi önce yuvarlayan belgenin yazılı Tutar hücresi korunur'
   assert.equal(coz('SENTETIK URUN 4 39,99 5 1 37,99 151,96 52,10').kalemler[0].tutar, 151.96);
 });
 
-for (const [tutar, adet] of [['768,58', 1], ['768,62', 1], ['768,57', 0], ['768,63', 0]]) {
+for (const [tutar, degerler] of [['768,58', [10, 85.4, 768.58]], ['768,62', [10, 85.4, 768.62]], ['768,57', [null, null, null]], ['768,63', [null, null, null]]]) {
   test(`zor: tutar doğrulamasının iki kuruş sınırı (${tutar})`, () => {
-    assert.equal(coz(satir.replace('768,60', tutar)).kalemler.length, adet);
+    const { kalemler } = coz(satir.replace('768,60', tutar));
+    assert.deepEqual(kalemler.map((k) => [k.urun_adi, k.miktar, k.birim_fiyat, k.tutar]), [['SENTETIK URUN', ...degerler]]);
   });
 }
 
@@ -98,9 +99,10 @@ test('zor yan OCR: kadraj dışındaki numara, toplamlar, Tutar ve PSF uydurulma
   const r = metindenFaturaCoz(yan);
   for (const a of ['fatura_no', 'tarih', 'kdv_haric', 'kdv', 'toplam']) assert.equal(r.baslik[a], null, a);
   assert.equal(r.baslik.odeme_sekli, 'pesin');
-  assert.equal(r.kalemler.length, 2);
+  assert.equal(r.kalemler.length, 4, 'kesik satırlar da adıyla listede kalır');
   assert.ok(r.kalemler.every((k) => k.tutar === null && k.psf === null));
-  assert.equal(r.kalemler[1].urun_adi, beklenen.kalem[3][0]);
+  assert.deepEqual(r.kalemler.slice(0, 2).map((k) => [k.urun_adi, k.miktar, k.birim_fiyat]), [[beklenen.kalem[0][0], null, null], [beklenen.kalem[1][0], null, null]]);
+  assert.equal(r.kalemler[3].urun_adi, beklenen.kalem[3][0]);
 });
 
 const zor2 = require('./fixtures/zor-fatura/zor2-beklenen.json');
@@ -154,8 +156,10 @@ test('zor2 C: nakit/kart tutarı peşindir; koşullu ödeme ifadesi peşin deği
 });
 
 test('zor2 C: eksik/uyumsuz termal satırdan tutar ve oran uydurulmaz', () => {
-  for (const kuyruk of ['%10 999,00', '%33 162,60', '162,60']) {
-    assert.equal(metindenFaturaCoz(`ORNEKCET 10 MG 20 TB\n3 AD x 54,20\n${kuyruk}`).kalemler.length, 0);
+  for (const [kuyruk, ...degerler] of [['%10 999,00', null, null, 10, null], ['%33 162,60', 3, 54.2, null, 162.6], ['162,60', 3, 54.2, null, 162.6]]) {
+    const r = metindenFaturaCoz(`ORNEKCET 10 MG 20 TB\n3 AD x 54,20\n${kuyruk}`);
+    assert.deepEqual(r.kalemler.map((k) => [k.urun_adi, k.miktar, k.birim_fiyat, k.kdv_orani, k.tutar]), [['ORNEKCET 10 MG 20 TB', ...degerler]], kuyruk);
+    assert.ok(r.kaynak.uyarilar.some((u) => u.includes('ORNEKCET')), kuyruk);
   }
   const m = fs.readFileSync(path.join(kok, 'zor-C.txt'), 'utf8').replace('NAKIT 518,11', 'NAKIT 519,11');
   assert.notEqual(metindenFaturaCoz(m).baslik.toplam, 519.11, 'eşitlik olmadan ödeme toplam yerine alınmaz');

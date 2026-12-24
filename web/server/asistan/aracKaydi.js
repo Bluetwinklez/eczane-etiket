@@ -353,7 +353,7 @@ async function alisRaporuAl(user, donem) {
 }
 
 function raporKaynagi(kimlik, rapor) {
-  return { hesap: 'Ay Sonu Alış Özeti', referans: kimlik.no, tur: kimlik.kaynak, surum: kimlik.surum, durum: rapor.durum };
+  return { hesap: 'Ay Sonu Alış Özeti', referans: kimlik.no, tur: kimlik.kaynak, surum: kimlik.surum, durum: rapor.durum, haric: [haricAyrintisi(rapor)].filter(Boolean) };
 }
 
 function kayitBag(tur, id, etiket) {
@@ -409,6 +409,16 @@ function kartDogrula(kart, user) {
 function durumNotu(rapor) {
   return rapor.durum === 'kesin' ? null
     : 'Rapor kontrol bekliyor: onaysız, okunamayan ya da tutarı eksik kayıtlar toplamlara girmedi.';
+}
+
+// Aynı notun sayılı hali. Dış hizmet notları da gördüğü için ayrı durur; pencere yalnız yerel kartta gösterir (finansYaniti).
+function haricAyrintisi(rapor) {
+  if (rapor.durum === 'kesin') return null;
+  const say = (kod) => rapor.f_kontrol?.find((x) => x.kod === kod)?.adet || 0;
+  const haric = [['onay_bekleyen', 'onaysız'], ['okunamayan', 'okunamayan'], ['haric_belge', 'tarihi, para birimi ya da tutarı eksik']]
+    .flatMap(([kod, ad]) => (say(kod) ? [`${say(kod)} ${ad}`] : []));
+  if (haric.length) return `Rapor kontrol bekliyor: ${haric.join(', ')} kayıt toplamlara girmedi.`;
+  return say('ekstre_farki') ? `Rapor kontrol bekliyor: çözülmemiş ${say('ekstre_farki')} depo ekstresi farkı var.` : null;
 }
 
 function genelSatirlari(rapor, alanlar) {
@@ -470,16 +480,25 @@ function paraToplamlari(satirlar, etiket) {
   return [...toplam].map(([p, kurus]) => deger(etiket, kurus === null ? null : kurus / 100, p));
 }
 
+// Depo borcu cari hesaptan gelir; cariye henüz işlenmemiş faturalar bu toplamda yoktur.
+function islenmemisNotu(user) {
+  const n = require('../odemeSekliServis').acikBorclar(user.sube_id).borclar.filter((b) => b.kaynak === 'fatura').length;
+  return n ? `${n} fatura henüz onaylanmadığı ya da cari hesaba işlenmediği için borca girmedi.` : null;
+}
+
 async function finansTedarikciler(user, girdi) {
   const donem = finansDonemi(girdi);
   const { rapor, kimlik } = await alisRaporuAl(user, donem);
   const borc = girdi.siralama === 'borc';
   const alan = borc ? 'kalan_borc' : 'toplam';
   const uyar = girdi.tedarikci ? firmaUyar(girdi.tedarikci) : null;
+  const kaynak = raporKaynagi(kimlik, rapor);
+  const islenmemis = borc && !uyar ? islenmemisNotu(user) : null;
+  if (islenmemis) kaynak.haric.push(islenmemis);
   const liste = rapor.c_tedarikci.filter((t) => (borc ? t.kalan_borc !== 0 : t.belge_adedi > 0) && (!uyar || uyar(t.tedarikci)))
     .sort((a, b) => (b[alan] ?? -Infinity) - (a[alan] ?? -Infinity));
   return kartKur(user, {
-    baslik: borc ? 'Depolara kalan borç' : 'Tedarikçilere göre alış', donem: donemKarti(donem), kaynak: raporKaynagi(kimlik, rapor),
+    baslik: borc ? 'Depolara kalan borç' : 'Tedarikçilere göre alış', donem: donemKarti(donem), kaynak,
     filtreler: [...RAPOR_FILTRELERI, { alan: 'Sıralama', deger: borc ? 'Dönem sonu kalan borç' : 'KDV dahil net alış' },
       ...(uyar ? [{ alan: 'Tedarikçi', deger: girdi.tedarikci }] : [])],
     // Tek firma sorulduğunda genel toplam gösterilmez; yalnız o firmanın toplamı yazılır.
@@ -689,6 +708,61 @@ const FINANS_ARACLARI = [
   finans('finans.muhasebe', 'Muhasebe paketi', 'Ayın muhasebeci raporu indirme bağlantıları', ADMIN, finansMuhasebe, donemSemasi()),
 ];
 
+// Açık borçlar "Yaklaşan ödemeler" kartının sorgusundan gelir (routes/faturalar.js odeme-takvimi): cari borçlar ve
+// henüz onaylanmamış ya da cariye işlenmemiş faturalar. Tarih süzgeci dışında kalan ve hiç sayılamayan kayıtlar da sayılır.
+function vadeBorclari(user, { kod, vade }) {
+  const bugun = yerelGun();
+  const sinir = yerelGun(7);
+  const { borclar } = require('../odemeSekliServis').acikBorclar(user.sube_id);
+  const uyar = kod === 'yaklasan_vade' ? (v) => v >= bugun && v <= sinir : vade === 'gelen' ? (v) => v <= bugun : vade === 'gecmis' ? (v) => v < bugun : null;
+  const satirlar = borclar.filter((b) => !uyar || (b.vade && uyar(b.vade)))
+    .sort((a, b) => (a.vade || '9999').localeCompare(b.vade || '9999') || String(a.firma_adi || '').localeCompare(String(b.firma_adi || ''), 'tr-TR'));
+  const vadesiz = uyar ? borclar.filter((b) => !b.vade).length : 0;
+  const okunamayan = db.prepare(`SELECT COUNT(*) AS n FROM faturalar WHERE sube_id = ? AND iptal_tarihi IS NULL
+    AND COALESCE(belge_turu, belge_tipi, 'alis') IN ('alis', 'hizmet', 'genel_gider') AND (durum IN ('bekliyor', 'okunuyor', 'hata')
+      OR (durum IN ('okundu', 'kontrol') AND COALESCE(toplam, 0) <= 0))`).get(user.sube_id).n;
+  return { satirlar, bugun, sinir, haric: [
+    vadesiz ? `${vadesiz} açık borcun vadesi yazılı olmadığı için listeye girmedi.` : null,
+    okunamayan ? `${okunamayan} fatura henüz okunmadığı, okunamadığı ya da tutarı eksik olduğu için listeye girmedi.` : null].filter(Boolean) };
+}
+const kurusTl = (k) => Number(k) / 100;
+const onaysizNotu = (satirlar) => {
+  const n = satirlar.filter((b) => b.onaysiz).length;
+  return n ? `${iyelik(n)} henüz onaylanmadı.` : null;
+};
+// 1'i, 2'si, 3'ü, 6'sı, 10'u ...
+function iyelik(n) {
+  const ek = n % 10 ? ['', 'i', 'si', 'ü', 'ü', 'i', 'sı', 'si', 'i', 'u'][n % 10]
+    : n % 100 ? ['', 'u', 'si', 'u', 'ı', 'si', 'ı', 'i', 'i', 'ı'][n % 100 / 10] : n % 1000 ? 'ü' : 'i';
+  return `${n}'${ek}`;
+}
+
+function finansVade(user, girdi) {
+  const { satirlar, bugun, sinir, haric } = vadeBorclari(user, girdi);
+  const baslik = girdi.kod === 'yaklasan_vade' ? 'Önümüzdeki 7 gün içindeki vadeler'
+    : girdi.vade === 'gelen' ? 'Vadesi gelen ödenmemiş faturalar' : girdi.vade === 'gecmis' ? 'Vadesi geçmiş faturalar' : 'Ödenmemiş faturalar';
+  const yaklasan = girdi.kod === 'yaklasan_vade';
+  return kartKur(user, {
+    baslik, donem: { bas: bugun, bit: yaklasan ? sinir : bugun, ay: null, suzgec: 'ozel', etiket: yaklasan ? `Önümüzdeki 7 gün (${bugun} – ${sinir})` : `Bugün itibarıyla (${bugun})` },
+    kaynak: { hesap: 'Ödeme takvimi', referans: `OT-${bugun}`, tur: 'canli', surum: null, durum: haric.length ? 'kontrol_bekliyor' : 'kesin' },
+    filtreler: [{ alan: 'Vade', deger: `Referans gün ${bugun}; ödeme ve iade kayıtları düşülmüş açık tutar` },
+      { alan: 'Belge durumu', deger: 'Onaylanmamış faturalar dahil' }],
+    ozet: [deger('Kayıt sayısı', satirlar.length, 'adet'), ...paraToplamlari(satirlar.map((b) => ({ tutar: kurusTl(b.kalan_kurus), para_birimi: b.para_birimi })), 'Toplam açık tutar')],
+    liste: satirlar.map((b) => ({ ad: [b.firma_adi, b.belge_no].filter(Boolean).join(' · ') || 'Cari borç', deger: kurusTl(b.kalan_kurus), birim: b.para_birimi,
+      ek: (b.vade ? `Vade ${b.vade}` : 'Vadesi yazılı değil') + (b.onaysiz ? ' · onay bekliyor' : '') })),
+    kayitlar: satirlar.map((b) => (b.fatura_id ? kayitBag('fatura', b.fatura_id, b.belge_no) : kayitBag('cari_hareket', b.hareket_id, b.belge_no))),
+    notlar: [onaysizNotu(satirlar), ...haric],
+  });
+}
+
+// Vadesi en eski açık borç: kart ilk 10 satırla sınırlı olduğu için tam listeden bulunur.
+function finansEnAcil(user, girdi) {
+  const { satirlar, haric } = vadeBorclari(user, girdi);
+  const vade = satirlar[0]?.vade ?? null;
+  return { vade, haric, satirlar: !vade ? [] : satirlar.filter((b) => b.vade === vade)
+    .map(({ firma_adi, belge_no, kalan_kurus, para_birimi, onaysiz }) => ({ firma_adi, belge_no, kalan: kurusTl(kalan_kurus), para_birimi, onaysiz: Boolean(onaysiz) })) };
+}
+
 // Pencereye yeni araçlar kendiliğinden açılmaz. Menü araçları yalnızca sayfa anahtarı döndürür.
 const PENCERE_OKUMA = new Set([
   'stok.fiyat', 'stok.kritik', 'stok.miad', 'stok.ozet', 'stok.fiyat-degisen',
@@ -697,6 +771,29 @@ const PENCERE_OKUMA = new Set([
 const donem = sema({ gun: adet('Gün sayısı', 90) });
 const satisDonemi = sema({ ...donem.properties, geri: { type: 'integer', minimum: 0, maximum: 366,
   description: 'Dönemin son günü bugünden kaç gün önce (0: bugün, 1: dün)' } }, ['gun']);
+
+// Şubenin gerçek toplamları: yalnız yerel yanıtlarda çalışır. SOHBET_ARACLARI'na ve saglayiciRaporu'na eklenmez.
+const toplamlar = (ad) => (user, girdi) => require('./subeToplamlari')[ad](user, girdi);
+const vadeSemasi = () => sema({ kod: { type: 'string', enum: ['odenmemis', 'yaklasan_vade'], description: 'Kontrol' },
+  vade: { type: 'string', enum: ['gelen', 'gecmis'], description: 'Vade süzgeci' } }, ['kod']);
+const YEREL_TOPLAMLAR = [
+  oku('satis.toplam', 'Şube satış toplamı', 'Bütün satışların adedi, cirosu, kârı ve en çok satan ürünler', TUMU, (user, { gun, geri = 0 }) => {
+    const sonuc = satisOzeti(user.sube_id, gun, geri, { tumSatislar: true, kar: maliyetGorebilirMi(user.rol) });
+    delete sonuc.odeme_dagilimi; // ödeme türleri satis.odeme aracındadır
+    return sonuc;
+  }, satisDonemi),
+  oku('satis.odeme', 'Ödeme türüne göre satış', 'Nakit, kart, veresiye ve diğer ödeme türlerinin toplamı', TUMU, toplamlar('odemeDagilimi'), satisDonemi),
+  oku('satis.en-az', 'En az satanlar', 'Dönemde satılan ürünlerden en az satan 5 tanesi', TUMU, toplamlar('enAzSatanlar'), satisDonemi),
+  oku('iade.ozet', 'Satış iadesi toplamı', 'Müşteriden alınan iadelerin sayısı ve tutarı', TUMU, toplamlar('iadeOzeti'), satisDonemi),
+  oku('iptal.ozet', 'İptal edilen satışlar', 'İptal edilen satışların sayısı ve tutarı', TUMU, toplamlar('iptalOzeti'), satisDonemi),
+  oku('kasa.durum', 'Kasa durumu', 'Kasada olması gereken nakit ve kapanış durumu', TUMU, toplamlar('kasaDurumu'), satisDonemi),
+  oku('alacak.toplam', 'Veresiye alacağı', 'Şubenin toplam açık veresiye alacağı', TUMU, toplamlar('alacakToplami')),
+  oku('stok.deger', 'Stok değeri', 'Eldeki stokun alış ve satış fiyatıyla değeri', YONETIM, toplamlar('stokDegeri')),
+  oku('stok.en-acil', 'Stoku en düşük kritik ürünler', 'Kritik eşikteki ürünler, stoku en düşük olan önce', TUMU,
+    (user) => katalog(user, { filtre: 'kritik', sirala: 'stok' }).map(urunOzet)),
+  finans('finans.vade', 'Vadeli borçlar', 'Vadesi gelen, geçen ya da yaklaşan açık borçlar', YONETIM, finansVade, vadeSemasi()),
+  finans('finans.en-acil', 'Vadesi en yakın borç', 'Vadesi en eski açık fatura', YONETIM, finansEnAcil, vadeSemasi()),
+];
 
 // Serbest sohbette modelin çağırabileceği araçlar. Yalnız okuma; hasta, müşteri, reçete ve veresiye aracı yoktur.
 // Yeni araç kendiliğinden açılmaz. Rol, şube ve kategori izni her çağrıda ayrıca denetlenir.
@@ -757,6 +854,7 @@ function pencereKaydiOlustur() {
         GROUP BY para_birimi
       `).all(user.sube_id, yerelGun(1 - gun), yerelGun()), donem),
     ...FINANS_ARACLARI,
+    ...YEREL_TOPLAMLAR,
   ].map(korSayimaUy));
 }
 

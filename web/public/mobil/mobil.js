@@ -2412,7 +2412,9 @@
       while (gecmis.length && gecmis[0].rol !== 'kullanici') gecmis.shift();
       const r = await post('/api/asistan', { mobilYerel: !yorum, ...isaret, mesajlar: [...gecmis, { rol: 'kullanici', metin: komutMetni, ...isaret }] });
       if (r.netlestir && !r.secenekler?.length) return { metin: 'Hangi bilgiye bakayım? Bir konu seçebilir veya ürünün stok durumunu sorabilirsiniz.', yardim: true };
-      return { metin: r.yanit, urunler: r.urunler, rapor: yorum ? sonRapor : r.rapor, yorum,
+      // Dış yorum kısmi satış özetinden yazılır; ilk satır bunu söyler.
+      const kismi = yorum && sonRapor?.tur === 'satis' ? 'Kısmi satış rakamı: müşteriye bağlı, reçeteli ve veresiye satışlar hariç.\n' : '';
+      return { metin: kismi + r.yanit, urunler: r.urunler, rapor: yorum ? sonRapor : r.rapor, yorum,
         secenekler: r.secenekler, sayfa: r.sayfa, uyari: r.uyari, kaynak: r.kaynak };
     }
     async function gonder(soru, yorum = '', etiket = '') {

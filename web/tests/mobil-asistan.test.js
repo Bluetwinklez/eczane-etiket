@@ -16,6 +16,7 @@ test('mobil kısayollar ve takip soruları doğru rapora gider', () => {
     ['Bu ay kaç kutu bedelsiz ürün aldım?', 'Bu ay kaç kutu bedelsiz ürün aldım?'],
   ]) assert.equal(anla(soru).komut, komut);
   assert.equal(anla('Parol stokta var mı?').urun, 'Parol');
+  for (const soru of ['stok değeri ne kadar', 'stok degeri ne kadar', 'bugün iade var mı', 'iade var mı', 'kasada para kaldı mı']) assert.deepEqual({ ...anla(soru) }, { komut: soru });
   assert.equal(anla('Ney?').acikla, true);
   assert.equal(anla('Peki son 7 gün?', { tur: 'fatura' }).komut, 'Son 7 gün fatura özeti');
   assert.equal(anla('son 7 gün').komut, 'son 7 gün');

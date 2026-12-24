@@ -50,7 +50,7 @@ test('geniş depo tablosu: çok satır, adet > 1, dolu MF, 0-4 yüzde sütunu ve
 test('geniş depo tablosu: hesabı tutmayan satır düşmez, boş alanla işaretlenir; farklı vadelerde en uzunu alınır', () => {
   const r = oku(ust(), BASLIK, 'DENEMEX TABLET 2 125,00 100,00 10 90,00 180,00 10 14-12-26', 'ORNEKOL TABLET 3 125,00 100,00 10 90,00 280,00 10 24-12-26', 'Net Toplam: 460,00TL', 'Fatura Toplami: 506,00TL');
   assert.deepEqual(r.kalemler.map((k) => [k.urun_adi, k.miktar, k.birim_fiyat, k.tutar]), [['DENEMEX TABLET', 2, 90, 180], ['ORNEKOL TABLET', null, null, 280]]);
-  assert.match(uyarilar(r).join('\n'), /2\. satır \(ORNEKOL TABLET\): miktar, birim fiyat kesin okunamadı/);
+  assert.match(uyarilar(r).join('\n'), /2\. satır \(ORNEKOL TABLET\): miktar, birim fiyat, mal fazlası kesin okunamadı/);
   const v = oku(ust(), BASLIK, 'DENEMEX TABLET 2 125,00 100,00 10 90,00 180,00 10 14-12-26', 'ORNEKOL TABLET 3 125,00 100,00 10 90,00 270,00 10 24-12-26');
   assert.equal(v.baslik.vade_tarihi, '2026-12-24');
   assert.match(uyarilar(v).join('\n'), /farklı vade tarihleri/);

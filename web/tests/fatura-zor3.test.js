@@ -40,7 +40,8 @@ test('zor3 E: AI şemasıyla aynı birim, satır, stok maliyeti; sıfır KDV kor
 
 test('zor3 E temiz: OCR adedi düşürdüyse değer uydurulmaz, diğer kalemler korunur', () => {
   const r = metindenFaturaCoz(oku('E-temiz'));
-  assert.deepEqual(r.kalemler.map((k) => [k.birim_fiyat, k.tutar]), [[60, 360], [110, 330]]);
+  assert.deepEqual(r.kalemler.map((k) => [k.miktar, k.birim_fiyat, k.tutar]), [[6, 60, 360], [null, null, null], [3, 110, 330]]);
+  assert.equal(r.kalemler[1].urun_adi, 'TEST BEBEK MAMASI 2 400 G');
   assert.equal(r.baslik.kdv_haric, 1181);
 });
 
@@ -48,8 +49,10 @@ test('zor3: KDV dahil dönüşümü yalnız açık başlıkla; eski/yeni fiyat f
   const normal = metindenFaturaCoz('Ürün Adı Miktar Birim Fiyat KDV% Tutar\nSENTETIK URUN 6 66,00 %10 396,00');
   assert.equal(normal.kalemler[0].birim_fiyat, 66);
   assert.equal(normal.kalemler[0].tutar, 396);
-  assert.equal(metindenFaturaCoz(oku('F').replace('48,00', '49,00')).kalemler.length, 0);
-  assert.equal(metindenFaturaCoz(oku('E').replace('66,00', '67,00')).kalemler.some((k) => k.urun_adi.startsWith('ORNEKAMOL')), false);
+  for (const [m, ad] of [[oku('F').replace('48,00', '49,00'), 'ORNEKPRIL 10 MG 28 TB'], [oku('E').replace('66,00', '67,00'), 'ORNEKAMOL 500 MG 30 TB']]) {
+    const [k] = metindenFaturaCoz(m).kalemler;
+    assert.deepEqual([k.urun_adi, k.miktar, k.birim_fiyat, k.tutar], [ad, null, null, null], 'hesabı tutmayan satır değersiz kalır');
+  }
 });
 
 test('zor3 G: özetler kalem olamaz; kolon ve ürün adındaki x, yüzde korunur', () => {
@@ -58,8 +61,8 @@ test('zor3 G: özetler kalem olamaz; kolon ve ürün adındaki x, yüzde korunur
   for (const s of ['Tarih/Saat : 30-11-2026 / 17:05', 'Mal Bedeli 318,65', 'KDV 33,10', 'Genel Toplam 351,75', 'Ortalama Vade 14.01.2027']) {
     assert.equal(metindenFaturaCoz(`${s}\n2 x 45,60 %10 91,20`).kalemler.length, 0, s);
   }
-  for (const bozuk of ['2 x 45,60 %10 99,00', '2 x 45,60 %33 91,20', '2 x ?? %10 91,20']) {
-    assert.equal(metindenFaturaCoz(`1 SENTETIK SURUP 100 ML\n${bozuk}`).kalemler.length, 0, bozuk);
+  for (const [bozuk, ...degerler] of [['2 x 45,60 %10 99,00', null, null, 10, null], ['2 x 45,60 %33 91,20', 2, 45.6, null, 91.2], ['2 x ?? %10 91,20', 2, null, 10, 91.2]]) {
+    assert.deepEqual(metindenFaturaCoz(`1 SENTETIK SURUP 100 ML\n${bozuk}`).kalemler.map((k) => [k.urun_adi, k.miktar, k.birim_fiyat, k.kdv_orani, k.tutar]), [['SENTETIK SURUP 100 ML', ...degerler]], bozuk);
   }
   assert.equal(r.kaynak.kalemler[0].devam.length, 1);
 });

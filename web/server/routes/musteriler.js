@@ -375,6 +375,7 @@ router.get('/:id/gecmis-satis', requireRole('admin', 'eczaci'), (req, res) => {
 });
 
 const { rizaHazirla } = require('../kvkk');
+const { degisenAlanlar } = require('../kayitCakismasi');
 const GEBELIK_DURUMLARI = ['gebe', 'emziren'];
 function hastaAlanlariHatasi(govde) {
   const t = govde.dogum_tarihi;
@@ -456,10 +457,26 @@ router.post('/', (req, res) => {
   res.status(201).json(tcGizle(req, db.prepare('SELECT * FROM musteriler WHERE id = ?').get(info.lastInsertRowid)));
 });
 
+const CAKISMA_ALANLARI = {
+  ad_soyad: { baslik: 'Ad soyad' }, telefon: { baslik: 'Telefon' }, email: { baslik: 'E-posta' }, tc_no: { baslik: 'TC no' },
+  adres: { baslik: 'Adres' }, saglik_notu: { baslik: 'Sağlık notu' }, veresiye_limiti: { baslik: 'Veresiye limiti', tur: 'sayi' },
+  ileti_izni: { baslik: 'Kampanya iletisi onayı', tur: 'evet_hayir' }, dogum_tarihi: { baslik: 'Doğum tarihi' },
+  gebelik_durumu: { baslik: 'Gebelik / emzirme' }, acik_riza_kapsami: { baslik: 'Açık rıza' }, riza_kaynagi: { baslik: 'Rızanın alındığı yöntem' }
+};
+
 router.put('/:id', (req, res) => {
   const existing = db.prepare('SELECT * FROM musteriler WHERE id = ?').get(req.params.id);
   if (!existing) return res.status(404).json({ error: 'Müşteri bulunamadı' });
   if (existing.anonimlestirme_tarihi) return res.status(409).json({ error: 'Anonimleştirilen müşteri kartı düzenlenemez.' });
+  // Başka pencerede yapılan değişiklik eski formla geri yazılmaz (kayitCakismasi.js). Kasiyer TC'yi görmez: ona sorulmaz.
+  const degisen = degisenAlanlar(CAKISMA_ALANLARI, existing, req.body?.onceki)
+    .filter((d) => d.alan !== 'tc_no' || req.user.rol !== 'kasiyer');
+  if (degisen.length) {
+    return res.status(409).json({
+      error: 'Bu müşteri kartı siz düzenlerken başka bir sekmede ya da kullanıcı tarafından değiştirildi.',
+      kod: 'KAYIT_DEGISTI', degisen, guncel: tcGizle(req, existing)
+    });
+  }
   const { veri, hata, kod } = musteriAlanlari(req.body, existing);
   if (hata) return res.status(kod || 400).json({ error: hata });
   // Veresiye limitini yalnizca eczaci/yonetici degistirir (kasiyer kendi satisi icin limiti kaldiramasin)

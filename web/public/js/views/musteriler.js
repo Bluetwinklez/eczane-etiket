@@ -54,7 +54,13 @@
     `;
   }
 
+  // Form açıldığındaki değerler "onceki" olarak gider; başka pencerede değişen kart sessizce geri yazılmaz (409 KAYIT_DEGISTI)
+  const CAKISMA_ALANLARI = ['ad_soyad', 'telefon', 'email', 'tc_no', 'adres', 'saglik_notu', 'veresiye_limiti', 'ileti_izni', 'dogum_tarihi',
+    'gebelik_durumu', 'acik_riza_kapsami', 'riza_kaynagi'];
+  const oncekiDegerler = (m) => Object.fromEntries(CAKISMA_ALANLARI.filter((a) => Object.hasOwn(m, a)).map((a) => [a, m[a] ?? null]));
+
   function formuBagla(modal, musteri, onKaydedildi) {
+    const onceki = musteri ? oncekiDegerler(musteri) : null;
     modal.querySelector('[data-action="kapat"]').addEventListener('click', () => UI.closeModal(modal));
     const form = modal.querySelector('#musteri-form');
     const saglikRizasiGuncelle = () => {
@@ -88,7 +94,7 @@
       }
       try {
         if (musteri) {
-          await Api.put(`/api/musteriler/${musteri.id}`, veri);
+          await Api.put(`/api/musteriler/${musteri.id}`, { ...veri, onceki });
           UI.toast('Müşteri güncellendi', 'success');
         } else {
           await Api.post('/api/musteriler', veri);
@@ -97,6 +103,21 @@
         UI.closeModal(modal);
         onKaydedildi();
       } catch (err) {
+        if (musteri && err.status === 409 && err.data?.kod === 'KAYIT_DEGISTI') {
+          const rizalar = [['saglik', 'Sağlık verisi'], ['iletisim', 'Kampanya iletişimi']];
+          const var_ = (v, k) => String(v || '').includes(`"${k}"`);
+          await UI.kayitCakismasi(form, musteri, err.data, { acik_riza_kapsami: {
+            metin: (v) => rizalar.filter(([k]) => var_(v, k)).map(([, ad]) => WebDil.t(ad)).join(', ') || WebDil.t('(boş)'),
+            yaz: (d) => rizalar.forEach(([k]) => {
+              const kutu = form.elements['riza_' + k];
+              if (kutu.checked === var_(d.onceki, k)) kutu.checked = var_(d.guncel, k);
+            })
+          } });
+          saglikRizasiGuncelle();
+          Object.assign(onceki, oncekiDegerler(musteri));
+          onKaydedildi();
+          return;
+        }
         UI.toast(err.message, 'error');
       }
     }));

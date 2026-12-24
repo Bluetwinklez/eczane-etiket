@@ -49,6 +49,7 @@ module.exports = defineConfig({
       'its-sabah.spec.js',
       'kronik-takvim.spec.js',
       'zam-gunu.spec.js',
+      'nobet-ay.spec.js',
       'yeni-satis.spec.js',
       'liste-sayfalama.spec.js',
       'erisilebilirlik.spec.js',
@@ -96,6 +97,7 @@ module.exports = defineConfig({
       'uyari-penceresi.spec.js',
       'asistan-onay.spec.js',
       'iki-sekme.spec.js',
+      'kayit-cakismasi.spec.js',
       'surum-notlari.spec.js',
       'raf-sayim-web.spec.js',
       'fatura-kamera.spec.js',
@@ -115,6 +117,7 @@ module.exports = defineConfig({
       'yedek-eksik-belge.spec.js',
       'emanet-iade.spec.js',
       'kapanis-sonrasi.spec.js',
+      'etkilesim-tuz.spec.js',
     ], use: { ...devices['Desktop Chrome'] } },
     { name: 'iPhone 13', testMatch: [
       'mobil.spec.js',

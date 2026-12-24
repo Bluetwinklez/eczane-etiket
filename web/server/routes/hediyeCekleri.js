@@ -3,6 +3,7 @@ const express = require('express');
 const { db } = require('../db');
 const { requireRole } = require('../auth');
 const { yerelGun, gecerliGun } = require('../zaman');
+const { tutarOku } = require('../girdi');
 const H = require('../hediyeCeki');
 
 const router = express.Router();
@@ -37,7 +38,7 @@ router.get('/:id', requireRole('admin', 'eczaci'), (req, res) => {
 // Cek satisi: para kasaya (nakit) ya da POS'a (kart) girer; ciroya sayilmaz (cek kullanilinca satis cirosu olur)
 router.post('/', (req, res) => {
   const b = req.body || {};
-  const tutar = typeof b.tutar === 'number' || typeof b.tutar === 'string' ? y2(Number(b.tutar)) : NaN;
+  const tutar = y2(tutarOku(b.tutar));
   if (!(tutar > 0) || tutar > EN_YUKSEK) return res.status(400).json({ error: `Tutar 0 ile ${EN_YUKSEK.toLocaleString('tr-TR')} TL arasında olmalı` });
   const odeme = b.odeme_tipi || 'nakit';
   if (!['nakit', 'kredi_karti'].includes(odeme)) return res.status(400).json({ error: 'Hediye çeki nakit ya da kartla satılır' });

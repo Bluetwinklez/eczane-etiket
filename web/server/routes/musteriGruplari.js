@@ -7,7 +7,7 @@ const { grupBakiyeKalemleri } = require('../musteriGrubu');
 const router = express.Router();
 const bul = (id) => db.prepare('SELECT * FROM musteri_gruplari WHERE id = ?').get(id);
 const duzNesneMi = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
-const sayiOku = (v) => (typeof v === 'number' || (typeof v === 'string' && v.trim() !== '') ? Number(v) : NaN);
+const { tutarOku: sayiOku } = require('../girdi');
 
 router.param('id', (req, res, next, id) => {
   const grup = bul(id);

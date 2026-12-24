@@ -1400,7 +1400,7 @@ window.EczamEklenti = (M) => {
       daha.hidden = true;
       const sorgu = iadeGunu
         ? { baslangic: iadeGunu, bitis: iadeGunu }
-        : { baslangic: new Date(Date.now() - 7 * 86400000).toISOString().slice(0, 10) };
+        : { baslangic: turkiyeGunu(Date.now() - 7 * 86400000) };
       try {
         const gelen = await get('/api/satislar?' + new URLSearchParams(sorgu), { onbellek: true });
         if (no !== istek || !guncel()) return;
@@ -1648,6 +1648,8 @@ window.EczamEklenti = (M) => {
     'Fatura taslaklarını çevrimdışı kullanmak için Fatura Tara ekranını bağlantı varken açın.');
   let bekleyenFaturaIslemi;
   let arkaPlanTarama;
+  // Arka planda mükerrer diye reddedilen paket: Fatura Tara açılınca mevcut fatura düğmesiyle söylenir
+  let reddedilenMukerrer = null;
   function bekleyenFaturalariGonder() {
     if (bekleyenFaturaIslemi || !yonetici() || document.hidden || navigator.onLine === false) return;
     const kisi = oturum.kullanici;
@@ -1669,6 +1671,12 @@ window.EczamEklenti = (M) => {
       if (yanit.ok && Number.isInteger(sonuc?.id) && sonuc.id > 0) {
         await depo.taramayiTamamla(gonderim.anahtar);
         if (depo.etkin()) toast('Bekleyen fatura gönderildi');
+      } else {
+        const ret = window.FaturaIslemleri.gonderimHatasi(yanit.status, sonuc);
+        if (!ret.faturaId) return;
+        await depo.taramayiTamamla(gonderim.anahtar);
+        reddedilenMukerrer = { ...ret, kim: kisi };
+        if (depo.etkin()) toast(ret.metin);
       }
     })().catch(() => {
       // Sunucu onayı alınana kadar aynı kayıt ve gönderim kimliği saklanır.
@@ -2781,7 +2789,7 @@ window.EczamEklenti = (M) => {
       faturaTaslaginiTemizle();
       // kaynaklar: sayfa görüntüsü -> { ozgun (seçilen/çekilen dosya, değiştirilmez), ad, temel (düzenlenmemiş sayfa),
       // duzenleme ({ koseler, aci } | null), pdf }. Düzenlenmiş sayfanın özgün fotoğrafı ayrıca gönderilir.
-      const yeni = { depo, sayfalar: [], ozgunler: [], kaynaklar: new Map(), qr: null, qrKaynak: null, uyarilar: new Map(), sayfaEkleniyor: false, dondurmeSayisi: 0, gonderiliyor: false, gonderim: null, sonGonderim: null, gonderimDurumu: null, izlenen: new Set(), adim: null, sonucGoruldu: false, yenile: null };
+      const yeni = { depo, sayfalar: [], ozgunler: [], kaynaklar: new Map(), qr: null, qrKaynak: null, uyarilar: new Map(), sayfaEkleniyor: false, dondurmeSayisi: 0, gonderiliyor: false, gonderim: null, sonGonderim: null, gonderimDurumu: null, izlenen: new Set(), adim: null, sonucGoruldu: false, yenile: null, reddedilen: null };
       faturaTaslagi = yeni;
       yeni.acilis = depo.oku('tarama').then((kayit) => {
         if (depo.etkin() && kayit) Object.assign(yeni, kayit);
@@ -2885,10 +2893,10 @@ window.EczamEklenti = (M) => {
     async function taslagiSakla(tamamlananAnahtar) {
       if (!gecerliTaslak()) return false;
       try {
-        const { sayfalar, ozgunler, kaynaklar, qr, qrKaynak, uyarilar, sonGonderim } = taslak;
+        const { sayfalar, ozgunler, kaynaklar, qr, qrKaynak, uyarilar, sonGonderim, reddedilen } = taslak;
         if (sayfalar.length) {
           taslak.saklanamadi = true;
-          await depo.yaz('tarama', structuredClone({ sayfalar, ozgunler, kaynaklar, qr, qrKaynak, uyarilar, sonGonderim }));
+          await depo.yaz('tarama', structuredClone({ sayfalar, ozgunler, kaynaklar, qr, qrKaynak, uyarilar, sonGonderim, reddedilen }));
         } else if (tamamlananAnahtar && !taslak.saklanamadi) {
           await depo.taramayiTamamla(tamamlananAnahtar);
         } else {
@@ -2922,6 +2930,28 @@ window.EczamEklenti = (M) => {
         taslak.qrKaynak?.delete(eski);
         for (const o of taslak.ozgunler) o.sayfalar.delete(eski);
       }
+    };
+    // Mükerrer diye reddedilen paketin sayfaları, yeni sayfa eklenirken taslaktan çıkar: uyarı ve yeniden gönderme
+    // görünür kalır, ama reddedilen sayfa yeni belgeye karışmaz
+    const paketiCikar = (paket) => {
+      const gidenler = new Set(paket);
+      taslak.sayfalar = taslak.sayfalar.filter((sayfa) => !gidenler.has(sayfa));
+      for (const sayfa of gidenler) {
+        for (const o of taslak.ozgunler) o.sayfalar.delete(sayfa);
+        taslak.uyarilar.delete(sayfa);
+        taslak.kaynaklar.delete(sayfa);
+        taslak.qrKaynak?.delete(sayfa);
+      }
+      taslak.ozgunler = taslak.ozgunler.filter((o) => o.sayfalar.size);
+      if (!taslak.sayfalar.length || !taslak.qrKaynak?.size) {
+        taslak.qr = null;
+        taslak.qrKaynak = null;
+      }
+    };
+    const reddedileniCikar = () => {
+      if (!taslak.reddedilen) return;
+      paketiCikar(taslak.reddedilen);
+      taslak.reddedilen = null;
     };
     // Düzenlenmiş fotoğraf sayfalarının özgün dosyaları: hangisi saklanacak, hangisi sınır/tür yüzünden saklanamaz
     const ozgunPlani = () => {
@@ -3217,6 +3247,7 @@ window.EczamEklenti = (M) => {
             const d = await dosyaKopyasi(secilen);
             const { gorsel, uyarilar } = await faturaSayfasiHazirla(d);
             if (!gecerliTaslak()) return;
+            reddedileniCikar();
             if (taslak.sayfalar.length >= 6) {
               toast('En fazla 6 sayfa');
               break;
@@ -3267,6 +3298,7 @@ window.EczamEklenti = (M) => {
         const d = await dosyaKopyasi(secilen);
         const r = await pdfSayfalari(d, kalan);
         if (!gecerliTaslak()) return;
+        reddedileniCikar();
         const eklenecek = r.sayfalar.slice(0, Math.max(0, 6 - taslak.sayfalar.length));
         taslak.sayfalar.push(...eklenecek);
         for (const s of eklenecek) taslak.kaynaklar.set(s, { ozgun: null, ad: d.name, temel: s, duzenleme: null, pdf: true });
@@ -3309,6 +3341,7 @@ window.EczamEklenti = (M) => {
         if (!gecerliTaslak()) return;
         const cekilen = await FT.kameraOturumu({ enFazla: kalan, baslik: 'Fatura sayfası çek' });
         if (!gecerliTaslak()) return;
+        if (cekilen.length) reddedileniCikar();
         for (const s of cekilen) {
           if (taslak.sayfalar.length >= 6) break;
           taslak.sayfalar.push(s.gorsel);
@@ -3465,11 +3498,12 @@ window.EczamEklenti = (M) => {
         const d = await res.json().catch(() => null);
         if (!gecerliTaslak()) return;
         if (!res.ok) {
+          const hata = window.FaturaIslemleri.gonderimHatasi(res.status, d);
           if (res.status < 500 && res.status !== 429) {
             taslak.sonGonderim = null;
+            taslak.reddedilen = hata.faturaId ? [...gonderim.govde.sayfalar] : null;
             await taslagiSakla();
           }
-          const hata = window.FaturaIslemleri.gonderimHatasi(res.status, d);
           throw Object.assign(new Error(hata.metin), { faturaId: hata.faturaId });
         }
         if (!Number.isInteger(d?.id) || d.id < 1) throw new Error('Gönderim doğrulanamadı. Aynı taslakla tekrar deneyin.');
@@ -3480,6 +3514,7 @@ window.EczamEklenti = (M) => {
         taslak.qrKaynak = null;
         taslak.uyarilar.clear();
         taslak.sonGonderim = null;
+        taslak.reddedilen = null;
         await taslagiSakla(gonderim.anahtar);
         if (!gecerliTaslak()) return;
         gonderildi = true;
@@ -3520,6 +3555,7 @@ window.EczamEklenti = (M) => {
           const mesaj = err.cevrimdisi || err.name === 'AbortError' || err instanceof TypeError ? 'Gönderilemedi: bağlantıyı kontrol edip tekrar deneyin.' : err.message || 'Fatura gönderilemedi. Tekrar deneyin.';
           gonderimDurumu(mesaj, false, null, true, err.faturaId || null);
           if (ekranEtkin()) $('#ft-gonderim-hata').scrollIntoView({ block: 'nearest' });
+          else if (err.faturaId) toast(mesaj); // bağlantı gelince başka sayfadayken gönderildi
         }
       } finally {
         taslak.gonderim = null;
@@ -3545,6 +3581,10 @@ window.EczamEklenti = (M) => {
     }
     gonderBtn.addEventListener('click', () => taraVeGonder());
     faturaBaglaninca = () => taraVeGonder(true);
+    if (reddedilenMukerrer && reddedilenMukerrer.kim === oturum.kullanici) {
+      gonderimDurumu(reddedilenMukerrer.metin, false, null, true, reddedilenMukerrer.faturaId);
+      reddedilenMukerrer = null;
+    }
     sayfalarCiz();
     gonderimCiz();
     depolamaDurumu();

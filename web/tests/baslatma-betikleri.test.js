@@ -49,8 +49,9 @@ test('durdurma betiği en çok 4 sn bekler ve başlatıcı kilidinin bırakılma
   assert.match(bat, /\$i -lt 16/);
   assert.match(bat, /Milliseconds 250/);
   assert.match(bat, /sunucu\.kilit/);
-  assert.match(bat, /node\.exe/, 'zorla kapatma yalnızca node.exe sürecine uygulanmalı');
-  assert.match(bat, /:%PORT% \.\*LISTENING/, 'port PORT ortam değişkeninden gelmeli');
+  assert.match(bat, /node\\node\.exe/, 'zorla kapatma bu kurulumun sunucusuyla sınırlı olmalı');
+  assert.doesNotMatch(bat, /taskkill/, 'porttan bulunan süreç kapatılmamalı');
+  assert.match(bat, /\$env:PORT/, 'port PORT ortam değişkeninden gelmeli');
 });
 
 test('gizli başlatıcı ve kısayol betiği kilitliyken ikinci süreç açmaz', () => {
@@ -183,3 +184,142 @@ test('yerel .env yolu değişkeni sunucu sürecine geçmez', { skip: !windows },
   }).trim();
   assert.equal(cikti, '[3010][][]');
 });
+
+// Gerçek süreçlerle durdurma denemeleri. Her deneme boş bir port ve geçici kurulum kullanır; yalnız kendi süreçlerini kapatır.
+const OZEL_AD = "Eczam Ölçüm ğüşİ & Ali'nin (x86) ";
+// Durdurma bayrağını hiç okumayan (takılmış) sunucu.
+const TAKILI = `
+  const fs = require('node:fs');
+  require('node:net').createServer().listen(Number(process.env.PORT), '127.0.0.1', () => {
+    fs.writeFileSync('data/pid.txt', String(process.pid));
+  });
+`;
+
+async function bosPort() {
+  const s = require('node:net').createServer();
+  await new Promise((tamam) => s.listen(0, '127.0.0.1', tamam));
+  const { port } = s.address();
+  await new Promise((tamam) => s.close(tamam));
+  return port;
+}
+
+const yasiyor = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+
+function ozelKurulum(t) {
+  const kok = fs.mkdtempSync(path.join(os.tmpdir(), OZEL_AD));
+  const dizin = path.join(kok, 'kurulu');
+  fs.mkdirSync(path.join(dizin, 'kurulum'), { recursive: true });
+  fs.mkdirSync(path.join(dizin, 'web', 'server'), { recursive: true });
+  fs.mkdirSync(path.join(dizin, 'web', 'data'));
+  for (const ad of ['eczam-sunucu.bat', 'eczam-durdur.bat']) {
+    fs.copyFileSync(path.join(kurulumKlasoru, ad), path.join(dizin, 'kurulum', ad));
+  }
+  fs.writeFileSync(path.join(dizin, 'web', 'server', 'index.js'), TAKILI);
+  const surecler = [];
+  const pidler = []; // başlatıcının açtığı (torun) süreçler
+  t.after(async () => {
+    for (const pid of pidler) if (yasiyor(pid)) process.kill(pid);
+    for (const s of surecler) {
+      if (s.exitCode === null && s.signalCode === null) { s.kill(); await cikisBekle(s); }
+    }
+    fs.rmSync(kok, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+  });
+  return { kok, dizin, surecler, pidler };
+}
+
+// Başlat menüsü ve gizli başlatıcı gibi: betik tam yoluyla, tırnak içinde çağrılır.
+function batCalistir(bat, port, args = '') {
+  return spawn('cmd.exe', ['/d', '/s', '/c', `""${bat}" ${args}"`], {
+    env: { ...process.env, PORT: String(port), HTTPS_PORT: String(port) },
+    stdio: 'ignore', windowsHide: true, windowsVerbatimArguments: true,
+  });
+}
+
+async function durdur(dizin, port) {
+  const baslangic = Date.now();
+  const s = batCalistir(path.join(dizin, 'kurulum', 'eczam-durdur.bat'), port, 'sessiz');
+  const kod = await new Promise((tamam) => s.once('exit', tamam));
+  return { kod, ms: Date.now() - baslangic };
+}
+
+async function dosyaBekle(dosya) {
+  const sinir = Date.now() + 20000;
+  while (Date.now() < sinir) {
+    if (fs.existsSync(dosya) && fs.readFileSync(dosya, 'utf8')) return fs.readFileSync(dosya, 'utf8');
+    await bekle(100);
+  }
+  assert.fail('süreç açılmadı: ' + dosya);
+}
+
+test('durdurma: portu tutan başka bir node programı kapatılmaz', { skip: !windows, timeout: 60000 }, async (t) => {
+  const { kok, dizin, surecler } = ozelKurulum(t);
+  // En zor durum: başka bir klasördeki, yine "server\\index.js" adlı program.
+  const baska = path.join(kok, 'baska');
+  fs.mkdirSync(path.join(baska, 'server'), { recursive: true });
+  fs.mkdirSync(path.join(baska, 'data'));
+  fs.writeFileSync(path.join(baska, 'server', 'index.js'), TAKILI);
+  const port = await bosPort();
+  const yabanci = spawn(process.execPath, ['server\\index.js'], {
+    cwd: baska, env: { ...process.env, PORT: String(port) }, stdio: 'ignore', windowsHide: true,
+  });
+  surecler.push(yabanci);
+  await dosyaBekle(path.join(baska, 'data', 'pid.txt'));
+  const { kod } = await durdur(dizin, port);
+  assert.equal(yasiyor(yabanci.pid), true, 'başka programın süreci yaşamalı');
+  assert.equal(kod, 0, 'başka program portu tutuyor diye güncelleme başarısız olmamalı');
+});
+
+test('durdurma: Eczam çalışmıyorken (port boş ya da node olmayan programda) beklemeden 0 döner',
+  { skip: !windows, timeout: 60000 }, async (t) => {
+    const { kok, dizin, surecler } = ozelKurulum(t);
+    const bos = await durdur(dizin, await bosPort());
+    assert.equal(bos.kod, 0);
+    assert.ok(bos.ms < 4000, `boş portta ${bos.ms} ms`);
+    const baskaExe = path.join(kok, 'baska.exe');
+    fs.copyFileSync(process.execPath, baskaExe);
+    const port = await bosPort();
+    const hazir = path.join(kok, 'hazir.txt');
+    const yabanci = spawn(baskaExe, ['-e',
+      "require('node:net').createServer().listen(Number(process.env.PORT), '127.0.0.1', () => require('node:fs').writeFileSync(process.env.HAZIR, '1'))"], {
+      env: { ...process.env, PORT: String(port), HAZIR: hazir }, stdio: 'ignore', windowsHide: true,
+    });
+    surecler.push(yabanci);
+    await dosyaBekle(hazir);
+    const dolu = await durdur(dizin, port);
+    assert.equal(dolu.kod, 0);
+    assert.ok(dolu.ms < 4000, `başka programın portunda ${dolu.ms} ms`);
+    assert.equal(yasiyor(yabanci.pid), true);
+  });
+
+test('durdurma: sistem node ile açılmış takılı sunucu kapatılır (yolda boşluk, Türkçe harf, & ve kesme işareti)',
+  { skip: !windows, timeout: 60000 }, async (t) => {
+    const { dizin, surecler, pidler } = ozelKurulum(t);
+    const port = await bosPort();
+    const baslatici = batCalistir(path.join(dizin, 'kurulum', 'eczam-sunucu.bat'), port);
+    surecler.push(baslatici);
+    const pid = Number(await dosyaBekle(path.join(dizin, 'web', 'data', 'pid.txt')));
+    pidler.push(pid);
+    const { kod } = await durdur(dizin, port);
+    assert.equal(kod, 0);
+    assert.equal(yasiyor(pid), false, 'takılı sunucu kapatılmalı');
+    await Promise.race([baslatici.exitCode === null ? cikisBekle(baslatici) : null, bekle(8000)]);
+    assert.equal(baslatici.exitCode, 0, 'başlatıcı yeniden açmadan çıkmalı');
+  });
+
+test('durdurma: kurulumla gelen node.exe ile açılmış takılı sunucu, başlatıcı betik olmadan da kapatılır',
+  { skip: !windows, timeout: 60000 }, async (t) => {
+    const { dizin, surecler } = ozelKurulum(t);
+    fs.mkdirSync(path.join(dizin, 'node'));
+    const node = path.join(dizin, 'node', 'node.exe');
+    fs.copyFileSync(process.execPath, node);
+    const port = await bosPort();
+    const sunucu = spawn(node, ['server\\index.js'], {
+      cwd: path.join(dizin, 'web'), env: { ...process.env, PORT: String(port) }, stdio: 'ignore', windowsHide: true,
+    });
+    surecler.push(sunucu);
+    await dosyaBekle(path.join(dizin, 'web', 'data', 'pid.txt'));
+    const { kod } = await durdur(dizin, port);
+    assert.equal(kod, 0);
+    await Promise.race([sunucu.exitCode === null ? cikisBekle(sunucu) : null, bekle(5000)]);
+    assert.equal(yasiyor(sunucu.pid), false);
+  });
