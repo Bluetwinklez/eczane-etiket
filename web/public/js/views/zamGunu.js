@@ -30,6 +30,15 @@
           <p>Fiyat listesini yükleyip uyguladıktan sonra yenileyin. Seçilen tarihten bu yana fiyat değişikliği kaydı olan şube ürünleri gösterilir; elle yapılan değişiklikler de dahildir.</p>
           <button type="button" class="secondary" id="zam-degisen-yenile">Değişen fiyatları yenile</button>
           <div id="zam-degisen" aria-live="polite"></div>
+        </section>
+        <section class="card" aria-labelledby="zam-dusen-baslik">
+          <h3 id="zam-dusen-baslik">Fiyatı düşen ürünler</h3>
+          <p>Stok zararı bildirimi hazırlığı için: fiyatın düştüğü günün başındaki stok ve kayıtlı karekodlar listelenir. Bildirimi siz yaparsınız; program bir yere göndermez.</p>
+          <form id="zam-dusen-form" class="toolbar">
+            <label>Fiyatın düştüğü gün <input id="zam-dusen-tarih" type="date" required value="${e(UI.bugun())}" /></label>
+            <button type="submit" class="secondary">Listele</button>
+          </form>
+          <div id="zam-dusen" aria-live="polite"></div>
         </section>`;
       const form = container.querySelector('#zam-form');
       const sonuc = container.querySelector('#zam-sonuc');
@@ -137,6 +146,28 @@
           degisen.querySelector('#zam-degisen-sonra').onclick = () => degisenleriYukle(v.sayfa + 1);
         } catch (err) { if (no === nesil) degisen.textContent = err.message; }
       }
+      const dusen = container.querySelector('#zam-dusen');
+      let dusenNesil = 0;
+      async function dusenleriYukle(sayfa = 1) {
+        const no = ++dusenNesil;
+        const q = new URLSearchParams({ tarih: container.querySelector('#zam-dusen-tarih').value, sayfa: String(sayfa) });
+        dusen.textContent = 'Fiyatı düşen ürünler okunuyor…';
+        try {
+          const v = await Api.get('/api/zam-gunu/dusenler?' + q);
+          if (no !== dusenNesil) return;
+          if (!v.toplam) { dusen.innerHTML = '<p>Bu günden beri fiyatı düşen ve o gün stokta olan ürün yok. Önce yeni fiyat listesini yükleyip uygulayın.</p>'; return; }
+          dusen.innerHTML = `<p>${e(v.toplam)} ürün. Fark, satış fiyatındaki düşüşün stokla çarpımıdır; ödenecek tutar değildir.</p>
+            <div class="toolbar"><a href="/api/zam-gunu/dusenler/xlsx?${e(q.toString())}" download>Karekodlarla Excel indir</a></div>
+            <div class="tablo-kaydir" tabindex="0" role="region" aria-label="Fiyatı düşen ürünler"><table><thead><tr><th scope="col">Ürün</th><th scope="col">Eski fiyat</th><th scope="col">Yeni fiyat</th><th scope="col">Gün başı stok</th><th scope="col">Karekod</th><th scope="col">Fark</th></tr></thead><tbody>
+            ${v.satirlar.map((u) => `<tr><td>${e(u.ad)}</td><td>${e(para(u.eski_kurus))}</td><td>${e(para(u.yeni_kurus))}</td><td>${e(u.stok)}</td>
+              <td>${u.karekodlar.length ? `<details><summary>${e(u.karekodlar.length)} kayıtlı</summary>${u.karekodlar.map((k) => `<div>${e(k.seri_no)}${k.skt ? ' · ' + e(UI.tarih(k.skt)) : ''}</div>`).join('')}</details>` : 'Kayıt yok'}${u.karekodlar.length === u.stok ? '' : '<br><small>Stokla aynı değil, rafı sayın</small>'}</td>
+              <td>${e(para(u.fark_kurus))}</td></tr>`).join('')}</tbody></table></div>
+            <div class="toolbar"><button type="button" class="secondary" id="zam-dusen-once" ${v.sayfa <= 1 ? 'disabled' : ''}>Önceki düşenler</button><span>${e(v.sayfa)} / ${e(v.toplam_sayfa)}</span><button type="button" class="secondary" id="zam-dusen-sonra" ${v.sayfa >= v.toplam_sayfa ? 'disabled' : ''}>Sonraki düşenler</button></div>`;
+          dusen.querySelector('#zam-dusen-once').onclick = () => dusenleriYukle(v.sayfa - 1);
+          dusen.querySelector('#zam-dusen-sonra').onclick = () => dusenleriYukle(v.sayfa + 1);
+        } catch (err) { if (no === dusenNesil) dusen.textContent = err.message; }
+      }
+      container.querySelector('#zam-dusen-form').addEventListener('submit', (ev) => { ev.preventDefault(); dusenleriYukle(); });
       container.querySelector('#zam-degisen-yenile').onclick = () => degisenleriYukle();
       try {
         const kategoriler = await Api.get('/api/zam-gunu/kategoriler');

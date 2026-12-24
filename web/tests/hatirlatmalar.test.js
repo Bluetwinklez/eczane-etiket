@@ -55,7 +55,8 @@ test('hatirlatma gonderilir ve ayni donem icin tekrar gonderilemez', async () =>
 
   const ilk = await admin.post('/api/hatirlatmalar/ilac-bitis/gonder', { musteri_id: musteriId, ilac_id: ilacId, kanal: 'sms' });
   assert.equal(ilk.status, 201);
-  assert.match(ilk.data.bildirim.mesaj, /Kronik Ilac/);
+  assert.match(ilk.data.bildirim.mesaj, /eczanemizden aldığınız ilacınız/);
+  assert.doesNotMatch(ilk.data.bildirim.mesaj, /Kronik Ilac/, 'ilaç adı mesajda yazmaz');
   assert.equal(ilk.data.bildirim.durum, 'simule');
 
   const tekrar = await admin.post('/api/hatirlatmalar/ilac-bitis/gonder', { musteri_id: musteriId, ilac_id: ilacId, kanal: 'sms' });

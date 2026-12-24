@@ -2,7 +2,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { sunucuBaslat, girisliIstemci } = require('./helpers');
 const { db } = require('../server/db');
-const { ayarKaydet, oncekiAy, raporVerisi, zamaniGeldiyseGonder } = require('../server/aylikRapor');
+const { ayarKaydet, oncekiAy, raporVerisi, tekSayfaVerisi, tekSayfaSatirlari, zamaniGeldiyseGonder } = require('../server/aylikRapor');
 
 test('aylık rapor yerel ayı, şubeyi, SKT imhasını ve tek PDF e-postasını kapsar', async () => {
   const s = await sunucuBaslat();
@@ -37,6 +37,17 @@ test('aylık rapor yerel ayı, şubeyi, SKT imhasını ve tek PDF e-postasını 
     assert.equal(pdf.status, 200);
     assert.match(pdf.headers.get('content-disposition'), /eczam-yonetici-raporu-2024-01\.pdf/);
     assert.equal(Buffer.from(await pdf.arrayBuffer()).subarray(0, 4).toString(), '%PDF');
+
+    const ozetPdf = await fetch(s.base + '/api/aylik-rapor/pdf?ay=2024-01&tur=ozet', { headers: { Cookie: admin.cerez() } });
+    assert.equal(ozetPdf.status, 200);
+    assert.match(ozetPdf.headers.get('content-disposition'), /eczam-aylik-ozet-2024-01\.pdf/);
+    const ozetGovde = Buffer.from(await ozetPdf.arrayBuffer()).toString('latin1');
+    assert.equal((ozetGovde.match(/\/Type \/Page\b(?!s)/g) || []).length, 1, 'özet tek sayfaya sığar');
+    const satirlar = tekSayfaSatirlari(tekSayfaVerisi(1, '2024-01'));
+    const net = satirlar.find((r) => r.olcut === 'Net satış');
+    assert.equal(net.deger, '15,00 TL');
+    assert.equal(net.fark, '+15,00 TL');
+    assert.equal(satirlar.find((r) => r.olcut === 'Brüt kâr').fark, '-15,00 TL');
 
     ayarKaydet(2, { aktif: false, adres: 'diger@example.invalid', saat: '08:00' });
     const iletiler = [];

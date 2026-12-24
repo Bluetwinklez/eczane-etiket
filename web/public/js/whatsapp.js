@@ -23,12 +23,13 @@
     const m = String(t || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
     return m ? `${m[3]}.${m[2]}.${m[1]}` : String(t || '');
   };
+  // Hastaya giden metinlerde ilaç adı yazmaz: telefonu başkası görebilir. Hangi ilaç olduğu eczanede söylenir.
   const SABLONLAR = {
-    ilacBitis: ({ ad, ilac, tarih, gecti }) =>
-      `Merhaba ${ad}, ${ilac} ilacınız ${tarihTr(tarih)} tarihinde ${gecti ? 'bitmiş olabilir' : 'bitiyor'}. Yenilemek isterseniz eczanemiz hazır. ${kapanis}`,
-    raporBitis: ({ ad, ilac, tarih }) =>
-      `Merhaba ${ad}, ${ilac ? ilac + ' için ' : ''}ilaç raporunuzun süresi ${tarihTr(tarih)} tarihinde doluyor. Yenileme için doktorunuza başvurmanızı hatırlatırız. ${kapanis}`,
-    urunGeldi: ({ ad, urun }) => `Merhaba ${ad}, istediğiniz ${urun} eczanemize geldi. Uygun olduğunuzda alabilirsiniz. ${kapanis}`,
+    ilacBitis: ({ ad, tarih, gecti }) =>
+      `Merhaba ${ad}, eczanemizden aldığınız ilacınız ${tarihTr(tarih)} tarihinde ${gecti ? 'bitmiş olabilir' : 'bitiyor'}. Yenilemek isterseniz eczanemiz hazır. ${kapanis}`,
+    raporBitis: ({ ad, tarih }) =>
+      `Merhaba ${ad}, ilaç raporunuzun süresi ${tarihTr(tarih)} tarihinde doluyor. Yenileme için doktorunuza başvurmanızı hatırlatırız. ${kapanis}`,
+    urunGeldi: ({ ad }) => `Merhaba ${ad}, istediğiniz ürün eczanemize geldi. Uygun olduğunuzda alabilirsiniz. ${kapanis}`,
     bakiye: ({ ad, tutar }) => `Merhaba ${ad}, eczanemizdeki hesap bakiyeniz ${tutar}. Bilginize sunarız. ${kapanis}`,
     // Eczaneler arasi emanet: verilen (biz verdik) ya da alinan (biz aldik) acik kayit icin hatirlatma
     emanet: ({ ad, ilac, adet, tarih, yon }) =>

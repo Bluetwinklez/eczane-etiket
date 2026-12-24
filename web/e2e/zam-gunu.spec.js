@@ -111,3 +111,27 @@ test('390 px ve klavyeyle zam hazırlığı, onaylı sipariş ve fiyat aktarım�
   await expect(page.locator('#etiket-sayfa')).toContainText('22');
   expect(hatalar).toEqual([]);
 });
+
+test('fiyatı düşen ürün: gün başındaki stok, karekodlar ve Excel 390 px ekranda', async ({ page, eczam }) => {
+  const vt = eczam.veritabani;
+  const id = Number(vt.prepare("INSERT INTO ilaclar(ad,barkod,satis_fiyati) VALUES ('Sentetik düşen <b>','9900000077001',80)").run().lastInsertRowid);
+  vt.prepare('INSERT INTO ilac_stok(ilac_id,sube_id,stok) VALUES (?,1,1) ON CONFLICT(ilac_id,sube_id) DO UPDATE SET stok=1').run(id);
+  vt.prepare("INSERT INTO stok_hareketleri(ilac_id,sube_id,tip,adet) VALUES (?,1,'cikis',1)").run(id);
+  vt.prepare('INSERT INTO fiyat_gecmisi(ilac_id,eski_fiyat,yeni_fiyat) VALUES (?,100,80)').run(id);
+  vt.prepare("INSERT INTO karekod_hareketleri(sube_id,tip,ilac_id,gtin,seri_no,skt,tarih) VALUES (1,'giris',?,'09900000077001','SERI77','2027-12-31',datetime('now','-3 days'))").run(id);
+  await girisYap(page.request, eczam);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(eczam.base + '/#zam-gunu');
+  await expect(page.locator('#zam-dusen-tarih')).toHaveValue(yerelGun());
+  await page.locator('#zam-dusen-form').getByRole('button', { name: 'Listele' }).click();
+  const satir = page.locator('#zam-dusen tbody tr').filter({ hasText: 'Sentetik düşen <b>' });
+  await expect(satir.locator('td').nth(3)).toHaveText('2');
+  await expect(satir).toContainText('Stokla aynı değil');
+  await satir.locator('summary').click();
+  await expect(satir).toContainText('SERI77');
+  const [indirme] = await Promise.all([page.waitForEvent('download'), page.getByRole('link', { name: 'Karekodlarla Excel indir' }).click()]);
+  expect(indirme.suggestedFilename()).toBe('fiyati-dusenler.xlsx');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  const sonuc = await new AxeBuilder({ page }).include('#zam-dusen').analyze();
+  expect(sonuc.violations).toEqual([]);
+});

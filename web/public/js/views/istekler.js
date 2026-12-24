@@ -109,7 +109,7 @@
                   <td class="actions-col">${
                     ['bekliyor', 'haber_verildi'].includes(i.durum)
                       ? `${i.kaynak === 'hasta' && !i.hasta_onay_zamani && hastaYetkisi ? `<button type="button" data-hasta-onay="${i.id}">Ürünü hazır işaretle</button>` : ''}
-                         ${(i.kaynak === 'hasta' ? i.hasta_onay_zamani : i.stokta_var) ? EczamWA.dugme(i.telefon, EczamWA.SABLONLAR.urunGeldi({ ad: i.musteri_adi || '', urun: i.urun_adi })) : ''}
+                         ${(i.kaynak === 'hasta' ? i.hasta_onay_zamani : i.stokta_var) ? EczamWA.dugme(i.telefon, EczamWA.SABLONLAR.urunGeldi({ ad: i.musteri_adi || '' })) : ''}
                          ${i.musteri_id ? `<button class="secondary" data-haber="${i.id}">SMS ile haber ver</button>` : ''}
                          ${i.durum === 'bekliyor' && !i.musteri_id && (i.kaynak !== 'hasta' || i.hasta_onay_zamani) ? `<button class="secondary" data-durum="haber_verildi" data-id="${i.id}">${i.kaynak === 'hasta' ? 'Haber verildi' : 'Arandı'}</button>` : ''}
                          ${i.kaynak !== 'hasta' || i.hasta_onay_zamani ? `<button data-durum="teslim_edildi" data-id="${i.id}">Teslim edildi</button>` : ''}

@@ -1082,6 +1082,7 @@
         <div class="toolbar" style="margin-top:8px">
           <button type="submit">Rapor ayarını kaydet</button>
           <a class="dugme secondary" href="/api/aylik-rapor/pdf?ay=${UI.esc(ayar.onceki_ay)}" download>Önceki ayın PDF’ini indir</a>
+          <a class="dugme secondary" href="/api/aylik-rapor/pdf?tur=ozet&ay=${UI.esc(ayar.onceki_ay)}" download>Tek sayfalık özet</a>
           <span class="form-ipucu">${ayar.son_gonderim
             ? UI.esc(ayar.son_gonderim.ay + ' · ' + durum[ayar.son_gonderim.durum])
             : (ayar.smtp ? '' : 'PDF indirilebilir. E-posta için SMTP ayarı gerekir.')}</span>

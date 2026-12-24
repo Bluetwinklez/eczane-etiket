@@ -168,7 +168,7 @@
       }
 
       function hatirlat(r, kanal) {
-        const mesaj = EczamWA.SABLONLAR.ilacBitis({ ad: r.ad_soyad, ilac: r.ilac_adi, tarih: r.bitis_tarihi, gecti: r.kalan_gun < 0 });
+        const mesaj = EczamWA.SABLONLAR.ilacBitis({ ad: r.ad_soyad, tarih: r.bitis_tarihi, gecti: r.kalan_gun < 0 });
         pencere(kanal === 'sms' ? 'SMS hatırlatmasını onayla' : 'WhatsApp hatırlatmasını onayla',
           `<p>${esc(mesaj)}</p><p>${kanal === 'sms' ? 'Onayla düğmesi mevcut SMS akışını başlatır.' : 'Onayla düğmesi hazır mesajı WhatsApp’ta açar ve hatırlatıldı olarak kaydeder. Mesajı kendiniz gönderirsiniz.'}</p>`, async () => {
             const sonuc = await Api.post(adres + 'ilac-bitis/gonder', { musteri_id: r.musteri_id, ilac_id: r.ilac_id, kanal, takvim: true });

@@ -59,9 +59,10 @@ router.post('/takvim/takip', requireRole('admin', 'eczaci'), (req, res) => {
   res.json({ tamam: true });
 });
 
+// Metinde ilaç adı yazmaz: mesajı hastanın telefonunu gören başkası okuyabilir
 function varsayilanMesaj(kayit, eczaneAdi) {
   const ne_zaman = kayit.kalan_gun < 0 ? `${kayit.bitis_tarihi} tarihinde bitmiş olmalı` : `${kayit.bitis_tarihi} tarihinde bitecek`;
-  return `Sayın ${kayit.ad_soyad}, ${kayit.ilac_adi} ilacınız ${ne_zaman}. Reçeteniz varsa yenilemeyi unutmayın. Sağlıklı günler dileriz - ${eczaneAdi}`;
+  return `Sayın ${kayit.ad_soyad}, eczanemizden aldığınız ilacınız ${ne_zaman}. Reçeteniz varsa yenilemeyi unutmayın. Sağlıklı günler dileriz - ${eczaneAdi}`;
 }
 
 router.post('/ilac-bitis/gonder', requireRole('admin', 'eczaci', 'kasiyer'), async (req, res) => {
@@ -93,7 +94,7 @@ router.post('/ilac-bitis/gonder', requireRole('admin', 'eczaci', 'kasiyer'), asy
   const mesaj = ozel || varsayilanMesaj(kayit, sube ? sube.ad : 'Eczaneniz');
   const musteri = db.prepare(`SELECT m.* FROM musteriler m WHERE m.id = ? AND EXISTS
     (SELECT 1 FROM satislar sa WHERE sa.musteri_id = m.id AND sa.sube_id = ?)`).get(musteriId, subeId);
-  // Hatirlatmada ilac adi gecer (saglik verisi): SMS ve e-posta, hazir metin de olsa, yalnizca ileti izni vermis musteriye gider.
+  // Hatirlatma ilac kullanimini belli eder (saglik verisi): SMS ve e-posta, hazir metin de olsa, yalnizca ileti izni vermis musteriye gider.
   if (!musteri?.ileti_izni) {
     return res.status(409).json({ error: 'Müşterinin ileti izni yok. Müşteri kartından izni işaretleyin; izin olmadan hatırlatma gönderilmez.' });
   }

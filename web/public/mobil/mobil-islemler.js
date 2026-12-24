@@ -3747,7 +3747,7 @@ window.EczamEklenti = (M) => {
       b.addEventListener('click', async () => {
         const r = liste[Number(b.dataset.wa)];
         const tarih = String(r.bitis_tarihi).split('-').reverse().join('.');
-        const mesaj = `Merhaba ${r.ad_soyad.split(' ')[0]}, ${r.ilac_adi} ilacınız ${tarih} tarihinde ${r.kalan_gun < 0 ? 'bitmiş olabilir' : 'bitiyor'}. Yenilemek isterseniz eczanemiz hazır. Sağlıklı günler dileriz.`;
+        const mesaj = `Merhaba ${r.ad_soyad.split(' ')[0]}, eczanemizden aldığınız ilacınız ${tarih} tarihinde ${r.kalan_gun < 0 ? 'bitmiş olabilir' : 'bitiyor'}. Yenilemek isterseniz eczanemiz hazır. Sağlıklı günler dileriz.`;
         if (!await whatsAppAc(`https://wa.me/${waNumara(r.telefon)}?text=${encodeURIComponent(mesaj)}`)) return;
         try {
           await post('/api/hatirlatmalar/ilac-bitis/gonder', { musteri_id: r.musteri_id, ilac_id: r.ilac_id, kanal: 'whatsapp', mesaj });

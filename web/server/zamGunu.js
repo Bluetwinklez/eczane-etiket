@@ -63,6 +63,46 @@ function degisenler(b, subeId, sec) {
     .map((r) => ({ ...r, satis_kurus: tamPara(fiyatOku(r.satis_fiyati)) }));
 }
 
+// Fiyatı düşen ürünler: düşüş gününün başındaki şube stoğu ve o an elde görünen karekodlar.
+// Stok zararı bildirimi eczacının işidir; burada yalnız kayıtlar listelenir, bildirim gönderilmez.
+function dusenler(b, subeId, sec) {
+  const bas = yerelGunUtcBaslangic(sec.tarih);
+  const urunler = b.prepare(`WITH g AS (
+      SELECT ilac_id, eski_fiyat, yeni_fiyat, tarih,
+        ROW_NUMBER() OVER (PARTITION BY ilac_id ORDER BY tarih, rowid) AS ilk,
+        ROW_NUMBER() OVER (PARTITION BY ilac_id ORDER BY tarih DESC, rowid DESC) AS son
+      FROM fiyat_gecmisi WHERE tarih >= ?
+    ), h AS (
+      SELECT ilac_id, SUM(CASE WHEN tip = 'giris' THEN adet ELSE -adet END) AS net
+      FROM stok_hareketleri WHERE sube_id = ? AND tarih >= ? GROUP BY ilac_id
+    )
+    SELECT i.id, i.ad, i.barkod, a.eski_fiyat, z.yeni_fiyat, z.tarih AS degisim, st.stok - COALESCE(h.net, 0) AS stok
+    FROM g a JOIN g z ON z.ilac_id = a.ilac_id AND z.son = 1
+      JOIN ilaclar i ON i.id = a.ilac_id JOIN ilac_stok st ON st.ilac_id = i.id AND st.sube_id = ?
+      LEFT JOIN h ON h.ilac_id = i.id
+    WHERE a.ilk = 1 AND z.yeni_fiyat < a.eski_fiyat
+    ORDER BY i.ad COLLATE NOCASE, i.id`).all(bas, subeId, bas, subeId).filter((u) => u.stok > 0);
+  if (!urunler.length) return [];
+  const kutular = new Map();
+  for (const k of b.prepare(`SELECT ilac_id, gtin, seri_no, parti_no, skt FROM (
+      SELECT k.*, ROW_NUMBER() OVER (PARTITION BY ltrim(gtin, '0'), seri_no ORDER BY id DESC) AS sira
+      FROM karekod_hareketleri k WHERE sube_id = ? AND tarih < ?
+        AND ilac_id IN (SELECT value FROM json_each(?))
+    ) WHERE sira = 1 AND tip IN ('giris', 'iade') ORDER BY skt, seri_no`)
+    .all(subeId, bas, JSON.stringify(urunler.map((u) => u.id)))) {
+    const { ilac_id: id, ...kutu } = k;
+    if (!kutular.has(id)) kutular.set(id, []);
+    kutular.get(id).push(kutu);
+  }
+  return urunler.map((u) => {
+    const eski = fiyatOku(u.eski_fiyat), yeni = fiyatOku(u.yeni_fiyat);
+    const karekodlar = kutular.get(u.id) || [];
+    return { id: u.id, ad: u.ad, barkod: u.barkod, degisim: u.degisim, stok: u.stok, karekodlar,
+      eski_kurus: tamPara(eski), yeni_kurus: tamPara(yeni),
+      fark_kurus: eski === null || yeni === null ? null : tamPara((eski - yeni) * BigInt(u.stok)) };
+  });
+}
+
 function hesapla(b, subeId, sec, bugun = yerelGun()) {
   const f = filtre(sec);
   const urunler = b.prepare(`SELECT i.id, i.ad, i.barkod, i.alis_fiyati, i.satis_fiyati, st.stok
@@ -147,7 +187,16 @@ function sayfala(liste, sayfa) {
 function agirIs(b, { subeId, tur, q }) {
   if (tur === 'kategoriler') return b.prepare(`SELECT DISTINCT i.kategori FROM ilac_stok st JOIN ilaclar i ON i.id = st.ilac_id
     WHERE st.sube_id = ? AND i.kategori IS NOT NULL AND i.kategori <> '' ORDER BY i.kategori`).all(subeId).map((r) => r.kategori);
-  const sec = secenekler(q, tur !== 'degisenler');
+  const sec = secenekler(q, !['degisenler', 'dusenler', 'dusenlerXlsx'].includes(tur));
+  if (tur === 'dusenler') return sayfala(dusenler(b, subeId, sec), sec.sayfa);
+  if (tur === 'dusenlerXlsx') {
+    const liste = dusenler(b, subeId, sec);
+    const tl = (k) => k === null ? '' : k / 100;
+    return xlsxYaz([{ ad: 'Fiyatı düşenler', satirlar: [['Ürün', 'Barkod', 'Eski fiyat (TL)', 'Yeni fiyat (TL)', 'Gün başı stok', 'Kayıtlı karekod', 'Raf fiyatı farkı (TL)'],
+      ...liste.map((u) => [u.ad, u.barkod || '', tl(u.eski_kurus), tl(u.yeni_kurus), u.stok, u.karekodlar.length, tl(u.fark_kurus)])] },
+    { ad: 'Karekodlar', satirlar: [['Ürün', 'GTIN', 'Seri no', 'Parti no', 'Son kullanma'],
+      ...liste.flatMap((u) => u.karekodlar.map((k) => [u.ad, k.gtin, k.seri_no, k.parti_no || '', k.skt || '']))] }]);
+  }
   if (tur === 'degisenler') return sayfala(degisenler(b, subeId, sec), sec.sayfa);
   const sonuc = hesapla(b, subeId, sec);
   if (tur === 'taslak') {
@@ -172,4 +221,4 @@ function agirIs(b, { subeId, tur, q }) {
   return { ...sonuc, oneriler: sayfala(sonuc.oneriler, sec.sayfa) };
 }
 
-module.exports = { agirIs, hesapla, secenekler, degisenler };
+module.exports = { agirIs, hesapla, secenekler, degisenler, dusenler };

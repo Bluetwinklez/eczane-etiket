@@ -87,3 +87,28 @@ test('SGK donemi uyarilari gosterir, onayla kapanir ve mali toplami sabitler', a
     await sunucu.kapat();
   }
 });
+
+test('raporlu ilaç: eşleşen rapor alım gününde geçerli değilse uyarır; geçerliyse, ilgisizse ya da raporsuzsa uyarmaz', async () => {
+  const sunucu = await sunucuBaslat();
+  try {
+    const eczaci = await girisliIstemci(sunucu.base, 'eczaci');
+    const ilac = Number(db.prepare("INSERT INTO ilaclar(ad, etken_madde, satis_fiyati) VALUES ('SENTETIKOL 5 MG 28 TABLET', 'Sentetik Etken', 10)").run().lastInsertRowid);
+    const recete = (no, raporlar) => {
+      const m = Number(db.prepare('INSERT INTO musteriler(ad_soyad) VALUES (?)').run('Deneme ' + no).lastInsertRowid);
+      for (const [ad, bas, bit] of raporlar) db.prepare('INSERT INTO hasta_raporlari(musteri_id, sube_id, ilac, baslangic, bitis) VALUES (?, 1, ?, ?, ?)').run(m, ad, bas, bit);
+      const s = Number(db.prepare("INSERT INTO satislar(sube_id, musteri_id, toplam_tutar, odeme_tipi, sgk_recete, recete_no, tarih) VALUES (1, ?, 10, 'sgk', 1, ?, '2026-11-14 12:00:00')").run(m, no).lastInsertRowid);
+      db.prepare('INSERT INTO satis_kalemleri(satis_id, ilac_id, ilac_adi, adet, birim_fiyat, ara_toplam) VALUES (?, ?, ?, 1, 10, 10)').run(s, ilac, 'Sentetikol');
+      db.prepare("INSERT INTO medula_receteler(sube_id, recete_no, alim_tarihi, toplam, odenecek, satis_id) VALUES (1, ?, '2026-11-14', 10, 10, ?)").run(no, s);
+    };
+    recete('BITMIS', [['Sentetikol', '2025-11-01', '2026-11-13']]);
+    recete('ETKEN', [['sentetik etken', '2026-11-15', '2027-11-15']]);
+    recete('SONGUN', [['Sentetikol', '2025-11-14', '2026-11-14']]);
+    recete('YENILENMIS', [['Sentetikol', '2025-01-01', '2026-01-01'], ['Sentetikol', '2026-01-02', '2027-01-01']]);
+    recete('ILGISIZ', [['Başka İlaç', '2025-01-01', '2026-01-01']]);
+    recete('RAPORSUZ', []);
+    const v = (await eczaci.get('/api/sgk-donem/2026-11')).data;
+    assert.deepEqual(v.uyarilar.filter((u) => u.kod === 'rapor').map((u) => u.recete_no).sort(), ['BITMIS', 'ETKEN']);
+  } finally {
+    await sunucu.kapat();
+  }
+});
