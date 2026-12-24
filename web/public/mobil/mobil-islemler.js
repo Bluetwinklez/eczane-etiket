@@ -1320,7 +1320,7 @@ window.EczamEklenti = (M) => {
       daha.hidden = true;
       const sorgu = iadeGunu
         ? { baslangic: iadeGunu, bitis: iadeGunu }
-        : { baslangic: new Date(Date.now() - 7 * 86400000).toISOString().slice(0, 10) };
+        : { baslangic: turkiyeGunu(Date.now() - 7 * 86400000) };
       try {
         const gelen = await get('/api/satislar?' + new URLSearchParams(sorgu), { onbellek: true });
         if (no !== istek || !guncel()) return;
@@ -1568,6 +1568,8 @@ window.EczamEklenti = (M) => {
     'Fatura taslaklarını çevrimdışı kullanmak için Fatura Tara ekranını bağlantı varken açın.');
   let bekleyenFaturaIslemi;
   let arkaPlanTarama;
+  // Arka planda mükerrer diye reddedilen paket: Fatura Tara açılınca mevcut fatura düğmesiyle söylenir
+  let reddedilenMukerrer = null;
   function bekleyenFaturalariGonder() {
     if (bekleyenFaturaIslemi || !yonetici() || document.hidden || navigator.onLine === false) return;
     const kisi = oturum.kullanici;
@@ -1589,6 +1591,12 @@ window.EczamEklenti = (M) => {
       if (yanit.ok && Number.isInteger(sonuc?.id) && sonuc.id > 0) {
         await depo.taramayiTamamla(gonderim.anahtar);
         if (depo.etkin()) toast('Bekleyen fatura gönderildi');
+      } else {
+        const ret = window.FaturaIslemleri.gonderimHatasi(yanit.status, sonuc);
+        if (!ret.faturaId) return;
+        await depo.taramayiTamamla(gonderim.anahtar);
+        reddedilenMukerrer = { ...ret, kim: kisi };
+        if (depo.etkin()) toast(ret.metin);
       }
     })().catch(() => {
       // Sunucu onayı alınana kadar aynı kayıt ve gönderim kimliği saklanır.
@@ -2771,6 +2779,22 @@ window.EczamEklenti = (M) => {
         for (const o of taslak.ozgunler) o.sayfalar.delete(eski);
       }
     };
+    // Mükerrer diye reddedilen paketin sayfaları taslaktan çıkar; sonradan eklenenler kalır
+    const paketiCikar = (paket) => {
+      const gidenler = new Set(paket);
+      taslak.sayfalar = taslak.sayfalar.filter((sayfa) => !gidenler.has(sayfa));
+      for (const sayfa of gidenler) {
+        for (const o of taslak.ozgunler) o.sayfalar.delete(sayfa);
+        taslak.uyarilar.delete(sayfa);
+        taslak.kaynaklar.delete(sayfa);
+        taslak.qrKaynak?.delete(sayfa);
+      }
+      taslak.ozgunler = taslak.ozgunler.filter((o) => o.sayfalar.size);
+      if (!taslak.sayfalar.length || !taslak.qrKaynak?.size) {
+        taslak.qr = null;
+        taslak.qrKaynak = null;
+      }
+    };
     // Düzenlenmiş fotoğraf sayfalarının özgün dosyaları: hangisi saklanacak, hangisi sınır/tür yüzünden saklanamaz
     const ozgunPlani = () => {
       let adet = taslak.ozgunler.length;
@@ -3277,11 +3301,12 @@ window.EczamEklenti = (M) => {
         const d = await res.json().catch(() => null);
         if (!gecerliTaslak()) return;
         if (!res.ok) {
+          const hata = window.FaturaIslemleri.gonderimHatasi(res.status, d);
           if (res.status < 500 && res.status !== 429) {
             taslak.sonGonderim = null;
+            if (hata.faturaId) paketiCikar(gonderim.govde.sayfalar);
             await taslagiSakla();
           }
-          const hata = window.FaturaIslemleri.gonderimHatasi(res.status, d);
           throw Object.assign(new Error(hata.metin), { faturaId: hata.faturaId });
         }
         if (!Number.isInteger(d?.id) || d.id < 1) throw new Error('Gönderim doğrulanamadı. Aynı taslakla tekrar deneyin.');
@@ -3349,6 +3374,10 @@ window.EczamEklenti = (M) => {
     }
     gonderBtn.addEventListener('click', () => taraVeGonder());
     faturaBaglaninca = () => taraVeGonder(true);
+    if (reddedilenMukerrer && reddedilenMukerrer.kim === oturum.kullanici) {
+      gonderimDurumu(reddedilenMukerrer.metin, false, null, true, reddedilenMukerrer.faturaId);
+      reddedilenMukerrer = null;
+    }
     sayfalarCiz();
     gonderimCiz();
     depolamaDurumu();
