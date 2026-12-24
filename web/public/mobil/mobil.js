@@ -9,10 +9,14 @@
   const $ = (s, k = document) => k.querySelector(s);
   const esc = (m) => String(m ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const ondalik = (n) => (Number(n) || 0).toLocaleString(YEREL, { maximumFractionDigits: 2 });
-  const tl = (n) => (Number(n) || 0).toLocaleString(YEREL, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' ₺';
+  // Masaüstüyle aynı yazılış: Türkçe "114,70 TL", İngilizce "TRY 114.70"
+  const ingilizce = !YEREL.startsWith('tr');
+  const PARA = new Intl.NumberFormat(YEREL, ingilizce ? { style: 'currency', currency: 'TRY', currencyDisplay: 'code' } : { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const tl = (n) => PARA.format(Math.abs(Number(n) || 0) < 0.005 ? 0 : Number(n)) + (ingilizce ? '' : ' TL');
   const tlKisa = (n) => {
     n = Number(n) || 0;
-    return n >= 1000 ? (n / 1000).toLocaleString(YEREL, { maximumFractionDigits: 1 }) + (YEREL === 'tr-TR' ? 'B' : 'K') + ' ₺' : Math.round(n).toLocaleString(YEREL) + ' ₺';
+    const kisa = n >= 1000 ? (n / 1000).toLocaleString(YEREL, { maximumFractionDigits: 1 }) + (ingilizce ? 'K' : 'B') : Math.round(n).toLocaleString(YEREL);
+    return ingilizce ? 'TRY ' + kisa : kisa + ' TL';
   };
   const baslar = (ad) => String(ad || '?').split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0].toLocaleUpperCase('tr-TR')).join('');
   const yerel = (key, varsayilan) => {
@@ -88,6 +92,8 @@
     onay: '<circle cx="12" cy="12" r="9"/><path d="m8.5 12.2 2.3 2.3 4.8-5"/>',
     ses: '<path d="M11 5 6 9H3v6h3l5 4V5Z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/>',
     sessiz: '<path d="M11 5 6 9H3v6h3l5 4V5Z"/><path d="m22 9-6 6M16 9l6 6"/>',
+    kirp: '<path d="M6 2v16h16M2 6h16v16"/>',
+    dondur: '<path d="M20 12a8 8 0 1 1-2.5-5.8M20 3v5h-5"/>',
     odak: '<circle cx="12" cy="12" r="3"/><path d="M4 9V6a2 2 0 0 1 2-2h3M15 4h3a2 2 0 0 1 2 2v3M20 15v3a2 2 0 0 1-2 2h-3M9 20H6a2 2 0 0 1-2-2v-3"/>'
   };
   const svg = (ad) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IKON[ad]}</svg>`;
@@ -777,6 +783,8 @@
     if (t) t.hidden = true;
   }
 
+  // Kısa bildirim ana düğme şeridini örtmez; şerit sonradan çizilirse yeri yeniden seçilir
+  function toastYeri() { $('.toast')?.classList.toggle('yukari', Boolean($('main .alt-eylem'))); }
   function toast(m) {
     let t = $('.toast');
     if (!t) {
@@ -786,6 +794,8 @@
       document.body.appendChild(t);
     }
     t.textContent = m;
+    toastYeri();
+    t.classList.toggle('ustte', Boolean($('.perde:not(.kapaniyor)')));
     t.hidden = false;
     clearTimeout(toastZ);
     toastZ = setTimeout(() => (t.hidden = true), 2600);
@@ -1006,7 +1016,8 @@
   try { history.scrollRestoration = 'manual'; } catch { /* Eski tarayıcı kendi bilir. */ }
   document.addEventListener('touchstart', () => {}, { passive: true }); // iPhone'da :active ancak böyle çalışır
   document.addEventListener('click', (e) => { geriBasildi = Boolean(e.target.closest?.('#uygulama a[aria-label="Geri"]')); }, true);
-  window.addEventListener('scroll', () => { if (!beklenenKonum && gezilen.length) KONUM.set(gezilen.at(-1), window.scrollY); }, { passive: true });
+  let kaydirildi = true; // yerinde duran sayfa başa sarılmaz: boşuna yerleşim hesabı yapılmaz
+  window.addEventListener('scroll', () => { kaydirildi = true; if (!beklenenKonum && gezilen.length) KONUM.set(gezilen.at(-1), window.scrollY); }, { passive: true });
   for (const olay of ['touchstart', 'wheel', 'keydown']) window.addEventListener(olay, () => { beklenenKonum = null; }, { passive: true });
   function ekranGecisi() {
     const adres = location.hash || '#/ozet';
@@ -1073,6 +1084,8 @@
       window.scrollTo(0, 0);
       return;
     }
+    // Alttaki ana düğme şeridi: sınıfla bilinir, her değişiklikte bütün sayfa taranmaz
+    const seritli = icerik.includes('class="alt-eylem');
     const kisi = oturum.kullanici || {};
     const avatar = `<a class="yuvarlak avatar" href="#/profil" aria-label="Profil">${esc(baslar(kisi.ad_soyad))}</a>`;
     uyg.innerHTML = `
@@ -1091,9 +1104,10 @@
         ${faturaSekmesiVar() && aktif !== 'bildirim' ? zilDugmesi() : avatar}
       </header>`
       }
-      <main class="ekran-giris">${icerik}</main>`;
+      <main class="ekran-giris${seritli ? ' seritli' : ''}">${icerik}</main>`;
     gezinmeCiz(aktif);
-    window.scrollTo(0, 0);
+    if (kaydirildi) window.scrollTo(0, 0);
+    kaydirildi = false;
     konumaDon();
   }
 
@@ -1901,7 +1915,10 @@
   }
   // Pano arayüzü http adresinde yoktur; o zaman eski kopyalama komutu kullanılır
   async function metniKopyala(metin) {
-    if (navigator.clipboard?.writeText) return navigator.clipboard.writeText(metin);
+    if (navigator.clipboard?.writeText) {
+      // Uygulama içi sayfa panoyu reddedebilir; o zaman da eski komut denenir
+      try { return await navigator.clipboard.writeText(metin); } catch { /* aşağıda */ }
+    }
     const kutu = document.createElement('textarea');
     kutu.value = metin;
     kutu.readOnly = true;
@@ -1924,7 +1941,7 @@
     }
   }
 
-  // Telefonun kendi barkod okuyucusu: okunan metni, vazgeçilirse boş metin döner. Yoksa null.
+  // Kamera: telefonun kendi barkod okuyucusu; okunan metni, vazgeçilirse boş metin döner. Yoksa null.
   async function yerelTarayici() {
     const eklenti = yerlesikEklenti('CapacitorBarcodeScanner');
     const acilmadi = 'Kamera açılamadı. Barkodu elle yazabilirsiniz.';
@@ -2197,7 +2214,7 @@
   let aiSahip = '';
   let aiKapat = null;
   // Masaüstü ekran adı -> telefondaki karşılığı; karşılığı olmayan ekran için düğme çıkmaz.
-  const AI_SAYFALAR = { ilaclar: '#/urunler', siparisler: '#/siparisler', faturalar: '#/fatura-tara', satis: '#/satis' };
+  const AI_SAYFALAR = { ilaclar: '#/urunler', siparisler: '#/siparisler', faturalar: '#/faturalar', satis: '#/satis' };
   const saatYaz = (t) => new Date(t).toLocaleTimeString(YEREL, { hour: '2-digit', minute: '2-digit' });
   function asistanEkrani() {
     const kisi = oturum.kullanici;
@@ -2289,7 +2306,7 @@
       const aralik = r.tur === 'stok'
         ? btn('Kritik stok', 'Kritik stok') + btn('Miadı yaklaşanlar', 'Miadı yaklaşanlar')
         : [1, 7, 30].filter(n => n !== r.gun).map(n => btn(komut(r.tur, n), n === 1 ? 'Bugün' : `Son ${n} gün`)).join('');
-      const fatura = r.tur === 'fatura' && yonetici ? '<a href="#/fatura-tara">Faturaları aç</a>' : '';
+      const fatura = r.tur === 'fatura' && yonetici ? '<a href="#/faturalar">Faturaları aç</a>' : '';
       const yorum = saglayici && !m.yorum && !r.eksik && !r.bos
         ? `<button type="button" data-yorum="${esc(komut(r.tur, r.gun))}">${svg('ai')} ${saglayici} ile yorumla</button>` : '';
       return `<div class="ai-eylemler">${aralik}${fatura}${yorum}</div>`;
@@ -2578,8 +2595,8 @@
   const pushEklenti = () => {
     if (androidKabugu()) return kanalPush;
     if (window.Capacitor?.getPlatform?.() !== 'ios') return null;
-    if (location.protocol !== 'http:' && !window.eczamKanal) return window.Capacitor.Plugins?.PushNotifications;
-    return window.EczamCihaz ? kanalPush : null;
+    const kanalGerek = window.eczamKanal || location.protocol === 'http:';
+    return kanalGerek && window.EczamCihaz ? kanalPush : window.Capacitor.Plugins?.PushNotifications;
   };
   const pushAyarAdresi = () => '/api/bildirim-cihazlari' + (androidKabugu() ? '?platform=android' : '');
   let pushIslemi;
@@ -2763,10 +2780,10 @@
     if (!hedef.isConnected || !veri?.ca_indirilebilir) return;
     hedef.hidden = false;
     hedef.innerHTML = `<div class="satir">
-      <div class="ad">iPhone Safari sertifikası<small>Güvenli bağlantı (HTTPS) kurulum adımları ve SHA-256 parmak izi</small></div>
+      <div class="ad">iPhone Safari sertifikası<small>Güvenli bağlantı (HTTPS)</small></div>
       <span class="rozet ${veri.simdi_https ? 'yesil' : 'sari'}">${veri.simdi_https ? 'HTTPS' : 'HTTP'}</span>
     </div>
-    <button type="button" class="hap" style="width:100%;margin-top:8px" id="p-sertifika-ac">Kurulum adımları ve parmak izi</button>`;
+    <button type="button" class="satir" id="p-sertifika-ac"><span class="ad">Kurulum adımları ve parmak izi</span>${svg('ileri')}</button>`;
     $('#p-sertifika-ac', hedef).onclick = () => sertifikaKilavuzuAc(veri);
   }
 
@@ -2782,14 +2799,13 @@
     const toplamBekleyen = bekleyen.length + rafBekleyenToplam;
     const bagli = cevrimiciMi && sunucuYanitVerdi;
     const baglantiMetni = !cevrimiciMi ? 'Çevrimdışı' : bagli ? 'Sunucuya bağlı' : 'Sunucu yanıtı doğrulanmadı';
-    const baglantiRozet = !cevrimiciMi ? ['kirmizi', 'Kapalı'] : bagli ? ['yesil', 'Açık'] : ['sari', 'Bekliyor'];
     cerceve(
       'Profil',
       'profil',
       `<section class="kart liste-kart">
         <div class="satir"><span class="yuvarlak avatar" aria-hidden="true">${esc(baslar(u.ad_soyad))}</span><div class="ad">${esc(u.ad_soyad)}<small>${esc(u.rol)} · ${esc(u.kullanici_adi)}</small></div></div>
-        <div class="satir"><div class="ad">Bağlantı<small>${baglantiMetni}</small></div><span class="rozet ${baglantiRozet[0]}">${baglantiRozet[1]}</span></div>
-        <div class="satir"><div class="ad">Bekleyen kayıtlar<small>Bağlantı gelince gönderilir${rafBekleyenToplam ? ` · Raf sayımı: ${rafBekleyenToplam}` : ''}</small></div><span class="rozet ${toplamBekleyen ? 'sari' : 'yesil'}" id="kuyruk-rozet">${toplamBekleyen}</span></div>
+        <div class="satir"><div class="ad">Bağlantı</div><span class="${bagli ? 'say' : cevrimiciMi ? 'rozet sari' : 'rozet kirmizi'}">${baglantiMetni}</span></div>
+        <div class="satir"><div class="ad">Bekleyen kayıtlar<small>Bağlantı gelince gönderilir${rafBekleyenToplam ? ` · Raf sayımı: ${rafBekleyenToplam}` : ''}</small></div><span class="${toplamBekleyen ? 'rozet sari' : 'say'}" id="kuyruk-rozet">${toplamBekleyen}</span></div>
         ${bekleyen.length ? '<button class="hap siyah" id="p-gonder">Bekleyenleri şimdi gönder</button><button class="hap" id="p-bekleyen">Bekleyen kayıtları incele</button>' : ''}
         ${rafBekleyenToplam ? '<a class="hap" href="#/raf-sayim">Bekleyen raf taslaklarını incele</a>' : ''}
         ${bagliKurulum && !bagli ? '<button class="hap" id="p-yeniden-baglan">Bilgisayara yeniden bağlan</button>' : ''}
@@ -2805,13 +2821,13 @@
       <details class="kart liste-kart ek-secenek profil-bolum" id="p-fatura-bildirim" hidden></details>
       <section class="kart liste-kart profil-bolum" id="p-hesap" aria-label="Hesap ve uygulama">
         <div id="p-sertifika" hidden></div>
-        <button class="hap" id="p-sifre">Şifremi değiştir</button>
-        ${(window.Capacitor?.getPlatform?.() === 'android' || /Ecza(nem|m)App\//.test(navigator.userAgent)) ? '<button class="hap" id="p-sunucu">Sunucuyu değiştir</button>' : ''}
-        <a class="hap" href="/gizlilik.html">Gizlilik politikası</a>
-        <button class="hap" id="p-cikis">Çıkış yap</button>
-        <button class="hap" id="p-sil" style="background:var(--mercan)">Hesabım ve veri silme</button>
-        <p class="alt-yazi">Eczam Mobil 1.0</p>
-      </section>`,
+        <button type="button" class="satir" id="p-sifre"><span class="ad">Şifremi değiştir</span>${svg('ileri')}</button>
+        ${(window.Capacitor?.getPlatform?.() === 'android' || /Ecza(nem|m)App\//.test(navigator.userAgent)) ? `<button type="button" class="satir" id="p-sunucu"><span class="ad">Sunucuyu değiştir</span>${svg('ileri')}</button>` : ''}
+        <a class="satir" href="/gizlilik.html"><span class="ad">Gizlilik politikası</span>${svg('ileri')}</a>
+        <button type="button" class="satir" id="p-sil"><span class="ad">Hesabım ve veri silme</span>${svg('ileri')}</button>
+      </section>
+      <section class="kart liste-kart profil-bolum"><button type="button" class="satir" id="p-cikis"><span class="ad">Çıkış yap</span></button></section>
+      <p class="alt-yazi profil-surum">Eczam Mobil 1.0</p>`,
       { geri: true }
     );
     sertifikaProfili($('#p-sertifika')).catch(() => {});
@@ -3038,7 +3054,7 @@
   });
   const oturumHazir = [];
   let sonHazirOturum;
-  const cekirdekYardimcilari = { gorunurYoklama, $, esc, tl, svg, get, post, put, katalogdaAra, mobilSatis, mobilIslemKimligi, turkiyeGunu, kuyrukKaydiSil, katalogKampanyalari: () => window.EczamKatalog.kampanyalar(katalogSahibi()).catch(() => null), katalogUrunu: (id) => window.EczamKatalog.urun(katalogSahibi(), id).catch(() => null), kapanisUyarisi, kuyruklaGonder, toast, sayfaAc, cerceve, hataKutusu, cevrimdisiNot, oturum, oturumTemizle, oturumHazir, oturumuKapat, sunucuErisiminiDogrula, bagliKurulumMu: () => Boolean(bagliKurulum), sunucuBagliMi: () => Boolean(cevrimiciMi && sunucuYanitVerdi), uyg, urunKarti, barkodCoz, kameraBaslat, yerelTarayici, paylasimVar, paylas, metniKopyala, vurgula, titre, geriDurak, whatsAppAc, yerel, yerelYaz, ekranTemizle, ekranGuncelligi, karekodMenuAcik };
+  const cekirdekYardimcilari = { gorunurYoklama, $, esc, tl, svg, get, post, put, katalogdaAra, mobilSatis, mobilIslemKimligi, turkiyeGunu, kuyrukKaydiSil, katalogKampanyalari: () => window.EczamKatalog.kampanyalar(katalogSahibi()).catch(() => null), katalogUrunu: (id) => window.EczamKatalog.urun(katalogSahibi(), id).catch(() => null), kapanisUyarisi, kuyruklaGonder, toast, toastYeri, sayfaAc, cerceve, hataKutusu, cevrimdisiNot, oturum, oturumTemizle, oturumHazir, oturumuKapat, sunucuErisiminiDogrula, bagliKurulumMu: () => Boolean(bagliKurulum), sunucuBagliMi: () => Boolean(cevrimiciMi && sunucuYanitVerdi), uyg, urunKarti, barkodCoz, kameraBaslat, yerelTarayici, paylasimVar, paylas, metniKopyala, vurgula, titre, geriDurak, whatsAppAc, yerel, yerelYaz, ekranTemizle, ekranGuncelligi, karekodMenuAcik };
   if (typeof window.EczamEklenti === 'function') Object.assign(EKRANLAR, window.EczamEklenti(cekirdekYardimcilari));
   // Faturalar sekmesi (faturalar.js)
   if (typeof window.EczamFaturalar === 'function') Object.assign(EKRANLAR, window.EczamFaturalar(cekirdekYardimcilari));

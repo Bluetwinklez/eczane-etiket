@@ -110,7 +110,7 @@ module.exports = defineConfig({
       'mobil.spec.js',
       'telefon-tahsilat.spec.js',
       'telefon-faturalar.spec.js',
-      'telefon-sade.spec.js', 'telefon-hareket.spec.js', 'telefon-genislik.spec.js', 'telefon-tum-ekranlar.spec.js', 'telefon-fatura-taslak.spec.js',
+      'telefon-sade.spec.js', 'telefon-hareket.spec.js', 'telefon-genislik.spec.js', 'telefon-tum-ekranlar.spec.js', 'telefon-fatura-tara.spec.js', 'telefon-fatura-taslak.spec.js',
       'telefon-cevrimdisi.spec.js',
       'mobil-ios.spec.js',
       'raf-sayim-mobil.spec.js',
