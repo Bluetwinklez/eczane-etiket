@@ -4,6 +4,7 @@ const { db } = require('../db');
 const { requireRole } = require('../auth');
 const { cariDonemOku, cariDonemi, cariHareketleri, cariBakiye, hareketGunu } = require('../cariDonem');
 const { kurus, para } = require('../faturaMaliyet');
+const KC = require('../depoKasaCikisi');
 const { tedarikciFiyatUygunlugu } = require('../alisGecmisi');
 const { hareketIslemi, tahsisleriOku, istekOzeti, hareketAlanlari, tahsisGorunumu, vadeListesi } = require('../odemeTahsis');
 
@@ -131,6 +132,12 @@ function hareketHazirla(t, govde) {
   }
   const odemeSekli = tip === 'odeme' ? govde.odeme_sekli || 'havale' : null;
   if (odemeSekli && !ODEME_SEKILLERI.includes(odemeSekli)) return { hata: 'Geçersiz ödeme şekli' };
+  if (govde.kasadan != null && typeof govde.kasadan !== 'boolean') return { hata: 'Kasadan ödendi bilgisi geçersiz' };
+  // Gönderilmeyen alan (eski istemci) kasaya dokunmaz. Kasa hareketi yalnız bugüne yazılabilir.
+  const kasadan = govde.kasadan === true && odemeSekli === 'nakit';
+  if (kasadan && belgeTarihi !== yerelGun()) {
+    return { hata: 'Kasadan çıkış yalnızca bugünün kasasına yazılır. Ödeme tarihi bugün değilse "Kasadan ödendi" kutusunu kaldırın.' };
+  }
   const tahsisler = tahsisleriOku(govde.tahsisler, tutarKurus);
   const anahtar = govde.istek_anahtari ?? null;
   if (tahsisler === false || (tahsisler !== null && (tip !== 'odeme' || anahtar === null))) {
@@ -143,17 +150,16 @@ function hareketHazirla(t, govde) {
   const belgeNo = govde.belge_no || null;
   const aciklama = govde.aciklama || null;
   const otomatikDagit = tip === 'odeme' && govde.otomatik_dagit === true;
-  const ozet = anahtar === null ? null : istekOzeti(
-    otomatikDagit
-      ? [tutar, belgeNo, govde.belge_tarihi || null, odemeSekli, aciklama, tahsisler, true]
-      : [tutar, belgeNo, govde.belge_tarihi || null, odemeSekli, aciklama, tahsisler]
-  );
-  return { tip, tutarKurus, tutar, belgeNo, belgeTarihi, vade, odemeSekli, aciklama, tahsisler, otomatikDagit, anahtar, ozet };
+  const ozet = anahtar === null ? null : istekOzeti([
+    tutar, belgeNo, govde.belge_tarihi || null, odemeSekli, aciklama, tahsisler,
+    ...(otomatikDagit ? [true] : []), ...(kasadan ? ['kasadan'] : [])
+  ]);
+  return { kasadan, tip, tutarKurus, tutar, belgeNo, belgeTarihi, vade, odemeSekli, aciklama, tahsisler, otomatikDagit, anahtar, ozet };
 }
 
 // hareketIslemi içinde çağrılır; { id, durum, ek } ya da { hata, donem_kilidi? } döner
 function hareketYaz(t, veri, kullanici) {
-  const { tip, tutarKurus, tutar, belgeNo, belgeTarihi, vade, odemeSekli, aciklama, tahsisler, otomatikDagit, anahtar, ozet } = veri;
+  const { kasadan, tip, tutarKurus, tutar, belgeNo, belgeTarihi, vade, odemeSekli, aciklama, tahsisler, otomatikDagit, anahtar, ozet } = veri;
   const sube = kullanici.sube_id;
   if (anahtar !== null) {
     const onceki = db.prepare(`SELECT id, istek_ozeti FROM tedarikci_hareketleri
@@ -164,6 +170,8 @@ function hareketYaz(t, veri, kullanici) {
   }
   const kilit = kilitHatasi(belgeTarihi);
   if (kilit) return kilit;
+  const kasaEngeli = kasadan ? KC.yazmaEngeli(sube) : null;
+  if (kasaEngeli) return kasaEngeli;
   const acikTry = tip === 'odeme' ? acikFaturalar(t.id, sube).filter((f) => f.para_birimi === 'TRY') : [];
   const acikBorcKurus = acikTry.reduce((s, f) => s + kurus(f.kalan), 0n);
   let efektifTahsisler = tahsisler;
@@ -192,6 +200,7 @@ function hareketYaz(t, veri, kullanici) {
     (tedarikci_id, sube_id, tip, tutar, belge_no, belge_tarihi, vade_tarihi, odeme_sekli, aciklama, kullanici_id,
      tahsis_verisi, istek_anahtari, istek_ozeti) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
     .run(t.id, sube, tip, tutar, belgeNo, belgeTarihi, vade, odemeSekli, aciklama, kullanici.id, tahsisVerisi, anahtar, ozet);
+  if (kasadan) KC.yaz({ hareketId: id, subeId: sube, tutar, firma: t.firma_adi, belgeNo, kullaniciId: kullanici.id });
   let ek = {};
   if (tip === 'odeme') {
     const dagitilanKurus = (efektifTahsisler || []).reduce((s, x) => s + kurus(x.tutar), 0n);
@@ -200,6 +209,7 @@ function hareketYaz(t, veri, kullanici) {
       ? (tutarKurus > dagitilanKurus ? tutarKurus - dagitilanKurus : 0n)
       : (tutarKurus > acikBorcKurus ? tutarKurus - acikBorcKurus : 0n);
     ek = {
+      ...(kasadan ? { kasadan: true } : {}),
       borcu_asti: borcuAsti,
       acik_borc: para(acikBorcKurus),
       avans_tutari: para(avansKurus),
@@ -218,7 +228,7 @@ router.post('/:id/hareketler', yonetici, (req, res) => {
   const veri = hareketHazirla(t, req.body);
   if (veri.hata) return res.status(400).json({ error: veri.hata });
   const sonuc = hareketIslemi(() => hareketYaz(t, veri, req.user));
-  if (sonuc.hata) return res.status(409).json({ error: sonuc.hata, donem_kilidi: sonuc.donem_kilidi });
+  if (sonuc.hata) return res.status(409).json({ error: sonuc.hata, kod: sonuc.kod, donem_kilidi: sonuc.donem_kilidi });
   hareketCevabi(res, sonuc.id, t.id, req.user.sube_id, sonuc.durum, sonuc.ek);
 });
 
@@ -291,6 +301,8 @@ function hareketGeriAl(id, kullanici) {
   const gun = hareketGunu(h);
   const kilit = kilitHatasi(gun);
   if (kilit) return { durum: 409, ...kilit };
+  const kasaEngeli = KC.geriAl(h.id, h.sube_id);
+  if (kasaEngeli) return { durum: 409, ...kasaEngeli };
   if (h.tip === 'odeme' && h.tutar > 0 && h.odeme_sekli !== 'iade' && h.aciklama !== 'Veri taşıma: devir bakiyesi') {
     db.prepare(`INSERT INTO tedarikci_hareketleri
       (tedarikci_id, sube_id, tip, tutar, belge_no, belge_tarihi, odeme_sekli, kullanici_id, ters_odeme_id)
@@ -309,7 +321,7 @@ function hareketGeriAl(id, kullanici) {
 
 router.delete('/hareketler/:id', requireRole('admin'), (req, res) => {
   const sonuc = hareketIslemi(() => hareketGeriAl(req.params.id, req.user));
-  if (sonuc.hata) return res.status(sonuc.durum).json({ error: sonuc.hata, donem_kilidi: sonuc.donem_kilidi });
+  if (sonuc.hata) return res.status(sonuc.durum).json({ error: sonuc.hata, kod: sonuc.kod, donem_kilidi: sonuc.donem_kilidi });
   res.status(sonuc.durum).end();
 });
 

@@ -296,6 +296,7 @@ router.delete('/hareketler/:id', (req, res) => {
   if (!h) return res.status(404).json({ error: 'Kasa hareketi bulunamadı' });
   const yonetici = req.user.rol === 'admin' || req.user.rol === 'eczaci';
   if (!yonetici && h.kullanici_id !== req.user.id) return res.status(403).json({ error: 'Yalnızca kendi kaydınızı silebilirsiniz' });
+  if (h.tedarikci_hareket_id) return res.status(409).json({ error: 'Bu çıkış depo ödemesinden geldi; Tedarikçiler sayfasındaki cari hesaptan ödemeyi geri alın' });
   if (kasaKapaliMi(h.sube_id, h.yerel_gun)) return res.status(409).json({ error: 'Kasası kapatılmış günün hareketi silinemez' });
   const devredilen = devredildigiKapanis(h.sube_id, h.yerel_gun);
   if (devredilen) return res.status(409).json({ error: `Bu günün nakdi ${gunMetni(devredilen)} kapanışına devredildi; hareketi silinemez` });
