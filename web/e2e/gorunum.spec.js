@@ -201,6 +201,7 @@ test('yüzen "Hızlı satış" düğmesi hiçbir sayfada sayfanın son satırın
     await page.goto(eczam.base + '/#' + ekran);
     await expect(page.locator('#nav-hizli-satis')).toBeVisible();
     await page.waitForLoadState('networkidle');
+    await expect.poll(() => page.locator('#content :visible').count()).toBeGreaterThan(5);
     // Sayfanin en altina inilir; son ogenin alt kenari dugmenin ust kenarindan yukarida kalmali
     const sonuc = await page.evaluate(() => {
       const icerik = document.getElementById('content');

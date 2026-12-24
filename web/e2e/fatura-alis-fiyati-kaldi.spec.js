@@ -33,7 +33,7 @@ for (const yer of ['masaüstü', 'telefon']) test(`${yer}: alış fiyatının de
     for (const k of await pencere.locator('[data-mobil-kontrol]').all()) await k.check();
     await pencere.locator('.ft-kalem-kontrol-onay').click();
     not = pencere.locator('[data-fiyat-kaldi]');
-    await expect(not).toContainText('150,80 ₺ → 16,50 ₺');
+    await expect(not).toContainText('150,80 TL → 16,50 TL');
   }
   await expect(not).toContainText(cumle);
   expect([stok(), alis()]).toEqual([20, 150.8]);

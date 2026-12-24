@@ -252,11 +252,15 @@ async function faturaGonder(dosya, { yerelOcr = false } = {}) {
   await git('#/fatura-tara');
   await oturmasiniBekle();
   const onceki = await esZamansiz(surucu, "return (await (await fetch('/api/faturalar')).json()).map((f) => f.id)");
+  if (await surucu.degerlendir("document.querySelector('#ft-baska')?.open === false")) await surucu.dokun('#ft-baska > summary');
   await surucu.galeridenSec('label:has(> #ft-galeri)', (ad) => goruntu(ad));
   await kosulBekle('seçilen sayfanın eklenmesi', () => surucu.degerlendir("document.querySelectorAll('#ft-sayfalar img').length === 1 && !document.querySelector('#ft-gonder').disabled"), { sure: 60000 });
   const oran = await surucu.degerlendir("(() => { const i = document.querySelector('#ft-sayfalar img'); return i.naturalWidth / i.naturalHeight; })()");
   if (Math.abs(oran - 1500 / 2100) > 0.03) throw new Error(`Seçilen fotoğraf eklenen fatura değil (en/boy ${oran.toFixed(2)})`);
-  if (yerelOcr) await surucu.dokun('label:has(> #ft-yerel-ocr)');
+  if (yerelOcr) {
+    if (await surucu.degerlendir("document.querySelector('#ft-secenek')?.open === false")) await surucu.dokun('#ft-secenek > summary');
+    await surucu.dokun('label:has(> #ft-yerel-ocr)');
+  }
   await goruntu(yerelOcr ? 'fatura-ocr-secildi' : 'fatura-secildi');
   await bekle(1500);
   notlar.push(`${turAdi}: taslak durumu “${await surucu.degerlendir("document.querySelector('#ft-taslak-durum')?.innerText || ''")}”, cihaz deposu ${await esZamansiz(surucu, "return !globalThis.EczamCihaz ? 'yok (IndexedDB)' : await EczamCihaz.kimlik() ? 'eşleşmiş (telefonun deposu)' : 'eşleşmemiş (IndexedDB)'").catch((e) => 'yanıt vermiyor: ' + e.message)}`);

@@ -1157,10 +1157,10 @@ span.say { color: var(--gri); }
 @media (prefers-reduced-motion: reduce) { .ft-adimlar li.simdi::before { animation: none; } }
 
 /* Aç/kapat seçimleri: iki durumlu düğme */
-.ek-secenek input[type="checkbox"], #p-karekod-menu, .mk-bedelsiz input { -webkit-appearance: none; appearance: none; flex: none; width: 48px; height: 28px; margin: 0; border-radius: 14px; background: #7b8794; position: relative; cursor: pointer; transition: background var(--hizli) linear; }
-.ek-secenek input[type="checkbox"]::after, #p-karekod-menu::after, .mk-bedelsiz input::after { content: ''; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; transition: transform var(--hizli) var(--giris-egrisi); }
+.ek-secenek input[type="checkbox"], #p-karekod-menu, .mk-bedelsiz input { -webkit-appearance: none; appearance: none; flex: none; width: 48px; height: 32px; margin: 0; border-radius: 16px; background: #7b8794; position: relative; cursor: pointer; transition: background var(--hizli) linear; }
+.ek-secenek input[type="checkbox"]::after, #p-karekod-menu::after, .mk-bedelsiz input::after { content: ''; position: absolute; top: 3px; left: 3px; width: 26px; height: 26px; border-radius: 50%; background: #fff; transition: transform var(--hizli) var(--giris-egrisi); }
 .ek-secenek input[type="checkbox"]:checked, #p-karekod-menu:checked, .mk-bedelsiz input:checked { background: var(--ana); }
-.ek-secenek input[type="checkbox"]:checked::after, #p-karekod-menu:checked::after, .mk-bedelsiz input:checked::after { transform: translateX(20px); }
+.ek-secenek input[type="checkbox"]:checked::after, #p-karekod-menu:checked::after, .mk-bedelsiz input:checked::after { transform: translateX(16px); }
 .ek-secenek input[type="checkbox"]:disabled { opacity: 0.5; }
 
 .tara-alt { display: flex; flex-wrap: wrap; gap: 10px; margin: 12px 0; }

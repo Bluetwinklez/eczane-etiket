@@ -94,7 +94,8 @@ async function menudenSec(page, key) {
   }
   await menuGrubunuAc(page, key);
   const altLink = page.locator(`#nav a[data-key="${key}"]`);
-  if (await altLink.count()) await altLink.click();
+  // Kategori bağlantısı o sayfayı zaten açtıysa ikinci tıklama gerekmez (geri gelen taslak penceresi menüyü örter)
+  if (await altLink.count() && await altLink.getAttribute('aria-current') !== 'page') await altLink.click();
 }
 
 // Sayfanın kategorisini açar; 2. satırda "Diğer" listesine taşmışsa onu da açar
