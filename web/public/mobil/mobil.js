@@ -894,6 +894,23 @@
 
   // ---------- Duzen (iskelet) ----------
   const uyg = $('#uygulama');
+  // Telefonun yazı büyütmesi (Android'de 2 kata kadar) genişliği değiştirmez. Çok büyük yazıda satırlar alt alta
+  // iner; alt menü ve grafik etiketleri telefonların kendi alt menüsü gibi 1,1 katta kalır.
+  const yaziOlcusu = document.createElement('i');
+  yaziOlcusu.id = 'yazi-olcusu';
+  yaziOlcusu.setAttribute('aria-hidden', 'true');
+  yaziOlcusu.textContent = '0000000000';
+  document.body.appendChild(yaziOlcusu);
+  function yaziyaUy() {
+    const kagit = document.createElement('canvas').getContext('2d');
+    if (!kagit) return;
+    kagit.font = '20px monospace';
+    const kat = yaziOlcusu.getBoundingClientRect().width / kagit.measureText(yaziOlcusu.textContent).width || 1;
+    document.documentElement.classList.toggle('buyuk-yazi', kat >= 1.45);
+    document.documentElement.style.setProperty('--yazi-siki', kat > 1.1 ? (1.1 / kat).toFixed(3) : 1);
+  }
+  yaziyaUy();
+  window.addEventListener('resize', yaziyaUy);
   const gezinme = $('#alt-gezinme');
   let ekranNo = 0;
   function ekranGuncelligi(yukleme = null) {
@@ -2523,14 +2540,14 @@
           ? d.ogeler
               .map(
                 (o) => `<div class="kart bildirim-kart ${SEVIYE_RENK[o.seviye] || 'bg-krem'}"><div style="display:flex;gap:12px;align-items:center">
-                  <div style="flex:1"><h2 style="font-size:17px;margin:0 0 2px">${esc(o.baslik)}</h2><div style="font-weight:600;font-size:13.5px">${esc(o.aciklama)}</div></div>
+                  <div style="flex:1;min-width:0;overflow-wrap:anywhere"><h2 style="font-size:17px;margin:0 0 2px">${esc(o.baslik)}</h2><div style="font-weight:600;font-size:13.5px">${esc(o.aciklama)}</div></div>
                   <span class="rozet" style="font-size:16px">${o.sayi}</span></div></div>`
               )
               .join('')
           : `<div class="bos">${MASKOT}<p>Her şey yolunda! Bekleyen uyarı yok.</p></div>`
       }
       ${fb.olaylar.length ? `<section id="fb-liste" style="margin-top:8px">
-        <div style="display:flex;align-items:center;gap:8px;margin:8px 0"><h2 style="font-size:18px;margin:0;flex:1">Fatura bildirimleri</h2>
+        <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:8px 0"><h2 style="font-size:18px;margin:0;flex:1 1 auto;min-width:0">Fatura bildirimleri</h2>
         ${fb.okunmamis && !d.__onbellekten ? '<button class="hap" id="fb-hepsi">Tümünü okundu say</button>' : ''}</div>
         ${fb.olaylar.map((o) => `<div class="kart ${o.durum === 'cozuldu' ? 'bg-yesil' : SEVIYE_RENK[o.seviye] || 'bg-krem'} bildirim-kart">
           <h2 style="font-size:16px;margin:0 0 2px">${o.okundu ? '' : '• '}${esc(o.baslik)}</h2>

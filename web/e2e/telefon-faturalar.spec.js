@@ -213,3 +213,36 @@ test('iki boyda, iki temada ve büyük yazıda taşma yok; ilk üç satır ve te
     await page.locator('#uygulama').evaluate((x) => { x.style.zoom = ''; });
   }
 });
+
+test('360 px: uzun fatura numarası bölünse de tutar tek satırda kalır', async ({ page, eczam }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 360, height: 640 });
+  await girisYap(page.request, eczam);
+  const no = 'SNT2026000000088100000000000000000000000001';
+  eczam.veritabani.prepare("INSERT INTO faturalar (sube_id, kaynak, durum, tedarikci_ad, fatura_no, tarih, toplam) VALUES (1, 'elle', 'kontrol', 'Deneme İlaç Dağıtım ve Ecza Ürünleri Sanayi Ticaret', ?, date('now'), 1234567.89)").run(no);
+  // Bir öğenin yazısındaki parçanın kaç satıra yayıldığı
+  const satirSayisi = (oge, parca) => oge.evaluate((el, p) => {
+    const { document, NodeFilter } = globalThis;
+    const gez = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    while (gez.nextNode()) {
+      const i = gez.currentNode.data.indexOf(p);
+      if (i < 0) continue;
+      const r = document.createRange();
+      r.setStart(gez.currentNode, i);
+      r.setEnd(gez.currentNode, i + p.length);
+      return new Set([...r.getClientRects()].map((x) => Math.round(x.top))).size;
+    }
+    return 0;
+  }, parca);
+  for (const [adres, secici] of [['faturalar', '.fl-ac'], ['fatura-tara', '#ft-son .ft-fatura-oge']]) {
+    // Tarama ekranı yalnız süren faturayı gösterir
+    if (adres === 'fatura-tara') eczam.veritabani.prepare("UPDATE faturalar SET durum = 'okunuyor' WHERE fatura_no = ?").run(no);
+    await page.goto(`${eczam.base}/mobil/#/${adres}`);
+    const satir = page.locator(secici).filter({ hasText: no }).first();
+    await expect(satir).toBeVisible();
+    expect(await satirSayisi(satir, '1.234.567,89'), adres + ' tutar').toBe(1);
+    expect(await satirSayisi(satir, 'Ürünleri'), adres + ' depo adı').toBe(1);
+    const tasan = await satir.locator('.ft-no').evaluate((x) => x.getBoundingClientRect().right);
+    expect(tasan, adres).toBeLessThanOrEqual(360);
+  }
+});

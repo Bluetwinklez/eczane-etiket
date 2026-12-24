@@ -19,11 +19,11 @@ const tasanlar = (page, genislik) => page.evaluate((g) => {
   }).slice(0, 5).map((x) => `${x.tagName.toLowerCase()}.${x.getAttribute('class') || x.id}: ${Math.round(x.getBoundingClientRect().right)}`);
 }, genislik);
 // Android'in en büyük yazı ayarı gibi yalnız yazılar büyür
-const yaziyiBuyut = (page) => page.evaluate(() => {
+const yaziyiBuyut = (page, kat = 1.3) => page.evaluate((k) => {
   const { document, getComputedStyle } = globalThis;
   const hepsi = [...document.querySelectorAll('body *')].map((x) => [x, parseFloat(getComputedStyle(x).fontSize)]);
-  for (const [x, b] of hepsi) x.style?.setProperty('font-size', `${b * 1.3}px`, 'important');
-});
+  for (const [x, b] of hepsi) x.style?.setProperty('font-size', `${b * k}px`, 'important');
+}, kat);
 
 for (const dil of ['tr', 'en']) {
   test(`hiçbir ekran telefondan geniş değil: 320, 360, 390, 430 px, normal ve büyük yazı (${dil})`, async ({ page, eczam }) => {
@@ -69,3 +69,41 @@ for (const dil of ['tr', 'en']) {
     await olc('fatura ayrıntısı');
   });
 }
+
+// Android'de yazı en çok 2 kat büyür. Uygulama büyümeyi ölçer; ölçü öğesi önce büyütülür, sonra bütün yazılar.
+test('Android\'in en büyük yazısında (2 kat, 360 px) hiçbir ekran yana taşmaz; alt menü yazıları okunur', async ({ page, eczam }) => {
+  test.setTimeout(240000);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 360, height: 640 });
+  await girisYap(page.request, eczam);
+  const db = eczam.veritabani;
+  const urunler = db.prepare('SELECT id, ad FROM ilaclar ORDER BY id LIMIT 4').all();
+  for (let g = 0; g < 7; g++) {
+    const satis = db.prepare("INSERT INTO satislar (sube_id, kullanici_id, toplam_tutar, odeme_tipi, tarih) VALUES (1, 1, 498550.8, 'nakit', datetime('now', ?))").run(`-${g} days`).lastInsertRowid;
+    for (const u of urunler) db.prepare('INSERT INTO satis_kalemleri (satis_id, ilac_id, ilac_adi, adet, birim_fiyat, ara_toplam) VALUES (?, ?, ?, 1, 124637.7, 124637.7)').run(satis, u.id, u.ad);
+  }
+  db.prepare("INSERT INTO faturalar (sube_id, kaynak, durum, fatura_no, tarih, tedarikci_ad, toplam, sayfa_sayisi) VALUES (1, 'elle', 'kontrol', 'SNT20260000000881', '2026-11-20', 'Deneme İlaç Dağıtım ve Ecza Ürünleri Sanayi Ticaret', 1234567.89, 0)").run();
+  db.prepare("INSERT INTO fatura_bildirimleri (sube_id, anahtar, tur, aciklama, veri) VALUES (1, 'genislik-1', 'vade_gecti', 'Deneme İlaç Dağıtım · SNT20260000000881 · vadesi geçti', '{}')").run();
+  // Kartın kendi kenarında kırpılan içerik de taşmadır
+  const kirpilan = () => page.locator('main .kart').evaluateAll((l) => l.filter((x) => x.scrollWidth > x.clientWidth + 1).map((x) => x.innerText.slice(0, 40)));
+  for (const adres of ADRESLER) {
+    await page.goto(eczam.base + '/mobil/#/' + adres);
+    await page.reload();
+    await expect(page.locator('#uygulama .yukleniyor')).toHaveCount(0);
+    await page.waitForLoadState('networkidle');
+    await page.evaluate(() => {
+      const { document, dispatchEvent, Event } = globalThis;
+      document.querySelector('#yazi-olcusu')?.style.setProperty('font-size', '40px', 'important');
+      dispatchEvent(new Event('resize'));
+    });
+    await yaziyiBuyut(page, 2);
+    expect.soft(await tasanlar(page, 360), adres).toEqual([]);
+    expect.soft(await page.evaluate(() => globalThis.document.documentElement.scrollWidth), adres).toBeLessThanOrEqual(360);
+    expect.soft(await kirpilan(), adres + ' kırpılan kart').toEqual([]);
+    if (adres === 'bildirim') await expect(page.locator('#fb-hepsi')).toBeVisible();
+    if (adres === 'satis') await expect(page.locator('.urun-kutu').first()).toBeAttached();
+    const menu = await page.locator('#alt-gezinme a:visible span:not(.sayi)').evaluateAll((l) => l.map((x) => x.scrollWidth - x.clientWidth));
+    expect.soft(menu.every((x) => x <= 1), adres + ' alt menü').toBe(true);
+    if (process.env.RESIM) await page.screenshot({ path: `${process.env.RESIM}/dev-${adres.replace(/\W/g, '-')}.png`, fullPage: true });
+  }
+});
