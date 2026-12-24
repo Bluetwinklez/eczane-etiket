@@ -145,6 +145,16 @@ function arkaPlanIsleriniBaslat() {
   }
 }
 
+// Express 5 dinleme hatasini da bu geri cagirmaya verir. Port doluysa ayakta kalinmaz: arka plan isleri ayni
+// veritabaninda ikinci kez calismasin; eczam-sunucu.bat bekleyip yeniden dener.
+function dinlemeHatasi(err) {
+  if (!err) return false;
+  const ileti = err.code === 'EADDRINUSE' ? `${PORT} portu baska bir programda acik` : err.message;
+  hataKaydet('http', 'Eczam baslatilamadi: ' + ileti);
+  console.error('Eczam baslatilamadi:', ileti);
+  process.exit(1);
+}
+
 // HTTPS (varsayilan acik; ECZAM_HTTPS=0 ile kapanir). HTTP portu acik kalir: tarayici sayfalari
 // HTTPS'e yonlendirilir, telefon uygulamasi/sensorler/API eskisi gibi calisir.
 const tls = require('./tls');
@@ -178,12 +188,14 @@ if (tlsAyar) {
   http.set('trust proxy', process.env.TRUST_PROXY === '1' ? 1 : false);
   http.use(tls.httpYonlendirici(HTTPS_PORT));
   http.use(app);
-  telefonDinleyicileri.http = http.listen(PORT, () => {
+  telefonDinleyicileri.http = http.listen(PORT, (err) => {
+    if (dinlemeHatasi(err)) return;
     console.log(`Eczam Programi ${PORT} portunda calisiyor (sayfalar HTTPS'e yonlenir)`);
     setTimeout(arkaPlanIsleriniBaslat, 50).unref();
   });
 } else {
-  telefonDinleyicileri.http = app.listen(PORT, () => {
+  telefonDinleyicileri.http = app.listen(PORT, (err) => {
+    if (dinlemeHatasi(err)) return;
     console.log(`Eczam Programi ${PORT} portunda calisiyor`);
     setTimeout(arkaPlanIsleriniBaslat, 50).unref();
   });

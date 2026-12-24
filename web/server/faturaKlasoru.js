@@ -87,7 +87,7 @@ function dosyaOku(yol, simdi) {
 async function klasoruTara(subeId, simdi) {
   const { yol, kullaniciId } = ayarOku(subeId);
   if (!yol || process.env.ECZAM_DEMO === '1') return { aktif: false };
-  const sonuc = { aktif: true, tarih: new Date(simdi).toISOString(), alinan: 0, tekrar: 0, hatali: 0, bekleyen: 0, hata: null };
+  const sonuc = { aktif: true, tarih: new Date(simdi).toISOString(), alinan: 0, tekrar: 0, hatali: 0, bekleyen: 0, desteklenmeyen: 0, hata: null };
   try {
     if (!db.prepare("SELECT id FROM kullanicilar WHERE id=? AND sube_id=? AND rol='admin' AND aktif=1").get(kullaniciId, subeId)) {
       throw new KlasorHatasi('Klasör ayarını etkin bir şube yöneticisi yeniden kaydetmeli.');
@@ -97,7 +97,10 @@ async function klasoruTara(subeId, simdi) {
     const { xmlIceriAl } = require('./routes/faturalar');
     let kapasite = 20;
     for (const giris of fs.readdirSync(yol, { withFileTypes: true })) {
-      if (!giris.isFile() || !/\.(xml|zip)$/i.test(giris.name)) continue;
+      if (!giris.isFile()) continue;
+      // PDF ve fotograf buradan okunmaz; sessizce beklemesin, ekranda soylensin
+      if (/\.(pdf|jpe?g|png|webp|heic)$/i.test(giris.name)) { sonuc.desteklenmeyen++; continue; }
+      if (!/\.(xml|zip)$/i.test(giris.name)) continue;
       if (!kapasite || bakimda()) { sonuc.bekleyen++; continue; }
       await sirayaVer();
       if (bakimda()) { sonuc.bekleyen++; continue; }

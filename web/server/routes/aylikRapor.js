@@ -26,9 +26,9 @@ router.put('/ayar', (req, res) => {
 });
 
 // Paket 12 pilotu: rapor verisi ve PDF salt okunur işçide tek anlık görüntüden üretilir; kasa beklemez.
-async function pdf(_baglanti, { subeId, ay }) {
+async function pdf(_baglanti, { subeId, ay, tekSayfa }) {
   const parcalar = [];
-  for await (const parca of R.pdfRapor(R.raporVerisi(subeId, ay))) parcalar.push(parca);
+  for await (const parca of tekSayfa ? R.tekSayfaPdf(R.tekSayfaVerisi(subeId, ay)) : R.pdfRapor(R.raporVerisi(subeId, ay))) parcalar.push(parca);
   return Buffer.concat(parcalar);
 }
 
@@ -56,9 +56,10 @@ router.get('/pdf', async (req, res) => {
   if (!ayGecerli(ay) || ay >= R.oAy()) {
     return res.status(400).json({ error: 'Tamamlanmış bir ay seçin (YYYY-AA).' });
   }
-  const govde = await agirCalistir(res, 'aylikRaporPdf', { subeId: req.user.sube_id, ay });
+  const tekSayfa = req.query.tur === 'ozet';
+  const govde = await agirCalistir(res, 'aylikRaporPdf', { subeId: req.user.sube_id, ay, tekSayfa });
   if (govde === undefined) return;
-  res.set('Cache-Control', 'no-store').attachment(`eczam-yonetici-raporu-${ay}.pdf`).type('application/pdf').send(govde);
+  res.set('Cache-Control', 'no-store').attachment(`eczam-${tekSayfa ? 'aylik-ozet' : 'yonetici-raporu'}-${ay}.pdf`).type('application/pdf').send(govde);
 });
 
 // Fatura paketi 12: iki ayın kesinleşmiş net alış farkı ve nedenleri (şartname 24). Varsayılan son tamamlanmış ay.

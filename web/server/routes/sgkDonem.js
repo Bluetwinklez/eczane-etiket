@@ -34,6 +34,23 @@ function donemOku(sube, donem) {
   return db.prepare('SELECT * FROM sgk_donemleri WHERE sube_id = ? AND donem = ?').get(sube, donem);
 }
 
+const sade = (s) => String(s || '').toLocaleLowerCase('tr').replace(/ı/g, 'i').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+
+// Satılan ilaçla adı ya da etken maddesi eşleşen hasta raporları alım gününde geçerli mi?
+// Eşleşen rapor yoksa uyarı verilmez: ilacın rapor gerektirip gerektirmediğini program bilmez.
+function raporGecersizMi(sube, satisId, gun) {
+  const raporlar = db.prepare(`SELECT r.ilac, r.baslangic, r.bitis FROM hasta_raporlari r JOIN satislar s ON s.musteri_id = r.musteri_id
+    WHERE s.id = ? AND (r.sube_id = ? OR r.sube_id IS NULL) AND r.ilac IS NOT NULL AND r.ilac <> ''`).all(satisId, sube)
+    .map((r) => ({ ...r, ad: sade(r.ilac) })).filter((r) => r.ad.length >= 3);
+  if (!raporlar.length) return false;
+  return db.prepare('SELECT DISTINCT u.ad, u.etken_madde FROM satis_kalemleri k JOIN ilaclar u ON u.id = k.ilac_id WHERE k.satis_id = ?')
+    .all(satisId).some((u) => {
+      const metin = ` ${sade(u.ad)} ${sade(u.etken_madde)} `;
+      const ilgili = raporlar.filter((r) => metin.includes(` ${r.ad} `));
+      return ilgili.length > 0 && !ilgili.some((r) => (!r.baslangic || r.baslangic <= gun) && r.bitis >= gun);
+    });
+}
+
 function donemHesapla(sube, donem) {
   const satisGun = sqlYerelGun('s.tarih');
   const receteler = db.prepare(`SELECT r.id, r.recete_no, r.alim_tarihi, r.toplam, r.odenecek,
@@ -69,6 +86,9 @@ function donemHesapla(sube, donem) {
     if (r.satis_sayisi > 1) uyari('mukerrer', 'Reçete numarası birden fazla satışta kayıtlı.');
     if (r.satis_id && Math.abs(para(r.satis_toplami) - para(r.toplam)) > 1) uyari('tutar', 'Satış ile Medula toplamı arasında 0,01 TL üzerinde fark var.');
     if (r.karekod_eksik) uyari('karekod', 'Satışta karekodu eksik ilaç var.');
+    if (r.satis_id && r.alim_tarihi && !r.silindi && raporGecersizMi(sube, r.satis_id, r.alim_tarihi.slice(0, 10))) {
+      uyari('rapor', 'Raporlu ilacın kayıtlı raporu alım tarihinde geçerli değil.');
+    }
     r.nedenler = nedenler;
     r.dahil = !nedenler.length;
     if (r.dahil) {

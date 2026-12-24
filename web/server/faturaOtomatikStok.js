@@ -78,16 +78,19 @@ function stokBeklemesi(f, satirlar, ortaklar) {
   return FT.tekEslesen(f) ? {} : bekle('Tedarikçiyi seçin.', { stok_bekleme_kisa: kisaNeden('Tedarikçiyi seçin.'), stok_bekleme_kodu: FT.KOD });
 }
 
-// Listedeki satırlara aynı nedeni ekler. Her faturadan sonra sıra başka isteklere verilir: liste hazırlanırken kasa beklemez.
-async function stokBeklemeleri(subeId, kayitlar) {
-  const adaylar = kayitlar.filter((x) => !x.iptal_tarihi && !x.mal_kabul_id && ['okundu', 'onaylandi'].includes(x.durum)).map((x) => x.id);
+// Verilen faturaların aynı nedenleri. Her faturadan sonra sıra başka isteklere verilir: liste hazırlanırken kasa beklemez.
+async function stokBeklemeleri(subeId, idler) {
   const sonuc = new Map();
-  if (!adaylar.length) return sonuc;
+  if (!idler.length) return sonuc;
+  const kayitlar = db.prepare(`SELECT * FROM faturalar WHERE id IN (${idler.map(() => '?').join(',')}) AND sube_id = ?
+    AND iptal_tarihi IS NULL AND mal_kabul_id IS NULL AND durum IN ('okundu', 'onaylandi')`).all(...idler, subeId);
+  if (!kayitlar.length) return sonuc;
+  const adaylar = kayitlar.map((x) => x.id);
   const yer = adaylar.map(() => '?').join(',');
   const satirlar = Map.groupBy(db.prepare(`SELECT * FROM fatura_kalemleri WHERE fatura_id IN (${yer}) ORDER BY fatura_id, sira`).all(...adaylar), (k) => k.fatura_id);
   let suzgec;
   const ortaklar = (f) => (suzgec ??= tekrarOnElemesi(subeId))(f);
-  for (const f of db.prepare(`SELECT * FROM faturalar WHERE sube_id = ? AND id IN (${yer})`).all(subeId, ...adaylar)) {
+  for (const f of kayitlar) {
     sonuc.set(f.id, stokBeklemesi(f, satirlar.get(f.id) || [], ortaklar));
     await new Promise((devam) => { setImmediate(devam); });
   }

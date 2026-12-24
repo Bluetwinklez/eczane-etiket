@@ -217,3 +217,34 @@ test('dosyalı veritabanında ağır işçi kullanılır; şube seçimi kullanı
     rmSync(dizin, { recursive: true, force: true });
   }
 });
+
+test('fiyatı düşenler: gün başındaki stok ve o an eldeki karekodlar; artan, dönen ve stoksuz ürün yok', () => {
+  const b = new DatabaseSync(':memory:');
+  try {
+    b.exec(`CREATE TABLE ilaclar(id INTEGER PRIMARY KEY, ad TEXT, barkod TEXT);
+      CREATE TABLE ilac_stok(ilac_id INTEGER, sube_id INTEGER, stok INTEGER);
+      CREATE TABLE fiyat_gecmisi(ilac_id INTEGER, tarih TEXT, eski_fiyat REAL, yeni_fiyat REAL);
+      CREATE TABLE stok_hareketleri(ilac_id INTEGER, sube_id INTEGER, tip TEXT, adet INTEGER, tarih TEXT);
+      CREATE TABLE karekod_hareketleri(id INTEGER PRIMARY KEY, sube_id INTEGER, tip TEXT, ilac_id INTEGER, gtin TEXT, seri_no TEXT, parti_no TEXT, skt TEXT, tarih TEXT);
+      INSERT INTO ilaclar VALUES(1,'Düşen','9900000000001'),(2,'Artan','2'),(3,'Düşüp dönen','3'),(4,'O gün stoksuz','4'),(5,'Önceden düşen','5');
+      INSERT INTO ilac_stok VALUES(1,1,4),(1,2,50),(2,1,5),(3,1,5),(4,1,6),(5,1,5);
+      INSERT INTO fiyat_gecmisi VALUES(1,'2026-12-15 06:00:00',100.10,90),(1,'2026-12-15 09:00:00',90,80.05),(2,'2026-12-15 06:00:00',10,11),
+        (3,'2026-12-15 06:00:00',10,9),(3,'2026-12-16 06:00:00',9,10),(4,'2026-12-15 06:00:00',10,9),(5,'2026-12-14 20:59:59',10,9);
+      INSERT INTO stok_hareketleri VALUES(1,1,'cikis',2,'2026-12-14 21:00:00'),(1,1,'giris',1,'2026-12-16 08:00:00'),(1,1,'cikis',9,'2026-12-14 20:59:59'),
+        (1,2,'cikis',7,'2026-12-16 08:00:00'),(4,1,'giris',6,'2026-12-15 08:00:00');
+      INSERT INTO karekod_hareketleri VALUES(1,1,'giris',1,'09900000000001','ELDE',NULL,'2027-12-31','2026-12-01 08:00:00'),
+        (2,1,'giris',1,'09900000000001','SATILDI',NULL,NULL,'2026-12-01 08:00:00'),(3,1,'satis',1,'9900000000001','SATILDI',NULL,NULL,'2026-12-10 08:00:00'),
+        (4,1,'giris',1,'09900000000001','IADE',NULL,NULL,'2026-12-01 08:00:00'),(5,1,'satis',1,'09900000000001','IADE',NULL,NULL,'2026-12-10 08:00:00'),(6,1,'iade',1,'09900000000001','IADE',NULL,NULL,'2026-12-11 08:00:00'),
+        (7,1,'giris',1,'09900000000001','SONRA-SATILDI',NULL,NULL,'2026-12-01 08:00:00'),(8,1,'satis',1,'09900000000001','SONRA-SATILDI',NULL,NULL,'2026-12-15 08:00:00'),
+        (9,1,'giris',1,'09900000000001','SONRA-GELDI',NULL,NULL,'2026-12-16 08:00:00'),(10,2,'giris',1,'09900000000001','BASKA-SUBE',NULL,NULL,'2026-12-01 08:00:00');`);
+    const v = agirIs(b, { subeId: 1, tur: 'dusenler', q: { tarih: '2026-12-15' } });
+    assert.deepEqual(v.satirlar.map((u) => u.ad), ['Düşen']);
+    const [u] = v.satirlar;
+    assert.equal(u.stok, 5, '4 + 2 satılan - 1 sonradan gelen');
+    assert.deepEqual(u.karekodlar.map((k) => k.seri_no).sort(), ['ELDE', 'IADE', 'SONRA-SATILDI']);
+    assert.equal(u.eski_kurus, 10010);
+    assert.equal(u.yeni_kurus, 8005);
+    assert.equal(u.fark_kurus, 10025);
+    assert.ok(agirIs(b, { subeId: 1, tur: 'dusenlerXlsx', q: { tarih: '2026-12-15' } }).length > 500);
+  } finally { b.close(); }
+});

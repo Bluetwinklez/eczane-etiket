@@ -17,14 +17,16 @@ test('WhatsApp numarası: Türkiye biçimleri uluslararası koda çevrilir', () 
 
 test('WhatsApp bağlantısı ve hazır mesajlar', () => {
   const m = WA.SABLONLAR.raporBitis({ ad: 'Ayşe Yılmaz', ilac: 'Ramipril', tarih: '2026-10-14' });
-  assert.equal(m, 'Merhaba Ayşe Yılmaz, Ramipril için ilaç raporunuzun süresi 14.10.2026 tarihinde doluyor. Yenileme için doktorunuza başvurmanızı hatırlatırız. Sağlıklı günler dileriz.');
+  assert.equal(m, 'Merhaba Ayşe Yılmaz, ilaç raporunuzun süresi 14.10.2026 tarihinde doluyor. Yenileme için doktorunuza başvurmanızı hatırlatırız. Sağlıklı günler dileriz.');
   const u = WA.link('05321112233', m);
   assert.ok(u.startsWith('https://wa.me/905321112233?text='));
   assert.equal(decodeURIComponent(u.split('text=')[1]), m);
   assert.equal(WA.link('05321112233', ''), 'https://wa.me/905321112233');
   assert.equal(WA.link('123', 'x'), null);
-  assert.match(WA.SABLONLAR.ilacBitis({ ad: 'A', ilac: 'Beloc', tarih: '2026-10-01', gecti: true }), /bitmiş olabilir/);
-  assert.match(WA.SABLONLAR.urunGeldi({ ad: 'A', urun: 'Parol' }), /istediğiniz Parol eczanemize geldi/);
+  const bitis = WA.SABLONLAR.ilacBitis({ ad: 'A', ilac: 'Beloc', tarih: '2026-10-01', gecti: true });
+  assert.match(bitis, /bitmiş olabilir/);
+  assert.doesNotMatch(bitis, /Beloc/, 'hastaya giden metinde ilaç adı yazmaz');
+  assert.match(WA.SABLONLAR.urunGeldi({ ad: 'A', urun: 'Parol' }), /istediğiniz ürün eczanemize geldi/);
 
   // Dugme HTML'i kacislidir; gecersiz numarada bos doner
   const d = WA.dugme('05321112233', 'a"b<c>&');

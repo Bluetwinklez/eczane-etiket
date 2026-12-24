@@ -28,6 +28,9 @@
     return kisa ? `Stoğa alınmadı: ${kisa.charAt(0).toLocaleLowerCase('tr-TR')}${kisa.slice(1)}` : '';
   }
 
+  // Nedeni sunucuya sorulacak faturalar: okunmuş ya da onaylanmış, stoğa girmemiş. Okunmakta olan fatura için istek atılmaz.
+  const nedenSorulacaklar = (liste) => liste.filter((f) => !f.mal_kabul_id && !f.iptal_tarihi && ['okundu', 'onaylandi'].includes(f.durum)).map((f) => f.id);
+
   // Otomatik stok girişinde katalogdaki alış fiyatı eski kaldıysa tek cümle; kalmadıysa boş metin
   const fiyatKaldi = (f) => (f?.alis_fiyati_bekleyen?.length ? `${f.alis_fiyati_bekleyen.length} ürünün katalogdaki alış fiyatı değişmedi` : '');
 
@@ -99,6 +102,6 @@
       <p class="alt-yazi">Ödeme girişi ve düzenleme bilgisayardan yapılır.</p>`;
   }
 
-  global.FaturaIslemleri = { FATURA_DURUM, islemler, teslimAnahtari, cariOzeti, YETKILI_ROLLER, mukerrerFaturaId, gonderimHatasi, listeSatiri, stokNedeni, fiyatKaldi };
+  global.FaturaIslemleri = { FATURA_DURUM, islemler, teslimAnahtari, cariOzeti, YETKILI_ROLLER, mukerrerFaturaId, gonderimHatasi, listeSatiri, stokNedeni, nedenSorulacaklar, fiyatKaldi };
   if (typeof module !== 'undefined' && module.exports) module.exports = global.FaturaIslemleri;
 })(typeof window !== 'undefined' ? window : globalThis);

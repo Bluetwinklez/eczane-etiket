@@ -129,6 +129,42 @@ function pdfRapor(rapor) {
   ]);
 }
 
+// Tek sayfa: ayın para özeti, geçen aya göre fark ve bugün ilgilenilmesi gerekenler.
+function tekSayfaVerisi(sube, ay) {
+  const { bas, bit } = ayAraligi(ay);
+  const { ozetHesapla } = require('./routes/muhasebe');
+  const oncekiBas = db.prepare("SELECT date(?, '-1 month') AS gun").get(bas).gun;
+  const onceki = ayAraligi(oncekiBas.slice(0, 7));
+  const o = ozetHesapla(sube, bas, bit), g = ozetHesapla(sube, onceki.bas, onceki.bit);
+  const olu = db.prepare(`SELECT COUNT(*) AS cesit, ROUND(COALESCE(SUM(st.stok * i.alis_fiyati), 0), 2) AS tutar
+    FROM ilac_stok st JOIN ilaclar i ON i.id = st.ilac_id
+    WHERE st.sube_id = ? AND st.stok > 0 AND NOT EXISTS (SELECT 1 FROM satis_kalemleri k JOIN satislar s ON s.id = k.satis_id
+      WHERE k.ilac_id = i.id AND s.sube_id = st.sube_id AND ${iptalsizSatis('s')} AND s.tarih >= datetime('now', '-90 days'))`).get(sube);
+  const bugun = yerelSimdi().toISOString().slice(0, 10);
+  const miat = db.prepare(`SELECT COALESCE(SUM(p.miktar), 0) AS adet, ROUND(COALESCE(SUM(p.miktar * i.alis_fiyati), 0), 2) AS tutar
+    FROM ilac_partileri p JOIN ilaclar i ON i.id = p.ilac_id
+    WHERE p.sube_id = ? AND p.miktar > 0 AND p.skt >= ? AND p.skt <= date(?, '+90 days')`).get(sube, bugun, bugun);
+  return { ay, bugun, sube_adi: db.prepare('SELECT ad FROM subeler WHERE id = ?').get(sube).ad, ozet: o, onceki: g, olu, miat };
+}
+
+function tekSayfaSatirlari({ ozet: o, onceki: g, olu, miat }) {
+  const satir = (olcut, deger, eski) => ({ olcut, deger, fark: eski === undefined ? '' : (deger - eski >= 0 ? '+' : '-') + tl(Math.abs(deger - eski)) });
+  const ayin = [['Net satış', 'net_hasilat'], ['Brüt kâr', 'brut_kar'], ['İşletme giderleri', 'isletme_giderleri'], ['Net kâr', 'net_kar'],
+    ['Net alış (TL faturalar)', 'net_alis'], ['Tedarikçilere ödenen', 'tedarikci_odemeleri'], ['Gelen SGK ödemesi', 'sgk_gelen_odeme'], ['SGK kesintisi', 'sgk_kesintisi']]
+    .map(([ad, alan]) => ({ ...satir(ad, o[alan], g[alan]), deger: tl(o[alan]) }));
+  const bugunku = [['Tedarikçi borcu', o.tedarikci_borcu], ['Vadesi geçmiş borç', o.vadesi_gecmis_borc], ['Veresiye alacağı', o.veresiye_alacagi],
+    ['SGK alacağı', o.sgk_alacagi], ['Geciken SGK alacağı', o.sgk_geciken_alacak],
+    [`90 gündür satılmayan stok (${olu.cesit} ürün)`, olu.tutar], [`90 gün içinde miadı dolacak (${miat.adet} kutu)`, miat.tutar]]
+    .map(([ad, v]) => ({ olcut: 'Bugün: ' + ad, deger: tl(v), fark: '' }));
+  return [...ayin, ...bugunku];
+}
+
+function tekSayfaPdf(veri) {
+  return pdfAkisi(`Aylık özet · ${veri.sube_adi} · ${veri.ay}`, tekSayfaSatirlari(veri), [
+    { alan: 'olcut', baslik: 'Kalem' }, { alan: 'deger', baslik: 'Tutar' }, { alan: 'fark', baslik: 'Önceki aya göre' }
+  ]);
+}
+
 async function pdfTampon(rapor) {
   const parcali = [];
   for await (const parca of pdfRapor(rapor)) parcali.push(parca);
@@ -184,4 +220,4 @@ function zamanlayiciBaslat() {
   return t;
 }
 
-module.exports = { oAy, oncekiAy, ayarGetir, ayarKaydet, raporVerisi, pdfRapor, sonGonderim, zamaniGeldiyseGonder, zamanlayiciBaslat };
+module.exports = { oAy, oncekiAy, ayarGetir, ayarKaydet, raporVerisi, pdfRapor, tekSayfaVerisi, tekSayfaSatirlari, tekSayfaPdf, sonGonderim, zamaniGeldiyseGonder, zamanlayiciBaslat };

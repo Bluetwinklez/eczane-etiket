@@ -3645,8 +3645,11 @@ window.EczamEklenti = (M) => {
         // Burada yalnız süren iş durur: gönderilen, okunan ve taslağı bekleyen fatura. Bütün liste Faturalar sekmesindedir.
         for (const f of liste) if (f.durum === 'okunuyor') taslak.izlenen.add(f.id);
         const izlenen = liste.filter((f) => taslak.izlenen.has(f.id) || bekleyenBelgeler.has(f.id)).sort((a, b) => b.id - a.id);
+        const sorulacak = window.FaturaIslemleri.nedenSorulacaklar(izlenen);
+        const nedenler = sorulacak.length ? await get('/api/faturalar/stok-nedenleri?idler=' + sorulacak.join(',')).catch(() => ({})) : {};
+        if (!listeEtkin()) return;
         kutu.innerHTML = izlenen
-                .map((f) => window.FaturaIslemleri.listeSatiri(f, {
+                .map((f) => window.FaturaIslemleri.listeSatiri({ ...f, ...nedenler[f.id] }, {
                   esc, tl, tarih: tarihKisa, sayfaUrl: faturaSayfaUrl, odemeRozeti, bekleyen: bekleyenBelgeler.has(f.id)
                 }))
                 .join('');
@@ -3747,7 +3750,7 @@ window.EczamEklenti = (M) => {
       b.addEventListener('click', async () => {
         const r = liste[Number(b.dataset.wa)];
         const tarih = String(r.bitis_tarihi).split('-').reverse().join('.');
-        const mesaj = `Merhaba ${r.ad_soyad.split(' ')[0]}, ${r.ilac_adi} ilacınız ${tarih} tarihinde ${r.kalan_gun < 0 ? 'bitmiş olabilir' : 'bitiyor'}. Yenilemek isterseniz eczanemiz hazır. Sağlıklı günler dileriz.`;
+        const mesaj = `Merhaba ${r.ad_soyad.split(' ')[0]}, eczanemizden aldığınız ilacınız ${tarih} tarihinde ${r.kalan_gun < 0 ? 'bitmiş olabilir' : 'bitiyor'}. Yenilemek isterseniz eczanemiz hazır. Sağlıklı günler dileriz.`;
         if (!await whatsAppAc(`https://wa.me/${waNumara(r.telefon)}?text=${encodeURIComponent(mesaj)}`)) return;
         try {
           await post('/api/hatirlatmalar/ilac-bitis/gonder', { musteri_id: r.musteri_id, ilac_id: r.ilac_id, kanal: 'whatsapp', mesaj });

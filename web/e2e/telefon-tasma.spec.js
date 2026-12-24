@@ -259,7 +259,8 @@ test('kasiyer: "yetkiniz yok" bildirimi açabildiği sayfanın üstünde kalmaz,
   const [acik, kapali] = await page.evaluate(() => [NAV.filter((n) => menuIcinRolUygunMu(n)).map((n) => n.key), NAV.filter((n) => !menuIcinRolUygunMu(n)).map((n) => n.key)]);
   expect(acik).toEqual(expect.arrayContaining(['tedarikciler', 'kasa-kapanisi']));
   expect(kapali.length).toBeGreaterThan(0);
-  const uyari = page.getByText(/yetkiniz yok/);
+  // Destek sayfasındaki sürüm notları bu sözü alıntılar; uyarı değildir
+  const uyari = page.getByText(/yetkiniz yok/).and(page.locator(':not(#ds-guncelleme-icerik *)'));
   for (const hedef of ['tedarikciler', 'kasa-kapanisi']) {
     await page.evaluate((k) => { location.hash = '#' + k; }, kapali[0]);
     await expect(uyari).toBeVisible();

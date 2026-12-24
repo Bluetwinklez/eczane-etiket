@@ -21,7 +21,11 @@ const yukle = async (no, ettn, toplam) => {
 };
 const satir = async (id, sorgu = '?sayfali=1') => {
   const { data } = await a.get('/api/faturalar' + sorgu);
-  return (data.kayitlar || data).find((f) => f.id === id);
+  const f = (data.kayitlar || data).find((x) => x.id === id);
+  assert.equal(f.stok_bekleme_nedeni, undefined, 'liste ağır denetimi beklemez');
+  const n = await a.get('/api/faturalar/stok-nedenleri?idler=' + id);
+  assert.equal(n.status, 200);
+  return { ...f, ...n.data[id] };
 };
 const neden = (f) => [f.stok_bekleme_nedeni, f.stok_bekleme_kodu];
 const urunleriBagla = (id) => {
@@ -55,6 +59,18 @@ test('neden listede (masaüstü ve telefon) ve ayrıntıda aynıdır; tedarikçi
   assert.deepEqual(neden(await satir(id)), [undefined, undefined]);
   assert.ok(db.prepare('SELECT stok FROM ilac_stok WHERE ilac_id = ? AND sube_id = 1').get(urun).stok > 0);
   assert.deepEqual(db.prepare('SELECT h.tutar FROM tedarikci_hareketleri h JOIN tedarikciler t ON t.id = h.tedarikci_id WHERE t.vergi_no = ?').all('7600000001').map((x) => x.tutar), [521.4]);
+});
+
+test('neden sorgusu bozuk listeyi reddeder, başka şubenin faturasını söylemez', async () => {
+  for (const idler of ['', 'x', '1,,2', '0', '1;2', Array(201).fill(1).join(',')]) {
+    assert.equal((await a.get('/api/faturalar/stok-nedenleri?idler=' + encodeURIComponent(idler))).status, 400, idler.slice(0, 10));
+  }
+  const id = await yukle('NDN2026000000009', '99999999-5d6a-4e7f-9a0b-1c2d3e4f5a6b', '561.40');
+  urunleriBagla(id);
+  assert.ok((await a.get('/api/faturalar/stok-nedenleri?idler=' + id)).data[id]);
+  const sube = Number(db.prepare("INSERT INTO subeler (ad) VALUES ('Neden Şubesi')").run().lastInsertRowid);
+  db.prepare('UPDATE faturalar SET sube_id = ? WHERE id = ?').run(sube, id);
+  assert.deepEqual((await a.get('/api/faturalar/stok-nedenleri?idler=' + id)).data, {});
 });
 
 test('eksik başlık alanı adıyla söylenir', async () => {

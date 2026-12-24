@@ -237,3 +237,13 @@ test('miadi gecmis SKT iceren fatura kontrol listesinde uyari uretir ve isaretle
   const ok = await eczaci.put(`/api/faturalar/${id}`, { onayla: true, kontrol_onay: sorunluKodlar });
   assert.equal(ok.status, 200, JSON.stringify(ok.data));
 });
+
+test('eksi toplamlı alış faturası kritik uyarı verir', async () => {
+  const kalem = { urun_adi: 'Eksi satır', miktar: 1, birim_fiyat: 100, kdv_orani: 10, kdv_tutari: 10, tutar: 100 };
+  const kurallar = async (id) => madde((await eczaci.get(`/api/faturalar/${id}/kontrol`)).data, 'toplam');
+  const eksi = await kurallar(await elleFatura({ fatura_no: 'EKSI-1', toplam: -110 }, [kalem]));
+  assert.equal(eksi.seviye, 'kritik');
+  assert.match(JSON.stringify(eksi), /genel toplamı eksi/);
+  const arti = await kurallar(await elleFatura({ fatura_no: 'EKSI-2', toplam: 110 }, [kalem]));
+  assert.doesNotMatch(JSON.stringify(arti), /genel toplamı eksi/);
+});

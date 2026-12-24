@@ -29,7 +29,8 @@ test('whatsapp kanali mesaji dondurur, donemi isaretler ve bildirim kaydi olustu
   const r = await admin.post('/api/hatirlatmalar/ilac-bitis/gonder', { musteri_id: musteri, ilac_id: ilac, kanal: 'whatsapp' });
   assert.equal(r.status, 201);
   assert.equal(r.data.bildirim.durum, 'whatsapp');
-  assert.match(r.data.bildirim.mesaj, /Wa Hasta Ilaci/);
+  assert.match(r.data.bildirim.mesaj, /eczanemizden aldığınız ilacınız/);
+  assert.doesNotMatch(r.data.bildirim.mesaj, /Wa Hasta Ilaci/, 'ilaç adı mesajda yazmaz');
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM bildirimler').get().n, once);
 
   const kayit = (await admin.get('/api/hatirlatmalar/ilac-bitis?gun=7')).data.find((x) => x.ilac_id === ilac);
@@ -54,7 +55,7 @@ test('ileti izni olmayan musteriye SMS ya da WhatsApp hatırlatması gönderilme
   assert.ok(!kayit.hatirlatildi, 'reddedilen gonderim donemi isaretlemez');
 
   const hazir = await admin.post('/api/hatirlatmalar/ilac-bitis/gonder', { musteri_id: musteri, ilac_id: ilac, kanal: 'sms' });
-  assert.equal(hazir.status, 409, 'hazir metinde de ilac adi gecer');
+  assert.equal(hazir.status, 409, 'hazir metin de izin ister');
   const wa = await admin.post('/api/hatirlatmalar/ilac-bitis/gonder', { musteri_id: musteri, ilac_id: ilac, kanal: 'whatsapp' });
   assert.equal(wa.status, 409);
   assert.match(wa.data.error, /ileti izni yok/);
