@@ -11,8 +11,11 @@ const { belgeAdaylari } = require('./faturaKimligi');
 const { ayOku, sktDurumu } = require('./sktUyari');
 
 const y2 = (n) => Math.round(n * 100) / 100;
-const trSayi = (n) => Number(n).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const trYuzde = (n) => Math.abs(n).toLocaleString('tr-TR', { maximumFractionDigits: 2 });
+// Biçimleyici bir kez kurulur; toLocaleString her çağrıda yeniden kurar, 50 faturalık listede yüz milisaniyeyi bulur
+const ikiHane = new Intl.NumberFormat('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const enCokIkiHane = new Intl.NumberFormat('tr-TR', { maximumFractionDigits: 2 });
+const trSayi = (n) => ikiHane.format(Number(n));
+const trYuzde = (n) => enCokIkiHane.format(Math.abs(n));
 const degisimMetni = (d) => `${d > 0 ? '+' : '−'}%${trYuzde(d)} ${d > 0 ? 'yükseldi' : 'düştü'}`;
 // Turkiye'de ilac ve eczane urunlerinde kullanilan KDV oranlari
 const GECERLI_KDV = [0, 1, 10, 20];
@@ -91,7 +94,8 @@ function elleTutarsizSatir(fatura, kalemler) {
 
 // fatura: faturalar satiri (sube_id, id, tedarikci_*, fatura_no, kdv_haric, kdv, toplam)
 // kalemler: fatura_kalemleri satirlari (sira, urun_adi, barkod, miktar, mf, birim_fiyat, iskonto_orani, kdv_orani, kdv_tutari, tutar, ilac_id)
-function kontrolListesi(fatura, kalemler) {
+// ortaklar: liste ekranının ön elemesi (faturaKimligi.tekrarOnElemesi); false ise ortak kimlikli başka fatura yoktur
+function kontrolListesi(fatura, kalemler, { ortaklar = null } = {}) {
   const maddeler = [];
   const sira = (k, i) => k.sira || i + 1;
   const maliyetler = kalemler.map((k) => satirMaliyeti({ ...k, para_birimi: fatura.para_birimi }));
@@ -204,12 +208,13 @@ function kontrolListesi(fatura, kalemler) {
       detay.push('Fatura numarası boş; daha önce girilip girilmediği denetlenemedi.');
       kurallar.push(kural('KIMLIK_NUMARA_YOK', 'uyari', detay[0]));
     } else if (!bilgi) {
-      const ayni = db.prepare(`
+      const ayni = ortaklar === false ? [] : db.prepare(`
         SELECT id, tarih, mal_kabul_id, tedarikci_ad, tedarikci_vkn FROM faturalar
         WHERE sube_id = ? AND id <> ? AND iptal_tarihi IS NULL AND lower(trim(fatura_no)) = lower(?)
           AND (? = '' OR COALESCE(trim(tedarikci_vkn), '') IN ('', ?))
+          ${ortaklar ? 'AND id IN (SELECT value FROM json_each(?))' : ''}
         ORDER BY id
-      `).all(fatura.sube_id, fatura.id || 0, no, vkn, vkn);
+      `).all(fatura.sube_id, fatura.id || 0, no, vkn, vkn, ...(ortaklar ? [JSON.stringify(ortaklar)] : []));
       for (const x of ayni) {
         const xv = String(x.tedarikci_vkn || '').trim();
         const eslesti = vkn && xv ? vkn === xv : ad && kucuk(x.tedarikci_ad).replace(/\s+/g, ' ').trim() === ad;
@@ -220,7 +225,7 @@ function kontrolListesi(fatura, kalemler) {
       }
     }
     // Bir tarafın vergi numarası okunamamış: resmi numara ve tutar aynıysa onaydan önce işaretlenmesi gerekir
-    for (const { kayit: x } of no ? belgeAdaylari(fatura.sube_id, fatura, { haricId: fatura.id || 0 }).olasi.filter((a) => a.eksikKimlik) : []) {
+    for (const { kayit: x } of no && ortaklar !== false && fatura.toplam != null && Number.isFinite(Number(fatura.toplam)) ? belgeAdaylari(fatura.sube_id, fatura, { haricId: fatura.id || 0, ayniTutar: true, yalniz: ortaklar }).olasi.filter((a) => a.eksikKimlik) : []) {
       detay.push(`Aynı numara ve tutar #${x.id} numaralı faturada da var${x.tarih ? ` (${x.tarih})` : ''}; vergi numarası birinde okunamadığı için kesin değil, belgeleri karşılaştırın.`);
       kurallar.push(kural('KIMLIK_AYNI_NUMARA', 'kritik', detay[detay.length - 1]));
     }

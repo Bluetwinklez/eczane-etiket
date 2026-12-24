@@ -1773,19 +1773,19 @@ router.get('/alis-kokpiti', faturaYetki('goruntule'), (req, res) => {
   res.json(require('../alisKokpiti').kokpitListesi(req.user.sube_id, once));
 });
 
-router.get('/', faturaYetki('goruntule'), (req, res) => {
+router.get('/', faturaYetki('goruntule'), async (req, res) => {
   const suzgecHatasi = listeSuzgecHatasi(req.query);
   if (suzgecHatasi) return res.status(400).json({ error: suzgecHatasi });
   if (req.query.sayfali !== '1') {
     const liste = faturalariListele(req.user.sube_id, req.query);
     // Neden, ekranda gösterilen kısa listelerde hesaplanır (telefon son 10 faturayı ister)
     if (liste.length > 100) return res.json(liste);
-    const nedenler = stokBeklemeleri(req.user.sube_id, liste);
+    const nedenler = await stokBeklemeleri(req.user.sube_id, liste);
     return res.json(liste.map((f) => ({ ...f, ...nedenler.get(f.id) })));
   }
   const sayfa = faturaListeSayfasi(req.user.sube_id, req.query);
   if (!sayfa) return res.status(400).json({ error: 'Geçersiz fatura liste imleci' });
-  const nedenler = stokBeklemeleri(req.user.sube_id, sayfa.kayitlar);
+  const nedenler = await stokBeklemeleri(req.user.sube_id, sayfa.kayitlar);
   sayfa.kayitlar = sayfa.kayitlar.map((f) => ({ ...f, ...nedenler.get(f.id) }));
   sayfaOnbellekBasliklari(res);
   res.json(sayfa);

@@ -89,7 +89,9 @@ function benzerSatirlar(yeni, id) {
   return ortak > 0 && ortak / new Set([...yeni, ...eski]).size >= 0.8;
 }
 
-function belgeAdaylari(subeId, baslik, { haricId = 0, ozet, kalemler = [] } = {}) {
+// yalniz: yalnız bu kimlikler incelenir (tekrarOnElemesi). ayniTutar: yalnız tutarı aynı olanlar (numara + tutar arayan kontrol).
+// İkisi de kayıtları veritabanında süzer: her fatura için bütün faturaları çözümlemek büyük listede saniyeler sürer.
+function belgeAdaylari(subeId, baslik, { haricId = 0, ozet, kalemler = [], yalniz = null, ayniTutar = false } = {}) {
   const yeni = baslikKimligi(baslik);
   const satirlar = satirKimlikleri(kalemler);
   const kesin = [];
@@ -97,7 +99,9 @@ function belgeAdaylari(subeId, baslik, { haricId = 0, ozet, kalemler = [] } = {}
   const uyarilar = [];
   const kayitlar = db.prepare(`SELECT id, sube_id, ettn, fatura_no, tedarikci_ad, tedarikci_vkn, tarih, toplam,
     para_birimi, kaynak, CASE WHEN ? THEN belge_ozetleri END AS belge_ozetleri
-    FROM faturalar WHERE sube_id = ? AND id <> ? AND iptal_tarihi IS NULL ORDER BY id`).iterate(Number(Boolean(ozet)), subeId, haricId);
+    FROM faturalar WHERE sube_id = ? AND id <> ? AND iptal_tarihi IS NULL
+    ${yalniz ? 'AND id IN (SELECT value FROM json_each(?))' : ''} ${ayniTutar ? 'AND abs(toplam - ?) < 0.02' : ''} ORDER BY id`)
+    .iterate(Number(Boolean(ozet)), subeId, haricId, ...(yalniz ? [JSON.stringify(yalniz)] : []), ...(ayniTutar ? [Number(baslik.toplam)] : []));
   for (const kayit of kayitlar) {
     const eski = baslikKimligi(kayit);
     if (yeni.ettn && ettnEsit(yeni.ettn, eski.ettn)) {
@@ -183,9 +187,10 @@ function belgeAnahtari(subeId, fatura, baslik) {
   return vkn && no && tarih ? `belge:${ozetle([subeId, vkn, no, tarih])}` : null;
 }
 
-// Liste için ön eleme: bir geçişte numara, ETTN ve tarih+tutar sayılır. false dönen fatura belgeAdaylari'nda da aday bulamaz.
+// Liste için ön eleme: bir geçişte numara, ETTN ve tarih+tutar gruplanır. Fatura için bunlardan biri ortak olan öbür
+// faturaların kimliklerini döndürür; belgeAdaylari yalnız bunların arasından aday bulabilir. Ortak yoksa false.
 function tekrarOnElemesi(subeId) {
-  const sayac = new Map();
+  const gruplar = new Map();
   // ocrKimligi ile aynı katlama, yerel ayarlı harf çevirimi olmadan: binlerce faturada onlarca kat hızlıdır
   const katla = (v) => String(v ?? '').normalize('NFC').trim().replace(/\s+/g, ' ').toUpperCase().replace(/[OQ]/g, '0').replace(/[IİL]/g, '1')
     .replace(/S/g, '5').replace(/B/g, '8').replace(/Z/g, '2').replace(/F/g, 'E');
@@ -194,10 +199,17 @@ function tekrarOnElemesi(subeId) {
     const ettn = katla(f.ettn);
     return [no && `n:${no}`, ettn && `e:${ettn}`, f.tarih && f.toplam != null && `t:${f.tarih}|${f.toplam}`].filter(Boolean);
   };
-  for (const f of db.prepare('SELECT fatura_no, ettn, tarih, toplam FROM faturalar WHERE sube_id = ? AND iptal_tarihi IS NULL').iterate(subeId)) {
-    for (const a of anahtarlar(f)) sayac.set(a, (sayac.get(a) || 0) + 1);
+  for (const f of db.prepare('SELECT id, fatura_no, ettn, tarih, toplam FROM faturalar WHERE sube_id = ? AND iptal_tarihi IS NULL').iterate(subeId)) {
+    for (const a of anahtarlar(f)) {
+      const grup = gruplar.get(a);
+      if (grup) grup.push(f.id);
+      else gruplar.set(a, [f.id]);
+    }
   }
-  return (f) => anahtarlar(f).some((a) => sayac.get(a) > 1);
+  return (f) => {
+    const ortak = [...new Set(anahtarlar(f).flatMap((a) => gruplar.get(a) || []))].filter((id) => id !== f.id);
+    return ortak.length ? ortak : false;
+  };
 }
 
 module.exports = { ortakSayfaUyarilari, tekrarOnElemesi, dosyaOzeti, ozetleriOku, ozetBagla, belgeAdaylari, adayBilgileri, yuklemeKarari, belgeAnahtari, baslikKimligi, ozetle };

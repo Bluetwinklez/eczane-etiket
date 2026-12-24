@@ -14,7 +14,7 @@ const { bekleyenBirak, bekleyenFiyatlar } = require('./alisFiyati');
 
 const bekle = (neden, ek) => ({ stok_bekleme_nedeni: neden, ...ek });
 
-function engel(f, satirlar, onayli, tekrarOlabilir = () => true) {
+function engel(f, satirlar, onayli, ortaklar = () => null) {
   if (f.epostadan && !onayli) return 'E-postadan gelen fatura siz onaylamadan stoğa alınmaz.';
   if (f.para_birimi !== 'TRY') return 'Dövizli veya para birimi belirsiz fatura stoğa alınamaz. Stok maliyeti, alış fiyatı ve tedarikçi borcu yalnız TL ile işlenir.';
   if (f.iptal_tarihi || !stogaAlinabilirMi(f).izinli) return 'Yalnızca geçerli alış faturaları stoğa girer.';
@@ -27,7 +27,8 @@ function engel(f, satirlar, onayli, tekrarOlabilir = () => true) {
   if (kilitliMi(f.tarih)) return 'Fatura tarihi kilitli dönemde; yönetici dönem kilidini açmadan stoğa alınamaz.';
   if (!(f.toplam > 0)) return 'Fatura toplamını yazın.';
   if (!satirlar.length) return 'Ürün satırı bulunamadı.';
-  const aday = tekrarOlabilir(f) ? belgeAdaylari(f.sube_id, f, { haricId: f.id, kalemler: satirlar }) : null;
+  const yalniz = ortaklar(f);
+  const aday = yalniz === false ? null : belgeAdaylari(f.sube_id, f, { haricId: f.id, kalemler: satirlar, yalniz });
   if (aday && (aday.kesin.length || aday.olasi.length)) return 'Mükerrer belge olasılığını kontrol edin.';
   for (const k of satirlar) {
     if (!Number.isSafeInteger(k.miktar) || k.miktar <= 0 || !Number.isSafeInteger(k.mf ?? 0) || k.mf < 0) return `${k.sira}. satırın miktarını ve mal fazlasını kontrol edin.`;
@@ -45,7 +46,7 @@ function engel(f, satirlar, onayli, tekrarOlabilir = () => true) {
   const tutarsiz = elleTutarsizSatir(f, satirlar);
   if (tutarsiz) return tutarsiz;
   // Kontrol kutusunu işaretlemek yanlış okunan miktarı düzeltmez.
-  const sorun = kontrolListesi(f, satirlar).find((m) => m.sorun &&
+  const sorun = kontrolListesi(f, satirlar, { ortaklar: yalniz }).find((m) => m.sorun &&
     (!onayli || ['toplam', 'kdv', 'mukerrer'].includes(m.kod)));
   if (sorun) return sorun.sorun_baslik || 'Fatura kontrollerini tamamlayın.';
   if (!onayli) {
@@ -68,26 +69,27 @@ const kisaNeden = (neden) => KISA_NEDENLER.find(([desen]) => desen.test(neden))?
 
 // Okunan ya da onaylanan alış faturası neden stoğa girmedi? Kayda yazılmaz, o anki duruma göre hesaplanır: engel kalkınca yazı da kalkar.
 // Elle girilen taslak, "Kontrol et" durumu ve kilitli dönem için yazı çıkmaz.
-function stokBeklemesi(f, satirlar, tekrarOlabilir) {
+function stokBeklemesi(f, satirlar, ortaklar) {
   const onayli = f.durum === 'onaylandi';
   if (f.iptal_tarihi || f.mal_kabul_id || !(onayli || (f.durum === 'okundu' && f.kaynak !== 'elle')) || !satirlar.length
     || !stogaAlinabilirMi(f).izinli || kilitliMi(f.tarih) || bagliMaliHareket(f).aktifBagli) return {};
-  const neden = engel(f, satirlar, onayli, tekrarOlabilir);
+  const neden = engel(f, satirlar, onayli, ortaklar);
   if (neden) return bekle(neden, { stok_bekleme_kisa: kisaNeden(neden) });
   return FT.tekEslesen(f) ? {} : bekle('Tedarikçiyi seçin.', { stok_bekleme_kisa: kisaNeden('Tedarikçiyi seçin.'), stok_bekleme_kodu: FT.KOD });
 }
 
-// Listedeki satırlara aynı nedeni ekler
-function stokBeklemeleri(subeId, kayitlar) {
+// Listedeki satırlara aynı nedeni ekler. Her faturadan sonra sıra başka isteklere verilir: liste hazırlanırken kasa beklemez.
+async function stokBeklemeleri(subeId, kayitlar) {
   const adaylar = kayitlar.filter((x) => !x.iptal_tarihi && !x.mal_kabul_id && ['okundu', 'onaylandi'].includes(x.durum)).map((x) => x.id);
   const sonuc = new Map();
   if (!adaylar.length) return sonuc;
   const yer = adaylar.map(() => '?').join(',');
   const satirlar = Map.groupBy(db.prepare(`SELECT * FROM fatura_kalemleri WHERE fatura_id IN (${yer}) ORDER BY fatura_id, sira`).all(...adaylar), (k) => k.fatura_id);
   let suzgec;
-  const tekrarOlabilir = (f) => (suzgec ??= tekrarOnElemesi(subeId))(f);
+  const ortaklar = (f) => (suzgec ??= tekrarOnElemesi(subeId))(f);
   for (const f of db.prepare(`SELECT * FROM faturalar WHERE sube_id = ? AND id IN (${yer})`).all(subeId, ...adaylar)) {
-    sonuc.set(f.id, stokBeklemesi(f, satirlar.get(f.id) || [], tekrarOlabilir));
+    sonuc.set(f.id, stokBeklemesi(f, satirlar.get(f.id) || [], ortaklar));
+    await new Promise((devam) => { setImmediate(devam); });
   }
   return sonuc;
 }
