@@ -544,7 +544,7 @@ function sekmeOkGezintisi(kutu, e, secici) {
   if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
   if (e.target.closest?.('.diger-menu')) return;
   const ogeler = [...kutu.querySelectorAll(secici)].filter((el) => !el.hidden && !el.closest('[hidden]') && el.getClientRects().length > 0);
-  const i = ogeler.indexOf(e.target.closest(secici));
+  const i = ogeler.findIndex((el) => el.contains(e.target));
   if (i === -1 || !ogeler.length) return;
   let hedef = i;
   if (e.key === 'ArrowRight') hedef = (i + 1) % ogeler.length;
