@@ -229,7 +229,7 @@ for (const yzBagli of [false, true]) {
   }
 }
 
-test('mükerrer diye reddedilen sayfa listede kalmaz; sonraki gönderimde yalnız yeni fotoğraf gider', async ({ page, eczam }) => {
+test('mükerrer diye reddedilen sayfa yeni fotoğraf eklenince listeden çıkar; sonraki gönderimde yalnız yeni fotoğraf gider', async ({ page, eczam }) => {
   app.locals.faturaSayfaOcr = async () => sayfa([]);
   await page.addInitScript(SW_YOK);
   await ekran(page, eczam);
@@ -245,12 +245,16 @@ test('mükerrer diye reddedilen sayfa listede kalmaz; sonraki gönderimde yalnı
   await gonder();
   await expect(page.locator('#ft-gonderim-hata')).toContainText('daha önce yüklenmiş (Fatura #1)');
   await expect(page.locator('#ft-mevcut-fatura')).toHaveText('Mevcut faturayı aç (#1)');
-  await expect(page.locator('#ft-sayfalar [data-sil]')).toHaveCount(0);
+  // Reddedilen sayfa uyarıyla birlikte görünür kalır; ekran yeniden açılsa da yeni fotoğraf eklenince çıkar
+  await expect(page.locator('#ft-sayfalar [data-sil]')).toHaveCount(1);
+  await page.reload();
+  await expect(page.locator('#ft-sayfalar [data-sil]')).toHaveCount(1);
   await fotoEkle(page, ['DENEME YENI SAYFA']);
+  await expect(page.locator('#ft-sayfalar [data-sil]')).toHaveCount(1);
   expect(await gonder()).toBe(1);
 });
 
-test('bağlantı gelince arka planda reddedilen paket taslakta kalmaz, mevcut fatura açılabilir', async ({ page, context, eczam }) => {
+test('bağlantı gelince arka planda reddedilen paket yeni belgeye karışmaz, mevcut fatura açılabilir', async ({ page, context, eczam }) => {
   app.locals.faturaSayfaOcr = async () => sayfa([]);
   await page.addInitScript(SW_YOK);
   await ekran(page, eczam);
@@ -270,7 +274,11 @@ test('bağlantı gelince arka planda reddedilen paket taslakta kalmaz, mevcut fa
   await expect(page.getByText('daha önce yüklenmiş (Fatura #1)')).toBeVisible();
   await page.evaluate(() => { globalThis.location.hash = '#/fatura-tara'; });
   await expect(page.locator('#ft-mevcut-fatura')).toHaveText('Mevcut faturayı aç (#1)');
-  await expect(page.locator('#ft-sayfalar [data-sil]')).toHaveCount(0);
+  await fotoEkle(page, ['DENEME YENI SAYFA']);
+  await expect(page.locator('#ft-sayfalar [data-sil]')).toHaveCount(1);
+  const istek = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/api/faturalar'));
+  await page.locator('#ft-gonder').tap();
+  expect((await istek).postDataJSON().sayfalar.length).toBe(1);
 });
 
 test('iade ekranındaki son 7 gün Türkiye gününe göre başlar (gece yarısından sonra)', async ({ page, eczam }) => {

@@ -2655,7 +2655,7 @@ window.EczamEklenti = (M) => {
       faturaTaslaginiTemizle();
       // kaynaklar: sayfa görüntüsü -> { ozgun (seçilen/çekilen dosya, değiştirilmez), ad, temel (düzenlenmemiş sayfa),
       // duzenleme ({ koseler, aci } | null), pdf }. Düzenlenmiş sayfanın özgün fotoğrafı ayrıca gönderilir.
-      const yeni = { depo, sayfalar: [], ozgunler: [], kaynaklar: new Map(), qr: null, qrKaynak: null, uyarilar: new Map(), sayfaEkleniyor: false, dondurmeSayisi: 0, gonderiliyor: false, gonderim: null, sonGonderim: null, gonderimDurumu: null, yenile: null };
+      const yeni = { depo, sayfalar: [], ozgunler: [], kaynaklar: new Map(), qr: null, qrKaynak: null, uyarilar: new Map(), sayfaEkleniyor: false, dondurmeSayisi: 0, gonderiliyor: false, gonderim: null, sonGonderim: null, gonderimDurumu: null, yenile: null, reddedilen: null };
       faturaTaslagi = yeni;
       yeni.acilis = depo.oku('tarama').then((kayit) => {
         if (depo.etkin() && kayit) Object.assign(yeni, kayit);
@@ -2745,9 +2745,9 @@ window.EczamEklenti = (M) => {
     async function taslagiSakla(tamamlananAnahtar) {
       if (!gecerliTaslak()) return false;
       try {
-        const { sayfalar, ozgunler, kaynaklar, qr, qrKaynak, uyarilar, sonGonderim } = taslak;
+        const { sayfalar, ozgunler, kaynaklar, qr, qrKaynak, uyarilar, sonGonderim, reddedilen } = taslak;
         if (sayfalar.length) {
-          await depo.yaz('tarama', structuredClone({ sayfalar, ozgunler, kaynaklar, qr, qrKaynak, uyarilar, sonGonderim }));
+          await depo.yaz('tarama', structuredClone({ sayfalar, ozgunler, kaynaklar, qr, qrKaynak, uyarilar, sonGonderim, reddedilen }));
         } else if (tamamlananAnahtar) {
           await depo.taramayiTamamla(tamamlananAnahtar);
         } else {
@@ -2779,7 +2779,8 @@ window.EczamEklenti = (M) => {
         for (const o of taslak.ozgunler) o.sayfalar.delete(eski);
       }
     };
-    // Mükerrer diye reddedilen paketin sayfaları taslaktan çıkar; sonradan eklenenler kalır
+    // Mükerrer diye reddedilen paketin sayfaları, yeni sayfa eklenirken taslaktan çıkar: uyarı ve yeniden gönderme
+    // görünür kalır, ama reddedilen sayfa yeni belgeye karışmaz
     const paketiCikar = (paket) => {
       const gidenler = new Set(paket);
       taslak.sayfalar = taslak.sayfalar.filter((sayfa) => !gidenler.has(sayfa));
@@ -2794,6 +2795,11 @@ window.EczamEklenti = (M) => {
         taslak.qr = null;
         taslak.qrKaynak = null;
       }
+    };
+    const reddedileniCikar = () => {
+      if (!taslak.reddedilen) return;
+      paketiCikar(taslak.reddedilen);
+      taslak.reddedilen = null;
     };
     // Düzenlenmiş fotoğraf sayfalarının özgün dosyaları: hangisi saklanacak, hangisi sınır/tür yüzünden saklanamaz
     const ozgunPlani = () => {
@@ -3078,6 +3084,7 @@ window.EczamEklenti = (M) => {
           try {
             const { gorsel, uyarilar } = await faturaSayfasiHazirla(d);
             if (!gecerliTaslak()) return;
+            reddedileniCikar();
             if (taslak.sayfalar.length >= 6) {
               toast('En fazla 6 sayfa');
               break;
@@ -3127,6 +3134,7 @@ window.EczamEklenti = (M) => {
       try {
         const r = await pdfSayfalari(d, kalan);
         if (!gecerliTaslak()) return;
+        reddedileniCikar();
         const eklenecek = r.sayfalar.slice(0, Math.max(0, 6 - taslak.sayfalar.length));
         taslak.sayfalar.push(...eklenecek);
         for (const s of eklenecek) taslak.kaynaklar.set(s, { ozgun: null, ad: d.name, temel: s, duzenleme: null, pdf: true });
@@ -3169,6 +3177,7 @@ window.EczamEklenti = (M) => {
         if (!gecerliTaslak()) return;
         const cekilen = await FT.kameraOturumu({ enFazla: kalan, baslik: 'Fatura sayfası çek' });
         if (!gecerliTaslak()) return;
+        if (cekilen.length) reddedileniCikar();
         for (const s of cekilen) {
           if (taslak.sayfalar.length >= 6) break;
           taslak.sayfalar.push(s.gorsel);
@@ -3304,7 +3313,7 @@ window.EczamEklenti = (M) => {
           const hata = window.FaturaIslemleri.gonderimHatasi(res.status, d);
           if (res.status < 500 && res.status !== 429) {
             taslak.sonGonderim = null;
-            if (hata.faturaId) paketiCikar(gonderim.govde.sayfalar);
+            taslak.reddedilen = hata.faturaId ? [...gonderim.govde.sayfalar] : null;
             await taslagiSakla();
           }
           throw Object.assign(new Error(hata.metin), { faturaId: hata.faturaId });
@@ -3317,6 +3326,7 @@ window.EczamEklenti = (M) => {
         taslak.qrKaynak = null;
         taslak.uyarilar.clear();
         taslak.sonGonderim = null;
+        taslak.reddedilen = null;
         await taslagiSakla(gonderim.anahtar);
         if (!gecerliTaslak()) return;
         gonderildi = true;
