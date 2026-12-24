@@ -159,6 +159,11 @@ function kontrolListesi(fatura, kalemler, { ortaklar = null } = {}) {
         }
         sorun ||= asti;
       });
+      if ((fatura.belge_turu || fatura.belge_tipi || 'alis') === 'alis' && (kurus(fatura.toplam) ?? 0n) < 0n) {
+        detay.push('Alış faturasının genel toplamı eksi. İade faturasıysa belge türünü iade seçin.');
+        kurallar.push(kural('TOPLAM_EKSI', 'kritik', detay[detay.length - 1]));
+        sorun = true;
+      }
       if ([fatura.kdv_haric, fatura.kdv, fatura.toplam].every((x) => x === null || x === undefined)) {
         detay.push('Faturanın toplam tutarları girilmemiş; satırlarla karşılaştırılamadı.');
         kurallar.push(kural('TOPLAM_BELGE_YOK', 'kritik', detay[detay.length - 1]));

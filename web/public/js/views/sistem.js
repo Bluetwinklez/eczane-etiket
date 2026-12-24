@@ -835,6 +835,7 @@
       </form>
       <p class="form-ipucu" data-ayar-aciklama>XML ve ZIP dosyaları her dakika taranır. Boş bırakırsanız bu ayar kapanır.</p>
       ${ayar.son ? `<p>Son tarama ${UI.tarih(ayar.son.tarih)} · ${ayar.son.alinan} alındı, ${ayar.son.tekrar} tekrar, ${ayar.son.hatali} hatalı, ${ayar.son.bekleyen} bekliyor.</p>` : ''}
+      ${ayar.son?.desteklenmeyen ? `<p class="form-ipucu" data-klasor-desteklenmeyen>${WebDil.t('Klasörde okunmayan PDF ya da fotoğraf var:')} ${ayar.son.desteklenmeyen}. ${WebDil.t('Bunları Alış Faturaları sayfasındaki "Fatura ekle" ile yükleyin.')}</p>` : ''}
       ${ayar.son?.hata ? `<p class="form-ipucu">${UI.esc(ayar.son.hata)}</p>` : ''}`;
     kart.querySelector('form').addEventListener('submit', UI.kilitli(async (e) => {
       e.preventDefault();

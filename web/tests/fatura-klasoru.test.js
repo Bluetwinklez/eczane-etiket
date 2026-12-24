@@ -35,12 +35,15 @@ test('e-Fatura klasörü hazır dosyayı alır, ETTN tekrarını önler ve hatal
     dosyaYaz('gecersiz.xml', '<tamamlanmis-ama-fatura-degil/>');
     dosyaYaz('yaziliyor.xml', XML, false);
     dosyaYaz('ilgilenme.txt', XML);
+    dosyaYaz('taranmis.PDF', '%PDF-1.4');
     const sonuc = await admin.post(UCTAN + '/tara');
     assert.equal(sonuc.status, 200);
     assert.equal(sonuc.data.alinan, 1);
     assert.equal(sonuc.data.tekrar, 1);
     assert.equal(sonuc.data.hatali, 1);
     assert.equal(sonuc.data.bekleyen, 1);
+    assert.equal(sonuc.data.desteklenmeyen, 1);
+    assert.ok(fs.existsSync(path.join(klasor, 'taranmis.PDF')));
     assert.equal(sonuc.data.hata, null);
     assert.deepEqual(fs.readdirSync(path.join(klasor, 'islenen')).sort(), ['gecerli.xml', 'tekrar.XML']);
     assert.deepEqual(fs.readdirSync(path.join(klasor, 'hatali')), ['gecersiz.xml']);
