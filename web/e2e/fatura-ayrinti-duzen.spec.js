@@ -1,4 +1,4 @@
-/* global document, innerHeight, innerWidth -- page.evaluate tarayıcıda çalışır */
+/* global document, innerHeight, innerWidth, window -- page.evaluate tarayıcıda çalışır */
 // Fatura ayrıntısı tek ekranda çalışılır: künye, satırlar ve kaydetme düğmesi kaydırmadan görünür;
 // uyarılar tek listede düz cümledir ve satırına götürür. Liste 1366×768'de en az on satır gösterir.
 const { AxeBuilder } = require('@axe-core/playwright');
@@ -9,7 +9,8 @@ async function faturaKur(page, eczam, { resimli = false } = {}) {
   const db = eczam.veritabani;
   let id;
   if (resimli) {
-    await page.goto(eczam.base + '/login.html');
+    // Giriş sayfası açık oturumda kendiliğinden yönlenir; resim boş sayfada çizilir
+    await page.goto('about:blank');
     const sayfa = await page.evaluate(() => {
       const c = document.createElement('canvas');
       c.width = 600; c.height = 850;
@@ -149,4 +150,108 @@ test('fatura listesi 1366×768: en az on satır görünür; ekleme yolları ve g
   }
   await menudenTikla(page.locator('#fa-elle'));
   await expect(page.locator('#fa-form')).toBeVisible();
+});
+
+test('ürün adı kesilmez: 1366 ve 390 pikselde tamamı okunur, kutuya girince düzenlenir ve geri alınır', async ({ page, eczam }) => {
+  const id = await faturaKur(page, eczam);
+  const uzun = 'DENEMELİK UZUN ADLI AĞIZDAN SÜSPANSİYON HAZIRLAMAK İÇİN KURU TOZ 400/57 MG 100 ML';
+  eczam.veritabani.prepare('UPDATE fatura_kalemleri SET urun_adi = ? WHERE fatura_id = ? AND sira = 10').run(uzun, id);
+  for (const [width, height] of [[1366, 768], [390, 844]]) {
+    await page.setViewportSize({ width, height });
+    await page.goto('about:blank');
+    await page.goto(`${eczam.base}/#faturalar?fatura=${id}`);
+    await expect(page.locator('#fa-kalemler tbody tr')).toHaveCount(10);
+    const adlar = await page.locator('#fa-kalemler .fa-ad').evaluateAll((l) => l.map((k) => {
+      const y = k.querySelector('.fa-ad-yazi');
+      const aralik = document.createRange();
+      aralik.selectNodeContents(y);
+      const [yazi, kutu] = [aralik.getBoundingClientRect(), k.getBoundingClientRect()];
+      return { ad: y.textContent, deger: k.querySelector('input').value, sigar: yazi.right <= kutu.right + 1 && yazi.bottom <= kutu.bottom + 1, satir: Math.round(yazi.height / 17.5) };
+    }));
+    for (const a of adlar) {
+      expect(a.ad).toBe(a.deger);
+      expect(a.sigar, `${width}: ${a.ad}`).toBe(true);
+      if (a.ad !== uzun) expect(a.satir, `${width}: ${a.ad}`).toBeLessThanOrEqual(2);
+    }
+  }
+  await page.setViewportSize({ width: 1366, height: 768 });
+  const ad = page.locator('#fa-kalemler tbody tr').first().locator('[data-a=urun_adi]');
+  const eski = await ad.inputValue();
+  await ad.click();
+  await expect(page.locator('#fa-kalemler .fa-ad-yazi').first()).toBeHidden();
+  await ad.fill('YENİ AD 20 TABLET');
+  await ad.press('Tab');
+  await expect(page.locator('#fa-kalemler .fa-ad-yazi').first()).toHaveText('YENİ AD 20 TABLET');
+  await page.locator('#fa-tablo-geri').click();
+  await expect(page.locator('#fa-kalemler .fa-ad-yazi').first()).toHaveText(eski);
+});
+
+test('390×844: altta tek kaydetme satırı sabit, en az dört ürün satırı görünür; satır araçları tek menüde çalışır', async ({ page, eczam }) => {
+  const id = await faturaKur(page, eczam);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`${eczam.base}/#faturalar?fatura=${id}`);
+  await expect(page.locator('#fa-kontrol [data-kontrol]').first()).toBeAttached();
+  await page.locator('.fa-tablo-araclar').evaluate((el) => window.scrollBy(0, el.getBoundingClientRect().top - document.querySelector('.ust-nav').getBoundingClientRect().bottom));
+  const olcu = await page.evaluate(() => {
+    const cubuk = document.querySelector('.fa-kaydet-dugmeler').getBoundingClientRect();
+    const satirlar = [...document.querySelectorAll('#fa-kalemler tbody tr')].map((tr) => tr.getBoundingClientRect());
+    const ust = document.querySelector('.fa-tablo-araclar').getBoundingClientRect().top;
+    return { aralik: document.querySelector('#fa-kalemler').getBoundingClientRect().top - document.querySelector('.fa-tablo-araclar').getBoundingClientRect().bottom, boy: cubuk.height, alt: cubuk.bottom, gorunen: satirlar.filter((r) => r.top >= ust && r.bottom <= cubuk.top).length };
+  });
+  expect(olcu.gorunen).toBeGreaterThanOrEqual(4);
+  expect(olcu.aralik).toBeLessThanOrEqual(16);
+  expect(olcu.boy).toBeLessThanOrEqual(56);
+  expect(olcu.alt).toBeLessThanOrEqual(844);
+  for (const s of ['#fa-onayla', '#fa-form button[type=submit]:not([data-onay])']) expect(await gorunurMu(page, s), s).toBe(true);
+  const menu = page.locator('#fa-satir-araclari');
+  for (const s of ['#fa-tablo-geri', '#fa-tablo-ileri', '#fa-sonraki-hata', '#fa-yalniz-hatali', '#fa-supheli-suz', '#fa-supheli-uste']) await expect(menu.locator(s)).toBeHidden();
+  await menu.locator('summary').click();
+  await menu.locator('#fa-supheli-uste').click();
+  await expect(page.locator('#fa-kalemler tbody tr').first()).toHaveAttribute('data-guven', 'dusuk');
+  await menu.locator('summary').click();
+  const supheli = Number(/\((\d+)\)/.exec(await menu.locator('#fa-supheli-suz').textContent())[1]);
+  await menu.locator('#fa-supheli-suz').click();
+  await expect(menu.locator('#fa-supheli-suz')).toHaveClass(/active/);
+  await expect(page.locator('#fa-kalemler tbody tr:visible')).toHaveCount(supheli);
+  // Toplam özeti kaybolmaz; içerikle birlikte kayar
+  await page.locator('#fa-sabit-toplam').scrollIntoViewIfNeeded();
+  for (const t of ['faturada', 'hesaplanan', 'fark', 'kontrol', 'eslesmeyen', 'adet']) await expect(page.locator(`#fa-sabit-toplam [data-t=${t}]`)).toBeVisible();
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await expect(menu).toBeHidden();
+  await expect(page.locator('.fa-tablo-araclar > #fa-supheli-suz')).toBeVisible();
+});
+
+test('fatura listesi 1366×768: nedenler tek satır ve kısa, bütün satırlar aynı boyda; tam cümle yan panelde', async ({ page, eczam }) => {
+  await girisYap(page.request, eczam);
+  const db = eczam.veritabani;
+  const ekle = db.prepare("INSERT INTO faturalar (sube_id, kaynak, durum, tedarikci_ad, fatura_no, tarih, vade_tarihi, para_birimi, kdv_haric, kdv, toplam, hata) VALUES (1, ?, ?, ?, ?, date('now', '-1 day'), date('now', '+30 day'), 'TRY', 1000, 100, 1100, ?)");
+  const kalem = db.prepare("INSERT INTO fatura_kalemleri (fatura_id, sira, urun_adi, miktar, birim, birim_fiyat, tutar, kdv_orani, kdv_tutari) VALUES (?, 1, 'DENEME KREM', 10, ?, 100, 1000, 10, 100)");
+  const okunmayan = 'Fotoğrafta okunabilir yazı bulunamadı. Yeniden çekin ya da elle girin.';
+  const birimsiz = ekle.run('xml', 'onaylandi', 'DENEME ECZA DEPOSU TİCARET VE SANAYİ ANONİM ŞİRKETİ', 'BY-1', null).lastInsertRowid;
+  kalem.run(birimsiz, null);
+  kalem.run(ekle.run('xml', 'okundu', 'Örnek Depo', 'BY-2', null).lastInsertRowid, 'KUTU');
+  const foto = ekle.run('foto', 'hata', 'Şifa Depo', 'BY-3', okunmayan).lastInsertRowid;
+  ekle.run('elle', 'kontrol', 'Sade Depo', 'BY-4', null);
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await page.goto(eczam.base + '/#faturalar');
+  const satirlar = page.locator('#fa-liste-kart tbody tr');
+  await expect(satirlar).toHaveCount(4);
+  const boylar = await satirlar.evaluateAll((l) => l.map((tr) => Math.round(tr.getBoundingClientRect().height)));
+  expect(new Set(boylar).size, boylar.join(' ')).toBe(1);
+  const satir = (id) => page.locator(`#fa-liste-kart tr[data-id="${id}"]`);
+  await expect(satir(birimsiz).locator('.fa-stok-notu [aria-hidden]')).toHaveText('Stoğa alınmadı: birim eksik');
+  await expect(satir(birimsiz).locator('.fa-stok-notu .gizli-metin')).toHaveText('Stoğa alınmadı: 1. satırın birimi boş; KUTU ya da ADET yazın');
+  await expect(satir(foto).locator('.fa-okuma-notu [aria-hidden]')).toHaveText('Yazı bulunamadı');
+  await expect(satir(foto).locator('.fa-okuma-notu .gizli-metin')).toHaveText(okunmayan);
+  const panel = page.locator('#fa-secili-detay');
+  await satir(birimsiz).locator('.fa-fatura-sec').click();
+  await expect(panel.getByText('Stoğa alınmadı: 1. satırın birimi boş; KUTU ya da ADET yazın')).toBeVisible();
+  // Panel açıkken de neden tek satırdır
+  expect(await satir(birimsiz).locator('.fa-stok-notu > small').evaluate((el) => el.getBoundingClientRect().height)).toBeLessThan(22);
+  await satir(foto).locator('.fa-fatura-sec').click();
+  await expect(panel.getByText(okunmayan)).toBeVisible();
+  // %125 yakınlaştırma: panelin altındaki toplam, alt şeridin altında kalmaz
+  await page.setViewportSize({ width: 1093, height: 614 });
+  const ustte = await panel.locator('.fa-genel-toplam').evaluate((el) => { const r = el.getBoundingClientRect(); return el.contains(document.elementFromPoint(r.left + r.width / 2, r.bottom - 4)); });
+  expect(ustte).toBe(true);
 });

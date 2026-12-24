@@ -46,6 +46,7 @@ test('neden listede (masaüstü ve telefon) ve ayrıntıda aynıdır; tedarikçi
   assert.deepEqual(neden(await satir(id, '?limit=10')), TED);
   const f = (await a.get('/api/faturalar/' + id)).data;
   assert.deepEqual(neden(f), TED);
+  assert.equal((await satir(id)).stok_bekleme_kisa, 'tedarikçiyi seçin');
 
   const r = await a.put('/api/faturalar/' + id, { onayla: true, otomatik_stok: true, tedarikci_sor: true, skt_bos_onay: false,
     kontrol_onay: ['toplam', 'kdv', 'mukerrer', 'katalog', 'fiyat', 'skt'], revizyon: f.revizyon, tedarikci_secimi: { yeni: { firma_adi: 'Neden Depo', vergi_no: '7600000001' } } });
@@ -58,12 +59,24 @@ test('neden listede (masaüstü ve telefon) ve ayrıntıda aynıdır; tedarikçi
 
 test('eksik başlık alanı adıyla söylenir', async () => {
   const id = await yukle('NDN2026000000003', '33333333-5d6a-4e7f-9a0b-1c2d3e4f5a6b', '521.40');
-  for (const [alan, deger, beklenen] of [['fatura_no', null, 'Fatura numarasını yazın.'], ['tarih', null, 'Fatura tarihini yazın.'],
-    ['tarih', '2999-01-01', 'Fatura tarihi ileri bir gün; belgeyle karşılaştırın.'], ['toplam', null, 'Fatura toplamını yazın.']]) {
+  for (const [alan, deger, beklenen, kisa] of [['fatura_no', null, 'Fatura numarasını yazın.', 'fatura no eksik'], ['tarih', null, 'Fatura tarihini yazın.', 'tarihi kontrol edin'],
+    ['tarih', '2999-01-01', 'Fatura tarihi ileri bir gün; belgeyle karşılaştırın.', 'tarihi kontrol edin'], ['toplam', null, 'Fatura toplamını yazın.', 'toplam eksik']]) {
     const eski = db.prepare(`SELECT ${alan} AS d FROM faturalar WHERE id = ?`).get(id).d;
     db.prepare(`UPDATE faturalar SET ${alan} = ? WHERE id = ?`).run(deger, id);
-    assert.equal((await satir(id)).stok_bekleme_nedeni, beklenen);
+    const x = await satir(id);
+    assert.deepEqual([x.stok_bekleme_nedeni, x.stok_bekleme_kisa], [beklenen, kisa]);
     db.prepare(`UPDATE faturalar SET ${alan} = ? WHERE id = ?`).run(eski, id);
+  }
+});
+
+test('birimi boş ya da tanınmayan satırın listede kısa, ayrıntıda tam nedeni vardır', async () => {
+  const id = await yukle('NDN2026000000004', '44444444-5d6a-4e7f-9a0b-1c2d3e4f5a6b', '541.40');
+  urunleriBagla(id);
+  for (const [birim, tam] of [['', /^1\. satırın birimi boş; KUTU ya da ADET yazın\.$/], ['KASA?', /^1\. satırın birimi "KASA\?" tanınmadı/]]) {
+    db.prepare('UPDATE fatura_kalemleri SET birim = ? WHERE fatura_id = ?').run(birim, id);
+    const x = await satir(id);
+    assert.match(x.stok_bekleme_nedeni, tam);
+    assert.equal(x.stok_bekleme_kisa, 'birim eksik');
   }
 });
 

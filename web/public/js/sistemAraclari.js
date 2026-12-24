@@ -583,9 +583,8 @@ const Guncelleme = (() => {
         <label style="display:block"><input type="radio" name="g-bicim" value="elle"> ${UI.esc(WebDil.t('Elle güncelleme'))}</label>
         <small class="form-ipucu" style="display:block;margin:0 0 6px 24px">${UI.esc(WebDil.t('Yalnızca “Şimdi güncelle” düğmesiyle kurulur.'))}</small>
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap" data-g-pencere>
-          <label>${UI.esc(WebDil.t('Saat aralığı'))} <input type="time" data-g-bas required></label>
-          <span aria-hidden="true">–</span>
-          <input type="time" data-g-bit required aria-label="${UI.esc(WebDil.t('Bitiş saati'))}">
+          <label for="g-bas">${UI.esc(WebDil.t('Saat aralığı'))}</label>
+          <div class="g-saatler"><input type="time" id="g-bas" data-g-bas required><span aria-hidden="true">–</span><input type="time" data-g-bit required aria-label="${UI.esc(WebDil.t('Bitiş saati'))}"></div>
           <button type="button" class="secondary" data-g-pencere-kaydet>${UI.esc(WebDil.t('Saati kaydet'))}</button>
         </div>
         <p class="form-ipucu" data-g-oto-durum role="status" style="margin:6px 0 0"></p>

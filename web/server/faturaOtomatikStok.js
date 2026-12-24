@@ -56,6 +56,16 @@ function engel(f, satirlar, onayli, tekrarOlabilir = () => true) {
   return null;
 }
 
+// Fatura listesinde tek satıra sığan karşılığı; tam cümle yan panelde ve ayrıntıda yazar
+const KISA_NEDENLER = [
+  [/birimi (boş|")/, 'birim eksik'], [/miktarını ve mal fazlasını/, 'miktarı düzeltin'], [/son kullanma tarihi/, 'SKT hatalı'],
+  [/katalogla eşleştirin/, 'ürün eşleşmedi'], [/^Tedarikçiyi seçin/, 'tedarikçiyi seçin'], [/^Tedarikçi adını/, 'tedarikçi eksik'],
+  [/^E-postadan gelen/, 'onay bekliyor'], [/^Dövizli/, 'TL değil'], [/^Fatura numarasını/, 'fatura no eksik'],
+  [/^Fatura tarihi/, 'tarihi kontrol edin'], [/^Fatura toplamını/, 'toplam eksik'], [/^Mükerrer/, 'mükerrer olabilir'],
+  [/miktar × /, 'tutar uyuşmuyor'], [/toplam/i, 'toplam tutmuyor'], [/KDV/, 'KDV tutmuyor']
+];
+const kisaNeden = (neden) => KISA_NEDENLER.find(([desen]) => desen.test(neden))?.[1] || 'kontrol gerekli';
+
 // Okunan ya da onaylanan alış faturası neden stoğa girmedi? Kayda yazılmaz, o anki duruma göre hesaplanır: engel kalkınca yazı da kalkar.
 // Elle girilen taslak, "Kontrol et" durumu ve kilitli dönem için yazı çıkmaz.
 function stokBeklemesi(f, satirlar, tekrarOlabilir) {
@@ -63,8 +73,8 @@ function stokBeklemesi(f, satirlar, tekrarOlabilir) {
   if (f.iptal_tarihi || f.mal_kabul_id || !(onayli || (f.durum === 'okundu' && f.kaynak !== 'elle')) || !satirlar.length
     || !stogaAlinabilirMi(f).izinli || kilitliMi(f.tarih) || bagliMaliHareket(f).aktifBagli) return {};
   const neden = engel(f, satirlar, onayli, tekrarOlabilir);
-  if (neden) return bekle(neden);
-  return FT.tekEslesen(f) ? {} : bekle('Tedarikçiyi seçin.', { stok_bekleme_kodu: FT.KOD });
+  if (neden) return bekle(neden, { stok_bekleme_kisa: kisaNeden(neden) });
+  return FT.tekEslesen(f) ? {} : bekle('Tedarikçiyi seçin.', { stok_bekleme_kisa: kisaNeden('Tedarikçiyi seçin.'), stok_bekleme_kodu: FT.KOD });
 }
 
 // Listedeki satırlara aynı nedeni ekler

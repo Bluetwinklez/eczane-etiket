@@ -822,7 +822,12 @@ function sayfaHatasiniGoster(content, err) {
   content.querySelector("#sayfa-yeniden").addEventListener("click", rotayiRenderEt);
 }
 
+let rotaUyarisi = null;
+
 async function rotayiRenderEt() {
+  // Önceki adresin "yetkiniz yok" bildirimi, açılan sayfanın üstünde kalmaz
+  rotaUyarisi?.remove();
+  rotaUyarisi = null;
   // Adres "#sayfa?alan=deger" olabilir (ornek: bildirimden suzgecli liste); sorgu sayfaya ctx.sorgu olarak gecer
   const [hashKey, hashSorgu = ''] = (location.hash || '#anasayfa').slice(1).split('?');
   const navItem = NAV.find((n) => n.key === (hashKey || 'anasayfa'));
@@ -832,7 +837,7 @@ async function rotayiRenderEt() {
   const key = rotaHatasi ? 'anasayfa' : navItem.key;
   const sorgu = new URLSearchParams(rotaHatasi ? '' : hashSorgu);
   const adres = '#' + key + (!rotaHatasi && hashSorgu ? '?' + hashSorgu : '');
-  if (rotaHatasi) UI.toast(WebDil.t(rotaHatasi), 'warning');
+  if (rotaHatasi) rotaUyarisi = UI.toast(WebDil.t(rotaHatasi), 'warning');
   if (key === 'anasayfa' && aktifSayfa?.key === key && aktifSayfa.adres !== adres && AnaSayfaView.panoDegistir(aktifSayfa.content, sorgu)) {
     aktifSayfa.adres = adres;
     aktifLinkiGuncelle(key);

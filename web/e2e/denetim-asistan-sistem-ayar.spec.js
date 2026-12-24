@@ -60,6 +60,16 @@ test('Güncelleme kartında otomatik / elle seçimi hemen kaydedilir ve geri al�
   await expect(otomatik).toBeChecked();
   await expect(kart.locator('[data-g-bas]')).toHaveValue('02:00');
   await expect(kart.locator('[data-g-bit]')).toHaveValue('05:00');
+  await expect(kart.getByLabel('Saat aralığı')).toHaveValue('02:00');
+  // İki saat kutusu yan yana ve eşit genişliktedir
+  for (const [width, height] of [[1366, 768], [390, 844]]) {
+    await page.setViewportSize({ width, height });
+    const [bas, bit] = await Promise.all(['[data-g-bas]', '[data-g-bit]'].map((s) => kart.locator(s).boundingBox()));
+    expect(Math.abs(bas.y - bit.y), `${width}`).toBeLessThan(1);
+    expect(Math.abs(bas.width - bit.width), `${width}`).toBeLessThan(1);
+    expect(bit.x).toBeGreaterThan(bas.x + bas.width);
+    expect(bas.width).toBeGreaterThan(90);
+  }
   let yanit = page.waitForResponse((r) => r.url().endsWith('/api/sistem/guncelleme/otomatik') && r.request().method() === 'PUT');
   await elle.check();
   expect((await yanit).status()).toBe(200);

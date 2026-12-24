@@ -24,6 +24,7 @@ const UI = (function () {
     el.textContent = mesaj;
     wrap.appendChild(el);
     setTimeout(() => el.remove(), 3500);
+    return el;
   }
 
   function esc(str) {
@@ -397,7 +398,11 @@ const UI = (function () {
   // Ekran açılırken bir kez sorulur (barkod okutmada istek atılmaz)
   function kasaUyarisiYukle(kutu, metin) {
     if (!kutu) return;
-    Promise.resolve(Api.get('/api/kasa-kapanislari/durum')).then((d) => kasaUyarisi(kutu, d?.kapali, metin)).catch(() => {});
+    const sor = () => Promise.resolve(Api.get('/api/kasa-kapanislari/durum'));
+    // Tek kopuk istek uyarıyı susturmasın: bir kez daha sorulur, yine olmazsa denetlenemediği yazılır
+    sor().catch(() => new Promise((r) => setTimeout(r, 700)).then(sor))
+      .then((d) => kasaUyarisi(kutu, d?.kapali, metin))
+      .catch(() => { if (kutu.hidden || !kutu.textContent) kasaUyarisi(kutu, true, 'Kasanın kapalı olup olmadığı denetlenemedi'); });
   }
 
   // Yedeğin dışında kalan belge ve fatura asılları; eksik: { belge, fatura, neden }. baslik: {n}, {belge}, {fatura} içeren cümle

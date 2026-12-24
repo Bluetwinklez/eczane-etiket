@@ -809,6 +809,13 @@
       Giriş: ${UI.esc(r.giris ?? 'Bildirilmedi')} · Çıkış: ${UI.esc(r.cikis ?? 'Bildirilmedi')} · Önbellek okuma: ${UI.esc(r.onbellek_okuma ?? 'Bildirilmedi')} · Önbellek yazma: ${UI.esc(r.onbellek_yazma ?? 'Bildirilmedi')}</p>`).join('')}</section>`;
   }
 
+  // Listede tek satırlık neden; tam cümle ekran okuyucuda, ipucunda ve yan panelde
+  function okumaNotuHtml(not) {
+    const tam = WebDil.t(not);
+    const kisa = /okunabilir yazı/.test(not) ? 'Yazı bulunamadı' : /bellek az/.test(not) ? 'Bellek bekleniyor' : not.length <= 30 ? not : 'Nedeni için faturayı seçin';
+    return `<small class="fa-hucre-alt form-ipucu fa-okuma-notu" title="${UI.esc(tam)}"><span aria-hidden="true">${UI.esc(WebDil.t(kisa))}</span><span class="gizli-metin">${UI.esc(tam)}</span></small>`;
+  }
+
   // Okunmayı bekleyen, okunan ya da okunamayan belge: önizlemede önce durum, neden ve yeniden okutma düğmeleri görünür
   const okunmamisMi = (f) => ['bekliyor', 'hata', 'okunuyor'].includes(f.durum) && !f.kalemler.length && f.kaynak !== 'elle' && !f.iptal_tarihi;
   function okumaDurumuHtml(f) {
@@ -848,6 +855,7 @@
         <div>${durumRozeti(f)}${belgeRozeti(belgeTuru, f.fiyat_farki_yonu)}</div>
       </header>
       ${okunmamis ? okumaDurumuHtml(f) : ''}
+      ${f.stok_bekleme_nedeni ? `<div class="fa-panel-neden">${window.TedarikciSecimi?.stokNotu(f, false) || ''}</div>` : ''}
       ${bilgiVar ? `<dl class="fa-detay-meta">
         ${alan('Fatura tarihi', tarih(f.tarih))}
         ${alan('Vade tarihi', tarih(f.vade_tarihi) + (f.vade_tarihi && f.vade_hesaplanan ? ' <small class="form-ipucu">(varsayılan vade)</small>' : ''))}
@@ -1018,7 +1026,7 @@
                       ${belgeRozeti(x.belge_turu || x.belge_tipi, x.fiyat_farki_yonu)}</div></div></td>
                     <td>${UI.esc(UI.tarih(x.tarih || x.olusturma.slice(0, 10)))}<div class="fa-vade-satiri">${odemeSekliRozeti(x)}${vadeYazisi(x)}</div></td>
                     <td class="num"><b>${belgeParasi(x.toplam, x.para_birimi)}</b></td>
-                    <td>${durumRozeti(x)}${!x.kalem_sayisi && x.okuma_notu && !mukerrerFaturaId(x) ? `<small class="fa-hucre-alt form-ipucu fa-okuma-notu">${UI.esc(WebDil.t(x.okuma_notu))}</small>` : ''}${globalThis.TedarikciSecimi?.stokNotu(x, stokYetkisi(view)) || ''}</td></tr>`
+                    <td><div class="fa-durum-hucre">${durumRozeti(x)}${!x.kalem_sayisi && x.okuma_notu && !mukerrerFaturaId(x) ? okumaNotuHtml(x.okuma_notu) : ''}${globalThis.TedarikciSecimi?.stokNotu(x, stokYetkisi(view), { kisa: true }) || ''}</div></td></tr>`
                 )
                 .join('')}
             </tbody></table></div>
@@ -1803,7 +1811,8 @@
       bayrakRozetleri(k), degisimRozeti(k),
       partiBilgi ? `<span class="form-ipucu">${UI.esc(partiBilgi)}</span>` : '', psfRozeti(k)
     ].join('');
-    const hucre = ([a, etiket, tur, gen, basamak, ek = '']) => `<td><input data-a="${a}" aria-label="${etiket}" ${tur === 'sayi' ? `type="text" inputmode="decimal" data-nokta step="any" data-sayi-alan="${basamak}" ${ek}` : 'type="text"'} value="${UI.esc(sayi(a === 'birim' ? birimAdi(k[a]) : k[a]))}" style="min-width:${gen}"${a === 'birim' && k[a] ? ` data-ham="${UI.esc(k[a])}"` : ''}${a === 'urun_adi' ? ` list="fa-urun-listesi" autocomplete="off" title="${UI.esc(k[a] || '')}"` : ''}${a === 'barkod' ? ' inputmode="numeric" title="Barkodu okutun ya da yazın: katalogdaki ürün ve son alış bilgisi dolar"' : ''}${OTOMATIK.includes(a) && sayi(k[a]) !== '' ? ' data-elle="belge"' : ''}${OTOMATIK.includes(a) ? ' placeholder="otomatik"' : ''} />${a === 'tutar' ? '<div class="fa-tutar-fark" hidden></div>' : ''}${a === 'urun_adi' && altBilgi.trim() ? `<div class="fa-bag">${altBilgi}</div>` : ''}</td>`;
+    // Ürün adı kutuya sığmayınca kesilmez: kutunun üstündeki yazı satıra bölünür, kutuya girince düzenlenir
+    const hucre = ([a, etiket, tur, gen, basamak, ek = '']) => `<td>${a === 'urun_adi' ? `<div class="fa-ad"><span class="fa-ad-yazi" aria-hidden="true">${UI.esc(k[a] || '')}</span>` : ''}<input data-a="${a}" aria-label="${etiket}" ${tur === 'sayi' ? `type="text" inputmode="decimal" data-nokta step="any" data-sayi-alan="${basamak}" ${ek}` : 'type="text"'} value="${UI.esc(sayi(a === 'birim' ? birimAdi(k[a]) : k[a]))}" style="min-width:${gen}"${a === 'birim' && k[a] ? ` data-ham="${UI.esc(k[a])}"` : ''}${a === 'urun_adi' ? ` list="fa-urun-listesi" autocomplete="off" title="${UI.esc(k[a] || '')}"` : ''}${a === 'barkod' ? ' inputmode="numeric" title="Barkodu okutun ya da yazın: katalogdaki ürün ve son alış bilgisi dolar"' : ''}${OTOMATIK.includes(a) && sayi(k[a]) !== '' ? ' data-elle="belge"' : ''}${OTOMATIK.includes(a) ? ' placeholder="otomatik"' : ''} />${a === 'urun_adi' ? '</div>' : ''}${a === 'tutar' ? '<div class="fa-tutar-fark" hidden></div>' : ''}${a === 'urun_adi' && altBilgi.trim() ? `<div class="fa-bag">${altBilgi}</div>` : ''}</td>`;
     const islemler = kilitli ? '' : `<input type="checkbox" data-sec class="fa-satir-sec" aria-label="Satırı seç (toplu düzenleme ve kopyalama)" title="Toplu düzenleme ve kopyalama için seç" /> <details class="satir-menu islem-menu" data-kaydirirken-konumla><summary aria-label="Satır işlemleri" title="Satır işlemleri">⋯</summary><div class="satir-menu-liste">
         <button type="button" class="secondary" data-bol title="Miktar, MF, tutar ve KDV paylaştırılır">Satırı ikiye böl</button>
         <button type="button" class="secondary" data-birlestir title="Miktar, MF, tutar ve KDV toplanır">Üstteki satırla birleştir</button>
@@ -2192,16 +2201,17 @@
           <div class="fa-tablo-araclar" role="toolbar" aria-label="Kalem tablosu araçları">
             <h4>Kalemler (${f.kalemler.length})</h4>
             ${kilitli ? '' : `<button type="button" class="secondary" id="fa-ekle" title="Alt+N">Satır ekle</button>
-            <button type="button" class="secondary" id="fa-tablo-geri" title="Geri al (Ctrl+Z)" disabled>Geri al</button>
-            <button type="button" class="secondary" id="fa-tablo-ileri" title="İleri al (Ctrl+Y)" disabled>İleri al</button>
-            <button type="button" class="secondary" id="fa-sonraki-hata" title="Sonraki hatalı alan (F8; önceki: Shift+F8)">Sonraki hata</button>
-            <button type="button" class="secondary" id="fa-yalniz-hatali" aria-pressed="false" title="Yalnız hatalı alanı olan satırları göster">Yalnız hatalılar</button>`}
+            <button type="button" class="secondary" data-satir-araci id="fa-tablo-geri" title="Geri al (Ctrl+Z)" disabled>Geri al</button>
+            <button type="button" class="secondary" data-satir-araci id="fa-tablo-ileri" title="İleri al (Ctrl+Y)" disabled>İleri al</button>
+            <button type="button" class="secondary" data-satir-araci id="fa-sonraki-hata" title="Sonraki hatalı alan (F8; önceki: Shift+F8)">Sonraki hata</button>
+            <button type="button" class="secondary" data-satir-araci id="fa-yalniz-hatali" aria-pressed="false" title="Yalnız hatalı alanı olan satırları göster">Yalnız hatalılar</button>`}
             ${(() => {
               const supheli = f.kalemler.filter((k) => k.guven && k.guven !== 'yuksek').length;
               return supheli
-                ? `<button type="button" class="secondary" id="fa-supheli-suz">Yalnız şüpheliler (${supheli})</button><button type="button" class="secondary" id="fa-supheli-uste">Şüphelileri üste al</button>`
+                ? `<button type="button" class="secondary" data-satir-araci id="fa-supheli-suz">Yalnız şüpheliler (${supheli})</button><button type="button" class="secondary" data-satir-araci id="fa-supheli-uste">Şüphelileri üste al</button>`
                 : '';
             })()}
+            <details class="satir-menu islem-menu" id="fa-satir-araclari" data-kaydirirken-konumla hidden><summary>${WebDil.t('Satır araçları')}</summary><div class="satir-menu-liste"></div></details>
             ${kilitli ? '' : `<span class="fa-toplu"><label for="fa-toplu-alan">Seçili satırlarda</label>
               <select id="fa-toplu-alan">${KOLON.map(([a, e]) => `<option value="${a}"${a === 'kdv_orani' ? ' selected' : ''}>${e}</option>`).join('')}</select>
               <input id="fa-toplu-deger" aria-label="Seçili satırlara yazılacak değer" placeholder="Yeni değer" autocomplete="off" />
@@ -2423,6 +2433,9 @@
       let net = 0;
       let kdv = 0;
       govde.querySelectorAll('tr').forEach((tr) => {
+        const ad = deger(tr, 'urun_adi');
+        const yazi = ad.parentElement.querySelector('.fa-ad-yazi');
+        if (yazi.textContent !== ad.value) yazi.textContent = ad.title = ad.value;
         net += Number(tr.querySelector('[data-a=tutar]').value) || 0;
         kdv += Number(tr.querySelector('[data-a=kdv_tutari]').value) || 0;
       });
@@ -2549,6 +2562,19 @@
       el.style.outline = '2px solid var(--warning)';
       el.title = el.title ? `${el.title}; ${t.mesaj}` : t.mesaj;
     }
+    // Dar ekranda satır araçları tek menüde toplanır; düğmeler taşınır, işleri ve kimlikleri aynı kalır
+    const aracMenusu = form.querySelector('#fa-satir-araclari');
+    const satirAraclari = [...form.querySelectorAll('[data-satir-araci]')];
+    const darEkran = window.matchMedia('(max-width: 800px)');
+    const araclariYerlestir = () => {
+      if (!form.isConnected) return darEkran.removeEventListener('change', araclariYerlestir);
+      aracMenusu.open = false;
+      aracMenusu.hidden = !darEkran.matches || !satirAraclari.length;
+      if (darEkran.matches) aracMenusu.querySelector('.satir-menu-liste').append(...satirAraclari);
+      else aracMenusu.before(...satirAraclari);
+    };
+    araclariYerlestir();
+    darEkran.addEventListener('change', araclariYerlestir);
     const geriBtn = form.querySelector('#fa-tablo-geri');
     const ileriBtn = form.querySelector('#fa-tablo-ileri');
     let gecmis = null;

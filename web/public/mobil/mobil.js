@@ -2617,7 +2617,7 @@
       <section class="kart" id="p-sertifika" hidden></section>
       <section class="kart" id="p-push" hidden></section>
       <section class="kart" id="p-fatura-bildirim" hidden></section>
-      <div style="display:grid;gap:12px">
+      <div class="profil-islemler" style="display:grid;gap:12px">
         ${bekleyen.length ? '<button class="hap" id="p-gonder">Bekleyenleri şimdi gönder</button><button class="hap" id="p-bekleyen">Bekleyen kayıtları incele</button>' : ''}
         ${rafBekleyenToplam ? '<a class="hap" style="text-align:center;text-decoration:none" href="#/raf-sayim">Bekleyen raf taslaklarını incele</a>' : ''}
         <div class="cipler" role="group" aria-label="Dil"><button class="hap ${window.EczamDil && EczamDil.dil === 'tr' ? 'secili' : ''}" data-dil="tr">Türkçe</button><button class="hap ${window.EczamDil && EczamDil.dil === 'en' ? 'secili' : ''}" data-dil="en">English</button></div>
