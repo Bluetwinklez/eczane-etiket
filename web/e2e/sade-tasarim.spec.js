@@ -217,6 +217,8 @@ test('hızlı satış: masaüstünde menüden ve F9 ile, telefonda "Tüm menü" 
   await page.locator('#alt-menu-btn').click();
   await page.locator('#tam-menu-hizli-satis').click();
   await expect(pencere).toBeVisible();
+  // Kapatıp hemen yeniden açınca tek pencere kalır
+  expect(await page.evaluate(() => { window.EczamHizliSatis.kapat(); window.EczamHizliSatis.ac(); return document.querySelectorAll('.hs-perde').length; })).toBe(1);
 });
 
 test('sistem durumu: tek bölüm görünür, bölüm adresi ve arama çalışır, her bölüm iki ekrana sığar ve iki temada kontrastı geçer', async ({ page, eczam }) => {

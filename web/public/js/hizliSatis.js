@@ -70,6 +70,7 @@
     if (!girisVar()) return;
     if (d.acik) return $('#hs-ara') && $('#hs-ara').focus();
     d.acik = true;
+    document.querySelectorAll('.hs-perde').forEach((p) => p.remove()); // kapanış canlandırması süren eski pencere
     kok = document.createElement('div');
     kok.className = 'hs-perde';
     kok.innerHTML = `<div class="hs-pencere" role="dialog" aria-modal="true" aria-label="${WebDil.t("Hızlı satış")}">
