@@ -256,7 +256,8 @@ test('bağlantı gelince arka planda reddedilen paket taslakta kalmaz, mevcut fa
   await ekran(page, eczam);
   await fotoEkle(page, ['DENEME AYNI SAYFA']);
   await page.locator('#ft-gonder').tap();
-  await expect(page.locator('#ft-gonderim-durum')).toContainText('Fatura #1');
+  // Okumanın bitmesi beklenir: sonuç durum satırından hata alanına geçer, geç kalan sonuç aşağıdaki mesajı ezmesin
+  await expect(page.locator('#ft-gonderim-hata')).toContainText('fotoğrafta okunabilir yazı bulunamadı');
   await fotoEkle(page, ['DENEME AYNI SAYFA']);
   await context.setOffline(true);
   await page.locator('#ft-gonder').tap();

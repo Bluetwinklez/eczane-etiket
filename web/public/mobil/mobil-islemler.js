@@ -3349,6 +3349,7 @@ window.EczamEklenti = (M) => {
           const mesaj = err.cevrimdisi || err.name === 'AbortError' || err instanceof TypeError ? 'Gönderilemedi: bağlantıyı kontrol edip tekrar deneyin.' : err.message || 'Fatura gönderilemedi. Tekrar deneyin.';
           gonderimDurumu(mesaj, false, null, true, err.faturaId || null);
           if (ekranEtkin()) $('#ft-gonderim-hata').scrollIntoView({ block: 'nearest' });
+          else if (err.faturaId) toast(mesaj); // bağlantı gelince başka sayfadayken gönderildi
         }
       } finally {
         taslak.gonderim = null;
