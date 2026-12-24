@@ -112,89 +112,15 @@ label { font-size: var(--ez-yazi-etiket); font-weight: 600; color: var(--text-mu
 
 /* ---- Logo ---- */
 .logo-isaret { height: 34px; width: auto; flex-shrink: 0; display: block; }
-.sidebar-marka .logo-isaret { height: 36px; }
 .login-marka .logo-isaret { height: 46px; }
 
 /* ---- App shell ---- */
-.app-shell { display: flex; min-height: 100vh; }
-.sidebar {
-  width: 248px;
-  background: var(--ink);
-  color: var(--ez-btn-fg);
-  flex-shrink: 0;
-  display: flex;
-  flex-direction: column;
-  position: sticky;
-  top: 0;
-  height: 100vh;
-}
-.sidebar-marka { display: flex; align-items: center; gap: 10px; padding: 22px 20px 16px; }
-.sidebar-marka h2 { font-size: 17px; margin: 0; color: var(--ez-btn-fg); line-height: 1.1; }
-.sidebar-marka h2 small { display: block; font-family: var(--font-govde); font-size: 11px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: color-mix(in srgb, var(--ez-btn-fg) 50%, transparent); margin-top: 3px; }
-.cp-ac {
-  margin: 0 14px 10px; display: flex; align-items: center; gap: 8px; text-align: left;
-  background: color-mix(in srgb, var(--ez-btn-fg) 6%, transparent); border: 1px solid color-mix(in srgb, var(--ez-btn-fg) 10%, transparent); color: color-mix(in srgb, var(--ez-btn-fg) 70%, transparent);
-  border-radius: var(--radius-pill); padding: 9px 14px; font-weight: 500;
-}
-.cp-ac:hover { background: color-mix(in srgb, var(--ez-btn-fg) 10%, transparent); }
-.cp-ac kbd { margin-left: auto; font-family: inherit; font-size: 11px; }
-.sidebar nav { flex: 1; overflow-y: auto; padding: 4px 12px 12px; display: flex; flex-direction: column; gap: 2px; scrollbar-width: thin; scrollbar-color: var(--ink-2) transparent; }
-.sidebar a {
-  display: flex;
-  align-items: center;
-  gap: 11px;
-  padding: 8px 14px;
-  color: color-mix(in srgb, var(--ez-btn-fg) 72%, transparent);
-  text-decoration: none;
-  font-size: 14px;
-  font-weight: 500;
-  border-radius: var(--radius-pill);
-  transition: background var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard);
-}
-.sidebar a svg { width: 18px; height: 18px; flex-shrink: 0; opacity: 0.85; }
-.sidebar a:hover { background: color-mix(in srgb, var(--ez-btn-fg) 7%, transparent); color: var(--ez-btn-fg); }
-.nav-grup { font-size: 10.5px; text-transform: uppercase; letter-spacing: .1em; color: color-mix(in srgb, var(--ez-btn-fg) 40%, transparent); padding: 14px 14px 4px; font-weight: 700; }
-.sidebar a.active { background: var(--ink-2); color: var(--ez-btn-fg); font-weight: 700; }
-.sidebar a.active svg { color: var(--lime); opacity: 1; }
-
-/* Masaustu: secili oge, siyah menunun icinde kayan fistik yesili bir "hap"
-   (.nav-gosterge) ile gosterilir. Oge degisince hap once hedefe dogru sivi gibi
-   uzar, sonra yaylanarak oturur (app.js: gostergeyiTasi). */
-.nav-gosterge { display: none; }
-@media (min-width: 801px) {
-  .sidebar nav { position: relative; }
-  .sidebar nav a { position: relative; z-index: 1; }
-  .nav-gosterge {
-    display: block; position: absolute; left: 12px; right: 12px; top: 0; height: 0; z-index: 0;
-    border-radius: var(--radius-pill); pointer-events: none;
-    background: var(--ez-klasik-menu-secili);
-    box-shadow: var(--ez-shadow-btn);
-  }
-  /* Hapin ustunde kayan ince isik yansimasi */
-  .nav-gosterge::after {
-    content: ''; position: absolute; inset: 3px 40% auto 14px; height: 35%; border-radius: var(--radius-pill);
-    background: linear-gradient(90deg, var(--ez-btn-overlay), transparent);
-  }
-  .nav-gosterge[data-faz="uzat"] { transition: top 150ms cubic-bezier(0.4, 0, 1, 1), height 150ms cubic-bezier(0.4, 0, 1, 1); }
-  .nav-gosterge[data-faz="otur"] { transition: top 420ms cubic-bezier(0.34, 1.3, 0.64, 1), height 420ms cubic-bezier(0.34, 1.3, 0.64, 1); }
-  /* Secili oge zeminini kendi tasir: hap yanlis yere dusse bile yazi okunur. Hap yalnizca kayarken (hap-kayiyor) one cikar. */
-  .sidebar a.active, .sidebar a.active:hover { background: var(--ez-klasik-menu-secili); color: var(--ez-acik-zemin-yazi); }
-  .sidebar nav.hap-kayiyor a.active, .sidebar nav.hap-kayiyor a.active:hover { background: transparent; }
-  .sidebar a.active svg { color: var(--ez-acik-zemin-yazi); }
-  .sidebar a.active.yeni-aktif svg { animation: ikon-zipla 520ms cubic-bezier(0.34, 1.56, 0.64, 1); }
-}
-@keyframes ikon-zipla {
-  0% { transform: scale(0.6) rotate(-12deg); }
-  55% { transform: scale(1.18) rotate(6deg); }
-  100% { transform: scale(1) rotate(0); }
-}
+.app-shell { display: flex; flex-direction: column; min-height: 100vh; }
 @media (prefers-reduced-motion: reduce) {
   /* Hareketi azaltmak isteyen kullanicida gecis hic olmaz, animasyon aninda biter.
      Gecis suresi 0.01ms DEGIL 0s olmali: 0.01ms her ogede ayri bir gecis baslatir; miras alinan yazi rengi
      ust ogeden bir-iki kare sonra degisir ve o arada yeni zeminde eski yazi rengi (okunmaz) gorunur. */
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0s !important; transition-delay: 0s !important; scroll-behavior: auto !important; }
-  .nav-gosterge[data-faz] { transition: none !important; }
-  .sidebar a.active.yeni-aktif svg { animation: none; }
 }
 
 .main { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--bg); }
@@ -330,19 +256,9 @@ input[data-sayi-hatali] { border-color: var(--danger) !important; }
 @media (max-width: 900px) { .fa-izgara > .card:first-child { position: static !important; max-height: none !important; } }
 .modal .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
 
-/* Telefon: kenar menu soldan kayan bir cekmeceye, ana gezinme alta sabit
-   hap seklinde bir sekme cubuguna donusur. */
-.menu-ac, .alt-cubuk, .cekmece-perde { display: none; }
-@media (max-width: 800px) {
-  .sidebar {
-    position: fixed; top: 0; left: 0; bottom: 0; width: min(300px, 86vw); height: auto; z-index: 1200;
-    transform: translateX(-105%); transition: transform 280ms cubic-bezier(0.2, 0.8, 0.2, 1);
-    box-shadow: 0 0 0 100vmax transparent;
-  }
-  body.cekmece-acik .sidebar { transform: none; }
-  .cekmece-perde { display: block; position: fixed; inset: 0; background: var(--ez-perde); z-index: 1150; opacity: 0; pointer-events: none; transition: opacity 200ms; }
-  body.cekmece-acik .cekmece-perde { opacity: 1; pointer-events: auto; }
-  .sidebar-marka { padding: 18px 18px 12px; }
+/* Telefon: ana gezinme alta sabit hap seklinde bir sekme cubuguna donusur. */
+.menu-ac, .alt-cubuk { display: none; }
+@media (max-width: 767px) {
   .menu-ac { display: inline-flex; }
   .topbar { padding: 10px 14px; position: sticky; gap: 10px; }
   .topbar h1 { font-size: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -387,7 +303,7 @@ input[data-sayi-hatali] { border-color: var(--danger) !important; }
   .modal-backdrop:has(.yazdirilabilir), .modal-backdrop:has(.yazdirilabilir) .modal { position: static; display: block; max-height: none; overflow: visible; transform: none; animation: none; box-shadow: none; }
   #etiket-sayfa { position: absolute; top: 0; left: 0; width: 100%; background: #fff; }
   .raf-etiket { break-inside: avoid; }
-  .modal-actions, .app-shell > .sidebar, .toast-wrap, .alt-cubuk, .cekmece-perde { display: none !important; }
+  .modal-actions, .toast-wrap, .alt-cubuk, .tam-menu { display: none !important; }
 }
 
 /* ---- Kullanim etiketleri (kutuya yapistirilan) ---- */
@@ -591,7 +507,6 @@ input[data-sayi-hatali] { border-color: var(--danger) !important; }
 /* ---- Kullanici cipi metni ---- */
 .kc-metin { display: flex; flex-direction: column; align-items: flex-end; line-height: 1.25; }
 .kullanici-menu svg, .kullanici-menu .ikon { width: 16px; height: 16px; vertical-align: -3px; margin-right: 6px; }
-.cp-ac .ikon { width: 16px; height: 16px; }
 .zil-btn .ikon { width: 19px; height: 19px; display: block; }
 .zil-sayi { top: -3px; right: -3px; }
 
@@ -1017,8 +932,6 @@ kbd {
 .actions-col .satir-menu-liste button { margin: 0; padding: 8px 12px; font-size: 13px; text-align: left; border-radius: var(--radius-sm); }
 
 /* ---- Gorsel duzeltmeler (ekran incelemesi) ---- */
-/* Menude secili oge kaydirilinca kenara yapismasin: ustunde/altinda bir oge kadar bosluk kalir */
-.sidebar nav a { scroll-margin-block: 44px; }
 /* Telefonda ilac listesi: yalnizca ad gorunuyordu; barkod, kategori ve SKT gizlenir ki stok ve fiyat sigsin */
 @media (max-width: 800px) {
   .ilac-tablo th:nth-child(2), .ilac-tablo td:nth-child(2),

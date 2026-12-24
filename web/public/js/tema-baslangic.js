@@ -9,7 +9,6 @@
     if (localStorage.getItem('eczanem-tasarim') !== 'klasik') document.documentElement.setAttribute('data-tasarim', 'cam');
     // Renk: tek palet (mavi). Eski "turuncu" secimi v15 gorunumuyle okunmaz oldugu icin kaldirildi.
     document.documentElement.setAttribute('data-renk', 'mavi');
-    if (localStorage.getItem('eczanem-kenar') === 'dar') document.documentElement.setAttribute('data-kenar', 'dar');
     var yazi = localStorage.getItem('eczanem-yazi');
     if (yazi === 'kucuk' || yazi === 'buyuk') document.documentElement.setAttribute('data-yazi', yazi);
   } catch {

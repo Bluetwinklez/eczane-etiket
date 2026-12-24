@@ -7,13 +7,15 @@ const { runInNewContext } = require('node:vm');
 const kok = join(__dirname, '..', '..');
 const oku = (yol) => readFileSync(join(kok, yol), 'utf8');
 
-test('web kabuğunda tek menü, üst çubuk ve sayfa başlığı vardır', () => {
+test('web kabuğunda iki satırlı üst sekme, tam ekran telefon menüsü ve sayfa başlığı vardır', () => {
   const html = oku('web/public/index.html');
   assert.doesNotMatch(html, /<aside[^>]*class="sidebar"/);
   assert.doesNotMatch(html, /id="kenar-btn"/);
   assert.doesNotMatch(html, /id="cp-ac-btn"/);
   assert.match(html, /<header class="ust-nav"/);
-  assert.match(html, /<nav id="nav" class="ust-menu"/);
+  assert.match(html, /<nav id="nav-kategoriler" class="kategori-sekmeler"/);
+  assert.match(html, /<nav id="nav" class="ust-menu alt-sekme-satiri"/);
+  assert.match(html, /id="tam-menu"/);
   assert.match(html, /id="ez-top-search"/);
   assert.match(html, /id="baglanti-durum"/);
   assert.match(html, /id="sb-kamu-satir"/);
@@ -22,8 +24,12 @@ test('web kabuğunda tek menü, üst çubuk ve sayfa başlığı vardır', () =>
   assert.match(html, /id="ez-yeni-satis-btn"/);
 });
 
-test('menü sayfaları ve açılır grupları rol yetkilerini korur', () => {
-  const nav = {};
+test('menü kategorileri ve sayfaları rol yetkilerini korur', () => {
+  const elemanlar = {
+    'nav-kategoriler': { innerHTML: '' },
+    nav: { innerHTML: '', hidden: true, scrollWidth: 0, clientWidth: 0, querySelector: () => null, querySelectorAll: () => [] },
+    'tam-menu-govde': { innerHTML: '' }
+  };
   const app = oku('web/public/js/app.js').replace(/\binit\(\);\s*$/, '');
   const { sayfalar, ciz } = runInNewContext(app + `
     ({
@@ -34,19 +40,16 @@ test('menü sayfaları ve açılır grupları rol yetkilerini korur', () => {
       }
     })
   `, {
-    document: { getElementById: () => nav },
+    document: { getElementById: (id) => elemanlar[id] || null },
     UI: {},
     WebDil: { t: (metin) => metin },
     Ikon: { svg: () => '' }
   });
   ciz('admin', true);
-  const anahtarlar = () => Array.from(nav.innerHTML.matchAll(/data-key="([^"]+)"/g), ([, key]) => key);
+  const anahtarlar = () => Array.from(elemanlar['tam-menu-govde'].innerHTML.matchAll(/data-key="([^"]+)"/g), ([, key]) => key);
   assert.deepEqual(anahtarlar().sort(), Array.from(sayfalar).sort());
-  const [ust, diger] = nav.innerHTML.split('id="nav-diger"');
-  assert.match(ust, /data-key="anasayfa".*data-key="satis".*data-key="ilaclar".*data-key="faturalar"/s);
-  assert.match(diger, /data-key="raporlar"/);
-  // Her gün açılan sayfalar grubun içinde kaybolmaz: hiç sabitleme yapılmamışken de tek tıktadır
-  for (const key of ['kasa-kapanisi', 'veresiye', 'mal-kabul']) assert.match(ust, new RegExp(`data-key="${key}"`));
+  const kategoriler = Array.from(elemanlar['nav-kategoriler'].innerHTML.matchAll(/data-kategori="([^"]+)"/g), ([, key]) => key);
+  assert.deepEqual(kategoriler, ['anasayfa', 'satis', 'stok', 'alis', 'hastalar', 'para', 'yonetim']);
 
   ciz('admin', false);
   assert.ok(!anahtarlar().includes('telefon-bagla'));
@@ -59,11 +62,15 @@ test('menü sayfaları ve açılır grupları rol yetkilerini korur', () => {
 });
 
 test('menü sayaçları güncel stok uyarılarını ve onay bekleyen fatura sayısını gösterir', () => {
-  const stok = {};
-  const fatura = {};
+  const elemanlar = {
+    '[data-sekme-sayac="ilaclar"]': {},
+    '[data-sekme-sayac="faturalar"]': {},
+    '[data-kategori-sayac="stok"]': {},
+    '[data-kategori-sayac="alis"]': {}
+  };
   const app = oku('web/public/js/app.js').replace(/\binit\(\);\s*$/, '');
   const guncelle = runInNewContext(app + '\nustMenuRozetGuncelle', {
-    document: { querySelector: (secici) => secici.includes('ilaclar') ? stok : fatura },
+    document: { querySelector: (secici) => elemanlar[secici] || null },
     WebDil: { t: (metin) => metin },
     UI: {}
   });
@@ -76,14 +83,17 @@ test('menü sayaçları güncel stok uyarılarını ve onay bekleyen fatura say�
     ],
     fatura: { okunmamis: 5 }
   });
-  assert.equal(stok.hidden, false);
-  assert.equal(stok.textContent, '99+');
-  assert.match(stok.className, /kritik/);
-  assert.equal(fatura.hidden, false);
-  assert.equal(fatura.textContent, '2');
+  for (const secici of ['[data-sekme-sayac="ilaclar"]', '[data-kategori-sayac="stok"]']) {
+    assert.equal(elemanlar[secici].hidden, false);
+    assert.equal(elemanlar[secici].textContent, '99+');
+    assert.match(elemanlar[secici].className, /kritik/);
+  }
+  for (const secici of ['[data-sekme-sayac="faturalar"]', '[data-kategori-sayac="alis"]']) {
+    assert.equal(elemanlar[secici].hidden, false);
+    assert.equal(elemanlar[secici].textContent, '2');
+  }
   guncelle({ ogeler: [], fatura: { okunmamis: 0 } });
-  assert.equal(stok.hidden, true);
-  assert.equal(fatura.hidden, true);
+  for (const el of Object.values(elemanlar)) assert.equal(el.hidden, true);
 });
 
 test('Medula ve İTS ayarları tamamlandığında rozet bağlantının doğrulanmadığını yazar', () => {
@@ -97,14 +107,14 @@ test('Medula ve İTS ayarları tamamlandığında rozet bağlantının doğrulan
   assert.equal(durum.metin, 'Medula: bağlantı doğrulanmadı · İTS: bağlantı doğrulanmadı');
 });
 
-test('üst kabuk ortak tasarım değişkenlerini ve dar ekran çekmecesini kullanır', () => {
+test('üst kabuk ortak tasarım değişkenlerini ve telefon tam ekran menüsünü kullanır', () => {
   const css = oku('web/public/css/tasarim.css');
   for (const degisken of ['--ez-zebra', '--ez-row-hover', '--ez-shadow-popover', '--ez-nav-yukseklik', '--ez-sayfa-ust-yukseklik']) {
     assert.ok(css.includes(degisken + ':'), `${degisken} eksik`);
   }
   const eczamPro = oku('web/public/css/eczam-pro.css');
   assert.match(eczamPro, /@media \(max-width: 1439px\)/);
-  assert.match(eczamPro, /@media \(max-width: 1120px\)[\s\S]*?\.cekmece-acik \.ust-menu/);
+  assert.match(eczamPro, /@media \(max-width: 767px\)[\s\S]*?\.tam-menu/);
 });
 
 test('belgelerde v15 görünümü kuralı 17 Aralık 2026 yeni üst menülü tasarımla güncellenmiştir', () => {

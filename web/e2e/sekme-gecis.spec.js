@@ -25,7 +25,7 @@ async function kimliklerBenzersiz(page) {
 
 async function git(page, rota) {
   await page.evaluate((r) => { location.hash = r; }, rota);
-  await expect(page.locator('#nav a.active')).toHaveAttribute('href', '#' + rota.split('?')[0]);
+  await expect(page.locator('.ust-nav a[aria-current="page"]')).toHaveAttribute('href', '#' + rota.split('?')[0]);
   await expect(icerik(page)).not.toBeEmpty();
   await kimliklerBenzersiz(page);
 }
@@ -33,7 +33,7 @@ async function git(page, rota) {
 async function ac(page, eczam, rota) {
   await girisYap(page.request, eczam);
   await page.goto(eczam.base + '/#' + rota);
-  await expect(page.locator('#nav a.active')).toHaveAttribute('href', '#' + rota);
+  await expect(page.locator('.ust-nav a[aria-current="page"]')).toHaveAttribute('href', '#' + rota);
   await expect(icerik(page)).not.toBeEmpty();
   await kimliklerBenzersiz(page);
 }
@@ -82,7 +82,7 @@ test('menüdeki bütün sayfalarda arama veya pencere taslağı korunur', async 
     await test.step(rota, async () => {
       app.locals.apiSinirlayici.sifirla();
       await page.goto(eczam.base + '/?s1=' + rota + '#' + rota, { waitUntil: 'networkidle' });
-      await expect(page.locator('#nav a.active')).toHaveAttribute('href', '#' + rota);
+      await expect(page.locator('.ust-nav a[aria-current="page"]')).toHaveAttribute('href', '#' + rota);
       await expect(icerik(page)).not.toBeEmpty();
       await kimliklerBenzersiz(page);
       let alan = icerik(page).locator(metin).first();

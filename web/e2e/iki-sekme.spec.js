@@ -33,7 +33,7 @@ async function ikiSekme(context, eczam, rotaA, rotaB) {
   const b = await context.newPage();
   for (const [p, rota] of [[a, rotaA], [b, rotaB]]) {
     await p.goto(eczam.base + '/#' + rota);
-    await expect(p.locator('#nav a.active')).toHaveAttribute('href', '#' + rota);
+    await expect(p.locator('.ust-nav a[aria-current="page"]')).toHaveAttribute('href', '#' + rota);
     await expect(icerik(p)).not.toBeEmpty();
   }
   return { a, b, durumlar };
@@ -41,7 +41,7 @@ async function ikiSekme(context, eczam, rotaA, rotaB) {
 
 async function git(page, rota) {
   await page.evaluate((r) => { location.hash = r; }, rota);
-  await expect(page.locator('#nav a.active')).toHaveAttribute('href', '#' + rota);
+  await expect(page.locator('.ust-nav a[aria-current="page"]')).toHaveAttribute('href', '#' + rota);
   await expect(icerik(page)).not.toBeEmpty();
 }
 
@@ -238,10 +238,10 @@ test('e) bir sekmede çıkış yapılınca diğer sekme giriş sayfasına anlaş
   await a.locator('#kullanici_adi').fill('admin');
   await a.locator('#sifre').fill(eczam.sifre);
   await a.locator('#login-form button[type=submit]').click();
-  await expect(a.locator('#nav a.active')).toHaveAttribute('href', '#ilaclar');
+  await expect(a.locator('.ust-nav a[aria-current="page"]')).toHaveAttribute('href', '#ilaclar');
   // Taslağı olmayan sekme ise doğrudan giriş sayfasına gider
   await b.goto(eczam.base + '/#anasayfa');
-  await expect(b.locator('#nav a.active')).toHaveAttribute('href', '#anasayfa');
+  await expect(b.locator('.ust-nav a[aria-current="page"]')).toHaveAttribute('href', '#anasayfa');
   await a.locator('#kullanici-btn').click();
   await a.locator('#logout-btn').click();
   await git(b, 'musteriler').catch(() => {});
@@ -288,7 +288,7 @@ test('ekran kilidi: arkadaki sekmenin boşta sayacı çalışılan sekmeyi kilit
   await context.clock.pauseAt(simdi);
   for (const p of [a, b]) {
     await p.goto(eczam.base + '/#anasayfa');
-    await expect(p.locator('#nav a.active')).toHaveAttribute('href', '#anasayfa');
+    await expect(p.locator('.ust-nav a[aria-current="page"]')).toHaveAttribute('href', '#anasayfa');
   }
   await b.clock.fastForward('10:00');
   await b.evaluate(() => {

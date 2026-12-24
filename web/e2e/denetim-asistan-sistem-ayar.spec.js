@@ -145,7 +145,7 @@ test('kasiyerin açık ve saklanmış satış ekranı etkinlik bildirimiyle koru
 test('aynı sayfada açılan hızlı satış hemen bildirilir; kapatılması da kaydedilir', async ({ page, eczam }) => {
   await girisYap(page.request, eczam);
   await page.goto(eczam.base + '/#anasayfa');
-  await expect(page.locator('#nav')).toBeVisible();
+  await expect(page.locator('#nav-kategoriler')).toBeVisible();
   let yanit = page.waitForResponse((r) => r.url().endsWith('/api/sistem/guncelleme/etkinlik') && r.request().postDataJSON().acik);
   await page.keyboard.press('F9');
   expect((await yanit).status()).toBe(204);

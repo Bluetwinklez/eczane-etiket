@@ -23,7 +23,7 @@ for (const [en, boy] of [[1366, 768], [683, 384]]) {
     await page.setViewportSize({ width: en, height: boy });
     await page.goto(eczam.base + '/#anasayfa');
     await page.waitForLoadState('networkidle');
-    if (en > 1120) await page.locator('#nav a[data-key="satis"]').click();
+    if (en >= 768) await page.locator('#nav-kategoriler a[data-kategori="satis"]').click();
     else await page.locator('#ez-yeni-satis-btn').click();
     // Sayfa çizilmeden okutmaya başlanır
     for (const kod of KODLAR.slice(0, 3)) await okut(page, kod);
@@ -36,13 +36,13 @@ test('Satış açılınca imleç barkod kutusundadır; saklanan sayfaya dönünc
   await hazirla(page, eczam);
   await page.setViewportSize({ width: 1366, height: 768 });
   await page.goto(eczam.base + '/#anasayfa');
-  await page.locator('#nav a[data-key="satis"]').click();
+  await page.locator('#nav-kategoriler a[data-kategori="satis"]').click();
   await expect(page.locator('#pos-arama')).toBeFocused();
   await okut(page, KODLAR[0]);
   await expect(satirlar(page)).toHaveCount(1);
-  await page.locator('#nav a[data-key="faturalar"]').click();
+  await page.locator('#nav-kategoriler a[data-kategori="alis"]').click();
   await expect(page.locator('#fa-liste-kart')).toBeVisible();
-  await page.locator('#nav a[data-key="satis"]').click();
+  await page.locator('#nav-kategoriler a[data-kategori="satis"]').click();
   await expect(page.locator('#pos-arama')).toBeFocused();
   await okut(page, KODLAR[1]);
   await expect(satirlar(page)).toHaveCount(2);

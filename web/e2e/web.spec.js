@@ -251,13 +251,13 @@ test('yönetici menüsündeki bütün sayfalar konsol hatası vermeden açılır
   });
   await girisYap(page.request, eczam);
   await page.goto(eczam.base);
-  await expect(page.locator('#nav a[data-key]').first()).toBeVisible();
-  const anahtarlar = await page.locator('#nav a[data-key]').evaluateAll((links) => links.map((a) => a.dataset.key));
+  await expect(page.locator('#nav-kategoriler a').first()).toBeVisible();
+  const anahtarlar = await page.locator('#tam-menu a[data-key]').evaluateAll((links) => links.map((a) => a.dataset.key));
   expect(anahtarlar.length).toBeGreaterThan(40);
   for (const anahtar of anahtarlar) {
     await test.step(anahtar, async () => {
       await menudenSec(page, anahtar);
-      await expect(page.locator(`#nav a[data-key="${anahtar}"]`)).toHaveClass(/active/);
+      await expect(page.locator(`.ust-nav a[data-key="${anahtar}"][aria-current="page"]`)).toHaveCount(1);
       await expect(page.locator('#content > *').first()).toBeAttached();
       await page.waitForLoadState('networkidle');
       await expect(page.locator('#content > .empty-state').filter({ hasText: /^Hata:/ })).toHaveCount(0);

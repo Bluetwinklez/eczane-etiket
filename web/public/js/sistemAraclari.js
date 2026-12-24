@@ -3,7 +3,7 @@
 // Kullanim araclari: gorunum ayarlari (tema, yazi boyutu), ekran kilidi,
 // baglanti koptu bandi ve klavye kisayollari yardim penceresi.
 const SistemAraclari = (() => {
-  const ANAHTAR = { tema: 'eczanem-tema', yazi: 'eczanem-yazi', kilit: 'eczanem-kilit-dk', kilitli: 'eczanem-kilitli', tasarim: 'eczanem-tasarim', kenar: 'eczanem-kenar' };
+  const ANAHTAR = { tema: 'eczanem-tema', yazi: 'eczanem-yazi', kilit: 'eczanem-kilit-dk', kilitli: 'eczanem-kilitli', tasarim: 'eczanem-tasarim' };
   const oku = (k, v) => {
     try {
       return localStorage.getItem(k) ?? v;
@@ -28,29 +28,12 @@ const SistemAraclari = (() => {
   }
   if (sistemKoyu && sistemKoyu.addEventListener) sistemKoyu.addEventListener('change', temaUygula);
 
-  // Tasarim: cam (varsayilan) / klasik; cam tasarimda yan menu daraltilabilir
+  // Tasarim: cam (varsayilan) / klasik
   function tasarimUygula() {
     if (oku(ANAHTAR.tasarim, 'cam') === 'klasik') document.documentElement.removeAttribute('data-tasarim');
     else document.documentElement.setAttribute('data-tasarim', 'cam');
     // Renk secenegi kaldirildi (v15 gorunumu tek renk paletiyle calisir); eski "turuncu" kaydi maviye doner
     document.documentElement.setAttribute('data-renk', 'mavi');
-    if (oku(ANAHTAR.kenar, 'genis') === 'dar') document.documentElement.setAttribute('data-kenar', 'dar');
-    else document.documentElement.removeAttribute('data-kenar');
-    const btn = document.getElementById('kenar-btn');
-    if (btn) {
-      const dar = oku(ANAHTAR.kenar, 'genis') === 'dar';
-      btn.setAttribute('aria-label', WebDil.t(dar ? 'Menüyü genişlet' : 'Menüyü daralt'));
-      btn.setAttribute('aria-expanded', String(!dar));
-      const yazi = btn.querySelector('span');
-      if (yazi) yazi.textContent = WebDil.t(dar ? 'Menüyü genişlet' : 'Menüyü daralt');
-    }
-  }
-  function kenarDegistir() {
-    yaz(ANAHTAR.kenar, oku(ANAHTAR.kenar, 'genis') === 'dar' ? 'genis' : 'dar');
-    tasarimUygula();
-    // Kayan secim hapinin yeri yeni genislige gore yeniden hesaplansin
-    window.dispatchEvent(new Event('resize'));
-    setTimeout(() => window.dispatchEvent(new Event('resize')), 340);
   }
 
   function yaziUygula() {
@@ -295,7 +278,7 @@ const SistemAraclari = (() => {
     else bostaSayaciniKur();
   }
 
-  return { baslat, gorunumAc, kilitle, kisayollariGoster, temaUygula, tasarimUygula, kenarDegistir };
+  return { baslat, gorunumAc, kilitle, kisayollariGoster, temaUygula, tasarimUygula };
 })();
 
 // "Bu sürümde ne değişti" penceresi: güncellemeden sonra girişte bir kez açılır.

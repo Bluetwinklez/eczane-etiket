@@ -36,7 +36,7 @@ body:has(#asistan-panel:not([hidden])) .app-shell {
   filter: brightness(1.06);
 }
 
-body:has(#hs-fab:not([hidden])) #asistan-ac { margin-right: 174px; }
+body:has(#hs-fab:not([hidden])) #asistan-pencere > #asistan-ac { margin-right: 174px; }
 
 #asistan-panel {
   width: min(390px, 100vw - 32px);
@@ -123,7 +123,20 @@ body:has(#hs-fab:not([hidden])) #asistan-ac { margin-right: 174px; }
 
 body:has(#ekran-kilidi) #asistan-pencere { display: none; }
 
-@media (max-width: 800px) {
+@media (min-width: 768px) {
+  #asistan-pencere {
+    top: calc(var(--ez-nav-yukseklik) + 8px);
+    right: 16px;
+    bottom: auto;
+    flex-direction: column;
+    max-height: calc(100dvh - var(--ez-nav-yukseklik) - 20px);
+  }
+  body:has(#asistan-panel:not([hidden])) .app-shell {
+    margin-bottom: 0;
+  }
+}
+
+@media (max-width: 767px) {
   #asistan-pencere {
     inset-inline: 0;
     bottom: calc(max(12px, env(safe-area-inset-bottom)) + 68px);
@@ -135,7 +148,7 @@ body:has(#ekran-kilidi) #asistan-pencere { display: none; }
   }
   #asistan-panel { width: 100%; }
   #asistan-ac { margin-right: 14px; }
-  body:has(#hs-fab:not([hidden])) #asistan-ac { margin-right: 100px; }
+  body:has(#hs-fab:not([hidden])) #asistan-pencere > #asistan-ac { margin-right: 100px; }
   :root:has(#asistan-panel:not([hidden])) { scroll-padding-bottom: min(100dvh, 65dvh + 214px, 674px); }
   body:has(#asistan-panel:not([hidden])) .app-shell { margin-bottom: min(100dvh, 65dvh + 214px, 674px); }
 }

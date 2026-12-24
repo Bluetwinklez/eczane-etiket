@@ -169,18 +169,16 @@ const ortulenler = (page) => page.evaluate(() => {
   const serit = document.querySelector('.kabuk');
   const alt = innerHeight - (parseFloat(getComputedStyle(serit, '::after').height) || 0);
   const sabit = ['#hs-fab', '#asistan-ac', '#alt-cubuk'].map((s) => document.querySelector(s)).filter((e) => e && gorunur(e));
-  const menude = (e) => innerWidth > 1120 && e.getBoundingClientRect().right <= document.querySelector('#nav').getBoundingClientRect().right;
-  const sorun = sabit.filter((e) => e.getBoundingClientRect().top < alt && !menude(e)).map((e) => `#${e.id} ayrılmış şeridin dışında`);
+  const ustCubukta = (e) => innerWidth >= 768 && Boolean(e.closest('.ust-nav'));
+  const sorun = sabit.filter((e) => e.getBoundingClientRect().top < alt && !ustCubukta(e)).map((e) => `#${e.id} ayrılmış şeridin dışında`);
   sabit.forEach((a, i) => sabit.slice(i + 1).forEach((b) => {
     const x = a.getBoundingClientRect(), y = b.getBoundingClientRect();
     if (x.left < y.right && y.left < x.right && x.top < y.bottom && y.top < x.bottom) sorun.push(`#${a.id} ile #${b.id} çakışıyor`);
   }));
   window.scrollTo(0, document.documentElement.scrollHeight);
-  const yan = document.querySelector('#nav').getBoundingClientRect();
-  const solda = innerWidth > 1120 ? yan.right : 0;
   for (const e of document.querySelectorAll('#content :is(button, a, input, select, textarea, summary)')) {
     const k = e.getBoundingClientRect();
-    if (gorunur(e) && k.height && (k.bottom > alt + 1 || k.right <= solda)) sorun.push(`sayfa sonunda örtülü: ${e.id || e.textContent.trim().slice(0, 30)}`);
+    if (gorunur(e) && k.height && (k.bottom > alt + 1 || k.right <= 0)) sorun.push(`sayfa sonunda örtülü: ${e.id || e.textContent.trim().slice(0, 30)}`);
   }
   return sorun;
 });
@@ -217,7 +215,7 @@ test('hızlı satış: masaüstünde menüden ve F9 ile, telefonda "Tüm menü" 
   await page.goto(eczam.base + '/#ilaclar');
   await expect(page.locator('#hs-fab')).toBeHidden();
   await page.locator('#alt-menu-btn').click();
-  await page.locator('#nav-hizli-satis').click();
+  await page.locator('#tam-menu-hizli-satis').click();
   await expect(pencere).toBeVisible();
 });
 
@@ -290,25 +288,20 @@ test('fatura yan paneli: kapalı gelir; satırla açılır; Esc, Kapat ve geri d
   await expect(page.locator('#fa-secim-onayla')).toBeHidden();
 });
 
-test('sol menü: en çok beş grup, daraltma hatırlanır, dar menüde de her sayfaya gidilir', async ({ page, eczam }) => {
+test('üst sekmeler: 7 kategori, sol menü yok, her sayfaya üstten gidilir', async ({ page, eczam }) => {
   await page.setViewportSize({ width: 1366, height: 768 });
   await girisYap(page.request, eczam);
   await page.goto(eczam.base + '/#anasayfa');
-  expect(await page.locator('#nav-diger > details').count()).toBeLessThanOrEqual(5);
+  await expect(page.locator('#nav-kategoriler > a')).toHaveCount(7);
+  await expect(page.locator('#nav')).toBeHidden();
   await expect(page.locator('#ez-yeni-satis-btn')).toBeVisible();
-  const genis = (await page.locator('#nav').boundingBox()).width;
-  await page.locator('#kenar-btn').click();
-  await expect.poll(async () => (await page.locator('#nav').boundingBox()).width).toBeLessThan(genis / 2);
-  await page.reload();
-  await expect(page.locator('#kenar-btn')).toHaveAttribute('aria-expanded', 'false');
+  expect((await page.locator('header.ust-nav').boundingBox()).height).toBeLessThanOrEqual(96);
   for (const sayfa of ['raporlar', 'sistem', 'ilaclar']) {
     await menudenSec(page, sayfa);
     await expect(page.locator(`#nav a[data-key="${sayfa}"]`)).toHaveAttribute('aria-current', 'page');
     await expect(page.locator('#ez-yeni-satis-btn')).toBeHidden();
   }
-  const liste = page.locator('#nav-diger > details').last();
-  await liste.locator('summary').click();
-  for (const oge of [liste.locator('a').first(), liste.locator('a').last()]) await expect(oge).toBeInViewport({ ratio: 1 });
+  expect((await page.locator('header.ust-nav').boundingBox()).height).toBeLessThanOrEqual(96);
 });
 
 test('ana sayfa: satış, stok, miat, bekleyen fatura ve ödemeler ilk ekrandadır; banko tahtası ayrı adreste açılır', async ({ page, eczam }) => {

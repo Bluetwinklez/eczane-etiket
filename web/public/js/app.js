@@ -133,26 +133,60 @@ function menuIcinRolUygunMu(item) {
   return !item.roles || item.roles.includes(CURRENT_USER.rol);
 }
 
-// Sol menüde doğrudan duran sayfalar; kalanlar beş grubun yana açılan listesindedir
-const MENU_GRUPLARI = [
-  ['kasa-kapanisi', WebDil.t('Kasa ve reçete'), ['Satış']],
-  ['siparisler', WebDil.t('Ürün ve depo'), ['Stok', 'Alış']],
-  ['musteriler', WebDil.t('Hastalar'), ['Müşteri & Eczacılık', 'Hastalar']],
-  ['raporlar', WebDil.t('Mali işler ve analiz'), ['Rapor']],
-  ['sistem', WebDil.t('Yönetim'), ['Ekip', 'Yönetim', '']]
-].map(([ikon, ad, gruplar]) => ({ ikon, ad, gruplar: gruplar.map((g) => g && WebDil.t(g)) }));
-const UST_SEKMELER = ['anasayfa', 'satis', 'ilaclar', 'faturalar'];
+// Üst kategori sekmeleri ve her kategorinin 2. satırdaki sayfa sırası
+const KATEGORILER = [
+  { key: 'anasayfa', label: WebDil.t('Ana Sayfa'), sayfalar: ['anasayfa'] },
+  { key: 'satis', label: WebDil.t('Satış'), sayfalar: ['satis', 'kasa-kapanisi', 'veresiye', 'iadeler', 'recete-oku', 'recete-kontrol', 'kampanyalar', 'hediye-cekleri', 'ozel-sigorta'] },
+  { key: 'stok', label: WebDil.t('Stok'), sayfalar: ['ilaclar', 'stok', 'sayim', 'stok-analizi', 'etiketler', 'zam-gunu', 'transferler', 'kalite', 'ilac-karti', 'gezgin', 'karsilastir'] },
+  { key: 'alis', label: WebDil.t('Alış'), sayfalar: ['faturalar', 'mal-kabul', 'siparisler', 'tedarikciler', 'depo-iade', 'alis-kokpiti'] },
+  { key: 'hastalar', label: WebDil.t('Hastalar'), sayfalar: ['musteriler', 'hatirlatmalar', 'hasta-takip', 'istekler', 'emanetler', 'etkilesimler', 'ilac-tespit', 'hesaplamalar', 'sut', 'bildirimler'] },
+  { key: 'para', label: WebDil.t('Para'), sayfalar: ['muhasebe', 'giderler', 'banka-mutabakati', 'cek-senet', 'e-arsiv', 'sgk-mali', 'sgk-donem', 'raporlar', 'analiz'] },
+  { key: 'yonetim', label: WebDil.t('Yönetim'), sayfalar: ['sistem', 'kullanicilar', 'subeler', 'yedekleme', 'veri-tasima', 'islem-kaydi', 'telefon-bagla', 'kamu-baglanti', 'its', 'uts', 'gorevler', 'vardiya', 'nobetler', 'destek'] }
+];
 const SEKME_KISAYOL = { satis: 'F2' };
+const KATEGORI_SAYAC = { stok: 'ilaclar', alis: 'faturalar' };
+const KATEGORI_SON_SAYFA = new Map();
+const sonSayaclar = {
+  ilaclar: { sayi: 0, sinif: 'sekme-sayac--uyari' },
+  faturalar: { sayi: 0, sinif: 'sekme-sayac--uyari' }
+};
+let aktifKategoriKey = 'anasayfa';
+let altSekmeRaf = 0;
 
-// Kullanıcının menünün üstüne sabitlediği sayfalar (en çok 6); bu bilgisayarda kullanıcı başına saklanır.
-// Hiç seçim yapmamış kullanıcıda her gün açılan üç sayfa oradadır; ilk sabitleme ya da kaldırma kendi listesini başlatır.
+function trKatla(metin) {
+  return String(metin || '')
+    .toLocaleLowerCase('tr-TR')
+    .replace(/ı/g, 'i')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+}
+
+function sayfaninKategorisi(key) {
+  return KATEGORILER.find((kat) => kat.sayfalar.includes(key)) || KATEGORILER[0];
+}
+
+function kategoriSayfalari(kat) {
+  return kat.sayfalar
+    .map((k) => NAV.find((n) => n.key === k))
+    .filter((n) => n && menuIcinRolUygunMu(n));
+}
+
+function kategoriHedefSayfasi(kat) {
+  const uygun = kategoriSayfalari(kat);
+  if (!uygun.length) return '';
+  const son = KATEGORI_SON_SAYFA.get(kat.key);
+  return uygun.some((n) => n.key === son) ? son : uygun[0].key;
+}
+
+// Kullanıcının 2. satırın başına sabitlediği sayfalar (en çok 6); bu bilgisayarda kullanıcı başına saklanır.
 const EN_COK_SABIT = 6;
-const ONTANIMLI_SABIT = ['kasa-kapanisi', 'veresiye', 'mal-kabul'];
+const ONTANIMLI_SABIT = [];
+const SABITLENEMEZ = new Set(['anasayfa']);
 const sabitAnahtari = () => 'eczam:sabit-sayfalar:' + (CURRENT_USER?.id ?? '');
 function sabitSayfalar() {
   try {
     const liste = JSON.parse(localStorage.getItem(sabitAnahtari()));
-    return Array.isArray(liste) ? liste.filter((k) => !UST_SEKMELER.includes(k)).slice(0, EN_COK_SABIT) : ONTANIMLI_SABIT;
+    return Array.isArray(liste) ? liste.filter((k) => !SABITLENEMEZ.has(k)).slice(0, EN_COK_SABIT) : ONTANIMLI_SABIT;
   } catch {
     return ONTANIMLI_SABIT;
   }
@@ -160,7 +194,7 @@ function sabitSayfalar() {
 function sabitDugmesiniGuncelle(key) {
   const dugme = document.getElementById('sabitle-btn');
   if (!dugme) return;
-  dugme.hidden = UST_SEKMELER.includes(key) || !NAV.some((n) => n.key === key && menuIcinRolUygunMu(n));
+  dugme.hidden = SABITLENEMEZ.has(key) || !NAV.some((n) => n.key === key && menuIcinRolUygunMu(n));
   if (dugme.hidden) return;
   const sabit = sabitSayfalar().includes(key);
   dugme.dataset.sayfa = key;
@@ -168,7 +202,6 @@ function sabitDugmesiniGuncelle(key) {
   dugme.textContent = WebDil.t(sabit ? 'Sabitlemeyi kaldır' : 'Üste sabitle');
 }
 function sabitDegistir(key) {
-  // Yetkisi olmayan öntanımlı sayfa (ör. kasiyerde Mal Kabul) kaldırılamayacağı için yer tutmaz
   const liste = sabitSayfalar().filter((k) => NAV.some((n) => n.key === k && menuIcinRolUygunMu(n)));
   if (!liste.includes(key) && liste.length >= EN_COK_SABIT) {
     UI.toast(WebDil.t('En çok {n} sayfa sabitlenebilir; önce birini kaldırın.', { n: EN_COK_SABIT }), 'error');
@@ -184,49 +217,167 @@ function sabitDegistir(key) {
   aktifLinkiGuncelle(key);
 }
 
-function navOlustur() {
+function sayacSpanHtml(anahtar, ozellik) {
+  const veri = sonSayaclar[anahtar] || { sayi: 0, sinif: 'sekme-sayac--uyari' };
+  const metin = veri.sayi > 99 ? '99+' : (veri.sayi ? String(veri.sayi) : '');
+  const baslik = anahtar === 'faturalar' ? ` title="${WebDil.t('Onay bekleyen faturaları göster')}"` : '';
+  return `<span class="sekme-sayac ${veri.sinif}" ${ozellik}${baslik}${veri.sayi ? '' : ' hidden'}>${metin}</span>`;
+}
+
+function altSekmeBagHtml(item, sabit = false) {
+  const tus = SEKME_KISAYOL[item.key] ? `<span class="sekme-tus">${SEKME_KISAYOL[item.key]}</span>` : '';
+  const sayac = item.key === 'ilaclar' || item.key === 'faturalar'
+    ? sayacSpanHtml(item.key, `data-sekme-sayac="${item.key}"`)
+    : '';
+  const ekSinif = sabit ? ' alt-sekme-sabit' : '';
+  return `<a class="ust-sekme alt-sekme${ekSinif}" href="#${item.key}" data-key="${item.key}" title="${item.label}"><span>${item.label}</span>${tus}${sayac}</a>`;
+}
+
+function kategoriSatiriniCiz() {
+  const katNav = document.getElementById('nav-kategoriler');
+  if (!katNav) return;
+  katNav.innerHTML = KATEGORILER.map((kat) => {
+    const hedef = kategoriHedefSayfasi(kat);
+    if (!hedef) return '';
+    const sayacAnahtar = KATEGORI_SAYAC[kat.key];
+    const sayac = sayacAnahtar ? sayacSpanHtml(sayacAnahtar, `data-kategori-sayac="${kat.key}"`) : '';
+    return `<a class="ust-sekme kategori-sekme" href="#${hedef}" data-kategori="${kat.key}" data-key="${hedef}"><span>${kat.label}</span>${sayac}</a>`;
+  }).join('');
+}
+
+function altSekmeSatiriniCiz(katKey) {
   const nav = document.getElementById('nav');
-  const uygun = NAV.filter(menuIcinRolUygunMu);
-
-  const sira = [...UST_SEKMELER, ...sabitSayfalar()];
-  const birincil = [];
-  const diger = [];
-  for (const item of uygun) {
-    if (sira.includes(item.key)) birincil.push(item);
-    else diger.push(item);
+  if (!nav) return;
+  const kat = KATEGORILER.find((k) => k.key === katKey) || KATEGORILER[0];
+  const katOgeleri = kategoriSayfalari(kat);
+  if (katOgeleri.length <= 1) {
+    nav.innerHTML = '';
+    nav.hidden = true;
+    return;
   }
-  birincil.sort((a, b) => sira.indexOf(a.key) - sira.indexOf(b.key));
+  const sabitKeys = sabitSayfalar();
+  const sabitOgeler = sabitKeys
+    .map((k) => NAV.find((n) => n.key === k))
+    .filter((n) => n && menuIcinRolUygunMu(n));
+  const sabitSet = new Set(sabitOgeler.map((n) => n.key));
+  const kalanOgeler = katOgeleri.filter((n) => !sabitSet.has(n.key));
+  const ayrac = sabitOgeler.length && kalanOgeler.length
+    ? '<span class="alt-sekme-ayrac" aria-hidden="true"></span>'
+    : '';
+  nav.innerHTML =
+    sabitOgeler.map((item) => altSekmeBagHtml(item, true)).join('') +
+    ayrac +
+    kalanOgeler.map((item) => altSekmeBagHtml(item, false)).join('') +
+    `<details class="alt-diger" id="nav-diger" hidden><summary class="ust-sekme alt-sekme">${WebDil.t('Diğer')}<span class="diger-ok" aria-hidden="true">▾</span></summary><div class="diger-menu" role="group" aria-label="${WebDil.t('Diğer sayfalar')}"></div></details>`;
+  nav.hidden = false;
+}
 
-  const birincilHtml = birincil.map((item) => {
-    const tus = SEKME_KISAYOL[item.key] ? `<span class="sekme-tus">${SEKME_KISAYOL[item.key]}</span>` : '';
-    const sayac = item.key === 'ilaclar' || item.key === 'faturalar'
-      ? `<span class="sekme-sayac" data-sekme-sayac="${item.key}" hidden></span>`
-      : '';
-    return `<a class="ust-sekme" href="#${item.key}" data-key="${item.key}" title="${item.label}">${Ikon.svg(item.key)}<span>${item.label}</span>${tus}${sayac}</a>`;
-  }).join('');
-
-  const grupHtml = MENU_GRUPLARI.map(({ ikon, ad, gruplar }) => {
-    const ogeler = diger.filter((item) => gruplar.includes(item.grup));
+function tamMenuCiz() {
+  const govde = document.getElementById('tam-menu-govde');
+  if (!govde) return;
+  const bolumler = KATEGORILER.map((kat) => {
+    const ogeler = kategoriSayfalari(kat);
     if (!ogeler.length) return '';
-    return `<details class="nav-grubu"><summary class="ust-sekme" title="${ad}">${Ikon.svg(ikon)}<span>${ad}</span><i class="nav-ok" aria-hidden="true"></i></summary>
-        <div class="diger-menu" role="group" aria-label="${ad}">${ogeler.map((item) =>
-          `<a class="diger-oge" href="#${item.key}" data-key="${item.key}">${Ikon.svg(item.key)}<span>${item.label}</span></a>`).join('')}</div>
-      </details>`;
+    const linkler = ogeler.map((item) => {
+      const tus = SEKME_KISAYOL[item.key] ? `<span class="sekme-tus">${SEKME_KISAYOL[item.key]}</span>` : '';
+      const sayac = item.key === 'ilaclar' || item.key === 'faturalar'
+        ? sayacSpanHtml(item.key, `data-tam-sayac="${item.key}"`)
+        : '';
+      return `<a class="tam-menu-oge" href="#${item.key}" data-key="${item.key}" data-arama="${trKatla(item.label + ' ' + kat.label)}"><span>${item.label}</span>${tus}${sayac}</a>`;
+    }).join('');
+    return `<section class="tam-menu-kategori" data-tam-kategori="${kat.key}"><h2>${kat.label}</h2><div class="tam-menu-liste">${linkler}</div></section>`;
   }).join('');
+  govde.innerHTML = bolumler +
+    `<p class="tam-menu-bos" id="tam-menu-bos" hidden>${WebDil.t('Eşleşen sayfa yok')}</p>` +
+    `<div class="tam-menu-eylem"><button type="button" class="tam-menu-hizli-satis" id="tam-menu-hizli-satis">${Ikon.svg('satis')}<span>${WebDil.t('Hızlı satış')}</span></button></div>`;
+}
 
-  nav.innerHTML = birincilHtml + `<div id="nav-diger">${grupHtml}</div>
-    <button type="button" class="ust-sekme nav-hizli-satis" id="nav-hizli-satis">${Ikon.svg('arti')}<span>${WebDil.t('Hızlı satış')}</span></button>
-    <button type="button" class="ust-sekme kenar-btn" id="kenar-btn">${Ikon.svg('menu')}<span></span></button>`;
+function altSekmeTasmaAyarla() {
+  const nav = document.getElementById('nav');
+  if (!nav || nav.hidden) return;
+  const diger = document.getElementById('nav-diger');
+  const menu = diger?.querySelector('.diger-menu');
+  if (!diger || !menu) return;
+  const ayrac = nav.querySelector('.alt-sekme-ayrac');
+
+  // Önce tüm taşmış bağlantıları kendi sırasıyla 2. satıra geri al
+  while (menu.firstElementChild) {
+    const link = menu.firstElementChild;
+    link.classList.remove('diger-oge');
+    link.classList.add('ust-sekme', 'alt-sekme');
+    nav.insertBefore(link, diger);
+  }
+  diger.hidden = true;
+  diger.open = false;
+  if (ayrac) ayrac.hidden = false;
+  const ozet = diger.querySelector('summary');
+  ozet?.classList.remove('aktif-grup');
+  ozet?.removeAttribute('aria-current');
+
+  if (nav.scrollWidth <= nav.clientWidth + 1) return;
+
+  // Sığmayan bağlantıları sağdan sola "Diğer" listesine taşı
+  diger.hidden = false;
+  const tasinabilir = () => [...nav.querySelectorAll(':scope > a.alt-sekme')];
+  while (nav.scrollWidth > nav.clientWidth + 1) {
+    const ogeler = tasinabilir();
+    if (!ogeler.length) break;
+    const son = ogeler.at(-1);
+    son.classList.remove('ust-sekme', 'alt-sekme');
+    son.classList.add('diger-oge');
+    menu.insertBefore(son, menu.firstElementChild);
+  }
+  if (ayrac && (!nav.querySelector(':scope > a.alt-sekme-sabit') || !nav.querySelector(':scope > a.alt-sekme:not(.alt-sekme-sabit)'))) {
+    ayrac.hidden = true;
+  }
+  if (!menu.children.length) {
+    diger.hidden = true;
+    diger.open = false;
+    return;
+  }
+  if (menu.querySelector('a.active')) {
+    ozet?.classList.add('aktif-grup');
+    ozet?.setAttribute('aria-current', 'true');
+  }
+}
+
+function altSekmeTasmaPlanla() {
+  if (altSekmeRaf || typeof requestAnimationFrame !== 'function') {
+    altSekmeTasmaAyarla();
+    return;
+  }
+  altSekmeRaf = requestAnimationFrame(() => {
+    altSekmeRaf = 0;
+    altSekmeTasmaAyarla();
+  });
+}
+
+function navOlustur() {
+  kategoriSatiriniCiz();
+  altSekmeSatiriniCiz(aktifKategoriKey);
+  tamMenuCiz();
+  altSekmeTasmaAyarla();
   if (typeof SistemAraclari !== 'undefined') SistemAraclari.tasarimUygula();
 }
 
-function sekmeSayaciYaz(anahtar, sayi, sinif) {
-  const el = document.querySelector(`[data-sekme-sayac="${anahtar}"]`);
+function sayacElemaniniGuncelle(el, anahtar, sayi, sinif) {
   if (!el) return;
   el.hidden = !sayi;
   el.textContent = sayi > 99 ? '99+' : String(sayi);
   el.className = `sekme-sayac ${sinif}`;
   if (anahtar === 'faturalar') el.title = WebDil.t('Onay bekleyen faturaları göster');
+}
+
+function sekmeSayaciYaz(anahtar, sayi, sinif) {
+  if (anahtar in sonSayaclar) {
+    sonSayaclar[anahtar] = { sayi, sinif };
+  }
+  sayacElemaniniGuncelle(document.querySelector(`[data-sekme-sayac="${anahtar}"]`), anahtar, sayi, sinif);
+  sayacElemaniniGuncelle(document.querySelector(`[data-tam-sayac="${anahtar}"]`), anahtar, sayi, sinif);
+  const katKey = anahtar === 'ilaclar' ? 'stok' : (anahtar === 'faturalar' ? 'alis' : '');
+  if (katKey) {
+    sayacElemaniniGuncelle(document.querySelector(`[data-kategori-sayac="${katKey}"]`), anahtar, sayi, sinif);
+  }
 }
 
 function ustMenuRozetGuncelle(veri) {
@@ -254,32 +405,83 @@ function altCubukOlustur() {
       .filter((n) => n && menuIcinRolUygunMu(n))
       .map((n) => `<a href="#${n.key}" data-key="${n.key}" aria-label="${n.label}">${Ikon.svg(n.key)}<span>${n.label}</span></a>`)
       .join('') +
-    `<button type="button" class="alt-menu" id="alt-menu-btn" aria-label="${WebDil.t("Tüm menü")}" aria-controls="nav" aria-expanded="false">${Ikon.svg('menu')}</button>`;
-  document.getElementById('alt-menu-btn').addEventListener('click', (e) => cekmeceAc(true, e.currentTarget));
+    `<button type="button" class="alt-menu" id="alt-menu-btn" aria-label="${WebDil.t('Tüm menü')}" aria-controls="tam-menu" aria-expanded="false">${Ikon.svg('menu')}</button>`;
+  document.getElementById('alt-menu-btn').addEventListener('click', (e) => tamMenuAc(true, e.currentTarget));
 }
 
-const navGruplari = () => document.querySelectorAll('#nav-diger > details');
-let cekmeceyiAcan = null;
-function cekmeceAc(acik, acan) {
-  const onceAcik = document.body.classList.contains('cekmece-acik');
+let tamMenuyuAcan = null;
+function tamMenuSuz(sorgu) {
+  const aranan = trKatla(sorgu).trim();
+  const bolumler = document.querySelectorAll('#tam-menu-govde .tam-menu-kategori');
+  let gorunen = 0;
+  for (const bolum of bolumler) {
+    let katGorunen = 0;
+    for (const link of bolum.querySelectorAll('a.tam-menu-oge')) {
+      const eslesir = !aranan || (link.dataset.arama || '').includes(aranan);
+      link.hidden = !eslesir;
+      if (eslesir) katGorunen += 1;
+    }
+    bolum.hidden = katGorunen === 0;
+    gorunen += katGorunen;
+  }
+  const bos = document.getElementById('tam-menu-bos');
+  if (bos) bos.hidden = gorunen > 0;
+}
+
+function tamMenuAc(acik, acan = null) {
+  const menu = document.getElementById('tam-menu');
+  if (!menu) return;
+  const onceAcik = !menu.hidden;
   if (onceAcik === acik) return;
-  const nav = document.getElementById('nav');
-  document.body.classList.toggle('cekmece-acik', acik);
+  menu.hidden = !acik;
+  document.body.classList.toggle('tam-menu-acik', acik);
   for (const id of ['menu-ac-btn', 'alt-menu-btn']) {
     document.getElementById(id)?.setAttribute('aria-expanded', String(acik));
   }
-  for (const grup of navGruplari()) grup.open = acik;
   if (acik) {
-    cekmeceyiAcan = acan;
-    (nav.querySelector('a.active') || nav.querySelector('a'))?.focus();
+    tamMenuyuAcan = acan;
+    const ara = document.getElementById('tam-menu-ara');
+    if (ara) {
+      ara.value = '';
+      tamMenuSuz('');
+      ara.focus();
+    } else {
+      (menu.querySelector('a.active') || menu.querySelector('a'))?.focus();
+    }
   } else {
-    if (nav.contains(document.activeElement) && cekmeceyiAcan?.getClientRects().length) cekmeceyiAcan.focus();
-    cekmeceyiAcan = null;
+    if (menu.contains(document.activeElement) && tamMenuyuAcan?.getClientRects?.().length) tamMenuyuAcan.focus();
+    tamMenuyuAcan = null;
   }
 }
 
 function aktifLinkiGuncelle(key) {
+  const kat = sayfaninKategorisi(key);
+  aktifKategoriKey = kat.key;
+  if (kat.sayfalar.includes(key)) KATEGORI_SON_SAYFA.set(kat.key, key);
+
   document.querySelectorAll('#alt-cubuk a').forEach((a) => a.classList.toggle('aktif', a.dataset.key === key));
+
+  // 1. satır: kategori bağlantısını son açılan sayfaya yönlendir ve etkin olanı işaretle
+  document.querySelectorAll('#nav-kategoriler a.kategori-sekme').forEach((a) => {
+    const k = KATEGORILER.find((item) => item.key === a.dataset.kategori);
+    if (k) {
+      const hedef = kategoriHedefSayfasi(k);
+      if (hedef) {
+        a.href = `#${hedef}`;
+        a.dataset.key = hedef;
+      }
+    }
+    const aktif = a.dataset.kategori === kat.key;
+    a.classList.toggle('active', aktif);
+    if (aktif) {
+      a.setAttribute('aria-current', kategoriSayfalari(kat).length <= 1 ? 'page' : 'true');
+    } else {
+      a.removeAttribute('aria-current');
+    }
+  });
+
+  // 2. satır: seçili kategorinin sayfalarını çiz (tek sayfalı kategoride gizli)
+  altSekmeSatiriniCiz(kat.key);
   document.querySelectorAll('#nav a').forEach((a) => {
     const aktif = a.dataset.key === key;
     a.classList.toggle('active', aktif);
@@ -289,81 +491,192 @@ function aktifLinkiGuncelle(key) {
       a.removeAttribute('aria-current');
     }
   });
-  for (const grup of navGruplari()) grup.firstElementChild.classList.toggle('aktif-grup', Boolean(grup.querySelector('a.active')));
+  altSekmeTasmaAyarla();
+
+  // Telefon tam ekran menüdeki etkin sayfa işareti
+  document.querySelectorAll('#tam-menu a.tam-menu-oge').forEach((a) => {
+    const aktif = a.dataset.key === key;
+    a.classList.toggle('active', aktif);
+    if (aktif) a.setAttribute('aria-current', 'page');
+    else a.removeAttribute('aria-current');
+  });
+
+  // Hızlı satış düğmesi satış sayfasında gizlenir
+  const ustHs = document.getElementById('nav-hizli-satis');
+  if (ustHs) ustHs.hidden = key === 'satis';
+  const tamHs = document.getElementById('tam-menu-hizli-satis');
+  if (tamHs) tamHs.hidden = key === 'satis';
+
   document.querySelectorAll('[data-sayfa-eylemi]').forEach((link) => {
     const hedef = link.hash.slice(1).split('?')[0];
     link.hidden = link.dataset.sayfaEylemi !== key || !NAV.some((oge) => oge.key === hedef && menuIcinRolUygunMu(oge));
   });
   // "Yeni satış" yalnız ana sayfanın ana işidir; diğer sayfalarda menüdeki Satış (F2) kullanılır
-  document.getElementById('ez-yeni-satis-btn').hidden = key !== 'anasayfa';
+  const yeniSatis = document.getElementById('ez-yeni-satis-btn');
+  if (yeniSatis) yeniSatis.hidden = key !== 'anasayfa';
   sabitDugmesiniGuncelle(key);
   const sayfaDiger = document.getElementById('sayfa-diger');
-  sayfaDiger.open = false;
-  sayfaDiger.hidden = !sayfaDiger.querySelector('.satir-menu-liste > :not([hidden])');
+  if (sayfaDiger) {
+    sayfaDiger.open = false;
+    sayfaDiger.hidden = !sayfaDiger.querySelector('.satir-menu-liste > :not([hidden])');
+  }
+}
+
+function asistanDugmesiniYerlestir() {
+  const kok = document.getElementById('asistan-pencere');
+  const dugme = document.getElementById('asistan-ac');
+  const yuva = document.getElementById('ust-asistan-yuva');
+  if (!kok || !dugme || !yuva) return;
+  const dar = window.matchMedia('(max-width: 767px)').matches;
+  if (dar) {
+    if (dugme.parentElement !== kok) kok.insertBefore(dugme, kok.firstChild);
+    yuva.hidden = true;
+  } else {
+    if (dugme.parentElement !== yuva) yuva.appendChild(dugme);
+    yuva.hidden = kok.hidden;
+  }
+}
+
+function sekmeOkGezintisi(kutu, e, secici) {
+  if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
+  if (e.target.closest?.('.diger-menu')) return;
+  const ogeler = [...kutu.querySelectorAll(secici)].filter((el) => !el.hidden && !el.closest('[hidden]') && el.getClientRects().length > 0);
+  const i = ogeler.indexOf(e.target.closest(secici));
+  if (i === -1 || !ogeler.length) return;
+  let hedef = i;
+  if (e.key === 'ArrowRight') hedef = (i + 1) % ogeler.length;
+  else if (e.key === 'ArrowLeft') hedef = (i - 1 + ogeler.length) % ogeler.length;
+  else if (e.key === 'Home') hedef = 0;
+  else if (e.key === 'End') hedef = ogeler.length - 1;
+  e.preventDefault();
+  ogeler[hedef].focus();
 }
 
 function ustMenuOlaylariniBagla() {
+  const katNav = document.getElementById('nav-kategoriler');
   const nav = document.getElementById('nav');
   const baglanti = document.getElementById('baglanti-durum');
   const menuyuAc = document.getElementById('menu-ac-btn');
-  const cekmeceEkrani = window.matchMedia('(max-width: 1120px)');
+  const tamMenu = document.getElementById('tam-menu');
+  const tamAra = document.getElementById('tam-menu-ara');
+  const tamKapat = document.getElementById('tam-menu-kapat');
+  const ustHs = document.getElementById('nav-hizli-satis');
+  const ustHsIkon = document.getElementById('ust-hs-ikon');
+  const telefonEkrani = window.matchMedia('(max-width: 767px)');
+
+  if (ustHsIkon) ustHsIkon.innerHTML = Ikon.svg('satis');
 
   function acilirlariKapat(disinda = null) {
-    const cekmeceAcik = document.body.classList.contains('cekmece-acik');
-    // Sabitleme menüyü yeniden çizer; gruplar her seferinde güncel düğümden okunur
-    for (const detay of [...(cekmeceAcik ? [] : navGruplari()), baglanti]) {
+    const diger = document.getElementById('nav-diger');
+    for (const detay of [diger, baglanti]) {
       if (detay?.open && !detay.contains(disinda)) {
-        if (detay.contains(document.activeElement)) detay.querySelector('summary').focus();
+        if (detay.contains(document.activeElement)) detay.querySelector('summary')?.focus();
         detay.open = false;
       }
     }
   }
 
   menuyuAc.innerHTML = Ikon.svg('menu');
-  menuyuAc.addEventListener('click', () => cekmeceAc(true, menuyuAc));
-  document.getElementById('cekmece-perde').addEventListener('click', () => cekmeceAc(false));
-  cekmeceEkrani.addEventListener('change', (e) => {
-    // Dar görünümde çekmece, kırılım bildirimi gelmeden önce açılmış olabilir.
-    if (!e.matches) cekmeceAc(false);
-    acilirlariKapat();
-  });
-  nav.addEventListener('click', (e) => {
-    if (e.target.closest('#nav-hizli-satis')) {
-      cekmeceAc(false);
+  menuyuAc.addEventListener('click', () => tamMenuAc(true, menuyuAc));
+  tamKapat?.addEventListener('click', () => tamMenuAc(false));
+  tamAra?.addEventListener('input', () => tamMenuSuz(tamAra.value));
+  tamMenu?.addEventListener('click', (e) => {
+    if (e.target.closest('#tam-menu-hizli-satis')) {
+      tamMenuAc(false);
       window.EczamHizliSatis?.ac();
       return;
     }
-    if (e.target.closest('#kenar-btn')) {
-      SistemAraclari.kenarDegistir();
+    if (e.target.closest('a[data-key]')) tamMenuAc(false);
+  });
+  tamMenu?.addEventListener('keydown', (e) => {
+    if (e.key !== 'Tab') return;
+    const odaklanabilir = [...tamMenu.querySelectorAll('input, button, a[href]')]
+      .filter((el) => !el.hidden && !el.disabled && !el.closest('[hidden]') && el.getClientRects().length > 0);
+    if (!odaklanabilir.length) return;
+    const ilk = odaklanabilir[0];
+    const son = odaklanabilir.at(-1);
+    if (e.shiftKey && document.activeElement === ilk) {
+      e.preventDefault();
+      son.focus();
+    } else if (!e.shiftKey && document.activeElement === son) {
+      e.preventDefault();
+      ilk.focus();
+    }
+  });
+
+  ustHs?.addEventListener('click', () => window.EczamHizliSatis?.ac());
+
+  katNav?.addEventListener('click', (e) => {
+    if (e.target.closest('[data-kategori-sayac="alis"]') && !e.ctrlKey && !e.metaKey) {
+      e.preventDefault();
+      location.hash = 'faturalar?durum=onay_bekleyen';
       return;
     }
+    if (e.target.closest('a[data-kategori]')) acilirlariKapat();
+  });
+  katNav?.addEventListener('keydown', (e) => sekmeOkGezintisi(katNav, e, 'a.kategori-sekme'));
+
+  nav.addEventListener('click', (e) => {
     if (!e.target.closest('a[data-key]')) return;
     if (e.target.closest('[data-sekme-sayac="faturalar"]') && !e.ctrlKey && !e.metaKey) {
       e.preventDefault();
       location.hash = 'faturalar?durum=onay_bekleyen';
     }
     acilirlariKapat();
-    cekmeceAc(false);
   });
-  // Grup listesi sol menünün yanında, başlığının hizasında açılır; ekrandan taşarsa yukarı alınır
-  nav.addEventListener('toggle', (e) => {
-    const grup = e.target;
-    if (!grup.open || !grup.matches('.nav-grubu') || cekmeceEkrani.matches) return;
-    const liste = grup.lastElementChild;
-    liste.style.top = `${Math.max(8, Math.min(grup.getBoundingClientRect().top, window.innerHeight - liste.offsetHeight - 8))}px`;
-  }, true);
+  nav.addEventListener('keydown', (e) => {
+    const diger = document.getElementById('nav-diger');
+    if (diger?.open && e.target.closest('.diger-menu')) {
+      const ogeler = [...diger.querySelectorAll('.diger-menu a.diger-oge')];
+      const i = ogeler.indexOf(e.target.closest('a.diger-oge'));
+      if (e.key === 'ArrowDown' && ogeler.length) {
+        e.preventDefault();
+        ogeler[(i + 1) % ogeler.length].focus();
+      } else if (e.key === 'ArrowUp' && ogeler.length) {
+        e.preventDefault();
+        ogeler[(i - 1 + ogeler.length) % ogeler.length].focus();
+      } else if (e.key === 'Home' && ogeler.length) {
+        e.preventDefault();
+        ogeler[0].focus();
+      } else if (e.key === 'End' && ogeler.length) {
+        e.preventDefault();
+        ogeler.at(-1).focus();
+      }
+      return;
+    }
+    if (diger && e.target.matches('#nav-diger > summary') && e.key === 'ArrowDown') {
+      e.preventDefault();
+      diger.open = true;
+      diger.querySelector('.diger-menu a.diger-oge')?.focus();
+      return;
+    }
+    sekmeOkGezintisi(nav, e, ':scope > a.alt-sekme, #nav-diger > summary');
+  });
+
+  telefonEkrani.addEventListener('change', (e) => {
+    if (!e.matches) tamMenuAc(false);
+    acilirlariKapat();
+    asistanDugmesiniYerlestir();
+    altSekmeTasmaPlanla();
+  });
+  window.addEventListener('resize', altSekmeTasmaPlanla);
+  document.fonts?.ready?.then(() => altSekmeTasmaPlanla());
+
+  const asistanKok = document.getElementById('asistan-pencere');
+  if (asistanKok && typeof MutationObserver === 'function') {
+    new MutationObserver(asistanDugmesiniYerlestir).observe(asistanKok, { attributes: true, attributeFilter: ['hidden'] });
+  }
+  asistanDugmesiniYerlestir();
+
   baglanti.addEventListener('toggle', () => {
     if (baglanti.open) window.EczamGosterge?.sistemDurumu().catch(() => {});
   });
-  document.addEventListener('focusin', (e) => {
-    if (!nav.contains(e.target)) cekmeceAc(false);
-  });
   document.addEventListener('click', (e) => acilirlariKapat(e.target), true);
-  window.addEventListener('hashchange', () => { acilirlariKapat(); cekmeceAc(false); });
+  window.addEventListener('hashchange', () => { acilirlariKapat(); tamMenuAc(false); });
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       acilirlariKapat();
-      cekmeceAc(false);
+      tamMenuAc(false);
     }
   });
 }
@@ -962,10 +1275,10 @@ async function init() {
     }).catch(() => {});
   }
   document.querySelectorAll('[data-web-dil]').forEach((o) => { o.textContent = WebDil.t(o.dataset.webDil); });
-  for (const id of ['menu-ac-btn', 'zil-btn', 'alt-cubuk', 'ez-top-search']) {
+  for (const id of ['menu-ac-btn', 'zil-btn', 'alt-cubuk', 'ez-top-search', 'nav-kategoriler', 'nav', 'nav-hizli-satis', 'tam-menu', 'tam-menu-ara', 'tam-menu-kapat']) {
     const eleman = document.getElementById(id);
     if (!eleman) continue;
-    for (const attr of ['title', 'aria-label']) if (eleman.hasAttribute(attr)) eleman.setAttribute(attr, WebDil.t(eleman.getAttribute(attr)));
+    for (const attr of ['title', 'aria-label', 'placeholder']) if (eleman.hasAttribute(attr)) eleman.setAttribute(attr, WebDil.t(eleman.getAttribute(attr)));
   }
   const dilBtn = document.getElementById('dil-btn');
   dilBtn.textContent = WebDil.dil === 'en' ? 'Language · Türkçe' : 'Dil · English';
@@ -1222,6 +1535,7 @@ async function init() {
   TelefonEslesme.baslat(CURRENT_USER);
   SistemAraclari.baslat(CURRENT_USER);
   window.AsistanPenceresi.baslat(NAV.filter(menuIcinRolUygunMu).map(({ key }) => key));
+  asistanDugmesiniYerlestir();
   rotayiRenderEt();
   SurumNotlari.baslat(CURRENT_USER);
   Guncelleme.baslat(CURRENT_USER);

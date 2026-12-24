@@ -85,8 +85,8 @@ for (const [en, boy] of [[390, 844], [683, 384], [1100, 768], [1366, 768], [1920
     await girisYap(page.request, eczam);
     const cizilsin = sayfaBekleyici(page);
     await page.goto(eczam.base + '/#anasayfa');
-    await expect(page.locator('#nav a').first()).toBeAttached();
-    const sayfalar = await page.evaluate(() => [...new Set([...document.querySelectorAll('#nav a[data-key]')].map((a) => a.dataset.key))]);
+    await expect(page.locator('#tam-menu a[data-key]').first()).toBeAttached();
+    const sayfalar = await page.evaluate(() => [...new Set([...document.querySelectorAll('#tam-menu a[data-key]')].map((a) => a.dataset.key))]);
     expect(sayfalar.length).toBeGreaterThan(50);
     const sorunlar = [];
     const bakilanlar = {};
@@ -94,7 +94,7 @@ for (const [en, boy] of [[390, 844], [683, 384], [1100, 768], [1366, 768], [1920
     for (const sayfa of sayfalar) {
       app.locals.apiSinirlayici.sifirla();
       await page.evaluate((k) => { location.hash = k; }, sayfa);
-      await expect(page.locator(`#nav a[data-key="${sayfa}"]`)).toHaveAttribute('aria-current', 'page');
+      await expect(page.locator(`.ust-nav a[data-key="${sayfa}"][aria-current="page"]`)).toHaveCount(1);
       await cizilsin(sayfa);
       await page.evaluate(() => { document.activeElement?.blur?.(); window.scrollTo(0, 0); });
       const { sorun, bakilan } = await ortulenler(page);

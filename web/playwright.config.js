@@ -14,6 +14,7 @@ module.exports = defineConfig({
   projects: [
     { name: 'web', testMatch: [
       'sade-tasarim.spec.js',
+      'ust-sekme.spec.js',
       'tiklanabilirlik.spec.js',
       'kasa-okutma.spec.js',
       'fatura-bekleyen-suzgec.spec.js',
