@@ -180,7 +180,7 @@ router.get('/kar-zarar', (req, res) => {
     sql += ' AND sa.sube_id = ?';
     params.push(subeId);
   }
-  sql += ' GROUP BY tarih';
+  sql += ' GROUP BY 1'; // "tarih" yazılırsa saniyeli sütuna göre gruplar, günün yalnız son satışı kalır
 
   const satisSatirlari = db.prepare(sql).all(...params);
 
@@ -218,7 +218,7 @@ router.get('/kar-zarar', (req, res) => {
     iadeSql += ' AND i.sube_id = ?';
     iadeParams.push(subeId);
   }
-  iadeSql += ' GROUP BY tarih';
+  iadeSql += ' GROUP BY 1';
   const iadeSatirlari = db.prepare(iadeSql).all(...iadeParams);
 
   const bosGun = (tarih) => ({ tarih, toplam_satis: 0, toplam_iade: 0, toplam_maliyet: 0, kar: 0, toplam_gider: 0 });

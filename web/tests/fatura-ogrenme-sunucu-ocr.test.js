@@ -14,7 +14,7 @@ process.env.ECZAM_FATURA_KUYRUK_DIZINI = path.join(GECICI, 'kuyruk');
 process.env.ECZAM_AI_ANAHTAR_DOSYASI = path.join(GECICI, 'olmayan-ayar');
 delete process.env.OPENAI_API_KEY;
 
-const { sunucuBaslat, girisliIstemci } = require('./helpers');
+const { sunucuBaslat, girisliIstemci, okumaBitince } = require('./helpers');
 const app = require('../server/app');
 const { db } = require('../server/db');
 const M = require('../server/faturaKisiselMaske');
@@ -205,7 +205,8 @@ test('sunucu OCR: faturanın kayıtlı VKN’siyle karşılaştırılır, yalnı
   process.env.ANTHROPIC_API_KEY = ['test', 'test', 'test'].join('-');
   let no;
   let farkli = false;
-  app.locals.faturaSayfaOcr = async () => sahteSayfa(ocrMetni(no).filter((s) => !s.startsWith('VKN:')));
+  let okunur = false;
+  app.locals.faturaSayfaOcr = async () => sahteSayfa(okunur ? ocrMetni(no).filter((s) => !s.startsWith('VKN:')) : ['zzz yyy xxx', 'www vvv uuu ttt']);
   app.locals.faturaOkuyucu = async () => ({ okuyan: 'test', veri: yzCevabi(no, { tedarikci_vkn: null, toplam: farkli ? 999 : 550 }) });
   const log = t.mock.method(console, 'log', () => {});
   const s = await sunucuBaslat();
@@ -223,9 +224,11 @@ test('sunucu OCR: faturanın kayıtlı VKN’siyle karşılaştırılır, yalnı
   for (let i = 1; i <= 4; i++) {
     no = `Y${i}`;
     farkli = i === 4;
+    okunur = false;
     const r = await eczaci.post('/api/faturalar', { sayfalar: [SAYFA(no)] });
     assert.equal(r.status, 201);
-    assert.equal(r.data.durum, 'bekliyor');
+    assert.equal((await okumaBitince(eczaci, r.data.id)).durum, 'bekliyor');
+    okunur = true;
     db.prepare('UPDATE faturalar SET tedarikci_vkn = ? WHERE id = ?').run(vkn, r.data.id);
     assert.equal((await eczaci.post(`/api/faturalar/${r.data.id}/yeniden-oku`, { dis_aktarim_onayi: true })).status, 202);
     await bekle(async () => (await eczaci.get(`/api/faturalar/${r.data.id}`)).data.durum !== 'okunuyor');

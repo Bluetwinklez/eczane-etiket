@@ -109,9 +109,15 @@ function belgeAdaylari(subeId, baslik, { haricId = 0, ozet, kalemler = [] } = {}
     }
     if (yeni.ettn && eski.ettn) continue; // Eşleşen ETTN yukarıda ele alındı.
     const { ayni, ortakSayfa } = ozet ? gorselEslesme(ozet, kayit) : {};
+    // Bir tarafın vergi numarası, tarihi ya da adı okunamamış: resmi numara ve kuruşu kuruşuna aynı tutar güçlü ama tek
+    // başına kesin değildir (tarih eşleşmesi doğrulanamadı); stok otomatik girmez, kararı kullanıcı verir.
+    const eksikBilgiliAyniBelge = ayniNo && ayniToplam && (!yeni.vkn || !eski.vkn) && /^[A-Z0-9]{3}\d{13}$/.test(ocrKimligi(yeni.no));
     if (ayni) kesin.push({ kayit, neden: 'dosya' });
     else if (ayniNo && (ayniVkn || (yeni.ad && yeni.ad === eski.ad))) olasi.push({ kayit, neden: 'belge_bilgileri' });
-    else if (ortakSayfa) olasi.push({ kayit, neden: 'ortak_sayfa' });
+    else if (eksikBilgiliAyniBelge) {
+      olasi.push({ kayit, neden: 'belge_bilgileri', eksikKimlik: true });
+      uyarilar.push(`Aynı fatura numarası ve tutarda başka bir fatura var (#${kayit.id}); mükerrer olabilir.`);
+    } else if (ortakSayfa) olasi.push({ kayit, neden: 'ortak_sayfa' });
     else if (ayniTarih && ayniToplam && (ayniVkn || (yeni.ad && yeni.ad === eski.ad)) && benzerSatirlar(satirlar, kayit.id)) {
       olasi.push({ kayit, neden: 'urun_satirlari' });
     }

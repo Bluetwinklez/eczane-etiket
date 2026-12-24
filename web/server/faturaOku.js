@@ -643,7 +643,7 @@ const vt = () => require('./db').db;
 const KAYNAK_YOLLARI = ['xml', 'pdf_metin', 'qr', 'ocr', 'yapay_zeka', 'elle'];
 const ISLEM_YOLLARI = ['xml', 'pdf_metin', 'qr', 'ocr', 'yapay_zeka'];
 // Okuma işlem kaydında yalnız bu sabit kodlar tutulur; hata iletisi (belge metni içerebilir) yazılmaz.
-const OKUMA_HATA_KODLARI = new Set(['metin_yok', 'saglayici_hatasi', 'saglayici_reddi', 'yanit_bozuk', 'kota', 'anahtar', 'cok_uzun', 'onay_yok', 'maskelenemedi', 'bilinmeyen']);
+const OKUMA_HATA_KODLARI = new Set(['metin_yok', 'saglayici_hatasi', 'saglayici_reddi', 'yanit_bozuk', 'kota', 'anahtar', 'cok_uzun', 'onay_yok', 'maskelenemedi', 'kayit_hatasi', 'bilinmeyen']);
 const MOTOR_DESENI = /^[a-z0-9.+_-]{1,40}$/i;
 const sayiMi = (n) => typeof n === 'number' && Number.isFinite(n);
 
@@ -841,7 +841,7 @@ function disAktarimOnayiKullan(faturaId, onayId) {
 }
 
 const faturaOkuExports = {
-  qrCoz, sayiCoz, normalize, qrUygula, kontrolEt, tutarsizAlanlar, kdvDilimleriCoz, vadeTamamla, duzeltmeHatasi, yapayZekaIleOku, kalemGuveni, SEMA,
+  qrCoz, sayiCoz, normalize, qrUygula, kontrolEt, satirTutariUyusuyor, tutarsizAlanlar, kdvDilimleriCoz, vadeTamamla, duzeltmeHatasi, yapayZekaIleOku, kalemGuveni, SEMA,
   yapisalKaynaklar, kaynaklariYaz, elleDuzeltmeKaynaklari, guncelKaynaklar, kaynakGecmisi, okumaKaydiYaz, kaynakOzeti,
   okumaKayitlari, okumaHataKodu, disAktarimOnayiEkle, disAktarimOnayiKullan
 };

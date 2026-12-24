@@ -2,6 +2,7 @@
 // Burada yalniz yerel sorgu, mesaj dogrulama ve sunucu model ayarlari bulunur.
 const { iptalsizSatis } = require('./satisIptali');
 const { db } = require('./db');
+const { netCiro } = require('./netCiro');
 const { sqlSaatFarki, yerelGun } = require('./zaman');
 const { ASISTAN_SATIS_KOSULU } = require('./kisiselVeriMaske');
 const { anahtarBilgisi } = require('./asistanAnahtar');
@@ -17,9 +18,10 @@ function pencereEtkinMi() {
 
 const yuvarla = (n) => Math.round((Number(n) || 0) * 100) / 100;
 
-function satisOzeti(subeId, gun) {
+// geri: dönemin son günü bugünden kaç gün önce (dün, geçen hafta, geçen ay)
+function satisOzeti(subeId, gun, geri = 0) {
   const fark = sqlSaatFarki();
-  const bugun = yerelGun();
+  const bugun = yerelGun(-geri);
   const aralik = `-${Math.max(0, gun - 1)} days`;
   const odemeSuzgeci = ASISTAN_SATIS_KOSULU + ` AND ${iptalsizSatis('sa')}`;
   const toplam = db
@@ -30,13 +32,13 @@ function satisOzeti(subeId, gun) {
     .get(subeId, fark, bugun, aralik, bugun);
   const kar = db
     .prepare(
-      `SELECT COALESCE(SUM(sk.ara_toplam - sk.adet * COALESCE(sk.alis_fiyati, 0)), 0) AS kar FROM satis_kalemleri sk
+      `SELECT COALESCE(SUM(${netCiro()} - sk.adet * COALESCE(sk.alis_fiyati, 0)), 0) AS kar FROM satis_kalemleri sk
        JOIN satislar sa ON sa.id = sk.satis_id WHERE sa.sube_id = ? AND date(sa.tarih, ?) BETWEEN date(?, ?) AND ?${odemeSuzgeci}`
     )
     .get(subeId, fark, bugun, aralik, bugun).kar;
   const enCok = db
     .prepare(
-      `SELECT sk.ilac_adi AS ad, SUM(sk.adet) AS adet, ROUND(SUM(sk.ara_toplam), 2) AS tutar FROM satis_kalemleri sk
+      `SELECT sk.ilac_adi AS ad, SUM(sk.adet) AS adet, ROUND(SUM(${netCiro()}), 2) AS tutar FROM satis_kalemleri sk
        JOIN satislar sa ON sa.id = sk.satis_id WHERE sa.sube_id = ? AND date(sa.tarih, ?) BETWEEN date(?, ?) AND ?${odemeSuzgeci}
        GROUP BY sk.ilac_id ORDER BY adet DESC LIMIT 5`
     )
@@ -58,7 +60,9 @@ function mesajlariHazirla(girdi) {
   const temiz = girdi
     .filter((m) => m && (m.rol === 'kullanici' || m.rol === 'asistan') && typeof m.metin === 'string' && m.metin.trim())
     .slice(-EN_FAZLA_MESAJ)
-    .map((m) => ({ role: m.rol === 'kullanici' ? 'user' : 'assistant', content: m.metin.trim().slice(0, EN_UZUN_METIN) }));
+    .map((m) => ({ role: m.rol === 'kullanici' ? 'user' : 'assistant', content: m.metin.trim().slice(0, EN_UZUN_METIN),
+      // Serbest sohbet açıkken yazılmış ileti; işareti olmayan geçmiş dış hizmete hiç verilmez.
+      ...(m.serbest === true && { serbest: true }) }));
   while (temiz.length && temiz[0].role !== 'user') temiz.shift();
   if (!temiz.length || temiz[temiz.length - 1].role !== 'user') return null;
   return temiz;

@@ -12,7 +12,8 @@ delete process.env.ANTHROPIC_API_KEY;
 delete process.env.OPENAI_API_KEY;
 delete process.env.ANTHROPIC_AUTH_TOKEN;
 
-const { sunucuBaslat, girisliIstemci } = require('./helpers');
+const { sunucuBaslat, girisliIstemci, bilgisizSayfaOcr, okumaBitince } = require('./helpers');
+require('../server/app').locals.faturaSayfaOcr = bilgisizSayfaOcr();
 const { db } = require('../server/db');
 
 function sentetikJpeg(dolgu) {
@@ -47,7 +48,8 @@ test('ETTN olmayan fatura fotograf gonderimi ayni Idempotency-Key ile tekrarland
   const ilk = await eczaci.post('/api/faturalar', govde, { 'Idempotency-Key': anahtar });
   assert.equal(ilk.status, 201, JSON.stringify(ilk.data));
   assert.ok(Number.isInteger(ilk.data.id) && ilk.data.id > 0);
-  assert.equal(ilk.data.durum, 'bekliyor');
+  assert.equal(ilk.data.durum, 'okunuyor');
+  assert.equal((await okumaBitince(eczaci, ilk.data.id)).durum, 'bekliyor');
   assert.equal(ilk.headers.get('Idempotency-Replayed'), null);
 
   const tekrar = await eczaci.post('/api/faturalar', govde, { 'Idempotency-Key': anahtar });

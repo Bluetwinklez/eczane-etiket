@@ -10,7 +10,8 @@ process.env.ECZAM_AI_ANAHTAR_DOSYASI = path.join(klasor, 'olmayan-ayar');
 delete process.env.OPENAI_API_KEY;
 delete process.env.ANTHROPIC_API_KEY;
 
-const { sunucuBaslat, girisliIstemci } = require('./helpers');
+const { sunucuBaslat, girisliIstemci, bilgisizSayfaOcr, okumaBitince } = require('./helpers');
+require('../server/app').locals.faturaSayfaOcr = bilgisizSayfaOcr();
 const { db } = require('../server/db');
 const { yedekVerisi, geriYukle } = require('../server/yedek');
 
@@ -58,6 +59,7 @@ async function xmlGonder(istemci, no, ettn, ek = '') {
 test('fotoğraf, PDF sayfaları ve XML aynı kimliği ve tek stok/cari hareketini kullanır', async () => {
   const foto = await e.post('/api/faturalar', { sayfalar: [sayfa(1)], qr: qr(NO) });
   assert.equal(foto.status, 201);
+  await okumaBitince(e, foto.data.id);
   const pdf = await e.post('/api/faturalar', { belge_kaynagi: 'pdf', sayfalar: [sayfa(2)], qr: qr(NO) });
   const xmlSonuc = await xmlGonder(e, NO, ETTN);
   for (const sonuc of [pdf, xmlSonuc]) {
@@ -154,6 +156,7 @@ test('fotoğraf okunduktan sonra aynı fotoğraf kimliksiz tekrar gönderilirse 
   const gorsel = sayfa(5);
   const ilk = await e.post('/api/faturalar', { sayfalar: [gorsel] });
   assert.equal(ilk.status, 201);
+  await okumaBitince(e, ilk.data.id);
   assert.equal((await e.put('/api/faturalar/' + ilk.data.id, { fatura_no: 'DNM2026000000005', tarih: TARIH })).status, 200);
   const tekrar = await e.post('/api/faturalar', { sayfalar: [gorsel] });
   assert.equal(tekrar.status, 409);

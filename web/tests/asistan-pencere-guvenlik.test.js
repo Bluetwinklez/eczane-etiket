@@ -52,7 +52,8 @@ function ortam(t, saglayici = 'anthropic') {
     INSERT INTO faturalar VALUES (1,'alis','2026-12-11',NULL,5000,'TRY','2026-12-11 13:00:00');
     CREATE TABLE satislar(id INTEGER PRIMARY KEY, sube_id INTEGER, odeme_tipi TEXT, toplam_tutar REAL, tarih TEXT,
       musteri_id INTEGER, sgk_recete INTEGER DEFAULT 0, sigorta_tutari REAL DEFAULT 0,
-      recete_no TEXT, recete_turu TEXT, recete_tarihi TEXT, doktor_adi TEXT, hasta_tc TEXT, iptal_tarihi TEXT);
+      recete_no TEXT, recete_turu TEXT, recete_tarihi TEXT, doktor_adi TEXT, hasta_tc TEXT, iptal_tarihi TEXT,
+      ara_toplam REAL DEFAULT 0, kampanya_indirimi REAL DEFAULT 0, indirim_tutari REAL DEFAULT 0, puan_indirimi REAL DEFAULT 0);
     INSERT INTO satislar(id,sube_id,odeme_tipi,toplam_tutar,tarih,musteri_id) VALUES
       (1,1,'nakit',125,'2026-12-11 12:00:00',NULL), (2,2,'nakit',900,'2026-12-11 12:00:00',NULL),
       (3,1,'veresiye',8000,'2026-12-11 12:00:00',NULL), (4,1,'nakit',7000,'2026-12-11 12:00:00',99),
@@ -83,7 +84,8 @@ function ortam(t, saglayici = 'anthropic') {
   const anahtar = { anahtarBilgisi: () => ({ saglayici, anahtar: 'sentetik-anahtar', model: 'sentetik-model' }) };
   const oneriler = { oneriler: cagrilamaz, rolIcinSuz: cagrilamaz, maliyetGorebilirMi: (rol) => ['admin', 'eczaci'].includes(rol) };
   const asistan = modul('asistan.js', { ...sdk, './db': dbModul, './oneriler': oneriler,
-    './zaman': zaman, './kisiselVeriMaske': maske, './asistanAnahtar': anahtar, './satisIptali': require('../server/satisIptali') });
+    './zaman': zaman, './kisiselVeriMaske': maske, './asistanAnahtar': anahtar, './satisIptali': require('../server/satisIptali'),
+    './netCiro': require('../server/netCiro') });
   if (saglayici === null) asistan.asistanEtkinMi = () => false;
   const katalog = modul('katalog.js', { './db': dbModul, './zaman': zaman,
     './aramaMetni': { sqlTurkceKucuk: (alan) => `lower(${alan})` } });

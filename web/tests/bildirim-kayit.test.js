@@ -2,7 +2,7 @@
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 const test = require('node:test');
-const { sunucuBaslat, girisliIstemci, sahteSayfaOcr } = require('./helpers');
+const { sunucuBaslat, girisliIstemci, sahteSayfaOcr, bilgisizSayfaOcr } = require('./helpers');
 const app = require('../server/app');
 const { db } = require('../server/db');
 const push = require('../server/push');
@@ -109,6 +109,8 @@ test('yapay zekâ okuması bitince ya da okunamayınca fatura numarası bildirim
       [8, async () => ({ okuyan: 'test', veri: { baslik: { fatura_no: 'SENTETIK-BK', tarih: '2026-12-19' }, kalemler: [] } }), 'fatura'],
       [9, async () => { throw new Error('Sentetik okuma kesintisi'); }, 'fatura_hata']
     ]) {
+      // Yerelde de okunamayan sayfa: yapay zekâ hatası hata bildirimi olarak kalır
+      if (tur === 'fatura_hata') app.locals.faturaSayfaOcr = bilgisizSayfaOcr();
       cagrilar.length = 0;
       app.locals.faturaOkuyucu = okuyucu;
       const yukle = await e.post('/api/faturalar', { sayfalar: [sayfa(dolgu)], dis_aktarim_onayi: true });

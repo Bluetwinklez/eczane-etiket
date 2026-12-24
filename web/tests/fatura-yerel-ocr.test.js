@@ -9,7 +9,8 @@ process.env.ECZAM_FATURA_KLASORU = path.join(GECICI, 'gorseller');
 process.env.ECZAM_FATURA_OZGUN_DIZINI = path.join(GECICI, 'ozgun');
 test.after(() => fs.rmSync(GECICI, { recursive: true, force: true }));
 
-const { sunucuBaslat, girisliIstemci } = require('./helpers');
+const { sunucuBaslat, girisliIstemci, bilgisizSayfaOcr, okumaBitince } = require('./helpers');
+require('../server/app').locals.faturaSayfaOcr = bilgisizSayfaOcr();
 const { db } = require('../server/db');
 const { qrCoz, kalemGuveni, normalize, duzeltmeHatasi } = require('../server/faturaOku');
 const Barkod = require('../public/js/barkod');
@@ -1170,10 +1171,11 @@ test('API yerel-oku: yetki, sube, bozuk girdi, koruma ve guven bayraklari', asyn
     const kasiyer = await girisliIstemci(s.base, 'kasiyer');
     const parol = (await eczaci.get('/api/ilaclar')).data.find((i) => i.ad.startsWith('Parol'));
 
-    // 1) AI kapaliyken ocr_metin olmadan eski davranis korunur (bekliyor)
+    // 1) AI kapaliyken ocr_metin olmadan sunucu yerelde okur; okunamazsa bekliyor'da kalir
     const bosFoto = await eczaci.post('/api/faturalar', { sayfalar: [SAYFA] });
     assert.equal(bosFoto.status, 201);
-    assert.equal(bosFoto.data.durum, 'bekliyor');
+    assert.equal(bosFoto.data.durum, 'okunuyor');
+    assert.equal((await okumaBitince(eczaci, bosFoto.data.id)).durum, 'bekliyor');
 
     // Bozuk sayfa numarasi 404 doner (500 degil)
     assert.equal((await eczaci.get(`/api/faturalar/${bosFoto.data.id}/sayfa/0`)).status, 404);
@@ -1599,7 +1601,7 @@ test('Paket 18 API: kaynaklar sayfa ve konumla saklanır, düzeltme eski kaynağ
 test('Paket 18 kabul 3: belge bazında onay yoksa dış istemci çağrılmaz; hata günlüğü ve işlem kaydında belge metni ve kimlik alanı yok', async () => {
   process.env.ANTHROPIC_API_KEY = ['test', 'test', 'test'].join('-');
   const app = require('../server/app');
-  app.locals.faturaSayfaOcr = require('./helpers').sahteSayfaOcr();
+  app.locals.faturaSayfaOcr = require('./helpers').bilgisizSayfaOcr();
   let cagri = 0;
   const GIZLI_VKN = '5555555555';
   const GIZLI_NO = 'GZL2026000000560';
@@ -1616,7 +1618,8 @@ test('Paket 18 kabul 3: belge bazında onay yoksa dış istemci çağrılmaz; ha
     const sayfa = (n) => `data:image/jpeg;base64,${Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(300, n), Buffer.from([0xff, 0xd9])]).toString('base64')}`;
     const r = await eczaci.post('/api/faturalar', { sayfalar: [sayfa(31)] });
     assert.equal(r.status, 201);
-    assert.deepEqual([r.data.durum, r.data.dis_aktarim_onayi_gerekli], ['bekliyor', true]);
+    assert.deepEqual([r.data.durum, r.data.dis_aktarim_onayi_gerekli], ['okunuyor', true]);
+    assert.equal((await okumaBitince(eczaci, r.data.id)).durum, 'bekliyor');
     assert.equal((await eczaci.post('/api/faturalar', { sayfalar: [sayfa(32)], dis_aktarim_onayi: 'evet' })).status, 400);
     const yeniden = await eczaci.post(`/api/faturalar/${r.data.id}/yeniden-oku`, {});
     assert.deepEqual([yeniden.status, yeniden.data.kod], [409, 'dis_aktarim_onayi_gerekli']);
@@ -1640,7 +1643,7 @@ test('Paket 18 kabul 3: belge bazında onay yoksa dış istemci çağrılmaz; ha
     for (const gizli of [GIZLI_VKN, GIZLI_NO, 'DENEME URUN']) assert.ok(!gunluk.includes(gizli), `günlükte ${gizli} yok`);
     const kayitlar = db.prepare('SELECT * FROM fatura_okuma_kayitlari WHERE fatura_id = ? ORDER BY id').all(r.data.id);
     assert.deepEqual(kayitlar.map((k) => [k.yol, k.durum, k.hata_kodu]), [
-      ['yapay_zeka', 'onay_yok', 'onay_yok'], ['yapay_zeka', 'onay_yok', 'onay_yok'], ['yapay_zeka', 'hata', 'saglayici_hatasi']
+      ['yapay_zeka', 'onay_yok', 'onay_yok'], ['ocr', 'bos', 'metin_yok'], ['yapay_zeka', 'onay_yok', 'onay_yok'], ['yapay_zeka', 'hata', 'saglayici_hatasi']
     ]);
     const tumu = JSON.stringify(db.prepare('SELECT * FROM fatura_okuma_kayitlari').all());
     for (const gizli of [GIZLI_VKN, GIZLI_NO, 'DENEME', '1111111111', 'DNM2026']) assert.ok(!tumu.includes(gizli), `işlem kaydında ${gizli} yok`);

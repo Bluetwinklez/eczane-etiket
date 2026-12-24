@@ -7,6 +7,7 @@ const { gecerliGun, yerelGun } = require('./zaman');
 const { kampanyaKontrolMaddesi } = require('./tedarikKampanyasi');
 const { satirAdaylari, sablonKarsilastir, tedarikciAnahtari } = require('./faturaEslesme');
 const { koliTuru, carpanOku } = require('./koliCarpani');
+const { belgeAdaylari } = require('./faturaKimligi');
 const { ayOku, sktDurumu } = require('./sktUyari');
 
 const y2 = (n) => Math.round(n * 100) / 100;
@@ -217,6 +218,11 @@ function kontrolListesi(fatura, kalemler) {
           kurallar.push(kural('KIMLIK_AYNI_NUMARA', 'kritik', detay[detay.length - 1]));
         }
       }
+    }
+    // Bir tarafın vergi numarası okunamamış: resmi numara ve tutar aynıysa onaydan önce işaretlenmesi gerekir
+    for (const { kayit: x } of no ? belgeAdaylari(fatura.sube_id, fatura, { haricId: fatura.id || 0 }).olasi.filter((a) => a.eksikKimlik) : []) {
+      detay.push(`Aynı numara ve tutar #${x.id} numaralı faturada da var${x.tarih ? ` (${x.tarih})` : ''}; vergi numarası birinde okunamadığı için kesin değil, belgeleri karşılaştırın.`);
+      kurallar.push(kural('KIMLIK_AYNI_NUMARA', 'kritik', detay[detay.length - 1]));
     }
     if (bilgi) kurallar.push(kural('KIMLIK_TEDARIKCI_YOK', 'bilgi', bilgi));
     maddeler.push({ kod: 'mukerrer', grup: 'kimlik', seviye: enAgir(kurallar), kurallar, baslik: 'Bu fatura daha önce girilmemiş', sorun_baslik: 'Bu fatura numarası daha önce girilmiş olabilir', sorun: detay.length > 0, detay: kisalt(detay), ...(bilgi ? { bilgi } : {}) });

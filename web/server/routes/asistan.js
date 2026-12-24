@@ -7,7 +7,7 @@ const { baseDb, dbContext } = require('../db');
 const { aracAkisiOlustur } = require('../asistan/aracAkisi');
 const { etiketKuyrugu, etiketKuyruguTemizle } = require('../asistan/aracKaydi');
 const { sinirYaniti } = require('../apiSinirlayici');
-const { kapaliKategoriler, izinleriOku, izinleriYaz } = require('../asistan/izinler');
+const { kapaliKategoriler, izinleriOku, izinleriYaz, serbestSohbetOku, serbestSohbetYaz } = require('../asistan/izinler');
 
 const router = express.Router();
 const aracAkislari = new WeakMap();
@@ -72,6 +72,16 @@ router.put('/izinler', requireRole('admin'), izinRotasi((req, res, subeId) => {
   res.json({ subeId, ...izinleriYaz(subeId, req.body.surum, kapali) });
 }, true));
 
+// Serbest sohbet izni: yalnız yönetici, yalnız kendi şubesi. Kapatma bir sonraki adımda geçerlidir (pencere.js denetler).
+router.get('/serbest-sohbet', requireRole('admin'), izinRotasi((_req, res, subeId) => {
+  res.json({ ...serbestSohbetOku(subeId), anahtarVar: asistanEtkinMi() });
+}));
+router.put('/serbest-sohbet', requireRole('admin'), izinRotasi((req, res, subeId) => {
+  if (!govdeMi(req.body, ['acik']) || typeof req.body.acik !== 'boolean') return res.status(400).json({ error: 'Geçersiz serbest sohbet ayarı' });
+  if (req.body.acik && demoAcikMi()) return res.status(403).json({ error: 'Demo sunucusunda serbest sohbet açılamaz.' });
+  res.json({ ...serbestSohbetYaz(subeId, req.body.acik, req.user), anahtarVar: asistanEtkinMi() });
+}, true));
+
 router.get('/araclar', aracRotasi((req, res, akis) => {
   const { q = '' } = req.query;
   if (typeof q !== 'string' || q.length > 120) return res.status(400).json({ error: 'Geçersiz arama' });
@@ -133,11 +143,14 @@ function sinirAsildiMi(kullaniciId, simdi = Date.now()) {
   return 0;
 }
 
+const serbestAcikMi = (user) => asistanEtkinMi() && serbestSohbetOku(user.sube_id).acik;
+
 router.get('/durum', (req, res) => {
+  const serbest = serbestAcikMi(req.user) && { serbest: true };
   if (req.query.pencere === '1') {
-    return res.set('Cache-Control', 'no-store').json({ etkin: pencereEtkinMi(), yerel: true, saglayici: 'anthropic' });
+    return res.set('Cache-Control', 'no-store').json({ etkin: pencereEtkinMi(), yerel: true, saglayici: 'anthropic', ...serbest });
   }
-  res.json({ etkin: asistanEtkinMi(), saglayici: anahtarBilgisi().saglayici });
+  res.json({ etkin: asistanEtkinMi(), saglayici: anahtarBilgisi().saglayici, ...serbest });
 });
 
 // ---- Yapay zeka baglantisi (yalnizca yonetici) ----
@@ -196,13 +209,15 @@ router.post('/', async (req, res) => {
     res.setHeader('Retry-After', String(bekle));
     return res.status(429).json({ error: `Çok fazla soru gönderildi. ${Math.ceil(bekle / 60)} dakika sonra tekrar deneyin.` });
   }
+  // Açık yerel istek ve serbest sohbeti bilmeyen eski telefon sürümü izin açıkken de dışarı çıkmaz.
+  const serbest = (pencere ? req.body.yerel !== true : mobilYerel && req.body.serbest === true) && serbestAcikMi(req.user);
   try {
     const { pencereyeSor } = require('../asistan/pencere');
     const client = req.app.locals.asistanIstemcisi;
     // Eksik, false veya başka pencere değeri de aynı güvenlik sınırından geçer.
     // Eski mobil yanıt sözleşmesi korunur; yazma/onay yolu yalnız pencereye açık.
     const yerel = mobilYerel || (pencere && (req.body.yerel === true || !pencereEtkinMi()));
-    const cevap = await pencereyeSor({ ...istekAkisi(req), mesajlar, client, yerel, disKotaAl: res.locals.asistanDisKotasiAl,
+    const cevap = await pencereyeSor({ ...istekAkisi(req), mesajlar, client, yerel, serbest, disKotaAl: res.locals.asistanDisKotasiAl,
       eski: !pencere, onayBaglami: pencere ? req.body.onayBaglami : undefined });
     if (cevap.saglayiciBekleme) {
       return sinirYaniti(res, cevap.saglayiciBekleme, pencere ? { disKotaDoldu: true } : undefined);
@@ -210,14 +225,16 @@ router.post('/', async (req, res) => {
     res.json(pencere ? cevap : {
       yanit: cevap.yanit, urunler: cevap.urunler ?? [],
       ...(mobilYerel && cevap.rapor && { rapor: cevap.rapor }),
-      ...(mobilYerel && cevap.netlestir && { netlestir: true })
+      ...(mobilYerel && cevap.netlestir && { netlestir: true }),
+      ...(mobilYerel && { kaynak: cevap.kaynak }),
+      ...(mobilYerel && Object.fromEntries(['secenekler', 'sayfa', 'uyari'].filter((k) => cevap[k]).map((k) => [k, cevap[k]])))
     });
   } catch (err) {
     if (err.status === 403 && !turu(err, 'APIError')) return res.status(403).json({ error: 'Asistan oturumunun yetkisi değişti.' });
-    if (pencere && (turu(err, 'AuthenticationError') || turu(err, 'PermissionDeniedError') || turu(err, 'APIConnectionError'))) {
+    if (pencere && !serbest && (turu(err, 'AuthenticationError') || turu(err, 'PermissionDeniedError') || turu(err, 'APIConnectionError'))) {
       return res.status(503).json({ kapali: true });
     }
-    const saglayici = pencere ? 'anthropic' : anahtarBilgisi().saglayici || 'anthropic';
+    const saglayici = pencere && !serbest ? 'anthropic' : anahtarBilgisi().saglayici || 'anthropic';
     if (turu(err, 'AuthenticationError') || turu(err, 'PermissionDeniedError')) {
       return res.status(503).json({ error: 'Yapay zeka anahtarı geçersiz. Yöneticiye bildirin.' });
     }

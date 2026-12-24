@@ -193,8 +193,74 @@
     return { x0, y0, x1, y1 };
   }
 
+  // Tablo hücresinde alt alta yazılan (sarılan) ürün adı: parçaları okuma sırasıyla kendi satırına toplar. Sayılar hücrede
+  // dikey ortalandığı için adın satırları sayı satırının üstüne, altına ya da aynı hizaya düşebilir. Parça, kendi sütununda
+  // en yakın yazının satırına aittir (hücre içi aralık hücreler arasından dardır); yakınlık belirgin değilse dokunulmaz.
+  const TUTAR_KUTUSU = /^\S{1,12}[.,]\S{2}$/;
+  const AD_DISI = /[:=]|\d{2}[./-]\d{2}[./-]\d{2,4}|(?:^|\s)(?:TOPLAM|YALN[Iİ]Z|KDV|MATRAH|[Iİ]SKONTO|[Iİ]BAN|VADE|NOT|LOT|PART[Iİ]|SKT|SER[Iİ]|BARKOD|GT[Iİ]N|SAYFA|TESL[Iİ]M)(?=[\s.]|$)/;
+  const harfSay = (m) => (m.match(/\p{L}/gu) || []).length;
+  function sarilanAdlariTopla(gruplar, orta) {
+    const ortak = (a, b) => Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
+    const ayniSutun = (a, b) => ortak(a, b) > Math.min(a.w, b.w) * 0.5;
+    for (const g of gruplar) {
+      const tutar = g.k.filter((k) => TUTAR_KUTUSU.test(k.metin) && /\d/.test(k.metin));
+      if (tutar.length < 2) continue;
+      const solu = Math.min(...tutar.map((k) => k.x));
+      const adlar = g.k.filter((k) => !tutar.includes(k) && k.x < solu && harfSay(k.metin) >= 2);
+      // Adın sütunu: satırdaki en geniş yazı kutusu
+      if (adlar.length) g.ad = adlar.reduce((a, b) => (b.w > a.w ? b : a));
+      g.kalem = true;
+    }
+    const parcaMi = (g) => !g.kalem && g.k.length === 1 && /[\p{L}\d]/u.test(g.k[0].metin) && !TUTAR_KUTUSU.test(g.k[0].metin) && !AD_DISI.test(g.k[0].metin.toLocaleUpperCase('tr-TR'));
+    const komsu = (i, yon) => {
+      const f = gruplar[i].k[0];
+      for (let j = i + yon; j >= 0 && j < gruplar.length; j += yon) {
+        const s = gruplar[j].k.filter((k) => ayniSutun(k, f));
+        if (s.length) return { j, uzak: Math.min(...s.map((k) => Math.abs(orta(k) - orta(f)))) };
+      }
+      return null;
+    };
+    const bag = gruplar.map((g, i) => {
+      if (!parcaMi(g)) return -1;
+      const [u, a] = [komsu(i, -1), komsu(i, 1)];
+      const [y, o] = !a || (u && u.uzak <= a.uzak) ? [u, a] : [a, u];
+      if (!y || y.uzak > g.h * 1.5 || (o && o.uzak < y.uzak * 1.12)) return -1;
+      return y.j;
+    });
+    const sahip = (i) => {
+      for (let j = i, n = 0; j >= 0 && n < 6; j = bag[j], n++) if (gruplar[j].kalem) return j;
+      return -1;
+    };
+    const kalan = [];
+    const eklenen = new Map();
+    gruplar.forEach((g, i) => {
+      const s = bag[i] < 0 ? -1 : sahip(i);
+      const f = g.k[0];
+      const h = s < 0 ? null : gruplar[s];
+      // Parça ürün adının altında/üstünde durmalı; sayı sütununun altına taşan yazı ad değildir
+      if (h && h.ad && ayniSutun(h.ad, f) && !h.k.some((k) => harfSay(k.metin) < 2 && ortak(k, f) > Math.min(k.w, f.w) * 0.3)) eklenen.set(s, [...(eklenen.get(s) || []), f]);
+      else kalan.push(g);
+    });
+    for (const [s, parcalar] of eklenen) gruplar[s].k.push(...parcalar);
+    return kalan;
+  }
+
+  // Soldan sağa; aynı sütunda alt alta duran kutular yukarıdan aşağıya
+  function satirIciSirala(kutular, orta) {
+    const sirali = [...kutular].sort((a, b) => (a.x + a.w / 2) - (b.x + b.w / 2));
+    const sutunlar = [];
+    for (const k of sirali) {
+      const s = sutunlar.find((x) => x.some((b) => Math.min(b.x + b.w, k.x + k.w) - Math.max(b.x, k.x) > Math.min(b.w, k.w) * 0.5
+        && Math.abs(orta(b) - orta(k)) > Math.min(b.h, k.h) * 0.35));
+      if (s) s.push(k);
+      else sutunlar.push([k]);
+    }
+    return sutunlar.flatMap((s) => (s.length > 1 ? s.sort((a, b) => orta(a) - orta(b)) : s));
+  }
+
   // Okunan kutuları satırlara dizer: sayfa eğimi (kutu açılarının ortancası) düzeltilmiş dikey merkezi yakın olanlar aynı satır.
-  // Satır içinde soldan sağa, aralarına iki boşluk (sütun ayrımı) konur.
+  // Satır içinde soldan sağa, aralarına iki boşluk (sütun ayrımı) konur;
+  // hücresinde alt alta yazılan ad kendi satırına toplanır.
   function satirlaraDiz(kutular) {
     const dolu = kutular.filter((k) => k.metin);
     if (!dolu.length) return [];
@@ -210,8 +276,8 @@
         s.m = (s.m * (s.k.length - 1) + m) / s.k.length;
       } else gruplar.push({ m, h: k.h, k: [k] });
     }
-    return gruplar.map((g) => {
-      const sirali = g.k.sort((a, b) => (a.x + a.w / 2) - (b.x + b.w / 2));
+    return sarilanAdlariTopla(gruplar, orta).map((g) => {
+      const sirali = satirIciSirala(g.k, orta);
       let x0 = Infinity;
       let y0 = Infinity;
       let x1 = -Infinity;

@@ -227,7 +227,13 @@ test('yerel fatura yükleme: onay verilse de kapalı okuma veya eksik anahtar d�
         }), 201);
         // Yükleme setImmediate ile iş başlatabilir; HTTP yanıtından sonra olay döngüsünü de işlet.
         await new Promise((resolve) => setImmediate(resolve));
-        const kayit = basarili(await istek(eczaciA, 'get', `/api/faturalar/${f.id}`), 200);
+        // Sayfa sunucunun yerel OCR'ıyla okunur; okuma bitene kadar da sonrasında da dış istemci çağrılmaz
+        let kayit;
+        for (let i = 0; i < 200; i++) {
+          kayit = basarili(await istek(eczaciA, 'get', `/api/faturalar/${f.id}`), 200);
+          if (kayit.durum !== 'okunuyor') break;
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        }
         assert.notEqual(kayit.durum, 'okunuyor');
         assert.equal(db.prepare('SELECT COUNT(*) AS n FROM fatura_dis_aktarim_onaylari WHERE fatura_id = ?').get(f.id).n, 0);
         assert.equal(istemciKur.mock.callCount(), 0);

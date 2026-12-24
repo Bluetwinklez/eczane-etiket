@@ -10,30 +10,35 @@ window.AsistanPenceresi = {
     const durum = bul('durum');
     const palet = bul('palet');
     const gonder = bul('gonder');
+    const oneriler = bul('oneriler');
     const sayfalar = new Set(menuSayfalari);
     const baglantiYok = "Yapay zekâ bağlantısı kurulmamış. Yönetici, Ayarlar'dan Claude anahtarını girebilir.";
     const yerelMesaji = 'Yerel mod: Stok, satış özeti ve izinli işlemler dış yapay zekâya bağlanmadan kullanılabilir.';
+    const serbestMesaji = 'Serbest sohbet açık: bu bilgisayarda yanıtlanamayan sorular yapay zekâ hizmetine gider. Hasta bilgisi yazmayın.';
     const yanitYok = 'Yanıt alınamadı. Biraz sonra tekrar deneyin.';
     let mesajlar = [];
     let etkin = false;
     let yerelKip = false;
+    let serbest = false;
     let yaziyor = false;
     let konusma = 0;
     let durumIstegi = 0;
     let onayBaglami;
     const kartZamanlayicilari = new Set();
 
-    for (const oge of [ac, kapat, metin, liste]) {
+    for (const oge of [ac, kapat, metin, liste, oneriler]) {
       oge.setAttribute('aria-label', WebDil.t(oge.getAttribute('aria-label')));
     }
 
     function guncelle() {
       gonder.disabled = !etkin || yaziyor || !metin.value.trim();
+      oneriler.hidden = !etkin || liste.childElementCount > 0;
     }
 
-    const baglantiMetni = () => WebDil.t(yerelKip ? yerelMesaji : etkin ? '' : baglantiYok);
+    const baglantiMetni = () => WebDil.t(serbest ? serbestMesaji : yerelKip ? yerelMesaji : etkin ? '' : baglantiYok);
 
-    function baglantiGoster(disBaglantiVar, yerelVar = false) {
+    function baglantiGoster(disBaglantiVar, yerelVar = false, serbestAcik = false) {
+      serbest = serbestAcik;
       yerelKip = !disBaglantiVar && yerelVar;
       etkin = disBaglantiVar || yerelVar;
       durum.textContent = baglantiMetni();
@@ -46,7 +51,7 @@ window.AsistanPenceresi = {
       if (!yaziyor) durum.textContent = WebDil.t('Bağlantı kontrol ediliyor…');
       try {
         const sonuc = await Api.get('/api/asistan/durum?pencere=1');
-        if (istek === durumIstegi && !yaziyor) baglantiGoster(sonuc.etkin === true, sonuc.yerel === true);
+        if (istek === durumIstegi && !yaziyor) baglantiGoster(sonuc.etkin === true, sonuc.yerel === true, sonuc.serbest === true);
       } catch {
         if (istek === durumIstegi && !yaziyor) baglantiGoster(false);
       }
@@ -63,7 +68,7 @@ window.AsistanPenceresi = {
       }
     }
 
-    function mesajEkle(rol, icerik, sayfa) {
+    function mesajEkle(rol, icerik, sayfa, kaynak) {
       const satir = document.createElement('div');
       satir.className = 'asistan-mesaj';
       satir.dataset.rol = rol;
@@ -71,6 +76,12 @@ window.AsistanPenceresi = {
       yazar.textContent = WebDil.t(rol === 'kullanici' ? 'Siz' : 'Asistan');
       const govde = document.createElement('p');
       govde.textContent = icerik;
+      if (kaynak) {
+        const etiket = document.createElement('span');
+        etiket.className = 'asistan-kaynak';
+        etiket.textContent = WebDil.t(kaynak === 'yapay_zeka' ? 'Yapay zekâ hizmeti' : 'Bu bilgisayar');
+        yazar.append(' ', etiket);
+      }
       satir.append(yazar, govde);
       if (rol === 'asistan' && sayfalar.has(sayfa)) {
         const hedef = document.createElement('button');
@@ -92,6 +103,63 @@ window.AsistanPenceresi = {
       oge.textContent = WebDil.t(metin);
       oge.addEventListener('click', islev);
       return oge;
+    }
+
+    // Tıklanabilir seçenekler: soruyu gönderir ya da ekranı açar.
+    function secenekEkle(hedef, secenekler) {
+      for (const { etiket, soru, sayfa } of secenekler) {
+        if (soru) hedef.append(dugme(etiket, () => soruGonder(soru, WebDil.t(etiket))));
+        else if (sayfalar.has(sayfa)) hedef.append(dugme(etiket, () => { location.hash = sayfa; }));
+      }
+    }
+
+    function tabloEkle(mesaj, { basliklar, satirlar }) {
+      const kutu = document.createElement('div');
+      kutu.className = 'asistan-tablo';
+      kutu.tabIndex = 0;
+      kutu.setAttribute('role', 'region');
+      kutu.setAttribute('aria-label', WebDil.t('Yanıt tablosu'));
+      const tablo = document.createElement('table');
+      const bas = tablo.createTHead().insertRow();
+      for (const b of basliklar) {
+        const th = document.createElement('th');
+        th.scope = 'col';
+        th.textContent = WebDil.t(b);
+        bas.append(th);
+      }
+      const govde = tablo.createTBody();
+      for (const s of satirlar) {
+        const satir = govde.insertRow();
+        for (const h of s) satir.insertCell().textContent = h;
+      }
+      kutu.append(tablo);
+      mesaj.classList.add('genis');
+      mesaj.querySelector('p').after(kutu);
+    }
+
+    function yanitEkleri(mesaj, { tablo, secenekler, uyari, ipucu }) {
+      if (tablo) tabloEkle(mesaj, tablo);
+      if (uyari) {
+        const p = document.createElement('p');
+        p.className = 'asistan-uyari';
+        p.textContent = WebDil.t(uyari);
+        mesaj.append(p);
+      }
+      if (secenekler?.length) {
+        const kutu = document.createElement('div');
+        kutu.className = 'asistan-secenekler';
+        kutu.setAttribute('role', 'group');
+        kutu.setAttribute('aria-label', WebDil.t('Seçenekler'));
+        secenekEkle(kutu, secenekler);
+        mesaj.append(kutu);
+      }
+      if (ipucu) {
+        const p = document.createElement('p');
+        p.className = 'asistan-ipucu';
+        p.textContent = WebDil.t(ipucu.metin);
+        mesaj.append(p);
+        if (sayfalar.has(ipucu.sayfa)) mesaj.append(dugme('Ayarları aç', () => { location.hash = ipucu.sayfa; }));
+      }
     }
 
     function onayKartiEkle(mesaj, onaylar, grupKimligi, sunucuZamani) {
@@ -273,25 +341,31 @@ window.AsistanPenceresi = {
       liste.scrollTop = liste.scrollHeight;
     }
 
-    async function mesajGonder() {
-      const soru = metin.value.trim();
+    const mesajGonder = () => soruGonder(metin.value.trim());
+
+    // etiket: düğmeyle sorulan soruda kullanıcının gördüğü yazı; sunucuya soru metni gider.
+    async function soruGonder(soru, etiket) {
       if (!soru || !etkin || yaziyor || document.getElementById('ekran-kilidi')) return;
       const istekKonusmasi = konusma;
-      const kullaniciMesaji = { rol: 'kullanici', metin: soru };
-      const satir = mesajEkle('kullanici', soru);
-      metin.value = '';
+      // İşaretsiz geçmiş dış hizmete verilmez: yalnız serbest sohbet açıkken yazılanlar işaretlenir.
+      const isaret = serbest ? { serbest: true } : {};
+      const kullaniciMesaji = { rol: 'kullanici', metin: soru, ...isaret };
+      const satir = mesajEkle('kullanici', etiket || soru);
+      if (!etiket) metin.value = '';
       yaziyor = true;
       durum.textContent = WebDil.t('Asistan yazıyor…');
       guncelle();
       try {
-        const { yanit, sayfa, onaylar, grupKimligi, sunucuZamani, redler, kart } = await Api.post('/api/asistan', {
-          pencere: true, ...(yerelKip && { yerel: true }),
+        const cevap = await Api.post('/api/asistan', {
+          pencere: true, ...(yerelKip && !serbest && { yerel: true }),
           mesajlar: [...mesajlar, kullaniciMesaji].slice(-19), ...(onayBaglami && { onayBaglami })
         });
+        const { yanit, sayfa, onaylar, grupKimligi, sunucuZamani, redler, kart } = cevap;
         if (istekKonusmasi !== konusma) return;
         if (typeof yanit !== 'string' || !yanit.trim()) throw new Error(yanitYok);
-        mesajlar = [...mesajlar, kullaniciMesaji, { rol: 'asistan', metin: yanit }].slice(-18);
-        const asistanMesaji = mesajEkle('asistan', WebDil.t(yanit), sayfa);
+        mesajlar = [...mesajlar, kullaniciMesaji, { rol: 'asistan', metin: yanit, ...isaret }].slice(-18);
+        const asistanMesaji = mesajEkle('asistan', WebDil.t(yanit), sayfa, cevap.kaynak);
+        yanitEkleri(asistanMesaji, cevap);
         onayKartiEkle(asistanMesaji, onaylar, grupKimligi, sunucuZamani);
         finansKartiEkle(asistanMesaji, kart);
         if (grupKimligi) onayBaglami = grupKimligi;
@@ -300,11 +374,15 @@ window.AsistanPenceresi = {
           uyari.textContent = redler.join('\n');
           asistanMesaji.append(uyari);
         }
+        // Ekrana sığmayan yanıt başından okunur; onay kartında düğmeler görünür kalır.
+        if (!onaylar?.length && asistanMesaji.offsetHeight > liste.clientHeight) {
+          liste.scrollTop += asistanMesaji.getBoundingClientRect().top - liste.getBoundingClientRect().top - 8;
+        } else liste.scrollTop = liste.scrollHeight;
         durum.textContent = baglantiMetni();
       } catch (err) {
         if (istekKonusmasi !== konusma) return;
         satir.remove();
-        if (!metin.value) metin.value = soru;
+        if (!metin.value && !etiket) metin.value = soru;
         if (!navigator.onLine || err.message === 'Sunucuya ulaşılamıyor; bağlantıyı kontrol edin') baglantiGoster(false);
         else if (err.status === 429 && err.data?.disKotaDoldu === true) {
           baglantiGoster(false, true);
@@ -333,6 +411,8 @@ window.AsistanPenceresi = {
       guncelle();
     }
 
+    secenekEkle(oneriler, ['Bugün kaç satış yaptık?', 'Kritik stok', 'Miadı yaklaşanlar'].map((soru) => ({ etiket: soru, soru })));
+    metin.placeholder = WebDil.t('Örneğin: parol var mı');
     ac.addEventListener('click', () => pencereyiGoster(panel.hidden));
     kapat.addEventListener('click', () => pencereyiGoster(false));
     bul('yeni').addEventListener('click', () => {

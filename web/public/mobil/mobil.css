@@ -1000,6 +1000,7 @@ body.ai-zemin { overflow: hidden; --ai-kenar: rgba(86,111,155,.18); }
 .ai-tablo dt { color: var(--gri); font-size: 13px; }
 .ai-tablo dd { margin: 0; font-weight: 750; text-align: right; font-variant-numeric: tabular-nums; }
 .ai-eylemler { flex-wrap: wrap; margin-top: 12px; }
+.ai-uyari { margin: 10px 0 0; font-size: 13px; font-weight: 700; }
 .ai-eylemler > * {
   color: var(--ana-metin); background: var(--ana-acik); border: none; border-radius: 12px;
   font-weight: 700; padding: 8px 12px; min-height: 44px; font-size: 13px; text-decoration: none;
