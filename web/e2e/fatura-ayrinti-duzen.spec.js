@@ -48,7 +48,7 @@ for (const resimli of [false, true]) test(`fatura ayrıntısı 1366×768: künye
   await page.setViewportSize({ width: 1366, height: 768 });
   await page.goto(`${eczam.base}/#faturalar?fatura=${id}`);
   await expect(page.locator('#fa-kontrol [data-kontrol]').first()).toBeAttached();
-  for (const s of ['[name=tedarikci_ad]', '[name=fatura_no]', '[name=tarih]', '[name=toplam]', '#fa-onayla']) expect(await gorunurMu(page, `#fa-form ${s}`), s).toBe(true);
+  for (const s of ['[name=tedarikci_ad]', '[name=fatura_no]', '[name=tarih]', '[name=toplam]', '#fa-onayla']) await expect.poll(() => gorunurMu(page, `#fa-form ${s}`), s).toBe(true);
   const satir = await page.evaluate(() => {
     const alt = document.querySelector('.fa-kaydet-cubuk').getBoundingClientRect().top;
     return [...document.querySelectorAll('#fa-kalemler tbody tr')].filter((tr) => { const r = tr.getBoundingClientRect(); return r.top >= 0 && r.bottom <= alt; }).length;
@@ -144,7 +144,7 @@ test('fatura listesi 1366×768: en az on satır görünür; ekleme yolları ve g
   for (const [menu, en_az] of [['#fa-ekle', 6], ['#fa-gorunum', 4]]) {
     await page.locator(`${menu} > summary`).click();
     const ogeler = page.locator(`${menu} .satir-menu-liste button:visible`);
-    expect(await ogeler.count(), menu).toBeGreaterThanOrEqual(en_az);
+    await expect.poll(() => ogeler.count(), menu).toBeGreaterThanOrEqual(en_az);
     for (const o of await ogeler.all()) expect(await o.evaluate((el) => { const r = el.getBoundingClientRect(); return el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)); }), await o.innerText()).toBe(true);
     await page.keyboard.press('Escape');
   }
