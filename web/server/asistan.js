@@ -2,6 +2,7 @@
 // Burada yalniz yerel sorgu, mesaj dogrulama ve sunucu model ayarlari bulunur.
 const { iptalsizSatis } = require('./satisIptali');
 const { db } = require('./db');
+const { netCiro } = require('./netCiro');
 const { sqlSaatFarki, yerelGun } = require('./zaman');
 const { ASISTAN_SATIS_KOSULU } = require('./kisiselVeriMaske');
 const { anahtarBilgisi } = require('./asistanAnahtar');
@@ -31,13 +32,13 @@ function satisOzeti(subeId, gun, geri = 0) {
     .get(subeId, fark, bugun, aralik, bugun);
   const kar = db
     .prepare(
-      `SELECT COALESCE(SUM(sk.ara_toplam - sk.adet * COALESCE(sk.alis_fiyati, 0)), 0) AS kar FROM satis_kalemleri sk
+      `SELECT COALESCE(SUM(${netCiro()} - sk.adet * COALESCE(sk.alis_fiyati, 0)), 0) AS kar FROM satis_kalemleri sk
        JOIN satislar sa ON sa.id = sk.satis_id WHERE sa.sube_id = ? AND date(sa.tarih, ?) BETWEEN date(?, ?) AND ?${odemeSuzgeci}`
     )
     .get(subeId, fark, bugun, aralik, bugun).kar;
   const enCok = db
     .prepare(
-      `SELECT sk.ilac_adi AS ad, SUM(sk.adet) AS adet, ROUND(SUM(sk.ara_toplam), 2) AS tutar FROM satis_kalemleri sk
+      `SELECT sk.ilac_adi AS ad, SUM(sk.adet) AS adet, ROUND(SUM(${netCiro()}), 2) AS tutar FROM satis_kalemleri sk
        JOIN satislar sa ON sa.id = sk.satis_id WHERE sa.sube_id = ? AND date(sa.tarih, ?) BETWEEN date(?, ?) AND ?${odemeSuzgeci}
        GROUP BY sk.ilac_id ORDER BY adet DESC LIMIT 5`
     )
