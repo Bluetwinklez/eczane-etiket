@@ -288,3 +288,71 @@ test('iade ekranındaki son 7 gün Türkiye gününe göre başlar (gece yarıs�
   await page.goto(eczam.base + '/mobil/#/iade');
   expect(new URL((await istek).url()).searchParams.get('baslangic')).toBe('2026-12-13');
 });
+
+test('telefon gönderiminde stok seçimi, eksik tedarikçi ve mükerrer yükleme sözleşmesi', async ({ page, eczam }) => {
+  const db = eczam.veritabani;
+  const oncekiAnahtar = process.env.ANTHROPIC_API_KEY;
+  delete process.env.ANTHROPIC_API_KEY;
+  let yz = 0;
+  app.locals.faturaOkuyucu = async () => { yz++; throw new Error('dış okuma çağrılmamalı'); };
+  const urun = Number(db.prepare("INSERT INTO ilaclar (ad, barkod, satis_fiyati) VALUES ('DENEME KREM', '8691234567890', 90)").run().lastInsertRowid);
+  const stok = () => db.prepare('SELECT stok FROM ilac_stok WHERE ilac_id = ? AND sube_id = 1').get(urun)?.stok || 0;
+  const borc = () => db.prepare('SELECT tip, tutar FROM tedarikci_hareketleri ORDER BY id').all().map(h => ({ ...h }));
+  const oncekiBorc = borc();
+  const belge = (no, gun) => ['DENEME ECZA DEPOSU', 'VKN: 1234567890', 'Fatura No: ' + no, 'Fatura Tarihi: ' + gun + '.12.2026',
+    '1 DENEME KREM 8691234567890 10+2 KUTU 50,00 %0 %10 50,00 500,00 LOT: TEST-1 SKT: 2029-06-30',
+    'Ara Toplam: 500,00 TL', 'Hesaplanan KDV: 50,00 TL', 'Genel Toplam: 550,00 TL'];
+  try {
+    await page.addInitScript(SW_YOK);
+    await ekran(page, eczam);
+    const secim = page.locator('#ft-otomatik-stok');
+    await expect(secim).toBeChecked(); // telefon ekranının gerçek varsayılanı
+    const gonder = async (satirlar, id, secili) => {
+      app.locals.faturaSayfaOcr = async () => sayfa(satirlar);
+      await secim.setChecked(secili);
+      await fotoEkle(page, satirlar);
+      const cevap = page.waitForResponse(r => r.request().method() === 'POST' && r.url().endsWith('/api/faturalar'));
+      await page.locator('#ft-gonder').tap();
+      const r = await cevap;
+      const govde = r.request().postDataJSON();
+      expect(govde.otomatik_stok).toBe(secili ? true : undefined);
+      expect(govde.dis_aktarim_onayi).toBeUndefined();
+      if (id === null) {
+        expect(r.status()).toBe(409);
+        await expect(page.locator('#ft-gonderim-hata')).toContainText('daha önce yüklenmiş');
+        return;
+      }
+      expect(r.status()).toBe(201);
+      const faturaId = (await r.json()).id;
+      expect(faturaId).toBeTruthy();
+      const row = () => db.prepare('SELECT durum, mal_kabul_id FROM faturalar WHERE id=?').get(faturaId);
+      await expect.poll(() => row().durum, { timeout: 25000 }).toBe(id);
+      await expect(page.locator('#ft-sayfalar [data-sil]')).toHaveCount(0);
+      const detay = await (await page.request.get(eczam.base + "/api/faturalar/" + faturaId)).json();
+      return { ...row(), uyarilar: detay.uyarilar };
+    };
+    const a = await gonder(belge('DEN2026000000070', '07'), 'okundu', false);
+    expect(a.mal_kabul_id).toBeNull();
+    expect(stok()).toBe(0);
+    expect(borc()).toEqual(oncekiBorc);
+    const b = await gonder(belge('DEN2026000000072', '06'), 'okundu', true);
+    expect(b.mal_kabul_id).toBeNull();
+    expect(stok()).toBe(0);
+    expect(borc()).toEqual(oncekiBorc);
+    expect(b.uyarilar.join(' ')).toMatch(/Stoğa alınmadı\. Tedarikçiyi seçin\./);
+    db.prepare("INSERT INTO tedarikciler (firma_adi, vergi_no) VALUES ('DENEME ECZA DEPOSU', '1234567890')").run();
+    const son = belge('DEN2026000000071', '08');
+    const c = await gonder(son, 'onaylandi', true);
+    expect(c.mal_kabul_id).toBeTruthy();
+    expect(stok()).toBe(12);
+    expect(borc().slice(oncekiBorc.length)).toEqual([{ tip: 'fatura', tutar: 550 }]);
+    await gonder(son, null, true);
+    expect(stok()).toBe(12);
+    expect(borc().slice(oncekiBorc.length)).toEqual([{ tip: 'fatura', tutar: 550 }]);
+    expect(yz).toBe(0);
+    console.log('FATURA-STOK ' + JSON.stringify({ varsayilan: true, inceleme: 0, tedarikcisiz: 0, kutu: stok(), borc: borc().slice(oncekiBorc.length), disOkuma: yz }));
+  } finally {
+    if (oncekiAnahtar === undefined) delete process.env.ANTHROPIC_API_KEY;
+    else process.env.ANTHROPIC_API_KEY = oncekiAnahtar;
+  }
+});
