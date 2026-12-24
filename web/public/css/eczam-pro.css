@@ -339,6 +339,8 @@ body {
 .ust-asistan-yuva > button#asistan-ac:hover { background: var(--ez-surface-2); transform: none; filter: none; }
 .ust-asistan-yuva > button#asistan-ac svg { width: 17px; height: 17px; }
 
+.guncelleme-rozet { flex-shrink: 0; white-space: nowrap; }
+.guncelleme-rozet svg { display: none; }
 .ust-hizli-satis[hidden] { display: none !important; }
 #ust-hs-ikon { display: inline-flex; align-items: center; justify-content: center; }
 
@@ -647,6 +649,9 @@ body {
   .ust-asistan-yuva { display: none !important; }
   .marka-metin { display: flex; }
   .marka-alt { max-width: 96px; }
+  .ust-nav .guncelleme-rozet { display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; min-height: 34px; padding: 0; }
+  .guncelleme-rozet svg { display: block; }
+  .guncelleme-rozet-yazi { display: none; }
   .tam-menu {
     position: fixed;
     inset: 0;
@@ -733,6 +738,7 @@ body {
   .ust-nav { padding: 0 var(--ez-bosluk-2); gap: var(--ez-bosluk-2); }
   .ust-sag { gap: var(--ez-bosluk-1); }
   .marka-alt { max-width: 76px; }
+  .ust-nav-ust:has(.guncelleme-rozet) .marka-metin { display: none; }
   .ust-nav .kullanici-cip { padding: 2px; width: 34px; justify-content: center; }
   .ust-nav .kullanici-cip .kc-metin { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .topbar.sayfa-ust, :root[data-tasarim="cam"] .topbar.sayfa-ust { padding: var(--ez-bosluk-2) var(--ez-bosluk-3) !important; }

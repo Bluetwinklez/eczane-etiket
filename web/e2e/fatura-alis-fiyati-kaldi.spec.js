@@ -30,6 +30,7 @@ for (const yer of ['masaüstü', 'telefon']) test(`${yer}: alış fiyatının de
     const pencere = page.getByRole('dialog', { name: /KALDI-E2E fatura kalemleri/ });
     await pencere.locator('.ft-stok-sec').check();
     await pencere.getByRole('button', { name: 'Faturayı onayla' }).click();
+    await expect(pencere.locator('[data-mobil-kontrol]').first()).toBeVisible(); // kutular sunucu yanıtıyla gelir
     for (const k of await pencere.locator('[data-mobil-kontrol]').all()) await k.check();
     await pencere.locator('.ft-kalem-kontrol-onay').click();
     not = pencere.locator('[data-fiyat-kaldi]');

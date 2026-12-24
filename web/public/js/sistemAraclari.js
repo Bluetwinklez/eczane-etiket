@@ -443,7 +443,11 @@ const Guncelleme = (() => {
       if (!yer) return;
       yer.insertBefore(rozet, yer.querySelector('.zil-kutu'));
     }
-    rozet.textContent = WebDil.t('Yeni sürüm');
+    // Dar ekranda yalnız simge görünür; adı ekran okuyucuda kalır
+    const ad = WebDil.t('Yeni sürüm');
+    rozet.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m-5-5 5 5 5-5M5 20h14"/></svg><span class="guncelleme-rozet-yazi"></span>';
+    rozet.querySelector('.guncelleme-rozet-yazi').textContent = ad;
+    rozet.setAttribute('aria-label', ad);
     rozet.title = WebDil.t('Yeni sürüm') + ': ' + yeniSurumAdi(d);
   }
 

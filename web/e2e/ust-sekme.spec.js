@@ -170,3 +170,18 @@ test('telefon (390x844): alt çubuk kalır, menü tam ekran 7 kategoride açıl�
   await expect(tamMenu).toBeHidden();
   await expect(page.locator('#menu-ac-btn')).toBeFocused();
 });
+
+test('yeni sürüm düğmesi çıkınca üst çubuk hiçbir genişlikte yana taşmaz', async ({ page, eczam }) => {
+  await page.route('**/api/sistem/guncelleme', (route) => route.fulfill({ json: { durum: 'yeni_surum_var', guncellenebilir: false, kurulu_surum: '1.0.0', uzak: { surum: '1.0.1', notlar: '' } } }));
+  await girisYap(page.request, eczam);
+  await page.setViewportSize({ width: 360, height: 780 });
+  await page.goto(eczam.base + '/#anasayfa');
+  const rozet = page.getByRole('button', { name: 'Yeni sürüm', exact: true });
+  await expect(rozet).toBeVisible({ timeout: 15000 });
+  for (const width of [360, 375, 390, 430, 600, 767, 768, 820, 960, 1024, 1120, 1200, 1366]) {
+    await page.setViewportSize({ width, height: 780 });
+    await expect(rozet).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), width + ' px sayfa').toBeLessThanOrEqual(0);
+    expect(await page.evaluate(() => Math.round(document.querySelector('.ust-sag').getBoundingClientRect().right - window.innerWidth)), width + ' px üst çubuk').toBeLessThanOrEqual(0);
+  }
+});
