@@ -1902,7 +1902,10 @@
   }
   // Pano arayüzü http adresinde yoktur; o zaman eski kopyalama komutu kullanılır
   async function metniKopyala(metin) {
-    if (navigator.clipboard?.writeText) return navigator.clipboard.writeText(metin);
+    if (navigator.clipboard?.writeText) {
+      // Uygulama içi sayfa panoyu reddedebilir; o zaman da eski komut denenir
+      try { return await navigator.clipboard.writeText(metin); } catch { /* aşağıda */ }
+    }
     const kutu = document.createElement('textarea');
     kutu.value = metin;
     kutu.readOnly = true;
@@ -2550,8 +2553,8 @@
   const pushEklenti = () => {
     if (androidKabugu()) return kanalPush;
     if (window.Capacitor?.getPlatform?.() !== 'ios') return null;
-    if (location.protocol !== 'http:' && !window.eczamKanal) return window.Capacitor.Plugins?.PushNotifications;
-    return window.EczamCihaz ? kanalPush : null;
+    const kanalGerek = window.eczamKanal || location.protocol === 'http:';
+    return kanalGerek && window.EczamCihaz ? kanalPush : window.Capacitor.Plugins?.PushNotifications;
   };
   const pushAyarAdresi = () => '/api/bildirim-cihazlari' + (androidKabugu() ? '?platform=android' : '');
   let pushIslemi;
