@@ -39,6 +39,7 @@ function urunTipiGecerliMi(tip) {
   return tip === undefined || tip === null || tip === '' || Object.prototype.hasOwnProperty.call(URUN_TIPLERI, tip);
 }
 
+const { degisenAlanlar } = require('../kayitCakismasi');
 const router = express.Router();
 
 function resolveSubeId(req, queryValue) {
@@ -881,33 +882,23 @@ router.post('/', requireRole('admin', 'eczaci'), (req, res) => {
   }
 });
 
-// Iyimser eszamanlilik: form acildigindaki degerler (govde.onceki) kayittakiyle tutmuyorsa baska bir sekme
-// ya da kullanici bu arada kaydetmistir. Eski formun tamami gonderildiginde onun degisikligi sessizce
-// geri yazilmasin diye kayit reddedilir; istemci guncel degerlerle formu yenileyip yeniden kaydeder.
+// Başka sekme ya da kullanıcı bu arada kaydettiyse eski form onun değişikliğini geri yazmaz (kayitCakismasi.js)
 const CAKISMA_ALANLARI = {
-  ad: 'Ad', barkod: 'Barkod', kategori: 'Kategori', uretici: 'Üretici', alis_fiyati: 'Alış fiyatı',
-  satis_fiyati: 'Satış fiyatı', kritik_stok: 'Kritik stok', skt: 'Varsayılan SKT', urun_tipi: 'Ürün tipi',
-  etken_madde: 'Etken madde', kutu_gun: 'Kutu süresi', recete_turu: 'Reçete türü'
+  ad: { baslik: 'Ad' }, barkod: { baslik: 'Barkod' }, kategori: { baslik: 'Kategori' }, uretici: { baslik: 'Üretici' },
+  alis_fiyati: { baslik: 'Alış fiyatı', tur: 'sayi' }, satis_fiyati: { baslik: 'Satış fiyatı', tur: 'sayi' },
+  kritik_stok: { baslik: 'Kritik stok', tur: 'sayi' }, skt: { baslik: 'Varsayılan SKT' }, urun_tipi: { baslik: 'Ürün tipi', bos: 'ilac' },
+  etken_madde: { baslik: 'Etken madde' }, kutu_gun: { baslik: 'Kutu süresi', tur: 'sayi' }, recete_turu: { baslik: 'Reçete türü' },
+  receteli: { baslik: 'Reçeteli', tur: 'evet_hayir' }, raf_konumu: { baslik: 'Raf konumu' }, gebelik_uyari: { baslik: 'Gebelik uyarısı' },
+  min_yas: { baslik: 'En küçük kullanım yaşı', tur: 'sayi' }, yasli_uyari: { baslik: '65 yaş uyarısı', tur: 'evet_hayir' },
+  hizli_tus: { baslik: 'Hızlı tuş', tur: 'evet_hayir' }
 };
-const SAYISAL_CAKISMA = new Set(['alis_fiyati', 'satis_fiyati', 'kritik_stok', 'kutu_gun']);
-function cakismaDegeri(alan, v) {
-  if (bosMu(v)) return alan === 'urun_tipi' ? 'ilac' : '';
-  if (SAYISAL_CAKISMA.has(alan)) return Number.isFinite(Number(v)) ? String(Math.round(Number(v) * 100) / 100) : String(v);
-  return String(v).trim();
-}
-function degisenAlanlar(existing, onceki) {
-  if (!onceki || typeof onceki !== 'object' || Array.isArray(onceki)) return [];
-  return Object.keys(CAKISMA_ALANLARI)
-    .filter((alan) => Object.hasOwn(onceki, alan) && cakismaDegeri(alan, onceki[alan]) !== cakismaDegeri(alan, existing[alan]))
-    .map((alan) => ({ alan, baslik: CAKISMA_ALANLARI[alan], onceki: onceki[alan] ?? null, guncel: existing[alan] ?? null }));
-}
 
 function ilacGuncelle(req, res, onizle) {
   const existing = db.prepare('SELECT * FROM ilaclar WHERE id = ?').get(req.params.id);
   if (!existing) return res.status(404).json({ error: 'İlaç bulunamadı' });
 
   const govde = govdeAl(req);
-  const degisen = degisenAlanlar(existing, govde.onceki);
+  const degisen = degisenAlanlar(CAKISMA_ALANLARI, existing, govde.onceki);
   if (degisen.length) {
     return res.status(409).json({
       error: 'Bu ürün siz düzenlerken başka bir sekmede ya da kullanıcı tarafından değiştirildi.',

@@ -226,6 +226,37 @@ const UI = (function () {
     return uyariPenceresi(mesaj, { baslik, onayMetni: 'Tamam' });
   }
 
+  // 409 KAYIT_DEGISTI: form açık kalır. Kullanıcının dokunmadığı alanlar güncel değeri alır, değiştirdikleri korunur.
+  // ozel: { alan: { metin(v), yaz(d) } } — formda tek kutuyla gösterilmeyen alanlar
+  async function kayitCakismasi(form, kayit, data, ozel = {}) {
+    const satirlar = data.degisen.map((d) => {
+      const el = form.elements[d.alan];
+      const metni = (v) => {
+        if (ozel[d.alan]) return ozel[d.alan].metin(v);
+        if (el?.type === 'checkbox') return WebDil.t(Number(v) ? 'Evet' : 'Hayır');
+        if (v == null || v === '') return WebDil.t('(boş)');
+        if (el?.tagName === 'SELECT') return WebDil.t([...el.options].find((o) => o.value === String(v))?.textContent || String(v));
+        if (el?.type === 'date') return tarih(v);
+        return typeof v === 'number' ? v.toLocaleString(WebDil.yerel) : String(v);
+      };
+      return `${WebDil.t(d.baslik)}: ${metni(d.onceki)} → ${metni(d.guncel)}`;
+    });
+    for (const d of data.degisen) {
+      const el = form.elements[d.alan];
+      if (ozel[d.alan]) ozel[d.alan].yaz(d);
+      else if (el?.type === 'checkbox') {
+        if (el.checked === Boolean(Number(kayit[d.alan]))) el.checked = Boolean(Number(d.guncel));
+      } else if (el) {
+        const bos = el.tagName === 'SELECT' ? el.options[0].value : '';
+        const deger = (v) => (v == null || v === '' ? bos : String(v));
+        if (el.value === deger(kayit[d.alan])) el.value = deger(d.guncel);
+      }
+    }
+    Object.assign(kayit, data.guncel || {});
+    await bilgi(`${WebDil.t(data.error)}\n\n${satirlar.join('\n')}\n\n${WebDil.t('Form güncel değerlerle yenilendi, sizin değiştirdiğiniz alanlar korundu. Kontrol edip yeniden kaydedin.')}`,
+      { baslik: WebDil.t('Kayıt başka yerde değişti') });
+  }
+
   function sor(mesaj, { baslik = 'Bilgi girişi', varsayilan = '', yerTutucu = '' } = {}) {
     return uyariPenceresi(mesaj, { baslik, varsayilan: String(varsayilan), yerTutucu, onayMetni: 'Tamam', vazgecMetni: 'Vazgeç', iptal: null });
   }
@@ -394,5 +425,5 @@ const UI = (function () {
   const BULUT_EKSIGI = 'Son bulut kopyasında {n} dosya eksik: {belge} reçete/rapor belgesi, {fatura} fatura aslı.';
   const yedekEksikleri = (y) => [yedekEksigi(y.eksik_dosya), yedekEksigi(y.bulut_eksik_dosya, BULUT_EKSIGI)].filter(Boolean);
 
-  return { yedekEksigi, yedekEksikleri, kasaUyarisi, kasaUyarisiYukle, kasaMetni, kasaGunu, toast, esc, tekSefer, kilitli, tl, tarih, yuzde, bugun, openModal, closeModal, vazgecSor, pencereOdagi, onay, bilgi, sor, confirmSil, temaAktifMi, temaDegistir, aramaSeedOku, URUN_TIPLERI, RECETE_TURLERI, karekodaBenziyor, karekodSorgula, stogaGonder, stokHareketi };
+  return { yedekEksigi, yedekEksikleri, kasaUyarisi, kasaUyarisiYukle, kasaMetni, kasaGunu, toast, esc, tekSefer, kilitli, tl, tarih, yuzde, bugun, openModal, closeModal, vazgecSor, pencereOdagi, onay, bilgi, kayitCakismasi, sor, confirmSil, temaAktifMi, temaDegistir, aramaSeedOku, URUN_TIPLERI, RECETE_TURLERI, karekodaBenziyor, karekodSorgula, stogaGonder, stokHareketi };
 })();
