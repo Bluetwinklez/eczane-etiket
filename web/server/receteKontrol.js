@@ -2,6 +2,7 @@
 // Her ilac icin eczacinin duzenleyebildigi kurallara gore rapor, tani, gunluk doz ve yas/cinsiyet bakilir.
 // Sonuc: 'hata_yok' | 'incele' | 'hatali'; recetenin sonucu ilaclarinin en kotusudur.
 const { sadelestir } = require('./ilacBilgi');
+const { etkenSesi } = require('./etkenMadde');
 
 const SONUCLAR = ['hata_yok', 'incele', 'hatali'];
 const SONUC_ADLARI = { hata_yok: 'Hata bulunamadı', incele: 'İncele', hatali: 'Hatalı' };
@@ -74,9 +75,12 @@ const liste = (m) =>
 // Kural ilacla eslesir mi: anahtar kelimelerden biri etken maddede ya da ilac adinda geciyorsa
 function kuralEslesir(kural, ilac) {
   const metin = ` ${katla(`${ilac.etken_madde || ''} ${ilac.ad || ''}`)} `;
+  const etken = etkenSesi(ilac.etken_madde);
   return liste(kural.anahtar).some((a) => {
     const k = katla(a);
-    return k.length >= 3 && metin.includes(k);
+    if (k.length < 3) return false;
+    const ses = etkenSesi(a);
+    return metin.includes(k) || (ses.length >= 4 && etken.includes(ses));
   });
 }
 

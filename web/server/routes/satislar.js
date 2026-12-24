@@ -114,9 +114,13 @@ function sepetiHazirla(kalemler, subeId, gerceklesmis = false) {
   return { hazirlanmis };
 }
 
+// Boş alan indirimsizdir; 0-100 dışındaki ya da okunamayan değer NaN döner ve istek reddedilir
 function indirimYuzdesiOku(deger) {
-  return Math.min(100, Math.max(0, Number(deger) || 0));
+  if (deger === undefined || deger === null || deger === '') return 0;
+  const n = tutarOku(deger);
+  return n >= 0 && n <= 100 ? n : NaN;
 }
+const INDIRIM_HATASI = 'İndirim yüzdesi 0 ile 100 arasında bir sayı olmalı';
 
 // Bekletilen sepetler: subedeki tum kasalar gorur (musteri baska kasaya gecebilir)
 router.get('/bekleyen', (req, res) => {
@@ -161,7 +165,9 @@ router.delete('/bekleyen/:id', (req, res) => {
 router.post('/onizleme', (req, res) => {
   const { hazirlanmis, hata, kod } = sepetiHazirla(req.body.kalemler, req.user.sube_id);
   if (hata) return res.status(kod).json({ error: hata });
-  const hesap = sepetHesapla(hazirlanmis, indirimYuzdesiOku(req.body.indirim_yuzdesi), req.user.sube_id);
+  const indirim = indirimYuzdesiOku(req.body.indirim_yuzdesi);
+  if (Number.isNaN(indirim)) return res.status(400).json({ error: INDIRIM_HATASI });
+  const hesap = sepetHesapla(hazirlanmis, indirim, req.user.sube_id);
   const musteri = req.body.musteri_id ? db.prepare('SELECT * FROM musteriler WHERE id = ?').get(req.body.musteri_id) : null;
   const puan = puanUygula(hesap, { musteri, puanKullan: req.body.puan_kullan, sgk: req.body.odeme_tipi === 'sgk' || req.body.sgk_recete });
   res.json({
@@ -228,18 +234,20 @@ router.post('/', (req, res) => {
     }
   }
 
+  const indirim = indirimYuzdesiOku(indirim_yuzdesi);
+  if (Number.isNaN(indirim)) return res.status(400).json({ error: INDIRIM_HATASI });
   const { hazirlanmis, hata, kod } = sepetiHazirla(kalemler, subeId, cevrimdisiTutar !== undefined);
   if (hata) return res.status(kod).json({ error: hata });
 
   // Kasiyer, yoneticinin belirledigi limitin ustunde sepet indirimi yapamaz
   if (req.user.rol === 'kasiyer') {
     const limit = isletmeAyarlari().kasiyer_indirim_limiti;
-    if (indirimYuzdesiOku(indirim_yuzdesi) > limit) {
+    if (indirim > limit) {
       return res.status(403).json({ error: `Kasiyer en fazla %${limit} indirim uygulayabilir; daha fazlası için eczacıya danışın` });
     }
   }
 
-  const hesap = sepetHesapla(hazirlanmis, indirimYuzdesiOku(indirim_yuzdesi), subeId);
+  const hesap = sepetHesapla(hazirlanmis, indirim, subeId);
   if (cevrimdisiTutar !== undefined) {
     if (hazirlanmis.some(({ ilac }) => ilac.receteli || ilac.recete_turu)) {
       return res.status(400).json({ error: 'Reçeteye tabi ürünler bağlantı varken satılabilir.' });

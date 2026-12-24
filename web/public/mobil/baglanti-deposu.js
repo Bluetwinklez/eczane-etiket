@@ -22,7 +22,13 @@
   }
   async function istek(islem, veri = {}, sureMs = 15000) {
     const paket = { ...veri, islem };
-    if (ios) return ios.postMessage(paket);
+    if (ios) {
+      let zaman;
+      return Promise.race([
+        ios.postMessage(paket),
+        new Promise((_, reddet) => { zaman = setTimeout(() => reddet(new Error('Cihaz deposuna ulaşılamadı.')), sureMs); }),
+      ]).finally(() => clearTimeout(zaman));
+    }
     return new Promise((coz, reddet) => {
       const no = ++sira;
       const bitir = (hata, sonuc) => {

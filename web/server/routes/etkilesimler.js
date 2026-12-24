@@ -4,6 +4,8 @@ const { db } = require('../db');
 const { requireRole } = require('../auth');
 const { etkilesimleriBul, alerjiKontrol, hastaUyarilari, ciftAnahtari, normallestir } = require('../etkilesim');
 
+const { etkenAnahtari } = require('../etkenMadde');
+
 const router = express.Router();
 const SEPET_SINIRI = 100;
 const MADDE_UZUNLUK = 150;
@@ -64,6 +66,12 @@ router.post('/', requireRole('admin', 'eczaci'), (req, res) => {
   if (!['ciddi', 'orta', 'hafif'].includes(seviye)) return res.status(400).json({ error: 'Geçersiz seviye' });
   if (typeof aciklama !== 'string' || !aciklama.trim()) return res.status(400).json({ error: 'Açıklama zorunludur' });
   if (aciklama.trim().length > ACIKLAMA_UZUNLUK) return res.status(400).json({ error: `Açıklama en fazla ${ACIKLAMA_UZUNLUK} karakter olabilir` });
+  const kokler = (p, q) => ciftAnahtari(etkenAnahtari(p), etkenAnahtari(q)).join('|');
+  if (!etkenAnahtari(a) || !etkenAnahtari(b)) return res.status(400).json({ error: 'Etken madde adını yazın; yalnız doz ya da ilaç biçimi yeterli değil' });
+  if (etkenAnahtari(a) === etkenAnahtari(b)) return res.status(400).json({ error: 'İki ad aynı etken maddeyi gösteriyor; iki farklı etken madde girin' });
+  const yeniKok = kokler(a, b);
+  const ayni = db.prepare('SELECT madde_a, madde_b FROM etkilesimler').all().find((k) => kokler(k.madde_a, k.madde_b) === yeniKok);
+  if (ayni) return res.status(409).json({ error: `Bu etkileşim zaten kayıtlı: ${ayni.madde_a} + ${ayni.madde_b}` });
   const [x, y] = ciftAnahtari(a, b);
   try {
     const info = db

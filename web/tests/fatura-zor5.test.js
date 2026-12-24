@@ -367,7 +367,13 @@ test('zor5 termal: farklı miktarlar ve OCR adedi mevcut kontrol işaretiyle kor
 test('zor5 termal: yanlış çarpım, MF dahil yanlış bedel ve bozuk hücreler tahmin edilmez', () => {
   for (const s of ['2 AD x 211,88 %10 423,79', '2 KUTU x 211,88 %10 423,79', '2 ADET x 211,88 %10 423,79', '2+1 AD x 211,88 %10 635,64', '2 AD x ??? %10 423,76', '2 AD x 211,88 %18 423,76']) {
     const r = metindenFaturaCoz(`SENTETİK PAKET 5MG 28TB\n${s}`);
-    assert.equal(r.kalemler.length, 0, s);
+    assert.equal(r.kalemler.length, 1, s);
+    const [k] = r.kalemler;
+    assert.equal(k.urun_adi, 'SENTETİK PAKET 5MG 28TB', s);
+    // Fiyatı okunamayan ve oranı geçersiz satırda açık okunan hücreler kalır; hesabı tutmayan satırda üçü de boştur
+    const beklenen = s.includes('???') ? [2, null, 10, 423.76] : s.includes('%18') ? [2, 211.88, null, 423.76] : [null, null, 10, null];
+    assert.deepEqual([k.miktar, k.birim_fiyat, k.kdv_orani, k.tutar], beklenen, s);
+    assert.ok(r.kaynak.uyarilar.some((u) => u.includes('SENTETİK PAKET')), s);
   }
   for (const tutar of ['423,74', '423,76', '423,78']) {
     assert.equal(metindenFaturaCoz(`SENTETİK PAKET 5MG 28TB\n2 AD x 211,88 %10 ${tutar}`).kalemler[0].tutar, Number(tutar.replace(',', '.')));
@@ -414,7 +420,7 @@ test('zor5 döviz: bitişik simgeli ve farklı ürün adlı satırlar da aynı k
     assert.equal(r.kalemler.length, 1, simge);
     assert.deepEqual(['urun_adi', 'miktar', 'birim_fiyat', 'kdv_orani', 'tutar'].map((a) => r.kalemler[0][a]), ['SENTETİK PAKET 5MG 28TB', 4, 12.5, 20, 50]);
   }
-  assert.equal(metindenFaturaCoz('Ürün Adı Miktar Birim Fiyat KDV% Tutar\nSENTETİK PAKET 4 12,50 EUR 20 52,50 EUR').kalemler.length, 0);
+  assert.deepEqual(metindenFaturaCoz('Ürün Adı Miktar Birim Fiyat KDV% Tutar\nSENTETİK PAKET 4 12,50 EUR 20 52,50 EUR').kalemler.map((k) => [k.urun_adi, k.miktar, k.birim_fiyat, k.tutar]), [['SENTETİK PAKET', null, null, null]]);
 });
 
 test('zor5 döviz: onay belge dövizini korur; elle ve otomatik stok, alış fiyatı ve cari borç yazılmaz', async (t) => {

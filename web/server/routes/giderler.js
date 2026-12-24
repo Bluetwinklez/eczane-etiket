@@ -1,4 +1,5 @@
 const { yerelGun, gecerliGun } = require('../zaman');
+const { tutarOku } = require('../girdi');
 const express = require('express');
 const { db } = require('../db');
 const { subeErisimi } = require('../subeErisim');
@@ -91,8 +92,7 @@ function giderHazirla(subeId, girdi) {
   if (tarih != null && tarih !== '' && (typeof tarih !== 'string' || !gecerliGun(tarih))) {
     return { hata: 'Tarih YYYY-AA-GG biçiminde, gerçek bir gün olmalı' };
   }
-  const tutarGecerli = typeof tutar === 'number' || (typeof tutar === 'string' && tutar.trim() !== '');
-  const tutarSayi = tutarGecerli ? Math.round(Number(tutar) * 100) / 100 : NaN;
+  const tutarSayi = Math.round(tutarOku(tutar) * 100) / 100;
   if (!Number.isFinite(tutarSayi) || tutarSayi <= 0 || tutarSayi > 1e9) {
     return { hata: 'Geçerli bir tutar girin' };
   }

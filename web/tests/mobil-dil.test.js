@@ -58,10 +58,10 @@ test('İngilizce: sözlük, kurallar ve " · " ile birleşik metinler çevrilir'
   assert.equal(t('  Hızlı satış  '), '  Quick sale  ', 'boşluklar korunur');
   assert.equal(t('Stok 9 · günde ~22.6 · önerilen sipariş 669'), 'Stock 9 · ~22.6/day · suggested order 669');
   assert.equal(t('Parti P-2308 · 8 adet · SKT 01.10.2026'), 'Batch P-2308 · 8 pcs · Exp 01.10.2026');
-  assert.equal(t('+7.816,80 ₺ fazla, dünden'), '+7.816,80 ₺ more than yesterday');
-  assert.equal(t('−23 ₺ az, geçen ayın aynı gününden'), '−23 ₺ less than the same day last month');
-  assert.equal(t('Çar: 47 ₺'), 'Wed: 47 ₺');
-  assert.equal(t('Tahsil edildi. Kalan borç: 29,80 ₺'), 'Collected. Remaining balance: 29,80 ₺');
+  assert.equal(t('+7.816,80 TL fazla, dünden'), '+7.816,80 TL more than yesterday');
+  assert.equal(t('−23 TL az, geçen ayın aynı gününden'), '−23 TL less than the same day last month');
+  assert.equal(t('Çar: 47 TL'), 'Wed: 47 TL');
+  assert.equal(t('Tahsil edildi. Kalan borç: 29,80 TL'), 'Collected. Remaining balance: 29,80 TL');
   assert.equal(t('Parol 500mg 20 Tablet'), 'Parol 500mg 20 Tablet', 'ürün adları çevrilmez');
   assert.equal(t('Ayşe Yılmaz'), 'Ayşe Yılmaz', 'müşteri adları çevrilmez');
 });

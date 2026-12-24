@@ -13,6 +13,8 @@ const { qrCoz, sayiCoz, kontrolEt } = require('../server/faturaOku');
 
 const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(300, 7), Buffer.from([0xff, 0xd9])]);
 const SAYFA = `data:image/jpeg;base64,${JPEG.toString('base64')}`;
+// İkinci sayfa ayrı bir fotoğraftır; aynı fotoğraf iki kez gelirse tek sayfa sayılır
+const SAYFA2 = `data:image/jpeg;base64,${Buffer.concat([JPEG.subarray(0, 4), Buffer.alloc(300, 9), JPEG.subarray(-2)]).toString('base64')}`;
 const QR = JSON.stringify({ vkntckn: '1234567890', avkntckn: '9876543210', no: 'ABC2026000000012', ettn: 'b1d2-aa', tarih: '03.12.2026', parabirimi: 'TRY', malhizmettoplam: '1000,00', 'hesaplanankdv(10)': '100,00', odenecek: '1100,00' });
 const XML = fs.readFileSync(path.join(__dirname, 'ornekler', 'e-fatura-ornek.xml'));
 
@@ -63,12 +65,12 @@ test('fatura tarama: telefon gonderir, yapay zeka okur, web duzeltir, Excel indi
     assert.equal((await eczaci.post('/api/faturalar', { sayfalar: ['data:image/jpeg;base64,PHN2Zz4='] })).status, 415);
 
     // Cok sayfali buyuk fotograflar genel 10 MB govde sinirina takilmaz
-    const BUYUK = `data:image/jpeg;base64,${Buffer.concat([JPEG.subarray(0, 4), Buffer.alloc(2.5 * 1024 * 1024, 3)]).toString('base64')}`;
-    const buyuk = await eczaci.post('/api/faturalar', { sayfalar: [BUYUK, BUYUK, BUYUK, BUYUK], dis_aktarim_onayi: true });
+    const BUYUK = [3, 4, 5, 6].map((n) => `data:image/jpeg;base64,${Buffer.concat([JPEG.subarray(0, 4), Buffer.alloc(2.5 * 1024 * 1024, n)]).toString('base64')}`);
+    const buyuk = await eczaci.post('/api/faturalar', { sayfalar: BUYUK, dis_aktarim_onayi: true });
     assert.equal(buyuk.status, 201, JSON.stringify(buyuk.data));
     await bekle(async () => (await eczaci.get(`/api/faturalar/${buyuk.data.id}`)).data.durum !== 'okunuyor');
     assert.equal((await eczaci.del(`/api/faturalar/${buyuk.data.id}`)).status, 204);
-    const r = await eczaci.post('/api/faturalar', { sayfalar: [SAYFA, SAYFA], qr: QR, dis_aktarim_onayi: true });
+    const r = await eczaci.post('/api/faturalar', { sayfalar: [SAYFA, SAYFA2], qr: QR, dis_aktarim_onayi: true });
     assert.equal(r.status, 201);
     assert.equal(r.data.qr, true);
     const f = await bekle(async () => {
@@ -84,7 +86,7 @@ test('fatura tarama: telefon gonderir, yapay zeka okur, web duzeltir, Excel indi
 
     const sayfa = await fetch(`${s.base}/api/faturalar/${f.id}/sayfa/2`, { headers: { Cookie: eczaci.cerez() } });
     assert.equal(sayfa.status, 200);
-    assert.deepEqual(Buffer.from(await sayfa.arrayBuffer()), JPEG);
+    assert.deepEqual(Buffer.from(await sayfa.arrayBuffer()), Buffer.from(SAYFA2.split(',')[1], 'base64'));
 
     // Web panelinden duzeltme: kalem tutarini bozunca uyari, onaylayinca onaylandi
     const kalemler = f.kalemler.map((k) => ({ ...k }));

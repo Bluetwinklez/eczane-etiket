@@ -100,14 +100,14 @@ test('KDV oranı düzeltmesi belge KDV toplamı doğrulamazsa yazılmaz', () => 
   }
 });
 
-test('hesabı tutmayan satır düşmez: belge toplamı varsa boş alanla kalır, yoksa uyarıda yazar', () => {
+test('hesabı tutmayan satır düşmez: belge toplamı yoksa tutmayan hücrelerin hepsi boş kalır', () => {
   const s = ['1 ORNEK KREM 2 10,00 0 10 20,00', '2 DENEME JEL 3 1?,00 0 10 36,00'];
   const r = belge(s, 'KDV Matrahı: 56,00\nHesaplanan KDV: 5,60');
   assert.deepEqual(r.kalemler.map((k) => [k.urun_adi, k.miktar, k.birim_fiyat, k.tutar]), [['ORNEK KREM', 2, 10, 20], ['DENEME JEL', 3, null, 36]]);
   assert.ok(r.kaynak.uyarilar.some((u) => /2\. satır \(DENEME JEL\): birim fiyat/.test(u)));
   assert.ok(belge(s).kaynak.uyarilar.some((u) => u.includes('DENEME JEL')));
   const termal = metindenFaturaCoz('ORNEKCET 10 MG 20 TB\n3 AD x 54,20\n%10 999,00');
-  assert.equal(termal.kalemler.length, 0);
+  assert.deepEqual(termal.kalemler.map((k) => [k.urun_adi, k.miktar, k.birim_fiyat, k.tutar]), [['ORNEKCET 10 MG 20 TB', null, null, null]]);
   assert.ok(termal.kaynak.uyarilar.some((u) => u.includes('ORNEKCET')));
 });
 

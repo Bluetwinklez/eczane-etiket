@@ -142,6 +142,7 @@ for (const mobil of [false, true]) {
       await page.goto(eczam.base + '/mobil/#/hizli-satis');
       await page.locator('#ua-ara').fill('Deneme Urun 0001');
       await page.locator('#hs-ara button[data-id]').filter({ hasText: 'Deneme Urun 0001' }).click();
+      await page.locator('#hs-ek summary').click();
       await page.locator('#hs-musteri').click();
     } else {
       await page.goto(eczam.base + '/#satis');
@@ -304,6 +305,7 @@ test('mobil müşteri listesi ve satış seçicisi sonuçları sunucudan sınır
   await page.goto(eczam.base + '/mobil/#/hizli-satis');
   await page.locator('#ua-ara').fill('Deneme Urun 0001');
   await page.locator('#hs-ara button[data-id]').filter({ hasText: 'Deneme Urun 0001' }).click();
+  await page.locator('#hs-ek summary').click();
   await page.locator('#hs-musteri').click();
   await expect(page.locator('#ms-liste [data-id]')).toHaveCount(8);
   const arama = page.waitForResponse((r) => {

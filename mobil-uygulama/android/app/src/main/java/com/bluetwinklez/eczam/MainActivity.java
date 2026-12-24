@@ -21,8 +21,14 @@ import android.util.Base64;
 import androidx.activity.EdgeToEdge;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
+import androidx.lifecycle.Lifecycle;
+import androidx.webkit.WebViewCompat;
+import androidx.webkit.WebViewFeature;
 import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.BridgeWebViewClient;
+import com.getcapacitor.JSObject;
+import com.getcapacitor.MessageHandler;
+import com.getcapacitor.PluginCall;
 import com.google.android.gms.tasks.Tasks;
 import com.google.firebase.FirebaseApp;
 import com.google.firebase.messaging.FirebaseMessaging;
@@ -44,11 +50,14 @@ import java.security.spec.ECPoint;
 import java.security.spec.ECPublicKeySpec;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.Iterator;
 import java.util.LinkedHashSet;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicReference;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -57,22 +66,33 @@ public class MainActivity extends BridgeActivity {
     private WebMessagePort depoPortu;
     private final ExecutorService depoIsleri = Executors.newSingleThreadExecutor();
     private final ExecutorService dnsIsleri = Executors.newCachedThreadPool();
-    private String yetkiliAdres;
-    private String kurulumKimligi;
+    private volatile String yetkiliAdres;
+    private volatile String kurulumKimligi;
     private ActivityResultLauncher<String> izinIsteyici;
     private volatile CountDownLatch izinBekleyen;
+    private ActivityResultLauncher<String> kameraIsteyici;
+    private CompletableFuture<JSONObject> kameraBekleyen;
+    private int taramaNo;
     // Dokunulan bildirimin turu ve kayit numarasi; sayfa bir kez alir.
     private final AtomicReference<JSONObject> bildirimHedefi = new AtomicReference<>();
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        kopruyuKabugaBagla();
         EdgeToEdge.enable(this);
         // Ekran yeniden kurulurken eski dokunus yinelenmez.
         if (savedInstanceState == null) bildirimHedefiniAl(getIntent());
         izinIsteyici = registerForActivityResult(new ActivityResultContracts.RequestPermission(), verildi -> {
             CountDownLatch bekleyen = izinBekleyen;
             if (bekleyen != null) bekleyen.countDown();
+        });
+        kameraIsteyici = registerForActivityResult(new ActivityResultContracts.RequestPermission(), verildi -> {
+            CompletableFuture<JSONObject> bekleyen = kameraBekleyen;
+            kameraBekleyen = null;
+            if (bekleyen == null) return;
+            if (verildi) taramayiAc(bekleyen);
+            else bekleyen.complete(durum("izin"));
         });
         // Kanal olusturmak izin penceresi acmaz; izin yalniz kullanici bildirimi actiginda istenir.
         getSystemService(NotificationManager.class).createNotificationChannel(new NotificationChannel(
@@ -128,6 +148,29 @@ public class MainActivity extends BridgeActivity {
         });
     }
 
+    // Capacitor eklentileri yalniz uygulamanin kendi sayfasina yanit verir. allowNavigation "*" kuralini WebView
+    // reddettigi icin Capacitor kopruyu butun sayfa ve cercevelere acan eski yola (addJavascriptInterface) duser.
+    // Ilk sayfa acilmadan iki yol da kaldirilir; yerine kaynagi ve ana cerceveyi her iletide WebView'in bildirdigi
+    // dinleyici konur. Bu dinleyiciyi tanimayan eski WebView'de kopru kapali kalir.
+    private void kopruyuKabugaBagla() {
+        String kopru = "androidBridge";
+        WebView view = bridge.getWebView();
+        view.removeJavascriptInterface(kopru);
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) return;
+        WebViewCompat.removeWebMessageListener(view, kopru);
+        WebViewCompat.addWebMessageListener(view, kopru, Collections.singleton("https://localhost"),
+            (sayfa, mesaj, kaynak, anaCerceve, yanit) -> {
+                if (!anaCerceve || !isShell(kaynak) || mesaj.getData() == null) return;
+                try {
+                    JSObject veri = new JSObject(mesaj.getData());
+                    MessageHandler.Interceptor isleyen = bridge.getCallInterceptor(veri.getString("type", "message"));
+                    if (isleyen != null) isleyen.intercept(veri);
+                } catch (org.json.JSONException e) {
+                    // Bozuk ileti yanitsiz kalir.
+                }
+            });
+    }
+
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
@@ -176,7 +219,7 @@ public class MainActivity extends BridgeActivity {
                 catch (Exception e) { return; }
                 // Izin penceresi beklerken cevrimdisi depo islemleri durmasin diye bildirim isleri de ayri havuzda.
                 ExecutorService isler = isShell(kaynak) && "coz".equals(veri.optString("islem"))
-                    || veri.optString("islem").startsWith("bildirim-") ? dnsIsleri : depoIsleri;
+                    || veri.optString("islem").matches("bildirim-.*|cihaz-durum|tara|paylas") ? dnsIsleri : depoIsleri;
                 isler.execute(() -> {
                     JSONObject yanit = new JSONObject();
                     try {
@@ -240,6 +283,7 @@ public class MainActivity extends BridgeActivity {
         if ("kimlik".equals(islem)) return yetkili ? kurulumKimligi : JSONObject.NULL;
         if (!yetkili) return JSONObject.NULL;
         if (islem.startsWith("bildirim-")) return bildirimIstegi(islem);
+        if (islem.matches("cihaz-durum|tara|paylas")) return cihazIstegi(kaynak, islem, veri);
         if ("dogrula".equals(islem)) return kurulumKimligi.equals(veri.getString("kimlik")) && imzayiDogrula(veri);
         String alan = veri.getString("alan");
         if (!alan.matches("kuyruk|raf|fatura|cihaz")) throw new IllegalArgumentException();
@@ -284,6 +328,101 @@ public class MainActivity extends BridgeActivity {
             throw e;
         }
         return true;
+    }
+
+    // Barkod okuma ve paylasma. Capacitor koprusu http sayfasinda kapali kalir; yalniz bu iki is, eslesmis
+    // bilgisayarin acik sayfasina verilir. Adres, dosya yolu ya da tarama secenegi kabul edilmez.
+    private JSONObject cihazIstegi(Uri kaynak, String islem, JSONObject veri) throws Exception {
+        for (Iterator<String> alanlar = veri.keys(); alanlar.hasNext();) {
+            String alan = alanlar.next();
+            if (!alan.matches("paylas".equals(islem) ? "no|islem|baslik|metin" : "no|islem")) throw new IllegalArgumentException();
+        }
+        if ("cihaz-durum".equals(islem)) return new JSONObject().put("tara", true).put("paylas", true);
+        CompletableFuture<JSONObject> sonuc = new CompletableFuture<>();
+        if ("paylas".equals(islem)) {
+            Object metin = veri.get("metin");
+            Object baslik = veri.has("baslik") ? veri.get("baslik") : "";
+            if (!(metin instanceof String) || ((String) metin).isEmpty() || ((String) metin).length() > 20000
+                || !(baslik instanceof String) || ((String) baslik).length() > 200) throw new IllegalArgumentException();
+            runOnUiThread(() -> {
+                if (!sayfaOnde(kaynak)) {
+                    sonuc.complete(durum("mesgul"));
+                    return;
+                }
+                Intent gonder = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, (String) metin);
+                if (!((String) baslik).isEmpty()) gonder.putExtra(Intent.EXTRA_SUBJECT, (String) baslik);
+                try {
+                    startActivity(Intent.createChooser(gonder, null));
+                    sonuc.complete(durum("tamam"));
+                } catch (RuntimeException e) {
+                    sonuc.complete(durum("hata"));
+                }
+            });
+        } else {
+            runOnUiThread(() -> {
+                if (!sayfaOnde(kaynak) || kameraBekleyen != null) sonuc.complete(durum("mesgul"));
+                else if (!getPackageManager().hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)) sonuc.complete(durum("kamera-yok"));
+                else if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) taramayiAc(sonuc);
+                else {
+                    kameraBekleyen = sonuc;
+                    kameraIsteyici.launch(Manifest.permission.CAMERA);
+                }
+            });
+        }
+        try {
+            return sonuc.get("tara".equals(islem) ? 170 : 8, TimeUnit.SECONDS);
+        } catch (TimeoutException e) {
+            return durum("hata");
+        }
+    }
+
+    // Istek yola ciktiktan sonra sayfa degismis ya da uygulama arkaya gecmis olabilir.
+    private boolean sayfaOnde(Uri kaynak) {
+        String acik = bridge.getWebView().getUrl();
+        return depoPortu != null && acik != null && kaynak.toString().equals(yetkiliAdres)
+            && sameOrigin(kaynak, Uri.parse(acik)) && getLifecycle().getCurrentState().isAtLeast(Lifecycle.State.RESUMED);
+    }
+
+    private void taramayiAc(CompletableFuture<JSONObject> sonuc) {
+        JSObject secenek = new JSObject();
+        secenek.put("hint", 17);
+        secenek.put("cameraDirection", 1);
+        secenek.put("scanOrientation", 1);
+        secenek.put("scanInstructions", " ");
+        JSObject android = new JSObject();
+        android.put("scanningLibrary", "zxing");
+        secenek.put("android", android);
+        String eklenti = "CapacitorBarcodeScanner";
+        bridge.callPluginMethod(eklenti, "scanBarcode",
+            new PluginCall(null, eklenti, "eczam-tara-" + ++taramaNo, "scanBarcode", secenek) {
+                @Override
+                public void resolve(JSObject veri) {
+                    String metin = veri.getString("ScanResult", "");
+                    try {
+                        sonuc.complete(metin.isEmpty() || metin.length() > 4096 ? durum("hata") : durum("tamam").put("metin", metin));
+                    } catch (org.json.JSONException e) {
+                        sonuc.complete(durum("hata"));
+                    }
+                }
+
+                @Override
+                public void reject(String mesaj, String kod, Exception hata, JSObject veri) {
+                    sonuc.complete(durum((kod + mesaj).matches("(?is).*(0006|cancel).*") ? "iptal" : "hata"));
+                }
+
+                @Override
+                public void errorCallback(String mesaj) {
+                    sonuc.complete(durum("hata"));
+                }
+            });
+    }
+
+    private static JSONObject durum(String durum) {
+        try {
+            return new JSONObject().put("durum", durum);
+        } catch (org.json.JSONException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     // Telefon bildirimi: yalniz eslesmis bilgisayarin sayfasina acik. google-services.json olmadan derlenen

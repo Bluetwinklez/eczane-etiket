@@ -1,7 +1,8 @@
 // Her iki sohbet yolu ortak dis saglayici sinirini asistan/pencere.js icinde uygular.
 // Burada yalniz yerel sorgu, mesaj dogrulama ve sunucu model ayarlari bulunur.
-const { iptalsizSatis } = require('./satisIptali');
+const { iptalsizSatis, iptalsizIade } = require('./satisIptali');
 const { db } = require('./db');
+const { netCiro } = require('./netCiro');
 const { sqlSaatFarki, yerelGun } = require('./zaman');
 const { ASISTAN_SATIS_KOSULU } = require('./kisiselVeriMaske');
 const { anahtarBilgisi } = require('./asistanAnahtar');
@@ -18,11 +19,13 @@ function pencereEtkinMi() {
 const yuvarla = (n) => Math.round((Number(n) || 0) * 100) / 100;
 
 // geri: dönemin son günü bugünden kaç gün önce (dün, geçen hafta, geçen ay)
-function satisOzeti(subeId, gun, geri = 0) {
+// Seçeneksiz çağrı dış hizmete de giden özettir: müşteri, reçete ve veresiye satışlarını hiç okumaz. tumSatislar yalnız bu
+// bilgisayarda gösterilen yanıt içindir: ciro ve adet satış raporuyla, kâr (iadeler düşülmüş) kâr-zarar raporuyla aynıdır.
+function satisOzeti(subeId, gun, geri = 0, { tumSatislar = false, kar: karGoster = true } = {}) {
   const fark = sqlSaatFarki();
   const bugun = yerelGun(-geri);
   const aralik = `-${Math.max(0, gun - 1)} days`;
-  const odemeSuzgeci = ASISTAN_SATIS_KOSULU + ` AND ${iptalsizSatis('sa')}`;
+  const odemeSuzgeci = (tumSatislar ? '' : ASISTAN_SATIS_KOSULU) + ` AND ${iptalsizSatis('sa')}`;
   const toplam = db
     .prepare(
       `SELECT COUNT(*) AS satis_adedi, COALESCE(SUM(toplam_tutar), 0) AS ciro FROM satislar sa
@@ -31,13 +34,20 @@ function satisOzeti(subeId, gun, geri = 0) {
     .get(subeId, fark, bugun, aralik, bugun);
   const kar = db
     .prepare(
-      `SELECT COALESCE(SUM(sk.ara_toplam - sk.adet * COALESCE(sk.alis_fiyati, 0)), 0) AS kar FROM satis_kalemleri sk
+      `SELECT COALESCE(SUM(${netCiro()} - sk.adet * COALESCE(sk.alis_fiyati, 0)), 0) AS kar FROM satis_kalemleri sk
        JOIN satislar sa ON sa.id = sk.satis_id WHERE sa.sube_id = ? AND date(sa.tarih, ?) BETWEEN date(?, ?) AND ?${odemeSuzgeci}`
+    )
+    .get(subeId, fark, bugun, aralik, bugun).kar;
+  // Stoğa dönmeyen iadenin maliyeti zarar olarak kalır (routes/raporlar.js kâr-zarar ile aynı kural).
+  const iadeKari = !tumSatislar || !karGoster ? 0 : db
+    .prepare(
+      `SELECT COALESCE(SUM(ik.tutar - CASE WHEN i.stoga_alindi = 1 THEN ik.alis_fiyati * ik.adet ELSE 0 END), 0) AS kar FROM iade_kalemleri ik
+       JOIN iadeler i ON i.id = ik.iade_id WHERE i.sube_id = ? AND date(i.tarih, ?) BETWEEN date(?, ?) AND ? AND ${iptalsizIade('i')}`
     )
     .get(subeId, fark, bugun, aralik, bugun).kar;
   const enCok = db
     .prepare(
-      `SELECT sk.ilac_adi AS ad, SUM(sk.adet) AS adet, ROUND(SUM(sk.ara_toplam), 2) AS tutar FROM satis_kalemleri sk
+      `SELECT sk.ilac_adi AS ad, SUM(sk.adet) AS adet, ROUND(SUM(${netCiro()}), 2) AS tutar FROM satis_kalemleri sk
        JOIN satislar sa ON sa.id = sk.satis_id WHERE sa.sube_id = ? AND date(sa.tarih, ?) BETWEEN date(?, ?) AND ?${odemeSuzgeci}
        GROUP BY sk.ilac_id ORDER BY adet DESC LIMIT 5`
     )
@@ -48,7 +58,7 @@ function satisOzeti(subeId, gun, geri = 0) {
        WHERE sube_id = ? AND date(tarih, ?) BETWEEN date(?, ?) AND ?${odemeSuzgeci} GROUP BY odeme_tipi`
     )
     .all(subeId, fark, bugun, aralik, bugun);
-  return { donem_gun: gun, bitis: bugun, satis_adedi: toplam.satis_adedi, ciro: yuvarla(toplam.ciro), tahmini_kar: yuvarla(kar), en_cok_satanlar: enCok, odeme_dagilimi: odeme };
+  return { donem_gun: gun, bitis: bugun, satis_adedi: toplam.satis_adedi, ciro: yuvarla(toplam.ciro), ...(karGoster && { tahmini_kar: yuvarla(kar - iadeKari) }), en_cok_satanlar: enCok, odeme_dagilimi: odeme };
 }
 
 // ---- Sohbet gecmisi dogrulama ----

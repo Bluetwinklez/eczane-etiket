@@ -5,6 +5,7 @@ const { iptalsizSatis, iptalsizIade } = require('../satisIptali');
 const { db } = require('../db');
 const { gunlukTahsilat, veresiyeAlacagi } = require('../cari');
 const { requireRole } = require('../auth');
+const { tutarOku } = require('../girdi');
 const { sendCsv, sendPdf } = require('../export');
 const { yerelGun, sqlYerelGun: gunSql, sqlDizinliYerelGunAraligi, GUN_DENETIMI: TARIH } = require('../zaman');
 const { cariDonemOku, cariDonemi, cariHareketleri, acikCariFaturalari, cariBakiye, cariRaporSatirlari } = require('../cariDonem');
@@ -491,7 +492,7 @@ router.post('/alis-iadesi', requireRole('admin', 'eczaci'), (req, res) => {
   if (!Number.isSafeInteger(tedarikciId) || tedarikciId <= 0) return res.status(400).json({ error: 'Tedarikçi geçersiz' });
   const t = db.prepare('SELECT * FROM tedarikciler WHERE id = ?').get(tedarikciId);
   if (!t) return res.status(404).json({ error: 'Tedarikçi bulunamadı' });
-  const hamTutar = Number(b.tutar);
+  const hamTutar = tutarOku(b.tutar);
   const tutar = Number.isFinite(hamTutar) ? y2(hamTutar) : NaN;
   if (!(tutar > 0) || tutar > 1e9) return res.status(400).json({ error: 'Geçerli bir tutar girin' });
   const belgeTarihi = b.belge_tarihi || yerelGun();
@@ -507,8 +508,8 @@ router.post('/alis-iadesi', requireRole('admin', 'eczaci'), (req, res) => {
   if (nedenSonuc.hata) return res.status(400).json({ error: nedenSonuc.hata });
   const kdvHaricVar = b.kdv_haric !== undefined && b.kdv_haric !== null && b.kdv_haric !== '';
   const kdvVar = b.kdv !== undefined && b.kdv !== null && b.kdv !== '';
-  const hamKdvHaric = kdvHaricVar ? Number(b.kdv_haric) : null;
-  const hamKdv = kdvVar ? Number(b.kdv) : null;
+  const hamKdvHaric = kdvHaricVar ? tutarOku(b.kdv_haric) : null;
+  const hamKdv = kdvVar ? tutarOku(b.kdv) : null;
   const kdvHaric = kdvHaricVar ? (Number.isFinite(hamKdvHaric) ? y2(hamKdvHaric) : NaN) : null;
   const kdv = kdvVar ? (Number.isFinite(hamKdv) ? y2(hamKdv) : NaN) : null;
   if ((kdvHaric !== null && (!(kdvHaric >= 0) || kdvHaric > 1e9)) || (kdv !== null && (!(kdv >= 0) || kdv > 1e9))) {

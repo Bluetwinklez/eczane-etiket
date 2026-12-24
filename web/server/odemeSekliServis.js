@@ -7,16 +7,19 @@ const OS = require('./odemeSekli');
 
 const TERS_YOK = `ters_hareket_id IS NULL AND ters_odeme_id IS NULL`;
 
-// Faturadaki satıcı: önce vergi numarası, sonra aynı ad (tr-TR katlamalı)
+// Faturadaki satıcı: önce vergi numarası, sonra aynı ad (tr-TR katlamalı). Faturada vergi numarası okunduysa başka vergi
+// numaralı kart ad benzerliğiyle seçilmez (okunan ad yanlış olabilir).
 function faturaTedarikcisi(f) {
   const vkn = String(f?.tedarikci_vkn || '').replace(/\D/g, '');
-  if (/^\d{10,11}$/.test(vkn)) {
+  const vknVar = /^\d{10,11}$/.test(vkn);
+  if (vknVar) {
     const t = db.prepare('SELECT * FROM tedarikciler WHERE vergi_no = ? ORDER BY id LIMIT 1').get(vkn);
     if (t) return t;
   }
   const ad = OS.katla(f?.tedarikci_ad).replace(/\s+/g, ' ').trim();
   if (!ad) return null;
-  return db.prepare('SELECT * FROM tedarikciler ORDER BY id').all().find((t) => OS.katla(t.firma_adi).replace(/\s+/g, ' ').trim() === ad) || null;
+  return db.prepare('SELECT * FROM tedarikciler ORDER BY id').all()
+    .find((t) => OS.katla(t.firma_adi).replace(/\s+/g, ' ').trim() === ad && !(vknVar && /^\d{10,11}$/.test(String(t.vergi_no || '').replace(/\D/g, '')))) || null;
 }
 
 function sonucuYaz(id, subeId, s, belgeVadesi) {
@@ -227,7 +230,7 @@ function acikBorclar(subeId) {
     borclar.push({
       kaynak: 'fatura', hareket_id: null, fatura_id: f.id, tedarikci_id: t?.id ?? null, firma_adi: t?.firma_adi || f.tedarikci_ad || null,
       belge_no: f.fatura_no || null, belge_gunu: gun, odeme_sekli: f.odeme_sekli, para_birimi: paraBirimi(f.para_birimi) || 'TRY',
-      kalan_kurus: kalan, vade: etkinVade(OS.gecerliGun(f.vade_tarihi) ? f.vade_tarihi : null, gun, f.odeme_sekli, t)
+      kalan_kurus: kalan, onaysiz: f.durum !== 'onaylandi', vade: etkinVade(OS.gecerliGun(f.vade_tarihi) ? f.vade_tarihi : null, gun, f.odeme_sekli, t)
     });
   }
   return { borclar, ted };

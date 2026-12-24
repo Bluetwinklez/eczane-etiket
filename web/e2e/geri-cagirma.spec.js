@@ -330,8 +330,8 @@ for (const kayitli of [true, false]) test(`telefon: faturayı stoğa alırken ge
   const sorular = [];
   let yanit = false;
   page.on('dialog', (d) => { sorular.push(d.message()); return yanit ? d.accept() : d.dismiss(); });
-  await page.goto(`${eczam.base}/mobil/#/fatura-tara`);
-  await page.getByRole('button', { name: /GERI-E2E kalemlerini incele/ }).click();
+  await page.goto(`${eczam.base}/mobil/#/faturalar`);
+  await page.locator('.fl-ac', { hasText: 'GERI-E2E' }).click();
   const pencere = page.getByRole('dialog', { name: /GERI-E2E fatura kalemleri/ });
   const stogaAl = pencere.getByRole('button', { name: 'Stoğa al' });
   await stogaAl.click();

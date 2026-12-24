@@ -1,7 +1,7 @@
 // Etken madde / ATC sinifina gore hazir hasta guvenligi kurallari: gebelik-emzirme, cocuk yas siniri, ileri yas (Beers).
 // Urune elle girilen bayraklar (gebelik_uyari, min_yas, yasli_uyari) her zaman onceliklidir; bu tablo yoksa devreye girer.
 // Sinirli ve ozet bir listedir; klinik karar destek sisteminin ve KUB'un yerini tutmaz.
-const { sadelestir } = require('./ilacBilgi');
+const { etkenSesi } = require('./etkenMadde');
 
 const KURALLAR = [
   // ---- Gebelik / emzirme ----
@@ -40,12 +40,13 @@ const KURALLAR = [
 // Cocuklarda kiloya gore dozu kontrol edilmesi gereken yaygin etken maddeler (Hesaplamalar sayfasinda on ayari var)
 const KILO_DOZLU = ['parasetamol', 'ibuprofen', 'amoksisilin'];
 
-const sade = (m) => sadelestir(m).replace(/[^a-z0-9 ]/g, ' ');
+// "diclofenac sodium" da "diklofenak" kuralina duser
+const iceriyor = (etken, aranan) => etkenSesi(etken).includes(etkenSesi(aranan));
 
 function kurallariBul(urun) {
   const atc = String(urun.atc_kodu || '').toUpperCase();
-  const madde = sade(urun.etken_madde);
-  return KURALLAR.filter((k) => (atc && k.atc.some((on) => atc.startsWith(on))) || (madde && k.madde.some((m) => madde.includes(m))));
+  const madde = urun.etken_madde;
+  return KURALLAR.filter((k) => (atc && k.atc.some((on) => atc.startsWith(on))) || (madde && k.madde.some((m) => iceriyor(madde, m))));
 }
 
 // musteri: { yas, durum ('gebe'|'emziren'|null), kilo }; urun: { ad, atc_kodu, etken_madde, gebelik_uyari, min_yas, yasli_uyari }
@@ -74,8 +75,7 @@ function kuralUyarilari(musteri, urun, yasliEsigi = 65) {
     if (k) sonuc.push({ tur: 'yasli', seviye: k.seviye || 'orta', urun: urun.ad, kaynak: 'kural', mesaj: `Müşteri ${yas} yaşında; ${k.ad}: ${k.yasli} (Beers).` });
   }
   if (yas !== null && yas < 12) {
-    const madde = sade(urun.etken_madde);
-    const m = KILO_DOZLU.find((x) => madde.includes(x));
+    const m = KILO_DOZLU.find((x) => iceriyor(urun.etken_madde, x));
     if (m) {
       sonuc.push({
         tur: 'doz',

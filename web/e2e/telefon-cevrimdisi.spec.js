@@ -84,7 +84,7 @@ test('geç yanıt: ilk deneme yazılmışken bağlantı kopar, aynı sepet kuyru
   await kontrast(page, '#hs-alt');
   await page.locator('#hs-tamamla').click();
   await expect(page.locator('.sayfa')).toContainText('Satış kuyruğa alındı');
-  await expect(page.locator('.sayfa .tutar')).toHaveText('200,00 ₺');
+  await expect(page.locator('.sayfa .tutar')).toHaveText('200,00 TL');
   expect(await kuyruk(page)).toHaveLength(1);
   await context.setOffline(false);
   await expect.poll(() => kuyruk(page).then((k) => k.length), { timeout: 15000 }).toBe(0);
@@ -135,12 +135,12 @@ test('fiyatı değişen çevrimdışı satış ana ekranda kalır; ayrıntısı 
   await page.goto(eczam.base + '/mobil/#/ozet');
   await page.reload();
   const uyari = page.locator('#kuyruk-ret [role="alert"]');
-  await expect(uyari).toContainText('1 satış · 150,00 ₺');
+  await expect(uyari).toContainText('1 satış · 150,00 TL');
   await expect(page.locator('.vitrin')).toBeVisible();
   await kontrast(page, '#kuyruk-ret');
   await uyari.getByRole('button', { name: 'İncele' }).click();
   const kart = page.locator('[data-kayit]');
-  for (const metin of ['Zamlı Şampuan', '1 adet', '150,00 ₺', '165,00 ₺', '15,00 ₺', 'Satış tutarı değişti']) await expect(kart).toContainText(metin);
+  for (const metin of ['Zamlı Şampuan', '1 adet', '150,00 TL', '165,00 TL', '15,00 TL', 'Satış tutarı değişti']) await expect(kart).toContainText(metin);
   await expect(kart).toContainText(/\d{2}\.\d{2}\.\d{4} \d{2}:\d{2}/);
   await kontrast(page, '.sayfa');
 
@@ -151,7 +151,7 @@ test('fiyatı değişen çevrimdışı satış ana ekranda kalır; ayrıntısı 
 
   await kart.locator('[data-kayit-sepet]').click();
   await expect(page.locator('#hs-sepet')).toContainText('Zamlı Şampuan');
-  await expect(page.locator('#hs-alt .tutar')).toHaveText('165,00 ₺');
+  await expect(page.locator('#hs-alt .tutar')).toHaveText('165,00 TL');
   await page.locator('#hs-tamamla').click();
   await expect(page.locator('.sayfa')).toContainText('Satış tamamlandı');
   await expect.poll(() => kuyruk(page).then((k) => k.length)).toBe(0);
@@ -173,11 +173,12 @@ test('kampanyalı ürün kampanyalı tutarla kuyruğa girer ve yazılır; SKT ka
   await page.locator('#hs-tamamla').click();
   await expect(page.locator('.toast')).toContainText('parayı almayın');
   expect(await kuyruk(page)).toEqual([]);
+  await page.locator('#hs-ek summary').click();
   await page.locator('#hs-temizle').click();
   await sepeteEkle(page, 'Kampanyalı Sabun');
-  await expect(page.locator('#hs-alt .tutar')).toHaveText('90,00 ₺');
+  await expect(page.locator('#hs-alt .tutar')).toHaveText('90,00 TL');
   await page.locator('#hs-tamamla').click();
-  await expect(page.locator('.sayfa .tutar')).toHaveText('90,00 ₺');
+  await expect(page.locator('.sayfa .tutar')).toHaveText('90,00 TL');
   await context.setOffline(false);
   await expect.poll(() => kuyruk(page).then((k) => k.length), { timeout: 15000 }).toBe(0);
   expect(satislar(eczam, id).map((s) => s.toplam_tutar)).toEqual([90]);
@@ -197,7 +198,7 @@ test('kasa kapalıysa kuyruğa alınırken ve kuyruk gönderilince söylenir', a
   await kapat(page);
   await context.setOffline(false);
   await expect(page.locator('.sayfa')).toContainText('Kasa kapanışına girmeyen satış', { timeout: 15000 });
-  await expect(page.locator('.sayfa')).toContainText('40,00 ₺');
+  await expect(page.locator('.sayfa')).toContainText('40,00 TL');
   expect(satislar(eczam, id)).toHaveLength(1);
 });
 
@@ -214,7 +215,7 @@ test('eski sürümün kuyruğu güncellemeden sonra gönderilir; reddedilen eski
   }, { kisi: { ...kisi }, urunler: [{ id, kurus: 3000 }, { id: azalan, kurus: 7000 }] });
   await page.goto(eczam.base + '/mobil/#/ozet');
   await page.reload();
-  await expect(page.locator('#kuyruk-ret')).toContainText('1 satış · 70,00 ₺');
+  await expect(page.locator('#kuyruk-ret')).toContainText('1 satış · 70,00 TL');
   expect(satislar(eczam, id)).toHaveLength(1);
   expect(await kuyruk(page)).toHaveLength(1);
   await page.locator('[data-ret-ac]').click();
@@ -230,6 +231,7 @@ test('indirim kutusu Türkçe yazımı okur; okunamayan ve sınırı aşan indir
   const id = urunEkle(eczam, 'İndirimli Tonik', 200);
   await satisAc(page, eczam, id);
   await sepeteEkle(page, 'İndirimli Tonik');
+  await page.locator('#hs-ek summary').click();
   const kutu = page.locator('#hs-indirim');
   await expect(kutu).toHaveAttribute('type', 'text');
   for (const [yazi, uyari] of [['1.000', 'en fazla'], ['5x', 'okunamadı']]) {
@@ -243,6 +245,6 @@ test('indirim kutusu Türkçe yazımı okur; okunamayan ve sınırı aşan indir
   expect(satislar(eczam, id)).toEqual([]);
   await kutu.fill('7,5');
   await page.locator('#hs-tamamla').click();
-  await expect(page.locator('.sayfa')).toContainText('185,00 ₺');
+  await expect(page.locator('.sayfa')).toContainText('185,00 TL');
   expect(satislar(eczam, id).map((s) => s.toplam_tutar)).toEqual([185]);
 });
