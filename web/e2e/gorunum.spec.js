@@ -208,10 +208,11 @@ test('yüzen "Hızlı satış" düğmesi hiçbir sayfada sayfanın son satırın
       icerik.scrollTop = icerik.scrollHeight;
       const ogeler = [...icerik.querySelectorAll('*')].filter((el) => el.offsetParent && el.getBoundingClientRect().height > 0);
       const fab = document.getElementById('nav-hizli-satis').getBoundingClientRect();
-      // Hızlı satış düğmesi üst şerittedir; içerikle kesişmemeli
-      const enUst = Math.min(...ogeler.map((el) => el.getBoundingClientRect().top));
-      return { ustY: enUst, fabAlt: fab.bottom };
+      // Düğme üst şerittedir: sona inilince son satır şeridin altında kalmaz ve ekranın içinde biter
+      const enAlt = Math.max(...ogeler.map((el) => el.getBoundingClientRect().bottom));
+      return { enAlt, fabAlt: fab.bottom, boy: window.innerHeight };
     });
-    expect(sonuc.fabAlt, ekran).toBeLessThanOrEqual(sonuc.ustY);
+    expect(sonuc.enAlt, ekran).toBeGreaterThan(sonuc.fabAlt);
+    expect(sonuc.enAlt, ekran).toBeLessThanOrEqual(sonuc.boy + 1);
   }
 });

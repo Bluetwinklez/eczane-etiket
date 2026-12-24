@@ -2,7 +2,7 @@
 // Alis faturalari: yapay zeka kapaliyken tarayicida yerel OCR ile okuma, satir guven bayraklari,
 // supheli satirlari suzme/uste alma ve masaustu + 390 px mobil gorunum kontrolu.
 const PDFDocument = require('pdfkit');
-const { test, expect, girisYap, faturaGorunumu, menudenTikla, kutuDegeri, bolumunuAc } = require('./yardimcilar');
+const { test, expect, girisYap, faturaGorunumu, menudenTikla, menudenSec, kutuDegeri, bolumunuAc } = require('./yardimcilar');
 const app = require('../server/app');
 const { griPngYaz } = require('../server/faturaKisiselMaske');
 
@@ -422,7 +422,7 @@ test('gecikmeli yerel OCR sırasında başka bölüme geçilince eski iş yeni e
     await menudenTikla(page.locator('#fa-yerel-oku'));
     await page.waitForFunction(() => window.__ocrIsler.length === 2);
 
-    await page.locator('#nav a[data-key="ilaclar"]').click();
+    await menudenSec(page, 'ilaclar');
     await expect(page.locator('#page-title')).toHaveText('Stok ve Miat Listesi');
 
     const yanitB = page.waitForResponse(

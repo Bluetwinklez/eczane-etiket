@@ -87,8 +87,8 @@ test('telefon: satır ve ayrıntı nedeni yazar, tedarikçi ayrıntıda seçilir
   const { id, urun } = hazirla(db, 'NDN-1005');
   await page.setViewportSize({ width: 390, height: 844 });
   await girisYap(page.request, eczam);
-  await page.goto(`${eczam.base}/mobil/#/fatura-tara`);
-  const oge = page.locator('.ft-fatura-oge', { hasText: 'NDN-1005' });
+  await page.goto(`${eczam.base}/mobil/#/faturalar`);
+  const oge = page.locator('.fl-satir', { hasText: 'NDN-1005' });
   await expect(oge).toContainText('Stoğa alınmadı: tedarikçiyi seçin');
   await oge.locator(`[data-ft-kalem="${id}"]`).click();
   const not = page.locator('dialog [data-stok-notu]');

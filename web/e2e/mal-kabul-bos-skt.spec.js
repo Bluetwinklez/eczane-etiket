@@ -29,7 +29,7 @@ for (const yer of ['masaüstü', 'telefon']) test(`${yer}: boş SKT sorulur, kar
     await page.setViewportSize({ width: 390, height: 844 });
     const sorular = [];
     page.on('dialog', (d) => { sorular.push(d.message()); return d.dismiss(); });
-    await page.goto(eczam.base + '/mobil/#/fatura-tara');
+    await page.goto(eczam.base + '/mobil/#/faturalar');
     await page.locator(`[data-ft-kalem="${f}"]`).click();
     await page.getByRole('dialog', { name: /fatura kalemleri/ }).getByRole('button', { name: 'Stoğa al' }).click();
     await expect.poll(partiler).toEqual([[null, 2]]);
@@ -50,7 +50,7 @@ test('telefon: adla eşleşen depo onaylandıktan sonra SKT sorulursa depo ikinc
   await page.setViewportSize({ width: 390, height: 844 });
   const sorular = [];
   page.on('dialog', (d) => { sorular.push(d.message()); return d.accept(); });
-  await page.goto(`${eczam.base}/mobil/#/fatura-tara`);
+  await page.goto(`${eczam.base}/mobil/#/faturalar`);
   await page.locator(`[data-ft-kalem="${f}"]`).click();
   const pencere = page.getByRole('dialog', { name: /TEKSORU-E2E fatura kalemleri/ });
   await pencere.getByRole('button', { name: 'Stoğa al' }).click();

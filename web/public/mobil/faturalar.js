@@ -30,6 +30,7 @@ window.EczamFaturalar = (M) => {
     const no = f.fatura_no || `#${Number(f.id)}`;
     const [ad, renk] = asil ? ['Mükerrer', 'sari'] : f.mal_kabul_id ? ['Stokta', 'yesil']
       : [window.FaturaIslemleri.FATURA_DURUM[f.durum] || f.durum, DURUM_RENK[f.durum] || ''];
+    const neden = asil ? '' : window.FaturaIslemleri.stokNedeni(f);
     const tutar = f.toplam == null || asil ? '' : `${f.belge_tipi === 'iade' ? '−' : ''}${M.faturaParaBirimli(f.toplam, f.para_birimi)}`;
     const resim = f.sayfa_sayisi
       ? `<button type="button" class="fl-resim" data-fatura="${Number(f.id)}" aria-label="Fatura görüntüsünü aç"><img src="${esc(M.faturaSayfaUrl(f, 1))}" alt="" loading="lazy" decoding="async" /></button>`
@@ -37,7 +38,7 @@ window.EczamFaturalar = (M) => {
     return `<div class="fl-satir">${resim}<button type="button" class="fl-ac" data-ft-kalem="${Number(asil || f.id)}" data-sira-id="${Number(f.id)}">
         <span class="fl-ad"><b>${esc(asil ? 'Mükerrer belge' : f.tedarikci_ad || 'Fatura')}</b><small class="ft-no">${esc(asil ? `Asıl fatura #${asil}` : no)}</small>
           <small>${esc(tarih(f.tarih || f.olusturma))}${f.vade_tarihi ? ` · <span>vade ${esc(tarih(f.vade_tarihi))}</span>` : ''}</small>
-          ${f.hafiza_kalem ? `<small class="ft-hafiza">${Number(f.hafiza_kalem)} ürün önceki faturadan</small>` : ''}</span>
+          ${f.hafiza_kalem ? `<small class="ft-hafiza">${Number(f.hafiza_kalem)} ürün önceki faturadan</small>` : ''}${neden ? `<small class="ft-stok-neden" data-stok-notu>${esc(neden)}</small>` : ''}</span>
         <span class="fl-sag"><b>${esc(tutar)}</b>${f.belge_tipi === 'iade' ? '<span class="rozet sari ft-iade">İade</span>' : ''}<span class="rozet ${renk}">${esc(ad)}</span></span></button></div>`;
   }
 

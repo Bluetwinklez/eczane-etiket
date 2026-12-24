@@ -25,7 +25,7 @@ for (const yer of ['masaüstü', 'telefon']) test(`${yer}: alış fiyatının de
     await expect(not).toContainText('150,80 TL → 16,50 TL');
   } else {
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.goto(`${eczam.base}/mobil/#/fatura-tara`);
+    await page.goto(`${eczam.base}/mobil/#/faturalar`);
     await page.locator(`[data-ft-kalem="${id}"]`).click();
     const pencere = page.getByRole('dialog', { name: /KALDI-E2E fatura kalemleri/ });
     await pencere.locator('.ft-stok-sec').check();

@@ -281,6 +281,7 @@ test('telefon profilinde her düğme ve satır parmakla basılır boyda', async 
   await rolIleGir(page, eczam, 'admin');
   await page.goto(eczam.base + '/mobil/#/profil');
   await expect(page.locator('#p-cikis')).toBeVisible();
+  await page.locator('#p-fatura-bildirim > summary').click();
   await expect(page.locator('#p-fatura-bildirim form')).toBeVisible();
   const kucuk = await page.locator('main').evaluate((kok) => [...kok.querySelectorAll('button, a[href], select, input, label.satir')].filter((e) => e.checkVisibility()).map((e) => {
     const r = e.getBoundingClientRect();

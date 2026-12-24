@@ -250,6 +250,7 @@ function altSekmeSatiriniCiz(katKey) {
   if (!nav) return;
   const kat = KATEGORILER.find((k) => k.key === katKey) || KATEGORILER[0];
   const katOgeleri = kategoriSayfalari(kat);
+  if (nav.dataset) nav.dataset.kategori = kat.key;
   if (katOgeleri.length <= 1) {
     nav.innerHTML = '';
     nav.hidden = true;
@@ -481,7 +482,9 @@ function aktifLinkiGuncelle(key) {
   });
 
   // 2. satır: seçili kategorinin sayfalarını çiz (tek sayfalı kategoride gizli)
-  altSekmeSatiriniCiz(kat.key);
+  // Aynı kategoride satır yeniden çizilmez: klavye odağı ve tıklanan sekme yerinde kalır
+  const ayniKategori = document.getElementById('nav')?.dataset?.kategori === kat.key;
+  if (!ayniKategori) altSekmeSatiriniCiz(kat.key);
   document.querySelectorAll('#nav a').forEach((a) => {
     const aktif = a.dataset.key === key;
     a.classList.toggle('active', aktif);

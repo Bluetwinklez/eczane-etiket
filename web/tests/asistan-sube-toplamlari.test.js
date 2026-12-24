@@ -308,6 +308,7 @@ test('vade soruları "Yaklaşan ödemeler" kartıyla aynı kayıtları ve toplam
     for (const r of await sor(admin, soru)) {
       assert.match(r.yanit, /13\.920,51 TL/, soru);
       assert.match(r.yanit, /1'i henüz onaylanmadı/);
+      assert.equal(r.yanit.split('henüz onaylanmadı').length, 2, 'aynı not iki kez yazılmaz');
       assert.doesNotMatch(r.yanit, /kayıt yok/);
     }
   }

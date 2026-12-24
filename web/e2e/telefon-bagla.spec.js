@@ -131,7 +131,7 @@ test('bulut yöneticisinin menüsünde, doğrudan rotasında ve Sistem kartında
     await girisYap(page.request, eczam);
     await page.goto(eczam.base + '/#telefon-bagla');
     await expect(page.locator('#page-title')).toHaveText('Günün Özeti');
-    await expect(page.locator('#nav a[data-key="telefon-bagla"]')).toHaveCount(0);
+    await expect(page.locator('#tam-menu a[data-key="telefon-bagla"]')).toHaveCount(0);
     await page.goto(eczam.base + '/#sistem');
     await expect(page.locator('#https-kart h3')).toHaveText('Güvenli bağlantı (HTTPS)');
     await expect(page.locator('#https-kart a[href="#telefon-bagla"]')).toHaveCount(0);

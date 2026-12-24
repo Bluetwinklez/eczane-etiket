@@ -36,7 +36,6 @@ body:has(#asistan-panel:not([hidden])) .app-shell {
   filter: brightness(1.06);
 }
 
-body:has(#hs-fab:not([hidden])) #asistan-pencere > #asistan-ac { margin-right: 174px; }
 
 #asistan-panel {
   width: min(390px, 100vw - 32px);
@@ -148,7 +147,6 @@ body:has(#ekran-kilidi) #asistan-pencere { display: none; }
   }
   #asistan-panel { width: 100%; }
   #asistan-ac { margin-right: 14px; }
-  body:has(#hs-fab:not([hidden])) #asistan-pencere > #asistan-ac { margin-right: 100px; }
   :root:has(#asistan-panel:not([hidden])) { scroll-padding-bottom: min(100dvh, 65dvh + 214px, 674px); }
   body:has(#asistan-panel:not([hidden])) .app-shell { margin-bottom: min(100dvh, 65dvh + 214px, 674px); }
 }

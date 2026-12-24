@@ -107,3 +107,4 @@ web/playwright-report/
 # Kurulum sihirbazı derleme çıktıları
 /paket/
 /cikti/
+simulator-cikti/
