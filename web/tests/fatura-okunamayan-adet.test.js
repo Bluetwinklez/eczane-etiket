@@ -149,6 +149,9 @@ test('kart yoksa satıcı adı vergi numarasına yakın şirket unvanından geli
   assert.equal(ad('fe 1TAOLECAR RE 1STANBUL ORNEK ECZACILAR UREM', 'Merkez Mah. No 3', 'ie ORNEK ECZACILAR URETIM KOOP.', 'Vergi No: 4445556667', 'SAYIN', 'DENEME LTD'), 'ORNEK ECZACILAR URETIM KOOP.');
   assert.equal(ad('fe TAOLECAR ECZACILAR UREM', 'VKN: 4445556667'), 'TAOLECAR ECZACILAR UREM');
   assert.equal(ad('GE DENEME ECZA DEPOSU LTD', 'VKN: 4445556667'), 'GE DENEME ECZA DEPOSU LTD');
+  // Kooperatif unvanının alta taşan, bozuk okunan devamı vergi numarasına daha yakın olsa da adın yerine geçmez
+  assert.equal(ad('i ORNEK ECZACILAR URETIM', 'Merkez Mah.', 'DGTMXERKEM KOOPERATIES', 'VKN: 4445556667'), 'ORNEK ECZACILAR URETIM');
+  assert.equal(ad('DENEME DAGITIM KOOPERATIFI', 'VKN: 4445556667'), 'DENEME DAGITIM KOOPERATIFI');
 });
 
 test('vergi numarası tek karta uyuyorsa kartın adı yazılır; yanlış okunan ad başka kartı seçemez', async (t) => {

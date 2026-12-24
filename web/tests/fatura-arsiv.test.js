@@ -204,7 +204,8 @@ test('OCR metin indeksinde hassas kişisel veri (TCKN, IBAN, telefon, e-posta) m
   assert.ok(!temiz.includes('ornek@deneme.invalid'));
 
   const yukle = await eczaci.post('/api/faturalar', {
-    sayfalar: [KUCUK_PNG_VERI, KUCUK_PNG_VERI],
+    // Dosya sonundaki ek bayt resmi değiştirmez ama sayfaları ve önceki testin belgesini birbirinden ayırır
+    sayfalar: [1, 2].map((n) => `data:image/png;base64,${Buffer.concat([KUCUK_PNG, Buffer.from([n])]).toString('base64')}`),
     ocr_metin: ham
   });
   assert.equal(yukle.status, 201, JSON.stringify(yukle.data));

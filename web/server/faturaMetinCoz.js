@@ -817,7 +817,10 @@ function baslikAyristir(satirlar, { haricVknler = [] } = {}) {
   }
   const vknSatiri = yer.acik_vkn ?? (sezgiselAdaylar.find((a) => a.vkn.length === 10) || sezgiselAdaylar[0])?.i;
   const unvan = unvanSatiriSec(unvanAdaylari.filter((a) => a.i < 12 || Math.abs(a.i - vknSatiri) <= 3), vknSatiri);
-  if (unvan) [sezgisel_tedarikci_ad, yer.sezgisel_ad] = [unvan.ad, unvan.i];
+  // Alt satıra taşan "... KOOPERATİFİ", üstündeki ecza unvanının devamıdır; tek başına satıcı adı olmaz
+  const devamSatiri = unvan && sezgisel_tedarikci_ad && /ECZA/.test(buyukTr(sezgisel_tedarikci_ad)) && !/ECZA/.test(buyukTr(unvan.ad)) &&
+    /(?<!\p{L})KOOP/u.test(buyukTr(unvan.ad)) && unvan.i > yer.sezgisel_ad && unvan.i - yer.sezgisel_ad <= 3;
+  if (unvan && !devamSatiri) [sezgisel_tedarikci_ad, yer.sezgisel_ad] = [unvan.ad, unvan.i];
   else if (sezgisel_tedarikci_ad) sezgisel_tedarikci_ad = adBasiniTemizle(sezgisel_tedarikci_ad);
   const tedarikci_ad = acik_tedarikci_ad || sezgisel_tedarikci_ad;
   // Etiketsiz adaylardan 10 haneli VKN (şirket) 11 haneli TCKN'den önce gelir
