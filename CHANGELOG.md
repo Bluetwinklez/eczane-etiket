@@ -5,6 +5,115 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.138]
+
+### Düzeltildi
+
+- Asistan ödeme ve vade yanıtlarında aynı notu iki kez yazmıyor.
+
+### Alış Faturaları
+
+- Ekstre karşılaştırmasında aynı vergi numaralı deponun farklı unvanla yazılmış faturaları ve ödemeleri birlikte aranır; kayıtlı fatura "eksik" gösterilmez.
+- Arşiv araması da "sifa" yazınca "ŞİFA" kaydını bulur.
+- Excel'de iptal edilen faturanın durumu "İptal edildi" yazar.
+- Fatura bağlantısı, satıra çift tık ve Enter faturayı doğrudan açar.
+- Yeni elle faturada "Kaydet ve onayla" önce faturayı kaydeder; onayı engelleyen maddeler aynı ekranda görünür. Vazgeçilen boş fatura listede kalmaz.
+- Daha önce yüklenmiş belge yeniden seçilirse "Bu belge zaten var" satırı ekranda kalır ve mevcut faturayı açar.
+- Benzer fatura uyarısında belge ayrı fatura olarak eklenebilir.
+- "Tüm ürünleri stoğa ekle" ile giren faturada katalogdaki alış fiyatı kendiliğinden değişmez; artık bu açıkça yazılır ve eski → yeni fiyat gösterilir.
+- "Yeni alış fiyatlarını yaz" düğmesi fiyatları kataloğa yazar. Yarıdan fazla düşen fiyat önce sorulur; stok girişi geri alınırsa eski fiyat da döner.
+- Fatura ve tedarikçi aramasında büyük/küçük ve Türkçe harf farkı gözetilmez: "sifa", "şifa" ve "ŞİFA" aynı kaydı bulur. Tedarikçiler Türk alfabesine göre sıralanır.
+- Onaylanan irsaliye, ay sonu alış toplamına faturasıyla birlikte ikinci kez eklenmez; muhasebe paketinde fatura gibi görünmez.
+- İptal edilen fatura "Onay bekleyen" sayısında kalmaz ve ay sonu raporunu bekletmez.
+- Ay sonunda toplama girmeyen belgelerin nedeni kod yerine açık yazılır; hizmet ve gider faturası pakette kendi adıyla görünür.
+- Satırı ürüne bağlamak ya da özgün belge eklemek, henüz kaydedilmemiş düzeltmeleri silmez. Kaydetmeden listeye dönerken ya da sayfayı kapatırken uyarı çıkar.
+- "Toplamları satırlardan doldur" belge iskontosunu düşer; barkod düzeltilince satırın adı da yeni ürüne geçer.
+- Adı yazılmamış ama tutarı olan satır artık kaydederken sessizce atılmaz.
+- Tedarikçiler sekmesi, faturada unvanı başka yazılan ama vergi numarası aynı olan faturaları da sayar. Vadesi 30 günden uzun borçlar "Bütün açık borçlar" ile görülür.
+- Ürün Kalemleri sekmesinde en düşük ve en yüksek maliyet yeniden görünür. Çok sayıda fatura birlikte onaylanırken istek sınırına takılanlar beklenip yeniden denenir.
+- CSV dosyasında tutarlar Türkçe Excel'in doğru okuduğu virgüllü biçimde yazılır; para birimi ve belge tipi sütunları eklendi.
+- Para birimine "TL" ya da "₺" yazılan fatura dövizli sayılmaz.
+- Yarım inmiş e-Fatura dosyası eksik satırlarla kaydedilmez, yeniden indirmeniz istenir.
+- Stoğa girmeyen fatura nedenini listede ve ayrıntıda yazar: "Stoğa alınmadı: tedarikçiyi seçin".
+- Tedarikçi o satırdan, fatura ayrıntısından ya da toplu onay sonucundan seçilir; stok ve borç birlikte yazılır. Telefonda da ayrıntıdan seçilir.
+- Stok girişi geri alınıp düzeltilen fatura, onaylanırken yeniden stoğa alınabilir.
+- Elle girilen satırda birim boşsa kutu sayılır. Stoğa giremeyen satırda miktar, birim ya da SKT sorunu ayrı ayrı söylenir.
+- Mal girişinde SKT boş bırakılırsa ürün kartındaki tarih artık sessizce yazılmaz; program karttaki tarihi gösterip kullanılsın mı diye sorar.
+- Vazgeçilirse hiçbir şey kaydedilmez, kutunun üzerindeki tarih girilebilir.
+- Telefonda stoğa alırken depo bir kez sorulur; ardından SKT ya da fiyat sorusu gelince aynı depo sorusu tekrar çıkmaz.
+
+### Kasa
+
+- Kasanın kapalı olup olmadığı sorulamazsa bir kez daha denenir; yine olmazsa bunun denetlenemediği yazılır.
+- Yetkisi olmayan sayfadan dönen kullanıcı, açabildiği sayfada "yetkiniz yok" uyarısını artık görmez.
+
+### Görünüm
+
+- Ana sayfanın ilk ekranında bugünkü satış, kritik stok, yaklaşan miat, onay bekleyen faturalar ve vadesi gelen ödemeler birlikte görünür.
+- Banko tahtası ayrı sayfaya taşındı: Ana Sayfa'da "Diğer" menüsünden açılır.
+- Sistem Durumu'nda uzun bölümler ayrıldı: yapay zekâ bağlantısı ve izinleri "Yapay zekâ", hız testi, ayar aktarımı, örnek veriler ve tablo sayıları "Bakım" bölümündedir.
+- Destek ekranında yalnız son sürümün notları açık gelir; öncekiler tek tıkla açılır.
+- Stok listesinde Toplu Fiyat, CSV ve Stok Hareketleri "Diğer işlemler" menüsünde toplandı; telefonda özetler ve süzgeçler tek satırda yana kayar, ürünler daha yukarıda başlar.
+- Çek / Senet ekranında belgeler önce görünür; kayıt formu "Yeni Çek / Senet" düğmesiyle açılır.
+- Telefonda sayfa başlığı ve düğmeleri daha az yer kaplar.
+- Bilgisayarda menü sola alındı: en çok kullanılan sayfalar üstte, kalanlar beş grupta. Menü simgelere daraltılabilir ve seçim hatırlanır; küçük ekranda eskisi gibi çekmecededir.
+- Üst çubukta yalnız arama, bağlantı, bildirim ve hesap kaldı; tema seçimi hesap menüsündedir. "Hızlı satış" ve yapay zekâ asistanı sol menünün altındadır, hiçbir şeyin üstünü örtmez.
+- Ana Sayfa uyarıları birer satırda, günün rakamlarını tek sırada gösterir; ardından ilgilenilecek işler ve son işlemler gelir.
+- Kasa Kapanışı, Veresiye Defteri ve Mal Kabul menünün üstünde, tek tıkla açılır. Kendi sık kullandığınız sayfaları "Üste sabitle" ile seçebilir, bunları kaldırabilirsiniz.
+- Telefon bağlama isteği artık kasadaki işin önüne pencere açmaz: köşede kısa bir bildirim çıkar, istek zil menüsünde kalır ve oradan onaylanır.
+- Yan menü kalktı: bütün sayfalar üstte yedi kategoride (Ana Sayfa, Satış, Stok, Alış, Hastalar, Para, Yönetim); altındaki sırada seçilen kategorinin sayfaları durur, sığmayanlar "Diğer" listesindedir.
+- Telefon genişliğinde menü tam ekran açılır; sayfa adı yazılarak aranır.
+
+### Fatura
+
+- Alış Faturaları baştan düzenlendi: liste bütün genişliği kullanır; her satırda depo ve numara, tarih ve vade, toplam ve durum yazar. Renk yalnız dikkat isteyen faturalarda görünür.
+- Satıra basınca ayrıntı sağda açılır; Esc, "Kapat" ya da geri düğmesiyle kapanır. KDV, kaynak ve sayfa bilgisi bu paneldedir.
+- Beş ana sekme vardır; durum çipleri ve öteki görünümler tek sıradadır. "Fatura ekle" ve "Diğer" sayfa başlığındadır; Excel ve ay sonu raporu "Diğer" menüsündedir.
+- Toplu onay kutuları yalnız "Seç" düğmesine basınca görünür.
+- Onay bekleyen faturalar seçili dönemde olmasa da listenin başında görünür; menüdeki sayı ile "Onay bekleyen" sayısı aynıdır. Etkin arama ve süzgeç listenin üstünde yazar, "Temizle" ile kalkar.
+- Fatura ayrıntısı tek ekrana sığar: depo, numara, tarih, toplam, satırlar ve "Kaydet ve onayla" kaydırmadan görünür; belge ve kontrol listesi yandadır.
+- Uyarılar tek listede düz cümleyle yazar; cümleye basınca ilgili satıra ya da alana gidilir. Eşleşmeyen satırdaki "Ürün seç" düğmesi katalogdan ürün bağlar ya da yeni ürün açar.
+- Tutarlar her yerde 1.400,00 biçiminde yazar. Az kullanılan bilgiler "Diğer fatura bilgileri" bölümündedir.
+- Fatura ayrıntısında uzun ürün adı kesilmez, gerekirse iki satıra yazılır.
+- Fatura listesinde stoğa girmeme ve okunamama nedeni kısa yazar; tam cümle faturayı seçince sağdaki panelde ve ayrıntıda görünür.
+- Telefonda fatura ayrıntısında altta yalnız "Kaydet" ve "Kaydet ve onayla" sabit kalır, toplamlar içerikle kayar; "Şüphelileri üste al" gibi satır araçları tek menüdedir.
+
+### Satış
+
+- Satış ekranında aynı işlem iki kez durmaz: alttaki kısayol çubuğunda yalnız Yardım, Barkod ve Eşdeğer kaldı; İptal, Askıya Al, Veresiye, Kart ve Satışı Tamamla tahsilat panelindedir. Bütün tuşlar (F3, F5, F8, F11, F12, Ctrl+Enter) eskisi gibi çalışır.
+- "Reçeteli / SGK işlemi" kutusu düzgün görünür; satış ekranındayken "Yeni Satış" düğmesi gösterilmez.
+- Sayfa açılırken, satış kaydedilirken ya da fiş penceresi açıkken okutulan ürün kaybolmaz; yeni sepete girer.
+
+### Sistem
+
+- Sistem Durumu uzun tek sayfa yerine bölüm bölüm açılır: solda bölüm listesi, sağda seçilen bölüm. Arama bütün bölümlerde arar.
+- "Nasıl kullanılır?" kartları yerine açık bölümün altında tek bağlantı vardır.
+
+### Telefon
+
+- Bilgisayara QR koduyla bağlanan telefonda "Barkod tara" ve paylaşma düğmeleri artık çalışır; daha önce Android'de çıkmıyor, iPhone'da basınca yanıt vermiyordu. Kamera izni kapalıysa ya da telefon yanıt vermezse ne yapılacağı tek cümleyle yazar. Uygulamanın yeni sürümü gerekir; eski sürümde gün sonu özeti WhatsApp ile gönderilir, öteki metinler kopyalanır, barkod elle yazılır.
+- QR koduyla bağlanan iPhone'da telefon bildirimleri açılıp kapatılabilir, dokunulan bildirim ilgili kaydı açar.
+- Raf sayımında sürekli kamera açılamayan bağlantıda kutular tek tek okutulabilir.
+- Güvenlik: telefonun kamera, paylaşma, bildirim ve benzeri yetkilerine yalnız uygulamanın kendi sayfası ile QR koduyla eşleşmiş bilgisayarın sayfası ulaşır; başka hiçbir sayfa ya da sayfa içi çerçeve ulaşamaz.
+- Telefonda Depo cari ekranı "Yükleniyor…" yazısında kalmıyor; Fatura Tara ve Depo cari İngilizcede de çevrildi.
+- Taslak telefona kaydedilemese de fatura gönderilir ve ikinci kez oluşmaz.
+- iPhone'da iade ekranındaki tarih kutusu ekrandan taşmıyor.
+- Fatura Tara tek düğmeye indi: sayfayı çekin, gönderin. Hiçbir kutu işaretlemeniz gerekmez; galeri, PDF ve diğer seçenekler bir dokunuş ötede durur.
+- Gönderdikten sonra fatura gönderiliyor, okunuyor ve hazır adımları yazar; hazır olunca kalemleri tek dokunuşla açılır. Okunamazsa nedeni ve ne yapacağınız yazar. Beklemeden çıkabilirsiniz, sonuç Faturalar sekmesinde de görünür.
+- Kasa, Muhasebe, Müşteriler ve Profil sadeleşti; tutarlar telefonda da bilgisayardaki gibi "114,70 TL" yazılır.
+- Eczacı ve yöneticinin telefonunda alt menüde "Faturalar" sekmesi var: faturalar listelenir, aranır ve duruma göre süzülür. Yeni fatura aynı ekrandaki "Fatura ekle" düğmesiyle çekilir.
+- Bildirimler artık her ekranın üstündeki zilden açılır; okunmamış sayısı zilin üstünde yazar.
+- Mal kabulde alış fiyatı bilinmeyen ürün artık 0 TL ile stoğa girmez: fiyatı sorulur, ücretsiz gelen kutuda "Bedelsiz" seçilir.
+- "Web kasa kapanışını aç" kasa kapanışını uygulamanın içinde, oturumunuzla açar; açılamazsa ne yapacağınızı yazar.
+- Telefonun yazı boyutu en büyükteyken ekranlar yana taşmaz, alt menü okunur; uzun fatura numarası tutarı bölmez.
+- Fatura stoğa alınırken fiyatı okunamayan satır 0 maliyetle girmez; hangi üründe ne yapılacağı yazılır.
+- Telefon ekranları sadeleşti: her ekranda tek ana düğme var ve altta, başparmağın yanında durur. Ana ekranda önce satış özeti ve en sık kullanılan işlemler görünür; diğerleri "Tümü" ile açılır.
+- Hızlı satışta toplam ve "Satışı tamamla" hep görünür. Müşteri, indirim ve sepeti boşaltma "Diğer seçenekler" altındadır.
+- Reçeteli ve reçetesiz satış toplamları, aylık hedef ve popüler ürünler satış ayrıntıları ekranına taşındı.
+- Telefonun görünümü baştan düzenlendi: tek düz zemin, ince çizgili listeler; renk yalnız dikkat isteyen yerde. Alt menüde her simgenin altında adı yazar ve menü hiçbir düğmeyi örtmez.
+- Bir ekrandan geri dönünce liste kaldığı yerde açılır. Alttan açılan pencereler aşağı çekilince ya da telefonun Geri hareketiyle kapanır.
+- Hareketler kısaldı, sürekli oynayan süsler kalktı. Telefonda "hareketi azalt" açıksa ekranlar kaymaz.
+
 ## [1.14.137]
 
 - Eczam'ı durdururken ya da güncellerken aynı portu kullanan başka bir program artık kapatılmıyor; yalnız bu bilgisayardaki Eczam sunucusu kapatılıyor.
