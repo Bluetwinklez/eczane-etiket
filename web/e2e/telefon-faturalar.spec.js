@@ -77,7 +77,7 @@ test('liste önce gelir: durum seçimi, sayılar, arama ve devamını yükleme s
   }
   const ilk = satirlar(page).first();
   await expect(ilk).toContainText('SNT-');
-  await expect(ilk).toContainText('₺');
+  await expect(ilk).toContainText(/\d,\d{2} TL/);
   await expect(ilk.locator('.rozet')).toHaveCount(1);
 
   // Aşağı indikçe bütün liste gelir; hiçbir kayıt iki kez yazılmaz
@@ -138,7 +138,7 @@ test('ayrıntı ve tarama ekranından dönünce liste aynı yerde ve aynı seçi
 
   // Tarama ekranı ve Geri düğmesi
   await page.locator('#fl-ekle').click();
-  await expect(page.locator('#ft-gonder')).toBeVisible();
+  await expect(page.locator('#ft-cek')).toBeVisible();
   await page.getByRole('link', { name: 'Geri' }).click();
   await expect(page).toHaveURL(/#\/faturalar$/);
   await expect(page.locator('[data-suzgec="kontrol"]')).toHaveAttribute('aria-pressed', 'true');

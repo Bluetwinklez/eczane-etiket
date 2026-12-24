@@ -94,6 +94,8 @@ test('Geri dönünce liste kaldığı yerde açılır; ileri gidince yeni ekran 
   await expect(satirlar(page).nth(20)).toBeAttached();
   await expect.poll(async () => Math.abs(await yer(page) - y)).toBeLessThanOrEqual(2);
   // Telefonun Geri hareketi
+  // Geçiş sürerken Playwright yana kaymış düğmeyi görünür yapmak için sayfayı kendisi kaydırıyor; geçişin bitmesi beklenir
+  await expect(page.locator('body')).not.toHaveClass(/gecis/);
   await page.locator('#fl-ekle').click();
   await expect(page.locator('#ft-gonder')).toBeAttached();
   await page.goBack();

@@ -5,6 +5,7 @@ async function ekraniAc(page, eczam) {
   await girisYap(page.request, eczam);
   await page.goto(eczam.base + '/mobil/#/fatura-tara');
   await expect(page.locator('#ft-cevrimdisi button')).toBeEnabled();
+  await page.locator('#ft-secenek > summary').click();
   await page.evaluate(async () => {
     await globalThis.navigator.serviceWorker.ready;
   });

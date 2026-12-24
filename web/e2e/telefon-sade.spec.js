@@ -128,7 +128,7 @@ test('satış: toplam ve ana düğme sepet dolunca da görünür; müşteri, ind
   await expect(page.locator('#hs-sepet .satir')).toHaveCount(6);
   await page.evaluate(() => globalThis.scrollTo(0, 0));
   await expect(page.locator('#hs-tamamla')).toBeInViewport({ ratio: 1 });
-  await expect(page.locator('#hs-alt .tutar')).toHaveText('600,00 ₺');
+  await expect(page.locator('#hs-alt .tutar')).toHaveText('600,00 TL');
   await expect(page.locator('#hs-indirim')).toBeHidden();
   await page.locator('#hs-ek summary').click();
   for (const s of ['#hs-musteri', '#hs-indirim', '#hs-temizle']) await expect(page.locator(s)).toBeVisible();

@@ -56,7 +56,10 @@ test('İngilizcede Fatura Tara ve Depo cari ekranlarında Türkçe yazı kalmaz;
     expect.soft(satirlar, yol).toEqual([]);
   }
   await page.goto(eczam.base + '/mobil/#/fatura-tara');
-  await expect(page.locator('#ft-son')).toContainText('No invoices yet');
-  await expect(page.locator('.ft-girisler .hap svg')).toHaveCount(3);
+  await expect(page.locator('#ft-cek')).toHaveText('Take page photo');
+  await page.locator('#ft-baska > summary').click();
+  await page.locator('#ft-secenek > summary').click();
+  expect((await page.locator('#uygulama').innerText()).split('\n').filter((s) => /[çğıöşüÇĞİÖŞÜ]/.test(s))).toEqual([]);
+  await expect(page.locator('.ft-girisler .satir svg')).toHaveCount(3);
   expect(await page.locator('.ft-girisler').innerText()).not.toMatch(/\p{Extended_Pictographic}/u);
 });

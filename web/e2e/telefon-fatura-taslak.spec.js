@@ -1,7 +1,18 @@
 // Fatura taslağı telefona yazılamasa da fatura gönderilir ve iki kez oluşmaz (iPhone 13).
 const { test, expect, girisYap } = require('./yardimcilar');
+const app = require('../server/app');
+
+// Bilgisayardaki okuma denetim bitene kadar sürer; gönderim yazısı okuma sonucuyla değişmez
+function okumayiTut() {
+  let birak;
+  const okuma = new Promise((c) => { birak = c; });
+  const okuyucu = app.locals.faturaSayfaOcr;
+  app.locals.faturaSayfaOcr = async (...a) => { await okuma; return okuyucu(...a); };
+  return birak;
+}
 
 test('taslak saklanamazsa fatura bellekten gönderilir; kaybolan yanıttan sonra ikinci fatura oluşmaz', async ({ page, eczam }) => {
+  const birak = okumayiTut();
   await girisYap(page.request, eczam);
   await page.addInitScript(() => {
     const g = globalThis;
@@ -50,10 +61,12 @@ test('taslak saklanamazsa fatura bellekten gönderilir; kaybolan yanıttan sonra
   expect(anahtarlar).toHaveLength(2);
   expect(anahtarlar[1]).toBe(anahtarlar[0]);
   expect(sayi()).toBe(once + 1);
+  birak();
 });
 
 // Android seçilen dosyayı yalnız bir kez okutur; ikinci okuma NotReadableError verir
 test('seçilen fotoğraf ve PDF bir kez okunur: taslak saklanır, geri gelir ve aynı baytlarla gönderilir', async ({ page, eczam }) => {
+  const birak = okumayiTut();
   await girisYap(page.request, eczam);
   await page.addInitScript(() => {
     const g = globalThis;
@@ -115,4 +128,5 @@ trailer<</Root 1 0 R/Size 4>>
   expect(govdeler).toHaveLength(2);
   expect(govdeler[1]).toEqual(govdeler[0]);
   expect(govdeler[1].ozgun_belgeler).toEqual([{ ad: 'fatura.pdf', veri: pdf }, { ad: 'galeri.png', veri: resim }]);
+  birak();
 });
