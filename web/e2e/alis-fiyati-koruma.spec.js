@@ -32,11 +32,11 @@ for (const yer of ['masaüstü', 'telefon']) test(`${yer}: bedelsiz satır fiyat
     await page.setViewportSize({ width: 390, height: 844 });
     const sorular = [];
     page.on('dialog', (d) => { sorular.push(d.message()); return d.accept(); });
-    await page.goto(eczam.base + '/mobil/#/fatura-tara');
+    await page.goto(eczam.base + '/mobil/#/faturalar');
     await page.locator(`[data-ft-kalem="${f}"]`).click();
     const pencere = page.getByRole('dialog', { name: /fatura kalemleri/ });
     await pencere.getByRole('button', { name: 'Stoğa al' }).click();
-    await expect(pencere.locator('.ft-esle-durum')).toContainText('Alış fiyatı değişti: Düşen Sentetik 20,00 ₺ → 5,00 ₺');
+    await expect(pencere.locator('.ft-esle-durum')).toContainText('Alış fiyatı değişti: Düşen Sentetik 20,00 TL → 5,00 TL');
     expect(sorular.join()).toContain('Düşen Sentetik 20,00 → 5,00 TL');
   }
   expect([stok(bedelsiz), stok(dusen), alis(bedelsiz), alis(dusen)]).toEqual([2, 10, 20, 5]);

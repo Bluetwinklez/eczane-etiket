@@ -15,7 +15,7 @@ window.EczamEklenti = (M) => {
     ? ` <span class="rozet ${f.odeme_sekli === 'pesin' ? 'yesil' : f.odeme_sekli === 'vadeli' ? 'sari' : ''} ft-odeme-rozet">${esc(ODEME_SEKLI[f.odeme_sekli])}</span>` : '');
   const paraBirimli = (tutar, birim) => {
     const b = /^[A-Z]{3}$/.test(birim) ? birim : 'TRY';
-    return new Intl.NumberFormat('tr-TR', { style: 'currency', currency: b }).format(Number(tutar) || 0);
+    return b === 'TRY' ? tl(tutar) : `${(Number(tutar) || 0).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${b}`;
   };
   const toplamMetni = (toplamlar) => (toplamlar || []).map((t) => paraBirimli(t.tutar ?? (Number(t.kurus) || 0) / 100, t.para_birimi)).join(' + ') || '—';
   let kameraDur = null;
@@ -34,7 +34,7 @@ window.EczamEklenti = (M) => {
   function urunAraKutusu(kapsayici, secildi, { kamera = true, rozet = 'Ekle' } = {}) {
     kapsayici.innerHTML = `<div style="display:flex;gap:10px;margin-bottom:10px">
         <input class="alan" id="ua-ara" inputmode="search" placeholder="Ürün adı veya barkod" aria-label="Ürün ara" autocomplete="off" />
-        ${kamera ? `<button class="yuvarlak" type="button" id="ua-kamera" style="background:var(--mavi);width:56px;height:56px;flex:none" aria-label="Kamerayı aç/kapat">${svg('tara')}</button>` : ''}
+        ${kamera ? `<button class="yuvarlak" type="button" id="ua-kamera" aria-label="Kamerayı aç/kapat">${svg('tara')}</button>` : ''}
       </div>
       <div class="kamera kapali" id="ua-kutu" hidden></div>
       <div id="ua-sonuc"></div>`;
@@ -138,7 +138,7 @@ window.EczamEklenti = (M) => {
             if (metin === sonOkunan && simdi - sonZaman < 2500) return;
             sonOkunan = metin;
             sonZaman = simdi;
-            if (navigator.vibrate) navigator.vibrate(40);
+            M.titre(40);
             try {
               const { ilac, ek } = await barkodCoz(metin);
               if (!oturumEtkin(oturumNo)) return;
@@ -172,7 +172,7 @@ window.EczamEklenti = (M) => {
 
   // ---------- Akilli oneriler ----------
   async function oneriEkrani() {
-    cerceve('Akıllı Öneriler', 'ozet', '<div class="yukleniyor">Yükleniyor…</div>', { geri: true });
+    cerceve('Akıllı Öneriler', 'ozet', '<div class="yukleniyor" role="status"><span>Yükleniyor…</span><i></i><i></i><i></i><i></i></div>', { geri: true });
     const guncel = ekranGuncelligi($('main', uyg));
     let o;
     try {
@@ -198,9 +198,8 @@ window.EczamEklenti = (M) => {
           ? listeKart(o.bitmek_uzere
               .map((b) => `<div class="satir"><div class="ad">${esc(b.ad)}<small>Stok ${b.stok} · günde ~${ondalik(b.gunluk_ortalama)} · önerilen sipariş ${b.onerilen_adet}</small></div><span class="rozet ${durum[b.durum][1]}">${durum[b.durum][0]}${b.durum === 'yakinda' ? ` · ${b.yetecek_gun} gün` : ''}</span></div>`)
               .join(''))
-          : bos('Stoklar rahat görünüyor 👍')
+          : bos('Stoklar rahat görünüyor')
       }
-      ${yonetici() && o.bitmek_uzere.length ? `<button class="hap siyah" id="o-siparis" style="margin-top:12px">Siparişe çevir (${o.bitmek_uzere.length} ürün)</button><a class="hap" style="display:block;text-align:center;text-decoration:none;margin-top:10px" href="#/siparisler">Siparişlere git</a>` : ''}
       ${baslik('SKT için öneri')}
       ${
         o.skt_indirim.length
@@ -219,7 +218,8 @@ window.EczamEklenti = (M) => {
               .join(''))
           : bos('Yaklaşan riskli parti yok')
       }
-      ${o.olu_stok.adet ? `${baslik('Ölü stok')}<p class="alt-yazi">${o.olu_stok.adet} ürün ${o.olu_stok.gun} gündür satılmadı.${o.olu_stok.bagli_sermaye !== undefined ? ` Bağlı sermaye: <b>${tl(o.olu_stok.bagli_sermaye)}</b>` : ''}</p>${listeKart(o.olu_stok.ilk.map((u) => `<div class="satir"><div class="ad">${esc(u.ad)}<small>Stok ${u.stok}</small></div>${u.bagli_sermaye !== undefined ? `<span class="rozet">${tl(u.bagli_sermaye)}</span>` : ''}</div>`).join(''))}` : ''}`,
+      ${o.olu_stok.adet ? `${baslik('Ölü stok')}<p class="alt-yazi">${o.olu_stok.adet} ürün ${o.olu_stok.gun} gündür satılmadı.${o.olu_stok.bagli_sermaye !== undefined ? ` Bağlı sermaye: <b>${tl(o.olu_stok.bagli_sermaye)}</b>` : ''}</p>${listeKart(o.olu_stok.ilk.map((u) => `<div class="satir"><div class="ad">${esc(u.ad)}<small>Stok ${u.stok}</small></div>${u.bagli_sermaye !== undefined ? `<b class="say">${tl(u.bagli_sermaye)}</b>` : ''}</div>`).join(''))}` : ''}
+      ${yonetici() && o.bitmek_uzere.length ? `<div class="alt-eylem"><button class="hap siyah" id="o-siparis">Siparişe çevir (${o.bitmek_uzere.length} ürün)</button></div>` : ''}`,
       { geri: true }
     );
     const siparisDugme = $('#o-siparis');
@@ -369,7 +369,9 @@ window.EczamEklenti = (M) => {
       <p class="alt-yazi">${s.ret ? 'Kayıt telefonda duruyor; ana ekrandan inceleyin.' : 'Satış kuyruğa alındı. Bağlantı gelene kadar satış tamamlanmış sayılmaz.'}</p>`);
   }
 
+  let ekAcik = false; // satışta "Diğer seçenekler" açık mı (sepet yeniden çizilince korunur)
   function hizliSatisEkrani() {
+    ekAcik = Boolean(sepetIndirim);
     indirimLimiti = null;
     cerceve(
       'Hızlı Satış',
@@ -411,9 +413,9 @@ window.EczamEklenti = (M) => {
       ? `<div class="kart bg-krem" style="padding:12px 16px">${kalemler
           .map(
             (k) => `<div class="satir"><div class="ad">${esc(k.ilac.ad)}<small>${tl(k.ilac.satis_fiyati)} × ${k.adet}${k.ilac.receteli ? ' · reçeteli' : ''}</small></div>
-              <button class="yuvarlak" data-eksi="${k.ilac.id}" style="width:40px;height:40px;background:var(--beyaz)" aria-label="Azalt">−</button>
+              <button class="yuvarlak" data-eksi="${k.ilac.id}" style="background:var(--beyaz)" aria-label="Azalt">−</button>
               <b>${k.adet}</b>
-              <button class="yuvarlak" data-arti="${k.ilac.id}" style="width:40px;height:40px;background:var(--yesil)" aria-label="Artır">+</button></div>`
+              <button class="yuvarlak" data-arti="${k.ilac.id}" style="background:var(--yesil)" aria-label="Artır">+</button></div>`
           )
           .join('')}</div>`
       : bos('Sepet boş. Ürün arayın ya da barkod okutun.');
@@ -435,16 +437,22 @@ window.EczamEklenti = (M) => {
         })
     );
     const hesap = sepetHesabi();
+    alt.classList.toggle('hs-dolu', kalemler.length > 0);
+    alt.parentElement.classList.toggle('hs-seritli', kalemler.length > 0);
     alt.innerHTML = kalemler.length
       ? `${deneme.belirsiz ? '<div class="hata-kutu" id="hs-belirsiz" role="alert">Son denemenin yanıtı gelmedi; satış kaydedilmiş olabilir. Aynı sepeti yeniden gönderin: satış ikinci kez yazılmaz.</div>' : ''}
-         <div class="cipler">${ODEMELER.map(([k, a]) => `<button class="hap ${sepetOdeme === k ? 'secili' : ''}" data-odeme="${k}">${a}</button>`).join('')}</div>
-         <div class="satir" style="border-top:none"><div class="ad">Müşteri<small>${sepetMusteri ? esc(sepetMusteri.ad_soyad) : sepetOdeme === 'veresiye' ? 'Veresiye için müşteri seçin' : 'Perakende'}</small></div>
-           <button class="hap" id="hs-musteri" type="button">${sepetMusteri ? 'Değiştir' : 'Seç'}</button></div>
-         ${Number.isFinite(indirimLimiti) ? `<label>İndirim (%)<input id="hs-indirim" class="alan" type="text" inputmode="decimal" autocomplete="off" data-sayi="2" /></label>` : ''}
-         <div class="kart bg-yesil" style="margin-top:8px"><h2>Tahmini toplam</h2><div class="tutar">${tl(hesap.toplam_tutar)}</div>${hesap.kampanya_indirimi > 0 ? `<div class="fark">Kampanya indirimi: ${tl(hesap.kampanya_indirimi)}</div>` : ''}<div class="fark">Kampanya ve indirimler satışta uygulanır</div></div>
-         <button class="hap siyah" id="hs-tamamla" style="margin-top:12px">Satışı tamamla</button>
-         <button class="hap" id="hs-temizle" style="margin-top:10px;width:100%">Sepeti boşalt</button>`
+         <div class="cipler hs-odeme" role="group" aria-label="Ödeme">${ODEMELER.map(([k, a]) => `<button class="hap ${sepetOdeme === k ? 'secili' : ''}" data-odeme="${k}" aria-pressed="${sepetOdeme === k}">${a}</button>`).join('')}</div>
+         <details class="kart liste-kart ek-secenek" id="hs-ek" ${ekAcik || (sepetOdeme === 'veresiye' && !sepetMusteri) ? 'open' : ''}>
+           <summary><span>Diğer seçenekler</span><small>${sepetMusteri ? esc(sepetMusteri.ad_soyad) : sepetOdeme === 'veresiye' ? 'Veresiye için müşteri seçin' : 'Müşteri, indirim'}</small></summary>
+           <div class="satir"><div class="ad">Müşteri<small>${sepetMusteri ? esc(sepetMusteri.ad_soyad) : 'Perakende'}</small></div>
+             <button class="hap" id="hs-musteri" type="button">${sepetMusteri ? 'Değiştir' : 'Seç'}</button></div>
+           ${Number.isFinite(indirimLimiti) ? `<label class="satir"><span class="ad">İndirim (%)</span><input id="hs-indirim" class="alan" type="text" inputmode="decimal" autocomplete="off" data-sayi="2" /></label>` : ''}
+           <div class="satir"><button class="hap" id="hs-temizle" type="button">Sepeti boşalt</button></div>
+         </details>
+         <div class="alt-eylem hs-ode"><div><small>Tahmini toplam</small><b class="tutar">${tl(hesap.toplam_tutar)}</b>${hesap.kampanya_indirimi > 0 ? `<small>Kampanya indirimi: ${tl(hesap.kampanya_indirimi)}</small>` : ''}</div>
+           <button class="hap siyah" id="hs-tamamla">Satışı tamamla</button></div>`
       : '';
+    M.toastYeri?.();
     alt.querySelectorAll('[data-odeme]').forEach(
       (b) =>
         (b.onclick = () => {
@@ -452,6 +460,8 @@ window.EczamEklenti = (M) => {
           sepetCiz();
         })
     );
+    const ek = $('#hs-ek');
+    if (ek) ek.ontoggle = () => { ekAcik = ek.open; };
     const mus = $('#hs-musteri');
     if (mus) mus.onclick = () => musteriSec((m) => ((sepetMusteri = m), sepetCiz()));
     const indirim = $('#hs-indirim');
@@ -494,11 +504,12 @@ window.EczamEklenti = (M) => {
           if (!guncel()) return;
           if (s.kuyrukta) return kuyrukSayfasi(s);
           if (s.kasa_kapali) kapanisUyarisi($('#hs-kapanis'), true);
-          const perde = sayfaAc(`<h2 style="font-family:var(--font-baslik);font-size:26px;margin:0 0 6px">Satış tamamlandı ✓</h2>
+          M.titre(40);
+          const perde = sayfaAc(`<h2 style="font-family:var(--font-baslik);font-size:var(--yazi-buyuk);margin:0 0 6px">Satış tamamlandı ✓</h2>
             <div class="kart bg-yesil"><h2>Toplam</h2><div class="tutar">${tl(s.toplam_tutar)}</div><div class="fark">Fiş no #${s.id}</div></div>
             ${s.kasa_kapali ? '<p class="alt-yazi">Bugünün kasası kapatıldı; bu işlem kapanışa girmedi</p>' : ''}
             ${(s.uyarilar || []).map((u) => `<div class="hata-kutu" style="background:var(--sari)">${esc(u.mesaj || u)}</div>`).join('')}
-            <button class="hap" id="hs-not" style="margin-top:14px;width:100%">📲 Hastaya kullanım notu gönder</button>
+            <button class="hap" id="hs-not" style="margin-top:14px;width:100%">Hastaya kullanım notu gönder</button>
             <button class="hap siyah" id="hs-yeni" style="margin-top:10px">Yeni satış</button>`, { animasyon: false });
           $('#hs-yeni', perde).onclick = () => (perde.remove(), sepetCiz());
           $('#hs-not', perde).onclick = () => hastaNotu(s.id);
@@ -516,6 +527,7 @@ window.EczamEklenti = (M) => {
             return;
           }
           const ipucu = /reçete|recete/i.test(e.message) ? ' Reçeteli ürünler için bilgisayardaki satış ekranını kullanın.' : '';
+          M.titre([40, 60, 40]);
           if (guncel()) toast(hataMesaji(e) + ipucu);
         } finally {
           satisBekliyor = false;
@@ -565,7 +577,7 @@ window.EczamEklenti = (M) => {
        ${uyarilar.length ? `<div class="hata-kutu" style="background:${ciddi ? 'rgba(229,72,77,0.18)' : 'var(--sari)'};margin-top:10px">⚠️ ${uyarilar.join('<br>')}</div>` : ''}
        ${
          oneriler.length
-           ? `<details class="kart liste-kart rehber-bolumler" style="margin-top:10px" open><summary class="rehber-baslik" style="padding:12px 0;font-weight:800;cursor:pointer">💡 Satış önerileri</summary>${oneriler
+           ? `<details class="kart liste-kart rehber-bolumler" style="margin-top:10px"><summary class="rehber-baslik" style="padding:12px 0;font-weight:800;cursor:pointer"><span>Satış önerileri</span> (${oneriler.length})</summary>${oneriler
                .map(
                  (u) => `<div style="padding-bottom:10px"><b>${esc(u.ad)}</b>${u.hastaya_sorun.length ? `<small class="rehber-alt">Hastaya sorun</small><ul class="rehber-liste">${u.hastaya_sorun.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
                    ${u.oneriler.length ? `<small class="rehber-alt">Birlikte önerin</small><div class="cipler">${u.oneriler.map((o) => o.urunler.map((x) => `<button type="button" class="hap" data-oneri="${x.id}">+ ${esc(x.ad)} · ${tl(x.satis_fiyati)}</button>`).join('')).join('')}</div>` : ''}</div>`
@@ -601,7 +613,7 @@ window.EczamEklenti = (M) => {
       if (/^90\d{10}$/.test(tel)) return whatsAppAc(`https://wa.me/${tel}?text=${encodeURIComponent(n.metin)}`);
       if (paylasimVar()) await paylas({ text: n.metin });
       else {
-        await navigator.clipboard.writeText(n.metin);
+        await M.metniKopyala(n.metin);
         toast('Kopyalandı; mesaja yapıştırabilirsiniz');
       }
     } catch (e) {
@@ -642,8 +654,7 @@ window.EczamEklenti = (M) => {
     const perde = sayfaAc(`<h2 style="font-family:var(--font-baslik);margin:0 0 10px">Müşteri seç</h2>
       <input class="alan" id="ms-ara" placeholder="Ad veya telefon" autocomplete="off" aria-label="Müşteri ara" />
       <div id="ms-liste" style="margin-top:8px"></div>
-      <button class="hap" id="ms-yeni" style="width:100%;margin-top:12px">+ Yeni müşteri</button>
-      <button class="hap" id="ms-kapat" style="width:100%;margin-top:10px">Kapat</button>`);
+      <button class="hap" id="ms-yeni" style="width:100%;margin-top:12px">Yeni müşteri</button>`);
     $('#ms-yeni', perde).onclick = () => musteriEkle((m) => (perde.remove(), secildi(m)));
     const ara = $('#ms-ara', perde);
     const sonuc = $('#ms-liste', perde);
@@ -672,7 +683,6 @@ window.EczamEklenti = (M) => {
       clearTimeout(z);
       z = setTimeout(yukle, 250);
     });
-    $('#ms-kapat', perde).onclick = () => perde.remove();
     yukle();
   }
 
@@ -681,12 +691,13 @@ window.EczamEklenti = (M) => {
   async function musterilerEkrani() {
     cerceve(
       'Müşteriler',
-      'bildirim',
-      `<div class="cipler">${[['hepsi', 'Tümü'], ['borclu', 'Veresiye borcu']].map(([k, a]) => `<button class="hap ${musteriSekme === k ? 'secili' : ''}" data-sekme="${k}">${a}</button>`).join('')}<button class="hap siyah" id="m-yeni" style="width:auto;padding:10px 16px;font-size:15px">+ Yeni</button></div>
-       <input class="alan" id="m-ara" placeholder="Ad veya telefon ara" aria-label="Müşteri ara" autocomplete="off" />
-       ${musteriSekme === 'hepsi' ? '<select class="alan" id="m-sirala" aria-label="Müşteri sıralaması"><option value="ad">Ad (A–Z)</option><option value="ad_ters">Ad (Z–A)</option><option value="puan">Puana göre</option></select>' : ''}
-       <div id="m-liste" style="margin-top:10px"><div class="yukleniyor">Yükleniyor…</div></div>
-       <div id="m-sayfa" role="status"></div><button class="hap" id="m-devam" hidden>Daha fazla göster</button>`,
+      'ozet',
+      `<input class="alan" id="m-ara" placeholder="Ad veya telefon ara" aria-label="Müşteri ara" autocomplete="off" />
+       <div class="arac-satir"><div class="cipler">${[['hepsi', 'Tümü'], ['borclu', 'Veresiye borcu']].map(([k, a]) => `<button class="hap ${musteriSekme === k ? 'secili' : ''}" data-sekme="${k}">${a}</button>`).join('')}</div>
+       ${musteriSekme === 'hepsi' ? '<select class="alan" id="m-sirala" aria-label="Müşteri sıralaması"><option value="ad">Ad (A–Z)</option><option value="ad_ters">Ad (Z–A)</option><option value="puan">Puana göre</option></select>' : ''}</div>
+       <div id="m-liste" style="margin-top:10px"><div class="yukleniyor" role="status"><span>Yükleniyor…</span><i></i><i></i><i></i><i></i></div></div>
+       <div id="m-sayfa" role="status"></div><button class="hap" id="m-devam" hidden>Daha fazla göster</button>
+       <div class="alt-eylem"><button class="hap siyah" id="m-yeni">Yeni müşteri</button></div>`,
       { geri: true }
     );
     uyg.querySelectorAll('[data-sekme]').forEach((b) => (b.onclick = () => ((musteriSekme = b.dataset.sekme), musterilerEkrani())));
@@ -710,10 +721,10 @@ window.EczamEklenti = (M) => {
           const f = yanit.musteriler.filter((m) => !q || m.ad_soyad.toLocaleLowerCase('tr-TR').includes(q.toLocaleLowerCase('tr-TR')));
           const toplam = f.reduce((t, m) => t + Math.max(0, m.bakiye || 0), 0);
           liste.innerHTML =
-            `${cevrimdisiNot(yanit)}<div class="kart bg-mercan" style="padding:14px 16px"><h2>Toplam alacak</h2><div class="tutar">${tl(toplam)}</div><div class="fark">${f.length} müşteri</div></div>` +
+            `${cevrimdisiNot(yanit)}<div class="kart"><h2>Toplam alacak</h2><div class="tutar">${tl(toplam)}</div><div class="fark">${f.length} müşteri</div></div>` +
             (f.some((m) => m.bakiye > 0.001)
-              ? listeKart(f.filter((m) => m.bakiye > 0.001).map((m) => `<button class="satir" data-id="${m.id}"><div class="ad">${esc(m.ad_soyad)}<small>${esc(m.telefon || '—')}${m.bekleyen_gun ? ` · ${m.bekleyen_gun} gündür bekliyor` : ''}</small></div><span class="rozet kirmizi">${tl(m.bakiye)}</span></button>`).join(''))
-              : bos('Veresiye borcu olan müşteri yok 🎉'));
+              ? listeKart(f.filter((m) => m.bakiye > 0.001).map((m) => `<button class="satir" data-id="${m.id}"><div class="ad">${esc(m.ad_soyad)}<small>${esc(m.telefon || '—')}${m.bekleyen_gun ? ` · ${m.bekleyen_gun} gündür bekliyor` : ''}</small></div><b class="say">${tl(m.bakiye)}</b></button>`).join(''))
+              : bos('Veresiye borcu olan müşteri yok'));
         } else {
           const params = new URLSearchParams({ q, limit: 100, offset: devam ? musteriler.length : 0, surum: devam ? surum : '', sayfali: 1, sirala: $('#m-sirala').value });
           const m = await get('/api/musteriler?' + params, { onbellek: true });
@@ -725,8 +736,8 @@ window.EczamEklenti = (M) => {
             cevrimdisiNot(m) +
             (musteriler.length
               ? listeKart(musteriler.map((x) => `<button class="satir" data-id="${x.id}"><div class="ad">${esc(x.ad_soyad)}<small>${esc(x.telefon || '—')}</small></div>${x.puan ? `<span class="rozet">${x.puan} puan</span>` : ''}</button>`).join(''))
-              : bos('Müşteri bulunamadı'));
-          sayfa.textContent = `${musteriler.length} / ${m.toplam}`;
+              : q ? bos('Müşteri bulunamadı') : `<div class="bos"><p>Henüz müşteri yok</p><p class="alt-yazi">Aşağıdaki “Yeni müşteri” ile ekleyin.</p></div>`);
+          sayfa.textContent = !m.toplam ? '' : musteriler.length < m.toplam ? `${m.toplam} müşteriden ${musteriler.length} tanesi gösteriliyor` : `${m.toplam} müşteri`;
           daha.hidden = musteriler.length >= m.toplam || !m.satirlar.length;
         }
         liste.querySelectorAll('[data-id]').forEach((b) => (b.onclick = () => musteriKarti(Number(b.dataset.id))));
@@ -734,7 +745,8 @@ window.EczamEklenti = (M) => {
         if (no === istek && liste.isConnected) {
           if (devam) toast(hataMesaji(e));
           else {
-            liste.innerHTML = hataKutusu(e);
+            liste.innerHTML = `${hataKutusu(e)}<button type="button" class="hap" data-tekrar>Tekrar dene</button>`;
+            $('[data-tekrar]', liste).onclick = () => ciz();
             daha.hidden = true;
             sayfa.textContent = '';
           }
@@ -831,7 +843,7 @@ window.EczamEklenti = (M) => {
   }
 
   async function musteriKarti(id) {
-    const perde = sayfaAc('<div class="yukleniyor">Yükleniyor…</div>');
+    const perde = sayfaAc('<div class="yukleniyor" role="status"><span>Yükleniyor…</span><i></i><i></i><i></i><i></i></div>');
     try {
       const [m, v] = await Promise.all([get('/api/musteriler/' + id, { onbellek: true }), get('/api/veresiye/' + id, { onbellek: true }).catch(() => null)]);
       const saglik = [m.kronik_hastaliklar && 'Kronik: ' + m.kronik_hastaliklar, m.alerjiler && 'Alerji: ' + m.alerjiler, m.gebelik_durumu && m.gebelik_durumu !== 'yok' && 'Gebelik/emzirme'].filter(Boolean);
@@ -854,9 +866,7 @@ window.EczamEklenti = (M) => {
           <p class="alt-yazi" id="mk-kapanis" role="status" hidden></p>
           <button class="hap siyah" id="mk-tahsilat">Tahsilat al</button>` : ''}
           <button class="hap" id="mk-satis">Bu müşteriye satış yap</button>
-          <button class="hap" id="mk-kapat">Kapat</button>
         </div>`;
-      $('#mk-kapat', perde).onclick = () => perde.remove();
       kapanisUyarisi($('#mk-kapanis', perde));
       $('#mk-satis', perde).onclick = () => {
         sepetMusteri = { id: m.id, ad_soyad: m.ad_soyad };
@@ -892,7 +902,7 @@ window.EczamEklenti = (M) => {
       'Siparişler',
       'urunler',
       `<div class="cipler">${[['acik', 'Açık'], ['tumu', 'Tümü']].map(([k, a]) => `<button class="hap ${siparisSekme === k ? 'secili' : ''}" data-sekme="${k}">${a}</button>`).join('')}</div>
-       <div id="sp-liste"><div class="yukleniyor">Yükleniyor…</div></div>`,
+       <div id="sp-liste"><div class="yukleniyor" role="status"><span>Yükleniyor…</span><i></i><i></i><i></i><i></i></div></div>`,
       { geri: true }
     );
     uyg.querySelectorAll('[data-sekme]').forEach((b) => (b.onclick = () => ((siparisSekme = b.dataset.sekme), siparislerEkrani())));
@@ -918,7 +928,7 @@ window.EczamEklenti = (M) => {
   }
 
   async function siparisKarti(id) {
-    const perde = sayfaAc('<div class="yukleniyor">Yükleniyor…</div>');
+    const perde = sayfaAc('<div class="yukleniyor" role="status"><span>Yükleniyor…</span><i></i><i></i><i></i><i></i></div>');
     try {
       const s = await get('/api/siparisler/' + id);
       const d = SIPARIS_DURUM[s.durum] || [s.durum, ''];
@@ -930,9 +940,7 @@ window.EczamEklenti = (M) => {
         <div style="display:grid;gap:10px;margin-top:16px">
           ${acik ? `<a class="hap siyah" style="text-align:center;text-decoration:none" href="#/mal-kabul?siparis=${s.id}">Mal kabul yap (teslim al)</a>` : ''}
           ${s.durum === 'beklemede' ? '<button class="hap" id="sp-gonder">Gönderildi olarak işaretle</button>' : ''}
-          <button class="hap" id="sp-kapat">Kapat</button>
         </div>`;
-      $('#sp-kapat', perde).onclick = () => perde.remove();
       const g = $('#sp-gonder', perde);
       if (g)
         g.onclick = async () => {
@@ -966,7 +974,7 @@ window.EczamEklenti = (M) => {
       kabul = { siparis: null, kalemler: new Map(), fatura: '', gonderiliyor: false };
     }
     if (sid && !kabul.siparis) {
-      cerceve('Mal Kabul', 'urunler', '<div class="yukleniyor">Yükleniyor…</div>', { geri });
+      cerceve('Mal Kabul', 'urunler', '<div class="yukleniyor" role="status"><span>Yükleniyor…</span><i></i><i></i><i></i><i></i></div>', { geri });
       const guncel = ekranGuncelligi($('main', uyg));
       try {
         const s = await get('/api/siparisler/' + sid);
@@ -987,7 +995,7 @@ window.EczamEklenti = (M) => {
     cerceve(
       'Mal Kabul',
       'urunler',
-      `${kabul.siparis ? `<div class="hata-kutu" style="background:var(--yesil)">Sipariş #${kabul.siparis.id} teslim alınıyor. Gelen adetleri kontrol edin.</div>` : '<p class="alt-yazi">Gelen ürünü barkodla okutun ya da arayın; adet, SKT ve parti girin.</p>'}
+      `${kabul.siparis ? `<div class="hata-kutu" style="background:var(--yesil)">Sipariş #${kabul.siparis.id} teslim alınıyor. Gelen adetleri kontrol edin.</div>` : ''}
        <div id="mk-ara"></div><div id="mk-liste"></div><div id="mk-alt"></div>`,
       { geri }
     );
@@ -1004,6 +1012,15 @@ window.EczamEklenti = (M) => {
     ciz();
   }
 
+  // Kartında alışı olmayan ürünün fiyatı tahmin edilmez: girilir ya da bedelsiz olduğu seçilir
+  const alisBilinir = (k) => Number(k.ilac.alis_fiyati) > 0;
+  function kabulAlisi(k) {
+    if (alisBilinir(k)) return Number(k.ilac.alis_fiyati);
+    if (k.bedelsiz) return 0;
+    const v = window.SayiOku.oku(k.alis, { basamak: 4 });
+    return v > 0 ? v : null;
+  }
+
   function kabulCiz(kabul, liste, geri, anahtar) {
     if (!liste.isConnected) return;
     const alt = $('#mk-alt');
@@ -1016,16 +1033,20 @@ window.EczamEklenti = (M) => {
           .map(
             (k) => `<div class="kart bg-krem" style="padding:12px 16px" data-satir="${k.ilac.id}">
               <div class="satir" style="border-top:none;padding:0 0 8px"><div class="ad">${esc(k.ilac.ad)}</div>
-                <button class="yuvarlak" data-eksi="${k.ilac.id}" style="width:40px;height:40px;background:var(--beyaz)" aria-label="Azalt">−</button>
+                <button class="yuvarlak" data-eksi="${k.ilac.id}" style="background:var(--beyaz)" aria-label="Azalt">−</button>
                 <b>${k.adet}</b>
-                <button class="yuvarlak" data-arti="${k.ilac.id}" style="width:40px;height:40px;background:var(--yesil)" aria-label="Artır">+</button></div>
+                <button class="yuvarlak" data-arti="${k.ilac.id}" style="background:var(--yesil)" aria-label="Artır">+</button></div>
               <div class="mk-parti-skt">
-                <input class="alan" data-parti="${k.ilac.id}" placeholder="Parti no" value="${esc(k.parti)}" style="padding:10px 14px;font-size:14px" aria-label="Parti no" />
-                <input class="alan" data-skt="${k.ilac.id}" type="date" value="${esc(k.skt)}" style="padding:10px 14px;font-size:14px" aria-label="Son kullanma tarihi" />
-              </div></div>`
+                <input class="alan" data-parti="${k.ilac.id}" placeholder="Parti no" value="${esc(k.parti)}" style="padding:10px 14px" aria-label="Parti no" />
+                <input class="alan" data-skt="${k.ilac.id}" type="date" value="${esc(k.skt)}" style="padding:10px 14px" aria-label="Son kullanma tarihi" />
+              </div>${alisBilinir(k) ? '' : `<div class="mk-alis">
+                <label class="etiket" for="mk-alis-${k.ilac.id}">Alış fiyatı</label>
+                <input class="alan" id="mk-alis-${k.ilac.id}" data-alis="${k.ilac.id}" type="text" inputmode="decimal" data-sayi="4" autocomplete="off" placeholder="0,00 TL" value="${esc(k.bedelsiz ? '' : k.alis || '')}"${k.bedelsiz ? ' disabled' : ''} aria-describedby="mk-alis-hata-${k.ilac.id}" />
+                <label class="satir mk-bedelsiz"><span class="ad">Bedelsiz</span><input type="checkbox" data-bedelsiz="${k.ilac.id}"${k.bedelsiz ? ' checked' : ''} /></label>
+                <p class="hata-kutu" id="mk-alis-hata-${k.ilac.id}" role="alert" hidden>Alış fiyatını yazın ya da Bedelsiz’i seçin.</p></div>`}</div>`
           )
           .join('')
-      : bos('Henüz ürün eklenmedi.');
+      : bos('Henüz ürün eklenmedi. Gelen ürünü okutun ya da arayın.');
     liste.querySelectorAll('[data-arti]').forEach((b) => (b.onclick = () => ((kabul.kalemler.get(Number(b.dataset.arti)).adet += 1), ciz())));
     liste.querySelectorAll('[data-eksi]').forEach(
       (b) =>
@@ -1037,13 +1058,20 @@ window.EczamEklenti = (M) => {
     );
     liste.querySelectorAll('[data-parti]').forEach((i) => i.addEventListener('input', () => (kabul.kalemler.get(Number(i.dataset.parti)).parti = i.value)));
     liste.querySelectorAll('[data-skt]').forEach((i) => i.addEventListener('input', () => (kabul.kalemler.get(Number(i.dataset.skt)).skt = i.value)));
+    liste.querySelectorAll('[data-alis]').forEach((i) => i.addEventListener('input', () => {
+      kabul.kalemler.get(Number(i.dataset.alis)).alis = i.value;
+      i.removeAttribute('aria-invalid');
+      $('#mk-alis-hata-' + i.dataset.alis, liste).hidden = true;
+    }));
+    liste.querySelectorAll('[data-bedelsiz]').forEach((i) => (i.onchange = () => { kabul.kalemler.get(Number(i.dataset.bedelsiz)).bedelsiz = i.checked; ciz(); }));
     const toplamAdet = kalemler.reduce((t, k) => t + k.adet, 0);
     alt.innerHTML = kalemler.length
       ? `<label class="etiket" for="mk-fatura" style="margin-top:6px">Fatura no (isteğe bağlı)</label>
          <input class="alan" id="mk-fatura" value="${esc(kabul.fatura)}" autocomplete="off" />
-         <button class="hap siyah" id="mk-kaydet" style="margin-top:14px">Stoğa gir (${kalemler.length} ürün · ${toplamAdet} adet)</button>
-         <button class="hap" id="mk-iptal" style="margin-top:10px;width:100%">Vazgeç</button>`
+         <button class="hap" id="mk-iptal" style="margin-top:10px;width:100%">Vazgeç</button>
+         <div class="alt-eylem"><button class="hap siyah" id="mk-kaydet">Stoğa gir (${kalemler.length} ürün · ${toplamAdet} adet)</button></div>`
       : '';
+    M.toastYeri?.();
     const f = $('#mk-fatura');
     if (f) f.addEventListener('input', () => (kabul.fatura = f.value));
     const ip = $('#mk-iptal');
@@ -1056,6 +1084,16 @@ window.EczamEklenti = (M) => {
     if (kayit)
       kayit.onclick = async () => {
         if (kabul.gonderiliyor) return;
+        const eksik = kalemler.filter((k) => kabulAlisi(k) === null).map((k) => $('#mk-alis-' + k.ilac.id, liste));
+        if (eksik.length) {
+          for (const i of eksik) {
+            i.setAttribute('aria-invalid', 'true');
+            $('#mk-alis-hata-' + i.dataset.alis, liste).hidden = false;
+          }
+          eksik[0].scrollIntoView({ block: 'center' });
+          eksik[0].focus({ preventScroll: true });
+          return;
+        }
         kabul.gonderiliyor = true;
         ciz();
         try {
@@ -1065,7 +1103,7 @@ window.EczamEklenti = (M) => {
             siparis_id: kabul.siparis ? kabul.siparis.id : undefined,
             fatura_no: kabul.fatura || undefined,
             alis_fiyati_guncelle: false,
-            kalemler: kalemler.map((k) => ({ ilac_id: k.ilac.id, adet: k.adet, mf: 0, alis_fiyati: Number(k.ilac.alis_fiyati) || 0, parti_no: k.parti || undefined, skt: k.skt || undefined }))
+            kalemler: kalemler.map((k) => ({ ilac_id: k.ilac.id, adet: k.adet, mf: 0, alis_fiyati: kabulAlisi(k), parti_no: k.parti || undefined, skt: k.skt || undefined }))
           });
           let r;
           while (!r) try {
@@ -1099,28 +1137,28 @@ window.EczamEklenti = (M) => {
   // ---------- Gorevler (yapilacaklar) ----------
   const ONCELIK = { yuksek: ['Yüksek', 'kirmizi'], orta: ['Orta', 'sari'], dusuk: ['Düşük', 'yesil'] };
   async function gorevlerEkrani() {
-    cerceve('Görevler', 'bildirim', '<div class="yukleniyor">Yükleniyor…</div>', { geri: true });
+    cerceve('Görevler', 'ozet', '<div class="yukleniyor" role="status"><span>Yükleniyor…</span><i></i><i></i><i></i><i></i></div>', { geri: true });
     const guncel = ekranGuncelligi($('main', uyg));
     let liste;
     try {
       liste = await get('/api/gorevler', { onbellek: true });
     } catch (e) {
-      if (guncel()) cerceve('Görevler', 'bildirim', hataKutusu(e), { geri: true });
+      if (guncel()) cerceve('Görevler', 'ozet', hataKutusu(e), { geri: true });
       return;
     }
     if (!guncel()) return;
     const bekleyen = liste.filter((g) => g.durum === 'bekliyor');
     const biten = liste.filter((g) => g.durum === 'tamamlandi').slice(0, 5);
-    const satir = (g) => `<div class="satir"><button class="yuvarlak" data-tamam="${g.id}" data-durum="${g.durum}" style="width:40px;height:40px;flex:none;background:${g.durum === 'tamamlandi' ? 'var(--yesil)' : 'var(--beyaz)'}" aria-label="${g.durum === 'tamamlandi' ? 'Geri al' : 'Tamamla'}">${g.durum === 'tamamlandi' ? '✓' : ''}</button>
+    const satir = (g) => `<div class="satir"><button class="yuvarlak" data-tamam="${g.id}" data-durum="${g.durum}" style="flex:none;background:${g.durum === 'tamamlandi' ? 'var(--yesil)' : 'var(--beyaz)'}" aria-label="${g.durum === 'tamamlandi' ? 'Geri al' : 'Tamamla'}">${g.durum === 'tamamlandi' ? '✓' : ''}</button>
       <div class="ad" style="${g.durum === 'tamamlandi' ? 'text-decoration:line-through;opacity:.6' : ''}">${esc(g.baslik)}<small>${g.atanan_adi ? esc(g.atanan_adi) : 'Herkes'}${g.aciklama ? ' · ' + esc(g.aciklama) : ''}</small></div>
       ${g.durum === 'bekliyor' ? `<span class="rozet ${(ONCELIK[g.oncelik] || ONCELIK.orta)[1]}">${(ONCELIK[g.oncelik] || ONCELIK.orta)[0]}</span>` : ''}</div>`;
     cerceve(
       'Görevler',
-      'bildirim',
+      'ozet',
       `${cevrimdisiNot(liste)}
-       <button class="hap siyah" id="g-yeni" style="margin-bottom:12px">+ Yeni görev</button>
-       <div class="kart bg-krem" style="padding:8px 16px">${bekleyen.length ? bekleyen.map(satir).join('') : bos('Bekleyen görev yok 🎉')}</div>
-       ${biten.length ? `${baslik('Son tamamlananlar')}<div class="kart bg-krem" style="padding:8px 16px">${biten.map(satir).join('')}</div>` : ''}`,
+       <div class="kart bg-krem" style="padding:8px 16px">${bekleyen.length ? bekleyen.map(satir).join('') : bos('Bekleyen görev yok')}</div>
+       ${biten.length ? `${baslik('Son tamamlananlar')}<div class="kart bg-krem" style="padding:8px 16px">${biten.map(satir).join('')}</div>` : ''}
+       <div class="alt-eylem"><button class="hap siyah" id="g-yeni">Yeni görev</button></div>`,
       { geri: true }
     );
     uyg.querySelectorAll('[data-tamam]').forEach(
@@ -1166,23 +1204,63 @@ window.EczamEklenti = (M) => {
     };
   }
 
+  // Bilgisayar ekranı bu sayfanın içinde açılır: oturum aynıdır, telefon uygulaması dış tarayıcıya geçmez.
+  // Açılamazsa (oturum, bağlantı ya da uygulama izin vermezse) ne yapılacağı yazılır.
+  function kasaKapanisiAc() {
+    const perde = sayfaAc('<h2>Kasa kapanışı</h2><p id="kk-durum" role="status">Yükleniyor…</p><iframe id="kk-sayfa" title="Kasa kapanışı"></iframe>');
+    $('.sayfa', perde).classList.add('kk-kutu');
+    const ic = $('#kk-sayfa', perde);
+    const durum = $('#kk-durum', perde);
+    const olmadi = () => {
+      clearTimeout(sure);
+      ic.remove();
+      durum.hidden = false;
+      durum.textContent = 'Kasa kapanışı burada açılamadı. Bilgisayarda Eczam’ı açıp Kasa Kapanışı ekranından kapatın.';
+    };
+    const sure = setTimeout(olmadi, 15000);
+    ic.onload = () => {
+      let sayfa = null;
+      try { sayfa = ic.contentDocument; } catch { /* Başka kaynağa düşmüş; aşağıda yol gösterilir. */ }
+      if (sayfa?.URL === 'about:blank') return;
+      if (!sayfa?.querySelector('#page-title')) return olmadi();
+      clearTimeout(sure);
+      durum.hidden = true;
+    };
+    ic.src = '/#kasa-kapanisi';
+    // Pencere kapanınca kasanın yeni durumu gösterilir
+    const gozcu = new MutationObserver(() => {
+      if (perde.isConnected) return;
+      gozcu.disconnect();
+      clearTimeout(sure);
+      if (/^#\/kasa(\?|$)/.test(location.hash)) kasaEkrani();
+    });
+    gozcu.observe(document.body, { childList: true });
+  }
+
   // ---------- Gunun kasasi (salt okunur) ----------
   async function kasaEkrani() {
-    cerceve('Günün Kasası', 'satis', '<div class="yukleniyor">Yükleniyor…</div>', { geri: true });
+    cerceve('Günün Kasası', 'satis', '<div class="yukleniyor" role="status"><span>Yükleniyor…</span><i></i><i></i><i></i><i></i></div>', { geri: true });
     const guncel = ekranGuncelligi($('main', uyg));
     let k;
     try {
       k = await get('/api/kasa-kapanislari/ozet', { onbellek: true });
     } catch (e) {
-      if (guncel()) cerceve('Günün Kasası', 'satis', hataKutusu(e), { geri: true });
+      if (!guncel()) return;
+      cerceve('Günün Kasası', 'satis', `${hataKutusu(e)}<button type="button" class="hap" data-tekrar>Tekrar dene</button>`, { geri: true });
+      $('[data-tekrar]', uyg).onclick = kasaEkrani;
       return;
     }
     if (!guncel()) return;
-    const kapanis = '<a class="hap" href="/#kasa-kapanisi" target="_blank" rel="noopener">Web kasa kapanışını aç</a>';
+    const kapanis = '<a class="hap" href="/#kasa-kapanisi" data-kapanis>Web kasa kapanışını aç</a>';
+    const bagla = () => {
+      const dugme = $('[data-kapanis]', uyg);
+      if (dugme) dugme.onclick = (e) => { e.preventDefault(); kasaKapanisiAc(); };
+    };
     if (k.kor) {
       const durum = k.zaten_kapatildi ? 'Kasa kapatıldı ✓' : 'Kasa henüz kapatılmadı';
-      return cerceve('Günün Kasası', 'satis', `${cevrimdisiNot(k)}
+      cerceve('Günün Kasası', 'satis', `${cevrimdisiNot(k)}
         <div class="kart bg-krem"><h2>Kör kasa kapanışı</h2><p>${durum}</p>${kapanis}</div>`, { geri: true });
+      return bagla();
     }
     const satirlar = [
       ['Nakit', k.nakit],
@@ -1197,22 +1275,23 @@ window.EczamEklenti = (M) => {
       `${cevrimdisiNot(k)}
        <div class="kart bg-yesil"><h2>Günün cirosu</h2><div class="tutar">${tl(k.toplam)}</div>
          <div class="fark">${k.zaten_kapatildi ? 'Kasa kapatıldı ✓' : 'Kasa henüz kapatılmadı'}</div></div>
-       <div class="kart bg-krem" style="padding:8px 16px">${satirlar.map(([a, v, alt]) => `<div class="satir"><div class="ad">${a}${alt ? `<small>${esc(alt)}</small>` : ''}</div><span class="rozet">${tl(v)}</span></div>`).join('')}
-         ${k.tahsilat ? `<div class="satir"><div class="ad">Veresiye tahsilatı<small>${k.tahsilat_cek ? 'Yalnız nakit ve kartla alınan kısım kasa toplamına dahil' : k.tahsilat_havale ? 'Havale/EFT dışındaki kısım nakit/kart toplamına dahil' : 'Nakit/kart toplamına dahil'}</small></div><span class="rozet yesil">${tl(k.tahsilat)}</span></div>` : ''}
-         ${k.tahsilat_havale ? `<div class="satir"><div class="ad">Havale/EFT tahsilat<small>Bankaya gelir, kasaya girmez</small></div><span class="rozet">${tl(k.tahsilat_havale)}</span></div>` : ''}
-         ${k.tahsilat_cek ? `<div class="satir"><div class="ad">Çek/senet tahsilat<small>Kasaya ve karta girmez</small></div><span class="rozet">${tl(k.tahsilat_cek)}</span></div>` : ''}
-         ${k.iade ? `<div class="satir"><div class="ad">İadeler</div><span class="rozet kirmizi">${tl(k.iade)}</span></div>` : ''}</div>
+       <div class="kart bg-krem" style="padding:8px 16px">${satirlar.map(([a, v, alt]) => `<div class="satir"><div class="ad">${a}${alt ? `<small>${esc(alt)}</small>` : ''}</div><b class="say">${tl(v)}</b></div>`).join('')}
+         ${k.tahsilat ? `<div class="satir"><div class="ad">Veresiye tahsilatı<small>${k.tahsilat_cek ? 'Yalnız nakit ve kartla alınan kısım kasa toplamına dahil' : k.tahsilat_havale ? 'Havale/EFT dışındaki kısım nakit/kart toplamına dahil' : 'Nakit/kart toplamına dahil'}</small></div><b class="say">${tl(k.tahsilat)}</b></div>` : ''}
+         ${k.tahsilat_havale ? `<div class="satir"><div class="ad">Havale/EFT tahsilat<small>Bankaya gelir, kasaya girmez</small></div><b class="say">${tl(k.tahsilat_havale)}</b></div>` : ''}
+         ${k.tahsilat_cek ? `<div class="satir"><div class="ad">Çek/senet tahsilat<small>Kasaya ve karta girmez</small></div><b class="say">${tl(k.tahsilat_cek)}</b></div>` : ''}
+         ${k.iade ? `<div class="satir"><div class="ad">İadeler</div><b class="say">${tl(k.iade)}</b></div>` : ''}</div>
        ${k.eski_kapanis && !k.zaten_kapatildi ? `<p class="alt-yazi"><span>Son kapanış:</span> ${tarihKisa(k.eski_kapanis)} · <span>Daha eski günlerin nakdi devredilmez.</span></p>` : ''}
        ${kapanis}`,
       { geri: true }
     );
+    bagla();
   }
 
   // ---------- Muhasebe ozeti (salt okunur, eczaci/yonetici) ----------
   let muhasebeDonem = 'ay';
   async function muhasebeEkrani() {
     if (!yonetici()) return cerceve('Muhasebe', 'satis', hataKutusu({ message: 'Bu ekran eczacı ve yöneticiler içindir.' }), { geri: true });
-    cerceve('Muhasebe', 'satis', '<div class="yukleniyor">Yükleniyor…</div>', { geri: true });
+    cerceve('Muhasebe', 'satis', '<div class="yukleniyor" role="status"><span>Yükleniyor…</span><i></i><i></i><i></i><i></i></div>', { geri: true });
     const guncel = ekranGuncelligi($('main', uyg));
     const yerel = (d) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
     const simdi = new Date();
@@ -1227,19 +1306,19 @@ window.EczamEklenti = (M) => {
       return;
     }
     if (!guncel()) return;
-    const satir = (ad, v, renk) => `<div class="satir"><div class="ad">${ad}</div><span class="rozet${renk ? ' ' + renk : ''}">${tl(v)}</span></div>`;
+    const satir = (ad, v, renk) => `<div class="satir"><div class="ad">${ad}</div>${renk ? `<span class="rozet ${renk}">${tl(v)}</span>` : `<b class="say">${tl(v)}</b>`}</div>`;
     const sekme = (k, ad) => `<button class="hap${muhasebeDonem === k ? " secili" : ""}" data-donem="${k}">${ad}</button>`;
     cerceve(
       'Muhasebe',
       'satis',
       `${cevrimdisiNot(o)}
-       <div style="display:flex;gap:8px;margin-bottom:12px">${sekme('gun', 'Bugün')}${sekme('hafta', 'Bu hafta')}${sekme('ay', 'Bu ay')}</div>
+       <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px">${sekme('gun', 'Bugün')}${sekme('hafta', 'Bu hafta')}${sekme('ay', 'Bu ay')}</div>
        <div class="kart bg-yesil"><h2>Net hasılat</h2><div class="tutar">${tl(o.net_hasilat)}</div>
          <div class="fark">${o.satis_adedi} satış · ${o.iade_adedi} iade</div></div>
        <div class="kart bg-mor"><h2>Net kâr</h2><div class="tutar">${tl(o.net_kar)}</div>
          <div class="fark">Brüt kâr ${tl(o.brut_kar)} · marj %${ondalik(o.brut_marj)}</div></div>
        <div class="kart bg-krem" style="padding:8px 16px">
-         ${satir('Brüt hasılat', o.brut_hasilat)}${satir('Müşteri iadeleri', o.iade_tutari, 'kirmizi')}${satir('Satılan malın maliyeti', o.maliyet)}${satir('İşletme giderleri', o.isletme_giderleri, 'kirmizi')}
+         ${satir('Brüt hasılat', o.brut_hasilat)}${satir('Müşteri iadeleri', o.iade_tutari)}${satir('Satılan malın maliyeti', o.maliyet)}${satir('İşletme giderleri', o.isletme_giderleri)}
        </div>
        <h3 class="bolum-baslik">Alış ve borç</h3>
        <div class="kart bg-krem" style="padding:8px 16px">
@@ -1260,8 +1339,9 @@ window.EczamEklenti = (M) => {
   async function depoCariEkrani(sorgu) {
     if (!yonetici()) return cerceve('Depo cari', 'ozet', hataKutusu({ message: 'Bu ekran eczacı ve yöneticiler içindir.' }), { geri: true });
     const tid = Number(sorgu && sorgu.get('id')) || null;
+    cerceve('Depo cari', 'ozet', '<div class="yukleniyor" role="status"><span>Yükleniyor…</span><i></i><i></i><i></i><i></i></div>', { geri: true });
+    // Çerçeve <main> öğesini yeniler; güncellik yeni öğeye bağlanır
     const guncel = ekranGuncelligi($('main', uyg));
-    cerceve('Depo cari', 'ozet', '<div class="yukleniyor">Yükleniyor…</div>', { geri: true });
     try {
       if (!tid) {
         const liste = await get('/api/tedarikciler');
@@ -1293,7 +1373,7 @@ window.EczamEklenti = (M) => {
        <label class="etiket" for="ia-gun">Bir günün satışları</label><input class="alan" type="date" id="ia-gun" value="${esc(iadeGunu)}" />
        <p class="alt-yazi" id="ia-aciklama" style="margin-top:12px"></p>
        <p class="alt-yazi" id="ia-kapanis" role="status" hidden></p>
-       <div id="ia-liste"><div class="yukleniyor">Yükleniyor…</div></div>
+       <div id="ia-liste"><div class="yukleniyor" role="status"><span>Yükleniyor…</span><i></i><i></i><i></i><i></i></div></div>
        <button class="hap" type="button" id="ia-daha" style="width:100%;margin-top:10px" hidden>Daha fazla göster</button>`,
       { geri: true }
     );
@@ -1306,7 +1386,7 @@ window.EczamEklenti = (M) => {
     let gorunen = 20;
     const ciz = () => {
       const satirlar = liste.slice(0, gorunen)
-        .map((x) => `<button class="satir" data-id="${x.id}"><div class="ad">Satış #${x.id}<small>${esc(String(x.tarih).slice(0, 16).replace('T', ' '))} · ${esc(x.musteri_adi || 'Perakende')} · ${esc(ODEME_ADI[x.odeme_tipi] || x.odeme_tipi)}${x.iptal_tarihi ? ' · İptal' : ''}</small></div><span class="rozet">${tl(x.toplam_tutar)}</span></button>`)
+        .map((x) => `<button class="satir" data-id="${x.id}"><div class="ad">Satış #${x.id}<small>${esc(String(x.tarih).slice(0, 16).replace('T', ' '))} · ${esc(x.musteri_adi || 'Perakende')} · ${esc(ODEME_ADI[x.odeme_tipi] || x.odeme_tipi)}${x.iptal_tarihi ? ' · İptal' : ''}</small></div><b class="say">${tl(x.toplam_tutar)}</b></button>`)
         .join('');
       kutu.innerHTML = `${cevrimdisiNot(liste)}<div class="kart bg-krem" style="padding:8px 16px">${satirlar || bos(iadeGunu ? 'Bu günde satış yok' : 'Son 7 günde satış yok')}</div>`;
       // Sunucu bir sorguda en cok 500 satis verir
@@ -1344,7 +1424,7 @@ window.EczamEklenti = (M) => {
   }
 
   async function iadeKarti(satisId) {
-    const perde = sayfaAc('<div class="yukleniyor">Yükleniyor…</div>');
+    const perde = sayfaAc('<div class="yukleniyor" role="status"><span>Yükleniyor…</span><i></i><i></i><i></i><i></i></div>');
     const kapat = () => perde.remove();
     try {
       const sat = await get('/api/iadeler/satis/' + satisId);
@@ -1361,8 +1441,8 @@ window.EczamEklenti = (M) => {
             .map((k) =>
               k.iade_edilebilir_adet > 0
                 ? `<div class="satir"><div class="ad">${esc(k.ilac_adi)}<small>${tl(k.birim_iade_tutari)} × ${k.iade_edilebilir_adet} iade edilebilir</small></div>
-                    <button class="yuvarlak" data-eksi="${k.id}" style="width:40px;height:40px;background:var(--beyaz)" aria-label="Azalt">−</button><b>${secim.get(k.id) || 0}</b>
-                    <button class="yuvarlak" data-arti="${k.id}" style="width:40px;height:40px;background:var(--yesil)" aria-label="Artır">+</button></div>`
+                    <button class="yuvarlak" data-eksi="${k.id}" style="background:var(--beyaz)" aria-label="Azalt">−</button><b>${secim.get(k.id) || 0}</b>
+                    <button class="yuvarlak" data-arti="${k.id}" style="background:var(--yesil)" aria-label="Artır">+</button></div>`
                 : `<div class="satir"><div class="ad" style="opacity:.6">${esc(k.ilac_adi)}<small>Tamamı iade edilmiş</small></div></div>`
             )
             .join('')}
@@ -1599,6 +1679,8 @@ window.EczamEklenti = (M) => {
     });
   }
   M.oturumHazir?.push(bekleyenFaturalariGonder);
+  // Android seçilen dosyayı ikinci kez okutmaz (NotReadableError): baytlar bir kez okunur, sonrası hep bu kopyadandır
+  const dosyaKopyasi = async (d) => new File([await d.arrayBuffer()], d.name, { type: d.type, lastModified: d.lastModified });
   function blobBase64(blob) {
     return blob.arrayBuffer().then((tampon) => {
       const ham = new Uint8Array(tampon);
@@ -1820,12 +1902,12 @@ window.EczamEklenti = (M) => {
       <p class="ft-esle-durum" role="status"></p>
       <div class="ft-baslik-alan" hidden></div>
       <div class="ft-kalem-esitleme" hidden></div>
-      <div class="ft-kalem-onay-alan" hidden></div>
-      <div class="ft-odeme-alan" hidden></div>
-      <div class="ft-kalem-ekle-alan" hidden></div>
-      <div class="ft-kalem-islem-alan" hidden></div>
       <button type="button" class="hap ft-kalem-tekrar" hidden>Tekrar dene</button>
-      <ul class="ft-kalem-liste" aria-label="Fatura kalemleri"></ul>`;
+      <ul class="ft-kalem-liste" aria-label="Fatura kalemleri"></ul>
+      <div class="ft-kalem-ekle-alan" hidden></div>
+      <div class="ft-odeme-alan" hidden></div>
+      <div class="ft-kalem-islem-alan" hidden></div>
+      <div class="ft-kalem-onay-alan" hidden></div>`;
     const kapat = pencere.querySelector('.ft-kalem-pencere-ust button');
     const filtre = pencere.querySelector('input');
     const bilgi = pencere.querySelector('.ft-kalem-bilgi');
@@ -1929,9 +2011,8 @@ window.EczamEklenti = (M) => {
         if (!acikMi()) return;
         sonVeri = veri;
         const birim = /^[A-Z]{3}$/.test(veri.para_birimi) ? veri.para_birimi : 'TRY';
-        const bicim = new Intl.NumberFormat('tr-TR', { style: 'currency', currency: birim });
         duzenlenebilir = FE.duzenlenebilirMi(veri);
-        const secenek = { esc, ondalik, para: bicim.format, tarih: tarihKisa, duzenlenebilir };
+        const secenek = { esc, ondalik, para: (n) => paraBirimli(n, birim), tarih: tarihKisa, duzenlenebilir };
         liste.innerHTML = veri.kalemler.map((kalem) => {
           const kaynaklar = veri.alan_kaynaklari?.kalemler?.[kalem.sira] || {};
           const sayfalar = [kaynaklar.urun_adi?.sayfa, ...Object.values(kaynaklar).map((kaynak) => kaynak.sayfa)];
@@ -2211,7 +2292,7 @@ window.EczamEklenti = (M) => {
       if (veri.durum === 'onaylandi') {
         const stogaAlinabilir = veri.belge_tipi !== 'iade' && veri.belge_tipi !== 'fiyat_farki' && veri.kalemler.length > 0;
         onayAlan.innerHTML = stogaAlinabilir
-          ? '<span class="ft-kalem-durum">✓ Onaylandı</span><button type="button" class="hap ft-kalem-stoga-al">Stoğa al</button>'
+          ? '<span class="ft-kalem-durum">✓ Onaylandı</span><button type="button" class="hap siyah ft-kalem-stoga-al">Stoğa al</button>'
           : '<span class="ft-kalem-durum">✓ Onaylandı</span>';
         onayAlan.hidden = false;
         const stogaBtn = onayAlan.querySelector('.ft-kalem-stoga-al');
@@ -2235,6 +2316,14 @@ window.EczamEklenti = (M) => {
               const gecersizAdet = satirlar.find((s) => !((Number(s.adet) || 0) + (Number(s.mf) || 0) > 0));
               if (gecersizAdet) {
                 toast(`${gecersizAdet.ad || 'Satır'} için adet veya mal fazlası sıfırdan büyük olmalı`);
+                durumAyarla('bosta');
+                return;
+              }
+              // Okunamayan fiyat 0 sayılmaz; faturada yazan 0 (bedelsiz satır) olduğu gibi gider
+              const fiyatsiz = satirlar.find((s) => Number(s.adet) > 0 && s.birim_fiyat_kdv_dahil == null);
+              if (fiyatsiz) {
+                eslesmeDurumu.textContent = `${fiyatsiz.ad || 'Satır'}: alış fiyatı faturada okunamadı. Bilgisayarda Mal Kabul ekranından fiyatı yazarak stoğa alın.`;
+                eslesmeDurumu.scrollIntoView({ block: 'nearest' });
                 durumAyarla('bosta');
                 return;
               }
@@ -2319,7 +2408,7 @@ window.EczamEklenti = (M) => {
         onayAlan.hidden = true;
         return;
       }
-      onayAlan.innerHTML = '<button type="button" class="hap ft-kalem-onayla">Faturayı onayla</button><div class="ft-kalem-kontrol" hidden></div>';
+      onayAlan.innerHTML = '<button type="button" class="hap siyah ft-kalem-onayla">Faturayı onayla</button><div class="ft-kalem-kontrol" hidden></div>';
       if ((veri.belge_turu || veri.belge_tipi || 'alis') === 'alis' && !veri.mal_kabul_id) {
         onayAlan.insertAdjacentHTML('afterbegin', '<label class="ft-ocr-secim"><input class="ft-stok-sec" type="checkbox" /> Onayla ve stoğa ekle</label>');
         onayAlan.querySelector('.ft-stok-sec').checked = ['foto', 'xml'].includes(veri.kaynak);
@@ -2660,7 +2749,7 @@ window.EczamEklenti = (M) => {
     const g = d.gecikmis || {};
     if (!(y.adet > 0) && !(g.adet > 0)) return;
     const satirlar = [...(g.kayitlar || []), ...(y.kayitlar || [])].slice(0, 5).map((k) => `<div class="satir ft-odeme-satir"><div class="ad">${esc(k.firma_adi || 'Fatura')}${k.belge_no ? ` · ${esc(k.belge_no)}` : ''}<small>${k.gecikmis ? 'Vadesi geçti' : 'Vade'} ${esc(tarihKisa(k.vade))}</small></div><span class="rozet ${k.gecikmis ? 'kirmizi' : 'sari'}">${esc(paraBirimli(k.kalan, k.para_birimi))}</span></div>`).join('');
-    kap.innerHTML = `${baslik('Yaklaşan ödemeler')}
+    kap.innerHTML = `
       <div class="kart bg-krem liste-kart">
         ${g.adet > 0 ? `<div class="satir"><div class="ad">Gecikmiş<small>${esc(toplamMetni(g.toplamlar))}</small></div><span class="rozet kirmizi">${Number(g.adet)} fatura</span></div>` : ''}
         ${y.adet > 0 ? `<div class="satir"><div class="ad">${Number(y.gun) || 3} gün içinde<small>${esc(toplamMetni(y.toplamlar))}</small></div><span class="rozet sari">${Number(y.adet)} fatura</span></div>` : ''}
@@ -2692,7 +2781,7 @@ window.EczamEklenti = (M) => {
       faturaTaslaginiTemizle();
       // kaynaklar: sayfa görüntüsü -> { ozgun (seçilen/çekilen dosya, değiştirilmez), ad, temel (düzenlenmemiş sayfa),
       // duzenleme ({ koseler, aci } | null), pdf }. Düzenlenmiş sayfanın özgün fotoğrafı ayrıca gönderilir.
-      const yeni = { depo, sayfalar: [], ozgunler: [], kaynaklar: new Map(), qr: null, qrKaynak: null, uyarilar: new Map(), sayfaEkleniyor: false, dondurmeSayisi: 0, gonderiliyor: false, gonderim: null, sonGonderim: null, gonderimDurumu: null, yenile: null };
+      const yeni = { depo, sayfalar: [], ozgunler: [], kaynaklar: new Map(), qr: null, qrKaynak: null, uyarilar: new Map(), sayfaEkleniyor: false, dondurmeSayisi: 0, gonderiliyor: false, gonderim: null, sonGonderim: null, gonderimDurumu: null, izlenen: new Set(), adim: null, sonucGoruldu: false, yenile: null };
       faturaTaslagi = yeni;
       yeni.acilis = depo.oku('tarama').then((kayit) => {
         if (depo.etkin() && kayit) Object.assign(yeni, kayit);
@@ -2704,42 +2793,56 @@ window.EczamEklenti = (M) => {
     const gorulebilir = !taslak.sayfalar.length || await faturaTaslagiGorulebilir(depo);
     if (!gecerliTaslak() || !rotaEtkin()) return;
     if (!gorulebilir) return cerceve('Fatura Tara', 'ozet', hataKutusu({ message: 'Taslağı açmak için oturum doğrulanamadı.' }), { geri: true });
+    // Görülmüş eski sonuç yeni faturaya karışmaz; süren gönderim ve okuma kalır
+    if (taslak.sonucGoruldu && !taslak.gonderiliyor && !taslak.okunanFatura && !taslak.gonderimDurumu?.hata) {
+      Object.assign(taslak, { gonderimDurumu: null, adim: null, sonucGoruldu: false });
+      taslak.izlenen.clear();
+    }
     kamerayiKapat();
     cerceve(
       'Fatura Tara',
       'ozet',
-      `<p class="alt-yazi">Faturanın her sayfasını düz ve aydınlık bir yerde, kenarları görünecek şekilde çekin. Göndermeden önce sayfa sırasını kontrol edin. Okunan kalemleri web panelinde inceleyebilir ve Excel'e aktarabilirsiniz.</p>
-       <div id="ft-sayfalar" class="ft-izgara"></div>
+      `<p class="alt-yazi" id="ft-ipucu">Sayfayı düz ve aydınlık bir yerde çekin. Kalemleri bilgisayar okur.</p>
+       <section id="ft-sonuc" class="kart ft-sonuc" aria-label="Gönderim durumu" hidden>
+         <ol id="ft-adimlar" class="ft-adimlar" aria-hidden="true"></ol>
+         <p id="ft-gonderim-durum" role="status" aria-live="polite" hidden></p>
+         <progress id="ft-gonderim-ilerleme" class="ft-gonderim-ilerleme" max="100" aria-label="Fatura yükleme ilerlemesi" hidden></progress>
+         <div id="ft-gonderim-hata" class="hata-kutu" role="alert" aria-live="assertive" aria-atomic="true" hidden>
+           <p></p><button type="button" class="hap" id="ft-mevcut-fatura" hidden></button>
+         </div>
+         <div id="ft-son"></div>
+       </section>
+       <div id="ft-sayfalar" class="ft-serit"></div>
        <div id="ft-duzen"></div>
        <div id="ft-kalite" class="ft-kalite" role="status" hidden></div>
        <div id="ft-ozgun-durum" class="alt-yazi" role="status" hidden></div>
-       ${navigator.mediaDevices && typeof navigator.mediaDevices.getUserMedia === 'function' ? '<button class="hap ft-kamera-ac" id="ft-kamera-ac" type="button">🎥 Rehberli çekim <small>kenar, bulanıklık ve ışık kontrolü</small></button>' : ''}
-       <div class="ft-girisler" style="display:flex;gap:10px;margin:12px 0">
-         <label class="hap" style="flex:1;text-align:center;background:var(--ana);color:#fff">📷 Sayfa çek<input id="ft-foto" type="file" accept="image/*" capture="environment" hidden /></label>
-         <label class="hap" style="flex:1;text-align:center">🖼 Galeriden<input id="ft-galeri" type="file" accept="image/*" multiple hidden /></label>
-         <label class="hap" style="flex:1;text-align:center">📄 PDF<input id="ft-pdf" type="file" accept="application/pdf" hidden /></label>
-       </div>
+       <p id="ft-taslak-durum" class="alt-yazi" role="status" hidden></p>
        <div id="ft-qr"></div>
        <div class="kamera kapali" id="ft-kamera" hidden></div>
-       <label class="ft-ocr-secim"><input id="ft-yerel-ocr" type="checkbox" /> Telefonda yerel OCR ile oku</label>
-       <div id="ft-cevrimdisi">
-         <button class="hap" type="button" aria-describedby="ft-cevrimdisi-durum">Çevrimdışına hazırla</button>
-         <p id="ft-cevrimdisi-durum" class="alt-yazi" role="status" aria-live="polite"></p>
-         <progress class="ft-gonderim-ilerleme" aria-label="OCR dosyalarını indirme ilerlemesi" hidden></progress>
-         <p class="hata-kutu" role="alert" hidden></p>
-       </div>
-       <label class="ft-ocr-secim"><input id="ft-dis-okuma" type="checkbox" /> Yapay zekâ ile oku (bu belgenin sayfaları dış hizmete gider)</label>
-       <label class="ft-ocr-secim"><input id="ft-otomatik-stok" type="checkbox" checked /> Okunan alışları doğrulanınca stoğa ekle (mal fazlası dahil)</label>
-       <button class="hap" id="ft-gonder" type="button" style="width:100%;margin-top:8px;background:var(--ana);color:#fff" disabled>Web panele gönder</button>
-       <p id="ft-gonderim-durum" class="alt-yazi" role="status" aria-live="polite" hidden></p>
-       <div id="ft-gonderim-hata" class="hata-kutu" role="alert" aria-live="assertive" aria-atomic="true" hidden>
-         <p></p><button type="button" class="hap" id="ft-mevcut-fatura" hidden></button>
-       </div>
-       <p id="ft-taslak-durum" class="alt-yazi" role="status" hidden></p>
-       <progress id="ft-gonderim-ilerleme" class="ft-gonderim-ilerleme" max="100" aria-label="Fatura yükleme ilerlemesi" hidden></progress>
-       <div id="ft-odeme-ozet" hidden></div>
-       ${baslik('Son faturalar')}
-       <div id="ft-son"><div class="yukleniyor">Yükleniyor…</div></div>`,
+       <details class="kart liste-kart ek-secenek" id="ft-baska">
+         <summary><span>Başka yolla ekle</span><small>Galeri, PDF</small></summary>
+         <div class="ft-girisler">
+           <label class="satir">${svg('galeri')}<span class="ad">Galeriden seç</span><input id="ft-galeri" type="file" accept="image/*" multiple hidden /></label>
+           <label class="satir">${svg('siparis')}<span class="ad">PDF ekle</span><input id="ft-pdf" type="file" accept="application/pdf" hidden /></label>
+           ${navigator.mediaDevices && typeof navigator.mediaDevices.getUserMedia === 'function' ? `<button class="satir" id="ft-kamera-ac" type="button">${svg('tara')}<span class="ad">Rehberli çekim<small>Kenar, netlik ve ışığı denetler</small></span></button>` : ''}
+         </div>
+       </details>
+       <details class="kart liste-kart ek-secenek" id="ft-secenek">
+         <summary><span>Diğer seçenekler</span></summary>
+         <label class="satir"><span class="ad">Doğrulananları stoğa ekle<small>Mal fazlası dahil</small></span><input id="ft-otomatik-stok" type="checkbox" checked /></label>
+         <label class="satir"><span class="ad">Yapay zekâ ile oku<small>Bu belgenin sayfaları dış hizmete gider</small></span><input id="ft-dis-okuma" type="checkbox" /></label>
+         <label class="satir"><span class="ad">Telefonda oku<small>Daha yavaştır</small></span><input id="ft-yerel-ocr" type="checkbox" /></label>
+         <div id="ft-cevrimdisi">
+           <button class="hap" type="button" aria-describedby="ft-cevrimdisi-durum">Çevrimdışına hazırla</button>
+           <p id="ft-cevrimdisi-durum" class="alt-yazi" role="status" aria-live="polite"></p>
+           <progress class="ft-gonderim-ilerleme" aria-label="OCR dosyalarını indirme ilerlemesi" hidden></progress>
+           <p class="hata-kutu" role="alert" hidden></p>
+         </div>
+       </details>
+       <div class="alt-eylem ft-alt">
+         <label class="hap siyah" id="ft-cek">${svg('kamera')}<span>Sayfa çek</span><input id="ft-foto" type="file" accept="image/*" capture="environment" hidden /></label>
+         <button class="hap siyah" id="ft-gonder" type="button" hidden disabled>Gönder</button>
+       </div>`,
       { geri: true }
     );
     window.FaturaCevrimdisi.bagla($('#ft-cevrimdisi'));
@@ -2774,7 +2877,7 @@ window.EczamEklenti = (M) => {
       const alan = $('#ft-taslak-durum');
       if (!alan || !gecerliTaslak()) return;
       alan.textContent = taslak.depolamaHatasi
-        ? 'Taslak cihaza kaydedilemedi. Depolama alanını kontrol edin ve bu ekranı açık tutun.'
+        ? taslak.sayfalar.length ? 'Taslak bu telefona kaydedilemedi. Yine de gönderebilirsiniz; uygulama kapanırsa sayfalar silinir.' : ''
         : taslak.sonGonderim ? 'Taslak cihazda kayıtlı. Bağlantı geldiğinde gönderim yeniden denenecek.'
           : taslak.sayfalar.length ? 'Taslak cihaza kaydedildi.' : '';
       alan.hidden = !alan.textContent;
@@ -2784,15 +2887,19 @@ window.EczamEklenti = (M) => {
       try {
         const { sayfalar, ozgunler, kaynaklar, qr, qrKaynak, uyarilar, sonGonderim } = taslak;
         if (sayfalar.length) {
+          taslak.saklanamadi = true;
           await depo.yaz('tarama', structuredClone({ sayfalar, ozgunler, kaynaklar, qr, qrKaynak, uyarilar, sonGonderim }));
-        } else if (tamamlananAnahtar) {
+        } else if (tamamlananAnahtar && !taslak.saklanamadi) {
           await depo.taramayiTamamla(tamamlananAnahtar);
         } else {
+          // Son hali saklanamamış taslağın eski kopyası da silinir; yoksa gönderilen fatura yeniden gönderilebilirdi
           await depo.sil('tarama');
         }
+        taslak.saklanamadi = false;
         taslak.depolamaHatasi = false;
-      } catch {
+      } catch (hata) {
         taslak.depolamaHatasi = true;
+        console.warn('Fatura taslağı saklanamadı:', hata?.name, hata?.message);
       }
       depolamaDurumu();
       return gecerliTaslak() && !taslak.depolamaHatasi;
@@ -2873,18 +2980,28 @@ window.EczamEklenti = (M) => {
       for (const dugme of qrKutusu.querySelectorAll('button')) {
         dugme.disabled = taslak.gonderiliyor;
       }
+      const adet = taslak.sayfalar.length;
       for (const girdi of [fotoGirdi, galeriGirdi, pdfGirdi, yerelOcr, disOkuma, stokSec, kameraAcBtn]) {
         if (girdi) girdi.disabled = taslak.gonderiliyor || taslak.sayfaEkleniyor || (girdi === kameraAcBtn && taslak.dondurmeSayisi > 0);
       }
+      // Tek ana düğme: sayfa yokken "Sayfa çek", ilk sayfadan sonra "Gönder"; sonuç hazırken ana iş faturayı açmaktır
+      const hazir = !adet && taslak.adim?.son === 'Hazır';
+      const cek = $('#ft-cek');
+      cek.classList.toggle('siyah', !adet && !hazir && !taslak.gonderiliyor);
+      cek.classList.toggle('kapali', fotoGirdi.disabled);
+      cek.hidden = taslak.gonderiliyor;
+      $('span', cek).textContent = taslak.sayfaEkleniyor && !adet ? 'Sayfa hazırlanıyor…' : adet ? 'Sayfa ekle' : hazir ? 'Yeni fatura çek' : 'Sayfa çek';
+      gonderBtn.hidden = !adet && !taslak.gonderiliyor;
+      $('#ft-ipucu').hidden = Boolean(adet || taslak.gonderimDurumu);
       gonderBtn.disabled = taslak.gonderiliyor || taslak.sayfaEkleniyor || !taslak.sayfalar.length || taslak.dondurmeSayisi > 0;
-      gonderBtn.textContent = taslak.gonderiliyor ? 'İşleniyor…' : taslak.sayfalar.length ? `Web panele gönder (${taslak.sayfalar.length} sayfa)` : 'Web panele gönder';
+      gonderBtn.textContent = taslak.gonderiliyor ? 'İşleniyor…' : adet ? `Gönder (${adet} sayfa)` : 'Gönder';
     };
     const sayfalarCiz = () => {
       if (!ekranEtkin()) return;
       izgarasi.innerHTML = taslak.sayfalar
         .map(
           (u, i) =>
-            `<div class="ft-sayfa"><button type="button" class="ft-onizle" data-onizle="${i}" aria-label="Sayfa ${i + 1} tam ekran incele"><img src="${u}" alt="Sayfa ${i + 1}" /></button><span>${i + 1}${taslak.kaynaklar.get(u)?.duzenleme ? ' ✎' : ''}</span><button type="button" class="ft-kirp" data-kirp="${i}" aria-label="Sayfa ${i + 1} kırp ve köşeleri ayarla" title="Kırp, köşeleri ayarla">✂</button><button type="button" class="ft-dondur" data-dondur="${i}" aria-label="Sayfa ${i + 1} döndür" title="90° saat yönünde döndür">⟳</button><button type="button" class="ft-sil" data-sil="${i}" aria-label="Sayfa ${i + 1} sil" title="Sayfayı sil">✕</button></div>`
+            `<div class="ft-sayfa"><button type="button" class="ft-onizle" data-onizle="${i}" aria-label="Sayfa ${i + 1} tam ekran incele"><img src="${u}" alt="Sayfa ${i + 1}" /></button><span>${i + 1}${taslak.kaynaklar.get(u)?.duzenleme ? ' ✎' : ''}</span><button type="button" class="ft-kirp" data-kirp="${i}" aria-label="Sayfa ${i + 1} kırp ve köşeleri ayarla" title="Kırp, köşeleri ayarla">${svg('kirp')}</button><button type="button" class="ft-dondur" data-dondur="${i}" aria-label="Sayfa ${i + 1} döndür" title="90° saat yönünde döndür">${svg('dondur')}</button><button type="button" class="ft-sil" data-sil="${i}" aria-label="Sayfa ${i + 1} sil" title="Sayfayı sil">${svg('kapat')}</button></div>`
         )
         .join('');
       izgarasi.querySelectorAll('[data-onizle]').forEach((b) =>
@@ -3025,7 +3142,7 @@ window.EczamEklenti = (M) => {
         return uyarilar.map((uyari) => `<li>Sayfa ${i + 1}: ${esc(faturaKaliteYazisi(uyari))}</li>`);
       });
       kalite.hidden = !kaliteSatirlari.length;
-      kalite.innerHTML = kaliteSatirlari.length ? `<ul>${kaliteSatirlari.join('')}</ul><p>Gerekirse sayfayı silip düz ve aydınlık bir yerde yeniden çekin ya da ✂ ile kırpın.</p>` : '';
+      kalite.innerHTML = kaliteSatirlari.length ? `<ul>${kaliteSatirlari.join('')}</ul><p>Gerekirse sayfayı silip yeniden çekin ya da kırpın.</p>` : '';
       const { satirlar: ozgunSatirlari } = ozgunPlani();
       ozgunDurum.hidden = !ozgunSatirlari.length;
       ozgunDurum.innerHTML = ozgunSatirlari.length ? `<ul style="margin:8px 0 0;padding-inline-start:18px">${ozgunSatirlari.map((s) => `<li>${esc(s)}</li>`).join('')}</ul>` : '';
@@ -3033,9 +3150,9 @@ window.EczamEklenti = (M) => {
         qrKamerayiKapat();
       }
       qrKutusu.innerHTML = taslak.qr
-        ? '<div class="hata-kutu" style="background:var(--yesil)">✓ Fatura karekodu okundu: fatura no, tarih ve toplamlar kesin olarak alınacak.</div>'
+        ? '<p class="alt-yazi">Fatura karekodu okundu: numara, tarih ve toplamlar ondan alınır.</p>'
         : taslak.sayfalar.length
-          ? '<button class="hap" type="button" id="ft-qr-tara" style="width:100%">▦ Karekodu ayrıca okut (önerilir)</button>'
+          ? `<button class="hap" type="button" id="ft-qr-tara">${svg('tara')}<span>Karekodu da okut</span></button>`
           : '';
       const qrDugme = qrKutusu.querySelector('#ft-qr-tara');
       if (qrDugme)
@@ -3090,13 +3207,14 @@ window.EczamEklenti = (M) => {
       taslak.sayfaEkleniyor = true;
       taslagiYenile();
       try {
-        for (const d of [...dosyalar]) {
+        for (const secilen of [...dosyalar]) {
           if (!gecerliTaslak()) return;
           if (taslak.sayfalar.length >= 6) {
             toast('En fazla 6 sayfa');
             break;
           }
           try {
+            const d = await dosyaKopyasi(secilen);
             const { gorsel, uyarilar } = await faturaSayfasiHazirla(d);
             if (!gecerliTaslak()) return;
             if (taslak.sayfalar.length >= 6) {
@@ -3137,15 +3255,16 @@ window.EczamEklenti = (M) => {
       ekle(dosyalar);
     });
     pdfGirdi.addEventListener('change', async (e) => {
-      const d = e.target.files[0];
+      const secilen = e.target.files[0];
       e.target.value = '';
-      if (!d || !gecerliTaslak() || taslak.gonderiliyor || taslak.sayfaEkleniyor) return;
+      if (!secilen || !gecerliTaslak() || taslak.gonderiliyor || taslak.sayfaEkleniyor) return;
       const kalan = 6 - taslak.sayfalar.length;
       if (kalan <= 0) return toast('En fazla 6 sayfa');
       taslak.sayfaEkleniyor = true;
       taslagiYenile();
       toast('PDF sayfaları hazırlanıyor…');
       try {
+        const d = await dosyaKopyasi(secilen);
         const r = await pdfSayfalari(d, kalan);
         if (!gecerliTaslak()) return;
         const eklenecek = r.sayfalar.slice(0, Math.max(0, 6 - taslak.sayfalar.length));
@@ -3214,7 +3333,7 @@ window.EczamEklenti = (M) => {
           taslak.sayfaEkleniyor = false;
           taslagiYenile();
           kalite.hidden = false;
-          kalite.innerHTML = `<p id="ft-kamera-hata">${esc(mesaj)}</p><p>“📷 Sayfa çek” ile telefonun kendi kamerasını ya da galeriyi kullanabilirsiniz.</p>`;
+          kalite.innerHTML = `<p id="ft-kamera-hata">${esc(mesaj)}</p><p>“Sayfa çek” ile telefonun kendi kamerasını ya da galeriyi kullanabilirsiniz.</p>`;
           return;
         }
       } finally {
@@ -3224,6 +3343,19 @@ window.EczamEklenti = (M) => {
         }
       }
     });
+    // Adımlar yalnız gerçekten olanı gösterir: gönderme bitmeden okuma, okuma bitmeden sonuç işaretlenmez
+    function adimlariCiz() {
+      const kutusu = $('#ft-adimlar');
+      const a = taslak.adim;
+      kutusu.hidden = !a;
+      if (!a) return;
+      const adlar = [a.telefonda ? 'Telefonda oku' : 'Gönder', a.telefonda ? 'Gönder' : 'Oku', a.son || 'Hazır'];
+      kutusu.innerHTML = adlar.map((ad, i) => {
+        const sinif = i + 1 < a.no || a.bitti ? 'bitti' : i + 1 === a.no ? 'simdi' : '';
+        const hata = i + 1 === a.no && a.hata;
+        return `<li class="${hata ? 'hatali' : sinif}"><i>${hata ? svg('uyari') : sinif === 'bitti' ? svg('onay') : ''}</i><span>${ad}</span></li>`;
+      }).join('');
+    }
     function gonderimCiz() {
       if (!gecerliTaslak()) return;
       const yazi = $('#ft-gonderim-durum');
@@ -3232,6 +3364,10 @@ window.EczamEklenti = (M) => {
       const durum = taslak.gonderimDurumu;
       const hata = $('#ft-gonderim-hata');
       const metin = durum?.metin || '';
+      $('#ft-sonuc').hidden = !durum && !$('#ft-son').childElementCount;
+      if (durum && !taslak.gonderiliyor) taslak.sonucGoruldu = true;
+      adimlariCiz();
+      kontrolleriGuncelle();
       yazi.hidden = !durum || Boolean(durum.hata);
       if (yazi.textContent !== (durum?.hata ? '' : metin)) yazi.textContent = durum?.hata ? '' : metin;
       hata.hidden = !durum?.hata;
@@ -3251,8 +3387,11 @@ window.EczamEklenti = (M) => {
     function gonderimDurumu(metin, yukleme = false, yuzde = null, hata = false, faturaId = null) {
       if (!gecerliTaslak()) return;
       taslak.gonderimDurumu = metin ? { metin, yukleme, yuzde, hata, faturaId } : null;
+      if (!metin) taslak.adim = null;
+      else if (hata && taslak.adim) taslak.adim.hata = true;
       gonderimCiz();
     }
+    const okunduMu = (f) => ['okundu', 'kontrol', 'onaylandi'].includes(f.durum);
     async function taraVeGonder(otomatik = false) {
       if (!gecerliTaslak() || (!otomatik && !ekranEtkin()) || taslak.gonderiliyor || taslak.sayfaEkleniyor || taslak.dondurmeSayisi || !taslak.sayfalar.length) return;
       const onceki = taslak.sonGonderim;
@@ -3263,6 +3402,7 @@ window.EczamEklenti = (M) => {
       const disOnay = !yerel && (otomatik ? Boolean(onceki.govde.dis_aktarim_onayi) : disOkuma.checked);
       let gonderildi = false;
       taslak.gonderiliyor = true;
+      taslak.adim = { no: 1, telefonda: yerel };
       gonderimDurumu('Fatura hazırlanıyor…');
       sayfalarCiz();
       try {
@@ -3303,10 +3443,13 @@ window.EczamEklenti = (M) => {
         }
         if (!gecerliTaslak()) return;
         taslak.sonGonderim = gonderim;
-        if (!await taslagiSakla()) throw new Error('Taslak cihaza kaydedilemedi. Depolama alanını kontrol edip tekrar deneyin.');
+        // Saklanamayan taslak gönderimi durdurmaz; aynı anahtar bellekte kalır, tekrar denenince ikinci fatura oluşmaz
+        await taslagiSakla();
+        if (!gecerliTaslak()) return;
         if (!await faturaOturumunuDogrula(depo)) return;
         const kontrol = new AbortController();
         taslak.gonderim = kontrol;
+        if (yerel) taslak.adim.no = 2;
         gonderimDurumu('Fatura sayfaları yükleniyor…', true);
         const res = await window.FaturaGonderim.gonder(gonderim.govde, gonderim.anahtar, {
           signal: kontrol.signal,
@@ -3340,12 +3483,18 @@ window.EczamEklenti = (M) => {
         await taslagiSakla(gonderim.anahtar);
         if (!gecerliTaslak()) return;
         gonderildi = true;
+        taslak.izlenen.add(d.id);
+        taslak.sonucGoruldu = false;
         // Okuma bilgisayarda sürüyor: sonuç gelmeden okundu denmez, liste yoklaması bitince yazı güncellenir
         if (d.durum === 'okunuyor') {
           taslak.okunanFatura = d.id;
-          taslak.okunuyorMetni = `Fatura #${d.id} web panele gönderildi, ${d.sunucuda_okunuyor ? 'bilgisayarda okunuyor' : 'okunuyor'}. Sonuç burada ve Son faturalar bölümünde görünecek.`;
+          taslak.adim = { no: 2 };
+          taslak.okunuyorMetni = `Fatura #${d.id} web panele gönderildi, ${d.sunucuda_okunuyor ? 'bilgisayarda okunuyor' : 'okunuyor'}. Beklemeniz gerekmez; sonuç Faturalar sekmesinde de görünür.`;
           gonderimDurumu(taslak.okunuyorMetni);
-        } else gonderimDurumu(`Fatura #${d.id} web panele gönderildi. Kalemleri Son faturalar bölümünden kontrol edebilirsiniz.`);
+        } else {
+          taslak.adim = { no: 3, bitti: true, telefonda: yerel, son: okunduMu(d) ? 'Hazır' : d.durum === 'bekliyor' ? 'Elle girilecek' : 'Gönderildi' };
+          gonderimDurumu(`Fatura #${d.id} web panele gönderildi. ${d.durum === 'bekliyor' ? 'Okunamadı; kalemleri bilgisayarda elle girin.' : 'Kalemleri Faturalar sekmesinden kontrol edebilirsiniz.'}`);
+        }
         if (ekranEtkin()) disOkuma.checked = false;
         if (d.mal_kabul_id) {
           toast([`Stoğa ${d.stok_adedi} adet eklendi · Mal kabul #${d.mal_kabul_id}`, window.FaturaIslemleri.fiyatKaldi(d)].filter(Boolean).join('. '));
@@ -3355,6 +3504,8 @@ window.EczamEklenti = (M) => {
           toast('Gönderildi; PDF metin katmanından okunan kalemleri web panelinde kontrol edin');
         } else if (d.okuyan === 'yerel-ocr') {
           toast('Gönderildi; yerel OCR ile okunan kalemleri web panelinde kontrol edin');
+        } else if (d.sunucuda_okunuyor && ekranEtkin() && !d.dis_aktarim_onayi_gerekli) {
+          // Adımlar ekranda yazıyor; aynı şey bir de bildirimle söylenmez
         } else if (d.sunucuda_okunuyor) {
           toast(d.dis_aktarim_onayi_gerekli ? 'Gönderildi; belge yapay zekâya gönderilmedi, bilgisayarda okunuyor' : 'Gönderildi; fatura bilgisayarda okunuyor');
         } else if (d.durum === 'okunuyor') {
@@ -3403,7 +3554,7 @@ window.EczamEklenti = (M) => {
       disOkuma.checked = false;
       const etiket = disOkuma.closest('label');
       etiket.style.display = 'none';
-      etiket.insertAdjacentHTML('afterend', '<p class="alt-yazi" id="ft-yz-kalici">Yapay zekâ ile okuma: kalıcı izin açık (kişisel bilgiler maskelenerek gönderilir)</p>');
+      etiket.insertAdjacentHTML('afterend', '<div class="satir" id="ft-yz-kalici"><div class="ad">Yapay zekâ ile oku<small>Yapay zekâ ile okuma: kalıcı izin açık (kişisel bilgiler maskelenerek gönderilir)</small></div></div>');
     }).catch(() => {});
 
     const kutu = $('#ft-son');
@@ -3422,6 +3573,7 @@ window.EczamEklenti = (M) => {
         btn.addEventListener('click', () => faturaKalemleriniAc({ id, fatura_no: kayit.faturaNo }, btn, kutu, sonCiz));
         kutu.appendChild(btn);
       }
+      gonderimCiz();
     };
     // Okunan fatura varken liste 4 sn'de bir, sonra giderek seyrek sorulur (10 dk sonra dakikada bir);
     // sekme gorunmezken sorulmaz, gorununce tek tazeleme hemen yapilir.
@@ -3441,17 +3593,22 @@ window.EczamEklenti = (M) => {
       if (!listeEtkin()) return;
       try {
         const liste = (await get('/api/faturalar?limit=10')).slice(0, 10);
+        // Liste belge tarihine göre sıralıdır: eski tarihli fatura okununca ilk 10'dan düşer, sonucu ayrıca sorulur
+        for (const id of taslak.izlenen) {
+          if (liste.some((f) => f.id === id)) continue;
+          const f = await get(`/api/faturalar/${id}`).catch(() => null);
+          if (f?.id === id && f.durum) liste.unshift({ ...f, kalem_sayisi: f.kalemler?.length || 0 });
+        }
         const bekleyenBelgeler = new Set(await depo.belgeler().catch(() => []));
         if (!listeEtkin()) return;
-        kutu.innerHTML = liste.length
-          ? listeKart(
-              liste
+        // Burada yalnız süren iş durur: gönderilen, okunan ve taslağı bekleyen fatura. Bütün liste Faturalar sekmesindedir.
+        for (const f of liste) if (f.durum === 'okunuyor') taslak.izlenen.add(f.id);
+        const izlenen = liste.filter((f) => taslak.izlenen.has(f.id) || bekleyenBelgeler.has(f.id)).sort((a, b) => b.id - a.id);
+        kutu.innerHTML = izlenen
                 .map((f) => window.FaturaIslemleri.listeSatiri(f, {
                   esc, tl, tarih: tarihKisa, sayfaUrl: faturaSayfaUrl, odemeRozeti, bekleyen: bekleyenBelgeler.has(f.id)
                 }))
-                .join('')
-            )
-          : bos('Henüz fatura yok');
+                .join('');
         kutu.querySelectorAll('[data-ft-asli]').forEach((el) => {
           el.addEventListener('click', () => faturaKalemleriniAc({ id: Number(el.dataset.ftAsli), fatura_no: `Fatura #${el.dataset.ftAsli}` }, el, kutu, sonCiz));
         });
@@ -3464,6 +3621,7 @@ window.EczamEklenti = (M) => {
         });
         kutu.querySelectorAll('[data-ft-kalem]').forEach((el) => {
           const fatura = liste.find((f) => f.id === Number(el.dataset.ftKalem));
+          if (okunduMu(fatura) && fatura === izlenen[0]) el.classList.add('siyah');
           el.addEventListener('click', () => faturaKalemleriniAc(fatura, el, kutu, sonCiz));
         });
         okunuyor = liste.some((f) => f.durum === 'okunuyor');
@@ -3473,8 +3631,10 @@ window.EczamEklenti = (M) => {
         if (okunan?.durum === 'okunuyor') gonderimDurumu(okunan.okuma_notu || taslak.okunuyorMetni);
         if (okunan && okunan.durum !== 'okunuyor') {
           taslak.okunanFatura = null;
+          taslak.adim = { no: 3, bitti: true, son: 'Hazır' };
           const asil = window.FaturaIslemleri.mukerrerFaturaId(okunan);
-          const okundu = ['okundu', 'kontrol', 'onaylandi'].includes(okunan.durum);
+          const okundu = okunduMu(okunan);
+          if (asil || !okundu || !okunan.kalem_sayisi) taslak.adim = { no: 3, son: asil ? 'Mükerrer' : 'Okunamadı' };
           if (asil) gonderimDurumu(`Bu belge daha önce yüklenmiş (Fatura #${asil}).`, false, null, true, asil);
           else if (okundu && !okunan.kalem_sayisi) gonderimDurumu(`Fatura #${okunan.id} web panele gönderildi; ürün satırları okunamadı. Sayfayı yeniden çekip gönderin ya da kalemleri bilgisayarda elle girin.`, false, null, true);
           else if (okundu) gonderimDurumu(`Fatura #${okunan.id} web panele gönderildi ve okundu: ${okunan.kalem_sayisi} kalem. Bilgileri belgeyle karşılaştırın.`);
@@ -3483,7 +3643,7 @@ window.EczamEklenti = (M) => {
         await eksikTaslaklariCiz(liste, bekleyenBelgeler);
       } catch (err) {
         if (listeEtkin()) {
-          kutu.innerHTML = hataKutusu(err);
+          kutu.innerHTML = taslak.izlenen.size ? hataKutusu(err) : '';
           await eksikTaslaklariCiz([], await depo.belgeler().catch(() => []));
         }
       }
@@ -3498,9 +3658,8 @@ window.EczamEklenti = (M) => {
     const acilacak = Number(sorgu?.get('fatura'));
     if (Number.isSafeInteger(acilacak) && acilacak > 0) {
       history.replaceState(null, '', '#/fatura-tara');
-      faturaKalemleriniAc({ id: acilacak, fatura_no: `Fatura #${acilacak}` }, kutu, kutu, sonCiz);
+      faturaKalemleriniAc({ id: acilacak, fatura_no: `Fatura #${acilacak}` }, izgarasi, izgarasi, sonCiz);
     }
-    odemeOzetiniCiz($('#ft-odeme-ozet'));
     faturaBaglaninca();
     bekleyenKalemleriEsitle();
   }
@@ -3513,7 +3672,7 @@ window.EczamEklenti = (M) => {
     return /^90\d{10}$/.test(d) ? d : null;
   };
   async function hatirlatmaEkrani() {
-    cerceve('İlaç Hatırlatmaları', 'ozet', '<div class="yukleniyor">Yükleniyor…</div>', { geri: true });
+    cerceve('İlaç Hatırlatmaları', 'ozet', '<div class="yukleniyor" role="status"><span>Yükleniyor…</span><i></i><i></i><i></i><i></i></div>', { geri: true });
     const guncel = ekranGuncelligi($('main', uyg));
     let liste;
     try {
@@ -3527,7 +3686,7 @@ window.EczamEklenti = (M) => {
     cerceve(
       'İlaç Hatırlatmaları',
       'ozet',
-      `<p class="alt-yazi">İlacı 7 gün içinde bitecek (ya da yeni bitmiş) hastalar. WhatsApp'a dokununca hazır mesaj açılır, gönderince listede "hatırlatıldı" olur.</p>
+      `<p class="alt-yazi">İlacı 7 gün içinde bitecek hastalar${bekleyen.length ? ` · ${bekleyen.length} hasta bekliyor` : ''}</p>
        ${
          liste.length
            ? listeKart(
@@ -3539,9 +3698,8 @@ window.EczamEklenti = (M) => {
                  )
                  .join('')
              )
-           : bos('Bu hafta biten ilaç yok 🎉')
-       }
-       ${bekleyen.length ? `<p class="alt-yazi" style="margin-top:10px">${bekleyen.length} hasta hatırlatılmayı bekliyor.</p>` : ''}`,
+           : bos('Bu hafta biten ilaç yok')
+       }`,
       { geri: true }
     );
     uyg.querySelectorAll('[data-wa]').forEach((b) =>
@@ -3563,7 +3721,7 @@ window.EczamEklenti = (M) => {
   // ---------- Gun sonu ozeti (ciro, kar, kasa, en cok satanlar, dikkat edilecekler) ----------
   async function gunSonuEkrani() {
     if (!yonetici()) return cerceve('Gün Sonu', 'ozet', hataKutusu({ message: 'Bu ekran eczacı ve yöneticiler içindir.' }), { geri: true });
-    cerceve('Gün Sonu', 'ozet', '<div class="yukleniyor">Yükleniyor…</div>', { geri: true });
+    cerceve('Gün Sonu', 'ozet', '<div class="yukleniyor" role="status"><span>Yükleniyor…</span><i></i><i></i><i></i><i></i></div>', { geri: true });
     const guncel = ekranGuncelligi($('main', uyg));
     let d;
     try {
@@ -3585,18 +3743,31 @@ window.EczamEklenti = (M) => {
        ${listeKart([['Nakit', o.kasa.nakit], ['Kart', o.kasa.kart], ['SGK', o.kasa.sgk], ['Veresiye', o.kasa.veresiye], ['Tahsilat', o.kasa.tahsilat], ...(o.kasa.tahsilat_havale ? [['Tahsilatın havale/EFT kısmı', o.kasa.tahsilat_havale]] : []), ...(o.kasa.tahsilat_cek ? [['Tahsilatın çek/senet kısmı', o.kasa.tahsilat_cek]] : [])].map(([a, t]) => `<div class="satir"><div class="ad">${a}</div><b>${tl(t)}</b></div>`).join(''))}
        ${o.en_cok_satanlar.length ? baslik('En çok satanlar') + listeKart(o.en_cok_satanlar.map((x) => `<div class="satir"><div class="ad">${esc(x.ad)}<small>${tl(x.tutar)}</small></div><span class="rozet">${x.adet} adet</span></div>`).join('')) : ''}
        ${o.dikkat.length ? baslik('Dikkat') + listeKart(o.dikkat.map((x) => `<div class="satir"><div class="ad">${esc(x.baslik)}</div><span class="rozet ${x.seviye === 'danger' ? 'kirmizi' : 'sari'}">${x.sayi}</span></div>`).join('')) : ''}
-       <button class="hap siyah" id="gs-paylas" style="margin-top:14px;width:100%">📤 Özeti paylaş (WhatsApp vb.)</button>`,
+       <div class="alt-eylem"><button class="hap siyah" id="gs-paylas">Özeti paylaş</button></div>`,
       { geri: true }
     );
     $('#gs-paylas').onclick = async () => {
       try {
-        if (paylasimVar()) await paylas({ text: metin });
-        else whatsAppAc(`https://wa.me/?text=${encodeURIComponent(metin)}`);
+        const whatsApp = () => whatsAppAc(`https://wa.me/?text=${encodeURIComponent(metin)}`);
+        if (paylasimVar()) await paylas({ text: metin }, whatsApp);
+        else whatsApp();
       } catch (e) {
         if (e && e.name !== 'AbortError') toast('Paylaşılamadı');
       }
     };
   }
+
+  // Faturalar sekmesi (faturalar.js) aynı ayrıntı penceresini ve görüntüleyiciyi açar
+  Object.assign(M, {
+    faturaGoruntule, faturaSayfaUrl, faturaParaBirimli: paraBirimli, odemeOzetiniCiz,
+    async faturaAyrintisi(fatura, dugme, kapsayici, sonra, acildi) {
+      await faturaTaslagiYukle();
+      if (!kapsayici.isConnected) return;
+      const surer = faturaKalemleriniAc(fatura, dugme, kapsayici, sonra);
+      acildi();
+      await surer;
+    }
+  });
 
   return {
     hatirlatma: hatirlatmaEkrani,

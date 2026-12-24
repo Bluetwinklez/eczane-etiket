@@ -19,7 +19,7 @@ npm run ios:ac    # Xcode'u açar (Mac gerekir)
 Yayın adımlarının tamamı: **[docs/APP_STORE_RELEASE.md](../docs/APP_STORE_RELEASE.md)**
 
 Notlar:
-- `server.allowNavigation` `["*"]` olmalı: her eczanenin sunucu adresi farklıdır; boş liste olursa Capacitor sunucu sayfasını uygulama yerine Safari'de açar.
+- `server.allowNavigation` `["*"]` olmalı: her eczanenin sunucu adresi farklıdır; boş liste olursa Capacitor sunucu sayfasını uygulama yerine Safari'de açar. Bu ayar eklenti yetkisi vermez: Capacitor köprüsü iki telefonda da yalnız uygulamanın kendi bağlantı sayfasına açıktır (`MainActivity.kopruyuKabugaBagla`, `KabukKoprusu`); sunucu sayfası yalnız `EczamDepo` kanalını kullanır.
 - Kullanıcı agent'ı `EczamApp/1.0` içerir; mobil arayüz bunu görünce Profil'de "Sunucuyu değiştir" düğmesini gösterir.
 - Internet adresleri HTTPS gerektirir; yalnızca yerel ağ adresleri (localhost, 10.x, 192.168.x, 172.16–31.x, *.local) HTTP ile açılabilir.
 - Bu proje Linux'ta üretildi; imzasız derleme GitHub Actions macOS çalıştırıcısında başarılı (BUILD SUCCEEDED). İmzalama, TestFlight ve gerçek cihaz denemesi henüz yapılmadı.

@@ -49,14 +49,14 @@ test('masaüstünde tutar elle yazılırsa korunur ve fark satırda ve özette h
 test('telefonda miktar değişince tutar yeniden hesaplanır; elle yazılan tutarın farkı formda görünür', async ({ page, eczam }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const { id, kalem } = await faturaHazirla(page, eczam);
-  await page.goto(eczam.base + '/mobil/#/fatura-tara');
+  await page.goto(eczam.base + '/mobil/#/faturalar');
   await page.locator(`[data-ft-kalem="${id}"]`).click();
   const pencere = page.getByRole('dialog', { name: /fatura kalemleri/ });
   await pencere.locator('[data-duzenle]').first().click();
   const form = pencere.locator('.ft-kalem-form');
   await form.getByRole('textbox', { name: 'Tutar', exact: true }).fill('140');
   await form.getByLabel('Miktar').fill('20');
-  await expect(form.locator('[data-kalem-fark]')).toContainText('Tutar uyuşmuyor. Miktar × fiyat: 299,99 ₺');
+  await expect(form.locator('[data-kalem-fark]')).toContainText('Tutar uyuşmuyor. Miktar × fiyat: 299,99 TL');
   await form.getByRole('textbox', { name: 'Tutar', exact: true }).fill('');
   await form.getByLabel('Miktar').fill('2');
   await form.getByLabel('Miktar').fill('20');
