@@ -389,6 +389,7 @@ async function dugmeleriDene() {
     await bekle(5000);
     const on = await surucu.onPlan();
     const url = on.bizim ? await surucu.degerlendir('location.href') : '';
+    if (on.bizim && await surucu.degerlendir("[...document.querySelectorAll('iframe')].some((f) => f.getClientRects().length && f.contentDocument?.URL.endsWith('#kasa-kapanisi') && f.contentDocument.querySelector('#content')?.innerText.trim().length > 50)")) return { sonuc: 'Kasa kapanışı uygulama içinde pencerede açıldı', calisir: true };
     return { sonuc: on.bizim ? `Uygulama içinde: ${url}` : `Dış tarayıcı açıldı (${on.paket}); orada oturum yok`, calisir: on.bizim && !url.includes('/mobil/') ? null : on.bizim ? false : null };
   });
   await dugme('Telefon bildirimleri', 'profil', 'web/public/mobil/mobil.js:2468', async () => {

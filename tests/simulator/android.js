@@ -123,6 +123,7 @@ class Android {
   // Klavye kapanırken sayfa kayarsa dokunuş boşa düşebilir; tıklama öğeye ulaşmadıysa yeniden dokunulur.
   async dokun(secici) {
     for (let deneme = 0; deneme < 3; deneme++) {
+      if (deneme) await this.sistemUyarisiniKapat();
       const no = ++this.#no;
       await this.#birKezDokun(secici, no);
       await bekle(500);
@@ -212,7 +213,20 @@ class Android {
     return false;
   }
 
+  // Yavaş öykünücüde telefonun ana ekranı donup uyarı penceresi açabilir; Eczam'ın kendi donması gizlenmez.
+  async sistemUyarisiniKapat() {
+    const ogeler = await this.#pencere().catch(() => []);
+    const baslik = ogeler.find((o) => o.kimlik === 'android:id/alertTitle')?.metin || '';
+    const bekleDugmesi = ogeler.find((o) => o.kimlik === 'android:id/aerr_wait');
+    if (!bekleDugmesi || /eczam/i.test(baslik)) return false;
+    console.log(`Öykünücü uyarısı kapatıldı: ${baslik}`);
+    await kabuk('input', 'tap', String(bekleDugmesi.x), String(bekleDugmesi.y));
+    await bekle(1000);
+    return true;
+  }
+
   async fotografEkle(dosya) {
+    await this.sistemUyarisiniKapat();
     const ad = dosya.replace(/^.*[\\/]/, '');
     await adb('push', dosya, `/sdcard/Pictures/${ad}`);
     await kabuk('content', 'call', '--uri', 'content://media/', '--method', 'scan_volume', '--arg', 'external_primary').catch(() => {});
@@ -227,6 +241,7 @@ class Android {
     for (let i = 0; i < 25; i++) {
       await bekle(1500);
       if ((await this.onPlan()).bizim) { if (secildi) return; continue; }
+      if (await this.sistemUyarisiniKapat()) continue;
       const ogeler = await this.#pencere().catch(() => []);
       if (i < 12) await kayit(`secici-${i + 1}`);
       const bitir = secildi && ogeler.find((o) => o.acik && o.en && /^(Done|Add.*|Select|Open|Bitti|Ekle.*|Seç|Aç|Tamam)$/i.test(o.metin || o.aciklama));
