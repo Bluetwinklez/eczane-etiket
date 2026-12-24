@@ -39,6 +39,7 @@ module.exports = defineConfig({
       'its-sabah.spec.js',
       'kronik-takvim.spec.js',
       'zam-gunu.spec.js',
+      'nobet-ay.spec.js',
       'yeni-satis.spec.js',
       'liste-sayfalama.spec.js',
       'erisilebilirlik.spec.js',
