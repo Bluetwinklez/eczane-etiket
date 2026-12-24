@@ -3,7 +3,7 @@
 // Okumalar önce telefondaki taslağa yazılır (raf-sayim-cekirdek.js), bağlantı varken hemen, yoksa sonra gönderilir.
 window.EczamRafSayim = (M) => {
   'use strict';
-  const { $, esc, get, post, toast, sayfaAc, cerceve, hataKutusu, oturum, yerelYaz } = M;
+  const { $, esc, get, post, toast, sayfaAc, cerceve, hataKutusu, oturum, yerelYaz, tl } = M;
   const C = window.EczamRafSayimCekirdek;
   const T = window.EczamRafTarayici;
   const GS1 = window.EczamGS1;
@@ -18,7 +18,6 @@ window.EczamRafSayim = (M) => {
     bolumId
   } : null);
   const tarihKisa = (t) => (t ? String(t).slice(0, 10).split('-').reverse().join('.') : '—');
-  const tl = (n) => (Number(n) || 0).toLocaleString(YEREL, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' ₺';
   const BOLUM_DURUM = { atanmis: 'Atandı', acik: 'Okunuyor', duraklatildi: 'Duraklatıldı', bitti: 'Bitti', iptal: 'İptal', cevrimdisi_bekleyen: 'Eşleşme bekliyor' };
   const SKT_ROZET = { gecmis: ['kirmizi', 'SKT geçmiş'], yakin: ['sari', 'SKT yakın'], belirsiz: ['kirmizi', 'SKT belirsiz'] };
   const SKT_INCELEME = 'SKT uyarılarını ve kullanılabilir adetleri kontrol ederek stok farklarını onaylayın.';
@@ -2646,16 +2645,18 @@ window.EczamRafSayim = (M) => {
       sonraki();
     }
 
+    let istek = 0;
     async function yukle(ekle = false) {
+      const no = ++istek; // geç gelen eski yanıt yeni listeyi silmez
       const offset = ekle ? satirlar.length : 0;
       try {
         const r = await get(`/api/raf-sayim/${id}/sonuc?` + new URLSearchParams({ durum, q, limit: '100', offset: String(offset) }));
-        if (!canli()) return;
+        if (!canli() || no !== istek) return;
         veri = r;
         satirlar = ekle ? satirlar.concat(r.satirlar) : r.satirlar;
         ciz();
       } catch (e) {
-        if (canli()) kutu.innerHTML = hataKutusu(e.cevrimdisi ? new Error('Sonuç listesi için bağlantı gerekir.') : e);
+        if (canli() && no === istek) kutu.innerHTML = hataKutusu(e.cevrimdisi ? new Error('Sonuç listesi için bağlantı gerekir.') : e);
       }
     }
 
