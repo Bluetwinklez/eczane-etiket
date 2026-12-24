@@ -89,6 +89,8 @@ test('satış ekranı üç boyutta görüntülenir', async ({ page, eczam }) => 
     await expect(page.locator('#pos-nakit')).toBeVisible();
     await page.locator('[data-banknot="tam"]').click();
     await expect(page.locator('#pos-para-ustu')).toHaveText('Para üstü: 0,00 TL');
+    // Hazır indirimler indirim alanına girilince açılır
+    await page.locator('#pos-indirim').focus();
     await page.locator('[data-indirim-sec]:not([data-indirim-sec="0"])').click();
     await expect(page.locator('#pos-indirim')).toHaveValue('10');
     await page.locator('[data-indirim-sec="0"]').click();
@@ -111,6 +113,7 @@ test('satış ekranı üç boyutta görüntülenir', async ({ page, eczam }) => 
     await expect(page.locator('#pos-para-ustu')).not.toBeEmpty();
     await asistanCarpismasiYok(page);
     if (boyut.width > 800) {
+      await page.locator('#pos-indirim').focus();
       for (const secici of ['label[for="pos-nakit-alinan"]', '.nakit-etiket', '#pos-nakit-alinan', '#pos-para-ustu',
         '[data-banknot="tam"]', '[data-banknot="200"]', '[data-banknot="500"]', '[data-banknot="1000"]']) {
         await gorunurVeAcik(page, secici);
@@ -141,6 +144,7 @@ test('satış ekranı üç boyutta görüntülenir', async ({ page, eczam }) => 
       expect(new Set(satirlar).size).toBe(1);
       for (const ipucu of await page.locator('.satis-kisayol').all()) await expect(ipucu).toBeHidden();
     }
+    await page.locator('#pos-indirim').focus();
     for (const secici of ['[data-odeme-sec]', '[data-banknot]', '[data-indirim-sec]', '#pos-nakit-alinan']) {
       for (const oge of await page.locator(secici).all()) expect((await oge.boundingBox()).height, secici).toBeGreaterThanOrEqual(40);
     }
@@ -149,7 +153,8 @@ test('satış ekranı üç boyutta görüntülenir', async ({ page, eczam }) => 
       await page.locator('#pos-nakit').scrollIntoViewIfNeeded();
       // Sabit alt alanın üzerinde nakit kontrollerini denetle.
       await page.evaluate(() => {
-        const el = document.getElementById('content');
+        const icerik = document.getElementById('content');
+        const el = icerik.scrollHeight > icerik.clientHeight + 1 ? icerik : document.scrollingElement; // telefon genişliğinde sayfanın kendisi kayar
         el.scrollTop += document.getElementById('pos-nakit').getBoundingClientRect().top - 180;
       });
       for (const secici of ['#pos-nakit-alinan', '#pos-para-ustu', '[data-banknot="tam"]', '[data-banknot="1000"]']) await gorunurVeAcik(page, secici);

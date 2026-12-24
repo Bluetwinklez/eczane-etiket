@@ -4,14 +4,15 @@ const { db } = require('./db');
 // SKT'si en yakin olan once, SKT'siz partiler en son.
 const FEFO_SIRASI = 'ORDER BY (skt IS NULL), skt, id';
 
-function partiGiris(ilacId, subeId, adet, { parti_no, skt, kaynak } = {}) {
+function partiGiris(ilacId, subeId, adet, { parti_no, skt, kaynak, karttanSkt = true } = {}) {
   const miktar = Number(adet);
   if (!(miktar > 0)) return null;
 
   const partiNo = parti_no ? String(parti_no).trim() || null : null;
   // Tarih disinda bir metin partiye yazilmaz (ekranda ve SKT siralamasinda sorun cikarir)
   let sonSkt = typeof skt === 'string' && /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(skt) ? skt : null;
-  if (!sonSkt) {
+  // karttanSkt: false ise boş SKT ürün kartından doldurulmaz (mal kabulde kullanıcıya sorulur)
+  if (!sonSkt && karttanSkt) {
     const ilac = db.prepare('SELECT skt FROM ilaclar WHERE id = ?').get(ilacId);
     sonSkt = ilac ? ilac.skt : null;
   }

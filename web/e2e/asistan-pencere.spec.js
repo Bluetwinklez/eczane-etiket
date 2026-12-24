@@ -25,7 +25,7 @@ test('asistan düğmesi menüdeki her sayfada görünür ve klavyeyle açılıp 
   await ac(page).click();
   await expect(panel(page)).toBeHidden();
 
-  const sayfalar = await page.locator('#nav a[data-key]').evaluateAll((linkler) => linkler.map((link) => link.dataset.key));
+  const sayfalar = await page.locator('#tam-menu a[data-key]').evaluateAll((linkler) => linkler.map((link) => link.dataset.key));
   expect(sayfalar.length).toBeGreaterThan(20);
   for (const sayfa of sayfalar) {
     await menudenSec(page, sayfa);

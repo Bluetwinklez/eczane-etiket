@@ -14,7 +14,7 @@ test('Notes scan keeps raw text off the server and shares only after tapping', a
  const context = { $, mod: 'notlar', Date, window: {}, document: { body: {} },
   MutationObserver: class { observe() {} disconnect() {} },
   navigator: { share: async (data) => shared.push(data.text), clipboard: { writeText: async (t) => copied.push(t) } },
-  sayfaAc: () => sheet, toast() {}, barkodCoz: async () => { requests++; },
+  sayfaAc: () => sheet, toast() {}, titre() {}, barkodCoz: async () => { requests++; },
  };
  vm.createContext(context);
  vm.runInContext(body + '\nglobalThis.scan = okundu;', context);
@@ -40,7 +40,7 @@ test('batch Notes scan deduplicates raw codes and shares the complete list', asy
  const sheet = { isConnected: true, remove() { this.isConnected = false; } };
  const context = { $, mod: 'notlar', Date, document: { body: {} }, MutationObserver: class { observe() {} disconnect() {} },
   window: { Capacitor: { getPlatform: () => 'android', Plugins: { Share: { share: async (data) => shared.push(data.text) } } } },
-  navigator: {}, sayfaAc: () => sheet, toast() {}, barkodCoz: () => { throw Error('Must not contact server'); } };
+  navigator: {}, sayfaAc: () => sheet, toast() {}, titre() {}, barkodCoz: () => { throw Error('Must not contact server'); } };
  vm.createContext(context); vm.runInContext(body + '\nglobalThis.scan = okundu;', context);
  $('#qr-toplu').onclick();
  await context.scan('first'); await context.scan('first'); await context.scan('second');

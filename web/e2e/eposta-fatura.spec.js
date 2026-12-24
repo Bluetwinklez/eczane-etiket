@@ -34,7 +34,7 @@ test('390 px ve klavyeyle e-posta ayarı: bağlantı denemesi, kaydetme, denetim
   page.on('pageerror', (err) => hatalar.push(err.message));
   await girisYap(page.request, eczam);
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto(eczam.base + '/#sistem');
+  await page.goto(eczam.base + '/#sistem?bolum=baglantilar');
   const kart = page.locator('#fatura-eposta');
   await expect(kart).toBeVisible();
   await expect(kart).toContainText('Gönderen adresi taklit edilebilir.');

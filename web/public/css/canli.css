@@ -1,26 +1,6 @@
 /* Canli gorunum: varsayilan (cam + mavi) tasarimin ustune renk, derinlik ve kucuk hareketler ekler.
    Yalnizca gorunumu degistirir; yerlesim ve islevler ayni kalir. Diger temalar (turuncu, klasik) etkilenmez. */
 
-/* --- Menu: her grubun kendi rengi */
-:root[data-renk="mavi"] .sidebar a[data-g="1"] { --grup-renk: var(--g1); }
-:root[data-renk="mavi"] .sidebar a[data-g="2"] { --grup-renk: var(--g2); }
-:root[data-renk="mavi"] .sidebar a[data-g="3"] { --grup-renk: var(--g3); }
-:root[data-renk="mavi"] .sidebar a[data-g="4"] { --grup-renk: var(--g4); }
-:root[data-renk="mavi"] .sidebar a[data-g="5"] { --grup-renk: var(--g5); }
-:root[data-renk="mavi"] .sidebar a[data-g="6"] { --grup-renk: var(--g6); }
-:root[data-renk="mavi"] .sidebar a[data-g]:not(.active) svg { color: var(--grup-renk); opacity: 1; }
-:root[data-renk="mavi"] .sidebar a[data-g]:not(.active):hover { background: color-mix(in srgb, var(--grup-renk) 12%, transparent); }
-:root[data-renk="mavi"] .sidebar .nav-grup { display: flex; align-items: center; gap: 7px; }
-:root[data-renk="mavi"] .sidebar .nav-grup::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--grup-renk, var(--ana)); flex: none; }
-:root[data-renk="mavi"] .sidebar .nav-grup[data-g="1"] { --grup-renk: var(--g1); }
-:root[data-renk="mavi"] .sidebar .nav-grup[data-g="2"] { --grup-renk: var(--g2); }
-:root[data-renk="mavi"] .sidebar .nav-grup[data-g="3"] { --grup-renk: var(--g3); }
-:root[data-renk="mavi"] .sidebar .nav-grup[data-g="4"] { --grup-renk: var(--g4); }
-:root[data-renk="mavi"] .sidebar .nav-grup[data-g="5"] { --grup-renk: var(--g5); }
-:root[data-renk="mavi"] .sidebar .nav-grup[data-g="6"] { --grup-renk: var(--g6); }
-/* Dar (yalnizca ikon) menude baslik noktasi gizlenir */
-:root[data-kenar="dar"] .sidebar .nav-grup::before { display: none; }
-
 /* --- Sayfa basligi: renk gecisli yazi ve vurgu cizgisi */
 :root[data-renk="mavi"]:not([data-theme="dark"]) .topbar h1 {
   background: linear-gradient(90deg, var(--ez-accent-hover) 0%, var(--ez-accent) 55%, var(--ez-green-fg) 100%);

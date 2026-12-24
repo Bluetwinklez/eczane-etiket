@@ -112,7 +112,7 @@ test('geciken görünüm dolu taslak listesinde geri dönülecek adresi değişt
     })();
   `, {
     UI: { cizimBasladi: basladi, cizimBitsin, toast: (ileti) => iletiler.push(ileti) },
-    document: { getElementById: (id) => id === 'content' ? content : {} },
+    document: { getElementById: (id) => id === 'content' ? content : { replaceChildren() {} } },
     location, URLSearchParams, TITLES: {}, WebDil: { t: (metin) => metin },
     history: { replaceState: (_state, _title, adres) => { location.hash = adres; } },
     NAV: [{ key: 'destek' }, { key: 'anasayfa' }], menuIcinRolUygunMu: () => true,
@@ -227,7 +227,8 @@ test('Faturalar listesi geç çizildiğinde arama düğümü ve odağı korunur'
     container, view: { filtre: { q: 'Deneme' } }, listeIstekleri: new WeakMap(), URLSearchParams,
     Api: { get: (adres) => adres.startsWith('/api/faturalar?') ? yanit : { tedarikciler: [] } },
     DURUM_SECENEK: [], DURUM_CIPLERI: [], ODEME_HIZLI: [], ODEME_SEKLI: {}, TIP_SECENEK: [], UI: { tl: String, esc: String, kilitli: (f) => f }, WebDil: { t: String }, yzUyarisi: () => '',
-    faturaSayisi: String, belgeParasi: String
+    faturaSayisi: String, belgeParasi: String, ONAY_ROLLERI: ['admin', 'eczaci'], DONEMLER: [], donemBul: () => '', suzgecOzeti: () => [], suzgecSayisi: () => 0,
+    ustOge: (kok, secici) => kok.querySelector(secici)
   });
   alan.value = 'Deneme Urun 1 ';
   yanitla({ kayitlar: [], sonraki_imlec: null });

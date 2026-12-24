@@ -42,8 +42,8 @@ test('"1.000" bin lira okunur; okunan tutar ve kalan borç onaylanmadan tahsilat
   page.once('dialog', (d) => d.accept('1.000'));
   await page.locator('#mk-tahsilat').click();
   const onay = page.locator('.sayfa', { has: page.locator('#th-onayla') });
-  await expect(onay).toContainText('1.000,00 ₺');
-  await expect(onay).toContainText('500,00 ₺');
+  await expect(onay).toContainText('1.000,00 TL');
+  await expect(onay).toContainText('500,00 TL');
   expect(tahsilatlar(eczam, id)).toEqual([]);
   await kontrast(page, '.sayfa:has(#th-onayla)', 'tahsilat onayı');
   await onay.locator('#th-vazgec').click();
@@ -56,7 +56,7 @@ test('"1.000" bin lira okunur; okunan tutar ve kalan borç onaylanmadan tahsilat
 
   page.once('dialog', (d) => d.accept('1.250,50'));
   await page.locator('#mk-tahsilat').click();
-  await expect(onay).toContainText('249,50 ₺');
+  await expect(onay).toContainText('249,50 TL');
   const cevap = yanit(page, `/api/veresiye/${id}/tahsilat`);
   await page.locator('#th-onayla').click();
   expect((await cevap).status()).toBe(201);
@@ -74,7 +74,7 @@ test('telefondan tahsilat geri alınır; kapanmış kasa ve dönem kilidi nedeni
 
   expect((await page.request.post(eczam.base + '/api/kasa-kapanislari', { data: { nakit_sayilan: 40 } })).status()).toBe(201);
   await dugme.click();
-  await expect(page.locator('.sayfa', { has: page.locator('#tg-onayla') })).toContainText('40,00 ₺');
+  await expect(page.locator('.sayfa', { has: page.locator('#tg-onayla') })).toContainText('40,00 TL');
   let red = yanit(page, '/geri-al');
   await page.locator('#tg-onayla').click();
   expect((await red).status()).toBe(409);
@@ -153,7 +153,7 @@ test('fatura, ürün ve sayım sayı alanlarında "1.000" bin olarak gider', asy
     VALUES (${sube}, 'elle', 'okundu', 'Sayı Deposu', 'SAYI-1', '2026-12-10', 110, 100, 10, 'TRY', 'fatura', 'alis')`).run().lastInsertRowid);
   db.prepare("INSERT INTO fatura_kalemleri (fatura_id, sira, urun_adi, miktar, birim_fiyat, kdv_orani, tutar) VALUES (?, 1, 'Deneme kalemi', 1, 12.345, 10, 12.35)").run(id);
 
-  await page.goto(eczam.base + '/mobil/#/fatura-tara');
+  await page.goto(eczam.base + '/mobil/#/faturalar');
   await page.locator(`[data-fatura="${id}"], [data-ft-kalem="${id}"]`).first().click();
   const kart = page.locator('.ft-kalem-kart', { hasText: 'Deneme kalemi' });
   await kart.locator('[data-duzenle]').click();

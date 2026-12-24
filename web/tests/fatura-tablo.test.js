@@ -232,3 +232,18 @@ test('öneri yalnız bütün gruplar önerilmişken olduğu gibi onaylanabilir',
   d.gruplar = [d.gruplar[0]];
   assert.equal(FT.oneriOnaylanabilir(d), true);
 });
+
+test('yarım kuruş yukarı yuvarlanır: 3 x 0,335 = 1,005 -> 1,01', () => {
+  assert.equal(FT.topluDuzenle([{ ...FT.bosSatir(), miktar: '3', birim_fiyat: '0.335' }], [0], 'kdv_orani', '0').satirlar[0].tutar, '1.01');
+});
+
+test('satırlardan toplam: belge iskontosu düşülür, satırda düşülmüş iskonto ikinci kez düşülmez', () => {
+  const satirlar = [{ miktar: 10, birim_fiyat: 20, iskonto_orani: '', tutar: 200, kdv_tutari: 20 }];
+  assert.deepEqual(FT.satirToplamlari(satirlar, '20'), { net: 180, kdv: 18, dusuldu: true });
+  assert.deepEqual(FT.satirToplamlari(satirlar, ''), { net: 200, kdv: 20, dusuldu: false });
+  const indirimli = [{ miktar: 10, birim_fiyat: 20, iskonto_orani: 10, tutar: 180, kdv_tutari: 18 }];
+  assert.deepEqual(FT.satirToplamlari(indirimli, '20'), { net: 180, kdv: 18, dusuldu: false });
+  assert.equal(FT.ozet(satirlar, 198, 0, '20').fark, 0);
+  assert.equal(FT.ozet(satirlar, 220, 0, '20').fark, 0);
+  assert.equal(FT.ozet(satirlar, 250, 0, '20').fark, 30);
+});

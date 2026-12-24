@@ -83,7 +83,7 @@ test('sayfa saklama: taslaklı ana sayfaya dönünce arama taslağı, "/" ve Esc
   page.on('pageerror', (e) => hatalar.push(e.message));
   await page.setViewportSize({ width: 1280, height: 800 });
   await girisYap(page.request, eczam);
-  await page.goto(eczam.base + '/#anasayfa');
+  await page.goto(eczam.base + '/#anasayfa?pano=banko');
   const ara = page.locator('#v16-board-ara');
   await expect(page.locator('#content #v15-cols')).toBeVisible();
   await ara.pressSequentially('Deneme');
@@ -95,7 +95,7 @@ test('sayfa saklama: taslaklı ana sayfaya dönünce arama taslağı, "/" ve Esc
   await page.keyboard.press('/');
   await page.keyboard.press('Escape');
   await expect(page.locator('#v16-board-ara')).toHaveCount(0);
-  await page.evaluate(() => { location.hash = '#anasayfa'; });
+  await page.evaluate(() => { location.hash = '#anasayfa?pano=banko'; });
   await expect(ara).toHaveValue('Deneme');
   await anaSayfaKlavyesiCalisir(page);
   expect(hatalar).toEqual([]);
@@ -114,7 +114,7 @@ test('sayfa saklama: istek sürerken bırakılan ana sayfa dönünce isteği tam
     await bekle;
     await route.continue();
   });
-  await page.goto(eczam.base + '/#anasayfa');
+  await page.goto(eczam.base + '/#anasayfa?pano=banko');
   await expect(page.locator('#content #v15-cols')).toBeVisible();
   const yapilacak = page.locator('#content [data-slot="yapilacak"]');
   await expect(yapilacak).not.toContainText('Deneme görevi 19');
@@ -123,7 +123,7 @@ test('sayfa saklama: istek sürerken bırakılan ana sayfa dönünce isteği tam
   await expect(page.locator('#sakli-sayfalar > [data-sakli-sayfa="anasayfa"]')).toHaveCount(1);
   await page.evaluate(() => document.activeElement?.blur());
   await page.keyboard.press('/');
-  await page.evaluate(() => { location.hash = '#anasayfa'; });
+  await page.evaluate(() => { location.hash = '#anasayfa?pano=banko'; });
   await expect(page.locator('#content #v15-cols')).toBeVisible();
   await expect(yapilacak).not.toContainText('Deneme görevi 19');
   await anaSayfaKlavyesiCalisir(page);

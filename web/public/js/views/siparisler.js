@@ -166,6 +166,7 @@
           const govde = { durum };
           if (durum === 'teslim_alindi') {
             govde.partiler = {};
+            govde.skt_bos_sor = true;
             detay.kalemler.forEach((k) => {
               const partiNo = modal.querySelector(`.sp-parti[data-kalem="${k.id}"]`).value.trim();
               const skt = modal.querySelector(`.sp-skt[data-kalem="${k.id}"]`).value;
@@ -181,6 +182,10 @@
                 if (await UI.onay(`${err.message} Sipariş bu girişe bağlansın mı? Stok değişmez.`)) govde.mal_kabul_id = err.data.mal_kabul_id;
                 else if (await UI.onay('Bu ayrı bir teslimat mı? Onaylarsanız ürünler stoğa ayrıca eklenir.', { tehlikeli: true })) govde.ayri_mal_onay = true;
                 else return;
+              } else if (err.data?.kod === 'skt_bos' && govde.skt_bos_onay === undefined) {
+                const karar = await UI.sktBosSor(err.message);
+                if (karar === null) return;
+                govde.skt_bos_onay = karar;
               } else if (err.data?.kod === 'skt_gecmis' && !govde.skt_gecmis_onay && await UI.onay(`${err.message} Yine de stoğa eklensin mi?`, { tehlikeli: true })) {
                 govde.skt_gecmis_onay = true;
               } else if (err.data?.kod === 'geri_cagirma' && !govde.geri_cagirma_onay && await UI.onay(`${err.message} Yine de stoğa eklensin mi?`, { tehlikeli: true })) {
@@ -244,7 +249,7 @@
                 .join('')}</tbody></table></div></div>`
               )
               .join('')
-          : '<div class="empty-state">Yakında bitecek ürün yok 🎉</div>'
+          : '<div class="empty-state">Yakında bitecek ürün yok</div>'
       }
       <div class="modal-actions"><button class="secondary" data-action="kapat">Kapat</button>${v.gruplar.length ? '<button id="os-olustur">Seçilenleri taslak sipariş yap</button>' : ''}</div>`);
     m.querySelector('[data-action="kapat"]').addEventListener('click', () => UI.closeModal(m));
@@ -343,7 +348,7 @@
         <div class="toolbar">
           <div class="spacer"></div>
           <button class="secondary" id="oto-siparis-btn">Otomatik sipariş listesi</button>
-          <button id="yeni-siparis-btn">+ Yeni Sipariş</button>
+          <div class="sayfa-ustu-eylem"><button id="yeni-siparis-btn">Yeni sipariş</button></div>
         </div>
         <div class="card">
           <table>
@@ -370,7 +375,8 @@
             .join('')
         : '<tr><td colspan="6" class="empty-state">Henüz sipariş oluşturulmadı</td></tr>';
 
-      container.querySelector('#yeni-siparis-btn').addEventListener('click', () => {
+      const ustMenu = SayfaIsleri.ustEylem?.(container) || container;
+      ustMenu.querySelector('#yeni-siparis-btn').addEventListener('click', () => {
         if (tedarikciler.length === 0) {
           UI.toast('Önce bir tedarikçi ekleyin', 'error');
           return;

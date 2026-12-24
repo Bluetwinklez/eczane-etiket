@@ -1,3 +1,4 @@
+/* global SayfaIsleri */
 (function () {
   let liste = [];
   let subeler = [];
@@ -80,10 +81,7 @@
       [liste, subeler, ayarlar, doviz] = await Promise.all([Api.get('/api/kullanicilar'), Api.get('/api/subeler'), Api.get('/api/ayarlar'), Api.get('/api/ayarlar/doviz-kurlari').catch(() => null)]);
 
       container.innerHTML = `
-        <div class="toolbar">
-          <div class="spacer"></div>
-          <button id="yeni-kullanici-btn">+ Yeni Kullanıcı</button>
-        </div>
+        <div class="sayfa-ustu-eylem"><button id="yeni-kullanici-btn">Yeni kullanıcı</button></div>
         <div class="card">
           <table>
             <thead><tr><th>Kullanıcı Adı</th><th>Ad Soyad</th><th>Rol</th><th>Şube</th><th>Durum</th><th></th></tr></thead>
@@ -164,7 +162,8 @@
         }
       }));
 
-      document.getElementById('yeni-kullanici-btn').addEventListener('click', () => {
+      const ustMenu = SayfaIsleri.ustEylem?.(container) || container;
+      ustMenu.querySelector('#yeni-kullanici-btn').addEventListener('click', () => {
         const modal = UI.openModal(formHtml(null));
         formuBagla(modal, null, () => rotayiRenderEt());
       });

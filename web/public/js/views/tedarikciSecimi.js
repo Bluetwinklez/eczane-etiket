@@ -79,16 +79,22 @@
     });
   }
 
-  // istek(secim): sunucu tedarikçi sorarsa pencereyi açıp seçimle yeniden dener. Vazgeçilirse null döner.
+  // istek(ek): sunucu tedarikçiyi ya da boş SKT'yi sorarsa pencereyi açıp seçimle yeniden dener. Vazgeçilirse null döner.
   async function sorarak(istek, secenek) {
-    let secim = null;
+    const ek = {};
     for (;;) {
       try {
-        return await istek(secim ? { tedarikci_secimi: secim } : {});
+        return await istek({ ...ek });
       } catch (err) {
+        if (err.data?.kod === 'skt_bos' && ek.skt_bos_onay === undefined) {
+          const karar = await UI.sktBosSor(err.message);
+          if (karar === null) return null;
+          ek.skt_bos_onay = karar;
+          continue;
+        }
         if (err.data?.kod !== SECIN || !err.data.tedarikci) throw err;
-        secim = await sec(err.data.tedarikci, secenek);
-        if (!secim) return null;
+        ek.tedarikci_secimi = await sec(err.data.tedarikci, secenek);
+        if (!ek.tedarikci_secimi) return null;
       }
     }
   }
@@ -101,6 +107,78 @@
     if (!r) return false;
     UI.toast(t('{ad} hesabına {tutar} borç yazıldı', { ad: r.tedarikci.firma_adi, tutar: UI.tl(r.tutar) }), 'success');
     return true;
+  }
+
+  // Stoğa alınmamış faturanın nedeni; neden tedarikçiyse seçim düğmesiyle. Engel yoksa boş metin döner.
+  // kisa: listede tek satırlık neden görünür; tam cümle ekran okuyucuya ve ipucuna yazılır
+  function stokNotu(f, dugmeli, { kisa: kisaGoster = false } = {}) {
+    const neden = f.stok_bekleme_nedeni;
+    if (!neden) return '';
+    const kisa = neden.replace(/[.]$/, '');
+    const tam = t(`Stoğa alınmadı: ${kisa.charAt(0).toLocaleLowerCase('tr-TR')}${kisa.slice(1)}`);
+    const ozet = kisaGoster && f.stok_bekleme_kisa ? t(`Stoğa alınmadı: ${f.stok_bekleme_kisa}`) : tam;
+    return `<div class="fa-hucre-alt fa-stok-notu" data-stok-notu><small${ozet === tam ? '' : ` title="${esc(tam)}"`}>${ozet === tam ? esc(tam) : `<span aria-hidden="true">${esc(ozet)}</span><span class="gizli-metin">${esc(tam)}</span>`}</small>
+      ${dugmeli && f.stok_bekleme_kodu === SECIN ? `<button type="button" class="secondary" data-stok-tedarikci="${Number(f.id)}">${esc(t('Tedarikçi seç'))}</button>` : ''}</div>`;
+  }
+
+  // Tedarikçi seçilir; fatura (gerekiyorsa) onaylanır, stok ve borç birlikte yazılır. Vazgeçilirse null, yazıldıysa sunucu yanıtı döner.
+  async function stogaAl({ id, revizyon }) {
+    const f = await Api.get(`/api/faturalar/${id}`);
+    if (f.revizyon !== revizyon) throw new Error(t('Fatura bu arada değişti. Yenileyip tekrar deneyin.'));
+    const r = await sorarak((ek) => Api.put(`/api/faturalar/${id}`, {
+      ...ek, onayla: true, otomatik_stok: true, tedarikci_sor: true, skt_bos_sor: true, revizyon,
+      kontrol_onay: f.durum === 'onaylandi' ? f.onay_kontrol?.isaretlenen || [] : []
+    }), { mesaj: f.durum === 'onaylandi' ? undefined : t('Seçince fatura onaylanır, ürünler stoğa girer ve borç yazılır. Borç hangi tedarikçinin?') });
+    if (!r) return null;
+    if (r.mal_kabul_id) UI.toast(t('Stoğa {adet} adet eklendi · Mal kabul #{no}', { adet: r.stok_adedi, no: r.mal_kabul_id }) + (fiyatKaldi(r) ? `. ${fiyatKaldi(r)}` : ''), 'success');
+    else UI.toast(`${t('Stok bekliyor.')} ${r.stok_bekleme_nedeni || ''}`, 'warning');
+    return r;
+  }
+
+  // Otomatik stok girişinde katalogdaki alış fiyatı eski kaldıysa tek cümle; kalmadıysa boş metin
+  const fiyatKaldi = (r) => (r?.alis_fiyati_bekleyen?.length ? t('{n} ürünün katalogdaki alış fiyatı değişmedi', { n: r.alis_fiyati_bekleyen.length }) : '');
+
+  // Aynı cümle eski → yeni fiyatlarla; yetkiliye yazma düğmesi
+  function fiyatNotu(f, dugmeli) {
+    if (!fiyatKaldi(f)) return '';
+    return `<div class="card" id="fa-fiyat-kaldi" role="status" style="margin-bottom:12px"><b>${esc(fiyatKaldi(f))}</b>
+      <ul style="margin:6px 0;padding-left:18px;overflow-wrap:anywhere">${f.alis_fiyati_bekleyen.map((k) => `<li>${esc(k.ad)}: ${esc(UI.tl(k.eski))} → <b>${esc(UI.tl(k.yeni))}</b></li>`).join('')}</ul>
+      ${dugmeli ? `<button type="button" class="secondary" data-fiyat-yaz>${esc(t('Yeni alış fiyatlarını yaz'))}</button>` : ''}</div>`;
+  }
+
+  // Yarıdan fazla düşen fiyat sorulur; istenmezse o ürünün eski fiyatı kalır
+  function fiyatNotuBagla(kok, faturaId, sonra) {
+    kok.querySelector('[data-fiyat-yaz]')?.addEventListener('click', UI.kilitli(async () => {
+      const govde = { fatura_id: faturaId };
+      try {
+        let r;
+        while (!r) try {
+          r = await Api.post('/api/mal-kabul/alis-fiyati-uygula', govde);
+        } catch (err) {
+          if (err.data?.kod !== 'alis_dususu' || govde.alis_dususu_onay !== undefined) throw err;
+          govde.alis_dususu_onay = await UI.onay(`${err.message} ${t('Katalogdaki alış fiyatı yenisiyle değişsin mi?')}`, { baslik: 'Alış fiyatı çok düştü', onayMetni: 'Yeni fiyatı yaz', vazgecMetni: 'Eski fiyat kalsın' });
+        }
+        UI.toast(r.degisen.length ? t('{n} ürünün alış fiyatı yazıldı', { n: r.degisen.length }) : t('Alış fiyatı değiştirilmedi'), r.degisen.length ? 'success' : 'info');
+        await sonra();
+      } catch (err) {
+        UI.toast(err.message, 'error');
+      }
+    }));
+  }
+
+  // Notun düğmesine bağlanır. once: false dönerse işlem başlamaz.
+  function stokNotuBagla(kok, revizyonBul, sonra, once = () => true) {
+    kok.querySelectorAll('[data-stok-tedarikci]').forEach((b) => b.addEventListener('click', UI.kilitli(async (e) => {
+      e.stopPropagation();
+      if (!once()) return;
+      const id = Number(b.dataset.stokTedarikci);
+      try {
+        const r = await stogaAl({ id, revizyon: revizyonBul(id) });
+        if (r) await sonra(r, id);
+      } catch (err) {
+        UI.toast(err.message, 'error');
+      }
+    })));
   }
 
   // Ödemeler ve Tedarikçiler ekranındaki "Stoğa alındı, borcu yazılmadı (n)" kartı; kayıt yoksa görünmez
@@ -136,5 +214,5 @@
     })));
   }
 
-  window.TedarikciSecimi = { sec, sorarak, borcuYaz, borcsuzKartiCiz };
+  window.TedarikciSecimi = { sec, sorarak, borcuYaz, borcsuzKartiCiz, stokNotu, stogaAl, stokNotuBagla, fiyatKaldi, fiyatNotu, fiyatNotuBagla };
 })();

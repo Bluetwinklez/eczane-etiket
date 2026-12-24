@@ -131,7 +131,7 @@
   }
 
   // Ana sayfa kisayollari yalnizca ana sayfa acikken calisir; F5 (sayfayi yenile) hic yakalanmaz.
-  const anaSayfadaMi = () => ['', '#', '#anasayfa'].includes(location.hash);
+  const anaSayfadaMi = () => ['', '#', '#anasayfa'].includes(location.hash.split('?')[0]);
   function kisayolRotasi(tus) {
     const rota = { F3: '#recete-kontrol', F6: '#veresiye' };
     if (yoneticiMi()) rota.F4 = '#faturalar';
@@ -271,7 +271,7 @@
 
   function stokSatiri(stok) {
     if (!stok || !(stok.bitecek || stok.skt_riskli || stok.satmayan)) return '';
-    return `<li class="gst-stok"><span class="gst-gorev-ikon ${stok.bitecek ? 'yuksek' : ''}" aria-hidden="true">📦</span>
+    return `<li class="gst-stok"><span class="gst-gorev-ikon ${stok.bitecek ? 'yuksek' : ''}" aria-hidden="true">${Ikon.svg('stok')}</span>
       <div><small>Stok durumu · son 30 gün</small><b><a href="#stok-analizi">Bitecek / tükenen: ${esc(stok.bitecek)}</a></b>
       <span>${esc(stok.skt_riskli)} ürün SKT riskli (${UI.tl(stok.skt_risk_deger)}) · ${esc(stok.satmayan)} ürün satmıyor</span></div></li>`;
   }
@@ -305,6 +305,7 @@
 
   let renderSayaci = 0;
 
+  // Günün özeti ile banko tahtası (#anasayfa?pano=banko) birlikte çizilir; hangisinin görüneceğini kutunun data-pano değeri seçer
   async function render(container) {
     globalKisayollariBagla();
     belgeDinleyicileriniKaldir();
@@ -343,6 +344,8 @@
       hedefYuklendi: false,
       stok: null,
       stokYuklendi: !yonetici,
+      odeme: null,
+      odemeYuklendi: !yonetici,
       durum: { kamu: null, soguk: null },
       sgk: null
     };
@@ -370,7 +373,7 @@
         yeni.push({
           iptal: Boolean(s.iptal_tarihi),
           id: 'satis-' + s.id, sutun: 'gelen', satis: true, satisId: s.id,
-          tur: s.recete_no || s.sgk_recete ? 'REÇETE' : 'SATIŞ',
+          tur: s.recete_no || s.sgk_recete ? 'Reçete' : 'Satış',
           ad: s.musteri_adi || `Fiş #${s.id}`,
           adet: kalem,
           ozet: `${s.iptal_tarihi ? WebDil.t('İptal') + ' · ' : ''}${kalem} kalem · ${odeme}`,
@@ -527,6 +530,11 @@
           }
         }
       );
+      destekIzle(Api.get('/api/faturalar/odeme-takvimi?ozet=1').catch(() => null), (odeme) => {
+        veri.odeme = odeme;
+        veri.odemeYuklendi = true;
+        if (ilkCizildi) slotYenile('ozet-odemeler', odemelerHtml);
+      });
       destekIzle(Api.get('/api/stok-analizi/ozet').catch(() => null), (stok) => {
         veri.stok = stok;
         veri.stokYuklendi = true;
@@ -554,7 +562,7 @@
 
     const kritikSayi = uyarilar?.kritik_stok ?? 0;
     const sktSayi = uyarilar?.skt_yaklasan ?? 0;
-    const faturaSayisi = () => veri.faturaHatali.length + veri.faturaBekleyen.length;
+    const faturaSayisi = () => veri.faturaBekleyen.length; // bağlantının açtığı listeyle ve menü rozetiyle aynı sayı
     const receteBekleyenSayisi = () => (veri.recete ? Number(veri.recete.bekleyen || 0) + Number(veri.recete.bakilacak || 0) : 0);
     const receteToplamSayisi = () => (veri.recete ? Number(veri.recete.toplam || 0) : 0);
     const siradakiNobet = () => veri.nobetListe.find((n) => n.tarih >= bugunIso);
@@ -577,9 +585,9 @@
         .sort((a, b) => zaman(b).localeCompare(zaman(a))).slice(0, 7);
       if (!islemler.length) return ozetBos(veri.satisErisim ? 'Henüz işlem kaydı yok.' : 'Son işlemler yüklenemedi.');
       return `<div class="operasyon-tablo-kapsayici"><table class="operasyon-tablo">
-        <thead><tr><th class="num">Tarih / Saat</th><th>İşlem</th><th>Fiş / Müşteri</th><th>İşlemi yapan</th><th>Ödeme</th><th class="num">Tutar</th><th>Durum</th></tr></thead>
+        <thead><tr><th>Tarih / Saat</th><th>İşlem</th><th>Fiş / Müşteri</th><th>İşlemi yapan</th><th>Ödeme</th><th class="num">Tutar</th><th>Durum</th></tr></thead>
         <tbody>${islemler.map((k) => `<tr>
-          <td class="num nowrap">${esc(k.tarih ? UI.tarih(k.tarih) : '—')}</td>
+          <td class="nowrap">${esc(k.tarih ? UI.tarih(k.tarih) : '—')}</td>
           <td><span class="badge ${k.satis ? 'operasyon-mavi' : 'danger'}">${esc(k.tur)}</span></td>
           <td>${k.satis ? `<button type="button" class="secondary ozet-islem" data-ozet-kart="${esc(k.id)}" aria-controls="v15-ins">${esc(k.ad)}</button>`
             : `<a href="#iadeler">${esc(k.ad)}</a>`}</td>
@@ -596,10 +604,20 @@
         <strong>${f.toplam == null ? '—' : UI.tl(f.toplam)}</strong>
       </li>`).join('')}</ul>`;
     };
+    const odemelerHtml = () => {
+      if (!veri.odemeYuklendi) return ozetBos('Yükleniyor…');
+      if (!veri.odeme) return ozetBos('Ödeme takvimi yüklenemedi.');
+      const gecikmis = veri.odeme.gecikmis?.kayitlar || [];
+      const kayitlar = [...gecikmis, ...(veri.odeme.yaklasan?.kayitlar || [])];
+      if (!kayitlar.length) return ozetBos('Geciken ya da 3 gün içinde ödenecek borç yok.');
+      return `<ul class="operasyon-liste">${kayitlar.slice(0, 3).map((k, i) => `<li>
+        <span><strong>${esc(k.firma_adi || 'Tedarikçi yazılmamış')}</strong><small class="operasyon-meta">${i < gecikmis.length ? '<b class="v15-kritik">Gecikti</b> · ' : ''}${esc(gun(k.vade))}</small></span>
+        <strong>${esc(UI.tl(k.kalan))}</strong>
+      </li>`).join('')}</ul>`;
+    };
     const hizliIslemlerHtml = () => {
       const n = siradakiNobet();
       return `<div class="ozet-hizli-islemler">
-        <a href="#satis"><strong>Hızlı Satış</strong><small>F2</small></a>
         <a href="#ilaclar?filtre=miadi_yaklasan"><strong>Miat Kontrolü</strong>${uyarilar?.miadi_yaklasan == null ? '' : `<small>${ozetSayi(uyarilar.miadi_yaklasan)} ürün</small>`}</a>
         ${yonetici ? `<a href="#faturalar?durum=onay_bekleyen"><strong>Fatura Onayla</strong>${veri.faturaErisim ? `<small>${ozetSayi(veri.faturaBekleyen.length)} fatura</small>` : ''}</a>
         <a href="#siparisler"><strong>Depo Siparişi</strong>${uyarilar?.kritik_stok == null ? '' : `<small>${ozetSayi(kritikSayi)} kritik ürün</small>`}</a>
@@ -751,6 +769,7 @@
 
     container.innerHTML = `
       <div class="v15-wrap">
+        <div class="pano-ozet">
         <section class="operasyon-kpiler" aria-label="Günün temel göstergeleri">
           ${ozetKpi('Bugünkü Satış', ozet ? UI.tl(buGun.toplam) : '—', ozet ? `${ozetSayi(buGun.adet)} satış` : 'Satış özeti yüklenemedi', 'mavi')}
           ${ozetKpi('Reçete Sayısı', ozetSayi(ozet?.bugun_recete), 'Bugünkü satışlara kayıtlı reçeteler', 'yesil')}
@@ -758,19 +777,22 @@
           ${ozetKpi('Miadı Yaklaşan', ozetSayi(uyarilar?.miadi_yaklasan), '<a href="#ilaclar?filtre=miadi_yaklasan">90 gün içinde</a>', 'uyari')}
         </section>
         <div class="ozet-ana-izgara">
-          ${ozetPaneli('Son İşlemler', islemlerHtml(), `<a href="${yonetici ? '#raporlar' : '#kasa-kapanisi'}">${yonetici ? 'Raporlar' : 'Kasa kapanışı'}</a>`, 'ozet-islemler')}
           <div class="ozet-uyarilar">
             ${ozetPaneli('Acil Stok ve Miat Uyarıları', stokUyarilari(uyarilar), '<a href="#ilaclar">Stok listesi</a>')}
             ${yonetici ? ozetPaneli('Onay Bekleyen Faturalar', onayHtml(), '<a href="#faturalar?durum=onay_bekleyen">Tümünü gör</a>', 'ozet-faturalar') : ''}
+            ${yonetici ? ozetPaneli('Vadesi Gelen Ödemeler', odemelerHtml(), '<a href="#faturalar?sekme=odemeler">Ödemeler</a>', 'ozet-odemeler') : ''}
           </div>
+          ${ozetPaneli('Son İşlemler', islemlerHtml(), `<a href="${yonetici ? '#raporlar' : '#kasa-kapanisi'}">${yonetici ? 'Raporlar' : 'Kasa kapanışı'}</a>`, 'ozet-islemler')}
         </div>
         <div class="ozet-alt-izgara">
           ${ozetPaneli('Saatlik Satış Dağılımı', saatlikSatis(ozet?.saatlik_tam))}
           ${ozetPaneli('Tahsilat Kırılımı', tahsilatListesi(ozet?.tahsilat))}
           ${ozetPaneli('Hızlı İşlemler', hizliIslemlerHtml(), '', 'ozet-hizli')}
         </div>
+        </div>
+        <div class="pano-banko">
         <nav class="v15-ribbon" aria-label="Hızlı modüller">
-          <a class="v15-tool active" href="#anasayfa"><span>Banko tahtası</span></a>
+          <a class="v15-tool" href="#anasayfa"><span>← Günün özeti</span></a>
           <a class="v15-tool" href="#satis"><span>Satış <span class="tk">F2</span></span></a>
           <a class="v15-tool" href="#recete-kontrol"><span>Reçete Kontrol <span class="tk">F3</span></span></a>
           ${yonetici ? `<a class="v15-tool" data-ribbon="faturalar" href="#faturalar${faturaAdet ? '?durum=onay_bekleyen' : ''}">${faturaAdet ? `<span class="v15-cnt">${faturaAdet}</span>` : ''}<span>Faturalar <span class="tk">F4</span></span></a>` : ''}
@@ -847,12 +869,13 @@
             <span data-footer="nobet">Nöbet: <b>${nobet ? gun(nobet.tarih) : veri.nobetYuklendi ? 'planlı yok' : '…'}</b></span>
           </div>
         </footer>
+        </div>
       </div>
     `;
 
-    // 1440 pikselden dar ekranda sag panel, karta tiklayinca sagdan acilan cekmecedir (kapat dugmesi ve Esc)
+    // Gunun ozetinde ve 1440 pikselden dar ekranda sag panel, karta tiklayinca sagdan acilan cekmecedir (kapat dugmesi ve Esc)
     const panel = container.querySelector('#v15-ins');
-    const cekmeceMi = () => window.matchMedia('(max-width: 1439px)').matches;
+    const cekmeceMi = () => container.dataset?.pano === 'ozet' || window.matchMedia('(max-width: 1439px)').matches;
     let acanKart = null;
     const cekmeceKapat = () => {
       if (!panel.classList.contains('acik')) return;
@@ -985,7 +1008,7 @@
       if (e.key !== '/' || e.ctrlKey || e.altKey || e.metaKey) return;
       const tag = (e.target && e.target.tagName) || '';
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
-      if (tahtaAra) {
+      if (tahtaAra && tahtaAra.offsetParent !== null) {
         e.preventDefault();
         tahtaAra.focus();
       }

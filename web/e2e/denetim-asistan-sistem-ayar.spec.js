@@ -21,7 +21,7 @@ test.afterEach(() => G.sifirla());
 
 test('iki adımlı giriş ilkesi reddedildiğinde kutu kayıtlı değere döner', async ({ page, eczam }) => {
   await girisYap(page.request, eczam);
-  await page.goto(eczam.base + '/#sistem');
+  await page.goto(eczam.base + '/#sistem?bolum=guvenlik');
   const kutu = page.locator('#iki-adim-zorunlu');
   await expect(kutu).toBeVisible();
   await expect(kutu).not.toBeChecked();
@@ -60,6 +60,16 @@ test('Güncelleme kartında otomatik / elle seçimi hemen kaydedilir ve geri al�
   await expect(otomatik).toBeChecked();
   await expect(kart.locator('[data-g-bas]')).toHaveValue('02:00');
   await expect(kart.locator('[data-g-bit]')).toHaveValue('05:00');
+  await expect(kart.getByLabel('Saat aralığı')).toHaveValue('02:00');
+  // İki saat kutusu yan yana ve eşit genişliktedir
+  for (const [width, height] of [[1366, 768], [390, 844]]) {
+    await page.setViewportSize({ width, height });
+    const [bas, bit] = await Promise.all(['[data-g-bas]', '[data-g-bit]'].map((s) => kart.locator(s).boundingBox()));
+    expect(Math.abs(bas.y - bit.y), `${width}`).toBeLessThan(1);
+    expect(Math.abs(bas.width - bit.width), `${width}`).toBeLessThan(1);
+    expect(bit.x).toBeGreaterThan(bas.x + bas.width);
+    expect(bas.width).toBeGreaterThan(90);
+  }
   let yanit = page.waitForResponse((r) => r.url().endsWith('/api/sistem/guncelleme/otomatik') && r.request().method() === 'PUT');
   await elle.check();
   expect((await yanit).status()).toBe(200);
@@ -135,7 +145,7 @@ test('kasiyerin açık ve saklanmış satış ekranı etkinlik bildirimiyle koru
 test('aynı sayfada açılan hızlı satış hemen bildirilir; kapatılması da kaydedilir', async ({ page, eczam }) => {
   await girisYap(page.request, eczam);
   await page.goto(eczam.base + '/#anasayfa');
-  await expect(page.locator('#nav')).toBeVisible();
+  await expect(page.locator('#nav-kategoriler')).toBeVisible();
   let yanit = page.waitForResponse((r) => r.url().endsWith('/api/sistem/guncelleme/etkinlik') && r.request().postDataJSON().acik);
   await page.keyboard.press('F9');
   expect((await yanit).status()).toBe(204);

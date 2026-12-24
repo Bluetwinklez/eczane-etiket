@@ -149,7 +149,7 @@
     kok.querySelector('#sa-icerik').innerHTML = `
       <div class="toolbar" style="margin:0 0 10px;flex-wrap:wrap">
         ${SUZGECLER.map(([k, e]) => `<button type="button" class="${durum.suzgec === k ? '' : 'secondary'}" data-suz="${k}" aria-pressed="${durum.suzgec === k}">${e}</button>`).join('')}
-        ${d.siparis_idleri.length ? '<button type="button" class="secondary" id="sa-siparis" title="Satış hızına göre bu listedeki ürünlerden taslak sipariş">🛒 Sipariş önerisi</button>' : ''}
+        ${d.siparis_idleri.length ? '<button type="button" class="secondary" id="sa-siparis" title="Satış hızına göre bu listedeki ürünlerden taslak sipariş">Sipariş önerisi</button>' : ''}
       </div>
       ${
         uyan.length
@@ -275,16 +275,16 @@
         <div class="card">
           <div class="toolbar" style="margin:0;flex-wrap:wrap">
             <label for="sa-gun" style="margin:0">Dönem</label>
-            <select id="sa-gun">${[30, 60, 90, 180, 365].map((g) => `<option value="${g}">Son ${g} gün</option>`).join('')}</select>
+            <select id="sa-gun" style="width:auto">${[30, 60, 90, 180, 365].map((g) => `<option value="${g}">Son ${g} gün</option>`).join('')}</select>
             <button type="button" data-sekme="urun">Ürünler</button>
             <button type="button" class="secondary" data-sekme="skt">SKT takibi</button>
             <button type="button" class="secondary" data-sekme="grup">Kategori / Tedarikçi</button>
             <span style="flex:1"></span>
-            <a class="dugme" id="sa-excel" href="/api/stok-analizi/excel?gun=30" download>⬇ Excel'e aktar</a>
+            <a class="dugme secondary" id="sa-excel" href="/api/stok-analizi/excel?gun=30" download>Excel'e aktar</a>
           </div>
           <p class="form-ipucu" style="margin:8px 0 0">Satış hızı seçilen dönemin net satışından (stoğa alınan iadeler düşülür) hesaplanır. "Kaç gün yeter" ve SKT tahminleri geçmiş hıza dayanır; kesin değildir.</p>
         </div>
-        <div id="sa-kartlar" class="kpi-satir" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin-bottom:14px"></div>
+        <div id="sa-kartlar" class="kpi-satir" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin-bottom:12px"></div>
         <div class="toolbar">
           <input type="search" id="sa-ara" placeholder="Ürün ya da barkod ara" aria-label="Listede ara" style="flex:1;min-width:180px">
           <select id="sa-sirala" aria-label="Sıralama" hidden>

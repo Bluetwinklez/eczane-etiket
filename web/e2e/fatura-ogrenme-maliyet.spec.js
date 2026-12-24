@@ -1,6 +1,6 @@
 /* global document -- page.evaluate tarayıcıda çalışır */
 const { AxeBuilder } = require('@axe-core/playwright');
-const { test, expect, girisYap } = require('./yardimcilar');
+const { test, expect, girisYap, bolumunuAc } = require('./yardimcilar');
 test.use({ reducedMotion: 'reduce' });
 
 function hazirla(vt) {
@@ -16,7 +16,7 @@ function hazirla(vt) {
 test('kaynak faturaya gidilir; tek kural kapatılır ve son sıfırlama bir kez geri alınır', async ({ page, eczam }) => {
   const id = hazirla(eczam.veritabani);
   await girisYap(page.request, eczam);
-  await page.goto(eczam.base + '/#sistem');
+  await page.goto(eczam.base + '/#sistem?bolum=yapay-zeka');
   const kart = page.locator('#fatura-ogrenme');
   await expect(kart).toBeVisible();
   await expect(kart).toContainText('2026-12-20 10:00:00');
@@ -36,13 +36,14 @@ test('kaynak faturaya gidilir; tek kural kapatılır ve son sıfırlama bir kez 
   await expect(kart.locator('#ogrenme-gecmis')).toContainText('Kapalı');
   await kart.getByRole('link', { name: 'SENTETIK-GECMIS' }).click();
   await expect(page).toHaveURL(new RegExp(`fatura=${id}`));
+  await bolumunuAc(page.locator('section[aria-label="Faturanın yapay zekâ kullanımı"]'));
   await expect(page.getByRole('region', { name: 'Faturanın yapay zekâ kullanımı' })).toContainText('sentetik-model');
 });
 
 test('aylık kullanım fiyat girilince TL gösterir; belge kartı başarısız çağrıyı içerir', async ({ page, eczam }) => {
   const id = hazirla(eczam.veritabani);
   await girisYap(page.request, eczam);
-  await page.goto(eczam.base + '/#sistem');
+  await page.goto(eczam.base + '/#sistem?bolum=yapay-zeka');
   const kart = page.locator('#fatura-yz-kullanim');
   await expect(kart).toContainText('100 giriş / 50 çıkış');
   await expect(kart).toContainText('TL hesaplanmadı');
@@ -63,7 +64,7 @@ test('aylık kullanım fiyat girilince TL gösterir; belge kartı başarısız �
 test('öğrenme ve kullanım alanları açık ve koyu temada kontrastı geçer', async ({ page, eczam }) => {
   const id = hazirla(eczam.veritabani);
   await girisYap(page.request, eczam);
-  await page.goto(eczam.base + '/#sistem');
+  await page.goto(eczam.base + '/#sistem?bolum=yapay-zeka');
   await page.getByRole('button', { name: 'Kurallar ve kaynaklar' }).click();
   for (const tema of ['light', 'dark']) {
     await page.evaluate((t) => document.documentElement.setAttribute('data-theme', t), tema);

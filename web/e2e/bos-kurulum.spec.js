@@ -42,7 +42,7 @@ test('boş veritabanında ilk açılış: varsayılan girişle tek boş şube, b
     page.on('response', (y) => { if (y.status() >= 500) hatalar.push(`${sayfa}: ${y.status()} ${y.url()}`); });
     await page.goto(base + '/#anasayfa');
     await expect(page.getByText('Kurulumu tamamlayın')).toBeVisible();
-    const sayfalar = await page.locator('#nav a[data-key], #nav-diger a[data-key]').evaluateAll((l) => [...new Set(l.map((a) => a.dataset.key))]);
+    const sayfalar = await page.locator('#tam-menu a[data-key]').evaluateAll((l) => [...new Set(l.map((a) => a.dataset.key))]);
     expect(sayfalar.length).toBeGreaterThan(30);
     for (const key of sayfalar) {
       sayfa = key;
@@ -68,7 +68,7 @@ test('örnek verileri kaldır: liste ve sayılar gösterilir, onayla silinir', a
   await girisYap(page.request, eczam);
   eczam.veritabani.prepare("UPDATE musteriler SET telefon = '05320000000' WHERE id = 1").run();
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto(eczam.base + '/#sistem');
+  await page.goto(eczam.base + '/#sistem?bolum=bakim');
   const liste = page.waitForResponse((y) => y.url().endsWith('/api/sistem/ornek-veri'));
   await page.locator('#ornek-veri-bak').click();
   await liste;

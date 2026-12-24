@@ -18,7 +18,7 @@ const SW_YOK = () => { delete globalThis.Navigator.prototype.serviceWorker; };
 async function ekran(page, eczam) {
   await girisYap(page.request, eczam);
   await page.goto(eczam.base + '/mobil/#/fatura-tara');
-  await expect(page.locator('#ft-gonder')).toBeVisible();
+  await expect(page.locator('#ft-cek')).toBeVisible();
 }
 async function fotoEkle(page, satirlarim = SATIRLAR) {
   const veri = await page.evaluate((satirlar) => {
@@ -98,6 +98,7 @@ test('service worker yoksa çevrimdışı düğmesi ve hata yerine tek cümle g�
   test.setTimeout(180000);
   await page.addInitScript(SW_YOK);
   await ekran(page, eczam);
+  await page.locator('#ft-secenek > summary').click();
   const alan = page.locator('#ft-cevrimdisi');
   await expect(alan.locator('button')).toBeHidden();
   await expect(alan.locator('[role="alert"]')).toBeHidden();

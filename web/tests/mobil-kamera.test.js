@@ -16,7 +16,7 @@ test('scanner requests rear HD video, filters repeats, exposes controls and rele
  }
  const zxing = { DecodeHintType: {}, BarcodeFormat: {}, BrowserMultiFormatReader: Reader };
  const context = { navigator: { mediaDevices: { getUserMedia() {} } }, window: { ZXing: zxing }, ZXing: zxing,
-  Map, Date, Promise, document: { body: {} }, $: (s) => elements[s], toast() {}, esc: String,
+  Map, Date, Promise, setTimeout, clearTimeout, document: { body: {} }, $: (s) => elements[s], toast() {}, esc: String,
   MutationObserver: class { constructor(fn) { observer = fn; } observe() {} disconnect() {} },
  };
  vm.createContext(context); vm.runInContext(code + '\nglobalThis.start = kameraBaslat;', context);
@@ -64,7 +64,7 @@ test('iPhone kabuğunda HTTP üzerinde yerleşik CapacitorBarcodeScanner açıl�
     }
    }
   },
-  Map, Date, Promise, document: { body: {} }, $: () => null, toast() {}, esc: String
+  Map, Date, Promise, setTimeout, clearTimeout, document: { body: {} }, $: () => null, toast() {}, esc: String
  };
  vm.createContext(context); vm.runInContext(code + '\nglobalThis.start = kameraBaslat;', context);
  const stop = await context.start(camera, (kod) => okunan.push(kod));
@@ -85,7 +85,7 @@ test('HTTP tarayıcıda kamera kullanılamıyorsa HTTPS ve sertifika uyarısı g
  const context = {
   navigator: {},
   window: { isSecureContext: false },
-  Map, Date, Promise, document: { body: {} }, $: () => null, toast() {}, esc: String
+  Map, Date, Promise, setTimeout, clearTimeout, document: { body: {} }, $: () => null, toast() {}, esc: String
  };
  vm.createContext(context); vm.runInContext(code + '\nglobalThis.start = kameraBaslat;', context);
  const stop = await context.start(camera, () => {});

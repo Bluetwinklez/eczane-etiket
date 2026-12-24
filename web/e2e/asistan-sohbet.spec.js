@@ -67,7 +67,7 @@ test('serbest sohbet penceresi neyin gönderildiğini söyler; vazgeçilirse kap
   await kutu.getByRole('button', { name: 'Kapat', exact: true }).click();
 
   await page.goto(eczam.base + '/#sistem');
-  await page.getByRole('link', { name: 'Güvenlik', exact: true }).click();
+  await page.getByRole('link', { name: 'Yapay zekâ', exact: true }).click();
   const izin = page.getByRole('checkbox', { name: 'Serbest sohbet: sorular yapay zekâ hizmetine gönderilsin' });
   await expect(izin).not.toBeChecked();
   await izin.focus();
@@ -130,8 +130,10 @@ for (const [width, height] of [[1024, 768], [1280, 720]]) {
     });
     expect(await ustte('#asistan-metin')).toBe(true);
     expect(await ustte('#asistan-gonder')).toBe(true);
-    await expect(page.locator('#hs-fab')).toBeVisible();
-    expect(await ustte('#hs-fab')).toBe(true);
+    // Hızlı satış üst şerittedir; asistan penceresi onu kapatmaz.
+    const hizliSatis = '#nav-hizli-satis';
+    await expect(page.locator(hizliSatis)).toBeVisible();
+    expect(await ustte(hizliSatis)).toBe(true);
     await erisilebilir(page, '#asistan-pencere');
   });
 }

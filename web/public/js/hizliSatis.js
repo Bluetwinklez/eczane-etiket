@@ -8,9 +8,9 @@
       .map((u) => {
         const tr = (t) => String(t || '').split('-').reverse().join('.');
         const satir = [];
-        if (u.once_parti) satir.push(`⏳ <b>${UI.esc(u.ad)}</b>: önce SKT ${tr(u.once_parti.skt)} olan partiyi verin${u.once_parti.parti_no ? ` (parti ${UI.esc(u.once_parti.parti_no)})` : ''} · ${u.once_parti.kalan_gun} gün kaldı`);
-        if (u.indirim && !u.indirim.kampanya_var) satir.push(`🏷️ Miadı yaklaşan fazla stok (${u.indirim.fazla} kutu): %${u.indirim.yuzde} indirimle ${UI.tl(u.indirim.indirimli_fiyat)} önerilebilir`);
-        if (u.alternatif) satir.push(`🔁 Aynı etken madde: <b>${UI.esc(u.alternatif.ad)}</b> — SKT ${tr(u.alternatif.skt)}, ${u.alternatif.kalan_gun} gün; önce bunu verin${u.alternatif.onerilen_indirim ? ` (%${u.alternatif.onerilen_indirim} indirimle ${UI.tl(u.alternatif.indirimli_fiyat)})` : ''} <button type="button" class="secondary" data-oneri-ekle="${u.alternatif.ilac_id}" data-oneri="${u.alternatif.ilac_id}" style="padding:3px 9px;font-size:12px">${WebDil.t("+ Ekle")}</button>`);
+        if (u.once_parti) satir.push(`<b>${UI.esc(u.ad)}</b>: önce SKT ${tr(u.once_parti.skt)} olan partiyi verin${u.once_parti.parti_no ? ` (parti ${UI.esc(u.once_parti.parti_no)})` : ''} · ${u.once_parti.kalan_gun} gün kaldı`);
+        if (u.indirim && !u.indirim.kampanya_var) satir.push(`Miadı yaklaşan fazla stok (${u.indirim.fazla} kutu): %${u.indirim.yuzde} indirimle ${UI.tl(u.indirim.indirimli_fiyat)} önerilebilir`);
+        if (u.alternatif) satir.push(`Aynı etken madde: <b>${UI.esc(u.alternatif.ad)}</b> — SKT ${tr(u.alternatif.skt)}, ${u.alternatif.kalan_gun} gün; önce bunu verin${u.alternatif.onerilen_indirim ? ` (%${u.alternatif.onerilen_indirim} indirimle ${UI.tl(u.alternatif.indirimli_fiyat)})` : ''} <button type="button" class="secondary" data-oneri-ekle="${u.alternatif.ilac_id}" data-oneri="${u.alternatif.ilac_id}" style="padding:3px 9px;font-size:12px">${WebDil.t("+ Ekle")}</button>`);
         return `<div class="skt-kart">${satir.join('<br>')}</div>`;
       })
       .join('');
@@ -70,6 +70,7 @@
     if (!girisVar()) return;
     if (d.acik) return $('#hs-ara') && $('#hs-ara').focus();
     d.acik = true;
+    document.querySelectorAll('.hs-perde').forEach((p) => p.remove()); // kapanış canlandırması süren eski pencere
     kok = document.createElement('div');
     kok.className = 'hs-perde';
     kok.innerHTML = `<div class="hs-pencere" role="dialog" aria-modal="true" aria-label="${WebDil.t("Hızlı satış")}">
@@ -338,7 +339,7 @@
 
     kok.querySelectorAll('[data-odeme]').forEach((b) => b.classList.toggle('active', b.dataset.odeme === d.odeme));
     $('#hs-musteri-secili').innerHTML = d.musteri
-      ? `<div class="hs-musteri"><span>👤 <b>${esc(d.musteri.ad_soyad)}</b>${d.musteri.puan ? ` <small class="form-ipucu">${d.musteri.puan} puan</small>` : ''}</span><button type="button" class="secondary" id="hs-musteri-kaldir">${WebDil.t("Kaldır")}</button></div>`
+      ? `<div class="hs-musteri"><span><b>${esc(d.musteri.ad_soyad)}</b>${d.musteri.puan ? ` <small class="form-ipucu">${d.musteri.puan} puan</small>` : ''}</span><button type="button" class="secondary" id="hs-musteri-kaldir">${WebDil.t("Kaldır")}</button></div>`
       : '';
     const mk = $('#hs-musteri-kaldir');
     if (mk)
@@ -489,4 +490,74 @@
   else dugmeKur();
 
   window.EczamHizliSatis = { ac, kapat, ekle };
+})();
+
+// Satış ekranı: barkod okuyucudan gelen kodu arama kutusuna yönlendirir. Öğeleri saklamaz; her tuşta sayfadan yeniden bulur.
+(function () {
+  // Okutma kaybolmaz: imleç arama kutusunda değilken (menü, düğme, fiş penceresi) gelen tuşlar oraya yönlendirilir.
+  // Sayfa çizilirken ya da satış kaydedilirken gelenler bekletilir, kutu hazır olunca sırayla işlenir.
+  let okutmaBekliyor = false;
+  let okutmaTamponu = '';
+  const satistayim = () => /^#satis(?:\?|$)/.test(location.hash);
+  const aramaKutusu = () => document.querySelector('#content #pos-arama');
+  const acikPencere = () => [...document.querySelectorAll('.modal-backdrop, .hs-perde, dialog[open], #ekran-kilidi')].at(-1);
+  const aramayaOdaklan = () => {
+    const odakta = document.activeElement;
+    if (!satistayim() || acikPencere() || !window.matchMedia('(pointer: fine)').matches) return;
+    if (odakta === document.body || odakta.closest('.ust-nav, #alt-cubuk')) aramaKutusu()?.focus({ preventScroll: true });
+  };
+  document.addEventListener('keydown', (e) => {
+    if (!satistayim() || e.ctrlKey || e.altKey || e.metaKey || e.isComposing) return;
+    if (e.key === 'Enter' ? !okutmaTamponu : e.key.length !== 1 || e.key === ' ' || e.key === '?') return;
+    const kutu = aramaKutusu();
+    const hazir = kutu && !okutmaBekliyor;
+    if (e.target.matches?.('input:not([type="checkbox"], [type="radio"]), select, textarea, [contenteditable]') && (hazir || e.target !== kutu)) return;
+    const pencere = acikPencere();
+    if (pencere && !pencere.querySelector('#fis-icerik')) return;
+    if (pencere) UI.closeModal(pencere);
+    if (hazir) {
+      // Harf, odaklanan kutuya tarayıcı tarafından yazılır
+      kutu.focus({ preventScroll: true });
+      kutu.select();
+      return;
+    }
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    okutmaTamponu += e.key === 'Enter' ? '\n' : e.key;
+  }, true);
+  const okutmayiBirak = () => {
+    okutmaBekliyor = false;
+    const kodlar = okutmaTamponu.split('\n');
+    okutmaTamponu = '';
+    const kutu = aramaKutusu();
+    if (!satistayim() || !kutu || !kodlar.some(Boolean)) return aramayaOdaklan();
+    kutu.focus({ preventScroll: true });
+    kodlar.forEach((kod, i) => {
+      if (!kod) return;
+      kutu.value = kod;
+      kutu.dispatchEvent(new Event('input', { bubbles: true }));
+      if (i < kodlar.length - 1) kutu.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    });
+  };
+  document.addEventListener('eczam:sayfa-gosterildi', () => aramayaOdaklan(), true);
+  const view = Views.satis;
+  const ciz = view.render;
+  view.render = async function (...a) {
+    okutmaBekliyor = true;
+    try {
+      return await ciz.apply(view, a);
+    } finally {
+      okutmayiBirak();
+    }
+  };
+
+  window.OkutmaYonlendirici = {
+    kutu: aramaKutusu,
+    beklet() { okutmaBekliyor = true; },
+    // Bekleyen kodlardan yalnız sonuncusunu kutuya yazar
+    sonuncuyuBirak() {
+      okutmaTamponu = okutmaTamponu.split('\n').filter(Boolean).at(-1) || '';
+      okutmayiBirak();
+    }
+  };
 })();

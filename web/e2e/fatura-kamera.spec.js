@@ -4,7 +4,7 @@
 // bu testlerle kanıtlanmaz.
 const { Buffer } = require('node:buffer');
 const { createHash } = require('node:crypto');
-const { test, expect, girisYap } = require('./yardimcilar');
+const { test, expect, girisYap, menudenTikla } = require('./yardimcilar');
 
 const telefon = () => test.skip(test.info().project.name !== 'iPhone 13', 'telefon ekranı testi');
 
@@ -89,6 +89,7 @@ test('rehberli çekim: canlı köşe uyarısı, fener/zoom, önizleme, kırpma v
   await page.addInitScript(sahteKamera(), { yetenek: true });
   await girisYap(page.request, eczam);
   await page.goto(eczam.base + '/mobil/#/fatura-tara');
+  await page.locator('#ft-baska > summary').click();
   await page.getByRole('button', { name: /Rehberli çekim/ }).click();
   const pencere = page.getByRole('dialog', { name: 'Fatura sayfası çek' });
   await expect(pencere).toBeVisible();
@@ -203,6 +204,7 @@ test('kamera izni reddedilince açıklama çıkar, telefonun kendi kamerası ve 
   await page.addInitScript(sahteKamera(), { izinYok: true });
   await girisYap(page.request, eczam);
   await page.goto(eczam.base + '/mobil/#/fatura-tara');
+  await page.locator('#ft-baska > summary').click();
   await page.getByRole('button', { name: /Rehberli çekim/ }).click();
   await expect(page.locator('#ft-kamera-hata')).toContainText('Kamera izni verilmedi');
   await expect(page.getByRole('dialog')).toHaveCount(0);
@@ -217,6 +219,7 @@ test('yeteneksiz kamerada fener ve yakınlaştırma gösterilmez; kamera API\'si
   await page.addInitScript(sahteKamera(), { yetenek: false });
   await girisYap(page.request, eczam);
   await page.goto(eczam.base + '/mobil/#/fatura-tara');
+  await page.locator('#ft-baska > summary').click();
   await page.getByRole('button', { name: /Rehberli çekim/ }).click();
   const pencere = page.getByRole('dialog', { name: 'Fatura sayfası çek' });
   await expect(pencere.getByRole('button', { name: /Çek$/ })).toBeVisible();
@@ -229,7 +232,7 @@ test('yeteneksiz kamerada fener ve yakınlaştırma gösterilmez; kamera API\'si
   const ikinci = await page.context().newPage();
   await ikinci.addInitScript(sahteKamera(), { kameraYok: true });
   await ikinci.goto(eczam.base + '/mobil/#/fatura-tara');
-  await expect(ikinci.locator('#ft-gonder')).toBeVisible();
+  await expect(ikinci.locator('#ft-cek')).toBeVisible();
   await expect(ikinci.getByRole('button', { name: /Rehberli çekim/ })).toHaveCount(0);
   await ikinci.locator('#ft-galeri').setInputFiles({ name: 'elle.png', mimeType: 'image/png', buffer: await belgeFotografi(ikinci) });
   await expect(ikinci.locator('#ft-sayfalar img')).toHaveCount(1);
@@ -245,7 +248,7 @@ test('web paneli: bilgisayar kamerasıyla çekilen ve kırpılan sayfa yüklenir
   await girisYap(page.request, eczam);
   await page.setViewportSize({ width: 1366, height: 820 });
   await page.goto(eczam.base + '/#faturalar');
-  await page.getByRole('button', { name: /Kamerayla tara/ }).click();
+  await menudenTikla(page.locator('#fa-kamera'));
   const pencere = page.getByRole('dialog', { name: 'Fatura sayfası çek' });
   await expect(pencere.locator('.ftr-yonlendirme')).toHaveText('Belgenin sağ alt köşesi görünmüyor.', { timeout: 15000 });
   await page.evaluate(() => { globalThis.__belge = 'tam'; });
@@ -273,11 +276,11 @@ test('web paneli: kamera izni yoksa açıklayıcı hata verilir ve fotoğraf yü
   await page.addInitScript(sahteKamera(), { izinYok: true });
   await girisYap(page.request, eczam);
   await page.goto(eczam.base + '/#faturalar');
-  await page.getByRole('button', { name: /Kamerayla tara/ }).click();
+  await menudenTikla(page.locator('#fa-kamera'));
   await expect(page.getByText(/Kamera izni verilmedi/)).toBeVisible();
   await expect(page.getByRole('dialog', { name: 'Fatura sayfası çek' })).toHaveCount(0);
   await expect(page.locator('#fa-foto')).toBeEnabled();
-  await expect(page.getByRole('button', { name: /Kamerayla tara/ })).toBeEnabled();
+  await expect(page.locator('#fa-kamera')).toBeEnabled();
 });
 
 test('Fatura Tara 390 ve 360 piksel genişlikte yatay taşmaz; uzun düğme etiketleri satır kırar', async ({ page, eczam }) => {
@@ -289,9 +292,10 @@ test('Fatura Tara 390 ve 360 piksel genişlikte yatay taşmaz; uzun düğme etik
     await page.goto(eczam.base + '/mobil/#/fatura-tara');
     await page.locator('#ft-galeri').setInputFiles({ name: 'dar.png', mimeType: 'image/png', buffer: await belgeFotografi(page) });
     await expect(page.locator('#ft-sayfalar .ft-kirp')).toHaveCount(1);
+    await page.locator('#ft-baska > summary').tap();
     const olcum = await page.evaluate(() => {
       const d = globalThis.document;
-      const dugmeler = [d.querySelector('#ft-kamera-ac'), ...d.querySelectorAll('.ft-girisler .hap')];
+      const dugmeler = [d.querySelector('#ft-kamera-ac'), ...d.querySelectorAll('.ft-girisler .satir, .ft-alt .hap:not([hidden])')];
       return {
         sayfa: d.documentElement.scrollWidth,
         pencere: globalThis.innerWidth,

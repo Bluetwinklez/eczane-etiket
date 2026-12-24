@@ -21,7 +21,7 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 320, height: 568 }
             ? route.fulfill({ status: 409, json: { kod: 'kesin_mukerrer', error: 'Sentetik mükerrer', adaylar: [{ id: 1 }] } })
             : route.fulfill({ status: 201, json: { id: 3 } });
         }
-        if (yol === '/api/faturalar') return route.fulfill({ json: [{ id: 2, durum: 'hata', mukerrer_fatura_id: 1, kalem_sayisi: 0, toplam: null }] });
+        if (yol === '/api/faturalar') return route.fulfill({ json: [{ id: 3, durum: 'hata', mukerrer_fatura_id: 1, kalem_sayisi: 0, toplam: null }] });
         if (yol === '/api/faturalar/1') return route.fulfill({ json: { id: 1, durum: 'okundu', kalemler: [], revizyon: 0 } });
         return route.fulfill({ json: {} });
       });
@@ -48,8 +48,6 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 320, height: 568 }
         depo.kapat();
         globalThis.location.hash = '#/fatura-tara';
       });
-      await expect(page.locator('#ft-son')).toContainText('Mükerrer belge');
-      await expect(page.locator('#ft-son')).not.toContainText('Okunamadı');
       await expect(page.locator('#ft-sayfalar img')).toHaveCount(1);
       await page.locator('#ft-gonder').tap();
       const hata = page.locator('#ft-gonderim-hata');
@@ -64,6 +62,8 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 320, height: 568 }
       expect(await page.evaluate(() => globalThis.document.documentElement.scrollWidth - globalThis.innerWidth)).toBeLessThanOrEqual(1);
       await page.locator('#ft-gonder').tap();
       await expect(page.locator('#ft-gonderim-durum')).toContainText('Fatura #3 web panele gönderildi');
+      await expect(page.locator('#ft-son')).toContainText('Mükerrer belge');
+      await expect(page.locator('#ft-son')).not.toContainText('Okunamadı');
       await expect(hata).toBeHidden();
       await expect(page.locator('#ft-sayfalar img')).toHaveCount(0);
       expect(istek).toBe(2);

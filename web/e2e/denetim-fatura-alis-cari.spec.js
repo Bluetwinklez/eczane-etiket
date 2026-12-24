@@ -16,15 +16,14 @@ test('Bulgu 1 ve 6: Ay Sonu Alış Özeti kimliği okunur; Faturalar ve Sistem y
     expect(kimlikMetni).not.toContain('[object Object]');
 
     await page.goto(eczam.base + '/#faturalar');
-    const bant = page.locator('#fa-yz-uyari');
-    await expect(bant).toContainText('sunucu ortam değişkeni');
-    await expect(bant).toContainText('Yapay zekâ bağlantısı');
-    await expect(bant).not.toContainText('Yapay Zeka');
+    await expect(page.locator('#fa-liste-kart')).toBeVisible();
+    await expect(page.locator('#content')).not.toContainText(/ortam değişkeni|Yapay Zeka/);
 
     await page.goto(eczam.base + '/#sistem');
     const aiKart = page.locator('#ai-kart h3');
     await expect(aiKart).toContainText('Yapay zekâ bağlantısı');
     await expect(aiKart).not.toContainText('Yapay Zeka');
+    await expect(page.locator('#ai-kart')).toContainText('unucu ortam değişkeni');
   } finally {
     if (onceki === undefined) delete process.env.ANTHROPIC_API_KEY;
     else process.env.ANTHROPIC_API_KEY = onceki;

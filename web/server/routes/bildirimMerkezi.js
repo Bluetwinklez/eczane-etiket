@@ -235,7 +235,7 @@ function bildirimOgeleri(user, { yalnizUyarilar = false } = {}) {
       kod: 'fatura_onay_bekliyor',
       baslik: 'Onay bekleyen alış faturası',
       aciklama: 'Okunan ya da girilen, henüz kontrol edilip onaylanmamış faturalar',
-      sayi: sayi("SELECT COUNT(*) AS c FROM faturalar WHERE sube_id = ? AND durum IN ('okundu', 'kontrol', 'bekliyor') AND mal_kabul_id IS NULL", sube),
+      sayi: sayi("SELECT COUNT(*) AS c FROM faturalar WHERE sube_id = ? AND durum IN ('okundu', 'kontrol', 'bekliyor') AND mal_kabul_id IS NULL AND iptal_tarihi IS NULL", sube),
       seviye: 'warn',
       link: '#faturalar?durum=onay_bekleyen'
     });
@@ -244,7 +244,7 @@ function bildirimOgeleri(user, { yalnizUyarilar = false } = {}) {
       baslik: 'Stoğa alınmamış fatura',
       aciklama: '2 günden uzun süredir onaylı ama stoğa alınmamış alış faturaları',
       sayi: sayi(
-        "SELECT COUNT(*) AS c FROM faturalar WHERE sube_id = ? AND durum = 'onaylandi' AND mal_kabul_id IS NULL AND COALESCE(belge_tipi, 'alis') NOT IN ('iade', 'fiyat_farki') AND guncelleme < datetime('now', '-2 days')",
+        "SELECT COUNT(*) AS c FROM faturalar WHERE sube_id = ? AND durum = 'onaylandi' AND mal_kabul_id IS NULL AND iptal_tarihi IS NULL AND COALESCE(belge_turu, belge_tipi, 'alis') = 'alis' AND guncelleme < datetime('now', '-2 days')",
         sube
       ),
       seviye: 'warn',

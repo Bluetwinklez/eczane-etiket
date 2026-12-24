@@ -3,7 +3,7 @@
 // Kullanim araclari: gorunum ayarlari (tema, yazi boyutu), ekran kilidi,
 // baglanti koptu bandi ve klavye kisayollari yardim penceresi.
 const SistemAraclari = (() => {
-  const ANAHTAR = { tema: 'eczanem-tema', yazi: 'eczanem-yazi', kilit: 'eczanem-kilit-dk', kilitli: 'eczanem-kilitli', tasarim: 'eczanem-tasarim', kenar: 'eczanem-kenar' };
+  const ANAHTAR = { tema: 'eczanem-tema', yazi: 'eczanem-yazi', kilit: 'eczanem-kilit-dk', kilitli: 'eczanem-kilitli', tasarim: 'eczanem-tasarim' };
   const oku = (k, v) => {
     try {
       return localStorage.getItem(k) ?? v;
@@ -28,29 +28,12 @@ const SistemAraclari = (() => {
   }
   if (sistemKoyu && sistemKoyu.addEventListener) sistemKoyu.addEventListener('change', temaUygula);
 
-  // Tasarim: cam (varsayilan) / klasik; cam tasarimda yan menu daraltilabilir
+  // Tasarim: cam (varsayilan) / klasik
   function tasarimUygula() {
     if (oku(ANAHTAR.tasarim, 'cam') === 'klasik') document.documentElement.removeAttribute('data-tasarim');
     else document.documentElement.setAttribute('data-tasarim', 'cam');
     // Renk secenegi kaldirildi (v15 gorunumu tek renk paletiyle calisir); eski "turuncu" kaydi maviye doner
     document.documentElement.setAttribute('data-renk', 'mavi');
-    if (oku(ANAHTAR.kenar, 'genis') === 'dar') document.documentElement.setAttribute('data-kenar', 'dar');
-    else document.documentElement.removeAttribute('data-kenar');
-    const btn = document.getElementById('kenar-btn');
-    if (btn) {
-      const dar = oku(ANAHTAR.kenar, 'genis') === 'dar';
-      btn.setAttribute('aria-label', dar ? 'Menüyü genişlet' : 'Menüyü daralt');
-      btn.setAttribute('aria-expanded', String(!dar));
-      const yazi = btn.querySelector('span');
-      if (yazi) yazi.textContent = dar ? 'Genişlet' : 'Daralt';
-    }
-  }
-  function kenarDegistir() {
-    yaz(ANAHTAR.kenar, oku(ANAHTAR.kenar, 'genis') === 'dar' ? 'genis' : 'dar');
-    tasarimUygula();
-    // Kayan secim hapinin yeri yeni genislige gore yeniden hesaplansin
-    window.dispatchEvent(new Event('resize'));
-    setTimeout(() => window.dispatchEvent(new Event('resize')), 340);
   }
 
   function yaziUygula() {
@@ -70,9 +53,9 @@ const SistemAraclari = (() => {
       <h3>Görünüm Ayarları</h3>
       <form id="gorunum-form">
         <label>Tasarım</label>
-        <div class="secim-grup">${secenek('tasarim', 'cam', tasarim, '✦ Cam')}${secenek('tasarim', 'klasik', tasarim, '▦ Klasik')}</div>
+        <div class="secim-grup">${secenek('tasarim', 'cam', tasarim, 'Cam')}${secenek('tasarim', 'klasik', tasarim, 'Klasik')}</div>
         <label style="margin-top:14px">Tema</label>
-        <div class="secim-grup">${secenek('tema', 'light', tema, '☀️ Aydınlık')}${secenek('tema', 'dark', tema, '🌙 Karanlık')}${secenek('tema', 'sistem', tema, '💻 Sistem')}</div>
+        <div class="secim-grup">${secenek('tema', 'light', tema, 'Aydınlık')}${secenek('tema', 'dark', tema, 'Karanlık')}${secenek('tema', 'sistem', tema, 'Sistem')}</div>
         <label style="margin-top:14px">Yazı boyutu</label>
         <div class="secim-grup">${secenek('yazi', 'kucuk', yazi, '<small>Aa</small> Küçük')}${secenek('yazi', 'normal', yazi, 'Aa Normal')}${secenek('yazi', 'buyuk', yazi, '<b>Aa</b> Büyük')}</div>
         <label style="margin-top:14px" for="kilit-dk">Boşta kalınca ekranı kilitle</label>
@@ -176,6 +159,7 @@ const SistemAraclari = (() => {
     try {
       sessionStorage.removeItem(ANAHTAR.kilitli);
       await Api.post('/api/auth/logout');
+      Api.oturumAcildi(false);
     } catch { /* İsteğe bağlı işlem başarısız olduğunda akış devam eder. */ }
     window.location.href = 'login.html';
   }
@@ -265,8 +249,6 @@ const SistemAraclari = (() => {
     temaUygula();
     yaziUygula();
     tasarimUygula();
-    const kenarBtn = document.getElementById('kenar-btn');
-    if (kenarBtn) kenarBtn.addEventListener('click', kenarDegistir);
     window.addEventListener('eczanem:baglanti', (e) => baglantiDurumu(e.detail.var));
     window.addEventListener('offline', () => baglantiDurumu(false));
     ['pointerdown', 'keydown', 'wheel', 'touchstart'].forEach((t) => document.addEventListener(t, etkinlikOldu, { passive: true }));
@@ -296,7 +278,7 @@ const SistemAraclari = (() => {
     else bostaSayaciniKur();
   }
 
-  return { baslat, gorunumAc, kilitle, kisayollariGoster, temaUygula, tasarimUygula, kenarDegistir };
+  return { baslat, gorunumAc, kilitle, kisayollariGoster, temaUygula, tasarimUygula };
 })();
 
 // "Bu sürümde ne değişti" penceresi: güncellemeden sonra girişte bir kez açılır.
@@ -461,7 +443,11 @@ const Guncelleme = (() => {
       if (!yer) return;
       yer.insertBefore(rozet, yer.querySelector('.zil-kutu'));
     }
-    rozet.textContent = WebDil.t('Yeni sürüm');
+    // Dar ekranda yalnız simge görünür; adı ekran okuyucuda kalır
+    const ad = WebDil.t('Yeni sürüm');
+    rozet.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m-5-5 5 5 5-5M5 20h14"/></svg><span class="guncelleme-rozet-yazi"></span>';
+    rozet.querySelector('.guncelleme-rozet-yazi').textContent = ad;
+    rozet.setAttribute('aria-label', ad);
     rozet.title = WebDil.t('Yeni sürüm') + ': ' + yeniSurumAdi(d);
   }
 
@@ -584,9 +570,8 @@ const Guncelleme = (() => {
         <label style="display:block"><input type="radio" name="g-bicim" value="elle"> ${UI.esc(WebDil.t('Elle güncelleme'))}</label>
         <small class="form-ipucu" style="display:block;margin:0 0 6px 24px">${UI.esc(WebDil.t('Yalnızca “Şimdi güncelle” düğmesiyle kurulur.'))}</small>
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap" data-g-pencere>
-          <label>${UI.esc(WebDil.t('Saat aralığı'))} <input type="time" data-g-bas required></label>
-          <span aria-hidden="true">–</span>
-          <input type="time" data-g-bit required aria-label="${UI.esc(WebDil.t('Bitiş saati'))}">
+          <label for="g-bas">${UI.esc(WebDil.t('Saat aralığı'))}</label>
+          <div class="g-saatler"><input type="time" id="g-bas" data-g-bas required><span aria-hidden="true">–</span><input type="time" data-g-bit required aria-label="${UI.esc(WebDil.t('Bitiş saati'))}"></div>
           <button type="button" class="secondary" data-g-pencere-kaydet>${UI.esc(WebDil.t('Saati kaydet'))}</button>
         </div>
         <p class="form-ipucu" data-g-oto-durum role="status" style="margin:6px 0 0"></p>

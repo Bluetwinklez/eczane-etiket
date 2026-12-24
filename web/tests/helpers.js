@@ -6,6 +6,8 @@ const app = require('../server/app');
 
 async function sunucuBaslat() {
   const server = app.listen(0, '127.0.0.1');
+  // spawnSync gibi süreci durduran testlerde sunucu boştaki bağlantıyı tam yeniden kullanılırken kapatmasın (ECONNRESET)
+  server.keepAliveTimeout = 0;
   await new Promise((resolve) => server.once('listening', resolve));
   const base = `http://127.0.0.1:${server.address().port}`;
   return {

@@ -13,81 +13,96 @@
   <link rel="stylesheet" href="css/tema-mavi.css" />
   <link rel="stylesheet" href="css/canli.css" />
   <link rel="stylesheet" href="css/eczam-pro.css" />
+  <link rel="stylesheet" href="css/calisma-masasi.css" />
   <link rel="stylesheet" href="css/asistan-pencere.css" />
   <script src="js/tema-baslangic.js"></script>
 </head>
 <body>
   <a class="icerige-gec" href="#content">Ana içeriğe geç</a>
   <div class="app-shell kabuk">
-    <!-- 1. Satır: Yatay Üst Gezinme Şeridi -->
+    <!-- Üst Şerit: 1. Satır Kategoriler · 2. Satır Seçili Kategorinin Sayfaları -->
     <header class="ust-nav" aria-label="Ana gezinme">
-      <button class="ikon-btn menu-ac" id="menu-ac-btn" type="button" aria-label="Menüyü aç" aria-controls="nav" aria-expanded="false"></button>
-      <a class="marka" href="#anasayfa">
-        <span class="marka-ikon" id="logo-yer" aria-hidden="true"></span>
-        <span class="marka-metin">
-          <span class="marka-ad">Eczam</span>
-          <span class="marka-alt" id="marka-alt">Eczane Paneli</span>
-        </span>
-      </a>
-
-      <div class="cekmece-perde" id="cekmece-perde" aria-hidden="true"></div>
-      <nav id="nav" class="ust-menu" aria-label="Ana menü"></nav>
-
-      <div class="ust-sag">
-        <button class="ez-top-search secondary" id="ez-top-search" type="button" aria-label="Hızlı ara Ctrl+K" aria-keyshortcuts="Control+K" title="Hızlı arama (Ctrl+K)">
-          <span class="ez-top-search-l">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-            <span class="ez-top-search-yazi" data-web-dil="Hızlı ara">Hızlı ara</span>
+      <div class="ust-nav-ust">
+        <button class="ikon-btn menu-ac" id="menu-ac-btn" type="button" aria-label="Menüyü aç" aria-controls="tam-menu" aria-expanded="false"></button>
+        <a class="marka" href="#anasayfa">
+          <span class="marka-ikon" id="logo-yer" aria-hidden="true"></span>
+          <span class="marka-metin">
+            <span class="marka-ad">Eczam</span>
+            <span class="marka-alt" id="marka-alt">Eczane Paneli</span>
           </span>
-          <kbd class="ez-kbd" aria-hidden="true">Ctrl+K</kbd>
-        </button>
+        </a>
 
-        <details class="baglanti-durum" id="baglanti-durum">
-          <summary class="durum-ozet" aria-labelledby="sb-ozet">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 9a15 15 0 0 1 18 0M6 13a10 10 0 0 1 12 0m-9 4a5 5 0 0 1 6 0m-3 3h.01"/></svg>
-            <span class="durum-ozet-yazi" id="sb-ozet">Bağlantı</span>
-          </summary>
-          <div class="durum-panel">
-            <span class="durum-hap" id="sb-kamu-satir" hidden>
-              <span class="sb-nokta gri" id="sb-kamu-nokta" aria-hidden="true"></span>
-              <span id="sb-kamu-durum"></span>
+        <nav id="nav-kategoriler" class="kategori-sekmeler" aria-label="Kategoriler"></nav>
+
+        <div class="ust-sag">
+          <button class="ez-top-search secondary" id="ez-top-search" type="button" aria-label="Hızlı ara Ctrl+K" aria-keyshortcuts="Control+K" title="Hızlı arama (Ctrl+K)">
+            <span class="ez-top-search-l">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+              <span class="ez-top-search-yazi" data-web-dil="Hızlı ara">Hızlı ara</span>
             </span>
-            <span class="durum-hap" id="sb-soguk-satir">
-              <span class="sb-nokta gri" id="sb-soguk-nokta" aria-hidden="true"></span>
-              <span id="sb-soguk-zincir">Soğuk zincir: bilinmiyor</span>
-            </span>
-          </div>
-        </details>
-
-        <button class="ikon-btn" id="ez-hizli-tema" type="button" aria-label="Gündüz / Gece Teması" title="Gündüz / Gece Teması">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
-        </button>
-
-        <div class="zil-kutu">
-          <button class="ikon-btn zil-btn" id="zil-btn" type="button" aria-label="Bildirim merkezi" title="Bildirim merkezi"><span id="zil-ikon"></span><span class="zil-sayi" id="zil-sayi" hidden>0</span></button>
-          <div class="zil-panel" id="zil-panel" hidden></div>
-        </div>
-
-        <div class="kullanici-kutu">
-          <button class="kullanici-cip secondary" id="kullanici-btn" type="button" aria-haspopup="menu" aria-expanded="false">
-            <span class="avatar kullanici-bas" id="user-avatar" aria-hidden="true">?</span>
-            <span class="kc-metin"><span class="kullanici-ad" id="user-name">-</span><span class="rol" id="user-rol">-</span></span>
+            <kbd class="ez-kbd" aria-hidden="true">Ctrl+K</kbd>
           </button>
-          <div class="kullanici-menu" id="kullanici-menu" role="menu" hidden>
-            <button id="tema-btn" type="button" role="menuitem"> <span data-web-dil="Karanlık Tema">Karanlık Tema</span></button>
-            <button id="gorunum-btn" type="button" role="menuitem"> <span data-web-dil="Görünüm Ayarları">Görünüm Ayarları</span></button>
-            <button id="kisayol-btn" type="button" role="menuitem"> <span data-web-dil="Klavye Kısayolları">Klavye Kısayolları</span></button>
-            <button id="kilitle-btn" type="button" role="menuitem"> <span data-web-dil="Ekranı Kilitle">Ekranı Kilitle</span></button>
-            <button id="sifre-btn" type="button" role="menuitem"> <span data-web-dil="Şifremi Değiştir">Şifremi Değiştir</span></button>
-            <button id="iki-adim-btn" type="button" role="menuitem"> <span data-web-dil="İki Adımlı Giriş">İki Adımlı Giriş</span></button>
-            <hr />
-            <button id="oturumlar-btn" type="button" role="menuitem"> <span data-web-dil="Açık oturumlarım">Açık oturumlarım</span></button>
-            <button id="dil-btn" type="button" role="menuitem" data-web-dil="Dil"></button>
-            <button id="logout-btn" type="button" role="menuitem"> <span data-web-dil="Çıkış Yap">Çıkış Yap</span></button>
+
+          <button type="button" class="ikon-btn ust-hizli-satis" id="nav-hizli-satis" aria-label="Hızlı satış (F9)" title="Hızlı satış (F9)"><span id="ust-hs-ikon" aria-hidden="true"></span></button>
+
+          <details class="baglanti-durum" id="baglanti-durum">
+            <summary class="durum-ozet" aria-labelledby="sb-ozet">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 9a15 15 0 0 1 18 0M6 13a10 10 0 0 1 12 0m-9 4a5 5 0 0 1 6 0m-3 3h.01"/></svg>
+              <span class="durum-ozet-yazi" id="sb-ozet">Bağlantı</span>
+            </summary>
+            <div class="durum-panel">
+              <span class="durum-hap" id="sb-kamu-satir" hidden>
+                <span class="sb-nokta gri" id="sb-kamu-nokta" aria-hidden="true"></span>
+                <span id="sb-kamu-durum"></span>
+              </span>
+              <span class="durum-hap" id="sb-soguk-satir">
+                <span class="sb-nokta gri" id="sb-soguk-nokta" aria-hidden="true"></span>
+                <span id="sb-soguk-zincir">Soğuk zincir: bilinmiyor</span>
+              </span>
+            </div>
+          </details>
+
+          <div class="zil-kutu">
+            <button class="ikon-btn zil-btn" id="zil-btn" type="button" aria-label="Bildirim merkezi" title="Bildirim merkezi"><span id="zil-ikon"></span><span class="zil-sayi" id="zil-sayi" hidden>0</span></button>
+            <div class="zil-panel" id="zil-panel" hidden></div>
+          </div>
+
+          <div class="ust-asistan-yuva" id="ust-asistan-yuva" hidden></div>
+
+          <div class="kullanici-kutu">
+            <button class="kullanici-cip secondary" id="kullanici-btn" type="button" aria-haspopup="menu" aria-expanded="false">
+              <span class="avatar kullanici-bas" id="user-avatar" aria-hidden="true">?</span>
+              <span class="kc-metin"><span class="kullanici-ad" id="user-name">-</span><span class="rol" id="user-rol">-</span></span>
+            </button>
+            <div class="kullanici-menu" id="kullanici-menu" role="menu" hidden>
+              <button id="tema-btn" type="button" role="menuitem"> <span data-web-dil="Karanlık Tema">Karanlık Tema</span></button>
+              <button id="gorunum-btn" type="button" role="menuitem"> <span data-web-dil="Görünüm Ayarları">Görünüm Ayarları</span></button>
+              <button id="kisayol-btn" type="button" role="menuitem"> <span data-web-dil="Klavye Kısayolları">Klavye Kısayolları</span></button>
+              <button id="kilitle-btn" type="button" role="menuitem"> <span data-web-dil="Ekranı Kilitle">Ekranı Kilitle</span></button>
+              <button id="sifre-btn" type="button" role="menuitem"> <span data-web-dil="Şifremi Değiştir">Şifremi Değiştir</span></button>
+              <button id="iki-adim-btn" type="button" role="menuitem"> <span data-web-dil="İki Adımlı Giriş">İki Adımlı Giriş</span></button>
+              <hr />
+              <button id="oturumlar-btn" type="button" role="menuitem"> <span data-web-dil="Açık oturumlarım">Açık oturumlarım</span></button>
+              <button id="dil-btn" type="button" role="menuitem" data-web-dil="Dil"></button>
+              <button id="logout-btn" type="button" role="menuitem"> <span data-web-dil="Çıkış Yap">Çıkış Yap</span></button>
+            </div>
           </div>
         </div>
       </div>
+
+      <!-- 2. Satır: Seçili kategorinin sayfa sekmeleri (tek sayfalı kategoride gizli) -->
+      <nav id="nav" class="ust-menu alt-sekme-satiri" aria-label="Sayfa sekmeleri" hidden></nav>
     </header>
+
+    <!-- Telefon (< 768 px): tam ekran kategori listesi -->
+    <div id="tam-menu" class="tam-menu" role="dialog" aria-modal="true" aria-label="Tüm menü" hidden>
+      <div class="tam-menu-ust">
+        <label for="tam-menu-ara" class="gizli-metin" data-web-dil="Sayfa ara…">Sayfa ara…</label>
+        <input id="tam-menu-ara" type="search" autocomplete="off" placeholder="Sayfa ara…" />
+        <button type="button" class="ikon-btn tam-menu-kapat" id="tam-menu-kapat" aria-label="Kapat">×</button>
+      </div>
+      <div id="tam-menu-govde" class="tam-menu-govde"></div>
+    </div>
 
     <!-- 2. Satır: Sayfa Başlığı ve Sayfaya Özel Eylemler -->
     <div class="topbar sayfa-ust">
@@ -95,15 +110,16 @@
         <h1 id="page-title"><span data-web-dil="Yükleniyor...">Yükleniyor...</span></h1>
       </div>
       <div class="topbar-sag sayfa-eylemler">
-        <button type="button" class="secondary" id="sabitle-btn" aria-pressed="false" hidden></button>
-        <a class="ez-dugme ez-dugme--ikincil" href="#faturalar?durum=onay_bekleyen" data-sayfa-eylemi="anasayfa" hidden>Fatura işle</a>
-        <a class="ez-dugme ez-dugme--ikincil" href="#recete-oku" data-sayfa-eylemi="satis" hidden>Reçete oku</a>
-        <a class="ez-dugme ez-dugme--ikincil" href="#siparisler" data-sayfa-eylemi="ilaclar" hidden>Siparişler</a>
-        <a class="ez-dugme ez-dugme--ikincil" href="#sayim" data-sayfa-eylemi="ilaclar" hidden>Stok Sayımı</a>
-        <button type="button" class="secondary" data-sayfa-komutu="yeni-ilac-btn">+ Yeni Ürün</button>
-        <button type="button" class="secondary" data-sayfa-komutu="fa-foto">Fotoğraf / PDF yükle</button>
-        <button type="button" class="secondary" data-sayfa-komutu="fa-depodan">Depodan fatura al</button>
-        <a class="ez-top-cta" href="#satis" id="ez-yeni-satis-btn">+ Yeni Satış <span class="ez-cta-k">F2</span></a>
+        <details class="satir-menu islem-menu" id="sayfa-diger" hidden><summary data-web-dil="Diğer">Diğer</summary><div class="satir-menu-liste">
+          <a class="dugme secondary" href="#faturalar?durum=onay_bekleyen" data-sayfa-eylemi="anasayfa" hidden>Fatura işle</a>
+          <a class="dugme secondary" href="#anasayfa?pano=banko" data-sayfa-eylemi="anasayfa" hidden>Banko tahtası</a>
+          <a class="dugme secondary" href="#siparisler" data-sayfa-eylemi="ilaclar" hidden>Siparişler</a>
+          <a class="dugme secondary" href="#sayim" data-sayfa-eylemi="ilaclar" hidden>Stok Sayımı</a>
+          <button type="button" class="secondary" id="sabitle-btn" aria-pressed="false" hidden></button>
+        </div></details>
+        <div id="sayfa-ozel"></div>
+        <button type="button" data-sayfa-komutu="yeni-ilac-btn">Yeni ürün</button>
+        <a class="ez-top-cta" href="#satis" id="ez-yeni-satis-btn">Yeni satış <span class="ez-cta-k">F2</span></a>
       </div>
     </div>
 

@@ -23,7 +23,7 @@
                  <div class="stat-tile c-amber"><div class="label">Kalan · ${h.kalan_gun} gün</div><div class="value">${UI.tl(h.kalan_tutar)}</div></div>
                  ${h.gunluk_gereken != null ? `<div class="stat-tile c-rose"><div class="label">Günlük Gereken</div><div class="value">${UI.tl(h.gunluk_gereken)}</div></div>` : ''}
                </div>
-               ${h.ay_sonu_tahmini != null ? `<p class="form-ipucu">Bu tempoyla ay sonu tahmini: <b>${UI.tl(h.ay_sonu_tahmini)}</b> (${h.ay_sonu_tahmini >= h.hedef ? 'hedef aşılıyor 🎉' : 'hedefin altında'})</p>` : ''}`
+               ${h.ay_sonu_tahmini != null ? `<p class="form-ipucu">Bu tempoyla ay sonu tahmini: <b>${UI.tl(h.ay_sonu_tahmini)}</b> (${h.ay_sonu_tahmini >= h.hedef ? 'hedef aşılıyor' : 'hedefin altında'})</p>` : ''}`
             : `<p class="form-ipucu">Bu ay için hedef belirlenmedi. Gerçekleşen: <b>${UI.tl(h.gerceklesen)}</b></p>`
         }
         ${

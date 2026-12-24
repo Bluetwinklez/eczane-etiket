@@ -1,7 +1,7 @@
 /* global NAV, TITLES, menuIcinRolUygunMu -- page.evaluate icindeki kod tarayicida calisir */
 const { randomBytes } = require('node:crypto');
 const { AxeBuilder } = require('@axe-core/playwright');
-const { test, expect, girisYap, menudenSec } = require('./yardimcilar');
+const { test, expect, girisYap, menudenSec, menuGrubunuAc } = require('./yardimcilar');
 const { hashPassword } = require('../server/db');
 
 async function rolIleGir(page, eczam, rol) {
@@ -56,12 +56,12 @@ test('giriş, ana sayfa, kasa, katalog ve raporlar erişilebilirlik taramasında
 test('klavyeyle içeriğe geçilir, F9 odağı hapseder ve kasada satış yapılır', async ({ page, eczam }) => {
   await girisYap(page.request, eczam);
   await page.goto(eczam.base);
-  await expect(page.locator('#nav a[data-key="anasayfa"]')).toBeVisible();
+  await expect(page.locator('#nav-kategoriler a[data-kategori="anasayfa"]')).toBeVisible();
   await page.keyboard.press('Tab');
   await expect(page.getByRole('link', { name: 'Ana içeriğe geç' })).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(page.locator('#content')).toBeFocused();
-  await page.locator('#nav a[data-key="satis"]').click();
+  await menudenSec(page, 'satis');
   const arama = page.locator('#pos-arama');
   await expect(arama).toBeVisible();
   await arama.focus();
@@ -117,10 +117,7 @@ test('menü seçilince yazı ve zemin aynı anda değişir (arada okunmaz renk g
   await page.goto(eczam.base);
   await expect(page.locator('#content .card').first()).toBeVisible();
   for (const ekran of ['ilaclar', 'raporlar']) {
-    if (await page.locator(`#nav-diger a[data-key="${ekran}"]`).count()) {
-      const diger = page.locator('#nav-diger');
-      if (!(await diger.evaluate((el) => el.open))) await page.locator('#nav-diger > summary').click();
-    }
+    await menuGrubunuAc(page, ekran);
     await page.locator(`#nav a[data-key="${ekran}"]`).hover();
     // Tıklamadan sonra 600 ms boyunca her fırsatta seçili ögenin yazı ve zemin rengi okunur
     const renkler = await page.evaluate(async (key) => {
@@ -149,7 +146,7 @@ test('menü seçilince yazı ve zemin aynı anda değişir (arada okunmaz renk g
   }
 });
 
-test('üst menü Diğer açılır listesi ve 1440 px altı kırılımlar taşmadan çalışır', async ({ page, eczam }) => {
+test('üst kategori sekmeleri ve 1440 px altı kırılımlar taşmadan çalışır', async ({ page, eczam }) => {
   await girisYap(page.request, eczam);
   await page.setViewportSize({ width: 1366, height: 768 });
   await page.goto(eczam.base);
@@ -161,15 +158,7 @@ test('üst menü Diğer açılır listesi ve 1440 px altı kırılımlar taşmad
   await menudenSec(page, 'raporlar');
   await expect(page.locator('#rapor-tip')).toBeVisible();
   await expect(page.locator('#nav a[data-key="raporlar"]')).toHaveClass(/active/);
-  await expect(page.locator('#nav-diger > summary')).toHaveClass(/aktif-grup/);
-  await expect(page.locator('#nav-diger')).not.toHaveAttribute('open', '');
-
-  const diger = page.locator('#nav-diger > summary');
-  await diger.press('Enter');
-  await expect(page.locator('#nav-diger')).toHaveAttribute('open', '');
-  await page.keyboard.press('Escape');
-  await expect(page.locator('#nav-diger')).not.toHaveAttribute('open', '');
-  await expect(diger).toBeFocused();
+  await expect(page.locator('#nav-kategoriler a[data-kategori="para"]')).toHaveAttribute('aria-current', 'true');
 
   await page.setViewportSize({ width: 1200, height: 768 });
   expect(await tasma()).toBeLessThanOrEqual(1);
@@ -178,7 +167,8 @@ test('üst menü Diğer açılır listesi ve 1440 px altı kırılımlar taşmad
   const menuAc = page.locator('#menu-ac-btn');
   await menuAc.press('Enter');
   await expect(menuAc).toHaveAttribute('aria-expanded', 'true');
-  await expect(page.locator('#nav a[data-key="raporlar"]')).toBeFocused();
+  await expect(page.locator('#tam-menu-ara')).toBeFocused();
+  await expect(page.locator('#tam-menu a[data-key="raporlar"]')).toHaveClass(/active/);
   await page.keyboard.press('Escape');
   await expect(menuAc).toHaveAttribute('aria-expanded', 'false');
   await expect(menuAc).toBeFocused();
@@ -190,15 +180,15 @@ test('üst menü Diğer açılır listesi ve 1440 px altı kırılımlar taşmad
   expect(panel.x + panel.width).toBeLessThanOrEqual(320);
 });
 
-test('dar ekran bildirimi yeni açılan menü çekmecesini kapatmaz', async ({ page, eczam }) => {
+test('dar ekran bildirimi yeni açılan tam ekran menüyü kapatmaz', async ({ page, eczam }) => {
   await girisYap(page.request, eczam);
   await page.setViewportSize({ width: 1200, height: 768 });
   await page.goto(eczam.base);
   const menuAc = page.locator('#menu-ac-btn');
-  await expect(page.locator('#nav a.active')).toHaveAttribute('aria-current', 'page');
+  await expect(page.locator('#nav-kategoriler a.active')).toHaveAttribute('aria-current', 'page');
   await menuAc.evaluate((dugme) => {
     const pencere = dugme.ownerDocument.defaultView;
-    const darEkran = pencere.matchMedia('(max-width: 1120px)');
+    const darEkran = pencere.matchMedia('(max-width: 767px)');
     // Boyut değiştiğinde resize, medya sorgusunun change olayından önce çalışır.
     pencere.addEventListener('resize', () => dugme.click(), { once: true });
     darEkran.addEventListener('change', () => {
@@ -209,41 +199,40 @@ test('dar ekran bildirimi yeni açılan menü çekmecesini kapatmaz', async ({ p
   await page.setViewportSize({ width: 320, height: 768 });
   await expect(menuAc).toHaveAttribute('data-kirilim-islendi', '1');
   await expect(menuAc).toHaveAttribute('aria-expanded', 'true');
-  await expect(page.locator('#nav a.active')).toBeFocused();
+  await expect(page.locator('#tam-menu-ara')).toBeFocused();
 
   await page.setViewportSize({ width: 1200, height: 768 });
   await expect(menuAc).toHaveAttribute('aria-expanded', 'false');
 });
 
-test('üst menü klasik görünümde boyut değişse de seçili ögenin zemini ve işareti ögeye bağlıdır', async ({ page, eczam }) => {
+test('menü klasik görünümde boyut değişse de seçili ögenin zemini ve alt çizgisi ögeye bağlıdır', async ({ page, eczam }) => {
   await page.addInitScript(() => globalThis.localStorage.setItem('eczanem-tasarim', 'klasik'));
   await girisYap(page.request, eczam);
   await page.goto(eczam.base);
-  await menudenSec(page, 'ilaclar');
-  const secili = page.locator('#nav a[data-key="ilaclar"]');
+  await menudenSec(page, 'stok');
+  const secili = page.locator('#nav a[data-key="stok"]');
   await expect(secili).toHaveAttribute('aria-current', 'page');
-  await expect(page.locator('#nav a.active')).toHaveAttribute('data-key', 'ilaclar');
+  await expect(page.locator('#nav a.active')).toHaveAttribute('data-key', 'stok');
   await page.evaluate(() => globalThis.document.fonts.ready);
   const stiller = () => secili.evaluate((el) => {
-    const gorunum = el.ownerDocument.defaultView;
-    const isaret = gorunum.getComputedStyle(el, '::after');
+    const s = el.ownerDocument.defaultView.getComputedStyle(el);
     return {
-      zemin: gorunum.getComputedStyle(el).backgroundColor,
-      isaret: isaret.backgroundColor,
-      isaretIcerigi: isaret.content
+      zemin: s.backgroundColor,
+      isaret: s.borderBottomColor,
+      isaretKalinlik: s.borderBottomWidth
     };
   });
   let once;
   await expect(async () => {
     once = await stiller();
     expect(once.zemin, 'seçili ögenin zemini').not.toBe('rgba(0, 0, 0, 0)');
-    expect(once.isaret, 'seçili ögenin işareti').not.toBe('rgba(0, 0, 0, 0)');
-    expect(once.isaretIcerigi, 'seçili ögenin ::after işareti').toBe('""');
+    expect(once.isaret, 'seçili ögenin alt çizgisi').not.toBe('rgba(0, 0, 0, 0)');
+    expect(once.isaretKalinlik, 'seçili ögenin alt çizgi kalınlığı').toBe('2px');
   }).toPass({ timeout: 5000 });
   const konum = await secili.boundingBox();
-  await page.locator('#nav a[data-key="anasayfa"]').evaluate((el) => {
-    const onceki = el.ownerDocument.defaultView.getComputedStyle(el).paddingRight;
-    el.style.paddingRight = `calc(${onceki} + 24px)`;
+  await page.locator('#nav a[data-key="ilaclar"]').evaluate((el) => {
+    const onceki = el.ownerDocument.defaultView.getComputedStyle(el).width;
+    el.style.width = `calc(${onceki} + 24px)`;
   });
   await expect.poll(async () => (await secili.boundingBox()).x).toBeGreaterThan(konum.x);
   expect(await stiller()).toEqual(once);
@@ -269,7 +258,7 @@ for (const rol of ['admin', 'eczaci']) {
     await page.setViewportSize({ width: 1366, height: 768 });
     await rolIleGir(page, eczam, rol);
     await page.goto(eczam.base);
-    await expect(page.locator('#nav a[data-key="anasayfa"]')).toBeVisible();
+    await expect(page.locator('#nav-kategoriler a[data-kategori="anasayfa"]')).toBeVisible();
     const menu = await page.evaluate(() => NAV.filter((n) => menuIcinRolUygunMu(n)).map((n) => n.key));
     expect(menu.length).toBeGreaterThan(20);
 

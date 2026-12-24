@@ -1,3 +1,4 @@
+/* global SayfaIsleri */
 (function () {
   let liste = [];
   let ekip = [];
@@ -80,10 +81,9 @@
 
       container.innerHTML = `
         <div class="toolbar" style="flex-wrap:wrap">
-          <button type="button" class="secondary" data-suz="" aria-pressed="${!suzgec}" ${!suzgec ? 'style="outline:2px solid var(--primary)"' : ''}>Tümü</button>
-          ${Object.entries(etiketler).map(([k, ad]) => `<button type="button" class="secondary" data-suz="${k}" aria-pressed="${suzgec === k}" ${suzgec === k ? 'style="outline:2px solid var(--primary)"' : ''}>${UI.esc(ad)}</button>`).join('')}
-          <div class="spacer"></div>
-          <button id="yeni-gorev-btn">+ Yeni Görev</button>
+          <button type="button" class="secondary" data-suz="" aria-pressed="${!suzgec}">Tümü</button>
+          ${Object.entries(etiketler).map(([k, ad]) => `<button type="button" class="secondary" data-suz="${k}" aria-pressed="${suzgec === k}">${UI.esc(ad)}</button>`).join('')}
+          <div class="sayfa-ustu-eylem"><button id="yeni-gorev-btn">Yeni görev</button></div>
         </div>
         <div class="stat-row">
           <div class="stat-tile c-amber"><div class="label">Bekleyen</div><div class="value">${bekleyenler.length}</div></div>
@@ -95,7 +95,8 @@
         </div>
       `;
 
-      document.getElementById('yeni-gorev-btn').addEventListener('click', UI.kilitli(() => {
+      const ustMenu = SayfaIsleri.ustEylem?.(container) || container;
+      ustMenu.querySelector('#yeni-gorev-btn').addEventListener('click', UI.kilitli(() => {
         const modal = UI.openModal(formHtml());
         modal.querySelector('[data-action="kapat"]').addEventListener('click', () => UI.closeModal(modal));
         modal.querySelector('#gorev-form').addEventListener('submit', UI.kilitli(async (e) => {

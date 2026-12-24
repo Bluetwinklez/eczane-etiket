@@ -36,7 +36,7 @@ for (const [rol, etiket] of [['admin', 'Yönetici'], ['eczaci', 'Eczacı'], ['ka
       if (rozet) await page.reload();
       else await page.goto(eczam.base + '/#anasayfa');
       await bildirim;
-      const stokRozeti = page.locator('[data-sekme-sayac="ilaclar"]');
+      const stokRozeti = page.locator('[data-kategori-sayac="stok"]');
       if (rozet) await expect(stokRozeti).toHaveText('99+');
       else await expect(stokRozeti).toBeHidden();
 
@@ -45,7 +45,7 @@ for (const [rol, etiket] of [['admin', 'Yönetici'], ['eczaci', 'Eczacı'], ['ka
         for (const tema of ['light', 'dark']) {
           await page.locator('html').evaluate((html, deger) => { html.dataset.theme = deger; }, tema);
           const cakismalar = await page.locator('.ust-nav').evaluate((nav) => {
-            const secici = '.marka, #nav > a, #nav-diger > summary, .ust-sag :is(button, .durum-ozet)';
+            const secici = '.marka, #nav-kategoriler > a, #nav > a, #nav-diger summary, .ust-sag :is(button, .durum-ozet)';
             const kutular = [...nav.querySelectorAll(secici)]
               .filter((el) => el.getClientRects().length && getComputedStyle(el).visibility === 'visible')
               .map((el) => ({ ad: el.id || el.textContent.trim(), kutu: el.getBoundingClientRect() }));
@@ -104,18 +104,21 @@ test('toast sayfa eylemlerinin altında görünür ve bildirim türleri farklı 
   expect(new Set(renkler).size).toBe(3);
 });
 
-test('yüzen düğmeler alt gezinmenin üstünde kalır ve modal açılınca gizlenir', async ({ page, eczam }) => {
-  await page.setViewportSize({ width: 790, height: 720 });
+test('asistan düğmesi alt gezinmeyle çakışmaz ve modal açılınca gizlenir', async ({ page, eczam }) => {
+  await page.setViewportSize({ width: 760, height: 720 });
   await girisYap(page.request, eczam);
   await page.goto(eczam.base + '/#anasayfa');
-  const dugmeler = ['#hs-fab', '#asistan-ac'].map((secici) => page.locator(secici));
+  // Yüzen "Hızlı satış" düğmesi kalktı; menünün altındadır. Asistan düğmesi alt gezinmenin yanında ya da üstünde durur.
+  await expect(page.locator('#hs-fab')).toBeHidden();
+  await expect(page.locator('#nav-hizli-satis')).toHaveCount(1);
+  const dugmeler = [page.locator('#asistan-ac')];
   const altCubuk = page.locator('#alt-cubuk');
   await expect(altCubuk).toBeVisible();
   const cubuk = await altCubuk.boundingBox();
   for (const dugme of dugmeler) {
     await expect(dugme).toBeVisible();
     const kutu = await dugme.boundingBox();
-    expect(kutu.y + kutu.height).toBeLessThanOrEqual(cubuk.y);
+    expect(kutu.y + kutu.height <= cubuk.y || kutu.x >= cubuk.x + cubuk.width).toBe(true);
   }
   await page.evaluate(() => {
     void UI.onay('Deneme işlemi');
@@ -141,9 +144,10 @@ test('stok listesindeki Kritik stok rozeti gece temasında WCAG AA kontrastını
 });
 
 test('fatura formunun sonuna kaydırınca alanlar yüzen düğmelerin üstünde kalır', async ({ page, eczam }) => {
-  await page.setViewportSize({ width: 790, height: 720 });
+  await page.setViewportSize({ width: 760, height: 720 });
   await girisYap(page.request, eczam);
   await page.goto(eczam.base + '/#faturalar');
+  await page.locator('#fa-ekle > summary').click();
   await page.locator('#fa-elle').click();
   const form = page.locator('#fa-form');
   await expect(form.locator('[name=vade_tarihi]')).toBeVisible();
@@ -153,7 +157,7 @@ test('fatura formunun sonuna kaydırınca alanlar yüzen düğmelerin üstünde 
     icerik.scrollTop = icerik.scrollHeight;
   });
   const kaydet = await form.locator('button[type=submit]:not([data-onay])').boundingBox();
-  for (const secici of ['#hs-fab', '#asistan-ac']) {
+  for (const secici of ['#asistan-ac', '#alt-cubuk']) {
     const dugme = await page.locator(secici).boundingBox();
     expect(kaydet.y + kaydet.height).toBeLessThanOrEqual(dugme.y);
   }

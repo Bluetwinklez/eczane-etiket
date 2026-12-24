@@ -1,6 +1,6 @@
 // Eczam Mobil servis calisani: uygulama kabugu onbelleklenir (cevrimdisi acilir),
 // kamera/OCR gibi agir kutuphaneler ilk kullanimda tembel yuklenip onbelleklenir.
-const SURUM = 'eczanem-mobil-v96';
+const SURUM = 'eczanem-mobil-v98';
 // Kabuk içerik sürümü sunucuda hesaplanır. Model/çalışma zamanı değişince bu ek de artırılır.
 const OCR_ONBELLEK = `${SURUM}-ocr-pp5-ort1311-v1`;
 const OCR_ISCI = '/mobil/ocr-isci.js';
@@ -19,7 +19,7 @@ const KABUK = [
   '/mobil/kampanya-hesap.js', '/mobil/mobil-katalog.js', '/mobil/sayi-oku.js', '/mobil/mobil-dil.js', '/mobil/baglanti-deposu.js', '/mobil/manifest.webmanifest',
   '/mobil/ikonlar/ikon-192.png', '/mobil/fatura-gorsel-kalitesi.js',
   '/mobil/fatura-gonderim.js', '/mobil/fatura-kalem-kart.js', '/mobil/fatura-islemleri.js', '/mobil/fatura-eslestirme.js',
-  '/mobil/fatura-taslak.js',
+  '/mobil/fatura-taslak.js', '/mobil/faturalar.js',
   '/mobil/fatura-cevrimdisi.js',
   '/mobil/gs1.js', '/mobil/raf-sayim-cekirdek.js', '/mobil/raf-sayim-tarayici.js', '/mobil/raf-sayim-worker.js', '/mobil/raf-sayim.js',
   '/img/logo-isaret.svg', '/favicon.svg',

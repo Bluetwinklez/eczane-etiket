@@ -45,6 +45,7 @@ test('Android: izin yalnız açma düğmesiyle istenir, kayıt ve kapatma çalı
   await girisYap(page.request, eczam);
   await page.goto(eczam.base + '/mobil/#/profil');
   const kart = page.locator('#p-push');
+  await kart.locator('summary').click(); // ayar kapalı başlık altında
   await expect(kart.getByRole('button', { name: 'Bu telefonda bildirimleri aç' })).toBeVisible();
   expect(await page.evaluate(() => globalThis.kanalIslemleri)).not.toContain('bildirim-izin');
   const kayit = page.waitForResponse((r) => r.url().endsWith('/api/bildirim-cihazlari') && r.request().method() === 'POST');

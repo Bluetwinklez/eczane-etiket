@@ -180,14 +180,16 @@ test('mobil son faturalar mükerreri aslına bağlar; toplam ve gecikmiş sayıs
     VALUES (1,'foto','okundu','SENTETİK-ASIL',110,'2020-01-01','2020-01-02','vadeli')`).run().lastInsertRowid);
   db.prepare(`INSERT INTO faturalar(sube_id,kaynak,durum,hata,toplam,tarih,vade_tarihi,odeme_sekli)
     VALUES (1,'foto','hata',?,999,'2020-01-01','2020-01-02','vadeli')`).run(`Bu belge #${asil} numaralı faturayla eşleşiyor.`);
-  await page.goto(eczam.base + '/mobil/#/fatura-tara');
-  const satir = page.locator('.ft-fatura-oge').filter({ hasText: 'Mükerrer belge' });
+  await page.goto(eczam.base + '/mobil/#/faturalar');
+  const satir = page.locator('.fl-satir').filter({ hasText: 'Mükerrer belge' });
   await expect(satir).toBeVisible();
   await expect(satir).not.toContainText(/Okunamadı|kalem|999/);
   const detay = page.waitForResponse(eczam.base + `/api/faturalar/${asil}`);
-  await satir.getByRole('button', { name: `Mevcut faturayı aç (#${asil})` }).tap();
+  await expect(satir).toContainText(`Asıl fatura #${asil}`);
+  await satir.locator('.fl-ac').tap();
   expect((await detay).status()).toBe(200);
   await page.locator('.ft-kalem-pencere').getByRole('button', { name: 'Kapat', exact: true }).tap();
+  await page.locator('[data-suzgec="odenmemis"]').tap();
   await expect(page.locator('#ft-odeme-ozet')).toContainText('1 fatura');
   await expect(page.locator('#ft-odeme-ozet')).not.toContainText('999');
   const ozet = await (await page.request.get(eczam.base + '/api/faturalar/ozet')).json();
@@ -248,7 +250,7 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 320, height: 568 }
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
     const ekranlar = [
       ['ozet', '.selam-bar'], ['urunler', '#u-ara'],
-      ['satis', '#grafik'], ['hizli-satis', '#ua-ara'], ['iade', 'h1', 'İade'], ['fatura-tara', '#ft-gonder'],
+      ['satis', '#grafik'], ['hizli-satis', '#ua-ara'], ['iade', 'h1', 'İade'], ['fatura-tara', '#ft-cek'],
       ['siparisler', '#sp-liste'], ['mal-kabul', '#mk-ara'], ['kasa', 'h1', 'Günün Kasası'], ['gun-sonu', '#gs-paylas'],
       ['muhasebe', '[data-donem="ay"]'], ['musteriler', 'h1', 'Müşteriler'], ['hatirlatma', 'h1', 'İlaç Hatırlatmaları'],
       ['gorevler', '#g-yeni'], ['bildirim', '#sicaklik-ac'], ['asistan', '.ai-kutu'],
@@ -288,8 +290,8 @@ test('390 pikselde kalem odağı korunur ve çevrimdışı taslak diğer cihazı
   const kalem = db.prepare('INSERT INTO fatura_kalemleri (fatura_id, sira, urun_adi, miktar) VALUES (?, 1, ?, 1)')
     .run(id, 'Deneme Urun 1');
 
-  await page.reload();
-  await page.getByRole('button', { name: 'DENEME-22 kalemlerini incele' }).click();
+  await page.goto(eczam.base + '/mobil/#/faturalar');
+  await page.locator('.fl-ac', { hasText: 'DENEME-22' }).click();
   const kartlar = page.getByRole('dialog', { name: 'DENEME-22 fatura kalemleri' });
   const belgeBtn = kartlar.getByRole('button', { name: 'Belgeyi göster' });
   await belgeBtn.focus();
@@ -417,7 +419,7 @@ test('özet yüklenirken oturum biterse mobil giriş hatasız açılır', async 
   page.on('pageerror', (hata) => hatalar.push(hata.message));
   await girisYap(page.request, eczam);
   await page.route('**/api/hedefler/aktif', (route) => route.fulfill({ status: 401, json: { error: 'Oturum sona erdi' } }));
-  await page.goto(eczam.base + '/mobil/#/ozet');
+  await page.goto(eczam.base + '/mobil/#/satis'); // aylık hedef satış ayrıntılarına taşındı
   await expect(page).toHaveURL(/#\/giris$/);
   await page.getByRole('button', { name: 'Kullanıcı adı ve şifreyle gir' }).click();
   await expect(page.locator('#giris-form')).toBeVisible();
@@ -502,7 +504,8 @@ test('Mobil Fatura Tara seçili yerel OCR ile fotoğrafı ve okunan kalemleri ka
     return tuval.toDataURL('image/png').split(',')[1];
   });
   await page.locator('#ft-galeri').setInputFiles({ name: 'deneme.png', mimeType: 'image/png', buffer: Buffer.from(resim, 'base64') });
-  const yerel = page.getByLabel('Telefonda yerel OCR ile oku');
+  await page.locator('#ft-secenek > summary').click();
+  const yerel = page.getByLabel('Telefonda oku');
   const dis = page.locator('#ft-dis-okuma');
   await yerel.check();
   await dis.check();
@@ -551,6 +554,7 @@ test('iPhone görünümünde fatura fotoğrafı sunucuya gönderilir', async ({ 
   await page.locator('#ft-galeri').setInputFiles({ name: 'deneme.png', mimeType: 'image/png', buffer: Buffer.from(resim, 'base64') });
   await expect(page.locator('#ft-gonder')).toBeEnabled();
   // Bu akış yapay zekâ okumasını da içerir: belge için dış aktarım onayı verilir
+  await page.locator('#ft-secenek > summary').click();
   await page.locator('#ft-dis-okuma').check();
   await page.locator('#ft-gonder').click();
   await expect(page.locator('#ft-son')).toContainText('E2E-DEMO');
@@ -600,6 +604,7 @@ test('iPhone Fatura Tara dış aktarım onay kutusu: işaretsizken belge yalnız
 
   // İşaretli: onay bu belgeyle gider, belge okunur; kutu gönderimden sonra temizlenir
   await page.locator('#ft-galeri').setInputFiles({ name: 'onayli.png', mimeType: 'image/png', buffer: Buffer.from(await resim('Onayli'), 'base64') });
+  await page.locator('#ft-secenek > summary').click();
   await onay.check();
   await page.locator('#ft-gonder').click();
   await expect(page.locator('#ft-son')).toContainText('E2E-DEMO');
@@ -693,8 +698,8 @@ test('mobilde fatura kalemleri ve kontrol uyarıları ayrı kartlarda incelenir'
   kalemEkle.run(id, 1, urun.ad, '1234567890128', urun.id);
   kalemEkle.run(id, 2, 'Deneme <em>ürünü</em>', null, null);
   db.prepare('UPDATE fatura_kalemleri SET parti_no = ?, skt = ? WHERE fatura_id = ? AND sira = 2').run('LOT-26', '2028-06-30', id);
-  await page.goto(eczam.base + '/mobil/#/fatura-tara');
-  const ac = page.getByRole('button', { name: /KART-E2E kalemlerini incele/ });
+  await page.goto(eczam.base + '/mobil/#/faturalar');
+  const ac = page.locator('.fl-ac', { hasText: 'KART-E2E' });
   await ac.click();
   const pencere = page.getByRole('dialog', { name: /KART-E2E fatura kalemleri/ });
   await expect(pencere).toBeVisible();
@@ -727,8 +732,8 @@ test('mobilde fatura kalemi karttan duzenlenip kaydedilir ve kontrol uyarisi kal
     (fatura_id, sira, urun_adi, barkod, miktar, mf, birim_fiyat, kdv_orani, kdv_tutari, tutar, ilac_id)
     VALUES (?, 1, ?, NULL, 2, 0, 50, 10, 8, 80, NULL)`).run(id, urun.ad);
 
-  await page.goto(eczam.base + '/mobil/#/fatura-tara');
-  await page.getByRole('button', { name: /DUZEN-E2E kalemlerini incele/ }).click();
+  await page.goto(eczam.base + '/mobil/#/faturalar');
+  await page.locator('.fl-ac', { hasText: 'DUZEN-E2E' }).click();
   const pencere = page.getByRole('dialog', { name: /DUZEN-E2E fatura kalemleri/ });
   await expect(pencere).toBeVisible();
   await expect(pencere.getByText('Kontrol gerekli')).toBeVisible();
@@ -773,8 +778,8 @@ test('mobilde fatura kalemleri penceresinden tek dokunusla fatura onaylanir', as
     (fatura_id, sira, urun_adi, barkod, miktar, mf, birim_fiyat, kdv_orani, kdv_tutari, tutar, ilac_id)
     VALUES (?, 1, ?, ?, 2, 0, 50, 10, 10, 100, ?)`).run(id, urun.ad, urun.barkod, urun.id);
 
-  await page.goto(eczam.base + '/mobil/#/fatura-tara');
-  await page.getByRole('button', { name: /ONAY-E2E kalemlerini incele/ }).click();
+  await page.goto(eczam.base + '/mobil/#/faturalar');
+  await page.locator('.fl-ac', { hasText: 'ONAY-E2E' }).click();
   const pencere = page.getByRole('dialog', { name: /ONAY-E2E fatura kalemleri/ });
   await expect(pencere).toBeVisible();
 
@@ -798,18 +803,18 @@ test('mobilde stoğa al: adla eşleşen depo onay ister, eşleşmeyen depoda ted
   for (const [no, ad] of [['ADLA-E2E', 'Adla Eşleşen Depo'], ['BORCSUZ-E2E', 'Kayıtsız Sentetik Firma']]) {
     const id = Number(db.prepare(`INSERT INTO faturalar (sube_id, kaynak, durum, tedarikci_ad, tedarikci_vkn, fatura_no, tarih, toplam, kdv_haric, kdv, para_birimi, belge_tipi, belge_turu)
       VALUES (1, 'elle', 'onaylandi', ?, '9876543210', ?, '2026-12-10', 110, 100, 10, 'TRY', 'alis', 'alis')`).run(ad, no).lastInsertRowid);
-    db.prepare(`INSERT INTO fatura_kalemleri (fatura_id, sira, urun_adi, barkod, miktar, mf, birim_fiyat, kdv_orani, kdv_tutari, tutar, ilac_id)
-      VALUES (?, 1, ?, ?, 2, 0, 50, 10, 10, 100, ?)`).run(id, urun.ad, urun.barkod, urun.id);
+    db.prepare(`INSERT INTO fatura_kalemleri (fatura_id, sira, urun_adi, barkod, miktar, mf, birim_fiyat, kdv_orani, kdv_tutari, tutar, ilac_id, skt)
+      VALUES (?, 1, ?, ?, 2, 0, 50, 10, 10, 100, ?, '2029-05-31')`).run(id, urun.ad, urun.barkod, urun.id);
   }
   const kabul = (no) => db.prepare('SELECT m.tedarikci_id FROM mal_kabulleri m JOIN faturalar f ON f.id = m.fatura_id WHERE f.fatura_no = ?').get(no);
   const ac = async (no) => {
-    await page.getByRole('button', { name: new RegExp(`${no} kalemlerini incele`) }).click();
+    await page.locator('.fl-ac', { hasText: no }).click();
     return page.getByRole('dialog', { name: new RegExp(`${no} fatura kalemleri`) });
   };
   const sorular = [];
   let yanit = false;
   page.on('dialog', (d) => { sorular.push(d.message()); return yanit ? d.accept() : d.dismiss(); });
-  await page.goto(eczam.base + '/mobil/#/fatura-tara');
+  await page.goto(eczam.base + '/mobil/#/faturalar');
 
   let pencere = await ac('ADLA-E2E');
   const stogaAl = pencere.getByRole('button', { name: 'Stoğa al' });
@@ -856,8 +861,8 @@ test('mobilde fatura kalemleri penceresinden satir eklenip silinir', async ({ pa
     (fatura_id, sira, urun_adi, miktar, mf, birim_fiyat, kdv_orani, kdv_tutari, tutar)
     VALUES (?, 1, 'İlk Kalem', 1, 0, 50, 10, 5, 50)`).run(id);
 
-  await page.goto(eczam.base + '/mobil/#/fatura-tara');
-  await page.getByRole('button', { name: /EKLE-SIL-E2E kalemlerini incele/ }).click();
+  await page.goto(eczam.base + '/mobil/#/faturalar');
+  await page.locator('.fl-ac', { hasText: 'EKLE-SIL-E2E' }).click();
   const pencere = page.getByRole('dialog', { name: /EKLE-SIL-E2E fatura kalemleri/ });
   await expect(pencere).toBeVisible();
 
@@ -926,8 +931,8 @@ test('mobilde fatura kalemleri penceresi eşzamanlı düzenleme, bekleyen PUT ve
     return route.continue();
   });
 
-  await page.goto(eczam.base + '/mobil/#/fatura-tara');
-  const ac = page.getByRole('button', { name: /KILIT-E2E kalemlerini incele/ });
+  await page.goto(eczam.base + '/mobil/#/faturalar');
+  const ac = page.locator('.fl-ac', { hasText: 'KILIT-E2E' });
   await ac.click();
   const pencere = page.getByRole('dialog', { name: /KILIT-E2E fatura kalemleri/ });
   await expect(pencere).toBeVisible();
@@ -1048,6 +1053,7 @@ test('iPhone görünümünde PDF fatura eklenir; listede küçük resim, dokunun
   await expect(onceki).toBeDisabled();
   const istek = page.waitForRequest((r) => r.method() === 'POST' && new URL(r.url()).pathname === '/api/faturalar');
   // Bu akış yapay zekâ okumasını da içerir: belge için dış aktarım onayı verilir
+  await page.locator('#ft-secenek > summary').click();
   await page.locator('#ft-dis-okuma').check();
   await page.locator('#ft-gonder').click();
   expect((await istek).postDataJSON().sayfalar).toEqual([ilkSira[1], ilkSira[0]]);
@@ -1168,6 +1174,8 @@ test('telefon şifresiz bağlanır: kod gösterir, bilgisayarda "İzin ver" deni
   const pcSayfa = await pc.newPage();
   await girisYap(pcSayfa.request, eczam);
   await pcSayfa.goto(eczam.base + '/#anasayfa');
+  // İstek bildirimdeki düğmeyle açılır
+  await pcSayfa.locator('.eslesme-bildirim').getByRole('button', { name: 'Göster' }).click({ timeout: 10000 });
   const pencere = pcSayfa.locator('.modal', { hasText: 'Telefon bağlanmak istiyor' });
   await expect(pencere).toBeVisible({ timeout: 10000 });
   await expect(pencere.locator('.eslesme-pc-kod')).toHaveText(telefondaki);
@@ -1199,8 +1207,8 @@ test('iPhone Fatura Tara listesinde iade ve önceki faturadan bağlanan ürün r
   const id = Number(vt.prepare("INSERT INTO faturalar (sube_id, kaynak, durum, tedarikci_ad, fatura_no, tarih, toplam, belge_tipi) VALUES (1, 'xml', 'okundu', 'Rozet Deposu', 'IADE-77', '2026-12-01', 50, 'iade')").run().lastInsertRowid);
   vt.prepare("INSERT INTO fatura_kalemleri (fatura_id, sira, urun_adi, ilac_id, ilac_kaynak) VALUES (?, 1, 'Hafiza urunu', 1, 'hafiza')").run(id);
   await girisYap(page.request, eczam);
-  await page.goto(eczam.base + '/mobil/#/fatura-tara');
-  const satir = page.locator('#ft-son .satir', { hasText: 'IADE-77' });
+  await page.goto(eczam.base + '/mobil/#/faturalar');
+  const satir = page.locator('.fl-satir', { hasText: 'IADE-77' });
   await expect(satir.locator('.ft-iade')).toHaveText('İade');
   await expect(satir.locator('.ft-hafiza')).toContainText('1 ürün önceki faturadan');
   await expect(satir).toContainText('−');
@@ -1252,6 +1260,7 @@ test('iPhone Fatura Tara sayfasında portre fotoğraf 90° saat yönünde dönd�
 
   const istekSozu = page.waitForRequest((req) => req.url().endsWith('/api/faturalar') && req.method() === 'POST');
   // Bu akış yapay zekâ okumasını da içerir: belge için dış aktarım onayı verilir
+  await page.locator('#ft-secenek > summary').click();
   await page.locator('#ft-dis-okuma').check();
   await page.locator('#ft-gonder').click();
   const istek = await istekSozu;
@@ -1332,6 +1341,7 @@ test('iPhone Fatura Tara seçilen sayfa aynı oturumda korunur, çıkış yapıp
   await expect(page.locator('#ft-sayfalar img').first()).toHaveAttribute('src', ilkSayfaSrc);
   await expect(page.locator('#ft-gonder')).toBeEnabled();
 
+  await page.getByRole('link', { name: 'Ana Sayfa' }).click(); // profil ana sayfadan açılır
   await page.getByRole('link', { name: 'Profil' }).click();
   await expect(page).toHaveURL(/#\/profil/);
   await page.getByRole('button', { name: 'Çıkış yap' }).click();
@@ -1349,7 +1359,7 @@ test('iPhone Fatura Tara seçilen sayfa aynı oturumda korunur, çıkış yapıp
   await expect(page.locator('#ft-sayfalar .ft-sayfa')).toHaveCount(0);
   await expect(page.locator('#ft-sayfalar img')).toHaveCount(0);
   await expect(page.locator('#ft-gonder')).toBeDisabled();
-  await expect(page.locator('#ft-gonder')).toHaveText('Web panele gönder');
+  await expect(page.locator('#ft-gonder')).toHaveText('Gönder');
   expect(hatalar).toEqual([]);
 });
 
@@ -1463,6 +1473,7 @@ test('iPhone Fatura Tara görüntüleyicide yüklenemeyen sayfa hata verir ve te
   ]);
   await expect(page.locator('#ft-sayfalar .ft-sayfa')).toHaveCount(2);
   // Bu akış yapay zekâ okumasını da içerir: belge için dış aktarım onayı verilir
+  await page.locator('#ft-secenek > summary').click();
   await page.locator('#ft-dis-okuma').check();
   await page.locator('#ft-gonder').click();
   const satir = page.locator('#ft-son [data-fatura]').first();
@@ -1541,8 +1552,8 @@ test('iPhone fatura kalemleri penceresi geçici hatada aynı pencerede tekrar de
     await route.continue();
   });
 
-  await page.goto(eczam.base + '/mobil/#/fatura-tara');
-  const ac = page.getByRole('button', { name: /TEKRAR-E2E kalemlerini incele/ });
+  await page.goto(eczam.base + '/mobil/#/faturalar');
+  const ac = page.locator('.fl-ac', { hasText: 'TEKRAR-E2E' });
   await ac.click();
   const pencere = page.getByRole('dialog', { name: /TEKRAR-E2E fatura kalemleri/ });
   await expect(pencere).toBeVisible();
@@ -2202,7 +2213,8 @@ test('iPhone Fatura Tara yerel OCR sürerken Özet ekranına gidip dönülünce 
     buffer: Buffer.from(resim, 'base64')
   });
   await expect(page.locator('#ft-sayfalar .ft-sayfa')).toHaveCount(1);
-  await page.getByLabel('Telefonda yerel OCR ile oku').check();
+  await page.locator('#ft-secenek > summary').click();
+  await page.getByLabel('Telefonda oku').check();
 
   const faturaNo = 'MOBOCR202600001';
   await page.evaluate((no) => {
@@ -2260,7 +2272,7 @@ test('iPhone Fatura Tara yerel OCR sürerken Özet ekranına gidip dönülünce 
   await expect(page.locator('#ft-sayfalar img')).toHaveCount(0);
   await expect(page.locator('#ft-gonderim-durum')).toContainText('web panele gönderildi');
   await expect(page.locator('#ft-gonder')).toBeDisabled();
-  await expect(page.locator('#ft-gonder')).toHaveText('Web panele gönder');
+  await expect(page.locator('#ft-gonder')).toHaveText('Gönder');
   await expect(page.locator('#ft-son')).toContainText(faturaNo);
   expect(postSayisi).toBe(1);
   expect(eczam.veritabani.prepare('SELECT okuyan FROM faturalar WHERE fatura_no = ?').get(faturaNo).okuyan).toBe('yerel-ocr');
@@ -2290,7 +2302,8 @@ test('iPhone Fatura Tara yerel OCR sürerken çıkış yapılırsa eski OCR sonu
     buffer: Buffer.from(resim, 'base64')
   });
   await expect(page.locator('#ft-sayfalar .ft-sayfa')).toHaveCount(1);
-  await page.getByLabel('Telefonda yerel OCR ile oku').check();
+  await page.locator('#ft-secenek > summary').click();
+  await page.getByLabel('Telefonda oku').check();
 
   const faturaNo = 'MOBOCRCKS202601';
   await page.evaluate((no) => {
@@ -2317,6 +2330,7 @@ test('iPhone Fatura Tara yerel OCR sürerken çıkış yapılırsa eski OCR sonu
   await page.locator('#ft-gonder').click();
   await expect.poll(() => page.evaluate(() => globalThis.__ocrCikisBekleyenler.length)).toBe(1);
 
+  await page.getByRole('link', { name: 'Ana Sayfa' }).click(); // profil ana sayfadan açılır
   await page.getByRole('link', { name: 'Profil' }).click();
   await expect(page).toHaveURL(/#\/profil/);
   await page.getByRole('button', { name: 'Çıkış yap' }).click();
@@ -2842,7 +2856,7 @@ test.describe(() => {
     await page.goto(eczam.base + '/mobil/#/ozet');
     // İlk rozet yanıtı işlenmeden saklamak, görünürlükte yeni isteğin devam
     // eden istek sanılıp atlanmasına yol açar. Süre yerine sonucunu bekle.
-    await expect(page.locator('#alt-gezinme [data-sekme=bildirim] .sayi')).toHaveText('7');
+    await expect(page.locator('#uygulama header .zil .sayi')).toHaveText('7');
     await sekmeGorunur(page, false);
     await page.clock.fastForward('20:00');
     oturumBitti = true;
@@ -2870,7 +2884,7 @@ test('TEST 12: mobil Fatura Tara ekranı 390 ve 768 pikselde, açık ve koyu tem
 
     for (const [width, height] of [[390, 844], [768, 1024]]) {
       await page.setViewportSize({ width, height });
-      await expect(page.locator('#ft-gonder')).toBeVisible();
+      await expect(page.locator('#ft-cek')).toBeVisible();
       const tasma = await page.evaluate(() => globalThis.document.documentElement.scrollWidth - globalThis.document.documentElement.clientWidth);
       expect(tasma, `mobil ${tema} ${width}px taşma`).toBeLessThanOrEqual(4);
     }
@@ -2959,6 +2973,7 @@ Genel Toplam: 550,00 TL` };
     return c.toDataURL('image/png').split(',')[1];
   });
   await page.locator('#ft-galeri').setInputFiles({ name: 'stok.png', mimeType: 'image/png', buffer: Buffer.from(resim, 'base64') });
+  await page.locator('#ft-secenek > summary').click();
   await page.locator('#ft-yerel-ocr').check();
   await page.locator('#ft-gonder').click();
   await expect(page.locator('#ft-son')).toContainText('STK2026000000001');
@@ -2987,8 +3002,8 @@ test('telefonda kalem kaydı PSF değerlerini korur; revizyon çakışmasından 
   ekle.run(id, 2, 'Deneme Urun B', 90);
   const psf = () => db.prepare('SELECT psf FROM fatura_kalemleri WHERE fatura_id = ? ORDER BY sira').all(id).map((k) => k.psf);
 
-  await page.reload();
-  await page.getByRole('button', { name: 'PSF-E2E kalemlerini incele' }).click();
+  await page.goto(eczam.base + '/mobil/#/faturalar');
+  await page.locator('.fl-ac', { hasText: 'PSF-E2E' }).click();
   const kartlar = page.getByRole('dialog', { name: 'PSF-E2E fatura kalemleri' });
   // B1: tek satıra parti yazılıp kaydedilince iki satırın PSF'si de durur
   await kartlar.getByRole('button', { name: 'Düzenle' }).first().click();
@@ -3059,8 +3074,8 @@ test('telefonda eşleşmeyen satırlar ürüne bağlanır, fatura yeniden onayla
   const yanit = (yontem, son) => page.waitForResponse((r) => r.request().method() === yontem && new URL(r.url()).pathname.endsWith(son));
 
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto(eczam.base + '/mobil/#/fatura-tara');
-  await page.getByRole('button', { name: 'ESLE-E2E kalemlerini incele' }).click();
+  await page.goto(eczam.base + '/mobil/#/faturalar');
+  await page.locator('.fl-ac', { hasText: 'ESLE-E2E' }).click();
   const pencere = page.getByRole('dialog', { name: 'ESLE-E2E fatura kalemleri' });
   await pencere.getByRole('button', { name: 'Stoğa al' }).click();
   await expect(pencere.locator('.ft-esle-durum')).toContainText('2 satır katalogla eşleşmedi');
@@ -3131,8 +3146,8 @@ test('telefonda fatura bilgileri düzeltilir, uyarı görünür, çakışmada g�
   const put = () => page.waitForResponse((r) => r.request().method() === 'PUT' && new URL(r.url()).pathname === `/api/faturalar/${id}`);
 
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto(eczam.base + '/mobil/#/fatura-tara');
-  await page.getByRole('button', { name: 'BASLIK-E2E kalemlerini incele' }).click();
+  await page.goto(eczam.base + '/mobil/#/faturalar');
+  await page.locator('.fl-ac', { hasText: 'BASLIK-E2E' }).click();
   const pencere = page.getByRole('dialog', { name: 'BASLIK-E2E fatura kalemleri' });
   const degistir = pencere.getByRole('button', { name: 'Fatura bilgilerini değiştir' });
   await degistir.click();

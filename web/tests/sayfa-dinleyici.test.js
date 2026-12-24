@@ -19,6 +19,7 @@ test('Escape/"/" gibi belge dinleyicileri sayfadan çıkınca kalkar, saklanan s
   const kabuk = runInNewContext(kaynak.slice(kaynak.indexOf('const SAKLI_SAYFALAR'), kaynak.indexOf('async function init()')) + `
     const escDinle = () => {};
     globalThis.AnaSayfaView = {
+      panoDegistir: () => false,
       render: (kok) => {
         SayfaIsleri.belgeDinleyicisi(kok, 'keydown', escDinle);
         return UI.surenIstek;
@@ -27,7 +28,7 @@ test('Escape/"/" gibi belge dinleyicileri sayfadan çıkınca kalkar, saklanan s
     ({ rotayiRenderEt, SAKLI_SAYFALAR, escDinle, aktif: () => aktifSayfa });
   `, {
     document: {
-      getElementById: (id) => (id === 'content' ? content : id === 'sakli-sayfalar' ? kutu : {}),
+      getElementById: (id) => (id === 'content' ? content : id === 'sakli-sayfalar' ? kutu : { replaceChildren() {} }),
       querySelectorAll: () => [],
       createElement: () => ({ dataset: {}, attachShadow: () => ({ appendChild() {}, append() {}, host: { remove() {} } }) }),
       body: { insertBefore() {}, appendChild() {} },

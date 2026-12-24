@@ -97,7 +97,7 @@ test('1366 piksel: sağ panel karta tıklayınca sağdan açılır, Esc ile kapa
   vt.prepare("INSERT INTO satis_kalemleri (satis_id, ilac_id, ilac_adi, adet, birim_fiyat, alis_fiyati, ara_toplam) VALUES (?, 1, 'X', 1, 12.5, 1, 12.5)").run(sid);
   await girisYap(page.request, eczam);
   await page.setViewportSize({ width: 1366, height: 768 });
-  await page.goto(eczam.base + '/#anasayfa');
+  await page.goto(eczam.base + '/#anasayfa?pano=banko');
   const panel = page.locator('#v15-ins');
   await expect(panel).toBeHidden();
   const kart = page.locator(`.v15-card[data-kid="satis-${sid}"]`);
@@ -127,13 +127,13 @@ test('1366 piksel: sağ panel karta tıklayınca sağdan açılır, Esc ile kapa
 test('yüzen "Hızlı satış" düğmesi sayfanın sonunda alt şeridin ve sağ paneldeki düğmelerin üstüne binmez', async ({ page, eczam }) => {
   await girisYap(page.request, eczam);
   await page.setViewportSize({ width: 1600, height: 760 });
-  await page.goto(eczam.base + '/#anasayfa');
-  await expect(page.locator('#hs-fab')).toBeVisible();
+  await page.goto(eczam.base + '/#anasayfa?pano=banko');
+  await expect(page.locator('#nav-hizli-satis')).toBeVisible();
   await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
   await page.locator('#content').evaluate((el) => { el.scrollTop = el.scrollHeight; });
   await page.waitForTimeout(200);
   const ust = (a, b) => !(a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y);
-  const fab = await page.locator('#hs-fab').boundingBox();
+  const fab = await page.locator('#nav-hizli-satis').boundingBox();
   for (const secici of ['.v15-footer', '.v15-srow .v15-sbtn >> nth=-1', '.v15-f12']) {
     const k = await page.locator(secici).boundingBox();
     expect(ust(fab, k), secici).toBe(false);
@@ -174,13 +174,13 @@ test('oturum kilitliyken biterse yeniden girişte şifre ikinci kez sorulmaz; gi
   await page.fill('#sifre', eczam.sifre);
   await page.locator('#login-form button[type="submit"]').click();
   await page.waitForURL(/index\.html|\/$|#/);
-  await expect(page.locator('.v15-board')).toBeVisible();
+  await expect(page.locator('.operasyon-kpiler')).toBeVisible();
   await expect(page.locator('#ekran-kilidi')).toHaveCount(0);
 });
 
 test('kilitliyken geçilen sayfa kilit açılınca kendiliğinden yüklenir', async ({ page, eczam }) => {
   await girisYap(page.request, eczam);
-  await page.goto(eczam.base + '/#anasayfa');
+  await page.goto(eczam.base + '/#anasayfa?pano=banko');
   await expect(page.locator('.v15-board')).toBeVisible();
   // Oturum sunucuda kilitlenir (ör. başka sekme); açık sayfa bunu ilk istekte öğrenir
   expect((await page.request.post(eczam.base + '/api/auth/kilitle')).ok()).toBeTruthy();
@@ -199,17 +199,21 @@ test('yüzen "Hızlı satış" düğmesi hiçbir sayfada sayfanın son satırın
   await page.setViewportSize({ width: 1366, height: 700 });
   for (const ekran of ['kasa-kapanisi', 'ilaclar', 'veresiye']) {
     await page.goto(eczam.base + '/#' + ekran);
-    await expect(page.locator('#hs-fab')).toBeVisible();
+    await expect(page.locator('#nav-hizli-satis')).toBeVisible();
     await page.waitForLoadState('networkidle');
+    await expect.poll(() => page.locator('#content :visible').count()).toBeGreaterThan(5);
     // Sayfanin en altina inilir; son ogenin alt kenari dugmenin ust kenarindan yukarida kalmali
     const sonuc = await page.evaluate(() => {
       const icerik = document.getElementById('content');
       window.scrollTo(0, document.body.scrollHeight);
       icerik.scrollTop = icerik.scrollHeight;
       const ogeler = [...icerik.querySelectorAll('*')].filter((el) => el.offsetParent && el.getBoundingClientRect().height > 0);
+      const fab = document.getElementById('nav-hizli-satis').getBoundingClientRect();
+      // Düğme üst şerittedir: sona inilince son satır şeridin altında kalmaz ve ekranın içinde biter
       const enAlt = Math.max(...ogeler.map((el) => el.getBoundingClientRect().bottom));
-      return { enAlt, fabUst: document.getElementById('hs-fab').getBoundingClientRect().top };
+      return { enAlt, fabAlt: fab.bottom, boy: window.innerHeight };
     });
-    expect(sonuc.enAlt, ekran).toBeLessThanOrEqual(sonuc.fabUst);
+    expect(sonuc.enAlt, ekran).toBeGreaterThan(sonuc.fabAlt);
+    expect(sonuc.enAlt, ekran).toBeLessThanOrEqual(sonuc.boy + 1);
   }
 });

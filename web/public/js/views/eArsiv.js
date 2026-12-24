@@ -102,7 +102,7 @@
             <input id="ea-ay" type="month" aria-label="${WebDil.t('Fatura ayı')}" value="${ay}" style="width:auto" />
             <form id="ea-yeni" style="display:flex;gap:6px;margin:0"><input name="satis" type="number" min="1" placeholder="Satış no" aria-label="${WebDil.t('Satış no')}" style="width:120px" required /><button type="submit">Fatura kes</button></form>
           </div>
-          <p class="form-ipucu" style="margin-top:0">Faturayı kasada satış tamamlanınca "🧾 e-Arşiv fatura" ile de kesebilirsiniz. İndirilen XML, entegratörünüzün ya da GİB e-Arşiv portalının "XML yükle" ekranına yüklenir; imza ve GİB raporlaması orada yapılır.</p>
+          <p class="form-ipucu" style="margin-top:0">Faturayı kasada satış tamamlanınca "e-Arşiv fatura" ile de kesebilirsiniz. İndirilen XML, entegratörünüzün ya da GİB e-Arşiv portalının "XML yükle" ekranına yüklenir; imza ve GİB raporlaması orada yapılır.</p>
           ${
             liste.length
               ? `<table><thead><tr><th>Fatura no</th><th>Tarih</th><th>Alıcı</th><th class="num">KDV hariç</th><th class="num">KDV</th><th class="num">Toplam</th><th></th></tr></thead><tbody>

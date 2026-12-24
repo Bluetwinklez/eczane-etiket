@@ -91,7 +91,7 @@
       <ul>${Object.entries(dinleme).map(([tur, port]) => `
         <li><strong>${tur.toLocaleUpperCase('tr-TR')}</strong> · ${port ? `TCP ${port} portunda dinliyor.` : 'Dinlemiyor.'}</li>`).join('')}</ul>
       ${!dinleme.http ? '<p>Eczam’ı eczane bilgisayarında yeniden başlatın ve açılışta port hatası olup olmadığını kontrol edin.</p>' : ''}
-      ${!dinleme.https ? '<p>HTTPS ayarını ve açılış hatalarını <a href="#sistem">Sistem Durumu</a> ekranında kontrol edin.</p>' : ''}
+      ${!dinleme.https ? '<p>HTTPS ayarını ve açılış hatalarını <a href="#sistem?bolum=guvenlik">Sistem Durumu</a> ekranında kontrol edin.</p>' : ''}
       ${!agOkunamadi && portlar.size && !aglar.some((ag) => ag.adresler.length)
         ? '<p>Dinleyici yerel ağ adreslerinden erişime açık görünmüyor. Ağ bağlantısını kontrol edip Eczam’ı yeniden başlatın.</p>' : ''}
       <h3>Ağ adresleri</h3>

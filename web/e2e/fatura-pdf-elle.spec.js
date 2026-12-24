@@ -36,6 +36,7 @@ test('arka planda okuma bitince okunuyor satırı gizli olan açık liste 5 kay�
   });
   await girisYap(page.request, eczam);
   await page.goto(eczam.base + '/#faturalar');
+  await page.locator('#fa-suzgec-ac').click();
   await page.locator('#fa-durum').selectOption('okundu');
   await expect(page.locator('#fa-liste-baslik')).toContainText('(5)');
   await page.locator('#fa-foto').setInputFiles({ name: 'sentetik-arka-plan.pdf', mimeType: 'application/pdf', buffer: await ornekPdf(1) });
@@ -98,6 +99,7 @@ test('fatura: elle fatura gir bos fatura acar, satir girilip kaydedilir', async 
   await girisYap(page.request, eczam);
   await page.setViewportSize({ width: 1366, height: 820 });
   await page.goto(eczam.base + '/#faturalar');
+  await page.locator('#fa-ekle > summary').click();
   await page.locator('#fa-elle').click();
   const form = page.locator('#fa-form');
   await expect(form).toBeVisible();
@@ -173,6 +175,7 @@ test('fatura: yukleme surerken cift gonderimi engeller, yeniden cizimde kilidi k
   const dosyaGirdisi = await page.locator('#fa-foto').elementHandle();
   const ilerlemeAlani = await page.locator('#fa-yukleme').elementHandle();
   await page.locator('#fa-liste-kart').evaluate((el) => { el.dataset.eski = '1'; });
+  await page.locator('#fa-suzgec-ac').click();
   await page.locator('#fa-tip').selectOption('alis');
   await expect(page.locator('#fa-liste-kart')).not.toHaveAttribute('data-eski', '1');
   await expect(page.locator('#fa-foto')).toBeDisabled();

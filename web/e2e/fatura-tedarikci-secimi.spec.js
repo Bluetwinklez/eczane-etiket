@@ -44,6 +44,8 @@ test('numarasız tedarikçi kartı varken onayda tedarikçi sorulur; vazgeçince
   await pencere.locator('#ts-kart').selectOption(String(depo));
   await pencere.getByLabel(/4560012345 numarasını bu karta da ekle/).check();
   await pencere.getByRole('button', { name: 'Borcu bu tedarikçiye yaz' }).click();
+  // Örnek faturanın satırlarında SKT yok; tedarikçiden sonra bu da sorulur, seçilen tedarikçi kaybolmaz
+  await page.getByRole('dialog', { name: 'SKT girilmedi' }).getByRole('button', { name: 'Karttaki tarihi kullan' }).click();
   await expect(page.getByText('Bu fatura stoğa alındı')).toBeVisible();
   expect(stok()).toBeGreaterThan(once);
   expect(borc(depo)).toEqual([{ tip: 'fatura', tutar: 521.4 }]);

@@ -22,13 +22,14 @@ test('CSP altında giriş sayfası ve bütün yönetici ekranları çalışır',
     await page.locator('#kullanici_adi').fill('admin');
     await page.locator('#sifre').fill('adminYeni2026');
     await page.getByRole('button', { name: 'Giriş Yap', exact: true }).click();
-    await page.locator('#nav a[data-key]').first().waitFor();
-    const rotalar = await page.locator('#nav a[data-key]').evaluateAll((a) => a.map((x) => x.getAttribute('href')));
+    await page.locator('#nav-kategoriler a[data-key]').first().waitFor();
+    // Bütün sayfalar tam menüde birer kez yer alır; üst satırlar yalnız seçilen kategoriyi gösterir
+    const rotalar = await page.locator('#tam-menu-govde a[data-key]').evaluateAll((a) => a.map((x) => x.getAttribute('href')));
     assert.ok(rotalar.length > 35);
     for (const rota of rotalar) {
       await page.goto(s.base + '/index.html' + rota);
       await page.waitForFunction((rota) => {
-        const aktif = globalThis.document.querySelector('#nav a.active') || globalThis.document.querySelector('#nav a[aria-current="page"]');
+        const aktif = globalThis.document.querySelector('#tam-menu-govde a[aria-current="page"]');
         const icerik = globalThis.document.querySelector('#content');
         return aktif?.getAttribute('href') === rota && icerik?.childElementCount > 0;
       }, rota);

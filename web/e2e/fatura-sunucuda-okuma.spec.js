@@ -1,5 +1,5 @@
 // Bilgisayarda okunamayan fotoğraf: fatura listesinde ve faturada neden yazar, yeniden okutma düğmeleri durur.
-const { test, expect, girisYap } = require('./yardimcilar');
+const { test, expect, girisYap, bolumunuAc } = require('./yardimcilar');
 const { AxeBuilder } = require('@axe-core/playwright');
 const app = require('../server/app');
 const { griPngYaz } = require('../server/faturaKisiselMaske');
@@ -40,6 +40,7 @@ test('yan önizleme: önce durum, neden ve okutma düğmeleri; okuma bitince ken
   await girisYap(page.request, eczam);
   await page.request.post(eczam.base + '/api/faturalar', { data: { sayfalar: ['data:image/png;base64,' + png.toString('base64')] } });
   await page.goto(`${eczam.base}/#faturalar`);
+  await page.locator('#fa-liste-kart .fa-fatura-sec').click();
   const kart = page.locator('#fa-onizleme-okuma');
   await expect(kart).toContainText('bu eczanenin bilgisayarında okunuyor');
   await expect(kart.locator('[data-onizleme-oku]')).toHaveCount(0);
@@ -96,9 +97,10 @@ test('yapay zekâ kullanım kartı: kullanım yoksa hiç görünmez, varsa öniz
     await page.locator(`#fa-liste-kart tr[data-id="${id}"] .fa-fatura-sec`).click();
     await expect(detay.locator('#fa-detay-baslik')).toContainText(no);
     await expect(kart).toHaveCount(var_ ? 1 : 0);
-    if (var_) expect(await kartSonda('#fa-secili-detay table')).toBe(true);
+    if (var_) expect(await kartSonda('#fa-secili-detay .fa-detay-kalemler')).toBe(true);
     await page.locator('#fa-onizleme-ac').click();
     await expect(page.locator('#fa-kalemler')).toBeVisible();
+    await bolumunuAc(page.locator('#fa-kisayollar'));
     await expect(kart).toHaveCount(var_ ? 1 : 0);
     if (var_) expect(await kartSonda('#fa-kalemler')).toBe(true);
     await page.locator('#fa-geri').click();

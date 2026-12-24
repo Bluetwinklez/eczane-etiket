@@ -142,6 +142,7 @@ for (const mobil of [false, true]) {
       await page.goto(eczam.base + '/mobil/#/hizli-satis');
       await page.locator('#ua-ara').fill('Deneme Urun 0001');
       await page.locator('#hs-ara button[data-id]').filter({ hasText: 'Deneme Urun 0001' }).click();
+      await page.locator('#hs-ek summary').click();
       await page.locator('#hs-musteri').click();
     } else {
       await page.goto(eczam.base + '/#satis');
@@ -221,7 +222,7 @@ test('5.000 ürünle açılış ve ana listeler 1 MB altında JSON alır', async
       yanitlar.push(r.body().then((body) => ({ url: r.url(), bayt: body.length }), (err) => ({ url: r.url(), hata: err.message })));
     }
   });
-  await page.goto(eczam.base + '/#anasayfa');
+  await page.goto(eczam.base + '/#anasayfa?pano=banko');
   await expect(page.locator('.gst-stok')).toBeVisible();
   for (const [sayfa, secici] of [
     ['ilaclar', '#ilac-tbody tr:nth-child(100)'],
@@ -304,6 +305,7 @@ test('mobil müşteri listesi ve satış seçicisi sonuçları sunucudan sınır
   await page.goto(eczam.base + '/mobil/#/hizli-satis');
   await page.locator('#ua-ara').fill('Deneme Urun 0001');
   await page.locator('#hs-ara button[data-id]').filter({ hasText: 'Deneme Urun 0001' }).click();
+  await page.locator('#hs-ek summary').click();
   await page.locator('#hs-musteri').click();
   await expect(page.locator('#ms-liste [data-id]')).toHaveCount(8);
   const arama = page.waitForResponse((r) => {

@@ -888,12 +888,17 @@ function enCokCumlesi({ liste }) {
 function finansCumlesi(kart, { telefon = false, enCok = false } = {}) {
   return kismiSatiri(haricNotlari(kart)) + (enCok ? enCokCumlesi(kart) : '') + finansOzeti(kart, telefon) + yerelIsareti(kart, enCok);
 }
+// Baştaki "eksik kayıt" satırında ve özet cümlesinde söylenen not bir daha yazılmaz
+function kalanNotlar(kart) {
+  const haric = haricNotlari(kart);
+  return kart.notlar.filter((n) => !haric.includes(n) && !n.endsWith('henüz onaylanmadı.'));
+}
 function finansOzeti(kart, telefon) {
   if (kart.indir.length) return `${kart.baslik} hazır: ${kart.donem.etiket}. ${telefon ? 'Dosyaları bilgisayardaki asistan penceresinden indirebilirsiniz.' : 'Dosyaları aşağıdan indirebilirsiniz.'}`;
   if (!kart.liste.length && !kart.ozet.some((o) => o.deger)) return `${kart.baslik}: ${haricNotlari(kart).length ? 'hesaba katılan doğrulanmış kayıt yok.' : 'bu soru için gösterilecek doğrulanmış kayıt yok.'}`;
   return `${kart.baslik}: ${kart.ozet.slice(0, 3).map((o) => `${o.etiket.toLocaleLowerCase('tr-TR').replace('kdv', 'KDV')} ${finansDegeri(o.deger, o.birim)}`).join(', ')}.` +
     kart.notlar.filter((n) => n.endsWith('henüz onaylanmadı.')).map((n) => ' ' + n).join('') +
-    (kart.notlar.length ? '\n' + kart.notlar.join('\n') : '');
+    kalanNotlar(kart).map((n) => '\n' + n).join('');
 }
 
 function urunCumlesi(r, alan) {
@@ -1108,7 +1113,7 @@ function anlasilamadi(user, { eski, yerel }) {
     }
   }).map(({ etiket, soru }) => ({ etiket, soru }));
   return { yanit: `Bunu anlayamadım. ${GIZLI_NOT} Ürün adını yazabilir ya da birini seçebilirsiniz:`, secenekler,
-    ...(user.rol === 'admin' && !eski && { ipucu: { metin: 'Bu tür soruları yapay zekâ hizmeti de yanıtlayabilir. Ayarlar’daki “Serbest sohbet” bölümünden açılır.', sayfa: 'sistem' } }),
+    ...(user.rol === 'admin' && !eski && { ipucu: { metin: 'Bu tür soruları yapay zekâ hizmeti de yanıtlayabilir. Ayarlar’daki “Serbest sohbet” bölümünden açılır.', sayfa: 'sistem', bolum: 'yapay-zeka' } }),
     ...(eski && yerel && { netlestir: true }) };
 }
 

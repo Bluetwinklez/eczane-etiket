@@ -475,15 +475,17 @@
               <option value="fiyat">Fiyat (düşükten yükseğe)</option><option value="fiyat_ters">Fiyat (yüksekten düşüğe)</option>
             </select>
           </div>
-          <div class="stok-haplar" role="group" aria-label="Hızlı durum filtreleri">
+          <div class="stok-hap-satiri"><div class="stok-haplar" role="group" aria-label="Hızlı durum filtreleri">
             ${STOK_FILTRELERI.map(([deger, ad, , ton]) => `<button type="button" class="secondary stok-hap" data-stok-filtre="${deger}" data-ton="${ton}"
               aria-pressed="${stokFiltre === deger}">${ad} <span class="stok-sayac">—</span></button>`).join('')}
           </div>
+          ${yazma ? `<details class="satir-menu islem-menu" id="stok-diger" data-kaydirirken-konumla><summary>Diğer işlemler</summary><div class="satir-menu-liste">
+            <a class="dugme secondary" href="#stok">Stok Hareketleri</a>
+            <button type="button" class="secondary" id="toplu-fiyat-btn">Toplu Fiyat</button>
+            <button type="button" class="secondary" id="ice-aktar-btn">CSV İçe Aktar</button>
+            <a class="dugme secondary" href="/api/ilaclar/disa-aktar" download>CSV Dışa Aktar</a>
+          </div></details><button type="button" id="yeni-ilac-btn" hidden>+ Yeni Ürün</button>` : '<a class="dugme secondary" href="#stok">Stok Hareketleri</a>'}</div>
         </section>
-        <div class="toolbar stok-araclar">
-          <a class="hap-link ikincil-link" href="#stok">Stok Hareketleri</a>
-          ${yazma ? '<a class="hap-link ikincil-link" href="/api/ilaclar/disa-aktar" download>CSV Dışa Aktar</a><button class="secondary" id="ice-aktar-btn">CSV İçe Aktar</button><button class="secondary" id="toplu-fiyat-btn">Toplu Fiyat</button><button id="yeni-ilac-btn">+ Yeni Ürün</button>' : ''}
-        </div>
         <section class="card operasyon-panel stok-liste" aria-label="Stok ve miat tablosu">
           <div class="operasyon-tablo-kapsayici">
             <table class="ilac-tablo operasyon-tablo">

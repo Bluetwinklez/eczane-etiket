@@ -1,5 +1,5 @@
 // İki pencerede aynı müşteri kartı ve depoya kasadan nakit ödeme (gerçek ekran)
-const { test, expect, girisYap } = require('./yardimcilar');
+const { test, expect, girisYap, menudenTikla } = require('./yardimcilar');
 
 async function ac(context, eczam, rota) {
   const p = await context.newPage();
@@ -16,7 +16,7 @@ test('eski müşteri formu uyarılır, yazılan korunur, ikinci kayıtta ikisi d
   for (let i = 0; i < 2; i++) {
     const p = await ac(context, eczam, 'musteriler');
     await p.locator('#musteri-ara').fill('Deneme Çakışma');
-    await p.locator(`button[data-action="duzenle"][data-id="${id}"]`).click();
+    await menudenTikla(p.locator(`button[data-action="duzenle"][data-id="${id}"]`));
     formlar.push([p, p.locator('#musteri-form')]);
   }
   const [[, a], [b, bForm]] = formlar;

@@ -187,3 +187,21 @@ test('telefonda satış, iade ve tahsilat ekranı kapanışı tek satırla bildi
   expect(hatalar).toEqual([]);
 });
 
+test('kasa durumu isteği bir kez düşerse uyarı yine gelir; ikinci kez de düşerse denetlenemediği yazılır', async ({ page, eczam }) => {
+  await girisYap(page.request, eczam);
+  expect((await page.request.post(eczam.base + '/api/kasa-kapanislari', { data: { nakit_sayilan: 0 } })).status()).toBe(201);
+  let dusecek = 1;
+  let istek = 0;
+  await page.route('**/api/kasa-kapanislari/durum', (r) => {
+    istek += 1;
+    return dusecek-- > 0 ? r.abort() : r.continue();
+  });
+  await page.goto(eczam.base + '/#iadeler');
+  await expect(page.locator('#iade-kasa-uyari')).toHaveText(pcUyarisi());
+  expect(istek).toBe(2);
+  dusecek = 2;
+  istek = 0;
+  await page.reload();
+  await expect(page.locator('#iade-kasa-uyari')).toHaveText('Kasanın kapalı olup olmadığı denetlenemedi');
+  expect(istek).toBe(2);
+});

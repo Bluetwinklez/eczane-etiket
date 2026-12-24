@@ -1,4 +1,4 @@
-/* global module */
+/* global SayfaIsleri, module */
 (function () {
   let liste = [];
   let ayrintiliKategoriler = [
@@ -39,7 +39,7 @@
 
   function kaynakRozeti(g) {
     if (g.kaynak_fatura_id) {
-      return `<a class="badge ok" href="#faturalar?fatura=${Number(g.kaynak_fatura_id)}" title="Kaynak faturayı aç">🧾 Fatura #${Number(g.kaynak_fatura_id)}</a>`;
+      return `<a class="badge ok" href="#faturalar?fatura=${Number(g.kaynak_fatura_id)}" title="Kaynak faturayı aç">Fatura #${Number(g.kaynak_fatura_id)}</a>`;
     }
     if (g.kaynak_ref?.startsWith('banka:')) {
       return '<span class="badge muted" title="Banka mutabakatında hareketten oluşturuldu">Banka hareketi</span>';
@@ -149,7 +149,7 @@
     const riskler = ozet.cifte_sayim_riski || [];
     const riskHtml = riskler.length
       ? `<div class="card" id="gider-cifte-risk" style="margin-bottom:12px;border-left:4px solid var(--danger)">
-          <b>⚠ Çifte sayım riski (${riskler.length})</b>
+          <b>Çifte sayım riski (${riskler.length})</b>
           <p class="form-ipucu" style="margin:4px 0 0">Aşağıdaki gider kayıtlarına bağlı faturalar mal alışı türünde görünüyor; hem alışta hem giderde sayılmaması için kontrol edin:
           ${riskler.map((r) => `<a href="#faturalar?fatura=${Number(r.fatura_id)}">Fatura ${UI.esc(r.fatura_no || '#' + r.fatura_id)}</a>`).join(', ')}</p>
         </div>`
@@ -158,7 +158,7 @@
     if (!katlar.length) return riskHtml;
     const artisSayisi = katlar.filter((k) => k.olagan_disi).length;
     return `${riskHtml}<details class="card" id="gider-kiyas-kart" style="margin-bottom:12px" ${artisSayisi ? 'open' : ''}>
-      <summary><b>Aylık kategori karşılaştırması (${UI.esc(ozet.ay)})</b>${artisSayisi ? ` · <span class="badge danger">⚠ ${artisSayisi} olağan dışı artış</span>` : ''}</summary>
+      <summary><b>Aylık kategori karşılaştırması (${UI.esc(ozet.ay)})</b>${artisSayisi ? ` · <span class="badge danger">${artisSayisi} olağan dışı artış</span>` : ''}</summary>
       <div class="table-wrap" style="margin-top:8px">
         <table class="ek-tablo">
           <thead><tr><th>Kategori</th><th class="num">Bu ay</th><th class="num">Önceki 3 ay ort.</th><th class="num">Değişim</th><th>Durum</th></tr></thead>
@@ -167,7 +167,7 @@
             <td class="num" data-et="Bu ay">${UI.tl(k.tutar)}</td>
             <td class="num" data-et="Önceki 3 ay ort.">${k.onceki_ortalama == null ? '—' : UI.tl(k.onceki_ortalama)}</td>
             <td class="num" data-et="Değişim">${k.degisim_orani == null ? '—' : `${k.degisim_orani > 0 ? '+' : ''}${UI.yuzde(k.degisim_orani)}`}</td>
-            <td data-et="Durum">${k.olagan_disi ? '<span class="badge danger">⚠ Olağan dışı artış</span>' : k.karsilastirma ? `<small class="form-ipucu">${UI.esc(k.karsilastirma)}</small>` : '<span class="badge ok">Normal</span>'}</td>
+            <td data-et="Durum">${k.olagan_disi ? '<span class="badge danger">Olağan dışı artış</span>' : k.karsilastirma ? `<small class="form-ipucu">${UI.esc(k.karsilastirma)}</small>` : '<span class="badge ok">Normal</span>'}</td>
           </tr>`).join('')}</tbody>
         </table>
       </div>
@@ -187,8 +187,7 @@
           <div><label for="gider-baslangic">Başlangıç</label><input id="gider-baslangic" type="date" value="${UI.bugun().slice(0, 8)}01" /></div>
           <div><label for="gider-bitis">Bitiş</label><input id="gider-bitis" type="date" value="${UI.bugun()}" /></div>
           <button id="gider-filtrele" class="secondary">Filtrele</button>
-          <div class="spacer"></div>
-          <button id="yeni-gider-btn">+ Yeni Gider</button>
+          <div class="sayfa-ustu-eylem"><button id="yeni-gider-btn">Yeni gider</button></div>
         </div>
         <div class="stat-row" id="gider-ozet"></div>
         <div id="gider-kiyas"></div>
@@ -248,7 +247,8 @@
       document.getElementById('gider-filtrele').addEventListener('click', yenile);
       // Tarih degisince liste kendiliginden yenilenir (Filtrele dugmesi de durur)
       for (const id of ['gider-baslangic', 'gider-bitis']) document.getElementById(id).addEventListener('change', yenile);
-      document.getElementById('yeni-gider-btn').addEventListener('click', () => {
+      const ustMenu = SayfaIsleri.ustEylem?.(container) || container;
+      ustMenu.querySelector('#yeni-gider-btn').addEventListener('click', () => {
         const modal = UI.openModal(formHtml(null));
         formuBagla(modal, null, yenile);
       });

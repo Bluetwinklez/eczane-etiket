@@ -1,3 +1,4 @@
+/* global SayfaIsleri */
 (function () {
   let liste = [];
 
@@ -46,10 +47,7 @@
       liste = await Api.get('/api/subeler');
 
       container.innerHTML = `
-        <div class="toolbar">
-          <div class="spacer"></div>
-          <button id="yeni-sube-btn">+ Yeni Şube</button>
-        </div>
+        <div class="sayfa-ustu-eylem"><button id="yeni-sube-btn">Yeni şube</button></div>
         <div class="card">
           <table>
             <thead><tr><th>Şube Adı</th><th>Adres</th><th>Telefon</th><th></th></tr></thead>
@@ -72,7 +70,8 @@
         </div>
       `;
 
-      document.getElementById('yeni-sube-btn').addEventListener('click', () => {
+      const ustMenu = SayfaIsleri.ustEylem?.(container) || container;
+      ustMenu.querySelector('#yeni-sube-btn').addEventListener('click', () => {
         const modal = UI.openModal(formHtml(null));
         formuBagla(modal, null, () => rotayiRenderEt());
       });

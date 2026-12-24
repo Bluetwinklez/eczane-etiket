@@ -24,6 +24,7 @@ const UI = (function () {
     el.textContent = mesaj;
     wrap.appendChild(el);
     setTimeout(() => el.remove(), 3500);
+    return el;
   }
 
   function esc(str) {
@@ -97,7 +98,8 @@ const UI = (function () {
     (baslangic || dugmeler()[0] || pencere).focus();
     return () => {
       pencere.removeEventListener('keydown', tab);
-      if (onceki?.isConnected) onceki.focus();
+      // Kapanan bir menüden açılan pencere, odağı menünün düğmesine geri verir
+      if (onceki?.isConnected) (onceki.checkVisibility?.() === false && onceki.closest('details')?.querySelector('summary') || onceki).focus();
     };
   }
 
@@ -221,6 +223,26 @@ const UI = (function () {
   function onay(mesaj, { baslik = 'Onay', onayMetni = 'Tamam', vazgecMetni = 'Vazgeç', tehlikeli = false } = {}) {
     return uyariPenceresi(mesaj, { baslik, onayMetni, vazgecMetni, tehlikeli, iptal: false, tamam: true });
   }
+
+  // Birden çok yolu olan soru. secenekler: [[deger, etiket, sinif]]; seçilen değer, vazgeçilirse null döner
+  function secim(mesaj, secenekler, { baslik = 'Onay' } = {}) {
+    return new Promise((bitir) => {
+      let sonuc = null;
+      const m = openModal(`<h3>${esc(WebDil.t(baslik))}</h3><p style="white-space:pre-line">${esc(mesaj)}</p>
+        <div class="modal-actions"><button type="button" class="secondary" data-secim="">${esc(WebDil.t('Vazgeç'))}</button>${secenekler.map(([, etiket, sinif = ''], i) =>
+          `<button type="button" class="${sinif}" data-secim="${i}">${esc(WebDil.t(etiket))}</button>`).join('')}</div>`, { kapaninca: () => bitir(sonuc) });
+      m.addEventListener('click', (e) => {
+        const b = e.target.closest('[data-secim]');
+        if (!b) return;
+        if (b.dataset.secim !== '') sonuc = secenekler[Number(b.dataset.secim)][0];
+        closeModal(m);
+      });
+    });
+  }
+
+  // Mal girişinde boş bırakılan SKT: true karttaki tarih, false SKT'siz giriş, null geri dön ve elle gir
+  const sktBosSor = (mesaj) => secim(`${mesaj} ${WebDil.t('Kutunun üzerindeki tarihi girmek için vazgeçin.')}`,
+    [[false, 'SKT’siz kaydet', 'secondary'], [true, 'Karttaki tarihi kullan']], { baslik: 'SKT girilmedi' });
 
   function bilgi(mesaj, { baslik = 'Bilgi' } = {}) {
     return uyariPenceresi(mesaj, { baslik, onayMetni: 'Tamam' });
@@ -407,7 +429,11 @@ const UI = (function () {
   // Ekran açılırken bir kez sorulur (barkod okutmada istek atılmaz)
   function kasaUyarisiYukle(kutu, metin) {
     if (!kutu) return;
-    Promise.resolve(Api.get('/api/kasa-kapanislari/durum')).then((d) => kasaUyarisi(kutu, d?.kapali, metin)).catch(() => {});
+    const sor = () => Promise.resolve(Api.get('/api/kasa-kapanislari/durum'));
+    // Tek kopuk istek uyarıyı susturmasın: bir kez daha sorulur, yine olmazsa denetlenemediği yazılır
+    sor().catch(() => new Promise((r) => setTimeout(r, 700)).then(sor))
+      .then((d) => kasaUyarisi(kutu, d?.kapali, metin))
+      .catch(() => { if (kutu.hidden || !kutu.textContent) kasaUyarisi(kutu, true, 'Kasanın kapalı olup olmadığı denetlenemedi'); });
   }
 
   // Yedeğin dışında kalan belge ve fatura asılları; eksik: { belge, fatura, neden }. baslik: {n}, {belge}, {fatura} içeren cümle
@@ -425,5 +451,5 @@ const UI = (function () {
   const BULUT_EKSIGI = 'Son bulut kopyasında {n} dosya eksik: {belge} reçete/rapor belgesi, {fatura} fatura aslı.';
   const yedekEksikleri = (y) => [yedekEksigi(y.eksik_dosya), yedekEksigi(y.bulut_eksik_dosya, BULUT_EKSIGI)].filter(Boolean);
 
-  return { yedekEksigi, yedekEksikleri, kasaUyarisi, kasaUyarisiYukle, kasaMetni, kasaGunu, toast, esc, tekSefer, kilitli, tl, tarih, yuzde, bugun, openModal, closeModal, vazgecSor, pencereOdagi, onay, bilgi, kayitCakismasi, sor, confirmSil, temaAktifMi, temaDegistir, aramaSeedOku, URUN_TIPLERI, RECETE_TURLERI, karekodaBenziyor, karekodSorgula, stogaGonder, stokHareketi };
+  return { yedekEksigi, yedekEksikleri, kasaUyarisi, kasaUyarisiYukle, kasaMetni, kasaGunu, toast, esc, tekSefer, kilitli, tl, tarih, yuzde, bugun, openModal, closeModal, vazgecSor, pencereOdagi, onay, secim, sktBosSor, bilgi, kayitCakismasi, sor, confirmSil, temaAktifMi, temaDegistir, aramaSeedOku, URUN_TIPLERI, RECETE_TURLERI, karekodaBenziyor, karekodSorgula, stogaGonder, stokHareketi };
 })();

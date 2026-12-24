@@ -48,58 +48,6 @@
 :root[data-tasarim="cam"] .content > .empty-state { color: var(--cam-soluk); }
 :root[data-tasarim="cam"] .content a:not(.card a):not([class]) { color: var(--turuncu-acik); }
 
-/* ---- Yan menu: buzlu cam, yuvarlak, kenardan bosluklu ---- */
-:root[data-tasarim="cam"] .sidebar {
-  margin: 14px 0 14px 14px; height: calc(100vh - 28px); top: 14px; border-radius: var(--ez-kose-pencere);
-  background: var(--ez-rail); border: 1px solid var(--cam-kenar);
-  backdrop-filter: blur(22px) saturate(1.15); -webkit-backdrop-filter: blur(22px) saturate(1.15);
-  box-shadow: var(--ez-shadow-modal); overflow: hidden;
-  transition: width 320ms cubic-bezier(0.2, 0.8, 0.2, 1);
-}
-:root[data-tasarim="cam"] .sidebar nav { scrollbar-color: var(--ez-border-strong) transparent; }
-:root[data-tasarim="cam"] .cp-ac { background: var(--ez-surface-2); border-color: var(--cam-kenar); }
-:root[data-tasarim="cam"] .sidebar a { color: var(--ez-muted); transition: background 160ms, color 160ms, transform 160ms; }
-:root[data-tasarim="cam"] .sidebar a:hover { background: var(--cam-hover); color: var(--ez-text); transform: translateX(2px); }
-:root[data-tasarim="cam"] .sidebar a.active { background: var(--turuncu); color: var(--ez-btn-fg); }
-:root[data-tasarim="cam"] .sidebar a.active svg { color: var(--ez-btn-fg); }
-@media (min-width: 801px) {
-  :root[data-tasarim="cam"] .nav-gosterge {
-    background: var(--ez-accent);
-    box-shadow: var(--ez-shadow-btn);
-  }
-  :root[data-tasarim="cam"] .sidebar a.active, :root[data-tasarim="cam"] .sidebar a.active:hover { background: var(--ez-accent); color: var(--ez-btn-fg); transform: none; }
-  :root[data-tasarim="cam"] .sidebar nav.hap-kayiyor a.active, :root[data-tasarim="cam"] .sidebar nav.hap-kayiyor a.active:hover { background: transparent; }
-  :root[data-tasarim="cam"] .sidebar a.active svg { color: var(--ez-btn-fg); }
-}
-
-/* Daraltma dugmesi (yalnizca cam tasarimda, masaustunde) */
-.kenar-btn { display: none; }
-@media (min-width: 801px) {
-  :root[data-tasarim="cam"] .kenar-btn {
-    display: flex; align-items: center; justify-content: center; gap: 8px; margin: 8px 14px 14px; padding: 9px 12px;
-    border-radius: 999px; border: 1px solid var(--cam-kenar); background: var(--ez-surface-2); color: var(--ez-muted);
-    font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; box-shadow: none; width: auto;
-  }
-  :root[data-tasarim="cam"] .kenar-btn:hover { background: var(--cam-hover); color: var(--ez-text); }
-  :root[data-tasarim="cam"] .kenar-btn svg { width: 16px; height: 16px; transition: transform 300ms; }
-
-  /* Dar menu: yalnizca simgeler (referanstaki gibi), ustune gelince ad gorunur */
-  :root[data-tasarim="cam"][data-kenar="dar"] .sidebar { width: 78px; }
-  :root[data-tasarim="cam"][data-kenar="dar"] .sidebar-marka { justify-content: center; padding: 20px 0 14px; }
-  :root[data-tasarim="cam"][data-kenar="dar"] .sidebar-marka h2,
-  :root[data-tasarim="cam"][data-kenar="dar"] .nav-grup,
-  :root[data-tasarim="cam"][data-kenar="dar"] .sidebar a span,
-  :root[data-tasarim="cam"][data-kenar="dar"] .cp-ac > :not(#cp-ikon),
-  :root[data-tasarim="cam"][data-kenar="dar"] .kenar-btn span { display: none; }
-  :root[data-tasarim="cam"][data-kenar="dar"] .cp-ac { margin: 0 14px 10px; padding: 10px; justify-content: center; font-size: 0; }
-  :root[data-tasarim="cam"][data-kenar="dar"] .sidebar nav { padding: 4px 10px 12px; }
-  :root[data-tasarim="cam"][data-kenar="dar"] .sidebar a { justify-content: center; padding: 11px 0; }
-  :root[data-tasarim="cam"][data-kenar="dar"] .sidebar a svg { width: 20px; height: 20px; }
-  :root[data-tasarim="cam"][data-kenar="dar"] .nav-gosterge { left: 10px; right: 10px; }
-  :root[data-tasarim="cam"][data-kenar="dar"] .kenar-btn { margin: 8px 14px 14px; padding: 10px; }
-  :root[data-tasarim="cam"][data-kenar="dar"] .kenar-btn svg { transform: rotate(180deg); }
-}
-
 /* ---- Ust cubuk: seffaf, acik yazili ---- */
 :root[data-tasarim="cam"] .topbar { background: transparent; border-bottom: 0; backdrop-filter: none; padding: 22px 26px 8px; }
 :root[data-tasarim="cam"] .topbar h1 { color: var(--cam-yazi); letter-spacing: -0.02em; }
@@ -123,9 +71,8 @@
 :root[data-tasarim="cam"] .gst { background: transparent; padding: 0; min-height: 0; overflow: visible; border-radius: 0; }
 :root[data-tasarim="cam"] .gst-zemin { display: none; }
 
-/* ---- Telefon: cekmece menu ve alt cubuk camdan ---- */
-@media (max-width: 800px) {
-  :root[data-tasarim="cam"] .sidebar { margin: 0; top: 0; height: auto; border-radius: 0 var(--ez-kose-pencere) var(--ez-kose-pencere) 0; background: var(--ez-rail); }
+/* ---- Telefon: alt cubuk camdan ---- */
+@media (max-width: 767px) {
   :root[data-tasarim="cam"] .topbar { padding: 12px 14px 6px; }
   :root[data-tasarim="cam"] .content { padding: 10px 12px 104px; }
   :root[data-tasarim="cam"] .alt-cubuk { background: var(--ez-surface); border: 1px solid var(--cam-kenar); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); }
@@ -135,7 +82,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   :root[data-tasarim="cam"] .card, :root[data-tasarim="cam"] .modal, :root[data-tasarim="cam"] .login-card { animation: none; }
-  :root[data-tasarim="cam"] :is(.card, .login-card, .sidebar, .topbar .ikon-btn, .modal-backdrop, .alt-cubuk) {
+  :root[data-tasarim="cam"] :is(.card, .login-card, .topbar .ikon-btn, .modal-backdrop, .alt-cubuk) {
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
   }

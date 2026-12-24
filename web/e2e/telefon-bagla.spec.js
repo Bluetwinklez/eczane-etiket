@@ -20,7 +20,7 @@ test('Telefonu Bağla menüden ve Sistem kartından açılır, QR kodu eşleşti
   await page.route('**/api/sistem/telefon-baglanti', (rota) => rota.fulfill({ json: durum }));
   await page.setViewportSize({ width: 390, height: 844 });
   await girisYap(page.request, eczam);
-  await page.goto(eczam.base + '/#sistem');
+  await page.goto(eczam.base + '/#sistem?bolum=guvenlik');
   const sistemLinki = page.locator('#https-kart').getByRole('link', { name: 'Telefonu Bağla' });
   await expect(sistemLinki).toHaveAttribute('href', '#telefon-bagla');
   await sistemLinki.click();
@@ -77,6 +77,8 @@ test('Telefonu Bağla menüden ve Sistem kartından açılır, QR kodu eşleşti
     await ekran.goto(eczam.base + '/mobil/#/giris');
     const kod = ekran.locator('.eslesme-kod');
     await expect(kod).toHaveText(/^\d{3} \d{3}$/);
+    // İstek kasanın üstüne pencere açmaz; bildirimdeki düğmeyle açılır
+    await page.locator('.eslesme-bildirim').getByRole('button', { name: 'Göster' }).click({ timeout: 10000 });
     const onay = page.locator('.modal', { hasText: 'Telefon bağlanmak istiyor' });
     await expect(onay.locator('.eslesme-pc-kod')).toHaveText(await kod.textContent(), { timeout: 10000 });
     await onay.getByRole('button', { name: 'İzin ver' }).click();
@@ -129,7 +131,7 @@ test('bulut yöneticisinin menüsünde, doğrudan rotasında ve Sistem kartında
     await girisYap(page.request, eczam);
     await page.goto(eczam.base + '/#telefon-bagla');
     await expect(page.locator('#page-title')).toHaveText('Günün Özeti');
-    await expect(page.locator('#nav a[data-key="telefon-bagla"]')).toHaveCount(0);
+    await expect(page.locator('#tam-menu a[data-key="telefon-bagla"]')).toHaveCount(0);
     await page.goto(eczam.base + '/#sistem');
     await expect(page.locator('#https-kart h3')).toHaveText('Güvenli bağlantı (HTTPS)');
     await expect(page.locator('#https-kart a[href="#telefon-bagla"]')).toHaveCount(0);

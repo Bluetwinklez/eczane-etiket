@@ -3,7 +3,7 @@
 // duzeltilir; "Stoğa al" ile mal kabul yapilinca tedarikci cari hesabina faturadaki vadeyle islenir ve ayrintida cari durum cikar.
 const { readFileSync, mkdirSync } = require('node:fs');
 const { join } = require('node:path');
-const { test, expect, girisYap } = require('./yardimcilar');
+const { test, expect, girisYap, bolumunuAc } = require('./yardimcilar');
 const app = require('../server/app');
 const { normalize } = require('../server/faturaOku');
 
@@ -54,9 +54,9 @@ test('fatura vadesi: okunur, listede görünür, düzeltilir, stoğa alınınca 
   await page.locator('#fa-onizleme-ac').click();
   const vade = page.locator('#fa-form [name=vade_tarihi]');
   await expect(vade).toHaveValue('2099-01-15');
-  await vade.fill('2026-11-01');
+  await (await bolumunuAc(vade)).fill('2026-11-01');
   await page.locator('#fa-form button[type=submit]').first().click();
-  await expect(page.locator('.card', { hasText: 'Kontrol edin' })).toContainText('Vade tarihi fatura tarihinden önce');
+  await expect(page.locator('#fa-kontrol', { hasText: 'Kontrol edin' })).toContainText('Vade tarihi fatura tarihinden önce');
   await page.locator('#fa-geri').click();
   await expect(page.locator('#fa-liste-kart tbody tr', { hasText: 'VD-1' }).locator('.fa-vade')).toHaveText('Vade 01.11.2026 · geçti');
   if (GORUNTU) {
@@ -86,6 +86,7 @@ test('fatura vadesi: okunur, listede görünür, düzeltilir, stoğa alınınca 
   await expect(page.locator('#ef-ted')).not.toHaveValue('');
   await page.locator('#ef-aktar').click();
   await page.locator('#mk-kaydet').click();
+  await page.getByRole('dialog', { name: 'SKT girilmedi' }).getByRole('button', { name: 'SKT’siz kaydet' }).click();
   const kabul = () => eczam.veritabani.prepare("SELECT mk.id FROM mal_kabulleri mk JOIN faturalar f ON f.id = mk.fatura_id WHERE f.fatura_no = 'DEP2026000012345'").get();
   await expect.poll(() => kabul()?.id).toBeGreaterThan(0);
   const hareket = eczam.veritabani.prepare("SELECT vade_tarihi, tutar FROM tedarikci_hareketleri WHERE mal_kabul_id = ? AND tip = 'fatura'").get(kabul().id);
@@ -99,7 +100,7 @@ test('fatura vadesi: okunur, listede görünür, düzeltilir, stoğa alınınca 
   const cari = page.locator('#fa-cari');
   await expect(cari).toContainText('Açık');
   await expect(cari).toContainText('vade 20.02.2099');
-  await expect(page.locator('#fa-form [name=vade_tarihi]')).toBeVisible();
+  await expect(await bolumunuAc(page.locator('#fa-form [name=vade_tarihi]'))).toBeVisible();
   if (GORUNTU) await goruntu(page, { path: join(GORUNTU, 'fatura-vade-ayrinti-1366.png'), fullPage: true });
 
   // Telefon genisligi: yatay tasma yok, vade alani ve cari satiri gorunur
