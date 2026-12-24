@@ -4,6 +4,7 @@ const { db } = require('../db');
 const { requireRole } = require('../auth');
 const { cariDonemOku, cariDonemi, cariHareketleri, cariBakiye, hareketGunu } = require('../cariDonem');
 const { kurus, para } = require('../faturaMaliyet');
+const { tutarOku } = require('../girdi');
 const KC = require('../depoKasaCikisi');
 const { tedarikciFiyatUygunlugu } = require('../alisGecmisi');
 const { hareketIslemi, tahsisleriOku, istekOzeti, hareketAlanlari, tahsisGorunumu, vadeListesi } = require('../odemeTahsis');
@@ -110,7 +111,7 @@ function hareketCevabi(res, id, tedarikci, sube, durum, ek = {}) {
 // Tedarikçi hareketinin (fatura ya da ödeme) girdisi okunur; yazım ayrıdır. Cari ekranı ve banka mutabakatı aynı yolu kullanır.
 function hareketHazirla(t, govde) {
   const { tip } = govde;
-  const tutarKurus = kurus(govde.tutar);
+  const tutarKurus = Number.isNaN(tutarOku(govde.tutar)) ? null : kurus(govde.tutar);
   if (!['fatura', 'odeme'].includes(tip)) return { hata: 'Hareket tipi fatura veya ödeme olmalı' };
   // Üst sınır: tek hareketle akıl dışı bir tutar cari bakiyeyi kullanılmaz hale getirmesin
   if (tutarKurus === null || tutarKurus <= 0n) return { hata: 'Geçerli bir tutar girin' };

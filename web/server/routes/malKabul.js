@@ -21,6 +21,7 @@ const SKT = require('../sktUyari');
 
 const router = express.Router();
 const TARIH = require('../zaman').GUN_DENETIMI;
+const BINLIK_METIN = /^[1-9]\d{0,2}(\.\d{3})+$/;
 const { EN_BUYUK_ADET } = require('../sabitler').URUN_SINIRLARI;
 const duzNesneMi = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const pozitifTamSayi = (v) => {
@@ -698,7 +699,11 @@ function kabulKaydet(req) {
     if (!ilac) return yanit(404, { error: `Ürün bulunamadı: ${ilacId}` });
     const adet = Number(k.adet);
     const mf = Number(k.mf || 0);
-    const alis = Number(k.alis_fiyati);
+    // Boş fiyat 0 sayılıp maliyetsiz girmesin; "1.000" gibi metin bin de bir de olabilir. Bedelsiz kutuda 0 açıkça gönderilir.
+    const alisBos = k.alis_fiyati === null || (typeof k.alis_fiyati === 'string' && !k.alis_fiyati.trim());
+    const ucretli = adet > 0 && Boolean(tedarikciId || fatura || siparis || odenecekGirdisi != null);
+    if (alisBos && ucretli) return yanit(400, { error: `${ilac.ad}: ücretli kutular için alış fiyatını girin` });
+    const alis = alisBos || (typeof k.alis_fiyati === 'number' || (typeof k.alis_fiyati === 'string' && !BINLIK_METIN.test(k.alis_fiyati.trim()))) ? Number(k.alis_fiyati) : NaN;
     // Ust sinir: adet kutusuna barkod okutulursa (13 haneli sayi) stok trilyonlara cikmasin
     if (!Number.isInteger(adet) || adet < 0 || adet > EN_BUYUK_ADET || (!adet && !mf)) {
       if (Number.isNaN(adet)) return yanit(400, { error: `${ilac.ad}: adet sayı olmalı` });

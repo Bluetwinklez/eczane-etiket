@@ -2,6 +2,7 @@
 const express = require('express');
 const { db } = require('../db');
 const { gecerliGun, sqlYerelGun, yerelGun } = require('../zaman');
+const { tutarOku } = require('../girdi');
 const CH = require('../cekSenetHesap');
 
 const router = express.Router();
@@ -97,7 +98,7 @@ function islem(res, yaz) {
 router.post('/', (req, res) => {
   if (!duzNesneMi(req.body)) return res.status(400).json({ error: 'Geçersiz istek gövdesi' });
   const b = req.body;
-  const tutar = typeof b.tutar === 'number' || (typeof b.tutar === 'string' && b.tutar.trim() !== '') ? Number(b.tutar) : NaN;
+  const tutar = tutarOku(b.tutar);
   if (!['cek', 'senet'].includes(b.tur)) return res.status(400).json({ error: 'Tür çek veya senet olmalı' });
   if (!['alinan', 'verilen'].includes(b.yon)) return res.status(400).json({ error: 'Yön alınan veya verilen olmalı' });
   if (typeof b.taraf !== 'string') return res.status(400).json({ error: 'Kimden alındığı / kime verildiği zorunlu' });
