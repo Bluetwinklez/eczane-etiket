@@ -230,7 +230,7 @@ function acikBorclar(subeId) {
     borclar.push({
       kaynak: 'fatura', hareket_id: null, fatura_id: f.id, tedarikci_id: t?.id ?? null, firma_adi: t?.firma_adi || f.tedarikci_ad || null,
       belge_no: f.fatura_no || null, belge_gunu: gun, odeme_sekli: f.odeme_sekli, para_birimi: paraBirimi(f.para_birimi) || 'TRY',
-      kalan_kurus: kalan, vade: etkinVade(OS.gecerliGun(f.vade_tarihi) ? f.vade_tarihi : null, gun, f.odeme_sekli, t)
+      kalan_kurus: kalan, onaysiz: f.durum !== 'onaylandi', vade: etkinVade(OS.gecerliGun(f.vade_tarihi) ? f.vade_tarihi : null, gun, f.odeme_sekli, t)
     });
   }
   return { borclar, ted };

@@ -485,3 +485,12 @@ function kapanisYaz(req, { subeId, tarih, nakitSayilan, notMetni }) {
 
 module.exports = router;
 module.exports.devredildigiKapanis = devredildigiKapanis;
+module.exports.gununOzeti = gununOzeti;
+module.exports.korKasaMi = (user) => Boolean(korMu({ user }));
+// Asistan için /ozet ile aynı beklenen nakit ve kapanış durumu
+module.exports.kasaDurumu = (user, tarih) => {
+  const kapanis = db.prepare('SELECT * FROM kasa_kapanislari WHERE sube_id = ? AND tarih = ?').get(user.sube_id, tarih);
+  const durum = { tarih, kapali: Boolean(kapanis), devredildi: kapanis ? null : devredildigiKapanis(user.sube_id, tarih) };
+  if (korMu({ user })) return { ...durum, kor: true };
+  return { ...durum, beklenen_nakit: beklenenNakit(gununOzeti(user.sube_id, tarih), devir(user.sube_id, tarih, kapanis)), sayilan: kapanis?.nakit_sayilan ?? null };
+};
