@@ -4,6 +4,7 @@ const { sunucuBaslat, girisliIstemci } = require('./helpers');
 const { db } = require('../server/db');
 const { raporVerisi, pdfRapor } = require('../server/aylikRapor');
 const { kilitAyarla } = require('../server/donemKilidi');
+const { cariDonemi } = require('../server/cariDonem');
 
 const BAS = '2026-08-01';
 const BIT = '2026-08-31';
@@ -126,4 +127,20 @@ test('kapanmış hesap silinerek kilitli dönemin hareketleri kaldırılamaz', a
   t.after(() => kilitAyarla(null));
   const e = await istemci(t, 'admin');
   assert.equal((await e.del(`/api/tedarikciler/${a}`)).status, 409);
+});
+
+test('geri alınıp yeniden stoğa alınan fatura tek belge sayılır; ters kayıt fatura adedini düşürmez', () => {
+  // Muhasebe özeti "Alış faturaları (n)" adedi: ters kayıt ve yeniden giriş ayrı satır ama tek belge
+  const sube = Number(db.prepare('INSERT INTO subeler (ad) VALUES (?)').run('Deneme Şube Adet').lastInsertRowid);
+  const a = tedarikci('Deneme Depo Adet');
+  const ekle = (tutar, anahtar, ters = null) => Number(db.prepare(`INSERT INTO tedarikci_hareketleri
+    (tedarikci_id, sube_id, tip, tutar, belge_tarihi, tarih, belge_anahtari, ters_hareket_id)
+    VALUES (?, ?, 'fatura', ?, ?, ?, ?, ?)`).run(a, sube, tutar, BAS, BAS + ' 09:00:00', anahtar, ters).lastInsertRowid);
+  const ilk = ekle(1000, 'belge:deneme-1');
+  ekle(-1000, 'ters:deneme-1', ilk);
+  ekle(1000, 'belge:deneme-1');
+  ekle(500, 'belge:deneme-2');
+  const [tl] = cariDonemi(sube, { bas: BAS, bit: BIT }).para_birimleri;
+  assert.equal(tl.yeni_borc, 1500);
+  assert.equal(tl.fatura_adedi, 2);
 });
