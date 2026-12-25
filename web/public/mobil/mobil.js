@@ -1296,6 +1296,7 @@
       try {
         const kodGoster = !$('#kod-alan').hidden;
         const r = await post('/api/auth/login', { kullanici_adi: $('#kad').value.trim(), sifre: $('#sif').value, kod: kodGoster ? $('#kod').value.trim() : undefined });
+        istegiGeriCek();
         if (perde) {
           await cihazGirisKaydet({ cikis: false }).catch(() => {});
           return await perde.girildi(r.user);
@@ -1329,6 +1330,7 @@
     let yoklama = null;
     let eslesmeNo = 0;
     function eslesmeDurdur() { eslesmeNo++; yoklama?.durdur(); yoklama = null; }
+    let sonIstek = null; // { anahtar, soz }: bu ekranın gönderdiği eşleşme isteği
     const anahtarOku = () => { try { return cihazGirisKaydi?.deger ?? localStorage.getItem(CIHAZ_ANAHTARI) ?? ''; } catch { return ''; } };
     const anahtarYaz = async (v) => {
       try {
@@ -1347,8 +1349,17 @@
       return /iPad/.test(ua) ? 'iPad' : /iPhone/.test(ua) ? 'iPhone' : /Android/.test(ua) ? 'Android telefon' : 'Telefon';
     };
     async function istek(url, govde) {
-      const r = await fetch(url, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(govde) });
+      const r = await fetch(url, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(govde), keepalive: true });
       return { durum: r.status, veri: await r.json().catch(() => null) };
+    }
+    // Şifreyle girilince telefonun bekleyen isteği bilgisayarda sorulmaz. Anahtar saklı kalır; onaylı telefon etkilenmez.
+    async function istegiGeriCek() {
+      const anahtar = sonIstek?.anahtar || anahtarOku();
+      if (!anahtar) return;
+      try {
+        await sonIstek?.soz; // Yanıtı beklenen istek geri çekmeden sonra kaydedilmesin
+      } catch { /* İstek ulaşmamış olabilir; yine de geri çekilir. */ }
+      await istek('/api/mobil-eslesme/geri-cek', { anahtar }).catch(() => {});
     }
     function eslesmeGoster(html) {
       eslesmeKutu.hidden = false;
@@ -1385,7 +1396,10 @@
           if (!guncel()) return;
         }
         anahtar = yeniAnahtar();
-        const r = await istek('/api/mobil-eslesme/istek', { anahtar, ad: cihazAdi() });
+        sonIstek = { anahtar, soz: istek('/api/mobil-eslesme/istek', { anahtar, ad: cihazAdi() }) };
+        const r = await sonIstek.soz;
+        // Bu sırada şifre formuna geçilse de anahtar saklanır; yoksa istek sahipsiz kalır ve her açılışta yenisi eklenir
+        if (r.durum === 201 && document.body.contains(form)) await anahtarYaz(anahtar);
         if (!guncel()) return;
         if (r.durum !== 201) {
           // Internetteki sunucu ya da eslestirme kapali: yalnizca sifreyle giris
@@ -1393,8 +1407,6 @@
           if (r.durum === 429) $('#giris-hata').innerHTML = hataKutusu({ message: r.veri?.error || 'Biraz sonra tekrar deneyin' });
           return formuGoster();
         }
-        await anahtarYaz(anahtar);
-        if (!guncel()) return;
         onayBekle(anahtar, r.veri.kod);
       } catch (err) {
         if (!guncel()) return;
