@@ -29,7 +29,7 @@ const { turBul } = require('../urunGorsel');
 const { xlsxYaz } = require('../xlsxYaz');
 const { toCsv } = require('../export');
 const agirIs = require('../agirIs');
-const { otomatikStogaAl, stokBeklemesi, stokBeklemeleri } = require('../faturaOtomatikStok');
+const { bosBirimler, birimSorusu, otomatikStogaAl, stokBeklemesi, stokBeklemeleri } = require('../faturaOtomatikStok');
 const { bekleyenFiyatlar } = require('../alisFiyati');
 const FT = require('../faturaTedarikcisi');
 const { yazilmayanBorc, yazilmayanBorcuYaz, borcuYazilmayanFaturalar, arsivsizBorcuYaz } = require('../malKabulBorc');
@@ -3201,11 +3201,24 @@ function faturaGuncelle(req, res, onizle) {
       OSS.kullaniciSeciminiYaz(faturaGetir(taze.id, taze.sube_id), odemeSecimi);
       if (odemeSecimi.odeme_sekli !== taze.odeme_sekli) OG.kullaniciOdemeSecimi(taze.sube_id, veri.baslik.tedarikci_vkn ?? taze.tedarikci_vkn, odemeSecimi.odeme_sekli);
     } else OSS.odemeSekliniTespitEt(taze.id, taze.sube_id, { kullaniciVadesi: vadeDegisti ? b.vade_tarihi : null });
+    // Birim yazmayan satırlar: stoğa da alınacaksa ekran bir kez sorar; "hepsi kutu" yanıtı yalnız boş satırlara, onayla birlikte yazılır
+    let gerekce = ger.gerekce;
+    if (onayla && (b.birim_kutu === true || (b.birim_sor === true && b.otomatik_stok === true && b.birim_kutu === undefined))) {
+      const satirlar = kalemlerGetir(taze.id);
+      const bos = bosBirimler(faturaGetir(taze.id, taze.sube_id), satirlar);
+      if (bos.kutu.length && b.birim_kutu !== true) {
+        if (kendiIslemi) db.exec('ROLLBACK');
+        return res.status(409).json(birimSorusu(satirlar, bos));
+      }
+      const yaz = db.prepare("UPDATE fatura_kalemleri SET birim = 'KUTU' WHERE id = ?");
+      for (const k of bos.kutu) yaz.run(k.id);
+      if (bos.kutu.length) gerekce = [gerekce, `Faturada birim yazmıyordu; ${bos.kutu.length} satırın kutu olduğunu onayladı`].filter(Boolean).join(' · ');
+    }
     const sonrakiGoruntu = anlikGoruntu(faturaGetir(taze.id, taze.sube_id), kalemlerGetir(taze.id));
     olayKaydet({
       faturaId: taze.id, subeId: taze.sube_id, revizyon: art.revizyon,
       islemTuru: onayla ? 'onay' : 'duzenleme', kullanici: req.user,
-      faturaNo: sonrakiGoruntu.fatura_no, gerekce: ger.gerekce,
+      faturaNo: sonrakiGoruntu.fatura_no, gerekce,
       onceki: oncekiGoruntu, sonraki: sonrakiGoruntu
     });
     // Kullanıcı düzeltmesi eski kaynağı silmeden yeni "elle" kaynağı olarak eklenir (Paket 18)

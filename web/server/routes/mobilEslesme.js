@@ -1,6 +1,6 @@
 // Telefon eslestirme uclari (bkz. server/mobilEslesme.js)
 const express = require('express');
-const { requireLogin } = require('../auth');
+const { requireLogin, requireOturum } = require('../auth');
 const E = require('../mobilEslesme');
 
 // Istek yalnizca yerel agdan (eczanenin Wi-Fi'si) gelebilir; internetten acilan sunucuda kimse istek yigamaz
@@ -23,6 +23,12 @@ acik.post('/istek', (req, res) => {
 });
 
 const oturumlu = express.Router();
+// Şifresini değiştirmesi ya da iki adımlı girişi kurması istenen kullanıcı da isteğini geri alabilir.
+// Oturum aranır: girmemiş biri istek açıp geri alarak bekleyen istek sınırını aşamaz.
+oturumlu.post('/geri-cek', requireOturum, (req, res) => {
+  E.istekGeriCek(req.body?.anahtar);
+  res.json({ ok: true });
+});
 oturumlu.use(requireLogin);
 oturumlu.get('/bekleyen', (req, res) => res.json(E.bekleyenler()));
 const kimlik = (req, res) => {

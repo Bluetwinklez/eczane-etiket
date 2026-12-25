@@ -413,12 +413,37 @@
         UI.toast(err.message, 'error');
       }
     }));
+    // Uygulandıktan sonra pencere sonucu ve "Geri al" düğmesini gösterir
+    const sonucGoster = (r) => {
+      delete modal.dataset.yazildi;
+      form.hidden = true;
+      uygulaBtn.remove();
+      modal.querySelector('[data-action="onizle"]').remove();
+      modal.querySelector('[data-action="kapat"]').textContent = WebDil.t('Kapat');
+      const alislar = r.degisiklikler.filter((d) => d.yeni_alis !== d.eski_alis).map((d) => ({ id: d.id, eski: d.eski_alis, yeni: d.yeni_alis }));
+      const sonuc = modal.querySelector('#tf-onizleme');
+      sonuc.innerHTML = `<p class="form-ipucu" role="status">${UI.esc(WebDil.t('{n} ürünün fiyatı güncellendi.', { n: r.urun_sayisi }))}</p>`;
+      if (!r.kayitlar.length && !alislar.length) return;
+      sonuc.insertAdjacentHTML('beforeend', `<button type="button" class="secondary" id="tf-geri-al">${WebDil.t('Geri al')}</button>`);
+      sonuc.querySelector('#tf-geri-al').addEventListener('click', UI.kilitli(async () => {
+        try {
+          const g = await Api.post('/api/fiyat-listesi/geri-al', { kayitlar: r.kayitlar, alislar });
+          const ozet = WebDil.t('{n} ürün eski fiyatına döndü', { n: g.geri_alinan.length })
+            + (g.atlanan ? `. ${WebDil.t('{n} ürünün fiyatı sonradan değiştiği için dokunulmadı', { n: g.atlanan })}` : '');
+          sonuc.innerHTML = `<p class="form-ipucu" role="status">${UI.esc(ozet)}</p>`;
+          UI.toast(ozet, 'success');
+          onUygulandi();
+        } catch (err) {
+          UI.toast(err.message, 'error');
+        }
+      }));
+    };
     uygulaBtn.addEventListener('click', UI.kilitli(async () => {
       if (!(await UI.onay('Fiyatlar güncellenecek. Emin misiniz?', { tehlikeli: true }))) return;
       try {
         const r = await Api.post('/api/ilaclar/toplu-fiyat', govde(false));
         UI.toast(`${r.urun_sayisi} ürünün fiyatı güncellendi`, 'success');
-        UI.closeModal(modal);
+        sonucGoster(r);
         onUygulandi();
       } catch (err) {
         UI.toast(err.message, 'error');

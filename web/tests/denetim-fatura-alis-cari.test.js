@@ -113,3 +113,46 @@ test('Bulgu 4: tedarikçi ödemesi üst sınırı, borcu aşma uyarı bayrağı,
   assert.equal(cari.acik_faturalar.length, 0);
   assert.deepEqual(cari.tahsis_bakiyeleri, [{ para_birimi: 'TRY', acik_borc: 0, avans: 478.6, alacak: 0 }]);
 });
+
+test('Aynı fatura numarasıyla elle borç onaysız ikinci kez yazılmaz', async (t) => {
+  const sunucu = await sunucuBaslat();
+  t.after(sunucu.kapat);
+  const e = await girisliIstemci(sunucu.base, 'eczaci');
+  const depo = (ad) => Number(db.prepare('INSERT INTO tedarikciler(firma_adi) VALUES (?)').run(ad).lastInsertRowid);
+  const t1 = depo('Sentetik Çift Borç Deposu');
+  const t2 = depo('Sentetik Öteki Deposu');
+  const borc = (ted) => db.prepare("SELECT COALESCE(SUM(tutar), 0) AS n FROM tedarikci_hareketleri WHERE tedarikci_id = ? AND sube_id = 1 AND tip = 'fatura'").get(ted).n;
+  const ekle = (ted, ek = {}) => e.post(`/api/tedarikciler/${ted}/hareketler`, { tip: 'fatura', tutar: 550, belge_no: 'CFT-001', ...ek });
+
+  // Mal kabulün yazdığı borç
+  const ilac = db.prepare('SELECT id FROM ilaclar LIMIT 1').get().id;
+  const kabul = await e.post('/api/mal-kabul', { tedarikci_id: t1, fatura_no: 'CFT-001', kalemler: [{ ilac_id: ilac, adet: 1, mf: 0, alis_fiyati: 550 }] });
+  assert.equal(kabul.status, 201, JSON.stringify(kabul.data));
+  const tek = borc(t1);
+  assert.ok(tek > 0);
+
+  // Numara OCR/büyük-küçük harf farkıyla yazılsa da aynı sayılır
+  const ret = await ekle(t1, { belge_no: ' cft-OO1 ' });
+  assert.equal(ret.status, 409, JSON.stringify(ret.data));
+  assert.equal(ret.data.kod, 'mukerrer_fatura_borcu');
+  assert.match(ret.data.error, /CFT-001 numaralı fatura/);
+  assert.equal(borc(t1), tek);
+
+  // Başka depo, başka numara ve başka şube engellenmez
+  assert.equal((await ekle(t2)).status, 201, 'başka depo');
+  assert.equal((await ekle(t1, { belge_no: 'CFT-002' })).status, 201);
+  const sube2 = Number(db.prepare("INSERT INTO subeler (ad) VALUES ('Sentetik Şube')").run().lastInsertRowid);
+  db.prepare("INSERT INTO tedarikci_hareketleri (tedarikci_id, sube_id, tip, tutar, belge_no) VALUES (?, ?, 'fatura', 10, 'CFT-003')").run(t1, sube2);
+  assert.equal((await ekle(t1, { belge_no: 'CFT-003' })).status, 201, 'başka şubedeki numara');
+
+  // Onayla yazılır; elle yazılan borç da sayılır
+  const onayli = await ekle(t2, { mukerrer_onay: true });
+  assert.equal(onayli.status, 201);
+  assert.equal(borc(t2), 1100);
+
+  // Geri alınan borç engel olmaz
+  const ilk = (await ekle(t2, { belge_no: 'CFT-004' })).data.hareket;
+  assert.equal((await ekle(t2, { belge_no: 'CFT-004' })).status, 409);
+  assert.equal((await e.post(`/api/muhasebe/hareket/${ilk.id}/ters-islem`, { gerekce: 'Sentetik geri alma' })).status, 201);
+  assert.equal((await ekle(t2, { belge_no: 'CFT-004' })).status, 201);
+});

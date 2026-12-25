@@ -262,7 +262,15 @@
         }
         kaydet.disabled = true;
         try {
-          const yanit = await Api.post(url + '/hareketler', veri);
+          let yanit;
+          try {
+            yanit = await Api.post(url + '/hareketler', veri);
+          } catch (err) {
+            if (err.data?.kod !== 'mukerrer_fatura_borcu') throw err;
+            const soru = `${err.message}\n\n${WebDil.t('Bu fatura zaten borç yazılmış, yine de eklensin mi?')}`;
+            if (!(await UI.onay(soru, { onayMetni: 'Yine de ekle', tehlikeli: true }))) return;
+            yanit = await Api.post(url + '/hareketler', { ...veri, mukerrer_onay: true });
+          }
           UI.toast(veri.tip === 'odeme' ? (yanit?.uyari || (yanit?.kasadan ? WebDil.t('Ödeme kaydedildi, kasadan düşüldü') : 'Ödeme kaydedildi')) : 'Fatura kaydedildi', yanit?.uyari ? 'info' : 'success');
           await ciz(modal);
           await onDegisti();

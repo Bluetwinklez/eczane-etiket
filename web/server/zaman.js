@@ -61,6 +61,15 @@ function utcDamga(ms) {
   return new Date(ms).toISOString().replace('T', ' ').split('.')[0];
 }
 
+// Veritabanındaki UTC zaman damgasını (YYYY-AA-GG SS:DD[:ss]) yerel saate çevirir; dosyaya yazılan tarihler içindir.
+// Saati olmayan günler, metinler ve sayılar olduğu gibi döner.
+function yerelDamga(deger) {
+  const m = typeof deger === 'string' && /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2})(:\d{2})?(?:\.\d+)?Z?$/.exec(deger);
+  const ms = m ? Date.parse(`${m[1]}T${m[2]}${m[3] || ':00'}Z`) : NaN;
+  return Number.isNaN(ms) ? deger : utcDamga(ms + saatFarki() * SAAT_MS).slice(0, m[3] ? 19 : 16);
+}
+const yerelDamgaliSatir = (satir) => Object.fromEntries(Object.entries(satir).map(([alan, deger]) => [alan, yerelDamga(deger)]));
+
 // Yerel takvim gununun (YYYY-AA-GG) UTC baslangici: [bas, bit) yari acik araliginin alt siniri.
 // SQLite'taki `date(tarih, '+3 hours') >= '2026-05-10'` yerine `tarih >= '2026-05-09 21:00:00'`
 // kullanarak (sube_id, tarih) dizininde aralik taramasi saglar.
@@ -90,6 +99,8 @@ module.exports = {
   sqlYerelGun,
   sqlDizinliYerelGunAraligi,
   yerelGun,
+  yerelDamga,
+  yerelDamgaliSatir,
   gecerliGun,
   GUN_DENETIMI,
   yerelGunUtcBaslangic,

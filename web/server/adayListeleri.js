@@ -132,6 +132,15 @@ function bitisTahminleri(baglanti, subeId, filtre = {}) {
     }));
 }
 
+// İade tutarı kuruşa yuvarlanmış birimle çarpılmaz: 6+1 kutu 99,86 TL ise 7 x 14,27 = 99,89 olurdu.
+// Satırın alış tutarından tam birim bulunur; kayıtlı birimle uyuşmuyorsa kayıtlı birim geçerlidir.
+function iadeBirimi({ birim_maliyet, alis_fiyati, adet, mf }) {
+  if (birim_maliyet == null) return null;
+  const kayitli = Math.round(birim_maliyet * 100) / 100;
+  const tam = Math.round((alis_fiyati * adet * 1e8) / (adet + (mf || 0))) / 1e8;
+  return Number.isFinite(tam) && Math.round(tam * 100) / 100 === kayitli ? tam : kayitli;
+}
+
 function iadeAdaylari(baglanti, subeId, sinir, cagrilan) {
   // Adayları bir kez çıkar. SQLite, iki eşleşme tablosuna otomatik dizinle erişebilir.
   return baglanti
@@ -164,14 +173,32 @@ function iadeAdaylari(baglanti, subeId, sinir, cagrilan) {
          JOIN mal_kabulleri mk ON mk.id = k.mal_kabul_id
          WHERE mk.sube_id = ? AND mk.geri_alma_tarihi IS NULL
        ),
+       -- Partiyi açan mal kabul: parti numarası yazılmamış partide de depo ve maliyet kendi alışından gelir
+       kendi_kabul AS MATERIALIZED (
+         SELECT parti_id, ilac_id, tedarikci_id, birim_maliyet, kalem_id
+         FROM (
+           SELECT
+             k.parti_id,
+             kb.ilac_id,
+             kb.tedarikci_id,
+             kb.birim_maliyet,
+             kb.kalem_id,
+             ROW_NUMBER() OVER (PARTITION BY k.parti_id ORDER BY kb.tarih DESC, kb.mk_id DESC, kb.kalem_id) AS rn
+           FROM kabuller kb
+           CROSS JOIN mal_kabul_kalemleri k ON k.id = kb.kalem_id
+           WHERE k.parti_id IS NOT NULL
+         )
+         WHERE rn = 1
+       ),
        parti_eslesme AS MATERIALIZED (
-         SELECT ilac_id, parti_no, tedarikci_id, birim_maliyet
+         SELECT ilac_id, parti_no, tedarikci_id, birim_maliyet, kalem_id
          FROM (
            SELECT
              ilac_id,
              parti_no,
              tedarikci_id,
              birim_maliyet,
+             kalem_id,
              ROW_NUMBER() OVER (PARTITION BY ilac_id, parti_no ORDER BY tarih DESC, mk_id DESC, kalem_id) AS rn
            FROM kabuller
            WHERE parti_no IS NOT NULL AND parti_no != ''
@@ -179,12 +206,13 @@ function iadeAdaylari(baglanti, subeId, sinir, cagrilan) {
          WHERE rn = 1
        ),
        son_alis AS MATERIALIZED (
-         SELECT ilac_id, tedarikci_id, birim_maliyet
+         SELECT ilac_id, tedarikci_id, birim_maliyet, kalem_id
          FROM (
            SELECT
              ilac_id,
              tedarikci_id,
              birim_maliyet,
+             kalem_id,
              ROW_NUMBER() OVER (PARTITION BY ilac_id ORDER BY tarih DESC, mk_id DESC, kalem_id) AS rn
            FROM kabuller
          )
@@ -200,29 +228,40 @@ function iadeAdaylari(baglanti, subeId, sinir, cagrilan) {
          a.barkod,
          a.alis_fiyati,
          CASE
+           WHEN kk.parti_id IS NOT NULL THEN kk.tedarikci_id
            WHEN pe.ilac_id IS NOT NULL THEN pe.tedarikci_id
            WHEN sa.ilac_id IS NOT NULL THEN sa.tedarikci_id
            ELSE NULL
          END AS tedarikci_id,
          CASE
+           WHEN kk.parti_id IS NOT NULL THEN kk.birim_maliyet
            WHEN pe.ilac_id IS NOT NULL THEN pe.birim_maliyet
            WHEN sa.ilac_id IS NOT NULL THEN sa.birim_maliyet
            ELSE NULL
          END AS kaynak_birim_maliyet,
          CASE
-           WHEN pe.ilac_id IS NOT NULL THEN 'parti'
+           WHEN kk.parti_id IS NOT NULL OR pe.ilac_id IS NOT NULL THEN 'parti'
            WHEN sa.ilac_id IS NOT NULL THEN 'son_alis'
            ELSE NULL
          END AS eslesme,
+         kal.alis_fiyati AS kaynak_alis_fiyati,
+         kal.adet AS kaynak_adet,
+         kal.mf AS kaynak_mf,
          t.firma_adi AS tedarikci_adi
        FROM adaylar a
+       LEFT JOIN kendi_kabul kk
+         ON kk.parti_id = a.parti_id
+        AND kk.ilac_id = a.ilac_id
        LEFT JOIN parti_eslesme pe
          ON pe.ilac_id = a.ilac_id
         AND pe.parti_no = a.parti_no
        LEFT JOIN son_alis sa
          ON sa.ilac_id = a.ilac_id
+       LEFT JOIN mal_kabul_kalemleri kal
+         ON kal.id = COALESCE(kk.kalem_id, pe.kalem_id, sa.kalem_id)
        LEFT JOIN tedarikciler t
          ON t.id = CASE
+           WHEN kk.parti_id IS NOT NULL THEN kk.tedarikci_id
            WHEN pe.ilac_id IS NOT NULL THEN pe.tedarikci_id
            WHEN sa.ilac_id IS NOT NULL THEN sa.tedarikci_id
            ELSE NULL
@@ -249,7 +288,10 @@ function depoIadeListesi(baglanti, { subeId, sinir, gun, bugun, cagrilan = [] })
       });
     }
     const g = gruplar.get(anahtar);
-    const birim = y2(p.kaynak_birim_maliyet ?? p.alis_fiyati ?? 0);
+    const birim = iadeBirimi({
+      birim_maliyet: p.kaynak_birim_maliyet, alis_fiyati: p.kaynak_alis_fiyati, adet: p.kaynak_adet, mf: p.kaynak_mf
+    }) ?? y2(p.alis_fiyati ?? 0);
+    const tutar = y2(birim * p.miktar);
     const kalan = p.skt ? Math.round((new Date(p.skt + 'T00:00:00Z').getTime() - bugunMs) / 86400000) : null;
     g.kalemler.push({
       parti_id: p.parti_id,
@@ -260,16 +302,16 @@ function depoIadeListesi(baglanti, { subeId, sinir, gun, bugun, cagrilan = [] })
       ad: p.ad,
       barkod: p.barkod,
       alis_fiyati: p.alis_fiyati,
-      birim_maliyet: birim,
-      tutar: y2(birim * p.miktar),
+      birim_maliyet: y2(birim),
+      tutar,
       kalan_gun: kalan,
       gecti: kalan !== null && kalan < 0,
       geri_cagirma: cagrilan.includes(p.parti_id),
       eslesme: p.eslesme
     });
-    g.toplam = y2(g.toplam + birim * p.miktar);
+    g.toplam = y2(g.toplam + tutar);
   }
   return { gun, gruplar: [...gruplar.values()].sort((a, b2) => (a.tedarikci_id ? 0 : 1) - (b2.tedarikci_id ? 0 : 1) || b2.toplam - a.toplam) };
 }
 
-module.exports = { bitisTahminleri, iadeAdaylari, depoIadeListesi };
+module.exports = { bitisTahminleri, iadeBirimi, iadeAdaylari, depoIadeListesi };

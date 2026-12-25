@@ -15,6 +15,25 @@ const { bekleyenBirak, bekleyenFiyatlar } = require('./alisFiyati');
 const EKRAN_SORULARI = ['skt_bos', 'pesin_kaynak_sor', 'pesin_kaynak_gecersiz', 'kasa_kapali'];
 const bekle = (neden, ek) => ({ stok_bekleme_nedeni: neden, ...ek });
 
+// Birim sütunu olmayan basılı faturada kutu sayılmasını onaylayan kişi söyler. Birim fiyatı PSF'yi aşan satır koli olabilir;
+// o satır soruya girmez, birimi elle yazılır. Elle girilen faturada boş birim zaten kutudur.
+const BIRIM_KOD = 'birim_bos';
+const psfUstu = (k) => k.psf > 0 && k.birim_fiyat > k.psf * 1.001;
+function bosBirimler(f, satirlar) {
+  const bos = f.kaynak === 'elle' || f.mal_kabul_id || !stogaAlinabilirMi(f).izinli ? [] : satirlar.filter((k) => !k.birim?.trim());
+  return { kutu: bos.filter((k) => !psfUstu(k)), supheli: bos.filter(psfUstu) };
+}
+const birimSorusu = (satirlar, { kutu, supheli }) => ({
+  error: 'Faturada birim yazmıyor. Miktarlar kutu mu?', kod: BIRIM_KOD,
+  satirlar: kutu.map((k) => k.sira), hepsi: kutu.length + supheli.length === satirlar.length, supheli: supheli.map((k) => k.sira)
+});
+const tutar = (n) => n.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const bosBirimNedeni = (k) => (psfUstu(k)
+  ? `${k.sira}. satırın birimi boş ve birim fiyatı (${tutar(k.birim_fiyat)}) PSF'den (${tutar(k.psf)}) yüksek; koli olabilir. Birimini kendiniz yazın.`
+  : `${k.sira}. satırın birimi boş; KUTU ya da ADET yazın.`);
+// Neden boş birimse ve kutu sayılabilecek satır varsa ekranda "Evet, hepsi kutu" düğmesi çıkar
+const birimKodu = (neden, f, satirlar) => (/satırın birimi boş/.test(neden) && bosBirimler(f, satirlar).kutu.length ? { stok_bekleme_kodu: BIRIM_KOD } : {});
+
 function engel(f, satirlar, onayli, ortaklar = () => null) {
   if (f.epostadan && !onayli) return 'E-postadan gelen fatura siz onaylamadan stoğa alınmaz.';
   if (f.para_birimi !== 'TRY') return 'Dövizli veya para birimi belirsiz fatura stoğa alınamaz. Stok maliyeti, alış fiyatı ve tedarikçi borcu yalnız TL ile işlenir.';
@@ -35,7 +54,7 @@ function engel(f, satirlar, onayli, ortaklar = () => null) {
     if (!Number.isSafeInteger(k.miktar) || k.miktar <= 0 || !Number.isSafeInteger(k.mf ?? 0) || k.mf < 0) return `${k.sira}. satırın miktarını ve mal fazlasını kontrol edin.`;
     // Elle girilip onaylanan satırda boş birim kutudur (Mal Kabul ekranı da öyle sayar); belgeden okunan satırda birim aranır
     const birim = k.birim?.trim() || (onayli && f.kaynak === 'elle' ? 'KUTU' : '');
-    if (!koliTuru(birim) && !/^(KUTU|ADET|AD|NIU|C62|PCE|EA|BX)$/i.test(birim)) return birim ? `${k.sira}. satırın birimi "${birim}" tanınmadı; KUTU ya da ADET yazın.` : `${k.sira}. satırın birimi boş; KUTU ya da ADET yazın.`;
+    if (!koliTuru(birim) && !/^(KUTU|ADET|AD|NIU|C62|PCE|EA|BX)$/i.test(birim)) return birim ? `${k.sira}. satırın birimi "${birim}" tanınmadı; KUTU ya da ADET yazın.` : bosBirimNedeni(k);
     if (k.skt && (!gecerliGun(k.skt) || k.skt < yerelGun())) return `${k.sira}. satırın son kullanma tarihi geçmiş ya da hatalı; belgeyle karşılaştırın.`;
     const es = barkodlaBul(k.barkod);
     if (!k.ilac_id || (es && es.ilac.id !== k.ilac_id) || (!onayli && !es?.dogrulandi)) {
@@ -75,7 +94,7 @@ function stokBeklemesi(f, satirlar, ortaklar) {
   if (f.iptal_tarihi || f.mal_kabul_id || !(onayli || (f.durum === 'okundu' && f.kaynak !== 'elle')) || !satirlar.length
     || !stogaAlinabilirMi(f).izinli || kilitliMi(f.tarih) || bagliMaliHareket(f).aktifBagli) return {};
   const neden = engel(f, satirlar, onayli, ortaklar);
-  if (neden) return bekle(neden, { stok_bekleme_kisa: kisaNeden(neden) });
+  if (neden) return bekle(neden, { stok_bekleme_kisa: kisaNeden(neden), ...(onayli ? birimKodu(neden, f, satirlar) : {}) });
   return FT.tekEslesen(f) ? {} : bekle('Tedarikçiyi seçin.', { stok_bekleme_kisa: kisaNeden('Tedarikçiyi seçin.'), stok_bekleme_kodu: FT.KOD });
 }
 
@@ -112,7 +131,7 @@ function otomatikStogaAl(id, subeId, kullaniciId, onayli = false, tedarikciId = 
   if (!f) return bekle('Fatura bulunamadı.');
   const satirlar = db.prepare('SELECT * FROM fatura_kalemleri WHERE fatura_id=? ORDER BY sira').all(id);
   const neden = engel(f, satirlar, onayli);
-  if (neden) return bekle(neden);
+  if (neden) return bekle(neden, onayli ? birimKodu(neden, f, satirlar) : undefined);
   const maliyetler = faturaSatirMaliyetleri(f, satirlar);
   const kalemler = satirlar.map((k, i) => {
     const tur = koliTuru(k.birim);
@@ -165,4 +184,4 @@ function otomatikStogaAl(id, subeId, kullaniciId, onayli = false, tedarikciId = 
   }
 }
 
-module.exports = { otomatikStogaAl, stokBeklemesi, stokBeklemeleri };
+module.exports = { bosBirimler, birimSorusu, otomatikStogaAl, stokBeklemesi, stokBeklemeleri };

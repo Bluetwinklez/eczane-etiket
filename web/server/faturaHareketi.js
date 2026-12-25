@@ -1,6 +1,7 @@
 const { db } = require('./db');
 const { kurus, para } = require('./faturaMaliyet');
 const { yerelGun, GUN_DENETIMI } = require('./zaman');
+const { faturaNoAnahtari } = require('./faturaKimligi');
 const { kilitliMi, kilitTarihi } = require('./donemKilidi');
 
 const ESKI_BELGE_TIPLERI = ['alis', 'iade', 'fiyat_farki'];
@@ -400,6 +401,17 @@ function ayniIadeHareketi(subeId, tedarikciId, belgeNo) {
       AND ${TERSLENMEMIS} ORDER BY h.id`).all(subeId, tedarikciId).find((h) => belgeNoSade(h.belge_no) === no) || null;
 }
 
+// Aynı depoya aynı fatura numarasıyla yazılmış, geri alınmamış borç (onaylı fatura, mal kabul ya da elle giriş)
+function ayniFaturaBorcu(subeId, tedarikciId, belgeNo) {
+  const no = faturaNoAnahtari(belgeNo);
+  if (!no) return null;
+  const satirlar = db.prepare(`SELECT h.tutar, h.belge_no, h.belge_tarihi FROM tedarikci_hareketleri h
+    WHERE h.sube_id = ? AND h.tedarikci_id = ? AND h.tip = 'fatura' AND h.belge_no IS NOT NULL AND ${TERSLENMEMIS} ORDER BY h.id`)
+    .iterate(subeId, tedarikciId);
+  for (const h of satirlar) if (faturaNoAnahtari(h.belge_no) === no) return h;
+  return null;
+}
+
 // kaynakKilidiSerbest: asıl satır kilitli dönemdeyse de yalnız bugüne ters kayıt yazılır (kilitli dönemin tutarı değişmez)
 function cariTersKayitOlustur({ hareket, subeId, kullanici, gerekce, faturaId = null, tersAnahtar, kaynakTarihFallback = null, kaynakKilidiSerbest = false }) {
   if (!hareket || hareket.sube_id !== subeId) {
@@ -494,6 +506,7 @@ function cariTersKayitOlustur({ hareket, subeId, kullanici, gerekce, faturaId = 
 module.exports = {
   TERSLENMEMIS,
   ayniIadeHareketi,
+  ayniFaturaBorcu,
   belgeNoSade,
   ESKI_BELGE_TIPLERI,
   EK_BELGE_TURLERI,

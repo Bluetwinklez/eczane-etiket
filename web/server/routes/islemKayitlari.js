@@ -1,4 +1,4 @@
-const { sqlYerelGun } = require('../zaman');
+const { sqlYerelGun, yerelDamgaliSatir } = require('../zaman');
 const express = require('express');
 const { db } = require('../db');
 const { sendCsv } = require('../export');
@@ -38,7 +38,7 @@ router.get('/', (req, res) => {
   const rows = db.prepare(`SELECT * FROM islem_kayitlari${where} ORDER BY id DESC LIMIT ?`).all(...params, limit);
 
   if (req.query.format === 'csv') {
-    return sendCsv(res, 'islem-kaydi.csv', rows, [
+    return sendCsv(res, 'islem-kaydi.csv', rows.map(yerelDamgaliSatir), [
       { alan: 'tarih', baslik: 'Tarih' },
       { alan: 'kullanici_adi', baslik: 'Kullanıcı' },
       { alan: 'yontem', baslik: 'İşlem' },

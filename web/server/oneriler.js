@@ -2,6 +2,7 @@
 // Hepsi mevcut satis/stok/parti verisinden hesaplanir; yeni tablo gerektirmez.
 const { iptalsizSatis } = require('./satisIptali');
 const { db } = require('./db');
+const { netCiro } = require('./netCiro');
 const { sktKampanyalariniKapat } = require('./kampanyalar');
 const { stokYeterlilik } = require('./stokAnaliz');
 const { sqlSaatFarki, yerelSimdi } = require('./zaman');
@@ -118,7 +119,7 @@ function gunSonu(subeId, bugun, { asistan = false } = {}) {
     .get(subeId, fark, bugun);
   const kar = db
     .prepare(
-      `SELECT COALESCE(SUM(sk.ara_toplam - sk.adet * COALESCE(sk.alis_fiyati, 0)), 0) AS kar
+      `SELECT COALESCE(SUM(${netCiro('sk')} - sk.adet * COALESCE(sk.alis_fiyati, 0)), 0) AS kar
        FROM satis_kalemleri sk JOIN satislar sa ON sa.id = sk.satis_id
        WHERE ${iptalsizSatis('sa')} AND sa.sube_id = ? AND date(sa.tarih, ?) = ? ${kosul}`
     )

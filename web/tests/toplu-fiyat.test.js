@@ -57,3 +57,32 @@ test('fiyat-degisenler son N gunde fiyati degisen urunleri doner', async () => {
   assert.ok(dermo.every((id) => rows.some((r) => r.ilac_id === id)));
   assert.ok(!rows.some((r) => r.ilac_id === 1), 'Parol fiyati degismedi');
 });
+
+test('yüzdelik toplu fiyat geri alınır; sonradan değişen fiyata dokunmaz, ikinci geri alma bir şey yapmaz', async () => {
+  const { db } = require('../server/db');
+  const ekle = (ad) => Number(db.prepare("INSERT INTO ilaclar (ad, satis_fiyati, alis_fiyati, kategori) VALUES (?, 100, 60, 'Sentetik Geri Alma')").run(ad).lastInsertRowid);
+  const [a, b, c] = ['Sentetik yüzde A', 'Sentetik yüzde B', 'Sentetik yüzde C'].map(ekle);
+  const fiyat = (id) => Object.values(db.prepare('SELECT satis_fiyati, alis_fiyati FROM ilaclar WHERE id = ?').get(id));
+  const uygula = async (alan) => (await admin.post('/api/ilaclar/toplu-fiyat', { hedef: { tip: 'kategori', deger: 'Sentetik Geri Alma' }, yuzde: 10, alan })).data;
+  const govde = (r) => ({ kayitlar: r.kayitlar, alislar: r.degisiklikler.filter((d) => d.yeni_alis !== d.eski_alis).map((d) => ({ id: d.id, eski: d.eski_alis, yeni: d.yeni_alis })) });
+
+  const r = await uygula('ikisi');
+  assert.deepEqual([fiyat(a), fiyat(b), fiyat(c)], [[110, 66], [110, 66], [110, 66]]);
+  // Arada B'nin satışı, C'nin alışı elle değişti
+  assert.equal((await admin.put(`/api/ilaclar/${b}`, { satis_fiyati: 130 })).status, 200);
+  db.prepare('UPDATE ilaclar SET alis_fiyati = 70 WHERE id = ?').run(c);
+  assert.equal((await kasiyer.post('/api/fiyat-listesi/geri-al', govde(r))).status, 403);
+
+  const geri = (await admin.post('/api/fiyat-listesi/geri-al', govde(r))).data;
+  assert.deepEqual([fiyat(a), fiyat(b), fiyat(c)], [[100, 60], [130, 60], [100, 70]]);
+  assert.deepEqual([geri.geri_alinan.sort((x, y) => x - y), geri.atlanan], [[a, b, c], 2]);
+  const ikinci = (await admin.post('/api/fiyat-listesi/geri-al', govde(r))).data;
+  assert.deepEqual([ikinci.geri_alinan, ikinci.atlanan], [[], 3]);
+  assert.deepEqual([fiyat(a), fiyat(b), fiyat(c)], [[100, 60], [130, 60], [100, 70]]);
+
+  // Yalnız alış fiyatı değiştiren işlem de geri alınır
+  const alis = await uygula('alis');
+  assert.deepEqual(alis.kayitlar, []);
+  assert.equal((await admin.post('/api/fiyat-listesi/geri-al', govde(alis))).data.geri_alinan.length, 3);
+  assert.deepEqual([fiyat(a), fiyat(b), fiyat(c)], [[100, 60], [130, 60], [100, 70]]);
+});

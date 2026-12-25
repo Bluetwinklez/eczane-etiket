@@ -7,6 +7,7 @@ const { cariDonemOku, cariDonemi, cariHareketleri, cariBakiye, hareketGunu } = r
 const { kurus, para } = require('../faturaMaliyet');
 const { tutarOku } = require('../girdi');
 const KC = require('../depoKasaCikisi');
+const { ayniFaturaBorcu } = require('../faturaHareketi');
 const { tedarikciFiyatUygunlugu } = require('../alisGecmisi');
 const { hareketIslemi, tahsisleriOku, istekOzeti, hareketAlanlari, tahsisGorunumu, vadeListesi } = require('../odemeTahsis');
 
@@ -234,7 +235,14 @@ router.post('/:id/hareketler', yonetici, (req, res) => {
   if (!t) return res.status(404).json({ error: 'Tedarikçi bulunamadı' });
   const veri = hareketHazirla(t, req.body);
   if (veri.hata) return res.status(400).json({ error: veri.hata });
-  const sonuc = hareketIslemi(() => hareketYaz(t, veri, req.user));
+  const sonuc = hareketIslemi(() => {
+    // Aynı faturanın borcu ikinci kez, ancak ekrandaki onayla yazılır
+    const onceki = veri.tip === 'fatura' && req.body.mukerrer_onay !== true ? ayniFaturaBorcu(req.user.sube_id, t.id, veri.belgeNo) : null;
+    return onceki ? {
+      kod: 'mukerrer_fatura_borcu',
+      hata: `${onceki.belge_no} numaralı fatura bu depoya ${String(onceki.belge_tarihi || '').split('-').reverse().join('.')} tarihiyle ${trTl(onceki.tutar)} borç yazılmış.`
+    } : hareketYaz(t, veri, req.user);
+  });
   if (sonuc.hata) return res.status(409).json({ error: sonuc.hata, kod: sonuc.kod, donem_kilidi: sonuc.donem_kilidi });
   hareketCevabi(res, sonuc.id, t.id, req.user.sube_id, sonuc.durum, sonuc.ek);
 });

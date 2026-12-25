@@ -855,7 +855,7 @@
         <div>${durumRozeti(f)}${belgeRozeti(belgeTuru, f.fiyat_farki_yonu)}</div>
       </header>
       ${okunmamis ? okumaDurumuHtml(f) : ''}
-      ${f.stok_bekleme_nedeni ? `<div class="fa-panel-neden">${window.TedarikciSecimi?.stokNotu(f, false) || ''}</div>` : ''}
+      ${f.stok_bekleme_nedeni ? `<div class="fa-panel-neden">${window.TedarikciSecimi?.stokNotu(f, false, { birimDugmesi: stokYetkisi(view) }) || ''}</div>` : ''}
       ${bilgiVar ? `<dl class="fa-detay-meta">
         ${alan('Fatura tarihi', tarih(f.tarih))}
         ${alan('Vade tarihi', tarih(f.vade_tarihi) + (f.vade_tarihi && f.vade_hesaplanan ? ' <small class="form-ipucu">(varsayılan vade)</small>' : ''))}
@@ -1427,6 +1427,10 @@
         detay.innerHTML = '<button type="button" class="secondary" id="fa-panel-kapat">Kapat</button>' + faturaOnizlemeHtml(fatura);
         detay.querySelector('#fa-panel-kapat').addEventListener('click', panelKapatIste);
         detay.querySelector('#fa-onizleme-stok')?.addEventListener('click', () => malKabuleGit(id));
+        window.TedarikciSecimi?.stokNotuBagla(detay, () => fatura.revizyon, () => {
+          gosterilenId = null;
+          return listeCiz(container, view);
+        });
         view.seciliDurum = fatura.durum;
         const ac = () => {
           view.donusFaturaId = id;
@@ -3009,7 +3013,7 @@
         }
         // Tedarikçi bilinmiyorsa sunucu hiçbir şey yazmadan sorar; seçimle onay, stok ve borç birlikte yazılır
         if (!ilkKayit || onayla) sonuc = otomatik_stok
-          ? await window.TedarikciSecimi.sorarak((ek) => Api.put(`/api/faturalar/${f.id}`, { ...govdeVerisi, ...ek, tedarikci_sor: true, skt_bos_sor: true, pesin_sor: true }))
+          ? await window.TedarikciSecimi.sorarak((ek) => Api.put(`/api/faturalar/${f.id}`, { ...govdeVerisi, ...ek, birim_sor: true, tedarikci_sor: true, skt_bos_sor: true, pesin_sor: true }))
           : await Api.put(`/api/faturalar/${f.id}`, govdeVerisi);
         if (!sonuc) {
           kaydediliyor = false;
