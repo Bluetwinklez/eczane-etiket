@@ -330,6 +330,27 @@
     });
   }
 
+  // Birim yazmayan fatura: true hepsi kutu, false kullanıcı kendi yazacak; vazgeçilirse null. bilgi: { satirlar, hepsi, supheli }
+  function birimSorAc({ pencere, acici, bilgi, esc }) {
+    return new Promise((bitir) => {
+      let secilen = null;
+      const p = pencereAc({
+        pencere, acici, esc, baslik: 'Birim yazmıyor', kapandi: () => bitir(secilen),
+        icerik: `<p>${bilgi.hepsi ? 'Faturada birim yazmıyor. Miktarlar kutu mu?' : `Birim yazmayan satırlar: ${esc(bilgi.satirlar.join(', '))}. Bu satırlardaki miktarlar kutu mu?`}</p>
+          ${bilgi.supheli.length ? `<p class="ft-esle-not">Birim fiyatı PSF’den yüksek satırlar: ${esc(bilgi.supheli.join(', '))}. Koli olabilir, kutu sayılmaz; birimini kendiniz yazın.</p>` : ''}
+          <div class="ft-kalem-form-dugmeler"><button type="button" class="hap" data-birim="0">Hayır, kendim yazacağım</button>
+            <button type="button" class="hap siyah" data-birim="1">Evet, hepsi kutu</button></div>`
+      });
+      p.kok.addEventListener('click', (e) => {
+        const b = e.target.closest('[data-birim]');
+        if (!b) return;
+        secilen = b.dataset.birim === '1';
+        p.kapat();
+      });
+      p.kok.querySelector('[data-birim="1"]').focus();
+    });
+  }
+
   // Satır formunda miktar, fiyat, iskonto ya da KDV oranı değişince tutar ve KDV yeniden hesaplanır.
   // Kullanıcının yazdığı tutar korunur; o zaman fark formda hemen görünür.
   function kalemHesabiBagla(form, para) {
@@ -359,7 +380,7 @@
 
   global.FaturaEslestirme = {
     kalemHesabiBagla,
-    tedarikciSecAc, pesinKaynakAc,
+    tedarikciSecAc, pesinKaynakAc, birimSorAc,
     duzenlenebilirMi, eslesmeyenler, stokEngeliMetni, baslikDegisiklikleri, satirOnerileri, kartHtml, uyarilarHtml, eslestirmeAc, baslikAc
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = global.FaturaEslestirme;
