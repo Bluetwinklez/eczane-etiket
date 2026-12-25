@@ -184,7 +184,8 @@ router.get('/kar-zarar', (req, res) => {
 
   const satisSatirlari = db.prepare(sql).all(...params);
 
-  const giderKosullar = [];
+  // Mal alimi (tedarik) gideri satis maliyetinde zaten vardir; muhasebe ozeti gibi ikinci kez dusulmez
+  const giderKosullar = ["kategori <> 'tedarik'"];
   const giderParams = [];
   if (req.query.baslangic) {
     giderKosullar.push('tarih >= ?');
@@ -198,7 +199,7 @@ router.get('/kar-zarar', (req, res) => {
     giderKosullar.push('sube_id = ?');
     giderParams.push(subeId);
   }
-  const giderWhere = giderKosullar.length ? ' WHERE ' + giderKosullar.join(' AND ') : '';
+  const giderWhere = ' WHERE ' + giderKosullar.join(' AND ');
   const giderSatirlari = db
     .prepare(`SELECT tarih, SUM(tutar) AS toplam_gider FROM giderler${giderWhere} GROUP BY tarih`)
     .all(...giderParams);
@@ -607,22 +608,33 @@ router.get('/urun-kar', (req, res) => {
 router.get('/depo-kar', (req, res) => {
   const subeId = resolveSubeId(req, req.query.sube_id);
   const { kosul, params } = tarihFiltresi(req.query.baslangic, req.query.bitis);
-  let sql = `
-    SELECT sk.ilac_id, sk.adet, ${netCiro()} AS ciro, sk.alis_fiyati * sk.adet AS maliyet,
-           (SELECT t.firma_adi
+  const depoAdi = (kalem) => `(SELECT t.firma_adi
               FROM mal_kabul_kalemleri mkk
               JOIN mal_kabulleri mk ON mk.id = mkk.mal_kabul_id
               JOIN tedarikciler t ON t.id = mk.tedarikci_id
-             WHERE mkk.ilac_id = sk.ilac_id
+             WHERE mkk.ilac_id = ${kalem}.ilac_id
                AND mk.geri_alma_tarihi IS NULL
                AND mk.tarih <= sa.tarih
                ${subeId ? 'AND mk.sube_id = sa.sube_id' : ''}
              ORDER BY mk.tarih DESC, mkk.id DESC
-             LIMIT 1) AS depo_adi
+             LIMIT 1) AS depo_adi`;
+  let sql = `
+    SELECT sk.ilac_id, sk.adet, ${netCiro()} AS ciro, sk.alis_fiyati * sk.adet AS maliyet, ${depoAdi('sk')}
     FROM satis_kalemleri sk JOIN satislar sa ON sa.id = sk.satis_id WHERE 1=1 ${kosul}`;
-  if (subeId) (sql += ' AND sa.sube_id = ?'), params.push(subeId);
+  // Iade, satildigi depodan duser (urun-kar ve kar-zarar raporuyla ayni kural); satilan adet satis adedi kalir
+  let iadeSql = `
+    SELECT ik.ilac_id, 0 AS adet, -ik.tutar AS ciro,
+           CASE WHEN i.stoga_alindi = 1 THEN -ik.alis_fiyati * ik.adet ELSE 0 END AS maliyet, ${depoAdi('ik')}
+    FROM iade_kalemleri ik JOIN iadeler i ON i.id = ik.iade_id JOIN satislar sa ON sa.id = i.satis_id WHERE 1=1 ${iadeKosulu(kosul)}`;
+  const iadeParams = [...params];
+  if (subeId) {
+    sql += ' AND sa.sube_id = ?';
+    params.push(subeId);
+    iadeSql += ' AND i.sube_id = ?';
+    iadeParams.push(subeId);
+  }
   const depolar = new Map();
-  for (const r of db.prepare(sql).all(...params)) {
+  for (const r of [...db.prepare(sql).all(...params), ...db.prepare(iadeSql).all(...iadeParams)]) {
     const ad = r.depo_adi || 'Depo bilinmiyor (mal kabulü yok)';
     if (!depolar.has(ad)) depolar.set(ad, { depo: ad, urunler: new Set(), satilan_adet: 0, ciro: 0, maliyet: 0 });
     const x = depolar.get(ad);
