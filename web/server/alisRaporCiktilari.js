@@ -409,10 +409,15 @@ function pdfTablo(doc, t, boyut = 8) {
     doc.font(font).fontSize(b).fillColor('#000');
     degerler.forEach((d, i) => doc.text(d, xler[i] + 2, y + 2.5, { width: gen[i] - 4, align: sayilar[i] ? 'right' : 'left', lineBreak: true }));
   };
+  // Dolu hücrelerinin hepsi sayı olan sütunun başlığı da sağa yaslanır
+  const sayiKolonu = t.kolonlar.map((_, i) => {
+    const dolu = t.satirlar.filter((r) => gorunen(r[i]) !== '');
+    return dolu.length > 0 && dolu.every((r) => hucreCoz(r[i]).tip !== 'metin');
+  });
   const baslikYaz = (y) => {
     const h = yukseklik(t.kolonlar, 'kalin', boyut);
     doc.save().rect(sol, y, genislik, h).fill('#eef0e6').restore();
-    yaz(t.kolonlar, 'kalin', boyut, y);
+    yaz(t.kolonlar, 'kalin', boyut, y, sayiKolonu);
     return y + h;
   };
   if (doc.y + 60 > alt()) doc.addPage();
