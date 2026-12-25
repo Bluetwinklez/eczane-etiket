@@ -208,11 +208,14 @@
           }
         }));
       }
-      // Nakit ödemede kutu işaretli gelir; kasa hareketi yalnız bugüne yazılabildiği için eski tarihte kapanır
+      // Nakit ödemede kutu işaretli gelir; kasa hareketi yalnız bugüne yazılabildiği için eski tarihte kapanır.
+      // Kullanıcının kendi seçimi saklanır: kutu kapanıp yeniden açılınca kaldırılan işaret geri gelmez.
+      let kasadanSecimi = true;
+      form.kasadan.addEventListener('change', () => { kasadanSecimi = form.kasadan.checked; });
       const kasadanAyarla = () => {
         const nakit = form.tip.value === 'odeme' && form.odeme_sekli.value === 'nakit';
         form.kasadan.disabled = !nakit || (form.belge_tarihi.value || bugun) !== bugun;
-        form.kasadan.checked = !form.kasadan.disabled;
+        form.kasadan.checked = !form.kasadan.disabled && kasadanSecimi;
         form.querySelector('#cari-kasadan').hidden = !nakit;
       };
       for (const ad of ['tip', 'odeme_sekli', 'belge_tarihi']) form[ad].addEventListener('change', kasadanAyarla);
