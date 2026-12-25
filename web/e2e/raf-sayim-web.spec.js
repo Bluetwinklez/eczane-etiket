@@ -61,3 +61,69 @@ test('web paneli telefonla yürüyen raf sayımını canlı izler, ayrıntıyı 
   expect(await stok(2)).toBe(1);
   expect(hatalar).toEqual([]);
 });
+
+test('ikinci sayımda iki okutma arasında satış olursa ürün yeniden sayılır; web ve telefon bunu gösterir', async ({ page, eczam }) => {
+  test.setTimeout(60000);
+  const hatalar = [];
+  page.on('pageerror', (e) => hatalar.push(e.message));
+  await girisYap(page.request, eczam);
+  const gonder = async (yol, data, beklenen) => {
+    const r = await page.request.post(eczam.base + yol, { data });
+    expect(r.status(), await r.text()).toBe(beklenen);
+    return r.json();
+  };
+  const barkod = '8690000300001';
+  const urun = await gonder('/api/ilaclar', { ad: 'Deneme "Sayım" Ürünü', barkod, satis_fiyati: 20, alis_fiyati: 10, stok: 10 }, 201);
+  const kutular = Array.from({ length: 10 }, (_, i) => kod(barkod, `IK${i}`));
+  const okumalar = (kodlar) => kodlar.map((ham) => ({ id: randomUUID(), ham }));
+  const sayim = await gonder('/api/sayimlar', { tur: 'karekod' }, 201);
+  const raf = `/api/raf-sayim/${sayim.id}`;
+  await gonder(`${raf}/okumalar`, { bolum: { istemci_id: randomUUID(), ad: 'Vitrin', durum: 'bitti' }, okumalar: okumalar(kutular.slice(0, 4)) }, 200);
+  await gonder(`${raf}/ikinci-sayim/baslat`, { ilac_idler: [urun.id] }, 201);
+  await gonder(`${raf}/ikinci-sayim/okumalar`, { okumalar: okumalar(kutular.slice(0, 5)) }, 200);
+
+  const kart = page.locator('#sayim-raf');
+  const panel = kart.locator('#sayim-ikinci-panel');
+  const ac = async () => {
+    await page.goto(eczam.base + '/#sayim');
+    await page.getByRole('button', { name: 'Devam Et' }).first().click();
+    await expect(kart).toContainText('Raf sayımı (telefon)');
+    if (await kart.locator('#raf-analiz-anahtar').getAttribute('aria-pressed') === 'false') await kart.locator('#raf-analiz-anahtar').click();
+    await expect(panel).toBeVisible();
+  };
+  await ac();
+  await expect(page.getByRole('spinbutton', { name: 'Deneme "Sayım" Ürünü sayılan adet' })).toHaveValue('4');
+  await expect(panel.getByRole('button', { name: '2. Sayımı Esas Al' })).toBeVisible();
+
+  await gonder('/api/satislar', { kalemler: [{ ilac_id: urun.id, adet: 1 }], odeme_tipi: 'nakit' }, 201);
+  await gonder(`${raf}/ikinci-sayim/okumalar`, { okumalar: okumalar(kutular.slice(5, 9)) }, 200);
+  await gonder(`${raf}/ikinci-sayim/${urun.id}/tamamla`, {}, 200);
+  await page.reload();
+  await ac();
+  await expect(panel).toContainText('↻ Yeniden sayın');
+  await expect(panel.locator('#raf-ikinci-uyari')).toContainText('iki okutma arasında stok değişti');
+  await expect(panel.getByRole('button', { name: '2. Sayımı Esas Al' })).toHaveCount(0);
+
+  // Telefon: sonuç listesinde rozet ve hızlı yeniden sayım düğmesi
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`${eczam.base}/mobil/#/raf-sayim-sonuc?id=${sayim.id}`);
+  const satir = page.locator(`[data-urun="${urun.id}"]`);
+  await expect(satir).toContainText('Yeniden sayım');
+  await satir.click();
+  await expect(page.locator('#rs-hizli-sayim')).toBeVisible();
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await ac();
+  await panel.getByRole('button', { name: '2. Sayımı Yeniden Başlat' }).click();
+  await expect(panel.locator('#raf-ikinci-uyari')).toHaveCount(0);
+  await gonder(`${raf}/ikinci-sayim/okumalar`, { okumalar: okumalar(kutular.slice(0, 9)) }, 200);
+  await page.reload();
+  await ac();
+  await panel.getByRole('button', { name: '2. Sayımı Esas Al' }).click();
+  const gerekce = page.getByRole('alertdialog');
+  await gerekce.getByRole('textbox').fill('Baştan sayıldı');
+  await gerekce.getByRole('button', { name: 'Tamam' }).click();
+  await expect(panel).toContainText('2. sayım esas alındı');
+  await gonder(`/api/sayimlar/${sayim.id}/tamamla`, { skt_incelendi: true }, 200);
+  expect((await (await page.request.get(`${eczam.base}/api/ilaclar/${urun.id}`)).json()).stok).toBe(9);
+  expect(hatalar).toEqual([]);
+});

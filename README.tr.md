@@ -132,6 +132,7 @@ Betik şunları yapar: Node.js ve Git yoksa kurar (winget ile), programı `Kulla
 | **Eczam** (masaüstü) | Sunucu kapalıysa başlatır ve programı tarayıcıda açar (`http://localhost:3000`) |
 | **Eczam Güncelle** (masaüstü) | Sunucuyu durdurur, veritabanını `web\data\yedekler` altına yedekler, son sürümü indirir, paketleri günceller ve programı yeniden açar |
 | `kurulum\eczam-durdur.bat` | Sunucuyu durdurur |
+| `kurulum\eczam-yonetici-sifre.bat` | Şifresini unutan yöneticiye tek kullanımlık şifre verir |
 | `web\data\sunucu.log`, `web\data\hatalar.log` | Sunucu çıktısı ve hata günlüğü |
 
 **Güncelleme:** Eczam yeni sürümü açılışta ve 6 saatte bir kendisi denetler. Yeni sürüm varsa yönetici ve eczacı üst menüde **Yeni sürüm** düğmesini görür; düğme sürüm numarasını, boyutu ve "Neler yeni" notlarını gösterir. **Sistem Durumu > Güncelleme** bölümünde kurulu ve son sürüm, son kontrol zamanı, son hata ve güncelleme geçmişi bulunur. Güncelleme veritabanınıza dokunmaz.
@@ -141,6 +142,14 @@ Betik şunları yapar: Node.js ve Git yoksa kurar (winget ile), programı `Kulla
 - *Elle, kurulum sihirbazıyla kurulduysa:* (1) sürüm sayfasından `Eczam-Kurulum.exe` ve `.sha256` dosyasını indirin; (2) dosyanın SHA-256 değerini `.sha256` dosyasındakiyle karşılaştırın (`certutil -hashfile Eczam-Kurulum.exe SHA256`), uyuşmuyorsa çalıştırmayın; (3) `Eczam-Kurulum.exe` dosyasını çalıştırın, eski kurulumun üzerine kurulur; veritabanınız, yedekleriniz ve ayarlarınız korunur.
 
 **Hata olursa:** Programda **Destek / Hata Bildir** sayfasını açın, ne olduğunu kısaca yazıp **Raporu kopyala**'ya basın ve metni destek sohbetine yapıştırın. Rapor sürüm bilgisini ve son hataları içerir; şifre ve müşteri bilgisi eklenmez. Program hiç açılmıyorsa `web\data\sunucu.log` dosyasının son satırlarını gönderin.
+
+**Yönetici şifresini unuttuysa:** Başka bir yönetici varsa şifreyi **Kullanıcılar** sayfasından o sıfırlar. Tek yönetici sizseniz Eczam sunucusunun kurulu olduğu bilgisayarda şunları yapın (Eczam açık kalabilir):
+
+1. Kurulum klasöründeki `kurulum\eczam-yonetici-sifre.bat` dosyasına çift tıklayın. Kurulum sihirbazıyla kurduysanız Başlat menüsünde **Eczam > Yönetici Şifresini Sıfırla** kısayolu da vardır.
+2. Yönetici kullanıcı adınızı yazıp Enter'a basın (ilk kurulumda `admin`).
+3. Ekrana yazılan tek kullanımlık şifreyle Eczam'a girin. Program hemen yeni bir şifre belirlemenizi ister. Pencereyi kapatınca bu şifre bir daha gösterilmez; kaçırırsanız dosyayı yeniden çalıştırın.
+
+O yöneticinin açık oturumları kapanır, eşleşmiş telefonu yeniden onay ister ve işlem **İşlem Kaydı** sayfasına yazılır; şifrenin kendisi hiçbir yere yazılmaz. İki adımlı doğrulama açıksa girişte doğrulama kodu ya da yedek kod yine gerekir. Çok yanlış denemeden dolayı giriş kilitlendiyse 15 dakika bekleyin. Bu yol yalnız yöneticiler içindir ve ağdan ya da telefondan kullanılamaz. Bilgisayara oturum açabilen kişi bu dosyayı çalıştırabilir; bu yüzden Windows oturumunuzu şifreyle koruyun.
 
 **Telefondan bağlanma:** Bilgisayarın yerel IP adresini öğrenin (`ipconfig` → IPv4) ve telefon aynı Wi-Fi'deyken tarayıcıda `https://192.168.1.20:3443/mobil` gibi açın (IP'yi kendi adresinizle değiştirin; önce *Sistem Durumu → Güvenli bağlantı* kartındaki eczane sertifikasını telefona kurun). iPhone uygulamasında da sunucu adresi olarak `http://192.168.1.20:3000` girilir.
 

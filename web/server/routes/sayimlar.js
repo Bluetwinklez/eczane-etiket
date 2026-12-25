@@ -43,6 +43,9 @@ function islemGecmisiYaz({
   );
 }
 
+// Karara bağlanmamış ikinci sayımda hareket sınırı boşsa iki okutma arasında stok değişmiştir: ürün baştan sayılmalıdır.
+const IKINCI_BOZUK = "s2.durum IN ('acik', 'tamamlandi') AND s2.ikinci_hareket_sinir IS NULL";
+
 // Sayım tamamlanmadan önce bekleyen raf, eksik aktarım, çözülmemiş kontrol ve yeniden sayım engellerini döner.
 // Eski masaüstü sayımlarında (hiç bölüm/kontrol kaydı yoksa) boş liste döner ve eski akışı bozmaz.
 function tamamlamaEngelleri(sayimId) {
@@ -93,10 +96,12 @@ function tamamlamaEngelleri(sayimId) {
   }
 
   const yenidenSayimlar = db.prepare(`
-    SELECT k.ilac_id, i.ad, k.yeniden_sayim_nedeni
+    SELECT k.ilac_id, i.ad, CASE WHEN s2.id IS NULL THEN k.yeniden_sayim_nedeni
+           ELSE 'ikinci sayımda iki okutma arasında stok değişti' END AS yeniden_sayim_nedeni
     FROM sayim_kalemleri k
     JOIN ilaclar i ON i.id = k.ilac_id
-    WHERE k.sayim_id = ? AND k.yeniden_sayim = 1
+    LEFT JOIN sayim_ikinci_sayimlar s2 ON s2.sayim_id = k.sayim_id AND s2.ilac_id = k.ilac_id AND ${IKINCI_BOZUK}
+    WHERE k.sayim_id = ? AND (k.yeniden_sayim = 1 OR s2.id IS NOT NULL)
     ORDER BY k.id
   `).all(sayimId);
   if (yenidenSayimlar.length) {
@@ -155,7 +160,8 @@ const hareketMetni = (hareketler) => ['cikis', 'giris'].map((tip) => [tip, harek
 
 // Önceki okumadan sonra oluşan ve sayılan adetten kesin düşülemeyen hareketler (yoksa boş metin).
 // Satılan kutuların serileri bu sayımda okutulmuşsa kutu sayılana dahildir: sonraki net hareket onu doğru düşer.
-function taramaArasiHareket(sayimId, subeId, ilacId, sinir) {
+// İkinci sayım kendi okumalarına bakar: birinci sayımda okutulan kutu ikincide henüz okutulmamış olabilir.
+function taramaArasiHareket(sayimId, subeId, ilacId, sinir, { ikinci = false } = {}) {
   const hareketler = db.prepare('SELECT tip, adet, aciklama FROM stok_hareketleri WHERE ilac_id = ? AND sube_id = ? AND id > ? ORDER BY id')
     .all(ilacId, subeId, sinir);
   const satislar = new Map();
@@ -165,7 +171,7 @@ function taramaArasiHareket(sayimId, subeId, ilacId, sinir) {
     satislar.set(satisId, (satislar.get(satisId) || 0) + h.adet);
   }
   const okutulan = db.prepare(`SELECT COUNT(DISTINCT h.seri_no) AS n FROM karekod_hareketleri h
-    JOIN sayim_karekodlari c ON c.sayim_id = ? AND c.ilac_id = h.ilac_id AND c.seri_no = h.seri_no
+    JOIN ${ikinci ? 'sayim_ikinci_sayim_okumalari' : 'sayim_karekodlari'} c ON c.sayim_id = ? AND c.ilac_id = h.ilac_id AND c.seri_no = h.seri_no
     WHERE h.satis_id = ? AND h.sube_id = ? AND h.ilac_id = ? AND h.tip = 'satis'`);
   for (const [satisId, adet] of satislar) {
     if (okutulan.get(sayimId, Number(satisId), subeId, ilacId).n !== adet) return hareketMetni(hareketler);
@@ -763,6 +769,6 @@ module.exports = router;
 // Karekodla raf sayımı (rafSayim.js) aynı kapsam, erişim, kör sayım ve hareket sınırı kurallarını kullanır.
 module.exports.yardimcilar = {
   sayimGetir, kapsamSorgusu, sonHareket, sonrakiNet, sktIncelemesiGerekli,
-  taramaArasiHareket, hareketMetni, sayimaEkle, yenidenSayimMesaji, yoneticiRolMu, korSayimAktifMi, sayimSurumArtir, islemGecmisiYaz, tamamlamaEngelleri,
+  IKINCI_BOZUK, taramaArasiHareket, hareketMetni, sayimaEkle, yenidenSayimMesaji, yoneticiRolMu, korSayimAktifMi, sayimSurumArtir, islemGecmisiYaz, tamamlamaEngelleri,
   seriKarsilastir, utsKarsilastir, ITS_DURUMLARI, UTS_DURUMLARI
 };

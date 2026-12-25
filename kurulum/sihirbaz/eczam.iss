@@ -100,6 +100,7 @@ Source: "{#Kaynak}\etiket\*"; DestDir: "{app}\etiket"; Flags: ignoreversion recu
 Name: "{autoprograms}\Eczam\Eczam"; Filename: "{app}\kurulum\eczam-baslat.bat"; WorkingDir: "{app}\kurulum"; IconFilename: "{app}\kurulum\eczam.ico"; Comment: "Eczam Programını aç"; Flags: runminimized; Components: panel
 Name: "{autoprograms}\Eczam\Eczam Sunucusunu Durdur"; Filename: "{app}\kurulum\eczam-durdur.bat"; WorkingDir: "{app}\kurulum"; IconFilename: "{app}\kurulum\eczam.ico"; Components: panel
 Name: "{autoprograms}\Eczam\Telefon Bağlantısına İzin Ver"; Filename: "{app}\kurulum\eczam-guvenlik-duvari.bat"; WorkingDir: "{app}\kurulum"; IconFilename: "{app}\kurulum\eczam.ico"; Comment: "Windows Güvenlik Duvarında Eczam portlarını yerel ağa açar"; Components: panel
+Name: "{autoprograms}\Eczam\Yönetici Şifresini Sıfırla"; Filename: "{app}\kurulum\eczam-yonetici-sifre.bat"; WorkingDir: "{app}\kurulum"; IconFilename: "{app}\kurulum\eczam.ico"; Comment: "Şifresini unutan yöneticiye tek kullanımlık şifre verir"; Components: panel
 Name: "{autoprograms}\Eczam\Eczam Güncelle"; Filename: "{app}\kurulum\eczam-guncelle.bat"; WorkingDir: "{app}\kurulum"; IconFilename: "{app}\kurulum\eczam.ico"; Components: panel
 Name: "{autoprograms}\Eczam\Eczane Etiket"; Filename: "{app}\etiket\EczaneEtiket.exe"; WorkingDir: "{app}\etiket"; Comment: "İlaç etiketi programı"; Components: etiket
 Name: "{autoprograms}\Eczam\Eczam'ı Kaldır"; Filename: "{uninstallexe}"
