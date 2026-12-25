@@ -154,6 +154,35 @@ test('ozel sigorta: kurum payi alacak, hasta payi kasaya; iade ve tahsilat alaca
   }
 });
 
+test('çek ve sigortayla ödenen satışın parça iadesi kasadan bir kuruş bile çıkarmaz', async () => {
+  const s = await sunucuBaslat();
+  try {
+    const admin = await girisliIstemci(s.base, 'admin');
+    const { id } = (await admin.post('/api/ilaclar', { ad: 'Kuruş Pay Deneme', satis_fiyati: 50.55 })).data;
+    await admin.post(`/api/ilaclar/${id}/stok`, { tip: 'giris', adet: 2 });
+    const kurum = (await admin.post('/api/ozel-sigorta/kurumlar', { ad: 'Kuruş Pay Sigorta' })).data;
+    const cek = (await admin.post('/api/hediye-cekleri', { tutar: 50.55, odeme_tipi: 'kredi_karti' })).data;
+    const kasaOnce = (await admin.get('/api/kasa-kapanislari/ozet')).data;
+    const satis = await admin.post('/api/satislar', {
+      kalemler: [{ ilac_id: id, adet: 2 }], odeme_tipi: 'nakit',
+      hediye_ceki_kodu: cek.kod, hediye_ceki_tutari: 50.55, sigorta_kurum_id: kurum.id, sigorta_tutari: 50.55
+    });
+    assert.equal(satis.status, 201, JSON.stringify(satis.data));
+    const paylar = [];
+    for (let i = 0; i < 2; i++) {
+      const r = await admin.post('/api/iadeler', { satis_id: satis.data.id, kalemler: [{ satis_kalem_id: satis.data.kalemler[0].id, adet: 1 }] });
+      assert.equal(r.status, 201, JSON.stringify(r.data));
+      paylar.push([r.data.hediye_ceki_tutari, r.data.sigorta_tutari]);
+      assert.equal(y2(r.data.hediye_ceki_tutari + r.data.sigorta_tutari), 50.55, 'iki pay iadeye eşittir');
+      assert.deepEqual((await admin.get('/api/kasa-kapanislari/ozet')).data.nakit, kasaOnce.nakit, 'kasadaki nakit değişmez');
+    }
+    assert.equal(y2(paylar[0][0] + paylar[1][0]), 50.55, 'çeke tamamı döner');
+    assert.equal(y2(paylar[0][1] + paylar[1][1]), 50.55, 'kurum alacağı tamamen kapanır');
+  } finally {
+    await s.kapat();
+  }
+});
+
 // ---- Odeme vadesi: tahsilat okuma aninda en eski satistan baslayarak dagitilir ----
 const { db } = require('../server/db');
 
