@@ -897,6 +897,9 @@ function kabulKaydet(req) {
     const faturasiz = faturasizKabulBul(subeId, tedarikciId, hazir.map((k) => ({ ilac_id: k.ilac.id, adet: k.adet, mf: k.mf })));
     if (faturasiz?.tam) return yanit(409, { error: faturasiz.uyari, kod: 'faturasiz_kabul_var', faturasiz_kabul: faturasiz.id, tarih: faturasiz.tarih });
   }
+  // Peşin faturanın ödemesi borçla birlikte yazılacak: para kasadan mı çıktı, ekran başındaki kullanıcıya sorulur
+  const pesinSorusu = tedarikciId ? require('../odemeSekliServis').pesinKaynakDenetle({ fatura, tutar: toplam, subeId, istek: req.body }) : null;
+  if (pesinSorusu) return yanit(pesinSorusu.kod, pesinSorusu.veri);
   try {
     const siparisKalemleri = siparis ? db.prepare('SELECT * FROM siparis_kalemleri WHERE siparis_id = ? ORDER BY id').all(siparis.id) : [];
     const teslimYaz = db.prepare('UPDATE siparis_kalemleri SET teslim_alinan = ? WHERE id = ?');
@@ -991,8 +994,9 @@ function kabulKaydet(req) {
         .run(tamam ? 'teslim_alindi' : 'kismi_teslim', Number(tamam), siparis.id);
     }
     // Faturali mal kabul tedarikci cari hesabina borc olarak islenir
-    kabulBorcuYaz({ kabulId, faturaId, tedarikciId, subeId, kullaniciId: req.user.id, tutar: toplam, belgeNo, belgeTarihi, faturaVadesi, anahtar });
-    return yanit(201, { ...kabulGetir(kabulId), fiyat_onerileri: fiyatOnerileri(hazir, alisGuncelle ? fiyatKarari.degisen : null), psf_uyarilari: faturaId ? psfUyarilari(faturaId) : [], skt_uyarilari: sktListesi('yakin') });
+    const borcId = kabulBorcuYaz({ kabulId, faturaId, tedarikciId, subeId, kullaniciId: req.user.id, tutar: toplam, belgeNo, belgeTarihi, faturaVadesi, anahtar, pesinKaynak: req.body.pesin_kaynak });
+    const kasadan = borcId && require('../odemeSekliServis').pesinKasadanMi(subeId, borcId);
+    return yanit(201, { ...kabulGetir(kabulId), ...(kasadan ? { pesin_kasadan: true } : {}), fiyat_onerileri: fiyatOnerileri(hazir, alisGuncelle ? fiyatKarari.degisen : null), psf_uyarilari: faturaId ? psfUyarilari(faturaId) : [], skt_uyarilari: sktListesi('yakin') });
   } catch (err) {
     // Günlüğe yalnızca hata türü ve kodu yazılır; ileti metni kişisel veri içerebileceği için yazılmaz
     console.error('[mal-kabul] kayıt hatası:', err?.name || 'Error', err?.code || err?.errcode || '-');

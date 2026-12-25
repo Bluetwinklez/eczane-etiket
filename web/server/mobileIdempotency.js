@@ -13,7 +13,7 @@ const KORUNAN = new RegExp(`^/api/(?:${[
   'tedarikciler(?:/kampanyalar|/N/(?:hareketler|avans-dagit))?', 'muhasebe/(?:alis-iadesi|hareket/N/ters-islem)',
   'banka/(?:hesaplar(?:/N/(?:ekstre|otomatik))?|hareketler/N/(?:eslestir|acikla|geri-al|kayit))',
   'sgk-alacak/(?:taslak/[0-9-]+|faturalar(?:/N/(?:durum|kesintiler))?|kesintiler/N/geri-al|odemeler(?:/N/(?:dagit|geri-al))?|banka/N)',
-  'ilaclar(?:/ice-aktar|/toplu-fiyat|/N/stok)?', 'titck/urune-ekle', 'fiyat-listesi/(?:uygula|planla|ileri)', 'kampanyalar(?:/skt)?',
+  'ilaclar(?:/ice-aktar|/toplu-fiyat|/N/stok)?', 'titck/urune-ekle', 'fiyat-listesi/(?:uygula|planla|ileri|geri-al)', 'kampanyalar(?:/skt)?',
   'mal-kabul(?:/psf-guncelle|/satis-fiyatlari|/N/(?:faturaya-bagla|geri-al))?', 'siparisler(?:/oneri|/N/kapat)?',
   'faturalar(?:/elle|/N/(?:tedarikci-hesabina-isle|iptal|ters-islem|stok-girisini-geri-al))',
   'emanetler(?:/N/(?:kismi-kapat|kapat))?', 'transferler(?:/N/(?:teslim-al|iptal|eksik-coz))?', 'depo-iade(?:/N/geri-al)?',

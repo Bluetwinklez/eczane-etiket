@@ -1,0 +1,1 @@
+- Etiketler sayfasında fiyat listesinden toplu fiyat değiştirmeden önce özet gösterilip onay istenir; hemen ardından "Geri al" ile eski fiyatlara dönülebilir.

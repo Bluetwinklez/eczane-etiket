@@ -12,6 +12,7 @@ const { koliTuru, carpanOku } = require('./koliCarpani');
 const FT = require('./faturaTedarikcisi');
 const { bekleyenBirak, bekleyenFiyatlar } = require('./alisFiyati');
 
+const EKRAN_SORULARI = ['skt_bos', 'pesin_kaynak_sor', 'pesin_kaynak_gecersiz', 'kasa_kapali'];
 const bekle = (neden, ek) => ({ stok_bekleme_nedeni: neden, ...ek });
 
 function engel(f, satirlar, onayli, ortaklar = () => null) {
@@ -98,9 +99,10 @@ async function stokBeklemeleri(subeId, idler) {
 }
 
 // Belge okuması korunur. Onay ve tüm stok satırları birlikte yazılır veya birlikte geri alınır.
-// sktSecimi: onay ekranında boş SKT için { skt_bos_sor, skt_bos_onay }; ekran başında kimse yoksa SKT'siz girer.
+// ekranSecimi: onay ekranında boş SKT için { skt_bos_sor, skt_bos_onay }, peşin fatura için { pesin_sor, pesin_kaynak };
+// ekran başında kimse yoksa SKT'siz girer, peşin ödeme kasaya dokunmadan yazılır. Sunucunun sorusu { soru: { kod, veri } } olarak döner.
 // tedarikciId: onay ekranında seçilen kart; yoksa vergi numarası tek karta uymalıdır.
-function otomatikStogaAl(id, subeId, kullaniciId, onayli = false, tedarikciId = null, sktSecimi = {}) {
+function otomatikStogaAl(id, subeId, kullaniciId, onayli = false, tedarikciId = null, ekranSecimi = {}) {
   if (!db.isTransaction) throw new Error('Fatura işlemi gerekli');
   const user = db.prepare(`SELECT id, sube_id, kullanici_adi, ad_soyad, rol FROM kullanicilar
     WHERE id=? AND sube_id=? AND aktif=1 AND rol IN ('admin','eczaci')`).get(kullaniciId, subeId);
@@ -130,13 +132,13 @@ function otomatikStogaAl(id, subeId, kullaniciId, onayli = false, tedarikciId = 
       const kayit = { otomatik: true, kullanici: user.ad_soyad || user.kullanici_adi, zaman: new Date().toISOString(), isaretlenen: [] };
       db.prepare("UPDATE faturalar SET durum='onaylandi', onay_kontrol=? WHERE id=?").run(JSON.stringify(kayit), id);
     }
-    const { kod, veri } = kabulKaydet({ user, body: { fatura_id: id, tedarikci_id: tedarikciId, alis_fiyati_guncelle: false, kalemler, ...sktSecimi } });
-    if (kod !== 201) return bekle(veri.error, veri.kod === FT.KOD ? { stok_bekleme_kodu: FT.KOD } : veri.kod === 'skt_bos' ? { stok_bekleme_kodu: 'skt_bos', skt_bos: veri } : undefined);
+    const { kod, veri } = kabulKaydet({ user, body: { fatura_id: id, tedarikci_id: tedarikciId, alis_fiyati_guncelle: false, kalemler, ...ekranSecimi } });
+    if (kod !== 201) return bekle(veri.error, veri.kod === FT.KOD ? { stok_bekleme_kodu: FT.KOD } : EKRAN_SORULARI.includes(veri.kod) ? { stok_bekleme_kodu: veri.kod, soru: { kod, veri } } : undefined);
     const sonra = getir.get(id, subeId);
     if (!veri.id || sonra.mal_kabul_id !== veri.id) return bekle('Teslim tamamlanamadı.');
     bekleyenBirak(veri.id);
     const fiyatlar = bekleyenFiyatlar(id, subeId);
-    const fiyatEki = fiyatlar.length ? { alis_fiyati_bekleyen: fiyatlar } : {};
+    const fiyatEki = { ...(fiyatlar.length ? { alis_fiyati_bekleyen: fiyatlar } : {}), ...(veri.pesin_kasadan ? { pesin_kasadan: true } : {}) };
     const adet = kalemler.reduce((n, k) => n + k.adet + k.mf, 0);
     olayKaydet({
       faturaId: id, subeId, revizyon: f.revizyon, islemTuru: 'stok_aktar', kullanici: user, faturaNo: f.fatura_no,

@@ -208,6 +208,7 @@
           <div class="sayfa-ustu-eylem"><details class="satir-menu islem-menu" id="mh-diger" data-kaydirirken-konumla><summary>${WebDil.t('Diğer')}</summary><div class="satir-menu-liste">
             <a class="dugme secondary" id="mh-csv" download>CSV olarak aktar</a>
             <a class="dugme secondary" id="mh-pdf" download>PDF olarak aktar</a>
+            ${yonetici ? '<a class="dugme secondary" id="mh-ozet-pdf" download>Geçen ayın tek sayfalık özeti (PDF)</a>' : ''}
             <button type="button" class="secondary" id="mh-alis-iade">Alış iadesi gir</button>
             <button type="button" class="secondary" id="mh-kilit" title="Muhasebeye kapatılan dönemin kayıtları değiştirilemez">Dönem kilidi</button>
             <button type="button" class="secondary" data-sabitle>${WebDil.t('Üste sabitle')}</button>
@@ -221,6 +222,14 @@
         <div id="mh-icerik"></div>`;
 
       const sorgu = () => `baslangic=${document.getElementById('mh-bas').value}&bitis=${document.getElementById('mh-bit').value}`;
+
+      // Sunucu yalnız yöneticiye açar (app.js: requireRole('admin')); önceki ay Sistem ekranıyla aynı kaynaktan okunur
+      if (yonetici) {
+        Api.get('/api/aylik-rapor/ayar').then((ayar) => {
+          const a = document.getElementById('mh-ozet-pdf');
+          if (a) a.href = `/api/aylik-rapor/pdf?tur=ozet&ay=${encodeURIComponent(ayar.onceki_ay)}`;
+        }).catch(() => {});
+      }
 
       const yenile = async () => {
         document.querySelectorAll('#mh-sekmeler button').forEach((b) => b.classList.toggle('active', b.dataset.sekme === sekme));

@@ -3133,7 +3133,7 @@ test('telefonda eşleşmeyen satırlar ürüne bağlanır, fatura yeniden onayla
   expect(db.prepare('SELECT mal_kabul_id FROM faturalar WHERE id = ?').get(id).mal_kabul_id).toBeTruthy();
 });
 
-test('telefonda fatura bilgileri düzeltilir, uyarı görünür, çakışmada güncel hal yüklenir; TİTCK ürünü kataloğa eklenip bağlanır', async ({ page, eczam }) => {
+test('telefonda fatura bilgileri düzeltilir, uyarı görünür, çakışmada yazılan durur, güncel hal yüklenir; TİTCK ürünü kataloğa eklenip bağlanır', async ({ page, eczam }) => {
   await girisYap(page.request, eczam);
   const db = eczam.veritabani;
   const barkod = '8699999000024';
@@ -3167,15 +3167,19 @@ test('telefonda fatura bilgileri düzeltilir, uyarı görünür, çakışmada g�
   await expect(degistir).toBeFocused();
   expect(kayit()).toMatchObject({ toplam: 175.5, vade_tarihi: '2027-01-09', vade_gunu: 30, ettn: 'sentetik-ettn', tedarikci_vkn: '9876543210', kdv: 10 });
 
-  // Başka cihaz kaydeder: telefon üzerine yazmaz, güncel faturayı yükler
+  // Başka cihaz kaydeder: telefon üzerine yazmaz; form açık kalır, yazılan ve diğer cihazın değeri birlikte görünür
   await degistir.click();
   await form.getByLabel('Not', { exact: true }).fill('telefon notu');
   db.prepare("UPDATE faturalar SET revizyon = revizyon + 1, notlar = 'diğer cihaz' WHERE id = ?").run(id);
   const [cakisan] = await Promise.all([put(), form.getByRole('button', { name: 'Kaydet' }).click()]);
   expect(cakisan.status()).toBe(409);
-  await expect(form).toHaveCount(0);
+  await expect(form.getByRole('alert')).toContainText('Fatura başka yerde değişti');
+  await expect(form.getByRole('alert')).toContainText('diğer cihaz (sizin yazdığınız korundu)');
+  await expect(form.getByLabel('Not', { exact: true })).toHaveValue('telefon notu');
   await expect(pencere.locator('.ft-esle-durum')).not.toBeEmpty();
   expect(kayit().notlar).toBe('diğer cihaz');
+  await form.getByRole('button', { name: 'Vazgeç' }).click();
+  await expect(form).toHaveCount(0);
   await degistir.click();
   await expect(form.getByLabel('Not', { exact: true })).toHaveValue('diğer cihaz');
   await form.getByRole('button', { name: 'Vazgeç' }).click();

@@ -62,6 +62,7 @@
           <div class="form-grid">
             <div><label for="zr-tarih">Tarih</label><input id="zr-tarih" type="date" value="${bugun}" /></div>
           </div>
+          <div id="zr-saat-uyari" hidden></div>
           <div id="zr-ozet"></div>
         </div>
         <div class="card">
@@ -105,6 +106,7 @@
         if (sira === ozetSirasi) ozetCiz(tarih, ozet);
       };
       const ozetCiz = (tarih, ozet) => {
+        UI.saatUyarisi?.(container.querySelector('#zr-saat-uyari'), ozet.saat_geride);
         const ozetDiv = container.querySelector('#zr-ozet');
         const eskiForm = ozetDiv.querySelector('#zr-form');
         const odak = document.activeElement;

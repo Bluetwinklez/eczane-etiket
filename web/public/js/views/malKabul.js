@@ -504,7 +504,7 @@
           return UI.tl(s.onceki_alis) + rozet;
         };
         const modal = UI.openModal(`
-          <h3 class="modal-genis">e-Fatura önizleme</h3>
+          <h3 class="modal-genis">${f.ettn ? 'e-Fatura önizleme' : WebDil.t('Fatura önizleme')}</h3>
           <p class="form-ipucu"><b>${UI.esc(f.tedarikci.ad || '-')}</b> (VKN ${UI.esc(f.tedarikci.vkn || '-')}) · Fatura ${UI.esc(f.no || '-')} · ${f.tarih ? UI.esc(UI.tarih(f.tarih)) : ''}${f.vade ? ` · <span id="ef-vade">Vade ${UI.esc(UI.tarih(f.vade))}</span>` : ''} · Ödenecek ${UI.tl(f.odenecek)} (KDV ${UI.tl(f.kdv)})</p>
           ${v.uyarilar.length ? `<div style="padding:10px 14px;border-radius:10px;background:var(--warning-soft);color:var(--warning);margin-bottom:10px">${v.uyarilar.map((u) => '• ' + UI.esc(u)).join('<br>')}</div>` : ''}
           <div class="form-grid">
@@ -716,6 +716,7 @@
         const gonder = () => {
           const veri = {
             skt_bos_sor: true,
+            pesin_sor: true,
             ...onaylar,
             tedarikci_id: Number(document.getElementById('mk-tedarikci').value) || null,
             siparis_id: Number(document.getElementById('mk-siparis').value) || null,
@@ -759,6 +760,12 @@
               onaylar.skt_bos_onay = karar;
               continue;
             }
+            if (kod === 'pesin_kaynak_sor' && onaylar.pesin_kaynak === undefined) {
+              const kaynak = await UI.pesinKaynakSor(err.data);
+              if (!kaynak) return;
+              onaylar.pesin_kaynak = kaynak;
+              continue;
+            }
             if (kod === 'alis_dususu' && onaylar.alis_dususu_onay === undefined) {
               onaylar.alis_dususu_onay = await dususSor(err.message);
               continue;
@@ -776,6 +783,7 @@
             onaylar[onay] = true;
           }
           UI.toast(`Mal kabul #${k.id} kaydedildi, stoğa işlendi`, 'success');
+          if (k.pesin_kasadan) UI.toast(WebDil.t('Peşin ödeme kasadan düşüldü'), 'success');
           if (k.skt_uyarilari?.length) UI.toast(WebDil.t('Miadı yakın ürün girildi: {liste}', { liste: k.skt_uyarilari.map((u) => `${u.ad} (${UI.tarih(u.skt)})`).join(', ') }), 'info');
           await view.render(container);
           if (k.psf_uyarilari?.length) document.getElementById('mk-psf-sonuc').innerHTML = k.psf_uyarilari.map((u) => psfHtml(u, u.fatura_id, u.fatura_kalem_id)).join('');

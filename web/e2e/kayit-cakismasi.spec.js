@@ -63,3 +63,50 @@ test('nakit depo ödemesinde "Kasadan ödendi" işaretli gelir ve kasa çıkış
   expect((await yanit).status()).toBe(201);
   expect({ ...v.prepare('SELECT tip, tutar FROM kasa_hareketleri WHERE tedarikci_hareket_id IS NOT NULL').get() }).toEqual({ tip: 'cikis', tutar: 80 });
 });
+
+test('kaldırılan "Kasadan ödendi" işareti tarih, ödeme şekli ve işlem türü değişince geri gelmez', async ({ page, eczam }) => {
+  await girisYap(page.request, eczam);
+  const yaz = async (yol, data) => {
+    const r = await page.request.post(eczam.base + yol, { data });
+    expect(r.status()).toBe(201);
+    return r.json();
+  };
+  const t = await yaz('/api/tedarikciler', { firma_adi: 'İşaret Deneme Deposu' });
+  await yaz(`/api/tedarikciler/${t.id}/hareketler`, { tip: 'fatura', tutar: 90.25 });
+  const cikis = async () => (await (await page.request.get(eczam.base + '/api/kasa-kapanislari/ozet')).json()).kasa_cikis;
+  const once = await cikis();
+  await page.goto(eczam.base + '/#tedarikciler');
+  await page.locator('tr', { hasText: 'İşaret Deneme Deposu' }).getByRole('button', { name: 'Cari Hesap' }).click();
+  const form = page.locator('#cari-form');
+  const kutu = form.locator('[name=kasadan]');
+  const tarih = form.locator('[name=belge_tarihi]');
+  const bugun = await tarih.inputValue();
+  const gez = {
+    tarih: async () => { await tarih.fill('2020-01-01'); await expect(kutu).toBeDisabled(); await expect(kutu).not.toBeChecked(); await tarih.fill(bugun); },
+    sekil: async () => { await form.locator('[name=odeme_sekli]').selectOption('havale'); await expect(kutu).not.toBeChecked(); await form.locator('[name=odeme_sekli]').selectOption('nakit'); },
+    tip: async () => { await form.locator('[name=tip]').selectOption('fatura'); await expect(kutu).not.toBeChecked(); await form.locator('[name=tip]').selectOption('odeme'); }
+  };
+  const dolas = async () => {
+    const sonuc = {};
+    for (const [ad, git] of Object.entries(gez)) {
+      await git();
+      await expect(kutu).toBeEnabled();
+      sonuc[ad] = await kutu.isChecked();
+    }
+    return sonuc;
+  };
+  await form.locator('[name=odeme_sekli]').selectOption('nakit');
+  await expect(kutu).toBeChecked();
+  expect(await dolas()).toEqual({ tarih: true, sekil: true, tip: true }); // dokunulmayan kutu işaretli döner
+  await kutu.uncheck();
+  expect(await dolas()).toEqual({ tarih: false, sekil: false, tip: false });
+  await form.locator('[name=tutar]').fill('40.25');
+  const cevap = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith('/hareketler'));
+  await form.locator('button[type=submit]').click();
+  expect((await cevap).request().postDataJSON().kasadan).toBe(false);
+  expect(await cikis()).toBe(once);
+  // Kayıttan sonra gelen yeni form önceki işareti taşımaz
+  await expect(form.locator('[name=tutar]')).toHaveValue('');
+  await form.locator('[name=odeme_sekli]').selectOption('nakit');
+  await expect(kutu).toBeChecked();
+});

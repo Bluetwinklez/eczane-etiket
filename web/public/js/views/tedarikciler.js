@@ -161,7 +161,7 @@
               ? c.hareketler
                   .map(
                     (h) => `<tr><td>${UI.esc(UI.tarih(h.hareket_gunu))}</td>
-                      <td>${hareketEtiketi(h)}</td>
+                      <td>${hareketEtiketi(h)}${h.kaynak_belirsiz ? ` <button type="button" class="secondary" data-pesin-kaynak="${h.id}">${WebDil.t('Nasıl ödendi?')}</button>` : ''}</td>
                       <td>${UI.esc(h.belge_no || h.aciklama || '-')}
                         ${h.tahsisler.map((s) => `<div>${UI.esc(s.belge_no || `Belge #${s.fatura_hareket_id}`)} · ${UI.tl(s.tutar)}</div>`).join('')}</td>
                       <td class="num">${h.para_birimi ? paraGoster(h.tutar, h.para_birimi) : '—'}</td><td>${UI.esc(h.kullanici_adi || '-')}</td>
@@ -208,11 +208,14 @@
           }
         }));
       }
-      // Nakit ödemede kutu işaretli gelir; kasa hareketi yalnız bugüne yazılabildiği için eski tarihte kapanır
+      // Nakit ödemede kutu işaretli gelir; kasa hareketi yalnız bugüne yazılabildiği için eski tarihte kapanır.
+      // Kullanıcının kendi seçimi saklanır: kutu kapanıp yeniden açılınca kaldırılan işaret geri gelmez.
+      let kasadanSecimi = true;
+      form.kasadan.addEventListener('change', () => { kasadanSecimi = form.kasadan.checked; });
       const kasadanAyarla = () => {
         const nakit = form.tip.value === 'odeme' && form.odeme_sekli.value === 'nakit';
         form.kasadan.disabled = !nakit || (form.belge_tarihi.value || bugun) !== bugun;
-        form.kasadan.checked = !form.kasadan.disabled;
+        form.kasadan.checked = !form.kasadan.disabled && kasadanSecimi;
         form.querySelector('#cari-kasadan').hidden = !nakit;
       };
       for (const ad of ['tip', 'odeme_sekli', 'belge_tarihi']) form[ad].addEventListener('change', kasadanAyarla);
@@ -269,6 +272,21 @@
           kaydet.disabled = false;
         }
       }));
+      for (const dugme of modal.querySelectorAll('[data-pesin-kaynak]')) {
+        dugme.addEventListener('click', UI.kilitli(async () => {
+          const h = c.hareketler.find((x) => x.id === Number(dugme.dataset.pesinKaynak));
+          try {
+            const kaynak = await UI.pesinKaynakSor({ tutar: h.tutar }, { sonra: false });
+            if (!kaynak) return;
+            const r = await Api.post(`/api/tedarikciler/hareketler/${h.id}/pesin-kaynak`, { kaynak });
+            UI.toast(WebDil.t(r.kasadan ? 'Peşin ödeme kasadan düşüldü' : 'Ödeme banka/kart olarak kaydedildi'), 'success');
+            await ciz(modal);
+            await onDegisti();
+          } catch (err) {
+            UI.toast(err.message, 'error');
+          }
+        }));
+      }
       for (const dugme of modal.querySelectorAll('[data-odeme-geri]')) {
         dugme.addEventListener('click', UI.kilitli(async () => {
           dugme.disabled = true;
@@ -377,7 +395,7 @@
     if (h.hareket_turu === 'duzeltme') return 'Düzeltme';
     if (h.tip === 'fatura') return '<span class="badge warn">Fatura</span>';
     const sekil = ODEME_SEKLI[h.odeme_sekli];
-    return sekil ? `Ödeme · ${sekil}` : 'Ödeme';
+    return `Ödeme${sekil ? ` · ${sekil}` : ''}${h.kasadan ? ` · ${WebDil.t('kasadan')}` : ''}`;
   }
 
   const view = {

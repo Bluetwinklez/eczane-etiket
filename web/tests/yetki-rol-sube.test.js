@@ -200,6 +200,7 @@ const KASIYER_YASAK = [
   ['PUT', '/api/ayarlar/donem-kilidi'],
   ['POST', '/api/ilaclar'],
   ['POST', '/api/ilaclar/toplu-fiyat'],
+  ['POST', '/api/fiyat-listesi/geri-al'],
   ['DELETE', '/api/ilaclar/1'],
   ['DELETE', '/api/musteriler/1'],
   ['POST', '/api/bildirimler/toplu'],

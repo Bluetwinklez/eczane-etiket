@@ -31,7 +31,7 @@ for (const tema of ['light', 'dark']) test(`PSF ${tema}: faturada fark görünü
   expect(kontrast.violations).toEqual([]);
   expect(kontrast.passes.some((k) => k.id === 'color-contrast')).toBe(true);
   await uyari.getByRole('link', { name: 'Katalog fiyatını güncelle' }).click();
-  const onizleme = page.locator('.modal', { hasText: 'e-Fatura önizleme' });
+  const onizleme = page.locator('.modal', { has: page.getByRole('heading', { name: 'Fatura önizleme', exact: true }) });
   await expect(onizleme.locator('.mk-psf-uyari')).toHaveCount(1);
   await expect(onizleme.locator('.mk-psf-uyari')).toContainText('Sentetik PSF <ürünü>');
   expect(eczam.veritabani.prepare('SELECT satis_fiyati FROM ilaclar WHERE id=?').get(b.urun).satis_fiyati).toBe(100);
@@ -59,7 +59,7 @@ test('otomatik kabulün API sonucu ve sonraki fatura görünümü PSF farkını 
   await page.goto(`${eczam.base}/#faturalar?fatura=${b.f}`);
   await expect(page.locator('#fa-kalemler .fa-psf-uyari')).toContainText('−%20');
   await page.locator('#fa-kalemler .fa-psf-uyari a').click();
-  const onizleme = page.locator('.modal', { hasText: 'e-Fatura önizleme' });
+  const onizleme = page.locator('.modal', { has: page.getByRole('heading', { name: 'Fatura önizleme', exact: true }) });
   await expect(onizleme.locator('#ef-aktar')).toBeDisabled();
   await onizleme.getByRole('button', { name: 'Katalog satış fiyatını PSF’ye güncelle' }).click();
   await expect(onizleme.locator('.mk-psf-uyari').first()).toContainText('Katalog satış fiyatı PSF ile uyumlu');
@@ -74,7 +74,7 @@ test('alt kuruş yuvarlamasında fatura ve mal kabul aynı bir kuruş eşiğini 
   await expect(page.locator('#fa-kalemler')).toBeVisible();
   await expect(page.locator('#fa-kalemler .fa-psf-uyari')).toHaveCount(0);
   await page.goto(`${eczam.base}/#mal-kabul?psf=${b.f}`);
-  const onizleme = page.locator('.modal', { hasText: 'e-Fatura önizleme' });
+  const onizleme = page.locator('.modal', { has: page.getByRole('heading', { name: 'Fatura önizleme', exact: true }) });
   await expect(onizleme).toBeVisible();
   await expect(onizleme.locator('.mk-psf-uyari')).toHaveCount(0);
 });

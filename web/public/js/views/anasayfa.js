@@ -515,6 +515,7 @@ const AnaSayfaView = (() => {
           <span class="kpi-etiket">Bugünkü Ciro</span>
           <span class="kpi-deger">${UI.tl(bugun.toplam)}</span>
           ${degisim(bugun.toplam, dun.toplam)}
+          ${ozet.bugun_iade > 0 ? `<span class="kpi-fark">İade ${UI.tl(ozet.bugun_iade)} · Net ${UI.tl(Math.round((bugun.toplam - ozet.bugun_iade) * 100) / 100)}</span>` : ''}
         </div>
         <div class="kpi">
           <span class="kpi-etiket">Bugünkü Satış</span>

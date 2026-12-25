@@ -5,6 +5,7 @@ const { db } = require('../db');
 const { gecerliGun, sqlSaatFarki, yerelGun, sqlYerelGun, sqlDizinliYerelGunAraligi } = require('../zaman');
 const { yuvarla, gunlukTahsilat } = require('../cari');
 const { kasaKapaliMi, sonraKosulu, sonrakiIslemler, sonrakiAdetler } = require('../kasaKapanisSonrasi');
+const { saatBilgisi } = require('../saatDenetimi');
 
 const router = express.Router();
 // Kor kapanis acikken kasiyer, sayimdan once beklenen tutarlari ve kapanistan sonra farki gormez
@@ -350,7 +351,7 @@ router.get('/ozet', (req, res) => {
   const devredildi = mevcutKapanis ? null : devredildigiKapanis(subeId, tarih);
   // Kör kapanışta kapatılmamış günlerin yalnız tarihi görünür
   if (korMu(req)) {
-    return res.json({ tarih, kor: true, zaten_kapatildi: Boolean(mevcutKapanis), devredildi, eski_kapanis: d.eski_kapanis, acik_gunler: d.acik_gunler.map((g) => ({ tarih: g.tarih })) });
+    return res.json({ ...saatBilgisi(subeId), tarih, kor: true, zaten_kapatildi: Boolean(mevcutKapanis), devredildi, eski_kapanis: d.eski_kapanis, acik_gunler: d.acik_gunler.map((g) => ({ tarih: g.tarih })) });
   }
   const ozet = gununOzeti(subeId, tarih);
   const alanlar = ['nakit', 'kart', 'sgk', 'veresiye', 'tahsilat', 'iade', 'toplam'];
@@ -358,7 +359,7 @@ router.get('/ozet', (req, res) => {
     alan, yuvarla(ozet[alan] - mevcutKapanis[alan + '_sistem'])
   ]));
   res.json({
-    ...ozet, ...d, beklenen_nakit: beklenenNakit(ozet, d), devredildi, tarih, zaten_kapatildi: Boolean(mevcutKapanis), kapanis_farki: fark || null,
+    ...saatBilgisi(subeId), ...ozet, ...d, beklenen_nakit: beklenenNakit(ozet, d), devredildi, tarih, zaten_kapatildi: Boolean(mevcutKapanis), kapanis_farki: fark || null,
     sonrasi: mevcutKapanis ? sonrasi(mevcutKapanis) : null
   });
 });

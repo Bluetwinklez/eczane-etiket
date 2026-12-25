@@ -198,6 +198,7 @@
             <label style="font-weight:400;margin:0"><input type="checkbox" id="fl-otomatik" style="width:auto" /> Satış fiyatlarına hemen uygula</label>
             <span class="form-ipucu" style="margin:0">Depo, firma ya da TİTCK listesi: barkod + PSF (DSF, KF de olabilir) sütunları yeterli.</span>
           </div>
+          <div id="fl-geri"></div>
           <div id="fl-farklar" style="margin-top:10px"></div>
           <div id="fl-ileri" style="margin-top:10px"></div>
         </div>` : ''}
@@ -409,6 +410,46 @@
           }))
         );
       };
+      // Toplu degisiklik uygulanmadan once ozet gosterilir. idler null ise butun farklar. Vazgecilirse null doner.
+      const zamOnayi = async (idler, tarih) => {
+        const secili = idler && new Set(idler);
+        const liste = (await Api.get('/api/fiyat-listesi/farklar')).filter((f) => !secili || secili.has(f.id));
+        if (!liste.length) {
+          UI.toast('Fiyatı değişecek ürün yok', 'error');
+          await farklariCiz();
+          return null;
+        }
+        const degisim = (f) => `${f.fark > 0 ? '+' : ''}${UI.tl(f.fark)}${f.yuzde != null ? ` (${UI.yuzde(f.yuzde)})` : ''}`;
+        const sirali = [...liste].sort((a, b) => a.fark - b.fark);
+        const ornekler = [...liste].sort((a, b) => Math.abs(b.fark) - Math.abs(a.fark)).slice(0, 5);
+        const degerler = { n: liste.length, tarih: tarih ? UI.tarih(tarih) : '' };
+        const metin = [
+          tarih ? WebDil.t('{n} ürünün satış fiyatı {tarih} günü değişecek.', degerler) : WebDil.t('{n} ürünün satış fiyatı şimdi değişecek.', degerler),
+          WebDil.t('En düşük değişim: {d}', { d: degisim(sirali[0]) }),
+          WebDil.t('En yüksek değişim: {d}', { d: degisim(sirali[sirali.length - 1]) }),
+          '',
+          WebDil.t('Örnekler (en büyük değişimler):'),
+          ...ornekler.map((f) => `${f.ad}: ${UI.tl(f.satis_fiyati)} → ${UI.tl(f.liste_psf)}`)
+        ].join('\n');
+        const evet = await UI.onay(metin, { baslik: 'Toplu fiyat değişikliği', onayMetni: 'Fiyatları değiştir' });
+        return evet ? liste.map((f) => f.id) : null;
+      };
+      // Yalniz fiyati hala bu islemin yazdigi fiyat olan urunler eskisine doner
+      const geriAlGoster = (kayitlar) => {
+        const kutu = container.querySelector('#fl-geri');
+        if (!kutu || !kayitlar?.length) return;
+        kutu.innerHTML = `<div class="toolbar" style="margin:8px 0 0;gap:8px"><span>${UI.esc(WebDil.t('{n} ürünün fiyatı değişti.', { n: kayitlar.length }))}</span><button type="button" class="secondary" id="fl-geri-al">${WebDil.t('Geri al')}</button></div>`;
+        kutu.querySelector('#fl-geri-al').addEventListener('click', UI.kilitli(async () => {
+          try {
+            const r = await Api.post('/api/fiyat-listesi/geri-al', { kayitlar });
+            kutu.innerHTML = '';
+            UI.toast(WebDil.t('{n} ürün eski fiyatına döndü', { n: r.geri_alinan.length }) + (r.atlanan ? `. ${WebDil.t('{n} ürünün fiyatı sonradan değiştiği için dokunulmadı', { n: r.atlanan })}` : ''), 'success');
+            await uygulandi(r.geri_alinan);
+          } catch (err) {
+            UI.toast(err.message, 'error');
+          }
+        }));
+      };
       const uygulandi = async (idler) => {
         for (let i = 0; i < idler.length; i += 100) {
           const { satirlar } = await Api.get('/api/ilaclar/ara?idler=' + idler.slice(i, i + 100).join(','));
@@ -428,13 +469,20 @@
           if (!f) return;
           farkIstegi++;
           try {
-            const otomatik = container.querySelector('#fl-otomatik').checked ? '?otomatik=1' : '';
-            const yanit = await fetch('/api/fiyat-listesi/yukle' + otomatik, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: await f.arrayBuffer() });
+            const otomatik = container.querySelector('#fl-otomatik').checked;
+            const yanit = await fetch('/api/fiyat-listesi/yukle', { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: await f.arrayBuffer() });
             const v = await yanit.json();
             if (!yanit.ok) throw new Error(v.error || 'Yüklenemedi');
-            UI.toast(`${v.satir} satır okundu, ${v.eslesen} ürün eşleşti, ${v.degisen} üründe fiyat değişti${v.uygulanan.length ? `, ${v.uygulanan.length} satış fiyatı güncellendi` : ''}`, 'success');
-            if (v.uygulanan.length) await uygulandi(v.uygulanan);
-            else await farklariCiz();
+            UI.toast(`${v.satir} satır okundu, ${v.eslesen} ürün eşleşti, ${v.degisen} üründe fiyat değişti`, 'success');
+            await farklariCiz();
+            // "Hemen uygula" da ozet ve onaydan gecer
+            const idler = otomatik && v.farklar.length ? await zamOnayi(null) : null;
+            if (idler) {
+              const r = await Api.post('/api/fiyat-listesi/uygula', { idler });
+              UI.toast(`${r.uygulanan.length} satış fiyatı güncellendi`, 'success');
+              geriAlGoster(r.kayitlar);
+              await uygulandi(r.uygulanan);
+            }
           } catch (err) {
             UI.toast(err.message, 'error');
           }
@@ -450,9 +498,13 @@
             if (!idler.length) return UI.toast('Ürün seçin', 'error');
             if (!tarih) return UI.toast('Tarih seçin', 'error');
             try {
-              const r = await Api.post('/api/fiyat-listesi/planla', { idler, tarih });
-              if (r.uygulanan.length) await uygulandi(r.uygulanan);
-              else UI.toast(`${r.planlanan} ürünün fiyatı ${UI.tarih(tarih)} günü değişecek`, 'success');
+              const onayli = await zamOnayi(idler, tarih > UI.bugun() ? tarih : null);
+              if (!onayli) return;
+              const r = await Api.post('/api/fiyat-listesi/planla', { idler: onayli, tarih });
+              if (r.uygulanan.length) {
+                geriAlGoster(r.kayitlar);
+                await uygulandi(r.uygulanan);
+              } else UI.toast(`${r.planlanan} ürünün fiyatı ${UI.tarih(tarih)} günü değişecek`, 'success');
               await ileriCiz();
             } catch (err) {
               UI.toast(err.message, 'error');
@@ -463,8 +515,11 @@
           const idler = [...container.querySelectorAll('.fl-sec:checked')].map((cb) => Number(cb.value));
           if (!idler.length) return UI.toast('Ürün seçin', 'error');
           try {
-            const r = await Api.post('/api/fiyat-listesi/uygula', { idler });
+            const onayli = await zamOnayi(idler);
+            if (!onayli) return;
+            const r = await Api.post('/api/fiyat-listesi/uygula', { idler: onayli });
             UI.toast(`${r.uygulanan.length} ürünün satış fiyatı güncellendi; etiketleri seçildi`, 'success');
+            geriAlGoster(r.kayitlar);
             await uygulandi(r.uygulanan);
           } catch (err) {
             UI.toast(err.message, 'error');

@@ -4,6 +4,8 @@ const { db } = require('./db');
 const { kurus, para, paraBirimi } = require('./faturaMaliyet');
 const { yerelGun } = require('./zaman');
 const OS = require('./odemeSekli');
+const KC = require('./depoKasaCikisi');
+const { kilitHatasi } = require('./donemKilidi');
 
 const TERS_YOK = `ters_hareket_id IS NULL AND ters_odeme_id IS NULL`;
 
@@ -98,9 +100,69 @@ function pesinOdemesi(subeId, hareketId) {
     ORDER BY o.id DESC LIMIT 1`).get(subeId, a, a + ':%') || null;
 }
 
+// Peşin ödemenin parası nereden çıktı: 'kasa' (kasa çıkışı da yazılır), 'banka' (banka ya da kart), 'sonra' (belirsiz, kasaya dokunulmaz)
+const PESIN_KAYNAKLARI = ['kasa', 'banka', 'sonra'];
+const bankaSekli = (arac) => (arac === 'kredi_karti' ? 'kredi_karti' : 'havale');
+
+// Kasa çıkışı elle girilen kasadan ödemedeki gibi yalnız bugünün açık kasasına yazılır
+function pesinKasaEngeli(subeId) {
+  const kilit = kilitHatasi(yerelGun());
+  if (kilit) return kilit;
+  const engel = KC.yazmaEngeli(subeId);
+  return engel && { ...engel, hata: 'Bugünün kasası kapatıldı; kasadan çıkış yazılamaz. "Banka/kart" ya da "Sonra belirteceğim" seçin.' };
+}
+
+// Peşin ödeme yazılmadan önce, açık işlem içinde: istek bozuksa, ekran başındaki kullanıcıya sorulacaksa (pesin_sor) ya da
+// kasa engeli varsa { kod, veri } döner. Kaynak gönderilmezse ödeme eskisi gibi yazılır, kasaya dokunulmaz.
+function pesinKaynakDenetle({ fatura, tutar, subeId, istek }) {
+  const kaynak = istek?.pesin_kaynak ?? null;
+  if (kaynak !== null && !PESIN_KAYNAKLARI.includes(kaynak)) return { kod: 400, veri: { error: 'Peşin ödemenin kaynağı geçersiz', kod: 'pesin_kaynak_gecersiz' } };
+  if (fatura?.odeme_sekli !== 'pesin' || (paraBirimi(fatura.para_birimi) || 'TRY') !== 'TRY' || !(tutar > 0)) return null;
+  if (kaynak === null && istek?.pesin_sor === true) {
+    return { kod: 409, veri: { error: 'Peşin faturanın nasıl ödendiğini seçin.', kod: 'pesin_kaynak_sor', tutar, kasa_kapali: Boolean(KC.yazmaEngeli(subeId)) } };
+  }
+  const engel = kaynak === 'kasa' ? pesinKasaEngeli(subeId) : null;
+  return engel && { kod: 409, veri: { error: engel.hata, ...(engel.kod ? { kod: engel.kod } : {}), ...(engel.donem_kilidi ? { donem_kilidi: engel.donem_kilidi } : {}) } };
+}
+
+function pesinKasayaYaz({ odemeId, subeId, tutar, tedarikciId, belgeNo, kullaniciId }) {
+  const { firma_adi: firma } = db.prepare('SELECT firma_adi FROM tedarikciler WHERE id = ?').get(tedarikciId);
+  KC.yaz({ hareketId: odemeId, subeId, tutar, firma, belgeNo, kullaniciId });
+}
+
+// "Sonra belirteceğim" denen ya da arka planda yazılan peşin ödemenin kaynağı cari hesaptan tamamlanır. Açık işlem içinde çağrılır.
+function pesinKaynakTamamla({ id, kaynak, kullanici }) {
+  const subeId = kullanici.sube_id;
+  if (!['kasa', 'banka'].includes(kaynak)) return { durum: 400, hata: 'Peşin ödemenin kaynağı geçersiz' };
+  const o = db.prepare("SELECT * FROM tedarikci_hareketleri WHERE id = ? AND sube_id = ? AND tip = 'odeme' AND istek_anahtari LIKE 'pesin:%'").get(id, subeId);
+  if (!o) return { durum: 404, hata: 'Peşin ödeme bulunamadı' };
+  if (db.prepare('SELECT 1 FROM tedarikci_hareketleri WHERE sube_id = ? AND (ters_odeme_id = ? OR ters_hareket_id = ?)').get(subeId, o.id, o.id)) {
+    return { durum: 409, hata: 'Bu ödeme geri alınmış' };
+  }
+  if (KC.kasadanMi(o.id, subeId)) {
+    return kaynak === 'kasa' ? { durum: 200, kasadan: true } : { durum: 409, hata: 'Bu ödeme kasadan düşülmüş. Değiştirmek için ödemeyi geri alın.' };
+  }
+  if (kaynak === 'banka' && o.odeme_sekli !== 'nakit') return { durum: 200, kasadan: false };
+  const engel = kilitHatasi(o.belge_tarihi) || (kaynak === 'kasa' ? pesinKasaEngeli(subeId) : null);
+  if (engel) return { durum: 409, ...engel };
+  if (kaynak === 'banka') {
+    db.prepare('UPDATE tedarikci_hareketleri SET odeme_sekli = ? WHERE id = ? AND sube_id = ?').run(bankaSekli(null), o.id, subeId);
+    return { durum: 200, kasadan: false };
+  }
+  if (db.prepare("SELECT 1 FROM banka_hareketleri WHERE sube_id = ? AND durum = 'eslesti' AND eslesme_tip = 'tedarikci_odeme' AND eslesme_ref = ?").get(subeId, String(o.id))) {
+    return { durum: 409, hata: 'Bu ödeme bir banka hareketiyle eşleşmiş; kasadan düşülemez.' };
+  }
+  db.prepare("UPDATE tedarikci_hareketleri SET odeme_sekli = 'nakit', belge_tarihi = ? WHERE id = ? AND sube_id = ?").run(yerelGun(), o.id, subeId);
+  pesinKasayaYaz({ odemeId: o.id, subeId, tutar: o.tutar, tedarikciId: o.tedarikci_id, belgeNo: o.belge_no, kullaniciId: kullanici.id });
+  return { durum: 200, kasadan: true };
+}
+
+const pesinKasadanMi = (subeId, hareketId) => KC.kasadanMi(pesinOdemesi(subeId, hareketId)?.id ?? 0, subeId);
+
 // Çağıran açık işlem içindedir. Fatura peşin değilse, TL değilse ya da ödeme zaten yazılmışsa bir şey yapmaz.
 // enFazla: borcun kalanı (kuruş); elle ödenmiş kısım ikinci kez ödenmez.
-function pesinOdemeYaz({ hareketId, faturaId, subeId, kullaniciId = null, enFazla = null }) {
+// kaynak 'kasa' ise çağıran önce pesinKaynakDenetle ile bakar; kasa çıkışı bugüne yazıldığı için ödemenin tarihi de bugündür.
+function pesinOdemeYaz({ hareketId, faturaId, subeId, kullaniciId = null, enFazla = null, kaynak = null }) {
   const h = db.prepare(`SELECT * FROM tedarikci_hareketleri WHERE id = ? AND sube_id = ? AND tip = 'fatura' AND ${TERS_YOK}`).get(hareketId, subeId);
   const f = faturaId ? db.prepare('SELECT id, odeme_sekli, odeme_araci, para_birimi FROM faturalar WHERE id = ? AND sube_id = ?').get(faturaId, subeId) : null;
   if (!h || !f || f.odeme_sekli !== 'pesin') return null;
@@ -117,19 +179,26 @@ function pesinOdemeYaz({ hareketId, faturaId, subeId, kullaniciId = null, enFazl
     .get(subeId, h.tedarikci_id, pesinAnahtari(h.id), pesinAnahtari(h.id) + ':%').n;
   const anahtar = eskiler ? `${pesinAnahtari(h.id)}:${eskiler}` : pesinAnahtari(h.id);
   const tahsis = JSON.stringify([{ fatura_hareket_id: h.id, tutar_kurus: Number(tutar) }]);
+  const kasadan = kaynak === 'kasa';
+  if (kasadan && pesinKasaEngeli(subeId)) throw new Error('Kasa engeli denetlenmeden peşin ödeme yazılamaz');
   const id = Number(db.prepare(`INSERT INTO tedarikci_hareketleri
     (tedarikci_id, sube_id, tip, tutar, belge_no, belge_tarihi, odeme_sekli, aciklama, kullanici_id, tahsis_verisi, istek_anahtari)
     VALUES (?, ?, 'odeme', ?, ?, ?, ?, ?, ?, ?, ?)`).run(
-    h.tedarikci_id, subeId, para(tutar), h.belge_no, h.belge_tarihi, f.odeme_araci || 'nakit',
+    h.tedarikci_id, subeId, para(tutar), h.belge_no, kasadan ? yerelGun() : h.belge_tarihi,
+    kasadan ? 'nakit' : kaynak === 'banka' ? bankaSekli(f.odeme_araci) : f.odeme_araci || 'nakit',
     `Peşin ödeme (Alış Faturaları #${f.id})`, kullaniciId, tahsis, anahtar
   ).lastInsertRowid);
-  return { odeme_id: id };
+  if (kasadan) pesinKasayaYaz({ odemeId: id, subeId, tutar: para(tutar), tedarikciId: h.tedarikci_id, belgeNo: h.belge_no, kullaniciId });
+  return { odeme_id: id, ...(kasadan ? { kasadan: true } : {}) };
 }
 
 // Borç ters kayda girerken (stok girişi geri alma, ters işlem, ödeme şekli değişimi) otomatik peşin ödeme de geri alınır.
+// Kasadan yazıldıysa kasa çıkışı da geri alınır; o günün kasası kapandıysa hiçbir şey yazılmaz, { hata, kod } döner.
 function pesinOdemeGeriAl({ hareketId, subeId, kullaniciId = null, belgeTarihi = null }) {
   const o = pesinOdemesi(subeId, hareketId);
   if (!o) return null;
+  const kasaEngeli = KC.geriAl(o.id, subeId);
+  if (kasaEngeli) return kasaEngeli;
   const gun = [OS.gecerliGun(o.belge_tarihi) ? o.belge_tarihi : null, belgeTarihi || yerelGun()].filter(Boolean).sort().at(-1);
   const id = Number(db.prepare(`INSERT INTO tedarikci_hareketleri
     (tedarikci_id, sube_id, tip, tutar, belge_no, belge_tarihi, odeme_sekli, aciklama, kullanici_id, ters_odeme_id)
@@ -165,7 +234,7 @@ function cariyiEsitle(f, kullaniciId) {
   const sonuclar = borclar.map((h) => pesin
     ? pesinOdemeYaz({ hareketId: h.id, faturaId: f.id, subeId: f.sube_id, kullaniciId, enFazla: kalanlar.get(h.id) ?? null })
     : pesinOdemeGeriAl({ hareketId: h.id, subeId: f.sube_id, kullaniciId }));
-  return { cari: true, ...(sonuclar.find(Boolean) || {}) };
+  return { cari: true, ...(sonuclar.find((s) => s?.hata) || sonuclar.find(Boolean) || {}) };
 }
 
 // ---- Ödeme takvimi ve süzgeç kümeleri
@@ -218,7 +287,7 @@ function acikBorclar(subeId) {
     });
   }
   const vknTed = new Map([...ted.values()].filter((t) => t.vergi_no).map((t) => [t.vergi_no, t]));
-  const islenmemis = db.prepare(`SELECT id FROM faturalar WHERE sube_id = ? AND iptal_tarihi IS NULL AND ${SAYILAN_BELGE}
+  const islenmemis = db.prepare(`SELECT id FROM faturalar WHERE sube_id = ? AND iptal_tarihi IS NULL AND ters_islem_hareket_id IS NULL AND ${SAYILAN_BELGE}
     AND durum IN ('okundu', 'kontrol', 'onaylandi') AND toplam > 0 AND COALESCE(odeme_sekli, 'belirsiz') <> 'pesin'`).all(subeId);
   for (const { id } of islenmemis) {
     if (bagliFaturalar.has(id)) continue;
@@ -289,11 +358,12 @@ function odemeTakvimi(subeId, { bugun = yerelGun(), hafta = 4, yakinGun = 3 } = 
 
 // Liste süzgeci: ödeme durumuna uyan fatura kimlikleri
 const ODEME_DURUM_SUZGECLERI = ['odenmemis_vadeli', 'bu_hafta', 'gecikmis'];
+// 'odenmemis_vadeli' ("Ödenmemiş"): ödeme şekli ne olursa olsun, belirsiz dahil, borcu açık her fatura. Anahtar adı değişmedi.
 function odemeDurumuFaturalari(subeId, suzgec, bugun = yerelGun()) {
   const { borclar } = acikBorclar(subeId);
   const haftaSonu = OS.gunEkle(OS.haftaBasi(bugun), 6);
   const uygun = borclar.filter((k) => k.fatura_id && (
-    suzgec === 'odenmemis_vadeli' ? ['vadeli', 'haftalik'].includes(k.odeme_sekli)
+    suzgec === 'odenmemis_vadeli' ? true
       : suzgec === 'bu_hafta' ? k.vade && k.vade >= bugun && k.vade <= haftaSonu
         : suzgec === 'gecikmis' ? k.vade && k.vade < bugun : false));
   return [...new Set(uygun.map((k) => k.fatura_id))];
@@ -301,6 +371,6 @@ function odemeDurumuFaturalari(subeId, suzgec, bugun = yerelGun()) {
 
 module.exports = {
   faturaTedarikcisi, odemeSekliniTespitEt, odendiNotuUygula, ODENDI_NOTU, secimOku, kullaniciSeciminiYaz, sekliOku,
-  pesinOdemeYaz, pesinOdemeGeriAl, pesinOdemesi, faturaBorclari, cariyiEsitle,
+  pesinOdemeYaz, pesinOdemeGeriAl, pesinOdemesi, pesinKasadanMi, pesinKaynakDenetle, pesinKaynakTamamla, faturaBorclari, cariyiEsitle,
   etkinVade, acikBorclar, odemeTakvimi, ODEME_DURUM_SUZGECLERI, odemeDurumuFaturalari
 };

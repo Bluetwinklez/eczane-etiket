@@ -298,6 +298,8 @@ window.EczamEklenti = (M) => {
     sepetIndirim = '';
     deneme = {};
   }
+  M.yarimIsler.push(() => sepet.size > 0);
+  M.oturumTemizle.push(sepetiSifirla);
   const sepetBirakilsinMi = () => !deneme.belirsiz || window.confirm('Son denemenin yanıtı gelmedi; satış kaydedilmiş olabilir. Sepet boşaltılsın mı? Günün satışlarından kontrol edin.');
 
   // Urun kartindan ("Sepete ekle") hizli satis sepetine ekleme
@@ -1586,8 +1588,9 @@ window.EczamEklenti = (M) => {
       onceki.yenile = null;
     }
   }
+  M.yarimIsler.push(() => Boolean(faturaTaslagi?.sayfalar.length));
   M.oturumTemizle.push(() => {
-    if (faturaTaslagi && !faturaTaslagi.sonGonderim) faturaDeposu?.gonderilmemisTaramayiSil().catch(() => {});
+    const silme = faturaTaslagi && !faturaTaslagi.sonGonderim ? faturaDeposu?.gonderilmemisTaramayiSil().catch(() => {}) : null;
     faturaTaslaginiTemizle();
     faturaBaglaninca = null;
     faturaKalemBaglaninca = null;
@@ -1599,6 +1602,7 @@ window.EczamEklenti = (M) => {
     document.querySelectorAll('.ft-kalem-pencere, .ft-gorucu').forEach((pencere) => pencere.remove());
     $('#ft-sayfalar')?.replaceChildren();
     $('#ft-son')?.replaceChildren();
+    return silme;
   });
   window.addEventListener('online', () => {
     faturaBaglaninca?.();
@@ -2092,7 +2096,7 @@ window.EczamEklenti = (M) => {
       // Kayıttan sonra liste yeniden çizilir; odak küçük pencere kapandıktan sonra verilir.
       const odakla = (bul) => setTimeout(() => { if (acikMi()) (bul() || kapat).focus(); }, 0);
       if (b.hasAttribute('data-baslik-ac')) {
-        FE.baslikAc({ pencere, acici: b, veri: sonVeri, esc, get, hataMesaji, kaydet: async (govde) => {
+        FE.baslikAc({ pencere, acici: b, veri: sonVeri, guncelOku: () => sonVeri, esc, get, hataMesaji, kaydet: async (govde) => {
           await kaydetVeYenile(adres, govde, () => 'Fatura bilgileri kaydedildi.');
           odakla(() => baslikAlan.querySelector('[data-baslik-ac]'));
         } });
@@ -2125,14 +2129,18 @@ window.EczamEklenti = (M) => {
       return true;
     };
 
+    // Peşin faturada paranın nereden çıktığı sorulur; seçim ya da vazgeçilirse null
+    const pesinSoruMu = (err) => err?.kod === 'pesin_kaynak_sor' && acikMi();
+    const pesinSor = (err) => FE.pesinKaynakAc({ pencere, acici: onayAlan.querySelector('button:not([hidden])'), bilgi: err.data, esc, para: tl });
+
     // Boş SKT karttan sessizce kopyalanmaz: kullanıcı seçer
     const sktBosSor = (err) => window.confirm(`${err.message} Tamam: karttaki tarih kullanılır. İptal: SKT’siz girilir.`);
-    const onaylaGonder = async (kontrolOnay, hataDurumu, tedarikci_secimi, skt_bos_onay) => {
+    const onaylaGonder = async (kontrolOnay, hataDurumu, tedarikci_secimi, skt_bos_onay, pesin_kaynak) => {
       durumAyarla('onayliyor');
       try {
         const otomatik_stok = Boolean(onayAlan.querySelector('.ft-stok-sec')?.checked);
-        const sonuc = await put(`/api/faturalar/${fatura.id}`, { onayla: true, otomatik_stok, tedarikci_sor: true, tedarikci_secimi, skt_bos_sor: true, skt_bos_onay, kontrol_onay: kontrolOnay, revizyon: sonVeri?.revizyon });
-        if (sonuc?.mal_kabul_id) toast([`Stoğa ${sonuc.stok_adedi} adet eklendi`, window.FaturaIslemleri.fiyatKaldi(sonuc)].filter(Boolean).join('. '));
+        const sonuc = await put(`/api/faturalar/${fatura.id}`, { onayla: true, otomatik_stok, tedarikci_sor: true, tedarikci_secimi, skt_bos_sor: true, skt_bos_onay, pesin_sor: true, pesin_kaynak, kontrol_onay: kontrolOnay, revizyon: sonVeri?.revizyon });
+        if (sonuc?.mal_kabul_id) toast([`Stoğa ${sonuc.stok_adedi} adet eklendi`, sonuc.pesin_kasadan && 'Peşin ödeme kasadan düşüldü', window.FaturaIslemleri.fiyatKaldi(sonuc)].filter(Boolean).join('. '));
         else if (sonuc?.stok_bekleme_nedeni) toast('Stok bekliyor. ' + sonuc.stok_bekleme_nedeni);
         else toast('Fatura onaylandı');
         await yukle();
@@ -2141,10 +2149,14 @@ window.EczamEklenti = (M) => {
         if (acikMi() && !pencere.contains(document.activeElement)) (tekrar.hidden ? kapat : tekrar).focus();
       } catch (err) {
         durumAyarla(hataDurumu);
-        if (err?.kod === 'skt_bos' && skt_bos_onay === undefined) return onaylaGonder(kontrolOnay, hataDurumu, tedarikci_secimi, sktBosSor(err));
+        if (err?.kod === 'skt_bos' && skt_bos_onay === undefined) return onaylaGonder(kontrolOnay, hataDurumu, tedarikci_secimi, sktBosSor(err), pesin_kaynak);
+        if (pesinSoruMu(err) && pesin_kaynak === undefined) {
+          const kaynak = await pesinSor(err);
+          return kaynak ? onaylaGonder(kontrolOnay, hataDurumu, tedarikci_secimi, skt_bos_onay, kaynak) : undefined;
+        }
         // Seçim penceresinden gelen isteğin hatası o pencerede görünür
         if (tedarikci_secimi && err?.kod !== 'revizyon_cakismasi') throw err;
-        if (tedarikciSor(err, (secim) => onaylaGonder(kontrolOnay, hataDurumu, secim, skt_bos_onay))) return;
+        if (tedarikciSor(err, (secim) => onaylaGonder(kontrolOnay, hataDurumu, secim, skt_bos_onay, pesin_kaynak))) return;
         toast(hataMesaji(err));
         if (err?.kod === 'revizyon_cakismasi') {
           await yukle();
@@ -2189,6 +2201,7 @@ window.EczamEklenti = (M) => {
     let tedarikciSecimi = null;
     let alisDususuOnayi;
     let sktBosOnayi;
+    let pesinKaynagi;
     let depoOnayi;
 
     // Cariye işle / iptal et / stok girişini geri al: onay penceresi ve sonuç mesajıyla
@@ -2237,19 +2250,32 @@ window.EczamEklenti = (M) => {
         tamam.disabled = vazgec.disabled = true;
         if (neden) neden.disabled = true;
         durumAyarla('islem-yapiyor');
+        // Cariye işlerken peşin faturanın nasıl ödendiği sorulursa seçimle yeniden gönderir; vazgeçilirse null döner
+        const gonder = async (ek) => {
+          try {
+            return await post(o.adres, { ...ek, ...(o.k === 'cari' ? { pesin_sor: true } : {}), revizyon: sonVeri?.revizyon });
+          } catch (err) {
+            if (!pesinSoruMu(err) || ek.pesin_kaynak) throw err;
+            const pesin_kaynak = await pesinSor(err);
+            return pesin_kaynak ? gonder({ ...ek, pesin_kaynak }) : null;
+          }
+        };
+        const kasaNotu = (sonuc) => (sonuc.pesin_kasadan ? ['Peşin ödeme kasadan düşüldü'] : []);
         try {
-          const sonuc = await post(o.adres, { ...(o.gerekce ? { gerekce } : {}), revizyon: sonVeri?.revizyon });
+          const sonuc = await gonder(o.gerekce ? { gerekce } : {});
           gonderiliyor = false;
           onay.close();
-          toast([o.tamam, ...(sonuc?.uyarilar || [])].join(' · '));
+          if (!sonuc) return durumAyarla('bosta');
+          toast([o.tamam, ...kasaNotu(sonuc), ...(sonuc?.uyarilar || [])].join(' · '));
           durumAyarla('bosta');
           await yukle();
           if (typeof onaySonrasi === 'function') onaySonrasi();
         } catch (err) {
           gonderiliyor = false;
           if (tedarikciSor(err, async (secim) => {
-            await post(o.adres, { tedarikci_secimi: secim, revizyon: sonVeri?.revizyon });
-            toast(o.tamam);
+            const sonuc = await gonder({ tedarikci_secimi: secim });
+            if (!sonuc) return;
+            toast([o.tamam, ...kasaNotu(sonuc)].join(' · '));
             await yukle();
             if (typeof onaySonrasi === 'function') onaySonrasi();
           })) {
@@ -2285,6 +2311,20 @@ window.EczamEklenti = (M) => {
         }
         toast(hataMesaji(err));
       }
+    };
+
+    // Stoğa alma reddedilirse neden pencerenin içinde yazar (bildirim balonu açık pencerenin arkasında kalır).
+    // Toplamlar tutmuyorsa düzeltildiği form tek dokunuşla açılır; denetim sunucuda kalır.
+    const stogaHatasiGoster = (mesaj, kod) => {
+      onayAlan.querySelector('[data-stoga-hata]')?.remove();
+      const form = kod === 'fatura_toplam_uyusmazligi' && baslikAlan.querySelector('[data-baslik-ac]');
+      onayAlan.insertAdjacentHTML('beforeend', `<div class="ft-kalem-uyari" data-stoga-hata role="alert"><p>${esc(mesaj)}</p>${form ? '<button type="button" class="hap" data-toplam-duzelt>Toplamı düzelt</button>' : ''}</div>`);
+      const kutu = onayAlan.querySelector('[data-stoga-hata]');
+      kutu.querySelector('[data-toplam-duzelt]')?.addEventListener('click', () => {
+        form.click();
+        pencere.querySelector('.ft-esle-pencere [name="kdv_haric"]')?.focus();
+      });
+      kutu.scrollIntoView({ block: 'nearest' });
     };
 
     const onayAlaniniCiz = (veri) => {
@@ -2324,8 +2364,8 @@ window.EczamEklenti = (M) => {
               }
               const gecersizAdet = satirlar.find((s) => !((Number(s.adet) || 0) + (Number(s.mf) || 0) > 0));
               if (gecersizAdet) {
-                toast(`${gecersizAdet.ad || 'Satır'} için adet veya mal fazlası sıfırdan büyük olmalı`);
                 durumAyarla('bosta');
+                stogaHatasiGoster(`${gecersizAdet.ad || 'Satır'} için adet veya mal fazlası sıfırdan büyük olmalı`);
                 return;
               }
               // Okunamayan fiyat 0 sayılmaz; faturada yazan 0 (bedelsiz satır) olduğu gibi gider
@@ -2355,6 +2395,8 @@ window.EczamEklenti = (M) => {
                 alis_dususu_onay: alisDususuOnayi,
                 skt_bos_sor: true,
                 skt_bos_onay: sktBosOnayi,
+                pesin_sor: true,
+                pesin_kaynak: pesinKaynagi,
                 fatura_no: oniz.fatura?.no || veri.fatura_no || null,
                 fatura_tarihi: oniz.fatura?.tarih || veri.tarih || null,
                 vade_tarihi: oniz.fatura?.vade || veri.vade_tarihi || null,
@@ -2370,8 +2412,8 @@ window.EczamEklenti = (M) => {
               });
               teslimIstekAnahtari = null;
               tedarikciSecimi = null;
-              alisDususuOnayi = sktBosOnayi = depoOnayi = undefined;
-              toast('Fatura stoğa alındı');
+              alisDususuOnayi = sktBosOnayi = depoOnayi = pesinKaynagi = undefined;
+              toast(['Fatura stoğa alındı', kabul?.pesin_kasadan && 'Peşin ödeme kasadan düşüldü'].filter(Boolean).join('. '));
               await yukle();
               if (kabul?.fiyat_onerileri?.length) eslesmeDurumu.textContent = `Alış fiyatı değişti: ${kabul.fiyat_onerileri.map((o) => `${o.ad} ${tl(o.eski_alis)} → ${tl(o.yeni_alis)}`).join(', ')}`;
               if (typeof onaySonrasi === 'function') onaySonrasi();
@@ -2382,6 +2424,13 @@ window.EczamEklenti = (M) => {
               if (!err?.cevrimdisi) teslimIstekAnahtari = null;
               durumAyarla('bosta');
               if (tedarikciSor(err, async (secim) => { tedarikciSecimi = secim; setTimeout(() => stogaBtn.click()); })) return;
+              if (pesinSoruMu(err) && pesinKaynagi === undefined) {
+                pesinKaynagi = await pesinSor(err) || undefined;
+                if (pesinKaynagi) stogaBtn.click();
+                return;
+              }
+              // Kasa bu arada kapandıysa kaynak yeniden sorulur
+              if (err?.kod === 'kasa_kapali') pesinKaynagi = undefined;
               if (err?.kod === 'skt_bos' && sktBosOnayi === undefined) {
                 sktBosOnayi = sktBosSor(err);
                 stogaBtn.click();
@@ -2407,7 +2456,7 @@ window.EczamEklenti = (M) => {
                 if (geriCagirmaOnayi) stogaBtn.click();
                 return;
               }
-              toast(hataMesaji(err));
+              stogaHatasiGoster(hataMesaji(err), err?.kod);
             }
           });
         }
@@ -2608,8 +2657,7 @@ window.EczamEklenti = (M) => {
           } catch { /* Kalıcı kopya varsa kullanıcı daha sonra yeniden deneyebilir. */ }
         }
         if (hata.durum === 401) {
-          M.oturumuKapat();
-          location.hash = '#/giris';
+          if (M.oturumBitti()) bekleyeniCiz('Kalem taslağı cihazda kayıtlı. Giriş yapınca yeniden gönderin.');
           return;
         }
         const baglanti = hata.cevrimdisi || hata instanceof TypeError || hata.name === 'AbortError';
@@ -3492,8 +3540,7 @@ window.EczamEklenti = (M) => {
         });
         if (!gecerliTaslak()) return;
         if (res.status === 401) {
-          M.oturumuKapat();
-          location.hash = '#/giris';
+          if (M.oturumBitti()) throw new Error('Oturum sona erdi');
           return;
         }
         const d = await res.json().catch(() => null);

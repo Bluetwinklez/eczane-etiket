@@ -715,6 +715,7 @@
             <!-- Sol Bölüm: Arama, sepet, isteğe bağlı hasta ve reçete bilgileri -->
             <section class="satis-sol" aria-label="${WebDil.t('Barkod okuma ve satış sepeti')}">
               <div id="pos-kasa-uyari" hidden></div>
+              <div id="pos-saat-uyari" hidden></div>
               <div class="satis-kart satis-ust-kutu">
                 <div class="satis-tur-serit">
                   <div class="segman" role="tablist" aria-label="${WebDil.t('Satış türü')}">
@@ -956,6 +957,7 @@
         </div>
       `;
       UI.kasaUyarisi?.(container.querySelector('#pos-kasa-uyari'), ayarlar.kasa_kapali);
+      UI.saatUyarisi?.(container.querySelector('#pos-saat-uyari'), ayarlar.saat_geride);
 
       sepetiCiz();
       const musteriInput = container.querySelector('#pos-musteri');

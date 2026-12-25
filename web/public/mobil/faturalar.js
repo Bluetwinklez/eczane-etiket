@@ -11,7 +11,7 @@ window.EczamFaturalar = (M) => {
     ['stokta', 'Stoğa alınan', 'durum=stokta']
   ];
   const BOS_METIN = {
-    kontrol: 'Kontrol bekleyen fatura yok.', odenmemis: 'Ödenmemiş vadeli fatura yok.', stokta: 'Stoğa alınmış fatura yok.'
+    kontrol: 'Kontrol bekleyen fatura yok.', odenmemis: 'Ödenmemiş fatura yok.', stokta: 'Stoğa alınmış fatura yok.'
   };
   const DURUM_RENK = { bekliyor: 'sari', kontrol: 'sari', hata: 'kirmizi', onaylandi: 'yesil' };
   const tarih = (t) => (t ? String(t).slice(0, 10).split('-').reverse().join('.') : '—');
