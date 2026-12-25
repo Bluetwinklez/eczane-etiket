@@ -2594,6 +2594,7 @@ const WebDil = (() => {
     "Nedeni için faturayı seçin": "Select the invoice for the reason",
     "Satır araçları": "Row tools",
     "Kasanın kapalı olup olmadığı denetlenemedi": "Could not check whether the till is closed",
+    "Bilgisayarın tarihi geride görünüyor: şimdi {simdi}, en son kayıt {son}. Satış ve kasa kayıtları yanlış tarihle yazılır. Windows tarih ve saat ayarını kontrol edin.": "The computer date looks behind: now {simdi}, newest record {son}. Sales and cash records will get the wrong date. Check the Windows date and time setting.",
     "Tedarikçi seç": "Choose supplier",
     "{n} ürünün katalogdaki alış fiyatı değişmedi": "Catalogue purchase price not changed for {n} products",
     "Yeni alış fiyatlarını yaz": "Save the new purchase prices",
