@@ -320,8 +320,16 @@ router.get('/kontrollu-ilac', (req, res) => {
   sql += ' ORDER BY i.ad, h.tarih, h.id';
   const hareketler = db.prepare(sql).all(...params);
 
-  // Donem oncesi bakiye: mevcut stoktan donem icindeki net hareket cikarilir
+  // Donem oncesi bakiye: mevcut stoktan donem icindeki ve donemden sonraki net hareket cikarilir
   const netDonem = {};
+  if (req.query.bitis) {
+    const sonrakiler = db.prepare(`SELECT h.ilac_id, SUM(CASE WHEN h.tip = 'giris' THEN h.adet ELSE -h.adet END) AS net
+      FROM stok_hareketleri h JOIN ilaclar i ON i.id = h.ilac_id
+      WHERE h.sube_id = ? AND i.recete_turu IN (${yer})
+        AND h.tarih >= COALESCE(date(?, '-2 days'), '') AND ${sqlYerelGun('h.tarih')} > ? GROUP BY h.ilac_id`)
+      .all(subeId, ...KONTROLLU_TURLER, req.query.bitis, req.query.bitis);
+    for (const s of sonrakiler) netDonem[s.ilac_id] = s.net;
+  }
   for (const h of hareketler) netDonem[h.ilac_id] = (netDonem[h.ilac_id] || 0) + (h.tip === 'giris' ? h.adet : -h.adet);
   const bakiye = {};
 

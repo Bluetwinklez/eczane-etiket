@@ -73,3 +73,22 @@ test('ilac kartinda recete turu ayarlanir; gecersiz tur reddedilir; ozel recete 
   const korunan = (await admin.put(`/api/ilaclar/${XANAX}`, { ad: 'Xanax 0.5mg 30 Tablet', satis_fiyati: 49, receteli: true })).data;
   assert.equal(korunan.recete_turu, 'yesil', 'gonderilmezse korunur');
 });
+
+test('kontrollu ilac defteri: geçmiş dönemin bakiyesi dönemden sonraki hareketlerden etkilenmez', async () => {
+  const { id } = (await admin.post('/api/ilaclar', { ad: 'Defter Dönem Deneme', satis_fiyati: 20, recete_turu: 'yesil' })).data;
+  assert.equal((await admin.post(`/api/ilaclar/${id}/stok`, { tip: 'giris', adet: 10 })).status, 200);
+  const sat = async (adet, tarih) => {
+    const s = await admin.post('/api/satislar', { kalemler: [{ ilac_id: id, adet }], recete_turu: 'yesil', recete_no: `D${adet}`, doktor_adi: 'Dr. Deneme', hasta_tc: '10000000146' });
+    assert.equal(s.status, 201, JSON.stringify(s.data));
+    db.prepare("UPDATE stok_hareketleri SET tarih = ? WHERE ilac_id = ? AND tip = 'cikis' AND adet = ?").run(tarih, id, adet);
+  };
+  db.prepare("UPDATE stok_hareketleri SET tarih = '2026-03-02 09:00:00' WHERE ilac_id = ?").run(id);
+  await sat(2, '2026-03-31 20:30:00'); // yerel 31 Mart 23.30
+  await sat(3, '2026-03-31 21:30:00'); // yerel 1 Nisan 00.30
+  const bakiyeler = async (q) => (await admin.get('/api/raporlar/kontrollu-ilac?' + q)).data
+    .filter((r) => r.ilac_adi === 'Defter Dönem Deneme').map((r) => r.bakiye);
+  assert.deepEqual(await bakiyeler('baslangic=2026-03-01&bitis=2026-03-31'), [10, 8]);
+  assert.deepEqual(await bakiyeler('baslangic=2026-04-01&bitis=2026-04-30'), [5]);
+  assert.deepEqual(await bakiyeler('bitis=2026-03-31'), [10, 8]);
+  assert.deepEqual(await bakiyeler(''), [10, 8, 5]);
+});
