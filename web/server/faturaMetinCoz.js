@@ -852,6 +852,13 @@ function baslikAyristir(satirlar, { haricVknler = [] } = {}) {
     yer.kdv = kdv_oranlari[0].i;
     yer.kdv_oranlardan = kdvOranli.size > 1;
   }
+  // "Mal Hizmet Toplam" iskonto öncesi brüt olabilir. İskonto yalnız belgenin kendi sayıları
+  // (brüt - iskonto + KDV = ödenecek, kuruşu kuruşuna) kanıtlarsa düşülür; tevkifatlı belgeye dokunulmaz.
+  if (kdv_haric !== null && iskonto && kdv !== null && toplam !== null && /MAL\s*HIZMET\s*TOPLAM/.test(katla(satirlar[yer.kdv_haric])) &&
+    !satirlar.some((s) => /(?:TEVKIFAT|STOPAJ)(?!.*(?<![\d.,])0[.,]00(?!\d))/.test(katla(s)))) {
+    const net = kurus(kdv_haric) - kurus(Math.abs(iskonto));
+    if (net + kurus(kdv) === kurus(toplam)) kdv_haric = para(net);
+  }
   const _yer = {
     tedarikci_ad: acik_tedarikci_ad ? { i: yer.acik_ad } : sezgisel_tedarikci_ad ? { i: yer.sezgisel_ad, sezgisel: true } : null,
     tedarikci_vkn: acik_tedarikci_vknler.size === 1 ? { i: yer.acik_vkn }
