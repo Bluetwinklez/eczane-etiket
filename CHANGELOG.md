@@ -5,6 +5,14 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.141]
+
+### Düzeltildi
+
+- 1280 piksel genişliğindeki ekranlarda "Diğer" düğmesi sayfayı yana kaydırmıyor.
+- "Depo Bazında Kâr" raporu müşteri iadelerini de düşüyor; iade edilen ürünün kârı artık depoda görünmüyor.
+- Kâr-Zarar raporunda "Tedarik" türündeki giderler artık net kârdan ikinci kez düşülmüyor; net kâr Muhasebe özetiyle aynı.
+
 ## [1.14.140]
 
 - Müşteri ekranında bağlantı kopunca eski sepet yaklaşık 15 saniye sonra silinir, "Bağlantı bekleniyor" yazar; bağlantı gelince kendiliğinden döner.
