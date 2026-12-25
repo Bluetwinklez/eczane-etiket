@@ -15,6 +15,8 @@ const ocrKimligi = (deger) => deger.toLocaleUpperCase('tr-TR')
 // UUID'deki hex karakterleri kimliğin parçasıdır; OCR katlaması farklı UUID'leri birleştirebilir.
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const ettnEsit = (a, b) => (UUID.test(a) || UUID.test(b)) ? a === b : ocrKimligi(a) === ocrKimligi(b);
+// Fatura numaraları mükerrer kontrolünde hep bu biçimde karşılaştırılır
+const faturaNoAnahtari = (deger) => ocrKimligi(metin(deger));
 function vknMetni(deger) {
   const vkn = String(deger ?? '').trim().replace(/\s+/g, '');
   return /^\d{10,11}$/.test(vkn) ? vkn : '';
@@ -109,7 +111,7 @@ function belgeAdaylari(subeId, baslik, { haricId = 0, ozet, kalemler = [], yalni
       continue;
     }
     if (['vkn', 'tarih'].some((alan) => yeni[alan] && eski[alan] && yeni[alan] !== eski[alan])) continue;
-    const ayniNo = yeni.no && ocrKimligi(yeni.no) === ocrKimligi(eski.no);
+    const ayniNo = yeni.no && faturaNoAnahtari(yeni.no) === faturaNoAnahtari(eski.no);
     const ayniVkn = yeni.vkn && yeni.vkn === eski.vkn;
     // Tek tarafta eksik VKN çelişki değildir; yalnız tam e-fatura kimliğinde kabul edilir.
     const eksikVknliEBelge = (!yeni.vkn || !eski.vkn) && /^[A-Z0-9]{16}$/.test(ocrKimligi(yeni.no));
@@ -212,4 +214,4 @@ function tekrarOnElemesi(subeId) {
   };
 }
 
-module.exports = { ortakSayfaUyarilari, tekrarOnElemesi, dosyaOzeti, ozetleriOku, ozetBagla, belgeAdaylari, adayBilgileri, yuklemeKarari, belgeAnahtari, baslikKimligi, ozetle };
+module.exports = { ortakSayfaUyarilari, tekrarOnElemesi, dosyaOzeti, ozetleriOku, ozetBagla, belgeAdaylari, adayBilgileri, yuklemeKarari, belgeAnahtari, baslikKimligi, faturaNoAnahtari, ozetle };

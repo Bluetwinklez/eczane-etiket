@@ -652,6 +652,8 @@ const WebDil = (() => {
     "kesinti geri ödemesi": "deduction refund",
     "Dağıt": "Allocate",
     "Geri al": "Undo",
+    "Bu fatura zaten borç yazılmış, yine de eklensin mi?": "This invoice is already recorded as debt. Add it anyway?",
+    "Yine de ekle": "Add anyway",
     "SGK ödemesi kaydı yok": "No SGK payments recorded",
     "Ödeme geri alınsın mı?": "Reverse the payment?",
     "Ters kayıt yazılır; banka hareketi yeniden bekleyene döner.": "A reversing entry is written; the bank transaction returns to pending.",

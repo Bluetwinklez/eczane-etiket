@@ -112,3 +112,30 @@ test('Bulgu 4: borcu aşan cari ödemede onay sorulur ve onaylanınca açık fat
   expect(cari.acik_faturalar.length).toBe(0);
   expect(cari.tahsis_bakiyeleri[0].avans).toBe(678.6);
 });
+
+test('aynı numaralı elle borç sorulur; vazgeçince yazılmaz, onaylayınca yazılır', async ({ page, eczam }) => {
+  await girisYap(page.request, eczam);
+  const ted = await (await page.request.post(eczam.base + '/api/tedarikciler', { data: { firma_adi: 'Sentetik Çift Borç Deposu' } })).json();
+  await page.request.post(`${eczam.base}/api/tedarikciler/${ted.id}/hareketler`, { data: { tip: 'fatura', tutar: 550, belge_no: 'CFT-550' } });
+  const borc = () => eczam.veritabani.prepare("SELECT SUM(tutar) AS n FROM tedarikci_hareketleri WHERE tedarikci_id = ? AND tip = 'fatura'").get(ted.id).n;
+
+  await page.goto(eczam.base + '/#tedarikciler');
+  await page.locator('#tedarikci-tbody tr', { hasText: 'Sentetik Çift Borç Deposu' }).getByRole('button', { name: 'Cari Hesap' }).click();
+  await page.locator('#cari-form select[name="tip"]').selectOption('fatura');
+  await page.locator('#cari-form input[name="tutar"]').fill('550');
+  await page.locator('#cari-form input[name="belge_no"]').fill('CFT-550');
+  await page.locator('#cari-form button[type="submit"]').click();
+
+  const soru = page.getByRole('alertdialog');
+  await expect(soru).toContainText('Bu fatura zaten borç yazılmış, yine de eklensin mi?');
+  // Varsayılan seçim eklememek
+  await expect(soru.getByRole('button', { name: 'Vazgeç' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(soru).toHaveCount(0);
+  await expect(page.locator('#cari-form button[type="submit"]')).toBeEnabled();
+  expect(borc()).toBe(550);
+
+  await page.locator('#cari-form button[type="submit"]').click();
+  await soru.getByRole('button', { name: 'Yine de ekle' }).click();
+  await expect.poll(borc).toBe(1100);
+});
