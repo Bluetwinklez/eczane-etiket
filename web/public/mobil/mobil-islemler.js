@@ -2309,6 +2309,20 @@ window.EczamEklenti = (M) => {
       }
     };
 
+    // Stoğa alma reddedilirse neden pencerenin içinde yazar (bildirim balonu açık pencerenin arkasında kalır).
+    // Toplamlar tutmuyorsa düzeltildiği form tek dokunuşla açılır; denetim sunucuda kalır.
+    const stogaHatasiGoster = (mesaj, kod) => {
+      onayAlan.querySelector('[data-stoga-hata]')?.remove();
+      const form = kod === 'fatura_toplam_uyusmazligi' && baslikAlan.querySelector('[data-baslik-ac]');
+      onayAlan.insertAdjacentHTML('beforeend', `<div class="ft-kalem-uyari" data-stoga-hata role="alert"><p>${esc(mesaj)}</p>${form ? '<button type="button" class="hap" data-toplam-duzelt>Toplamı düzelt</button>' : ''}</div>`);
+      const kutu = onayAlan.querySelector('[data-stoga-hata]');
+      kutu.querySelector('[data-toplam-duzelt]')?.addEventListener('click', () => {
+        form.click();
+        pencere.querySelector('.ft-esle-pencere [name="kdv_haric"]')?.focus();
+      });
+      kutu.scrollIntoView({ block: 'nearest' });
+    };
+
     const onayAlaniniCiz = (veri) => {
       onayAlan.replaceChildren();
       if (veri.mal_kabul_id) {
@@ -2346,8 +2360,8 @@ window.EczamEklenti = (M) => {
               }
               const gecersizAdet = satirlar.find((s) => !((Number(s.adet) || 0) + (Number(s.mf) || 0) > 0));
               if (gecersizAdet) {
-                toast(`${gecersizAdet.ad || 'Satır'} için adet veya mal fazlası sıfırdan büyük olmalı`);
                 durumAyarla('bosta');
+                stogaHatasiGoster(`${gecersizAdet.ad || 'Satır'} için adet veya mal fazlası sıfırdan büyük olmalı`);
                 return;
               }
               // Okunamayan fiyat 0 sayılmaz; faturada yazan 0 (bedelsiz satır) olduğu gibi gider
@@ -2438,7 +2452,7 @@ window.EczamEklenti = (M) => {
                 if (geriCagirmaOnayi) stogaBtn.click();
                 return;
               }
-              toast(hataMesaji(err));
+              stogaHatasiGoster(hataMesaji(err), err?.kod);
             }
           });
         }
