@@ -79,6 +79,8 @@ function cariDonemi(sube, { bas, bit }, hareketler = cariHareketleri(sube)) {
   const tedarikciler = new Map();
   const haric = [];
   const sirali = [...hareketler].sort((a, b) => (a.hareket_gunu || '').localeCompare(b.hareket_gunu || '') || a.id - b.id);
+  const { net: tersNet, atla: tersAtla } = tersKayitNetleri(hareketler);
+  const belgeler = new Map();
   for (const h of sirali) {
     if (h.hareket_gunu > bit) continue;
     const tutar = isaretliTutar(h);
@@ -110,9 +112,15 @@ function cariDonemi(sube, { bas, bit }, hareketler = cariHareketleri(sube)) {
       bakiyeKaydet(d, 'acilis', bakiye, avans, alacak);
     } else {
       d[h.hareket_turu] += ['odeme', 'iade'].includes(h.hareket_turu) ? -tutar : tutar;
-      if (h.hareket_turu === 'yeni_borc') d.fatura_adedi++;
+      // Fatura adedi belge sayısıdır: ters kayıt ve geri alınıp yeniden girilen stok girişi ayrı satır ama aynı belge
+      if (h.hareket_turu === 'yeni_borc' && !tersAtla.has(h.id) && netIsaretliTutar(h, tersNet) !== 0n) {
+        const anahtar = `${h.tedarikci_id}:${h.para_birimi}`;
+        if (!belgeler.has(anahtar)) belgeler.set(anahtar, new Set());
+        belgeler.get(anahtar).add(h.belge_anahtari || `hareket:${h.id}`);
+      }
     }
   }
+  for (const d of tedarikciler.values()) d.fatura_adedi = belgeler.get(`${d.tedarikci_id}:${d.para_birimi}`)?.size ?? 0;
   const paraGruplari = new Map();
   const satirlar = [...tedarikciler.values()].sort((a, b) => a.tedarikci_id - b.tedarikci_id ||
     a.para_birimi.localeCompare(b.para_birimi));

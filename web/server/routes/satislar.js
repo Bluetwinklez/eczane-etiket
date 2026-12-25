@@ -867,9 +867,16 @@ router.get('/panel-ozet', (req, res) => {
         .get(subeId, yildizBas) || null;
   }
 
+  // Bugünkü iadeler (gunluk ile aynı gün kuralı). Telefon ana sayfası "Net" = satış - iade ile aynı rakamı verir.
+  const bugunIade = iadeGoster ? db.prepare(
+    `SELECT COALESCE(SUM(toplam_tutar), 0) AS t FROM iadeler i
+     WHERE ${iptalsizIade('i')} AND i.sube_id = ? AND date(i.tarih, ?) = ?`
+  ).get(subeId, fark, bugun).t : null;
+
   const sonuc = {
     gunluk, kategoriler, son_satislar: sonSatislar, saatlik: saatlikTam.slice(8, 23), aylik, yildiz,
-    saatlik_tam: saatlikTam, bugun_recete: bugunRecete, tahsilat, son_iadeler: sonIadeler
+    saatlik_tam: saatlikTam, bugun_recete: bugunRecete, tahsilat, son_iadeler: sonIadeler,
+    bugun_iade: bugunIade === null ? null : Math.round(bugunIade * 100) / 100
   };
   if (alan && golge) {
     if (alan.sonuclar.size >= 8) alan.sonuclar.delete(alan.sonuclar.keys().next().value);
