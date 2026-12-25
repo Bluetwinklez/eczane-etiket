@@ -5,7 +5,7 @@ const { depoKiyasi, donemMaliyetDegisimleri, esikOku } = require('../alisGecmisi
 const { rotaYanitla } = require('../alisStokAnalizi');
 const { sendCsv, sendPdf } = require('../export');
 const { URUN_TIPLERI, RECETE_TURLERI, KONTROLLU_TURLER } = require('../sabitler');
-const { sqlSaatFarki, yerelGun, sqlYerelGun, sqlDizinliYerelGunAraligi } = require('../zaman');
+const { sqlSaatFarki, yerelDamga, yerelDamgaliSatir, yerelGun, sqlYerelGun, sqlDizinliYerelGunAraligi } = require('../zaman');
 
 const router = express.Router();
 
@@ -74,6 +74,8 @@ function csvSatirlariBicimle(rows, columns) {
 
 function cikisYap(req, res, filename, title, rows, columns) {
   const format = req.query.format || 'json';
+  // Ekran UTC damgasını yerel saate çevirir; dosyada da aynı saat yazsın
+  if (format !== 'json') rows = rows.map(yerelDamgaliSatir);
   if (format === 'csv') return sendCsv(res, filename + '.csv', csvSatirlariBicimle(rows, columns), columns);
   if (format === 'pdf') return sendPdf(res, filename + '.pdf', title, rows, columns);
   return res.json(rows);
@@ -874,7 +876,7 @@ router.get('/tedarikci-fiyat', (req, res) => {
     return {
       ...r,
       tedarikci: r.tedarikci || 'Belirtilmemiş',
-      son_alim: String(r.son_alim).slice(0, 10),
+      son_alim: String(yerelDamga(r.son_alim)).slice(0, 10),
       en_ucuz: r.son_maliyet === min ? 'Evet' : '',
       fark_yuzde: min ? Math.round(((r.son_maliyet - min) / min) * 1000) / 10 : 0
     };
@@ -1081,7 +1083,7 @@ router.get('/stok-yaslandirma', (req, res) => {
     .all(...(subeId ? [subeId] : []))
     .map((r) => ({
       ...r,
-      giris_tarihi: r.giris_tarihi.slice(0, 10),
+      giris_tarihi: yerelDamga(r.giris_tarihi).slice(0, 10),
       dilim: r.bekleme_gun <= 30 ? '0-30 gün' : r.bekleme_gun <= 90 ? '31-90 gün' : r.bekleme_gun <= 180 ? '91-180 gün' : '180+ gün'
     }));
   cikisYap(req, res, 'stok-yaslandirma', 'Stok Yaşlandırma', rows, [
