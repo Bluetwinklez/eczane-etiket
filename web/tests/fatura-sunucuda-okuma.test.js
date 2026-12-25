@@ -24,6 +24,8 @@ let s;
 let eczaci;
 let yzCagrisi = 0;
 test.before(async () => {
+  // Burada okuma denenir; boş bellek beklemesi aşağıda ayrıca denenir. macOS boş belleği olduğundan az bildirir, okuma hiç başlamaz.
+  require('../server/faturaSayfaIsi')._ayar.bosBellek = () => 8e9;
   s = await sunucuBaslat();
   eczaci = await girisliIstemci(s.base, 'eczaci');
 });
