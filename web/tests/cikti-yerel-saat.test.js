@@ -49,3 +49,26 @@ test('yerelDamga: yalnız saatli UTC damgasını çevirir', () => {
   assert.equal(yerelDamga('2026-12-31T21:00:00Z'), '2027-01-01 00:00:00');
   for (const v of ['2026-12-31', 'Satış #5', '2026-13-45 10:00:00', '', null, 12]) assert.equal(yerelDamga(v), v);
 });
+
+test('gece yarısından sonra açılan emanet, mutabakat dosyasında kendi gününde yazar', async () => {
+  const { id } = tamam(await admin.post('/api/ilaclar', { ad: 'Gece Emanet', satis_fiyati: 20 }), 201);
+  tamam(await admin.post(`/api/ilaclar/${id}/stok`, { tip: 'giris', adet: 5 }));
+  tamam(await admin.post('/api/emanetler', { yon: 'verilen', karsi_eczane: 'Gece Komşu', ilac_id: id, adet: 1 }), 201);
+  db.prepare("UPDATE emanetler SET tarih = '2026-03-31 21:30:00' WHERE ilac_id = ?").run(id);
+  const csv = tamam(await admin.get('/api/emanetler/mutabakat?format=csv&eczane=' + encodeURIComponent('Gece Komşu')));
+  assert.match(csv, /2026-04-01;.*Gece Emanet/);
+});
+
+test('gece yarısından sonra açılan siparişin formunda kendi günü yazar', async () => {
+  const { id } = tamam(await admin.post('/api/ilaclar', { ad: 'Gece Sipariş', satis_fiyati: 20 }), 201);
+  const firma = tamam(await admin.post('/api/tedarikciler', { firma_adi: 'Gece Deposu' }), 201);
+  const siparis = tamam(await admin.post('/api/siparisler', { tedarikci_id: firma.id, kalemler: [{ ilac_id: id, istenen_adet: 1 }] }), 201);
+  db.prepare("UPDATE siparisler SET olusturma_tarihi = '2026-03-31 21:30:00' WHERE id = ?").run(siparis.id);
+  const res = await fetch(`${s.base}/api/siparisler/${siparis.id}/form`, { headers: { Cookie: admin.cerez() } });
+  assert.equal(res.status, 200);
+  const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
+  const belge = await pdfjs.getDocument({ data: new Uint8Array(await res.arrayBuffer()), useSystemFonts: false, disableFontFace: true, verbosity: 0 }).promise;
+  const metin = (await (await belge.getPage(1)).getTextContent()).items.map((x) => x.str).join(' ');
+  await belge.destroy();
+  assert.match(metin, /2026-04-01/);
+});
