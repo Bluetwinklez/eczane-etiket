@@ -88,7 +88,8 @@
         for (const el of d.querySelectorAll('button, input, select')) el.disabled = v;
       },
       hataYaz(m) {
-        hata.textContent = m || '';
+        // Dizi verilirse her satır ayrı yazılır
+        hata.replaceChildren(...[m || ''].flat().flatMap((x, i) => (i ? [document.createElement('br'), x] : [x])));
         hata.hidden = !m;
         if (m) hata.scrollIntoView({ block: 'nearest' });
       },
@@ -107,8 +108,9 @@
     return p;
   }
 
-  // Kaydı yapar; başarıda ya da revizyon çakışmasında pencere kapanır (çakışmayı fatura penceresi bildirir), diğer hata burada görünür.
-  async function kaydedipKapat(p, is, hataMesaji) {
+  // Kaydı yapar; başarıda pencere kapanır, hata burada görünür. Revizyon çakışmasında yazı alanı olan pencere açık kalır
+  // (cakisti), diğerleri kapanır ve çakışmayı fatura penceresi bildirir.
+  async function kaydedipKapat(p, is, hataMesaji, cakisti) {
     p.mesgulYap(true);
     p.hataYaz('');
     try {
@@ -116,7 +118,7 @@
       p.kapat();
     } catch (err) {
       p.mesgulYap(false);
-      if (err?.kod === 'revizyon_cakismasi') return p.kapat();
+      if (err?.kod === 'revizyon_cakismasi') return cakisti ? cakisti(hataMesaji(err)) : p.kapat();
       p.hataYaz(hataMesaji(err));
     }
   }
@@ -196,8 +198,8 @@
     onerileriYukle();
   }
 
-  // kaydet(govde): değişen başlık alanlarını yazar; hatada fırlatır.
-  function baslikAc({ pencere, acici, veri, esc, get, kaydet, hataMesaji }) {
+  // kaydet(govde): değişen başlık alanlarını yazar; hatada fırlatır. guncelOku(): çakışmadan sonra yeniden yüklenen fatura.
+  function baslikAc({ pencere, acici, veri, guncelOku, esc, get, kaydet, hataMesaji }) {
     const p = pencereAc({
       pencere, acici, esc, baslik: 'Fatura bilgileri',
       icerik: `${veri.durum === 'onaylandi' ? '<p class="ft-kalem-uyari">Bu fatura onaylı. Değişiklik kaydedilince yeniden onaylamanız gerekir.</p>' : ''}
@@ -207,6 +209,25 @@
         <div class="ft-kalem-form-dugmeler"><button type="submit" class="hap siyah">Kaydet</button></div></form>`
     });
     const form = p.kok.querySelector('form');
+    // Fatura başka yerde değişti: dokunulmayan alan güncellenir, yazılan korunur; kullanıcı kontrol edip yeniden kaydeder.
+    const cakismayiYaz = (mesaj) => {
+      const yeni = guncelOku();
+      if (yeni.revizyon === veri.revizyon) return p.hataYaz(mesaj);
+      if (!duzenlenebilirMi(yeni)) return p.hataYaz('Fatura başka yerde işlendi, artık değiştirilemez. Yazdıklarınız kaydedilmedi; gerekiyorsa not alın.');
+      const satirlar = [];
+      for (const [alan, etiket, ozellik] of BASLIK_ALANLARI) {
+        if (metin(veri[alan]) === metin(yeni[alan])) continue;
+        const goster = (v) => (ozellik.includes('data-sayi') ? global.SayiOku.yaz(v) : metin(v));
+        const girdi = form.elements[alan];
+        const yazildi = girdi.value !== girdi.defaultValue && girdi.value !== goster(yeni[alan]);
+        satirlar.push(`${etiket}: ${goster(veri[alan]) || '(boş)'} → ${goster(yeni[alan]) || '(boş)'}${yazildi ? ' (sizin yazdığınız korundu)' : ''}`);
+        const deger = yazildi ? girdi.value : goster(yeni[alan]);
+        girdi.defaultValue = goster(yeni[alan]);
+        girdi.value = deger;
+      }
+      veri = yeni;
+      p.hataYaz(['Fatura başka yerde değişti. Yazdıklarınız duruyor; kontrol edip yeniden kaydedin.', ...satirlar]);
+    };
     get('/api/faturalar/yardim/tedarikciler').then((liste) => {
       if (!p.acikMi()) return;
       p.kok.querySelector('datalist').innerHTML = liste.map((t) => `<option value="${esc(t.ad)}"></option>`).join('');
@@ -231,7 +252,7 @@
       }
       const govde = baslikDegisiklikleri(veri, degerler);
       if (!Object.keys(govde).length) return p.hataYaz('Değişiklik yapmadınız.');
-      await kaydedipKapat(p, () => kaydet(govde), hataMesaji);
+      await kaydedipKapat(p, () => kaydet(govde), hataMesaji, cakismayiYaz);
     });
   }
 

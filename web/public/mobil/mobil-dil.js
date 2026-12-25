@@ -330,6 +330,11 @@
     'Şifre değiştirildi': 'Password changed', 'Şifre değiştir': 'Change password', 'Şifremi değiştir': 'Change my password',
     'Kullanıcı adı veya şifre hatalı': 'Wrong username or password', 'Kullanıcı adı ve şifre gerekli': 'Username and password are required',
     'Mevcut şifre hatalı': 'Current password is wrong', 'Şifre hatalı': 'Wrong password', 'Yeni şifre mevcut şifreyle aynı olamaz': 'The new password cannot be the same as the current one',
+    'Oturum kapandı': 'Session ended', 'Yeniden girin, yazdıklarınız duruyor. Başka kullanıcı girerse silinir.': 'Sign in again; what you typed is still here. It is deleted if another user signs in.',
+    'Giriş yapıldı, yazdıklarınız duruyor. Kaydetmek için yeniden deneyin.': 'Signed in; what you typed is still here. Try again to save it.',
+    'Fatura başka yerde değişti. Yazdıklarınız duruyor; kontrol edip yeniden kaydedin.': 'The invoice was changed elsewhere. What you typed is still here; check it and save again.',
+    'Fatura başka yerde işlendi, artık değiştirilemez. Yazdıklarınız kaydedilmedi; gerekiyorsa not alın.': 'The invoice was processed elsewhere and can no longer be changed. What you typed was not saved; note it down if you need it.',
+    'Kalem taslağı cihazda kayıtlı. Giriş yapınca yeniden gönderin.': 'The line draft is saved on this device. Send it again after signing in.',
     'Oturum sona erdi': 'Session expired', 'Sunucuya ulaşılamıyor': 'Cannot reach the server', 'Bir hata oluştu': 'Something went wrong',
     // Yeni ana sayfa ve yapay zeka asistani
     'Günaydın': 'Good morning', 'İyi günler': 'Good afternoon', 'İyi akşamlar': 'Good evening', 'İyi geceler': 'Good night',

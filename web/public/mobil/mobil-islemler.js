@@ -298,6 +298,8 @@ window.EczamEklenti = (M) => {
     sepetIndirim = '';
     deneme = {};
   }
+  M.yarimIsler.push(() => sepet.size > 0);
+  M.oturumTemizle.push(sepetiSifirla);
   const sepetBirakilsinMi = () => !deneme.belirsiz || window.confirm('Son denemenin yanıtı gelmedi; satış kaydedilmiş olabilir. Sepet boşaltılsın mı? Günün satışlarından kontrol edin.');
 
   // Urun kartindan ("Sepete ekle") hizli satis sepetine ekleme
@@ -1586,8 +1588,9 @@ window.EczamEklenti = (M) => {
       onceki.yenile = null;
     }
   }
+  M.yarimIsler.push(() => Boolean(faturaTaslagi?.sayfalar.length));
   M.oturumTemizle.push(() => {
-    if (faturaTaslagi && !faturaTaslagi.sonGonderim) faturaDeposu?.gonderilmemisTaramayiSil().catch(() => {});
+    const silme = faturaTaslagi && !faturaTaslagi.sonGonderim ? faturaDeposu?.gonderilmemisTaramayiSil().catch(() => {}) : null;
     faturaTaslaginiTemizle();
     faturaBaglaninca = null;
     faturaKalemBaglaninca = null;
@@ -1599,6 +1602,7 @@ window.EczamEklenti = (M) => {
     document.querySelectorAll('.ft-kalem-pencere, .ft-gorucu').forEach((pencere) => pencere.remove());
     $('#ft-sayfalar')?.replaceChildren();
     $('#ft-son')?.replaceChildren();
+    return silme;
   });
   window.addEventListener('online', () => {
     faturaBaglaninca?.();
@@ -2092,7 +2096,7 @@ window.EczamEklenti = (M) => {
       // Kayıttan sonra liste yeniden çizilir; odak küçük pencere kapandıktan sonra verilir.
       const odakla = (bul) => setTimeout(() => { if (acikMi()) (bul() || kapat).focus(); }, 0);
       if (b.hasAttribute('data-baslik-ac')) {
-        FE.baslikAc({ pencere, acici: b, veri: sonVeri, esc, get, hataMesaji, kaydet: async (govde) => {
+        FE.baslikAc({ pencere, acici: b, veri: sonVeri, guncelOku: () => sonVeri, esc, get, hataMesaji, kaydet: async (govde) => {
           await kaydetVeYenile(adres, govde, () => 'Fatura bilgileri kaydedildi.');
           odakla(() => baslikAlan.querySelector('[data-baslik-ac]'));
         } });
@@ -2639,8 +2643,7 @@ window.EczamEklenti = (M) => {
           } catch { /* Kalıcı kopya varsa kullanıcı daha sonra yeniden deneyebilir. */ }
         }
         if (hata.durum === 401) {
-          M.oturumuKapat();
-          location.hash = '#/giris';
+          if (M.oturumBitti()) bekleyeniCiz('Kalem taslağı cihazda kayıtlı. Giriş yapınca yeniden gönderin.');
           return;
         }
         const baglanti = hata.cevrimdisi || hata instanceof TypeError || hata.name === 'AbortError';
@@ -3523,8 +3526,7 @@ window.EczamEklenti = (M) => {
         });
         if (!gecerliTaslak()) return;
         if (res.status === 401) {
-          M.oturumuKapat();
-          location.hash = '#/giris';
+          if (M.oturumBitti()) throw new Error('Oturum sona erdi');
           return;
         }
         const d = await res.json().catch(() => null);

@@ -272,28 +272,40 @@ test('ekran kilidi: arkadaki sekmenin boşta sayacı diğer sekmede çalışıl�
   assert.equal(katman, null);
 });
 
-test('oturum kapanınca yarım iş yoksa giriş sayfasına gidilir, varsa bir kez sorulur', async () => {
+test('oturum kapanınca yarım iş yoksa giriş sayfasına gidilir, varsa bir kez yerinde giriş istenir', async () => {
   let gidildi = 0;
-  const sorular = [];
+  let istenen = 0;
+  let yenilendi = 0;
+  let silindi = 0;
   let yanit;
+  const bildirimler = [];
   const { ortam } = kabukOrtami({
     Api: { girisSayfasinaGit: () => { gidildi += 1; } },
-    UI: { onay: (mesaj, secenek) => { sorular.push([mesaj, secenek]); return new Promise((coz) => { yanit = coz; }); } }
+    UI: { toast: (m) => bildirimler.push(m) },
+    WebDil: { t: (m) => m },
+    SistemAraclari: { yenidenGiris: () => { istenen += 1; return new Promise((coz) => { yanit = coz; }); } }
   });
+  ortam.window = { location: { reload: () => { yenilendi += 1; } }, addEventListener() {} };
+  ortam.document.body = { replaceChildren: () => { silindi += 1; } };
   const k = runInNewContext(appParcasi('const SAKLI_SAYFALAR', 'async function rotayiRenderEt') +
     appParcasi('let oturumUyarisiAcik', 'async function init()') + '\n({ oturumKapandi, ayarla: (s) => { aktifSayfa = s; } })', ortam);
   await k.oturumKapandi();
   assert.equal(gidildi, 1);
-  assert.equal(sorular.length, 0);
+  assert.equal(istenen, 0);
   const alan = { isConnected: true, type: 'text', value: 'Deneme Urun yarım' };
-  k.ayarla({ key: 'ilaclar', alanlar: new Map([[alan, '']]), pencereler: [] });
-  const ilk = k.oturumKapandi();
-  k.oturumKapandi();
-  assert.equal(sorular.length, 1, 'aynı anda gelen 401 yanıtları tek soru açar');
-  assert.equal(sorular[0][1].baslik, 'Oturum kapandı');
-  assert.match(sorular[0][0], /kaydedilmemiş bilgi/);
-  assert.equal(gidildi, 1, 'yarım iş varken kendiliğinden yönlenmez');
-  yanit(true);
-  await ilk;
-  assert.equal(gidildi, 2);
+  const kapat = async (sonuc) => {
+    k.ayarla({ key: 'ilaclar', alanlar: new Map([[alan, '']]), pencereler: [] });
+    const ilk = k.oturumKapandi();
+    k.oturumKapandi();
+    yanit(sonuc);
+    await ilk;
+  };
+  await kapat('devam');
+  assert.equal(istenen, 1, 'aynı anda gelen 401 yanıtları tek giriş açar');
+  assert.deepEqual([gidildi, yenilendi, silindi], [1, 0, 0], 'aynı kullanıcı girince sayfa yerinde kalır');
+  assert.match(bildirimler[0], /yazdıklarınız duruyor/);
+  await kapat('baska');
+  assert.deepEqual([gidildi, yenilendi, silindi], [1, 1, 1], 'başka kullanıcıda taslak silinir, sayfa yenilenir');
+  await kapat('git');
+  assert.deepEqual([gidildi, yenilendi, silindi], [2, 1, 2]);
 });

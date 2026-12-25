@@ -1234,3 +1234,7 @@ input[type="date"].alan { -webkit-appearance: none; appearance: none; min-width:
 .mk-bedelsiz { min-height: 44px; }
 .mk-alis .hata-kutu { margin: 4px 0 0; }
 .alan[aria-invalid="true"] { border-color: var(--kirmizi); }
+
+/* ---- Yarım işin üzerinde yeniden giriş: arkadaki ekran (hasta bilgisi olabilir) görünmez ---- */
+.giris-perdesi { width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0 18px; border: 0; overflow-y: auto; background: var(--zemin-duz); color: var(--metin); }
+.giris-perdesi .giris { width: 100%; max-width: 484px; margin: 0 auto; }
