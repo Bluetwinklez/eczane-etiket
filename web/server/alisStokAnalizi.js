@@ -713,7 +713,7 @@ function urunAnalizi(b, subeId, ilacId, sorgu = {}) {
     .all(subeId, id, yerelGunUtcBaslangic(bas), yerelGunUtcBitis(secenek.bugun), KAYNAK_EN_COK)
     .map((r) => ({ ...r, stoga_alindi: r.stoga_alindi === 1 }));
   const tedarikciIadeleri = b.prepare(`SELECT d.id AS depo_iade_id, k.id AS kalem_id, ${sqlYerelGun('d.tarih')} AS tarih, d.belge_no, k.parti_id, k.parti_no,
-      k.adet, CASE WHEN k.birim_maliyet > 0 THEN k.birim_maliyet END AS birim_maliyet, t.firma_adi AS depo
+      k.adet, CASE WHEN k.birim_maliyet > 0 THEN ROUND(k.birim_maliyet, 2) END AS birim_maliyet, t.firma_adi AS depo
     FROM depo_iadeleri d JOIN depo_iade_kalemleri k ON k.iade_id = d.id LEFT JOIN tedarikciler t ON t.id = d.tedarikci_id
     WHERE d.sube_id = ? AND d.geri_alma_tarihi IS NULL AND k.ilac_id = ? AND d.tarih >= ? AND d.tarih < ? ORDER BY d.tarih DESC LIMIT ?`)
     .all(subeId, id, yerelGunUtcBaslangic(bas), yerelGunUtcBitis(secenek.bugun), KAYNAK_EN_COK);

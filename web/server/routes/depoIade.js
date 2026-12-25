@@ -7,6 +7,7 @@ const { partiCikis } = require('../partiler');
 const { yerelGun } = require('../zaman');
 const GC = require('../geriCagirma');
 const agirIs = require('../agirIs');
+const { iadeBirimi } = require('../adayListeleri');
 const { ayniIadeHareketi } = require('../faturaHareketi');
 const geriAlma = require('../stokCikisiGeriAl').rotalar('iade');
 
@@ -27,20 +28,20 @@ const pozitifTamSayi = (v) => {
 function partiKaynagi(p, subeId) {
   const kendi = db
     .prepare(
-      `SELECT mk.tedarikci_id, k.birim_maliyet FROM mal_kabul_kalemleri k JOIN mal_kabulleri mk ON mk.id = k.mal_kabul_id
+      `SELECT mk.tedarikci_id, k.birim_maliyet, k.alis_fiyati, k.adet, k.mf FROM mal_kabul_kalemleri k JOIN mal_kabulleri mk ON mk.id = k.mal_kabul_id
        WHERE k.ilac_id = ? AND k.parti_id = ? AND mk.sube_id = ? AND mk.geri_alma_tarihi IS NULL ORDER BY mk.tarih DESC, mk.id DESC, k.id LIMIT 1`
     )
     .get(p.ilac_id, p.id, subeId);
   if (kendi) return { ...kendi, eslesme: 'parti' };
   const sorgu = db.prepare(
-    `SELECT mk.tedarikci_id, k.birim_maliyet, k.parti_no FROM mal_kabul_kalemleri k JOIN mal_kabulleri mk ON mk.id = k.mal_kabul_id
+    `SELECT mk.tedarikci_id, k.birim_maliyet, k.alis_fiyati, k.adet, k.mf FROM mal_kabul_kalemleri k JOIN mal_kabulleri mk ON mk.id = k.mal_kabul_id
      WHERE k.ilac_id = ? AND mk.sube_id = ? AND mk.geri_alma_tarihi IS NULL ${p.parti_no ? 'AND k.parti_no = ?' : ''} ORDER BY mk.tarih DESC, mk.id DESC, k.id LIMIT 1`
   );
   const tam = p.parti_no ? sorgu.get(p.ilac_id, subeId, p.parti_no) : null;
   if (tam) return { ...tam, eslesme: 'parti' };
   const son = db
     .prepare(
-      `SELECT mk.tedarikci_id, k.birim_maliyet FROM mal_kabul_kalemleri k JOIN mal_kabulleri mk ON mk.id = k.mal_kabul_id
+      `SELECT mk.tedarikci_id, k.birim_maliyet, k.alis_fiyati, k.adet, k.mf FROM mal_kabul_kalemleri k JOIN mal_kabulleri mk ON mk.id = k.mal_kabul_id
        WHERE k.ilac_id = ? AND mk.sube_id = ? AND mk.geri_alma_tarihi IS NULL ORDER BY mk.tarih DESC, mk.id DESC, k.id LIMIT 1`
     )
     .get(p.ilac_id, subeId);
@@ -79,7 +80,7 @@ router.get('/:id', (req, res) => {
   d.kalemler = db
     .prepare('SELECT k.*, i.ad, i.barkod FROM depo_iade_kalemleri k JOIN ilaclar i ON i.id = k.ilac_id WHERE k.iade_id = ? ORDER BY i.ad')
     .all(d.id)
-    .map((k) => ({ ...k, tutar: y2(k.adet * k.birim_maliyet) }));
+    .map((k) => ({ ...k, birim_maliyet: y2(k.birim_maliyet), tutar: y2(k.adet * k.birim_maliyet) }));
   res.json(d);
 });
 
@@ -115,11 +116,11 @@ router.post('/', yonetici, (req, res) => {
     // Ayni parti iki satirda yazilirsa eldekinden fazla mal iade edilmis gorunur
     if (hazir.some((h) => h.p.id === p.id)) return res.status(400).json({ error: `${p.ad}: aynı parti iki kez yazılamaz` });
     const kaynak = partiKaynagi(p, sube);
-    const birim = k.birim_maliyet != null ? Number(k.birim_maliyet) : kaynak.birim_maliyet ?? p.alis_fiyati ?? 0;
+    const birim = k.birim_maliyet != null ? y2(Number(k.birim_maliyet)) : iadeBirimi(kaynak) ?? y2(p.alis_fiyati ?? 0);
     if (!Number.isFinite(birim) || birim < 0 || birim > 1e7) return res.status(400).json({ error: `${p.ad}: birim maliyet geçersiz` });
-    hazir.push({ p, adet, birim: y2(birim) });
+    hazir.push({ p, adet, birim });
   }
-  const toplam = y2(hazir.reduce((t, h) => t + h.adet * h.birim, 0));
+  const toplam = y2(hazir.reduce((t, h) => t + y2(h.adet * h.birim), 0));
   const depoAdi = tedarikciId ? db.prepare('SELECT firma_adi FROM tedarikciler WHERE id = ?').get(tedarikciId).firma_adi : 'depo';
   db.exec('BEGIN IMMEDIATE');
   try {

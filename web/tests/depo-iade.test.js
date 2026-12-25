@@ -94,3 +94,27 @@ test('depoya iade: parti numarası olmayan parti kendi deposunda ve kendi alış
   assert.equal(iade.data.toplam, 100);
   assert.deepEqual([await bakiye(ilkDepo), await bakiye(sonDepo)], [0, 250]);
 });
+
+test('depoya iade: mal fazlalı ürünün tamamı iade edilince borç kuruşu kuruşuna kapanır', async () => {
+  const admin = await girisliIstemci(sunucu.base, 'admin');
+  const ilac = (await admin.post('/api/ilaclar', { ad: 'İade Kuruş 10 mg', barkod: '8690000012420', satis_fiyati: 50 })).data;
+  const tedarikci_id = (await admin.post('/api/tedarikciler', { firma_adi: 'Kuruş Depo' })).data.id;
+  // 60 alınan + 10 mal fazlası, 998,60 TL: birim 14,265714... (yuvarlanmışı 14,27 x 70 = 998,90)
+  const mk = await admin.post('/api/mal-kabul', {
+    tedarikci_id, kalemler: [{ ilac_id: ilac.id, adet: 60, mf: 10, alis_fiyati: 16.64333333, skt: gunSonra(40) }]
+  });
+  assert.equal(mk.status, 201, JSON.stringify(mk.data));
+  const bakiye = async () => (await admin.get(`/api/tedarikciler/${tedarikci_id}/cari`)).data.bakiye;
+  assert.equal(await bakiye(), 998.6);
+
+  const grup = (await admin.get('/api/depo-iade/adaylar?gun=120')).data.gruplar.find((g) => g.tedarikci_id === tedarikci_id);
+  const k = grup.kalemler.find((x) => x.ilac_id === ilac.id);
+  assert.deepEqual([k.miktar, k.birim_maliyet, k.tutar, grup.toplam], [70, 14.27, 998.6, 998.6]);
+
+  const iade = await admin.post('/api/depo-iade', { tedarikci_id, kalemler: [{ parti_id: k.parti_id, adet: 70 }] });
+  assert.equal(iade.status, 201, JSON.stringify(iade.data));
+  assert.equal(iade.data.toplam, 998.6);
+  assert.equal(await bakiye(), 0);
+  const form = (await admin.get(`/api/depo-iade/${iade.data.id}`)).data;
+  assert.deepEqual(form.kalemler.map((x) => [x.adet, x.birim_maliyet, x.tutar]), [[70, 14.27, 998.6]]);
+});
