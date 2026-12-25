@@ -86,6 +86,7 @@ Eczane yönetim ve otomasyon sistemi. Node.js + Express + yerleşik `node:sqlite
 - Giriş denemesi sınırı: aynı IP + kullanıcı için 15 dakikada 5 hatalı deneme, ardından geçici kilit.
 - Oturumlar SQLite'ta saklanır, sunucu yeniden başlasa da korunur. Girişte oturum kimliği yenilenir.
 - Şifre kuralı: en az 8 karakter, en az bir harf ve bir rakam. Demo hesaplar ve yöneticinin oluşturduğu/sıfırladığı şifreler ilk girişte değiştirilmek zorundadır. Şifre değişince kullanıcının diğer oturumları kapatılır.
+- Tek yönetici şifresini unutursa sunucu bilgisayarında `web` klasöründe `node server/yoneticiSifreSifirla.js <kullanıcı adı>` çalıştırılır (Windows'ta `kurulum\eczam-yonetici-sifre.bat`). Tek kullanımlık şifre ekrana bir kez yazılır ve ilk girişte değiştirilir; bunun ağdan ulaşılan bir yolu yoktur.
 - İşlem kaydı (audit log): tüm veri değiştiren istekler kullanıcı, yöntem, kaynak ve sonuç koduyla kaydedilir; şifreler maskelenir. Admin, filtreleyip CSV olarak indirebilir.
 
 **Muhasebe**:
