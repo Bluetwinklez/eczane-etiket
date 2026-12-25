@@ -40,6 +40,7 @@ const WebDil = (() => {
     "Bu satırı katalogdaki ürüne bağla": "Link this line to the catalogue product",
     "Kalem tablosu araçları": "Line table tools",
     "Fatura toplam özeti": "Invoice totals summary",
+    "Fatura önizleme": "Invoice preview",
     "Ürün adı ya da barkod": "Product name or barcode",
     "Başka ürün": "Another product",
     "Bu fatura elle giriliyor.": "This invoice is being entered by hand.",

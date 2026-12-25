@@ -504,7 +504,7 @@
           return UI.tl(s.onceki_alis) + rozet;
         };
         const modal = UI.openModal(`
-          <h3 class="modal-genis">e-Fatura önizleme</h3>
+          <h3 class="modal-genis">${f.ettn ? 'e-Fatura önizleme' : WebDil.t('Fatura önizleme')}</h3>
           <p class="form-ipucu"><b>${UI.esc(f.tedarikci.ad || '-')}</b> (VKN ${UI.esc(f.tedarikci.vkn || '-')}) · Fatura ${UI.esc(f.no || '-')} · ${f.tarih ? UI.esc(UI.tarih(f.tarih)) : ''}${f.vade ? ` · <span id="ef-vade">Vade ${UI.esc(UI.tarih(f.vade))}</span>` : ''} · Ödenecek ${UI.tl(f.odenecek)} (KDV ${UI.tl(f.kdv)})</p>
           ${v.uyarilar.length ? `<div style="padding:10px 14px;border-radius:10px;background:var(--warning-soft);color:var(--warning);margin-bottom:10px">${v.uyarilar.map((u) => '• ' + UI.esc(u)).join('<br>')}</div>` : ''}
           <div class="form-grid">
