@@ -92,13 +92,14 @@ function uygula(idler) {
   const gecmis = db.prepare('INSERT INTO fiyat_gecmisi (ilac_id, eski_fiyat, yeni_fiyat) VALUES (?, ?, ?)');
   const guncelle = db.prepare('UPDATE ilaclar SET satis_fiyati = ? WHERE id = ?');
   const uygulanan = [];
+  const kayitlar = []; // "Geri al" icin fiyat_gecmisi satirlari
   db.exec('BEGIN IMMEDIATE');
   try {
     for (const id of idler) {
       const f = farklar.get(Number(id));
       if (!f) continue;
       guncelle.run(f.liste_psf, f.id);
-      gecmis.run(f.id, f.satis_fiyati, f.liste_psf);
+      kayitlar.push(Number(gecmis.run(f.id, f.satis_fiyati, f.liste_psf).lastInsertRowid));
       uygulanan.push(f.id);
     }
     db.exec('COMMIT');
@@ -106,7 +107,35 @@ function uygula(idler) {
     db.exec('ROLLBACK');
     throw err;
   }
-  return uygulanan;
+  return { uygulanan, kayitlar };
+}
+
+// Az once uygulanan fiyatlari eskisine dondurur. Yalniz fiyati hala o islemin yazdigi fiyat olan ve sonrasinda
+// baska fiyat kaydi olmayan urunlere dokunur; bir gunden eski kayit geri alinmaz (acik kalmis sayfa).
+function geriAl(kayitlar) {
+  const oku = db.prepare(
+    `SELECT g.ilac_id, g.eski_fiyat, g.yeni_fiyat FROM fiyat_gecmisi g JOIN ilaclar i ON i.id = g.ilac_id
+     WHERE g.id = ? AND g.tarih >= datetime('now', '-1 day') AND ABS(i.satis_fiyati - g.yeni_fiyat) < 0.005
+       AND NOT EXISTS (SELECT 1 FROM fiyat_gecmisi s WHERE s.ilac_id = g.ilac_id AND s.id > g.id)`
+  );
+  const gecmis = db.prepare('INSERT INTO fiyat_gecmisi (ilac_id, eski_fiyat, yeni_fiyat) VALUES (?, ?, ?)');
+  const guncelle = db.prepare('UPDATE ilaclar SET satis_fiyati = ? WHERE id = ?');
+  const donen = [];
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    for (const id of new Set(kayitlar)) {
+      const k = oku.get(id);
+      if (!k) continue;
+      guncelle.run(k.eski_fiyat, k.ilac_id);
+      gecmis.run(k.ilac_id, k.yeni_fiyat, k.eski_fiyat);
+      donen.push(k.ilac_id);
+    }
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+  return donen;
 }
 
 router.get('/farklar', (req, res) => {
@@ -145,14 +174,21 @@ router.post('/yukle', yonetici, express.raw({ type: 'application/octet-stream', 
     db.exec('ROLLBACK');
     return res.status(500).json({ error: 'Liste kaydedilemedi: ' + err.message });
   }
-  const uygulanan = req.query.otomatik === '1' ? uygula(fiyatFarklari().map((f) => f.id)) : [];
+  const uygulanan = req.query.otomatik === '1' ? uygula(fiyatFarklari().map((f) => f.id)).uygulanan : [];
   res.json({ satir: c.kayitlar.length, eslesen, degisen, sutunlar: c.sutunlar, uygulanan, farklar: fiyatFarklari() });
 });
 
 router.post('/uygula', yonetici, (req, res) => {
   const idler = Array.isArray(req.body && req.body.idler) ? req.body.idler.map(Number).filter((n) => n > 0) : [];
   if (!idler.length) return res.status(400).json({ error: 'Ürün seçin' });
-  res.json({ uygulanan: uygula(idler) });
+  res.json(uygula(idler));
+});
+
+router.post('/geri-al', yonetici, (req, res) => {
+  const kayitlar = Array.isArray(req.body && req.body.kayitlar) ? req.body.kayitlar.map(Number).filter((n) => Number.isSafeInteger(n) && n > 0) : [];
+  if (!kayitlar.length) return res.status(400).json({ error: 'Geri alınacak kayıt yok' });
+  const geriAlinan = geriAl(kayitlar);
+  res.json({ geri_alinan: geriAlinan, atlanan: new Set(kayitlar).size - geriAlinan.length });
 });
 
 // ---- Ileri tarihli fiyat: yeni fiyat belirtilen gun satis fiyatina kendiliginden gecer ----
@@ -218,7 +254,7 @@ router.post('/planla', yonetici, (req, res) => {
   const tarih = String((req.body && req.body.tarih) || '');
   if (!idler.length) return res.status(400).json({ error: 'Ürün seçin' });
   if (!TARIH.test(tarih)) return res.status(400).json({ error: 'Geçerlilik tarihi geçersiz' });
-  if (tarih <= bugunYerel()) return res.json({ uygulanan: uygula(idler), planlanan: 0 });
+  if (tarih <= bugunYerel()) return res.json({ ...uygula(idler), planlanan: 0 });
   const farklar = new Map(fiyatFarklari().map((f) => [f.id, f]));
   let planlanan = 0;
   db.exec('BEGIN IMMEDIATE');

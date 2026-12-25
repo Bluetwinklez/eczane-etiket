@@ -68,3 +68,24 @@ test('fiyat listesi: Excel/CSV okunur, farklar gösterilir, uygulanınca satış
   assert.equal(bozuk.status, 400);
   assert.match(bozuk.data.error, /Barkod ve fiyat/);
 });
+
+test('toplu fiyat geri alınır; yalnız hâlâ o fiyatta duran ürünlere dokunur', async () => {
+  const { db } = require('../server/db');
+  const admin = await girisliIstemci(sunucu.base, 'admin');
+  const kasiyer = await girisliIstemci(sunucu.base, 'kasiyer');
+  const ekle = (ad, barkod) => Number(db.prepare('INSERT INTO ilaclar (ad, barkod, satis_fiyati) VALUES (?, ?, 10)').run(ad, barkod).lastInsertRowid);
+  const a = ekle('Sentetik geri A', '9900000055001');
+  const b = ekle('Sentetik geri B', '9900000055002');
+  await yukle(admin, Buffer.from('barkod;psf\n9900000055001;12\n9900000055002;13\n'));
+  const u = (await admin.post('/api/fiyat-listesi/uygula', { idler: [a, b] })).data;
+  assert.equal(u.kayitlar.length, 2);
+  // B sonradan elle degisti: geri alma ona dokunmamali
+  db.prepare('UPDATE ilaclar SET satis_fiyati = 15 WHERE id = ?').run(b);
+  assert.equal((await kasiyer.post('/api/fiyat-listesi/geri-al', { kayitlar: u.kayitlar })).status, 403);
+  const g = await admin.post('/api/fiyat-listesi/geri-al', { kayitlar: u.kayitlar });
+  assert.deepEqual(g.data, { geri_alinan: [a], atlanan: 1 });
+  const fiyat = (id) => db.prepare('SELECT satis_fiyati AS f FROM ilaclar WHERE id = ?').get(id).f;
+  assert.deepEqual([fiyat(a), fiyat(b)], [10, 15]);
+  assert.deepEqual((await admin.post('/api/fiyat-listesi/geri-al', { kayitlar: u.kayitlar })).data.geri_alinan, [], 'ikinci kez geri alınmaz');
+  assert.equal((await admin.post('/api/fiyat-listesi/geri-al', { kayitlar: [] })).status, 400);
+});
