@@ -1,6 +1,7 @@
 // Veri tasima: okunan tablolarin turunu (urun/stok, musteri, tedarikci) ve sutun eslesmesini tahmin eder,
 // sonra eslestirilmis satirlari mukerrer kontroluyle Eczam veritabanina aktarir.
 const { createHash } = require('node:crypto');
+const { isMainThread } = require('node:worker_threads');
 const { db, aktarimIzleriniTemizle, aktarimGuncelMiSql } = require('./db');
 const { yerelGun } = require('./zaman');
 const { partiGiris } = require('./partiler');
@@ -1374,7 +1375,8 @@ function aktar(tur, tablo, eslestirme, secenekler = {}) {
 function kuruCalistir(hazir, secenekler = {}) {
   const tablolar = [];
   const turler = {};
-  db.exec('BEGIN IMMEDIATE');
+  const icIslem = secenekler.icIslem !== false;
+  if (icIslem) db.exec('BEGIN IMMEDIATE');
   try {
     for (const { t, tur, eslestirme, haric } of hazir) {
       const s = aktar(tur, t, eslestirme, { ...secenekler, haric, kuru: true, icIslem: false });
@@ -1387,10 +1389,48 @@ function kuruCalistir(hazir, secenekler = {}) {
       turler[tur].hatali += s.hatali || 0;
     }
   } finally {
-    db.exec('ROLLBACK');
+    if (icIslem) db.exec('ROLLBACK');
   }
   return { tablolar, turler, karsilastirma: karsilastirmaBirlestir(tablolar) };
 }
+
+// ---- İşçide kuru çalıştırma ----
+// İşçinin bağlantısı salt okunurdur. Aktarıcının yazdığı tablolar bağlantının geçici alanına (bellek) kopyalanır;
+// şemasız yazılan tablo adı önce orada aranır. Aynı aktarıcı kopyaya yazar: asıl dosyada yazma kilidi alınmaz, kasalar beklemez.
+// Değer kopyalanacak satırların koşuludur; aktarıcının yalnız eklediği tablolar boş açılır. Listede olmayan tabloya yazmak hata verir.
+const DENEME_TABLOLARI = {
+  urun: { ilaclar: '1', ilac_stok: '1', ilac_partileri: '1', stok_hareketleri: '0', fiyat_gecmisi: '0' },
+  musteri: { musteriler: '1', cari_hareketler: "aciklama = 'Veri taşıma: devir bakiyesi'" },
+  tedarikci: { tedarikciler: '1', tedarikci_hareketleri: "aciklama = 'Veri taşıma: devir bakiyesi'" }
+};
+function denemeTablolariKur(turler) {
+  // Kopyada şube ve kullanıcı tabloları yoktur; yabancı anahtar denetimi ancak işlem dışında kapanır
+  db.exec('COMMIT; PRAGMA foreign_keys = OFF; PRAGMA temp_store = MEMORY; BEGIN');
+  for (const tur of new Set(turler)) {
+    for (const [tablo, kosul] of Object.entries(DENEME_TABLOLARI[tur])) {
+      const sema = db.prepare("SELECT type, sql FROM main.sqlite_schema WHERE tbl_name = ? AND type IN ('table', 'index') AND sql IS NOT NULL ORDER BY type DESC").all(tablo);
+      const [asil, ...dizinler] = sema.map((s) => s.sql);
+      db.exec(asil.replace(/^CREATE TABLE /i, 'CREATE TEMP TABLE '));
+      const kolonlar = db.prepare('SELECT name FROM pragma_table_info(?)').all(tablo).map((k) => sqlAd(k.name)).join(', ');
+      db.exec(`INSERT INTO temp.${tablo} (${kolonlar}) SELECT ${kolonlar} FROM main.${tablo} WHERE ${kosul}`);
+      for (const sql of dizinler) db.exec(sql.replace(/^CREATE (UNIQUE )?INDEX /i, 'CREATE $1INDEX temp.'));
+      // Silinmiş kaydın numarası yeniden verilmesin
+      db.prepare('DELETE FROM temp.sqlite_sequence WHERE name = ?').run(tablo);
+      db.prepare('INSERT INTO temp.sqlite_sequence (name, seq) SELECT name, seq FROM main.sqlite_sequence WHERE name = ?').run(tablo);
+    }
+  }
+}
+const agirIsler = {
+  // tek: tek tablonun raporu (/onizle). İşçisiz bellek veritabanında deneme eskisi gibi geri alınan işlemle yapılır.
+  kuru: (baglanti, { hazir, secenekler, tek }) => {
+    const kopyada = !isMainThread && baglanti.isTransaction;
+    if (kopyada) denemeTablolariKur(hazir.map((h) => h.tur));
+    const s = { ...secenekler, kuru: true, icIslem: !kopyada };
+    if (!tek) return kuruCalistir(hazir, s);
+    const [{ t, tur, eslestirme, haric }] = hazir;
+    return aktar(tur, t, eslestirme, { ...s, haric });
+  }
+};
 
 // ---- Aktarim gecmisi, cift kayit denetimi ve geri alma ----
 function sonHareketIdleri() {
@@ -1826,6 +1866,7 @@ module.exports = {
   turTahmin,
   aktar,
   kuruCalistir,
+  agirIsler,
   karsilastirmaBirlestir,
   tabloOzeti,
   dosyaOzetiHesapla,
