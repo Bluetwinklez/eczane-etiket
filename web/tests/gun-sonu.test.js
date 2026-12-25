@@ -52,3 +52,14 @@ test('gün sonu özeti: önizleme, ayarlar ve saatinde bir kez gönderim', async
   assert.equal(await G.zamaniGeldiyseGonder(new Date(`${gun}T22:00:00Z`), sahte), null, 'aynı gün ikinci kez gönderilmez');
   assert.equal(G.ayarlariOku().son_durum, 'gonderildi');
 });
+
+test('en çok satanların tutarı sepet indirimi düşülmüş, tahsil edilen tutardır', async () => {
+  const admin = await girisliIstemci(sunucu.base, 'admin');
+  const { id } = (await admin.post('/api/ilaclar', { ad: 'İndirimli Deneme', satis_fiyati: 10 })).data;
+  await admin.post(`/api/ilaclar/${id}/stok`, { tip: 'giris', adet: 20 });
+  const satis = await admin.post('/api/satislar', { odeme_tipi: 'nakit', indirim_yuzdesi: 50, kalemler: [{ ilac_id: id, adet: 20 }] });
+  assert.equal(satis.status, 201, JSON.stringify(satis.data));
+  assert.equal(satis.data.toplam_tutar, 100);
+  const { ozet } = (await admin.get('/api/gun-sonu/onizleme')).data;
+  assert.equal(ozet.en_cok_satanlar.find((u) => u.ad === 'İndirimli Deneme').tutar, 100);
+});
