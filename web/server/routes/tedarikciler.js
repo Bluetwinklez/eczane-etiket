@@ -78,6 +78,9 @@ router.get('/:id/cari', yonetici, (req, res) => {
   const sube = req.user.sube_id;
   const hareketler = cariHareketleri(sube, t.id);
   const tahsis = tahsisGorunumu(sube, t.id, hareketler);
+  const pesinler = new Set(hareketler.filter((h) => h.tip === 'odeme' && /^pesin:/.test(h.istek_anahtari || '')).map((h) => h.id));
+  const kasadakiler = new Set(db.prepare(`SELECT k.tedarikci_hareket_id AS id FROM kasa_hareketleri k JOIN tedarikci_hareketleri h ON h.id = k.tedarikci_hareket_id
+    WHERE h.sube_id = ? AND h.tedarikci_id = ?`).all(sube, t.id).map((k) => k.id));
   res.json({
     tedarikci: t,
     bugun: yerelGun(),
@@ -85,7 +88,9 @@ router.get('/:id/cari', yonetici, (req, res) => {
     acik_faturalar: tahsis.faturalar.filter((f) => f.kalan > 0),
     tahsis_bakiyeleri: tahsis.bakiyeler,
     cari_donem: cariDonemi(sube, donem, hareketler),
-    hareketler: tahsis.hareketler.reverse()
+    // kaynak_belirsiz: faturayla birlikte yazılan, parası nereden çıktığı söylenmemiş nakit ödeme
+    hareketler: tahsis.hareketler.reverse().map((h) => ({ ...h, kasadan: kasadakiler.has(h.id),
+      kaynak_belirsiz: pesinler.has(h.id) && h.odeme_sekli === 'nakit' && !h.geri_alindi && !kasadakiler.has(h.id) }))
   });
 });
 
@@ -232,6 +237,13 @@ router.post('/:id/hareketler', yonetici, (req, res) => {
   const sonuc = hareketIslemi(() => hareketYaz(t, veri, req.user));
   if (sonuc.hata) return res.status(409).json({ error: sonuc.hata, kod: sonuc.kod, donem_kilidi: sonuc.donem_kilidi });
   hareketCevabi(res, sonuc.id, t.id, req.user.sube_id, sonuc.durum, sonuc.ek);
+});
+
+// Faturayla birlikte yazılan peşin ödemenin parası nereden çıktı: { kaynak: 'kasa' | 'banka' }
+router.post('/hareketler/:id/pesin-kaynak', yonetici, (req, res) => {
+  const sonuc = hareketIslemi(() => require('../odemeSekliServis').pesinKaynakTamamla({ id: req.params.id, kaynak: req.body?.kaynak, kullanici: req.user }));
+  if (sonuc.hata) return res.status(sonuc.durum).json({ error: sonuc.hata, kod: sonuc.kod, donem_kilidi: sonuc.donem_kilidi });
+  res.json({ ok: true, kasadan: sonuc.kasadan });
 });
 
 // Dağıtılmamış ödeme avanslarını vadesi en yakın açık TL faturalara otomatik dağıtır

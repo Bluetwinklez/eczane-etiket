@@ -716,6 +716,7 @@
         const gonder = () => {
           const veri = {
             skt_bos_sor: true,
+            pesin_sor: true,
             ...onaylar,
             tedarikci_id: Number(document.getElementById('mk-tedarikci').value) || null,
             siparis_id: Number(document.getElementById('mk-siparis').value) || null,
@@ -759,6 +760,12 @@
               onaylar.skt_bos_onay = karar;
               continue;
             }
+            if (kod === 'pesin_kaynak_sor' && onaylar.pesin_kaynak === undefined) {
+              const kaynak = await UI.pesinKaynakSor(err.data);
+              if (!kaynak) return;
+              onaylar.pesin_kaynak = kaynak;
+              continue;
+            }
             if (kod === 'alis_dususu' && onaylar.alis_dususu_onay === undefined) {
               onaylar.alis_dususu_onay = await dususSor(err.message);
               continue;
@@ -776,6 +783,7 @@
             onaylar[onay] = true;
           }
           UI.toast(`Mal kabul #${k.id} kaydedildi, stoğa işlendi`, 'success');
+          if (k.pesin_kasadan) UI.toast(WebDil.t('Peşin ödeme kasadan düşüldü'), 'success');
           if (k.skt_uyarilari?.length) UI.toast(WebDil.t('Miadı yakın ürün girildi: {liste}', { liste: k.skt_uyarilari.map((u) => `${u.ad} (${UI.tarih(u.skt)})`).join(', ') }), 'info');
           await view.render(container);
           if (k.psf_uyarilari?.length) document.getElementById('mk-psf-sonuc').innerHTML = k.psf_uyarilari.map((u) => psfHtml(u, u.fatura_id, u.fatura_kalem_id)).join('');

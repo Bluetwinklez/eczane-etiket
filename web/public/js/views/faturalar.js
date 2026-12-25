@@ -2950,7 +2950,7 @@
         }
         // Tedarikçi bilinmiyorsa sunucu hiçbir şey yazmadan sorar; seçimle onay, stok ve borç birlikte yazılır
         if (!ilkKayit || onayla) sonuc = otomatik_stok
-          ? await window.TedarikciSecimi.sorarak((ek) => Api.put(`/api/faturalar/${f.id}`, { ...govdeVerisi, ...ek, tedarikci_sor: true, skt_bos_sor: true }))
+          ? await window.TedarikciSecimi.sorarak((ek) => Api.put(`/api/faturalar/${f.id}`, { ...govdeVerisi, ...ek, tedarikci_sor: true, skt_bos_sor: true, pesin_sor: true }))
           : await Api.put(`/api/faturalar/${f.id}`, govdeVerisi);
         if (!sonuc) {
           kaydediliyor = false;
@@ -3116,7 +3116,12 @@
       const isle = async (tedarikciId) => {
         dugme.disabled = true;
         try {
-          const r = await Api.post(`/api/faturalar/${f.id}/tedarikci-hesabina-isle`, { ...(tedarikciId ? { tedarikci_id: tedarikciId } : {}), revizyon: f.revizyon });
+          const r = await window.TedarikciSecimi.sorarak((ek) => Api.post(`/api/faturalar/${f.id}/tedarikci-hesabina-isle`,
+            { ...ek, pesin_sor: true, ...(tedarikciId ? { tedarikci_id: tedarikciId } : {}), revizyon: f.revizyon }));
+          if (!r) {
+            dugme.disabled = false;
+            return true;
+          }
           UI.toast(`${r.tedarikci.firma_adi} hesabına ${UI.tl(r.tutar)} işlendi`, 'success');
           ayrintiCiz(container, view);
           return true;

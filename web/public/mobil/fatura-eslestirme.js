@@ -286,6 +286,29 @@
     form.elements.kart.focus();
   }
 
+  // Peşin faturanın parası nereden çıktı: 'kasa', 'banka' ya da 'sonra'; vazgeçilirse null. bilgi: { tutar, kasa_kapali }
+  function pesinKaynakAc({ pencere, acici, bilgi, esc, para }) {
+    return new Promise((bitir) => {
+      let secilen = null;
+      const p = pencereAc({
+        pencere, acici, esc, baslik: 'Nasıl ödendi?', kapandi: () => bitir(secilen),
+        icerik: `<p><span>Peşin fatura</span>: <strong>${esc(para(bilgi.tutar))}</strong></p>
+          <p class="ft-esle-not">${bilgi.kasa_kapali ? 'Bugünün kasası kapatıldığı için kasadan nakit seçilemez.'
+    : 'Kasadan nakit seçerseniz bugünün kasasından düşer. Kasaya elle çıkış girdiyseniz seçmeyin; para iki kez düşer.'}</p>
+          <div class="ft-kalem-form-dugmeler">${bilgi.kasa_kapali ? '' : '<button type="button" class="hap" data-pesin="kasa">Kasadan nakit</button>'}
+            <button type="button" class="hap" data-pesin="banka">Banka/kart</button>
+            <button type="button" class="hap siyah" data-pesin="sonra">Sonra belirteceğim</button></div>`
+      });
+      p.kok.addEventListener('click', (e) => {
+        const b = e.target.closest('[data-pesin]');
+        if (!b) return;
+        secilen = b.dataset.pesin;
+        p.kapat();
+      });
+      p.kok.querySelector('[data-pesin="sonra"]').focus();
+    });
+  }
+
   // Satır formunda miktar, fiyat, iskonto ya da KDV oranı değişince tutar ve KDV yeniden hesaplanır.
   // Kullanıcının yazdığı tutar korunur; o zaman fark formda hemen görünür.
   function kalemHesabiBagla(form, para) {
@@ -315,7 +338,7 @@
 
   global.FaturaEslestirme = {
     kalemHesabiBagla,
-    tedarikciSecAc,
+    tedarikciSecAc, pesinKaynakAc,
     duzenlenebilirMi, eslesmeyenler, stokEngeliMetni, baslikDegisiklikleri, satirOnerileri, kartHtml, uyarilarHtml, eslestirmeAc, baslikAc
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = global.FaturaEslestirme;

@@ -2395,6 +2395,10 @@ router.put('/:id/odeme-sekli', faturaYetki('duzenle'), (req, res) => {
     OSS.kullaniciSeciminiYaz(taze, secim);
     if (secim.odeme_sekli !== taze.odeme_sekli) OG.kullaniciOdemeSecimi(taze.sube_id, taze.tedarikci_vkn, secim.odeme_sekli);
     const cari = OSS.cariyiEsitle(taze, req.user.id);
+    if (cari.hata) {
+      db.exec('ROLLBACK');
+      return res.status(409).json({ error: cari.hata, kod: cari.kod });
+    }
     const guncel = faturaGetir(taze.id, taze.sube_id);
     olayKaydet({ faturaId: taze.id, subeId: taze.sube_id, revizyon: art.revizyon, islemTuru: 'odeme_sekli', kullanici: req.user,
       faturaNo: guncel.fatura_no, onceki, sonraki: anlikGoruntu(guncel) });
@@ -2684,7 +2688,9 @@ function stokBorcunuIsle(req, res, f, rev, ger) {
     if (!secilen) return reddet(409, FT.secimIste(taze));
     if (secilen.hata) return reddet(secilen.durum, secilen.hata);
     const ted = db.prepare('SELECT id, firma_adi FROM tedarikciler WHERE id = ?').get(secilen.id);
-    const yazilan = yazilmayanBorcuYaz({ fatura: taze, tedarikciId: ted.id, subeId: taze.sube_id, kullaniciId: req.user.id });
+    const soru = OSS.pesinKaynakDenetle({ fatura: taze, tutar: yazilmayanBorc(taze.id, taze.sube_id), subeId: taze.sube_id, istek: b });
+    if (soru) return reddet(soru.kod, soru.veri);
+    const yazilan = yazilmayanBorcuYaz({ fatura: taze, tedarikciId: ted.id, subeId: taze.sube_id, kullaniciId: req.user.id, pesinKaynak: b.pesin_kaynak });
     if (!yazilan.hareketler.length) return reddet(409, { error: 'Bu fatura tedarikçi hesabına zaten işlendi', kod: 'zaten_islendi' });
     olayKaydet({
       faturaId: taze.id, subeId: taze.sube_id, revizyon: art.revizyon, islemTuru: 'cari_isle', kullanici: req.user,
@@ -2694,7 +2700,8 @@ function stokBorcunuIsle(req, res, f, rev, ger) {
     etagYaz(res, art.revizyon);
     return res.status(201).json({
       hareket_id: yazilan.hareketler[0], tedarikci: ted, tutar: yazilan.tutar, hareket_turu: 'yeni_borc',
-      gercek_odeme: false, belge_turu: 'alis', revizyon: art.revizyon
+      gercek_odeme: false, belge_turu: 'alis', revizyon: art.revizyon,
+      ...(yazilan.hareketler.some((id) => OSS.pesinKasadanMi(taze.sube_id, id)) ? { pesin_kasadan: true } : {})
     });
   } catch (err) {
     if (db.isTransaction) db.exec('ROLLBACK');
@@ -2750,6 +2757,7 @@ router.post('/:id/tedarikci-hesabina-isle', faturaYetki('cari_isle'), (req, res)
       : `${BELGE_ADI[belgeTuru] || 'Fatura'} (Alış Faturaları #${f.id})`;
   const cariKdvHaric = belgeTuru === 'fiyat_farki' ? (f.fiyat_farki_matrah ?? f.kdv_haric ?? null) : (f.kdv_haric ?? null);
   const cariKdv = belgeTuru === 'fiyat_farki' ? (f.fiyat_farki_kdv ?? f.kdv ?? null) : (f.kdv ?? null);
+  const pesinOlabilir = hareketTipi === 'fatura' && cariTutar > 0 && ['alis', 'hizmet', 'genel_gider'].includes(belgeTuru);
   let hareketId;
   let yeniRevizyon;
   let pesin = null;
@@ -2812,6 +2820,11 @@ router.post('/:id/tedarikci-hesabina-isle', faturaYetki('cari_isle'), (req, res)
         kod: 'iade_zaten_dusuldu', hareket_id: iadeHareketi.id
       });
     }
+    const soru = pesinOlabilir ? OSS.pesinKaynakDenetle({ fatura: taze, tutar: cariTutar, subeId: taze.sube_id, istek: req.body }) : null;
+    if (soru) {
+      db.exec('ROLLBACK');
+      return res.status(soru.kod).json(soru.veri);
+    }
     const oncekiGoruntu = anlikGoruntu(taze);
     const art = revizyonArtir(taze.id, taze.sube_id, beklenenRev);
     if (!art.ok) {
@@ -2832,8 +2845,8 @@ router.post('/:id/tedarikci-hesabina-isle', faturaYetki('cari_isle'), (req, res)
     ).lastInsertRowid);
     db.prepare("UPDATE faturalar SET tedarikci_hareket_id = ?, ters_islem_hareket_id = NULL, durum = 'onaylandi', guncelleme = datetime('now') WHERE id = ? AND sube_id = ?").run(id, taze.id, taze.sube_id);
     // Peşin fatura: borçla birlikte aynı tutarda ödeme (bakiye etkisi sıfır); vadeli/haftalık borç açık kalır
-    if (hareketTipi === 'fatura' && cariTutar > 0 && ['alis', 'hizmet', 'genel_gider'].includes(belgeTuru)) {
-      pesin = OSS.pesinOdemeYaz({ hareketId: id, faturaId: taze.id, subeId: taze.sube_id, kullaniciId: req.user.id });
+    if (pesinOlabilir) {
+      pesin = OSS.pesinOdemeYaz({ hareketId: id, faturaId: taze.id, subeId: taze.sube_id, kullaniciId: req.user.id, kaynak: req.body?.pesin_kaynak });
     }
     const sonrakiGoruntu = anlikGoruntu(faturaGetir(taze.id, taze.sube_id));
     olayKaydet({
@@ -2860,6 +2873,7 @@ router.post('/:id/tedarikci-hesabina-isle', faturaYetki('cari_isle'), (req, res)
     vade_tarihi: belgeTuru === 'iade' ? null : vade,
     odeme_sekli: f.odeme_sekli || 'belirsiz',
     ...(pesin?.odeme_id ? { pesin_odeme_id: pesin.odeme_id } : {}),
+    ...(pesin?.kasadan ? { pesin_kasadan: true } : {}),
     revizyon: yeniRevizyon
   });
 });
@@ -3211,16 +3225,18 @@ function faturaGuncelle(req, res, onizle) {
           return res.status(secilen.durum).json(secilen.hata);
         }
       }
-      stok = otomatikStogaAl(taze.id, taze.sube_id, req.user.id, true, secilen?.id ?? null, { skt_bos_sor: b.skt_bos_sor, skt_bos_onay: b.skt_bos_onay });
+      stok = otomatikStogaAl(taze.id, taze.sube_id, req.user.id, true, secilen?.id ?? null, {
+        skt_bos_sor: b.skt_bos_sor, skt_bos_onay: b.skt_bos_onay, pesin_sor: b.pesin_sor, pesin_kaynak: b.pesin_kaynak
+      });
       // Ekran başında kullanıcı varken onay yarım bırakılmaz: tedarikçi sorulur, sonra stok ve borç birlikte yazılır
       if (stok.stok_bekleme_kodu === FT.KOD && b.tedarikci_sor === true) {
         const soru = FT.secimIste(faturaGetir(taze.id, taze.sube_id));
         if (kendiIslemi) db.exec('ROLLBACK');
         return res.status(409).json(soru);
       }
-      if (stok.stok_bekleme_kodu === 'skt_bos') {
+      if (stok.soru) {
         if (kendiIslemi) db.exec('ROLLBACK');
-        return res.status(409).json(stok.skt_bos);
+        return res.status(stok.soru.kod).json(stok.soru.veri);
       }
     }
     if (kendiIslemi) db.exec('COMMIT');

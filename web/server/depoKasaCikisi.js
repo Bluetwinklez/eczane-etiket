@@ -18,6 +18,8 @@ function yaz({ hareketId, subeId, tutar, firma, belgeNo, kullaniciId }) {
     .run(subeId, tutar, `Depo ödemesi: ${firma}${belgeNo ? ` (${belgeNo})` : ''}`.slice(0, 200), kullaniciId, hareketId);
 }
 
+const kasadanMi = (hareketId, subeId) => Boolean(db.prepare('SELECT 1 FROM kasa_hareketleri WHERE tedarikci_hareket_id = ? AND sube_id = ?').get(hareketId, subeId));
+
 // Çağıran açık işlem içindedir. Ödemenin kasa çıkışı yoksa bir şey yapmaz; engel varsa { hata, kod } döner.
 function geriAl(hareketId, subeId) {
   const h = db.prepare(`SELECT id, ${sqlYerelGun('tarih')} AS gun FROM kasa_hareketleri WHERE tedarikci_hareket_id = ? AND sube_id = ?`).get(hareketId, subeId);
@@ -33,4 +35,4 @@ function geriAl(hareketId, subeId) {
   return null;
 }
 
-module.exports = { yazmaEngeli, yaz, geriAl };
+module.exports = { yazmaEngeli, yaz, kasadanMi, geriAl };

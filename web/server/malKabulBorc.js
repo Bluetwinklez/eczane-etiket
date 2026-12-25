@@ -5,7 +5,7 @@ const { TERSLENMEMIS } = require('./faturaHareketi');
 const FT = require('./faturaTedarikcisi');
 
 // Çağıran açık bir işlem (BEGIN) içinde çağırmalıdır.
-function kabulBorcuYaz({ kabulId, faturaId = null, tedarikciId, subeId, kullaniciId, tutar, belgeNo, belgeTarihi, faturaVadesi, anahtar }) {
+function kabulBorcuYaz({ kabulId, faturaId = null, tedarikciId, subeId, kullaniciId, tutar, belgeNo, belgeTarihi, faturaVadesi, anahtar, pesinKaynak = null }) {
   if (!db.isTransaction) throw new Error('Tedarikçi borcu için açık işlem gerekli');
   const tedarikci = tedarikciId ? db.prepare('SELECT id, vade_gun, varsayilan_odeme_sekli, haftalik_odeme_gunu FROM tedarikciler WHERE id = ?').get(tedarikciId) : null;
   if (!tedarikci || !(tutar > 0)) return null;
@@ -23,7 +23,7 @@ function kabulBorcuYaz({ kabulId, faturaId = null, tedarikciId, subeId, kullanic
   db.prepare(`UPDATE faturalar SET tedarikci_hareket_id = ?, ters_islem_hareket_id = NULL WHERE id = ? AND sube_id = ?
     AND NOT EXISTS (SELECT 1 FROM tedarikci_hareketleri h WHERE h.id = faturalar.tedarikci_hareket_id AND ${TERSLENMEMIS})`).run(hareketId, faturaId, subeId);
   // Peşin fatura: borçla birlikte aynı tutarda ödeme hareketi (bakiye etkisi sıfır, tek sefer)
-  require('./odemeSekliServis').pesinOdemeYaz({ hareketId, faturaId, subeId, kullaniciId });
+  require('./odemeSekliServis').pesinOdemeYaz({ hareketId, faturaId, subeId, kullaniciId, kaynak: pesinKaynak });
   return hareketId;
 }
 
@@ -37,7 +37,7 @@ const yazilmayanBorc = (faturaId, subeId) => toplamTutar(borcsuzKabuller(faturaI
 const borcuYazilmayanFaturaSayisi = (subeId) => borcuYazilmayanFaturalar(subeId).length;
 
 // Seçilen tedarikçiye, stoğa girmiş ama borcu yazılmamış teslimlerin borcunu yazar.
-function yazilmayanBorcuYaz({ fatura, tedarikciId, subeId, kullaniciId }) {
+function yazilmayanBorcuYaz({ fatura, tedarikciId, subeId, kullaniciId, pesinKaynak = null }) {
   const kabuller = borcsuzKabuller(fatura.id, subeId);
   const hareketler = [];
   for (const k of kabuller) {
@@ -45,7 +45,7 @@ function yazilmayanBorcuYaz({ fatura, tedarikciId, subeId, kullaniciId }) {
     const id = kabulBorcuYaz({
       kabulId: k.id, faturaId: fatura.id, tedarikciId, subeId, kullaniciId, tutar: k.toplam_tutar,
       belgeNo: k.fatura_no, belgeTarihi: k.fatura_tarihi,
-      faturaVadesi: gecerliGun(fatura.vade_tarihi) && !fatura.vade_hesaplanan ? fatura.vade_tarihi : null, anahtar: k.belge_anahtari
+      faturaVadesi: gecerliGun(fatura.vade_tarihi) && !fatura.vade_hesaplanan ? fatura.vade_tarihi : null, anahtar: k.belge_anahtari, pesinKaynak
     });
     if (id) hareketler.push(id);
   }

@@ -79,13 +79,20 @@
     });
   }
 
-  // istek(ek): sunucu tedarikçiyi ya da boş SKT'yi sorarsa pencereyi açıp seçimle yeniden dener. Vazgeçilirse null döner.
+  // istek(ek): sunucu tedarikçiyi, boş SKT'yi ya da peşin ödemenin kaynağını sorarsa pencereyi açıp seçimle yeniden dener. Vazgeçilirse null döner.
   async function sorarak(istek, secenek) {
     const ek = {};
     for (;;) {
       try {
-        return await istek({ ...ek });
+        const r = await istek({ ...ek });
+        if (r?.pesin_kasadan) UI.toast(t('Peşin ödeme kasadan düşüldü'), 'success');
+        return r;
       } catch (err) {
+        if (err.data?.kod === 'pesin_kaynak_sor' && ek.pesin_kaynak === undefined) {
+          ek.pesin_kaynak = await UI.pesinKaynakSor(err.data);
+          if (!ek.pesin_kaynak) return null;
+          continue;
+        }
         if (err.data?.kod === 'skt_bos' && ek.skt_bos_onay === undefined) {
           const karar = await UI.sktBosSor(err.message);
           if (karar === null) return null;
@@ -102,7 +109,7 @@
   // Stoğa girmiş ama borcu yazılmamış faturanın borcunu yazar; yazıldıysa true
   async function borcuYaz(f) {
     const r = await sorarak((ek) => (f.mal_kabul_id ? Api.post(`/api/faturalar/borcu-yazilmayanlar/${f.mal_kabul_id}`, ek)
-      : Api.post(`/api/faturalar/${f.id}/tedarikci-hesabina-isle`, { ...ek, revizyon: f.revizyon })),
+      : Api.post(`/api/faturalar/${f.id}/tedarikci-hesabina-isle`, { ...ek, pesin_sor: true, revizyon: f.revizyon })),
       { mesaj: t('Ürünler daha önce stoğa girdi; yalnız {tutar} borç yazılacak, stok değişmeyecek.', { tutar: UI.tl(f.tutar) }) });
     if (!r) return false;
     UI.toast(t('{ad} hesabına {tutar} borç yazıldı', { ad: r.tedarikci.firma_adi, tutar: UI.tl(r.tutar) }), 'success');
@@ -126,7 +133,7 @@
     const f = await Api.get(`/api/faturalar/${id}`);
     if (f.revizyon !== revizyon) throw new Error(t('Fatura bu arada değişti. Yenileyip tekrar deneyin.'));
     const r = await sorarak((ek) => Api.put(`/api/faturalar/${id}`, {
-      ...ek, onayla: true, otomatik_stok: true, tedarikci_sor: true, skt_bos_sor: true, revizyon,
+      ...ek, onayla: true, otomatik_stok: true, tedarikci_sor: true, skt_bos_sor: true, pesin_sor: true, revizyon,
       kontrol_onay: f.durum === 'onaylandi' ? f.onay_kontrol?.isaretlenen || [] : []
     }), { mesaj: f.durum === 'onaylandi' ? undefined : t('Seçince fatura onaylanır, ürünler stoğa girer ve borç yazılır. Borç hangi tedarikçinin?') });
     if (!r) return null;

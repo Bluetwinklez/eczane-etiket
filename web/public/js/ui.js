@@ -225,12 +225,12 @@ const UI = (function () {
   }
 
   // Birden çok yolu olan soru. secenekler: [[deger, etiket, sinif]]; seçilen değer, vazgeçilirse null döner
-  function secim(mesaj, secenekler, { baslik = 'Onay' } = {}) {
+  function secim(mesaj, secenekler, { baslik = 'Onay', ilkOdak } = {}) {
     return new Promise((bitir) => {
       let sonuc = null;
       const m = openModal(`<h3>${esc(WebDil.t(baslik))}</h3><p style="white-space:pre-line">${esc(mesaj)}</p>
         <div class="modal-actions"><button type="button" class="secondary" data-secim="">${esc(WebDil.t('Vazgeç'))}</button>${secenekler.map(([, etiket, sinif = ''], i) =>
-          `<button type="button" class="${sinif}" data-secim="${i}">${esc(WebDil.t(etiket))}</button>`).join('')}</div>`, { kapaninca: () => bitir(sonuc) });
+          `<button type="button" class="${sinif}" data-secim="${i}">${esc(WebDil.t(etiket))}</button>`).join('')}</div>`, { ilkOdak, kapaninca: () => bitir(sonuc) });
       m.addEventListener('click', (e) => {
         const b = e.target.closest('[data-secim]');
         if (!b) return;
@@ -243,6 +243,14 @@ const UI = (function () {
   // Mal girişinde boş bırakılan SKT: true karttaki tarih, false SKT'siz giriş, null geri dön ve elle gir
   const sktBosSor = (mesaj) => secim(`${mesaj} ${WebDil.t('Kutunun üzerindeki tarihi girmek için vazgeçin.')}`,
     [[false, 'SKT’siz kaydet', 'secondary'], [true, 'Karttaki tarihi kullan']], { baslik: 'SKT girilmedi' });
+
+  // Peşin faturanın parası nereden çıktı: 'kasa', 'banka', 'sonra'; vazgeçilirse null. soru: { tutar, kasa_kapali }
+  const pesinKaynakSor = (soru, { sonra = true } = {}) => secim(
+    [WebDil.t('Peşin fatura: {tutar} nasıl ödendi?', { tutar: tl(soru.tutar) }), WebDil.t(soru.kasa_kapali
+      ? 'Bugünün kasası kapatıldığı için kasadan nakit seçilemez.'
+      : 'Kasadan nakit seçerseniz bugünün kasasından düşer. Kasa Kapanışı sayfasında elle çıkış girdiyseniz seçmeyin; para iki kez düşer.')].join('\n'),
+    [...(soru.kasa_kapali ? [] : [['kasa', 'Kasadan nakit', 'secondary']]), ['banka', 'Banka/kart', 'secondary'], ...(sonra ? [['sonra', 'Sonra belirteceğim']] : [])],
+    { baslik: 'Peşin ödeme', ilkOdak: sonra ? '[data-secim]:last-child' : undefined });
 
   function bilgi(mesaj, { baslik = 'Bilgi' } = {}) {
     return uyariPenceresi(mesaj, { baslik, onayMetni: 'Tamam' });
@@ -451,5 +459,5 @@ const UI = (function () {
   const BULUT_EKSIGI = 'Son bulut kopyasında {n} dosya eksik: {belge} reçete/rapor belgesi, {fatura} fatura aslı.';
   const yedekEksikleri = (y) => [yedekEksigi(y.eksik_dosya), yedekEksigi(y.bulut_eksik_dosya, BULUT_EKSIGI)].filter(Boolean);
 
-  return { yedekEksigi, yedekEksikleri, kasaUyarisi, kasaUyarisiYukle, kasaMetni, kasaGunu, toast, esc, tekSefer, kilitli, tl, tarih, yuzde, bugun, openModal, closeModal, vazgecSor, pencereOdagi, onay, secim, sktBosSor, bilgi, kayitCakismasi, sor, confirmSil, temaAktifMi, temaDegistir, aramaSeedOku, URUN_TIPLERI, RECETE_TURLERI, karekodaBenziyor, karekodSorgula, stogaGonder, stokHareketi };
+  return { yedekEksigi, yedekEksikleri, kasaUyarisi, kasaUyarisiYukle, kasaMetni, kasaGunu, toast, esc, tekSefer, kilitli, tl, tarih, yuzde, bugun, openModal, closeModal, vazgecSor, pencereOdagi, onay, secim, sktBosSor, pesinKaynakSor, bilgi, kayitCakismasi, sor, confirmSil, temaAktifMi, temaDegistir, aramaSeedOku, URUN_TIPLERI, RECETE_TURLERI, karekodaBenziyor, karekodSorgula, stogaGonder, stokHareketi };
 })();
