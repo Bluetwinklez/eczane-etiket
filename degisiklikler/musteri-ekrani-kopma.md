@@ -1,0 +1,1 @@
+- Müşteri ekranında bağlantı kopunca eski sepet yaklaşık 15 saniye sonra silinir, "Bağlantı bekleniyor" yazar; bağlantı gelince kendiliğinden döner.
