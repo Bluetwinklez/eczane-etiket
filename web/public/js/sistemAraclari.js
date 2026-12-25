@@ -95,7 +95,7 @@ const SistemAraclari = (() => {
   // biri acinca digerleri de acilir (localStorage "storage" olayiyla).
   const KILIT_DURUMU = 'eczam:kilit-durumu';
   function kilitle({ yerel = false } = {}) {
-    if (!kullanici || document.getElementById('ekran-kilidi')) return;
+    if (!kullanici || document.getElementById('ekran-kilidi') || document.getElementById('yeniden-giris')) return;
     try {
       sessionStorage.setItem(ANAHTAR.kilitli, '1');
     } catch { /* İsteğe bağlı işlem başarısız olduğunda akış devam eder. */ }
@@ -154,6 +154,102 @@ const SistemAraclari = (() => {
     // Açık programda kilitliyken geçilen sayfa "Hata: Ekran kilitli" ile kalmıştır; yalnız o yeniden yüklenir
     document.getElementById('sayfa-yeniden')?.click();
     bostaSayaciniKur();
+  }
+  // ---- Oturum bitti, sayfada yarım iş var ----
+  // Sayfadan çıkılmadan yeniden giriş. Yazılanlar yalnızca bu sayfanın belleğinde kalır (hasta bilgisi olabilir, diske
+  // yazılmaz) ve yalnızca aynı kullanıcıya, aynı şube ve rolle geri verilir.
+  // Döner: 'devam' | 'baska' (oturumu başka kullanıcı ya da şube açtı) | 'git' (giriş sayfası istendi ya da gerekli)
+  function yenidenGiris() {
+    return new Promise((coz) => {
+      const odak = document.activeElement;
+      const katman = document.createElement('div');
+      katman.id = 'yeniden-giris';
+      katman.className = 'ekran-kilidi yeniden-giris';
+      katman.setAttribute('role', 'alertdialog');
+      katman.setAttribute('aria-modal', 'true');
+      katman.setAttribute('aria-label', WebDil.t('Oturum kapandı'));
+      katman.innerHTML = `
+        <form class="kilit-kart" autocomplete="off">
+          ${Ikon.logo()}
+          <span class="avatar kilit-avatar">${UI.esc(AnaSayfaView.basHarfler(kullanici.ad_soyad))}</span>
+          <h2>${UI.esc(kullanici.ad_soyad)}</h2>
+          <p>${UI.esc(WebDil.t('Oturumunuz kapandı. Bu sayfada kaydedilmemiş bilgi var; şifrenizi girince kaldığınız yerden devam edersiniz.'))}</p>
+          <input type="password" name="sifre" placeholder="${UI.esc(WebDil.t('Şifre'))}" aria-label="${UI.esc(WebDil.t('Şifre'))}" autocomplete="current-password" required />
+          <input name="kod" placeholder="${UI.esc(WebDil.t('Doğrulama kodu'))}" aria-label="${UI.esc(WebDil.t('Doğrulama kodu'))}" inputmode="numeric" autocomplete="one-time-code" maxlength="9" hidden />
+          <div class="kilit-hata" role="alert" hidden></div>
+          <button type="submit">${UI.esc(WebDil.t('Giriş yap ve devam et'))}</button>
+          <button type="button" class="kilit-cikis">${UI.esc(WebDil.t('Giriş sayfasına git'))}</button>
+          <p>${UI.esc(WebDil.t('Giriş sayfasına giderseniz ya da başka kullanıcı girerse yazdıklarınız silinir.'))}</p>
+        </form>`;
+      const ortulen = [...document.body.children].filter((el) => !el.inert);
+      for (const el of ortulen) el.inert = true;
+      document.body.appendChild(katman);
+      const form = katman.querySelector('form');
+      const hata = katman.querySelector('.kilit-hata');
+      let bitti = false;
+      const bitir = (sonuc) => {
+        if (bitti) return;
+        bitti = true;
+        window.removeEventListener('keydown', tus, true);
+        window.removeEventListener('focus', yokla);
+        document.removeEventListener('visibilitychange', yokla);
+        katman.remove();
+        for (const el of ortulen) el.inert = false;
+        if (sonuc === 'devam') {
+          kilidiAc();
+          if (odak?.isConnected) odak.focus();
+        }
+        coz(sonuc);
+      };
+      const girildi = (user) => {
+        if (!['id', 'sube_id', 'rol'].every((a) => user[a] === kullanici[a])) return bitir('baska');
+        return bitir(user.sifre_degistirilmeli || user.iki_adim_kurulum_gerekli ? 'git' : 'devam');
+      };
+      // Arkadaki sayfanın klavye kısayolları (kaydet, satışı tamamla) giriş bitmeden çalışmaz
+      const tus = (e) => {
+        if (katman.contains(e.target)) return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        form.sifre.focus();
+      };
+      // Başka sekmede giriş yapıldıysa ya da 401 eski bir isteğe aitse oturum zaten açıktır
+      const yokla = async () => {
+        if (document.visibilityState === 'hidden') return;
+        try {
+          const r = await fetch('/api/auth/me?yoklama=1', { credentials: 'same-origin', cache: 'no-store' });
+          const user = r.status === 200 ? (await r.json()).user : null;
+          if (user && !user.kilitli) girildi(user);
+        } catch { /* Sunucuya ulaşılamıyor; şifreyle denenir. */ }
+      };
+      form.addEventListener('keydown', (e) => e.stopPropagation());
+      form.addEventListener('submit', UI.kilitli(async (e) => {
+        e.preventDefault();
+        hata.hidden = true;
+        try {
+          const kod = form.kod.hidden ? undefined : form.kod.value.trim();
+          const r = await fetch('/api/auth/login', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ kullanici_adi: kullanici.kullanici_adi, sifre: form.sifre.value, kod }) });
+          const v = await r.json().catch(() => ({}));
+          if (r.ok) return girildi(v.user);
+          if (v.iki_adim) {
+            form.kod.hidden = false;
+            form.kod.focus();
+            if (!kod) return;
+          } else form.sifre.value = '';
+          throw new Error(v.error || WebDil.t('Giriş başarısız'));
+        } catch (err) {
+          hata.textContent = err instanceof TypeError ? WebDil.t('Sunucuya ulaşılamıyor; bağlantıyı kontrol edin') : err.message;
+          hata.hidden = false;
+          (form.kod.hidden ? form.sifre : form.kod).focus();
+        }
+      }));
+      katman.querySelector('.kilit-cikis').addEventListener('click', () => bitir('git'));
+      window.addEventListener('keydown', tus, true);
+      window.addEventListener('focus', yokla);
+      document.addEventListener('visibilitychange', yokla);
+      form.sifre.focus();
+      yokla();
+    });
   }
   async function cikisYap() {
     try {
@@ -278,7 +374,7 @@ const SistemAraclari = (() => {
     else bostaSayaciniKur();
   }
 
-  return { baslat, gorunumAc, kilitle, kisayollariGoster, temaUygula, tasarimUygula };
+  return { baslat, gorunumAc, kilitle, yenidenGiris, kisayollariGoster, temaUygula, tasarimUygula };
 })();
 
 // "Bu sürümde ne değişti" penceresi: güncellemeden sonra girişte bir kez açılır.

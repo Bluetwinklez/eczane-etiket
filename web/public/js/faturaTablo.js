@@ -1127,6 +1127,71 @@
     return yukle();
   }
 
+  // ---- Aynı fatura başka yerde değişti (revizyon çakışması) ----
+  const satirOzeti = (s) => JSON.stringify([...ALANLAR.map((a) => String(s[a] ?? '')), ...['ilac', 'parti', 'skt'].map((a) => s._ds?.[a] || '')]);
+  const ayniSatirlar = (a, b) => a.length === b.length && a.every((s, i) => satirOzeti(s) === satirOzeti(b[i]));
+  // temel: formun açıldığı hal, benim: kullanıcının yazdığı, guncel: sunucudaki; her biri { baslik, satirlar }.
+  // Başlıkta kullanıcının değiştirdiği alan korunur, dokunmadığı alan güncellenir. Satırlar tahminle birleştirilmez:
+  // iki yerde farklı değiştiyse satirKaynagi 'sor' olur, seçilene kadar kullanıcının satırları durur.
+  function cakismaCoz(temel, benim, guncel) {
+    const baslik = {};
+    const degisen = [];
+    for (const alan of Object.keys(guncel.baslik)) {
+      const [t, b, g] = [temel, benim, guncel].map((x) => x.baslik[alan] ?? '');
+      baslik[alan] = b === t ? g : b;
+      if (g !== t) degisen.push({ alan, onceki: t, guncel: g, benim: b !== t && b !== g ? b : null });
+    }
+    const benimki = !ayniSatirlar(temel.satirlar, benim.satirlar);
+    const onlarinki = !ayniSatirlar(temel.satirlar, guncel.satirlar);
+    const satirKaynagi = !benimki || ayniSatirlar(benim.satirlar, guncel.satirlar) ? 'guncel' : onlarinki ? 'sor' : 'benim';
+    let satirlar = satirKaynagi === 'guncel' ? guncel.satirlar : benim.satirlar;
+    if (satirKaynagi === 'benim') {
+      // İçerik aynı kalsa da kayıt satır numaralarını yenilemiş olabilir
+      const yeni = new Map(temel.satirlar.map((s, i) => [s._ds?.kalemId, guncel.satirlar[i]]).filter(([id]) => id));
+      satirlar = satirlar.map((s) => {
+        const g = yeni.get(s._ds?.kalemId);
+        return g ? { ...s, _anahtar: g._anahtar, _ds: { ...s._ds, kalemId: g._ds.kalemId, sira: g._ds.sira } } : s;
+      });
+    }
+    return { baslik, degisen, satirlar, satirKaynagi, satirDegisti: onlarinki };
+  }
+
+  // Neyin değiştiğini gösterir. Satır seçimi gerekiyorsa 'benim' | 'guncel' döner; seçmeden kapatılırsa null
+  function cakismaPenceresi(sonuc, benim, guncel, form) {
+    const t = WebDil.t;
+    const goster = (alan, v) => {
+      const k = form.elements[alan];
+      if (v === '') return t('(boş)');
+      if (k?.tagName === 'SELECT') return [...k.options].find((o) => o.value === v)?.textContent || v;
+      return k?.type === 'date' ? UI.tarih(v) : v;
+    };
+    const adi = (alan) => {
+      const k = form.elements[alan];
+      return k?.getAttribute('aria-label') || k?.closest('div')?.querySelector('label')?.textContent.trim() || alan;
+    };
+    const tablo = (kaynak, baslik, satirlar) => `<h4>${UI.esc(t(baslik))}</h4><div class="table-wrap" data-cakisma="${kaynak}"><table><thead><tr>${['Ürün', 'Barkod', 'Miktar', 'MF', 'Birim fiyat', 'İskonto %', 'KDV %', 'KDV', 'Tutar', 'Katalog'].map((x) => `<th>${UI.esc(t(x))}</th>`).join('')}</tr></thead>
+      <tbody>${satirlar.map((s) => `<tr>${['urun_adi', 'barkod', 'miktar', 'mf', 'birim_fiyat', 'iskonto_orani', 'kdv_orani', 'kdv_tutari', 'tutar'].map((a) => `<td>${UI.esc(s[a])}</td>`).join('')}<td>${UI.esc(t(s._ds?.ilac ? 'Bağlı' : 'Bağlı değil'))}</td></tr>`).join('')}</tbody></table></div>`;
+    const sor = sonuc.satirKaynagi === 'sor';
+    return new Promise((coz) => {
+      let secilen = null;
+      const m = UI.openModal(`<div${sor ? ' class="modal-genis"' : ''}><h3>${UI.esc(t('Fatura başka yerde değişti'))}</h3>
+        <p>${UI.esc(t('Yazdıklarınız duruyor, henüz kaydedilmedi. Kontrol edip yeniden Kaydet’e basın.'))}</p>
+        ${sonuc.degisen.length ? `<ul>${sonuc.degisen.map((d) => `<li>${UI.esc(`${t(adi(d.alan))}: ${goster(d.alan, d.onceki)} → ${goster(d.alan, d.guncel)}`)}${d.benim === null ? '' : ` · ${UI.esc(t('sizin yazdığınız korundu'))}: <strong>${UI.esc(goster(d.alan, d.benim))}</strong>`}</li>`).join('')}</ul>` : ''}
+        ${sor ? `<p><strong>${UI.esc(t('Satırlar iki yerde de değişti. Hangisi kalsın?'))}</strong></p>${tablo('benim', 'Sizin satırlarınız', benim.satirlar)}${tablo('guncel', 'Diğer yerde kaydedilen satırlar', guncel.satirlar)}`
+          : sonuc.satirDegisti ? `<p>${UI.esc(t('Satırlar da değişti; formda son kaydedilen satırlar var.'))}</p>` : ''}
+        <div class="modal-actions">${sor ? `<button type="button" class="secondary" data-satir="guncel">${UI.esc(t('Diğer satırları al'))}</button><button type="button" data-satir="benim">${UI.esc(t('Benim satırlarım kalsın'))}</button>`
+          : `<button type="button" data-satir="">${UI.esc(t('Tamam'))}</button>`}</div></div>`, { ilkOdak: sor ? '[data-satir="benim"]' : '[data-satir]', kapaninca: () => coz(secilen) });
+      m.addEventListener('click', (e) => {
+        const b = e.target.closest('[data-satir]');
+        if (!b) return;
+        secilen = b.dataset.satir || null;
+        UI.closeModal(m);
+      });
+    });
+  }
+
+  FaturaTablo.cakismaCoz = cakismaCoz;
+  FaturaTablo.cakismaPenceresi = cakismaPenceresi;
   FaturaTablo.kuyrukCiz = kuyrukCiz;
   FaturaTablo.hafizaCiz = hafizaCiz;
   FaturaTablo.el = el;

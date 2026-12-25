@@ -1236,7 +1236,7 @@ async function rotayiRenderEt() {
 }
 
 // Oturum başka sekmede kapatıldı ya da süresi doldu (401). Yarım iş yoksa doğrudan giriş sayfasına gidilir;
-// doldurulmuş form veya süren iş varsa sessizce atılmaz, kullanıcıya ne kaybolacağı söylenir.
+// doldurulmuş form veya süren iş varsa sayfa yerinde kalır, giriş onun üzerinde yapılır (sistemAraclari.js yenidenGiris).
 let oturumUyarisiAcik = false;
 function yarimIsVar() {
   return [aktifSayfa, ...SAKLI_SAYFALAR.values()].some((s) => s && taslakVar(s));
@@ -1245,12 +1245,20 @@ async function oturumKapandi() {
   if (!yarimIsVar()) return Api.girisSayfasinaGit();
   if (oturumUyarisiAcik) return;
   oturumUyarisiAcik = true;
-  const git = await UI.onay('Oturumunuz kapandı: başka bir sekmede çıkış yapılmış ya da oturum süresi dolmuş olabilir.\n\n' +
-    'Bu sekmede kaydedilmemiş bilgi var; giriş sayfasına geçince kaybolur. Gerekirse not alın, sonra yeniden giriş yapın.', {
-    baslik: 'Oturum kapandı', onayMetni: 'Giriş sayfasına git', vazgecMetni: 'Sayfada kal'
-  });
+  const sonuc = await SistemAraclari.yenidenGiris();
   oturumUyarisiAcik = false;
-  if (git) Api.girisSayfasinaGit();
+  // Hiçbir kayıt kendiliğinden yeniden gönderilmez; kullanıcı yeniden Kaydet'e basar
+  if (sonuc === 'devam') return UI.toast(WebDil.t('Giriş yapıldı, yazdıklarınız duruyor. Kaydetmek için yeniden Kaydet’e basın.'), 'success');
+  taslaklariSil();
+  if (sonuc === 'baska') window.location.reload();
+  else Api.girisSayfasinaGit();
+}
+// Başka kullanıcı girdi ya da kullanıcı taslağı bıraktı: sayfa ve saklı sayfalar bellekten atılır (geri tuşuyla da dönmez)
+function taslaklariSil() {
+  for (const key of [...SAKLI_SAYFALAR.keys()]) sakliyiSil(key);
+  aktifSayfa = null;
+  document.body.replaceChildren();
+  window.addEventListener('pageshow', (e) => { if (e.persisted) window.location.reload(); });
 }
 
 async function init() {

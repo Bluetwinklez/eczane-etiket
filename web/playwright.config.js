@@ -122,6 +122,7 @@ module.exports = defineConfig({
       'saat-geride.spec.js',
       'toplu-fiyat-onay.spec.js',
       'etkilesim-tuz.spec.js',
+      'taslak-koru.spec.js',
     ], use: { ...devices['Desktop Chrome'] } },
     { name: 'iPhone 13', testMatch: [
       'mobil.spec.js',
@@ -134,6 +135,7 @@ module.exports = defineConfig({
       'fatura-kamera.spec.js',
       'fatura-cevrimdisi.spec.js',
       'fatura-telefondan-okuma.spec.js',
+      'telefon-taslak-koru.spec.js',
     ], use: { ...devices['iPhone 13'], defaultBrowserType: 'chromium' } },
     ...(process.env.ECZAM_WEBKIT === '1' ? [{ name: 'iPhone WebKit', testMatch: ['mobil-ios.spec.js'], use: { ...devices['iPhone 13'], browserName: 'webkit', launchOptions: {} } }] : [])
   ]

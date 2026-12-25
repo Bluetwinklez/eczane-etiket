@@ -138,7 +138,69 @@
   function oturumuKapat() {
     oturum.kullanici = null;
     try { localStorage.removeItem('eczanem:kullanici'); } catch { /* Depolama devre dışı olabilir. */ }
-    oturumTemizle.forEach((temizle) => temizle());
+    girisPerdesi?.kapat();
+    return Promise.allSettled(oturumTemizle.map((temizle) => temizle()));
+  }
+
+  // ---------- Oturum bitti, ekranda yarım iş var ----------
+  // Yazılanlar yalnızca bellekte (ekranda) kalır, diske yazılmaz; giriş ekranı üzerine açılır. Aynı kullanıcı, şube ve rol
+  // girerse ekran geri gelir, başkası girerse uygulama yeniden yüklenir. Hiçbir kayıt kendiliğinden yeniden gönderilmez.
+  let girisPerdesi = null;
+  const yarimIsler = []; // ekranda alan olmayan yarım işler (sepet, çekilen fatura sayfaları)
+  const yazilanAlanlar = new Set();
+  const alanDegisti = (a) => (/^(checkbox|radio)$/.test(a.type) ? a.checked !== a.defaultChecked
+    : a.tagName === 'SELECT' ? !a.selectedOptions[0]?.defaultSelected && a.selectedIndex !== Math.max(0, [...a.options].findIndex((o) => o.defaultSelected))
+      : a.value !== a.defaultValue);
+  for (const olay of ['input', 'change']) document.addEventListener(olay, (e) => {
+    const a = e.target;
+    if (!a.matches?.('input, select, textarea') || /^(password|search|file)$/.test(a.type) || a.inputMode === 'search' || a.closest('.giris')) return;
+    for (const x of yazilanAlanlar) if (!x.isConnected) yazilanAlanlar.delete(x);
+    yazilanAlanlar.add(a);
+  }, true);
+  const yarimIsVar = () => Boolean(oturum.kullanici) && ([...yazilanAlanlar].some((a) => a.isConnected && alanDegisti(a)) || yarimIsler.some((f) => f()));
+
+  function girisPerdesiAc() {
+    const kim = oturum.kullanici;
+    const kok = document.createElement('dialog');
+    kok.className = 'giris-perdesi';
+    kok.setAttribute('aria-label', 'Yeniden giriş');
+    const kapat = () => {
+      girisPerdesi = null;
+      kok.remove();
+    };
+    kok.addEventListener('cancel', (e) => e.preventDefault());
+    kok.addEventListener('close', () => { if (kok.isConnected) kok.showModal(); });
+    girisPerdesi = {
+      kok, kapat,
+      async girildi(user) {
+        const ayni = oturum.kullanici === kim && ['id', 'sube_id', 'rol'].every((a) => user[a] === kim[a]);
+        if (ayni && !user.sifre_degistirilmeli && !user.iki_adim_kurulum_gerekli) {
+          oturumNo++;
+          Object.assign(kim, user);
+          kapat();
+          return toast('Giriş yapıldı, yazdıklarınız duruyor. Kaydetmek için yeniden deneyin.');
+        }
+        uyg.replaceChildren();
+        document.querySelectorAll('.perde, dialog:not(.giris-perdesi)').forEach((p) => p.remove());
+        await oturumuKapat();
+        history.replaceState(null, '', '#/ozet');
+        location.reload();
+      }
+    };
+    document.body.appendChild(kok);
+    girisEkrani(null, false, girisPerdesi);
+    kok.showModal();
+  }
+  // true: yarım iş ekranda duruyor, giriş onun üzerinde. false: oturum kapandı, giriş ekranına gidiliyor.
+  function oturumBitti(yonlensin = true) {
+    if (girisPerdesi) return true;
+    if (yarimIsVar()) {
+      girisPerdesiAc();
+      return true;
+    }
+    oturumuKapat();
+    if (yonlensin && location.hash !== '#/giris') location.hash = '#/giris';
+    return false;
   }
   let cevrimiciMi = navigator.onLine;
   let sunucuYanitVerdi = false;
@@ -257,6 +319,7 @@
   // Yanıtı bilinmeyen aynı kayıt aynı işlem kimliğiyle yeniden gider: sunucu ikinci kez yazmaz
   // (server/mobileIdempotency.js). Kesin yanıt gelince kimlik bırakılır; sonraki kayıt yenidir.
   const bekleyenKimlikler = new Map();
+  let oturumNo = 0; // aynı kullanıcı yeniden girince artar: önceki oturumdan kalan 401 yanıtı yok sayılır
   function kayitKimligi(imza) {
     const onceki = bekleyenKimlikler.get(imza);
     if (onceki && Date.now() - onceki.zaman < 5 * 60000) return onceki.id;
@@ -267,6 +330,7 @@
 
   async function api(yontem, url, govde, { onbellek = false, istekId } = {}) {
     const istekOturumu = oturum.kullanici;
+    const istekOturumNo = oturumNo;
     if (onbellek && HASSAS_ONBELLEK.test(url)) onbellek = false;
     const secenek = { method: yontem, headers: {}, credentials: 'same-origin' };
     const imza = yontem === 'POST' && !istekId ? url + ' ' + JSON.stringify(govde) : null;
@@ -317,11 +381,8 @@
     const veri = res.status === 204 ? null : tur.includes('json') ? await res.json() : await res.text();
     if (imza && res.status < 500) bekleyenKimlikler.delete(imza);
     if (res.status === 401 && !url.includes('/api/auth/login')) {
-      if (istekOturumu === oturum.kullanici) {
-        oturumuKapat();
-        // Oturum kontrolünün sonucunu yönlendirici işler; ayrıca hash değişirse giriş iki kez açılır.
-        if (url !== '/api/auth/me' && location.hash !== '#/giris') location.hash = '#/giris';
-      }
+      // Oturum kontrolünün sonucunu yönlendirici işler; ayrıca hash değişirse giriş iki kez açılır.
+      if (istekOturumu === oturum.kullanici && istekOturumNo === oturumNo) oturumBitti(url !== '/api/auth/me');
       const hata = new Error('Oturum sona erdi'); hata.durum = 401; throw hata;
     }
     if (res.status === 403 && veri?.kod === 'IKI_ADIM_KURULUM') location.href = '../login.html?mobil=1';
@@ -1160,10 +1221,16 @@
     const kabuk = window.Capacitor?.getPlatform?.() === 'android' || /Android/.test(navigator.userAgent) ? 'https://localhost' : 'capacitor://localhost';
     location.replace(kabuk + '/index.html?' + sorgu);
   }
-  function girisEkrani(mesaj, sifreDegis) {
-    document.body.classList.remove('karekod-zemin');
-    gezinme.hidden = true;
-    document.body.classList.remove('ai-zemin');
+  // perde: yarım işin üzerinde açılan giriş (girisPerdesiAc); yoksa giriş bütün ekrandır
+  function girisEkrani(mesaj, sifreDegis, perde) {
+    return girisCiz(mesaj, sifreDegis, perde, perde ? (s) => perde.kok.querySelector(s) : $);
+  }
+  function girisCiz(mesaj, sifreDegis, perde, $) {
+    if (!perde) {
+      document.body.classList.remove('karekod-zemin');
+      gezinme.hidden = true;
+      document.body.classList.remove('ai-zemin');
+    }
     if (sifreDegis) {
       uyg.innerHTML = `<div class="giris ekran-giris">
         <div class="logo-kutu"><img src="../img/logo-isaret.svg" alt="" /></div>
@@ -1190,10 +1257,10 @@
       });
       return;
     }
-    uyg.innerHTML = `<div class="giris ekran-giris">
+    (perde ? perde.kok : uyg).innerHTML = `<div class="giris ekran-giris">
       <div class="logo-kutu"><img src="../img/logo-isaret.svg" alt="" /></div>
-      <h1 class="dev-baslik">Eczam<br />Mobil</h1>
-      <p class="alt-yazi">Eczanenizi cebinizden izleyin.</p>
+      <h1 class="dev-baslik">${perde ? 'Oturum kapandı' : 'Eczam<br />Mobil'}</h1>
+      <p class="alt-yazi">${perde ? 'Yeniden girin, yazdıklarınız duruyor. Başka kullanıcı girerse silinir.' : 'Eczanenizi cebinizden izleyin.'}</p>
       <div id="giris-hata">${mesaj ? hataKutusu(typeof mesaj === 'string' ? { message: mesaj } : mesaj) : ''}</div>
       <div id="eslesme" class="eslesme" aria-live="polite" hidden></div>
       <form id="giris-form" hidden>
@@ -1229,6 +1296,10 @@
       try {
         const kodGoster = !$('#kod-alan').hidden;
         const r = await post('/api/auth/login', { kullanici_adi: $('#kad').value.trim(), sifre: $('#sif').value, kod: kodGoster ? $('#kod').value.trim() : undefined });
+        if (perde) {
+          await cihazGirisKaydet({ cikis: false }).catch(() => {});
+          return await perde.girildi(r.user);
+        }
         oturum.kullanici = r.user;
         await cihazGirisKaydet({ cikis: false }).catch(() => {});
         if (r.user.sifre_degistirilmeli) return girisEkrani(null, true);
@@ -1359,6 +1430,10 @@
     }
     function girisTamam(veri) {
       eslesmeDurdur();
+      if (perde) {
+        cihazGirisKaydet({ cikis: false }).catch(() => {});
+        return perde.girildi(veri.user);
+      }
       oturum.kullanici = veri.user;
       cihazGirisKaydet({ cikis: false }).catch(() => {});
       // Ayni adresteyse hashchange olmaz: yonlendirici elle cagrilir
@@ -3074,13 +3149,18 @@
   });
   const oturumHazir = [];
   let sonHazirOturum;
-  const cekirdekYardimcilari = { gorunurYoklama, $, esc, tl, svg, get, post, put, katalogdaAra, mobilSatis, mobilIslemKimligi, turkiyeGunu, kuyrukKaydiSil, katalogKampanyalari: () => window.EczamKatalog.kampanyalar(katalogSahibi()).catch(() => null), katalogUrunu: (id) => window.EczamKatalog.urun(katalogSahibi(), id).catch(() => null), kapanisUyarisi, kuyruklaGonder, toast, toastYeri, sayfaAc, cerceve, hataKutusu, cevrimdisiNot, oturum, oturumTemizle, oturumHazir, oturumuKapat, sunucuErisiminiDogrula, bagliKurulumMu: () => Boolean(bagliKurulum), sunucuBagliMi: () => Boolean(cevrimiciMi && sunucuYanitVerdi), uyg, urunKarti, barkodCoz, kameraBaslat, yerelTarayici, paylasimVar, paylas, metniKopyala, vurgula, titre, geriDurak, whatsAppAc, yerel, yerelYaz, ekranTemizle, ekranGuncelligi, karekodMenuAcik };
+  const cekirdekYardimcilari = { gorunurYoklama, $, esc, tl, svg, get, post, put, katalogdaAra, mobilSatis, mobilIslemKimligi, turkiyeGunu, kuyrukKaydiSil, katalogKampanyalari: () => window.EczamKatalog.kampanyalar(katalogSahibi()).catch(() => null), katalogUrunu: (id) => window.EczamKatalog.urun(katalogSahibi(), id).catch(() => null), kapanisUyarisi, kuyruklaGonder, toast, toastYeri, sayfaAc, cerceve, hataKutusu, cevrimdisiNot, oturum, oturumTemizle, oturumHazir, oturumuKapat, oturumBitti, yarimIsler, sunucuErisiminiDogrula, bagliKurulumMu: () => Boolean(bagliKurulum), sunucuBagliMi: () => Boolean(cevrimiciMi && sunucuYanitVerdi), uyg, urunKarti, barkodCoz, kameraBaslat, yerelTarayici, paylasimVar, paylas, metniKopyala, vurgula, titre, geriDurak, whatsAppAc, yerel, yerelYaz, ekranTemizle, ekranGuncelligi, karekodMenuAcik };
   if (typeof window.EczamEklenti === 'function') Object.assign(EKRANLAR, window.EczamEklenti(cekirdekYardimcilari));
   // Faturalar sekmesi (faturalar.js)
   if (typeof window.EczamFaturalar === 'function') Object.assign(EKRANLAR, window.EczamFaturalar(cekirdekYardimcilari));
   // Karekodla raf sayımı (raf-sayim.js): giriş, kamera ve sonuç ekranları
   if (typeof window.EczamRafSayim === 'function') Object.assign(EKRANLAR, window.EczamRafSayim(cekirdekYardimcilari));
   async function yonlendir() {
+    if (girisPerdesi) {
+      // Giriş yapılmadan başka adrese geçildi (geri tuşu): yarım iş bırakılır
+      oturumuKapat();
+      if (location.hash !== '#/giris') { location.hash = '#/giris'; return; }
+    }
     const no = ++ekranNo;
     const hash = location.hash;
     const secimGuncel = () => no === ekranNo && hash === location.hash;

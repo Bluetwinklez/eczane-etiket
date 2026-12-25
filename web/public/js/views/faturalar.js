@@ -2056,6 +2056,7 @@
     const beklenenId = view.acik;
     if (!beklenenId) return;
     const oturum = ++ayrintiOturumu;
+    if (korunan) view.kalemleriAcikId = beklenenId; // yazılanlar forma döneceği için uzun fatura da açık çizilir
     const sorgu = view.kalemleriAcikId === beklenenId ? '' : '?kalemler=gerektiginde';
     const f = beklenenId === YENI_ELLE
       ? { id: YENI_ELLE, kaynak: 'elle', durum: 'bekliyor', belge_turu: 'alis', para_birimi: 'TRY', kalemler: [], uyarilar: [] }
@@ -2097,6 +2098,8 @@
     const cariKilitli = Boolean(f.tedarikci_hareket_id && !f.ters_islem_hareket_id);
     const stokBagli = Boolean(f.mal_kabul_id || f.bagli_mal_kabul_id);
     const kilitli = Boolean(stokBagli || cariKilitli || f.iptal_tarihi);
+    // Çakışan fatura bu arada kilitlendiyse yazılanlar ekranda kalır, form yeniden çizilmez
+    if (kilitli && korunan?.temel) return UI.toast(WebDil.t('Fatura başka yerde işlendi, artık değiştirilemez. Yazdıklarınız kaydedilmedi; gerekiyorsa not alın.'), 'error');
     const belgeTuru = f.belge_turu || f.belge_tipi || 'alis';
     const ustIslemDugmesi = () => {
       if (f.mal_kabul_id) return `<button type="button" class="secondary" id="fa-stok-alindi" disabled title="Bu fatura mal kabul #${f.mal_kabul_id} ile stoğa işlendi">Stoğa alındı (mal kabul #${f.mal_kabul_id})</button>`;
@@ -2601,7 +2604,9 @@
     };
     let kayitliHal = null;
     const kaydedilmemisVar = () => kayitliHal !== null && !kaydediliyor && form.isConnected && JSON.stringify(anlik()) !== kayitliHal;
-    const yazilaniKoruyarakCiz = () => ayrintiCiz(container, view, kaydedilmemisVar() ? anlik() : null);
+    // Revizyon çakışması: korunan.temel formun ilk açıldığı hal. Satırlar iki yerde de değiştiyse seçim yapılmadan kaydedilmez.
+    let satirSecimi = null;
+    const yazilaniKoruyarakCiz = () => ayrintiCiz(container, view, kaydedilmemisVar() || satirSecimi ? { ...anlik(), ...(satirSecimi ? { temel: korunan.temel } : {}) } : null);
     // Sekme kapanırken ya da yenilenirken yazılanlar sessizce kaybolmasın
     const ayrilmaUyarisi = (e) => {
       if (!form.isConnected) window.removeEventListener('beforeunload', ayrilmaUyarisi);
@@ -2845,7 +2850,25 @@
     if (araclar) {
       gecmis = FT.gecmisOlustur(anlik());
       kayitliHal = JSON.stringify(anlik());
-      if (korunan) {
+      if (korunan?.temel) {
+        const guncel = anlik();
+        const sonuc = FT.cakismaCoz(korunan.temel, korunan, guncel);
+        const yerlestir = (satirlar) => {
+          for (const [a, v] of Object.entries(sonuc.baslik)) if (form.elements[a]) form.elements[a].value = v;
+          tabloyuYaz(satirlar);
+          gecmis.kaydet(anlik()); // seçilmeyen satırlara "Geri al" ile dönülür
+          gecmisDugmeleri();
+        };
+        yerlestir(sonuc.satirlar);
+        const sor = async () => {
+          const secilen = await FT.cakismaPenceresi(sonuc, korunan, guncel, form);
+          if (!secilen || !satirSecimi || !form.isConnected) return;
+          satirSecimi = null;
+          if (secilen === 'guncel') yerlestir(guncel.satirlar);
+        };
+        if (sonuc.satirKaynagi === 'sor') satirSecimi = sor;
+        sor();
+      } else if (korunan) {
         for (const [a, v] of Object.entries(korunan.baslik)) if (form.elements[a]) form.elements[a].value = v;
         tabloyuYaz(korunan.satirlar);
         gecmis.kaydet(anlik());
@@ -2924,6 +2947,7 @@
       e.preventDefault();
       if (kaydediliyor || kilitli || !formAktifMi()) return;
       form.querySelector('#fa-cakisma')?.remove();
+      if (satirSecimi) return void satirSecimi();
       // Adı yazılmamış dolu satır kaydederken atılmasın; önce adı istenir
       const adsiz = satirlarEl().find((tr) => bos(deger(tr, 'urun_adi')) && ['barkod', 'miktar', 'birim_fiyat', 'tutar'].some((a) => !bos(deger(tr, a))));
       if (adsiz) {
@@ -3001,11 +3025,12 @@
         if (ilkKayit && ayniFormMu()) return void await onayEngeliniGoster(`Fatura kaydedildi, onaylanmadı. ${err.message}`, stokSecili);
         if (ayniFormMu()) {
           kilidiAc();
-          if (formAktifMi()) UI.toast(err.message, 'error');
           if (err.data?.kod === 'revizyon_cakismasi') {
-            ayrintiCiz(container, view).catch(() => {});
+            // Yazılanlar atılmaz: güncel fatura çizilir, değiştirilen alanlar üzerine geri konur (faturaTablo.js cakismaCoz)
+            ayrintiCiz(container, view, { ...anlik(), temel: JSON.parse(kayitliHal) }).catch((e) => UI.toast(e.message, 'error'));
             return;
           }
+          if (formAktifMi()) UI.toast(err.message, 'error');
           // Duzeltmelerden sonra yeni bir sorun cikti: liste sunucunun gordugu haliyle yenilenir (formdaki yazilanlar kalir)
           if (err.data && Array.isArray(err.data.maddeler)) kontrolCiz(err.data.maddeler);
           else onayDurumu();
@@ -3067,7 +3092,7 @@
         hataGit(e.shiftKey);
       }
       // Esc bir alana yazarken basilirsa kaydedilmemis duzeltmeler kaybolmasin: yalnizca odak alanda degilken
-      else if (e.key === 'Escape' && !ctrl && !e.altKey && !(document.activeElement && document.activeElement.matches('input, textarea, select'))) {
+      else if (e.key === 'Escape' && !e.defaultPrevented && !ctrl && !e.altKey && !(document.activeElement && document.activeElement.matches('input, textarea, select'))) {
         e.preventDefault();
         container.querySelector('#fa-geri').click();
       }
