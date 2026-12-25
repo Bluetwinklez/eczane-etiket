@@ -23,8 +23,15 @@ const pozitifTamSayi = (v) => {
   return Number.isSafeInteger(n) && n > 0 ? n : null;
 };
 
-// Partinin hangi depodan geldigi: ayni parti numarali mal kabul; yoksa urunun son mal kabulu
+// Partinin hangi depodan geldigi: partiyi acan mal kabul; yoksa ayni parti numarali; o da yoksa urunun son mal kabulu
 function partiKaynagi(p, subeId) {
+  const kendi = db
+    .prepare(
+      `SELECT mk.tedarikci_id, k.birim_maliyet FROM mal_kabul_kalemleri k JOIN mal_kabulleri mk ON mk.id = k.mal_kabul_id
+       WHERE k.ilac_id = ? AND k.parti_id = ? AND mk.sube_id = ? AND mk.geri_alma_tarihi IS NULL ORDER BY mk.tarih DESC, mk.id DESC, k.id LIMIT 1`
+    )
+    .get(p.ilac_id, p.id, subeId);
+  if (kendi) return { ...kendi, eslesme: 'parti' };
   const sorgu = db.prepare(
     `SELECT mk.tedarikci_id, k.birim_maliyet, k.parti_no FROM mal_kabul_kalemleri k JOIN mal_kabulleri mk ON mk.id = k.mal_kabul_id
      WHERE k.ilac_id = ? AND mk.sube_id = ? AND mk.geri_alma_tarihi IS NULL ${p.parti_no ? 'AND k.parti_no = ?' : ''} ORDER BY mk.tarih DESC, mk.id DESC, k.id LIMIT 1`

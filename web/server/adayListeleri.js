@@ -164,6 +164,22 @@ function iadeAdaylari(baglanti, subeId, sinir, cagrilan) {
          JOIN mal_kabulleri mk ON mk.id = k.mal_kabul_id
          WHERE mk.sube_id = ? AND mk.geri_alma_tarihi IS NULL
        ),
+       -- Partiyi açan mal kabul: parti numarası yazılmamış partide de depo ve maliyet kendi alışından gelir
+       kendi_kabul AS MATERIALIZED (
+         SELECT parti_id, ilac_id, tedarikci_id, birim_maliyet
+         FROM (
+           SELECT
+             k.parti_id,
+             kb.ilac_id,
+             kb.tedarikci_id,
+             kb.birim_maliyet,
+             ROW_NUMBER() OVER (PARTITION BY k.parti_id ORDER BY kb.tarih DESC, kb.mk_id DESC, kb.kalem_id) AS rn
+           FROM kabuller kb
+           CROSS JOIN mal_kabul_kalemleri k ON k.id = kb.kalem_id
+           WHERE k.parti_id IS NOT NULL
+         )
+         WHERE rn = 1
+       ),
        parti_eslesme AS MATERIALIZED (
          SELECT ilac_id, parti_no, tedarikci_id, birim_maliyet
          FROM (
@@ -200,22 +216,27 @@ function iadeAdaylari(baglanti, subeId, sinir, cagrilan) {
          a.barkod,
          a.alis_fiyati,
          CASE
+           WHEN kk.parti_id IS NOT NULL THEN kk.tedarikci_id
            WHEN pe.ilac_id IS NOT NULL THEN pe.tedarikci_id
            WHEN sa.ilac_id IS NOT NULL THEN sa.tedarikci_id
            ELSE NULL
          END AS tedarikci_id,
          CASE
+           WHEN kk.parti_id IS NOT NULL THEN kk.birim_maliyet
            WHEN pe.ilac_id IS NOT NULL THEN pe.birim_maliyet
            WHEN sa.ilac_id IS NOT NULL THEN sa.birim_maliyet
            ELSE NULL
          END AS kaynak_birim_maliyet,
          CASE
-           WHEN pe.ilac_id IS NOT NULL THEN 'parti'
+           WHEN kk.parti_id IS NOT NULL OR pe.ilac_id IS NOT NULL THEN 'parti'
            WHEN sa.ilac_id IS NOT NULL THEN 'son_alis'
            ELSE NULL
          END AS eslesme,
          t.firma_adi AS tedarikci_adi
        FROM adaylar a
+       LEFT JOIN kendi_kabul kk
+         ON kk.parti_id = a.parti_id
+        AND kk.ilac_id = a.ilac_id
        LEFT JOIN parti_eslesme pe
          ON pe.ilac_id = a.ilac_id
         AND pe.parti_no = a.parti_no
@@ -223,6 +244,7 @@ function iadeAdaylari(baglanti, subeId, sinir, cagrilan) {
          ON sa.ilac_id = a.ilac_id
        LEFT JOIN tedarikciler t
          ON t.id = CASE
+           WHEN kk.parti_id IS NOT NULL THEN kk.tedarikci_id
            WHEN pe.ilac_id IS NOT NULL THEN pe.tedarikci_id
            WHEN sa.ilac_id IS NOT NULL THEN sa.tedarikci_id
            ELSE NULL
