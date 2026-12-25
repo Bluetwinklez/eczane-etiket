@@ -40,7 +40,8 @@
   const stokYazisi = (r) => [t('{adet} adet · Mal kabul #{no}', { adet: r.stok_adedi, no: r.mal_kabul_id }),
     r.alis_fiyati_bekleyen?.length && t('{n} ürünün katalogdaki alış fiyatı değişmedi', { n: r.alis_fiyati_bekleyen.length })].filter(Boolean).join('. ');
 
-  async function birFatura(api, secim, stok) {
+  // birim: { sor, kutu } — birim yazmayan fatura bir kez sorulur, yanıt bütün seçim için geçerlidir
+  async function birFatura(api, secim, stok, birim = {}) {
     const yol = `/api/faturalar/${secim.id}`;
     const sonuc = (tur, neden = '') => ({ id: secim.id, ad: secim.ad, tur, neden });
     const degisti = () => sonuc('degisti', t('Seçildikten sonra başka biri değiştirmiş; üzerine yazılmadı.'));
@@ -58,12 +59,16 @@
       if (k.olasi_adaylar?.length) nedenler.push(t('Benzer bir fatura var (olası tekrar).'));
       if (nedenler.length) return sonuc('elle', nedenler.join('; '));
       yaziliyor = true;
-      const r = await api.put(yol, { onayla: true, otomatik_stok: stok, kontrol_onay: [], revizyon: secim.revizyon });
+      const r = await api.put(yol, { onayla: true, otomatik_stok: stok, kontrol_onay: [], revizyon: secim.revizyon, ...(birim.sor ? { birim_sor: true, birim_kutu: birim.kutu } : {}) });
       if (r.mal_kabul_id) return sonuc('stok', stokYazisi(r));
       if (r.stok_bekleme_nedeni) return { ...sonuc('bekliyor', r.stok_bekleme_nedeni), kod: r.stok_bekleme_kodu, revizyon: r.revizyon };
       return sonuc('onay');
     } catch (err) {
       if (err.data?.kod === 'revizyon_cakismasi') return degisti();
+      if (err.data?.kod === 'birim_bos' && birim.sor && birim.kutu === undefined) {
+        birim.kutu = Boolean(await birim.sor());
+        return birFatura(api, secim, stok, birim);
+      }
       if (Array.isArray(err.data?.maddeler)) {
         return sonuc('elle', err.data.maddeler.filter((m) => m.sorun).map((m) => m.sorun_baslik || m.baslik).join('; ') || err.message);
       }
@@ -75,18 +80,19 @@
   }
 
   // Sırayla çalışır. Durdurulunca süren fatura biter, kalanlar "calismadi" olarak döner; bir hata diğerlerini durdurmaz.
-  async function calistir(api, secimler, { stok = false, iptalMi = () => false, ilerleme = () => {}, bekle = (ms) => new Promise((coz) => setTimeout(coz, ms)) } = {}) {
+  async function calistir(api, secimler, { stok = false, iptalMi = () => false, ilerleme = () => {}, birimSor, bekle = (ms) => new Promise((coz) => setTimeout(coz, ms)) } = {}) {
     const sonuclar = [];
+    const birim = { sor: birimSor };
     for (const [i, secim] of secimler.entries()) {
       if (iptalMi()) {
         sonuclar.push({ id: secim.id, ad: secim.ad, tur: 'calismadi', neden: t('Durdurulduğu için işlenmedi.') });
         continue;
       }
       ilerleme({ sira: i + 1, toplam: secimler.length, ad: secim.ad });
-      let s = await birFatura(api, secim, stok);
+      let s = await birFatura(api, secim, stok, birim);
       for (let deneme = 0; s.sinir && deneme < 14 && !iptalMi(); deneme++) {
         await bekle(5000);
-        s = await birFatura(api, secim, stok);
+        s = await birFatura(api, secim, stok, birim);
       }
       delete s.sinir;
       sonuclar.push(s);
@@ -206,6 +212,8 @@
         const calis = () => calistir(Api, secimler, {
           stok,
           iptalMi: () => d.iptal,
+          birimSor: () => UI.onay(t('Seçilen faturalarda birim yazmıyor. Miktarlar kutu mu?\nBirimi yazan satırlar değişmez. Birim fiyatı PSF’den yüksek satır kutu sayılmaz.'),
+            { baslik: 'Birim yazmıyor', onayMetni: 'Evet, hepsi kutu', vazgecMetni: 'Hayır, kendim yazacağım' }),
           ilerleme: (i) => { d.ilerleme = i; d.ciz(); }
         });
         // Sayfadan ayrılınca komşu işler gibi: sayfa saklanır, iş sürer, bitince bildirilir.

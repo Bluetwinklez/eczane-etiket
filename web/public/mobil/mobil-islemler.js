@@ -2040,7 +2040,10 @@ window.EczamEklenti = (M) => {
         onayAlaniniCiz(veri);
         const stokNedeni = window.FaturaIslemleri.stokNedeni(veri);
         if (stokNedeni) {
-          onayAlan.insertAdjacentHTML('afterbegin', `<div class="ft-kalem-uyari" data-stok-notu><p>${esc(stokNedeni)}</p>${veri.stok_bekleme_kodu === 'tedarikci_secin' ? '<button type="button" class="hap" data-stok-tedarikci>Tedarikçi seç</button>' : ''}</div>`);
+          onayAlan.insertAdjacentHTML('afterbegin', `<div class="ft-kalem-uyari" data-stok-notu><p>${esc(stokNedeni)}</p>${veri.stok_bekleme_kodu === 'tedarikci_secin' ? '<button type="button" class="hap" data-stok-tedarikci>Tedarikçi seç</button>' : ''}${veri.stok_bekleme_kodu === 'birim_bos' ? '<p>Faturada birim yazmıyorsa miktarlar kutu mu?</p><button type="button" class="hap" data-stok-birim>Evet, hepsi kutu</button>' : ''}</div>`);
+          onayAlan.querySelector('[data-stok-birim]')?.addEventListener('click', () => {
+            if (islem === 'bosta') onaylaGonder(veri.onay_kontrol?.isaretlenen || [], 'bosta', { birim_kutu: true, stogaAl: true });
+          });
           // Aynı onay ve stoğa alma yolundan geçer; tedarikçi orada sorulur
           onayAlan.querySelector('[data-stok-tedarikci]')?.addEventListener('click', () => {
             const sec = onayAlan.querySelector('.ft-stok-sec');
@@ -2135,11 +2138,14 @@ window.EczamEklenti = (M) => {
 
     // Boş SKT karttan sessizce kopyalanmaz: kullanıcı seçer
     const sktBosSor = (err) => window.confirm(`${err.message} Tamam: karttaki tarih kullanılır. İptal: SKT’siz girilir.`);
-    const onaylaGonder = async (kontrolOnay, hataDurumu, tedarikci_secimi, skt_bos_onay, pesin_kaynak) => {
+    // ek: sorulara verilen yanıtlar { birim_kutu, tedarikci_secimi, skt_bos_onay, pesin_kaynak }; stogaAl: onaylı faturada stok kutusu yoktur
+    const onaylaGonder = async (kontrolOnay, hataDurumu, ek = {}) => {
+      const { stogaAl, ...yanitlar } = ek;
+      const yeniden = (yanit) => onaylaGonder(kontrolOnay, hataDurumu, { ...ek, ...yanit });
       durumAyarla('onayliyor');
       try {
-        const otomatik_stok = Boolean(onayAlan.querySelector('.ft-stok-sec')?.checked);
-        const sonuc = await put(`/api/faturalar/${fatura.id}`, { onayla: true, otomatik_stok, tedarikci_sor: true, tedarikci_secimi, skt_bos_sor: true, skt_bos_onay, pesin_sor: true, pesin_kaynak, kontrol_onay: kontrolOnay, revizyon: sonVeri?.revizyon });
+        const otomatik_stok = Boolean(stogaAl || onayAlan.querySelector('.ft-stok-sec')?.checked);
+        const sonuc = await put(`/api/faturalar/${fatura.id}`, { ...yanitlar, onayla: true, otomatik_stok, birim_sor: true, tedarikci_sor: true, skt_bos_sor: true, pesin_sor: true, kontrol_onay: kontrolOnay, revizyon: sonVeri?.revizyon });
         if (sonuc?.mal_kabul_id) toast([`Stoğa ${sonuc.stok_adedi} adet eklendi`, sonuc.pesin_kasadan && 'Peşin ödeme kasadan düşüldü', window.FaturaIslemleri.fiyatKaldi(sonuc)].filter(Boolean).join('. '));
         else if (sonuc?.stok_bekleme_nedeni) toast('Stok bekliyor. ' + sonuc.stok_bekleme_nedeni);
         else toast('Fatura onaylandı');
@@ -2149,15 +2155,21 @@ window.EczamEklenti = (M) => {
         if (acikMi() && !pencere.contains(document.activeElement)) (tekrar.hidden ? kapat : tekrar).focus();
       } catch (err) {
         durumAyarla(hataDurumu);
-        if (err?.kod === 'skt_bos' && skt_bos_onay === undefined) return onaylaGonder(kontrolOnay, hataDurumu, tedarikci_secimi, sktBosSor(err), pesin_kaynak);
-        if (pesinSoruMu(err) && pesin_kaynak === undefined) {
+        if (err?.kod === 'birim_bos' && ek.birim_kutu === undefined && acikMi()) {
+          const birim_kutu = await FE.birimSorAc({ pencere, acici: onayAlan.querySelector('button:not([hidden])'), bilgi: err.data, esc });
+          return birim_kutu === null ? undefined : yeniden({ birim_kutu });
+        }
+        if (err?.kod === 'skt_bos' && ek.skt_bos_onay === undefined) return yeniden({ skt_bos_onay: sktBosSor(err) });
+        if (pesinSoruMu(err) && ek.pesin_kaynak === undefined) {
           const kaynak = await pesinSor(err);
-          return kaynak ? onaylaGonder(kontrolOnay, hataDurumu, tedarikci_secimi, skt_bos_onay, kaynak) : undefined;
+          return kaynak ? yeniden({ pesin_kaynak: kaynak }) : undefined;
         }
         // Seçim penceresinden gelen isteğin hatası o pencerede görünür
-        if (tedarikci_secimi && err?.kod !== 'revizyon_cakismasi') throw err;
-        if (tedarikciSor(err, (secim) => onaylaGonder(kontrolOnay, hataDurumu, secim, skt_bos_onay, pesin_kaynak))) return;
+        if (ek.tedarikci_secimi && err?.kod !== 'revizyon_cakismasi') throw err;
+        if (tedarikciSor(err, (secim) => yeniden({ tedarikci_secimi: secim }))) return;
         toast(hataMesaji(err));
+        // Bildirim balonu açık pencerenin arkasında kalır; tek dokunuşla stoğa almanın hatası pencerede yazar
+        if (stogaAl && acikMi() && err?.kod !== 'revizyon_cakismasi') stogaHatasiGoster(hataMesaji(err), err?.kod);
         if (err?.kod === 'revizyon_cakismasi') {
           await yukle();
           durumAyarla('bosta');

@@ -40,6 +40,12 @@ function istekOlustur({ anahtar, ad, ip }) {
   return { kod };
 }
 
+// Şifreyle giren telefon kendi isteğini geri alır; anahtarı bilmeyen başka cihazın isteğine, onaylı ya da reddedilmiş kayda dokunulmaz
+function istekGeriCek(anahtar) {
+  if (!anahtarGecerli(anahtar)) return false;
+  return db.prepare("DELETE FROM mobil_cihazlar WHERE anahtar_ozet = ? AND durum = 'bekliyor'").run(ozet(anahtar)).changes === 1;
+}
+
 function bekleyenler() {
   eskileriSil();
   return db.prepare("SELECT id, ad, kod, ip, olusturma FROM mobil_cihazlar WHERE durum = 'bekliyor' ORDER BY id").all();
@@ -84,4 +90,4 @@ function kullaniciCihazlariniSil(kullaniciId) {
   return db.prepare('DELETE FROM mobil_cihazlar WHERE kullanici_id = ?').run(kullaniciId).changes;
 }
 
-module.exports = { istekOlustur, bekleyenler, karar, anahtarDurumu, cihazlar, cihazSil, kullaniciCihazlariniSil, anahtarGecerli, ISTEK_OMRU_DK };
+module.exports = { istekOlustur, istekGeriCek, bekleyenler, karar, anahtarDurumu, cihazlar, cihazSil, kullaniciCihazlariniSil, anahtarGecerli, ISTEK_OMRU_DK };

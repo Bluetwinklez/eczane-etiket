@@ -21,6 +21,11 @@
     'Tedarikçiyi seçin': 'Choose the supplier',
     'Nasıl ödendi?': 'How was it paid?',
     'Peşin fatura': 'Paid up front',
+    'Birim yazmıyor': 'Unit is missing',
+    'Faturada birim yazmıyor. Miktarlar kutu mu?': 'The invoice does not show a unit. Are the quantities boxes?',
+    'Faturada birim yazmıyorsa miktarlar kutu mu?': 'If the invoice does not show a unit, are the quantities boxes?',
+    'Evet, hepsi kutu': 'Yes, all are boxes',
+    'Hayır, kendim yazacağım': 'No, I will enter them myself',
     'Kasadan nakit': 'Cash from the till',
     'Banka/kart': 'Bank/card',
     'Sonra belirteceğim': 'I will say later',
@@ -695,6 +700,8 @@
 
   // Birlesik / degiskenli metinler icin kurallar: [desen, uretici]
   const KURALLAR = [
+    [/^Birim yazmayan satırlar: ([\d, ]+)\. Bu satırlardaki miktarlar kutu mu\?$/, (m) => `Rows without a unit: ${m[1]}. Are the quantities in these rows boxes?`],
+    [/^Birim fiyatı PSF’den yüksek satırlar: ([\d, ]+)\. Koli olabilir, kutu sayılmaz; birimini kendiniz yazın\.$/, (m) => `Rows with a unit price above the retail price: ${m[1]}. These may be cartons and are not counted as boxes; enter their unit yourself.`],
     [/^(\d+) ürünün katalogdaki alış fiyatı değişmedi$/, (m) => `Catalogue purchase price not changed for ${m[1]} products`],
     [/^Stoğa (\d+) adet eklendi( · Mal kabul #\d+)?\. (\d+) ürünün katalogdaki alış fiyatı değişmedi$/, (m) => `${m[1]} units added to stock${(m[2] || '').replace('Mal kabul', 'Goods receipt')}. Catalogue purchase price not changed for ${m[3]} products`],
     [/^(\d+) ürünün alış fiyatı yazıldı$/, (m) => `Purchase price saved for ${m[1]} products`],
