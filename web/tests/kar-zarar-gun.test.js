@@ -50,3 +50,42 @@ test('aynı günün farklı saniyelerindeki satış ve iadeler kâr-zararda topl
   yakin(ozet.tahmini_kar, ciro - maliyet, 'asistan kârı satış geneli indirimi düşer');
   yakin(topla(ozet.en_cok_satanlar, (u) => u.tutar), ciro, 'asistanın ürün tutarları tahsil edilen tutardır');
 });
+
+test('mal alımı (tedarik) gideri kâr-zararda ikinci kez düşülmez; net kâr muhasebe özetiyle aynıdır', async () => {
+  for (const [kategori, tutar] of [['kira', 12.34], ['tedarik', 500]]) {
+    assert.equal((await admin.post('/api/giderler', { kategori, tutar, tarih: gun })).status, 201);
+  }
+  const [satir] = (await admin.get(`/api/raporlar/kar-zarar?baslangic=${gun}&bitis=${gun}`)).data;
+  const ozet = (await admin.get(`/api/muhasebe/ozet?baslangic=${gun}&bitis=${gun}`)).data;
+  assert.equal(satir.toplam_gider, 12.34, 'işletme gideri yalnız kiradır');
+  assert.equal(ozet.tedarik_giderleri, 500);
+  yakin(satir.net_kar, ozet.net_kar, 'net kâr');
+});
+
+test('depo bazında kâr iadeleri düşer; toplamı ürün bazında kârla aynıdır', async () => {
+  const depo = Number(db.prepare("INSERT INTO tedarikciler (firma_adi) VALUES ('Deneme İade Deposu')").run().lastInsertRowid);
+  const mk = Number(db.prepare("INSERT INTO mal_kabulleri (sube_id, tedarikci_id, kullanici_id, tarih) VALUES (1, ?, 1, '2026-01-02 10:00:00')").run(depo).lastInsertRowid);
+  db.prepare('INSERT INTO mal_kabul_kalemleri (mal_kabul_id, ilac_id, adet, mf, alis_fiyati, birim_maliyet) VALUES (?, 1, 10, 0, 40, 40)').run(mk);
+  const satis = (tarih) => {
+    const s = Number(db.prepare("INSERT INTO satislar (sube_id, kullanici_id, tarih, ara_toplam, toplam_tutar, odeme_tipi) VALUES (1, 1, ?, 300, 300, 'nakit')").run(tarih).lastInsertRowid);
+    const k = Number(db.prepare("INSERT INTO satis_kalemleri (satis_id, ilac_id, ilac_adi, adet, birim_fiyat, alis_fiyati, ara_toplam) VALUES (?, 1, 'Deneme', 3, 100, 40, 300)").run(s).lastInsertRowid);
+    return { s, k };
+  };
+  const iade = ({ s, k }, tarih, stoga) => {
+    const i = Number(db.prepare("INSERT INTO iadeler (satis_id, sube_id, kullanici_id, tarih, toplam_tutar, odeme_tipi, stoga_alindi) VALUES (?, 1, 1, ?, 100, 'nakit', ?)").run(s, tarih, stoga).lastInsertRowid);
+    db.prepare("INSERT INTO iade_kalemleri (iade_id, satis_kalem_id, ilac_id, ilac_adi, adet, tutar, alis_fiyati) VALUES (?, ?, 1, 'Deneme', 1, 100, 40)").run(i, k);
+  };
+  const ocak = satis('2026-01-10 10:00:00');
+  iade(ocak, '2026-01-31 20:59:59', 1); // 31 Ocak 23.59 İstanbul
+  iade(ocak, '2026-01-31 21:00:00', 0); // 1 Şubat 00.00 İstanbul, stoğa alınmadı
+  const oku = async (rapor, bas, bit) => (await admin.get(`/api/raporlar/${rapor}?baslangic=${bas}&bitis=${bit}`)).data;
+  for (const [bas, bit, beklenen] of [
+    ['2026-01-01', '2026-01-31', { satilan_adet: 3, ciro: 200, maliyet: 80, kar: 120 }],
+    ['2026-02-01', '2026-02-28', { satilan_adet: 0, ciro: -100, maliyet: 0, kar: -100 }]
+  ]) {
+    const depolar = await oku('depo-kar', bas, bit);
+    const { satilan_adet, ciro, maliyet, kar } = depolar.find((d) => d.depo === 'Deneme İade Deposu') || {};
+    assert.deepEqual({ satilan_adet, ciro, maliyet, kar }, beklenen, bas);
+    yakin(topla(depolar, (d) => d.kar), topla(await oku('urun-kar', bas, bit), (u) => u.kar), bas);
+  }
+});
