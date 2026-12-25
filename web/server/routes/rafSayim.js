@@ -19,6 +19,7 @@ const { sqlTurkceKucuk } = require('../aramaMetni');
 const { URUN_SINIRLARI: SINIRLAR } = require('../sabitler');
 const { yardimcilar } = require('./sayimlar');
 const { sayimUyarilari } = require('../geriCagirma');
+const agirIs = require('../agirIs');
 
 const {
   sayimGetir, kapsamSorgusu, sonHareket, sonrakiNet, sktIncelemesiGerekli,
@@ -461,16 +462,7 @@ router.get('/gunluk-rapor', requireRole('admin', 'eczaci'), (req, res) => {
   }]));
 });
 
-router.get('/:id/ilerleme', (req, res) => {
-  const sayim = sayimGetir(req.params.id, req);
-  if (!sayim) return res.status(404).json({ error: 'Sayım bulunamadı' });
-  const yetkili = yoneticiMi(req);
-  const raflar = bolumler(sayim.id, null, { goruntuleyen: req.user, yetkili }).filter((r) => r.durum !== 'iptal');
-  const biten = raflar.filter((r) => r.durum === 'bitti').length;
-  const kalan = raflar.length - biten;
-  const baslangic = sqlZamanMs(sayim.baslangic);
-  const gecenSaniye = baslangic == null ? 0 : Math.max(0, (Date.now() - baslangic) / 1000);
-  const calisanlar = yetkili ? db.prepare(`
+const sayimCalisanlari = (sayimId) => db.prepare(`
     WITH etkinlik AS (
       SELECT kullanici_id, COUNT(*) AS onayli, 0 AS tamamlanan
       FROM sayim_karekodlari WHERE sayim_id = @sayim AND ilac_id IS NOT NULL GROUP BY kullanici_id
@@ -485,7 +477,18 @@ router.get('/:id/ilerleme', (req, res) => {
     SELECT COALESCE(u.ad_soyad, '—') AS ad, SUM(e.onayli) AS onayli, SUM(e.tamamlanan) AS tamamlanan
     FROM etkinlik e LEFT JOIN kullanicilar u ON u.id = e.kullanici_id
     GROUP BY e.kullanici_id ORDER BY ad
-  `).all({ sayim: sayim.id }) : [];
+  `).all({ sayim: sayimId });
+
+router.get('/:id/ilerleme', (req, res) => {
+  const sayim = sayimGetir(req.params.id, req);
+  if (!sayim) return res.status(404).json({ error: 'Sayım bulunamadı' });
+  const yetkili = yoneticiMi(req);
+  const raflar = bolumler(sayim.id, null, { goruntuleyen: req.user, yetkili }).filter((r) => r.durum !== 'iptal');
+  const biten = raflar.filter((r) => r.durum === 'bitti').length;
+  const kalan = raflar.length - biten;
+  const baslangic = sqlZamanMs(sayim.baslangic);
+  const gecenSaniye = baslangic == null ? 0 : Math.max(0, (Date.now() - baslangic) / 1000);
+  const calisanlar = yetkili ? sayimCalisanlari(sayim.id) : [];
   res.json({
     kalan_raf: kalan, toplam_raf: raflar.length,
     tamamlanan_yuzde: raflar.length ? Math.round(100 * biten / raflar.length) : null,
@@ -1500,20 +1503,9 @@ const SKT_ALANLARI = [
   'skt_durumu', 'duzeltme', 'yeniden_sayim', 'yeniden_sayim_nedeni', 'raflar', 'partiler'
 ];
 
-// Sonuç listesi: sayılan, eşit, eksik, fazla, sistemde olmayan, (açık sayımda) hiç sayılmayan ve yeniden sayılması gerekenler
-router.get('/:id/sonuc', (req, res) => {
-  const sayim = sayimGetir(req.params.id, req);
-  if (!sayim) return res.status(404).json({ error: 'Sayım bulunamadı' });
-  const kor = !yoneticiMi(req);
-  const durum = SONUC_DURUMLARI.includes(req.query.durum) ? req.query.durum : 'tumu';
-  if (kor && !['tumu', 'sistemde_yok'].includes(durum)) return res.status(403).json({ error: 'Stok karşılaştırmasını eczacı görür' });
-  const q = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 120).toLocaleLowerCase('tr-TR') : '';
-  const limit = Math.min(200, Math.max(1, Number.parseInt(req.query.limit, 10) || 100));
-  const offset = Math.min(1e9, Math.max(0, Number.parseInt(req.query.offset, 10) || 0));
+// Sonuç ekranı ile sonuç raporu aynı hesabı kullanır.
+function sonucHesapla(sayim, { bugun, kor = false }) {
   const kapali = sayim.durum === 'tamamlandi';
-  const bugun = yerelGun();
-  const urunBul = urunBulucu();
-
   const sayilanlar = sayilanSatirlar(sayim).map((s) => {
     const fark = farkHesapla(s, { kapali });
     const maliyetFarki = Math.round(fark * s.alis_fiyati * 100) / 100;
@@ -1548,7 +1540,7 @@ router.get('/:id/sonuc', (req, res) => {
       yeniden_sayim_gerekli: yenidenSayimGerekli
     };
   });
-  const yoklar = sistemdeYokGruplari(sayim, urunBul);
+  const yoklar = sistemdeYokGruplari(sayim, urunBulucu());
   const { sql: kapsamSql, params: kapsamParams } = kapsamSorgusu(sayim);
   const sayilmayanSql = `${kapsamSql} AND k.sayilan IS NULL AND COALESCE(st.stok, 0) > 0`;
   const sayilmayanSayisi = sayim.durum === 'acik' && !kor ? db.prepare(`SELECT COUNT(*) AS n FROM (${sayilmayanSql})`).get(...kapsamParams).n : 0;
@@ -1560,6 +1552,21 @@ router.get('/:id/sonuc', (req, res) => {
       (SELECT COUNT(*) FROM sayim_barkod_okumalari WHERE sayim_id = @sayim AND ilac_id IS NOT NULL) AS onayli
   `).get({ sayim: sayim.id });
   const okumaSayaclari = { onayli, kontrol: ozet.sistemde_yok_kutu };
+  return { sayilanlar, yoklar, ozet, okumaSayaclari, sayilmayanSql, kapsamParams };
+}
+
+// Sonuç listesi: sayılan, eşit, eksik, fazla, sistemde olmayan, (açık sayımda) hiç sayılmayan ve yeniden sayılması gerekenler
+router.get('/:id/sonuc', (req, res) => {
+  const sayim = sayimGetir(req.params.id, req);
+  if (!sayim) return res.status(404).json({ error: 'Sayım bulunamadı' });
+  const kor = !yoneticiMi(req);
+  const durum = SONUC_DURUMLARI.includes(req.query.durum) ? req.query.durum : 'tumu';
+  if (kor && !['tumu', 'sistemde_yok'].includes(durum)) return res.status(403).json({ error: 'Stok karşılaştırmasını eczacı görür' });
+  const q = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 120).toLocaleLowerCase('tr-TR') : '';
+  const limit = Math.min(200, Math.max(1, Number.parseInt(req.query.limit, 10) || 100));
+  const offset = Math.min(1e9, Math.max(0, Number.parseInt(req.query.offset, 10) || 0));
+  const bugun = yerelGun();
+  const { sayilanlar, yoklar, ozet, okumaSayaclari, sayilmayanSql, kapsamParams } = sonucHesapla(sayim, { bugun, kor });
 
   const araUygun = (...alanlar) => !q || alanlar.some((a) => String(a || '').toLocaleLowerCase('tr-TR').includes(q));
   let satirlar;
@@ -1908,6 +1915,35 @@ router.get('/:id/gecmis', requireRole('admin', 'eczaci'), (req, res) => {
   res.json({ sayim_id: sayim.id, gecmis: satirlar });
 });
 
+// SKT raporu ekranı ile sonuç raporu aynı kutuları ve aralıkları kullanır.
+function sktRaporu(sayim, { bugun, esikler, bolum = null }) {
+  const subeAdi = sayim.sube_adi || db.prepare('SELECT ad FROM subeler WHERE id = ?').get(sayim.sube_id)?.ad || 'Merkez';
+
+  const seriKutular = db.prepare(`
+    SELECT c.ilac_id, COALESCE(i.ad, c.gtin) AS urun_adi, COALESCE(i.barkod, c.gtin) AS barkod,
+           c.gtin, c.seri_no, c.parti_no, c.skt, c.okuma_id,
+           COALESCE(b.ad, '-') AS raf, ? AS sube_adi
+    FROM sayim_karekodlari c
+    LEFT JOIN ilaclar i ON i.id = c.ilac_id
+    LEFT JOIN sayim_bolumleri b ON b.id = c.bolum_id
+    WHERE c.sayim_id = ? ${bolum ? 'AND c.bolum_id = ?' : ''}
+    ORDER BY c.id
+  `).all(subeAdi, sayim.id, ...(bolum ? [bolum.id] : []));
+
+  const serisizKutular = db.prepare(`
+    SELECT o.ilac_id, COALESCE(i.ad, o.barkod) AS urun_adi, COALESCE(i.barkod, o.barkod) AS barkod,
+           NULL AS gtin, NULL AS seri_no, o.parti_no, o.skt, o.okuma_id,
+           COALESCE(b.ad, '-') AS raf, ? AS sube_adi
+    FROM sayim_barkod_okumalari o
+    LEFT JOIN ilaclar i ON i.id = o.ilac_id
+    LEFT JOIN sayim_bolumleri b ON b.id = o.bolum_id
+    WHERE o.sayim_id = ? ${bolum ? 'AND o.bolum_id = ?' : ''}
+    ORDER BY o.id
+  `).all(subeAdi, sayim.id, ...(bolum ? [bolum.id] : []));
+
+  return { subeAdi, rapor: sktGrupla([...seriKutular, ...serisizKutular], { bugun, esikler }) };
+}
+
 // Ayrı SKT raporu: geçmiş, ayarlanabilir gün eşikleri (varsayılan 30/60/90/180), üstü ve belirlenemeyen.
 // Ürün, raf, parti, şube, SKT ve adede göre gruplar; aynı kutuyu (GTIN+seri) asla iki kez saymaz.
 // PDF ve Excel (.xlsx) dışa aktarma yalnız yönetici/eczacı yetkisindedir.
@@ -1936,31 +1972,7 @@ router.get('/:id/skt-raporu', (req, res) => {
     return res.status(400).json({ error: 'SKT gün eşikleri geçersiz (örn. 30,60,90,180; 1–3650 arası en fazla 6 değer).' });
   }
   const bugun = gecerliGun(req.query.bugun) ? req.query.bugun : yerelGun();
-  const subeAdi = sayim.sube_adi || db.prepare('SELECT ad FROM subeler WHERE id = ?').get(sayim.sube_id)?.ad || 'Merkez';
-
-  const seriKutular = db.prepare(`
-    SELECT c.ilac_id, COALESCE(i.ad, c.gtin) AS urun_adi, COALESCE(i.barkod, c.gtin) AS barkod,
-           c.gtin, c.seri_no, c.parti_no, c.skt, c.okuma_id,
-           COALESCE(b.ad, '-') AS raf, ? AS sube_adi
-    FROM sayim_karekodlari c
-    LEFT JOIN ilaclar i ON i.id = c.ilac_id
-    LEFT JOIN sayim_bolumleri b ON b.id = c.bolum_id
-    WHERE c.sayim_id = ? ${bolum ? 'AND c.bolum_id = ?' : ''}
-    ORDER BY c.id
-  `).all(subeAdi, sayim.id, ...(bolum ? [bolum.id] : []));
-
-  const serisizKutular = db.prepare(`
-    SELECT o.ilac_id, COALESCE(i.ad, o.barkod) AS urun_adi, COALESCE(i.barkod, o.barkod) AS barkod,
-           NULL AS gtin, NULL AS seri_no, o.parti_no, o.skt, o.okuma_id,
-           COALESCE(b.ad, '-') AS raf, ? AS sube_adi
-    FROM sayim_barkod_okumalari o
-    LEFT JOIN ilaclar i ON i.id = o.ilac_id
-    LEFT JOIN sayim_bolumleri b ON b.id = o.bolum_id
-    WHERE o.sayim_id = ? ${bolum ? 'AND o.bolum_id = ?' : ''}
-    ORDER BY o.id
-  `).all(subeAdi, sayim.id, ...(bolum ? [bolum.id] : []));
-
-  const rapor = sktGrupla([...seriKutular, ...serisizKutular], { bugun, esikler });
+  const { subeAdi, rapor } = sktRaporu(sayim, { bugun, esikler, bolum });
   const sinifFiltre = typeof req.query.sinif === 'string' && req.query.sinif !== 'tumu' ? req.query.sinif.trim() : '';
   const rafFiltre = typeof req.query.raf === 'string' ? req.query.raf.trim().toLocaleLowerCase('tr-TR') : '';
   const partiFiltre = typeof req.query.parti === 'string' ? req.query.parti.trim().toLocaleLowerCase('tr-TR') : '';
@@ -2043,6 +2055,29 @@ router.get('/:id/skt-raporu', (req, res) => {
   res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
   res.setHeader('Content-Disposition', `attachment; filename="skt-raporu-sayim-${sayim.id}.xlsx"`);
   return res.send(xlsxTampon);
+});
+
+// Tek sonuç raporu (PDF/Excel). Rakamlar bu ekranların hesaplarından gelir; dosya işçide üretilir, kasa beklemez.
+router.get('/:id/sonuc-raporu', requireRole('admin', 'eczaci'), async (req, res) => {
+  const { format } = req.query;
+  if (!['pdf', 'xlsx'].includes(format)) return res.status(400).json({ error: 'Rapor biçimi pdf ya da xlsx olmalı' });
+  const sayim = sayimGetir(req.params.id, req);
+  if (!sayim) return res.status(404).json({ error: 'Sayım bulunamadı' });
+  if (sayim.durum === 'iptal') return res.status(400).json({ error: 'İptal edilen sayımın sonuç raporu alınamaz' });
+  const iptal = new AbortController();
+  const kapandi = () => { if (!res.writableEnded) iptal.abort(); };
+  res.once('close', kapandi);
+  try {
+    const govde = await agirIs.calistir('sayimSonucRaporu',
+      { sayimId: sayim.id, user: { id: req.user.id, rol: req.user.rol, sube_id: req.user.sube_id }, format, bugun: yerelGun() }, { signal: iptal.signal });
+    if (iptal.signal.aborted) return;
+    res.set('Cache-Control', 'no-store').attachment(`sayim-${sayim.id}-sonuc-raporu.${format}`).type(format).send(Buffer.from(govde));
+  } catch (err) {
+    if (iptal.signal.aborted && err.code === 'ABORT_ERR') return;
+    throw err;
+  } finally {
+    res.off('close', kapandi);
+  }
 });
 
 // İkinci sayım: yalnızca fark çıkan ürünlere başlatılır; birinci sayıma eklenmez, ikisi karşılaştırılır.
@@ -2438,3 +2473,5 @@ router.post('/:id/ikinci-sayim/:ilacId/karar', requireRole('admin', 'eczaci'), (
 });
 
 module.exports = router;
+// Sonuç raporu (sayimRaporu.js) ekranların hesaplarını kullanır.
+module.exports.raporKaynaklari = { sonucHesapla, sktRaporu, bolumler, acikKontroller, sayimCalisanlari, kapsamOku, sktFarkAnaliziAcik };

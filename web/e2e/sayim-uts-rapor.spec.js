@@ -50,3 +50,25 @@ test('ÜTS stok dosyası sayımla karşılaştırılır; tanınmayan dosyanın e
   await expect(grup('Adet farklı · 1')).toBeVisible();
   expect(hatalar).toEqual([]);
 });
+
+test('sonuç raporu tek menüden PDF ve Excel olarak iner; menü iptal edilen sayımda görünmez', async ({ page, eczam }) => {
+  const hatalar = [];
+  page.on('pageerror', (e) => hatalar.push(e.message));
+  await girisYap(page.request, eczam);
+  const sayim = await sayimHazirla(page.request, eczam.base);
+  await page.goto(eczam.base + '/#sayim');
+  await page.getByRole('button', { name: 'Devam Et' }).first().click();
+  const menu = page.locator('#sayim-rapor');
+  for (const [ad, uzanti] of [['PDF indir', 'pdf'], ['Excel indir', 'xlsx']]) {
+    if (!await menu.getByRole('link', { name: ad }).isVisible()) await menu.getByText('Sonuç raporu').click();
+    const [dosya] = await Promise.all([page.waitForEvent('download'), menu.getByRole('link', { name: ad }).click()]);
+    expect(dosya.suggestedFilename()).toBe(`sayim-${sayim.id}-sonuc-raporu.${uzanti}`);
+    expect(await dosya.failure()).toBeNull();
+  }
+  expect((await page.request.post(`${eczam.base}/api/sayimlar/${sayim.id}/iptal`, { data: { gerekce: 'Deneme' } })).status()).toBe(200);
+  await page.reload();
+  await page.getByRole('button', { name: 'Görüntüle' }).first().click();
+  await expect(page.getByRole('heading', { name: new RegExp(`Sayım #${sayim.id}`) })).toBeVisible();
+  await expect(menu).toHaveCount(0);
+  expect(hatalar).toEqual([]);
+});

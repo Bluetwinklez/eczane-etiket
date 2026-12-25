@@ -34,7 +34,7 @@ function sktOku(ham) {
 }
 
 function utsListesiCoz(metin) {
-  if (/^PK\x03\x04|^\uFFFD{2}\x11/.test(metin)) return { hata: 'Excel dosyası doğrudan okunamaz. Dosyayı Excel’de CSV olarak kaydedip onu seçin.' };
+  if (metin.startsWith('PK\x03\x04') || metin[2] === '\x11') return { hata: 'Excel dosyası doğrudan okunamaz. Dosyayı Excel’de CSV olarak kaydedip onu seçin.' };
   const tablo = csvAyristir(metin);
   if (!tablo.length) return { hata: 'ÜTS stok dosyası boş' };
   // Başlığın üstünde rapor adı gibi satırlar olabilir

@@ -763,5 +763,6 @@ module.exports = router;
 // Karekodla raf sayımı (rafSayim.js) aynı kapsam, erişim, kör sayım ve hareket sınırı kurallarını kullanır.
 module.exports.yardimcilar = {
   sayimGetir, kapsamSorgusu, sonHareket, sonrakiNet, sktIncelemesiGerekli,
-  taramaArasiHareket, hareketMetni, sayimaEkle, yenidenSayimMesaji, yoneticiRolMu, korSayimAktifMi, sayimSurumArtir, islemGecmisiYaz, tamamlamaEngelleri
+  taramaArasiHareket, hareketMetni, sayimaEkle, yenidenSayimMesaji, yoneticiRolMu, korSayimAktifMi, sayimSurumArtir, islemGecmisiYaz, tamamlamaEngelleri,
+  seriKarsilastir, utsKarsilastir, ITS_DURUMLARI, UTS_DURUMLARI
 };

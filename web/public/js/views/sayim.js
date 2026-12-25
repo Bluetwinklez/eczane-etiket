@@ -604,6 +604,10 @@
         <h3 style="margin:0">Sayım #${s.id} ${DURUM[s.durum]}</h3>
         <span class="form-ipucu" style="margin:0">${kapsamMetni(s.kapsam)} · ${UI.tarih(s.baslangic)}</span>
         <div class="spacer"></div>
+        ${!kor && s.durum !== 'iptal' ? `<details class="satir-menu islem-menu" id="sayim-rapor" data-kaydirirken-konumla><summary>${WebDil.t('Sonuç raporu')}</summary><div class="satir-menu-liste">
+          <a class="dugme secondary" href="/api/raf-sayim/${s.id}/sonuc-raporu?format=pdf" download>${WebDil.t('PDF indir')}</a>
+          <a class="dugme secondary" href="/api/raf-sayim/${s.id}/sonuc-raporu?format=xlsx" download>${WebDil.t('Excel indir')}</a>
+        </div></details>` : ''}
         ${acik && !kor ? '<button class="danger secondary" id="sayim-iptal">İptal Et</button><button id="sayim-tamamla">Farkları Onayla ve Stoğu Güncelle</button>' : ''}
       </div>
       ${s.durum === 'tamamlandi' && s.onay_zamani ? `<p class="form-ipucu">Onaylayan: ${UI.esc(s.onaylayan_adi || '-')} · ${UI.tarih(s.onay_zamani)}</p>` : ''}

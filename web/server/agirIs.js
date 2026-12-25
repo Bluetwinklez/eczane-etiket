@@ -604,6 +604,7 @@ if (!isMainThread && workerData?.hafif) {
     ['pdfMetin', () => (_baglanti, veri) => require('./faturaBelge').pdfMetniCikar(veri.veri)],
     // E-postadan gelen faturalar: ileti ve ZIP eklerinin açılması
     ['epostaEkleri', () => (_baglanti, veri) => require('./epostaMime').ekleriCikar(veri.veri)],
+    ['sayimSonucRaporu', () => require('./sayimRaporu').agirIs],
     ['alisRaporCikti', () => {
       // Paket modülü (eArsiv, eFatura) iş bağlamından önce yüklenir; açılış yazmaları salt okunur bağlantıya gitmez.
       require('./muhasebePaketi');

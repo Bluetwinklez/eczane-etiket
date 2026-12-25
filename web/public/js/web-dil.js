@@ -421,6 +421,7 @@ const WebDil = (() => {
     "En fazla 7 MB büyüklüğünde bir İTS dosyası seçin": "Select an ITS file of up to 7 MB",
     "Tıbbi cihazları ÜTS stok dosyasıyla karşılaştır": "Compare medical devices with ÜTS inventory file",
     "CSV dosyasında başlık satırı, ürün numarası ve seri ya da lot numarası olmalı.": "The CSV file needs a header row, a product number and a serial or lot number.",
+    "Sonuç raporu": "Result report",
     "ÜTS stok dosyası": "ÜTS stock file",
     "{n} tıbbi cihaz kutusu İTS’de aranmadı; ÜTS dosyasıyla karşılaştırın.": "{n} medical device boxes were not looked up in ITS; compare them with an ÜTS file.",
     "Adet farklı": "Quantity differs",
