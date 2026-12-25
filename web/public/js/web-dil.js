@@ -2229,7 +2229,7 @@ const WebDil = (() => {
     "Çoklu belge": "Several documents",
     "Fatura durumu hızlı filtreleri": "Invoice status quick filters",
     "Ödeme hızlı filtreleri": "Payment quick filters",
-    "Ödenmemiş (vadeli + haftalık)": "Unpaid (credit + weekly)",
+    "Ödenmemiş": "Unpaid",
     "Bu hafta ödenecek": "Due this week",
     "Alış faturası": "Purchase invoice",
     "İade faturası": "Return invoice",

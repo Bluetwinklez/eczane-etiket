@@ -611,7 +611,7 @@
   const ODEME_SEKLI = { pesin: ['ok', 'Peşin'], vadeli: ['warn', 'Vadeli'], haftalik: ['operasyon-mavi', 'Haftalık'], belirsiz: ['muted', 'Belirsiz'] };
   const ODEME_SEKLI_KAYNAK = { ubl: 'e-Fatura', ocr: 'Okunan metin', tedarikci_varsayilan: 'Tedarikçi varsayılanı', kullanici: 'Elle seçildi' };
   const SIRALAR = [['tarih', 'Tarih'], ['tedarikci', 'Tedarikçi'], ['fatura_no', 'Fatura no'], ['toplam', 'Toplam'], ['kdv_haric', 'KDV hariç'], ['kdv', 'KDV'], ['kalem', 'Kalem sayısı'], ['durum', 'Durum']];
-  const ODEME_HIZLI = [['odenmemis_vadeli', 'Ödenmemiş (vadeli + haftalık)'], ['bu_hafta', 'Bu hafta ödenecek'], ['gecikmis', 'Gecikmiş']];
+  const ODEME_HIZLI = [['odenmemis_vadeli', 'Ödenmemiş'], ['bu_hafta', 'Bu hafta ödenecek'], ['gecikmis', 'Gecikmiş']];
   const odemeSekliRozeti = (x) => {
     const [sinif, ad] = ODEME_SEKLI[x.odeme_sekli] || ODEME_SEKLI.belirsiz;
     const kaynak = ODEME_SEKLI_KAYNAK[x.odeme_sekli_kaynak];

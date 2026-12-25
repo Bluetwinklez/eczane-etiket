@@ -87,7 +87,7 @@
     'Ödenmemiş': 'Unpaid',
     'Stoğa alınan': 'In stock',
     'Kontrol bekleyen fatura yok.': 'No invoices to review.',
-    'Ödenmemiş vadeli fatura yok.': 'No unpaid credit invoices.',
+    'Ödenmemiş fatura yok.': 'No unpaid invoices.',
     'Stoğa alınmış fatura yok.': 'No invoices added to stock.',
     'Aramaya uyan fatura yok.': 'No invoices match the search.',
     'Tüm faturaları göster': 'Show all invoices',
