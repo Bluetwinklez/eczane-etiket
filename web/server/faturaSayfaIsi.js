@@ -18,7 +18,8 @@ const ayar = {
   gerekenBellekAcik: 250 * MB,
   bellekYoklamaMs: 15 * 1000,
   bellekEnCokMs: 30 * 60 * 1000,
-  bosBellek: () => os.freemem(),
+  // macOS önbelleği boş saymaz: os.freemem() orada hep düşük çıkar ve okuma hiç başlamazdı; Mac'te beklenmez
+  bosBellek: () => (process.platform === 'darwin' ? os.totalmem() : os.freemem()),
   surecDosyasi: path.join(__dirname, 'faturaSayfaSureci.js')
 };
 const hata = (code, ileti) => Object.assign(new Error(ileti), { code });
