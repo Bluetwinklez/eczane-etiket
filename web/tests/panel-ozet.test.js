@@ -93,3 +93,18 @@ test('günün özeti yerel gece satışlarını, tekil reçeteleri ve parçalı 
   assert.equal((await kasiyer.get('/api/satislar/panel-ozet')).data.tahsilat, null);
   assert.equal((await admin.put('/api/ayarlar', { kor_kapanis: false })).status, 200);
 });
+
+test('panel ozeti: bugunku iade tutari eczaci icin gelir, kasiyer icin gelmez', async () => {
+  const eczaci = await girisliIstemci(sunucu.base, 'eczaci');
+  const once = (await eczaci.get('/api/satislar/panel-ozet')).data;
+  const satis = (await eczaci.post('/api/satislar', { kalemler: [{ ilac_id: 1, adet: 1 }] })).data;
+  db.prepare(`INSERT INTO iadeler (satis_id, sube_id, toplam_tutar, odeme_tipi, stoga_alindi, neden, tarih)
+    VALUES (?, 1, 61.75, 'nakit', 0, 'diger', datetime('now'))`).run(satis.id);
+  const sonra = (await eczaci.get('/api/satislar/panel-ozet')).data;
+  assert.equal(Math.round((sonra.bugun_iade - once.bugun_iade) * 100) / 100, 61.75);
+  const bugun = sonra.gunluk[sonra.gunluk.length - 1];
+  // Ana sayfa "Net" = bugünkü ciro - bugünkü iade (telefon ana sayfasıyla aynı formül)
+  assert.ok(bugun.toplam >= sonra.bugun_iade);
+  const kasiyerOzet = (await kasiyer.get('/api/satislar/panel-ozet')).data;
+  assert.equal(kasiyerOzet.bugun_iade, null);
+});
