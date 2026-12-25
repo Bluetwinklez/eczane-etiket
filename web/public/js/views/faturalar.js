@@ -2886,9 +2886,44 @@
       UI.toast(mesaj, 'error');
       container.querySelector('#fa-kontrol')?.scrollIntoView({ block: 'start' });
     };
+    // Kayıt mükerrer diye reddedildiyse hangi faturayla çakıştığı bağlantısıyla yazılır (sunucu yalnız kendi şubesinden döner).
+    // Hiçbir şeyi kaydedilmemiş boş taslak listede kalmasın diye silinmesi önerilir; silme yalnız düğmeyle yapılır.
+    const cakismaGoster = (adaylar) => {
+      const bosTaslak = kayitli() && f.kaynak === 'elle' && f.durum === 'bekliyor' && !f.kalemler.length && !f.sayfa_sayisi
+        && !(f.ozgun_belgeler || []).length && !f.fatura_no && !f.tedarikci_ad && !f.toplam;
+      const kutu = document.createElement('div');
+      kutu.id = 'fa-cakisma';
+      kutu.className = 'card';
+      kutu.setAttribute('role', 'alert');
+      kutu.style.cssText = 'margin-bottom:12px;border-left:4px solid var(--warning);display:flex;gap:10px;align-items:center;flex-wrap:wrap';
+      kutu.innerHTML = `<span>Bu fatura daha önce girilmiş:</span>${adaylar.slice(0, 3).map((a) =>
+        `<a href="#faturalar?fatura=${Number(a.id)}" data-cakisan="${Number(a.id)}">${UI.esc([a.fatura_no || `#${Number(a.id)}`, a.tarih && UI.tarih(a.tarih)].filter(Boolean).join(' · '))}</a>`).join('')}
+        ${bosTaslak ? '<button type="button" class="secondary" data-taslak-sil>Taslağı sil</button>' : ''}`;
+      kutu.addEventListener('click', UI.kilitli(async (e) => {
+        const bag = e.target.closest('[data-cakisan]');
+        if (bag) {
+          e.preventDefault();
+          if (kaydedilmemisVar() && !(await UI.onay('Bu faturada kaydedilmemiş değişiklik var. Diğer faturayı açarsanız yazdıklarınız kaybolur.', { baslik: 'Kaydedilmemiş değişiklik', onayMetni: 'Kaydetmeden aç', vazgecMetni: 'Faturada kal', tehlikeli: true }))) return;
+          view.acik = Number(bag.dataset.cakisan);
+        } else if (e.target.closest('[data-taslak-sil]')) {
+          try {
+            await Api.del(`/api/faturalar/${f.id}`, { revizyon: f.revizyon });
+          } catch (err) {
+            UI.toast(err.message, 'error');
+            return;
+          }
+          view.acik = null;
+          UI.toast('Taslak silindi', 'success');
+        } else return;
+        view.render(view.kok || container).catch((err) => UI.toast(err.message, 'error'));
+      }));
+      form.prepend(kutu);
+      kutu.scrollIntoView({ block: 'nearest' });
+    };
     form.addEventListener('submit', UI.kilitli(async (e) => {
       e.preventDefault();
       if (kaydediliyor || kilitli || !formAktifMi()) return;
+      form.querySelector('#fa-cakisma')?.remove();
       // Adı yazılmamış dolu satır kaydederken atılmasın; önce adı istenir
       const adsiz = satirlarEl().find((tr) => bos(deger(tr, 'urun_adi')) && ['barkod', 'miktar', 'birim_fiyat', 'tutar'].some((a) => !bos(deger(tr, a))));
       if (adsiz) {
@@ -2974,6 +3009,7 @@
           // Duzeltmelerden sonra yeni bir sorun cikti: liste sunucunun gordugu haliyle yenilenir (formdaki yazilanlar kalir)
           if (err.data && Array.isArray(err.data.maddeler)) kontrolCiz(err.data.maddeler);
           else onayDurumu();
+          if (err.data?.kod === 'kesin_mukerrer' && err.data.adaylar?.length) cakismaGoster(err.data.adaylar);
         }
         return;
       }

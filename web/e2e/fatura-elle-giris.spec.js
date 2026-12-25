@@ -435,3 +435,67 @@ test('fatura kalemini böl ve sonra birleştir tutar toplamını ve odak geçiş
   await expect(satirlar.nth(0)).toHaveClass(/fa-secili/);
   expect(hatalar).toEqual([]);
 });
+
+test('elle girişte mükerrer reddedilince çakışan fatura bağlantısıyla yazılır; yalnız boş taslak düğmeyle silinir', async ({ page, eczam }) => {
+  await girisYap(page.request, eczam);
+  const db = eczam.veritabani;
+  const bugun = db.prepare("SELECT date('now') AS g").get().g;
+  const asil = Number(db.prepare(`INSERT INTO faturalar (sube_id, kaynak, durum, tedarikci_ad, fatura_no, tarih, toplam, para_birimi)
+    VALUES (1, 'elle', 'onaylandi', 'Sentetik Mükerrer Deposu', 'FAB-ELLE-0003', ?, 120, 'TRY')`).run(bugun).lastInsertRowid);
+  const sayi = () => db.prepare('SELECT COUNT(*) AS n FROM faturalar').get().n;
+  const yaz = async () => {
+    const form = page.locator('#fa-form');
+    await form.locator('[name=fatura_no]').fill('fab-elle-0003');
+    await (await bolumunuAc(form.locator('[name=tarih]'))).fill(bugun);
+    await (await bolumunuAc(form.locator('[name=toplam]'))).fill('120');
+    await form.getByRole('button', { name: 'Kaydet', exact: true }).click();
+  };
+  const kutu = page.locator('#fa-cakisma');
+  const baglanti = kutu.getByRole('link', { name: /FAB-ELLE-0003 · \d{2}\.\d{2}\.\d{4}/ });
+
+  // Silinen taslağın numarası yeniden verilebilir: aynı adres yeniden yüklensin diye önce boş sayfaya geçilir
+  const ac = async (id) => {
+    await page.goto('about:blank');
+    await page.goto(`${eczam.base}/#faturalar?fatura=${id}`);
+  };
+
+  // Yeni formda kayıt açılmaz: bağlantı görünür, silinecek taslak yoktur, yazılanlar durur
+  await page.goto(eczam.base + '/#faturalar');
+  await page.locator('#fa-ekle > summary').click();
+  await page.locator('#fa-elle').click();
+  await expect(page.locator('#fa-form [name=tedarikci_ad]')).toBeFocused();
+  await yaz();
+  await expect(baglanti).toBeVisible();
+  await expect(kutu.getByRole('button', { name: 'Taslağı sil' })).toHaveCount(0);
+  await expect(page.locator('#fa-form [name=fatura_no]')).toHaveValue('fab-elle-0003');
+  expect(sayi()).toBe(1);
+
+  // Listede kalmış boş taslak: silme önerilir ama basılmadan silinmez
+  const { id } = await (await page.request.post(eczam.base + '/api/faturalar/elle', { data: {} })).json();
+  await ac(id);
+  if (await page.locator('#fa-elle-gir').count()) await page.locator('#fa-elle-gir').click();
+  await yaz();
+  await expect(baglanti).toBeVisible();
+  expect(sayi()).toBe(2);
+  await kutu.getByRole('button', { name: 'Taslağı sil' }).click();
+  await expect(page.locator('#fa-liste-kart')).toBeVisible();
+  expect(db.prepare('SELECT id FROM faturalar ORDER BY id').all().map((x) => x.id)).toEqual([asil]);
+
+  // İçine bir şey kaydedilmiş taslakta silme önerilmez
+  const dolu = await (await page.request.post(eczam.base + '/api/faturalar/elle', { data: { tedarikci_ad: 'Sentetik Mükerrer Deposu' } })).json();
+  await ac(dolu.id);
+  if (await page.locator('#fa-elle-gir').count()) await page.locator('#fa-elle-gir').click();
+  await yaz();
+  await expect(baglanti).toBeVisible();
+  await expect(kutu.getByRole('button', { name: 'Taslağı sil' })).toHaveCount(0);
+  await baglanti.click();
+  await page.getByRole('button', { name: 'Kaydetmeden aç' }).click();
+  await expect(page.locator('#fa-form [name=fatura_no]')).toHaveValue('FAB-ELLE-0003');
+
+  // Başka şubedeki aynı belge çakışma sayılmaz ve yanıtta görünmez
+  db.prepare("INSERT OR IGNORE INTO subeler (id, ad) VALUES (2, 'Sentetik Şube')").run();
+  db.prepare('UPDATE faturalar SET sube_id = 2 WHERE id = ?').run(asil);
+  const yeni = await (await page.request.post(eczam.base + '/api/faturalar/elle', { data: {} })).json();
+  const r = await page.request.put(`${eczam.base}/api/faturalar/${yeni.id}`, { data: { fatura_no: 'FAB-ELLE-0003', tarih: bugun, toplam: 120, onayla: false, revizyon: yeni.revizyon } });
+  expect(r.status(), await r.text()).toBe(200);
+});
