@@ -434,6 +434,14 @@ const UI = (function () {
     kutu.hidden = !kapali;
     kutu.innerHTML = kapali ? `<p class="pos-cari-bilgi kasa-uyarisi" role="status">${esc(metin ? WebDil.t(metin) : kasaMetni())}</p>` : '';
   }
+  // Sunucu bilgisayarının saati geride kalmışsa: yalnız uyarır, işlem engellenmez
+  function saatUyarisi(kutu, geride) {
+    if (!kutu) return;
+    kutu.hidden = !geride;
+    kutu.innerHTML = geride
+      ? `<p class="pos-cari-bilgi kasa-uyarisi" role="alert">${esc(WebDil.t('Bilgisayarın tarihi geride görünüyor: şimdi {simdi}, en son kayıt {son}. Satış ve kasa kayıtları yanlış tarihle yazılır. Windows tarih ve saat ayarını kontrol edin.', { simdi: tarih(geride.simdi), son: tarih(geride.son_kayit) }))}</p>`
+      : '';
+  }
   // Ekran açılırken bir kez sorulur (barkod okutmada istek atılmaz)
   function kasaUyarisiYukle(kutu, metin) {
     if (!kutu) return;
@@ -459,5 +467,5 @@ const UI = (function () {
   const BULUT_EKSIGI = 'Son bulut kopyasında {n} dosya eksik: {belge} reçete/rapor belgesi, {fatura} fatura aslı.';
   const yedekEksikleri = (y) => [yedekEksigi(y.eksik_dosya), yedekEksigi(y.bulut_eksik_dosya, BULUT_EKSIGI)].filter(Boolean);
 
-  return { yedekEksigi, yedekEksikleri, kasaUyarisi, kasaUyarisiYukle, kasaMetni, kasaGunu, toast, esc, tekSefer, kilitli, tl, tarih, yuzde, bugun, openModal, closeModal, vazgecSor, pencereOdagi, onay, secim, sktBosSor, pesinKaynakSor, bilgi, kayitCakismasi, sor, confirmSil, temaAktifMi, temaDegistir, aramaSeedOku, URUN_TIPLERI, RECETE_TURLERI, karekodaBenziyor, karekodSorgula, stogaGonder, stokHareketi };
+  return { yedekEksigi, yedekEksikleri, kasaUyarisi, saatUyarisi, kasaUyarisiYukle, kasaMetni, kasaGunu, toast, esc, tekSefer, kilitli, tl, tarih, yuzde, bugun, openModal, closeModal, vazgecSor, pencereOdagi, onay, secim, sktBosSor, pesinKaynakSor, bilgi, kayitCakismasi, sor, confirmSil, temaAktifMi, temaDegistir, aramaSeedOku, URUN_TIPLERI, RECETE_TURLERI, karekodaBenziyor, karekodSorgula, stogaGonder, stokHareketi };
 })();

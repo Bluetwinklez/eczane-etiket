@@ -1,0 +1,1 @@
+- Sunucu bilgisayarının tarihi geride kalmışsa (örneğin BIOS pili bitince) Satış ve Kasa Kapanışı ekranları uyarır; satış engellenmez.

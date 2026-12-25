@@ -100,6 +100,7 @@ test('390 px ve klavyeyle zam hazırlığı, onaylı sipariş ve fiyat aktarım�
   await page.locator('#fl-dosya').setInputFiles({ name: 'sentetik-fiyat.csv', mimeType: 'text/csv', buffer: Buffer.from('Barkod;PSF\n9900000012345;22.03\n') });
   await expect(page.locator('#fl-farklar')).toContainText(ad);
   await page.locator('#fl-uygula').click();
+  await page.getByRole('button', { name: 'Fiyatları değiştir' }).click();
   await expect.poll(() => vt.prepare('SELECT satis_fiyati FROM ilaclar WHERE id=?').get(urun).satis_fiyati).toBe(22.03);
   await page.getByRole('link', { name: 'Zam günü hazırlığına dön' }).click();
   await page.locator('#zam-tarih').fill(tarih);

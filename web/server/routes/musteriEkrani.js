@@ -72,6 +72,7 @@ kasa.get('/anahtar', requireRole('admin', 'eczaci'), (req, res) => {
 // Anahtar tabletin adres satirinda gorunur; ele gecen anahtarla sinirsiz baglanti acilip sunucu yorulmasin diye
 // sube basina ayni anda en fazla bu kadar ekran baglanabilir (bir eczanede 1-3 ekran olur).
 const EN_FAZLA_EKRAN = 10;
+const NABIZ_MS = 5000; // musteri-ekrani.js 3 nabiz (15 sn) gelmezse ekrani bosaltir
 const akis = express.Router();
 akis.get('/', (req, res) => {
   const sube = anahtardanSube(String(req.query.anahtar || ''));
@@ -83,7 +84,8 @@ akis.get('/', (req, res) => {
   res.write(`data: ${JSON.stringify(durumlar.get(sube.id) || { durum: 'bos', kalemler: [], toplam: 0, sube: sube.ad })}\n\n`);
   if (!dinleyiciler.has(sube.id)) dinleyiciler.set(sube.id, new Set());
   dinleyiciler.get(sube.id).add(res);
-  const nabiz = setInterval(() => res.write(': nabiz\n\n'), 25000);
+  // Yorum satiri sayfada gorunmez: ekran sunucunun yasadigini anlasin diye adli olay
+  const nabiz = setInterval(() => res.write('event: nabiz\ndata: 1\n\n'), NABIZ_MS);
   req.on('close', () => {
     clearInterval(nabiz);
     dinleyiciler.get(sube.id).delete(res);
