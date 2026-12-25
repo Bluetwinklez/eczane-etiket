@@ -114,7 +114,7 @@ const Api = (function () {
     kisaSureli,
     post: (url, body) => yaz('POST', url, body),
     put: (url, body) => yaz('PUT', url, body),
-    del: (url) => yaz('DELETE', url),
+    del: (url, body) => yaz('DELETE', url, body),
     downloadUrl: (url) => url,
     girisSayfasinaGit,
     oturumAcildi,

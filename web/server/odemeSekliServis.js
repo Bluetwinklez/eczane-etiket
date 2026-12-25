@@ -287,7 +287,7 @@ function acikBorclar(subeId) {
     });
   }
   const vknTed = new Map([...ted.values()].filter((t) => t.vergi_no).map((t) => [t.vergi_no, t]));
-  const islenmemis = db.prepare(`SELECT id FROM faturalar WHERE sube_id = ? AND iptal_tarihi IS NULL AND ${SAYILAN_BELGE}
+  const islenmemis = db.prepare(`SELECT id FROM faturalar WHERE sube_id = ? AND iptal_tarihi IS NULL AND ters_islem_hareket_id IS NULL AND ${SAYILAN_BELGE}
     AND durum IN ('okundu', 'kontrol', 'onaylandi') AND toplam > 0 AND COALESCE(odeme_sekli, 'belirsiz') <> 'pesin'`).all(subeId);
   for (const { id } of islenmemis) {
     if (bagliFaturalar.has(id)) continue;
@@ -358,11 +358,12 @@ function odemeTakvimi(subeId, { bugun = yerelGun(), hafta = 4, yakinGun = 3 } = 
 
 // Liste süzgeci: ödeme durumuna uyan fatura kimlikleri
 const ODEME_DURUM_SUZGECLERI = ['odenmemis_vadeli', 'bu_hafta', 'gecikmis'];
+// 'odenmemis_vadeli' ("Ödenmemiş"): ödeme şekli ne olursa olsun, belirsiz dahil, borcu açık her fatura. Anahtar adı değişmedi.
 function odemeDurumuFaturalari(subeId, suzgec, bugun = yerelGun()) {
   const { borclar } = acikBorclar(subeId);
   const haftaSonu = OS.gunEkle(OS.haftaBasi(bugun), 6);
   const uygun = borclar.filter((k) => k.fatura_id && (
-    suzgec === 'odenmemis_vadeli' ? ['vadeli', 'haftalik'].includes(k.odeme_sekli)
+    suzgec === 'odenmemis_vadeli' ? true
       : suzgec === 'bu_hafta' ? k.vade && k.vade >= bugun && k.vade <= haftaSonu
         : suzgec === 'gecikmis' ? k.vade && k.vade < bugun : false));
   return [...new Set(uygun.map((k) => k.fatura_id))];

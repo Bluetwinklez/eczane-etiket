@@ -246,3 +246,32 @@ test('360 px: uzun fatura numarası bölünse de tutar tek satırda kalır', asy
     expect(tasan, adres).toBeLessThanOrEqual(360);
   }
 });
+
+test('toplamı tutmadan onaylanan faturada "Stoğa al" nedeni yazar ve toplamın düzeltildiği formu açar', async ({ page, eczam }) => {
+  const db = eczam.veritabani;
+  const ekle = (sql, ...p) => Number(db.prepare(sql).run(...p).lastInsertRowid);
+  const urun = ekle("INSERT INTO ilaclar (ad, barkod, alis_fiyati, satis_fiyati) VALUES ('Sentetik Toplam Ürünü', '8690000000012', 110, 150)");
+  ekle("INSERT INTO tedarikciler (firma_adi, vergi_no) VALUES ('Sentetik Toplam Deposu', '7700000002')");
+  // KDV hariç yanlış (320 + 30 ≠ 330): sunucu bu faturayı stoğa almaz
+  const id = ekle(`INSERT INTO faturalar (sube_id, kaynak, durum, tedarikci_ad, tedarikci_vkn, fatura_no, tarih, para_birimi, kdv_haric, kdv, toplam)
+    VALUES (1, 'elle', 'onaylandi', 'Sentetik Toplam Deposu', '7700000002', 'TOP-0001', date('now', '-1 day'), 'TRY', 320, 30, 330)`);
+  ekle(`INSERT INTO fatura_kalemleri (fatura_id, sira, urun_adi, barkod, ilac_id, miktar, birim, birim_fiyat, tutar, kdv_orani, kdv_tutari, skt)
+    VALUES (?, 1, 'Sentetik Toplam Ürünü', '8690000000012', ?, 3, 'KUTU', 100, 300, 10, 30, '2035-01-01')`, id, urun);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(eczam.base + '/mobil/#/faturalar');
+  await satirlar(page).filter({ hasText: 'TOP-0001' }).locator('.fl-ac').tap();
+  const pencere = page.locator('.ft-kalem-pencere').first();
+  await pencere.getByRole('button', { name: 'Stoğa al' }).tap();
+  const hata = pencere.locator('[data-stoga-hata]');
+  await expect(hata).toContainText('KDV hariç toplamı ve KDV tutarı genel toplamla uyuşmuyor');
+  await expect(hata).toBeInViewport();
+  expect(db.prepare('SELECT mal_kabul_id FROM faturalar WHERE id = ?').get(id).mal_kabul_id).toBeNull();
+  await hata.getByRole('button', { name: 'Toplamı düzelt' }).tap();
+  const form = page.getByRole('dialog', { name: 'Fatura bilgileri' });
+  const matrah = form.locator('[name="kdv_haric"]');
+  await expect(matrah).toBeFocused();
+  await matrah.fill('300');
+  await form.getByRole('button', { name: 'Kaydet' }).tap();
+  await expect(pencere.getByRole('button', { name: 'Faturayı onayla' })).toBeVisible();
+  expect(db.prepare('SELECT kdv_haric, durum FROM faturalar WHERE id = ?').get(id)).toMatchObject({ kdv_haric: 300 });
+});
