@@ -65,6 +65,24 @@ for (const [rol, etiket] of [['admin', 'Yönetici'], ['eczaci', 'Eczacı'], ['ka
   });
 }
 
+test('alt sekmeler hiçbir genişlikte sayfayı yana taşırmaz', async ({ page, eczam }) => {
+  await girisYap(page.request, eczam);
+  for (const sayfa of ['sistem', 'kullanicilar', 'vardiya']) {
+    await page.goto(`${eczam.base}/#${sayfa}`);
+    await expect(page.locator('#nav > a').first()).toBeVisible();
+    const tasanlar = [];
+    for (let genislik = 1240; genislik <= 1320; genislik += 1) {
+      await page.setViewportSize({ width: genislik, height: 800 });
+      const tasma = await page.evaluate(() => new Promise((bitti) => {
+        const kare = globalThis.requestAnimationFrame;
+        kare(() => kare(() => kare(() => bitti(document.documentElement.scrollWidth - window.innerWidth))));
+      }));
+      if (tasma > 0) tasanlar.push(genislik);
+    }
+    expect(tasanlar, sayfa).toEqual([]);
+  }
+});
+
 test('kasiyer yetkisiz ve bilinmeyen adresler için ayrı bildirim alır', async ({ page, eczam }) => {
   await rolleGir(page, eczam, 'kasiyer');
   for (const [sayfa, mesaj] of [

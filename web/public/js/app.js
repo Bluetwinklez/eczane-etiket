@@ -315,12 +315,12 @@ function altSekmeTasmaAyarla() {
   ozet?.classList.remove('aktif-grup');
   ozet?.removeAttribute('aria-current');
 
-  if (nav.scrollWidth <= nav.clientWidth + 1) return;
+  if (nav.scrollWidth <= nav.clientWidth) return;
 
   // Sığmayan bağlantıları sağdan sola "Diğer" listesine taşı
   diger.hidden = false;
   const tasinabilir = () => [...nav.querySelectorAll(':scope > a.alt-sekme')];
-  while (nav.scrollWidth > nav.clientWidth + 1) {
+  while (nav.scrollWidth > nav.clientWidth) {
     const ogeler = tasinabilir();
     if (!ogeler.length) break;
     const son = ogeler.at(-1);
