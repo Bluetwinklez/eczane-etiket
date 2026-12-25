@@ -5,6 +5,31 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.140]
+
+- Müşteri ekranında bağlantı kopunca eski sepet yaklaşık 15 saniye sonra silinir, "Bağlantı bekleniyor" yazar; bağlantı gelince kendiliğinden döner.
+- Sunucu bilgisayarının tarihi geride kalmışsa (örneğin BIOS pili bitince) Satış ve Kasa Kapanışı ekranları uyarır; satış engellenmez.
+- Etiketler sayfasında fiyat listesinden toplu fiyat değiştirmeden önce özet gösterilip onay istenir; hemen ardından "Geri al" ile eski fiyatlara dönülebilir.
+
+### Düzeltildi
+
+- Fotoğraftan okunan iskontolu faturalarda KDV hariç toplam artık iskonto düşülmüş olarak okunuyor; faturadaki tutarlar bunu doğrulamıyorsa eskisi gibi bırakılıyor.
+- Depo ödemesinde kaldırdığınız "Kasadan ödendi" işareti, tarih, ödeme şekli ya da işlem türü değişince kendiliğinden geri gelmiyor.
+- Muhasebe özetinde "Alış faturaları (n)" adedi artık belge sayar; geri alınıp yeniden stoğa alınan fatura bir kez sayılır. Tutarlar değişmez.
+- Muhasebe ekranının "Diğer" menüsüne yönetici için "Geçen ayın tek sayfalık özeti (PDF)" bağlantısı eklendi.
+- Masaüstü ana sayfadaki "Bugünkü Ciro" kartında o gün iade varsa "İade … · Net …" satırı görünür; net tutar kasadaki "Toplam Ciro" ile aynıdır.
+- Elle girilen veya fotoğrafla okunan faturanın önizlemesi "Fatura önizleme" başlığını taşır; e-fatura önizlemesi eski başlığıyla kalır.
+- Elle girilen fatura daha önce girilmiş diye reddedilirse hangi faturayla çakıştığı bağlantısıyla yazıyor; boş kalan taslak "Taslağı sil" düğmesiyle silinebiliyor.
+- Faturalardaki "Ödenmemiş" süzgeci artık ödeme şekli "Belirsiz" olanlar dahil borcu açık bütün faturaları gösteriyor. Ters işlemle kapatılan fatura ödeme takviminde borç görünmüyor.
+- Aynı fatura iki pencerede ya da telefonda açıkken yazdıklarınız artık silinmiyor: neyin değiştiği gösterilir, satırlar iki yerde de değiştiyse hangisinin kalacağını siz seçersiniz.
+- Form açıkken oturum kapanırsa şifrenizi aynı ekranda girip kaldığınız yerden devam edersiniz. Başka kullanıcı girerse yazılanlar silinir; hiçbir kayıt kendiliğinden gönderilmez.
+- Telefonda "Stoğa al" reddedilirse neden artık fatura penceresinde yazıyor. Toplamlar tutmuyorsa "Toplamı düzelt" düğmesi düzeltme formunu açıyor.
+
+### Eklendi
+
+- Peşin fatura stoğa ya da cariye işlenirken nasıl ödendiği soruluyor: kasadan nakit, banka/kart ya da sonra belirteceğim. Kasadan nakit seçilirse tutar bugünün kasasından düşer; stok girişi geri alınınca kasa da düzelir.
+- "Sonra belirteceğim" denen ödemenin kaynağı, Tedarikçiler sayfasındaki cari hesapta "Nasıl ödendi?" düğmesinden tamamlanıyor.
+
 ## [1.14.139]
 
 ### Düzeltildi
