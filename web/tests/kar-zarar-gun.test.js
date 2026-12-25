@@ -50,3 +50,14 @@ test('aynı günün farklı saniyelerindeki satış ve iadeler kâr-zararda topl
   yakin(ozet.tahmini_kar, ciro - maliyet, 'asistan kârı satış geneli indirimi düşer');
   yakin(topla(ozet.en_cok_satanlar, (u) => u.tutar), ciro, 'asistanın ürün tutarları tahsil edilen tutardır');
 });
+
+test('mal alımı (tedarik) gideri kâr-zararda ikinci kez düşülmez; net kâr muhasebe özetiyle aynıdır', async () => {
+  for (const [kategori, tutar] of [['kira', 12.34], ['tedarik', 500]]) {
+    assert.equal((await admin.post('/api/giderler', { kategori, tutar, tarih: gun })).status, 201);
+  }
+  const [satir] = (await admin.get(`/api/raporlar/kar-zarar?baslangic=${gun}&bitis=${gun}`)).data;
+  const ozet = (await admin.get(`/api/muhasebe/ozet?baslangic=${gun}&bitis=${gun}`)).data;
+  assert.equal(satir.toplam_gider, 12.34, 'işletme gideri yalnız kiradır');
+  assert.equal(ozet.tedarik_giderleri, 500);
+  yakin(satir.net_kar, ozet.net_kar, 'net kâr');
+});

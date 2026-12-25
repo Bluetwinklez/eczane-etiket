@@ -184,7 +184,8 @@ router.get('/kar-zarar', (req, res) => {
 
   const satisSatirlari = db.prepare(sql).all(...params);
 
-  const giderKosullar = [];
+  // Mal alimi (tedarik) gideri satis maliyetinde zaten vardir; muhasebe ozeti gibi ikinci kez dusulmez
+  const giderKosullar = ["kategori <> 'tedarik'"];
   const giderParams = [];
   if (req.query.baslangic) {
     giderKosullar.push('tarih >= ?');
@@ -198,7 +199,7 @@ router.get('/kar-zarar', (req, res) => {
     giderKosullar.push('sube_id = ?');
     giderParams.push(subeId);
   }
-  const giderWhere = giderKosullar.length ? ' WHERE ' + giderKosullar.join(' AND ') : '';
+  const giderWhere = ' WHERE ' + giderKosullar.join(' AND ');
   const giderSatirlari = db
     .prepare(`SELECT tarih, SUM(tutar) AS toplam_gider FROM giderler${giderWhere} GROUP BY tarih`)
     .all(...giderParams);
