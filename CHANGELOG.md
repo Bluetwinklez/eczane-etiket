@@ -5,6 +5,27 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.142]
+
+### Düzeltildi
+
+- Hediye çeki ve özel sigortayla ödenen satışın bir kısmı iade edilince kasada 1 kuruşluk hayali nakit farkı oluşuyordu; düzeltildi.
+- Muhasebe CSV dosyalarında kuruşlu tutarlar artık virgülle yazılıyor; Excel 12.5 TL'yi tarih sanmıyor. PDF raporlarda uzun küsuratlı tutar görünmüyor.
+- CSV ve PDF raporlarında (reçete, kontrollü ilaç, iade, karekod defteri, işlem kaydı) saatler 3 saat geri yazılıyordu; gece yarısından sonraki satış bir önceki güne düşüyordu. Dosyadaki saat artık ekrandakiyle aynı.
+- Mal fazlalı ürün depoya iade edilince tutar artık alış tutarıyla kuruşu kuruşuna aynı; tamamı iade edilen faturadan borç ya da alacak artmıyor.
+- Depoya iadede parti numarası yazılmamış ürün artık alındığı depoda ve alındığı fiyatla görünüyor; önceden aynı ürünün son alındığı depo ve son fiyatı kullanılıyordu.
+- Gece yarısından sonra açılan sipariş ve emanet, sipariş formunda ve emanet mutabakatında bir önceki günle yazılıyordu; düzeltildi.
+- Birim yazmayan basılı faturada artık her satıra tek tek birim yazmak gerekmiyor: onaylarken "Miktarlar kutu mu?" diye bir kez soruluyor, "Evet, hepsi kutu" deyince fatura onaylanıp stoğa giriyor. Bekleyen faturalarda aynı düğme nedenin yanında; birim fiyatı PSF'den yüksek satır koli olabileceği için kutu sayılmıyor.
+- Gün sonu özetinde en çok satan ürünlerin tutarı artık sepet indirimi düşülmüş gerçek satış tutarıdır.
+- Kontrollü ilaç defterinde geçmiş bir dönem seçilince bakiye sütunu yanlış çıkıyordu; artık o günkü gerçek stoğu gösteriyor.
+- Ana sayfadaki "Tahmini kâr" sepet indirimini düşmüyordu; indirimli satışta kâr olduğundan yüksek görünüyordu, düzeltildi.
+- Telefonda kullanıcı adı ve şifreyle girilince o telefonun bekleyen bağlantı isteği kendiliğinden kalkıyor; bilgisayarda boşuna "Telefon bağlanmak istiyor" bildirimi kalmıyor ve istekler birikmiyor.
+
+### Eklendi
+
+- Tedarikçi hesabına aynı fatura numarasıyla elle ikinci kez borç yazılırken program artık soruyor; onay vermezseniz borç eklenmiyor.
+- Yüzdeyle toplu fiyat değişikliği artık sonuç penceresindeki "Geri al" düğmesiyle geri alınabiliyor; sonradan değişen fiyatlara ve geçmiş satışlara dokunulmuyor.
+
 ## [1.14.141]
 
 ### Düzeltildi
