@@ -102,6 +102,7 @@ module.exports = defineConfig({
       'kayit-cakismasi.spec.js',
       'surum-notlari.spec.js',
       'raf-sayim-web.spec.js',
+      'sayim-uts-rapor.spec.js',
       'fatura-kamera.spec.js',
       'denetim-pos-kasa.spec.js',
       'ortak-arayuz-denetimi.spec.js',

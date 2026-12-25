@@ -1224,8 +1224,8 @@ router.post('/:id/okumalar', (req, res) => {
           AND k.bolum_id = sayim_karekodlari.bolum_id AND k.okuma_id = sayim_karekodlari.okuma_id
           AND k.tur IN ('katalogda_yok', 'kapsam_disi') AND k.durum = 'acik')
     `);
-    const barkodEkle = db.prepare(`INSERT INTO sayim_barkod_okumalari (sayim_id, okuma_id, bolum_id, barkod, ilac_id, kullanici_id)
-      VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(sayim_id, okuma_id) DO NOTHING`);
+    const barkodEkle = db.prepare(`INSERT INTO sayim_barkod_okumalari (sayim_id, okuma_id, bolum_id, barkod, parti_no, skt, ilac_id, kullanici_id)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(sayim_id, okuma_id) DO NOTHING`);
     const barkodOku = db.prepare('SELECT okuma_id, ilac_id FROM sayim_barkod_okumalari WHERE sayim_id = ? AND okuma_id = ?');
     const sinir = sonHareket();
     const kalemOku = db.prepare('SELECT sayilan, yeniden_sayim, yeniden_sayim_nedeni FROM sayim_kalemleri WHERE sayim_id = ? AND ilac_id = ?');
@@ -1270,7 +1270,7 @@ router.post('/:id/okumalar', (req, res) => {
         }
         if (!yeni) onceki = seriOku.get(sayim.id, temel.gtin, k.seri_no) || seriOkumaIdOku.get(sayim.id, o.id);
       } else {
-        yeni = barkodEkle.run(sayim.id, o.id, bolum?.id ?? null, k ? k.barkod : duzBarkod, ilacId, req.user.id).changes > 0;
+        yeni = barkodEkle.run(sayim.id, o.id, bolum?.id ?? null, k ? k.barkod : duzBarkod, temel.parti_no, temel.skt, ilacId, req.user.id).changes > 0;
         if (!yeni) onceki = barkodOku.get(sayim.id, o.id);
       }
       if (yeni && ilacId) sayimaEkle(sayim, ilacId, 1, sinir, req.user.id);
@@ -1951,7 +1951,7 @@ router.get('/:id/skt-raporu', (req, res) => {
 
   const serisizKutular = db.prepare(`
     SELECT o.ilac_id, COALESCE(i.ad, o.barkod) AS urun_adi, COALESCE(i.barkod, o.barkod) AS barkod,
-           NULL AS gtin, NULL AS seri_no, NULL AS parti_no, NULL AS skt, o.okuma_id,
+           NULL AS gtin, NULL AS seri_no, o.parti_no, o.skt, o.okuma_id,
            COALESCE(b.ad, '-') AS raf, ? AS sube_adi
     FROM sayim_barkod_okumalari o
     LEFT JOIN ilaclar i ON i.id = o.ilac_id

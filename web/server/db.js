@@ -25,7 +25,7 @@ const db = new Proxy(baseDb, { get(target, key) {
 
 // Sema surumu: tablo, sutun, dizin, gorunum, tetikleyici veya baslangic verisi degistiginde artirilir.
 // Mevcut veritabani ayni surumdeyse her acilista yuzlerce DDL ve tablo taramasi tekrarlanmaz.
-const SEMA_SURUMU = 39;
+const SEMA_SURUMU = 40;
 // WAL dosyası denetim noktasından sonra en çok 16 MiB'a kısaltılır (yalnız dosya veritabanında).
 if (dbPath !== ':memory:') baseDb.exec('PRAGMA journal_size_limit = 16777216');
 
@@ -1292,6 +1292,7 @@ db.exec('CREATE INDEX IF NOT EXISTS idx_mal_kabul_fatura ON mal_kabulleri(fatura
 db.exec('CREATE INDEX IF NOT EXISTS idx_mal_kabul_kalem_fatura ON mal_kabul_kalemleri(fatura_kalem_id) WHERE fatura_kalem_id IS NOT NULL');
 sutunEkleGerekirse('sayimlar', 'tur', "TEXT NOT NULL DEFAULT 'adet' CHECK (tur IN ('adet', 'karekod'))");
 sutunEkleGerekirse('sayimlar', 'its_stok_listesi', 'TEXT');
+sutunEkleGerekirse('sayimlar', 'uts_stok_listesi', 'TEXT');
 // Sayimdan sonra, sayim kapatilmadan once olan stok hareketleri (satis, mal kabul) kapanista hesaba katilir:
 // hareket_sinir = urun sayildigi andaki son stok hareketi; sonraki_hareket = kapanista bulunan net fark
 sutunEkleGerekirse('sayim_kalemleri', 'hareket_sinir', 'INTEGER');
@@ -2401,6 +2402,9 @@ db.exec(`
   `);
   sutunEkleGerekirse('sayim_karekodlari', 'bolum_id', 'INTEGER REFERENCES sayim_bolumleri(id) ON DELETE SET NULL');
   sutunEkleGerekirse('sayim_karekodlari', 'okuma_id', 'TEXT');
+  // SEMA_SURUMU 40: seri numarası taşımayan karekodun lotu ve SKT'si (ÜTS'de lotla izlenen tıbbi cihazlar)
+  sutunEkleGerekirse('sayim_barkod_okumalari', 'parti_no', 'TEXT');
+  sutunEkleGerekirse('sayim_barkod_okumalari', 'skt', 'TEXT');
   db.exec(`CREATE INDEX IF NOT EXISTS idx_sayim_karekodlari_bolum ON sayim_karekodlari (bolum_id);
     CREATE INDEX IF NOT EXISTS idx_sayim_barkod_okumalari_bolum ON sayim_barkod_okumalari (bolum_id);`);
   sutunEkleGerekirse('sayimlar', 'onaylayan_id', 'INTEGER REFERENCES kullanicilar(id) ON DELETE SET NULL');

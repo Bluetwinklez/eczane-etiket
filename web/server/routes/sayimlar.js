@@ -10,6 +10,7 @@ const { sktDurumu } = require('../sayimKarsilastir');
 const { gecerliGun, yerelGun } = require('../zaman');
 const { gtinAnahtar } = require('../its');
 const { itsListesiCoz } = require('./its');
+const { utsListesiCoz, utsKiyasla } = require('../utsStokKiyas');
 const { sendCsv } = require('../export');
 const { URUN_TIPLERI, URUN_SINIRLARI: SINIRLAR } = require('../sabitler');
 
@@ -420,7 +421,7 @@ router.get('/:id', (req, res) => {
   const ozet = kor ? { toplam_urun: hamOzet.toplam_urun, sayilan_urun: hamOzet.sayilan_urun } : hamOzet;
   const toplam = sayfali ? db.prepare(`SELECT COUNT(*) AS n FROM (${gorunenSql})`).get(...gorunenParametreler).n : urunler.length;
   const sktInceleme = !kor && sayim.durum === 'acik' && sktIncelemesiGerekli(sayim.id);
-  res.json({ ...sayim, kor, its_stok_listesi: undefined, its_listesi_var: Boolean(sayim.its_stok_listesi), kapsam: sayim.kapsam ? JSON.parse(sayim.kapsam) : null, urunler, ozet, toplam, skt_inceleme: sktInceleme,
+  res.json({ ...sayim, kor, its_stok_listesi: undefined, its_listesi_var: Boolean(sayim.its_stok_listesi), uts_stok_listesi: undefined, uts_listesi_var: Boolean(sayim.uts_stok_listesi), kapsam: sayim.kapsam ? JSON.parse(sayim.kapsam) : null, urunler, ozet, toplam, skt_inceleme: sktInceleme,
     geri_cagirma: !kor && sayim.durum === 'acik' ? sayimUyarilari(sayim.id, sayim.sube_id) : [] });
 });
 
@@ -476,12 +477,15 @@ const ITS_DURUMLARI = { eslesen: 'Eşleşen', rafta_var: 'Rafta var, İTS’de y
 function seriKarsilastir(sayim, liste) {
   const { sql, params } = kapsamSorgusu(sayim);
   const katalog = new Map(db.prepare(sql + ' AND i.barkod IS NOT NULL').all(...params).map((u) => [gtinAnahtar(u.barkod), u.ad]));
-  const raf = db.prepare('SELECT gtin, seri_no, parti_no, skt FROM sayim_karekodlari WHERE sayim_id = ? ORDER BY id').all(sayim.id);
+  const raf = db.prepare(`SELECT c.gtin, c.seri_no, c.parti_no, c.skt, i.urun_tipi FROM sayim_karekodlari c
+    LEFT JOIN ilaclar i ON i.id = c.ilac_id WHERE c.sayim_id = ? ORDER BY c.id`).all(sayim.id);
   const anahtar = (k) => JSON.stringify([k.gtin, k.seri_no]);
   const its = new Map(liste.filter((k) => !sayim.kapsam || katalog.has(k.gtin)).map((k) => [anahtar(k), k]));
-  const sonuc = { eslesen: [], rafta_var: [], its_var: [], kapsam_disi: liste.length - its.size };
-  for (const k of raf) {
+  const sonuc = { eslesen: [], rafta_var: [], its_var: [], kapsam_disi: liste.length - its.size, tibbi_cihaz: 0 };
+  for (const { urun_tipi: tip, ...k } of raf) {
     const durum = its.delete(anahtar(k)) ? 'eslesen' : 'rafta_var';
+    // Tıbbi cihaz İTS'de değil ÜTS'de izlenir: İTS dosyasında olmaması fark sayılmaz
+    if (durum === 'rafta_var' && tip === 'medikal') { sonuc.tibbi_cihaz++; continue; }
     sonuc[durum].push({ ...k, ilac_adi: katalog.get(k.gtin) || null });
   }
   for (const k of its.values()) sonuc.its_var.push({ ...k, ilac_adi: katalog.get(k.gtin) || null });
@@ -513,6 +517,65 @@ router.get('/:id/its-karsilastir', (req, res) => {
   sendCsv(res, `sayim-its-${sayim.id}.csv`, satirlar, [
     { alan: 'durum', baslik: 'Durum' }, { alan: 'ilac_adi', baslik: 'Ürün' }, { alan: 'gtin', baslik: 'GTIN' },
     { alan: 'seri_no', baslik: 'Seri no' }, { alan: 'parti_no', baslik: 'Parti no' }, { alan: 'skt', baslik: 'SKT' }
+  ]);
+});
+
+const UTS_DURUMLARI = {
+  adet_farkli: 'Adet farklı', skt_farkli: 'SKT farklı', sayimda_var: 'Sayımda var, ÜTS’de yok', uts_var: 'ÜTS’de var, sayımda yok',
+  lot_okunmadi: 'Lot numarası okunmadı', eslesen: 'Eşleşen'
+};
+
+// Yerel ÜTS defteri (uts_bildirimleri) satış bildirimidir, stok tutmaz; karşılaştırma yalnız yüklenen dosyayla yapılır.
+function utsKarsilastir(sayim, { kayitlar, gtin_disi: gtinDisi }) {
+  const { sql, params } = kapsamSorgusu(sayim);
+  const katalog = new Map(db.prepare(sql + ' AND i.barkod IS NOT NULL').all(...params).map((u) => [gtinAnahtar(u.barkod), u]));
+  const liste = kayitlar.filter((k) => !sayim.kapsam || katalog.has(k.gtin));
+  const utste = new Set(liste.map((k) => k.gtin));
+  const okunan = db.prepare(`
+    SELECT c.gtin, c.seri_no, c.parti_no, c.skt, 1 AS adet, c.ilac_id FROM sayim_karekodlari c WHERE c.sayim_id = @sayim
+    UNION ALL
+    SELECT ltrim(o.barkod, '0'), NULL, o.parti_no, o.skt, COUNT(*), o.ilac_id FROM sayim_barkod_okumalari o
+      WHERE o.sayim_id = @sayim GROUP BY ltrim(o.barkod, '0'), o.parti_no, o.skt, o.ilac_id`).all({ sayim: sayim.id });
+  const okunanAdet = new Map();
+  for (const k of okunan) if (k.ilac_id) okunanAdet.set(k.ilac_id, (okunanAdet.get(k.ilac_id) || 0) + k.adet);
+  // Elle yazılan ya da düz barkodla eklenen adedin lotu bilinmez
+  for (const u of katalog.values()) {
+    const elle = (u.sayilan || 0) - (okunanAdet.get(u.id) || 0);
+    if (elle > 0) okunan.push({ gtin: gtinAnahtar(u.barkod), seri_no: null, parti_no: null, skt: null, adet: elle, ilac_id: u.id });
+  }
+  const tipler = new Map([...katalog.values()].map((u) => [u.id, u.urun_tipi]));
+  const raf = [];
+  let bilinmeyen = 0;
+  for (const k of okunan) {
+    // İlaç ÜTS'de aranmaz; katalogda olmayan kodun cihaz olup olmadığı bilinemez
+    if (tipler.get(k.ilac_id) === 'medikal' || utste.has(k.gtin)) raf.push(k);
+    else if (!k.ilac_id) bilinmeyen += k.adet;
+  }
+  return { ...utsKiyasla(raf, liste, (gtin) => katalog.get(gtin)?.ad || null), kapsam_disi: kayitlar.length - liste.length, bilinmeyen, gtin_disi: gtinDisi };
+}
+
+router.post('/:id/uts-karsilastir', (req, res) => {
+  if (!duzNesneMi(req.body)) return res.status(400).json({ error: 'Geçersiz istek gövdesi' });
+  const sayim = sayimGetir(req.params.id, req);
+  if (!sayim) return res.status(404).json({ error: 'Sayım bulunamadı' });
+  if (sayim.durum === 'iptal') return res.status(400).json({ error: 'İptal edilen sayım karşılaştırılamaz' });
+  if (typeof req.body.metin !== 'string') return res.status(400).json({ error: 'ÜTS stok dosyası gerekli' });
+  const cozum = utsListesiCoz(req.body.metin);
+  if (cozum.hata) return res.status(400).json({ error: cozum.hata });
+  db.prepare('UPDATE sayimlar SET uts_stok_listesi = ? WHERE id = ?').run(JSON.stringify(cozum), sayim.id);
+  res.json(utsKarsilastir(sayim, cozum));
+});
+
+router.get('/:id/uts-karsilastir', (req, res) => {
+  const sayim = sayimGetir(req.params.id, req);
+  if (!sayim) return res.status(404).json({ error: 'Sayım bulunamadı' });
+  if (!sayim.uts_stok_listesi || sayim.durum === 'iptal') return res.status(404).json({ error: 'Karşılaştırma dosyası bulunamadı' });
+  const sonuc = utsKarsilastir(sayim, JSON.parse(sayim.uts_stok_listesi));
+  if (req.query.format !== 'csv') return res.json(sonuc);
+  sendCsv(res, `sayim-uts-${sayim.id}.csv`, Object.entries(UTS_DURUMLARI).flatMap(([alan, durum]) => sonuc[alan].map((k) => ({ ...k, durum }))), [
+    { alan: 'durum', baslik: 'Durum' }, { alan: 'ilac_adi', baslik: 'Ürün' }, { alan: 'gtin', baslik: 'Ürün no' },
+    { alan: 'seri_no', baslik: 'Seri no' }, { alan: 'parti_no', baslik: 'Lot no' }, { alan: 'sayilan', baslik: 'Sayılan' },
+    { alan: 'uts_adet', baslik: 'ÜTS adedi' }, { alan: 'skt', baslik: 'Sayılan SKT' }, { alan: 'uts_skt', baslik: 'ÜTS SKT' }
   ]);
 });
 
@@ -672,7 +735,7 @@ router.post('/:id/tamamla', (req, res) => {
     try { db.exec('ROLLBACK'); } catch { /* İşlem zaten kapanmış olabilir. */ }
     return res.status(500).json({ error: 'Sayım tamamlanamadı' });
   }
-  res.json({ ...db.prepare('SELECT * FROM sayimlar WHERE id = ?').get(sayim.id), its_stok_listesi: undefined, geri_cagirma: sayimUyarilari(sayim.id, sayim.sube_id) });
+  res.json({ ...db.prepare('SELECT * FROM sayimlar WHERE id = ?').get(sayim.id), its_stok_listesi: undefined, uts_stok_listesi: undefined, geri_cagirma: sayimUyarilari(sayim.id, sayim.sube_id) });
 });
 
 router.post('/:id/iptal', (req, res) => {
@@ -693,7 +756,7 @@ router.post('/:id/iptal', (req, res) => {
     try { db.exec('ROLLBACK'); } catch { /* İşlem zaten kapanmış olabilir. */ }
     throw err;
   }
-  res.json({ ...db.prepare('SELECT * FROM sayimlar WHERE id = ?').get(sayim.id), its_stok_listesi: undefined });
+  res.json({ ...db.prepare('SELECT * FROM sayimlar WHERE id = ?').get(sayim.id), its_stok_listesi: undefined, uts_stok_listesi: undefined });
 });
 
 module.exports = router;

@@ -614,6 +614,12 @@
         <div class="toolbar"><input type="file" id="sayim-its-dosya" accept=".csv,.txt,.tsv,text/csv,text/plain">
         <button type="button" class="secondary" id="sayim-its-karsilastir">${WebDil.t('Karşılaştır')}</button></div>
         <div id="sayim-its-sonuc"></div>
+        <details id="sayim-uts" ${s.uts_listesi_var ? 'open' : ''}><summary>${WebDil.t('Tıbbi cihazları ÜTS stok dosyasıyla karşılaştır')}</summary>
+          <p class="form-ipucu">${WebDil.t('CSV dosyasında başlık satırı, ürün numarası ve seri ya da lot numarası olmalı.')}</p>
+          <div class="toolbar"><input type="file" id="sayim-uts-dosya" aria-label="${WebDil.t('ÜTS stok dosyası')}" accept=".csv,.txt,.tsv,text/csv,text/plain">
+          <button type="button" class="secondary" id="sayim-uts-karsilastir">${WebDil.t('Karşılaştır')}</button></div>
+          <div id="sayim-uts-sonuc"></div>
+        </details>
       </div>` : ''}
 
       ${
@@ -644,6 +650,7 @@
       itsSonuc.innerHTML = `
         <p>${WebDil.t('Karşılaştırma İTS bildirimi oluşturmaz.')}</p>
         ${veri.kapsam_disi ? `<p>${WebDil.t('Sayım kapsamı dışında kalan kutular')} ${veri.kapsam_disi}</p>` : ''}
+        ${veri.tibbi_cihaz ? `<p>${WebDil.t('{n} tıbbi cihaz kutusu İTS’de aranmadı; ÜTS dosyasıyla karşılaştırın.', { n: veri.tibbi_cihaz })}</p>` : ''}
         <p><a class="hap-link" href="${itsUrl}?format=csv">${WebDil.t('CSV indir')}</a>
           <a class="hap-link" href="#kamu-baglanti" data-its-elle>${WebDil.t('Elle bildirim formunu aç')}</a></p>
         ${Object.entries(gruplar).map(([alan, etiket]) => `<details ${alan === 'eslesen' ? '' : 'open'}>
@@ -665,6 +672,48 @@
       catch (err) { UI.toast(err.message, 'error'); }
       finally { dugme.disabled = false; }
     }));
+    const utsSonuc = container.querySelector('#sayim-uts-sonuc');
+    const utsUrl = `/api/sayimlar/${s.id}/uts-karsilastir`;
+    function utsSonucuCiz(veri) {
+      if (!utsSonuc?.isConnected) return;
+      const gruplar = {
+        adet_farkli: 'Adet farklı', skt_farkli: 'SKT farklı', sayimda_var: 'Sayımda var, ÜTS’de yok', uts_var: 'ÜTS’de var, sayımda yok',
+        lot_okunmadi: 'Lot numarası okunmadı', eslesen: 'Eşleşen'
+      };
+      const esc = (v) => UI.esc(v || '—');
+      const tarihler = (v) => (v ? v.split(', ').map((g) => UI.tarih(g)).join(', ') : '—');
+      const notlar = [
+        [veri.kapsam_disi, 'Sayım kapsamı dışında kalan ÜTS kaydı: {n}'],
+        [veri.bilinmeyen, '{n} kutu katalogda olmadığı ya da kapsam dışı kaldığı için karşılaştırılmadı.'],
+        [veri.gtin_disi, 'Ürün numarası barkod olmayan {n} ÜTS kaydı karşılaştırılmadı.']
+      ].filter(([n]) => n);
+      utsSonuc.innerHTML = `
+        <p>${WebDil.t('Karşılaştırma ÜTS bildirimi oluşturmaz.')}</p>
+        ${notlar.map(([n, metin]) => `<p>${WebDil.t(metin, { n })}</p>`).join('')}
+        <p><a class="hap-link" href="${utsUrl}?format=csv">${WebDil.t('CSV indir')}</a></p>
+        ${Object.entries(gruplar).filter(([alan]) => alan !== 'lot_okunmadi' || veri[alan].length).map(([alan, etiket]) => `<details ${alan === 'eslesen' || !veri[alan].length ? '' : 'open'}>
+          <summary>${WebDil.t(etiket)} · ${veri[alan].length}</summary>
+          <div class="tablo-kaydir"><table><thead><tr><th>${WebDil.t('Ürün')}</th><th>${WebDil.t('Seri / Lot')}</th><th class="num">${WebDil.t('Sayılan')}</th><th class="num">${WebDil.t('ÜTS adedi')}</th><th>${WebDil.t('Sayılan SKT')}</th><th>${WebDil.t('ÜTS SKT')}</th></tr></thead>
+          <tbody>${veri[alan].slice(0, 100).map((k) => `<tr><td>${esc(k.ilac_adi)}<br><small>${esc(k.gtin)}</small>${alan === 'uts_var' && k.lotsuz ? `<br><small>${WebDil.t('Bu üründen {n} kutu lotsuz sayıldı', { n: k.lotsuz })}</small>` : ''}</td><td>${esc([k.seri_no, k.parti_no].filter(Boolean).join(' / '))}</td><td class="num">${k.sayilan}</td><td class="num">${k.uts_adet ?? '—'}</td><td>${tarihler(k.skt)}</td><td>${tarihler(k.uts_skt)}</td></tr>`).join('')}</tbody></table></div>
+          ${veri[alan].length > 100 ? `<p>${WebDil.t('Tüm kayıtlar CSV dosyasında yer alır.')}</p>` : ''}
+        </details>`).join('')}`;
+    }
+    container.querySelector('#sayim-uts-karsilastir')?.addEventListener('click', UI.kilitli(async (e) => {
+      const dugme = e.currentTarget;
+      const dosya = container.querySelector('#sayim-uts-dosya').files[0];
+      if (!dosya || dosya.size > 7 * 1024 * 1024) return UI.toast(WebDil.t('En fazla 7 MB büyüklüğünde bir ÜTS dosyası seçin'), 'error');
+      dugme.disabled = true;
+      try {
+        // Excel'in Türkçe CSV'si UTF-8 değildir; başlıklar bozulursa sütunlar tanınmaz
+        const ham = await dosya.arrayBuffer();
+        let metin;
+        try { metin = new TextDecoder('utf-8', { fatal: true }).decode(ham); } catch { metin = new TextDecoder('windows-1254').decode(ham); }
+        utsSonucuCiz(await Api.post(utsUrl, { metin }));
+      } catch (err) { UI.toast(err.message, 'error'); }
+      finally { dugme.disabled = false; }
+    }));
+    if (s.uts_listesi_var && utsSonuc) Api.get(utsUrl).then(utsSonucuCiz).catch((err) => UI.toast(err.message, 'error'));
+
     if (s.its_listesi_var && itsSonuc) Api.get(itsUrl).then(itsSonucuCiz).catch((err) => UI.toast(err.message, 'error'));
 
     const ozetCiz = () => {
@@ -811,6 +860,7 @@
           if (k.yeniden_sayim) await yukle(offset);
           else await ozetiYenile();
           if (s.its_listesi_var || itsSonuc?.querySelector('a')) itsSonucuCiz(await Api.get(itsUrl));
+          if (utsSonuc?.querySelector('a')) utsSonucuCiz(await Api.get(utsUrl));
           if (k.yeniden_sayim) return UI.toast(k.yeniden_sayim_mesaji, 'error');
           UI.toast(k.zaten_sayildi ? 'Bu kutu zaten sayıldı' : `${k.ilac_adi}: ${k.sayilan}`, k.zaten_sayildi ? '' : 'success');
           return;
