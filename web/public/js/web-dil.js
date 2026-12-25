@@ -652,6 +652,7 @@ const WebDil = (() => {
     "kesinti geri ödemesi": "deduction refund",
     "Dağıt": "Allocate",
     "Geri al": "Undo",
+    "{n} ürünün fiyatı güncellendi.": "Price updated for {n} products.",
     "Bu fatura zaten borç yazılmış, yine de eklensin mi?": "This invoice is already recorded as debt. Add it anyway?",
     "Yine de ekle": "Add anyway",
     "SGK ödemesi kaydı yok": "No SGK payments recorded",

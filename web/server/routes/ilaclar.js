@@ -648,20 +648,21 @@ router.post('/toplu-fiyat', requireRole('admin', 'eczaci'), (req, res) => {
   const asan = degisiklikler.find((d) => d.yeni_satis > EN_YUKSEK_FIYAT || d.yeni_alis > EN_YUKSEK_FIYAT);
   if (asan) return res.status(400).json({ error: `"${asan.ad}" için yeni fiyat 10 milyon TL sınırını aşıyor` });
 
+  const kayitlar = []; // "Geri al" icin fiyat_gecmisi satirlari (/api/fiyat-listesi/geri-al)
   db.exec('BEGIN IMMEDIATE');
   try {
     const guncelle = db.prepare('UPDATE ilaclar SET satis_fiyati = ?, alis_fiyati = ? WHERE id = ?');
     const gecmis = db.prepare('INSERT INTO fiyat_gecmisi (ilac_id, eski_fiyat, yeni_fiyat) VALUES (?, ?, ?)');
     for (const d of degisiklikler) {
       guncelle.run(d.yeni_satis, d.yeni_alis, d.id);
-      if (d.yeni_satis !== d.eski_satis) gecmis.run(d.id, d.eski_satis, d.yeni_satis);
+      if (d.yeni_satis !== d.eski_satis) kayitlar.push(Number(gecmis.run(d.id, d.eski_satis, d.yeni_satis).lastInsertRowid));
     }
     db.exec('COMMIT');
   } catch {
     db.exec('ROLLBACK');
     return res.status(500).json({ error: 'Fiyatlar güncellenemedi' });
   }
-  res.json({ urun_sayisi: degisiklikler.length, degisiklikler });
+  res.json({ urun_sayisi: degisiklikler.length, degisiklikler, kayitlar });
 });
 
 // Karekod (GS1 DataMatrix) okutuldugunda urunu, parti ve SKT bilgisini doner

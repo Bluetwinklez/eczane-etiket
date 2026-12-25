@@ -112,7 +112,9 @@ function uygula(idler) {
 
 // Az once uygulanan fiyatlari eskisine dondurur. Yalniz fiyati hala o islemin yazdigi fiyat olan ve sonrasinda
 // baska fiyat kaydi olmayan urunlere dokunur; bir gunden eski kayit geri alinmaz (acik kalmis sayfa).
-function geriAl(kayitlar) {
+// alislar: yuzdelik toplu fiyatin degistirdigi alis fiyatlari [{ id, eski, yeni }]. Alisin gecmis tablosu yoktur;
+// yalniz alisi hala "yeni" olan urun "eski"ye doner.
+function geriAl(kayitlar, alislar = []) {
   const oku = db.prepare(
     `SELECT g.ilac_id, g.eski_fiyat, g.yeni_fiyat FROM fiyat_gecmisi g JOIN ilaclar i ON i.id = g.ilac_id
      WHERE g.id = ? AND g.tarih >= datetime('now', '-1 day') AND ABS(i.satis_fiyati - g.yeni_fiyat) < 0.005
@@ -120,22 +122,29 @@ function geriAl(kayitlar) {
   );
   const gecmis = db.prepare('INSERT INTO fiyat_gecmisi (ilac_id, eski_fiyat, yeni_fiyat) VALUES (?, ?, ?)');
   const guncelle = db.prepare('UPDATE ilaclar SET satis_fiyati = ? WHERE id = ?');
-  const donen = [];
+  const urunu = db.prepare('SELECT ilac_id FROM fiyat_gecmisi WHERE id = ?');
+  const alisGuncelle = db.prepare('UPDATE ilaclar SET alis_fiyati = ? WHERE id = ? AND ABS(alis_fiyati - ?) < 0.005');
+  const donen = new Set();
+  const atlanan = new Set();
   db.exec('BEGIN IMMEDIATE');
   try {
     for (const id of new Set(kayitlar)) {
       const k = oku.get(id);
-      if (!k) continue;
+      if (!k) {
+        atlanan.add(urunu.get(id)?.ilac_id ?? `kayit-${id}`);
+        continue;
+      }
       guncelle.run(k.eski_fiyat, k.ilac_id);
       gecmis.run(k.ilac_id, k.yeni_fiyat, k.eski_fiyat);
-      donen.push(k.ilac_id);
+      donen.add(k.ilac_id);
     }
+    for (const a of alislar) (alisGuncelle.run(a.eski, a.id, a.yeni).changes ? donen : atlanan).add(a.id);
     db.exec('COMMIT');
   } catch (err) {
     db.exec('ROLLBACK');
     throw err;
   }
-  return donen;
+  return { geri_alinan: [...donen], atlanan: atlanan.size };
 }
 
 router.get('/farklar', (req, res) => {
@@ -186,9 +195,11 @@ router.post('/uygula', yonetici, (req, res) => {
 
 router.post('/geri-al', yonetici, (req, res) => {
   const kayitlar = Array.isArray(req.body && req.body.kayitlar) ? req.body.kayitlar.map(Number).filter((n) => Number.isSafeInteger(n) && n > 0) : [];
-  if (!kayitlar.length) return res.status(400).json({ error: 'Geri alınacak kayıt yok' });
-  const geriAlinan = geriAl(kayitlar);
-  res.json({ geri_alinan: geriAlinan, atlanan: new Set(kayitlar).size - geriAlinan.length });
+  const fiyatMi = (n) => typeof n === 'number' && n >= 0 && n <= 1e7;
+  const alislar = (Array.isArray(req.body && req.body.alislar) ? req.body.alislar : [])
+    .filter((a) => a && Number.isSafeInteger(a.id) && a.id > 0 && fiyatMi(a.eski) && fiyatMi(a.yeni));
+  if (!kayitlar.length && !alislar.length) return res.status(400).json({ error: 'Geri alınacak kayıt yok' });
+  res.json(geriAl(kayitlar, alislar));
 });
 
 // ---- Ileri tarihli fiyat: yeni fiyat belirtilen gun satis fiyatina kendiliginden gecer ----
