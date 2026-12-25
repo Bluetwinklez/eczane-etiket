@@ -129,7 +129,10 @@ async function bolumunuAc(oge) {
   if ((await bolum.count()) && !(await bolum.evaluate((d) => d.open))) await bolum.locator(':scope > summary').click();
   return oge;
 }
-const menudenTikla = async (dugme) => (await bolumunuAc(dugme)).click();
+// Liste bu arada yeniden çizilirse menü kapanır; menü yeniden açılır, tıklama yine bir kez yapılır
+const menudenTikla = (dugme) => expect(async () => {
+  await (await bolumunuAc(dugme)).click({ timeout: 3000 });
+}).toPass();
 
 // Sayı kutusunun değeri (para kutusu ekranda 1.400,00 yazar; değeri 1400'dür)
 const kutuDegeri = (kutu, beklenen) => expect.poll(() => kutu.evaluate((el) => el.value)).toBe(beklenen);
