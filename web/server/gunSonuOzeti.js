@@ -42,7 +42,7 @@ function ozetOlustur(subeId, tarih) {
     .get(subeId, ...dunParametreleri).ciro;
   const enCok = db
     .prepare(
-      `SELECT sk.ilac_adi AS ad, SUM(sk.adet) AS adet, SUM(sk.ara_toplam) AS tutar FROM satis_kalemleri sk JOIN satislar sa ON sa.id = sk.satis_id
+      `SELECT sk.ilac_adi AS ad, SUM(sk.adet) AS adet, ROUND(SUM(${require('./netCiro').netCiro('sk')}), 2) AS tutar FROM satis_kalemleri sk JOIN satislar sa ON sa.id = sk.satis_id
        WHERE sa.sube_id = ? AND ${iptalsizSatis('sa')} AND ${gunKosulu} GROUP BY sk.ilac_id ORDER BY adet DESC, tutar DESC LIMIT 5`
     )
     .all(subeId, ...gunParametreleri);

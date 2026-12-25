@@ -5,7 +5,7 @@ const { depoKiyasi, donemMaliyetDegisimleri, esikOku } = require('../alisGecmisi
 const { rotaYanitla } = require('../alisStokAnalizi');
 const { sendCsv, sendPdf } = require('../export');
 const { URUN_TIPLERI, RECETE_TURLERI, KONTROLLU_TURLER } = require('../sabitler');
-const { sqlSaatFarki, yerelGun, sqlYerelGun, sqlDizinliYerelGunAraligi } = require('../zaman');
+const { sqlSaatFarki, yerelDamga, yerelDamgaliSatir, yerelGun, sqlYerelGun, sqlDizinliYerelGunAraligi } = require('../zaman');
 
 const router = express.Router();
 
@@ -74,8 +74,10 @@ function csvSatirlariBicimle(rows, columns) {
 
 function cikisYap(req, res, filename, title, rows, columns) {
   const format = req.query.format || 'json';
+  // Ekran UTC damgasını yerel saate çevirir; dosyada da aynı saat yazsın
+  if (format !== 'json') rows = rows.map(yerelDamgaliSatir);
   if (format === 'csv') return sendCsv(res, filename + '.csv', csvSatirlariBicimle(rows, columns), columns);
-  if (format === 'pdf') return sendPdf(res, filename + '.pdf', title, rows, columns);
+  if (format === 'pdf') return sendPdf(res, filename + '.pdf', title, csvSatirlariBicimle(rows, columns), columns);
   return res.json(rows);
 }
 
@@ -320,8 +322,16 @@ router.get('/kontrollu-ilac', (req, res) => {
   sql += ' ORDER BY i.ad, h.tarih, h.id';
   const hareketler = db.prepare(sql).all(...params);
 
-  // Donem oncesi bakiye: mevcut stoktan donem icindeki net hareket cikarilir
+  // Donem oncesi bakiye: mevcut stoktan donem icindeki ve donemden sonraki net hareket cikarilir
   const netDonem = {};
+  if (req.query.bitis) {
+    const sonrakiler = db.prepare(`SELECT h.ilac_id, SUM(CASE WHEN h.tip = 'giris' THEN h.adet ELSE -h.adet END) AS net
+      FROM stok_hareketleri h JOIN ilaclar i ON i.id = h.ilac_id
+      WHERE h.sube_id = ? AND i.recete_turu IN (${yer})
+        AND h.tarih >= COALESCE(date(?, '-2 days'), '') AND ${sqlYerelGun('h.tarih')} > ? GROUP BY h.ilac_id`)
+      .all(subeId, ...KONTROLLU_TURLER, req.query.bitis, req.query.bitis);
+    for (const s of sonrakiler) netDonem[s.ilac_id] = s.net;
+  }
   for (const h of hareketler) netDonem[h.ilac_id] = (netDonem[h.ilac_id] || 0) + (h.tip === 'giris' ? h.adet : -h.adet);
   const bakiye = {};
 
@@ -866,7 +876,7 @@ router.get('/tedarikci-fiyat', (req, res) => {
     return {
       ...r,
       tedarikci: r.tedarikci || 'Belirtilmemiş',
-      son_alim: String(r.son_alim).slice(0, 10),
+      son_alim: String(yerelDamga(r.son_alim)).slice(0, 10),
       en_ucuz: r.son_maliyet === min ? 'Evet' : '',
       fark_yuzde: min ? Math.round(((r.son_maliyet - min) / min) * 1000) / 10 : 0
     };
@@ -1073,7 +1083,7 @@ router.get('/stok-yaslandirma', (req, res) => {
     .all(...(subeId ? [subeId] : []))
     .map((r) => ({
       ...r,
-      giris_tarihi: r.giris_tarihi.slice(0, 10),
+      giris_tarihi: yerelDamga(r.giris_tarihi).slice(0, 10),
       dilim: r.bekleme_gun <= 30 ? '0-30 gün' : r.bekleme_gun <= 90 ? '31-90 gün' : r.bekleme_gun <= 180 ? '91-180 gün' : '180+ gün'
     }));
   cikisYap(req, res, 'stok-yaslandirma', 'Stok Yaşlandırma', rows, [

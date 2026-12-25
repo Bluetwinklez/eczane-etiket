@@ -92,7 +92,8 @@ function iadeYaz({ satis, mevcutKalemler, secilen, stogaAl, karekodlar, karekodI
   // Hediye cekiyle odenen satisin iadesinde cekle odenen pay ceke geri yuklenir, kalani nakit/kart iade edilir
   const cekPayi = HC.iadePayi(satis, toplam);
   // Ozel sigortali satista kurum payi alacaktan duser; hastaya yalnizca kendi odedigi pay geri verilir
-  const sigortaPayi = require('../ozelSigorta').iadePayi(satis, toplam);
+  // Iki pay ayri yuvarlaninca toplami iadeyi bir kurus asabilir; asan kurus sonraki iadede tamamlanir
+  const sigortaPayi = Math.min(require('../ozelSigorta').iadePayi(satis, toplam), yuvarla(toplam - cekPayi));
   const iadeId = Number(
     db
       .prepare(

@@ -4,7 +4,7 @@ const { partiGiris, partiCikis, partiyeGeriEkle, partiMiktariniKontrolEt, FEFO_S
 const { gtinAnahtar, kodlariCoz, transferKutusu, hareketYaz } = require('../its');
 const its = require('../kamu/its');
 const GC = require('../geriCagirma');
-const { yerelGun } = require('../zaman');
+const { yerelDamga, yerelGun } = require('../zaman');
 const { subeErisimi } = require('../subeErisim');
 const { sendPdf, sendCsv } = require('../export');
 const { URUN_SINIRLARI: SINIRLAR } = require('../sabitler');
@@ -257,7 +257,7 @@ router.get('/mutabakat', (req, res) => {
     const deger = Math.round(acik * k.alis_fiyati * 100) / 100;
     net += k.yon === 'verilen' ? deger : -deger;
     return {
-      tarih: String(k.tarih).slice(0, 10),
+      tarih: String(yerelDamga(k.tarih)).slice(0, 10),
       yon: k.yon === 'verilen' ? `Biz verdik -> ${eczane}` : `${eczane} verdi -> biz`,
       ilac: k.ilac_adi,
       barkod: k.barkod || '',

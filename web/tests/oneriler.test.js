@@ -124,3 +124,15 @@ test('SKT önerisi: reçeteli ürün işaretlenir, aktif kampanyası olan ürün
   assert.equal(o.skt_indirim.find((x) => x.parti_no === 'YAKIN-1').kampanya_var, 0);
   assert.ok(a);
 });
+
+test('gün sonu tahmini kârından sepet indirimi düşülür', async () => {
+  const admin = await girisliIstemci(sunucu.base, 'admin');
+  const { id } = (await admin.post('/api/ilaclar', { ad: 'Kâr Deneme', satis_fiyati: 100, alis_fiyati: 40 })).data;
+  await admin.post(`/api/ilaclar/${id}/stok`, { tip: 'giris', adet: 1 });
+  const once = (await admin.get('/api/oneriler')).data.gun_sonu;
+  const satis = await admin.post('/api/satislar', { odeme_tipi: 'nakit', indirim_yuzdesi: 50, kalemler: [{ ilac_id: id, adet: 1 }] });
+  assert.equal(satis.data.toplam_tutar, 50);
+  const sonra = (await admin.get('/api/oneriler')).data.gun_sonu;
+  assert.equal(Math.round((sonra.ciro - once.ciro) * 100), 5000);
+  assert.equal(Math.round((sonra.kar - once.kar) * 100), 1000, '50 TL satış - 40 TL maliyet');
+});

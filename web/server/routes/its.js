@@ -4,7 +4,7 @@
 const express = require('express');
 const { db } = require('../db');
 const { sendCsv, sendPdf } = require('../export');
-const { sqlSaatFarki, yerelSimdi } = require('../zaman');
+const { sqlSaatFarki, yerelSimdi, yerelDamgaliSatir } = require('../zaman');
 const { TIP_ADI, gtinAnahtar } = require('../its');
 const { karekodCoz } = require('../karekod');
 
@@ -75,8 +75,8 @@ router.get('/hareketler', (req, res) => {
   if (req.query.tip && !(typeof req.query.tip === 'string' && Object.hasOwn(TIP_ADI, req.query.tip))) return res.status(400).json({ error: 'Geçersiz işlem tipi' });
   const satirlar = hareketleriGetir(subeOku(req), { bas, bit, tip: req.query.tip, seri: req.query.seri_no });
   const ad = `its-hareket-defteri-${bas}_${bit}`;
-  if (req.query.format === 'csv') return sendCsv(res, ad + '.csv', satirlar, KOLONLAR);
-  if (req.query.format === 'pdf') return sendPdf(res, ad + '.pdf', `Karekod hareket defteri ${bas} – ${bit}`, satirlar, KOLONLAR);
+  if (req.query.format === 'csv') return sendCsv(res, ad + '.csv', satirlar.map(yerelDamgaliSatir), KOLONLAR);
+  if (req.query.format === 'pdf') return sendPdf(res, ad + '.pdf', `Karekod hareket defteri ${bas} – ${bit}`, satirlar.map(yerelDamgaliSatir), KOLONLAR);
   const sayim = { giris: 0, satis: 0, iade: 0 };
   for (const s of satirlar) sayim[s.tip] += 1;
   res.json({ baslangic: bas, bitis: bit, sayim, satirlar });

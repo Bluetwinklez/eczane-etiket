@@ -9,7 +9,7 @@ const { rotaYanitla } = require('../alisStokAnalizi');
 
 const { mevsimselTahmin } = require('../mevsimsel');
 const { URUN_SINIRLARI } = require('../sabitler');
-const { sqlYerelGun } = require('../zaman');
+const { sqlYerelGun, yerelDamga } = require('../zaman');
 const router = express.Router();
 const duzNesneMi = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
@@ -227,7 +227,7 @@ router.get('/:id/form', (req, res) => {
   const f = siparisFormu(req.params.id, req.user.rol === 'admin' ? null : req.user.sube_id);
   if (!f) return res.status(404).json({ error: 'Sipariş bulunamadı' });
   const { siparis, kalemler, toplam } = f;
-  const baslik = `Sipariş Formu #${siparis.id} — ${siparis.sube_adi} → ${siparis.firma_adi} — ${siparis.olusturma_tarihi.slice(0, 10)}`;
+  const baslik = `Sipariş Formu #${siparis.id} — ${siparis.sube_adi} → ${siparis.firma_adi} — ${yerelDamga(siparis.olusturma_tarihi).slice(0, 10)}`;
   sendPdf(
     res,
     `siparis-${siparis.id}.pdf`,
