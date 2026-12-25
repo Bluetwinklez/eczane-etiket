@@ -77,7 +77,7 @@ function cikisYap(req, res, filename, title, rows, columns) {
   // Ekran UTC damgasını yerel saate çevirir; dosyada da aynı saat yazsın
   if (format !== 'json') rows = rows.map(yerelDamgaliSatir);
   if (format === 'csv') return sendCsv(res, filename + '.csv', csvSatirlariBicimle(rows, columns), columns);
-  if (format === 'pdf') return sendPdf(res, filename + '.pdf', title, rows, columns);
+  if (format === 'pdf') return sendPdf(res, filename + '.pdf', title, csvSatirlariBicimle(rows, columns), columns);
   return res.json(rows);
 }
 

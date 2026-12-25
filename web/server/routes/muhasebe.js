@@ -357,8 +357,11 @@ function faturalarHesapla(subeId, bas, bit) {
 }
 
 // ---- Cikti yardimcilari ----
+// Kuruşlu tutar dosyada virgülle yazılır: Türkçe Excel "12.5" yazısını 12 Mayıs yapar. Ekran verisi değişmez.
+const kurusluSayi = (v) => (typeof v === 'number' && !Number.isInteger(v) ? v.toFixed(2).replace('.', ',') : v);
 function cikti(req, res, ad, baslik, satirlar, kolonlar) {
   const format = req.query.format || 'json';
+  if (format !== 'json') satirlar = satirlar.map((r) => Object.fromEntries(kolonlar.map((k) => [k.alan, kurusluSayi(r[k.alan])])));
   if (format === 'csv') sendCsv(res, ad + '.csv', satirlar, kolonlar);
   else if (format === 'pdf') sendPdf(res, ad + '.pdf', baslik, satirlar, kolonlar);
   else return false;
