@@ -40,6 +40,8 @@ test('nakit depo ödemesinde "Kasadan ödendi" işaretli gelir ve kasa çıkış
   const v = eczam.veritabani;
   const id = Number(v.prepare("INSERT INTO tedarikciler (firma_adi) VALUES ('Deneme Kasa Deposu')").run().lastInsertRowid);
   await girisYap(context.request, eczam);
+  // Kasada ödemeyi karşılayan para var; yetmezse program önce onay sorar (kasa-geri-donus.spec.js)
+  expect((await context.request.post(eczam.base + '/api/kasa-kapanislari/hareketler', { data: { tip: 'giris', tutar: 100, aciklama: 'Açılış parası' } })).status()).toBe(201);
   const p = await ac(context, eczam, 'tedarikciler');
   await p.setViewportSize({ width: 390, height: 844 });
   await p.locator(`button[data-action="cari"][data-id="${id}"]`).click();
