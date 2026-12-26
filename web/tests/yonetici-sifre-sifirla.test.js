@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { spawn } = require('node:child_process');
+const { execFileSync, spawn } = require('node:child_process');
 const { DatabaseSync } = require('node:sqlite');
 
 const dizin = fs.mkdtempSync(path.join(os.tmpdir(), "eczam şifre 'ş' "));
@@ -75,10 +75,16 @@ test('sunucu açıkken: yeni şifre çalışır ve değiştirilmesi istenir, esk
   assert.equal(JSON.parse(kayit.detay).kapatilan_oturum, 1);
 
   // Şifre düz yazıyla veritabanının hiçbir dosyasında ve klasörde kalmaz
-  for (const ad of fs.readdirSync(dizin, { recursive: true })) {
-    const dosya = path.join(dizin, ad);
-    if (fs.statSync(dosya).isFile()) assert.ok(!fs.readFileSync(dosya).includes(sifre), ad);
-  }
+  // Ayrı süreçte okunur: Linux'ta dosyayı bu süreçte açıp kapatmak SQLite'ın buradaki kilitlerini düşürür
+  const bulunan = execFileSync(process.execPath, ['-e', `
+    const fs = require('node:fs'), path = require('node:path');
+    const [dizin, sifre] = process.argv.slice(1);
+    const dosyalar = fs.readdirSync(dizin, { recursive: true }).map((ad) => path.join(dizin, ad)).filter((d) => fs.statSync(d).isFile());
+    console.log(JSON.stringify({ sayi: dosyalar.length, iceren: dosyalar.filter((d) => fs.readFileSync(d).includes(sifre)) }));
+  `, dizin, sifre], { encoding: 'utf8', windowsHide: true });
+  const { sayi, iceren } = JSON.parse(bulunan);
+  assert.ok(sayi >= 1);
+  assert.deepEqual(iceren, []);
 });
 
 test('giriş denemesi sınırı betikle sıfırlanmaz', async () => {
