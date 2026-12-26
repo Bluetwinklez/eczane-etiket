@@ -125,12 +125,12 @@ function ortam(t, saglayici = 'anthropic') {
   const yardimBilgisi = modul('asistan/yardimBilgisi.js', { './dil': dil });
   const urunSec = modul('asistan/urunSec.js', { '../db': dbModul, './aracKaydi': kayit, './dil': dil });
   const okumaAnla = modul('asistan/okumaAnla.js', { '../db': dbModul, './genisOkuma': genis, './aracKaydi': kayit, './urunSec': urunSec, '../zaman': zaman, './dil': dil });
-  const anlayis = modul('asistan/anlayis.js', { '../db': dbModul, '../zaman': zaman, '../kampanyalar': { aktifKampanyalar: cagrilamaz, kampanyaUygunMu: cagrilamaz }, './aracKaydi': kayit, './genisOkuma': genis, './dil': dil, './yardimBilgisi': yardimBilgisi,
+  const anlayis = modul('asistan/anlayis.js', { '../db': dbModul, '../zaman': zaman, '../cari': { devirOdemesiDegil: () => '1=1' }, '../kampanyalar': { aktifKampanyalar: cagrilamaz, kampanyaUygunMu: cagrilamaz }, './aracKaydi': kayit, './genisOkuma': genis, './dil': dil, './yardimBilgisi': yardimBilgisi,
     './yasaklar': modul('asistan/yasaklar.js', { '../db': dbModul, './dil': dil }),
     './yazmaAnla': modul('asistan/yazmaAnla.js', { '../db': dbModul, '../zaman': zaman, './aracKaydi': kayit, './urunSec': urunSec, './dil': dil }),
     './okumaAnla': okumaAnla });
   const genelAraclar = modul('asistan/genelAraclar.js', { './aracKaydi': kayit, './genisOkuma': genis, './yardimBilgisi': yardimBilgisi, './dil': dil });
-  const pencere = modul('asistan/pencere.js', { './anlayis': anlayis, './okumaAnla': okumaAnla, './dil': dil, './genisOkuma': genis,
+  const pencere = modul('asistan/pencere.js', { './anlayis': anlayis, './okumaAnla': okumaAnla, './urunSec': urunSec, './dil': dil, './genisOkuma': genis,
     './genelAraclar': genelAraclar,
     './kimlikHaritasi': modul('asistan/kimlikHaritasi.js', { '../db': dbModul, '../kisiselVeriMaske': maske, './dil': dil }),
     './yanitDenetimi': modul('asistan/yanitDenetimi.js', { '../db': dbModul, '../kisiselVeriMaske': maske, './dil': dil }),

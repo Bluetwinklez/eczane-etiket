@@ -57,11 +57,14 @@ function digerSube(user, metin, d) {
   }
   return null;
 }
-// Şube adını taşıyan başka kayıt: tam adı (ilk iki sözü) cümlede yazılıysa 'belli', değilse true.
+// Ardından gelen söz bir ürün türüyse ("güneş kremi") cümle şubeyi değil ürünü anlatır.
+const URUN_TURU = /^(?:krem|losyon|sampuan|surub|surup|jel|sprey|damla|tablet|kapsul|merhem|pomad|ampul|sabun|maske|bandaj|serum|gozlu[kg]|vitamin|ilac|urun|yag|macun)/;
+// Şube adını taşıyan başka kayıt: tam adı (ilk iki sözü) ya da ürün türüyle yazılıysa 'belli', değilse true.
 function ayniAdli(soz, metin) {
   const kelimeler = kelimeAyir(metin).map(({ k }) => k);
   const adlar = [...db.prepare('SELECT ad FROM ilaclar').all(), ...musteriler(), ...db.prepare('SELECT firma_adi AS ad FROM tedarikciler').all()].map(({ ad }) => kelimeAyir(ad).map(({ k }) => k)).filter((k) => k.includes(soz));
   if (adlar.some((k) => k.length > 1 && k.slice(0, 2).every((s) => kelimeler.some((x) => ekli(x, s))))) return 'belli';
+  if (adlar.length && kelimeler.some((k, i) => k === soz && URUN_TURU.test(kelimeler[i + 1] ?? ''))) return 'belli';
   return adlar.length > 0;
 }
 

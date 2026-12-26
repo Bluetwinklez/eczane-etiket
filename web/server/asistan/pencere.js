@@ -14,7 +14,8 @@ const { degisiklikIsteniyorMu, bekleyenTeklifiOnayliyorMu, hedefSoyleniyorMu, ya
 const { genelAraclar, disNeden } = require('./genelAraclar');
 const { kimlikHaritasi, YER } = require('./kimlikHaritasi');
 const { GENIS } = require('./genisOkuma');
-const { duz, kesmesiz, donemCoz, firmaBul, gunlukSoru, retMi, retDegilMi } = require('./dil');
+const { urunSec, kelimeler } = require('./urunSec');
+const { duz, kesmesiz, donemCoz, firmaBul, kisiBul, gunlukSoru, retMi, retDegilMi } = require('./dil');
 
 const ADIM_SINIRI = 8;
 const kayit = pencereKaydiOlustur();
@@ -1148,7 +1149,8 @@ async function yerelSohbet({ mesajlar, user, ip, eski, yetkiyiDogrula, akis, bag
         if (olan.length) return bitir({ yanit: 'Bu adların tamamını taşıyan bir ürün yok. Hangisine bakayım?', secenekler: olan.map((o) => o.soru) });
       }
       return satirlar.length ? bitir(urunYaniti(satirlar, niyet.alan))
-        : bitir({ yanit: `Bu adda bir ürün bulamadım. Adını ya da barkodunu kontrol edin. ${GIZLI_NOT}`, sayfa: 'ilaclar', bulunamadi: true });
+        : bitir({ yanit: `“${girdi.sorgu}” adında bir ürün bulamadım. Adını ya da barkodunu kontrol edin. ${GIZLI_NOT}`, sayfa: 'ilaclar',
+          bulunamadi: !/\bkac (?:tane|adet|kutu) (?:var|kaldi)/.test(duz(kullanici.at(-1))) });
     }
     if (sonuc?.kor && ad !== 'kasa.durum') return bitir({ yanit: KOR_KASA, sayfa: 'kasa-kapanisi' });
     if (ad === 'satis.odeme') return bitir(odemeYaniti(sonuc, niyet));
@@ -1404,6 +1406,24 @@ async function openaiSohbeti({ istemci, bilgi, sistem, gidecek, araclar, calisti
 
 // serbest: yönetici izni açık, anahtar var ve istek yerel kalmak istemiyor (rota karar verir; burada yeniden denetlenir).
 const DEGISMEDI = /Yazıyla onay alamam|değiştirmedim|değiştirilmedi|dokunmadım|değişmedi\b|yapılmadı\b/;
+// Cümlede kayıtlı bir ürünün adı varken yanıttaki rakam o ürünün değilse gösterilmez: şube toplamı ürünün rakamı sanılmasın.
+function urunuKoru(user, metin, cevap) {
+  if (!cevap?.yanit || cevap.onaylar || cevap.tamamlananlar || cevap.secenekler?.length || DEGISMEDI.test(cevap.yanit)) return cevap;
+  if (!cevap.tablo && !cevap.kart && !/\d(?: ?TL| adet| kayıt)|: ?\d/.test(cevap.yanit)) return cevap;
+  const yazi = katla(JSON.stringify([cevap.yanit, cevap.tablo, cevap.kart]));
+  const kisiler = [...firmaBul(metin), ...kisiBul(metin).tam, ...kisiBul(metin).adaylar].map((k) => katla(k.ad)).join(' ');
+  for (const k of kelimeler(metin).filter((x) => x.length >= 5)) {
+    const { satirlar, kalan } = urunSec(user, k);
+    const [ilk] = satirlar;
+    const kok = ilk && kelimeler(ilk.ad)[0];
+    if (!ilk || ilk.yakin || kalan.length || kok.length < 5 || !k.startsWith(kok.slice(0, -1)) || kisiler.includes(kok) || yazi.includes(kok)) continue;
+    const ad = satirlar.length === 1 ? ilk.ad : ilk.ad.split(' ')[0];
+    return { yanit: `Bu bilgiyi “${ad}” için ayrıca hesaplayamıyorum; bütün ürünlerin toplamını onun rakamı gibi göstermiyorum. Bu ürün için şunları sorabilirsiniz:`,
+      secenekler: [['Stokta kaç tane var?', 'kaç tane var'], ['Fiyatı ne kadar?', 'fiyatı ne kadar'], ['Bu ay kaç tane sattık?', 'bu ay kaç tane sattık']].map(([etiket, soru]) => ({ etiket, soru: `${ad} ${soru}` })) };
+  }
+  return cevap;
+}
+
 const KART_KAPANDI = 'Bekleyen kart kapatıldı.';
 
 // Kart ile yanıt çelişmez: ret sözünde ve "değiştirmedim" diyen her yanıtta kullanıcının bekleyen kartları kapanır.
@@ -1501,7 +1521,7 @@ async function soruyuYanitla({ akis, baglam, mesajlar, client, onayBaglami, disK
   const komut = komutuCoz(mesajlar);
   if (!komut) {
     const ortak = { mesajlar, user, ip, yetkiyiDogrula, akis, baglam, kartlariHazirla, kartOlur };
-    const { bulunamadi, belirsiz, ...sonuc } = await yerelSohbet({ ...ortak, eski }) ?? {};
+    const { bulunamadi, belirsiz, ...sonuc } = urunuKoru(user, mesajlar.at(-1).content, await yerelSohbet({ ...ortak, eski })) ?? {};
     if (sonuc.yanit && !((bulunamadi || belirsiz) && serbest)) return sonuc;
     return serbest ? serbestSohbet({ ...ortak, client, disKotaAl }) : anlasilamadi(user, { eski, yerel });
   }

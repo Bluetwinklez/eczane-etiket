@@ -29,7 +29,8 @@ const KONULAR = [
 const SORU = /\bnasil\b|\bnerede\w*\b|\bnereden\b|\bne ise yar|\bne demek\b|\bnedir\b|\bogret|\banlat\b|\badim adim\b/;
 
 function yardimBul(d) {
-  if (!SORU.test(d)) return null;
+  // "Siparişi nerede kaldı" bir kaydı sorar, ekran tarifini değil.
+  if (!SORU.test(d) || /\bner(?:e)?de kal/.test(d)) return null;
   const k = KONULAR.find(([, desen]) => desen.test(d));
   return k && { yanit: k[2], sayfa: k[3], baslik: k[0] };
 }

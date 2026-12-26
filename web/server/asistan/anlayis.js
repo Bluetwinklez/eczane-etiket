@@ -7,8 +7,9 @@ const { yasakBul } = require('./yasaklar');
 const { yazmaAnla, tarihDenetimi } = require('./yazmaAnla');
 const { okumaAnla } = require('./okumaAnla');
 const { yardimBul } = require('./yardimBilgisi');
-const { vazgecmeMi, vazgecildi, duz, kesmesiz, donemCoz, gunCoz, trGun } = require('./dil');
-const { yerelGun } = require('../zaman');
+const { devirOdemesiDegil } = require('../cari');
+const { vazgecmeMi, vazgecildi, AYLAR, AYLAR_TR, duz, kesmesiz, donemCoz, gunCoz, gecersizTarih, trGun } = require('./dil');
+const { yerelGun, sqlYerelGun } = require('../zaman');
 const { aktifKampanyalar, kampanyaUygunMu } = require('../kampanyalar');
 
 const YEREL_NOT = 'Bu rakam yalnız bu bilgisayarda hesaplandı.';
@@ -123,6 +124,28 @@ function anlayis({ user, kayit, akis, baglam, araciCalistir, kartlariHazirla, ka
       return sayfali({ yanit: `${ne} · ${etiket}\n${satirlar.length ? `Toplam: ${tl(toplam)}\n${satirlar.length} kayıt.` : `Kayıt yok.${soz ? ' Bu, ödenmediği anlamına gelmez; gider yazılmamış ya da başka adla yazılmış olabilir.' : ''}`}\n${YEREL_NOT}`,
         ...(satirlar.length && { tablo: { basliklar: ['Tarih', 'Açıklama', 'Tutar'], satirlar: satirlar.slice(0, 50).map((r) => [trGun(r.tarih), r.aciklama || r.kategori, tl(r.tutar)]) } }), sayfa: 'giderler' });
     }
+    if (o.odemeler) {
+      if (!erisir('finans.vade')) return kapaliYaniti('Firma ödemeleri');
+      const { firma, baslangic, bitis, etiket } = o.odemeler;
+      const gun = `COALESCE(h.belge_tarihi, ${sqlYerelGun('h.tarih')})`;
+      // Geri alınmış ödeme ve taşınan devir bakiyesi yapılmış ödeme sayılmaz.
+      const satirlar = db.prepare(`SELECT ${gun} AS gun, t.firma_adi AS ad, h.odeme_sekli AS sekil, h.tutar FROM tedarikci_hareketleri h JOIN tedarikciler t ON t.id = h.tedarikci_id
+        WHERE h.sube_id = ? AND h.tip = 'odeme' AND (? IS NULL OR h.tedarikci_id = ?) AND ${gun} BETWEEN ? AND ? AND h.ters_odeme_id IS NULL
+          AND NOT EXISTS (SELECT 1 FROM tedarikci_hareketleri x WHERE x.ters_odeme_id = h.id OR x.ters_hareket_id = h.id) AND ${devirOdemesiDegil('h')} ORDER BY gun DESC, h.id DESC`)
+        .all(user.sube_id, firma?.id ?? null, firma?.id ?? null, baslangic, bitis);
+      const toplam = satirlar.reduce((t, r) => t + Math.round(r.tutar * 100), 0) / 100;
+      const SEKIL = { nakit: 'Nakit', havale: 'Havale / EFT', kredi_karti: 'Kart', cek: 'Çek', senet: 'Senet' };
+      return sayfali({ yanit: `${firma ? `${firma.ad} firmasına` : 'Firmalara'} yapılan ödemeler · ${etiket}\n${satirlar.length ? `Toplam: ${tl(toplam)}\n${satirlar.length} ödeme.` : 'Kayıtlı ödeme yok.'} Giderler bu toplamda yoktur.\n${YEREL_NOT}`,
+        ...(satirlar.length && { tablo: { basliklar: ['Tarih', 'Firma', 'Ödeme yolu', 'Tutar'], satirlar: satirlar.slice(0, 50).map((r) => [trGun(r.gun), r.ad, SEKIL[r.sekil] ?? '—', tl(r.tutar)]) } }), sayfa: 'tedarikciler' });
+    }
+    if (o.urunSiparisi) {
+      if (!erisir('siparis.detay')) return kapaliYaniti('Siparişler');
+      const DURUM = { beklemede: 'Taslak', gonderildi: 'Gönderildi', kismi_teslim: 'Bir bölümü geldi', teslim_alindi: 'Teslim alındı', iptal: 'İptal' };
+      const satirlar = db.prepare(`SELECT s.id, t.firma_adi AS ad, k.istenen_adet AS adet, s.durum, ${sqlYerelGun('s.olusturma_tarihi')} AS gun FROM siparis_kalemleri k JOIN siparisler s ON s.id = k.siparis_id
+        JOIN tedarikciler t ON t.id = s.tedarikci_id WHERE k.ilac_id = ? AND s.sube_id = ? ORDER BY s.id DESC LIMIT 10`).all(o.urunSiparisi.id, user.sube_id);
+      return sayfali({ yanit: `${o.urunSiparisi.ad} · Siparişler\n${satirlar.length ? `Son sipariş: ${satirlar[0].ad}, ${satirlar[0].adet} adet, ${DURUM[satirlar[0].durum]}.` : 'Bu ürünün geçtiği kayıtlı sipariş yok.'}\n${YEREL_NOT}`,
+        ...(satirlar.length && { tablo: { basliklar: ['No', 'Tarih', 'Firma', 'Adet', 'Durum'], satirlar: satirlar.map((r) => [r.id, trGun(r.gun), r.ad, r.adet, DURUM[r.durum]]) } }), sayfa: 'siparisler' });
+    }
     if (o.sonFatura) {
       if (!erisir('fatura.detay')) return { yanit: 'Fatura kayıtları için yetkiniz yok.' };
       const { firma } = o.sonFatura;
@@ -219,6 +242,11 @@ function anlayis({ user, kayit, akis, baglam, araciCalistir, kartlariHazirla, ka
     if (yardim) return sayfali({ yanit: yardim.yanit, sayfa: yardim.sayfa });
     const yaz = degisiklik(metin, onceki);
     if (yaz) return yaz;
+    // Olmayan gün başka bir döneme çevrilip rakam verilmez; arası sorulmayan iki ay da tek ay gibi okunmaz.
+    const olmayan = gecersizTarih(metin);
+    if (olmayan) return { yanit: `“${olmayan}” diye bir tarih yok. Tarihi kontrol edip yeniden yazın.` };
+    const ikiAy = new RegExp(`\\b(${AYLAR.join('|')}) ve (${AYLAR.join('|')})(?!\\w* aras)`).exec(d);
+    if (ikiAy && Math.abs(AYLAR.indexOf(ikiAy[1]) - AYLAR.indexOf(ikiAy[2])) > 1) return { yanit: `Bir soruda tek dönem okuyabilirim. İki ayı ayrı ayrı sorun ya da “${AYLAR_TR[AYLAR.indexOf(ikiAy[1])]} ile ${AYLAR_TR[AYLAR.indexOf(ikiAy[2])]} arası” yazın.` };
     const o = okumaAnla(user, metin, onceki);
     return o?.once ? okumaYaniti(o) : null;
   }

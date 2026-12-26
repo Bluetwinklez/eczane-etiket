@@ -39,11 +39,14 @@ const EK = '(?:[a-z]{0,6})';
 
 const TARIH = `\\d{1,2}[./-]\\d{1,2}[./-]20\\d\\d|20\\d\\d-\\d\\d-\\d\\d|\\d{1,2} (?:${AY_ADI})[a-z]{0,6}(?: 20\\d\\d)?`;
 const ARASI = '(?: ?(?:arasi[a-z]{0,8}|kadar[a-z]{0,3}))?';
-const BERI = '(?:beri|bu yana|itibaren|sonra(?:ki|si)?)';
+const BERI = '(?:beri|bu yana|itibaren|sonra(?:ki|si)?|bu ?gune(?: (?:kadar|dek))?)';
+// Yıl yazılmadan ters sırada söylenen uçlar ("15 aralık – 4 aralık"): yıl sonunu aşan aralık ("20 aralık – 5 ocak") daha kısaysa sıra doğrudur.
+const tersMi = ([a1, g1], [a2, g2]) => { const fark = (a1 - a2) * 30.5 + g1 - g2; return fark > 0 && fark < 183; };
 
 // Dönüş: { baslangic, bitis, etiket, ileri?, kalan } ya da null. kalan: dönem sözleri çıkarılmış düz metin.
 function donemCoz(metin) {
-  const d = duz(kesmesiz(metin));
+  const d = duz(kesmesiz(metin)).replace(/\bgectigimiz\b/g, 'gecen');
+  if (gecersizTarih(metin)) return null;
   const n = yerelGun();
   const [yil, ay] = n.split('-').map(Number);
   const hafta = gunEkle(n, -((haftaGunu(n) + 6) % 7));
@@ -53,6 +56,8 @@ function donemCoz(metin) {
   // Yılı yazılmayan tarih bugünden önceki en yakın gündür; yıl uçlardan birinde yazılıysa öteki de ondan bulunur.
   const iki = (a, b) => {
     const [y1, y2] = [a, b].map((t) => /20\d\d/.exec(t)?.[0]);
+    const [u1, u2] = [a, b].map((t) => { const g = new RegExp(`(\\d{1,2}) ${AY}`).exec(t); return g && [ayNo(g[2]), Number(g[1])]; });
+    if (!(y1 && y2) && u1 && u2 && tersMi(u1, u2)) return iki(...[b, a].map((t) => `${t.replace(/ ?20\d\d/, '')} ${y1 ?? y2 ?? ''}`.trim()));
     let bas = gunCoz(y1 || !y2 ? a : `${a} ${y2}`);
     if (!bas) return null;
     let son = gunCoz(y2 ? b : `${b} ${bas.slice(0, 4)}`);
@@ -65,7 +70,16 @@ function donemCoz(metin) {
     [`(${TARIH}) ?(?:ile|ve|-|–)? ?(${TARIH})${ARASI}`, ([, a, b]) => iki(a, b)],
     [`(\\d{1,2})(?: ?(?:-|–) ?|[a-z]{0,5} (?:ile |ve )?)(\\d{1,2}) ${AY}[a-z]{0,6}(?: (20\\d\\d))?${ARASI}`, ([soz, a, b, c, y = '']) => (/-|–|arasi|kadar| ile |(?:den|dan|ten|tan) /.test(soz) ? iki(`${a} ${c} ${y}`.trim(), `${b} ${c} ${y}`.trim()) : null)],
     [`${AY}[iu]n (\\d{1,2})[a-z]{0,5} (?:ile |ve )?(\\d{1,2})[a-z]{0,5}${ARASI}`, ([, c, a, b]) => iki(`${a} ${c}`, `${b} ${c}`)],
+    [`${AY}[a-z]{0,6}(?: (20\\d\\d))? ?(?:ile |ve |-|–)? ?${AY}[a-z]{0,6}(?: (20\\d\\d))?${ARASI}`, ([soz, a, y1, b, y2]) => {
+      let [i, j] = [ayNo(a), ayNo(b)];
+      if (!/-|–|arasi|kadar|[dt]an /.test(soz) && !(/ ve /.test(soz) && Math.abs(i - j) === 1)) return null;
+      if (!(y1 && y2) && tersMi([i, 1], [j, 1])) [i, j] = [j, i];
+      const son = Number(y2 ?? (y1 ? Number(y1) + (j < i) : j <= ay - 1 ? yil : yil - 1));
+      const bas = Number(y1 ?? (j < i ? son - 1 : son));
+      return bas * 12 + i <= son * 12 + j && ayGunu(bas, i, 1) <= n ? yazili(ayGunu(bas, i, 1), ayGunu(son, j + 1, 0)) : null;
+    }],
     [`(${TARIH}) ${BERI}`, ([, a]) => { const g = gunCoz(a); return g && g <= n ? yazili(g, n) : null; }],
+    [`${AY}[dt][ae]n ${BERI}`, ([, a]) => { const i = ayNo(a); return yazili(ayGunu(i <= ay - 1 ? yil : yil - 1, i, 1), n); }],
     [`(?:yil|sene) ?basi(?:ndan)? ${BERI}|(?:yil|sene)nin basi(?:ndan)? ${BERI}`, () => yazili(`${yil}-01-01`, n)],
     [`ay ?basi(?:ndan)? ${BERI}|ayin basi(?:ndan)? ${BERI}`, () => ({ ...ayAraligi(yil, ay - 1, 'Bu ay'), bitis: n })],
     ['(?:gecen|onceki) (?:sene|yil)[a-z]{0,4} (?:bugun|bu gun)[a-z]{0,3}|(?:bir|1) (?:sene|yil) once(?:ki)? (?:bugun|bu gun)[a-z]{0,3}', () => oGun(ayGunu(yil - 1, ay - 1, Number(n.slice(8))))],
@@ -90,7 +104,7 @@ function donemCoz(metin) {
       : { baslangic: `${y}-01-01`, bitis: Number(y) === yil ? n : `${y}-12-31`, etiket: y })],
     ['(?:gecen|onceki) (?:sene|yil)[a-z]{0,4}', () => ({ baslangic: `${yil - 1}-01-01`, bitis: `${yil - 1}-12-31`, etiket: String(yil - 1) })],
     ['bu (?:sene|yil)[a-z]{0,4}', () => ({ baslangic: `${yil}-01-01`, bitis: n, etiket: String(yil) })],
-    ['evvelsi gun|evvelki gun|onceki gun|dunden onceki gun', () => tek(gunEkle(n, -2), 'Önceki gün')],
+    ['dunden onceki gun|evvelsi gun|evvelki gun|onceki gun', () => ({ ...tek(gunEkle(n, -2), 'Önceki gün'), yazili: true })],
     ['bugun[a-z]{0,3}|bu gun(?:ku|un)?', () => tek(n, 'Bugün')],
     ['dun(?:ku|un|den|e)?', () => tek(gunEkle(n, -1), 'Dün')],
     ['yarin(?:ki)?', () => ({ ...tek(gunEkle(n, 1), 'Yarın'), ileri: 1 })],
@@ -119,7 +133,9 @@ function donemCoz(metin) {
     const sonuc = m && kur(m);
     if (sonuc) return { ...sonuc, kalan: (d.slice(0, m.index) + ' ' + d.slice(m.index + m[0].length)).replace(/\s+/g, ' ').trim() };
   }
-  return null;
+  // "3 gün önce", "ayın 25'i": yazma cümlesindeki gün sözleri okumada da geçerlidir.
+  const [t, ...fazla] = tarihSozleri(d).filter((x) => x.gun && !x.ileri && !new RegExp(`^${GUN_ADI}`).test(x.soz));
+  return t && !fazla.length ? { ...oGun(t.gun), kalan: (d.slice(0, t.bas) + ' ' + d.slice(t.son)).replace(/\s+/g, ' ').trim() } : null;
 }
 
 // Nöbet, hedef gibi geleceği de olan kayıtların dönemi: yılı yazılmayan ay ya da gün, bugüne en yakın olanıdır. yalnizIleri: geçmiş ay alınmaz.
@@ -139,6 +155,25 @@ function yakinDonem(metin, { yalnizIleri = false } = {}) {
   const gun = g[1] ? ayGunu(y, i, Number(g[1])) : null;
   if (gun && Number(gun.slice(8)) !== Number(g[1])) return donem;
   return { baslangic: gun ?? ayGunu(y, i, 1), bitis: gun ?? ayGunu(y, i + 1, 0), etiket: `${g[1] ? g[1] + ' ' : ''}${AYLAR_TR[i]} ${y}`, kalan: donem.kalan };
+}
+
+// Çizelge soruları ("salı günü nöbet kimde", "yılbaşında kim çalışıyor"): geçmiş denmedikçe yaklaşan gün sorulur.
+function yaklasanDonem(metin) {
+  const d = duz(kesmesiz(metin));
+  const n = yerelGun();
+  const [yil, ay, g] = n.split('-').map(Number);
+  const hafta = gunEkle(n, -((haftaGunu(n) + 6) % 7));
+  const gun = (t) => ({ baslangic: t, bitis: t, etiket: trGun(t) });
+  if (/\byil ?basi (?:gece|aksam)/.test(d)) return gun(`${yil}-12-31`);
+  if (/\byil ?basi|\byeni yil/.test(d)) return gun(ay === 1 && g === 1 ? n : `${yil + 1}-01-01`);
+  if (/\bbu (?:gece|aksam)\b/.test(d)) return gun(n);
+  if (/\b(?:gecen|gectigimiz|onceki|gelecek|onumuzdeki)\b/.test(d)) return yakinDonem(metin);
+  if (/\bhafta ?sonu/.test(d)) return { baslangic: gunEkle(hafta, 5), bitis: gunEkle(hafta, 6), etiket: `${trGun(gunEkle(hafta, 5))} – ${trGun(gunEkle(hafta, 6))}` };
+  if (/\bhafta(?:nin|lik)\b/.test(d)) return { baslangic: hafta, bitis: gunEkle(hafta, 6), etiket: 'Bu hafta' };
+  if (new RegExp(`\\b\\d{1,2} (?:${AY_ADI})|20\\d\\d`).test(d)) return yakinDonem(metin);
+  if (new RegExp(`(?<![a-z])${GUN_ADI}(?:y?[ai]|n[ai]|nin|ya)?(?![a-z])`).test(d)) return gun(gunCoz(metin, { ileri: true }));
+  const [t] = tarihSozleri(metin).filter((x) => x.gun);
+  return yakinDonem(metin) ?? (t ? gun(t.gun) : null);
 }
 
 // Yazma cümlesindeki tek gün: "15 ocağa", "pazara", "yarına", "15.01.2027". ileri: geçmişte kalan tarih gelecek yıla alınır.
@@ -164,7 +199,7 @@ function gunCoz(metin, { ileri = false } = {}) {
     const gun = ayGunu(yil, Number(n.slice(5, 7)) - 1 + ({ gecen: -1, onceki: -1, gelecek: 1, onumuzdeki: 1 }[ayin[1]] ?? 0), Number(ayin[2]));
     return Number(gun.slice(8)) === Number(ayin[2]) ? gun : null;
   }
-  if (/\bevvelsi gun|\bonceki gun/.test(d)) return gunEkle(n, -2);
+  if (/\bevvel[sk]i gun|\bonceki gun/.test(d)) return gunEkle(n, -2);
   if (/\bbugun/.test(d)) return n;
   if (/\bdun(?:ku|e)?\b/.test(d)) return gunEkle(n, -1);
   if (/\byarin/.test(d)) return gunEkle(n, 1);
@@ -221,7 +256,7 @@ function tarihSozleri(metin) {
   return bulunan.map((t) => ({ ...t, son: t.bas + t.soz.length, ...(t.gun > n && { ileri: true }) })).sort((a, b) => a.bas - b.bas);
 }
 // "31 şubat", "32.12.2026": başka bir döneme çevrilmez, olmadığı söylenir.
-const gecersizTarih = (metin) => { const t = tarihSozleri(metin).find((x) => x.gecersiz); return t ? kesmesiz(metin).slice(t.bas, t.son) : null; };
+const gecersizTarih = (metin) => { const t = tarihSozleri(metin).find((x) => x.gecersiz && !/^\d+[./]\d+$/.test(x.soz)); return t ? kesmesiz(metin).slice(t.bas, t.son) : null; };
 
 // Son kelimeye gelebilen ekler: "demirin", "yılmaza", "yılmazdan", "ayşenin", "selçuğa"
 const KISI_EKI = '(?:y?[iu]|n?[iu]n|s?[iu]n[ae]|y?[ae]|n?[dt][ae]n?|y?l[ae]|l[ae]r[a-z]{0,6}|gil[a-z]{0,6}|ki)?';
@@ -427,4 +462,4 @@ function gunlukSoru(metin) {
   return yeni === d ? metin : yeni;
 }
 
-module.exports = { sorgu, gunlukSoru, vazgecmeMi, vazgecildi, retMi, retDegilMi, sayilariCevir, olumsuzluk, AYLAR, AYLAR_TR, duz, kesmesiz, paraCoz, donemCoz, yakinDonem, gunCoz, tarihSozleri, gecersizTarih, gunEkle, trGun, adDizini, adlariBul, ekli, adKelimeleri, kelimeAyir, kisiBul, firmaBul, sayiOku, SAYI, GUN_ADI, musteriler };
+module.exports = { sorgu, gunlukSoru, vazgecmeMi, vazgecildi, retMi, retDegilMi, sayilariCevir, olumsuzluk, AYLAR, AYLAR_TR, duz, kesmesiz, paraCoz, donemCoz, yakinDonem, yaklasanDonem, gunCoz, tarihSozleri, gecersizTarih, gunEkle, trGun, adDizini, adlariBul, ekli, adKelimeleri, kelimeAyir, kisiBul, firmaBul, sayiOku, SAYI, GUN_ADI, musteriler };
