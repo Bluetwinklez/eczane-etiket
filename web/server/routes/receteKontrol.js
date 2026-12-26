@@ -77,6 +77,56 @@ const ilacGetir = sorgu(`${ILAC_SECIM} WHERE i.id = ?`);
 const barkodIlac = sorgu(`${ILAC_SECIM} WHERE i.barkod = ?`);
 const titckBarkod = sorgu('SELECT NULL AS id, ad, barkod, atc_adi AS etken_madde FROM titck_ilaclar WHERE barkod = ?');
 
+// Kagit recete bolumu. undefined doner = istekte bolum yok. Yalniz isaretler ve tarihler alinir: dogum tarihi
+// yas karsilastirmasi icin kullanilip atilir, kaydedilmez ve hata yazisina konmaz.
+const KAGIT_SECENEK = {
+  ...Object.fromEntries(RK.KAGIT_ALANLARI.var_yok.map((a) => [a, ['var', 'yok']])),
+  ...Object.fromEntries(RK.KAGIT_ALANLARI.ayni_farkli.map((a) => [a, ['ayni', 'farkli']]))
+};
+const KAGIT_TARIH = { etiket_tarihi: 'Hastane etiketindeki tarih', randevu_tarihi: 'Randevu tarihi' };
+const KAGIT_ISARET = ['kullanildi', 'protokol_hasta_no'];
+// yas_uyumsuz ekrana donen bilgidir; istekle degistirilemez, gelirse yok sayilir
+const KAGIT_IZINLI = new Set([...Object.keys(KAGIT_SECENEK), ...Object.keys(KAGIT_TARIH), ...KAGIT_ISARET, 'dogum_tarihi', 'yas_uyumsuz']);
+
+function kagitCoz(v, tarih, yas) {
+  if (v === undefined) return undefined;
+  if (v === null) return {};
+  if (typeof v !== 'object' || Array.isArray(v)) hata('Kâğıt reçete bilgisi geçersiz');
+  if (Object.keys(v).some((a) => !KAGIT_IZINLI.has(a))) hata('Kâğıt reçete bölümünde bilinmeyen alan var');
+  const k = {};
+  for (const [a, secenek] of Object.entries(KAGIT_SECENEK)) {
+    const d = v[a] == null || v[a] === '' ? null : v[a];
+    if (d !== null && !secenek.includes(d)) hata('Kâğıt reçete bölümünde geçersiz seçim var');
+    k[a] = d;
+  }
+  for (const [a, ad] of Object.entries(KAGIT_TARIH)) k[a] = gun(v[a], ad);
+  for (const a of KAGIT_ISARET) {
+    if (v[a] != null && typeof v[a] !== 'boolean') hata('Kâğıt reçete işaretleri evet/hayır olmalı');
+    k[a] = v[a] === true;
+  }
+  const dogum = gun(v.dogum_tarihi, 'Doğum tarihi');
+  k.yas_uyumsuz = null;
+  if (dogum) {
+    if (dogum > yerelGun() || (tarih && dogum > tarih)) hata('Doğum tarihi reçete tarihinden ya da bugünden sonra olamaz');
+    if (tarih && yas != null) k.yas_uyumsuz = RK.tarihtekiYas(dogum, tarih) !== yas;
+  }
+  // Bolumde herhangi bir sey isaretlendiyse kullanilmis sayilir
+  k.kullanildi = k.kullanildi || !!dogum || Object.keys(k).some((a) => a !== 'kullanildi' && k[a] !== null && k[a] !== false);
+  return k.kullanildi ? k : {};
+}
+
+// Duzenlemede: bolum gonderilmediyse eskisi kalir. Dogum tarihi yeniden yazilmadiysa eski yas sonucu,
+// yalniz yas ve recete tarihi degismediyse gecerlidir.
+function kagitBirlestir(yeni, g, k) {
+  const eski = nesneOku(k.kagit);
+  const kagit = yeni === undefined ? { ...eski } : yeni;
+  if (!kagit.kullanildi) return kagit;
+  const ayniYas = k.hasta_yas === g.hasta_yas && k.recete_tarihi === g.recete_tarihi;
+  if (yeni === undefined) return ayniYas ? kagit : { ...kagit, yas_uyumsuz: null };
+  if (kagit.yas_uyumsuz === null && ayniYas && typeof eski.yas_uyumsuz === 'boolean') kagit.yas_uyumsuz = eski.yas_uyumsuz;
+  return kagit;
+}
+
 // Istek govdesinden dogrulanmis recete girdisi
 function girdiCoz(b) {
   if (!b || typeof b !== 'object' || Array.isArray(b)) hata('Geçersiz istek');
@@ -112,10 +162,12 @@ function girdiCoz(b) {
       adet: sayi(k.adet, `${i + 1}. ilacın kutu adedi`, 1, 99, true)
     };
   });
+  const recete_tarihi = gun(b.recete_tarihi, 'Reçete tarihi');
+  const hasta_yas = sayi(b.hasta_yas, 'Hasta yaşı', 0, 130, true);
   return {
     recete_no: recete_no ? recete_no.toUpperCase() : null,
-    recete_tarihi: gun(b.recete_tarihi, 'Reçete tarihi'),
-    hasta_yas: sayi(b.hasta_yas, 'Hasta yaşı', 0, 130, true),
+    recete_tarihi,
+    hasta_yas,
     hasta_cinsiyet: cins,
     tanilar: tanilar(b.tanilar, 'Reçete tanıları'),
     rapor: {
@@ -124,6 +176,7 @@ function girdiCoz(b) {
       brans: metin(r.brans, 'Rapor branşı', 100),
       tanilar: tanilar(r.tanilar, 'Rapor tanıları')
     },
+    kagit: kagitCoz(b.kagit, recete_tarihi, hasta_yas),
     kalemler
   };
 }
@@ -133,7 +186,7 @@ const kurallarGetir = () => db.prepare('SELECT * FROM recete_kurallari ORDER BY 
 // Girdiyi kontrol eder; elle verilmis kalem sonuclari (ayni sirada, ayni ilac) korunabilir
 function calistir(girdi, onceki = []) {
   const s = RK.kontrolEt({
-    recete: { tarih: girdi.recete_tarihi, tanilar: girdi.tanilar, hasta_yas: girdi.hasta_yas, hasta_cinsiyet: girdi.hasta_cinsiyet, rapor: girdi.rapor },
+    recete: { tarih: girdi.recete_tarihi, tanilar: girdi.tanilar, hasta_yas: girdi.hasta_yas, hasta_cinsiyet: girdi.hasta_cinsiyet, rapor: girdi.rapor, kagit: girdi.kagit },
     kalemler: girdi.kalemler,
     kurallar: kurallarGetir(),
     ayar: ayarGetir(),
@@ -260,6 +313,7 @@ function disari(k) {
     hasta_cinsiyet: k.hasta_cinsiyet,
     tanilar: jsonDizi(k.tanilar),
     rapor: nesneOku(k.rapor),
+    kagit: nesneOku(k.kagit),
     kalemler: jsonDizi(k.kalemler),
     recete_turu: receteRengi(jsonDizi(k.kalemler)),
     skt_uyarilari: sktUyarilari(jsonDizi(k.kalemler), k.sube_id),
@@ -799,10 +853,10 @@ router.post(
     const s = calistir(g);
     const info = db
       .prepare(
-        `INSERT INTO recete_kontrolleri (sube_id, recete_no, recete_tarihi, hasta_yas, hasta_cinsiyet, tanilar, rapor, kalemler, recete_nedenleri, sonuc, olusturan_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        `INSERT INTO recete_kontrolleri (sube_id, recete_no, recete_tarihi, hasta_yas, hasta_cinsiyet, tanilar, rapor, kagit, kalemler, recete_nedenleri, sonuc, olusturan_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
-      .run(req.user.sube_id, g.recete_no, g.recete_tarihi, g.hasta_yas, g.hasta_cinsiyet, JSON.stringify(g.tanilar), JSON.stringify(g.rapor), JSON.stringify(s.kalemler), JSON.stringify(s.recete_nedenleri), s.sonuc, req.user.id);
+      .run(req.user.sube_id, g.recete_no, g.recete_tarihi, g.hasta_yas, g.hasta_cinsiyet, JSON.stringify(g.tanilar), JSON.stringify(g.rapor), JSON.stringify(g.kagit || {}), JSON.stringify(s.kalemler), JSON.stringify(s.recete_nedenleri), s.sonuc, req.user.id);
     res.status(201).json(disari(db.prepare('SELECT * FROM recete_kontrolleri WHERE id = ?').get(info.lastInsertRowid)));
   })
 );
@@ -822,11 +876,12 @@ router.put(
     const g = girdiCoz(req.body);
     if (!g.kalemler.length) hata('En az bir ilaç girin');
     if (!g.recete_no) g.recete_no = k.recete_no;
+    g.kagit = kagitBirlestir(g.kagit, g, k);
     const s = calistir(g);
     db.prepare(
-      `UPDATE recete_kontrolleri SET recete_no = ?, recete_tarihi = ?, hasta_yas = ?, hasta_cinsiyet = ?, tanilar = ?, rapor = ?, kalemler = ?, recete_nedenleri = ?,
+      `UPDATE recete_kontrolleri SET recete_no = ?, recete_tarihi = ?, hasta_yas = ?, hasta_cinsiyet = ?, tanilar = ?, rapor = ?, kagit = ?, kalemler = ?, recete_nedenleri = ?,
        sonuc = ?, elle_sonuc = NULL, kendim_kontrol = 0, kontrol_eden_id = NULL, kontrol_zamani = NULL, guncelleme = datetime('now') WHERE id = ?`
-    ).run(g.recete_no, g.recete_tarihi, g.hasta_yas, g.hasta_cinsiyet, JSON.stringify(g.tanilar), JSON.stringify(g.rapor), JSON.stringify(s.kalemler), JSON.stringify(s.recete_nedenleri), s.sonuc, k.id);
+    ).run(g.recete_no, g.recete_tarihi, g.hasta_yas, g.hasta_cinsiyet, JSON.stringify(g.tanilar), JSON.stringify(g.rapor), JSON.stringify(g.kagit), JSON.stringify(s.kalemler), JSON.stringify(s.recete_nedenleri), s.sonuc, k.id);
     res.json(disari(db.prepare('SELECT * FROM recete_kontrolleri WHERE id = ?').get(k.id)));
   })
 );
@@ -841,6 +896,7 @@ function yenidenKontrolEt(k) {
     hasta_yas: k.hasta_yas,
     hasta_cinsiyet: k.hasta_cinsiyet,
     rapor: nesneOku(k.rapor),
+    kagit: nesneOku(k.kagit),
     kalemler: kalemler.map((x) => ({ ilac_id: x.ilac_id, ad: x.ad, barkod: x.barkod, etken_madde: x.etken_madde, kullanim: x.kullanim, gunluk_doz: x.gunluk_doz, adet: x.adet }))
   };
   const s = calistir(g, kalemler);
@@ -934,7 +990,7 @@ router.post(
     const kalemler = jsonDizi(k.kalemler);
     const sorunlu = kalemler.filter((x) => (x.elle_sonuc || x.sonuc) !== 'hata_yok');
     const satirlar = [];
-    for (const n of jsonDizi(k.recete_nedenleri)) satirlar.push('- ' + n.metin);
+    for (const n of jsonDizi(k.recete_nedenleri).filter((n) => n.seviye !== 'bilgi')) satirlar.push('- ' + n.metin);
     for (const x of sorunlu) {
       satirlar.push(`${x.ad}: ${RK.SONUC_ADLARI[x.elle_sonuc || x.sonuc] || ''}`);
       for (const n of (x.nedenler || []).filter((n) => n.seviye === 'hatali' || n.seviye === 'incele').slice(0, 3)) satirlar.push('  - ' + n.metin);

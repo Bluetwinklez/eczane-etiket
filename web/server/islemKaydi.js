@@ -72,6 +72,8 @@ function detayOzetle(yol, body) {
   }
   // Ham dosya gövdesi (bayt dizisi) kayda yazılmaz: içindeki adlar sayı olarak da olsa saklanmasın
   if (Buffer.isBuffer(body)) return null;
+  // Kâğıt reçete bölümü (yaş karşılaştırması için doğum tarihi de taşır) kayda hiç girmez
+  if (yol.startsWith('/api/recete-kontrol') && body.kagit) body = { ...body, kagit: '***' };
   // Gizleme kesmeden önce yapılır: uzun gövdede ad yarım kalarak kayda girmesin
   const kaynak = String(kaynakVeKayit(yol).kaynak || '').toLowerCase();
   // Ortak hesap adı çoğunlukla aile adıdır

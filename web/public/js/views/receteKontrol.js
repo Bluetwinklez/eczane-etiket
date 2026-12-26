@@ -113,6 +113,7 @@
       hasta_cinsiyet: v('hasta_cinsiyet') || null,
       tanilar: v('tanilar'),
       rapor: { var: f.elements.rapor_var.checked, bitis: v('rapor_bitis') || null, brans: v('rapor_brans') || null, tanilar: v('rapor_tanilar') },
+      kagit: window.ReceteKagit.oku(f),
       kalemler: durum.kalemler.map((k) => ({ ilac_id: k.ilac_id || null, ad: k.ad, etken_madde: k.etken_madde || null, kullanim: k.kullanim || null, gunluk_doz: k.gunluk_doz ?? null }))
     };
   }
@@ -130,6 +131,7 @@
     f.elements.rapor_bitis.value = rp.bitis || '';
     f.elements.rapor_brans.value = rp.brans || '';
     f.elements.rapor_tanilar.value = (rp.tanilar || []).join(', ');
+    window.ReceteKagit.doldur(f, r && r.kagit);
     durum.kalemler = r ? (r.kalemler || []).map((k) => ({ ilac_id: k.ilac_id, ad: k.ad, etken_madde: k.etken_madde, kullanim: k.kullanim, gunluk_doz: k.gunluk_doz })) : [];
     kalemleriCiz();
     $('#rk-form-baslik').textContent = r && r.id ? `Reçete ${r.recete_no || '#' + r.id} — bilgileri düzenle` : 'Yeni reçete kontrolü';
@@ -164,7 +166,7 @@
         <button type="button" class="secondary" data-git="1" ${sira < 0 || sira >= durum.liste.length - 1 ? 'disabled' : ''} aria-label="Sonraki reçete">Sonraki ▶</button>
       </div>
       ${r.elle_sonuc ? `<p class="form-ipucu">Otomatik sonuç: ${SONUC[r.oto_sonuc].ad}. Elle değiştirilen ilaçların yanında “(elle)” yazar.</p>` : ''}
-      ${r.recete_nedenleri.map((n) => `<div class="etkilesim orta">${esc(n.metin)}</div>`).join('')}
+      ${r.recete_nedenleri.map((n) => `<div class="etkilesim ${n.seviye === 'bilgi' ? 'hafif' : 'orta'}">${esc(n.metin)}</div>`).join('')}
       ${(r.skt_uyarilari || []).map((u) => `<div class="etkilesim ${u.gecmis ? 'yuksek' : 'orta'} rk-skt">SKT: ${esc(u.ad)} — stoktaki ${u.parti_no ? 'parti ' + esc(u.parti_no) + ', ' : ''}${esc(u.miktar)} kutunun SKT'si ${UI.tarih(u.skt)}${u.gecmis ? ' (geçmiş, verilmez)' : '; önce bu parti verilir'}.</div>`).join('')}
       ${
         r.kalemler.length
@@ -687,6 +689,7 @@
               <div><label for="rk-rapor-brans">Raporu yazan branş</label><input id="rk-rapor-brans" name="rapor_brans" maxlength="100" placeholder="ör. Kardiyoloji" /></div>
               <div><label for="rk-rapor-tanilar">Rapor tanıları</label><input id="rk-rapor-tanilar" name="rapor_tanilar" maxlength="200" placeholder="ör. E11" /></div>
             </div>
+            ${window.ReceteKagit.html()}
             <h4 style="margin:12px 0 6px">İlaçlar</h4>
             <div id="rk-kalemler"></div>
             <div class="toolbar" style="margin:6px 0 12px;flex-wrap:wrap">
@@ -703,6 +706,7 @@
         <details class="card" id="rk-cs-kural-kart"><summary><b>Çapraz satış kuralları</b></summary><div id="rk-cs-kurallar" style="margin-top:10px"></div></details>
         <details class="card" id="rk-basvuru-kart"><summary><b>Başvuru: Medula uyarıları ve hangi branş hangi raporu yazar</b></summary><div id="rk-basvuru" style="margin-top:10px"></div></details>`;
       window.UrunSecici.kur(container);
+      window.ReceteKagit.bagla($('#rk-form'));
       formDoldur(null);
       await olayBagla();
       basvuruBagla();

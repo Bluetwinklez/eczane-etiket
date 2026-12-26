@@ -694,7 +694,7 @@ const SAYFA_BETIKLERI = {
   kalite: ['stokCikisiGeriAl', 'kalite'],
   'depo-iade': ['stokCikisiGeriAl', 'depoIade'],
   'recete-oku': ['receteOku'],
-  'recete-kontrol': ['receteKontrol'],
+  'recete-kontrol': ['receteKagit', 'receteKontrol'],
   'stok-analizi': ['stokAnalizi'],
   'zam-gunu': ['zamGunu'],
   iadeler: ['iadeler'],

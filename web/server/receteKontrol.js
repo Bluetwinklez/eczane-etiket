@@ -35,6 +35,11 @@ const EK_KONTROLLER = {
     aciklama: 'Reçete yazıldıktan sonra ayarlardaki iş günü sayısından fazla geçmiş mi (hafta sonları sayılmaz, resmi tatiller bilinmez).',
     kapatilinca: 'Eski tarihli reçete uyarılmaz.'
   },
+  kagit: {
+    ad: 'Kâğıt reçete',
+    aciklama: 'Kâğıt reçete bölümünü doldurduysanız kaşe, imza, protokol numarası, hekim bilgileri, tarihler ve yaş için işaretlediklerinizi uyarıya çevirir. Bakmadıklarınızı "bakılmadı" diye yazar. Program kâğıttaki el yazısını okumaz.',
+    kapatilinca: 'Kâğıt reçete bölümüne işaretledikleriniz kaydedilir, ama sonuçta gösterilmez.'
+  },
   medula_otomatik: {
     ad: 'Medula reçetelerini otomatik kontrol et',
     aciklama: `Canlı Medula bağlantısıyla alınan her yeni reçete bu listeye eklenir ve hemen kontrol edilir (ilaçlar, adet, tarih ve raporlu bilgisi; tanı ve hasta bilgisi Medula'dan gelmez). Yalnızca Medula modu "canlı" iken çalışır; varsayılan kapalıdır.`,
@@ -58,6 +63,7 @@ const VARSAYILAN_AYAR = {
   doz: true,
   yas_cinsiyet: true,
   recete_suresi: true,
+  kagit: true,
   taninmayan: true,
   medula_otomatik: false,
   sut_listeleri: true,
@@ -112,7 +118,61 @@ function nedenEkle(dizi, seviye, metin, kural) {
   dizi.push({ seviye, metin, kural_id: kural ? kural.id : null, kural_ad: kural ? kural.ad : null });
 }
 
-// recete: { tarih, tanilar[], hasta_yas, hasta_cinsiyet ('K'|'E'|null), rapor: { var, bitis, brans, tanilar[] } }
+// ---- Kagit recete kontrol listesi ----
+// Eczaci kagida kendisi bakar ve isaretler; program el yazisini okumaz. null = bakilmadi.
+// Bulgular en fazla "incele" olur; duzeltmeyi hekim ya da hastane yapar.
+const DUZELTME = 'Düzeltmeyi hekim ya da hastane yapar.';
+const KAGIT_VAR = [
+  ['kase', 'kaşe', `Reçetede hekim kaşesi yok. ${DUZELTME}`],
+  ['imza', 'imza', `Reçetede hekim imzası yok. ${DUZELTME}`],
+  ['erecete_notu', '“e-reçete çalışmıyor” notu', 'Reçetede “e-reçete çalışmıyor” notu yok. Reçetenin neden kâğıda yazıldığını hekime ya da hastaneye sorun.'],
+  ['tarih_kutusu', 'tarih kutusu', `Reçetedeki tarih kutusu boş. ${DUZELTME}`],
+  ['protokol', 'protokol numarası', `Reçetede protokol numarası yok. ${DUZELTME}`]
+];
+const KAGIT_AYNI = [
+  ['brans', 'branş', 'Hekimin branşı'],
+  ['diploma', 'diploma numarası', 'Hekimin diploma numarası'],
+  ['tescil', 'tescil numarası', 'Hekimin tescil numarası'],
+  ['kase_medula', 'kaşedeki bilgiler', 'Kaşedeki bilgiler']
+];
+const KAGIT_ALANLARI = { var_yok: KAGIT_VAR.map((x) => x[0]), ayni_farkli: KAGIT_AYNI.map((x) => x[0]) };
+const gunYaz = (g) => String(g).split('-').reverse().join('.');
+
+// Tam dogum tarihine gore verilen gundeki yas; tarihler 'YYYY-MM-DD'. Yil farki tek basina bir yil sasabilir.
+function tarihtekiYas(dogum, gun) {
+  const yas = Number(gun.slice(0, 4)) - Number(dogum.slice(0, 4));
+  return gun.slice(5) < dogum.slice(5) ? yas - 1 : yas;
+}
+
+// kagit: { kullanildi, kase, imza, ..., etiket_tarihi, randevu_tarihi, protokol_hasta_no, yas_uyumsuz }
+function kagitKontrol({ kagit, tarih, hasta_yas }) {
+  const nedenler = [];
+  if (!kagit || !kagit.kullanildi) return nedenler;
+  const incele = (metin) => nedenEkle(nedenler, 'incele', metin, null);
+  const bakilmadi = [];
+  for (const [alan, ad, metin] of KAGIT_VAR) {
+    if (kagit[alan] === 'yok') incele(metin);
+    else if (kagit[alan] !== 'var') bakilmadi.push(ad);
+  }
+  if (kagit.protokol_hasta_no) incele(`Protokol numarası, hastanenin hasta numarasıyla aynı. Protokol numarasının doğru yazılıp yazılmadığını hastaneye sorun. ${DUZELTME}`);
+  for (const [alan, ad, uzun] of KAGIT_AYNI) {
+    if (kagit[alan] === 'farkli') incele(`${uzun} Medula’daki bilgiden farklı. Hangisinin doğru olduğunu hekime ya da hastaneye sorun.`);
+    else if (kagit[alan] !== 'ayni') bakilmadi.push(`${ad} (Medula ile karşılaştırma)`);
+  }
+  for (const [alan, ad] of [['etiket_tarihi', 'Hastane etiketindeki tarih'], ['randevu_tarihi', 'Randevu tarihi']]) {
+    const g = kagit[alan];
+    if (g && tarih && g !== tarih) incele(`${ad} (${gunYaz(g)}), reçete tarihinden (${gunYaz(tarih)}) ${g < tarih ? 'önce' : 'sonra'}. Hangi tarihin doğru olduğunu hastaneye sorun.`);
+    else if (g && !tarih) bakilmadi.push(`${ad.toLocaleLowerCase('tr-TR')} (reçete tarihi girilmedi)`);
+  }
+  if (!kagit.etiket_tarihi) bakilmadi.push('hastane etiketindeki tarih');
+  if (kagit.yas_uyumsuz === true) incele(`Reçetede yazan yaş${hasta_yas == null ? '' : ` (${hasta_yas})`}, doğum tarihinden hesaplanan yaşla uyuşmuyor. ${DUZELTME}`);
+  else if (kagit.yas_uyumsuz !== false) bakilmadi.push('yaşın doğum tarihine uyup uymadığı');
+  // Bos birakilan liste "sorun yok" gibi gorunmesin
+  if (bakilmadi.length) nedenEkle(nedenler, 'bilgi', `Kâğıt reçetede bakılmadı: ${bakilmadi.join(', ')}.`, null);
+  return nedenler;
+}
+
+// recete: { tarih, tanilar[], hasta_yas, hasta_cinsiyet ('K'|'E'|null), rapor: { var, bitis, brans, tanilar[] }, kagit }
 // kalemler: [{ ad, etken_madde, gunluk_doz, kullanim }]
 function kontrolEt({ recete, kalemler, kurallar, ayar, bugun }) {
   const a = { ...VARSAYILAN_AYAR, ...(ayar || {}) };
@@ -126,6 +186,7 @@ function kontrolEt({ recete, kalemler, kurallar, ayar, bugun }) {
     if (recete.tarih > bugun) nedenEkle(receteNedenleri, 'incele', 'Reçete tarihi bugünden sonra görünüyor', null);
     else if (gecen > a.recete_gecerlilik_is_gunu) nedenEkle(receteNedenleri, 'incele', `Reçete ${gecen} iş günü önce yazılmış (ayar: en fazla ${a.recete_gecerlilik_is_gunu}); resmi tatilleri ve SUT’taki istisnaları kontrol edin`, null);
   }
+  if (a.kagit) receteNedenleri.push(...kagitKontrol({ kagit: recete.kagit, tarih: recete.tarih, hasta_yas: recete.hasta_yas }));
 
   const sonucKalemler = kalemler.map((kalem) => {
     const nedenler = [];
@@ -201,4 +262,4 @@ const BASLANGIC_KURALLARI = [
   { kod: 'izotretinoin-rapor', ad: 'İzotretinoin raporu', anahtar: 'izotretinoin, isotretinoin', rapor_gerekli: 1, icd: 'L70', branslar: 'dermatoloji, deri ve zührevi hastalıkları', aciklama: 'Dermatoloji uzmanı raporu; kadın hastada gebelik önleme koşulları için KÜB’e bakın.' }
 ];
 
-module.exports = { SONUC_ADLARI, kontrolEt, gunlukDozTahmin, isGunuFarki, kuralEslesir, enKotu, SONUCLAR, EK_KONTROLLER, VARSAYILAN_AYAR, BASLANGIC_KURALLARI, katla, liste };
+module.exports = { SONUC_ADLARI, kontrolEt, kagitKontrol, tarihtekiYas, KAGIT_ALANLARI, gunlukDozTahmin, isGunuFarki, kuralEslesir, enKotu, SONUCLAR, EK_KONTROLLER, VARSAYILAN_AYAR, BASLANGIC_KURALLARI, katla, liste };

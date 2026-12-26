@@ -25,7 +25,7 @@ const db = new Proxy(baseDb, { get(target, key) {
 
 // Sema surumu: tablo, sutun, dizin, gorunum, tetikleyici veya baslangic verisi degistiginde artirilir.
 // Mevcut veritabani ayni surumdeyse her acilista yuzlerce DDL ve tablo taramasi tekrarlanmaz.
-const SEMA_SURUMU = 41;
+const SEMA_SURUMU = 42;
 // WAL dosyası denetim noktasından sonra en çok 16 MiB'a kısaltılır (yalnız dosya veritabanında).
 if (dbPath !== ':memory:') baseDb.exec('PRAGMA journal_size_limit = 16777216');
 
@@ -2150,6 +2150,9 @@ db.exec(`
       guncelleme TEXT NOT NULL DEFAULT (datetime('now'))
     );
   `);
+  // SEMA_SURUMU 42: kâğıt reçete kontrol listesi (JSON). Yalnız işaretler ve tarihler durur; ad, TC, doğum tarihi,
+  // diploma ve tescil numarası yazılmaz. '{}' = kâğıt bölümü kullanılmadı (eski kayıtlar ve Medula'dan doldurulanlar).
+  sutunEkleGerekirse('recete_kontrolleri', 'kagit', "TEXT NOT NULL DEFAULT '{}'");
   // Gorev etiketleri (SGK ret, Rapor bitiyor, ...) ve gorevin acildigi recete kontrolu
   sutunEkleGerekirse('gorevler', 'etiketler', "TEXT NOT NULL DEFAULT '[]'");
   sutunEkleGerekirse('gorevler', 'recete_kontrol_id', 'INTEGER REFERENCES recete_kontrolleri(id) ON DELETE SET NULL');
