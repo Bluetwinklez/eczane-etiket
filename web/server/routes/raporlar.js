@@ -574,7 +574,7 @@ function urunKar(subeId, baslangic, bitis) {
   const satirlar = db.prepare(sql).all(...params);
   // Iadeler: iade tutari ciroyu azaltir; stoga geri alinan urunun maliyeti geri kazanilir (kar-zarar raporuyla ayni kural)
   const iade = tarihFiltresi(baslangic, bitis);
-  let iadeSql = `SELECT ik.ilac_id, MAX(ik.ilac_adi) AS ilac_adi, SUM(ik.tutar) AS tutar,
+  let iadeSql = `SELECT ik.ilac_id, MAX(ik.ilac_adi) AS ilac_adi, SUM(ik.adet) AS adet, SUM(ik.tutar) AS tutar,
       SUM(CASE WHEN i.stoga_alindi = 1 THEN ik.alis_fiyati * ik.adet ELSE 0 END) AS geri_maliyet
     FROM iade_kalemleri ik JOIN iadeler i ON i.id = ik.iade_id WHERE 1=1 ${iadeKosulu(iade.kosul)}`;
   if (subeId) (iadeSql += ' AND i.sube_id = ?'), iade.params.push(subeId);
@@ -591,10 +591,12 @@ function urunKar(subeId, baslangic, bitis) {
       const i = iadeler.get(r.ilac_id);
       const ciro = r.ciro - (i ? i.tutar : 0);
       const maliyet = r.maliyet - (i ? i.geri_maliyet : 0);
+      // Adet satılan eksi iade edilendir; iade satıştan fazlaysa sıfırda kalır (para tutarları eksiye iner)
+      const adet = Math.max(0, r.adet - (i ? i.adet : 0));
       const kar = r2(ciro - maliyet);
       const marj = ciro > 0.005 ? Math.round((1000 * (ciro - maliyet)) / ciro) / 10 : null;
-      return { ...r, ciro: r2(ciro), maliyet: r2(maliyet), kar, marj, iade: r2(i ? i.tutar : 0),
-        durum: kar < -0.005 ? 'ZARAR' : r.zararina_adet > 0 ? 'Kısmen zarar' : marj !== null && marj < 10 ? 'Düşük marj' : '' };
+      return { ...r, adet, ciro: r2(ciro), maliyet: r2(maliyet), kar, marj, iade: r2(i ? i.tutar : 0),
+        durum: !satisUrunleri.has(r.ilac_id) ? 'Yalnız iade' : kar < -0.005 ? 'ZARAR' : r.zararina_adet > 0 ? 'Kısmen zarar' : marj !== null && marj < 10 ? 'Düşük marj' : '' };
     })
     .sort((a, b) => (b.kar < 0) - (a.kar < 0) || b.kar - a.kar)
     .slice(0, 1000);

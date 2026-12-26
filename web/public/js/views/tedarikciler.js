@@ -238,6 +238,7 @@
         if (veri.tip === 'odeme') {
           veri.odeme_sekli = form.odeme_sekli.value;
           if (veri.odeme_sekli === 'nakit') veri.kasadan = form.kasadan.checked;
+          if (veri.kasadan) veri.kasa_sor = true;
           veri.tahsisler = tahsisAlanlari.filter((alan) => alan.value !== '').map((alan) => ({
             fatura_hareket_id: Number(alan.dataset.fatura), tutar: Number(alan.value)
           }));
@@ -266,10 +267,15 @@
           try {
             yanit = await Api.post(url + '/hareketler', veri);
           } catch (err) {
-            if (err.data?.kod !== 'mukerrer_fatura_borcu') throw err;
-            const soru = `${err.message}\n\n${WebDil.t('Bu fatura zaten borç yazılmış, yine de eklensin mi?')}`;
-            if (!(await UI.onay(soru, { onayMetni: 'Yine de ekle', tehlikeli: true }))) return;
-            yanit = await Api.post(url + '/hareketler', { ...veri, mukerrer_onay: true });
+            if (err.data?.kod === 'mukerrer_fatura_borcu') {
+              const soru = `${err.message}\n\n${WebDil.t('Bu fatura zaten borç yazılmış, yine de eklensin mi?')}`;
+              if (!(await UI.onay(soru, { onayMetni: 'Yine de ekle', tehlikeli: true }))) return;
+              yanit = await Api.post(url + '/hareketler', { ...veri, mukerrer_onay: true });
+            } else if (err.data?.kod === 'kasa_asimi') {
+              const durum = WebDil.t('Kasada {kasada} görünüyor; ödenecek tutar {tutar}.', { kasada: UI.tl(err.data.kasadaki_nakit), tutar: UI.tl(err.data.tutar) });
+              if (!(await UI.onay(`${durum} ${WebDil.t('Ödeme yine de kaydedilsin mi?')}`, { onayMetni: 'Yine de öde', tehlikeli: true }))) return;
+              yanit = await Api.post(url + '/hareketler', { ...veri, kasa_asimi_onay: true });
+            } else throw err;
           }
           UI.toast(veri.tip === 'odeme' ? (yanit?.uyari || (yanit?.kasadan ? WebDil.t('Ödeme kaydedildi, kasadan düşüldü') : 'Ödeme kaydedildi')) : 'Fatura kaydedildi', yanit?.uyari ? 'info' : 'success');
           await ciz(modal);

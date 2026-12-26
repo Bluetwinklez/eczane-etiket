@@ -72,6 +72,7 @@ module.exports = defineConfig({
       'fatura-duzeltme.spec.js',
       'kor-kapanis.spec.js',
       'kasa-acik-gun.spec.js',
+      'kasa-geri-donus.spec.js',
       'skt-etiketi.spec.js',
       'donem-kilidi.spec.js',
       'hediye-ceki.spec.js',
