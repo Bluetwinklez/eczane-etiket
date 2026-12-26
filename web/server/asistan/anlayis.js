@@ -8,7 +8,7 @@ const { yazmaAnla, tarihDenetimi } = require('./yazmaAnla');
 const { okumaAnla } = require('./okumaAnla');
 const { yardimBul } = require('./yardimBilgisi');
 const { devirOdemesiDegil } = require('../cari');
-const { vazgecmeMi, vazgecildi, AYLAR, AYLAR_TR, duz, kesmesiz, donemCoz, gunCoz, gecersizTarih, trGun } = require('./dil');
+const { vazgecmeMi, vazgecildi, onayMi, AYLAR, AYLAR_TR, duz, kesmesiz, donemCoz, gunCoz, gecersizTarih, trGun } = require('./dil');
 const { yerelGun, sqlYerelGun } = require('../zaman');
 const { aktifKampanyalar, kampanyaUygunMu } = require('../kampanyalar');
 
@@ -230,7 +230,8 @@ function anlayis({ user, kayit, akis, baglam, araciCalistir, kartlariHazirla, ka
     if (ekran && !sayfaBul(user, ekran[1]).length) return { yanit: 'Bu adda açabileceğiniz bir ekran bulamadım. Ekran hesabınıza kapalı olabilir ya da adı farklıdır; adını menüdeki gibi yazın.' };
     const yasak = yasakBul(user, metin);
     if (yasak) return sayfali(yasak);
-    if (/^(?:tamam |evet )?(?:hepsini|bunlari|kartlari|karti|hepsi|onu|bunu)? ?onayl(?:a|iyorum|adim)\w*$|^(?:evet )?hepsini (?:yap|uygula)$/.test(d)) return { yanit: 'Yazıyla onay alamam. Değişikliği uygulamak için karttaki “Onayla” düğmesine dokunun.' };
+    // Kart beklerken yazılı onay buraya gelmez (pencere.js); var olmayan bir karta yönlendirilmez.
+    if (onayMi(metin) === 'onay') return { yanit: 'Onay bekleyen bir kart yok. Yapılmasını istediğiniz değişikliği yazın.' };
     if (vazgecmeMi(metin)) {
       const n = kartOlur ? akis.hepsindenVazgec(baglam) : 0;
       return { yanit: n ? 'Vazgeçildi. Bekleyen kart kapatıldı; hiçbir kayıt değişmedi.' : 'Bekleyen bir değişiklik yok; hiçbir kayıt değişmedi.', ...(n && { kartlarKapandi: true }) };

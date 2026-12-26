@@ -15,7 +15,7 @@ const { genelAraclar, disNeden } = require('./genelAraclar');
 const { kimlikHaritasi, YER } = require('./kimlikHaritasi');
 const { GENIS } = require('./genisOkuma');
 const { urunSec, kelimeler } = require('./urunSec');
-const { duz, kesmesiz, donemCoz, firmaBul, kisiBul, gunlukSoru, retMi, retDegilMi } = require('./dil');
+const { duz, kesmesiz, donemCoz, firmaBul, kisiBul, gunlukSoru, retMi, retDegilMi, onayMi } = require('./dil');
 
 const ADIM_SINIRI = 8;
 const kayit = pencereKaydiOlustur();
@@ -1405,7 +1405,7 @@ async function openaiSohbeti({ istemci, bilgi, sistem, gidecek, araclar, calisti
 }
 
 // serbest: yönetici izni açık, anahtar var ve istek yerel kalmak istemiyor (rota karar verir; burada yeniden denetlenir).
-const DEGISMEDI = /Yazıyla onay alamam|değiştirmedim|değiştirilmedi|dokunmadım|değişmedi\b|yapılmadı\b/;
+const DEGISMEDI = /değiştirmedim|değiştirilmedi|dokunmadım|değişmedi\b|yapılmadı\b/;
 // Cümlede kayıtlı bir ürünün adı varken yanıttaki rakam o ürünün değilse gösterilmez: şube toplamı ürünün rakamı sanılmasın.
 function urunuKoru(user, metin, cevap) {
   if (!cevap?.yanit || cevap.onaylar || cevap.tamamlananlar || cevap.secenekler?.length || DEGISMEDI.test(cevap.yanit)) return cevap;
@@ -1432,13 +1432,16 @@ async function kartlaUyumluYanit(istek) {
   const son = mesajlar?.at(-1);
   if ((eski && !onayDestekli) || son?.role !== 'user') return soruyuYanitla(istek);
   if (retDegilMi(son.content)) return { yanit: 'Anladım, vazgeçmediniz. Bekleyen kart varsa olduğu gibi duruyor; uygulamak için karttaki “Onayla” düğmesine dokunun.' };
+  // Yazılı onay kaydı değiştirmez; kart açık ve onaylanabilir kalır. Asistan az önce soru sorduysa "evet" karta değil o soruya yanıttır.
+  const onay = onayMi(son.content);
+  const soruldu = /\?["”\s]*$/.test(mesajlar.at(-2)?.role === 'assistant' ? mesajlar.at(-2).content : '');
+  if ((onay === 'onay' || (onay && !soruldu)) && akis.bekleyenler(baglam).length) return { yanit: 'Yazıyla onay alamam. Kart açık duruyor; değişikliği uygulamak için karttaki “Onayla” düğmesine dokunun.' };
   const ret = retMi(son.content);
   let kapanan = ret && akis.hepsindenVazgec(baglam);
   if (kapanan && ret === 'ret') return { yanit: 'Vazgeçildi. Bekleyen kart kapatıldı; hiçbir kayıt değişmedi.', kartlarKapandi: true };
   const cevap = await soruyuYanitla(istek);
   if (!cevap.onaylar && !cevap.tamamlananlar && DEGISMEDI.test(cevap.yanit ?? '')) kapanan = akis.hepsindenVazgec(baglam) || kapanan;
   if (!kapanan) return cevap;
-  if (/^Yazıyla onay alamam/.test(cevap.yanit ?? '')) return { yanit: 'Yazıyla onay alamam. Bekleyen kart kapatıldı, hiçbir kayıt değişmedi. Değişikliği yeniden yazın, sonra karttaki “Onayla” düğmesine dokunun.', kartlarKapandi: true };
   return { ...cevap, kartlarKapandi: true, ...(!cevap.onaylar && !/kapatıldı/.test(cevap.yanit ?? '') && { yanit: `${KART_KAPANDI} ${cevap.yanit ?? ''}`.trim() }) };
 }
 

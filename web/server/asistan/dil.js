@@ -416,7 +416,7 @@ function olumsuzluk(metin) {
 }
 
 // Yalnız vazgeçme anlatan cümle ("yok boşver", "gerek yok kalsın", "tamam iptal edelim"): içinde ürün, kayıt ya da değer adı geçmez.
-const VAZGECME = '(?:vazgec(?:tim|tik|iyor\\w*|elim|sek|ildi)?|bos ?ver(?:in|elim|dim)?|(?:gerek|geregi|luzum|ihtiyac)\\w* (?:yok|kalmadi)(?:mis)?|kalsin|dursun|istem(?:iyor\\w*|em|eyiz)|yapm(?:a|ayin|ayalim|iyor\\w*|icam|icaz|ayacagim)|iptal(?: et\\w*| ed\\w*| olsun)?|sakin|unut(?:un)?(?: gitsin)?|onaylam(?:a|iyor\\w*|icam|ayacagim|am))';
+const VAZGECME = '(?:vazgec(?:tim|tik|iyor\\w*|elim|sek|ildi)?|bos ?ver(?:in|elim|dim)?|(?:gerek|geregi|luzum|ihtiyac)\\w* (?:yok|kalmadi)(?:mis)?|kalsin|dursun|istem(?:iyor\\w*|em|eyiz)|yapm(?:a|ayin|ayalim|iyor\\w*|icam|icaz|ayacagim)|iptal(?: et\\w*| ed\\w*| olsun)?|sakin|unut(?:un)?(?: gitsin)?|onaylam(?:a(?:di[mk]|yin|yiz|z)?|iyor\\w*|icam|ayacagim|am))';
 const VAZGECME_DOLGU = '(?:yok|yoo|hayir|tamam|neyse|peki|evet|ya|yav|abi|hocam|simdilik|artik|ben|biz|onu|bunu|onlari|bunlari|ondan|bundan|hepsi\\w{0,3}|kart\\w{0,6}|degisikli\\w{0,6}|islem\\w{0,6}|boyle|oyle|bile|hic|da|de|ama|zaten|lutfen|simdi|yanlis (?:oldu|yazdim)|o zaman)';
 const YALNIZ_VAZGECME = new RegExp(`^(?:${VAZGECME_DOLGU} )*${VAZGECME}(?: (?:${VAZGECME}|${VAZGECME_DOLGU}))*$`);
 const vazgecmeMi = (metin) => YALNIZ_VAZGECME.test(duz(kesmesiz(metin)).replace(/[^a-z\d ]+/g, ' ').replace(/\s+/g, ' ').trim());
@@ -450,6 +450,18 @@ function retMi(metin) {
   return d.split(' ').length <= 4 && !/\d/.test(d) ? 'ret' : 'baslar';
 }
 
+// Yazılı onay: 'onay' açıkça onaylar, 'olumlu' yalnız kart beklerken onay anlamına gelir ("evet", "tamam", "yap").
+const ONAY_SOZU = '(?:onayla(?:yin|dim|dik|yalim|r misin|mak istiyorum)?|onayliyoru[mz]|onay(?: ver(?:iyorum|dim|iyoruz|dik))?|onayli|hepsini (?:yap|uygula))';
+const OLUMLU_SOZ = '(?:evet|tamam(?:dir)?|ta?mm|olur|ok(?:ey|ay|e)?|peki|kabul(?: ed\\w*)?|yap(?:in|alim|abilirsin)?|uygula(?:yin|yalim)?|kaydet|devam(?: et)?|aynen(?: oyle)?|(?:cok )?dogru|gonder|olsun|yapilsin|uygulansin|hadi|haydi)';
+const ONAY_DOLGU = '(?:hepsi\\w{0,3}|bun(?:u|lari)|onu|onlari|kart\\w{0,6}|degisikli\\w{0,6}|islem\\w{0,6}|lutfen|hemen|simdi|ben|biz|bence|o zaman|abi|hocam|ya|artik|gitsin|de|da)';
+const ONAY_CUMLESI = new RegExp(`^(?:${ONAY_DOLGU} )*(?:${ONAY_SOZU}|${OLUMLU_SOZ})(?: (?:${ONAY_SOZU}|${OLUMLU_SOZ}|${ONAY_DOLGU}))*$`);
+const ACIK_ONAY = new RegExp(`\\b${ONAY_SOZU}\\b`);
+function onayMi(metin) {
+  const d = duz(kesmesiz(metin)).replace(/[^a-z\d]+/g, ' ').trim();
+  if (retMi(metin) || !ONAY_CUMLESI.test(d)) return null;
+  return ACIK_ONAY.test(d) ? 'onay' : 'olumlu';
+}
+
 // Aynı sorunun gündelik söylenişi, eşleştiricilerin bildiği söze çevrilir. Yalnız soru kalıpları; dışarı giden metni değiştirmez.
 const PARA = '(?:ne kadar|kac (?:para|lira|tl))';
 const GUNLUK = [[/\bfiat/g, 'fiyat'], [new RegExp(`\\b${PARA}(?:lik)? (?:is yap|satis (?:ol|yap))\\w*`), 'ne kadar sattik'],
@@ -462,4 +474,4 @@ function gunlukSoru(metin) {
   return yeni === d ? metin : yeni;
 }
 
-module.exports = { sorgu, gunlukSoru, vazgecmeMi, vazgecildi, retMi, retDegilMi, sayilariCevir, olumsuzluk, AYLAR, AYLAR_TR, duz, kesmesiz, paraCoz, donemCoz, yakinDonem, yaklasanDonem, gunCoz, tarihSozleri, gecersizTarih, gunEkle, trGun, adDizini, adlariBul, ekli, adKelimeleri, kelimeAyir, kisiBul, firmaBul, sayiOku, SAYI, GUN_ADI, musteriler };
+module.exports = { sorgu, gunlukSoru, vazgecmeMi, vazgecildi, retMi, retDegilMi, onayMi, sayilariCevir, olumsuzluk, AYLAR, AYLAR_TR, duz, kesmesiz, paraCoz, donemCoz, yakinDonem, yaklasanDonem, gunCoz, tarihSozleri, gecersizTarih, gunEkle, trGun, adDizini, adlariBul, ekli, adKelimeleri, kelimeAyir, kisiBul, firmaBul, sayiOku, SAYI, GUN_ADI, musteriler };

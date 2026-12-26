@@ -132,7 +132,7 @@ const oku = (rol, cumle, desen, degil) => sor(rol, cumle).then((r) => {
 
 // ---- K1: yanıt ile kartın durumu çelişmez ----
 const RETLER = ['hayır', 'Hayır!', 'yok', 'olmaz', 'yok olmaz', 'yok sil onu', 'istemem', 'değiştirme kalsın', 'onaylamıyorum', 'reddediyorum', 'fikrimi değiştirdim', 'kararımı değiştirdim', 'vazgectm', 'vazgeçtmi', 'vaz geçtim',
-  'yanlış oldu', 'öyle değil', 'beğenmedim', 'hayır istediğim bu değil', 'hayır ben öyle bir şey istemedim ki', 'parolün rafını değiştirme', 'hepsini onayla', 'onayla'];
+  'yanlış oldu', 'öyle değil', 'beğenmedim', 'hayır istediğim bu değil', 'hayır ben öyle bir şey istemedim ki', 'parolün rafını değiştirme', 'onaylamıyorum, kalsın', 'onaylama', 'onaylamadım', 'tamam vazgeç'];
 hepsi('kart varken gelen ret sözü ve "değiştirmedim" diyen her yanıt kartı kapatır', RETLER, async (cumle) => {
   const ilk = await sor('A', 'calpolün fiyatını 90 yap');
   assert.equal(ilk.onaylar.length, 1);
@@ -148,6 +148,39 @@ hepsi('ret olmayan söz kartı kapatmaz', ['gerek yok demedim', 'vazgeçmedim', 
   assert.equal(r.kartlarKapandi, undefined, `${cumle}: ${r.yanit}`);
   assert.doesNotMatch(r.yanit, /değişmedi|değiştirmedim|kapatıldı/);
   assert.equal((await onayla('A', ilk)).status, 200, cumle);
+});
+const ONAYLAR = ['onayla', 'Onaylıyorum.', 'hepsini onayla', 'kartı onayla', 'evet', 'Evet!', 'tamam', 'tamamdır', 'yap', 'evet yap', 'tamam yap', 'olur', 'kabul', 'kabul ediyorum', 'uygula', 'okey', 'evet onaylıyorum', 'onay veriyorum', 'hepsini uygula', 'onaylar mısın?'];
+hepsi('yazılı onay kaydı değiştirmez; kart açık kalır ve düğmeyle uygulanır', ONAYLAR, async (cumle) => {
+  const ilk = await sor('A', 'calpolün fiyatını 90 yap');
+  const r = await degismez('A', cumle, /Yazıyla onay alamam.*“Onayla” düğmesine dokunun/);
+  assert.equal(r.kartlarKapandi, undefined);
+  assert.doesNotMatch(r.yanit, /kapatıldı|yeniden yazın/);
+  assert.equal(giden.length, 0);
+  assert.equal(fiyat(x.u.calpol), 80);
+  assert.equal((await onayla('A', ilk)).status, 200);
+  assert.equal(fiyat(x.u.calpol), 90);
+});
+hepsi('kart yokken yazılı onay olmayan karta yönlendirmez', ONAYLAR, async (cumle) => {
+  const r = await degismez('A', cumle);
+  assert.doesNotMatch(r.yanit, /düğmesine dokunun|Kart açık/);
+  if (/onayl|hepsini/i.test(cumle)) assert.match(r.yanit, /Onay bekleyen bir kart yok/);
+});
+test('yazılı onaydan sonra "onaylamıyorum" kartı kapatır; kapanan kart onaylanamaz', async () => {
+  await kur();
+  const ilk = await sor('A', 'calpolün fiyatını 90 yap');
+  await sor('A', 'onayla');
+  assert.equal((await sor('A', 'onaylamıyorum')).kartlarKapandi, true);
+  assert.equal((await onayla('A', ilk)).status, 404);
+  assert.equal(fiyat(x.u.calpol), 80);
+  await oku('A', 'onayla', /Onay bekleyen bir kart yok/, /düğmesine/);
+});
+test('asistanın sorusuna verilen "evet" bekleyen kartın onayı sayılmaz, kartı da kapatmaz', async () => {
+  await kur();
+  const ilk = await sor('A', 'calpolün fiyatını 90 yap');
+  const r = await c.A.post('/api/asistan', { pencere: true, mesajlar: [{ rol: 'kullanici', metin: 'calpol nasıl', serbest: true }, { rol: 'asistan', metin: 'Calpol 120 mg stokunu göstereyim mi?', serbest: true }, { rol: 'kullanici', metin: 'evet', serbest: true }] });
+  assert.doesNotMatch(r.data.yanit, /Yazıyla onay alamam/);
+  assert.equal(r.data.kartlarKapandi, undefined);
+  assert.equal((await onayla('A', ilk)).status, 200);
 });
 test('retle başlayan düzeltme eski kartı kapatır, yenisini açar', async () => {
   await kur();

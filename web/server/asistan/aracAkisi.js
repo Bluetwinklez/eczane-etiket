@@ -167,11 +167,11 @@ function aracAkisiOlustur({ kayit = kaydiOlustur(), saat = () => Date.now(), top
     sonlandir(onayiBul(baglam, kimlik), 'reddedildi');
   }
 
+  const bekleyenler = (baglam) => [...onaylar.values()].filter((o) => o.kullanici === sahip(baglam) && o.durum === 'onay bekliyor');
   // "Vazgeçtim": kullanıcının bekleyen bütün kartları kapanır. Yeni değişiklik cümlesinde yalnız yeni kartlar (haric) açık kalır.
   function hepsindenVazgec(baglam, haric = []) {
-    const kullanici = sahip(baglam);
     const yeni = new Set(haric.map((kimlik) => onaylar.get(kimlik)));
-    const acik = [...onaylar.values()].filter((o) => o.kullanici === kullanici && o.durum === 'onay bekliyor' && !yeni.has(o));
+    const acik = bekleyenler(baglam).filter((o) => !yeni.has(o));
     for (const onay of acik) sonlandir(onay, 'reddedildi');
     return acik.length;
   }
@@ -299,7 +299,7 @@ function aracAkisiOlustur({ kayit = kaydiOlustur(), saat = () => Date.now(), top
     }
   }
 
-  return { listele: kayit.listele, sinirla, calistir, onayla, vazgec, hepsindenVazgec, grupOlustur, durumlar, sormadanYapilirMi, sormadanUygula, sonIslemler, geriAl };
+  return { listele: kayit.listele, sinirla, calistir, onayla, vazgec, bekleyenler, hepsindenVazgec, grupOlustur, durumlar, sormadanYapilirMi, sormadanUygula, sonIslemler, geriAl };
 }
 
 module.exports = { aracAkisiOlustur };
