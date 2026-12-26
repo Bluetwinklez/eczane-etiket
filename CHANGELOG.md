@@ -5,6 +5,108 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.143]
+
+### Düzeltildi
+
+- Asistan "fiyatını 45 yapma" ya da "rafını değiştirmeyin" gibi olumsuz cümlelerde artık hiçbir kaydı değiştirmiyor. Tek cümlede iki ürün yazıldığında her biri için ayrı kart hazırlıyor, hangi sayının hangi ürüne ait olduğu belli değilse soruyor.
+- "Yüzde 10 artır" ve "5 lira indir" gibi cümlelerde yeni fiyat kayıtlı fiyattan hesaplanıyor. Eski değerden çok uzak fiyat, tutar ve stok adetlerinde kartta uyarı çıkıyor.
+- "Bin iki yüz elli" gibi yazıyla yazılan sayılar, "bu ay giderler", "kasada ne kadar var" ve "selçuğa ne sipariş verdik" gibi sorular anlaşılıyor. "Peki hedefe" ya da "pardon 6" gibi devam cümleleri önceki konuyu sürdürüyor.
+- Satış iptalinde yazdığınız tutar ya da saat artık satış numarası sanılmıyor; satışı listeden siz seçiyorsunuz.
+- "Augmentin reçeteli mi" sorusu artık ürün kartından yanıtlanıyor; önceden gizlilik uyarısı çıkıyordu.
+- Tedarikçi telefonu değiştirilirken yeni numara onay kartında açık yazıyor ve işlem geri alınabiliyor.
+- "Kampanyayı 5 artır" gibi yeni değeri belli olmayan kampanya ve hedef cümlelerinde asistan tahmin etmiyor, yeni değeri soruyor. Yeni bir değişiklik istendiğinde önceki onay kartı kapanıyor.
+- Asistanda "yok boşver", "gerek yok kalsın" gibi cümleler bekleyen onay kartını gerçekten kapatıyor.
+- Asistanla yapılan stok değişikliği geri alındığında partiler ve son kullanma tarihleri eski hâline dönüyor. Arada satış ya da başka hareket olduysa geri alma yapılmıyor, nedeni yazıyor.
+- Başka bir şubenin adı geçen cümle artık kendi şubenize uygulanmıyor; asistan bunu yapamayacağını söylüyor ya da ne istediğinizi soruyor.
+- "Patron onaylarsa", "belki" gibi koşullu cümlelerde, aynı bilgiye iki ayrı değer yazıldığında ve "geçen ay" gibi günü belli olmayan giderlerde asistan kart açmıyor, soruyor. "Ocak hedefi" gelecek ocak ayına yazılıyor.
+- "5 aralık ile 15 aralık arası", "16.12.2026 cirosu", "geçen sene bugün", "yılbaşından beri" gibi tarihler; "masraf", "kirayı ödedik mi", "calpolden ne kadar kâr ettik", "son gelen fatura kimden" gibi sorular doğru kayıttan yanıtlanıyor. Nöbet listesi gelecek aydaki nöbetleri de gösteriyor.
+- "İki kutu kırıldı", "sayımda 9 çıktı", "borcunun tamamını ödedi" ve "fiyatı 95 olsun dolorexin" gibi sıradan cümleler anlaşılıyor; fiyat ile stok tek cümlede yazıldığında iki kart çıkıyor. Asistanın yapamadığı işlerde hangi ekrana gideceğiniz yazıyor.
+- Bekleyen onay kartı varken "hayır", "değiştirme kalsın", "fikrimi değiştirdim" gibi her vazgeçme sözü kartı kapatıyor. Asistan "değiştirmedim" dediğinde açık kart kalmıyor; onay yalnız karttaki düğmeyle veriliyor. "Onayla" ya da "tamam" yazarsanız kart açık kalıyor ve asistan düğmeye dokunmanızı söylüyor.
+- "Dünkü kasayı kapat" ya da "dün 500 lira ödedik" gibi başka güne ait işler artık sessizce bugüne yazılmıyor; asistan bunu yapamayacağını söylüyor ya da günü soruyor. Gider yazdığınız güne işleniyor ve kartta tarihi görünüyor.
+- "15 aralık – 4 aralık" gibi ters yazılan ve "ağustos ile kasım arası" gibi ay adıyla yazılan dönemler doğru hesaplanıyor. Takvimde olmayan tarih yazılırsa asistan başka bir dönemi göstermiyor, böyle bir tarih olmadığını söylüyor.
+- "Patron tamam derse", "yeni liste çıkana kadar", "sayımdan sonra" gibi koşullu cümlelerde kart açılmıyor; "vaktin varsa", "kusura bakmazsan" gibi nezaket sözleri işi engellemiyor.
+- Bir ürünü sorduğunuzda asistan bütün ürünlerin toplamını o ürünün rakamı gibi göstermiyor. "Bu ay ne kadar ödeme yaptık", "son fatura kaç lira", "bu gece nöbetçi kim", "pazar günü kim çalışıyor", "hangi ürünler indirimde" ve "fiyatı en yüksek ilaç" soruları yanıtlanıyor.
+- Art arda yapılan stok değişiklikleri sondan başa doğru geri alınabiliyor; sıra bozulursa önce hangi işlemin geri alınacağı yazıyor.
+- Asistanın bugüne yazdığı ödeme, tahsilat, kasa kapanışı ve satış iptali kartlarında artık "Tarih: bugün" satırı var. "05.12 tarihinde", "evvelsi akşam", "dünki kasa", "bayramda" gibi başka güne ait sözlerde bugüne kart açılmıyor; gider ise yazdığınız güne işleniyor, günü belli değilse soruluyor.
+- "Kargo gideri bu ay", "dün giderimiz ne kadardı" gibi sorularda yalnız sorduğunuz tür ve gün hesaplanıyor. Ayrı hesaplanamayan bir gider ya da kişi sorulduğunda asistan bütün giderlerin toplamını göstermiyor, bunu söylüyor.
+- "Fiyatını 105,50 yapar mısın", "lütfen", "1 kutu kırıldı stoktan düş" gibi cümlelerde onay kartı açılıyor. Sona eklenen "ama önce patron onaylasın" gibi koşullarda kart açılmıyor.
+- Art arda "geri al" yazıldığında sıradaki işlem geri alınıyor; kalmadığında asistan bunu söylüyor.
+- "Fiyatını 110 yapsak kârımız ne olur" gibi varsayım sorularında bugünkü kâr cevap gibi gösterilmiyor. "Bu ay calpol cirosu ne kadar" sorusu o ürünün cirosunu veriyor.
+- Satış hedefinde iptal edilen satışlar artık gerçekleşen ciroya sayılmaz; rakam satış raporundaki iade düşülmüş ciroyla aynıdır.
+- Asistanda bir bölümün okuma izni kapalıysa o bölümün bilgisi yanıtta, özette ve onay kartında da görünmez. Böyle bir bölümü okumadan hazırlanamayan işlem için kart açılmaz.
+- Yapay zekâ hizmetinin önerdiği değişiklik kartı yalnız siz bir değişiklik istediğinizde açılır; soru sorduğunuzda açılmaz.
+- Yapay zekâ hizmetinin yanıtında kayıtlarda bulunmayan sayı veya kişi adı, yapılmamış bir işlem için "yapıldı" sözü ya da bağlantı fark edilirse yanıt gösterilmez, yerine açıklama çıkar. Bu denetim her yanlışı yakalayamaz; önemli rakamı ilgili ekrandan kontrol edin.
+- Kendinizin ya da bir yakınınızın sağlığıyla ilgili yazılan cümle yapay zekâ hizmetine gönderilmez. Kayıtlı bir kişinin yalnız ilk adı yazıldığında da ad gizlenir.
+- Masaüstünde bağlantı bir kez kopunca asistanın Gönder düğmesi kapanmaz ve anahtar girilmemiş gibi görünmez; bağlantı uyarısı çıkar, yazınız kutuda kalır ve yeniden gönderebilirsiniz.
+- Masaüstü asistan penceresinde mesajlara daha çok yer ayrıldı. Onaylanan işlemde "Yapıldı" bir kez yazar. Telefonda Onayla ve Vazgeç düğmeleri farklı görünür. Borçtan fazla ödemede kartta eksi borç yerine fazla ödeme tutarı yazar.
+- Kayıtlı bir kişinin yalnız soyadı yazıldığında da ad yapay zekâ hizmetine gitmez.
+- Deneme alanları birbirinden tam ayrıldı: asistan bir alanın ürün ve firma adlarını başka bir alanda kullanmaz.
+- "Demir", "Kara", "Deniz" gibi sıradan bir sözcük olan soyadları da yapay zekâ hizmetine gitmiyor; söz ancak bir ürünü ya da firmayı anlattığı belliyse olduğu gibi kalıyor.
+- Hediye çeki ve özel sigortayla ödenen satışın bir kısmı iade edilince kasada 1 kuruşluk hayali nakit farkı oluşuyordu; düzeltildi.
+- Muhasebe CSV dosyalarında kuruşlu tutarlar artık virgülle yazılıyor; Excel 12.5 TL'yi tarih sanmıyor. PDF raporlarda uzun küsuratlı tutar görünmüyor.
+- CSV ve PDF raporlarında (reçete, kontrollü ilaç, iade, karekod defteri, işlem kaydı) saatler 3 saat geri yazılıyordu; gece yarısından sonraki satış bir önceki güne düşüyordu. Dosyadaki saat artık ekrandakiyle aynı.
+- Mal fazlalı ürün depoya iade edilince tutar artık alış tutarıyla kuruşu kuruşuna aynı; tamamı iade edilen faturadan borç ya da alacak artmıyor.
+- Depoya iadede parti numarası yazılmamış ürün artık alındığı depoda ve alındığı fiyatla görünüyor; önceden aynı ürünün son alındığı depo ve son fiyatı kullanılıyordu.
+- Bildirim balonu artık düğmelerin ve toplamların üstüne gelmiyor, aynı ileti üst üste yığılmıyor.
+- Faturada satır sayısı başlığı, onaylı faturanın düğme ve uyarı yazıları ve mal kabul önizleme penceresi düzeltildi; iskonto ve fiyat farkı yüzdeleri virgülle yazılıyor.
+- Kasa raporunda kapanıştan sonra satış olan günün kasa farkının yanında kısa bir açıklama gösteriliyor.
+- Gece yarısından sonra açılan sipariş ve emanet, sipariş formunda ve emanet mutabakatında bir önceki günle yazılıyordu; düzeltildi.
+- Gün sonu özetinde en çok satan ürünlerin tutarı artık sepet indirimi düşülmüş gerçek satış tutarıdır.
+- Raf sayımının ikinci sayımında iki okutma arasında satış, iade ya da mal kabul olursa ürün artık "yeniden sayın" durumuna düşüyor ve ikinci sayım esas alınamıyor; önceden stok yanlış çıkabiliyordu. **2. Sayımı Yeniden Başlat** düğmesiyle ürün baştan sayılır.
+- Sayım ekranındaki adet kutuları ekran okuyucuda artık ürün adıyla okunuyor.
+- Karekodun sonundaki lot numarası içinde 21, 11, 15 ya da 17 geçince lot artık bölünmüyor. Önceden kod "okunamadı" diyebiliyor ya da aynı lottan ikinci kutu "zaten sayıldı" denip sayıma girmiyordu.
+- Okuyucu alanların arasına ayırıcı koymuyorsa ve seri numarası kesin anlaşılamıyorsa kutu serisiz sayılır; tahmin edilen seri yüzünden sayımdan kutu düşmez. Böyle bir kutuyu iki kez okutursanız iki sayılır.
+- Adedi elle yazılan tıbbi cihazlar ÜTS karşılaştırmasında ürün toplamından karşılaştırılır ve yanında "Lot okunmadı" yazar. Önceden adet aynı olsa bile eşleşmiyordu.
+- ÜTS karşılaştırmasında yalnız büyük/küçük harfi farklı yazılmış lotlar eşleşir. Aynı üründe iki yazım birden varsa ayrı tutulur.
+- Kontrollü ilaç defterinde geçmiş bir dönem seçilince bakiye sütunu yanlış çıkıyordu; artık o günkü gerçek stoğu gösteriyor.
+- Stok sayımında henüz girilmemiş ikinci sayım artık 0 sayılmaz: satırda "-" görünür ve "2. Sayımı Esas Al" çıkmaz. Üstteki özet telefondan gelen sayımla birlikte yenilenir.
+- Masaüstündeki okutma kutusu seri numarası olmayan tıbbi cihaz karekodunu telefondaki gibi sayar; sayım tablosunda cihazın lotu ve son kullanma tarihi görünür. İlaçta seri numarası yine zorunludur.
+- Stok Analizi'nde satış adedinin yanında ciro ve brüt kâr da iadeler düşülmüş haliyle gösterilir; rakamlar Ürün kârı raporuyla aynıdır.
+- Ürün kartında alış fiyatı boşsa kaydetmeden önce sorulur. Depoya İade gibi onay isteyen düğmelere çift tıklayınca onay penceresi artık kendiliğinden kapanmaz.
+- Ana sayfadaki "Tahmini kâr" sepet indirimini düşmüyordu; indirimli satışta kâr olduğundan yüksek görünüyordu, düzeltildi.
+- Ürün kârı raporunda adet artık iade edilen kutular düşülmüş halidir; dönemde yalnız iadesi olan ürün sıfır adetle ve "Yalnız iade" diye görünür.
+- Kasa kapanışı sayfasına geri dönünce rakamlar yenilenir; yazdığınız sayım yerinde kalır.
+- Kasada görünenden büyük bir depo ödemesini kasadan yazarken program önce onay ister.
+- Kasası kapatılmış günün kasa hareketinde "Sil" düğmesi kapalıdır ve nedeni yazar.
+- Veri taşımada büyük bir listenin önizlemesi ve "Kuru çalıştır" raporu hazırlanırken bütün kasalar donuyordu; hesap artık arka planda yapılıyor, satışlar beklemiyor.
+- Rapor hazırlanırken sayfadan çıkılırsa hesap da durur.
+
+### Asistan
+
+- Asistan artık günlük dille ve yazım hatasıyla yazılan soruları anlar; stok, satış, kasa, fatura, borç, sipariş, gider, görev ve veresiye kayıtlarını ekranlardaki yetkinize göre okur.
+- Ürün, fatura, sipariş, tedarikçi, gider, görev ve müşteri kayıtlarındaki günlük düzeltmeleri asistana yazabilirsiniz: eski ve yeni değer kartta görünür, siz onaylayınca yapılır; desteklenen işlemler geri alınabilir. Telefonda da çalışır.
+- Yönetici, Ayarlar’da asistanın okuma ve değiştirme iznini rol ve bölüm bazında kapatabilir; “Küçük düzeltmeleri sormadan yap” ayarı kapalı gelir ve para, stok, silme işlemlerini kapsamaz.
+
+### Fatura
+
+- Fatura fotoğrafı hafif bulanıksa artık "biraz bulanık" uyarısı çıkar; isterseniz yine gönderebilirsiniz.
+- Çok bulanık fotoğraflar da boş sayfayla karıştırılmadan bulanık olarak bildirilir.
+- İade ve fiyat farkı belgesinde kaynak alış faturası artık kâğıtta yazan numarayla seçilir; iç kayıt numarası sorulmaz. Yalnız aynı tedarikçinin faturalarında aranır, bulunamazsa ya da birden çok fatura varsa ekranda yazar.
+- KDV oranı boş satır yüzünden stoğa girmeyen faturada neden "toplam tutmuyor" yerine "KDV oranı boş" diye, satır numarasıyla yazılır.
+- Telefondan gönderilemeyen fatura, bilgisayar yeniden açılınca kendiliğinden gönderilir; Wi-Fi'nin kopup gelmesi gerekmez. Yavaş ağda süren yükleme 90 saniyede kesilmez.
+- Belgede iki farklı vade okunursa iki tarih de uyarıda yazılır. Tutarı fatura toplamına eşit olan vade satırındaki tarih alınır.
+- Eczanenin ya da eczacının vergi/TC numarası tedarikçinin numarası olarak yazılmaz. Depo numarası "V.D." ve Mersis satırlarından okunur, emin olunamazsa boş kalır.
+- İade faturası, başlığı firma unvanıyla aynı satırda olsa da iade olarak tanınır. Yalnız mal fazlası gelen satır kaybolmaz; "1.000" biçimindeki adet fiyat ve tutarla doğrulanınca okunur.
+- Elle düzeltilen vade tarihi, fatura sonra başka bir alan için kaydedilince eski tarihe dönmez.
+- Fatura satırında silinen tutar kutusu, yeni tutar yazılırken kendiliğinden dolmaz.
+
+### Eklendi
+
+- Tedarikçi hesabına aynı fatura numarasıyla elle ikinci kez borç yazılırken program artık soruyor; onay vermezseniz borç eklenmiyor.
+- Stok sayımının sonucu tek rapor olarak PDF ya da Excel indirilebilir: özet, stok farkları ve tutarları, son kullanma tarihleri, sistemde olmayan ürünler, İTS ve ÜTS karşılaştırması, açık kontroller. Sayım bitmediyse rapora "kesin değil" yazılır; dosyası yüklenmemiş karşılaştırma sıfır değil, "yüklenmedi" diye görünür. Raporu yönetici ve eczacı alabilir.
+- Stok sayımında tıbbi cihazlar yüklenen ÜTS stok dosyasıyla karşılaştırılabilir. Seri numarası varsa seriyle, yoksa lot ve adetle eşleşir; eksik, fazla, adedi ya da son kullanma tarihi farklı olanlar ayrı listelenir. ÜTS'ye bildirim gönderilmez.
+- Karşılaştırma dosyasının sütunları başlıklarından bulunur; tanınmayan dosya, eksik sütun yazılarak reddedilir. ÜTS'den alınmış gerçek bir dosyayla henüz denenmedi.
+- Tıbbi cihazlar İTS karşılaştırmasında artık "İTS'de yok" diye görünmez.
+- Yüzdeyle toplu fiyat değişikliği artık sonuç penceresindeki "Geri al" düğmesiyle geri alınabiliyor; sonradan değişen fiyatlara ve geçmiş satışlara dokunulmuyor.
+- Şifresini unutan tek yönetici, sunucunun kurulu olduğu bilgisayarda **Yönetici Şifresini Sıfırla** kısayoluyla tek kullanımlık şifre alabilir. İlk girişte yeni şifre belirlenir; bu yol ağdan ya da telefondan kullanılamaz.
+
+### Veri taşıma
+
+- Eski programdan aktarırken stok için üçüncü seçenek geldi: "Eczam'daki stok kalsın". Mevcut ürünlerin stoğu ve partileri değişmez, yeni ürünler dosyadaki stoğu alır.
+- Access dosyasındaki tablolar artık sessizce gizlenmiyor; taranamayan SQL veritabanı ve açılamayan .mdf dosyası için ne yapılacağı ekranda yazıyor.
+- İngilizce "Stock" başlıklı sütun stok olarak tanınıyor.
+
 ## [1.14.142]
 
 ### Düzeltildi
