@@ -128,12 +128,18 @@ function anlayis({ user, kayit, akis, baglam, araciCalistir, kartlariHazirla, ka
     }
     if (o.giderAra) {
       if (!erisir('gider.liste')) return kapaliYaniti('Gider kayıtları');
-      const { soz, baslangic, bitis, etiket } = o.giderAra;
+      const { soz, baslangic, bitis, etiket, son, liste, sayim } = o.giderAra;
       const satirlar = db.prepare('SELECT tarih, kategori, alt_kategori, aciklama, tutar FROM giderler WHERE sube_id = ? AND tarih BETWEEN ? AND ? ORDER BY tarih DESC, id DESC').all(user.sube_id, baslangic, bitis)
         .filter((r) => turUyar(r, soz));
+      if (son) {
+        if (liste) return sayfali({ yanit: `Son 10 gider kaydı${soz ? ` (adında “${soz}” geçenler)` : ''} · ${etiket}\n${satirlar.length ? `${Math.min(10, satirlar.length)} kayıt gösteriliyor.` : 'Kayıt yok.'}\n${YEREL_NOT}`,
+          ...(satirlar.length && { tablo: { basliklar: ['Tarih', 'Açıklama', 'Tutar'], satirlar: satirlar.slice(0, 10).map((r) => [trGun(r.tarih), r.aciklama || r.kategori, tl(r.tutar)]) } }), sayfa: 'giderler' });
+        const r = satirlar[0];
+        return sayfali({ yanit: `Son gider${soz ? ` (adında “${soz}” geçenler)` : ''} · ${etiket}\n${r ? `${trGun(r.tarih)} · ${r.aciklama || r.kategori} · ${tl(r.tutar)}` : 'Kayıt yok.'}\n${YEREL_NOT}`, sayfa: 'giderler' });
+      }
       const toplam = satirlar.reduce((t, r) => t + Math.round(r.tutar * 100), 0) / 100;
       const ne = soz ? `Adında “${soz}” geçen gider` : 'Gider';
-      return sayfali({ yanit: `${ne} · ${etiket}\n${satirlar.length ? `Toplam: ${tl(toplam)}\n${satirlar.length} kayıt.` : `Kayıt yok.${soz ? ' Bu, ödenmediği anlamına gelmez; gider yazılmamış ya da başka adla yazılmış olabilir.' : ''}`}\n${YEREL_NOT}`,
+      return sayfali({ yanit: `${ne} · ${etiket}\n${satirlar.length ? `Toplam: ${tl(toplam)}\n${satirlar.length} kayıt.` : `${sayim ? '0 kayıt.' : 'Kayıt yok.'}${soz ? ' Bu, ödenmediği anlamına gelmez; gider yazılmamış ya da başka adla yazılmış olabilir.' : ''}`}\n${YEREL_NOT}`,
         ...(satirlar.length && { tablo: { basliklar: ['Tarih', 'Açıklama', 'Tutar'], satirlar: satirlar.slice(0, 50).map((r) => [trGun(r.tarih), r.aciklama || r.kategori, tl(r.tutar)]) } }), sayfa: 'giderler' });
     }
     if (o.enBuyukGider || o.giderKiyasi) {

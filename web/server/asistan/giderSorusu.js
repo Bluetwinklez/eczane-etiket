@@ -86,11 +86,25 @@ function kiyasCoz(d) {
 }
 
 const SIRA_SOZU = /\b(?:en|cok|buyuk\w*|yuksek\w*|fazla\w*|pahali\w*|kabarik\w*|az|kucuk\w*|dusuk\w*|ucuz\w*|neye|nereye|neyin|neyden|hangisi\w*|kalem\w*|tur\w*|kategori\w*|sey\w*|ilk|git\w*|gid\w*|cik\w*|oldu\w*|nedir|neydi|neymis|biri|tek|tekil|\d{1,2})\b/g;
-const KIYAS_SOZU = /\b(?:gore|kiyas\w*|karsilastir\w*|fark\w*|nazaran|oranla|art\w*|azal\w*|dus\w*|yuksel\w*|cogal\w*|degis\w*|daha|cok|fazla|az|yuksek|dusuk|mu|mi|yoksa|arasi\w*|arasinda\w*|yuzde|hic|nedir|ay\w{0,4}|hafta\w{0,4}|yil\w{0,4})\b/g;
+const KIYAS_SOZU = /\b(?:gore|kiyas\w*|karsilastir\w*|fark\w*|nazaran|oranla|art\w*|azal\w*|dus\w*|yuksel\w*|cogal\w*|degis\w*|daha|cok|fazla|az|yuksek|dusuk|m[iu](?:s[iu]n(?:[iu]z)?)?|yoksa|arasi\w*|arasinda\w*|yuzde|hic|nedir|ay\w{0,4}|hafta\w{0,4}|yil\w{0,4})\b/g;
+const KAYIT_SOZU = /\b(?:kay(?:[iu]t|d)\w*|say[iu]s[iu]\w*|kez|son|yeni|neydi|goster\w*|m[iu](?:s[iu]n(?:[iu]z)?)?)\b/g;
 
 // kalani: dönem ve soru sözlerini çıkarır (okumaAnla.js); turu: kalan söz bir gider türüyse kökünü verir.
 function giderSorusu(d, donem, { kalani, turu }) {
   if (!GIDER.test(d) || BASKA.test(d)) return null;
+  if (/\bson gunler\w*\b/.test(d)) return { yanit: 'Hangi dönemi soruyorsunuz? Örneğin “son 7 gün” ya da “bu ay” yazın.', sayfa: 'giderler' };
+  // Döneme ait “son” çıkarılmıştır; kalan “son” kaydı, çoğulu son 10 kaydı sorar.
+  const son = /\b(?:son|en yeni)\b/.test(donem?.kalan ?? d);
+  const liste = son && /\b(?:giderler|masraflar)\w*\b/.test(d);
+  // “Kaç oldu / kaç bin / kaç liralık” tutardır; yalnız kayıt soran adlar sayılır.
+  const sayim = /\bkac (?:(?:tane|adet) )?(?:gider\w*|masraf\w*|kay(?:it|d)\w*|kez)\b/.test(d);
+  if (son || sayim) {
+    const kalan = kalani((donem?.kalan ?? d).replace(KAYIT_SOZU, ' '));
+    const soz = kalan && turu(kalan);
+    if ((kalan && !soz) || donem?.ileri) return { yanit: 'Hangi gider kayıtlarını sorduğunuzu anlayamadım. Dönemi ve isterseniz gider türünü yazın.', sayfa: 'giderler' };
+    const n = yerelGun();
+    return { giderAra: { son, liste, sayim, soz, baslangic: donem?.baslangic ?? (son ? '0001-01-01' : `${n.slice(0, 8)}01`), bitis: donem?.bitis && donem.bitis < n ? donem.bitis : n, etiket: donem?.etiket ?? (son ? 'Tüm kayıtlar' : 'Bu ay') } };
+  }
   const az = EN_KUCUK.test(d);
   if (az || EN_BUYUK.test(d)) {
     const kalan = kalani((donem?.kalan ?? d).replace(SIRA_SOZU, ' ').replace(/\s+/g, ' ').trim());
