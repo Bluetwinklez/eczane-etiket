@@ -1,3 +1,0 @@
-- "En büyük giderimiz ne", "bu ay en çok neye harcadık" sorularında asistan ayın toplamı yerine en büyük gider kaydını ve en çok harcanan türü söylüyor. "Gider geçen aya göre arttı mı" sorusunda iki dönemi ve farkı veriyor; ay bitmemişse iki ayın aynı güne kadar olan bölümünü karşılaştırıyor.
-- "Not ekler misin: dolabı kontrol et" yazıldığında nota yalnız "dolabı kontrol et" yazılıyor. "Fiyatını 90 yapmaz mısın" ve "işin yoksa fiyatını 90 yap" cümlelerinde onay kartı açılıyor. Kayıtlı bir ürünün adı, cümlede bir kişiden söz edilmediği açıksa artık kişi adı sanılmıyor.
-- Gece yarısından önce açılan ödeme, tahsilat, kasa, satış iptali ve tarihsiz gider kartları gece yarısından sonra onaylanırsa uygulanmıyor; asistan yeni kart açılmasını istiyor.
