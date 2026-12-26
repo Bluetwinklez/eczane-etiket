@@ -6,6 +6,7 @@ const { GENIS, tl } = require('./genisOkuma');
 const { yasakBul } = require('./yasaklar');
 const { yazmaAnla, tarihDenetimi } = require('./yazmaAnla');
 const { okumaAnla } = require('./okumaAnla');
+const { enBuyukYaniti, kiyasYaniti, turUyar } = require('./giderSorusu');
 const { yardimBul } = require('./yardimBilgisi');
 const { devirOdemesiDegil } = require('../cari');
 const { vazgecmeMi, vazgecildi, onayMi, AYLAR, AYLAR_TR, duz, kesmesiz, donemCoz, gunCoz, gecersizTarih, trGun } = require('./dil');
@@ -129,11 +130,16 @@ function anlayis({ user, kayit, akis, baglam, araciCalistir, kartlariHazirla, ka
       if (!erisir('gider.liste')) return kapaliYaniti('Gider kayıtları');
       const { soz, baslangic, bitis, etiket } = o.giderAra;
       const satirlar = db.prepare('SELECT tarih, kategori, alt_kategori, aciklama, tutar FROM giderler WHERE sube_id = ? AND tarih BETWEEN ? AND ? ORDER BY tarih DESC, id DESC').all(user.sube_id, baslangic, bitis)
-        .filter((r) => !soz || duz(`${r.kategori} ${r.alt_kategori ?? ''} ${r.aciklama ?? ''}`).split(/[^a-z]+/).some((k) => (soz === 'su' ? /^su(?:y\w*)?$/.test(k) : k.startsWith(soz))));
+        .filter((r) => turUyar(r, soz));
       const toplam = satirlar.reduce((t, r) => t + Math.round(r.tutar * 100), 0) / 100;
       const ne = soz ? `Adında “${soz}” geçen gider` : 'Gider';
       return sayfali({ yanit: `${ne} · ${etiket}\n${satirlar.length ? `Toplam: ${tl(toplam)}\n${satirlar.length} kayıt.` : `Kayıt yok.${soz ? ' Bu, ödenmediği anlamına gelmez; gider yazılmamış ya da başka adla yazılmış olabilir.' : ''}`}\n${YEREL_NOT}`,
         ...(satirlar.length && { tablo: { basliklar: ['Tarih', 'Açıklama', 'Tutar'], satirlar: satirlar.slice(0, 50).map((r) => [trGun(r.tarih), r.aciklama || r.kategori, tl(r.tutar)]) } }), sayfa: 'giderler' });
+    }
+    if (o.enBuyukGider || o.giderKiyasi) {
+      if (!erisir('gider.liste')) return kapaliYaniti('Gider kayıtları');
+      const r = o.enBuyukGider ? enBuyukYaniti(user, o.enBuyukGider) : kiyasYaniti(user, o.giderKiyasi);
+      return sayfali({ ...r, yanit: `${r.yanit}\n${YEREL_NOT}` });
     }
     if (o.odemeler) {
       if (!erisir('finans.vade')) return kapaliYaniti('Firma ödemeleri');
