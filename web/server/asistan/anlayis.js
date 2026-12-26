@@ -65,10 +65,7 @@ function anlayis({ user, kayit, akis, baglam, araciCalistir, kartlariHazirla, ka
     if (plan.islemler.length > EN_COK_KART) return { yanit: `Bir cümlede en çok ${EN_COK_KART} değişiklik hazırlayabilirim. Daha az işlem yazın.` };
     // Onaysız uygulama yalnız cümlenin tamamı anlaşıldıysa ve her işlem küçük düzeltmeyse.
     const otomatik = plan.tamCumle && plan.islemler.length === 1 && !notlar.length && plan.islemler.every((i) => { try { return akis.sormadanYapilirMi(baglam, i.ad, kayit); } catch { return false; } });
-    const sonuc = kartlariHazirla(plan.islemler, { otomatik, notlar });
-    // Yeni değişiklik isteği öncekinin yerine geçer: eski bekleyen kartlar kapanır, sınıra takılmaz.
-    const kapanan = sonuc.onaylar?.length ? akis.hepsindenVazgec(baglam, sonuc.onaylar.map((o) => o.onayKimligi)) : 0;
-    return kapanan ? { ...sonuc, kartlarKapandi: true } : sonuc;
+    return kartlariHazirla(plan.islemler, { otomatik, notlar, cumleden: true });
   }
 
   async function ozel(o) {

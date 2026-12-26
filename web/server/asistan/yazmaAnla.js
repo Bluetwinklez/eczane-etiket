@@ -6,6 +6,9 @@ const { urunSec, sonUrun, kelimeler } = require('./urunSec');
 const { AYLAR, duz, kesmesiz, paraCoz, donemCoz, gunCoz, gunEkle, kisiBul, firmaBul, sayiOku, SAYI, sayilariCevir, olumsuzluk } = require('./dil');
 
 const YAP = '(?:yap|olsun|ayarla|degistir|guncelle|duzelt|cek|yaz|gir|al|getir)(?:[a-z]{0,6})?';
+// "300000'e çıkar": yön bildiren fiil yalnız varılacak değer yazılıysa kesin değerdir.
+const YONLU = '(?:e|a|ye|ya) (?:cikar|cikart|yukselt|artir|arttir|dusur|indir|azalt)(?:[a-z]{0,6})?';
+const YENI_DEGERSIZ = /\d.*(?:cikar|yukselt|artir|arttir|dusur|indir|azalt|yap)[a-z]{0,6}$/;
 const EKLE = '(?:ekle|gir|yaz|olustur|kaydet|ac|kur|birak|yap)(?:[a-z]{0,5})?';
 const TUTAR = '(-?\\d[\\d.]*(?:,\\d{1,2})?)';
 const LIRA = '(?:tl|lira|₺)(?:[a-z]{0,4})?';
@@ -344,23 +347,28 @@ function tekIslem(user, asil, onceki, erisir, akis = {}) {
   if ((g = bul(`\\bhedefe ${TUTAR}(?: ?${LIRA})? (?:${YAP})$`)) && firmaBul(m).length && !/\b(?:ciro|satis|ay)\w*/.test(d)) {
     return sor('Firmaya ödeme mi, aylık ciro hedefi mi?', [['Firmaya ödeme', `${firmaBul(m)[0].ad} firmasına ${g[1]} lira ödeme gir`], ['Ciro hedefi', `bu ay ciro hedefini ${g[1]} yap`]]);
   }
-  if ((g = bul(`\\bhedef\\w* ${TUTAR}(?: ?${LIRA})? (?:${YAP})$`))) return yaz('rapor.hedef', { ay: (donemCoz(d)?.baslangic ?? yerelGun()).slice(0, 7), hedef_tutar: paraCoz(g[1]) });
+  if ((g = bul(`\\bhedef\\w* ${TUTAR}(?: ?${LIRA})? ?(?:(?:e|a|ye|ya)? ?(?:${YAP})|${YONLU})$`))) return yaz('rapor.hedef', { ay: (donemCoz(d)?.baslangic ?? yerelGun()).slice(0, 7), hedef_tutar: paraCoz(g[1]) });
+  // "hedefi %10 artır", "kampanyayı 5 puan indir": yeni değer hesaplanmaz, sorulur.
+  if (/\bhedef(?:i|in|ini|imizi)\b/.test(d) && YENI_DEGERSIZ.test(d)) return erisir('rapor.hedef') ? sor('Hedefin yeni tutarını yazın, örneğin “bu ay ciro hedefini 300000 yap”. Hiçbir kaydı değiştirmedim.') : YETKI_YOK;
   if (/\bkasa\w* kapat\w*|\bgun\w* kapat\w*/.test(d)) {
     const t = tutarBul();
     if (t.cok) return COK_TUTAR;
     return t.n !== undefined ? yaz('kasa.kapat', { nakit_sayilan: t.n }) : sor('Kasadaki nakdi sayıp tutarıyla yazın, örneğin “kasayı kapat sayılan 580”.', null, 'kasa-kapanisi');
   }
-  if ((g = bul(`^(.*?) ?kampanya\\w* .*?(?:%|yuzde )? ?(?<![\\d.,])(\\d{1,2}(?:,\\d)?) ?(?:e|a|ye|ya)?(?: indirim\\w*)? (?:${YAP})$`))) {
+  if ((g = bul(`^(.*?) ?kampanya\\w* .*?(?:%|yuzde )? ?(?<![\\d.,])(\\d{1,2}(?:,\\d)?) ?(?:(?:e|a|ye|ya)?(?: indirim\\w*)? (?:${YAP})|${YONLU})$`))) {
     const aday = db.prepare('SELECT id, ad FROM kampanyalar WHERE skt_sube_id IS NULL OR skt_sube_id = ?').all(user.sube_id)
       .filter((k) => g[1].split(' ').some((x) => x.length >= 4 && duz(k.ad).includes(x)));
     if (aday.length !== 1) return sor(aday.length ? 'Hangi kampanya?' : 'Bu adda bir kampanya bulamadım.', aday.map((k) => [k.ad, `${k.ad} kampanyasını %${g[2]} yap`]), 'kampanyalar');
     return yaz('kampanya.oran', { kampanya_id: aday[0].id, indirim_yuzdesi: Number(g[2].replace(',', '.')) });
   }
-  if (/\b(?:butun|tum|hepsi)\w* .*(?:zam|artir|arttir|indirim|dusur)/.test(d) && /urun|ilac|fiyat/.test(d) && (g = bul('(?:%|yuzde) ?(\\d{1,3}(?:,\\d{1,2})?)|(\\d{1,3})(?: ?%)'))) {
+  if (/\bkampanya/.test(d) && YENI_DEGERSIZ.test(d)) return erisir('kampanya.oran') ? sor('Kampanyanın yeni indirim yüzdesini yazın (en çok 100), örneğin “yaz kampanyasını %15 yap”. Hiçbir kaydı değiştirmedim.', null, 'kampanyalar') : YETKI_YOK;
+  if (/\b(?:butun|tum|hepsi)\w* .*(?:zam|artir|arttir|indirim|dusur)/.test(d) && /urun|ilac|fiyat/.test(d) && (g = bul('(?:%|yuzde) ?(\\d+(?:,\\d+)?)|(\\d+(?:,\\d+)?) ?%'))) {
     const kalan = d.replace(g[0], ' ').replace(/\b(?:butun|tum|hepsi\w*|urun\w*|ilac\w*|fiyat\w*|satis|zam\w*|artir\w*|arttir\w*|indirim\w*|dusur\w*|yap\w*|uygula\w*|et|bir|bi|de|da|oraninda|lutfen|stoktaki|eczanedeki|programdaki)\b/g, ' ').trim();
     if (kalan) return sor(`“${kalan.replace(/\s+/g, ' ')}” için toplu değişiklik hazırlayamam; yalnız bütün ürünlerin fiyatını birden değiştirebilirim. Tek ürünü adıyla yazın ya da İlaçlar ekranındaki toplu fiyat bölümünü kullanın.`, null, 'ilaclar');
     const n = Number((g[1] ?? g[2]).replace(',', '.'));
-    return yaz('urun.toplu-fiyat', { yuzde: /indirim|dusur/.test(d) ? -n : n });
+    const indir = /indirim|dusur/.test(d);
+    if (erisir('urun.toplu-fiyat') && !(n > 0 && n <= (indir ? 90 : 500))) return sor(`Toplu ${indir ? 'indirim' : 'zam'} en çok %${indir ? 90 : 500} olabilir. Hiçbir fiyatı değiştirmedim; yüzdeyi kontrol edip yeniden yazın.`);
+    return yaz('urun.toplu-fiyat', { yuzde: indir ? -n : n });
   }
   if (/\bsatis\w*(?: (?:no|numara)\w* ?:? ?#?\d+| \d+)? iptal/.test(d)) {
     if (!erisir('satis.iptal')) return YETKI_YOK;
@@ -383,7 +391,7 @@ function tekIslem(user, asil, onceki, erisir, akis = {}) {
       if (suzulen.length) bugunku = suzulen;
       else if (tutar || urunlu || !Number.isNaN(saat)) return sor('Bugün bu söylediğinize uyan bir satış bulamadım. Bugünkü satışlardan seçin:', hepsi.slice(0, 5).map((x) => [`#${x.id} · ${lira(x.toplam_tutar)}`, `${x.id} numaralı satışı iptal et`]), 'satis');
     }
-    if (!no) return sor('Hangi satış? Satış numarasını seçin:', bugunku.slice(0, 5).map((x) => [`#${x.id} · ${x.toplam_tutar.toLocaleString('tr-TR', { minimumFractionDigits: 2 })} TL`, `${x.id} numaralı satışı iptal et`]), 'satis');
+    if (!no) return sor('Hangi satış? Satış numarasını seçin:', bugunku.slice(0, 5).map((x) => [`#${x.id} · ${lira(x.toplam_tutar)}`, `${x.id} numaralı satışı iptal et`]), 'satis');
     const neden = /iptal (?:et|edelim|ettir)\w*[ ,:]+(.{3,})$/.exec(d);
     return yaz('satis.iptal', { satis_id: Number(no), neden: neden ? asilGrup(neden, 1) : 'Neden belirtilmedi (asistanla istendi)' });
   }
