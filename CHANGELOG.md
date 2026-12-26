@@ -5,6 +5,10 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.144]
+
+- Fatura listesinde "stoğa neden alınmadı" bilgisi hazırlanırken kasa daha az bekliyor: bütün faturaların taranması artık küçük parçalara bölünüyor.
+
 ## [1.14.143]
 
 ### Düzeltildi

@@ -108,8 +108,7 @@ async function stokBeklemeleri(subeId, idler) {
   const adaylar = kayitlar.map((x) => x.id);
   const yer = adaylar.map(() => '?').join(',');
   const satirlar = Map.groupBy(db.prepare(`SELECT * FROM fatura_kalemleri WHERE fatura_id IN (${yer}) ORDER BY fatura_id, sira`).all(...adaylar), (k) => k.fatura_id);
-  let suzgec;
-  const ortaklar = (f) => (suzgec ??= tekrarOnElemesi(subeId))(f);
+  const ortaklar = await tekrarOnElemesi(subeId);
   for (const f of kayitlar) {
     sonuc.set(f.id, stokBeklemesi(f, satirlar.get(f.id) || [], ortaklar));
     await new Promise((devam) => { setImmediate(devam); });

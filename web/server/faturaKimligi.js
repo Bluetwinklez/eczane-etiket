@@ -191,7 +191,9 @@ function belgeAnahtari(subeId, fatura, baslik) {
 
 // Liste için ön eleme: bir geçişte numara, ETTN ve tarih+tutar gruplanır. Fatura için bunlardan biri ortak olan öbür
 // faturaların kimliklerini döndürür; belgeAdaylari yalnız bunların arasından aday bulabilir. Ortak yoksa false.
-function tekrarOnElemesi(subeId) {
+// Her parçadan sonra sıra başka isteklere verilir: binlerce fatura taranırken kasa beklemez.
+const ELEME_PARCASI = 250;
+async function tekrarOnElemesi(subeId) {
   const gruplar = new Map();
   // ocrKimligi ile aynı katlama, yerel ayarlı harf çevirimi olmadan: binlerce faturada onlarca kat hızlıdır
   const katla = (v) => String(v ?? '').normalize('NFC').trim().replace(/\s+/g, ' ').toUpperCase().replace(/[OQ]/g, '0').replace(/[IİL]/g, '1')
@@ -201,8 +203,11 @@ function tekrarOnElemesi(subeId) {
     const ettn = katla(f.ettn);
     return [no && `n:${no}`, ettn && `e:${ettn}`, f.tarih && f.toplam != null && `t:${f.tarih}|${f.toplam}`].filter(Boolean);
   };
-  for (const f of db.prepare('SELECT id, fatura_no, ettn, tarih, toplam FROM faturalar WHERE sube_id = ? AND iptal_tarihi IS NULL').iterate(subeId)) {
-    for (const a of anahtarlar(f)) {
+  // +sube_id: kayıt numarası sırasıyla yürünür, parça başına yeniden sıralanmaz
+  const sorgu = db.prepare('SELECT id, fatura_no, ettn, tarih, toplam FROM faturalar WHERE +sube_id = ? AND id > ? AND iptal_tarihi IS NULL ORDER BY id LIMIT ?');
+  for (let son = 0, parca; (parca = sorgu.all(subeId, son, ELEME_PARCASI)).length; son = parca.at(-1).id) {
+    if (son) await new Promise((devam) => { setImmediate(devam); });
+    for (const f of parca) for (const a of anahtarlar(f)) {
       const grup = gruplar.get(a);
       if (grup) grup.push(f.id);
       else gruplar.set(a, [f.id]);
