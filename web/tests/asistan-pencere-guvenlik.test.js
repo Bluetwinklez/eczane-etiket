@@ -48,8 +48,8 @@ function ortam(t, saglayici = 'anthropic') {
     INSERT INTO ilac_stok VALUES (1,1,7),(1,2,91);
     CREATE TABLE ilac_partileri(ilac_id INTEGER, sube_id INTEGER, skt TEXT, miktar INTEGER);
     INSERT INTO ilac_partileri VALUES (1,1,'2027-03-01',7),(1,2,'2027-01-01',91);
-    CREATE TABLE tedarikciler(id INTEGER PRIMARY KEY, firma_adi TEXT, yetkili TEXT);
-    INSERT INTO tedarikciler VALUES (1,'Sentetik Firma','Zornek Deneksoy');
+    CREATE TABLE tedarikciler(id INTEGER PRIMARY KEY, firma_adi TEXT, yetkili TEXT, telefon TEXT);
+    INSERT INTO tedarikciler(id, firma_adi, yetkili) VALUES (1,'Sentetik Firma','Zornek Deneksoy');
     CREATE TABLE faturalar(sube_id INTEGER, belge_tipi TEXT, tarih TEXT, olusturma TEXT, toplam REAL, para_birimi TEXT, iptal_tarihi TEXT, id INTEGER, fatura_no TEXT, durum TEXT, tedarikci_id INTEGER);
     INSERT INTO faturalar(sube_id,belge_tipi,tarih,olusturma,toplam,para_birimi) VALUES (1,'alis','2026-12-11',NULL,125,'TRY'),
       (1,'iade','2026-12-11',NULL,999,'TRY'),(2,'alis','2026-12-11',NULL,700,'TRY');
@@ -123,12 +123,14 @@ function ortam(t, saglayici = 'anthropic') {
     '../telefonBaglanti': { telefonBaglantiAcikMi: () => true },
   });
   const yardimBilgisi = modul('asistan/yardimBilgisi.js', { './dil': dil });
+  const urunSec = modul('asistan/urunSec.js', { '../db': dbModul, './aracKaydi': kayit, './dil': dil });
+  const okumaAnla = modul('asistan/okumaAnla.js', { '../db': dbModul, './genisOkuma': genis, './aracKaydi': kayit, './urunSec': urunSec, '../zaman': zaman, './dil': dil });
   const anlayis = modul('asistan/anlayis.js', { '../db': dbModul, './aracKaydi': kayit, './genisOkuma': genis, './dil': dil, './yardimBilgisi': yardimBilgisi,
     './yasaklar': modul('asistan/yasaklar.js', { '../db': dbModul, './dil': dil }),
-    './yazmaAnla': modul('asistan/yazmaAnla.js', { '../db': dbModul, '../zaman': zaman, './aracKaydi': kayit, './dil': dil }),
-    './okumaAnla': modul('asistan/okumaAnla.js', { '../db': dbModul, './genisOkuma': genis, './aracKaydi': kayit, '../zaman': zaman, './dil': dil }) });
+    './yazmaAnla': modul('asistan/yazmaAnla.js', { '../db': dbModul, '../zaman': zaman, './aracKaydi': kayit, './urunSec': urunSec, './dil': dil }),
+    './okumaAnla': okumaAnla });
   const genelAraclar = modul('asistan/genelAraclar.js', { './aracKaydi': kayit, './genisOkuma': genis, './yardimBilgisi': yardimBilgisi, './dil': dil });
-  const pencere = modul('asistan/pencere.js', { './anlayis': anlayis, './dil': dil, './genisOkuma': genis,
+  const pencere = modul('asistan/pencere.js', { './anlayis': anlayis, './okumaAnla': okumaAnla, './dil': dil, './genisOkuma': genis,
     './genelAraclar': genelAraclar,
     './kimlikHaritasi': modul('asistan/kimlikHaritasi.js', { '../db': dbModul, '../kisiselVeriMaske': maske, './dil': dil }),
     './yanitDenetimi': modul('asistan/yanitDenetimi.js', { '../db': dbModul, '../kisiselVeriMaske': maske, './dil': dil }),
