@@ -279,17 +279,22 @@ function aracAkisiOlustur({ kayit = kaydiOlustur(), saat = () => Date.now(), top
     if (!satir || (satir.kullanici_id !== user.id && user.rol !== 'admin')) hata(404, 'Geri alınacak işlem bulunamadı.');
     if (satir.durum !== 'yapildi') hata(409, 'Bu işlem zaten geri alındı.');
     if (!satir.geri) hata(409, 'Bu işlem asistandan geri alınamaz; ilgili ekrandan düzeltin.');
+    // Aynı kaydın sonraki düzeltmesi dururken eskisi geri alınmaz; sıra söylenir.
+    const sonraki = db.prepare("SELECT id FROM asistan_islemleri WHERE sube_id = ? AND arac = ? AND hedef = ? AND id > ? AND durum = 'yapildi' AND geri IS NOT NULL ORDER BY id DESC LIMIT 1")
+      .get(user.sube_id, satir.arac, satir.hedef, satir.id);
+    const SIRA = sonraki && `Bu kayıtta daha sonra yapılmış ${sonraki.id} numaralı işlem duruyor. Geri alma sondan başa doğru yapılır: önce “${sonraki.id} numaralı işlemi geri al” yazın.`;
+    if (SIRA && satir.arac === 'stok.duzelt') hata(409, SIRA);
     const { ad, girdi, yeni } = JSON.parse(satir.geri);
     const yapilan = JSON.parse(satir.fark || '[]').map((y, i) => (yeni ? { alan: y.alan, sonra: yeni[i] } : y));
     const denetle = ({ fark = [] }) => {
       // Neden satırı kaydın alanı değildir; geri alınca başka bir neden yazılır.
       const ayni = yapilan.filter((y) => y.alan !== 'Neden').every((y) => fark.some((f) => f.alan === y.alan && f.once === y.sonra) || (y.sonra === '—' || y.once === y.sonra));
-      if (!ayni) hata(409, SONRADAN);
+      if (!ayni) hata(409, SIRA ?? SONRADAN);
     };
     try {
       return { ...calistir(baglam, ad, girdi, kaynak, { geriNo: satir.id, denetle }), geriAlma: true };
     } catch (err) {
-      if ([400, 404].includes(err.status)) hata(409, SONRADAN);
+      if ([400, 404].includes(err.status)) hata(409, SIRA ?? SONRADAN);
       throw err;
     }
   }

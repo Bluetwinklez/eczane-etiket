@@ -71,7 +71,13 @@ function servisAraclari({ yaz, sema, metin, adet, kimlik, hata, YONETIM, TUMU })
     const { parti } = JSON.parse(bul('SELECT geri FROM asistan_islemleri WHERE id = ? AND sube_id = ?', [geriNo, user.sube_id], 'İşlem bulunamadı').geri);
     // Parti dökümü tutulmadan önce yapılmış düzeltme: hangi partinin değiştiği bilinmez.
     if (!parti) hata(409, 'Bu düzeltmede hangi partinin değiştiği kayıtlı değil; stoğu Stok ekranından düzeltin.');
-    return rota('ilaclar').stokHareketiGeriAl(user, ilacId, parti);
+    const sonuc = rota('ilaclar').stokHareketiGeriAl(user, ilacId, parti);
+    // Stok bir önceki düzeltmenin bıraktığı hâle aynen döndü: geri alma onun için araya girmiş hareket sayılmaz, sıradaki geri alınabilir.
+    if (sonuc.kod < 400) {
+      db.prepare(`UPDATE asistan_islemleri SET geri = json_set(geri, '$.parti.sonra.hareket', ?) WHERE sube_id = ? AND id < ? AND arac = 'stok.duzelt' AND durum = 'yapildi'
+        AND json_extract(geri, '$.girdi.ilac_id') = ? AND json_extract(geri, '$.parti.sonra.hareket') = ?`).run(partiDokumu(ilacId, user.sube_id).hareket, user.sube_id, geriNo, ilacId, parti.once.hareket);
+    }
+    return sonuc;
   };
 
   return [
