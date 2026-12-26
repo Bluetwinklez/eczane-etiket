@@ -84,9 +84,9 @@ const KAGIT_SECENEK = {
   ...Object.fromEntries(RK.KAGIT_ALANLARI.ayni_farkli.map((a) => [a, ['ayni', 'farkli']]))
 };
 const KAGIT_TARIH = { etiket_tarihi: 'Hastane etiketindeki tarih', randevu_tarihi: 'Randevu tarihi' };
-const KAGIT_ISARET = ['kullanildi', 'protokol_hasta_no'];
+const KAGIT_ISARET = ['kullanildi', 'protokol_hasta_no', 'profilaksi_notu'];
 // yas_uyumsuz ekrana donen bilgidir; istekle degistirilemez, gelirse yok sayilir
-const KAGIT_IZINLI = new Set([...Object.keys(KAGIT_SECENEK), ...Object.keys(KAGIT_TARIH), ...KAGIT_ISARET, 'dogum_tarihi', 'yas_uyumsuz']);
+const KAGIT_IZINLI = new Set([...Object.keys(KAGIT_SECENEK), ...Object.keys(KAGIT_TARIH), ...KAGIT_ISARET, 'kullanim_gun', 'dogum_tarihi', 'yas_uyumsuz']);
 
 function kagitCoz(v, tarih, yas) {
   if (v === undefined) return undefined;
@@ -104,6 +104,7 @@ function kagitCoz(v, tarih, yas) {
     if (v[a] != null && typeof v[a] !== 'boolean') hata('Kâğıt reçete işaretleri evet/hayır olmalı');
     k[a] = v[a] === true;
   }
+  k.kullanim_gun = sayi(v.kullanim_gun, 'Kullanım süresi (gün)', 1, 365, true);
   const dogum = gun(v.dogum_tarihi, 'Doğum tarihi');
   k.yas_uyumsuz = null;
   if (dogum) {
@@ -183,16 +184,20 @@ function girdiCoz(b) {
 
 const kurallarGetir = () => db.prepare('SELECT * FROM recete_kurallari ORDER BY aktif DESC, ad').all();
 
+const dikkatKurallariGetir = () => db.prepare('SELECT * FROM recete_dikkat_kurallari WHERE aktif = 1 ORDER BY id').all();
+
 // Girdiyi kontrol eder; elle verilmis kalem sonuclari (ayni sirada, ayni ilac) korunabilir
 function calistir(girdi, onceki = []) {
+  const atc = girdi.kalemler.map(kalemAtc);
   const s = RK.kontrolEt({
     recete: { tarih: girdi.recete_tarihi, tanilar: girdi.tanilar, hasta_yas: girdi.hasta_yas, hasta_cinsiyet: girdi.hasta_cinsiyet, rapor: girdi.rapor, kagit: girdi.kagit },
-    kalemler: girdi.kalemler,
+    kalemler: girdi.kalemler.map((k, i) => ({ ...k, atc_kodu: atc[i] && atc[i].atc_kodu })),
     kurallar: kurallarGetir(),
+    dikkatKurallari: dikkatKurallariGetir(),
     ayar: ayarGetir(),
     bugun: yerelGun()
   });
-  sutUygula(girdi, s);
+  sutUygula(girdi, s, atc);
   const kalemler = girdi.kalemler.map((k, i) => {
     const o = onceki[i];
     const elle = o && o.ad === k.ad && o.elle_sonuc ? o.elle_sonuc : null;
@@ -205,19 +210,22 @@ const ATC_SORGU = `SELECT COALESCE(b.atc_kodu, t.atc_kodu) AS atc_kodu, t.atc_ad
   LEFT JOIN ilac_bilgi b ON b.ilac_id = i.id LEFT JOIN titck_ilaclar t ON t.barkod = i.barkod`;
 const KISA = 400;
 
+// Kalemin ATC kodu: katalogdaki ilaçtan, yoksa barkodla TİTCK listesinden; bulunamazsa null
+function kalemAtc(k) {
+  if (k.ilac_id) return db.prepare(`${ATC_SORGU} WHERE i.id = ?`).get(k.ilac_id) || null;
+  if (!k.barkod) return null;
+  return db.prepare(`${ATC_SORGU} WHERE i.barkod = ?`).get(k.barkod) || db.prepare('SELECT atc_kodu, atc_adi FROM titck_ilaclar WHERE barkod = ?').get(k.barkod) || null;
+}
+
 // Yuklu resmi SUT listeleri: EK-4/F kurali "Incele" nedeni olur; EK-4/D muafiyeti bilgi olarak yazilir.
 // Liste yuklu degilse ya da kontrol kapaliysa hicbir sey eklenmez.
-function sutUygula(girdi, s) {
+function sutUygula(girdi, s, atc) {
   if (!ayarGetir().sut_listeleri || !girdi.kalemler.length) return;
   const sut = sutHazirla();
   if (!sut.yuklu) return;
   const tanilar = [...new Set([...(girdi.tanilar || []), ...((girdi.rapor && girdi.rapor.tanilar) || [])])];
   girdi.kalemler.forEach((k, i) => {
-    const ek = k.ilac_id
-      ? db.prepare(`${ATC_SORGU} WHERE i.id = ?`).get(k.ilac_id)
-      : k.barkod
-        ? db.prepare(`${ATC_SORGU} WHERE i.barkod = ?`).get(k.barkod) || db.prepare('SELECT atc_kodu, atc_adi FROM titck_ilaclar WHERE barkod = ?').get(k.barkod)
-        : null;
+    const ek = atc[i];
     const b = sut.bilgi({ etken_madde: k.etken_madde, atc_kodu: ek && ek.atc_kodu, atc_adi: ek && ek.atc_adi }, tanilar);
     const sk = s.kalemler[i];
     sk.sut = b;
@@ -661,7 +669,7 @@ router.delete('/basvuru/:id', yonetici, (req, res) => {
   res.status(204).end();
 });
 
-// ---- Eczacının düzenlediği yardım tabloları (tanı sözlüğü) ----
+// ---- Eczacının düzenlediği yardım tabloları (tanı sözlüğü, dikkat kuralları) ----
 // Yetki ve silme kuralı başvuru kayıtlarıyla aynıdır: herkes görür, admin ve eczacı değiştirir, hazır kayıt silinmez.
 // coz(govde) tablonun sütunlarını doğrulanmış olarak döndürür; sütun adları istekten değil koddan gelir.
 function evetHayir(v, ad) {
@@ -704,6 +712,35 @@ yardimTablosu('/tani-sozlugu', 'recete_tani_sozlugu', 't.kaynak, t.kisaltma', (b
     aciklama: metin(b.aciklama, 'Açıklama', 200),
     icd: kodlar.join(', '),
     dayanak: metin(b.dayanak, 'Kaynak', 200),
+    dogrulandi: evetHayir(b.dogrulandi, 'Doğrulandı')
+  };
+});
+
+const ATC_BASI = /^[A-Z][0-9]{2}([A-Z]([A-Z]([0-9]{2})?)?)?$/;
+yardimTablosu('/dikkat-kurallari', 'recete_dikkat_kurallari', 't.kaynak, t.ad', (b) => {
+  const icd = RK.liste(metin(b.icd, 'Tanı grupları', 300)).map((x) => x.toUpperCase());
+  for (const x of icd) if (!/^[A-Z][0-9]{1,2}(\.[0-9]{1,2})?$/.test(x)) hata(`"${x.slice(0, 20)}" geçerli bir ICD-10 başlangıcı değil (örnek: R04, J45.0)`);
+  const atc = RK.liste(metin(b.atc, 'ATC grupları', 300)).map((x) => x.toUpperCase());
+  for (const x of atc) if (!ATC_BASI.test(x)) hata(`"${x.slice(0, 20)}" geçerli bir ATC başlangıcı değil (örnek: M01A)`);
+  const anahtar = RK.liste(metin(b.anahtar, 'Etken madde', 500));
+  if (anahtar.some((x) => RK.katla(x).length < 3)) hata('Etken madde en az 3 harf olmalı');
+  const profilaksi = evetHayir(b.profilaksi, 'Profilaksi');
+  if (!icd.length && !atc.length && !anahtar.length && !profilaksi) hata('En az bir koşul yazın: tanı, etken madde, ATC ya da profilaksi notu');
+  const soru = metin(b.soru, 'Soru', 500, true);
+  if (!soru.endsWith('?')) hata('Hekime ya da hastaya sorulacak bir soru yazın; soru işaretiyle bitmeli');
+  if (b.seviye !== 'bilgi' && b.seviye !== 'incele') hata('Sonuç "bilgi" ya da "incele" olmalı');
+  const gunEsigi = sayi(b.gun_esigi, 'Gün sınırı', 1, 365, true);
+  if (gunEsigi != null && !profilaksi) hata('Gün sınırı yalnız profilaksi kuralında kullanılır');
+  return {
+    ad: metin(b.ad, 'Kural adı', 100, true),
+    icd: icd.join(', ') || null,
+    anahtar: anahtar.join(', ') || null,
+    atc: atc.join(', ') || null,
+    profilaksi,
+    gun_esigi: gunEsigi,
+    seviye: b.seviye,
+    soru,
+    aktif: b.aktif == null ? 1 : evetHayir(b.aktif, 'Açık/kapalı'),
     dogrulandi: evetHayir(b.dogrulandi, 'Doğrulandı')
   };
 });

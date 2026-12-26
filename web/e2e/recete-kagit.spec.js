@@ -144,3 +144,44 @@ test('tanı ara: aday düğmesine basılmadan hiçbir tanı yazılmaz; sözlük 
   await goruntu(page, 'tani-sozluk-390.png', '#rk-tani-kart');
   expect(hatalar).toEqual([]);
 });
+
+for (const en of [1366, 390]) {
+  test(`dikkat soruları ${en} px: tanı ve ilaca göre soru çıkar, kural ekrandan düzenlenir`, async ({ page, eczam }) => {
+    await page.setViewportSize({ width: en, height: 860 });
+    const hatalar = await ac(page, eczam);
+    const sonuc = page.locator('#rk-sonuc');
+    await page.locator('#rk-tanilar').fill('R04.0');
+    await sayfaSec(page, '#rk-kagit');
+    await sayfaSec(page, '#rk-kagit-diger');
+    await page.getByLabel('Notta profilaksi (koruyucu kullanım) yazıyor').check();
+    await page.getByLabel('Kaç gün kullanılacak').fill('5');
+    await ilacEkle(page, 'DENEME A', 'ibuprofen');
+    await ilacEkle(page, 'DENEME B', 'amoksisilin');
+    await kaydet(page);
+    await expect(sonuc.locator('h3')).toContainText('İncele');
+    await expect(sonuc.locator('.etkilesim', { hasText: 'profilaksi' })).toContainText('Yazılan süre: 5 gün');
+    await expect(sonuc.locator('tbody tr').nth(0)).toContainText('hekime soruldu mu?');
+    await expect(sonuc.locator('tbody tr').nth(1)).toContainText('ilaç alerjisi olup olmadığı soruldu mu?');
+    await expect(sonuc.locator('tbody tr').nth(1).locator('.badge')).toHaveText('Hata bulunamadı');
+    expect(await tasma(page)).toBeLessThanOrEqual(1);
+    await goruntu(page, `dikkat-sonuc-${en}.png`, '#rk-sonuc');
+
+    await page.locator('#rk-dikkat-kart > summary').click();
+    const kart = page.locator('#rk-dikkat-kart');
+    await expect(kart.locator('tr[data-yardim-id]')).toHaveCount(4);
+    await expect(kart.locator('tr[data-yardim-id] .badge.warn')).toHaveCount(4);
+    await expect(kart.getByLabel('Kural açık')).toBeChecked();
+    const satir = kart.locator('tr', { hasText: 'Penisilin grubu ve alerji' });
+    await satir.getByRole('button', { name: 'Düzenle' }).click();
+    await kart.getByLabel('Kural açık').uncheck();
+    expect(await tasma(page)).toBeLessThanOrEqual(1);
+    await goruntu(page, `dikkat-kurallar-${en}.png`, '#rk-dikkat-kart');
+    await kart.getByRole('button', { name: 'Değişikliği kaydet' }).click();
+    await expect(satir).toContainText('Kapalı');
+    await expect(kart.getByLabel('Kural açık')).toBeChecked();
+    await page.locator('#rk-yeniden').click();
+    await expect(sonuc).not.toContainText('ilaç alerjisi');
+    await expect(sonuc).toContainText('hekime soruldu mu?');
+    expect(hatalar).toEqual([]);
+  });
+}

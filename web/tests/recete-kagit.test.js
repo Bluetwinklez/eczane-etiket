@@ -118,7 +118,7 @@ test('kayıt: bulgular döner, yalnız yaş işareti saklanır; doğum tarihi ne
     }
     assert.ok(!metin.includes(DOGUM), `${t} tablosunda doğum tarihi var`);
   }
-  assert.deepEqual(Object.keys(JSON.parse(satir(r.data.id).kagit)).sort(), [...Object.keys(TAM), 'randevu_tarihi', 'protokol_hasta_no'].sort());
+  assert.deepEqual(Object.keys(JSON.parse(satir(r.data.id).kagit)).sort(), [...Object.keys(TAM), 'randevu_tarihi', 'protokol_hasta_no', 'profilaksi_notu', 'kullanim_gun'].sort());
 });
 
 test('geçersiz ve bilinmeyen girdi reddedilir', async () => {

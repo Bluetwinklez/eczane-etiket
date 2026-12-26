@@ -134,7 +134,7 @@ test('yedekle, geri yükle: eczacının sözlüğü kalır; tablosu olmayan eski
 });
 
 test('yardım tabloları olmayan eski veritabanında tablolar açılışta hazır kayıtlarla kurulur', () => {
-  const TABLOLAR = ['recete_tani_sozlugu'];
+  const TABLOLAR = ['recete_tani_sozlugu', 'recete_dikkat_kurallari'];
   const { dbYolu, temizle } = bosDiskDbOlustur('eczam-yardim-sema-');
   const ac = () => {
     const c = spawnSync(process.execPath, ['--no-warnings', '-e', "require('./server/db').db.close();"], { cwd: join(__dirname, '..'), env: { ...process.env, ECZANEM_DB_PATH: dbYolu }, encoding: 'utf8' });

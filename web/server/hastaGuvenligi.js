@@ -3,6 +3,14 @@
 // Sinirli ve ozet bir listedir; klinik karar destek sisteminin ve KUB'un yerini tutmaz.
 const { etkenSesi } = require('./etkenMadde');
 
+// Alerji notlarinda sinif adi gecebilir; sinifin etken maddelerine genisletilir
+const ALERJI_SINIFLARI = {
+  penisilin: ['amoksisilin', 'ampisilin', 'penisilin', 'benzilpenisilin'],
+  nsaii: ['ibuprofen', 'diklofenak', 'naproksen', 'asetilsalisilik asit'],
+  aspirin: ['asetilsalisilik asit'],
+  sulfonamid: ['sulfametoksazol']
+};
+
 const KURALLAR = [
   // ---- Gebelik / emzirme ----
   { ad: 'İzotretinoin / asitretin (retinoidler)', atc: ['D10BA', 'D05BB'], madde: ['izotretinoin', 'isotretinoin', 'asitretin', 'acitretin'], gebelik: 'kontrendike', not: 'teratojen' },
@@ -89,4 +97,4 @@ function kuralUyarilari(musteri, urun, yasliEsigi = 65) {
   return sonuc;
 }
 
-module.exports = { KURALLAR, kurallariBul, kuralUyarilari };
+module.exports = { KURALLAR, ALERJI_SINIFLARI, kurallariBul, kuralUyarilari };

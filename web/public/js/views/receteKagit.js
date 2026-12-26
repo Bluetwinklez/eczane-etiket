@@ -19,7 +19,7 @@
         ${secim('erecete_notu', '"e-reçete çalışmıyor" notu', VAR_YOK)}
         ${secim('tarih_kutusu', 'Tarih kutusu', [['var', 'Dolu'], ['yok', 'Boş']])}
       </div>
-      <details id="rk-kagit-diger"><summary>Protokol, tarihler ve yaş</summary>
+      <details id="rk-kagit-diger"><summary>Protokol, tarihler, yaş ve kullanım notu</summary>
         <div class="form-grid">
           ${secim('protokol', 'Protokol numarası', VAR_YOK)}
           ${isaret('protokol_hasta_no', 'Protokol numarası, hastanenin hasta numarasıyla aynı')}
@@ -27,6 +27,8 @@
           ${tarih('randevu_tarihi', 'Randevu tarihi (varsa)')}
           <div><label for="rk-kagit-dogum_tarihi">Doğum tarihi (kaydedilmez)</label><input type="date" id="rk-kagit-dogum_tarihi" name="kagit_dogum_tarihi" data-kagit="dogum_tarihi" autocomplete="off" />
             <small class="form-ipucu" id="rk-kagit-yas-sonuc"></small></div>
+          ${isaret('profilaksi_notu', 'Notta profilaksi (koruyucu kullanım) yazıyor')}
+          <div><label for="rk-kagit-kullanim_gun">Kaç gün kullanılacak</label><input type="text" inputmode="numeric" data-sayi-alan="0" id="rk-kagit-kullanim_gun" name="kagit_kullanim_gun" data-kagit="kullanim_gun" maxlength="3" /></div>
         </div>
         <p class="form-ipucu">Yaş kontrolü için yukarıdaki "Hasta yaşı" kutusuna kâğıtta yazan yaşı girin. Doğum tarihi yalnız karşılaştırma için kullanılır; sonuçta yaşın uyup uymadığı kalır.</p>
       </details>

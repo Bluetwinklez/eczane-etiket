@@ -39,6 +39,7 @@ const TABLO_SIRASI = [
   'recete_kontrol_notlari',
   'recete_basvuru',
   'recete_tani_sozlugu',
+  'recete_dikkat_kurallari',
   'capraz_satis_kurallari',
   'sgk_mali_tahsilatlar',
   'its_bildirimleri',

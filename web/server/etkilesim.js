@@ -1,16 +1,8 @@
-const { kuralUyarilari } = require('./hastaGuvenligi');
+const { kuralUyarilari, ALERJI_SINIFLARI } = require('./hastaGuvenligi');
 const { etkenAnahtari, etkenSesi, etkenleriAyir } = require('./etkenMadde');
 const { db } = require('./db');
 
 const SEVIYE_SIRASI = { ciddi: 0, orta: 1, hafif: 2 };
-
-// Alerji notlarinda sinif adi gecebilir; sinifin etken maddelerine genisletilir
-const ALERJI_SINIFLARI = {
-  penisilin: ['amoksisilin', 'ampisilin', 'penisilin', 'benzilpenisilin'],
-  nsaii: ['ibuprofen', 'diklofenak', 'naproksen', 'asetilsalisilik asit'],
-  aspirin: ['asetilsalisilik asit'],
-  sulfonamid: ['sulfametoksazol']
-};
 
 function normallestir(metin) {
   return String(metin || '')

@@ -84,6 +84,29 @@
         ['dayanak', 'Kaynak', { en: 200, ipucu: 'ör. ICD-10 listesi' }]
       ],
       isaretler: []
+    },
+    {
+      ad: 'dikkat',
+      yol: '/api/recete-kontrol/dikkat-kurallari',
+      baslik: 'Dikkat kuralları: hekime ya da hastaya sorulacaklar',
+      aciklama: 'Kuraldaki koşulların hepsi uyunca sonuçta sorunuz görünür. Kural karar vermez. Hazır gelen kurallar genel bilgiden yazıldı ve doğrulanmadı; kısa ürün bilgisiyle karşılaştırıp düzeltin. Gün sınırı boşsa bir günden uzun kullanımda sorar.',
+      bos: 'Dikkat kuralı yok. Eklediğiniz soru, koşula uyan reçetelerin sonucunda görünür.',
+      basliklar: ['Kural', 'Soru', 'Ne zaman'],
+      hucreler: (k) => [
+        `${esc(k.ad)}${k.aktif ? '' : ' <span class="badge muted">Kapalı</span>'}`,
+        `${esc(k.soru)}<br><small class="form-ipucu">${k.seviye === 'incele' ? 'İncele' : 'Bilgi'}</small>`,
+        [k.icd && `ICD-10: ${esc(k.icd)}`, k.anahtar && esc(k.anahtar), k.atc && `ATC: ${esc(k.atc)}`, k.profilaksi && `Profilaksi notu${k.gun_esigi == null ? '' : `, ${esc(k.gun_esigi)} günden uzun`}`].filter(Boolean).join('<br>')
+      ],
+      alanlar: [
+        ['ad', 'Kural adı', { zorunlu: true, en: 100 }],
+        ['soru', 'Hekime ya da hastaya sorulacak soru', { zorunlu: true, uzun: true, en: 500 }],
+        ['seviye', 'Sonuçta nasıl görünsün', { secenekler: [['bilgi', 'Bilgi'], ['incele', 'İncele']] }],
+        ['icd', 'Tanı ICD-10 ile başlıyorsa', { en: 300, ipucu: 'ör. R04.0' }],
+        ['anahtar', 'Etken madde', { en: 500, ipucu: 'ör. ibuprofen, naproksen' }],
+        ['atc', 'ATC kodu bununla başlıyorsa', { en: 300, ipucu: 'ör. M01A' }],
+        ['gun_esigi', 'Gün sınırı (yalnız profilaksi)', { en: 3, sayi: true }]
+      ],
+      isaretler: [['profilaksi', 'Yalnız notta profilaksi yazıyorsa sor'], ['aktif', 'Kural açık', true]]
     }
   ];
 

@@ -2168,6 +2168,26 @@ db.exec(`
       guncelleme TEXT NOT NULL DEFAULT (datetime('now'))
     );
   `);
+  // Dikkat kuralları: tanı / ilaç / profilaksi notu koşuluna uyan reçetede hekime ya da hastaya sorulacak soru
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS recete_dikkat_kurallari (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      ad TEXT NOT NULL,
+      icd TEXT,
+      anahtar TEXT,
+      atc TEXT,
+      profilaksi INTEGER NOT NULL DEFAULT 0,
+      gun_esigi INTEGER,
+      seviye TEXT NOT NULL DEFAULT 'bilgi' CHECK (seviye IN ('bilgi', 'incele')),
+      soru TEXT NOT NULL,
+      aktif INTEGER NOT NULL DEFAULT 1,
+      kaynak TEXT NOT NULL DEFAULT 'eczaci' CHECK (kaynak IN ('baslangic', 'eczaci')),
+      baslangic_kod TEXT UNIQUE,
+      dogrulandi INTEGER NOT NULL DEFAULT 0,
+      guncelleyen_id INTEGER REFERENCES kullanicilar(id) ON DELETE SET NULL,
+      guncelleme TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+  `);
   baslangicReceteYardim();
   // Gorev etiketleri (SGK ret, Rapor bitiyor, ...) ve gorevin acildigi recete kontrolu
   sutunEkleGerekirse('gorevler', 'etiketler', "TEXT NOT NULL DEFAULT '[]'");
@@ -3023,11 +3043,13 @@ function baslangicBasvuru() {
   for (const k of require('./receteBasvuru').BASLANGIC) ekle.run(k.tur, k.baslik, k.metin, k.kod);
 }
 
-// Tanı sözlüğünün hazır kayıtları
+// Tanı sözlüğünün ve dikkat kurallarının hazır kayıtları
 function baslangicReceteYardim() {
   const veri = require('./receteYardimVeri');
   const tani = db.prepare("INSERT OR IGNORE INTO recete_tani_sozlugu (kisaltma, aciklama, icd, dayanak, kaynak, baslangic_kod) VALUES (?, ?, ?, ?, 'baslangic', ?)");
   for (const k of veri.TANI_SOZLUGU) tani.run(k.kisaltma, k.aciklama, k.icd, k.dayanak, k.kod);
+  const dikkat = db.prepare("INSERT OR IGNORE INTO recete_dikkat_kurallari (ad, icd, anahtar, atc, profilaksi, seviye, soru, kaynak, baslangic_kod) VALUES (?, ?, ?, ?, ?, ?, ?, 'baslangic', ?)");
+  for (const k of veri.DIKKAT_KURALLARI) dikkat.run(k.ad, k.icd, k.anahtar, k.atc, k.profilaksi || 0, k.seviye, k.soru, k.kod);
 }
 
 function baslangicCaprazSatis() {

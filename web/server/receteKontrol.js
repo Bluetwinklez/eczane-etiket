@@ -40,6 +40,11 @@ const EK_KONTROLLER = {
     aciklama: 'Kâğıt reçete bölümünü doldurduysanız kaşe, imza, protokol numarası, hekim bilgileri, tarihler ve yaş için işaretlediklerinizi uyarıya çevirir. Bakmadıklarınızı "bakılmadı" diye yazar. Program kâğıttaki el yazısını okumaz.',
     kapatilinca: 'Kâğıt reçete bölümüne işaretledikleriniz kaydedilir, ama sonuçta gösterilmez.'
   },
+  dikkat: {
+    ad: 'Dikkat soruları',
+    aciklama: 'Tanı ve ilaç birlikte "Dikkat kuralları" bölümündeki bir kurala uyuyorsa hekime ya da hastaya sorulacak soruyu gösterir. Karar vermez; hazır gelen kurallar doğrulanmamıştır.',
+    kapatilinca: 'Dikkat soruları gösterilmez; kurallarınız kayıtlı kalır.'
+  },
   medula_otomatik: {
     ad: 'Medula reçetelerini otomatik kontrol et',
     aciklama: `Canlı Medula bağlantısıyla alınan her yeni reçete bu listeye eklenir ve hemen kontrol edilir (ilaçlar, adet, tarih ve raporlu bilgisi; tanı ve hasta bilgisi Medula'dan gelmez). Yalnızca Medula modu "canlı" iken çalışır; varsayılan kapalıdır.`,
@@ -64,6 +69,7 @@ const VARSAYILAN_AYAR = {
   yas_cinsiyet: true,
   recete_suresi: true,
   kagit: true,
+  dikkat: true,
   taninmayan: true,
   medula_otomatik: false,
   sut_listeleri: true,
@@ -167,14 +173,44 @@ function kagitKontrol({ kagit, tarih, hasta_yas }) {
   if (!kagit.etiket_tarihi) bakilmadi.push('hastane etiketindeki tarih');
   if (kagit.yas_uyumsuz === true) incele(`Reçetede yazan yaş${hasta_yas == null ? '' : ` (${hasta_yas})`}, doğum tarihinden hesaplanan yaşla uyuşmuyor. ${DUZELTME}`);
   else if (kagit.yas_uyumsuz !== false) bakilmadi.push('yaşın doğum tarihine uyup uymadığı');
+  if (kagit.profilaksi_notu && kagit.kullanim_gun == null) bakilmadi.push('ilacın kaç gün kullanılacağı (profilaksi notu var)');
   // Bos birakilan liste "sorun yok" gibi gorunmesin
   if (bakilmadi.length) nedenEkle(nedenler, 'bilgi', `Kâğıt reçetede bakılmadı: ${bakilmadi.join(', ')}.`, null);
   return nedenler;
 }
 
+// ---- Dikkat kurallari: hekime ya da hastaya sorulacak sorular ----
+// Kuralin dolu olan butun kosullari uymalidir: tani (ICD-10 baslangici), ilac (anahtar kelime ya da ATC baslangici),
+// profilaksi notu. Seviye yalniz "bilgi" ya da "incele" olur. Doz siniri yoktur; gun siniri bos ise "bir gunden uzun" sorulur.
+const VARSAYILAN_GUN = 1;
+function dikkatKontrol({ kurallar, tanilar, kagit, kalemler }) {
+  const sonuc = { recete: [], kalemler: kalemler.map(() => []) };
+  for (const k of kurallar || []) {
+    if (!k.aktif) continue;
+    const icd = liste(k.icd).map((x) => x.toUpperCase());
+    if (icd.length && !tanilar.some((t) => icd.some((p) => t.startsWith(p)))) continue;
+    let sure = '';
+    if (k.profilaksi) {
+      const gun = kagit && kagit.kullanildi && kagit.profilaksi_notu ? kagit.kullanim_gun : null;
+      if (gun == null || gun <= (k.gun_esigi ?? VARSAYILAN_GUN)) continue;
+      sure = ` Yazılan süre: ${gun} gün.`;
+    }
+    const neden = [k.seviye === 'incele' ? 'incele' : 'bilgi', `${k.soru}${sure} (Dikkat kuralı${k.dogrulandi ? '' : ', doğrulanmadı'})`, { id: null, ad: k.ad }];
+    const atc = liste(k.atc).map((x) => x.toUpperCase());
+    if (!k.anahtar && !atc.length) nedenEkle(sonuc.recete, ...neden);
+    else {
+      kalemler.forEach((kalem, i) => {
+        const kod = String(kalem.atc_kodu || '').toUpperCase();
+        if (kuralEslesir(k, kalem) || (kod && atc.some((p) => kod.startsWith(p)))) nedenEkle(sonuc.kalemler[i], ...neden);
+      });
+    }
+  }
+  return sonuc;
+}
+
 // recete: { tarih, tanilar[], hasta_yas, hasta_cinsiyet ('K'|'E'|null), rapor: { var, bitis, brans, tanilar[] }, kagit }
-// kalemler: [{ ad, etken_madde, gunluk_doz, kullanim }]
-function kontrolEt({ recete, kalemler, kurallar, ayar, bugun }) {
+// kalemler: [{ ad, etken_madde, gunluk_doz, kullanim, atc_kodu }]
+function kontrolEt({ recete, kalemler, kurallar, dikkatKurallari, ayar, bugun }) {
   const a = { ...VARSAYILAN_AYAR, ...(ayar || {}) };
   const rapor = recete.rapor || {};
   const tumTanilar = [...new Set([...(recete.tanilar || []), ...(rapor.tanilar || [])].map((t) => String(t).toUpperCase()))];
@@ -192,7 +228,10 @@ function kontrolEt({ recete, kalemler, kurallar, ayar, bugun }) {
     nedenEkle(receteNedenleri, 'incele', 'Tanı girilmedi. Kâğıtta tanı yazıyorsa "Tanı ara" ile kodunu bulup seçin; yazmıyorsa hekime sorun.', null);
   }
 
-  const sonucKalemler = kalemler.map((kalem) => {
+  const dikkat = dikkatKontrol({ kurallar: a.dikkat ? dikkatKurallari : [], tanilar: tumTanilar, kagit: a.kagit ? recete.kagit : null, kalemler });
+  receteNedenleri.push(...dikkat.recete);
+
+  const sonucKalemler = kalemler.map((kalem, sira) => {
     const nedenler = [];
     const eslesen = aktif.filter((k) => kuralEslesir(k, kalem));
     const tahmin = kalem.gunluk_doz == null ? gunlukDozTahmin(kalem.ad, kalem.kullanim) : null;
@@ -237,6 +276,7 @@ function kontrolEt({ recete, kalemler, kurallar, ayar, bugun }) {
         }
       }
     }
+    nedenler.push(...dikkat.kalemler[sira]);
     const sonuc = enKotu(nedenler.map((n) => n.seviye));
     if (sonuc === 'hata_yok') {
       nedenler.push({
@@ -266,4 +306,4 @@ const BASLANGIC_KURALLARI = [
   { kod: 'izotretinoin-rapor', ad: 'İzotretinoin raporu', anahtar: 'izotretinoin, isotretinoin', rapor_gerekli: 1, icd: 'L70', branslar: 'dermatoloji, deri ve zührevi hastalıkları', aciklama: 'Dermatoloji uzmanı raporu; kadın hastada gebelik önleme koşulları için KÜB’e bakın.' }
 ];
 
-module.exports = { SONUC_ADLARI, kontrolEt, kagitKontrol, tarihtekiYas, KAGIT_ALANLARI, gunlukDozTahmin, isGunuFarki, kuralEslesir, enKotu, SONUCLAR, EK_KONTROLLER, VARSAYILAN_AYAR, BASLANGIC_KURALLARI, katla, liste };
+module.exports = { SONUC_ADLARI, kontrolEt, kagitKontrol, dikkatKontrol, tarihtekiYas, KAGIT_ALANLARI, gunlukDozTahmin, isGunuFarki, kuralEslesir, enKotu, SONUCLAR, EK_KONTROLLER, VARSAYILAN_AYAR, BASLANGIC_KURALLARI, katla, liste };
