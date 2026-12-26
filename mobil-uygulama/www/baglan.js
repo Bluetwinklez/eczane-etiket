@@ -89,7 +89,7 @@
     guvenlik_duvari: {
       kod: 'guvenlik_duvari',
       baslik: 'Güvenlik duvarı engelliyor',
-      adim: 'Eczane bilgisayarında Eczam › Telefon Bağla ekranından güvenlik duvarı kuralını kontrol edin (TCP 3000/3443 portlarına izin verin, Wi-Fi profilini Özel yapın).',
+      adim: 'Eczane bilgisayarında Eczam › Telefonu Bağla ekranından güvenlik duvarı kuralını kontrol edin (TCP 3000/3443 portlarına izin verin, Wi-Fi profilini Özel yapın).',
     },
     sertifika_guvenilmiyor: {
       kod: 'sertifika_guvenilmiyor',
@@ -338,10 +338,10 @@
     } catch { return null; }
   }
 
-  async function imzaliYokla(adres, ms, signal, beklenen) {
+  async function imzaliYokla(adres, ms, signal, beklenen, hataKaydet) {
     if (!cihaz || signal.aborted) return null;
     const kod = Array.from(crypto.getRandomValues(new Uint8Array(16)), (n) => n.toString(16).padStart(2, '0')).join('');
-    const sonuc = await yokla(adres, ms, signal, null, kod);
+    const sonuc = await yokla(adres, ms, signal, hataKaydet, kod);
     if (!sonuc || !adGecerli(sonuc.bilgisayar) || !kimlikGecerli(sonuc.kimlik) || typeof sonuc.imza !== 'string') return null;
     if (beklenen && (!ayniAd(sonuc.bilgisayar, beklenen.bilgisayar) || sonuc.kimlik !== beklenen.kimlik)) return null;
     return await cihaz.istek('dogrula', sonuc).catch(() => false) && !signal.aborted ? sonuc : null;
@@ -571,8 +571,10 @@
     sonAdres = kayit.adres;
     arama.hidden = false;
     aramaMetin.textContent = 'QR kodundaki bilgisayar doğrulanıyor…';
-    const tamam = await imzaliYokla(kayit.adres, 4000, signal, kayit) || await yeniAdresiBul(kayit, signal);
+    let sonHata = null;
+    const tamam = await imzaliYokla(kayit.adres, 4000, signal, kayit, (b) => { sonHata = b; }) || await yeniAdresiBul(kayit, signal);
     if (signal.aborted) return;
+    if (!tamam && sonHata) return kurtarmaGoster({ baglam: 'qr', ...sonHata });
     if (!tamam) return kurtarmaGoster('QR kodundaki bilgisayara ulaşılamadı. Aynı Wi-Fi ağına bağlanıp güncel kodu okutun.');
     return kaydetVeAc(tamam.adres, tamam, signal);
   }
