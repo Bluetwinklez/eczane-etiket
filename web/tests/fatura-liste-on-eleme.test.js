@@ -28,7 +28,7 @@ test('ön eleme hiçbir mükerrer adayını kaçırmaz ve liste nedeni ayrıntı
   const idler = [...ciftler.flat(), tek];
   const kayitlar = idler.map((id) => db.prepare('SELECT * FROM faturalar WHERE id = ?').get(id));
   const liste = await stokBeklemeleri(1, idler);
-  const ortaklar = tekrarOnElemesi(1);
+  const ortaklar = await tekrarOnElemesi(1);
   for (const f of kayitlar) {
     const kalemler = db.prepare('SELECT * FROM fatura_kalemleri WHERE fatura_id = ?').all(f.id);
     const secenek = { haricId: f.id, kalemler };
@@ -55,4 +55,21 @@ test('liste nedenleri hesaplanırken başka işler araya girebilir', async () =>
   await stokBeklemeleri(1, kayitlar.map((f) => f.id));
   surer = false;
   assert.ok(ara >= kayitlar.length - 2, `${kayitlar.length} faturada yalnız ${ara} kez ara verildi`);
+});
+
+test('binlerce fatura taranırken ön eleme tek parça beklemez', async () => {
+  const yaz = db.prepare("INSERT INTO faturalar (sube_id, tedarikci_ad, fatura_no, tarih, toplam, durum, kaynak) VALUES (1, 'Ön Eleme Çok', ?, '2026-03-05', ?, 'okundu', 'foto')");
+  const idler = Array.from({ length: 1200 }, (_, i) => Number(yaz.run(`COK2026${String(i).padStart(9, '0')}`, 5000 + i).lastInsertRowid));
+  let ara = 0;
+  let surer = true;
+  const say = () => { ara++; if (surer) setImmediate(say); };
+  setImmediate(say);
+  const ortaklar = await tekrarOnElemesi(1);
+  surer = false;
+  assert.ok(ara >= 4, `1200 faturada yalnız ${ara} kez ara verildi`);
+  // Parça sınırındaki fatura da elemeye girer
+  const cift = Number(yaz.run('COK2026000000250', 1).lastInsertRowid);
+  const yeni = await tekrarOnElemesi(1);
+  assert.deepEqual(yeni(db.prepare('SELECT * FROM faturalar WHERE id = ?').get(cift)), [idler[250]]);
+  assert.equal(ortaklar(db.prepare('SELECT * FROM faturalar WHERE id = ?').get(idler[1199])), false);
 });
