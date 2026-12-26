@@ -100,3 +100,122 @@ test('telefonda 390 pikselde aynı kart görünür, tek dokunuşla yapılır ve 
   await expect(kart.last()).toContainText('Vazgeçildi');
   expect(raf()).toBe('B2');
 });
+
+const pencereAc = async (page, eczam) => {
+  await girisYap(page.request, eczam);
+  await page.goto(eczam.base + '/#anasayfa');
+  await page.getByRole('button', { name: AD, exact: true }).click();
+  return page.getByRole('dialog', { name: AD, exact: true });
+};
+const KOPUK = 'Eczam’a ulaşılamıyor. Bağlantıyı kontrol edip tekrar deneyin.';
+
+test('masaüstü: tek kopma Gönder düğmesini kapatmaz, yazı kaybolmaz ve yeniden gönderilir', async ({ page, eczam }) => {
+  const raf = urunEkle(eczam);
+  const kutu = await pencereAc(page, eczam);
+  const metin = kutu.getByRole('textbox', { name: 'Mesajınız' });
+  const gonder = kutu.getByRole('button', { name: 'Gönder', exact: true });
+  const durum = kutu.locator('#asistan-durum');
+  await page.route('**/api/asistan', (route) => route.abort('connectionreset'), { times: 1 });
+  await metin.fill('mavilinin rafını b2 yap');
+  await gonder.click();
+  await expect(durum).toHaveText(KOPUK);
+  await expect(metin).toHaveValue('mavilinin rafını b2 yap');
+  await expect(gonder).toBeEnabled();
+  await gonder.click();
+  await expect(kutu.getByRole('region', { name: 'İşlem onayı' })).toContainText('A-3 → B2');
+  await expect(durum).not.toHaveText(KOPUK);
+  await expect(durum).not.toContainText('anahtar');
+  expect(raf()).toBe('A-3');
+});
+
+test('masaüstü: durum hiç okunamadıysa ya da ağ kapandıysa da pencere kapatılmadan yeniden denenir', async ({ page, eczam, context }) => {
+  urunEkle(eczam);
+  let kopuk = true;
+  await page.route('**/api/asistan/durum?pencere=1', (route) => (kopuk ? route.abort() : route.continue()));
+  const kutu = await pencereAc(page, eczam);
+  const metin = kutu.getByRole('textbox', { name: 'Mesajınız' });
+  const gonder = kutu.getByRole('button', { name: 'Gönder', exact: true });
+  const durum = kutu.locator('#asistan-durum');
+  await expect(durum).toHaveText(KOPUK);
+  await metin.fill('mavilin stoku');
+  await gonder.click();
+  await expect(durum).toHaveText(KOPUK);
+  await expect(metin).toHaveValue('mavilin stoku');
+  kopuk = false;
+  await gonder.click();
+  await expect(kutu.getByRole('log')).toContainText('Mavilin Tablet 20');
+
+  await context.setOffline(true);
+  await expect(durum).toHaveText(KOPUK);
+  await metin.fill('mavilin rafı');
+  await expect(gonder).toBeEnabled();
+  await context.setOffline(false);
+  await expect(durum).not.toHaveText(KOPUK);
+  await gonder.click();
+  await expect(kutu.getByRole('log')).toContainText('A-3');
+});
+
+for (const [en, boy, enAz] of [[1280, 800, 400], [1024, 600, 230]]) {
+  test(`masaüstü ${en}×${boy}: ileti alanı geniştir, panel ekrana sığar`, async ({ page, eczam }) => {
+    urunEkle(eczam);
+    await page.setViewportSize({ width: en, height: boy });
+    const kutu = await pencereAc(page, eczam);
+    await expect(kutu.locator('#asistan-oneriler')).toBeVisible();
+    const ileti = kutu.getByRole('textbox', { name: 'Mesajınız' });
+    await ileti.fill('mavilin stoku');
+    await kutu.getByRole('button', { name: 'Gönder', exact: true }).click();
+    await expect(kutu.locator('.asistan-mesaj')).toHaveCount(2);
+    expect((await kutu.locator('#asistan-mesajlar').boundingBox()).height).toBeGreaterThanOrEqual(enAz);
+    const panel = await kutu.boundingBox();
+    expect(panel.y + panel.height).toBeLessThanOrEqual(boy);
+    expect(panel.x + panel.width).toBeLessThanOrEqual(en);
+    expect(await kutu.evaluate((n) => n.scrollHeight - n.clientHeight)).toBeLessThanOrEqual(1);
+  });
+}
+
+test('masaüstü: onaylanan ve sorulmadan yapılan işlemde "Yapıldı" bir kez yazar', async ({ page, eczam }) => {
+  const raf = urunEkle(eczam);
+  const kutu = await pencereAc(page, eczam);
+  const yaz = async (metin) => {
+    await kutu.getByRole('textbox', { name: 'Mesajınız' }).fill(metin);
+    await kutu.getByRole('textbox', { name: 'Mesajınız' }).press('Enter');
+  };
+  const kac = async (yer) => ((await yer.innerText()).match(/Yapıldı/g) || []).length;
+  await yaz('mavilinin rafını b2 yap');
+  const kart = kutu.getByRole('region', { name: 'İşlem onayı' });
+  await kart.getByRole('button', { name: 'Onayla' }).click();
+  await expect(kart.getByRole('status')).toHaveText('Yapıldı');
+  expect(await kac(kart)).toBe(1);
+  expect(raf()).toBe('B2');
+
+  const ayar = eczam.base + '/api/asistan/kucuk-duzeltme';
+  expect((await page.request.put(ayar, { data: { acik: true } })).ok()).toBe(true);
+  await yaz('mavilinin rafını c1 yap');
+  await expect(kutu.getByRole('region', { name: 'Yapılan işlemler' })).toContainText('B2 → C1');
+  expect(await kac(kutu.locator('.asistan-mesaj').last())).toBe(1);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(eczam.base + '/mobil/#/asistan');
+  await page.locator('#ai-metin').fill('mavilinin rafını d4 yap');
+  await page.locator('.ai-gonder').click();
+  await expect(page.getByRole('region', { name: 'Yapılan işlemler' })).toContainText('C1 → D4');
+  expect(await kac(page.locator('.balon.asistan').last())).toBe(1);
+});
+
+test('telefon: Onayla dolu, Vazgeç çerçevelidir; açık ve koyu temada okunur', async ({ page, eczam }) => {
+  urunEkle(eczam);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await girisYap(page.request, eczam);
+  await page.goto(eczam.base + '/mobil/#/asistan');
+  await page.locator('#ai-metin').fill('mavilinin rafını b2 yap');
+  await page.locator('.ai-gonder').click();
+  const kart = page.getByRole('region', { name: 'İşlem onayı' });
+  const zemin = (ad) => kart.getByRole('button', { name: ad }).evaluate((n) => globalThis.getComputedStyle(n).backgroundColor);
+  for (const colorScheme of ['light', 'dark']) {
+    await page.emulateMedia({ colorScheme });
+    expect(await zemin('Onayla')).not.toBe(await zemin('Vazgeç'));
+    for (const ad of ['Onayla', 'Vazgeç']) expect((await kart.getByRole('button', { name: ad }).boundingBox()).height).toBeGreaterThanOrEqual(44);
+    await erisilebilir(page, '.ai-ekran');
+  }
+  expect(await page.evaluate(() => globalThis.document.documentElement.scrollWidth - globalThis.innerWidth)).toBeLessThanOrEqual(0);
+});

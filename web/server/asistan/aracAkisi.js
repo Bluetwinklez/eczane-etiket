@@ -54,6 +54,10 @@ function onayiKaydet({ user, ip }, arac, { hedef, fark, geri }, id, otomatik) {
   return Number(kayit.lastInsertRowid);
 }
 
+// "Borç: -37.520,00 TL" okunmaz: borç sıfırdır, fazlası fazla ödemedir. Yalnız kartın yazısı değişir; işlem ve denetimi aynıdır.
+const eksiBorc = (v) => (typeof v === 'string' && /^[-−]\s?[\d.,]*[1-9]/.test(v) ? `0,00 TL (${v.replace(/^[-−]\s?/, '')} fazla ödeme)` : v);
+const borcuYaz = (fark) => fark?.map((f) => (f.alan === 'Borç' ? { ...f, once: eksiBorc(f.once), sonra: eksiBorc(f.sonra) } : f));
+
 function planImzasi({ surum, hedef, fark, once, sonra }) {
   return createHash('sha256').update(JSON.stringify([surum, hedef, fark, once, sonra])).digest('base64');
 }
@@ -115,7 +119,7 @@ function aracAkisiOlustur({ kayit = kaydiOlustur(), saat = () => Date.now(), top
       ad, kaynak, izinSurumu: izinleriOku(baglam.user.sube_id).surum, girdi: structuredClone(girdi), plan: planImzasi(plan), geriNo,
       bitis, durum: 'onay bekliyor'
     });
-    return structuredClone({ onayGerekli: true, onayKimligi, ozet: arac.baslik, bitis, hedef, fark, once, sonra,
+    return structuredClone({ onayGerekli: true, onayKimligi, ozet: arac.baslik, bitis, hedef, fark: borcuYaz(fark), once, sonra,
       ...(plan.uyari && { uyari: plan.uyari }), ...(plan.uyarilar?.length && { uyarilar: plan.uyarilar }) });
   }
 

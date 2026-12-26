@@ -2932,7 +2932,7 @@ test('Mobil asistan kısa takip sorusu, okunur tablo ve görünür yazma alanı'
   await page.locator('[data-oneri="Son 7 gün fatura özeti"]').click();
   await expect(page.locator('.ai-tablo dd').last()).toHaveText('Yok');
   await expect(page.locator('.ai-yanit img')).toHaveCount(0);
-  expect(istekler[1]).toEqual({ mobilYerel: true, mesajlar: [{ rol: 'kullanici', metin: 'Son 7 gün fatura özeti' }] });
+  expect(istekler[1]).toEqual({ mobilYerel: true, onayDestekli: true, mesajlar: [{ rol: 'kullanici', metin: 'Son 7 gün fatura özeti' }] });
   for (const [width, height] of [[390,844], [320,568], [390,360]]) {
     await page.setViewportSize({ width, height });
     await alan.fill('Bir soru\nİkinci satır');

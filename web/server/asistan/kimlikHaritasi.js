@@ -2,7 +2,7 @@
 // Harita yalnız tek istek için kurulur ve hiçbir yere yazılmaz: bir oturumun yer tutucusu ötekinde çözülmez.
 const { db } = require('../db');
 const { sohbetMetniGizle } = require('../kisiselVeriMaske');
-const { adDizini, adlariBul, adKelimeleri, duz } = require('./dil');
+const { adDizini, adlariBul, adKelimeleri, duz, kelimeAyir } = require('./dil');
 
 const YER = /\[K[İIi]Ş[İIi]-(\d+)\]/gu;
 const GORUNMEZ = /[\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]/gu;
@@ -15,8 +15,54 @@ function kisiler() {
   ];
 }
 
-function kimlikHaritasi() {
-  const dizin = adDizini(kisiler());
+// Yalnız ön ad ("Nadire'nin", "nadireye", "Zeynebin"). Ad aynı zamanda sıradan bir söz, ürün ya da firma adıysa ancak kişi olduğu
+// yanındaki sözden anlaşılıyorsa gizlenir; "deniz ürünleri", "gül suyu" ve "selçuk ecza" olduğu gibi kalır.
+const AD_EKI = /^(?:n?[iu]n(?:ki)?|[ys]?[iu]|[yn]?[ae]|n?[dt][ae](?:n|ki)?|y?l[ae]|l[ae]r[a-z]{0,6}|gil[a-z]{0,6}|c[iu][gm][a-z]{0,4}|s[iu]n[a-z]{0,3})?$/;
+const SIRADAN = new Set(('gul deniz yildiz cicek can umut baris sevgi ozgur savas toprak bahar yagmur gunes nur ipek inci doga ada kaya demir ates duru ece cem alp eren onur guven zafer ferah nazar mutlu sevinc nese ' +
+  'huzur derya irmak lale menekse papatya yaprak mavi pembe beyaz altin gumus elmas arzu dilek umit hayat sefa sifa deva asya kumru esin ilham melek gurbet bulut ruzgar kader hakki temel sakin sirin ' +
+  'aslan taner ozel bilge kurt sema').split(' '));
+const KISI_DEGIL = new Set(('admin yonetici eczaci kasiyer kullanici kalfa stajyer teknisyen test demo deneme personel eczane doktor hasta musteri sistem satis depo firma muhasebe siparis bolge genel mudur temsilci plasiyer stok fatura ' +
+  'perakende pesin nakit veresiye kurum belediye okul site apartman sayin bay bayan sirket yetkili destek teknik').split(' '));
+const UNVAN = /^ ?(?:hanim|bey|abla|abi|teyze|amca|hoca)(?:[a-z]{0,4})(?![a-z])/;
+const YAKINI = /^ (?:kocas|karis|esi|oglu|kizi|annes|babas|kardes|cocug|gelin|damad|torun)[a-z]*/;
+const KISI_ISI = /^ (?:[a-z]+ ){0,2}(?:gel(?:di|ip|mis|ecek)|git(?:ti|mis)|ara(?:di|mis|yacak)|iste(?:di|mis)|sor(?:du|mus)|de(?:di|mis)|kizdi|kustu|bagir[a-z]*|sikayet[a-z]*|odedi|borc[a-z]*|telefon[a-z]*|veresiye[a-z]*)(?![a-z])/;
+const urunSozu = db.prepare("SELECT 1 FROM ilaclar WHERE ' ' || arama_metni || ' ' LIKE ? LIMIT 1");
+const YUMUSAR = { p: 'b', t: 'd', k: 'g', c: 'c' };
+
+function onAdBulucu(liste, sayfalar) {
+  const adlar = new Map();
+  const sayfaSozleri = new Set(sayfalar.flatMap(([, baslik]) => adKelimeleri(baslik)));
+  for (const { ad } of liste) {
+    const [ilk, ...kalan] = adKelimeleri(ad);
+    if (ilk?.length >= 3 && kalan.length && !KISI_DEGIL.has(ilk) && !sayfaSozleri.has(ilk)) adlar.set(ilk, ilk);
+  }
+  const firmaSozleri = adlar.size ? new Set(db.prepare('SELECT firma_adi AS ad FROM tedarikciler').all().flatMap(({ ad }) => adKelimeleri(ad))) : null;
+  // Dönüş: [{ bas, son, ad }] (son: adın kendisinin bittiği yer; ek yerinde kalır).
+  return (metin) => {
+    if (!adlar.size) return [];
+    const d = duz(metin);
+    return kelimeAyir(metin).flatMap(({ k, bas, son }) => {
+      let ad;
+      for (let n = k.length; n >= 3 && !ad; n--) {
+        const kok = k.slice(0, n);
+        const ek = k.slice(n);
+        if (!AD_EKI.test(ek)) continue;
+        ad = adlar.has(kok) ? kok : ek && [...'ptk'].map((h) => (YUMUSAR[h] === kok.at(-1) ? kok.slice(0, -1) + h : '')).find((a) => adlar.has(a));
+      }
+      if (!ad) return [];
+      const sonra = d.slice(son).replace(/^['’`´][a-z]{1,6}/, '');
+      const urunMu = urunSozu.get(`% ${ad} %`) || firmaSozleri.has(ad);
+      if ((urunMu || SIRADAN.has(ad)) && !UNVAN.test(sonra) && !YAKINI.test(sonra) && (urunMu || !KISI_ISI.test(sonra))) return [];
+      return [{ bas, son: bas + ad.length, ad }];
+    });
+  };
+}
+
+// sayfalar: ekran listesi; ekran adındaki söz ("Kasa", "Rapor") kişi adı sayılmaz.
+function kimlikHaritasi({ sayfalar = [] } = {}) {
+  const liste = kisiler();
+  const dizin = adDizini(liste);
+  const onAdlariBul = onAdBulucu(liste, sayfalar);
   const urunler = db.prepare('SELECT 1 FROM ilaclar WHERE ad LIKE ? LIMIT 1');
   const anahtarla = new Map();
   const sirayla = [];
@@ -31,7 +77,7 @@ function kimlikHaritasi() {
     return anahtarla.get(anahtar);
   }
 
-  function maskele(metin) {
+  function maskele(metin, { onAd = true } = {}) {
     const s = String(metin).normalize('NFKC').replace(GORUNMEZ, '');
     let sonuc = '';
     let bas = 0;
@@ -41,7 +87,12 @@ function kimlikHaritasi() {
       sonuc += s.slice(bas, b.bas) + belirtec(b.kayitlar[0].ad, b.kayitlar);
       bas = b.son;
     }
-    return sohbetMetniGizle(sonuc + s.slice(bas), new Map());
+    sonuc += s.slice(bas);
+    if (onAd) {
+      // Sondan başa: yer tutucu öndeki yerleri kaydırmasın. Tek ad bir kişiyi kesin göstermez; müşteri numarasına bağlanmaz.
+      for (const b of onAdlariBul(sonuc.replace(YER, (y) => '-'.repeat(y.length))).reverse()) sonuc = sonuc.slice(0, b.bas) + belirtec(sonuc.slice(b.bas, b.son)) + sonuc.slice(b.son);
+    }
+    return sohbetMetniGizle(sonuc, new Map());
   }
 
   function kisi(ad) {

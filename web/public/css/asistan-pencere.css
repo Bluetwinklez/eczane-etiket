@@ -130,6 +130,9 @@ body:has(#ekran-kilidi) #asistan-pencere { display: none; }
     flex-direction: column;
     max-height: calc(100dvh - var(--ez-nav-yukseklik) - 20px);
   }
+  /* İletiler uzun yanıtı ve onay kartını kaydırmadan gösterecek kadar yer alır; kısa ekranda panel pencereye göre küçülür. */
+  #asistan-panel { width: min(440px, 100vw - 32px); height: min(720px, 100dvh - var(--ez-nav-yukseklik) - 20px); }
+  .asistan-ust, .asistan-alt { padding-block: var(--ez-bosluk-2); }
   body:has(#asistan-panel:not([hidden])) .app-shell {
     margin-bottom: 0;
   }

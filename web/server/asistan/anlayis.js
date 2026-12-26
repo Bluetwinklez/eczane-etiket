@@ -39,7 +39,9 @@ function anlayis({ user, kayit, akis, baglam, araciCalistir, kartlariHazirla, ka
     if (!kartOlur) return { yanit: 'Geri alma bilgisayardaki asistan penceresinden yapılır.' };
     const no = /(\d+) (?:nolu|numarali) islem/.exec(d)?.[1];
     const gun = /\bdun|\bbugun|\bgecen|\d/.test(d) && !no ? gunCoz(d) ?? donemCoz(d)?.baslangic : null;
-    const liste = no ? [{ id: Number(no) }] : akis.sonIslemler({ user }, { gun, limit: gun ? 10 : 1 });
+    let liste = no ? [{ id: Number(no) }] : akis.sonIslemler({ user }, { gun, limit: gun ? 10 : 1 });
+    if (!no && gun) liste = liste.filter((i) => erisir(i.arac));
+    else if (liste[0]?.arac && !erisir(liste[0].arac)) return { yanit: 'Son işlemin bölümü asistan izinlerinde size kapalı; buradan geri alınamaz.' };
     if (!liste.length) return { yanit: gun ? `${trGun(gun)} günü asistanla yapılmış, geri alınacak işlem yok.` : 'Geri alınacak işlem yok.' };
     if (gun) {
       return { yanit: 'Hangisini geri alayım? Her biri ayrı onaylanır:', secenekler: liste.slice(0, 5).map((i) => ({ etiket: [i.hedef, farkYaz(i.fark)].filter(Boolean).join(' · ').slice(0, 120), soru: `${i.id} numaralı işlemi geri al` })) };
@@ -52,6 +54,9 @@ function anlayis({ user, kayit, akis, baglam, araciCalistir, kartlariHazirla, ka
     if (!plan) return null;
     if (!plan.islemler) {
       const { yanit, secenekler, sayfa } = plan;
+      // Seçenek metni kişi adı ya da tutar taşır: seçilince yetki çıkmayacaksa seçenek de gösterilmez.
+      const [ilk] = secenekler ?? [];
+      if (ilk?.soru && yazmaAnla(user, ilk.soru, [], erisir)?.yanit?.startsWith('Bu işlem için yetkiniz yok')) return { yanit: 'Bu işlem için yetkiniz yok. Gerekirse yöneticinize sorun.' };
       return sayfali({ yanit, sayfa, ...(secenekler?.length && { secenekler }) });
     }
     if (!kartOlur) return null;
@@ -89,6 +94,7 @@ function anlayis({ user, kayit, akis, baglam, araciCalistir, kartlariHazirla, ka
       return sayfali({ yanit: `${u.ad}: ${o.alan === 'barkod' ? 'barkodu' : 'etken maddesi'} ${u[o.alan] ? `“${u[o.alan]}”.` : 'ürün kartında yazılı değil.'}`, sayfa: 'ilaclar' });
     }
     if (o.urunNotu !== undefined) {
+      if (!erisir('urun.muadil')) return { yanit: 'Ürün kayıtları için yetkiniz yok.' };
       const [u] = o.urunNotu.length >= 2 ? urunAra(user, o.urunNotu) : [];
       if (!u) return null;
       const { ad, etken_madde: etken } = db.prepare('SELECT ad, etken_madde FROM ilaclar WHERE id = ?').get(u.id);
@@ -146,6 +152,7 @@ function anlayis({ user, kayit, akis, baglam, araciCalistir, kartlariHazirla, ka
     if (user.rol === 'kasiyer' && /\b(?:kar|karimiz|karlilik|maliyet|maliyeti)\b/.test(d) && !/\b(?:kar yag|hava)/.test(d)) {
       return { yanit: 'Kâr ve maliyet bilgisini hesabınız göremez. “Bugün kaç satış yaptık” diye satış toplamını sorabilirsiniz.' };
     }
+    if (/\b(?:kar|karimiz|karlilik)\b/.test(d) && !/\b(?:kar yag|hava)/.test(d) && !kayit.bolumAcik(user, 'rapor')) return kapaliYaniti('Kâr bilgisi');
     const ekran = /^(.+?) (?:ekran|sayfa|menu)\w* (?:ac|git|goster)\w*$/.exec(d);
     if (ekran && !sayfaBul(user, ekran[1]).length) return { yanit: 'Bu adda açabileceğiniz bir ekran bulamadım. Ekran hesabınıza kapalı olabilir ya da adı farklıdır; adını menüdeki gibi yazın.' };
     const yasak = yasakBul(user, metin);
@@ -166,12 +173,14 @@ function anlayis({ user, kayit, akis, baglam, araciCalistir, kartlariHazirla, ka
     return o?.once ? okumaYaniti(o) : null;
   }
 
+  const kapaliYaniti = (ne) => ({ yanit: `${ne} için yetkiniz yok. ${user.rol === 'admin' ? 'Asistan izinlerinden bu bölüm kapatılmış.' : 'Gerekirse yöneticinize sorun.'}` });
   async function okumaYaniti(o) {
+    const [ilk] = o.secenekler ?? [];
+    const hedef = o.yanit && ilk?.soru && okumaAnla(user, ilk.soru, [])?.ad;
+    if (hedef && GENIS.has(hedef) && !erisir(hedef)) return kapaliYaniti(GENIS.get(hedef).baslik);
     if (o.yanit) return sayfali({ yanit: o.yanit, sayfa: o.sayfa, ...(o.secenekler?.length && { secenekler: o.secenekler }) });
     if (!o.ad || o.etkilesim) return ozel(o);
-    if (!erisir(o.ad)) {
-      return { yanit: `${GENIS.get(o.ad).baslik} için yetkiniz yok. ${user.rol === 'admin' ? 'Asistan izinlerinden bu bölüm kapatılmış.' : 'Gerekirse yöneticinize sorun.'}` };
-    }
+    if (!erisir(o.ad)) return kapaliYaniti(GENIS.get(o.ad).baslik);
     if (o.iptal) {
       const { sonuc, hata: h } = await araciCalistir(o.ad, o.girdi);
       if (h) return h;
@@ -189,9 +198,4 @@ function anlayis({ user, kayit, akis, baglam, araciCalistir, kartlariHazirla, ka
   return { once, sonra };
 }
 
-// Dış hizmete giden değişiklik önerisi yalnız kullanıcının son mesajında değişiklik isteyen bir söz varsa karta dönüşür:
-// kayıtların içindeki bir yazı tek başına kart bile açtıramaz.
-const DEGISIKLIK_SOZU = /\b(?:yap|et|edi|ekle|sil|kaldir|cikar|degis|guncelle|duzelt|duzenle|ayarla|olsun|gir|yaz|kaydet|olustur|hazirla|al|cek|tasi|dus|artir|arttir|azalt|indir|kapat|iptal|bagla|isaretle|onayla|ertele|kur|ac|zam|bas|tamamla|bitir|koy|ver|evet|tamam|sec|hatirlat)\w*/;
-const degisiklikIsteniyorMu = (metin) => { const d = duz(kesmesiz(metin)); return DEGISIKLIK_SOZU.test(d) && !/\bne (?:yaz|var|zaman|kadar)\w*|\bkac\b|\bvar ?mi\b/.test(d); };
-
-module.exports = { anlayis, genisYaniti, guvenliNeden, degisiklikIsteniyorMu };
+module.exports = { anlayis, genisYaniti, guvenliNeden };

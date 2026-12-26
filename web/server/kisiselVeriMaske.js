@@ -214,11 +214,30 @@ const ON_ADLAR = new Set(('ahmet mehmet mustafa hüseyin hasan ibrahim ismail os
   'ayşe fatma emine hatice zeynep elif şerife zehra hanife havva zeliha esra fadime özlem hacer meryem yasemin hülya leyla nurcan ' +
   'songül rukiye kübra merve büşra gülsüm aysel gülay nurten sevim sibel filiz tuğba').split(' '));
 const AD_EKI = /^(?:['’].*|(?:y?[ıiuüae]|n?[ıiuü]n|[dt][ae]n?|l[ae]|yl[ae]))?$/u;
+// Aynı kurallar Türkçe harfsiz yazımda da geçerlidir ("aysenin", "sekerim cikti"). Metin önce harfsizleştirilir.
+const harfsiz = (s) => kucuk(s).normalize('NFD').replace(/\p{M}/gu, '').replace(/ı/g, 'i').replace(/['’`´]/g, '').replace(/[^\p{L}\d]+/gu, ' ').trim();
+const ON_ADLAR_HARFSIZ = new Set([...ON_ADLAR].map(harfsiz));
+const RAHATSIZLIK = 'tansiyon|seker|ates|alerji|agri|migren|kolesterol|astim|reflu|ulser|nabiz|grip|nezle|oksuruk|egzama|guatr|tiroid|romatizma|diyabet|kanser|depresyon|hastalig|hastalik|kalp kriz|felc|enfeksiyon|iltihap|kasinti|bulanti|ishal|kabizlik|uykusuzluk|ameliyat|tedavi|ilac|recete|tahlil|doktor';
+const YAKIN = 'kardes|abi|abla|dede|nine|anne|baba|anneanne|babaanne|hala|teyze|dayi|amca|yegen|torun|koca|kari|es|ogl|ogul|kiz|cocug|cocuk|bebeg|bebek|nisanli|sevgili|kayinvalide|kaynana|kayinpeder|gelin|damad|komsu|arkadas|patron|eleman';
+const KENDI_SAGLIGI = [
+  // "tansiyonum", "midem", "başım ağrıyor"; "başım", "gözüm" tek başına sağlık sözü sayılmaz.
+  /(?<![a-z])(?:tansiyonu|sekeri|atesi|alerji|agri|agrilari|migreni|kolesterolu|astimi|reflu|ulseri|nabzi|gribi|nezle|oksurugu|egzama|guatri|tiroidi|romatizma|hastaligi|depresyonu|tahlili|tahlilleri|recete|ameliyati|iltihabi)m(?:i|u|a|e|da|de|dan|den|in|un)?(?![a-z])/,
+  /(?<![a-z])(?:basi|mide|karni|bogazi|disi|beli|sirti|dizi|kulagi|gozu|kalbi|bobregi|bobrekleri|cigeri|karacigeri|bacagi|kolu|ayagi|cildi|eli|burnu|genzi)m? (?:[a-z]+ ){0,3}(?:agri(?:yor|di|r)|kasin|kana|sis|yan(?:iyor|di)|bulan|sizl|tutul|tikan|ak(?:iyor|ti)|carp|don)[a-z]*(?![a-z])/,
+  /(?<![a-z])(?:hastayim|hastayiz|hastalandi[mk]|hamileyim|gebeyim|atesliyim|usuttum|oksuruyorum|kusuyorum|uyuyamiyorum|bayildim|zehirlendim|diyabetliyim|alerjiyim|(?:grip|nezle|ameliyat|hasta|hamile|kanser|kovid|covid|astim|alerjik) (?:oldum|olduk|oldu|olmus|olmusum|olacagim|kaldi|kalmis))(?![a-z])/,
+  /(?<![a-z])(?:kullaniyorum|iciyorum|kullanmaya basladim|icebilir miyim|kullanabilir miyim|icsem|kullansam|iceyim|kullanayim|icmeli miyim|kullanmali miyim)(?![a-z])/,
+  new RegExp(`(?<![a-z])(?:ben|bende|benim|bana|bize|bizde|kendim[a-z]*) (?:[a-z\\d]+ ){0,4}(?:${RAHATSIZLIK})[a-z]* (?:[a-z]+ ){0,2}(?:var|cikti|yuksek|dusuk|dustu|yukseldi|tuttu|azdi|geldi)(?![a-z])`),
+];
+// Yakını ya da başka bir kişiyi iyelikle anan söz ("kocamın", "oğlunun", "adamın") ve ardından rahatsızlık.
+const YAKIN_SAGLIGI = new RegExp(`(?<![a-z])(?:(?:${YAKIN})(?:m|im|um|mi[nz]|imi[nz]|umu[nz]|imin|umun|min|mun|si|u|i|sinin|inin|unun|nin|in|un)(?:[ae]|da|de)?|adam(?:in|da)|kadin(?:in|da)|birinin|kisinin|birisinin) (?:[a-z\\d]+ ){0,4}(?:${RAHATSIZLIK}|hasta|hamile|agri)[a-z]*`);
+const saglikSozuMu = (metin) => { const d = harfsiz(String(metin).normalize('NFC')); return KENDI_SAGLIGI.some((k) => k.test(d)) || YAKIN_SAGLIGI.test(d); };
+
 function kisiselSoruMu(metin) {
   const s = kucuk(String(metin).normalize('NFC'));
-  if (KISISEL_KONU.test(s)) return true;
+  if (KISISEL_KONU.test(s) || saglikSozuMu(s)) return true;
   return (s.match(/[\p{L}'’]+/gu) || []).some((k) => {
     for (let n = Math.min(k.length, 9); n >= 4; n--) if (ON_ADLAR.has(k.slice(0, n)) && AD_EKI.test(k.slice(n))) return true;
+    const h = harfsiz(k);
+    for (let n = Math.min(h.length, 9); n >= 4; n--) if (ON_ADLAR_HARFSIZ.has(h.slice(0, n)) && AD_EKI.test(h.slice(n))) return true;
     return false;
   });
 }
@@ -229,4 +248,4 @@ function mesajlariGizle(mesajlar) {
   return mesajlar.map((m) => (typeof m.content === 'string' ? { ...m, content: metniGizle(m.content, adlar) } : m));
 }
 
-module.exports = { metniGizle, degeriGizle, saglayiciMetniGizle, saglayiciDegeriGizle, saglayiciRaporu, mesajlariGizle, sohbetMetniGizle, kisiselSoruMu, musteriAdlari, ASISTAN_SATIS_KOSULU };
+module.exports = { metniGizle, degeriGizle, saglayiciMetniGizle, saglayiciDegeriGizle, saglayiciRaporu, mesajlariGizle, sohbetMetniGizle, kisiselSoruMu, ON_ADLAR, musteriAdlari, ASISTAN_SATIS_KOSULU };

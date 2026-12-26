@@ -808,14 +808,15 @@
       <h3>Yapay zekâ bağlantısı (Eczam Asistan) ${rozet}</h3>
       <p class="form-ipucu"><b>Kaynak:</b> ${kaynakMetni}${b.bagli && b.iz ? ` · Anahtar izi: <code>${UI.esc(b.iz)}</code>` : ''}${b.model ? ` · Model: <code>${UI.esc(b.model)}</code>` : ''}.</p>
       ${gecisNotu}
-      <details style="margin-top:10px" ${b.bagli ? '' : 'open'}><summary><b>Sunucu ortam değişkeniyle nasıl ayarlanır?</b></summary>
+      <details style="margin-top:10px"><summary><b>Sunucu ortam değişkeniyle nasıl ayarlanır?</b></summary>
         <ol class="form-ipucu" style="margin:8px 0 0 18px;padding:0;line-height:1.6">
           <li>API anahtarları güvenlik nedeniyle artık web panelinden kaydedilmez, veritabanına ve yedeklere yazılmaz.</li>
           <li>Sunucunun ortam değişkenlerine <code>ANTHROPIC_API_KEY</code> (veya <code>OPENAI_API_KEY</code> ve isteğe bağlı <code>ECZAM_OPENAI_MODEL</code>) değerini ekleyin.</li>
           <li>Sunucuyu yeniden başlatın; durum kartı kaynağı otomatik olarak <b>Sunucu ortam değişkeni</b> şeklinde gösterir.</li>
         </ol></details>
       ${b.bagli ? '<div id="ai-toplu" style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border)"></div>' : ''}
-      <p class="form-ipucu" style="margin-top:10px">Serbest sohbet kapalıyken dış sağlayıcı yalnızca sunucuda oluşturulan izinli özetleri alır; soru metni gönderilmez. Kişi adı, TC kimlik no, telefon ve adres hiçbir durumda gönderilmez; reçete ve hastalık bilgisi yalnız ekranda gösterilir. Kasiyerler kâr ve maliyet rakamlarını göremez.</p>`;
+      <details style="margin-top:6px"><summary><b>Dışarı ne gönderilir, ne gönderilmez?</b></summary>
+        <p class="form-ipucu">Serbest sohbet kapalıyken dış sağlayıcı yalnızca sunucuda oluşturulan izinli özetleri alır; soru metni gönderilmez. Kişi adı, TC kimlik no, telefon ve adres hiçbir durumda gönderilmez; reçete ve hastalık bilgisi yalnız ekranda gösterilir. Kasiyerler kâr ve maliyet rakamlarını göremez.</p></details>`;
     if (b.bagli) {
       const kutu = kart.querySelector('#ai-toplu');
       const container = kart.closest('main');
@@ -1233,7 +1234,7 @@
         <div class="card" id="ai-kart" hidden></div>
         <section class="card" id="asistan-izin-kart" aria-labelledby="asistan-izin-baslik" data-ayar-sozcukleri="yapay zeka palet yetki rol">
           <h3 id="asistan-izin-baslik">Asistan araç izinleri</h3>
-          <p class="form-ipucu" data-ayar-aciklama>Yalnız bu şubede sohbet ve komut paletini etkiler. İşaretli araç türleri, rolün zaten izinli olduğu işlemlerde kullanılabilir. Ayar değişince açık önizlemeleri yeniden hazırlayın.</p>
+          <p class="form-ipucu" data-ayar-aciklama>Yalnız bu şubede, rolün zaten yapabildiği işlemlerde geçerlidir. Ayar değişince açık önizlemeleri yeniden hazırlayın.</p>
           <form hidden>
             ${[['admin', 'Yönetici'], ['eczaci', 'Eczacı'], ['kasiyer', 'Kasiyer']].map(([rol, baslik]) => `<fieldset>
               <legend>${baslik}</legend>
@@ -1250,31 +1251,40 @@
         </section>
         <section class="card" id="asistan-kucuk-kart" aria-labelledby="asistan-kucuk-baslik" data-ayar-sozcukleri="yapay zeka asistan onay küçük düzeltme" hidden>
           <h3 id="asistan-kucuk-baslik">Küçük düzeltmeleri sormadan yap</h3>
-          <p class="form-ipucu" data-ayar-aciklama>Açıkken asistan raf yeri, kritik stok, görev, not durumu ve nöbet günü değişikliğini, kullanıcının cümlesini tam anladığında onay kartı göstermeden yapar. Her biri işlem kaydına eski ve yeni değerle yazılır, asistandan geri alınabilir. Para, stok ve silme işlemlerinde onay her zaman istenir. Yalnız bu şubede geçerlidir.</p>
+          <p class="form-ipucu" data-ayar-aciklama>Raf yeri, kritik stok, görev, not durumu ve nöbet günü onay kartı olmadan değişir. Para, stok ve silme işlemlerinde onay her zaman istenir.</p>
+          <details class="form-ipucu"><summary>Nasıl çalışır?</summary><p data-ayar-aciklama>Asistan yalnız kullanıcının cümlesini tam anladığında sormadan yapar. Her değişiklik işlem kaydına eski ve yeni değerle yazılır, asistandan geri alınabilir. Yalnız bu şubede geçerlidir.</p></details>
           <label><input type="checkbox" id="asistan-kucuk" style="width:auto" /> Küçük düzeltmeleri sormadan yap</label>
           <p class="form-ipucu" role="status"></p>
         </section>
         <section class="card" id="asistan-serbest-kart" aria-labelledby="asistan-serbest-baslik" data-ayar-sozcukleri="yapay zeka asistan sohbet soru gizlilik" hidden>
           <h3 id="asistan-serbest-baslik">Serbest sohbet</h3>
-          <p class="form-ipucu" data-ayar-aciklama>Kapalıyken asistan soruları bu bilgisayarda yanıtlar ve soru metni dışarı çıkmaz. Açıkken yalnız burada yanıtlanamayan sorular, yanıt için okunan ürün, firma ve fatura bilgileriyle birlikte yapay zekâ hizmetine gönderilir. Kişi adı, TC kimlik no, telefon ve adres gizlenir; reçete ve hastalık bilgisi gönderilmez. Hizmetin önerdiği değişiklik onay kartında gösterilir, siz onaylamadan kayıt değişmez. Yalnız bu şubede geçerlidir.</p>
+          <p class="form-ipucu" data-ayar-aciklama>Kapalıyken soru metni dışarı çıkmaz. Açıkken yalnız bu bilgisayarda yanıtlanamayan sorular gönderilir.</p>
+          <details class="form-ipucu"><summary>Ne gönderilir, ne gönderilmez?</summary><p data-ayar-aciklama>Gönderilir: soru ve yanıt için okunan ürün, firma ve fatura bilgileri. Gizlenir: kişi adı, TC kimlik no, telefon ve adres. Gönderilmez: reçete ve hastalık bilgisi. Hizmetin önerdiği değişiklik onay kartında gösterilir, siz onaylamadan kayıt değişmez. Yalnız bu şubede geçerlidir.</p></details>
           <label><input type="checkbox" id="asistan-serbest" style="width:auto" /> Serbest sohbet: sorular yapay zekâ hizmetine gönderilsin</label>
           <p class="form-ipucu" id="asistan-serbest-durum" role="status"></p>
         </section>
         <section class="card" id="fatura-yz-izin-kart" aria-labelledby="fatura-yz-izin-baslik" data-ayar-sozcukleri="yapay zeka fatura okuma izin kişisel bilgi maskeleme" hidden>
           <h3 id="fatura-yz-izin-baslik">Faturaları yapay zekâ ile oku</h3>
-          <p class="form-ipucu" data-ayar-aciklama>Kalıcı izin yalnız bu şubede geçerlidir. Açıkken yüklenen, yeniden okunan ve kuyruktaki faturalar belge başına onay sorulmadan yapay zekâya gönderilir. Her gönderimde TC kimlik no, telefon, e-posta, IBAN, kişi adı ve kişi adresi önce maskelenir; maskelenemeyen belge gönderilmez. Kapalıyken her belge için ayrı onay istenir.</p>
-          <label><input type="checkbox" id="fatura-yz-izin" style="width:auto" /> Faturaları yapay zekâ ile oku (kalıcı izin)</label>
-          <button type="button" id="fatura-yz-izin-kaydet">Kaydet</button>
-          <p class="form-ipucu" id="fatura-yz-izin-durum" role="status"></p>
+          <p class="form-ipucu" data-ayar-aciklama>Açıkken faturalar belge başına onay sorulmadan yapay zekâya gönderilir; kişisel bilgiler önce maskelenir.</p>
+          <details class="form-ipucu"><summary>Ne gönderilir, ne gönderilmez?</summary><p data-ayar-aciklama>Yüklenen, yeniden okunan ve kuyruktaki faturalar gönderilir. Her gönderimde TC kimlik no, telefon, e-posta, IBAN, kişi adı ve kişi adresi önce maskelenir; maskelenemeyen belge gönderilmez. Kapalıyken her belge için ayrı onay istenir. Kalıcı izin yalnız bu şubede geçerlidir.</p>
+            <p data-ayar-aciklama>Fatura önce bilgisayarda okunur. Program emin değilse ya da depo henüz öğrenilmediyse yapay zekâya sorulur ve cevaptan öğrenilir. Bir depoda son 3 fatura tam tuttuğunda o depo için yapay zekâya sorulmaz.</p></details>
           <div id="fatura-ogrenme">
-            <label for="fatura-yz-kip">Yapay zekâ kontrolü</label>
-            <select id="fatura-yz-kip" style="width:auto">
-              <option value="emin_degilse">Yalnız emin değilse</option>
-              <option value="her_zaman">Her zaman</option>
-              <option value="kapali">Kapalı</option>
-            </select>
-            <button type="button" id="fatura-yz-kip-kaydet">Kaydet</button>
-            <p class="form-ipucu" data-ayar-aciklama>Fatura önce bilgisayarda okunur. Program emin değilse ya da depo henüz öğrenilmediyse yapay zekâya sorulur ve cevaptan öğrenilir. Bir depoda son 3 fatura tam tuttuğunda o depo için yapay zekâya sorulmaz.</p>
+            <div class="ayar-ikili">
+              <div>
+                <label class="ayar-satir-ici"><input type="checkbox" id="fatura-yz-izin" style="width:auto" /> Faturaları yapay zekâ ile oku (kalıcı izin)</label>
+                <button type="button" id="fatura-yz-izin-kaydet">Kaydet</button>
+                <p class="form-ipucu" id="fatura-yz-izin-durum" role="status"></p>
+              </div>
+              <div>
+                <label class="ayar-satir-ici" for="fatura-yz-kip">Yapay zekâ kontrolü</label>
+                <select id="fatura-yz-kip" style="width:auto">
+                  <option value="emin_degilse">Yalnız emin değilse</option>
+                  <option value="her_zaman">Her zaman</option>
+                  <option value="kapali">Kapalı</option>
+                </select>
+                <button type="button" id="fatura-yz-kip-kaydet">Kaydet</button>
+              </div>
+            </div>
             <div id="fatura-ogrenme-liste"></div>
             <button type="button" class="secondary" id="ogrenme-geri-al" hidden>Son sıfırlamayı geri al</button>
             <div id="ogrenme-gecmis" aria-live="polite"></div>
