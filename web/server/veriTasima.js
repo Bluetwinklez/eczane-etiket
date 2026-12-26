@@ -30,7 +30,7 @@ const ALANLAR = {
     barkod: ['barkod', 'barkod no', 'barkodu', 'ean', 'gtin', 'barcode', 'karekod', 'barkodno'],
     satis_fiyati: ['psf', 'satis fiyati', 'perakende satis fiyati', 'perakende fiyat', 'satis', 'fiyat', 'kdv dahil satis', 'etiket fiyati', 'satisfiyati', 'satis fiyat', 'perakende', 'perakende fiyati', 'price'],
     alis_fiyati: ['alis fiyati', 'gelis fiyati', 'birim gelis fiyati', 'gelisfiyati', 'birim alis tutari', 'alis', 'maliyet', 'son alis fiyati', 'depocu fiyati', 'birim maliyet', 'alisfiyati', 'alis fiyat', 'cost'],
-    stok: ['stok', 'mevcut', 'miktar', 'eldeki', 'stok miktari', 'adet', 'kalan', 'envanter', 'stokmiktari', 'stok miktar', 'mevcut stok', 'stok adedi', 'qty', 'quantity'],
+    stok: ['stok', 'mevcut', 'miktar', 'eldeki', 'stok miktari', 'adet', 'kalan', 'envanter', 'stokmiktari', 'stok miktar', 'mevcut stok', 'stok adedi', 'qty', 'quantity', 'stock', 'stockqty', 'stock qty', 'stock quantity'],
     kategori: ['kategori', 'grup', 'urun grubu', 'sinif', 'tur', 'cinsi'],
     uretici: ['firma', 'uretici', 'imalatci', 'firma adi', 'uretici firma', 'marka'],
     etken_madde: ['etken madde', 'etkin madde', 'etken', 'jenerik', 'molekul', 'etkenmadde'],
@@ -134,6 +134,8 @@ const GECMIS_TUTAR_DEGIL_RE = /\b(?:fis|fatura|belge|genel|kdv|iskonto|indirim|k
 const GECMIS_TARIH_DEGIL_RE = /\b(?:son|skt|miad|miat|dogum|uretim|kayit|acilis|vade|guncelleme|degisim)\b|^(?:son|skt|dogum|kayit|vade|uretim)/;
 const AD_ALANLARI = new Set(['ad_soyad', 'ad', 'soyad', 'firma_adi']);
 const KOD_NO_RE = /(?:id|kod|no)$|(?:kod(?:u|lar(?:i)?)?|numara(?:si|lar(?:i)?)?)\b|\bno(?:su|lar(?:i)?)?\b|(?:stok|fiyat|satis|alis|urun|malzeme|ilac)no(?:su|lar(?:i)?)?\b/;
+// "Stock Code", "Stock Name", "Min Stock" gibi başlıklar eldeki adet değildir
+const STOCK_ADET_DEGIL_RE = /\b(?:code|name|number|ref|type|group|card|value|price|cost|date|location|status|min|max|reorder|critical|out)\b/;
 const MIKTAR_ADET_RE = /(?:miktar(?:i|lar(?:i)?)?|adet(?:i|ler(?:i)?)?|adedi|qty|quantity)\b/;
 
 function baslikEslesmePuani(b, kelimeler, ad) {
@@ -171,6 +173,7 @@ function alanBul(tur, baslik) {
     if (miktarAdetVar && FIYAT_ALANLARI.has(alan)) continue;
     // "Satis Miktari" / "Alis Adedi" gibi hareket sutunlari eldeki stok sanilmaz
     if (tur === 'urun' && alan === 'stok' && /\b(satis|alis)\b/.test(b)) continue;
+    if (tur === 'urun' && alan === 'stok' && /\bstock\b/.test(b) && STOCK_ADET_DEGIL_RE.test(b)) continue;
     for (const ad of adlar) {
       const p = baslikEslesmePuani(b, kelimeler, ad);
       if (p > puan) (puan = p), (enIyi = alan);
@@ -599,7 +602,7 @@ function karsilastirmaBirlestir(sonuclar) {
   return karsilastirmaFarkHesapla(toplam);
 }
 
-function urunAktar(satirlar, { subeId, kullaniciId, stokUzerineYaz, stogaDokunma, fiyatGuncelle, aktarimId, sutunStilleri = {}, kuru, geriCagirmaOnay }) {
+function urunAktar(satirlar, { subeId, kullaniciId, stokUzerineYaz, mevcutStokKalsin, stogaDokunma, fiyatGuncelle, aktarimId, sutunStilleri = {}, kuru, geriCagirmaOnay }) {
   const sonuc = { eklendi: 0, guncellendi: 0, atlandi: 0, hatali: 0, stok_girisi: 0, hatalar: [], hata_kayitlari: [], dikkat: [] };
   const kars = bosKarsilastirma();
   const farkEkle = (satir, durum, neden) => {
@@ -813,7 +816,7 @@ function urunAktar(satirlar, { subeId, kullaniciId, stokUzerineYaz, stogaDokunma
       }
       continue;
     }
-    const kayit = { partiGruplari: new Map(), partiBilgiliMi: false, alisFiyati: mevcut ? mevcut.alis_fiyati : alis ?? 0, dosyaAlisFiyati: alis ?? mevcut?.alis_fiyati ?? 0 };
+    const kayit = { satir: r._satir, yeniMi: !mevcut, partiGruplari: new Map(), partiBilgiliMi: false, alisFiyati: mevcut ? mevcut.alis_fiyati : alis ?? 0, dosyaAlisFiyati: alis ?? mevcut?.alis_fiyati ?? 0 };
     if (stok !== null) partiGrubuEkle(kayit, partiNo, skt, Math.round(stok));
     let id;
     if (mevcut) {
@@ -892,7 +895,9 @@ function urunAktar(satirlar, { subeId, kullaniciId, stokUzerineYaz, stogaDokunma
   // Geri çağrılan parti onaysız stoğa girmez: kuru çalıştırma listeler, onaysız aktarım hiçbir satırı yazmadan durur
   const GC = require('./geriCagirma');
   const cagrilan = GC.cagrilanUrunler(subeId);
-  const geriCagirma = stogaDokunma || !cagrilan.size ? null : GC.girisUyarisi(subeId, [...gorulenUrunler.values()].filter((u) => cagrilan.has(u.id))
+  // "Eczam'daki stok kalsın": mevcut ürünün stoğuna ve partilerine yazılmaz, yalnız yeni ürünler dosyadaki stoğu alır
+  const stokKorunur = (u) => mevcutStokKalsin && !u.yeniMi;
+  const geriCagirma = stogaDokunma || !cagrilan.size ? null : GC.girisUyarisi(subeId, [...gorulenUrunler.values()].filter((u) => cagrilan.has(u.id) && !stokKorunur(u))
     .map((u) => ({ ilac_id: u.id, ad: cagrilan.get(u.id), partiler: [...u.partiGruplari.values()].filter((g) => g.adet > 0).map((g) => g.parti_no) })));
   if (geriCagirma) {
     if (!kuru && !geriCagirmaOnay) throw Object.assign(new Error(geriCagirma.error), { kod: 'geri_cagirma' });
@@ -901,6 +906,10 @@ function urunAktar(satirlar, { subeId, kullaniciId, stokUzerineYaz, stogaDokunma
   }
   for (const u of stogaDokunma ? [] : gorulenUrunler.values()) {
     if (!u.partiGruplari.size) continue;
+    if (stokKorunur(u)) {
+      farkEkle(u.satir, 'atlandi', "Eczam'daki stok korundu, dosyadaki stok yazılmadı");
+      continue;
+    }
     let toplamAdet = 0;
     for (const g of u.partiGruplari.values()) toplamAdet += g.adet;
     kars.yazilan.toplam_stok += toplamAdet;

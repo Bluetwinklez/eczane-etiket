@@ -135,8 +135,8 @@ const SORULAR = [
   ['önümüzdeki hafta kaç TL ödeme yapacağım', () => [/430[.,]25/, /SNT-1/, /SNT-2/]],
   ['en çok hangi depoya borcumuz var', () => [/En çok: Büyük Sentetik Depo \(4\.999,00 TL\)/]],
   ['en cok hangi depoya borcumuz var', () => [/En çok: Büyük Sentetik Depo \(4\.999,00 TL\)/]],
-  ['bugün kaç satış yaptık', () => [`Satış sayısı: ${beklenen.adet()}`, `Ciro: ${sayi(beklenen.ciro())} TL`]],
-  ['Satış özeti', () => [`Satış sayısı: ${beklenen.adet()}`, `Ciro: ${sayi(beklenen.ciro())} TL`]],
+  ['bugün kaç satış yaptık', () => [`Satış sayısı: ${beklenen.adet()}`, `Ciro: ${tl(beklenen.ciro())}`]],
+  ['Satış özeti', () => [`Satış sayısı: ${beklenen.adet()}`, `Ciro: ${tl(beklenen.ciro())}`]],
 ];
 for (const [soru, degerler] of SORULAR) {
   test('soru: ' + soru, async () => {
@@ -188,12 +188,12 @@ test('toplamlar rapor ekranlarıyla aynıdır (indirim, iade, iptal, veresiye ve
   yakin(kasa.beklenen_nakit, beklenen.kasa(), 'kasa');
   assert.equal(kasa.iptal_adedi, 2);
   yakin(kasa.iptal_tutari, beklenen.iptal(), 'iptal');
-  for (const r of await sor(admin, 'bugün kaç satış yaptık')) assert.ok(r.yanit.includes(`Tahmini kâr: ${sayi(ozet.tahmini_kar)} TL`), r.yanit);
+  for (const r of await sor(admin, 'bugün kaç satış yaptık')) assert.ok(r.yanit.includes(`Tahmini kâr: ${tl(ozet.tahmini_kar)}`), r.yanit);
 });
 
 test('kasiyer kâr, alış değeri ve borç görmez; kör kapanışta kasa tutarları da gizlenir', async () => {
   for (const r of await sor(kasiyer, 'bugün kaç satış yaptık')) {
-    assert.ok(r.yanit.includes(`Ciro: ${sayi(beklenen.ciro())} TL`), r.yanit);
+    assert.ok(r.yanit.includes(`Ciro: ${tl(beklenen.ciro())}`), r.yanit);
     assert.doesNotMatch(r.yanit, /kâr/i);
   }
   for (const soru of ['stok değeri ne kadar', 'en çok hangi depoya borcumuz var', 'önümüzdeki hafta kaç TL ödeme yapacağım', 'bu ay ne oldu']) {

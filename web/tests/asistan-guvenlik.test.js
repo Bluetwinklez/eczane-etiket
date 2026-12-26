@@ -94,6 +94,20 @@ test('kart, kullanıcının yazdığı kayıttan başkasını değiştiremez', a
   }
 });
 
+test('dış hizmetin önerdiği yeni kart eski bekleyeni kapatır, 20 kart sınırına takılmaz', async () => {
+  davranis = oner(raf(x.u.majezik));
+  const kartlar = [];
+  for (let i = 0; i < 23; i++) {
+    const y = await sor('su majezigin yerini bi degistiriversene');
+    assert.equal(y.onaylar?.length, 1, `${i}: ${JSON.stringify(y)}`);
+    kartlar.push(y);
+  }
+  assert.equal(kartlar.at(-1).kartlarKapandi, true);
+  const onayla = (y) => c.onay('/api/asistan/onayla', { onayKimligi: y.onaylar[0].onayKimligi });
+  assert.equal((await onayla(kartlar[0])).status, 404);
+  assert.equal((await onayla(kartlar.at(-1))).status, 200);
+});
+
 const parolOku = async (arac) => { await arac('stok_ara', { sorgu: 'parol' }); await arac('stok_ara', { sorgu: 'arveles' }); };
 const stoklar = () => ['parol', 'arveles'].map((k) => db.prepare('SELECT SUM(stok) s FROM ilac_stok WHERE ilac_id = ? AND sube_id = 1').get(x.u[k]).s);
 

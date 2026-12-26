@@ -49,8 +49,10 @@ function onayiKaydet({ user, ip }, arac, { hedef, fark, geri }, id, otomatik) {
       : `asistan yaptı, ${user.kullanici_adi ?? user.id} onayladı`,
     hedef: kayitHedefi, ...(satirlar && { fark: satirlar })
   }), ip ?? null);
+  // Kayıtta gizlenen değer (firma telefonu) geri alınırken karşılaştırılamaz; gerçek yeni değer ters işlemin yanında durur.
+  const yeni = satirlar?.some((s, i) => s.sonra !== String(fark[i].sonra ?? '')) ? fark.map((f) => f.sonra) : undefined;
   const kayit = db.prepare(`INSERT INTO asistan_islemleri (sube_id, kullanici_id, arac, hedef, fark, geri, otomatik) VALUES (?, ?, ?, ?, ?, ?, ?)`)
-    .run(user.sube_id, user.id, arac.ad, kayitHedefi, satirlar && JSON.stringify(satirlar), geri && !arac.kisisel ? JSON.stringify(geri) : null, otomatik ? 1 : 0);
+    .run(user.sube_id, user.id, arac.ad, kayitHedefi, satirlar && JSON.stringify(satirlar), geri && !arac.kisisel ? JSON.stringify({ ...geri, yeni }) : null, otomatik ? 1 : 0);
   return Number(kayit.lastInsertRowid);
 }
 
@@ -273,8 +275,8 @@ function aracAkisiOlustur({ kayit = kaydiOlustur(), saat = () => Date.now(), top
     if (!satir || (satir.kullanici_id !== user.id && user.rol !== 'admin')) hata(404, 'Geri alınacak işlem bulunamadı.');
     if (satir.durum !== 'yapildi') hata(409, 'Bu işlem zaten geri alındı.');
     if (!satir.geri) hata(409, 'Bu işlem asistandan geri alınamaz; ilgili ekrandan düzeltin.');
-    const { ad, girdi } = JSON.parse(satir.geri);
-    const yapilan = JSON.parse(satir.fark || '[]');
+    const { ad, girdi, yeni } = JSON.parse(satir.geri);
+    const yapilan = JSON.parse(satir.fark || '[]').map((y, i) => (yeni ? { alan: y.alan, sonra: yeni[i] } : y));
     const denetle = ({ fark = [] }) => {
       // Neden satırı kaydın alanı değildir; geri alınca başka bir neden yazılır.
       const ayni = yapilan.filter((y) => y.alan !== 'Neden').every((y) => fark.some((f) => f.alan === y.alan && f.once === y.sonra) || (y.sonra === '—' || y.once === y.sonra));

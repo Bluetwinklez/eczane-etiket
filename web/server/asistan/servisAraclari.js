@@ -25,7 +25,7 @@ function servisAraclari({ yaz, sema, metin, adet, kimlik, hata, YONETIM, TUMU })
   }
 
   // hazirla(user, girdi) → { id, hedef, oku(sonuc), cagri(), uyari?, uyarilar? }; etiketler: { alan: [Etiket, biçim] }
-  function servis(ad, baslik, aciklama, roller, girdiSemasi, sayfa, etiketler, hazirla, { kucuk = false, kisisel, geri } = {}) {
+  function servis(ad, baslik, aciklama, roller, girdiSemasi, sayfa, etiketler, hazirla, { kucuk = false, kisisel, acik, geri } = {}) {
     const satirlar = (once, sonra) => Object.entries(etiketler).flatMap(([alan, [etiket, bicim = (x) => x]]) => {
       const [eski, yeni] = [once?.[alan], sonra?.[alan]].map((x) => (x == null || x === '' ? null : bicim(x)));
       return eski === yeni ? [] : [fark(etiket, eski, yeni)];
@@ -44,7 +44,7 @@ function servisAraclari({ yaz, sema, metin, adet, kimlik, hata, YONETIM, TUMU })
         return { id: is.id, hedef: is.hedef, fark: degisen, surum: is.surum ?? once, girdi,
           uyari: typeof is.uyari === 'function' ? is.uyari(once, sonra, sonuc) : is.uyari };
       }, ({ user }, { girdi }) => servisli(hazirla(user, girdi).cagri())),
-      sayfa, pencereyeOzel: true, kucuk, kisisel,
+      sayfa, pencereyeOzel: true, kucuk, kisisel, acik,
       geri: geri && ((plan, sonuc) => geri(plan, sonuc))
     };
   }
@@ -137,7 +137,7 @@ function servisAraclari({ yaz, sema, metin, adet, kimlik, hata, YONETIM, TUMU })
         const oku = satir('SELECT id, firma_adi, yetkili, telefon, email, vade_gun FROM tedarikciler WHERE id = ?', tedarikci_id);
         const t = oku() || hata(404, 'Tedarikçi bulunamadı');
         return { id: t.id, hedef: t.firma_adi, oku, cagri: () => rota('tedarikciler').tedarikciGuncelle(user, t.id, { ...t, ...alanlar }) };
-      }, { geri: eskiyeDon('tedarikci.duzenle', 'tedarikci_id') }),
+      }, { acik: true, geri: eskiyeDon('tedarikci.duzenle', 'tedarikci_id') }),
     servis('odeme.ekle', 'Tedarikçiye ödeme gir', 'Depoya yapılan ödemeyi kaydeder ve açık faturalara dağıtır. Para göndermez.', YONETIM,
       sema({ tedarikci_id: kimlik('Tedarikçi numarası'), tutar: tutar('Ödenen tutar (TL)'), odeme_sekli: secim('Ödeme yolu', { nakit: 1, havale: 1, kredi_karti: 1 }) }), 'tedarikciler',
       { borc: ['Borç', para], tutar: ['Ödeme', para], yol: ['Ödeme yolu'] },

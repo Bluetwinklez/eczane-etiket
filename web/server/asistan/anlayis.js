@@ -65,10 +65,7 @@ function anlayis({ user, kayit, akis, baglam, araciCalistir, kartlariHazirla, ka
     if (plan.islemler.length > EN_COK_KART) return { yanit: `Bir cümlede en çok ${EN_COK_KART} değişiklik hazırlayabilirim. Daha az işlem yazın.` };
     // Onaysız uygulama yalnız cümlenin tamamı anlaşıldıysa ve her işlem küçük düzeltmeyse.
     const otomatik = plan.tamCumle && plan.islemler.length === 1 && !notlar.length && plan.islemler.every((i) => { try { return akis.sormadanYapilirMi(baglam, i.ad, kayit); } catch { return false; } });
-    const sonuc = kartlariHazirla(plan.islemler, { otomatik, notlar });
-    // Yeni değişiklik isteği öncekinin yerine geçer: eski bekleyen kartlar kapanır, sınıra takılmaz.
-    const kapanan = sonuc.onaylar?.length ? akis.hepsindenVazgec(baglam, sonuc.onaylar.map((o) => o.onayKimligi)) : 0;
-    return kapanan ? { ...sonuc, kartlarKapandi: true } : sonuc;
+    return kartlariHazirla(plan.islemler, { otomatik, notlar, cumleden: true });
   }
 
   async function ozel(o) {
@@ -84,13 +81,15 @@ function anlayis({ user, kayit, akis, baglam, araciCalistir, kartlariHazirla, ka
       return f ? genis('fatura.detay', { fatura_id: f.id }) : sayfali({ yanit: 'Bu tutarda bir fatura bulunamadı.', sayfa: 'faturalar' });
     }
     if (o.urunKarti) {
+      const soruSonu = { barkod: 'barkodu ne', etken_madde: 'etken maddesi ne', receteli: 'reçeteli mi' }[o.alan];
       if (!erisir('urun.muadil')) return { yanit: 'Ürün kayıtları için yetkiniz yok.' };
       const satirlar = urunAra(user, o.urunKarti);
       if (!satirlar.length) return null;
       if (satirlar.length > 1 || satirlar[0].yakin) {
-        return { yanit: 'Hangi ürün?', secenekler: satirlar.slice(0, 5).map((u) => ({ etiket: u.ad, soru: `${u.ad} ${o.alan === 'barkod' ? 'barkodu' : 'etken maddesi'} ne` })) };
+        return { yanit: 'Hangi ürün?', secenekler: satirlar.slice(0, 5).map((u) => ({ etiket: u.ad, soru: `${u.ad} ${soruSonu}` })) };
       }
-      const u = db.prepare('SELECT ad, barkod, etken_madde FROM ilaclar WHERE id = ?').get(satirlar[0].id);
+      const u = db.prepare('SELECT ad, barkod, etken_madde, receteli FROM ilaclar WHERE id = ?').get(satirlar[0].id);
+      if (o.alan === 'receteli') return sayfali({ yanit: `${u.ad}: ürün kartında ${u.receteli ? 'reçeteli' : 'reçetesiz'} olarak kayıtlı.`, sayfa: 'ilaclar' });
       return sayfali({ yanit: `${u.ad}: ${o.alan === 'barkod' ? 'barkodu' : 'etken maddesi'} ${u[o.alan] ? `“${u[o.alan]}”.` : 'ürün kartında yazılı değil.'}`, sayfa: 'ilaclar' });
     }
     if (o.urunNotu !== undefined) {

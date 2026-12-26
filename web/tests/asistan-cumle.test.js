@@ -260,7 +260,7 @@ hepsi('para soruları kayıttaki tutarı verir', [
   ['bu ay giderler', /17\.350,40/], ['bu ayki giderlerimiz', /17\.350,40/], ['kasada ne kadar var', /585,00/], ['kasa durumu', /585,00/], ['kasada şu an kaç para var', /585,00/],
   ['kimlerin borcu var', /Mehmet Demir.*518,75/], ['bin iki yüz liralık fatura hangisi', /bulunamadı/],
   ['on iki bin dört yüz seksen liralık fatura hangisi', /SEL2026001/], ['dün ne kadar ciro yaptık', /1\.340,00 TL/], ['hdf778 in vadesi ne zaman', /HDF778/], ['bugün nakit ne kadar girdi', /85,00/],
-  ['parol 500 fiyati 45 mi', /42,50/], ['augmentin reçeteli mi', /[Rr]eçete/], ['biten ürünler hangileri', /Arveles/], ['kritik stoğun altındakiler', /Majezik/],
+  ['parol 500 fiyati 45 mi', /42,50/], ['augmentin reçeteli mi', /Augmentin 1000: ürün kartında reçete(?:li|siz) olarak kayıtlı/], ['biten ürünler hangileri', /Arveles/], ['kritik stoğun altındakiler', /Majezik/],
 ], async ([cumle, desen]) => { await degismez('E', cumle, desen); assert.equal(giden.length, 0, cumle); });
 hepsi('takip sorusu öncekinin konusunu taşır', [
   ['parol 500 kac para >> stogu', /14 adet/], ['majezik stoğu >> fiyatı', /118,75/], ['dun kac satis yaptik >> nakit olanlar', /Dün.*1\.017,50/], ['dun kac satis yaptik >> nakit olanlar >> yok kartli olanlar', /Dün.*322,50/],
@@ -325,4 +325,93 @@ test('dünkü bir satış bugünkü gibi sunulmaz', async () => {
   await kur();
   const eski = ekle('satislar', { sube_id: 1, kullanici_id: x.kullanici.kasiyer, ara_toplam: 777, toplam_tutar: 777, odeme_tipi: 'nakit', tarih: oglen(GUN.dun) });
   assert.doesNotMatch(metni(await degismez('E', '777 liralık satışı iptal et')), new RegExp(`"${eski} numaralı`));
+});
+
+// ---- Kampanya, toplu fiyat, kasa kapanışı, hedef, tedarikçi telefonu, yeni müşteri ----
+const kampanya = () => db.prepare('SELECT indirim_yuzdesi d FROM kampanyalar WHERE id = ?').get(x.kampanya).d;
+const hedefOku = (ay) => db.prepare('SELECT hedef_tutar d FROM satis_hedefleri WHERE sube_id = 1 AND ay = ?').get(ay)?.d;
+const telefon = (id) => db.prepare('SELECT telefon d FROM tedarikciler WHERE id = ?').get(id).d;
+const fiyatlar = () => Object.fromEntries(db.prepare('SELECT id, satis_fiyati FROM ilaclar').all().map((r) => [r.id, r.satis_fiyati]));
+const buAy = () => GUN.bugun.slice(0, 7);
+hepsi('kampanya yüzdesi değişir', [['A', 'dermokozmetik kampanyasını %15 yap', 15], ['E', 'dermokozmetik kampanyasını yüzde 20 yap', 20], ['A', "dermokozmetik kampanyasını %10'dan %15'e çıkar", 15], ['A', "dermokozmetik kampanya indirimini yüzde 5'e düşür", 5]],
+  ([rol, cumle, yeni]) => kartli(rol, cumle, [['Dermokozmetik', `İndirim: %10 → %${yeni}`]], [[kampanya, yeni]]));
+hepsi('kampanya ve hedefte varılacak değer yazılmamışsa hesap yapılmaz, sorulur', [['dermokozmetik kampanyasını yüzde 5 artır', /yeni indirim yüzdesini/], ['dermokozmetik kampanyasını 5 puan düşür', /yeni indirim yüzdesini/],
+  ['dermokozmetik kampanya oranını 150 yap', /yeni indirim yüzdesini/], ['bu ayki hedefi yüzde 10 artır', /yeni tutarını/], ['hedefi 20000 lira düşür', /yeni tutarını/]], ([cumle, desen]) => degismez('A', cumle, desen));
+hepsi('toplu fiyat bütün ürünlerde ve yalnız satış fiyatında değişir', [['A', 'bütün ürünlere %10 zam yap', 1.1, '%10'], ['E', 'tüm ürünlerin fiyatını yüzde 12,5 artır', 1.125, '%12,5'], ['A', 'bütün ürünlere %20 indirim yap', 0.8, '%-20']], async ([rol, cumle, kat, yazi]) => {
+  const once = fiyatlar();
+  const [alisOnce, stokOnce] = [alis(x.u.parol), stok(x.u.parol)];
+  await kartli(rol, cumle, [['Bütün ürünler', `→ ${Object.keys(once).length} ürün`, yazi]], [[() => [alis(x.u.parol), stok(x.u.parol)], [alisOnce, stokOnce]]]);
+  for (const [id, yeni] of Object.entries(fiyatlar())) assert.ok(Math.abs(yeni - once[id] * kat) <= 0.0051, `${id}: ${once[id]} → ${yeni}`);
+});
+hepsi('toplu fiyatta sınır dışı yüzde ve ürün grubu hiçbir fiyatı değiştirmez', [['bütün ürünlere %1000 zam yap', /en çok %500/], ['bütün ürünlere %95 indirim yap', /en çok %90/], ['bütün ürünlere %0 zam yap', /değiştirmedim/], ['bütün dermokozmetik ürünlere %10 zam yap', /toplu değişiklik hazırlayamam/]],
+  ([cumle, desen]) => degismez('A', cumle, desen));
+hepsi('kasa sayılan tutarla kapanır', ['A', 'K'], async (rol) => {
+  const kapanis = () => ({ ...db.prepare('SELECT tarih, nakit_sayilan FROM kasa_kapanislari WHERE sube_id = 1 ORDER BY id DESC LIMIT 1').get() });
+  await degismez(rol, 'kasayı kapat', /sayıp tutarıyla/);
+  await kartli(rol, 'kasayı kapat sayılan 585', [['Bugünün kasası', '585,00 TL']], [[kapanis, { tarih: GUN.bugun, nakit_sayilan: 585 }]], { uyari: /yeniden açılamaz/ });
+  await degismez(rol, 'kasayı kapat sayılan 590');
+});
+hepsi('aylık hedef değişir', [['A', 'bu ay ciro hedefini 300.000 yap', 300000], ['E', "bu ayki hedefi 280000'e çıkar", 280000]], async ([rol, cumle, yeni]) => {
+  await kartli(rol, cumle, [[`${buAy()} hedefi`, '250.000,00 TL →']], [[() => hedefOku(buAy()), yeni]]);
+  await kartli(rol, 'geri al', [[/→ 250\.000,00 TL/]], [[() => hedefOku(buAy()), 250000]]);
+});
+test('tedarikçi telefonu kartta açık yazar, değişir ve geri alınır', async () => {
+  await kur();
+  await kartli('E', 'nevzat eczanın telefonunu 0312 555 00 22 yap', [['Nevzat Ecza', 'Telefon: 0312 555 00 11 → 0312 555 00 22']], [[() => telefon(x.t.nevzat), '0312 555 00 22']]);
+  // İşlem kaydında numara gizli durur; geri alma yine de gerçek değerle karşılaştırır.
+  assert.doesNotMatch(db.prepare('SELECT fark FROM asistan_islemleri ORDER BY id DESC').get().fark, /555/);
+  assert.doesNotMatch(db.prepare("SELECT detay FROM islem_kayitlari WHERE detay LIKE '%tedarikci.duzenle%' ORDER BY id DESC").get().detay, /555/);
+  await kartli('E', 'geri al', [['Nevzat Ecza', '0312 555 00 22 → 0312 555 00 11']], [[() => telefon(x.t.nevzat), '0312 555 00 11']]);
+  await kartli('A', 'hedef eczanın telefonunu 0312 555 00 33 yap', [['Hedef Ecza', '→ 0312 555 00 33']], [[() => telefon(x.t.hedef), '0312 555 00 33'], [() => telefon(x.t.nevzat), '0312 555 00 11']]);
+});
+test('sonradan elle değişen tedarikçi telefonu geri almayla ezilmez', async () => {
+  await kur();
+  await kartli('E', 'nevzat eczanın telefonunu 0312 555 00 22 yap', [['Nevzat Ecza']], [[() => telefon(x.t.nevzat), '0312 555 00 22']]);
+  db.prepare("UPDATE tedarikciler SET telefon = '0312 555 00 99' WHERE id = ?").run(x.t.nevzat);
+  await degismez('E', 'geri al', /sonradan değişti/);
+  assert.equal(telefon(x.t.nevzat), '0312 555 00 99');
+});
+hepsi('yeni müşteri her üç rolde kaydedilir', ['A', 'E', 'K'], async (rol) => {
+  const son = () => ({ ...db.prepare('SELECT ad_soyad, telefon FROM musteriler ORDER BY id DESC LIMIT 1').get() });
+  await kartli(rol, 'yeni müşteri ekle Selin Örnek 0532 555 44 33', [['Selin Örnek', '0532 555 44 33']], [[son, { ad_soyad: 'Selin Örnek', telefon: '0532 555 44 33' }]]);
+  assert.equal(giden.length, 0, 'kişi bilgisi dışarı çıkmaz');
+});
+
+// ---- Roller ----
+const YONETIM_ISI = ['majeziğin fiyatını 125 yap', 'majeziğin rafını c2 yap', 'majeziğin kritik stoğunu 10 yap', 'parol 500 stoğunu 20 yap sayım farkı', 'bütün ürünlere %10 zam yap', 'dermokozmetik kampanyasını %15 yap',
+  'bu ay ciro hedefini 300.000 yap', 'nevzat eczanın telefonunu 0312 555 00 22 yap', 'bugün 250 lira kargo gideri yaz', 'selçuğa 1000 lira nakit ödeme gir', 'sel2026002 faturasını onayla'];
+hepsi('yönetim işleri eczacıda kart açar, kasiyerde hiçbir şey değiştirmez', YONETIM_ISI, async (cumle) => {
+  await degismez('K', cumle, /yetkiniz yok/);
+  assert.equal(giden.length, 0, cumle);
+  await kartli('E', cumle, [[]]);
+});
+hepsi('kasiyer kendi işlerini yapar', ['kasayı kapat sayılan 585', 'mehmet demirden 100 lira tahsilat gir', 'yarın için dolap temizliği görevi ekle'], async (cumle) => {
+  const once = iz();
+  const r = await kartli('K', cumle, [[]]);
+  assert.equal((await onayla('K', r)).status, 200, cumle);
+  assert.notEqual(iz(), once, cumle);
+});
+test('kart yalnız onu açan kişi tarafından ve aynı yetkiyle onaylanır', async () => {
+  await kur();
+  const r = await sor('E', 'majeziğin rafını c2 yap');
+  for (const rol of ['K', 'A']) assert.equal((await onayla(rol, r)).status, 404, rol);
+  const eczaci = x.kullanici.eczaci;
+  try {
+    db.prepare("UPDATE kullanicilar SET rol = 'kasiyer', yetki_surumu = yetki_surumu + 1 WHERE id = ?").run(eczaci);
+    assert.ok((await onayla('E', r)).status >= 400);
+  } finally {
+    db.prepare("UPDATE kullanicilar SET rol = 'eczaci', yetki_surumu = yetki_surumu + 1 WHERE id = ?").run(eczaci);
+  }
+  assert.equal(raf(x.u.majezik), 'B-1');
+});
+test('reçete durumu ürün kartından söylenir; kişinin reçetesi ve ürünü bulunmayan soru gösterilmez', async () => {
+  const onceki = db.prepare("SELECT id, receteli FROM ilaclar WHERE ad LIKE 'Augmentin%'").get();
+  try {
+    for (const [deger, desen] of [[1, /reçeteli olarak kayıtlı/], [0, /reçetesiz olarak kayıtlı/]]) {
+      db.prepare('UPDATE ilaclar SET receteli = ? WHERE id = ?').run(deger, onceki.id);
+      for (const rol of ['A', 'E', 'K']) for (const cumle of ['augmentin receteli mi', 'Augmentin reçetesiz mi satılıyor']) await degismez(rol, cumle, desen);
+    }
+  } finally { db.prepare('UPDATE ilaclar SET receteli = ? WHERE id = ?').run(onceki.receteli, onceki.id); }
+  for (const cumle of ['zeynep hanım reçeteli mi', 'ahmet beyin reçetesi']) assert.doesNotMatch(metni(await sor('E', cumle)), /olarak kayıtlı/, cumle);
+  assert.equal(giden.length, 0);
 });
