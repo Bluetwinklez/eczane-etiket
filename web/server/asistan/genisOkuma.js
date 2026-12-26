@@ -150,7 +150,7 @@ const T = [
   ['rapor.muhasebe', 'Muhasebe özeti', 'Dönemin hasılatı, kârı, gideri ve alış faturaları', YONETIM, 'muhasebe', (g) => `/ozet${aralik(g)}`, { donem: 'bu_ay', sayfa: 'muhasebe', anla: /muhasebe ozet|gelir gider/,
     cikar: (v) => ({ satirlar: [], ozet: [['Satış', v.satis_adedi, 'sayi'], ['Brüt hasılat', v.brut_hasilat, 'tl'], ['İade', v.iade_tutari, 'tl'], ['Net hasılat', v.net_hasilat, 'tl'], ['Brüt kâr', v.brut_kar, 'tl'], ['Giderler', v.isletme_giderleri, 'tl'], ['Net kâr', v.net_kar, 'tl']] }), kolon: [] }],
   ['rapor.bildirimler', 'Bekleyen işler', 'Bildirim merkezindeki uyarılar', TUMU, 'bildirimMerkezi', () => '/', { sayfa: 'bildirimler', anla: /^(?!.*\b(?:its|uts|medula)).*bildirim\w* (?:ne|var|liste|goster|neler)|bekleyen is|yapilacak ne|bugun ne yap/,
-    cikar: (v) => v.ogeler ?? [], bosYanit: 'Bekleyen bir uyarı yok.', kolon: [['Konu', 'baslik'], ['Açıklama', 'aciklama'], ['Sayı', 'sayi', 'sayi']] }],
+    cikar: (v, _g, user) => (v.ogeler ?? []).filter((o) => bildirimAcik(o, user)), bosYanit: 'Bekleyen bir uyarı yok.', kolon: [['Konu', 'baslik'], ['Açıklama', 'aciklama'], ['Sayı', 'sayi', 'sayi']] }],
   // ---- Fatura, tedarikçi, ödeme ----
   ['fatura.bekleyenler', 'Onay bekleyen faturalar', 'Okunmuş, kontrol ya da onay bekleyen faturalar', YONETIM, 'faturalar', () => '/?limit=200', { sayfa: 'faturalar', anla: /(?:onay\w*|kontrol\w*) (?:bekle\w*|gerek\w*|olmayan) .*fatura|fatura\w* .*(?:onay\w* bekle|onaysiz|onaylanmam)|onaysiz fatura|bekleyen fatura/,
     cikar: (v) => v.filter((r) => ['okundu', 'kontrol', 'bekliyor'].includes(r.durum) && !r.iptal_tarihi), bosYanit: 'Onay bekleyen fatura yok.',
@@ -240,6 +240,16 @@ const T = [
   ['ayar.isletme', 'İşletme ayarları', 'Kasiyer indirim sınırı ve kör kasa kapanışı', TUMU, 'ayarlar', () => '/', { sayfa: 'sistem', anla: /indirim limit|indirim sinir|kor kapanis|kasiyer\w* (?:en fazla|ne kadar) indirim/,
     cikar: (v) => ({ satirlar: [], ozet: [['Kasiyer indirim sınırı', v.kasiyer_indirim_limiti, 'yuzde'], ['Kör kasa kapanışı', Boolean(Number(v.kor_kapanis)), 'evet']] }), kolon: [] }],
 ];
+
+// Bildirim, konusunun bölümü asistana kapalıysa listeye girmez. Tanınmayan konu bütün bölümler açıkken görünür.
+const BILDIRIM_BOLUMU = [[/^(?:kritik_stok|skt_|stok_|its_)/, ['stok']], [/^geri_cagirma_/, ['stok', 'sayim']], [/^fiyat_/, ['urun']], [/^(?:dogum_|rapor_bitiyor|ilac_bitis|istek_|veresiye_|taksit_|emanet_)/, ['musteri']],
+  [/^kasa_/, ['kasa']], [/^(?:devir_|nobet_)/, ['gorev']], [/^fatura_/, ['fatura']], [/^sgk_/, ['odeme']], [/^vade_/, ['fatura', 'tedarikci']], [/^(?:transfer_|siparis_)/, ['siparis']],
+  [/^(?:sicaklik_|sayim_)/, ['sayim']], [/^medula_/, ['satis']]];
+function bildirimAcik({ kod = '' }, user) {
+  const { MODULLER, bolumAcikMi } = require('./moduller');
+  const kapali = require('./izinler').izinleriOku(user.sube_id).kapali[user.rol];
+  return (BILDIRIM_BOLUMU.find(([desen]) => desen.test(kod))?.[1] ?? MODULLER.map(([ad]) => ad)).every((ad) => bolumAcikMi(kapali, ad));
+}
 
 const yerelGunu = (z) => yerelDamga(String(z)).slice(0, 10);
 function urunleriEkle(satislar) {

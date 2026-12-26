@@ -2,22 +2,23 @@ const express = require('express');
 const { db } = require('../db');
 const { requireRole } = require('../auth');
 const { sqlSaatFarki, yerelSimdi } = require('../zaman');
+const { iptalsizSatis, iptalsizIade } = require('../satisIptali');
 
 const { servisYaniti, yanitla } = require('../servis');
 const router = express.Router();
 const AY = /^\d{4}-(0[1-9]|1[0-2])$/;
 const duzNesneMi = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
-// Ayin net cirosu: satislar - iadeler (yerel saate gore ay siniri)
+// Ayin net cirosu: satislar - iadeler (yerel saate gore ay siniri). Iptal edilen satis, satis raporunda oldugu gibi sayilmaz.
 function aylikCirolar(subeId, ilkAy, sonAy) {
   const satirlar = db.prepare(
     `WITH satis AS (
        SELECT strftime('%Y-%m', tarih, ?2) AS ay, SUM(toplam_tutar) AS tutar
-       FROM satislar WHERE sube_id = ?1 AND strftime('%Y-%m', tarih, ?2) BETWEEN ?3 AND ?4
+       FROM satislar WHERE ${iptalsizSatis()} AND sube_id = ?1 AND strftime('%Y-%m', tarih, ?2) BETWEEN ?3 AND ?4
        GROUP BY ay
      ), iade AS (
        SELECT strftime('%Y-%m', tarih, ?2) AS ay, SUM(toplam_tutar) AS tutar
-       FROM iadeler WHERE sube_id = ?1 AND strftime('%Y-%m', tarih, ?2) BETWEEN ?3 AND ?4
+       FROM iadeler WHERE ${iptalsizIade()} AND sube_id = ?1 AND strftime('%Y-%m', tarih, ?2) BETWEEN ?3 AND ?4
        GROUP BY ay
      ), aylar AS (
        SELECT ay FROM satis UNION SELECT ay FROM iade

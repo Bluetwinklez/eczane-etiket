@@ -16,8 +16,11 @@ window.AsistanPenceresi = {
     const yerelMesaji = 'Yerel mod: Stok, satış özeti ve izinli işlemler dış yapay zekâya bağlanmadan kullanılabilir.';
     const serbestMesaji = 'Serbest sohbet açık: bu bilgisayarda yanıtlanamayan sorular yapay zekâ hizmetine gider. Hasta bilgisi yazmayın.';
     const yanitYok = 'Yanıt alınamadı. Biraz sonra tekrar deneyin.';
+    const kopukMesaji = 'Eczam’a ulaşılamıyor. Bağlantıyı kontrol edip tekrar deneyin.';
     let mesajlar = [];
     let etkin = false;
+    // Bağlantı koptu: anahtar ya da yetki durumu bilinmez, bu yüzden Gönder açık kalır ve gönderirken yeniden sorulur.
+    let kopuk = false;
     let yerelKip = false;
     let serbest = false;
     let yaziyor = false;
@@ -32,13 +35,20 @@ window.AsistanPenceresi = {
     }
 
     function guncelle() {
-      gonder.disabled = !etkin || yaziyor || !metin.value.trim();
+      gonder.disabled = !(etkin || kopuk) || yaziyor || !metin.value.trim();
       oneriler.hidden = !etkin || liste.childElementCount > 0;
     }
 
     const baglantiMetni = () => WebDil.t(serbest ? serbestMesaji : yerelKip ? yerelMesaji : etkin ? '' : baglantiYok);
 
+    function kopuklukGoster() {
+      kopuk = true;
+      durum.textContent = WebDil.t(kopukMesaji);
+      guncelle();
+    }
+
     function baglantiGoster(disBaglantiVar, yerelVar = false, serbestAcik = false) {
+      kopuk = false;
       serbest = serbestAcik;
       yerelKip = !disBaglantiVar && yerelVar;
       etkin = disBaglantiVar || yerelVar;
@@ -48,13 +58,13 @@ window.AsistanPenceresi = {
 
     async function baglantiKontrolEt() {
       const istek = ++durumIstegi;
-      if (!navigator.onLine) return baglantiGoster(false);
+      if (!navigator.onLine) return kopuklukGoster();
       if (!yaziyor) durum.textContent = WebDil.t('Bağlantı kontrol ediliyor…');
       try {
         const sonuc = await Api.get('/api/asistan/durum?pencere=1');
         if (istek === durumIstegi && !yaziyor) baglantiGoster(sonuc.etkin === true, sonuc.yerel === true, sonuc.serbest === true);
       } catch {
-        if (istek === durumIstegi && !yaziyor) baglantiGoster(false);
+        if (istek === durumIstegi && !yaziyor) kopuklukGoster();
       }
     }
 
@@ -191,7 +201,7 @@ window.AsistanPenceresi = {
       kutu.setAttribute('aria-label', WebDil.t('Yapılan işlemler'));
       for (const { ozet, hedef, fark = [], islemNo } of yapilanlar) {
         const p = document.createElement('p');
-        p.textContent = `${WebDil.t('Yapıldı')}: ${[WebDil.t(ozet), hedef].filter(Boolean).join(' · ')} (${fark.map((f) => `${WebDil.t(f.alan)}: ${f.once} → ${f.sonra}`).join('; ')})`;
+        p.textContent = `${[WebDil.t(ozet), hedef].filter(Boolean).join(' · ')} (${fark.map((f) => `${WebDil.t(f.alan)}: ${f.once} → ${f.sonra}`).join('; ')})`;
         kutu.append(p);
         if (islemNo) kutu.append(geriAlDugmesi(mesaj, islemNo));
       }
@@ -258,7 +268,9 @@ window.AsistanPenceresi = {
           if (!saniye && !istekVar && !satir.durum) satir.durum = 'Süresi doldu';
           if (!satir.durum) bekleyen++;
           const kalan = `${Math.floor(saniye / 60)}:${String(saniye % 60).padStart(2, '0')}`;
-          satir.sure.textContent = satir.durum ? WebDil.t(satir.durum) : `${WebDil.t('Kalan süre')} ${kalan}`;
+          // Sonuç kartın altında bir kez yazar; satırda yalnız ötekilerden ayrılan durum kalır.
+          satir.sure.hidden = satir.durum === 'Yapıldı' || (!coklu && satir.durum === 'Vazgeçildi');
+          satir.sure.textContent = satir.sure.hidden ? '' : satir.durum ? WebDil.t(satir.durum) : `${WebDil.t('Kalan süre')} ${kalan}`;
           if (satir.kaldir) {
             satir.kaldir.hidden = Boolean(satir.durum);
             satir.kaldir.disabled = istekVar;
@@ -391,8 +403,20 @@ window.AsistanPenceresi = {
 
     // etiket: düğmeyle sorulan soruda kullanıcının gördüğü yazı; sunucuya soru metni gider.
     async function soruGonder(soru, etiket) {
-      if (!soru || !etkin || yaziyor || document.getElementById('ekran-kilidi')) return;
+      if (!soru || !(etkin || kopuk) || yaziyor || document.getElementById('ekran-kilidi')) return;
       const istekKonusmasi = konusma;
+      if (kopuk) {
+        // Kopukken izinler değişmiş olabilir: önce durum okunur, soru ancak ondan sonra gider. Yazılan metin kutuda kalır.
+        yaziyor = true;
+        guncelle();
+        durum.textContent = WebDil.t('Bağlantı kontrol ediliyor…');
+        const sonuc = await Api.get('/api/asistan/durum?pencere=1').catch(() => null);
+        if (istekKonusmasi !== konusma) return;
+        yaziyor = false;
+        if (!sonuc) return kopuklukGoster();
+        baglantiGoster(sonuc.etkin === true, sonuc.yerel === true, sonuc.serbest === true);
+        if (!etkin) return;
+      }
       // İşaretsiz geçmiş dış hizmete verilmez: yalnız serbest sohbet açıkken yazılanlar işaretlenir.
       const isaret = serbest ? { serbest: true } : {};
       const kullaniciMesaji = { rol: 'kullanici', metin: soru, ...isaret };
@@ -434,7 +458,7 @@ window.AsistanPenceresi = {
         if (istekKonusmasi !== konusma) return;
         satir.remove();
         if (!metin.value && !etiket) metin.value = soru;
-        if (!navigator.onLine || err.message === 'Sunucuya ulaşılamıyor; bağlantıyı kontrol edin') baglantiGoster(false);
+        if (!navigator.onLine || err.message === 'Sunucuya ulaşılamıyor; bağlantıyı kontrol edin') kopuklukGoster();
         else if (err.status === 429 && err.data?.disKotaDoldu === true) {
           baglantiGoster(false, true);
           durum.textContent = WebDil.t('Dış yapay zekâ kotası doldu. Sorunuzu yerel modda yeniden gönderebilirsiniz.');
@@ -495,7 +519,7 @@ window.AsistanPenceresi = {
     });
     window.addEventListener('offline', () => {
       durumIstegi++;
-      baglantiGoster(false);
+      if (!yaziyor) kopuklukGoster();
     });
     window.addEventListener('online', () => { if (!panel.hidden) baglantiKontrolEt(); });
     window.addEventListener('pagehide', temizle);

@@ -2423,7 +2423,7 @@
       const fark = (o) => `<strong>${esc([o.ozet, o.hedef].filter(Boolean).join(' · '))}</strong>
         <ul>${(o.fark || []).map((f) => `<li>${esc(f.alan)}: ${esc(f.once)} → ${esc(f.sonra)}</li>`).join('')}</ul>`;
       const geri = (o, j, tur) => (o.islemNo ? `<button type="button" data-geri="${i}:${tur}:${j}"${o.geriIstendi ? ' disabled' : ''}>Geri al</button>` : '');
-      const yapilan = (m.tamamlananlar || []).map((o, j) => `<li>${fark(o)}<p>Yapıldı</p>${geri(o, j, 't')}</li>`).join('');
+      const yapilan = (m.tamamlananlar || []).map((o, j) => `<li>${fark(o)}${geri(o, j, 't')}</li>`).join('');
       const bekleyen = (m.onaylar || []).filter((o) => !o.durum).length;
       const satir = (m.onaylar || []).map((o, j) => `<li>${fark(o)}
         ${[o.uyari, ...(o.uyarilar || [])].filter(Boolean).map((u) => `<p class="ai-uyari">${esc(u)}</p>`).join('')}

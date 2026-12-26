@@ -131,6 +131,7 @@ function ortam(t, saglayici = 'anthropic') {
   const pencere = modul('asistan/pencere.js', { './anlayis': anlayis, './dil': dil, './genisOkuma': genis,
     './genelAraclar': genelAraclar,
     './kimlikHaritasi': modul('asistan/kimlikHaritasi.js', { '../db': dbModul, '../kisiselVeriMaske': maske, './dil': dil }),
+    './yanitDenetimi': modul('asistan/yanitDenetimi.js', { '../db': dbModul, '../kisiselVeriMaske': maske, './dil': dil }),
      ...sdk, '../asistan': asistan, '../asistanAnahtar': anahtar,
     '../db': dbModul, '../auth': auth, '../kisiselVeriMaske': maske, './aracKaydi': kayit, './izinler': izinler });
   const akisModul = modul('asistan/aracAkisi.js', { 'node:crypto': require('node:crypto'), 'node:util': require('node:util'),

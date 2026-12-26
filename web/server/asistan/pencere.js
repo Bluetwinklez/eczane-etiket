@@ -8,7 +8,8 @@ const { findUserById } = require('../auth');
 const { degeriGizle, saglayiciDegeriGizle, saglayiciRaporu, kisiselSoruMu, musteriAdlari } = require('../kisiselVeriMaske');
 const { girdiDogrula, pencereKaydiOlustur, kartDogrula, katla, yazimFarki, bugun, SAYFALAR, SOHBET_ARACLARI } = require('./aracKaydi');
 const { izinleriOku, serbestSohbetOku } = require('./izinler');
-const { anlayis, genisYaniti, guvenliNeden, degisiklikIsteniyorMu } = require('./anlayis');
+const { anlayis, genisYaniti, guvenliNeden } = require('./anlayis');
+const { degisiklikIsteniyorMu, bekleyenTeklifiOnayliyorMu, hedefSoyleniyorMu, yanitKusuru } = require('./yanitDenetimi');
 const { genelAraclar, disNeden } = require('./genelAraclar');
 const { kimlikHaritasi, YER } = require('./kimlikHaritasi');
 const { GENIS } = require('./genisOkuma');
@@ -908,9 +909,12 @@ function finansOzeti(kart, telefon) {
     kalanNotlar(kart).map((n) => '\n' + n).join('');
 }
 
+const URUN_KAPALI = 'Fiyat, raf ve barkod bilgisi asistan izinlerinde size kapalı';
 function urunCumlesi(r, alan) {
   const stok = r.stok == null ? 'sayım sürdüğü için stok adedi gösterilmiyor' : r.stok > 0 ? `stokta ${sayi(r.stok)} adet var${r.stok <= r.kritik_stok ? ' (kritik eşik ' + sayi(r.kritik_stok) + ')' : ''}` : 'stokta yok';
   const raf = r.raf_konumu ? ` Rafı: ${r.raf_konumu}.` : '';
+  // Ürün bölümü kapalıysa bu alanlar sonuçta hiç yoktur; "girilmemiş" demek yanlış olur.
+  if (alan !== 'miad' && r.satis_fiyati === undefined) return ['fiyat', 'raf'].includes(alan) ? `${URUN_KAPALI}. ${r.ad}: ${stok}.` : `${r.ad}: ${stok}.`;
   switch (alan) {
   case 'fiyat': return `${r.ad}: satış fiyatı ${tl(r.satis_fiyati)}, ${stok}.`;
   case 'miad': return r.en_yakin_skt ? `${r.ad}: eldeki en yakın son kullanma tarihi ${gunTr(r.en_yakin_skt)}.` : `${r.ad}: stokta son kullanma tarihi girilmiş parti yok.`;
@@ -926,12 +930,13 @@ function urunYaniti(satirlar, alan) {
   const sec = (r) => soruSecenegi(`Ürün #${r.id} ${soruAdi}`, 'stok.urun', r.ad);
   if (temiz[0].yakin) return { yanit: 'Bu adda ürün yok. Şunlardan birini mi arıyorsunuz?', secenekler: temiz.slice(0, 4).map(sec) };
   if (temiz.length === 1) {
-    return { yanit: urunCumlesi(temiz[0], alan), sayfa: 'ilaclar', secenekler: ['stok', 'fiyat', 'miad', 'raf'].filter((a) => a !== alan && !(a === 'fiyat' && alan === 'stok'))
+    return { yanit: urunCumlesi(temiz[0], alan), sayfa: 'ilaclar', secenekler: ['stok', 'fiyat', 'miad', 'raf'].filter((a) => a !== alan && !(a === 'fiyat' && alan === 'stok') && !(['fiyat', 'raf'].includes(a) && temiz[0].satis_fiyati === undefined))
       .slice(0, 2).map((a) => soruSecenegi(`Ürün #${temiz[0].id} ${ALAN_SORULARI[a][1]}`, 'stok.urun', ALAN_SORULARI[a][0])) };
   }
   const deger = { miad: ['Son kullanma', (r) => gunTr(r.en_yakin_skt)], raf: ['Raf', (r) => r.raf_konumu || '—'] }[alan] ?? ['Fiyat', (r) => tl(r.satis_fiyati)];
   return { yanit: `${temiz.length >= 25 ? 'En az 25' : temiz.length} ürün buldum. Hangisine bakayım?`, secenekler: temiz.slice(0, 4).map(sec), sayfa: 'ilaclar',
-    tablo: { basliklar: ['Ürün', 'Stok', deger[0]], satirlar: temiz.slice(0, 10).map((r) => [r.ad, sayi(r.stok), deger[1](r)]) } };
+    tablo: alan !== 'miad' && temiz[0].satis_fiyati === undefined ? { basliklar: ['Ürün', 'Stok'], satirlar: temiz.slice(0, 10).map((r) => [r.ad, sayi(r.stok)]) }
+      : { basliklar: ['Ürün', 'Stok', deger[0]], satirlar: temiz.slice(0, 10).map((r) => [r.ad, sayi(r.stok), deger[1](r)]) } };
 }
 
 const SAYFA_DOLGUSU = new Set(['sayfa', 'sayfasi', 'sayfasini', 'sayfasina', 'ekran', 'ekrani', 'ekranini', 'ekranina', 'menu', 'menusunu', 'bana', 'lutfen', 've']);
@@ -1106,6 +1111,8 @@ async function yerelSohbet({ mesajlar, user, ip, eski, yetkiyiDogrula, akis, bag
     if (ad === 'finans.ozet' && niyet.yedek && !erisir(ad) && erisir('fatura.ozet')) [ad, girdi] = ['fatura.ozet', niyet.yedek];
     if (ad.startsWith('finans.')) return finans(ad, girdi, niyet.enCok);
     // Yanıt bu bilgisayarda kalır: dış hizmetin kısmi özeti yerine şubenin gerçek toplamı okunur.
+    if (niyet.gorunum === 'kasa' && !kayit.bolumAcik(user, 'kasa')) return { yanit: 'Kasa bilgisi için yetkiniz yok ya da bu bölüm asistan izinlerinde kapalı.' };
+    if (niyet.odeme === 'veresiye' && !kayit.bolumAcik(user, 'musteri')) return { yanit: 'Veresiye bilgisi için yetkiniz yok ya da bu bölüm asistan izinlerinde kapalı.' };
     if (ad === 'satis.ozet') ad = ['kasa', 'odeme'].includes(niyet.gorunum) ? 'satis.odeme' : 'satis.toplam';
     const { sonuc, hata } = await araciCalistir(ad, girdi);
     if (hata) return hata;
@@ -1173,7 +1180,8 @@ const SAGLIK_KONUSU = /(?<!\p{L})(?:ila[çc]|kullan|re[çc]ete|doz|tedavi|hat[ı
 function disariCikabilirMi(metin, harita) {
   const gizli = harita.maskele(metin);
   const kisisiz = gizli.replace(YER, ' ');
-  return !kisiselSoruMu(kisisiz) && !(kisisiz !== gizli && (SAGLIK_KONUSU.test(kisisiz) || urunGeciyorMu(kisisiz)));
+  // Yaygın ön ad, kayıtlı kişi olduğu için yer tutucuya dönüşmüş olsa da soruyu bu bilgisayarda tutar.
+  return !kisiselSoruMu(harita.maskele(metin, { onAd: false }).replace(YER, ' ')) && !(kisisiz !== gizli && (SAGLIK_KONUSU.test(kisisiz) || urunGeciyorMu(kisisiz)));
 }
 // Kişi adıyla birlikte bir ürün adı da geçiyorsa bu, kişinin ne kullandığını söyleyebilir.
 const urunGeciyorMu = (metin) => (metin.match(/[\p{L}\d]{4,}/gu) ?? []).some((k) => db.prepare("SELECT 1 FROM ilaclar WHERE arama_metni LIKE ? LIMIT 1").get(`%${katla(k).slice(0, Math.max(4, k.length - 3)).replace(/[%_]/g, '')}%`));
@@ -1197,10 +1205,16 @@ const aracGorunumu = (ad, sonuc) => (ad.startsWith('finans.')
   : Array.isArray(sonuc) ? sonuc.slice(0, 25) : sonuc);
 
 // Doğrulanamayan yanıtın yerine: araçtan bu bilgisayarda okunan son kayıtlar, gerçek adlarıyla.
-function sunucuTablosu(okunan, user) {
+const KUSURLAR = {
+  sayi: 'Yapay zekâ yanıtındaki bir rakam program kayıtlarında bulunamadı, bu yüzden gösterilmedi.',
+  ad: 'Yapay zekâ yanıtındaki bir ad, sorunuzda ve okunan kayıtlarda bulunamadı, bu yüzden yanıt gösterilmedi.',
+  iddia: 'Hiçbir kayıt değişmedi. Yapay zekâ yanıtı bir işlemin yapıldığını söylüyordu; programda böyle bir işlem bulunmadığı için gösterilmedi.',
+  baglanti: 'Yapay zekâ yanıtı bir bağlantı ya da şifre isteği içeriyordu, bu yüzden gösterilmedi. Eczam sizden sohbette şifre istemez.',
+};
+function sunucuTablosu(okunan, user, kusur = 'sayi') {
   const son = okunan.at(-1);
-  if (!son) return { yanit: 'Yapay zekâ yanıtındaki bir rakam program kayıtlarında bulunamadı, bu yüzden gösterilmedi. Soruyu ürün, fatura ya da dönem adıyla yeniden yazın.' };
-  const giris = 'Yapay zekâ yanıtındaki bir rakam program kayıtlarında bulunamadı, bu yüzden gösterilmedi. Programdaki kayıt:\n';
+  if (!son) return { yanit: KUSURLAR[kusur] + (['sayi', 'ad'].includes(kusur) ? ' Soruyu ürün, fatura ya da dönem adıyla yeniden yazın.' : '') };
+  const giris = KUSURLAR[kusur] + ' Programdaki kayıt:\n';
   const { ad, girdi, sonuc } = son;
   if (GENIS.has(ad)) { const y = genisYaniti(ad, sonuc); return { ...y, yanit: giris + y.yanit }; }
   if (ad.startsWith('finans.')) return { yanit: giris + kartMetni(degeriGizle(sonuc, musteriAdlari())) };
@@ -1208,15 +1222,8 @@ function sunucuTablosu(okunan, user) {
   return { yanit: giris + (['stok.ozet', 'fatura.ozet'].includes(ad) ? yerelRapor(ad, sonuc, user.rol) : yerelYanit(ad, sonuc, false, girdi).yanit) };
 }
 
-// Para ve adet yalnız araç sonucunda; tarih, sıra ve "3 ay" gibi sayılar kullanıcının son sorusunda da geçebilir.
-function rakamlarGecerliMi(metin, gorulen, soru) {
-  const duz = metin.replace(YER, ' ').replace(/^\s*\d+[.)]\s/gmu, '').replace(/\d{1,2}\.\d{1,2}\.\d{4}|\d{4}-\d{2}-\d{2}/g, '');
-  const miktar = [...duz.matchAll(/(?:₺\s*)?\d+(?:[.,]\d+)*\s*(?:TL|₺|lira|adet|kutu|tane)?/giu)].filter((m) => /TL|₺|lira|adet|kutu|tane/iu.test(m[0])).map((m) => m[0]).join(' ');
-  return anlatimGecerliMi(duz, [gorulen, soru]) && anlatimGecerliMi(miktar, gorulen);
-}
-
 async function serbestSohbet({ user, ip, mesajlar, client, disKotaAl, yetkiyiDogrula, akis, baglam, kartlariHazirla, kartOlur }) {
-  const harita = kimlikHaritasi();
+  const harita = kimlikHaritasi({ sayfalar: SAYFALAR });
   if (!disariCikabilirMi(mesajlar.at(-1).content, harita)) {
     return { yanit: GONDERILMEDI, secenekler: ['musteriler', 'veresiye', 'recete-kontrol'].map(sayfaSecenegi).map(({ etiket, sayfa }) => ({ etiket, sayfa })) };
   }
@@ -1239,11 +1246,17 @@ async function serbestSohbet({ user, ip, mesajlar, client, disKotaAl, yetkiyiDog
   const gidecek = serbestMesajlar(mesajlar, harita);
   // Kart, model işini bitirdikten sonra tek grupta açılır; yarıda kalan istekte hiçbiri açık kalmaz.
   const oneriler = [];
-  const degisiklikVar = kartOlur && degisiklikIsteniyorMu(mesajlar.at(-1).content);
+  const sonSoz = mesajlar.at(-1).content;
+  // Teklif dış hizmete de gidiyorsa "evet" onu yanıtlar; geçmişten düşen bir soruya onay sayılmaz.
+  const teklif = gidecek.length > 1 && mesajlar.at(-2)?.role === 'assistant' && bekleyenTeklifiOnayliyorMu(sonSoz, mesajlar.at(-2).content) ? mesajlar.at(-2).content : null;
+  const degisiklikVar = kartOlur && Boolean(teklif || degisiklikIsteniyorMu(sonSoz));
   const genel = genelAraclar({ kayit, user, harita, onayAc: (ad, girdi) => {
     if (!degisiklikVar) throw Object.assign(new Error('Kullanıcı son mesajında değişiklik istemedi.'), { status: 403, sabit: true });
+    const yazi = Object.values(girdi).filter((v) => typeof v === 'string').join(' ');
+    if (SAGLIK_KONUSU.test(yazi) && kisiselSoruMu(yazi)) throw Object.assign(new Error('Kişi ve sağlık bilgisi içeren kayıt önerilemez.'), { status: 403, sabit: true });
     const kart = akis.calistir(baglam, ad, girdi, kayit);
     akis.vazgec(baglam, kart.onayKimligi);
+    if (!hedefSoyleniyorMu({ ad, hedef: kart.hedef, sozler: [teklif ?? sonSoz], urunIsi: Boolean(girdi.ilac_id) })) throw Object.assign(new Error('Bu kayıt kullanıcının son mesajında geçmiyor.'), { status: 403, sabit: true });
     oneriler.push({ ad, girdi });
     return kart;
   } }).filter((a) => !a.yazma || kartOlur);
@@ -1324,8 +1337,9 @@ async function serbestSohbet({ user, ip, mesajlar, client, disKotaAl, yetkiyiDog
   }
   const kartEki = kartlar && Object.fromEntries(['onaylar', 'grupKimligi', 'sunucuZamani', 'redler'].filter((k) => kartlar[k]).map((k) => [k, kartlar[k]]));
   const { metin, bilinmeyen } = harita.coz(yanit);
-  if (bilinmeyen || !rakamlarGecerliMi(yanit, gorulen, gidecek.at(-1).content)) {
-    return { ...(kartlar?.onaylar ? { yanit: kartlar.yanit } : sunucuTablosu(okunan, user)), ...kartEki, kaynak: 'yerel' };
+  const kusur = bilinmeyen ? 'ad' : yanitKusuru(yanit, { gorulen, soru: gidecek.at(-1).content, yer: YER });
+  if (kusur) {
+    return { ...(kartlar?.onaylar ? { yanit: kartlar.yanit } : sunucuTablosu(okunan, user, kusur)), ...kartEki, kaynak: 'yerel' };
   }
   return { yanit: (kismiSatis ? KISMI_SATIS + '\n' : '') + metin + (sinirDoldu ? '\nAraç sınırına ulaşıldı; yanıt eksik olabilir.' : ''), kaynak: 'yapay_zeka', ...kartEki };
 }

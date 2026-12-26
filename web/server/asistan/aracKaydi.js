@@ -15,7 +15,7 @@ const { faturalariListele } = require('../routes/faturalar');
 const { yazanAraclar, fark, tarih, para } = require('./yazanAraclar');
 const { servisAraclari } = require('./servisAraclari');
 const { genisAraclar } = require('./genisOkuma');
-const { modulu } = require('./moduller');
+const { modulu, bolumAcikMi, okumalariAcikMi, kapaliBolumuGizle } = require('./moduller');
 const { sistemSagligi } = require('../routes/sistem');
 const { yerelGun } = require('../zaman');
 const { izinleriOku } = require('./izinler');
@@ -868,7 +868,7 @@ function erisilebilirMi(arac, user, { kapali }) {
   return arac?.hastaVerisi === false && rolUygunMu(user, arac.roller) &&
     (!arac.acikMi || arac.acikMi()) &&
     !kapali[user.rol]?.includes(arac.tur) && !(arac.kategori && kapali[user.rol]?.includes(arac.kategori)) &&
-    (arac.tur === 'gezinme' || !kapali[user.rol]?.includes(`${modulu(arac.ad)}.${arac.tur}`));
+    (arac.tur === 'gezinme' || !kapali[user.rol]?.includes(`${modulu(arac.ad)}.${arac.tur}`)) && okumalariAcikMi(arac, kapali[user.rol]);
 }
 
 function girdiDogrula({ properties, required }, girdi) {
@@ -909,9 +909,14 @@ function kaydiOlustur(tanimlar = araclar) {
     eris(user, ad) {
       const arac = kayitlar.get(ad);
       if (!arac) hata(404, 'Araç bulunamadı');
-      if (!erisilebilirMi(arac, user, izinleriOku(user?.sube_id))) hata(403, 'Bu araç için yetkiniz yok');
-      return arac;
-    }
+      const izinler = izinleriOku(user?.sube_id);
+      if (!erisilebilirMi(arac, user, izinler)) hata(403, 'Bu araç için yetkiniz yok');
+      if (arac.tur !== 'okuma') return arac;
+      // Araç başka bir bölümün alanını da getiriyorsa o bölüm kapalıyken alan sonuçtan çıkarılır.
+      const gizle = (sonuc) => kapaliBolumuGizle(ad, sonuc, izinler.kapali[user.rol]);
+      return { ...arac, calistir(...girdi) { const sonuc = arac.calistir(...girdi); return typeof sonuc?.then === 'function' ? sonuc.then(gizle) : gizle(sonuc); } };
+    },
+    bolumAcik: (user, ad) => bolumAcikMi(izinleriOku(user?.sube_id).kapali[user?.rol], ad)
   };
 }
 
