@@ -64,7 +64,7 @@ test('öneri ve analiz adresleri küçük veride önceki sonuçlarını korur', 
   satisEkle(sube, -1, a, 'Deneme Urun A', 1);
   const [cSatis, cKalem] = satisEkle(1, -3, c, 'Deneme Urun C', 1);
   const iade = db.prepare("INSERT INTO iadeler (satis_id, sube_id, toplam_tutar, odeme_tipi, stoga_alindi, tarih) VALUES (?, ?, ?, 'nakit', ?, ?)");
-  const iadeKalemi = db.prepare('INSERT INTO iade_kalemleri (iade_id, satis_kalem_id, ilac_id, ilac_adi, adet, tutar) VALUES (?, ?, ?, ?, ?, ?)');
+  const iadeKalemi = db.prepare('INSERT INTO iade_kalemleri (iade_id, satis_kalem_id, ilac_id, ilac_adi, adet, tutar, alis_fiyati) VALUES (?, ?, ?, ?, ?, ?, 4)');
   const iadeTarihi = yerelGun(-1) + ' 12:00:00';
   iadeKalemi.run(iade.run(satisId, 1, 20, 1, iadeTarihi).lastInsertRowid, kalemId, a, 'Deneme Urun A', 2, 20);
   iadeKalemi.run(iade.run(satisId, 1, 40, 0, iadeTarihi).lastInsertRowid, kalemId, a, 'Deneme Urun A', 4, 40);
@@ -81,7 +81,9 @@ test('öneri ve analiz adresleri küçük veride önceki sonuçlarını korur', 
   kabulKalemi.run(kabul.run(sube, depoB, iadeTarihi).lastInsertRowid, a, 0, 1, 1);
   db.prepare('INSERT INTO satis_hedefleri (sube_id, ay, hedef_tutar) VALUES (1, ?, 1000)').run(yerelGun().slice(0, 7));
 
-  // Beklenen yanıtlar sunucu sorguları değiştirilmeden önce alındı.
+  // Beklenen yanıtlar sunucu sorguları değiştirilmeden önce alındı; stok analizinin tutarları iadeler düşülerek elle hesaplandı.
+  // A: 32 satış − 6 iade = 26 adet; 320 − 60 = 260 ciro; maliyet 128 − stoğa dönen 2 × 4 = 120; kâr 140.
+  // C: 10 − 20 = −10 ciro; maliyet 4 − 8 = −4; kâr −6.
   const tarih = yerelGun();
   const satisDahaOnce = (ilac_id, ad, stok) => ({
     ilac_id, ad, barkod: null, kritik_stok: 3, alis_fiyati: 4, stok, son_satis: 0, gunluk_ortalama: 0, yetecek_gun: null
@@ -98,8 +100,8 @@ test('öneri ve analiz adresleri küçük veride önceki sonuçlarını korur', 
   ];
   const analizOzet = { gun: 30, bitecek: 1, skt_riskli: 1, skt_risk_deger: 32, satmayan: 1, satmayan_deger: 32 };
   const skt = yerelGun(10);
-  const analizGrupA = { ad: 'Deneme Kategori', urun: 1, adet: 30, ciro: 320, kar: 192, stok_degeri: 4, satmayan: 0, satmayan_deger: 0, bitecek: 1, skt_risk_deger: 0 };
-  const analizGrupB = { ad: 'Kategorisiz', urun: 1, adet: 0, ciro: 0, kar: 0, stok_degeri: 32, satmayan: 1, satmayan_deger: 32, bitecek: 0, skt_risk_deger: 32 };
+  const analizGrupA = { ad: 'Deneme Kategori', urun: 1, adet: 26, ciro: 260, kar: 140, stok_degeri: 4, satmayan: 0, satmayan_deger: 0, bitecek: 1, skt_risk_deger: 0 };
+  const analizGrupB = { ad: 'Kategorisiz', urun: 2, adet: 0, ciro: -10, kar: -6, stok_degeri: 32, satmayan: 1, satmayan_deger: 32, bitecek: 0, skt_risk_deger: 32 };
   const [yil, ayNo, gunNo] = tarih.split('-').map(Number);
   const aydakiGun = new Date(Date.UTC(yil, ayNo, 0)).getUTCDate();
   const kalan_gun = aydakiGun - gunNo + 1;
@@ -144,17 +146,21 @@ test('öneri ve analiz adresleri küçük veride önceki sonuçlarını korur', 
         carpan: 1, tahmin: 1, oneri: 1, kaynak: null, sezon: null }
     ] },
     {
-      ozet: { ...analizOzet, urun: 2, stok_degeri: 36, ciro: 320, kar: 192, satilan_adet: 30, gecen_yil_satilan: 6,
+      ozet: { ...analizOzet, urun: 3, stok_degeri: 36, ciro: 250, kar: 134, satilan_adet: 26, gecen_yil_satilan: 6,
         gecen_yil_yuksek: 0, cok_satan: 1, yavas: 0, miadi_gecmis: 0, ilk10_pay: 100 },
       urunler: [
         { id: a, ad: 'Deneme Urun A', barkod: null, kategori: 'Deneme Kategori', stok: 1, alis_fiyati: 4, stok_degeri: 4,
-          adet: 30, onceki_adet: 12, degisim: 150, gecen_yil_adet: 6, gecen_yil_degisim: 400, ciro: 320, kar: 192,
-          gunluk: 1, yetecek_gun: 1, son_satis: yerelGun(-2), satilmayan_gun: 2, en_yakin_skt: null, skt_risk_adet: 0,
+          adet: 26, onceki_adet: 12, degisim: 117, gecen_yil_adet: 6, gecen_yil_degisim: 333, ciro: 260, kar: 140,
+          gunluk: 0.87, yetecek_gun: 1, son_satis: yerelGun(-2), satilmayan_gun: 2, en_yakin_skt: null, skt_risk_adet: 0,
           skt_risk_deger: 0, miadi_gecmis: 0, abc: 'A', sira: 1, etiketler: ['bitecek', 'cok_satan', 'yukselen'], tedarikci: 'Deneme Depo B' },
         { id: b, ad: 'Deneme Urun B', barkod: null, kategori: null, stok: 8, alis_fiyati: 4, stok_degeri: 32,
           adet: 0, onceki_adet: 0, degisim: null, gecen_yil_adet: 0, gecen_yil_degisim: null, ciro: 0, kar: 0, gunluk: 0,
           yetecek_gun: null, son_satis: null, satilmayan_gun: null, en_yakin_skt: skt, skt_risk_adet: 8, skt_risk_deger: 32,
-          miadi_gecmis: 0, abc: '-', etiketler: ['skt_riskli', 'satmayan'], tedarikci: null }
+          miadi_gecmis: 0, abc: '-', etiketler: ['skt_riskli', 'satmayan'], tedarikci: null },
+        { id: c, ad: 'Deneme Urun C', barkod: null, kategori: null, stok: 0, alis_fiyati: 4, stok_degeri: 0,
+          adet: 0, onceki_adet: 0, degisim: null, gecen_yil_adet: 0, gecen_yil_degisim: null, ciro: -10, kar: -6, gunluk: 0,
+          yetecek_gun: null, son_satis: yerelGun(-3), satilmayan_gun: 3, en_yakin_skt: null, skt_risk_adet: 0, skt_risk_deger: 0,
+          miadi_gecmis: 0, abc: '-', etiketler: [], tedarikci: null }
       ],
       skt: [{ ilac_id: b, ad: 'Deneme Urun B', parti_no: null, skt, kalan_gun: 10, miktar: 8, satilabilir: 0, risk: 8,
         risk_deger: 32, oneri: 'Satış hızıyla yetişmez: depoya iade, şube transferi ya da indirim' }],
