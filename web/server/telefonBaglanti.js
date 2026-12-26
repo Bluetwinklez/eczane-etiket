@@ -8,6 +8,7 @@ const { domainToASCII } = require('node:url');
 
 const calistir = promisify(execFile);
 const PROFILLER = ['Public', 'Private', 'Domain'];
+const PROFIL_ADLARI = { Public: 'Public', Private: 'Private', Domain: 'Domain', DomainAuthenticated: 'Domain' };
 
 // Kural adı kurulum/eczam-guvenlik-duvari.bat ile aynı.
 const WINDOWS_DENETIMI = `
@@ -40,6 +41,29 @@ try {
 ConvertTo-Json -InputObject $durum -Compress -Depth 5
 `;
 
+// Yalnız okur; adres, profil ve ağ geçidi değiştirilmez. Get-Net* değerleri Windows dilinden bağımsızdır.
+const AG_DENETIMI = `
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
+$durum = @{ profiller = $null; ipler = $null; gecitler = $null }
+try {
+  $durum.profiller = @(Get-NetConnectionProfile | ForEach-Object {
+    @{ no = [int]$_.InterfaceIndex; profil = [string]$_.NetworkCategory }
+  })
+} catch {}
+try {
+  $durum.ipler = @(Get-NetIPAddress -AddressFamily IPv4 | ForEach-Object {
+    @{ no = [int]$_.InterfaceIndex; ip = [string]$_.IPAddress; kaynak = [string]$_.PrefixOrigin }
+  })
+} catch {}
+try {
+  $durum.gecitler = @(Get-NetRoute -AddressFamily IPv4 -DestinationPrefix '0.0.0.0/0' | Sort-Object RouteMetric | ForEach-Object {
+    @{ no = [int]$_.InterfaceIndex; gecit = [string]$_.NextHop }
+  })
+} catch {}
+ConvertTo-Json -InputObject $durum -Compress -Depth 5
+`;
+
 function telefonBaglantiAcikMi(env = process.env) {
   return !env.RENDER && env.ECZAM_BULUT !== '1' && env.ECZAM_DEMO !== '1';
 }
@@ -64,16 +88,61 @@ function telefonKimligi(meydanOkuma) {
   };
 }
 
+function powershellCiktisi(metin) {
+  try {
+    const sonuc = JSON.parse(String(metin).replace(/^\uFEFF/, ''));
+    return sonuc && typeof sonuc === 'object' ? sonuc : null;
+  } catch {
+    return null;
+  }
+}
+
+function powershellOku(betik) {
+  const powershell = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+  return calistir(powershell, ['-NoProfile', '-NonInteractive', '-Command', betik], {
+    timeout: 8000, maxBuffer: 128 * 1024, windowsHide: true
+  }).then(({ stdout }) => powershellCiktisi(stdout)).catch(() => null);
+}
+
 let windowsIstegi;
 async function windowsDenetle() {
   if (process.platform !== 'win32') return null;
   if (!windowsIstegi) {
-    const powershell = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
-    windowsIstegi = calistir(powershell, ['-NoProfile', '-NonInteractive', '-Command', WINDOWS_DENETIMI], {
-      timeout: 8000, maxBuffer: 128 * 1024, windowsHide: true
-    }).then(({ stdout }) => JSON.parse(stdout)).catch(() => null).finally(() => { windowsIstegi = null; });
+    // Ayrı süreçler: biri zaman aşımına uğrarsa ötekinin sonucu kaybolmaz.
+    windowsIstegi = Promise.all([powershellOku(WINDOWS_DENETIMI), powershellOku(AG_DENETIMI)])
+      .then(([durum, ag]) => (durum || ag ? { ...durum, ag } : null))
+      .finally(() => { windowsIstegi = null; });
   }
   return windowsIstegi;
+}
+
+const KAYNAKLAR = { Dhcp: 'dhcp', Manual: 'elle' };
+
+// Adres, MAC ve maske Node'dan; profil, atama biçimi ve ağ geçidi Windows'tan gelir. Okunamayan alan null kalır.
+function bilgisayarAgi(arabirimler, ag) {
+  const liste = (alan) => Array.isArray(ag?.[alan]) ? ag[alan] : [];
+  const satirlar = [];
+  for (const [ad, kayitlar] of Object.entries(arabirimler || {})) {
+    for (const { address: ip, internal, mac, netmask, cidr } of kayitlar || []) {
+      if (internal || isIP(ip) !== 4) continue;
+      const kayit = liste('ipler').find((k) => k.ip === ip);
+      const ayniKart = (k) => kayit && k.no === kayit.no;
+      const gecit = liste('gecitler').find((k) => ayniKart(k) && isIP(k.gecit) === 4 && k.gecit !== '0.0.0.0')?.gecit;
+      const profil = liste('profiller').find(ayniKart)?.profil;
+      satirlar.push({
+        ad, ip,
+        mac: mac && !/^[0:]+$/.test(mac) ? mac.toUpperCase().replaceAll(':', '-') : null,
+        maske: netmask || null,
+        onek: Number(cidr?.split('/')[1]) || null,
+        gecit: gecit || null,
+        atama: ip.startsWith('169.254.') ? 'yok' : KAYNAKLAR[kayit?.kaynak] || null,
+        profil: Object.hasOwn(PROFIL_ADLARI, profil ?? '') ? PROFIL_ADLARI[profil] : null
+      });
+    }
+  }
+  // Sanal kartların (sanal makine vb.) ağ geçidi olmaz; geçidi bilinen kart varsa yalnız onlar gösterilir.
+  const gecitli = satirlar.filter((s) => s.gecit);
+  return gecitli.length ? gecitli : satirlar;
 }
 
 function portKapsanirMi(port, filtre) {
@@ -148,6 +217,7 @@ async function telefonBaglantiDurumu({ http, https, sertifika } = {}, httpsYonle
     ...telefonKimligi(),
     agOkunamadi: arabirimler === null,
     ...agDurumu({ http, https, sertifika, arabirimler: arabirimler ?? {}, windows, httpsYonlendirme }),
+    bilgisayarAgi: bilgisayarAgi(arabirimler, windows?.ag),
     sertifika: {
       aktif: Boolean(tls.aktif),
       ozelSertifika: Boolean(tls.ozel_sertifika),
@@ -158,4 +228,4 @@ async function telefonBaglantiDurumu({ http, https, sertifika } = {}, httpsYonle
   };
 }
 
-module.exports = { telefonBaglantiAcikMi, telefonBaglantiDurumu, agDurumu, telefonKimligi };
+module.exports = { telefonBaglantiAcikMi, telefonBaglantiDurumu, agDurumu, telefonKimligi, powershellCiktisi, bilgisayarAgi };

@@ -118,6 +118,93 @@
       <p class="form-ipucu">Telefon erişimini doğrulamak için seçtiğiniz adresi telefonda açın. Misafir ağları cihazlar arası bağlantıyı engelleyebilir.</p>`;
   }
 
+  const PROFIL_ADI = {
+    Public: 'Ortak (Genel)',
+    Private: 'Özel',
+    Domain: 'Etki alanı'
+  };
+  const PROFIL_NOTU = {
+    Public: 'Ağ profili Ortak (Genel). Windows bu profilde daha sıkı davranır ve telefonun bilgisayarı bulmasını engelleyebilir. Burası güvendiğiniz eczane ağıysa Özel yapın.',
+    Private: 'Ağ profili Özel. Değişiklik gerekmez.',
+    Domain: 'Bu bilgisayar bir etki alanına bağlı. Ağ profilini Windows belirler; değişiklik için bilgi işlem sorumlunuza danışın.',
+    bilinmiyor: 'Ağ profili okunamadı. Aşağıdaki yoldan kendiniz bakabilirsiniz.'
+  };
+  const ATAMA_ADI = {
+    dhcp: 'Modem dağıtıyor (DHCP)',
+    elle: 'Windows’ta elle girilmiş',
+    yok: 'Modemden adres alınamamış'
+  };
+  const ATAMA_NOTU = {
+    dhcp: 'Adresi modem dağıtıyor (DHCP). Modem veya bilgisayar yeniden başlayınca adres değişebilir ve elle yazılmış adresler çalışmaz. Modemde adres ayırdıysanız sorun yok; Eczam modemdeki ayırmayı göremediği için bu uyarı kalır.',
+    elle: 'Adres Windows’ta elle girilmiş; kendiliğinden değişmez. Modemin başka cihaza dağıtmadığı bir adres olduğundan emin olun.',
+    yok: 'Bilgisayar modemden adres alamamış; telefon bu adresle bağlanamaz. Önce kabloyu veya Wi-Fi bağlantısını ve modemi kontrol edin.',
+    bilinmiyor: 'Adresin modemden mi geldiği, elle mi girildiği okunamadı.'
+  };
+  const OZEL_AG_ADIMLARI = [
+    'Windows’ta Başlat → Ayarlar → Ağ ve İnternet bölümünü açın.',
+    'Bilgisayar kabloyla bağlıysa Ethernet’e, kablosuz bağlıysa Wi-Fi’ye ve bağlı ağın özelliklerine tıklayın.',
+    'Ağ profili türü altında Özel ağ (Özel) seçeneğini işaretleyin.',
+    'Bu ekrana dönüp Yeniden denetle düğmesine basın.'
+  ];
+  const MODEM_ADIMLARI = [
+    'Bilgisayarın tarayıcısına yukarıdaki ağ geçidi adresini yazıp modemin yönetim sayfasını açın. Ağ geçidi okunamadıysa adres modemin etiketinde yazar.',
+    'Modem parolasıyla girin; bilmiyorsanız modem etiketine bakın veya internet sağlayıcınıza sorun.',
+    'DHCP rezervasyonu, Adres ayırma veya Statik DHCP bölümünü bulun. Menü adı modeme göre değişir.',
+    'Listeden yukarıdaki MAC adresli bilgisayarı seçin, şu anki IP adresini ayırıp kaydedin.',
+    'Bilgisayarı yeniden başlatın ve bu ekranda adresin aynı kaldığını kontrol edin.'
+  ];
+  const WINDOWS_ADIMLARI = [
+    'Önce bu ekrandaki değerleri ve Windows’taki DNS sunucularını not alın.',
+    'Başlat → Ayarlar → Ağ ve İnternet → Ethernet veya Wi-Fi → bağlı ağın özellikleri bölümünü açın.',
+    'IP ataması yanındaki Düzenle’ye basın, El ile’yi seçin ve IPv4’ü açın.',
+    'IP adresi, alt ağ maskesi (bazı sürümlerde önek uzunluğu), ağ geçidi ve DNS alanlarını not aldığınız değerlerle doldurup kaydedin.',
+    'İnternetin ve Eczam’ın çalıştığını kontrol edin. Sorun olursa aynı yerden Otomatik (DHCP) seçin.'
+  ];
+
+  function agAyarlariGoster(alan, durum) {
+    const kartlar = durum.bilgisayarAgi;
+    if (!kartlar) {
+      alan.hidden = true;
+      alan.replaceChildren();
+      return;
+    }
+    const deger = (d) => d ? `<code>${UI.esc(d)}</code>` : '<span>Okunamadı</span>';
+    const yazi = (d) => `<span>${d || 'Okunamadı'}</span>`;
+    const adimlar = (liste) => `<ol>${liste.map((a) => `<li>${a}</li>`).join('')}</ol>`;
+    const notlar = (alanAdi, sozluk, uyarilar) => [...new Set(kartlar.map((k) => k[alanAdi] || 'bilinmiyor'))]
+      .map((k) => `<p${uyarilar.includes(k) ? ' class="telefon-bagla-uyari"' : ''}>${sozluk[k]}</p>`).join('');
+    const ozelDegil = kartlar.some((k) => k.profil === 'Public');
+    const adimGerekli = durum.windowsDestegi && kartlar.some((k) => !k.profil || k.profil === 'Public');
+    alan.hidden = false;
+    alan.innerHTML = `
+      <h2 id="telefon-bagla-ag-baslik">Ağ ayarları: özel ağ ve sabit adres</h2>
+      <p class="form-ipucu">Eczam bu ayarları yalnız okur, değiştirmez. Adımları bilgisayarda siz uygularsınız.</p>
+      ${kartlar.length ? kartlar.map((k) => `
+        <h3 data-veri>${UI.esc(k.ad)}</h3>
+        <ul class="telefon-bagla-kart">
+          <li><strong>IP adresi</strong> · ${deger(k.ip)}</li>
+          <li><strong>MAC adresi</strong> · ${deger(k.mac)}</li>
+          <li><strong>Ağ geçidi (modem)</strong> · ${deger(k.gecit)}</li>
+          <li><strong>Alt ağ maskesi</strong> · ${deger(k.maske && k.onek ? `${k.maske} (/${k.onek})` : k.maske)}</li>
+          <li><strong>Adresin kaynağı</strong> · ${yazi(ATAMA_ADI[k.atama])}</li>
+          <li><strong>Ağ profili</strong> · ${yazi(PROFIL_ADI[k.profil])}</li>
+        </ul>`).join('') : '<p>Bilgisayarın ağ bilgileri okunamadı. Ağ bağlantısını kontrol edip yeniden denetleyin.</p>'}
+      ${durum.windowsDestegi ? `<section id="telefon-bagla-ozel-ag">
+        <h3>Özel ağ</h3>
+        ${notlar('profil', PROFIL_NOTU, ['Public'])}
+        ${adimGerekli ? `<details ${ozelDegil ? 'open' : ''}><summary>Ağı Özel yapma adımları</summary>
+          ${adimlar(OZEL_AG_ADIMLARI)}<p>Misafir, kafe veya otel ağında Özel seçmeyin.</p></details>` : ''}
+      </section>` : ''}
+      <section id="telefon-bagla-sabit-ip">
+        <h3>Sabit IP adresi (statik IP)</h3>
+        ${notlar('atama', ATAMA_NOTU, ['dhcp', 'yok'])}
+        <details><summary>1. yol (önerilen): modemde adres ayırma</summary>
+          ${adimlar(MODEM_ADIMLARI)}<p>Wi-Fi kullanıyorsanız Windows’taki Rastgele donanım adresleri seçeneği bu ağ için kapalı olmalı; açıkken MAC adresi değişir ve ayırma çalışmaz.</p></details>
+        ${durum.windowsDestegi ? `<details><summary>2. yol: Windows’ta elle girme</summary>
+          ${adimlar(WINDOWS_ADIMLARI)}<p>Modem aynı adresi başka cihaza da verebilir ve ikisi çakışır. Bu yüzden önce 1. yolu deneyin.</p></details>` : ''}
+      </section>`;
+  }
+
   function sertifikaKilavuzuGoster(alan, sertifika) {
     if (!sertifika?.caIndirilebilir) {
       alan.hidden = true;
@@ -161,12 +248,14 @@
             <p role="status" id="telefon-bagla-durum"></p>
             <div id="telefon-bagla-denetim"></div>
           </section>
+          <section class="card" id="telefon-bagla-ag" aria-labelledby="telefon-bagla-ag-baslik" hidden></section>
         </div>`;
       const dugme = container.querySelector('button');
       const durum = container.querySelector('#telefon-bagla-durum');
       const adresler = container.querySelector('#telefon-bagla-adresler');
       const sertifika = container.querySelector('#telefon-bagla-sertifika');
       const denetim = container.querySelector('#telefon-bagla-denetim');
+      const ag = container.querySelector('#telefon-bagla-ag');
       async function yenile() {
         dugme.disabled = true;
         durum.textContent = 'Bağlantı denetleniyor…';
@@ -174,12 +263,15 @@
         sertifika.hidden = true;
         sertifika.replaceChildren();
         denetim.replaceChildren();
+        ag.hidden = true;
+        ag.replaceChildren();
         try {
           const sonuc = await Api.get('/api/sistem/telefon-baglanti');
           if (!container.isConnected) return;
           adresleriGoster(adresler, sonuc);
           sertifikaKilavuzuGoster(sertifika, sonuc.sertifika);
           denetimiGoster(denetim, sonuc);
+          agAyarlariGoster(ag, sonuc);
           durum.textContent = 'Denetim güncellendi.';
         } catch (err) {
           durum.textContent = err.message;
