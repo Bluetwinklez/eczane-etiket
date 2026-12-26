@@ -631,7 +631,7 @@ function kalemGuveni(k) {
       metin: `Son alış ${lira(sonAlis)} TL; bu faturada ${lira(buFatura)} TL (KDV ve mal fazlası dahil). Artış %15’in üzerinde.`
     });
   } else if (k.alis_degisim !== null && k.alis_degisim !== undefined && Math.abs(Number(k.alis_degisim)) >= 10) {
-    bayraklar.push({ kod: 'fiyat_farki', seviye: 'orta', metin: `Alış fiyatı katalogdakinden %${Math.abs(Number(k.alis_degisim))} farklı` });
+    bayraklar.push({ kod: 'fiyat_farki', seviye: 'orta', metin: `Alış fiyatı katalogdakinden %${Math.abs(Number(k.alis_degisim)).toLocaleString('tr-TR')} farklı` });
   }
 
   const guven = bayraklar.some((b) => b.seviye === 'dusuk')

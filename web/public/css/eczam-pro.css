@@ -774,19 +774,21 @@ body {
   :root[data-tasarim="cam"] .kabuk > .topbar.sayfa-ust { display: none !important; }
 }
 
+/* Bildirim balonu: yerini ui.js eylem ve toplam olmayan bir boşlukta seçer; boş yer yoksa sol alt köşe.
+   Tek satırken pencerenin altında kalan boşluğa sığacak kadar alçaktır. Tıklama altına geçer. */
 .kabuk > .toast-wrap {
-  position: sticky;
-  top: calc(var(--ez-nav-yukseklik) + var(--ez-bosluk-2));
+  position: fixed;
+  top: auto;
   right: auto;
-  align-self: flex-end;
-  flex: 0 0 0;
-  height: 0;
+  bottom: 4px;
+  left: var(--ez-bosluk-3);
+  width: max-content;
   max-width: calc(100% - 2 * var(--ez-bosluk-3));
-  margin-inline: var(--ez-bosluk-3);
-  pointer-events: none;
+  flex-flow: row wrap;
+  align-items: flex-start;
+  gap: 6px;
 }
-.kabuk > .toast-wrap .toast { flex-shrink: 0; overflow-wrap: anywhere; }
-.kabuk > .toast-wrap .toast:first-child { margin-top: var(--ez-bosluk-2); }
+.kabuk > .toast-wrap .toast { max-width: 100%; overflow-wrap: anywhere; padding: 7px 14px; border-radius: 10px; line-height: 1.35; }
 .toast.info { background: var(--ez-surface); color: var(--ez-accent-fg); border: 1px solid var(--ez-accent-border); }
 .toast.warning { background: var(--ez-surface); color: var(--ez-warn); border: 1px solid var(--ez-warn-border); }
 

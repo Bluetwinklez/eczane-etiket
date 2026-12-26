@@ -66,18 +66,27 @@
       </tr>`).join('')}</tbody></table></div>`;
   }
 
+  // Fark kapanış anındaki sayıma göredir; "Beklenen nakit" sütunu sonradan yapılan satışı da içerir
+  function sonrasiNotu(nakit) {
+    if (!nakit) return '';
+    const metin = WebDil.t(nakit > 0
+      ? 'Kapanıştan sonra kasaya {tutar} nakit girdi. Fark kapanış anına göredir; bu nakit sonraki kapanışta sayılır.'
+      : 'Kapanıştan sonra kasadan {tutar} nakit çıktı. Fark kapanış anına göredir; bu tutar sonraki kapanışta düşülür.', { tutar: UI.tl(Math.abs(nakit)) });
+    return `<small class="form-ipucu kasa-sonrasi-not" style="display:block;min-width:220px;white-space:normal">${UI.esc(metin)}</small>`;
+  }
+
   function tabloHtml(kolonlar, satirlar) {
-    const hucre = (v, k) => {
+    const hucre = (v, k, s) => {
       if (k[2] === 'metin' || k[0] === 'tarih') return UI.esc(v == null || v === '' ? '-' : String(v));
       if (k[2] === 'adet') return v;
-      return v == null ? '-' : UI.tl(v);
+      return (v == null ? '-' : UI.tl(v)) + (k[0] === 'kasa_farki' ? sonrasiNotu(s.kapanis_sonrasi_nakit) : '');
     };
     const sayisal = (k) => (k[2] === 'metin' || k[0] === 'tarih' ? '' : ' class="num"');
     return `<table>
       <thead><tr>${kolonlar.map((k) => `<th${sayisal(k)}>${k[1]}</th>`).join('')}</tr></thead>
       <tbody>${
         satirlar.length
-          ? satirlar.map((s) => `<tr>${kolonlar.map((k) => `<td${sayisal(k)}>${hucre(s[k[0]], k)}</td>`).join('')}</tr>`).join('')
+          ? satirlar.map((s) => `<tr>${kolonlar.map((k) => `<td${sayisal(k)}>${hucre(s[k[0]], k, s)}</td>`).join('')}</tr>`).join('')
           : `<tr><td colspan="${kolonlar.length}" class="empty-state">Bu dönemde kayıt yok</td></tr>`
       }</tbody></table>`;
   }
