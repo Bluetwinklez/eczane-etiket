@@ -8,6 +8,8 @@ const { yazmaAnla } = require('./yazmaAnla');
 const { okumaAnla } = require('./okumaAnla');
 const { yardimBul } = require('./yardimBilgisi');
 const { vazgecmeMi, vazgecildi, duz, kesmesiz, donemCoz, gunCoz, trGun } = require('./dil');
+const { yerelGun } = require('../zaman');
+const { aktifKampanyalar, kampanyaUygunMu } = require('../kampanyalar');
 
 const YEREL_NOT = 'Bu rakam yalnız bu bilgisayarda hesaplandı.';
 const KISI_NOTU = 'Kişi bilgisi bu bilgisayarda kaldı.';
@@ -32,6 +34,8 @@ function anlayis({ user, kayit, akis, baglam, araciCalistir, kartlariHazirla, ka
     const { sonuc, hata: h } = await araciCalistir(ad, girdi);
     return h ?? sayfali(genisYaniti(ad, sonuc, secenek));
   };
+
+  const kapaliYaniti = (ne) => ({ yanit: `${ne} için yetkiniz yok. ${user.rol === 'admin' ? 'Asistan izinlerinden bu bölüm kapatılmış.' : 'Gerekirse yöneticinize sorun.'}` });
 
   const farkYaz = (fark) => fark.filter((f) => f.alan !== 'Neden').slice(0, 2).map((f) => `${f.alan}: ${f.once} → ${f.sonra}`).join(', ');
   function geriAlma(d) {
@@ -109,6 +113,52 @@ function anlayis({ user, kayit, akis, baglam, araciCalistir, kartlariHazirla, ka
         : 'Programdaki etkileşim listesinde bu ürünler için bir kayıt bulamadım. Bu, etkileşim olmadığı anlamına gelmez; Etkileşimler ekranından ve kullanma talimatından kontrol edin.',
       ...(uyan.length && { tablo: { basliklar: sonuc.basliklar, satirlar: uyan } }), sayfa: 'etkilesimler' });
     }
+    if (o.giderAra) {
+      if (!erisir('gider.liste')) return kapaliYaniti('Gider kayıtları');
+      const { soz, baslangic, bitis, etiket } = o.giderAra;
+      const satirlar = db.prepare('SELECT tarih, kategori, aciklama, tutar FROM giderler WHERE sube_id = ? AND tarih BETWEEN ? AND ? ORDER BY tarih DESC, id DESC').all(user.sube_id, baslangic, bitis)
+        .filter((r) => !soz || duz(`${r.kategori} ${r.aciklama ?? ''}`).split(/[^a-z]+/).some((k) => k.startsWith(soz)));
+      const toplam = satirlar.reduce((t, r) => t + Math.round(r.tutar * 100), 0) / 100;
+      const ne = soz ? `Adında “${soz}” geçen gider` : 'Gider';
+      return sayfali({ yanit: `${ne} · ${etiket}\n${satirlar.length ? `Toplam: ${tl(toplam)}\n${satirlar.length} kayıt.` : `Kayıt yok.${soz ? ' Bu, ödenmediği anlamına gelmez; gider yazılmamış ya da başka adla yazılmış olabilir.' : ''}`}\n${YEREL_NOT}`,
+        ...(satirlar.length && { tablo: { basliklar: ['Tarih', 'Açıklama', 'Tutar'], satirlar: satirlar.slice(0, 50).map((r) => [trGun(r.tarih), r.aciklama || r.kategori, tl(r.tutar)]) } }), sayfa: 'giderler' });
+    }
+    if (o.sonFatura) {
+      if (!erisir('fatura.detay')) return { yanit: 'Fatura kayıtları için yetkiniz yok.' };
+      const { firma } = o.sonFatura;
+      const f = db.prepare("SELECT id FROM faturalar WHERE sube_id = ? AND iptal_tarihi IS NULL AND belge_tipi = 'alis' AND (? IS NULL OR tedarikci_ad = ?) ORDER BY tarih DESC, id DESC LIMIT 1").get(user.sube_id, firma ?? null, firma ?? null);
+      return f ? genis('fatura.detay', { fatura_id: f.id }, { ek: firma ? ' Bu firmanın en son alış faturasıdır.' : ' En son alış faturasıdır.' }) : sayfali({ yanit: `${firma ? `${firma} için kayıtlı` : 'Kayıtlı'} alış faturası yok.`, sayfa: 'faturalar' });
+    }
+    if (o.hedefAy) {
+      if (!erisir('rapor.hedef-durumu')) return kapaliYaniti('Ciro hedefi');
+      const h = db.prepare('SELECT hedef_tutar FROM satis_hedefleri WHERE sube_id = ? AND ay = ?').get(user.sube_id, o.hedefAy);
+      return sayfali({ yanit: `Ciro hedefi · ${o.hedefAy.split('-').reverse().join('.')}\n${h ? `Hedef: ${tl(h.hedef_tutar)}` : 'Bu ay için ciro hedefi yazılmamış.'}\n${YEREL_NOT}`, sayfa: 'analiz' });
+    }
+    if (o.urunKari) {
+      if (!erisir('rapor.urun-kar')) return kapaliYaniti('Kâr bilgisi');
+      const { ad, baslangic, bitis, etiket } = o.urunKari;
+      const { sonuc, hata: h } = await araciCalistir('rapor.urun-kar', { baslangic, bitis });
+      if (h) return h;
+      const s = sonuc.satirlar.find((r) => r[0] === ad);
+      return sayfali({ yanit: `${ad} · ${etiket ?? sonuc.donem}\n${s ? sonuc.basliklar.slice(1).map((b, i) => `${b}: ${s[i + 1]}`).join('\n') : sonuc.toplam > sonuc.satirlar.length ? 'Liste uzun olduğu için bu ürünü bulamadım; Raporlar ekranından bakın.' : 'Bu dönemde bu üründen satış yok.'}\n${YEREL_NOT}`, sayfa: 'raporlar' });
+    }
+    if (o.urunKampanyasi) {
+      if (!erisir('satis.kampanyalar')) return kapaliYaniti('Kampanyalar');
+      const { id, ad } = o.urunKampanyasi;
+      const { sonuc, hata: h } = await araciCalistir('satis.kampanyalar', {});
+      if (h) return h;
+      const urun = db.prepare('SELECT * FROM ilaclar WHERE id = ?').get(id);
+      const uyan = new Set(aktifKampanyalar(yerelGun(), user.sube_id).filter((k) => kampanyaUygunMu(k, urun)).map((k) => k.id));
+      const satirlar = sonuc.satirlar.filter((r) => uyan.has(Number(String(r[0]).replace(/\D/g, ''))));
+      return sayfali({ yanit: `${ad}\n${satirlar.length ? `${satirlar.length} kampanya uyuyor.` : 'Bu ürüne ya da kategorisine açık kampanya yok.'}\n${YEREL_NOT}`, ...(satirlar.length && { tablo: { basliklar: sonuc.basliklar, satirlar } }), sayfa: 'kampanyalar' });
+    }
+    if (o.ucFiyat) {
+      if (!erisir('stok.ara')) return kapaliYaniti('Ürün bilgisi');
+      const { pahali, adet } = o.ucFiyat;
+      const satirlar = db.prepare(`SELECT ad, satis_fiyati FROM ilaclar WHERE satis_fiyati > 0 ORDER BY satis_fiyati ${pahali ? 'DESC' : 'ASC'}, ad LIMIT ?`).all(adet);
+      return sayfali({ yanit: `Satış fiyatı en ${pahali ? 'yüksek' : 'düşük'} ürünler\n${satirlar.length ? `En ${pahali ? 'pahalı' : 'ucuz'}: ${satirlar[0].ad}, ${tl(satirlar[0].satis_fiyati)}` : 'Fiyatı yazılı ürün yok.'}\n${YEREL_NOT}`,
+        ...(satirlar.length > 1 && { tablo: { basliklar: ['Ürün', 'Satış fiyatı'], satirlar: satirlar.map((r) => [r.ad, tl(r.satis_fiyati)]) } }), sayfa: 'ilaclar' });
+    }
     if (o.ilki) return ilkiniAc(o.ilki);
     if (o.cok) {
       const yanitlar = [];
@@ -173,7 +223,6 @@ function anlayis({ user, kayit, akis, baglam, araciCalistir, kartlariHazirla, ka
     return o?.once ? okumaYaniti(o) : null;
   }
 
-  const kapaliYaniti = (ne) => ({ yanit: `${ne} için yetkiniz yok. ${user.rol === 'admin' ? 'Asistan izinlerinden bu bölüm kapatılmış.' : 'Gerekirse yöneticinize sorun.'}` });
   async function okumaYaniti(o) {
     const [ilk] = o.secenekler ?? [];
     const hedef = o.yanit && ilk?.soru && okumaAnla(user, ilk.soru, [])?.ad;

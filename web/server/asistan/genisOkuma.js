@@ -53,6 +53,10 @@ const topla = (satirlar, alan) => Math.round(satirlar.reduce((t, r) => t + Numbe
 //  cikar(veri, girdi, user) → satırlar ya da { satirlar, ozet: [[ad, değer, biçim]], not }
 //  donem: dönem girdisi alır (varsayılan dönem adı); urun: ürün numarası ister; saglik/yerel: dış hizmete hiç gitmez
 //  anla: katlanmış (Türkçe harfsiz) cümlede yerel eşleşme; bosYanit: satır yokken yazılacak cümle
+// Dönem yazılmadıysa bütün kayıtlar; yazıldıysa yalnız o günler.
+const TARIH = { type: 'string', minLength: 10, maxLength: 10 };
+const SECMELI_DONEM = { baslangic: { ...TARIH, description: 'İlk gün (YYYY-AA-GG), isteğe bağlı' }, bitis: { ...TARIH, description: 'Son gün (YYYY-AA-GG), isteğe bağlı' } };
+const donemde = (gun, g) => (!g.baslangic || gun >= g.baslangic) && (!g.bitis || gun <= g.bitis);
 const T = [
   // ---- Ürün ve stok ----
   ['stok.hareketler', 'Stok hareketleri', 'Ürünün giriş ve çıkışları', TUMU, 'ilaclar', (g) => `/${g.ilac_id}/hareketler`, { urun: true, sayfa: 'stok',
@@ -76,7 +80,7 @@ const T = [
     cikar: (v) => v.filter((r) => r.kalan_gun >= 0), bosYanit: 'Bu sürede miadı dolacak ürün yok.',
     kolon: [['Ürün', 'ilac_adi'], ['Parti', 'parti_no'], ['SKT', 'skt', 'tarih'], ['Adet', 'miktar', 'sayi'], ['Kalan gün', 'kalan_gun', 'sayi']] }],
   ['stok.miat-gecmis', 'Miadı geçmiş partiler', 'Son kullanma tarihi geçmiş, stokta duran partiler', YONETIM, 'raporlar', () => '/parti-skt?gun=1', { sayfa: 'ilaclar',
-    anla: /(?:miad|miat|skt|son kullan)\w*.*(?:gecmis|gecen|gecti|dolmus|bozul)|(?:gecmis|gecen) (?:miad|miat|skt)/,
+    anla: /(?:miad|miat|skt|son kullan)\w*.*(?:gecmis|gecen|gecti|dolmus|bozul)|(?:gecmis|gecen) (?:miad|miat|skt)|\btarihi (?:gec(?:mis|en|ti)|dol(?:mus|an|du))\b(?!.*(?:fatura|odeme|vade|gorev))/,
     cikar: (v) => v.filter((r) => r.kalan_gun < 0), bosYanit: 'Miadı geçmiş ürün yok.',
     kolon: [['Ürün', 'ilac_adi'], ['Parti', 'parti_no'], ['SKT', 'skt', 'tarih'], ['Adet', 'miktar', 'sayi'], ['Alış değeri', 'alis_degeri', 'tl']] }],
   ['stok.hareketsiz', 'Satılmayan ürünler', 'Stokta olup son 90 günde satılmayan ürünler', YONETIM, 'raporlar', () => '/olu-stok?gun=90', { sayfa: 'stok-analizi',
@@ -161,7 +165,7 @@ const T = [
   ['fatura.detay', 'Fatura ayrıntısı', 'Faturanın toplamı, vadesi, durumu, notu ve satırları', YONETIM, 'faturalar', (g) => `/${g.fatura_id}`, { sayfa: 'faturalar', girdi: { fatura_id: { type: 'integer', minimum: 1, maximum: Number.MAX_SAFE_INTEGER, description: 'Fatura numarası (No)' } }, zorunlu: ['fatura_id'],
     cikar: (v) => ({ satirlar: v.kalemler ?? [], ozet: [['No', v.id], ['Fatura', v.fatura_no], ['Firma', v.tedarikci_ad], ['Tarih', v.tarih, 'tarih'], ['Vade', v.vade_tarihi, 'tarih'], ['Toplam', v.toplam, 'tl'], ['Durum', DURUM[v.durum] ?? v.durum], ['Not', v.notlar]] }),
     kolon: [['Sıra', 'sira'], ['Ürün', 'urun_adi'], ['Miktar', 'miktar', 'sayi'], ['Birim', 'birim_fiyat', 'tl'], ['Tutar', (r) => r.tutar ?? r.net_tutar, 'tl'], ['Bağlı ürün', (r) => r.ilac_adi ?? (r.ilac_id ? '#' + r.ilac_id : null)]] }],
-  ['fatura.stoga-alinmayan', 'Mal kabul kayıtları', 'Stoğa alınan teslimler', YONETIM, 'malKabul', () => '/', { sayfa: 'mal-kabul', anla: /mal kabul\w* (?:liste|kayit|gecmis|neler)|son (?:gelen|teslim)/,
+  ['fatura.stoga-alinmayan', 'Mal kabul kayıtları', 'Stoğa alınan teslimler', YONETIM, 'malKabul', () => '/', { sayfa: 'mal-kabul', anla: /mal kabul\w* (?:liste|kayit|gecmis|neler)|son (?:gelen|teslim)(?! fatura)/,
     cikar: (v) => v.satirlar ?? v, bosYanit: 'Mal kabul kaydı yok.', kolon: [['No', 'id'], ['Tarih', 'tarih', 'zaman'], ['Firma', (r) => r.tedarikci_adi ?? r.firma_adi], ['Fatura', 'fatura_no'], ['Tutar', (r) => r.toplam_tutar ?? r.toplam, 'tl']] }],
   ['fatura.e-arsiv', 'e-Arşiv kayıtları', 'Hazırlanan ve kesilen e-Arşiv faturaları', YONETIM, 'eArsiv', () => '/', { sayfa: 'e-arsiv', anla: /e ?arsiv/, bosYanit: 'e-Arşiv kaydı yok.',
     cikar: (v) => { const s = v.satirlar ?? v; return { satirlar: s, ozet: [['Taslak', s.filter((r) => /taslak|hazir|bekli/.test(r.durum ?? '')).length, 'sayi']] }; },
@@ -169,7 +173,7 @@ const T = [
   ['tedarikci.bilgi', 'Tedarikçi bilgisi', 'Firmanın yetkilisi, telefonu ve vade günü', TUMU, 'tedarikciler', () => '/', { sayfa: 'tedarikciler', sorgu: true, firma: true, suzAlan: ['firma_adi'],
     anla: /(?:tel(?:efon)?u?|numara\w*|yetkili\w*|mail\w*|iletisim\w*)\b/, cikar: (v) => v, bosYanit: 'Bu adda bir tedarikçi yok.',
     kolon: [['No', 'id'], ['Firma', 'firma_adi'], ['Yetkili', 'yetkili', 'kisi'], ['Telefon', 'telefon', 'tel'], ['Vade günü', 'vade_gun', 'sayi']] }],
-  ['odeme.cekler', 'Çek ve senetler', 'Alınan ve verilen çek/senetlerin vadesi', YONETIM, 'cekSenet', () => '/', { sayfa: 'cek-senet', anla: /\b(?:cek|senet)(?:ler\w*|im\w*|i|in)?\b(?!tik|ild)/, bosYanit: 'Kayıtlı çek ya da senet yok.',
+  ['odeme.cekler', 'Çek ve senetler', 'Alınan ve verilen çek/senetlerin vadesi', YONETIM, 'cekSenet', () => '/', { sayfa: 'cek-senet', anla: /(?<!\d[\d.,]*(?: ?(?:tl|lira|kutu|tane|adet))?[a-z]{0,3} )\b(?:cek|senet)(?:ler\w*|im\w*|i|in)?\b(?!tik|ild)/, bosYanit: 'Kayıtlı çek ya da senet yok.',
     cikar: (v) => v.belgeler ?? [], kolon: [['No', 'id'], ['Tür', (r) => (r.tur === 'senet' ? 'Senet' : 'Çek')], ['Yön', (r) => (r.yon === 'verilen' ? 'Verilen' : 'Alınan')], ['Taraf', 'taraf', 'kisi'], ['Tutar', 'tutar', 'tl'], ['Vade', 'vade_tarihi', 'tarih'], ['Durum', durum('durum')]] }],
   ['banka.bekleyen', 'Eşleşmeyen banka hareketleri', 'Banka hesaplarında eşleştirme bekleyen hareket sayısı', YONETIM, 'banka', () => '/hesaplar', { sayfa: 'banka-mutabakati', anla: /banka\w*/, bosYanit: 'Tanımlı banka hesabı yok.',
     cikar: (v) => ({ satirlar: v, ozet: [['Eşleşmeyen hareket', topla(v, 'bekleyen'), 'sayi']] }), kolon: [['Hesap', 'ad'], ['Eşleşmeyen', 'bekleyen', 'sayi']] }],
@@ -213,12 +217,12 @@ const T = [
     cikar: (v) => v.filter((r) => r.durum !== 'tamamlandi'), kolon: [['No', 'id'], ['Görev', 'baslik'], ['Öncelik', (r) => ({ dusuk: 'Düşük', orta: 'Orta', yuksek: 'Yüksek' }[r.oncelik])], ['Atanan', 'atanan_adi', 'kisi']] }],
   ['not.liste', 'Vardiya notları', 'Vardiya defterindeki notlar', TUMU, 'vardiyalar', () => '/notlar', { sayfa: 'vardiya', anla: /vardiya not|\bnotlar(?:i|im)?\b|devir not/, bosYanit: 'Vardiya notu yok.',
     cikar: (v) => v.satirlar ?? v, kolon: [['No', 'id'], ['Not', 'metin'], ['Tamamlandı', 'tamamlandi', 'evet']] }],
-  ['vardiya.liste', 'Vardiya çizelgesi', 'Bir günde kimin hangi saatte çalıştığı', TUMU, 'vardiyalar', (g) => `/?hafta=${g.tarih}`, { sayfa: 'vardiya', girdi: { tarih: { type: 'string', minLength: 10, maxLength: 10, description: 'Gün (YYYY-AA-GG)' } }, zorunlu: ['tarih'], hazirla: (d) => ({ tarih: d?.baslangic ?? yerelGun() }),
+  ['vardiya.liste', 'Vardiya çizelgesi', 'Bir günde kimin hangi saatte çalıştığı', TUMU, 'vardiyalar', (g) => `/?hafta=${g.tarih}`, { sayfa: 'vardiya', girdi: { tarih: { type: 'string', minLength: 10, maxLength: 10, description: 'Gün (YYYY-AA-GG)' }, bitis: { ...SECMELI_DONEM.bitis, description: 'Aynı haftadaki son gün (YYYY-AA-GG), isteğe bağlı' } }, zorunlu: ['tarih'], hazirla: (d) => ({ tarih: d?.baslangic ?? yerelGun() }),
     anla: /vardiya\w*|kim(?:ler)? (?:calis|gel|var)|calisan kim|mesai/, bosYanit: 'Bu gün için vardiya yazılmamış.',
-    cikar: (v, g) => v.vardiyalar.filter((r) => r.tarih === g.tarih).map((r) => ({ ...r, ad: v.personel.find((p) => p.id === r.kullanici_id)?.ad_soyad })),
+    cikar: (v, g) => v.vardiyalar.filter((r) => r.tarih >= g.tarih && r.tarih <= (g.bitis ?? g.tarih)).map((r) => ({ ...r, ad: v.personel.find((p) => p.id === r.kullanici_id)?.ad_soyad })),
     kolon: [['Gün', 'tarih', 'tarih'], ['Çalışan', 'ad', 'kisi'], ['Başlangıç', 'baslangic'], ['Bitiş', 'bitis']] }],
-  ['nobet.liste', 'Nöbet günleri', 'Kayıtlı nöbet günleri', TUMU, 'nobetler', () => '/', { sayfa: 'nobetler', anla: /nobet\w*/, bosYanit: 'Bugünden sonra kayıtlı nöbet yok.',
-    cikar: (v) => v.filter((r) => r.tarih >= yerelGun()).sort((a, b) => a.tarih.localeCompare(b.tarih)), kolon: [['Gün', 'tarih', 'tarih'], ['Hafta günü', (r) => new Date(r.tarih + 'T12:00:00Z').toLocaleDateString('tr-TR', { weekday: 'long', timeZone: 'UTC' })], ['Not', 'notlar']] }],
+  ['nobet.liste', 'Nöbet günleri', 'Kayıtlı nöbet günleri', TUMU, 'nobetler', (g) => `/?baslangic=${g.baslangic ?? yerelGun()}&bitis=${g.bitis ?? '9999-12-31'}`, { sayfa: 'nobetler', girdi: SECMELI_DONEM, anla: /nobet\w*/, bosYanit: (g) => (g.baslangic ? 'Bu dönemde kayıtlı nöbet yok.' : 'Bugünden sonra kayıtlı nöbet yok.'),
+    cikar: (v, g) => v.filter((r) => (g.baslangic ? donemde(r.tarih, g) : r.tarih >= yerelGun())).sort((a, b) => a.tarih.localeCompare(b.tarih)), kolon: [['Gün', 'tarih', 'tarih'], ['Hafta günü', (r) => new Date(r.tarih + 'T12:00:00Z').toLocaleDateString('tr-TR', { weekday: 'long', timeZone: 'UTC' })], ['Not', 'notlar']] }],
   // ---- Kişiler: adlar ekranda açık, dış hizmete yer tutucuyla ----
   ['veresiye.liste', 'Veresiye borçluları', 'Borcu olan müşteriler ve bakiyeleri', TUMU, 'veresiye', () => '/', { sayfa: 'veresiye', bosYanit: 'Veresiye borcu olan müşteri yok.',
     anla: /veresiye\w* (?:liste|kimler|defter|dokum)|kim(?:ler|lerin|in|de)? .*(?:borclu|borcu var|veresiye)|veresiye\w* .*(?:olan(?:lar)? kim|kac kisi|kac musteri)|borclu musteri|bana borcu olan/,
@@ -229,8 +233,8 @@ const T = [
     cikar: (v) => ({ satirlar: [], ozet: [['Müşteri', v.ad_soyad, 'kisi'], ['Telefon', v.telefon, 'tel'], ['Veresiye borcu', v.veresiye_bakiyesi, 'tl'], ['Puan', v.puan, 'sayi']] }), kolon: [] }],
   ['musteri.ara', 'Müşteri ara', 'Ad, telefon ya da TC ile müşteri', TUMU, 'musteriler', (g) => `/?q=${enc(g.sorgu)}`, { sayfa: 'musteriler', sorgu: 'zorunlu', yerel: true, bosYanit: 'Bu bilgiyle kayıtlı müşteri yok.',
     cikar: (v) => v.satirlar ?? v, kolon: [['No', 'id'], ['Müşteri', 'ad_soyad', 'kisi'], ['Telefon', 'telefon', 'tel']] }],
-  ['musteri.aldiklari', 'Müşterinin aldığı ürünler', 'Müşterinin satın aldığı ürünler', YONETIM, 'musteriler', (g) => `/${g.musteri_id}/satislar`, { sayfa: 'hasta-takip', musteri: true, saglik: true, bosYanit: 'Bu müşteriye kayıtlı satış yok.',
-    cikar: (v, _g, user) => urunleriEkle(v.filter((r) => r.sube_id === user.sube_id)), kolon: [['Tarih', 'tarih', 'zaman'], ['Ürün', 'ad'], ['Adet', 'adet', 'sayi']] }],
+  ['musteri.aldiklari', 'Müşterinin aldığı ürünler', 'Müşterinin satın aldığı ürünler', YONETIM, 'musteriler', (g) => `/${g.musteri_id}/satislar`, { sayfa: 'hasta-takip', girdi: SECMELI_DONEM, musteri: true, saglik: true, bosYanit: 'Bu müşteriye kayıtlı satış yok.',
+    cikar: (v, g, user) => urunleriEkle(v.filter((r) => r.sube_id === user.sube_id && donemde(yerelGunu(r.tarih), g))), kolon: [['Tarih', 'tarih', 'zaman'], ['Ürün', 'ad'], ['Adet', 'adet', 'sayi']] }],
   ['istek.liste', 'İstek defteri', 'Müşterilerin istediği, açık kayıtlar', TUMU, 'istekler', () => '/?durum=acik', { sayfa: 'istekler', anla: /istek (?:defter|liste)|istekler|ne istemis|istenen urun/, bosYanit: 'Açık istek yok.',
     cikar: (v) => v.satirlar ?? v, kolon: [['No', 'id'], ['Ürün', 'urun_adi'], ['Adet', 'adet', 'sayi'], ['İsteyen', 'musteri_adi', 'kisi'], ['Stok', 'stok', 'sayi']], saglik: true }],
   ['musteri.emanetler', 'Emanetler', 'Emanet verilen ve alınan ürünler', YONETIM, 'emanetler', () => '/', { sayfa: 'emanetler', anla: /emanet\w*/, bosYanit: 'Açık emanet yok.', saglik: true,
@@ -258,7 +262,6 @@ function urunleriEkle(satislar) {
   return satislar.filter((s) => !s.iptal_tarihi).slice(0, EN_COK).flatMap((s) => al.all(s.id).map((k) => ({ ...k, tarih: s.tarih })));
 }
 
-const TARIH = { type: 'string', minLength: 10, maxLength: 10 };
 const GENIS = new Map(T.map(([ad, baslik, aciklama, roller, rota, yol, ek]) => [ad, { ad, baslik, aciklama, roller, rota, yol, ...ek }]));
 
 function girdiSemasi(t) {
@@ -290,7 +293,7 @@ async function genisOku(t, user, girdi, firmaUyar) {
   }
   const deger = (r, alan) => (typeof alan === 'function' ? alan(r, veri) : r[alan]);
   const goster = satirlar.slice(0, EN_COK);
-  return { baslik: t.baslik, bosYanit: t.bosYanit ?? 'Kayıt yok.', ...(t.donem && { donem: girdi.baslangic === girdi.bitis ? gunTr(girdi.bitis) : `${gunTr(girdi.baslangic)} – ${gunTr(girdi.bitis)}` }),
+  return { baslik: t.baslik, bosYanit: (typeof t.bosYanit === 'function' ? t.bosYanit(girdi) : t.bosYanit) ?? 'Kayıt yok.', ...(t.donem && { donem: girdi.baslangic === girdi.bitis ? gunTr(girdi.bitis) : `${gunTr(girdi.baslangic)} – ${gunTr(girdi.bitis)}` }),
     ozet: ozet.map(([ad, d, bicim]) => ({ ad, deger: yaz(d, bicim), ...(['kisi', 'tel'].includes(bicim) && { kisi: bicim }) })),
     basliklar: t.kolon.map(([ad]) => ad), kisiSutunlari: t.kolon.flatMap(([, , b], i) => (['kisi', 'tel'].includes(b) ? [[i, b]] : [])),
     satirlar: goster.map((r) => t.kolon.map(([ad, alan, bicim]) => (kor && ad === 'Stok' ? '—' : yaz(deger(r, alan), bicim)))), toplam: satirlar.length };

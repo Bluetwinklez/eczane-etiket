@@ -3,7 +3,8 @@ const { GENIS } = require('./genisOkuma');
 const { urunAra, yazimFarki } = require('./aracKaydi');
 const { sonUrun } = require('./urunSec');
 const { yerelGun } = require('../zaman');
-const { duz, kesmesiz, donemCoz, gunEkle, kisiBul, firmaBul, sayilariCevir } = require('./dil');
+const { db } = require('../db');
+const { duz, kesmesiz, donemCoz, yakinDonem, gunEkle, kisiBul, firmaBul, sayilariCevir } = require('./dil');
 
 // Sık geçen konu kelimeleri: bir harfi yanlış yazılmışsa düzeltilir ("hareketlrini", "kampnya").
 const KONU = ['hareketlerini', 'hareketleri', 'muadili', 'kampanya', 'kampanyalar', 'emanette', 'emanetler', 'nobet', 'nobetler', 'vardiya', 'transfer', 'hatirlatma', 'bildirim', 'bildirimler',
@@ -20,12 +21,17 @@ function varsayilanDonem(ad) {
 }
 
 // Müşteri soruları: yalnız bu ekranda yanıtlanır, dış hizmete gitmez.
+const musteriTelefonlari = () => db.prepare("SELECT telefon FROM musteriler WHERE telefon IS NOT NULL AND telefon <> ''").all().map((r) => r.telefon);
 function kisiSorusu(user, m, d) {
   const rakam = m.replace(/[\s.()-]/g, '');
   const kimlik = /(?<!\d)[1-9]\d{10}(?!\d)/.exec(rakam)?.[0];
   const telefon = /(?<!\d)(?:\+?90)?0?5\d{9}(?!\d)/.exec(rakam)?.[0];
   if (kimlik && !/^90/.test(kimlik) && /\b(?:tc|kimin|kim|hasta|recete|musteri)\w*/.test(d)) return { ad: 'musteri.ara', girdi: { sorgu: kimlik } };
-  if (telefon && /\b(?:kimin|kim|numara|musteri|ara|tel)\w*/.test(d)) return { ad: 'musteri.ara', girdi: { sorgu: /(?:\+?90[\s.-]?)?\(?0?5\d{2}\)?[\s.-]?\d{3}[\s.-]?\d{2}[\s.-]?\d{2}/.exec(m)?.[0] ?? telefon } };
+  if (telefon && /\b(?:kimin|kim|numara|musteri|ara|tel)\w*/.test(d)) {
+    // Kayıttaki yazım farklı olabilir ("0532 111 22 33", "+90532…"): rakamlar karşılaştırılır, arama kayıttaki yazımla yapılır.
+    const kayitli = musteriTelefonlari().find((t) => t.replace(/\D/g, '').slice(-10) === telefon.slice(-10));
+    return { ad: 'musteri.ara', girdi: { sorgu: kayitli ?? telefon } };
+  }
   const konu = [
     [/\bborc\w*|\bveresiye\w*|\bhesab\w*|\bbakiye\w*/, 'veresiye.hesap'],
     [/\b(?:ilac\w*|urun\w*|ne)\b.*(?:kullan|al(?:mis|iyo|di)|satin)|\baldi(?:gi|klari)\w*|\brecete\w*/, 'musteri.aldiklari'],
@@ -35,7 +41,9 @@ function kisiSorusu(user, m, d) {
   const { tam, adaylar } = kisiBul(m);
   if (!tam.length && !adaylar.length) return null;
   if (!tam.length && firmaBul(m).length) return null;
-  if (tam.length === 1) return { ad: konu[1], girdi: { musteri_id: tam[0].id } };
+  // "Ayşe Yılmaz geçen ay ne aldı": yalnız o dönem.
+  const donem = konu[1] === 'musteri.aldiklari' ? donemCoz(m) : null;
+  if (tam.length === 1) return { ad: konu[1], girdi: { musteri_id: tam[0].id, ...(donem && aralik(donem)) }, etiket: donem?.etiket };
   if (tam.length > 1) return { cok: tam.slice(0, 5).map((k) => ({ ad: konu[1], girdi: { musteri_id: k.id } })) };
   const SONEK = { 'veresiye.hesap': 'borcu ne', 'musteri.aldiklari': 'hangi ilaçları almış', 'musteri.bilgi': 'telefonu ne' }[konu[1]];
   // Tek aday olsa bile yalnız ön ad yazıldıysa kişi tahmin edilmez.
@@ -48,14 +56,16 @@ function ozelSoru(user, m, d, donem, onceki) {
   if (/\b(?:hava|yagmur|sicak mi|kar yag)\w*/.test(d) && /\b(?:nasil|olcak|olacak|durumu|yagacak|yagcak)\b/.test(d) && !/dolap/.test(d)) return sor('Hava durumu bilgisi programda yok. Eczanenin stok, satış, fatura ve görev kayıtlarını sorabilirsiniz.');
   // Başka şube: asistan yalnız oturumun şubesini okur; öteki şubenin rakamı hiçbir yanıtta geçmez.
   if ((g = /\b(tum|butun|diger|oteki|baska|her|hepsi|[a-z]+) sube(?:ler\w*|si\w*|de\w*|nin|ye)?\b/.exec(d)) && !/^(?:bu|bizim|kendi|hangi|kac|yeni|bir|toplam|ve|ile)$/.test(g[1])) {
-    const kendi = duz(require('../db').db.prepare('SELECT ad FROM subeler WHERE id = ?').get(user.sube_id)?.ad ?? '').split(' ');
+    const kendi = duz(db.prepare('SELECT ad FROM subeler WHERE id = ?').get(user.sube_id)?.ad ?? '').split(' ');
     if (!kendi.includes(g[1])) return sor('Yalnız oturumunuzun açık olduğu şubenin kayıtlarını okuyabilirim. Öteki şube için üst menüden o şubeye geçin ya da şube ekranlarını kullanın.', null, 'subeler');
   }
   if (/\bzam gun\w*/.test(d)) return sor('Zam günü hazırlık listesi kendi ekranında tutulur; ürünleri ve etiketleri oradan hazırlayabilirsiniz.', null, 'zam-gunu');
   const giderSoru = duzelt(donem?.kalan ?? d);
-  if (/\bgider\w* topla|\btoplam gider|\bne kadar gider/.test(d) || /^(?:gider|masraf)(?:l[ae]r\w*|im\w*|i|imiz)?$/.test(temiz(giderSoru.replace(/\b(?:benim|bizim|toplam\w*|durum\w*)\b/g, ' ')))
+  if (/\bgider\w* topla|\btoplam gider|\b(?:ne kadar|kac (?:para|lira|tl)) (?:gider|masraf|harca)|\b(?:gider|masraf)\w* (?:yap|et|ol)(?:tik|tim|mis|du|tu|ti)\w*/.test(d) || /^(?:gider|masraf)(?:l[ae]r\w*|im\w*|i|imiz)?$/.test(temiz(giderSoru.replace(/\b(?:benim|bizim|toplam\w*|durum\w*)\b/g, ' ')))
     || (/\b(?:kira|elektrik|dogalgaz|internet|maas|vergi|kargo)\w*/.test(d) && /\b(?:ne kadar|kac (?:lira|para|tl))\b/.test(d) && /\bode(?:dik|dim|mis)/.test(d))) {
     const ay = (donem?.baslangic ?? yerelGun()).slice(0, 7);
+    // Yazılan tarihler ve birden çok ayı kapsayan dönem ay toplamıyla yanıtlanamaz; giderler gün gün toplanır.
+    if (donem && !donem.ileri && (donem.yazili || donem.bitis.slice(0, 7) !== ay)) return { giderAra: { ...aralik(donem), etiket: donem.etiket } };
     // Gider toplamı ay olarak tutulur; başka bir dönem sorulduysa rakamın ay toplamı olduğu yazılır.
     const tamAy = !donem || (donem.baslangic.endsWith('-01') && donem.bitis.slice(0, 7) === ay && / ay$|^\p{L}+ \d{4}$/u.test(donem.etiket));
     return { ad: 'gider.ozet', girdi: { ay }, etiket: tamAy ? donem?.etiket : undefined, ...(!tamAy && { ek: ' Giderler ay olarak toplanır; bu, ayın tamamının toplamıdır.' }) };
@@ -64,7 +74,7 @@ function ozelSoru(user, m, d, donem, onceki) {
   if (/\bsiparis\w*/.test(d) && /\b(?:ver|gec|et)(?:dik|dim|mistik|mistim|misiz|digimiz|digim|tik|tigimiz|tim)\w*|\bverilen\b/.test(d) && !/\bkac\b/.test(d)) {
     const firmalar = firmaBul(m);
     if (firmalar.length === 1) {
-      const s = require('../db').db.prepare('SELECT id FROM siparisler WHERE sube_id = ? AND tedarikci_id = ? ORDER BY id DESC LIMIT 1').get(user.sube_id, firmalar[0].id);
+      const s = db.prepare('SELECT id FROM siparisler WHERE sube_id = ? AND tedarikci_id = ? ORDER BY id DESC LIMIT 1').get(user.sube_id, firmalar[0].id);
       return s ? { ad: 'siparis.detay', girdi: { siparis_id: s.id }, ek: ' Bu firmaya verilen en son sipariştir.' } : { ad: 'siparis.liste', girdi: {}, ek: ` ${firmalar[0].ad} için kayıtlı sipariş yok.` };
     }
   }
@@ -87,9 +97,9 @@ function ozelSoru(user, m, d, donem, onceki) {
   }
   if (/\bdiyabet|\btansiyon|\bkolesterol|\bagri kesici|\bantibiyotik/.test(d) && /\braf|\bnerede|\bnerde|\bvar ?mi/.test(d)) return sor('Ürünleri hastalığa göre süzemiyorum. Ürünün ya da etken maddenin adını yazarsanız rafını ve stoğunu söylerim.', null, 'ilaclar');
   // "sel2026001 faturasını bul", "f5 faturasını özetle"
-  if (/\bfatura\w*|\bvade\w*/.test(d) && !/\bkac|\bne kadar/.test(d) && (g = (kesmesiz(m).match(/[\p{L}\d-]+/gu) ?? []).find((k) => k.length >= 4 && /\d/.test(k) && !/^20\d\d$/.test(k)))) {
+  if (/\bfatura\w*|\bvade\w*/.test(d) && (!/\bkac|\bne kadar/.test(d) || /\b[a-z]+\d/.test(d)) && (g = (kesmesiz(m).match(/[\p{L}\d-]+/gu) ?? []).find((k) => k.length >= 4 && /\d/.test(k) && !/^20\d\d$/.test(k)))) {
     const no = duz(g).toUpperCase();
-    const f = require('../db').db.prepare("SELECT id FROM faturalar WHERE sube_id = ? AND fatura_no IS NOT NULL AND (UPPER(fatura_no) = ? OR ? LIKE UPPER(fatura_no) || '%') ORDER BY id DESC LIMIT 1").get(user.sube_id, no, no);
+    const f = db.prepare("SELECT id FROM faturalar WHERE sube_id = ? AND fatura_no IS NOT NULL AND (UPPER(fatura_no) = ? OR ? LIKE UPPER(fatura_no) || '%') ORDER BY id DESC LIMIT 1").get(user.sube_id, no, no);
     if (f) return { ad: 'fatura.detay', girdi: { fatura_id: f.id } };
     if (/\bfatura/.test(d) && !/lira|\btl\b/.test(d)) return sor(`“${g}” numaralı bir fatura bulamadım. Numarayı kontrol edin ya da Faturalar ekranında arayın.`, null, 'faturalar');
   }
@@ -104,12 +114,76 @@ function ozelSoru(user, m, d, donem, onceki) {
   return null;
 }
 
+// Cümlede adı geçen ürünler; benzer yazım, etken madde ya da kategori rastlantısı sayılmaz.
+const SORU_SOZU = /\b(?:sat\w*|ciro\w*|kac\w*|para\w*|lira\w*|tl|ne|kadar|kar|kari\w*|karim\w*|et(?:tik|tim|mis\w*)|yap(?:tik|tim|mis\w*)|kazan\w*|toplam\w*|kampanya\w*|indirim\w*|ol(?:du|mus)\w*|bugun\w*|gecti|gitti|cikti|adedi|kalem\w*|musteri\w*|kisi\w*|nakit\w*|kart\w*|gun\w*|hafta\w*|bizim|hic|urunler\w*)\b/g;
+function adiGecenUrunler(user, k) {
+  const soz = temiz(k.replace(SORU_SOZU, ' ')).replace(/\b(\d+)(?:[dt]en|[dt]an|[dt]e|[dt]a|y?[iu]n?|y?[ea])\b/g, '$1');
+  if (soz.length < 3) return [];
+  const uyan = (x) => adiUyan(urunAra(user, x), x).filter((r) => !r.yakin);
+  return [uyan(soz), ...soz.split(' ').filter((x) => x.length >= 4).map(uyan)].find((x) => x.length) ?? [];
+}
+
+// Sık sorulan ama tek araçla yanıtlanmayan ya da dönemi, ürünü, firması ayrıca okunması gereken sorular.
+function kalipSoru(user, m, d, donem) {
+  const k = donem ? duzelt(donem.kalan) : d;
+  const urunlu = (isle, soru) => {
+    const u = adiGecenUrunler(user, k);
+    if (!u.length) return null;
+    return u.length > 1 ? sor('Hangi ürün?', u.slice(0, 5).map((x) => [x.ad, soru(x.ad)]), 'ilaclar') : isle(u[0]);
+  };
+  const donemSozu = donem?.etiket ?? '';
+  // "calpolden dün ne kadar kâr ettik": ürünün kendi kârı.
+  if (/\b(?:kar|kari|karimiz|karliligi)\b/.test(k) && /\b(?:ne|kac)\b/.test(k) && !/\b(?:hangi|en)\b/.test(k)) {
+    const y = urunlu((u) => ({ urunKari: { ad: u.ad, ...aralik(donem ?? varsayilanDonem('bu_ay')), etiket: donem?.etiket } }), (ad) => `${ad} ${donemSozu} ne kadar kâr ettik`);
+    if (y) return y;
+    if (donem?.yazili) return { ad: 'rapor.kar', girdi: aralik(donem), etiket: donem.etiket };
+  }
+  // "dün kaç tane calpol sattık": sayı sözü ile fiilin arasında ürün adı var.
+  if (/\bkac (?:tane |adet |kutu )?(?!sat)\w+.* (?:sat(?:t|il)\w*|gitti|cikti)|\bsat\w*/.test(k) && /\bkac\b|\bne kadar\b|\bciro/.test(k) && !/\b(?:kaca|en cok|kart\w*|nakit\w*|musteri\w*|fiyat\w*)\b/.test(k) && !donem?.ileri) {
+    const y = urunlu((u) => ({ ad: 'satis.urun-adedi', girdi: { ilac_id: u.id, ...aralik(donem ?? varsayilanDonem('bu_ay')) }, urun: u.ad, etiket: donem?.etiket }), (ad) => `${ad} ${donemSozu} kaç tane sattık`);
+    if (y) return y;
+  }
+  // "kirayı ödedik mi", "elektriğe ne kadar ödedik": gider kaydı aranır; firma ve fatura ödemesi değildir.
+  let g = /\b(kira|elektri[kg]|su|dogal ?gaz|internet|telefon|maas|vergi|kargo|muhasebe|sigorta|temizlik|yemek)(?:y?[iae]|lar[ia]?|n[ia]|s[iu]n[ia]?|mizi?|miza?)?(?: (?:fatura|para|ucret)\w*)? (?:(?:ne kadar|kac (?:para|lira|tl)) )?(?:ode(?:dik|dim|mis\w*|ndi|nmis)|yat(?:ir(?:dik|dim)|ti))(?: ?m[iu]\w*)?$/.exec(k);
+  if (g && !firmaBul(m).length) return { giderAra: { soz: g[1].replace(/g$/, 'k'), ...aralik(donem ?? varsayilanDonem('bu_ay')), etiket: donem?.etiket ?? 'Bu ay' } };
+  // "son gelen fatura kimden", "alliancedan en son ne aldık", "en son hangi fatura geldi"
+  if (/\b(?:en )?son (?:gelen |giren |alinan )?fatura(?:yi|miz|si)?\b(?!lar)|\ben son (?:hangi |ne )?fatura|\ben son (?:ne|hangi urun\w*) (?:al(?:dik|dim|mis\w*)|geldi)/.test(k) && !/\b(?:odenen|odedi\w*|vade\w*|\d+)\b/.test(k)) {
+    const firmalar = firmaBul(m);
+    if (firmalar.length > 1) return sor('Hangi firma?', firmalar.slice(0, 5).map((f) => [f.ad, `${f.ad} son gelen fatura`]), 'tedarikciler');
+    // Kayıtlı olmayan firma adı yok sayılıp başka firmanın faturası gösterilmez.
+    const ad = temiz(k.replace(/\b(?:en|son|gelen|giren|alinan|fatura\w*|hangi\w*|urun\w*|ne|kimden|kimin|kim|al(?:dik|dim|mis\w*)|geldi|gelmis|firma\w*|depo\w*|bize|biz|goster|ac|nedir|kac\w*|kadar|tutar\w*|icinde|var|neler)\b/g, ' '));
+    if (!firmalar.length && ad.length > 2) return adiGecenUrunler(user, ad).length ? null : { yanit: `“${ad}” adında kayıtlı firma bulamadım. Firmanın kayıttaki adını yazın.`, sayfa: 'tedarikciler' };
+    return firmalar.length || /\bfatura/.test(k) ? { sonFatura: { firma: firmalar[0]?.ad } } : null;
+  }
+  // "ocak nöbetleri", "3 ocak nöbeti kimde": liste sorulan döneme süzülür.
+  if (/\bnobet\w*/.test(d) && !/\bgec(?:mis|e)\b/.test(d)) {
+    const y = yakinDonem(m);
+    if (y) return { ad: 'nobet.liste', girdi: aralik(y), etiket: y.etiket };
+  }
+  if (GENIS.get('rapor.hedef-durumu').anla.test(d)) {
+    const ay = yakinDonem(m)?.baslangic.slice(0, 7);
+    if (ay && ay !== yerelGun().slice(0, 7)) return { hedefAy: ay };
+  }
+  if (GENIS.get('vardiya.liste').anla.test(d) && !/\bnot/.test(d) && donem?.haftaSonu) return { ad: 'vardiya.liste', girdi: { tarih: donem.baslangic, bitis: donem.haftaSonu }, etiket: donem.etiket };
+  if (GENIS.get('vardiya.liste').anla.test(d) && !/\bnot/.test(d) && /^Geçen hafta$|^Gelecek hafta$/.test(donem?.etiket ?? '')) return { ad: 'vardiya.liste', girdi: { tarih: donem.baslangic, bitis: donem.bitis }, etiket: donem.etiket };
+  // "calpolde kampanya var mı": ürünün kendisine ya da kategorisine açılmış kampanya.
+  if (/\bkampanya\w*|\bindirim\w*/.test(k) && /\bvar ?mi|\bne\b|\bhangi|\bkac/.test(k)) {
+    const y = urunlu((u) => ({ urunKampanyasi: { id: u.id, ad: u.ad } }), (ad) => `${ad} için kampanya var mı`);
+    if (y) return y;
+  }
+  g = /^(?:bizim |bizdeki |eczanedeki |stoktaki )?en (pahali|ucuz) (?:(\d{1,2}) )?(?:urun\w*|ilac\w*)(?: (?:ne|nedir|hangisi|kac\w*|goster|listele))*$/.exec(k);
+  if (g) return { ucFiyat: { pahali: g[1] === 'pahali', adet: Math.min(25, Math.max(1, Number(g[2]) || 5)) } };
+  return null;
+}
+
 function okumaAnla(user, metin, onceki = []) {
   const m = sayilariCevir(metin).replace(/[?!.]+$/, '');
   const donem = donemCoz(m);
   const tamD = duzelt(duz(m));
   const kisi = kisiSorusu(user, m, tamD);
   if (kisi) return { ...kisi, once: true };
+  const ek = kalipSoru(user, m, tamD, donem);
+  if (ek) return { ...ek, once: true };
   const ozel = ozelSoru(user, m, tamD, donem, onceki);
   // eski: şube toplamlarının hazır yanıtı varsa o kullanılır; yoksa buraya dönülür.
   if (ozel) return { ...ozel, once: !ozel.eski };
@@ -125,7 +199,7 @@ function okumaAnla(user, metin, onceki = []) {
     }
   }
   // 90 günden eski ya da uzun satış soruları ayrı araçtan okunur.
-  if (donem && !donem.ileri && /\b(?:sat|ciro|kazan)\w*/.test(d) && donem.baslangic < gunEkle(yerelGun(), -89) && !/kar\b/.test(d)) return { ad: 'satis.uzun-donem', girdi: aralik(donem), once: true };
+  if (donem && !donem.ileri && /\b(?:sat|ciro|kazan)\w*/.test(d) && (donem.yazili || donem.baslangic < gunEkle(yerelGun(), -89)) && !/kar\b/.test(d)) return { ad: 'satis.uzun-donem', girdi: aralik(donem), once: true };
 
   const uyan = [...GENIS.values()].filter((t) => t.anla?.test(tamD) && (!t.kosul || t.kosul(donem)));
   for (const t of uyan.sort((a, b) => agirlik(b, tamD) - agirlik(a, tamD))) {

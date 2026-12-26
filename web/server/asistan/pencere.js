@@ -14,7 +14,7 @@ const { degisiklikIsteniyorMu, bekleyenTeklifiOnayliyorMu, hedefSoyleniyorMu, ya
 const { genelAraclar, disNeden } = require('./genelAraclar');
 const { kimlikHaritasi, YER } = require('./kimlikHaritasi');
 const { GENIS } = require('./genisOkuma');
-const { duz, kesmesiz, donemCoz, firmaBul } = require('./dil');
+const { duz, kesmesiz, donemCoz, firmaBul, gunlukSoru } = require('./dil');
 
 const ADIM_SINIRI = 8;
 const kayit = pencereKaydiOlustur();
@@ -987,9 +987,9 @@ function konusmaDili(metin, onceki) {
 // Dönüş: yanıt nesnesi ya da null (yerelde karşılığı yok; serbest sohbet açıksa oraya, değilse kısa yönlendirmeye düşer).
 async function yerelSohbet({ mesajlar, user, ip, eski, yetkiyiDogrula, akis, baglam, kartlariHazirla, kartOlur }) {
   const kullanici = mesajlar.filter((m) => m.role === 'user').map((m) => m.content);
-  const onceki = kullanici.slice(-7, -1).reverse();
+  const onceki = kullanici.slice(-7, -1).reverse().map(gunlukSoru);
   // Yalnız firma adı yazılan takip sorusu ("hedefe") önceki soruyla birlikte okunur.
-  kullanici.push(takipCumlesi(kullanici.pop(), onceki));
+  kullanici.push(gunlukSoru(takipCumlesi(kullanici.pop(), onceki)));
   const erisir = (ad) => {
     try {
       return Boolean(kayit.eris(user, ad));

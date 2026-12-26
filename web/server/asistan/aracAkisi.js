@@ -23,8 +23,12 @@ function sonlandir(onay, durum) {
   delete onay.plan;
 }
 
+const SIRADAN_NEDEN = /(?<![\p{L}\d])(?:müşteri|hasta)(?:miz)? (?:(?:almaktan|satıştan|üründen|ürünü|ürünleri|parasını|kartını|fikrini|geri|hiç|sonradan) )*(?:vazgeçti|vazgecti|istemedi|almadı|beğenmedi|ödemedi|ödeyemedi|gelmedi|caydı|değiştirdi|iade etti|getirdi|verdi)(?![\p{L}\d])/giu;
+
 function kisiselAlanlariDogrula(arac, { baslik, aciklama, notlar, raf_konumu, metin, neden, gerekce, not_metni }) {
   if (arac.kisisel) return;
+  // "müşteri vazgeçti" kimseyi anlatmaz; satış iptalinin sıradan nedenidir. Kişi adı, TC ya da telefon içeren neden yine reddedilir.
+  if (arac.ad === 'satis.iptal' && typeof neden === 'string') neden = neden.replace(SIRADAN_NEDEN, ' ');
   const alanlar = [baslik, aciklama, notlar, raf_konumu, metin, neden, gerekce, not_metni].filter((x) => typeof x === 'string' && x);
   if (!alanlar.length) return;
   const adlar = musteriAdlari();

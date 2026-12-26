@@ -26,9 +26,11 @@ router.get('/', (req, res) => {
     SELECT n.*, s.ad AS sube_adi
     FROM nobetler n
     LEFT JOIN subeler s ON s.id = n.sube_id
-    WHERE n.tarih LIKE ?
+    WHERE n.tarih BETWEEN ? AND ?
   `;
-  const params = [ay + '%'];
+  // Asistan aya sığmayan dönemi de sorar (yılbaşındaki nöbet aralık ayında da görünür).
+  const gun = (v, yok) => (/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(tekMetin(v)) ? tekMetin(v) : yok);
+  const params = [gun(req.query.baslangic, ay + '-01'), gun(req.query.bitis, ay + '-31')];
   if (subeId) {
     sql += ' AND n.sube_id = ?';
     params.push(subeId);
