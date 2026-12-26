@@ -8,6 +8,29 @@ final class SeciciTest: XCTestCase {
         return oge.waitForExistence(timeout: sure) ? oge : nil
     }
 
+    /// SDK 27 yaşam döngüsü için boş bir kurulumda gerçek arayüzü ve aynı çalışan uygulamanın geri dönüşünü denetler.
+    /// Bu test QR eşleştirme, fiziksel kamera veya TestFlight yüklemesi değildir.
+    func testSdk27ColdLaunchAndResume() throws {
+        continueAfterFailure = false
+        let uygulama = XCUIApplication(bundleIdentifier: "com.bluetwinklez.eczam")
+        uygulama.launchArguments = ["-AppleLanguages", "(tr)", "-AppleLocale", "tr_TR"]
+        uygulama.launch()
+        XCTAssertTrue(uygulama.wait(for: .runningForeground, timeout: 30), "Uygulama ilk açılışta ön plana gelmedi")
+        let web = uygulama.webViews.firstMatch
+        XCTAssertTrue(web.waitForExistence(timeout: 40), "Uygulamanın WebView'ı açılmadı")
+        let qr = web.descendants(matching: .any).matching(NSPredicate(format: "label MATCHES[c] %@", ".*Bağlantı QR kodunu okut.*")).firstMatch
+        XCTAssertTrue(qr.waitForExistence(timeout: 40), "Yerel bağlantı ekranı boş veya QR düğmesi görünmüyor")
+
+        XCUIDevice.shared.press(.home)
+        let arkaPlan = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            uygulama.state == .runningBackground || uygulama.state == .runningBackgroundSuspended
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [arkaPlan], timeout: 20), .completed, "Uygulama arka plana geçmedi veya kapandı")
+        uygulama.activate()
+        XCTAssertTrue(uygulama.wait(for: .runningForeground, timeout: 30), "Uygulama arka plandan dönmedi")
+        XCTAssertTrue(qr.waitForExistence(timeout: 30), "Dönüşte bağlantı ekranı kayboldu")
+    }
+
     func testGaleridenSec() throws {
         continueAfterFailure = false
         let uygulama = XCUIApplication(bundleIdentifier: "com.bluetwinklez.eczam")

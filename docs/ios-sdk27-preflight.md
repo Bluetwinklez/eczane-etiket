@@ -1,0 +1,7 @@
+# iOS 27 preflight (no signing or upload)
+
+Apple accepted earlier Eczam v1.14.141 and Anthracite 1.2 uploads but reported ITMS-90725 against SDK 26.5. [April 2027 submission rules](https://developer.apple.com/app-store/submitting/) require SDK 27+; [GitHub xcode-27](https://github.blog/changelog/2026-10-15-xcode-27-runner-image-generally-available/) is the first-party ARM runner. This is a test, not a present store rejection or a phone failure.
+
+Baseline v1.14.146: current Capacitor 9.2; source Info.plist has UIMainStoryboardFile but no UIApplicationSceneManifest. Existing AppDelegate forwards URL, universal link and notification events and contains the custom bridge. Do not replace it speculatively. The preflight uses the existing simulator test target, verifies actual SDK/runtime, compiled bundle and minimum version, and requires a fresh local QR connection screen on cold launch and after actual background/resume. It separately checks the compiled scene manifest even if the UI test fails. No signing key, upload, store release or physical device. It does not test actual QR pairing, camera, remote HTTPS, authenticated session recovery, or existing user data; those need a subsequent full synthetic simulator scenario and physical device as appropriate.
+
+GitHub job results are pending until actual execution. Linux static check: YAML parsed and every shell block passed bash -n; Swift/iOS compile requires Xcode runner. No application source or release version changed. Draft only.
