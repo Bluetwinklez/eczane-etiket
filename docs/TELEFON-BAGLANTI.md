@@ -23,7 +23,11 @@ Safari’de güvenli bağlantı (HTTPS) ve barkod kamerası için eczanenizin Ec
 
 **Ortak (Genel)** ağı Windows daha sıkı korur. **Bağlantı denetimi** erişim sorunu gösterirse, yalnızca güvendiğiniz eczane ağında **Windows Ayarları → Ağ ve İnternet → Wi-Fi veya Ethernet → Bağlı ağın özellikleri** yolundan **Özel**’i seçebilirsiniz. **Yeniden denetle**’ye basın. Eczam güvenlik duvarı kuralı eksikse, kurulum klasöründeki `eczam-guvenlik-duvari.bat` dosyasını yönetici olarak çalıştırıp yeniden denetleyin. [Microsoft’un ağ profili adımları](https://support.microsoft.com/tr-tr/windows/experience/connectivity-networking/essential-network-settings-and-tasks-in-windows)
 
-**Modemde sabit adres (isteğe bağlı).** Bilgisayarın adresi sık değişiyorsa modemin **Adres ayırma** veya **DHCP rezervasyonu** bölümünde, bağlı cihazlar listesinden eczane bilgisayarını seçip mevcut adresini ayırın. Menü adı modeme göre değişebilir. Ardından **Telefonu Bağla** ekranında adresi yeniden denetleyin.
+**Modemde sabit adres (isteğe bağlı).** Bilgisayarın adresi sık değişiyorsa modemin **Adres ayırma** veya **DHCP rezervasyonu** bölümünde, bağlı cihazlar listesinden eczane bilgisayarını seçip mevcut adresini ayırın. Menü adı modeme göre değişebilir. Ardından **Telefonu Bağla** ekranında adresi yeniden denetleyin. Modemin adresi (ağ geçidi) ve bilgisayarın IP ve MAC adresi aynı ekrandaki **Ağ ayarları** bölümünde yazar. Wi-Fi kullanıyorsanız Windows’taki **Rastgele donanım adresleri** bu ağ için kapalı olmalı.
+
+**Windows’ta elle sabit adres (ikinci yol).** Modemde adres ayıramıyorsanız önce ekrandaki değerleri ve DNS sunucularını not alın. **Windows Ayarları → Ağ ve İnternet → Ethernet veya Wi-Fi → Bağlı ağın özellikleri → IP ataması → Düzenle → El ile → IPv4** yolundan aynı değerleri girin. Modem bu adresi başka cihaza da verirse ikisi çakışır. Sorun olursa aynı yerden **Otomatik (DHCP)** seçin.
+
+Eczam ağ profilini ve adresi yalnız okur, değiştirmez.
 
 ## Sorun giderme
 
@@ -36,7 +40,7 @@ Safari’de güvenli bağlantı (HTTPS) ve barkod kamerası için eczanenizin Ec
 | Adres listesi boş | Eczam dinlemiyor veya ağ bağlantısı yok | Bilgisayarın ağını kontrol edin, Eczam’ı yeniden açıp denetleyin. |
 | Adres var ama açılmıyor | Windows ağı veya Eczam kuralı | Bağlantı denetiminde ağ profilini ve güvenlik duvarı kuralını kontrol edin. |
 | Safari güven uyarısı veriyor | Sertifikaya güven verilmedi veya adres uyuşmuyor | Sertifika adımlarını kontrol edin. Gerekirse Eczam’ı yeniden açıp uyumlu HTTPS adresini seçin. |
-| Kayıtlı adres açılamıyor | Bilgisayarın adresi değişmiş olabilir | Yeniden denetleyin ve güncel QR kodunu okutun. |
+| Kayıtlı adres açılamıyor | Bilgisayarın adresi değişmiş olabilir | Yeniden denetleyin ve güncel QR kodunu okutun. Sık oluyorsa modemde adresi ayırın. |
 
 ## Hat C — 20 dakikalık deneme (8 adım)
 
