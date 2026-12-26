@@ -484,8 +484,13 @@ body:has(#content :is(#fa-form, .ayar-duzen)) #content { overflow: visible; }
 .g-saatler { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 8px; align-items: center; flex: 0 1 300px; min-width: 250px; }
 .g-saatler input { width: 100%; min-width: 0; margin: 0; }
 #fatura-ogrenme { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--ez-border); }
-#fatura-ogrenme > label { display: inline-block; margin: 0 8px 0 0; }
-#fatura-yz-kullanim form { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 8px 16px; align-items: end; }
+.ayar-satir-ici { display: inline-block; margin: 0 8px 0 0; }
+/* Kısa iki asistan ayarı yan yana; kart gizliyken ya da dar ekranda alt alta */
+@media (min-width: 1100px) {
+  #ayar-grup-yapay-zeka:not([hidden]) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 24px; }
+  #ayar-grup-yapay-zeka > :not(#asistan-serbest-kart, #asistan-kucuk-kart) { grid-column: 1 / -1; }
+}
+#fatura-yz-kullanim form { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 8px 16px; align-items: end; }
 #fatura-yz-kullanim form button { justify-self: start; }
 [data-pano="banko"] :is(.gorunum-cubugu, .kurulum-karti) { display: none; }
 .eslesme-bildirim { display: flex; align-items: center; gap: 12px; pointer-events: auto; }
@@ -493,3 +498,10 @@ body:has(#content :is(#fa-form, .ayar-duzen)) #content { overflow: visible; }
 .kabuk button.zil-oge { width: 100%; margin: 0; border-width: 0 0 1px; border-radius: 0; background: none; color: inherit; font: inherit; text-align: left; justify-content: flex-start; }
 /* Kasada bildirim boş başlık satırına oturur; ödeme panelini örtmez */
 body:has(#content .satis-ekran) .eslesme-bildirim { position: fixed; top: calc(var(--ez-nav-yukseklik) + 6px); right: 24px; margin: 0 !important; padding-block: 4px; }
+
+/* 320 pikselde üst çubuk ile alt gezinme taşmaz: eczane adı daha erken kısalır, düğmeler 44 piksele iner */
+@media (max-width: 359px) {
+  .marka-alt { max-width: 58px; }
+  .alt-cubuk { gap: 2px; }
+  .alt-cubuk a, .alt-cubuk button, .alt-cubuk a.aktif { width: 44px; height: 44px; }
+}

@@ -26,6 +26,7 @@
                ${h.ay_sonu_tahmini != null ? `<p class="form-ipucu">Bu tempoyla ay sonu tahmini: <b>${UI.tl(h.ay_sonu_tahmini)}</b> (${h.ay_sonu_tahmini >= h.hedef ? 'hedef aşılıyor' : 'hedefin altında'})</p>` : ''}`
             : `<p class="form-ipucu">Bu ay için hedef belirlenmedi. Gerçekleşen: <b>${UI.tl(h.gerceklesen)}</b></p>`
         }
+        <p class="form-ipucu">Tamamlanan satışlardan iadeler düşülür; iptal edilen satışlar sayılmaz.</p>
         ${
           yazabilir
             ? `<form id="hedef-form" class="toolbar" style="margin:8px 0 0">

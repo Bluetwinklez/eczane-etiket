@@ -1,5 +1,5 @@
 const express = require('express');
-const { asistanEtkinMi, pencereEtkinMi, mesajlariHazirla } = require('../asistan');
+const { asistanEtkinMi, pencereEtkinMi, mesajlariHazirla, EN_UZUN_METIN } = require('../asistan');
 const { anahtarBilgisi, anahtarIzi, eskiDosyaVarMi } = require('../asistanAnahtar');
 const { requireRole } = require('../auth');
 const { demoAcikMi } = require('../demo');
@@ -7,7 +7,8 @@ const { baseDb, dbContext } = require('../db');
 const { aracAkisiOlustur } = require('../asistan/aracAkisi');
 const { etiketKuyrugu, etiketKuyruguTemizle } = require('../asistan/aracKaydi');
 const { sinirYaniti } = require('../apiSinirlayici');
-const { kapaliKategoriler, izinleriOku, izinleriYaz, serbestSohbetOku, serbestSohbetYaz } = require('../asistan/izinler');
+const { kapaliKategoriler, izinleriOku, izinleriYaz, serbestSohbetOku, serbestSohbetYaz, kucukDuzeltmeOku, kucukDuzeltmeYaz } = require('../asistan/izinler');
+const { MODULLER } = require('../asistan/moduller');
 
 const router = express.Router();
 const aracAkislari = new WeakMap();
@@ -59,7 +60,7 @@ function izinRotasi(islev, json) {
 }
 
 router.get('/izinler', requireRole('admin'), izinRotasi((_req, res, subeId) => {
-  res.json({ subeId, ...izinleriOku(subeId) });
+  res.json({ subeId, ...izinleriOku(subeId), moduller: MODULLER.map(([ad, etiket]) => ({ ad, etiket })) });
 }));
 
 router.put('/izinler', requireRole('admin'), izinRotasi((req, res, subeId) => {
@@ -80,6 +81,13 @@ router.put('/serbest-sohbet', requireRole('admin'), izinRotasi((req, res, subeId
   if (!govdeMi(req.body, ['acik']) || typeof req.body.acik !== 'boolean') return res.status(400).json({ error: 'Geçersiz serbest sohbet ayarı' });
   if (req.body.acik && demoAcikMi()) return res.status(403).json({ error: 'Demo sunucusunda serbest sohbet açılamaz.' });
   res.json({ ...serbestSohbetYaz(subeId, req.body.acik, req.user), anahtarVar: asistanEtkinMi() });
+}, true));
+
+// "Küçük düzeltmeleri sormadan yap": yalnız yönetici, yalnız kendi şubesi. Para, stok ve silme işlemi hiçbir durumda onaysız yapılmaz.
+router.get('/kucuk-duzeltme', requireRole('admin'), izinRotasi((_req, res, subeId) => res.json(kucukDuzeltmeOku(subeId))));
+router.put('/kucuk-duzeltme', requireRole('admin'), izinRotasi((req, res, subeId) => {
+  if (!govdeMi(req.body, ['acik']) || typeof req.body.acik !== 'boolean') return res.status(400).json({ error: 'Geçersiz ayar' });
+  res.json(kucukDuzeltmeYaz(subeId, req.body.acik, req.user));
 }, true));
 
 router.get('/araclar', aracRotasi((req, res, akis) => {
@@ -112,15 +120,22 @@ function onayRotasi(islev) {
 router.post('/onayla', onayRotasi((res, akis, baglam, kimlik) => {
   const onay = akis.onayla(baglam, kimlik);
   if (Array.isArray(onay)) {
-    return res.json({ durum: 'onaylandı', islemler: onay.map(({ onayKimligi, sayfa }) => ({ onayKimligi, sayfa })) });
+    return res.json({ durum: 'onaylandı', islemler: onay.map(({ onayKimligi, sayfa, islemNo }) => ({ onayKimligi, sayfa, ...(islemNo && { islemNo }) })) });
   }
-  res.json({ sonuc: onay.sonuc, sayfa: onay.sayfa, durum: 'onaylandı' });
+  res.json({ sonuc: onay.sonuc, sayfa: onay.sayfa, durum: 'onaylandı', ...(onay.islemNo && { islemNo: onay.islemNo }) });
 }));
 
 router.post('/vazgec', onayRotasi((res, akis, baglam, kimlik) => {
   akis.vazgec(baglam, kimlik);
   res.json({ durum: 'reddedildi' });
 }));
+
+// Geri alma da bir değişikliktir: ters işlemin kartı döner, kullanıcı onaylayınca uygulanır.
+router.post('/geri-al', aracRotasi((req, res, akis, baglam) => {
+  if (req.get('Origin') !== `${req.protocol}://${req.get('Host')}`) return res.status(403).json({ error: 'İstek aynı kaynaktaki tarayıcı oturumundan gelmelidir' });
+  if (!govdeMi(req.body, ['islemNo']) || !Number.isSafeInteger(req.body.islemNo) || req.body.islemNo < 1) return res.status(400).json({ error: 'Geçersiz işlem numarası' });
+  res.json({ ...akis.geriAl(baglam, req.body.islemNo, require('../asistan/pencere').kayit), sunucuZamani: Date.now() });
+}, true));
 
 router.get('/etiket-kuyrugu', aracRotasi((req, res) => res.json(etiketKuyrugu(req.user))));
 router.delete('/etiket-kuyrugu', aracRotasi((req, res) => {
@@ -204,6 +219,8 @@ router.post('/', async (req, res) => {
   }
   const mesajlar = mesajlariHazirla(req.body && req.body.mesajlar);
   if (!mesajlar) return res.status(400).json({ error: 'Geçerli bir soru gönderin' });
+  const sonMesaj = req.body.mesajlar.at(-1)?.metin;
+  const kesildi = typeof sonMesaj === 'string' && sonMesaj.trim().length > EN_UZUN_METIN;
   const bekle = pencere ? 0 : sinirAsildiMi(req.user.id);
   if (bekle) {
     res.setHeader('Retry-After', String(bekle));
@@ -217,17 +234,20 @@ router.post('/', async (req, res) => {
     // Eksik, false veya başka pencere değeri de aynı güvenlik sınırından geçer.
     // Eski mobil yanıt sözleşmesi korunur; yazma/onay yolu yalnız pencereye açık.
     const yerel = mobilYerel || (pencere && (req.body.yerel === true || !pencereEtkinMi()));
+    // Kartı gösterebilen yeni telefon sürümü bunu söyler; eskisi salt okunur kalır.
+    const onayDestekli = mobilYerel && req.body.onayDestekli === true;
     const cevap = await pencereyeSor({ ...istekAkisi(req), mesajlar, client, yerel, serbest, disKotaAl: res.locals.asistanDisKotasiAl,
-      eski: !pencere, onayBaglami: pencere ? req.body.onayBaglami : undefined });
+      eski: !pencere, onayDestekli, onayBaglami: pencere || onayDestekli ? req.body.onayBaglami : undefined });
     if (cevap.saglayiciBekleme) {
       return sinirYaniti(res, cevap.saglayiciBekleme, pencere ? { disKotaDoldu: true } : undefined);
     }
+    if (kesildi) cevap.yanit += `\nMesajınız uzun olduğu için yalnız ilk ${EN_UZUN_METIN} karakteri okundu.`;
     res.json(pencere ? cevap : {
       yanit: cevap.yanit, urunler: cevap.urunler ?? [],
       ...(mobilYerel && cevap.rapor && { rapor: cevap.rapor }),
       ...(mobilYerel && cevap.netlestir && { netlestir: true }),
       ...(mobilYerel && { kaynak: cevap.kaynak }),
-      ...(mobilYerel && Object.fromEntries(['secenekler', 'sayfa', 'uyari'].filter((k) => cevap[k]).map((k) => [k, cevap[k]])))
+      ...(mobilYerel && Object.fromEntries(['secenekler', 'sayfa', 'uyari', ...(onayDestekli ? ['onaylar', 'grupKimligi', 'sunucuZamani', 'redler', 'tamamlananlar', 'kartlarKapandi'] : [])].filter((k) => cevap[k]).map((k) => [k, cevap[k]])))
     });
   } catch (err) {
     if (err.status === 403 && !turu(err, 'APIError')) return res.status(403).json({ error: 'Asistan oturumunun yetkisi değişti.' });

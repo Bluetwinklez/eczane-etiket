@@ -24,9 +24,10 @@ function siniflandir(fark) {
 function ozetle(satirlar, { sistemdeYok = 0, sistemdeYokKutu = 0, sayilmayan = 0, kapali = false } = {}) {
   const ozet = {
     sayilan_urun: 0, sayilan_kutu: 0, esit: 0, eksik: 0, fazla: 0, eksik_adet: 0, fazla_adet: 0,
-    seri_yok_kutu: 0, fark_degeri: 0, sistemde_yok: sistemdeYok, sistemde_yok_kutu: sistemdeYokKutu, sayilmayan
+    seri_yok_kutu: 0, fark_degeri: 0, eksik_degeri: 0, fazla_degeri: 0, sistemde_yok: sistemdeYok, sistemde_yok_kutu: sistemdeYokKutu, sayilmayan
   };
   let kurus = 0;
+  let eksikKurus = 0;
   for (const s of satirlar) {
     const fark = farkHesapla(s, { kapali });
     const sinif = siniflandir(fark);
@@ -37,9 +38,13 @@ function ozetle(satirlar, { sistemdeYok = 0, sistemdeYokKutu = 0, sayilmayan = 0
     ozet[sinif]++;
     if (sinif === 'eksik') ozet.eksik_adet += -fark;
     if (sinif === 'fazla') ozet.fazla_adet += fark;
-    kurus += Math.round(fark * Number(s.alis_fiyati || 0) * 100);
+    const deger = Math.round(fark * Number(s.alis_fiyati || 0) * 100);
+    kurus += deger;
+    if (deger < 0) eksikKurus -= deger;
   }
   ozet.fark_degeri = kurus / 100;
+  ozet.eksik_degeri = eksikKurus / 100;
+  ozet.fazla_degeri = (kurus + eksikKurus) / 100;
   return ozet;
 }
 

@@ -154,6 +154,9 @@
       e.preventDefault();
       const form = e.target;
       const veri = formVerisiTopla(form);
+      // Boş alış fiyatı 0 olarak kaydedilir ve kâr hesabını bozar: sormadan yazılmaz
+      if (form.elements.alis_fiyati.value.trim() === '' && !(await UI.onay('Alış fiyatı boş. 0,00 TL olarak kaydedilirse kâr hesabı yanlış çıkar.',
+        { baslik: 'Alış fiyatı girilmedi', onayMetni: '0 olarak kaydet' }))) return;
       try {
         if (ilac) {
           await Api.put(`/api/ilaclar/${ilac.id}`, { ...veri, onceki });

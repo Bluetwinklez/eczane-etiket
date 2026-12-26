@@ -466,6 +466,7 @@
   const secenekler = (c) => ({
     ...subeGovdesi(),
     stok_uzerine_yaz: (c.querySelector('#vt-stok') || {}).value !== 'ekle',
+    mevcut_stok_kalsin: (c.querySelector('#vt-stok') || {}).value === 'kalsin',
     stoga_dokunma: Boolean(c.querySelector('#vt-stoga-dokunma')?.checked),
     fiyat_guncelle: Boolean((c.querySelector('#vt-fiyat') || {}).checked)
   });
@@ -497,6 +498,7 @@
     baglanti_reddedildi: ['danger', 'Bağlantı reddedildi'],
     zaman_asimi: ['danger', 'Zaman aşımı'],
     veritabani_yok: ['warn', 'Veritabanı yok'],
+    veritabani_taranamadi: ['danger', 'Taranamadı'],
     powershell_hatasi: ['danger', 'Tarama hatası']
   };
 
@@ -1667,7 +1669,7 @@
 
   function ciz(container) {
     const govde = container.querySelector('#vt-govde');
-    const { stok_uzerine_yaz: stokYaz, stoga_dokunma: stogaDokunma, fiyat_guncelle: fiyatGuncelle } = secenekler(container);
+    const { stok_uzerine_yaz: stokYaz, mevcut_stok_kalsin: stokKalsin, stoga_dokunma: stogaDokunma, fiyat_guncelle: fiyatGuncelle } = secenekler(container);
     const fiyatSecildi = !govde.querySelector('#vt-fiyat') || fiyatGuncelle;
     const duzenle = govde.querySelector('#vt-duzenle')?.checked;
     govde.innerHTML = `
@@ -1680,8 +1682,9 @@
               <b style="flex:1 1 200px;min-width:0">${durum.tablolar.length} kaynak bulundu. Aktarım türünü ve sütun eşleştirmelerini seçin.</b>
               <label style="margin:0;min-width:0;max-width:100%;display:flex;flex-wrap:wrap;align-items:center;gap:6px">
                 Stok <select id="vt-stok" style="width:auto;min-width:0;max-width:100%" ${stogaDokunma ? 'disabled' : ''}>
-                  <option value="yaz" ${stokYaz ? 'selected' : ''}>Dosyadaki stok olsun (üzerine yaz)</option>
+                  <option value="yaz" ${stokYaz && !stokKalsin ? 'selected' : ''}>Dosyadaki stok olsun (üzerine yaz)</option>
                   <option value="ekle" ${stokYaz ? '' : 'selected'}>Mevcut stoğa ekle</option>
+                  <option value="kalsin" ${stokKalsin ? 'selected' : ''}>Eczam'daki stok kalsın</option>
                 </select>
               </label>
               <label style="margin:0;max-width:100%">

@@ -323,6 +323,30 @@ test('API: haftalık depo varsayılanı, takvim, hızlı süzgeçler, kuruş top
   }
 });
 
+test('tek ödemede tutarı toplama eşit satır vadesi, yanlış okunan ortalama vadeden önce gelir', () => {
+  const metin = 'Vade = 18.03.2027 | 1.234,56\nOrtalama Vade 16.03.2027';
+  const vade = (m, toplam) => OS.odemeSekliBelirle({ metin: m, tarih: '2026-12-18', belge_vadesi: '2027-03-18', toplam }).vade_tarihi;
+  assert.equal(vade(metin, 1234.56), '2027-03-18');
+  assert.equal(vade(`${metin}\n${metin}`, 1234.56), '2027-03-18', 'aynı metin iki kez gelse de');
+  assert.equal(vade(metin, 2000), '2027-03-16', 'tutar toplamı tutmuyorsa ortalama vade kalır');
+  assert.equal(vade('Vade = 18.02.2027 | 1.234,56\nVade = 18.04.2027 | 10,00\nOrtalama Vade 18.03.2027', 1234.56), '2027-03-18', 'taksitte ortalama vade kalır');
+});
+
+test('API: elle yazılan vade, sonra yalnız not değişince metindeki vadeyle ezilmez', async () => {
+  const s = await sunucuBaslat();
+  try {
+    const e = await girisliIstemci(s.base, 'eczaci');
+    const id = (await e.post('/api/faturalar/elle', { tedarikci_ad: 'Elle Depo', fatura_no: 'EL-9', tarih: '2027-01-10', toplam: 100 })).data.id;
+    const not = 'Vade = 01.03.2027 | 40,00\nOrtalama Vade 18.03.2027';
+    assert.equal((await e.put(`/api/faturalar/${id}`, { notlar: not })).status, 200);
+    assert.equal((await e.put(`/api/faturalar/${id}`, { vade_tarihi: '2027-04-01' })).status, 200);
+    assert.equal((await e.put(`/api/faturalar/${id}`, { notlar: `${not}\nKoli geldi` })).status, 200);
+    assert.equal((await e.get(`/api/faturalar/${id}`)).data.vade_tarihi, '2027-04-01');
+  } finally {
+    await s.kapat();
+  }
+});
+
 test('API: elle girilen faturada metinden tespit, elle seçim ve elle vade önceliği', async () => {
   const s = await sunucuBaslat();
   try {

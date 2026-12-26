@@ -167,7 +167,13 @@ test('Chrome: eski parçalar gündüz ve gece v15 renklerini alır, hafif kip ef
     assert.equal(await stil('.gorunum-cubugu div', 'border-top-width'), '0px');
   });
   assert.equal(await stil('body', 'background-color'), 'rgb(244, 246, 250)');
-  assert.equal(await stil('.card', 'border-radius'), '13px');
+  // Sayfa içinde kart yerine ince çizgiyle ayrılan düz bölüm (calisma-masasi.css)
+  assert.equal(await stil('.card', 'border-radius'), '0px');
+  assert.equal(await stil('.card', 'border-top-width'), '1px');
+  assert.equal(await stil('.card', 'border-top-style'), 'solid');
+  assert.equal(await stil('.card', 'border-left-width'), '0px');
+  assert.equal(await stil('.card', 'background-color'), 'rgba(0, 0, 0, 0)');
+  assert.equal(await stil('.card', 'box-shadow'), 'none');
   assert.equal(await stil('th', 'background-color'), 'rgb(248, 250, 252)');
   assert.equal(await stil('#alan', 'background-color'), 'rgb(238, 241, 246)');
   assert.equal(await stil('#birincil', 'background-color'), 'rgb(29, 78, 216)');
@@ -178,13 +184,14 @@ test('Chrome: eski parçalar gündüz ve gece v15 renklerini alır, hafif kip ef
   assert.equal(await stil('.gst-zemin i', 'filter'), 'none');
   assert.equal(await stil('.gst-zemin i', 'animation-name'), 'none');
   assert.equal(await stil('.hs-perde', 'backdrop-filter'), 'blur(3px)');
-  assert.notEqual(await stil('.card', 'box-shadow'), 'none');
+  // Kartlar düz olduğu için gölgenin kalktığı pencerede ölçülür
+  assert.notEqual(await stil('.modal', 'box-shadow'), 'none');
 
   const efektlerKapali = async () => {
     assert.equal(await stil('.gst-zemin i', 'filter'), 'none');
     assert.equal(await stil('.gst-zemin i', 'animation-name'), 'none');
     assert.equal(await stil('.hs-perde', 'backdrop-filter'), 'none');
-    assert.equal(await stil('.card', 'box-shadow'), 'none');
+    assert.equal(await stil('.modal', 'box-shadow'), 'none');
   };
   await sayfa.emulateMedia({ reducedMotion: 'reduce' });
   await efektlerKapali();

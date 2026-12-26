@@ -17,12 +17,48 @@ const UI = (function () {
     diger: WebDil.t("Diğer")
   };
 
+  // Bildirim balonu düğme, bağlantı, kutu, tablo ve toplam bulunmayan bir yere konur: ekranın altından yukarı doğru
+  // aranır. Sayfa kayar, yeniden çizilir ya da pencere açılırsa balon görünürken yeri yeniden denetlenir.
+  const BALON_DOLU = 'a, button, input, select, textarea, summary, label, td, th, [role="button"], [role="tab"], .stat-tile, .fa-sabit-toplam, .fa-kaydet-cubuk, .modal';
+  let balonNobeti = null;
+  function balonBos(x, y, en, boy) {
+    const noktalar = (bas, uzunluk, adim) => Array.from({ length: Math.ceil(uzunluk / adim) + 1 }, (_, i) => bas + Math.min(i * adim, uzunluk));
+    // elementFromPoint tıklamayı geçiren balonun altındaki öğeyi verir
+    return noktalar(y, boy, 10).every((py) => noktalar(x, en, 16).every((px) => !document.elementFromPoint(px, py)?.closest(BALON_DOLU)));
+  }
+  function balonYeri(wrap) {
+    const simdiki = wrap.getBoundingClientRect();
+    if (wrap.style.top && simdiki.right <= window.innerWidth && balonBos(simdiki.left, simdiki.top, simdiki.width, simdiki.height)) return;
+    Object.assign(wrap.style, { left: '0px', top: '0px', bottom: 'auto' });
+    const { width: en, height: boy } = wrap.getBoundingClientRect();
+    const genislik = document.documentElement.clientWidth;
+    const enAlt = window.innerHeight - boy - 4;
+    for (let y = enAlt; y >= Math.min(150, enAlt); y -= 10) {
+      for (const x of [(genislik - en) / 2, 12, genislik - en - 12]) {
+        if (balonBos(x, y, en, boy)) return void Object.assign(wrap.style, { left: `${x}px`, top: `${y}px` });
+      }
+    }
+    Object.assign(wrap.style, { left: '', top: '', bottom: '' }); // boş yer yok: CSS'teki alt köşe
+  }
+
   function toast(mesaj, tip = 'info') {
     const wrap = document.getElementById('toast-wrap');
+    // Aynı ileti üst üste yığılmaz: eskisi kalkar, yenisi süresini baştan sayar
+    [...(wrap.children || [])].find((c) => c.ileti === String(mesaj) && c.classList.contains(tip))?.remove();
     const el = document.createElement('div');
     el.className = 'toast ' + tip;
+    el.ileti = String(mesaj);
     el.textContent = mesaj;
     wrap.appendChild(el);
+    if (wrap.style) { // ekransız birim testinde yer ölçülmez
+      wrap.style.top = '';
+      balonYeri(wrap);
+      balonNobeti ??= setInterval(() => {
+        if (wrap.childElementCount) return balonYeri(wrap);
+        clearInterval(balonNobeti);
+        balonNobeti = null;
+      }, 200);
+    }
     setTimeout(() => el.remove(), 3500);
     return el;
   }
@@ -112,7 +148,8 @@ const UI = (function () {
     let perdedeBasladi = true;
     backdrop.addEventListener('mousedown', (e) => { perdedeBasladi = e.target === backdrop; });
     backdrop.addEventListener('click', (e) => {
-      if (e.target === backdrop && perdedeBasladi && !backdrop.dataset.yazildi) closeModal(backdrop);
+      // e.detail > 1: pencereyi açan düğmeye çift tıklamanın ikinci tıklaması perdeye düşer, kapatma sayılmaz
+      if (e.target === backdrop && perdedeBasladi && !backdrop.dataset.yazildi && e.detail <= 1) closeModal(backdrop);
     });
     const yazildi = (e) => {
       if (e.target.type !== 'search') backdrop.dataset.yazildi = '1';

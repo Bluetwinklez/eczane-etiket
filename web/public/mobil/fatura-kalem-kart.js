@@ -35,7 +35,7 @@
     if (!kalemler.length) return '<p>Kalem yok.</p>';
     return `<ol>${kalemler.map((kalem) => `<li class="ft-kalem-kart"><dl class="ft-kalem-ozet">${Object.entries(alanlar)
       .filter(([alan]) => kalem[alan] !== null && kalem[alan] !== undefined && kalem[alan] !== '')
-      .map(([alan, etiket]) => `<div><dt>${etiket}</dt><dd>${esc(kalem[alan])}</dd></div>`).join('')}</dl></li>`).join('')}</ol>`;
+      .map(([alan, etiket]) => `<div><dt>${etiket}</dt><dd>${esc(alan === 'iskonto_orani' ? String(kalem[alan]).replace('.', ',') : kalem[alan])}</dd></div>`).join('')}</dl></li>`).join('')}</ol>`;
   }
 
   global.FaturaKalemKart = { kart, revizyonKalemleri };

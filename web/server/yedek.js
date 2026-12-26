@@ -161,6 +161,7 @@ const TABLO_SIRASI = [
   'gecmis_satislar',
   'fatura_bildirimleri',
   'fatura_bildirim_okunmalari',
+  'asistan_islemleri',
 ];
 
 // Yedege giren ayarlar: yalnizca isletme tercihleri. Oturum anahtari, ekran anahtarlari, baglanti

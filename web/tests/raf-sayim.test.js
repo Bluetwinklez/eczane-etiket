@@ -326,3 +326,34 @@ test('raf sayımı: bozuk istekler reddedilir, kapsam dışı ürün sistemde ol
   assert.deepEqual(yok.map((x) => [x.kod, x.neden, x.katalog_adi]), [['8699504010012', 'kapsam_disi', 'Parol 500mg 20 Tablet']]);
   await admin.post(`/api/sayimlar/${sayim.id}/iptal`, {});
 });
+
+test('lotunda 21 geçen serisiz cihazın üç kutusu üç sayılır; kasa sorgusu lotu bütün okur', async () => {
+  await acikSayimlariKapat();
+  const gtin = '08690000300001';
+  const ilac = db.prepare("INSERT INTO ilaclar (ad, barkod, urun_tipi, alis_fiyati, satis_fiyati) VALUES ('Deneme Lotlu Cihaz', '8690000300001', 'medikal', 10, 15) RETURNING id").get().id;
+  const sayim = (await eczaci.post('/api/sayimlar', { tur: 'karekod' })).data;
+  const kodlar = [1, 2, 3].map(() => `01${gtin}1729063010274218`);
+  const r = await eczaci.post(`/api/raf-sayim/${sayim.id}/okumalar`, { bolum: { istemci_id: randomUUID(), ad: 'Lot rafı', durum: 'acik' }, okumalar: kodlar.map(okuma) });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.deepEqual(r.data.sonuclar.map((x) => [x.durum, x.parti_no, x.seri_no]), Array(3).fill(['eklendi', '274218', null]));
+  assert.equal(db.prepare('SELECT sayilan FROM sayim_kalemleri WHERE sayim_id = ? AND ilac_id = ?').get(sayim.id, ilac).sayilan, 3);
+
+  // Seri numarası kesin olmayan iki kutu "zaten sayıldı" denip düşmez
+  const belirsiz = ['A1042', 'A1043'].map((seri) => okuma(`01${gtin}21${seri}17290630`));
+  const b = await eczaci.post(`/api/raf-sayim/${sayim.id}/okumalar`, { bolum: { istemci_id: randomUUID(), ad: 'Lot rafı 2', durum: 'acik' }, okumalar: belirsiz });
+  assert.deepEqual(b.data.sonuclar.map((x) => x.durum), ['eklendi', 'eklendi']);
+
+  // Telefon çekirdeği aynı kararı verir
+  const taslak = C.yeniTaslak({ sahip: '2:1', sayimId: sayim.id, bolumAdi: 'Lot rafı' });
+  let simdi = 1000;
+  assert.deepEqual(kodlar.map((ham) => C.okumaEkle(taslak, ham, { simdi: (simdi += 10000) }).durum), ['yeni', 'yeni', 'yeni']);
+
+  for (const lot of ['115838', '480112', 'AB1524', '274218']) {
+    for (const [kod, seri] of [[`01${gtin}21SN1${GS}1729063010${lot}`, 'SN1'], [`01${gtin}1729063010${lot}`, null]]) {
+      const k = await kasiyer.get('/api/ilaclar/karekod?kod=' + encodeURIComponent(kod));
+      assert.equal(k.status, 200, `${lot} ${JSON.stringify(k.data)}`);
+      assert.deepEqual([k.data.ilac.id, k.data.karekod.parti_no, k.data.karekod.seri_no, k.data.karekod.skt], [ilac, lot, seri, '2029-06-30']);
+    }
+  }
+  await acikSayimlariKapat();
+});

@@ -1,5 +1,6 @@
 const { yerelGun, sqlYerelGun } = require('../zaman');
 const express = require('express');
+const { servisYaniti, yanitla } = require('../servis');
 const { tutarOku } = require('../girdi');
 const { db } = require('../db');
 const { TAHSILAT_ODEMELERI, alinanTahsilat, tahsilatTarihi, musteriBakiyesi, veresiyeAlacagi, cariHareketEkle, yuvarla } = require('../cari');
@@ -190,29 +191,29 @@ router.post('/tahsilat/:id/geri-al', yonetim, (req, res) => {
   }
 });
 
-router.post('/:musteriId/tahsilat', (req, res) => {
-  if (!duzNesneMi(req.body)) return res.status(400).json({ error: 'Geçersiz istek gövdesi' });
-  const { istek_id: istekId } = req.body;
-  const subeId = req.user.sube_id;
-  const tutar = yuvarla(tutarOku(req.body.tutar));
-  if (!(tutar > 0)) return res.status(400).json({ error: 'Geçerli bir tutar girin' });
-  const odemeTipi = req.body.odeme_tipi || 'nakit';
-  if (!TAHSILAT_ODEMELERI.includes(odemeTipi)) return res.status(400).json({ error: 'Geçersiz ödeme tipi' });
+function tahsilatEkle(user, musteriId, govde) {
+  if (!duzNesneMi(govde)) return servisYaniti(400, { error: 'Geçersiz istek gövdesi' });
+  const { istek_id: istekId } = govde;
+  const subeId = user.sube_id;
+  const tutar = yuvarla(tutarOku(govde.tutar));
+  if (!(tutar > 0)) return servisYaniti(400, { error: 'Geçerli bir tutar girin' });
+  const odemeTipi = govde.odeme_tipi || 'nakit';
+  if (!TAHSILAT_ODEMELERI.includes(odemeTipi)) return servisYaniti(400, { error: 'Geçersiz ödeme tipi' });
   if (istekId != null && (typeof istekId !== 'string' || !/^[a-zA-Z0-9._-]{1,128}$/.test(istekId))) {
-    return res.status(400).json({ error: 'Geçersiz tahsilat kimliği' });
+    return servisYaniti(400, { error: 'Geçersiz tahsilat kimliği' });
   }
-  if (req.body.aciklama != null && (typeof req.body.aciklama !== 'string' || req.body.aciklama.length > 500)) {
-    return res.status(400).json({ error: 'Açıklama en fazla 500 karakterlik metin olmalı' });
+  if (govde.aciklama != null && (typeof govde.aciklama !== 'string' || govde.aciklama.length > 500)) {
+    return servisYaniti(400, { error: 'Açıklama en fazla 500 karakterlik metin olmalı' });
   }
-  const aciklama = (req.body.aciklama && req.body.aciklama.trim()) || 'Tahsilat';
+  const aciklama = (govde.aciklama && govde.aciklama.trim()) || 'Tahsilat';
 
   db.exec('BEGIN IMMEDIATE');
   let kaydedildi = false;
   try {
-    const musteri = db.prepare('SELECT id, anonimlestirme_tarihi FROM musteriler WHERE id = ?').get(req.params.musteriId);
-    if (!musteri) return res.status(404).json({ error: 'Müşteri bulunamadı' });
+    const musteri = db.prepare('SELECT id, anonimlestirme_tarihi FROM musteriler WHERE id = ?').get(musteriId);
+    if (!musteri) return servisYaniti(404, { error: 'Müşteri bulunamadı' });
     if (musteri.anonimlestirme_tarihi) {
-      return res.status(409).json({ error: 'Anonimleştirilen müşteri kartına tahsilat eklenemez' });
+      return servisYaniti(409, { error: 'Anonimleştirilen müşteri kartına tahsilat eklenemez' });
     }
 
     const bakiye = musteriBakiyesi(musteri.id);
@@ -222,14 +223,14 @@ router.post('/:musteriId/tahsilat', (req, res) => {
       ).get(subeId, istekId);
       if (onceki) {
         if (onceki.musteri_id !== musteri.id || onceki.tutar !== tutar || onceki.odeme_tipi !== odemeTipi ||
-            onceki.aciklama !== aciklama || onceki.kullanici_id !== req.user.id) {
-          return res.status(409).json({ error: 'Tahsilat kimliği başka bir işlem için kullanılmış' });
+            onceki.aciklama !== aciklama || onceki.kullanici_id !== user.id) {
+          return servisYaniti(409, { error: 'Tahsilat kimliği başka bir işlem için kullanılmış' });
         }
-        return res.json({ id: onceki.id, bakiye });
+        return servisYaniti(200, { id: onceki.id, bakiye });
       }
     }
     if (tutar > bakiye + 0.001) {
-      return res.status(400).json({ error: `Tahsilat borçtan fazla olamaz (borç: ${bakiye.toFixed(2)} TL)` });
+      return servisYaniti(400, { error: `Tahsilat borçtan fazla olamaz (borç: ${bakiye.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} TL)` });
     }
     const id = cariHareketEkle({
       musteri_id: musteri.id,
@@ -238,16 +239,19 @@ router.post('/:musteriId/tahsilat', (req, res) => {
       tutar,
       odeme_tipi: odemeTipi,
       aciklama,
-      kullanici_id: req.user.id,
+      kullanici_id: user.id,
       tahsilat_istek_id: istekId
     });
     const kalanBakiye = musteriBakiyesi(musteri.id);
     db.exec('COMMIT');
     kaydedildi = true;
-    res.status(201).json({ id, bakiye: kalanBakiye, ...require('../kasaKapanisSonrasi').kapaliBilgisi(subeId) });
+    return servisYaniti(201, { id, bakiye: kalanBakiye, ...require('../kasaKapanisSonrasi').kapaliBilgisi(subeId) });
   } finally {
     if (!kaydedildi) db.exec('ROLLBACK');
   }
-});
+}
+
+router.post('/:musteriId/tahsilat', (req, res) => yanitla(res, tahsilatEkle(req.user, req.params.musteriId, req.body)));
 
 module.exports = router;
+module.exports.servis = { tahsilatEkle };

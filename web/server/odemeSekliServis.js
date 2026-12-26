@@ -40,7 +40,7 @@ function odemeSekliniTespitEt(faturaId, subeId, { ubl = null, kullaniciVadesi = 
   const elle = OS.gecerliGun(kullaniciVadesi) ? kullaniciVadesi : null;
   const belgeVadesi = elle || (f.vade_hesaplanan ? null : (OS.gecerliGun(f.vade_tarihi) ? f.vade_tarihi : null));
   const metin = [okumaMetni, f.ocr_metin, f.notlar].filter((x) => typeof x === 'string' && x.trim()).join('\n');
-  const s = OS.odemeSekliBelirle({ ubl, metin, tarih: f.tarih, belge_vadesi: belgeVadesi, kullanici_vadesi: elle, tedarikci: faturaTedarikcisi(f) });
+  const s = OS.odemeSekliBelirle({ ubl, metin, tarih: f.tarih, belge_vadesi: belgeVadesi, kullanici_vadesi: elle, tedarikci: faturaTedarikcisi(f), toplam: f.toplam });
   sonucuYaz(f.id, subeId, s, belgeVadesi);
   return { odeme_sekli: s.odeme_sekli, odeme_sekli_kaynak: s.kaynak, odeme_sekli_dayanak: s.dayanak, vade_tarihi: s.vade_tarihi || null };
 }

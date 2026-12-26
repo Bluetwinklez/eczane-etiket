@@ -2,21 +2,23 @@ const express = require('express');
 const { db } = require('../db');
 const { requireRole } = require('../auth');
 const { sqlSaatFarki, yerelSimdi } = require('../zaman');
+const { iptalsizSatis, iptalsizIade } = require('../satisIptali');
 
+const { servisYaniti, yanitla } = require('../servis');
 const router = express.Router();
 const AY = /^\d{4}-(0[1-9]|1[0-2])$/;
 const duzNesneMi = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
-// Ayin net cirosu: satislar - iadeler (yerel saate gore ay siniri)
+// Ayin net cirosu: satislar - iadeler (yerel saate gore ay siniri). Iptal edilen satis, satis raporunda oldugu gibi sayilmaz.
 function aylikCirolar(subeId, ilkAy, sonAy) {
   const satirlar = db.prepare(
     `WITH satis AS (
        SELECT strftime('%Y-%m', tarih, ?2) AS ay, SUM(toplam_tutar) AS tutar
-       FROM satislar WHERE sube_id = ?1 AND strftime('%Y-%m', tarih, ?2) BETWEEN ?3 AND ?4
+       FROM satislar WHERE ${iptalsizSatis()} AND sube_id = ?1 AND strftime('%Y-%m', tarih, ?2) BETWEEN ?3 AND ?4
        GROUP BY ay
      ), iade AS (
        SELECT strftime('%Y-%m', tarih, ?2) AS ay, SUM(toplam_tutar) AS tutar
-       FROM iadeler WHERE sube_id = ?1 AND strftime('%Y-%m', tarih, ?2) BETWEEN ?3 AND ?4
+       FROM iadeler WHERE ${iptalsizIade()} AND sube_id = ?1 AND strftime('%Y-%m', tarih, ?2) BETWEEN ?3 AND ?4
        GROUP BY ay
      ), aylar AS (
        SELECT ay FROM satis UNION SELECT ay FROM iade
@@ -74,26 +76,28 @@ router.get('/', (req, res) => {
   res.json(aylar.map((ay) => hedefDurumu(ay, hedefler.get(ay) ?? null, cirolar.get(ay) ?? 0, simdi)));
 });
 
-router.put('/', requireRole('admin', 'eczaci'), (req, res) => {
-  if (!duzNesneMi(req.body)) return res.status(400).json({ error: 'Geçersiz istek gövdesi' });
-  const { ay } = req.body;
-  if (typeof ay !== 'string' || !AY.test(ay)) return res.status(400).json({ error: 'Ay YYYY-AA formatında olmalı' });
-  if (req.body.hedef_tutar === null || req.body.hedef_tutar === '') {
-    db.prepare('DELETE FROM satis_hedefleri WHERE sube_id = ? AND ay = ?').run(req.user.sube_id, ay);
-    return res.json(tekHedefDurumu(req.user.sube_id, ay));
+function hedefYaz(user, govde) {
+  if (!duzNesneMi(govde)) return servisYaniti(400, { error: 'Geçersiz istek gövdesi' });
+  const { ay } = govde;
+  if (typeof ay !== 'string' || !AY.test(ay)) return servisYaniti(400, { error: 'Ay YYYY-AA formatında olmalı' });
+  if (govde.hedef_tutar === null || govde.hedef_tutar === '') {
+    db.prepare('DELETE FROM satis_hedefleri WHERE sube_id = ? AND ay = ?').run(user.sube_id, ay);
+    return servisYaniti(200, tekHedefDurumu(user.sube_id, ay));
   }
-  const hamHedef = req.body.hedef_tutar;
+  const hamHedef = govde.hedef_tutar;
   const hedef =
     typeof hamHedef === 'number' || (typeof hamHedef === 'string' && hamHedef.trim() !== '')
       ? Number(hamHedef)
       : NaN;
   // Sonsuz ya da dev tutar (Infinity, 1e300) yuzdeyi ve gunluk gerekeni anlamsiz yapar; 1 milyar TL ust sinir
-  if (!(Number.isFinite(hedef) && hedef > 0 && hedef <= 1e9)) return res.status(400).json({ error: 'Hedef tutarı 0 ile 1 milyar TL arasında olmalı' });
+  if (!(Number.isFinite(hedef) && hedef > 0 && hedef <= 1e9)) return servisYaniti(400, { error: 'Hedef tutarı 0 ile 1 milyar TL arasında olmalı' });
   db.prepare(
     `INSERT INTO satis_hedefleri (sube_id, ay, hedef_tutar) VALUES (?, ?, ?)
      ON CONFLICT(sube_id, ay) DO UPDATE SET hedef_tutar = excluded.hedef_tutar`
-  ).run(req.user.sube_id, ay, hedef);
-  res.json(tekHedefDurumu(req.user.sube_id, ay));
-});
+  ).run(user.sube_id, ay, hedef);
+  return servisYaniti(200, tekHedefDurumu(user.sube_id, ay));
+}
+router.put('/', requireRole('admin', 'eczaci'), (req, res) => yanitla(res, hedefYaz(req.user, req.body)));
 
 module.exports = router;
+module.exports.servis = { hedefYaz };

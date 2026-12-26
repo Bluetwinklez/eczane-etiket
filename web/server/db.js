@@ -25,7 +25,7 @@ const db = new Proxy(baseDb, { get(target, key) {
 
 // Sema surumu: tablo, sutun, dizin, gorunum, tetikleyici veya baslangic verisi degistiginde artirilir.
 // Mevcut veritabani ayni surumdeyse her acilista yuzlerce DDL ve tablo taramasi tekrarlanmaz.
-const SEMA_SURUMU = 39;
+const SEMA_SURUMU = 41;
 // WAL dosyası denetim noktasından sonra en çok 16 MiB'a kısaltılır (yalnız dosya veritabanında).
 if (dbPath !== ':memory:') baseDb.exec('PRAGMA journal_size_limit = 16777216');
 
@@ -49,9 +49,9 @@ const KAYDA_ACIK_AYARLAR = new Map([
   ['guncelleme_otomatik', (v) => require('./guncellemeServisi').otomatikAyarCoz(v)]
 ]);
 // Şube anahtarlı ayarlar: faturaları yapay zekâ ile okuma kalıcı izni (faturaYzIzni.js) ve asistanın serbest sohbeti
-// (asistan/izinler.js); kayda yalnız açık/kapalı girer
+// ile küçük düzeltme ayarı (asistan/izinler.js); kayda yalnız açık/kapalı girer
 const KAYDA_ACIK_ONEKLI = [
-  [/^(?:fatura_yz_kalici_izin|asistan_serbest_sohbet):\d+$/, (v) => {
+  [/^(?:fatura_yz_kalici_izin|asistan_serbest_sohbet|asistan_kucuk_duzeltme):\d+$/, (v) => {
     try {
       return JSON.parse(v)?.acik === true;
     } catch {
@@ -1292,6 +1292,7 @@ db.exec('CREATE INDEX IF NOT EXISTS idx_mal_kabul_fatura ON mal_kabulleri(fatura
 db.exec('CREATE INDEX IF NOT EXISTS idx_mal_kabul_kalem_fatura ON mal_kabul_kalemleri(fatura_kalem_id) WHERE fatura_kalem_id IS NOT NULL');
 sutunEkleGerekirse('sayimlar', 'tur', "TEXT NOT NULL DEFAULT 'adet' CHECK (tur IN ('adet', 'karekod'))");
 sutunEkleGerekirse('sayimlar', 'its_stok_listesi', 'TEXT');
+sutunEkleGerekirse('sayimlar', 'uts_stok_listesi', 'TEXT');
 // Sayimdan sonra, sayim kapatilmadan once olan stok hareketleri (satis, mal kabul) kapanista hesaba katilir:
 // hareket_sinir = urun sayildigi andaki son stok hareketi; sonraki_hareket = kapanista bulunan net fark
 sutunEkleGerekirse('sayim_kalemleri', 'hareket_sinir', 'INTEGER');
@@ -2401,10 +2402,30 @@ db.exec(`
   `);
   sutunEkleGerekirse('sayim_karekodlari', 'bolum_id', 'INTEGER REFERENCES sayim_bolumleri(id) ON DELETE SET NULL');
   sutunEkleGerekirse('sayim_karekodlari', 'okuma_id', 'TEXT');
+  // SEMA_SURUMU 40: seri numarası taşımayan karekodun lotu ve SKT'si (ÜTS'de lotla izlenen tıbbi cihazlar)
+  sutunEkleGerekirse('sayim_barkod_okumalari', 'parti_no', 'TEXT');
+  sutunEkleGerekirse('sayim_barkod_okumalari', 'skt', 'TEXT');
   db.exec(`CREATE INDEX IF NOT EXISTS idx_sayim_karekodlari_bolum ON sayim_karekodlari (bolum_id);
     CREATE INDEX IF NOT EXISTS idx_sayim_barkod_okumalari_bolum ON sayim_barkod_okumalari (bolum_id);`);
   sutunEkleGerekirse('sayimlar', 'onaylayan_id', 'INTEGER REFERENCES kullanicilar(id) ON DELETE SET NULL');
   sutunEkleGerekirse('sayimlar', 'onay_zamani', 'TEXT');
+
+  // SEMA_SURUMU 41: asistanın yaptığı işler, eski ve yeni değerleriyle ("geri al" için). Hasta ve müşteri bilgisi yazılmaz.
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS asistan_islemleri (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      sube_id INTEGER NOT NULL REFERENCES subeler(id),
+      kullanici_id INTEGER REFERENCES kullanicilar(id) ON DELETE SET NULL,
+      arac TEXT NOT NULL,
+      hedef TEXT NOT NULL,
+      fark TEXT,
+      geri TEXT,
+      otomatik INTEGER NOT NULL DEFAULT 0 CHECK (otomatik IN (0, 1)),
+      durum TEXT NOT NULL DEFAULT 'yapildi' CHECK (durum IN ('yapildi', 'geri_alindi')),
+      tarih TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE INDEX IF NOT EXISTS idx_asistan_islemleri_sube ON asistan_islemleri (sube_id, id);
+  `);
 
   // Fatura paketi 16 (SEMA_SURUMU 6): özgün belge kayıtları. Dosya baytı "fatura-ozgun/s<şube>/<sha256>.<uzantı>"
   // altında değiştirilmeden durur (faturaBelge.js); kayıt şube, boyut ve özetle bağlanır. PDF metin katmanı

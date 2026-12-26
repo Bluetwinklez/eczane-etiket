@@ -10,6 +10,7 @@ const { sktDurumu } = require('../sayimKarsilastir');
 const { gecerliGun, yerelGun } = require('../zaman');
 const { gtinAnahtar } = require('../its');
 const { itsListesiCoz } = require('./its');
+const { utsListesiCoz, utsKiyasla, lotsuzuUrunleKiyasla, lotsuzNotu } = require('../utsStokKiyas');
 const { sendCsv } = require('../export');
 const { URUN_TIPLERI, URUN_SINIRLARI: SINIRLAR } = require('../sabitler');
 
@@ -41,6 +42,9 @@ function islemGecmisiYaz({
     neden, detay == null ? null : (typeof detay === 'string' ? detay : JSON.stringify(detay))
   );
 }
+
+// Karara bağlanmamış ikinci sayımda hareket sınırı boşsa iki okutma arasında stok değişmiştir: ürün baştan sayılmalıdır.
+const IKINCI_BOZUK = "s2.durum IN ('acik', 'tamamlandi') AND s2.ikinci_hareket_sinir IS NULL";
 
 // Sayım tamamlanmadan önce bekleyen raf, eksik aktarım, çözülmemiş kontrol ve yeniden sayım engellerini döner.
 // Eski masaüstü sayımlarında (hiç bölüm/kontrol kaydı yoksa) boş liste döner ve eski akışı bozmaz.
@@ -92,10 +96,12 @@ function tamamlamaEngelleri(sayimId) {
   }
 
   const yenidenSayimlar = db.prepare(`
-    SELECT k.ilac_id, i.ad, k.yeniden_sayim_nedeni
+    SELECT k.ilac_id, i.ad, CASE WHEN s2.id IS NULL THEN k.yeniden_sayim_nedeni
+           ELSE 'ikinci sayımda iki okutma arasında stok değişti' END AS yeniden_sayim_nedeni
     FROM sayim_kalemleri k
     JOIN ilaclar i ON i.id = k.ilac_id
-    WHERE k.sayim_id = ? AND k.yeniden_sayim = 1
+    LEFT JOIN sayim_ikinci_sayimlar s2 ON s2.sayim_id = k.sayim_id AND s2.ilac_id = k.ilac_id AND ${IKINCI_BOZUK}
+    WHERE k.sayim_id = ? AND (k.yeniden_sayim = 1 OR s2.id IS NOT NULL)
     ORDER BY k.id
   `).all(sayimId);
   if (yenidenSayimlar.length) {
@@ -154,7 +160,8 @@ const hareketMetni = (hareketler) => ['cikis', 'giris'].map((tip) => [tip, harek
 
 // Önceki okumadan sonra oluşan ve sayılan adetten kesin düşülemeyen hareketler (yoksa boş metin).
 // Satılan kutuların serileri bu sayımda okutulmuşsa kutu sayılana dahildir: sonraki net hareket onu doğru düşer.
-function taramaArasiHareket(sayimId, subeId, ilacId, sinir) {
+// İkinci sayım kendi okumalarına bakar: birinci sayımda okutulan kutu ikincide henüz okutulmamış olabilir.
+function taramaArasiHareket(sayimId, subeId, ilacId, sinir, { ikinci = false } = {}) {
   const hareketler = db.prepare('SELECT tip, adet, aciklama FROM stok_hareketleri WHERE ilac_id = ? AND sube_id = ? AND id > ? ORDER BY id')
     .all(ilacId, subeId, sinir);
   const satislar = new Map();
@@ -164,7 +171,7 @@ function taramaArasiHareket(sayimId, subeId, ilacId, sinir) {
     satislar.set(satisId, (satislar.get(satisId) || 0) + h.adet);
   }
   const okutulan = db.prepare(`SELECT COUNT(DISTINCT h.seri_no) AS n FROM karekod_hareketleri h
-    JOIN sayim_karekodlari c ON c.sayim_id = ? AND c.ilac_id = h.ilac_id AND c.seri_no = h.seri_no
+    JOIN ${ikinci ? 'sayim_ikinci_sayim_okumalari' : 'sayim_karekodlari'} c ON c.sayim_id = ? AND c.ilac_id = h.ilac_id AND c.seri_no = h.seri_no
     WHERE h.satis_id = ? AND h.sube_id = ? AND h.ilac_id = ? AND h.tip = 'satis'`);
   for (const [satisId, adet] of satislar) {
     if (okutulan.get(sayimId, Number(satisId), subeId, ilacId).n !== adet) return hareketMetni(hareketler);
@@ -420,7 +427,7 @@ router.get('/:id', (req, res) => {
   const ozet = kor ? { toplam_urun: hamOzet.toplam_urun, sayilan_urun: hamOzet.sayilan_urun } : hamOzet;
   const toplam = sayfali ? db.prepare(`SELECT COUNT(*) AS n FROM (${gorunenSql})`).get(...gorunenParametreler).n : urunler.length;
   const sktInceleme = !kor && sayim.durum === 'acik' && sktIncelemesiGerekli(sayim.id);
-  res.json({ ...sayim, kor, its_stok_listesi: undefined, its_listesi_var: Boolean(sayim.its_stok_listesi), kapsam: sayim.kapsam ? JSON.parse(sayim.kapsam) : null, urunler, ozet, toplam, skt_inceleme: sktInceleme,
+  res.json({ ...sayim, kor, its_stok_listesi: undefined, its_listesi_var: Boolean(sayim.its_stok_listesi), uts_stok_listesi: undefined, uts_listesi_var: Boolean(sayim.uts_stok_listesi), kapsam: sayim.kapsam ? JSON.parse(sayim.kapsam) : null, urunler, ozet, toplam, skt_inceleme: sktInceleme,
     geri_cagirma: !kor && sayim.durum === 'acik' ? sayimUyarilari(sayim.id, sayim.sube_id) : [] });
 });
 
@@ -438,13 +445,15 @@ router.put('/:id/karekod', (req, res) => {
     return res.status(400).json({ error: 'Karekoddaki tarih eksik veya geçersiz. Kutuyu kontrol edin.', kod: 'SKT_BELIRSIZ' });
   }
   const kodlar = okumalar.map((o) => o.karekod);
-  if (kodlar.some((k) => !k?.seri_no)) return res.status(400).json({ error: 'Seri numaralı ilaç karekodu gerekli' });
+  if (kodlar.some((k) => !k)) return res.status(400).json({ error: 'Seri numaralı ilaç karekodu gerekli' });
   const kapali = sayim.durum !== 'acik';
   if (kapali) return res.status(409).json({ error: 'Sayım kapanmış' });
   const { sql, params } = kapsamSorgusu(sayim);
   const ilacBul = db.prepare(sql + " AND ltrim(i.barkod, '0') = ? ORDER BY i.id LIMIT 1");
   const hazir = kodlar.map((k) => ({ ...k, gtin: gtinAnahtar(k.gtin) })).map((k) => ({ ...k, ilac: ilacBul.get(...params, k.gtin) }));
   if (hazir.some((k) => !k.ilac)) return res.status(400).json({ error: 'Ürün bu sayımın kapsamında değil veya katalogda yok' });
+  // Seri numarası yalnız ilaçta zorunlu; tıbbi cihaz gibi diğer ürünlerde kutu telefondaki gibi serisiz sayılır
+  if (hazir.some((k) => !k.seri_no && (k.ilac.urun_tipi || 'ilac') === 'ilac')) return res.status(400).json({ error: 'Seri numaralı ilaç karekodu gerekli' });
 
   db.exec('BEGIN IMMEDIATE');
   try {
@@ -454,15 +463,20 @@ router.put('/:id/karekod', (req, res) => {
     }
     const ekle = db.prepare(`INSERT INTO sayim_karekodlari (sayim_id, gtin, seri_no, parti_no, skt, ilac_id, kullanici_id)
       VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`);
+    const serisizEkle = db.prepare(`INSERT INTO sayim_barkod_okumalari (sayim_id, okuma_id, barkod, parti_no, skt, ilac_id, kullanici_id)
+      VALUES (?, ?, ?, ?, ?, ?, ?)`);
     const sinir = sonHareket();
     const oku = db.prepare('SELECT sayilan, yeniden_sayim, yeniden_sayim_nedeni FROM sayim_kalemleri WHERE sayim_id = ? AND ilac_id = ?');
     const sonuclar = hazir.map((k) => {
-      const yeni = Boolean(ekle.run(sayim.id, k.gtin, k.seri_no, k.parti_no, k.skt, k.ilac.id, req.user.id).changes);
+      const yeni = Boolean((k.seri_no
+        ? ekle.run(sayim.id, k.gtin, k.seri_no, k.parti_no, k.skt, k.ilac.id, req.user.id)
+        : serisizEkle.run(sayim.id, randomUUID(), k.barkod, k.parti_no, k.skt, k.ilac.id, req.user.id)).changes);
       const kSatir = yeni ? sayimaEkle(sayim, k.ilac.id, 1, sinir, req.user.id) : oku.get(sayim.id, k.ilac.id);
       return { ilac_id: k.ilac.id, ilac_adi: k.ilac.ad, skt: k.skt, sayilan: kSatir?.sayilan ?? 0, zaten_sayildi: !yeni,
         ...(kSatir?.yeniden_sayim ? { yeniden_sayim: true, yeniden_sayim_mesaji: yenidenSayimMesaji(req, k.ilac.ad, kSatir.yeniden_sayim_nedeni) } : {}) };
     });
-    db.prepare("UPDATE sayimlar SET tur = 'karekod', surum = COALESCE(surum, 1) + 1 WHERE id = ?").run(sayim.id);
+    if (hazir.some((k) => k.seri_no)) db.prepare("UPDATE sayimlar SET tur = 'karekod' WHERE id = ?").run(sayim.id);
+    db.prepare('UPDATE sayimlar SET surum = COALESCE(surum, 1) + 1 WHERE id = ?').run(sayim.id);
     db.exec('COMMIT');
     res.json({ eklenen: sonuclar.filter((k) => !k.zaten_sayildi).length, zaten_sayildi: sonuclar.filter((k) => k.zaten_sayildi).length, sonuclar });
   } catch (err) {
@@ -476,12 +490,15 @@ const ITS_DURUMLARI = { eslesen: 'Eşleşen', rafta_var: 'Rafta var, İTS’de y
 function seriKarsilastir(sayim, liste) {
   const { sql, params } = kapsamSorgusu(sayim);
   const katalog = new Map(db.prepare(sql + ' AND i.barkod IS NOT NULL').all(...params).map((u) => [gtinAnahtar(u.barkod), u.ad]));
-  const raf = db.prepare('SELECT gtin, seri_no, parti_no, skt FROM sayim_karekodlari WHERE sayim_id = ? ORDER BY id').all(sayim.id);
+  const raf = db.prepare(`SELECT c.gtin, c.seri_no, c.parti_no, c.skt, i.urun_tipi FROM sayim_karekodlari c
+    LEFT JOIN ilaclar i ON i.id = c.ilac_id WHERE c.sayim_id = ? ORDER BY c.id`).all(sayim.id);
   const anahtar = (k) => JSON.stringify([k.gtin, k.seri_no]);
   const its = new Map(liste.filter((k) => !sayim.kapsam || katalog.has(k.gtin)).map((k) => [anahtar(k), k]));
-  const sonuc = { eslesen: [], rafta_var: [], its_var: [], kapsam_disi: liste.length - its.size };
-  for (const k of raf) {
+  const sonuc = { eslesen: [], rafta_var: [], its_var: [], kapsam_disi: liste.length - its.size, tibbi_cihaz: 0 };
+  for (const { urun_tipi: tip, ...k } of raf) {
     const durum = its.delete(anahtar(k)) ? 'eslesen' : 'rafta_var';
+    // Tıbbi cihaz İTS'de değil ÜTS'de izlenir: İTS dosyasında olmaması fark sayılmaz
+    if (durum === 'rafta_var' && tip === 'medikal') { sonuc.tibbi_cihaz++; continue; }
     sonuc[durum].push({ ...k, ilac_adi: katalog.get(k.gtin) || null });
   }
   for (const k of its.values()) sonuc.its_var.push({ ...k, ilac_adi: katalog.get(k.gtin) || null });
@@ -513,6 +530,66 @@ router.get('/:id/its-karsilastir', (req, res) => {
   sendCsv(res, `sayim-its-${sayim.id}.csv`, satirlar, [
     { alan: 'durum', baslik: 'Durum' }, { alan: 'ilac_adi', baslik: 'Ürün' }, { alan: 'gtin', baslik: 'GTIN' },
     { alan: 'seri_no', baslik: 'Seri no' }, { alan: 'parti_no', baslik: 'Parti no' }, { alan: 'skt', baslik: 'SKT' }
+  ]);
+});
+
+const UTS_DURUMLARI = {
+  adet_farkli: 'Adet farklı', skt_farkli: 'SKT farklı', sayimda_var: 'Sayımda var, ÜTS’de yok', uts_var: 'ÜTS’de var, sayımda yok',
+  lot_okunmadi: 'Lot numarası okunmadı', eslesen: 'Eşleşen'
+};
+
+// Yerel ÜTS defteri (uts_bildirimleri) satış bildirimidir, stok tutmaz; karşılaştırma yalnız yüklenen dosyayla yapılır.
+function utsKarsilastir(sayim, { kayitlar, gtin_disi: gtinDisi }) {
+  const { sql, params } = kapsamSorgusu(sayim);
+  const katalog = new Map(db.prepare(sql + ' AND i.barkod IS NOT NULL').all(...params).map((u) => [gtinAnahtar(u.barkod), u]));
+  const liste = kayitlar.filter((k) => !sayim.kapsam || katalog.has(k.gtin));
+  const utste = new Set(liste.map((k) => k.gtin));
+  const okunan = db.prepare(`
+    SELECT c.gtin, c.seri_no, c.parti_no, c.skt, 1 AS adet, c.ilac_id FROM sayim_karekodlari c WHERE c.sayim_id = @sayim
+    UNION ALL
+    SELECT ltrim(o.barkod, '0'), NULL, o.parti_no, o.skt, COUNT(*), o.ilac_id FROM sayim_barkod_okumalari o
+      WHERE o.sayim_id = @sayim GROUP BY ltrim(o.barkod, '0'), o.parti_no, o.skt, o.ilac_id`).all({ sayim: sayim.id });
+  const okunanAdet = new Map();
+  for (const k of okunan) if (k.ilac_id) okunanAdet.set(k.ilac_id, (okunanAdet.get(k.ilac_id) || 0) + k.adet);
+  // Elle yazılan ya da düz barkodla eklenen adedin lotu bilinmez
+  for (const u of katalog.values()) {
+    const elle = (u.sayilan || 0) - (okunanAdet.get(u.id) || 0);
+    if (elle > 0) okunan.push({ gtin: gtinAnahtar(u.barkod), seri_no: null, parti_no: null, skt: null, adet: elle, ilac_id: u.id });
+  }
+  const tipler = new Map([...katalog.values()].map((u) => [u.id, u.urun_tipi]));
+  const raf = [];
+  let bilinmeyen = 0;
+  for (const k of okunan) {
+    // İlaç ÜTS'de aranmaz; katalogda olmayan kodun cihaz olup olmadığı bilinemez
+    if (tipler.get(k.ilac_id) === 'medikal' || utste.has(k.gtin)) raf.push(k);
+    else if (!k.ilac_id) bilinmeyen += k.adet;
+  }
+  return { ...lotsuzuUrunleKiyasla(utsKiyasla(raf, liste, (gtin) => katalog.get(gtin)?.ad || null)), kapsam_disi: kayitlar.length - liste.length, bilinmeyen, gtin_disi: gtinDisi };
+}
+
+router.post('/:id/uts-karsilastir', (req, res) => {
+  if (!duzNesneMi(req.body)) return res.status(400).json({ error: 'Geçersiz istek gövdesi' });
+  const sayim = sayimGetir(req.params.id, req);
+  if (!sayim) return res.status(404).json({ error: 'Sayım bulunamadı' });
+  if (sayim.durum === 'iptal') return res.status(400).json({ error: 'İptal edilen sayım karşılaştırılamaz' });
+  if (typeof req.body.metin !== 'string') return res.status(400).json({ error: 'ÜTS stok dosyası gerekli' });
+  const cozum = utsListesiCoz(req.body.metin);
+  if (cozum.hata) return res.status(400).json({ error: cozum.hata });
+  db.prepare('UPDATE sayimlar SET uts_stok_listesi = ? WHERE id = ?').run(JSON.stringify(cozum), sayim.id);
+  res.json(utsKarsilastir(sayim, cozum));
+});
+
+router.get('/:id/uts-karsilastir', (req, res) => {
+  const sayim = sayimGetir(req.params.id, req);
+  if (!sayim) return res.status(404).json({ error: 'Sayım bulunamadı' });
+  if (!sayim.uts_stok_listesi || sayim.durum === 'iptal') return res.status(404).json({ error: 'Karşılaştırma dosyası bulunamadı' });
+  const sonuc = utsKarsilastir(sayim, JSON.parse(sayim.uts_stok_listesi));
+  if (req.query.format !== 'csv') return res.json(sonuc);
+  sendCsv(res, `sayim-uts-${sayim.id}.csv`, Object.entries(UTS_DURUMLARI).flatMap(([alan, durum]) => sonuc[alan].map((k) => ({ ...k, durum, not: lotsuzNotu(k) }))), [
+    { alan: 'durum', baslik: 'Durum' }, { alan: 'ilac_adi', baslik: 'Ürün' }, { alan: 'gtin', baslik: 'Ürün no' },
+    { alan: 'seri_no', baslik: 'Seri no' }, { alan: 'parti_no', baslik: 'Lot no' }, { alan: 'sayilan', baslik: 'Sayılan' },
+    { alan: 'uts_adet', baslik: 'ÜTS adedi' }, { alan: 'skt', baslik: 'Sayılan SKT' }, { alan: 'uts_skt', baslik: 'ÜTS SKT' },
+    { alan: 'not', baslik: 'Not' }
   ]);
 });
 
@@ -672,7 +749,7 @@ router.post('/:id/tamamla', (req, res) => {
     try { db.exec('ROLLBACK'); } catch { /* İşlem zaten kapanmış olabilir. */ }
     return res.status(500).json({ error: 'Sayım tamamlanamadı' });
   }
-  res.json({ ...db.prepare('SELECT * FROM sayimlar WHERE id = ?').get(sayim.id), its_stok_listesi: undefined, geri_cagirma: sayimUyarilari(sayim.id, sayim.sube_id) });
+  res.json({ ...db.prepare('SELECT * FROM sayimlar WHERE id = ?').get(sayim.id), its_stok_listesi: undefined, uts_stok_listesi: undefined, geri_cagirma: sayimUyarilari(sayim.id, sayim.sube_id) });
 });
 
 router.post('/:id/iptal', (req, res) => {
@@ -693,12 +770,13 @@ router.post('/:id/iptal', (req, res) => {
     try { db.exec('ROLLBACK'); } catch { /* İşlem zaten kapanmış olabilir. */ }
     throw err;
   }
-  res.json({ ...db.prepare('SELECT * FROM sayimlar WHERE id = ?').get(sayim.id), its_stok_listesi: undefined });
+  res.json({ ...db.prepare('SELECT * FROM sayimlar WHERE id = ?').get(sayim.id), its_stok_listesi: undefined, uts_stok_listesi: undefined });
 });
 
 module.exports = router;
 // Karekodla raf sayımı (rafSayim.js) aynı kapsam, erişim, kör sayım ve hareket sınırı kurallarını kullanır.
 module.exports.yardimcilar = {
   sayimGetir, kapsamSorgusu, sonHareket, sonrakiNet, sktIncelemesiGerekli,
-  taramaArasiHareket, hareketMetni, sayimaEkle, yenidenSayimMesaji, yoneticiRolMu, korSayimAktifMi, sayimSurumArtir, islemGecmisiYaz, tamamlamaEngelleri
+  IKINCI_BOZUK, taramaArasiHareket, hareketMetni, sayimaEkle, yenidenSayimMesaji, yoneticiRolMu, korSayimAktifMi, sayimSurumArtir, islemGecmisiYaz, tamamlamaEngelleri,
+  seriKarsilastir, utsKarsilastir, ITS_DURUMLARI, UTS_DURUMLARI
 };

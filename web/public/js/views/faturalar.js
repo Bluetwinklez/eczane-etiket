@@ -1832,7 +1832,7 @@
       partiBilgi ? `<span class="form-ipucu">${UI.esc(partiBilgi)}</span>` : '', psfRozeti(k)
     ].join('');
     // Ürün adı kutuya sığmayınca kesilmez: kutunun üstündeki yazı satıra bölünür, kutuya girince düzenlenir
-    const hucre = ([a, etiket, tur, gen, basamak, ek = '']) => `<td>${a === 'urun_adi' ? `<div class="fa-ad"><span class="fa-ad-yazi" aria-hidden="true">${UI.esc(k[a] || '')}</span>` : ''}<input data-a="${a}" aria-label="${etiket}" ${tur === 'sayi' ? `type="text" inputmode="decimal" data-nokta step="any" data-sayi-alan="${basamak}" ${ek}` : 'type="text"'} value="${UI.esc(sayi(a === 'birim' ? birimAdi(k[a]) : k[a]))}" style="min-width:${gen}"${a === 'birim' && k[a] ? ` data-ham="${UI.esc(k[a])}"` : ''}${a === 'urun_adi' ? ` list="fa-urun-listesi" autocomplete="off" title="${UI.esc(k[a] || '')}"` : ''}${a === 'barkod' ? ' inputmode="numeric" title="Barkodu okutun ya da yazın: katalogdaki ürün ve son alış bilgisi dolar"' : ''}${OTOMATIK.includes(a) && sayi(k[a]) !== '' ? ' data-elle="belge"' : ''}${OTOMATIK.includes(a) ? ' placeholder="otomatik"' : ''} />${a === 'urun_adi' ? '</div>' : ''}${a === 'tutar' ? '<div class="fa-tutar-fark" hidden></div>' : ''}${a === 'urun_adi' && altBilgi.trim() ? `<div class="fa-bag">${altBilgi}</div>` : ''}</td>`;
+    const hucre = ([a, etiket, tur, gen, basamak, ek = '']) => `<td>${a === 'urun_adi' ? `<div class="fa-ad"><span class="fa-ad-yazi" aria-hidden="true">${UI.esc(k[a] || '')}</span>` : ''}<input data-a="${a}" aria-label="${etiket}" ${tur === 'sayi' ? `type="text" inputmode="decimal" ${a === 'iskonto_orani' ? '' : 'data-nokta'} step="any" data-sayi-alan="${basamak}" ${ek}` : 'type="text"'} value="${UI.esc(sayi(a === 'birim' ? birimAdi(k[a]) : k[a]))}" style="min-width:${gen}"${a === 'birim' && k[a] ? ` data-ham="${UI.esc(k[a])}"` : ''}${a === 'urun_adi' ? ` list="fa-urun-listesi" autocomplete="off" title="${UI.esc(k[a] || '')}"` : ''}${a === 'barkod' ? ' inputmode="numeric" title="Barkodu okutun ya da yazın: katalogdaki ürün ve son alış bilgisi dolar"' : ''}${OTOMATIK.includes(a) && sayi(k[a]) !== '' ? ' data-elle="belge"' : ''}${OTOMATIK.includes(a) ? ' placeholder="otomatik"' : ''} />${a === 'urun_adi' ? '</div>' : ''}${a === 'tutar' ? '<div class="fa-tutar-fark" hidden></div>' : ''}${a === 'urun_adi' && altBilgi.trim() ? `<div class="fa-bag">${altBilgi}</div>` : ''}</td>`;
     const islemler = kilitli ? '' : `<input type="checkbox" data-sec class="fa-satir-sec" aria-label="Satırı seç (toplu düzenleme ve kopyalama)" title="Toplu düzenleme ve kopyalama için seç" /> <details class="satir-menu islem-menu" data-kaydirirken-konumla><summary aria-label="Satır işlemleri" title="Satır işlemleri">⋯</summary><div class="satir-menu-liste">
         <button type="button" class="secondary" data-bol title="Miktar, MF, tutar ve KDV paylaştırılır">Satırı ikiye böl</button>
         <button type="button" class="secondary" data-birlestir title="Miktar, MF, tutar ve KDV toplanır">Üstteki satırla birleştir</button>
@@ -1845,7 +1845,7 @@
   // Bütün uyarılar tek listede, düz cümleyle durur; cümleye basınca ilgili satıra ya da alana gidilir.
   // Sorunlu her madde işaretlenmeden "Kaydet ve onayla" açılmaz (sunucu da denetler).
   const MADDE_ALANI = { toplam: 'toplam', mukerrer: 'fatura_no' };
-  function kontrolKartiHtml(maddeler, kilitli, { kurallar = [], uyarilar = [], kalemler = [] } = {}) {
+  function kontrolKartiHtml(maddeler, kilitli, { kurallar = [], uyarilar = [], kalemler = [], onayli = false } = {}) {
     const git = (metin, satir, alan) => satir || alan
       ? `<button type="button" class="fa-satira-git" data-satir="${Number(satir) || ''}" data-alan="${UI.esc(alan || '')}">${UI.esc(metin)}</button>`
       : `<span>${UI.esc(metin)}</span>`;
@@ -1884,10 +1884,12 @@
     const ekler = [...maddeler.filter((m) => !m.sorun && m.bilgi).flatMap((m) => [m.bilgi, ...(m.detay || [])]).map((metin) => ({ metin })), ...kurallar.filter((x) => !x.madde).map((x) => ({ metin: x.gerekce, satir: x.satir })), ...uyarilar.map((u) => ({ metin: u }))]
       .filter((x) => x.metin && !yazilan.has(x.metin) && yazilan.add(x.metin));
     const alanBul = (metin) => /^Vade/.test(metin) ? 'vade_tarihi' : /^KDV hariç/.test(metin) ? 'kdv_haric' : '';
-    const ozet = sorunlular.length ? `<span class="badge warn">${sorunlular.length} madde gözden geçirilecek</span>`
+    // Onaylı ya da kilitli faturada yapılacak iş kalmadığı için "gözden geçirilecek" denmez
+    const ozet = sorunlular.length ? onayli ? `<span class="badge ok">${WebDil.t('{n} madde onayda gözden geçirildi', { n: sorunlular.length })}</span>`
+      : kilitli ? `<span class="badge muted">${WebDil.t('{n} maddede uyarı var', { n: sorunlular.length })}</span>` : `<span class="badge warn">${sorunlular.length} madde gözden geçirilecek</span>`
       : maddeler.some((m) => m.bilgi) ? '<span class="badge muted">Bilgi notu var</span>' : '<span class="badge ok">Sorun bulunmadı</span>';
     return `<div class="fa-kontrol-baslik"><b>Onaydan önce kontrol listesi</b> ${ozet}</div>
-      ${sorunlular.length && !kilitli ? '<small class="form-ipucu">Belgeyle karşılaştırdığınız maddeyi işaretleyin; hepsi işaretlenince fatura onaylanır.</small>' : ''}
+      ${sorunlular.length && !kilitli && !onayli ? '<small class="form-ipucu">Belgeyle karşılaştırdığınız maddeyi işaretleyin; hepsi işaretlenince fatura onaylanır.</small>' : ''}
       <div id="fa-kurallar" class="fa-kurallar">
         ${sorunluHtml ? `<ul>${sorunluHtml}</ul>` : ''}
         ${ekler.length ? `<b class="fa-kontrol-ara">Kontrol edin</b><ul>${ekler.map((x) => `<li>${git(x.metin, x.satir ?? satirBul(x.metin), alanBul(x.metin))}</li>`).join('')}</ul>` : ''}
@@ -1906,12 +1908,14 @@
     const kdv = deger(tr, 'kdv_tutari');
     const miktar = sayiAl('miktar');
     const fiyat = sayiAl('birim_fiyat');
-    if (!tutar.dataset.elle && miktar !== null && fiyat !== null && Number.isFinite(miktar * fiyat)) {
+    // İmleç kutudayken boşaltılan alan hemen doldurulmaz: yazılan sayı otomatik değerle birleşirdi. Kutudan çıkınca dolar.
+    const yaziliyor = (el) => el === document.activeElement && bos(el);
+    if (!tutar.dataset.elle && !yaziliyor(tutar) && miktar !== null && fiyat !== null && Number.isFinite(miktar * fiyat)) {
       const isk = sayiAl('iskonto_orani') || 0;
       tutar.value = String(y2(miktar * fiyat * (1 - isk / 100)));
     }
     const oran = sayiAl('kdv_orani');
-    if (!kdv.dataset.elle && oran !== null && !bos(tutar) && Number.isFinite(Number(tutar.value) * oran)) kdv.value = String(y2((Number(tutar.value) * oran) / 100));
+    if (!kdv.dataset.elle && !yaziliyor(kdv) && oran !== null && !bos(tutar) && Number.isFinite(Number(tutar.value) * oran)) kdv.value = String(y2((Number(tutar.value) * oran) / 100));
   }
   // Yazılan tutar ile miktar × fiyat − iskonto arasındaki fark (TL); eksik alanda 0
   function tutarFarki(tr) {
@@ -1996,6 +2000,12 @@
             urunListesi.innerHTML = sonuc.map((u) => `<option value="${UI.esc(u.ad)}">${UI.esc(u.barkod || '')}</option>`).join('');
           }, 250);
       }
+    });
+    govde.addEventListener('focusout', (e) => {
+      const el = e.target.closest('[data-a]');
+      if (!el || !OTOMATIK.includes(el.dataset.a) || !bos(el)) return;
+      satiriHesapla(el.closest('tr'));
+      ozet();
     });
     govde.addEventListener('change', (e) => {
       const el = e.target.closest('[data-a]');
@@ -2199,7 +2209,7 @@
             ${kilitli ? '' : `<div><label for="fa-odeme-sekli-sec">Ödeme şekli</label><select id="fa-odeme-sekli-sec" name="odeme_sekli">${odemeSekliSecenekleri(f.odeme_sekli)}</select>${odemeDayanagi(f)}</div>`}
             <div><label for="fa-belge-tipi">Belge türü</label><select id="fa-belge-tipi" name="belge_turu" title="İade, fiyat farkı, irsaliye, genel gider ve hizmet belgeleri mal stoğuna alınmaz.">
               ${Object.entries(BELGE_TURU_ETIKET).map(([k, ad]) => `<option value="${k}" ${belgeTuru === k ? 'selected' : ''}>${ad}</option>`).join('')}</select></div>
-            <div data-tur-alan="kaynak" ${belgeTuru === 'iade' || belgeTuru === 'fiyat_farki' ? '' : 'hidden'}><label for="fa-kaynak-fatura">Kaynak alış faturası no (ID)</label><div style="display:flex;gap:6px;align-items:center"><input id="fa-kaynak-fatura" name="kaynak_fatura_id" type="number" min="1" step="1" value="${UI.esc(sayi(f.kaynak_fatura_id))}" placeholder="Opsiyonel fatura ID" style="flex:1;min-width:90px" />${f.kaynak_fatura_id ? `<a class="dugme secondary" href="#faturalar?fatura=${Number(f.kaynak_fatura_id)}" title="Kaynak alış faturasını aç">#${Number(f.kaynak_fatura_id)}</a>` : ''}</div></div>
+            <div data-tur-alan="kaynak" ${belgeTuru === 'iade' || belgeTuru === 'fiyat_farki' ? '' : 'hidden'}>${window.KaynakFatura.html(f)}</div>
             <div data-tur-alan="iade_nedeni" ${belgeTuru === 'iade' ? '' : 'hidden'}><label for="fa-iade-nedeni">İade nedeni</label><select id="fa-iade-nedeni" name="iade_nedeni">
               <option value="">Seçin…</option>
               ${IADE_NEDENLERI.map(([k, ad]) => `<option value="${k}" ${f.iade_nedeni === k ? 'selected' : ''}>${ad}</option>`).join('')}</select></div>
@@ -2250,7 +2260,7 @@
             ${kilitli ? '' : '<p class="form-ipucu fa-hata-bilgi" id="fa-hata-bilgi" role="status" aria-live="polite"></p>'}
             ${!kilitli && belgeTuru === 'alis' ? `<label class="form-ipucu"><input type="checkbox" id="fa-stok-sec" ${view.stokSec !== false && ['foto', 'xml'].includes(f.kaynak) ? 'checked' : ''} /> Okuma veya onay sonrası tüm ürünleri stoğa ekle</label>` : ''}
             ${f.durum === 'onaylandi' && f.onay_kontrol && !kilitli ? `<small class="form-ipucu">Onaylayan: ${UI.esc(f.onay_kontrol.kullanici)} · ${UI.tarih(f.onay_kontrol.zaman)}</small>` : ''}
-            <span class="fa-kaydet-dugmeler"><button type="button" class="secondary" id="fa-onay-bekleyen" hidden></button><button type="submit" class="secondary" ${kilitli ? 'disabled' : ''}>Kaydet</button><button type="submit" ${f.durum === 'onaylandi' ? 'class="secondary"' : ''} data-onay="1" id="fa-onayla" ${kilitli ? 'disabled' : ''}>Kaydet ve onayla</button></span>
+            <span class="fa-kaydet-dugmeler"><button type="button" class="secondary" id="fa-onay-bekleyen" hidden></button><button type="submit" class="secondary" ${kilitli ? 'disabled hidden' : ''}>Kaydet</button><button type="submit" ${f.durum === 'onaylandi' ? 'class="secondary"' : ''} data-onay="1" id="fa-onayla" ${kilitli ? 'disabled hidden' : ''}>${f.durum === 'onaylandi' ? 'Kaydet ve yeniden onayla' : 'Kaydet ve onayla'}</button></span>
           </div>
         </form>
       </div>
@@ -2556,6 +2566,7 @@
       yaz('eslesmeyen', `Eşleşmeyen ürün: ${o.eslesmeyen}`, `badge ${o.eslesmeyen ? 'warn' : 'ok'}`);
       yaz('adet', `Toplam adet: ${adet(o.adet)}${o.mf ? ` + ${adet(o.mf)} MF` : ''} (${o.urun} ürün)`);
       sabitKutu.dataset.fark = o.fark === null ? '' : String(o.fark);
+      form.querySelector('.fa-tablo-araclar h4').textContent = `Kalemler (${satirlarEl().length})`;
     };
     const tabloyuYaz = (satirlar, odak = null) => {
       govde.innerHTML = satirlar.map((s) => satirHtml(satirGorunumu(s))).join('');
@@ -2576,6 +2587,7 @@
       if (odak) satirlarEl()[odak.satir]?.querySelector(`[data-a=${odak.alan}]`)?.focus();
     };
     const BASLIK_ALANLARI = ['tedarikci_ad', 'tedarikci_vkn', 'fatura_no', 'tarih', 'vade_tarihi', 'belge_turu', 'kaynak_fatura_id', 'iade_nedeni', 'fiyat_farki_yonu', 'odeme_sekli', 'ettn', 'para_birimi', 'vade_gunu', 'mal_hizmet_toplam', 'kdv_haric', 'iskonto', 'kdv', 'toplam', 'notlar', ...[0, 1, 2, 3].flatMap((n) => ['oran', 'matrah', 'kdv'].map((a) => `kdv_dilim_${n}_${a}`))];
+    const kaynakFatura = window.KaynakFatura.bagla(form, f);
     const anlik = () => ({ baslik: Object.fromEntries(BASLIK_ALANLARI.map((a) => [a, form.elements[a]?.value ?? ''])), satirlar: tabloDurumu() });
     // Sunucunun bulduğu tutarsız alanlar (satır toplamı, matrah + KDV, vade günü) işaretlenir
     for (const t of f.tutarsiz_alanlar || []) {
@@ -2628,6 +2640,7 @@
       if (!d) return;
       const odak = hucreKonumu(document.activeElement);
       for (const [a, v] of Object.entries(d.baslik)) if (form.elements[a]) form.elements[a].value = v;
+      kaynakFatura?.esitle();
       tabloyuYaz(d.satirlar, odak && odak.satir < d.satirlar.length ? odak : null);
       gecmisDugmeleri();
       UI.toast(`${d.satirlar.length} satır geri yüklendi`);
@@ -2859,6 +2872,7 @@
         const sonuc = FT.cakismaCoz(korunan.temel, korunan, guncel);
         const yerlestir = (satirlar) => {
           for (const [a, v] of Object.entries(sonuc.baslik)) if (form.elements[a]) form.elements[a].value = v;
+          kaynakFatura?.esitle();
           tabloyuYaz(satirlar);
           gecmis.kaydet(anlik()); // seçilmeyen satırlara "Geri al" ile dönülür
           gecmisDugmeleri();
@@ -2874,6 +2888,7 @@
         sor();
       } else if (korunan) {
         for (const [a, v] of Object.entries(korunan.baslik)) if (form.elements[a]) form.elements[a].value = v;
+        kaynakFatura?.esitle();
         tabloyuYaz(korunan.satirlar);
         gecmis.kaydet(anlik());
       }
@@ -2959,6 +2974,8 @@
         deger(adsiz, 'urun_adi').focus();
         return UI.toast(WebDil.t('{n}. satırın ürün adı boş. Adını yazın ya da satırı silin.', { n: satirlarEl().indexOf(adsiz) + 1 }), 'error');
       }
+      if (['iade', 'fiyat_farki'].includes(form.elements.belge_turu?.value) && !(await kaynakFatura?.hazir())) return;
+      if (!formAktifMi()) return;
       const v = Object.fromEntries(new FormData(form));
       // KDV dilimleri satır satır alanlardan listeye çevrilir (boş satır atılır)
       v.kdv_dilimleri = [0, 1, 2, 3].map((n) => {
@@ -3267,7 +3284,7 @@
     function kontrolCiz(maddeler, kurallar) {
       if (!kontrolKutu) return;
       if (Array.isArray(kurallar)) sonKurallar = kurallar;
-      kontrolKutu.innerHTML = kontrolKartiHtml(maddeler, kilitli, { kurallar: sonKurallar || [], uyarilar: f.uyarilar, kalemler: f.kalemler });
+      kontrolKutu.innerHTML = kontrolKartiHtml(maddeler, kilitli, { kurallar: sonKurallar || [], uyarilar: f.uyarilar, kalemler: f.kalemler, onayli: f.durum === 'onaylandi' && Boolean(f.onay_kontrol) });
       if (f.durum === 'onaylandi' && f.onay_kontrol) kontrolKutu.querySelectorAll('[data-kontrol]').forEach((c) => (c.checked = true));
       onayDurumu();
     }

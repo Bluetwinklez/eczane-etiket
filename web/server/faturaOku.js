@@ -496,7 +496,9 @@ function tutarsizAlanlar({ baslik, kalemler = [] }) {
         if (Math.abs(t - kurus(d.matrah)) > TOL) ekle('kdv_dilimleri', `%${d.oran} satırlarının toplamı (${lira(t)} TL) o orandaki matrahla (${lira(kurus(d.matrah))} TL) tutmuyor.`);
       }
     }
-  } else if (kharic !== null && kdv !== null && toplam !== null && Math.abs(kharic + kdv - toplam) > TOL) {
+  }
+  // Oran satırlarında matrah yazmıyorsa ("Hesaplanan KDV (%10) 45,25") yukarıdaki toplam denetimi çalışmaz; başlık yine karşılaştırılır
+  if (!dilimler.some((d) => d.matrah !== null) && kharic !== null && kdv !== null && toplam !== null && Math.abs(kharic + kdv - toplam) > TOL) {
     ekle('toplam', `KDV hariç toplam ile KDV'nin toplamı (${lira(kharic + kdv)} TL) genel toplamla (${lira(toplam)} TL) tutmuyor.`);
   }
   if (var_(baslik.vade_gunu) && baslik.tarih && baslik.vade_tarihi) {
@@ -629,7 +631,7 @@ function kalemGuveni(k) {
       metin: `Son alış ${lira(sonAlis)} TL; bu faturada ${lira(buFatura)} TL (KDV ve mal fazlası dahil). Artış %15’in üzerinde.`
     });
   } else if (k.alis_degisim !== null && k.alis_degisim !== undefined && Math.abs(Number(k.alis_degisim)) >= 10) {
-    bayraklar.push({ kod: 'fiyat_farki', seviye: 'orta', metin: `Alış fiyatı katalogdakinden %${Math.abs(Number(k.alis_degisim))} farklı` });
+    bayraklar.push({ kod: 'fiyat_farki', seviye: 'orta', metin: `Alış fiyatı katalogdakinden %${Math.abs(Number(k.alis_degisim)).toLocaleString('tr-TR')} farklı` });
   }
 
   const guven = bayraklar.some((b) => b.seviye === 'dusuk')

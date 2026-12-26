@@ -12,6 +12,7 @@ function ayiracBul(s) {
   const satirlar = s.slice(0, 65536).split(/\r?\n/).filter((x) => x.trim()).slice(0, 15)
     .map((x) => x.replace(/"(?:[^"]|"")*"/g, ''));
   let enIyi = ';';
+  if (!satirlar.length) return enIyi;
   let puan = [0, 0, 0];
   for (const a of [';', '\t', ',', '|']) {
     const sayim = new Map();

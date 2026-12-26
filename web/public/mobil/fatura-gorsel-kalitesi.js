@@ -18,7 +18,8 @@
   // Olculebilir esikler (testler bu degerlerle sentetik goruntuleri sinar)
   const ESIK = Object.freeze({
     karanlik: 70, // ortalama parlaklik (0-255)
-    keskinlik: 0.55, // kenar sertligi: Laplace / egim orani (keskin metin ~1, bulanik < 0.5)
+    keskinlik: 0.48, // kenar sertligi altinda: "Goruntu bulanik" (sentetik sette sigma >= 2 piksel)
+    hafifBulaniklik: 0.7, // bu degerin altinda: "biraz bulanik" (sentetik sette sigma ~1,2-1,7; keskin >= 0,9)
     parlamaOran: 0.008, // kagit alaninin en az bu kadari patlamis olmali
     parlamaHucre: 0.6, // patlamis piksel orani bu degeri gecen en az bir hucre
     golge: 0.62, // en karanlik / en aydinlik kagit hucresi
@@ -34,6 +35,7 @@
     'dusuk-kontrast': 'Kontrast düşük',
     karanlik: 'Görüntü karanlık; daha aydınlık bir yerde çekin.',
     bulanik: 'Görüntü bulanık.',
+    'biraz-bulanik': 'Görüntü biraz bulanık. Yeniden çekmeniz iyi olur; isterseniz bu haliyle gönderebilirsiniz.',
     parlama: 'Işık yansıması algılandı.',
     golge: 'Belgenin üzerinde gölge var.',
     uzak: 'Faturayı biraz daha yaklaştırın.',
@@ -113,43 +115,108 @@
     return Math.round((esik + son) / 2);
   }
 
-  // Kenar sertligi: guclu kenarlarda Laplace'in egime orani. Keskin bir basamakta ~1-2, sigma piksel bulanik
-  // kenarda yaklasik 1/sigma'ya duser; kontrasttan ve yazi yogunlugundan bagimsizdir.
-  // Kenar yoksa (bos sayfa) null doner: bulaniklik hakkinda karar verilmez.
+  // Kenar sertligi: guclu kenarda merkez farkinin, o kenarin 9 piksellik yerel araligina orani (yatay ve dikey).
+  // Keskin kenarda ~1, sigma piksel bulanik kenarda yaklasik sigma buyudukce duser (1,5 px: ~0,6; 3 px: ~0,4).
+  // Kontrasttan ve yazi boyundan bagimsizdir. Sensor gurultusu icin kenar boyunca 1-2-1 yumusatma yapilir ve
+  // yerel araligin alt siniri gurultuyle yukselir. Kenar bulunamazsa: icerik var ama hepsi yumusaksa 0 (cok
+  // bulanik), bos sayfaysa null (karar verilmez).
+  const YARICAP = 4;
   function keskinlik(g, w, h) {
-    if (w < 8 || h < 8) return null;
-    // Degerler sinirli tamsayi oldugundan yuzdelik siralama yerine histogramla bulunur (telefonda hizli)
-    const egimler = new Uint32Array(511);
-    const laplas = new Uint32Array(1021);
-    let adet = 0;
-    for (let y = 1; y < h - 1; y++) {
-      const s = y * w;
-      for (let x = 1; x < w - 1; x++) {
-        const i = s + x;
-        const p = g[i];
-        const sol = g[i - 1];
-        const sag = g[i + 1];
-        const ust = g[i - w];
-        const alt = g[i + w];
-        if (p > 255 || sol > 255 || sag > 255 || ust > 255 || alt > 255) continue;
-        egimler[Math.abs(sag - sol) + Math.abs(alt - ust)]++;
-        laplas[Math.abs(4 * p - sol - sag - ust - alt)]++;
-        adet++;
+    if (w < 16 || h < 16) return null;
+    // Gurultu duzeyi: yatay komsu farklarinin ortancasi (yazi pikselleri azinliktadir)
+    const fark = new Uint32Array(256);
+    let cift = 0;
+    for (let y = 0; y < h; y += 4) {
+      for (let i = y * w + 1, son = y * w + w; i < son; i++) {
+        if (g[i] > 255 || g[i - 1] > 255) continue;
+        fark[Math.abs(g[i] - g[i - 1])]++;
+        cift++;
       }
     }
-    if (adet < 64) return null;
-    const ustDeger = (hist, oran) => {
-      const hedef = adet * oran;
-      let sayac = 0;
-      for (let i = 0; i < hist.length; i++) {
-        sayac += hist[i];
-        if (sayac > hedef) return i;
+    let ortanca = 0;
+    for (let sayac = 0; ortanca < 255; ortanca++) {
+      const once = sayac;
+      sayac += fark[ortanca];
+      if (sayac >= cift / 2 && fark[ortanca]) { ortanca += (cift / 2 - once) / fark[ortanca] - 0.5; break; }
+    }
+    const esik = Math.max(24, ortanca * 5) * 4; // hat degerleri 4 katlidir (1-2-1 toplami)
+    const oranlar = new Uint32Array(101);
+    let adet = 0;
+    // Hiz icin her ikinci satir (yatay egim) ve her ikinci sutun (dikey egim) taranir
+    const hat = new Int32Array(Math.max(w, h));
+    for (const yatay of [true, false]) {
+      const s = yatay ? 1 : w; // egim yonu
+      const u = yatay ? w : 1; // kenar boyunca (yumusatma yonu)
+      const boy = yatay ? w : h;
+      for (let satir = 1, sonSatir = (yatay ? h : w) - 1; satir < sonSatir; satir += 2) {
+        for (let k = 0, i = satir * u; k < boy; k++, i += s) {
+          const a = g[i - u];
+          const p = g[i];
+          const b = g[i + u];
+          hat[k] = a > 255 || p > 255 || b > 255 ? -1 : a + 2 * p + b; // saydam piksel
+        }
+        for (let k = YARICAP; k < boy - YARICAP; k++) {
+          const egim = Math.abs(hat[k + 1] - hat[k - 1]);
+          if (egim * 8 < esik) continue;
+          let az = hat[k];
+          let cok = az;
+          for (let j = k - YARICAP; j <= k + YARICAP; j++) {
+            const v = hat[j];
+            if (v < az) az = v;
+            if (v > cok) cok = v;
+          }
+          const aralik = cok - az;
+          if (az < 0 || aralik < esik) continue;
+          oranlar[Math.min(100, Math.round((100 * egim) / aralik))]++;
+          adet++;
+        }
       }
-      return hist.length - 1;
-    };
-    const g99 = ustDeger(egimler, 0.99) / 2;
-    if (g99 < 12) return null;
-    return ustDeger(laplas, 0.99) / g99;
+    }
+    if (adet < 100) return yumusakIcerikVar(g, w, h) ? 0 : null;
+    // En sert %10luk dilimin siniri
+    let sayac = 0;
+    for (let v = 100; v > 0; v--) {
+      sayac += oranlar[v];
+      if (sayac > adet * 0.1) return v / 100;
+    }
+    return 0;
+  }
+
+  // 8x8 blok ortalamalarindan 64 piksellik pencerelerde duz egim (isik gecisi) cikarilinca belirgin koyuluk farki
+  // kaliyorsa ve boyle pencereler en az dortte birse: cok bulanik yazi, bos (ya da golgeli) sayfa degil.
+  function yumusakIcerikVar(g, w, h) {
+    const bw = w >> 3;
+    const bh = h >> 3;
+    if (bw < 8 || bh < 8) return false;
+    const blok = new Float32Array(bw * bh);
+    for (let y = 0; y < bh * 8; y++) {
+      for (let x = 0; x < bw * 8; x++) blok[(y >> 3) * bw + (x >> 3)] += Math.min(255, g[y * w + x]) / 64;
+    }
+    let dolu = 0;
+    let toplam = 0;
+    for (let y = 0; y + 8 <= bh; y += 4) {
+      for (let x = 0; x + 8 <= bw; x += 4) {
+        let ort = 0;
+        let ex = 0;
+        let ey = 0;
+        for (let j = 0; j < 64; j++) {
+          const v = blok[(y + (j >> 3)) * bw + x + (j & 7)];
+          ort += v / 64;
+          ex += (v * ((j & 7) - 3.5)) / 336; // 336 = 64 noktada (konum - 3.5) kareleri toplami
+          ey += (v * ((j >> 3) - 3.5)) / 336;
+        }
+        let az = Infinity;
+        let cok = -Infinity;
+        for (let j = 0; j < 64; j++) {
+          const v = blok[(y + (j >> 3)) * bw + x + (j & 7)] - ort - ex * ((j & 7) - 3.5) - ey * ((j >> 3) - 3.5);
+          if (v < az) az = v;
+          if (v > cok) cok = v;
+        }
+        toplam++;
+        if (cok - az >= 12) dolu++;
+      }
+    }
+    return dolu >= toplam * 0.25;
   }
 
   // ikili icinde (deger === isaret) en buyuk 4-komsu parca ve dort ucu [tl, tr, br, bl]
@@ -445,7 +512,19 @@
     const kontrastDusuk = ust - alt < MIN_KONTRAST_ARALIGI;
     if (kontrastDusuk) uyarilar.push('dusuk-kontrast');
     if (olcumler.parlaklik < ESIK.karanlik) uyarilar.push('karanlik');
-    if (kontrastDusuk) return { uyarilar, olcumler, belge: null, hazir: false };
+    // Cok bulanik yazi kontrasti da dusurur: netlik, kontrast dusuk olsa da olculur
+    const netlik = () => {
+      const ayrinti = detay && detay.veri ? detay : goruntu;
+      const k = keskinlik(gri(ayrinti.veri, ayrinti.genislik * ayrinti.yukseklik), ayrinti.genislik, ayrinti.yukseklik);
+      if (k === null) return;
+      olcumler.keskinlik = k;
+      if (k < ESIK.keskinlik) uyarilar.push('bulanik');
+      else if (k < ESIK.hafifBulaniklik) uyarilar.push('biraz-bulanik');
+    };
+    if (kontrastDusuk) {
+      netlik();
+      return { uyarilar, olcumler, belge: null, hazir: false };
+    }
 
     const esik = otsu(hist);
     const belge = belgeBul(g, w, h, esik);
@@ -474,12 +553,7 @@
       if (isik.parlamaVar) uyarilar.push('parlama');
       if (isik.golge < ESIK.golge) uyarilar.push('golge');
     }
-    const ayrinti = detay && detay.veri ? detay : goruntu;
-    const k = keskinlik(gri(ayrinti.veri, ayrinti.genislik * ayrinti.yukseklik), ayrinti.genislik, ayrinti.yukseklik);
-    if (k !== null) {
-      olcumler.keskinlik = Math.round(k * 100) / 100;
-      if (k < ESIK.keskinlik) uyarilar.push('bulanik');
-    }
+    netlik();
     const belgeCikti = belge ? { tamKare: belge.tamKare, kapsama: belge.kapsama, koseler: belge.koseler, eksikKoseler: belge.eksikKoseler } : null;
     return { uyarilar, olcumler, belge: belgeCikti, hazir: !uyarilar.length };
   }
