@@ -69,7 +69,8 @@ test('bildirim balonu düğme ve toplamları örtmez, tıklamayı geçirir, ayn�
     await bildir(page, 'Fatura kaydedildi');
     const balonlar = page.locator('#toast-wrap .toast');
     await expect(balonlar).toHaveCount(2);
-    expect(await ortulenler(page, EYLEMLER), hash).toEqual([]);
+    // Sayfa balondan sonra çizilmeyi bitirirse balon 200 ms içinde yer değiştirir; bir saniyede hâlâ örtüyorsa hatadır
+    await expect.poll(() => ortulenler(page, EYLEMLER), { message: hash, timeout: 1000 }).toEqual([]);
     await page.screenshot({ path: test.info().outputPath(`balon-${hash.split('?')[0]}.png`) });
     // Sayfanın sonuna kaydırınca da eylemlerin üstüne gelmez
     await page.mouse.wheel(0, 4000);
@@ -86,6 +87,17 @@ test('bildirim balonu düğme ve toplamları örtmez, tıklamayı geçirir, ayn�
     const { violations } = await new AxeBuilder({ page }).include('#toast-wrap').withRules(['color-contrast']).analyze();
     expect(violations.map((v) => [tema, v.id, v.nodes.map((n) => n.target)])).toEqual([]);
   }
+});
+
+test('sayfa geç yüklenince bildirim balonu sonradan gelen düğmelerin üstünden çekilir', async ({ page, eczam }) => {
+  await ac(page, eczam, 'stok');
+  await page.waitForLoadState('networkidle');
+  await page.route('**/api/**', async (r) => { await new Promise((c) => { setTimeout(c, 700); }); await r.continue(); });
+  await page.evaluate(() => { globalThis.location.hash = '#anasayfa'; });
+  await bildir(page, UZUN, 'error');
+  await expect(page.locator('main, #icerik').getByText('Kasayı kapat').first()).toBeVisible();
+  await expect.poll(() => ortulenler(page, EYLEMLER), { timeout: 1000 }).toEqual([]);
+  await expect(page.locator('#toast-wrap .toast')).toHaveCount(1);
 });
 
 test('pencere açıkken bildirim balonu pencerenin üstündedir ve onu örtmez', async ({ page, eczam }) => {
