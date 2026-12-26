@@ -1,6 +1,5 @@
 // Dış hizmetin önerisi ve yanıtı burada denetlenir. Kural geniş tutulur: şüphede kart açılmaz, yanıt gösterilmez.
-const { db } = require('../db');
-const { duz, kesmesiz } = require('./dil');
+const { duz, kesmesiz, sorgu } = require('./dil');
 const { ON_ADLAR } = require('../kisiselVeriMaske');
 
 const sade = (s) => duz(kesmesiz(s)).replace(/\s+/g, ' ').trim();
@@ -43,7 +42,7 @@ function bekleyenTeklifiOnayliyorMu(metin, oncekiYanit) {
 
 // Kartın hedefi kullanıcının sözünde geçmelidir. Söz bir ürünü adıyla anıyorsa "şu, o" gibi işaretler başka ürünün kartını açtırmaz.
 const ISARET = /\b(?:o|bu|su|onu|bunu|sunu|onun|bunun|sunun|orayi|burayi|surayi|ona|buna|suna|onlari|bunlari|sunlari|son|ayni|hepsi\w*|butun|tum|tumu\w*|kart\w*)\b/;
-const urunAdi = db.prepare("SELECT ad FROM ilaclar WHERE ' ' || arama_metni LIKE ? LIMIT 200");
+const urunAdi = sorgu("SELECT ad FROM ilaclar WHERE ' ' || arama_metni LIKE ? LIMIT 200");
 const kokUyar = (a, b) => { const n = Math.max(4, Math.min(a.length, b.length) - 2); return a.length >= 3 && b.length >= 3 && (a === b || (a.length >= 4 && b.length >= 4 && a.slice(0, n) === b.slice(0, n))); };
 function urunSozleri(metin) {
   return kelimeler(metin).filter((k) => k.length >= 4 && !/^(?:urun|ilac|stok|fiyat|raf|yeri|bizim|gore)/.test(k) &&
@@ -176,8 +175,8 @@ function dayanagiVarMi(kelime, destek) {
   const k = duz(kelime);
   return destek.has(k) || [...destek].some((y) => y.length >= 3 && (k.startsWith(y) && k.length - y.length <= 5 || (y.startsWith(k) && k.length >= 4)));
 }
-const urunIlk = db.prepare("SELECT ad FROM ilaclar WHERE arama_metni LIKE ? LIMIT 50");
-const firmalar = db.prepare("SELECT firma_adi AS ad FROM tedarikciler WHERE firma_adi <> ''");
+const urunIlk = sorgu("SELECT ad FROM ilaclar WHERE arama_metni LIKE ? LIMIT 50");
+const firmalar = sorgu("SELECT firma_adi AS ad FROM tedarikciler WHERE firma_adi <> ''");
 function uydurmaAd(metin, gorulenMetin, soru) {
   const destek = new Set(kelimeler(`${gorulenMetin} ${soru}`));
   const m = kesmesiz(metin);

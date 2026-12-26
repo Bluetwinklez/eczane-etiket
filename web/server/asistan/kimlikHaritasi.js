@@ -2,7 +2,7 @@
 // Harita yalnız tek istek için kurulur ve hiçbir yere yazılmaz: bir oturumun yer tutucusu ötekinde çözülmez.
 const { db } = require('../db');
 const { sohbetMetniGizle } = require('../kisiselVeriMaske');
-const { adDizini, adlariBul, adKelimeleri, duz, kelimeAyir } = require('./dil');
+const { adDizini, adlariBul, adKelimeleri, duz, kelimeAyir, sorgu } = require('./dil');
 
 const YER = /\[K[İIi]Ş[İIi]-(\d+)\]/gu;
 const GORUNMEZ = /[\u200b-\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]/gu;
@@ -28,7 +28,7 @@ const YAKINI = /^ (?:kocas|karis|esi|oglu|kizi|annes|babas|kardes|cocug|gelin|da
 const KISI_ISI = /^ (?:[a-z]+ ){0,2}(?:gel(?:di|ip|mis|ecek)|git(?:ti|mis)|ara(?:di|mis|yacak)|iste(?:di|mis)|sor(?:du|mus)|de(?:di|mis)|kizdi|kustu|bagir[a-z]*|sikayet[a-z]*|odedi|borc[a-z]*|telefon[a-z]*|veresiye[a-z]*)(?![a-z])/;
 // "kaya için", "yıldızlara gidecek": sıradan bir söz de olsa kişiden söz ediliyor olabilir; belirsizlikte gizlenir.
 const KISI_YONU = /^ (?:icin|hakkinda|adina|ailesi[a-z]*|soyadli[a-z]*|kisi[a-z]*)(?![a-z])/;
-const urunSozu = db.prepare("SELECT 1 FROM ilaclar WHERE ' ' || arama_metni || ' ' LIKE ? LIMIT 1");
+const urunSozu = sorgu("SELECT 1 FROM ilaclar WHERE ' ' || arama_metni || ' ' LIKE ? LIMIT 1");
 const YUMUSAR = { p: 'b', t: 'd', k: 'g', c: 'c' };
 
 function onAdBulucu(liste, sayfalar) {

@@ -163,6 +163,8 @@ function adlariBul(metin, ilkler) {
   return bulunan;
 }
 
+// Sorgu her çağrıda hazırlanır: modül yüklenirken hazırlanan sorgu ilk isteğin veritabanına bağlı kalır; deneme alanlarında başka alanın verisi okunurdu.
+const sorgu = (sql) => ({ get: (...p) => db.prepare(sql).get(...p), all: (...p) => db.prepare(sql).all(...p) });
 const musteriler = () => db.prepare("SELECT id, ad_soyad AS ad FROM musteriler WHERE anonimlestirme_tarihi IS NULL AND ad_soyad <> ''").all();
 
 // Dönüş: { tam: [{ id, ad }...], adaylar: [...] }. adaylar: yalnız adı ya da soyadı yazılmış, seçtirilecek kişiler.
@@ -287,4 +289,4 @@ const vazgecmeMi = (metin) => YALNIZ_VAZGECME.test(duz(kesmesiz(metin)).replace(
 const VAZGECILDI = /\b(?:vazgectim|vazgectik|bos ?ver|istemiyorum|istemiyoruz|(?:gerek|luzum) (?:yok|kalmadi))\b/;
 const vazgecildi = (metin) => VAZGECILDI.test(komutKismi(duz(kesmesiz(metin))));
 
-module.exports = { vazgecmeMi, vazgecildi, sayilariCevir, olumsuzluk, AYLAR, AYLAR_TR, duz, kesmesiz, paraCoz, donemCoz, gunCoz, gunEkle, trGun, adDizini, adlariBul, ekli, adKelimeleri, kelimeAyir, kisiBul, firmaBul, sayiOku, SAYI, musteriler };
+module.exports = { sorgu, vazgecmeMi, vazgecildi, sayilariCevir, olumsuzluk, AYLAR, AYLAR_TR, duz, kesmesiz, paraCoz, donemCoz, gunCoz, gunEkle, trGun, adDizini, adlariBul, ekli, adKelimeleri, kelimeAyir, kisiBul, firmaBul, sayiOku, SAYI, musteriler };
