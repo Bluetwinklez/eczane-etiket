@@ -13,6 +13,7 @@ const crypto = require('crypto');
 const childProcess = require('child_process');
 const { okumaHatasiMetni, veritabaniTablosu, EN_FAZLA_SATIR } = require('./veriOkuyucu');
 const { DISK_ESIGI, EN_COK_DISK_SATIRI, satirMetinleri } = require('./tabloDisk');
+const EN_COK_ACCESS_TABLOSU = 40; // her tablo ayrı PowerShell süreciyle belleğe alınır
 const V = require('./veriTasima');
 const yedekIsleri = require('./sqlYedekIsleri');
 
@@ -778,7 +779,7 @@ foreach ($d in $dbs) {
       }
     } finally { $cn.Dispose() }
   } catch {
-    ${veritabani ? "@{ durum = (Hata-Kodu $_.Exception) } | ConvertTo-Json -Compress; return" : "[Console]::Error.WriteLine('ECZAM_YEREL_SQL')"}
+    ${veritabani ? "@{ durum = (Hata-Kodu $_.Exception) } | ConvertTo-Json -Compress; return" : "[Console]::Error.WriteLine('ECZAM_YEREL_SQL'); $sonuc.Add(@{ veritabani = $d; taranamadi = (Hata-Kodu $_.Exception) })"}
   }
 }
 ConvertTo-Json -InputObject ($sonuc.ToArray()) -Depth 6 -Compress`,
@@ -1208,6 +1209,15 @@ async function tara(secim) {
       sebepler.push({ bolum: 'sqlserver', kod, hedef: `SQL Server (${sunucu})`, neden });
       continue;
     }
+    // Tek tek taranamayan veritabanları da ekranda görünsün; yalnız sade neden gider
+    for (const t of tablolar.filter((x) => x.taranamadi)) {
+      const neden = t.taranamadi === 'izin_yok' || t.taranamadi === 'kimlik_gecersiz'
+        ? 'Bu veritabanını okuma izniniz yok; listede gösterilmedi.'
+        : 'Bu veritabanı taranamadı (meşgul, kapalı ya da yanıt vermiyor olabilir); listede gösterilmedi.';
+      sebepler.push({ bolum: 'sqlserver', kod: t.taranamadi === 'izin_yok' || t.taranamadi === 'kimlik_gecersiz' ? 'izin_yok' : 'veritabani_taranamadi', hedef: `${t.veritabani} (SQL Server ${sunucu})`, neden });
+    }
+    if (tablolar.length && tablolar.every((x) => x.taranamadi)) continue;
+    tablolar = tablolar.filter((x) => !x.taranamadi);
     if (!tablolar.length) {
       sebepler.push({ bolum: 'sqlserver', kod: 'veritabani_yok', hedef: `SQL Server (${sunucu})`, neden: 'SQL Server örneğine bağlanıldı ancak okunabilecek kullanıcı veritabanı veya tablo bulunamadı.' });
       continue;
@@ -1241,6 +1251,10 @@ async function tara(secim) {
 // null: okunabilir görünüyor; metin: neden seçilemediği
 function sqlYedekEngeli(yol) {
   const k = yedekIsleri.dosyaKimligi(yol);
+  const uzanti = path.extname(yol).toLowerCase();
+  if (!k && (uzanti === '.mdf' || uzanti === '.ndf')) {
+    return `Bu ${uzanti} dosyası doğrudan açılamıyor: SQL Server dosyayı kullanıyor olabilir ya da dosya bozuk. SQL Server bölümünden veritabanına bağlanın; olmazsa .bak yedeği alıp onu seçin ya da listeleri Excel'e aktarın.`;
+  }
   if (!k) return 'SQL Server yedeği değil ya da başka bir program tarafından kullanılıyor; dosyayı kullanan programı kapatıp yeniden tarayın.';
   if (k.tur === 'sikisik') return 'Sıkıştırılmış ya da şifrelenmiş SQL Server yedeği; işaretleyip okuyun, bu bilgisayardaki SQL Server ile açmanız önerilir.';
   return null;
@@ -1275,13 +1289,21 @@ function yedekHatasi(err) {
 }
 const agirIs = () => require('./agirIs');
 
+// Açılamayan .mdf/.ndf için okuyucunun yedek diliyle yazılmış nedeni yerine ne yapılacağı söylenir.
+// Eksik parça (.ndf) uyarıları olduğu gibi kalır.
+function veriDosyasiHatasi(err, ad) {
+  const uzanti = path.extname(String(ad)).toLowerCase();
+  if ((uzanti !== '.mdf' && uzanti !== '.ndf') || err.constructor !== Error || err.code !== undefined || /\.ndf/.test(err.message) || /meşgul|5 dakikada/.test(err.message)) return err;
+  return new Error(`Bu ${uzanti} dosyası doğrudan açılamadı; dosya bozuk, yarım kopyalanmış, şifreli ya da veri dosyası olmayabilir. Eski programın bilgisayarında SQL Server'dan .bak yedeği alıp onu seçin ya da listeleri Excel'e aktarıp yükleyin.`);
+}
+
 // Tabloları önizlemeyle listeler; satırlar yedekTabloHazirla ile, seçilen tablo için okunur.
 async function yedekOku(yollar, ad, secenek) {
   let r;
   try {
     r = await agirIs().calistir('sqlYedekListe', { yollar }, secenek);
   } catch (err) {
-    throw yedekHatasi(err);
+    throw veriDosyasiHatasi(yedekHatasi(err), ad);
   }
   const bilgi = `${ad}: "${r.veritabani}" veritabanı${r.tarih ? `, yedek tarihi ${r.tarih.slice(8, 10)}.${r.tarih.slice(5, 7)}.${r.tarih.slice(0, 4)} ${r.tarih.slice(11, 16)}` : ''}, ${r.tablolar.length} tablo. Aktaracağınız tabloların türünü seçin.`;
   const puanli = r.tablolar.map((t) => ({ t, puan: t.satir ? tabloPuani(t.basliklar.join('|'), t.tablo).puan : -1 }));
@@ -1355,18 +1377,33 @@ async function kaynakOku(k, secenek) {
       const puanli = liste
         .filter((t) => t.satir > 0)
         .map((t) => ({ ...t, ...tabloPuani(t.sutunlar, t.tablo) }));
-      const asil = puanli.filter((t) => t.puan >= 3).sort((a, b) => b.puan - a.puan).slice(0, 8);
+      const sirali = puanli.filter((t) => t.puan >= 3).sort((a, b) => b.puan - a.puan);
+      const asil = sirali.slice(0, 8);
       // Stok, barkod ya da fiyat ayrı tablodaysa birleştirilebilsin diye onlar da okunur
       const ek = asil.length ? puanli.filter((t) => t.puan < 3 && t.alanlar.some((a) => ['stok', 'barkod', 'satis_fiyati', 'alis_fiyati', 'bakiye', 'telefon'].includes(a)))
         .sort((a, b) => b.alanlar.length - a.alanlar.length || b.satir - a.satir).slice(0, 8) : [];
+      // Kalan tablolar da puan sırasıyla okunur. Her tablo belleğe alındığı için tablo sayısı ve ek satır
+      // toplamı sınırlıdır; sığmayanlar sayısıyla bildirilir. Düşük puanlılar kendiliğinden seçilmez.
       const adaylar = [...asil, ...ek];
+      const kalanlar = [...sirali.slice(8), ...puanli.filter((t) => t.puan < 3 && !ek.includes(t)).sort((a, b) => b.puan - a.puan || b.satir - a.satir)];
+      const okunmayan = [];
+      let ekSatir = 0;
+      for (const t of kalanlar) {
+        const satir = Math.min(t.satir, EN_FAZLA_SATIR);
+        if (adaylar.length >= EN_COK_ACCESS_TABLOSU || ekSatir + satir > EN_FAZLA_SATIR) { okunmayan.push(t.tablo); continue; }
+        ekSatir += satir;
+        adaylar.push(t.puan < 3 ? { ...t, oto_disi: true } : t);
+      }
+      if (okunmayan.length) {
+        uyarilar.push(`${k.ad}: ${okunmayan.length} tablo okunmadı (bellek ve süre sınırı): ${okunmayan.slice(0, 10).join(', ')}${okunmayan.length > 10 ? '…' : ''}. Aradığınız liste bunlardaysa eski programdan Excel'e aktarıp yükleyin.`);
+      }
       for (const [i, t] of adaylar.entries()) {
         const cikti = path.join(gecici, `a${i}.json`);
         try {
           await powershell('accessAktar', { dosya: k.yol, tablo: t.tablo, surucu: t.surucu, cikti, x86: t.x86 });
           const x = sqlTablo(`${k.ad} › ${t.tablo}`, { ...JSON.parse(fs.readFileSync(cikti, 'utf8')), satir: t.satir }, null);
           if (x.kesme_uyarisi) uyarilar.push(x.kesme_uyarisi);
-          if (x.satirlar.length) tablolar.push(x);
+          if (x.satirlar.length) tablolar.push(t.oto_disi ? { ...x, oto_disi: true } : x);
         } catch (err) {
           uyarilar.push(`${t.tablo}: okunamadı (${okumaHatasiMetni(err)})`);
         }
