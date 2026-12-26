@@ -445,13 +445,15 @@ router.put('/:id/karekod', (req, res) => {
     return res.status(400).json({ error: 'Karekoddaki tarih eksik veya geçersiz. Kutuyu kontrol edin.', kod: 'SKT_BELIRSIZ' });
   }
   const kodlar = okumalar.map((o) => o.karekod);
-  if (kodlar.some((k) => !k?.seri_no)) return res.status(400).json({ error: 'Seri numaralı ilaç karekodu gerekli' });
+  if (kodlar.some((k) => !k)) return res.status(400).json({ error: 'Seri numaralı ilaç karekodu gerekli' });
   const kapali = sayim.durum !== 'acik';
   if (kapali) return res.status(409).json({ error: 'Sayım kapanmış' });
   const { sql, params } = kapsamSorgusu(sayim);
   const ilacBul = db.prepare(sql + " AND ltrim(i.barkod, '0') = ? ORDER BY i.id LIMIT 1");
   const hazir = kodlar.map((k) => ({ ...k, gtin: gtinAnahtar(k.gtin) })).map((k) => ({ ...k, ilac: ilacBul.get(...params, k.gtin) }));
   if (hazir.some((k) => !k.ilac)) return res.status(400).json({ error: 'Ürün bu sayımın kapsamında değil veya katalogda yok' });
+  // Seri numarası yalnız ilaçta zorunlu; tıbbi cihaz gibi diğer ürünlerde kutu telefondaki gibi serisiz sayılır
+  if (hazir.some((k) => !k.seri_no && (k.ilac.urun_tipi || 'ilac') === 'ilac')) return res.status(400).json({ error: 'Seri numaralı ilaç karekodu gerekli' });
 
   db.exec('BEGIN IMMEDIATE');
   try {
@@ -461,15 +463,20 @@ router.put('/:id/karekod', (req, res) => {
     }
     const ekle = db.prepare(`INSERT INTO sayim_karekodlari (sayim_id, gtin, seri_no, parti_no, skt, ilac_id, kullanici_id)
       VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`);
+    const serisizEkle = db.prepare(`INSERT INTO sayim_barkod_okumalari (sayim_id, okuma_id, barkod, parti_no, skt, ilac_id, kullanici_id)
+      VALUES (?, ?, ?, ?, ?, ?, ?)`);
     const sinir = sonHareket();
     const oku = db.prepare('SELECT sayilan, yeniden_sayim, yeniden_sayim_nedeni FROM sayim_kalemleri WHERE sayim_id = ? AND ilac_id = ?');
     const sonuclar = hazir.map((k) => {
-      const yeni = Boolean(ekle.run(sayim.id, k.gtin, k.seri_no, k.parti_no, k.skt, k.ilac.id, req.user.id).changes);
+      const yeni = Boolean((k.seri_no
+        ? ekle.run(sayim.id, k.gtin, k.seri_no, k.parti_no, k.skt, k.ilac.id, req.user.id)
+        : serisizEkle.run(sayim.id, randomUUID(), k.barkod, k.parti_no, k.skt, k.ilac.id, req.user.id)).changes);
       const kSatir = yeni ? sayimaEkle(sayim, k.ilac.id, 1, sinir, req.user.id) : oku.get(sayim.id, k.ilac.id);
       return { ilac_id: k.ilac.id, ilac_adi: k.ilac.ad, skt: k.skt, sayilan: kSatir?.sayilan ?? 0, zaten_sayildi: !yeni,
         ...(kSatir?.yeniden_sayim ? { yeniden_sayim: true, yeniden_sayim_mesaji: yenidenSayimMesaji(req, k.ilac.ad, kSatir.yeniden_sayim_nedeni) } : {}) };
     });
-    db.prepare("UPDATE sayimlar SET tur = 'karekod', surum = COALESCE(surum, 1) + 1 WHERE id = ?").run(sayim.id);
+    if (hazir.some((k) => k.seri_no)) db.prepare("UPDATE sayimlar SET tur = 'karekod' WHERE id = ?").run(sayim.id);
+    db.prepare('UPDATE sayimlar SET surum = COALESCE(surum, 1) + 1 WHERE id = ?').run(sayim.id);
     db.exec('COMMIT');
     res.json({ eklenen: sonuclar.filter((k) => !k.zaten_sayildi).length, zaten_sayildi: sonuclar.filter((k) => k.zaten_sayildi).length, sonuclar });
   } catch (err) {
