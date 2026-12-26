@@ -255,3 +255,38 @@ test('320 pikselde onay kartı web ve telefon ekranında yana taşmaz', async ({
   expect(await tasanlar('.ai-ekran')).toEqual([]);
   expect(await sayfaTasmasi()).toBeLessThanOrEqual(0);
 });
+
+for (const telefonEkrani of [false, true]) {
+  test(`${telefonEkrani ? 'telefon' : 'masaüstü'}: yeni kart gelince eskisi kapanır ve bunu yazar; tedarikçi telefonu kartta açık görünür`, async ({ page, eczam }) => {
+    const raf = urunEkle(eczam);
+    eczam.veritabani.prepare("INSERT INTO tedarikciler (firma_adi, telefon) VALUES ('Nevzat Ecza', '0312 555 00 11')").run();
+    let yaz;
+    if (telefonEkrani) {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await girisYap(page.request, eczam);
+      await page.goto(eczam.base + '/mobil/#/asistan');
+      yaz = async (metin) => {
+        await page.locator('#ai-metin').fill(metin);
+        await page.locator('.ai-gonder').click();
+      };
+    } else {
+      const kutu = await pencereAc(page, eczam);
+      yaz = async (metin) => {
+        await kutu.getByRole('textbox', { name: 'Mesajınız' }).fill(metin);
+        await kutu.getByRole('textbox', { name: 'Mesajınız' }).press('Enter');
+      };
+    }
+    const kart = page.getByRole('region', { name: 'İşlem onayı' });
+    await yaz('mavilinin rafını b2 yap');
+    await expect(kart).toContainText('A-3 → B2');
+    await yaz('nevzat eczanın telefonunu 0312 555 00 22 yap');
+    await expect(kart).toHaveCount(2);
+    await expect(kart.first()).toContainText('Vazgeçildi');
+    await expect(kart.first().getByRole('button', { name: 'Onayla' })).toHaveCount(0);
+    await expect(kart.last()).toContainText('0312 555 00 11 → 0312 555 00 22');
+    await yaz('vazgeç');
+    await expect(kart.last()).toContainText('Vazgeçildi');
+    await expect(kart.getByRole('button', { name: 'Onayla' })).toHaveCount(0);
+    expect(raf()).toBe('A-3');
+  });
+}

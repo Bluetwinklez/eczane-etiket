@@ -329,7 +329,13 @@ window.AsistanPenceresi = {
 
       zamanlayici = setInterval(guncelleKart, 1000);
       kartZamanlayicilari.add(zamanlayici);
-      acikKartlar.add({ kart, kapat: () => { for (const s of satirlar) if (!s.durum) s.durum = 'Vazgeçildi'; guncelleKart(); } });
+      // Yenisi gelince ya da "vazgeç" yazılınca kapanır; tek satırlı kartta sonuç yine altta yazar.
+      acikKartlar.add({ kart, kapat: () => {
+        const bekleyen = satirlar.filter((s) => !s.durum);
+        for (const s of bekleyen) s.durum = 'Vazgeçildi';
+        if (!coklu && bekleyen.length) sonuc.textContent = WebDil.t('Vazgeçildi');
+        guncelleKart();
+      } });
       guncelleKart();
       liste.scrollTop = liste.scrollHeight;
     }
