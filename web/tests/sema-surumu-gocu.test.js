@@ -89,3 +89,32 @@ test('sürüm 26 veritabanının yükseltilmesi, boş kurulumla aynı şemayı v
     assert.deepEqual(sema(), bosKurulum);
   } finally { temizle(); }
 });
+
+test('sürüm 40 veritabanına asistan işlemleri tablosu (41) eklenir, kayıtlar kalır, ikinci açılış bir şey değiştirmez', () => {
+  const { dbYolu, temizle } = bosDiskDbOlustur('eczam-asistan-sema-');
+  const oku = () => {
+    const vt = new DatabaseSync(dbYolu);
+    try {
+      return { sema: vt.prepare("SELECT type, name, sql FROM sqlite_master WHERE sql IS NOT NULL ORDER BY type, name").all().map((r) => ({ ...r })),
+        kategori: vt.prepare("SELECT COUNT(*) n FROM ayarlar WHERE anahtar = 'deneme_goc'").get().n };
+    } finally {
+      vt.close();
+    }
+  };
+  try {
+    ac(dbYolu);
+    const tam = oku();
+    assert.ok(tam.sema.some((r) => r.name === 'asistan_islemleri'));
+    const vt = new DatabaseSync(dbYolu);
+    vt.exec("DROP TABLE asistan_islemleri; INSERT INTO ayarlar (anahtar, deger) VALUES ('deneme_goc', '1'); PRAGMA user_version = 40");
+    vt.close();
+    for (let i = 0; i < 2; i++) {
+      const son = ac(dbYolu);
+      assert.equal(son.v, son.hedef);
+      assert.ok(son.v >= 41);
+      assert.deepEqual(oku(), { ...tam, kategori: 1 });
+    }
+  } finally {
+    temizle();
+  }
+});

@@ -1,4 +1,5 @@
 const express = require('express');
+const { servisYaniti, yanitla } = require('../servis');
 const { db } = require('../db');
 const { requireRole } = require('../auth');
 const { yerelSimdi, gecerliGun } = require('../zaman');
@@ -132,27 +133,32 @@ router.get('/notlar', (req, res) => {
   );
 });
 
-router.post('/notlar', (req, res) => {
-  if (!duzNesneMi(req.body)) return res.status(400).json({ error: 'Geçersiz istek gövdesi' });
+function notEkle(user, govde) {
+  if (!duzNesneMi(govde)) return servisYaniti(400, { error: 'Geçersiz istek gövdesi' });
   // Nesne gelirse "[object Object]" yazilmasin
-  const metin = typeof req.body.metin === 'string' ? req.body.metin.trim() : '';
-  if (!metin) return res.status(400).json({ error: 'Not boş olamaz' });
+  const metin = typeof govde.metin === 'string' ? govde.metin.trim() : '';
+  if (!metin) return servisYaniti(400, { error: 'Not boş olamaz' });
   const info = db
     .prepare('INSERT INTO vardiya_notlari (sube_id, kullanici_id, metin) VALUES (?, ?, ?)')
-    .run(req.user.sube_id, req.user.id, metin.slice(0, 1000));
-  res.status(201).json(db.prepare('SELECT * FROM vardiya_notlari WHERE id = ?').get(info.lastInsertRowid));
-});
+    .run(user.sube_id, user.id, metin.slice(0, 1000));
+  return servisYaniti(201, db.prepare('SELECT * FROM vardiya_notlari WHERE id = ?').get(info.lastInsertRowid));
+}
 
-router.put('/notlar/:id', (req, res) => {
-  if (!duzNesneMi(req.body)) return res.status(400).json({ error: 'Geçersiz istek gövdesi' });
-  const { tamamlandi } = req.body;
-  if (typeof tamamlandi !== 'boolean') return res.status(400).json({ error: 'Not durumu geçersiz' });
+router.post('/notlar', (req, res) => yanitla(res, notEkle(req.user, req.body)));
+
+function notGuncelle(user, id, govde) {
+  if (!duzNesneMi(govde)) return servisYaniti(400, { error: 'Geçersiz istek gövdesi' });
+  const { tamamlandi } = govde;
+  if (typeof tamamlandi !== 'boolean') return servisYaniti(400, { error: 'Not durumu geçersiz' });
   const info = db
     .prepare('UPDATE vardiya_notlari SET tamamlandi = ? WHERE id = ? AND sube_id = ?')
-    .run(tamamlandi ? 1 : 0, req.params.id, req.user.sube_id);
-  if (!info.changes) return res.status(404).json({ error: 'Not bulunamadı' });
-  res.json(db.prepare('SELECT * FROM vardiya_notlari WHERE id = ?').get(req.params.id));
-});
+    .run(tamamlandi ? 1 : 0, id, user.sube_id);
+  if (!info.changes) return servisYaniti(404, { error: 'Not bulunamadı' });
+  return servisYaniti(200, db.prepare('SELECT * FROM vardiya_notlari WHERE id = ?').get(id));
+}
+
+router.put('/notlar/:id', (req, res) => yanitla(res, notGuncelle(req.user, req.params.id, req.body)));
 
 module.exports = router;
 module.exports.sureSaat = sureSaat;
+module.exports.servis = { notEkle, notGuncelle };

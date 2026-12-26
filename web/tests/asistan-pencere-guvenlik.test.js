@@ -30,8 +30,12 @@ function ortam(t, saglayici = 'anthropic') {
   const db = new DatabaseSync(':memory:');
   t.after(() => db.close());
   db.exec(`
-    CREATE TABLE musteriler(ad_soyad TEXT, anonimlestirme_tarihi TEXT);
-    INSERT INTO musteriler VALUES ('Deneme Kayitli', NULL);
+    CREATE TABLE musteriler(id INTEGER PRIMARY KEY, ad_soyad TEXT, telefon TEXT, anonimlestirme_tarihi TEXT);
+    INSERT INTO musteriler(ad_soyad) VALUES ('Deneme Kayitli');
+    CREATE TABLE subeler(id INTEGER PRIMARY KEY, ad TEXT);
+    INSERT INTO subeler VALUES (1,'Sentetik Sube'),(2,'Diger Sube');
+    CREATE TABLE asistan_islemleri(id INTEGER PRIMARY KEY, sube_id INTEGER, kullanici_id INTEGER, arac TEXT, hedef TEXT, fark TEXT,
+      geri TEXT, otomatik INTEGER, durum TEXT DEFAULT 'yapildi', tarih TEXT);
     CREATE TABLE kullanicilar(id INTEGER PRIMARY KEY, kullanici_adi TEXT, sube_id INTEGER,
       rol TEXT, aktif INTEGER, sifre_degistirilmeli INTEGER, yetki_surumu INTEGER);
     INSERT INTO kullanicilar VALUES (1,'test_admin',1,'admin',1,0,1),
@@ -46,10 +50,10 @@ function ortam(t, saglayici = 'anthropic') {
     INSERT INTO ilac_partileri VALUES (1,1,'2027-03-01',7),(1,2,'2027-01-01',91);
     CREATE TABLE tedarikciler(id INTEGER PRIMARY KEY, firma_adi TEXT, yetkili TEXT);
     INSERT INTO tedarikciler VALUES (1,'Sentetik Firma','Zornek Deneksoy');
-    CREATE TABLE faturalar(sube_id INTEGER, belge_tipi TEXT, tarih TEXT, olusturma TEXT, toplam REAL, para_birimi TEXT, iptal_tarihi TEXT);
+    CREATE TABLE faturalar(sube_id INTEGER, belge_tipi TEXT, tarih TEXT, olusturma TEXT, toplam REAL, para_birimi TEXT, iptal_tarihi TEXT, id INTEGER, fatura_no TEXT, durum TEXT, tedarikci_id INTEGER);
     INSERT INTO faturalar(sube_id,belge_tipi,tarih,olusturma,toplam,para_birimi) VALUES (1,'alis','2026-12-11',NULL,125,'TRY'),
       (1,'iade','2026-12-11',NULL,999,'TRY'),(2,'alis','2026-12-11',NULL,700,'TRY');
-    INSERT INTO faturalar VALUES (1,'alis','2026-12-11',NULL,5000,'TRY','2026-12-11 13:00:00');
+    INSERT INTO faturalar(sube_id,belge_tipi,tarih,olusturma,toplam,para_birimi,iptal_tarihi) VALUES (1,'alis','2026-12-11',NULL,5000,'TRY','2026-12-11 13:00:00');
     CREATE TABLE satislar(id INTEGER PRIMARY KEY, sube_id INTEGER, odeme_tipi TEXT, toplam_tutar REAL, tarih TEXT,
       musteri_id INTEGER, sgk_recete INTEGER DEFAULT 0, sigorta_tutari REAL DEFAULT 0,
       recete_no TEXT, recete_turu TEXT, recete_tarihi TEXT, doktor_adi TEXT, hasta_tc TEXT, iptal_tarihi TEXT,
@@ -90,9 +94,14 @@ function ortam(t, saglayici = 'anthropic') {
   const katalog = modul('katalog.js', { './db': dbModul, './zaman': zaman,
     './aramaMetni': { sqlTurkceKucuk: (alan) => `lower(${alan})` } });
   const kutu = { sonuc: { toplam: 7, kritik_stok: 2, skt_yaklasan: 1 } };
+  const moduller = modul('asistan/moduller.js', {});
   const izinler = modul('asistan/izinler.js', {
-    '../db': dbModul, 'node:crypto': require('node:crypto'), 'node:util': require('node:util'),
+    '../db': dbModul, './moduller': moduller, 'node:crypto': require('node:crypto'), 'node:util': require('node:util'),
   });
+  // Geniş okuma ve anlama katmanı da gerçek koddur; ekran rotaları verilmediği için bir rota okunursa test durur.
+  const dil = modul('asistan/dil.js', { '../db': dbModul, '../zaman': zaman });
+  const genis = modul('asistan/genisOkuma.js', { express: {}, '../zaman': zaman, '../db': dbModul });
+  const islem = modul('asistan/islem.js', { '../db': { baseDb: db, dbContext: { getStore: () => db } }, '../icIslem': require('../server/icIslem') });
   const kayit = modul('asistan/aracKaydi.js', {
     '../auth': auth, '../db': dbModul, '../katalog': katalog,
     '../bankaEkstre': { trFold: (s) => String(s).toLocaleLowerCase('tr-TR') },
@@ -109,13 +118,23 @@ function ortam(t, saglayici = 'anthropic') {
     '../routes/tedarikciler': { tedarikcileriAra: (q) => db.prepare('SELECT * FROM tedarikciler WHERE firma_adi LIKE ? OR yetkili LIKE ? ORDER BY firma_adi').all(`%${q}%`, `%${q}%`) },
     '../routes/faturalar': { faturalariListele: cagrilamaz },
     './yazanAraclar': { yazanAraclar: () => [], fark: (alan, once, sonra) => ({ alan, once, sonra }), tarih: (v) => v, para: (v) => String(v) },
+    './servisAraclari': { servisAraclari: () => [] }, './genisOkuma': genis, './moduller': moduller,
     '../routes/sistem': { sistemSagligi: cagrilamaz }, '../zaman': zaman, './izinler': izinler,
     '../telefonBaglanti': { telefonBaglantiAcikMi: () => true },
   });
-  const pencere = modul('asistan/pencere.js', { ...sdk, '../asistan': asistan, '../asistanAnahtar': anahtar,
+  const yardimBilgisi = modul('asistan/yardimBilgisi.js', { './dil': dil });
+  const anlayis = modul('asistan/anlayis.js', { '../db': dbModul, './aracKaydi': kayit, './genisOkuma': genis, './dil': dil, './yardimBilgisi': yardimBilgisi,
+    './yasaklar': modul('asistan/yasaklar.js', { '../db': dbModul, './dil': dil }),
+    './yazmaAnla': modul('asistan/yazmaAnla.js', { '../db': dbModul, '../zaman': zaman, './aracKaydi': kayit, './dil': dil }),
+    './okumaAnla': modul('asistan/okumaAnla.js', { '../db': dbModul, './genisOkuma': genis, './aracKaydi': kayit, '../zaman': zaman, './dil': dil }) });
+  const genelAraclar = modul('asistan/genelAraclar.js', { './aracKaydi': kayit, './genisOkuma': genis, './yardimBilgisi': yardimBilgisi, './dil': dil });
+  const pencere = modul('asistan/pencere.js', { './anlayis': anlayis, './dil': dil, './genisOkuma': genis,
+    './genelAraclar': genelAraclar,
+    './kimlikHaritasi': modul('asistan/kimlikHaritasi.js', { '../db': dbModul, '../kisiselVeriMaske': maske, './dil': dil }),
+     ...sdk, '../asistan': asistan, '../asistanAnahtar': anahtar,
     '../db': dbModul, '../auth': auth, '../kisiselVeriMaske': maske, './aracKaydi': kayit, './izinler': izinler });
   const akisModul = modul('asistan/aracAkisi.js', { 'node:crypto': require('node:crypto'), 'node:util': require('node:util'),
-    '../db': dbModul, '../auth': auth, './aracKaydi': kayit, '../kisiselVeriMaske': maske, './izinler': izinler });
+    '../db': dbModul, '../auth': auth, './aracKaydi': kayit, '../kisiselVeriMaske': maske, './izinler': izinler, './islem': islem, '../zaman': zaman });
   const akis = akisModul.aracAkisiOlustur();
   const baglam = (user, oturum = 'sentetik') => ({ user, ip: '192.0.2.1', alan: '', oturum });
   const kullanici = (id) => auth.findUserById(id);
@@ -132,7 +151,7 @@ function ortam(t, saglayici = 'anthropic') {
     '../asistan': asistan, '../asistanAnahtar': anahtar, '../auth': auth,
     '../demo': { demoAcikMi: () => false }, '../db': { baseDb: db, dbContext: { getStore: () => db } },
     '../asistan/aracAkisi': akisModul, '../asistan/aracKaydi': kayit, '../asistan/pencere': pencere,
-    '../apiSinirlayici': require('../server/apiSinirlayici'), '../asistan/izinler': izinler });
+    '../apiSinirlayici': require('../server/apiSinirlayici'), '../asistan/izinler': izinler, '../asistan/moduller': moduller });
   let disCagri = 0;
   const istemci = (davranis) => ({
     beta: { messages: { toolRunner: async (params) => { disCagri++; return davranis(params); } } },
@@ -151,7 +170,7 @@ function ortam(t, saglayici = 'anthropic') {
     await bekleme;
     return sonuc;
   };
-  return { db, maske, katalog, kutu, akis, baglam, kullanici, sor, post, asistan, pencere, rota, APIError,
+  return { db, maske, disNeden: genelAraclar.disNeden, katalog, kutu, akis, baglam, kullanici, sor, post, asistan, pencere, rota, APIError,
     disCagri: () => disCagri, cagrilar: () => cagrilar, kotaAlinanIstek: () => kotaAlinanIstek };
 }
 const calistir = async (params, ad, girdi = {}) => {
@@ -228,9 +247,12 @@ test('kayıtsız ad ve Unicode varyantları komuta eklendiğinde hiçbir veri d�
   for (const metin of [
     `stok durumu ${BILINMEYEN_AD}`, `${BILINMEYEN_AD} stok durumu`, `stok durumu\n${BILINMEYEN_AD}`,
     'zornek deneksoy', 'ZORNEK DENEКSOY', 'Zor\u200bnek Deneksoy', 'Ｚｏｒｎｅｋ Ｄｅｎｅｋｓｏｙ',
-    'Hasta: Zornek Deneksoy', 'Zornek', 'Deneksoy’un stok durumu', 'Son 91 gün satış özeti', 'Son 0 gün satış özeti',
+    'Hasta: Zornek Deneksoy', 'Zornek', 'Deneksoy’un stok durumu', 'Son 0 gün satış özeti',
     `Son 7 gün satış özeti ${BILINMEYEN_AD}`, 'Son 12345678901 gün satış özeti', 'Satış özeti; TOKEN_SENTETIK',
-  ]) assert.match((await o.sor(o.kullanici(1), cagrilamaz, soru(metin))).yanit, /Gizlilik/);
+  // “token” geçen yazıya bağlantı anahtarı cümlesiyle yanıt verilir; ikisi de yereldir.
+  ]) assert.match((await o.sor(o.kullanici(1), cagrilamaz, soru(metin))).yanit, /Gizlilik|anahtarlarını göremem/);
+  // 90 günden uzun dönem artık yerel satış raporundan okunur (bu testte rapor yolu kapalıdır).
+  assert.equal((await o.sor(o.kullanici(1), cagrilamaz, soru('Son 91 gün satış özeti'))).kaynak, 'yerel');
   assert.equal(o.cagrilar(), 0);
 });
 
@@ -498,12 +520,23 @@ test('yerel onay kartından sonra şube veya rol değişirse yazma yapılamaz', 
   assert.equal(o.cagrilar(), 0);
 });
 
-test('yerel yazma önizleme hatası sabittir ve onay üretilmez', async (t) => {
+test('yerel yazma önizleme hatası: bilinen neden ekranda söylenir, beklenmeyen hata sabittir, dışarı hiçbiri çıkmaz', async (t) => {
   const o = ortam(t);
-  o.akis.calistir = () => { throw hata(409, `${BILINMEYEN_AD} TOKEN_SENTETIK`); };
+  // Beklenmeyen (durum kodu olmayan ya da 500) hatanın metni hiçbir yerde görünmez.
+  for (const durum of [undefined, 500]) {
+    o.akis.calistir = () => { throw hata(durum, `${BILINMEYEN_AD} TOKEN_SENTETIK`); };
+    const cevap = await o.sor(o.kullanici(1), cagrilamaz, islemSorusu('gider.ekle', { kategori: 'diger', tutar: 10 }));
+    assert.doesNotMatch(cevap.yanit, yasak);
+    assert.ok(!cevap.onaylar);
+  }
+  o.akis.calistir = () => { throw hata(409, 'Bu tarih kapatılmış bir dönemde.'); };
   const cevap = await o.sor(o.kullanici(1), cagrilamaz, islemSorusu('gider.ekle', { kategori: 'diger', tutar: 10 }));
-  assert.doesNotMatch(cevap.yanit, yasak);
+  assert.equal(cevap.yanit, 'Bu tarih kapatılmış bir dönemde.');
   assert.ok(!cevap.onaylar);
+  // Dış hizmete giden neden, özgün metinden bir şey taşımaz.
+  for (const durum of [400, 403, 404, 409, 429, 500, undefined]) assert.doesNotMatch(o.disNeden(hata(durum, `${BILINMEYEN_AD} TOKEN_SENTETIK dönemi barkodu`)), yasak);
+  assert.match(o.disNeden(hata(409, 'Bu tarih kapatılmış bir dönemde.')), /dönem/);
+  assert.match(o.disNeden(hata(400, 'Barkod 8–14 rakam olmalı')), /barkod/);
   assert.equal(o.cagrilar(), 0);
 });
 
@@ -517,7 +550,7 @@ test('V3: iki sağlayıcıda false/eksik/yanlış pencere ile kayıt dışı ad 
     const o = ortam(t, saglayici);
     for (const pencere of [false, undefined, null, 'false', 0]) {
       const r = await o.post(1, eskiIstek(`${BILINMEYEN_AD} TOKEN_SENTETIK`, { pencere, saglayici: 'anthropic' }));
-      assert.equal(r.status, 200); assert.match(r.data.yanit, /Gizlilik/);
+      assert.equal(r.status, 200); assert.match(r.data.yanit, /Gizlilik|anahtarlarını göremem/);
       assert.deepEqual(r.data.urunler, []); assert.doesNotMatch(JSON.stringify(r.data), yasak);
     }
     assert.equal(o.disCagri(), 0);

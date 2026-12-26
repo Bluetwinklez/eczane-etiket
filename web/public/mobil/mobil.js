@@ -2337,7 +2337,7 @@
       `<button type="button" data-oneri="${esc(soru)}">${svg(ikon)}<span>${esc(ad)}</span></button>`).join('')}</div>`;
     cerceve('Eczam Asistan', 'asistan',
       `<div class="ai-ekran">
-        <div class="ai-cubuk"><span>${svg('onay')} Eczam · Salt okunur</span>
+        <div class="ai-cubuk"><span>${svg('onay')} Eczam · Değişiklik onayınızla yapılır</span>
           <button type="button" id="ai-yeni">${svg('arti')} Yeni sohbet</button></div>
         <div class="ai-sohbet" id="ai-sohbet" role="log" aria-label="Sohbet" aria-live="polite" tabindex="0"></div>
         <div class="ai-kutu">
@@ -2360,6 +2360,8 @@
     let dinleyici = null;
     let sesliMod = false;
     let istekNo = 0;
+    let onayBaglami;
+    let kararVar = false;
     let sonRapor = aiGecmis.at(-1)?.rapor;
     const sinir = () => {
       const v = window.visualViewport;
@@ -2416,6 +2418,23 @@
         ? `<button type="button" data-yorum="${esc(komut(r.tur, r.gun))}">${svg('ai')} ${saglayici} ile yorumla</button>` : '';
       return `<div class="ai-eylemler">${aralik}${fatura}${yorum}</div>`;
     };
+    // Değişiklik kartı: eski → yeni; kayıt ancak dokununca değişir. Durum mesajın içinde tutulur, yeniden çizimde kaybolmaz.
+    const kartlar = (m, i) => {
+      const fark = (o) => `<strong>${esc([o.ozet, o.hedef].filter(Boolean).join(' · '))}</strong>
+        <ul>${(o.fark || []).map((f) => `<li>${esc(f.alan)}: ${esc(f.once)} → ${esc(f.sonra)}</li>`).join('')}</ul>`;
+      const geri = (o, j, tur) => (o.islemNo ? `<button type="button" data-geri="${i}:${tur}:${j}"${o.geriIstendi ? ' disabled' : ''}>Geri al</button>` : '');
+      const yapilan = (m.tamamlananlar || []).map((o, j) => `<li>${fark(o)}<p>Yapıldı</p>${geri(o, j, 't')}</li>`).join('');
+      const bekleyen = (m.onaylar || []).filter((o) => !o.durum).length;
+      const satir = (m.onaylar || []).map((o, j) => `<li>${fark(o)}
+        ${[o.uyari, ...(o.uyarilar || [])].filter(Boolean).map((u) => `<p class="ai-uyari">${esc(u)}</p>`).join('')}
+        ${o.durum ? `<p>${esc(o.durum)}</p>${geri(o, j, 'o')}` : m.onaylar.length > 1 ? `<button type="button" data-karar="${i}:${j}">Bunu çıkar</button>` : ''}</li>`).join('');
+      return (yapilan ? `<section class="ai-onay" aria-label="Yapılan işlemler"><ul>${yapilan}</ul></section>` : '') +
+        (satir ? `<section class="ai-onay" aria-label="İşlem onayı"><ul>${satir}</ul>
+          ${bekleyen ? `<div class="ai-eylemler"><button type="button" data-onayla="${i}"${kararVar ? ' disabled' : ''}>${m.onaylar.length > 1 ? 'Hepsini onayla' : 'Onayla'}</button>
+            ${m.onaylar.length > 1 ? '' : `<button type="button" data-karar="${i}:0">Vazgeç</button>`}</div><p>Kart 5 dakika geçerlidir.</p>` : ''}
+          <p role="status">${esc(m.kartSonucu || '')}</p></section>` : '') +
+        (m.redler?.length ? `<p class="ai-uyari">${esc(m.redler.join(' '))}</p>` : '');
+    };
     const ciz = (sona = false) => {
       if (!guncel()) return;
       yeni.disabled = !aiGecmis.length;
@@ -2440,6 +2459,7 @@
             ${m.uyari ? `<p class="ai-uyari">${esc(m.uyari)}</p>` : ''}
             ${m.urunler?.length ? `<div class="ai-urunler">${m.urunler.map((u, j) =>
               `<button type="button" data-ai-urun="${i}:${j}">${urunGorseli(u)}${esc(u.ad)}<small>${tl(u.satis_fiyati)} · ${u.stok} adet</small></button>`).join('')}</div>` : ''}
+            ${kartlar(m, i)}
             ${i === aiGecmis.length - 1 ? eylemler(m) : ''}
           </article>`).join('') +
         (bekliyor ? '<div class="balon asistan yaziyor" role="status" aria-label="Yanıt hazırlanıyor"><span></span><span></span><span></span></div>' : '');
@@ -2498,12 +2518,46 @@
       const gecmis = yorum || dugme ? [] : aiGecmis.slice(0, -1).filter((m) => !m.hata && m.metin).slice(-12)
         .map((m) => ({ rol: m.rol, metin: (m.soru || m.metin).slice(0, 2000), ...(m.serbest && { serbest: true }) }));
       while (gecmis.length && gecmis[0].rol !== 'kullanici') gecmis.shift();
-      const r = await post('/api/asistan', { mobilYerel: !yorum, ...isaret, mesajlar: [...gecmis, { rol: 'kullanici', metin: komutMetni, ...isaret }] });
+      const r = await post('/api/asistan', { mobilYerel: !yorum, ...isaret, ...(!yorum && { onayDestekli: true, ...(onayBaglami && { onayBaglami }) }), mesajlar: [...gecmis, { rol: 'kullanici', metin: komutMetni, ...isaret }] });
       if (r.netlestir && !r.secenekler?.length) return { metin: 'Hangi bilgiye bakayım? Bir konu seçebilir veya ürünün stok durumunu sorabilirsiniz.', yardim: true };
+      if (r.grupKimligi) onayBaglami = r.grupKimligi;
+      if (r.kartlarKapandi) for (const m of aiGecmis) for (const o of m.onaylar || []) o.durum ||= 'Vazgeçildi';
       // Dış yorum kısmi satış özetinden yazılır; ilk satır bunu söyler.
       const kismi = yorum && sonRapor?.tur === 'satis' ? 'Kısmi satış rakamı: müşteriye bağlı, reçeteli ve veresiye satışlar hariç.\n' : '';
       return { metin: kismi + r.yanit, urunler: r.urunler, rapor: yorum ? sonRapor : r.rapor, yorum,
-        secenekler: r.secenekler, sayfa: r.sayfa, uyari: r.uyari, kaynak: r.kaynak };
+        secenekler: r.secenekler, sayfa: r.sayfa, uyari: r.uyari, kaynak: r.kaynak,
+        onaylar: r.onaylar, grupKimligi: r.grupKimligi, tamamlananlar: r.tamamlananlar, redler: r.redler };
+    }
+    async function kararVer(m, eylem, o) {
+      if (kararVar) return;
+      kararVar = true;
+      m.kartSonucu = '';
+      ciz();
+      const secilen = o ? [o] : m.onaylar.filter((x) => !x.durum);
+      try {
+        const onayKimligi = o || m.onaylar.length === 1 ? secilen[0].onayKimligi : m.grupKimligi;
+        const v = await post('/api/asistan/' + eylem, { onayKimligi });
+        for (const x of secilen) {
+          x.durum = eylem === 'onayla' ? 'Yapıldı' : 'Vazgeçildi';
+          x.islemNo = eylem === 'onayla' ? (v.islemler ? v.islemler.find((y) => y.onayKimligi === x.onayKimligi)?.islemNo : v.islemNo) : undefined;
+        }
+      } catch (e) {
+        m.kartSonucu = e.cevrimdisi ? 'İşlemin sonucu alınamadı. Bağlantı gelince kaydı ilgili ekrandan kontrol edin.' : e.message;
+        if ([403, 404, 409].includes(e.status)) for (const x of secilen) x.durum = 'İşlem kapandı';
+      } finally {
+        kararVar = false;
+        ciz();
+      }
+    }
+    async function geriAl(o) {
+      o.geriIstendi = true;
+      try {
+        const kart = await post('/api/asistan/geri-al', { islemNo: o.islemNo });
+        aiGecmis.push({ rol: 'asistan', zaman: Date.now(), kaynak: 'yerel', metin: 'Geri almak için onaylayın.', onaylar: [kart] });
+      } catch (e) {
+        aiGecmis.push({ rol: 'asistan', zaman: Date.now(), hata: true, metin: e.cevrimdisi ? 'Eczam’a ulaşılamıyor. Bağlantıyı kontrol edip tekrar deneyin.' : e.message });
+      }
+      if (guncel()) ciz(true);
     }
     async function gonder(soru, yorum = '', etiket = '') {
       soru = String(soru || '').trim();
@@ -2534,6 +2588,7 @@
     yeni.onclick = () => {
       durdur();
       aiGecmis = [];
+      onayBaglami = undefined;
       sonRapor = null;
       bekliyor = false;
       metin.value = '';
@@ -2549,6 +2604,15 @@
           return gonder(b.dataset.yorum, saglayici);
         }
         return;
+      }
+      if (b.dataset.onayla) return e.isTrusted && kararVer(aiGecmis[b.dataset.onayla], 'onayla');
+      if (b.dataset.karar) {
+        const [i, j] = b.dataset.karar.split(':');
+        return kararVer(aiGecmis[i], 'vazgec', aiGecmis[i].onaylar[j]);
+      }
+      if (b.dataset.geri) {
+        const [i, tur, j] = b.dataset.geri.split(':');
+        return geriAl(aiGecmis[i][tur === 'o' ? 'onaylar' : 'tamamlananlar'][j]);
       }
       if (!b.dataset.aiUrun) return;
       const [i, j] = b.dataset.aiUrun.split(':').map(Number);

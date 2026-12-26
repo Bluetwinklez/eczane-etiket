@@ -9,6 +9,7 @@ const { partiCikis } = require('../partiler');
 const { sendPdf } = require('../export');
 const GC = require('../geriCagirma');
 
+const { servisYaniti, yanitla } = require('../servis');
 const router = express.Router();
 const yonetici = requireRole('admin', 'eczaci');
 
@@ -336,21 +337,23 @@ router.get('/sicaklik', (req, res) => {
   res.json({ aralik: { min: SICAKLIK_MIN, max: SICAKLIK_MAX }, kayitlar, ozet, gunler });
 });
 
-router.post('/sicaklik', (req, res) => {
-  const ham = req.body.sicaklik;
+function sicaklikEkle(user, govde) {
+  const ham = govde.sicaklik;
   const sicaklik = typeof ham === 'number' || (typeof ham === 'string' && ham.trim() !== '') ? Number(ham) : NaN;
   if (!Number.isFinite(sicaklik) || sicaklik < -30 || sicaklik > 50) {
-    return res.status(400).json({ error: 'Sıcaklık -30 ile 50 °C arasında bir sayı olmalı' });
+    return servisYaniti(400, { error: 'Sıcaklık -30 ile 50 °C arasında bir sayı olmalı' });
   }
   const metinMi = (v, sinir) => v == null || (typeof v === 'string' && v.length <= sinir);
-  if (!metinMi(req.body.dolap, 40) || !metinMi(req.body.notlar, 300)) return res.status(400).json({ error: 'Dolap adı ya da not geçersiz' });
-  const dolap = String(req.body.dolap || 'Buzdolabı').trim().slice(0, 40) || 'Buzdolabı';
+  if (!metinMi(govde.dolap, 40) || !metinMi(govde.notlar, 300)) return servisYaniti(400, { error: 'Dolap adı ya da not geçersiz' });
+  const dolap = String(govde.dolap || 'Buzdolabı').trim().slice(0, 40) || 'Buzdolabı';
   const araliktaDegil = sicaklik < SICAKLIK_MIN || sicaklik > SICAKLIK_MAX ? 1 : 0;
   const info = db
     .prepare('INSERT INTO sicaklik_kayitlari (sube_id, dolap, sicaklik, aralik_disi, notlar, kullanici_id) VALUES (?, ?, ?, ?, ?, ?)')
-    .run(req.user.sube_id, dolap, sicaklik, araliktaDegil, req.body.notlar || null, req.user.id);
-  res.status(201).json(db.prepare('SELECT * FROM sicaklik_kayitlari WHERE id = ?').get(info.lastInsertRowid));
-});
+    .run(user.sube_id, dolap, sicaklik, araliktaDegil, govde.notlar || null, user.id);
+  return servisYaniti(201, db.prepare('SELECT * FROM sicaklik_kayitlari WHERE id = ?').get(info.lastInsertRowid));
+}
+router.post('/sicaklik', (req, res) => yanitla(res, sicaklikEkle(req.user, req.body)));
 
 module.exports = router;
+module.exports.servis = { sicaklikEkle };
 module.exports.SICAKLIK_ARALIGI = { min: SICAKLIK_MIN, max: SICAKLIK_MAX };

@@ -125,14 +125,14 @@ test('giden yük maskelidir: işaretsiz ve kişisel geçmiş atılır, sistem me
   const { system, messages, tools } = cagrilar[0];
   assert.deepEqual(messages.slice(0, 2), [{ role: 'user', content: 'Vitrine ne koyalım' }, { role: 'assistant', content: 'Güneş kremi.' }]);
   assert.equal(messages.length, 3);
-  assert.match(messages[2].content, /\[HASTA\].*\[TC\].*\[TELEFON\].*\[E-POSTA\].*\[ADRES\]/);
+  assert.match(messages[2].content, /\[KİŞİ-1\].*\[TC\].*\[TELEFON\].*\[E-POSTA\].*\[ADRES\]/);
   const giden = JSON.stringify({ system, messages, tools });
   assert.doesNotMatch(giden, /GIZLI|KISISEL_YANIT|Zornek|Deneme Kayitli|10000000146|999 88 77|example\.invalid|Lale|Kadıköy/);
   // İşlem kaydında soru metni yoktur.
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM islem_kayitlari WHERE detay LIKE '%vitrin%' OR detay LIKE '%Vitrin%'").get().n, 0);
 });
 
-const OKUMA = /^(stok_(ara|urun|fiyat|skt|kritik|miad|ozet|fiyat-degisen)|satis_ozet|siparis_(acik|taslaklar)|tedarikci_ara|fatura_(liste|ozet)|finans_(ozet|urunler|tedarikciler|kontrol|degisim|karsilastir|fiyat-gecmisi|fazla-stok))$/;
+const OKUMA = /^(stok_(ara|urun|fiyat|skt|kritik|miad|ozet|fiyat-degisen)|satis_ozet|siparis_(acik|taslaklar)|tedarikci_ara|fatura_(liste|ozet)|finans_(ozet|urunler|tedarikciler|kontrol|degisim|karsilastir|fiyat-gecmisi|fazla-stok)|kayit_listele|degisiklik_oner|program_yardimi)$/;
 test('model yalnız izinli okuma araçlarını, soran kişinin rolüyle görür; kapalı kategori araçları çıkar', async (t) => {
   const { base, admin, cagrilar, ac } = await kur(t);
   await ac();
@@ -175,8 +175,9 @@ test('araç sonucu şubeye özeldir, maskelenir, veri olarak sarılır; ürün a
   assert.doesNotMatch(sonuclar[0], /Deneme Sizan|111 22 33/);
   assert.ok(sinir.hata);
   assert.deepEqual(sayimlar(), once);
-  // Araç sonucunda olmayan sayı (999) kullanıcıya bildirilir.
-  assert.match(r.data.uyari, /program kayıtlarından gelmeyen/);
+  // Araç sonucunda olmayan sayı (999) içeren metin gösterilmez; sunucunun okuduğu kayıt gösterilir.
+  assert.doesNotMatch(JSON.stringify(r.data), /999/);
+  assert.equal(r.data.kaynak, 'yerel');
   assert.equal(r.data.onaylar, undefined);
 });
 
@@ -241,7 +242,7 @@ test('diğer sağlayıcı da aynı araç listesi, maske ve adım sınırıyla ç
   assert.doesNotMatch(JSON.stringify(o.cagrilar), /999 88 77/);
   o.cagrilar.length = 0;
   app.locals.asistanIstemcisi.chat.completions.create = async () => { o.cagrilar.push(1); return arac('d', 'stok_ozet', '{}'); };
-  assert.match((await sor(o.admin, YERELDE_YOK)).data.yanit, /yanıt üretemedim/);
+  assert.match((await sor(o.admin, YERELDE_YOK)).data.yanit, /çok fazla kayıt okumak gerekti/);
   assert.equal(o.cagrilar.length, 9);
 });
 
@@ -275,7 +276,9 @@ test('yerel yanıtlar: ürün cümlesi, yanlış yazım, iki ürün, takip sorus
   const yakin = (await sor(admin, 'mavlin var mı')).data;
   assert.match(yakin.yanit, /Şunlardan birini mi/);
   assert.deepEqual(yakin.secenekler, [{ etiket: 'Mavilin Tablet 20', soru: `Ürün #${a} stok` }]);
-  assert.deepEqual((await sor(admin, 'mavilin ve sarımsol var mı')).data.secenekler.map((s) => s.soru), ['mavilin var mı', 'sarımsol var mı']);
+  const iki = (await sor(admin, 'mavilin ve sarımsol var mı')).data.yanit;
+  assert.match(iki, /Mavilin Tablet 20: stokta 12 adet/);
+  assert.match(iki, /Sarımsol Şurup: stokta 3 adet/);
   assert.match((await sor(admin, ['mavilin var mı', { rol: 'asistan', metin: 'x' }, 'fiyatı ne?'])).data.yanit, /^Mavilin Tablet 20: satış fiyatı 41,50 TL/);
   assert.match((await sor(admin, 'yokböylebirşey var mı')).data.yanit, /bulamadım/);
   const kasiyer = await girisliIstemci(base, 'kasiyer');

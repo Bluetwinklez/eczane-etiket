@@ -4,7 +4,9 @@ const { db } = require('../db');
 const { findUserById } = require('../auth');
 const { kaydiOlustur, girdiDogrula, hata } = require('./aracKaydi');
 const { musteriAdlari, metniGizle } = require('../kisiselVeriMaske');
-const { izinleriOku } = require('./izinler');
+const { izinleriOku, kucukDuzeltmeOku } = require('./izinler');
+const { islemde } = require('./islem');
+const { sqlYerelGun } = require('../zaman');
 
 const DAKIKA = 60_000;
 const ONAY_SURESI = 5 * DAKIKA;
@@ -12,6 +14,8 @@ const ISTEK_SINIRI = 30;
 const ONAY_SINIRI = 20;
 const TOPLAM_ONAY_SINIRI = 4000;
 const DEGISIKLIK = 'Kayıt değişti, yeniden deneyin.';
+const SONRADAN = 'Kayıt sonradan değişti; geri alınmadı.';
+const KILIT = /kapatılmış|kilitli|kilidi/i;
 
 function sonlandir(onay, durum) {
   onay.durum = durum;
@@ -19,8 +23,9 @@ function sonlandir(onay, durum) {
   delete onay.plan;
 }
 
-function kisiselAlanlariDogrula({ baslik, aciklama, notlar, raf_konumu }) {
-  const alanlar = [baslik, aciklama, notlar, raf_konumu].filter(Boolean);
+function kisiselAlanlariDogrula(arac, { baslik, aciklama, notlar, raf_konumu, metin, neden, gerekce, not_metni }) {
+  if (arac.kisisel) return;
+  const alanlar = [baslik, aciklama, notlar, raf_konumu, metin, neden, gerekce, not_metni].filter((x) => typeof x === 'string' && x);
   if (!alanlar.length) return;
   const adlar = musteriAdlari();
   if (alanlar.some((metin) => metniGizle(metin, adlar) !== metin ||
@@ -29,19 +34,31 @@ function kisiselAlanlariDogrula({ baslik, aciklama, notlar, raf_konumu }) {
   }
 }
 
-function onayiKaydet({ user, ip }, ad, id) {
+// Kim, ne zaman, hangi alan, eski ve yeni değer. Müşteri kartı ve veresiye araçlarında (kisisel) kişisel değer yazılmaz.
+function onayiKaydet({ user, ip }, arac, { hedef, fark, geri }, id, otomatik) {
+  const adlar = musteriAdlari();
+  const gizle = (metin) => metniGizle(String(metin ?? ''), adlar);
+  const kayitHedefi = arac.kisisel ? `${arac.kisisel} #${id ?? '—'}` : gizle(hedef).slice(0, 300);
+  const satirlar = arac.kisisel ? null : (fark || []).map((f) => ({ alan: f.alan, once: gizle(f.once), sonra: gizle(f.sonra) }));
   db.prepare(`
     INSERT INTO islem_kayitlari (kullanici_id, kullanici_adi, sube_id, yontem, yol, kaynak, kayit_id, durum_kodu, detay, ip)
     VALUES (?, ?, ?, 'POST', '/api/asistan/onayla', 'asistan', ?, 200, ?, ?)
-  `).run(user.id, user.kullanici_adi ?? null, user.sube_id, id ?? null,
-    JSON.stringify({ arac: ad, islem: `asistan yaptı, ${user.kullanici_adi ?? user.id} onayladı` }), ip ?? null);
+  `).run(user.id, user.kullanici_adi ?? null, user.sube_id, id ?? null, JSON.stringify({
+    arac: arac.ad,
+    islem: otomatik ? `asistan yaptı, ${user.kullanici_adi ?? user.id} için sormadan (küçük düzeltme)`
+      : `asistan yaptı, ${user.kullanici_adi ?? user.id} onayladı`,
+    hedef: kayitHedefi, ...(satirlar && { fark: satirlar })
+  }), ip ?? null);
+  const kayit = db.prepare(`INSERT INTO asistan_islemleri (sube_id, kullanici_id, arac, hedef, fark, geri, otomatik) VALUES (?, ?, ?, ?, ?, ?, ?)`)
+    .run(user.sube_id, user.id, arac.ad, kayitHedefi, satirlar && JSON.stringify(satirlar), geri && !arac.kisisel ? JSON.stringify(geri) : null, otomatik ? 1 : 0);
+  return Number(kayit.lastInsertRowid);
 }
 
 function planImzasi({ surum, hedef, fark, once, sonra }) {
   return createHash('sha256').update(JSON.stringify([surum, hedef, fark, once, sonra])).digest('base64');
 }
 
-function aracAkisiOlustur({ kayit = kaydiOlustur(), saat = Date.now, toplamSinir = TOPLAM_ONAY_SINIRI } = {}) {
+function aracAkisiOlustur({ kayit = kaydiOlustur(), saat = () => Date.now(), toplamSinir = TOPLAM_ONAY_SINIRI } = {}) {
   const onaylar = new Map();
   const gruplar = new Map();
   const istekler = new Map();
@@ -71,7 +88,7 @@ function aracAkisiOlustur({ kayit = kaydiOlustur(), saat = Date.now, toplamSinir
 
   const sahip = ({ user, alan = '', oturum = '' }) => JSON.stringify([alan, user.id, user.sube_id, oturum]);
 
-  function calistir(baglam, ad, girdi, kaynak = kayit) {
+  function calistir(baglam, ad, girdi, kaynak = kayit, { geriNo = null, denetle } = {}) {
     const arac = kaynak.eris(baglam.user, ad);
     girdiDogrula(arac.girdi, girdi);
     if (arac.tur === 'okuma' || arac.tur === 'gezinme') return { sonuc: arac.calistir(baglam, girdi) };
@@ -86,17 +103,20 @@ function aracAkisiOlustur({ kayit = kaydiOlustur(), saat = Date.now, toplamSinir
       if (o.kotaKullanicisi === kotaKullanicisi && o.bitis > olusturma && o.durum === 'onay bekliyor') bekleyen++;
     }
     if (bekleyen >= ONAY_SINIRI) hata(409, 'En fazla 20 işlem onay bekleyebilir.');
-    kisiselAlanlariDogrula(girdi);
+    kisiselAlanlariDogrula(arac, girdi);
     const plan = arac.onizle(baglam, girdi);
+    denetle?.(plan);
     const { fark, once, sonra, hedef } = plan;
+    if (fark?.length && fark.every((f) => f.once != null && f.once === f.sonra)) hata(409, `Kayıt zaten böyle: ${fark.map((f) => `${f.alan} ${f.sonra}`).join(', ')}. Değişiklik yapılmadı.`);
     const onayKimligi = randomUUID();
     const bitis = olusturma + ONAY_SURESI;
     onaylar.set(onayKimligi, {
       kullanici, kotaKullanicisi, rol: baglam.user.rol, yetkiSurumu: baglam.user.yetki_surumu,
-      ad, kaynak, izinSurumu: izinleriOku(baglam.user.sube_id).surum, girdi: structuredClone(girdi), plan: planImzasi(plan),
+      ad, kaynak, izinSurumu: izinleriOku(baglam.user.sube_id).surum, girdi: structuredClone(girdi), plan: planImzasi(plan), geriNo,
       bitis, durum: 'onay bekliyor'
     });
-    return structuredClone({ onayGerekli: true, onayKimligi, ozet: arac.baslik, bitis, hedef, fark, once, sonra });
+    return structuredClone({ onayGerekli: true, onayKimligi, ozet: arac.baslik, bitis, hedef, fark, once, sonra,
+      ...(plan.uyari && { uyari: plan.uyari }), ...(plan.uyarilar?.length && { uyarilar: plan.uyarilar }) });
   }
 
   function onayiBul(baglam, kimlik) {
@@ -137,59 +157,69 @@ function aracAkisiOlustur({ kayit = kaydiOlustur(), saat = Date.now, toplamSinir
     sonlandir(onayiBul(baglam, kimlik), 'reddedildi');
   }
 
+  // "Vazgeçtim": kullanıcının bekleyen bütün kartları kapanır.
+  function hepsindenVazgec(baglam) {
+    const kullanici = sahip(baglam);
+    const acik = [...onaylar.values()].filter((o) => o.kullanici === kullanici && o.durum === 'onay bekliyor');
+    for (const onay of acik) sonlandir(onay, 'reddedildi');
+    return acik.length;
+  }
+
   function yenidenOku(baglam, onay, arac) {
     girdiDogrula(arac.girdi, onay.girdi);
-    kisiselAlanlariDogrula(onay.girdi);
+    kisiselAlanlariDogrula(arac, onay.girdi);
     try {
       return arac.onizle(baglam, onay.girdi);
     } catch (err) {
-      if ([400, 404, 409].includes(err.status)) hata(409, DEGISIKLIK);
+      // Dönem kilidi gibi gerçek neden kullanıcıya söylenir; öbür durumlarda kayıt önizlemeden sonra değişmiştir
+      if ([400, 404, 409].includes(err.status)) hata(409, KILIT.test(err.message) ? err.message : DEGISIKLIK);
       throw err;
     }
   }
 
-  function onaylariUygula(baglam, islemler) {
+  function onaylariUygula(baglam, islemler, otomatik = false) {
     const hazirlanan = islemler.map(([kimlik, onay]) => ({ kimlik, onay }));
     hazirlanan.sort((a, b) => Number(a.onay.ad === 'fatura.onaylandi-yap') - Number(b.onay.ad === 'fatura.onaylandi-yap'));
-    db.exec('BEGIN IMMEDIATE');
     try {
-      for (const { kimlik } of hazirlanan) onayiBul(baglam, kimlik);
-      const user = findUserById(baglam.user.id);
-      if (!user?.aktif || user.sube_id !== baglam.user.sube_id || user.rol !== baglam.user.rol ||
-          hazirlanan.some(({ onay }) => onay.rol !== user.rol || onay.yetkiSurumu !== user.yetki_surumu)) {
-        hata(403, 'Bu işlem için yetkiniz yok');
-      }
-      const { surum } = izinleriOku(user.sube_id);
-      if (hazirlanan.some(({ onay }) => onay.izinSurumu !== surum)) {
-        for (const { onay } of hazirlanan) sonlandir(onay, 'reddedildi');
-        hata(409, 'Asistan izinleri değişti. İşlemi yeniden önizleyin.');
-      }
-      for (const islem of hazirlanan) islem.arac = islem.onay.kaynak.eris(user, islem.onay.ad);
-      baglam = { ...baglam, user };
-      // Çift tıklama ve yeniden denemeler aynı bekleyen işlemi tekrar çalıştıramaz.
-      for (const { onay } of hazirlanan) onay.durum = 'reddedildi';
-      for (const islem of hazirlanan) {
-        const { onay, arac } = islem;
-        islem.plan = yenidenOku(baglam, onay, arac);
-        if (planImzasi(islem.plan) !== onay.plan) hata(409, DEGISIKLIK);
-      }
-      const sonuclar = hazirlanan.map(({ kimlik, onay, arac, plan: ilkPlan }, sira) => {
-        const plan = sira === 0 ? ilkPlan : yenidenOku(baglam, onay, arac);
-        const { hedef, fark, once, sonra } = ilkPlan;
-        if (!isDeepStrictEqual([plan.hedef, plan.fark, plan.once, plan.sonra], [hedef, fark, once, sonra])) hata(409, DEGISIKLIK);
-        const sonuc = arac.calistir(baglam, plan);
-        onayiKaydet(baglam, onay.ad, plan.id ?? sonuc?.id ?? sonuc?.ilac_id);
-        return { onayKimligi: kimlik, ad: onay.ad, sonuc, sayfa: arac.sayfa };
+      const sonuclar = islemde(() => {
+        for (const { kimlik } of hazirlanan) onayiBul(baglam, kimlik);
+        const user = findUserById(baglam.user.id);
+        if (!user?.aktif || user.sube_id !== baglam.user.sube_id || user.rol !== baglam.user.rol ||
+            hazirlanan.some(({ onay }) => onay.rol !== user.rol || onay.yetkiSurumu !== user.yetki_surumu)) {
+          hata(403, 'Bu işlem için yetkiniz yok');
+        }
+        const { surum } = izinleriOku(user.sube_id);
+        if (hazirlanan.some(({ onay }) => onay.izinSurumu !== surum)) {
+          for (const { onay } of hazirlanan) sonlandir(onay, 'reddedildi');
+          hata(409, 'Asistan izinleri değişti. İşlemi yeniden önizleyin.');
+        }
+        for (const islem of hazirlanan) islem.arac = islem.onay.kaynak.eris(user, islem.onay.ad);
+        baglam = { ...baglam, user };
+        // Çift tıklama ve yeniden denemeler aynı bekleyen işlemi tekrar çalıştıramaz.
+        for (const { onay } of hazirlanan) onay.durum = 'reddedildi';
+        for (const islem of hazirlanan) {
+          const { onay, arac } = islem;
+          islem.plan = yenidenOku(baglam, onay, arac);
+          if (planImzasi(islem.plan) !== onay.plan) hata(409, DEGISIKLIK);
+        }
+        return hazirlanan.map(({ kimlik, onay, arac, plan: ilkPlan }, sira) => {
+          const plan = sira === 0 ? ilkPlan : yenidenOku(baglam, onay, arac);
+          const { hedef, fark, once, sonra } = ilkPlan;
+          if (!isDeepStrictEqual([plan.hedef, plan.fark, plan.once, plan.sonra], [hedef, fark, once, sonra])) hata(409, DEGISIKLIK);
+          const sonuc = arac.calistir(baglam, plan);
+          const geri = onay.geriNo ? null : arac.geri?.(plan, sonuc) ?? null;
+          const islemNo = onayiKaydet(baglam, arac, { ...plan, geri }, plan.id ?? sonuc?.id ?? sonuc?.ilac_id, otomatik);
+          if (onay.geriNo && !db.prepare("UPDATE asistan_islemleri SET durum = 'geri_alindi' WHERE id = ? AND durum = 'yapildi'").run(onay.geriNo).changes) {
+            hata(409, 'Bu işlem zaten geri alındı.');
+          }
+          return { onayKimligi: kimlik, ad: onay.ad, sonuc, sayfa: arac.sayfa, ...(geri && { islemNo }) };
+        });
       });
-      db.exec('COMMIT');
       for (const { onay, arac } of hazirlanan) {
         sonlandir(onay, 'onaylandı');
         onay.ozet = arac.baslik;
       }
       return sonuclar;
-    } catch (err) {
-      if (db.isTransaction) db.exec('ROLLBACK');
-      throw err;
     } finally {
       for (const { onay } of hazirlanan) if (onay.durum === 'reddedildi') sonlandir(onay, 'reddedildi');
     }
@@ -210,7 +240,48 @@ function aracAkisiOlustur({ kayit = kaydiOlustur(), saat = Date.now, toplamSinir
     return onaylariUygula(baglam, islemler);
   }
 
-  return { listele: kayit.listele, sinirla, calistir, onayla, vazgec, grupOlustur, durumlar };
+  // Yöneticinin açtığı "Küçük düzeltmeleri sormadan yap": yalnız geri alınabilen, para ve stok dışı araçlar.
+  // Çağıran yalnız kullanıcının kendi cümlesinden yerelde çözülen işlemi verir; hizmetin önerdiği işlem buraya gelmez.
+  const sormadanYapilirMi = ({ user }, ad, kaynak) => kaynak.eris(user, ad).kucuk === true && kucukDuzeltmeOku(user.sube_id).acik;
+  function sormadanUygula(baglam, ad, girdi, kaynak = kayit) {
+    if (!sormadanYapilirMi(baglam, ad, kaynak)) hata(403, 'Bu işlem onaysız yapılamaz.');
+    const kart = calistir(baglam, ad, girdi, kaynak);
+    const [sonuc] = onaylariUygula(baglam, [[kart.onayKimligi, onayiBul(baglam, kart.onayKimligi)]], true);
+    return { ozet: kart.ozet, hedef: kart.hedef, fark: kart.fark, sayfa: sonuc.sayfa, islemNo: sonuc.islemNo };
+  }
+
+  const islemSatiri = ({ id, arac, hedef, fark, geri, durum, otomatik, tarih, kullanici_id }) =>
+    ({ id, arac, hedef, fark: fark ? JSON.parse(fark) : [], geriAlinabilir: Boolean(geri) && durum === 'yapildi', durum, otomatik: otomatik === 1, tarih, kullanici_id });
+  // Yönetici şubesinin, diğerleri yalnız kendi yaptırdığı işleri görür ve geri alır.
+  function sonIslemler({ user }, { gun, limit = 10 } = {}) {
+    return db.prepare(`SELECT * FROM asistan_islemleri WHERE sube_id = ? AND (? = 1 OR kullanici_id = ?) AND durum = 'yapildi'
+      AND (? IS NULL OR ${sqlYerelGun('tarih')} = ?) ORDER BY id DESC LIMIT ?`)
+      .all(user.sube_id, user.rol === 'admin' ? 1 : 0, user.id, gun ?? null, gun ?? null, limit).map(islemSatiri);
+  }
+
+  // Ters işlem de aynı onay kartından geçer. Kayıttaki "yeni" değer hâlâ yerindeyse hazırlanır.
+  function geriAl(baglam, islemNo, kaynak = kayit) {
+    const { user } = baglam;
+    const satir = db.prepare('SELECT * FROM asistan_islemleri WHERE id = ? AND sube_id = ?').get(islemNo, user.sube_id);
+    if (!satir || (satir.kullanici_id !== user.id && user.rol !== 'admin')) hata(404, 'Geri alınacak işlem bulunamadı.');
+    if (satir.durum !== 'yapildi') hata(409, 'Bu işlem zaten geri alındı.');
+    if (!satir.geri) hata(409, 'Bu işlem asistandan geri alınamaz; ilgili ekrandan düzeltin.');
+    const { ad, girdi } = JSON.parse(satir.geri);
+    const yapilan = JSON.parse(satir.fark || '[]');
+    const denetle = ({ fark = [] }) => {
+      // Neden satırı kaydın alanı değildir; geri alınca başka bir neden yazılır.
+      const ayni = yapilan.filter((y) => y.alan !== 'Neden').every((y) => fark.some((f) => f.alan === y.alan && f.once === y.sonra) || (y.sonra === '—' || y.once === y.sonra));
+      if (!ayni) hata(409, SONRADAN);
+    };
+    try {
+      return { ...calistir(baglam, ad, girdi, kaynak, { geriNo: satir.id, denetle }), geriAlma: true };
+    } catch (err) {
+      if ([400, 404].includes(err.status)) hata(409, SONRADAN);
+      throw err;
+    }
+  }
+
+  return { listele: kayit.listele, sinirla, calistir, onayla, vazgec, hepsindenVazgec, grupOlustur, durumlar, sormadanYapilirMi, sormadanUygula, sonIslemler, geriAl };
 }
 
 module.exports = { aracAkisiOlustur };

@@ -1,6 +1,7 @@
 const { yerelGun, gecerliGun } = require('../zaman');
 const { tutarOku } = require('../girdi');
 const express = require('express');
+const { servisYaniti, yanitla } = require('../servis');
 const { db } = require('../db');
 const { subeErisimi } = require('../subeErisim');
 const { kurus, para } = require('../faturaMaliyet');
@@ -75,7 +76,7 @@ router.get('/', (req, res) => {
   res.json(db.prepare(sql).all(...params));
 });
 
-const { kilitliyseReddet } = require('../donemKilidi');
+const { kilitHatasi, kilitliyseReddet } = require('../donemKilidi');
 
 function giderHazirla(subeId, girdi) {
   if (!duzNesneMi(girdi)) {
@@ -296,37 +297,41 @@ router.get('/ozet', (req, res) => {
   });
 });
 
-router.post('/', (req, res) => {
-  const { gider, hata } = giderHazirla(req.user.sube_id, req.body);
-  if (hata) return res.status(400).json({ error: hata });
-  if (kilitliyseReddet(res, gider.tarih)) return;
+function giderKaydet(user, govde) {
+  const { gider, hata } = giderHazirla(user.sube_id, govde);
+  if (hata) return servisYaniti(400, { error: hata });
+  const kilit = kilitHatasi(gider.tarih);
+  if (kilit) return servisYaniti(409, { error: kilit.hata, donem_kilidi: kilit.donem_kilidi });
   if (gider.kaynak_ref) {
     const mevcut = ayniKaynak(gider.sube_id, gider.kaynak_ref);
-    if (mevcut) return res.status(409).json({ error: 'Bu belge zaten gider olarak kayıtlı', kod: 'ayni_belge', gider_id: mevcut.id });
+    if (mevcut) return servisYaniti(409, { error: 'Bu belge zaten gider olarak kayıtlı', kod: 'ayni_belge', gider_id: mevcut.id });
   }
-  res.status(201).json(giderEkle(gider));
-});
+  return servisYaniti(201, giderEkle(gider));
+}
 
-router.put('/:id', (req, res) => {
-  if (!duzNesneMi(req.body)) return res.status(400).json({ error: 'Geçersiz istek gövdesi' });
-  const mevcut = db.prepare('SELECT * FROM giderler WHERE id = ?').get(req.params.id);
-  if (!subeErisimi(req, mevcut)) return res.status(404).json({ error: 'Gider bulunamadı' });
+router.post('/', (req, res) => yanitla(res, giderKaydet(req.user, req.body)));
 
-  const { gider, hata } = giderHazirla(mevcut.sube_id, req.body);
-  if (hata) return res.status(400).json({ error: hata });
-  const tarih = req.body.tarih || mevcut.tarih;
+function giderGuncelle(user, id, govde) {
+  if (!duzNesneMi(govde)) return servisYaniti(400, { error: 'Geçersiz istek gövdesi' });
+  const mevcut = db.prepare('SELECT * FROM giderler WHERE id = ?').get(id);
+  if (!subeErisimi({ user }, mevcut)) return servisYaniti(404, { error: 'Gider bulunamadı' });
+
+  const { gider, hata } = giderHazirla(mevcut.sube_id, govde);
+  if (hata) return servisYaniti(400, { error: hata });
+  const tarih = govde.tarih || mevcut.tarih;
 
   // Faturaya bagli giderde tutar ve tarih belgeden gelir; yalnizca kategori ve aciklama degisir
   if (mevcut.kaynak_fatura_id && (kurus(gider.tutar) !== kurus(mevcut.tutar) || tarih !== mevcut.tarih)) {
-    return res.status(409).json({ error: 'Faturaya bağlı giderin tutarı ve tarihi faturadan gelir; faturayı düzeltin', kod: 'faturaya_bagli' });
+    return servisYaniti(409, { error: 'Faturaya bağlı giderin tutarı ve tarihi faturadan gelir; faturayı düzeltin', kod: 'faturaya_bagli' });
   }
   if (gider.kaynak_ref !== undefined && gider.kaynak_ref !== mevcut.kaynak_ref) {
-    if (mevcut.kaynak_fatura_id) return res.status(409).json({ error: 'Faturaya bağlı giderin belge bilgisi değiştirilemez', kod: 'faturaya_bagli' });
+    if (mevcut.kaynak_fatura_id) return servisYaniti(409, { error: 'Faturaya bağlı giderin belge bilgisi değiştirilemez', kod: 'faturaya_bagli' });
     const ayni = ayniKaynak(mevcut.sube_id, gider.kaynak_ref);
-    if (ayni && ayni.id !== mevcut.id) return res.status(409).json({ error: 'Bu belge zaten gider olarak kayıtlı', kod: 'ayni_belge', gider_id: ayni.id });
+    if (ayni && ayni.id !== mevcut.id) return servisYaniti(409, { error: 'Bu belge zaten gider olarak kayıtlı', kod: 'ayni_belge', gider_id: ayni.id });
   }
 
-  if (kilitliyseReddet(res, mevcut.tarih, tarih)) return;
+  const kilit = kilitHatasi(mevcut.tarih, tarih);
+  if (kilit) return servisYaniti(409, { error: kilit.hata, donem_kilidi: kilit.donem_kilidi });
   // Tarih gonderilmediyse ya da bos geldiyse eski tarih korunur (eskiden bos tarih kaydediliyor,
   // gider tarih suzgecli raporlardan dusuyordu). Gonderilmeyen ayrinti alanlari korunur.
   const korunan = (alan) => (gider[alan] !== undefined ? gider[alan] : mevcut[alan]);
@@ -338,11 +343,13 @@ router.put('/:id', (req, res) => {
     korunan('alt_kategori'),
     korunan('gider_tipi'),
     korunan('kaynak_ref'),
-    req.params.id
+    id
   );
   require('../bankaMutabakat').kopuklariCoz(mevcut.sube_id);
-  res.json(db.prepare('SELECT * FROM giderler WHERE id = ?').get(req.params.id));
-});
+  return servisYaniti(200, db.prepare('SELECT * FROM giderler WHERE id = ?').get(id));
+}
+
+router.put('/:id', (req, res) => yanitla(res, giderGuncelle(req.user, req.params.id, req.body)));
 
 // Giderin silinmesi ve banka eslesmesinin cozulmesi; donem kilidini ve islemi cagiran yonetir
 function giderSil(gider) {
@@ -372,3 +379,4 @@ module.exports.giderSil = giderSil;
 module.exports.KATEGORILER = KATEGORILER;
 module.exports.ALT_KATEGORILER = ALT_KATEGORILER;
 module.exports.giderOnerisi = giderOnerisi;
+module.exports.servis = { giderKaydet, giderGuncelle };

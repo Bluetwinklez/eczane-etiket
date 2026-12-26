@@ -5,6 +5,7 @@ const { subeErisimi } = require('../subeErisim');
 const { requireRole } = require('../auth');
 const { sendCsv } = require('../export');
 
+const { servisYaniti, yanitla } = require('../servis');
 const router = express.Router();
 const duzNesneMi = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const tekMetin = (v) => (typeof v === 'string' ? v.trim() : '');
@@ -62,34 +63,37 @@ router.get('/export', (req, res) => {
   ]);
 });
 
-router.post('/', requireRole('admin', 'eczaci'), (req, res) => {
-  if (!duzNesneMi(req.body)) return res.status(400).json({ error: 'Geçersiz istek gövdesi' });
-  const { tarih, notlar } = req.body;
+function nobetEkle(user, govde) {
+  if (!duzNesneMi(govde)) return servisYaniti(400, { error: 'Geçersiz istek gövdesi' });
+  const { tarih, notlar } = govde;
   if (!require('../zaman').gecerliGun(tarih)) {
-    return res.status(400).json({ error: 'Geçerli bir tarih girin (YYYY-MM-DD)' });
+    return servisYaniti(400, { error: 'Geçerli bir tarih girin (YYYY-MM-DD)' });
   }
   if (notlar != null && (typeof notlar !== 'string' || notlar.length > 300)) {
-    return res.status(400).json({ error: 'Not en fazla 300 karakterlik metin olmalı' });
+    return servisYaniti(400, { error: 'Not en fazla 300 karakterlik metin olmalı' });
   }
 
   try {
     const info = db
       .prepare('INSERT INTO nobetler (sube_id, tarih, notlar) VALUES (?, ?, ?)')
-      .run(req.user.sube_id, tarih, notlar || null);
-    res.status(201).json(db.prepare('SELECT * FROM nobetler WHERE id = ?').get(info.lastInsertRowid));
+      .run(user.sube_id, tarih, notlar || null);
+    return servisYaniti(201, db.prepare('SELECT * FROM nobetler WHERE id = ?').get(info.lastInsertRowid));
   } catch (err) {
     if (String(err.message).includes('UNIQUE')) {
-      return res.status(409).json({ error: 'Bu tarih için zaten nöbet kaydı var' });
+      return servisYaniti(409, { error: 'Bu tarih için zaten nöbet kaydı var' });
     }
-    res.status(500).json({ error: 'Nöbet eklenemedi' });
+    return servisYaniti(500, { error: 'Nöbet eklenemedi' });
   }
-});
+}
+router.post('/', requireRole('admin', 'eczaci'), (req, res) => yanitla(res, nobetEkle(req.user, req.body)));
 
-router.delete('/:id', requireRole('admin', 'eczaci'), (req, res) => {
-  const mevcut = db.prepare('SELECT * FROM nobetler WHERE id = ?').get(req.params.id);
-  if (!subeErisimi(req, mevcut)) return res.status(404).json({ error: 'Nöbet kaydı bulunamadı' });
-  db.prepare('DELETE FROM nobetler WHERE id = ?').run(req.params.id);
-  res.status(204).end();
-});
+function nobetSil(user, id) {
+  const mevcut = db.prepare('SELECT * FROM nobetler WHERE id = ?').get(id);
+  if (!subeErisimi({ user }, mevcut)) return servisYaniti(404, { error: 'Nöbet kaydı bulunamadı' });
+  db.prepare('DELETE FROM nobetler WHERE id = ?').run(id);
+  return servisYaniti(204, null);
+}
+router.delete('/:id', requireRole('admin', 'eczaci'), (req, res) => yanitla(res, nobetSil(req.user, req.params.id)));
 
 module.exports = router;
+module.exports.servis = { nobetEkle, nobetSil };

@@ -97,11 +97,12 @@ for (const [soru, var_, yok = []] of SORULAR) {
 test('kapsam dışı sorular tek cümleyle söylenir ve en yakın seçenek sunulur', async () => {
   // Telefonda kişi başına 10 dakikada 20 soru sınırı var; ayrı kullanıcı kullanılır.
   const eczaci = await girisliIstemci(sunucu.base, 'eczaci');
-  for (const [soru, cumle] of [['kim borclu', /Müşteri borçlarını burada gösteremem/], ['raf nerde', /Hangi ürün için/]]) {
+  for (const [soru, cumle] of [['kim borclu', /Kişi bilgisi bu bilgisayarda kaldı|Veresiye borcu olan müşteri yok/], ['raf nerde', /Hangi ürün için/]]) {
     for (const d of await ikiYol(soru, eczaci)) assert.match(d.yanit, cumle, soru);
   }
   assert.equal((await ikiYol('kim borclu', eczaci))[0].sayfa, 'veresiye');
-  for (const soru of ['?', 'merhaba', 'yardim', 'satılmayan ürünler']) {
+  for (const soru of ['?', 'merhaba', 'yardim']) {
     for (const d of await ikiYol(soru, eczaci)) assert.ok(d.secenekler.length >= 2, soru);
   }
+  for (const d of await ikiYol('satılmayan ürünler', eczaci)) assert.equal(d.sayfa, 'stok-analizi');
 });
