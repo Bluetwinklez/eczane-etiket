@@ -8,3 +8,4 @@
 - Masaüstü asistan penceresinde mesajlara daha çok yer ayrıldı. Onaylanan işlemde "Yapıldı" bir kez yazar. Telefonda Onayla ve Vazgeç düğmeleri farklı görünür. Borçtan fazla ödemede kartta eksi borç yerine fazla ödeme tutarı yazar.
 - Kayıtlı bir kişinin yalnız soyadı yazıldığında da ad yapay zekâ hizmetine gitmez.
 - Deneme alanları birbirinden tam ayrıldı: asistan bir alanın ürün ve firma adlarını başka bir alanda kullanmaz.
+- "Demir", "Kara", "Deniz" gibi sıradan bir sözcük olan soyadları da yapay zekâ hizmetine gitmiyor; söz ancak bir ürünü ya da firmayı anlattığı belliyse olduğu gibi kalıyor.
