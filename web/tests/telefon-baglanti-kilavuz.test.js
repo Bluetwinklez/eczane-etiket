@@ -34,6 +34,12 @@ test('kılavuz Windows ağ profilini ve modemde isteğe bağlı adres ayırmayı
   assert.match(kilavuz, /sabit adres \(isteğe bağlı\).*DHCP rezervasyonu.*mevcut adresini ayırın/);
 });
 
+test('kılavuz önce modemde ayırmayı, sonra Windows’ta elle adresi ve geri dönüşü anlatır', () => {
+  const kilavuz = readFileSync(kilavuzYolu, 'utf8');
+  assert.match(kilavuz, /DHCP rezervasyonu[\s\S]*ikinci yol[\s\S]*IP ataması → Düzenle → El ile → IPv4[\s\S]*çakışır[\s\S]*Otomatik \(DHCP\)/);
+  assert.match(kilavuz, /yalnız okur, değiştirmez/);
+});
+
 test('sorun giderme tablosu her belirtiye olası sebep ve çözüm verir', () => {
   const kilavuz = readFileSync(kilavuzYolu, 'utf8');
   const satirlar = kilavuz.split('## Sorun giderme')[1].split('\n## ')[0]

@@ -88,6 +88,44 @@ test('Telefonu Bağla menüden ve Sistem kartından açılır, QR kodu eşleşti
   }
 });
 
+test('Ağ ayarları bölümü gerçek değerleri, özel ağ ve sabit IP adımlarını gösterir; okunamayanı söyler', async ({ page, eczam }) => {
+  const kart = { ad: 'Ethernet', ip: '192.0.2.23', mac: '02-00-5E-10-00-0A', maske: '255.255.255.0', onek: 24, gecit: '192.0.2.1', atama: 'dhcp', profil: 'Public' };
+  const durum = {
+    dinleme: { http: 3000, https: null }, aglar: [], wifi: [], windowsDestegi: true, bilgisayarAgi: [kart],
+    guvenlikDuvari: { kuralVar: true, profiller: { Public: [3000], Private: [3000], Domain: [3000] } }
+  };
+  await page.route('**/api/sistem/telefon-baglanti', (rota) => rota.fulfill({ json: durum }));
+  await page.setViewportSize({ width: 390, height: 844 });
+  await girisYap(page.request, eczam);
+  await page.goto(eczam.base + '/#telefon-bagla');
+  const ag = page.locator('#telefon-bagla-ag');
+  for (const deger of ['192.0.2.23', '02-00-5E-10-00-0A', '192.0.2.1', '255.255.255.0 (/24)', 'Modem dağıtıyor (DHCP)']) await expect(ag).toContainText(deger);
+  const ozel = page.locator('#telefon-bagla-ozel-ag');
+  await expect(ozel.locator('.telefon-bagla-uyari')).toContainText('Ortak (Genel)');
+  await expect(ozel.getByText('Ağ profili türü altında')).toBeVisible();
+  const ip = page.locator('#telefon-bagla-sabit-ip');
+  await expect(ip.locator('.telefon-bagla-uyari')).toContainText('DHCP');
+  await expect(ip.locator('summary')).toHaveText([/önerilen.*modemde/, /Windows’ta elle/]);
+  await ip.locator('summary').first().click();
+  await expect(ip.getByText('MAC adresli bilgisayarı seçin')).toBeVisible();
+  await ip.locator('summary').last().click();
+  expect(await page.evaluate(() => globalThis.document.documentElement.scrollWidth)).toBe(390);
+
+  durum.bilgisayarAgi = [{ ...kart, mac: null, gecit: null, atama: null, profil: 'Private' }];
+  const yenile = page.getByRole('button', { name: 'Yeniden denetle' });
+  await yenile.click();
+  await expect(ozel).toContainText('Değişiklik gerekmez');
+  await expect(ozel.locator('details')).toHaveCount(0);
+  await expect(ag.getByText('Okunamadı', { exact: true })).toHaveCount(3);
+  await expect(ip).toContainText('elle mi girildiği okunamadı');
+
+  await page.evaluate(() => globalThis.localStorage.setItem('eczam:web:dil', 'en'));
+  await page.reload();
+  await expect(ag.locator('h2')).toHaveText('Network settings: private network and fixed address');
+  const cevrilmeyen = await ag.locator('p, summary, ol li').evaluateAll((l) => l.map((e) => e.textContent).filter((m) => /[ığşİ]/.test(m)));
+  expect(cevrilmeyen).toEqual([]);
+});
+
 test('Mobil kabuk QR ile adres yazmadan bağlanır ve 390 pikselde taşmaz', async ({ page, eczam }) => {
   const www = join(__dirname, '../../mobil-uygulama/www');
   const kimlik = 'A'.repeat(87);
