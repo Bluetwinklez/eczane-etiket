@@ -115,6 +115,7 @@ function ozet(t, id, kullaniciId) {
   const yasaklar = yasakSutunlar(t);
   for (const i of yasaklar) delete oneriler.gecmis_satis[i];
   return {
+    ...(t.oto_disi && { oto_disi: true }),
     id, kaynak: t.kaynak, satir_sayisi: t.satirlar.length, toplam_satir: t.sql_kaynak ? t.toplam_satir : (t.toplam_satir ?? t.satirlar.length),
     kesildi: Boolean(t.kesildi), kesme_uyarisi: t.kesme_uyarisi || null,
     atlanan_satir: t.atlanan_satir || 0,
@@ -131,7 +132,7 @@ function ozet(t, id, kullaniciId) {
   };
 }
 
-const otomatikOner = (ozetler) => V.otomatikSecim(ozetler.filter((t) => !t.nesne_turu));
+const otomatikOner = (ozetler) => V.otomatikSecim(ozetler.filter((t) => !t.nesne_turu && !t.oto_disi));
 const dosyaYeri = (o) => Math.max(0, 100 - o.tablolar.filter((t) => !t.sql_kaynak).length);
 // ---- Bu bilgisayardaki eczane programlarini bul ----
 const sonTarama = new Map();
@@ -792,6 +793,7 @@ const secenek = (req, kuru) => ({
   subeId: req.hedefSube,
   kullaniciId: req.user.id,
   stokUzerineYaz: req.body.stok_uzerine_yaz !== false,
+  mevcutStokKalsin: req.body.mevcut_stok_kalsin === true,
   stogaDokunma: req.body.stoga_dokunma === true,
   geriCagirmaOnay: req.body.geri_cagirma_onay === true,
   fiyatGuncelle: req.body.fiyat_guncelle !== false,
