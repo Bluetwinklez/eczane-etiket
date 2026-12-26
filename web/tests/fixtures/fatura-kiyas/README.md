@@ -83,7 +83,7 @@ doğru olan hiçbir alan yanlışa dönemez.
 | bulanik-1 (kutu yarıçapı 1) | 23 | yok |
 | bulanik-2 (kutu yarıçapı 2) | 4 | bulanık |
 
-Mevcut eşikler hafif bulanıklığı (bulanik-1) yakalamaz. Çok ağır bulanıklıkta da
-ölçüm kenar bulamadığı için karar vermez. Bu tablo yalnız ayrıştırmadaki düşüşü
+Hafif bulanıklıkta (bulanik-1 düzeyi) "biraz bulanık" uyarısı verilebilir; taban testi
+yalnız kesin bulanıklık ve çözünürlük kodlarını karşılaştırır. Bu tablo yalnız ayrıştırmadaki düşüşü
 yakalar; OCR modeli ya da ön işlemesi değişirse `.txt` dosyaları yeniden
 üretilip karşılaştırılmalıdır.

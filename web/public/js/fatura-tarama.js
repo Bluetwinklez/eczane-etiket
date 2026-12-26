@@ -112,9 +112,9 @@
     }
   }
 
-  // Bilgisayardan seçilen fotoğraf gönderilmeden önce ölçülür. Yalnız bulanık ya da küçük olan sorulur;
+  // Bilgisayardan seçilen fotoğraf gönderilmeden önce ölçülür. Yalnız bulanık, biraz bulanık ya da küçük olan sorulur;
   // PDF ölçülmez, ölçülemeyen dosya bekletilmez (yükleme yolu kendi hatasını verir). Hiçbir yere bir şey gönderilmez.
-  const YUKLEME_UYARISI = { bulanik: 'Görüntü bulanık', 'dusuk-cozunurluk': 'Fotoğraf küçük (çözünürlük düşük)' };
+  const YUKLEME_UYARISI = { bulanik: 'Görüntü bulanık', 'biraz-bulanik': 'Görüntü biraz bulanık', 'dusuk-cozunurluk': 'Fotoğraf küçük (çözünürlük düşük)' };
   const cevir = (yazi) => (typeof WebDil === 'undefined' ? yazi : WebDil.t(yazi));
   async function netlikKontrolu(dosyalar, olc = analizEt) {
     const sorunlu = [];
