@@ -540,7 +540,9 @@ function belgeyleKesinlestir(kalemler, { kdv_haric = null, kdv = null, toplam = 
 // ---- Sıra numarası ----
 // adlar: ürün adları (baştaki sayı duruyor). Yalnız satırlar boyunca birer artan ya da "Sıra/No" sütunundan gelen sayı atılır;
 // "3 M BANT" gibi sayıyla başlayan ürün adı korunur. Dönüş: [{ ad, supheli }]
-function siraNumaralariniAyir(adlar, sirali) {
+// Tablo çizgisi harf okunup sıra numarasına yapışabilir ("F1 ORNEKOL"): yalnız kod sütunu yoksa ve öbür bütün satırlar
+// (en az iki) kendi sıra numarasını taşıyorsa atılır.
+function siraNumaralariniAyir(adlar, sirali, kodSutunu = true) {
   const onler = adlar.map((ad) => {
     const m = String(ad || '').match(/^\s*(\S{1,3})([.)]?)\s+(?=.*\p{L}{3})/u);
     if (!m) return null;
@@ -561,8 +563,12 @@ function siraNumaralariniAyir(adlar, sirali) {
     for (let x = j + yon; x >= 0 && x < onler.length; x += yon) if (onler[x] && !onler[x].harfli) return { sayi: onler[x].sayi, uzaklik: x - j };
     return null;
   };
+  const yapisik = adlar.map((ad, j) => (onler[j] ? null : String(ad || '').match(/^\s*[FILJ](\d{1,2})\s+(?=\p{L}{3})/u)));
+  const yapisikAtilir = (j) => yapisik[j] && !kodSutunu && Number(yapisik[j][1]) === j + 1 && adlar.length >= 3
+    && onler.every((o, x) => x === j || o && !o.harfli && o.sayi === x + 1);
   return adlar.map((ad, j) => {
     const o = onler[j];
+    if (yapisikAtilir(j)) return { ad: String(ad).slice(yapisik[j][0].length) };
     if (!o) return { ad };
     const kisa = String(ad).slice(o.uzunluk);
     if (o.noktali && !o.harfli) return { ad: kisa };

@@ -174,6 +174,7 @@
   // görünmediğini taşır: 'eksik-kose:sag-alt,sol-alt'.
   const FATURA_KALITE_UYARISI = {
     'dusuk-cozunurluk': 'Çözünürlük düşük', 'dusuk-kontrast': 'Kontrast düşük', karanlik: 'Görüntü karanlık', bulanik: 'Görüntü bulanık',
+    'biraz-bulanik': 'Görüntü biraz bulanık; isterseniz bu haliyle gönderebilirsiniz',
     parlama: 'Işık yansıması algılandı', golge: 'Belgede gölge var', uzak: 'Belge uzak; yaklaştırarak çekin', egik: 'Belge eğik',
     perspektif: 'Belge açılı çekilmiş; köşeleri ayarlayın', 'eksik-kose': 'Belgenin köşesi görünmüyor'
   };

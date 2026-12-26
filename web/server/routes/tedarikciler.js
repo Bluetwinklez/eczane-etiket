@@ -163,12 +163,14 @@ function hareketHazirla(t, govde) {
     tutar, belgeNo, govde.belge_tarihi || null, odemeSekli, aciklama, tahsisler,
     ...(otomatikDagit ? [true] : []), ...(kasadan ? ['kasadan'] : [])
   ]);
-  return { kasadan, tip, tutarKurus, tutar, belgeNo, belgeTarihi, vade, odemeSekli, aciklama, tahsisler, otomatikDagit, anahtar, ozet };
+  // Ekran kasa_sor ile sorulmayı ister (pesin_sor gibi); onay alanı istek özetine girmez
+  const kasaSor = govde.kasa_sor === true && govde.kasa_asimi_onay !== true;
+  return { kasadan, kasaSor, tip, tutarKurus, tutar, belgeNo, belgeTarihi, vade, odemeSekli, aciklama, tahsisler, otomatikDagit, anahtar, ozet };
 }
 
 // hareketIslemi içinde çağrılır; { id, durum, ek } ya da { hata, donem_kilidi? } döner
 function hareketYaz(t, veri, kullanici) {
-  const { kasadan, tip, tutarKurus, tutar, belgeNo, belgeTarihi, vade, odemeSekli, aciklama, tahsisler, otomatikDagit, anahtar, ozet } = veri;
+  const { kasadan, kasaSor, tip, tutarKurus, tutar, belgeNo, belgeTarihi, vade, odemeSekli, aciklama, tahsisler, otomatikDagit, anahtar, ozet } = veri;
   const sube = kullanici.sube_id;
   if (anahtar !== null) {
     const onceki = db.prepare(`SELECT id, istek_ozeti FROM tedarikci_hareketleri
@@ -200,6 +202,13 @@ function hareketYaz(t, veri, kullanici) {
         efektifTahsisler.push({ fatura_hareket_id: f.id, tutar: para(pay) });
         kalanOdeme -= pay;
       }
+    }
+  }
+  // Kasada görünenden fazlası engellenmez, yalnız sorulur
+  if (kasadan && kasaSor) {
+    const kasada = require('./kasaKapanislari').kasaDurumu(kullanici, yerelGun()).beklenen_nakit;
+    if (tutarKurus > BigInt(Math.round(kasada * 100))) {
+      return { hata: `Kasada ${trTl(kasada)} görünüyor; ödenecek tutar ${trTl(tutar)}.`, kod: 'kasa_asimi', kasadaki_nakit: kasada, tutar };
     }
   }
   const tahsisVerisi = efektifTahsisler === null ? null : JSON.stringify(efektifTahsisler.map((s) => ({
@@ -244,7 +253,8 @@ function tedarikciHareketiEkle(user, id, govde) {
       hata: `${onceki.belge_no} numaralı fatura bu depoya ${String(onceki.belge_tarihi || '').split('-').reverse().join('.')} tarihiyle ${trTl(onceki.tutar)} borç yazılmış.`
     } : hareketYaz(t, veri, user);
   });
-  if (sonuc.hata) return servisYaniti(409, { error: sonuc.hata, kod: sonuc.kod, donem_kilidi: sonuc.donem_kilidi });
+  if (sonuc.hata) return servisYaniti(409, { error: sonuc.hata, kod: sonuc.kod, donem_kilidi: sonuc.donem_kilidi,
+    kasadaki_nakit: sonuc.kasadaki_nakit, tutar: sonuc.kasadaki_nakit === undefined ? undefined : sonuc.tutar });
   return hareketYaniti(sonuc.id, t.id, user.sube_id, sonuc.durum, sonuc.ek);
 }
 

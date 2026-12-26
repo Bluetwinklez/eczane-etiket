@@ -73,7 +73,7 @@ try {
 Yaz 'Başlatma betikleri kopyalanıyor...'
 $kur = Join-Path $Cikti 'kurulum'
 New-Item -ItemType Directory -Path $kur | Out-Null
-foreach ($d in 'eczam-baslat.bat', 'eczam-sunucu.bat', 'eczam-durdur.bat', 'eczam-guncelle.bat', 'eczam-gizli-baslat.vbs', 'eczam-guvenlik-duvari.bat', 'eczam.ico') {
+foreach ($d in 'eczam-baslat.bat', 'eczam-sunucu.bat', 'eczam-durdur.bat', 'eczam-guncelle.bat', 'eczam-gizli-baslat.vbs', 'eczam-guvenlik-duvari.bat', 'eczam-yonetici-sifre.bat', 'eczam.ico') {
   Copy-Item (Join-Path $Kok "kurulum\$d") $kur
 }
 

@@ -2230,6 +2230,32 @@ router.get('/yardim/tedarikciler', faturaYetki('goruntule'), (req, res) => {
   res.json([...liste.values()].sort((a, b) => a.ad.localeCompare(b.ad, 'tr')));
 });
 
+// Kaynak alış seçimi: belgede yazan numara, yalnız aynı şube ve aynı tedarikçinin geçerli alışlarında aranır; numara yoksa son alışlar döner
+router.get('/yardim/kaynak-fatura', faturaYetki('goruntule'), (req, res) => {
+  const { katla } = require('../odemeSekli');
+  const duz = (s) => katla(s).replace(/\s+/g, ' ').trim();
+  const no = tekDeger(req.query.no).replace(/\s+/g, '').slice(0, 60).toUpperCase();
+  const vkn = tekDeger(req.query.vkn).replace(/\D/g, '');
+  const ad = duz(tekDeger(req.query.ad).slice(0, 200));
+  const satirlar = db.prepare(`SELECT id, fatura_no, tarih, toplam, tedarikci_ad, tedarikci_vkn FROM faturalar
+    WHERE sube_id = ? AND id <> ? AND ${BELGE_TURU_SQL} = 'alis' AND iptal_tarihi IS NULL AND durum NOT IN ('hata', 'okunuyor')
+      AND trim(COALESCE(fatura_no, '')) <> '' AND (? = '' OR upper(replace(fatura_no, ' ', '')) = ?)
+    ORDER BY tarih DESC, id DESC`);
+  const ayni = (f) => {
+    const kaynakVkn = String(f.tedarikci_vkn || '').replace(/\D/g, '');
+    return vkn && kaynakVkn ? vkn === kaynakVkn : Boolean(ad) && ad === duz(f.tedarikci_ad);
+  };
+  const adaylar = [];
+  let baska = false;
+  if (no || vkn || ad) {
+    for (const f of satirlar.iterate(req.user.sube_id, Number(tekDeger(req.query.haric)) || 0, no, no)) {
+      if (!ayni(f)) baska = true;
+      else if (adaylar.push({ id: f.id, fatura_no: f.fatura_no, tarih: f.tarih, toplam: f.toplam }) >= 50) break;
+    }
+  }
+  res.json({ adaylar, baska_tedarikci: Boolean(no) && !adaylar.length && baska });
+});
+
 // ---- Paket 19: ürün eşleştirme hafızası ve tedarikçi şablonları (yalnızca kullanıcının şubesi) ----
 const pozitifTamSayi = (v) => {
   const n = Number(v);
@@ -2490,6 +2516,7 @@ router.get('/:id', faturaYetki('goruntule'), (req, res) => {
     // Stok/cari geçmişi olan (geri alınmış olsa da) belge silinmez, iptal edilir
     bagli_gecmis: Boolean(bag.cariHareketId || bag.geriAlinanMalKabulId),
     belge_turu: belgeTuruOku(f),
+    kaynak_fatura_no: f.kaynak_fatura_id ? db.prepare('SELECT fatura_no FROM faturalar WHERE id = ? AND sube_id = ?').get(f.kaynak_fatura_id, f.sube_id)?.fatura_no || null : null,
     iade_ozeti: iadeOzeti(f, hamKalemler),
     degisiklik_gecmisi: undefined,
     belge_ozetleri: ozetleriOku(f),
@@ -3199,13 +3226,13 @@ function faturaGuncelle(req, res, onizle) {
       fiyat_farki_toplam: ff.fiyat_farki_toplam
     });
     if (!onayla) db.prepare('UPDATE faturalar SET onay_kontrol = NULL WHERE id = ?').run(taze.id);
-    // Elle girilen vade belgedeki vade sayılır; ödeme şekli seçildiyse kullanıcının seçimi, yoksa yeniden tespit
+    // Elle girilen vade belgedeki vade sayılır ve sonraki kayıtlarda korunur; ödeme şekli seçildiyse kullanıcının seçimi, yoksa yeniden tespit
     const vadeDegisti = b.vade_tarihi !== undefined && (b.vade_tarihi || null) !== (taze.vade_tarihi || null);
     if (vadeDegisti) db.prepare('UPDATE faturalar SET vade_hesaplanan = 0 WHERE id = ?').run(taze.id);
     if (odemeSecimi) {
       OSS.kullaniciSeciminiYaz(faturaGetir(taze.id, taze.sube_id), odemeSecimi);
       if (odemeSecimi.odeme_sekli !== taze.odeme_sekli) OG.kullaniciOdemeSecimi(taze.sube_id, veri.baslik.tedarikci_vkn ?? taze.tedarikci_vkn, odemeSecimi.odeme_sekli);
-    } else OSS.odemeSekliniTespitEt(taze.id, taze.sube_id, { kullaniciVadesi: vadeDegisti ? b.vade_tarihi : null });
+    } else OSS.odemeSekliniTespitEt(taze.id, taze.sube_id, { kullaniciVadesi: vadeDegisti ? b.vade_tarihi : taze.vade_hesaplanan ? null : taze.vade_tarihi });
     // Birim yazmayan satırlar: stoğa da alınacaksa ekran bir kez sorar; "hepsi kutu" yanıtı yalnız boş satırlara, onayla birlikte yazılır
     let gerekce = ger.gerekce;
     if (onayla && (b.birim_kutu === true || (b.birim_sor === true && b.otomatik_stok === true && b.birim_kutu === undefined))) {

@@ -287,6 +287,7 @@
           </div>
           ${liste.length ? `
             <p class="form-ipucu" style="margin:4px 0 8px">İkinci sayım birinci sayıma eklenmez; iki sonuç yan yana karşılaştırılır.</p>
+            ${sayim.durum === 'acik' && liste.some((r) => r.yeniden_sayim) ? `<p id="raf-ikinci-uyari" class="form-ipucu" style="margin:4px 0 8px">${UI.esc(WebDil.t('↻ işaretli üründe iki okutma arasında stok değişti; bu ikinci sayım kullanılamaz. Ürünün bütün kutularını yeniden sayıp adedi girin ya da ikinci sayımı yeniden başlatın.'))}</p>` : ''}
             <div class="tablo-kaydir"><table>
               <thead><tr>
                 <th>Ürün</th><th>Raf</th>
@@ -294,7 +295,7 @@
                   : '<th class="num">Sistem</th><th class="num">1. Sayım</th><th class="num">2. Sayım</th><th class="num">2. − 1.</th><th class="num">2. Fark</th><th class="num">Maliyet Farkı</th><th>Uyum</th><th>İşlem</th>'}
               </tr></thead>
               <tbody>${liste.map((r) => `<tr>
-                <td>${UI.esc(r.ad)}</td>
+                <td>${UI.esc(r.ad)}${r.yeniden_sayim ? ` <span class="badge warn">${UI.esc(WebDil.t('↻ Yeniden sayın'))}</span>` : ''}</td>
                 <td>${UI.esc((r.raflar || []).join(', ') || '-')}</td>
                 ${kor ? `<td class="num">${r.ikinci_sayilan ?? 0}</td><td>${UI.esc(r.durum)}</td>
                   <td class="actions-col">${sayim.durum === 'acik' && r.durum === 'acik'
@@ -310,7 +311,9 @@
                       ${sayim.durum === 'acik' && r.durum === 'acik'
                         ? `<button type="button" class="secondary" data-ikinci-gir="${r.ilac_id}">2. Sayım Gir</button>` : ''}
                       ${sayim.durum === 'acik' && (r.durum === 'acik' || r.durum === 'tamamlandi')
-                        ? ` <button type="button" data-ikinci-karar="ikinci" data-ikinci-ilac="${r.ilac_id}">2. Sayımı Esas Al</button>
+                        ? ` ${r.yeniden_sayim
+                            ? `<button type="button" data-ikinci-yeniden="${r.ilac_id}">${UI.esc(WebDil.t('2. Sayımı Yeniden Başlat'))}</button>`
+                            : `<button type="button" data-ikinci-karar="ikinci" data-ikinci-ilac="${r.ilac_id}">2. Sayımı Esas Al</button>`}
                             <button type="button" class="secondary" data-ikinci-karar="birinci" data-ikinci-ilac="${r.ilac_id}">1. Sayımı Koru</button>`
                         : `<span class="badge muted">${r.karar === 'ikinci' ? '2. sayım esas alındı' : r.karar === 'birinci' ? '1. sayım korundu' : UI.esc(r.durum)}</span>`}
                     </td>`}
@@ -458,6 +461,13 @@
           await yukle();
         } catch (err) { UI.toast(err.message, 'error'); }
       })));
+      kutu.querySelectorAll('[data-ikinci-yeniden]').forEach((b) => b.addEventListener('click', UI.kilitli(async () => {
+        try {
+          await Api.post(`/api/raf-sayim/${sayim.id}/ikinci-sayim/baslat`, { ilac_idler: [Number(b.dataset.ikinciYeniden)] });
+          UI.toast(WebDil.t('İkinci sayım yeniden başlatıldı; ürünün bütün kutularını sayın'), 'success');
+          await yukle();
+        } catch (err) { UI.toast(err.message, 'error'); }
+      })));
       kutu.querySelectorAll('[data-ikinci-karar]').forEach((b) => b.addEventListener('click', UI.kilitli(async () => {
         const karar = b.dataset.ikinciKarar;
         const ilacId = Number(b.dataset.ikinciIlac);
@@ -467,7 +477,10 @@
           await Api.post(`/api/raf-sayim/${sayim.id}/ikinci-sayim/${ilacId}/karar`, { karar, gerekce: gerekce.trim() });
           UI.toast(karar === 'ikinci' ? 'İkinci sayım esas alındı' : 'Birinci sayım korundu', 'success');
           await yukle();
-        } catch (err) { UI.toast(err.message, 'error'); }
+        } catch (err) {
+          UI.toast(err.message, 'error');
+          if (err.data?.kod === 'YENIDEN_SAYIM_GEREKLI') await yukle().catch(() => {});
+        }
       })));
       kutu.querySelector('#skt-esik-uygula')?.addEventListener('click', () => {
         const girdi = kutu.querySelector('#skt-esikler-girdi')?.value || '30, 60, 90, 180';
@@ -686,7 +699,13 @@
       };
       const esc = (v) => UI.esc(v || '—');
       const tarihler = (v) => (v ? v.split(', ').map((g) => UI.tarih(g)).join(', ') : '—');
+      const satirNotu = (k) => [
+        k.urun_duzeyi && WebDil.t('Lot okunmadı, yalnız ürün toplamı karşılaştırıldı'),
+        k.urun_duzeyi && WebDil.t('ÜTS’deki lot/seri: {lotlar}', { lotlar: k.uts_lot }),
+        k.urun_uts != null && (!k.urun_duzeyi || k.urun_sayilan !== k.sayilan) && WebDil.t('Ürün toplamı: sayılan {n}, ÜTS {m}', { n: k.urun_sayilan, m: k.urun_uts })
+      ].filter(Boolean).map((metin) => `<br><small>${UI.esc(metin)}</small>`).join('');
       const notlar = [
+        [veri.eslesen.filter((k) => k.urun_duzeyi).length, 'Eşleşen {n} üründe lot okunmadı; yalnız ürün toplamı karşılaştırıldı.'],
         [veri.kapsam_disi, 'Sayım kapsamı dışında kalan ÜTS kaydı: {n}'],
         [veri.bilinmeyen, '{n} kutu katalogda olmadığı ya da kapsam dışı kaldığı için karşılaştırılmadı.'],
         [veri.gtin_disi, 'Ürün numarası barkod olmayan {n} ÜTS kaydı karşılaştırılmadı.']
@@ -698,7 +717,7 @@
         ${Object.entries(gruplar).filter(([alan]) => alan !== 'lot_okunmadi' || veri[alan].length).map(([alan, etiket]) => `<details ${alan === 'eslesen' || !veri[alan].length ? '' : 'open'}>
           <summary>${WebDil.t(etiket)} · ${veri[alan].length}</summary>
           <div class="tablo-kaydir"><table><thead><tr><th>${WebDil.t('Ürün')}</th><th>${WebDil.t('Seri / Lot')}</th><th class="num">${WebDil.t('Sayılan')}</th><th class="num">${WebDil.t('ÜTS adedi')}</th><th>${WebDil.t('Sayılan SKT')}</th><th>${WebDil.t('ÜTS SKT')}</th></tr></thead>
-          <tbody>${veri[alan].slice(0, 100).map((k) => `<tr><td>${esc(k.ilac_adi)}<br><small>${esc(k.gtin)}</small>${alan === 'uts_var' && k.lotsuz ? `<br><small>${WebDil.t('Bu üründen {n} kutu lotsuz sayıldı', { n: k.lotsuz })}</small>` : ''}</td><td>${esc([k.seri_no, k.parti_no].filter(Boolean).join(' / '))}</td><td class="num">${k.sayilan}</td><td class="num">${k.uts_adet ?? '—'}</td><td>${tarihler(k.skt)}</td><td>${tarihler(k.uts_skt)}</td></tr>`).join('')}</tbody></table></div>
+          <tbody>${veri[alan].slice(0, 100).map((k) => `<tr><td>${esc(k.ilac_adi)}<br><small>${esc(k.gtin)}</small>${satirNotu(k)}</td><td>${esc([k.seri_no, k.parti_no].filter(Boolean).join(' / '))}</td><td class="num">${k.sayilan}</td><td class="num">${k.uts_adet ?? '—'}</td><td>${tarihler(k.skt)}</td><td>${tarihler(k.uts_skt)}</td></tr>`).join('')}</tbody></table></div>
           ${veri[alan].length > 100 ? `<p>${WebDil.t('Tüm kayıtlar CSV dosyasında yer alır.')}</p>` : ''}
         </details>`).join('')}`;
     }
@@ -744,7 +763,7 @@
                 ${kor ? '' : `<td class="num">${s.durum === 'tamamlandi' ? u.kapanis_stok : u.sistem_stok}</td>`}
                 <td class="num">${
                   acik
-                    ? `<input type="text" inputmode="numeric" role="spinbutton" data-sayi-alan="0" min="0" max="1000000" class="sayim-adet" data-ilac="${u.id}" value="${u.sayilan ?? ''}" style="width:90px" />`
+                    ? `<input type="text" inputmode="numeric" role="spinbutton" data-sayi-alan="0" min="0" max="1000000" class="sayim-adet" aria-label="${UI.esc(WebDil.t('{ad} sayılan adet', { ad: u.ad }))}" data-ilac="${u.id}" value="${u.sayilan ?? ''}" style="width:90px" />`
                     : u.sayilan
                 }</td>
                 ${kor ? '' : `<td class="sayim-fark">${farkHucre(u)}</td><td class="num sayim-deger">${u.fark ? UI.tl(u.fark * u.alis_fiyati) : '-'}</td>`}

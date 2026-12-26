@@ -3,6 +3,7 @@
 // Burada olmayan işlem yoktur: şifre, kullanıcı, yetki, yedek, güncelleme, işlem kaydı ve dış gönderim için araç yazılmaz.
 const { db } = require('../db');
 const { islemde } = require('./islem');
+const { yerelGun } = require('../zaman');
 const { fark, tarih, para, olaganDisi } = require('./yazanAraclar');
 
 const rota = (ad) => require(`../routes/${ad}`).servis;
@@ -146,7 +147,11 @@ function servisAraclari({ yaz, sema, metin, adet, kimlik, hata, YONETIM, TUMU })
         return { id: firma.id, hedef: firma.firma_adi, oku: () => ({ borc: borc() }),
           sonra: () => ({ borc: borc(), tutar: t, yol: ODEME[odeme_sekli] + (odeme_sekli === 'nakit' ? ' (kasadan)' : '') }),
           cagri: () => rota('tedarikciler').tedarikciHareketiEkle(user, firma.id, { tip: 'odeme', tutar: t, odeme_sekli, kasadan: odeme_sekli === 'nakit', otomatik_dagit: true, aciklama: 'Asistanla girildi' }),
-          uyari: (once) => (t > once.borc ? `Ödeme kayıtlı borçtan (${para(once.borc)}) fazla.` : undefined) };
+          uyari: (once) => {
+            const kasada = odeme_sekli === 'nakit' ? require('../routes/kasaKapanislari').kasaDurumu(user, yerelGun()).beklenen_nakit : null;
+            return [t > once.borc && `Ödeme kayıtlı borçtan (${para(once.borc)}) fazla.`,
+              kasada !== null && t > kasada && `Kasada ${para(kasada)} görünüyor; ödeme bundan fazla.`].filter(Boolean).join(' ') || undefined;
+          } };
       }),
 
     // ---- Görev, not, nöbet ----

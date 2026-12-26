@@ -24,6 +24,10 @@ updates:
       time: "08:00"
       timezone: "Europe/Istanbul"
     open-pull-requests-limit: 3
+    groups:
+      capacitor:
+        patterns:
+          - "@capacitor/*"
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:

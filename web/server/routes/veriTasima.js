@@ -814,6 +814,16 @@ router.post('/profil', (req, res) => {
 const gecmisKuru = (req, liste, iptal) => agirIs.calistir('gecmisSatisKuru', {
   subeId: req.hedefSube, hazir: liste.map((h) => ({ t: gecmisSatis.isTablosu(h.t), eslestirme: h.eslestirme, haric: h.haric }))
 }, { ...iptal, zamanAsimi: 10 * 60 * 1000 });
+// Ürün, müşteri ve tedarikçi denemesi de işçide yapılır. Tablonun yalnız denemede okunan alanları gider (kaynak bağlantı bilgisi gitmez).
+const denemeTablosu = (t) => ({ ...tasinan(t), asil_basliklar: t.asil_basliklar, kesildi: t.kesildi, toplam_satir: t.toplam_satir, kesme_uyarisi: t.kesme_uyarisi });
+const kuruCalistir = (req, liste, { tek = false, ...iptal } = {}) => agirIs.calistir('veriKuruCalistir', {
+  tek, secenekler: secenek(req, true), hazir: liste.map((h) => ({ tur: h.tur, t: denemeTablosu(h.t), eslestirme: h.eslestirme, haric: h.haric }))
+}, { ...iptal, zamanAsimi: 10 * 60 * 1000 });
+// İstemci gittiyse yanıt yoktur; sıra doluysa komşularıyla aynı yanıt, başka hata eskisi gibi genel hata yanıtına gider
+function kuruHatasi(res, err) {
+  if (err?.code === 'AGIR_IS_SIRA_DOLU' || res.writableEnded || res.destroyed) return denemeHatasi(res, err);
+  throw err;
+}
 function denemeHatasi(res, err) {
   if (res.writableEnded || res.destroyed) return undefined;
   if (err?.code === 'AGIR_IS_SIRA_DOLU') return res.status(503).json({ error: 'Program şu anda meşgul; biraz sonra yeniden deneyin.' });
@@ -831,7 +841,13 @@ router.post('/onizle', subeBelirle, async (req, res) => {
     } catch (err) {
       return denemeHatasi(res, err);
     }
-  } else rapor = V.aktar(req.body.tur, c.t, c.eslestirme, { ...secenek(req, true), haric: c.haric });
+  } else {
+    try {
+      rapor = await kuruCalistir(req, [{ ...c, tur: req.body.tur }], { tek: true, ...istekIptali(res) });
+    } catch (err) {
+      return kuruHatasi(res, err);
+    }
+  }
   const onceki = V.oncekiAktarimBul(V.tabloOzeti(c.t));
   if (onceki) rapor.onceki_aktarim = onceki;
   res.json(rapor);
@@ -860,11 +876,18 @@ router.post('/kuru-calistir', subeBelirle, async (req, res) => {
   const { hazir, hata } = aktarimHazirla(req);
   if (hata) return res.status(400).json({ error: hata });
   const gecmis = hazir.filter((h) => h.tur === 'gecmis_satis');
-  const rapor = V.kuruCalistir(hazir.filter((h) => h.tur !== 'gecmis_satis'), secenek(req, true));
+  const kartlar = hazir.filter((h) => h.tur !== 'gecmis_satis');
+  const iptal = istekIptali(res);
+  let rapor;
+  try {
+    rapor = kartlar.length ? await kuruCalistir(req, kartlar, iptal) : V.kuruCalistir([], { icIslem: false });
+  } catch (err) {
+    return kuruHatasi(res, err);
+  }
   if (gecmis.length) {
     let raporlar;
     try {
-      raporlar = await gecmisKuru(req, gecmis, istekIptali(res));
+      raporlar = await gecmisKuru(req, gecmis, iptal);
     } catch (err) {
       return denemeHatasi(res, err);
     }
@@ -882,7 +905,7 @@ router.post('/kuru-calistir', subeBelirle, async (req, res) => {
   res.json({ ...rapor, onceki_aktarim: onceki });
 });
 
-// /aktar isteğinin yedeği beklenirken ikinci aktarım başlamasın
+// Yedek ya da geri çağırma denemesi beklenirken ikinci aktarım başlamasın
 const dogrudanAktarilan = new Set();
 function surenAktarim(veritabani) {
   return dogrudanAktarilan.has(veritabani) || [...aktarimlar.values()].some((is) => is.durum === 'suruyor' && is.veritabani === veritabani);
@@ -891,7 +914,7 @@ function surenAktarim(veritabani) {
 const yedekHatasiMetni = (mesaj) => 'Aktarımdan önce otomatik yedek alınamadı: ' + (mesaj || 'bilinmeyen hata');
 
 // Dosyada geri cagrilan parti varsa onay yaniti. Kuru calistirma yalniz subede acik kayit ve dosyada o partinin numarasi varsa yapilir.
-function geriCagirmaUyarisi(req, hazir) {
+async function geriCagirmaUyarisi(req, hazir) {
   if (req.body.geri_cagirma_onay === true || req.body.stoga_dokunma === true) return null;
   const lotlar = new Set([...GC.cagrilanUrunler(req.hedefSube).keys()].flatMap((id) => [...GC.acikLotlar(req.hedefSube, id).keys()]));
   if (!lotlar.size) return null;
@@ -901,7 +924,8 @@ function geriCagirmaUyarisi(req, hazir) {
     return sutun && h.t.satirlar.some((satir) => lotlar.has(GC.lotAnahtari(oku(satir, Number(sutun)))));
   });
   if (!supheli.length) return null;
-  const urunler = new Map(V.kuruCalistir(supheli, secenek(req, true)).tablolar.flatMap((s) => s.geri_cagirma || []).map((u) => [`${u.ilac_id}:${u.parti_no}`, u]));
+  // İstemci ayrılsa da aktarım başlar; bu deneme bu yüzden iptal edilmez
+  const urunler = new Map((await kuruCalistir(req, supheli)).tablolar.flatMap((s) => s.geri_cagirma || []).map((u) => [`${u.ilac_id}:${u.parti_no}`, u]));
   return GC.girisUyarisi(req.hedefSube, [...urunler.values()].map((u) => ({ ilac_id: u.ilac_id, ad: u.ad, partiler: [u.parti_no] })));
 }
 
@@ -932,7 +956,7 @@ async function aktarimBaslatHazirlik(req, hazir, { yedekIsciye = false } = {}) {
       }
     };
   }
-  const geriCagirma = geriCagirmaUyarisi(req, hazir);
+  const geriCagirma = await geriCagirmaUyarisi(req, hazir);
   if (geriCagirma) return { status: 409, body: geriCagirma };
   let yedekSonuc = null;
   try {
@@ -999,18 +1023,33 @@ function dosyalariAyir(hazir) {
   });
 }
 
-router.post('/aktarim', subeBelirle, async (req, res) => {
+// Hazırlığı süren /aktarim istekleri: aynı kimlikle yinelenen istek ilkinin sonucunu bekler
+const hazirlananlar = new Map();
+// arkaIs: hazırlık beklenirken geri yükleme başlamasın; aktarım işçisi başlayınca geri yükleme onu ayrıca bekler.
+router.post('/aktarim', subeBelirle, (req, res) => arkaIs(() => aktarimIstegi(req, res), { bekle: true }));
+async function aktarimIstegi(req, res) {
   temizle();
   const veritabani = veritabaniDosyasi();
   const id = String(req.body?.is_id || '');
   if (!/^[a-f0-9]{36}$/.test(id)) return res.status(400).json({ error: 'Aktarım kimliği geçersiz.' });
+  while (hazirlananlar.has(id)) await hazirlananlar.get(id);
   const mevcut = aktarimlar.get(id);
   if (mevcut?.veritabani === veritabani && mevcut.kullanici === req.user.id) return res.status(202).json({ id, aktarim_id: mevcut.aktarim_id });
   if (mevcut || surenAktarim(veritabani)) return res.status(409).json({ error: 'Bu veritabanında başka bir aktarım sürüyor.' });
   if (aktarimlar.size >= 100) return res.status(503).json({ error: 'Aktarım hizmeti meşgul. Biraz sonra yeniden deneyin.' });
   const { hazir, hata } = aktarimHazirla(req);
   if (hata) return res.status(400).json({ error: hata });
-  const on = await aktarimBaslatHazirlik(req, hazir, { yedekIsciye: Boolean(veritabani) });
+  let on;
+  const hazirlik = Promise.withResolvers();
+  hazirlananlar.set(id, hazirlik.promise);
+  dogrudanAktarilan.add(veritabani);
+  try {
+    on = await aktarimBaslatHazirlik(req, hazir, { yedekIsciye: Boolean(veritabani) });
+  } finally {
+    dogrudanAktarilan.delete(veritabani);
+    hazirlananlar.delete(id);
+    hazirlik.resolve();
+  }
   if (on.status) return res.status(on.status).json(on.body);
   const iptal = new SharedArrayBuffer(4);
   // mola: geçmiş satış yazılırken her partiden sonra yazma kilidi bu kadar boş kalır (ms)
@@ -1102,7 +1141,7 @@ router.post('/aktarim', subeBelirle, async (req, res) => {
     }
   }
   res.status(202).json({ id, aktarim_id: on.aktarimId, yedek_dosyasi: on.yedekDosyasi });
-});
+}
 
 router.get('/aktarimlar', subeBelirle, (req, res) => {
   const subeId = req.subeSecildi ? req.hedefSube : null;

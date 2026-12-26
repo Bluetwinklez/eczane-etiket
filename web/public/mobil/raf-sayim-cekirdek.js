@@ -653,7 +653,9 @@
   }
 
   function hizliYenidenSayimUygun(satir) {
-    return Number.isFinite(satir?.fark) && satir.fark !== 0 && satir.ikinci_sayim_durum !== 'tamamlandi';
+    // Okutmaları arasında stok değişen ikinci sayım, bitmiş ya da farksız olsa da baştan yapılır
+    return Boolean(satir?.ikinci_yeniden_sayim) ||
+      (Number.isFinite(satir?.fark) && satir.fark !== 0 && satir.ikinci_sayim_durum !== 'tamamlandi');
   }
 
   function rafTaramaKayitlari(okumalar, { limit = Infinity, tekrar = true } = {}) {

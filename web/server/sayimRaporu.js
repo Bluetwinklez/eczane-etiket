@@ -5,6 +5,7 @@ const { gecerliGun, yerelDamga } = require('./zaman');
 const { URUN_TIPLERI } = require('./sabitler');
 const { yardimcilar } = require('./routes/sayimlar');
 const { raporKaynaklari } = require('./routes/rafSayim');
+const { lotsuzNotu } = require('./utsStokKiyas');
 
 const { sayimGetir, seriKarsilastir, utsKarsilastir, ITS_DURUMLARI, UTS_DURUMLARI } = yardimcilar;
 const { sonucHesapla, sktRaporu, bolumler, acikKontroller, sayimCalisanlari, kapsamOku, sktFarkAnaliziAcik } = raporKaynaklari;
@@ -83,10 +84,11 @@ function raporuKur(sayim, bugun) {
     ...(its ? karsilastirma('İTS', its, ITS_DURUMLARI, [['Sayım kapsamı dışında kalan İTS kutusu', its.kapsam_disi], ['İTS’de aranmayan tıbbi cihaz kutusu', its.tibbi_cihaz]],
       { kolonlar: ['Durum', 'Ürün', 'GTIN', 'Seri no', 'Parti', 'SKT'], genislik: [1.8, 2.6, 1.6, 1.8, 1.1, 1.1],
         satir: (k) => [k.ilac_adi || '', k.gtin, k.seri_no, k.parti_no || '', gun(k.skt)] }) : [veriYok('İTS karşılaştırması', 'İTS dosyası yüklenmedi')]),
-    ...(uts ? karsilastirma('ÜTS', uts, UTS_DURUMLARI, [['Sayım kapsamı dışında kalan ÜTS kaydı', uts.kapsam_disi],
+    ...(uts ? karsilastirma('ÜTS', uts, UTS_DURUMLARI, [['Eşleşenlerden lotu okunmayan (yalnız ürün toplamı aynı)', uts.eslesen.filter((k) => k.urun_duzeyi).length],
+      ['Sayım kapsamı dışında kalan ÜTS kaydı', uts.kapsam_disi],
       ['Katalogda olmadığı ya da kapsam dışı kaldığı için karşılaştırılmayan kutu', uts.bilinmeyen], ['Ürün numarası barkod olmayan ÜTS kaydı', uts.gtin_disi]],
-      { kolonlar: ['Durum', 'Ürün', 'Ürün no', 'Seri / Lot', 'Sayılan', 'ÜTS', 'Sayılan SKT', 'ÜTS SKT'], genislik: [1.6, 2.2, 1.6, 1.4, 0.9, 0.7, 1.2, 1.2],
-        satir: (k) => [k.ilac_adi || '', k.gtin, [k.seri_no, k.parti_no].filter(Boolean).join(' / '), S(k.sayilan), k.uts_adet == null ? '-' : S(k.uts_adet), tarihler(k.skt), tarihler(k.uts_skt)] })
+      { kolonlar: ['Durum', 'Ürün', 'Ürün no', 'Seri / Lot', 'Sayılan', 'ÜTS', 'Sayılan SKT', 'ÜTS SKT', 'Not'], genislik: [1.5, 2, 1.6, 1.3, 0.9, 0.7, 1.2, 1.2, 2],
+        satir: (k) => [k.ilac_adi || '', k.gtin, [k.seri_no, k.parti_no].filter(Boolean).join(' / '), S(k.sayilan), k.uts_adet == null ? '-' : S(k.uts_adet), tarihler(k.skt), tarihler(k.uts_skt), lotsuzNotu(k)] })
       : [veriYok('ÜTS karşılaştırması', 'ÜTS dosyası yüklenmedi')]),
     { ad: 'Açık kontroller', kolonlar: ['Raf', 'Ürün', 'Kod', 'Açıklama'], genislik: [1.3, 2.4, 1.6, 3.4],
       satirlar: kontroller.map((k) => [k.bolum_adi || '', k.ilac_adi || '', k.kod || '', k.aciklama || '']) }

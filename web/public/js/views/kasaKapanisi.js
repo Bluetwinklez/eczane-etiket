@@ -76,6 +76,7 @@
           <p class="form-ipucu">Bu hareketler ciroya yansımaz, yalnızca kasada olması gereken nakdi değiştirir.</p>
           <div id="kh-kasa-uyari" hidden></div>
           <table><thead><tr><th>Saat</th><th>Tip</th><th class="num">Tutar</th><th>Açıklama</th><th>Kaydeden</th><th></th></tr></thead><tbody id="kh-tbody"></tbody></table>
+          <p class="form-ipucu" id="kh-sil-neden" hidden>Kasası kapatılmış günün hareketi silinemez</p>
         </div>
         <div class="card">
           <h3>Kapanış Geçmişi</h3>
@@ -135,6 +136,7 @@
               UI.toast('Kasa kapatıldı. Sayım eczacıya iletildi.', 'success');
               ozetYukle();
               gecmisYukle();
+              hareketleriYukle();
             } catch (err) {
               UI.toast(err.message, 'error');
             }
@@ -258,6 +260,7 @@
             UI.toast('Kasa kapatıldı. ' + farkMetni, sonuc.fark === 0 ? 'success' : 'error');
             ozetYukle();
             gecmisYukle();
+            hareketleriYukle();
           } catch (err) {
             UI.toast(err.message, 'error');
             // Onay penceresi açıkken tutar yine değiştiyse yeni tutar gösterilir; yazılanlar durur
@@ -312,14 +315,16 @@
       await Promise.all([ozetYukle(), gecmisYukle()]);
 
       const hareketleriYukle = async () => {
-        const liste = await Api.get('/api/kasa-kapanislari/hareketler');
+        const [liste, { kapali }] = await Promise.all([Api.get('/api/kasa-kapanislari/hareketler'), Api.get('/api/kasa-kapanislari/durum')]);
+        // Sunucu kapanmış günün hareketini silmez: düğme kapalı durur, nedeni tablonun altında yazar
+        container.querySelector('#kh-sil-neden').hidden = !(kapali && liste.some((h) => !h.tedarikci_hareket_id));
         container.querySelector('#kh-tbody').innerHTML = liste.length
           ? liste
               .map(
                 (h) => `<tr><td>${UI.tarih(h.tarih).slice(-5)}</td>
                   <td>${h.tip === 'giris' ? '<span class="badge ok">Giriş</span>' : '<span class="badge warn">Çıkış</span>'}</td>
                   <td class="num">${UI.tl(h.tutar)}</td><td>${UI.esc(h.aciklama)}</td><td>${UI.esc(h.kullanici_adi || '-')}</td>
-                  <td class="actions-col">${h.tedarikci_hareket_id ? '' : `<button class="secondary" data-kh-sil="${h.id}">Sil</button>`}</td></tr>`
+                  <td class="actions-col">${h.tedarikci_hareket_id ? '' : `<button class="secondary" data-kh-sil="${h.id}"${kapali ? ' disabled aria-describedby="kh-sil-neden"' : ''}>Sil</button>`}</td></tr>`
               )
               .join('')
           : '<tr><td colspan="6" class="empty-state">Bugün kasa hareketi yok</td></tr>';
@@ -346,6 +351,10 @@
           UI.toast(err.message, 'error');
         }
       }));
+      // Saklanan sayfaya dönülünce rakamlar yeniden okunur; yazılan sayım ve not durur (formuKoru)
+      container.addEventListener('eczam:sayfa-gosterildi', () => {
+        Promise.all([ozetYukle(), gecmisYukle(), hareketleriYukle()]).catch((err) => UI.toast(err.message, 'error'));
+      });
       // Ana sayfadaki "Kasayı kapat" kısayolu imleci sayılan nakit alanına getirir
       if (ctx?.sorgu?.get('kapat')) container.querySelector('#zr-nakit-sayilan')?.focus();
       container.querySelector('#x-raporu-btn').addEventListener('click', () => {

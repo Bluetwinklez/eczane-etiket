@@ -23,7 +23,7 @@ const agirIs = require('../agirIs');
 
 const {
   sayimGetir, kapsamSorgusu, sonHareket, sonrakiNet, sktIncelemesiGerekli,
-  sayimSurumArtir, islemGecmisiYaz, tamamlamaEngelleri, taramaArasiHareket, hareketMetni, sayimaEkle, yenidenSayimMesaji
+  sayimSurumArtir, islemGecmisiYaz, tamamlamaEngelleri, IKINCI_BOZUK, taramaArasiHareket, hareketMetni, sayimaEkle, yenidenSayimMesaji
 } = yardimcilar;
 const router = express.Router();
 const duzNesneMi = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -1446,7 +1446,8 @@ function sayilanSatirlar(sayim) {
   const kapali = sayim.durum === 'tamamlandi';
   return db.prepare(`
     SELECT i.id, i.ad, i.barkod, i.alis_fiyati, k.sayilan, k.fark AS kayitli_fark,
-           COALESCE(k.yeniden_sayim, 0) AS yeniden_sayim, k.yeniden_sayim_nedeni,
+           CASE WHEN k.yeniden_sayim = 1 OR (${IKINCI_BOZUK}) THEN 1 ELSE 0 END AS yeniden_sayim, k.yeniden_sayim_nedeni,
+           CASE WHEN ${IKINCI_BOZUK} THEN 1 ELSE 0 END AS ikinci_yeniden_sayim,
            ${kapali ? 'k.sistem_stok' : 'COALESCE(st.stok, 0)'} AS sistem_stok,
            ${kapali ? 'COALESCE(k.sonraki_hareket, 0)' : `CASE WHEN k.hareket_sinir IS NULL THEN 0 ELSE COALESCE((SELECT SUM(CASE WHEN h.tip = 'giris' THEN h.adet ELSE -h.adet END)
              FROM stok_hareketleri h WHERE h.ilac_id = i.id AND h.sube_id = @sube AND h.id > k.hareket_sinir), 0) END`} AS sonraki,
@@ -2080,6 +2081,12 @@ router.get('/:id/sonuc-raporu', requireRole('admin', 'eczaci'), async (req, res)
   }
 });
 
+// İki okutma arasında stok değişince ikinci sayımın hareket sınırı boşaltılır (sayimlar.js IKINCI_BOZUK ile aynı koşul).
+// Elle toplam yazmak ya da ikinci sayımı yeniden başlatmak yeni sınır koyar.
+const ikinciBozukMu = (g) => ['acik', 'tamamlandi'].includes(g.durum) && g.ikinci_hareket_sinir == null;
+const ikinciYenidenMesaji = (ad, neden) => `${ad}: ${neden || 'İkinci sayımda iki okutma arasında stok değişti'}. ` +
+  'Bu ürünün bütün kutularını yeniden sayıp ikinci sayım adedini yazın ya da ikinci sayımı yeniden başlatın.';
+
 // İkinci sayım: yalnızca fark çıkan ürünlere başlatılır; birinci sayıma eklenmez, ikisi karşılaştırılır.
 router.post('/:id/ikinci-sayim/baslat', requireRole('admin', 'eczaci'), (req, res) => {
   if (!sktFarkAnaliziAcik()) return res.status(404).json({ error: 'SKT ve fark analizi kapalı.', kod: 'SKT_ANALIZI_KAPALI' });
@@ -2107,7 +2114,7 @@ router.post('/:id/ikinci-sayim/baslat', requireRole('admin', 'eczaci'), (req, re
     hedefler = [];
     for (const id of tekilIdler) {
       const s = satirHarita.get(id);
-      if (!s || s.fark === 0) {
+      if (!s || (s.fark === 0 && !s.ikinci_yeniden_sayim)) {
         return res.status(400).json({
           error: 'Yalnızca fark çıkan ürünler ikinci sayıma alınabilir.',
           kod: 'FARK_YOK',
@@ -2117,7 +2124,7 @@ router.post('/:id/ikinci-sayim/baslat', requireRole('admin', 'eczaci'), (req, re
       hedefler.push(s);
     }
   } else {
-    hedefler = satirlar.filter((s) => s.fark !== 0);
+    hedefler = satirlar.filter((s) => s.fark !== 0 || s.ikinci_yeniden_sayim);
     if (!hedefler.length) {
       return res.status(400).json({ error: 'Fark çıkan ürün bulunamadı.', kod: 'FARK_YOK' });
     }
@@ -2147,7 +2154,10 @@ router.post('/:id/ikinci-sayim/baslat', requireRole('admin', 'eczaci'), (req, re
         bitis = CASE WHEN sayim_ikinci_sayimlar.durum IN ('iptal', 'onaylandi') THEN NULL ELSE sayim_ikinci_sayimlar.bitis END
     `);
     const temizle = db.prepare('DELETE FROM sayim_ikinci_sayim_okumalari WHERE sayim_id = ? AND ilac_id = ?');
+    // İki okutması arasında stok değişen ikinci sayım kullanılamaz: iptal edilip sıfırdan açılır
+    const bozuguKapat = db.prepare(`UPDATE sayim_ikinci_sayimlar AS s2 SET durum = 'iptal' WHERE s2.sayim_id = ? AND s2.ilac_id = ? AND ${IKINCI_BOZUK}`);
     for (const s of hedefler) {
+      bozuguKapat.run(sayim.id, s.id);
       const mevcut = db.prepare('SELECT durum FROM sayim_ikinci_sayimlar WHERE sayim_id = ? AND ilac_id = ?').get(sayim.id, s.id);
       if (mevcut && (mevcut.durum === 'iptal' || mevcut.durum === 'onaylandi')) {
         temizle.run(sayim.id, s.id);
@@ -2194,6 +2204,7 @@ router.get('/:id/ikinci-sayim', (req, res) => {
 
   const satirlar = kayitlar.map((r) => {
     const raflar = r.raflar_metin ? r.raflar_metin.split(',').filter(Boolean) : [];
+    const yenidenSayim = ikinciBozukMu(r);
     if (kor) {
       // Kör sayımda beklenen miktar, sistem stoğu, birinci sayım ve maliyet farkı kesinlikle sızmaz.
       return {
@@ -2204,6 +2215,7 @@ router.get('/:id/ikinci-sayim', (req, res) => {
         durum: r.durum,
         ikinci_sayilan: r.ikinci_sayilan,
         okuma_sayisi: r.okuma_sayisi,
+        yeniden_sayim: yenidenSayim,
         raflar
       };
     }
@@ -2231,6 +2243,7 @@ router.get('/:id/ikinci-sayim', (req, res) => {
       birinci_sonraki: r.birinci_sonraki,
       ikinci_sonraki: ikinciSonraki,
       okuma_sayisi: r.okuma_sayisi,
+      yeniden_sayim: yenidenSayim,
       gerekce: r.gerekce,
       ...karsilastirma
     };
@@ -2316,9 +2329,10 @@ router.post('/:id/ikinci-sayim/okumalar', (req, res) => {
     `);
     const sayacArtir = db.prepare(`
       UPDATE sayim_ikinci_sayimlar SET ikinci_sayilan = ikinci_sayilan + 1,
-        ikinci_hareket_sinir = CASE WHEN ikinci_sayilan > 0 THEN COALESCE(ikinci_hareket_sinir, ?1) ELSE ?1 END
-      WHERE id = ?2 RETURNING ikinci_sayilan
+        ikinci_hareket_sinir = CASE WHEN ikinci_sayilan > 0 THEN ikinci_hareket_sinir ELSE ?1 END
+      WHERE id = ?2 RETURNING ikinci_sayilan, ikinci_hareket_sinir, durum
     `);
+    const siniriBosalt = db.prepare('UPDATE sayim_ikinci_sayimlar SET ikinci_hareket_sinir = NULL WHERE id = ?');
     const sinir = sonHareket();
     let degisti = false;
 
@@ -2353,12 +2367,29 @@ router.post('/:id/ikinci-sayim/okumalar', (req, res) => {
         sayim.id, gorev.id, ilac.id, o.id, gtin, k?.seri_no || null, k?.parti_no || null,
         k?.skt || null, ilac.barkod || kod, bolumId, req.user.id
       ).changes > 0;
-      const yeniAdet = eklendi ? sayacArtir.get(sinir, gorev.id).ikinci_sayilan : gorev.ikinci_sayilan;
-      if (eklendi) degisti = true;
+      let yeniAdet = gorev.ikinci_sayilan;
+      let uyari = null;
+      if (eklendi) {
+        const hareket = gorev.ikinci_sayilan > 0 && gorev.ikinci_hareket_sinir != null
+          ? taramaArasiHareket(sayim.id, sayim.sube_id, ilac.id, gorev.ikinci_hareket_sinir, { ikinci: true }) : '';
+        const neden = hareket ? `İkinci sayımda iki okutma arasında ${hareket}` : null;
+        if (neden) {
+          siniriBosalt.run(gorev.id);
+          islemGecmisiYaz({
+            sayimId: sayim.id, subeId: sayim.sube_id, ilacId: ilac.id, islem: 'hareket_uyarisi',
+            kullaniciId: req.user.id, neden, detay: { tur: 'ikinci_sayim' }
+          });
+        }
+        const guncel = sayacArtir.get(sinir, gorev.id);
+        yeniAdet = guncel.ikinci_sayilan;
+        if (ikinciBozukMu(guncel)) uyari = ikinciYenidenMesaji(ilac.ad, yoneticiMi(req) ? neden : null);
+        degisti = true;
+      }
       return {
         id: o.id, gtin, seri_no: k?.seri_no || null, parti_no: k?.parti_no || null, skt: k?.skt || null,
         skt_durumu: sktDurumu(k?.skt, bugun), ilac_id: ilac.id, ilac_adi: ilac.ad,
-        durum: eklendi ? 'eklendi' : 'zaten', ayni_okuma: false, ikinci_sayilan: yeniAdet
+        durum: eklendi ? 'eklendi' : 'zaten', ayni_okuma: false, ikinci_sayilan: yeniAdet,
+        ...(uyari ? { yeniden_sayim: true, yeniden_sayim_mesaji: uyari } : {})
       };
     });
 
@@ -2422,6 +2453,11 @@ router.post('/:id/ikinci-sayim/:ilacId/karar', requireRole('admin', 'eczaci'), (
       db.exec('ROLLBACK');
       return res.status(409).json({ error: 'Bu ikinci sayım kaydı zaten sonuçlandırılmış' });
     }
+    if (karar === 'ikinci' && ikinciBozukMu(gorev)) {
+      const { ad } = db.prepare('SELECT ad FROM ilaclar WHERE id = ?').get(ilacId);
+      db.exec('ROLLBACK');
+      return res.status(409).json({ error: ikinciYenidenMesaji(ad), kod: 'YENIDEN_SAYIM_GEREKLI', ilac_id: ilacId });
+    }
     const kalem = db.prepare('SELECT sayilan FROM sayim_kalemleri WHERE sayim_id = ? AND ilac_id = ?').get(sayim.id, ilacId);
     const onceki = kalem?.sayilan ?? gorev.birinci_sayilan;
     let yeniSayilan = onceki;
@@ -2433,7 +2469,7 @@ router.post('/:id/ikinci-sayim/:ilacId/karar', requireRole('admin', 'eczaci'), (
         VALUES (?, ?, ?, ?, 0, NULL)
         ON CONFLICT(sayim_id, ilac_id) DO UPDATE SET
           sayilan = excluded.sayilan, hareket_sinir = excluded.hareket_sinir, yeniden_sayim = 0, yeniden_sayim_nedeni = NULL
-      `).run(sayim.id, ilacId, yeniSayilan, gorev.ikinci_hareket_sinir ?? sonHareket());
+      `).run(sayim.id, ilacId, yeniSayilan, gorev.ikinci_hareket_sinir);
       db.prepare("INSERT INTO sayim_duzeltmeleri (sayim_id, ilac_id, onceki, yeni, gerekce, tur, kullanici_id) VALUES (?, ?, ?, ?, ?, 'duzeltme', ?)")
         .run(sayim.id, ilacId, onceki, yeniSayilan, `İkinci sayım esas alındı: ${gerekce}`, req.user.id);
       db.prepare("UPDATE sayim_ikinci_sayimlar SET durum = 'onaylandi', karar = 'ikinci', onaylayan_id = ?, gerekce = ?, bitis = COALESCE(bitis, datetime('now')) WHERE id = ?")

@@ -466,6 +466,9 @@
     'Işık düşük; feneri açın veya aydınlatın': 'Low light; turn on torch or brighten',
     'Parlama algılandı; açıyı hafifçe değiştirin': 'Glare detected; tilt slightly',
     'Görüntü bulanık; odaklamak için dokunun': 'Blurry image; tap to focus',
+    'Görüntü bulanık': 'The image is blurred', 'Görüntü bulanık.': 'The image is blurred.',
+    'Görüntü biraz bulanık; isterseniz bu haliyle gönderebilirsiniz': 'The image is slightly blurred; you can send it as it is',
+    'Görüntü biraz bulanık. Yeniden çekmeniz iyi olur; isterseniz bu haliyle gönderebilirsiniz.': 'The image is slightly blurred. Retaking it is better; you can also send it as it is.',
     'Çok hızlı hareket; telefonu yavaşlatın': 'Moving too fast; slow down',
     'Kod çok küçük; kutuya biraz yaklaşın': 'Code too small; move closer',
     'Raf sayımı kamerası': 'Shelf count camera', 'Kodları çerçeveye getirin': 'Point at the codes',
@@ -823,6 +826,7 @@
     [/^(\d+) satır katalogla eşleşmedi \((.+)\)\. Bu satırlarda “Ürünle eşleştir” düğmesine basıp ürünü seçin, sonra stoğa alın\.$/, (m) => `${m[1]} ${m[1] === '1' ? 'line is' : 'lines are'} not matched to the catalog (${m[2]}). Tap “Match to product” on these lines and pick the product, then add to stock.`],
     [/^Ürün bağlandı\. (\d+) satır daha eşleşmeyi bekliyor\.$/, (m) => `Product linked. ${m[1]} more ${m[1] === '1' ? 'line needs' : 'lines need'} matching.`],
     [/^(.+) Fatura değiştiği için yeniden onay bekliyor\.$/, (m) => `${cevirMetin(m[1])} The invoice changed and needs approval again.`],
+    [/^Sayfa (\d+): (.+)$/, (m) => `Page ${m[1]}: ${cevirMetin(m[2])}`],
     [/^(Pzt|Sal|Çar|Per|Cum|Cmt|Paz): (.+)$/, (m) => `${SOZLUK[m[1]]}: ${m[2]}`]
   ];
   const KARSI = { dünden: 'yesterday', 'önceki 7 günden': 'the previous 7 days', 'geçen ayın aynı gününden': 'the same day last month' };

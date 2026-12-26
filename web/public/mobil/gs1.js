@@ -1,7 +1,7 @@
 // Ilac kutularindaki karekod (GS1 DataMatrix) cozucu. Sunucu (server/karekod.js) ve telefon ayni dosyayi kullanir.
 // ITS karekodunda tipik alanlar: (01) GTIN, (21) seri no, (17) SKT, (10) parti no.
-// Barkod okuyucular klavye gibi yazdigi icin GS (\x1d, FNC1) ayirici bazen kaybolur;
-// bu durumda degisken uzunluklu alanlar geri izleme (backtracking) ile ayrilir.
+// Barkod okuyucular klavye gibi yazdigi icin GS (\x1d, FNC1) ayirici bazen kaybolur. Kodda ayirici varsa
+// alanlar yalniz ona gore ayrilir; hic yoksa parti/seri alaninin nerede bittigi asagidaki kurallarla bulunur.
 /* global module */
 (function (kok, fabrika) {
   const api = fabrika();
@@ -15,12 +15,16 @@
   const DEGISKEN = new Set(['10', '21']);
   const TARIH_AI = new Set(['11', '15', '17']);
 
-  function normallestir(ham) {
+  function ayiriciliMetin(ham) {
     let s = String(ham || '').trim();
     // Okuyucu sembol tanimlayicisi on eki (orn. ]d2 = GS1 DataMatrix, ]C1 = GS1-128, ]Q3 = GS1 QR)
     s = s.replace(/^\][A-Za-z]\d/, '');
     // Okuyucu ayarina gore GS (FNC1) farkli gorunebilir; ISO 8859-1'de FNC1 kod 232 ('è') olarak da gelir
-    s = s.replace(/<GS>|\{GS\}|<FNC1>|\[FNC1\]|\{FNC1\}|␝|\\x1d|\||è/gi, GS);
+    return s.replace(/<GS>|\{GS\}|<FNC1>|\[FNC1\]|\{FNC1\}|␝|\\x1d|\||è/gi, GS);
+  }
+
+  function normallestir(ham) {
+    let s = ayiriciliMetin(ham);
     while (s.startsWith(GS)) s = s.slice(1);
     while (s.endsWith(GS)) s = s.slice(0, -1);
     return s;
@@ -43,40 +47,99 @@
     return deger.length >= 1 && deger.length <= 20 && !deger.includes(GS);
   }
 
-  // Geri izlemeli ayristirma: her AI en fazla bir kez gecebilir
-  function ayristir(s, kullanilan = {}, tahmini = false) {
-    if (s.length === 0) return kullanilan;
-    if (s[0] === GS) return ayristir(s.slice(1), kullanilan);
+  // Ayiricili kod: degisken alan sonraki GS'ye, GS yoksa kodun sonuna kadardir; icindeki 11/15/17/21 yeni alan sayilmaz
+  function ayiriciliAyristir(s) {
+    const alanlar = {};
+    while (s) {
+      if (s[0] === GS) { s = s.slice(1); continue; }
+      const ai = s.slice(0, 2);
+      if (alanlar[ai] !== undefined) return TARIH_AI.has(ai) ? { ...alanlar, [ai]: null } : null;
+      if (!SABIT_UZUNLUK[ai] && !DEGISKEN.has(ai)) return null;
+      const deger = s.slice(2, SABIT_UZUNLUK[ai] ? 2 + SABIT_UZUNLUK[ai] : undefined).split(GS, 1)[0];
+      if (!TARIH_AI.has(ai) && !alanGecerliMi(ai, deger)) return null;
+      alanlar[ai] = deger;
+      s = s.slice(2 + deger.length);
+    }
+    return alanlar;
+  }
+
+  const digeri = (ai) => (ai === '10' ? '21' : '10');
+  const tarihMi = (metin) => Boolean(tarihCevir(metin));
+
+  // Icinde SKT aranmayan metin. 20 karaktere sigan parti/seri bolunmez: 01-17-10 sirali kodda okuyucu ayirici gonderse de
+  // GS bulunmaz, "274218" partisinden "8" serisi uydurmak ayni partinin kutularini tek kutu saydirirdi.
+  function kalaniAyristir(s, alanlar) {
+    if (!s) return alanlar;
     const ai = s.slice(0, 2);
-    if (kullanilan[ai] !== undefined) {
-      // Yinelenen tarihi daha uzun bir seri/parti alanına gömerek kabul etme.
-      return TARIH_AI.has(ai) && (!tahmini || /^\d{6}/.test(s.slice(2))) ? { ...kullanilan, [ai]: null } : null;
+    if (alanlar[ai] !== undefined) return null;
+    if (TARIH_AI.has(ai)) {
+      return /^\d{6}/.test(s.slice(2)) ? kalaniAyristir(s.slice(8), { ...alanlar, [ai]: s.slice(2, 8) }) : null;
     }
+    if (!DEGISKEN.has(ai)) return null;
+    const govde = s.slice(2);
+    if (alanGecerliMi(ai, govde)) return { ...alanlar, [ai]: govde };
+    let ilk = null;
+    for (let i = 1; i <= 20 && i < govde.length; i++) {
+      const sonraki = govde.slice(i, i + 2);
+      if (sonraki !== digeri(ai) && !(TARIH_AI.has(sonraki) && tarihMi(govde.slice(i + 2, i + 8)))) continue;
+      const sonuc = kalaniAyristir(govde.slice(i), { ...alanlar, [ai]: govde.slice(0, i) });
+      if (sonuc && ilk) return { ...ilk, belirsiz: true };
+      ilk = ilk || sonuc;
+    }
+    return ilk;
+  }
 
-    if (SABIT_UZUNLUK[ai]) {
-      const deger = s.slice(2, 2 + SABIT_UZUNLUK[ai]).split(GS, 1)[0];
+  // SKT'den onceki parti/seri metni; hemen onundeki uretim tarihi (SKT'den once, en cok 10 yil) ayrilir. Seri de oyle
+  // bitebilir ("52151201.."): kisalan seri baska kutununkiyle ayni olabileceginden kesin sayilmaz. SKT'den sonra parti yoksa seri icindeki
+  // "10" partinin basi sayilir (01-21-10-17), ama seri kesin degildir. Parti icindeki "21" seri sayilmaz.
+  function sktOncesi(ai, metin, alanlar) {
+    const tarihAi = metin.slice(-8, -6);
+    if (metin.length > 8 && ['11', '15'].includes(tarihAi) && alanlar[tarihAi] === undefined && tarihMi(metin.slice(-6)) &&
+        metin.slice(-6) <= alanlar['17'] && alanlar['17'].slice(0, 2) - metin.slice(-6, -4) <= 10) {
+      return sktOncesi(ai, metin.slice(0, -8), { ...alanlar, [tarihAi]: metin.slice(-6), belirsiz: true });
+    }
+    const obur = digeri(ai);
+    if (alanlar[obur] === undefined && (ai === '21' || metin.length > 20)) {
+      for (let i = metin.indexOf(obur, 1); i !== -1; i = metin.indexOf(obur, i + 1)) {
+        const [a, b] = [metin.slice(0, i), metin.slice(i + 2)];
+        if (alanGecerliMi(ai, a) && alanGecerliMi(obur, b)) return { ...alanlar, [ai]: a, [obur]: b, belirsiz: true };
+      }
+    }
+    return alanGecerliMi(ai, metin) ? { ...alanlar, [ai]: metin } : null;
+  }
+
+  // Hic GS yok: SKT okunmadiysa parti/seri, ardindaki "17 + tarih"e kadardir; SKT okunduysa kalan metin tek alandir.
+  function ayiricisizAyristir(s) {
+    let alanlar = {};
+    while (SABIT_UZUNLUK[s.slice(0, 2)]) {
+      const ai = s.slice(0, 2);
+      if (alanlar[ai] !== undefined) return TARIH_AI.has(ai) ? { ...alanlar, [ai]: null } : null;
+      const deger = s.slice(2, 2 + SABIT_UZUNLUK[ai]);
       if (ai === '01' && !alanGecerliMi(ai, deger)) return null;
-      if (TARIH_AI.has(ai) && tahmini && !/^\d{1,6}$/.test(deger)) return null;
-      return ayristir(s.slice(2 + deger.length), { ...kullanilan, [ai]: deger });
+      alanlar = { ...alanlar, [ai]: deger };
+      s = s.slice(2 + deger.length);
     }
+    const ai = s.slice(0, 2);
+    if (!s || alanlar['17'] !== undefined || !DEGISKEN.has(ai)) return kalaniAyristir(s, alanlar);
 
-    if (DEGISKEN.has(ai)) {
-      const govde = s.slice(2);
-      const gsIndex = govde.indexOf(GS);
-      if (gsIndex !== -1) {
-        const deger = govde.slice(0, gsIndex);
-        if (!alanGecerliMi(ai, deger)) return null;
-        return ayristir(govde.slice(gsIndex + 1), { ...kullanilan, [ai]: deger });
-      }
-      // GS yok: kalanin tamami gecerli ayrisana kadar en kisa bolmeden basla
-      for (let uzunluk = 1; uzunluk <= Math.min(20, govde.length); uzunluk++) {
-        const deger = govde.slice(0, uzunluk);
-        const sonuc = ayristir(govde.slice(uzunluk), { ...kullanilan, [ai]: deger }, true);
-        if (sonuc) return sonuc;
-      }
-      return null;
+    const govde = s.slice(2);
+    let ilk = null;
+    for (let i = govde.indexOf('17', 1); i !== -1; i = govde.indexOf('17', i + 1)) {
+      const skt = govde.slice(i + 2, i + 8);
+      if (!/^\d+$/.test(skt) || (skt.length < 6 && i + 2 + skt.length < govde.length)) continue;
+      const onceki = govde.slice(0, i);
+      // Arka arkaya iki SKT: hangisinin dogru oldugu bilinemez
+      const yinelenen = /17\d\d(0[1-9]|1[0-2])([0-2]\d|3[01])$/.test(onceki.slice(1));
+      const kalan = skt.length < 6 ? alanlar : kalaniAyristir(govde.slice(i + 8), { ...alanlar, [ai]: '', 17: skt });
+      const sonuc = kalan && sktOncesi(ai, onceki, { ...kalan, [ai]: undefined, 17: skt });
+      if (!sonuc) continue;
+      if (ilk && (yinelenen || !tarihMi(skt))) continue;
+      if (ilk) return { ...ilk, belirsiz: true };
+      // Takvimde olmayan ya da yarim SKT kendi yerindeyse kod reddedilir, tarih seri/partiye gomulmez
+      if (yinelenen || !tarihMi(skt)) return { ...sonuc, 17: yinelenen ? null : skt };
+      ilk = sonuc;
     }
-    return null;
+    return ilk || kalaniAyristir(s, alanlar);
   }
 
   function parantezliAyristir(s) {
@@ -99,7 +162,8 @@
   function karekodAlanlari(ham) {
     const s = normallestir(ham);
     if (!s || s.length > 240) return null;
-    return s.startsWith('(') ? parantezliAyristir(s) : ayristir(s);
+    if (s.startsWith('(')) return parantezliAyristir(s);
+    return ayiriciliMetin(ham).includes(GS) ? ayiriciliAyristir(s) : ayiricisizAyristir(s);
   }
 
   // Takvim doğrulaması ayrıştırmadan sonra yapılır. Böylece ayırıcı kaybolduğunda
@@ -115,7 +179,8 @@
       seri_no: alanlar['21'] || null,
       parti_no: alanlar['10'] || null,
       skt: tarihCevir(alanlar['17']),
-      uretim_tarihi: tarihCevir(alanlar['11'])
+      uretim_tarihi: tarihCevir(alanlar['11']),
+      ...(alanlar.belirsiz && alanlar['21'] ? { seri_belirsiz: true } : {})
     };
   }
 
@@ -153,7 +218,9 @@
       if (!alanlar['17'] || tarihHatasi(alanlar)) {
         return { hata: 'skt_belirsiz', gtin: alanlar['01'], seri_no: alanlar['21'] || null, parti_no: alanlar['10'] || null };
       }
-      return { karekod: karekodOlustur(alanlar) };
+      const { seri_belirsiz: belirsiz, ...karekod } = karekodOlustur(alanlar);
+      // Tahmin edilen seriyle ayni serili kutu "zaten sayildi" denip dusmesin: kutu serisiz sayilir
+      return { karekod: belirsiz ? { ...karekod, seri_no: null } : karekod };
     }
     if (karekodMu(ham)) return { hata: 'bozuk' };
     if (barkodMu(ham)) return { barkod: String(ham).trim() };
