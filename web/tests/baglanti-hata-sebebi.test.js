@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
 const vm = require('node:vm');
+const { webcrypto } = require('node:crypto');
 
 const baglanKaynak = readFileSync(join(__dirname, '../../mobil-uygulama/www/baglan.js'), 'utf8');
 const baglanHtml = readFileSync(join(__dirname, '../../mobil-uygulama/www/index.html'), 'utf8');
@@ -26,7 +27,7 @@ function sahteEleman(etiket) {
   };
 }
 
-function baglanKabugu({ search = '', kayitli = 'http://192.168.1.20:3000', cevrimici = true, fetchFn } = {}) {
+function baglanKabugu({ search = '', kayitli = 'http://192.168.1.20:3000', cevrimici = true, fetchFn, ek = {} } = {}) {
   const alanlar = new Map();
   const depo = new Map(kayitli ? [['eczanem:sunucu', kayitli]] : []);
   const zamanlar = new Map();
@@ -57,6 +58,7 @@ function baglanKabugu({ search = '', kayitli = 'http://192.168.1.20:3000', cevri
     AbortController,
     setTimeout: (fn, sure) => { zamanlar.set(++sayac, { fn, sure }); return sayac; },
     clearTimeout: (id) => zamanlar.delete(id),
+    ...ek,
   };
   ortam.window = ortam;
   vm.runInNewContext(baglanKaynak, ortam);
@@ -136,6 +138,45 @@ test('baglan.js kayıtlı sunucu hatasında sebep ve adımları hata kutusuna ya
   assert.equal(alan('#hata-nedenler').hidden, false);
   assert.equal(alan('#hata-nedenler').cocuklar.length, 1);
   assert.match(alan('#hata-nedenler').cocuklar[0].cocuklar[1].textContent, /sertifikasını/);
+});
+
+test('baglan.js okutulan QR kodundaki bilgisayara ulaşamazsa sebep ve adımları gösterir', async () => {
+  const adres = 'http://192.168.25.20:3000';
+  const dene = async (fetchFn) => {
+    let okundu;
+    const { alan } = baglanKabugu({
+      kayitli: '', fetchFn,
+      ek: {
+        crypto: webcrypto,
+        EczamCihaz: { istek: async () => [] },
+        ZXing: { BrowserQRCodeReader: class {
+          async decodeFromConstraints(_kosullar, _video, geriCagir) { okundu = geriCagir; }
+          reset() {}
+        } },
+        navigator: { onLine: true, mediaDevices: { getUserMedia() {} } },
+      },
+    });
+    await alan('#qr-oku').olay.click();
+    okundu({ getText: () => JSON.stringify(['eczam-1', adres, 'deneme-pc', 'A'.repeat(87)]) });
+    for (let i = 0; i < 200 && alan('#hata').hidden; i++) await new Promise(setImmediate);
+    return alan;
+  };
+  const kapali = await dene(async () => { throw new Error('net::ERR_CONNECTION_REFUSED'); });
+  assert.equal(kapali('#hata-baslik').textContent, 'Bilgisayarda Eczam kapalı');
+  assert.match(kapali('#hata-nedenler').cocuklar[0].cocuklar[1].textContent, /Eczam programını açın/);
+  const belirsiz = await dene(async () => { throw new TypeError('Load failed'); });
+  assert.match(belirsiz('#hata-baslik').textContent, /olası sebepler/);
+  assert.equal(belirsiz('#hata-nedenler').cocuklar.length, 5);
+  // Yanıt veren ama kimliği uymayan bilgisayarda bağlantı sebebi uydurulmaz
+  const baska = await dene(async () => ({ ok: true, status: 200, json: async () => ({ ok: true, uygulama: 'eczam' }) }));
+  assert.match(baska('#hata-baslik').textContent, /QR kodundaki bilgisayara ulaşılamadı/);
+});
+
+test('telefon hata metinleri bilgisayardaki ekranı gerçek adıyla söyler', () => {
+  for (const kaynak of [baglanKaynak, mobilKaynak]) {
+    assert.match(kaynak, /Eczam › Telefonu Bağla ekranından/);
+    assert.doesNotMatch(kaynak, /Telefon Bağla ekran/);
+  }
 });
 
 test('baglan.js kurtarma ekranında olası sebepleri listeler ve index.html yapısını kullanır', () => {

@@ -231,7 +231,7 @@
     guvenlik_duvari: {
       kod: 'guvenlik_duvari',
       baslik: 'Güvenlik duvarı engelliyor',
-      adim: 'Eczane bilgisayarında Eczam › Telefon Bağla ekranından güvenlik duvarı kuralını kontrol edin (TCP 3000/3443 portlarına izin verin, Wi-Fi profilini Özel yapın).',
+      adim: 'Eczane bilgisayarında Eczam › Telefonu Bağla ekranından güvenlik duvarı kuralını kontrol edin (TCP 3000/3443 portlarına izin verin, Wi-Fi profilini Özel yapın).',
     },
     sertifika_guvenilmiyor: {
       kod: 'sertifika_guvenilmiyor',

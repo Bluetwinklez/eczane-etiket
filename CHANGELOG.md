@@ -5,6 +5,14 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.146]
+
+### Telefon
+
+- Telefonu Bağla ekranı, bilgisayarın ağı Ortak (Genel) ise bunu kablolu bağlantıda da söylüyor ve Özel yapma adımlarını gösteriyor. Eczam bu ayarı kendisi değiştirmez.
+- Aynı ekranda bilgisayarın IP, MAC ve modem adresi görünüyor; adres değişebilecekse sabitleme adımları anlatılıyor.
+- Telefon uygulaması, QR kodundaki bilgisayara ulaşamazsa olası sebepleri ve ne yapacağınızı sırayla gösteriyor.
+
 ## [1.14.145]
 
 - "En büyük giderimiz ne", "bu ay en çok neye harcadık" sorularında asistan ayın toplamı yerine en büyük gider kaydını ve en çok harcanan türü söylüyor. "Gider geçen aya göre arttı mı" sorusunda iki dönemi ve farkı veriyor; ay bitmemişse iki ayın aynı güne kadar olan bölümünü karşılaştırıyor.
