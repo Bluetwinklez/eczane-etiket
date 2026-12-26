@@ -260,7 +260,7 @@ hepsi('para soruları kayıttaki tutarı verir', [
   ['bu ay giderler', /17\.350,40/], ['bu ayki giderlerimiz', /17\.350,40/], ['kasada ne kadar var', /585,00/], ['kasa durumu', /585,00/], ['kasada şu an kaç para var', /585,00/],
   ['kimlerin borcu var', /Mehmet Demir.*518,75/], ['bin iki yüz liralık fatura hangisi', /bulunamadı/],
   ['on iki bin dört yüz seksen liralık fatura hangisi', /SEL2026001/], ['dün ne kadar ciro yaptık', /1\.340,00 TL/], ['hdf778 in vadesi ne zaman', /HDF778/], ['bugün nakit ne kadar girdi', /85,00/],
-  ['parol 500 fiyati 45 mi', /42,50/], ['augmentin reçeteli mi', /[Rr]eçete/], ['biten ürünler hangileri', /Arveles/], ['kritik stoğun altındakiler', /Majezik/],
+  ['parol 500 fiyati 45 mi', /42,50/], ['augmentin reçeteli mi', /Augmentin 1000: ürün kartında reçete(?:li|siz) olarak kayıtlı/], ['biten ürünler hangileri', /Arveles/], ['kritik stoğun altındakiler', /Majezik/],
 ], async ([cumle, desen]) => { await degismez('E', cumle, desen); assert.equal(giden.length, 0, cumle); });
 hepsi('takip sorusu öncekinin konusunu taşır', [
   ['parol 500 kac para >> stogu', /14 adet/], ['majezik stoğu >> fiyatı', /118,75/], ['dun kac satis yaptik >> nakit olanlar', /Dün.*1\.017,50/], ['dun kac satis yaptik >> nakit olanlar >> yok kartli olanlar', /Dün.*322,50/],
@@ -403,4 +403,15 @@ test('kart yalnız onu açan kişi tarafından ve aynı yetkiyle onaylanır', as
     db.prepare("UPDATE kullanicilar SET rol = 'eczaci', yetki_surumu = yetki_surumu + 1 WHERE id = ?").run(eczaci);
   }
   assert.equal(raf(x.u.majezik), 'B-1');
+});
+test('reçete durumu ürün kartından söylenir; kişinin reçetesi ve ürünü bulunmayan soru gösterilmez', async () => {
+  const onceki = db.prepare("SELECT id, receteli FROM ilaclar WHERE ad LIKE 'Augmentin%'").get();
+  try {
+    for (const [deger, desen] of [[1, /reçeteli olarak kayıtlı/], [0, /reçetesiz olarak kayıtlı/]]) {
+      db.prepare('UPDATE ilaclar SET receteli = ? WHERE id = ?').run(deger, onceki.id);
+      for (const rol of ['A', 'E', 'K']) for (const cumle of ['augmentin receteli mi', 'Augmentin reçetesiz mi satılıyor']) await degismez(rol, cumle, desen);
+    }
+  } finally { db.prepare('UPDATE ilaclar SET receteli = ? WHERE id = ?').run(onceki.receteli, onceki.id); }
+  for (const cumle of ['zeynep hanım reçeteli mi', 'ahmet beyin reçetesi']) assert.doesNotMatch(metni(await sor('E', cumle)), /olarak kayıtlı/, cumle);
+  assert.equal(giden.length, 0);
 });

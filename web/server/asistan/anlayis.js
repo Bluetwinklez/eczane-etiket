@@ -81,13 +81,15 @@ function anlayis({ user, kayit, akis, baglam, araciCalistir, kartlariHazirla, ka
       return f ? genis('fatura.detay', { fatura_id: f.id }) : sayfali({ yanit: 'Bu tutarda bir fatura bulunamadı.', sayfa: 'faturalar' });
     }
     if (o.urunKarti) {
+      const soruSonu = { barkod: 'barkodu ne', etken_madde: 'etken maddesi ne', receteli: 'reçeteli mi' }[o.alan];
       if (!erisir('urun.muadil')) return { yanit: 'Ürün kayıtları için yetkiniz yok.' };
       const satirlar = urunAra(user, o.urunKarti);
       if (!satirlar.length) return null;
       if (satirlar.length > 1 || satirlar[0].yakin) {
-        return { yanit: 'Hangi ürün?', secenekler: satirlar.slice(0, 5).map((u) => ({ etiket: u.ad, soru: `${u.ad} ${o.alan === 'barkod' ? 'barkodu' : 'etken maddesi'} ne` })) };
+        return { yanit: 'Hangi ürün?', secenekler: satirlar.slice(0, 5).map((u) => ({ etiket: u.ad, soru: `${u.ad} ${soruSonu}` })) };
       }
-      const u = db.prepare('SELECT ad, barkod, etken_madde FROM ilaclar WHERE id = ?').get(satirlar[0].id);
+      const u = db.prepare('SELECT ad, barkod, etken_madde, receteli FROM ilaclar WHERE id = ?').get(satirlar[0].id);
+      if (o.alan === 'receteli') return sayfali({ yanit: `${u.ad}: ürün kartında ${u.receteli ? 'reçeteli' : 'reçetesiz'} olarak kayıtlı.`, sayfa: 'ilaclar' });
       return sayfali({ yanit: `${u.ad}: ${o.alan === 'barkod' ? 'barkodu' : 'etken maddesi'} ${u[o.alan] ? `“${u[o.alan]}”.` : 'ürün kartında yazılı değil.'}`, sayfa: 'ilaclar' });
     }
     if (o.urunNotu !== undefined) {

@@ -99,6 +99,7 @@ function ozelSoru(user, m, d, donem, onceki) {
   if ((g = /^(.+?) (barkod\w*|etken madde\w*)(?: no\w*| numara\w*)? ?(?:ne|nedir|kac|goster|soyle|yaz)?$/.exec(d)) && temiz(g[1])) {
     return { urunKarti: temiz(g[1]), alan: g[2].startsWith('barkod') ? 'barkod' : 'etken_madde' };
   }
+  if ((g = /^(.+?) (?:recetesiz|receteli|receteyle) ?m[iı]\w*(?: satil\w*)?$/.exec(d)) && temiz(g[1])) return { urunKarti: temiz(g[1]), alan: 'receteli' };
   if (/\bnot\w*\b/.test(d) && /\bne yaz|\boku\b|\bgoster/.test(d) && !/vardiya|fatura/.test(d)) return { urunNotu: temiz(d.replace(/\bn[iu]n\b|\b[iu]n\b|\bnot\w*|\byaziyo\w*|\byazili|\boku/g, ' ')) };
   return null;
 }
