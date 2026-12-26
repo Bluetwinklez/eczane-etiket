@@ -1,6 +1,7 @@
 const { iptalsizSatis } = require('../satisIptali');
 const { yerelGun, yerelSimdi } = require('../zaman');
 const express = require('express');
+const { servisYaniti, yanitla } = require('../servis');
 const { db, baseDb, dbContext } = require('../db');
 const { musteriBakiyesi } = require('../cari');
 const sadakat = require('../sadakat');
@@ -448,14 +449,16 @@ function musteriAlanlari(govde, mevcut = {}) {
   };
 }
 
-router.post('/', (req, res) => {
-  const { veri, hata, kod } = musteriAlanlari(req.body);
-  if (hata) return res.status(kod || 400).json({ error: hata });
+function musteriEkle(user, govde) {
+  const { veri, hata, kod } = musteriAlanlari(govde);
+  if (hata) return servisYaniti(kod || 400, { error: hata });
   const kolonlar = Object.keys(veri);
   const info = db.prepare(`INSERT INTO musteriler (${kolonlar.join(', ')}) VALUES (${kolonlar.map(() => '?').join(', ')})`)
     .run(...Object.values(veri));
-  res.status(201).json(tcGizle(req, db.prepare('SELECT * FROM musteriler WHERE id = ?').get(info.lastInsertRowid)));
-});
+  return servisYaniti(201, tcGizle({ user }, db.prepare('SELECT * FROM musteriler WHERE id = ?').get(info.lastInsertRowid)));
+}
+
+router.post('/', (req, res) => yanitla(res, musteriEkle(req.user, req.body)));
 
 const CAKISMA_ALANLARI = {
   ad_soyad: { baslik: 'Ad soyad' }, telefon: { baslik: 'Telefon' }, email: { baslik: 'E-posta' }, tc_no: { baslik: 'TC no' },
@@ -464,32 +467,34 @@ const CAKISMA_ALANLARI = {
   gebelik_durumu: { baslik: 'Gebelik / emzirme' }, acik_riza_kapsami: { baslik: 'Açık rıza' }, riza_kaynagi: { baslik: 'Rızanın alındığı yöntem' }
 };
 
-router.put('/:id', (req, res) => {
-  const existing = db.prepare('SELECT * FROM musteriler WHERE id = ?').get(req.params.id);
-  if (!existing) return res.status(404).json({ error: 'Müşteri bulunamadı' });
-  if (existing.anonimlestirme_tarihi) return res.status(409).json({ error: 'Anonimleştirilen müşteri kartı düzenlenemez.' });
+function musteriGuncelle(user, id, govde) {
+  const existing = db.prepare('SELECT * FROM musteriler WHERE id = ?').get(id);
+  if (!existing) return servisYaniti(404, { error: 'Müşteri bulunamadı' });
+  if (existing.anonimlestirme_tarihi) return servisYaniti(409, { error: 'Anonimleştirilen müşteri kartı düzenlenemez.' });
   // Başka pencerede yapılan değişiklik eski formla geri yazılmaz (kayitCakismasi.js). Kasiyer TC'yi görmez: ona sorulmaz.
-  const degisen = degisenAlanlar(CAKISMA_ALANLARI, existing, req.body?.onceki)
-    .filter((d) => d.alan !== 'tc_no' || req.user.rol !== 'kasiyer');
+  const degisen = degisenAlanlar(CAKISMA_ALANLARI, existing, govde?.onceki)
+    .filter((d) => d.alan !== 'tc_no' || user.rol !== 'kasiyer');
   if (degisen.length) {
-    return res.status(409).json({
+    return servisYaniti(409, {
       error: 'Bu müşteri kartı siz düzenlerken başka bir sekmede ya da kullanıcı tarafından değiştirildi.',
-      kod: 'KAYIT_DEGISTI', degisen, guncel: tcGizle(req, existing)
+      kod: 'KAYIT_DEGISTI', degisen, guncel: tcGizle({ user }, existing)
     });
   }
-  const { veri, hata, kod } = musteriAlanlari(req.body, existing);
-  if (hata) return res.status(kod || 400).json({ error: hata });
+  const { veri, hata, kod } = musteriAlanlari(govde, existing);
+  if (hata) return servisYaniti(kod || 400, { error: hata });
   // Veresiye limitini yalnizca eczaci/yonetici degistirir (kasiyer kendi satisi icin limiti kaldiramasin)
-  if (req.user.rol === 'kasiyer' && (veri.veresiye_limiti ?? null) !== (existing.veresiye_limiti ?? null)) {
-    return res.status(403).json({ error: 'Veresiye limitini yalnızca eczacı veya yönetici değiştirebilir' });
+  if (user.rol === 'kasiyer' && (veri.veresiye_limiti ?? null) !== (existing.veresiye_limiti ?? null)) {
+    return servisYaniti(403, { error: 'Veresiye limitini yalnızca eczacı veya yönetici değiştirebilir' });
   }
   // Kasiyer kayitli TC'yi goremedigi icin degistiremez ve silemez (formdan bos gelir)
-  if (req.user.rol === 'kasiyer' && existing.tc_no) veri.tc_no = existing.tc_no;
+  if (user.rol === 'kasiyer' && existing.tc_no) veri.tc_no = existing.tc_no;
   const kolonlar = Object.keys(veri);
   db.prepare(`UPDATE musteriler SET ${kolonlar.map((k) => k + ' = ?').join(', ')} WHERE id = ?`)
     .run(...Object.values(veri), existing.id);
-  res.json(tcGizle(req, db.prepare('SELECT * FROM musteriler WHERE id = ?').get(existing.id)));
-});
+  return servisYaniti(200, tcGizle({ user }, db.prepare('SELECT * FROM musteriler WHERE id = ?').get(existing.id)));
+}
+
+router.put('/:id', (req, res) => yanitla(res, musteriGuncelle(req.user, req.params.id, req.body)));
 
 router.delete('/:id', requireRole('admin'), (req, res) => {
   const existing = db.prepare('SELECT * FROM musteriler WHERE id = ?').get(req.params.id);
@@ -509,3 +514,4 @@ router.delete('/:id', requireRole('admin'), (req, res) => {
 
 module.exports = router;
 module.exports.yaklasanDogumGunleri = yaklasanDogumGunleri;
+module.exports.servis = { musteriEkle, musteriGuncelle };

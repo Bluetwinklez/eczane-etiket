@@ -1,10 +1,12 @@
 const { randomUUID } = require('node:crypto');
 const { isDeepStrictEqual } = require('node:util');
 const { db, ayarOku, ayarYaz } = require('../db');
+const { MODUL_IZINLERI } = require('./moduller');
 
 const ROLLER = ['admin', 'eczaci', 'kasiyer'];
 // 'finans': fatura ve alış finansı soruları (Fatura paketi 28). Okuma kapalıysa finans da kapalı sayılır.
-const TURLER = ['gezinme', 'okuma', 'yazma', 'finans'];
+// 'urun.okuma', 'urun.yazma' gibi bölüm izinleri eski kategorilere eklenir; eski kayıtlar olduğu gibi geçerlidir.
+const TURLER = ['gezinme', 'okuma', 'yazma', 'finans', ...MODUL_IZINLERI];
 const anahtar = (subeId) => `asistan_izinleri:${subeId}`;
 
 function kapaliKategoriler(deger) {
@@ -51,30 +53,34 @@ function izinleriYaz(subeId, surum, kapali) {
 // Serbest sohbet: yerelde yanıtlanamayan soruların yapay zekâ hizmetine gönderilmesi. Varsayılan kapalıdır; yalnız
 // yönetici, yalnız kendi şubesi için açar. Kim, ne zaman: ayar değişikliği olarak işlem kaydında ve değerin içinde.
 // Bozuk ya da okunamayan değer sohbeti açmaz.
-const serbestAnahtar = (subeId) => `asistan_serbest_sohbet:${subeId}`;
-
-function serbestSohbetOku(subeId) {
-  const ham = Number.isSafeInteger(subeId) && subeId > 0 ? ayarOku(serbestAnahtar(subeId)) : null;
-  try {
-    const v = JSON.parse(ham);
-    return { acik: v?.acik === true, kullanici_adi: v?.kullanici_adi ?? null, tarih: v?.tarih ?? null };
-  } catch {
-    return { acik: false, kullanici_adi: null, tarih: null };
-  }
-}
-
-function serbestSohbetYaz(subeId, acik, kullanici) {
-  db.exec('BEGIN IMMEDIATE');
-  try {
-    if (serbestSohbetOku(subeId).acik !== acik) {
-      ayarYaz(serbestAnahtar(subeId), JSON.stringify({ acik, kullanici_adi: kullanici.kullanici_adi, tarih: new Date().toISOString() }));
+// "Küçük düzeltmeleri sormadan yap" aynı biçimde tutulur: şube bazında, varsayılan kapalı, yalnız yönetici açar.
+function acKapaAyari(ad) {
+  const anahtari = (subeId) => `${ad}:${subeId}`;
+  function oku(subeId) {
+    const ham = Number.isSafeInteger(subeId) && subeId > 0 ? ayarOku(anahtari(subeId)) : null;
+    try {
+      const v = JSON.parse(ham);
+      return { acik: v?.acik === true, kullanici_adi: v?.kullanici_adi ?? null, tarih: v?.tarih ?? null };
+    } catch {
+      return { acik: false, kullanici_adi: null, tarih: null };
     }
-    db.exec('COMMIT');
-  } catch (err) {
-    db.exec('ROLLBACK');
-    throw err;
   }
-  return serbestSohbetOku(subeId);
+  function yaz(subeId, acik, kullanici) {
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      if (oku(subeId).acik !== acik) {
+        ayarYaz(anahtari(subeId), JSON.stringify({ acik, kullanici_adi: kullanici.kullanici_adi, tarih: new Date().toISOString() }));
+      }
+      db.exec('COMMIT');
+    } catch (err) {
+      db.exec('ROLLBACK');
+      throw err;
+    }
+    return oku(subeId);
+  }
+  return [oku, yaz];
 }
+const [serbestSohbetOku, serbestSohbetYaz] = acKapaAyari('asistan_serbest_sohbet');
+const [kucukDuzeltmeOku, kucukDuzeltmeYaz] = acKapaAyari('asistan_kucuk_duzeltme');
 
-module.exports = { kapaliKategoriler, izinleriOku, izinleriYaz, serbestSohbetOku, serbestSohbetYaz };
+module.exports = { kapaliKategoriler, izinleriOku, izinleriYaz, serbestSohbetOku, serbestSohbetYaz, kucukDuzeltmeOku, kucukDuzeltmeYaz };

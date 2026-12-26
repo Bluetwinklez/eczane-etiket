@@ -53,10 +53,11 @@
       'KVKK saklama alanını eczanenizin kayıt saklama planıyla karşılaştırın. Süreyi kısaltmadan önce hangi kayıtların etkileneceğini kontrol edin.',
       'Ortak bilgisayarda boşta ekran kilidi süresini seçin. Ayar bu tarayıcıya uygulanır.'
     ]],
-    ['yapay-zeka', 'Yapay zekâ', ['ai-kart', 'asistan-izin-kart', 'asistan-serbest-kart', 'fatura-yz-izin-kart'], [
+    ['yapay-zeka', 'Yapay zekâ', ['ai-kart', 'asistan-izin-kart', 'asistan-serbest-kart', 'asistan-kucuk-kart', 'fatura-yz-izin-kart'], [
       'Yapay zekâ kartında bağlantı durumuna bakın. Anahtarı sunucu ortamında ayarlayın ve başkalarıyla paylaşmayın.',
       'Asistan araç izinlerinde, bu şubede her rolün hangi araçları kullanabileceğini seçip kaydedin. Bir izin değişince açık işlem önizlemelerini yeniden hazırlayın.',
       'Serbest sohbet kapalı gelir. Açmadan önce hangi bilgilerin gönderildiğini okuyun ve personele hasta bilgisi yazmamasını söyleyin.',
+      'Küçük düzeltmeleri sormadan yap ayarı kapalı gelir. Açsanız da para, stok ve silme işlemleri her zaman onayınızı bekler.',
       'Faturaları yapay zekâ ile okuma iznini bu şube için bir kez açın ya da kapatın. Açıkken belge başına onay sorulmaz; kişisel bilgiler maskelenmiş kopya gönderilir.'
     ]],
     ['sistem', 'Sistem', ['sistem-ozet', 'guncelleme-kart', 'sunucu-kart'], [
@@ -511,13 +512,18 @@
     const form = kart.querySelector('form');
     const adres = '/api/asistan/izinler';
     const dugme = form.querySelector('button');
-    const kutular = [...form.querySelectorAll('input')];
+    let kutular = [];
     let ayar;
     function goster() {
       for (const kutu of kutular) kutu.checked = !ayar.kapali[kutu.dataset.rol].includes(kutu.value);
     }
     try {
       ayar = await Api.get(adres);
+      for (const yer of form.querySelectorAll('[data-asistan-moduller]')) {
+        yer.innerHTML = ayar.moduller.map(({ ad, etiket }) => `<tr><th scope="row">${UI.esc(etiket)}</th>${[['okuma', 'okuma'], ['yazma', 'değiştirme']].map(([tur, ne]) =>
+          `<td><input type="checkbox" data-rol="${UI.esc(yer.dataset.asistanModuller)}" value="${UI.esc(ad)}.${tur}" aria-label="${UI.esc(etiket)}: ${ne}"></td>`).join('')}</tr>`).join('');
+      }
+      kutular = [...form.querySelectorAll('input')];
       goster();
       form.hidden = false;
       durum.textContent = '';
@@ -539,6 +545,40 @@
         durum.textContent = err.message;
       } finally {
         for (const oge of [...kutular, dugme]) oge.disabled = false;
+      }
+    }));
+  }
+
+  // "Küçük düzeltmeleri sormadan yap": yalnız yönetici, yalnız bu şube; varsayılan kapalı.
+  async function kucukDuzeltmeKarti(container) {
+    const kart = container.querySelector('#asistan-kucuk-kart');
+    const kutu = kart.querySelector('input');
+    const durum = kart.querySelector('[role="status"]');
+    const adres = '/api/asistan/kucuk-duzeltme';
+    const goster = (d) => {
+      kutu.checked = d.acik;
+      durum.textContent = (d.acik ? 'Açık: küçük düzeltmeler onay sorulmadan yapılır' : 'Kapalı: her değişiklik için onay istenir')
+        + (d.tarih ? ` (${d.kullanici_adi || 'bilinmeyen kullanıcı'}, ${UI.tarih(d.tarih)})` : '');
+    };
+    let ayar;
+    try {
+      ayar = await Api.get(adres);
+    } catch {
+      return; // yonetici degilse kart gizli kalir
+    }
+    kart.hidden = false;
+    goster(ayar);
+    kutu.addEventListener('change', UI.kilitli(async () => {
+      kutu.disabled = true;
+      try {
+        ayar = await Api.put(adres, { acik: kutu.checked });
+        goster(ayar);
+        ayarGecmisiniCiz(container);
+      } catch (err) {
+        goster(ayar);
+        durum.textContent = err.message;
+      } finally {
+        kutu.disabled = false;
       }
     }));
   }
@@ -566,8 +606,9 @@
     kutu.addEventListener('change', UI.kilitli(async () => {
       const acik = kutu.checked;
       if (acik && !await UI.onay(
-        'Gönderilir: programın yanıtlayamadığı sorunun metni, son birkaç mesaj ve yanıt için okunan stok, satış, sipariş, tedarikçi ve fatura bilgileri. ' +
-        'Gönderilmez: müşteri, hasta, reçete ve veresiye kayıtları. TC kimlik no, telefon, e-posta, adres ve kayıtlı müşteri adları gizlenir. ' +
+        'Gönderilir: programın yanıtlayamadığı sorunun metni, son birkaç mesaj ve yanıt için okunan ürün, stok, satış, kasa, gider, sipariş, tedarikçi, fatura ve görev bilgileri. ' +
+        'Müşteri ve veresiye listeleri okunursa kişi adının yerine [KİŞİ-1] gibi bir işaret gider; borç tutarı gider. ' +
+        'Gönderilmez: reçete ve hastalık bilgisi. TC kimlik no, telefon, e-posta, adres ile kayıtlı müşteri ve personel adları gizlenir. ' +
         'Programda kayıtlı olmayan bir ad tanınmayabilir; bu yüzden personel soruya hasta adı, hastalık ya da reçete bilgisi yazmamalıdır.',
         { baslik: 'Serbest sohbet açılsın mı?', onayMetni: 'Serbest sohbeti aç', vazgecMetni: 'Vazgeç' })) {
         kutu.checked = false;
@@ -767,14 +808,15 @@
       <h3>Yapay zekâ bağlantısı (Eczam Asistan) ${rozet}</h3>
       <p class="form-ipucu"><b>Kaynak:</b> ${kaynakMetni}${b.bagli && b.iz ? ` · Anahtar izi: <code>${UI.esc(b.iz)}</code>` : ''}${b.model ? ` · Model: <code>${UI.esc(b.model)}</code>` : ''}.</p>
       ${gecisNotu}
-      <details style="margin-top:10px" ${b.bagli ? '' : 'open'}><summary><b>Sunucu ortam değişkeniyle nasıl ayarlanır?</b></summary>
+      <details style="margin-top:10px"><summary><b>Sunucu ortam değişkeniyle nasıl ayarlanır?</b></summary>
         <ol class="form-ipucu" style="margin:8px 0 0 18px;padding:0;line-height:1.6">
           <li>API anahtarları güvenlik nedeniyle artık web panelinden kaydedilmez, veritabanına ve yedeklere yazılmaz.</li>
           <li>Sunucunun ortam değişkenlerine <code>ANTHROPIC_API_KEY</code> (veya <code>OPENAI_API_KEY</code> ve isteğe bağlı <code>ECZAM_OPENAI_MODEL</code>) değerini ekleyin.</li>
           <li>Sunucuyu yeniden başlatın; durum kartı kaynağı otomatik olarak <b>Sunucu ortam değişkeni</b> şeklinde gösterir.</li>
         </ol></details>
       ${b.bagli ? '<div id="ai-toplu" style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border)"></div>' : ''}
-      <p class="form-ipucu" style="margin-top:10px">Serbest sohbet kapalıyken dış sağlayıcı yalnızca sunucuda oluşturulan izinli özetleri alır; soru metni gönderilmez. Müşteri, hasta ve reçete kayıtları hiçbir durumda gönderilmez. Kasiyerler kâr ve maliyet rakamlarını göremez.</p>`;
+      <details style="margin-top:6px"><summary><b>Dışarı ne gönderilir, ne gönderilmez?</b></summary>
+        <p class="form-ipucu">Serbest sohbet kapalıyken dış sağlayıcı yalnızca sunucuda oluşturulan izinli özetleri alır; soru metni gönderilmez. Kişi adı, TC kimlik no, telefon ve adres hiçbir durumda gönderilmez; reçete ve hastalık bilgisi yalnız ekranda gösterilir. Kasiyerler kâr ve maliyet rakamlarını göremez.</p></details>`;
     if (b.bagli) {
       const kutu = kart.querySelector('#ai-toplu');
       const container = kart.closest('main');
@@ -1192,38 +1234,57 @@
         <div class="card" id="ai-kart" hidden></div>
         <section class="card" id="asistan-izin-kart" aria-labelledby="asistan-izin-baslik" data-ayar-sozcukleri="yapay zeka palet yetki rol">
           <h3 id="asistan-izin-baslik">Asistan araç izinleri</h3>
-          <p class="form-ipucu" data-ayar-aciklama>Yalnız bu şubede sohbet ve komut paletini etkiler. İşaretli araç türleri, rolün zaten izinli olduğu işlemlerde kullanılabilir. Ayar değişince açık önizlemeleri yeniden hazırlayın.</p>
+          <p class="form-ipucu" data-ayar-aciklama>Yalnız bu şubede, rolün zaten yapabildiği işlemlerde geçerlidir. Ayar değişince açık önizlemeleri yeniden hazırlayın.</p>
           <form hidden>
             ${[['admin', 'Yönetici'], ['eczaci', 'Eczacı'], ['kasiyer', 'Kasiyer']].map(([rol, baslik]) => `<fieldset>
               <legend>${baslik}</legend>
               ${[['gezinme', 'Sayfa açma'], ['okuma', 'Bilgi sorgulama'], ['finans', 'Fatura ve finans soruları'], ['yazma', 'Onaylı işlem']].map(([tur, etiket]) =>
                 `<label><input type="checkbox" data-rol="${rol}" value="${tur}"> ${etiket}</label>`).join('')}
+              <details><summary>Bölüm bölüm aç veya kapat</summary>
+                <table class="asistan-modul-tablo"><thead><tr><th scope="col">Bölüm</th><th scope="col">Okuma</th><th scope="col">Değiştirme</th></tr></thead>
+                <tbody data-asistan-moduller="${rol}"></tbody></table>
+              </details>
             </fieldset>`).join('')}
             <button type="submit">İzinleri kaydet</button>
           </form>
           <p role="status">İzinler yükleniyor…</p>
         </section>
+        <section class="card" id="asistan-kucuk-kart" aria-labelledby="asistan-kucuk-baslik" data-ayar-sozcukleri="yapay zeka asistan onay küçük düzeltme" hidden>
+          <h3 id="asistan-kucuk-baslik">Küçük düzeltmeleri sormadan yap</h3>
+          <p class="form-ipucu" data-ayar-aciklama>Raf yeri, kritik stok, görev, not durumu ve nöbet günü onay kartı olmadan değişir. Para, stok ve silme işlemlerinde onay her zaman istenir.</p>
+          <details class="form-ipucu"><summary>Nasıl çalışır?</summary><p data-ayar-aciklama>Asistan yalnız kullanıcının cümlesini tam anladığında sormadan yapar. Her değişiklik işlem kaydına eski ve yeni değerle yazılır, asistandan geri alınabilir. Yalnız bu şubede geçerlidir.</p></details>
+          <label><input type="checkbox" id="asistan-kucuk" style="width:auto" /> Küçük düzeltmeleri sormadan yap</label>
+          <p class="form-ipucu" role="status"></p>
+        </section>
         <section class="card" id="asistan-serbest-kart" aria-labelledby="asistan-serbest-baslik" data-ayar-sozcukleri="yapay zeka asistan sohbet soru gizlilik" hidden>
           <h3 id="asistan-serbest-baslik">Serbest sohbet</h3>
-          <p class="form-ipucu" data-ayar-aciklama>Kapalıyken asistan soruları bu bilgisayarda yanıtlar ve soru metni dışarı çıkmaz. Açıkken yalnız burada yanıtlanamayan sorular, kişisel bilgiler gizlenerek gönderilir. Asistan kayıt değiştiremez. Yalnız bu şubede geçerlidir.</p>
+          <p class="form-ipucu" data-ayar-aciklama>Kapalıyken soru metni dışarı çıkmaz. Açıkken yalnız bu bilgisayarda yanıtlanamayan sorular gönderilir.</p>
+          <details class="form-ipucu"><summary>Ne gönderilir, ne gönderilmez?</summary><p data-ayar-aciklama>Gönderilir: soru ve yanıt için okunan ürün, firma ve fatura bilgileri. Gizlenir: kişi adı, TC kimlik no, telefon ve adres. Gönderilmez: reçete ve hastalık bilgisi. Hizmetin önerdiği değişiklik onay kartında gösterilir, siz onaylamadan kayıt değişmez. Yalnız bu şubede geçerlidir.</p></details>
           <label><input type="checkbox" id="asistan-serbest" style="width:auto" /> Serbest sohbet: sorular yapay zekâ hizmetine gönderilsin</label>
           <p class="form-ipucu" id="asistan-serbest-durum" role="status"></p>
         </section>
         <section class="card" id="fatura-yz-izin-kart" aria-labelledby="fatura-yz-izin-baslik" data-ayar-sozcukleri="yapay zeka fatura okuma izin kişisel bilgi maskeleme" hidden>
           <h3 id="fatura-yz-izin-baslik">Faturaları yapay zekâ ile oku</h3>
-          <p class="form-ipucu" data-ayar-aciklama>Kalıcı izin yalnız bu şubede geçerlidir. Açıkken yüklenen, yeniden okunan ve kuyruktaki faturalar belge başına onay sorulmadan yapay zekâya gönderilir. Her gönderimde TC kimlik no, telefon, e-posta, IBAN, kişi adı ve kişi adresi önce maskelenir; maskelenemeyen belge gönderilmez. Kapalıyken her belge için ayrı onay istenir.</p>
-          <label><input type="checkbox" id="fatura-yz-izin" style="width:auto" /> Faturaları yapay zekâ ile oku (kalıcı izin)</label>
-          <button type="button" id="fatura-yz-izin-kaydet">Kaydet</button>
-          <p class="form-ipucu" id="fatura-yz-izin-durum" role="status"></p>
+          <p class="form-ipucu" data-ayar-aciklama>Açıkken faturalar belge başına onay sorulmadan yapay zekâya gönderilir; kişisel bilgiler önce maskelenir.</p>
+          <details class="form-ipucu"><summary>Ne gönderilir, ne gönderilmez?</summary><p data-ayar-aciklama>Yüklenen, yeniden okunan ve kuyruktaki faturalar gönderilir. Her gönderimde TC kimlik no, telefon, e-posta, IBAN, kişi adı ve kişi adresi önce maskelenir; maskelenemeyen belge gönderilmez. Kapalıyken her belge için ayrı onay istenir. Kalıcı izin yalnız bu şubede geçerlidir.</p>
+            <p data-ayar-aciklama>Fatura önce bilgisayarda okunur. Program emin değilse ya da depo henüz öğrenilmediyse yapay zekâya sorulur ve cevaptan öğrenilir. Bir depoda son 3 fatura tam tuttuğunda o depo için yapay zekâya sorulmaz.</p></details>
           <div id="fatura-ogrenme">
-            <label for="fatura-yz-kip">Yapay zekâ kontrolü</label>
-            <select id="fatura-yz-kip" style="width:auto">
-              <option value="emin_degilse">Yalnız emin değilse</option>
-              <option value="her_zaman">Her zaman</option>
-              <option value="kapali">Kapalı</option>
-            </select>
-            <button type="button" id="fatura-yz-kip-kaydet">Kaydet</button>
-            <p class="form-ipucu" data-ayar-aciklama>Fatura önce bilgisayarda okunur. Program emin değilse ya da depo henüz öğrenilmediyse yapay zekâya sorulur ve cevaptan öğrenilir. Bir depoda son 3 fatura tam tuttuğunda o depo için yapay zekâya sorulmaz.</p>
+            <div class="ayar-ikili">
+              <div>
+                <label class="ayar-satir-ici"><input type="checkbox" id="fatura-yz-izin" style="width:auto" /> Faturaları yapay zekâ ile oku (kalıcı izin)</label>
+                <button type="button" id="fatura-yz-izin-kaydet">Kaydet</button>
+                <p class="form-ipucu" id="fatura-yz-izin-durum" role="status"></p>
+              </div>
+              <div>
+                <label class="ayar-satir-ici" for="fatura-yz-kip">Yapay zekâ kontrolü</label>
+                <select id="fatura-yz-kip" style="width:auto">
+                  <option value="emin_degilse">Yalnız emin değilse</option>
+                  <option value="her_zaman">Her zaman</option>
+                  <option value="kapali">Kapalı</option>
+                </select>
+                <button type="button" id="fatura-yz-kip-kaydet">Kaydet</button>
+              </div>
+            </div>
             <div id="fatura-ogrenme-liste"></div>
             <button type="button" class="secondary" id="ogrenme-geri-al" hidden>Son sıfırlamayı geri al</button>
             <div id="ogrenme-gecmis" aria-live="polite"></div>
@@ -1359,6 +1420,7 @@
       aiKartiCiz();
       asistanIzinKarti(container);
       serbestSohbetKarti(container);
+      kucukDuzeltmeKarti(container);
       faturaYzIzinKarti(container);
       faturaOgrenmeKarti(container);
       saklamaKartiCiz(container.querySelector('#kvkk-saklama')).catch((err) => UI.toast(err.message, 'error'));

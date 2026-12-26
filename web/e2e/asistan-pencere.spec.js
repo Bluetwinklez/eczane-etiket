@@ -190,7 +190,9 @@ test('istek hatası yayınlanır, bağlantı kesilirse soru taslakta kalır', as
   await expect(kutu.getByRole('status')).toHaveText('Yapay zeka şu an yanıt veremiyor.');
   await expect(metin).toHaveValue('Deneme Urun 1');
   await gonder.click();
-  await expect(kutu.getByRole('status')).toContainText('Yapay zekâ bağlantısı kurulmamış.');
+  // Tek kopma anahtar eksikliği gibi gösterilmez ve Gönder kapanmaz.
+  await expect(kutu.getByRole('status')).toHaveText('Eczam’a ulaşılamıyor. Bağlantıyı kontrol edip tekrar deneyin.');
+  await expect(gonder).toBeEnabled();
   await expect(metin).toHaveValue('Deneme Urun 1');
   await expect(kutu.getByRole('button', { name: /Komut paletini aç/ })).toBeVisible();
 });

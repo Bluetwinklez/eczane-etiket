@@ -1023,6 +1023,15 @@ body.ai-zemin { overflow: hidden; --ai-kenar: rgba(86,111,155,.18); }
 .ai-tablo dt { color: var(--gri); font-size: 13px; }
 .ai-tablo dd { margin: 0; font-weight: 750; text-align: right; font-variant-numeric: tabular-nums; }
 .ai-eylemler { flex-wrap: wrap; margin-top: 12px; }
+.ai-onay { margin-top: 12px; padding: 12px; border: 1px solid var(--ai-kenar); border-radius: 14px; background: var(--beyaz); font-size: 14px; overflow-wrap: anywhere; }
+.ai-onay ul { margin: 4px 0; padding-inline-start: 1.2em; }
+.ai-onay > ul { list-style: none; padding: 0; margin: 0; }
+.ai-onay > ul > li + li { margin-top: 10px; }
+.ai-onay li > button { min-height: 44px; padding: 8px 12px; border: none; border-radius: 12px; background: var(--ana-acik); color: var(--ana-metin); font-weight: 700; }
+.ai-onay p { margin: 4px 0 0; }
+/* Onayla dolu, Vazgeç çerçeveli: iki karar birbirine karışmaz. */
+.ai-onay .ai-eylemler > [data-onayla] { flex: 1 1 140px; justify-content: center; background: var(--ana); color: #fff; border: 1px solid var(--ana); font-size: 15px; }
+.ai-onay .ai-eylemler > [data-karar] { flex: 1 1 100px; justify-content: center; background: transparent; color: var(--ana-metin); border: 1px solid var(--ana-metin); font-size: 15px; }
 .ai-uyari { margin: 10px 0 0; font-size: 13px; font-weight: 700; }
 .ai-eylemler > * {
   color: var(--ana-metin); background: var(--ana-acik); border: none; border-radius: 12px;

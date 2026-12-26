@@ -60,3 +60,45 @@ test('aylik hedef: sonsuz ya da 1 milyar TL ustu tutar reddedilir', async () => 
   assert.equal((await admin.put('/api/hedefler', { ay, hedef_tutar: 1e9 })).status, 200);
   await admin.put('/api/hedefler', { ay, hedef_tutar: null });
 });
+
+test('aylik hedef: iptal edilen satis sayilmaz, satis raporuyla ayni kalir', async () => {
+  const { ay } = (await admin.get('/api/hedefler/aktif')).data;
+  const net = async (hangi) => {
+    const sonGun = new Date(Date.UTC(Number(hangi.slice(0, 4)), Number(hangi.slice(5)), 0)).getUTCDate();
+    const aralik = `baslangic=${hangi}-01&bitis=${hangi}-${sonGun}`;
+    const topla = (liste, alan) => liste.reduce((t, r) => t + r[alan], 0);
+    const satis = topla((await admin.get(`/api/raporlar/satis?${aralik}`)).data, 'toplam_ciro');
+    const gunler = (await admin.get(`/api/raporlar/kar-zarar?${aralik}`)).data;
+    assert.ok(Math.abs(satis - topla(gunler, 'toplam_satis')) < 0.01);
+    return Math.round((satis - topla(gunler, 'toplam_iade')) * 100) / 100;
+  };
+  const hedefte = async (hangi) => (await admin.get('/api/hedefler')).data.find((h) => h.ay === hangi).gerceklesen;
+  const once = (await admin.get('/api/hedefler/aktif')).data.gerceklesen;
+  const sat = async (adet) => (await admin.post('/api/satislar', { kalemler: [{ ilac_id: 1, adet }] })).data;
+
+  // Aynı ay içinde iptal ve yalnız iptal işareti taşıyan (ters kaydı olmayan) eski satış.
+  const a = await sat(2);
+  assert.equal((await admin.post(`/api/iadeler/iptal/${a.id}`, { neden: 'Yanlış ürün' })).status, 201);
+  const b = await sat(3);
+  db.prepare("UPDATE satislar SET iptal_tarihi = datetime('now'), iptal_nedeni = 'Deneme' WHERE id = ?").run(b.id);
+  const simdi = (await kasiyer.get('/api/hedefler/aktif')).data;
+  assert.equal(simdi.gerceklesen, once, 'iptal edilen satislar bu ayin cirosunu degistirmez');
+  assert.equal(simdi.gerceklesen, await net(ay));
+
+  // Geçen ayın satışı bu ay iptal edilirse ne geçen ayda kalır ne bu aydan ikinci kez düşülür.
+  const [yil, no] = ay.split('-').map(Number);
+  const gecen = new Date(Date.UTC(yil, no - 2, 15)).toISOString().slice(0, 7);
+  const gecenOnce = await hedefte(gecen);
+  const c = await sat(4);
+  assert.equal((await admin.post(`/api/iadeler/iptal/${c.id}`, { neden: 'Yanlış ürün' })).status, 201);
+  db.prepare('UPDATE satislar SET tarih = ? WHERE id = ?').run(`${gecen}-15 09:00:00`, c.id);
+  assert.equal(await hedefte(gecen), gecenOnce);
+  assert.equal(await hedefte(gecen), await net(gecen));
+  assert.equal(await hedefte(ay), once);
+
+  // Olağan iade düşülmeye devam eder.
+  const d = await sat(4);
+  await admin.post('/api/iadeler', { satis_id: d.id, kalemler: [{ satis_kalem_id: d.kalemler[0].id, adet: 1 }] });
+  assert.ok(Math.abs(await hedefte(ay) - once - 74.7) < 0.001);
+  assert.equal(await hedefte(ay), await net(ay));
+});

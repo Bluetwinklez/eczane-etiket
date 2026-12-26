@@ -221,7 +221,7 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-sp
 .stat-tile.c-lilac { background: var(--accent-lilac-bg); border-color: transparent; }
 .stat-tile.c-lilac .label, .stat-tile.c-lilac .value { color: var(--accent-lilac-fg); }
 
-.toast-wrap { position: fixed; top: 16px; right: 16px; z-index: 1000; display: flex; flex-direction: column; gap: 8px; }
+.toast-wrap { position: fixed; top: 16px; right: 16px; z-index: 1300; display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
 .toast { background: var(--ink); color: var(--ez-btn-fg); padding: 11px 18px; border-radius: var(--radius-pill); font-size: 13px; font-weight: 600; box-shadow: var(--shadow-lg); }
 .toast.error { background: var(--ez-danger-btn); color: var(--ez-btn-fg); }
 .toast.success { background: var(--lime); color: var(--on-lime); }
@@ -250,6 +250,8 @@ input[data-sayi-hatali] { border-color: var(--danger) !important; }
 .modal { background: var(--surface); border-radius: var(--ez-kose-pencere); box-shadow: var(--ez-shadow-modal); padding: 24px; width: 100%; max-width: 480px; max-height: 90vh; overflow-y: auto; }
 .modal h3 { margin-top: 0; }
 .modal:has(.modal-genis) { max-width: 820px; }
+/* Sütunu çok olan önizleme tablosu 1366 px ekrana sığsın; daha dar ekranda tablo yana kayar */
+.modal:has(.modal-cok-genis) { max-width: 1240px; }
 .modal .tablo-kaydir, .tablo-kaydir { overflow-x: auto; }
 #fa-kalemler input { padding: 5px 6px; font-size: 13px; }
 .fa-izgara > * { min-width: 0; }

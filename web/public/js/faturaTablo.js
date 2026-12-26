@@ -1170,7 +1170,7 @@
       return k?.getAttribute('aria-label') || k?.closest('div')?.querySelector('label')?.textContent.trim() || alan;
     };
     const tablo = (kaynak, baslik, satirlar) => `<h4>${UI.esc(t(baslik))}</h4><div class="table-wrap" data-cakisma="${kaynak}"><table><thead><tr>${['Ürün', 'Barkod', 'Miktar', 'MF', 'Birim fiyat', 'İskonto %', 'KDV %', 'KDV', 'Tutar', 'Katalog'].map((x) => `<th>${UI.esc(t(x))}</th>`).join('')}</tr></thead>
-      <tbody>${satirlar.map((s) => `<tr>${['urun_adi', 'barkod', 'miktar', 'mf', 'birim_fiyat', 'iskonto_orani', 'kdv_orani', 'kdv_tutari', 'tutar'].map((a) => `<td>${UI.esc(s[a])}</td>`).join('')}<td>${UI.esc(t(s._ds?.ilac ? 'Bağlı' : 'Bağlı değil'))}</td></tr>`).join('')}</tbody></table></div>`;
+      <tbody>${satirlar.map((s) => `<tr>${['urun_adi', 'barkod', 'miktar', 'mf', 'birim_fiyat', 'iskonto_orani', 'kdv_orani', 'kdv_tutari', 'tutar'].map((a) => `<td>${UI.esc(a === 'iskonto_orani' ? window.SayiOku.yaz(s[a]) : s[a])}</td>`).join('')}<td>${UI.esc(t(s._ds?.ilac ? 'Bağlı' : 'Bağlı değil'))}</td></tr>`).join('')}</tbody></table></div>`;
     const sor = sonuc.satirKaynagi === 'sor';
     return new Promise((coz) => {
       let secilen = null;

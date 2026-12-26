@@ -26,7 +26,7 @@ test('sınıflandırma ve özet: sayılan, eşit, eksik, fazla, sistemde olmayan
   const o = ozetle(satirlar, { sistemdeYok: 2, sistemdeYokKutu: 5, sayilmayan: 7 });
   assert.deepEqual(o, {
     sayilan_urun: 4, sayilan_kutu: 23, esit: 1, eksik: 2, fazla: 1, eksik_adet: 4, fazla_adet: 2,
-    seri_yok_kutu: 3, fark_degeri: -8.3, sistemde_yok: 2, sistemde_yok_kutu: 5, sayilmayan: 7
+    seri_yok_kutu: 3, fark_degeri: -8.3, eksik_degeri: 8.5, fazla_degeri: 0.2, sistemde_yok: 2, sistemde_yok_kutu: 5, sayilmayan: 7
   });
 });
 

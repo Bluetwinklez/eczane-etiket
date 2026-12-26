@@ -83,7 +83,7 @@ const KISA_NEDENLER = [
   [/katalogla eşleştirin/, 'ürün eşleşmedi'], [/^Tedarikçiyi seçin/, 'tedarikçiyi seçin'], [/^Tedarikçi adını/, 'tedarikçi eksik'],
   [/^E-postadan gelen/, 'onay bekliyor'], [/^Dövizli/, 'TL değil'], [/^Fatura numarasını/, 'fatura no eksik'],
   [/^Fatura tarihi/, 'tarihi kontrol edin'], [/^Fatura toplamını/, 'toplam eksik'], [/^Mükerrer/, 'mükerrer olabilir'],
-  [/miktar × /, 'tutar uyuşmuyor'], [/toplam/i, 'toplam tutmuyor'], [/KDV/, 'KDV tutmuyor']
+  [/KDV oranı boş/, 'KDV oranı boş'], [/miktar × /, 'tutar uyuşmuyor'], [/toplam/i, 'toplam tutmuyor'], [/KDV/, 'KDV tutmuyor']
 ];
 const kisaNeden = (neden) => KISA_NEDENLER.find(([desen]) => desen.test(neden))?.[1] || 'kontrol gerekli';
 

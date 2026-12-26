@@ -477,7 +477,10 @@ router.get('/gunluk', (req, res) => {
 router.get('/kasa', (req, res) => {
   const d = cariDonemOku(req.query);
   if (d.hata) return res.status(400).json({ error: d.hata });
-  const satirlar = kasaHesapla(subeOku(req), d.bas, d.bit);
+  const subeId = subeOku(req);
+  const satirlar = kasaHesapla(subeId, d.bas, d.bit);
+  const { kapanisSonrasiNakit } = require('./kasaKapanislari');
+  for (const s of satirlar) if (s.kasa_farki !== null) s.kapanis_sonrasi_nakit = kapanisSonrasiNakit(subeId, s.tarih);
   if (!cikti(req, res, `kasa-raporu-${d.bas}_${d.bit}`, `Kasa raporu ${d.bas} – ${d.bit}`, satirlar, KASA_KOLON)) res.json(satirlar);
 });
 

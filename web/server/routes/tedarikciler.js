@@ -1,5 +1,6 @@
 const { yerelGun, sqlYerelGun, gecerliGun } = require('../zaman');
 const express = require('express');
+const { servisYaniti, yanitla } = require('../servis');
 const { db } = require('../db');
 const { globKalibi, sqlTurkceSira } = require('../aramaMetni');
 const { requireRole } = require('../auth');
@@ -110,9 +111,9 @@ const ODEME_SEKILLERI = ['havale', 'eft', 'nakit', 'kredi_karti', 'cek', 'senet'
 const EN_YUKSEK_HAREKET_KURUS = 1000000000n;
 const trTl = (n) => `${Number(n).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} TL`;
 
-function hareketCevabi(res, id, tedarikci, sube, durum, ek = {}) {
+function hareketYaniti(id, tedarikci, sube, durum, ek = {}) {
   const hareket = hareketAlanlari(db.prepare('SELECT * FROM tedarikci_hareketleri WHERE id = ?').get(id));
-  res.status(durum).json({ hareket, bakiye: cariBakiye(tedarikci, sube), ...ek });
+  return servisYaniti(durum, { hareket, bakiye: cariBakiye(tedarikci, sube), ...ek });
 }
 
 // Tedarikçi hareketinin (fatura ya da ödeme) girdisi okunur; yazım ayrıdır. Cari ekranı ve banka mutabakatı aynı yolu kullanır.
@@ -162,12 +163,14 @@ function hareketHazirla(t, govde) {
     tutar, belgeNo, govde.belge_tarihi || null, odemeSekli, aciklama, tahsisler,
     ...(otomatikDagit ? [true] : []), ...(kasadan ? ['kasadan'] : [])
   ]);
-  return { kasadan, tip, tutarKurus, tutar, belgeNo, belgeTarihi, vade, odemeSekli, aciklama, tahsisler, otomatikDagit, anahtar, ozet };
+  // Ekran kasa_sor ile sorulmayı ister (pesin_sor gibi); onay alanı istek özetine girmez
+  const kasaSor = govde.kasa_sor === true && govde.kasa_asimi_onay !== true;
+  return { kasadan, kasaSor, tip, tutarKurus, tutar, belgeNo, belgeTarihi, vade, odemeSekli, aciklama, tahsisler, otomatikDagit, anahtar, ozet };
 }
 
 // hareketIslemi içinde çağrılır; { id, durum, ek } ya da { hata, donem_kilidi? } döner
 function hareketYaz(t, veri, kullanici) {
-  const { kasadan, tip, tutarKurus, tutar, belgeNo, belgeTarihi, vade, odemeSekli, aciklama, tahsisler, otomatikDagit, anahtar, ozet } = veri;
+  const { kasadan, kasaSor, tip, tutarKurus, tutar, belgeNo, belgeTarihi, vade, odemeSekli, aciklama, tahsisler, otomatikDagit, anahtar, ozet } = veri;
   const sube = kullanici.sube_id;
   if (anahtar !== null) {
     const onceki = db.prepare(`SELECT id, istek_ozeti FROM tedarikci_hareketleri
@@ -201,6 +204,13 @@ function hareketYaz(t, veri, kullanici) {
       }
     }
   }
+  // Kasada görünenden fazlası engellenmez, yalnız sorulur
+  if (kasadan && kasaSor) {
+    const kasada = require('./kasaKapanislari').kasaDurumu(kullanici, yerelGun()).beklenen_nakit;
+    if (tutarKurus > BigInt(Math.round(kasada * 100))) {
+      return { hata: `Kasada ${trTl(kasada)} görünüyor; ödenecek tutar ${trTl(tutar)}.`, kod: 'kasa_asimi', kasadaki_nakit: kasada, tutar };
+    }
+  }
   const tahsisVerisi = efektifTahsisler === null ? null : JSON.stringify(efektifTahsisler.map((s) => ({
     fatura_hareket_id: s.fatura_hareket_id, tutar_kurus: Number(kurus(s.tutar))
   })));
@@ -229,23 +239,26 @@ function hareketYaz(t, veri, kullanici) {
   return { id, durum: 201, ek };
 }
 
-router.post('/:id/hareketler', yonetici, (req, res) => {
-  if (!duzNesneMi(req.body)) return res.status(400).json({ error: 'Geçersiz istek gövdesi' });
-  const t = db.prepare('SELECT * FROM tedarikciler WHERE id = ?').get(req.params.id);
-  if (!t) return res.status(404).json({ error: 'Tedarikçi bulunamadı' });
-  const veri = hareketHazirla(t, req.body);
-  if (veri.hata) return res.status(400).json({ error: veri.hata });
+function tedarikciHareketiEkle(user, id, govde) {
+  if (!duzNesneMi(govde)) return servisYaniti(400, { error: 'Geçersiz istek gövdesi' });
+  const t = db.prepare('SELECT * FROM tedarikciler WHERE id = ?').get(id);
+  if (!t) return servisYaniti(404, { error: 'Tedarikçi bulunamadı' });
+  const veri = hareketHazirla(t, govde);
+  if (veri.hata) return servisYaniti(400, { error: veri.hata });
   const sonuc = hareketIslemi(() => {
     // Aynı faturanın borcu ikinci kez, ancak ekrandaki onayla yazılır
-    const onceki = veri.tip === 'fatura' && req.body.mukerrer_onay !== true ? ayniFaturaBorcu(req.user.sube_id, t.id, veri.belgeNo) : null;
+    const onceki = veri.tip === 'fatura' && govde.mukerrer_onay !== true ? ayniFaturaBorcu(user.sube_id, t.id, veri.belgeNo) : null;
     return onceki ? {
       kod: 'mukerrer_fatura_borcu',
       hata: `${onceki.belge_no} numaralı fatura bu depoya ${String(onceki.belge_tarihi || '').split('-').reverse().join('.')} tarihiyle ${trTl(onceki.tutar)} borç yazılmış.`
-    } : hareketYaz(t, veri, req.user);
+    } : hareketYaz(t, veri, user);
   });
-  if (sonuc.hata) return res.status(409).json({ error: sonuc.hata, kod: sonuc.kod, donem_kilidi: sonuc.donem_kilidi });
-  hareketCevabi(res, sonuc.id, t.id, req.user.sube_id, sonuc.durum, sonuc.ek);
-});
+  if (sonuc.hata) return servisYaniti(409, { error: sonuc.hata, kod: sonuc.kod, donem_kilidi: sonuc.donem_kilidi,
+    kasadaki_nakit: sonuc.kasadaki_nakit, tutar: sonuc.kasadaki_nakit === undefined ? undefined : sonuc.tutar });
+  return hareketYaniti(sonuc.id, t.id, user.sube_id, sonuc.durum, sonuc.ek);
+}
+
+router.post('/:id/hareketler', yonetici, (req, res) => yanitla(res, tedarikciHareketiEkle(req.user, req.params.id, req.body)));
 
 // Faturayla birlikte yazılan peşin ödemenin parası nereden çıktı: { kaynak: 'kasa' | 'banka' }
 router.post('/hareketler/:id/pesin-kaynak', yonetici, (req, res) => {
@@ -481,24 +494,24 @@ router.post('/', yonetici, (req, res) => {
   res.status(201).json(db.prepare('SELECT * FROM tedarikciler WHERE id = ?').get(info.lastInsertRowid));
 });
 
-router.put('/:id', yonetici, (req, res) => {
-  if (!duzNesneMi(req.body)) return res.status(400).json({ error: 'Geçersiz istek gövdesi' });
-  const existing = db.prepare('SELECT * FROM tedarikciler WHERE id = ?').get(req.params.id);
-  if (!existing) return res.status(404).json({ error: 'Tedarikçi bulunamadı' });
+function tedarikciGuncelle(user, id, govde) {
+  if (!duzNesneMi(govde)) return servisYaniti(400, { error: 'Geçersiz istek gövdesi' });
+  const existing = db.prepare('SELECT * FROM tedarikciler WHERE id = ?').get(id);
+  if (!existing) return servisYaniti(404, { error: 'Tedarikçi bulunamadı' });
 
-  const { firma_adi } = req.body;
-  if (typeof firma_adi !== 'string' || !firma_adi.trim()) return res.status(400).json({ error: 'Firma adı zorunludur' });
-  const yetkili = istegeBagliMetin(req.body.yetkili, 200);
-  const telefon = istegeBagliMetin(req.body.telefon, 50);
-  const email = istegeBagliMetin(req.body.email, 200);
-  if (yetkili.hata || telefon.hata || email.hata) return res.status(400).json({ error: 'Tedarikçi iletişim bilgisi geçersiz' });
-  if (req.body.vergi_no != null && req.body.vergi_no !== '' && typeof req.body.vergi_no !== 'string' && typeof req.body.vergi_no !== 'number') {
-    return res.status(400).json({ error: 'Vergi/TC kimlik no geçersiz' });
+  const { firma_adi } = govde;
+  if (typeof firma_adi !== 'string' || !firma_adi.trim()) return servisYaniti(400, { error: 'Firma adı zorunludur' });
+  const yetkili = istegeBagliMetin(govde.yetkili, 200);
+  const telefon = istegeBagliMetin(govde.telefon, 50);
+  const email = istegeBagliMetin(govde.email, 200);
+  if (yetkili.hata || telefon.hata || email.hata) return servisYaniti(400, { error: 'Tedarikçi iletişim bilgisi geçersiz' });
+  if (govde.vergi_no != null && govde.vergi_no !== '' && typeof govde.vergi_no !== 'string' && typeof govde.vergi_no !== 'number') {
+    return servisYaniti(400, { error: 'Vergi/TC kimlik no geçersiz' });
   }
-  const vadeGun = vadeGunOku(req.body.vade_gun, existing.vade_gun);
-  if (Number.isNaN(vadeGun)) return res.status(400).json({ error: 'Vade günü 0-365 arasında olmalı' });
-  const odemeV = odemeVarsayilaniOku(req.body, existing);
-  if (odemeV.hata) return res.status(400).json({ error: odemeV.hata });
+  const vadeGun = vadeGunOku(govde.vade_gun, existing.vade_gun);
+  if (Number.isNaN(vadeGun)) return servisYaniti(400, { error: 'Vade günü 0-365 arasında olmalı' });
+  const odemeV = odemeVarsayilaniOku(govde, existing);
+  if (odemeV.hata) return servisYaniti(400, { error: odemeV.hata });
 
   db.prepare('UPDATE tedarikciler SET firma_adi=?, yetkili=?, telefon=?, email=?, vade_gun=?, varsayilan_odeme_sekli=?, haftalik_odeme_gunu=? WHERE id=?').run(
     firma_adi.trim(),
@@ -508,10 +521,12 @@ router.put('/:id', yonetici, (req, res) => {
     vadeGun,
     odemeV.sekil,
     odemeV.gun,
-    req.params.id
+    id
   );
-  res.json(db.prepare('SELECT * FROM tedarikciler WHERE id = ?').get(req.params.id));
-});
+  return servisYaniti(200, db.prepare('SELECT * FROM tedarikciler WHERE id = ?').get(id));
+}
+
+router.put('/:id', yonetici, (req, res) => yanitla(res, tedarikciGuncelle(req.user, req.params.id, req.body)));
 
 router.delete('/:id', yonetici, (req, res) => {
   const existing = db.prepare('SELECT * FROM tedarikciler WHERE id = ?').get(req.params.id);
@@ -552,3 +567,4 @@ module.exports.hareketHazirla = hareketHazirla;
 module.exports.hareketYaz = hareketYaz;
 module.exports.hareketGeriAl = hareketGeriAl;
 module.exports.tedarikcileriAra = tedarikcileriAra;
+module.exports.servis = { tedarikciGuncelle, tedarikciHareketiEkle };

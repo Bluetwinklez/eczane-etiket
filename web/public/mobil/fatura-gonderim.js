@@ -1,6 +1,9 @@
 (function (global) {
   'use strict';
 
+  // Toplam süre değil ilerlemesiz geçen süre sınırlanır: yavaş ağda süren yükleme yarıda kesilip hep baştan başlamaz
+  const ILERLEMESIZ_MS = 90000;
+
   function istekGonder(yontem, adres, govde, anahtar, { signal, ilerleme, yuklendi } = {}) {
     return new Promise((coz, reddet) => {
       const iptalHatasi = () => new DOMException('Fatura gönderimi durdu.', 'AbortError');
@@ -11,6 +14,9 @@
 
       const xhr = new global.XMLHttpRequest();
       const iptalEt = () => xhr.abort();
+      const bas = Date.now();
+      // timeout gönderimin başından sayılır; her ilerlemede ileri alınır
+      const sureyiYenile = () => { xhr.timeout = Date.now() - bas + ILERLEMESIZ_MS; };
       xhr.addEventListener('loadend', () => signal?.removeEventListener('abort', iptalEt));
       xhr.addEventListener('abort', () => reddet(iptalHatasi()));
       xhr.addEventListener('timeout', () => reddet(iptalHatasi()));
@@ -21,11 +27,15 @@
         async json() { return JSON.parse(xhr.responseText); }
       }));
       xhr.upload.addEventListener('progress', (olay) => {
+        sureyiYenile();
         if (olay.lengthComputable && olay.total > 0) ilerleme?.(Math.min(100, Math.round(100 * olay.loaded / olay.total)));
       });
-      xhr.upload.addEventListener('load', () => yuklendi?.());
+      xhr.upload.addEventListener('load', () => {
+        sureyiYenile();
+        yuklendi?.();
+      });
       xhr.open(yontem, adres, true);
-      xhr.timeout = 90000;
+      xhr.timeout = ILERLEMESIZ_MS;
       xhr.setRequestHeader('Content-Type', 'application/json');
       xhr.setRequestHeader('Idempotency-Key', anahtar);
       const govdeMetni = JSON.stringify(govde);

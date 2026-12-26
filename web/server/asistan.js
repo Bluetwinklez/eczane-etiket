@@ -79,4 +79,4 @@ function mesajlariHazirla(girdi) {
 
 const REDDEDILDI = 'Bu isteğe yanıt veremiyorum. Sorunuzu farklı şekilde sorabilir veya eczacınıza danışabilirsiniz.';
 
-module.exports = { asistanEtkinMi, pencereEtkinMi, mesajlariHazirla, satisOzeti, MODEL, OPENAI_VARSAYILAN_MODEL, REDDEDILDI };
+module.exports = { asistanEtkinMi, pencereEtkinMi, mesajlariHazirla, EN_UZUN_METIN, satisOzeti, MODEL, OPENAI_VARSAYILAN_MODEL, REDDEDILDI };

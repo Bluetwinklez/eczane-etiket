@@ -183,7 +183,8 @@ test('asistan: yazilan TC, telefon, e-posta, IBAN ve kayitli musteri adi saglayi
       'IBAN TR12 0006 1005 1978 6457 8413 26. Parol 8699504010012 ile birlikte alınır mı?';
     const r = await c.post('/api/asistan', { mesajlar: [{ rol: 'kullanici', metin: soru }] });
     assert.equal(r.status, 200);
-    assert.match(r.data.yanit, /Gizlilik/);
+    // Kişi araması artık bu bilgisayarda yanıtlanır; dış hizmete yine hiçbir şey gitmez.
+    assert.match(r.data.yanit, /Gizlilik|bu bilgisayarda kaldı/);
     assert.equal(sahte.cagrilar.length, 0);
     const rapor = await c.post('/api/asistan', { pencere: false, mesajlar: [
       { rol: 'kullanici', metin: soru + ' TOKEN_SENTETIK Zornek Deneksoy' },

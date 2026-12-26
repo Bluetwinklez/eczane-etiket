@@ -68,7 +68,9 @@ test('yerel yapılandırılmış araç isteği yalnızca kart oluşturur, kimlik
   assert.equal(oku().vade_tarihi, '2027-01-15');
   const log = db.prepare("SELECT kayit_id, detay FROM islem_kayitlari WHERE yol = '/api/asistan/onayla' AND detay IS NOT NULL ORDER BY id DESC LIMIT 1").get();
   assert.equal(Number(log.kayit_id), id);
-  assert.deepEqual(JSON.parse(log.detay), { arac: 'fatura.vade-degistir', islem: 'asistan yaptı, admin onayladı' });
+  const { hedef, ...detay } = JSON.parse(log.detay);
+  assert.match(hedef, /\S/);
+  assert.deepEqual(detay, { arac: 'fatura.vade-degistir', islem: 'asistan yaptı, admin onayladı', fark: [{ alan: 'Vade', once: '10.01.2027', sonra: '15.01.2027' }] });
   assert.match((await sohbet(baska, cevap.data.grupKimligi, 'Onay durumu')).data.yanit, /bulunamadı/);
   assert.match((await sohbet(c, cevap.data.grupKimligi, 'Onay durumu')).data.yanit, /onaylandı/);
 });

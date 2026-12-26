@@ -583,6 +583,7 @@ if (!isMainThread && workerData?.hafif) {
     ['sqlYedekTablo', () => HAFIF_ISLER.get('sqlYedekTablo')],
     ['veriAnahtarOner', () => HAFIF_ISLER.get('veriAnahtarOner')],
     ['veriBirlestir', () => HAFIF_ISLER.get('veriBirlestir')],
+    ['veriKuruCalistir', () => require('./veriTasima').agirIsler.kuru],
     ['gecmisSatisKuru', () => require('./gecmisSatis').agirIsler.kuru],
     ['gecmisSatisEslesmeyen', () => require('./gecmisSatis').agirIsler.eslesmeyen],
     ['gecmisSatisOzet', () => require('./gecmisSatis').agirIsler.ozet],
@@ -604,6 +605,7 @@ if (!isMainThread && workerData?.hafif) {
     ['pdfMetin', () => (_baglanti, veri) => require('./faturaBelge').pdfMetniCikar(veri.veri)],
     // E-postadan gelen faturalar: ileti ve ZIP eklerinin açılması
     ['epostaEkleri', () => (_baglanti, veri) => require('./epostaMime').ekleriCikar(veri.veri)],
+    ['sayimSonucRaporu', () => require('./sayimRaporu').agirIs],
     ['alisRaporCikti', () => {
       // Paket modülü (eArsiv, eFatura) iş bağlamından önce yüklenir; açılış yazmaları salt okunur bağlantıya gitmez.
       require('./muhasebePaketi');

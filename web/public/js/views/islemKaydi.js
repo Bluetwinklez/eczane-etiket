@@ -4,6 +4,7 @@
     '/api/auth/login': 'Giriş',
     '/api/auth/logout': 'Çıkış',
     '/api/auth/sifre-degistir': 'Şifre değişimi',
+    'komut:yonetici-sifre-sifirla': 'Yönetici şifresi sıfırlama (sunucu bilgisayarı)',
     '/api/yedekleme/import': 'Yedekten geri yükleme'
   };
 

@@ -1,6 +1,6 @@
 // Stok Analizi sayfasi: hangi urun cok gidiyor, hangisi gitmiyor, hangisi bitecek, hangi partinin
-// miadi satilmadan dolacak. Satis hizi secilen donemin NET satisindan (stoga alinan iadeler dusulur) hesaplanir;
-// tahminler gecmis hiza dayanir, kesin degildir.
+// miadi satilmadan dolacak. Adet, ciro, kar ve satis hizi donemin NET satisindandir: iadeler Urun kari raporuyla
+// ayni kuralla dusulur (stoga alinmayanin maliyeti kardan geri gelmez). Tahminler gecmis hiza dayanir, kesin degildir.
 const { iptalsizSatis, iptalsizIade } = require('./satisIptali');
 const { db } = require('./db');
 const { netCiro } = require('./netCiro');
@@ -27,8 +27,10 @@ function donemSatis(subeId, basKayma, bitKayma) {
   const iadeSart = sart.replace(/sa\./g, 'ia.');
   const iade = db
     .prepare(
-      `SELECT ik.ilac_id, SUM(ik.adet) AS adet FROM iade_kalemleri ik JOIN iadeler ia ON ia.id = ik.iade_id
-       WHERE ${iptalsizIade('ia')} AND ia.stoga_alindi = 1 AND ${iadeSart} GROUP BY ik.ilac_id`
+      `SELECT ik.ilac_id, SUM(ik.adet) AS adet, SUM(ik.tutar) AS tutar,
+              SUM(CASE WHEN ia.stoga_alindi = 1 THEN ik.alis_fiyati * ik.adet ELSE 0 END) AS geri_maliyet
+       FROM iade_kalemleri ik JOIN iadeler ia ON ia.id = ik.iade_id
+       WHERE ${iptalsizIade('ia')} AND ${iadeSart} GROUP BY ik.ilac_id`
     )
     .all(...p);
   const m = new Map();
@@ -36,6 +38,8 @@ function donemSatis(subeId, basKayma, bitKayma) {
   for (const r of iade) {
     const v = m.get(r.ilac_id) || { adet: 0, ciro: 0, kar: 0 };
     v.adet -= r.adet;
+    v.ciro -= r.tutar;
+    v.kar -= r.tutar - r.geri_maliyet;
     m.set(r.ilac_id, v);
   }
   for (const v of m.values()) v.adet = Math.max(0, v.adet);
@@ -93,7 +97,7 @@ function stokAnalizi(subeId, gun, bugun) {
     const v = simdi.get(u.id) || { adet: 0, ciro: 0, kar: 0 };
     const o = once.get(u.id) || { adet: 0 };
     const gy = gecenYil.get(u.id) || { adet: 0 };
-    if (u.stok <= 0 && !v.adet && !o.adet && !gy.adet) continue;
+    if (u.stok <= 0 && !v.adet && !v.ciro && !o.adet && !gy.adet) continue;
     const gunluk = v.adet / gun;
     const yetecek = gunluk > 0 ? Math.floor(Math.max(0, u.stok) / gunluk) : null;
     const risk = sktRiski(partiler.get(u.id) || [], gunluk, bugun);

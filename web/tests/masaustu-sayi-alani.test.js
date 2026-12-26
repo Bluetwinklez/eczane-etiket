@@ -10,7 +10,7 @@ const dosyalar = ['js', 'js/views'].flatMap((d) => fs.readdirSync(path.join(KOK,
 
 // Gün, yaş, kayıt numarası, sunucu ayarı ve etiket sayısı: para ya da stok yazmaz
 const KALAN = {
-  'eArsiv.js': 1, 'etiketler.js': 1, 'faturalar.js': 2, 'hatirlatmalar.js': 3, 'hesaplamalar.js': 3, 'iadeler.js': 1, 'ilaclar.js': 2,
+  'eArsiv.js': 1, 'etiketler.js': 1, 'faturalar.js': 1, 'hatirlatmalar.js': 3, 'hesaplamalar.js': 3, 'iadeler.js': 1, 'ilaclar.js': 2,
   'kullanimEtiketleri.js': 1, 'malKabul.js': 1, 'muhasebe.js': 1, 'ozelSigorta.js': 1, 'receteKontrol.js': 4, 'sistem.js': 4,
   'tedarikciler.js': 1, 'veresiye.js': 1, 'veriTasima.js': 1, 'yedekleme.js': 1, 'zamGunu.js': 1
 };

@@ -61,7 +61,7 @@ body:has(#asistan-panel:not([hidden])) .app-shell {
   border-bottom: 1px solid var(--ez-border);
 }
 
-.asistan-ust h2 { flex: 1 1 auto; margin: 0; font-size: var(--ez-yazi-dugme); font-family: var(--font-baslik); font-weight: 800; letter-spacing: -0.015em; color: var(--ez-text); }
+.asistan-ust h2 { flex: 1 1 0; min-width: 0; margin: 0; font-size: var(--ez-yazi-dugme); font-family: var(--font-baslik); font-weight: 800; letter-spacing: -0.015em; color: var(--ez-text); }
 #asistan-kapat { min-width: 40px; justify-content: center; font-size: 1.25rem; }
 #asistan-mesajlar { overflow: auto; padding: var(--ez-bosluk-3); overscroll-behavior: contain; }
 .asistan-mesaj {
@@ -130,6 +130,9 @@ body:has(#ekran-kilidi) #asistan-pencere { display: none; }
     flex-direction: column;
     max-height: calc(100dvh - var(--ez-nav-yukseklik) - 20px);
   }
+  /* İletiler uzun yanıtı ve onay kartını kaydırmadan gösterecek kadar yer alır; kısa ekranda panel pencereye göre küçülür. */
+  #asistan-panel { width: min(440px, 100vw - 32px); height: min(720px, 100dvh - var(--ez-nav-yukseklik) - 20px); }
+  .asistan-ust, .asistan-alt { padding-block: var(--ez-bosluk-2); }
   body:has(#asistan-panel:not([hidden])) .app-shell {
     margin-bottom: 0;
   }

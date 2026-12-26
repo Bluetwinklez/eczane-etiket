@@ -21,6 +21,7 @@ BİLMENİZ GEREKENLER
 
 Eczam Programına ilk giriş: kullanıcı adı admin, şifre admin123.
 İlk girişte şifreyi değiştirmeniz istenir. Yeni şifrenizi unutmayın.
+Unutursanız Başlat menüsünde Eczam > "Yönetici Şifresini Sıfırla" kısayolunu bu bilgisayarda açın.
 Bu ilk giriş yalnızca programın kurulu olduğu bilgisayardan yapılabilir.
 
 GÜNCELLEME
