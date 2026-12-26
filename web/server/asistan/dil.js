@@ -199,9 +199,9 @@ function gunCoz(metin, { ileri = false } = {}) {
     const gun = ayGunu(yil, Number(n.slice(5, 7)) - 1 + ({ gecen: -1, onceki: -1, gelecek: 1, onumuzdeki: 1 }[ayin[1]] ?? 0), Number(ayin[2]));
     return Number(gun.slice(8)) === Number(ayin[2]) ? gun : null;
   }
-  if (/\bevvel[sk]i gun|\bonceki gun/.test(d)) return gunEkle(n, -2);
+  if (/\bevvel[sk]i (?:gun|aksam|sabah|gece|ogle)|\bonceki gun/.test(d)) return gunEkle(n, -2);
   if (/\bbugun/.test(d)) return n;
-  if (/\bdun(?:ku|e)?\b/.test(d)) return gunEkle(n, -1);
+  if (/\bdun(?:k[iu]|e)?\b/.test(d)) return gunEkle(n, -1);
   if (/\byarin/.test(d)) return gunEkle(n, 1);
   const ad = new RegExp(`(?<![a-z])${GUN_ADI}(?:y?[ai]|n[ai]|nin|ya|gunu(?:ne)?)?(?![a-z])`).exec(d);
   if (ad) {
@@ -214,6 +214,8 @@ function gunCoz(metin, { ileri = false } = {}) {
 // Cümledeki bütün tarih, gün ve dönem sözleri ("bugün" dışında). Yazma cümlesi tek bir geçmiş güne bağlanamıyorsa kayıt açılmaz.
 // gun: sözün gösterdiği tek gün; boşsa söz bir günü göstermez. gecersiz: böyle bir gün yoktur. ileri: gün daha gelmemiştir.
 const YER_EKI = '(?:[dt][ae](?:ki|n|yken)?|[iu]n(?:[dt]?[ae]n?|ki)?|[iu]|y?[ae]|ayi[a-z]{0,6})?';
+const GUN_SOZU = 'tarih|gun|kasa|aksam|sabah|itibar';
+const BIRIMLI = 'tl|lira|kurus|kr|mg|ml|gr?|mcg|iu|cc|cm|mm|kg|lt|tane|adet|kutu|puan|yuzde|derece';
 function tarihSozleri(metin) {
   const n = yerelGun();
   const [yil, ay] = n.split('-').map(Number);
@@ -226,9 +228,13 @@ function tarihSozleri(metin) {
       // Aralık'ta söylenen "5 ocak" on bir ay öncesi de on gün sonrası da olabilir: yıl sorulur.
       : bu.gun < gunEkle(n, -300) ? {} : bu;
   };
+  // "24.12 kasası", "05.12 tarihinde" gündür; "12.50 lira", "1.5 mg", "fiyatı 12.10 yap" değildir. Tutar ayrıca yazılmış bir para işinde öbür sayı da gündür.
+  const paraIsi = /\bode\w*|\btahsil\w*|\bkasa\w*|\bgider\w*|\bmasraf\w*|\b(?:havale|eft)\b|\byatir\w*|\bgonder\w*/.test(duz(metin));
   const kurallar = [
     ['(20\\d\\d)-(\\d\\d)-(\\d\\d)[a-z]{0,5}', ([, y, a, g]) => (Number(a) > 12 || !Number(a) ? { gecersiz: true } : ayda(Number(y), Number(a) - 1, Number(g)))],
     ['(\\d{1,2})([./-])(\\d{1,2})\\2(20\\d\\d|\\d\\d)[a-z]{0,5}', ([, g, , a, y]) => (Number(a) > 12 || !Number(a) ? { gecersiz: true } : ayda(Number(y.padStart(4, '20')), Number(a) - 1, Number(g)))],
+    [`(0?[1-9]|[12]\\d|3[01])\\.(0[1-9]|1[0-2])(?: (?:gun|tarih)[a-z]{0,6}|(?= ?(?:${GUN_SOZU})[a-z]*(?![a-z\\d]))| ?[dt][ae](?:ki|n|yken)?${paraIsi ? '|(?=[ ,].*\\d ?(?:tl|lira))' : ''})`, ([, g, a]) => yaziyla(Number(g), Number(a) - 1)],
+    [`(0[1-9])\\.(0[1-9]|1[0-2])(?! ?(?:${BIRIMLI}|yap|olsun|olacak)[a-z]*(?![a-z]))`, ([, g, a]) => yaziyla(Number(g), Number(a) - 1)],
     ['(\\d{1,2})(?:[./](\\d{1,2})[dt][ae](?:ki|n)?|/(\\d{1,2}))', ([, g, a, b]) => (Number(a ?? b) > 12 || !Number(a ?? b) ? { gecersiz: true } : yaziyla(Number(g), Number(a ?? b) - 1))],
     [`(\\d{1,2}) ${AY}[a-z]{0,6}(?: (20\\d\\d)[a-z]{0,3})?(?: gun[a-z]{0,4})?`, ([, g, a, y]) => yaziyla(Number(g), ayNo(a), y)],
     ['(?:(gecen|gectigimiz|onceki|bu|gelecek|onumuzdeki) )?ayin (\\d{1,2})(?: ?[a-z]{1,6})?', ([, k, g]) => ayda(yil, ay - 1 + ({ gecen: -1, gectigimiz: -1, onceki: -1, gelecek: 1, onumuzdeki: 1 }[k] ?? 0), Number(g))],
@@ -236,12 +242,14 @@ function tarihSozleri(metin) {
     [`${SAYI} gun (?:once|evvel)[a-z]{0,3}`, ([, k]) => ({ gun: gunEkle(n, -sayiOku(k)) })],
     [`${SAYI} gun sonra[a-z]{0,3}`, ([, k]) => ({ gun: gunEkle(n, sayiOku(k)) })],
     [`(?:bir ?kac|${SAYI}) (?:gun|hafta|ay|yil|sene)[a-z]{0,3} (?:once|evvel|sonra)[a-z]{0,3}`, () => ({})],
-    ['dunden onceki gun[a-z]{0,4}|evvel[sk]i(?:si)? gun[a-z]{0,4}|onceki gun[a-z]{0,4}', () => ({ gun: gunEkle(n, -2) })],
+    ['dunden onceki (?:gun|aksam|sabah|gece|ogle)[a-z]{0,4}|evvel[sk]i(?:si)? (?:gun|aksam|sabah|gece|ogle)[a-z]{0,5}|onceki gun[a-z]{0,4}', () => ({ gun: gunEkle(n, -2) })],
     [`(?:gecen|gectigimiz|onceki|evvelki) ${GUN_ADI}(?: gun[a-z]{0,4}|[a-z]{0,4})?`, ([, g]) => ({ gun: gunEkle(n, -(((haftaGunu(n) - GUNLER.indexOf(g) + 6) % 7) + 1)) })],
-    [`(?:gecen|gectigimiz|onceki|evvelki|gelecek|onumuzdeki|oteki|obur|ertesi) (?:${SAYI} )?(?:gun|hafta|ay|yil|sene|aksam|gece|sabah|${AY_ADI}|${GUN_ADI})[a-z]{0,6}`, () => ({})],
-    ['dun(?:ku|un|den|e)?(?: (?:sabah|aksam|gece|oglen)[a-z]{0,4})?', () => ({ gun: gunEkle(n, -1) })],
+    [`(?:gecen|gectigimiz|onceki|evvel[sk]i|gelecek|onumuzdeki|oteki|obur|ertesi) (?:${SAYI} )?(?:gun|hafta|ay|yil|sene|aksam|gece|sabah|${AY_ADI}|${GUN_ADI})[a-z]{0,6}`, () => ({})],
+    ['dun(?:k[iu](?:n[a-z]{0,3})?|un|den|e)?(?: (?:sabah|aksam|gece|oglen)[a-z]{0,4})?', () => ({ gun: gunEkle(n, -1) })],
     ['yarin(?:ki|dan|a|in)?', () => ({ gun: gunEkle(n, 1) })],
     ['(?:ay|hafta|yil|sene)(?:in|nin)? ?(?:bas|son|orta)[a-z]{1,7}|haftaya|bu (?:hafta|ay|yil|sene)(?:ki|nin|in)?|gecenlerde|20\\d\\d ?(?:yil[a-z]{0,5}|[dt][ae](?:ki|n)?)', () => ({})],
+    // Hangi güne denk geldiği yazılmayan dönemler. Eksiz "Bayram", "Ramazan" kişi ya da firma adı olabilir.
+    ['(?:(?:ramazan|kurban|seker) )?bayram(?:(?:[iu]n)?da(?:ki|n|yken)?|in (?:ilk|son|\\w+nc[iu])[a-z ]{0,8}|(?:[iu]n)?dan (?:once|sonra)[a-z]{0,3}| (?:once|sonra|gun|tatil|arife|ert)[a-z]{0,6})|(?:ramazan|tatil|arife|kandil)[dt][ae](?:ki|n|yken)?|(?:ramazan ay|arife gun)[a-z]{0,5}|(?:(?:ilk|son)?bahar)da(?:ki|n)?|o gun(?:ku|un)?', () => ({})],
     [`${GUN_ADI}(?:leri)?(?: gun[a-z]{0,4}|y?[ai]|n[ai]|nin|ya|[dt][ae]n?|ki)?`, ([, g]) => ({ gun: gunEkle(n, -((haftaGunu(n) - GUNLER.indexOf(g) + 7) % 7)) })],
     [`${AY}${YER_EKI}(?: ayi[a-z]{0,6})?(?: 20\\d\\d)?`, () => ({})],
   ];

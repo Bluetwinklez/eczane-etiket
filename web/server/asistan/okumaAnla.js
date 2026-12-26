@@ -50,6 +50,12 @@ function kisiSorusu(user, m, d) {
   return sor('Hangi müşteri?', adaylar.slice(0, 5).map((k) => [k.ad, `${k.ad} ${SONEK}`]), 'musteriler');
 }
 
+// Gider sorusunda dönem ve soru sözleri çıkınca kalan: tür ("kargo") ya da kişi. Boşsa bütün giderler soruluyordur.
+const GIDER_KOKU = /^(kira|elektri[kg]|su|dogalgaz|internet|telefon|maas|avans|vergi|stopaj|kargo|muhasebe|sigorta|temizlik|yemek|kirtasiye|benzin|fatura)(?:y?[iae]|lar[ia]?|ler[ie]?|n[ia]|s[iu]n?[iae]?|mizi?|miza?|y?[iu]n|[iu]n[iu]n)?$/;
+const GIDER_COZUMLEME = /\b(?:gore|karsilastir\w*|art\w*|azal\w*|dagil\w*|ortalama\w*|yuksek|buyuk|fazla|kalem\w*|tur\w*|kategori\w*|gelir\w*|ciro\w*|satis\w*|kar\w*|onay\w*|liste\w*|kayit\w*|dokum\w*|sabit|degisken)\b/;
+const giderKalani = (s) => temiz(s.replace(/\bsu (?=(?:gider|masraf|fatura|para))/g, 'suya ').replace(/\bne kadar\w*/g, ' ').replace(/dogal gaz/g, 'dogalgaz')
+  .replace(/\b(?:gider\w*|masraf\w*|harca\w*|kac\w*|para\w*|lira\w*|tl|ode\w*|yaz\w*|yap\w*|et(?:tik|tim|mis\w*)|ol(?:du|mus|an)\w*|tut(?:tu|mus|ar)\w*|git(?:ti|mis)\w*|gir(?:di|dik|dim|mis)\w*|kaydet\w*|toplam\w*|durum\w*|biz\w*|ben\w*|eczane\w*|dukkan\w*|ucret\w*|bedel\w*|icin|kadar\w*|genel|butun|tum|sadece|yalniz\w*|simdiye|lutfen|acaba|peki)\b/g, ' ').replace(/\b(\S+) fatura\w*/g, '$1').replace(/^[\s'’]+/, ''));
+
 function ozelSoru(user, m, d, donem, onceki) {
   let g;
   const dn = donem && aralik(donem);
@@ -61,7 +67,19 @@ function ozelSoru(user, m, d, donem, onceki) {
   }
   if (/\bzam gun\w*/.test(d)) return sor('Zam günü hazırlık listesi kendi ekranında tutulur; ürünleri ve etiketleri oradan hazırlayabilirsiniz.', null, 'zam-gunu');
   const giderSoru = duzelt(donem?.kalan ?? d);
-  if (/\bgider\w* topla|\btoplam gider|\b(?:ne kadar|kac (?:para|lira|tl)) (?:gider|masraf|harca)|\b(?:gider|masraf)\w* (?:yap|et|ol)(?:tik|tim|mis|du|tu|ti)\w*/.test(d) || /^(?:gider|masraf)(?:l[ae]r\w*|im\w*|i|imiz)?$/.test(temiz(giderSoru.replace(/\b(?:benim|bizim|toplam\w*|durum\w*)\b/g, ' ')))
+  const giderTuru = giderKalani(giderSoru);
+  const giderSozu = /\b(?:gider|masraf|harcad[iu][mk]|harcam[iu]s[iu][mz])\w*/.test(d);
+  // "Hasan Öztürk ne kadar harcadı" müşterinin alışverişidir; eczanenin gideri onun yerine söylenmez.
+  if (/\bne kadar|\bkac (?:para|lira|tl)/.test(d) && (/\bharca(?:di|mis|r|yor)(?:lar)?\b/.test(d) || (/\bharca/.test(d) && kisiBul(m).tam.length)) && giderTuru) {
+    const kisi = kisiBul(m).tam;
+    return sor('Bir müşterinin toplam harcamasını buradan hesaplayamıyorum; eczanenin gider toplamı da bunun yerine geçmez. Aldığı ürünleri gösterebilirim.', kisi.length === 1 ? [[`${kisi[0].ad} · aldıkları`, `${kisi[0].ad} ${donem?.etiket ?? ''} hangi ilaçları almış`.replace(/ +/g, ' ')]] : null, 'musteriler');
+  }
+  // "kargo gideri bu ay", "elektriğe ne kadar gider yazdık": yalnız o türün giderleri toplanır.
+  const turKoku = giderTuru && GIDER_KOKU.exec(giderTuru)?.[1].replace(/g$/, 'k');
+  const TUTAR_SORUSU = /\bne kadar|\bkac (?:para|lira|tl)|\btoplam/;
+  if (giderSozu && turKoku && !donem?.ileri) return { giderAra: { soz: turKoku, ...aralik(donem ?? varsayilanDonem('bu_ay')), etiket: donem?.etiket ?? 'Bu ay' } };
+  if (giderSozu && giderTuru && TUTAR_SORUSU.test(d) && !GIDER_COZUMLEME.test(giderTuru)) return sor(`Sorduğunuz gider için ayrı bir rakam bulamadım; bütün giderlerin toplamını onun yerine söylemiyorum. Gideri türüyle sorun, örneğin “bu ay kargo gideri ne kadar”.`, null, 'giderler');
+  if ((giderSozu && !giderTuru && TUTAR_SORUSU.test(d)) || /\bgider\w* topla|\btoplam gider|\b(?:ne kadar|kac (?:para|lira|tl)) (?:gider|masraf|harca)|\b(?:gider|masraf)\w* (?:yap|et|ol)(?:tik|tim|mis|du|tu|ti)\w*/.test(d) || /^(?:gider|masraf)(?:l[ae]r\w*|im\w*|i|imiz)?$/.test(temiz(giderSoru.replace(/\b(?:benim|bizim|toplam\w*|durum\w*)\b/g, ' ')))
     || (/\b(?:kira|elektrik|dogalgaz|internet|maas|vergi|kargo)\w*/.test(d) && /\b(?:ne kadar|kac (?:lira|para|tl))\b/.test(d) && /\bode(?:dik|dim|mis)/.test(d))) {
     const ay = (donem?.baslangic ?? yerelGun()).slice(0, 7);
     // Hazır toplam yalnız ayın tamamı içindir; başka her dönemin giderleri gün gün toplanır.
@@ -114,7 +132,7 @@ function ozelSoru(user, m, d, donem, onceki) {
 }
 
 // Cümlede adı geçen ürünler; benzer yazım, etken madde ya da kategori rastlantısı sayılmaz.
-const SORU_SOZU = /\b(?:sat\w*|ciro\w*|kac\w*|para\w*|lira\w*|tl|ne|kadar|kar|kari\w*|karim\w*|et(?:tik|tim|mis\w*)|yap(?:tik|tim|mis\w*)|kazan\w*|toplam\w*|kampanya\w*|indirim\w*|ol(?:du|mus)\w*|bugun\w*|gecti|gitti|cikti|adedi|kalem\w*|musteri\w*|kisi\w*|nakit\w*|kart\w*|gun\w*|hafta\w*|bizim|hic|urunler\w*)\b/g;
+const SORU_SOZU = /\b(?:sat\w*|ciro\w*|kac\w*|para\w*|lira\w*|tl|ne|kadar|kar|kari\w*|karim\w*|et(?:tik|tim|mis\w*)|yap(?:ti|tik|tim|mis\w*)|kazan\w*|toplam\w*|kampanya\w*|indirim\w*|ol(?:du|mus)\w*|bugun\w*|gecti|gitti|cikti|adedi|kalem\w*|musteri\w*|kisi\w*|nakit\w*|kart\w*|gun\w*|hafta\w*|bizim|hic|urunler\w*)\b/g;
 function adiGecenUrunler(user, k) {
   const soz = temiz(k.replace(SORU_SOZU, ' ')).replace(/\b(\d+)(?:[dt]en|[dt]an|[dt]e|[dt]a|y?[iu]n?|y?[ea])\b/g, '$1');
   if (soz.length < 3) return [];
@@ -136,6 +154,11 @@ function kalipSoru(user, m, d, donem) {
     const y = urunlu((u) => ({ urunKari: { ad: u.ad, ...aralik(donem ?? varsayilanDonem('bu_ay')), etiket: donem?.etiket } }), (ad) => `${ad} ${donemSozu} ne kadar kâr ettik`);
     if (y) return y;
     if (donem?.yazili) return { ad: 'rapor.kar', girdi: aralik(donem), etiket: donem.etiket };
+  }
+  // "bu ay calpol cirosu ne kadar": ürünün kendi cirosu; satılan adet onun yerine geçmez.
+  if (/\bciro\w*/.test(k) && !/\b(?:hangi\w*|en|hedef\w*|kart\w*|nakit\w*)\b/.test(k) && !donem?.ileri) {
+    const y = urunlu((u) => ({ urunKari: { ad: u.ad, ciro: true, ...aralik(donem ?? varsayilanDonem('bu_ay')), etiket: donem?.etiket } }), (ad) => `${ad} ${donemSozu} cirosu ne kadar`);
+    if (y) return y;
   }
   // "dün kaç tane calpol sattık": sayı sözü ile fiilin arasında ürün adı var.
   if (/\bkac (?:tane |adet |kutu )?(?!sat)\w+.* (?:sat(?:t|il)\w*|gitti|cikti)|\bsat\w*|\bciro\w*/.test(k) && /\bkac\b|\bne kadar\b|\bciro/.test(k) && !/\b(?:kaca|en cok|kart\w*|nakit\w*|musteri\w*|fiyat\w*)\b/.test(k) && !donem?.ileri) {

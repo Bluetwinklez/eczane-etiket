@@ -18,3 +18,8 @@
 - "Patron tamam derse", "yeni liste çıkana kadar", "sayımdan sonra" gibi koşullu cümlelerde kart açılmıyor; "vaktin varsa", "kusura bakmazsan" gibi nezaket sözleri işi engellemiyor.
 - Bir ürünü sorduğunuzda asistan bütün ürünlerin toplamını o ürünün rakamı gibi göstermiyor. "Bu ay ne kadar ödeme yaptık", "son fatura kaç lira", "bu gece nöbetçi kim", "pazar günü kim çalışıyor", "hangi ürünler indirimde" ve "fiyatı en yüksek ilaç" soruları yanıtlanıyor.
 - Art arda yapılan stok değişiklikleri sondan başa doğru geri alınabiliyor; sıra bozulursa önce hangi işlemin geri alınacağı yazıyor.
+- Asistanın bugüne yazdığı ödeme, tahsilat, kasa kapanışı ve satış iptali kartlarında artık "Tarih: bugün" satırı var. "05.12 tarihinde", "evvelsi akşam", "dünki kasa", "bayramda" gibi başka güne ait sözlerde bugüne kart açılmıyor; gider ise yazdığınız güne işleniyor, günü belli değilse soruluyor.
+- "Kargo gideri bu ay", "dün giderimiz ne kadardı" gibi sorularda yalnız sorduğunuz tür ve gün hesaplanıyor. Ayrı hesaplanamayan bir gider ya da kişi sorulduğunda asistan bütün giderlerin toplamını göstermiyor, bunu söylüyor.
+- "Fiyatını 105,50 yapar mısın", "lütfen", "1 kutu kırıldı stoktan düş" gibi cümlelerde onay kartı açılıyor. Sona eklenen "ama önce patron onaylasın" gibi koşullarda kart açılmıyor.
+- Art arda "geri al" yazıldığında sıradaki işlem geri alınıyor; kalmadığında asistan bunu söylüyor.
+- "Fiyatını 110 yapsak kârımız ne olur" gibi varsayım sorularında bugünkü kâr cevap gibi gösterilmiyor. "Bu ay calpol cirosu ne kadar" sorusu o ürünün cirosunu veriyor.

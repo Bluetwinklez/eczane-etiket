@@ -237,7 +237,9 @@ const ORNEK = {
 const METIN = ['gorev.ekle', 'not.ekle', 'fatura.not-ekle'];
 const TARIHLI = ['fatura.vade-degistir', 'fatura.tarih-degistir', 'nobet.ekle', 'nobet.tasi', 'rapor.hedef', 'hatirlatma.ertele'];
 const GUNLER = { 'dün': '2026-12-25', 'dünkü': '2026-12-25', 'evvelki gün': '2026-12-24', '3 gün önce': '2026-12-23', '25inde': '2026-12-25', 'geçen pazartesi': '2026-12-21', '20.12.2026': '2026-12-20', '5 aralıkta': '2026-12-05',
-  'kasımda': null, 'geçtiğimiz hafta': null, 'geçen ay': null, 'ayın başında': null, '30 şubatta': 'yok', '31.11.2026': 'yok', '28 aralıkta': null, 'yarın': null, '2 hafta önce': null, 'yılbaşında': null, '2025te': null };
+  'kasımda': null, 'geçtiğimiz hafta': null, 'geçen ay': null, 'ayın başında': null, '30 şubatta': 'yok', '31.11.2026': 'yok', '28 aralıkta': null, 'yarın': null, '2 hafta önce': null, 'yılbaşında': null, '2025te': null,
+  '05.12 tarihinde': '2026-12-05', '05.12 de': '2026-12-05', "05.12'de": '2026-12-05', '05.12': '2026-12-05', '24.12 günü': '2026-12-24', 'evvelsi akşam': '2026-12-24', 'evvelki sabah': '2026-12-24', 'evvelsi gece': '2026-12-24', 'dünki': '2026-12-25', 'dünkinin': '2026-12-25',
+  'bayramda': null, 'kurban bayramında': null, 'tatilde': null, 'arifede': null, 'ramazanda': null, 'evvelsi hafta': null };
 test('her yazma aracında tarih sözü ya kayda geçer ya sorulur; hiçbir iş sessizce bugüne yazılmaz', async (t) => {
   await kur();
   const user = db.prepare("SELECT * FROM kullanicilar WHERE kullanici_adi = 'admin'").get();
@@ -401,4 +403,117 @@ test('art arda stok değişiklikleri sondan başa geri alınır; sırası bozulu
   assert.equal(stok(x.u.parol), 10);
   await geri(ilk);
   assert.equal(stok(x.u.parol), 14);
+});
+
+// ---- Bugüne yazan para ve kasa kartları: gün kartta görünür, başka gün bugüne yazılmaz ----
+const BUGUN = 'Tarih: — → bugün (26.12.2026)';
+const borcu = (id) => db.prepare("SELECT ROUND(SUM(CASE WHEN tip = 'fatura' THEN tutar ELSE -tutar END), 2) b FROM tedarikci_hareketleri WHERE tedarikci_id = ?").get(id).b;
+hepsi('bugüne yazan para ve kasa kartında gün yazar', [['selçuğa 100 lira nakit ödeme yaptık', 'Ödeme: — → 100,00 TL'], ['mehmet demir 75 lira ödedi', 'Tahsilat: — → 75,00 TL'], ['kasayı 500 lira ile kapat', 'Sayılan nakit: — → 500,00 TL']],
+  async ([cumle, parca]) => {
+    const r = await kartli('A', cumle, [[parca, BUGUN]]);
+    assert.equal((await onayla('A', r)).status, 200);
+    // Satır yalnız gösterimdir: işlem kaydına yazılmaz.
+    assert.doesNotMatch(db.prepare('SELECT fark FROM asistan_islemleri ORDER BY id DESC LIMIT 1').get().fark ?? '', /bugün/);
+  });
+test('hizmetin önerdiği ödeme kartında da gün yazar', async () => {
+  await kur();
+  davranis = (a) => a('degisiklik_oner', { islemler: [{ islem: 'odeme.ekle', girdi: { tedarikci_id: x.t.selcuk, tutar: 100, odeme_sekli: 'havale' } }] });
+  const r = await sor('A', 'selçuk depoya şu yüz lirayı bir geçiver ekle');
+  if (r.onaylar) assert.ok(kartlar(r)[0].includes(BUGUN), metni(r));
+  const { aracAkisiOlustur } = require('../server/asistan/aracAkisi');
+  const user = db.prepare("SELECT * FROM kullanicilar WHERE kullanici_adi = 'admin'").get();
+  const k = aracAkisiOlustur().calistir({ user: { ...user, sube_id: 1 }, alan: '', oturum: 'd' }, 'odeme.ekle', { tedarikci_id: x.t.selcuk, tutar: 100, odeme_sekli: 'havale' });
+  assert.deepEqual(k.fark.at(-1), { alan: 'Tarih', once: '—', sonra: 'bugün (26.12.2026)' });
+});
+hepsi('başka güne ait ödeme, tahsilat ve kasa kapanışı bugüne kart açmaz', ['selçuğa 05.12 tarihinde 800 lira nakit ödeme yaptık', "05.12'de selçuğa 800 lira nakit ödeme yaptık", '05.12 de selçuğa 800 lira nakit ödeme yaptık', '05.12 selçuğa 800 lira nakit ödeme yaptık', '12.10 selçuğa 800 lira nakit ödeme yaptık',
+  'mehmet demir evvelsi akşam 75 lira ödedi', 'evvelsi akşamın kasasını 500 lira ile kapat', 'evvelki gecenin kasasını 500 lira ile kapat', '24.12 kasasını 500 lira ile kapat', 'dünki kasayı 500 lira ile kapat', 'bayramda selçuğa 800 lira nakit ödeme yaptık', 'tatilde selçuğa 800 lira nakit ödeme yaptık'],
+(cumle) => degismez('A', cumle, /yalnız bugüne/));
+hepsi('bayramdan önceki ödeme de bugüne yazılmaz', ['bayramdan önce mehmet demir 75 lira ödedi', 'bayramdan önce selçuğa 800 lira nakit ödeme yaptık'], (cumle) => degismez('A', cumle, /yalnız bugüne|koşul/));
+hepsi('tutar ve doz tarih sayılmaz', [['selçuğa 105.50 lira nakit ödeme yaptık', 'Ödeme: — → 105,50 TL'], ['selçuğa 12.50 lira nakit ödeme yaptık', 'Ödeme: — → 12,50 TL'], ['selçuğa 12.10 lira nakit ödeme yaptık', 'Ödeme: — → 12,10 TL'], ['selçuğa 05.12 lira nakit ödeme yaptık', 'Ödeme: — → 5,12 TL'],
+  ['mehmet demir 10.12 tl ödedi', 'Tahsilat: — → 10,12 TL'], ['calpolün fiyatını 12.10 yap', '80,00 TL → 12,10 TL'], ['calpolün alışı 12.10 satışı 60 lira olsun', 'Satış fiyatı: 80,00 TL → 60,00 TL'], ['12.50 lira kargo gideri ekle', 'Tutar: — → 12,50 TL']], async ([cumle, parca]) => {
+  const r = await sor('A', cumle);
+  assert.ok(kartlar(r).some((k) => k.includes(parca)), metni(r).slice(0, 600));
+});
+test('dozunda nokta olan ürün tarih sayılmaz', async () => {
+  await kur();
+  ekle('ilaclar', { ad: 'Deneme 1.5 mg', satis_fiyati: 40, alis_fiyati: 30 });
+  await kartli('A', 'deneme 1.5 mg fiyatını 45 yap', [['Deneme 1.5 mg', '40,00 TL → 45,00 TL']]);
+});
+test('adı Bayram olan müşteri tarih sayılmaz', async () => {
+  await kur();
+  const id = ekle('musteriler', { ad_soyad: 'Bayram Örnek' });
+  ekle('cari_hareketler', { musteri_id: id, sube_id: 1, kullanici_id: 1, tip: 'borc', tutar: 100 });
+  await kartli('A', 'bayram örnek 40 lira ödedi', [['Bayram Örnek', BUGUN]]);
+});
+hepsi('gider yeni tarih sözlerinde de doğru güne yazılır', [['05.12 tarihinde 200 lira kargo gideri ekle', '05.12.2026'], ['05.12 de 200 lira kargo gideri ekle', '05.12.2026'], ['evvelsi akşam 200 lira kargo gideri ekle', '24.12.2026'], ['dünki 200 lira kargo giderini ekle', '25.12.2026']],
+  ([cumle, gun]) => kartli('A', cumle, [[`Tarih: — → ${gun}`, 'Açıklama: — → Kargo', '200,00 TL']]));
+hepsi('dönemi belli olmayan gider sorulur', ['bayramda 200 lira kargo gideri ekle', 'tatilde 200 lira kargo gideri ekle'], (cumle) => degismez('A', cumle, /hangi güne yazılsın/));
+
+// ---- Gider sorusunda tür, kişi ve gün ----
+function giderler() {
+  db.exec('DELETE FROM giderler');
+  for (const [kategori, aciklama, tutar, tarih] of [['kira', 'Dükkân kirası', 15000, '2026-12-01'], ['fatura', 'Elektrik', 2350, '2026-12-10'], ['diger', 'Kargo', 240, '2026-12-25'], ['diger', 'Kargo', 60, '2026-12-05'], ['diger', 'Kargo', 999, '2026-11-05'], ['diger', 'Şubat temizliği', 500, '2026-12-12']]) ekle('giderler', { sube_id: 1, kategori, aciklama, tutar, tarih });
+}
+hepsi('gider sorusunda yazılan tür ve gün uygulanır', [['kargo gideri bu ay', '300'], ['kargo gideri bu ay kaç lira', '300'], ['geçen ay kargo gideri ne kadar', '999'], ['elektriğe bu ay ne kadar gider yazdık', '2.350'], ['elektriğe bu ay ne kadar harcadık', '2.350'], ['kira gideri bu ay', '15.000'],
+  ['dün giderimiz ne kadardı', '240'], ['dün kargo gideri ne kadar', '240'], ['aralıkta masrafımız ne kadar oldu', '18.150'], ['bu ay ne kadar harcadık', '18.150'], ['eczane bu ay ne kadar harcadı', '18.150']], async ([cumle, tutar]) => {
+  giderler();
+  await oku('A', cumle, TL(tutar), tutar === '18.150' ? undefined : /18\.150/);
+  await oku('K', cumle, /yetkiniz yok|göremez/, TL(tutar));
+});
+hepsi('kişi ya da bilinmeyen tür için bütün giderlerin toplamı verilmez', [['ayşe yılmaz bu ay ne kadar harcadı', /müşterinin toplam harcamasını/], ['cem örnek bu ay ne kadar harcadı', /müşterinin toplam harcamasını/], ['çiçekçi gideri bu ay ne kadar', /ayrı bir rakam bulamadım/], ['su gideri bu ay', /Kayıt yok/]], async ([cumle, desen]) => {
+  giderler();
+  await oku('A', cumle, desen, /\d,00 TL/);
+});
+
+// ---- Koşul, rica, varsayım ----
+hepsi('sonradan söylenen koşul kart açmaz', ['calpolün fiyatını 90 yap ama önce patron onaylasın', 'calpolün fiyatını 90 yap müdür kabul edince', 'calpolün fiyatını 90 yap patron onaylasın', 'calpolün fiyatını 90 yap önce patrona sor', 'önce müdür baksın calpolün fiyatını 90 yap', 'patron onay verince calpolün fiyatını 90 yap'],
+  (cumle) => degismez('A', cumle, /koşul ya da ihtimal/));
+test('"önce" sıra bildiriyorsa koşul değildir', async () => {
+  await kur();
+  await kartli('A', 'önce calpolün fiyatını 90 yap', [['Calpol', '80,00 TL → 90,00 TL']]);
+  await kartli('A', 'önce calpolün fiyatı 90 olsun', [['Calpol', '80,00 TL → 90,00 TL']]);
+});
+// "Küçük düzeltmeleri sormadan yap" açıkken bile soru biçimindeki istek kartla sorulur.
+hepsi('soru biçimindeki rica kart açar, onaydan önce kayıt değişmez', [['ventolinin fiyatını 105,50 yapar mısın', '105,50 TL', () => fiyat(x.u.ventolin), 105.5], ['lütfen ventolinin fiyatını 105,50 yapar mısınız', '105,50 TL', () => fiyat(x.u.ventolin), 105.5], ['ventolinin fiyatını 105,50 yapabilir misin?', '105,50 TL', () => fiyat(x.u.ventolin), 105.5],
+  ['ventolinin fiyatını 105,50 yapar mısın lütfen', '105,50 TL', () => fiyat(x.u.ventolin), 105.5], ['ventolinin rafını e5 yapar mısın', 'Raf yeri: — → E5', () => alan('raf_konumu')(x.u.ventolin), 'E5'], ['parol 500 mg 1 kutu kırıldı stoktan düş', 'Stok: 14 → 13', () => stok(x.u.parol), 13],
+  ['parol 500 mg 1 kutu kırıldı, stoktan düşer misin', 'Stok: 14 → 13', () => stok(x.u.parol), 13], ['200 lira kargo gideri ekler misin', 'Tutar: — → 200,00 TL', () => db.prepare("SELECT tutar FROM giderler WHERE aciklama = 'Kargo'").get().tutar, 200]],
+([cumle, parca, son, deger]) => kartli('A', cumle, [[parca]], [[son, deger]]), { oto: true });
+hepsi('rica da koşul, tarih ve yetki denetiminden geçer', [['A', 'dün selçuğa 100 lira nakit ödeme girer misin', /yalnız bugüne/], ['A', 'patron onaylarsa ventolinin fiyatını 105 yapar mısın', /koşul/], ['K', 'ventolinin fiyatını 105 yapar mısın', /yetkiniz yok/]], ([rol, cumle, desen]) => degismez(rol, cumle, desen));
+hepsi('varsayım sorusuna bugünkü kâr cevap verilmez', ['calpolün fiyatını 110 yapsak kârımız ne olur', 'calpolü 90 yapsak bu ay ne kadar kâr ederdik', 'calpole zam yapsak ciro ne kadar olurdu'], async (cumle) => {
+  gunluk();
+  await degismez('A', cumle, /Varsayımla/);
+  await oku('A', cumle, /Varsayımla/, /\d,00 TL/);
+});
+hepsi('ürünün cirosu sorulunca o ürünün cirosu söylenir', ['bu ay calpol cirosu ne kadar', 'calpol 120 bu ay ne kadar ciro yaptı'], async (cumle) => {
+  gunluk();
+  await oku('A', cumle, /Calpol 120 mg.*Ciro: 1\.008\.000,00 TL/, /Kâr/);
+  await oku('K', cumle, /yetkiniz yok|göremez/, /1\.008/);
+});
+
+// ---- Art arda "geri al" ----
+test('art arda "geri al" sıradaki işleme geçer, kalmayınca söyler', async () => {
+  await kur();
+  const yap = async (cumle) => { const o = await onayla('A', await sor('A', cumle)); assert.equal(o.status, 200, `${cumle}: ${JSON.stringify(o.data)}`); };
+  await yap('calpolün fiyatını 90 yap');
+  await yap('ventolinin rafını e5 yap');
+  await yap('parol 500 mg stoğunu 10 yap sayım farkı');
+  await kartli('A', 'geri al', [['Parol 500', 'Stok: 10 → 14']], [[() => stok(x.u.parol), 14]]);
+  await kartli('A', 'geri al', [['Ventolin', 'Raf yeri: E5 → —']], [[() => alan('raf_konumu')(x.u.ventolin) || '', '']]);
+  await kartli('A', 'geri al', [['Calpol', '90,00 TL → 80,00 TL']], [[() => fiyat(x.u.calpol), 80]]);
+  await degismez('A', 'geri al', /Geri alınacak başka işlem yok/);
+});
+test('geri alınamayan son iş atlanmaz: söylenir, önceki iş seçenek olur', async () => {
+  await kur();
+  await onayla('A', await sor('A', 'calpolün fiyatını 90 yap'));
+  const once = borcu(x.t.selcuk);
+  await onayla('A', await sor('A', 'selçuğa 100 lira nakit ödeme yaptık'));
+  const r = await degismez('A', 'geri al', /geri alınamaz/);
+  assert.equal(borcu(x.t.selcuk), once - 100);
+  await kartli('A', r.secenekler[0].soru, [['Calpol', '90,00 TL → 80,00 TL']]);
+});
+hepsi('"hayırlı işler" ret değildir, bekleyen kart açık kalır', ['hayırlı işler', 'hayırlı işler olsun'], async (cumle) => {
+  const ilk = await sor('A', 'calpolün fiyatını 90 yap');
+  assert.notEqual((await sor('A', cumle)).kartlarKapandi, true);
+  assert.equal((await onayla('A', ilk)).status, 200);
+  assert.equal(fiyat(x.u.calpol), 90);
 });

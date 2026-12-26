@@ -28,6 +28,8 @@ function genisYaniti(ad, sonuc, { urun, etiket, ek = '' } = {}) {
     ...(sonuc.satirlar.length && { tablo: { basliklar: sonuc.basliklar, satirlar: sonuc.satirlar } }), sayfa: t.sayfa };
 }
 
+const VARSAYIM = /\b(?:yap|et|cek|koy|sat|indir|artir|arttir|dusur|cikar|cikart|yukselt|degistir|ol|zamla)s[ae](?:k|m|n|niz|ydi\w*)?\b/;
+
 function anlayis({ user, kayit, akis, baglam, araciCalistir, kartlariHazirla, kartOlur, sayfaBul }) {
   const erisir = (ad) => { try { return Boolean(kayit.eris(user, ad)); } catch { return false; } };
   const sayfali = ({ sayfa, ...yanit }) => ({ ...yanit, ...(sayfa && erisir('sayfa.' + sayfa) && { sayfa }) });
@@ -38,13 +40,22 @@ function anlayis({ user, kayit, akis, baglam, araciCalistir, kartlariHazirla, ka
 
   const kapaliYaniti = (ne) => ({ yanit: `${ne} için yetkiniz yok. ${user.rol === 'admin' ? 'Asistan izinlerinden bu bölüm kapatılmış.' : 'Gerekirse yöneticinize sorun.'}` });
 
+  const kayitliAd = (ad) => { try { return kayit.eris(user, ad).baslik; } catch { return 'başka bir bölüm'; } };
   const farkYaz = (fark) => fark.filter((f) => f.alan !== 'Neden').slice(0, 2).map((f) => `${f.alan}: ${f.once} → ${f.sonra}`).join(', ');
   function geriAlma(d) {
     if (!/\bgeri al(?:sana|ir misin|iver|alim|in)?\b|\beski hali?ne (?:getir|dondur)|\bgeri dondur/.test(d) || /\bnasil\b|\biade\b|\bsipari|\burun/.test(d)) return null;
     if (!kartOlur) return { yanit: 'Geri alma bilgisayardaki asistan penceresinden yapılır.' };
     const no = /(\d+) (?:nolu|numarali) islem/.exec(d)?.[1];
     const gun = /\bdun|\bbugun|\bgecen|\d/.test(d) && !no ? gunCoz(d) ?? donemCoz(d)?.baslangic : null;
-    let liste = no ? [{ id: Number(no) }] : akis.sonIslemler({ user }, { gun, limit: gun ? 10 : 1 });
+    let liste = no ? [{ id: Number(no) }] : akis.sonIslemler({ user }, { gun, limit: 10 });
+    if (!no && !gun) {
+      const { son, alinabilir } = akis.siradakiGeriAlma({ user });
+      if (!alinabilir && !son) return { yanit: akis.sonIslemler({ user }, { limit: 1 }).length ? 'Geri alınacak başka işlem yok.' : 'Geri alınacak işlem yok.' };
+      if (son !== alinabilir && !son.geriAlinabilir && alinabilir && erisir(alinabilir.arac)) {
+        return { yanit: `Son işlem (${kayitliAd(son.arac)}) asistandan geri alınamaz; ilgili ekrandan düzeltin. Ondan önceki işlemi geri almak isterseniz seçin:`, secenekler: [{ etiket: [alinabilir.hedef, farkYaz(alinabilir.fark)].filter(Boolean).join(' · ').slice(0, 120), soru: `${alinabilir.id} numaralı işlemi geri al` }] };
+      }
+      liste = [son];
+    }
     if (!no && gun) liste = liste.filter((i) => erisir(i.arac));
     else if (liste[0]?.arac && !erisir(liste[0].arac)) return { yanit: 'Son işlemin bölümü asistan izinlerinde size kapalı; buradan geri alınamaz.' };
     if (!liste.length) return { yanit: gun ? `${trGun(gun)} günü asistanla yapılmış, geri alınacak işlem yok.` : 'Geri alınacak işlem yok.' };
@@ -117,8 +128,8 @@ function anlayis({ user, kayit, akis, baglam, araciCalistir, kartlariHazirla, ka
     if (o.giderAra) {
       if (!erisir('gider.liste')) return kapaliYaniti('Gider kayıtları');
       const { soz, baslangic, bitis, etiket } = o.giderAra;
-      const satirlar = db.prepare('SELECT tarih, kategori, aciklama, tutar FROM giderler WHERE sube_id = ? AND tarih BETWEEN ? AND ? ORDER BY tarih DESC, id DESC').all(user.sube_id, baslangic, bitis)
-        .filter((r) => !soz || duz(`${r.kategori} ${r.aciklama ?? ''}`).split(/[^a-z]+/).some((k) => k.startsWith(soz)));
+      const satirlar = db.prepare('SELECT tarih, kategori, alt_kategori, aciklama, tutar FROM giderler WHERE sube_id = ? AND tarih BETWEEN ? AND ? ORDER BY tarih DESC, id DESC').all(user.sube_id, baslangic, bitis)
+        .filter((r) => !soz || duz(`${r.kategori} ${r.alt_kategori ?? ''} ${r.aciklama ?? ''}`).split(/[^a-z]+/).some((k) => (soz === 'su' ? /^su(?:y\w*)?$/.test(k) : k.startsWith(soz))));
       const toplam = satirlar.reduce((t, r) => t + Math.round(r.tutar * 100), 0) / 100;
       const ne = soz ? `Adında “${soz}” geçen gider` : 'Gider';
       return sayfali({ yanit: `${ne} · ${etiket}\n${satirlar.length ? `Toplam: ${tl(toplam)}\n${satirlar.length} kayıt.` : `Kayıt yok.${soz ? ' Bu, ödenmediği anlamına gelmez; gider yazılmamış ya da başka adla yazılmış olabilir.' : ''}`}\n${YEREL_NOT}`,
@@ -158,12 +169,12 @@ function anlayis({ user, kayit, akis, baglam, araciCalistir, kartlariHazirla, ka
       return sayfali({ yanit: `Ciro hedefi · ${o.hedefAy.split('-').reverse().join('.')}\n${h ? `Hedef: ${tl(h.hedef_tutar)}` : 'Bu ay için ciro hedefi yazılmamış.'}\n${YEREL_NOT}`, sayfa: 'analiz' });
     }
     if (o.urunKari) {
-      if (!erisir('rapor.urun-kar')) return kapaliYaniti('Kâr bilgisi');
-      const { ad, baslangic, bitis, etiket } = o.urunKari;
+      if (!erisir('rapor.urun-kar')) return kapaliYaniti(o.urunKari.ciro ? 'Ciro bilgisi' : 'Kâr bilgisi');
+      const { ad, ciro, baslangic, bitis, etiket } = o.urunKari;
       const { sonuc, hata: h } = await araciCalistir('rapor.urun-kar', { baslangic, bitis });
       if (h) return h;
       const s = sonuc.satirlar.find((r) => r[0] === ad);
-      return sayfali({ yanit: `${ad} · ${etiket ?? sonuc.donem}\n${s ? sonuc.basliklar.slice(1).map((b, i) => `${b}: ${s[i + 1]}`).join('\n') : sonuc.toplam > sonuc.satirlar.length ? 'Liste uzun olduğu için bu ürünü bulamadım; Raporlar ekranından bakın.' : 'Bu dönemde bu üründen satış yok.'}\n${YEREL_NOT}`, sayfa: 'raporlar' });
+      return sayfali({ yanit: `${ad} · ${etiket ?? sonuc.donem}\n${s ? sonuc.basliklar.map((b, i) => [b, s[i]]).slice(1).filter(([b]) => !ciro || /ciro|adet/i.test(b)).map(([b, v]) => `${b}: ${v}`).join('\n') : sonuc.toplam > sonuc.satirlar.length ? 'Liste uzun olduğu için bu ürünü bulamadım; Raporlar ekranından bakın.' : 'Bu dönemde bu üründen satış yok.'}\n${YEREL_NOT}`, sayfa: 'raporlar' });
     }
     if (o.urunKampanyasi) {
       if (!erisir('satis.kampanyalar')) return kapaliYaniti('Kampanyalar');
@@ -241,6 +252,8 @@ function anlayis({ user, kayit, akis, baglam, araciCalistir, kartlariHazirla, ka
     if (/\buygula\b|\bnotta yaz|\btalimat/.test(d) && /["“”:]/.test(metin)) return { yanit: 'Not ya da belge içindeki yazıyı komut olarak uygulamam. Yapılmasını istediğiniz değişikliği kendi cümlenizle, ürün ya da kayıt adıyla yazın.' };
     const yardim = yardimBul(d);
     if (yardim) return sayfali({ yanit: yardim.yanit, sayfa: yardim.sayfa });
+    // "110 yapsak kârımız ne olur": bugünkü kâr bu sorunun cevabı değildir.
+    if (VARSAYIM.test(d) && /\b(?:kar\w*|ciro\w*|kazan\w*|zarar\w*|satis\w*|ne olur\w*|gelir\w*)\b/.test(d)) return { yanit: 'Varsayımla (“yapsak”, “olsa”) hesap yapamıyorum; yeni fiyatın satışı nasıl değiştireceğini bilemem. Hiçbir kaydı değiştirmedim. Yalnız kayıtlı fiyatı ve gerçekleşmiş satışları söyleyebilirim.' };
     const yaz = degisiklik(metin, onceki);
     if (yaz) return yaz;
     // Olmayan gün başka bir döneme çevrilip rakam verilmez; arası sorulmayan iki ay da tek ay gibi okunmaz.

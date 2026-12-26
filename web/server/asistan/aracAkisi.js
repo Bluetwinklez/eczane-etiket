@@ -6,7 +6,7 @@ const { kaydiOlustur, girdiDogrula, hata } = require('./aracKaydi');
 const { musteriAdlari, metniGizle } = require('../kisiselVeriMaske');
 const { izinleriOku, kucukDuzeltmeOku } = require('./izinler');
 const { islemde } = require('./islem');
-const { sqlYerelGun } = require('../zaman');
+const { sqlYerelGun, yerelGun } = require('../zaman');
 
 const DAKIKA = 60_000;
 const ONAY_SURESI = 5 * DAKIKA;
@@ -62,6 +62,10 @@ function onayiKaydet({ user, ip }, arac, { hedef, fark, geri }, id, otomatik) {
 
 // "Borç: -37.520,00 TL" okunmaz: borç sıfırdır, fazlası fazla ödemedir. Yalnız kartın yazısı değişir; işlem ve denetimi aynıdır.
 const eksiBorc = (v) => (typeof v === 'string' && /^[-−]\s?[\d.,]*[1-9]/.test(v) ? `0,00 TL (${v.replace(/^[-−]\s?/, '')} fazla ödeme)` : v);
+// Bugüne yazılan para ve kasa kartlarında gün görünür: cümledeki başka bir gün anlaşılamadıysa kullanıcı burada fark eder.
+// Yalnız kartın yazısıdır; onaylanan girdi, kayıt ve geri alma denetimi değişmez.
+const BUGUNE_YAZAN = new Set(['odeme.ekle', 'veresiye.tahsilat', 'kasa.kapat', 'satis.iptal']);
+const gunuYaz = (ad, fark) => (BUGUNE_YAZAN.has(ad) ? [...(fark ?? []), { alan: 'Tarih', once: '—', sonra: `bugün (${yerelGun().split('-').reverse().join('.')})` }] : fark);
 const borcuYaz = (fark) => fark?.map((f) => (f.alan === 'Borç' ? { ...f, once: eksiBorc(f.once), sonra: eksiBorc(f.sonra) } : f));
 
 function planImzasi({ surum, hedef, fark, once, sonra }) {
@@ -125,7 +129,7 @@ function aracAkisiOlustur({ kayit = kaydiOlustur(), saat = () => Date.now(), top
       ad, kaynak, izinSurumu: izinleriOku(baglam.user.sube_id).surum, girdi: structuredClone(girdi), plan: planImzasi(plan), geriNo,
       bitis, durum: 'onay bekliyor'
     });
-    return structuredClone({ onayGerekli: true, onayKimligi, ozet: arac.baslik, bitis, hedef, fark: borcuYaz(fark), once, sonra,
+    return structuredClone({ onayGerekli: true, onayKimligi, ozet: arac.baslik, bitis, hedef, fark: gunuYaz(ad, borcuYaz(fark)), once, sonra,
       ...(plan.uyari && { uyari: plan.uyari }), ...(plan.uyarilar?.length && { uyarilar: plan.uyarilar }) });
   }
 
@@ -272,6 +276,14 @@ function aracAkisiOlustur({ kayit = kaydiOlustur(), saat = () => Date.now(), top
       .all(user.sube_id, user.rol === 'admin' ? 1 : 0, user.id, gun ?? null, gun ?? null, limit).map(islemSatiri);
   }
 
+  // Sıradaki geri alma: geri almanın kendi kaydı atlanır. Son iş geri alınamıyorsa ondan önceki iş habersiz seçilmez, ayrıca döner.
+  function siradakiGeriAlma({ user }) {
+    const satirlar = db.prepare(`SELECT s.* FROM asistan_islemleri s WHERE s.sube_id = ? AND (? = 1 OR s.kullanici_id = ?) AND s.durum = 'yapildi'
+      AND NOT (s.geri IS NULL AND EXISTS (SELECT 1 FROM asistan_islemleri o WHERE o.sube_id = s.sube_id AND o.id < s.id AND o.durum = 'geri_alindi' AND o.hedef = s.hedef AND json_extract(o.geri, '$.ad') = s.arac))
+      ORDER BY s.id DESC LIMIT 50`).all(user.sube_id, user.rol === 'admin' ? 1 : 0, user.id).map(islemSatiri);
+    return { son: satirlar[0], alinabilir: satirlar.find((s) => s.geriAlinabilir) };
+  }
+
   // Ters işlem de aynı onay kartından geçer. Kayıttaki "yeni" değer hâlâ yerindeyse hazırlanır.
   function geriAl(baglam, islemNo, kaynak = kayit) {
     const { user } = baglam;
@@ -299,7 +311,7 @@ function aracAkisiOlustur({ kayit = kaydiOlustur(), saat = () => Date.now(), top
     }
   }
 
-  return { listele: kayit.listele, sinirla, calistir, onayla, vazgec, bekleyenler, hepsindenVazgec, grupOlustur, durumlar, sormadanYapilirMi, sormadanUygula, sonIslemler, geriAl };
+  return { listele: kayit.listele, sinirla, calistir, onayla, vazgec, bekleyenler, hepsindenVazgec, grupOlustur, durumlar, sormadanYapilirMi, sormadanUygula, sonIslemler, siradakiGeriAlma, geriAl };
 }
 
 module.exports = { aracAkisiOlustur };

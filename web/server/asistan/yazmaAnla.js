@@ -27,7 +27,19 @@ const METIN_YAZILIR = /\b(?:gorev|not|notu|notlar|vardiya\w*|deftere|musteri)\b/
 const ALANLAR = '(?:(?:alis|maliyet|kritik|satis) )?(?:raf|fiyat|stok|stog)\\w*(?: (?:yer|sto[kg]|seviye)\\w*)?';
 // Koşul ve ihtimal ("patron onaylarsa", "belki"): gerçekleşip gerçekleşmediği bilinemez, kart açılmaz. Nezaket sözleri koşul sayılmaz.
 const NEZAKET = /\b(?:(?:eger )?(?:mumkunse|musaitsen\w*|istersen\w*|(?:zahmet|sakincasi|zor) (?:olmazsa|yoksa)|vakt\w* (?:var|olur)sa\w*|\w{2,}[ae]bilirsen\w*|izin verirsen\w*|kusura bakmazsan\w*|rica etsem)|zahmet olacak)\b[ ,]*|(?<=^|[ ,](?:(?:sana|size)|(?:fiyat|raf|sto[gk]|hedef|tutar)[iu]n[iu]) )uygunsa\w*[ ,]*|[ ,]+uygunsa\w*$/g;
-const KOSUL = /\b(?:eger|sayet|belki|galiba|muhtemelen|herhalde|ihtimal\w*|ise)\b|\b(?:az|cok|var|yok|fazla|dusuk|yuksek|uygun|gerekli)s[ae]\b|\b\w{3,}[zk]s[ae]\b|\w{2,}(?:iyor|uyor|m[iu]s|[aeiu]r|m[ae]z|[ae]cak|[dt][iu])s[ae](?:k|m|n|niz|lar|ler)?\b|\b(?!neyse\b)\w{2,}ys[ae]\b|\b(?!(?:yeterince|boyunca|suresince)\b)\w{3,}[iu]nc[ae]\b|\w{2,}[dt][iu]g[iu]nd[ae]\b|\bd(?:er|iyor)(?:ler)?s[ae]\w*|\b\w{2,}[ae]n[ae] (?:kadar|dek)\b|\w{2,}[dt][iu]kt[ae]n sonra\b|\b(?!(?:bun|on|sun)dan sonra)(?:\w{3,}m)?\w{2,}[dt][ae]n (?:once|sonra)\b/;
+const KOSUL = /\b(?:eger|sayet|belki|galiba|muhtemelen|herhalde|ihtimal\w*|ise)\b|\b(?:az|cok|var|yok|fazla|dusuk|yuksek|uygun|gerekli)s[ae]\b|\b\w{3,}[zk]s[ae]\b|\w{2,}(?:iyor|uyor|m[iu]s|[aeiu]r|m[ae]z|[ae]cak|[dt][iu])s[ae](?:k|m|n|niz|lar|ler)?\b|\b(?!neyse\b)\w{2,}ys[ae]\b|\b(?!(?:yeterince|boyunca|suresince)\b)\w{2,}[iu]nc[ae]\b|\b(?:once|evvela)\b.{0,40}\b(?!olsun)\w{2,}s[iu]n(?:lar)?\b|\b(?:once|evvela)\b.{0,30}\b(?:sor(?:up|al\w*|ay\w*)?|danis\w*|onay(?!la(?:yin|sana)?\b)\w*)\b|\bonayla(?:n?sin|yip|t\w+)\b|\w{2,}[dt][iu]g[iu]nd[ae]\b|\bd(?:er|iyor)(?:ler)?s[ae]\w*|\b\w{2,}[ae]n[ae] (?:kadar|dek)\b|\w{2,}[dt][iu]kt[ae]n sonra\b|\b(?!(?:bun|on|sun)dan sonra)(?:\w{3,}m)?\w{2,}[dt][ae]n (?:once|sonra)\b/;
+// "Fiyatını 90 yapar mısın", "ekleyebilir misiniz lütfen": soru biçiminde söylenmiş istek, emir kipine çevrilir. Yine kart açılır.
+const RICA = new RegExp(`(?:^|(?<= ))(?:(yap|ekle|gir|yaz|koy|sil|dus|dusur|tasi|degistir|artir|arttir|indir|cek|kapat|isle|guncelle|duzelt|cikar|bagla|al)(?:[iu]?r|[ae]r|y?[ae]bilir)|(ed|kayded)(?:er|ebilir)) ?m[iu]s[iu]n(?:[iu]z)?(?=$|[ ,?.!])`);
+const RICA_KOKU = { ed: 'et', kayded: 'kaydet' };
+function ricayiCoz(m) {
+  const sade = m.replace(/(?<=^|[\s,])l[üu]tfen(?=$|[\s,?.!])[\s,]*/gi, '').trim();
+  const g = RICA.exec(duz(sade));
+  if (!g) return { m: sade, rica: false };
+  const son = sade.slice(g.index + g[0].length).replace(/^[\s?.!,]+/, '');
+  // Asıl yazım korunur ("düşür"): kök, cümledeki harfleriyle alınır.
+  const fiil = g[1] ? sade.slice(g.index, g.index + g[1].length) : RICA_KOKU[g[2]];
+  return { m: `${sade.slice(0, g.index)}${fiil}${son ? ` ${son}` : ''}`, rica: true };
+}
 const KOSUL_YANITI = { yanit: 'Cümlede bir koşul ya da ihtimal var. Gerçekleşip gerçekleşmediğini bilemem; bu yüzden hiçbir kaydı değiştirmedim. Kesinleşince değişikliği koşulsuz yazın, örneğin “parolün fiyatını 45 yap”.' };
 
 // "majezik rafı f1 parol 500 rafı a5 olsun": her alan sözünün hemen ardında kendi değeri varsa ayrı değişikliklere bölünür.
@@ -110,6 +122,8 @@ function yazmaAnla(user, cumle, onceki = [], erisir = () => true) {
   // Nezaket sözü ("mümkünse", "zahmet olmazsa") çıkarılır; notun ve görevin metnine dokunulmaz.
   let ham = kesmesiz(cumle);
   if (!METIN_YAZILIR.test(duz(ham))) for (const g of [...duz(ham).matchAll(NEZAKET)].reverse()) ham = (ham.slice(0, g.index) + ham.slice(g.index + g[0].length)).trim();
+  let rica = false;
+  if (!METIN_YAZILIR.test(duz(ham))) ({ m: ham, rica } = ricayiCoz(ham));
   const olumsuz = olumsuzluk(ham);
   if (olumsuz) {
     if (olumsuz === 'belki' || SORU.test(duz(kesmesiz(ham)).replace(/[?!. ]+$/, ''))) return null;
@@ -119,7 +133,7 @@ function yazmaAnla(user, cumle, onceki = [], erisir = () => true) {
   let asil = METIN_YAZILIR.test(duz(kesmesiz(ham))) ? kesmesiz(ham) : sayilariCevir(ham);
   // "45 değil 54", "a5 değil b2": geçerli olan ikincisidir. "Değil" başka yerde geçiyorsa ne istendiği belli değildir.
   const degilsiz = asil.replace(/(?<=^|\s)\S*\d\S*(?:\s+(?:tl|lira|adet|tane|kutu))?\s+de[ğg]il\s*,?\s+(?=\S*\d)/gi, '');
-  let cikarim = degilsiz !== asil;
+  let cikarim = rica || degilsiz !== asil;
   asil = degilsiz;
   if (cikarim && /\d\S*(?: ?(?:tl|lira))?$/i.test(asil)) asil += ' yap';
   const duzeltilmis = duzeltmeCoz(asil, onceki);
@@ -197,6 +211,9 @@ function duzSoyle(user, m) {
   // "2.500 tl havale yaptık işle": sondaki söz yalnız kaydedilmesini ister.
   const biten = /^(.+(?:yapti[mk]|etti[mk]|odedi[mk]?|gonderdi[mk]|yatirdi[mk]|aldi[mk]|verdi)) (?:bunu |onu )?(?:isle|kaydet|gir|yaz)[a-z]{0,4}$/.exec(d);
   if (biten) return m.slice(0, biten[1].length);
+  // "calpol 1 kutu kırıldı stoktan düş": sondaki söz kaybın kendisini tekrar eder.
+  const kayip = new RegExp(`^(.+ ${KAYIP}(?: ${SAYI}(?: tane| adet| kutu| sise)?)?)[ ,]+(?:ve )?(?:bunu |onu )?(?:sto[kg]\\w* )?(?:dus|dusur|eksilt|cikar)(?:un|in|elim|alim)?$`).exec(d);
+  if (kayip) return duzSoyle(user, m.slice(0, kayip[1].length));
   for (const [desen, kur, urun] of CEVIRI) {
     const g = desen.exec(d);
     const secilen = g && urunSec(user, g[urun + 1].replace(DOLGU, ' ').replace(/\s+/g, ' ').trim()).satirlar;
