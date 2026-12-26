@@ -24,7 +24,7 @@ test.after(() => sunucu.kapat());
 
 const TAM = {
   kullanildi: true, kase: 'var', imza: 'var', erecete_notu: 'var', tarih_kutusu: 'var', protokol: 'var',
-  brans: 'ayni', diploma: 'ayni', tescil: 'ayni', kase_medula: 'ayni', etiket_tarihi: '2026-12-07', yas_uyumsuz: false
+  brans: 'ayni', diploma: 'ayni', tescil: 'ayni', kase_medula: 'ayni', etiket_tarihi: '2026-12-07', yas_uyumsuz: false, protokol_hasta_no: false, profilaksi_notu: false
 };
 const kontrol = (kagit, ek = {}) => RK.kagitKontrol({ kagit: { ...TAM, ...kagit }, tarih: '2026-12-07', hasta_yas: 34, ...ek });
 const kalem = [{ ad: 'DENEME ŞURUP', etken_madde: 'deneme maddesi' }];
@@ -70,7 +70,7 @@ test('bakılmayan her satır "bakılmadı" bilgisinde yazılır; sonuç bundan d
   assert.equal(n.length, 1);
   assert.equal(n[0].seviye, 'bilgi');
   assert.match(n[0].metin, /bakılmadı: /);
-  for (const ad of ['kaşe', 'imza', 'e-reçete çalışmıyor', 'tarih kutusu', 'protokol numarası', 'branş', 'diploma', 'tescil', 'kaşedeki bilgiler', 'etiketindeki tarih', 'doğum tarihine']) assert.ok(n[0].metin.includes(ad), ad);
+  for (const ad of ['kaşe', 'imza', 'e-reçete çalışmıyor', 'tarih kutusu', 'protokol numarası', 'branş', 'diploma', 'tescil', 'kaşedeki bilgiler', 'etiketindeki tarih', 'doğum tarihine', 'hasta numarasıyla', 'profilaksi notu']) assert.ok(n[0].metin.includes(ad), ad);
   const calis = (kagit, ayar) => RK.kontrolEt({ recete: { tarih: '2026-12-07', tanilar: ['J06.9'], kagit }, kalemler: kalem, kurallar: [], ayar, bugun: '2026-12-07' });
   assert.equal(calis({ kullanildi: true }).sonuc, 'hata_yok');
   assert.equal(calis({ kullanildi: true, imza: 'yok' }).sonuc, 'incele');
@@ -118,7 +118,7 @@ test('kayıt: bulgular döner, yalnız yaş işareti saklanır; doğum tarihi ne
     }
     assert.ok(!metin.includes(DOGUM), `${t} tablosunda doğum tarihi var`);
   }
-  assert.deepEqual(Object.keys(JSON.parse(satir(r.data.id).kagit)).sort(), [...Object.keys(TAM), 'randevu_tarihi', 'protokol_hasta_no', 'profilaksi_notu', 'kullanim_gun'].sort());
+  assert.deepEqual(Object.keys(JSON.parse(satir(r.data.id).kagit)).sort(), [...Object.keys(TAM), 'randevu_tarihi', 'kullanim_gun'].sort());
 });
 
 test('geçersiz ve bilinmeyen girdi reddedilir', async () => {
@@ -253,5 +253,34 @@ test('sürüm 41 veritabanına kâğıt sütunu eklenir; eski kayıt kalır, iki
     }
   } finally {
     temizle();
+  }
+});
+
+test('protokol ve profilaksi satırlarında "bakılmadı" ile "hayır" ayrı durur', async () => {
+  const bakilmadi = (r) => r.data.recete_nedenleri.find((n) => n.seviye === 'bilgi').metin;
+  let r = await gonder({ kase: 'var' });
+  assert.deepEqual([r.data.kagit.protokol_hasta_no, r.data.kagit.profilaksi_notu], [null, null]);
+  assert.match(bakilmadi(r), /hasta numarasıyla.*profilaksi notu/);
+  r = await gonder({ protokol_hasta_no: false, profilaksi_notu: false });
+  assert.deepEqual([r.data.kagit.kullanildi, r.data.kagit.protokol_hasta_no, r.data.kagit.profilaksi_notu], [true, false, false]);
+  assert.doesNotMatch(bakilmadi(r), /hasta numarasıyla|profilaksi notu/);
+});
+
+test('kayıt numarası yalnız rakamdır: düzenleme ve silme başka yazımı kabul etmez', async () => {
+  const id = (await gonder({ imza: 'yok' })).data.id;
+  const yollar = ['/api/recete-kontrol', '/api/recete-kontrol/kurallar', '/api/recete-kontrol/basvuru', '/api/recete-kontrol/tani-sozlugu', '/api/recete-kontrol/dikkat-kurallari'];
+  const govde = { recete_tarihi: yerelGun(), kalemler: kalem };
+  const ilkler = [id];
+  ilkler.push((await eczaci.post(yollar[1], { ad: 'Numara denemesi', anahtar: 'denemol' })).data.id);
+  ilkler.push((await eczaci.post(yollar[2], { tur: 'medula_uyari', baslik: 'Numara denemesi' })).data.id);
+  ilkler.push((await eczaci.post(yollar[3], { kisaltma: 'NUM', icd: 'I10' })).data.id);
+  ilkler.push((await eczaci.post(yollar[4], { ad: 'Numara denemesi', anahtar: 'denemol', soru: 'Soruldu mu?', seviye: 'bilgi' })).data.id);
+  for (const [i, yol] of yollar.entries()) {
+    assert.ok(ilkler[i] > 0, yol);
+    for (const bozuk of [`${ilkler[i]}.0`, `0x${ilkler[i].toString(16)}`, `${ilkler[i]}e0`, `%20${ilkler[i]}`, `+${ilkler[i]}`]) {
+      assert.equal((await eczaci.put(`${yol}/${bozuk}`, govde)).status, 404, `PUT ${yol}/${bozuk}`);
+      assert.equal((await eczaci.del(`${yol}/${bozuk}`)).status, 404, `DELETE ${yol}/${bozuk}`);
+    }
+    assert.equal((await eczaci.del(`${yol}/${ilkler[i]}`)).status, 204, yol);
   }
 });

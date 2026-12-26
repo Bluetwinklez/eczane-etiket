@@ -17,9 +17,9 @@ const nsaii = grup('M01A');
 const asa = grup('N02BA01');
 const DIKKAT_KURALLARI = [
   {
-    kod: 'd-kanama-nsaii', ad: 'Burun kanaması ve ağrı kesici (NSAİİ)', icd: 'R04.0',
+    kod: 'd-kanama-nsaii', ad: 'Burun kanaması ve ağrı kesici (NSAİİ) ya da aspirin', icd: 'R04.0',
     anahtar: [...new Set([...nsaii.madde, ...ALERJI_SINIFLARI.nsaii])].join(', '), atc: [...nsaii.atc, ...asa.atc].join(', '), seviye: 'incele',
-    soru: 'Tanılar arasında burun kanaması var ve bu ilaç ağrı kesici (NSAİİ) grubunda. Kanama açısından uygun olup olmadığı hekime soruldu mu?'
+    soru: 'Tanılar arasında burun kanaması var ve bu ilaç ağrı kesici (NSAİİ) grubunda ya da aspirin (asetilsalisilik asit). Kanama açısından uygun olup olmadığı hekime soruldu mu?'
   },
   {
     kod: 'd-kanama-dekonjestan', ad: 'Burun kanaması ve ağızdan alınan burun açıcı', icd: 'R04.0',
@@ -32,8 +32,8 @@ const DIKKAT_KURALLARI = [
     soru: 'Bu ilaç penisilin grubunda. Hastaya ilaç alerjisi olup olmadığı soruldu mu?'
   },
   {
-    kod: 'd-profilaksi-sure', ad: 'Profilaksi notu ve birden çok günlük kullanım', icd: null, anahtar: null, atc: null, profilaksi: 1, seviye: 'incele',
-    soru: 'Notta profilaksi (koruyucu kullanım) yazıyor, ama ilaç bir günden uzun kullanılacak. Kullanım amacı hekime soruldu mu?'
+    kod: 'd-profilaksi-sure', ad: 'Profilaksi notu ve bir günden uzun kullanım', icd: null, anahtar: null, atc: null, profilaksi: 1, seviye: 'incele',
+    soru: 'Notta profilaksi (koruyucu kullanım) yazıyor, ama kullanım süresi kuraldaki gün sınırını aşıyor. Kullanım amacı hekime soruldu mu?'
   }
 ];
 

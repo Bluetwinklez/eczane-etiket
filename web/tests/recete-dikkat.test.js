@@ -162,3 +162,48 @@ test('yedekle, geri yükle: düzeltilen kural kalır; tablosu olmayan eski yedek
   assert.deepEqual(satirlar().map((k) => k.baslangic_kod), DIKKAT_KURALLARI.map((k) => k.kod));
   assert.ok(satirlar().every((k) => !k.dogrulandi && k.gun_esigi === null));
 });
+
+test('ATC kodu bilinen ilaçta yalnız ATC’ye bakılır: diklofenaklı jel ve göz damlasında burun kanaması sorusu çıkmaz', () => {
+  const soru = (kalem) => sorular(calis({ tanilar: ['R04.0'], kalemler: [kalem] }).kalemler[0].nedenler).length;
+  assert.equal(soru(ilac('diklofenak', 'M02AA15')), 0, 'jel');
+  assert.equal(soru(ilac('diclofenac sodium', 'S01BC03')), 0, 'göz damlası');
+  assert.equal(soru(ilac('diklofenak', 'M01AB05')), 1);
+  assert.equal(soru(ilac('diklofenak')), 1, 'ATC yoksa anahtar kelime');
+});
+
+test('anahtar kelime yalnız tam sözcükle eşleşir', () => {
+  const es = (anahtar, etken_madde, ad = 'DENEME') => RK.kuralEslesir({ anahtar }, { etken_madde, ad });
+  assert.equal(es('profen', 'ibuprofen'), false);
+  assert.equal(es('ketoprofen', 'deksketoprofen'), false);
+  assert.equal(es('iğne', null, 'DENEME İĞNELİK'), false);
+  assert.equal(es('iğne', null, 'DENEME İĞNE 5 ML'), true);
+  assert.equal(es('ibuprofen', 'ibuprofen+psödoefedrin'), true);
+  assert.equal(es('asetilsalisilik asit', 'asetilsalisilik asit, kafein'), true);
+  assert.equal(es('asetilsalisilik asit', 'aspirin'), true);
+});
+
+test('atlanan dikkat kuralları tek bilgi satırıyla söylenir; kâğıt bölümü kullanılmadıysa eklenmez', () => {
+  const bilgi = (ek) => calis(ek).recete_nedenleri.filter((n) => /dikkat soruları bakılmadı/.test(n.metin));
+  const tanisiz = bilgi({ tanilar: [], kagit: { kullanildi: true } });
+  assert.equal(tanisiz.length, 1);
+  assert.equal(tanisiz[0].seviye, 'bilgi');
+  assert.match(tanisiz[0].metin, /\(tanı girilmedi\)/);
+  const kapali = calis({ kagit: { ...TAM, kullanim_gun: 5 }, ayar: { kagit: false } });
+  assert.equal(kapali.sonuc, 'hata_yok', 'sonuç ağırlaşmaz');
+  assert.equal(kapali.recete_nedenleri.length, 1);
+  assert.match(kapali.recete_nedenleri[0].metin, /^Profilaksi.*kapalı/);
+  assert.equal(bilgi({ tanilar: [], kagit: { ...TAM }, ayar: { kagit: false } }).length, 1, 'iki neden tek satır');
+  for (const ek of [{ tanilar: [] }, { tanilar: [], kagit: {} }, { kagit: { kullanildi: true }, ayar: { kagit: false } }, { tanilar: [], kagit: { kullanildi: true }, ayar: { dikkat: false } }, { tanilar: [], kagit: { kullanildi: true }, kurallar: HAZIR.map((k) => ({ ...k, aktif: 0 })) }]) {
+    assert.deepEqual(bilgi(ek), [], JSON.stringify(ek).slice(0, 80));
+  }
+});
+
+test('hazır kural ve ayar yazıları: aspirin adıyla geçer, profilaksi sorusu sayıya bağlı değildir', () => {
+  const nsaii = DIKKAT_KURALLARI.find((k) => k.kod === 'd-kanama-nsaii');
+  assert.match(nsaii.ad, /aspirin/i);
+  assert.match(nsaii.soru, /aspirin/i);
+  const prof = DIKKAT_KURALLARI.find((k) => k.profilaksi);
+  assert.match(prof.ad, /bir günden uzun kullanım/);
+  assert.doesNotMatch(prof.soru, /bir günden/);
+  assert.doesNotMatch(RK.EK_KONTROLLER.dikkat.aciklama, /Tanı ve ilaç birlikte/);
+});

@@ -84,6 +84,7 @@ const KAGIT_SECENEK = {
   ...Object.fromEntries(RK.KAGIT_ALANLARI.ayni_farkli.map((a) => [a, ['ayni', 'farkli']]))
 };
 const KAGIT_TARIH = { etiket_tarihi: 'Hastane etiketindeki tarih', randevu_tarihi: 'Randevu tarihi' };
+// evet/hayır; protokol ve profilaksi satırlarında boş değer "bakılmadı" demektir
 const KAGIT_ISARET = ['kullanildi', 'protokol_hasta_no', 'profilaksi_notu'];
 // yas_uyumsuz ekrana donen bilgidir; istekle degistirilemez, gelirse yok sayilir
 const KAGIT_IZINLI = new Set([...Object.keys(KAGIT_SECENEK), ...Object.keys(KAGIT_TARIH), ...KAGIT_ISARET, 'kullanim_gun', 'dogum_tarihi', 'yas_uyumsuz']);
@@ -102,7 +103,7 @@ function kagitCoz(v, tarih, yas) {
   for (const [a, ad] of Object.entries(KAGIT_TARIH)) k[a] = gun(v[a], ad);
   for (const a of KAGIT_ISARET) {
     if (v[a] != null && typeof v[a] !== 'boolean') hata('Kâğıt reçete işaretleri evet/hayır olmalı');
-    k[a] = v[a] === true;
+    k[a] = a === 'kullanildi' ? v[a] === true : (v[a] ?? null);
   }
   k.kullanim_gun = sayi(v.kullanim_gun, 'Kullanım süresi (gün)', 1, 365, true);
   const dogum = gun(v.dogum_tarihi, 'Doğum tarihi');
@@ -112,7 +113,7 @@ function kagitCoz(v, tarih, yas) {
     if (tarih && yas != null) k.yas_uyumsuz = RK.tarihtekiYas(dogum, tarih) !== yas;
   }
   // Bolumde herhangi bir sey isaretlendiyse kullanilmis sayilir
-  k.kullanildi = k.kullanildi || !!dogum || Object.keys(k).some((a) => a !== 'kullanildi' && k[a] !== null && k[a] !== false);
+  k.kullanildi = k.kullanildi || !!dogum || Object.keys(k).some((a) => a !== 'kullanildi' && k[a] !== null);
   return k.kullanildi ? k : {};
 }
 
@@ -272,9 +273,15 @@ function jsonDizi(ham) {
   }
 }
 
+// Adres ve istekteki kayıt numarası: yalnız rakam ("1e0", "0x1", " 1" kabul edilmez)
+function kimlik(v) {
+  const n = /^\d+$/.test(String(v)) ? Number(v) : 0;
+  return Number.isSafeInteger(n) && n > 0 ? n : null;
+}
+
 function kayitGetir(req, id) {
-  const n = Number(id);
-  if (!Number.isSafeInteger(n) || n < 1) return null;
+  const n = kimlik(id);
+  if (!n) return null;
   return db.prepare('SELECT * FROM recete_kontrolleri WHERE id = ? AND sube_id = ?').get(n, req.user.sube_id) || null;
 }
 
@@ -487,8 +494,8 @@ router.put(
   '/kurallar/:id',
   yonetici,
   hataYakala((req, res) => {
-    const id = Number(req.params.id);
-    const eski = Number.isSafeInteger(id) ? db.prepare('SELECT * FROM recete_kurallari WHERE id = ?').get(id) : null;
+    const id = kimlik(req.params.id);
+    const eski = id ? db.prepare('SELECT * FROM recete_kurallari WHERE id = ?').get(id) : null;
     if (!eski) return res.status(404).json({ error: 'Kural bulunamadı' });
     // Yalnizca ac/kapa istegi: diger alanlara dokunulmaz
     const b = req.body || {};
@@ -507,8 +514,8 @@ router.put(
 );
 
 router.delete('/kurallar/:id', yonetici, (req, res) => {
-  const id = Number(req.params.id);
-  const k = Number.isSafeInteger(id) ? db.prepare('SELECT * FROM recete_kurallari WHERE id = ?').get(id) : null;
+  const id = kimlik(req.params.id);
+  const k = id ? db.prepare('SELECT * FROM recete_kurallari WHERE id = ?').get(id) : null;
   if (!k) return res.status(404).json({ error: 'Kural bulunamadı' });
   // Baslangic kurali silinirse guncellemede geri gelir; kapatilmasi istenir
   if (k.kaynak === 'baslangic') return res.status(409).json({ error: 'Hazır gelen kural silinemez; kapatabilir ya da düzeltebilirsiniz' });
@@ -650,8 +657,8 @@ router.put(
   '/basvuru/:id',
   yonetici,
   hataYakala((req, res) => {
-    const id = Number(req.params.id);
-    const eski = Number.isSafeInteger(id) ? basvuruGetir(id) : null;
+    const id = kimlik(req.params.id);
+    const eski = id ? basvuruGetir(id) : null;
     if (!eski) return res.status(404).json({ error: 'Kayıt bulunamadı' });
     const k = basvuruCoz(req.body, eski);
     db.prepare("UPDATE recete_basvuru SET kod = ?, baslik = ?, metin = ?, dogrulandi = ?, guncelleyen_id = ?, guncelleme = datetime('now') WHERE id = ?").run(k.kod, k.baslik, k.metin, k.dogrulandi, req.user.id, id);
@@ -660,8 +667,8 @@ router.put(
 );
 
 router.delete('/basvuru/:id', yonetici, (req, res) => {
-  const id = Number(req.params.id);
-  const k = Number.isSafeInteger(id) ? basvuruGetir(id) : null;
+  const id = kimlik(req.params.id);
+  const k = id ? basvuruGetir(id) : null;
   if (!k) return res.status(404).json({ error: 'Kayıt bulunamadı' });
   // Hazir kayit silinirse guncellemede geri gelir; duzeltilmesi istenir
   if (k.kaynak === 'baslangic') return res.status(409).json({ error: 'Hazır gelen kayıt silinemez; düzeltebilirsiniz' });
@@ -679,7 +686,7 @@ function evetHayir(v, ad) {
 
 function yardimTablosu(yol, tablo, sira, coz) {
   const SEC = `SELECT t.*, COALESCE(u.ad_soyad, u.kullanici_adi) AS guncelleyen FROM ${tablo} t LEFT JOIN kullanicilar u ON u.id = t.guncelleyen_id`;
-  const getir = (id) => (Number.isSafeInteger(Number(id)) ? db.prepare(`${SEC} WHERE t.id = ?`).get(Number(id)) : null);
+  const getir = (id) => (kimlik(id) ? db.prepare(`${SEC} WHERE t.id = ?`).get(kimlik(id)) : null);
   const govde = (b) => (!b || typeof b !== 'object' || Array.isArray(b) ? hata('Geçersiz istek') : coz(b));
   router.get(yol, (req, res) => res.json({ kayitlar: db.prepare(`${SEC} ORDER BY ${sira}`).all() }));
   router.post(yol, yonetici, hataYakala((req, res) => {

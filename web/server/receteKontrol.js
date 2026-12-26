@@ -42,7 +42,7 @@ const EK_KONTROLLER = {
   },
   dikkat: {
     ad: 'Dikkat soruları',
-    aciklama: 'Tanı ve ilaç birlikte "Dikkat kuralları" bölümündeki bir kurala uyuyorsa hekime ya da hastaya sorulacak soruyu gösterir. Karar vermez; hazır gelen kurallar doğrulanmamıştır.',
+    aciklama: '"Dikkat kuralları" bölümündeki bir kuralın koşulları (tanı, ilaç ya da profilaksi süresi) uyuyorsa hekime ya da hastaya sorulacak soruyu gösterir. Karar vermez; hazır gelen kurallar doğrulanmamıştır.',
     kapatilinca: 'Dikkat soruları gösterilmez; kurallarınız kayıtlı kalır.'
   },
   medula_otomatik: {
@@ -84,15 +84,22 @@ const liste = (m) =>
     .map((x) => x.trim())
     .filter(Boolean);
 
-// Kural ilacla eslesir mi: anahtar kelimelerden biri etken maddede ya da ilac adinda geciyorsa
+// Harf ve rakam disindaki her sey sozcuk sinirdir; basa ve sona bosluk konur ki yalniz tam sozcukler eslessin
+const sozcukler = (m) => ` ${String(m).replace(/[^\p{L}\p{N}]+/gu, ' ').trim()} `;
+
+// Kural ilacla eslesir mi: ilacin ATC kodu biliniyor ve kuralda ATC baslangici varsa yalniz ATC'ye bakilir.
+// Yoksa anahtar kelimelerden biri etken maddede ya da ilac adinda tam sozcuk olarak gecmelidir.
 function kuralEslesir(kural, ilac) {
-  const metin = ` ${katla(`${ilac.etken_madde || ''} ${ilac.ad || ''}`)} `;
-  const etken = etkenSesi(ilac.etken_madde);
+  const atc = liste(kural.atc).map((x) => x.toUpperCase());
+  const kod = String(ilac.atc_kodu || '').toUpperCase();
+  if (kod && atc.length) return atc.some((p) => kod.startsWith(p));
+  const metin = sozcukler(katla(`${ilac.etken_madde || ''} ${ilac.ad || ''}`));
+  const etken = sozcukler(etkenSesi(ilac.etken_madde));
   return liste(kural.anahtar).some((a) => {
     const k = katla(a);
     if (k.length < 3) return false;
     const ses = etkenSesi(a);
-    return metin.includes(k) || (ses.length >= 4 && etken.includes(ses));
+    return metin.includes(sozcukler(k)) || (ses.length >= 4 && etken.includes(sozcukler(ses)));
   });
 }
 
@@ -160,7 +167,8 @@ function kagitKontrol({ kagit, tarih, hasta_yas }) {
     if (kagit[alan] === 'yok') incele(metin);
     else if (kagit[alan] !== 'var') bakilmadi.push(ad);
   }
-  if (kagit.protokol_hasta_no) incele(`Protokol numarası, hastanenin hasta numarasıyla aynı. Protokol numarasının doğru yazılıp yazılmadığını hastaneye sorun. ${DUZELTME}`);
+  if (kagit.protokol_hasta_no === true) incele(`Protokol numarası, hastanenin hasta numarasıyla aynı. Protokol numarasının doğru yazılıp yazılmadığını hastaneye sorun. ${DUZELTME}`);
+  else if (kagit.protokol_hasta_no !== false) bakilmadi.push('protokol numarasının hasta numarasıyla aynı olup olmadığı');
   for (const [alan, ad, uzun] of KAGIT_AYNI) {
     if (kagit[alan] === 'farkli') incele(`${uzun} Medula’daki bilgiden farklı. Hangisinin doğru olduğunu hekime ya da hastaneye sorun.`);
     else if (kagit[alan] !== 'ayni') bakilmadi.push(`${ad} (Medula ile karşılaştırma)`);
@@ -173,6 +181,7 @@ function kagitKontrol({ kagit, tarih, hasta_yas }) {
   if (!kagit.etiket_tarihi) bakilmadi.push('hastane etiketindeki tarih');
   if (kagit.yas_uyumsuz === true) incele(`Reçetede yazan yaş${hasta_yas == null ? '' : ` (${hasta_yas})`}, doğum tarihinden hesaplanan yaşla uyuşmuyor. ${DUZELTME}`);
   else if (kagit.yas_uyumsuz !== false) bakilmadi.push('yaşın doğum tarihine uyup uymadığı');
+  if (kagit.profilaksi_notu == null) bakilmadi.push('profilaksi notu');
   if (kagit.profilaksi_notu && kagit.kullanim_gun == null) bakilmadi.push('ilacın kaç gün kullanılacağı (profilaksi notu var)');
   // Bos birakilan liste "sorun yok" gibi gorunmesin
   if (bakilmadi.length) nedenEkle(nedenler, 'bilgi', `Kâğıt reçetede bakılmadı: ${bakilmadi.join(', ')}.`, null);
@@ -196,16 +205,25 @@ function dikkatKontrol({ kurallar, tanilar, kagit, kalemler }) {
       sure = ` Yazılan süre: ${gun} gün.`;
     }
     const neden = [k.seviye === 'incele' ? 'incele' : 'bilgi', `${k.soru}${sure} (Dikkat kuralı${k.dogrulandi ? '' : ', doğrulanmadı'})`, { id: null, ad: k.ad }];
-    const atc = liste(k.atc).map((x) => x.toUpperCase());
-    if (!k.anahtar && !atc.length) nedenEkle(sonuc.recete, ...neden);
+    if (!k.anahtar && !liste(k.atc).length) nedenEkle(sonuc.recete, ...neden);
     else {
       kalemler.forEach((kalem, i) => {
-        const kod = String(kalem.atc_kodu || '').toUpperCase();
-        if (kuralEslesir(k, kalem) || (kod && atc.some((p) => kod.startsWith(p)))) nedenEkle(sonuc.kalemler[i], ...neden);
+        if (kuralEslesir(k, kalem)) nedenEkle(sonuc.kalemler[i], ...neden);
       });
     }
   }
   return sonuc;
+}
+
+// Atlanan dikkat kurallari sessiz kalmasin. Yalniz kagit bolumu kullanildiysa yazilir: eski ve Medula'dan
+// doldurulan recetelerin sonucu degismez. Seviye her zaman "bilgi"dir.
+function atlananDikkat({ kurallar, tanilar, kagit, kagitAcik }) {
+  if (!kagit || !kagit.kullanildi) return null;
+  const aktif = (kurallar || []).filter((k) => k.aktif);
+  const metinler = [];
+  if (!tanilar.length && aktif.some((k) => liste(k.icd).length && (!k.profilaksi || kagit.profilaksi_notu))) metinler.push('Tanıya bağlı dikkat soruları bakılmadı (tanı girilmedi).');
+  if (!kagitAcik && kagit.profilaksi_notu && aktif.some((k) => k.profilaksi)) metinler.push('Profilaksi dikkat soruları bakılmadı (“Kâğıt reçete” kontrolü kapalı).');
+  return metinler.join(' ') || null;
 }
 
 // recete: { tarih, tanilar[], hasta_yas, hasta_cinsiyet ('K'|'E'|null), rapor: { var, bitis, brans, tanilar[] }, kagit }
@@ -230,6 +248,8 @@ function kontrolEt({ recete, kalemler, kurallar, dikkatKurallari, ayar, bugun })
 
   const dikkat = dikkatKontrol({ kurallar: a.dikkat ? dikkatKurallari : [], tanilar: tumTanilar, kagit: a.kagit ? recete.kagit : null, kalemler });
   receteNedenleri.push(...dikkat.recete);
+  const atlanan = a.dikkat ? atlananDikkat({ kurallar: dikkatKurallari, tanilar: tumTanilar, kagit: recete.kagit, kagitAcik: a.kagit }) : null;
+  if (atlanan) nedenEkle(receteNedenleri, 'bilgi', atlanan, null);
 
   const sonucKalemler = kalemler.map((kalem, sira) => {
     const nedenler = [];

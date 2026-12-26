@@ -8,8 +8,9 @@
   // ---- Tanı ara ----
   const araHtml = () => `<details id="rk-tani-kutu"><summary>Tanı ara (kısaltma ya da hastalık adı)</summary>
       <p class="form-ipucu">Kâğıtta okuduğunuz kısaltmayı ya da hastalık adını yazın. Program yalnız aday gösterir; doğru olanı siz seçersiniz.</p>
+      <label for="rk-tani-ara">Aranacak kısaltma ya da hastalık adı</label>
       <div class="toolbar">
-        <input type="search" id="rk-tani-ara" maxlength="50" placeholder="ör. ÜSYE" aria-label="Tanı ara" />
+        <input type="search" id="rk-tani-ara" maxlength="50" placeholder="ör. ÜSYE" />
         <button type="button" class="secondary" id="rk-tani-ara-dugme">Ara</button>
       </div>
       <div id="rk-tani-adaylar" aria-live="polite"></div>
@@ -54,7 +55,8 @@
       if (!d) return;
       const t = form.elements.tanilar;
       const kodlar = t.value.split(/[\s,;]+/).filter(Boolean);
-      if (!kodlar.some((k) => k.toUpperCase() === d.dataset.taniSec)) t.value = [...kodlar, d.dataset.taniSec].join(', ');
+      if (kodlar.some((k) => k.toUpperCase() === d.dataset.taniSec)) return UI.toast(`${d.dataset.taniSec} reçete tanılarında zaten var`);
+      t.value = [...kodlar, d.dataset.taniSec].join(', ');
       UI.toast(`${d.dataset.taniSec} reçete tanılarına yazıldı`, 'success');
     });
     // Başka reçeteye geçince önceki aramanın adayları kalmaz
@@ -80,7 +82,7 @@
       alanlar: [
         ['kisaltma', 'Kısaltma ya da ad', { zorunlu: true, en: 100, ipucu: 'ör. ÜSYE' }],
         ['aciklama', 'Tanının açık adı', { en: 200 }],
-        ['icd', 'Aday ICD-10 kodları', { zorunlu: true, en: 200, ipucu: 'ör. J06.9' }],
+        ['icd', 'Aday ICD-10 kodları', { zorunlu: true, en: 200, ipucu: 'ör. J06.9, J02.9' }],
         ['dayanak', 'Kaynak', { en: 200, ipucu: 'ör. ICD-10 listesi' }]
       ],
       isaretler: []
@@ -89,7 +91,7 @@
       ad: 'dikkat',
       yol: '/api/recete-kontrol/dikkat-kurallari',
       baslik: 'Dikkat kuralları: hekime ya da hastaya sorulacaklar',
-      aciklama: 'Kuraldaki koşulların hepsi uyunca sonuçta sorunuz görünür. Kural karar vermez. Hazır gelen kurallar genel bilgiden yazıldı ve doğrulanmadı; kısa ürün bilgisiyle karşılaştırıp düzeltin. Gün sınırı boşsa bir günden uzun kullanımda sorar.',
+      aciklama: 'Kuraldaki koşulların hepsi uyunca sonuçta sorunuz görünür. Kural karar vermez. Hazır gelen kurallar genel bilgiden yazıldı ve doğrulanmadı; kısa ürün bilgisiyle karşılaştırıp düzeltin. Profilaksi kurallarında gün sınırı boşsa bir günden uzun kullanımda sorar.',
       bos: 'Dikkat kuralı yok. Eklediğiniz soru, koşula uyan reçetelerin sonucunda görünür.',
       basliklar: ['Kural', 'Soru', 'Ne zaman'],
       hucreler: (k) => [
@@ -101,9 +103,9 @@
         ['ad', 'Kural adı', { zorunlu: true, en: 100 }],
         ['soru', 'Hekime ya da hastaya sorulacak soru', { zorunlu: true, uzun: true, en: 500 }],
         ['seviye', 'Sonuçta nasıl görünsün', { secenekler: [['bilgi', 'Bilgi'], ['incele', 'İncele']] }],
-        ['icd', 'Tanı ICD-10 ile başlıyorsa', { en: 300, ipucu: 'ör. R04.0' }],
+        ['icd', 'Tanı ICD-10 ile başlıyorsa', { en: 300, ipucu: 'ör. R04.0, J45' }],
         ['anahtar', 'Etken madde', { en: 500, ipucu: 'ör. ibuprofen, naproksen' }],
-        ['atc', 'ATC kodu bununla başlıyorsa', { en: 300, ipucu: 'ör. M01A' }],
+        ['atc', 'ATC kodu bununla başlıyorsa', { en: 300, ipucu: 'ör. M01A, N02BA01' }],
         ['gun_esigi', 'Gün sınırı (yalnız profilaksi)', { en: 3, sayi: true }]
       ],
       isaretler: [['profilaksi', 'Yalnız notta profilaksi yazıyorsa sor'], ['aktif', 'Kural açık', true]]
@@ -134,8 +136,9 @@
       kayitlar = d.kayitlar;
       if (!ic.querySelector('[data-yardim-liste]')) {
         ic.innerHTML = `<p class="form-ipucu">${t.aciklama}</p><div data-yardim-liste></div>
-          ${yazabilir ? `<form id="rk-${t.ad}-form"><input type="hidden" name="id" /><div class="form-grid">${t.alanlar.map((a) => alanHtml(t, a)).join('')}${isaretler(t).map(isaretHtml).join('')}</div>
-            <div class="toolbar"><button type="submit" data-yardim-kaydet>+ Kayıt ekle</button><button type="reset" class="secondary">Temizle</button></div></form>` : ''}`;
+          ${yazabilir ? `<div class="toolbar"><button type="button" data-yardim-ac>+ Kayıt ekle</button></div>
+          <form id="rk-${t.ad}-form" hidden><input type="hidden" name="id" /><div class="form-grid">${t.alanlar.map((a) => alanHtml(t, a)).join('')}${isaretler(t).map(isaretHtml).join('')}</div>
+            <div class="toolbar"><button type="submit" data-yardim-kaydet>Kaydı ekle</button><button type="reset" class="secondary">Vazgeç</button></div></form>` : ''}`;
         formTemizle();
       }
       ic.querySelector('[data-yardim-liste]').innerHTML = kayitlar.length
@@ -145,13 +148,20 @@
         : `<div class="empty-state">${t.bos}</div>`;
     }
 
+    // Ekleme formu yalnız "Kayıt ekle" ya da "Düzenle" ile açılır
+    function formAcik(acik) {
+      ic.querySelector('form').hidden = !acik;
+      ic.querySelector('[data-yardim-ac]').closest('.toolbar').hidden = acik;
+    }
+
     // Yeni kayıtta işaretlerin varsayılanı tabloya göre değişir (ör. "Açık")
     function formTemizle() {
       const f = ic.querySelector('form');
       if (!f) return;
       f.elements.id.value = '';
       for (const [ad, , varsayilan] of isaretler(t)) f.elements[ad].checked = varsayilan === true;
-      f.querySelector('[data-yardim-kaydet]').textContent = '+ Kayıt ekle';
+      f.querySelector('[data-yardim-kaydet]').textContent = 'Kaydı ekle';
+      formAcik(false);
     }
 
     kart.addEventListener('toggle', () => {
@@ -165,7 +175,10 @@
     kart.addEventListener('click', UI.kilitli(async (e) => {
       const d = e.target.closest('button');
       if (!d) return;
-      if (d.dataset.yardimDuzenle) {
+      if (d.dataset.yardimAc != null) {
+        formAcik(true);
+        ic.querySelector('form').elements[t.alanlar[0][0]].focus();
+      } else if (d.dataset.yardimDuzenle) {
         const k = kayitlar.find((x) => x.id === Number(d.dataset.yardimDuzenle));
         const f = ic.querySelector('form');
         if (!k || !f) return;
@@ -173,6 +186,7 @@
         for (const [ad] of t.alanlar) f.elements[ad].value = k[ad] ?? '';
         for (const [ad] of isaretler(t)) f.elements[ad].checked = !!k[ad];
         f.querySelector('[data-yardim-kaydet]').textContent = 'Değişikliği kaydet';
+        formAcik(true);
         f.elements[t.alanlar[0][0]].focus();
       } else if (d.dataset.yardimSil) {
         if (!(await UI.confirmSil('Bu kayıt silinsin mi?'))) return;

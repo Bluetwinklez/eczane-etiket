@@ -65,7 +65,7 @@ for (const en of [1366, 390]) {
     await expect(sonuc.locator('.etkilesim.hafif')).toContainText('bakılmadı: “e-reçete çalışmıyor” notu, tarih kutusu, protokol numarası');
     // Doğum tarihi ekranda kalmaz; sonuç kalır ve yeniden kontrolde korunur
     await expect(page.locator('#rk-kagit-dogum_tarihi')).toHaveValue('');
-    await expect(page.locator('#rk-kagit-yas-sonuc')).toHaveText('Son karşılaştırmada yaş uyuşmadı.');
+    await expect(page.locator('#rk-kagit-yas-sonuc')).toHaveText('Son karşılaştırmada yaş eşleşmedi.');
     await page.locator('#rk-yeniden').click();
     await expect(sonuc).toContainText('yazan yaş (34)');
     expect(await tasma(page)).toBeLessThanOrEqual(1);
@@ -119,6 +119,7 @@ test('tanı ara: aday düğmesine basılmadan hiçbir tanı yazılmaz; sözlük 
   await expect(tanilar).toHaveValue('I10');
   await adaylar.getByRole('button', { name: /R04\.0/ }).click();
   await adaylar.getByRole('button', { name: /R04\.0/ }).click();
+  await expect(page.locator('#toast-wrap .toast').filter({ hasText: 'zaten var' }).first()).toBeVisible();
   await expect(tanilar).toHaveValue('I10, R04.0');
   await kutu.fill('zzzz');
   await kutu.press('Enter');
@@ -130,16 +131,20 @@ test('tanı ara: aday düğmesine basılmadan hiçbir tanı yazılmaz; sözlük 
   await page.locator('#rk-tani-kart > summary').click();
   const kart = page.locator('#rk-tani-kart');
   await expect(kart.locator('tr[data-yardim-id]')).toHaveCount(2);
+  await expect(kart.getByLabel('Kısaltma ya da ad')).toBeHidden();
+  await kart.getByRole('button', { name: '+ Kayıt ekle' }).click();
   await kart.getByLabel('Kısaltma ya da ad').fill('DNM');
   await kart.getByLabel('Aday ICD-10 kodları').fill('I10');
-  await kart.getByRole('button', { name: '+ Kayıt ekle' }).click();
+  await kart.getByRole('button', { name: 'Kaydı ekle' }).click();
   const satir = kart.locator('tr', { hasText: 'DNM' });
   await expect(satir).toContainText('Doğrulanmadı');
   await satir.getByRole('button', { name: 'Düzenle' }).click();
   await expect(kart.getByLabel('Aday ICD-10 kodları')).toHaveValue('I10');
+  await expect(kart.getByRole('button', { name: 'Vazgeç' })).toBeVisible();
   await kart.getByLabel(/Doğruladım/).check();
   await kart.getByRole('button', { name: 'Değişikliği kaydet' }).click();
   await expect(satir.locator('.badge')).toHaveText('Doğrulandı');
+  await expect(kart.getByLabel('Kısaltma ya da ad')).toBeHidden();
   await expect(kart.getByLabel('Kısaltma ya da ad')).toHaveValue('');
   await expect(kart.locator('tr[data-yardim-id]')).toHaveCount(3);
   expect(await tasma(page)).toBeLessThanOrEqual(1);
@@ -155,7 +160,7 @@ for (const en of [1366, 390]) {
     await page.locator('#rk-tanilar').fill('R04.0');
     await sayfaSec(page, '#rk-kagit');
     await sayfaSec(page, '#rk-kagit-diger');
-    await page.getByLabel('Notta profilaksi (koruyucu kullanım) yazıyor').check();
+    await page.getByLabel('Notta profilaksi (koruyucu kullanım)').selectOption('evet');
     await page.getByLabel('Kaç gün kullanılacak').fill('5');
     await ilacEkle(page, 'DENEME A', 'ibuprofen');
     await ilacEkle(page, 'DENEME B', 'amoksisilin');
@@ -172,7 +177,7 @@ for (const en of [1366, 390]) {
     const kart = page.locator('#rk-dikkat-kart');
     await expect(kart.locator('tr[data-yardim-id]')).toHaveCount(4);
     await expect(kart.locator('tr[data-yardim-id] .badge.warn')).toHaveCount(4);
-    await expect(kart.getByLabel('Kural açık')).toBeChecked();
+    await expect(kart.getByLabel('Kural açık')).toBeHidden();
     const satir = kart.locator('tr', { hasText: 'Penisilin grubu ve alerji' });
     await satir.getByRole('button', { name: 'Düzenle' }).click();
     await kart.getByLabel('Kural açık').uncheck();
@@ -180,6 +185,8 @@ for (const en of [1366, 390]) {
     await goruntu(page, `dikkat-kurallar-${en}.png`, '#rk-dikkat-kart');
     await kart.getByRole('button', { name: 'Değişikliği kaydet' }).click();
     await expect(satir).toContainText('Kapalı');
+    await expect(kart.getByLabel('Kural açık')).toBeHidden();
+    await kart.getByRole('button', { name: '+ Kayıt ekle' }).click();
     await expect(kart.getByLabel('Kural açık')).toBeChecked();
     await page.locator('#rk-yeniden').click();
     await expect(sonuc).not.toContainText('ilaç alerjisi');
