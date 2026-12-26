@@ -112,7 +112,8 @@ const UI = (function () {
     let perdedeBasladi = true;
     backdrop.addEventListener('mousedown', (e) => { perdedeBasladi = e.target === backdrop; });
     backdrop.addEventListener('click', (e) => {
-      if (e.target === backdrop && perdedeBasladi && !backdrop.dataset.yazildi) closeModal(backdrop);
+      // e.detail > 1: pencereyi açan düğmeye çift tıklamanın ikinci tıklaması perdeye düşer, kapatma sayılmaz
+      if (e.target === backdrop && perdedeBasladi && !backdrop.dataset.yazildi && e.detail <= 1) closeModal(backdrop);
     });
     const yazildi = (e) => {
       if (e.target.type !== 'search') backdrop.dataset.yazildi = '1';

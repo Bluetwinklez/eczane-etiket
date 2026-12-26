@@ -102,7 +102,7 @@
     try { localStorage.setItem(CANLI_TAKIP_ANAHTAR, acik ? '1' : '0'); } catch { /* Depolama kapalı olabilir. */ }
   }
 
-  function rafIzle(container, sayim) {
+  function rafIzle(container, sayim, ozetiYenile) {
     const kutu = container.querySelector('#sayim-raf');
     if (!kutu) return;
     let sekme = 'tumu';
@@ -123,6 +123,11 @@
     let sonSureAlimMs = Date.now();
     let sonSurum = null;
     let cekirdekRef = null;
+    // Telefondan gelen okutma ya da ikinci sayım kararı üstteki başlık özetinde de görünür
+    function baslikKontrol() {
+      if (sayim.durum !== 'acik' || !kutu.isConnected || !veri?.ozet) return;
+      if (['sayilan_urun', 'fazla', 'eksik'].some((k) => sayim.ozet?.[k] !== undefined && sayim.ozet[k] !== veri.ozet[k])) ozetiYenile().catch(() => {});
+    }
 
     function sseKapat() {
       if (kaynak) {
@@ -215,6 +220,7 @@
         import('/mobil/raf-sayim-cekirdek.js')
       ]);
       veri = sonuc;
+      baslikKontrol();
       cekirdekRef = globalThis.EczamRafSayimCekirdek;
       await yukleSktVeIkinci();
       if (kutu.isConnected) ciz(cekirdekRef);
@@ -229,6 +235,7 @@
       }
       const [sonuc, , canli] = await Promise.all(istekler);
       veri = sonuc;
+      baslikKontrol();
       cekirdekRef = globalThis.EczamRafSayimCekirdek;
       if (canli) {
         canliVeri = canli;
@@ -297,15 +304,15 @@
               <tbody>${liste.map((r) => `<tr>
                 <td>${UI.esc(r.ad)}${r.yeniden_sayim ? ` <span class="badge warn">${UI.esc(WebDil.t('↻ Yeniden sayın'))}</span>` : ''}</td>
                 <td>${UI.esc((r.raflar || []).join(', ') || '-')}</td>
-                ${kor ? `<td class="num">${r.ikinci_sayilan ?? 0}</td><td>${UI.esc(r.durum)}</td>
+                ${kor ? `<td class="num">${r.girildi ? r.ikinci_sayilan : '-'}</td><td>${UI.esc(r.durum)}</td>
                   <td class="actions-col">${sayim.durum === 'acik' && r.durum === 'acik'
                     ? `<button type="button" class="secondary" data-ikinci-gir="${r.ilac_id}">Adet gir</button>` : '-'}</td>`
                   : `<td class="num">${r.sistem_stok}</td>
                     <td class="num">${r.birinci_sayim}</td>
-                    <td class="num"><strong>${r.ikinci_sayim}</strong></td>
-                    <td class="num">${r.tur_farki > 0 ? `+${r.tur_farki}` : r.tur_farki}</td>
-                    <td class="num">${r.ikinci_fark > 0 ? `+${r.ikinci_fark}` : r.ikinci_fark}</td>
-                    <td class="num">${UI.tl(r.ikinci_maliyet_farki)}</td>
+                    <td class="num"><strong>${r.girildi ? r.ikinci_sayim : '-'}</strong></td>
+                    <td class="num">${!r.girildi ? '-' : r.tur_farki > 0 ? `+${r.tur_farki}` : r.tur_farki}</td>
+                    <td class="num">${!r.girildi ? '-' : r.ikinci_fark > 0 ? `+${r.ikinci_fark}` : r.ikinci_fark}</td>
+                    <td class="num">${r.girildi ? UI.tl(r.ikinci_maliyet_farki) : '-'}</td>
                     <td>${IKINCI_UYUM_ROZETI[r.uyum] || UI.esc(r.uyum)}</td>
                     <td class="actions-col">
                       ${sayim.durum === 'acik' && r.durum === 'acik'
@@ -313,7 +320,7 @@
                       ${sayim.durum === 'acik' && (r.durum === 'acik' || r.durum === 'tamamlandi')
                         ? ` ${r.yeniden_sayim
                             ? `<button type="button" data-ikinci-yeniden="${r.ilac_id}">${UI.esc(WebDil.t('2. Sayımı Yeniden Başlat'))}</button>`
-                            : `<button type="button" data-ikinci-karar="ikinci" data-ikinci-ilac="${r.ilac_id}">2. Sayımı Esas Al</button>`}
+                            : r.girildi ? `<button type="button" data-ikinci-karar="ikinci" data-ikinci-ilac="${r.ilac_id}">2. Sayımı Esas Al</button>` : ''}
                             <button type="button" class="secondary" data-ikinci-karar="birinci" data-ikinci-ilac="${r.ilac_id}">1. Sayımı Koru</button>`
                         : `<span class="badge muted">${r.karar === 'ikinci' ? '2. sayım esas alındı' : r.karar === 'birinci' ? '1. sayım korundu' : UI.esc(r.durum)}</span>`}
                     </td>`}
@@ -796,7 +803,7 @@
 
     ozetCiz();
     tabloCiz();
-    rafIzle(container, s);
+    rafIzle(container, s, () => ozetiYenile());
 
     const tbody = container.querySelector('#sayim-tbody');
     const geri = container.querySelector('#sayim-once');

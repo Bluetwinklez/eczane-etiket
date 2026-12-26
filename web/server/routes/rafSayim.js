@@ -1453,7 +1453,11 @@ function sayilanSatirlar(sayim) {
              FROM stok_hareketleri h WHERE h.ilac_id = i.id AND h.sube_id = @sube AND h.id > k.hareket_sinir), 0) END`} AS sonraki,
            (SELECT COUNT(*) FROM sayim_karekodlari c WHERE c.sayim_id = k.sayim_id AND c.ilac_id = i.id) AS seri_adet,
            (SELECT COUNT(*) FROM sayim_barkod_okumalari o WHERE o.sayim_id = k.sayim_id AND o.ilac_id = i.id) AS seri_yok_adet,
-           (SELECT MIN(c.skt) FROM sayim_karekodlari c WHERE c.sayim_id = k.sayim_id AND c.ilac_id = i.id) AS en_yakin_skt,
+           (SELECT MIN(skt) FROM (
+             SELECT c.skt FROM sayim_karekodlari c WHERE c.sayim_id = k.sayim_id AND c.ilac_id = i.id
+             UNION ALL
+             SELECT o.skt FROM sayim_barkod_okumalari o WHERE o.sayim_id = k.sayim_id AND o.ilac_id = i.id
+           )) AS en_yakin_skt,
            (SELECT COUNT(*) FROM sayim_duzeltmeleri d WHERE d.sayim_id = k.sayim_id AND d.ilac_id = i.id) AS duzeltme,
            (SELECT GROUP_CONCAT(DISTINCT raf_ad) FROM (
              SELECT b.ad AS raf_ad FROM sayim_karekodlari c JOIN sayim_bolumleri b ON b.id = c.bolum_id
@@ -1462,8 +1466,11 @@ function sayilanSatirlar(sayim) {
              SELECT b.ad AS raf_ad FROM sayim_barkod_okumalari o JOIN sayim_bolumleri b ON b.id = o.bolum_id
                WHERE o.sayim_id = k.sayim_id AND o.ilac_id = i.id AND b.ad IS NOT NULL
            )) AS raflar_metin,
-           (SELECT GROUP_CONCAT(DISTINCT c.parti_no) FROM sayim_karekodlari c
-             WHERE c.sayim_id = k.sayim_id AND c.ilac_id = i.id AND c.parti_no IS NOT NULL AND c.parti_no != '') AS partiler_metin,
+           (SELECT GROUP_CONCAT(parti_no) FROM (
+             SELECT c.parti_no FROM sayim_karekodlari c WHERE c.sayim_id = k.sayim_id AND c.ilac_id = i.id AND c.parti_no != ''
+             UNION
+             SELECT o.parti_no FROM sayim_barkod_okumalari o WHERE o.sayim_id = k.sayim_id AND o.ilac_id = i.id AND o.parti_no != ''
+           )) AS partiler_metin,
            (SELECT COUNT(*) FROM sayim_kontrol_kayitlari kt
              WHERE kt.sayim_id = k.sayim_id AND kt.ilac_id = i.id AND kt.durum = 'acik') AS acik_kontrol,
            s2.durum AS ikinci_sayim_durum,
@@ -2205,6 +2212,7 @@ router.get('/:id/ikinci-sayim', (req, res) => {
   const satirlar = kayitlar.map((r) => {
     const raflar = r.raflar_metin ? r.raflar_metin.split(',').filter(Boolean) : [];
     const yenidenSayim = ikinciBozukMu(r);
+    const girildi = ikinciGirildiMi(r);
     if (kor) {
       // Kör sayımda beklenen miktar, sistem stoğu, birinci sayım ve maliyet farkı kesinlikle sızmaz.
       return {
@@ -2214,6 +2222,7 @@ router.get('/:id/ikinci-sayim', (req, res) => {
         barkod: r.barkod,
         durum: r.durum,
         ikinci_sayilan: r.ikinci_sayilan,
+        girildi,
         okuma_sayisi: r.okuma_sayisi,
         yeniden_sayim: yenidenSayim,
         raflar
@@ -2227,7 +2236,7 @@ router.get('/:id/ikinci-sayim', (req, res) => {
       birinci_sonraki: r.birinci_sonraki,
       ikinci_sonraki: ikinciSonraki,
       alis_fiyati: r.alis_fiyati,
-      durum: r.durum
+      durum: girildi ? 'tamamlandi' : r.durum // açıkça yazılan 0 "bekliyor" sayılmaz
     });
     return {
       id: r.id,
@@ -2240,6 +2249,7 @@ router.get('/:id/ikinci-sayim', (req, res) => {
       sistem_stok: r.guncel_sistem_stok,
       birinci_sayim: r.birinci_sayilan,
       ikinci_sayim: r.ikinci_sayilan,
+      girildi,
       birinci_sonraki: r.birinci_sonraki,
       ikinci_sonraki: ikinciSonraki,
       okuma_sayisi: r.okuma_sayisi,
@@ -2284,9 +2294,9 @@ router.post('/:id/ikinci-sayim/okumalar', (req, res) => {
         UPDATE sayim_ikinci_sayimlar
         SET ikinci_sayilan = ?, ikinci_hareket_sinir = ?, durum = ?,
             tamamlayan_id = CASE WHEN ? = 'tamamlandi' THEN ? ELSE tamamlayan_id END,
-            bitis = CASE WHEN ? = 'tamamlandi' THEN datetime('now') ELSE bitis END
+            bitis = datetime('now')
         WHERE id = ?
-      `).run(sayilan, sonHareket(), hedefDurum, hedefDurum, req.user.id, hedefDurum, gorev.id);
+      `).run(sayilan, sonHareket(), hedefDurum, hedefDurum, req.user.id, gorev.id);
       sayimSurumArtir(sayim.id);
       db.exec('COMMIT');
       canliYayinla(sayim.id);
@@ -2420,6 +2430,9 @@ router.post('/:id/ikinci-sayim/:ilacId/tamamla', (req, res) => {
   res.json({ ilac_id: ilacId, durum: 'tamamlandi', ikinci_sayilan: gorev.ikinci_sayilan });
 });
 
+// Okutulan, elle yazılan (0 dahil) ya da tamamlanan ikinci sayım girilmiş sayılır; yeni başlatılanda hiçbiri yoktur.
+const ikinciGirildiMi = (g) => g.durum === 'tamamlandi' || g.ikinci_sayilan > 0 || g.bitis != null;
+
 // Yetkili kararı: 'ikinci' (2. sayımı esas al — birinciye eklenmez, değiştirir), 'birinci' (1. sayımı koru) veya 'iptal'
 router.post('/:id/ikinci-sayim/:ilacId/karar', requireRole('admin', 'eczaci'), (req, res) => {
   if (!sktFarkAnaliziAcik()) return res.status(404).json({ error: 'SKT ve fark analizi kapalı.', kod: 'SKT_ANALIZI_KAPALI' });
@@ -2462,6 +2475,10 @@ router.post('/:id/ikinci-sayim/:ilacId/karar', requireRole('admin', 'eczaci'), (
     const onceki = kalem?.sayilan ?? gorev.birinci_sayilan;
     let yeniSayilan = onceki;
 
+    if (karar === 'ikinci' && !ikinciGirildiMi(gorev)) {
+      db.exec('ROLLBACK');
+      return res.status(409).json({ error: 'İkinci sayım girilmedi. Önce ikinci sayım adedini girin.', kod: 'IKINCI_SAYIM_GIRILMEDI', ilac_id: ilacId });
+    }
     if (karar === 'ikinci') {
       yeniSayilan = gorev.ikinci_sayilan;
       db.prepare(`
