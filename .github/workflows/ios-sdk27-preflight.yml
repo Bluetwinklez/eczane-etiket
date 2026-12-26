@@ -5,6 +5,7 @@ on:
     paths:
       - '.github/workflows/ios-sdk27-preflight.yml'
       - 'tests/simulator/ios-secici/**'
+      - 'mobil-uygulama/ios/App/**'
   workflow_dispatch:
 
 permissions:
@@ -116,8 +117,10 @@ jobs:
           python3 - "$SDK27_APP/Info.plist" <<'PY'
           import plistlib, sys
           with open(sys.argv[1], "rb") as f:
-              manifest = plistlib.load(f).get("UIApplicationSceneManifest")
-          assert isinstance(manifest, dict) and manifest.get("UISceneConfigurations"), "Derlenen uygulamada sahne yaşam döngüsü yok"
+              info = plistlib.load(f)
+          manifest = info.get("UIApplicationSceneManifest")
+          assert isinstance(manifest, dict) and manifest.get("UIApplicationSupportsMultipleScenes") is False, "Derlenen uygulamada sahne yaşam döngüsü yok"
+          assert not info.get("UIMainStoryboardFile"), "Eski storyboard giriş noktası halen etkin"
           PY
       - name: Simülatör kanıtı
         if: always() && env.SDK27_SIM != ''
