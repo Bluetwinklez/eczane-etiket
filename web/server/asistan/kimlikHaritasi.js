@@ -15,8 +15,8 @@ function kisiler() {
   ];
 }
 
-// Yalnız ön ad ("Nadire'nin", "nadireye", "Zeynebin"). Ad aynı zamanda sıradan bir söz, ürün ya da firma adıysa ancak kişi olduğu
-// yanındaki sözden anlaşılıyorsa gizlenir; "deniz ürünleri", "gül suyu" ve "selçuk ecza" olduğu gibi kalır.
+// Yalnız ön ad ya da soyadı ("Nadire'nin", "nadireye", "Zeynebin"). Ad aynı zamanda sıradan bir söz, ürün ya da firma adı olsa da gizlenir;
+// yalnız ürün ya da firma olduğu yanındaki sözden kanıtlanırsa kalır: "deniz ürünleri", "gül suyu", "selçuk ecza".
 const AD_EKI = /^(?:n?[iu]n(?:ki)?|[ys]?[iu]|[yn]?[ae]|n?[dt][ae](?:n|ki)?|y?l[ae]|l[ae]r[a-z]{0,6}|gil[a-z]{0,6}|c[iu][gm][a-z]{0,4}|s[iu]n[a-z]{0,3})?$/;
 const SIRADAN = new Set(('gul deniz yildiz cicek can umut baris sevgi ozgur savas toprak bahar yagmur gunes nur ipek inci doga ada kaya demir ates duru ece cem alp eren onur guven zafer ferah nazar mutlu sevinc nese ' +
   'huzur derya irmak lale menekse papatya yaprak mavi pembe beyaz altin gumus elmas arzu dilek umit hayat sefa sifa deva asya kumru esin ilham melek gurbet bulut ruzgar kader hakki temel sakin sirin ' +
@@ -25,10 +25,10 @@ const KISI_DEGIL = new Set(('admin yonetici eczaci kasiyer kullanici kalfa stajy
   'perakende pesin nakit veresiye kurum belediye okul site apartman sayin bay bayan sirket yetkili destek teknik').split(' '));
 const UNVAN = /^ ?(?:hanim|bey|abla|abi|teyze|amca|hoca)(?:[a-z]{0,4})(?![a-z])/;
 const YAKINI = /^ (?:kocas|karis|esi|oglu|kizi|annes|babas|kardes|cocug|gelin|damad|torun)[a-z]*/;
-const KISI_ISI = /^ (?:[a-z]+ ){0,2}(?:gel(?:di|ip|mis|ecek)|git(?:ti|mis)|ara(?:di|mis|yacak)|iste(?:di|mis)|sor(?:du|mus)|de(?:di|mis)|kizdi|kustu|bagir[a-z]*|sikayet[a-z]*|odedi|borc[a-z]*|telefon[a-z]*|veresiye[a-z]*)(?![a-z])/;
-// "kaya için", "yıldızlara gidecek": sıradan bir söz de olsa kişiden söz ediliyor olabilir; belirsizlikte gizlenir.
-const KISI_YONU = /^ (?:icin|hakkinda|adina|ailesi[a-z]*|soyadli[a-z]*|kisi[a-z]*)(?![a-z])/;
+const URUN_BAGLAMI = /^ (?:(?:ilac|urun|krem|surup|tablet|hap|kapsul|damla|vitamin|takviye|mineral|sabun|sampuan|losyon|serum|merhem|eksikli[kg]|alerji|ecza|depo|firma)[a-z]*|su|suyu[a-z]*|(?:yag|cay|jel|tuz)[iu]?|sure|sureli?|boylu|vadeli)(?![a-z])/;
+const STOK_SOZU = /^ (?:fiyat|sto[kg]|raf|barkod|miad|miat|kac |var ?mi|\d)/;
 const urunSozu = sorgu("SELECT 1 FROM ilaclar WHERE ' ' || arama_metni || ' ' LIKE ? LIMIT 1");
+const urunSozuYaninda = sorgu("SELECT 1 FROM ilaclar WHERE ' ' || arama_metni LIKE ? LIMIT 1");
 const YUMUSAR = { p: 'b', t: 'd', k: 'g', c: 'c' };
 
 function onAdBulucu(liste, sayfalar) {
@@ -39,12 +39,12 @@ function onAdBulucu(liste, sayfalar) {
     const sozler = adKelimeleri(ad);
     if (sozler.length > 1) for (const s of sozler) if (s.length >= 3 && !KISI_DEGIL.has(s) && !sayfaSozleri.has(s)) adlar.set(s, s);
   }
-  const firmaSozleri = adlar.size ? new Set(db.prepare('SELECT firma_adi AS ad FROM tedarikciler').all().flatMap(({ ad }) => adKelimeleri(ad))) : null;
+  const firmalar = adlar.size ? db.prepare('SELECT firma_adi AS ad FROM tedarikciler').all().map(({ ad }) => ` ${adKelimeleri(ad).join(' ')} `) : [];
   // Dönüş: [{ bas, son, ad }] (son: adın kendisinin bittiği yer; ek yerinde kalır).
   return (metin) => {
     if (!adlar.size) return [];
     const d = duz(metin);
-    return kelimeAyir(metin).flatMap(({ k, bas, son }) => {
+    return kelimeAyir(metin).flatMap(({ k, bas, son }, i, kelimeler) => {
       let ad;
       for (let n = k.length; n >= 3 && !ad; n--) {
         const kok = k.slice(0, n);
@@ -53,9 +53,16 @@ function onAdBulucu(liste, sayfalar) {
         ad = adlar.has(kok) ? kok : ek && [...'ptk'].map((h) => (YUMUSAR[h] === kok.at(-1) ? kok.slice(0, -1) + h : '')).find((a) => adlar.has(a));
       }
       if (!ad) return [];
-      const sonra = d.slice(son).replace(/^['’`´][a-z]{1,6}/, '');
-      const urunMu = urunSozu.get(`% ${ad} %`) || firmaSozleri.has(ad);
-      if ((urunMu || SIRADAN.has(ad)) && !UNVAN.test(sonra) && !YAKINI.test(sonra) && (urunMu || !(KISI_ISI.test(sonra) || KISI_YONU.test(sonra)))) return [];
+      const [once, yan] = [kelimeler[i - 1]?.k, kelimeler[i + 1]?.k];
+      const ikili = [yan && `${ad} ${yan.slice(0, 5)}`, once?.length >= 3 && `${once} ${ad}`].filter(Boolean);
+      const adinda = ikili.some((soz) => urunSozuYaninda.get(`% ${soz}%`) || firmalar.some((f) => f.includes(` ${soz}`)));
+      const urunMu = urunSozu.get(`% ${ad} %`);
+      const sonra = d.slice(son);
+      // Kesme işaretli ya da ekli ad ("Demir'in ilacı", "karanın") kişidir; eksiz söz ancak ürün ya da firma sözüyle yan yanaysa serbesttir.
+      const sozVar = urunMu || SIRADAN.has(ad) || firmalar.some((f) => f.includes(` ${ad} `));
+      const kanitli = k === ad && !/^['’`´]/.test(sonra) && (adinda
+        || (!UNVAN.test(sonra) && !YAKINI.test(sonra) && ((sozVar && URUN_BAGLAMI.test(sonra)) || (urunMu && STOK_SOZU.test(sonra)))));
+      if (kanitli) return [];
       return [{ bas, son: bas + ad.length, ad }];
     });
   };
