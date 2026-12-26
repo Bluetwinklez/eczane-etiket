@@ -4,7 +4,7 @@ const path = require('node:path');
 const os = require('node:os');
 const { isMainThread } = require('node:worker_threads');
 const { DatabaseSync } = require('node:sqlite');
-const { SEMA_SURUMU, db, dbContext, aktarimIzleriniTemizle, aktarimGuncelMiSql, ayarOku, ayarYaz, baslangicReceteKurallari, baslangicBasvuru, baslangicCaprazSatis, depoIadeCariBagiKur } = require('./db');
+const { SEMA_SURUMU, db, dbContext, aktarimIzleriniTemizle, aktarimGuncelMiSql, ayarOku, ayarYaz, baslangicReceteKurallari, baslangicBasvuru, baslangicReceteYardim, baslangicCaprazSatis, depoIadeCariBagiKur } = require('./db');
 const { yerelGun } = require('./zaman');
 const { partileriEsitle } = require('./partiler');
 const { listeMi, adimlariYurut, yerHatasiMi, sinirlar } = require('./yedekAkisi');
@@ -38,6 +38,7 @@ const TABLO_SIRASI = [
   'recete_kontrolleri',
   'recete_kontrol_notlari',
   'recete_basvuru',
+  'recete_tani_sozlugu',
   'capraz_satis_kurallari',
   'sgk_mali_tahsilatlar',
   'its_bildirimleri',
@@ -309,6 +310,7 @@ function geriYukle(tablolar, ayarlar) {
     // Recete kontrol kurallari olmayan eski yedeklerde hazir kurallar yeniden eklenir
     baslangicReceteKurallari();
     baslangicBasvuru();
+    baslangicReceteYardim();
     baslangicCaprazSatis();
     // Iliski butunlugu: kirik baglanti varsa hicbir sey degismeden geri alinir
     const kirik = db.prepare('PRAGMA foreign_key_check').all();

@@ -5,11 +5,12 @@ const { mkdirSync } = require('node:fs');
 const { test, expect, girisYap } = require('./yardimcilar');
 
 const GORUNTU = process.env.ECZAM_TARAMA_KLASORU || '';
-async function goruntu(page, ad) {
+async function goruntu(page, ad, yer) {
   if (!GORUNTU) return;
   mkdirSync(GORUNTU, { recursive: true });
   await page.waitForTimeout(500);
-  await page.screenshot({ path: join(GORUNTU, ad), fullPage: true });
+  if (yer) await page.locator(yer).screenshot({ path: join(GORUNTU, ad) });
+  else await page.screenshot({ path: join(GORUNTU, ad), fullPage: true });
 }
 const tasma = (page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 
@@ -78,3 +79,68 @@ for (const en of [1366, 390]) {
     expect(hatalar).toEqual([]);
   });
 }
+
+test('tanı ara: aday düğmesine basılmadan hiçbir tanı yazılmaz; sözlük düzenlenir', async ({ page, eczam }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const hatalar = await ac(page, eczam);
+  const tanilar = page.locator('#rk-tanilar');
+  await sayfaSec(page, '#rk-tani-kutu');
+  const kutu = page.locator('#rk-tani-ara');
+  const adaylar = page.locator('#rk-tani-adaylar');
+  await kutu.fill('üsye');
+  await kutu.press('Enter');
+  const dugme = adaylar.getByRole('button', { name: /J06\.9/ });
+  await expect(dugme).toBeVisible();
+  await expect(adaylar).toContainText('Doğrulanmadı');
+  await expect(adaylar).toContainText('EK-4/D listesi yüklü değil');
+  await expect(tanilar).toHaveValue('');
+  // Enter aradı, reçeteyi kaydetmedi
+  await expect(page.locator('#rk-liste')).toContainText('Bu süzgece uyan reçete yok');
+  expect(await tasma(page)).toBeLessThanOrEqual(1);
+  await goruntu(page, 'tani-ara-390.png', '#rk-tani-kutu');
+
+  // Tek aday olsa bile seçilmeden kaydedilirse tanı boş kalır ve kâğıt reçetede uyarı çıkar
+  await sayfaSec(page, '#rk-kagit');
+  await page.getByLabel('Hekim imzası').selectOption('var');
+  await ilacEkle(page, 'DENEME ŞURUP', 'deneme maddesi');
+  await kaydet(page);
+  const sonuc = page.locator('#rk-sonuc');
+  await expect(sonuc).toContainText('Tanı girilmedi');
+  await expect(tanilar).toHaveValue('');
+  await expect(adaylar).toBeEmpty();
+
+  await sayfaSec(page, '#rk-tani-kutu');
+  await tanilar.fill('I10');
+  await kutu.fill('epistaksis');
+  await page.locator('#rk-tani-ara-dugme').click();
+  await expect(adaylar.getByRole('button', { name: /R04\.0/ })).toBeVisible();
+  await expect(tanilar).toHaveValue('I10');
+  await adaylar.getByRole('button', { name: /R04\.0/ }).click();
+  await adaylar.getByRole('button', { name: /R04\.0/ }).click();
+  await expect(tanilar).toHaveValue('I10, R04.0');
+  await kutu.fill('zzzz');
+  await kutu.press('Enter');
+  await expect(adaylar).toContainText('Aday bulunamadı');
+  await kaydet(page);
+  await expect(sonuc).not.toContainText('Tanı girilmedi');
+
+  // Sözlük: kayıt ekle, düzelt, doğrula
+  await page.locator('#rk-tani-kart > summary').click();
+  const kart = page.locator('#rk-tani-kart');
+  await expect(kart.locator('tr[data-yardim-id]')).toHaveCount(2);
+  await kart.getByLabel('Kısaltma ya da ad').fill('DNM');
+  await kart.getByLabel('Aday ICD-10 kodları').fill('I10');
+  await kart.getByRole('button', { name: '+ Kayıt ekle' }).click();
+  const satir = kart.locator('tr', { hasText: 'DNM' });
+  await expect(satir).toContainText('Doğrulanmadı');
+  await satir.getByRole('button', { name: 'Düzenle' }).click();
+  await expect(kart.getByLabel('Aday ICD-10 kodları')).toHaveValue('I10');
+  await kart.getByLabel(/Doğruladım/).check();
+  await kart.getByRole('button', { name: 'Değişikliği kaydet' }).click();
+  await expect(satir.locator('.badge')).toHaveText('Doğrulandı');
+  await expect(kart.getByLabel('Kısaltma ya da ad')).toHaveValue('');
+  await expect(kart.locator('tr[data-yardim-id]')).toHaveCount(3);
+  expect(await tasma(page)).toBeLessThanOrEqual(1);
+  await goruntu(page, 'tani-sozluk-390.png', '#rk-tani-kart');
+  expect(hatalar).toEqual([]);
+});

@@ -42,17 +42,38 @@ test('kâğıt kontrol bulgularının bütün cümleleri', () => {
   denetle('ayar', Object.values(RK.EK_KONTROLLER.kagit).join(' '));
 });
 
+test('hazır yardım kayıtları ve tanı cümleleri', () => {
+  const veri = require('../server/receteYardimVeri');
+  for (const k of Object.values(veri).flat()) denetle(k.kod, Object.values(k).join(' '));
+  const eksik = RK.kontrolEt({ recete: { tanilar: [], kagit: { kullanildi: true } }, kalemler: [], kurallar: [] }).recete_nedenleri.map((n) => n.metin).join(' ');
+  assert.match(eksik, /Tanı girilmedi/);
+  denetle('tanı eksik', eksik);
+  for (const y of sunucuUyarilari()) denetle('tanı arama', y);
+});
+
+// Tanı aramasının ekrana giden uyarıları
+const sunucuUyarilari = () => [...oku('server/routes/receteKontrol.js').matchAll(/uyarilar\.push\('([^']+)'\)/g)].map((m) => m[1]);
+
 test('ekran yazıları ve İngilizce karşılıkları', () => {
-  const ekran = betikYazisi('public/js/views/receteKagit.js');
-  denetle('receteKagit.js', ekran);
-  assert.doesNotMatch(ekran, /style=|onclick=/, 'satır içi biçim ya da betik yok');
   const sozluk = oku('public/js/web-dil.js');
   const EN = new Map([...sozluk.matchAll(/^ {4}("(?:[^"\\]|\\.)*"): ("(?:[^"\\]|\\.)*"),?$/gm)].map((m) => [JSON.parse(m[1]), JSON.parse(m[2])]));
-  // Ekranda görünen her yazının İngilizcesi vardır
-  const govde = {};
-  require('node:vm').runInNewContext(oku('public/js/views/receteKagit.js'), { window: govde });
-  const yazilar = govde.ReceteKagit.html().split(/<[^>]*>/).map((x) => x.trim()).filter(Boolean);
-  assert.ok(yazilar.length > 20);
+  const pencere = {};
+  for (const d of ['public/js/views/receteKagit.js', 'public/js/views/receteYardim.js']) {
+    const ekran = betikYazisi(d);
+    denetle(d, ekran);
+    assert.doesNotMatch(ekran, /style=|onclick=/, 'satır içi biçim ya da betik yok');
+    require('node:vm').runInNewContext(oku(d), { window: pencere });
+  }
+  const etiketsiz = (html) => html.split(/<[^>]*>/);
+  // Ekranda görünen her sabit yazının İngilizcesi vardır
+  const yazilar = [
+    ...etiketsiz(pencere.ReceteKagit.html() + pencere.ReceteYardim.araHtml() + pencere.ReceteYardim.kartlarHtml()),
+    ...pencere.ReceteYardim.TABLOLAR.flatMap((t) => [t.baslik, t.aciklama, t.bos, ...t.basliklar, ...t.isaretler.map((x) => x[1]), ...t.alanlar.flatMap(([, ad, o]) => [ad, o.ipucu, ...(o.secenekler || []).map((x) => x[1])])]),
+    ...[...oku('public/js/views/receteYardim.js').matchAll(/>([^<>${}`\n]*[A-Za-zÇĞİÖŞÜçğıöşü]{2}[^<>${}`\n]*)</g)].map((m) => m[1]),
+    ...[...oku('public/js/views/receteYardim.js').matchAll(/placeholder="([^"$]+)"/g)].map((m) => m[1]),
+    ...sunucuUyarilari()
+  ].map((x) => (x || '').trim()).filter(Boolean);
+  assert.ok(yazilar.length > 60);
   for (const y of new Set(yazilar)) {
     assert.ok(EN.has(y), `İngilizcesi yok: ${y}`);
     denetle('İngilizce', EN.get(y));

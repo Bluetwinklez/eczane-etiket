@@ -187,6 +187,10 @@ function kontrolEt({ recete, kalemler, kurallar, ayar, bugun }) {
     else if (gecen > a.recete_gecerlilik_is_gunu) nedenEkle(receteNedenleri, 'incele', `Reçete ${gecen} iş günü önce yazılmış (ayar: en fazla ${a.recete_gecerlilik_is_gunu}); resmi tatilleri ve SUT’taki istisnaları kontrol edin`, null);
   }
   if (a.kagit) receteNedenleri.push(...kagitKontrol({ kagit: recete.kagit, tarih: recete.tarih, hasta_yas: recete.hasta_yas }));
+  // Yalnız elle doldurulan kâğıt reçetede: Medula'dan gelen kayıtlarda tanı zaten yoktur, eski kayıtlar da değişmez
+  if (a.kagit && a.tani && recete.kagit && recete.kagit.kullanildi && !tumTanilar.length) {
+    nedenEkle(receteNedenleri, 'incele', 'Tanı girilmedi. Kâğıtta tanı yazıyorsa "Tanı ara" ile kodunu bulup seçin; yazmıyorsa hekime sorun.', null);
+  }
 
   const sonucKalemler = kalemler.map((kalem) => {
     const nedenler = [];

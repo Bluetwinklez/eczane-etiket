@@ -661,6 +661,86 @@ router.delete('/basvuru/:id', yonetici, (req, res) => {
   res.status(204).end();
 });
 
+// ---- Eczacının düzenlediği yardım tabloları (tanı sözlüğü) ----
+// Yetki ve silme kuralı başvuru kayıtlarıyla aynıdır: herkes görür, admin ve eczacı değiştirir, hazır kayıt silinmez.
+// coz(govde) tablonun sütunlarını doğrulanmış olarak döndürür; sütun adları istekten değil koddan gelir.
+function evetHayir(v, ad) {
+  if (v != null && typeof v !== 'boolean') hata(`${ad} bilgisi evet/hayır olmalı`);
+  return v === true ? 1 : 0;
+}
+
+function yardimTablosu(yol, tablo, sira, coz) {
+  const SEC = `SELECT t.*, COALESCE(u.ad_soyad, u.kullanici_adi) AS guncelleyen FROM ${tablo} t LEFT JOIN kullanicilar u ON u.id = t.guncelleyen_id`;
+  const getir = (id) => (Number.isSafeInteger(Number(id)) ? db.prepare(`${SEC} WHERE t.id = ?`).get(Number(id)) : null);
+  const govde = (b) => (!b || typeof b !== 'object' || Array.isArray(b) ? hata('Geçersiz istek') : coz(b));
+  router.get(yol, (req, res) => res.json({ kayitlar: db.prepare(`${SEC} ORDER BY ${sira}`).all() }));
+  router.post(yol, yonetici, hataYakala((req, res) => {
+    const k = { ...govde(req.body), guncelleyen_id: req.user.id };
+    const alan = Object.keys(k);
+    const id = db.prepare(`INSERT INTO ${tablo} (${alan.join(', ')}) VALUES (${alan.map(() => '?').join(', ')})`).run(...Object.values(k)).lastInsertRowid;
+    res.status(201).json(getir(id));
+  }));
+  router.put(`${yol}/:id`, yonetici, hataYakala((req, res) => {
+    const eski = getir(req.params.id);
+    if (!eski) return res.status(404).json({ error: 'Kayıt bulunamadı' });
+    const k = { ...govde(req.body), guncelleyen_id: req.user.id };
+    db.prepare(`UPDATE ${tablo} SET ${Object.keys(k).map((a) => `${a} = ?`).join(', ')}, guncelleme = datetime('now') WHERE id = ?`).run(...Object.values(k), eski.id);
+    res.json(getir(eski.id));
+  }));
+  router.delete(`${yol}/:id`, yonetici, (req, res) => {
+    const eski = getir(req.params.id);
+    if (!eski) return res.status(404).json({ error: 'Kayıt bulunamadı' });
+    if (eski.kaynak === 'baslangic') return res.status(409).json({ error: 'Hazır gelen kayıt silinemez; düzeltebilirsiniz' });
+    db.prepare(`DELETE FROM ${tablo} WHERE id = ?`).run(eski.id);
+    res.status(204).end();
+  });
+}
+
+yardimTablosu('/tani-sozlugu', 'recete_tani_sozlugu', 't.kaynak, t.kisaltma', (b) => {
+  const kodlar = tanilar(b.icd, 'ICD-10 kodları');
+  if (!kodlar.length) hata('En az bir ICD-10 kodu yazın');
+  return {
+    kisaltma: metin(b.kisaltma, 'Kısaltma', 100, true),
+    aciklama: metin(b.aciklama, 'Açıklama', 200),
+    icd: kodlar.join(', '),
+    dayanak: metin(b.dayanak, 'Kaynak', 200),
+    dogrulandi: evetHayir(b.dogrulandi, 'Doğrulandı')
+  };
+});
+
+// Tanı arama: sözlük kayıtları önce, sonra yüklü EK-4/D listesindeki ICD-10 adları. Yalnız aday döner; hiçbir şey seçilmez.
+const ADAY_SINIRI = 20;
+router.get(
+  '/tani-ara',
+  hataYakala((req, res) => {
+    const ham = tek(req.query.q).trim();
+    if (ham.length > 50) hata('Arama en fazla 50 karakter olabilir');
+    const q = RK.katla(ham);
+    if (q.length < 2) hata('Aramak için en az 2 harf yazın');
+    const kod = /^[A-Z][0-9]{1,2}\.?[0-9]{0,2}$/.test(ham.toUpperCase()) ? ham.toUpperCase().replace('.', '') : '';
+    const uyar = (icd, yazi) => (kod && icd.replace('.', '').startsWith(kod)) || RK.katla(yazi).includes(q);
+
+    const sozluk = db.prepare('SELECT * FROM recete_tani_sozlugu ORDER BY dogrulandi DESC, kaynak, kisaltma').all();
+    const adlar = db.prepare('SELECT icd, MIN(ad) AS ad FROM sgk_ek4d_icd GROUP BY icd ORDER BY icd').all().filter((x) => ICD.test(x.icd));
+    const listeAdi = new Map(adlar.map((x) => [x.icd, x.ad]));
+    const adaylar = new Map();
+    for (const s of sozluk) {
+      for (const icd of RK.liste(s.icd)) {
+        if (adaylar.has(icd) || !uyar(icd, `${s.kisaltma} ${s.aciklama || ''}`)) continue;
+        adaylar.set(icd, { icd, ad: s.aciklama || s.kisaltma, kisaltma: s.kisaltma, liste_adi: listeAdi.get(icd) || null, dayanak: s.dayanak, kaynak: 'sozluk', dogrulandi: !!s.dogrulandi });
+      }
+    }
+    for (const x of adlar) {
+      if (!adaylar.has(x.icd) && uyar(x.icd, x.ad || '')) adaylar.set(x.icd, { icd: x.icd, ad: x.ad || x.icd, kisaltma: null, liste_adi: x.ad, dayanak: 'SUT EK-4/D', kaynak: 'liste', dogrulandi: null });
+    }
+    const uyarilar = [];
+    if (!sozluk.length) uyarilar.push('Tanı sözlüğü boş; kısaltmalar aranamadı. Tanı sözlüğü bölümünden kayıt ekleyebilirsiniz.');
+    if (!adlar.length) uyarilar.push('SGK EK-4/D listesi yüklü değil; yalnız tanı sözlüğünde arandı. Listeyi SUT / ICD-10 sayfasından yükleyebilirsiniz.');
+    const tum = [...adaylar.values()];
+    res.json({ adaylar: tum.slice(0, ADAY_SINIRI), fazla: tum.length > ADAY_SINIRI, sozluk_sayisi: sozluk.length, liste_sayisi: adlar.length, uyarilar });
+  })
+);
+
 // ---- Bekleyen recete numaralarini Medula'dan doldur ----
 // Kaynak 1: daha once Medula'dan alinip satis olarak kaydedilmis receteler (medula_receteler; ag gerekmez).
 // Kaynak 2: Medula baglantisi hazirsa (kullanici bilgileri ve eczane kodu girilmis ya da deneme modu)

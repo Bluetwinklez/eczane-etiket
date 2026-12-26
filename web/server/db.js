@@ -2153,6 +2153,22 @@ db.exec(`
   // SEMA_SURUMU 42: kâğıt reçete kontrol listesi (JSON). Yalnız işaretler ve tarihler durur; ad, TC, doğum tarihi,
   // diploma ve tescil numarası yazılmaz. '{}' = kâğıt bölümü kullanılmadı (eski kayıtlar ve Medula'dan doldurulanlar).
   sutunEkleGerekirse('recete_kontrolleri', 'kagit', "TEXT NOT NULL DEFAULT '{}'");
+  // Tanı sözlüğü: hekimin yazdığı kısaltma → aday ICD-10 kodları (virgülle). Hazır kayıtlar doğrulanmamıştır.
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS recete_tani_sozlugu (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      kisaltma TEXT NOT NULL,
+      aciklama TEXT,
+      icd TEXT NOT NULL,
+      dayanak TEXT,
+      kaynak TEXT NOT NULL DEFAULT 'eczaci' CHECK (kaynak IN ('baslangic', 'eczaci')),
+      baslangic_kod TEXT UNIQUE,
+      dogrulandi INTEGER NOT NULL DEFAULT 0,
+      guncelleyen_id INTEGER REFERENCES kullanicilar(id) ON DELETE SET NULL,
+      guncelleme TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+  `);
+  baslangicReceteYardim();
   // Gorev etiketleri (SGK ret, Rapor bitiyor, ...) ve gorevin acildigi recete kontrolu
   sutunEkleGerekirse('gorevler', 'etiketler', "TEXT NOT NULL DEFAULT '[]'");
   sutunEkleGerekirse('gorevler', 'recete_kontrol_id', 'INTEGER REFERENCES recete_kontrolleri(id) ON DELETE SET NULL');
@@ -3007,6 +3023,13 @@ function baslangicBasvuru() {
   for (const k of require('./receteBasvuru').BASLANGIC) ekle.run(k.tur, k.baslik, k.metin, k.kod);
 }
 
+// Tanı sözlüğünün hazır kayıtları
+function baslangicReceteYardim() {
+  const veri = require('./receteYardimVeri');
+  const tani = db.prepare("INSERT OR IGNORE INTO recete_tani_sozlugu (kisaltma, aciklama, icd, dayanak, kaynak, baslangic_kod) VALUES (?, ?, ?, ?, 'baslangic', ?)");
+  for (const k of veri.TANI_SOZLUGU) tani.run(k.kisaltma, k.aciklama, k.icd, k.dayanak, k.kod);
+}
+
 function baslangicCaprazSatis() {
   const ekle = db.prepare(
     `INSERT OR IGNORE INTO capraz_satis_kurallari (tur, tetik_tur, tetik, urun_anahtar, gerekce, yas_gruplari, kaynak, baslangic_kod)
@@ -3166,4 +3189,4 @@ function bakimiDurdur() {
 }
 if (process.env.ECZAM_VT_BAKIMI !== '0') bakimiBaslat();
 
-module.exports = { SEMA_SURUMU, WAL_TIPIK_BAYT, WAL_YOGUN_BAYT, walBayti, vtDurumu, walBakimi, vtOptimize, bosAlanBakimiGerekli, bosAlanBakimi, bakimiBaslat, bakimiDurdur, aktarimIzleriniTemizle, aktarimGuncelMiSql, baseDb, dbContext, db, hashPassword, verifyPassword, ayarOku, ayarYaz, ayarIstekBaglami, ekstreIzlemeDeposu, baslangicReceteKurallari, baslangicBasvuru, baslangicCaprazSatis, depoIadeCariBagiKur, demoMetinleriniDuzelt: require('./ornekVeri').demoMetinleriniDuzelt };
+module.exports = { SEMA_SURUMU, WAL_TIPIK_BAYT, WAL_YOGUN_BAYT, walBayti, vtDurumu, walBakimi, vtOptimize, bosAlanBakimiGerekli, bosAlanBakimi, bakimiBaslat, bakimiDurdur, aktarimIzleriniTemizle, aktarimGuncelMiSql, baseDb, dbContext, db, hashPassword, verifyPassword, ayarOku, ayarYaz, ayarIstekBaglami, ekstreIzlemeDeposu, baslangicReceteKurallari, baslangicBasvuru, baslangicReceteYardim, baslangicCaprazSatis, depoIadeCariBagiKur, demoMetinleriniDuzelt: require('./ornekVeri').demoMetinleriniDuzelt };

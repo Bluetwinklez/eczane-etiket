@@ -689,6 +689,7 @@
               <div><label for="rk-rapor-brans">Raporu yazan branş</label><input id="rk-rapor-brans" name="rapor_brans" maxlength="100" placeholder="ör. Kardiyoloji" /></div>
               <div><label for="rk-rapor-tanilar">Rapor tanıları</label><input id="rk-rapor-tanilar" name="rapor_tanilar" maxlength="200" placeholder="ör. E11" /></div>
             </div>
+            ${window.ReceteYardim.araHtml()}
             ${window.ReceteKagit.html()}
             <h4 style="margin:12px 0 6px">İlaçlar</h4>
             <div id="rk-kalemler"></div>
@@ -704,9 +705,12 @@
         <details class="card"><summary><b>Kurallar ve genel kontroller</b></summary><div id="rk-kurallar" style="margin-top:10px"></div></details>
         <details class="card" id="rk-cs-form-kart"><summary><b>Reçetesiz müşteri için öneri</b></summary><div id="rk-cs-form" style="margin-top:10px"></div></details>
         <details class="card" id="rk-cs-kural-kart"><summary><b>Çapraz satış kuralları</b></summary><div id="rk-cs-kurallar" style="margin-top:10px"></div></details>
-        <details class="card" id="rk-basvuru-kart"><summary><b>Başvuru: Medula uyarıları ve hangi branş hangi raporu yazar</b></summary><div id="rk-basvuru" style="margin-top:10px"></div></details>`;
+        <details class="card" id="rk-basvuru-kart"><summary><b>Başvuru: Medula uyarıları ve hangi branş hangi raporu yazar</b></summary><div id="rk-basvuru" style="margin-top:10px"></div></details>
+        ${window.ReceteYardim.kartlarHtml()}`;
       window.UrunSecici.kur(container);
       window.ReceteKagit.bagla($('#rk-form'));
+      window.ReceteYardim.araBagla($('#rk-form'));
+      window.ReceteYardim.kartlarBagla(container, durum.yazabilir);
       formDoldur(null);
       await olayBagla();
       basvuruBagla();
