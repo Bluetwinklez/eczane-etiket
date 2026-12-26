@@ -38,7 +38,9 @@ for (const en of [1366, 390]) {
     const hatalar = await ac(page, eczam);
     const kagit = page.locator('#rk-kagit');
     await expect(kagit).not.toHaveAttribute('open', '');
+    await expect(kagit.locator('details[hidden]')).toHaveCount(2);
     await sayfaSec(page, '#rk-kagit');
+    await expect(kagit.locator('details:visible')).toHaveCount(2);
     await expect(kagit.locator('select:visible')).toHaveCount(4);
     await page.locator('#rk-recete-no').fill('KAGIT01');
     await page.locator('#rk-recete-tarihi').fill('2026-12-07');

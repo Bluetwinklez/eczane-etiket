@@ -19,7 +19,7 @@
         ${secim('erecete_notu', '"e-reçete çalışmıyor" notu', VAR_YOK)}
         ${secim('tarih_kutusu', 'Tarih kutusu', [['var', 'Dolu'], ['yok', 'Boş']])}
       </div>
-      <details id="rk-kagit-diger"><summary>Protokol, tarihler, yaş ve kullanım notu</summary>
+      <details id="rk-kagit-diger" hidden><summary>Protokol, tarihler, yaş ve kullanım notu</summary>
         <div class="form-grid">
           ${secim('protokol', 'Protokol numarası', VAR_YOK)}
           ${isaret('protokol_hasta_no', 'Protokol numarası, hastanenin hasta numarasıyla aynı')}
@@ -32,7 +32,7 @@
         </div>
         <p class="form-ipucu">Yaş kontrolü için yukarıdaki "Hasta yaşı" kutusuna kâğıtta yazan yaşı girin. Doğum tarihi yalnız karşılaştırma için kullanılır; sonuçta yaşın uyup uymadığı kalır.</p>
       </details>
-      <details id="rk-kagit-medula"><summary>Medula ekranıyla karşılaştırma</summary>
+      <details id="rk-kagit-medula" hidden><summary>Medula ekranıyla karşılaştırma</summary>
         <p class="form-ipucu">Medula ekranınızdaki bilgiyle kâğıttakini siz karşılaştırın. Numaraları buraya yazmayın; yalnızca aynı mı, farklı mı olduğunu seçin.</p>
         <div class="form-grid">
           ${secim('brans', 'Hekimin branşı', AYNI_FARKLI)}
@@ -65,7 +65,10 @@
 
   // Bölümde bir şey seçilince "Bu bir kâğıt reçete" kendiliğinden işaretlenir
   function bagla(kok) {
-    kok.querySelector('#rk-kagit').addEventListener('change', (e) => {
+    const bolum = kok.querySelector('#rk-kagit');
+    // Bölüm kapalıyken içindeki katlı başlıklar yer tutmaz; yoksa telefonda alt çubuğun altında görünmez bir başlık kalır
+    bolum.addEventListener('toggle', () => bolum.querySelectorAll('details').forEach((d) => (d.hidden = !bolum.open)));
+    bolum.addEventListener('change', (e) => {
       const t = e.target;
       if (!t.dataset.kagit || t.dataset.kagit === 'kullanildi') return;
       if (t.type === 'checkbox' ? t.checked : t.value) alan(kok, 'kullanildi').checked = true;
