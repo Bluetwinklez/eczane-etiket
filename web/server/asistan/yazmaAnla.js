@@ -3,7 +3,7 @@
 const { db } = require('../db');
 const { yerelGun, sqlYerelGun, sqlSaatFarki } = require('../zaman');
 const { urunSec, sonUrun, kelimeler } = require('./urunSec');
-const { AYLAR, AYLAR_TR, duz, kesmesiz, paraCoz, donemCoz, yakinDonem, gunCoz, gunEkle, trGun, kisiBul, firmaBul, sayiOku, SAYI, sayilariCevir, olumsuzluk } = require('./dil');
+const { AYLAR, AYLAR_TR, duz, kesmesiz, paraCoz, donemCoz, yakinDonem, gunCoz, tarihSozleri, gunEkle, trGun, kisiBul, firmaBul, sayiOku, SAYI, GUN_ADI, sayilariCevir, olumsuzluk } = require('./dil');
 
 const YAP = '(?:yap|olsun|ayarla|degistir|guncelle|duzelt|cek|yaz|gir|al|getir)(?:[a-z]{0,6})?';
 // "300000'e çıkar": yön bildiren fiil yalnız varılacak değer yazılıysa kesin değerdir.
@@ -66,6 +66,46 @@ function duzeltmeCoz(asil, onceki) {
   return alan.length === 1 ? `${alan[0][0]} ${g[2]} yap` : null;
 }
 
+// ---- Tarih denetimi: bütün yazma araçları için tek yer ----
+// Cümlede "bugün" dışında bir gün ya da dönem geçiyorsa ve araç onu kayda işlemiyorsa kart açılmaz; yoksa iş sessizce bugüne yazılır.
+const METIN_ARACLARI = new Set(['gorev.ekle', 'not.ekle', 'fatura.not-ekle']);
+const TARIH_ALANI = /^(?:tarih|yeni_tarih|vade_tarihi|ay|gun)$/;
+const TARIHLI_EKRAN = { 'kasa.kapat': ['kasa-kapanisi', 'Kasa Kapanışı'], 'odeme.ekle': ['tedarikciler', 'Tedarikçiler'], 'veresiye.tahsilat': ['veresiye', 'Veresiye'] };
+const KAYIT_ADI = { ilac_id: ['ilaclar', 'ad'], musteri_id: ['musteriler', 'ad_soyad'], tedarikci_id: ['tedarikciler', 'firma_adi'], kampanya_id: ['kampanyalar', 'ad'], gorev_id: ['gorevler', 'baslik'], fatura_id: ['faturalar', 'fatura_no'] };
+// Yazılan ya da seçilen kaydın adındaki söz ("Nisan Kaya", "Pazar Bezi") tarih değildir.
+function kayitSozleri(girdi) {
+  const adlar = Object.entries(girdi).flatMap(([alan, deger]) => (KAYIT_ADI[alan] ? [db.prepare(`SELECT ${KAYIT_ADI[alan][1]} ad FROM ${KAYIT_ADI[alan][0]} WHERE id = ?`).get(deger)?.ad]
+    : typeof deger === 'string' && /^(?:ad|ad_soyad|musteri_adi|urun_adi|baslik|firma_adi|yetkili|kategori)$/.test(alan) ? [deger] : []));
+  return new Set(adlar.filter(Boolean).flatMap((ad) => duz(ad).split(/[^a-z\d]+/)).filter(Boolean));
+}
+// Dönüş: sorulacak yanıt ya da null (kart açılabilir).
+function tarihDenetimi(cumle, islem) {
+  if (METIN_ARACLARI.has(islem.ad)) return null;
+  const m = kesmesiz(cumle);
+  const adSozleri = kayitSozleri(islem.girdi);
+  const sozler = tarihSozleri(m).filter((t) => !t.soz.split(/[^a-z\d]+/).filter(Boolean).every((k) => [...adSozleri].some((a) => k === a || (a.length >= 3 && k.startsWith(a)))));
+  if (!sozler.length) return null;
+  const yazili = sozler.map((t) => `“${m.slice(t.bas, t.son)}”`).join(', ');
+  const gecersiz = sozler.find((t) => t.gecersiz);
+  if (gecersiz) return { yanit: `“${m.slice(gecersiz.bas, gecersiz.son)}” diye bir gün yok; hiçbir kaydı değiştirmedim. Tarihi kontrol edip yeniden yazın.` };
+  const { tarih } = islem.girdi;
+  if (islem.ad === 'gider.ekle') {
+    if (tarih && sozler.every((t) => t.gun === tarih && !t.ileri)) return null;
+    const sozsuz = sozler.reduceRight((a, t) => a.slice(0, t.bas) + a.slice(t.son), m).replace(/\s+/g, ' ').trim();
+    return { yanit: `Gider hangi güne yazılsın? ${yazili} ${sozler.some((t) => t.ileri) ? 'daha gelmedi' : 'tek bir geçmiş günü göstermiyor'}. Günü yılıyla yazın, örneğin “${trGun(gunEkle(yerelGun(), -7))} ${sozsuz}”. Hiçbir kaydı değiştirmedim.`,
+      secenekler: [{ etiket: 'Bugüne yaz', soru: `bugün ${sozsuz}` }], sayfa: 'giderler' };
+  }
+  const alanSayisi = Object.keys(islem.girdi).filter((alan) => TARIH_ALANI.test(alan)).length;
+  if (alanSayisi) {
+    // "20.12.2026 3 ocak nöbet ekle": hangi günün istendiği belli değildir. "28 aralık pazartesi" tek gündür.
+    const gunler = sozler.filter((t, i) => !new RegExp(`^${GUN_ADI}`).test(t.soz) || ![sozler[i - 1], sozler[i + 1]].some((k) => k && /^[ ,]*$/.test(m.slice(Math.min(k.son, t.son), Math.max(k.bas, t.bas)))));
+    return /^(?:nobet|hatirlatma)\./.test(islem.ad) && gunler.length > alanSayisi
+      ? { yanit: `Cümlede birden çok gün geçiyor (${yazili}); hangi günün istendiğini bilemem. Hiçbir kaydı değiştirmedim. Yalnız istenen günü yazın.` } : null;
+  }
+  const [sayfa, ekran] = TARIHLI_EKRAN[islem.ad] ?? [];
+  return { yanit: `Cümlede ${yazili} geçiyor. Bu işi asistandan yalnız bugüne yazabilirim; hiçbir kaydı değiştirmedim. ${ekran ? `Başka bir gün için ${ekran} ekranına bakın; bugün` : 'Bugün'} yapılacaksa cümleyi tarihsiz yazın.`, ...(sayfa && { sayfa }) };
+}
+
 function yazmaAnla(user, cumle, onceki = [], erisir = () => true) {
   // Nezaket sözü ("mümkünse", "zahmet olmazsa") çıkarılır; notun ve görevin metnine dokunulmaz.
   let ham = kesmesiz(cumle);
@@ -96,8 +136,21 @@ function yazmaAnla(user, cumle, onceki = [], erisir = () => true) {
   const digerleri = [];
   // Sonraki parçada ürün yazmıyorsa bir önceki parçanın ürünü alınır.
   const akis = { urun: null, sayim: cikarim && !duzeltilmis };
+  let oncekiTarih = '';
+  let tarihSorusu;
   for (const parca of parcalar) {
     const s = tekIslem(user, parca, onceki, erisir, akis);
+    // Seçenekli soruda da bakılır: seçenek cümlesi tarihi taşımaz, seçilince iş bugüne yazılırdı.
+    let hazir = s;
+    for (let i = 0; i < 3 && hazir?.secenekler?.length; i++) hazir = /\bbugün /.test(hazir.secenekler[0].soru) ? null : tekIslem(user, hazir.secenekler[0].soru, [], erisir, {});
+    const tarihli = tarihSozleri(parca).length ? parca : '';
+    // "dün 200 lira kargo gideri ekle ve 300 lira yemek gideri ekle": ikinci iş de aynı güne mi, belli değildir.
+    const adimlar = [hazir?.islem ?? []].flat();
+    if (!tarihli && oncekiTarih && adimlar.some((i) => /^(?:gider\.ekle|odeme\.ekle|kasa\.kapat|veresiye\.tahsilat)$/.test(i.ad))) {
+      tarihSorusu ??= { yanit: 'Değişikliklerden birinde gün yazıyor, ötekinde yazmıyor. Aynı güne mi yazılacağını bilemem; hiçbir kaydı değiştirmedim. Her birini kendi gününü yazarak ayrı cümleyle isteyin.' };
+    }
+    tarihSorusu ??= adimlar.map((i) => tarihDenetimi(tarihli, i)).find(Boolean);
+    if (!adimlar.some((i) => METIN_ARACLARI.has(i.ad) || /^(?:nobet|rapor|hatirlatma|fatura)\./.test(i.ad))) oncekiTarih = tarihli || oncekiTarih;
     if (!s) digerleri.push(parca);
     else if (s.islem) islemler.push(...[s.islem].flat());
     else notlar.push(s);
@@ -105,6 +158,7 @@ function yazmaAnla(user, cumle, onceki = [], erisir = () => true) {
   if (!islemler.length && !notlar.length) return null;
   if (/\bdegil\b/.test(duz(asil)) && !islemler.some((i) => /^(?:gorev|not)\./.test(i.ad))) return { yanit: 'Cümlede “değil” geçtiği için ne istediğinizden emin olamadım; hiçbir kaydı değiştirmedim. Yapılacak değişikliği yeni değeriyle yazın.' };
   if (kosul && (islemler.some((i) => !/^(?:gorev|not)\./.test(i.ad)) || (!islemler.length && !metinli))) return KOSUL_YANITI;
+  if (tarihSorusu) return tarihSorusu;
   if (!islemler.length) return { ...notlar[0], digerleri };
   // Aynı kaydın aynı bilgisine iki ayrı değer istenmişse seçim yapılmaz; aynısı iki kez yazılmışsa tek kart yeter.
   const degerler = new Map();
@@ -400,16 +454,11 @@ function tekIslem(user, asil, onceki, erisir, akis = {}) {
     const t = tutarBul();
     if (t.cok) return COK_TUTAR;
     if (t.n === undefined) return sor('Giderin tutarını da yazın, örneğin “250 lira kargo gideri ekle”.', null, 'giderler');
-    const gun = gunCoz(d);
-    // "geçen ay", "geçen hafta": gün belli değildir; bugüne yazılmaz.
-    const belirsiz = !gun && /\b(?:gecen|onceki|evvelki) (?:ay|hafta|yil|sene)\w*/.exec(d);
-    if (belirsiz) {
-      if (!erisir('gider.ekle')) return YETKI_YOK;
-      const sozsuz = `${m.slice(0, belirsiz.index)}${m.slice(belirsiz.index + belirsiz[0].length)}`.replace(/\s+/g, ' ').trim();
-      return sor(`Gider hangi güne yazılsın? “${m.slice(belirsiz.index, belirsiz.index + belirsiz[0].length)}” tek bir gün değil. Günü yazın, örneğin “${trGun(gunEkle(yerelGun(), /hafta/.test(belirsiz[0]) ? -7 : /ay/.test(belirsiz[0]) ? -30 : -365))} ${sozsuz}”.`, [['Bugüne yaz', `bugün ${sozsuz}`]], 'giderler');
-    }
-    const aciklama = m.slice(0, t.bas).concat(' ', m.slice(t.son)).replace(/\s+/g, ' ')
-      .split(' ').filter((k) => !/^(?:gider|masraf|odedi[mk]$|ekle|gir|yaz|kaydet|isle|tarih|olarak|diye|icin|bi|bir)/.test(duz(k)) && !(gun && (/^\d/.test(k) || donemCoz(k) || gunCoz('1 ' + k)))).join(' ').trim();
+    // Tek bir geçmiş gün göstermeyen söz ("kasımda", "28 aralıkta") tarihsiz bırakılır; ortak denetim günü sorar.
+    const gunler = tarihSozleri(m);
+    const gun = gunler.length && gunler.every((x) => x.gun === gunler[0].gun && !x.ileri) ? gunler[0].gun : undefined;
+    const aciklama = [...gunler, t].sort((a, b) => b.bas - a.bas).reduce((a, x) => a.slice(0, x.bas) + ' ' + a.slice(x.son), m).replace(/\s+/g, ' ')
+      .split(' ').filter((k) => !/^(?:gider|masraf|odedi[mk]$|ekle|gir|yaz|kaydet|isle|tarih|olarak|diye|icin|bi|bir)/.test(duz(k)) && !(gun && /^\d/.test(k)) && duz(k) !== 'bugun').join(' ').trim();
     const kategori = /\bkira/.test(d) ? 'kira' : /elektrik|dogalgaz|\bsu fatura|internet|telefon/.test(d) ? 'fatura' : /maas|avans/.test(d) ? 'maas' : /vergi|stopaj/.test(d) ? 'vergi' : 'diger';
     return yaz('gider.ekle', { kategori, tutar: t.n, ...(gun && { tarih: gun }), ...(aciklama && { aciklama: buyuk(aciklama) }) });
   }
@@ -611,4 +660,4 @@ function tekIslem(user, asil, onceki, erisir, akis = {}) {
 const ALAN_SOZU = /\b(?:sto[kg]|fiyat|raf|kritik|barkod|kategori|siparis|tasla[kg]|etiket|gorev|not|hedef|kasa|fatura|vade|tahsil|borc|veresiye|gider|masraf|kampanya|odeme|havale|eft|nobet|vardiya|musteri|telefon|numara|dolap|derece|senet)\w*/;
 const odemeYolu = (d) => (/\bnakit|kasadan|elden/.test(d) ? 'nakit' : /\bhavale|\beft|banka/.test(d) ? 'havale' : /\bkart|kredi/.test(d) ? 'kredi_karti' : null);
 
-module.exports = { yazmaAnla };
+module.exports = { yazmaAnla, tarihDenetimi };

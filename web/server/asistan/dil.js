@@ -176,6 +176,53 @@ function gunCoz(metin, { ileri = false } = {}) {
   return null;
 }
 
+// Cümledeki bütün tarih, gün ve dönem sözleri ("bugün" dışında). Yazma cümlesi tek bir geçmiş güne bağlanamıyorsa kayıt açılmaz.
+// gun: sözün gösterdiği tek gün; boşsa söz bir günü göstermez. gecersiz: böyle bir gün yoktur. ileri: gün daha gelmemiştir.
+const YER_EKI = '(?:[dt][ae](?:ki|n|yken)?|[iu]n(?:[dt]?[ae]n?|ki)?|[iu]|y?[ae]|ayi[a-z]{0,6})?';
+function tarihSozleri(metin) {
+  const n = yerelGun();
+  const [yil, ay] = n.split('-').map(Number);
+  const ayda = (y, a, g) => { const gun = ayGunu(y, a, g); return Number(gun.slice(8)) === g ? { gun } : { gecersiz: true }; };
+  const yaziyla = (g, a, y) => {
+    if (y) return ayda(Number(y), a, g);
+    const bu = ayda(yil, a, g);
+    // Yılı yazılmayan ve yakında gelecek olan gün geçen yılın sayılmaz: 26 Aralık'ta "28 aralık" iki gün sonradır.
+    return bu.gun > gunEkle(n, 183) || (bu.gecersiz && a === 1 && g === 29) ? ayda(yil - 1, a, g)
+      // Aralık'ta söylenen "5 ocak" on bir ay öncesi de on gün sonrası da olabilir: yıl sorulur.
+      : bu.gun < gunEkle(n, -300) ? {} : bu;
+  };
+  const kurallar = [
+    ['(20\\d\\d)-(\\d\\d)-(\\d\\d)[a-z]{0,5}', ([, y, a, g]) => (Number(a) > 12 || !Number(a) ? { gecersiz: true } : ayda(Number(y), Number(a) - 1, Number(g)))],
+    ['(\\d{1,2})([./-])(\\d{1,2})\\2(20\\d\\d|\\d\\d)[a-z]{0,5}', ([, g, , a, y]) => (Number(a) > 12 || !Number(a) ? { gecersiz: true } : ayda(Number(y.padStart(4, '20')), Number(a) - 1, Number(g)))],
+    ['(\\d{1,2})(?:[./](\\d{1,2})[dt][ae](?:ki|n)?|/(\\d{1,2}))', ([, g, a, b]) => (Number(a ?? b) > 12 || !Number(a ?? b) ? { gecersiz: true } : yaziyla(Number(g), Number(a ?? b) - 1))],
+    [`(\\d{1,2}) ${AY}[a-z]{0,6}(?: (20\\d\\d)[a-z]{0,3})?(?: gun[a-z]{0,4})?`, ([, g, a, y]) => yaziyla(Number(g), ayNo(a), y)],
+    ['(?:(gecen|gectigimiz|onceki|bu|gelecek|onumuzdeki) )?ayin (\\d{1,2})(?: ?[a-z]{1,6})?', ([, k, g]) => ayda(yil, ay - 1 + ({ gecen: -1, gectigimiz: -1, onceki: -1, gelecek: 1, onumuzdeki: 1 }[k] ?? 0), Number(g))],
+    ['(\\d{1,2}) ?(?:s?[iu]|[iu]?nc[iu]s[iu])n[dt][ae](?:ki|n)?', ([, g]) => ayda(yil, ay - 1, Number(g))],
+    [`${SAYI} gun (?:once|evvel)[a-z]{0,3}`, ([, k]) => ({ gun: gunEkle(n, -sayiOku(k)) })],
+    [`${SAYI} gun sonra[a-z]{0,3}`, ([, k]) => ({ gun: gunEkle(n, sayiOku(k)) })],
+    [`(?:bir ?kac|${SAYI}) (?:gun|hafta|ay|yil|sene)[a-z]{0,3} (?:once|evvel|sonra)[a-z]{0,3}`, () => ({})],
+    ['dunden onceki gun[a-z]{0,4}|evvel[sk]i(?:si)? gun[a-z]{0,4}|onceki gun[a-z]{0,4}', () => ({ gun: gunEkle(n, -2) })],
+    [`(?:gecen|gectigimiz|onceki|evvelki) ${GUN_ADI}(?: gun[a-z]{0,4}|[a-z]{0,4})?`, ([, g]) => ({ gun: gunEkle(n, -(((haftaGunu(n) - GUNLER.indexOf(g) + 6) % 7) + 1)) })],
+    [`(?:gecen|gectigimiz|onceki|evvelki|gelecek|onumuzdeki|oteki|obur|ertesi) (?:${SAYI} )?(?:gun|hafta|ay|yil|sene|aksam|gece|sabah|${AY_ADI}|${GUN_ADI})[a-z]{0,6}`, () => ({})],
+    ['dun(?:ku|un|den|e)?(?: (?:sabah|aksam|gece|oglen)[a-z]{0,4})?', () => ({ gun: gunEkle(n, -1) })],
+    ['yarin(?:ki|dan|a|in)?', () => ({ gun: gunEkle(n, 1) })],
+    ['(?:ay|hafta|yil|sene)(?:in|nin)? ?(?:bas|son|orta)[a-z]{1,7}|haftaya|bu (?:hafta|ay|yil|sene)(?:ki|nin|in)?|gecenlerde|20\\d\\d ?(?:yil[a-z]{0,5}|[dt][ae](?:ki|n)?)', () => ({})],
+    [`${GUN_ADI}(?:leri)?(?: gun[a-z]{0,4}|y?[ai]|n[ai]|nin|ya|[dt][ae]n?|ki)?`, ([, g]) => ({ gun: gunEkle(n, -((haftaGunu(n) - GUNLER.indexOf(g) + 7) % 7)) })],
+    [`${AY}${YER_EKI}(?: ayi[a-z]{0,6})?(?: 20\\d\\d)?`, () => ({})],
+  ];
+  let d = duz(kesmesiz(metin));
+  const bulunan = [];
+  for (const [desen, kur] of kurallar) {
+    d = d.replace(new RegExp(`(?<![a-z\\d.,/-])(?:${desen})(?![a-z\\d])`, 'g'), (soz, ...g) => {
+      bulunan.push({ soz, bas: g.find((x) => typeof x === 'number'), ...kur([soz, ...g]) });
+      return ' '.repeat(soz.length);
+    });
+  }
+  return bulunan.map((t) => ({ ...t, son: t.bas + t.soz.length, ...(t.gun > n && { ileri: true }) })).sort((a, b) => a.bas - b.bas);
+}
+// "31 şubat", "32.12.2026": başka bir döneme çevrilmez, olmadığı söylenir.
+const gecersizTarih = (metin) => { const t = tarihSozleri(metin).find((x) => x.gecersiz); return t ? kesmesiz(metin).slice(t.bas, t.son) : null; };
+
 // Son kelimeye gelebilen ekler: "demirin", "yılmaza", "yılmazdan", "ayşenin", "selçuğa"
 const KISI_EKI = '(?:y?[iu]|n?[iu]n|s?[iu]n[ae]|y?[ae]|n?[dt][ae]n?|y?l[ae]|l[ae]r[a-z]{0,6}|gil[a-z]{0,6}|ki)?';
 const kelimeAyir = (metin) => [...duz(metin).matchAll(/[a-z0-9]+/g)].map((m) => ({ k: m[0], bas: m.index, son: m.index + m[0].length }));
@@ -340,7 +387,33 @@ const YALNIZ_VAZGECME = new RegExp(`^(?:${VAZGECME_DOLGU} )*${VAZGECME}(?: (?:${
 const vazgecmeMi = (metin) => YALNIZ_VAZGECME.test(duz(kesmesiz(metin)).replace(/[^a-z\d ]+/g, ' ').replace(/\s+/g, ' ').trim());
 // Uzun cümlenin içinde de vazgeçildiği kesin olan sözler: "fiyat kartından vazgeçtim", "parolün rafı kalsın istemiyorum".
 const VAZGECILDI = /\b(?:vazgectim|vazgectik|bos ?ver|istemiyorum|istemiyoruz|(?:gerek|luzum) (?:yok|kalmadi))\b/;
-const vazgecildi = (metin) => VAZGECILDI.test(komutKismi(duz(kesmesiz(metin))));
+const vazgecildi = (metin) => VAZGECILDI.test(komutKismi(duz(kesmesiz(metin)))) && !retDegilMi(metin);
+
+// Bekleyen kart varken söylenen ret. Kartı kapatmak hiçbir kaydı değiştirmez; bu yüzden kısa her olumsuz söz ret sayılır.
+const RET_BASI = /^(?:(?:ya|yav|aman|abi|hocam|neyse|tamam|peki) )*(?:hayir|yok|yoo+|olmaz|olmasin|istemem|istemiyoru\w|reddet\w*|reddedi\w*|sakin|dur)(?! satan)(?![a-z\d])/;
+const RET_SOZU = `(?:${VAZGECME}|hayir|yok|yoo+|olma(?:z|sin|di)|ist[ie]mi?yo\\w*|dur|bekle|cayd\\w*|begenmedi\\w|redd?et\\w*|reddedi\\w*|(?:onu |bunu |karti )?(?:sil|kapat|kaldir)(?: gitsin)?|geri cek\\w*|(?:yanlis|hatali|ters)\\w*(?: (?:oldu|olmus|anladin|yazdim))?|dogru degil|o(?:yle)? degil|uygun degil|(?:fikrimi|kararimi) degis\\w*)`;
+const RET_CUMLESI = new RegExp(`^(?:(?:${VAZGECME_DOLGU}|bu|o|bana|sen|bir|sey) )*${RET_SOZU}(?: (?:${RET_SOZU}|${VAZGECME_DOLGU}|bu|o|bana|sen|bir|sey))*$`);
+const SORU_SOZU = /\b(?:m[iu](?:yi[mz]|sin)?|ne|neden|niye|nasil|kac|hangi\w*|nere\w*|kim\w*)\b/;
+// "Gerek yok demedim": söylenen ret geri alınmıştır.
+const retDegilMi = (metin) => /\bvazgecme(?:di[mk]|m)\b/.test(duz(kesmesiz(metin))) || (/\bdeme(?:di[mk]|m|yiz|z)\b|\bdemiyoru[mz]\b/.test(duz(kesmesiz(metin))) && /\b(?:hayir|yok|olmaz|iptal|vazgec\w*|istemi\w*|kalsin)\b/.test(duz(kesmesiz(metin))));
+// En çok bir harf eksik, fazla ya da yanlış; ya da yan yana iki harf yer değiştirmiş.
+function birHarfFarkli(a, b) {
+  if (Math.abs(a.length - b.length) > 1) return false;
+  let i = 0;
+  while (i < a.length && a[i] === b[i]) i++;
+  const kalan = (k, m) => a.slice(i + k) === b.slice(i + m);
+  return kalan(1, 1) || kalan(1, 0) || kalan(0, 1) || (a[i] === b[i + 1] && a[i + 1] === b[i] && kalan(2, 2));
+}
+// 'ret': cümle yalnız ret. 'baslar': retle başlayıp devam ediyor ("hayır, 5 yap"); kart kapanır, kalanı ayrıca okunur.
+function retMi(metin) {
+  if (retDegilMi(metin)) return null;
+  const d = duz(kesmesiz(metin)).replace(/[^a-z\d?]+/g, ' ').replace(/\s+/g, ' ').trim()
+    .replace(/\bvaz gec/g, 'vazgec').split(' ').map((k) => (['vazgectim', 'vazgectik', 'vazgeciyorum', 'vazgec'].some((v) => birHarfFarkli(k, v)) ? 'vazgectim' : k)).join(' ');
+  if (d.includes('?') || SORU_SOZU.test(d)) return null;
+  if (RET_CUMLESI.test(d) || (d.split(' ').length <= 6 && !/\d/.test(d) && /\bvazgectim\b/.test(d))) return 'ret';
+  if (!RET_BASI.test(d)) return null;
+  return d.split(' ').length <= 4 && !/\d/.test(d) ? 'ret' : 'baslar';
+}
 
 // Aynı sorunun gündelik söylenişi, eşleştiricilerin bildiği söze çevrilir. Yalnız soru kalıpları; dışarı giden metni değiştirmez.
 const PARA = '(?:ne kadar|kac (?:para|lira|tl))';
@@ -354,4 +427,4 @@ function gunlukSoru(metin) {
   return yeni === d ? metin : yeni;
 }
 
-module.exports = { sorgu, gunlukSoru, vazgecmeMi, vazgecildi, sayilariCevir, olumsuzluk, AYLAR, AYLAR_TR, duz, kesmesiz, paraCoz, donemCoz, yakinDonem, gunCoz, gunEkle, trGun, adDizini, adlariBul, ekli, adKelimeleri, kelimeAyir, kisiBul, firmaBul, sayiOku, SAYI, musteriler };
+module.exports = { sorgu, gunlukSoru, vazgecmeMi, vazgecildi, retMi, retDegilMi, sayilariCevir, olumsuzluk, AYLAR, AYLAR_TR, duz, kesmesiz, paraCoz, donemCoz, yakinDonem, gunCoz, tarihSozleri, gecersizTarih, gunEkle, trGun, adDizini, adlariBul, ekli, adKelimeleri, kelimeAyir, kisiBul, firmaBul, sayiOku, SAYI, GUN_ADI, musteriler };

@@ -201,9 +201,13 @@ test('132, 135, 136 ve 180: çok adımlı istek tek grup kartıdır; yazıyla on
   const yazili = await sor('E', CUMLE, { rol: 'asistan', metin: kart.yanit }, 'hepsini onayla');
   assert.equal(yazili.tamamlananlar, undefined);
   assert.deepEqual({ ...say() }, once);
-  const kapanan = await sor('E', CUMLE, { rol: 'asistan', metin: kart.yanit }, 'vazgeçtim');
-  assert.equal(kapanan.kartlarKapandi, true);
+  // "Onay alamam" denince kart da kapanır: yanıt ile kartın durumu çelişmez.
+  assert.equal(yazili.kartlarKapandi, true);
   assert.equal((await onayla('E', kart)).status, 404);
+  const ikinciKart = await sor('E', CUMLE);
+  const kapanan = await sor('E', CUMLE, { rol: 'asistan', metin: ikinciKart.yanit }, 'vazgeçtim');
+  assert.equal(kapanan.kartlarKapandi, true);
+  assert.equal((await onayla('E', ikinciKart)).status, 404);
 
   const ikili = await sor('E', 'parolün rafını a5 yap ve majeziğin rafını c4 yap');
   assert.equal(ikili.onaylar?.length, 2, JSON.stringify(ikili));

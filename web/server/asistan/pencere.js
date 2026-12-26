@@ -9,12 +9,12 @@ const { degeriGizle, saglayiciDegeriGizle, saglayiciRaporu, kisiselSoruMu, muste
 const { girdiDogrula, pencereKaydiOlustur, kartDogrula, katla, yazimFarki, bugun, SAYFALAR, SOHBET_ARACLARI } = require('./aracKaydi');
 const { izinleriOku, serbestSohbetOku } = require('./izinler');
 const { takipCumlesi } = require('./okumaAnla');
-const { anlayis, genisYaniti, guvenliNeden } = require('./anlayis');
+const { anlayis, genisYaniti, guvenliNeden, tarihDenetimi } = require('./anlayis');
 const { degisiklikIsteniyorMu, bekleyenTeklifiOnayliyorMu, hedefSoyleniyorMu, yanitKusuru } = require('./yanitDenetimi');
 const { genelAraclar, disNeden } = require('./genelAraclar');
 const { kimlikHaritasi, YER } = require('./kimlikHaritasi');
 const { GENIS } = require('./genisOkuma');
-const { duz, kesmesiz, donemCoz, firmaBul, gunlukSoru } = require('./dil');
+const { duz, kesmesiz, donemCoz, firmaBul, gunlukSoru, retMi, retDegilMi } = require('./dil');
 
 const ADIM_SINIRI = 8;
 const kayit = pencereKaydiOlustur();
@@ -1275,6 +1275,7 @@ async function serbestSohbet({ user, ip, mesajlar, client, disKotaAl, yetkiyiDog
     const kart = akis.calistir(baglam, ad, girdi, kayit);
     akis.vazgec(baglam, kart.onayKimligi);
     if (!hedefSoyleniyorMu({ ad, hedef: kart.hedef, sozler: [teklif ?? sonSoz], urunIsi: Boolean(girdi.ilac_id) })) throw Object.assign(new Error('Bu kayıt kullanıcının son mesajında geçmiyor.'), { status: 403, sabit: true });
+    if (tarihDenetimi(teklif ?? sonSoz, { ad, girdi })) throw Object.assign(new Error('Cümledeki gün bu kayda işlenemez. Kaydı önerme; hangi güne yazılacağını kullanıcıya sor.'), { status: 409, sabit: true });
     oneriler.push({ ad, girdi });
     return kart;
   } }).filter((a) => !a.yazma || kartOlur);
@@ -1402,8 +1403,27 @@ async function openaiSohbeti({ istemci, bilgi, sistem, gidecek, araclar, calisti
 }
 
 // serbest: yönetici izni açık, anahtar var ve istek yerel kalmak istemiyor (rota karar verir; burada yeniden denetlenir).
-async function pencereyeSor(istek) {
+const DEGISMEDI = /Yazıyla onay alamam|değiştirmedim|değiştirilmedi|dokunmadım|değişmedi\b|yapılmadı\b/;
+const KART_KAPANDI = 'Bekleyen kart kapatıldı.';
+
+// Kart ile yanıt çelişmez: ret sözünde ve "değiştirmedim" diyen her yanıtta kullanıcının bekleyen kartları kapanır.
+async function kartlaUyumluYanit(istek) {
+  const { akis, baglam, mesajlar, eski, onayDestekli } = istek;
+  const son = mesajlar?.at(-1);
+  if ((eski && !onayDestekli) || son?.role !== 'user') return soruyuYanitla(istek);
+  if (retDegilMi(son.content)) return { yanit: 'Anladım, vazgeçmediniz. Bekleyen kart varsa olduğu gibi duruyor; uygulamak için karttaki “Onayla” düğmesine dokunun.' };
+  const ret = retMi(son.content);
+  let kapanan = ret && akis.hepsindenVazgec(baglam);
+  if (kapanan && ret === 'ret') return { yanit: 'Vazgeçildi. Bekleyen kart kapatıldı; hiçbir kayıt değişmedi.', kartlarKapandi: true };
   const cevap = await soruyuYanitla(istek);
+  if (!cevap.onaylar && !cevap.tamamlananlar && DEGISMEDI.test(cevap.yanit ?? '')) kapanan = akis.hepsindenVazgec(baglam) || kapanan;
+  if (!kapanan) return cevap;
+  if (/^Yazıyla onay alamam/.test(cevap.yanit ?? '')) return { yanit: 'Yazıyla onay alamam. Bekleyen kart kapatıldı, hiçbir kayıt değişmedi. Değişikliği yeniden yazın, sonra karttaki “Onayla” düğmesine dokunun.', kartlarKapandi: true };
+  return { ...cevap, kartlarKapandi: true, ...(!cevap.onaylar && !/kapatıldı/.test(cevap.yanit ?? '') && { yanit: `${KART_KAPANDI} ${cevap.yanit ?? ''}`.trim() }) };
+}
+
+async function pencereyeSor(istek) {
+  const cevap = await kartlaUyumluYanit(istek);
   if (cevap.saglayiciBekleme) return cevap;
   const { tablo, ...kalan } = cevap;
   // Telefon ve eski istemciler tabloyu metin içinde gösterir.

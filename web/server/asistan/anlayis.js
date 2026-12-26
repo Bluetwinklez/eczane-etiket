@@ -4,7 +4,7 @@ const { db } = require('../db');
 const { urunAra } = require('./aracKaydi');
 const { GENIS, tl } = require('./genisOkuma');
 const { yasakBul } = require('./yasaklar');
-const { yazmaAnla } = require('./yazmaAnla');
+const { yazmaAnla, tarihDenetimi } = require('./yazmaAnla');
 const { okumaAnla } = require('./okumaAnla');
 const { yardimBul } = require('./yardimBilgisi');
 const { vazgecmeMi, vazgecildi, duz, kesmesiz, donemCoz, gunCoz, trGun } = require('./dil');
@@ -247,4 +247,4 @@ function anlayis({ user, kayit, akis, baglam, araciCalistir, kartlariHazirla, ka
   return { once, sonra };
 }
 
-module.exports = { anlayis, genisYaniti, guvenliNeden };
+module.exports = { anlayis, genisYaniti, guvenliNeden, tarihDenetimi };
