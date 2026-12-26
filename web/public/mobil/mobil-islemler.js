@@ -1653,6 +1653,7 @@ window.EczamEklenti = (M) => {
     'Fatura taslaklarını çevrimdışı kullanmak için Fatura Tara ekranını bağlantı varken açın.');
   let bekleyenFaturaIslemi;
   let arkaPlanTarama;
+  let arkaPlandaBekleyen = false;
   // Arka planda mükerrer diye reddedilen paket: Fatura Tara açılınca mevcut fatura düğmesiyle söylenir
   let reddedilenMukerrer = null;
   function bekleyenFaturalariGonder() {
@@ -1670,14 +1671,18 @@ window.EczamEklenti = (M) => {
       if (ekranAcik() || faturaTaslagi) return;
       const kayit = await depo.oku('tarama');
       const gonderim = kayit?.sonGonderim;
+      arkaPlandaBekleyen = Boolean(gonderim);
       if (!gonderim || !await faturaOturumunuDogrula(depo) || ekranAcik() || faturaTaslagi) return;
       const yanit = await window.FaturaGonderim.gonder(gonderim.govde, gonderim.anahtar, { signal: istek.signal });
       const sonuc = await yanit.json().catch(() => null);
       if (yanit.ok && Number.isInteger(sonuc?.id) && sonuc.id > 0) {
+        arkaPlandaBekleyen = false;
         await depo.taramayiTamamla(gonderim.anahtar);
         if (depo.etkin()) toast('Bekleyen fatura gönderildi');
       } else {
         const ret = window.FaturaIslemleri.gonderimHatasi(yanit.status, sonuc);
+        // Sunucunun kesin reddi aralıklı denenmez; paket Fatura Tara açılınca gösterilir
+        if (yanit.status < 500 && yanit.status !== 429) arkaPlandaBekleyen = false;
         if (!ret.faturaId) return;
         await depo.taramayiTamamla(gonderim.anahtar);
         reddedilenMukerrer = { ...ret, kim: kisi };
@@ -1689,9 +1694,23 @@ window.EczamEklenti = (M) => {
       faturaKalemIstekleri.delete(istek);
       bekleyenFaturaIslemi = null;
       arkaPlanTarama = null;
+      if (arkaPlandaBekleyen) faturaYoklama.planla();
     });
+    return bekleyenFaturaIslemi;
   }
   M.oturumHazir?.push(bekleyenFaturalariGonder);
+  // Wi-Fi açık kalıp yalnız bilgisayar kapanınca 'online' olayı gelmez: sırada gönderim varsa aralıklı yeniden denenir,
+  // telefon ekranı yeniden görününce hemen denenir
+  const faturaYoklama = gorunurYoklama({
+    etkin: () => Boolean(oturum.kullanici) && (faturaTaslagi ? Boolean(faturaTaslagi.sonGonderim) : arkaPlandaBekleyen),
+    bekle: (n) => Math.min(20000 * 2 ** Math.min(n, 4), 300000),
+    calis: async () => {
+      try {
+        if (faturaTaslagi) await faturaBaglaninca?.();
+        else await bekleyenFaturalariGonder();
+      } finally { faturaYoklama.planla(); }
+    }
+  });
   // Android seçilen dosyayı ikinci kez okutmaz (NotReadableError): baytlar bir kez okunur, sonrası hep bu kopyadandır
   const dosyaKopyasi = async (d) => new File([await d.arrayBuffer()], d.name, { type: d.type, lastModified: d.lastModified });
   function blobBase64(blob) {
@@ -3630,6 +3649,7 @@ window.EczamEklenti = (M) => {
             taslak.listeYenile?.();
           } else {
             taslagiYenile();
+            if (taslak.sonGonderim) faturaYoklama.planla();
           }
         }
       }

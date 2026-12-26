@@ -496,7 +496,9 @@ function tutarsizAlanlar({ baslik, kalemler = [] }) {
         if (Math.abs(t - kurus(d.matrah)) > TOL) ekle('kdv_dilimleri', `%${d.oran} satırlarının toplamı (${lira(t)} TL) o orandaki matrahla (${lira(kurus(d.matrah))} TL) tutmuyor.`);
       }
     }
-  } else if (kharic !== null && kdv !== null && toplam !== null && Math.abs(kharic + kdv - toplam) > TOL) {
+  }
+  // Oran satırlarında matrah yazmıyorsa ("Hesaplanan KDV (%10) 45,25") yukarıdaki toplam denetimi çalışmaz; başlık yine karşılaştırılır
+  if (!dilimler.some((d) => d.matrah !== null) && kharic !== null && kdv !== null && toplam !== null && Math.abs(kharic + kdv - toplam) > TOL) {
     ekle('toplam', `KDV hariç toplam ile KDV'nin toplamı (${lira(kharic + kdv)} TL) genel toplamla (${lira(toplam)} TL) tutmuyor.`);
   }
   if (var_(baslik.vade_gunu) && baslik.tarih && baslik.vade_tarihi) {

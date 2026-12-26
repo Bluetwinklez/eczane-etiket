@@ -116,7 +116,7 @@ function etiketDegeri(deger) {
 }
 
 // Okunan metinden (OCR, fatura notu) ödeme şeklini çıkarır. Bulamazsa null.
-function metindenOdemeSekli(metin) {
+function metindenOdemeSekli(metin, toplam = null) {
   const orijinal = String(metin ?? '').slice(0, 200000);
   if (!orijinal.trim()) return null;
   const k = katla(orijinal);
@@ -131,13 +131,18 @@ function metindenOdemeSekli(metin) {
     const g = tarihMetniCoz(x.replace(/\s*([./-])\s*/g, '$1').replace(/\s+/g, '.'));
     return g && g >= '2000-01-01' && g <= '2099-12-31' ? g : null;
   };
+  const vadeEslesmeleri = [...k.matchAll(new RegExp(`\\bvade\\s*[:=\\-|]?\\s*${TARIH}(?:\\s*\\|?\\s*(\\d[\\d.]*,\\d{2})(?!\\d))?`, 'g'))];
+  const satirlar = vadeEslesmeleri.map((x) => ({ x, vade: vadeCoz(x[1]), tutar: x[2] })).filter((s) => s.vade);
+  // Tek ödemede satır vadesinin tutarı fatura toplamına eşittir; o zaman ortalama vade aynı gün olmalıdır, farklıysa yanlış okunmuştur
+  const odenen = satirlar.find((s) => s.tutar && Math.round(Number(s.tutar.replace(/\./g, '').replace(',', '.')) * 100) === Math.round(Number(toplam) * 100));
+  if (Number(toplam) > 0 && odenen && satirlar.every((s) => s.vade === odenen.vade || /ortalama\s*$/.test(k.slice(Math.max(0, s.x.index - 12), s.x.index)))) {
+    return sonuc({ odeme_sekli: 'vadeli', vade: odenen.vade }, odenen.x);
+  }
   m = new RegExp(`ortalama\\s*vade(?:\\s*tarihi)?\\s*[:=\\-|]?\\s*${TARIH}`).exec(k);
   if (m) {
     const vade = vadeCoz(m[1]);
     if (vade) return sonuc({ odeme_sekli: 'vadeli', vade }, m);
   }
-  const vadeEslesmeleri = [...k.matchAll(new RegExp(`\\bvade\\s*[:=\\-|]?\\s*${TARIH}`, 'g'))];
-  const satirlar = vadeEslesmeleri.map((x) => ({ x, vade: vadeCoz(x[1]) })).filter((s) => s.vade);
   if (satirlar.length) {
     const enGec = satirlar.reduce((a, b) => (b.vade > a.vade ? b : a));
     const r = sonuc({ odeme_sekli: 'vadeli', vade: enGec.vade }, enGec.x);
@@ -221,7 +226,7 @@ function ubldenOdemeSekli(odeme, tarih = null) {
 // Dönüş: { odeme_sekli, kaynak, dayanak, vade_tarihi, arac }
 // kullanici_vadesi: kullanıcının elle yazdığı vade (her şeyden önce gelir). Metinde açık vade tarihi (ortalama vade, satır vadesi)
 // bulunduysa başlıktan okunan vadeden önce gelir.
-function odemeSekliBelirle({ ubl = null, metin = null, tarih = null, belge_vadesi: belgeVadesi = null, kullanici_vadesi: kullaniciVadesi = null, tedarikci = null } = {}) {
+function odemeSekliBelirle({ ubl = null, metin = null, tarih = null, belge_vadesi: belgeVadesi = null, kullanici_vadesi: kullaniciVadesi = null, tedarikci = null, toplam = null } = {}) {
   const fTarih = gecerliGun(tarih) ? tarih : null;
   const belgeVade = gecerliGun(belgeVadesi) ? belgeVadesi : null;
   const ted = tedarikci || {};
@@ -230,7 +235,7 @@ function odemeSekliBelirle({ ubl = null, metin = null, tarih = null, belge_vades
   const u = ubldenOdemeSekli(ubl, fTarih);
   if (u) [bulgu, kaynak] = [u, 'ubl'];
   if (!bulgu) {
-    const t = metindenOdemeSekli(metin);
+    const t = metindenOdemeSekli(metin, toplam);
     if (t) [bulgu, kaynak] = [t, 'ocr'];
   }
   if (!bulgu && belgeVade && (!fTarih || belgeVade > fTarih)) {
