@@ -72,3 +72,24 @@ test('sonuç raporu tek menüden PDF ve Excel olarak iner; menü iptal edilen sa
   await expect(menu).toHaveCount(0);
   expect(hatalar).toEqual([]);
 });
+
+test('adedi elle yazılan cihaz ÜTS karşılaştırmasında "lot okunmadı" notuyla eşleşir', async ({ page, eczam }) => {
+  await girisYap(page.request, eczam);
+  const urun = await (await page.request.post(eczam.base + '/api/ilaclar', { data: { ad: 'Elle Cihaz', barkod: CIHAZ, urun_tipi: 'medikal', alis_fiyati: 10, satis_fiyati: 15 } })).json();
+  const sayim = await (await page.request.post(eczam.base + '/api/sayimlar', { data: { tur: 'karekod' } })).json();
+  const url = `${eczam.base}/api/sayimlar/${sayim.id}`;
+  expect((await page.request.put(url + '/kalemler', { data: { ilac_id: urun.id, sayilan: 10 } })).status()).toBe(200);
+  expect((await page.request.post(url + '/uts-karsilastir', { data: { metin: `Ürün No;Lot No;Adet\n${CIHAZ};LB;10` } })).status()).toBe(200);
+  await page.goto(eczam.base + '/#sayim');
+  await page.getByRole('button', { name: 'Devam Et' }).first().click();
+  const sonuc = page.locator('#sayim-uts-sonuc');
+  await expect(sonuc.getByText('Eşleşen 1 üründe lot okunmadı; yalnız ürün toplamı karşılaştırıldı.')).toBeVisible();
+  const grup = sonuc.locator('details').filter({ hasText: 'Eşleşen · 1' });
+  await grup.locator('summary').click();
+  const satir = grup.getByRole('row').nth(1);
+  await expect(satir).toContainText('Lot okunmadı, yalnız ürün toplamı karşılaştırıldı');
+  await expect(satir).toContainText('ÜTS’deki lot/seri: LB');
+  await expect(satir.getByRole('cell').nth(2)).toHaveText('10');
+  await expect(satir.getByRole('cell').nth(3)).toHaveText('10');
+  await expect(sonuc.getByText(/ÜTS’de var, sayımda yok · 0/)).toBeVisible();
+});

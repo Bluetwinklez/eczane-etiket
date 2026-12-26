@@ -10,7 +10,7 @@ const { sktDurumu } = require('../sayimKarsilastir');
 const { gecerliGun, yerelGun } = require('../zaman');
 const { gtinAnahtar } = require('../its');
 const { itsListesiCoz } = require('./its');
-const { utsListesiCoz, utsKiyasla } = require('../utsStokKiyas');
+const { utsListesiCoz, utsKiyasla, lotsuzuUrunleKiyasla, lotsuzNotu } = require('../utsStokKiyas');
 const { sendCsv } = require('../export');
 const { URUN_TIPLERI, URUN_SINIRLARI: SINIRLAR } = require('../sabitler');
 
@@ -557,7 +557,7 @@ function utsKarsilastir(sayim, { kayitlar, gtin_disi: gtinDisi }) {
     if (tipler.get(k.ilac_id) === 'medikal' || utste.has(k.gtin)) raf.push(k);
     else if (!k.ilac_id) bilinmeyen += k.adet;
   }
-  return { ...utsKiyasla(raf, liste, (gtin) => katalog.get(gtin)?.ad || null), kapsam_disi: kayitlar.length - liste.length, bilinmeyen, gtin_disi: gtinDisi };
+  return { ...lotsuzuUrunleKiyasla(utsKiyasla(raf, liste, (gtin) => katalog.get(gtin)?.ad || null)), kapsam_disi: kayitlar.length - liste.length, bilinmeyen, gtin_disi: gtinDisi };
 }
 
 router.post('/:id/uts-karsilastir', (req, res) => {
@@ -578,10 +578,11 @@ router.get('/:id/uts-karsilastir', (req, res) => {
   if (!sayim.uts_stok_listesi || sayim.durum === 'iptal') return res.status(404).json({ error: 'Karşılaştırma dosyası bulunamadı' });
   const sonuc = utsKarsilastir(sayim, JSON.parse(sayim.uts_stok_listesi));
   if (req.query.format !== 'csv') return res.json(sonuc);
-  sendCsv(res, `sayim-uts-${sayim.id}.csv`, Object.entries(UTS_DURUMLARI).flatMap(([alan, durum]) => sonuc[alan].map((k) => ({ ...k, durum }))), [
+  sendCsv(res, `sayim-uts-${sayim.id}.csv`, Object.entries(UTS_DURUMLARI).flatMap(([alan, durum]) => sonuc[alan].map((k) => ({ ...k, durum, not: lotsuzNotu(k) }))), [
     { alan: 'durum', baslik: 'Durum' }, { alan: 'ilac_adi', baslik: 'Ürün' }, { alan: 'gtin', baslik: 'Ürün no' },
     { alan: 'seri_no', baslik: 'Seri no' }, { alan: 'parti_no', baslik: 'Lot no' }, { alan: 'sayilan', baslik: 'Sayılan' },
-    { alan: 'uts_adet', baslik: 'ÜTS adedi' }, { alan: 'skt', baslik: 'Sayılan SKT' }, { alan: 'uts_skt', baslik: 'ÜTS SKT' }
+    { alan: 'uts_adet', baslik: 'ÜTS adedi' }, { alan: 'skt', baslik: 'Sayılan SKT' }, { alan: 'uts_skt', baslik: 'ÜTS SKT' },
+    { alan: 'not', baslik: 'Not' }
   ]);
 });
 

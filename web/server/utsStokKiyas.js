@@ -84,6 +84,9 @@ const sktFarkli = (raf, uts) => raf.length > 0 && uts.length > 0 &&
 const tarihler = (liste) => [...new Set(liste.map((k) => k.skt).filter(Boolean))].sort();
 const topla = (liste) => liste.reduce((t, k) => t + k.adet, 0);
 
+// Türkçe klavyede ya da Excel'de i/ı/İ birbirine dönüşebilir; dördü de aynı harf sayılır
+const lotKatla = (lot) => lot.normalize('NFC').replace(/[ıİi]/g, 'I').toUpperCase();
+
 // raf/liste: { gtin, seri_no, parti_no, skt, adet }. Önce ürün + seri, kalanlar ürün + lot + adet ile eşleşir.
 function utsKiyasla(raf, liste, adBul) {
   const sonuc = { eslesen: [], adet_farkli: [], skt_farkli: [], sayimda_var: [], uts_var: [], lot_okunmadi: [] };
@@ -110,7 +113,17 @@ function utsKiyasla(raf, liste, adBul) {
     else lotsuz.set(k.gtin, (lotsuz.get(k.gtin) || 0) + k.adet);
   }
   const seriAnahtar = (k) => JSON.stringify([k.gtin, k.seri_no]);
-  const lotAnahtar = (k) => JSON.stringify([k.gtin, k.parti_no]);
+  // Lotun yalnız harf büyüklüğü farklıysa aynı lottur; bir yanda iki yazım birden varsa hangisi olduğu bilinemez, ayrı kalırlar
+  const yazimlar = new Map();
+  const katla = (k) => JSON.stringify([k.gtin, lotKatla(k.parti_no)]);
+  for (const [yan, kayitlar] of [okunan, liste].entries()) {
+    for (const k of kayitlar) {
+      if (!k.parti_no) continue;
+      if (!yazimlar.has(katla(k))) yazimlar.set(katla(k), [new Set(), new Set()]);
+      yazimlar.get(katla(k))[yan].add(k.parti_no);
+    }
+  }
+  const lotAnahtar = (k) => (k.parti_no && yazimlar.get(katla(k)).every((y) => y.size < 2) ? katla(k) : JSON.stringify([k.gtin, k.parti_no, 'aynen']));
   const utsSeri = new Map(liste.filter((k) => k.seri_no).map((k) => [seriAnahtar(k), k]));
   const kalanRaf = [];
   for (const k of okunan) {
@@ -141,4 +154,41 @@ function utsKiyasla(raf, liste, adBul) {
   return sonuc;
 }
 
-module.exports = { utsListesiCoz, utsKiyasla };
+// Lotu okunmayan (elle yazılan ya da düz barkodla sayılan) adet, hiç okunmamış ÜTS lotlarının toplamıyla ürün düzeyinde
+// karşılaştırılır. O lotların satırları bu satıra taşınır: her kutu yalnız bir satırda geçer, lot eşleşti denmez.
+function lotsuzuUrunleKiyasla(sonuc) {
+  const { lot_okunmadi: lotsuzlar, uts_var: utsVar } = sonuc;
+  if (!lotsuzlar.length) return sonuc;
+  const lotsuz = new Set(lotsuzlar.map((k) => k.gtin));
+  const okunmayan = new Map();
+  for (const k of utsVar) if (lotsuz.has(k.gtin)) okunmayan.set(k.gtin, [...(okunmayan.get(k.gtin) || []), k]);
+  // Adedi ve SKT'si farklı satır iki listede de durur; toplamda bir kez sayılır
+  const toplam = new Map();
+  for (const k of new Set(['eslesen', 'adet_farkli', 'skt_farkli', 'sayimda_var', 'uts_var', 'lot_okunmadi'].flatMap((alan) => sonuc[alan]))) {
+    if (!lotsuz.has(k.gtin)) continue;
+    const t = toplam.get(k.gtin) || { urun_sayilan: 0, urun_uts: 0 };
+    toplam.set(k.gtin, { urun_sayilan: t.urun_sayilan + k.sayilan, urun_uts: t.urun_uts + (k.uts_adet || 0) });
+  }
+  const yeni = { ...sonuc, eslesen: [...sonuc.eslesen], adet_farkli: [...sonuc.adet_farkli], uts_var: utsVar.filter((k) => !lotsuz.has(k.gtin)), lot_okunmadi: [] };
+  for (const ham of lotsuzlar) {
+    const k = { ...ham, ...toplam.get(ham.gtin) };
+    const uts = okunmayan.get(k.gtin);
+    if (!uts) { yeni.lot_okunmadi.push(k); continue; }
+    const satir = {
+      ...k, urun_duzeyi: true, uts_adet: uts.reduce((t, u) => t + u.uts_adet, 0),
+      uts_skt: [...new Set(uts.flatMap((u) => (u.uts_skt ? u.uts_skt.split(', ') : [])))].sort().join(', ') || null,
+      uts_lot: uts.slice(0, 10).map((u) => u.parti_no || u.seri_no).join(', ') + (uts.length > 10 ? ' …' : '')
+    };
+    yeni[satir.sayilan === satir.uts_adet ? 'eslesen' : 'adet_farkli'].push(satir);
+  }
+  return yeni;
+}
+
+// CSV ve sonuç raporundaki açıklama; ekran aynı alanlardan kendi metnini yazar
+const lotsuzNotu = (k) => [
+  k.urun_duzeyi && 'Lot okunmadı, yalnız ürün toplamı karşılaştırıldı',
+  k.urun_duzeyi && `ÜTS’deki lot/seri: ${k.uts_lot}`,
+  k.urun_uts != null && (!k.urun_duzeyi || k.urun_sayilan !== k.sayilan) && `Ürün toplamı: sayılan ${k.urun_sayilan}, ÜTS ${k.urun_uts}`
+].filter(Boolean).join('. ');
+
+module.exports = { utsListesiCoz, utsKiyasla, lotsuzuUrunleKiyasla, lotsuzNotu };
