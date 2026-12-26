@@ -97,6 +97,7 @@ module.exports = defineConfig({
       'komut-paleti.spec.js',
       'asistan-pencere.spec.js',
       'asistan-sohbet.spec.js',
+      'asistan-yazma.spec.js',
       'uyari-penceresi.spec.js',
       'asistan-onay.spec.js',
       'iki-sekme.spec.js',

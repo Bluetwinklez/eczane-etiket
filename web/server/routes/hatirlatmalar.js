@@ -6,6 +6,7 @@ const { bildirimGonder } = require('../bildirim');
 const { requireRole } = require('../auth');
 const { gunEkle } = require('../kronikTakvim');
 
+const { servisYaniti, yanitla } = require('../servis');
 const router = express.Router();
 
 const duzNesneMi = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -35,29 +36,30 @@ router.get('/takvim', requireRole('admin', 'eczaci', 'kasiyer'), async (req, res
   res.json(await agirIs.calistir('kronikTakvim', { subeId: req.user.sube_id, bugun: yerelGun(), kapsam: req.query.kapsam === 'tumu' ? 'tumu' : 'duzenli' }));
 });
 
-router.post('/takvim/takip', requireRole('admin', 'eczaci'), (req, res) => {
-  if (!duzNesneMi(req.body)) return res.status(400).json({ error: 'Geçersiz istek gövdesi' });
-  const musteriId = pozitifTamSayi(req.body.musteri_id);
-  const ilacId = pozitifTamSayi(req.body.ilac_id);
-  const islem = req.body.islem;
-  if (!musteriId || !ilacId || !['ertele', 'birak', 'doz'].includes(islem)) return res.status(400).json({ error: 'Takip bilgisi geçersiz' });
-  const gun = pozitifTamSayi(req.body.gun);
-  if (islem === 'ertele' && (!gun || gun > 365)) return res.status(400).json({ error: 'Erteleme 1 ile 365 gün arasında olmalı' });
-  const { gunluk_birim: doz, kutu_birim: kutu } = req.body;
+function takipIsle(user, govde) {
+  if (!duzNesneMi(govde)) return servisYaniti(400, { error: 'Geçersiz istek gövdesi' });
+  const musteriId = pozitifTamSayi(govde.musteri_id);
+  const ilacId = pozitifTamSayi(govde.ilac_id);
+  const islem = govde.islem;
+  if (!musteriId || !ilacId || !['ertele', 'birak', 'doz'].includes(islem)) return servisYaniti(400, { error: 'Takip bilgisi geçersiz' });
+  const gun = pozitifTamSayi(govde.gun);
+  if (islem === 'ertele' && (!gun || gun > 365)) return servisYaniti(400, { error: 'Erteleme 1 ile 365 gün arasında olmalı' });
+  const { gunluk_birim: doz, kutu_birim: kutu } = govde;
   const bosDoz = doz === null && kutu === null;
   if (islem === 'doz' && !bosDoz && !(typeof doz === 'number' && Number.isFinite(doz) && doz > 0 && doz <= 1000000 && Number.isSafeInteger(kutu) && kutu > 0 && kutu <= 1000000)) {
-    return res.status(400).json({ error: 'Günlük kullanım ve kutudaki birim sayısı pozitif olmalı' });
+    return servisYaniti(400, { error: 'Günlük kullanım ve kutudaki birim sayısı pozitif olmalı' });
   }
-  const subeId = req.user.sube_id;
+  const subeId = user.sube_id;
   const varMi = db.prepare(`SELECT 1 FROM satislar sa JOIN satis_kalemleri sk ON sk.satis_id = sa.id
     WHERE sa.sube_id = ? AND sa.musteri_id = ? AND sk.ilac_id = ? LIMIT 1`).get(subeId, musteriId, ilacId);
-  if (!varMi) return res.status(404).json({ error: 'Takip kaydı bulunamadı' });
+  if (!varMi) return servisYaniti(404, { error: 'Takip kaydı bulunamadı' });
   db.prepare('INSERT OR IGNORE INTO ilac_takipleri (sube_id, musteri_id, ilac_id) VALUES (?, ?, ?)').run(subeId, musteriId, ilacId);
   if (islem === 'ertele') db.prepare('UPDATE ilac_takipleri SET erteleme_tarihi = ? WHERE sube_id = ? AND musteri_id = ? AND ilac_id = ?').run(gunEkle(yerelGun(), gun), subeId, musteriId, ilacId);
   if (islem === 'birak') db.prepare('UPDATE ilac_takipleri SET birakildi = 1 WHERE sube_id = ? AND musteri_id = ? AND ilac_id = ?').run(subeId, musteriId, ilacId);
   if (islem === 'doz') db.prepare('UPDATE ilac_takipleri SET gunluk_birim = ?, kutu_birim = ? WHERE sube_id = ? AND musteri_id = ? AND ilac_id = ?').run(doz, kutu, subeId, musteriId, ilacId);
-  res.json({ tamam: true });
-});
+  return servisYaniti(200, { tamam: true });
+}
+router.post('/takvim/takip', requireRole('admin', 'eczaci'), (req, res) => yanitla(res, takipIsle(req.user, req.body)));
 
 // Metinde ilaç adı yazmaz: mesajı hastanın telefonunu gören başkası okuyabilir
 function varsayilanMesaj(kayit, eczaneAdi) {
@@ -128,4 +130,5 @@ router.post('/ilac-bitis/gonder', requireRole('admin', 'eczaci', 'kasiyer'), asy
 });
 
 module.exports = router;
+module.exports.servis = { takipIsle };
 module.exports.bitisTahminleri = bitisTahminleri;

@@ -1,6 +1,7 @@
 const { iptalsizSatis } = require('../satisIptali');
 const { yerelGun } = require('../zaman');
 const express = require('express');
+const { servisYaniti, yanitla } = require('../servis');
 const { db } = require('../db');
 const { requireRole } = require('../auth');
 const { URUN_TIPLERI } = require('../sabitler');
@@ -199,19 +200,21 @@ router.post('/', requireRole('admin', 'eczaci'), (req, res) => {
   res.status(201).json(zenginlestir([kayit])[0]);
 });
 
-router.put('/:id', requireRole('admin', 'eczaci'), (req, res) => {
-  const mevcut = db.prepare('SELECT id, skt_tarihi FROM kampanyalar WHERE id = ? AND (skt_sube_id IS NULL OR skt_sube_id = ?)').get(req.params.id, req.user.sube_id);
-  if (!mevcut) return res.status(404).json({ error: 'Kampanya bulunamadı' });
-  if (mevcut.skt_tarihi) return res.status(409).json({ error: 'SKT kampanyasının parti ve tarih bilgisi değiştirilemez.' });
-  const hata = dogrula(req.body);
-  if (hata) return res.status(400).json({ error: hata });
+function kampanyaGuncelle(user, id, govde) {
+  const mevcut = db.prepare('SELECT id, skt_tarihi FROM kampanyalar WHERE id = ? AND (skt_sube_id IS NULL OR skt_sube_id = ?)').get(id, user.sube_id);
+  if (!mevcut) return servisYaniti(404, { error: 'Kampanya bulunamadı' });
+  if (mevcut.skt_tarihi) return servisYaniti(409, { error: 'SKT kampanyasının parti ve tarih bilgisi değiştirilemez.' });
+  const hata = dogrula(govde);
+  if (hata) return servisYaniti(400, { error: hata });
   db.prepare(
     `UPDATE kampanyalar SET ad=?, tip=?, hedef_tip=?, hedef_deger=?, indirim_yuzdesi=?, al_adet=?, ode_adet=?,
        baslangic=?, bitis=?, aktif=? WHERE id=?`
-  ).run(...kayitDegerleri(req.body), req.params.id);
-  const kayit = db.prepare(`${LISTE_SQL} WHERE k.id = ?`).get(req.params.id);
-  res.json(zenginlestir([kayit])[0]);
-});
+  ).run(...kayitDegerleri(govde), id);
+  const kayit = db.prepare(`${LISTE_SQL} WHERE k.id = ?`).get(id);
+  return servisYaniti(200, zenginlestir([kayit])[0]);
+}
+
+router.put('/:id', requireRole('admin', 'eczaci'), (req, res) => yanitla(res, kampanyaGuncelle(req.user, req.params.id, req.body)));
 
 router.delete('/:id', requireRole('admin', 'eczaci'), (req, res) => {
   const info = db.prepare('DELETE FROM kampanyalar WHERE id = ? AND (skt_sube_id IS NULL OR skt_sube_id = ?)').run(req.params.id, req.user.sube_id);
@@ -220,3 +223,4 @@ router.delete('/:id', requireRole('admin', 'eczaci'), (req, res) => {
 });
 
 module.exports = router;
+module.exports.servis = { kampanyaGuncelle };

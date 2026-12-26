@@ -25,6 +25,7 @@ window.AsistanPenceresi = {
     let durumIstegi = 0;
     let onayBaglami;
     const kartZamanlayicilari = new Set();
+    const acikKartlar = new Set();
 
     for (const oge of [ac, kapat, metin, liste, oneriler]) {
       oge.setAttribute('aria-label', WebDil.t(oge.getAttribute('aria-label')));
@@ -162,6 +163,41 @@ window.AsistanPenceresi = {
       }
     }
 
+    // Ters işlem de onay kartıyla gelir; kayıt sonradan değiştiyse sunucunun nedeni gösterilir.
+    function geriAlDugmesi(mesaj, islemNo) {
+      const oge = dugme('Geri al', async () => {
+        if (oge.disabled || document.getElementById('ekran-kilidi')) return;
+        oge.disabled = true;
+        try {
+          const kart = await Api.post('/api/asistan/geri-al', { islemNo });
+          if (mesaj.isConnected) onayKartiEkle(mesaj, [kart], undefined, kart.sunucuZamani);
+        } catch (err) {
+          if (!mesaj.isConnected) return;
+          const p = document.createElement('p');
+          p.setAttribute('role', 'alert');
+          p.textContent = WebDil.t(err.message);
+          mesaj.append(p);
+          oge.disabled = err.status === 404 || err.status === 409;
+        }
+      });
+      return oge;
+    }
+
+    // "Küçük düzeltmeleri sormadan yap" açıkken yapılmış işler: eski ve yeni değer, yanında geri alma.
+    function yapilanlariEkle(mesaj, yapilanlar) {
+      if (!yapilanlar?.length) return;
+      const kutu = document.createElement('section');
+      kutu.className = 'asistan-onay';
+      kutu.setAttribute('aria-label', WebDil.t('Yapılan işlemler'));
+      for (const { ozet, hedef, fark = [], islemNo } of yapilanlar) {
+        const p = document.createElement('p');
+        p.textContent = `${WebDil.t('Yapıldı')}: ${[WebDil.t(ozet), hedef].filter(Boolean).join(' · ')} (${fark.map((f) => `${WebDil.t(f.alan)}: ${f.once} → ${f.sonra}`).join('; ')})`;
+        kutu.append(p);
+        if (islemNo) kutu.append(geriAlDugmesi(mesaj, islemNo));
+      }
+      mesaj.append(kutu);
+    }
+
     function onayKartiEkle(mesaj, onaylar, grupKimligi, sunucuZamani) {
       if (!Array.isArray(onaylar) || !onaylar.length) return;
       const kart = document.createElement('section');
@@ -184,15 +220,23 @@ window.AsistanPenceresi = {
         const baslik = document.createElement('strong');
         baslik.textContent = [WebDil.t(onay.ozet), onay.hedef].filter(Boolean).join(' · ');
         const farklar = document.createElement('ul');
-        for (const { alan, once, sonra } of onay.fark) {
+        for (const { alan, once, sonra } of onay.fark ?? []) {
           const fark = document.createElement('li');
           fark.textContent = `${WebDil.t(alan)}: ${once} → ${sonra}`;
           farklar.append(fark);
         }
+        const uyariMetni = [onay.uyari, ...(onay.uyarilar ?? [])].filter(Boolean).map((u) => WebDil.t(u)).join('\n');
         const sure = document.createElement('p');
         const kaldir = coklu ? dugme('Bunu çıkar', () => karar('vazgec', onay.onayKimligi)) : null;
         if (kaldir) kaldir.setAttribute('aria-label', `${WebDil.t('Bunu çıkar')} · ${baslik.textContent}`);
-        satir.append(baslik, farklar, sure);
+        satir.append(baslik, farklar);
+        if (uyariMetni) {
+          const p = document.createElement('p');
+          p.className = 'asistan-uyari';
+          p.textContent = uyariMetni;
+          satir.append(p);
+        }
+        satir.append(sure);
         if (kaldir) satir.append(kaldir);
         islemler.append(satir);
         return { ...onay, sure, kaldir, durum: '' };
@@ -242,11 +286,12 @@ window.AsistanPenceresi = {
           const veri = await Api.post('/api/asistan/' + eylem, { onayKimligi });
           if (!kart.isConnected) return;
           const onaylandi = eylem === 'onayla';
-          const islenen = veri.islemler || [{ onayKimligi, sayfa: veri.sayfa }];
-          for (const { onayKimligi: id, sayfa } of islenen) {
+          const islenen = veri.islemler || [{ onayKimligi, sayfa: veri.sayfa, islemNo: veri.islemNo }];
+          for (const { onayKimligi: id, sayfa, islemNo } of islenen) {
             const satir = satirlar.find((satir) => satir.onayKimligi === id);
             if (!satir) continue;
             satir.durum = onaylandi ? 'Yapıldı' : 'Vazgeçildi';
+            if (onaylandi && islemNo) eylemler.append(geriAlDugmesi(mesaj, islemNo));
             if (onaylandi && sayfalar.has(sayfa) && !sayfaDugmeleri.has(sayfa)) {
               sayfaDugmeleri.add(sayfa);
               eylemler.append(dugme('Sayfayı aç', () => { location.hash = sayfa; }));
@@ -272,6 +317,7 @@ window.AsistanPenceresi = {
 
       zamanlayici = setInterval(guncelleKart, 1000);
       kartZamanlayicilari.add(zamanlayici);
+      acikKartlar.add({ kart, kapat: () => { for (const s of satirlar) if (!s.durum) s.durum = 'Vazgeçildi'; guncelleKart(); } });
       guncelleKart();
       liste.scrollTop = liste.scrollHeight;
     }
@@ -366,6 +412,11 @@ window.AsistanPenceresi = {
         mesajlar = [...mesajlar, kullaniciMesaji, { rol: 'asistan', metin: yanit, ...isaret }].slice(-18);
         const asistanMesaji = mesajEkle('asistan', WebDil.t(yanit), sayfa, cevap.kaynak);
         yanitEkleri(asistanMesaji, cevap);
+        if (cevap.kartlarKapandi) {
+          for (const k of acikKartlar) k.kapat();
+          acikKartlar.clear();
+        }
+        yapilanlariEkle(asistanMesaji, cevap.tamamlananlar);
         onayKartiEkle(asistanMesaji, onaylar, grupKimligi, sunucuZamani);
         finansKartiEkle(asistanMesaji, kart);
         if (grupKimligi) onayBaglami = grupKimligi;
@@ -405,6 +456,7 @@ window.AsistanPenceresi = {
       yaziyor = false;
       for (const zamanlayici of kartZamanlayicilari) clearInterval(zamanlayici);
       kartZamanlayicilari.clear();
+      acikKartlar.clear();
       liste.replaceChildren();
       metin.value = '';
       durum.textContent = baglantiMetni();

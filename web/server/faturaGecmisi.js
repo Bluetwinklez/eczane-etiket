@@ -1,5 +1,6 @@
 const { db } = require('./db');
 const { rolUygunMu } = require('./auth');
+const { servisYaniti, yanitla } = require('./servis');
 
 // İşlem bazlı sunucu yetkisi (Şartname Bölüm 40)
 const FATURA_YETKILERI = {
@@ -166,13 +167,12 @@ function revizyonArtir(faturaId, subeId, beklenenRevizyon) {
   return { ok: false, guncelRevizyon: guncel ? guncel.revizyon : null };
 }
 
-function revizyonCakismasiYaniti(res, guncelRevizyon) {
-  return res.status(409).json({
-    error: 'Fatura başka bir kullanıcı veya cihaz tarafından değiştirildi. Güncel veriyi yükleyip tekrar deneyin.',
-    kod: 'revizyon_cakismasi',
-    guncel_revizyon: guncelRevizyon ?? null
-  });
-}
+const revizyonCakismasi = (guncelRevizyon) => servisYaniti(409, {
+  error: 'Fatura başka bir kullanıcı veya cihaz tarafından değiştirildi. Güncel veriyi yükleyip tekrar deneyin.',
+  kod: 'revizyon_cakismasi',
+  guncel_revizyon: guncelRevizyon ?? null
+});
+const revizyonCakismasiYaniti = (res, guncelRevizyon) => yanitla(res, revizyonCakismasi(guncelRevizyon));
 
 function kullaniciEtiketi(kullanici) {
   if (!kullanici) return null;
@@ -242,6 +242,7 @@ module.exports = {
   anlikGoruntu,
   bagliMaliHareket,
   revizyonArtir,
+  revizyonCakismasi,
   revizyonCakismasiYaniti,
   tersIslemVarMi,
   olayKaydet,

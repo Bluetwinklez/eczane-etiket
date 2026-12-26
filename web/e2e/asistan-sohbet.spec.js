@@ -73,7 +73,7 @@ test('serbest sohbet penceresi neyin gönderildiğini söyler; vazgeçilirse kap
   await izin.focus();
   await page.keyboard.press('Space');
   const soru = page.getByRole('alertdialog').filter({ hasText: 'Serbest sohbet açılsın mı?' });
-  await expect(soru).toContainText('Gönderilmez: müşteri, hasta, reçete ve veresiye kayıtları');
+  await expect(soru).toContainText('Gönderilmez: reçete ve hastalık bilgisi');
   await expect(soru).toContainText('kayıtlı olmayan bir ad tanınmayabilir');
   await soru.getByRole('button', { name: 'Vazgeç' }).click();
   await expect(izin).not.toBeChecked();
@@ -98,7 +98,7 @@ test('serbest sohbet penceresi neyin gönderildiğini söyler; vazgeçilirse kap
   await expect(page.locator('#asistan-serbest-durum')).toContainText('Serbest sohbet kapalı');
   await ac(page).click();
   await yaz(kutu, YERELDE_YOK);
-  await expect(kutu.getByRole('log')).toContainText('Bunu anlayamadım');
+  await expect(kutu.getByRole('log')).toContainText('kesin bir karşılık bulamadım');
   expect(giden).toHaveLength(1);
 });
 
@@ -162,7 +162,7 @@ test('telefonda 390 pikselde “?” düğme verir, yanlış yazılan ürün ve 
   await sor('hangi faturaların vadesi geldi');
   await expect(page.locator('.ai-yanit').last()).toContainText('Vadesi gelen ödenmemiş faturalar');
   await sor(YERELDE_YOK);
-  await expect(page.locator('.ai-yanit').last()).toContainText('Bunu anlayamadım');
+  await expect(page.locator('.ai-yanit').last()).toContainText('kesin bir karşılık bulamadım');
   const tasma = await page.evaluate(() => globalThis.document.documentElement.scrollWidth - globalThis.innerWidth);
   expect(tasma).toBeLessThanOrEqual(0);
   const [yazma, gezinme, sohbet] = await Promise.all(['.ai-kutu', '#alt-gezinme', '#ai-sohbet'].map((s) => page.locator(s).boundingBox()));

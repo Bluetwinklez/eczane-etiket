@@ -4,6 +4,7 @@ const { requireRole } = require('../auth');
 const { db } = require('../db');
 const { bildirimGonder } = require('../bildirim');
 
+const { servisYaniti, yanitla } = require('../servis');
 const router = express.Router();
 const DURUMLAR = ['bekliyor', 'haber_verildi', 'teslim_edildi', 'iptal'];
 const duzNesneMi = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -53,33 +54,33 @@ router.get('/', (req, res) => {
   );
 });
 
-router.post('/', (req, res) => {
-  if (!duzNesneMi(req.body)) return res.status(400).json({ error: 'Geçersiz istek gövdesi' });
-  const { musteri_id, musteri_adi, telefon, ilac_id, urun_adi, notlar } = req.body;
-  const hamAdet = req.body.adet === undefined ? 1 : req.body.adet;
+function istekEkle(user, govde) {
+  if (!duzNesneMi(govde)) return servisYaniti(400, { error: 'Geçersiz istek gövdesi' });
+  const { musteri_id, musteri_adi, telefon, ilac_id, urun_adi, notlar } = govde;
+  const hamAdet = govde.adet === undefined ? 1 : govde.adet;
   const adet = typeof hamAdet === 'number' || typeof hamAdet === 'string' ? Number(hamAdet) : NaN;
-  if (!Number.isInteger(adet) || adet < 1 || adet > 100000) return res.status(400).json({ error: 'Adet geçersiz' });
-  if (urun_adi != null && (typeof urun_adi !== 'string' || urun_adi.length > 200)) return res.status(400).json({ error: 'Ürün adı geçersiz' });
-  if (musteri_adi != null && (typeof musteri_adi !== 'string' || musteri_adi.length > 120)) return res.status(400).json({ error: 'Müşteri adı geçersiz' });
-  if (telefon != null && (!((typeof telefon === 'string' || typeof telefon === 'number') && String(telefon).length <= 40))) return res.status(400).json({ error: 'Telefon geçersiz' });
-  if (notlar != null && (typeof notlar !== 'string' || notlar.length > 500)) return res.status(400).json({ error: 'Not geçersiz' });
+  if (!Number.isInteger(adet) || adet < 1 || adet > 100000) return servisYaniti(400, { error: 'Adet geçersiz' });
+  if (urun_adi != null && (typeof urun_adi !== 'string' || urun_adi.length > 200)) return servisYaniti(400, { error: 'Ürün adı geçersiz' });
+  if (musteri_adi != null && (typeof musteri_adi !== 'string' || musteri_adi.length > 120)) return servisYaniti(400, { error: 'Müşteri adı geçersiz' });
+  if (telefon != null && (!((typeof telefon === 'string' || typeof telefon === 'number') && String(telefon).length <= 40))) return servisYaniti(400, { error: 'Telefon geçersiz' });
+  if (notlar != null && (typeof notlar !== 'string' || notlar.length > 500)) return servisYaniti(400, { error: 'Not geçersiz' });
   let ilac = null;
   if (ilac_id != null && ilac_id !== '') {
     const ilacId = pozitifTamSayi(ilac_id);
-    if (!ilacId) return res.status(400).json({ error: 'Ürün geçersiz' });
+    if (!ilacId) return servisYaniti(400, { error: 'Ürün geçersiz' });
     ilac = db.prepare('SELECT id, ad FROM ilaclar WHERE id = ?').get(ilacId);
-    if (!ilac) return res.status(404).json({ error: 'Ürün bulunamadı' });
+    if (!ilac) return servisYaniti(404, { error: 'Ürün bulunamadı' });
   }
   const ad = ilac ? ilac.ad : String(urun_adi || '').trim();
-  if (!ad) return res.status(400).json({ error: 'Ürün seçin veya ürün adı yazın' });
+  if (!ad) return servisYaniti(400, { error: 'Ürün seçin veya ürün adı yazın' });
   let musteri = null;
   if (musteri_id != null && musteri_id !== '') {
     const musteriId = pozitifTamSayi(musteri_id);
-    if (!musteriId) return res.status(400).json({ error: 'Müşteri geçersiz' });
+    if (!musteriId) return servisYaniti(400, { error: 'Müşteri geçersiz' });
     musteri = db.prepare('SELECT * FROM musteriler WHERE id = ?').get(musteriId);
-    if (!musteri) return res.status(404).json({ error: 'Müşteri bulunamadı' });
+    if (!musteri) return servisYaniti(404, { error: 'Müşteri bulunamadı' });
   }
-  if (!musteri && !String(musteri_adi || '').trim()) return res.status(400).json({ error: 'Müşteri seçin veya adını yazın' });
+  if (!musteri && !String(musteri_adi || '').trim()) return servisYaniti(400, { error: 'Müşteri seçin veya adını yazın' });
 
   const info = db
     .prepare(
@@ -87,7 +88,7 @@ router.post('/', (req, res) => {
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
     )
     .run(
-      req.user.sube_id,
+      user.sube_id,
       musteri ? musteri.id : null,
       musteri ? musteri.ad_soyad : String(musteri_adi).trim(),
       (telefon != null && String(telefon).trim()) || (musteri && musteri.telefon) || null,
@@ -95,10 +96,11 @@ router.post('/', (req, res) => {
       ad,
       adet,
       (notlar && notlar.trim()) || null,
-      req.user.id
+      user.id
     );
-  res.status(201).json(istekGetir(info.lastInsertRowid, req.user.sube_id));
-});
+  return servisYaniti(201, istekGetir(info.lastInsertRowid, user.sube_id));
+}
+router.post('/', (req, res) => yanitla(res, istekEkle(req.user, req.body)));
 
 const hastaYetkisi = requireRole('admin', 'eczaci');
 
@@ -161,3 +163,4 @@ router.post('/:id/haber-ver', async (req, res) => {
 });
 
 module.exports = router;
+module.exports.servis = { istekEkle };

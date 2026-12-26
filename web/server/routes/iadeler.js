@@ -9,6 +9,7 @@ const { subeErisimi } = require('../subeErisim');
 const { yerelGun, sqlYerelGun } = require('../zaman');
 const { satirPaylari } = require('../satirPaylari');
 
+const { servisYaniti, yanitla } = require('../servis');
 const router = express.Router();
 
 function resolveSubeId(req, queryValue) {
@@ -286,17 +287,17 @@ router.get('/iptal/:satisId', (req, res) => {
   });
 });
 
-router.post('/iptal/:satisId', (req, res) => {
-  const neden = req.body && typeof req.body.neden === 'string' ? req.body.neden.trim() : '';
-  if (neden.length < 3 || neden.length > 500) return res.status(400).json({ error: 'İptal nedenini yazın (3-500 karakter)' });
+function satisIptalEt(user, satisId, govde) {
+  const neden = govde && typeof govde.neden === 'string' ? govde.neden.trim() : '';
+  if (neden.length < 3 || neden.length > 500) return servisYaniti(400, { error: 'İptal nedenini yazın (3-500 karakter)' });
   // Denetim yazma kilidi alindiktan sonra yapilir: iki kasadan gelen iptal ya da araya giren iade cift kayit yazmasin
   db.exec('BEGIN IMMEDIATE');
   let bitti = false;
   try {
-    const satis = db.prepare('SELECT * FROM satislar WHERE id = ?').get(req.params.satisId);
-    if (!subeErisimi(req, satis)) return res.status(404).json({ error: 'Satış bulunamadı' });
+    const satis = db.prepare('SELECT * FROM satislar WHERE id = ?').get(satisId);
+    if (!subeErisimi({ user }, satis)) return servisYaniti(404, { error: 'Satış bulunamadı' });
     const engel = iptalEngeli(satis);
-    if (engel) return res.status(409).json({ error: engel.mesaj, engel: engel.kod });
+    if (engel) return servisYaniti(409, { error: engel.mesaj, engel: engel.kod });
 
     const mevcutKalemler = iadeEdilebilirKalemler(satis);
     // Satisin butun kutulari geri dondugu icin karekodlar yeniden okutulmaz; satista okutulan serilerin tamami geri alinir
@@ -306,19 +307,20 @@ router.post('/iptal/:satisId', (req, res) => {
       .filter((k) => seriDurumu(k.gtin, k.seri_no) === 'satis');
     const iadeId = iadeYaz({
       satis, mevcutKalemler, secilen: mevcutKalemler.map((k) => ({ kalem: k, adet: k.adet, tutar: k.satir_iade_tutari })),
-      stogaAl: true, karekodlar, karekodIlac: karekodlar.map((k) => k.ilac_id), neden, kullaniciId: req.user.id, iptal: true
+      stogaAl: true, karekodlar, karekodIlac: karekodlar.map((k) => k.ilac_id), neden, kullaniciId: user.id, iptal: true
     });
-    db.prepare("UPDATE satislar SET iptal_tarihi = datetime('now'), iptal_eden_id = ?, iptal_nedeni = ? WHERE id = ?").run(req.user.id, neden, satis.id);
+    db.prepare("UPDATE satislar SET iptal_tarihi = datetime('now'), iptal_eden_id = ?, iptal_nedeni = ? WHERE id = ?").run(user.id, neden, satis.id);
     db.exec('COMMIT');
     bitti = true;
-    res.status(201).json({ satis_id: satis.id, iade_id: iadeId, toplam_tutar: satis.toplam_tutar, geri: geriVerilecekler(satis) });
+    return servisYaniti(201, { satis_id: satis.id, iade_id: iadeId, toplam_tutar: satis.toplam_tutar, geri: geriVerilecekler(satis) });
   } catch (err) {
     require('../hataGunlugu').hataKaydet('satis', err.message, { yigin: String(err.stack || '').split('\n').slice(0, 6).join(' | ') });
-    res.status(500).json({ error: 'Satış iptal edilemedi; hiçbir kayıt değişmedi' });
+    return servisYaniti(500, { error: 'Satış iptal edilemedi; hiçbir kayıt değişmedi' });
   } finally {
     if (!bitti) db.exec('ROLLBACK');
   }
-});
+}
+router.post('/iptal/:satisId', (req, res) => yanitla(res, satisIptalEt(req.user, req.params.satisId, req.body)));
 
 // Iade fisi verisi: iade, kalemleri ve eczane basligi. Yazdirilan fis mali belge degildir.
 router.get('/fis/:iadeId', (req, res) => {
@@ -437,3 +439,4 @@ router.post('/', (req, res) => {
 });
 
 module.exports = router;
+module.exports.servis = { satisIptalEt };

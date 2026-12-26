@@ -54,7 +54,7 @@ const {
 const FB = require('../faturaBelge');
 const {
   FATURA_YETKILERI, faturaYetki, baslikKontrolu, revizyonOku, gerekceOku, sayfaOnbellekBasliklari, etagYaz,
-  anlikGoruntu, bagliMaliHareket, revizyonArtir, revizyonCakismasiYaniti, tersIslemVarMi, olayKaydet, gecmisListele
+  anlikGoruntu, bagliMaliHareket, revizyonArtir, revizyonCakismasi, revizyonCakismasiYaniti, tersIslemVarMi, olayKaydet, gecmisListele
 } = require('../faturaGecmisi');
 const {
   TUM_BELGE_TURLERI, BELGE_ADI, BELGE_KISA,
@@ -69,6 +69,7 @@ const {
 const OSS = require('../odemeSekliServis');
 const { ODEME_SEKILLERI, ODEME_SEKLI_ADI, tedarikciVadesi } = require('../odemeSekli');
 
+const { servisYaniti, yanitla } = require('../servis');
 const router = express.Router();
 router.use(baslikKontrolu);
 const faturaYetkiliMi = (user, islem) => require('../auth').rolUygunMu(user, FATURA_YETKILERI[islem]);
@@ -2995,27 +2996,31 @@ router.get('/:id/excel', faturaYetki('disa_aktar'), (req, res) => {
   );
 });
 
-function bagliHareketHatasi(res, bag, eylem) {
+function bagliHareketYaniti(bag, eylem) {
   if (bag.malKabulId) {
-    return res.status(409).json({
+    return servisYaniti(409, {
       error: `Bu fatura mal kabul #${bag.malKabulId} ile stoğa alındı; ${eylem}. Önce "Stok girişini geri al" düğmesiyle stok girişini geri alın.`,
       kod: 'bagli_mali_hareket', mal_kabul_id: bag.malKabulId
     });
   }
   if (bag.aktifCari) {
-    return res.status(409).json({
+    return servisYaniti(409, {
       error: `Bu fatura tedarikçi cari hareketi #${bag.cariHareketId} ile bağlı; ${eylem}. Önce "Ters işlem" ile cari kaydı kapatın.`,
       kod: 'bagli_mali_hareket', tedarikci_hareket_id: bag.cariHareketId
     });
   }
   if (bag.cariHareketId || bag.geriAlinanMalKabulId) {
     // Silme: stok/cari geçmişi olan belge iz kalsın diye silinmez, iptal edilir
-    return res.status(409).json({
+    return servisYaniti(409, {
       error: `Bu faturanın stok veya cari geçmişi var; ${eylem}. Gerekirse faturayı iptal edin.`,
       kod: 'bagli_mali_hareket', tedarikci_hareket_id: bag.cariHareketId, mal_kabul_id: bag.geriAlinanMalKabulId
     });
   }
   return null;
+}
+function bagliHareketHatasi(res, bag, eylem) {
+  const yanit = bagliHareketYaniti(bag, eylem);
+  return yanit && yanitla(res, yanit);
 }
 
 // Kullanici duzeltmeleri: baslik + kalemlerin tamami
@@ -3283,65 +3288,65 @@ router.get('/:id/kontrol', faturaYetki('goruntule'), (req, res) => {
 });
 
 // Kataloga baglanamayan satiri tek tikla bir urune bagla (ya da baglantiyi kaldir: ilac_id null)
-router.put('/:id/kalem/:sira/ilac', faturaYetki('duzenle'), (req, res) => {
-  if (!duzNesneMi(req.body)) return res.status(400).json({ error: 'Geçersiz istek gövdesi' });
-  const rev = revizyonOku(req, req.body);
-  if (rev.hata) return res.status(400).json({ error: rev.hata });
-  const ger = gerekceOku(req.body);
-  if (ger.hata) return res.status(400).json({ error: ger.hata });
-  const f = faturaGetir(req.params.id, req.user.sube_id);
-  if (!f) return res.status(404).json({ error: 'Fatura bulunamadı' });
-  if (f.iptal_tarihi) return res.status(409).json({ error: 'İptal edilmiş fatura düzenlenemez.', kod: 'fatura_iptal' });
+function kalemIlacBagla(user, id, siraNo, govde, req) {
+  if (!duzNesneMi(govde)) return servisYaniti(400, { error: 'Geçersiz istek gövdesi' });
+  const rev = revizyonOku(req, govde);
+  if (rev.hata) return servisYaniti(400, { error: rev.hata });
+  const ger = gerekceOku(govde);
+  if (ger.hata) return servisYaniti(400, { error: ger.hata });
+  const f = faturaGetir(id, user.sube_id);
+  if (!f) return servisYaniti(404, { error: 'Fatura bulunamadı' });
+  if (f.iptal_tarihi) return servisYaniti(409, { error: 'İptal edilmiş fatura düzenlenemez.', kod: 'fatura_iptal' });
   const bag = bagliMaliHareket(f);
-  if (bag.aktifBagli) return bagliHareketHatasi(res, bag, 'artık düzenlenemez');
-  const sira = Number(req.params.sira);
+  if (bag.aktifBagli) return bagliHareketYaniti(bag, 'artık düzenlenemez');
+  const sira = Number(siraNo);
   const kalem = Number.isSafeInteger(sira) ? db.prepare('SELECT id, barkod, urun_adi, urun_kodu, ilac_id FROM fatura_kalemleri WHERE fatura_id = ? AND sira = ?').get(f.id, sira) : null;
-  if (!kalem) return res.status(404).json({ error: 'Satır bulunamadı' });
-  const hedef = (req.body || {}).ilac_id;
-  if (hedef !== null && !(Number.isSafeInteger(hedef) && hedef > 0)) return res.status(400).json({ error: 'Ürün seçin' });
-  if (hedef !== null && !idIleIlac.get(hedef)) return res.status(404).json({ error: 'Ürün katalogda bulunamadı' });
+  if (!kalem) return servisYaniti(404, { error: 'Satır bulunamadı' });
+  const hedef = (govde || {}).ilac_id;
+  if (hedef !== null && !(Number.isSafeInteger(hedef) && hedef > 0)) return servisYaniti(400, { error: 'Ürün seçin' });
+  if (hedef !== null && !idIleIlac.get(hedef)) return servisYaniti(404, { error: 'Ürün katalogda bulunamadı' });
   // Ürün, fatura okunduktan sonra kataloğa eklenmiş olabilir: satır barkodunun kendi ürününe bağlanabilir
   const barkodUrunu = kalem.barkod ? barkodlaIlac.get(kalem.barkod) : null;
-  if (barkodUrunu && barkodUrunu.id !== hedef) return res.status(409).json({ error: 'Bu satırın barkodu zaten katalogdaki bir ürünle eşleşiyor.' });
+  if (barkodUrunu && barkodUrunu.id !== hedef) return servisYaniti(409, { error: 'Bu satırın barkodu zaten katalogdaki bir ürünle eşleşiyor.' });
   let yeniRevizyon;
   db.exec('BEGIN IMMEDIATE');
   try {
     const taze = faturaGetir(f.id, f.sube_id);
     if (!taze) {
       db.exec('ROLLBACK');
-      return res.status(404).json({ error: 'Fatura bulunamadı' });
+      return servisYaniti(404, { error: 'Fatura bulunamadı' });
     }
     if (taze.iptal_tarihi) {
       db.exec('ROLLBACK');
-      return res.status(409).json({ error: 'İptal edilmiş fatura düzenlenemez.', kod: 'fatura_iptal' });
+      return servisYaniti(409, { error: 'İptal edilmiş fatura düzenlenemez.', kod: 'fatura_iptal' });
     }
     const tazeBag = bagliMaliHareket(taze);
     if (tazeBag.aktifBagli) {
       db.exec('ROLLBACK');
-      return bagliHareketHatasi(res, tazeBag, 'artık düzenlenemez');
+      return bagliHareketYaniti(tazeBag, 'artık düzenlenemez');
     }
     const beklenenRev = rev.revizyon ?? taze.revizyon;
     if (beklenenRev !== taze.revizyon) {
       db.exec('ROLLBACK');
-      return revizyonCakismasiYaniti(res, taze.revizyon);
+      return revizyonCakismasi(taze.revizyon);
     }
     const onceki = { sira, kalem_id: kalem.id, ilac_id: kalem.ilac_id ?? null, durum: taze.durum };
     const art = revizyonArtir(taze.id, taze.sube_id, beklenenRev);
     if (!art.ok) {
       db.exec('ROLLBACK');
-      return revizyonCakismasiYaniti(res, art.guncelRevizyon);
+      return revizyonCakismasi(art.guncelRevizyon);
     }
     db.prepare('UPDATE fatura_kalemleri SET ilac_id = ?, ilac_kaynak = ? WHERE id = ?').run(hedef, hedef === null ? null : barkodUrunu ? 'barkod' : 'elle', kalem.id);
     // Ayni tedarikcinin bu subedeki sonraki faturalarinda bu urun kodu, ad (ya da barkod) kendiliginden baglansin;
     // baglanti kaldirilirsa yalnizca bu subenin hafizasindan unutulur. Her degisiklik eslesme gecmisine yazilir.
-    if (!barkodUrunu) hafizayaYaz({ subeId: taze.sube_id, ted: tedarikciAnahtari(taze), kalem, ilacId: hedef, kullaniciId: req.user.id, faturaId: taze.id, gerekce: ger.gerekce });
+    if (!barkodUrunu) hafizayaYaz({ subeId: taze.sube_id, ted: tedarikciAnahtari(taze), kalem, ilacId: hedef, kullaniciId: user.id, faturaId: taze.id, gerekce: ger.gerekce });
     // Onaylanmis faturada baglanti degisirse isaretler gecersizlesir: yeniden kontrol edilsin
     if (taze.durum === 'onaylandi') basligiYaz(taze.id, {}, { durum: 'kontrol' });
     db.prepare('UPDATE faturalar SET onay_kontrol = NULL WHERE id = ?').run(taze.id);
     const sonrakiDurum = taze.durum === 'onaylandi' ? 'kontrol' : taze.durum;
     olayKaydet({
       faturaId: taze.id, subeId: taze.sube_id, revizyon: art.revizyon, islemTuru: 'kalem_bagla',
-      kullanici: req.user, faturaNo: taze.fatura_no, gerekce: ger.gerekce,
+      kullanici: user, faturaNo: taze.fatura_no, gerekce: ger.gerekce,
       onceki, sonraki: { sira, kalem_id: kalem.id, ilac_id: hedef, durum: sonrakiDurum }
     });
     yeniRevizyon = art.revizyon;
@@ -3350,8 +3355,12 @@ router.put('/:id/kalem/:sira/ilac', faturaYetki('duzenle'), (req, res) => {
     db.exec('ROLLBACK');
     throw err;
   }
-  etagYaz(res, yeniRevizyon);
-  res.json({ ok: true, revizyon: yeniRevizyon });
+  return servisYaniti(200, { ok: true, revizyon: yeniRevizyon });
+}
+router.put('/:id/kalem/:sira/ilac', faturaYetki('duzenle'), (req, res) => {
+  const yanit = kalemIlacBagla(req.user, req.params.id, req.params.sira, req.body, req);
+  if (yanit.kod === 200) etagYaz(res, yanit.veri.revizyon);
+  yanitla(res, yanit);
 });
 
 // Cevrimdisi / AI kapaliyken tarayicida Tesseract ile okunan metni ayristirip faturaya yazar
@@ -3716,4 +3725,5 @@ module.exports.depoKarsilastirma = depoKarsilastirma;
 module.exports.faturalariListele = faturalariListele;
 module.exports.faturaListeSayfasi = faturaListeSayfasi;
 module.exports.faturaGuncelle = faturaGuncelle;
+module.exports.servis = { kalemIlacBagla };
 module.exports.agirIsler = { excel, csv };

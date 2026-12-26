@@ -13,6 +13,9 @@ const { siparisleriListele, taslakKalemiHazirla, taslakKalemiEkle } = require('.
 const { tedarikcileriAra } = require('../routes/tedarikciler');
 const { faturalariListele } = require('../routes/faturalar');
 const { yazanAraclar, fark, tarih, para } = require('./yazanAraclar');
+const { servisAraclari } = require('./servisAraclari');
+const { genisAraclar } = require('./genisOkuma');
+const { modulu } = require('./moduller');
 const { sistemSagligi } = require('../routes/sistem');
 const { yerelGun } = require('../zaman');
 const { izinleriOku } = require('./izinler');
@@ -200,7 +203,7 @@ function etiketHazirla({ user }, { ilac_id, adet }) {
   if (sonra.adet > 99 || (!once.adet && Object.keys(kuyruk).length >= 100)) {
     hata(409, 'Etiket kuyruğu en fazla 100 ürün ve ürün başına 99 etiket alabilir');
   }
-  return { once, sonra };
+  return { once, sonra, hedef: ad, fark: [{ alan: 'Kuyruktaki etiket', once: String(once.adet), sonra: String(sonra.adet) }] };
 }
 
 function etiketEkle({ user }, { sonra }) {
@@ -289,15 +292,16 @@ const araclar = [
     sema({ siparis_id: kimlik('Sipariş numarası'), ilac_id: kimlik('Ürün numarası'),
       istenen_adet: adet('Eklenecek adet', URUN_SINIRLARI.EN_BUYUK_ADET) }),
     siparisOnizle, (_baglam, plan) => taslakKalemiEkle(plan)), sayfa: 'siparisler' },
-  yaz('etiket.kuyruga-ekle', 'Etiket kuyruğuna ekle', 'Raf Etiketleri seçimine ürün ve adet ekle', TUMU,
-    sema({ ilac_id: kimlik('Ürün numarası'), adet: adet('Eklenecek etiket adedi', 99) }), etiketHazirla, etiketEkle),
+  { ...yaz('etiket.kuyruga-ekle', 'Etiket kuyruğuna ekle', 'Raf Etiketleri seçimine ürün ve adet ekle', TUMU,
+    sema({ ilac_id: kimlik('Ürün numarası'), adet: adet('Eklenecek etiket adedi', 99) }), etiketHazirla, etiketEkle), sayfa: 'etiketler' },
   { ...yaz('gider.ekle', 'Gider kaydı ekle', 'Şube için yeni bir gider kaydı oluştur', YONETIM,
     sema({ kategori: { type: 'string', enum: KATEGORILER, description: 'Kategori' },
       tutar: { type: 'number', exclusiveMinimum: 0, maximum: 1e9, description: 'Tutar (TL)' },
       tarih: metin('Tarih (YYYY-AA-GG, boşsa bugün)', 10),
       aciklama: metin('Açıklama (isteğe bağlı)', 500) }, ['kategori', 'tutar']),
     giderOnizle, (_baglam, { sonra }) => giderEkle(sonra)), sayfa: 'giderler' },
-  ...yazanAraclar({ yaz, sema, metin, adet, kimlik, hata, YONETIM, TUMU })
+  ...yazanAraclar({ yaz, sema, metin, adet, kimlik, hata, YONETIM, TUMU }),
+  ...servisAraclari({ yaz, sema, metin, adet, kimlik, hata, YONETIM, TUMU })
 ];
 
 // ---------------------------------------------------------------------------------------------
@@ -855,6 +859,7 @@ function pencereKaydiOlustur() {
       `).all(user.sube_id, yerelGun(1 - gun), yerelGun()), donem),
     ...FINANS_ARACLARI,
     ...YEREL_TOPLAMLAR,
+    ...genisAraclar({ oku, firmaUyar }),
   ].map(korSayimaUy));
 }
 
@@ -862,7 +867,8 @@ function erisilebilirMi(arac, user, { kapali }) {
   // Finans araçları okuma türündedir; okuma ya da finans kategorisi kapalıysa ikisi de kapanır.
   return arac?.hastaVerisi === false && rolUygunMu(user, arac.roller) &&
     (!arac.acikMi || arac.acikMi()) &&
-    !kapali[user.rol]?.includes(arac.tur) && !(arac.kategori && kapali[user.rol]?.includes(arac.kategori));
+    !kapali[user.rol]?.includes(arac.tur) && !(arac.kategori && kapali[user.rol]?.includes(arac.kategori)) &&
+    (arac.tur === 'gezinme' || !kapali[user.rol]?.includes(`${modulu(arac.ad)}.${arac.tur}`));
 }
 
 function girdiDogrula({ properties, required }, girdi) {
@@ -878,6 +884,8 @@ function girdiDogrula({ properties, required }, girdi) {
 }
 
 function alanGecerliMi(kural, deger) {
+  // Yalnız değişiklik önerisi zarfında: içindeki alanlar seçilen aracın kendi şemasıyla ayrıca denetlenir.
+  if (kural.type === 'object') return Boolean(deger) && typeof deger === 'object' && !Array.isArray(deger) && Object.keys(deger).length <= 12;
   if (kural.type === 'array') return Array.isArray(deger) && deger.length >= kural.minItems && deger.length <= kural.maxItems;
   if (kural.type === 'string') {
     return typeof deger === 'string' && (kural.enum ? kural.enum.includes(deger) : deger.trim().length >= kural.minLength && deger.length <= kural.maxLength);
@@ -908,5 +916,5 @@ function kaydiOlustur(tanimlar = araclar) {
 }
 
 module.exports = { kaydiOlustur, pencereKaydiOlustur, girdiDogrula, hata, etiketKuyrugu, etiketKuyruguTemizle, kartDogrula,
-  katla, yazimFarki, SOHBET_ARACLARI, SAYFALAR, bugun: yerelGun };
+  katla, yazimFarki, kelimeleri, ekliBicimler, firmaUyar, urunAra, SOHBET_ARACLARI, SAYFALAR, bugun: yerelGun };
 

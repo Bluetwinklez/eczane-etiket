@@ -71,7 +71,11 @@ test('gider ancak aynı kullanıcı onayladığında yazılır ve işlem kaydın
   `).all(sonId);
   const onaylananlar = kayitlar.filter((kayit) => kayit.yol === '/api/asistan/onayla' && kayit.detay);
   assert.equal(onaylananlar.length, 1);
-  assert.deepEqual(JSON.parse(onaylananlar[0].detay), { arac: ad, islem: 'asistan yaptı, admin onayladı' });
+  const detay = JSON.parse(onaylananlar[0].detay);
+  assert.equal(detay.arac, ad);
+  assert.equal(detay.islem, 'asistan yaptı, admin onayladı');
+  assert.ok(detay.fark.some((f) => f.alan === 'Tutar' && /12/.test(f.sonra)), JSON.stringify(detay));
+  assert.deepEqual(Object.keys(detay).sort(), ['arac', 'fark', 'hedef', 'islem']);
   const digerleri = kayitlar.filter((kayit) => !onaylananlar.includes(kayit));
   assert.equal(digerleri.length, 7);
   assert.ok(digerleri.every((kayit) => kayit.detay === null));
@@ -167,7 +171,10 @@ test('her menü sayfasının aracı, etiketi ve rol görünürlüğü menüyle a
   const js = readFileSync(join(__dirname, '../public/js/app.js'), 'utf8');
   const nav = runInNewContext(js.slice(0, js.indexOf('const TITLES')) + '\nNAV;', { WebDil: { t: (v) => v } });
   const akis = aracAkisiOlustur();
-  assert.equal(kaydiOlustur().listele(kullanici('admin')).filter((a) => a.tur !== 'gezinme').length, 29);
+  // Okuma araçları aynıdır; yazma araçları program sahibinin isteğiyle 13'ten 43'e çıktı.
+  const turler = Object.groupBy(kaydiOlustur().listele(kullanici('admin')), (a) => a.tur);
+  assert.equal(turler.okuma.length, 16);
+  assert.equal(turler.yazma.length, 43);
   for (const rol of ['admin', 'eczaci', 'kasiyer']) {
     const user = kullanici(rol);
     const beklenen = Array.from(nav).filter((n) => !n.roles || n.roles.includes(rol));

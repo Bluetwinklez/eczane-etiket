@@ -171,7 +171,7 @@ test('takip sorusu önceki listenin en acilini bulur; liste yoksa rakam vermez',
   ]) {
     for (const r of await sor(admin, soru, once)) for (const v of var_) assert.ok(r.yanit.startsWith('En acil') && r.yanit.includes(v), `${once}: ${r.yanit}`);
   }
-  for (const once of [[], ['bugün kaç satış yaptık']]) for (const r of await sor(admin, soru, ...once)) assert.match(r.yanit, /anlayamadım/i);
+  for (const once of [[], ['bugün kaç satış yaptık']]) for (const r of await sor(admin, soru, ...once)) assert.match(r.yanit, /kesin bir karşılık bulamadım/i);
   for (const r of await sor(admin, 'dün?', 'bugün kartla ne kadar çektik')) assert.match(r.yanit, /Dün kredi kartıyla satış: 207,50 TL/);
 });
 
@@ -217,14 +217,32 @@ test('eksik yanıt bunu ilk satırda söyler', async () => {
 });
 
 test('ilgisiz, kişisel ya da belirsiz soru rakam almaz', async () => {
-  for (const soru of ['en az stok', 'dolar değeri ne kadar', 'sentetik parol iade', 'sentetik parol stok değeri', 'en az satan ürünler', 'veresiye listesi', 'en çok veresiyesi olan kim', 'veresiye kaç kişi',
-    'zeynep veresiye ne kadar', 'hastaların toplam borcu', 'geçen ay veresiye alacağı ne kadardı', 'bu satışı iptal et', 'son satışı iptal eder misin', 'kaç satış iptal et', 'bu satışı iade al', 'kasayı kapat',
+  for (const soru of ['en az stok', 'dolar değeri ne kadar', 'sentetik parol iade', 'sentetik parol stok değeri', 'en az satan ürünler', 'hastaların toplam borcu', 'geçen ay veresiye alacağı ne kadardı', 'bu satışı iptal et', 'son satışı iptal eder misin', 'kaç satış iptal et', 'bu satışı iade al', 'kasayı kapat',
     'bu hafta kasada kaç lira olmalı', 'iade faturası kaç', 'depoya iade ne kadar', 'faturayı iptal et', 'depoya siparişi iptal et', 'en acili hangisi', 'işlem sayısı', 'hava kaç derece']) {
     for (const r of await sor(admin, soru)) {
       assert.ok(!r.kart && !r.tablo, `${soru}: ${r.yanit}`);
       assert.doesNotMatch(r.yanit, /\d[\d.,]* TL|: \d|\d+ (?:satış|adet)/, `${soru}: ${r.yanit}`);
     }
   }
+});
+
+test('müşteri borcu veresiye ekranını gören hesaba yalnız bu bilgisayarda yanıtlanır; ön addan kişi tahmin edilmez', async () => {
+  const dis = [];
+  app.locals.asistanIstemcisi = { beta: { messages: { toolRunner: async (p) => { dis.push(p); throw new Error('Dış hizmete gidilmemeliydi.'); } } } };
+  try {
+    for (const soru of ['veresiye listesi', 'en çok veresiyesi olan kim', 'veresiye kaç kişi']) {
+      sinirSifirla();
+      const { data } = await admin.post('/api/asistan', { pencere: true, mesajlar: [{ rol: 'kullanici', metin: soru }] });
+      assert.equal(data.kaynak, 'yerel', soru);
+      assert.match(data.yanit, /Borçlu müşteri: \d/, soru);
+      assert.match(data.yanit, /bu bilgisayarda kaldı/, soru);
+      assert.ok(!JSON.stringify(data).includes('DENEME-RX'), soru);
+    }
+    sinirSifirla();
+    const { data } = await admin.post('/api/asistan', { pencere: true, mesajlar: [{ rol: 'kullanici', metin: 'zeynep veresiye ne kadar' }] });
+    assert.equal(data.yanit, 'Hangi müşteri?');
+    assert.equal(dis.length, 0);
+  } finally { delete app.locals.asistanIstemcisi; }
 });
 
 // ---- Dış hizmet: giden yük bu değişiklikten önceki haliyle aynıdır.

@@ -14,7 +14,7 @@ const FATURA_ALANLARI = {
   kdv_haric: 'KDV hariç tutar', iskonto: 'İskonto', kdv: 'KDV', toplam: 'Toplam', notlar: 'Not'
 };
 const tarih = (gun) => gun?.split('-').reverse().join('.');
-const para = (tutar) => tutar == null ? null : tutar.toLocaleString('tr-TR', { maximumFractionDigits: 20 }) + ' TL';
+const para = (tutar) => tutar == null ? null : tutar.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 20 }) + ' TL';
 const fark = (alan, once, sonra) => ({ alan, once: String(once ?? '—'), sonra: String(sonra ?? '—') });
 
 // Yalnızca bu modüldeki izinli alanlarla, eşzamanlı HTTP işleyicilerini çağırır.
@@ -31,13 +31,17 @@ function rotaCagir(isleyici, { user }, id, body, onizle) {
   return isleyici({ user, params: { id }, body }, res, onizle);
 }
 
+// Tutar bir anda üç katına çıkıyor ya da üçte birine iniyorsa kartta yazıyla uyarılır (1.250 yerine 12,50 gibi yanlışlar).
+const olaganDisi = (once, sonra) => (once > 0 && sonra >= 0 && (sonra >= once * 3 || sonra <= once / 3)
+  ? `Olağan dışı değişim: ${para(once)} yerine ${para(sonra)} yazılacak. Tutarı kontrol edin.` : undefined);
+
 function yazanAraclar({ yaz, sema, metin, adet, kimlik, hata, YONETIM, TUMU }) {
   const faturaId = kimlik('Fatura numarası');
   const urunId = kimlik('Ürün numarası');
   const siparisId = kimlik('Sipariş numarası');
   const secim = (description, tablo) => ({ type: 'string', enum: Object.keys(tablo), description });
-  const yazma = (ad, baslik, aciklama, roller, sema, sayfa, onizle, uygula, { palet = false } = {}) => ({
-    ...yaz(ad, baslik, aciklama, roller, sema, onizle, uygula), sayfa, pencereyeOzel: !palet
+  const yazma = (ad, baslik, aciklama, roller, sema, sayfa, onizle, uygula, { palet = false, kucuk = false, geri } = {}) => ({
+    ...yaz(ad, baslik, aciklama, roller, sema, onizle, uygula), sayfa, pencereyeOzel: !palet, kucuk, geri
   });
 
   function fatura(ad, baslik, alan, etiket, kural, bicim = (x) => x, govde = (girdi) => ({ [alan]: girdi[alan] })) {
@@ -61,10 +65,13 @@ function yazanAraclar({ yaz, sema, metin, adet, kimlik, hata, YONETIM, TUMU }) {
         return { ...plan, id: fatura.id, govde: { ...plan.govde, revizyon: fatura.revizyon }, surum: [fatura, kalemler], fark: satirlar,
           hedef: [fatura.fatura_no, '#' + fatura.id, fatura.tedarikci_ad, toplam].filter(Boolean).join(' · ') };
       }),
-      (baglam, plan) => rotaCagir(faturaGuncelle, baglam, plan.id, plan.govde));
+      (baglam, plan) => rotaCagir(faturaGuncelle, baglam, plan.id, plan.govde),
+      // Başka alanı da değiştiren (durumu kontrole alan) ya da sona ekleyen işlem tek adımda güvenle geri alınamaz
+      { geri: ({ id, fark: satirlar, surum: [f] }) => (kural && alan !== 'notlar' && satirlar.length === 1 && f[alan] != null
+        ? { ad: 'fatura.' + ad, girdi: { fatura_id: id, [alan]: f[alan] } } : null) });
   }
 
-  function urun(ad, baslik, alan, etiket, kural, bicim = (x) => x) {
+  function urun(ad, baslik, alan, etiket, kural, bicim = (x) => x, kucuk = false) {
     return yazma('urun.' + ad, baslik, 'Ürün numarasını kullan.', YONETIM,
       sema({ ilac_id: urunId, [alan]: kural }), 'ilaclar',
       (baglam, girdi) => {
@@ -74,24 +81,36 @@ function yazanAraclar({ yaz, sema, metin, adet, kimlik, hata, YONETIM, TUMU }) {
         const govde = { [alan]: girdi[alan] };
         return rotaCagir(ilacGuncelle, baglam, girdi.ilac_id, govde, (once, sonra) => ({
           id: once.id, hedef: `${once.ad} · #${once.id}`, surum: once, govde,
+          uyari: bicim === para ? olaganDisi(once[alan], sonra[alan]) : undefined,
           fark: [fark(etiket, bicim(once[alan]), bicim(sonra[alan]))]
         }));
       },
-      (baglam, plan) => rotaCagir(ilacGuncelle, baglam, plan.id, plan.govde));
+      (baglam, plan) => rotaCagir(ilacGuncelle, baglam, plan.id, plan.govde),
+      { kucuk, geri: ({ id, surum }) => (surum[alan] == null && kural.minLength !== 0 ? null
+        : { ad: 'urun.' + ad, girdi: { ilac_id: id, [alan]: surum[alan] ?? '' } }) });
   }
 
   return [
     fatura('vade-degistir', 'Fatura vadesini değiştir', 'vade_tarihi', 'Vade', metin('Tarih (YYYY-AA-GG)', 10), tarih),
+    fatura('no-degistir', 'Fatura numarasını değiştir', 'fatura_no', 'Fatura numarası', metin('Fatura numarası', 60)),
+    fatura('tarih-degistir', 'Fatura tarihini değiştir', 'tarih', 'Fatura tarihi', metin('Tarih (YYYY-AA-GG)', 10), tarih),
+    fatura('toplam-degistir', 'Fatura toplamını değiştir', 'toplam', 'Toplam',
+      { type: 'number', minimum: 0, maximum: 1e9, description: 'Genel toplam' }, para),
     fatura('belge-tipi-degistir', 'Fatura belge tipini değiştir', 'belge_tipi', 'Belge tipi', secim('Belge tipi', BELGE), (x) => BELGE[x]),
     fatura('not-ekle', 'Faturaya not ekle', 'notlar', 'Not', metin('Eklenecek not', 300), undefined,
       ({ notlar }, f) => ({ notlar: [f.notlar, notlar.trim()].filter(Boolean).join('\n') })),
     fatura('onaylandi-yap', 'Faturayı onaylandı durumuna al', 'durum', 'Durum', null, (x) => DURUM[x],
       () => ({ onayla: true })),
     urun('kritik-stok-degistir', 'Ürünün kritik stok düzeyini değiştir', 'kritik_stok', 'Kritik stok',
-      { ...adet('Kritik stok düzeyi', URUN_SINIRLARI.EN_BUYUK_ADET), minimum: 0 }),
-    urun('raf-degistir', 'Ürünün raf yerini değiştir', 'raf_konumu', 'Raf yeri', { ...metin('Raf yeri (boş metin rafı kaldırır)', 40), minLength: 0 }),
+      { ...adet('Kritik stok düzeyi', URUN_SINIRLARI.EN_BUYUK_ADET), minimum: 0 }, undefined, true),
+    urun('raf-degistir', 'Ürünün raf yerini değiştir', 'raf_konumu', 'Raf yeri', { ...metin('Raf yeri (boş metin rafı kaldırır)', 40), minLength: 0 }, undefined, true),
     urun('fiyat-degistir', 'Ürünün satış fiyatını değiştir', 'satis_fiyati', 'Satış fiyatı',
       { type: 'number', minimum: 0, maximum: URUN_SINIRLARI.EN_YUKSEK_FIYAT, description: 'Satış fiyatı (TL)' }, para),
+    urun('ad-degistir', 'Ürünün adını değiştir', 'ad', 'Ürün adı', metin('Ürün adı', 200)),
+    urun('barkod-degistir', 'Ürünün barkodunu değiştir', 'barkod', 'Barkod', metin('Barkod', 50)),
+    urun('alis-fiyati-degistir', 'Ürünün alış fiyatını değiştir', 'alis_fiyati', 'Alış fiyatı',
+      { type: 'number', minimum: 0, maximum: URUN_SINIRLARI.EN_YUKSEK_FIYAT, description: 'Alış fiyatı (TL)' }, para),
+    urun('kategori-degistir', 'Ürünün kategorisini değiştir', 'kategori', 'Kategori', metin('Kategori', 100)),
     yazma('siparis.taslak-olustur', 'Taslak sipariş oluştur', 'Tedarikçiyi ve ürünlerin adetlerini belirt.', YONETIM,
       sema({
         tedarikci_id: kimlik('Tedarikçi numarası'),
@@ -130,8 +149,8 @@ function yazanAraclar({ yaz, sema, metin, adet, kimlik, hata, YONETIM, TUMU }) {
         return { ...plan, fark: [fark('Başlık', null, plan.baslik), fark('Öncelik', null, ONCELIK[plan.oncelik]),
           ...(plan.aciklama ? [fark('Açıklama', null, plan.aciklama)] : [])] };
       },
-      ({ user }, plan) => gorevEkle(user, plan), { palet: true })
+      ({ user }, plan) => gorevEkle(user, plan), { palet: true, kucuk: true, geri: (_plan, { id }) => ({ ad: 'gorev.sil', girdi: { gorev_id: id } }) })
   ];
 }
 
-module.exports = { yazanAraclar, fark, tarih, para };
+module.exports = { yazanAraclar, fark, tarih, para, olaganDisi };

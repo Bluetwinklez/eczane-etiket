@@ -1,5 +1,6 @@
 const { yerelGun, gecerliGun } = require('../zaman');
 const express = require('express');
+const { servisYaniti, yanitla } = require('../servis');
 const { db, ayarOku } = require('../db');
 const { katalogSayfasi } = require('../katalog');
 const { tutarliSayfa, sayfaBilgisi, aramaMetni } = require('../sayfalama');
@@ -610,21 +611,21 @@ function topluFiyatHedefleri(hedef) {
   return db.prepare(sql + ' ORDER BY ad').all(...params);
 }
 
-router.post('/toplu-fiyat', requireRole('admin', 'eczaci'), (req, res) => {
-  const { hedef, onizleme } = req.body;
-  const yuzde = Number(req.body.yuzde);
-  const alan = req.body.alan || 'satis';
+function topluFiyat(govde) {
+  const { hedef, onizleme } = govde;
+  const yuzde = Number(govde.yuzde);
+  const alan = govde.alan || 'satis';
   // Object.hasOwn: "toString" gibi bir ad tum fiyatlari "[object Undefined]" metnine cevirmesin
-  const yuvarlamaAdi = req.body.yuvarlama || 'kurus';
+  const yuvarlamaAdi = govde.yuvarlama || 'kurus';
   const yuvarla = typeof yuvarlamaAdi === 'string' && Object.hasOwn(YUVARLAMALAR, yuvarlamaAdi) ? YUVARLAMALAR[yuvarlamaAdi] : null;
   if (!Number.isFinite(yuzde) || yuzde === 0 || yuzde < -90 || yuzde > 500) {
-    return res.status(400).json({ error: 'Yüzde -90 ile 500 arasında ve sıfırdan farklı olmalı' });
+    return servisYaniti(400, { error: 'Yüzde -90 ile 500 arasında ve sıfırdan farklı olmalı' });
   }
-  if (!['satis', 'alis', 'ikisi'].includes(alan)) return res.status(400).json({ error: 'Geçersiz fiyat alanı' });
-  if (!yuvarla) return res.status(400).json({ error: 'Geçersiz yuvarlama' });
+  if (!['satis', 'alis', 'ikisi'].includes(alan)) return servisYaniti(400, { error: 'Geçersiz fiyat alanı' });
+  if (!yuvarla) return servisYaniti(400, { error: 'Geçersiz yuvarlama' });
 
   const urunler = topluFiyatHedefleri(hedef);
-  if (!urunler) return res.status(400).json({ error: 'Geçersiz hedef' });
+  if (!urunler) return servisYaniti(400, { error: 'Geçersiz hedef' });
 
   const carpan = 1 + yuzde / 100;
   const degisiklikler = urunler.map((u) => {
@@ -643,10 +644,10 @@ router.post('/toplu-fiyat', requireRole('admin', 'eczaci'), (req, res) => {
     };
   });
 
-  if (onizleme) return res.json({ urun_sayisi: degisiklikler.length, degisiklikler });
-  if (!degisiklikler.length) return res.status(400).json({ error: 'Hedefte ürün yok' });
+  if (onizleme) return servisYaniti(200, { urun_sayisi: degisiklikler.length, degisiklikler });
+  if (!degisiklikler.length) return servisYaniti(400, { error: 'Hedefte ürün yok' });
   const asan = degisiklikler.find((d) => d.yeni_satis > EN_YUKSEK_FIYAT || d.yeni_alis > EN_YUKSEK_FIYAT);
-  if (asan) return res.status(400).json({ error: `"${asan.ad}" için yeni fiyat 10 milyon TL sınırını aşıyor` });
+  if (asan) return servisYaniti(400, { error: `"${asan.ad}" için yeni fiyat 10 milyon TL sınırını aşıyor` });
 
   const kayitlar = []; // "Geri al" icin fiyat_gecmisi satirlari (/api/fiyat-listesi/geri-al)
   db.exec('BEGIN IMMEDIATE');
@@ -660,10 +661,11 @@ router.post('/toplu-fiyat', requireRole('admin', 'eczaci'), (req, res) => {
     db.exec('COMMIT');
   } catch {
     db.exec('ROLLBACK');
-    return res.status(500).json({ error: 'Fiyatlar güncellenemedi' });
+    return servisYaniti(500, { error: 'Fiyatlar güncellenemedi' });
   }
-  res.json({ urun_sayisi: degisiklikler.length, degisiklikler, kayitlar });
-});
+  return servisYaniti(200, { urun_sayisi: degisiklikler.length, degisiklikler, kayitlar });
+}
+router.post('/toplu-fiyat', requireRole('admin', 'eczaci'), (req, res) => yanitla(res, topluFiyat(req.body)));
 
 // Karekod (GS1 DataMatrix) okutuldugunda urunu, parti ve SKT bilgisini doner
 router.get('/karekod', (req, res) => {
@@ -1002,47 +1004,47 @@ router.delete('/:id', requireRole('admin'), (req, res) => {
   res.status(204).end();
 });
 
-router.post('/:id/stok', requireRole('admin', 'eczaci'), (req, res) => {
-  const ilac = db.prepare('SELECT * FROM ilaclar WHERE id = ?').get(req.params.id);
-  if (!ilac) return res.status(404).json({ error: 'İlaç bulunamadı' });
+function stokHareketi(user, id, govde) {
+  const ilac = db.prepare('SELECT * FROM ilaclar WHERE id = ?').get(id);
+  if (!ilac) return servisYaniti(404, { error: 'İlaç bulunamadı' });
 
-  const subeId = req.user.rol === 'admin' && req.body.sube_id ? Number(req.body.sube_id) : req.user.sube_id;
-  const { tip, adet, aciklama, parti_no, skt, parti_id } = req.body;
+  const subeId = user.rol === 'admin' && govde.sube_id ? Number(govde.sube_id) : user.sube_id;
+  const { tip, adet, aciklama, parti_no, skt, parti_id } = govde;
   const miktar = Number(adet);
   if (!['giris', 'cikis'].includes(tip) || !Number.isInteger(miktar) || miktar <= 0 || miktar > 1000000) {
-    return res.status(400).json({ error: 'Geçersiz stok hareketi' });
+    return servisYaniti(400, { error: 'Geçersiz stok hareketi' });
   }
   if (!Number.isSafeInteger(subeId) || !db.prepare('SELECT 1 FROM subeler WHERE id = ?').get(subeId)) {
-    return res.status(404).json({ error: 'Şube bulunamadı' });
+    return servisYaniti(404, { error: 'Şube bulunamadı' });
   }
   if ((aciklama != null && (typeof aciklama !== 'string' || aciklama.length > 300)) ||
       (parti_no != null && !((typeof parti_no === 'string' || typeof parti_no === 'number') && String(parti_no).length <= 100)) ||
       (skt != null && typeof skt !== 'string')) {
-    return res.status(400).json({ error: 'Açıklama, parti no ya da SKT geçersiz' });
+    return servisYaniti(400, { error: 'Açıklama, parti no ya da SKT geçersiz' });
   }
   if (skt && !gecerliGun(skt)) {
-    return res.status(400).json({ error: 'SKT YYYY-AA-GG formatında olmalı' });
+    return servisYaniti(400, { error: 'SKT YYYY-AA-GG formatında olmalı' });
   }
 
   const mevcut = db
     .prepare('SELECT stok FROM ilac_stok WHERE ilac_id = ? AND sube_id = ?')
-    .get(req.params.id, subeId);
+    .get(id, subeId);
   const mevcutStok = mevcut ? mevcut.stok : 0;
   const yeniStok = tip === 'giris' ? mevcutStok + miktar : mevcutStok - miktar;
   if (yeniStok < 0) {
-    return res.status(400).json({ error: 'Stok yetersiz' });
+    return servisYaniti(400, { error: 'Stok yetersiz' });
   }
 
-  if (tip === 'giris' && req.body.geri_cagirma_onay !== true) {
+  if (tip === 'giris' && govde.geri_cagirma_onay !== true) {
     const uyari = GC.girisUyarisi(subeId, [{ ilac_id: ilac.id, ad: ilac.ad, partiler: [parti_no] }]);
-    if (uyari) return res.status(409).json(uyari);
+    if (uyari) return servisYaniti(409, uyari);
   }
 
   // Belirli bir partiden cikis (orn. SKT'si gecen lotun imhasi)
   if (tip === 'cikis' && parti_id) {
     const parti = partiMiktariniKontrolEt(Number(parti_id), ilac.id, subeId);
-    if (!parti) return res.status(404).json({ error: 'Parti bulunamadı' });
-    if (parti.miktar < miktar) return res.status(400).json({ error: `Partide yeterli miktar yok (kalan: ${parti.miktar})` });
+    if (!parti) return servisYaniti(404, { error: 'Parti bulunamadı' });
+    if (parti.miktar < miktar) return servisYaniti(400, { error: `Partide yeterli miktar yok (kalan: ${parti.miktar})` });
   }
 
   db.exec('BEGIN IMMEDIATE');
@@ -1050,7 +1052,7 @@ router.post('/:id/stok', requireRole('admin', 'eczaci'), (req, res) => {
     db.prepare(
       `INSERT INTO ilac_stok (ilac_id, sube_id, stok) VALUES (?, ?, ?)
        ON CONFLICT(ilac_id, sube_id) DO UPDATE SET stok = excluded.stok`
-    ).run(req.params.id, subeId, yeniStok);
+    ).run(id, subeId, yeniStok);
 
     if (tip === 'giris') {
       partiGiris(ilac.id, subeId, miktar, { parti_no, skt, kaynak: 'stok_girisi' });
@@ -1062,16 +1064,18 @@ router.post('/:id/stok', requireRole('admin', 'eczaci'), (req, res) => {
 
     db.prepare(
       'INSERT INTO stok_hareketleri (ilac_id, sube_id, tip, adet, aciklama) VALUES (?, ?, ?, ?, ?)'
-    ).run(req.params.id, subeId, tip, miktar, aciklama || null);
+    ).run(id, subeId, tip, miktar, aciklama || null);
     db.exec('COMMIT');
   } catch {
     db.exec('ROLLBACK');
-    return res.status(500).json({ error: 'Stok hareketi kaydedilemedi' });
+    return servisYaniti(500, { error: 'Stok hareketi kaydedilemedi' });
   }
 
-  const updated = katalogSayfasi(subeId, { id: req.params.id, limit: 1 }, req.user.rol, false).satirlar[0];
-  res.json(updated);
-});
+  const updated = katalogSayfasi(subeId, { id, limit: 1 }, user.rol, false).satirlar[0];
+  return servisYaniti(200, updated);
+}
+
+router.post('/:id/stok', requireRole('admin', 'eczaci'), (req, res) => yanitla(res, stokHareketi(req.user, req.params.id, req.body)));
 
 router.get('/:id/hareketler', (req, res) => {
   if (korSayimAktifMi(req)) return res.status(403).json({ error: 'Kör sayım sırasında stok hareketleri görüntülenemez', kod: 'KOR_SAYIM' });
@@ -1090,3 +1094,4 @@ module.exports.sktUyarilari = sktUyarilari;
 module.exports.korSayimAktifMi = korSayimAktifMi;
 module.exports.ilacGuncelle = ilacGuncelle;
 module.exports.agirIsler = { csv: ilacCsv, tamListe: ilacTamListe };
+module.exports.servis = { stokHareketi, topluFiyat };

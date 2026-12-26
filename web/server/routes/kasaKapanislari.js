@@ -1,4 +1,5 @@
 const express = require('express');
+const { servisYaniti, yanitla } = require('../servis');
 const { iptalsizSatis, iptalsizIade } = require('../satisIptali');
 const { tutarOku } = require('../girdi');
 const { db } = require('../db');
@@ -396,37 +397,39 @@ router.get('/:id/sonrasi', (req, res) => {
   res.json(sonrasi(k));
 });
 
-router.post('/', (req, res) => {
-  if (!duzNesneMi(req.body)) return res.status(400).json({ error: 'Geçersiz istek gövdesi' });
-  const subeId = req.user.sube_id;
-  const tarih = req.body.tarih === undefined || req.body.tarih === '' ? yerelGun() : req.body.tarih;
+function kasayiKapat(user, govde) {
+  if (!duzNesneMi(govde)) return servisYaniti(400, { error: 'Geçersiz istek gövdesi' });
+  const subeId = user.sube_id;
+  const tarih = govde.tarih === undefined || govde.tarih === '' ? yerelGun() : govde.tarih;
   // Gecersiz ya da ileri tarihli kapanis o gunun kasasini sonradan kapatilamaz hale getirir
   if (typeof tarih !== 'string' || !gecerliGun(tarih)) {
-    return res.status(400).json({ error: 'Kapanış tarihi geçersiz' });
+    return servisYaniti(400, { error: 'Kapanış tarihi geçersiz' });
   }
-  if (tarih > yerelGun()) return res.status(400).json({ error: 'İleri tarihli kasa kapanışı yapılamaz' });
-  if (req.body.not_metni !== undefined && req.body.not_metni !== null && typeof req.body.not_metni !== 'string') {
-    return res.status(400).json({ error: 'Not metni geçersiz' });
+  if (tarih > yerelGun()) return servisYaniti(400, { error: 'İleri tarihli kasa kapanışı yapılamaz' });
+  if (govde.not_metni !== undefined && govde.not_metni !== null && typeof govde.not_metni !== 'string') {
+    return servisYaniti(400, { error: 'Not metni geçersiz' });
   }
-  const notMetni = typeof req.body.not_metni === 'string' ? req.body.not_metni.trim().slice(0, 500) || null : null;
+  const notMetni = typeof govde.not_metni === 'string' ? govde.not_metni.trim().slice(0, 500) || null : null;
   // Bos birakilan kutu 0 sayilmaz: kapanis yanlislikla 0 TL nakitle kaydedilirdi
-  const nakitSayilan = tutarOku(req.body.nakit_sayilan);
+  const nakitSayilan = tutarOku(govde.nakit_sayilan);
   if (!Number.isFinite(nakitSayilan) || nakitSayilan < 0 || nakitSayilan > EN_YUKSEK_KASA_TUTARI) {
-    return res.status(400).json({ error: 'Geçerli bir sayılan nakit tutarı girin' });
+    return servisYaniti(400, { error: 'Geçerli bir sayılan nakit tutarı girin' });
   }
 
   // Okunan tutar ile yazılan kapanış arasına başka kayıt girmesin
   db.exec('BEGIN IMMEDIATE');
   let sonuc;
   try {
-    sonuc = kapanisYaz(req, { subeId, tarih, nakitSayilan, notMetni });
+    sonuc = kapanisYaz({ user, body: govde }, { subeId, tarih, nakitSayilan, notMetni });
     db.exec('COMMIT');
   } catch (err) {
     db.exec('ROLLBACK');
     throw err;
   }
-  res.status(sonuc.status).json(sonuc.govde);
-});
+  return servisYaniti(sonuc.status, sonuc.govde);
+}
+
+router.post('/', (req, res) => yanitla(res, kasayiKapat(req.user, req.body)));
 
 function kapanisYaz(req, { subeId, tarih, nakitSayilan, notMetni }) {
   const mevcut = db.prepare('SELECT id FROM kasa_kapanislari WHERE sube_id = ? AND tarih = ?').get(subeId, tarih);
@@ -495,3 +498,4 @@ module.exports.kasaDurumu = (user, tarih) => {
   if (korMu({ user })) return { ...durum, kor: true };
   return { ...durum, beklenen_nakit: beklenenNakit(gununOzeti(user.sube_id, tarih), devir(user.sube_id, tarih, kapanis)), sayilan: kapanis?.nakit_sayilan ?? null };
 };
+module.exports.servis = { kasayiKapat };

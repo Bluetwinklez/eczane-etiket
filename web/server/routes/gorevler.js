@@ -1,4 +1,5 @@
 const express = require('express');
+const { servisYaniti, yanitla } = require('../servis');
 const { db } = require('../db');
 const { subeErisimi } = require('../subeErisim');
 const { ETIKETLER, etiketCoz, etiketOku } = require('../gorevEtiketleri');
@@ -91,25 +92,25 @@ router.post('/', (req, res) => {
   res.status(201).json(gorevEkle(req.user, plan));
 });
 
-router.put('/:id', (req, res) => {
-  if (!duzNesneMi(req.body)) return res.status(400).json({ error: 'Geçersiz istek gövdesi' });
-  const mevcut = db.prepare('SELECT * FROM gorevler WHERE id = ?').get(req.params.id);
-  if (!subeErisimi(req, mevcut)) return res.status(404).json({ error: 'Görev bulunamadı' });
+function gorevGuncelle(user, id, govde) {
+  if (!duzNesneMi(govde)) return servisYaniti(400, { error: 'Geçersiz istek gövdesi' });
+  const mevcut = db.prepare('SELECT * FROM gorevler WHERE id = ?').get(id);
+  if (!subeErisimi({ user }, mevcut)) return servisYaniti(404, { error: 'Görev bulunamadı' });
 
-  const { baslik, aciklama, atanan_kullanici_id, oncelik, durum } = req.body;
+  const { baslik, aciklama, atanan_kullanici_id, oncelik, durum } = govde;
   // Guncellemede de olusturmadaki kurallar gecerli (once uzunluk siniri yoktu, yanlis oncelik 500 veriyordu)
   const metin = metinHatasi(baslik, aciklama);
-  if (metin) return res.status(400).json({ error: metin });
-  if (baslik !== undefined && !baslik.trim()) return res.status(400).json({ error: 'Başlık boş olamaz' });
-  if (oncelik && !ONCELIKLER.includes(oncelik)) return res.status(400).json({ error: 'Geçersiz öncelik' });
+  if (metin) return servisYaniti(400, { error: metin });
+  if (baslik !== undefined && !baslik.trim()) return servisYaniti(400, { error: 'Başlık boş olamaz' });
+  if (oncelik && !ONCELIKLER.includes(oncelik)) return servisYaniti(400, { error: 'Geçersiz öncelik' });
   const atanan = atananHatasi(atanan_kullanici_id, mevcut.sube_id);
-  if (atanan) return res.status(400).json({ error: atanan });
+  if (atanan) return servisYaniti(400, { error: atanan });
   if (durum && !['bekliyor', 'tamamlandi'].includes(durum)) {
-    return res.status(400).json({ error: 'Geçersiz durum' });
+    return servisYaniti(400, { error: 'Geçersiz durum' });
   }
   // Etiketler gonderilmezse oldugu gibi kalir
-  const et = req.body.etiketler === undefined ? null : etiketCoz(req.body.etiketler);
-  if (et && et.hata) return res.status(400).json({ error: et.hata });
+  const et = govde.etiketler === undefined ? null : etiketCoz(govde.etiketler);
+  if (et && et.hata) return servisYaniti(400, { error: et.hata });
 
   db.prepare(
     `UPDATE gorevler SET
@@ -130,23 +131,27 @@ router.put('/:id', (req, res) => {
     durum || '',
     durum || '',
     et ? JSON.stringify(et.etiketler) : null,
-    req.params.id
+    id
   );
 
-  res.json(disari(db.prepare('SELECT * FROM gorevler WHERE id = ?').get(req.params.id)));
-});
+  return servisYaniti(200, disari(db.prepare('SELECT * FROM gorevler WHERE id = ?').get(id)));
+}
 
-router.delete('/:id', (req, res) => {
-  const mevcut = db.prepare('SELECT * FROM gorevler WHERE id = ?').get(req.params.id);
-  if (!subeErisimi(req, mevcut)) return res.status(404).json({ error: 'Görev bulunamadı' });
+router.put('/:id', (req, res) => yanitla(res, gorevGuncelle(req.user, req.params.id, req.body)));
+
+function gorevSil(user, id) {
+  const mevcut = db.prepare('SELECT * FROM gorevler WHERE id = ?').get(id);
+  if (!subeErisimi({ user }, mevcut)) return servisYaniti(404, { error: 'Görev bulunamadı' });
   // Kasiyer yalnizca kendi actigi gorevi silebilir
-  if (req.user.rol === 'kasiyer' && mevcut.olusturan_kullanici_id !== req.user.id) {
-    return res.status(403).json({ error: 'Yalnızca kendi oluşturduğunuz görevi silebilirsiniz' });
+  if (user.rol === 'kasiyer' && mevcut.olusturan_kullanici_id !== user.id) {
+    return servisYaniti(403, { error: 'Yalnızca kendi oluşturduğunuz görevi silebilirsiniz' });
   }
-  db.prepare('DELETE FROM gorevler WHERE id = ?').run(req.params.id);
-  res.status(204).end();
-});
+  db.prepare('DELETE FROM gorevler WHERE id = ?').run(id);
+  return servisYaniti(204, null);
+}
+router.delete('/:id', (req, res) => yanitla(res, gorevSil(req.user, req.params.id)));
 
 module.exports = router;
 module.exports.gorevHazirla = gorevHazirla;
 module.exports.gorevEkle = gorevEkle;
+module.exports.servis = { gorevGuncelle, gorevSil };
