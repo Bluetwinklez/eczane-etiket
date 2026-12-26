@@ -24,6 +24,8 @@ const lira = (n) => n.toLocaleString('tr-TR', KURUS) + ' TL';
 const kurus = (n) => Math.round(n * 100);
 // Notun, görevin ve müşteri adının içindeki yazı olduğu gibi kaydedilir.
 const METIN_YAZILIR = /\b(?:gorev|not|notu|notlar|vardiya\w*|deftere|musteri)\b/;
+// Emir ve açık rica çekimleri; gelişigüzel ek kabulü “eklesem mi”yi emre çevirirdi.
+const NOT_EMRI = '(?:ekle(?:yin|sene)?|yaz(?:in|sana)?|birak(?:in|sana)?|al(?:in|sana)?|dus(?:un)?|kaydet(?:in)?)';
 const ALANLAR = '(?:(?:alis|maliyet|kritik|satis) )?(?:raf|fiyat|stok|stog)\\w*(?: (?:yer|sto[kg]|seviye)\\w*)?';
 // Koşul ve ihtimal ("patron onaylarsa", "belki"): gerçekleşip gerçekleşmediği bilinemez, kart açılmaz. Nezaket sözleri koşul sayılmaz.
 const NEZAKET = /\b(?:(?:eger )?(?:mumkunse|musaitsen\w*|istersen\w*|(?:zahmet|sakincasi|zor) (?:olmazsa|yoksa)|(?:(?:senin|sizin|baska|acil) )*isin(?:iz)?(?: gucun(?:uz)?)? (?:yoksa|yok ise)|vakt\w* (?:var|olur)sa\w*|\w{2,}[ae]bilirsen\w*|izin verirsen\w*|kusura bakmazsan\w*|rica etsem)|zahmet olacak)\b[ ,]*|(?<=^|[ ,](?:(?:sana|size)|(?:fiyat|raf|sto[gk]|hedef|tutar)[iu]n[iu]) )uygunsa\w*[ ,]*|[ ,]+uygunsa\w*$/g;
@@ -134,6 +136,19 @@ function tarihDenetimi(cumle, islem) {
 }
 
 function yazmaAnla(user, cumle, onceki = [], erisir = () => true) {
+  // İki noktadan sonrası kayıt içeriğidir. Soru, koşul ve olumsuzluk yalnız komutta aranır;
+  // içeriğin harfleri, boşlukları, kesmesi ve son noktalaması değiştirilmez.
+  const notCumlesi = metinRicasiniCoz(String(cumle).trim());
+  const not = new RegExp(`^(.*?)\\b(?:(?:vardiya\\w*)\\s+)?not(?:u)?\\s+${NOT_EMRI}\\s*:\\s*(.+)$`, 's').exec(duz(notCumlesi));
+  if (not) {
+    const komut = duz(notCumlesi.slice(0, -not[2].length)).trim();
+    if (KOSUL.test(komut)) return KOSUL_YANITI;
+    if (SORU.test(komut) || olumsuzluk(komut)) return null;
+    if (!not[1].replace(DOLGU, ' ').trim()) {
+      if (!erisir('not.ekle')) return { yanit: 'Bu işlem için yetkiniz yok. Gerekirse yöneticinize sorun.' };
+      return { islemler: [{ ad: 'not.ekle', girdi: { metin: notCumlesi.slice(-not[2].length) }, tam: true }], notlar: [], digerleri: [], tamCumle: true };
+    }
+  }
   // Nezaket sözü ("mümkünse", "zahmet olmazsa") çıkarılır; notun ve görevin metnine dokunulmaz.
   let ham = kesmesiz(cumle);
   if (!METIN_YAZILIR.test(duz(ham))) for (const g of [...duz(ham).matchAll(NEZAKET)].reverse()) ham = (ham.slice(0, g.index) + ham.slice(g.index + g[0].length)).trim();
@@ -467,7 +482,7 @@ function tekIslem(user, asil, onceki, erisir, akis = {}) {
     return sil ? yaz('gorev.sil', { gorev_id: secili[0].id }) : yaz('gorev.duzenle', { gorev_id: secili[0].id, durum: 'tamamlandi' });
   }
   if ((g = bul('^(.+?) diye (?:bi |bir )?(?:vardiya(?:ya)? |deftere )?not (?:ekle|yaz|birak|al|dus)$'))) return yaz('not.ekle', { metin: asilGrup(g, 1).replace(/^["“]|["”]$/g, '') });
-  if ((g = bul('\\b(?:vardiya\\w* )?not(?:u)? (?:ekle|yaz|birak|al)[a-z]{0,4}[: ,]+(.+)$|^(?:vardiya(?:ya)?|deftere) not[: ,]+(.+)$|^(?:su )?notu (?:kaydet|yaz|ekle)[: ,]+(.+)$'))) {
+  if ((g = bul(`\\b(?:vardiya\\w* )?not(?:u)? ${NOT_EMRI}[: ,]+(.+)$|^(?:vardiya(?:ya)?|deftere) not[: ,]+(.+)$|^(?:su )?notu (?:kaydet|yaz|ekle)[: ,]+(.+)$`))) {
     return yaz('not.ekle', { metin: asilGrup(g, g[1] ? 1 : g[2] ? 2 : 3).replace(/^["“]|["”]$/g, '') });
   }
   if ((g = bul('^(.+?) nobet\\w* (.+?) (?:al|tasi|kaydir|cek)[a-z]{0,4}$'))) {

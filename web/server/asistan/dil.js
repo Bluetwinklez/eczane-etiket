@@ -112,6 +112,8 @@ function donemCoz(metin) {
     ['(?:gecen|onceki) hafta(?:ki|nin)?', () => ({ baslangic: gunEkle(hafta, -7), bitis: gunEkle(hafta, -1), etiket: 'Geçen hafta' })],
     ['bu ay(?:ki|in)?', () => ({ ...ayAraligi(yil, ay - 1, 'Bu ay'), bitis: n })],
     ['(?:gecen|onceki) ay(?:ki|in)?', () => ayAraligi(yil, ay - 2, 'Geçen ay')],
+    ['son ay(?:ki|in)?', () => ({ ...ayAraligi(yil, ay - 1, 'Bu ay'), bitis: n })],
+    ['son hafta(?:ki|nin)?', () => ({ baslangic: gunEkle(n, -6), bitis: n, etiket: 'Son 7 gün' })],
     [`(?:son|gecen) ${SAYI} (gun|hafta|ay|yil)${EK}`, ([, a, b]) => {
       const adet = sayiOku(a) * { gun: 1, hafta: 7, ay: 30, yil: 365 }[b];
       return { baslangic: gunEkle(n, 1 - adet), bitis: n, etiket: `Son ${adet} gün` };
@@ -121,7 +123,7 @@ function donemCoz(metin) {
       const gun = [yil, yil - 1].map((y) => ayGunu(y, i, Number(g))).find((x) => x <= n);
       return Number(g) >= 1 && Number(gun.slice(8)) === Number(g) ? tek(gun, `${g} ${AYLAR_TR[i]}`) : null;
     }],
-    [`${AY}(?:ta|te|da|de|in|un|taki|teki|daki|deki|ayi|ayinda)?(?: ayi(?:nda|nin)?)?`, ([, a]) => {
+    [`${AY}(?:ta|te|da|de|in|un|taki|teki|daki|deki|ayi|ayinda)?(?: ayi(?:nda(?:ki)?|nin)?)?`, ([, a]) => {
       const i = ayNo(a);
       const y = i <= ay - 1 ? yil : yil - 1;
       const aralik = ayAraligi(y, i, `${AYLAR_TR[i]} ${y}`);

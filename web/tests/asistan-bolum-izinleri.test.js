@@ -75,6 +75,9 @@ async function sor(rol, metin, ek = {}) {
   assert.doesNotMatch(r.data.yanit, /En fazla 20 işlem/);
   return r.data;
 }
+// Onay kimliği rastgele üretilir ve içinde aranan sayı (ör. -7317-) kendiliğinden çıkabilir; yalnız biçimi doğru kimlik aramadan çıkarılır.
+const KIMLIK = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+const aranan = (veri) => JSON.stringify(veri, (ad, deger) => (ad === 'onayKimligi' && KIMLIK.test(deger) ? undefined : deger));
 const SORULAR = {
   urun: ['majezik fiyatı ne', 'majezik 100 fiyati ne kadar', 'majezik hangi rafta', 'majezik rafı', 'majezik var mı', 'majezigin barkodu', 'majezik etken maddesi ne', 'Ürün ara: majezik', 'fiyatı değişen ürünler', 'majezik fiyat geçmişi', 'majezik ve parol var mı', 'majezik notu ne', 'majezik muadili var mı', 'stok değeri ne kadar', 'miadı geçmiş ürünler', 'satılmayan ürünler'],
   stok: ['majezik kaç tane var', 'majezik fiyatı ne', 'kritik stok', 'en acil ne sipariş edeyim', 'miadı yaklaşanlar', 'majezik partileri', 'majezik kaç gün yeter', 'sipariş önerisi', 'istek listesi', 'depoya iade edilebilecekler', 'imha bekleyenler', 'majezik muadili'],
@@ -105,7 +108,7 @@ for (const rol of ROLLER) {
     for (const [ad] of MODULLER) {
       kapat(rol, [`${ad}.okuma`]);
       for (const metin of CUMLELER) {
-        const y = JSON.stringify(await sor(rol, metin));
+        const y = aranan(await sor(rol, metin));
         // Sorunun kendi içinde geçen ad yanıtta yinelenebilir.
         if (sir[ad].test(y)) acik.push(`${ad} kapalı · ${metin} → ${y.slice(0, 260)}`);
       }
@@ -128,7 +131,7 @@ for (const rol of ROLLER) {
         if (sir[ad].test(sonuc)) acik.push(`${ad} kapalı · ${arac} → ${sonuc.slice(0, 200)}`);
       }
       for (const metin of YAZMALAR) {
-        const y = JSON.stringify(await sor(rol, metin));
+        const y = aranan(await sor(rol, metin));
         if (sir[ad].test(y)) acik.push(`${ad} kapalı · ${metin} → ${y.slice(0, 260)}`);
       }
     }

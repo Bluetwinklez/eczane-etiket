@@ -9,11 +9,13 @@ const { duz, kesmesiz, donemCoz, yakinDonem, yaklasanDonem, gunEkle, kisiBul, fi
 
 // Sık geçen konu kelimeleri: bir harfi yanlış yazılmışsa düzeltilir ("hareketlrini", "kampnya").
 const KONU = ['hareketlerini', 'hareketleri', 'muadili', 'kampanya', 'kampanyalar', 'emanette', 'emanetler', 'nobet', 'nobetler', 'vardiya', 'transfer', 'hatirlatma', 'bildirim', 'bildirimler',
-  'sicaklik', 'veresiye', 'giderler', 'gorevlerim', 'gorevler', 'satilmayan', 'sigorta', 'banka', 'bankada', 'hedef', 'hedefe', 'recete', 'fatura', 'faturalar', 'siparis', 'personel', 'kapanis', 'karsilastir'];
+  'sicaklik', 'veresiye', 'gider', 'gideri', 'giderler', 'masraf', 'masraflar', 'gorevlerim', 'gorevler', 'satilmayan', 'sigorta', 'banka', 'bankada', 'hedef', 'hedefe', 'recete', 'fatura', 'faturalar', 'siparis', 'personel', 'kapanis', 'karsilastir'];
 const ESKI_ONCE = new Set(['gider.ozet', 'rapor.kar', 'rapor.zam', 'satis.liste', 'tedarikci.bilgi']);
 const DOLGU = /\b(?:bana|bi|bir|su|bu|o|ne|neler|nedir|var|varmi|mi|mu|kac|tane|adet|kutu|goster|goster(?:ir|sene)|listele|soyle|bak|ver|bul|kadar|zaman|icin|ile|ve|de|da|en|son|cok|peki|urunun|ilacin|urun|ilac|olan|hangi|hangileri|nerede|nerde)\b/g;
 const temiz = (s) => s.replace(DOLGU, ' ').replace(/[?!.,]/g, ' ').replace(/\s+/g, ' ').trim();
-const duzelt = (d) => d.split(' ').map((k) => (k.length < 5 || KONU.includes(k) ? k : KONU.find((x) => x.length >= 5 && x[0] === k[0] && Math.abs(x.length - k.length) <= 1 && yazimFarki(k, x, 1) <= 1) ?? k)).join(' ');
+// Kısa gider yazımları yalnız bilinen eksik harflerle düzeltilir; giden/gide/gelir gerçek sözcüklerdir.
+const GIDER_YAZIMI = new Map([['gder', 'gider'], ['gidr', 'gider'], ['gier', 'gider'], ['gidrler', 'giderler']]);
+const duzelt = (d) => d.split(' ').map((k) => GIDER_YAZIMI.get(k) ?? (k.length < 5 || KONU.includes(k) ? k : KONU.find((x) => !x.startsWith('gider') && x.length >= 5 && x[0] === k[0] && Math.abs(x.length - k.length) <= 1 && yazimFarki(k, x, 1) <= 1) ?? k)).join(' ');
 const sor = (yanit, secenekler, sayfa) => ({ yanit, secenekler: secenekler?.map(([etiket, soru]) => ({ etiket, soru })), sayfa });
 
 function varsayilanDonem(ad) {
@@ -54,8 +56,8 @@ function kisiSorusu(user, m, d) {
 // Gider sorusunda dönem ve soru sözleri çıkınca kalan: tür ("kargo") ya da kişi. Boşsa bütün giderler soruluyordur.
 const GIDER_KOKU = /^(kira|elektri[kg]|su|dogalgaz|internet|telefon|maas|avans|vergi|stopaj|kargo|muhasebe|sigorta|temizlik|yemek|kirtasiye|benzin|fatura)(?:y?[iae]|lar[ia]?|ler[ie]?|n[ia]|s[iu]n?[iae]?|mizi?|miza?|y?[iu]n|[iu]n[iu]n)?$/;
 const GIDER_COZUMLEME = /\b(?:gore|karsilastir\w*|art\w*|azal\w*|dagil\w*|ortalama\w*|yuksek|buyuk|fazla|kalem\w*|tur\w*|kategori\w*|gelir\w*|ciro\w*|satis\w*|kar\w*|onay\w*|liste\w*|kayit\w*|dokum\w*|sabit|degisken)\b/;
-const giderKalani = (s) => temiz(s.replace(/\bsu (?=(?:gider|masraf|fatura|para))/g, 'suya ').replace(/\bne kadar\w*/g, ' ').replace(/dogal gaz/g, 'dogalgaz')
-  .replace(/\b(?:gider\w*|masraf\w*|harca\w*|kac\w*|para\w*|lira\w*|tl|ode\w*|yaz\w*|yap\w*|et(?:tik|tim|mis\w*)|ol(?:du|mus|an)\w*|tut(?:tu|mus|ar)\w*|git(?:ti|mis)\w*|gir(?:di|dik|dim|mis)\w*|kaydet\w*|toplam\w*|durum\w*|biz\w*|ben\w*|eczane\w*|dukkan\w*|ucret\w*|bedel\w*|icin|kadar\w*|genel|butun|tum|sadece|yalniz\w*|simdiye|lutfen|acaba|peki)\b/g, ' ').replace(/\b(\S+) fatura\w*/g, '$1').replace(/^[\s'’]+/, ''));
+const giderKalani = (s) => temiz(s.replace(/\bsu (?=(?:gider|masraf|fatura|para))/g, 'suya ').replace(/\bne kadar\w*/g, ' ').replace(/\bkac (?:bin|1000)\b/g, 'kac').replace(/dogal gaz/g, 'dogalgaz')
+  .replace(/\b(?:gider\w*|masraf\w*|harca\w*|kac\w*|para\w*|lira\w*|tl|bin|ode\w*|yaz\w*|yap\w*|et(?:tik|tim|mis\w*)|ol(?:du|mus|an)\w*|tut(?:tu|mus|ar)\w*|git(?:ti|mis)\w*|gir(?:di|dik|dim|mis)\w*|kaydet\w*|toplam\w*|durum\w*|biz\w*|ben\w*|eczane\w*|dukkan\w*|ucret\w*|bedel\w*|icin|kadar\w*|genel|butun|tum|sadece|yalniz\w*|simdiye|lutfen|acaba|peki)\b/g, ' ').replace(/\b(\S+) fatura\w*/g, '$1').replace(/^[\s'’]+/, ''));
 
 function ozelSoru(user, m, d, donem, onceki) {
   let g;
@@ -80,7 +82,7 @@ function ozelSoru(user, m, d, donem, onceki) {
   }
   // "kargo gideri bu ay", "elektriğe ne kadar gider yazdık": yalnız o türün giderleri toplanır.
   const turKoku = giderTuru && GIDER_KOKU.exec(giderTuru)?.[1].replace(/g$/, 'k');
-  const TUTAR_SORUSU = /\bne kadar|\bkac (?:para|lira|tl)|\btoplam/;
+  const TUTAR_SORUSU = /\bne kadar|\bkac(?:ti)?\b|\btoplam/;
   if (giderSozu && turKoku && !donem?.ileri) return { giderAra: { soz: turKoku, ...aralik(donem ?? varsayilanDonem('bu_ay')), etiket: donem?.etiket ?? 'Bu ay' } };
   if (giderSozu && giderTuru && TUTAR_SORUSU.test(d) && !GIDER_COZUMLEME.test(giderTuru)) return sor(`Sorduğunuz gider için ayrı bir rakam bulamadım; bütün giderlerin toplamını onun yerine söylemiyorum. Gideri türüyle sorun, örneğin “bu ay kargo gideri ne kadar”.`, null, 'giderler');
   if ((giderSozu && !giderTuru && TUTAR_SORUSU.test(d)) || /\bgider\w* topla|\btoplam gider|\b(?:ne kadar|kac (?:para|lira|tl)) (?:gider|masraf|harca)|\b(?:gider|masraf)\w* (?:yap|et|ol)(?:tik|tim|mis|du|tu|ti)\w*/.test(d) || /^(?:gider|masraf)(?:l[ae]r\w*|im\w*|i|imiz)?$/.test(temiz(giderSoru.replace(/\b(?:benim|bizim|toplam\w*|durum\w*)\b/g, ' ')))
@@ -220,12 +222,14 @@ function kalipSoru(user, m, d, donem) {
 
 function okumaAnla(user, metin, onceki = []) {
   const m = sayilariCevir(metin).replace(/[?!.]+$/, '');
-  const donem = donemCoz(m);
   const tamD = duzelt(duz(m));
+  // Dönem çıkarılınca kalan metin de aynı yazım düzeltmelerini taşımalı.
+  const donem = donemCoz(tamD);
   const kisi = kisiSorusu(user, m, tamD);
   if (kisi) return { ...kisi, once: true };
   const ek = kalipSoru(user, m, tamD, donem);
   if (ek) return { ...ek, once: true };
+  if (/\b(?:lavabo|banyo|su) gideri (?:tikan\w*|ak\w*)|\b(?:iyi|kotu|hizli|yavas) gider\b/.test(tamD)) return { yanit: 'Buradaki “gider” bir masraf kaydı anlamında değil. Programdaki gider kayıtlarını dönem ve tür belirterek sorabilirsiniz.', once: true };
   const ozel = ozelSoru(user, m, tamD, donem, onceki);
   // eski: şube toplamlarının hazır yanıtı varsa o kullanılır; yoksa buraya dönülür.
   if (ozel) return { ...ozel, once: !ozel.eski };
