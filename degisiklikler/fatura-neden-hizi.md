@@ -1,1 +1,0 @@
-- Fatura listesinde "stoğa neden alınmadı" bilgisi hazırlanırken kasa daha az bekliyor: bütün faturaların taranması artık küçük parçalara bölünüyor.
