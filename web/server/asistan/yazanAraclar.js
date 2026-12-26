@@ -35,6 +35,14 @@ function rotaCagir(isleyici, { user }, id, body, onizle) {
 const olaganDisi = (once, sonra) => (once > 0 && sonra >= 0 && (sonra >= once * 3 || sonra <= once / 3)
   ? `Olağan dışı değişim: ${para(once)} yerine ${para(sonra)} yazılacak. Tutarı kontrol edin.` : undefined);
 
+// Adet için aynı uyarı: on katı, onda biri ya da çok büyük bir sıçrama (3 yerine 300, 14 yerine 0).
+const adetUyarisi = (once, sonra, ad = 'stok') => {
+  const eski = once ?? 0;
+  const farkAdet = Math.abs(sonra - eski);
+  const uzak = (eski > 0 && sonra >= eski * 10 && farkAdet >= 10) || (eski >= 5 && sonra <= eski / 10) || farkAdet >= 500 || (eski === 0 && sonra >= 50);
+  return uzak ? `Olağan dışı değişim: ${ad} ${eski.toLocaleString('tr-TR')} iken ${sonra.toLocaleString('tr-TR')} olacak. Adedi kontrol edin.` : undefined;
+};
+
 function yazanAraclar({ yaz, sema, metin, adet, kimlik, hata, YONETIM, TUMU }) {
   const faturaId = kimlik('Fatura numarası');
   const urunId = kimlik('Ürün numarası');
@@ -63,6 +71,7 @@ function yazanAraclar({ yaz, sema, metin, adet, kimlik, hata, YONETIM, TUMU }) {
         const toplam = fatura.toplam == null ? null
           : `${fatura.toplam.toLocaleString('tr-TR', { maximumFractionDigits: 20 })} ${fatura.para_birimi || 'TRY'}`;
         return { ...plan, id: fatura.id, govde: { ...plan.govde, revizyon: fatura.revizyon }, surum: [fatura, kalemler], fark: satirlar,
+          uyari: alan === 'toplam' ? olaganDisi(fatura.toplam, sonraki.toplam) : undefined,
           hedef: [fatura.fatura_no, '#' + fatura.id, fatura.tedarikci_ad, toplam].filter(Boolean).join(' · ') };
       }),
       (baglam, plan) => rotaCagir(faturaGuncelle, baglam, plan.id, plan.govde),
@@ -81,7 +90,7 @@ function yazanAraclar({ yaz, sema, metin, adet, kimlik, hata, YONETIM, TUMU }) {
         const govde = { [alan]: girdi[alan] };
         return rotaCagir(ilacGuncelle, baglam, girdi.ilac_id, govde, (once, sonra) => ({
           id: once.id, hedef: `${once.ad} · #${once.id}`, surum: once, govde,
-          uyari: bicim === para ? olaganDisi(once[alan], sonra[alan]) : undefined,
+          uyari: bicim === para ? olaganDisi(once[alan], sonra[alan]) : alan === 'kritik_stok' ? adetUyarisi(once[alan], sonra[alan], 'kritik stok') : undefined,
           fark: [fark(etiket, bicim(once[alan]), bicim(sonra[alan]))]
         }));
       },
@@ -153,4 +162,4 @@ function yazanAraclar({ yaz, sema, metin, adet, kimlik, hata, YONETIM, TUMU }) {
   ];
 }
 
-module.exports = { yazanAraclar, fark, tarih, para, olaganDisi };
+module.exports = { yazanAraclar, fark, tarih, para, olaganDisi, adetUyarisi };

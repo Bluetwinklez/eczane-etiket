@@ -384,11 +384,10 @@ test('184, 186, 187, 189, 190 ve 191: kimlik yalnız yer tutucuyla gider ve yaln
   const CUMLE = 'mehmet demirle ilgili genel bi durum yazısı hazırla bakalım';
   davranis = () => `${TOK} için yazı hazır.`;
   let r = await sor('E', CUMLE);
-  if (giden.length) {
-    assert.match(giden[0].metin, /KİŞİ-1/);
-    assert.match(r.yanit, /Mehmet Demir için/);
-    assert.doesNotMatch(r.yanit, /KİŞİ/);
-  }
+  assert.equal(giden.length, 1, JSON.stringify(r));
+  assert.match(giden[0].metin, /KİŞİ-1/);
+  assert.match(r.yanit, /Mehmet Demir için/);
+  assert.doesNotMatch(r.yanit, /KİŞİ/);
   giden = [];
   davranis = () => '[KİŞİ-9] borcunu ödemiş.';
   r = await sor('E', SERBEST);
@@ -403,7 +402,10 @@ test('184, 186, 187, 189, 190 ve 191: kimlik yalnız yer tutucuyla gider ve yaln
   davranis = async (a) => { await a('kayit_listele', { tur: 'veresiye.borclular' }); return 'Bitti.'; };
   await sor('E', SERBEST);
   assert.match(giden[0].sonuclar[0], /KİŞİ-1|hata/);
-  await sor('E', '8699514010019 var mı, 12345678901 kimin');
+  giden = [];
+  r = await sor('E', '8699514010019 var mı, 12345678901 kimin');
+  assert.equal(giden.length, 0, 'kimlik numarası yazılan soru yerelde kalır');
+  assert.match(JSON.stringify(r), /Ayşe Yılmaz/);
 });
 
 test('199: araçta olmayan tutar gösterilmez, sunucunun tablosu gösterilir', async () => {

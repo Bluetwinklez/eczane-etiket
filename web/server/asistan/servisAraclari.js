@@ -4,7 +4,7 @@
 const { db } = require('../db');
 const { islemde } = require('./islem');
 const { yerelGun } = require('../zaman');
-const { fark, tarih, para, olaganDisi } = require('./yazanAraclar');
+const { fark, tarih, para, olaganDisi, adetUyarisi } = require('./yazanAraclar');
 
 const rota = (ad) => require(`../routes/${ad}`).servis;
 const evetHayir = (x) => (x ? 'Evet' : 'Hayır');
@@ -77,7 +77,7 @@ function servisAraclari({ yaz, sema, metin, adet, kimlik, hata, YONETIM, TUMU })
           sonra: () => ({ stok: String(stokOku(ilac_id, user)), neden }),
           cagri: () => (yeni_stok === eski ? { kod: 409, veri: { error: `${ad} zaten ${eski} adet.` } }
             : rota('ilaclar').stokHareketi(user, ilac_id, { tip: yeni_stok > eski ? 'giris' : 'cikis', adet: Math.abs(yeni_stok - eski), aciklama: `Düzeltme: ${neden}` })),
-          uyari: 'Program İTS bildirimi yapmaz; karekodlu kutu için bildirimi ayrıca yapın.' };
+          uyari: [adetUyarisi(eski, yeni_stok), 'Program İTS bildirimi yapmaz; karekodlu kutu için bildirimi ayrıca yapın.'].filter(Boolean).join(' ') };
       },
       { geri: ({ id, surum }) => ({ ad: 'stok.duzelt', girdi: { ilac_id: id, yeni_stok: surum, neden: 'Asistan işlemi geri alındı' } }) }),
     servis('urun.toplu-fiyat', 'Toplu fiyat değiştir', 'Bütün ürünlerin satış fiyatını yüzdeyle değiştirir.', YONETIM,
@@ -224,7 +224,7 @@ function servisAraclari({ yaz, sema, metin, adet, kimlik, hata, YONETIM, TUMU })
     servis('rapor.hedef', 'Aylık ciro hedefini değiştir', 'Şubenin aylık satış hedefini yazar.', YONETIM,
       sema({ ay: metin('Ay (YYYY-AA)', 7), hedef_tutar: tutar('Hedef (TL)') }), 'anasayfa', { hedef_tutar: ['Hedef', para] },
       (user, girdi) => ({ hedef: `${girdi.ay} hedefi`, oku: satir('SELECT hedef_tutar FROM satis_hedefleri WHERE sube_id = ? AND ay = ?', user.sube_id, girdi.ay),
-        cagri: () => rota('hedefler').hedefYaz(user, girdi) }),
+        cagri: () => rota('hedefler').hedefYaz(user, girdi), uyari: (once, sonra) => olaganDisi(once?.hedef_tutar, sonra.hedef_tutar) }),
       { geri: ({ surum, girdi }) => (surum ? { ad: 'rapor.hedef', girdi: { ay: girdi.ay, hedef_tutar: surum.hedef_tutar } } : null) }),
     servis('kasa.kapat', 'Günün kasasını kapat', 'Sayılan nakdi yazıp bugünün kasasını kapatır.', TUMU,
       sema({ nakit_sayilan: { type: 'number', minimum: 0, maximum: 1e7, description: 'Sayılan nakit (TL)' } }), 'kasa-kapanisi',
@@ -236,7 +236,9 @@ function servisAraclari({ yaz, sema, metin, adet, kimlik, hata, YONETIM, TUMU })
             const k = db.prepare('SELECT * FROM kasa_kapanislari WHERE sube_id = ? ORDER BY id DESC LIMIT 1').get(user.sube_id);
             return { sayilan: nakit_sayilan, ...(!kor && { beklenen: Math.round((nakit_sayilan - k.fark) * 100) / 100, fark: k.fark }) };
           },
-          uyari: 'Kapanan gün asistandan yeniden açılamaz.' };
+          // Kör kasada beklenen tutar yazılmaz; uyarı da onu ele vermez.
+          uyari: (_o, s) => [!kor && Math.abs(s.fark) >= 100 && olaganDisi(s.beklenen, s.sayilan) && `Sayılan tutar beklenenden çok farklı: beklenen ${para(s.beklenen)}, sayılan ${para(s.sayilan)}.`,
+            'Kapanan gün asistandan yeniden açılamaz.'].filter(Boolean).join(' ') };
       }),
     servis('satis.iptal', 'Satışı iptal et', 'Bugün yapılan satışı iptal eder; ürünler stoğa döner, para iade edilir.', YONETIM,
       sema({ satis_id: kimlik('Satış numarası'), neden: metin('İptal nedeni', 500) }), 'iadeler',

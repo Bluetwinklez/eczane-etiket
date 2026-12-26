@@ -157,10 +157,11 @@ function aracAkisiOlustur({ kayit = kaydiOlustur(), saat = () => Date.now(), top
     sonlandir(onayiBul(baglam, kimlik), 'reddedildi');
   }
 
-  // "Vazgeçtim": kullanıcının bekleyen bütün kartları kapanır.
-  function hepsindenVazgec(baglam) {
+  // "Vazgeçtim": kullanıcının bekleyen bütün kartları kapanır. Yeni değişiklik cümlesinde yalnız yeni kartlar (haric) açık kalır.
+  function hepsindenVazgec(baglam, haric = []) {
     const kullanici = sahip(baglam);
-    const acik = [...onaylar.values()].filter((o) => o.kullanici === kullanici && o.durum === 'onay bekliyor');
+    const yeni = new Set(haric.map((kimlik) => onaylar.get(kimlik)));
+    const acik = [...onaylar.values()].filter((o) => o.kullanici === kullanici && o.durum === 'onay bekliyor' && !yeni.has(o));
     for (const onay of acik) sonlandir(onay, 'reddedildi');
     return acik.length;
   }
@@ -246,6 +247,8 @@ function aracAkisiOlustur({ kayit = kaydiOlustur(), saat = () => Date.now(), top
   function sormadanUygula(baglam, ad, girdi, kaynak = kayit) {
     if (!sormadanYapilirMi(baglam, ad, kaynak)) hata(403, 'Bu işlem onaysız yapılamaz.');
     const kart = calistir(baglam, ad, girdi, kaynak);
+    // Olağan dışı bir değer ya da başka bir uyarı varsa kart gösterilir.
+    if (kart.uyari || kart.uyarilar?.length) return kart;
     const [sonuc] = onaylariUygula(baglam, [[kart.onayKimligi, onayiBul(baglam, kart.onayKimligi)]], true);
     return { ozet: kart.ozet, hedef: kart.hedef, fark: kart.fark, sayfa: sonuc.sayfa, islemNo: sonuc.islemNo };
   }

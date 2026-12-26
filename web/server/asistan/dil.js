@@ -108,6 +108,12 @@ function gunCoz(metin, { ileri = false } = {}) {
     if (!ayAdi[3] && !ileri && gun > n) gun = kur(yil - 1);
     return Number(gun.slice(8)) === Number(ayAdi[1]) ? gun : null;
   }
+  // "geçen ayın 10'una", "bu ayın 28'i", "gelecek ayın 3'ü"
+  const ayin = /\b(gecen|onceki|bu|gelecek|onumuzdeki)? ?ayin (\d{1,2})(?!\d)/.exec(d);
+  if (ayin) {
+    const gun = ayGunu(yil, Number(n.slice(5, 7)) - 1 + ({ gecen: -1, onceki: -1, gelecek: 1, onumuzdeki: 1 }[ayin[1]] ?? 0), Number(ayin[2]));
+    return Number(gun.slice(8)) === Number(ayin[2]) ? gun : null;
+  }
   if (/\bevvelsi gun|\bonceki gun/.test(d)) return gunEkle(n, -2);
   if (/\bbugun/.test(d)) return n;
   if (/\bdun(?:ku|e)?\b/.test(d)) return gunEkle(n, -1);
@@ -183,4 +189,93 @@ function firmaBul(metin) {
   });
 }
 
-module.exports = { AYLAR, AYLAR_TR, duz, kesmesiz, paraCoz, donemCoz, gunCoz, gunEkle, trGun, adDizini, adlariBul, adKelimeleri, kelimeAyir, kisiBul, firmaBul, sayiOku, SAYI, musteriler };
+// ---- Yazıyla sayı ----
+const BIRLER = { bir: 1, iki: 2, uc: 3, dort: 4, dord: 4, bes: 5, alti: 6, yedi: 7, sekiz: 8, dokuz: 9 };
+const ONLAR = { on: 10, yirmi: 20, otuz: 30, kirk: 40, elli: 50, altmis: 60, yetmis: 70, seksen: 80, doksan: 90 };
+const BIRIM = /^(?:tl|lira|kurus|tane|adet|kutu)/;
+// "bes" → { n: 5 }, "elliye" → { n: 50, ek: 'ye' }. Yalnız yönelme eki tanınır ("elliye çek"); "ona" kişidir.
+function sayiKelimesi(k) {
+  for (const ek of ['', 'ye', 'ya', 'e', 'a']) {
+    if (!k.endsWith(ek)) continue;
+    const g = ek ? k.slice(0, -ek.length) : k;
+    const tur = BIRLER[g] ? 'bir' : ONLAR[g] ? 'on' : g === 'yuz' || g === 'bin' ? g : null;
+    if (tur && !(ek && g === 'on')) return { tur, n: BIRLER[g] ?? ONLAR[g] ?? 0, ek };
+  }
+  return null;
+}
+// "bin iki yüz elli" → "1250", "kırk beş buçuk" → "45,5", "12 bin 480" → "12480", "45 lira 50 kuruş" → "45,50 lira".
+// Tek başına küçük sayı ("yedi", "yüz") ürün adında ya da başka anlamda olabilir: yalnız yanındaki söz sayı olduğunu gösteriyorsa çevrilir.
+function sayilariCevir(metin) {
+  const kelimeler = [...kesmesiz(metin).matchAll(/\S+/g)].map(([ham]) => ({ ham, k: duz(ham).replace(/[?!.,;:]+$/, ''), son: /[?!.,;:]*$/.exec(ham)[0] }));
+  const cikti = [];
+  for (let i = 0; i < kelimeler.length;) {
+    let [toplam, grup, sira, j, ek, bin, yazi, rakam] = [0, 0, 4, i, '', false, 0, false];
+    for (; j < kelimeler.length && !ek && (j === i || !kelimeler[j - 1].son); j++) {
+      const { k, son } = kelimeler[j];
+      if (/^\d{1,3}(?:,\d)?$/.test(k)) {
+        // Rakam yalnız "12 bin 480" biçiminde sayıya katılır; "parol 500 yirmi" iki ayrı sayıdır.
+        if (!(j === i ? !son && /^bin(?:e)?$/.test(kelimeler[j + 1]?.k ?? '') : bin && rakam && sira === 4)) break;
+        [grup, sira, rakam] = [Number(k.replace(',', '.')), 0, true];
+        continue;
+      }
+      const s = sayiKelimesi(k);
+      if (!s || (s.tur === 'bin' && (bin || (!grup && j > i))) || (s.tur === 'yuz' && sira < 4 && !(sira === 1 && grup > 1 && grup < 10)) || (s.tur === 'on' && sira <= 2) || (s.tur === 'bir' && sira <= 1)) break;
+      if (s.tur === 'bin') [toplam, grup, sira, bin] = [(grup || 1) * 1000, 0, 4, true];
+      else if (s.tur === 'yuz') [grup, sira] = [(grup || 1) * 100, 3];
+      else [grup, sira] = [grup + s.n, s.tur === 'on' ? 2 : 1];
+      yazi++;
+      ek = s.ek;
+    }
+    const { k, ham } = kelimeler[i];
+    const sonraki = kelimeler[j - 1]?.son ? '' : kelimeler[j]?.k ?? '';
+    const tek = j - i === 1 ? sayiKelimesi(k) : null;
+    const acik = tek && ((tek.tur === 'on' && tek.n > 10 && !tek.ek) || (tek.tur === 'bin' && !tek.ek) || (tek.n !== 1 && BIRIM.test(sonraki) && !sayiKelimesi(kelimeler[i - 1]?.k ?? '')) || sonraki === 'bucuk'
+      || kelimeler[i - 1]?.k === 'yuzde' || ((tek.tur === 'yuz' || tek.ek) && /^(?:yap|olsun|cek|indir|cikar|dusur|yukselt)/.test(sonraki)));
+    // "Yüz Temizleme Jeli" gibi bir ürün adı sayı değildir.
+    const urunAdi = kelimeler[j - 1]?.k === 'yuz' && /^(?:krem|mask|temiz|jel|losyon|tonik|bakim|serum|nem|hav)/.test(sonraki);
+    if (yazi && !urunAdi && (j - i > 1 || acik)) {
+      let n = toplam + grup;
+      if (sonraki === 'bucuk' && !ek) { n += 0.5; j++; }
+      cikti.push(String(n).replace('.', ',') + ek + kelimeler[j - 1].son);
+      i = j;
+    } else if (/^\d+$/.test(k) && !kelimeler[i].son && kelimeler[i + 1]?.k === 'bucuk') {
+      cikti.push(k + ',5' + kelimeler[i + 1].son);
+      i += 2;
+    } else {
+      cikti.push(ham);
+      i++;
+    }
+  }
+  return cikti.join(' ').replace(/(?<![\d.,])(\d[\d.]*) ?(lira|tl) (\d{1,2}) ?kuru[sş]\S*/gi, (_t, a, b, k) => a + ',' + k.padStart(2, '0') + ' ' + b);
+}
+
+// ---- Olumsuzluk ----
+// Değişiklik eylemlerinin kökleri; "değiştiril", "düşür", "kapat" gibi türemişleri de tanınır.
+const EYLEM = '(?:yap|et|ed|ol|degis|guncelle|duzelt|duzenle|ayarla|cek|yaz|gir|al|getir|ekle|sil|kaldir|cikar|kaydet|kayded|olustur|ac|kapa|kur|birak|koy|tasi|kaydir|indir|dus|azal|eksil|art|onayla|bagla|isle|isaretle|say'
+  + '|tamamla|bitir|bit|ertele|gonder|ver|bas|baslat|dokun|elle|tahsil|ode|uygula|hazirla|temizle|sifirla|cevir|gec|yuksel|zamlan)(?:[iu]?[ln]|[dt][iu]r|t|[iu]r)?(?:[iu]l)?';
+const EMIR_EKI = '(?:y[iu]n(?:[iu]z)?|s[iu]n(?:l[ae]r)?|y[ae]l[iu]m|y[ae]y[iu]m|y[iu]m|y[ae]k|yiver[a-z]*|s[ae][kmn]?|s[ae]n[ae])';
+const KESIN_OLUMSUZ = new RegExp('\\b' + EYLEM + 'm[ae]' + EMIR_EKI + '\\b|\\bistem(?:iyo\\w*|em|eyiz)\\b|\\b(?:gerek|geregi|luzum|ihtiyac) (?:yok|kalmadi)\\b|^sakin\\b|\\bsakin(?: ha)?$|\\b(?:kalsin|dursun|vazgectim|vazgectik|bosver)\\b');
+const BELKI_OLUMSUZ = new RegExp('\\b(?!odem[ae]m\\b)' + EYLEM + 'm(?:[iu]yo[a-z]*|[iu]y?c[ae][a-z]*|[ae]y[ae]c[ae][a-z]*|[ae]m|[ae]z[a-z]*|[ae]y[iu]z|[ae]d[iu][mk]?|[ae]d[ae]n)\\b');
+// Yalın "-ma/-me" eylemin adı da olabilir: "silme işlemi", "satış iptal etme nasıl yapılır", "fiyat değiştirme". "Ödeme" hep addır.
+const YALIN = new RegExp('\\b(?!odeme\\b)' + EYLEM + 'm[ae]\\b( \\S+)?', 'g');
+const AD_OLARAK = /^ (?:islem|nasil|nere|yetki|ekran|neden|sebep|sebeb|sayfa|hakk|icin|konu|kisim|kismi|yolu|dugme|tusu|menu|gunu|tarih|zaman|sure|kural|limit|sinir|bildir|kayd|kayit|liste|var)/;
+// Belirli bir kayda söylenen emir: önünde değer ya da "-i/-in" ekli bir söz vardır ("rafını değiştirme", "15 numaralı … iptal etme").
+const BELIRLI = /\d|\b(?!(?:yeni|eski|iki|hangi|simdi|musteri|tedarikci|kisi|gibi|belki|cunku|butun|bugun|icin|uzun|yirmi)\b)[a-z]{3,}(?:[iu]|[iu]n)\b/;
+// Yazılacak metnin içi komut değildir: "görev ekle: dolabı açık bırakma", "ilacı verme diye not yaz".
+const komutKismi = (d) => d.replace(/^(.*?\b(?:gorev|not|notu) (?:ekle|yaz|birak|kaydet|al|ac|olustur)(?!m[ae])[a-z]{0,3})\b[: ,].*$/, '$1').replace(/^.* diye (?=(?:(?:bi|bir|yeni) )*(?:gorev|not)\b)/, '');
+
+// 'kesin': değişiklik istenmediği açık. 'ad': cümle yalın "-ma" ile bitiyor ("fiyat değiştirme", "ödeme yapma"). 'belki': olumsuz bir söz var ama soru ya da anlatım da olabilir. null: olumsuzluk yok.
+function olumsuzluk(metin) {
+  const d = komutKismi(duz(kesmesiz(metin)).replace(/[!?.]+$/, '').replace(/\s*[,;]\s*/g, ' , ').replace(/\s+/g, ' ').trim());
+  if (KESIN_OLUMSUZ.test(d)) return 'kesin';
+  let belki = false;
+  for (const m of d.matchAll(YALIN)) {
+    if (m[1] && AD_OLARAK.test(m[1])) continue;
+    if (BELIRLI.test(d.slice(0, m.index))) return 'kesin';
+    belki ||= !m[1];
+  }
+  if (BELKI_OLUMSUZ.test(d)) return /\d/.test(d) ? 'kesin' : 'belki';
+  return belki ? 'ad' : null;
+}
+
+module.exports = { sayilariCevir, olumsuzluk, AYLAR, AYLAR_TR, duz, kesmesiz, paraCoz, donemCoz, gunCoz, gunEkle, trGun, adDizini, adlariBul, adKelimeleri, kelimeAyir, kisiBul, firmaBul, sayiOku, SAYI, musteriler };

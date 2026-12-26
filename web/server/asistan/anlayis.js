@@ -59,8 +59,11 @@ function anlayis({ user, kayit, akis, baglam, araciCalistir, kartlariHazirla, ka
     if (plan.digerleri.length) notlar.push(`Şu kısmı anlayamadım, ayrıca yazın: “${plan.digerleri.join('; ').slice(0, 120)}”.`);
     if (plan.islemler.length > EN_COK_KART) return { yanit: `Bir cümlede en çok ${EN_COK_KART} değişiklik hazırlayabilirim. Daha az işlem yazın.` };
     // Onaysız uygulama yalnız cümlenin tamamı anlaşıldıysa ve her işlem küçük düzeltmeyse.
-    const otomatik = plan.tamCumle && !notlar.length && plan.islemler.every((i) => { try { return akis.sormadanYapilirMi(baglam, i.ad, kayit); } catch { return false; } });
-    return kartlariHazirla(plan.islemler, { otomatik, notlar });
+    const otomatik = plan.tamCumle && plan.islemler.length === 1 && !notlar.length && plan.islemler.every((i) => { try { return akis.sormadanYapilirMi(baglam, i.ad, kayit); } catch { return false; } });
+    const sonuc = kartlariHazirla(plan.islemler, { otomatik, notlar });
+    // Yeni değişiklik isteği öncekinin yerine geçer: eski bekleyen kartlar kapanır, sınıra takılmaz.
+    const kapanan = sonuc.onaylar?.length ? akis.hepsindenVazgec(baglam, sonuc.onaylar.map((o) => o.onayKimligi)) : 0;
+    return kapanan ? { ...sonuc, kartlarKapandi: true } : sonuc;
   }
 
   async function ozel(o) {
@@ -148,7 +151,7 @@ function anlayis({ user, kayit, akis, baglam, araciCalistir, kartlariHazirla, ka
     const yasak = yasakBul(user, metin);
     if (yasak) return sayfali(yasak);
     if (/^(?:tamam |evet )?(?:hepsini|bunlari|kartlari|karti|hepsi|onu|bunu)? ?onayl(?:a|iyorum|adim)\w*$|^(?:evet )?hepsini (?:yap|uygula)$/.test(d)) return { yanit: 'Yazıyla onay alamam. Değişikliği uygulamak için karttaki “Onayla” düğmesine dokunun.' };
-    if (/^(?:hayir )?(?:vazgectim|vazgec|iptal|iptal et|bosver|bos ver|gerek yok|yapma)$/.test(d)) {
+    if (/^(?:hayir )?(?:vazgectim|vazgec|iptal|iptal et|bosver|bos ver|gerek yok|yapma|sakin|sakin yapma|istemiyorum|kalsin|dursun)$/.test(d)) {
       const n = kartOlur ? akis.hepsindenVazgec(baglam) : 0;
       return { yanit: n ? 'Vazgeçildi. Bekleyen kart kapatıldı; hiçbir kayıt değişmedi.' : 'Bekleyen bir değişiklik yok; hiçbir kayıt değişmedi.', ...(n && { kartlarKapandi: true }) };
     }

@@ -1,101 +1,219 @@
 // "parolün rafını a5 yap" gibi değişiklik isteyen cümleyi kayıtlı bir yazma aracına ve girdisine çevirir.
 // Kesin eşleşme yoksa null döner; hiçbir şey yazmaz. Kart, yetki, kural ve kayıt aracAkisi.js ile servislerdedir.
 const { db } = require('../db');
-const { yerelGun } = require('../zaman');
-const { urunAra } = require('./aracKaydi');
-const { duz, kesmesiz, paraCoz, donemCoz, gunCoz, gunEkle, kisiBul, firmaBul, sayiOku, SAYI } = require('./dil');
+const { yerelGun, sqlYerelGun, sqlSaatFarki } = require('../zaman');
+const { urunSec, sonUrun, kelimeler } = require('./urunSec');
+const { AYLAR, duz, kesmesiz, paraCoz, donemCoz, gunCoz, gunEkle, kisiBul, firmaBul, sayiOku, SAYI, sayilariCevir, olumsuzluk } = require('./dil');
 
 const YAP = '(?:yap|olsun|ayarla|degistir|guncelle|duzelt|cek|yaz|gir|al|getir)(?:[a-z]{0,6})?';
 const EKLE = '(?:ekle|gir|yaz|olustur|kaydet|ac|kur|birak|yap)(?:[a-z]{0,5})?';
 const TUTAR = '(-?\\d[\\d.]*(?:,\\d{1,2})?)';
 const LIRA = '(?:tl|lira|₺)(?:[a-z]{0,4})?';
 const TELEFON = /(?<!\d)(?:\+?90[\s.-]?)?\(?0?[2-5]\d{2}\)?[\s.-]?\d{3}[\s.-]?\d{2}[\s.-]?\d{2}(?!\d)/;
-const DOLGU = /\b(?:bi|bir|de|da|bide|bana|benim|bizim|lutfen|hemen|simdi|urunun|ilacin|adli|su|bu|o|onu|onun|bunu|bunun|ya|e|tane|adet|kutu|icin|tum|sayimda|sayim|yeni|olarak|stoktan|stoktaki)\b/g;
+const DOLGU = /\b(?:bi|bir|de|da|bide|bana|benim|bizim|lutfen|hemen|simdi|urunun|ilacin|adli|su|bu|o|onu|onun|bunu|bunun|ya|e|tane|adet|kutu|icin|tum|hadi|hocam|abi|kral|artik|tamam|evet|peki|selam|merhaba|sadece|ve|sayimda|sayim|yeni|olarak|stoktan|stoktaki)\b/g;
 const buyuk = (s) => s.charAt(0).toLocaleUpperCase('tr-TR') + s.slice(1);
 
-function yazmaAnla(user, asil, onceki = [], erisir = () => true) {
-  const parcalar = kesmesiz(asil).split(/\s+(?:bi ?de|birde|ayrıca|ayrica|sonra da|ardından|ardindan)\s+|\s*;\s*|(?<=\s(?:yap|ekle|gir|yaz|koy|sil|düş|dus|taşı|tasi|bağla|bagla|onayla|değiştir|degistir))\s+ve\s+/i).filter(Boolean);
+const SORU = /\bne siparis|\bsiparis\w* (?:ver|gec|et)(?:mis|dik|tik|dig|tig)\w*|\b(?:nasil|kac|ne kadar|neden|hangi\w*|kim\w*|nerede|neler|ne zaman)\b|\bm[iu](?:yim|sin|yiz)?$|\bne(?:ydi)?$/;
+const FIIL = '(?:yap|olsun|ekle|gir|yaz|koy|sil|düş|dus|taşı|tasi|bağla|bagla|onayla|değiştir|degistir|artır|arttır|artir|arttir|indir|al|çek|cek)';
+const KURUS = { minimumFractionDigits: 2, maximumFractionDigits: 2 };
+const lira = (n) => n.toLocaleString('tr-TR', KURUS) + ' TL';
+// Tam kuruş üzerinden hesaplanır; ondalık hatası yuvarlamayı kaydırmaz.
+const kurus = (n) => Math.round(n * 100);
+// Notun, görevin ve müşteri adının içindeki yazı olduğu gibi kaydedilir.
+const METIN_YAZILIR = /\b(?:gorev|not|notu|notlar|vardiya\w*|deftere|musteri)\b/;
+const ALANLAR = '(?:(?:alis|maliyet|kritik|satis) )?(?:raf|fiyat|stok|stog)\\w*(?: (?:yer|sto[kg]|seviye)\\w*)?';
+// "majezik rafı f1 parol 500 rafı a5 olsun": her alan sözünün hemen ardında kendi değeri varsa ayrı değişikliklere bölünür.
+function alanlaraBol(parca) {
+  const d = duz(parca);
+  if (METIN_YAZILIR.test(d)) return [parca];
+  const desen = new RegExp(`(.*?\\b${ALANLAR}) ([a-z]{0,3}-?\\d[\\d.,]*[a-z]?(?: ?${LIRA})?)(?=[ ,]|$)[ ,]*(?:ve )?`, 'y');
+  const bulunan = [];
+  let son = 0;
+  for (let g; (g = desen.exec(d)); son = desen.lastIndex) bulunan.push(parca.slice(g.index, g.index + g[1].length + 1 + g[2].length).replace(/,$/, ''));
+  const fiil = parca.slice(son).trim();
+  return bulunan.length > 1 && new RegExp(`^(?:${YAP})$`).test(duz(fiil)) ? bulunan.map((b) => `${b} ${fiil}`) : [parca];
+}
+const parcala = (asil) => (/^\S*\s?\S*(?:görev|gorev|not)\S* \S+ ?:/i.test(asil) ? [asil]
+  : asil.split(new RegExp(`\\s+(?:bi ?de|birde|ayrıca|ayrica|sonra da|ardından|ardindan)\\s+|\\s*;\\s*|(?<=\\s${FIIL})(?:\\s*,\\s*(?:ve\\s+)?|\\s+ve\\s+)`, 'i')).filter(Boolean).flatMap(alanlaraBol));
+
+// Yalnız değer düzelten söz: "yok 45 olacaktı", "pardon 56", "bunu 45 yap". Önceki cümlenin alanına yeni değer konur.
+const DUZELTME = new RegExp(`^(?:(yok|hayir|pardon|yanlis|yanlis yazdim|duzeltiyorum|aslinda)(?: ,)? )?(?:(?:bunu|onu|sunu|o) )?([a-z]{0,2}-?\\d[\\d.,]*?)(?: ?${LIRA})? ?(olacakti|olacak|olmaliydi|olsun|yap\\w{0,3}|di|du|idi|ydi)?$`);
+function duzeltmeCoz(asil, onceki) {
+  const g = DUZELTME.exec(duz(asil).replace(/\s*,\s*/g, ' , ').replace(/[.! ]+$/, ''));
+  if (!g || (!g[1] && !g[3])) return null;
+  const eski = onceki.map(sayilariCevir).find((o) => !DUZELTME.test(duz(o)));
+  if (!eski) return null;
+  // Cümlenin sonundaki neden ("… sayım farkı") düzeltmede yerinde kalır.
+  const e = duz(eski);
+  const yalin = e.replace(/[ ,]+(?:kirildi|kirik|kayip|sayim farki|miadi gecti|imha\w*|zayi)$/, '');
+  if (new RegExp(`(?:${YAP}|gir|ekle|yaz|artir|arttir|indir|dusur|dus|zam|ode(?:dim|dik)|aldim|kaydet|basla|bas|sifirla)(?:[a-z]{0,4})$`).test(yalin) && !SORU.test(e)) {
+    // Değer, cümledeki son sayıdır (tarihteki sayı değil); raf düzeltmesinde son raf kodudur.
+    const degerler = [...e.matchAll(/(?<![a-z\d.,])[a-z]{0,2}-?\d[\d.,]*(?![\d.,])/g)].filter((m) => /^[a-z]/.test(m[0]) === /^[a-z]/.test(g[2]) && !new RegExp(`^ ?(?:${AYLAR.join('|')})`).test(e.slice(m.index + m[0].length)));
+    const son = degerler.at(-1);
+    return son ? eski.slice(0, son.index) + g[2] + eski.slice(son.index + son[0].length) : null;
+  }
+  const alan = [['kritik stoğunu', /\bkritik/], ['rafını', /\braf/], ['fiyatını', /\bfiyat|\bkac (?:para|lira)|\bne kadar$/], ['stoğunu', /\bsto[kg]|\bkac (?:tane|adet|kutu)/]].filter(([, desen]) => desen.test(e));
+  return alan.length === 1 ? `${alan[0][0]} ${g[2]} yap` : null;
+}
+
+function yazmaAnla(user, ham, onceki = [], erisir = () => true) {
+  const olumsuz = olumsuzluk(ham);
+  if (olumsuz) {
+    if (olumsuz === 'belki' || SORU.test(duz(kesmesiz(ham)).replace(/[?!. ]+$/, ''))) return null;
+    if (olumsuz === 'ad') return { olumsuz: true, yanit: `Hiçbir kaydı değiştirmedim. Nasıl yapıldığını soruyorsanız “${kesmesiz(ham).replace(/[?!. ]+$/, '').slice(0, 80)} nasıl yapılır” yazın.` };
+    return { olumsuz: true, yanit: 'Yapılmamasını istediğiniz için hiçbir kaydı değiştirmedim. Yapılacak başka bir değişiklik varsa onu ayrı bir cümleyle yazın.' };
+  }
+  let asil = METIN_YAZILIR.test(duz(kesmesiz(ham))) ? kesmesiz(ham) : sayilariCevir(ham);
+  // "45 değil 54", "a5 değil b2": geçerli olan ikincisidir. "Değil" başka yerde geçiyorsa ne istendiği belli değildir.
+  const degilsiz = asil.replace(/(?<=^|\s)\S*\d\S*(?:\s+(?:tl|lira|adet|tane|kutu))?\s+de[ğg]il\s*,?\s+(?=\S*\d)/gi, '');
+  let cikarim = degilsiz !== asil;
+  asil = degilsiz;
+  if (cikarim && /\d\S*(?: ?(?:tl|lira))?$/i.test(asil)) asil += ' yap';
+  const duzeltilmis = duzeltmeCoz(asil, onceki);
+  if (duzeltilmis) [asil, cikarim] = [duzeltilmis, true];
+  const parcalar = parcala(asil);
   const islemler = [];
   const notlar = [];
   const digerleri = [];
+  // Sonraki parçada ürün yazmıyorsa bir önceki parçanın ürünü alınır.
+  const akis = { urun: null, sayim: cikarim && !duzeltilmis };
   for (const parca of parcalar) {
-    const s = tekIslem(user, parca, onceki, erisir);
+    const s = tekIslem(user, parca, onceki, erisir, akis);
     if (!s) digerleri.push(parca);
     else if (s.islem) islemler.push(...[s.islem].flat());
     else notlar.push(s);
   }
-  if (!islemler.length) return notlar.length ? { ...notlar[0], digerleri } : null;
-  return { islemler, notlar: notlar.map((n) => n.yanit), digerleri, tamCumle: parcalar.length === islemler.length && islemler.every((i) => i.tam) };
+  if (!islemler.length && !notlar.length) return null;
+  if (/\bdegil\b/.test(duz(asil)) && !islemler.some((i) => /^(?:gorev|not)\./.test(i.ad))) return { yanit: 'Cümlede “değil” geçtiği için ne istediğinizden emin olamadım; hiçbir kaydı değiştirmedim. Yapılacak değişikliği yeni değeriyle yazın.' };
+  if (!islemler.length) return { ...notlar[0], digerleri };
+  return { islemler, notlar: notlar.map((n) => n.yanit), digerleri, tamCumle: !cikarim && parcalar.length === islemler.length && islemler.every((i) => i.tam) };
 }
 
-function tekIslem(user, asil, onceki, erisir) {
+function tekIslem(user, asil, onceki, erisir, akis = {}) {
   const m = asil.replace(/[.!?\s]+$/, '').replace(/\bsp ?(\d+)\b/gi, '$1 numaralı sipariş');
   const d = duz(m);
+  if (SORU.test(d) && !METIN_YAZILIR.test(d)) return null;
   if (/\bnasil\b|\bkac\b|\bne kadar\b|\bneden\b|\bm[iu](?:yim|sin)?$|\bne(?:ydi)?$/.test(d)) return null;
   const bul = (desen) => new RegExp(desen).exec(d);
   const YETKI_YOK = { yanit: 'Bu işlem için yetkiniz yok. Gerekirse yöneticinize sorun.' };
   // Grubun asıl yazımı (Türkçe harfler korunur); d ile m aynı uzunluktadır.
   const asilGrup = (g, i) => { const bas = d.indexOf(g[i], g.index); return m.slice(bas, bas + g[i].length); };
   const yaz = (ad, girdi, tam = true) => (erisir(ad) ? { islem: { ad, girdi, tam } } : YETKI_YOK);
+  const AYRI = 'Hiçbir kaydı değiştirmedim; her değişikliği ayrı bir cümleyle yazın.';
+  // Cümledeki tek para tutarı. Birim yazılmamışsa tarih ve belge numarası dışındaki tek sayı alınır; birden çoksa hangisi olduğu tahmin edilmez.
+  const tutarBul = () => {
+    const birimli = [...d.matchAll(new RegExp(`(?<![\\w.,-])${TUTAR} ?${LIRA}`, 'g'))];
+    const sayilar = birimli.length ? birimli : [...d.matchAll(new RegExp(`(?<![\\w.,-])${TUTAR}(?![\\w.,-]| (?:${AYLAR.join('|')}|numarali|nolu|gun|ay\\b|yil)|,\\d)`, 'g'))].filter((g) => !/\bayin $/.test(d.slice(0, g.index)));
+    const tutarlar = sayilar.map((g) => ({ n: paraCoz(g[1]), yazi: g[1], bas: g.index, son: g.index + g[0].length })).filter((g) => g.n >= 0);
+    return { cok: tutarlar.length > 1, ...(tutarlar.length === 1 && tutarlar[0]) };
+  };
+  const COK_TUTAR = { yanit: `Cümlede birden çok tutar var; hangisinin yazılacağını tahmin etmiyorum. ${AYRI}` };
   const sor = (yanit, secenekler, sayfa) => ({ yanit, secenekler: secenekler?.map(([etiket, soru]) => ({ etiket, soru })), sayfa });
 
   // Ürün cümlede yazmıyorsa son konuşulan ürün alınır. Birden çok ürün uyarsa seçtirilir.
   function urunIle(soz, cumle, isle) {
-    let aranan = soz.replace(DOLGU, ' ').replace(/\s+/g, ' ').trim();
-    let satirlar = aranan.length >= 2 ? urunAra(user, aranan) : [];
-    if (!satirlar.length && aranan.split(' ').length > 1) {
-      for (const k of aranan.split(' ').filter((x) => x.length >= 4)) if (!satirlar.length) satirlar = urunAra(user, k).filter((r) => !r.yakin);
-    }
+    if (/\b(?:tum|butun|hepsi\w*|urunler\w*|ilaclar\w*|kategori\w*)\b/.test(soz)) return sor(`Bir cümlede tek ürünü değiştirebilirim. Ürünü adıyla yazın; bir grubun fiyatını İlaçlar ekranındaki toplu fiyat bölümünden değiştirebilirsiniz.`, null, 'ilaclar');
+    const aranan = soz.replace(DOLGU, ' ').replace(/[,:]/g, ' ').replace(/\s+/g, ' ').trim();
+    let { satirlar, kalan, karisik } = urunSec(user, aranan);
+    if (karisik) return sor(`Cümlede birden çok ürün geçiyor: ${satirlar.map((r) => r.ad).join(', ')}. ${AYRI}`);
+    if (kalan.some((k) => /\d/.test(k)) && satirlar.length) return sor(`Cümledeki “${kalan.find((k) => /\d/.test(k))}” sayısının ne olduğunu anlayamadım. Ürünü ve yeni değeri tek başına yazın, örneğin “${cumle(satirlar[0].ad)}”.`);
     if (!aranan) {
-      for (const eski of onceki) {
-        aranan = duz(kesmesiz(eski)).replace(/[?!.,]/g, ' ').split(' ').find((k) => k.length >= 4 && !/^(?:fiyat|stok|kac|varmi|miad|kritik|liste|satis|goster|bugun|gecen|kadar|rafi)/.test(k) && urunAra(user, k).some((r) => !r.yakin));
-        if (aranan) { satirlar = urunAra(user, aranan).filter((r) => !r.yakin); break; }
-      }
+      satirlar = akis.urun ? [akis.urun] : sonUrun(user, onceki);
       if (!satirlar.length) return sor('Hangi ürün için? Ürünün adını da yazın.');
     }
     if (!satirlar.length) return sor(`“${soz.trim()}” adında bir ürün bulamadım. Adını ya da barkodunu kontrol edin.`, null, 'ilaclar');
     if (satirlar.length > 1 || satirlar[0].yakin) {
       return sor(satirlar.length > 1 ? 'Hangi ürünü kastettiniz?' : 'Şunu mu demek istediniz?', satirlar.slice(0, 5).map((r) => [r.ad, cumle(r.ad)]));
     }
-    return isle(satirlar[0]);
+    [akis.urun] = satirlar;
+    const sonuc = isle(satirlar[0]);
+    // Cümlede anlaşılmayan bir söz kaldıysa iş kartsız yapılmaz.
+    if (kalan.length && sonuc?.islem) sonuc.islem.tam = false;
+    return sonuc;
   }
 
   function kisiIle(isle) {
     const { tam, adaylar } = kisiBul(m);
     if (tam.length === 1) return isle(tam[0]);
+    if (tam.length > 1) return sor(`Cümlede birden çok müşteri geçiyor: ${tam.map((k) => k.ad).join(', ')}. ${AYRI}`);
     if (!tam.length && !adaylar.length) return sor('Bu adda kayıtlı bir müşteri bulamadım. Adını ve soyadını tam yazın.', null, 'musteriler');
-    return sor('Hangi müşteri? Adını ve soyadını birlikte yazın:', (tam.length ? tam : adaylar).slice(0, 5).map((k) => [k.ad, `${k.ad} ${m}`]));
+    return sor('Hangi müşteri? Adını ve soyadını birlikte yazın:', adaylar.slice(0, 5).map((k) => [k.ad, `${k.ad} ${m}`]));
   }
 
   // Yetki, kayıt aranmadan önce sorulur: yanıt başkasının göremeyeceği bir adı ya da tutarı ele vermez.
-  const faturaBul = () => {
-    if (!erisir('fatura.detay')) return null;
+  const faturaBul = () => faturalariBul()[0] ?? null;
+  const faturalariBul = () => {
+    if (!erisir('fatura.detay')) return [];
     const alanlar = 'SELECT * FROM faturalar WHERE sube_id = ? AND iptal_tarihi IS NULL';
     for (const metin of [m, ...(/\bfatura\w*|\bonu\b|\bbunu\b/.test(d) ? onceki : [])]) {
-      const kelimeler = kesmesiz(metin).match(/[\p{L}\d-]+/gu) ?? [];
-      for (const k of kelimeler.filter((x) => /\d/.test(x) && x.length >= 4)) {
+      const bulunan = new Map();
+      for (const k of (kesmesiz(metin).match(/[\p{L}\d-]+/gu) ?? []).filter((x) => /\d/.test(x) && x.length >= 4)) {
         const no = duz(k).toUpperCase();
         const f = db.prepare(alanlar + " AND fatura_no IS NOT NULL AND (UPPER(fatura_no) = ? OR (length(fatura_no) >= 4 AND ? LIKE UPPER(fatura_no) || '%')) ORDER BY id DESC LIMIT 1").get(user.sube_id, no, no);
-        if (f) return f;
+        if (f) bulunan.set(f.id, f);
       }
+      if (bulunan.size) return [...bulunan.values()];
       const no = /(?:#|no ?:? ?|^)(\d{1,9})(?= (?:nolu|numarali)? ?fatura)|(\d{1,9}) (?:nolu|numarali) fatura|#(\d{1,9})/.exec(duz(metin));
       const f = no && db.prepare(alanlar + ' AND id = ?').get(user.sube_id, Number(no[1] ?? no[2] ?? no[3]));
-      if (f) return f;
+      if (f) return [f];
     }
-    return null;
+    return [];
   };
   const faturaIle = (isle) => {
     if (!erisir('fatura.detay')) return YETKI_YOK;
-    const f = faturaBul();
+    const [f, ...fazla] = faturalariBul();
+    if (fazla.length) return sor(`Cümlede birden çok fatura geçiyor: ${[f, ...fazla].map((r) => r.fatura_no).join(', ')}. ${AYRI}`, null, 'faturalar');
     return f ? isle(f) : sor('Hangi fatura? Fatura numarasını da yazın, örneğin “ABC2026001 faturasının vadesini 15 ocağa al”.', null, 'faturalar');
   };
   const faturaSozu = /\bfatura\w*|\bvade\w*/.test(d) || (/\d/.test(d) && Boolean(faturaBul()));
   let g;
 
+  // "yüzde 10 artır", "5 lira indir", "110 liraya düşür". Yeni fiyat kayıtlı fiyattan hesaplanır; fark mı yeni fiyat mı olduğu belli değilse sorulur.
+  function goreliFiyat() {
+    if (/\b(?:sto[kg]|raf|kritik|tane|adet|kutu|siparis|taslak|taslag|etiket|gorev|hedef|kasa|fatura|tahsil|borc|gider|masraf|kampanya|odeme|havale|eft)/.test(d)) return null;
+    const art = /\b(?:zam|zamm|artir|arttir|artsin|yukselt|pahalan)\w*|\bekle\w*$/.test(d);
+    const azal = /\b(?:indir|insin|dusur|dussun|azalt|eksilt|ucuzla)\w*|\bdus$|\bfiyat\w*[dt]an .*\bcikar\w*$/.test(d);
+    const fiyatli = /\bfiyat|\bzam|\bindirim/.test(d);
+    if (!art && !azal && !/\bcikar\w*$/.test(d)) return null;
+    const hedef = new RegExp(`(?<![\\w.,])${TUTAR} ?(?:(?:tl|lira)y?[ae]|y?[ae])(?= |$)`).exec(d);
+    const oran = /(?:%|\byuzde) ?(\d{1,3}(?:,\d{1,2})?)(?![\d.,])|(?<![\w.,])(\d{1,3}(?:,\d{1,2})?) ?%/.exec(d);
+    const miktar = new RegExp(`(?<![\\w.,])${TUTAR} ?${LIRA}`).exec(d);
+    const yalin = fiyatli && new RegExp(`(?<![\\w.,])${TUTAR}(?= (?:zam|indirim|\\w+$))`).exec(d);
+    const deger = hedef ?? oran ?? miktar ?? yalin;
+    if (!deger) return null;
+    const alis = /\b(?:alis|maliyet)\w*/.test(d);
+    const arac = alis ? 'urun.alis-fiyati-degistir' : 'urun.fiyat-degistir';
+    if (!erisir(arac)) return YETKI_YOK;
+    if (art && azal) return sor(`Fiyatın artırılması mı düşürülmesi mi istendiğini anlayamadım. ${AYRI}`);
+    const soz = d.replace(deger[0], ' ').replace(/\b(?:(?:alis|satis|maliyet) )?fiyat\w*|\b(?:zam|zamm|artir|arttir|artsin|yukselt|pahalan|ekle|indir|insin|dusur|dussun|azalt|eksilt|ucuzla|cikar|uygula|oraninda|kadar)\w*|\bdus$|\b(?:yap|olsun|et|gelsin)\w{0,4}$/g, ' ').replace(/\s+/g, ' ').trim();
+    const yazi = deger[1] ?? deger[2];
+    const n = paraCoz(yazi);
+    const alanAdi = `${alis ? 'alış ' : ''}fiyatını`;
+    const fiil = art ? 'artır' : 'indir';
+    const nasil = hedef ? `${yazi} lira yap` : `${oran ? 'yüzde ' : ''}${yazi} ${oran ? '' : 'lira '}${fiil}`;
+    return urunIle(soz, (ad) => `${ad} ${alanAdi} ${nasil}`, (u) => {
+      const kaydet = (yeni) => yaz(arac, { ilac_id: u.id, [alis ? 'alis_fiyati' : 'satis_fiyati']: yeni });
+      if (hedef) return kaydet(n);
+      // "Fiyatına 10 ekle", "fiyatından 10 düş" farktır. "Fiyatını 5 indir" ise fark da yeni fiyat da olabilir.
+      const eski = db.prepare('SELECT satis_fiyati, alis_fiyati FROM ilaclar WHERE id = ?').get(u.id)[alis ? 'alis_fiyati' : 'satis_fiyati'];
+      const goreli = (yuzdeyle) => (yuzdeyle ? Math.round(kurus(eski) * (10000 + (art ? 1 : -1) * kurus(n)) / 10000) : kurus(eski) + (art ? 1 : -1) * kurus(n)) / 100;
+      const farkli = oran || miktar || /\bfiyat\w*(?:[nr][ae]|[dt]an) /.test(d);
+      if (!farkli) {
+        const ikinci = /\bzam|\bindirim|\bart/.test(d) ? [`%${yazi} ${fiil}`, `${u.ad} ${alanAdi} yüzde ${yazi} ${fiil}`] : [`Yeni fiyat ${lira(n)} olsun`, `${u.ad} ${alanAdi} ${yazi} lira yap`];
+        return sor(`${u.ad}: “${yazi}” ile ne istediğinizi seçin.`, [[`${lira(n)} ${fiil}${goreli(false) > 0 && eski ? ` (${lira(goreli(false))} olur)` : ''}`, `${u.ad} ${alanAdi} ${yazi} lira ${fiil}`], ikinci]);
+      }
+      if (!(eski > 0)) return sor(`${u.ad} için kayıtlı ${alis ? 'alış ' : ''}fiyat yok; önce fiyatı tutarıyla yazın.`);
+      const yeni = goreli(oran);
+      if (!(yeni > 0)) return sor(`${u.ad} fiyatı ${lira(eski)}; bu kadar düşürülemez.`);
+      return kaydet(yeni);
+    });
+  }
+
   // ---- Fatura ----
   if (faturaSozu && (g = bul('\\bnot (?:ekle|yaz|dus)[a-z]{0,4}[: ,]+(.+)$'))) { const n = asilGrup(g, 1); return faturaIle((f) => yaz('fatura.not-ekle', { fatura_id: f.id, notlar: n })); }
   if ((g = bul(`\\bvade\\w* (.+?) (?:${YAP})$`))) {
-    const gun = gunCoz(g[1], { ileri: true });
+    // "5 ocaktan 15 ocağa": yeni gün sondakidir.
+    const gun = gunCoz(g[1].replace(/^.*\d+ [a-z]+[dt][ae]n (?=\S)/, ''), { ileri: true });
     return gun ? faturaIle((f) => yaz('fatura.vade-degistir', { fatura_id: f.id, vade_tarihi: gun })) : sor('Yeni vadeyi gün ve ayla yazın, örneğin “15 ocak”.');
   }
   if ((g = bul(`\\btoplam\\w* ${TUTAR}(?: ${LIRA})? (?:${YAP})$`))) return faturaIle((f) => yaz('fatura.toplam-degistir', { fatura_id: f.id, toplam: paraCoz(g[1]) }));
@@ -103,7 +221,7 @@ function tekIslem(user, asil, onceki, erisir) {
     const gun = gunCoz(d.replace(/.*(?:tarih|gun)\w*/, ''));
     return gun ? faturaIle((f) => yaz('fatura.tarih-degistir', { fatura_id: f.id, tarih: gun })) : null;
   }
-  if (/\bonayla(?:r misin|yiver|sana|yalim)?$/.test(d) && !/\b(?:hepsi|tumu|kart|bunlar)/.test(d) && faturaSozu) return faturaIle((f) => yaz('fatura.onaylandi-yap', { fatura_id: f.id }));
+  if (/\bonayla(?:r misin|yiver|sana|yalim)?$/.test(d) && !/\b(?:hepsi|tumu|kart|bunlar)/.test(d) && (faturaSozu || /\b[a-z]{2,}-?\d+\b/.test(d))) return faturaIle((f) => yaz('fatura.onaylandi-yap', { fatura_id: f.id }));
   if (faturaSozu && /\bode(?:ndi|dim|dik|me|yelim)\w*/.test(d) && /\b(?:yap|isle|ode(?:dim|dik)|gir|yaz|isaretle|say)\w*$/.test(d)) {
     return faturaIle((f) => {
       const t = db.prepare('SELECT id FROM tedarikciler WHERE firma_adi = ?').get(f.tedarikci_ad);
@@ -141,13 +259,16 @@ function tekIslem(user, asil, onceki, erisir) {
     if (firma && !kisiBul(m).tam.length) return yaz('tedarikci.duzenle', { tedarikci_id: firma.id, telefon });
     return kisiIle((k) => yaz('musteri.duzenle', { musteri_id: k.id, telefon }));
   }
-  if ((g = bul(`${TUTAR} ?${LIRA}`)) && /\b(?:tahsil\w*|odeme al\w*|(?:borc\w* )?ode(?:di|mis)\b|borcundan dus)/.test(d)) {
-    const tutar = paraCoz(g[1]);
+  const kisiVerdi = /\b(?:aldim|aldik|verdi|getirdi|birakti)$/.test(d) && !firmaBul(m).length && (kisiBul(m).tam.length || kisiBul(m).adaylar.length) && new RegExp(LIRA).test(d);
+  if (/\d/.test(d) && (kisiVerdi || /\b(?:tahsil\w*|odeme al\w*|(?:borc\w* )?ode(?:di|mis)\b|borcundan dus)/.test(d))) {
+    const { n: tutar, cok } = tutarBul();
+    if (cok) return COK_TUTAR;
+    if (tutar === undefined) return sor('Alınan tutarı da yazın, örneğin “100 lira tahsilat gir”.', null, 'veresiye');
     return kisiIle((k) => yaz('veresiye.tahsilat', { musteri_id: k.id, tutar, odeme_tipi: odemeYolu(d) ?? 'nakit' }));
   }
   if (/\bhatirlat(?:ma|ici)\w*/.test(d) && /\b(?:kur|ekle|ertele|yap|ayarla|olustur|ileri al)\w*$/.test(d)) {
     return kisiIle((k) => {
-      const sure = new RegExp(`${SAYI} (gun|hafta|ay)`).exec(d);
+      const sure = new RegExp(`(?<![\\w.,])${SAYI} (gun|hafta|ay)`).exec(d);
       const gun = sure ? sayiOku(sure[1]) * { gun: 1, hafta: 7, ay: 30 }[sure[2]] : null;
       const ilaclar = db.prepare(`SELECT DISTINCT i.id, i.ad FROM satis_kalemleri sk JOIN satislar s ON s.id = sk.satis_id JOIN ilaclar i ON i.id = sk.ilac_id
         WHERE s.musteri_id = ? AND s.sube_id = ? AND s.iptal_tarihi IS NULL ORDER BY s.id DESC LIMIT 6`).all(k.id, user.sube_id);
@@ -161,7 +282,7 @@ function tekIslem(user, asil, onceki, erisir) {
   }
 
   // ---- Görev, not, nöbet, dolap ----
-  if ((g = bul(`\\bgorev ${EKLE}[: ,]+(.+)$|^(.+?) (?:diye |icin )?(?:bi |bir )?(?:yeni )?gorev ${EKLE}$`))) return yaz('gorev.ekle', { baslik: buyuk(asilGrup(g, g[1] ? 1 : 2)).slice(0, 200) });
+  if ((g = bul(`\\bgorev(?:i|imi)? ${EKLE}[: ,]+(.+)$|^(.+?) (?:diye |icin )?(?:bi |bir )?(?:yeni )?gorevi? ${EKLE}$`))) return yaz('gorev.ekle', { baslik: buyuk(asilGrup(g, g[1] ? 1 : 2)).slice(0, 200) });
   if (/\bgorev\w*/.test(d) && /\b(?:tamamla|bitir|bitti|tamamlandi|yapildi|sil)\w*(?: yap| isaretle)?$/.test(d)) {
     const acik = db.prepare("SELECT id, baslik FROM gorevler WHERE sube_id = ? AND durum <> 'tamamlandi' ORDER BY id DESC LIMIT 200").all(user.sube_id);
     const no = /\d+/.exec(d)?.[0];
@@ -179,48 +300,90 @@ function tekIslem(user, asil, onceki, erisir) {
   if ((g = bul('^(.+?) nobet\\w* (.+?) (?:al|tasi|kaydir|cek)[a-z]{0,4}$'))) {
     const [eski, yeni] = [gunCoz(g[1], { ileri: true }), gunCoz(g[2], { ileri: true })];
     if (!eski || !yeni) return sor('Nöbetin şimdiki ve yeni gününü yazın, örneğin “cumartesi nöbetini pazara al”.', null, 'nobetler');
-    return yaz('nobet.tasi', { tarih: eski, yeni_tarih: yeni <= eski && /^(?:pazar|sal|cars|pers|cuma)/.test(g[2]) && yeni < eski ? gunEkle(yeni, 7) : yeni });
+    // Gün dışında bir söz ("ahmetin nöbetini") kaldıysa kart gösterilir.
+    const tekGun = donemCoz(g[1]) ? !donemCoz(g[1]).kalan : /^\S+$|^\d{1,2} [a-z]+$|^\S+ gun\w*$/.test(g[1]);
+    return yaz('nobet.tasi', { tarih: eski, yeni_tarih: yeni <= eski && /^(?:pazar|sal|cars|pers|cuma)/.test(g[2]) && yeni < eski ? gunEkle(yeni, 7) : yeni }, tekGun);
+  }
+  // "nöbeti 28'ine taşı": şimdiki gün yazılmamışsa yalnız tek nöbet varsa bellidir.
+  if ((g = bul('^nobet\\w* (.+?) (?:al|tasi|kaydir|cek)[a-z]{0,4}$'))) {
+    const ayGun = /^(\d{1,2}) ?(?:s?[iu]n[ae]|[iu])?$/.exec(g[1])?.[1];
+    let yeni = gunCoz(ayGun ? `ayin ${ayGun}` : g[1], { ileri: true });
+    if (ayGun && yeni && yeni < yerelGun()) yeni = gunCoz(`gelecek ayin ${ayGun}`);
+    const gelen = db.prepare('SELECT tarih FROM nobetler WHERE sube_id = ? AND tarih >= ? ORDER BY tarih LIMIT 6').all(user.sube_id, yerelGun());
+    if (!yeni || !gelen.length) return sor(gelen.length ? 'Nöbetin yeni gününü gün ve ayla yazın, örneğin “nöbeti 28 aralığa al”.' : 'Bugünden sonra kayıtlı nöbet yok.', null, 'nobetler');
+    const tr = (t) => t.split('-').reverse().join('.');
+    if (gelen.length > 1) return sor('Hangi nöbet?', gelen.map((n) => [tr(n.tarih), `${tr(n.tarih)} nöbetini ${tr(yeni)} gününe al`]), 'nobetler');
+    return yaz('nobet.tasi', { tarih: gelen[0].tarih, yeni_tarih: yeni }, false);
   }
   if ((g = bul(`^(.+?) nobet (?:${EKLE})$`))) { const gun = gunCoz(g[1], { ileri: true }); return gun ? yaz('nobet.ekle', { tarih: gun }) : null; }
   if (/\b(?:dolap|dolab|sicaklig|sicaklik)\w*/.test(d) && (g = bul(`(-?\\d{1,2}(?:[.,]\\d)?) ?(?:derece\\w*|c)? ?(?:olarak )?(?:${EKLE})$`))) return yaz('kalite.sicaklik', { sicaklik: Number(g[1].replace(',', '.')) });
 
   // ---- Para: gider, ödeme, hedef, kasa, kampanya ----
-  if (/\b(?:gider|masraf)\w*/.test(d) && (g = bul(`${TUTAR} ?${LIRA}`)) && /\b(?:ekle|gir|yaz|kaydet|isle)\w*\b/.test(d)) {
+  const GIDER_TURU = /\b(?:kira|elektrik|dogalgaz|su faturasi|internet|telefon faturasi|maas|avans|vergi|stopaj|kargo|temizlik|yemek|kirtasiye|benzin)\w*/;
+  if (/\d/.test(d) && ((/\b(?:gider|masraf)\w*/.test(d) && /\b(?:ekle|gir|yaz|kaydet|isle)\w*\b/.test(d)) || (GIDER_TURU.test(d) && /\bode(?:dim|dik)$/.test(d) && !firmaBul(m).length && !faturaBul()))) {
+    const t = tutarBul();
+    if (t.cok) return COK_TUTAR;
+    if (t.n === undefined) return sor('Giderin tutarını da yazın, örneğin “250 lira kargo gideri ekle”.', null, 'giderler');
     const gun = gunCoz(d);
-    const aciklama = m.slice(0, g.index).concat(' ', m.slice(g.index + g[0].length)).replace(/\s+/g, ' ')
-      .split(' ').filter((k) => !/^(?:gider|masraf|ekle|gir|yaz|kaydet|isle|tarih|olarak|diye|icin|bi|bir)/.test(duz(k)) && !(gun && (/^\d/.test(k) || donemCoz(k) || gunCoz('1 ' + k)))).join(' ').trim();
+    const aciklama = m.slice(0, t.bas).concat(' ', m.slice(t.son)).replace(/\s+/g, ' ')
+      .split(' ').filter((k) => !/^(?:gider|masraf|odedi[mk]$|ekle|gir|yaz|kaydet|isle|tarih|olarak|diye|icin|bi|bir)/.test(duz(k)) && !(gun && (/^\d/.test(k) || donemCoz(k) || gunCoz('1 ' + k)))).join(' ').trim();
     const kategori = /\bkira/.test(d) ? 'kira' : /elektrik|dogalgaz|\bsu fatura|internet|telefon/.test(d) ? 'fatura' : /maas|avans/.test(d) ? 'maas' : /vergi|stopaj/.test(d) ? 'vergi' : 'diger';
-    return yaz('gider.ekle', { kategori, tutar: paraCoz(g[1]), ...(gun && { tarih: gun }), ...(aciklama && { aciklama: buyuk(aciklama) }) });
+    return yaz('gider.ekle', { kategori, tutar: t.n, ...(gun && { tarih: gun }), ...(aciklama && { aciklama: buyuk(aciklama) }) });
   }
-  if ((g = bul(`${TUTAR} ?${LIRA}`)) && /\bode(?:me (?:gir|yap|ekle|kaydet)|dim|dik)\w*$/.test(d)) {
+  if (/\d/.test(d) && /\bode(?:me (?:gir|yap|ekle|kaydet)|dim|dik)\w*$|\b(?:havale|eft) (?:yap|et|gonder)\w*$|\b(?:yatirdi[mk]|gonderdi[mk])$/.test(d) && !/\b(?:urun|kutu|adet|tane)\b/.test(d)) {
     const firmalar = firmaBul(m);
     if (!erisir('odeme.ekle')) return YETKI_YOK;
-    if (firmalar.length !== 1) return firmalar.length ? sor('Hangi firma?', firmalar.map((f) => [f.ad, `${f.ad} için ${g[0]} ödeme gir`])) : sor('Ödemenin hangi firmaya yapıldığını da yazın.', null, 'tedarikciler');
+    const t = tutarBul();
+    if (t.cok) return COK_TUTAR;
+    if (t.n === undefined) return sor('Ödenen tutarı da yazın.', null, 'tedarikciler');
+    if (firmalar.length !== 1) return firmalar.length ? sor('Hangi firma?', firmalar.map((f) => [f.ad, `${f.ad} için ${t.yazi} lira ödeme gir`])) : sor('Ödemenin hangi firmaya yapıldığını da yazın.', null, 'tedarikciler');
     const yol = odemeYolu(d);
-    if (!yol) return sor('Ödeme hangi yolla yapıldı?', [['Havale / EFT', 'havale ile'], ['Nakit (kasadan)', 'nakit'], ['Kart', 'kartla']].map(([e, y]) => [e, `${firmalar[0].ad} firmasına ${g[1]} lira ${y} ödeme gir`]));
-    return yaz('odeme.ekle', { tedarikci_id: firmalar[0].id, tutar: paraCoz(g[1]), odeme_sekli: yol });
+    if (!yol) return sor('Ödeme hangi yolla yapıldı?', [['Havale / EFT', 'havale ile'], ['Nakit (kasadan)', 'nakit'], ['Kart', 'kartla']].map(([e, y]) => [e, `${firmalar[0].ad} firmasına ${t.yazi} lira ${y} ödeme gir`]));
+    return yaz('odeme.ekle', { tedarikci_id: firmalar[0].id, tutar: t.n, odeme_sekli: yol });
+  }
+  if ((g = bul(`\\bhedefe ${TUTAR}(?: ?${LIRA})? (?:${YAP})$`)) && firmaBul(m).length && !/\b(?:ciro|satis|ay)\w*/.test(d)) {
+    return sor('Firmaya ödeme mi, aylık ciro hedefi mi?', [['Firmaya ödeme', `${firmaBul(m)[0].ad} firmasına ${g[1]} lira ödeme gir`], ['Ciro hedefi', `bu ay ciro hedefini ${g[1]} yap`]]);
   }
   if ((g = bul(`\\bhedef\\w* ${TUTAR}(?: ?${LIRA})? (?:${YAP})$`))) return yaz('rapor.hedef', { ay: (donemCoz(d)?.baslangic ?? yerelGun()).slice(0, 7), hedef_tutar: paraCoz(g[1]) });
   if (/\bkasa\w* kapat\w*|\bgun\w* kapat\w*/.test(d)) {
-    g = bul(TUTAR);
-    return g ? yaz('kasa.kapat', { nakit_sayilan: paraCoz(g[1]) }) : sor('Kasadaki nakdi sayıp tutarıyla yazın, örneğin “kasayı kapat sayılan 580”.', null, 'kasa-kapanisi');
+    const t = tutarBul();
+    if (t.cok) return COK_TUTAR;
+    return t.n !== undefined ? yaz('kasa.kapat', { nakit_sayilan: t.n }) : sor('Kasadaki nakdi sayıp tutarıyla yazın, örneğin “kasayı kapat sayılan 580”.', null, 'kasa-kapanisi');
   }
-  if ((g = bul(`^(.*?) ?kampanya\\w* .*?(?:%|yuzde )? ?(\\d{1,2}(?:,\\d)?) ?(?:e|a|ye|ya)? (?:${YAP})$`))) {
+  if ((g = bul(`^(.*?) ?kampanya\\w* .*?(?:%|yuzde )? ?(?<![\\d.,])(\\d{1,2}(?:,\\d)?) ?(?:e|a|ye|ya)?(?: indirim\\w*)? (?:${YAP})$`))) {
     const aday = db.prepare('SELECT id, ad FROM kampanyalar WHERE skt_sube_id IS NULL OR skt_sube_id = ?').all(user.sube_id)
       .filter((k) => g[1].split(' ').some((x) => x.length >= 4 && duz(k.ad).includes(x)));
     if (aday.length !== 1) return sor(aday.length ? 'Hangi kampanya?' : 'Bu adda bir kampanya bulamadım.', aday.map((k) => [k.ad, `${k.ad} kampanyasını %${g[2]} yap`]), 'kampanyalar');
     return yaz('kampanya.oran', { kampanya_id: aday[0].id, indirim_yuzdesi: Number(g[2].replace(',', '.')) });
   }
   if (/\b(?:butun|tum|hepsi)\w* .*(?:zam|artir|arttir|indirim|dusur)/.test(d) && /urun|ilac|fiyat/.test(d) && (g = bul('(?:%|yuzde) ?(\\d{1,3}(?:,\\d{1,2})?)|(\\d{1,3})(?: ?%)'))) {
+    const kalan = d.replace(g[0], ' ').replace(/\b(?:butun|tum|hepsi\w*|urun\w*|ilac\w*|fiyat\w*|satis|zam\w*|artir\w*|arttir\w*|indirim\w*|dusur\w*|yap\w*|uygula\w*|et|bir|bi|de|da|oraninda|lutfen|stoktaki|eczanedeki|programdaki)\b/g, ' ').trim();
+    if (kalan) return sor(`“${kalan.replace(/\s+/g, ' ')}” için toplu değişiklik hazırlayamam; yalnız bütün ürünlerin fiyatını birden değiştirebilirim. Tek ürünü adıyla yazın ya da İlaçlar ekranındaki toplu fiyat bölümünü kullanın.`, null, 'ilaclar');
     const n = Number((g[1] ?? g[2]).replace(',', '.'));
     return yaz('urun.toplu-fiyat', { yuzde: /indirim|dusur/.test(d) ? -n : n });
   }
-  if (/\bsatis\w* iptal/.test(d)) {
+  if (/\bsatis\w*(?: (?:no|numara)\w* ?:? ?#?\d+| \d+)? iptal/.test(d)) {
     if (!erisir('satis.iptal')) return YETKI_YOK;
     if (/\bdun|\bgecen|\bonceki gun/.test(d)) return sor('Yalnız bugünkü satış iptal edilebilir. Eski satış için İadeler ekranından iade alın.', null, 'iadeler');
-    const no = /(\d+)/.exec(d)?.[1];
-    const bugunku = db.prepare('SELECT id, toplam_tutar FROM satislar WHERE sube_id = ? AND iptal_tarihi IS NULL ORDER BY id DESC LIMIT 5').all(user.sube_id);
-    if (!no) return sor('Hangi satış? Satış numarasını seçin:', bugunku.map((x) => [`#${x.id} · ${x.toplam_tutar.toLocaleString('tr-TR', { minimumFractionDigits: 2 })} TL`, `${x.id} numaralı satışı iptal et`]), 'satis');
+    // Sayı yalnız satış numarası olduğu söylenmişse numaradır; tutar, saat ve adet bugünkü satışları süzer, seçimi kullanıcı yapar.
+    const bas = d.replace(/(\biptal (?:et|edelim|ettir)\w*)[ ,:]+.{3,}$/, '$1');
+    const nolar = [...bas.matchAll(/#(\d+)|(?<![\d.,])(\d+) ?(?:nolu|no lu|numara(?:li)?) satis|\bsatis\w* (?:no|numara)\w* ?:? ?(\d+)/g)].map((x) => x[1] ?? x[2] ?? x[3]);
+    const no = nolar.length === 1 && !/\d+(?: ?,| ve| ile) ?#?\d+ ?(?:no|numara)/.test(bas) ? nolar[0] : null;
+    const satisSaati = (alan) => `CAST(strftime('%H', ${alan}, '${sqlSaatFarki()}') AS INTEGER)`;
+    const hepsi = db.prepare(`SELECT id, toplam_tutar, ${satisSaati('tarih')} AS saat FROM satislar WHERE sube_id = ? AND iptal_tarihi IS NULL AND ${sqlYerelGun('tarih')} = ? ORDER BY id DESC LIMIT 200`).all(user.sube_id, yerelGun());
+    if (!no && !hepsi.length) return sor('Bugün iptal edilebilecek bir satış yok.', null, 'satis');
+    let bugunku = hepsi;
+    if (!no) {
+      const tutar = new RegExp(`(?<![\\d.,])${TUTAR} ?${LIRA}`).exec(bas);
+      const saat = Number(/\bsaat (\d{1,2})\b/.exec(bas)?.[1] ?? /\b(\d{1,2}) ?(?:[dt][ae]|[dt][ae]ki) (?:yap|\d|satis)/.exec(bas)?.[1] ?? NaN);
+      const urunSozu = kelimeler(bas).filter((k) => !/^\d/.test(k) && !/^(?:satis|iptal|et|edelim|saat|bugun|son|yapilan|yaptigim|lira|tl|teki|deki|taki|daki|tane|adet|kutu|nakit|kart|veresiye)/.test(k)).map((k) => (k.length > 6 ? k.replace(/l[iu]k$/, '') : k)).join(' ').replace(DOLGU, ' ').trim();
+      const urunler = urunSozu ? urunSec(user, urunSozu).satirlar.filter((u) => !u.yakin) : [];
+      const urunlu = urunler.length && new Set(db.prepare(`SELECT satis_id FROM satis_kalemleri WHERE ilac_id IN (${urunler.map(() => '?').join(',')}) AND satis_id >= ?`).all(...urunler.map((u) => u.id), hepsi.at(-1).id).map((r) => r.satis_id));
+      const suzulen = hepsi.filter((x) => (!tutar || Math.abs(x.toplam_tutar - paraCoz(tutar[1])) < 0.005) && (Number.isNaN(saat) || x.saat % 12 === saat % 12) && (!urunlu || urunlu.has(x.id)));
+      if (suzulen.length) bugunku = suzulen;
+      else if (tutar || urunlu || !Number.isNaN(saat)) return sor('Bugün bu söylediğinize uyan bir satış bulamadım. Bugünkü satışlardan seçin:', hepsi.slice(0, 5).map((x) => [`#${x.id} · ${lira(x.toplam_tutar)}`, `${x.id} numaralı satışı iptal et`]), 'satis');
+    }
+    if (!no) return sor('Hangi satış? Satış numarasını seçin:', bugunku.slice(0, 5).map((x) => [`#${x.id} · ${x.toplam_tutar.toLocaleString('tr-TR', { minimumFractionDigits: 2 })} TL`, `${x.id} numaralı satışı iptal et`]), 'satis');
     const neden = /iptal (?:et|edelim|ettir)\w*[ ,:]+(.{3,})$/.exec(d);
     return yaz('satis.iptal', { satis_id: Number(no), neden: neden ? asilGrup(neden, 1) : 'Neden belirtilmedi (asistanla istendi)' });
   }
@@ -258,7 +421,7 @@ function tekIslem(user, asil, onceki, erisir) {
     const [, n, soz] = g;
     return taslakIle((t) => urunIle(soz, (ad) => `siparişe ${n} adet ${ad} ekle`, (u) => yaz('siparis.urun-ekle', { siparis_id: t.id, ilac_id: u.id, istenen_adet: sayiOku(n) })));
   }
-  if ((g = bul(`${SAYI} (?:tane |adet |kutu )?(.+?) siparis (?:et|ver|gec|yap)\\w*$`))) {
+  if ((g = bul(`(?<![\\w.,])${SAYI} (?:tane |adet |kutu )?(.+?) siparis (?:et|ver|gec|yap)\\w*$`))) {
     const [firma, ...fazla] = firmaBul(m);
     const soz = g[2].replace(firma?.kelime.k ?? /$^/, ' ');
     if (!firma || fazla.length) return sor('Siparişi hangi firmaya hazırlayayım? Firmanın adını da yazın.', null, 'siparisler');
@@ -274,34 +437,51 @@ function tekIslem(user, asil, onceki, erisir) {
   if (/\bvardiya\w* (?:ekle|yaz|degistir|sil)\w*$/.test(d)) return sor('Vardiya çizelgesini asistanla değiştiremem. Vardiya ekranından düzenleyin.', null, 'vardiya');
 
   // ---- Ürün ve stok ----
+  // "majeziği b5 rafına koy"
+  if ((g = bul('^(.+?) ([a-z]{1,2}-?\\d{1,4}[a-z]?) (?:raf\\w*|nolu rafa|y?[ae]) (?:koy|tasi|al|kaldir|yerlestir)\\w*$'))) {
+    const raf = asilGrup(g, 2).toLocaleUpperCase('tr-TR');
+    return urunIle(g[1], (ad) => `${ad} rafını ${raf} yap`, (u) => yaz('urun.raf-degistir', { ilac_id: u.id, raf_konumu: raf }));
+  }
   if ((g = bul(`^(.*?) ?\\braf\\w*(?: yer\\w*)? ([a-z]{0,3}[- ]?\\d{0,4}[a-z]?) (?:${YAP}|tasi|koy|kaydir)(.*)$`)) && g[2].trim()) {
     const raf = asilGrup(g, 2).trim().toLocaleUpperCase('tr-TR').replace(/\s/g, '');
     return urunIle(g[1], (ad) => `${ad} rafını ${raf} yap`, (u) => yaz('urun.raf-degistir', { ilac_id: u.id, raf_konumu: raf }, !g[3].trim()));
   }
-  if ((g = bul(`^(.*?) ?\\bkritik (?:stok|stog|seviye|esig|esik|duzey)\\w* (\\d{1,6}) ?(?:e|a|ye|ya)? ?(?:${YAP}|cikar)$`))) return urunIle(g[1], (ad) => `${ad} kritik stoğunu ${g[2]} yap`, (u) => yaz('urun.kritik-stok-degistir', { ilac_id: u.id, kritik_stok: Number(g[2]) }));
-  if ((g = bul(`^(.*?) ?\\b(alis |maliyet )?fiyat\\w* ${TUTAR}(?: ?${LIRA})? ?(?:e|a|ye|ya)? ?(?:${YAP}|cikar|indir)$`))) {
+  if ((g = bul(`^(.*?) ?\\bkritik (?:stok|stog|seviye|esig|esik|duzey)\\w* (\\d{1,6}) ?(?:e|a|ye|ya)? ?(?:${YAP}|cikar|dusur|indir)$`)) && !(/(?:cikar|dusur|indir)$/.test(d) && !/\d ?(?:e|a|ye|ya) \S+$/.test(d))) return urunIle(g[1], (ad) => `${ad} kritik stoğunu ${g[2]} yap`, (u) => yaz('urun.kritik-stok-degistir', { ilac_id: u.id, kritik_stok: Number(g[2]) }));
+  if ((g = goreliFiyat())) return g;
+  if ((g = bul(`^(.*?) ?\\b(alis |maliyet )?fiyat\\w* ${TUTAR}(?: ?${LIRA})? ?(?:e|a|ye|ya)? ?(?:${YAP})$`))) {
     const fiyat = paraCoz(g[3]);
     if (!(fiyat >= 0)) return sor('Fiyat sıfırdan küçük olamaz. Yeni fiyatı kontrol edin.');
     return urunIle(g[1], (ad) => `${ad} ${g[2] ? 'alış ' : ''}fiyatını ${g[3]} yap`, (u) => (g[2] ? yaz('urun.alis-fiyati-degistir', { ilac_id: u.id, alis_fiyati: fiyat }) : yaz('urun.fiyat-degistir', { ilac_id: u.id, satis_fiyati: fiyat })));
   }
+  // "parol fiyat 45": yazılsın mı, soruluyor mu belli değil.
+  if ((g = bul(`^(.+?) (?:satis )?fiyat\\w* ${TUTAR}(?: ?${LIRA})?$`)) && erisir('urun.fiyat-degistir')) {
+    const cumle = (ad) => `${ad} fiyatını ${g[2]} yap`;
+    return urunIle(g[1], cumle, (u) => sor(`${u.ad} için kayıtlı satış fiyatı ${lira(u.satis_fiyati ?? 0)}. Değiştirmek mi istiyorsunuz?`, [[`Fiyatı ${lira(paraCoz(g[2]))} yap`, cumle(u.ad)], ['Fiyatı göster', `${u.ad} fiyatı`]]));
+  }
   if ((g = bul(`^(.+?) (?:adini|ismini) (.+?) (?:yap|olsun|olarak degistir|degistir)$`))) { const ad = buyuk(asilGrup(g, 2)); return urunIle(g[1], (u) => `${u} adını ${ad} yap`, (u) => yaz('urun.ad-degistir', { ilac_id: u.id, ad })); }
   if ((g = bul('^(.+?) barkod\\w* (\\d{8,14}) (?:yap|olsun|degistir)$'))) return urunIle(g[1], (ad) => `${ad} barkodunu ${g[2]} yap`, (u) => yaz('urun.barkod-degistir', { ilac_id: u.id, barkod: g[2] }));
   if ((g = bul('^(.+?) kategori\\w* (.+?) (?:yap|olsun)$'))) { const kategori = buyuk(asilGrup(g, 2)); return urunIle(g[1], (ad) => `${ad} kategorisini ${kategori} yap`, (u) => yaz('urun.kategori-degistir', { ilac_id: u.id, kategori })); }
-  if ((g = bul(`^(.*?)(?:icin )?${SAYI} (?:tane |adet )?(?:raf )?etiket\\w* (?:bas|yazdir|cikar|kuyruga)\\w*$`))) return urunIle(g[1], (ad) => `${ad} için ${g[2]} etiket bas`, (u) => yaz('etiket.kuyruga-ekle', { ilac_id: u.id, adet: sayiOku(g[2]) }));
+  if ((g = bul(`^(.*?)(?:icin )?(?<![\\w.,])${SAYI} (?:tane |adet )?(?:raf )?etiket\\w* (?:bas|yazdir|cikar|kuyruga)\\w*$`))) return urunIle(g[1], (ad) => `${ad} için ${g[2]} etiket bas`, (u) => yaz('etiket.kuyruga-ekle', { ilac_id: u.id, adet: sayiOku(g[2]) }));
 
   const NEDEN = [['Kırıldı', 'kırıldı'], ['Sayım farkı', 'sayım farkı'], ['Kayıp', 'kayıp']];
-  if ((g = bul(`^(.+?) ${SAYI} (?:tane |adet |kutu )?(dus|eksilt|azalt|artir|arttir)(?:[a-z]{0,4})?(?:[ ,:]+(.+))?$`))) {
-    const [, soz, n, is] = g;
-    const adet = sayiOku(n) * (/^art/.test(is) ? 1 : -1);
+  const STOK = /\b(?:sto[kg]|aded)\w*/g;
+  if (/\bsto[kg]/.test(d) && /%|\byuzde\b|\blira|\btl\b/.test(d)) return sor('Stok değişikliğini adetle yazın, örneğin “… stoğunu 12 yap”.');
+  if ((g = bul(`^(.+?) (\\d{1,6}|${SAYI.slice(1, -1)}) (?:tane |adet |kutu )?(dus|eksilt|azalt|artir|arttir|ekle|cikar)(?:[a-z]{0,4})?(?:[ ,:]+(.+))?$`)) && (!/^(?:ekle|cikar)/.test(g[3]) || /\bsto[kg]/.test(g[1]))) {
+    const [, ham, n, is] = g;
+    const soz = ham.replace(STOK, ' ');
+    const adet = (/^\d+$/.test(n) ? Number(n) : sayiOku(n)) * (/^(?:art|ekle)/.test(is) ? 1 : -1);
     const neden = g[4] && asilGrup(g, 4);
-    return urunIle(soz, (ad) => `${ad} ${n} adet ${is} ${neden ?? ''}`.trim(), (u) => {
+    return urunIle(soz, (ad) => `${ad} stoğundan ${n} adet ${is} ${neden ?? ''}`.trim(), (u) => {
       if (u.stok + adet < 0) return sor(`${u.ad} stokta ${u.stok} adet; ${n} adet düşülemez.`);
-      if (!neden) return sor(`${u.ad}: ${u.stok} → ${u.stok + adet}. Nedenini de yazın ya da seçin:`, NEDEN.map(([e, x]) => [e, `${u.ad} ${n} adet ${is} ${x}`]));
+      if (!neden) return sor(`${u.ad}: ${u.stok} → ${u.stok + adet}. Nedenini de yazın ya da seçin:`, NEDEN.map(([e, x]) => [e, `${u.ad} stoğundan ${n} adet ${is} ${x}`]));
       return yaz('stok.duzelt', { ilac_id: u.id, yeni_stok: u.stok + adet, neden: buyuk(neden) });
     });
   }
   const sayimda = bul('^sayim\\w* (.+?) (-?\\d{1,7}) (?:yaz|gir|yap|olsun|say)\\w*$');
-  if ((g = sayimda ?? bul(`^(.+?) (?:sto[kg]\\w*|aded\\w*) (-?\\d{1,7}) ?(?:e|a|ye|ya)? ?(?:${YAP})(?:[ ,:]+(.+))?$`))) {
+  // "3 değil 5 tane var": doğru sayı söylenmiştir. "Stoğunu sıfırla": yeni adet 0'dır.
+  const duzeltilen = akis.sayim ? bul('^(.+?) (?:sto[kg]\\w* )?(\\d{1,6}) (?:tane|adet|kutu)(?: (?:var|olacak|olsun|yap))?(?:[ ,:]+(.+))?$') : null;
+  const sifir = bul('^(.+?) sto[kg]\\w* sifirla()\\w{0,4}(?:[ ,:]+(.+))?$');
+  if ((g = sayimda ?? duzeltilen ?? sifir ?? bul(`^(.+?) (?:sto[kg]\\w*|aded\\w*) (-?\\d{1,7}) ?(?:(?:e|a|ye|ya)? ?(?:${YAP})|(?:e|a|ye|ya) (?:dusur|indir|cikar|yukselt)\\w*)(?:[ ,:]+(.+))?$`))) {
     const yeni = Number(g[2]);
     if (yeni < 0) return sor('Stok sıfırın altına düşürülemez. Raftaki gerçek adedi yazın.');
     const neden = sayimda ? 'Sayım farkı' : g[3] && buyuk(asilGrup(g, 3));
