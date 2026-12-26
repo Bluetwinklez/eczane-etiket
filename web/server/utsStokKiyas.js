@@ -69,7 +69,14 @@ function utsListesiCoz(metin) {
     const k = { gtin: gtinAnahtar(no), seri_no: seri || null, parti_no: parti || null, adet, skt };
     if (!seri) return kayitlar.push(k);
     const a = JSON.stringify([k.gtin, seri]);
-    if (!seriler.has(a)) { seriler.set(a, k); kayitlar.push(k); }
+    const onceki = seriler.get(a);
+    // Aynı seri bir kutudur; farklı lot/SKT varsa dosya sırasına göre seçim yapılmaz.
+    if (onceki) {
+      if (onceki.parti_no !== k.parti_no || onceki.skt !== k.skt) return reddet('aynı ürün ve seri için çelişen lot veya SKT');
+      return undefined;
+    }
+    seriler.set(a, k);
+    kayitlar.push(k);
     return undefined;
   });
   if (hatalar.length) return { hata: `ÜTS dosyasında ${hatalar.length} geçersiz kayıt var. ${hatalar.slice(0, 3).join('; ')}` };
