@@ -137,3 +137,62 @@ test('şema 40: eski veritabanına ÜTS ve lot sütunları eklenir, sayım okuma
     } finally { vt.close(); }
   } finally { temizle(); }
 });
+
+test('lotun yalnız harf büyüklüğü farklıysa eşleşir; dosyada iki yazım da varsa ayrı kalır', () => {
+  const k = (parti_no, adet, gtin = '1') => ({ gtin, seri_no: null, parti_no, adet, skt: null });
+  const kiyas = (raf, uts) => {
+    const s = utsKiyasla(raf, uts, () => 'Ürün');
+    return Object.fromEntries(Object.entries(s).filter(([, l]) => l.length).map(([alan, l]) => [alan, l.map((x) => [x.parti_no, x.sayilan, x.uts_adet])]));
+  };
+  assert.deepEqual(kiyas([k('LA1', 2)], [k('la1', 2)]), { eslesen: [['LA1', 2, 2]] });
+  for (const yazim of ['lıi7', 'LIİ7', 'lii7', 'LII7']) assert.deepEqual(kiyas([k('LIi7', 2)], [k(yazim, 2)]), { eslesen: [['LIi7', 2, 2]] }, yazim);
+  assert.deepEqual(kiyas([k('LA', 2)], [k('la', 5), k('LA', 2)]), { eslesen: [['LA', 2, 2]], uts_var: [['la', 0, 5]] });
+  assert.deepEqual(kiyas([k('La', 2)], [k('la', 5), k('LA', 2)]), { sayimda_var: [['La', 2, 0]], uts_var: [['la', 0, 5], ['LA', 0, 2]] });
+  assert.deepEqual(kiyas([k('la', 1), k('LA', 1)], [k('LA', 2)]), { sayimda_var: [['la', 1, 0]], adet_farkli: [['LA', 1, 2]] });
+  assert.deepEqual(kiyas([k('la', 1, '1')], [k('LA', 1, '2')]), { sayimda_var: [['la', 1, 0]], uts_var: [['LA', 0, 1]] }, 'başka ürünün lotu eşleşmez');
+});
+
+test('adedi elle yazılan cihaz ÜTS ile ürün toplamından karşılaştırılır; lot eşleşti denmez, adet iki kez sayılmaz', async () => {
+  const s = await sunucuBaslat();
+  try {
+    const eczaci = await girisliIstemci(s.base, 'eczaci');
+    const barkodlar = ['8691234500116', '8691234500123', '8691234500130', '8691234500147', '8691234500154', '8691234500161'];
+    const idler = barkodlar.map((b, i) => db.prepare("INSERT INTO ilaclar (ad, barkod, urun_tipi, alis_fiyati, satis_fiyati) VALUES (?, ?, 'medikal', 10, 15) RETURNING id").get('Elle Cihaz ' + i, b).id);
+    const [tam, eksik, karisik, kismi, utsYok, serili] = barkodlar;
+    const sayim = (await eczaci.post('/api/sayimlar', { tur: 'karekod' })).data;
+    const url = '/api/sayimlar/' + sayim.id;
+    const okut = async (...kodlar) => assert.equal((await eczaci.post(`/api/raf-sayim/${sayim.id}/okumalar`, {
+      bolum: { istemci_id: randomUUID(), ad: 'Dolap ' + randomUUID().slice(0, 4), durum: 'acik' }, okumalar: kodlar.map((ham) => ({ id: randomUUID(), ham })) })).status, 200);
+    await okut(kod(karisik, { lot: 'L1' }), kod(karisik, { lot: 'L1' }), kod(kismi, { lot: 'L1' }));
+    const yaz = async (i, sayilan, arti) => assert.equal((await eczaci.put(url + '/kalemler', { ilac_id: idler[i], sayilan, arti })).status, 200);
+    await yaz(0, 10); await yaz(1, 10); await yaz(2, 5, true); await yaz(3, 1, true); await yaz(4, 4); await yaz(5, 2);
+    const metin = ['Ürün No;Seri No;Lot No;Adet;SKT', `${tam};;LB;10;31.01.2029`, `${eksik};;LB;5;`, `${eksik};;LC;7;`, `${karisik};;L1;2;`, `${karisik};;L2;5;`,
+      `${kismi};;L1;2;`, `${serili};S1;;1;`, `${serili};S2;;1;`].join('\n');
+    const r = await eczaci.post(url + '/uts-karsilastir', { metin });
+    assert.equal(r.status, 200, JSON.stringify(r.data));
+    const ozet = (l) => l.map((x) => [x.gtin, x.parti_no, x.sayilan, x.uts_adet, Boolean(x.urun_duzeyi)]).sort();
+    assert.deepEqual(ozet(r.data.eslesen), [[tam, null, 10, 10, true], [karisik, 'L1', 2, 2, false], [karisik, null, 5, 5, true], [serili, null, 2, 2, true]].sort());
+    assert.deepEqual(ozet(r.data.adet_farkli), [[eksik, null, 10, 12, true], [kismi, 'L1', 1, 2, false]]);
+    assert.deepEqual(ozet(r.data.uts_var), []);
+    // Okunan lotun eksiği elle yazılan adetle kapatılmaz; ürün toplamı bilgi olarak yazılır
+    assert.deepEqual(r.data.lot_okunmadi.map((x) => [x.gtin, x.sayilan, x.uts_adet, x.urun_sayilan, x.urun_uts]).sort(), [[kismi, 1, null, 2, 2], [utsYok, 4, null, 4, 0]]);
+    const gruplar = [...new Set(['eslesen', 'adet_farkli', 'skt_farkli', 'sayimda_var', 'uts_var', 'lot_okunmadi'].flatMap((a) => r.data[a]))];
+    assert.deepEqual([gruplar.reduce((t, x) => t + x.sayilan, 0), gruplar.reduce((t, x) => t + (x.uts_adet || 0), 0)], [10 + 10 + 7 + 2 + 4 + 2, 10 + 12 + 7 + 2 + 2], 'her kutu bir kez geçer');
+    assert.deepEqual([r.data.eslesen.find((x) => x.gtin === tam).uts_lot, r.data.eslesen.find((x) => x.gtin === tam).skt], ['LB', null]);
+
+    const csv = await (await fetch(s.base + url + '/uts-karsilastir?format=csv', { headers: { Cookie: eczaci.cerez() } })).text();
+    assert.match(csv, new RegExp(`Eşleşen;Elle Cihaz 0;${tam};;;10;10;;2029-01-31;Lot okunmadı, yalnız ürün toplamı karşılaştırıldı`));
+    assert.match(csv, new RegExp(`Eşleşen;Elle Cihaz 2;${karisik};;L1;2;2;2029-01-31;;\\r?\\n`));
+    assert.match(csv, /Lot numarası okunmadı;Elle Cihaz 3;.*Ürün toplamı: sayılan 2, ÜTS 2/);
+
+    // Sonuç raporu aynı rakamı aynı notla verir
+    const { xlsxOku } = require('../server/xlsxOku');
+    const rapor = await fetch(`${s.base}/api/raf-sayim/${sayim.id}/sonuc-raporu?format=xlsx`, { headers: { Cookie: eczaci.cerez() } });
+    assert.equal(rapor.status, 200);
+    const xlsx = JSON.stringify(await xlsxOku(Buffer.from(await rapor.arrayBuffer())));
+    assert.match(xlsx, /lotu okunmayan/);
+    assert.match(xlsx, /Lot okunmadı, yalnız ürün toplamı karşılaştırıldı/);
+  } finally {
+    await s.kapat();
+  }
+});
