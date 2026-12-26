@@ -9,10 +9,11 @@ const { degeriGizle, saglayiciDegeriGizle, saglayiciRaporu, kisiselSoruMu, muste
 const { girdiDogrula, pencereKaydiOlustur, kartDogrula, katla, yazimFarki, bugun, SAYFALAR, SOHBET_ARACLARI } = require('./aracKaydi');
 const { izinleriOku, serbestSohbetOku } = require('./izinler');
 const { anlayis, genisYaniti, guvenliNeden, degisiklikIsteniyorMu } = require('./anlayis');
+const { takipCumlesi } = require('./okumaAnla');
 const { genelAraclar, disNeden } = require('./genelAraclar');
 const { kimlikHaritasi, YER } = require('./kimlikHaritasi');
 const { GENIS } = require('./genisOkuma');
-const { duz, kesmesiz, donemCoz } = require('./dil');
+const { duz, kesmesiz, donemCoz, firmaBul } = require('./dil');
 
 const ADIM_SINIRI = 8;
 const kayit = pencereKaydiOlustur();
@@ -237,8 +238,8 @@ function yerelRapor(ad, sonuc, rol, donem) {
   case 'stok.ozet':
     return `Ürün sayısı: ${yaz(r.toplam)}\nKritik stok: ${yaz(r.kritik_stok)}\nMiadı yaklaşan parti: ${yaz(r.skt_yaklasan)}`;
   case 'satis.ozet':
-    return [`Dönem: ${donem?.etiket ?? (r.donem_gun === 1 ? 'Bugün' : `Son ${yaz(r.donem_gun)} gün`)}`, `Satış sayısı: ${yaz(r.satis_adedi)}`, `Ciro: ${yaz(r.ciro)} TL`,
-      ...(Number.isFinite(r.tahmini_kar) ? [`Tahmini kâr: ${yaz(r.tahmini_kar)} TL (iadeler düşülmüş)`] : []), SATIS_NOTU].join('\n');
+    return [`Dönem: ${donem?.etiket ?? (r.donem_gun === 1 ? 'Bugün' : `Son ${yaz(r.donem_gun)} gün`)}`, `Satış sayısı: ${yaz(r.satis_adedi)}`, `Ciro: ${tl(r.ciro)}`,
+      ...(Number.isFinite(r.tahmini_kar) ? [`Tahmini kâr: ${tl(r.tahmini_kar)} (iadeler düşülmüş)`] : []), SATIS_NOTU].join('\n');
   case 'fatura.ozet':
     return r.length
       ? (r.some((s) => s.tutari_bilinen < s.adet) ? 'Kısmi toplam: tutarı girilmemiş faturalar toplama girmedi.\n' : '') + r.map((satir) => `${satir.para_birimi}: ${yaz(satir.adet)} fatura · Toplam: ${yaz(satir.toplam)} (tutarı bilinen: ${yaz(satir.tutari_bilinen)})`).join('\n')
@@ -472,6 +473,14 @@ const DEYIMLER = [
   [/sat[ıi]n\s+al/giu, ' al'], [/iyi\s+(?:g[üu]n|ak[şs]am|gece)\p{L}*/giu, ' merhaba '],
   [/(?<![\p{L}\d]\s*)g[üu]nl[üu]k(?=\s+(?:sat|rapor|ciro|fatura))/giu, ' bugun '], [/(?<![\p{L}\d]\s*)haftal[ıi]k/giu, ' bu hafta '], [/(?<![\p{L}\d]\s*)ayl[ıi]k/giu, ' bu ay '],
   [/(?<!\p{L})y[ıi]ll[ıi]k/giu, ' bu yil '],
+  // Kasadaki para sorusu kasa hesabıdır; satış dağılımı değildir ("kasada ne var" dağılımı da ister).
+  [/(?<!\p{L})kasa(?:da|m[ıi]zda|daki)?\s+(?:[şs]u\s?an\s+|[şs]imdi\s+)?(?:(?:ne\s?kadar|ka[çc]\s+(?:para|lira|tl))(?:\s+(?:para|nakit|lira))?(?:\s+(?:var(?:d[ıi])?|kald[ıi]|olmal[ıi]))?|durumu|a[çc][ıi][ğgk]\p{L}*)(?:\s+(?:ne|var))?\s*(?:m[ıi])?(?=\s*[?.!]*$)/giu, ' kasa olmali '],
+  [/(?<!\p{L})(d[üu]n(?:k[üu])?|bug[üu]n(?:k[üu])?)\s+kasa\s+kapan[ıi][şs]\p{L}*(?=\s*(?:ne|nas[ıi]l)?\s*[?.!]*$)/giu, ' $1 kasa olmali '],
+  [/(?<!\p{L})(nakit|kartla|kart|veresiye)\s+(ne\s?kadar|ka[çc]\s+(?:para|lira|tl))(?:\s+para)?\s+(?:girdi|geldi|ald[ıi]k)(?=\s*[?.!]*$)/giu, ' $1 $2 satış yaptık '],
+  [/(kritik\s+(?:sto[ğgk]|seviye|e[şs]i[ğgk])\p{L}*)\s+alt[ıi]n\p{L}*(?:\s+(?:olan|kalan|d[üu][şs]en)\p{L}*)?/giu, ' $1 '],
+  // "fiyatı 45 mi": sayı ürün adından değildir; kayıtlı fiyat söylenir.
+  [/(fiyat\p{L}*)\s+\d[\d.,]*\s*(?:tl|lira)?\s*m[ıiuü](?=\s*[?.!]*$)/giu, ' $1 '],
+  [/(raf\p{L}*)\s+\p{L}{0,2}-?\d+\s+m[ıiuü](?=\s*[?.!]*$)/giu, ' $1 '],
 ];
 const AY_ADI = new RegExp(`^(?:${AYLAR.join('|')})(?:ta|te|da|de|in|un|taki|teki|daki|deki)?$`);
 const GUNLER = ['pazar', 'pazartesi', 'sali', 'carsamba', 'persembe', 'cuma', 'cumartesi'];
@@ -733,7 +742,7 @@ function yerelAnla(metin, onceki = []) {
     const eksikUrun = kavramlar.size > 0 && !donem && !c.coksatan && altKume(kavramlar, URUN_KAVRAMLARI) && !kavramlar.has('urun') &&
       ['fiyat', 'miad', 'raf', 'var', 'kac', 'stok'].some((k) => kavramlar.has(k));
     // Hemen önce bir ürün konuşulduysa "stokta kaç tane var?" o ürünü sorar; yalnız "stok" yine genel durumdur.
-    const kisa = kavramlar.size > 1 || !kavramlar.has('stok');
+    const kisa = kavramlar.size > 1 || !kavramlar.has('stok') || /\bsto[gk]u\b/.test(duz);
     if (eksikUrun && kisa && sonNiyet?.urun) return urunSorusu(sonNiyet.urun, urunAlani(kavramlar));
     if (alisFiyati && sonNiyet?.urun && kavramlar.size === 2) return { tur: 'alisFiyati', urun: sonNiyet.urun };
     const kural = kuralBul(c);
@@ -963,9 +972,9 @@ const KONUSMA = [[/\bn(?:e )?ka?dr\b|\bnekadar\b/g, 'ne kadar'], [/\bkdr\b/g, 'k
 function konusmaDili(metin, onceki) {
   const d = duz(kesmesiz(metin)).replace(/[.!?,\s]+$/, '');
   // "kartla olan kısmı": dönemi önceki sorudan alır.
-  const odeme = /^(?:peki |ya )?(kartla|nakit|nakitle|veresiye)(?: olan\w*| kism\w*| ne kadar\w*| kac\w*)*$/.exec(d)?.[1];
+  const odeme = /^(?:peki |ya )?(?:yok |hayir )?(kartla|kartli|nakit|nakitle|veresiye)(?: olan\w*| kism\w*| ne kadar\w*| kac\w*)*$/.exec(d)?.[1];
   const donem = odeme && onceki.map((m) => donemCoz(m)?.etiket).find(Boolean);
-  if (donem) return `${donem} ${odeme === 'nakitle' ? 'nakit' : odeme} ne kadar satış yaptık`;
+  if (donem) return `${donem} ${{ nakitle: 'nakit', kartli: 'kartla' }[odeme] ?? odeme} ne kadar satış yaptık`;
   const yeni = KONUSMA.reduce((s, [desen, yerine]) => s.replace(desen, yerine), d).replace(/\s+/g, ' ').trim();
   return yeni === d || !yeni ? metin : yeni;
 }
@@ -974,6 +983,8 @@ function konusmaDili(metin, onceki) {
 async function yerelSohbet({ mesajlar, user, ip, eski, yetkiyiDogrula, akis, baglam, kartlariHazirla, kartOlur }) {
   const kullanici = mesajlar.filter((m) => m.role === 'user').map((m) => m.content);
   const onceki = kullanici.slice(-7, -1).reverse();
+  // Yalnız firma adı yazılan takip sorusu ("hedefe") önceki soruyla birlikte okunur.
+  kullanici.push(takipCumlesi(kullanici.pop(), onceki));
   const erisir = (ad) => {
     try {
       return Boolean(kayit.eris(user, ad));
@@ -1061,8 +1072,15 @@ async function yerelSohbet({ mesajlar, user, ip, eski, yetkiyiDogrula, akis, bag
       : bitir({ yanit: `Bu adda açabileceğiniz bir ekran bulamadım. Ekran hesabınıza kapalı olabilir ya da adı farklıdır; adını menüdeki gibi yazın. ${GIZLI_NOT}`, belirsiz: true });
   }
   case 'borcKime': {
-    const { sonuc, hata } = await araciCalistir('tedarikci.ara', { sorgu: niyet.sorgu }, { kaydet: false });
+    // Ekli yazılan firma ("hedef eczaya") kayıtlı adıyla aranır ve yanıtta adı yazılır.
+    const firmalar = firmaBul(niyet.sorgu);
+    const sorgu = firmalar.length === 1 ? firmalar[0].ad : niyet.sorgu;
+    const { sonuc, hata } = await araciCalistir('tedarikci.ara', { sorgu }, { kaydet: false });
     if (hata) return hata;
+    if (sonuc.length && firmalar.length === 1) {
+      const r = await finans('finans.tedarikciler', { suzgec: 'bu_ay', siralama: 'borc', tedarikci: sorgu });
+      return { ...r, yanit: r.yanit?.replace('Depolara kalan borç', `${sorgu} için kalan borç`) };
+    }
     return sonuc.length ? finans('finans.tedarikciler', { suzgec: 'bu_ay', siralama: 'borc', tedarikci: niyet.sorgu })
       : bitir({ yanit: `Bu adda bir tedarikçi bulamadım. Müşteri borcu için Veresiye Defteri'ne bakın. ${GIZLI_NOT}`,
         secenekler: [soruSecenegi('Depolara borcum ne kadar?', 'finans.tedarikciler'), sayfaSecenegi('veresiye')] });
@@ -1412,7 +1430,7 @@ async function soruyuYanitla({ akis, baglam, mesajlar, client, onayBaglami, disK
           const arac = kayit.eris(user, ad);
           if (arac.tur !== 'yazma') throw Object.assign(new Error('Bu işlem yapılamaz.'), { status: 400 });
           girdiDogrula(arac.girdi, girdi);
-          if (otomatik) tamamlananlar.push(akis.sormadanUygula(baglam, ad, girdi, kayit));
+          if (otomatik) { const s = akis.sormadanUygula(baglam, ad, girdi, kayit); (s.onayKimligi ? onaylar : tamamlananlar).push(s); }
           else onaylar.push({ ...akis.calistir(baglam, ad, girdi, kayit), kisisel: arac.kisisel });
         } catch (err) {
           if (!guvenliNeden(err)) console.error('Asistan işlemi hazırlanamadı:', err.code ?? err.name);

@@ -230,7 +230,7 @@ function tahsilatEkle(user, musteriId, govde) {
       }
     }
     if (tutar > bakiye + 0.001) {
-      return servisYaniti(400, { error: `Tahsilat borçtan fazla olamaz (borç: ${bakiye.toFixed(2)} TL)` });
+      return servisYaniti(400, { error: `Tahsilat borçtan fazla olamaz (borç: ${bakiye.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} TL)` });
     }
     const id = cariHareketEkle({
       musteri_id: musteri.id,

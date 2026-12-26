@@ -105,7 +105,7 @@ function planGovdesiDenetle(b, bakiye) {
   if (ilkVade < yerelGun()) return { hata: 'İlk vade bugünden önce olamaz' };
   const toplam = b.toplam == null || b.toplam === '' ? y2(bakiye) : y2(Number(b.toplam));
   if (!(toplam > 0)) return { hata: 'Planlanacak tutar sıfırdan büyük olmalı' };
-  if (toplam > bakiye + 0.001) return { hata: `Plan tutarı borçtan fazla olamaz (borç: ${bakiye.toFixed(2)} TL)` };
+  if (toplam > bakiye + 0.001) return { hata: `Plan tutarı borçtan fazla olamaz (borç: ${bakiye.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} TL)` };
   if (toplam / sayi < 1) return { hata: 'Taksit tutarı en az 1 TL olmalı' };
   const notlar = typeof b.notlar === 'string' && b.notlar.trim() ? b.notlar.trim().slice(0, 300) : null;
   return { sayi, ilkVade, toplam, notlar };
