@@ -4,6 +4,7 @@ const { urunAra, yazimFarki } = require('./aracKaydi');
 const { sonUrun } = require('./urunSec');
 const { yerelGun } = require('../zaman');
 const { db } = require('../db');
+const { giderSorusu } = require('./giderSorusu');
 const { duz, kesmesiz, donemCoz, yakinDonem, yaklasanDonem, gunEkle, kisiBul, firmaBul, sayilariCevir } = require('./dil');
 
 // Sık geçen konu kelimeleri: bir harfi yanlış yazılmışsa düzeltilir ("hareketlrini", "kampnya").
@@ -66,6 +67,9 @@ function ozelSoru(user, m, d, donem, onceki) {
     if (!kendi.includes(g[1])) return sor('Yalnız oturumunuzun açık olduğu şubenin kayıtlarını okuyabilirim. Öteki şube için üst menüden o şubeye geçin ya da şube ekranlarını kullanın.', null, 'subeler');
   }
   if (/\bzam gun\w*/.test(d)) return sor('Zam günü hazırlık listesi kendi ekranında tutulur; ürünleri ve etiketleri oradan hazırlayabilirsiniz.', null, 'zam-gunu');
+  // En büyük gider ve iki dönemin karşılaştırması: ayın toplamı bunların yanıtı değildir.
+  const ozelGider = giderSorusu(d, donem, { kalani: giderKalani, turu: (kalan) => GIDER_KOKU.exec(kalan)?.[1].replace(/g$/, 'k') });
+  if (ozelGider) return ozelGider;
   const giderSoru = duzelt(donem?.kalan ?? d);
   const giderTuru = giderKalani(giderSoru);
   const giderSozu = /\b(?:gider|masraf|harcad[iu][mk]|harcam[iu]s[iu][mz])\w*/.test(d);
@@ -231,6 +235,7 @@ function okumaAnla(user, metin, onceki = []) {
   if (donem && !temiz(d) && onceki.length) {
     for (const eski of onceki) {
       const x = okumaAnla(user, eski, []);
+      if (x?.enBuyukGider || x?.giderKiyasi) return okumaAnla(user, `${metin} ${x.giderKiyasi ? 'gider arttı mı' : `en ${x.enBuyukGider.az ? 'küçük' : 'büyük'} ${x.enBuyukGider.soz || ''} gider`}`, []);
       if (x?.ad === 'gider.ozet') return okumaAnla(user, `${metin} giderler`, []);
       if (x?.ad && !x.once && GENIS.get(x.ad).donem) return { ...x, girdi: { ...x.girdi, baslangic: donem.baslangic, bitis: donem.bitis }, once: true };
       if (temiz(duz(eski))) break;

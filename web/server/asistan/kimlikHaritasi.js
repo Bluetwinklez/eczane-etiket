@@ -1,7 +1,8 @@
 // Dış hizmete giden her metinde kişi adı [KİŞİ-1] gibi bir yer tutucuyla değiştirilir, dönen yanıtta bu bilgisayarda geri konur.
 // Harita yalnız tek istek için kurulur ve hiçbir yere yazılmaz: bir oturumun yer tutucusu ötekinde çözülmez.
 const { db } = require('../db');
-const { sohbetMetniGizle } = require('../kisiselVeriMaske');
+const { sohbetMetniGizle, ON_ADLAR } = require('../kisiselVeriMaske');
+const { globKalibi } = require('../aramaMetni');
 const { adDizini, adlariBul, adKelimeleri, duz, kelimeAyir, sorgu } = require('./dil');
 
 const YER = /\[K[İIi]Ş[İIi]-(\d+)\]/gu;
@@ -29,6 +30,12 @@ const URUN_BAGLAMI = /^ (?:(?:ilac|urun|krem|surup|tablet|hap|kapsul|damla|vitam
 const STOK_SOZU = /^ (?:fiyat|sto[kg]|raf|barkod|miad|miat|kac |var ?mi|\d)/;
 const urunSozu = sorgu("SELECT 1 FROM ilaclar WHERE ' ' || arama_metni || ' ' LIKE ? LIMIT 1");
 const urunSozuYaninda = sorgu("SELECT 1 FROM ilaclar WHERE ' ' || arama_metni LIKE ? LIMIT 1");
+// Kayıtlı ürünün adı cümlede baştan yazıldığı gibi geçiyorsa ("kara mürver" ↔ "Kara Mürver Şurubu") ürün olduğu kesindir. Bir kişinin o ürünle
+// ilgisini anlatabilecek en küçük sözde ("kara mürver istedi", "ayşe kara mürver") ya da önündeki söz tanınmıyorsa gizlemeye devam edilir.
+const urunAdlari = sorgu('SELECT ad FROM ilaclar WHERE ad GLOB ? LIMIT 200');
+const KISI_SUPHESI = /\b(?:(?:al|iste|kullan|ode|getir|sor|ara|bekle|iade et|birak|begen|sikayet|soyle|ver|gel|git|ic|kaybet|unut)(?:di|du|ti|tu|mis|mus|iyor|uyor|yor|ecek|acak|yecek|yacak|meli|mali|ir|er|ar)\w*|bor[cg]\w*|veresiye\w*|hesab\w*|bakiye\w*|recete\w*|hasta\w*|musteri\w*|telefon\w*|numara\w*|hanim\w*|bey\w*|abla\w*|abi\w*|amca\w*|teyze\w*|hoca\w*|kocas\w*|karis\w*|esi\w*|oglu\w*|kizi\w*|annes\w*|babas\w*|kardes\w*|cocug\w*|adina|icin|onun|ona|kendisi\w*|yas\w*|dogum\w*|tc|adres\w*)\b/;
+const ONCE_GELEN = /^(?:bizde|bizdeki|elimizde|elimizdeki|stokta|stoktaki|rafta|raftaki|depoda|depodaki|eczanede|peki|acaba|bana|bu|su|hangi|ve|veya|ile|ya|bir|tane|kutu|adet|hic|en|cok|ucuz|yeni|urun|urunu|bitkisel|takviye)$/;
+const ON_AD_SOZLERI = new Set([...ON_ADLAR].map(duz));
 const YUMUSAR = { p: 'b', t: 'd', k: 'g', c: 'c' };
 
 function onAdBulucu(liste, sayfalar) {
@@ -40,6 +47,26 @@ function onAdBulucu(liste, sayfalar) {
     if (sozler.length > 1) for (const s of sozler) if (s.length >= 3 && !KISI_DEGIL.has(s) && !sayfaSozleri.has(s)) adlar.set(s, s);
   }
   const firmalar = adlar.size ? db.prepare('SELECT firma_adi AS ad FROM tedarikciler').all().map(({ ad }) => ` ${adKelimeleri(ad).join(' ')} `) : [];
+  function urunAdiMi(kelimeler, i, d) {
+    for (let j = Math.max(0, i - 2); j <= i; j++) {
+      if (kelimeler[j].k.length < 3 || (j > 0 && !ONCE_GELEN.test(kelimeler[j - 1].k) && !/^\d+$/.test(kelimeler[j - 1].k))) continue;
+      for (const { ad } of urunAdlari.all(globKalibi(kelimeler[j].k).slice(1))) {
+        const urun = adKelimeleri(ad);
+        let n = 0;
+        // Yalnız son sözün eki olabilir ("kara mürverin"); aradaki sözler aynen geçmelidir.
+        while (n < urun.length && kelimeler[j + n]?.k === urun[n]) n++;
+        const [soz, sonraki] = [urun[n], kelimeler[j + n]?.k];
+        if (soz?.length >= 4 && sonraki?.startsWith(soz) && AD_EKI.test(sonraki.slice(soz.length))) n++;
+        if (n < 2 || i >= j + n) continue;
+        const parca = kelimeler.slice(j, j + n);
+        // En az bir söz kimsenin adı olmamalı: yalnız kişi adlarından oluşan ürün adı kanıt değildir.
+        if (!parca.some(({ k }) => k.length >= 3 && !adlar.has(k) && !SIRADAN.has(k) && !ON_AD_SOZLERI.has(k))) continue;
+        const geriye = `${d.slice(0, parca[0].bas)} ${d.slice(parca.at(-1).son)}`;
+        if (!KISI_SUPHESI.test(geriye) && !(geriye.match(/[a-z]{3,}/g) ?? []).some((k) => ON_AD_SOZLERI.has(k) || adlar.has(k))) return true;
+      }
+    }
+    return false;
+  }
   // Dönüş: [{ bas, son, ad }] (son: adın kendisinin bittiği yer; ek yerinde kalır).
   return (metin) => {
     if (!adlar.size) return [];
@@ -62,7 +89,7 @@ function onAdBulucu(liste, sayfalar) {
       const sozVar = urunMu || SIRADAN.has(ad) || firmalar.some((f) => f.includes(` ${ad} `));
       const kanitli = k === ad && !/^['’`´]/.test(sonra) && (adinda
         || (!UNVAN.test(sonra) && !YAKINI.test(sonra) && ((sozVar && URUN_BAGLAMI.test(sonra)) || (urunMu && STOK_SOZU.test(sonra)))));
-      if (kanitli) return [];
+      if (kanitli || urunAdiMi(kelimeler, i, d)) return [];
       return [{ bas, son: bas + ad.length, ad }];
     });
   };

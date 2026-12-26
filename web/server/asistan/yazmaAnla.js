@@ -26,18 +26,33 @@ const kurus = (n) => Math.round(n * 100);
 const METIN_YAZILIR = /\b(?:gorev|not|notu|notlar|vardiya\w*|deftere|musteri)\b/;
 const ALANLAR = '(?:(?:alis|maliyet|kritik|satis) )?(?:raf|fiyat|stok|stog)\\w*(?: (?:yer|sto[kg]|seviye)\\w*)?';
 // Koşul ve ihtimal ("patron onaylarsa", "belki"): gerçekleşip gerçekleşmediği bilinemez, kart açılmaz. Nezaket sözleri koşul sayılmaz.
-const NEZAKET = /\b(?:(?:eger )?(?:mumkunse|musaitsen\w*|istersen\w*|(?:zahmet|sakincasi|zor) (?:olmazsa|yoksa)|vakt\w* (?:var|olur)sa\w*|\w{2,}[ae]bilirsen\w*|izin verirsen\w*|kusura bakmazsan\w*|rica etsem)|zahmet olacak)\b[ ,]*|(?<=^|[ ,](?:(?:sana|size)|(?:fiyat|raf|sto[gk]|hedef|tutar)[iu]n[iu]) )uygunsa\w*[ ,]*|[ ,]+uygunsa\w*$/g;
+const NEZAKET = /\b(?:(?:eger )?(?:mumkunse|musaitsen\w*|istersen\w*|(?:zahmet|sakincasi|zor) (?:olmazsa|yoksa)|(?:(?:senin|sizin|baska|acil) )*isin(?:iz)?(?: gucun(?:uz)?)? (?:yoksa|yok ise)|vakt\w* (?:var|olur)sa\w*|\w{2,}[ae]bilirsen\w*|izin verirsen\w*|kusura bakmazsan\w*|rica etsem)|zahmet olacak)\b[ ,]*|(?<=^|[ ,](?:(?:sana|size)|(?:fiyat|raf|sto[gk]|hedef|tutar)[iu]n[iu]) )uygunsa\w*[ ,]*|[ ,]+uygunsa\w*$/g;
 const KOSUL = /\b(?:eger|sayet|belki|galiba|muhtemelen|herhalde|ihtimal\w*|ise)\b|\b(?:az|cok|var|yok|fazla|dusuk|yuksek|uygun|gerekli)s[ae]\b|\b\w{3,}[zk]s[ae]\b|\w{2,}(?:iyor|uyor|m[iu]s|[aeiu]r|m[ae]z|[ae]cak|[dt][iu])s[ae](?:k|m|n|niz|lar|ler)?\b|\b(?!neyse\b)\w{2,}ys[ae]\b|\b(?!(?:yeterince|boyunca|suresince)\b)\w{2,}[iu]nc[ae]\b|\b(?:once|evvela)\b.{0,40}\b(?!olsun)\w{2,}s[iu]n(?:lar)?\b|\b(?:once|evvela)\b.{0,30}\b(?:sor(?:up|al\w*|ay\w*)?|danis\w*|onay(?!la(?:yin|sana)?\b)\w*)\b|\bonayla(?:n?sin|yip|t\w+)\b|\w{2,}[dt][iu]g[iu]nd[ae]\b|\bd(?:er|iyor)(?:ler)?s[ae]\w*|\b\w{2,}[ae]n[ae] (?:kadar|dek)\b|\w{2,}[dt][iu]kt[ae]n sonra\b|\b(?!(?:bun|on|sun)dan sonra)(?:\w{3,}m)?\w{2,}[dt][ae]n (?:once|sonra)\b/;
 // "Fiyatını 90 yapar mısın", "ekleyebilir misiniz lütfen": soru biçiminde söylenmiş istek, emir kipine çevrilir. Yine kart açılır.
-const RICA = new RegExp(`(?:^|(?<= ))(?:(yap|ekle|gir|yaz|koy|sil|dus|dusur|tasi|degistir|artir|arttir|indir|cek|kapat|isle|guncelle|duzelt|cikar|bagla|al)(?:[iu]?r|[ae]r|y?[ae]bilir)|(ed|kayded)(?:er|ebilir)) ?m[iu]s[iu]n(?:[iu]z)?(?=$|[ ,?.!])`);
+// "Yapmaz mısın", "yapamaz mısınız" da ricadır; "yapmıyor musun", "yapmadın mı", "yapma" değildir ve olumsuz kalır.
+const SORU_EKI = ' ?m[iu]s[iu]n(?:[iu]z)?(?=$|[ ,:?.!])';
+const RICA_CEKIMI = '(?:[iu]?r|[ae]r|y?[ae]bilir|m[ae]z|y?[ae]m[ae]z)';
+const RICA = new RegExp(`(?:^|(?<= ))(?:(yap|ekle|gir|yaz|koy|sil|dus|dusur|tasi|degistir|artir|arttir|indir|cek|kapat|isle|guncelle|duzelt|cikar|bagla|al)${RICA_CEKIMI}|(ed|kayded)(?:er|ebilir|em[ae]z)|(et|kaydet)mez)${SORU_EKI}`);
 const RICA_KOKU = { ed: 'et', kayded: 'kaydet' };
+// "Not ekler misin: X", "X diye görev yazar mısınız": yalnız komutun kendisi emir kipine çevrilir, yazılacak metne dokunulmaz.
+const METIN_KOMUTU = '\\b(?:gorev(?:i|imi)?|not|notu|musteri) ';
+const METIN_RICASI = new RegExp(`${METIN_KOMUTU}(?:(ekle|gir|yaz|birak|ac|olustur|al|dus|yap|koy)${RICA_CEKIMI}|kayde(?:der|debilir|tmez|demez))${SORU_EKI}(?! diye\\b)(?:[ ,]+(?:lutfen|acaba)(?=$|[ ,:?.!]))*`);
+const ILK_METIN_KOMUTU = new RegExp(`${METIN_KOMUTU}(?:ekle|gir|yaz|birak|ac|olustur|al|dus|yap|koy|kayde)`);
+function metinRicasiniCoz(m) {
+  const d = duz(m);
+  const g = METIN_RICASI.exec(d);
+  // İlk komut zaten emir kipindeyse ("not ekle: … görev yazar mısın") rica sözü yazılacak metnin içindedir.
+  if (!g || ILK_METIN_KOMUTU.exec(d).index !== g.index) return m;
+  const kok = g[1] ? m.slice(d.indexOf(g[1], g.index + g[0].indexOf(' ')), d.indexOf(g[1], g.index + g[0].indexOf(' ')) + g[1].length) : 'kaydet';
+  return `${m.slice(0, g.index)}${m.slice(g.index, g.index + g[0].indexOf(' '))} ${kok}${m.slice(g.index + g[0].length)}`;
+}
 function ricayiCoz(m) {
   const sade = m.replace(/(?<=^|[\s,])l[üu]tfen(?=$|[\s,?.!])[\s,]*/gi, '').trim();
   const g = RICA.exec(duz(sade));
   if (!g) return { m: sade, rica: false };
   const son = sade.slice(g.index + g[0].length).replace(/^[\s?.!,]+/, '');
   // Asıl yazım korunur ("düşür"): kök, cümledeki harfleriyle alınır.
-  const fiil = g[1] ? sade.slice(g.index, g.index + g[1].length) : RICA_KOKU[g[2]];
+  const fiil = g[1] ? sade.slice(g.index, g.index + g[1].length) : RICA_KOKU[g[2]] ?? g[3];
   return { m: `${sade.slice(0, g.index)}${fiil}${son ? ` ${son}` : ''}`, rica: true };
 }
 const KOSUL_YANITI = { yanit: 'Cümlede bir koşul ya da ihtimal var. Gerçekleşip gerçekleşmediğini bilemem; bu yüzden hiçbir kaydı değiştirmedim. Kesinleşince değişikliği koşulsuz yazın, örneğin “parolün fiyatını 45 yap”.' };
@@ -124,6 +139,7 @@ function yazmaAnla(user, cumle, onceki = [], erisir = () => true) {
   if (!METIN_YAZILIR.test(duz(ham))) for (const g of [...duz(ham).matchAll(NEZAKET)].reverse()) ham = (ham.slice(0, g.index) + ham.slice(g.index + g[0].length)).trim();
   let rica = false;
   if (!METIN_YAZILIR.test(duz(ham))) ({ m: ham, rica } = ricayiCoz(ham));
+  else ham = metinRicasiniCoz(ham);
   const olumsuz = olumsuzluk(ham);
   if (olumsuz) {
     if (olumsuz === 'belki' || SORU.test(duz(kesmesiz(ham)).replace(/[?!. ]+$/, ''))) return null;
@@ -450,6 +466,7 @@ function tekIslem(user, asil, onceki, erisir, akis = {}) {
     if (secili.length > 1 || !uyan.length) return sor('Hangi görev?', secili.slice(0, 5).map((x) => [x.baslik, `${x.id} numaralı görevi ${sil ? 'sil' : 'tamamla'}`]), 'gorevler');
     return sil ? yaz('gorev.sil', { gorev_id: secili[0].id }) : yaz('gorev.duzenle', { gorev_id: secili[0].id, durum: 'tamamlandi' });
   }
+  if ((g = bul('^(.+?) diye (?:bi |bir )?(?:vardiya(?:ya)? |deftere )?not (?:ekle|yaz|birak|al|dus)$'))) return yaz('not.ekle', { metin: asilGrup(g, 1).replace(/^["“]|["”]$/g, '') });
   if ((g = bul('\\b(?:vardiya\\w* )?not(?:u)? (?:ekle|yaz|birak|al)[a-z]{0,4}[: ,]+(.+)$|^(?:vardiya(?:ya)?|deftere) not[: ,]+(.+)$|^(?:su )?notu (?:kaydet|yaz|ekle)[: ,]+(.+)$'))) {
     return yaz('not.ekle', { metin: asilGrup(g, g[1] ? 1 : g[2] ? 2 : 3).replace(/^["“]|["”]$/g, '') });
   }

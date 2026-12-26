@@ -65,7 +65,10 @@ const eksiBorc = (v) => (typeof v === 'string' && /^[-−]\s?[\d.,]*[1-9]/.test(
 // Bugüne yazılan para ve kasa kartlarında gün görünür: cümledeki başka bir gün anlaşılamadıysa kullanıcı burada fark eder.
 // Yalnız kartın yazısıdır; onaylanan girdi, kayıt ve geri alma denetimi değişmez.
 const BUGUNE_YAZAN = new Set(['odeme.ekle', 'veresiye.tahsilat', 'kasa.kapat', 'satis.iptal']);
-const gunuYaz = (ad, fark) => (BUGUNE_YAZAN.has(ad) ? [...(fark ?? []), { alan: 'Tarih', once: '—', sonra: `bugün (${yerelGun().split('-').reverse().join('.')})` }] : fark);
+const gunuYaz = (ad, fark, gun) => (BUGUNE_YAZAN.has(ad) ? [...(fark ?? []), { alan: 'Tarih', once: '—', sonra: `bugün (${gun.split('-').reverse().join('.')})` }] : fark);
+// Kart gece yarısından önce açılıp sonra onaylanırsa para, kartta yazan günden başka bir güne yazılırdı.
+const gunuGecti = ({ ad, gun, girdi }) => (BUGUNE_YAZAN.has(ad) || (ad === 'gider.ekle' && !girdi?.tarih)) && gun !== yerelGun();
+const GUN_DEGISTI = 'Kart açıldıktan sonra gün değişti; işlem kartta yazan güne yazılamaz. Hiçbir kayıt değişmedi. Kapatılan kart yerine isteğinizi yeniden yazıp yeni kart açın.';
 const borcuYaz = (fark) => fark?.map((f) => (f.alan === 'Borç' ? { ...f, once: eksiBorc(f.once), sonra: eksiBorc(f.sonra) } : f));
 
 function planImzasi({ surum, hedef, fark, once, sonra }) {
@@ -118,6 +121,7 @@ function aracAkisiOlustur({ kayit = kaydiOlustur(), saat = () => Date.now(), top
     }
     if (bekleyen >= ONAY_SINIRI) hata(409, 'En fazla 20 işlem onay bekleyebilir.');
     kisiselAlanlariDogrula(arac, girdi);
+    const gun = yerelGun();
     const plan = arac.onizle(geriNo ? { ...baglam, geriNo } : baglam, girdi);
     denetle?.(plan);
     const { fark, once, sonra, hedef } = plan;
@@ -126,10 +130,10 @@ function aracAkisiOlustur({ kayit = kaydiOlustur(), saat = () => Date.now(), top
     const bitis = olusturma + ONAY_SURESI;
     onaylar.set(onayKimligi, {
       kullanici, kotaKullanicisi, rol: baglam.user.rol, yetkiSurumu: baglam.user.yetki_surumu,
-      ad, kaynak, izinSurumu: izinleriOku(baglam.user.sube_id).surum, girdi: structuredClone(girdi), plan: planImzasi(plan), geriNo,
+      ad, kaynak, izinSurumu: izinleriOku(baglam.user.sube_id).surum, girdi: structuredClone(girdi), plan: planImzasi(plan), geriNo, gun,
       bitis, durum: 'onay bekliyor'
     });
-    return structuredClone({ onayGerekli: true, onayKimligi, ozet: arac.baslik, bitis, hedef, fark: gunuYaz(ad, borcuYaz(fark)), once, sonra,
+    return structuredClone({ onayGerekli: true, onayKimligi, ozet: arac.baslik, bitis, hedef, fark: gunuYaz(ad, borcuYaz(fark), gun), once, sonra,
       ...(plan.uyari && { uyari: plan.uyari }), ...(plan.uyarilar?.length && { uyarilar: plan.uyarilar }) });
   }
 
@@ -212,6 +216,7 @@ function aracAkisiOlustur({ kayit = kaydiOlustur(), saat = () => Date.now(), top
         baglam = { ...baglam, user };
         // Çift tıklama ve yeniden denemeler aynı bekleyen işlemi tekrar çalıştıramaz.
         for (const { onay } of hazirlanan) onay.durum = 'reddedildi';
+        if (hazirlanan.some(({ onay }) => gunuGecti(onay))) hata(409, GUN_DEGISTI);
         for (const islem of hazirlanan) {
           const { onay, arac } = islem;
           islem.plan = yenidenOku(baglam, onay, arac);
