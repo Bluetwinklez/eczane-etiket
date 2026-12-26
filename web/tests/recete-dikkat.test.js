@@ -163,7 +163,7 @@ test('yedekle, geri yükle: düzeltilen kural kalır; tablosu olmayan eski yedek
   assert.ok(satirlar().every((k) => !k.dogrulandi && k.gun_esigi === null));
 });
 
-test('ATC kodu bilinen ilaçta yalnız ATC’ye bakılır: diklofenaklı jel ve göz damlasında burun kanaması sorusu çıkmaz', () => {
+test('yerel kullanılan ilaçta yalnız ATC’ye bakılır: diklofenaklı jel ve göz damlasında burun kanaması sorusu çıkmaz', () => {
   const soru = (kalem) => sorular(calis({ tanilar: ['R04.0'], kalemler: [kalem] }).kalemler[0].nedenler).length;
   assert.equal(soru(ilac('diklofenak', 'M02AA15')), 0, 'jel');
   assert.equal(soru(ilac('diclofenac sodium', 'S01BC03')), 0, 'göz damlası');
@@ -171,10 +171,24 @@ test('ATC kodu bilinen ilaçta yalnız ATC’ye bakılır: diklofenaklı jel ve 
   assert.equal(soru(ilac('diklofenak')), 1, 'ATC yoksa anahtar kelime');
 });
 
+test('bileşik soğuk algınlığı ilacında ATC başka grupta olsa da iki soru da çıkar', () => {
+  for (const atc of ['R05X', 'M01AE51', 'R01BA52', 'N02BE51', undefined]) {
+    const s = calis({ tanilar: ['J06.9', 'R04.0'], kalemler: [ilac('ibuprofen + psödoefedrin hidroklorür', atc)] });
+    assert.equal(sorular(s.kalemler[0].nedenler).length, 2, atc);
+  }
+  assert.equal(sorular(calis({ kalemler: [ilac('fenoksimetilpenisilin', 'S01AA')] }).kalemler[0].nedenler).length, 1, 'alerji sorusu yerel ilaçta da kalır');
+});
+
+test('rapor ve doz kuralları kelimenin parçasıyla eşleşmeyi sürdürür', () => {
+  assert.equal(RK.kuralEslesir({ anahtar: 'statin' }, { ad: 'DENEME', etken_madde: 'atorvastatin' }), true);
+  assert.equal(RK.kuralEslesir({ anahtar: 'insülin' }, { ad: 'DENEME İNSÜLİNLİ KALEM', atc_kodu: 'A10AB' }), true);
+});
+
 test('anahtar kelime yalnız tam sözcükle eşleşir', () => {
-  const es = (anahtar, etken_madde, ad = 'DENEME') => RK.kuralEslesir({ anahtar }, { etken_madde, ad });
+  const es = (anahtar, etken_madde, ad = 'DENEME') => RK.dikkatEslesir({ anahtar }, { etken_madde, ad });
   assert.equal(es('profen', 'ibuprofen'), false);
-  assert.equal(es('ketoprofen', 'deksketoprofen'), false);
+  assert.equal(es('penisilin', 'fenoksimetilpenisilin'), true, 'uzun ad birleşik adın sonunda');
+  assert.equal(es('penisilin', 'penisilinaz'), false);
   assert.equal(es('iğne', null, 'DENEME İĞNELİK'), false);
   assert.equal(es('iğne', null, 'DENEME İĞNE 5 ML'), true);
   assert.equal(es('ibuprofen', 'ibuprofen+psödoefedrin'), true);

@@ -84,22 +84,39 @@ const liste = (m) =>
     .map((x) => x.trim())
     .filter(Boolean);
 
-// Harf ve rakam disindaki her sey sozcuk sinirdir; basa ve sona bosluk konur ki yalniz tam sozcukler eslessin
-const sozcukler = (m) => ` ${String(m).replace(/[^\p{L}\p{N}]+/gu, ' ').trim()} `;
-
-// Kural ilacla eslesir mi: ilacin ATC kodu biliniyor ve kuralda ATC baslangici varsa yalniz ATC'ye bakilir.
-// Yoksa anahtar kelimelerden biri etken maddede ya da ilac adinda tam sozcuk olarak gecmelidir.
+// Kural ilacla eslesir mi: anahtar kelimelerden biri etken maddede ya da ilac adinda geciyorsa
 function kuralEslesir(kural, ilac) {
-  const atc = liste(kural.atc).map((x) => x.toUpperCase());
-  const kod = String(ilac.atc_kodu || '').toUpperCase();
-  if (kod && atc.length) return atc.some((p) => kod.startsWith(p));
-  const metin = sozcukler(katla(`${ilac.etken_madde || ''} ${ilac.ad || ''}`));
-  const etken = sozcukler(etkenSesi(ilac.etken_madde));
+  const metin = ` ${katla(`${ilac.etken_madde || ''} ${ilac.ad || ''}`)} `;
+  const etken = etkenSesi(ilac.etken_madde);
   return liste(kural.anahtar).some((a) => {
     const k = katla(a);
     if (k.length < 3) return false;
     const ses = etkenSesi(a);
-    return metin.includes(sozcukler(k)) || (ses.length >= 4 && etken.includes(sozcukler(ses)));
+    return metin.includes(k) || (ses.length >= 4 && etken.includes(ses));
+  });
+}
+
+// Harf ve rakam disindaki her sey sozcuk siniridir; basa ve sona bosluk konur ki yalniz tam sozcukler eslessin
+const sozcukler = (m) => ` ${String(m).replace(/[^\p{L}\p{N}]+/gu, ' ').trim()} `;
+// Agiz ici, deri, eklem ustu, burun ici, bogaz, vajinal ve goz-kulak ilaclarinin ATC gruplari: yerel kullanim
+const YEREL_ATC = /^(?:A01A|D|G02CC|M02|R01A|R02A|S)/;
+
+// Dikkat kurali ilacla eslesir mi: ATC baslangici ya da etken madde / ad icindeki tam sozcuk yeter. Bilesik ilaclarin
+// ATC'si baska grupta olabildigi icin ATC tutmasa da etken maddeye bakilir. Taniya bagli ve ATC'li kuralda yerel
+// kullanilan ilac (jel, goz damlasi) yalniz ATC ile eslesir. Uzun etken adi birlesik adin sonunda da taninir.
+function dikkatEslesir(kural, ilac) {
+  const atc = liste(kural.atc).map((x) => x.toUpperCase());
+  const kod = String(ilac.atc_kodu || '').trim().toUpperCase();
+  if (kod && atc.some((p) => kod.startsWith(p))) return true;
+  if (atc.length && kural.icd && YEREL_ATC.test(kod)) return false;
+  const metin = sozcukler(katla(`${ilac.etken_madde || ''} ${ilac.ad || ''}`));
+  const madde = sozcukler(katla(ilac.etken_madde || ''));
+  const etken = sozcukler(etkenSesi(ilac.etken_madde));
+  return liste(kural.anahtar).some((a) => {
+    const k = sozcukler(katla(a));
+    if (k.length < 5) return false;
+    const ses = etkenSesi(a);
+    return metin.includes(k) || (k.length >= 10 && madde.includes(k.slice(1))) || (ses.length >= 4 && etken.includes(sozcukler(ses)));
   });
 }
 
@@ -208,7 +225,7 @@ function dikkatKontrol({ kurallar, tanilar, kagit, kalemler }) {
     if (!k.anahtar && !liste(k.atc).length) nedenEkle(sonuc.recete, ...neden);
     else {
       kalemler.forEach((kalem, i) => {
-        if (kuralEslesir(k, kalem)) nedenEkle(sonuc.kalemler[i], ...neden);
+        if (dikkatEslesir(k, kalem)) nedenEkle(sonuc.kalemler[i], ...neden);
       });
     }
   }
@@ -326,4 +343,4 @@ const BASLANGIC_KURALLARI = [
   { kod: 'izotretinoin-rapor', ad: 'İzotretinoin raporu', anahtar: 'izotretinoin, isotretinoin', rapor_gerekli: 1, icd: 'L70', branslar: 'dermatoloji, deri ve zührevi hastalıkları', aciklama: 'Dermatoloji uzmanı raporu; kadın hastada gebelik önleme koşulları için KÜB’e bakın.' }
 ];
 
-module.exports = { SONUC_ADLARI, kontrolEt, kagitKontrol, dikkatKontrol, tarihtekiYas, KAGIT_ALANLARI, gunlukDozTahmin, isGunuFarki, kuralEslesir, enKotu, SONUCLAR, EK_KONTROLLER, VARSAYILAN_AYAR, BASLANGIC_KURALLARI, katla, liste };
+module.exports = { SONUC_ADLARI, kontrolEt, kagitKontrol, dikkatKontrol, tarihtekiYas, KAGIT_ALANLARI, gunlukDozTahmin, isGunuFarki, kuralEslesir, dikkatEslesir, enKotu, SONUCLAR, EK_KONTROLLER, VARSAYILAN_AYAR, BASLANGIC_KURALLARI, katla, liste };
