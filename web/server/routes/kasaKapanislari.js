@@ -490,6 +490,11 @@ function kapanisYaz(req, { subeId, tarih, nakitSayilan, notMetni }) {
 module.exports = router;
 module.exports.devredildigiKapanis = devredildigiKapanis;
 module.exports.gununOzeti = gununOzeti;
+// Muhasebe kasa raporu: kapanıştan sonra o günün kasasına giren (eksiyse çıkan) nakit
+module.exports.kapanisSonrasiNakit = (subeId, tarih) => {
+  const k = db.prepare('SELECT * FROM kasa_kapanislari WHERE sube_id = ? AND tarih = ?').get(subeId, tarih);
+  return (k && sonrasi(k)?.nakit) || 0;
+};
 module.exports.korKasaMi = (user) => Boolean(korMu({ user }));
 // Asistan için /ozet ile aynı beklenen nakit ve kapanış durumu
 module.exports.kasaDurumu = (user, tarih) => {
