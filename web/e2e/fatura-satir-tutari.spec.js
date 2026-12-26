@@ -67,3 +67,22 @@ test('telefonda miktar değişince tutar yeniden hesaplanır; elle yazılan tuta
   expect(kalem().tutar).toBeCloseTo(300, 0);
   expect(kalem().kdv_tutari).toBeCloseTo(30, 0);
 });
+
+test('masaüstünde silinen tutar yazarken kendiliğinden dolmaz; boş bırakılırsa kutudan çıkınca dolar', async ({ page, eczam }) => {
+  const { id } = await faturaHazirla(page, eczam);
+  await page.goto(`${eczam.base}/#faturalar?fatura=${id}`);
+  const tutar = page.locator('#fa-kalemler tbody tr').first().locator('[data-a="tutar"]');
+  await kutuDegeri(tutar, '150');
+  await tutar.click();
+  await tutar.press('Control+a');
+  await tutar.press('Backspace');
+  await expect(tutar).toHaveValue('');
+  await tutar.pressSequentially('1250,50');
+  await tutar.blur();
+  await expect.poll(async () => Number(await tutar.evaluate((el) => el.value))).toBe(1250.5);
+  await tutar.click();
+  await tutar.press('Control+a');
+  await tutar.press('Backspace');
+  await tutar.blur();
+  await expect.poll(async () => Number(await tutar.evaluate((el) => el.value))).toBeCloseTo(150, 0);
+});
