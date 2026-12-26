@@ -498,3 +498,10 @@ body:has(#content :is(#fa-form, .ayar-duzen)) #content { overflow: visible; }
 .kabuk button.zil-oge { width: 100%; margin: 0; border-width: 0 0 1px; border-radius: 0; background: none; color: inherit; font: inherit; text-align: left; justify-content: flex-start; }
 /* Kasada bildirim boş başlık satırına oturur; ödeme panelini örtmez */
 body:has(#content .satis-ekran) .eslesme-bildirim { position: fixed; top: calc(var(--ez-nav-yukseklik) + 6px); right: 24px; margin: 0 !important; padding-block: 4px; }
+
+/* 320 pikselde üst çubuk ile alt gezinme taşmaz: eczane adı daha erken kısalır, düğmeler 44 piksele iner */
+@media (max-width: 359px) {
+  .marka-alt { max-width: 58px; }
+  .alt-cubuk { gap: 2px; }
+  .alt-cubuk a, .alt-cubuk button, .alt-cubuk a.aktif { width: 44px; height: 44px; }
+}
