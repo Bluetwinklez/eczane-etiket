@@ -166,6 +166,7 @@ for (const [en, boy, enAz] of [[1280, 800, 400], [1024, 600, 230]]) {
     await kutu.getByRole('button', { name: 'Gönder', exact: true }).click();
     await expect(kutu.locator('.asistan-mesaj')).toHaveCount(2);
     expect((await kutu.locator('#asistan-mesajlar').boundingBox()).height).toBeGreaterThanOrEqual(enAz);
+    expect((await kutu.locator('#asistan-mesajlar').boundingBox()).width).toBeGreaterThanOrEqual(420);
     const panel = await kutu.boundingBox();
     expect(panel.y + panel.height).toBeLessThanOrEqual(boy);
     expect(panel.x + panel.width).toBeLessThanOrEqual(en);
@@ -219,3 +220,73 @@ test('telefon: Onayla dolu, Vazgeç çerçevelidir; açık ve koyu temada okunur
   }
   expect(await page.evaluate(() => globalThis.document.documentElement.scrollWidth - globalThis.innerWidth)).toBeLessThanOrEqual(0);
 });
+
+test('320 pikselde onay kartı web ve telefon ekranında yana taşmaz', async ({ page, eczam }) => {
+  urunEkle(eczam);
+  // Boşluksuz uzun raf adı kartı en çok zorlayan durumdur.
+  eczam.veritabani.prepare("UPDATE ilaclar SET raf_konumu = 'DEPOARKADOLAPUSTGOZSOLTARAFNUMARAUCYUZYIRMIBIR'").run();
+  await page.setViewportSize({ width: 320, height: 568 });
+  await girisYap(page.request, eczam);
+  const tasanlar = (kok) => page.locator(kok).evaluate((n) => [n, ...n.querySelectorAll('*')]
+    .filter((e) => e.checkVisibility() && (e.getBoundingClientRect().right > globalThis.innerWidth + 0.5 || e.getBoundingClientRect().left < -0.5))
+    .map((e) => `${e.tagName}.${e.className}`));
+  const sayfaTasmasi = () => page.evaluate(() => globalThis.document.documentElement.scrollWidth - globalThis.innerWidth);
+
+  await page.goto(eczam.base + '/#anasayfa');
+  await page.getByRole('button', { name: AD, exact: true }).click();
+  const kutu = page.getByRole('dialog', { name: AD, exact: true });
+  await kutu.getByRole('textbox', { name: 'Mesajınız' }).fill('mavilinin rafını b2 yap');
+  await kutu.getByRole('button', { name: 'Gönder', exact: true }).click();
+  await expect(kutu.getByRole('region', { name: 'İşlem onayı' })).toContainText('→ B2');
+  expect(await tasanlar('#asistan-panel')).toEqual([]);
+  expect(await kutu.locator('#asistan-mesajlar').evaluate((n) => n.scrollWidth - n.clientWidth)).toBeLessThanOrEqual(0);
+  // Üst çubuk sayfayı yana kaydırmaz, alt gezinme asistan düğmesinin altına girmez, Kapat alt satıra düşmez.
+  expect(await sayfaTasmasi()).toBeLessThanOrEqual(0);
+  const sag = async (secici) => { const k = await page.locator(secici).boundingBox(); return k.x + k.width; };
+  expect(await sag('#kullanici-btn')).toBeLessThanOrEqual(320);
+  expect(await sag('#alt-menu-btn')).toBeLessThanOrEqual(await sag('#alt-cubuk'));
+  const orta = async (ad) => { const k = await kutu.getByRole('button', { name: ad, exact: true }).boundingBox(); return k.y + k.height / 2; };
+  expect(Math.abs(await orta('Kapat') - await orta('Yeni konuşma'))).toBeLessThan(2);
+
+  await page.goto(eczam.base + '/mobil/#/asistan');
+  await page.locator('#ai-metin').fill('mavilinin rafını b2 yap');
+  await page.locator('.ai-gonder').click();
+  await expect(page.getByRole('region', { name: 'İşlem onayı' })).toContainText('→ B2');
+  expect(await tasanlar('.ai-ekran')).toEqual([]);
+  expect(await sayfaTasmasi()).toBeLessThanOrEqual(0);
+});
+
+for (const telefonEkrani of [false, true]) {
+  test(`${telefonEkrani ? 'telefon' : 'masaüstü'}: yeni kart gelince eskisi kapanır ve bunu yazar; tedarikçi telefonu kartta açık görünür`, async ({ page, eczam }) => {
+    const raf = urunEkle(eczam);
+    eczam.veritabani.prepare("INSERT INTO tedarikciler (firma_adi, telefon) VALUES ('Nevzat Ecza', '0312 555 00 11')").run();
+    let yaz;
+    if (telefonEkrani) {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await girisYap(page.request, eczam);
+      await page.goto(eczam.base + '/mobil/#/asistan');
+      yaz = async (metin) => {
+        await page.locator('#ai-metin').fill(metin);
+        await page.locator('.ai-gonder').click();
+      };
+    } else {
+      const kutu = await pencereAc(page, eczam);
+      yaz = async (metin) => {
+        await kutu.getByRole('textbox', { name: 'Mesajınız' }).fill(metin);
+        await kutu.getByRole('textbox', { name: 'Mesajınız' }).press('Enter');
+      };
+    }
+    const kart = page.getByRole('region', { name: 'İşlem onayı' });
+    await yaz('mavilinin rafını b2 yap');
+    await expect(kart).toContainText('A-3 → B2');
+    await yaz('nevzat eczanın telefonunu 0312 555 00 22 yap');
+    await expect(kart).toHaveCount(2);
+    await expect(kart.first()).toContainText('Vazgeçildi');
+    await expect(kart.first().getByRole('button', { name: 'Onayla' })).toHaveCount(0);
+    await expect(kart.last()).toContainText('0312 555 00 11 → 0312 555 00 22');
+    await yaz('vazgeç');
+    await expect(kart.last()).toContainText('Vazgeçildi');
+    await expect(kart.getByRole('button', { name: 'Onayla' })).toHaveCount(0);
+    expect(raf()).toBe('A-3');
+  });
+}
