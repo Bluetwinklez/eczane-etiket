@@ -6,3 +6,9 @@
 - "Augmentin reçeteli mi" sorusu artık ürün kartından yanıtlanıyor; önceden gizlilik uyarısı çıkıyordu.
 - Tedarikçi telefonu değiştirilirken yeni numara onay kartında açık yazıyor ve işlem geri alınabiliyor.
 - "Kampanyayı 5 artır" gibi yeni değeri belli olmayan kampanya ve hedef cümlelerinde asistan tahmin etmiyor, yeni değeri soruyor. Yeni bir değişiklik istendiğinde önceki onay kartı kapanıyor.
+- Asistanda "yok boşver", "gerek yok kalsın" gibi cümleler bekleyen onay kartını gerçekten kapatıyor.
+- Asistanla yapılan stok değişikliği geri alındığında partiler ve son kullanma tarihleri eski hâline dönüyor. Arada satış ya da başka hareket olduysa geri alma yapılmıyor, nedeni yazıyor.
+- Başka bir şubenin adı geçen cümle artık kendi şubenize uygulanmıyor; asistan bunu yapamayacağını söylüyor ya da ne istediğinizi soruyor.
+- "Patron onaylarsa", "belki" gibi koşullu cümlelerde, aynı bilgiye iki ayrı değer yazıldığında ve "geçen ay" gibi günü belli olmayan giderlerde asistan kart açmıyor, soruyor. "Ocak hedefi" gelecek ocak ayına yazılıyor.
+- "5 aralık ile 15 aralık arası", "16.12.2026 cirosu", "geçen sene bugün", "yılbaşından beri" gibi tarihler; "masraf", "kirayı ödedik mi", "calpolden ne kadar kâr ettik", "son gelen fatura kimden" gibi sorular doğru kayıttan yanıtlanıyor. Nöbet listesi gelecek aydaki nöbetleri de gösteriyor.
+- "İki kutu kırıldı", "sayımda 9 çıktı", "borcunun tamamını ödedi" ve "fiyatı 95 olsun dolorexin" gibi sıradan cümleler anlaşılıyor; fiyat ile stok tek cümlede yazıldığında iki kart çıkıyor. Asistanın yapamadığı işlerde hangi ekrana gideceğiniz yazıyor.
