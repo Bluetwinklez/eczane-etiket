@@ -110,7 +110,7 @@ function aracAkisiOlustur({ kayit = kaydiOlustur(), saat = () => Date.now(), top
     }
     if (bekleyen >= ONAY_SINIRI) hata(409, 'En fazla 20 işlem onay bekleyebilir.');
     kisiselAlanlariDogrula(arac, girdi);
-    const plan = arac.onizle(baglam, girdi);
+    const plan = arac.onizle(geriNo ? { ...baglam, geriNo } : baglam, girdi);
     denetle?.(plan);
     const { fark, once, sonra, hedef } = plan;
     if (fark?.length && fark.every((f) => f.once != null && f.once === f.sonra)) hata(409, `Kayıt zaten böyle: ${fark.map((f) => `${f.alan} ${f.sonra}`).join(', ')}. Değişiklik yapılmadı.`);
@@ -176,7 +176,7 @@ function aracAkisiOlustur({ kayit = kaydiOlustur(), saat = () => Date.now(), top
     girdiDogrula(arac.girdi, onay.girdi);
     kisiselAlanlariDogrula(arac, onay.girdi);
     try {
-      return arac.onizle(baglam, onay.girdi);
+      return arac.onizle({ ...baglam, geriNo: onay.geriNo }, onay.girdi);
     } catch (err) {
       // Dönem kilidi gibi gerçek neden kullanıcıya söylenir; öbür durumlarda kayıt önizlemeden sonra değişmiştir
       if ([400, 404, 409].includes(err.status)) hata(409, KILIT.test(err.message) ? err.message : DEGISIKLIK);
@@ -213,7 +213,7 @@ function aracAkisiOlustur({ kayit = kaydiOlustur(), saat = () => Date.now(), top
           const plan = sira === 0 ? ilkPlan : yenidenOku(baglam, onay, arac);
           const { hedef, fark, once, sonra } = ilkPlan;
           if (!isDeepStrictEqual([plan.hedef, plan.fark, plan.once, plan.sonra], [hedef, fark, once, sonra])) hata(409, DEGISIKLIK);
-          const sonuc = arac.calistir(baglam, plan);
+          const sonuc = arac.calistir({ ...baglam, geriNo: onay.geriNo }, plan);
           const geri = onay.geriNo ? null : arac.geri?.(plan, sonuc) ?? null;
           const islemNo = onayiKaydet(baglam, arac, { ...plan, geri }, plan.id ?? sonuc?.id ?? sonuc?.ilac_id, otomatik);
           if (onay.geriNo && !db.prepare("UPDATE asistan_islemleri SET durum = 'geri_alindi' WHERE id = ? AND durum = 'yapildi'").run(onay.geriNo).changes) {

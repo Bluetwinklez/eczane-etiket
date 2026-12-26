@@ -4,6 +4,7 @@
 const { db } = require('../db');
 const { islemde } = require('./islem');
 const { yerelGun } = require('../zaman');
+const { partiDokumu } = require('../partiler');
 const { fark, tarih, para, olaganDisi, adetUyarisi } = require('./yazanAraclar');
 
 const rota = (ad) => require(`../routes/${ad}`).servis;
@@ -24,15 +25,16 @@ function servisAraclari({ yaz, sema, metin, adet, kimlik, hata, YONETIM, TUMU })
     return veri;
   }
 
-  // hazirla(user, girdi) → { id, hedef, oku(sonuc), cagri(), uyari?, uyarilar? }; etiketler: { alan: [Etiket, biçim] }
+  // geriNo: geri alınan asistan işleminin numarası; yalnız partileri eski hâline döndüren stok düzeltmesi kullanır.
+  // hazirla(user, girdi, geriNo) → { id, hedef, oku(sonuc), cagri(), uyari?, uyarilar? }; etiketler: { alan: [Etiket, biçim] }
   function servis(ad, baslik, aciklama, roller, girdiSemasi, sayfa, etiketler, hazirla, { kucuk = false, kisisel, acik, geri } = {}) {
     const satirlar = (once, sonra) => Object.entries(etiketler).flatMap(([alan, [etiket, bicim = (x) => x]]) => {
       const [eski, yeni] = [once?.[alan], sonra?.[alan]].map((x) => (x == null || x === '' ? null : bicim(x)));
       return eski === yeni ? [] : [fark(etiket, eski, yeni)];
     });
     return {
-      ...yaz(ad, baslik, aciklama, roller, girdiSemasi, ({ user }, girdi) => {
-        const is = hazirla(user, girdi);
+      ...yaz(ad, baslik, aciklama, roller, girdiSemasi, ({ user, geriNo }, girdi) => {
+        const is = hazirla(user, girdi, geriNo);
         const once = is.oku ? is.oku() : null;
         let sonuc;
         const sonra = islemde(() => {
@@ -43,7 +45,7 @@ function servisAraclari({ yaz, sema, metin, adet, kimlik, hata, YONETIM, TUMU })
         if (!degisen.length) hata(409, 'Kayıtta değişecek bir şey yok.');
         return { id: is.id, hedef: is.hedef, fark: degisen, surum: is.surum ?? once, girdi,
           uyari: typeof is.uyari === 'function' ? is.uyari(once, sonra, sonuc) : is.uyari };
-      }, ({ user }, { girdi }) => servisli(hazirla(user, girdi).cagri())),
+      }, ({ user, geriNo }, { girdi }) => servisli(hazirla(user, girdi, geriNo).cagri())),
       sayfa, pencereyeOzel: true, kucuk, kisisel, acik,
       geri: geri && ((plan, sonuc) => geri(plan, sonuc))
     };
@@ -65,21 +67,38 @@ function servisAraclari({ yaz, sema, metin, adet, kimlik, hata, YONETIM, TUMU })
     return alanlar.every((a) => surum[a] != null) ? { ad, girdi: { [idAlani]: id, ...Object.fromEntries(alanlar.map((a) => [a, surum[a]])) } } : null;
   };
 
+  const stokuGeriAl = (user, ilacId, geriNo) => {
+    const { parti } = JSON.parse(bul('SELECT geri FROM asistan_islemleri WHERE id = ? AND sube_id = ?', [geriNo, user.sube_id], 'İşlem bulunamadı').geri);
+    // Parti dökümü tutulmadan önce yapılmış düzeltme: hangi partinin değiştiği bilinmez.
+    if (!parti) hata(409, 'Bu düzeltmede hangi partinin değiştiği kayıtlı değil; stoğu Stok ekranından düzeltin.');
+    return rota('ilaclar').stokHareketiGeriAl(user, ilacId, parti);
+  };
+
   return [
     // ---- Stok ----
     servis('stok.duzelt', 'Stok düzelt', 'Sayılan ya da değişen adedi, nedenini yazarak düzeltir.', YONETIM,
       sema({ ilac_id: urunId, yeni_stok: { type: 'integer', minimum: 0, maximum: 1000000, description: 'Olması gereken stok adedi' },
         neden: metin('Düzeltmenin nedeni', 200) }), 'stok', { stok: ['Stok'], neden: ['Neden'] },
-      (user, { ilac_id, yeni_stok, neden }) => {
+      (user, { ilac_id, yeni_stok, neden }, geriNo) => {
         const ad = urunAdi(ilac_id);
         const eski = stokOku(ilac_id, user);
         return { id: ilac_id, hedef: `${ad} · #${ilac_id}`, surum: eski, oku: () => ({ stok: String(stokOku(ilac_id, user)) }),
           sonra: () => ({ stok: String(stokOku(ilac_id, user)), neden }),
-          cagri: () => (yeni_stok === eski ? { kod: 409, veri: { error: `${ad} zaten ${eski} adet.` } }
-            : rota('ilaclar').stokHareketi(user, ilac_id, { tip: yeni_stok > eski ? 'giris' : 'cikis', adet: Math.abs(yeni_stok - eski), aciklama: `Düzeltme: ${neden}` })),
+          cagri: () => {
+            if (yeni_stok === eski) return { kod: 409, veri: { error: `${ad} zaten ${eski} adet.` } };
+            if (geriNo) return stokuGeriAl(user, ilac_id, geriNo);
+            const once = partiDokumu(ilac_id, user.sube_id);
+            const { kod, veri } = rota('ilaclar').stokHareketi(user, ilac_id, { tip: yeni_stok > eski ? 'giris' : 'cikis', adet: Math.abs(yeni_stok - eski), aciklama: `Düzeltme: ${neden}` });
+            return { kod, veri: kod < 400 ? { ...veri, parti: { once, sonra: partiDokumu(ilac_id, user.sube_id) } } : veri };
+          },
           uyari: [adetUyarisi(eski, yeni_stok), 'Program İTS bildirimi yapmaz; karekodlu kutu için bildirimi ayrıca yapın.'].filter(Boolean).join(' ') };
       },
-      { geri: ({ id, surum }) => ({ ad: 'stok.duzelt', girdi: { ilac_id: id, yeni_stok: surum, neden: 'Asistan işlemi geri alındı' } }) }),
+      { geri: ({ id, surum }, sonuc) => {
+        // Parti dökümü yalnız geri alma kaydında durur; yanıta girmez.
+        const { parti } = sonuc;
+        delete sonuc.parti;
+        return { ad: 'stok.duzelt', girdi: { ilac_id: id, yeni_stok: surum, neden: 'Asistan işlemi geri alındı' }, parti };
+      } }),
     servis('urun.toplu-fiyat', 'Toplu fiyat değiştir', 'Bütün ürünlerin satış fiyatını yüzdeyle değiştirir.', YONETIM,
       sema({ yuzde: { type: 'number', minimum: -90, maximum: 500, description: 'Değişim yüzdesi (artış +, indirim -)' } }), 'ilaclar',
       { adet: ['Etkilenen ürün'], yuzde: ['Satış fiyatı değişimi'], ornek: ['Örnekler'] },

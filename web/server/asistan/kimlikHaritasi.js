@@ -20,12 +20,14 @@ function kisiler() {
 const AD_EKI = /^(?:n?[iu]n(?:ki)?|[ys]?[iu]|[yn]?[ae]|n?[dt][ae](?:n|ki)?|y?l[ae]|l[ae]r[a-z]{0,6}|gil[a-z]{0,6}|c[iu][gm][a-z]{0,4}|s[iu]n[a-z]{0,3})?$/;
 const SIRADAN = new Set(('gul deniz yildiz cicek can umut baris sevgi ozgur savas toprak bahar yagmur gunes nur ipek inci doga ada kaya demir ates duru ece cem alp eren onur guven zafer ferah nazar mutlu sevinc nese ' +
   'huzur derya irmak lale menekse papatya yaprak mavi pembe beyaz altin gumus elmas arzu dilek umit hayat sefa sifa deva asya kumru esin ilham melek gurbet bulut ruzgar kader hakki temel sakin sirin ' +
-  'aslan taner ozel bilge kurt sema').split(' '));
+  'aslan taner ozel bilge kurt sema uzun kisa sari kara guzel turk bal tas usta gunduz sen er ay').split(' '));
 const KISI_DEGIL = new Set(('admin yonetici eczaci kasiyer kullanici kalfa stajyer teknisyen test demo deneme personel eczane doktor hasta musteri sistem satis depo firma muhasebe siparis bolge genel mudur temsilci plasiyer stok fatura ' +
   'perakende pesin nakit veresiye kurum belediye okul site apartman sayin bay bayan sirket yetkili destek teknik').split(' '));
 const UNVAN = /^ ?(?:hanim|bey|abla|abi|teyze|amca|hoca)(?:[a-z]{0,4})(?![a-z])/;
 const YAKINI = /^ (?:kocas|karis|esi|oglu|kizi|annes|babas|kardes|cocug|gelin|damad|torun)[a-z]*/;
 const KISI_ISI = /^ (?:[a-z]+ ){0,2}(?:gel(?:di|ip|mis|ecek)|git(?:ti|mis)|ara(?:di|mis|yacak)|iste(?:di|mis)|sor(?:du|mus)|de(?:di|mis)|kizdi|kustu|bagir[a-z]*|sikayet[a-z]*|odedi|borc[a-z]*|telefon[a-z]*|veresiye[a-z]*)(?![a-z])/;
+// "kaya için", "yıldızlara gidecek": sıradan bir söz de olsa kişiden söz ediliyor olabilir; belirsizlikte gizlenir.
+const KISI_YONU = /^ (?:icin|hakkinda|adina|ailesi[a-z]*|soyadli[a-z]*|kisi[a-z]*)(?![a-z])/;
 const urunSozu = db.prepare("SELECT 1 FROM ilaclar WHERE ' ' || arama_metni || ' ' LIKE ? LIMIT 1");
 const YUMUSAR = { p: 'b', t: 'd', k: 'g', c: 'c' };
 
@@ -33,8 +35,9 @@ function onAdBulucu(liste, sayfalar) {
   const adlar = new Map();
   const sayfaSozleri = new Set(sayfalar.flatMap(([, baslik]) => adKelimeleri(baslik)));
   for (const { ad } of liste) {
-    const [ilk, ...kalan] = adKelimeleri(ad);
-    if (ilk?.length >= 3 && kalan.length && !KISI_DEGIL.has(ilk) && !sayfaSozleri.has(ilk)) adlar.set(ilk, ilk);
+    // Soyadı da tek başına kişiyi gösterir: "Öztürk'ün kızı", "çelik için".
+    const sozler = adKelimeleri(ad);
+    if (sozler.length > 1) for (const s of sozler) if (s.length >= 3 && !KISI_DEGIL.has(s) && !sayfaSozleri.has(s)) adlar.set(s, s);
   }
   const firmaSozleri = adlar.size ? new Set(db.prepare('SELECT firma_adi AS ad FROM tedarikciler').all().flatMap(({ ad }) => adKelimeleri(ad))) : null;
   // Dönüş: [{ bas, son, ad }] (son: adın kendisinin bittiği yer; ek yerinde kalır).
@@ -52,7 +55,7 @@ function onAdBulucu(liste, sayfalar) {
       if (!ad) return [];
       const sonra = d.slice(son).replace(/^['’`´][a-z]{1,6}/, '');
       const urunMu = urunSozu.get(`% ${ad} %`) || firmaSozleri.has(ad);
-      if ((urunMu || SIRADAN.has(ad)) && !UNVAN.test(sonra) && !YAKINI.test(sonra) && (urunMu || !KISI_ISI.test(sonra))) return [];
+      if ((urunMu || SIRADAN.has(ad)) && !UNVAN.test(sonra) && !YAKINI.test(sonra) && (urunMu || !(KISI_ISI.test(sonra) || KISI_YONU.test(sonra)))) return [];
       return [{ bas, son: bas + ad.length, ad }];
     });
   };

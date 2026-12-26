@@ -278,4 +278,13 @@ function olumsuzluk(metin) {
   return belki ? 'ad' : null;
 }
 
-module.exports = { sayilariCevir, olumsuzluk, AYLAR, AYLAR_TR, duz, kesmesiz, paraCoz, donemCoz, gunCoz, gunEkle, trGun, adDizini, adlariBul, adKelimeleri, kelimeAyir, kisiBul, firmaBul, sayiOku, SAYI, musteriler };
+// Yalnız vazgeçme anlatan cümle ("yok boşver", "gerek yok kalsın", "tamam iptal edelim"): içinde ürün, kayıt ya da değer adı geçmez.
+const VAZGECME = '(?:vazgec(?:tim|tik|iyor\\w*|elim|sek|ildi)?|bos ?ver(?:in|elim|dim)?|(?:gerek|geregi|luzum|ihtiyac)\\w* (?:yok|kalmadi)(?:mis)?|kalsin|dursun|istem(?:iyor\\w*|em|eyiz)|yapm(?:a|ayin|ayalim|iyor\\w*|icam|icaz|ayacagim)|iptal(?: et\\w*| ed\\w*| olsun)?|sakin|unut(?:un)?(?: gitsin)?|onaylam(?:a|iyor\\w*|icam|ayacagim|am))';
+const VAZGECME_DOLGU = '(?:yok|yoo|hayir|tamam|neyse|peki|evet|ya|yav|abi|hocam|simdilik|artik|ben|biz|onu|bunu|onlari|bunlari|ondan|bundan|hepsi\\w{0,3}|kart\\w{0,6}|degisikli\\w{0,6}|islem\\w{0,6}|boyle|oyle|bile|hic|da|de|ama|zaten|lutfen|simdi|yanlis (?:oldu|yazdim)|o zaman)';
+const YALNIZ_VAZGECME = new RegExp(`^(?:${VAZGECME_DOLGU} )*${VAZGECME}(?: (?:${VAZGECME}|${VAZGECME_DOLGU}))*$`);
+const vazgecmeMi = (metin) => YALNIZ_VAZGECME.test(duz(kesmesiz(metin)).replace(/[^a-z\d ]+/g, ' ').replace(/\s+/g, ' ').trim());
+// Uzun cümlenin içinde de vazgeçildiği kesin olan sözler: "fiyat kartından vazgeçtim", "parolün rafı kalsın istemiyorum".
+const VAZGECILDI = /\b(?:vazgectim|vazgectik|bos ?ver|istemiyorum|istemiyoruz|(?:gerek|luzum) (?:yok|kalmadi))\b/;
+const vazgecildi = (metin) => VAZGECILDI.test(komutKismi(duz(kesmesiz(metin))));
+
+module.exports = { vazgecmeMi, vazgecildi, sayilariCevir, olumsuzluk, AYLAR, AYLAR_TR, duz, kesmesiz, paraCoz, donemCoz, gunCoz, gunEkle, trGun, adDizini, adlariBul, ekli, adKelimeleri, kelimeAyir, kisiBul, firmaBul, sayiOku, SAYI, musteriler };

@@ -9,7 +9,7 @@ const { csvTamponu } = require('../export');
 const agirIs = require('../agirIs');
 const { requireRole } = require('../auth');
 const { URUN_TIPLERI, RECETE_TURLERI, URUN_SINIRLARI } = require('../sabitler');
-const { partiGiris, partiCikis, partiMiktariniKontrolEt, FEFO_SIRASI } = require('../partiler');
+const { partiGiris, partiCikis, partiMiktariniKontrolEt, partiDokumuneDon, FEFO_SIRASI } = require('../partiler');
 const GC = require('../geriCagirma');
 const { karekodCoz } = require('../karekod');
 const { seriDurumu } = require('../its');
@@ -1075,6 +1075,27 @@ function stokHareketi(user, id, govde) {
   return servisYaniti(200, updated);
 }
 
+// Asistanın stok düzeltmesinin tersi: partiler düzeltmeden önceki hâline döner, ters hareket yazılır.
+function stokHareketiGeriAl(user, id, { once, sonra }) {
+  const topla = (d) => Object.values(d.partiler).reduce((t, m) => t + m, 0);
+  const fark = topla(once) - topla(sonra);
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    if (!partiDokumuneDon(id, user.sube_id, once, sonra)) {
+      db.exec('ROLLBACK');
+      return servisYaniti(409, { error: 'Bu düzeltmeden sonra üründe satış, giriş ya da başka bir stok hareketi olmuş. Partiler karışmasın diye geri alınmadı; stoğu Stok ekranından düzeltin.' });
+    }
+    db.prepare('UPDATE ilac_stok SET stok = stok + ? WHERE ilac_id = ? AND sube_id = ?').run(fark, id, user.sube_id);
+    db.prepare('INSERT INTO stok_hareketleri (ilac_id, sube_id, tip, adet, aciklama) VALUES (?, ?, ?, ?, ?)')
+      .run(id, user.sube_id, fark > 0 ? 'giris' : 'cikis', Math.abs(fark), 'Düzeltme: Asistan işlemi geri alındı');
+    db.exec('COMMIT');
+  } catch {
+    db.exec('ROLLBACK');
+    return servisYaniti(500, { error: 'Stok hareketi kaydedilemedi' });
+  }
+  return servisYaniti(200, katalogSayfasi(user.sube_id, { id, limit: 1 }, user.rol, false).satirlar[0]);
+}
+
 router.post('/:id/stok', requireRole('admin', 'eczaci'), (req, res) => yanitla(res, stokHareketi(req.user, req.params.id, req.body)));
 
 router.get('/:id/hareketler', (req, res) => {
@@ -1094,4 +1115,4 @@ module.exports.sktUyarilari = sktUyarilari;
 module.exports.korSayimAktifMi = korSayimAktifMi;
 module.exports.ilacGuncelle = ilacGuncelle;
 module.exports.agirIsler = { csv: ilacCsv, tamListe: ilacTamListe };
-module.exports.servis = { stokHareketi, topluFiyat };
+module.exports.servis = { stokHareketi, stokHareketiGeriAl, topluFiyat };

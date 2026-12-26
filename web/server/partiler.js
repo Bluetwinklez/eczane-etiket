@@ -1,3 +1,4 @@
+const { isDeepStrictEqual } = require('node:util');
 const { db } = require('./db');
 
 // Partiler FEFO (ilk son kullanma tarihi ilk cikar) sirasiyla tuketilir:
@@ -73,6 +74,25 @@ function partiyeGeriEkle(partiId, adet) {
   return sonuc.changes > 0;
 }
 
+// Bir stok düzeltmesinin tam tersi için partilerin o anki dökümü ve son hareketin numarası.
+function partiDokumu(ilacId, subeId) {
+  return {
+    hareket: db.prepare('SELECT MAX(id) AS n FROM stok_hareketleri WHERE ilac_id = ? AND sube_id = ?').get(ilacId, subeId).n ?? 0,
+    partiler: Object.fromEntries(db.prepare('SELECT id, miktar FROM ilac_partileri WHERE ilac_id = ? AND sube_id = ? AND miktar > 0').all(ilacId, subeId).map((p) => [p.id, p.miktar]))
+  };
+}
+
+// Partileri "once" dökümüne döndürür. "sonra" dökümünden beri hareket olduysa dokunmaz ve false döner.
+function partiDokumuneDon(ilacId, subeId, once, sonra) {
+  if (!isDeepStrictEqual(partiDokumu(ilacId, subeId), sonra)) return false;
+  for (const id of new Set([...Object.keys(once.partiler), ...Object.keys(sonra.partiler)])) {
+    // Düzeltmenin açtığı parti başka hiçbir kayda girmeden kalkar.
+    if (once.partiler[id] == null) db.prepare('DELETE FROM ilac_partileri WHERE id = ?').run(id);
+    else if (once.partiler[id] !== sonra.partiler[id]) db.prepare('UPDATE ilac_partileri SET miktar = ? WHERE id = ?').run(once.partiler[id], id);
+  }
+  return true;
+}
+
 function partiMiktariniKontrolEt(partiId, ilacId, subeId) {
   return db.prepare('SELECT * FROM ilac_partileri WHERE id = ? AND ilac_id = ? AND sube_id = ?').get(partiId, ilacId, subeId);
 }
@@ -125,4 +145,4 @@ function partileriEsitle() {
   }
 }
 
-module.exports = { partiGiris, partiCikis, partiyeGeriEkle, partiMiktariniKontrolEt, partileriEsitle, FEFO_SIRASI };
+module.exports = { partiDokumu, partiDokumuneDon, partiGiris, partiCikis, partiyeGeriEkle, partiMiktariniKontrolEt, partileriEsitle, FEFO_SIRASI };

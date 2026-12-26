@@ -7,7 +7,7 @@ const { yasakBul } = require('./yasaklar');
 const { yazmaAnla } = require('./yazmaAnla');
 const { okumaAnla } = require('./okumaAnla');
 const { yardimBul } = require('./yardimBilgisi');
-const { duz, kesmesiz, donemCoz, gunCoz, trGun } = require('./dil');
+const { vazgecmeMi, vazgecildi, duz, kesmesiz, donemCoz, gunCoz, trGun } = require('./dil');
 
 const YEREL_NOT = 'Bu rakam yalnız bu bilgisayarda hesaplandı.';
 const KISI_NOTU = 'Kişi bilgisi bu bilgisayarda kaldı.';
@@ -54,6 +54,7 @@ function anlayis({ user, kayit, akis, baglam, araciCalistir, kartlariHazirla, ka
     if (!plan) return null;
     if (!plan.islemler) {
       const { yanit, secenekler, sayfa } = plan;
+      if (plan.olumsuz && kartOlur && vazgecildi(metin) && akis.hepsindenVazgec(baglam)) return { yanit: 'Vazgeçildi. Bekleyen kart kapatıldı; hiçbir kayıt değişmedi.', kartlarKapandi: true };
       // Seçenek metni kişi adı ya da tutar taşır: seçilince yetki çıkmayacaksa seçenek de gösterilmez.
       const [ilk] = secenekler ?? [];
       if (ilk?.soru && yazmaAnla(user, ilk.soru, [], erisir)?.yanit?.startsWith('Bu işlem için yetkiniz yok')) return { yanit: 'Bu işlem için yetkiniz yok. Gerekirse yöneticinize sorun.' };
@@ -157,7 +158,7 @@ function anlayis({ user, kayit, akis, baglam, araciCalistir, kartlariHazirla, ka
     const yasak = yasakBul(user, metin);
     if (yasak) return sayfali(yasak);
     if (/^(?:tamam |evet )?(?:hepsini|bunlari|kartlari|karti|hepsi|onu|bunu)? ?onayl(?:a|iyorum|adim)\w*$|^(?:evet )?hepsini (?:yap|uygula)$/.test(d)) return { yanit: 'Yazıyla onay alamam. Değişikliği uygulamak için karttaki “Onayla” düğmesine dokunun.' };
-    if (/^(?:hayir )?(?:vazgectim|vazgec|iptal|iptal et|bosver|bos ver|gerek yok|yapma|sakin|sakin yapma|istemiyorum|kalsin|dursun)$/.test(d)) {
+    if (vazgecmeMi(metin)) {
       const n = kartOlur ? akis.hepsindenVazgec(baglam) : 0;
       return { yanit: n ? 'Vazgeçildi. Bekleyen kart kapatıldı; hiçbir kayıt değişmedi.' : 'Bekleyen bir değişiklik yok; hiçbir kayıt değişmedi.', ...(n && { kartlarKapandi: true }) };
     }
