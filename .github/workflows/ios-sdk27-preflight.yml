@@ -58,9 +58,10 @@ jobs:
                    and int(r["version"].split(".")[0]) >= 27
                    and any(t["name"].startswith("iPhone") for t in r.get("supportedDeviceTypes", []))]
           assert valid, "Kullanılabilir iOS 27+ iPhone simülatörü bulunamadı"
-          runtime = max(valid, key=lambda r: tuple(map(int, r["version"].split("."))))
-          phones = [t for t in runtime["supportedDeviceTypes"] if t["name"].startswith("iPhone")]
-          phone = next((t for t in phones if t["name"] == "iPhone 17"), phones[0])
+          standard = [r for r in valid if any(t["name"] == "iPhone 17" for t in r["supportedDeviceTypes"])]
+          assert standard, "iOS 27+ standart iPhone 17 simülatörü bulunamadı"
+          runtime = max(standard, key=lambda r: tuple(map(int, r["version"].split("."))))
+          phone = next(t for t in runtime["supportedDeviceTypes"] if t["name"] == "iPhone 17")
           print(runtime["identifier"])
           print(phone["identifier"])
           print(runtime["version"])
