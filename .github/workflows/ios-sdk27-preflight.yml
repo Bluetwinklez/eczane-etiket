@@ -127,6 +127,8 @@ jobs:
         run: |
           xcrun simctl io "$SDK27_SIM" screenshot "$RUNNER_TEMP/eczam-sdk27/screen.png" || true
           xcrun simctl spawn "$SDK27_SIM" log show --last 15m --style compact --predicate 'process == "App"' > "$RUNNER_TEMP/eczam-sdk27/app.log" || true
+          xcrun simctl spawn "$SDK27_SIM" launchctl list > "$RUNNER_TEMP/eczam-sdk27/processes.txt" || true
+          xcrun simctl spawn "$SDK27_SIM" log show --last 15m --style compact --predicate '(process == "SpringBoard" OR process == "runningboardd") AND eventMessage CONTAINS[c] "com.bluetwinklez.eczam"' > "$RUNNER_TEMP/eczam-sdk27/lifecycle.log" || true
           xcrun simctl shutdown "$SDK27_SIM" || true
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
