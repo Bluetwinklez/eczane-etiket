@@ -5,6 +5,25 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.149]
+
+### Fatura
+
+- Kilitli dönemdeki fatura nedenini listede ve ayrıntıda yazıyor; elle girişte kilitli tarih uyarılıyor. Onaylanmış faturada kontrol bekleyen alan uyarısı artık görünmüyor.
+- Bilgisayarda iki ayrı faturanın sayfaları birlikte yüklenirse uyarı çıkıyor; telefonda daha önce yüklenmiş fotoğraf taslaktan siliniyor.
+- Telefonda koli ya da paket yazan satırda kutu adedi soruluyor; tarihi okunamayan faturada yükleme günü fatura tarihi gibi gösterilmiyor.
+- Mal fazlası, adet, fiyat ya da tutar hücresi okunamayan satır artık kaybolmuyor; okunamayan yer boş bırakılıp uyarı veriliyor ve fatura kendiliğinden stoğa girmiyor.
+- Ürün adının sonundaki "TB", "TOZ" gibi kısaltmalar adet ya da mal fazlası sayılmıyor; koli ve paket birimleri tanınıyor.
+- Birim fiyatı KDV dahil yazılan faturada fiyatlar, belge toplamları doğruluyorsa KDV hariç kaydediliyor; doğrulamıyorsa uyarı veriliyor.
+- Çözünürlüğü düşük fotoğrafta fatura numarası ve tarihi kontrol için işaretleniyor; e-Faturadaki birim kodları Türkçe adıyla görünüyor.
+
+### Kasa ve raporlar
+
+- Haftalık satış raporu yılbaşı haftasını artık tek satırda ve pazartesi – pazar tarihleriyle gösteriyor.
+- İadede nakit geri verildiyse kasa özeti, X raporu ve gün sonunda veresiye tutarının yanında "iadede verilen nakit dahil" yazıyor.
+- Dışa aktarılan ürün dosyası değiştirilmeden geri yüklenince artık hiçbir ürün değişmiyor.
+- Ocak–Mart aylarında asistan "bu yıl" sorularını yanıtlıyor; müşteri aramasında ad ve telefon birlikte yazılabiliyor.
+
 ## [1.14.148]
 
 ### Fatura
