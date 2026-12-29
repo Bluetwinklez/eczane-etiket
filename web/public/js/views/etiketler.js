@@ -325,6 +325,8 @@
       for (const id of ['et-tur', 'et-skt', 'et-parti']) container.querySelector('#' + id).addEventListener('input', onizlemeCiz);
       container.querySelector('#et-tbody').addEventListener('change', (e) => {
         const id = Number(e.target.dataset.id);
+        // Kutuda yazan adet basılan adettir
+        if (e.target.classList.contains('et-adet')) e.target.value = Math.min(99, Math.max(1, Math.trunc(Number(e.target.value)) || 1));
         if (e.target.classList.contains('et-sec')) {
           if (e.target.checked) {
             secim.set(id, Number(container.querySelector(`.et-adet[data-id="${id}"]`).value) || 1);
@@ -334,7 +336,7 @@
             seciliUrunler.delete(id);
           }
         } else if (e.target.classList.contains('et-adet') && secim.has(id)) {
-          secim.set(id, Math.min(99, Math.max(1, Number(e.target.value) || 1)));
+          secim.set(id, Number(e.target.value));
         }
         onizlemeCiz();
       });

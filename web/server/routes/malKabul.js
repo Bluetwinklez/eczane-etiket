@@ -785,14 +785,14 @@ function kabulKaydet(req) {
       const f = k.fatura_kalem_id != null ? faturaKalemMap.get(pozitifTamSayi(k.fatura_kalem_id))
         : uygun.length === 1 ? uygun[0] : tamEslesen;
       if (k.fatura_kalem_id == null && adaylar.length && !f) {
-        const error = uygun.length ? 'Teslimatı fatura satırıyla eşleştirin' : 'Faturada kalan miktar aşıldı';
+        const error = uygun.length ? 'Teslimatı fatura satırıyla eşleştirin' : 'Faturada kalan miktar aşıldı. Fazla kutuyu faturasız mal kabul olarak girin.';
         return yanit(409, { error: `${ilac.ad}: ${error}` });
       }
       if (!f) return yanit(400, { error: `${ilac.ad}: ürün faturada bulunamadı` });
       if (f.eslesen_id && f.eslesen_id !== ilac.id) return yanit(400, { error: `${ilac.ad}: ürün fatura satırıyla eşleşmiyor` });
       // Miktarı okunamayan ücretli satırdan yalnız mal fazlası girerse kalan kutular sessizce kaybolur
       if (!(f.miktar > 0) && f.tutar > 0) return yanit(409, { error: `${ilac.ad}: miktar faturada yazmıyor. Önce faturada miktarı yazın.`, kod: 'fatura_miktari_bos' });
-      if (!sigar(f)) return yanit(409, { error: `${ilac.ad}: faturada kalan miktar aşıldı` });
+      if (!sigar(f)) return yanit(409, { error: `${ilac.ad}: faturada kalan miktar aşıldı. Fazla kutuyu faturasız mal kabul olarak girin.` });
       const onceki = teslimler.get(f.id);
       teslimler.set(f.id, { adet: onceki.adet + adet, mf: onceki.mf + mf });
       faturaKalemi = f;

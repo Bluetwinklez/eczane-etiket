@@ -837,9 +837,10 @@ function sakliKutu() {
   return kutu;
 }
 
-// Fatura bağlantısı yarım iş yüzünden açılmadıysa kullanıcı nedenini görür
+// Bağlantı yarım iş yüzünden açılmadıysa kullanıcı nedenini görür
 const baglantiAcilmadi = (adres) => {
   if (/[?&]fatura=/.test(adres)) UI.toast(WebDil.t('Bu sayfada kaydedilmemiş bilgi ya da süren iş var; fatura açılmadı. Önce kaydedin ya da vazgeçin.'), 'warning');
+  else if (adres.includes('?')) UI.toast(WebDil.t('Bu sayfada kaydedilmemiş bilgi, seçim ya da süren iş var; bağlantı açılmadı. Önce tamamlayın ya da vazgeçin.'), 'warning');
 };
 
 function sayfayiBirak(hedef, adres) {
