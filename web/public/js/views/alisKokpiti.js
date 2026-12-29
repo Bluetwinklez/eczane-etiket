@@ -3,7 +3,7 @@
   const sayi = (v) => v == null ? 'Bilinmiyor' : Number(v).toLocaleString('tr-TR', { maximumFractionDigits: 4 });
   const para = (v, kod) => v == null ? 'Hesaplanamadı' : `${Number(v).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${!kod || kod === 'TRY' ? 'TL' : kod}`;
   const tarih = (v) => v ? UI.tarih(v) : 'Tarih yok';
-  const mfBelirsiz = (f, k) => (f.uyarilar || []).some((u) => String(u).startsWith(k.sira + '. satır ') && String(u).includes('MF belirsiz'));
+  const mfBelirsiz = (f, k) => k.mf_belirsiz || (f.uyarilar || []).some((u) => String(u).startsWith(k.sira + '. satır ') && String(u).includes('MF belirsiz'));
   const adimlar = (f) => `<ol class="ak-adimlar" aria-label="Faturanın ilerlemesi">
     <li>${['okundu', 'kontrol', 'onaylandi'].includes(f.durum) ? 'Okundu' : 'Okuma bekliyor'}</li>
     <li>Kontrol ${esc(f.kontrol.tamam)}/${esc(f.kontrol.toplam)}</li>

@@ -197,14 +197,22 @@
 
   // Urun rehberinden kasa kartlari: satistan once hastaya sorulacaklar ve birlikte onerilebilecek stoktaki urunler
   let oneriSayaci = 0;
-  async function oneriGuncelle() {
+  let oneriIste;
+  function oneriGuncelle() {
     const panel = document.getElementById('pos-oneriler');
     if (!panel) return;
-    const sayac = ++oneriSayaci;
-    if (!sepet.length) {
-      panel.innerHTML = '';
-      return;
-    }
+    // Adet değişince ürünler aynı kalır: aynı liste yeniden sorulmaz
+    const anahtar = sepet.map((k) => k.ilac_id).join();
+    if (panel.anahtar === anahtar) return;
+    panel.anahtar = anahtar;
+    oneriSayaci += 1;
+    if (!sepet.length) panel.innerHTML = '';
+    else (oneriIste ??= UI.seyrek(oneriYukle, 3000))();
+  }
+  async function oneriYukle() {
+    const panel = document.getElementById('pos-oneriler');
+    if (!panel || !sepet.length) return;
+    const sayac = oneriSayaci;
     let liste;
     let skt;
     try {
@@ -213,6 +221,7 @@
         Api.post('/api/oneriler/sepet', { ilac_ids: sepet.map((k) => k.ilac_id) }).catch(() => [])
       ]);
     } catch {
+      if (sayac === oneriSayaci) panel.anahtar = null;
       return;
     }
     if (sayac !== oneriSayaci) return;
@@ -286,16 +295,26 @@
   const SEVIYE_ETIKETI = { ciddi: 'Ciddi', orta: 'Orta', hafif: 'Hafif' };
 
   // Sepetteki urunler (ve secili musterinin son 90 gunluk alimlari) arasindaki etkilesimler
-  async function etkilesimKontrolEt() {
+  let etkilesimIste;
+  function etkilesimKontrolEt() {
     const panel = document.getElementById('pos-etkilesim');
     if (!panel) return;
-    const sayac = ++etkilesimSayaci;
-    const musteriId = document.getElementById('pos-musteri')?.value || null;
+    const anahtar = `${document.getElementById('pos-musteri')?.value || ''}:${sepet.map((k) => k.ilac_id).join()}`;
+    if (sepet.length && panel.anahtar === anahtar) return;
+    panel.anahtar = anahtar;
+    etkilesimSayaci += 1;
     if (sepet.length === 0) {
       sonEtkilesim = null;
       panel.innerHTML = '';
       return;
     }
+    (etkilesimIste ??= UI.seyrek(etkilesimYukle, 1000))();
+  }
+  async function etkilesimYukle() {
+    const panel = document.getElementById('pos-etkilesim');
+    if (!panel || sepet.length === 0) return;
+    const sayac = etkilesimSayaci;
+    const musteriId = document.getElementById('pos-musteri')?.value || null;
     try {
       const sonuc = await Api.post('/api/etkilesimler/kontrol', {
         ilac_ids: sepet.map((k) => k.ilac_id),
@@ -325,7 +344,8 @@
         ? satirlar.join('') + '<p class="form-ipucu">Uyarılar sınırlı bir örnek veri setine dayanır; eczacı değerlendirmesinin yerini tutmaz.</p>'
         : '';
     } catch {
-      // Etkilesim kontrolu satisi engellemez
+      // Etkilesim kontrolu satisi engellemez; sepet yeniden cizilince tekrar sorulur
+      if (sayac === etkilesimSayaci) panel.anahtar = null;
     }
   }
 
@@ -424,10 +444,18 @@
     ekranKanali = null;
   }
   let ekranZamanlayici = null;
+  let ekranSonGonderim = -Infinity;
+  let ekranSonDurum = '';
   let tesekkurZamani = 0;
   function musteriEkraninaGonder(durum) {
+    clearTimeout(ekranZamanlayici);
+    const govde = JSON.stringify(durum);
+    if (govde === ekranSonDurum) return;
+    ekranSonDurum = govde;
+    ekranSonGonderim = performance.now();
     if (ekranKanali) ekranKanali.postMessage(durum);
-    fetch('/api/musteri-ekrani', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(durum) }).catch(() => {});
+    const olmadi = () => { if (ekranSonDurum === govde) ekranSonDurum = ''; };
+    fetch('/api/musteri-ekrani', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: govde }).then((r) => { if (!r.ok) olmadi(); }, olmadi);
   }
   function musteriEkraniGuncelle(h) {
     clearTimeout(ekranZamanlayici);
@@ -443,7 +471,7 @@
         indirim: Math.round(((h.kampanya_indirimi || 0) + (h.indirim_tutari || 0) + (h.puan_indirimi || 0)) * 100) / 100,
         toplam: h.toplam_tutar
       }));
-    }, 150);
+    }, Math.max(150, ekranSonGonderim + 1500 - performance.now())); // art arda okutmada istekler birleşir
   }
 
   function toplamlariYaz(h) {
@@ -486,9 +514,14 @@
   }
 
   // Kampanya indirimlerini sunucudaki ayni hesapla gosterir; eski yanitlar yok sayilir
-  async function onizlemeGuncelle() {
-    if (sepet.length === 0) return;
-    const sayac = ++onizlemeSayaci;
+  let onizlemeIste;
+  function onizlemeGuncelle() {
+    onizlemeSayaci += 1;
+    if (sepet.length) (onizlemeIste ??= UI.seyrek(onizlemeYukle, 1500))();
+  }
+  async function onizlemeYukle() {
+    if (sepet.length === 0 || !document.getElementById('sepet-toplam')) return;
+    const sayac = onizlemeSayaci;
     try {
       const h = await Api.post('/api/satislar/onizleme', {
         kalemler: sepet.map((k) => ({ ilac_id: k.ilac_id, adet: k.adet })),
@@ -687,6 +720,17 @@
     async render(container, ctx) {
       yonetimYetkisi = ['admin', 'eczaci'].includes(ctx?.user?.rol);
       SayfaIsleri.taslak(container, () => sepet.length > 0);
+      if (!container.satisDinleniyor) {
+        container.satisDinleniyor = true;
+        // Sayfadan ayrılınca bekleyen sorgular düşer; dönünce son sepetle yeniden sorulur
+        container.addEventListener('eczam:sayfa-gosterildi', () => {
+          if (!sepet.length || !document.getElementById('sepet-toplam')) return;
+          document.getElementById('pos-etkilesim').anahtar = document.getElementById('pos-oneriler').anahtar = null;
+          onizlemeGuncelle();
+          etkilesimKontrolEt();
+          oneriGuncelle();
+        });
+      }
       let ayarlar;
       let hizliUrunler;
       [aktifKampanyalar, ayarlar, hizliUrunler] = await Promise.all([
@@ -1511,6 +1555,8 @@
             document.getElementById('pos-indirim')?.focus();
             return;
           }
+          // Bekleyen uyarı ve toplam sorgusu varsa kısa süre beklenir; yanıt gelmese de satış sürer
+          await Promise.all([etkilesimIste?.hemen(1500), onizlemeIste?.hemen(1500)]);
           const musteriId = document.getElementById('pos-musteri').value;
           const odemeTipi = document.getElementById('pos-odeme').value;
           if (
@@ -1842,7 +1888,7 @@
       kisayolKaldiricilari.get(container)?.();
       const genelKisayolDinleyici = (e) => {
         if (location.hash !== '#satis') return;
-        if (e.repeat || e.isComposing || document.querySelector('.modal-backdrop, .hs-perde')) return;
+        if (e.repeat || e.isComposing || document.querySelector('.modal-backdrop, .hs-perde:not([inert])')) return;
         if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && ['Digit1', 'Digit2', 'Digit3'].includes(e.code)) {
           e.preventDefault();
           const odemeler = { Digit1: 'nakit', Digit2: 'karma', Digit3: 'sgk' };

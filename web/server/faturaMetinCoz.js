@@ -1,7 +1,7 @@
 // Yerel OCR (PP-OCRv5; yedek: Tesseract) metninden Turkce eczane deposu alis/iade/fiyat farki faturasi ayristirici.
 // Dis AI saglayici kapaliyken cevrimdisi calisir; sonuc faturaOku.normalize ile dogrulanir.
 const { sayiCoz, normalize, satirTutariUyusuyor } = require('./faturaOku');
-const { gecerliGun, yerelGun } = require('./zaman');
+const { FATURA_ILERI_GUN, gecerliGun, yerelGun } = require('./zaman');
 const { gtinGecerli } = require('../public/js/barkod');
 const { satirMaliyeti, kurus, para } = require('./faturaMaliyet');
 const { metindenOdemeSekli } = require('./odemeSekli');
@@ -3074,7 +3074,7 @@ function metindenFaturaCoz(metin, qr = null, secenek = {}) {
   if (gurultulu) {
     // Tarihler makul aralıkta değilse tek rakamlık OCR karışıklığıyla düzeltilir; düzeltilemezse boş kalır
     const bugun = yerelGun();
-    const tarihSonuc = tarihOnar(baslikAlanlari.tarih, `${Number(bugun.slice(0, 4)) - 5}${bugun.slice(4)}`, gunEkleIso(bugun, 31));
+    const tarihSonuc = tarihOnar(baslikAlanlari.tarih, `${Number(bugun.slice(0, 4)) - 5}${bugun.slice(4)}`, gunEkleIso(bugun, FATURA_ILERI_GUN));
     if (tarihSonuc) {
       baslikAlanlari.tarih = tarihSonuc.iso;
       if (!tarihSonuc.iso || tarihSonuc.duzeltildi) onarimlar.tarih = tarihSonuc;

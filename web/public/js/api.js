@@ -72,6 +72,13 @@ const Api = (function () {
       else sessionStorage.removeItem(OTURUM_ANAHTARI);
     } catch { /* Depolama kapalıysa giriş sayfası nedensiz açılır. */ }
   }
+  function oturumAcikMi() {
+    try {
+      return Boolean(sessionStorage.getItem(OTURUM_ANAHTARI));
+    } catch {
+      return true;
+    }
+  }
   function ilkAcilisMi(url) {
     try {
       return url === '/api/auth/me' && !sessionStorage.getItem(OTURUM_ANAHTARI);
@@ -118,6 +125,7 @@ const Api = (function () {
     downloadUrl: (url) => url,
     girisSayfasinaGit,
     oturumAcildi,
+    oturumAcikMi,
     // Uygulama kabuğu atar: kaydedilmemiş iş varken kullanıcıya sorar (bkz. app.js)
     oturumKapandi: null
   };

@@ -3,7 +3,7 @@
 // tek tek isaretlemeden fatura onaylanamaz (ekranda ve sunucuda ayni liste kullanilir).
 const { db } = require('./db');
 const { kurus, para, satirMaliyeti, faturaSatirMaliyetleri, fiyatlarKdvDahilOlabilir, TOPLAM_PAYI_KURUS } = require('./faturaMaliyet');
-const { gecerliGun, yerelGun } = require('./zaman');
+const { FATURA_ILERI_GUN, gecerliGun, yerelGun } = require('./zaman');
 const { kampanyaKontrolMaddesi } = require('./tedarikKampanyasi');
 const { satirAdaylari, sablonKarsilastir, tedarikciAnahtari } = require('./faturaEslesme');
 const { satirCarpani } = require('./koliCarpani');
@@ -97,7 +97,6 @@ function elleTutarsizSatir(fatura, kalemler) {
 // ortaklar: liste ekranının ön elemesi (faturaKimligi.tekrarOnElemesi); false ise ortak kimlikli başka fatura yoktur
 function kontrolListesi(fatura, kalemler, { ortaklar = null } = {}) {
   const maddeler = [];
-  const sira = (k, i) => k.sira || i + 1;
   const maliyetler = kalemler.map((k) => satirMaliyeti({ ...k, para_birimi: fatura.para_birimi }));
 
   // 1) Satir toplamlari fatura toplamlarini tutuyor mu?
@@ -318,9 +317,18 @@ function kontrolListesi(fatura, kalemler, { ortaklar = null } = {}) {
     }
   }
 
-  // 6b) XML notundaki mal fazlası belirsiz mi? MF girilince madde kalkar; MF yoksa eczacı işaretleyerek onaylar.
+  // 6a) Fatura tarihi çok ileride mi? Taslakta serbesttir; onayda sorulur.
+  if (fatura.tarih > yerelGun(FATURA_ILERI_GUN)) {
+    const detay = [`Fatura tarihi ${fatura.tarih.split('-').reverse().join('.')}; bugünden ${FATURA_ILERI_GUN} günden daha ileride.`];
+    maddeler.push({
+      kod: 'tarih', grup: 'belge', seviye: 'uyari', kurallar: detay.map((d) => kural('TARIH_ILERI', 'uyari', d)),
+      baslik: 'Fatura tarihi makul', sorun_baslik: 'Fatura tarihi çok ileride', sorun: true, detay
+    });
+  }
+
+  // 6b) Mal fazlası belirsiz mi (XML notu ya da fotoğrafta okunamayan hücre)? MF girilince madde kalkar; MF yoksa eczacı işaretleyerek onaylar.
   {
-    const detay = mfBelirsizUyarilari(fatura.uyarilar, kalemler);
+    const detay = mfBelirsizUyarilari(mfKaydi(fatura), kalemler);
     if (detay.length) {
       maddeler.push({
         kod: 'mf', grup: 'stok', seviye: 'uyari', kurallar: detay.map((d) => kural('MF_BELIRSIZ', 'uyari', d)),
@@ -355,16 +363,62 @@ function kontrolListesi(fatura, kalemler, { ortaklar = null } = {}) {
   return maddeler;
 }
 
-// Kayıtlı "MF belirsiz" uyarılarından, MF'si hâlâ girilmemiş satırlara ait olanlar (ürün adıyla eşlenir; satır sırası değişebilir).
-function mfBelirsizUyarilari(uyarilar, kalemler) {
-  let liste = uyarilar;
-  if (typeof liste === 'string') { try { liste = JSON.parse(liste); } catch { liste = []; } }
-  if (!Array.isArray(liste)) return [];
-  const bekleyen = new Set(kalemler.filter((k) => !(Number(k.mf) > 0)).map((k) => String(k.urun_adi || '').trim()));
-  return liste.filter((u) => {
-    const ad = /^\d+\. satır \((.*)\): MF belirsiz/s.exec(String(u))?.[1];
-    return ad !== undefined && bekleyen.has(ad.trim());
+const sira = (k, i) => k.sira || i + 1;
+const listeOku = (v) => {
+  if (typeof v === 'string') { try { v = JSON.parse(v); } catch { v = null; } }
+  return Array.isArray(v) ? v : [];
+};
+// Faturanın MF şüphesi kaydı: bekleyen uyarılar ve onayda işaretlenmiş olanlar (onay bozulursa şüphe geri gelir)
+function mfKaydi(fatura) {
+  let onay = fatura.onay_kontrol;
+  if (typeof onay === 'string') { try { onay = JSON.parse(onay); } catch { onay = null; } }
+  return [...listeOku(fatura.uyarilar), ...listeOku(onay?.mf_belirsiz)];
+}
+// Uyarı metnindeki MF'si belirsiz satırlar: XML notu ("MF belirsiz"), fotoğraf okuması ("mal fazlası kesin okunamadı") ve
+// fotoğrafın çok satırlı toplu uyarısı. Toplu uyarı 900 karakterde kesildiyse sonrası bilinmez: kalan satırlar da sorulur.
+function mfSatirlariOku(uyari) {
+  const metin = String(uyari);
+  const tek = /^(\d+)\. satır \((.*)\): (?:MF belirsiz|[^:]*mal fazlası[^:]* kesin okunamadı)/s.exec(metin);
+  if (tek) return [{ sira: Number(tek[1]), ad: tek[2].trim() }];
+  const toplu = /^\d+ satırda kesin okunamayan alan boş bırakıldı: (.*)$/s.exec(metin);
+  if (!toplu) return [];
+  const parcalar = toplu[1].split(/; (?=\d+\. satır \()/);
+  const satirlar = parcalar.flatMap((p) => {
+    const m = /^(\d+)\. satır \((.*)\): (.*)$/s.exec(p);
+    return m && m[3].split(', ').includes('mal fazlası') ? [{ sira: Number(m[1]), ad: m[2].trim() }] : [];
   });
+  if (metin.length >= 900) satirlar.push({ sonrasi: Number.parseInt(parcalar.at(-1), 10) || 1 });
+  return satirlar;
+}
+// MF'si belirsiz ve hâlâ girilmemiş satırların dizideki yerleri. Sırası ve adı tutan satır odur; tutmuyorsa aynı adlı
+// satırlar, ad da değişmişse (öğrenilmiş ad) o sıradaki satır.
+function mfBelirsizSatirlar(uyarilar, kalemler) {
+  const adi = (k) => String(k.urun_adi || '').trim();
+  const yerler = new Set();
+  for (const u of listeOku(uyarilar)) {
+    for (const { sira: no, ad, sonrasi } of mfSatirlariOku(u)) {
+      if (sonrasi) { kalemler.forEach((k, i) => { if (sira(k, i) >= sonrasi) yerler.add(i); }); continue; }
+      const yer = kalemler.findIndex((k, i) => sira(k, i) === no);
+      const adlilar = kalemler.flatMap((k, i) => (adi(k) === ad ? [i] : []));
+      for (const i of yer >= 0 && (!adlilar.length || adlilar.includes(yer)) ? [yer] : adlilar) yerler.add(i);
+    }
+  }
+  return [...yerler].filter((i) => !(Number(kalemler[i].mf) > 0)).sort((a, b) => a - b);
+}
+const mfUyarisi = (k, i) => `${sira(k, i)}. satır (${k.urun_adi}): MF belirsiz; mal fazlasını elle girin.`;
+const mfBelirsizUyarilari = (uyarilar, kalemler) => mfBelirsizSatirlar(uyarilar, kalemler).map((i) => mfUyarisi(kalemler[i], i));
+// Düzeltme kaydında şüphe satır kimliğiyle taşınır: sıra, ad ya da aynı adlı başka satır onu kaybettirmez.
+// Kimliksiz gelen satır adıyla eşlenir. MF yazılan (0 dâhil) ve silinen satırın şüphesi kapanır.
+function mfUyarilariniTasi(uyarilar, eski, yeni) {
+  const kimlikler = new Set(yeni.map((k) => Number(k.id)).filter(Boolean));
+  const idler = new Set(), adlar = new Set();
+  for (const i of mfBelirsizSatirlar(uyarilar, eski)) {
+    if (kimlikler.has(Number(eski[i].id))) idler.add(Number(eski[i].id));
+    else adlar.add(String(eski[i].urun_adi || '').trim());
+  }
+  const yazilmadi = (k) => k.mf === null || k.mf === undefined || String(k.mf).trim() === '';
+  return yeni.flatMap((k, i) => (yazilmadi(k) && (Number(k.id) ? idler.has(Number(k.id)) : adlar.has(String(k.urun_adi || '').trim()))
+    ? [mfUyarisi({ urun_adi: String(k.urun_adi || '').trim() }, i)] : []));
 }
 
 // Onay isteginde: sorunlu her madde isaretlenmis olmali. Eksik olanlarin kodlarini dondurur.
@@ -409,4 +463,4 @@ function birlesikKurallar(maddeler, { olasiAdaylar = [], kalemler = [], teslimle
   return liste.sort((a, b) => SEVIYE_SIRASI[a.seviye] - SEVIYE_SIRASI[b.seviye]);
 }
 
-module.exports = { elleTutarsizSatir, mfBelirsizUyarilari, kontrolListesi, isaretsizSorunlar, birlesikKurallar, adaGoreOneri, GECERLI_KDV, KRITIK_FIYAT_ESIGI };
+module.exports = { elleTutarsizSatir, mfKaydi, mfBelirsizSatirlar, mfUyarilariniTasi, kontrolListesi, isaretsizSorunlar, birlesikKurallar, adaGoreOneri, GECERLI_KDV, KRITIK_FIYAT_ESIGI };

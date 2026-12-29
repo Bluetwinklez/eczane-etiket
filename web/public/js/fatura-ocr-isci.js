@@ -262,7 +262,9 @@
   // "mal fazlası yok" sanılırdı. Miktarı okunmuş her satırda, miktar hücresi ile sağındaki ilk hücre arasına bakılır. Orada satırdaki
   // rakam boyunda bir leke varsa o yere '?' konur (metin çözücü "MF okunamadı" der); sayı tahmin edilmez. Tablo çizgisi, kaşe ve
   // kalem çizgisi (pencereden taşan ya da altı üstü süren mürekkep), kısa tire ve gölge sayılmaz. Yalnız bu küçük aralıklar taranır.
-  // Döner: satirlaraDiz'e eklenecek kutular.
+  // Boş hücreye elle konmuş tik bazen "2" ya da "4" okunur: okuma güveni çok düşük ya da düşük ve altı üstü satırdaki miktar
+  // rakamlarıyla hizasız olan MF rakamının metnine "?" eklenir; o da okunamadı sayılır. Döner: satirlaraDiz'e eklenecek kutular.
+  const EL_ISARETI_GUVEN = [0.45, 0.75]; // altında: kesin değil; arasında: rakamın hizasına bakılır
   function okunmamisMfBul(kutular, img) {
     const egikler = kutular.filter((k) => k.w > 4 * k.h && Math.abs(k.aci || 0) < 0.35).map((k) => k.aci || 0).sort((a, b) => a - b);
     const egim = egikler[egikler.length >> 1] || 0;
@@ -271,10 +273,11 @@
     const duz = kutular.map((k) => {
       const [cx, cy] = [k.x + k.w / 2, k.y + k.h / 2];
       const [u, v] = [cx * c + cy * s, cy * c - cx * s];
-      return { u, v, w: k.w, h: k.h, sol: u - k.w / 2, sag: u + k.w / 2, metin: String(k.metin || '').trim().toLocaleUpperCase('tr-TR') };
+      return { k, u, v, w: k.w, h: k.h, sol: u - k.w / 2, sag: u + k.w / 2, metin: String(k.metin || '').trim().toLocaleUpperCase('tr-TR') };
     });
     const bulunan = [];
-    for (const mf of duz.filter((k) => /^(?:M\.?\s?F\.?|MAL FAZLASI)$/.test(k.metin))) {
+    // Başlık "ME" ya da "'MF" okunabilir; miktarın hemen sağında olması ayrıca aranır
+    for (const mf of duz.filter((k) => /^['′’]?(?:M\.?\s?[FE]\.?|MAL FAZLASI)$/.test(k.metin))) {
       const baslik = duz.filter((k) => k !== mf && Math.abs(k.v - mf.v) < 0.8 * mf.h).sort((a, b) => a.u - b.u);
       const miktar = baslik.filter((k) => k.u < mf.u).pop();
       const sonraki = baslik.find((k) => k.u > mf.u);
@@ -288,6 +291,8 @@
         const komsu = satir.filter((k) => k.sol > adet.u && k.u > adet.sag).sort((a, b) => a.sol - b.sol)[0];
         if (satir.length < 3 || !komsu || komsu.u > sonraki.sag + 3 * mf.h) continue;
         const mfKutusu = komsu.u < sonraki.sol - 0.2 * mf.h && komsu.sag < sonraki.u;
+        if (mfKutusu && /^\d{1,3}$/.test(komsu.metin) && komsu.k.guven < EL_ISARETI_GUVEN[1]
+          && (komsu.k.guven < EL_ISARETI_GUVEN[0] || !rakamHizali(img, c, s, adet, komsu))) komsu.k.metin = `${komsu.metin}?`;
         if (mfKutusu ? komsu.metin : !rakamBoyundaLeke(img, c, s, adet, komsu, (miktar.sag + mf.sol) / 2 - 0.6 * mf.h)) continue;
         const [u, v] = [mfKutusu ? komsu.u : (adet.sag + komsu.sol) / 2, (adet.v + komsu.v) / 2];
         bulunan.push({ x: u * c - v * s - 3, y: u * s + v * c - adet.h / 2, w: 6, h: adet.h, aci: egim, metin: '?', guven: 0 });
@@ -296,18 +301,54 @@
     return bulunan;
   }
 
-  // adet ile komsu kutuları arasındaki pencerede, adet'in rakamlarıyla aynı boyda tek başına duran mürekkep var mı?
-  function rakamBoyundaLeke(img, c, s, adet, komsu, solSinir) {
-    const { data, width, height } = img;
+  // Eğimi düzeltilmiş eksende (u, v) noktasının parlaklığı
+  function egikOku({ data, width, height }, c, s) {
     const isik = (x, y) => { const o = (y * width + x) * 4; return (data[o] + data[o + 1] + data[o + 2]) / 3; };
-    const oku = (u, v) => {
+    return (u, v) => {
       const [x, y] = [u * c - v * s, u * s + v * c];
       const [xi, yi] = [Math.floor(x), Math.floor(y)];
       if (xi < 0 || yi < 0 || xi >= width - 1 || yi >= height - 1) return 255;
       const [fx, fy] = [x - xi, y - yi];
       return (isik(xi, yi) * (1 - fx) + isik(xi + 1, yi) * fx) * (1 - fy) + (isik(xi, yi + 1) * (1 - fx) + isik(xi + 1, yi + 1) * fx) * fy;
     };
-    const dilim = (dizi, oran) => Float32Array.from(dizi).sort()[Math.floor((dizi.length - 1) * oran)];
+  }
+  const dilim = (dizi, oran) => Float32Array.from(dizi).sort()[Math.floor((dizi.length - 1) * oran)];
+
+  // Basılı rakamlar aynı taban çizgisinde ve aynı boydadır; elle konan tik değildir. Ölçülemezse hizalı sayılır.
+  function rakamHizali(img, c, s, adet, mf) {
+    const oku = egikOku(img, c, s);
+    const kenar = (k) => {
+      const orta = [];
+      for (let v = k.v - 0.3 * k.h; v < k.v + 0.3 * k.h; v++) for (let u = k.sol + 2; u < k.sag - 2; u++) orta.push(oku(u, v));
+      if (!orta.length) return null;
+      const kagit = dilim(orta, 0.85);
+      const esik = (kagit + dilim(orta, 0.03)) / 2;
+      if (kagit - esik < 12) return null;
+      // Boydan boya koyu sütun ve kutunun dışına da süren koyu satır tablo çizgisidir
+      const sutunlar = [];
+      for (let u = k.sol + 2; u < k.sag - 2; u++) {
+        let bos = 0;
+        for (let v = k.v - 0.7 * k.h; v < k.v + 0.7 * k.h; v++) if (oku(u, v) >= esik) bos++;
+        if (bos > 0.3 * k.h) sutunlar.push(u);
+      }
+      const dolu = (v) => (oku(k.sol - 3, v) >= esik || oku(k.sag + 3, v) >= esik) && sutunlar.some((u) => oku(u, v) < esik);
+      const git = (yon) => {
+        let son = 0;
+        for (let d = 0, bosluk = 0; d < 0.9 * k.h && bosluk < 3; d++) {
+          if (dolu(k.v + yon * d)) { son = d; bosluk = 0; } else if (d > 0.2 * k.h) bosluk++;
+        }
+        return k.v + yon * son;
+      };
+      return [git(-1), git(1)];
+    };
+    const [a, m] = [kenar(adet), kenar(mf)];
+    if (!a || !m) return true;
+    return Math.max(Math.abs(a[0] - m[0]), Math.abs(a[1] - m[1])) <= 0.25 * (a[1] - a[0]);
+  }
+
+  // adet ile komsu kutuları arasındaki pencerede, adet'in rakamlarıyla aynı boyda tek başına duran mürekkep var mı?
+  function rakamBoyundaLeke(img, c, s, adet, komsu, solSinir) {
+    const oku = egikOku(img, c, s);
     const boy = Math.min(adet.h, komsu.h * 1.15);
     const u0 = Math.max(adet.sag - 0.12 * adet.h, solSinir);
     const v0 = (adet.v + komsu.v) / 2 - 0.95 * boy;

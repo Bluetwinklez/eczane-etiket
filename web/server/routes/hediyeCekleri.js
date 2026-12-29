@@ -14,8 +14,8 @@ const kullanilan = (c) => y2(c.tutar - c.bakiye);
 
 router.get('/', requireRole('admin', 'eczaci'), (req, res) => {
   const liste = db
-    .prepare(`SELECT c.*, u.ad_soyad AS satan FROM hediye_cekleri c LEFT JOIN kullanicilar u ON u.id = c.kullanici_id
-              WHERE c.sube_id = ? ORDER BY c.id DESC LIMIT 500`)
+    .prepare(`SELECT hediye_cekleri.*, u.ad_soyad AS satan, ${H.IADEDEN_CEK} AS iadeden FROM hediye_cekleri LEFT JOIN kullanicilar u ON u.id = hediye_cekleri.kullanici_id
+              WHERE hediye_cekleri.sube_id = ? ORDER BY hediye_cekleri.id DESC LIMIT 500`)
     .all(req.user.sube_id);
   const acik = db.prepare("SELECT COALESCE(SUM(bakiye), 0) AS b, COUNT(*) AS n FROM hediye_cekleri WHERE sube_id = ? AND durum = 'aktif' AND bakiye > 0").get(req.user.sube_id);
   res.json({ cekler: liste.map((c) => ({ ...c, kullanilan: kullanilan(c) })), acik_bakiye: y2(acik.b), acik_adet: acik.n });

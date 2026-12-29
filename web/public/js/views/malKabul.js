@@ -143,6 +143,9 @@
     }));
   }
 
+  // MF'si belgede okunamamış satır: Mal Kabul'de sayının yanında durur, sessizce 0 sayılmaz
+  const MF_SORU = () => `<span class="badge warn">${UI.esc(WebDil.t('MF okunamadı'))}</span><small class="form-ipucu">${UI.esc(WebDil.t('Bedelsiz kutu geldiyse önce faturaya yazın.'))}</small>`;
+  const mfHtml = (s) => (s.mf_belirsiz ? `<span data-mf-belirsiz>? ${MF_SORU()}</span>` : s.mf || '-');
   function birimMaliyet(s) {
     const adet = Number(s.adet) || 0;
     const mf = Number(s.mf) || 0;
@@ -157,7 +160,7 @@
             return `<tr>
               <td>${UI.esc(s.ilac_adi || '?')}${psfHtml(s.psf_uyarisi, faturaId, s.fatura_kalem_id)}</td>
               <td><input type="text" inputmode="numeric" role="spinbutton" data-sayi-alan="0" min="0" data-i="${i}" data-alan="adet" value="${s.adet}" style="width:70px" aria-label="${UI.esc(s.ilac_adi || '')} ${WebDil.t('Adet')}" /></td>
-              <td><input type="text" inputmode="numeric" role="spinbutton" data-sayi-alan="0" min="0" data-i="${i}" data-alan="mf" value="${s.mf}" style="width:60px" title="Mal fazlası (bedelsiz)" aria-label="${UI.esc(s.ilac_adi || '')} ${WebDil.t('Mal fazlası')}" /></td>
+              <td><input type="text" inputmode="numeric" role="spinbutton" data-sayi-alan="0" min="0" data-i="${i}" data-alan="mf" value="${s.mf}" style="width:60px" title="Mal fazlası (bedelsiz)" aria-label="${UI.esc(s.ilac_adi || '')} ${WebDil.t('Mal fazlası')}"${s.mf_belirsiz ? ` aria-describedby="mk-mf-${i}"` : ''} />${s.mf_belirsiz ? `<div class="mk-mf-uyari" id="mk-mf-${i}">${MF_SORU()}</div>` : ''}</td>
               <td><input type="text" inputmode="decimal" data-sayi-alan="4" min="0" step="0.01" data-i="${i}" data-alan="alis_fiyati" value="${s.alis_fiyati}" style="width:90px" aria-label="${UI.esc(s.ilac_adi || '')} ${WebDil.t('Alış Fiyatı')}" /></td>
               <td><input data-i="${i}" data-alan="parti_no" value="${UI.esc(s.parti_no || '')}" style="width:100px" aria-label="${UI.esc(s.ilac_adi || '')} ${WebDil.t('Parti No')}" /></td>
               <td><input type="date" data-i="${i}" data-alan="skt" value="${UI.esc(s.skt || '')}" aria-label="${UI.esc(s.ilac_adi || '')} ${WebDil.t('SKT')}" /><div class="mk-skt-uyari" role="status">${sktUyarisi(s.skt)}</div></td>
@@ -519,7 +522,7 @@
           <div class="tablo-kaydir"><table><thead><tr><th>Faturadaki ürün</th><th>Barkod</th><th class="num">Adet</th><th class="num">MF</th><th class="num">Birim fiyat</th><th class="num">MF dahil birim maliyet</th><th class="num">Önceki alış</th><th>Parti / SKT</th><th>Katalogdaki ürün</th></tr></thead>
           <tbody>${v.satirlar
             .map(
-              (s, i) => `<tr><td>${UI.esc(s.ad)}${psfHtml(s.psf_uyarisi, v.fatura_id, s.fatura_kalem_id)}</td><td>${UI.esc(s.barkod || '-')}</td><td class="num"><span data-ef-adet="${i}">${s.adet}</span>${koliHtml(s, i)}</td><td class="num" data-ef-mf="${i}">${s.mf || '-'}</td>
+              (s, i) => `<tr><td>${UI.esc(s.ad)}${psfHtml(s.psf_uyarisi, v.fatura_id, s.fatura_kalem_id)}</td><td>${UI.esc(s.barkod || '-')}</td><td class="num"><span data-ef-adet="${i}">${s.adet}</span>${koliHtml(s, i)}</td><td class="num" data-ef-mf="${i}">${mfHtml(s)}</td>
                 <td class="num ef-fiyat" data-i="${i}">${UI.tl(s.birim_fiyat_kdv_dahil)}</td><td class="num ef-maliyet" data-i="${i}">${maliyetMetni(s, true)}</td><td class="num ef-degisim" data-i="${i}">${degisim(s, true)}</td><td>${UI.esc([s.parti_no, s.skt].filter(Boolean).join(' / ') || '-')}</td>
                 <td>${window.UrunSecici.html({ id: 'ef-' + i, gerekli: false })}
                   ${!s.ilac_id && s.titck ? `<br><button type="button" class="secondary" data-ef-titck="${i}" style="margin-top:4px">TİTCK'dan kataloğa ekle</button>` : ''}
@@ -561,7 +564,7 @@
           s.koli.kutu_adedi = n;
           koliHesapla(s);
           modal.querySelector(`[data-ef-adet="${i}"]`).textContent = s.adet;
-          modal.querySelector(`[data-ef-mf="${i}"]`).textContent = s.mf || '-';
+          modal.querySelector(`[data-ef-mf="${i}"]`).innerHTML = mfHtml(s);
           // Sayı değişti: "önceki kayıttan" notu artık doğru değildir
           modal.querySelector(`[data-ef-koli="${i}"]`).closest('.mk-koli').querySelector('[data-koli-notu]')?.remove();
         };
@@ -654,7 +657,7 @@
             if (!s.koli.degisti && (ilac.id === s.ilac_id || s.koli.kaynak === 'depo')) continue;
             try {
               await Api.put('/api/mal-kabul/koli-carpani', { ilac_id: ilac.id, kutu_adedi: s.koli.kutu_adedi, birim: s.koli.birim,
-                fatura_id: v.fatura_id || null, fatura_kalem_id: s.fatura_kalem_id || null, tedarikci_vkn: f.tedarikci.vkn || null, tedarikci_ad: f.tedarikci.ad || null });
+                fatura_id: v.fatura_id || null, fatura_kalem_id: s.fatura_kalem_id || null, tedarikci_vkn: f.tedarikci.vkn || null, tedarikci_ad: f.tedarikci.ad || null, fatura_no: f.no || null, ettn: f.ettn || null });
               s.koli.degisti = false;
             } catch (err) { return UI.toast(err.message, 'error'); }
           }
@@ -669,6 +672,7 @@
             yeni.push({
               ilac_id: ilac.id, ilac_adi: ilac.ad, fatura_kalem_id: s.fatura_kalem_id,
               adet, mf, alis_fiyati: fiyat ?? (adet ? '' : 0), parti_no: s.parti_no || '', skt: s.skt || '',
+              ...(s.mf_belirsiz ? { mf_belirsiz: true } : {}),
               ...(s.koli ? { koli_carpani: s.koli.kutu_adedi } : {})
             });
           });

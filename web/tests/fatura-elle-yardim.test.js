@@ -8,6 +8,7 @@ const path = require('node:path');
 process.env.ECZAM_FATURA_KLASORU = fs.mkdtempSync(path.join(os.tmpdir(), 'eczam-fatura-yardim-'));
 const { sunucuBaslat, girisliIstemci } = require('./helpers');
 const { db } = require('../server/db');
+const { yerelGun } = require('../server/zaman');
 
 const XML = fs.readFileSync(path.join(__dirname, 'ornekler', 'e-fatura-ornek.xml'));
 
@@ -113,6 +114,47 @@ test('ozet: bu aralikta yuklenen ama fatura tarihi baska doneme dusen faturalar 
     assert.equal(ekim.aralik_disi, 0);
     // Tarih suzgeci yoksa sayilmaz
     assert.equal((await e.get('/api/faturalar/ozet')).data.aralik_disi, 0);
+  } finally {
+    await s.kapat();
+  }
+});
+
+test('elle fatura çok ileri tarihle açılmaz; 31 gün, vade ve SKT serbesttir', async () => {
+  const s = await sunucuBaslat();
+  try {
+    const e = await girisliIstemci(s.base, 'eczaci');
+    const ac = (no, tarih) => e.post('/api/faturalar/elle', { tedarikci_ad: 'Sentetik İleri Depo', fatura_no: no, tarih, toplam: 10 });
+    const once = db.prepare('SELECT COUNT(*) AS n FROM faturalar').get().n;
+    for (const gun of [32, 5 * 365]) {
+      const r = await ac('ILERI-1', yerelGun(gun));
+      assert.equal(r.status, 400);
+      assert.match(r.data.error, /Fatura tarihi bugünden en çok 31 gün ileride olabilir/);
+    }
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM faturalar').get().n, once);
+    assert.equal((await ac('ILERI-2', yerelGun(31))).status, 201);
+    const bugun = await ac('ILERI-3', yerelGun());
+    assert.equal(bugun.status, 201);
+    const r = await e.put(`/api/faturalar/${bugun.data.id}`, { vade_tarihi: yerelGun(400), kalemler: [{ urun_adi: 'Sentetik Ürün', miktar: 1, birim_fiyat: 10, tutar: 10, skt: yerelGun(5 * 365) }] });
+    assert.equal(r.status, 200);
+  } finally {
+    await s.kapat();
+  }
+});
+
+test('çok ileri tarihli fatura taslak kalır, onayda ayrıca sorulur', async () => {
+  const s = await sunucuBaslat();
+  try {
+    const e = await girisliIstemci(s.base, 'eczaci');
+    const id = (await e.post('/api/faturalar/elle', { tedarikci_ad: 'Sentetik İleri Onay Depo', fatura_no: 'ILERI-ONAY-1' })).data.id;
+    const govde = (tarih) => ({ tarih, kdv_haric: 10, kdv: 1, toplam: 11, kalemler: [{ urun_adi: 'Sentetik İleri Ürün', miktar: 1, birim_fiyat: 10, tutar: 10, kdv_orani: 10 }] });
+    assert.equal((await e.put(`/api/faturalar/${id}`, govde(yerelGun(400)))).status, 200);
+    const onayla = (tarih, kontrol_onay) => e.put(`/api/faturalar/${id}`, { ...govde(tarih), onayla: true, kontrol_onay });
+    const r = await onayla(yerelGun(400), []);
+    assert.equal(r.status, 409);
+    assert.ok(r.data.eksik.includes('tarih'), JSON.stringify(r.data));
+    const makul = await onayla(yerelGun(), []);
+    assert.ok(!(makul.data.eksik || []).includes('tarih'));
+    assert.equal((await onayla(yerelGun(400), r.data.eksik)).status, 200);
   } finally {
     await s.kapat();
   }

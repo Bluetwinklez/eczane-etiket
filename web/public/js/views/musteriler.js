@@ -377,12 +377,12 @@
           <p class="form-ipucu" style="margin-bottom:0">Sadık: son 45 günde alışveriş ve 6 ayda 4+ alım · Kaybedilmek üzere: 45-120 gündür gelmeyen · Kayıp: 120+ gün.</p>`;
       };
       const segmentleriYukle = async () => {
-        const { ozet } = await Api.get('/api/musteriler/segmentler?ozet=1');
+        const { ozet } = await Api.kisaSureli('/api/musteriler/segmentler?ozet=1');
         segmentOzeti = ozet;
         segmentleriCiz();
       };
       const dogumGunleriniYukle = async () => {
-        const liste = await Api.get('/api/musteriler/dogum-gunleri?gun=7');
+        const liste = await Api.kisaSureli('/api/musteriler/dogum-gunleri?gun=7');
         container.querySelector('#dogum-kart').innerHTML = `
           <h3>Yaklaşan Doğum Günleri</h3>
           ${

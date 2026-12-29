@@ -62,13 +62,13 @@ router.get('/satis/:satisId', (req, res) => {
   // karekod_adet: stoga geri alinirken karekodu okutulmasi gereken kutu sayisinin ust siniri
   const seriler = acikSeriSayilari(satis.id);
   const veresiye = satis.odeme_tipi === 'veresiye' && satis.musteri_id;
-  res.json({ ...satis, ...(veresiye && { veresiye_borcu: Math.max(0, musteriBakiyesi(satis.musteri_id)) }), kalemler: iadeEdilebilirKalemler(satis).map((k) => ({ ...k, karekod_adet: seriler.get(k.ilac_id) || 0 })), iadeler });
+  res.json({ ...satis, ...(veresiye && { veresiye_borcu: Math.max(0, musteriBakiyesi(satis.musteri_id)) }), kalemler: iadeEdilebilirKalemler(satis).map((k) => ({ ...k, karekod_adet: seriler.get(k.ilac_id) || 0 })), iadeler, hediye_ceki: require('../hediyeCeki').cekDurumu(satis.hediye_ceki_id) });
 });
 
 router.get('/', (req, res) => {
   const subeId = resolveSubeId(req, req.query.sube_id);
   let sql = `
-    SELECT i.*, u.ad_soyad AS kullanici_adi, m.ad_soyad AS musteri_adi,
+    SELECT i.*, ${require('../hediyeCeki').CEK_NAKDI('i')} AS hediye_ceki_nakit, u.ad_soyad AS kullanici_adi, m.ad_soyad AS musteri_adi,
            (SELECT GROUP_CONCAT(ik.ilac_adi || ' x' || ik.adet, ', ') FROM iade_kalemleri ik WHERE ik.iade_id = i.id) AS urunler
     FROM iadeler i
     JOIN satislar sa ON sa.id = i.satis_id
@@ -87,11 +87,11 @@ router.get('/', (req, res) => {
 // Iadenin butun etkilerini yazar (cagiran islemi acmis olmali): iade kaydi, stok ve parti, karekod defteri,
 // hediye ceki, ozel sigorta payi, sadakat puani ve veresiye borcu. Kismi iade ve satis iptali ayni yolu kullanir.
 // secilen: [{ kalem, adet, tutar }], karekodlar: cozulmus kutular, karekodIlac: ayni sirayla ilac id. Donen: iade id.
-function iadeYaz({ satis, mevcutKalemler, secilen, stogaAl, karekodlar, karekodIlac, neden, kullaniciId, iptal = false }) {
+function iadeYaz({ satis, mevcutKalemler, secilen, stogaAl, karekodlar, karekodIlac, neden, kullaniciId, cekYolu, iptal = false }) {
   const HC = require('../hediyeCeki');
   const toplam = yuvarla(secilen.reduce((t, s) => t + s.tutar, 0));
   const iadeEdilen = mevcutKalemler.reduce((t, k) => t + Math.round(k.iade_edilen_tutar * 100), 0);
-  // Hediye cekiyle odenen satisin iadesinde cekle odenen pay ceke geri yuklenir, kalani nakit/kart iade edilir
+  // Hediye cekiyle odenen satisin iadesinde cekle odenen pay secime gore cek ya da nakit verilir, kalani nakit/kart iade edilir
   const cekPayi = HC.iadePayi(satis, toplam);
   // Ozel sigortali satista kurum payi alacaktan duser; hastaya yalnizca kendi odedigi pay geri verilir
   // Iki pay ayri yuvarlaninca toplami iadeyi bir kurus asabilir; asan kurus sonraki iadede tamamlanir
@@ -106,7 +106,7 @@ function iadeYaz({ satis, mevcutKalemler, secilen, stogaAl, karekodlar, karekodI
       )
       .run(satis.id, satis.sube_id, kullaniciId, toplam, satis.odeme_tipi, stogaAl ? 1 : 0, neden, cekPayi, sigortaPayi, iptal ? 1 : 0, veresiye.nakit).lastInsertRowid
   );
-  if (cekPayi > 0) HC.ceketGeriYukle(satis.hediye_ceki_id, iadeId, satis.id, cekPayi);
+  HC.iadePayiniVer({ satis, iadeId, tutar: cekPayi, yol: cekYolu, kullaniciId });
 
   const insertKalem = db.prepare(
     `INSERT INTO iade_kalemleri (iade_id, satis_kalem_id, ilac_id, ilac_adi, adet, tutar, alis_fiyati)
@@ -285,6 +285,9 @@ function geriVerilecekler(satis) {
   };
 }
 
+// Cek payi nakit verilecekse dokumde cekten nakde gecer
+const cekYoluyla = (geri, yol) => (yol === 'nakit' ? { ...geri, nakit: yuvarla(geri.nakit + geri.hediye_ceki), hediye_ceki: 0 } : geri);
+
 // Iptal penceresi: iptal edilebilir mi, edilemezse neden; edilirse ne geri verilecek
 router.get('/iptal/:satisId', (req, res) => {
   const satis = db
@@ -296,6 +299,7 @@ router.get('/iptal/:satisId', (req, res) => {
     kalemler: db.prepare('SELECT ilac_adi, adet FROM satis_kalemleri WHERE satis_id = ? ORDER BY id').all(satis.id),
     karekod_adet: [...acikSeriSayilari(satis.id).values()].reduce((t, n) => t + n, 0),
     engel: iptalEngeli(satis),
+    hediye_ceki: require('../hediyeCeki').cekDurumu(satis.hediye_ceki_id),
     geri: geriVerilecekler(satis)
   });
 });
@@ -312,6 +316,9 @@ function satisIptalEt(user, satisId, govde) {
     const engel = iptalEngeli(satis);
     if (engel) return servisYaniti(409, { error: engel.mesaj, engel: engel.kod });
 
+    const cek = require('../hediyeCeki').iadeYolu(satis, satis.toplam_tutar, govde.hediye_ceki_iade);
+    if (cek.hata) return servisYaniti(cek.kod, { error: cek.hata });
+
     const mevcutKalemler = iadeEdilebilirKalemler(satis);
     // Satisin butun kutulari geri dondugu icin karekodlar yeniden okutulmaz; satista okutulan serilerin tamami geri alinir
     const karekodlar = db
@@ -321,12 +328,12 @@ function satisIptalEt(user, satisId, govde) {
     const geri = geriVerilecekler(satis);
     const iadeId = iadeYaz({
       satis, mevcutKalemler, secilen: mevcutKalemler.map((k) => ({ kalem: k, adet: k.adet, tutar: k.satir_iade_tutari })),
-      stogaAl: true, karekodlar, karekodIlac: karekodlar.map((k) => k.ilac_id), neden, kullaniciId: user.id, iptal: true
+      stogaAl: true, karekodlar, karekodIlac: karekodlar.map((k) => k.ilac_id), neden, kullaniciId: user.id, cekYolu: cek.yol, iptal: true
     });
     db.prepare("UPDATE satislar SET iptal_tarihi = datetime('now'), iptal_eden_id = ?, iptal_nedeni = ? WHERE id = ?").run(user.id, neden, satis.id);
     db.exec('COMMIT');
     bitti = true;
-    return servisYaniti(201, { satis_id: satis.id, iade_id: iadeId, toplam_tutar: satis.toplam_tutar, geri });
+    return servisYaniti(201, { satis_id: satis.id, iade_id: iadeId, toplam_tutar: satis.toplam_tutar, geri: cekYoluyla(geri, cek.yol), ...require('../hediyeCeki').iadeSonucu(iadeId) });
   } catch (err) {
     require('../hataGunlugu').hataKaydet('satis', err.message, { yigin: String(err.stack || '').split('\n').slice(0, 6).join(' | ') });
     return servisYaniti(500, { error: 'Satış iptal edilemedi; hiçbir kayıt değişmedi' });
@@ -353,7 +360,7 @@ router.get('/fis/:iadeId', (req, res) => {
   if (!subeErisimi(req, iade)) return res.status(404).json({ error: 'İade bulunamadı' });
   const kalemler = db.prepare('SELECT ilac_adi, adet, tutar FROM iade_kalemleri WHERE iade_id = ? ORDER BY id').all(iade.id);
   const musteriye = yuvarla(iade.toplam_tutar - iade.hediye_ceki_tutari - iade.sigorta_tutari);
-  res.json({ ...iade, musteriye_odenen: musteriye, borctan_dusulen: iade.odeme_tipi === 'veresiye' ? yuvarla(musteriye - iade.nakit_iade) : 0, kalemler });
+  res.json({ ...iade, musteriye_odenen: musteriye, borctan_dusulen: iade.odeme_tipi === 'veresiye' ? yuvarla(musteriye - iade.nakit_iade) : 0, ...require('../hediyeCeki').iadeSonucu(iade.id), kalemler });
 });
 
 router.post('/', (req, res) => {
@@ -399,6 +406,9 @@ router.post('/', (req, res) => {
   }
   if (!secilen.length) return res.status(400).json({ error: 'İade edilecek kalem seçin' });
 
+  const cek = require('../hediyeCeki').iadeYolu(satis, yuvarla(secilen.reduce((t, s) => t + s.tutar, 0)), req.body.hediye_ceki_iade);
+  if (cek.hata) return res.status(cek.kod).json({ error: cek.hata });
+
   // Karekodlu iade: seri bu satisla satilmis olmali; kutu stoga donerse ITS defterinde 'iade' olur
   const karekod = kodlariCoz(req.body.karekodlar);
   if (karekod.hata) return res.status(400).json({ error: karekod.hata });
@@ -441,12 +451,12 @@ router.post('/', (req, res) => {
   db.exec('BEGIN IMMEDIATE');
   try {
     const iadeId = iadeYaz({
-      satis, mevcutKalemler, secilen, stogaAl, karekodlar: karekod.kayitlar, karekodIlac, neden: kayitNedeni, kullaniciId: req.user.id
+      satis, mevcutKalemler, secilen, stogaAl, karekodlar: karekod.kayitlar, karekodIlac, neden: kayitNedeni, kullaniciId: req.user.id, cekYolu: cek.yol
     });
     db.exec('COMMIT');
     const iade = db.prepare('SELECT * FROM iadeler WHERE id = ?').get(iadeId);
     const iadeKalemleri = db.prepare('SELECT * FROM iade_kalemleri WHERE iade_id = ?').all(iadeId);
-    res.status(201).json({ ...iade, kalemler: iadeKalemleri, ...require('../kasaKapanisSonrasi').kapaliBilgisi(iade.sube_id) });
+    res.status(201).json({ ...iade, kalemler: iadeKalemleri, ...require('../hediyeCeki').iadeSonucu(iadeId), ...require('../kasaKapanisSonrasi').kapaliBilgisi(iade.sube_id) });
   } catch {
     db.exec('ROLLBACK');
     res.status(500).json({ error: 'İade kaydedilemedi' });

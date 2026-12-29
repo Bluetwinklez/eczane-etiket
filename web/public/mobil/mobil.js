@@ -1520,9 +1520,9 @@
     return v.gorsel_surum;
   }
   const urunKutu = (u, i) => `<button class="urun-kutu" type="button" data-urun="${i}">
-      <div class="gorsel">${urunGorseli(u)}${u.receteli ? '<span class="rozet sari">Reçeteli</span>' : u.stok <= 0 ? '<span class="rozet kirmizi">Stok yok</span>' : ''}</div>
+      <div class="gorsel">${urunGorseli(u)}${u.receteli ? '<span class="rozet sari">Reçeteli</span>' : u.stok != null && u.stok <= 0 ? '<span class="rozet kirmizi">Stok yok</span>' : ''}</div>
       <div class="ad">${esc(u.ad)}</div>
-      <div class="alt"><span class="fiyat">${tl(u.satis_fiyati)}</span><span class="stok">${u.stok} adet</span></div>
+      <div class="alt"><span class="fiyat">${tl(u.satis_fiyati)}</span><span class="stok">${stokYazisi(u, (n) => `${n} adet`)}</span></div>
     </button>`;
   async function ozetEkrani() {
     const kisi = oturum.kullanici;
@@ -1559,7 +1559,7 @@
         .map((x, i) => `<a class="islem" href="#/${x.k}" ${islemler.length > 8 && i > 6 ? 'hidden' : ''}><span class="islem-ikon">${svg(x.ikon)}</span><span class="islem-ad">${x.ad}</span></a>`)
         .join('')}${islemler.length > 8 ? `<button type="button" class="islem" id="o-tumu" aria-expanded="false"><span class="islem-ikon">${svg('menu')}</span><span class="islem-ad">Tümü</span></button>` : ''}</nav>
       <div class="kart-ikili">
-        <a class="kart kart-dokun ${d.kritik_stok > 0 ? 'bg-sari' : ''}" href="#/urunler?filtre=kritik"><h2>Kritik stok</h2><div class="tutar">${d.kritik_stok}</div><div class="fark">ürün azaldı</div></a>
+        <a class="kart kart-dokun ${d.kritik_stok > 0 ? 'bg-sari' : ''}" href="#/urunler?filtre=kritik"><h2>Kritik stok</h2><div class="tutar">${d.kritik_stok ?? '—'}</div><div class="fark">${d.kritik_stok == null ? 'Sayım sürüyor' : 'ürün azaldı'}</div></a>
         <a class="kart kart-dokun ${d.skt_yakin > 0 ? 'bg-sari' : ''}" href="#/urunler?filtre=skt"><h2>SKT uyarısı</h2><div class="tutar">${d.skt_yakin}</div><div class="fark">parti 30 gün içinde</div></a>
       </div>
       <div class="alt-eylem"><a class="hap siyah" href="#/hizli-satis">${svg('sepet')}<span>Yeni satış</span></a></div>`,
@@ -1683,7 +1683,7 @@
         return r.birlikte_onerilebilir
           .map(
             (b) => `<div class="rehber-oneri"><b>${esc(b.urun)}</b><small>${esc(b.neden || '')}</small>${b.urunler
-              .map((u) => `<button type="button" class="satir" data-urun="${u.id}"><div class="ad">${esc(u.ad)}<small>${tl(u.satis_fiyati)}${u.raf_konumu ? ' · ' + esc(u.raf_konumu) : ''}</small></div><span class="rozet ${u.stok > 0 ? 'yesil' : 'kirmizi'}">${u.stok > 0 ? 'Stokta' : 'Yok'}</span></button>`)
+              .map((u) => `<button type="button" class="satir" data-urun="${u.id}"><div class="ad">${esc(u.ad)}<small>${tl(u.satis_fiyati)}${u.raf_konumu ? ' · ' + esc(u.raf_konumu) : ''}</small></div><span class="rozet ${u.stok == null ? '' : u.stok > 0 ? 'yesil' : 'kirmizi'}">${stokYazisi(u, (n) => (n > 0 ? 'Stokta' : 'Yok'))}</span></button>`)
               .join('')}</div>`
           )
           .join('');
@@ -1805,12 +1805,11 @@
         <div style="display:flex;gap:8px;align-items:flex-end;height:70px;margin:6px 0 2px" role="img" aria-label="Haftalık satış">${bar}</div>
         <small style="color:var(--gri);font-weight:600">Son 4 hafta (eskiden yeniye)</small>`;
     };
-    const stokRenk = ilac.stok <= 0 ? 'kirmizi' : ilac.stok <= ilac.kritik_stok ? 'sari' : 'yesil';
     const sepetVar = Boolean(window.EczamSepet);
     let adet = 1;
     const stokEtiket = ilac.stok <= 0 ? 'Stok yok' : ilac.stok <= ilac.kritik_stok ? 'Kritik stok' : 'Stokta';
     const perde = sayfaAc(`
-      <div class="urun-gorsel${ilac.gorsel_surum ? ' foto-var' : ''}">${urunGorseli(ilac)}<span class="rozet ${stokRenk}">${stokEtiket} · ${ilac.stok}</span>${
+      <div class="urun-gorsel${ilac.gorsel_surum ? ' foto-var' : ''}">${urunGorseli(ilac)}<span class="rozet ${stokRengi(ilac)}">${stokYazisi(ilac, (n) => `${stokEtiket} · ${n}`)}</span>${
         ['admin', 'eczaci'].includes(oturum.kullanici && oturum.kullanici.rol)
           ? `<label class="foto-dugme" title="Fotoğraf çek veya yükle"><span>${ilac.gorsel_surum ? 'Değiştir' : 'Fotoğraf ekle'}</span><input type="file" accept="image/*" capture="environment" id="u-foto" hidden /></label>`
           : ''
@@ -1836,20 +1835,20 @@
           : ''
       }`);
     const ayrintilar = $('#u-ayrintilar', perde);
-    get(`/api/ilaclar/${ilac.id}/analiz`, { onbellek: true }).then((analiz) => {
+    if (ilac.stok != null) get(`/api/ilaclar/${ilac.id}/analiz`, { onbellek: true }).then((analiz) => {
       if (ayrintilar.isConnected && Array.isArray(analiz?.haftalik)) ayrintilar.insertAdjacentHTML('afterbegin', hizHtml(analiz));
     }).catch(() => {});
     get(`/api/ilaclar/${ilac.id}/partiler`, { onbellek: true }).then((partiler) => {
       if (!ayrintilar.isConnected || !partiler.length) return;
       ayrintilar.insertAdjacentHTML('beforeend', `<h3>Partiler</h3>${partiler
-        .filter((p) => p.miktar > 0)
-        .map((p) => `<div class="satir"><div class="ad">${esc(p.parti_no || 'Partisiz')}<small>SKT ${esc(p.skt || '—')}</small></div><span class="rozet">${p.miktar} adet</span></div>`).join('')}`);
+        .filter((p) => p.miktar == null || p.miktar > 0)
+        .map((p) => `<div class="satir"><div class="ad">${esc(p.parti_no || 'Partisiz')}<small>SKT ${esc(p.skt || '—')}</small></div><span class="rozet">${p.miktar == null ? 'Sayım sürüyor' : `${p.miktar} adet`}</span></div>`).join('')}`);
     }).catch(() => {});
     if (ilac.etken_madde) {
       get(`/api/ilaclar/${ilac.id}/muadiller`).then((muadil) => {
         if (!ayrintilar.isConnected || !muadil.length) return;
         ayrintilar.insertAdjacentHTML('beforeend', `<h3>Muadiller</h3>${muadil.slice(0, 6)
-          .map((m) => `<div class="satir"><div class="ad">${esc(m.ad)}<small>${tl(m.satis_fiyati)}${m.raf_konumu ? ' · ' + esc(m.raf_konumu) : ''}</small></div><span class="rozet ${m.stok > 0 ? 'yesil' : 'kirmizi'}">${m.stok}</span></div>`).join('')}`);
+          .map((m) => `<div class="satir"><div class="ad">${esc(m.ad)}<small>${tl(m.satis_fiyati)}${m.raf_konumu ? ' · ' + esc(m.raf_konumu) : ''}</small></div><span class="rozet ${m.stok == null ? '' : m.stok > 0 ? 'yesil' : 'kirmizi'}">${stokYazisi(m)}</span></div>`).join('')}`);
       }).catch(() => {});
     }
     rehberYukle(ilac, perde);
@@ -1933,7 +1932,7 @@
         hedef.innerHTML = liste.length
           ? liste.map(i => `<button class="satir" data-id="${i.id}">
               <div class="ad">${esc(i.ad)}<small>${tl(i.satis_fiyati)}${i.raf_konumu ? ' · ' + esc(i.raf_konumu) : ''}</small></div>
-              <span class="rozet ${i.stok <= 0 ? 'kirmizi' : i.stok <= i.kritik_stok ? 'sari' : 'yesil'}">${i.stok}</span></button>`).join('')
+              <span class="rozet ${stokRengi(i)}">${stokYazisi(i)}</span></button>`).join('')
           : `<div class="bos">${MASKOT}<p>Sonuç bulunamadı</p></div>`;
       } catch (err) {
         if (numara !== istek || !hedef.isConnected) return;
@@ -2044,6 +2043,14 @@
       toast('Bağlantı açılamadı');
       return false;
     }
+  }
+
+  // Kör sayım açıkken sunucu kasiyere stok göndermez; yerine bu yazı görünür
+  function stokYazisi(u, yaz = (n) => String(n)) {
+    return u.stok == null ? 'Sayım sürüyor' : yaz(u.stok);
+  }
+  function stokRengi(u) {
+    return u.stok == null ? '' : u.stok <= 0 ? 'kirmizi' : u.stok <= u.kritik_stok ? 'sari' : 'yesil';
   }
 
   // Kamera: telefonun kendi barkod okuyucusu; okunan metni, vazgeçilirse boş metin döner. Yoksa null.
@@ -2276,7 +2283,7 @@
           if (liste && liste.length) {
             const perde = sayfaAc(`<h2 style="font-family:var(--font-baslik)">Eşleşenler</h2>${liste
               .slice(0, 8)
-              .map((i) => `<button class="satir" data-id="${i.id}"><div class="ad">${esc(i.ad)}<small>${tl(i.satis_fiyati)}</small></div><span class="rozet">${i.stok}</span></button>`)
+              .map((i) => `<button class="satir" data-id="${i.id}"><div class="ad">${esc(i.ad)}<small>${tl(i.satis_fiyati)}</small></div><span class="rozet">${stokYazisi(i)}</span></button>`)
               .join('')}`);
             perde.addEventListener('click', (e) => {
               const b = e.target.closest('[data-id]');
@@ -2289,7 +2296,7 @@
           return;
         }
         if (islem && ek?.karekod) {
-          sayfaAc(`<h2>${esc(ilac.ad)}</h2><div class="satir"><div class="ad">Stok <b>${esc(ilac.stok)}</b>
+          sayfaAc(`<h2>${esc(ilac.ad)}</h2><div class="satir"><div class="ad">Stok <b>${esc(stokYazisi(ilac))}</b>
             <small>Parti ${esc(ek.karekod.parti_no || '—')} · SKT ${esc(ek.karekod.skt || '—')}</small></div></div>${ek.geri_cagirma ? '<div class="hata-kutu" role="alert">Bu parti geri çağrıldı. Satılamaz, kutuyu ayırın!</div>' : ''}`);
         } else urunKarti(ilac);
       } catch (e) {
@@ -2458,7 +2465,7 @@
             <div class="ai-yanit">${m.urunler?.length ? esc(m.metin) : bicim(m.metin, esc)}</div>
             ${m.uyari ? `<p class="ai-uyari">${esc(m.uyari)}</p>` : ''}
             ${m.urunler?.length ? `<div class="ai-urunler">${m.urunler.map((u, j) =>
-              `<button type="button" data-ai-urun="${i}:${j}">${urunGorseli(u)}${esc(u.ad)}<small>${tl(u.satis_fiyati)} · ${u.stok} adet</small></button>`).join('')}</div>` : ''}
+              `<button type="button" data-ai-urun="${i}:${j}">${urunGorseli(u)}${esc(u.ad)}<small>${tl(u.satis_fiyati)} · ${stokYazisi(u, (n) => `${n} adet`)}</small></button>`).join('')}</div>` : ''}
             ${kartlar(m, i)}
             ${i === aiGecmis.length - 1 ? eylemler(m) : ''}
           </article>`).join('') +
@@ -2507,7 +2514,7 @@
         if (!satirlar.length) return sor(soru, soru, '', dugme);
         const u = satirlar[0];
         if (toplam > 1 || satirlar.length > 1) return { metin: 'Hangi ürünü arıyorsunuz?', urunler: satirlar };
-        return { metin: `${u.ad} · ${u.stok <= 0 ? 'Stokta yok' : u.stok + ' adet'}${u.raf_konumu ? ' · Raf ' + u.raf_konumu : ''}${u.stok > 0 && u.stok <= u.kritik_stok ? ' · Kritik stok' : ''}`, urunler: [u] };
+        return { metin: `${u.ad} · ${stokYazisi(u, (n) => (n <= 0 ? 'Stokta yok' : `${n} adet`))}${u.raf_konumu ? ' · Raf ' + u.raf_konumu : ''}${u.stok > 0 && u.stok <= u.kritik_stok ? ' · Kritik stok' : ''}`, urunler: [u] };
       }
       return sor(soru, niyet.komut, yorum, dugme);
     }

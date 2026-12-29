@@ -93,7 +93,8 @@ test('kasa: sepet adedi ve parçalı ödeme', async ({ page, eczam }) => {
   await page.keyboard.press('Alt+2');
   await yazTus(page, page.locator('#pos-karma-nakit'), '1.250,50');
   await expect(page.locator('#pos-karma-kart')).toContainText('749,50');
-  const istek = yanit(page, '/api/satislar');
+  // Bekleyen önizleme (/api/satislar/onizleme) satıştan hemen önce gidebilir; satışın kendi isteği beklenir
+  const istek = page.waitForResponse((x) => x.url().endsWith('/api/satislar') && x.request().method() === 'POST');
   await page.locator('#pos-tamamla').click();
   const r = await istek;
   expect(r.request().postDataJSON().odemeler).toEqual([{ odeme_tipi: 'nakit', tutar: 1250.5 }, { odeme_tipi: 'kredi_karti', tutar: 749.5 }]);
