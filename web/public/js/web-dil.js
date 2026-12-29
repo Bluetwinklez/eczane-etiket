@@ -1605,6 +1605,8 @@ const WebDil = (() => {
     "Hiç satılmadı": "Never sold",
     "Belirtilmemiş": "Not specified",
     "Hesaplama yöntemi: Her satış satırı, satış tarihinden önceki en son mal kabul kaydının deposuna bağlanır; satış öncesi mal kabulü olmayan ürünler \"Depo bilinmiyor\" altında toplanır.": "Method: Each sale line is linked to the wholesaler from the most recent goods receipt on or before the sale date; products with no prior goods receipt appear under \"Unknown wholesaler\".",
+    "Belgede birim fiyatlar KDV dahil yazılmış, KDV hariç fiyata çevrilemedi; birim fiyat ve tutarları belgeyle kontrol edin.": "The document lists unit prices including VAT and they could not be converted to prices without VAT; check the unit prices and amounts against the document.",
+    "Fotoğrafın çözünürlüğü düşük; belgeyle karşılaştırın": "The photo has a low resolution; compare with the document",
     "Mal fazlası": "Bonus quantity",
     "Alış fiyatı boş. 0,00 TL olarak kaydedilirse kâr hesabı yanlış çıkar.": "The purchase price is empty. Saving it as 0.00 TL makes the profit figures wrong.",
     "Alış fiyatı girilmedi": "Purchase price missing",

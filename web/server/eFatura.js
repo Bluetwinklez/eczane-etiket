@@ -11,6 +11,9 @@ const coz = (s) =>
   );
 const yerelAd = (ad) => ad.slice(ad.indexOf(':') + 1);
 
+// UN/ECE birim kodlarının Türkçe karşılığı; öbür kodlar olduğu gibi kalır
+const BIRIM_KODU = new Map([['NIU', 'ADET'], ['C62', 'ADET'], ['PCE', 'ADET'], ['EA', 'ADET'], ['BX', 'KUTU'], ['CT', 'KOLİ']]);
+
 function xmlAgac(xml) {
   if (/<!DOCTYPE|<!ENTITY/i.test(xml)) throw new Error('DOCTYPE içeren XML kabul edilmez');
   // Kapanmayan yorum/CDATA/islem komutu ayristiriciyi cok yavaslatir (sunucuyu dondurur); bastan reddet
@@ -191,7 +194,7 @@ function faturaDugumuCoz(f) {
       ad,
       barkod: barkodBul(item, ad),
       adet: miktar,
-      birim: miktarDugumu?.nitelik.unitCode || null,
+      birim: BIRIM_KODU.get(miktarDugumu?.nitelik.unitCode) || miktarDugumu?.nitelik.unitCode || null,
       girdi: { miktar: miktar === null ? null : metin(miktarDugumu), birim_fiyat: fiyat, fiyat_baz_adet: baz ? metin(baz) : undefined, tutar, ...vergi, iskontolar },
       mf: mf.mf,
       mf_belirsiz: mf.belirsiz,

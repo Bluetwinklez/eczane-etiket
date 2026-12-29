@@ -180,6 +180,8 @@
     'PDF ekle': 'Add a PDF',
     'Kenar, netlik ve ışığı denetler': 'Checks edges, sharpness and light',
     'Doğrulananları stoğa ekle': 'Add verified lines to stock',
+    'Belgede birim fiyatlar KDV dahil yazılmış, KDV hariç fiyata çevrilemedi; birim fiyat ve tutarları belgeyle kontrol edin.': 'The document lists unit prices including VAT and they could not be converted to prices without VAT; check the unit prices and amounts against the document.',
+    'Fotoğrafın çözünürlüğü düşük; belgeyle karşılaştırın': 'The photo has a low resolution; compare with the document',
     'Mal fazlası dahil': 'Free goods included',
     'Yapay zekâ ile oku': 'Read with AI',
     'Bu belgenin sayfaları dış hizmete gider': 'This document\'s pages go to an outside service',

@@ -25,6 +25,7 @@ const OG = require('../faturaOgrenme');
 const YK = require('../faturaYzKullanimi');
 const { qrMaskele, MaskeHatasi, NEDEN_METNI } = require('../faturaKisiselMaske');
 const sayfaIsi = require('../faturaSayfaIsi');
+const { gorselBoyutu } = require('../jpegGri');
 const { turBul } = require('../urunGorsel');
 const { xlsxYaz } = require('../xlsxYaz');
 const { toCsv } = require('../export');
@@ -560,7 +561,7 @@ function yerelOcrYaz(fatura, sonuc, { otomatikStok = false, kullanici = null, be
       faturaId: taze.id, subeId: taze.sube_id, revizyon: art.revizyon, islemTuru: 'yerel_oku',
       kullanici, faturaNo: sonraki.fatura_no, gerekce, onceki, sonraki
     });
-    const kaynak = alanKaynaklari(sonuc, { yol: 'ocr', konumlar });
+    const kaynak = alanKaynaklari(sonuc, { yol: 'ocr', konumlar, dusukSayfalar: dusukCozunurluklu(sayfaGorselleri(taze.id)) });
     okumaKaynaklariniYaz({ fatura: taze, revizyon: art.revizyon, kullaniciId: kullanici?.id ?? null, yol: 'ocr', kaynak, motor, sayfaSayisi: taze.sayfa_sayisi || null });
     kayit.alan_kaynaklari = { ...kaynakOzeti(kaynak), celiskiler: kaynak.celiskiler };
     if (otomatikStok) Object.assign(kayit, otomatikStogaAl(taze.id, taze.sube_id, kullanici.id));
@@ -572,6 +573,13 @@ function yerelOcrYaz(fatura, sonuc, { otomatikStok = false, kullanici = null, be
     throw err;
   }
 }
+
+// Telefondaki "çözünürlük düşük" sınırı (fatura-gorsel-kalitesi.js MIN_KISA_KENAR). Uzun kenar da aranır: kenarları kırpılmış dar
+// ve uzun fiş düşük çözünürlüklü değildir. Dönüş: sayfa numaraları
+const dusukCozunurluklu = (gorseller) => gorseller.flatMap(({ veri }, i) => {
+  const b = gorselBoyutu(veri);
+  return b && Math.min(b.genislik, b.yukseklik) < 720 && Math.max(b.genislik, b.yukseklik) < 1280 ? [i + 1] : [];
+});
 
 // ozgunler: istemcinin gönderdiği özgün dosyalar ({ ad, veri, uzanti, pdf }); pdfSonuc: metin katmanından okuma.
 // Okuma önceliği (şartname 6): PDF metin katmanı > karekod > yerel OCR metni > yapay zekâ.
@@ -657,7 +665,8 @@ function fotoFaturaKaydet({ otomatikStok = false, kullanici, resimler, qr, qrMet
       const yol = pdfSonuc ? 'pdf_metin' : 'ocr';
       const pdfKayit = pdfBelge ? ozgunBelgeler[ozgunler.indexOf(pdfBelge)] : null;
       const kaynakSonuc = alanKaynaklari(yerelSonuc, {
-        yol, konumlar: pdfSonuc ? pdfKonumlari(pdfBelge?.pdf) : ocrKonumlar, ozgunBelgeId: pdfKayit?.id ?? null
+        yol, konumlar: pdfSonuc ? pdfKonumlari(pdfBelge?.pdf) : ocrKonumlar, ozgunBelgeId: pdfKayit?.id ?? null,
+        dusukSayfalar: pdfSonuc ? [] : dusukCozunurluklu(resimler)
       });
       okumaKaynaklariniYaz({
         fatura: olusan, revizyon: olusan.revizyon, kullaniciId: kullanici.id, yol, kaynak: kaynakSonuc,

@@ -256,4 +256,20 @@ function taramaCoz(veri, bas, govde, cerceve, nicem, dc, ac, yeniden) {
   return i;
 }
 
-module.exports = { jpegGri };
+// Çözmeden, başlıktan görüntü boyutu. Dönüş: { genislik, yukseklik } ya da null (JPEG/PNG değil, bozuk)
+function gorselBoyutu(veri) {
+  if (!Buffer.isBuffer(veri) || veri.length < 24) return null;
+  if (veri.readUInt32BE(0) === 0x89504e47) return { genislik: veri.readUInt32BE(16), yukseklik: veri.readUInt32BE(20) };
+  if (veri[0] !== 0xff || veri[1] !== 0xd8) return null;
+  for (let i = 2; i + 9 <= veri.length;) {
+    if (veri[i] !== 0xff) return null;
+    const isaret = veri[i + 1];
+    if (isaret === 0xff) { i++; continue; }
+    if (isaret >= 0xc0 && isaret <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(isaret)) return { genislik: veri.readUInt16BE(i + 7), yukseklik: veri.readUInt16BE(i + 5) };
+    if (isaret === 0xda || isaret === 0xd9) return null;
+    i += 2 + veri.readUInt16BE(i + 2);
+  }
+  return null;
+}
+
+module.exports = { jpegGri, gorselBoyutu };
