@@ -5,6 +5,18 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.152]
+
+### Müşteri
+
+- Kartlar birleştirildikten sonra eski bir tahsilat geri alınınca ödeme planı da o kadar yeniden açılıyor; ödenmiş taksitler planda görünmeye devam ediyor. Öbür kartın eski ödemeleri plana sayılmıyor.
+- Ürünün reçeteli bilgisi satıştan sonra değişse bile iadede tam o satışta kazanılan puan geri alınıyor. Bu, güncellemeden sonraki satışlarda geçerlidir.
+
+### Stok
+
+- Etiketler: ürün seçiliyken açılmayan bağlantı artık nedenini söylüyor; etiket adedi kutusunda yazan sayı basılan sayıyla aynı.
+- Mal Kabul: faturadakinden fazla kutu yazılınca ne yapılacağı da söyleniyor.
+
 ## [1.14.151]
 
 ### Fatura
