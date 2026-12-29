@@ -140,3 +140,22 @@ test('elle fatura çok ileri tarihle açılmaz; 31 gün, vade ve SKT serbesttir'
     await s.kapat();
   }
 });
+
+test('çok ileri tarihli fatura taslak kalır, onayda ayrıca sorulur', async () => {
+  const s = await sunucuBaslat();
+  try {
+    const e = await girisliIstemci(s.base, 'eczaci');
+    const id = (await e.post('/api/faturalar/elle', { tedarikci_ad: 'Sentetik İleri Onay Depo', fatura_no: 'ILERI-ONAY-1' })).data.id;
+    const govde = (tarih) => ({ tarih, kdv_haric: 10, kdv: 1, toplam: 11, kalemler: [{ urun_adi: 'Sentetik İleri Ürün', miktar: 1, birim_fiyat: 10, tutar: 10, kdv_orani: 10 }] });
+    assert.equal((await e.put(`/api/faturalar/${id}`, govde(yerelGun(400)))).status, 200);
+    const onayla = (tarih, kontrol_onay) => e.put(`/api/faturalar/${id}`, { ...govde(tarih), onayla: true, kontrol_onay });
+    const r = await onayla(yerelGun(400), []);
+    assert.equal(r.status, 409);
+    assert.ok(r.data.eksik.includes('tarih'), JSON.stringify(r.data));
+    const makul = await onayla(yerelGun(), []);
+    assert.ok(!(makul.data.eksik || []).includes('tarih'));
+    assert.equal((await onayla(yerelGun(400), r.data.eksik)).status, 200);
+  } finally {
+    await s.kapat();
+  }
+});

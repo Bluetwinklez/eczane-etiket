@@ -3,7 +3,7 @@
 // tek tek isaretlemeden fatura onaylanamaz (ekranda ve sunucuda ayni liste kullanilir).
 const { db } = require('./db');
 const { kurus, para, satirMaliyeti, faturaSatirMaliyetleri, fiyatlarKdvDahilOlabilir, TOPLAM_PAYI_KURUS } = require('./faturaMaliyet');
-const { gecerliGun, yerelGun } = require('./zaman');
+const { FATURA_ILERI_GUN, gecerliGun, yerelGun } = require('./zaman');
 const { kampanyaKontrolMaddesi } = require('./tedarikKampanyasi');
 const { satirAdaylari, sablonKarsilastir, tedarikciAnahtari } = require('./faturaEslesme');
 const { satirCarpani } = require('./koliCarpani');
@@ -315,6 +315,15 @@ function kontrolListesi(fatura, kalemler, { ortaklar = null } = {}) {
     if (detay.length) {
       maddeler.push({ kod: 'skt_yakin', grup: 'stok', seviye: 'uyari', kurallar: detay.map((d) => kural('SKT_YAKIN', 'uyari', d)), baslik: 'Miadı yakın ürün yok', bilgi: `Miadı ${ay} aydan yakın ürün var`, sorun: false, detay: kisalt(detay) });
     }
+  }
+
+  // 6a) Fatura tarihi çok ileride mi? Taslakta serbesttir; onayda sorulur.
+  if (fatura.tarih > yerelGun(FATURA_ILERI_GUN)) {
+    const detay = [`Fatura tarihi ${fatura.tarih.split('-').reverse().join('.')}; bugünden ${FATURA_ILERI_GUN} günden daha ileride.`];
+    maddeler.push({
+      kod: 'tarih', grup: 'belge', seviye: 'uyari', kurallar: detay.map((d) => kural('TARIH_ILERI', 'uyari', d)),
+      baslik: 'Fatura tarihi makul', sorun_baslik: 'Fatura tarihi çok ileride', sorun: true, detay
+    });
   }
 
   // 6b) Mal fazlası belirsiz mi (XML notu ya da fotoğrafta okunamayan hücre)? MF girilince madde kalkar; MF yoksa eczacı işaretleyerek onaylar.

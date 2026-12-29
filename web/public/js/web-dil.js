@@ -1432,6 +1432,7 @@ const WebDil = (() => {
     "Bedelsiz kutu geldiyse önce faturaya yazın.": "If free boxes arrived, enter them on the invoice first.",
     "Mal fazlası (MF) okunamadı; belgeye bakıp yazın": "Free goods (MF) could not be read; check the document and enter them",
     "Mal fazlası (MF) belirsiz satır var": "Some lines have unclear free goods (MF)",
+    "Fatura tarihi çok ileride": "The invoice date is far in the future",
     "Miadı yakın ürün girildi: {liste}": "Short-dated products received: {liste}",
     "Bu depoda paket = 1 kutu (bütün ürünler)": "For this supplier, 1 pack = 1 box (all products)",
     "Bu depoda 1 paket, 1 kutu sayılacak": "For this supplier, 1 pack will count as 1 box",
