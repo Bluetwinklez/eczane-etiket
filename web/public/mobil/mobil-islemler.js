@@ -730,7 +730,17 @@ window.EczamEklenti = (M) => {
             const rakam = aranan.replace(/\D/g, '').replace(/^(90|0)/, '');
             return rakam.length >= 3 && /^[\d\s()+./-]+$/.test(aranan) && String(telefon || '').replace(/\D/g, '').includes(rakam);
           };
-          const f = yanit.musteriler.filter((m) => adUyar(m.ad_soyad, q) || telefonUyar(m.telefon, q));
+          // Ad ve numara birlikte ("şükrü 0532"): numara kayıttaki yazılışıyla, tam numara her yazılışla
+          const ikisiUyar = (m, aranan) => {
+            const numara = (k) => /^[\d()+./-]+$/.test(k);
+            const kelimeler = aranan.split(/\s+/);
+            const adlar = kelimeler.filter((k) => !numara(k));
+            const parca = kelimeler.filter(numara).join(' ');
+            const rakam = parca.replace(/\D/g, '').length;
+            if (!adlar.length || rakam < 3 || !adUyar(m.ad_soyad, adlar.join(' '))) return false;
+            return String(m.telefon || '').includes(parca) || (rakam >= 10 && telefonUyar(m.telefon, parca));
+          };
+          const f = yanit.musteriler.filter((m) => adUyar(m.ad_soyad, q) || telefonUyar(m.telefon, q) || ikisiUyar(m, q));
           const toplam = f.reduce((t, m) => t + Math.max(0, m.bakiye || 0), 0);
           liste.innerHTML =
             `${cevrimdisiNot(yanit)}<div class="kart"><h2>Toplam alacak</h2><div class="tutar">${tl(toplam)}</div><div class="fark">${f.length} müşteri</div></div>` +
@@ -1280,7 +1290,7 @@ window.EczamEklenti = (M) => {
       ...(k.devir_nakit ? [[k.devir_nakit > 0 ? 'Önceki kapanıştan sonra kasaya giren nakit' : 'Önceki kapanıştan sonra kasadan çıkan nakit', k.devir_nakit, tarihKisa(k.devir_tarih)]] : []),
       ...(k.devir_acik_nakit ? [['Kapatılmayan günlerden devir', k.devir_acik_nakit, k.acik_gunler.map((g) => tarihKisa(g.tarih)).join(', ')]] : []),
       ...(k.devir_nakit || k.devir_acik_nakit ? [['Sayımda beklenen nakit', k.beklenen_nakit]] : []),
-      ['Kart', k.kart], ['SGK', k.sgk], ['Veresiye', k.veresiye]
+      ['Kart', k.kart], ['SGK', k.sgk], [k.veresiye_nakit_iade ? 'Veresiye (iadede verilen nakit dahil)' : 'Veresiye', k.veresiye]
     ];
     cerceve(
       'Günün Kasası',
@@ -1994,7 +2004,8 @@ window.EczamEklenti = (M) => {
       const onayBtn = onayAlan.querySelector('.ft-kalem-onayla');
       if (onayBtn) onayBtn.disabled = duzenlemeEngelli;
       const stogaBtn = onayAlan.querySelector('.ft-kalem-stoga-al');
-      if (stogaBtn) stogaBtn.disabled = duzenlemeEngelli;
+      // Kilitli dönemde düğme kapalıdır; nedeni üstündeki notta yazar
+      if (stogaBtn) stogaBtn.disabled = duzenlemeEngelli || sonVeri?.stok_bekleme_kodu === 'donem_kilidi';
       for (const b of islemAlan.querySelectorAll('button')) b.disabled = duzenlemeEngelli;
       const kontrolKutu = onayAlan.querySelector('.ft-kalem-kontrol');
       if (kontrolKutu && !kontrolKutu.hidden) {
@@ -2413,6 +2424,15 @@ window.EczamEklenti = (M) => {
                 durumAyarla('bosta');
                 if (eslesmeyenler.length) liste.querySelector('.ft-esle-ac')?.focus({ preventScroll: true });
                 eslesmeDurumu.scrollIntoView({ block: 'nearest' });
+                return;
+              }
+              // Koli/paket satırı kutu adedi yazılmadan stoğa girmez; telefonda da sorulur
+              const koliEksik = satirlar.filter((s) => s.koli && !s.koli.kutu_adedi && !s.koli.kilitli);
+              if (koliEksik.length) {
+                durumAyarla('bosta');
+                const yazildi = await FE.koliSorAc({ pencere, acici: stogaBtn, satirlar: koliEksik, esc, hataMesaji,
+                  kaydet: (s, adet) => put('/api/mal-kabul/koli-carpani', { fatura_id: fatura.id, fatura_kalem_id: s.fatura_kalem_id, ilac_id: s.ilac_id, kutu_adedi: adet }) });
+                if (yazildi && acikMi()) stogaBtn.click();
                 return;
               }
               const gecersizAdet = satirlar.find((s) => !((Number(s.adet) || 0) + (Number(s.mf) || 0) > 0));
@@ -3128,7 +3148,7 @@ window.EczamEklenti = (M) => {
       cek.classList.toggle('siyah', !adet && !hazir && !taslak.gonderiliyor);
       cek.classList.toggle('kapali', fotoGirdi.disabled);
       cek.hidden = taslak.gonderiliyor;
-      $('span', cek).textContent = taslak.sayfaEkleniyor && !adet ? 'Sayfa hazırlanıyor…' : adet ? 'Sayfa ekle' : hazir ? 'Yeni fatura çek' : 'Sayfa çek';
+      $('span', cek).textContent = taslak.sayfaEkleniyor && !adet ? 'Sayfa hazırlanıyor…' : adet ? 'Sayfa ekle' : hazir || taslak.gonderimDurumu?.faturaId ? 'Yeni fatura çek' : 'Sayfa çek';
       gonderBtn.hidden = !adet && !taslak.gonderiliyor;
       $('#ft-ipucu').hidden = Boolean(adet || taslak.gonderimDurumu);
       gonderBtn.disabled = taslak.gonderiliyor || taslak.sayfaEkleniyor || !taslak.sayfalar.length || taslak.dondurmeSayisi > 0;
@@ -3533,6 +3553,16 @@ window.EczamEklenti = (M) => {
       gonderimCiz();
     }
     const okunduMu = (f) => ['okundu', 'kontrol', 'onaylandi'].includes(f.durum);
+    const taslagiBosalt = () => {
+      taslak.sayfalar = [];
+      taslak.ozgunler = [];
+      taslak.kaynaklar.clear();
+      taslak.qr = null;
+      taslak.qrKaynak = null;
+      taslak.uyarilar.clear();
+      taslak.sonGonderim = null;
+      taslak.reddedilen = null;
+    };
     async function taraVeGonder(otomatik = false) {
       if (!gecerliTaslak() || (!otomatik && !ekranEtkin()) || taslak.gonderiliyor || taslak.sayfaEkleniyor || taslak.dondurmeSayisi || !taslak.sayfalar.length) return;
       const onceki = taslak.sonGonderim;
@@ -3606,7 +3636,12 @@ window.EczamEklenti = (M) => {
         if (!gecerliTaslak()) return;
         if (!res.ok) {
           const hata = window.FaturaIslemleri.gonderimHatasi(res.status, d);
-          if (res.status < 500 && res.status !== 429) {
+          if (d?.kod === 'kesin_mukerrer' && hata.faturaId && gonderim.govde.sayfalar.length === 1) {
+            // Tek sayfa sunucuda kayıtlı: taslak silinir. Çok sayfada çekilenler kaybolmasın diye taslak kalır
+            taslagiBosalt();
+            await taslagiSakla(gonderim.anahtar);
+            sayfalarCiz();
+          } else if (res.status < 500 && res.status !== 429) {
             taslak.sonGonderim = null;
             taslak.reddedilen = hata.faturaId ? [...gonderim.govde.sayfalar] : null;
             await taslagiSakla();
@@ -3614,14 +3649,7 @@ window.EczamEklenti = (M) => {
           throw Object.assign(new Error(hata.metin), { faturaId: hata.faturaId });
         }
         if (!Number.isInteger(d?.id) || d.id < 1) throw new Error('Gönderim doğrulanamadı. Aynı taslakla tekrar deneyin.');
-        taslak.sayfalar = [];
-        taslak.ozgunler = [];
-        taslak.kaynaklar.clear();
-        taslak.qr = null;
-        taslak.qrKaynak = null;
-        taslak.uyarilar.clear();
-        taslak.sonGonderim = null;
-        taslak.reddedilen = null;
+        taslagiBosalt();
         await taslagiSakla(gonderim.anahtar);
         if (!gecerliTaslak()) return;
         gonderildi = true;
@@ -3884,14 +3912,14 @@ window.EczamEklenti = (M) => {
     if (!guncel()) return;
     const o = d.ozet;
     const fark = o.dun_ciro ? Math.round(((o.net_hasilat - o.dun_ciro) / o.dun_ciro) * 100) : null;
-    const metin = `🌙 ${o.sube || 'Eczane'} gün sonu ${tarihKisa(o.tarih)}\nCiro: ${tl(o.net_hasilat)} (${o.satis_adedi} satış)${fark !== null ? ` · düne göre ${fark > 0 ? '+' : ''}%${fark}` : ''}\nBrüt kâr: ${tl(o.brut_kar)} · Net kâr: ${tl(o.net_kar)}\nKasa: nakit ${tl(o.kasa.nakit)}, kart ${tl(o.kasa.kart)}, veresiye ${tl(o.kasa.veresiye)}${o.kasa.tahsilat_havale ? `, havale/EFT tahsilat ${tl(o.kasa.tahsilat_havale)}` : ''}${o.kasa.tahsilat_cek ? `, çek/senet tahsilat ${tl(o.kasa.tahsilat_cek)}` : ''}\n${o.en_cok_satanlar.length ? `En çok satan: ${o.en_cok_satanlar.slice(0, 3).map((x) => `${x.ad} (${x.adet})`).join(', ')}\n` : ''}${o.dikkat.length ? `Dikkat: ${o.dikkat.map((x) => `${x.baslik} ${x.sayi}`).join(', ')}` : ''}`;
+    const metin = `🌙 ${o.sube || 'Eczane'} gün sonu ${tarihKisa(o.tarih)}\nCiro: ${tl(o.net_hasilat)} (${o.satis_adedi} satış)${fark !== null ? ` · düne göre ${fark > 0 ? '+' : ''}%${fark}` : ''}\nBrüt kâr: ${tl(o.brut_kar)} · Net kâr: ${tl(o.net_kar)}\nKasa: nakit ${tl(o.kasa.nakit)}, kart ${tl(o.kasa.kart)}, veresiye ${tl(o.kasa.veresiye)}${o.kasa.veresiye_nakit_iade ? ' (iadede verilen nakit dahil)' : ''}${o.kasa.tahsilat_havale ? `, havale/EFT tahsilat ${tl(o.kasa.tahsilat_havale)}` : ''}${o.kasa.tahsilat_cek ? `, çek/senet tahsilat ${tl(o.kasa.tahsilat_cek)}` : ''}\n${o.en_cok_satanlar.length ? `En çok satan: ${o.en_cok_satanlar.slice(0, 3).map((x) => `${x.ad} (${x.adet})`).join(', ')}\n` : ''}${o.dikkat.length ? `Dikkat: ${o.dikkat.map((x) => `${x.baslik} ${x.sayi}`).join(', ')}` : ''}`;
     cerceve(
       'Gün Sonu',
       'ozet',
       `<div class="kart bg-yesil"><h2>Bugünkü ciro</h2><div class="tutar">${tl(o.net_hasilat)}</div><div class="fark">${o.satis_adedi} satış${fark !== null ? ` · düne göre ${fark > 0 ? '+' : ''}%${fark}` : ''}</div></div>
        <div class="kart bg-mor" style="margin-top:10px"><h2>Kâr</h2><div class="tutar">${tl(o.net_kar)}</div><div class="fark">Brüt ${tl(o.brut_kar)} · %${ondalik(o.brut_marj)} marj · gider ${tl(o.giderler)}</div></div>
        ${baslik('Kasa')}
-       ${listeKart([['Nakit', o.kasa.nakit], ['Kart', o.kasa.kart], ['SGK', o.kasa.sgk], ['Veresiye', o.kasa.veresiye], ['Tahsilat', o.kasa.tahsilat], ...(o.kasa.tahsilat_havale ? [['Tahsilatın havale/EFT kısmı', o.kasa.tahsilat_havale]] : []), ...(o.kasa.tahsilat_cek ? [['Tahsilatın çek/senet kısmı', o.kasa.tahsilat_cek]] : [])].map(([a, t]) => `<div class="satir"><div class="ad">${a}</div><b>${tl(t)}</b></div>`).join(''))}
+       ${listeKart([['Nakit', o.kasa.nakit], ['Kart', o.kasa.kart], ['SGK', o.kasa.sgk], [o.kasa.veresiye_nakit_iade ? 'Veresiye (iadede verilen nakit dahil)' : 'Veresiye', o.kasa.veresiye], ['Tahsilat', o.kasa.tahsilat], ...(o.kasa.tahsilat_havale ? [['Tahsilatın havale/EFT kısmı', o.kasa.tahsilat_havale]] : []), ...(o.kasa.tahsilat_cek ? [['Tahsilatın çek/senet kısmı', o.kasa.tahsilat_cek]] : [])].map(([a, t]) => `<div class="satir"><div class="ad">${a}</div><b>${tl(t)}</b></div>`).join(''))}
        ${o.en_cok_satanlar.length ? baslik('En çok satanlar') + listeKart(o.en_cok_satanlar.map((x) => `<div class="satir"><div class="ad">${esc(x.ad)}<small>${tl(x.tutar)}</small></div><span class="rozet">${x.adet} adet</span></div>`).join('')) : ''}
        ${o.dikkat.length ? baslik('Dikkat') + listeKart(o.dikkat.map((x) => `<div class="satir"><div class="ad">${esc(x.baslik)}</div><span class="rozet ${x.seviye === 'danger' ? 'kirmizi' : 'sari'}">${x.sayi}</span></div>`).join('')) : ''}
        <div class="alt-eylem"><button class="hap siyah" id="gs-paylas">Özeti paylaş</button></div>`,

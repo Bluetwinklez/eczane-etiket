@@ -6,17 +6,25 @@ const pdfSinifi = () => (PDFDocument ??= require('pdfkit'));
 
 const VARSAYILAN_CSV_PARCA_SATIRI = 500;
 
-function csvHucre(value) {
-  let text = value == null ? '' : String(value).replace(/;/g, ',');
+// Excel formulu gibi baslayan hucre (bastaki bosluk ve tirnak da atlanir); sayilar formul sayilmaz
+const formulGibi = (text) => /^[\s"']*[=+\-@\t\r]/.test(text) && !/^[+-]?\d+([.,]\d+)?$/.test(text);
+// csvHucre'nin formule karsi ekledigi kesme isaretini geri alir (kendi ciktimiz ice aktarilirken)
+const formulKorumasiniKaldir = (text) => (text.startsWith("'") && formulGibi(text.slice(1)) ? text.slice(1) : text);
+
+// ayracKoru: hucredeki noktali virgul tirnak icinde korunur (kendi ice aktarmamizin okudugu dosyalar). Digerlerinde virgule
+// cevrilir: depo ve kurum programlari tirnakli hucreyi okumayabilir
+function csvHucre(value, ayracKoru = false) {
+  let text = value == null ? '' : String(value);
+  if (!ayracKoru) text = text.replace(/;/g, ',');
   // Excel formul enjeksiyonu: =, +, -, @ ile baslayan METIN hucreleri formul olarak calismasin
   // (sayilar ve negatif tutarlar oldugu gibi kalir)
   // Bastaki bosluk ve tirnak da atlanir: "=1+1" gibi tirnakli deger de formul sayilmasin
-  if (typeof value === 'string' && /^[\s"']*[=+\-@\t\r]/.test(text) && !/^[+-]?\d+([.,]\d+)?$/.test(text)) text = "'" + text;
-  return /["\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+  if (typeof value === 'string' && formulGibi(text)) text = "'" + text;
+  return /[;"\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
 
-function csvSatir(row, columns) {
-  return columns.map((c) => csvHucre(row[c.alan])).join(';');
+function csvSatir(row, columns, ayracKoru = false) {
+  return columns.map((c) => csvHucre(row[c.alan], ayracKoru)).join(';');
 }
 
 function toCsv(rows, columns) {
@@ -26,12 +34,12 @@ function toCsv(rows, columns) {
 }
 
 // Satirlari bellekte tek dev diziye biriktirmeden parca parca UTF-8 tamponlarina cevirir
-function* csvParcalari(satirlar, columns, { bom = true, parcaSatiri = VARSAYILAN_CSV_PARCA_SATIRI } = {}) {
+function* csvParcalari(satirlar, columns, { bom = true, parcaSatiri = VARSAYILAN_CSV_PARCA_SATIRI, ayracKoru = false } = {}) {
   const limit = Math.max(1, Number(parcaSatiri) || VARSAYILAN_CSV_PARCA_SATIRI);
   let parca = [(bom ? '\uFEFF' : '') + columns.map((c) => c.baslik).join(';')];
   let ilkParca = true;
   for (const row of satirlar) {
-    parca.push(csvSatir(row, columns));
+    parca.push(csvSatir(row, columns, ayracKoru));
     if (parca.length >= limit) {
       yield Buffer.from((ilkParca ? '' : '\n') + parca.join('\n'), 'utf8');
       parca = [];
@@ -186,4 +194,4 @@ function pdfAkisi(title, rows, columns) {
   return doc;
 }
 
-module.exports = { toCsv, csvParcalari, csvTamponu, sendCsv, sendPdf, pdfOlustur, pdfAkisi, rafKarekodCizimi, rafEtiketiPdfIndir };
+module.exports = { formulKorumasiniKaldir, toCsv, csvParcalari, csvTamponu, sendCsv, sendPdf, pdfOlustur, pdfAkisi, rafKarekodCizimi, rafEtiketiPdfIndir };

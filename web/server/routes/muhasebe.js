@@ -202,7 +202,7 @@ function gunlukHesapla(subeId, bas, bit) {
 // Kasa raporu: gunluk odeme kirilimi (nakit/kart/SGK/veresiye), tahsilat, iade, kasa giris-cikis
 function kasaHesapla(subeId, bas, bit) {
   const gunler = {};
-  const bos = (t) => ({ tarih: t, nakit: 0, kart: 0, sgk: 0, veresiye: 0, hediye_ceki: 0, ozel_sigorta: 0, doviz: 0, tahsilat: 0, tahsilat_havale: 0, tahsilat_cek: 0, iade: 0, kasa_giris: 0, kasa_cikis: 0, cek_satis: 0 });
+  const bos = (t) => ({ tarih: t, nakit: 0, kart: 0, sgk: 0, veresiye: 0, hediye_ceki: 0, ozel_sigorta: 0, doviz: 0, veresiye_nakit_iade: 0, tahsilat: 0, tahsilat_havale: 0, tahsilat_cek: 0, iade: 0, kasa_giris: 0, kasa_cikis: 0, cek_satis: 0 });
   const gun = (t) => (gunler[t] ||= bos(t));
   const alanOf = (tip) => (tip === 'nakit' ? 'nakit' : tip === 'sgk' ? 'sgk' : tip === 'veresiye' ? 'veresiye' : 'kart');
 
@@ -298,6 +298,7 @@ function kasaHesapla(subeId, bas, bit) {
     const d = gun(r.g);
     d.nakit -= r.t;
     d.veresiye += r.t;
+    d.veresiye_nakit_iade += r.t;
   }
   // Hediye ceki satisi/iptali: para kasaya (nakit) ya da POS'a (kart) girer/cikar; ciro degil
   for (const [g, c] of Object.entries(require('../hediyeCeki').cekSatislariGunluk(subeId, gunSql, bas, bit))) {

@@ -21,7 +21,8 @@ for (const senaryo of [
   { ad: 'mükerrer aday kimliği', kod: 'mukerrer', aday: true },
   { ad: 'kimliksiz mükerrer', kod: 'mukerrer', kimliksiz: true }
 ]) {
-  test(`mobil gönderim: ${senaryo.ad} kalıcı uyarı verir, taslakla yeniden denenir`, async ({ page, eczam }) => {
+  const kesin = senaryo.kod === 'kesin_mukerrer';
+  test(`mobil gönderim: ${senaryo.ad} kalıcı uyarı verir, ${kesin ? 'taslak silinir ve aynı fotoğraf yeniden gönderilemez' : 'taslakla yeniden denenir'}`, async ({ page, eczam }) => {
     await girisYap(page.request, eczam);
     const r = await page.request.post(eczam.base + '/api/faturalar/elle', { data: {} });
     const { id } = await r.json();
@@ -52,8 +53,14 @@ for (const senaryo of [
     await expect(uyari).toHaveAttribute('aria-live', 'assertive');
     await expect(uyari).toContainText('Bu belge daha önce yüklenmiş');
     await expect(page.locator('#ft-gonderim-ilerleme')).toBeHidden();
-    await expect(page.locator('#ft-gonder')).toBeEnabled();
-    await expect(page.locator('#ft-sayfalar img')).toHaveCount(1);
+    if (kesin) {
+      await expect(page.locator('#ft-gonder')).toBeHidden();
+      await expect(page.locator('#ft-sayfalar img')).toHaveCount(0);
+      await expect(page.locator('#ft-cek span')).toHaveText('Yeni fatura çek');
+    } else {
+      await expect(page.locator('#ft-gonder')).toBeEnabled();
+      await expect(page.locator('#ft-sayfalar img')).toHaveCount(1);
+    }
     if (senaryo.ad === 'kesin mükerrer aday kimliği') {
       for (const tema of ['light', 'dark']) {
         await page.locator('html').evaluate((el, t) => el.setAttribute('data-theme', t), tema);
@@ -70,6 +77,14 @@ for (const senaryo of [
       await page.locator('.ft-kalem-pencere').getByRole('button', { name: 'Kapat', exact: true }).tap();
       await expect(uyari).toBeVisible();
     } else await expect(uyari.getByRole('button')).toBeHidden();
+    if (kesin) {
+      // Yenilenen ekranda da silinen taslak geri gelmez
+      await page.reload();
+      await expect(page.locator('#ft-cek')).toBeVisible();
+      await expect(page.locator('#ft-sayfalar img')).toHaveCount(0);
+      expect(istek).toBe(1);
+      return;
+    }
     await page.locator('#ft-gonder').tap();
     await expect(page.locator('#ft-gonderim-durum')).toContainText(`Fatura #${id} web panele gönderildi`);
     await expect(uyari).toBeHidden();
@@ -131,8 +146,8 @@ test('mobil mükerrer düğmesi: sistem koyu teması, ilk kare ve bütün etkile
       expect(sonuc.violations).toEqual([]);
       expect(sonuc.passes.some((k) => k.id === 'color-contrast')).toBe(true);
     }
-    // Sonraki hareket tercihinde yeni bir belgeyle başla.
-    await page.locator('#ft-sayfalar [data-sil]').tap();
+    // Kesin mükerrerde taslak kendiliğinden silinir; sonraki hareket tercihi yeni bir belgeyle başlar.
+    await expect(page.locator('#ft-sayfalar [data-sil]')).toHaveCount(0);
   }
 });
 
@@ -2960,7 +2975,9 @@ test('Mobil Fatura Tara doğrulanmış 10+2 kutuyu mal kabul üzerinden stoğa e
   await expect(page.locator('#ft-otomatik-stok')).toBeChecked();
   const resim = await page.evaluate(() => {
     const c = globalThis.document.createElement('canvas');
-    c.width = c.height = 200;
+    // Gerçek telefon fotoğrafı boyu: küçük resimde numara ve tarih kontrole düşer, fatura kendiliğinden stoğa girmez
+    c.width = 1080;
+    c.height = 1440;
     c.getContext('2d').fillText('Stok testi', 10, 50);
     globalThis.FaturaOCR = { oku: async () => `DENEME ECZA DEPOSU
 VKN: 1234567890

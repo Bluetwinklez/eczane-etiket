@@ -6,6 +6,7 @@ const { katalogSayfasi } = require('../katalog');
 const { tutarliSayfa, sayfaBilgisi, aramaMetni } = require('../sayfalama');
 const { sqlTurkceKucuk } = require('../aramaMetni');
 const { csvTamponu } = require('../export');
+const { kurus } = require('../veriTurleri');
 const agirIs = require('../agirIs');
 const { requireRole } = require('../auth');
 const { URUN_TIPLERI, RECETE_TURLERI, URUN_SINIRLARI } = require('../sabitler');
@@ -156,6 +157,12 @@ function ilacTamListe(baglanti, { subeId = null, urunTipi = '', rol = '' } = {})
   return { govde: JSON.stringify(rows), toplam: rows.length };
 }
 
+// Fiyatlar dosyaya kuruşa yuvarlanarak yazılır: üç haneli "8.333" geri okunurken binlik mi ondalık mı anlaşılmaz
+function* kurusluFiyatlar(satirlar) {
+  const yuvarla = (f) => (typeof f === 'number' ? kurus(f) / 100 : f);
+  for (const r of satirlar) yield { ...r, alis_fiyati: yuvarla(r.alis_fiyati), satis_fiyati: yuvarla(r.satis_fiyati) };
+}
+
 function ilacCsv(baglanti, { subeId }) {
   const satirlar = baglanti.prepare(
     `WITH parti_skt AS (
@@ -173,7 +180,7 @@ function ilacCsv(baglanti, { subeId }) {
      LEFT JOIN parti_skt p ON p.ilac_id = i.id
      ORDER BY i.ad, i.id`
   ).iterate(subeId, subeId);
-  return csvTamponu(satirlar, CSV_SUTUNLAR);
+  return csvTamponu(kurusluFiyatlar(satirlar), CSV_SUTUNLAR, { ayracKoru: true });
 }
 
 function korSayimAktifMi(req) {
@@ -512,6 +519,8 @@ router.post('/ice-aktar', requireRole('admin', 'eczaci'), (req, res) => {
           if (a[f] === undefined) return false;
           if (f === 'barkod' && mevcut.barkod) return false;
           if (f === 'ad' && es.kaynak === 'ad') return false;
+          // Kurusa ayni yuvarlanan fiyat ayni sayilir: kayittaki daha hassas fiyatin uzerine yazilmaz
+          if (f === 'alis_fiyati' || f === 'satis_fiyati') return kurus(a[f]) !== kurus(mevcut[f]);
           return a[f] !== mevcut[f];
         })
       : [];

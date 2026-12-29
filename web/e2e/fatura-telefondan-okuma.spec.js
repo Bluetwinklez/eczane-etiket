@@ -230,7 +230,7 @@ for (const yzBagli of [false, true]) {
   }
 }
 
-test('mükerrer diye reddedilen sayfa yeni fotoğraf eklenince listeden çıkar; sonraki gönderimde yalnız yeni fotoğraf gider', async ({ page, eczam }) => {
+test('mükerrer diye reddedilen sayfa hemen taslaktan çıkar; sonraki gönderimde yalnız yeni fotoğraf gider', async ({ page, eczam }) => {
   app.locals.faturaSayfaOcr = async () => sayfa([]);
   await page.addInitScript(SW_YOK);
   await ekran(page, eczam);
@@ -246,13 +246,33 @@ test('mükerrer diye reddedilen sayfa yeni fotoğraf eklenince listeden çıkar;
   await gonder();
   await expect(page.locator('#ft-gonderim-hata')).toContainText('daha önce yüklenmiş (Fatura #1)');
   await expect(page.locator('#ft-mevcut-fatura')).toHaveText('Mevcut faturayı aç (#1)');
-  // Reddedilen sayfa uyarıyla birlikte görünür kalır; ekran yeniden açılsa da yeni fotoğraf eklenince çıkar
-  await expect(page.locator('#ft-sayfalar [data-sil]')).toHaveCount(1);
+  // Reddedilen sayfa taslakta kalmaz; ekran yeniden açılsa da geri gelmez
+  await expect(page.locator('#ft-sayfalar [data-sil]')).toHaveCount(0);
+  await expect(page.locator('#ft-gonder')).toBeHidden();
   await page.reload();
-  await expect(page.locator('#ft-sayfalar [data-sil]')).toHaveCount(1);
+  await expect(page.locator('#ft-cek')).toBeVisible();
+  await expect(page.locator('#ft-sayfalar [data-sil]')).toHaveCount(0);
   await fotoEkle(page, ['DENEME YENI SAYFA']);
   await expect(page.locator('#ft-sayfalar [data-sil]')).toHaveCount(1);
   expect(await gonder()).toBe(1);
+});
+
+test('iki sayfalık belge mükerrer çıkınca çekilen sayfalar kendiliğinden silinmez', async ({ page, eczam }) => {
+  app.locals.faturaSayfaOcr = async () => sayfa([]);
+  await page.addInitScript(SW_YOK);
+  await ekran(page, eczam);
+  await fotoEkle(page, ['DENEME BIRINCI SAYFA']);
+  await fotoEkle(page, ['DENEME IKINCI SAYFA']);
+  await page.locator('#ft-gonder').tap();
+  await expect(page.locator('#ft-sayfalar [data-sil]')).toHaveCount(0);
+  await fotoEkle(page, ['DENEME BIRINCI SAYFA']);
+  await fotoEkle(page, ['DENEME IKINCI SAYFA']);
+  await expect(page.locator('#ft-sayfalar [data-sil]')).toHaveCount(2);
+  await page.locator('#ft-gonder').tap();
+  await expect(page.locator('#ft-gonderim-hata')).toContainText('daha önce yüklenmiş (Fatura #1)');
+  await expect(page.locator('#ft-sayfalar [data-sil]')).toHaveCount(2);
+  await page.reload();
+  await expect(page.locator('#ft-sayfalar [data-sil]')).toHaveCount(2);
 });
 
 test('bağlantı gelince arka planda reddedilen paket yeni belgeye karışmaz, mevcut fatura açılabilir', async ({ page, context, eczam }) => {

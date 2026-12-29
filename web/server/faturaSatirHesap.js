@@ -87,7 +87,7 @@ function hizalamalar(parcalar, sutunlar, birimMi) {
     if (bas < 1) continue;
     const secilen = yerler.slice(bas);
     const ad = parcalar.slice(0, secilen[0]).join(' ');
-    if (!/\p{L}{3}/u.test(ad)) continue;
+    if (!/\p{L}{3}/u.test(ad) || secilen[0] < (parcalar.adUzunlugu || 0)) continue;
     const hucre = Object.fromEntries(dolu.map((a, j) => [a, parcalar[secilen[j]]]));
     const birim = birimMi(parcalar[secilen[dolu.indexOf('miktar')] + 1] || '') || null;
     cikti.push({ ad, hucre, birim, ilk: secilen[0], tam: dolu.length === sutunlar.length });
@@ -198,7 +198,8 @@ function satiriHesaplaCoz(parcalar, sutunlar, birimMi, secenek = {}) {
   if (!cozumler.length) return null;
   // Bütün sütunları dolu hizalama hesabı tutuyorsa önce gelir (adet ile MF aynı sayıysa "5 5" iki hücredir); arada birim
   // sözcüğü varsa ("5 AMPUL 5") baştaki sayı ürün adının da olabilir, seçim yapılmaz
-  const dolu = (c) => Number(c.tam && !c.birim);
+  // Adet hücresinde hiç rakam yoksa ("TB" = 18) hücre ürün adının son sözcüğü olabilir: öncelik verilmez, az düzeltilen kazanır
+  const dolu = (c) => Number(c.tam && !c.birim && /\d/.test(c.hucre.miktar));
   cozumler.sort((a, b) => dolu(b) - dolu(a) || a.maliyet - b.maliyet);
   const imza = (c) => JSON.stringify([c.ad, c.mfHam ?? null, ...Object.values(c.secim).map((a) => a?.deger ?? null), c.hucre.kdv_orani ?? null]);
   if (cozumler.some((c) => c.maliyet === cozumler[0].maliyet && dolu(c) === dolu(cozumler[0]) && imza(c) !== imza(cozumler[0]))) return null;
@@ -273,7 +274,7 @@ function hucreBasi(parcalar, birimMi) {
 }
 const sonHucreler = (parcalar, birimMi) => parcalar.slice(hucreBasi(parcalar, birimMi)).filter((p) => hucreMi(p));
 // Hücresi eksik satırda adın bittiği yer: "5 KUTU" adettir, "20 AMPUL" adın parçası olabilir
-const SATIS_BIRIMI = /^(?:KUTU|KUT|KT|ADET|AD|PKT)\.?$/;
+const SATIS_BIRIMI = /^(?:KUTU|KUT|KT|ADET|AD|PKT|KOLI|KARTON|PAKET|PAK|PK)\.?$/;
 function adSonu(parcalar, birimMi) {
   let son = hucreBasi(parcalar, birimMi);
   while (son < parcalar.length && birimMi(parcalar[son])) son++;

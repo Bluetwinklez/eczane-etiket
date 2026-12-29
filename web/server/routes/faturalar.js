@@ -25,6 +25,7 @@ const OG = require('../faturaOgrenme');
 const YK = require('../faturaYzKullanimi');
 const { qrMaskele, MaskeHatasi, NEDEN_METNI } = require('../faturaKisiselMaske');
 const sayfaIsi = require('../faturaSayfaIsi');
+const { gorselBoyutu } = require('../jpegGri');
 const { turBul } = require('../urunGorsel');
 const { xlsxYaz } = require('../xlsxYaz');
 const { toCsv } = require('../export');
@@ -49,7 +50,7 @@ const { zipDosyalari, dosyaOku } = require('../xlsxOku');
 const { tarihCoz } = require('../bankaEkstre');
 const { acikFaturalar } = require('./tedarikciler');
 const {
-  dosyaOzeti, ozetBagla, ozetleriOku, belgeAdaylari, adayBilgileri, yuklemeKarari, belgeAnahtari, ortakSayfaUyarilari
+  dosyaOzeti, ozetBagla, ozetleriOku, belgeAdaylari, adayBilgileri, yuklemeKarari, belgeAnahtari, ortakSayfaUyarilari, faturaNoAnahtari
 } = require('../faturaKimligi');
 const FB = require('../faturaBelge');
 const {
@@ -474,6 +475,20 @@ function saticiAdiniTamamla(sonuc, okuyan) {
     kaynak.baslik.tedarikci_ad = { ...kaynak.baslik.tedarikci_ad, kart: okunan };
   }
 }
+// Ayrı faturaların fotoğrafları birlikte seçilince tek kayıt olur: sonraki sayfada başka fatura numarası okunursa
+// (ilk sayfada numara okunmadıysa başka vergi numarası) söylenir. Sayfalar kendiliğinden ayrılmaz; sonraki sayfada
+// numara okunmadıysa uyarı yoktur.
+function karisikSayfaUyarilari(metin) {
+  const parcalar = String(metin || '').split(/^--- SAYFA (\d+) ---\r?$/m);
+  if (parcalar.length < 5) return [];
+  // faturaKuyrugu aşağıda yüklenir; bu işlev yalnız okuma sırasında çalışır
+  const sayfalar = [];
+  for (let i = 1; i < parcalar.length; i += 2) sayfalar.push({ n: parcalar[i], ...kuyruk.sinyalCikar(parcalar[i + 1]) });
+  const [ilk, ...sonrakiler] = sayfalar;
+  const farkli = sonrakiler.find((s) => s.no && (ilk.no ? faturaNoAnahtari(s.no) !== faturaNoAnahtari(ilk.no) : ilk.vkn && s.vkn && s.vkn !== ilk.vkn));
+  if (!farkli) return [];
+  return [`${farkli.n}. sayfada farklı bir ${ilk.no ? 'fatura numarası' : 'tedarikçi vergi numarası'} okundu. Bunlar ayrı faturaysa bu kaydı silip “Çoklu belge yükle” ile yeniden yükleyin.`];
+}
 // metin: okunan belge metni; tablo başlığından tedarikçi şablonu imzası çıkarılır (Paket 19)
 // ve kişisel veriden arındırılmış arşiv metni saklanır (Paket 24).
 // ekUyarilar: okuma yolunun nedeni (yapay zekâ okuyamadı, bir sayfa okunamadı); doluysa fatura "kontrol"de kalır.
@@ -491,7 +506,7 @@ function yerelOcrAlanlariniYaz(fatura, sonuc, okuyan = 'yerel-ocr', metin = null
     db.prepare('UPDATE faturalar SET onay_kontrol = NULL, sablon_imzasi = ? WHERE id = ?').run(imza ? JSON.stringify(imza) : null, id);
   }
   // Ayrıştırıcının gürültü/tutarlılık uyarıları (gürültülü fotoğrafta her alan kontrol ister) denetim uyarılarından önce gelir
-  const uyarilar = [...ekUyarilar, ...okumaUyarilari(fatura, sonuc)];
+  const uyarilar = [...ekUyarilar, ...karisikSayfaUyarilari(metin), ...okumaUyarilari(fatura, sonuc)];
   const durum = uyarilar.length ? 'kontrol' : 'okundu';
   basligiYaz(id, sonuc.baslik, { durum, okuyan, uyarilar: uyarilar.length ? JSON.stringify(uyarilar) : null, hata: null });
   if (sonuc.belge_tipi === 'iade' || sonuc.belge_tipi === 'fiyat_farki') {
@@ -560,7 +575,7 @@ function yerelOcrYaz(fatura, sonuc, { otomatikStok = false, kullanici = null, be
       faturaId: taze.id, subeId: taze.sube_id, revizyon: art.revizyon, islemTuru: 'yerel_oku',
       kullanici, faturaNo: sonraki.fatura_no, gerekce, onceki, sonraki
     });
-    const kaynak = alanKaynaklari(sonuc, { yol: 'ocr', konumlar });
+    const kaynak = alanKaynaklari(sonuc, { yol: 'ocr', konumlar, dusukSayfalar: dusukCozunurluklu(sayfaGorselleri(taze.id)) });
     okumaKaynaklariniYaz({ fatura: taze, revizyon: art.revizyon, kullaniciId: kullanici?.id ?? null, yol: 'ocr', kaynak, motor, sayfaSayisi: taze.sayfa_sayisi || null });
     kayit.alan_kaynaklari = { ...kaynakOzeti(kaynak), celiskiler: kaynak.celiskiler };
     if (otomatikStok) Object.assign(kayit, otomatikStogaAl(taze.id, taze.sube_id, kullanici.id));
@@ -572,6 +587,13 @@ function yerelOcrYaz(fatura, sonuc, { otomatikStok = false, kullanici = null, be
     throw err;
   }
 }
+
+// Telefondaki "çözünürlük düşük" sınırı (fatura-gorsel-kalitesi.js MIN_KISA_KENAR). Uzun kenar da aranır: kenarları kırpılmış dar
+// ve uzun fiş düşük çözünürlüklü değildir. Dönüş: sayfa numaraları
+const dusukCozunurluklu = (gorseller) => gorseller.flatMap(({ veri }, i) => {
+  const b = gorselBoyutu(veri);
+  return b && Math.min(b.genislik, b.yukseklik) < 720 && Math.max(b.genislik, b.yukseklik) < 1280 ? [i + 1] : [];
+});
 
 // ozgunler: istemcinin gönderdiği özgün dosyalar ({ ad, veri, uzanti, pdf }); pdfSonuc: metin katmanından okuma.
 // Okuma önceliği (şartname 6): PDF metin katmanı > karekod > yerel OCR metni > yapay zekâ.
@@ -657,7 +679,8 @@ function fotoFaturaKaydet({ otomatikStok = false, kullanici, resimler, qr, qrMet
       const yol = pdfSonuc ? 'pdf_metin' : 'ocr';
       const pdfKayit = pdfBelge ? ozgunBelgeler[ozgunler.indexOf(pdfBelge)] : null;
       const kaynakSonuc = alanKaynaklari(yerelSonuc, {
-        yol, konumlar: pdfSonuc ? pdfKonumlari(pdfBelge?.pdf) : ocrKonumlar, ozgunBelgeId: pdfKayit?.id ?? null
+        yol, konumlar: pdfSonuc ? pdfKonumlari(pdfBelge?.pdf) : ocrKonumlar, ozgunBelgeId: pdfKayit?.id ?? null,
+        dusukSayfalar: pdfSonuc ? [] : dusukCozunurluklu(resimler)
       });
       okumaKaynaklariniYaz({
         fatura: olusan, revizyon: olusan.revizyon, kullaniciId: kullanici.id, yol, kaynak: kaynakSonuc,

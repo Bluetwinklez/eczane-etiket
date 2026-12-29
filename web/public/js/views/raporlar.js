@@ -329,6 +329,9 @@
   function hucre(kolon, deger) {
     if (kolon.cevir) return UI.esc(WebDil.t(deger));
     if (kolon.tl) return deger == null ? '—' : UI.tl(deger);
+    // Haftalık dönem: "pazartesi – pazar"
+    const hafta = typeof deger === 'string' && /^(\d{4}-\d{2}-\d{2}) – (\d{4}-\d{2}-\d{2})$/.exec(deger);
+    if (hafta) return UI.esc(`${UI.tarih(hafta[1])} – ${UI.tarih(hafta[2])}`);
     if (typeof deger === 'string' && /^\d{4}-\d{2}-\d{2}([ T]|$)/.test(deger)) return UI.esc(UI.tarih(deger));
     if (typeof deger === 'number' && Number.isFinite(deger)) {
       if (/(?:^|_)id$/.test(kolon.alan)) return UI.esc(String(deger));

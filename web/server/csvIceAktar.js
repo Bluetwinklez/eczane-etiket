@@ -2,6 +2,7 @@ const { URUN_TIPLERI, URUN_SINIRLARI } = require('./sabitler');
 const { gecerliGun } = require('./zaman');
 const { normallestir } = require('./etkilesim');
 const { kurus, sayiOku, sutunSayiStili } = require('./veriTurleri');
+const { formulKorumasiniKaldir } = require('./export');
 
 const { EN_YUKSEK_FIYAT, EN_BUYUK_ADET, METIN: METIN_SINIRLARI } = URUN_SINIRLARI;
 
@@ -235,7 +236,7 @@ function satirlariCoz(metin) {
     const hatalar = [];
     sutunlar.forEach((alan, i) => {
       if (!alan) return;
-      const ham = (hucreler[i] ?? '').trim();
+      const ham = formulKorumasiniKaldir((hucreler[i] ?? '').trim()).trim();
       if (ham === '') return;
       if (['alis_fiyati', 'satis_fiyati'].includes(alan)) {
         const r = sayiOku(ham, { sutunStili: sutunStilleri[alan] || null });
