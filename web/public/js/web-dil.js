@@ -2742,6 +2742,7 @@ const WebDil = (() => {
     "Gider": "Expense",
     "Seçin…": "Choose…",
     "Bu sayfada kaydedilmemiş bilgi ya da süren iş var; fatura açılmadı. Önce kaydedin ya da vazgeçin.": "This page has unsaved information or work in progress, so the invoice was not opened. Save or discard it first.",
+    "Bu sayfada kaydedilmemiş bilgi, seçim ya da süren iş var; bağlantı açılmadı. Önce tamamlayın ya da vazgeçin.": "This page has unsaved information, a selection or work in progress, so the link was not opened. Finish or discard it first.",
     "SKT girilmedi": "Expiry date is missing",
     "Birim yazmıyor": "Unit is missing",
     "Faturada birim yazmıyor. Miktarlar kutu mu?": "The invoice does not show a unit. Are the quantities boxes?",

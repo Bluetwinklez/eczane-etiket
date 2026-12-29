@@ -25,7 +25,7 @@ const db = new Proxy(baseDb, { get(target, key) {
 
 // Sema surumu: tablo, sutun, dizin, gorunum, tetikleyici veya baslangic verisi degistiginde artirilir.
 // Mevcut veritabani ayni surumdeyse her acilista yuzlerce DDL ve tablo taramasi tekrarlanmaz.
-const SEMA_SURUMU = 43;
+const SEMA_SURUMU = 44;
 // WAL dosyası denetim noktasından sonra en çok 16 MiB'a kısaltılır (yalnız dosya veritabanında).
 if (dbPath !== ':memory:') baseDb.exec('PRAGMA journal_size_limit = 16777216');
 
@@ -685,6 +685,8 @@ sutunEkleGerekirse('ilaclar', 'recete_turu', 'TEXT');
 sutunEkleGerekirse('satis_kalemleri', 'kullanim', 'TEXT');
 // Kalem kasadaki bir oneriden (rehber 'birlikte onerin', SKT onceligi) mi eklendi: personel performansinda olculur
 sutunEkleGerekirse('satis_kalemleri', 'oneri', 'INTEGER NOT NULL DEFAULT 0');
+// SEMA_SURUMU 44: urun satildigi anda receteli miydi (puan kazandirmaz); iade puani buna gore geri alir. NULL = eski satis, bilinmiyor
+sutunEkleGerekirse('satis_kalemleri', 'satista_receteli', 'INTEGER');
 // Ticari elektronik ileti onayi (IYS): toplu kampanya mesajlari yalnizca onayli musterilere
 sutunEkleGerekirse('musteriler', 'ileti_izni', 'INTEGER NOT NULL DEFAULT 0');
 // Ekip duyuru panosu
@@ -2063,6 +2065,12 @@ db.exec(`
     tutar REAL NOT NULL CHECK (tutar > 0),
     PRIMARY KEY (plan_id, sira)
   );
+  -- SEMA_SURUMU 44: kart birlestirilirken obur karttan gelen hareketler; planin borcu ya da odemesi sayilmaz (odemePlani.js)
+  CREATE TABLE IF NOT EXISTS odeme_plani_disi_hareketler (
+    hareket_id INTEGER NOT NULL REFERENCES cari_hareketler(id) ON DELETE CASCADE,
+    plan_id INTEGER NOT NULL REFERENCES odeme_planlari(id) ON DELETE CASCADE,
+    PRIMARY KEY (hareket_id, plan_id)
+  ) WITHOUT ROWID;
 `);
 db.exec(`
   CREATE TABLE IF NOT EXISTS katalog_degisiklikleri (

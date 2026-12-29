@@ -34,6 +34,7 @@ after(async () => {
 beforeEach(() => { giden = []; });
 
 // Onay rotaları kullanıcı başına dakikada 30 istek alır: her sınama saati bir dakikadan fazla ileridedir.
+// Kaymanın toplamı 3 saati geçer; günün değişmemesini asistanSinavi'ndeki saat farkı sağlar.
 let kayma = 0, toplamKayma = 0;
 const gercekSaat = Date.now;
 Date.now = () => gercekSaat() + kayma;

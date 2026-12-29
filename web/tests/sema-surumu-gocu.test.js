@@ -161,3 +161,46 @@ test('sürüm 41 (1.14.147) veritabanına iadelerin nakit_iade sütunu (42) ekle
     temizle();
   }
 });
+
+test('sürüm 43 (1.14.151) veritabanına plan dışı hareketler tablosu ve satista_receteli sütunu (44) eklenir: hiçbir satır değişmez', () => {
+  const { dbYolu, temizle } = bosDiskDbOlustur('eczam-plan-puan-sema-');
+  const oku = () => {
+    const vt = new DatabaseSync(dbYolu);
+    try {
+      const tablolar = vt.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND sql NOT LIKE 'CREATE VIRTUAL%' ORDER BY name").all();
+      return Object.fromEntries(tablolar.map(({ name }) => [name, vt.prepare(`SELECT * FROM "${name}"`).all().map((r) => ({ ...r }))]));
+    } finally {
+      vt.close();
+    }
+  };
+  try {
+    ac(dbYolu);
+    const vt = new DatabaseSync(dbYolu);
+    // 902 numaralı plan 1.14.151'de kart birleştirilirken yeniden yazılmış: ödenmiş ilk taksiti silinmiş, başlangıcı ilerlemiş
+    vt.exec(`DROP TABLE odeme_plani_disi_hareketler;
+      ALTER TABLE satis_kalemleri DROP COLUMN satista_receteli;
+      INSERT INTO ilaclar (id, ad, satis_fiyati) VALUES (9001, 'Deneme Krem', 10);
+      INSERT INTO musteriler (id, ad_soyad) VALUES (901, 'Deneme Müşteri');
+      INSERT INTO satislar (id, sube_id, kullanici_id, musteri_id, toplam_tutar, odeme_tipi, kazanilan_puan) VALUES (901, 1, 1, 901, 10, 'nakit', 10);
+      INSERT INTO satis_kalemleri (id, satis_id, ilac_id, ilac_adi, adet, birim_fiyat, ara_toplam) VALUES (901, 901, 9001, 'Deneme Krem', 1, 10, 10);
+      INSERT INTO cari_hareketler (id, musteri_id, sube_id, tip, tutar, odeme_tipi) VALUES
+        (901, 901, 1, 'borc', 500, NULL), (902, 901, 1, 'tahsilat', 100, 'nakit'), (903, 901, 1, 'tahsilat', 80, 'nakit'), (904, 901, 1, 'tahsilat', 30, 'nakit');
+      INSERT INTO odeme_planlari (id, musteri_id, toplam, taksit_sayisi, baslangic_hareket_id) VALUES (902, 901, 200, 3, 903);
+      INSERT INTO odeme_plani_taksitleri (plan_id, sira, vade, tutar) VALUES (902, 2, '2099-01-01', 100), (902, 3, '2099-02-01', 100);
+      PRAGMA user_version = 43`);
+    vt.close();
+    const eski = oku();
+    for (let i = 0; i < 2; i++) {
+      const son = ac(dbYolu);
+      assert.equal(son.v, son.hedef);
+      assert.ok(son.v >= 44);
+      assert.deepEqual(oku(), { ...eski, odeme_plani_disi_hareketler: [], satis_kalemleri: eski.satis_kalemleri.map((r) => ({ ...r, satista_receteli: null })) });
+    }
+    const cikti = execFileSync(process.execPath, ['--no-warnings=ExperimentalWarning', '-e',
+      `const [p] = require('./server/odemePlani').musteriPlanlari(901); console.log(JSON.stringify([p.odenen, p.kalan, p.taksitler.map((t) => t.kalan)])); process.exit(0);`
+    ], { cwd: WEB_KOK, env: { ...process.env, ECZANEM_DB_PATH: dbYolu, ECZANEM_SAAT_FARKI: '3' }, encoding: 'utf8' });
+    assert.deepEqual(JSON.parse(cikti.trim().split('\n').pop()), [30, 170, [70, 100]], 'yeniden yazılmış plan eskisi gibi sürer');
+  } finally {
+    temizle();
+  }
+});

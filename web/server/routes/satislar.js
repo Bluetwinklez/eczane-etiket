@@ -463,8 +463,8 @@ router.post('/', (req, res) => {
     const satisId = satisInfo.lastInsertRowid;
     if (aktarim) db.prepare('UPDATE satislar SET yerel_aktarim_id = ?, cevrimdisi_ozet = ? WHERE id = ?').run(aktarim, sepetOzeti(req.body), satisId);
     const insertKalem = db.prepare(
-      `INSERT INTO satis_kalemleri (satis_id, ilac_id, ilac_adi, adet, birim_fiyat, alis_fiyati, ara_toplam, kalem_indirimi, kampanya_id, kampanya_adi, kamu_fiyati)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT kamu_fiyati FROM ilac_bilgi WHERE ilac_id = ?))`
+      `INSERT INTO satis_kalemleri (satis_id, ilac_id, ilac_adi, adet, birim_fiyat, alis_fiyati, ara_toplam, kalem_indirimi, kampanya_id, kampanya_adi, satista_receteli, kamu_fiyati)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT kamu_fiyati FROM ilac_bilgi WHERE ilac_id = ?))`
     );
     // Stok, okunan degere gore degil yerinde azaltilir: sepet denetlendikten sonra yazma kilidini bekleyen
     // satisin arasinda baska bir baglanti (aktarim iscisi, diger kasa) stogu degistirdiyse onun yazdigi kaybolmasin.
@@ -493,7 +493,7 @@ router.post('/', (req, res) => {
     hesap.kalemler.forEach((k, idx) => {
       const { ilac, adet } = k;
       const kalemInfo = insertKalem.run(
-        satisId, ilac.id, ilac.ad, adet, ilac.satis_fiyati, ilac.alis_fiyati, k.net, k.kalem_indirimi, k.kampanya_id, k.kampanya_adi, ilac.id
+        satisId, ilac.id, ilac.ad, adet, ilac.satis_fiyati, ilac.alis_fiyati, k.net, k.kalem_indirimi, k.kampanya_id, k.kampanya_adi, ilac.receteli ? 1 : 0, ilac.id
       );
       if (kullanimlar.has(ilac.id)) kullanimYaz.run(kullanimlar.get(ilac.id), kalemInfo.lastInsertRowid);
       if (oneriIdleri.has(ilac.id)) oneriYaz.run(kalemInfo.lastInsertRowid);

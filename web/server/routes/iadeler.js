@@ -187,7 +187,8 @@ function iadeYaz({ satis, mevcutKalemler, secilen, stogaAl, karekodlar, karekodI
   }
 
   // Sadakat puani: kazanilan puan geri alinir, kullanilan puan iade oraninda geri yuklenir.
-  // Receteli urun puan kazandirmaz: kazanilan puan yalniz recetesiz satirlarin iade edilen payi kadar geri alinir.
+  // Receteli urun puan kazandirmaz: kazanilan puan yalniz satista recetesiz olan satirlarin iade edilen payi kadar geri alinir.
+  // Urunun satis anindaki durumu satirda durur; bunu saklamayan eski satislarda bugunku durumuna bakilir.
   // Oran birikimlidir: birden cok kismi iade toplamda tam kullanilan puani verir, fazlasini vermez.
   // Satis tutari 0 ise (tamami puanla odendi) oran iade edilen adetten bulunur.
   if (satis.musteri_id && ((satis.kullanilan_puan || 0) > 0 || (satis.kazanilan_puan || 0) > 0)) {
@@ -211,8 +212,8 @@ function iadeYaz({ satis, mevcutKalemler, secilen, stogaAl, karekodlar, karekodI
     }
     oran = Math.min(1, Math.max(0, oran));
     const receteliMi = db.prepare('SELECT receteli FROM ilaclar WHERE id = ?');
-    const kazandiran = mevcutKalemler.filter((k) => !receteliMi.get(k.ilac_id)?.receteli);
-    // Puan kazandiran satir bulunamazsa (urun sonradan receteli yapilmis) satisin geneline bakilir
+    const kazandiran = mevcutKalemler.filter((k) => !(k.satista_receteli ?? receteliMi.get(k.ilac_id)?.receteli));
+    // Puan kazandiran satir bulunamazsa (eski satisin urunu sonradan receteli yapilmis) satisin geneline bakilir
     const kazanimOrani = Math.min(1, iadeOrani(kazandiran, 0) ?? oran);
     const oncekiPuan = (ek) => Math.abs(db.prepare(
       "SELECT COALESCE(SUM(puan), 0) AS p FROM puan_hareketleri WHERE satis_id = ? AND iade_id IS NOT NULL AND aciklama LIKE ?"
