@@ -21,16 +21,16 @@ function sonraKosulu(kapanis, sutun, onEk = '') {
 
 function sonrakiIslemler(kapanis) {
   const { sube_id: sube, tarih: gun } = kapanis;
-  const sec = (tur, tablo, sutun, tutar, kosul) => {
+  const sec = (tur, tablo, sutun, tutar, kosul, ekSutun = '') => {
     const [ek, deger] = sonraKosulu(kapanis, sutun);
     return db
-      .prepare(`SELECT '${tur}' AS tur, id, tarih, ${tutar} AS tutar, odeme_tipi FROM ${tablo}
+      .prepare(`SELECT '${tur}' AS tur, id, tarih, ${tutar} AS tutar, odeme_tipi${ekSutun} FROM ${tablo}
         WHERE ${kosul} AND sube_id = ? AND ${sqlDizinliYerelGunAraligi('tarih')}${ek}`)
       .all(sube, gun, gun, gun, gun, ...deger);
   };
   return [
     ...sec('satis', 'satislar', 'son_satis_id', 'toplam_tutar', iptalsizSatis()),
-    ...sec('iade', 'iadeler', 'son_iade_id', '-toplam_tutar', iptalsizIade()),
+    ...sec('iade', 'iadeler', 'son_iade_id', '-toplam_tutar', iptalsizIade(), ', nakit_iade'),
     ...sec('tahsilat', 'cari_hareketler', 'son_cari_id', 'tutar', alinanTahsilat())
   ].sort((a, b) => a.tarih.localeCompare(b.tarih) || a.id - b.id);
 }

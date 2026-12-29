@@ -64,3 +64,12 @@ test('sayi iceren program yazilari kalipla cevrilir; urun adlari ve kullanici ve
   for (const veri of ['Parol 500mg 20 Tablet', 'Deneme 5 Adet Kutu', 'Ayşe 2 · Sentetik Müşteri']) assert.equal(WebDil.metin(veri), veri);
   assert.equal(arayuz({ getItem: () => 'tr' }).WebDil.metin('1 satış'), '1 satış');
 });
+
+test('mesaj gönderim sonucu bildirimleri İngilizceye çevrilir', () => {
+  const { WebDil } = arayuz({ getItem: () => 'en' });
+  for (const [tr, en] of [
+    ['3 müşteriye gönderildi', 'Sent to 3 customers'], ['0 mesaj gönderildi, 4 mesaj gönderilmedi', '0 messages sent, 4 messages not sent'],
+    ['1 mesaj gönderildi, 1 mesaj gönderilmedi', '1 message sent, 1 message not sent'], ['Mesaj gönderildi', 'Message sent'],
+    ['Mesaj gönderilmedi; yalnızca deneme olarak kaydedildi.', 'Message not sent; it was only recorded as a test.'], ['Mesaj gönderilemedi.', 'The message could not be sent.']
+  ]) assert.equal(WebDil.metin(tr), en, tr);
+});

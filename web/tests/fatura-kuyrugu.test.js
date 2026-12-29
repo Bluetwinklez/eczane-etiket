@@ -25,6 +25,7 @@ const { sunucuBaslat, girisliIstemci } = require('./helpers');
 const app = require('../server/app');
 const { db } = require('../server/db');
 const K = require('../server/faturaKuyrugu');
+const FB = require('../server/faturaBelge');
 const { TABLO_SIRASI } = require('../server/yedek');
 
 const WEB_KOK = path.join(__dirname, '..');
@@ -395,6 +396,35 @@ test('TEST 4 ve 11: yeniden başlatma ve yeniden gönderim ikinci fatura açmaz;
   assert.equal(faturaSayisi(), once + 3);
   assert.equal((await durum(eczaci, yarim)).is.durum, 'tamamlandi');
   assert.equal(kuyrukDosyalari().filter((d) => d.startsWith(`i${yarim}`)).length, 0);
+});
+
+test('taslak hazırlanırken iptal edilen yükleme fatura açmaz, belgeleri geri gelmez', async () => {
+  // Birinde dosyalar iptalden önce okunmuştur (PDF işlenirken), birinde iptal dosyayı da silmiştir
+  const pdf = await pdfYap([tekSayfa('DNM2026170000071').split('\n')]);
+  const pdfOku = FB.pdfOku;
+  for (const [veri, ek, okurken] of [[pdf, {}, true], [jpeg(), { ocr_metin: tekSayfa('DNM2026170000072') }, false]]) {
+    const once = faturaSayisi();
+    let isId;
+    let iptal = null;
+    K.kancalar.taslaktanOnce = async (grup) => {
+      isId = grup.is_id;
+      const iptalEt = async () => { iptal ??= await eczaci.del(`/api/faturalar/kuyruk/${isId}`); };
+      if (!okurken) return iptalEt();
+      FB.pdfOku = async (v) => { const r = await pdfOku(v); await iptalEt(); return r; };
+    };
+    try {
+      await isAcVeGonder(eczaci, 'ayri', [{ veri, ek }]);
+    } finally {
+      K.kancalar.taslaktanOnce = null;
+      FB.pdfOku = pdfOku;
+    }
+    assert.equal(iptal?.status, 200, JSON.stringify(iptal?.data));
+    assert.equal(faturaSayisi(), once);
+    const d = await durum(eczaci, isId);
+    assert.equal(d.is.durum, 'iptal');
+    assert.deepEqual(d.belgeler.map((b) => b.durum), ['cikarildi']);
+    assert.ok(d.gruplar.every((g) => !['taslak', 'hata'].includes(g.durum)), JSON.stringify(d.gruplar));
+  }
 });
 
 test('yetki ve şube sınırı: kasiyer kuyruğa erişemez, başka şube işi göremez', async () => {

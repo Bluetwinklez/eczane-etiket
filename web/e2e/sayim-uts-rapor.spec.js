@@ -93,3 +93,46 @@ test('adedi elle yazılan cihaz ÜTS karşılaştırmasında "lot okunmadı" not
   await expect(satir.getByRole('cell').nth(3)).toHaveText('10');
   await expect(sonuc.getByText(/ÜTS’de var, sayımda yok · 0/)).toBeVisible();
 });
+
+test('çelişen seri satırları dosya sırasından bağımsız reddedilir ve geçerli sonuç kalır', async ({ page, eczam }) => {
+  const hatalar = [];
+  page.on('pageerror', (e) => hatalar.push(e.message));
+  await girisYap(page.request, eczam);
+  const urun = await page.request.post(eczam.base + '/api/ilaclar', { data: { ad: 'Deneme Seri Cihaz', barkod: CIHAZ, urun_tipi: 'medikal', alis_fiyati: 10, satis_fiyati: 15 } });
+  expect(urun.status(), await urun.text()).toBe(201);
+  const sayim = await (await page.request.post(eczam.base + '/api/sayimlar', { data: { tur: 'karekod' } })).json();
+  const url = `${eczam.base}/api/sayimlar/${sayim.id}/uts-karsilastir`;
+  expect((await page.request.post(`${eczam.base}/api/raf-sayim/${sayim.id}/okumalar`, { data: {
+    bolum: { istemci_id: randomUUID(), ad: 'Cihaz dolabı', durum: 'bitti' },
+    okumalar: [{ id: randomUUID(), ham: kod(CIHAZ, 'T1', 'L1') }]
+  } })).status()).toBe(200);
+  const ac = async () => {
+    await page.goto(eczam.base + '/#sayim');
+    await page.getByRole('button', { name: 'Devam Et' }).first().click();
+  };
+  await ac();
+  const bolum = page.locator('#sayim-uts');
+  await bolum.getByText('Tıbbi cihazları ÜTS stok dosyasıyla karşılaştır').click();
+  const sonuc = bolum.locator('#sayim-uts-sonuc');
+  const a = `${CIHAZ};T1;L1;1;31.01.2029`;
+  const b = `${CIHAZ};T1;L2;1;28.02.2029`;
+  const yukle = async (...satirlar) => {
+    const buffer = Buffer.from(['Ürün No;Seri No;Lot No;Adet;SKT', ...satirlar].join('\n'));
+    await bolum.locator('#sayim-uts-dosya').setInputFiles({ name: 'uts.csv', mimeType: 'text/csv', buffer });
+    const [r] = await Promise.all([page.waitForResponse((r) => r.url() === url && r.request().method() === 'POST'),
+      bolum.getByRole('button', { name: 'Karşılaştır' }).click()]);
+    return r;
+  };
+  expect((await yukle(a, a)).status()).toBe(200);
+  await expect(sonuc.getByText('Eşleşen · 1')).toBeVisible();
+  const ilk = await (await page.request.get(url)).json();
+  for (const satirlar of [[a, b], [b, a]]) {
+    expect((await yukle(...satirlar)).status()).toBe(400);
+    await expect(page.getByText(/aynı ürün ve seri için çelişen lot veya SKT/).last()).toBeVisible();
+    expect(await (await page.request.get(url)).json()).toEqual(ilk);
+  }
+  await page.reload();
+  await ac();
+  await expect(sonuc.getByText('Eşleşen · 1')).toBeVisible();
+  expect(hatalar).toEqual([]);
+});

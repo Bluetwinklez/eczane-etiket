@@ -125,8 +125,7 @@ const ZINCIR_ISKONTO = /(?<=^|[\s(,;])(?:[İIıi]SK(?:ONTO)?\.?\s*[:=]?\s*)?%\s*
 function zincirIskontoCoz(ilk, devam) {
   const oranlar = [ilk, ...devam.match(/\d+(?:[.,]\d+)?/g)].map((x) => sayiCoz(x));
   if (oranlar.some((o) => o === null || o < 0 || o >= 100)) return null;
-  const kalan = oranlar.reduce((c, o) => c * (1 - o / 100), 1);
-  return { oranlar, birlesik: Math.round((1 - kalan) * 1e6) / 1e4 };
+  return { oranlar, birlesik: SH.birlesikOran(oranlar) };
 }
 
 const BELGE_TIPI_ETIKET = '(?:BELGE|FATURA)\\s*(?:T[İI]P[İI]|T[ÜU]R[ÜU])\\s*(?:[:=-]\\s*|\\s+)';
@@ -1325,7 +1324,7 @@ const ZINCIR_HUCRESI = /^\d{1,2}(?:[.,]\d+)?(?:\+\d{1,2}(?:[.,]\d+)?)+$/;
 function zincirOrani(tok) {
   const oranlar = tok.split('+').map((x) => sayiCoz(x));
   if (oranlar.some((o) => o === null || o < 0 || o >= 100)) return null;
-  return Math.round((1 - oranlar.reduce((k, o) => k * (1 - o / 100), 1)) * 10000) / 100;
+  return SH.birlesikOran(oranlar);
 }
 function toptanciBaslikMi(satir) {
   const k = katla(satir);
@@ -2828,6 +2827,14 @@ function metindenFaturaCoz(metin, qr = null, secenek = {}) {
       }
     }
   }
+  // Başlıkta satır tutarı sütunu yoksa sondaki sayı KDV tutarıdır; adet × fiyat doğrulamadıkça tutar sayılmaz
+  if (cozum.some((s) => SH.tutarSutunuYok(SH.baslikDuzelt(s))) && !cozum.some((s) => SH.esnekSutunlar(SH.baslikDuzelt(s)))) {
+    for (const k of kalemlerHam) {
+      if (k.tutar === null || satirTutariUyusuyor(k)) continue;
+      Object.assign(k, { tutar: null, kdv_tutari: null });
+      k._meta.belirsiz.push('tutar', 'kdv_tutari');
+    }
+  }
   celiskiliMiktariBosalt(kalemlerHam, kalemSatirlari, cozum);
 
   belgeParaOnEkleriniCoz(baslikHam, paraCozum, dolu, kalemlerHam);
@@ -3089,7 +3096,7 @@ function alanKaynaklari(sonuc, { yol, konumlar = null, ozgunBelgeId = null } = {
       for (const d of meta.duzeltilen.filter((x) => x.alan === alan)) gerekceler.push(`OCR harf/rakam düzeltmesi: "${d.ham}" → ${d.yeni}`);
       if (meta.adet_hesap && alan === 'miktar' && deger !== null) gerekceler.push('Miktar okunamadı; satır tutarı ÷ net birim fiyattan hesaplandı');
       if (meta.kdv_dahil && ['birim_fiyat', 'tutar', 'kdv_tutari'].includes(alan)) gerekceler.push(`KDV dahil sütun KDV hariç değere çevrildi (%${kalem.kdv_orani}); belgedeki birim ${lira(meta.kdv_dahil.birim_fiyat)}, tutar ${lira(meta.kdv_dahil.tutar)}`);
-      else if (meta.hesaplanan.includes(alan)) gerekceler.push('Belgede ayrı sütun yok; KDV oranı ve satır tutarından hesaplandı');
+      else if (meta.hesaplanan.includes(alan)) gerekceler.push(`Belgede ayrı sütun yok; ${alan === 'kdv_orani' ? 'KDV tutarı' : 'KDV oranı'} ve satır tutarından hesaplandı`);
       if (meta.atama_belirsiz && ['birim_fiyat', 'kdv_tutari'].includes(alan)) gerekceler.push('Sayı sütunlarının sırası kesinleşmedi; belgeyle karşılaştırın');
       if (meta.net_fiyat && alan === 'birim_fiyat') gerekceler.push(`Birim fiyat iskontolu (net) alındı: DSF ${lira(meta.net_fiyat.dsf)} − iskonto ${lira(meta.net_fiyat.iskonto)}`);
       if (meta.atlanan && ['birim_fiyat', 'kdv_tutari'].includes(alan)) gerekceler.push(`Okunamayan sütun yok sayıldı: ${meta.atlanan.join(' ')}`);

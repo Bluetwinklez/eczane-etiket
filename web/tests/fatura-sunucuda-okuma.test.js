@@ -417,7 +417,7 @@ async function sahteSurec(t, govde) {
     process.on('disconnect', () => process.exit(0));
     process.on('message', ({ id }) => { (${govde})({ kacinci, yanitla: (sonuc) => process.send({ id, sonuc }) }); });`);
   const eski = { ...Isi._ayar };
-  Object.assign(Isi._ayar, { surecDosyasi: dosya, yenidenDenemeMs: 50, bellekYoklamaMs: 50, bosBellek: () => 8e9 });
+  Object.assign(Isi._ayar, { surecDosyasi: dosya, yenidenDenemeMs: 50, yenidenOkumaMs: [], bellekYoklamaMs: 50, bosBellek: () => 8e9 });
   t.after(async () => {
     await surecBitir();
     Object.assign(Isi._ayar, eski);
@@ -455,6 +455,62 @@ test('OCR süreci iki kez çökerse fatura nedenle kapanır, sıradaki fatura ok
   assert.match(f.uyarilar[0], /iki denemede de yarıda kapandı.*yeniden çekip gönderin/);
   assert.equal((await bitince(ikinci.id)).fatura_no, 'DEN2026000000302');
   assert.equal(surec.acilis(), 3);
+});
+
+const CALISMADI = JSON.stringify({ metin: '', bos: [], hatali: [1], yenidenDene: true });
+
+test('bellek darlığında okunamayan fotoğraf okunuyor kalır, sıradakini bekletmeden sonra yeniden denenir', async (t) => {
+  delete app.locals.faturaSayfaOcr;
+  for (const [n, bozuk] of [[4100, `yanitla(${CALISMADI})`], [4200, 'process.abort()']]) {
+    await t.test(bozuk.slice(0, 7), async (t2) => {
+      await sahteSurec(t2, `({ kacinci, yanitla }) => { globalThis.sira = (globalThis.sira || 0) + 1; if (kacinci <= 2) ${bozuk}; else yanitla(JSON.parse(${JSON.stringify(JSON.stringify({ metin: metin('DEN202600000NUMARA').join('\n'), bos: [], hatali: [] }))}.replaceAll('NUMARA', ${n} + kacinci * 10 + globalThis.sira))); }`);
+      Isi._ayar.yenidenOkumaMs = [1500];
+      const ilk = await gonder();
+      const ikinci = await gonder();
+      assert.equal((await bitince(ikinci.id)).fatura_no, `DEN202600000${n + 31}`);
+      const ara = (await eczaci.get(`/api/faturalar/${ilk.id}`)).data;
+      assert.equal(ara.durum, 'okunuyor');
+      assert.match(ara.okuma_notu, /bellek az olabilir.*yeniden denenecek/);
+      assert.equal(db.prepare('SELECT COUNT(*) AS n FROM fatura_okuma_kayitlari WHERE fatura_id = ?').get(ilk.id).n, 0);
+      const f = await bitince(ilk.id);
+      assert.deepEqual([f.fatura_no, f.okuyan, f.okuma_notu], [`DEN202600000${n + 32}`, 'yerel-ocr', null]);
+    });
+  }
+});
+
+test('denemeler bitince neden belleği de anar; yazısız fotoğraf hiç bekletilmez', async (t) => {
+  delete app.locals.faturaSayfaOcr;
+  const surec = await sahteSurec(t, `({ yanitla }) => yanitla(${CALISMADI})`);
+  Isi._ayar.yenidenOkumaMs = [30, 60];
+  const f = await bitince((await gonder()).id);
+  assert.deepEqual([f.durum, f.okuyan, surec.acilis()], ['bekliyor', null, 6]);
+  assert.match(f.uyarilar[0], /belleği yetmemiş olabilir/);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM fatura_okuma_kayitlari WHERE fatura_id = ?').get(f.id).n, 1);
+
+  const bos = await sahteSurec(t, "({ yanitla }) => yanitla({ metin: '', bos: [1], hatali: [] })");
+  Isi._ayar.yenidenOkumaMs = [600000];
+  const b = await bitince((await gonder()).id);
+  assert.match(b.uyarilar[0], /okunabilir yazı bulunamadı/);
+  assert.equal(bos.acilis(), 1);
+});
+
+test('yeniden açılış: sırasını bekleyen okuma sürer ve çökme sayılmaz; okunurken yarıda kalan ikinci kezde kapanır', async (t) => {
+  delete app.locals.faturaSayfaOcr;
+  await sahteSurec(t, `({ kacinci, yanitla }) => yanitla(JSON.parse(${JSON.stringify(JSON.stringify({ metin: metin('DEN2026000004301').join('\n'), bos: [], hatali: [] }))}))`);
+  Isi._ayar.yenidenOkumaMs = [30, 300];
+  const ekle = (okuyan) => {
+    const id = Number(db.prepare("INSERT INTO faturalar (sube_id, kullanici_id, kaynak, durum, okuyan, sayfa_sayisi) VALUES (1, 2, 'foto', 'okunuyor', ?, 1)").run(okuyan).lastInsertRowid);
+    const k = path.join(process.env.ECZAM_FATURA_KLASORU, String(id));
+    fs.mkdirSync(k, { recursive: true });
+    fs.writeFileSync(path.join(k, '1.jpg'), Buffer.from(foto().split(',')[1], 'base64'));
+    return id;
+  };
+  const bekleyen = ekle('sunucu-ocr+yeniden+deneme2+bekler');
+  const ikinci = ekle('sunucu-ocr+yeniden+deneme1');
+  Faturalar.yerelOkumalariSurdur();
+  assert.equal(satir(bekleyen).okuyan, 'sunucu-ocr+yeniden+deneme2+bekler');
+  assert.match(satir(ikinci).uyarilar, /iki kez yarıda kaldı/);
+  assert.equal((await bitince(bekleyen)).fatura_no, 'DEN2026000004301');
 });
 
 test('bilgisayarda bellek azsa süreç açılmaz, fatura sırada bekler; bellek açılınca okunur, hiç açılmazsa neden yazar', async (t) => {

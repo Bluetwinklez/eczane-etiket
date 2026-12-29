@@ -68,3 +68,49 @@ test('müşteri araması Türkçe büyük/küçük harfe duyarsız; hızlı tuş
   assert.ok(hizli.length >= 5);
   assert.ok(hizli.every((i) => i.hizli_tus === 1));
 });
+
+test('müşteri araması Türkçe harfsiz yazımı, ters kelime sırasını ve telefonun her yazılışını bulur', async () => {
+  const yap = async (ad_soyad, telefon) => (await admin.post('/api/musteriler', { ad_soyad, telefon })).data.id;
+  const sukru = await yap('Şükrü Deneme Işık', '0532 111 22 33');
+  const irem = await yap('İREM ÇAĞLAR', '+90 (533) 222 33 44');
+  const ogut = await yap('Ali Öğüt', '0544-765-43-21');
+  const bul = async (q, istemci = kasiyer) => (await istemci.get('/api/musteriler?q=' + encodeURIComponent(q))).data.map((m) => m.id);
+  for (const q of ['sukru', 'SUKRU', 'isik', 'ISIK', 'ışık şükrü', 'isik sukru', 'şükrü işık', '05321112233', '5321112233', '+90 532 111', '905321112233', '532 111', '0532', '111 22']) {
+    assert.ok((await bul(q)).includes(sukru), q);
+  }
+  for (const q of ['irem', 'IREM', 'caglar', '0533 222', '05332223344', '5332223344', '(533) 222']) assert.ok((await bul(q)).includes(irem), q);
+  assert.ok((await bul('ogut')).includes(ogut));
+  assert.ok((await bul('05447654321')).includes(ogut));
+  assert.deepEqual(await bul('sukru caglar'), [], 'yazılan her kelime adda geçmeli');
+  assert.deepEqual(await bul('sukru 0532111'), []);
+  assert.deepEqual(await bul('zzz 532'), [], 'ad araması telefona bakmaz');
+  assert.deepEqual(await bul('%'), []);
+  assert.deepEqual(await bul('_'), []);
+  const sayfali = (await admin.get('/api/musteriler/segmentler?sayfali=1&limit=100&offset=0&q=' + encodeURIComponent('isik sukru'))).data;
+  const bulunanlar = sayfali.musteriler.map((m) => m.id);
+  assert.ok(bulunanlar.includes(sukru) && !bulunanlar.includes(irem), 'segment araması da aynı kuralı kullanır');
+  const telefonla = (await admin.get('/api/musteriler/segmentler?sayfali=1&limit=100&offset=0&q=05332223344')).data;
+  assert.deepEqual(telefonla.musteriler.map((m) => m.id), [irem]);
+});
+
+test('veresiye listelerindeki ad süzgeci de Türkçe harfsiz yazımı ve ters sırayı bulur', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  for (const dosya of ['js/views/veresiye.js', 'mobil/mobil-islemler.js']) {
+    const kod = fs.readFileSync(path.join(__dirname, '..', 'public', dosya), 'utf8');
+    const tanim = /const adUyar = [\s\S]*?\n {6,10}\};/.exec(kod);
+    assert.ok(tanim, dosya);
+    const adUyar = new Function(`${tanim[0]}; return adUyar;`)();
+    for (const q of ['', 'sukru', 'ISIK', 'isik sukru', 'ŞÜKRÜ']) assert.equal(adUyar('Şükrü Işık', q), true, `${dosya} ${q}`);
+    assert.equal(adUyar('Şükrü Işık', 'sukru kaya'), false, dosya);
+  }
+});
+
+test('müşteri telefonu ve e-postası kırpılarak saklanır; boş kalan alan null olur', async () => {
+  const m = (await admin.post('/api/musteriler', { ad_soyad: 'Kırpma Deneme', telefon: ' 0532 999 88 77 ', email: ' a@b.co ' })).data;
+  assert.equal(m.telefon, '0532 999 88 77');
+  assert.equal(m.email, 'a@b.co');
+  const bos = (await admin.put(`/api/musteriler/${m.id}`, { ad_soyad: 'Kırpma Deneme', telefon: '   ', email: '   ' })).data;
+  assert.equal(bos.telefon, null);
+  assert.equal(bos.email, null);
+});

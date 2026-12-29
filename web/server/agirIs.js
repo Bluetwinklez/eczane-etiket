@@ -51,7 +51,7 @@ function depoKarsilastirmaHesapla(baglanti, subeId, aralik = {}, secenekler) {
     .prepare(
       `SELECT mkk.ilac_id, i.ad, COALESCE(t.firma_adi, 'Belirtilmemiş') AS tedarikci, COALESCE(mk.fatura_tarihi, date(mk.tarih)) AS tarih,
               mkk.adet, mkk.mf, mkk.birim_maliyet,
-              NULL AS birim_fiyat, NULL AS iskonto_orani, NULL AS kdv_orani, NULL AS kdv_tutari, NULL AS tutar,
+              mkk.alis_fiyati AS birim_fiyat, NULL AS iskonto_orani, NULL AS kdv_orani, NULL AS kdv_tutari, NULL AS tutar,
               0 AS kaynak_sira, mk.id AS kaynak_id, mkk.id AS satir_id, NULL AS belge_id, NULL AS belge_iskontosu, NULL AS belge_kaynagi
        FROM mal_kabul_kalemleri mkk JOIN mal_kabulleri mk ON mk.id = mkk.mal_kabul_id JOIN ilaclar i ON i.id = mkk.ilac_id
        LEFT JOIN tedarikciler t ON t.id = mk.tedarikci_id
@@ -103,7 +103,8 @@ function depoKarsilastirmaHesapla(baglanti, subeId, aralik = {}, secenekler) {
         tutarKurus = hizliKurus(m.kdv_dahil);
       }
     } else {
-      tutarKurus = hizliKurus(birimMaliyet * (r.adet + (r.mf || 0)));
+      // Birim maliyet kuruşa yuvarlıdır; tutar satırın KDV dahil fiyatından gelir
+      tutarKurus = hizliKurus(r.birim_fiyat * r.adet);
     }
     if (tutarKurus === null) continue;
     let u = urunler.get(r.ilac_id);

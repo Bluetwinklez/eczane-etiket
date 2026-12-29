@@ -508,7 +508,7 @@ router.get('/stok-degeri', (req, res) => {
   ]);
 });
 
-// 17. Personel satis performans raporu
+// 17. Personel satis performans raporu: calisanin yaptigi satisi olcer, iadeler dusulmez (basliklar "iade oncesi" der)
 function personelPerformansi(subeId, baslangic, bitis) {
   const { kosul, params } = tarihFiltresi(baslangic, bitis);
   let sql = `
@@ -531,7 +531,7 @@ function personelPerformansi(subeId, baslangic, bitis) {
     )
     SELECT u.ad_soyad AS personel, u.rol,
            COUNT(*) AS satis_adedi,
-           SUM(s.toplam_tutar) AS toplam_ciro,
+           ROUND(SUM(s.toplam_tutar), 2) AS toplam_ciro,
            ROUND(AVG(s.toplam_tutar), 2) AS ortalama_sepet,
            ROUND(SUM(s.brut_kar), 2) AS brut_kar,
            SUM(s.oneri_adedi) AS oneri_adedi,
@@ -551,10 +551,10 @@ router.get('/personel-performans', (req, res) => {
     { alan: 'personel', baslik: 'Personel' },
     { alan: 'rol', baslik: 'Rol' },
     { alan: 'satis_adedi', baslik: 'Satış Adedi' },
-    { alan: 'toplam_ciro', baslik: 'Toplam Ciro (TL)' },
+    { alan: 'toplam_ciro', baslik: 'İade Öncesi Ciro (TL)' },
     { alan: 'ortalama_sepet', baslik: 'Ortalama Sepet (TL)' },
     { alan: 'sepet_kalem', baslik: 'Sepet Başına Ürün' },
-    { alan: 'brut_kar', baslik: 'Brüt Kâr (TL)' },
+    { alan: 'brut_kar', baslik: 'İade Öncesi Brüt Kâr (TL)' },
     { alan: 'oneri_adedi', baslik: 'Öneriden Satılan Ürün' },
     { alan: 'oneri_cirosu', baslik: 'Öneri Cirosu (TL)' }
   ]);
@@ -695,14 +695,31 @@ router.get('/urun-tipi', (req, res) => {
     sql += ' AND sa.sube_id = ?';
     params.push(subeId);
   }
-  sql += ' GROUP BY urun_tipi ORDER BY toplam_ciro DESC';
+  const satislar = db.prepare(sql + ' GROUP BY 1').all(...params);
 
-  const rows = db.prepare(sql).all(...params);
+  // Iade ciroyu azaltir; stoga alinan urunun maliyeti geri kazanilir, adet sifirin altina inmez (urun-kar ile ayni kural)
+  const iade = tarihFiltresi(req.query.baslangic, req.query.bitis);
+  let iadeSql = `
+    SELECT COALESCE(il.urun_tipi, 'ilac') AS urun_tipi, SUM(ik.adet) AS toplam_adet, SUM(ik.tutar) AS toplam_ciro,
+           SUM(ik.tutar - CASE WHEN i.stoga_alindi = 1 THEN ik.alis_fiyati * ik.adet ELSE 0 END) AS brut_kar
+    FROM iade_kalemleri ik JOIN iadeler i ON i.id = ik.iade_id JOIN ilaclar il ON il.id = ik.ilac_id
+    WHERE 1=1 ${iadeKosulu(iade.kosul)}`;
+  if (subeId) (iadeSql += ' AND i.sube_id = ?'), iade.params.push(subeId);
+  const tipler = new Map(satislar.map((r) => [r.urun_tipi, r]));
+  for (const i of db.prepare(iadeSql + ' GROUP BY 1').all(...iade.params)) {
+    const r = tipler.get(i.urun_tipi) || { urun_tipi: i.urun_tipi, toplam_adet: 0, toplam_ciro: 0, brut_kar: 0 };
+    tipler.set(i.urun_tipi, {
+      ...r, toplam_adet: Math.max(0, r.toplam_adet - i.toplam_adet), toplam_ciro: r.toplam_ciro - i.toplam_ciro, brut_kar: r.brut_kar - i.brut_kar
+    });
+  }
+  const rows = [...tipler.values()].sort((a, b) => b.toplam_ciro - a.toplam_ciro);
   const toplamCiro = rows.reduce((t, r) => t + r.toplam_ciro, 0);
   const sonuc = rows.map((r) => ({
     ...r,
+    toplam_ciro: r2(r.toplam_ciro),
+    brut_kar: r2(r.brut_kar),
     urun_tipi_adi: URUN_TIPLERI[r.urun_tipi] || r.urun_tipi,
-    ciro_payi: toplamCiro ? Math.round((r.toplam_ciro / toplamCiro) * 1000) / 10 : 0
+    ciro_payi: toplamCiro > 0.005 ? Math.round((r.toplam_ciro / toplamCiro) * 1000) / 10 : 0
   }));
 
   cikisYap(req, res, 'urun-tipi-raporu', 'Ürün Tipi Bazında Satış', sonuc, [
@@ -976,7 +993,7 @@ router.get('/iadeler', (req, res) => {
   const subeId = resolveSubeId(req, req.query.sube_id);
   const { kosul, params } = tarihFiltresi(req.query.baslangic, req.query.bitis);
   let sql = `
-    SELECT i.id, i.tarih, i.satis_id, i.toplam_tutar, i.odeme_tipi, i.neden,
+    SELECT i.id, i.tarih, i.satis_id, i.toplam_tutar, i.nakit_iade, i.odeme_tipi, i.neden,
            CASE WHEN i.satis_iptali = 1 THEN 'Satış iptali' ELSE 'İade' END AS tur,
            CASE WHEN i.stoga_alindi = 1 THEN 'Evet' ELSE 'Hayır' END AS stoga_alindi,
            u.ad_soyad AS kullanici_adi,
@@ -997,6 +1014,7 @@ router.get('/iadeler', (req, res) => {
     { alan: 'satis_id', baslik: 'Satış No' },
     { alan: 'urunler', baslik: 'Ürünler' },
     { alan: 'toplam_tutar', baslik: 'Tutar (TL)' },
+    { alan: 'nakit_iade', baslik: 'Veresiyeden Nakit Verilen (TL)' },
     { alan: 'odeme_tipi', baslik: 'Ödeme' },
     { alan: 'stoga_alindi', baslik: 'Stoğa Alındı' },
     { alan: 'neden', baslik: 'Neden' },

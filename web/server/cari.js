@@ -1,4 +1,5 @@
 const { db } = require('./db');
+const { sqlYerelGun } = require('./zaman');
 
 function yuvarla(n) {
   return Math.round(n * 100) / 100;
@@ -45,6 +46,31 @@ function musteriBakiyesi(musteriId) {
   return yuvarla(row.bakiye);
 }
 
+// Veresiye satışın iadesi önce müşterinin kalan borcundan düşer, borcu aşan kısım nakit geri verilir. Tahsilat satışa değil
+// hesaba yazıldığı için ölçü bütün şubelerdeki toplam borçtur; eksi bakiye borç sayılmaz.
+function veresiyeIadesi(musteriId, tutar) {
+  const kurus = Math.round(tutar * 100);
+  const borctan = Math.min(kurus, Math.max(0, Math.round(musteriBakiyesi(musteriId) * 100)));
+  return { borctan: borctan / 100, nakit: (kurus - borctan) / 100 };
+}
+
+// Veresiye iadesinde nakit geri verilenler, hesap dökümünde bilgi satırıdır: cari_hareketler'de yoktur, bakiyeyi değiştirmez
+const NAKIT_IADE = 'nakit_iade';
+function nakitIadeSatirlari(musteriId) {
+  return db
+    .prepare(
+      `SELECT NULL AS id, i.tarih, ${sqlYerelGun('i.tarih')} AS gun, '${NAKIT_IADE}' AS tip, i.nakit_iade AS tutar, NULL AS odeme_tipi, i.satis_id, i.sube_id, NULL AS ters_hareket_id,
+              'İade #' || i.id || ' (Satış #' || i.satis_id || CASE WHEN i.satis_iptali = 1 THEN ' iptali' ELSE '' END || ') nakit geri verildi' AS aciklama,
+              u.ad_soyad AS kullanici_adi, s.ad AS sube_adi
+       FROM iadeler i JOIN satislar sa ON sa.id = i.satis_id
+       LEFT JOIN kullanicilar u ON u.id = i.kullanici_id LEFT JOIN subeler s ON s.id = i.sube_id
+       WHERE sa.musteri_id = ? AND i.nakit_iade > 0 ORDER BY i.tarih, i.id`
+    )
+    .all(musteriId);
+}
+const nakitIadelerleBirlestir = (musteriId, hareketler) =>
+  [...hareketler, ...nakitIadeSatirlari(musteriId)].sort((a, b) => (a.tarih < b.tarih ? -1 : a.tarih > b.tarih ? 1 : 0));
+
 // Müşterilerin açık veresiye borcu: her müşteri ayrı netlenir, birinin alacağı ötekinin borcunu azaltmaz.
 // subeId verilirse müşterinin o şubedeki borcu, başka şubede yaptığı ödemeden sonra kalan toplam borcunu aşmaz.
 function veresiyeAlacagi(subeId = null) {
@@ -69,4 +95,4 @@ function cariHareketEkle({ musteri_id, sube_id, tip, tutar, satis_id, odeme_tipi
   return Number(info.lastInsertRowid);
 }
 
-module.exports = { TAHSILAT_ODEMELERI, CEK_ODEMESI, gecerliTahsilat, alinanTahsilat, devirOdemesiDegil, tahsilatTarihi, gunlukTahsilat, musteriBakiyesi, veresiyeAlacagi, cariHareketEkle, yuvarla };
+module.exports = { TAHSILAT_ODEMELERI, CEK_ODEMESI, gecerliTahsilat, alinanTahsilat, devirOdemesiDegil, tahsilatTarihi, gunlukTahsilat, musteriBakiyesi, veresiyeIadesi, NAKIT_IADE, nakitIadelerleBirlestir, veresiyeAlacagi, cariHareketEkle, yuvarla };

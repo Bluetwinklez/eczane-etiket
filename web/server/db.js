@@ -25,7 +25,7 @@ const db = new Proxy(baseDb, { get(target, key) {
 
 // Sema surumu: tablo, sutun, dizin, gorunum, tetikleyici veya baslangic verisi degistiginde artirilir.
 // Mevcut veritabani ayni surumdeyse her acilista yuzlerce DDL ve tablo taramasi tekrarlanmaz.
-const SEMA_SURUMU = 41;
+const SEMA_SURUMU = 42;
 // WAL dosyası denetim noktasından sonra en çok 16 MiB'a kısaltılır (yalnız dosya veritabanında).
 if (dbPath !== ':memory:') baseDb.exec('PRAGMA journal_size_limit = 16777216');
 
@@ -1965,6 +1965,9 @@ sutunEkleGerekirse('satislar', 'sigorta_kurum_id', 'INTEGER REFERENCES sigorta_k
 sutunEkleGerekirse('satislar', 'sigorta_provizyon', 'TEXT');
 sutunEkleGerekirse('satislar', 'sigorta_tutari', 'REAL NOT NULL DEFAULT 0');
 sutunEkleGerekirse('iadeler', 'sigorta_tutari', 'REAL NOT NULL DEFAULT 0');
+// SEMA_SURUMU 42: veresiye satisin iadesinde borctan dusmeyip kasadan nakit geri verilen kisim (routes/iadeler.js).
+// Eski iadelerde 0'dir: onlarin tamami borctan dusulmustur.
+sutunEkleGerekirse('iadeler', 'nakit_iade', 'REAL NOT NULL DEFAULT 0');
 // Dovizli nakit tahsilat: musteri nakdi yabanci parayla oder, para ustu TL verilir.
 // Satis TL'dir; dovizin TL karsiligi (satistaki kurla) nakit icindedir, kasada ayrica doviz olarak beklenir.
 sutunEkleGerekirse('satislar', 'doviz_cinsi', 'TEXT');

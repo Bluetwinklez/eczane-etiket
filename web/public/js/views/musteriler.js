@@ -408,8 +408,9 @@
         if (kutla) {
           try {
             const b = await Api.post(`/api/musteriler/${kutla.dataset.kutla}/dogum-gunu-mesaji`, {});
-            UI.toast(b.durum === 'simule' ? 'Kutlama mesajı kaydedildi (SMS simülasyonu)' : 'Kutlama mesajı gönderildi', 'success');
-            kutla.disabled = true;
+            const gitti = b.durum === 'gonderildi';
+            UI.toast(gitti ? 'Kutlama mesajı gönderildi' : b.durum === 'hata' ? 'Mesaj gönderilemedi.' : 'Mesaj gönderilmedi; yalnızca deneme olarak kaydedildi.', gitti ? 'success' : b.durum === 'hata' ? 'error' : 'warning');
+            kutla.disabled = gitti;
           } catch (err) {
             UI.toast(err.message, 'error');
           }

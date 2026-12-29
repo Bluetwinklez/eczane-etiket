@@ -5,12 +5,18 @@
   const bugunMu = (t) => UI.bugun(new Date(String(t).replace(' ', 'T') + 'Z')) === UI.bugun();
 
   function iadeYontemiMetni(odemeTipi) {
-    if (odemeTipi === 'veresiye') return 'Tutar müşterinin veresiye borcundan düşülecek.';
+    if (odemeTipi === 'veresiye') return WebDil.t('Tutar önce müşterinin kalan veresiye borcundan düşülür; borcu aşan kısım kasadan nakit geri verilir.');
     if (odemeTipi === 'kredi_karti') return 'Tutar karta iade edilecek (POS üzerinden iade yapın).';
     if (odemeTipi === 'karma') return 'Bölünmüş ödeme: tutar satıştaki nakit/kart oranıyla iade edilir.';
     if (odemeTipi === 'sgk') return 'SGK satışı: iade tutarı SGK toplamından düşülür.';
     return 'Tutar kasadan nakit olarak ödenecek.';
   }
+
+  // Veresiye iadesi: borçtan düşen ve müşteriye verilecek nakit
+  const dagilimMetni = (borctan, nakit) => [
+    borctan > 0 && WebDil.t('Müşterinin veresiye borcundan {tutar} düşülür.', { tutar: UI.tl(borctan) }),
+    nakit > 0 && WebDil.t('Müşteriye nakit {tutar} geri verin.', { tutar: UI.tl(nakit) })
+  ].filter(Boolean).join(' ');
 
   async function iadeFormuAc(satisId, onTamamlandi) {
     let satis;
@@ -66,7 +72,8 @@
                 : ''
             }
             <p class="form-ipucu">${iadeYontemiMetni(satis.odeme_tipi)}</p>
-            <div class="cart-total"><span>İade Tutarı</span><span id="iade-toplam">0,00 TL</span></div>`
+            <div class="cart-total"><span>İade Tutarı</span><span id="iade-toplam">0,00 TL</span></div>
+            <p id="iade-dagilim" role="status"></p>`
           : '<div class="empty-state">Bu satışın iade edilebilir kalemi kalmadı.</div>'
       }
       <div class="modal-actions">
@@ -96,7 +103,12 @@
         kurus += Math.max(0, hedef - Math.round(k.iade_edilen_tutar * 100));
       });
       const el = modal.querySelector('#iade-toplam');
-      if (el) el.textContent = UI.tl(Math.min(kalanKurus, kurus) / 100);
+      const toplam = Math.min(kalanKurus, kurus);
+      if (el) el.textContent = UI.tl(toplam / 100);
+      if (el && satis.veresiye_borcu !== undefined) {
+        const borctan = Math.min(toplam, Math.round(satis.veresiye_borcu * 100));
+        modal.querySelector('#iade-dagilim').textContent = dagilimMetni(borctan / 100, (toplam - borctan) / 100);
+      }
     };
     modal.querySelectorAll('.iade-adet').forEach((inp) => inp.addEventListener('input', toplamGuncelle));
     modal.querySelector('[data-action="kapat"]').addEventListener('click', () => UI.closeModal(modal));
@@ -131,7 +143,7 @@
           UI.toast(
             cekP > 0 || sigP > 0
               ? `İade #${iade.id} kaydedildi: ${UI.tl(iade.toplam_tutar)}.${cekP > 0 ? ` ${UI.tl(cekP)} hediye çekine geri yüklendi.` : ''}${sigP > 0 ? ` ${UI.tl(sigP)} özel sigorta kurum payından düşüldü.` : ''} Müşteriye ${UI.tl(Math.round((iade.toplam_tutar - cekP - sigP) * 100) / 100)} ödeyin.`
-              : `İade #${iade.id} kaydedildi: ${UI.tl(iade.toplam_tutar)}`,
+              : `İade #${iade.id} kaydedildi: ${UI.tl(iade.toplam_tutar)}${satis.veresiye_borcu === undefined ? '' : `. ${dagilimMetni(Math.round((iade.toplam_tutar - iade.nakit_iade) * 100) / 100, iade.nakit_iade)}`}`,
             'success'
           );
           UI.closeModal(modal);
@@ -169,7 +181,7 @@
         <table><tbody>
           ${f.hediye_ceki_tutari > 0 ? satir('Hediye çekine geri yüklenen', UI.tl(f.hediye_ceki_tutari)) : ''}
           ${f.sigorta_tutari > 0 ? satir('Özel sigorta kurum payından düşülen', UI.tl(f.sigorta_tutari)) : ''}
-          ${f.odeme_tipi === 'veresiye' ? satir('Veresiye borcundan düşülen', UI.tl(f.musteriye_odenen)) : satir(`Geri verilen (${UI.esc(ODEME_ETIKETI[f.odeme_tipi] || f.odeme_tipi)})`, UI.tl(f.musteriye_odenen))}
+          ${f.odeme_tipi === 'veresiye' ? satir(WebDil.t('Veresiye borcundan düşülen'), UI.tl(f.borctan_dusulen)) + (f.nakit_iade > 0 ? satir(WebDil.t('Nakit geri verilen'), UI.tl(f.nakit_iade)) : '') : satir(`Geri verilen (${UI.esc(ODEME_ETIKETI[f.odeme_tipi] || f.odeme_tipi)})`, UI.tl(f.musteriye_odenen))}
         </tbody></table>
         ${f.neden ? `<p>Neden: ${UI.esc(f.neden)}</p>` : ''}
         <p>İşlemi yapan: ${UI.esc(f.kullanici_adi || '-')}</p>
@@ -307,7 +319,7 @@
                   <td>${UI.tarih(i.tarih)}</td>
                   <td>#${i.satis_id}${i.satis_iptali ? ` <span class="badge danger">${WebDil.t('İptal')}</span>` : ''}</td>
                   <td>${UI.esc(i.urunler || '-')}</td>
-                  <td class="num">${UI.tl(i.toplam_tutar)}</td>
+                  <td class="num">${UI.tl(i.toplam_tutar)}${i.nakit_iade > 0 ? `<br /><small>${WebDil.t('Nakit geri verilen')}: ${UI.tl(i.nakit_iade)}</small>` : ''}</td>
                   <td>${i.stoga_alindi ? '<span class="badge ok">Stoğa alındı</span>' : '<span class="badge warn">Stoğa alınmadı</span>'}</td>
                   <td>${UI.esc(i.neden || '-')}</td>
                   <td>${UI.esc(i.kullanici_adi || '-')}</td>

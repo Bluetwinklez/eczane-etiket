@@ -249,7 +249,8 @@ router.post('/:id/faturaya-bagla', faturaYetki('stok_aktar'), baslikKontrolu, (r
     }
     const { kod, veri } = faturayaBagla({
       kabulId, faturaId, subeId: req.user.sube_id, kullanici: req.user, revizyon: rev.revizyon, tedarikciId,
-      alisGuncelle: req.body.alis_fiyati_guncelle !== false, dususOnay: req.body.alis_dususu_onay, fazlaOnay: req.body.fazla_onay === true
+      alisGuncelle: req.body.alis_fiyati_guncelle !== false, dususOnay: req.body.alis_dususu_onay, fazlaOnay: req.body.fazla_onay === true,
+      mukerrerOnay: req.body.mukerrer_onay === true
     });
     if (kod !== 200 || veri.tekrar) return res.status(kod).json(veri);
     const f = db.prepare('SELECT * FROM faturalar WHERE id = ? AND sube_id = ?').get(faturaId, req.user.sube_id);
@@ -897,6 +898,8 @@ function kabulKaydet(req) {
     const faturasiz = faturasizKabulBul(subeId, tedarikciId, hazir.map((k) => ({ ilac_id: k.ilac.id, adet: k.adet, mf: k.mf })));
     if (faturasiz?.tam) return yanit(409, { error: faturasiz.uyari, kod: 'faturasiz_kabul_var', faturasiz_kabul: faturasiz.id, tarih: faturasiz.tarih });
   }
+  const elleBorc = toplam > 0 ? require('../odemeSekliServis').elleBorcDenetle({ fatura, belgeNo, tedarikciId, subeId, istek: req.body }) : null;
+  if (elleBorc) return yanit(elleBorc.kod, elleBorc.veri);
   // Peşin faturanın ödemesi borçla birlikte yazılacak: para kasadan mı çıktı, ekran başındaki kullanıcıya sorulur
   const pesinSorusu = tedarikciId ? require('../odemeSekliServis').pesinKaynakDenetle({ fatura, tutar: toplam, subeId, istek: req.body }) : null;
   if (pesinSorusu) return yanit(pesinSorusu.kod, pesinSorusu.veri);

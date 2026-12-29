@@ -165,6 +165,7 @@ test('SMS: Netgsm ayarliysa gercekten gonderilir, hata kodu kaydedilir; telefon 
     const r2 = (await kasiyer.post(`/api/istekler/${ist2.id}/haber-ver`, { kanal: 'sms' })).data;
     assert.equal(r2.bildirim.durum, 'hata');
     assert.match(r2.bildirim.hata_mesaji, /şifre hatalı/);
+    assert.equal(r2.istek.durum, 'bekliyor', 'gitmeyen mesaj haber verildi sayılmaz');
 
     cevap = '00 1';
     assert.equal((await admin.post('/api/sistem/sms-test', { telefon: '05551112233' })).status, 200);

@@ -124,3 +124,93 @@ test('ürün adındaki sayılar adet ya da fiyat sanılmaz', () => {
     }
   }
 });
+
+// Bütün belgede satır hatası arayan örnekler: [ad, miktar, birim fiyat, iskonto, KDV oranı, KDV tutarı, tutar]
+const sayilar = (r) => r.kalemler.map((k) => [k.urun_adi, k.miktar, k.birim_fiyat, k.iskonto_orani, k.kdv_orani, k.kdv_tutari, k.tutar]);
+const topla = (haric, kdv) => [`Ara Toplam ${haric}`, `KDV ${kdv}`];
+const cozumle = (...s) => metindenFaturaCoz(['ORNEK ECZA DEPOSU A.S.', 'Fatura No: ABC2026000000123', 'Fatura Tarihi: 10.12.2026', ...s].join('\n'));
+const SADE = 'Ürün Adı Miktar Birim Fiyat KDV Tutar';
+const ISKONTOLU = 'Ürün Adı Miktar Birim Fiyat İskonto KDV Tutar';
+
+test('zincir iskonto yuvarlanmadan hesaba girer; satır sonraki denetimlerde de tutar', () => {
+  const ikinci = 'DENEMOL TABLET 5 100,00 0 10 500,00';
+  for (const [ad, ust, satir, beklenen, kdvHaric, kdv] of [
+    ['üç adım', ISKONTOLU, 'ORNEKOL TABLET 10 100,00 10+5+5 10 812,25', [10, 100, 18.775, 10, 81.23, 812.25], '1.312,25', '131,23'],
+    ['büyük tutar', ISKONTOLU, 'ORNEKOL TABLET 10 1.000,00 10+5+5 10 8.122,50', [10, 1000, 18.775, 10, 812.25, 8122.5], '8.622,50', '862,25'],
+    ['kesirli oranlar', ISKONTOLU, 'ORNEKOL TABLET 100 1.000,00 12,5+7,5+2,5 10 78.914,06', [100, 1000, 21.0859, 10, 7891.41, 78914.06], '79.414,06', '7.941,41'],
+    ['yüzdeli', 'Ürün Adı Miktar Birim Fiyat İsk.% KDV% Tutar', 'ORNEKOL TABLET 10 1.000,00 %10+5+5 10 8.122,50', [10, 1000, 18.775, 10, 812.25, 8122.5], '8.622,50', '862,25']
+  ]) {
+    const r = cozumle(ust, satir, ikinci, ...topla(kdvHaric, kdv));
+    assert.deepEqual(sayilar(r)[0], ['ORNEKOL TABLET', ...beklenen], ad);
+    assert.deepEqual(uyarilar(r), [], ad);
+  }
+  const depo = cozumle('PSF Miktar Ecz.Karı DSF İsk KDV Tutar', 'ORNEKOL TABLET', '1.500,00 10 25 1.000,00 10+5+5 10 8.122,50', ...topla('8.122,50', '812,25'));
+  assert.deepEqual(sayilar(depo), [['ORNEKOL TABLET', 10, 1000, 18.775, 10, 812.25, 8122.5]]);
+});
+
+test('"KDV Tutarı" başlığı KDV oranı ve tutar sütunu sanılmaz', () => {
+  const ust = 'Ürün Adı Miktar Birim Fiyat Tutar KDV Tutarı';
+  const r = cozumle(ust, 'ORNEKOL TABLET 2 50,00 100,00 10,00', 'DENEMOL TABLET 5 100,00 500,00 100,00', ...topla('600,00', '110,00'));
+  assert.deepEqual(sayilar(r), [['ORNEKOL TABLET', 2, 50, null, 10, 10, 100], ['DENEMOL TABLET', 5, 100, null, 20, 100, 500]]);
+  assert.deepEqual(uyarilar(r), []);
+  // Hiçbir yasal orana uymayan KDV tutarı yazılmaz
+  const bozuk = cozumle(ust, 'ORNEKOL TABLET 2 50,00 100,00 13,00', 'DENEMOL TABLET 5 100,00 500,00 50,00', ...topla('600,00', '60,00'));
+  assert.deepEqual(sayilar(bozuk)[0], ['ORNEKOL TABLET', 2, 50, null, null, null, 100]);
+  assert.ok(uyarilar(bozuk).some((u) => /1\. satır.*KDV/.test(u)));
+  // Satır tutarı sütunu yoksa sondaki KDV tutarı satır tutarı olmaz; iki ayrı sütunsa ("KDV" ve "Tutarı") hesap bunu gösterir
+  const tutarsiz = 'Ürün Adı Miktar Birim Fiyat KDV Tutarı';
+  const yok = cozumle(tutarsiz, 'ORNEKOL TABLET 2 50,00 10,00', 'DENEMOL TABLET 5 100,00 50,00', ...topla('600,00', '60,00'));
+  assert.deepEqual(sayilar(yok).map((k) => [k[1], k[2], k[6]]), [[2, 50, null], [5, 100, null]]);
+  assert.ok(uyarilar(yok).some((u) => /1\. satır.*tutar.*boş bırakıldı/.test(u)));
+  const iki = cozumle(tutarsiz, 'ORNEKOL TABLET 2 50,00 10 100,00', 'DENEMOL TABLET 5 100,00 10 500,00', ...topla('600,00', '60,00'));
+  assert.deepEqual(sayilar(iki).map((k) => [k[1], k[2], k[4], k[6]]), [[2, 50, 10, 100], [5, 100, 10, 500]]);
+});
+
+test('noktalı ya da parantezli sıra numarası atılır, "3. DERECE" gibi ad başı kalır', () => {
+  const adlar = (ust, ...ad) => cozumle(ust, ...ad.map((a) => `${a} 2 10,00 10 20,00`)).kalemler.map((k) => k.urun_adi);
+  assert.deepEqual(adlar(SADE, '1. ORNEKOL TABLET', '2. DENEMOL TABLET', '3. SAHTEOL TABLET'), ['ORNEKOL TABLET', 'DENEMOL TABLET', 'SAHTEOL TABLET']);
+  assert.deepEqual(adlar(SADE, '1) ORNEKOL TABLET', '2) DENEMOL TABLET'), ['ORNEKOL TABLET', 'DENEMOL TABLET']);
+  // İlk satırı okunamayan listede de noktalı sayılar birer artıyorsa sıradır
+  assert.deepEqual(adlar(SADE, '2. ORNEKOL TABLET', '3. DENEMOL TABLET'), ['ORNEKOL TABLET', 'DENEMOL TABLET']);
+  assert.deepEqual(adlar(SADE, 'ORNEKOL TABLET', 'DENEMOL TABLET', '3. DERECE ORNEK KREM'), ['ORNEKOL TABLET', 'DENEMOL TABLET', '3. DERECE ORNEK KREM']);
+  assert.deepEqual(adlar(`Sıra ${SADE}`, '1 ORNEKOL TABLET', 'B. DENEK SERINGE', '3 SAHTEOL TABLET'), ['ORNEKOL TABLET', 'B. DENEK SERINGE', 'SAHTEOL TABLET']);
+});
+
+test('eksi mal fazlası ve PSF alınmaz, uyarıyla boş kalır', () => {
+  const mf = cozumle('Ürün Adı Miktar MF Birim Fiyat Tutar', 'ORNEKOL TABLET 5 -5 100,00 500,00', 'DENEMOL TABLET 5 1 100,00 500,00', ...topla('1.000,00', '100,00'));
+  assert.deepEqual(mf.kalemler.map((k) => k.mf), [null, 1]);
+  assert.ok(uyarilar(mf).some((u) => /1\. satır.*mal fazlası/.test(u)));
+  const psf = cozumle('Ürün Adı Miktar Birim Fiyat Tutar PSF', 'ORNEKOL TABLET 5 100,00 500,00 -120,00', 'DENEMOL TABLET 5 100,00 500,00 120,00', ...topla('1.000,00', '100,00'));
+  assert.deepEqual(psf.kalemler.map((k) => k.psf), [null, 120]);
+  assert.ok(uyarilar(psf).some((u) => /1\. satır.*PSF/.test(u)));
+});
+
+test('sıfır tutar harfli okunan adedi doğrulamaz', () => {
+  for (const [ust, satir] of [[ISKONTOLU, 'ORNEKOL TABLET l0 50,00 100 10 0,00'], [SADE, 'ORNEKOL TABLET l0 0,00 10 0,00']]) {
+    const r = cozumle(ust, satir, ust === SADE ? 'DENEMOL TABLET 5 100,00 10 500,00' : 'DENEMOL TABLET 5 100,00 0 10 500,00', ...topla('500,00', '50,00'));
+    assert.deepEqual([r.kalemler[0].urun_adi, r.kalemler[0].miktar, r.kalemler[0].tutar], ['ORNEKOL TABLET', null, 0]);
+    assert.ok(uyarilar(r).some((u) => /1\. satır.*miktar/.test(u)));
+  }
+  // Açık rakam sıfır tutarlı satırda da olduğu gibi kalır
+  assert.equal(cozumle(ISKONTOLU, 'ORNEKOL TABLET 10 50,00 100 10 0,00', 'DENEMOL TABLET 5 100,00 0 10 500,00').kalemler[0].miktar, 10);
+});
+
+test('hücresi eksik satırda adet ve birimi ürün adına karışmaz', () => {
+  const adlar = (satir) => cozumle(SADE, satir, 'DENEMOL TABLET 5 KUTU 100,00 10 500,00', ...topla('1.000,00', '100,00')).kalemler[0].urun_adi;
+  assert.equal(adlar('ORNEKOL 5 KUTU 100,00 499,00'), 'ORNEKOL');
+  assert.equal(adlar('ORNEKOL 20 AMPUL 100,00 499,00'), 'ORNEKOL 20 AMPUL');
+});
+
+test('tutarı yazılmayan fiş kaleminde açık okunan fiyat çelişkili sayılmaz', () => {
+  const r = cozumle('ORNEKOL TABLET', '3 AD x 54,20', 'DENEMOL TABLET', '2 AD x 10,00', '%10 20,00');
+  assert.deepEqual(sayilar(r)[0], ['ORNEKOL TABLET', 3, 54.2, null, null, null, null]);
+  assert.ok(uyarilar(r).some((u) => /1\. satır.*KDV oranı, tutar/.test(u)));
+});
+
+test('iki türlü okunabilen KDV oranında yazılı KDV tutarını veren aday kullanılır', () => {
+  const r = cozumle('ORNEKOL TABLET 2 50,00 10 t0,00 0,00 90,00', 'DENEMOL TABLET 5 100,00 20 10 40,00 400,00', ...topla('490,00', '40,00'));
+  assert.deepEqual(sayilar(r).map((k) => [k[0], k[1], k[2], k[3], k[4], k[6]]), [['ORNEKOL TABLET', 2, 50, 10, 0, 90], ['DENEMOL TABLET', 5, 100, 20, 10, 400]]);
+  // Sütun dizilişi iki türlü olsa da ikisi aynı oranı veriyorsa okunan sıfır oran kaybolmaz
+  const sifir = cozumle('ORNEKOL TABLET 2 50,00 t0,00 0,00 100,00', 'DENEMOL TABLET 5 100,00 0,00 0,00 500,00', ...topla('600,00', '0,00'));
+  assert.deepEqual(sifir.kalemler.map((k) => k.kdv_orani), [0, 0]);
+});

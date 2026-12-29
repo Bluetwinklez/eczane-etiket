@@ -12,23 +12,40 @@
   }
 
   let acilis;
-  async function idb(islem, kimlik, deger) {
-    acilis ??= new Promise((coz, reddet) => {
+  // Tarayıcı bağlantıyı arka planda kendiliğinden kapatabilir (iOS): kapanan bağlantı bırakılır, sonraki istek yenisini açar
+  function baglan() {
+    if (acilis) return acilis;
+    const bu = new Promise((coz, reddet) => {
       const istek = kok.indexedDB.open('eczam-mobil-fatura', 1);
       istek.onupgradeneeded = () => istek.result.createObjectStore('taslaklar');
       istek.onsuccess = () => {
         const vt = istek.result;
-        vt.onversionchange = () => { vt.close(); acilis = null; };
+        vt.onversionchange = () => { vt.close(); birak(bu); };
+        vt.onclose = () => birak(bu);
         coz(vt);
       };
       istek.onerror = () => reddet(istek.error);
-    }).catch((hata) => {
-      acilis = null;
-      throw hata;
     });
-    const vt = await acilis;
+    acilis = bu;
+    bu.catch(() => birak(bu));
+    return bu;
+  }
+  function birak(baglanti) { if (acilis === baglanti) acilis = null; }
+  async function islemAc(kip) {
+    for (let deneme = 1; ; deneme++) {
+      const baglanti = baglan();
+      const vt = await baglanti;
+      try {
+        return vt.transaction('taslaklar', kip);
+      } catch (hata) {
+        if (hata?.name !== 'InvalidStateError' || deneme > 1) throw hata;
+        birak(baglanti);
+      }
+    }
+  }
+  async function idb(islem, kimlik, deger) {
+    const tx = await islemAc(['oku', 'liste', 'tumAnahtarlar'].includes(islem) ? 'readonly' : 'readwrite');
     return new Promise((coz, reddet) => {
-      const tx = vt.transaction('taslaklar', ['oku', 'liste', 'tumAnahtarlar'].includes(islem) ? 'readonly' : 'readwrite');
       const nesneler = tx.objectStore('taslaklar');
       const aralik = islem === 'liste' && kok.IDBKeyRange.bound([...kimlik, 1], [...kimlik, Number.MAX_SAFE_INTEGER]);
       const istek = islem === 'tumAnahtarlar' ? nesneler.getAllKeys() : islem === 'liste' ? nesneler.getAllKeys(aralik)
@@ -101,11 +118,17 @@
       if (!await cihaz.kimlik()) return eski(islem, kimlik, deger);
       gecis ??= (async () => {
         for (const k of await eski('tumAnahtarlar')) {
-          if (!await cihaz.depo.oku(alan, ad(k))) {
+          // Taşınamayan kayıt yerinde kalır ve sonraki açılışta yeniden denenir; öbür taslakları engellemez
+          try {
             const kayit = await eski('oku', k);
-            if (kayit) await yaz(k, kayit);
+            const yeni = await cihaz.depo.oku(alan, ad(k));
+            if (!yeni && kayit) await yaz(k, kayit);
+            // Sonucu bilinmeyen gönderimin kimliği yalnız eski kayıttaysa silinmez
+            const gonderim = yeni && kayit?.sonGonderim;
+            if (!gonderim || yeni.sonGonderim?.anahtar === gonderim.anahtar) await eski('sil', k);
+          } catch (hata) {
+            console.warn('Fatura taslağı cihaz deposuna taşınamadı', hata?.name || '');
           }
-          await eski('sil', k);
         }
       })().catch((hata) => { gecis = null; throw hata; });
       await gecis;

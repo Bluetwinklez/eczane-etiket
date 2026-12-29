@@ -6,7 +6,7 @@ const { kurus, para, satirMaliyeti, faturaSatirMaliyetleri, TOPLAM_PAYI_KURUS } 
 const { gecerliGun, yerelGun } = require('./zaman');
 const { kampanyaKontrolMaddesi } = require('./tedarikKampanyasi');
 const { satirAdaylari, sablonKarsilastir, tedarikciAnahtari } = require('./faturaEslesme');
-const { koliTuru, carpanOku } = require('./koliCarpani');
+const { satirCarpani } = require('./koliCarpani');
 const { belgeAdaylari } = require('./faturaKimligi');
 const { ayOku, sktDurumu } = require('./sktUyari');
 
@@ -271,8 +271,7 @@ function kontrolListesi(fatura, kalemler, { ortaklar = null } = {}) {
       if (fatura.para_birimi !== 'TRY' || !k.ilac_id || !k.miktar) continue;
       const u = urun.get(k.ilac_id);
       // Koli fiyatı kutu fiyatıyla kıyaslanmaz: çarpan bilinmiyorsa karşılaştırma yapılmaz
-      const koli = koliTuru(k.birim);
-      const carpan = koli ? carpanOku(fatura.sube_id ?? null, fatura, k.ilac_id, koli) ?? k.birim_carpani ?? null : 1;
+      const carpan = satirCarpani(fatura, k);
       if (!carpan) continue;
       const koliMaliyeti = stokMaliyetleri[i].birim_maliyet_dahil;
       const yeni = koliMaliyeti === null || carpan === 1 ? koliMaliyeti : koliMaliyeti / carpan;

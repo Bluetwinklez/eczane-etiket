@@ -63,7 +63,8 @@ router.post('/takvim/takip', requireRole('admin', 'eczaci'), (req, res) => yanit
 
 // Metinde ilaç adı yazmaz: mesajı hastanın telefonunu gören başkası okuyabilir
 function varsayilanMesaj(kayit, eczaneAdi) {
-  const ne_zaman = kayit.kalan_gun < 0 ? `${kayit.bitis_tarihi} tarihinde bitmiş olmalı` : `${kayit.bitis_tarihi} tarihinde bitecek`;
+  const tarih = kayit.bitis_tarihi.split('-').reverse().join('.');
+  const ne_zaman = kayit.kalan_gun < 0 ? `${tarih} tarihinde bitmiş olmalı` : `${tarih} tarihinde bitecek`;
   return `Sayın ${kayit.ad_soyad}, eczanemizden aldığınız ilacınız ${ne_zaman}. Reçeteniz varsa yenilemeyi unutmayın. Sağlıklı günler dileriz - ${eczaneAdi}`;
 }
 
@@ -125,7 +126,9 @@ router.post('/ilac-bitis/gonder', requireRole('admin', 'eczaci', 'kasiyer'), asy
     db.prepare('DELETE FROM ilac_hatirlatmalari WHERE id = ? AND sube_id = ?').run(isaretId, subeId);
     return res.status(502).json({ error: 'Mesaj gönderilemedi. Hatırlatma kaydedilmedi; bağlantıyı kontrol edip yeniden deneyin.' });
   }
-  db.prepare('UPDATE ilac_hatirlatmalari SET bildirim_id = ? WHERE id = ? AND sube_id = ?').run(bildirim.id, isaretId, subeId);
+  // Saglayici ayarli degilse ('simule') hicbir sey gitmemistir: donem isaretli kalmaz
+  if (bildirim.durum === 'simule') db.prepare('DELETE FROM ilac_hatirlatmalari WHERE id = ? AND sube_id = ?').run(isaretId, subeId);
+  else db.prepare('UPDATE ilac_hatirlatmalari SET bildirim_id = ? WHERE id = ? AND sube_id = ?').run(bildirim.id, isaretId, subeId);
   res.status(201).json({ bildirim, bitis_tarihi: kayit.bitis_tarihi });
 });
 

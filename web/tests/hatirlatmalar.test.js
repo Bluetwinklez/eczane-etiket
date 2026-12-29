@@ -2,6 +2,7 @@ const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
 const { sunucuBaslat, girisliIstemci } = require('./helpers');
 const { db } = require('../server/db');
+const { smsAyarla } = require('../server/bildirim');
 
 let sunucu;
 let admin;
@@ -58,6 +59,30 @@ test('hatirlatma gonderilir ve ayni donem icin tekrar gonderilemez', async () =>
   assert.match(ilk.data.bildirim.mesaj, /eczanemizden aldığınız ilacınız/);
   assert.doesNotMatch(ilk.data.bildirim.mesaj, /Kronik Ilac/, 'ilaç adı mesajda yazmaz');
   assert.equal(ilk.data.bildirim.durum, 'simule');
+  const [y, a, g] = ilk.data.bitis_tarihi.split('-');
+  assert.ok(ilk.data.bildirim.mesaj.includes(`${g}.${a}.${y} tarihinde`), ilk.data.bildirim.mesaj);
+  assert.ok(!ilk.data.bildirim.mesaj.includes(ilk.data.bitis_tarihi), 'tarih ISO yazılmaz');
+
+  // Sağlayıcı yokken hiçbir şey gitmez: dönem hatırlatılmış sayılmaz, yeniden denenebilir
+  const liste = async () => (await admin.get('/api/hatirlatmalar/ilac-bitis?gun=7')).data.find((r) => r.ilac_id === ilacId);
+  assert.ok(!(await liste()).hatirlatildi);
+  const yine = await admin.post('/api/hatirlatmalar/ilac-bitis/gonder', { musteri_id: musteriId, ilac_id: ilacId, kanal: 'sms' });
+  assert.equal(yine.status, 201);
+  assert.equal(yine.data.bildirim.durum, 'simule');
+
+  // Gerçekten gönderilen hatırlatma dönemi işaretler
+  const eski = { s: process.env.SMS_SAGLAYICI, u: process.env.SMS_WEBHOOK_URL };
+  process.env.SMS_SAGLAYICI = 'webhook';
+  process.env.SMS_WEBHOOK_URL = 'https://sms.example/gonder';
+  smsAyarla({ fetch: async () => ({ ok: true, status: 200 }) });
+  try {
+    const giden = await admin.post('/api/hatirlatmalar/ilac-bitis/gonder', { musteri_id: musteriId, ilac_id: ilacId, kanal: 'sms' });
+    assert.equal(giden.data.bildirim.durum, 'gonderildi');
+  } finally {
+    smsAyarla({ fetch: (...p) => fetch(...p) });
+    if (eski.s === undefined) delete process.env.SMS_SAGLAYICI; else process.env.SMS_SAGLAYICI = eski.s;
+    if (eski.u === undefined) delete process.env.SMS_WEBHOOK_URL; else process.env.SMS_WEBHOOK_URL = eski.u;
+  }
 
   const tekrar = await admin.post('/api/hatirlatmalar/ilac-bitis/gonder', { musteri_id: musteriId, ilac_id: ilacId, kanal: 'sms' });
   assert.equal(tekrar.status, 409);

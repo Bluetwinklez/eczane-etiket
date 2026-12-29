@@ -181,6 +181,35 @@ test('raf sayımı eski adresin deposundan aktarılır ve yeni adreste aynı oku
   assert.deepEqual(Raf.gonderilecekler(yeni).map((x) => x.id), [okuma.id]);
 });
 
+test('taşınamayan taslak yerinde kalır, öbürlerini engellemez; gönderimi süren eski taslak silinmez', async () => {
+  const cihaz = cihazDeposu();
+  const asilYaz = cihaz.depo.yaz;
+  cihaz.depo.yaz = async (alan, anahtar, deger) => {
+    if (anahtar === '3-1-7') throw new Error('Kayıt cihaz deposuna yazılamadı.');
+    return asilYaz(alan, anahtar, deger);
+  };
+  const anahtar = (ad) => ['deneme', ad].join('-');
+  // 8: yeni depoda gönderimsiz karşılığı var; 9: aynı gönderim zaten taşınmış; 10: olağan taşıma
+  const eski = new Map([
+    ['3-1-7', { anahtar: 'a7' }], ['3-1-8', { sonGonderim: { anahtar: anahtar('sekiz') } }],
+    ['3-1-9', { sonGonderim: { anahtar: anahtar('dokuz') } }], ['4-1-10', { anahtar: 'a10' }]
+  ]);
+  await asilYaz('fatura', '3-1-8', { anahtar: 'yeni8' });
+  await asilYaz('fatura', '3-1-9', { sonGonderim: { anahtar: anahtar('dokuz') } });
+  const onceki = async (islem, k) => {
+    if (islem === 'tumAnahtarlar') return [...eski.keys()].map((x) => x.split('-').map(Number));
+    if (islem === 'oku') return eski.get(k.join('-'));
+    if (islem === 'sil') eski.delete(k.join('-'));
+  };
+  const depo = Fatura.cihazDeposu(cihaz, onceki);
+  const biri = Fatura.oturumAc(() => ({ id: 4, sube_id: 1 }), depo);
+  assert.deepEqual(await biri.oku(10), { anahtar: 'a10' });
+  await biri.yaz(11, { anahtar: 'a11' });
+  assert.deepEqual(await biri.belgeler(), [10, 11]);
+  assert.deepEqual([...eski.keys()], ['3-1-7', '3-1-8']);
+  assert.deepEqual(await Fatura.oturumAc(() => ({ id: 3, sube_id: 1 }), depo).oku(8), { anahtar: 'yeni8' });
+});
+
 test('fatura fotoğrafı ve bekleyen gönderim kimliği adres değişiminde korunur', async () => {
   const cihaz = cihazDeposu();
   const tarama = {

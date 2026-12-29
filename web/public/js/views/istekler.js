@@ -154,7 +154,8 @@
             await yenile();
           } else if (haber) {
             const r = await Api.post(`/api/istekler/${haber.dataset.haber}/haber-ver`, { kanal: 'sms' });
-            UI.toast(`Müşteriye haber verildi${r.bildirim.durum === 'simule' ? ' (simüle)' : ''}`, 'success');
+            const s = r.bildirim.durum;
+            UI.toast(s === 'gonderildi' ? 'Müşteriye haber verildi' : s === 'hata' ? 'Mesaj gönderilemedi.' : 'Mesaj gönderilmedi; yalnızca deneme olarak kaydedildi.', s === 'gonderildi' ? 'success' : s === 'hata' ? 'error' : 'warning');
             yenile();
           } else if (durum) {
             await Api.put(`/api/istekler/${durum.dataset.id}/durum`, { durum: durum.dataset.durum });

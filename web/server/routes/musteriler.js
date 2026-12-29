@@ -2,7 +2,8 @@ const { iptalsizSatis } = require('../satisIptali');
 const { yerelGun, yerelSimdi } = require('../zaman');
 const express = require('express');
 const { servisYaniti, yanitla } = require('../servis');
-const { db, baseDb, dbContext } = require('../db');
+const { db } = require('../db');
+const { musteriAramaKosulu } = require('../aramaMetni');
 const { musteriBakiyesi } = require('../cari');
 const sadakat = require('../sadakat');
 const { requireRole } = require('../auth');
@@ -21,13 +22,14 @@ function limitOku(deger) {
 
 const router = express.Router();
 
+// Telefon ve e-posta baştaki/sondaki boşluk olmadan saklanır; boş kalan alan null olur
+const kirp = (v) => (typeof v === 'string' ? v.trim() : v) || null;
+
 // Kasiyer musteri TC kimlik numarasini gormez; yalnizca kayitli olup olmadigini bilir
 function tcGizle(req, m) {
   if (!m || req.user.rol !== 'kasiyer') return m;
   return { ...m, tc_no: null, tc_kayitli: Boolean(m.tc_no) };
 }
-
-const aramaBaglantilari = new WeakSet();
 
 router.get('/', (req, res) => {
   const q = String(req.query.q || '').trim();
@@ -37,16 +39,9 @@ router.get('/', (req, res) => {
   const kosullar = [];
   const params = [];
   if (q) {
-    const baglanti = dbContext.getStore() || baseDb;
-    if (!aramaBaglantilari.has(baglanti)) {
-      // Eski aramanin Unicode harf eslemesini SQLite icinde de koru.
-      baglanti.function('musteri_kucuk', { deterministic: true }, (ad) => String(ad || '').toLocaleLowerCase('tr-TR'));
-      aramaBaglantilari.add(baglanti);
-    }
-    const tcArama = req.user.rol !== 'kasiyer';
-    kosullar.push(`(instr(musteri_kucuk(m.ad_soyad), ?) > 0 OR instr(m.telefon, ?) > 0${tcArama ? ' OR instr(m.tc_no, ?) > 0' : ''})`);
-    params.push(q.toLocaleLowerCase('tr-TR'), q);
-    if (tcArama) params.push(q);
+    const arama = musteriAramaKosulu(q, { tcArama: req.user.rol !== 'kasiyer' });
+    kosullar.push(arama.sql);
+    params.push(...arama.degerler);
   }
   const segment = req.query.segment;
   let seg;
@@ -133,7 +128,12 @@ router.get('/segmentler', (req, res) => {
   if (req.query.ozet === '1') return res.json({ ozet });
   if (!sayfaIstendi(req.query)) return res.json({ ozet, musteriler: liste });
   const q = aramaMetni(req.query);
-  const uyan = liste.filter((m) => (!q || m.ad_soyad.toLocaleLowerCase('tr-TR').includes(q) || m.telefon?.includes(q)) &&
+  let bulunan = null;
+  if (q) {
+    const arama = musteriAramaKosulu(q);
+    bulunan = new Set(db.prepare(`SELECT m.id FROM musteriler m WHERE ${arama.sql}`).all(...arama.degerler).map((m) => m.id));
+  }
+  const uyan = liste.filter((m) => (!bulunan || bulunan.has(m.id)) &&
     (!req.query.segment || m.segment === req.query.segment));
   if (req.query.sirala === 'ad' || req.query.sirala === 'ad_ters') sirala(uyan, 'ad_soyad', req.query.sirala === 'ad' ? 1 : -1);
   const sayfa = tutarliSayfa(req.query, () => uyan.map((m) => m.id));
@@ -409,7 +409,7 @@ function musteriAlanlari(govde, mevcut = {}) {
     if (v == null || v === '') continue;
     if (typeof v !== 'string' || v.length > sinir) return { hata: `${ad} en fazla ${sinir} karakterlik metin olmalı` };
   }
-  if (govde.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(govde.email.trim())) return { hata: 'E-posta adresi geçersiz' };
+  if (govde.email?.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(govde.email.trim())) return { hata: 'E-posta adresi geçersiz' };
   const telefon = typeof govde.telefon === 'string' ? govde.telefon.trim() : '';
   if (telefon && telefon !== String(mevcut.telefon ?? '').trim() && !telefonGecerliMi(telefon)) {
     return { hata: 'Telefon numarası en az 10 haneli olmalı' };
@@ -432,8 +432,8 @@ function musteriAlanlari(govde, mevcut = {}) {
   return {
     veri: {
       ad_soyad: ad_soyad.trim(),
-      telefon: govde.telefon || null,
-      email: govde.email || null,
+      telefon: kirp(govde.telefon),
+      email: kirp(govde.email),
       tc_no: tc || null,
       adres: govde.adres || null,
       saglik_notu: 'saglik_notu' in govde ? govde.saglik_notu || null : mevcut.saglik_notu ?? null,

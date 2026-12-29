@@ -104,7 +104,11 @@ test('Kronik takvim: 390 px, klavye, iki tema, izin, doz, sipariş, erteleme ve 
   expect(vt.prepare('SELECT COUNT(*) AS n FROM ilac_hatirlatmalari WHERE musteri_id = ?').get(musteri).n).toBe(0);
   await modal.getByRole('button', { name: 'Onayla', exact: true }).click();
   await expect(modal).toHaveCount(0);
-  await expect(satir).toContainText('Hatırlatıldı');
+  // Hiçbir şey gitmediği için dönem hatırlatıldı sayılmaz; SMS ayarlanınca yeniden gönderilebilir
+  await expect(page.locator('#toast-wrap')).toContainText('Hatırlatma deneme olarak kaydedildi; gönderilmedi.');
+  await expect(satir).not.toContainText('Hatırlatıldı');
+  await expect(satir.getByRole('button', { name: 'SMS', exact: true })).toBeEnabled();
+  expect(vt.prepare('SELECT COUNT(*) AS n FROM ilac_hatirlatmalari WHERE musteri_id = ?').get(musteri).n).toBe(0);
   expect(vt.prepare('SELECT durum FROM bildirimler WHERE musteri_id = ? ORDER BY id DESC LIMIT 1').get(musteri).durum).toBe('simule');
   await expect(page.locator('#hat-ozet')).toContainText('Bugün hatırlatılan hasta');
 

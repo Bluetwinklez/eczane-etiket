@@ -268,7 +268,7 @@ function normalize(v, qr = null, secenek = {}) {
   };
   const tutar = (x) => y2(aralik(x, -SINIR.TUTAR, SINIR.TUTAR));
   const miktar = (x) => aralik(x, 0, SINIR.MIKTAR);
-  const oran = (x) => { const n = aralik(x, 0, SINIR.ORAN); return n === null ? null : Math.round(n * 100) / 100; };
+  const oran = (x, olcek = 100) => { const n = aralik(x, 0, SINIR.ORAN); return n === null ? null : Math.round(n * olcek) / olcek; };
   const kalemler = (Array.isArray(v && v.kalemler) ? v.kalemler : [])
     .filter((k) => k && s(k.urun_adi))
     .slice(0, SINIR.KALEM)
@@ -280,7 +280,7 @@ function normalize(v, qr = null, secenek = {}) {
       birim: s(k.birim),
       birim_fiyat: tutar(k.birim_fiyat),
       psf: tutar(k.psf),
-      iskonto_orani: oran(k.iskonto_orani),
+      iskonto_orani: oran(k.iskonto_orani, 1e4), // birleşik iskonto ("10+5+5" = 18,775) ekrandaki gibi dört ondalık tutar
       kdv_orani: oran(k.kdv_orani),
       kdv_tutari: tutar(k.kdv_tutari),
       tutar: tutar(k.tutar),
