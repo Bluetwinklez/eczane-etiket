@@ -34,6 +34,11 @@ test('donem kilidi kilitli gunlerin kayitlarini korur', async () => {
     assert.equal((await eczaci.put('/api/ayarlar/donem-kilidi', { tarih: kilit })).status, 403);
     assert.equal((await admin.put('/api/ayarlar/donem-kilidi', { tarih: yerelGun() })).status, 400);
     assert.equal((await admin.put('/api/ayarlar/donem-kilidi', { tarih: '2026-02-30' })).status, 400);
+    for (const tarih of ['2026-13-45', '2026-00-10', '2026-12-32']) {
+      const yanit = await admin.put('/api/ayarlar/donem-kilidi', { tarih });
+      assert.equal(yanit.status, 400, tarih);
+      assert.equal(yanit.data.error, 'Kilit tarihi geçersiz');
+    }
     assert.deepEqual((await admin.put('/api/ayarlar/donem-kilidi', { tarih: kilit })).data, { tarih: kilit });
     for (const govde of [{}, { tarhi: null }, { tarih: '' }]) {
       assert.equal((await admin.put('/api/ayarlar/donem-kilidi', govde)).status, 400);

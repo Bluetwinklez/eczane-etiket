@@ -720,7 +720,17 @@ window.EczamEklenti = (M) => {
         if (sekme === 'borclu') {
           const yanit = await get('/api/veresiye', { onbellek: true });
           if (no !== istek || !liste.isConnected) return;
-          const f = yanit.musteriler.filter((m) => !q || m.ad_soyad.toLocaleLowerCase('tr-TR').includes(q.toLocaleLowerCase('tr-TR')));
+          // Sunucudaki müşteri araması gibi: her kelime adda geçmeli, Türkçe harfsiz yazım da bulur
+          const adUyar = (ad, aranan) => {
+            const sade = (s) => String(s).toLocaleLowerCase('tr-TR').normalize('NFD').replace(/\p{M}/gu, '').replace(/ı/g, 'i');
+            const metin = sade(ad);
+            return sade(aranan).split(/\s+/).every((kelime) => metin.includes(kelime));
+          };
+          const telefonUyar = (telefon, aranan) => {
+            const rakam = aranan.replace(/\D/g, '').replace(/^(90|0)/, '');
+            return rakam.length >= 3 && /^[\d\s()+./-]+$/.test(aranan) && String(telefon || '').replace(/\D/g, '').includes(rakam);
+          };
+          const f = yanit.musteriler.filter((m) => adUyar(m.ad_soyad, q) || telefonUyar(m.telefon, q));
           const toplam = f.reduce((t, m) => t + Math.max(0, m.bakiye || 0), 0);
           liste.innerHTML =
             `${cevrimdisiNot(yanit)}<div class="kart"><h2>Toplam alacak</h2><div class="tutar">${tl(toplam)}</div><div class="fark">${f.length} müşteri</div></div>` +

@@ -61,3 +61,19 @@ test('ileti izni guncellemede gonderilmezse korunur', async () => {
   const g = (await admin.put(`/api/musteriler/${m.id}`, { ad_soyad: 'Izinli 2' })).data;
   assert.equal(g.ileti_izni, 1);
 });
+
+test('Mesajlar ekranı hiçbir şey gitmediğinde başarı bildirimi göstermez', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const vm = require('node:vm');
+  const Views = {};
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'views', 'bildirimler.js'), 'utf8'), { Views });
+  const ozet = (s) => ({ ...Views.bildirimler.gonderimOzeti(s) });
+  assert.deepEqual(ozet({ gonderildi: 3, simule: 0, hata: 0 }), { mesaj: '3 müşteriye gönderildi', tur: 'success' });
+  assert.deepEqual(ozet({ gonderildi: 0, simule: 4, hata: 0 }), { mesaj: '0 mesaj gönderildi, 4 mesaj gönderilmedi', tur: 'warning' });
+  assert.deepEqual(ozet({ gonderildi: 2, simule: 0, hata: 1 }), { mesaj: '2 mesaj gönderildi, 1 mesaj gönderilmedi', tur: 'warning' });
+  const tekli = (durum) => ({ ...Views.bildirimler.tekliOzet(durum) });
+  assert.deepEqual(tekli('gonderildi'), { mesaj: 'Mesaj gönderildi', tur: 'success' });
+  assert.deepEqual(tekli('simule'), { mesaj: 'Mesaj gönderilmedi; yalnızca deneme olarak kaydedildi.', tur: 'warning' });
+  assert.deepEqual(tekli('hata'), { mesaj: 'Mesaj gönderilemedi.', tur: 'error' });
+});

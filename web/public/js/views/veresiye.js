@@ -289,9 +289,21 @@
         </div>
       `;
 
+      // Sunucudaki müşteri araması gibi: her kelime adda geçmeli, Türkçe harfsiz yazım da bulur
+      const adUyar = (ad, q) => {
+        const sade = (s) => String(s).toLocaleLowerCase('tr-TR').normalize('NFD').replace(/\p{M}/gu, '').replace(/ı/g, 'i');
+        const metin = sade(ad);
+        return sade(q).split(/\s+/).every((kelime) => metin.includes(kelime));
+      };
+
+      const telefonUyar = (telefon, q) => {
+        const rakam = q.replace(/\D/g, '').replace(/^(90|0)/, '');
+        return rakam.length >= 3 && /^[\d\s()+./-]+$/.test(q) && String(telefon || '').replace(/\D/g, '').includes(rakam);
+      };
+
       const ciz = () => {
-        const q = container.querySelector('#veresiye-ara').value.toLocaleLowerCase('tr-TR');
-        const liste = veri.musteriler.filter((m) => !q || m.ad_soyad.toLocaleLowerCase('tr-TR').includes(q));
+        const q = container.querySelector('#veresiye-ara').value.trim();
+        const liste = veri.musteriler.filter((m) => adUyar(m.ad_soyad, q) || telefonUyar(m.telefon, q));
         container.querySelector('#veresiye-tbody').innerHTML = liste.length
           ? liste
               .map(

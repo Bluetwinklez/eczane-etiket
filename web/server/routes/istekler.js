@@ -158,7 +158,8 @@ router.post('/:id/haber-ver', async (req, res) => {
   const musteri = db.prepare('SELECT * FROM musteriler WHERE id = ?').get(ist.musteri_id);
   const mesaj = `Sayın ${musteri.ad_soyad}, istediğiniz ${ist.urun_adi} eczanemize gelmiştir. Uygun olduğunuzda alabilirsiniz. - ${sube ? sube.ad : ''}`;
   const bildirim = await bildirimGonder(musteri, kanal, mesaj);
-  db.prepare("UPDATE istekler SET durum = 'haber_verildi', guncelleme = datetime('now') WHERE id = ?").run(ist.id);
+  // Gönderim hata verdiyse müşterinin haberi yoktur: istek beklemede kalır, yeniden denenebilir
+  if (bildirim.durum !== 'hata') db.prepare("UPDATE istekler SET durum = 'haber_verildi', guncelleme = datetime('now') WHERE id = ?").run(ist.id);
   res.json({ bildirim, istek: istekGetir(ist.id, req.user.sube_id) });
 });
 

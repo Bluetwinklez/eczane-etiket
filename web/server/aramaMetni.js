@@ -22,4 +22,38 @@ const globKalibi = (aranan) => `*${[...String(aranan).normalize('NFC').replace(/
 const sqlTurkceSira = (alan) => [['ç', 'c~'], ['ğ', 'g~'], ['ı', 'h~'], ['ö', 'o~'], ['ş', 's~'], ['ü', 'u~']]
   .reduce((ifade, [a, b]) => `replace(${ifade}, '${a}', '${b}')`, sqlTurkceKucuk(alan));
 
-module.exports = { sqlTurkceKucuk, sqlKatalogMetni, globKalibi, sqlTurkceSira };
+// Telefon yazılışındaki ayraçlar atılır: "+90 (533) 222-33.44" → "905332223344"
+const sqlRakamlar = (alan) => [' ', '-', '(', ')', '+', '.', '/']
+  .reduce((ifade, ayrac) => `replace(${ifade}, '${ayrac}', '')`, alan);
+const basKodsuz = (alan) => `CASE WHEN ${alan} LIKE '90%' THEN substr(${alan}, 3) WHEN ${alan} LIKE '0%' THEN substr(${alan}, 2) ELSE ${alan} END`;
+
+// Müşteri araması (musteriler tablosu "m" takma adıyla). Yazılan her kelime adda geçmeli (sıra önemsiz, Türkçe harfler katlanır).
+// Telefonda yalnız numaraya benzeyen en az 3 rakamlı sorgu rakam rakam aranır. TC araması yalnız tcArama ile açılır.
+function musteriAramaKosulu(aranan, { tcArama = false } = {}) {
+  const q = String(aranan).trim();
+  const kelimeler = q.split(/\s+/);
+  const kosullar = [`(${kelimeler.map(() => 'm.ad_soyad GLOB ?').join(' AND ')})`, 'instr(m.telefon, ?) > 0'];
+  const degerler = [...kelimeler.map(globKalibi), q];
+  const rakamlar = q.replace(/\D/g, '');
+  if (rakamlar.length >= 3 && /^[\d\s()+./-]+$/.test(q)) {
+    const telefon = sqlRakamlar('m.telefon');
+    const alt = [`instr(${telefon}, ?) > 0`];
+    const altDegerler = [rakamlar];
+    // Başta 0 ya da 90 yazıldıysa numaranın başı kastedilir: kayıtta başka biçimde yazılmış olsa da bulunur
+    const govde = rakamlar.replace(/^(90|0)/, '');
+    if (govde && govde !== rakamlar) {
+      alt.push(`instr(${basKodsuz(telefon)}, ?) = 1`);
+      altDegerler.push(govde);
+    }
+    // Ön eleme (hız): rakamları bu sırayla içermeyen numarada ayraç atmaya gerek yoktur
+    kosullar.push(`(m.telefon GLOB ? AND (${alt.join(' OR ')}))`);
+    degerler.push(`*${[...(govde || rakamlar)].join('*')}*`, ...altDegerler);
+  }
+  if (tcArama) {
+    kosullar.push('instr(m.tc_no, ?) > 0');
+    degerler.push(q);
+  }
+  return { sql: `(${kosullar.join(' OR ')})`, degerler };
+}
+
+module.exports = { sqlTurkceKucuk, sqlKatalogMetni, globKalibi, sqlTurkceSira, musteriAramaKosulu };
