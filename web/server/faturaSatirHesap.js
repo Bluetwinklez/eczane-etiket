@@ -47,6 +47,9 @@ function sayiAdaylari(tok) {
 }
 const paraAdaylari = (tok) => sayiAdaylari(tok).filter((a) => a.deger >= 0 && /[.,]\d{1,4}$/.test(a.yeni));
 const miktarAdaylari = (tok) => sayiAdaylari(tok).filter((a) => a.deger > 0 && a.deger < 100000 && !/[.,]\d{3}/.test(a.yeni));
+// Zincir iskontonun ("10+5+5") birleşik yüzdesi. İki haneye yuvarlanan oran (18,775 -> 18,78) satır hesabını bozar; maliyet
+// hesabının tuttuğu sekiz ondalık kalır.
+const birlesikOran = (oranlar) => Math.round((1 - oranlar.reduce((kalan, o) => kalan * (1 - o / 100), 1)) * 1e10) / 1e8;
 function oranAdaylari(tok) {
   const yalin = tok.replace(/^%|%$/g, '');
   const liste = [];
@@ -58,8 +61,7 @@ function oranAdaylari(tok) {
   if (yalin === tok) for (const on of [/^\*/, /^[xX×]/, /^96/, /^[49]/]) if (on.test(tok)) ekle(tok.replace(on, ''), 1);
   // Zincir iskonto ("10+5")
   if (/^\d{1,2}(?:[.,]\d+)?(?:\+\d{1,2}(?:[.,]\d+)?)+$/.test(yalin)) {
-    const kalan = yalin.split('+').reduce((t, x) => t * (1 - sayiCoz(x) / 100), 1);
-    liste.push({ deger: Math.round((1 - kalan) * 10000) / 100, yeni: yalin, ham: tok, degisim: 0 });
+    liste.push({ deger: birlesikOran(yalin.split('+').map(sayiCoz)), yeni: yalin, ham: tok, degisim: 0 });
   }
   return liste;
 }
@@ -112,6 +114,8 @@ function hesabiTutanlar({ ad, hucre, birim, tam = true }, basliksiz) {
       const netten = n && yakin(satirMaliyeti({ miktar: q.deger, birim_fiyat: n.deger }).hesaplanan_tutar, t.deger);
       if (!dogrudan && !netten) continue;
     } else if (!n || q.degisim) continue; // tutar sütunu yoksa düzeltilmiş adet doğrulanamaz
+    // Sıfır tutarı her adet ve (iskonto %100 ise) her fiyat verir: 0 = 0 düzeltilmiş okumayı doğrulamaz
+    if ((t || n).deger === 0 && (q.degisim || (p.degisim && p.deger > 0))) continue;
     const secim = { miktar: q, birim_fiyat: p, iskonto_orani: d, tutar: t };
     cozumler.push({
       ad, birim, hucre, tam, mfHam: mh.mf ?? hucre.mf, secim,
@@ -122,16 +126,18 @@ function hesabiTutanlar({ ad, hucre, birim, tam = true }, basliksiz) {
 }
 
 const bosMeta = () => ({ belirsiz: [], duzeltilen: [], hesaplanan: [] });
-// Hesapla doğrulanamayan hücre (MF, PSF): açık rakam olduğu gibi alınır, harfli okuma boş kalır
+// Hesapla doğrulanamayan hücre (MF, PSF): açık rakam olduğu gibi alınır, harfli ya da eksi okuma boş kalır
 function dogrudanHucre(k, alan, ham, tamsayi = false) {
-  const a = sayiAdaylari(ham).find((x) => !x.degisim && (tamsayi ? Number.isInteger(x.deger) && x.deger < 100000 : true));
+  const a = sayiAdaylari(ham).find((x) => !x.degisim && x.deger >= 0 && (tamsayi ? Number.isInteger(x.deger) && x.deger < 100000 : true));
   k[alan] = a ? a.deger : null;
   if (!a) k._meta.belirsiz.push(alan);
   else if (a.noktali) k._meta.duzeltilen.push({ alan, ham, yeni: a.yeni });
 }
 // KDV oranı satır hesabına girmez: açık okuma alınır, düzeltilmiş okuma belgenin KDV toplamıyla doğrulanana dek bekler
-function kdvHucresi(k, ham) {
-  const [a] = kdvAdaylari(ham);
+// (birden çok aday varsa yazılı KDV tutarını veren öne geçer: "t0,00" hem 10 hem 0 olabilir)
+const kdvTutarinaUyan = (ham, tutarHam, tutar) => kdvAdaylari(ham).find((o) => paraAdaylari(tutarHam).some((a) => yakin(satirMaliyeti({ tutar, kdv_orani: o.deger }).kdv_tutari, a.deger)));
+function kdvHucresi(k, ham, tutarHam) {
+  const a = (tutarHam !== undefined && k.tutar !== null && kdvTutarinaUyan(ham, tutarHam, k.tutar)) || kdvAdaylari(ham)[0];
   k.kdv_orani = a && !a.degisim ? a.deger : null;
   if (k.kdv_orani !== null) return;
   k._meta.belirsiz.push('kdv_orani');
@@ -151,8 +157,15 @@ function kalemYap(c) {
     else dogrudanHucre(k, 'mf', c.mfHam, true);
   }
   if (c.hucre.psf !== undefined) dogrudanHucre(k, 'psf', c.hucre.psf);
-  if (c.hucre.kdv_orani !== undefined) kdvHucresi(k, c.hucre.kdv_orani);
+  if (c.hucre.kdv_orani !== undefined) kdvHucresi(k, c.hucre.kdv_orani, c.hucre.kdv_tutari);
   k._meta.degisim = c.maliyet;
+  if (c.hucre.kdv_orani === undefined && c.hucre.kdv_tutari !== undefined && k.tutar !== null) {
+    // Oran sütunu yok: yazılı KDV tutarını satır tutarından yalnız bir yasal oran veriyorsa oran odur
+    const a = paraAdaylari(c.hucre.kdv_tutari).find((x) => !x.degisim);
+    const oranlar = a ? KDV_ORANLARI.filter((o) => yakin(satirMaliyeti({ tutar: k.tutar, kdv_orani: o }).kdv_tutari, a.deger)) : [];
+    if (oranlar.length === 1) (k.kdv_orani = oranlar[0], k._meta.hesaplanan.push('kdv_orani'));
+    else k._meta.belirsiz.push('kdv_orani');
+  }
   kdvTutariHesapla(k);
   if (c.hucre.kdv_tutari !== undefined && k.tutar !== null) {
     // Yazılı KDV tutarı yalnız oran ve satır tutarıyla uyuşuyorsa alınır
@@ -179,11 +192,7 @@ function satiriHesaplaCoz(parcalar, sutunlar, birimMi, secenek = {}) {
       if (c.hucre.kdv_orani !== undefined && !kdvAdaylari(c.hucre.kdv_orani).length) return false;
       if (c.mfHam !== undefined && c.mfHam !== null && !miktarAdaylari(c.mfHam).length && !/^[0Oo]$/.test(c.mfHam)) return false;
       if (c.hucre.psf !== undefined && !paraAdaylari(c.hucre.psf).some((a) => a.deger >= c.secim.birim_fiyat.deger)) return false;
-      if (c.hucre.kdv_tutari !== undefined) {
-        const oran = kdvAdaylari(c.hucre.kdv_orani)[0].deger;
-        if (!paraAdaylari(c.hucre.kdv_tutari).some((a) => yakin(satirMaliyeti({ tutar: c.secim.tutar.deger, kdv_orani: oran }).kdv_tutari, a.deger))) return false;
-      }
-      return true;
+      return c.hucre.kdv_tutari === undefined || Boolean(kdvTutarinaUyan(c.hucre.kdv_orani, c.hucre.kdv_tutari, c.secim.tutar.deger));
     });
   }
   if (!cozumler.length) return null;
@@ -226,7 +235,7 @@ function adetiHesapla(parcalar, sutunlar, birimMi) {
     const secilen = yerler.slice(yerler.length - dolu.length);
     if (yerler.length <= dolu.length) continue;
     const adParcalari = parcalar.slice(0, secilen[0]);
-    const sonAd = adParcalari[adParcalari.length - 1];
+    const sonAd = adParcalari[adParcalari.length - (yerler.includes(secilen[0] - 1) ? 1 : 2)]; // izin birimi ("↑ KUTU") atlanır
     if (!/\p{L}{3}/u.test(adParcalari.join(' ')) || adetIzi(sonAd) || (!izli && hucreMi(sonAd))) continue;
     const hucre = Object.fromEntries(dolu.map((a, j) => [a, parcalar[secilen[j]]]));
     if (izli && !adetIzi(hucre.miktar)) continue;
@@ -240,6 +249,7 @@ function adetiHesapla(parcalar, sutunlar, birimMi) {
     if (n && !yakin(satirMaliyeti({ miktar: 1, birim_fiyat: p.deger, iskonto_orani: isk }).hesaplanan_tutar, n.deger)) continue;
     const adetler = new Set([tekAdet(p.deger, t.deger, isk), n && tekAdet(n.deger, t.deger)].filter(Boolean));
     // Tek yüzde okunduysa KDV değil iskonto da olabilir; o okuma başka adet veriyorsa hesap kesin değildir
+    if (!adetler.size) continue;
     if (!n && !i && k?.deger && sutunlar.includes('iskonto_orani')) adetler.add(tekAdet(p.deger, t.deger, k.deger) ?? [...adetler][0]);
     if (adetler.size !== 1) continue;
     const [adet] = adetler;
@@ -256,14 +266,23 @@ function adetiHesapla(parcalar, sutunlar, birimMi) {
 }
 
 // Satır tablo kalemine benziyor mu: ad + sonda en az üç sayı hücresi, en az ikisi kuruşlu
-function sonHucreler(parcalar, birimMi) {
+function hucreBasi(parcalar, birimMi) {
   let bas = parcalar.length;
   while (bas > 1 && (hucreMi(parcalar[bas - 1]) || birimMi(parcalar[bas - 1]))) bas--;
-  return parcalar.slice(bas).filter((p) => hucreMi(p));
+  return bas;
+}
+const sonHucreler = (parcalar, birimMi) => parcalar.slice(hucreBasi(parcalar, birimMi)).filter((p) => hucreMi(p));
+// Hücresi eksik satırda adın bittiği yer: "5 KUTU" adettir, "20 AMPUL" adın parçası olabilir
+const SATIS_BIRIMI = /^(?:KUTU|KUT|KT|ADET|AD|PKT)\.?$/;
+function adSonu(parcalar, birimMi) {
+  let son = hucreBasi(parcalar, birimMi);
+  while (son < parcalar.length && birimMi(parcalar[son])) son++;
+  while (birimMi(parcalar[son + 1] || '') && !SATIS_BIRIMI.test(katlaAscii(parcalar[son + 1]))) son += 2;
+  return son;
 }
 function kalemeBenzer(parcalar, birimMi) {
   const son = sonHucreler(parcalar, birimMi);
-  const iz = adetIzi(parcalar[parcalar.length - son.length - 1] || 'x') ? 1 : 0;
+  const iz = adetIzi(parcalar[hucreBasi(parcalar, birimMi) - 1] || 'x') ? 1 : 0;
   return son.length + iz >= 3 && son.filter(paraMi).length >= 2 && /\p{L}{3}/u.test(parcalar.slice(0, parcalar.length - son.length).join(' '));
 }
 // Başlığı bilinen tabloda en çok bir hücresi eksik satır: tek para hücresi kalsa da kalemdir
@@ -293,9 +312,8 @@ function supheliKalem(parcalar, sutunlar, birimMi) {
   const k = { _meta: { ...bosMeta(), supheli: true }, urun_adi: null, barkod: null, miktar: null, mf: null, birim: null, birim_fiyat: null, psf: null, iskonto_orani: null, kdv_orani: null, kdv_tutari: null, tutar: null, parti_no: null, skt: null };
   if (!h || son.length < sutunlar.length) {
     // Hücre eksik: hangi sayının hangi sütun olduğu bilinmez; yalnız sondaki tutar açıksa alınır
-    const ilk = parcalar.length - son.length;
     // Hücre sayısı tamsa ve okunamayanlar yalnız iz ise adın nerede bittiği bellidir ("TABLET 7 ↑ 10 149,45")
-    k.urun_adi = h && Object.values(h.hucre).every((x) => hucreMi(x) || adetIzi(x)) ? h.ad : parcalar.slice(0, ilk).join(' ');
+    k.urun_adi = h && Object.values(h.hucre).every((x) => hucreMi(x) || adetIzi(x)) ? h.ad : parcalar.slice(0, adSonu(parcalar, birimMi)).join(' ');
     const t = sutunlar[sutunlar.length - 1] === 'tutar' ? paraAdaylari(parcalar[parcalar.length - 1]).find((a) => !a.degisim) : null;
     k.tutar = t ? t.deger : null;
     k._meta.belirsiz.push('miktar', 'birim_fiyat', ...(sutunlar.includes('kdv_orani') ? ['kdv_orani'] : []), ...(t ? [] : ['tutar']));
@@ -321,7 +339,8 @@ function supheliKalem(parcalar, sutunlar, birimMi) {
   if (h.hucre.kdv_orani !== undefined) kdvHucresi(k, h.hucre.kdv_orani);
   // Hepsi açık rakam ama hesap tutmuyor: bir rakam başka rakam okunmuştur. Hangi hücredeki tek benzer rakam değişince hesap
   // tutuyorsa o hücreler boş kalır (değiştirilmiş değer yazılmaz); bulunamazsa yazılı tutar kalır, fiyat boş bırakılır.
-  if (!k._meta.belirsiz.some((a) => ['miktar', 'birim_fiyat', 'iskonto_orani', 'tutar'].includes(a))) {
+  // Tutar da net fiyat da yoksa karşılaştırılacak hesap, dolayısıyla çelişki yoktur.
+  if ((h.hucre.tutar ?? h.hucre.net) !== undefined && !k._meta.belirsiz.some((a) => ['miktar', 'birim_fiyat', 'iskonto_orani', 'tutar'].includes(a))) {
     k._meta.celiskili = true;
     const kusurlu = kusurluHucreler(k, h.hucre, mh);
     if (kusurlu.length && !(kusurlu.length === 1 && kusurlu[0] === 'birim_fiyat')) {
@@ -389,7 +408,7 @@ function dizilisBul(satirlar, birimMi, kdvToplami = null) {
     const uyan = en.filter((d) => kdvToplamiTutar([...d.kalemler.values()].map((k) => ({ tutar: k.tutar, oran: k.kdv_orani ?? k._meta.kdv_aday?.oran ?? null })), kdvToplami));
     if (uyan.length) en = uyan;
   }
-  const imza = (d) => JSON.stringify([...d.kalemler].map(([i, k]) => [i, k.urun_adi, k.miktar, k.mf, k.birim_fiyat, k.iskonto_orani || 0, k.kdv_orani, k.tutar]));
+  const imza = (d) => JSON.stringify([...d.kalemler].map(([i, k]) => [i, k.urun_adi, k.miktar, k.mf, k.birim_fiyat, k.iskonto_orani || 0, k.kdv_orani ?? k._meta.kdv_aday?.oran ?? null, k.tutar]));
   return en.every((d) => imza(d) === imza(en[0])) ? en[0] : null;
 }
 
@@ -544,8 +563,8 @@ function belgeyleKesinlestir(kalemler, { kdv_haric = null, kdv = null, toplam = 
 // (en az iki) kendi sıra numarasını taşıyorsa atılır.
 function siraNumaralariniAyir(adlar, sirali, kodSutunu = true) {
   const onler = adlar.map((ad) => {
-    const m = String(ad || '').match(/^\s*(\S{1,3})([.)]?)\s+(?=.*\p{L}{3})/u);
-    if (!m) return null;
+    const m = String(ad || '').match(/^\s*(\S{1,3}?)([.)]?)\s+(?=.*\p{L}{3})/u);
+    if (!m || (m[2] && !/\d/.test(m[1]))) return null; // "B. ORNEK" ad kısaltmasıdır
     let sayi = /^\d{1,3}$/.test(m[1]) ? Number(m[1]) : null;
     let harfli = false;
     if (sayi === null && sirali) {
@@ -560,7 +579,7 @@ function siraNumaralariniAyir(adlar, sirali, kodSutunu = true) {
   const destek = sayac.get(1) || 0;
   const numarali = sirali || (destek >= 2 && destek * 2 >= adlar.length) || (adlar.length >= 3 && [...sayac.values()].includes(adlar.length)) || (adlar.length === 1 && onler[0]?.sayi === 1);
   const komsu = (j, yon) => {
-    for (let x = j + yon; x >= 0 && x < onler.length; x += yon) if (onler[x] && !onler[x].harfli) return { sayi: onler[x].sayi, uzaklik: x - j };
+    for (let x = j + yon; x >= 0 && x < onler.length; x += yon) if (onler[x] && !onler[x].harfli) return { sayi: onler[x].sayi, noktali: onler[x].noktali, uzaklik: x - j };
     return null;
   };
   const yapisik = adlar.map((ad, j) => (onler[j] ? null : String(ad || '').match(/^\s*[FILJ](\d{1,2})\s+(?=\p{L}{3})/u)));
@@ -571,11 +590,11 @@ function siraNumaralariniAyir(adlar, sirali, kodSutunu = true) {
     if (yapisikAtilir(j)) return { ad: String(ad).slice(yapisik[j][0].length) };
     if (!o) return { ad };
     const kisa = String(ad).slice(o.uzunluk);
-    if (o.noktali && !o.harfli) return { ad: kisa };
-    if (!numarali) return { ad };
     const onceki = komsu(j, -1);
     const sonraki = komsu(j, 1);
     const artar = (n) => n && n.sayi - o.sayi === n.uzaklik;
+    // Başlıksız listede "2." yalnız noktalı komşusuyla birer artıyorsa sıradır; "3. DERECE" gibi ad başı kalır
+    if (!numarali) return { ad: o.noktali && [onceki, sonraki].some((n) => n?.noktali && artar(n)) ? kisa : ad };
     // Arada okunamayan satır varsa sıra atlayabilir; başlıkta sıra sütunu varken iki komşunun arasındaki sayı yine sıradır
     const arada = sirali && onceki && sonraki && onceki.sayi < o.sayi && o.sayi < sonraki.sayi;
     const yalniz = !onceki && !sonraki && !o.harfli && (sirali || o.sayi === 1);
@@ -653,11 +672,13 @@ function tekFark(a, b) {
 function baslikDuzelt(satir) {
   const k = katlaAscii(satir).replace(/\s+/g, ' ').trim();
   if (/\d{2}/.test(k)) return null;
-  const sozcukler = k.split(' ').map((s) => {
+  const sozcukler = k.split(' ').map((s, i, hepsi) => {
     const m = s.match(/^([^A-Z0-9|]*)([A-Z0-9|]+)(.*)$/);
     if (!m) return s;
     if (/^K[DO0]V$/.test(m[2])) return `${m[1]}KDV${m[3]}`;
     if (/^[I1L|]SK$/.test(m[2])) return `${m[1]}ISK${m[3]}`;
+    // "KDV Tutarı" kendi sütunudur; "Tutar" yapılırsa KDV oranı ile satır tutarı sanılır
+    if (/^K[DO0]V$/.test(hepsi[i - 1]) && m[2].length === 6 && tekFark(m[2], 'TUTARI')) return `${m[1]}TUTARI${m[3]}`;
     const tam = BASLIK_SOZCUKLERI.find((b) => m[2].length >= 4 && tekFark(m[2], b));
     return tam ? `${m[1]}${tam}${m[3]}` : s;
   });
@@ -674,10 +695,15 @@ function esnekSutunlar(duzeltilmis) {
     : /^ISK/.test(s) ? 'iskonto_orani' : /^KDV\s*TUTAR/.test(s) ? 'kdv_tutari' : /^KDV/.test(s) ? 'kdv_orani' : s === 'PSF' ? 'psf' : 'tutar';
   const sutunlar = [...duzeltilmis.matchAll(desen)].map((m) => ad(m[0]));
   if (new Set(sutunlar).size !== sutunlar.length || !['miktar', 'birim_fiyat', 'tutar'].every((a) => sutunlar.includes(a))) return null;
+  // Oranı da KDV tutarı da olan e-fatura tablosunu genel satır çözücüsü okur (bedelsiz ve binlik adetli satırlar dahil)
+  if (sutunlar.includes('kdv_orani') && sutunlar.includes('kdv_tutari')) return null;
   return sutunlar;
 }
+// Son para sütunu "KDV Tutarı" olan, satır tutarı sütunu bulunmayan başlık
+const tutarSutunuYok = (duzeltilmis) => Boolean(duzeltilmis) && /\bKDV TUTARI\b/.test(duzeltilmis) && /MIKTAR|ADET/.test(duzeltilmis) && /FIYAT/.test(duzeltilmis)
+  && !/TUTAR|TOPLAM|BEDEL/.test(duzeltilmis.replace(/\bKDV TUTARI\b/, ''));
 
 module.exports = {
-  satiriHesaplaCoz, supheliKalem, kalemeBenzer, hucresiEksikKalem, termalCoz, dizilisBul, belgeyleKesinlestir, kurusSuphesi, ilkCozum, siraNumaralariniAyir,
-  barkodSutunuVar, barkoduAyir, eksikAdiTamamla, tekFark, baslikDuzelt, siraBasligiMi, esnekSutunlar, adetIzi, izeUyar, tekAdet, adetiHesapla, rafSutunuVar, rafKodunuAyir, dozHarfiDuzelt, rakamlastir, SIRA_BASI, paraMi, hucreMi
+  birlesikOran, satiriHesaplaCoz, supheliKalem, kalemeBenzer, hucresiEksikKalem, termalCoz, dizilisBul, belgeyleKesinlestir, kurusSuphesi, ilkCozum, siraNumaralariniAyir,
+  barkodSutunuVar, barkoduAyir, eksikAdiTamamla, tekFark, baslikDuzelt, siraBasligiMi, esnekSutunlar, tutarSutunuYok, adetIzi, izeUyar, tekAdet, adetiHesapla, rafSutunuVar, rafKodunuAyir, dozHarfiDuzelt, rakamlastir, SIRA_BASI, paraMi, hucreMi
 };

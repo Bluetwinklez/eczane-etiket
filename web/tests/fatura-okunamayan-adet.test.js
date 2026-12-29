@@ -8,6 +8,7 @@ const { db } = require('../server/db');
 const { metindenFaturaCoz, alanKaynaklari } = require('../server/faturaMetinCoz');
 const { kontrolEt } = require('../server/faturaOku');
 const { faturaTedarikcisi } = require('../server/odemeSekliServis');
+const { adetiHesapla } = require('../server/faturaSatirHesap');
 
 const GENIS = ["Isim Miktar MF PSF Depocu Krm- Tcr Web Prim Anlş. Birim Kdv'siz Kdv Vade", 'Fiyatı % % CP% Fiyatı Top. Tutar %'];
 const SADE = 'Urun Adi Miktar Birim Fiyat KDV% Tutar';
@@ -65,6 +66,24 @@ test('diğer tablolarda da adedi okunamayan satır kaybolmaz', () => {
 test('yüzde KDV mi iskonto mu belli değilse adet hesaplanmaz', () => {
   const r = oku(UST, 'Urun Adi Miktar Birim Fiyat Isk.% KDV% Tutar', 'ORNEKSIN TABLET ↑ 20,00 10 180,00');
   assert.deepEqual(r.kalemler.map((k) => [k.urun_adi, k.miktar]), [['ORNEKSIN TABLET', null]]);
+});
+
+test('adet yalnız tek yüzde iskonto sayılınca bulunuyorsa tutmayan satır dönmez', () => {
+  const sutunlar = ['miktar', 'birim_fiyat', 'iskonto_orani', 'kdv_orani', 'tutar'];
+  const coz = (...hucre) => adetiHesapla(['ORNEKSIN', ...hucre], sutunlar, () => null);
+  assert.equal(coz('↑', '100,00', '10', '450,00'), null);
+  assert.equal(coz('↑', '100,00', '10', '10', '450,00').miktar, 5);
+});
+
+test('okunamayan adedin ardındaki birim sözcüğü satırı bozmaz', () => {
+  for (const [ust, satir, digeri] of [
+    ['Urun Adi Miktar Birim Fiyat Tutar', 'ORNEKSIN TABLET ↑ KUTU 20,00 60,00', 'DENEMOL KREM 2 KUTU 10,00 20,00'],
+    [SADE, 'ORNEKSIN TABLET ↑ KUTU 20,00 10 60,00', 'DENEMOL KREM 2 KUTU 10,00 10 20,00']
+  ]) {
+    const r = oku(UST, ust, satir, digeri);
+    assert.deepEqual([r.kalemler[0].birim, ...kisa(r.kalemler[0])], ['KUTU', 'ORNEKSIN TABLET', 3, 0, 20, 60]);
+    assert.match(uyari(r), HESAP);
+  }
 });
 
 test('herhangi bir hücresi silinen ya da işarete dönen satır kalır, dolu yazılan sayı yanlış olmaz', () => {
