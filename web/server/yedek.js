@@ -156,6 +156,7 @@ const TABLO_SIRASI = [
   'uts_bildirimleri',
   'odeme_planlari',
   'odeme_plani_taksitleri',
+  'odeme_plani_disi_hareketler',
   'veri_aktarimlari',
   'veri_aktarim_kayitlari',
   'gecmis_satis_aktarimlari',

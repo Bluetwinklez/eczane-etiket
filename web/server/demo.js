@@ -49,14 +49,14 @@ const SAAT_AGIRLIK = [0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 3, 4, 5, 3, 2, 3, 4, 6, 8, 5
 
 function ornekSatislar({ gunSayisi = 40, rastgele = Math.random, simdi = Date.now() } = {}) {
   if (db.prepare('SELECT COUNT(*) AS c FROM satislar').get().c > 0) return 0;
-  const ilaclar = db.prepare('SELECT id, ad, kategori, satis_fiyati, alis_fiyati FROM ilaclar WHERE satis_fiyati > 0').all();
+  const ilaclar = db.prepare('SELECT id, ad, kategori, satis_fiyati, alis_fiyati, receteli FROM ilaclar WHERE satis_fiyati > 0').all();
   if (!ilaclar.length) return 0;
   const havuz = ilaclar.flatMap((i) => Array(Math.max(1, Math.round((KATEGORI_AGIRLIK[i.kategori] || 0.6) * 2))).fill(i));
   const sube = db.prepare('SELECT id FROM subeler ORDER BY id LIMIT 1').get().id;
   const kullanici = db.prepare('SELECT id FROM kullanicilar ORDER BY id LIMIT 1').get().id;
   const insSatis = db.prepare('INSERT INTO satislar (sube_id, kullanici_id, ara_toplam, toplam_tutar, odeme_tipi, tarih) VALUES (?, ?, ?, ?, ?, ?)');
   const insKalem = db.prepare(
-    'INSERT INTO satis_kalemleri (satis_id, ilac_id, ilac_adi, adet, birim_fiyat, alis_fiyati, ara_toplam) VALUES (?, ?, ?, ?, ?, ?, ?)'
+    'INSERT INTO satis_kalemleri (satis_id, ilac_id, ilac_adi, adet, birim_fiyat, alis_fiyati, ara_toplam, satista_receteli) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
   );
   const odemeler = ['nakit', 'nakit', 'kredi_karti', 'kredi_karti', 'sgk'];
   const simdiTarih = new Date(simdi);
@@ -78,7 +78,7 @@ function ornekSatislar({ gunSayisi = 40, rastgele = Math.random, simdi = Date.no
           const toplam = Math.round(kalemler.reduce((s, k) => s + k.ara, 0) * 100) / 100;
           const tarih = new Date(t.getTime() + i * 60000).toISOString().slice(0, 19).replace('T', ' ');
           const sid = insSatis.run(sube, kullanici, toplam, toplam, odemeler[Math.floor(rastgele() * odemeler.length)], tarih).lastInsertRowid;
-          for (const k of kalemler) insKalem.run(sid, k.il.id, k.il.ad, k.adet, k.il.satis_fiyati, k.il.alis_fiyati || 0, k.ara);
+          for (const k of kalemler) insKalem.run(sid, k.il.id, k.il.ad, k.adet, k.il.satis_fiyati, k.il.alis_fiyati || 0, k.ara, k.il.receteli ? 1 : 0);
           sayi++;
         }
       }

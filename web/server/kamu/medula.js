@@ -403,10 +403,10 @@ function aktar(subeId, kullaniciId, veri, karar = null) {
         for (const k of kalemler) {
           const birim = k.adet ? Math.round((k.tutar / k.adet) * 100) / 100 : 0;
           const kalemId = db.prepare(
-            `INSERT INTO satis_kalemleri (satis_id, ilac_id, ilac_adi, adet, birim_fiyat, alis_fiyati, ara_toplam, kamu_fiyati)
-             VALUES (?, ?, ?, ?, ?, ?, ?, (SELECT kf FROM fiyat_hareketleri WHERE ilac_id = ? AND date(tarih) <= ?
+            `INSERT INTO satis_kalemleri (satis_id, ilac_id, ilac_adi, adet, birim_fiyat, alis_fiyati, ara_toplam, satista_receteli, kamu_fiyati)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, (SELECT kf FROM fiyat_hareketleri WHERE ilac_id = ? AND date(tarih) <= ?
                AND kf IS NOT NULL ORDER BY tarih DESC, id DESC LIMIT 1))`
-          ).run(satisId, k.ilac.id, k.ilac.ad, k.adet, birim, k.ilac.alis_fiyati || 0, k.tutar, k.ilac.id, r.alim_tarihi).lastInsertRowid;
+          ).run(satisId, k.ilac.id, k.ilac.ad, k.adet, birim, k.ilac.alis_fiyati || 0, k.tutar, k.ilac.receteli ? 1 : 0, k.ilac.id, r.alim_tarihi).lastInsertRowid;
           const stok = (db.prepare('SELECT stok FROM ilac_stok WHERE ilac_id = ? AND sube_id = ?').get(k.ilac.id, subeId) || { stok: 0 }).stok;
           // Ilac hastaya zaten verildi: sistemde stok eksikse sifirda durur, sayim gerektigi bildirilir
           const dus = Math.min(stok, k.adet);

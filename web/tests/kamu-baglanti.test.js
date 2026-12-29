@@ -199,6 +199,9 @@ test('Medula canli: WS-Security + Basic, resmi alan adlari; recete satis olur, s
     const r = (await admin.post('/api/kamu/medula/esitle', { tarih: '2026-12-05' })).data;
     assert.equal(r.aktarilan, 1, JSON.stringify(r));
     assert.equal(r.yeni_kart, 1);
+    const satirlar = require('../server/db').db.prepare('SELECT sk.satista_receteli AS satista, i.receteli AS urunde FROM satis_kalemleri sk JOIN ilaclar i ON i.id = sk.ilac_id WHERE sk.satis_id = ?').all(r.satislar[0]);
+    assert.equal(satirlar.length, 2);
+    assert.ok(satirlar.every((k) => k.satista === k.urunde), 'reçete durumu satırda saklanır');
     const i = istekler[0];
     assert.equal(i.url, 'https://medeczane.sgk.gov.tr/medula/eczane/eczaneStokIslemleriWS');
     assert.equal(i.headers.SOAPAction, '"gunlukStokBilgisiSorgulama"');

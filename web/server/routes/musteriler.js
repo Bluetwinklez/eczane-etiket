@@ -291,8 +291,8 @@ router.post('/:id/birlestir', requireRole('admin', 'eczaci'), (req, res) => {
   }
   // Bir müşterinin tek bitmemiş planı olur; iki planın hangisinin süreceğine kullanıcı karar verir
   const OP = require('../odemePlani');
-  const acikPlan = (m) => OP.musteriPlanlari(m.id).filter((p) => !p.tamamlandi);
-  const [hedefPlan, kaynakPlan] = [acikPlan(hedef), acikPlan(kaynak)];
+  const [hedefPlanlari, kaynakPlanlari] = [OP.musteriPlanlari(hedef.id), OP.musteriPlanlari(kaynak.id)];
+  const [hedefPlan, kaynakPlan] = [hedefPlanlari, kaynakPlanlari].map((l) => l.filter((p) => !p.tamamlandi));
   if (hedefPlan.length && kaynakPlan.length) {
     return res.status(409).json({
       error: `${hedef.ad_soyad} (#${hedef.id}) ve ${kaynak.ad_soyad} (#${kaynak.id}) kartlarının ikisinde de bitmemiş ödeme planı var. Önce Veresiye Defteri'nde birinin Hesap / Tahsilat penceresinden "Planı İptal Et" ile planını kapatın, sonra kartları birleştirin.`,
@@ -305,7 +305,8 @@ router.post('/:id/birlestir', requireRole('admin', 'eczaci'), (req, res) => {
   try {
     // Bitmiş plan açık planla (ikisi de bittiyse kalan kartınkiyle) yan yana aktif kalmasın
     if (!hedefPlan.length && kaynakPlan.length) OP.planlariKapat(hedef.id);
-    else OP.planlariKapat(kaynak.id);
+    else if (hedefPlanlari.length) OP.planlariKapat(kaynak.id);
+    OP.oburKartiPlanDisiYaz(hedef.id, kaynak.id);
     for (const tablo of tablolar) {
       for (const fk of db.prepare(`PRAGMA foreign_key_list("${tablo}")`).all()) {
         if (fk.table !== 'musteriler') continue;
@@ -315,7 +316,6 @@ router.post('/:id/birlestir', requireRole('admin', 'eczaci'), (req, res) => {
         if (n) tasinan[tablo] = (tasinan[tablo] || 0) + n;
       }
     }
-    for (const p of [...hedefPlan, ...kaynakPlan]) OP.birlesenPlaniKoru(p);
     // Hedefte bos olan alanlar kaynaktan tamamlanir; saglik notlari birlestirilir
     const doldur = ['telefon', 'email', 'tc_no', 'adres', 'dogum_tarihi', 'gebelik_durumu', 'veresiye_limiti', 'grup_id'];
     const alan = {};

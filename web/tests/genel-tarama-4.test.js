@@ -51,7 +51,7 @@ test('birleştirmede öbür kartın eski ödemesi plana sayılmaz', async () => 
   let v = await hesap(a);
   assert.equal(v.bakiye, 270);
   assert.equal(v.plan.kalan, 150, 'yalnız kendi ödemesi düşer');
-  assert.deepEqual(v.plan.taksitler.map((t) => t.kalan), [50, 100]);
+  assert.deepEqual(v.plan.taksitler.map((t) => t.kalan), [0, 50, 100], 'ödenmiş taksit planda kalır');
   await tahsil(a, 60);
   v = await hesap(a);
   assert.equal(v.plan.kalan, 90);
