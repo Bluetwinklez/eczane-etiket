@@ -18,6 +18,39 @@
     nakit > 0 && WebDil.t('Müşteriye nakit {tutar} geri verin.', { tutar: UI.tl(nakit) })
   ].filter(Boolean).join(' ');
 
+  // Bu iadede çeke dönecek pay: sunucudaki iadePayi ile aynı birikimli hesap
+  function cekPayi(satis, toplam) {
+    if (!(satis.hediye_ceki_tutari > 0) || !(satis.toplam_tutar > 0)) return 0;
+    const y2 = (n) => Math.round(n * 100) / 100;
+    const onceki = (alan) => satis.iadeler.reduce((t, i) => t + (i[alan] || 0), 0);
+    const hedef = Math.min(satis.hediye_ceki_tutari, y2((onceki('toplam_tutar') + toplam) * (satis.hediye_ceki_tutari / satis.toplam_tutar)));
+    return Math.max(0, y2(hedef - onceki('hediye_ceki_tutari')));
+  }
+
+  // Hediye çekiyle ödenen pay yeniden hediye çeki ya da nakit verilir. Kullanılamayan çekte hazır seçim yoktur.
+  function cekSecimiHtml(cek) {
+    const secenek = (deger, metin, secili) => `<label><input type="radio" name="cek_yolu" value="${deger}" style="width:auto"${secili ? ' checked' : ''} required /> ${metin}</label>`;
+    const neden = cek.neden && UI.esc(cek.neden === 'iptal'
+      ? WebDil.t('{kod} hediye çeki iptal edilmiş.', { kod: cek.kod })
+      : WebDil.t('{kod} hediye çekinin süresi {tarih} tarihinde doldu.', { kod: cek.kod, tarih: UI.tarih(cek.son_kullanma) }));
+    return `<fieldset id="cek-secimi" hidden style="margin:12px 0">
+      <legend>${WebDil.t('Hediye çekiyle ödenen pay nasıl verilsin?')} <b data-cek-tutari></b></legend>
+      ${neden ? `<p role="note" style="margin:0 0 6px;color:var(--danger);font-weight:600">${neden}</p>` : ''}
+      ${secenek('cek', neden ? WebDil.t('Yeni hediye çeki (son kullanma tarihi olmaz)') : WebDil.t('Hediye çeki ({kod} çekine geri yüklenir)', { kod: UI.esc(cek.kod) }), !neden)}
+      ${secenek('nakit', WebDil.t('Nakit (kasadan ödenir)'), false)}
+    </fieldset>`;
+  }
+  function cekTutariYaz(modal, pay) {
+    const alan = modal.querySelector('#cek-secimi');
+    alan.hidden = !(pay > 0);
+    alan.querySelector('[data-cek-tutari]').textContent = UI.tl(pay);
+  }
+  const cekSonucu = (r) => (r.hediye_ceki_nakit > 0
+    ? WebDil.t('Hediye çeki payı olarak müşteriye nakit {tutar} verin.', { tutar: UI.tl(r.hediye_ceki_nakit) })
+    : r.yeni_cek
+      ? WebDil.t('{tutar} tutarında yeni hediye çeki açıldı: {kod}.', { tutar: UI.tl(r.yeni_cek.tutar), kod: r.yeni_cek.kod })
+      : `${UI.tl(r.hediye_ceki_tutari)} hediye çekine geri yüklendi.`);
+
   async function iadeFormuAc(satisId, onTamamlandi) {
     let satis;
     try {
@@ -73,7 +106,8 @@
             }
             <p class="form-ipucu">${iadeYontemiMetni(satis.odeme_tipi)}</p>
             <div class="cart-total"><span>İade Tutarı</span><span id="iade-toplam">0,00 TL</span></div>
-            <p id="iade-dagilim" role="status"></p>`
+            <p id="iade-dagilim" role="status"></p>
+            ${satis.hediye_ceki ? cekSecimiHtml(satis.hediye_ceki) : ''}`
           : '<div class="empty-state">Bu satışın iade edilebilir kalemi kalmadı.</div>'
       }
       <div class="modal-actions">
@@ -105,6 +139,7 @@
       const el = modal.querySelector('#iade-toplam');
       const toplam = Math.min(kalanKurus, kurus);
       if (el) el.textContent = UI.tl(toplam / 100);
+      if (el && satis.hediye_ceki) cekTutariYaz(modal, cekPayi(satis, toplam / 100));
       if (el && satis.veresiye_borcu !== undefined) {
         const borctan = Math.min(toplam, Math.round(satis.veresiye_borcu * 100));
         modal.querySelector('#iade-dagilim').textContent = dagilimMetni(borctan / 100, (toplam - borctan) / 100);
@@ -125,12 +160,20 @@
           UI.toast('İade adedi girin', 'error');
           return;
         }
+        const cekAlani = modal.querySelector('#cek-secimi:not([hidden])');
+        const cekYolu = cekAlani?.querySelector('input:checked')?.value;
+        if (cekAlani && !cekYolu) {
+          UI.toast(WebDil.t('Hediye çeki payının nasıl verileceğini seçin'), 'error');
+          cekAlani.querySelector('input').focus();
+          return;
+        }
         try {
           const iade = await Api.post('/api/iadeler', {
             satis_id: satis.id,
             kalemler,
             neden: modal.querySelector('#iade-neden').value || null,
             stoga_geri_al: modal.querySelector('#iade-stoga').checked,
+            hediye_ceki_iade: cekYolu,
             ...(karekodlu
               ? {
                   karekodlar: modal.querySelector('#iade-karekodlar').value.split(/\r?\n/).map((x) => x.trim()).filter(Boolean),
@@ -140,9 +183,10 @@
           });
           const cekP = iade.hediye_ceki_tutari || 0;
           const sigP = iade.sigorta_tutari || 0;
+          const kalan = Math.round((iade.toplam_tutar - cekP - sigP) * 100) / 100;
           UI.toast(
             cekP > 0 || sigP > 0
-              ? `İade #${iade.id} kaydedildi: ${UI.tl(iade.toplam_tutar)}.${cekP > 0 ? ` ${UI.tl(cekP)} hediye çekine geri yüklendi.` : ''}${sigP > 0 ? ` ${UI.tl(sigP)} özel sigorta kurum payından düşüldü.` : ''} Müşteriye ${UI.tl(Math.round((iade.toplam_tutar - cekP - sigP) * 100) / 100)} ödeyin.`
+              ? `İade #${iade.id} kaydedildi: ${UI.tl(iade.toplam_tutar)}.${cekP > 0 ? ` ${cekSonucu(iade)}` : ''}${sigP > 0 ? ` ${UI.tl(sigP)} özel sigorta kurum payından düşüldü.` : ''}${kalan > 0 ? ` Müşteriye ${UI.tl(kalan)} ödeyin.` : ''}`
               : `İade #${iade.id} kaydedildi: ${UI.tl(iade.toplam_tutar)}${satis.veresiye_borcu === undefined ? '' : `. ${dagilimMetni(Math.round((iade.toplam_tutar - iade.nakit_iade) * 100) / 100, iade.nakit_iade)}`}`,
             'success'
           );
@@ -179,7 +223,7 @@
         </table>
         <div class="cart-total"><span>İade toplamı</span><span>${UI.tl(f.toplam_tutar)}</span></div>
         <table><tbody>
-          ${f.hediye_ceki_tutari > 0 ? satir('Hediye çekine geri yüklenen', UI.tl(f.hediye_ceki_tutari)) : ''}
+          ${f.hediye_ceki_tutari > 0 ? satir(f.hediye_ceki_nakit > 0 ? WebDil.t('Hediye çeki payı, nakit verilen') : f.yeni_cek ? `${WebDil.t('Yeni hediye çeki')}: <b>${UI.esc(f.yeni_cek.kod)}</b>` : 'Hediye çekine geri yüklenen', UI.tl(f.hediye_ceki_tutari)) : ''}
           ${f.sigorta_tutari > 0 ? satir('Özel sigorta kurum payından düşülen', UI.tl(f.sigorta_tutari)) : ''}
           ${f.odeme_tipi === 'veresiye' ? satir(WebDil.t('Veresiye borcundan düşülen'), UI.tl(f.borctan_dusulen)) + (f.nakit_iade > 0 ? satir(WebDil.t('Nakit geri verilen'), UI.tl(f.nakit_iade)) : '') : satir(`Geri verilen (${UI.esc(ODEME_ETIKETI[f.odeme_tipi] || f.odeme_tipi)})`, UI.tl(f.musteriye_odenen))}
         </tbody></table>
@@ -187,7 +231,11 @@
         <p>İşlemi yapan: ${UI.esc(f.kullanici_adi || '-')}</p>
         <p style="margin-top:28px">Müşteri imzası: ______________________</p>
       </div>
-      <div class="modal-actions"><button type="button" class="secondary" data-action="kapat">${WebDil.t('Kapat')}</button><button type="button" data-action="yazdir">${WebDil.t('Yazdır')}</button></div>`);
+      <div class="modal-actions"><button type="button" class="secondary" data-action="kapat">${WebDil.t('Kapat')}</button>${f.yeni_cek ? `<button type="button" class="secondary" data-action="cek-yazdir">${WebDil.t('Yeni hediye çekini yazdır')}</button>` : ''}<button type="button" data-action="yazdir">${WebDil.t('Yazdır')}</button></div>`);
+    modal.querySelector('[data-action="cek-yazdir"]')?.addEventListener('click', () => {
+      UI.closeModal(modal);
+      Views.hediyeCekleri.yazdir(f.yeni_cek);
+    });
     modal.querySelector('[data-action="kapat"]').addEventListener('click', () => UI.closeModal(modal));
     modal.querySelector('[data-action="yazdir"]').addEventListener('click', () => window.print());
   }
@@ -231,13 +279,15 @@
       });
       return;
     }
-    const yapilacak = geriVerilecekSatirlari(d.geri);
+    const cekPay = d.hediye_ceki ? d.geri.hediye_ceki : 0;
+    const yapilacak = geriVerilecekSatirlari(cekPay > 0 ? { ...d.geri, hediye_ceki: 0 } : d.geri);
     const modal = UI.openModal(`${baslik}
       <p>${d.kalemler.map((k) => `${UI.esc(k.ilac_adi)} x${k.adet}`).join(', ')}</p>
       <p>${WebDil.t('Satışın tamamı geri alınır: ürünler stoğa döner, ödeme ve puan kayıtları tersine çevrilir. Kutuların elinizde olduğunu kontrol edin.')}${d.karekod_adet > 0 ? ' ' + WebDil.t('Satışta okutulan {adet} karekod yeniden satılabilir olur.', { adet: d.karekod_adet }) : ''}</p>
       ${yapilacak.length ? `<ul>${yapilacak.map((x) => `<li>${UI.esc(x)}</li>`).join('')}</ul>` : ''}
       <p id="iptal-uyari"><b>${WebDil.t('Dikkat:')}</b> ${WebDil.t('Bu işlem yalnızca programdaki kaydı iptal eder. Yazarkasadan çıkmış mali fişi, POS çekimini ya da Medula, İTS veya ÜTS’ye gönderilmiş reçete ve bildirimi iptal etmez; bunları kendi cihazında ve ekranında ayrıca yapın.')}${s.okc_fis_no ? ' ' + WebDil.t('Bu satışın yazarkasa fiş no: {no}', { no: UI.esc(s.okc_fis_no) }) : ''}</p>
       <form id="iptal-form">
+        ${cekPay > 0 ? cekSecimiHtml(d.hediye_ceki) : ''}
         <label for="iptal-neden">${WebDil.t('İptal nedeni (zorunlu)')}</label>
         <input id="iptal-neden" name="neden" minlength="3" maxlength="500" required aria-describedby="iptal-uyari" autocomplete="off" />
         <div class="modal-actions">
@@ -245,6 +295,7 @@
           <button type="submit" class="danger">${WebDil.t('Satışı iptal et')}</button>
         </div>
       </form>`, { ilkOdak: '#iptal-neden' });
+    if (cekPay > 0) cekTutariYaz(modal, cekPay);
     modal.querySelector('[data-action="kapat"]').addEventListener('click', () => UI.closeModal(modal));
     modal.querySelector('#iptal-form').addEventListener('submit', UI.kilitli(async (e) => {
       e.preventDefault();
@@ -252,9 +303,9 @@
       if (dugme.disabled) return;
       dugme.disabled = true;
       try {
-        const r = await Api.post('/api/iadeler/iptal/' + s.id, { neden: modal.querySelector('#iptal-neden').value.trim() });
+        const r = await Api.post('/api/iadeler/iptal/' + s.id, { neden: modal.querySelector('#iptal-neden').value.trim(), hediye_ceki_iade: modal.querySelector('#cek-secimi input:checked')?.value });
         UI.closeModal(modal);
-        UI.toast(WebDil.t('Satış #{no} iptal edildi', { no: s.id }), 'success');
+        UI.toast(WebDil.t('Satış #{no} iptal edildi', { no: s.id }) + (cekPay > 0 ? `. ${cekSonucu({ hediye_ceki_tutari: cekPay, ...r })}` : ''), 'success');
         await onTamamlandi();
         await iadeFisiAc(r.iade_id);
       } catch (err) {
@@ -319,7 +370,7 @@
                   <td>${UI.tarih(i.tarih)}</td>
                   <td>#${i.satis_id}${i.satis_iptali ? ` <span class="badge danger">${WebDil.t('İptal')}</span>` : ''}</td>
                   <td>${UI.esc(i.urunler || '-')}</td>
-                  <td class="num">${UI.tl(i.toplam_tutar)}${i.nakit_iade > 0 ? `<br /><small>${WebDil.t('Nakit geri verilen')}: ${UI.tl(i.nakit_iade)}</small>` : ''}</td>
+                  <td class="num">${UI.tl(i.toplam_tutar)}${i.nakit_iade > 0 ? `<br /><small>${WebDil.t('Nakit geri verilen')}: ${UI.tl(i.nakit_iade)}</small>` : ''}${i.hediye_ceki_nakit > 0 ? `<br /><small>${WebDil.t('Hediye çeki payı, nakit verilen')}: ${UI.tl(i.hediye_ceki_nakit)}</small>` : ''}</td>
                   <td>${i.stoga_alindi ? '<span class="badge ok">Stoğa alındı</span>' : '<span class="badge warn">Stoğa alınmadı</span>'}</td>
                   <td>${UI.esc(i.neden || '-')}</td>
                   <td>${UI.esc(i.kullanici_adi || '-')}</td>

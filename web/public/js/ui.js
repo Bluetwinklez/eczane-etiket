@@ -226,7 +226,7 @@ const UI = (function () {
           ${vazgecMetni ? `<button type="button" class="secondary" data-uyari-vazgec>${esc(WebDil.t(vazgecMetni))}</button>` : ''}
           <button type="button"${tehlikeli ? ' class="danger"' : ''} data-uyari-onay>${esc(WebDil.t(onayMetni))}</button>
         </div>
-      `, { rol: 'alertdialog', aciklamaId: mesajId, ilkOdak: '[data-uyari-vazgec]', kapaninca });
+      `, { rol: 'alertdialog', aciklamaId: mesajId, ilkOdak: varsayilan === undefined ? '[data-uyari-vazgec]' : 'input, textarea', kapaninca });
       // Uyarı, hızlı satış ve mobil gezinmenin üzerinde, ekran kilidinin altında açılır.
       perde.style.zIndex = '2100';
       gozlemci.observe(document.body, { childList: true });
@@ -330,6 +330,32 @@ const UI = (function () {
 
   function confirmSil(mesaj) {
     return onay(mesaj || 'Silmek istediğinize emin misiniz?', { tehlikeli: true, onayMetni: 'Sil' });
+  }
+
+  // Art arda gelen çağrıları birleştirir: ilki hemen, sonrakiler en çok araMs'de bir çalışır; son durum her zaman işlenir.
+  // hemen(enCokMs): bekleyen çağrıyı başlatır, süren işi en çok bu kadar bekler (iş yoksa beklemez).
+  function seyrek(is, araMs) {
+    let zamanlayici = null;
+    let sonCalisma = -Infinity;
+    let suren = null;
+    const calistir = () => {
+      clearTimeout(zamanlayici);
+      zamanlayici = null;
+      sonCalisma = performance.now();
+      const bu = Promise.resolve(is()).catch(() => {}).then(() => { if (suren === bu) suren = null; });
+      suren = bu;
+    };
+    const iste = () => {
+      if (zamanlayici) return;
+      const kalan = sonCalisma + araMs - performance.now();
+      if (kalan > 0) zamanlayici = setTimeout(calistir, kalan);
+      else calistir();
+    };
+    iste.hemen = (enCokMs) => {
+      if (zamanlayici) calistir();
+      return suren ? Promise.race([suren, new Promise((r) => setTimeout(r, enCokMs))]) : Promise.resolve();
+    };
+    return iste;
   }
 
   function temaAktifMi() {
@@ -504,5 +530,5 @@ const UI = (function () {
   const BULUT_EKSIGI = 'Son bulut kopyasında {n} dosya eksik: {belge} reçete/rapor belgesi, {fatura} fatura aslı.';
   const yedekEksikleri = (y) => [yedekEksigi(y.eksik_dosya), yedekEksigi(y.bulut_eksik_dosya, BULUT_EKSIGI)].filter(Boolean);
 
-  return { yedekEksigi, yedekEksikleri, kasaUyarisi, saatUyarisi, kasaUyarisiYukle, kasaMetni, kasaGunu, toast, esc, tekSefer, kilitli, tl, tarih, yuzde, bugun, openModal, closeModal, vazgecSor, pencereOdagi, onay, secim, sktBosSor, pesinKaynakSor, bilgi, kayitCakismasi, sor, confirmSil, temaAktifMi, temaDegistir, aramaSeedOku, URUN_TIPLERI, RECETE_TURLERI, karekodaBenziyor, karekodSorgula, stogaGonder, stokHareketi };
+  return { yedekEksigi, yedekEksikleri, kasaUyarisi, saatUyarisi, kasaUyarisiYukle, kasaMetni, kasaGunu, toast, esc, tekSefer, kilitli, tl, tarih, yuzde, bugun, openModal, closeModal, vazgecSor, pencereOdagi, onay, secim, sktBosSor, pesinKaynakSor, bilgi, kayitCakismasi, sor, seyrek, confirmSil, temaAktifMi, temaDegistir, aramaSeedOku, URUN_TIPLERI, RECETE_TURLERI, karekodaBenziyor, karekodSorgula, stogaGonder, stokHareketi };
 })();

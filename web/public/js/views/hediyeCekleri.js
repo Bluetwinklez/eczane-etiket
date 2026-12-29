@@ -1,6 +1,20 @@
 (function () {
   // Hediye cekleri: satis (para kasaya girer, ciro degil), liste, yazdirma, iptal (kullanilmamis cek)
   const view = {
+    // Çek kâğıdı: İadeler sayfası da kullanır
+    yazdir(c) {
+      const pencere = UI.openModal(`<div id="hc-fis" style="text-align:center;padding:10px">
+          <h3 style="margin:0 0 6px">Hediye Çeki</h3>
+          <div style="font-size:28px;font-weight:700">${UI.tl(c.tutar)}</div>
+          <div style="margin:8px 0">${Barkod.svg(c.kod, { yukseklik: 44 })}</div>
+          <div style="font-size:18px;letter-spacing:1px"><b>${UI.esc(c.kod)}</b></div>
+          ${c.alici_adi ? `<div class="form-ipucu">${UI.esc(c.alici_adi)}</div>` : ''}
+          ${c.son_kullanma ? `<div class="form-ipucu">Son kullanma: ${UI.tarih(c.son_kullanma)}</div>` : ''}
+        </div>
+        <div class="modal-actions no-print"><button type="button" class="secondary" data-action="kapat">Kapat</button><button type="button" data-action="yazdir">Yazdır</button></div>`);
+      pencere.querySelector('[data-action=kapat]').addEventListener('click', () => UI.closeModal(pencere));
+      pencere.querySelector('[data-action=yazdir]').addEventListener('click', () => window.print());
+    },
     async render(container, ctx) {
       const rol = ctx && ctx.user ? ctx.user.rol : '';
       const yonetici = rol === 'admin' || rol === 'eczaci';
@@ -19,19 +33,7 @@
         <div id="hc-yeni"></div>
         ${yonetici ? '<div class="card"><div class="kart-bas"><h3>Hediye çekleri</h3><span class="form-ipucu" id="hc-ozet"></span></div><div class="tablo-kaydir"><table><thead><tr><th>Kod</th><th>Tarih</th><th>Alıcı</th><th class="num">Tutar</th><th class="num">Kalan</th><th>Durum</th><th></th></tr></thead><tbody id="hc-liste"></tbody></table></div></div>' : ''}`;
 
-      const yazdir = (c) => {
-        const pencere = UI.openModal(`<div id="hc-fis" style="text-align:center;padding:10px">
-            <h3 style="margin:0 0 6px">Hediye Çeki</h3>
-            <div style="font-size:28px;font-weight:700">${UI.tl(c.tutar)}</div>
-            <div style="margin:8px 0">${Barkod.svg(c.kod, { yukseklik: 44 })}</div>
-            <div style="font-size:18px;letter-spacing:1px"><b>${UI.esc(c.kod)}</b></div>
-            ${c.alici_adi ? `<div class="form-ipucu">${UI.esc(c.alici_adi)}</div>` : ''}
-            ${c.son_kullanma ? `<div class="form-ipucu">Son kullanma: ${UI.tarih(c.son_kullanma)}</div>` : ''}
-          </div>
-          <div class="modal-actions no-print"><button type="button" class="secondary" data-action="kapat">Kapat</button><button type="button" data-action="yazdir">Yazdır</button></div>`);
-        pencere.querySelector('[data-action=kapat]').addEventListener('click', () => UI.closeModal(pencere));
-        pencere.querySelector('[data-action=yazdir]').addEventListener('click', () => window.print());
-      };
+      const { yazdir } = view;
 
       const listeYukle = async () => {
         if (!yonetici) return;
@@ -41,7 +43,7 @@
           ? d.cekler
               .map(
                 (c) => `<tr>
-                  <td><b>${UI.esc(c.kod)}</b></td><td>${UI.tarih(c.olusturma)}</td><td>${UI.esc(c.alici_adi || '-')}</td>
+                  <td><b>${UI.esc(c.kod)}</b>${c.iadeden ? `<br /><small>${WebDil.t('İadede verildi')}</small>` : ''}</td><td>${UI.tarih(c.olusturma)}</td><td>${UI.esc(c.alici_adi || '-')}</td>
                   <td class="num">${UI.tl(c.tutar)}</td><td class="num">${UI.tl(c.bakiye)}</td>
                   <td>${c.durum === 'iptal' ? '<span class="badge muted">İptal</span>' : c.bakiye > 0 ? '<span class="badge ok">Aktif</span>' : '<span class="badge muted">Kullanıldı</span>'}</td>
                   <td style="white-space:nowrap"><button type="button" class="secondary" data-yazdir="${c.id}">Yazdır</button>${rol === 'admin' && c.durum === 'aktif' && c.bakiye === c.tutar ? ` <button type="button" class="secondary" data-iptal="${c.id}">İptal</button>` : ''}</td>

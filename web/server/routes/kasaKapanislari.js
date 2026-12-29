@@ -12,6 +12,7 @@ const router = express.Router();
 // Kor kapanis acikken kasiyer, sayimdan once beklenen tutarlari ve kapanistan sonra farki gormez
 const korMu = (req) => req.user.rol === 'kasiyer' && require('./ayarlar').isletmeAyarlari().kor_kapanis;
 const EN_YUKSEK_KASA_TUTARI = 1e9;
+const { CEK_NAKDI, IADEDEN_CEK } = require('../hediyeCeki');
 const duzNesneMi = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
 function resolveSubeId(req, queryValue) {
@@ -135,6 +136,13 @@ function gununOzeti(subeId, tarih, sonra) {
   ozet.nakit -= ozet.veresiye_nakit_iade;
   ozet.veresiye += ozet.veresiye_nakit_iade;
 
+  // Hediye ceki payi nakit verilen iadeler (iptaller dahil): para kasadan cikar, cek harcanmis kalir
+  ozet.hediye_ceki_nakit_iade = db
+    .prepare(`SELECT COALESCE(SUM(${CEK_NAKDI('i')}), 0) AS t FROM iadeler i WHERE i.hediye_ceki_tutari > 0 AND i.sube_id = ? AND ${sqlDizinliYerelGunAraligi('i.tarih')}${iEk}`)
+    .get(subeId, tarih, tarih, tarih, tarih, ...iDeger).t;
+  ozet.nakit -= ozet.hediye_ceki_nakit_iade;
+  ozet.hediye_ceki += ozet.hediye_ceki_nakit_iade;
+
   // Gun ici kasa giris/cikislari (bozuk para, avans, fatura odemesi) beklenen nakdi degistirir, ciroyu degil
   // Kasa hareketi ve hediye çeki kapanıştan sonra reddedilir: "sonrası" toplamında yoktur
   const hareket = sonra ? { giris: 0, cikis: 0 } : db
@@ -161,7 +169,7 @@ function gununOzeti(subeId, tarih, sonra) {
     .all(subeId, tarih, tarih, tarih, tarih, ...satisDeger);
   ozet.doviz_tl = ozet.doviz.reduce((t, d) => t + d.tl, 0);
   ozet.nakit -= ozet.doviz_tl;
-  for (const alan of ['nakit', 'kart', 'sgk', 'veresiye', 'toplam', 'iade', 'veresiye_nakit_iade', 'hediye_ceki', 'ozel_sigorta', 'doviz_tl', 'tahsilat', 'tahsilat_nakit', 'tahsilat_kart', 'tahsilat_havale', 'tahsilat_cek']) {
+  for (const alan of ['nakit', 'kart', 'sgk', 'veresiye', 'toplam', 'iade', 'veresiye_nakit_iade', 'hediye_ceki_nakit_iade', 'hediye_ceki', 'ozel_sigorta', 'doviz_tl', 'tahsilat', 'tahsilat_nakit', 'tahsilat_kart', 'tahsilat_havale', 'tahsilat_cek']) {
     ozet[alan] = Math.round(ozet[alan] * 100) / 100;
   }
   const satisAdedi = db
@@ -202,9 +210,10 @@ function nakitliGunler(subeId, onceki, tarih) {
     ['satislar', 'tarih', `${iptalsizSatis()} AND odeme_tipi = 'karma' AND EXISTS (SELECT 1 FROM satis_odemeleri so WHERE so.satis_id = satislar.id AND so.odeme_tipi = 'nakit')`],
     ['iadeler', 'tarih', `${iptalsizIade()} AND (odeme_tipi = 'nakit' OR (odeme_tipi = 'karma' AND EXISTS (SELECT 1 FROM satis_odemeleri so WHERE so.satis_id = iadeler.satis_id AND so.odeme_tipi = 'nakit')))`],
     ['iadeler', 'tarih', 'nakit_iade > 0'],
+    ['iadeler', 'tarih', `${CEK_NAKDI('iadeler')} > 0`],
     ['cari_hareketler', 'tarih', `${gt.kosul} AND COALESCE(odeme_tipi, 'nakit') NOT IN ('kredi_karti', 'havale', 'cek_senet')`],
     ['kasa_hareketleri', 'tarih', '1 = 1'],
-    ['hediye_cekleri', 'olusturma', "odeme_tipi = 'nakit'"],
+    ['hediye_cekleri', 'olusturma', `odeme_tipi = 'nakit' AND NOT ${IADEDEN_CEK}`],
     ['hediye_cekleri', 'iptal_tarihi', "odeme_tipi = 'nakit' AND durum = 'iptal'"]
   ];
   const gunler = db

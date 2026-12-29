@@ -1656,10 +1656,11 @@ function aktarimiGeriAl(aktarimId, kullaniciId) {
       const anahtar = ana + ':' + anaId;
       let grup = gruplar.get(anahtar);
       if (!grup) {
-        grup = { ana, anaId, eklendi: false, neden: null };
+        grup = { ana, anaId, eklendi: false, neden: null, devir: null };
         gruplar.set(anahtar, grup);
       }
       if (tablo === ana && islem === 'ekle') grup.eklendi = true;
+      if (tablo === 'cari_hareketler' || tablo === 'tedarikci_hareketleri') grup.devir = (grup.devir || 0) + (['borc', 'fatura'].includes(yeni.tip) ? yeni.tutar : -yeni.tutar);
       if (grup.neden) continue;
       if (tablo === 'cari_hareketler' || tablo === 'tedarikci_hareketleri') {
         grup.neden = 'Mali kayıt korunuyor (devir bakiyesi)';
@@ -1708,6 +1709,15 @@ function aktarimiGeriAl(aktarimId, kullaniciId) {
       if (grup.neden) korunanlar.push({ tablo: ana, kayit_id: String(anaId), neden: grup.neden });
     }
 
+    // Devir bakiyesi yüzünden hesapta kalan müşteri ve tedarikçilerin sayısı ve bakiye toplamı
+    const kalanDevir = {};
+    for (const { ana, devir } of gruplar.values()) {
+      if (devir === null) continue;
+      const k = kalanDevir[ana] ||= { adet: 0, toplam: 0 };
+      k.adet += 1;
+      k.toplam = Math.round((k.toplam + devir) * 100) / 100;
+    }
+
     // Ters sırada önce stok ve parti, sonra kart geri alınır.
     const silinen = new Set();
     const donen = new Set();
@@ -1745,7 +1755,7 @@ function aktarimiGeriAl(aktarimId, kullaniciId) {
     const durum = korunanlar.length || suresiDolan ? 'kismi_geri_alindi' : 'geri_alindi';
     const ozet = {
       ...(gecmisVar && { gecmis_satis: gecmisSatir }), ...(suresiDolan && { suresi_dolan: true }),
-      silinen: silinen.size, eski_haline_donen: donen.size, korunan_sayisi: korunanlar.length,
+      silinen: silinen.size, eski_haline_donen: donen.size, korunan_sayisi: korunanlar.length, kalan_devir: kalanDevir,
       korunanlar: korunanlar.slice(0, EN_FAZLA_FARK_SATIRI)
     };
     db.prepare(

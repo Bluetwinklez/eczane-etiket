@@ -1,12 +1,17 @@
 const DAKIKA = 60000;
 
+// Kasa ekranının sepeti gövdede taşıdığı için POST olan sorguları: kayıt yazmaz, yazma bütçesini tüketmez.
+// Yalnız bu yollar ayrı sayılır; listeye eklemeden önce rotanın kayıt yazmadığı doğrulanır.
+const SEPET_SORGUSU = /^\/(?:satislar\/onizleme|etkilesimler\/kontrol|urun-rehberi\/sepet|oneriler\/sepet|musteri-ekrani)\/?$/i;
+const SATIS_KAYDI = /^\/satislar\/?$/i;
+
 function sinirYaniti(res, bekle, ek) {
   res.set('Retry-After', String(bekle));
   return res.status(429).json({ error: 'İstek sınırına ulaşıldı. Biraz sonra tekrar deneyin.', ...ek });
 }
 
 // Her kullanici ve paylasilan IP icin ayri butce kullanilir.
-function sinirlayiciOlustur({ simdi = () => Date.now(), enCokAnahtar = 20000, ipSiniri = 1200, okumaSiniri = 600, yazmaSiniri = 120, yapayZekaSiniri = 10, agirSinir = 20 } = {}) {
+function sinirlayiciOlustur({ simdi = () => Date.now(), enCokAnahtar = 20000, ipSiniri = 1200, okumaSiniri = 600, yazmaSiniri = 120, sepetSiniri = 700, sepetIpSiniri = 2100, satisSiniri = 120, satisIpSiniri = 600, yapayZekaSiniri = 10, agirSinir = 20 } = {}) {
   const sayaclar = new Map();
   let pencere;
 
@@ -31,10 +36,17 @@ function sinirlayiciOlustur({ simdi = () => Date.now(), enCokAnahtar = 20000, ip
     const yazma = !['GET', 'HEAD', 'OPTIONS'].includes(req.method);
     const pahali = req.method === 'POST' && /^\/(?:faturalar(?:\/[^/]+\/yeniden-oku)?\/?$|urun-rehberi\/(?:toplu|[^/]+\/olustur)\/?$)/i.test(req.path);
     const kimlik = req.session?.userId ? `kullanici:${req.session.demoSpace || 'yerel'}:${req.session.userId}` : `ip:${ip}`;
-    const kotalar = [
-      [`genel:${ip}`, ipSiniri],
-      [`${yazma ? 'yazma' : 'okuma'}:${kimlik}`, yazma ? yazmaSiniri : okumaSiniri]
-    ];
+    const sepetSorgusu = req.method === 'POST' && SEPET_SORGUSU.test(req.path);
+    const satisKaydi = req.method === 'POST' && SATIS_KAYDI.test(req.path);
+    // Satış kaydı ve sepet sorguları kendi bütçelerinden düşer: önizleme trafiği satışı da ürün aramayı da durduramaz.
+    const kotalar = satisKaydi
+      ? [[`satis-ip:${ip}`, satisIpSiniri], [`satis:${kimlik}`, satisSiniri]]
+      : sepetSorgusu
+        ? [[`sepet-ip:${ip}`, sepetIpSiniri], [`sepet:${kimlik}`, sepetSiniri]]
+        : [
+            [`genel:${ip}`, ipSiniri],
+            [`${yazma ? 'yazma' : 'okuma'}:${kimlik}`, yazma ? yazmaSiniri : okumaSiniri]
+          ];
     const disKota = [`yapay-zeka:${kimlik}`, yapayZekaSiniri];
     if (pahali) kotalar.push(disKota);
     // Recete metni eslestirme tum katalogu tarar; art arda cagrilip kasalari yavaslatmasin
