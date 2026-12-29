@@ -1,6 +1,6 @@
 const { db } = require('./db');
 const { gecerliGun, yerelGun } = require('./zaman');
-const { kilitliMi } = require('./donemKilidi');
+const { kilitliMi, kilitTarihi } = require('./donemKilidi');
 const { stogaAlinabilirMi } = require('./faturaHareketi');
 const { anlikGoruntu, olayKaydet, bagliMaliHareket } = require('./faturaGecmisi');
 const { belgeAdaylari, tekrarOnElemesi } = require('./faturaKimligi');
@@ -89,11 +89,16 @@ const KISA_NEDENLER = [
 const kisaNeden = (neden) => KISA_NEDENLER.find(([desen]) => desen.test(neden))?.[1] || 'kontrol gerekli';
 
 // Okunan ya da onaylanan alış faturası neden stoğa girmedi? Kayda yazılmaz, o anki duruma göre hesaplanır: engel kalkınca yazı da kalkar.
-// Elle girilen taslak, "Kontrol et" durumu ve kilitli dönem için yazı çıkmaz.
+// Elle girilen taslak ve "Kontrol et" durumu için yazı çıkmaz; kilitli dönemdeki faturada neden her durumda yazılır.
 function stokBeklemesi(f, satirlar, ortaklar) {
   const onayli = f.durum === 'onaylandi';
-  if (f.iptal_tarihi || f.mal_kabul_id || !(onayli || (f.durum === 'okundu' && f.kaynak !== 'elle')) || !satirlar.length
-    || !stogaAlinabilirMi(f).izinli || kilitliMi(f.tarih) || bagliMaliHareket(f).aktifBagli) return {};
+  if (f.iptal_tarihi || f.mal_kabul_id || ['okunuyor', 'hata'].includes(f.durum)
+    || !stogaAlinabilirMi(f).izinli || bagliMaliHareket(f).aktifBagli) return {};
+  if (kilitliMi(f.tarih)) {
+    const gun = kilitTarihi().split('-').reverse().join('.');
+    return bekle(`Dönem kilitli (${gun}): bu fatura işlenemez.`, { stok_bekleme_kisa: 'dönem kilitli', stok_bekleme_kodu: 'donem_kilidi' });
+  }
+  if (!(onayli || (f.durum === 'okundu' && f.kaynak !== 'elle')) || !satirlar.length) return {};
   const neden = engel(f, satirlar, onayli, ortaklar);
   if (neden) return bekle(neden, { stok_bekleme_kisa: kisaNeden(neden), ...(onayli ? birimKodu(neden, f, satirlar) : {}) });
   const kart = FT.tekEslesen(f);
@@ -107,7 +112,7 @@ async function stokBeklemeleri(subeId, idler) {
   const sonuc = new Map();
   if (!idler.length) return sonuc;
   const kayitlar = db.prepare(`SELECT * FROM faturalar WHERE id IN (${idler.map(() => '?').join(',')}) AND sube_id = ?
-    AND iptal_tarihi IS NULL AND mal_kabul_id IS NULL AND durum IN ('okundu', 'onaylandi')`).all(...idler, subeId);
+    AND iptal_tarihi IS NULL AND mal_kabul_id IS NULL AND durum IN ('bekliyor', 'kontrol', 'okundu', 'onaylandi')`).all(...idler, subeId);
   if (!kayitlar.length) return sonuc;
   const adaylar = kayitlar.map((x) => x.id);
   const yer = adaylar.map(() => '?').join(',');

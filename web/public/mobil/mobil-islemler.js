@@ -2004,7 +2004,8 @@ window.EczamEklenti = (M) => {
       const onayBtn = onayAlan.querySelector('.ft-kalem-onayla');
       if (onayBtn) onayBtn.disabled = duzenlemeEngelli;
       const stogaBtn = onayAlan.querySelector('.ft-kalem-stoga-al');
-      if (stogaBtn) stogaBtn.disabled = duzenlemeEngelli;
+      // Kilitli dönemde düğme kapalıdır; nedeni üstündeki notta yazar
+      if (stogaBtn) stogaBtn.disabled = duzenlemeEngelli || sonVeri?.stok_bekleme_kodu === 'donem_kilidi';
       for (const b of islemAlan.querySelectorAll('button')) b.disabled = duzenlemeEngelli;
       const kontrolKutu = onayAlan.querySelector('.ft-kalem-kontrol');
       if (kontrolKutu && !kontrolKutu.hidden) {
@@ -2423,6 +2424,15 @@ window.EczamEklenti = (M) => {
                 durumAyarla('bosta');
                 if (eslesmeyenler.length) liste.querySelector('.ft-esle-ac')?.focus({ preventScroll: true });
                 eslesmeDurumu.scrollIntoView({ block: 'nearest' });
+                return;
+              }
+              // Koli/paket satırı kutu adedi yazılmadan stoğa girmez; telefonda da sorulur
+              const koliEksik = satirlar.filter((s) => s.koli && !s.koli.kutu_adedi && !s.koli.kilitli);
+              if (koliEksik.length) {
+                durumAyarla('bosta');
+                const yazildi = await FE.koliSorAc({ pencere, acici: stogaBtn, satirlar: koliEksik, esc, hataMesaji,
+                  kaydet: (s, adet) => put('/api/mal-kabul/koli-carpani', { fatura_id: fatura.id, fatura_kalem_id: s.fatura_kalem_id, ilac_id: s.ilac_id, kutu_adedi: adet }) });
+                if (yazildi && acikMi()) stogaBtn.click();
                 return;
               }
               const gecersizAdet = satirlar.find((s) => !((Number(s.adet) || 0) + (Number(s.mf) || 0) > 0));
@@ -3138,7 +3148,7 @@ window.EczamEklenti = (M) => {
       cek.classList.toggle('siyah', !adet && !hazir && !taslak.gonderiliyor);
       cek.classList.toggle('kapali', fotoGirdi.disabled);
       cek.hidden = taslak.gonderiliyor;
-      $('span', cek).textContent = taslak.sayfaEkleniyor && !adet ? 'Sayfa hazırlanıyor…' : adet ? 'Sayfa ekle' : hazir ? 'Yeni fatura çek' : 'Sayfa çek';
+      $('span', cek).textContent = taslak.sayfaEkleniyor && !adet ? 'Sayfa hazırlanıyor…' : adet ? 'Sayfa ekle' : hazir || taslak.gonderimDurumu?.faturaId ? 'Yeni fatura çek' : 'Sayfa çek';
       gonderBtn.hidden = !adet && !taslak.gonderiliyor;
       $('#ft-ipucu').hidden = Boolean(adet || taslak.gonderimDurumu);
       gonderBtn.disabled = taslak.gonderiliyor || taslak.sayfaEkleniyor || !taslak.sayfalar.length || taslak.dondurmeSayisi > 0;
@@ -3543,6 +3553,16 @@ window.EczamEklenti = (M) => {
       gonderimCiz();
     }
     const okunduMu = (f) => ['okundu', 'kontrol', 'onaylandi'].includes(f.durum);
+    const taslagiBosalt = () => {
+      taslak.sayfalar = [];
+      taslak.ozgunler = [];
+      taslak.kaynaklar.clear();
+      taslak.qr = null;
+      taslak.qrKaynak = null;
+      taslak.uyarilar.clear();
+      taslak.sonGonderim = null;
+      taslak.reddedilen = null;
+    };
     async function taraVeGonder(otomatik = false) {
       if (!gecerliTaslak() || (!otomatik && !ekranEtkin()) || taslak.gonderiliyor || taslak.sayfaEkleniyor || taslak.dondurmeSayisi || !taslak.sayfalar.length) return;
       const onceki = taslak.sonGonderim;
@@ -3616,7 +3636,12 @@ window.EczamEklenti = (M) => {
         if (!gecerliTaslak()) return;
         if (!res.ok) {
           const hata = window.FaturaIslemleri.gonderimHatasi(res.status, d);
-          if (res.status < 500 && res.status !== 429) {
+          if (d?.kod === 'kesin_mukerrer' && hata.faturaId && gonderim.govde.sayfalar.length === 1) {
+            // Tek sayfa sunucuda kayıtlı: taslak silinir. Çok sayfada çekilenler kaybolmasın diye taslak kalır
+            taslagiBosalt();
+            await taslagiSakla(gonderim.anahtar);
+            sayfalarCiz();
+          } else if (res.status < 500 && res.status !== 429) {
             taslak.sonGonderim = null;
             taslak.reddedilen = hata.faturaId ? [...gonderim.govde.sayfalar] : null;
             await taslagiSakla();
@@ -3624,14 +3649,7 @@ window.EczamEklenti = (M) => {
           throw Object.assign(new Error(hata.metin), { faturaId: hata.faturaId });
         }
         if (!Number.isInteger(d?.id) || d.id < 1) throw new Error('Gönderim doğrulanamadı. Aynı taslakla tekrar deneyin.');
-        taslak.sayfalar = [];
-        taslak.ozgunler = [];
-        taslak.kaynaklar.clear();
-        taslak.qr = null;
-        taslak.qrKaynak = null;
-        taslak.uyarilar.clear();
-        taslak.sonGonderim = null;
-        taslak.reddedilen = null;
+        taslagiBosalt();
         await taslagiSakla(gonderim.anahtar);
         if (!gecerliTaslak()) return;
         gonderildi = true;

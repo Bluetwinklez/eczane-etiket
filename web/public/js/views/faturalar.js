@@ -834,6 +834,9 @@
       </div>`;
   }
 
+  // Kilitli dönemdeki faturada stok düğmesi nedeniyle birlikte kapalıdır
+  const kilitNedeni = (f) => (f.stok_bekleme_kodu === 'donem_kilidi' ? ` disabled title="${UI.esc(WebDil.t(f.stok_bekleme_nedeni))}"` : '');
+
   function faturaOnizlemeHtml(f) {
     const okunmamis = okunmamisMi(f);
     // Karekoddan gelen bilgi varsa tarih ve tutarlar yine gösterilir
@@ -885,7 +888,7 @@
       <div class="fa-detay-alt">
         <dl>${alan('Genel toplam', para(f.toplam), 'fa-genel-toplam')}</dl>
         ${okunmamis ? '' : `<div class="fa-liste-araclari">
-          ${stokEylemi ? '<button type="button" id="fa-onizleme-stok">Stoğa al</button>' : ''}
+          ${stokEylemi ? `<button type="button" id="fa-onizleme-stok"${kilitNedeni(f)}>Stoğa al</button>` : ''}
           <button type="button" id="fa-onizleme-ac" class="${stokEylemi ? 'secondary' : ''}">Faturayı aç</button>
         </div>`}
       </div>` : ''}
@@ -1024,7 +1027,7 @@
                         ${UI.esc(x.tedarikci_ad || 'Tedarikçi belirtilmemiş')}<small class="fa-hucre-alt form-ipucu">${UI.esc(faturaAdi(x))}</small></button>
                       ${mukerrerBaglantisi(x)}
                       ${belgeRozeti(x.belge_turu || x.belge_tipi, x.fiyat_farki_yonu)}</div></div></td>
-                    <td>${UI.esc(UI.tarih(x.tarih || x.olusturma.slice(0, 10)))}<div class="fa-vade-satiri">${odemeSekliRozeti(x)}${vadeYazisi(x)}</div></td>
+                    <td>${UI.esc(listeTarihi(x))}<div class="fa-vade-satiri">${odemeSekliRozeti(x)}${vadeYazisi(x)}</div></td>
                     <td class="num"><b>${belgeParasi(x.toplam, x.para_birimi)}</b></td>
                     <td><div class="fa-durum-hucre">${durumRozeti(x)}${!x.kalem_sayisi && x.okuma_notu && !mukerrerFaturaId(x) ? okumaNotuHtml(x.okuma_notu) : ''}${globalThis.TedarikciSecimi?.stokNotu({ ...x, ...(x.mal_kabul_id ? null : view.stokNedenleri?.[x.id]) }, stokYetkisi(view), { kisa: true }) || ''}</div></td></tr>`
                 )
@@ -1372,7 +1375,7 @@
       () => listeCiz(container, view));
     notuBagla(container.querySelector('#fa-liste-kart'));
     // "Stoğa alınmadı" nedenleri ağır hesaplanır: liste beklemez, gelince yalnız değişen satırın notu yenilenir
-    const nedenSorulacak = liste.filter((x) => !x.mal_kabul_id && !x.iptal_tarihi && ['okundu', 'onaylandi'].includes(x.durum));
+    const nedenSorulacak = liste.filter((x) => !x.mal_kabul_id && !x.iptal_tarihi && ['bekliyor', 'kontrol', 'okundu', 'onaylandi'].includes(x.durum));
     if (nedenSorulacak.length) Promise.resolve(Api.get('/api/faturalar/stok-nedenleri?idler=' + nedenSorulacak.map((x) => x.id).join(','))).then((nedenler) => {
       if (!container.isConnected || listeIstekleri.get(container) !== istek) return;
       const eski = view.stokNedenleri || {};
@@ -1753,6 +1756,12 @@
     f.odeme_durumu && ODEME_HIZLI.find(([k]) => k === f.odeme_durumu)?.[1]
   ].filter(Boolean);
 
+  // Belgede tarih yoksa yükleme günü fatura tarihi gibi gösterilmez
+  function listeTarihi(x) {
+    if (x.tarih) return UI.tarih(x.tarih);
+    return ['okundu', 'kontrol', 'onaylandi'].includes(x.durum) ? WebDil.t('tarih okunamadı') : WebDil.t('yüklendi {gun}', { gun: UI.tarih(x.olusturma.slice(0, 10)) });
+  }
+
   const KOLON = [
     ['urun_adi', 'Ürün', 'text', '140px'],
     ['barkod', 'Barkod', 'text', '114px'],
@@ -1845,7 +1854,7 @@
   // Bütün uyarılar tek listede, düz cümleyle durur; cümleye basınca ilgili satıra ya da alana gidilir.
   // Sorunlu her madde işaretlenmeden "Kaydet ve onayla" açılmaz (sunucu da denetler).
   const MADDE_ALANI = { toplam: 'toplam', mukerrer: 'fatura_no' };
-  function kontrolKartiHtml(maddeler, kilitli, { kurallar = [], uyarilar = [], kalemler = [], onayli = false } = {}) {
+  function kontrolKartiHtml(maddeler, kilitli, { kurallar = [], uyarilar = [], kalemler = [], onayli = false, onaylandi = false } = {}) {
     const git = (metin, satir, alan) => satir || alan
       ? `<button type="button" class="fa-satira-git" data-satir="${Number(satir) || ''}" data-alan="${UI.esc(alan || '')}">${UI.esc(metin)}</button>`
       : `<span>${UI.esc(metin)}</span>`;
@@ -1888,7 +1897,7 @@
     const ozet = sorunlular.length ? onayli ? `<span class="badge ok">${WebDil.t('{n} madde onayda gözden geçirildi', { n: sorunlular.length })}</span>`
       : kilitli ? `<span class="badge muted">${WebDil.t('{n} maddede uyarı var', { n: sorunlular.length })}</span>` : `<span class="badge warn">${sorunlular.length} madde gözden geçirilecek</span>`
       : maddeler.some((m) => m.bilgi) ? '<span class="badge muted">Bilgi notu var</span>' : '<span class="badge ok">Sorun bulunmadı</span>';
-    return `<div class="fa-kontrol-baslik"><b>Onaydan önce kontrol listesi</b> ${ozet}</div>
+    return `<div class="fa-kontrol-baslik"><b>${onaylandi ? 'Kontrol listesi' : 'Onaydan önce kontrol listesi'}</b> ${ozet}</div>
       ${sorunlular.length && !kilitli && !onayli ? '<small class="form-ipucu">Belgeyle karşılaştırdığınız maddeyi işaretleyin; hepsi işaretlenince fatura onaylanır.</small>' : ''}
       <div id="fa-kurallar" class="fa-kurallar">
         ${sorunluHtml ? `<ul>${sorunluHtml}</ul>` : ''}
@@ -2134,6 +2143,7 @@
           : '<button type="button" id="fa-ff-isle" title="Mal stoğuna alınmaz; tutar tedarikçi cari hesabına işlenir">Tedarikçi hesabına işle</button>';
       }
       if (!f.kalemler.length) return '';
+      if (f.stok_bekleme_kodu === 'donem_kilidi') return `<button type="button" id="fa-stok" class="secondary"${kilitNedeni(f)}>Stoğa al</button>`;
       if (f.durum !== 'onaylandi') return '<button type="button" id="fa-stok" class="secondary" disabled title="Önce faturayı onaylayın">Stoğa al</button>';
       return '<button type="button" id="fa-stok">Stoğa al</button>';
     };
@@ -2563,6 +2573,8 @@
       if (farkYerine) yaz('fark', satirUyarisi, 'badge danger');
       else yaz('fark', o.fark === null ? 'Fark: hesaplanamadı' : o.fark === 0 ? 'Fark yok' : `Fark: ${UI.tl(o.fark)}`, `badge ${o.fark === null ? 'warn' : o.fark === 0 ? 'ok' : 'danger'}`);
       yaz('kontrol', `Kontrol bekleyen alan: ${o.kontrol}`, `badge ${o.kontrol ? 'warn' : 'ok'}`);
+      // Onaylı faturada bekleyen iş yoktur; onay geri alınırsa rozet yine görünür
+      sabitKutu.querySelector('[data-t=kontrol]').hidden = f.durum === 'onaylandi';
       yaz('eslesmeyen', `Eşleşmeyen ürün: ${o.eslesmeyen}`, `badge ${o.eslesmeyen ? 'warn' : 'ok'}`);
       yaz('adet', `Toplam adet: ${adet(o.adet)}${o.mf ? ` + ${adet(o.mf)} MF` : ''} (${o.urun} ürün)`);
       sabitKutu.dataset.fark = o.fark === null ? '' : String(o.fark);
@@ -2862,6 +2874,19 @@
       view.elleBasla = false;
       elleGir();
     }
+    // Elle yeni faturada kilitli tarih kayıttan önce söylenir; sonradan hiçbir işlem yapılamaz
+    if (!kayitli()) Api.get('/api/ayarlar/donem-kilidi').then(({ tarih: kilit }) => {
+      const girdi = form.elements.tarih;
+      if (!kilit || !form.isConnected) return;
+      girdi.insertAdjacentHTML('afterend', '<small class="badge warn" id="fa-kilit-uyari" role="status" style="white-space:normal" hidden></small>');
+      const uyari = girdi.nextElementSibling;
+      const goster = () => {
+        uyari.hidden = !girdi.value || girdi.value > kilit;
+        uyari.textContent = uyari.hidden ? '' : WebDil.t('Dönem kilitli ({gun}): bu tarihli fatura işlenemez.', { gun: UI.tarih(kilit) });
+      };
+      girdi.addEventListener('input', goster);
+      goster();
+    }).catch(() => {});
     hatalariIsaretle();
     sabitGuncelle();
     if (araclar) {
@@ -3284,7 +3309,7 @@
     function kontrolCiz(maddeler, kurallar) {
       if (!kontrolKutu) return;
       if (Array.isArray(kurallar)) sonKurallar = kurallar;
-      kontrolKutu.innerHTML = kontrolKartiHtml(maddeler, kilitli, { kurallar: sonKurallar || [], uyarilar: f.uyarilar, kalemler: f.kalemler, onayli: f.durum === 'onaylandi' && Boolean(f.onay_kontrol) });
+      kontrolKutu.innerHTML = kontrolKartiHtml(maddeler, kilitli, { kurallar: sonKurallar || [], uyarilar: f.uyarilar, kalemler: f.kalemler, onayli: f.durum === 'onaylandi' && Boolean(f.onay_kontrol), onaylandi: f.durum === 'onaylandi' });
       if (f.durum === 'onaylandi' && f.onay_kontrol) kontrolKutu.querySelectorAll('[data-kontrol]').forEach((c) => (c.checked = true));
       onayDurumu();
     }
@@ -4544,7 +4569,7 @@
                 .map((u) => `<button type="button" class="secondary" style="padding:1px 6px;font-size:11px" data-arsiv-ilac="${u.ilac_id}" title="Bu ürünün geçmiş faturalarını aç">${UI.esc(u.ilac_adi || u.urun_adi)}${u.parti_no ? ` · ${UI.esc(u.parti_no)}` : ''}</button>`).join(' ');
               return `<tr data-arsiv-id="${k.id}">
                 <td><button type="button" class="secondary" data-arsiv-fav="${k.id}" data-fav="${k.favori ? '1' : '0'}" aria-label="Favori">${k.favori ? '★' : '☆'}</button></td>
-                <td>${UI.esc(UI.tarih(k.tarih || k.olusturma))}</td>
+                <td>${UI.esc(listeTarihi(k))}</td>
                 <td><button type="button" class="secondary" data-arsiv-ac="${k.id}">${UI.esc(k.fatura_no || `#${k.id}`)}</button></td>
                 <td>${UI.esc(k.tedarikci_ad || '—')}${k.belge_turu && k.belge_turu !== 'alis' ? ` <span class="badge muted">${UI.esc(ARSIV_BELGE_TURU[k.belge_turu] || k.belge_turu)}</span>` : ''}</td>
                 <td><span class="badge ${odSinif}">${odAd}</span></td>
