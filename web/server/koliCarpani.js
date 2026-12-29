@@ -29,6 +29,12 @@ function carpanBul(subeId, fatura, ilacId, tur) {
 }
 const carpanOku = (subeId, fatura, ilacId, tur) => carpanBul(subeId, fatura, ilacId, tur)?.adet ?? null;
 
+// Bir fatura satırı biriminde kaç kutu var; koli/paket çarpanı bilinmiyorsa null (koli tutarı kutu fiyatıyla kıyaslanmaz)
+function satirCarpani(fatura, k) {
+  const tur = koliTuru(k.birim);
+  return tur ? carpanOku(fatura.sube_id ?? null, fatura, k.ilac_id, tur) ?? k.birim_carpani ?? null : 1;
+}
+
 function paketVarsayilani(subeId, fatura) {
   const ted = tedarikciAnahtari(fatura);
   return Boolean(ted && db.prepare("SELECT 1 FROM depo_paket_varsayilanlari WHERE sube_id = ? AND tedarikci_anahtar = ? AND birim = 'paket'").get(subeId, ted));
@@ -97,4 +103,4 @@ function onizlemeyiCevir(s, { subeId, fatura, koli = null }) {
 
 const eksikMetni = (k) => `${k.urun_adi}: faturada birim "${k.birim}" yazıyor. Mal Kabul ekranında 1 ${k.koli.tur} içinde kaç kutu olduğunu girin.`;
 
-module.exports = { EN_BUYUK_CARPAN, koliTuru, carpanGecerli, carpanOku, carpanYaz, paketVarsayilani, paketVarsayilaniYaz, satirlariCevir, onizlemeyiCevir, eksikMetni };
+module.exports = { EN_BUYUK_CARPAN, koliTuru, carpanGecerli, carpanOku, satirCarpani, carpanYaz, paketVarsayilani, paketVarsayilaniYaz, satirlariCevir, onizlemeyiCevir, eksikMetni };

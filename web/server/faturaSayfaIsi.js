@@ -11,6 +11,8 @@ const MB = 1024 * 1024;
 const ayar = {
   zamanAsimiMs: 15 * 60 * 1000, // 6 sayfa yavaş bilgisayarda birkaç dakika sürebilir
   yenidenDenemeMs: 10 * 1000,
+  // Bellek darlığı dakikalarca sürebilir: iki denemede de okunamayan fotoğraf bu aralarla yeniden sıraya girer
+  yenidenOkumaMs: [60 * 1000, 3 * 60 * 1000, 10 * 60 * 1000],
   bostaMs: 2 * 60 * 1000,
   // Ölçüm: süreç 1600x900 fotoğrafta en çok 390 MB, 3000x4000'de 723 MB fiziksel bellek kullanır. Açık süreçte modeller
   // zaten bellektedir. Sınırın üstünde yine yetmezse yalnız bu süreç kapanır ve okuma bir kez daha denenir.
@@ -143,7 +145,11 @@ async function dene(veri) {
     await bellekBekle(Math.min(ayar.bellekEnCokMs, 60 * 1000));
     try {
       const sonuc = await surecte(veri);
-      if (!sonuc.yenidenDene || deneme > 1) return sonuc;
+      if (!sonuc.yenidenDene) return sonuc;
+      if (deneme > 1) {
+        await surecKapat(); // sonraki okuma temiz süreçte başlasın, tuttuğu bellek boşalsın
+        return sonuc;
+      }
     } catch (err) {
       if (deneme > 1 || err.code !== 'OCR_SURECI_KAPANDI') throw err;
       console.warn('[ocr] OCR süreci kapandı; okuma bir kez daha deneniyor');
@@ -181,4 +187,7 @@ function kapat() {
 }
 process.once('exit', () => { surec?.kill('SIGKILL'); });
 
-module.exports = { iscide, metinOku, maskele, bellekBekle, kapat, durum: () => ({ bellekBekliyor, pid: surec?.pid ?? null }), _ayar: ayar };
+// Kaçıncı ertelemede ne kadar beklenir; deneme hakkı bittiyse undefined
+const yenidenOkumaBeklemesi = (deneme) => ayar.yenidenOkumaMs[deneme];
+
+module.exports = { iscide, metinOku, maskele, bellekBekle, yenidenOkumaBeklemesi, kapat, durum: () => ({ bellekBekliyor, pid: surec?.pid ?? null }), _ayar: ayar };

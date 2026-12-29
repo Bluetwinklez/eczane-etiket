@@ -47,6 +47,19 @@ test('cari özeti bakiyeyi ve hareketleri kaçışlayarak çizer', () => {
   assert.match(html, /−50 TL/);
 });
 
+test('cari özetinde borcu azaltan iade ve ters kayıt eksi, borcu artıran geri alma eksisiz görünür', () => {
+  const cizim = (h) => FI.cariOzeti({ bakiye: 0, hareketler: [h] }, { esc: String, para: (n) => `${n} TL`, tarih: () => '' })
+    .match(/<b>(.*?)<\/b>[\s\S]*<strong>(.*?)<\/strong>/).slice(1);
+  assert.deepEqual([
+    { tip: 'odeme', odeme_sekli: 'iade', hareket_turu: 'iade', tutar: 40 },
+    { tip: 'fatura', hareket_turu: 'yeni_borc', tutar: -200, ters_hareket_id: 5 },
+    { tip: 'fatura', hareket_turu: 'yeni_borc', tutar: 40, ters_hareket_id: 6 },
+    { tip: 'odeme', hareket_turu: 'odeme', tutar: -50, ters_odeme_id: 7 },
+    { tip: 'fatura', hareket_turu: 'duzeltme', tutar: 30 },
+    { tip: 'fatura', hareket_turu: 'yeni_borc', tutar: 200 }
+  ].map(cizim), [['İade', '−40 TL'], ['Ters kayıt', '−200 TL'], ['Ters kayıt', '40 TL'], ['Ödeme geri alma', '50 TL'], ['Düzeltme', '30 TL'], ['Fatura', '200 TL']]);
+});
+
 test('mobil fatura ayrıntısı işlemleri, onay penceresini ve teslim anahtarını kullanır', () => {
   const js = mobil('mobil-islemler.js');
   assert.match(js, /FaturaIslemleri\.islemler\(veri, oturum\.kullanici\?\.rol\)/);

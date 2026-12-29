@@ -139,6 +139,51 @@ test('çıkışta gönderilmemiş tarama silinir, başlatılmış gönderim ayn�
   assert.equal(await oturum.oku('tarama'), undefined);
 });
 
+// Tarayıcının kapattığı bağlantıda transaction() InvalidStateError verir; açılış sayısı yeniden açmayı gösterir
+function sahteTarayici() {
+  const kayitlar = new Map();
+  const baglantilar = [];
+  const indexedDB = {
+    open() {
+      const vt = {
+        kapali: false,
+        close() { this.kapali = true; },
+        transaction() {
+          if (this.kapali) throw Object.assign(new Error('The database connection is closing.'), { name: 'InvalidStateError' });
+          const tx = {};
+          const istek = (sonuc) => ({ result: sonuc });
+          setImmediate(() => tx.oncomplete());
+          tx.objectStore = () => ({
+            get: (k) => istek(kayitlar.get(JSON.stringify(k))),
+            put: (v, k) => istek(void kayitlar.set(JSON.stringify(k), v))
+          });
+          return tx;
+        }
+      };
+      baglantilar.push(vt);
+      const istek = { result: vt };
+      setImmediate(() => istek.onsuccess());
+      return istek;
+    }
+  };
+  const ortam = { indexedDB, module: { exports: {} } };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../public/mobil/fatura-taslak.js'), 'utf8'), ortam);
+  return { baglantilar, depo: ortam.module.exports.oturumAc(() => ({ id: 3, sube_id: 1 })) };
+}
+
+test('tarayıcı veri tabanı bağlantısını kapatınca taslak yeniden açılan bağlantıyla okunur ve yazılır', async () => {
+  const { baglantilar, depo } = sahteTarayici();
+  await depo.yaz(7, 'ilk');
+  // Haber veren kapanış
+  baglantilar[0].kapali = true;
+  baglantilar[0].onclose?.();
+  assert.equal(await depo.oku(7), 'ilk');
+  // Habersiz kapanış: aynı anda gelen iki istek tek yeni bağlantıda buluşur
+  baglantilar[1].kapali = true;
+  await Promise.all([depo.yaz(7, 'ikinci'), depo.yaz(8, 'sekiz')]);
+  assert.deepEqual([await depo.oku(7), await depo.oku(8), baglantilar.length], ['ikinci', 'sekiz', 3]);
+});
+
 test('kalem taslak listesi yalnızca belge kimliklerini verir ve farklı sekme değişikliğinde yazım çakışır', async () => {
   const depo = ornekDepo();
   const kullaniciOku = () => ({ id: 12, sube_id: 4 });

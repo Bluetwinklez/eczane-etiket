@@ -1111,7 +1111,7 @@ window.EczamEklenti = (M) => {
           while (!r) try {
             r = await gonder();
           } catch (e) {
-            const onay = { skt_gecmis: 'skt_gecmis_onay', geri_cagirma: 'geri_cagirma_onay', faturasiz_kabul_var: 'faturasiz_kabul_onay' }[e?.kod] || (e?.data?.mukerrer ? 'mukerrer_onay' : null);
+            const onay = { skt_gecmis: 'skt_gecmis_onay', geri_cagirma: 'geri_cagirma_onay', faturasiz_kabul_var: 'faturasiz_kabul_onay', elle_borc_var: 'mukerrer_onay' }[e?.kod] || (e?.data?.mukerrer ? 'mukerrer_onay' : null);
             if (!onay || onaylar[onay] || !window.confirm(`${e.message} Yine de stoğa girilsin mi?`)) throw e;
             onaylar[onay] = true;
           }
@@ -2157,14 +2157,16 @@ window.EczamEklenti = (M) => {
 
     // Boş SKT karttan sessizce kopyalanmaz: kullanıcı seçer
     const sktBosSor = (err) => window.confirm(`${err.message} Tamam: karttaki tarih kullanılır. İptal: SKT’siz girilir.`);
-    // ek: sorulara verilen yanıtlar { birim_kutu, tedarikci_secimi, skt_bos_onay, pesin_kaynak }; stogaAl: onaylı faturada stok kutusu yoktur
+    // Aynı numarayla elle borç yazılmışsa ikinci kez yazılmadan sorulur
+    const elleBorcSor = (err) => window.confirm(`${err.message} Yine de işlensin mi?`);
+    // ek: sorulara verilen yanıtlar { birim_kutu, tedarikci_secimi, skt_bos_onay, pesin_kaynak, mukerrer_onay }; stogaAl: onaylı faturada stok kutusu yoktur
     const onaylaGonder = async (kontrolOnay, hataDurumu, ek = {}) => {
       const { stogaAl, ...yanitlar } = ek;
       const yeniden = (yanit) => onaylaGonder(kontrolOnay, hataDurumu, { ...ek, ...yanit });
       durumAyarla('onayliyor');
       try {
         const otomatik_stok = Boolean(stogaAl || onayAlan.querySelector('.ft-stok-sec')?.checked);
-        const sonuc = await put(`/api/faturalar/${fatura.id}`, { ...yanitlar, onayla: true, otomatik_stok, birim_sor: true, tedarikci_sor: true, skt_bos_sor: true, pesin_sor: true, kontrol_onay: kontrolOnay, revizyon: sonVeri?.revizyon });
+        const sonuc = await put(`/api/faturalar/${fatura.id}`, { ...yanitlar, onayla: true, otomatik_stok, birim_sor: true, tedarikci_sor: true, skt_bos_sor: true, pesin_sor: true, mukerrer_sor: true, kontrol_onay: kontrolOnay, revizyon: sonVeri?.revizyon });
         if (sonuc?.mal_kabul_id) toast([`Stoğa ${sonuc.stok_adedi} adet eklendi`, sonuc.pesin_kasadan && 'Peşin ödeme kasadan düşüldü', window.FaturaIslemleri.fiyatKaldi(sonuc)].filter(Boolean).join('. '));
         else if (sonuc?.stok_bekleme_nedeni) toast('Stok bekliyor. ' + sonuc.stok_bekleme_nedeni);
         else toast('Fatura onaylandı');
@@ -2183,6 +2185,7 @@ window.EczamEklenti = (M) => {
           const kaynak = await pesinSor(err);
           return kaynak ? yeniden({ pesin_kaynak: kaynak }) : undefined;
         }
+        if (err?.kod === 'elle_borc_var' && !ek.mukerrer_onay) return elleBorcSor(err) ? yeniden({ mukerrer_onay: true }) : undefined;
         // Seçim penceresinden gelen isteğin hatası o pencerede görünür
         if (ek.tedarikci_secimi && err?.kod !== 'revizyon_cakismasi') throw err;
         if (tedarikciSor(err, (secim) => yeniden({ tedarikci_secimi: secim }))) return;
@@ -2229,6 +2232,7 @@ window.EczamEklenti = (M) => {
     let faturasizKabulOnayi = false;
     let sktGecmisOnayi = false;
     let geriCagirmaOnayi = false;
+    let elleBorcOnayi = false;
     let tedarikciSecimi = null;
     let alisDususuOnayi;
     let sktBosOnayi;
@@ -2286,6 +2290,7 @@ window.EczamEklenti = (M) => {
           try {
             return await post(o.adres, { ...ek, ...(o.k === 'cari' ? { pesin_sor: true } : {}), revizyon: sonVeri?.revizyon });
           } catch (err) {
+            if (err?.kod === 'elle_borc_var' && !ek.mukerrer_onay) return elleBorcSor(err) ? gonder({ ...ek, mukerrer_onay: true }) : null;
             if (!pesinSoruMu(err) || ek.pesin_kaynak) throw err;
             const pesin_kaynak = await pesinSor(err);
             return pesin_kaynak ? gonder({ ...ek, pesin_kaynak }) : null;
@@ -2421,6 +2426,7 @@ window.EczamEklenti = (M) => {
                 faturasiz_kabul_onay: faturasizKabulOnayi,
                 skt_gecmis_onay: sktGecmisOnayi || undefined,
                 geri_cagirma_onay: geriCagirmaOnayi || undefined,
+                mukerrer_onay: elleBorcOnayi || undefined,
                 tedarikci_id: depo?.id || null,
                 tedarikci_secimi: tedarikciSecimi || undefined,
                 alis_dususu_onay: alisDususuOnayi,
@@ -2485,6 +2491,11 @@ window.EczamEklenti = (M) => {
               if (err?.kod === 'geri_cagirma' && !geriCagirmaOnayi) {
                 geriCagirmaOnayi = window.confirm(`${err.message} Yine de stoğa alınsın mı?`);
                 if (geriCagirmaOnayi) stogaBtn.click();
+                return;
+              }
+              if (err?.kod === 'elle_borc_var' && !elleBorcOnayi) {
+                elleBorcOnayi = elleBorcSor(err);
+                if (elleBorcOnayi) stogaBtn.click();
                 return;
               }
               stogaHatasiGoster(hataMesaji(err), err?.kod);
