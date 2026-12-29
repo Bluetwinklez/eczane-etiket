@@ -7,6 +7,9 @@ const mfsizYap = (db, f, no) => db.prepare("UPDATE faturalar SET kaynak = 'foto'
   .run(JSON.stringify([`1. satır (Birim ${no}): mal fazlası kesin okunamadı; boş bırakıldı, belgeye bakıp elle girin.`]), f.id);
 const kutuYap = (db, f) => db.prepare("UPDATE fatura_kalemleri SET birim = 'KUTU' WHERE fatura_id = ?").run(f.id);
 
+// Pencere belirirken yarı saydamdır; kontrast oturmuş ekranda ölçülür
+test.use({ reducedMotion: 'reduce' });
+
 test('telefon: okunamayan MF kartta yazar; "Faturayı onayla" işaret istemeden stoğa almaz', async ({ page, eczam }) => {
   const db = eczam.veritabani;
   const f = faturaEkle(db, 'MFT-5201');
