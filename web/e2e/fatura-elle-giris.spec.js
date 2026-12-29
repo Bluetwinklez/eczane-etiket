@@ -101,7 +101,7 @@ test('fatura: elle giriste barkod, ada gore urun, otomatik tutar/KDV ve toplamla
   await expect(satir1.locator('[data-a=kdv_orani]')).toHaveValue('10');
   await expect(satir1.locator('[data-a=miktar]')).toBeFocused();
   await page.keyboard.type('10');
-  await kutuDegeri(satir1.locator('[data-a=tutar]'), '149.99'); // 10 x 15,5 x (1 - %3,23)
+  await kutuDegeri(satir1.locator('[data-a=tutar]'), '150'); // 10 x 15,5 x (1 - %3,2258): net birim 15,00
   await kutuDegeri(satir1.locator('[data-a=kdv_tutari]'), '15');
 
   // Elle yazilan tutar ezilmez
