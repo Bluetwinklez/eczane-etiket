@@ -2006,7 +2006,8 @@ window.EczamEklenti = (M) => {
         b.disabled = islem === 'kaydediyor';
       }
       const onayBtn = onayAlan.querySelector('.ft-kalem-onayla');
-      if (onayBtn) onayBtn.disabled = duzenlemeEngelli;
+      // Kilitli dönemdeki fatura onaylanamaz; nedeni düğmenin üstündeki notta yazar
+      if (onayBtn) onayBtn.disabled = duzenlemeEngelli || Boolean(sonVeri?.donem_kilidi);
       const stogaBtn = onayAlan.querySelector('.ft-kalem-stoga-al');
       // Kilitli dönemde düğme kapalıdır; nedeni üstündeki notta yazar
       if (stogaBtn) stogaBtn.disabled = duzenlemeEngelli || sonVeri?.stok_bekleme_kodu === 'donem_kilidi';
@@ -2089,7 +2090,8 @@ window.EczamEklenti = (M) => {
         if (veri.kalemler.length) filtreUygula();
         else bilgi.textContent = 'Bu faturada henüz kalem yok.';
         onayAlaniniCiz(veri);
-        const stokNedeni = window.FaturaIslemleri.stokNedeni(veri);
+        // İade ve fiyat farkı faturası stoğa girmez; kilitli dönem orada da ayrıca yazılır
+        const stokNedeni = window.FaturaIslemleri.stokNedeni(veri) || (veri.donem_kilidi && onayAlan.querySelector('.ft-kalem-onayla') ? veri.donem_kilidi : '');
         if (stokNedeni) {
           onayAlan.insertAdjacentHTML('afterbegin', `<div class="ft-kalem-uyari" data-stok-notu><p>${esc(stokNedeni)}</p>${veri.stok_bekleme_kodu === 'tedarikci_secin' ? '<button type="button" class="hap" data-stok-tedarikci>Tedarikçi seç</button>' : ''}${veri.stok_bekleme_kodu === 'birim_bos' ? '<p>Faturada birim yazmıyorsa miktarlar kutu mu?</p><button type="button" class="hap" data-stok-birim>Evet, hepsi kutu</button>' : ''}</div>`);
           onayAlan.querySelector('[data-stok-birim]')?.addEventListener('click', () => {

@@ -125,6 +125,7 @@ const TABLO_SIRASI = [
   'fatura_okuma_kayitlari',
   'fatura_urun_hafizasi',
   'urun_koli_carpanlari',
+  'koli_carpan_kayitlari',
   'depo_paket_varsayilanlari',
   'fatura_eslesme_gecmisi',
   'fatura_tedarikci_sablonlari',

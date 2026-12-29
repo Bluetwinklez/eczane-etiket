@@ -874,7 +874,8 @@
             k.kdv_orani != null && `KDV %${faturaSayisi(k.kdv_orani)}${k.kdv_tutari == null ? '' : ` (${para(k.kdv_tutari)})`}`,
             k.skt && `Miat ${tarih(k.skt)}`,
             k.psf != null && `PSF ${para(k.psf)}`,
-            k.barkod && UI.esc(k.barkod)
+            k.barkod && UI.esc(k.barkod),
+            k.koli?.onceki_kayittan && UI.esc(koliMetni(k.koli))
           ].filter(Boolean).join(' · ')}</span>
         </li>`).join('')}</ul>` : okunmamis ? '' : '<p class="fa-detay-bos form-ipucu">Bu faturada görüntülenecek kalem yok.</p>'}
       ${bilgiVar ? `<dl class="fa-detay-toplam">
@@ -1793,6 +1794,10 @@
     const kurus = kayma < 0 ? (n + bolen / 2n) / bolen : n * 10n ** BigInt(kayma);
     return m[1] === '-' ? -kurus : kurus;
   };
+  const koliMetni = (koli) => WebDil.t('1 {birim} = {n} kutu, önceki kayıttan', { birim: WebDil.t(koli.tur), n: koli.kutu_adedi.toLocaleString('tr-TR') });
+  const koliNotu = (k) => (k.koli?.onceki_kayittan
+    ? `<span class="form-ipucu" data-koli-notu title="${UI.esc(WebDil.t('Bu adet daha önce kaydedilen bir stok girişinden hatırlandı. Farklıysa stoğa almadan önce Mal Kabul ekranında düzeltin.'))}">${UI.esc(koliMetni(k.koli))}</span>`
+    : '');
   const psfRozeti = (k) => {
     if (!k.ilac_id || k.psf == null || k.katalog_satis == null || k.maliyet?.para_birimi !== 'TRY') return '';
     const eski = psfKurusu(k.katalog_satis), yeni = psfKurusu(k.psf);
@@ -1838,7 +1843,7 @@
       katalogRozeti(k),
       !k.ilac_id && k.urun_adi && !kilitli ? '<button type="button" class="fa-urun-sec" data-urun-sec title="Bu satırı katalogdaki bir ürüne bağla ya da yeni ürün aç">Ürün seç</button>' : '',
       bayrakRozetleri(k), degisimRozeti(k),
-      partiBilgi ? `<span class="form-ipucu">${UI.esc(partiBilgi)}</span>` : '', psfRozeti(k)
+      partiBilgi ? `<span class="form-ipucu">${UI.esc(partiBilgi)}</span>` : '', koliNotu(k), psfRozeti(k)
     ].join('');
     // Ürün adı kutuya sığmayınca kesilmez: kutunun üstündeki yazı satıra bölünür, kutuya girince düzenlenir
     const hucre = ([a, etiket, tur, gen, basamak, ek = '']) => `<td>${a === 'urun_adi' ? `<div class="fa-ad"><span class="fa-ad-yazi" aria-hidden="true">${UI.esc(k[a] || '')}</span>` : ''}<input data-a="${a}" aria-label="${etiket}" ${tur === 'sayi' ? `type="text" inputmode="decimal" ${a === 'iskonto_orani' ? '' : 'data-nokta'} step="any" data-sayi-alan="${basamak}" ${ek}` : 'type="text"'} value="${UI.esc(sayi(a === 'birim' ? birimAdi(k[a]) : k[a]))}" style="min-width:${gen}"${a === 'birim' && k[a] ? ` data-ham="${UI.esc(k[a])}"` : ''}${a === 'urun_adi' ? ` list="fa-urun-listesi" autocomplete="off" title="${UI.esc(k[a] || '')}"` : ''}${a === 'barkod' ? ' inputmode="numeric" title="Barkodu okutun ya da yazın: katalogdaki ürün ve son alış bilgisi dolar"' : ''}${OTOMATIK.includes(a) && sayi(k[a]) !== '' ? ' data-elle="belge"' : ''}${OTOMATIK.includes(a) ? ' placeholder="otomatik"' : ''} />${a === 'urun_adi' ? '</div>' : ''}${a === 'tutar' ? '<div class="fa-tutar-fark" hidden></div>' : ''}${a === 'urun_adi' && altBilgi.trim() ? `<div class="fa-bag">${altBilgi}</div>` : ''}</td>`;

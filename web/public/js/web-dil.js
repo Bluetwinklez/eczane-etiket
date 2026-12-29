@@ -1424,6 +1424,8 @@ const WebDil = (() => {
     "0 yazılırsa yalnız geçmiş SKT uyarılır.": "Enter 0 to warn only about expired products.",
     "SKT uyarı süresi kaydedildi": "Expiry warning period saved",
     "Koli ya da paket yazan satırda 1 kolinin kaç kutu olduğunu bir kez girin; bu depo ve ürün için hatırlanır. Satır tutarı değişmez.": "For carton or pack lines, enter the number of boxes once; it is remembered for this supplier and product. The line total does not change.",
+    "1 {birim} = {n} kutu, önceki kayıttan": "1 {birim} = {n} boxes, from an earlier record",
+    "Bu adet daha önce kaydedilen bir stok girişinden hatırlandı. Farklıysa stoğa almadan önce Mal Kabul ekranında düzeltin.": "This number was remembered from an earlier goods receipt. If it is different, correct it on the Goods Receipt screen before adding to stock.",
     "{urun}: 1 {birim} içinde kaç kutu olduğunu girin": "{urun}: enter how many boxes are in 1 {birim}",
     "Miadı yakın ürün girildi: {liste}": "Short-dated products received: {liste}",
     "Bu depoda paket = 1 kutu (bütün ürünler)": "For this supplier, 1 pack = 1 box (all products)",

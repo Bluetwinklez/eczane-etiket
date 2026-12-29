@@ -138,7 +138,7 @@ module.exports = defineConfig({
       'genel-tarama-4-mobil.spec.js',
       'telefon-faturalar.spec.js',
       'telefon-fatura-birim.spec.js',
-      'telefon-fatura-ekran-3.spec.js',
+      'telefon-fatura-ekran-3.spec.js', 'fatura-okuma-4.spec.js',
       'telefon-istek-geri-cek.spec.js',
       'telefon-sade.spec.js', 'telefon-hareket.spec.js', 'telefon-genislik.spec.js', 'telefon-tum-ekranlar.spec.js', 'telefon-fatura-tara.spec.js', 'telefon-fatura-yeniden-gonder.spec.js', 'telefon-kasa-kapanisi.spec.js', 'telefon-mal-kabul-fiyat.spec.js', 'telefon-fatura-taslak.spec.js',
       'telefon-cevrimdisi.spec.js',

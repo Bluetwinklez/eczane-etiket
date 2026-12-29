@@ -180,7 +180,7 @@ router.put('/skt-uyari', faturaYetki('stok_aktar'), baslikKontrolu, (req, res) =
   res.json({ ay, varsayilan: SKT.VARSAYILAN_AY });
 });
 
-// "1 koli = N kutu": depo + ürün + birim başına hatırlanır. Kayıtlı faturada depo ve birim faturadan okunur. kutu_adedi null: siler.
+// "1 koli = N kutu": stok girişi kaydedilince depo + ürün + birim başına hatırlanır; o zamana kadar bekler. Kayıtlı faturada depo ve birim faturadan okunur. kutu_adedi null: siler.
 router.put('/koli-carpani', faturaYetki('stok_aktar'), baslikKontrolu, (req, res) => {
   if (!duzNesneMi(req.body)) return res.status(400).json({ error: 'Geçersiz istek gövdesi' });
   const b = req.body;
@@ -199,7 +199,7 @@ router.put('/koli-carpani', faturaYetki('stok_aktar'), baslikKontrolu, (req, res
   const tur = typeof birimAdi === 'string' ? KOLI.koliTuru(birimAdi) : null;
   if (!tur) return res.status(400).json({ error: 'Bu satırın birimi koli ya da paket değil' });
   if ([fatura.tedarikci_vkn, fatura.tedarikci_ad].some((v) => v != null && typeof v !== 'string')
-    || !KOLI.carpanYaz({ subeId: req.user.sube_id, fatura, ilacId, tur, kutuAdedi, kullaniciId: req.user.id })) {
+    || !KOLI.carpanBeklet({ subeId: req.user.sube_id, fatura, ilacId, tur, kutuAdedi, kullaniciId: req.user.id })) {
     return res.status(400).json({ error: 'Faturanın tedarikçisi yazılı değil; koli bilgisi kaydedilemedi' });
   }
   res.json({ ok: true, ilac_id: ilacId, birim: tur, kutu_adedi: kutuAdedi });
@@ -366,7 +366,7 @@ function onizlemeHazirla({ fatura, satirlar, uyarilar }, subeId, faturaId = null
     s.ilac_id = ilac ? ilac.id : null;
     s.ilac_adi = ilac ? ilac.ad : null;
     s.eslesme = ilac ? (onayliEslesme || (s.barkod && barkodla.get(gtinAnahtar(s.barkod))) ? 'barkod' : 'ad') : null;
-    KOLI.onizlemeyiCevir(s, { subeId, fatura: { tedarikci_vkn: fatura.tedarikci.vkn, tedarikci_ad: fatura.tedarikci.ad }, koli: kayitli?.koli });
+    KOLI.onizlemeyiCevir(s, { subeId, fatura: { id: faturaId || null, tedarikci_vkn: fatura.tedarikci.vkn, tedarikci_ad: fatura.tedarikci.ad }, koli: kayitli?.koli });
     s.onceki_alis = ilac ? ilac.alis_fiyati : null;
     s.satis_fiyati = ilac ? ilac.satis_fiyati : null;
     s.psf_uyarisi = fatura.para === 'TRY' ? psfUyarisi(s.psf, ilac) : null;
@@ -979,6 +979,8 @@ function kabulKaydet(req) {
       const koli = faturaKalemMap.get(id)?.koli;
       if (koli) carpanYaz.run(koli.carpan, id);
     }
+    KOLI.carpanlariKesinlestir({ subeId, kabulId, kullaniciId: req.user.id, ilacIdleri: hazir.map((k) => k.ilac.id),
+      fatura: fatura || { tedarikci_vkn: req.body.tedarikci_vkn, tedarikci_ad: typeof req.body.tedarikci_ad === 'string' ? req.body.tedarikci_ad : null } });
     if (faturaId) {
       const faturaTamam = faturaKalemleri.every((f) => {
         const gelen = teslimler.get(f.id);

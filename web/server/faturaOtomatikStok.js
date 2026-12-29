@@ -1,6 +1,6 @@
 const { db } = require('./db');
 const { gecerliGun, yerelGun } = require('./zaman');
-const { kilitliMi, kilitTarihi } = require('./donemKilidi');
+const { kilitliMi, kilitNedeni } = require('./donemKilidi');
 const { stogaAlinabilirMi } = require('./faturaHareketi');
 const { anlikGoruntu, olayKaydet, bagliMaliHareket } = require('./faturaGecmisi');
 const { belgeAdaylari, tekrarOnElemesi } = require('./faturaKimligi');
@@ -94,10 +94,8 @@ function stokBeklemesi(f, satirlar, ortaklar) {
   const onayli = f.durum === 'onaylandi';
   if (f.iptal_tarihi || f.mal_kabul_id || ['okunuyor', 'hata'].includes(f.durum)
     || !stogaAlinabilirMi(f).izinli || bagliMaliHareket(f).aktifBagli) return {};
-  if (kilitliMi(f.tarih)) {
-    const gun = kilitTarihi().split('-').reverse().join('.');
-    return bekle(`Dönem kilitli (${gun}): bu fatura işlenemez.`, { stok_bekleme_kisa: 'dönem kilitli', stok_bekleme_kodu: 'donem_kilidi' });
-  }
+  const kilit = kilitNedeni(f.tarih);
+  if (kilit) return bekle(kilit, { stok_bekleme_kisa: 'dönem kilitli', stok_bekleme_kodu: 'donem_kilidi' });
   if (!(onayli || (f.durum === 'okundu' && f.kaynak !== 'elle')) || !satirlar.length) return {};
   const neden = engel(f, satirlar, onayli, ortaklar);
   if (neden) return bekle(neden, { stok_bekleme_kisa: kisaNeden(neden), ...(onayli ? birimKodu(neden, f, satirlar) : {}) });
@@ -148,7 +146,7 @@ function otomatikStogaAl(id, subeId, kullaniciId, onayli = false, tedarikciId = 
     const fiyat = maliyetler[i].net_birim_dahil;
     return {
       fatura_kalem_id: k.id, ilac_id: k.ilac_id, adet: k.miktar * carpan, mf: (k.mf || 0) * carpan,
-      parti_no: k.parti_no, skt: k.skt,
+      parti_no: k.parti_no, skt: k.skt, ...(tur ? { koli_carpani: carpan } : {}),
       alis_fiyati: carpan === 1 || fiyat === null ? fiyat : Math.round((fiyat / carpan) * 1e8) / 1e8
     };
   });

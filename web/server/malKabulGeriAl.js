@@ -7,6 +7,7 @@ const { yerelGun } = require('./zaman');
 const { kilitliMi, kilitTarihi } = require('./donemKilidi');
 const { saglamOnceCikis } = require('./geriCagirma');
 const { kurus } = require('./faturaMaliyet');
+const { carpanlariGeriAl } = require('./koliCarpani');
 const { cariTersKayitOlustur } = require('./faturaHareketi');
 
 const yanit = (kod, veri) => ({ kod, veri });
@@ -133,6 +134,8 @@ function malKabulGeriAl({ kabulId, subeId, kullanici, neden }) {
     }
     uyarilar.push(`${s.ilac_adi}: alış fiyatı bu girişten sonra yeniden yazılmış; değiştirilmedi, kontrol edin.`);
   }
+
+  carpanlariGeriAl(k.id);
 
   // Siparişe bağlıysa teslim alınan adetler geri düşülür, sipariş yeniden teslim bekler hâle gelir
   if (k.siparis_id) {

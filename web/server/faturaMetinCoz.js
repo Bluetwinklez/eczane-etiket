@@ -502,6 +502,13 @@ function bozukFaturaNoBul(satirlar) {
   return null;
 }
 
+// Numaranın yalnız başı okunmuş olabilir ("SNT20" ← SNT2026000000806): e-belge numarası gibi başlar ama 16 karakter değildir.
+// Değer silinmez, yalnız kontrol istenir. Kâğıt faturanın kısa numarası (A-12, AB 123456) bu biçimde başlamaz; yılın ardında
+// rakam da varsa ("ABC2024001") belgede e-belge izi aranır.
+const KIRPIK_GIB = /^(?=\d{0,2}[A-Z])[A-Z0-9]{3}2[0O](?:\d{1,8})?$/;
+const E_BELGE_IZI = /\bE\s?-?\s?(?:FATURA|ARSIV)|\bETTN\b|\bSENARYO\b|\bT(?:EMEL|ICARI)\s?FATURA/;
+const kirpikFaturaNo = (no, metin) => KIRPIK_GIB.test(no || '') && (no.length <= 7 || E_BELGE_IZI.test(katla(metin)));
+
 const ALICI_SATIR = /AL[İI]C[İI]|M[ÜU][ŞS]TER[İI]|SAYIN|ECZANES[İI]/;
 const ALICI_BLOK_BASI = /^(?:SAYIN\b|AL[İI]C[İI](?=\W|$)|M[ÜU][ŞS]TER[İI](?=\W|$))/;
 const ALICI_BLOK_SONU = /FATURA\s*(?:NO|TAR)|ETTN|E-?\s*FATURA|E-?\s*AR[ŞS][İI]V|^SIRA\b|ÜRÜN\s*ADI|SAT[Iİ]C[Iİ]|TEDAR[İI]K[ÇC][İI]|SENARYO|BELGE\s*NO/;
@@ -3007,6 +3014,12 @@ function metindenFaturaCoz(metin, qr = null, secenek = {}) {
       }
     }
   }
+  // Kutu, adet, koli gibi birimler tam sayılır: küsuratlı adet başka bir sütunun sayısıdır ("58,9 KUTU"), değer olarak alınmaz
+  for (const k of kalemlerHam) {
+    if (k.miktar === null || Number.isInteger(k.miktar) || !birimCoz(k.birim || '')) continue;
+    k.miktar = null;
+    if (!k._meta.belirsiz.includes('miktar')) k._meta.belirsiz.push('miktar');
+  }
   // Başlıkta satır tutarı sütunu yoksa sondaki sayı KDV tutarıdır; adet × fiyat doğrulamadıkça tutar sayılmaz
   if (cozum.some((s) => SH.tutarSutunuYok(SH.baslikDuzelt(s))) && !cozum.some((s) => SH.esnekSutunlar(SH.baslikDuzelt(s)))) {
     for (const k of kalemlerHam) {
@@ -3040,6 +3053,11 @@ function metindenFaturaCoz(metin, qr = null, secenek = {}) {
   if (bozukNo && !qr?.fatura_no) {
     yerler.fatura_no = { ...yerler.fatura_no, bozukNo };
     uyarilar.push(`Fatura numarası eksik ya da bozuk okundu: "${bozukNo}" (${bozukNo.length === 16 ? 'biçimi yanlış' : `${bozukNo.length} karakter; 16 karakter olmalı`}). Boş bırakıldı, belgeye bakıp tamamlayın.`);
+  }
+  if (!qr?.fatura_no && kirpikFaturaNo(baslikAlanlari.fatura_no, hamMetin)) {
+    const no = baslikAlanlari.fatura_no;
+    yerler.fatura_no = { ...yerler.fatura_no, kirpikNo: no };
+    uyarilar.push(`Fatura numarası eksik okunmuş olabilir: "${no}" (${no.length} karakter; e-Fatura numarası 16 karakterdir). Belgeyle kontrol edin.`);
   }
   // Satırın kendi vadesi temiz okunduysa ayracı düşmüş başlık vadesinden önce gelir
   if (ayracsizTarihler.vade_tarihi && a4.tarihler.size && baslikAlanlari.vade_tarihi === ayracsizTarihler.vade_tarihi.iso) {
@@ -3243,6 +3261,7 @@ function alanKaynaklari(sonuc, { yol, konumlar = null, ozgunBelgeId = null, dusu
       gerekceler.push('Fotoğrafın çözünürlüğü düşük; belgeyle karşılaştırın');
     }
     if (yer?.bozukNo) gerekceler.push(`Belgede "${yer.bozukNo}" okundu; 16 karakterlik numara biçimini tutmadığı için alınmadı`);
+    if (yer?.kirpikNo && metinDegeri !== null) gerekceler.push('Numara eksik okunmuş olabilir; e-Fatura numarası 16 karakterdir');
     if (yer?.ayracsiz) gerekceler.push(`Tarihin bir ayracı okunamadı: "${yer.ayracsiz}"`);
     if (yer?.baskaVade) gerekceler.push(`Belgede başka bir vade de okundu: ${yer.baskaVade}`);
     if (yer?.kart) gerekceler.push(`Satıcı adı, vergi numarası aynı olan tedarikçi kartından alındı; belgede okunan: "${yer.kart}"`);

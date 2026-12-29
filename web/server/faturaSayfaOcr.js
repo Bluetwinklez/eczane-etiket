@@ -150,6 +150,7 @@ function oku(resim) {
       kelimeler.push(...kelimelereBol(k, ctcKarakterler(o.data, T, C, motor.sozluk), T));
     }
     const acilar = kutular.map((k) => k.aci || 0).sort((a, b) => a - b);
+    kutular.push(...I.okunmamisMfBul(kutular, img));
     return { kelimeler, metin: kutuMetni(kutular), egim: acilar.length ? acilar[acilar.length >> 1] : 0, yon, resim };
   });
   sira = is.catch(() => {});
