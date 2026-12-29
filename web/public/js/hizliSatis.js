@@ -137,7 +137,7 @@
     kok = null;
     d.acik = false;
     k.classList.remove('acik');
-    k.inert = true;
+    k.inert = true; // kapanış canlandırması sürerken kasa kısayolu ve okutma bu perdeye takılmaz
     odagiGeriVer?.();
     odagiGeriVer = null;
     setTimeout(() => k.remove(), 180);
@@ -518,7 +518,7 @@
   let okutmaTamponu = '';
   const satistayim = () => /^#satis(?:\?|$)/.test(location.hash);
   const aramaKutusu = () => document.querySelector('#content #pos-arama');
-  const acikPencere = () => [...document.querySelectorAll('.modal-backdrop, .hs-perde, dialog[open], #ekran-kilidi')].at(-1);
+  const acikPencere = () => [...document.querySelectorAll('.modal-backdrop, .hs-perde:not([inert]), dialog[open], #ekran-kilidi')].at(-1);
   const aramayaOdaklan = () => {
     const odakta = document.activeElement;
     if (!satistayim() || acikPencere() || !window.matchMedia('(pointer: fine)').matches) return;

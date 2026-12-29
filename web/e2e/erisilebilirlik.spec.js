@@ -84,6 +84,24 @@ test('klavyeyle içeriğe geçilir, F9 odağı hapseder ve kasada satış yapıl
   await expect(page.locator('#fis-icerik')).toContainText(/Parol 500mg/);
 });
 
+test('hızlı satış kapanır kapanmaz basılan kasa kısayolu yutulmaz', async ({ page, eczam }) => {
+  await girisYap(page.request, eczam);
+  await page.goto(eczam.base + '/#satis');
+  const arama = page.locator('#pos-arama');
+  await arama.fill('Parol 500');
+  await page.locator('.pos-urun-sec').filter({ hasText: /Parol 500mg/ }).click();
+  await expect(page.locator('#sepet-liste')).toContainText(/Parol 500mg/);
+  await page.keyboard.press('F9');
+  await expect(page.locator('#hs-ara')).toBeFocused();
+  // İki tuş aynı anda gider: pencerenin kapanış canlandırması henüz bitmemiştir
+  await page.evaluate(() => {
+    const bas = (key, ek) => globalThis.document.activeElement.dispatchEvent(new globalThis.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...ek }));
+    bas('Escape');
+    bas('Enter', { ctrlKey: true });
+  });
+  await expect(page.locator('#fis-icerik')).toContainText(/Parol 500mg/);
+});
+
 test('ekran değiştiğinde geç gelen yedek ayarı yanıtı yeni sayfayı etkilemez', async ({ page, eczam }) => {
   const hatalar = [];
   page.on('pageerror', (hata) => hatalar.push(hata.message));

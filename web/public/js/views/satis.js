@@ -1888,7 +1888,7 @@
       kisayolKaldiricilari.get(container)?.();
       const genelKisayolDinleyici = (e) => {
         if (location.hash !== '#satis') return;
-        if (e.repeat || e.isComposing || document.querySelector('.modal-backdrop, .hs-perde')) return;
+        if (e.repeat || e.isComposing || document.querySelector('.modal-backdrop, .hs-perde:not([inert])')) return;
         if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && ['Digit1', 'Digit2', 'Digit3'].includes(e.code)) {
           e.preventDefault();
           const odemeler = { Digit1: 'nakit', Digit2: 'karma', Digit3: 'sgk' };
