@@ -4,6 +4,7 @@
 const { db } = require('./db');
 const { iptalsizSatis, iptalsizIade } = require('./satisIptali');
 const { alinanTahsilat } = require('./cari');
+const { CEK_NAKDI } = require('./hediyeCeki');
 const { yerelGun, sqlYerelGun, sqlDizinliYerelGunAraligi } = require('./zaman');
 
 const kasaKapaliMi = (subeId, tarih = yerelGun()) =>
@@ -30,7 +31,7 @@ function sonrakiIslemler(kapanis) {
   };
   return [
     ...sec('satis', 'satislar', 'son_satis_id', 'toplam_tutar', iptalsizSatis()),
-    ...sec('iade', 'iadeler', 'son_iade_id', '-toplam_tutar', iptalsizIade(), ', nakit_iade'),
+    ...sec('iade', 'iadeler', 'son_iade_id', '-toplam_tutar', iptalsizIade(), `, nakit_iade, ${CEK_NAKDI('iadeler')} AS hediye_ceki_nakit`),
     ...sec('tahsilat', 'cari_hareketler', 'son_cari_id', 'tutar', alinanTahsilat())
   ].sort((a, b) => a.tarih.localeCompare(b.tarih) || a.id - b.id);
 }

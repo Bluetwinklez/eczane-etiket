@@ -1814,10 +1814,21 @@
     m.querySelector('[data-action="kapat"]').addEventListener('click', () => UI.closeModal(m));
   }
 
+  // Devir bakiyesi olan müşteri ve tedarikçiler geri almada silinmez: kaç kayıt ve ne kadar bakiye kaldığı
+  function kalanDevirHtml(kalan) {
+    const satirlar = [
+      kalan?.tedarikciler && cev('{n} tedarikçi, devir bakiyesiyle birlikte silinmeden kaldı. Kalan toplam bakiye: {tutar}.', { n: say(kalan.tedarikciler.adet), tutar: UI.tl(kalan.tedarikciler.toplam) }),
+      kalan?.musteriler && cev('{n} müşteri, devir bakiyesiyle birlikte silinmeden kaldı. Kalan toplam bakiye: {tutar}.', { n: say(kalan.musteriler.adet), tutar: UI.tl(kalan.musteriler.toplam) }),
+      kalan?.tedarikciler && cev('Yanlış tedarikçi bakiyesini Muhasebe sayfasının Alış faturaları sekmesinde, o kaydın “Ters kayıt” düğmesiyle sıfırlayabilirsiniz.')
+    ].filter(Boolean);
+    return satirlar.length ? `<div id="kalan-devir" role="alert">${satirlar.map((x) => `<p><b>${UI.esc(x)}</b></p>`).join('')}</div>` : '';
+  }
+
   function geriAlmaSonucGoster(container, sonuc) {
     const korunanlar = Array.isArray(sonuc.korunanlar) ? sonuc.korunanlar : [];
     const m = pencereAc(container, `<h3 class="modal-genis">${korunanlar.length ? 'Aktarım kısmen geri alındı' : 'Aktarım geri alındı'}</h3>
       <p><b>${sonuc.silinen}</b> yeni kayıt silindi, <b>${sonuc.eski_haline_donen}</b> güncellenen kayıt eski değerine döndürüldü${korunanlar.length ? `, <b>${sonuc.korunan_sayisi}</b> kayıt korundu` : ''}.</p>
+      ${kalanDevirHtml(sonuc.kalan_devir)}
       ${sonuc.gecmis_satis === undefined ? '' : `<p>${UI.esc(cev('Eski programdan gelen {n} satış satırı kaldırıldı.', { n: say(sonuc.gecmis_satis) }))}</p>`}
       ${sonuc.suresi_dolan ? `<p>${cev('Aktarımın üzerinden 90 gün geçtiği için ürün, müşteri ve tedarikçi kayıtlarına dokunulmadı.')}</p>` : ''}
       ${

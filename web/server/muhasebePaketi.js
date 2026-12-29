@@ -1,6 +1,7 @@
 const { iptalsizSatis, iptalsizIade } = require('./satisIptali');
 const { db } = require('./db');
 const { sqlYerelGun } = require('./zaman');
+const { CEK_NAKDI } = require('./hediyeCeki');
 const { satirlariHesapla, ayarlar } = require('./eArsiv');
 const { faturaCoz } = require('./eFatura');
 const { xlsxYaz } = require('./xlsxYaz');
@@ -189,12 +190,15 @@ function paketVerisiniOku(sube, bas, bit) {
       ).all(sube, bas, bit)
     };
     const iadeler = db.prepare(
-      // Veresiye iadesinde nakit geri verilen kısım nakit satırına yazılır
-      `WITH donem AS (SELECT ${sqlYerelGun('tarih')} AS tarih, odeme_tipi, toplam_tutar, nakit_iade FROM iadeler
+      // Veresiye iadesinde nakit geri verilen kısım nakit satırına yazılır. Çek payı satış kitabındaki gibi ayrı satırdır; nakit verildiyse nakittir
+      `WITH donem AS (SELECT ${sqlYerelGun('tarih')} AS tarih, odeme_tipi, toplam_tutar - COALESCE(hediye_ceki_tutari, 0) AS toplam_tutar, nakit_iade,
+           COALESCE(hediye_ceki_tutari, 0) AS cek, ${CEK_NAKDI('iadeler')} AS cek_nakdi FROM iadeler
          WHERE ${iptalsizIade()} AND sube_id=? AND ${sqlYerelGun('tarih')} BETWEEN ? AND ?)
        SELECT tarih, odeme_tipi, ROUND(SUM(tutar), 2) AS toplam FROM (
-         SELECT tarih, odeme_tipi, toplam_tutar - nakit_iade AS tutar FROM donem WHERE nakit_iade = 0 OR toplam_tutar - nakit_iade > 0.004
+         SELECT tarih, odeme_tipi, toplam_tutar - nakit_iade AS tutar FROM donem WHERE (nakit_iade = 0 AND cek = 0) OR toplam_tutar - nakit_iade > 0.004
          UNION ALL SELECT tarih, 'nakit', nakit_iade FROM donem WHERE nakit_iade > 0
+         UNION ALL SELECT tarih, 'nakit', cek_nakdi FROM donem WHERE cek_nakdi > 0
+         UNION ALL SELECT tarih, 'hediye_ceki', cek - cek_nakdi FROM donem WHERE cek - cek_nakdi > 0.004
        ) GROUP BY 1,2 ORDER BY 1,2`
     ).all(sube, bas, bit);
     const ozet = ozetHesapla(sube, bas, bit);

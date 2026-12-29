@@ -697,7 +697,7 @@ const SAYFA_BETIKLERI = {
   'recete-kontrol': ['receteKontrol'],
   'stok-analizi': ['stokAnalizi'],
   'zam-gunu': ['zamGunu'],
-  iadeler: ['iadeler'],
+  iadeler: ['hediyeCekleri', 'iadeler'],
   musteriler: ['musteriler'],
   hatirlatmalar: ['hatirlatmalar'],
   istekler: ['istekler'],
@@ -1274,6 +1274,13 @@ async function init() {
     return; // Api.get zaten login sayfasina yonlendirir
   }
   Api.oturumKapandi = oturumKapandi;
+  // Sepet yalnız bellektedir: doluyken sayfa yenilenir ya da kapanırsa tarayıcı önce sorar (çıkış yapıldıysa sormaz)
+  window.addEventListener('beforeunload', (e) => {
+    const satis = aktifSayfa?.key === 'satis' ? aktifSayfa : SAKLI_SAYFALAR.get('satis');
+    if (!satis?.taslak?.() || !Api.oturumAcikMi()) return;
+    e.preventDefault();
+    e.returnValue = '';
+  });
 
   document.getElementById('user-name').textContent = CURRENT_USER.ad_soyad;
   const roller = { admin: WebDil.t('Yönetici'), eczaci: WebDil.t('Eczacı'), kasiyer: WebDil.t('Kasiyer') };

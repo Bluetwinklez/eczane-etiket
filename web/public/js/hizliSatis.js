@@ -371,13 +371,19 @@
     uyarilar();
   }
 
-  async function onizle() {
-    const s = ++onizlemeSayaci;
+  let onizlemeIste;
+  function onizle() {
+    onizlemeSayaci += 1;
     if (!d.sepet.length || d.sonSatis) {
       if ($('#hs-toplam')) $('#hs-toplam').textContent = UI.tl(d.sonSatis ? d.sonSatis.toplam_tutar : 0);
       if ($('#hs-kampanya')) $('#hs-kampanya').textContent = '';
       return;
     }
+    (onizlemeIste ??= UI.seyrek(onizlemeYukle, 1500))();
+  }
+  async function onizlemeYukle() {
+    if (!kok || !d.sepet.length || d.sonSatis) return;
+    const s = onizlemeSayaci;
     try {
       const h = await Api.post('/api/satislar/onizleme', { kalemler: d.sepet.map((k) => ({ ilac_id: k.ilac.id, adet: k.adet })), musteri_id: d.musteri ? d.musteri.id : null });
       if (s !== onizlemeSayaci || !kok) return;
@@ -390,11 +396,22 @@
   }
 
   // Etkilesim / musteri uyarilari ve urun rehberinden kisa oneriler
-  async function uyarilar() {
-    const s = ++uyariSayaci;
+  let uyariIste;
+  function uyarilar() {
     const kutu = $('#hs-uyari');
     if (!kutu) return;
-    if (!d.sepet.length || d.sonSatis) return (kutu.innerHTML = '');
+    // Adet değişince ürünler ve müşteri aynı kalır: aynı liste yeniden sorulmaz
+    const anahtar = d.sonSatis ? '' : `${d.musteri ? d.musteri.id : ''}:${d.sepet.map((k) => k.ilac.id).join()}`;
+    if (kutu.anahtar === anahtar) return;
+    kutu.anahtar = anahtar;
+    uyariSayaci += 1;
+    if (!d.sepet.length || d.sonSatis) kutu.innerHTML = '';
+    else (uyariIste ??= UI.seyrek(uyariYukle, 1500))();
+  }
+  async function uyariYukle() {
+    const kutu = $('#hs-uyari');
+    if (!kutu || !d.sepet.length || d.sonSatis) return;
+    const s = uyariSayaci;
     const ids = d.sepet.map((k) => k.ilac.id);
     const [etk, oneri, skt] = await Promise.all([
       Api.post('/api/etkilesimler/kontrol', { ilac_ids: ids, musteri_id: d.musteri ? d.musteri.id : null }).catch(() => null),
@@ -402,6 +419,7 @@
       Api.post('/api/oneriler/sepet', { ilac_ids: ids }).catch(() => [])
     ]);
     if (s !== uyariSayaci || !kok) return;
+    if (!etk) kutu.anahtar = null; // yanıt gelmedi: sepet yeniden çizilince tekrar sorulur
     const satirlar = etk
       ? [
           ...etk.etkilesimler.map((e) => `<div class="etkilesim ${e.seviye}"><b>${WebDil.t("Etkileşim:")}</b> ${esc(e.urun_a)} + ${esc(e.urun_b)}${e.aciklama ? ` — ${esc(e.aciklama)}` : ''}</div>`),

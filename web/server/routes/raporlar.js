@@ -992,11 +992,12 @@ router.get('/yogunluk', (req, res) => {
 });
 
 // Iade raporu
+const { CEK_NAKIT_LISTESI } = require('../hediyeCeki');
 router.get('/iadeler', (req, res) => {
   const subeId = resolveSubeId(req, req.query.sube_id);
   const { kosul, params } = tarihFiltresi(req.query.baslangic, req.query.bitis);
   let sql = `
-    SELECT i.id, i.tarih, i.satis_id, i.toplam_tutar, i.nakit_iade, i.odeme_tipi, i.neden,
+    SELECT i.id, i.tarih, i.satis_id, i.toplam_tutar, i.nakit_iade, COALESCE(cn.tutar, 0) AS hediye_ceki_nakit, i.odeme_tipi, i.neden,
            CASE WHEN i.satis_iptali = 1 THEN 'Satış iptali' ELSE 'İade' END AS tur,
            CASE WHEN i.stoga_alindi = 1 THEN 'Evet' ELSE 'Hayır' END AS stoga_alindi,
            u.ad_soyad AS kullanici_adi,
@@ -1004,6 +1005,7 @@ router.get('/iadeler', (req, res) => {
     FROM iadeler i
     LEFT JOIN kullanicilar u ON u.id = i.kullanici_id
     LEFT JOIN iade_kalemleri ik ON ik.iade_id = i.id
+    LEFT JOIN (${CEK_NAKIT_LISTESI}) cn ON cn.iade_id = i.id
     WHERE 1=1 ${iadeKosulu(kosul).replace(iptalsizIade('i'), '1=1')}`;
   if (subeId) {
     sql += ' AND i.sube_id = ?';
@@ -1018,6 +1020,7 @@ router.get('/iadeler', (req, res) => {
     { alan: 'urunler', baslik: 'Ürünler' },
     { alan: 'toplam_tutar', baslik: 'Tutar (TL)' },
     { alan: 'nakit_iade', baslik: 'Veresiyeden Nakit Verilen (TL)' },
+    { alan: 'hediye_ceki_nakit', baslik: 'Hediye Çekinden Nakit Verilen (TL)' },
     { alan: 'odeme_tipi', baslik: 'Ödeme' },
     { alan: 'stoga_alindi', baslik: 'Stoğa Alındı' },
     { alan: 'neden', baslik: 'Neden' },

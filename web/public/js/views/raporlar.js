@@ -226,6 +226,7 @@
         { alan: 'urunler', baslik: WebDil.t("Ürünler") },
         { alan: 'toplam_tutar', baslik: WebDil.t("Tutar"), tl: true },
         { alan: 'nakit_iade', baslik: WebDil.t("Veresiyeden Nakit Verilen"), tl: true },
+        { alan: 'hediye_ceki_nakit', baslik: WebDil.t("Hediye Çekinden Nakit Verilen"), tl: true },
         { alan: 'stoga_alindi', baslik: WebDil.t("Stoğa Alındı") },
         { alan: 'neden', baslik: WebDil.t("Neden") }
       ]
