@@ -118,3 +118,46 @@ test('sürüm 40 veritabanına asistan işlemleri tablosu (41) eklenir, kayıtla
     temizle();
   }
 });
+
+test('sürüm 41 (1.14.147) veritabanına iadelerin nakit_iade sütunu (42) eklenir: hiçbir satır değişmez, eski iadeler nakit çıkışı sayılmaz', () => {
+  const { dbYolu, temizle } = bosDiskDbOlustur('eczam-nakit-iade-sema-');
+  const oku = () => {
+    const vt = new DatabaseSync(dbYolu);
+    try {
+      const tablolar = vt.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND sql NOT LIKE 'CREATE VIRTUAL%' ORDER BY name").all();
+      return Object.fromEntries(tablolar.map(({ name }) => [name, vt.prepare(`SELECT * FROM "${name}"`).all().map((r) => ({ ...r }))]));
+    } finally {
+      vt.close();
+    }
+  };
+  try {
+    ac(dbYolu);
+    const vt = new DatabaseSync(dbYolu);
+    vt.exec(`ALTER TABLE iadeler DROP COLUMN nakit_iade;
+      INSERT INTO musteriler (id, ad_soyad) VALUES (901, 'Deneme Müşteri');
+      INSERT INTO satislar (id, sube_id, kullanici_id, musteri_id, toplam_tutar, odeme_tipi, tarih) VALUES
+        (901, 1, 1, 901, 100, 'veresiye', '2026-03-02 09:00:00'), (902, 1, 1, NULL, 50, 'nakit', '2026-03-02 09:05:00');
+      INSERT INTO iadeler (id, satis_id, sube_id, toplam_tutar, odeme_tipi, tarih) VALUES
+        (901, 901, 1, 40.35, 'veresiye', '2026-03-02 10:00:00'), (902, 902, 1, 20, 'nakit', '2026-03-02 10:05:00');
+      INSERT INTO cari_hareketler (musteri_id, sube_id, tip, tutar, satis_id, odeme_tipi, tarih) VALUES
+        (901, 1, 'borc', 100, 901, NULL, '2026-03-02 09:00:00'), (901, 1, 'tahsilat', 100, NULL, 'nakit', '2026-03-02 09:30:00'), (901, 1, 'iade', 40.35, 901, NULL, '2026-03-02 10:00:00');
+      PRAGMA user_version = 41`);
+    vt.close();
+    const eski = oku();
+    assert.ok(!('nakit_iade' in eski.iadeler[0]));
+    for (let i = 0; i < 2; i++) {
+      const son = ac(dbYolu);
+      assert.equal(son.v, son.hedef);
+      assert.ok(son.v >= 42);
+      assert.deepEqual(oku(), { ...eski, iadeler: eski.iadeler.map((r) => ({ ...r, nakit_iade: 0 })) });
+    }
+    // Aynı günün kasası, muhasebesi ve müşteri bakiyesi 1.14.147'deki değerlerdir: nakit 50 - 20 + 100, veresiye 100 - 40,35
+    const cikti = execFileSync(process.execPath, ['--no-warnings=ExperimentalWarning', '-e',
+      `const g = '2026-03-02'; const o = require('./server/routes/kasaKapanislari').gununOzeti(1, g); const m = require('./server/routes/muhasebe').kasaHesapla(1, g, g)[0];
+       console.log(JSON.stringify([o.nakit, m.nakit, o.veresiye, m.veresiye, o.iade, o.veresiye_nakit_iade, require('./server/cari').musteriBakiyesi(901)])); process.exit(0);`
+    ], { cwd: WEB_KOK, env: { ...process.env, ECZANEM_DB_PATH: dbYolu, ECZANEM_SAAT_FARKI: '3' }, encoding: 'utf8' });
+    assert.deepEqual(JSON.parse(cikti.trim().split('\n').pop()), [130, 130, 59.65, 59.65, 60.35, 0, -40.35]);
+  } finally {
+    temizle();
+  }
+});

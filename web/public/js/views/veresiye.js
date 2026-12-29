@@ -9,16 +9,18 @@
   const ODEME_ADI = { nakit: 'nakit', kredi_karti: 'kart', havale: 'havale/EFT', cek_senet: 'Çek/senet' };
 
   function hareketSatiri(h) {
+    // Bilgi satırı: borcu aşan iade nakit verildi, bakiye değişmedi
+    const nakitIade = h.tip === 'nakit_iade';
     const ters = h.ters_hareket_id;
-    const etiket = ters ? `<span class="badge warn">${WebDil.t('Geri alma')}</span>` : HAREKET_ETIKETI[h.tip] || UI.esc(h.tip);
+    const etiket = ters ? `<span class="badge warn">${WebDil.t('Geri alma')}</span>` : nakitIade ? `<span class="badge muted">${WebDil.t('Nakit iade')}</span>` : HAREKET_ETIKETI[h.tip] || UI.esc(h.tip);
     const islem = h.geri_alinabilir
       ? `<button type="button" class="secondary" data-tahsilat-geri-al="${h.id}">${WebDil.t('Geri al')}</button>`
       : h.geri_alindi ? `<span class="badge muted">${WebDil.t('Geri alındı')}</span>` : '';
-    return `<tr data-hareket="${h.id}">
+    return `<tr${h.id ? ` data-hareket="${h.id}"` : ''}>
       <td>${UI.tarih(h.tarih)}</td>
       <td>${etiket}</td>
       <td>${UI.esc(h.aciklama || '-')}${h.odeme_tipi ? ` <small>(${UI.esc(WebDil.t(ODEME_ADI[h.odeme_tipi] || h.odeme_tipi))})</small>` : ''}</td>
-      <td class="num ${h.tip === 'borc' ? 'tutar-borc' : 'tutar-alacak'}">${h.tip === 'borc' ? '+' : '-'}${UI.tl(h.tutar)}</td>
+      <td class="num ${nakitIade ? '' : h.tip === 'borc' ? 'tutar-borc' : 'tutar-alacak'}">${nakitIade ? '' : h.tip === 'borc' ? '+' : '-'}${UI.tl(h.tutar)}</td>
       <td class="num">${UI.tl(h.bakiye)}</td>
       <td>${UI.esc(h.kullanici_adi || '-')}</td>
       <td class="actions-col">${islem}</td>

@@ -128,6 +128,12 @@ function gununOzeti(subeId, tarih, sonra) {
     else if (i.odeme_tipi === 'veresiye') ozet.veresiye -= i.toplam;
   }
   ozet.toplam -= ozet.iade;
+  // Veresiye iadesinde borcu asan kisim kasadan nakit verilir. Iptalin iade satiri da sayilir: tahsilat duruyor, para cikti
+  ozet.veresiye_nakit_iade = db
+    .prepare(`SELECT COALESCE(SUM(nakit_iade), 0) AS t FROM iadeler WHERE nakit_iade > 0 AND sube_id = ? AND ${sqlDizinliYerelGunAraligi('tarih')}${iadeEk}`)
+    .get(subeId, tarih, tarih, tarih, tarih, ...iadeDeger).t;
+  ozet.nakit -= ozet.veresiye_nakit_iade;
+  ozet.veresiye += ozet.veresiye_nakit_iade;
 
   // Gun ici kasa giris/cikislari (bozuk para, avans, fatura odemesi) beklenen nakdi degistirir, ciroyu degil
   // Kasa hareketi ve hediye çeki kapanıştan sonra reddedilir: "sonrası" toplamında yoktur
@@ -155,7 +161,7 @@ function gununOzeti(subeId, tarih, sonra) {
     .all(subeId, tarih, tarih, tarih, tarih, ...satisDeger);
   ozet.doviz_tl = ozet.doviz.reduce((t, d) => t + d.tl, 0);
   ozet.nakit -= ozet.doviz_tl;
-  for (const alan of ['nakit', 'kart', 'sgk', 'veresiye', 'toplam', 'iade', 'hediye_ceki', 'ozel_sigorta', 'doviz_tl', 'tahsilat', 'tahsilat_nakit', 'tahsilat_kart', 'tahsilat_havale', 'tahsilat_cek']) {
+  for (const alan of ['nakit', 'kart', 'sgk', 'veresiye', 'toplam', 'iade', 'veresiye_nakit_iade', 'hediye_ceki', 'ozel_sigorta', 'doviz_tl', 'tahsilat', 'tahsilat_nakit', 'tahsilat_kart', 'tahsilat_havale', 'tahsilat_cek']) {
     ozet[alan] = Math.round(ozet[alan] * 100) / 100;
   }
   const satisAdedi = db
@@ -195,6 +201,7 @@ function nakitliGunler(subeId, onceki, tarih) {
     ['satislar', 'tarih', `${iptalsizSatis()} AND odeme_tipi = 'nakit'`],
     ['satislar', 'tarih', `${iptalsizSatis()} AND odeme_tipi = 'karma' AND EXISTS (SELECT 1 FROM satis_odemeleri so WHERE so.satis_id = satislar.id AND so.odeme_tipi = 'nakit')`],
     ['iadeler', 'tarih', `${iptalsizIade()} AND (odeme_tipi = 'nakit' OR (odeme_tipi = 'karma' AND EXISTS (SELECT 1 FROM satis_odemeleri so WHERE so.satis_id = iadeler.satis_id AND so.odeme_tipi = 'nakit')))`],
+    ['iadeler', 'tarih', 'nakit_iade > 0'],
     ['cari_hareketler', 'tarih', `${gt.kosul} AND COALESCE(odeme_tipi, 'nakit') NOT IN ('kredi_karti', 'havale', 'cek_senet')`],
     ['kasa_hareketleri', 'tarih', '1 = 1'],
     ['hediye_cekleri', 'olusturma', "odeme_tipi = 'nakit'"],
@@ -503,4 +510,7 @@ module.exports.kasaDurumu = (user, tarih) => {
   if (korMu({ user })) return { ...durum, kor: true };
   return { ...durum, beklenen_nakit: beklenenNakit(gununOzeti(user.sube_id, tarih), devir(user.sube_id, tarih, kapanis)), sayilan: kapanis?.nakit_sayilan ?? null };
 };
+// Gün sonu özeti için: muhasebe kasa raporundaki gün nakdine (gununOzeti ile aynı tutar) kapanışa devredilen nakdi ekler
+module.exports.devirliNakit = (subeId, tarih, gunNakdi) =>
+  beklenenNakit({ nakit: gunNakdi }, devir(subeId, tarih, db.prepare('SELECT * FROM kasa_kapanislari WHERE sube_id = ? AND tarih = ?').get(subeId, tarih)));
 module.exports.servis = { kasayiKapat };

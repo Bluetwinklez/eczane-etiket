@@ -225,6 +225,7 @@
         { alan: 'satis_id', baslik: WebDil.t("Satış No") },
         { alan: 'urunler', baslik: WebDil.t("Ürünler") },
         { alan: 'toplam_tutar', baslik: WebDil.t("Tutar"), tl: true },
+        { alan: 'nakit_iade', baslik: WebDil.t("Veresiyeden Nakit Verilen"), tl: true },
         { alan: 'stoga_alindi', baslik: WebDil.t("Stoğa Alındı") },
         { alan: 'neden', baslik: WebDil.t("Neden") }
       ]
@@ -294,10 +295,10 @@
         { alan: 'personel', baslik: WebDil.t("Personel") },
         { alan: 'rol', baslik: WebDil.t("Rol") },
         { alan: 'satis_adedi', baslik: WebDil.t("Satış Adedi") },
-        { alan: 'toplam_ciro', baslik: WebDil.t("Toplam Ciro"), tl: true },
+        { alan: 'toplam_ciro', baslik: WebDil.t("İade Öncesi Ciro"), tl: true },
         { alan: 'ortalama_sepet', baslik: WebDil.t("Ortalama Sepet"), tl: true },
         { alan: 'sepet_kalem', baslik: WebDil.t("Sepet Başına Ürün") },
-        { alan: 'brut_kar', baslik: WebDil.t("Brüt Kâr"), tl: true },
+        { alan: 'brut_kar', baslik: WebDil.t("İade Öncesi Brüt Kâr"), tl: true },
         { alan: 'oneri_adedi', baslik: WebDil.t("Öneriden Satılan") },
         { alan: 'oneri_cirosu', baslik: WebDil.t("Öneri Cirosu"), tl: true }
       ]

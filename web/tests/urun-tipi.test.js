@@ -50,3 +50,43 @@ test('urun tipi raporu tiplere gore ciroyu ve paylari verir', async () => {
   const toplamPay = rapor.reduce((t, r) => t + r.ciro_payi, 0);
   assert.ok(Math.abs(toplamPay - 100) < 0.5);
 });
+
+test('urun tipi raporu iadeyi urun kar raporu gibi duser ve kurusa yuvarlar', async () => {
+  const { db } = require('../server/db');
+  const urun = async (ad, urun_tipi) => {
+    const { id } = (await admin.post('/api/ilaclar', { ad, urun_tipi, satis_fiyati: 33.35, alis_fiyati: 20.1 })).data;
+    await admin.post(`/api/ilaclar/${id}/stok`, { tip: 'giris', adet: 20 });
+    return id;
+  };
+  const sat = async (id, adet) => (await admin.post('/api/satislar', { kalemler: [{ ilac_id: id, adet }], indirim_yuzdesi: 7 })).data;
+  const iade = async (satis, adet, stoga_geri_al) => {
+    const r = await admin.post('/api/iadeler', { satis_id: satis.id, stoga_geri_al, kalemler: [{ satis_kalem_id: satis.kalemler[0].id, adet }] });
+    assert.equal(r.status, 201, JSON.stringify(r.data));
+    db.prepare("UPDATE iadeler SET tarih = '2026-03-10 09:00:00' WHERE id = ?").run(r.data.id);
+    return r.data.toplam_tutar;
+  };
+  const [krem, cihaz] = [await urun('Iadeli krem', 'dermokozmetik'), await urun('Iadeli cihaz', 'medikal')];
+  const satis = await sat(krem, 7);
+  db.prepare("UPDATE satislar SET tarih = '2026-03-10 08:00:00' WHERE id = ?").run(satis.id);
+  const eski = await sat(cihaz, 1);
+  db.prepare("UPDATE satislar SET tarih = '2026-03-01 08:00:00' WHERE id = ?").run(eski.id);
+  const donen = await iade(satis, 2, true) + await iade(satis, 1, false);
+  const cihazIadesi = await iade(eski, 1, true);
+
+  const q = '?baslangic=2026-03-10&bitis=2026-03-10';
+  const rapor = (await admin.get('/api/raporlar/urun-tipi' + q)).data;
+  const kar = (await admin.get('/api/raporlar/urun-kar' + q)).data;
+  const y2 = (n) => Math.round(n * 100) / 100;
+  assert.deepEqual(rapor.map((r) => [r.urun_tipi, r.toplam_adet, r.toplam_ciro]),
+    [['dermokozmetik', 4, y2(satis.toplam_tutar - donen)], ['medikal', 0, -cihazIadesi]]);
+  for (const [tip, id] of [['dermokozmetik', krem], ['medikal', cihaz]]) {
+    const [t, k] = [rapor.find((r) => r.urun_tipi === tip), kar.find((r) => r.ilac_id === id)];
+    assert.deepEqual([t.toplam_adet, t.toplam_ciro, t.brut_kar], [k.adet, k.ciro, k.kar]);
+  }
+});
+
+test('personel performans raporu tutarlarin iade oncesi oldugunu yazar', async () => {
+  const csv = (await admin.get('/api/raporlar/personel-performans?format=csv')).data;
+  assert.match(csv, /İade Öncesi Ciro \(TL\)/);
+  assert.match(csv, /İade Öncesi Brüt Kâr \(TL\)/);
+});

@@ -288,6 +288,17 @@ function kasaHesapla(subeId, bas, bit) {
     d.nakit -= nakitPay;
     d.kart -= r.t - nakitPay;
   }
+  // Veresiye iadesinde nakit geri verilen kisim (iptaller dahil): kasa kapanisi ile ayni kural
+  for (const r of db
+    .prepare(
+      `SELECT ${gunSql('tarih')} AS g, SUM(nakit_iade) AS t FROM iadeler
+       WHERE nakit_iade > 0 AND sube_id = ? AND ${sqlDizinliYerelGunAraligi('tarih')} GROUP BY g`
+    )
+    .all(subeId, bas, bit, bas, bit)) {
+    const d = gun(r.g);
+    d.nakit -= r.t;
+    d.veresiye += r.t;
+  }
   // Hediye ceki satisi/iptali: para kasaya (nakit) ya da POS'a (kart) girer/cikar; ciro degil
   for (const [g, c] of Object.entries(require('../hediyeCeki').cekSatislariGunluk(subeId, gunSql, bas, bit))) {
     const d = gun(g);

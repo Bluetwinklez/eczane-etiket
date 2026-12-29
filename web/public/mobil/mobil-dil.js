@@ -606,7 +606,7 @@
     'Bu işlem için internet bağlantısı gerekir.': 'This action needs an internet connection.',
     // Musteriler
     'Müşteri ara': 'Search customers', 'Ad veya telefon ara': 'Search by name or phone', 'Ad veya telefon': 'Name or phone', 'Müşteri seç': 'Pick a customer', 'Müşteri bulunamadı': 'Customer not found',
-    'Veresiye borcu': 'Credit balance', 'Toplam alacak': 'Total receivable', 'Puan': 'Points', 'Son hareketler': 'Recent activity', 'Borç': 'Debt', 'Tahsilat': 'Payment', 'Tahsilat al': 'Collect payment', 'Tahsilat ödeme şekli': 'Payment method', 'Havale/EFT': 'Bank transfer', 'Tahsilat geri alma': 'Payment reversal', 'Çek/senet': 'Cheque/note', 'Çek/senet geri alma': 'Cheque/note reversal', 'Çek/senet tahsilat': 'Cheque/note payments', 'Kasaya ve karta girmez': 'Not counted as cash or card', 'Yalnız nakit ve kartla alınan kısım kasa toplamına dahil': 'Only the cash and card part is included in the till total', 'Tahsilatın çek/senet kısmı': 'Cheque/note part of payments', 'Havale/EFT tahsilat': 'Bank transfer payments', 'Bankaya gelir, kasaya girmez': 'Goes to the bank, not the till', 'Havale/EFT dışındaki kısım nakit/kart toplamına dahil': 'The part other than bank transfer is included in cash/card', 'Tahsilatın havale/EFT kısmı': 'Bank transfer part of payments',
+    'Veresiye borcu': 'Credit balance', 'Toplam alacak': 'Total receivable', 'Puan': 'Points', 'Son hareketler': 'Recent activity', 'Borç': 'Debt', 'Tahsilat': 'Payment', 'Tahsilat al': 'Collect payment', 'Tahsilat ödeme şekli': 'Payment method', 'Havale/EFT': 'Bank transfer', 'Tahsilat geri alma': 'Payment reversal', 'Nakit iade': 'Cash refund', 'Çek/senet': 'Cheque/note', 'Çek/senet geri alma': 'Cheque/note reversal', 'Çek/senet tahsilat': 'Cheque/note payments', 'Kasaya ve karta girmez': 'Not counted as cash or card', 'Yalnız nakit ve kartla alınan kısım kasa toplamına dahil': 'Only the cash and card part is included in the till total', 'Tahsilatın çek/senet kısmı': 'Cheque/note part of payments', 'Havale/EFT tahsilat': 'Bank transfer payments', 'Bankaya gelir, kasaya girmez': 'Goes to the bank, not the till', 'Havale/EFT dışındaki kısım nakit/kart toplamına dahil': 'The part other than bank transfer is included in cash/card', 'Tahsilatın havale/EFT kısmı': 'Bank transfer part of payments',
     'Bu müşteriye satış yap': 'Sell to this customer', 'Geçerli bir tutar girin': 'Enter a valid amount', 'Telefon yok': 'No phone',
     // Siparisler
     'Açık': 'Open', 'Beklemede': 'Pending', 'Gönderildi': 'Sent', 'Teslim alındı': 'Received', 'İptal': 'Cancelled', 'Kısmi': 'Partial', 'Sipariş yok': 'No orders',
@@ -794,6 +794,9 @@
     [/^Sipariş #(\d+) oluşturuldu$/, (m) => `Order #${m[1]} created`],
     [/^Satış #(\d+) iadesi$/, (m) => `Refund for sale #${m[1]}`],
     [/^(.+) × (\d+) iade edilebilir$/, (m) => `${m[1]} × ${m[2]} refundable`],
+    [/^Borçtan düşülecek: (.+)$/, (m) => `Taken off the balance: ${m[1]}`],
+    [/^Müşteriye nakit verilecek: (.+)$/, (m) => `Cash to give the customer: ${m[1]}`],
+    [/^İade tamamlandı: (.+) · Müşteriye nakit verin: (.+)$/, (m) => `Refund completed: ${m[1]} · Give the customer cash: ${m[2]}`],
     [/^İade tamamlandı: (.+)$/, (m) => `Refund completed: ${m[1]}`],
     [/^Satış #(\d+)$/, (m) => `Sale #${m[1]}`],
     [/^(.+) eklendi$/, (m) => `${m[1]} added`],
