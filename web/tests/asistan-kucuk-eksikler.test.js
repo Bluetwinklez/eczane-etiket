@@ -11,6 +11,7 @@ const app = require('../server/app');
 const { db } = require('../server/db');
 const izinler = require('../server/asistan/izinler');
 const { kimlikHaritasi } = require('../server/asistan/kimlikHaritasi');
+const { saatFarki } = require('../server/zaman');
 
 const ORTAM = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'OPENAI_API_KEY', 'ECZAM_AI_ANAHTAR_DOSYASI'];
 const onceki = ORTAM.map((ad) => [ad, process.env[ad]]);
@@ -182,8 +183,10 @@ test('yalnız kişi adlarından oluşan ürün adı kanıt değildir', async () 
 });
 
 // ---- 7. Gece yarısını aşan kart ----
-const GECE = '2026-12-26T20:59:00Z';
-const SONRA = Date.parse('2026-12-26T21:01:00Z');
+// Yerel saat: sınama hangi saat farkıyla çalışırsa çalışsın gece yarısı aynı yerdedir.
+const yerelAn = (an) => new Date(Date.parse(an + 'Z') - saatFarki() * 3_600_000).toISOString();
+const GECE = yerelAn('2026-12-26T23:59:00');
+const SONRA = Date.parse(yerelAn('2026-12-27T00:01:00'));
 const PARA = ['selçuğa 100 lira nakit ödeme yaptık', 'mehmet demir 75 lira ödedi', 'kasayı 500 lira ile kapat'];
 test('gece yarısından sonra onaylanan para kartı uygulanmaz, yeni kart bugüne yazar', async (t) => {
   for (const cumle of PARA) await t.test(cumle, async () => {
@@ -207,9 +210,9 @@ test('gece yarısından sonra onaylanan para kartı uygulanmaz, yeni kart bugün
 });
 test('aynı gün içinde onaylanan para kartı uygulanır', async (t) => {
   for (const cumle of PARA) await t.test(cumle, async () => {
-    await kur({ saat: '2026-12-26T20:57:00Z' });
+    await kur({ saat: yerelAn('2026-12-26T23:57:00') });
     const r = await sor('A', cumle);
-    mock.timers.setTime(Date.parse('2026-12-26T20:59:30Z'));
+    mock.timers.setTime(Date.parse(yerelAn('2026-12-26T23:59:30')));
     assert.equal((await onayla('A', r)).status, 200);
   });
 });

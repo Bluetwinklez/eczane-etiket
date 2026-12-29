@@ -1,6 +1,9 @@
 // Asistan kabul sınavının ortak kurulumu: yapay veri. SQLite'ın saati sabitlenemediği için günler bugüne göredir.
+const { yerelGun, yerelSimdi, saatFarki } = require('../server/zaman');
+// Sınama sürerken gün değişmesin: yerel saat gece yarısına yakınsa programın saat farkı ayarı 6 saat geri alınır (akşam 20-01 arası 14-19 olur).
+const yerelSaat = yerelSimdi().getUTCHours();
+if (yerelSaat >= 20 || yerelSaat < 1) process.env.ECZANEM_SAAT_FARKI = String(saatFarki() - 6);
 const { db } = require('../server/db');
-const { yerelGun } = require('../server/zaman');
 
 const gunEkle = (n, bas = yerelGun()) => {
   const [y, a, g] = bas.split('-').map(Number);
@@ -13,8 +16,8 @@ const enErken = (n) => (gunEkle(n) < ayBasi ? ayBasi : gunEkle(n));
 const GUN = { bugun, dun: gunEkle(-1), ayBasi, oncekiAySonu, f1: enErken(-3), f1Vade: gunEkle(4), f2: oncekiAySonu.slice(0, 8) + '15', f2Vade: gunEkle(-5),
   miatYakin: gunEkle(12), miatUzak: gunEkle(96), miatGecmis: gunEkle(-25), cek: gunEkle(10), nobet: gunEkle(1), ekle: gunEkle };
 const tr = (g) => g.split('-').reverse().join('.');
-// Yerel öğlen: gün sınırına takılmaz (kayıtlar UTC tutulur).
-const oglen = (g) => new Date(g + 'T12:00:00').toISOString().slice(0, 19).replace('T', ' ');
+// Yerel öğlen: gün sınırına takılmaz (kayıtlar UTC tutulur, bilgisayarın saat dilimi önemsizdir).
+const oglen = (g) => new Date(Date.parse(g + 'T12:00:00Z') - saatFarki() * 3_600_000).toISOString().slice(0, 19).replace('T', ' ');
 
 function ekle(tablo, satir) {
   const alanlar = Object.keys(satir);
