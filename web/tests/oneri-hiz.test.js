@@ -106,7 +106,8 @@ test('öneri ve analiz adresleri küçük veride önceki sonuçlarını korur', 
   const aydakiGun = new Date(Date.UTC(yil, ayNo, 0)).getUTCDate();
   const kalan_gun = aydakiGun - gunNo + 1;
   const hedefAyCirosu = new Map();
-  for (const [gun, tutar] of [[-2, 320], [-45, 120], [-3, 10], [-1, -80]]) {
+  // Geçen yılın satışları da ay sonuna doğru 12 aylık listeye girer
+  for (const [gun, tutar] of [[-2, 320], [-45, 120], [-374, 60], [-360, 130], [-3, 10], [-1, -80]]) {
     const ayAnahtari = yerelGun(gun).slice(0, 7);
     hedefAyCirosu.set(ayAnahtari, (hedefAyCirosu.get(ayAnahtari) || 0) + tutar);
   }
