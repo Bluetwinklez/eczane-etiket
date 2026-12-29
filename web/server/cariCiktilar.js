@@ -1,13 +1,14 @@
 // Müşteri veresiye ekstresi ve tedarikçi cari mutabakat yazısının verisi.
 // Tutarlar ekranlarla aynı kaynaktan (cari_hareketler, cariDonem.js) ve kuruş tamsayısıyla toplanır.
 const { db } = require('./db');
+const { NAKIT_IADE, nakitIadelerleBirlestir } = require('./cari');
 const { gecerliGun, sqlYerelGun, yerelGun } = require('./zaman');
 const { cariDonemi, cariHareketleri } = require('./cariDonem');
 const { P, xlsxUret, tabloluPdf, yazdirmaUret } = require('./alisRaporCiktilari');
 
 const kurus = (n) => Math.round((Number(n) || 0) * 100);
 const gunMetni = (g) => g.split('-').reverse().join('.');
-const HAREKET_ADI = { borc: 'Borç', tahsilat: 'Tahsilat', iade: 'İade' };
+const HAREKET_ADI = { borc: 'Borç', tahsilat: 'Tahsilat', iade: 'İade', [NAKIT_IADE]: 'Nakit iade' };
 const ODEME_ADI = { nakit: 'nakit', kredi_karti: 'kart', havale: 'havale/EFT', cek_senet: 'Çek/senet' };
 const EKSTRE_BICIMLERI = ['json', 'pdf', 'xlsx', 'yazdir'];
 
@@ -38,7 +39,11 @@ function veresiyeEkstresi(musteriId, { bas, bit }) {
   let borc = 0;
   let alacak = 0;
   const hareketler = [];
-  for (const h of satirlar) {
+  for (const h of nakitIadelerleBirlestir(musteriId, satirlar)) {
+    if (h.tip === NAKIT_IADE) {
+      if (h.gun >= bas && h.gun <= bit) hareketler.push({ ...h, bakiye: (acilis + borc - alacak) / 100 });
+      continue;
+    }
     const k = kurus(h.tutar);
     if (h.gun < bas) {
       acilis += h.tip === 'borc' ? k : -k;
@@ -76,8 +81,8 @@ async function ekstreCiktisi(musteri, ekstre, eczane, bicim) {
     satirlar: [
       bos(ekstre.baslangic, 'Açılış bakiyesi', ekstre.acilis_bakiyesi),
       ...ekstre.hareketler.map((h) => [
-        gunMetni(h.gun), h.ters_hareket_id ? (h.odeme_tipi === 'cek_senet' ? 'Çek/senet geri alma' : 'Tahsilat geri alma') : HAREKET_ADI[h.tip] || h.tip, `${h.aciklama || ''}${ODEME_ADI[h.odeme_tipi] ? ` (${ODEME_ADI[h.odeme_tipi]})` : ''}`,
-        h.tip === 'borc' && !h.ters_hareket_id ? P(h.tutar) : '', h.ters_hareket_id ? P(-h.tutar) : h.tip === 'borc' ? '' : P(h.tutar), P(h.bakiye)
+        gunMetni(h.gun), h.ters_hareket_id ? (h.odeme_tipi === 'cek_senet' ? 'Çek/senet geri alma' : 'Tahsilat geri alma') : HAREKET_ADI[h.tip] || h.tip, `${h.aciklama || ''}${ODEME_ADI[h.odeme_tipi] ? ` (${ODEME_ADI[h.odeme_tipi]})` : ''}${h.tip === NAKIT_IADE ? `: ${P(h.tutar)}` : ''}`,
+        h.tip === 'borc' && !h.ters_hareket_id ? P(h.tutar) : '', h.ters_hareket_id ? P(-h.tutar) : ['borc', NAKIT_IADE].includes(h.tip) ? '' : P(h.tutar), P(h.bakiye)
       ]),
       bos(ekstre.bitis, 'Kapanış bakiyesi', ekstre.kapanis_bakiyesi)
     ]

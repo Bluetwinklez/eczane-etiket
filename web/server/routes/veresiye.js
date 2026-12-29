@@ -3,7 +3,7 @@ const express = require('express');
 const { servisYaniti, yanitla } = require('../servis');
 const { tutarOku } = require('../girdi');
 const { db } = require('../db');
-const { TAHSILAT_ODEMELERI, alinanTahsilat, tahsilatTarihi, musteriBakiyesi, veresiyeAlacagi, cariHareketEkle, yuvarla } = require('../cari');
+const { TAHSILAT_ODEMELERI, alinanTahsilat, tahsilatTarihi, musteriBakiyesi, NAKIT_IADE, nakitIadelerleBirlestir, veresiyeAlacagi, cariHareketEkle, yuvarla } = require('../cari');
 const { requireRole } = require('../auth');
 const OP = require('../odemePlani');
 const CC = require('../cariCiktilar');
@@ -105,8 +105,8 @@ router.get('/:musteriId', (req, res) => {
 
   // Her satira o ana kadarki yuruyen bakiyeyi ekle
   let yuruyen = 0;
-  const detay = hareketler.map((h) => {
-    yuruyen = yuvarla(yuruyen + (h.tip === 'borc' ? h.tutar : -h.tutar));
+  const detay = nakitIadelerleBirlestir(musteri.id, hareketler).map((h) => {
+    if (h.tip !== NAKIT_IADE) yuruyen = yuvarla(yuruyen + (h.tip === 'borc' ? h.tutar : -h.tutar));
     return { ...h, bakiye: yuruyen };
   });
   const aktif = OP.aktifPlan(musteri.id);

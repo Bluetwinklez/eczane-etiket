@@ -29,6 +29,8 @@ function ozetOlustur(subeId, tarih) {
   const sube = db.prepare('SELECT id, ad FROM subeler WHERE id = ?').get(subeId) || { id: subeId, ad: '' };
   const m = ozetHesapla(subeId, tarih, tarih);
   const kasa = kasaHesapla(subeId, tarih, tarih).find((r) => r.tarih === tarih) || {};
+  // Kasa kapanış ekranındaki beklenen nakit (giriş-çıkış ve devir dahil). Kör kapanış yalnız kasiyerden saklar; bu özeti yönetici alır
+  const beklenenNakit = require('./routes/kasaKapanislari').devirliNakit(subeId, tarih, kasa.beklenen_nakit);
   const dunBas = yerelGunUtcBaslangic(tarih, -1);
   const { bas: gunBas, bit: gunBit } = yerelGunUtcAraligi(tarih);
   // İşaretli ISO yılları SQLite'ın dört haneli zaman damgalarıyla sıralanamaz.
@@ -59,7 +61,7 @@ function ozetOlustur(subeId, tarih) {
     giderler: m.isletme_giderleri,
     net_kar: m.net_kar,
     dun_ciro: y2(dun),
-    kasa: { nakit: y2(kasa.nakit), kart: y2(kasa.kart), sgk: y2(kasa.sgk), veresiye: y2(kasa.veresiye), tahsilat: y2(kasa.tahsilat), tahsilat_havale: y2(kasa.tahsilat_havale), tahsilat_cek: y2(kasa.tahsilat_cek) },
+    kasa: { nakit: y2(kasa.nakit), kart: y2(kasa.kart), sgk: y2(kasa.sgk), veresiye: y2(kasa.veresiye), tahsilat: y2(kasa.tahsilat), tahsilat_havale: y2(kasa.tahsilat_havale), tahsilat_cek: y2(kasa.tahsilat_cek), beklenen_nakit: beklenenNakit },
     en_cok_satanlar: enCok,
     dikkat: dikkat.map(({ baslik, sayi, seviye }) => ({ baslik, sayi, seviye }))
   };
@@ -77,6 +79,7 @@ function epostaIcerigi(o) {
     `İade: ${tl(o.iade_tutari)}  ·  Net hasılat: ${tl(o.net_hasilat)}`,
     `Brüt kâr: ${tl(o.brut_kar)} (%${o.brut_marj.toLocaleString('tr-TR')})  ·  Gider: ${tl(o.giderler)}  ·  Net kâr: ${tl(o.net_kar)}`,
     `Kasa: nakit ${tl(o.kasa.nakit)}, kart ${tl(o.kasa.kart)}, SGK ${tl(o.kasa.sgk)}, veresiye ${tl(o.kasa.veresiye)}, tahsilat ${tl(o.kasa.tahsilat)}${o.kasa.tahsilat_havale ? ` (havale/EFT ${tl(o.kasa.tahsilat_havale)}, kasaya girmez)` : ''}${o.kasa.tahsilat_cek ? ` (çek/senet ${tl(o.kasa.tahsilat_cek)}, kasaya girmez)` : ''}`,
+    `Çekmecede beklenen nakit: ${tl(o.kasa.beklenen_nakit)}`,
     '',
     'En çok satanlar:',
     ...(o.en_cok_satanlar.length ? o.en_cok_satanlar.map((u, i) => `  ${i + 1}. ${u.ad} — ${u.adet} adet`) : ['  (satış yok)']),
@@ -95,6 +98,7 @@ function epostaIcerigi(o) {
       <tr><td>Brüt kâr</td><td>${esc(tl(o.brut_kar))} (%${esc(o.brut_marj.toLocaleString('tr-TR'))})</td></tr>
       <tr><td>Gider / Net kâr</td><td>${esc(tl(o.giderler))} / <b>${esc(tl(o.net_kar))}</b></td></tr>
       <tr><td>Kasa</td><td>Nakit ${esc(tl(o.kasa.nakit))} · Kart ${esc(tl(o.kasa.kart))} · SGK ${esc(tl(o.kasa.sgk))} · Veresiye ${esc(tl(o.kasa.veresiye))}${o.kasa.tahsilat_havale ? ` · Havale/EFT tahsilat ${esc(tl(o.kasa.tahsilat_havale))}` : ''}${o.kasa.tahsilat_cek ? ` · Çek/senet tahsilat ${esc(tl(o.kasa.tahsilat_cek))}` : ''}</td></tr>
+      <tr><td>Çekmecede beklenen nakit</td><td><b>${esc(tl(o.kasa.beklenen_nakit))}</b></td></tr>
     </table>
     <h3>En çok satanlar</h3>
     <ol>${o.en_cok_satanlar.map((u) => `<li>${esc(u.ad)} — ${u.adet} adet</li>`).join('') || '<li>Satış yok</li>'}</ol>

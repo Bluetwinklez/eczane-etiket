@@ -9,7 +9,7 @@
     return `<details class="kapanis-sonrasi">${sonrasiIcerik(s)}</details>`;
   }
   function sonrasiIcerik(s, baslik = WebDil.t('Kapanıştan sonra: {n} işlem, nakit {nakit}, kart {kart}', { n: s.adet, nakit: UI.tl(s.nakit), kart: UI.tl(s.kart) })) {
-    const satirlar = s.islemler.map((i) => `<li>${UI.tarih(i.tarih).slice(-5)} · ${UI.esc(WebDil.t(TUR[i.tur]))}${i.tur === 'tahsilat' ? '' : ` #${i.id}`} · ${UI.esc(WebDil.t(ODEME[i.odeme_tipi] || i.odeme_tipi))} · ${UI.tl(i.tutar)}</li>`);
+    const satirlar = s.islemler.map((i) => `<li>${UI.tarih(i.tarih).slice(-5)} · ${UI.esc(WebDil.t(TUR[i.tur]))}${i.tur === 'tahsilat' ? '' : ` #${i.id}`} · ${UI.esc(WebDil.t(ODEME[i.odeme_tipi] || i.odeme_tipi))} · ${UI.tl(i.tutar)}${i.nakit_iade > 0 ? ` (${UI.esc(WebDil.t('Nakit geri verilen'))}: ${UI.tl(i.nakit_iade)})` : ''}</li>`);
     return `<summary>${UI.esc(baslik)}</summary><ul>${satirlar.join('')}</ul>`;
   }
   // Bir önceki kapanıştan sonra yapılanlar sonraki kapanışta da görünür: nakdi devirle sayılır, kartı burada okunur
@@ -197,6 +197,7 @@
               ? `<p class="form-ipucu">Nakit ve kart tutarlarına veresiye tahsilatları dahildir (nakit ${UI.tl(ozet.tahsilat_nakit)}, kart ${UI.tl(ozet.tahsilat_kart)}).${ozet.tahsilat_havale ? ` ${WebDil.t('Havale/EFT ile alınan tahsilat kasaya ve karta eklenmez:')} ${UI.tl(ozet.tahsilat_havale)}.` : ''}${ozet.tahsilat_cek ? ` ${WebDil.t('Çek/senetle düşen borç kasaya ve karta eklenmez:')} ${UI.tl(ozet.tahsilat_cek)}.` : ''}</p>`
               : ''
           }
+          ${ozet.veresiye_nakit_iade ? `<p class="form-ipucu" id="zr-veresiye-iade">${WebDil.t('Borcu ödenmiş veresiye satışların iadesinde kasadan verilen {tutar} beklenen nakitten düşüldü.', { tutar: UI.tl(ozet.veresiye_nakit_iade) })}</p>` : ''}
           ${oncekiSonrasiHtml(ozet.onceki_sonrasi)}${eskiKapanisHtml(ozet)}${acikGunlerHtml(ozet.acik_gunler)}
           <form id="zr-form">
             <div class="form-grid">
@@ -375,6 +376,7 @@
                 ${x.tahsilat ? `<tr><td>${WebDil.t('Veresiye tahsilatı: nakit / kart / havale-EFT')}</td><td class="num">${UI.tl(x.tahsilat_nakit)} / ${UI.tl(x.tahsilat_kart)} / ${UI.tl(x.tahsilat_havale)}</td></tr>` : ''}
                 ${x.tahsilat_cek ? `<tr><td>${WebDil.t('Çek/senet tahsilat (kasada değil)')}</td><td class="num">${UI.tl(x.tahsilat_cek)}</td></tr>` : ''}
                 <tr><td>İade</td><td class="num">${x.iade > 0 ? '-' + UI.tl(x.iade) : UI.tl(0)}</td></tr>
+                ${x.veresiye_nakit_iade ? `<tr><td>${WebDil.t('Veresiye iadesinde nakit geri verilen')}</td><td class="num">-${UI.tl(x.veresiye_nakit_iade)}</td></tr>` : ''}
                 ${x.iptal_adedi > 0 ? `<tr><td>${WebDil.t('İptal edilen satış')} (${x.iptal_adedi}) — ${WebDil.t('tutarlara dahil değil')}</td><td class="num">${UI.tl(x.iptal_tutari)}</td></tr>` : ''}
                 <tr><td>Kasa giriş / çıkış</td><td class="num">${UI.tl(x.kasa_giris)} / ${UI.tl(x.kasa_cikis)}</td></tr>
                 <tr><td><b>Toplam ciro</b></td><td class="num"><b>${UI.tl(x.toplam)}</b></td></tr>

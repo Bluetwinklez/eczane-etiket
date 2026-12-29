@@ -63,3 +63,32 @@ test('en çok satanların tutarı sepet indirimi düşülmüş, tahsil edilen tu
   const { ozet } = (await admin.get('/api/gun-sonu/onizleme')).data;
   assert.equal(ozet.en_cok_satanlar.find((u) => u.ad === 'İndirimli Deneme').tutar, 100);
 });
+
+test('gün sonu e-postası çekmecede beklenen nakdi kasa kapanış ekranıyla aynı yazar', async () => {
+  const { db } = require('../server/db');
+  const { yerelGun } = require('../server/zaman');
+  const admin = await girisliIstemci(sunucu.base, 'admin');
+  const { id } = (await admin.post('/api/ilaclar', { ad: 'Çekmece Deneme', satis_fiyati: 50 })).data;
+  await admin.post(`/api/ilaclar/${id}/stok`, { tip: 'giris', adet: 20 });
+  // Dün kapatıldı; kapanıştan sonra 50 TL nakit satış yapıldı: bugüne devreder
+  assert.equal((await admin.post('/api/kasa-kapanislari', { tarih: yerelGun(-1), nakit_sayilan: 0 })).status, 201);
+  const gec = (await admin.post('/api/satislar', { odeme_tipi: 'nakit', kalemler: [{ ilac_id: id, adet: 1 }] })).data;
+  db.prepare('UPDATE satislar SET tarih = ? WHERE id = ?').run(`${yerelGun(-1)} 18:00:00`, gec.id);
+  await admin.post('/api/kasa-kapanislari/hareketler', { tip: 'giris', tutar: 200, aciklama: 'Bozuk para' });
+  await admin.post('/api/kasa-kapanislari/hareketler', { tip: 'cikis', tutar: 30.25, aciklama: 'Kargo' });
+  // Hediye çeki satışı ve dövizli nakit satış da iki yerde aynı sayılmalı
+  assert.equal((await admin.post('/api/hediye-cekleri', { tutar: 100, odeme_tipi: 'nakit' })).status, 201);
+  assert.equal((await admin.put('/api/ayarlar/doviz-kurlari', { kurlar: { EUR: 40 } })).status, 200);
+  const dovizli = await admin.post('/api/satislar', { odeme_tipi: 'nakit', doviz: { cins: 'EUR', tutar: 5 }, kalemler: [{ ilac_id: id, adet: 1 }] });
+  assert.equal(dovizli.status, 201, JSON.stringify(dovizli.data));
+  // Kör kapanış yalnız kasiyerden saklar; e-posta yöneticiye gider
+  assert.equal((await admin.put('/api/ayarlar', { kor_kapanis: true })).status, 200);
+  const kasa = (await admin.get('/api/kasa-kapanislari/ozet')).data;
+  const o = (await admin.get('/api/gun-sonu/onizleme')).data;
+  assert.equal(kasa.devir_nakit, 50);
+  assert.equal(o.ozet.kasa.beklenen_nakit, kasa.beklenen_nakit);
+  assert.notEqual(o.ozet.kasa.nakit, kasa.beklenen_nakit);
+  const metin = `Çekmecede beklenen nakit: ${kasa.beklenen_nakit.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} TL`;
+  assert.ok(o.metin.includes(metin), o.metin);
+  assert.match(o.html, /Çekmecede beklenen nakit/);
+});

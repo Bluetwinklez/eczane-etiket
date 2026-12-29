@@ -189,8 +189,13 @@ function paketVerisiniOku(sube, bas, bit) {
       ).all(sube, bas, bit)
     };
     const iadeler = db.prepare(
-      `SELECT ${sqlYerelGun('tarih')} AS tarih, odeme_tipi, SUM(toplam_tutar) AS toplam FROM iadeler
-       WHERE ${iptalsizIade()} AND sube_id=? AND ${sqlYerelGun('tarih')} BETWEEN ? AND ? GROUP BY 1,2 ORDER BY 1,2`
+      // Veresiye iadesinde nakit geri verilen kısım nakit satırına yazılır
+      `WITH donem AS (SELECT ${sqlYerelGun('tarih')} AS tarih, odeme_tipi, toplam_tutar, nakit_iade FROM iadeler
+         WHERE ${iptalsizIade()} AND sube_id=? AND ${sqlYerelGun('tarih')} BETWEEN ? AND ?)
+       SELECT tarih, odeme_tipi, ROUND(SUM(tutar), 2) AS toplam FROM (
+         SELECT tarih, odeme_tipi, toplam_tutar - nakit_iade AS tutar FROM donem WHERE nakit_iade = 0 OR toplam_tutar - nakit_iade > 0.004
+         UNION ALL SELECT tarih, 'nakit', nakit_iade FROM donem WHERE nakit_iade > 0
+       ) GROUP BY 1,2 ORDER BY 1,2`
     ).all(sube, bas, bit);
     const ozet = ozetHesapla(sube, bas, bit);
     const subeAdi = db.prepare('SELECT ad FROM subeler WHERE id=?').get(sube)?.ad || '';
