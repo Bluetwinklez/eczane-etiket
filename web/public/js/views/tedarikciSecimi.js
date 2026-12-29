@@ -86,7 +86,7 @@
     soru.supheli.length && t('Birim fiyatı PSF’den yüksek satırlar: {satirlar}. Koli olabilir, kutu sayılmaz; birimini kendiniz yazın.', { satirlar: soru.supheli.join(', ') })
   ].filter(Boolean).join('\n'), [[false, 'Hayır, kendim yazacağım', 'secondary'], [true, 'Evet, hepsi kutu']], { baslik: 'Birim yazmıyor' });
 
-  // istek(ek): sunucu birimi, tedarikçiyi, boş SKT'yi ya da peşin ödemenin kaynağını sorarsa pencereyi açıp seçimle yeniden dener. Vazgeçilirse null döner.
+  // istek(ek): sunucu birimi, tedarikçiyi, boş SKT'yi, peşin ödemenin kaynağını ya da elle yazılmış aynı borcu sorarsa pencereyi açıp seçimle yeniden dener. Vazgeçilirse null döner.
   async function sorarak(istek, secenek) {
     const ek = {};
     for (;;) {
@@ -110,6 +110,11 @@
           const karar = await UI.sktBosSor(err.message);
           if (karar === null) return null;
           ek.skt_bos_onay = karar;
+          continue;
+        }
+        if (err.data?.kod === 'elle_borc_var' && !ek.mukerrer_onay) {
+          if (!(await UI.onay(`${err.message} ${t('Yine de işlensin mi?')}`, { onayMetni: 'Yine de işle', tehlikeli: true }))) return null;
+          ek.mukerrer_onay = true;
           continue;
         }
         if (err.data?.kod !== SECIN || !err.data.tedarikci) throw err;
@@ -148,7 +153,7 @@
     const f = await Api.get(`/api/faturalar/${id}`);
     if (f.revizyon !== revizyon) throw new Error(t('Fatura bu arada değişti. Yenileyip tekrar deneyin.'));
     const r = await sorarak((ek) => Api.put(`/api/faturalar/${id}`, {
-      birim_kutu, birim_sor: true, ...ek, onayla: true, otomatik_stok: true, tedarikci_sor: true, skt_bos_sor: true, pesin_sor: true, revizyon,
+      birim_kutu, birim_sor: true, ...ek, onayla: true, otomatik_stok: true, tedarikci_sor: true, skt_bos_sor: true, pesin_sor: true, mukerrer_sor: true, revizyon,
       kontrol_onay: f.durum === 'onaylandi' ? f.onay_kontrol?.isaretlenen || [] : []
     }), { mesaj: f.durum === 'onaylandi' ? undefined : t('Seçince fatura onaylanır, ürünler stoğa girer ve borç yazılır. Borç hangi tedarikçinin?') });
     if (!r) return null;

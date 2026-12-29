@@ -402,11 +402,14 @@ function ayniIadeHareketi(subeId, tedarikciId, belgeNo) {
 }
 
 // Aynı depoya aynı fatura numarasıyla yazılmış, geri alınmamış borç (onaylı fatura, mal kabul ya da elle giriş)
-function ayniFaturaBorcu(subeId, tedarikciId, belgeNo) {
+// yalnizElle: mal kabule ya da faturaya bağlı olmayan, cari ekranında elle yazılmış borçlar
+function ayniFaturaBorcu(subeId, tedarikciId, belgeNo, { yalnizElle = false } = {}) {
   const no = faturaNoAnahtari(belgeNo);
   if (!no) return null;
   const satirlar = db.prepare(`SELECT h.tutar, h.belge_no, h.belge_tarihi FROM tedarikci_hareketleri h
-    WHERE h.sube_id = ? AND h.tedarikci_id = ? AND h.tip = 'fatura' AND h.belge_no IS NOT NULL AND ${TERSLENMEMIS} ORDER BY h.id`)
+    WHERE h.sube_id = ? AND h.tedarikci_id = ? AND h.tip = 'fatura' AND h.belge_no IS NOT NULL AND ${TERSLENMEMIS}
+      ${yalnizElle ? `AND h.tutar > 0 AND h.mal_kabul_id IS NULL AND h.fatura_id IS NULL
+        AND NOT EXISTS (SELECT 1 FROM faturalar f WHERE f.sube_id = h.sube_id AND f.tedarikci_hareket_id = h.id)` : ''} ORDER BY h.id`)
     .iterate(subeId, tedarikciId);
   for (const h of satirlar) if (faturaNoAnahtari(h.belge_no) === no) return h;
   return null;

@@ -648,6 +648,9 @@ function grupDurumu(grupId, durum, ek = {}) {
   }
 }
 
+// Taslak hazırlanırken yükleme iptal edilmiş olabilir: iptal edilen işin fatura, grup ve belgelerine dokunulmaz
+const isAcikMi = (isId) => db.prepare('SELECT durum FROM fatura_kuyruk_isleri WHERE id = ?').get(isId)?.durum === 'acik';
+
 // Onaylanan grubun taslağı. Fatura, özgün belgeler ve grup/belge durumu tek yazma işleminde yazılır;
 // işlem yarıda kalırsa hiçbiri kalmaz ve grup yeniden denenir.
 async function grupTaslagi(grup) {
@@ -657,6 +660,7 @@ async function grupTaslagi(grup) {
     const hazir = [];
     for (const b of belgeler) {
       const veri = belgeDosyasiniOku(b);
+      if (!isAcikMi(grup.is_id)) return;
       if (!veri) {
         // Sayfa gruptan atılmaz: belge yeniden yüklenince grup çözülür ve yeniden önerilir
         islemde(() => {
@@ -675,7 +679,7 @@ async function grupTaslagi(grup) {
       hazir.push({ ...b, veri, pdf, metin });
     }
     const guncel = db.prepare('SELECT durum, fatura_id FROM fatura_kuyruk_gruplari WHERE id = ?').get(grup.id);
-    if (!guncel || guncel.durum !== 'onaylandi' || guncel.fatura_id) return;
+    if (!isAcikMi(grup.is_id) || !guncel || guncel.durum !== 'onaylandi' || guncel.fatura_id) return;
     const icerde = (faturaId) => {
       const r = db.prepare(`UPDATE fatura_kuyruk_gruplari SET durum = 'taslak', fatura_id = ?, hata = NULL, guncelleme = datetime('now')
         WHERE id = ? AND durum = 'onaylandi' AND fatura_id IS NULL`).run(faturaId, grup.id);
@@ -705,7 +709,7 @@ async function grupTaslagi(grup) {
     }
   } catch (err) {
     console.error('Kuyruk taslağı yazılamadı', grup.id, err.message);
-    grupDurumu(grup.id, 'hata', { hata: 'Taslak yazılamadı; "Yeniden işle" ile tekrar deneyin.' });
+    if (isAcikMi(grup.is_id)) grupDurumu(grup.id, 'hata', { hata: 'Taslak yazılamadı; "Yeniden işle" ile tekrar deneyin.' });
   } finally {
     isIlerlet(grup.is_id);
   }

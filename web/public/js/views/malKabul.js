@@ -78,6 +78,9 @@
           else if (err.data?.kod === 'fazla_teslim' && !govde.fazla_onay) {
             if (!(await UI.onay(`${err.message} ${WebDil.t('Yine de bağlansın mı?')}`, { onayMetni: 'Bağla' }))) return;
             govde.fazla_onay = true;
+          } else if (err.data?.kod === 'elle_borc_var' && !govde.mukerrer_onay) {
+            if (!(await UI.onay(`${err.message} ${WebDil.t('Yine de bağlansın mı?')}`, { onayMetni: 'Bağla', tehlikeli: true }))) return;
+            govde.mukerrer_onay = true;
           } else throw err;
         }
         UI.closeModal(m);
@@ -770,9 +773,9 @@
               onaylar.alis_dususu_onay = await dususSor(err.message);
               continue;
             }
-            const onay = kod === 'faturasiz_kabul_var' ? 'faturasiz_kabul_onay' : kod === 'skt_gecmis' ? 'skt_gecmis_onay' : kod === 'geri_cagirma' ? 'geri_cagirma_onay' : err.data?.mukerrer ? 'mukerrer_onay' : null;
+            const onay = kod === 'faturasiz_kabul_var' ? 'faturasiz_kabul_onay' : kod === 'skt_gecmis' ? 'skt_gecmis_onay' : kod === 'geri_cagirma' ? 'geri_cagirma_onay' : err.data?.mukerrer || kod === 'elle_borc_var' ? 'mukerrer_onay' : null;
             if (!onay || onaylar[onay]) throw err;
-            if (faturaId && onay !== 'skt_gecmis_onay' && onay !== 'geri_cagirma_onay') {
+            if (faturaId && kod !== 'elle_borc_var' && onay !== 'skt_gecmis_onay' && onay !== 'geri_cagirma_onay') {
               const karar = await faturasizKarari(err.message);
               if (karar === 'bagla') return void girisSec(faturaId, document.getElementById('mk-tedarikci').value, () => view.render(container));
               if (!karar) return;

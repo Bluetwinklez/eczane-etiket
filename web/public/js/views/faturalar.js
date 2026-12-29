@@ -3030,7 +3030,7 @@
         }
         // Tedarikçi bilinmiyorsa sunucu hiçbir şey yazmadan sorar; seçimle onay, stok ve borç birlikte yazılır
         if (!ilkKayit || onayla) sonuc = otomatik_stok
-          ? await window.TedarikciSecimi.sorarak((ek) => Api.put(`/api/faturalar/${f.id}`, { ...govdeVerisi, ...ek, birim_sor: true, tedarikci_sor: true, skt_bos_sor: true, pesin_sor: true }))
+          ? await window.TedarikciSecimi.sorarak((ek) => Api.put(`/api/faturalar/${f.id}`, { ...govdeVerisi, ...ek, birim_sor: true, tedarikci_sor: true, skt_bos_sor: true, pesin_sor: true, mukerrer_sor: true }))
           : await Api.put(`/api/faturalar/${f.id}`, govdeVerisi);
         if (!sonuc) {
           kaydediliyor = false;

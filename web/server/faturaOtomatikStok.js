@@ -10,6 +10,7 @@ const { faturaSatirMaliyetleri } = require('./faturaMaliyet');
 const { kabulKaydet } = require('./routes/malKabul');
 const { koliTuru, carpanOku } = require('./koliCarpani');
 const FT = require('./faturaTedarikcisi');
+const { ELLE_BORC, elleBorcDenetle } = require('./odemeSekliServis');
 const { bekleyenBirak, bekleyenFiyatlar } = require('./alisFiyati');
 
 const EKRAN_SORULARI = ['skt_bos', 'pesin_kaynak_sor', 'pesin_kaynak_gecersiz', 'kasa_kapali'];
@@ -82,7 +83,7 @@ const KISA_NEDENLER = [
   [/birimi (boş|")/, 'birim eksik'], [/miktarını ve mal fazlasını/, 'miktarı düzeltin'], [/son kullanma tarihi/, 'SKT hatalı'],
   [/katalogla eşleştirin/, 'ürün eşleşmedi'], [/^Tedarikçiyi seçin/, 'tedarikçiyi seçin'], [/^Tedarikçi adını/, 'tedarikçi eksik'],
   [/^E-postadan gelen/, 'onay bekliyor'], [/^Dövizli/, 'TL değil'], [/^Fatura numarasını/, 'fatura no eksik'],
-  [/^Fatura tarihi/, 'tarihi kontrol edin'], [/^Fatura toplamını/, 'toplam eksik'], [/^Mükerrer/, 'mükerrer olabilir'],
+  [/^Fatura tarihi/, 'tarihi kontrol edin'], [/^Fatura toplamını/, 'toplam eksik'], [/^Mükerrer/, 'mükerrer olabilir'], [/borç elle yazılmış/, 'borç elle yazılmış'],
   [/KDV oranı boş/, 'KDV oranı boş'], [/miktar × /, 'tutar uyuşmuyor'], [/toplam/i, 'toplam tutmuyor'], [/KDV/, 'KDV tutmuyor']
 ];
 const kisaNeden = (neden) => KISA_NEDENLER.find(([desen]) => desen.test(neden))?.[1] || 'kontrol gerekli';
@@ -95,7 +96,10 @@ function stokBeklemesi(f, satirlar, ortaklar) {
     || !stogaAlinabilirMi(f).izinli || kilitliMi(f.tarih) || bagliMaliHareket(f).aktifBagli) return {};
   const neden = engel(f, satirlar, onayli, ortaklar);
   if (neden) return bekle(neden, { stok_bekleme_kisa: kisaNeden(neden), ...(onayli ? birimKodu(neden, f, satirlar) : {}) });
-  return FT.tekEslesen(f) ? {} : bekle('Tedarikçiyi seçin.', { stok_bekleme_kisa: kisaNeden('Tedarikçiyi seçin.'), stok_bekleme_kodu: FT.KOD });
+  const kart = FT.tekEslesen(f);
+  if (!kart) return bekle('Tedarikçiyi seçin.', { stok_bekleme_kisa: kisaNeden('Tedarikçiyi seçin.'), stok_bekleme_kodu: FT.KOD });
+  const elleBorc = elleBorcDenetle({ fatura: f, belgeNo: f.fatura_no, tedarikciId: kart.id, subeId: f.sube_id })?.veri;
+  return elleBorc ? bekle(elleBorc.error, { stok_bekleme_kisa: kisaNeden(elleBorc.error), stok_bekleme_kodu: ELLE_BORC }) : {};
 }
 
 // Verilen faturaların aynı nedenleri. Her faturadan sonra sıra başka isteklere verilir: liste hazırlanırken kasa beklemez.
@@ -117,8 +121,9 @@ async function stokBeklemeleri(subeId, idler) {
 }
 
 // Belge okuması korunur. Onay ve tüm stok satırları birlikte yazılır veya birlikte geri alınır.
-// ekranSecimi: onay ekranında boş SKT için { skt_bos_sor, skt_bos_onay }, peşin fatura için { pesin_sor, pesin_kaynak };
-// ekran başında kimse yoksa SKT'siz girer, peşin ödeme kasaya dokunmadan yazılır. Sunucunun sorusu { soru: { kod, veri } } olarak döner.
+// ekranSecimi: onay ekranında boş SKT için { skt_bos_sor, skt_bos_onay }, peşin fatura için { pesin_sor, pesin_kaynak },
+// elle yazılmış aynı borç için { mukerrer_sor, mukerrer_onay }; ekran başında kimse yoksa SKT'siz girer, peşin ödeme kasaya
+// dokunmadan yazılır, borcu elle yazılmış fatura nedeniyle birlikte bekler. Sunucunun sorusu { soru: { kod, veri } } olarak döner.
 // tedarikciId: onay ekranında seçilen kart; yoksa vergi numarası tek karta uymalıdır.
 function otomatikStogaAl(id, subeId, kullaniciId, onayli = false, tedarikciId = null, ekranSecimi = {}) {
   if (!db.isTransaction) throw new Error('Fatura işlemi gerekli');
@@ -151,6 +156,7 @@ function otomatikStogaAl(id, subeId, kullaniciId, onayli = false, tedarikciId = 
       db.prepare("UPDATE faturalar SET durum='onaylandi', onay_kontrol=? WHERE id=?").run(JSON.stringify(kayit), id);
     }
     const { kod, veri } = kabulKaydet({ user, body: { fatura_id: id, tedarikci_id: tedarikciId, alis_fiyati_guncelle: false, kalemler, ...ekranSecimi } });
+    if (veri.kod === ELLE_BORC) return bekle(veri.error, { stok_bekleme_kodu: ELLE_BORC, ...(ekranSecimi.mukerrer_sor === true ? { soru: { kod, veri } } : {}) });
     if (kod !== 201) return bekle(veri.error, veri.kod === FT.KOD ? { stok_bekleme_kodu: FT.KOD } : EKRAN_SORULARI.includes(veri.kod) ? { stok_bekleme_kodu: veri.kod, soru: { kod, veri } } : undefined);
     const sonra = getir.get(id, subeId);
     if (!veri.id || sonra.mal_kabul_id !== veri.id) return bekle('Teslim tamamlanamadı.');

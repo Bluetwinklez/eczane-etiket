@@ -7,6 +7,7 @@
 // kıyasa girmez; dışarıda kalanlar sayılarıyla döner. Bu değerler güncel teklif değildir.
 const { kurus, para, adetOlcekle, birim, bolYuvarla, satirMaliyeti, faturaSatirMaliyetleri, belgeIskontosuUygulayici, paraBirimi } = require('./faturaMaliyet');
 const { yerelGun, gecerliGun, sqlYerelGun } = require('./zaman');
+const { koliTuru, satirCarpani } = require('./koliCarpani');
 
 const OLCEK = 100_000_000n;
 const PARCA = 400;
@@ -96,7 +97,7 @@ function faturaSorgusu(ilaclar, aralik) {
   if (aralik.haricFatura) { ek += ' AND f.id <> ?'; p.push(aralik.haricFatura); }
   return {
     sql: `SELECT 'fatura' AS kaynak, f.id AS belge_id, k.id AS satir_id, k.ilac_id, i.ad, i.barkod AS katalog_barkod,
-        k.barkod, k.birim, f.para_birimi, k.miktar, k.mf, k.birim_fiyat, k.iskonto_orani, k.kdv_orani, k.kdv_tutari, k.tutar,
+        k.barkod, k.birim, k.birim_carpani, f.para_birimi, k.miktar, k.mf, k.birim_fiyat, k.iskonto_orani, k.kdv_orani, k.kdv_tutari, k.tutar,
         NULL AS alis_fiyati, CASE WHEN date(f.tarih, '+0 days') = f.tarih THEN f.tarih END AS tarih,
         f.tedarikci_vkn AS vkn, f.tedarikci_ad AS depo_ad, f.fatura_no AS belge_no,
         f.iskonto AS belge_iskontosu, f.kaynak AS belge_kaynagi
@@ -149,8 +150,11 @@ function satirBaglantisi(r) {
 // Ham satırı ortak maliyet biçimine getirir. Eksik veride null döner, sıfır kabul edilmez.
 function satirCoz(r, vergi) {
   const paraKodu = paraBirimi(r.para_birimi);
-  const adet = adetOlcekle(r.miktar);
-  const mf = adetOlcekle(r.mf ?? 0);
+  // Çarpanı bilinen koli kutuya çevrilir ve kutu alışlarıyla kıyaslanır; bilinmeyen koli kendi biriminde kalır
+  const carpan = koliTuru(r.birim) ? r.birim_carpani || null : null;
+  const kutu = carpan ?? 1;
+  const adet = adetOlcekle(Number(r.miktar) * kutu);
+  const mf = adetOlcekle(Number(r.mf ?? 0) * kutu);
   if (!paraKodu) return { neden: 'para_birimi' };
   if (adet === null || mf === null || adet <= 0n || mf < 0n) return { neden: 'eksik_maliyet' };
   const gelen = adet + mf;
@@ -176,7 +180,7 @@ function satirCoz(r, vergi) {
   const satirBarkod = barkodNormal(r.barkod);
   const katalogBarkod = barkodNormal(r.katalog_barkod);
   const ambalaj = satirBarkod && katalogBarkod && satirBarkod !== katalogBarkod ? satirBarkod : katalogBarkod || 'katalog';
-  const birimKodu = birimNormal(r.birim);
+  const birimKodu = carpan ? 'adet' : birimNormal(r.birim);
   const vergiAnahtari = vergiBazi === 'kdv_dahil' ? `kdv_dahil:${kdvOrani}` : vergiBazi;
   const depo = depoKimligi(r);
   return {
@@ -196,8 +200,8 @@ function satirCoz(r, vergi) {
     depo_anahtar: depo.anahtar,
     depo: depo.ad,
     belge_no: r.belge_no ?? null,
-    adet: Number(r.miktar),
-    mf: Number(r.mf ?? 0),
+    adet: Number(r.miktar) * kutu,
+    mf: Number(r.mf ?? 0) * kutu,
     gelen,
     tutar,
     birim_maliyet: birim(tutar, gelen),
@@ -394,7 +398,7 @@ function faturaSatirKiyasi(baglanti, fatura, kalemler, { vergi = 'dahil', esik =
     if (!k.ilac_id) continue;
     const iskontolu = maliyetler[i].belge_iskontosu > 0 ? { tutar: maliyetler[i].tutar, kdv_tutari: maliyetler[i].kdv_tutari } : {};
     const c = satirCoz({
-      ...k, ...iskontolu, kaynak: 'fatura', belge_id: fatura.id, satir_id: k.id, katalog_barkod: katalog.get(k.ilac_id),
+      ...k, ...iskontolu, birim_carpani: satirCarpani(fatura, k), kaynak: 'fatura', belge_id: fatura.id, satir_id: k.id, katalog_barkod: katalog.get(k.ilac_id),
       para_birimi: fatura.para_birimi, tarih, vkn: fatura.tedarikci_vkn, depo_ad: fatura.tedarikci_ad, belge_no: fatura.fatura_no
     }, v);
     if (c.neden) { sonuc.set(k.id, { neden: c.neden === 'eksik_maliyet' ? 'yetersiz_veri' : c.neden }); continue; }

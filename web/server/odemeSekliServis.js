@@ -6,6 +6,9 @@ const { yerelGun } = require('./zaman');
 const OS = require('./odemeSekli');
 const KC = require('./depoKasaCikisi');
 const { kilitHatasi } = require('./donemKilidi');
+const { ayniFaturaBorcu } = require('./faturaHareketi');
+
+const ELLE_BORC = 'elle_borc_var';
 
 const TERS_YOK = `ters_hareket_id IS NULL AND ters_odeme_id IS NULL`;
 
@@ -218,6 +221,17 @@ function faturaBorclari(f) {
     ORDER BY h.id`).all(f.sube_id, f.tedarikci_hareket_id ?? -1, f.id, f.id, f.mal_kabul_id ?? null, f.mal_kabul_id ?? null);
 }
 
+// Faturanın borcu yazılmadan önce: aynı numarayla elle yazılmış borç varsa { kod, veri } döner; mukerrer_onay ile geçilir.
+// Bu faturanın önceki teslimi borç yazdıysa soru orada yanıtlanmıştır, yeniden sorulmaz.
+function elleBorcDenetle({ fatura = null, belgeNo, tedarikciId, subeId, istek }) {
+  if (!tedarikciId || istek?.mukerrer_onay === true || (fatura && faturaBorclari(fatura).length)) return null;
+  const h = ayniFaturaBorcu(subeId, tedarikciId, belgeNo, { yalnizElle: true });
+  return h && { kod: 409, veri: {
+    error: `${h.belge_no} numaralı fatura için bu depoya ${String(h.belge_tarihi || '').split('-').reverse().join('.')} tarihiyle ${h.tutar.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} TL borç elle yazılmış. İşlenirse borç ikinci kez yazılır.`,
+    kod: ELLE_BORC
+  } };
+}
+
 // Cariye işlenmiş faturada ödeme şekli değişince: peşine geçen için ödeme yazılır, peşinden çıkan için geri alınır,
 // bütün teslim borçlarının vadesi yeni vadeye çekilir.
 function cariyiEsitle(f, kullaniciId) {
@@ -371,6 +385,6 @@ function odemeDurumuFaturalari(subeId, suzgec, bugun = yerelGun()) {
 
 module.exports = {
   faturaTedarikcisi, odemeSekliniTespitEt, odendiNotuUygula, ODENDI_NOTU, secimOku, kullaniciSeciminiYaz, sekliOku,
-  pesinOdemeYaz, pesinOdemeGeriAl, pesinOdemesi, pesinKasadanMi, pesinKaynakDenetle, pesinKaynakTamamla, faturaBorclari, cariyiEsitle,
+  pesinOdemeYaz, pesinOdemeGeriAl, pesinOdemesi, pesinKasadanMi, pesinKaynakDenetle, pesinKaynakTamamla, faturaBorclari, ELLE_BORC, elleBorcDenetle, cariyiEsitle,
   etkinVade, acikBorclar, odemeTakvimi, ODEME_DURUM_SUZGECLERI, odemeDurumuFaturalari
 };

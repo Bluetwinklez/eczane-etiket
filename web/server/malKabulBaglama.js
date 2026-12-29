@@ -214,7 +214,7 @@ function fiyatlariGeriAl(kabulId, fiyatlar, adlar) {
 }
 
 // Açık işlem (BEGIN) içinde çağrılır; 200 dışında dönen her yanıtta çağıran ROLLBACK yapar.
-function faturayaBagla({ kabulId, faturaId, subeId, kullanici, revizyon = null, tedarikciId = null, alisGuncelle = true, dususOnay, fazlaOnay = false }) {
+function faturayaBagla({ kabulId, faturaId, subeId, kullanici, revizyon = null, tedarikciId = null, alisGuncelle = true, dususOnay, fazlaOnay = false, mukerrerOnay = false }) {
   if (!db.isTransaction) throw new Error('Faturaya bağlama için açık işlem gerekli');
   const f = faturaOku(faturaId, subeId);
   if (!f) return hata('Fatura bulunamadı', undefined, {}, 404);
@@ -275,6 +275,9 @@ function faturayaBagla({ kabulId, faturaId, subeId, kullanici, revizyon = null, 
   const yazilan = OSS.faturaBorclari(f).reduce((t, h) => t + kurus(h.tutar), 0n);
   if (yazilan > kurus(f.toplam)) return hata('Faturaya yazılmış borç ödenecek tutarı aşıyor; cari kayıtlarını kontrol edin.', 'borc_fazla');
   const borcKurus = borcPayi > yazilan ? borcPayi - yazilan : 0n;
+
+  const elleBorc = borcKurus > 0n ? OSS.elleBorcDenetle({ fatura: f, belgeNo: f.fatura_no, tedarikciId: satici.id, subeId, istek: { mukerrer_onay: mukerrerOnay } }) : null;
+  if (elleBorc) return yanit(elleBorc.kod, elleBorc.veri);
 
   // 1) Eski borç silinmez, ters kayıtla kapanır
   const borclar = acikBorclar(kabul.id, subeId);

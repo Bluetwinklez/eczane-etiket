@@ -84,16 +84,29 @@
     return Array.from(bayt, (b) => b.toString(16).padStart(2, '0')).join('');
   }
 
+  function cariAdi(h) {
+    if (h.ters_odeme_id) return 'Ödeme geri alma';
+    if (h.ters_hareket_id) return 'Ters kayıt';
+    if (h.geri_alindi) return 'Ödeme geri alındı';
+    if (h.hareket_turu === 'iade') return 'İade';
+    if (h.hareket_turu === 'duzeltme') return 'Düzeltme';
+    return h.tip === 'odeme' ? 'Ödeme' : 'Fatura';
+  }
+  // Borcu azaltan satır eksi görünür. Geri alınan ödeme ve borcun ters kaydı sunucuda eksi tutarla saklanır.
+  function borcuAzaltirMi(h) {
+    const tutar = Number(h.tutar) || 0;
+    return h.hareket_turu === 'iade' ? tutar !== 0 : h.tip === 'odeme' ? tutar > 0 : tutar < 0;
+  }
+
   function cariOzeti(veri, { esc, para, tarih }) {
     const bakiye = Number(veri.bakiye) || 0;
     const etiket = bakiye > 0.005 ? 'Borcunuz' : bakiye < -0.005 ? 'Alacağınız' : 'Bakiye';
     const hareketler = (veri.hareketler || []).slice(0, 15);
     const satirlar = hareketler.map((h) => {
       const odeme = h.tip === 'odeme';
-      const ad = odeme ? 'Ödeme' : h.hareket_turu === 'iade' ? 'İade' : 'Fatura';
-      return `<li class="ft-cari-satir"><div><b>${esc(ad)}</b>${h.belge_no ? ` · ${esc(h.belge_no)}` : ''}
+      return `<li class="ft-cari-satir"><div><b>${esc(cariAdi(h))}</b>${h.belge_no ? ` · ${esc(h.belge_no)}` : ''}
         <small>${esc(tarih(h.belge_tarihi || h.tarih))}${!odeme && h.vade_tarihi ? ` · vade ${esc(tarih(h.vade_tarihi))}` : ''}</small></div>
-        <strong>${odeme ? '−' : ''}${esc(para(Math.abs(Number(h.tutar) || 0)))}</strong></li>`;
+        <strong>${borcuAzaltirMi(h) ? '−' : ''}${esc(para(Math.abs(Number(h.tutar) || 0)))}</strong></li>`;
     }).join('');
     return `<div class="kart bg-krem ft-cari-ozet"><h2>${esc(veri.tedarikci?.firma_adi || 'Depo')}</h2>
       <div class="tutar">${esc(para(Math.abs(bakiye)))}</div><div class="fark">${etiket}</div></div>

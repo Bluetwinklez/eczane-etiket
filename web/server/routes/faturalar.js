@@ -33,14 +33,14 @@ const { bosBirimler, birimSorusu, otomatikStogaAl, stokBeklemesi, stokBeklemeler
 const { bekleyenFiyatlar } = require('../alisFiyati');
 const FT = require('../faturaTedarikcisi');
 const { yazilmayanBorc, yazilmayanBorcuYaz, borcuYazilmayanFaturalar, arsivsizBorcuYaz } = require('../malKabulBorc');
-const { koliTuru } = require('../koliCarpani');
+const { koliTuru, satirCarpani } = require('../koliCarpani');
 const { onizlemeHazirla, faturaOnizlemeTeslimleri, kabulGeriAlVeIsle } = require('./malKabul');
 const { mfBelirsizUyarilari, kontrolListesi, isaretsizSorunlar, birlesikKurallar } = require('../faturaKontrol');
 const {
   tedarikciAnahtari, barkodlaBul, hafizadanEslestir, hafizayaYaz, hafizaListele, hafizaGecmisi, hafizaDuzelt, hafizaSil,
   gecmisiGeriAl, sablonImzasi, sablonuDogrula, sablonListele, sablonKaldir
 } = require('../faturaEslesme');
-const { kilitliyseReddet } = require('../donemKilidi');
+const { kilitHatasi, kilitliyseReddet } = require('../donemKilidi');
 const { yerelGun, sqlYerelGun } = require('../zaman');
 const { cariHareketleri } = require('../cariDonem');
 const { depoEkstreAyristir, depoEkstreTablolardan, karsilastir } = require('../depoEkstre');
@@ -157,7 +157,9 @@ function fiyatBilgisiEkle(kalemler, fatura) {
     const maliyet = maliyetler[i];
     const u = katalog.get(k.ilac_id);
     // Katalogdaki alis fiyati MF dahil birim maliyettir; karsilastirma da ayni temelde yapilir
-    const yeni = maliyet.birim_maliyet_dahil;
+    // Koli satırında kutu başına bölünür; çarpanı bilinmeyen kolinin kutu maliyeti yoktur
+    const carpan = satirCarpani(fatura, k);
+    const yeni = maliyet.birim_maliyet_dahil === null || !carpan ? null : maliyet.birim_maliyet_dahil / carpan;
     const degisim = fatura.para_birimi === 'TRY' && u && u.alis_fiyati > 0 && yeni !== null ? y2(((yeni - u.alis_fiyati) / u.alis_fiyati) * 100) : null;
     const satir = { ...k, net_birim_haric: n.haric, net_birim_dahil: n.dahil, birim_maliyet: yeni, maliyet, katalog_ad: u ? u.ad : null, katalog_alis: u ? u.alis_fiyati : null, katalog_satis: u ? u.satis_fiyati : null, alis_degisim: degisim, son_alis_maliyeti: sonAlislar.get(k.ilac_id) ?? null, gecmis_maliyet: gecmis.get(k.id) ?? null };
     return { ...satir, ...kalemGuveni(satir) };
@@ -270,10 +272,17 @@ function basligiYaz(id, b, ek = {}) {
 }
 
 // Sunucuda yerel okuma sürerken durum "okunuyor", okuyan bu işarettir (okuma bitince "yerel-ocr" ya da boş olur).
-// "+stok": yükleyenin otomatik stok seçimi; "+yeniden": yeniden açılışta sürdürülen okuma. İşaret kayıtta durduğundan
-// sunucu kapansa da okuma ve seçim kaybolmaz.
+// "+stok": yükleyenin otomatik stok seçimi; "+yeniden": yeniden açılışta sürdürülen okuma; "+denemeN": N kez ertelendi;
+// "+bekler": şu an okunmuyor, sonraki denemenin zamanı bekleniyor. İşaret kayıtta durduğundan sunucu kapansa da okuma ve
+// seçim kaybolmaz.
 const YEREL_OKUMA = 'sunucu-ocr';
-const yerelOkumaIsareti = ({ otomatikStok = false, yeniden = false } = {}) => YEREL_OKUMA + (otomatikStok ? '+stok' : '') + (yeniden ? '+yeniden' : '');
+const yerelOkumaIsareti = ({ otomatikStok = false, yeniden = false, deneme = 0, bekler = false } = {}) => YEREL_OKUMA
+  + (otomatikStok ? '+stok' : '') + (yeniden ? '+yeniden' : '') + (deneme ? `+deneme${deneme}` : '') + (bekler ? '+bekler' : '');
+function yerelIsaretOku(okuyan) {
+  const parcalar = okuyan.split('+');
+  return { otomatikStok: parcalar.includes('stok'), yeniden: parcalar.includes('yeniden'), bekler: parcalar.includes('bekler'),
+    deneme: Number(parcalar.find((p) => p.startsWith('deneme'))?.slice(6)) || 0 };
+}
 const yerelOkumaMi = (f) => f?.durum === 'okunuyor' && String(f.okuyan || '').split('+')[0] === YEREL_OKUMA;
 
 const YARIDA_KALAN_OKUMA_UYARISI = 'Okuma yarıda kaldı; yeniden okutun.';
@@ -313,7 +322,11 @@ async function okumaBellegiBekle(app) {
   if (!app?.locals.faturaSayfaOcr) await sayfaIsi.bellekBekle().catch(() => {});
 }
 const BELLEK_NOTU = 'Bilgisayarda bellek az; fatura sırada, bellek açılınca okunacak.';
-const beklemeNotu = (f) => (f.durum === 'okunuyor' && f.kaynak === 'foto' && sayfaIsi.durum().bellekBekliyor ? BELLEK_NOTU : null);
+const ERTELEME_NOTU = 'Okuma tamamlanamadı; bilgisayarda bellek az olabilir. Birkaç dakika içinde kendiliğinden yeniden denenecek.';
+const beklemeNotu = (f) => {
+  if (f.durum !== 'okunuyor' || f.kaynak !== 'foto') return null;
+  return sayfaIsi.durum().bellekBekliyor ? BELLEK_NOTU : yerelOkumaMi(f) && yerelIsaretOku(f.okuyan).bekler ? ERTELEME_NOTU : null;
+};
 function arkaPlandaOkut(app, id, secenekler) {
   const kilitler = okumaKilitleri();
   if (kilitler.has(id)) return;
@@ -718,6 +731,7 @@ const SUNUCUDA_OKUMA = process.env.ECZAM_DEMO !== '1';
 const NE_YAPMALI = 'Sayfayı düz ve aydınlık bir yerde yeniden çekip gönderin; ya da bilgisayarda faturayı açıp yeniden okutun veya kalemleri elle girin.';
 const OKUNAMADI = {
   calismadi: `Fatura okunamadı: bilgisayardaki yerel okuma bu fotoğrafta çalışmadı. ${NE_YAPMALI}`,
+  yetmedi: `Fatura okunamadı: yerel okuma birkaç denemede de tamamlanamadı (bilgisayarın belleği yetmemiş olabilir). ${NE_YAPMALI}`,
   bellek: `Fatura okunamadı: bilgisayarda boş bellek yetmedi. Açık programları kapatıp faturayı yeniden okutun ya da kalemleri elle girin.`,
   coktu: `Fatura okunamadı: okuma iki denemede de yarıda kapandı (bilgisayarın belleği yetmemiş olabilir). ${NE_YAPMALI}`,
   yazi_yok: `Fatura okunamadı: fotoğrafta okunabilir yazı bulunamadı. ${NE_YAPMALI}`,
@@ -764,26 +778,34 @@ async function yerelOku(app, id, { kullaniciId = null } = {}) {
   const ortak = ortakSayfaUyarilari(f.sube_id, id);
   const oncekiUyarilar = kayittakiUyarilar(f).filter((u) => !ortak.includes(u));
   const baslangic = Date.now();
+  // Okuma başladı: "bekler" kalkar; program bundan sonra kapanırsa okuma yarıda kalmış sayılır
+  const isaret = yerelIsaretOku(f.okuyan);
+  if (isaret.bekler) basligiYaz(id, {}, { okuyan: yerelOkumaIsareti({ ...isaret, bekler: false }) });
   let neden;
   try {
     const okuma = await sayfaIsi.metinOku(sayfaGorselleri(id), { ocr: app?.locals.faturaSayfaOcr || null });
     neden = okuma.metin ? 'bilgi_yok' : okuma.hatali.length ? 'calismadi' : 'yazi_yok';
     // Silinen ya da bu arada kapanan kayda okuma kaydı da yazılmaz
     if (!yerelOkumaMi(faturaGetir(id, f.sube_id))) return false;
+    if (okuma.yenidenDene) {
+      if (yerelOkumayiErtele(app, f, isaret, kullaniciId)) return false;
+      if (neden === 'calismadi') neden = 'yetmedi';
+    }
     const yerel = okuma.metin ? sunucuYerelKarari(f, f.qr_veri ? qrCoz(f.qr_veri) : null, okuma.metin) : null;
     if (yazidanOkunduMu(yerel)) {
       const eksik = [...okuma.bos, ...okuma.hatali].sort((a, b) => a - b);
       const ekUyarilar = [...oncekiUyarilar, ...(eksik.length ? [`${eksik.join(', ')}. sayfa okunamadı; eksik satır olabilir, belgeyle karşılaştırın.`] : [])];
-      return yerelSonucuYaz(f, yerel, { otomatikStok: f.okuyan.split('+').includes('stok'), kullaniciId: isleyen, ekUyarilar });
+      return yerelSonucuYaz(f, yerel, { otomatikStok: isaret.otomatikStok, kullaniciId: isleyen, ekUyarilar });
     }
   } catch (err) {
     // Sunucu kapanıyor: kayıt "okunuyor" kalır, okuma sonraki açılışta sürer
     if (err.code === 'AGIR_IS_KAPANDI') return false;
     console.error('Fatura yerel okuma yapilamadi', id, err.code || '');
     neden = { OCR_BELLEK_AZ: 'bellek', OCR_SURECI_KAPANDI: 'coktu' }[err.code] || 'calismadi';
+    if (neden === 'coktu' && yerelOkumayiErtele(app, f, isaret, kullaniciId)) return false;
   }
   if (yerelOkumaMi(faturaGetir(id, f.sube_id))) {
-    const ocrHatasi = ['calismadi', 'coktu', 'bellek'].includes(neden);
+    const ocrHatasi = ['calismadi', 'yetmedi', 'coktu', 'bellek'].includes(neden);
     // Yapay zekâ yolundan düşen okumanın işlem kaydı (nedeniyle) zaten yazıldı
     if (!oncekiUyarilar.length) okumaKaydiYaz({
       faturaId: id, subeId: f.sube_id, kullaniciId: isleyen, yol: 'ocr', motor: YEREL_OKUMA, durum: ocrHatasi ? 'hata' : 'bos',
@@ -798,28 +820,45 @@ async function yerelOku(app, id, { kullaniciId = null } = {}) {
 
 // Yerel okumalar birer birer yürür. Kilit, okuma bitmeden aynı faturanın yeniden okutulmasını önler.
 let yerelOkumaZinciri = Promise.resolve();
-function arkaPlandaYerelOku(app, id) {
+function arkaPlandaYerelOku(app, id, { kullaniciId = null } = {}) {
   const kilitler = okumaKilitleri();
   if (kilitler.has(id)) return;
   kilitler.add(id);
   yerelOkumaZinciri = yerelOkumaZinciri
     .then(() => okumaBellegiBekle(app))
-    .then(() => arkaIs(() => yerelOku(app || require('../app'), id), { bekle: true }))
+    .then(() => arkaIs(() => yerelOku(app || require('../app'), id, { kullaniciId }), { bekle: true }))
     .catch((err) => console.error('Fatura yerel okuma hatasi', id, err.code || ''))
     .finally(() => kilitler.delete(id));
 }
 
+// Bellek darlığında okunamayan fotoğraf "okunuyor" kalır ve sonra yeniden sıraya girer. Bekleme zincirin ve bakım
+// kilidinin dışındadır: öbür faturalar okunur. Deneme hakkı bittiyse false döner.
+function yerelOkumayiErtele(app, f, isaret, kullaniciId = null) {
+  if (sayfaIsi.yenidenOkumaBeklemesi(isaret.deneme) === undefined || !yerelOkumaMi(faturaGetir(f.id, f.sube_id))) return false;
+  const deneme = isaret.deneme + 1;
+  basligiYaz(f.id, {}, { okuyan: yerelOkumaIsareti({ ...isaret, deneme, bekler: true }) });
+  ertelenenOkumayiPlanla(app, f.id, deneme, kullaniciId);
+  return true;
+}
+function ertelenenOkumayiPlanla(app, id, deneme, kullaniciId = null) {
+  setTimeout(() => arkaPlandaYerelOku(app, id, { kullaniciId }), sayfaIsi.yenidenOkumaBeklemesi(deneme - 1) ?? 0).unref();
+}
+
 // Açılış: yarım kalan yerel okumalar sürer (dışarı bir şey gitmez). İkinci kez yarıda kalan okuma yeniden denenmez;
-// bir fotoğraf programı düşürüyorsa her açılışta yinelenmez.
+// bir fotoğraf programı düşürüyorsa her açılışta yinelenmez. Yalnız sırasını bekleyen okuma yarıda kalmış sayılmaz.
 function yerelOkumalariSurdur() {
   const kalanlar = db.prepare("SELECT * FROM faturalar WHERE durum = 'okunuyor' ORDER BY id").all().filter(yerelOkumaMi);
   for (const f of kalanlar) {
-    const parcalar = f.okuyan.split('+');
-    if (parcalar.includes('yeniden')) {
+    const isaret = yerelIsaretOku(f.okuyan);
+    if (isaret.bekler) {
+      ertelenenOkumayiPlanla(null, f.id, isaret.deneme);
+      continue;
+    }
+    if (isaret.yeniden) {
       okumayiKapat(f, { durum: 'bekliyor', uyarilar: JSON.stringify([OKUNAMADI.yarida, ...kayittakiUyarilar(f)]) });
       continue;
     }
-    basligiYaz(f.id, {}, { okuyan: yerelOkumaIsareti({ otomatikStok: parcalar.includes('stok'), yeniden: true }) });
+    basligiYaz(f.id, {}, { okuyan: yerelOkumaIsareti({ ...isaret, yeniden: true }) });
     arkaPlandaYerelOku(null, f.id);
   }
 }
@@ -1367,6 +1406,12 @@ router.post('/elle', faturaYetki('yukle'), (req, res) => {
   const yazKdvHaric = tur.belge_turu === 'fiyat_farki' ? ff.kdv_haric : kdvHaric === null ? null : y2Kurus(kdvHaric);
   const yazKdv = tur.belge_turu === 'fiyat_farki' ? ff.kdv : kdv === null ? null : y2Kurus(kdv);
   const yazToplam = tur.belge_turu === 'fiyat_farki' ? ff.toplam : b.toplam == null ? null : y2Kurus(b.toplam);
+  // Başka yazılmış depo adıyla kayıtlı aynı belge kaydedilirken reddedilir; burada da reddedilmezse geride satırsız kayıt kalır
+  const ayniBelge = belgeAdaylari(req.user.sube_id, { fatura_no: no, tarih: b.tarih, toplam: yazToplam, para_birimi: 'TRY' }).kesin;
+  if (ayniBelge.length) {
+    const { id: eskiId, tedarikci_ad: eskiAd } = ayniBelge[0].kayit;
+    return tekrarYaniti(res, ayniBelge, { error: `Bu fatura "${eskiAd || 'tedarikçi adı yok'}" adıyla zaten kayıtlı (#${eskiId}).` });
+  }
   const id = Number(
     db.prepare(
       `INSERT INTO faturalar (
@@ -2716,6 +2761,8 @@ function stokBorcunuIsle(req, res, f, rev, ger) {
     if (!secilen) return reddet(409, FT.secimIste(taze));
     if (secilen.hata) return reddet(secilen.durum, secilen.hata);
     const ted = db.prepare('SELECT id, firma_adi FROM tedarikciler WHERE id = ?').get(secilen.id);
+    const elleBorc = OSS.elleBorcDenetle({ fatura: taze, belgeNo: taze.fatura_no, tedarikciId: ted.id, subeId: taze.sube_id, istek: b });
+    if (elleBorc) return reddet(elleBorc.kod, elleBorc.veri);
     const soru = OSS.pesinKaynakDenetle({ fatura: taze, tutar: yazilmayanBorc(taze.id, taze.sube_id), subeId: taze.sube_id, istek: b });
     if (soru) return reddet(soru.kod, soru.veri);
     const yazilan = yazilmayanBorcuYaz({ fatura: taze, tedarikciId: ted.id, subeId: taze.sube_id, kullaniciId: req.user.id, pesinKaynak: b.pesin_kaynak });
@@ -2848,7 +2895,8 @@ router.post('/:id/tedarikci-hesabina-isle', faturaYetki('cari_isle'), (req, res)
         kod: 'iade_zaten_dusuldu', hareket_id: iadeHareketi.id
       });
     }
-    const soru = pesinOlabilir ? OSS.pesinKaynakDenetle({ fatura: taze, tutar: cariTutar, subeId: taze.sube_id, istek: req.body }) : null;
+    const soru = pesinOlabilir ? OSS.elleBorcDenetle({ fatura: taze, belgeNo: taze.fatura_no, tedarikciId: ted.id, subeId: taze.sube_id, istek: req.body })
+      || OSS.pesinKaynakDenetle({ fatura: taze, tutar: cariTutar, subeId: taze.sube_id, istek: req.body }) : null;
     if (soru) {
       db.exec('ROLLBACK');
       return res.status(soru.kod).json(soru.veri);
@@ -3271,7 +3319,8 @@ function faturaGuncelle(req, res, onizle) {
         }
       }
       stok = otomatikStogaAl(taze.id, taze.sube_id, req.user.id, true, secilen?.id ?? null, {
-        skt_bos_sor: b.skt_bos_sor, skt_bos_onay: b.skt_bos_onay, pesin_sor: b.pesin_sor, pesin_kaynak: b.pesin_kaynak
+        skt_bos_sor: b.skt_bos_sor, skt_bos_onay: b.skt_bos_onay, pesin_sor: b.pesin_sor, pesin_kaynak: b.pesin_kaynak,
+        mukerrer_sor: b.mukerrer_sor, mukerrer_onay: b.mukerrer_onay
       });
       // Ekran başında kullanıcı varken onay yarım bırakılmaz: tedarikçi sorulur, sonra stok ve borç birlikte yazılır
       if (stok.stok_bekleme_kodu === FT.KOD && b.tedarikci_sor === true) {
@@ -3314,6 +3363,13 @@ router.get('/:id/kontrol', faturaYetki('goruntule'), (req, res) => {
   });
 });
 
+// Okuma sürerken yazılan bağlantıyı okuma ezer; kilitli dönemin faturası değişmez
+function baglamaEngeli(f) {
+  if (f.durum === 'okunuyor') return servisYaniti(409, { error: 'Fatura şu anda okunuyor; bitmesini bekleyin.' });
+  const kilit = kilitHatasi(f.tarih);
+  return kilit && servisYaniti(409, { error: kilit.hata, donem_kilidi: kilit.donem_kilidi });
+}
+
 // Kataloga baglanamayan satiri tek tikla bir urune bagla (ya da baglantiyi kaldir: ilac_id null)
 function kalemIlacBagla(user, id, siraNo, govde, req) {
   if (!duzNesneMi(govde)) return servisYaniti(400, { error: 'Geçersiz istek gövdesi' });
@@ -3326,6 +3382,8 @@ function kalemIlacBagla(user, id, siraNo, govde, req) {
   if (f.iptal_tarihi) return servisYaniti(409, { error: 'İptal edilmiş fatura düzenlenemez.', kod: 'fatura_iptal' });
   const bag = bagliMaliHareket(f);
   if (bag.aktifBagli) return bagliHareketYaniti(bag, 'artık düzenlenemez');
+  const engel = baglamaEngeli(f);
+  if (engel) return engel;
   const sira = Number(siraNo);
   const kalem = Number.isSafeInteger(sira) ? db.prepare('SELECT id, barkod, urun_adi, urun_kodu, ilac_id FROM fatura_kalemleri WHERE fatura_id = ? AND sira = ?').get(f.id, sira) : null;
   if (!kalem) return servisYaniti(404, { error: 'Satır bulunamadı' });
@@ -3351,6 +3409,11 @@ function kalemIlacBagla(user, id, siraNo, govde, req) {
     if (tazeBag.aktifBagli) {
       db.exec('ROLLBACK');
       return bagliHareketYaniti(tazeBag, 'artık düzenlenemez');
+    }
+    const tazeEngel = baglamaEngeli(taze);
+    if (tazeEngel) {
+      db.exec('ROLLBACK');
+      return tazeEngel;
     }
     const beklenenRev = rev.revizyon ?? taze.revizyon;
     if (beklenenRev !== taze.revizyon) {
@@ -3451,6 +3514,7 @@ router.post('/:id/yeniden-oku', faturaYetki('duzenle'), (req, res) => {
   // Stoga veya cariye alinmis faturanin satirlari yeniden okumayla degismez
   const bag = bagliMaliHareket(f);
   if (bag.aktifBagli) return bagliHareketHatasi(res, bag, 'yeniden okunamaz');
+  if (kilitliyseReddet(res, f.tarih)) return;
   if (!asistanEtkinMi()) return res.status(503).json({ error: 'Yapay zeka bağlı değil. Sistem → Yapay Zeka Bağlantısı bölümünden bağlayın.' });
   // Paket 18: sayfalar dış hizmete yalnız bu belge için açık onayla ya da şubenin kalıcı izniyle gönderilir;
   // onaysız istekte istemci çağrılmaz
@@ -3483,6 +3547,11 @@ router.post('/:id/yeniden-oku', faturaYetki('duzenle'), (req, res) => {
     if (tazeBag.aktifBagli) {
       db.exec('ROLLBACK');
       return bagliHareketHatasi(res, tazeBag, 'yeniden okunamaz');
+    }
+    const kilit = kilitHatasi(taze.tarih);
+    if (kilit) {
+      db.exec('ROLLBACK');
+      return res.status(409).json({ error: kilit.hata, donem_kilidi: kilit.donem_kilidi });
     }
     const beklenenRev = rev.revizyon ?? taze.revizyon;
     if (beklenenRev !== taze.revizyon) {
@@ -3619,15 +3688,20 @@ router.post('/:id/ters-islem', faturaYetki('borc_duzelt'), (req, res) => {
       db.exec('ROLLBACK');
       return revizyonCakismasiYaniti(res, taze.revizyon);
     }
-    const tersSonuc = cariTersKayitOlustur({
-      hareket,
+    // Parçalı teslimde her teslimin ayrı borcu vardır; hepsi birlikte kapanır, biri kapatılamazsa hiçbiri kapanmaz
+    const digerBorclar = OSS.faturaBorclari(taze).filter((h) => h.id !== cariId);
+    const tersYaz = (h) => cariTersKayitOlustur({
+      hareket: h,
       subeId: taze.sube_id,
       kullanici: req.user,
       gerekce: ger.gerekce,
       faturaId: taze.id,
-      tersAnahtar: `ters:fatura:${taze.id}:${cariId}`,
+      tersAnahtar: `ters:fatura:${taze.id}:${h.id}`,
       kaynakTarihFallback: taze.tarih
     });
+    let tersSonuc = tersYaz(hareket);
+    tersHareketId = tersSonuc.tersHareketId;
+    for (const h of digerBorclar) if (tersSonuc.ok) tersSonuc = tersYaz(h);
     if (!tersSonuc.ok) {
       db.exec('ROLLBACK');
       return res.status(tersSonuc.durum || 409).json({
@@ -3644,7 +3718,6 @@ router.post('/:id/ters-islem', faturaYetki('borc_duzelt'), (req, res) => {
       db.exec('ROLLBACK');
       return revizyonCakismasiYaniti(res, art.guncelRevizyon);
     }
-    tersHareketId = tersSonuc.tersHareketId;
     db.prepare('UPDATE faturalar SET tedarikci_hareket_id = ?, ters_islem_hareket_id = ? WHERE id = ? AND sube_id = ?').run(cariId, tersHareketId, taze.id, taze.sube_id);
     const sonraki = anlikGoruntu(faturaGetir(taze.id, taze.sube_id));
     olayKaydet({
