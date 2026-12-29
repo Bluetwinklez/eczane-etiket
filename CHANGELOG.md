@@ -5,6 +5,21 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.150]
+
+- Müşteri aramada ad ile telefonun bir parçası, numara boşluklu ya da +90 ile kayıtlı olsa da bulunuyor; ada göre sıralama Türk alfabesine uyuyor.
+- Otomatik sipariş listesinde depo seçince grup işaretleniyor ve grup toplamı adetle birlikte güncelleniyor; asistan "bu yıl en çok satan ürün" sorusuna ürün listesi veriyor.
+- Telefondaki kasa ekranlarında ve X raporunda birbirine benzeyen rakamların etiketi neyi içerdiğini söylüyor.
+- İki müşteri kartının ikisinde de bitmemiş ödeme planı varsa kartlar birleştirilmiyor, önce birinin planını kapatmanız isteniyor; eski kayıtlarda iki planı kalan müşteride planların ikisi de görünüyor ve bir ödeme iki plana birden sayılmıyor.
+- Kısmi iadede geri alınan puan, iade edilen ürünlerin gerçekten kazandırdığı puana eşit; özel sigortalı satışta büyük "Tahsil edilecek" kutusu hastanın ödeyeceği tutarı gösteriyor, kurum ödemesi alacaktan fazlaysa program soruyor.
+- Telefonda borçtan fazla tahsilat gönderilmeden uyarılıyor, tahsilattan sonra borç listesi yenileniyor ve sayımdaki kontrol kaydı telefondan çözülebiliyor; ürün dosyası önizlemesi satış fiyatı 0 olan ürünleri gösteriyor.
+
+### Fatura
+
+- Fotoğraftan okunan faturada mal fazlası hücresi basılı olduğu hâlde okunamadıysa satır işaretleniyor ve fatura kendiliğinden stoğa girmiyor; küsuratlı kutu adedi, yarım okunan fatura numarası ve KDV dahil olabilecek fiyatlar için de uyarı çıkıyor.
+- Koli ve paketteki kutu adedi yalnız stok girişi kaydedilince hatırlanıyor, o giriş geri alınınca siliniyor; hatırlanan adet fatura satırında "1 koli = 12 kutu, önceki kayıttan" diye yazıyor.
+- Kilitli döneme elle fatura girilemiyor; telefonda kilitli dönemdeki faturanın onay düğmesi kapalı duruyor ve nedeni yazıyor.
+
 ## [1.14.149]
 
 ### Fatura
