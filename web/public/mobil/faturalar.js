@@ -41,7 +41,7 @@ window.EczamFaturalar = (M) => {
       : `<span class="fl-resim" aria-hidden="true">${svg('fatura')}</span>`;
     return `<div class="fl-satir">${resim}<button type="button" class="fl-ac" data-ft-kalem="${Number(asil || f.id)}" data-sira-id="${Number(f.id)}">
         <span class="fl-ad"><b>${esc(asil ? 'Mükerrer belge' : f.tedarikci_ad || 'Fatura')}</b><small class="ft-no">${esc(asil ? `Asıl fatura #${asil}` : no)}</small>
-          <small>${esc(tarih(f.tarih || f.olusturma))}${f.vade_tarihi ? ` · <span>vade ${esc(tarih(f.vade_tarihi))}</span>` : ''}</small>
+          <small>${esc(window.FaturaIslemleri.belgeGunu(f, tarih))}${f.vade_tarihi ? ` · <span>vade ${esc(tarih(f.vade_tarihi))}</span>` : ''}</small>
           ${f.hafiza_kalem ? `<small class="ft-hafiza">${Number(f.hafiza_kalem)} ürün önceki faturadan</small>` : ''}${neden}</span>
         <span class="fl-sag"><b>${esc(tutar)}</b>${f.belge_tipi === 'iade' ? '<span class="rozet sari ft-iade">İade</span>' : ''}<span class="rozet ${renk}">${esc(ad)}</span></span></button></div>`;
   }

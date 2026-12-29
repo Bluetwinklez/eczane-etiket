@@ -141,7 +141,8 @@
     const neden = f.stok_bekleme_nedeni;
     if (!neden) return '';
     const kisa = neden.replace(/[.]$/, '');
-    const tam = t(`Stoğa alınmadı: ${kisa.charAt(0).toLocaleLowerCase('tr-TR')}${kisa.slice(1)}`);
+    // Yalnız sıradan sözcüğün baş harfi küçülür; fatura numarası ve kısaltma ("SNT2026…", "KDV") olduğu gibi kalır
+    const tam = t(`Stoğa alınmadı: ${/^\p{Lu}-?\p{Ll}/u.test(kisa) ? kisa.charAt(0).toLocaleLowerCase('tr-TR') + kisa.slice(1) : kisa}`);
     const ozet = kisaGoster && f.stok_bekleme_kisa ? t(`Stoğa alınmadı: ${f.stok_bekleme_kisa}`) : tam;
     return `<div class="fa-hucre-alt fa-stok-notu" data-stok-notu><small${ozet === tam ? '' : ` title="${esc(tam)}"`}>${ozet === tam ? esc(tam) : `<span aria-hidden="true">${esc(ozet)}</span><span class="gizli-metin">${esc(tam)}</span>`}</small>
       ${dugmeli && f.stok_bekleme_kodu === SECIN ? `<button type="button" class="secondary" data-stok-tedarikci="${Number(f.id)}">${esc(t('Tedarikçi seç'))}</button>` : ''}

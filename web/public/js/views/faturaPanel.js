@@ -1028,7 +1028,7 @@
             </tbody></table></div>` : '<p class="form-ipucu">Son 90 günde eksik teslimat kaydı yok.</p>'}
           <h4>Onaylandı · Stoğa Alınmamış (${stogaAlinmamis.length})</h4>
           ${stogaAlinmamis.length ? `<div class="tablo-kaydir"><table><thead><tr><th>Tarih</th><th>Tedarikçi</th><th>Fatura No</th><th class="num">Toplam</th><th></th></tr></thead><tbody>
-            ${stogaAlinmamis.map((f) => `<tr><td>${esc(tarihBicim(f.tarih || f.olusturma?.slice(0, 10)))}</td><td>${esc(f.tedarikci_ad || '—')}</td>
+            ${stogaAlinmamis.map((f) => `<tr><td>${esc(f.tarih ? tarihBicim(f.tarih) : typeof WebDil !== 'undefined' ? WebDil.t('tarih okunamadı') : 'tarih okunamadı')}</td><td>${esc(f.tedarikci_ad || '—')}</td>
               <td>${esc(f.fatura_no || '—')}</td><td class="num">${f.toplam != null ? tlBicim(f.toplam, f.para_birimi || 'TRY') : '—'}</td>
               <td><button type="button" class="secondary" data-ac-fatura="${f.id}">Aç</button></td></tr>`).join('')}
           </tbody></table></div>` : '<p class="form-ipucu">Stoğa alınmayı bekleyen onaylı fatura yok.</p>'}

@@ -351,6 +351,31 @@
     });
   }
 
+  // Koli/paket satırında kutu adedi bilinmiyorsa sorulur; bu depo ve ürün için hatırlanır. Tamamı yazıldıysa true,
+  // vazgeçilirse false. satirlar: mal kabul önizlemesinin çarpanı boş satırları. kaydet(satir, adet) hatada fırlatır.
+  function koliSorAc({ pencere, acici, satirlar, esc, kaydet, hataMesaji }) {
+    return new Promise((bitir) => {
+      let tamam = false;
+      const p = pencereAc({
+        pencere, acici, esc, baslik: 'Koli içinde kaç kutu?', kapandi: () => bitir(tamam),
+        icerik: `<form class="ft-esle-form" novalidate>${satirlar.map((s, i) => `<label class="ft-kalem-alan"><span>${esc(s.ad)}: 1 ${esc(s.koli.tur)} = kaç kutu?</span><input name="k${i}" inputmode="numeric" maxlength="5" autocomplete="off" /></label>`).join('')}
+          <div class="ft-kalem-form-dugmeler"><button type="submit" class="hap siyah">Kaydet ve stoğa al</button></div></form>`
+      });
+      const form = p.kok.querySelector('form');
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        if (p.mesgulMu()) return;
+        const adetler = satirlar.map((_, i) => Number(form.elements[`k${i}`].value.trim()));
+        if (!adetler.every((n) => Number.isInteger(n) && n >= 1 && n <= 10000)) return p.hataYaz('Kutu adedini 1 ile 10.000 arasında tam sayı yazın.');
+        await kaydedipKapat(p, async () => {
+          for (const [i, s] of satirlar.entries()) await kaydet(s, adetler[i]);
+          tamam = true;
+        }, hataMesaji);
+      });
+      form.elements.k0.focus();
+    });
+  }
+
   // Satır formunda miktar, fiyat, iskonto ya da KDV oranı değişince tutar ve KDV yeniden hesaplanır.
   // Kullanıcının yazdığı tutar korunur; o zaman fark formda hemen görünür.
   function kalemHesabiBagla(form, para) {
@@ -380,7 +405,7 @@
 
   global.FaturaEslestirme = {
     kalemHesabiBagla,
-    tedarikciSecAc, pesinKaynakAc, birimSorAc,
+    tedarikciSecAc, pesinKaynakAc, birimSorAc, koliSorAc,
     duzenlenebilirMi, eslesmeyenler, stokEngeliMetni, baslikDegisiklikleri, satirOnerileri, kartHtml, uyarilarHtml, eslestirmeAc, baslikAc
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = global.FaturaEslestirme;

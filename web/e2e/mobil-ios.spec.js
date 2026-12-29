@@ -18,7 +18,7 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 320, height: 568 }
         if (yol === '/api/faturalar' && route.request().method() === 'POST') {
           istek++;
           return istek === 1
-            ? route.fulfill({ status: 409, json: { kod: 'kesin_mukerrer', error: 'Sentetik mükerrer', adaylar: [{ id: 1 }] } })
+            ? route.fulfill({ status: 409, json: { kod: 'mukerrer', error: 'Sentetik mükerrer', adaylar: [{ id: 1 }] } })
             : route.fulfill({ status: 201, json: { id: 3 } });
         }
         if (yol === '/api/faturalar') return route.fulfill({ json: [{ id: 3, durum: 'hata', mukerrer_fatura_id: 1, kalem_sayisi: 0, toplam: null }] });

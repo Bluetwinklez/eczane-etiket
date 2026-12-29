@@ -187,6 +187,11 @@
     'Daha yavaştır': 'Slower',
     'Sayfa ekle': 'Add page',
     'Yeni fatura çek': 'New invoice',
+    'tarih okunamadı': 'date could not be read',
+    'Stoğa alınmadı: dönem kilitli': 'Not added to stock: period locked',
+    'Koli içinde kaç kutu?': 'How many boxes in a carton?',
+    'Kaydet ve stoğa al': 'Save and add to stock',
+    'Kutu adedini 1 ile 10.000 arasında tam sayı yazın.': 'Enter the number of boxes as a whole number from 1 to 10,000.',
     'Sayfa hazırlanıyor…': 'Preparing the page…',
     'Oku': 'Read',
     'Hazır': 'Ready',
@@ -708,6 +713,11 @@
 
   // Birlesik / degiskenli metinler icin kurallar: [desen, uretici]
   const KURALLAR = [
+    [/^yüklendi (\d\d\.\d\d\.\d{4})$/, (m) => `uploaded ${m[1]}`],
+    [/^Dönem kilitli \((\d\d\.\d\d\.\d{4})\): bu fatura işlenemez\.$/, (m) => `Period locked (${m[1]}): this invoice cannot be processed.`],
+    [/^Stoğa alınmadı: dönem kilitli \((\d\d\.\d\d\.\d{4})\): bu fatura işlenemez$/, (m) => `Not added to stock: period locked (${m[1]}): this invoice cannot be processed`],
+    [/^(.+): 1 (koli|paket) = kaç kutu\?$/, (m) => `${m[1]}: how many boxes in 1 ${m[2] === 'koli' ? 'carton' : 'pack'}?`],
+    [/^(\d+)\. sayfada farklı bir (fatura numarası|tedarikçi vergi numarası) okundu\. Bunlar ayrı faturaysa bu kaydı silip “Çoklu belge yükle” ile yeniden yükleyin\.$/, (m) => `A different ${m[2] === 'fatura numarası' ? 'invoice number' : 'supplier tax number'} was read on page ${m[1]}. If these are separate invoices, delete this record on the computer and upload them again with “Upload several documents”.`],
     [/^Birim yazmayan satırlar: ([\d, ]+)\. Bu satırlardaki miktarlar kutu mu\?$/, (m) => `Rows without a unit: ${m[1]}. Are the quantities in these rows boxes?`],
     [/^Birim fiyatı PSF’den yüksek satırlar: ([\d, ]+)\. Koli olabilir, kutu sayılmaz; birimini kendiniz yazın\.$/, (m) => `Rows with a unit price above the retail price: ${m[1]}. These may be cartons and are not counted as boxes; enter their unit yourself.`],
     [/^(\d+) ürünün katalogdaki alış fiyatı değişmedi$/, (m) => `Catalogue purchase price not changed for ${m[1]} products`],
