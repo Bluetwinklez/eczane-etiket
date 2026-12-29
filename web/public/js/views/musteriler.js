@@ -537,11 +537,12 @@
               try {
                 for (const k of kaynaklar) await Api.post(`/api/musteriler/${hedef}/birlestir`, { kaynak_id: k.id });
                 UI.toast('Kartlar birleştirildi', 'success');
-                await ciz();
-                yenile(document.getElementById('musteri-ara')?.value || '');
               } catch (err) {
                 UI.toast(err.message, 'error');
               }
+              // Üç kartlı grupta biri birleşip diğeri reddedilebilir: liste her durumda yenilenir
+              await ciz().catch((err) => UI.toast(err.message, 'error'));
+              yenile(document.getElementById('musteri-ara')?.value || '');
             }))
           );
         };

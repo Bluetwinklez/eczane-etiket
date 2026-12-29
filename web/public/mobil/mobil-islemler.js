@@ -690,6 +690,7 @@ window.EczamEklenti = (M) => {
 
   // ---------- Musteriler ve veresiye ----------
   let musteriSekme = 'hepsi';
+  let borcListesiniYenile = null; // açık duran borç listesi; tahsilattan sonra yeniden okunur
   async function musterilerEkrani() {
     cerceve(
       'Müşteriler',
@@ -789,17 +790,18 @@ window.EczamEklenti = (M) => {
       ciz();
     });
     daha.onclick = () => ciz(true);
+    borcListesiniYenile = sekme === 'borclu' ? () => liste.isConnected && ciz() : null;
     ciz();
   }
 
   const ODEME_SEKLI_TAHSILAT = { nakit: 'Nakit', kredi_karti: 'Kart', havale: 'Havale/EFT', cek_senet: 'Çek/senet' };
   const tutarSatiri = (etiket, deger) => `<div class="satir"><div class="ad">${etiket}</div><b>${deger}</b></div>`;
 
-  // Onay penceresi: islem basarisiz olursa neden, pencerede okunana kadar kalir
-  function onaySayfasi({ html, onayId, onayMetni, islem, basarili }) {
+  // Onay penceresi: islem basarisiz olursa neden, pencerede okunana kadar kalir. engel: sunucunun reddedecegi islem bastan soylenir
+  function onaySayfasi({ html, onayId, onayMetni, islem, basarili, engel }) {
     const perde = sayfaAc(`${html}
-      <p class="hata-kutu" role="alert" id="${onayId}-mesaj" hidden></p>
-      <div style="display:grid;gap:10px;margin-top:16px"><button type="button" class="hap siyah" id="${onayId}-onayla">${onayMetni}</button>
+      <p class="hata-kutu" role="alert" id="${onayId}-mesaj" ${engel ? '' : 'hidden'}>${engel || ''}</p>
+      <div style="display:grid;gap:10px;margin-top:16px"><button type="button" class="hap siyah" id="${onayId}-onayla" ${engel ? 'disabled' : ''}>${onayMetni}</button>
       <button type="button" class="hap" id="${onayId}-vazgec">Vazgeç</button></div>`);
     const onayla = $(`#${onayId}-onayla`, perde);
     const mesaj = $(`#${onayId}-mesaj`, perde);
@@ -830,7 +832,8 @@ window.EczamEklenti = (M) => {
         ${tutarSatiri('Okunan tutar', tl(tutar))}
         ${tutarSatiri('Ödeme şekli', ODEME_SEKLI_TAHSILAT[odemeTipi])}
         ${tutarSatiri('Şimdiki borç', tl(bakiye))}
-        ${kalan >= 0 ? tutarSatiri('Kalacak borç', tl(kalan)) : tutarSatiri('Borçtan fazla (müşteri alacaklı kalır)', tl(-kalan))}`,
+        ${kalan >= 0 ? tutarSatiri('Kalacak borç', tl(kalan)) : tutarSatiri('Borçtan fazla', tl(-kalan))}`,
+      engel: kalan < 0 ? 'Tahsilat borçtan fazla olamaz. Vazgeçip borç kadar ya da daha az bir tutar girin.' : '',
       islem: () => post(`/api/veresiye/${musteri.id}/tahsilat`, { tutar, odeme_tipi: odemeTipi }),
       basarili: (r) => {
         toast(`Tahsil edildi. Kalan borç: ${tl(r.bakiye)}`);
@@ -897,6 +900,7 @@ window.EczamEklenti = (M) => {
       };
       const yenile = () => {
         perde.remove();
+        borcListesiniYenile?.();
         musteriKarti(id);
       };
       perde.querySelectorAll('[data-geri-al]').forEach((b) => (b.onclick = () => geriAlOnayi(v.hareketler.find((h) => h.id === Number(b.dataset.geriAl)), yenile)));
@@ -1286,7 +1290,7 @@ window.EczamEklenti = (M) => {
       return bagla();
     }
     const satirlar = [
-      ['Nakit', k.nakit],
+      ['Nakit (kasa giriş-çıkışı dahil)', k.nakit],
       ...(k.devir_nakit ? [[k.devir_nakit > 0 ? 'Önceki kapanıştan sonra kasaya giren nakit' : 'Önceki kapanıştan sonra kasadan çıkan nakit', k.devir_nakit, tarihKisa(k.devir_tarih)]] : []),
       ...(k.devir_acik_nakit ? [['Kapatılmayan günlerden devir', k.devir_acik_nakit, k.acik_gunler.map((g) => tarihKisa(g.tarih)).join(', ')]] : []),
       ...(k.devir_nakit || k.devir_acik_nakit ? [['Sayımda beklenen nakit', k.beklenen_nakit]] : []),
@@ -2002,7 +2006,8 @@ window.EczamEklenti = (M) => {
         b.disabled = islem === 'kaydediyor';
       }
       const onayBtn = onayAlan.querySelector('.ft-kalem-onayla');
-      if (onayBtn) onayBtn.disabled = duzenlemeEngelli;
+      // Kilitli dönemdeki fatura onaylanamaz; nedeni düğmenin üstündeki notta yazar
+      if (onayBtn) onayBtn.disabled = duzenlemeEngelli || Boolean(sonVeri?.donem_kilidi);
       const stogaBtn = onayAlan.querySelector('.ft-kalem-stoga-al');
       // Kilitli dönemde düğme kapalıdır; nedeni üstündeki notta yazar
       if (stogaBtn) stogaBtn.disabled = duzenlemeEngelli || sonVeri?.stok_bekleme_kodu === 'donem_kilidi';
@@ -2085,7 +2090,8 @@ window.EczamEklenti = (M) => {
         if (veri.kalemler.length) filtreUygula();
         else bilgi.textContent = 'Bu faturada henüz kalem yok.';
         onayAlaniniCiz(veri);
-        const stokNedeni = window.FaturaIslemleri.stokNedeni(veri);
+        // İade ve fiyat farkı faturası stoğa girmez; kilitli dönem orada da ayrıca yazılır
+        const stokNedeni = window.FaturaIslemleri.stokNedeni(veri) || (veri.donem_kilidi && onayAlan.querySelector('.ft-kalem-onayla') ? veri.donem_kilidi : '');
         if (stokNedeni) {
           onayAlan.insertAdjacentHTML('afterbegin', `<div class="ft-kalem-uyari" data-stok-notu><p>${esc(stokNedeni)}</p>${veri.stok_bekleme_kodu === 'tedarikci_secin' ? '<button type="button" class="hap" data-stok-tedarikci>Tedarikçi seç</button>' : ''}${veri.stok_bekleme_kodu === 'birim_bos' ? '<p>Faturada birim yazmıyorsa miktarlar kutu mu?</p><button type="button" class="hap" data-stok-birim>Evet, hepsi kutu</button>' : ''}</div>`);
           onayAlan.querySelector('[data-stok-birim]')?.addEventListener('click', () => {
@@ -3912,14 +3918,14 @@ window.EczamEklenti = (M) => {
     if (!guncel()) return;
     const o = d.ozet;
     const fark = o.dun_ciro ? Math.round(((o.net_hasilat - o.dun_ciro) / o.dun_ciro) * 100) : null;
-    const metin = `🌙 ${o.sube || 'Eczane'} gün sonu ${tarihKisa(o.tarih)}\nCiro: ${tl(o.net_hasilat)} (${o.satis_adedi} satış)${fark !== null ? ` · düne göre ${fark > 0 ? '+' : ''}%${fark}` : ''}\nBrüt kâr: ${tl(o.brut_kar)} · Net kâr: ${tl(o.net_kar)}\nKasa: nakit ${tl(o.kasa.nakit)}, kart ${tl(o.kasa.kart)}, veresiye ${tl(o.kasa.veresiye)}${o.kasa.veresiye_nakit_iade ? ' (iadede verilen nakit dahil)' : ''}${o.kasa.tahsilat_havale ? `, havale/EFT tahsilat ${tl(o.kasa.tahsilat_havale)}` : ''}${o.kasa.tahsilat_cek ? `, çek/senet tahsilat ${tl(o.kasa.tahsilat_cek)}` : ''}\n${o.en_cok_satanlar.length ? `En çok satan: ${o.en_cok_satanlar.slice(0, 3).map((x) => `${x.ad} (${x.adet})`).join(', ')}\n` : ''}${o.dikkat.length ? `Dikkat: ${o.dikkat.map((x) => `${x.baslik} ${x.sayi}`).join(', ')}` : ''}`;
+    const metin = `🌙 ${o.sube || 'Eczane'} gün sonu ${tarihKisa(o.tarih)}\nCiro: ${tl(o.net_hasilat)} (${o.satis_adedi} satış)${fark !== null ? ` · düne göre ${fark > 0 ? '+' : ''}%${fark}` : ''}\nBrüt kâr: ${tl(o.brut_kar)} · Net kâr: ${tl(o.net_kar)}\nKasa: nakit (giriş-çıkış hariç) ${tl(o.kasa.nakit)}, kart ${tl(o.kasa.kart)}, veresiye ${tl(o.kasa.veresiye)}${o.kasa.veresiye_nakit_iade ? ' (iadede verilen nakit dahil)' : ''}${o.kasa.tahsilat_havale ? `, havale/EFT tahsilat ${tl(o.kasa.tahsilat_havale)}` : ''}${o.kasa.tahsilat_cek ? `, çek/senet tahsilat ${tl(o.kasa.tahsilat_cek)}` : ''}\n${o.en_cok_satanlar.length ? `En çok satan: ${o.en_cok_satanlar.slice(0, 3).map((x) => `${x.ad} (${x.adet})`).join(', ')}\n` : ''}${o.dikkat.length ? `Dikkat: ${o.dikkat.map((x) => `${x.baslik} ${x.sayi}`).join(', ')}` : ''}`;
     cerceve(
       'Gün Sonu',
       'ozet',
       `<div class="kart bg-yesil"><h2>Bugünkü ciro</h2><div class="tutar">${tl(o.net_hasilat)}</div><div class="fark">${o.satis_adedi} satış${fark !== null ? ` · düne göre ${fark > 0 ? '+' : ''}%${fark}` : ''}</div></div>
        <div class="kart bg-mor" style="margin-top:10px"><h2>Kâr</h2><div class="tutar">${tl(o.net_kar)}</div><div class="fark">Brüt ${tl(o.brut_kar)} · %${ondalik(o.brut_marj)} marj · gider ${tl(o.giderler)}</div></div>
        ${baslik('Kasa')}
-       ${listeKart([['Nakit', o.kasa.nakit], ['Kart', o.kasa.kart], ['SGK', o.kasa.sgk], [o.kasa.veresiye_nakit_iade ? 'Veresiye (iadede verilen nakit dahil)' : 'Veresiye', o.kasa.veresiye], ['Tahsilat', o.kasa.tahsilat], ...(o.kasa.tahsilat_havale ? [['Tahsilatın havale/EFT kısmı', o.kasa.tahsilat_havale]] : []), ...(o.kasa.tahsilat_cek ? [['Tahsilatın çek/senet kısmı', o.kasa.tahsilat_cek]] : [])].map(([a, t]) => `<div class="satir"><div class="ad">${a}</div><b>${tl(t)}</b></div>`).join(''))}
+       ${listeKart([['Nakit (kasa giriş-çıkışı hariç)', o.kasa.nakit], ['Kart', o.kasa.kart], ['SGK', o.kasa.sgk], [o.kasa.veresiye_nakit_iade ? 'Veresiye (iadede verilen nakit dahil)' : 'Veresiye', o.kasa.veresiye], ['Tahsilat', o.kasa.tahsilat], ...(o.kasa.tahsilat_havale ? [['Tahsilatın havale/EFT kısmı', o.kasa.tahsilat_havale]] : []), ...(o.kasa.tahsilat_cek ? [['Tahsilatın çek/senet kısmı', o.kasa.tahsilat_cek]] : [])].map(([a, t]) => `<div class="satir"><div class="ad">${a}</div><b>${tl(t)}</b></div>`).join(''))}
        ${o.en_cok_satanlar.length ? baslik('En çok satanlar') + listeKart(o.en_cok_satanlar.map((x) => `<div class="satir"><div class="ad">${esc(x.ad)}<small>${tl(x.tutar)}</small></div><span class="rozet">${x.adet} adet</span></div>`).join('')) : ''}
        ${o.dikkat.length ? baslik('Dikkat') + listeKart(o.dikkat.map((x) => `<div class="satir"><div class="ad">${esc(x.baslik)}</div><span class="rozet ${x.seviye === 'danger' ? 'kirmizi' : 'sari'}">${x.sayi}</span></div>`).join('')) : ''}
        <div class="alt-eylem"><button class="hap siyah" id="gs-paylas">Özeti paylaş</button></div>`,

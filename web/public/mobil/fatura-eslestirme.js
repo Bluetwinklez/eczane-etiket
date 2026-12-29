@@ -351,14 +351,19 @@
     });
   }
 
-  // Koli/paket satırında kutu adedi bilinmiyorsa sorulur; bu depo ve ürün için hatırlanır. Tamamı yazıldıysa true,
+  // Faturada yazan birimin adı: karton, koli çarpanını kullanır ama ekranda karton yazar
+  const birimAdi = (s) => (/^(KARTON|CARTON)/i.test(s.koli.birim || '') ? 'karton' : s.koli.tur);
+  const KUTU_SORUSU = { koli: 'Koli içinde kaç kutu?', paket: 'Paket içinde kaç kutu?', karton: 'Karton içinde kaç kutu?' };
+
+  // Koli/paket satırında kutu adedi bilinmiyorsa sorulur; stok girişi kaydedilince bu depo ve ürün için hatırlanır. Tamamı yazıldıysa true,
   // vazgeçilirse false. satirlar: mal kabul önizlemesinin çarpanı boş satırları. kaydet(satir, adet) hatada fırlatır.
   function koliSorAc({ pencere, acici, satirlar, esc, kaydet, hataMesaji }) {
     return new Promise((bitir) => {
       let tamam = false;
+      const adlar = new Set(satirlar.map(birimAdi));
       const p = pencereAc({
-        pencere, acici, esc, baslik: 'Koli içinde kaç kutu?', kapandi: () => bitir(tamam),
-        icerik: `<form class="ft-esle-form" novalidate>${satirlar.map((s, i) => `<label class="ft-kalem-alan"><span>${esc(s.ad)}: 1 ${esc(s.koli.tur)} = kaç kutu?</span><input name="k${i}" inputmode="numeric" maxlength="5" autocomplete="off" /></label>`).join('')}
+        pencere, acici, esc, baslik: adlar.size === 1 ? KUTU_SORUSU[[...adlar][0]] : 'Kaç kutu olduğunu yazın', kapandi: () => bitir(tamam),
+        icerik: `<form class="ft-esle-form" novalidate>${satirlar.map((s, i) => `<label class="ft-kalem-alan"><span>${esc(s.ad)}: 1 ${esc(birimAdi(s))} = kaç kutu?</span><input name="k${i}" inputmode="numeric" maxlength="5" autocomplete="off" /></label>`).join('')}
           <div class="ft-kalem-form-dugmeler"><button type="submit" class="hap siyah">Kaydet ve stoğa al</button></div></form>`
       });
       const form = p.kok.querySelector('form');

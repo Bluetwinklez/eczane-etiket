@@ -186,29 +186,38 @@ function iadeYaz({ satis, mevcutKalemler, secilen, stogaAl, karekodlar, karekodI
     );
   }
 
-  // Sadakat puani: kazanilan puan iade oraninda geri alinir, kullanilan puan geri yuklenir.
+  // Sadakat puani: kazanilan puan geri alinir, kullanilan puan iade oraninda geri yuklenir.
+  // Receteli urun puan kazandirmaz: kazanilan puan yalniz recetesiz satirlarin iade edilen payi kadar geri alinir.
   // Oran birikimlidir: birden cok kismi iade toplamda tam kullanilan puani verir, fazlasini vermez.
   // Satis tutari 0 ise (tamami puanla odendi) oran iade edilen adetten bulunur.
   if (satis.musteri_id && ((satis.kullanilan_puan || 0) > 0 || (satis.kazanilan_puan || 0) > 0)) {
+    const yeniAdet = new Map(secilen.map((s) => [s.kalem.id, s.adet]));
+    // Satirlarin iade edilen payi (0-1), tutar agirlikli; agirlik yoksa null
+    const iadeOrani = (kalemler, enAz) => {
+      let agirlik = 0;
+      let pay = 0;
+      for (const k of kalemler) {
+        const w = Math.max(enAz, Math.round(k.ara_toplam * 100));
+        agirlik += w;
+        pay += (w * (k.iade_edilen_adet + (yeniAdet.get(k.id) || 0))) / k.adet;
+      }
+      return agirlik ? pay / agirlik : null;
+    };
     let oran;
     if (satis.toplam_tutar > 0) {
       oran = (iadeEdilen + Math.round(toplam * 100)) / Math.round(satis.toplam_tutar * 100);
     } else {
-      const yeniAdet = new Map(secilen.map((s) => [s.kalem.id, s.adet]));
-      let agirlik = 0;
-      let pay = 0;
-      for (const k of mevcutKalemler) {
-        const w = Math.max(1, Math.round(k.ara_toplam * 100));
-        agirlik += w;
-        pay += w * (k.iade_edilen_adet + (yeniAdet.get(k.id) || 0)) / k.adet;
-      }
-      oran = agirlik ? pay / agirlik : 0;
+      oran = iadeOrani(mevcutKalemler, 1) ?? 0;
     }
     oran = Math.min(1, Math.max(0, oran));
+    const receteliMi = db.prepare('SELECT receteli FROM ilaclar WHERE id = ?');
+    const kazandiran = mevcutKalemler.filter((k) => !receteliMi.get(k.ilac_id)?.receteli);
+    // Puan kazandiran satir bulunamazsa (urun sonradan receteli yapilmis) satisin geneline bakilir
+    const kazanimOrani = Math.min(1, iadeOrani(kazandiran, 0) ?? oran);
     const oncekiPuan = (ek) => Math.abs(db.prepare(
       "SELECT COALESCE(SUM(puan), 0) AS p FROM puan_hareketleri WHERE satis_id = ? AND iade_id IS NOT NULL AND aciklama LIKE ?"
     ).get(satis.id, `%${ek}`).p);
-    const kazanimGeri = Math.max(0, Math.min(satis.kazanilan_puan || 0, Math.round((satis.kazanilan_puan || 0) * oran)) - oncekiPuan('kazanım iptali'));
+    const kazanimGeri = Math.max(0, Math.min(satis.kazanilan_puan || 0, Math.round((satis.kazanilan_puan || 0) * kazanimOrani)) - oncekiPuan('kazanım iptali'));
     const kullanimGeri = Math.max(0, Math.min(satis.kullanilan_puan || 0, Math.round((satis.kullanilan_puan || 0) * oran)) - oncekiPuan('puan iadesi'));
     puanHareketi(satis.musteri_id, -kazanimGeri, `İade #${iadeId} kazanım iptali`, satis.id, iadeId);
     puanHareketi(satis.musteri_id, kullanimGeri, `İade #${iadeId} puan iadesi`, satis.id, iadeId);

@@ -49,4 +49,7 @@ function kilitAyarla(tarih) {
   return tarih;
 }
 
-module.exports = { kilitTarihi, kilitliMi, kilitHatasi, kilitliyseReddet, kilitAyarla };
+// Ekranda kapalı düğmenin yanında yazılan neden; dönem açıksa null
+const kilitNedeni = (tarih) => (kilitliMi(tarih) ? `Dönem kilitli (${kilitTarihi().split('-').reverse().join('.')}): bu fatura işlenemez.` : null);
+
+module.exports = { kilitNedeni, kilitTarihi, kilitliMi, kilitHatasi, kilitliyseReddet, kilitAyarla };

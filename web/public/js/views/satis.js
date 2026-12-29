@@ -385,6 +385,8 @@
     const el = document.getElementById('pos-karma-kart');
     el.textContent = UI.tl(Math.max(0, kart));
     el.style.color = kart < 0 ? 'var(--danger)' : '';
+    // Büyük kutu müşteriden alınacak tutardır: çek ve kurum payı düşülür (kayıt ve ciro değişmez)
+    document.getElementById('sepet-toplam').textContent = UI.tl(odenecekTutar());
     paraUstuGuncelle();
   }
 
@@ -470,7 +472,6 @@
     } else {
       puanKutu.hidden = true;
     }
-    document.getElementById('sepet-toplam').textContent = UI.tl(h.toplam_tutar);
     sepetCubugunuGuncelle(h.toplam_tutar);
   }
 

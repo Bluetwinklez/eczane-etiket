@@ -532,6 +532,7 @@ router.post('/ice-aktar', requireRole('admin', 'eczaci'), (req, res) => {
       barkod: (mevcut && mevcut.barkod) || a.barkod || null,
       degisen,
       hatalar,
+      uyarilar: a.satis_fiyati === 0 && !hatalar.length && (!mevcut || degisen.includes('satis_fiyati')) ? ['Satış fiyatı 0'] : [],
       alanlar: a,
       eski_satis: mevcut ? mevcut.satis_fiyati : null
     };

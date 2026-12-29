@@ -2,7 +2,7 @@
   'use strict';
 
   function kart(kalem, { esc, ondalik, para, tarih, duzenlenebilir = false, belgeSayfasi, eslesme = '' }) {
-    const { sira, urun_adi, barkod, miktar, mf, kdv_orani, tutar, parti_no, skt, guven, uyari_bayraklari = [] } = kalem;
+    const { sira, urun_adi, barkod, miktar, mf, kdv_orani, tutar, parti_no, skt, guven, koli, uyari_bayraklari = [] } = kalem;
     const uyarilar = uyari_bayraklari.filter((bayrak) => bayrak.metin);
     const kontrol = guven === 'orta' || guven === 'dusuk' || uyarilar.length > 0;
     const alanlar = [
@@ -17,6 +17,7 @@
       <h3>${sira ? `<span>#${esc(sira)} </span>` : ''}${esc(urun_adi || 'Adsız ürün')}</h3>
       ${barkod ? `<p class="ft-kalem-barkod">${esc(barkod)}</p>` : ''}
       ${alanlar ? `<dl class="ft-kalem-ozet">${alanlar}</dl>` : ''}
+      ${koli?.onceki_kayittan ? `<p class="ft-esle-not" data-koli-notu>1 ${esc(koli.tur)} = ${esc(ondalik(koli.kutu_adedi))} kutu, önceki kayıttan</p>` : ''}
       ${Number.isFinite(tutar) ? `<p>Satır tutarı <strong>${esc(para(tutar))}</strong></p>` : ''}
       ${kontrol ? `<p class="ft-kalem-uyari">Kontrol gerekli</p>` : ''}
       ${uyarilar.length ? `<ul class="ft-kalem-uyarilar" aria-label="Satır uyarıları">${uyarilar.map((bayrak) => `<li>${esc(bayrak.metin)}</li>`).join('')}</ul>` : ''}

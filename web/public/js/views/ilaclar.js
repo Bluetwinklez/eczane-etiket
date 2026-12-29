@@ -325,15 +325,17 @@
       try {
         const r = await Api.post('/api/ilaclar/ice-aktar', { csv, onizleme: true });
         const o = r.ozet;
+        const sifirFiyat = r.satirlar.filter((s) => s.uyarilar.length).length;
         modal.querySelector('#ia-sonuc').innerHTML = `
           <p><b>${o.yeni}</b> yeni · <b>${o.guncelle}</b> güncellenecek · ${o.ayni} değişiklik yok · <b style="color:var(--danger)">${o.hata}</b> hatalı satır</p>
+          ${sifirFiyat ? `<p style="color:var(--warning)">${WebDil.t('Satış fiyatı 0 olan satır: {n}. Aktarmadan önce fiyatları kontrol edin.', { n: sifirFiyat })}</p>` : ''}
           <p class="form-ipucu">Tanınan sütunlar: ${r.taninan_sutunlar.join(', ')}</p>
           <div class="tablo-kaydir" style="max-height:320px;overflow-y:auto">
             <table><thead><tr><th>Satır</th><th>İşlem</th><th>Ürün</th><th>Barkod</th><th>Ayrıntı</th></tr></thead>
             <tbody>${r.satirlar
               .map(
                 (s) => `<tr><td>${s.satir}</td><td>${ISLEM_ROZETI[s.islem]}</td><td>${UI.esc(s.ad)}</td><td>${UI.esc(s.barkod || '-')}</td>
-                  <td>${s.hatalar.length ? `<span style="color:var(--danger)">${UI.esc(s.hatalar.join('; '))}</span>` : UI.esc(s.degisen.join(', '))}</td></tr>`
+                  <td>${s.hatalar.length ? `<span style="color:var(--danger)">${UI.esc(s.hatalar.join('; '))}</span>` : UI.esc(s.degisen.join(', '))}${s.uyarilar.map((u) => ` <span class="badge warn">${UI.esc(WebDil.t(u))}</span>`).join('')}</td></tr>`
               )
               .join('')}</tbody></table>
           </div>`;
