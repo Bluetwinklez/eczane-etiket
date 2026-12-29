@@ -34,14 +34,14 @@ const { bosBirimler, birimSorusu, otomatikStogaAl, stokBeklemesi, stokBeklemeler
 const { bekleyenFiyatlar } = require('../alisFiyati');
 const FT = require('../faturaTedarikcisi');
 const { yazilmayanBorc, yazilmayanBorcuYaz, borcuYazilmayanFaturalar, arsivsizBorcuYaz } = require('../malKabulBorc');
-const { koliTuru, satirCarpani } = require('../koliCarpani');
+const { koliTuru, satirCarpani, satirBilgisi: koliBilgisi } = require('../koliCarpani');
 const { onizlemeHazirla, faturaOnizlemeTeslimleri, kabulGeriAlVeIsle } = require('./malKabul');
 const { mfBelirsizUyarilari, kontrolListesi, isaretsizSorunlar, birlesikKurallar } = require('../faturaKontrol');
 const {
   tedarikciAnahtari, barkodlaBul, hafizadanEslestir, hafizayaYaz, hafizaListele, hafizaGecmisi, hafizaDuzelt, hafizaSil,
   gecmisiGeriAl, sablonImzasi, sablonuDogrula, sablonListele, sablonKaldir
 } = require('../faturaEslesme');
-const { kilitHatasi, kilitliyseReddet } = require('../donemKilidi');
+const { kilitHatasi, kilitliyseReddet, kilitNedeni } = require('../donemKilidi');
 const { yerelGun, sqlYerelGun } = require('../zaman');
 const { cariHareketleri } = require('../cariDonem');
 const { depoEkstreAyristir, depoEkstreTablolardan, karsilastir } = require('../depoEkstre');
@@ -162,7 +162,8 @@ function fiyatBilgisiEkle(kalemler, fatura) {
     const carpan = satirCarpani(fatura, k);
     const yeni = maliyet.birim_maliyet_dahil === null || !carpan ? null : maliyet.birim_maliyet_dahil / carpan;
     const degisim = fatura.para_birimi === 'TRY' && u && u.alis_fiyati > 0 && yeni !== null ? y2(((yeni - u.alis_fiyati) / u.alis_fiyati) * 100) : null;
-    const satir = { ...k, net_birim_haric: n.haric, net_birim_dahil: n.dahil, birim_maliyet: yeni, maliyet, katalog_ad: u ? u.ad : null, katalog_alis: u ? u.alis_fiyati : null, katalog_satis: u ? u.satis_fiyati : null, alis_degisim: degisim, son_alis_maliyeti: sonAlislar.get(k.ilac_id) ?? null, gecmis_maliyet: gecmis.get(k.id) ?? null };
+    const koli = koliBilgisi(fatura, k);
+    const satir = { ...k, ...(koli ? { koli } : {}), net_birim_haric: n.haric, net_birim_dahil: n.dahil, birim_maliyet: yeni, maliyet, katalog_ad: u ? u.ad : null, katalog_alis: u ? u.alis_fiyati : null, katalog_satis: u ? u.satis_fiyati : null, alis_degisim: degisim, son_alis_maliyeti: sonAlislar.get(k.ilac_id) ?? null, gecmis_maliyet: gecmis.get(k.id) ?? null };
     return { ...satir, ...kalemGuveni(satir) };
   });
 }
@@ -1413,6 +1414,8 @@ router.post('/elle', faturaYetki('yukle'), (req, res) => {
   if (kdv !== null && !(typeof kdv === 'number' && Number.isFinite(kdv) && Math.abs(kdv) < 1e9)) {
     return res.status(400).json({ error: 'KDV tutarı geçersiz' });
   }
+  // Kilitli döneme elle açılan fatura sonradan ne düzenlenebilir ne silinebilir. Fotoğraf ve XML taslak olarak saklanmaya devam eder.
+  if (b.tarih && kilitliyseReddet(res, b.tarih)) return;
   const nedenSonuc = iadeNedeniCoz(b.iade_nedeni);
   if (nedenSonuc.hata) return res.status(400).json({ error: nedenSonuc.hata });
   if (nedenSonuc.neden && tur.belge_turu !== 'iade') {
@@ -2578,6 +2581,7 @@ router.get('/:id', faturaYetki('goruntule'), (req, res) => {
     ...f,
     okuma_notu: beklemeNotu(f),
     bagli_mal_kabul_id: bag.malKabulId,
+    donem_kilidi: kilitNedeni(f.tarih),
     ...stokBeklemesi(f, hamKalemler),
     alis_fiyati_bekleyen: bag.malKabulId ? bekleyenFiyatlar(f.id, f.sube_id) : undefined,
     ...(bag.malKabulId ? { borc_yazilmadi: yazilmayanBorc(f.id, f.sube_id) || undefined } : {}),

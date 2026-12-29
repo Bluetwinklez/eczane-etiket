@@ -217,8 +217,30 @@ function eskiNetBirim(kalem) {
   return { haric: yuvarla(net), dahil: yuvarla(topla(net, kdv)) };
 }
 
+// Fiyatlar KDV dahil yazılmış ama KDV hariç sanılmış olabilir mi? Yalnız uyarı içindir, değer çevrilmez. İki iz aranır:
+// satır tutarlarının toplamı KDV hariç toplama değil KDV dahil toplama eşittir ya da her satırda miktar × fiyat, tutarın KDV'li hâlidir.
+function fiyatlarKdvDahilOlabilir(baslik, kalemler) {
+  const kdv = kurus(baslik.kdv);
+  const toplam = kurus(baslik.toplam);
+  if (!kalemler.length || !(kdv > 0n)) return false;
+  const yakin = (a, b, pay) => (a > b ? a - b : b - a) <= pay;
+  const satirlar = kalemler.map((k) => satirMaliyeti(k));
+  const tutarlar = satirlar.map((s) => kurus(s.tutar));
+  if (tutarlar.includes(null)) return false;
+  const pay = BigInt(kalemler.length + 1);
+  const net = tutarlar.reduce((t, x) => t + x, 0n);
+  if (toplam !== null && kdv > 2n * pay && yakin(net, toplam, pay) && !yakin(net, kurus(baslik.kdv_haric) ?? toplam - kdv, pay)) return true;
+  const kdvli = satirlar.filter((s) => s.kdv_orani > 0 && s.bildirilen_tutar > 0);
+  return kdvli.length > 0 && kdvli.every((s) => {
+    const [hesap, tutar] = [kurus(s.hesaplanan_tutar), kurus(s.bildirilen_tutar)];
+    return hesap !== null && !yakin(hesap, tutar, 2n) && yakin(hesap, bolYuvarla(tutar * (YUZDE + oran(s.kdv_orani)), YUZDE), 2n);
+  });
+}
+
+const satirMaliyeti = (kalem) => sonuc(taban(kalem)).satir;
+
 module.exports = {
-  satirMaliyeti: (kalem) => sonuc(taban(kalem)).satir, belgeMaliyeti, eskiNetBirim,
+  satirMaliyeti, fiyatlarKdvDahilOlabilir, belgeMaliyeti, eskiNetBirim,
   faturaSatirMaliyetleri, belgeIskontosuUygulayici, TOPLAM_PAYI_KURUS,
   kurus, para, paraBirimi, paraKoduCoz, adetOlcekle, birim, bolYuvarla
 };

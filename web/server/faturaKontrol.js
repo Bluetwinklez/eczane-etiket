@@ -2,7 +2,7 @@
 // Okunan (ya da elle girilen) fatura su bes acidan denetlenir; sorunlu maddeleri eczaci
 // tek tek isaretlemeden fatura onaylanamaz (ekranda ve sunucuda ayni liste kullanilir).
 const { db } = require('./db');
-const { kurus, para, satirMaliyeti, faturaSatirMaliyetleri, TOPLAM_PAYI_KURUS } = require('./faturaMaliyet');
+const { kurus, para, satirMaliyeti, faturaSatirMaliyetleri, fiyatlarKdvDahilOlabilir, TOPLAM_PAYI_KURUS } = require('./faturaMaliyet');
 const { gecerliGun, yerelGun } = require('./zaman');
 const { kampanyaKontrolMaddesi } = require('./tedarikKampanyasi');
 const { satirAdaylari, sablonKarsilastir, tedarikciAnahtari } = require('./faturaEslesme');
@@ -174,7 +174,8 @@ function kontrolListesi(fatura, kalemler, { ortaklar = null } = {}) {
     // Toplam yalnız KDV oranı boş satır yüzünden karşılaştırılamadıysa asıl neden yazılır; "tutmuyor" denmez
     const kdvBos = kalemler.findIndex((k, i) => maliyetler[i].kdv_tutari === null && (k.kdv_orani === null || k.kdv_orani === undefined));
     const yalnizKdvBos = kdvBos >= 0 && net !== null && kurallar.every((x) => x.seviye !== 'kritik' || x.kod === 'TOPLAM_TUTAR_EKSIK');
-    const sorunBasligi = yalnizKdvBos ? `${sira(kalemler[kdvBos], kdvBos)}. satırın KDV oranı boş; oranı belgeye bakarak yazın.` : 'Satır toplamları fatura toplamını tutmuyor';
+    const tutmuyor = `Satır toplamları fatura toplamını tutmuyor${sorun && fiyatlarKdvDahilOlabilir(fatura, kalemler) ? '; fiyatlar KDV dahil olabilir' : ''}`;
+    const sorunBasligi = yalnizKdvBos ? `${sira(kalemler[kdvBos], kdvBos)}. satırın KDV oranı boş; oranı belgeye bakarak yazın.` : tutmuyor;
     maddeler.push({ kod: 'toplam', grup: 'finans', seviye: sorun ? 'kritik' : 'bilgi', baslik: 'Satır toplamları fatura toplamını tutuyor', sorun_baslik: sorunBasligi, sorun, detay: kisalt(detay), kurallar, ...(bilgi ? { bilgi } : {}) });
   }
 

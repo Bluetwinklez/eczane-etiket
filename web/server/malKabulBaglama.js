@@ -8,7 +8,7 @@ const { kurus, para, bolYuvarla, faturaSatirMaliyetleri } = require('./faturaMal
 const { alisFiyatiKarari } = require('./alisFiyati');
 const { stogaAlinabilirMi, cariTersKayitOlustur, TERSLENMEMIS } = require('./faturaHareketi');
 const { belgeAdaylari, belgeAnahtari } = require('./faturaKimligi');
-const { eksikMetni } = require('./koliCarpani');
+const { eksikMetni, carpanlariKesinlestir, carpanlariGeriAl } = require('./koliCarpani');
 const FT = require('./faturaTedarikcisi');
 const OSS = require('./odemeSekliServis');
 
@@ -317,6 +317,7 @@ function faturayaBagla({ kabulId, faturaId, subeId, kullanici, revizyon = null, 
         p.kalemId, g.k.parti_id, g.k.onceki_alis_fiyati, g.k.yazilan_alis_fiyati).lastInsertRowid));
     });
   }
+  carpanlariKesinlestir({ subeId, fatura: f, kabulId: kabul.id, ilacIdleri: bagliIlaclar, kullaniciId: kullanici?.id ?? null });
   const fiyat = alisGuncelle ? fiyatlariYaz(kabul, kalemler, bagliIlaclar, satirlar, maliyetler, dususOnay) : { fiyatlar: [], uyarilar: [], degisen: [] };
   if (fiyat.soru) return yanit(409, fiyat.soru);
   veri.fiyatlar = fiyat.fiyatlar;
@@ -371,6 +372,7 @@ function baglantiyiKaldir({ kabul, subeId, kullanici, neden }) {
   }
   const kalemler = kabulKalemleri(kabul.id);
   const fiyatUyarilari = fiyatlariGeriAl(kabul.id, veri.fiyatlar, new Map(kalemler.map((k) => [k.ilac_id, k.ilac_adi])));
+  carpanlariGeriAl(kabul.id);
   for (const id of veri.eklenen) db.prepare('DELETE FROM mal_kabul_kalemleri WHERE id = ? AND mal_kabul_id = ?').run(id, kabul.id);
   for (const k of veri.kalemler) {
     db.prepare('UPDATE mal_kabul_kalemleri SET adet = ?, mf = ?, alis_fiyati = ?, birim_maliyet = ?, fatura_kalem_id = ? WHERE id = ? AND mal_kabul_id = ?')

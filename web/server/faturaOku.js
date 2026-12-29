@@ -6,7 +6,7 @@
 const { anahtarBilgisi } = require('./asistanAnahtar');
 const { gecerliGun, yerelGun } = require('./zaman');
 const { gtinGecerli } = require('../public/js/barkod');
-const { satirMaliyeti, kurus: tutarKurus, adetOlcekle, bolYuvarla, paraKoduCoz } = require('./faturaMaliyet');
+const { satirMaliyeti, kurus: tutarKurus, adetOlcekle, bolYuvarla, paraKoduCoz, fiyatlarKdvDahilOlabilir } = require('./faturaMaliyet');
 const { katla: odemeKatla, metindenOdemeSekli } = require('./odemeSekli');
 
 // Okunan ya da elle girilen fatura alanlarinin kabul edilen araliklari
@@ -568,6 +568,7 @@ function kontrolEt({ baslik, kalemler }) {
     const kdvD = kdv || baslikKdv || 0;
     const kdvDS = kdv ? kdvS : kdvD;
     farkiEkle(baslik.toplam, iskVar ? yakin(net + kdvD, netS + kdvDS, baslik.toplam) : net + kdvD, 'Satırların KDV dahil toplamı', 'ödenecek tutardan');
+    if (uyarilar.length && fiyatlarKdvDahilOlabilir(baslik, kalemler)) uyarilar[0] += ' Belgedeki fiyatlar KDV dahil olabilir.';
   }
   for (const [i, k] of kalemler.entries()) {
     if (!satirTutariUyusuyor(k)) uyarilar.push(`${i + 1}. satır (${k.urun_adi}): miktar × fiyat tutarla uyuşmuyor.`);

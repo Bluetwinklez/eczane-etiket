@@ -258,6 +258,145 @@
     return sutunlar.flatMap((s) => (s.length > 1 ? s.sort((a, b) => orta(a) - orta(b)) : s));
   }
 
+  // MF sütununda okunmamış mürekkep: tek haneli "1" ya da "2" metin bulmada tümüyle kaçabilir; metinde iz kalmadığından satır
+  // "mal fazlası yok" sanılırdı. Miktarı okunmuş her satırda, miktar hücresi ile sağındaki ilk hücre arasına bakılır. Orada satırdaki
+  // rakam boyunda bir leke varsa o yere '?' konur (metin çözücü "MF okunamadı" der); sayı tahmin edilmez. Tablo çizgisi, kaşe ve
+  // kalem çizgisi (pencereden taşan ya da altı üstü süren mürekkep), kısa tire ve gölge sayılmaz. Yalnız bu küçük aralıklar taranır.
+  // Döner: satirlaraDiz'e eklenecek kutular.
+  function okunmamisMfBul(kutular, img) {
+    const egikler = kutular.filter((k) => k.w > 4 * k.h && Math.abs(k.aci || 0) < 0.35).map((k) => k.aci || 0).sort((a, b) => a - b);
+    const egim = egikler[egikler.length >> 1] || 0;
+    const [c, s] = [Math.cos(egim), Math.sin(egim)];
+    // Eğimi düzeltilmiş eksende kutular: u soldan sağa, v yukarıdan aşağı
+    const duz = kutular.map((k) => {
+      const [cx, cy] = [k.x + k.w / 2, k.y + k.h / 2];
+      const [u, v] = [cx * c + cy * s, cy * c - cx * s];
+      return { u, v, w: k.w, h: k.h, sol: u - k.w / 2, sag: u + k.w / 2, metin: String(k.metin || '').trim().toLocaleUpperCase('tr-TR') };
+    });
+    const bulunan = [];
+    for (const mf of duz.filter((k) => /^(?:M\.?\s?F\.?|MAL FAZLASI)$/.test(k.metin))) {
+      const baslik = duz.filter((k) => k !== mf && Math.abs(k.v - mf.v) < 0.8 * mf.h).sort((a, b) => a.u - b.u);
+      const miktar = baslik.filter((k) => k.u < mf.u).pop();
+      const sonraki = baslik.find((k) => k.u > mf.u);
+      if (!miktar || !sonraki || !/M[İI]KTAR|ADET/.test(miktar.metin)) continue;
+      const onceki = baslik.filter((k) => k.u < miktar.u).pop();
+      const solSinir = Math.max(miktar.sol - mf.h, onceki ? (onceki.sag + miktar.sol) / 2 - mf.h : -Infinity);
+      for (const adet of duz) {
+        if (adet.v <= mf.v + 0.6 * mf.h || adet.u >= mf.u || adet.u <= solSinir || adet.sol >= miktar.sag + 0.6 * mf.h
+          || adet.sag <= miktar.sol - 0.2 * mf.h || !/^\d{1,5}(?:[.,]\d{1,3})?[^\p{L}\d]?$/u.test(adet.metin)) continue;
+        const satir = duz.filter((k) => k !== adet && k.h < 2 * adet.h && Math.abs(k.v - adet.v) < 0.55 * Math.max(adet.h, k.h));
+        const komsu = satir.filter((k) => k.sol > adet.u && k.u > adet.sag).sort((a, b) => a.sol - b.sol)[0];
+        if (satir.length < 3 || !komsu || komsu.u > sonraki.sag + 3 * mf.h) continue;
+        const mfKutusu = komsu.u < sonraki.sol - 0.2 * mf.h && komsu.sag < sonraki.u;
+        if (mfKutusu ? komsu.metin : !rakamBoyundaLeke(img, c, s, adet, komsu, (miktar.sag + mf.sol) / 2 - 0.6 * mf.h)) continue;
+        const [u, v] = [mfKutusu ? komsu.u : (adet.sag + komsu.sol) / 2, (adet.v + komsu.v) / 2];
+        bulunan.push({ x: u * c - v * s - 3, y: u * s + v * c - adet.h / 2, w: 6, h: adet.h, aci: egim, metin: '?', guven: 0 });
+      }
+    }
+    return bulunan;
+  }
+
+  // adet ile komsu kutuları arasındaki pencerede, adet'in rakamlarıyla aynı boyda tek başına duran mürekkep var mı?
+  function rakamBoyundaLeke(img, c, s, adet, komsu, solSinir) {
+    const { data, width, height } = img;
+    const isik = (x, y) => { const o = (y * width + x) * 4; return (data[o] + data[o + 1] + data[o + 2]) / 3; };
+    const oku = (u, v) => {
+      const [x, y] = [u * c - v * s, u * s + v * c];
+      const [xi, yi] = [Math.floor(x), Math.floor(y)];
+      if (xi < 0 || yi < 0 || xi >= width - 1 || yi >= height - 1) return 255;
+      const [fx, fy] = [x - xi, y - yi];
+      return (isik(xi, yi) * (1 - fx) + isik(xi + 1, yi) * fx) * (1 - fy) + (isik(xi, yi + 1) * (1 - fx) + isik(xi + 1, yi + 1) * fx) * fy;
+    };
+    const dilim = (dizi, oran) => Float32Array.from(dizi).sort()[Math.floor((dizi.length - 1) * oran)];
+    const boy = Math.min(adet.h, komsu.h * 1.15);
+    const u0 = Math.max(adet.sag - 0.12 * adet.h, solSinir);
+    const v0 = (adet.v + komsu.v) / 2 - 0.95 * boy;
+    const en = Math.floor(komsu.sol + 0.12 * komsu.h - u0);
+    const yuk = Math.floor(1.9 * boy);
+    if (en < 0.35 * boy || en > 40 * boy) return false;
+
+    // Ölçü satırın kendi miktarıdır: mürekkep ile kâğıdın farkı ve rakamın kutu payı olmadan yüksekliği
+    const ornek = [];
+    for (let v = adet.v - 0.38 * adet.h; v < adet.v + 0.38 * adet.h; v++) for (let u = adet.sol + 2; u < adet.sag - 2; u++) ornek.push(oku(u, v));
+    if (!ornek.length) return false;
+    const adetKagit = dilim(ornek, 0.85);
+    const fark = adetKagit - dilim(ornek, 0.03);
+    if (fark < 25) return false;
+    let rakam = 0;
+    for (let v = adet.v - 0.5 * adet.h, dizi = 0; v < adet.v + 0.5 * adet.h; v++) {
+      let dolu = false;
+      for (let u = adet.sol + 2; u < adet.sag - 2 && !dolu; u++) dolu = oku(u, v) < adetKagit - 0.5 * fark;
+      dizi = dolu ? dizi + 1 : 0;
+      rakam = Math.max(rakam, dizi);
+    }
+    if (rakam > 0.57 * adet.h || rakam < 0.28 * adet.h) rakam = 0.42 * adet.h;
+
+    const deger = new Float32Array(en * yuk);
+    for (let j = 0; j < yuk; j++) for (let i = 0; i < en; i++) deger[j * en + i] = oku(u0 + i, v0 + j);
+    const kagit = dilim(deger, 0.7);
+    // Rakamın altı ve üstü boştur. Parça yukarı ya da aşağı yanlarından koyu sürüyorsa bir çizginin devamıdır; kaç piksel sürdüğü
+    // döner. Satır çizgisinin geçtiği yerde yanlar da koyudur: orası atlanır, ötesine bakılır
+    const surme = (x0, x1, y, yon) => {
+      let koyu = 0;
+      for (let d = 2, bosluk = 0; d < 2 + 1.5 * rakam && bosluk < 2; d++) {
+        const v = v0 + y + yon * d;
+        const yan = Math.min(oku(u0 + x0 - 4, v), oku(u0 + x1 + 4, v));
+        if (yan < kagit - 0.15 * fark) continue;
+        let enKoyu = 255;
+        for (let i = x0 - 1; i <= x1 + 1; i++) enKoyu = Math.min(enKoyu, oku(u0 + i, v));
+        if (enKoyu < yan - 0.15 * fark) koyu++;
+        else bosluk++;
+      }
+      return koyu;
+    };
+
+    // İnce yazı tipinde rakam yarı koyulukta parçalanır: bir şey bulunmazsa daha açık eşikle bir kez daha bakılır
+    for (const esik of [0.5, 0.35]) {
+      // 1: mürekkep, 2: pencereyi boydan boya geçen çizgi
+      const ham = Uint8Array.from(deger, (d) => (d < kagit - esik * fark ? 1 : 0));
+      const iz = ham.slice();
+      const dolu = (i, j) => i >= 0 && j >= 0 && i < en && j < yuk && ham[j * en + i];
+      const cizgiSil = (kac, boyu, nokta) => {
+        for (let a = 0; a < kac; a++) {
+          let say = 0;
+          for (let b = 0; b < boyu; b++) if ([-1, 0, 1].some((d) => dolu(...nokta(a + d, b)))) say++;
+          if (say <= 0.85 * boyu) continue;
+          for (let b = 0; b < boyu; b++) for (const d of [-1, 0, 1]) {
+            const [i, j] = nokta(a + d, b);
+            if (dolu(i, j)) iz[j * en + i] = 2;
+          }
+        }
+      };
+      cizgiSil(en, yuk, (a, b) => [a, b]);
+      cizgiSil(yuk, en, (a, b) => [b, a]);
+      const goruldu = new Uint8Array(en * yuk);
+      const ara = rakam < 10 ? 2 : 1; // küçük çözünürlükte rakam dikeyde bir piksel kopabilir
+      for (let o = 0; o < iz.length; o++) {
+        if (iz[o] !== 1 || goruldu[o]) continue;
+        const yigin = [o];
+        goruldu[o] = 1;
+        let [x0, x1, y0, y1, cizgide] = [en, 0, yuk, 0, false];
+        while (yigin.length) {
+          const q = yigin.pop();
+          const i = q % en;
+          const j = (q - i) / en;
+          [x0, x1, y0, y1] = [Math.min(x0, i), Math.max(x1, i), Math.min(y0, j), Math.max(y1, j)];
+          for (let jj = Math.max(0, j - ara); jj <= Math.min(yuk - 1, j + ara); jj++) for (let ii = Math.max(0, i - 1); ii <= Math.min(en - 1, i + 1); ii++) {
+            const r = jj * en + ii;
+            if (iz[r] === 2) cizgide = true;
+            else if (iz[r] === 1 && !goruldu[r]) { goruldu[r] = 1; yigin.push(r); }
+          }
+        }
+        const oran = (y1 - y0 + 1) / rakam;
+        const g = x1 - x0 + 1;
+        if (!cizgide && oran >= 0.7 && oran <= 1.35 && g >= Math.max(2, 0.08 * boy) && g <= 1.1 * boy
+          && x0 > 0 && y0 > 0 && x1 < en - 1 && y1 < yuk - 1 && Math.abs((y0 + y1 + 1 - yuk) / 2) < 0.28 * boy
+          && surme(x0, x1, y0, -1) + surme(x0, x1, y1, 1) < 0.6 * rakam) return true;
+      }
+    }
+    return false;
+  }
+
   // Okunan kutuları satırlara dizer: sayfa eğimi (kutu açılarının ortancası) düzeltilmiş dikey merkezi yakın olanlar aynı satır.
   // Satır içinde soldan sağa, aralarına iki boşluk (sütun ayrımı) konur;
   // hücresinde alt alta yazılan ad kendi satırına toplanır.
@@ -480,6 +619,7 @@
       Object.assign(k, ctcCoz(o.data, o.dims[1], o.dims[2], motor.sozluk));
       if (i % 8 === 7) ilerleme((i + 1) / kutular.length);
     }
+    kutular.push(...okunmamisMfBul(kutular, calisma));
     let satirlar = satirlaraDiz(kutular);
     if (yon) satirlar = satirlar.map((s) => ({ ...s, ...kutuGeriCevir(s, yon, img.width, img.height) }));
     return { satirlar, metin: sayfaMetni(satirlar), olcum: { kutu: kutular.length, yon, yonMs: t1 - t0, detMs: t2 - t1, recMs: Date.now() - t2 } };
@@ -511,7 +651,7 @@
   // _ic: saf işlevler (birim testleri için)
   kapsam.FaturaOcrIsci = {
     _ic: {
-      sozlukCoz, tensorVerisi, detBoyutu, kutulariBul, ctcCoz, kutuSinir, satirlaraDiz, sayfaMetni,
+      sozlukCoz, tensorVerisi, detBoyutu, kutulariBul, ctcCoz, kutuSinir, satirlaraDiz, okunmamisMfBul, sayfaMetni,
       goruntuDondur, kutuGeriCevir, ornekCikar, detCalistir, recCalistir, yonOlc, yonBul, okuMotor
     }
   };

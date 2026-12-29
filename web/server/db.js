@@ -25,7 +25,7 @@ const db = new Proxy(baseDb, { get(target, key) {
 
 // Sema surumu: tablo, sutun, dizin, gorunum, tetikleyici veya baslangic verisi degistiginde artirilir.
 // Mevcut veritabani ayni surumdeyse her acilista yuzlerce DDL ve tablo taramasi tekrarlanmaz.
-const SEMA_SURUMU = 42;
+const SEMA_SURUMU = 43;
 // WAL dosyası denetim noktasından sonra en çok 16 MiB'a kısaltılır (yalnız dosya veritabanında).
 if (dbPath !== ':memory:') baseDb.exec('PRAGMA journal_size_limit = 16777216');
 
@@ -1277,6 +1277,24 @@ db.exec(`
     PRIMARY KEY (sube_id, tedarikci_anahtar, ilac_id, birim)
   );
   CREATE INDEX IF NOT EXISTS idx_urun_koli_carpanlari_ilac ON urun_koli_carpanlari (ilac_id);
+  -- Ekranda yazılan kutu adedi stok girişi kaydedilene kadar burada bekler (mal_kabul_id boş). Girişle birlikte kalıcı
+  -- çarpan değişirse satır o girişe bağlanır ve önceki değeri saklar: giriş geri alınınca çarpan da eski hâline döner (SEMA_SURUMU 43).
+  CREATE TABLE IF NOT EXISTS koli_carpan_kayitlari (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    sube_id INTEGER NOT NULL REFERENCES subeler(id),
+    tedarikci_anahtar TEXT NOT NULL,
+    ilac_id INTEGER NOT NULL REFERENCES ilaclar(id) ON DELETE CASCADE,
+    birim TEXT NOT NULL CHECK (birim IN ('koli', 'paket')),
+    kutu_adedi INTEGER NOT NULL CHECK (kutu_adedi BETWEEN 1 AND 10000),
+    onceki_adet INTEGER,
+    fatura_id INTEGER REFERENCES faturalar(id) ON DELETE CASCADE,
+    mal_kabul_id INTEGER REFERENCES mal_kabulleri(id) ON DELETE CASCADE,
+    kullanici_id INTEGER REFERENCES kullanicilar(id) ON DELETE SET NULL,
+    guncelleme TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX IF NOT EXISTS idx_koli_carpan_kayitlari_ilac ON koli_carpan_kayitlari (ilac_id, birim);
+  CREATE INDEX IF NOT EXISTS idx_koli_carpan_kayitlari_fatura ON koli_carpan_kayitlari (fatura_id);
+  CREATE INDEX IF NOT EXISTS idx_koli_carpan_kayitlari_kabul ON koli_carpan_kayitlari (mal_kabul_id);
   -- Tek kutuyu "paket" diye yazan depo: bütün ürünlerinde 1 paket = 1 kutu. Koli ya da başka bir adet depo geneline yazılamaz.
   CREATE TABLE IF NOT EXISTS depo_paket_varsayilanlari (
     sube_id INTEGER NOT NULL REFERENCES subeler(id),
