@@ -5,6 +5,30 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.148]
+
+### Fatura
+
+- Aynı faturanın borcu daha önce elle yazıldıysa program ikinci kez borç yazmadan önce soruyor.
+- Koliyle gelen üründe kutu maliyeti doğru hesaplanıyor; kilitli dönemdeki ve hâlâ okunan faturalar yanlışlıkla değiştirilemiyor.
+- Bilgisayarın belleği yetmediği için okunamayan fatura kendiliğinden yeniden deneniyor.
+- "10+5+5" gibi art arda iskontolar tam hesaplanıyor; KDV tutarı artık satır tutarı sanılmıyor.
+- Satırdaki sıra numarası ürün adına karışmıyor; emin olunamayan sayı uydurulmuyor, uyarıyla boş bırakılıyor.
+
+### Müşteri ve mesajlar
+
+- Müşteri, Türkçe harf kullanmadan ya da telefonu farklı biçimde yazılarak da bulunuyor; borç listesinde telefonla arama yapılabiliyor.
+- Gitmeyen mesaj artık "gönderildi" görünmüyor.
+
+### Sayım
+
+- ÜTS stok dosyasında aynı ürün ve seri numarası için farklı lot veya son kullanma tarihi varsa dosya reddedilir; önceki geçerli karşılaştırma korunur. Birebir tekrarlanan kayıtlar yine tek kutu sayılır.
+
+### Kasa ve raporlar
+
+- Borcu ödenmiş veresiye satışın iadesinde müşteriye nakit verilecek tutar gösteriliyor ve kasadan düşülüyor.
+- Ürün tipi raporu iadeleri düşüyor; gün sonu e-postasında çekmecede olması gereken nakit de yazıyor.
+
 ## [1.14.147]
 
 ### Asistan
