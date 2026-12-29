@@ -173,7 +173,7 @@
           `<p>${esc(mesaj)}</p><p>${kanal === 'sms' ? 'Onayla düğmesi mevcut SMS akışını başlatır.' : 'Onayla düğmesi hazır mesajı WhatsApp’ta açar ve hatırlatıldı olarak kaydeder. Mesajı kendiniz gönderirsiniz.'}</p>`, async () => {
             const sonuc = await Api.post(adres + 'ilac-bitis/gonder', { musteri_id: r.musteri_id, ilac_id: r.ilac_id, kanal, takvim: true });
             if (kanal === 'whatsapp') window.open(EczamWA.link(r.telefon, sonuc.bildirim.mesaj), '_blank', 'noopener,noreferrer');
-            UI.toast(sonuc.bildirim.durum === 'simule' ? 'Hatırlatma deneme olarak kaydedildi; gönderilmedi.' : 'Hatırlatma kaydedildi.', 'success');
+            UI.toast(sonuc.bildirim.durum === 'simule' ? 'Hatırlatma deneme olarak kaydedildi; gönderilmedi.' : 'Hatırlatma kaydedildi.', sonuc.bildirim.durum === 'simule' ? 'warning' : 'success');
           });
       }
 

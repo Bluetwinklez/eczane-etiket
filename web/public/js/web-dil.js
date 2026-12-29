@@ -2,6 +2,11 @@
 const WebDil = (() => {
   const ANAHTAR = 'eczam:web:dil';
   const EN = {
+    "Mesaj gönderildi": "Message sent",
+    "Müşteriye haber verildi": "Customer notified",
+    "Kutlama mesajı gönderildi": "Greeting sent",
+    "Mesaj gönderilmedi; yalnızca deneme olarak kaydedildi.": "Message not sent; it was only recorded as a test.",
+    "Mesaj gönderilemedi.": "The message could not be sent.",
     "Katalog fiyatını güncelle": "Update catalogue price",
     "Ürün seç": "Choose product",
     "Satırı ikiye böl": "Split line in two",
@@ -2850,6 +2855,8 @@ const WebDil = (() => {
   const BIRIM = new RegExp(`^(\\d[\\d.,]*) (${Object.keys(BIRIMLER).join('|')})$`);
   const KALIPLAR = [
     [BIRIM, (_, n, b) => `${n} ${coklu(n, BIRIMLER[b])}`],
+    [/^(\d+) müşteriye gönderildi$/, (_, n) => `Sent to ${n} ${coklu(n, ['customer', 'customers'])}`],
+    [/^(\d+) mesaj gönderildi, (\d+) mesaj gönderilmedi$/, (_, g, k) => `${g} ${coklu(g, ['message', 'messages'])} sent, ${k} ${coklu(k, ['message', 'messages'])} not sent`],
     [/^Fiş #(\d+)$/, 'Receipt #$1'],
     [/^Emanet #(\d+)$/, 'Deposit item #$1'],
     [/^Miadı geçmemiş stok yetmiyor: (.+)\. Miadı geçmiş kutular da gönderilsin mi\?$/, (_, liste) => `Not enough unexpired stock: ${liste.replace(/\(miadı geçmemiş: (\d+), istenen: (\d+)\)/g, '(unexpired: $1, requested: $2)')}. Send the expired boxes too?`],

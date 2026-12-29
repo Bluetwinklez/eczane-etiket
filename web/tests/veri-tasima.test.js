@@ -989,3 +989,26 @@ test('POST /api/ilaclar/ice-aktar bastaki sifiri dusmus barkod ve Turkce ad ile 
     await s.kapat();
   }
 });
+
+test('müşteri aktarımında atılan geçersiz TC satır uyarısı verir; TC değeri uyarıya yazılmaz', async () => {
+  const s = await sunucuBaslat();
+  try {
+    const { db } = require('../server/db');
+    const admin = await girisliIstemci(s.base, 'admin');
+    const csv = 'Ad Soyad;TC Kimlik No;Telefon\nBozuk Tc Deneme;98765;05550007788\nTcsiz Deneme;;05550007799';
+    const a = await fetch(`${s.base}/api/veri-tasima/analiz?ad=tc-deneme.csv`, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream', Cookie: admin.cerez() }, body: Buffer.from(csv) }).then((r) => r.json());
+    const tablo = a.tablolar[0];
+    const on = (await admin.post('/api/veri-tasima/onizle', { token: a.token, id: tablo.id, tur: 'musteri', eslestirme: tablo.eslestirme })).data;
+    assert.deepEqual(on.uyarilar.filter((u) => u.alan === 'tc_no').map((u) => u.satir), [2]);
+    assert.ok(on.hatalar.some((h) => /^Satır 2: TC kimlik no geçersiz/.test(h)), JSON.stringify(on.hatalar));
+    assert.ok(!JSON.stringify([on.uyarilar, on.hatalar, on.dikkat]).includes('98765'), 'TC değeri uyarıya yazılmaz');
+
+    const { aktar } = require('../server/veriTasima');
+    const r = aktar('musteri', { basliklar: [], satirlar: [['Harfli Tc Deneme', 'abc'], ['Sıfırlı Tc Deneme', '01234567890']] }, { 0: 'ad_soyad', 1: 'tc_no' }, { subeId: 1, kullaniciId: 1 });
+    assert.equal(r.eklendi, 2);
+    assert.deepEqual(r.hata_kayitlari.map((h) => [h.satir, h.alan, h.ham]), [[2, 'tc_no', ''], [3, 'tc_no', '']]);
+    assert.equal(db.prepare("SELECT tc_no FROM musteriler WHERE ad_soyad = 'Sıfırlı Tc Deneme'").get().tc_no, null);
+  } finally {
+    await s.kapat();
+  }
+});

@@ -40,7 +40,7 @@ function kilitAyarla(tarih) {
     ayarYaz(ANAHTAR, '');
     return null;
   }
-  if (typeof tarih !== 'string' || !GUN.test(tarih) || new Date(tarih + 'T00:00:00Z').toISOString().slice(0, 10) !== tarih) {
+  if (typeof tarih !== 'string' || !GUN.test(tarih) || Number.isNaN(Date.parse(tarih + 'T00:00:00Z')) || new Date(tarih + 'T00:00:00Z').toISOString().slice(0, 10) !== tarih) {
     throw Object.assign(new Error('Kilit tarihi geçersiz'), { status: 400 });
   }
   // Bugun ve sonrasi kilitlenemez: gunun satis ve kasa islemleri surer

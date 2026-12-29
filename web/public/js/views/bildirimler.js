@@ -7,6 +7,21 @@
   };
 
   const view = {
+    // Hiçbir şey gitmediyse ya da bir kısmı gitmediyse başarı bildirimi gösterilmez
+    gonderimOzeti(sonuc) {
+      const giden = sonuc.gonderildi || 0;
+      const gitmeyen = (sonuc.simule || 0) + (sonuc.hata || 0);
+      return gitmeyen || !giden
+        ? { mesaj: `${giden} mesaj gönderildi, ${gitmeyen} mesaj gönderilmedi`, tur: 'warning' }
+        : { mesaj: `${giden} müşteriye gönderildi`, tur: 'success' };
+    },
+
+    tekliOzet(durum) {
+      if (durum === 'gonderildi') return { mesaj: 'Mesaj gönderildi', tur: 'success' };
+      if (durum === 'hata') return { mesaj: 'Mesaj gönderilemedi.', tur: 'error' };
+      return { mesaj: 'Mesaj gönderilmedi; yalnızca deneme olarak kaydedildi.', tur: 'warning' };
+    },
+
     async render(container) {
       const segmentler = await Api.get('/api/bildirimler/toplu/segmentler');
 
@@ -77,12 +92,13 @@
         e.preventDefault();
         const fd = new FormData(e.target);
         try {
-          await Api.post('/api/bildirimler', {
+          const bildirim = await Api.post('/api/bildirimler', {
             musteri_id: Number(fd.get('musteri_id')),
             kanal: fd.get('kanal'),
             mesaj: fd.get('mesaj')
           });
-          UI.toast('Bildirim oluşturuldu', 'success');
+          const ozet = view.tekliOzet(bildirim.durum);
+          UI.toast(ozet.mesaj, ozet.tur);
           e.target.reset();
           yenile();
         } catch (err) {
@@ -120,7 +136,8 @@
         if (!(await UI.onay('Mesaj gruptaki tüm onaylı müşterilere gönderilecek. Emin misiniz?'))) return;
         try {
           const r = await Api.post('/api/bildirimler/toplu', govde(false));
-          UI.toast(`${r.alici_sayisi} müşteriye gönderildi (${Object.entries(r.sonuc).filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`).join(', ')})`, 'success');
+          const ozet = view.gonderimOzeti(r.sonuc);
+          UI.toast(ozet.mesaj, ozet.tur);
           view.render(container);
         } catch (err) {
           UI.toast(err.message, 'error');

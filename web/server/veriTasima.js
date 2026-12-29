@@ -422,6 +422,8 @@ function receteTuru(v) {
   for (const t of ['kirmizi', 'yesil', 'mor', 'turuncu']) if (s.includes(t)) return t;
   return null;
 }
+const gecerliTc = (tc) => /^[1-9][0-9]{10}$/.test(tc || '');
+
 function telefonTemiz(v) {
   const d = rakam(v);
   if (!d) return null;
@@ -1029,7 +1031,11 @@ function musteriAktar(satirlar, { subeId, kullaniciId, aktarimId, sutunStilleri 
       continue;
     }
     let tc = rakam(r.tc_no);
-    if (tc && !/^[1-9][0-9]{10}$/.test(tc)) tc = null;
+    if (metin(r.tc_no) && !gecerliTc(tc)) {
+      tc = null;
+      // TC değeri uyarıya yazılmaz (kişisel veri)
+      hataEkle(sonuc, r._satir, 'tc_no', '', 'geçersiz, boş bırakıldı', `Satır ${r._satir}: TC kimlik no geçersiz, boş bırakıldı.`);
+    }
     const tel = telefonTemiz(r.telefon);
     // TC ayniysa ayni kisidir. Telefon ya da ad tek basina yetmez: ayni telefonu kullanan aile bireyi
     // baskasinin kartina (veresiyesi, saglik notu, TC'si ile) yazilmasin. Telefonla eslesmede ad da ayni olmali,
@@ -1305,6 +1311,9 @@ function onizleUyarilari(tur, tablo, eslestirme, sutunStilleri, haric) {
     } else {
       if (tur === 'musteri' && doluMu(r.dogum_tarihi) && !tarihBosMu(r.dogum_tarihi) && !tarih(r.dogum_tarihi)) {
         ekle(satirNo, 'dogum_tarihi', r.dogum_tarihi, 'Tarih okunamadı');
+      }
+      if (tur === 'musteri' && doluMu(r.tc_no) && !gecerliTc(rakam(r.tc_no))) {
+        ekle(satirNo, 'tc_no', '', 'TC geçersiz, boş bırakılacak');
       }
       for (const alan of ['bakiye', 'alacak']) {
         if (bakiyeBosMu(r[alan])) continue;
