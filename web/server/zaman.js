@@ -39,6 +39,9 @@ function sqlDizinliYerelGunAraligi(alan, { bas = true, bit = true } = {}) {
   throw new RangeError('En az bir tarih sınırı gerekli');
 }
 
+// Fatura tarihi bugünden en çok bu kadar gün ileride olabilir (fotoğraf okuması ve elle giriş)
+const FATURA_ILERI_GUN = 31;
+
 function yerelGun(gunFarki = 0) {
   const tarih = yerelSimdi();
   tarih.setUTCDate(tarih.getUTCDate() + gunFarki);
@@ -98,6 +101,7 @@ module.exports = {
   yerelSimdi,
   sqlYerelGun,
   sqlDizinliYerelGunAraligi,
+  FATURA_ILERI_GUN,
   yerelGun,
   yerelDamga,
   yerelDamgaliSatir,

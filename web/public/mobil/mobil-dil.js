@@ -191,6 +191,8 @@
     'Yeni fatura çek': 'New invoice',
     'tarih okunamadı': 'date could not be read',
     'Stoğa alınmadı: dönem kilitli': 'Not added to stock: period locked',
+    '(okunamadı)': '(not readable)',
+    'Mal fazlası (MF) okunamadı; belgeye bakıp yazın': 'Free goods (MF) could not be read; check the document and enter them',
     'Koli içinde kaç kutu?': 'How many boxes in a carton?', 'Paket içinde kaç kutu?': 'How many boxes in a pack?',
     'Karton içinde kaç kutu?': 'How many boxes in a carton?', 'Kaç kutu olduğunu yazın': 'Enter the number of boxes',
     'Kaydet ve stoğa al': 'Save and add to stock',

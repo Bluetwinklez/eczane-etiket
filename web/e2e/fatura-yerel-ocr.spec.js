@@ -899,6 +899,7 @@ test('çoklu belge: yedi sayfalık uzun fatura kuyrukla tek taslak olur, hiçbir
   const taslak = page.locator('#fa-kuyruk-taslaklar [data-taslak]');
   await expect(taslak).toHaveCount(1, { timeout: 30000 });
   await expect(taslak).toContainText('7 sayfa');
+  await expect(taslak).toHaveText(/^1\. fatura.*kayıt no \d+$/);
   await expect(page.locator('#fa-kuyruk-ilerleme [data-sayac="taslak"]')).toContainText('1 taslak');
   const faturaId = Number(await taslak.getAttribute('data-taslak'));
   expect(eczam.veritabani.prepare('SELECT sayfa_sayisi FROM faturalar WHERE id = ?').get(faturaId).sayfa_sayisi).toBe(7);

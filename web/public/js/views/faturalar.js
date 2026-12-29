@@ -1817,6 +1817,7 @@
     tutar_uyusmaz: 'Tutar?',
     kdv_supheli: 'KDV?',
     miktar_eksik: 'Miktar?',
+    mf_belirsiz: 'MF?',
     fiyat_eksik: 'Fiyat?',
     barkod_eksik: 'Barkod?',
     barkod_kontrol_hatali: 'Barkod hatalı',
@@ -1845,8 +1846,10 @@
       bayrakRozetleri(k), degisimRozeti(k),
       partiBilgi ? `<span class="form-ipucu">${UI.esc(partiBilgi)}</span>` : '', koliNotu(k), psfRozeti(k)
     ].join('');
+    // Okunamayan MF hücresinde "?" durur; sayı yazılınca kaybolur
+    const mfSoru = (a) => a === 'mf' && k.mf_belirsiz;
     // Ürün adı kutuya sığmayınca kesilmez: kutunun üstündeki yazı satıra bölünür, kutuya girince düzenlenir
-    const hucre = ([a, etiket, tur, gen, basamak, ek = '']) => `<td>${a === 'urun_adi' ? `<div class="fa-ad"><span class="fa-ad-yazi" aria-hidden="true">${UI.esc(k[a] || '')}</span>` : ''}<input data-a="${a}" aria-label="${etiket}" ${tur === 'sayi' ? `type="text" inputmode="decimal" ${a === 'iskonto_orani' ? '' : 'data-nokta'} step="any" data-sayi-alan="${basamak}" ${ek}` : 'type="text"'} value="${UI.esc(sayi(a === 'birim' ? birimAdi(k[a]) : k[a]))}" style="min-width:${gen}"${a === 'birim' && k[a] ? ` data-ham="${UI.esc(k[a])}"` : ''}${a === 'urun_adi' ? ` list="fa-urun-listesi" autocomplete="off" title="${UI.esc(k[a] || '')}"` : ''}${a === 'barkod' ? ' inputmode="numeric" title="Barkodu okutun ya da yazın: katalogdaki ürün ve son alış bilgisi dolar"' : ''}${OTOMATIK.includes(a) && sayi(k[a]) !== '' ? ' data-elle="belge"' : ''}${OTOMATIK.includes(a) ? ' placeholder="otomatik"' : ''} />${a === 'urun_adi' ? '</div>' : ''}${a === 'tutar' ? '<div class="fa-tutar-fark" hidden></div>' : ''}${a === 'urun_adi' && altBilgi.trim() ? `<div class="fa-bag">${altBilgi}</div>` : ''}</td>`;
+    const hucre = ([a, etiket, tur, gen, basamak, ek = '']) => `<td>${a === 'urun_adi' ? `<div class="fa-ad"><span class="fa-ad-yazi" aria-hidden="true">${UI.esc(k[a] || '')}</span>` : ''}<input data-a="${a}" aria-label="${etiket}${mfSoru(a) ? `, ${WebDil.t('belgede okunamadı')}` : ''}"${mfSoru(a) ? ' placeholder="?" data-mf-belirsiz' : ''} ${tur === 'sayi' ? `type="text" inputmode="decimal" ${a === 'iskonto_orani' ? '' : 'data-nokta'} step="any" data-sayi-alan="${basamak}" ${ek}` : 'type="text"'} value="${UI.esc(sayi(a === 'birim' ? birimAdi(k[a]) : k[a]))}" style="min-width:${gen}"${a === 'birim' && k[a] ? ` data-ham="${UI.esc(k[a])}"` : ''}${a === 'urun_adi' ? ` list="fa-urun-listesi" autocomplete="off" title="${UI.esc(k[a] || '')}"` : ''}${a === 'barkod' ? ' inputmode="numeric" title="Barkodu okutun ya da yazın: katalogdaki ürün ve son alış bilgisi dolar"' : ''}${OTOMATIK.includes(a) && sayi(k[a]) !== '' ? ' data-elle="belge"' : ''}${OTOMATIK.includes(a) ? ' placeholder="otomatik"' : ''} />${a === 'urun_adi' ? '</div>' : ''}${a === 'tutar' ? '<div class="fa-tutar-fark" hidden></div>' : ''}${a === 'urun_adi' && altBilgi.trim() ? `<div class="fa-bag">${altBilgi}</div>` : ''}</td>`;
     const islemler = kilitli ? '' : `<input type="checkbox" data-sec class="fa-satir-sec" aria-label="Satırı seç (toplu düzenleme ve kopyalama)" title="Toplu düzenleme ve kopyalama için seç" /> <details class="satir-menu islem-menu" data-kaydirirken-konumla><summary aria-label="Satır işlemleri" title="Satır işlemleri">⋯</summary><div class="satir-menu-liste">
         <button type="button" class="secondary" data-bol title="Miktar, MF, tutar ve KDV paylaştırılır">Satırı ikiye böl</button>
         <button type="button" class="secondary" data-birlestir title="Miktar, MF, tutar ve KDV toplanır">Üstteki satırla birleştir</button>

@@ -22,12 +22,17 @@ const kaliciOku = (subeId, ted, ilacId, tur) => db.prepare(`SELECT kutu_adedi FR
   WHERE sube_id = ? AND tedarikci_anahtar = ? AND ilac_id = ? AND birim = ?`).get(subeId, ted, ilacId, tur)?.kutu_adedi ?? null;
 
 // Stok girişi henüz kaydedilmemiş kutu adedi: yalnız yazıldığı faturada geçerlidir. Arşivde olmayan e-Fatura dosyasında
-// (faturaId yok) depoya bağlıdır ve bir gün bekler.
-const bekleyenOku = (subeId, ted, ilacId, tur, faturaId) => (faturaId
+// (faturaId yok) depoya ve belge numarasına bağlıdır, bir gün bekler; başka belgenin önizlemesini doldurmaz.
+const belgeEki = (fatura) => {
+  const [tur, deger] = String(fatura.fatura_no ?? '').trim() ? ['no', fatura.fatura_no] : ['ettn', fatura.ettn];
+  const sade = String(deger ?? '').replace(/\s+/g, '').toLocaleUpperCase('tr-TR');
+  return sade ? `|${tur}:${sade}` : '';
+};
+const bekleyenOku = (subeId, ted, ilacId, tur, faturaId, belge = '') => (faturaId
   ? db.prepare(`SELECT id, kutu_adedi FROM koli_carpan_kayitlari WHERE mal_kabul_id IS NULL AND fatura_id = ? AND sube_id = ? AND ilac_id = ? AND birim = ?
       ORDER BY id DESC LIMIT 1`).get(faturaId, subeId, ilacId, tur)
-  : db.prepare(`SELECT id, kutu_adedi FROM koli_carpan_kayitlari WHERE mal_kabul_id IS NULL AND fatura_id IS NULL AND sube_id = ? AND tedarikci_anahtar = ?
-      AND ilac_id = ? AND birim = ? AND guncelleme >= datetime('now', '-1 day') ORDER BY id DESC LIMIT 1`).get(subeId, ted, ilacId, tur)) || null;
+  : db.prepare(`SELECT id, kutu_adedi FROM koli_carpan_kayitlari WHERE mal_kabul_id IS NULL AND fatura_id IS NULL AND sube_id = ? AND tedarikci_anahtar IN (?, ?)
+      AND ilac_id = ? AND birim = ? AND guncelleme >= datetime('now', '-1 day') ORDER BY id DESC LIMIT 1`).get(subeId, ted + belge, ted, ilacId, tur)) || null;
 
 // Önce bu faturada yazılan, sonra ürünün hatırlanan çarpanı ('urun'), yoksa deponun "paket = 1 kutu" kaydı ('depo').
 // ekranda: kullanıcının başında olduğu akış (önizleme, mal kabul); dosyadan açılan faturada yazılıp bekleyen adet de geçer.
@@ -38,7 +43,7 @@ function carpanBul(subeId, fatura, ilacId, tur, { ekranda = false } = {}) {
   if (yeni) return { adet: yeni.kutu_adedi, kaynak: 'urun', yeni: true };
   const kayitli = ilacId ? kaliciOku(subeId, ted, ilacId, tur) : null;
   if (kayitli) return { adet: kayitli, kaynak: 'urun' };
-  const dosyadan = ilacId && ekranda ? bekleyenOku(subeId, ted, ilacId, tur, null) : null;
+  const dosyadan = ilacId && ekranda ? bekleyenOku(subeId, ted, ilacId, tur, null, belgeEki(fatura)) : null;
   if (dosyadan) return { adet: dosyadan.kutu_adedi, kaynak: 'urun', yeni: true };
   return tur === 'paket' && paketVarsayilani(subeId, fatura) ? { adet: 1, kaynak: 'depo' } : null;
 }
@@ -77,23 +82,18 @@ function carpanYaz({ subeId, fatura, ilacId, tur, kutuAdedi, kullaniciId = null 
 }
 
 // Ekranda yazılan çarpan ("Forma aktar", telefonda "Stoğa al") giriş kaydedilene kadar bekler; başka faturayı etkilemez.
-// Faturanın geçerli stok girişi varsa düzeltme sayılır ve hatırlanan değeri hemen değiştirir. kutuAdedi null: hatırlanan da silinir.
+// Faturanın başka satırı stoğa alınmış olsa da bekler. kutuAdedi null: hatırlanan da silinir.
 function carpanBeklet({ subeId, fatura, ilacId, tur, kutuAdedi, kullaniciId = null }) {
   const ted = tedarikciAnahtari(fatura);
   if (!ted) return false;
   const faturaId = fatura.id ?? null;
-  db.prepare(`DELETE FROM koli_carpan_kayitlari WHERE mal_kabul_id IS NULL AND sube_id = ? AND ilac_id = ? AND birim = ?
-    AND (fatura_id = ? OR (? IS NULL AND fatura_id IS NULL AND tedarikci_anahtar = ?))`).run(subeId, ilacId, tur, faturaId, faturaId, ted);
-  const girisli = faturaId && db.prepare('SELECT 1 FROM mal_kabulleri WHERE fatura_id = ? AND sube_id = ? AND geri_alma_tarihi IS NULL LIMIT 1').get(faturaId, subeId);
-  if (kutuAdedi === null || girisli) {
-    if (girisli && kutuAdedi !== null) {
-      db.prepare(`UPDATE koli_carpan_kayitlari SET kutu_adedi = ? WHERE sube_id = ? AND tedarikci_anahtar = ? AND ilac_id = ? AND birim = ?
-        AND mal_kabul_id IN (SELECT id FROM mal_kabulleri WHERE fatura_id = ? AND geri_alma_tarihi IS NULL)`).run(kutuAdedi, subeId, ted, ilacId, tur, faturaId);
-    }
-    return carpanYaz({ subeId, fatura, ilacId, tur, kutuAdedi, kullaniciId });
-  }
+  const anahtar = faturaId ? ted : ted + belgeEki(fatura);
+  db.prepare(`DELETE FROM koli_carpan_kayitlari WHERE mal_kabul_id IS NULL AND ((sube_id = ? AND ilac_id = ? AND birim = ?
+    AND (fatura_id = ? OR (? IS NULL AND fatura_id IS NULL AND tedarikci_anahtar IN (?, ?))))
+    OR (fatura_id IS NULL AND guncelleme < datetime('now', '-1 day')))`).run(subeId, ilacId, tur, faturaId, faturaId, anahtar, ted);
+  if (kutuAdedi === null) return carpanYaz({ subeId, fatura, ilacId, tur, kutuAdedi, kullaniciId });
   db.prepare(`INSERT INTO koli_carpan_kayitlari (sube_id, tedarikci_anahtar, ilac_id, birim, kutu_adedi, fatura_id, kullanici_id)
-    VALUES (?, ?, ?, ?, ?, ?, ?)`).run(subeId, ted, ilacId, tur, kutuAdedi, faturaId, kullaniciId);
+    VALUES (?, ?, ?, ?, ?, ?, ?)`).run(subeId, anahtar, ilacId, tur, kutuAdedi, faturaId, kullaniciId);
   return true;
 }
 
@@ -103,7 +103,7 @@ function carpanlariKesinlestir({ subeId, fatura, kabulId, ilacIdleri, kullaniciI
   if (!ted) return;
   const sil = db.prepare('DELETE FROM koli_carpan_kayitlari WHERE id = ?');
   for (const ilacId of new Set(ilacIdleri)) for (const [tur] of TURLER) {
-    const dosyadan = bekleyenOku(subeId, ted, ilacId, tur, null);
+    const dosyadan = bekleyenOku(subeId, ted, ilacId, tur, null, belgeEki(fatura));
     const b = (fatura.id && bekleyenOku(subeId, ted, ilacId, tur, fatura.id)) || dosyadan;
     if (!b) continue;
     if (dosyadan && dosyadan.id !== b.id) sil.run(dosyadan.id);
@@ -148,18 +148,20 @@ function satirBilgisi(fatura, k) {
   return c && { tur, kutu_adedi: c.adet, onceki_kayittan: !c.yeni };
 }
 
+// Stoğa alınan satırın kutu adedi artık değişmez; yanlışsa stok girişi geri alınır
+const satirKilitli = (fatura, kalemId) => Boolean(fatura.mal_kabul_id || db.prepare(`SELECT 1 FROM mal_kabul_kalemleri k JOIN mal_kabulleri mk ON mk.id = k.mal_kabul_id
+  WHERE k.fatura_kalem_id = ? AND mk.fatura_id = ? AND mk.geri_alma_tarihi IS NULL LIMIT 1`).get(kalemId, fatura.id));
+
 // Mal kabul için hazırlanmış fatura satırlarında (adet/mf tam sayı) koli adedini kutuya çevirir ve satıra koli bilgisini ekler.
 // Teslimi başlamış satırda stoğa alınırken kullanılan çarpan geçerlidir (eski kayıtta çarpan yoksa çevrilmemiştir: 1).
 // secilen: fatura satırı -> ürün; katalogla eşleşmemiş satırda kullanıcının seçtiği ürün.
 function satirlariCevir(faturaId, satirlar, secilen = null) {
   if (!satirlar.some((k) => koliTuru(k.birim))) return satirlar;
-  const fatura = db.prepare('SELECT id, sube_id, mal_kabul_id, tedarikci_vkn, tedarikci_ad FROM faturalar WHERE id = ?').get(faturaId);
-  const teslim = db.prepare(`SELECT 1 FROM mal_kabul_kalemleri k JOIN mal_kabulleri mk ON mk.id = k.mal_kabul_id
-    WHERE k.fatura_kalem_id = ? AND mk.fatura_id = ? AND mk.geri_alma_tarihi IS NULL LIMIT 1`);
+  const fatura = db.prepare('SELECT id, sube_id, mal_kabul_id, tedarikci_vkn, tedarikci_ad, fatura_no, ettn FROM faturalar WHERE id = ?').get(faturaId);
   return satirlar.map((k) => {
     const tur = koliTuru(k.birim);
     if (!tur) return k;
-    const kilitli = Boolean(fatura.mal_kabul_id || teslim.get(k.id, fatura.id));
+    const kilitli = satirKilitli(fatura, k.id);
     const bulunan = kilitli ? null : carpanBul(fatura.sube_id, fatura, k.eslesen_id ?? secilen?.get(k.id), tur, { ekranda: true });
     const carpan = kilitli ? k.birim_carpani ?? 1 : bulunan?.adet ?? null;
     const n = carpan ?? 1;
@@ -190,4 +192,4 @@ function onizlemeyiCevir(s, { subeId, fatura, koli = null }) {
 
 const eksikMetni = (k) => `${k.urun_adi}: faturada birim "${k.birim}" yazıyor. Mal Kabul ekranında 1 ${k.koli.tur} içinde kaç kutu olduğunu girin.`;
 
-module.exports = { EN_BUYUK_CARPAN, koliTuru, carpanGecerli, carpanOku, satirCarpani, carpanYaz, carpanBeklet, carpanlariKesinlestir, carpanlariGeriAl, satirBilgisi, paketVarsayilani, paketVarsayilaniYaz, satirlariCevir, onizlemeyiCevir, eksikMetni };
+module.exports = { EN_BUYUK_CARPAN, koliTuru, carpanGecerli, carpanOku, satirCarpani, carpanYaz, carpanBeklet, carpanlariKesinlestir, carpanlariGeriAl, satirBilgisi, satirKilitli, paketVarsayilani, paketVarsayilaniYaz, satirlariCevir, onizlemeyiCevir, eksikMetni };

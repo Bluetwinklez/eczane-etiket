@@ -850,7 +850,7 @@
               el('td', { metin: String(b.sira) }),
               el('td', {}, el('span', { metin: b.ad || `Belge ${b.sira}` }), el('br'),
                 el('small', { sinif: 'form-ipucu', metin: [b.uzanti?.toLocaleUpperCase('tr-TR'), b.boyut ? boyutYazisi(b.boyut) : '', b.sayfa_sayisi > 1 ? `${b.sayfa_sayisi} sayfa` : '', b.okuma_yolu === 'pdf_metin' ? 'metinli PDF' : ''].filter(Boolean).join(' · ') })),
-              el('td', {}, rozet(b.durum), b.grup_id && grupNo.has(b.grup_id) ? el('small', { sinif: 'form-ipucu', metin: ` · Fatura ${grupNo.get(b.grup_id)}` }) : null),
+              el('td', {}, rozet(b.durum), b.grup_id && grupNo.has(b.grup_id) ? el('small', { sinif: 'form-ipucu', metin: ` · Bu yüklemedeki ${grupNo.get(b.grup_id)}. fatura` }) : null),
               el('td', {}, b.hata ? el('span', { metin: b.hata }) : null,
                 b.tekrar_fatura_id ? el('button', { type: 'button', sinif: 'secondary', onclick: () => ayar.taslakAc?.(b.tekrar_fatura_id) }, `Fatura #${b.tekrar_fatura_id}`) : null))),
             gonderilemeyen.map(([sira, g]) => el('tr', { veri: { gonderilemeyen: String(sira) } },
@@ -990,11 +990,12 @@
     function taslakListesi(is) {
       const g = (is.durum.gruplar || []).filter((x) => x.fatura_id && x.durum === 'taslak');
       if (!g.length) return null;
+      const grupNo = new Map(is.durum.gruplar.map((x, i) => [x.id, i + 1]));
       return el('div', { id: 'fa-kuyruk-taslaklar' },
         el('h4', { metin: `Açılan taslaklar (${g.length})` }),
         el('ul', { sinif: 'fa-kuyruk-liste' }, g.map((x) => el('li', {},
           el('button', { type: 'button', sinif: 'secondary', veri: { taslak: String(x.fatura_id) }, onclick: () => ayar.taslakAc?.(x.fatura_id) },
-            `Taslak #${x.fatura_id}${x.fatura_no ? ' · ' + x.fatura_no : ''}${x.tedarikci ? ' · ' + x.tedarikci : ''} (${x.sayfa_sayisi} sayfa)`)))));
+            `${grupNo.get(x.id)}. fatura${x.fatura_no ? ' · ' + x.fatura_no : ''}${x.tedarikci ? ' · ' + x.tedarikci : ''} (${x.sayfa_sayisi} sayfa) · kayıt no ${x.fatura_id}`)))));
     }
 
     function isPaneli(is) {

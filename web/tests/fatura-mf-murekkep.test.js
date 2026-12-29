@@ -88,3 +88,33 @@ test('okunmuş MF hücresi ve MF sütunu olmayan belge değişmez; metni boş ka
   assert.equal(bul([...kutular, hucre(0, ''), hucre(1, '2')]), 1);
   assert.equal(bul(kutular.filter((k) => k.metin !== 'MF')), 0);
 });
+
+test('boş hücredeki el tiki rakam okunsa da "okunamadı" olur; basılı MF rakamı işaretlenmez', () => {
+  // 1. satırda basılı 2, 2. satırda hücreye konmuş tik (rakamlardan büyük ve yukarı taşan)
+  const tikY = UST + SATIR + 9;
+  const tik = (u, v) => {
+    const [x, y] = [u - 522, v - tikY];
+    return (y >= -6 && y <= 11 && Math.abs(x - 6 - (11 - y) * 0.8) < 1.6) || (x >= 0 && x <= 6 && Math.abs(y - 4 - x * 1.1) < 1.8) ? 1 : 0;
+  };
+  for (const egim of [0, 0.05]) {
+    const { img, kutular } = sayfa([2, null, null], { ek: tik, egim });
+    const [c, s] = [Math.cos(egim), Math.sin(egim)];
+    const hucre = (i, x, y, w, h, guven) => {
+      const [u, v] = [x + w / 2, y + h / 2];
+      return { metin: '2', x: u * c - v * s - w / 2, y: u * s + v * c - h / 2, w, h, aci: egim, guven };
+    };
+    const metinler = (basili, el) => {
+      const k = [...kutular.map((x) => ({ ...x })), hucre(0, 524, UST + 2, 19, 25, basili), hucre(1, 517, UST + SATIR, 26, 28, el)];
+      const eklenen = ic().okunmamisMfBul(k, img);
+      assert.equal(eklenen.length, 0);
+      const r = metindenFaturaCoz(BASLIK + kutuMetni(k), null);
+      return [k.at(-2).metin, k.at(-1).metin, r.kalemler.map((x) => x.mf || null), r.kaynak.uyarilar.filter((u) => /mal fazlası kesin okunamadı/.test(u)).length];
+    };
+    assert.deepEqual(metinler(0.99, 0.61), ['2', '2?', [2, null, null], 1], `hizasız ve düşük güven, eğim ${egim}`);
+    assert.deepEqual(metinler(0.55, 0.3), ['2', '2?', [2, null, null], 1], 'basılı rakam düşük güvenle de hizalıdır');
+    kutular.find((k) => k.metin === 'MF').metin = 'ME';
+    assert.deepEqual(metinler(0.99, 0.61).slice(0, 2), ['2', '2?'], 'MF başlığı "ME" okunsa da bakılır');
+    kutular.find((k) => k.metin === 'ME').metin = 'MF';
+    assert.deepEqual(metinler(0.99, 0.98), ['2', '2', [2, 2, null], 0], 'yüksek güvenle okunan hücreye dokunulmaz');
+  }
+});
