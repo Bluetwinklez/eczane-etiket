@@ -5,6 +5,21 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.151]
+
+### Fatura
+
+- Fotoğrafta mal fazlası (MF) okunamayan satır artık "?" ile gösteriliyor; bilgisayarda ve telefonda siz işaretlemeden fatura onaylanmıyor, Mal Kabul ekranında da uyarı duruyor. Buradaki rakam güvenle okunamadığında da (örneğin kalemle konmuş bir işaretse) aynı soru çıkıyor. Miktarı boş kalan ücretli satır stoğa alınmıyor.
+- 1 kolinin kaç kutu olduğu yalnız yazıldığı fatura ve satır stoğa alınınca hatırlanıyor; stoğa alınmış satırda değiştirilemiyor, başka faturada kendiliğinden çıkmıyor.
+- Çoklu yüklemede açılan taslaklar "1. fatura, 2. fatura" diye sıralanıyor, kayıt numarası ayrıca yazıyor. Diskte eski bir klasör kaldığında fatura kaydı artık hata vermiyor. Tarihi 31 günden daha ileride olan fatura onaydan önce ayrıca soruluyor.
+
+### Kasa ve iade
+
+- Kasada art arda hızlı barkod okutulunca satışın kaydedilmemesi giderildi. Sepet doluyken sayfa yenilenirse program önce soruyor, satış bekletilirken yazılan not artık kaybolmuyor.
+- Hediye çekiyle ödenmiş satışın iadesinde ve iptalinde çekin payını nasıl vereceğinizi siz seçiyorsunuz: hediye çeki ya da nakit. Süresi dolmuş veya iptal edilmiş çekin yerine yeni çek açılıyor; nakit verilen tutar kasa kapanışında ayrı satırda görünüyor.
+- Sayım sürerken telefonda stok yerinde anlamsız yazılar yerine "Sayım sürüyor" görünüyor. Aktarım geri alınınca devir bakiyesiyle kalan tedarikçi ve müşteri sayısı ile toplam bakiye gösteriliyor.
+- Hızlı satış penceresi kapanır kapanmaz basılan kasa kısayolları (Ctrl+Enter, F tuşları) ve okutulan barkod artık yutulmuyor.
+
 ## [1.14.150]
 
 - Müşteri aramada ad ile telefonun bir parçası, numara boşluklu ya da +90 ile kayıtlı olsa da bulunuyor; ada göre sıralama Türk alfabesine uyuyor.
