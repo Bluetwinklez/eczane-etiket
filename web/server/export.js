@@ -11,8 +11,11 @@ const formulGibi = (text) => /^[\s"']*[=+\-@\t\r]/.test(text) && !/^[+-]?\d+([.,
 // csvHucre'nin formule karsi ekledigi kesme isaretini geri alir (kendi ciktimiz ice aktarilirken)
 const formulKorumasiniKaldir = (text) => (text.startsWith("'") && formulGibi(text.slice(1)) ? text.slice(1) : text);
 
-function csvHucre(value) {
+// ayracKoru: hucredeki noktali virgul tirnak icinde korunur (kendi ice aktarmamizin okudugu dosyalar). Digerlerinde virgule
+// cevrilir: depo ve kurum programlari tirnakli hucreyi okumayabilir
+function csvHucre(value, ayracKoru = false) {
   let text = value == null ? '' : String(value);
+  if (!ayracKoru) text = text.replace(/;/g, ',');
   // Excel formul enjeksiyonu: =, +, -, @ ile baslayan METIN hucreleri formul olarak calismasin
   // (sayilar ve negatif tutarlar oldugu gibi kalir)
   // Bastaki bosluk ve tirnak da atlanir: "=1+1" gibi tirnakli deger de formul sayilmasin
@@ -20,8 +23,8 @@ function csvHucre(value) {
   return /[;"\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
 
-function csvSatir(row, columns) {
-  return columns.map((c) => csvHucre(row[c.alan])).join(';');
+function csvSatir(row, columns, ayracKoru = false) {
+  return columns.map((c) => csvHucre(row[c.alan], ayracKoru)).join(';');
 }
 
 function toCsv(rows, columns) {
@@ -31,12 +34,12 @@ function toCsv(rows, columns) {
 }
 
 // Satirlari bellekte tek dev diziye biriktirmeden parca parca UTF-8 tamponlarina cevirir
-function* csvParcalari(satirlar, columns, { bom = true, parcaSatiri = VARSAYILAN_CSV_PARCA_SATIRI } = {}) {
+function* csvParcalari(satirlar, columns, { bom = true, parcaSatiri = VARSAYILAN_CSV_PARCA_SATIRI, ayracKoru = false } = {}) {
   const limit = Math.max(1, Number(parcaSatiri) || VARSAYILAN_CSV_PARCA_SATIRI);
   let parca = [(bom ? '\uFEFF' : '') + columns.map((c) => c.baslik).join(';')];
   let ilkParca = true;
   for (const row of satirlar) {
-    parca.push(csvSatir(row, columns));
+    parca.push(csvSatir(row, columns, ayracKoru));
     if (parca.length >= limit) {
       yield Buffer.from((ilkParca ? '' : '\n') + parca.join('\n'), 'utf8');
       parca = [];

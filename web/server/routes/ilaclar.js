@@ -180,7 +180,7 @@ function ilacCsv(baglanti, { subeId }) {
      LEFT JOIN parti_skt p ON p.ilac_id = i.id
      ORDER BY i.ad, i.id`
   ).iterate(subeId, subeId);
-  return csvTamponu(kurusluFiyatlar(satirlar), CSV_SUTUNLAR);
+  return csvTamponu(kurusluFiyatlar(satirlar), CSV_SUTUNLAR, { ayracKoru: true });
 }
 
 function korSayimAktifMi(req) {
