@@ -2689,6 +2689,9 @@ window.EczamRafSayim = (M) => {
         ${satirlar.length < veri.toplam ? `<button type="button" class="hap" id="rs-daha">Daha fazla (${veri.toplam - satirlar.length})</button>` : ''}
         ${acik && !kor ? `<div class="kart rs-onay"><p>${acikBolum ? `<b>${acikBolum} bölüm hâlâ teslim edilmedi.</b> ` : ''}Onaylayınca yalnız sayılan ürünlerin stoğu düzeltilir; her fark "sayım farkı" hareketi olarak kaydedilir. Sayılmayan ürünlere dokunulmaz.</p>
             ${engeller.length ? `<ul class="rs-alt">${engeller.map((e) => `<li>${esc(e.mesaj)}</li>`).join('')}</ul>` : ''}
+            ${(veri.kontroller || []).map((k) => `<div class="km-kart km-kayit"><strong>${esc(k.ilac_adi || k.kod || cevir('Kontrol'))}</strong>
+              <small>${esc([k.bolum_adi, k.aciklama].filter(Boolean).join(' · '))}</small>
+              <button type="button" class="ro-dugme" data-kontrol-coz="${k.id}">${cevir('Gerekçeyle çöz')}</button></div>`).join('')}
             ${veri.skt_inceleme ? `<p class="rozet sari">${cevir('Stok onayından önce SKT uyarılarını inceleyin.')}</p>` : ''}
             ${(veri.geri_cagirma || []).map((u) => `<p class="rs-alt" role="status"><b>${esc(u)}</b></p>`).join('')}
             <button type="button" class="hap siyah" id="rs-onayla">Farkları onayla ve stoğu güncelle</button></div>` : ''}
@@ -2712,6 +2715,13 @@ window.EczamRafSayim = (M) => {
       if (stok) stok.onclick = stokKarsilastirmaAc;
       kutu.querySelectorAll('[data-urun]').forEach((b) => (b.onclick = () => urunAyrintisi(Number(b.dataset.urun))));
       kutu.querySelectorAll('[data-kod]').forEach((b) => (b.onclick = () => kodAyrintisi(b.dataset.kod)));
+      // Raf ekranındaki "Gerekçeli inceleme" raf bitince açılamayabilir; aynı uç buradan da çağrılır
+      kutu.querySelectorAll('[data-kontrol-coz]').forEach((b) => (b.onclick = () =>
+        gerekceFormu('Gerekçeyle çöz', '', 'Kaydet', async (gerekce) => {
+          await post(`/api/raf-sayim/${id}/kontroller/${b.dataset.kontrolCoz}/coz`, { gerekce });
+          toast(cevir('Kontrol kaydı çözüldü'));
+          await yukle();
+        })));
       const onay = $('#rs-onayla');
       if (onay) onay.onclick = async () => {
         const bekleyen = (await taslaklar()).filter((t) => t.sayim_id === id && !t.kapali).reduce((n, t) => n + C.ozet(t).bekleyen, 0);

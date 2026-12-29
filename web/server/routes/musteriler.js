@@ -289,10 +289,23 @@ router.post('/:id/birlestir', requireRole('admin', 'eczaci'), (req, res) => {
   if (hedefTc && kaynakTc && hedefTc !== kaynakTc) {
     return res.status(409).json({ error: 'İki kartın TC kimlik numarası farklı; aynı kişi olmayabilir' });
   }
+  // Bir müşterinin tek bitmemiş planı olur; iki planın hangisinin süreceğine kullanıcı karar verir
+  const OP = require('../odemePlani');
+  const acikPlan = (m) => OP.musteriPlanlari(m.id).filter((p) => !p.tamamlandi);
+  const [hedefPlan, kaynakPlan] = [acikPlan(hedef), acikPlan(kaynak)];
+  if (hedefPlan.length && kaynakPlan.length) {
+    return res.status(409).json({
+      error: `${hedef.ad_soyad} (#${hedef.id}) ve ${kaynak.ad_soyad} (#${kaynak.id}) kartlarının ikisinde de bitmemiş ödeme planı var. Önce Veresiye Defteri'nde birinin Hesap / Tahsilat penceresinden "Planı İptal Et" ile planını kapatın, sonra kartları birleştirin.`,
+      kod: 'iki_odeme_plani'
+    });
+  }
   const tablolar = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all().map((t) => t.name);
   const tasinan = {};
   db.exec('BEGIN IMMEDIATE');
   try {
+    // Bitmiş plan açık planla (ikisi de bittiyse kalan kartınkiyle) yan yana aktif kalmasın
+    if (!hedefPlan.length && kaynakPlan.length) OP.planlariKapat(hedef.id);
+    else OP.planlariKapat(kaynak.id);
     for (const tablo of tablolar) {
       for (const fk of db.prepare(`PRAGMA foreign_key_list("${tablo}")`).all()) {
         if (fk.table !== 'musteriler') continue;
@@ -302,6 +315,7 @@ router.post('/:id/birlestir', requireRole('admin', 'eczaci'), (req, res) => {
         if (n) tasinan[tablo] = (tasinan[tablo] || 0) + n;
       }
     }
+    for (const p of [...hedefPlan, ...kaynakPlan]) OP.birlesenPlaniKoru(p);
     // Hedefte bos olan alanlar kaynaktan tamamlanir; saglik notlari birlestirilir
     const doldur = ['telefon', 'email', 'tc_no', 'adres', 'dogum_tarihi', 'gebelik_durumu', 'veresiye_limiti', 'grup_id'];
     const alan = {};

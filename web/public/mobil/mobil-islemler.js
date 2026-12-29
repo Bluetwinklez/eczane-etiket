@@ -690,6 +690,7 @@ window.EczamEklenti = (M) => {
 
   // ---------- Musteriler ve veresiye ----------
   let musteriSekme = 'hepsi';
+  let borcListesiniYenile = null; // açık duran borç listesi; tahsilattan sonra yeniden okunur
   async function musterilerEkrani() {
     cerceve(
       'Müşteriler',
@@ -789,17 +790,18 @@ window.EczamEklenti = (M) => {
       ciz();
     });
     daha.onclick = () => ciz(true);
+    borcListesiniYenile = sekme === 'borclu' ? () => liste.isConnected && ciz() : null;
     ciz();
   }
 
   const ODEME_SEKLI_TAHSILAT = { nakit: 'Nakit', kredi_karti: 'Kart', havale: 'Havale/EFT', cek_senet: 'Çek/senet' };
   const tutarSatiri = (etiket, deger) => `<div class="satir"><div class="ad">${etiket}</div><b>${deger}</b></div>`;
 
-  // Onay penceresi: islem basarisiz olursa neden, pencerede okunana kadar kalir
-  function onaySayfasi({ html, onayId, onayMetni, islem, basarili }) {
+  // Onay penceresi: islem basarisiz olursa neden, pencerede okunana kadar kalir. engel: sunucunun reddedecegi islem bastan soylenir
+  function onaySayfasi({ html, onayId, onayMetni, islem, basarili, engel }) {
     const perde = sayfaAc(`${html}
-      <p class="hata-kutu" role="alert" id="${onayId}-mesaj" hidden></p>
-      <div style="display:grid;gap:10px;margin-top:16px"><button type="button" class="hap siyah" id="${onayId}-onayla">${onayMetni}</button>
+      <p class="hata-kutu" role="alert" id="${onayId}-mesaj" ${engel ? '' : 'hidden'}>${engel || ''}</p>
+      <div style="display:grid;gap:10px;margin-top:16px"><button type="button" class="hap siyah" id="${onayId}-onayla" ${engel ? 'disabled' : ''}>${onayMetni}</button>
       <button type="button" class="hap" id="${onayId}-vazgec">Vazgeç</button></div>`);
     const onayla = $(`#${onayId}-onayla`, perde);
     const mesaj = $(`#${onayId}-mesaj`, perde);
@@ -830,7 +832,8 @@ window.EczamEklenti = (M) => {
         ${tutarSatiri('Okunan tutar', tl(tutar))}
         ${tutarSatiri('Ödeme şekli', ODEME_SEKLI_TAHSILAT[odemeTipi])}
         ${tutarSatiri('Şimdiki borç', tl(bakiye))}
-        ${kalan >= 0 ? tutarSatiri('Kalacak borç', tl(kalan)) : tutarSatiri('Borçtan fazla (müşteri alacaklı kalır)', tl(-kalan))}`,
+        ${kalan >= 0 ? tutarSatiri('Kalacak borç', tl(kalan)) : tutarSatiri('Borçtan fazla', tl(-kalan))}`,
+      engel: kalan < 0 ? 'Tahsilat borçtan fazla olamaz. Vazgeçip borç kadar ya da daha az bir tutar girin.' : '',
       islem: () => post(`/api/veresiye/${musteri.id}/tahsilat`, { tutar, odeme_tipi: odemeTipi }),
       basarili: (r) => {
         toast(`Tahsil edildi. Kalan borç: ${tl(r.bakiye)}`);
@@ -897,6 +900,7 @@ window.EczamEklenti = (M) => {
       };
       const yenile = () => {
         perde.remove();
+        borcListesiniYenile?.();
         musteriKarti(id);
       };
       perde.querySelectorAll('[data-geri-al]').forEach((b) => (b.onclick = () => geriAlOnayi(v.hareketler.find((h) => h.id === Number(b.dataset.geriAl)), yenile)));

@@ -1,0 +1,3 @@
+- İki müşteri kartının ikisinde de bitmemiş ödeme planı varsa kartlar birleştirilmiyor, önce birinin planını kapatmanız isteniyor; eski kayıtlarda iki planı kalan müşteride planların ikisi de görünüyor ve bir ödeme iki plana birden sayılmıyor.
+- Kısmi iadede geri alınan puan, iade edilen ürünlerin gerçekten kazandırdığı puana eşit; özel sigortalı satışta büyük "Tahsil edilecek" kutusu hastanın ödeyeceği tutarı gösteriyor, kurum ödemesi alacaktan fazlaysa program soruyor.
+- Telefonda borçtan fazla tahsilat gönderilmeden uyarılıyor, tahsilattan sonra borç listesi yenileniyor ve sayımdaki kontrol kaydı telefondan çözülebiliyor; ürün dosyası önizlemesi satış fiyatı 0 olan ürünleri gösteriyor.

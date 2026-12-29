@@ -1295,6 +1295,10 @@ function onizleUyarilari(tur, tablo, eslestirme, sutunStilleri, haric) {
         else if (p.gecersiz || p.deger === null) ekle(satirNo, alan, r[alan], 'Sayı okunamadı');
         else if (p.deger < 0) ekle(satirNo, alan, r[alan], 'Fiyat negatif olamaz');
         else if (Math.abs(p.deger) > URUN_SINIRLARI.EN_YUKSEK_FIYAT) ekle(satirNo, alan, r[alan], 'Fiyat çok büyük');
+        // Fiyatı olan kayıtlı ürün 0 ile değişmez; yeni ürün 0 TL fiyatla eklenir (kuru çalıştırma onu önceden eklemiş olur)
+        else if (alan === 'satis_fiyati' && kurus(p.deger) === 0 && !(esleyici.mevcutUrunBul(barkodOku(r.barkod).barkod, metin(r.ad, 200)).mevcut?.satis_fiyati > 0)) {
+          ekle(satirNo, alan, r[alan], 'Satış fiyatı 0');
+        }
       }
       const stok = sayiOku(r.stok, { tamSayi: true, sutunStili: sutunStilleri.stok || null });
       if (doluMu(r.stok)) {

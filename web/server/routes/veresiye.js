@@ -32,10 +32,13 @@ router.get('/', (req, res) => {
     )
     .all();
 
-  const planlar = new Map(OP.acikPlanlar().map((p) => [p.musteri_id, p]));
+  const planlar = Map.groupBy(OP.acikPlanlar(), (p) => p.musteri_id);
   const bugun = Date.now();
   const sonuc = rows.map((r) => {
-    const plan = planlar.get(r.id);
+    // Eski kayıtlarda birden çok açık plan olabilir: tutarlar toplanır, en yakın taksit gösterilir
+    const planlari = planlar.get(r.id) || [];
+    const plan = planlari.toSorted((a, b) => a.sonraki_taksit.vade.localeCompare(b.sonraki_taksit.vade))[0];
+    const planToplami = (alan) => yuvarla(planlari.reduce((t, p) => t + p[alan], 0));
     // Son tahsilattan (hic yoksa ilk borctan) bu yana gecen gun: takip onceligi icin
     const referans = r.son_tahsilat || r.ilk_borc;
     const bekleyenGun = referans ? Math.floor((bugun - new Date(referans.replace(' ', 'T') + 'Z')) / 86400000) : 0;
@@ -44,7 +47,7 @@ router.get('/', (req, res) => {
       bekleyen_gun: r.bakiye > 0 ? bekleyenGun : 0,
       limit_asimi: r.veresiye_limiti != null && r.bakiye > r.veresiye_limiti,
       plan: plan
-        ? { id: plan.id, kalan: plan.kalan, geciken_tutar: plan.geciken_tutar, geciken_taksit: plan.geciken_taksit, sonraki_taksit: plan.sonraki_taksit }
+        ? { id: plan.id, kalan: planToplami('kalan'), geciken_tutar: planToplami('geciken_tutar'), geciken_taksit: planToplami('geciken_taksit'), sonraki_taksit: plan.sonraki_taksit }
         : null
     };
   });
@@ -109,8 +112,8 @@ router.get('/:musteriId', (req, res) => {
     if (h.tip !== NAKIT_IADE) yuruyen = yuvarla(yuruyen + (h.tip === 'borc' ? h.tutar : -h.tutar));
     return { ...h, bakiye: yuruyen };
   });
-  const aktif = OP.aktifPlan(musteri.id);
-  res.json({ musteri, bakiye: musteriBakiyesi(musteri.id), hareketler: TG.satirBilgisi(req, detay).reverse(), plan: aktif ? OP.planDurumu(aktif) : null });
+  const planlar = OP.musteriPlanlari(musteri.id);
+  res.json({ musteri, bakiye: musteriBakiyesi(musteri.id), hareketler: TG.satirBilgisi(req, detay).reverse(), plan: planlar.at(-1) || null, planlar });
 });
 
 // Veresiye ekstresi: donem acilisi, hareketler, kapanis. Cari hesap ekraniyla ayni roller gorur.
@@ -148,11 +151,8 @@ router.post('/:musteriId/plan', yonetim, (req, res) => {
     if (musteri.anonimlestirme_tarihi) return res.status(409).json({ error: 'Anonimleştirilen müşteriye plan yapılamaz' });
     const bakiye = musteriBakiyesi(musteri.id);
     if (!(bakiye > 0.001)) return res.status(400).json({ error: 'Müşterinin borcu yok' });
-    const eski = OP.aktifPlan(musteri.id);
-    if (eski) {
-      if (!OP.planDurumu(eski).tamamlandi) return res.status(409).json({ error: 'Müşterinin bitmemiş bir ödeme planı var; önce onu iptal edin' });
-      db.prepare("UPDATE odeme_planlari SET durum = 'iptal', iptal_tarihi = datetime('now') WHERE id = ?").run(eski.id);
-    }
+    if (OP.musteriPlanlari(musteri.id).some((p) => !p.tamamlandi)) return res.status(409).json({ error: 'Müşterinin bitmemiş bir ödeme planı var; önce onu iptal edin' });
+    OP.planlariKapat(musteri.id);
     const g = OP.planGovdesiDenetle(req.body || {}, bakiye);
     if (g.hata) return res.status(400).json({ error: g.hata });
     const sonHareket = db.prepare('SELECT COALESCE(MAX(id), 0) AS id FROM cari_hareketler WHERE musteri_id = ?').get(musteri.id).id;

@@ -162,7 +162,18 @@
           e.preventDefault();
           const f = e.target;
           try {
-            await Api.post(`/api/ozel-sigorta/kurumlar/${k.id}/tahsilat`, { tutar: Number(f.tutar.value), tarih: f.tarih.value, aciklama: f.aciklama.value });
+            const yol = `/api/ozel-sigorta/kurumlar/${k.id}/tahsilat`;
+            const govde = { tutar: Number(f.tutar.value), tarih: f.tarih.value, aciklama: f.aciklama.value, fazla_sor: true };
+            try {
+              await Api.post(yol, govde);
+            } catch (err) {
+              if (err.data?.kod !== 'alacak_asimi') throw err;
+              const soru = WebDil.t('Girilen ödeme {tutar}, kurumun alacağı {alacak}. Ödeme alacaktan {fazla} fazla. Yine de kaydedilsin mi?', {
+                tutar: UI.tl(err.data.tutar), alacak: UI.tl(err.data.alacak), fazla: UI.tl(err.data.fazla)
+              });
+              if (!(await UI.onay(soru, { onayMetni: 'Yine de kaydet', tehlikeli: true }))) return;
+              await Api.post(yol, { ...govde, fazla_onay: true });
+            }
             UI.closeModal(m);
             UI.toast('Ödeme kaydedildi', 'success');
             await yenile(k.id);

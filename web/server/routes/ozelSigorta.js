@@ -122,6 +122,15 @@ router.post('/kurumlar/:id/tahsilat', yonetim, (req, res) => {
   const aciklamaHam = metinOku(b.aciklama);
   if (aciklamaHam === null) return res.status(400).json({ error: 'Açıklama metin olmalı' });
   const aciklama = aciklamaHam ? aciklamaHam.slice(0, 200) : null;
+  // Alacaktan fazlası engellenmez, yalnız sorulur
+  if (b.fazla_sor === true && b.fazla_onay !== true) {
+    const alacak = Math.max(0, OS.alacaklar(req.user.sube_id).find((x) => x.id === k.id)?.alacak || 0);
+    const fazla = y2(tutar - alacak);
+    if (fazla > 0) {
+      const tl = (n) => n.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' TL';
+      return res.status(409).json({ error: `Ödeme (${tl(tutar)}) kurumun alacağından (${tl(alacak)}) ${tl(fazla)} fazla.`, kod: 'alacak_asimi', tutar, alacak, fazla });
+    }
+  }
   const id = db.prepare('INSERT INTO sigorta_tahsilatlari (sube_id, kurum_id, tutar, tarih, aciklama, kullanici_id) VALUES (?, ?, ?, ?, ?, ?)').run(req.user.sube_id, k.id, tutar, tarih, aciklama, req.user.id).lastInsertRowid;
   res.status(201).json(db.prepare('SELECT * FROM sigorta_tahsilatlari WHERE id = ?').get(id));
 });

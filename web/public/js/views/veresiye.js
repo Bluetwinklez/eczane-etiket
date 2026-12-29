@@ -41,31 +41,11 @@
   }
 
   function planBolumu(d, yonetici) {
-    if (d.plan) {
-      const p = d.plan;
-      const satirlar = p.taksitler
-        .map(
-          (t) => `<tr>
-            <td>${t.sira}</td>
-            <td>${UI.tarih(t.vade)}</td>
-            <td class="num">${UI.tl(t.tutar)}</td>
-            <td class="num">${UI.tl(t.odenen)}</td>
-            <td>${TAKSIT_ETIKETI[t.durum] || t.durum}</td>
-          </tr>`
-        )
-        .join('');
-      return `<div class="card" id="plan-bolumu" style="margin:12px 0">
-          <h3 style="margin-bottom:8px">Ödeme Planı — ${p.taksit_sayisi} taksit</h3>
-          <p class="form-ipucu">Plan tutarı ${UI.tl(p.toplam)} · ödenen ${UI.tl(p.odenen)} · kalan ${UI.tl(p.kalan)}${
-            p.geciken_taksit ? ` · <b>${p.geciken_taksit} taksit gecikmiş (${UI.tl(p.geciken_tutar)})</b>` : ''
-          }${p.tamamlandi ? ' · <b>Plan tamamlandı</b>' : ''}</p>
-          <div class="tablo-kaydir"><table>
-            <thead><tr><th>#</th><th>Vade</th><th class="num">Taksit</th><th class="num">Ödenen</th><th>Durum</th></tr></thead>
-            <tbody>${satirlar}</tbody>
-          </table></div>
-          <p class="form-ipucu">Plandan sonra alınan tahsilatlar ve iadeler en eski taksitten başlayarak düşülür.${p.notlar ? ' Not: ' + UI.esc(p.notlar) : ''}</p>
-          ${yonetici ? `<button type="button" class="secondary" data-action="plan-iptal" data-plan="${p.id}">Planı İptal Et</button>` : ''}
-        </div>`;
+    if (d.planlar.length) {
+      const uyari = d.planlar.length > 1
+        ? `<p class="badge warn" style="display:block;white-space:normal">${WebDil.t('Bu müşterinin {n} açık ödeme planı var. Alınan ödeme önce eski plana sayılır; istemediğiniz planı iptal edin.', { n: d.planlar.length })}</p>`
+        : '';
+      return `<div id="plan-bolumu">${uyari}${d.planlar.map((p) => planKarti(p, yonetici)).join('')}</div>`;
     }
     if (!(d.bakiye > 0) || !yonetici) return '';
     return `<form id="plan-form" class="card" style="margin:12px 0">
@@ -79,6 +59,32 @@
         <p class="form-ipucu">Taksitler her ay aynı gün vadelenir; kuruş farkı son taksite eklenir.</p>
         <button type="submit">Planı Oluştur</button>
       </form>`;
+  }
+
+  function planKarti(p, yonetici) {
+    const satirlar = p.taksitler
+      .map(
+        (t) => `<tr>
+          <td>${t.sira}</td>
+          <td>${UI.tarih(t.vade)}</td>
+          <td class="num">${UI.tl(t.tutar)}</td>
+          <td class="num">${UI.tl(t.odenen)}</td>
+          <td>${TAKSIT_ETIKETI[t.durum] || t.durum}</td>
+        </tr>`
+      )
+      .join('');
+    return `<div class="card" style="margin:12px 0">
+        <h3 style="margin-bottom:8px">Ödeme Planı — ${p.taksit_sayisi} taksit</h3>
+        <p class="form-ipucu">Plan tutarı ${UI.tl(p.toplam)} · ödenen ${UI.tl(p.odenen)} · kalan ${UI.tl(p.kalan)}${
+          p.geciken_taksit ? ` · <b>${p.geciken_taksit} taksit gecikmiş (${UI.tl(p.geciken_tutar)})</b>` : ''
+        }${p.tamamlandi ? ' · <b>Plan tamamlandı</b>' : ''}</p>
+        <div class="tablo-kaydir"><table>
+          <thead><tr><th>#</th><th>Vade</th><th class="num">Taksit</th><th class="num">Ödenen</th><th>Durum</th></tr></thead>
+          <tbody>${satirlar}</tbody>
+        </table></div>
+        <p class="form-ipucu">Plandan sonra alınan tahsilatlar ve iadeler en eski taksitten başlayarak düşülür.${p.notlar ? ' Not: ' + UI.esc(p.notlar) : ''}</p>
+        ${yonetici ? `<button type="button" class="secondary" data-action="plan-iptal" data-plan="${p.id}">Planı İptal Et</button>` : ''}
+      </div>`;
   }
 
   function gecikmeRozeti(m) {
@@ -211,8 +217,7 @@
         }
       }));
     }
-    const iptalBtn = modal.querySelector('[data-action="plan-iptal"]');
-    if (iptalBtn) {
+    for (const iptalBtn of modal.querySelectorAll('[data-action="plan-iptal"]')) {
       iptalBtn.addEventListener('click', UI.kilitli(async () => {
         if (!(await UI.onay('Ödeme planı iptal edilsin mi? Müşterinin borcu değişmez.', { onayMetni: 'Planı iptal et', tehlikeli: true }))) return;
         try {

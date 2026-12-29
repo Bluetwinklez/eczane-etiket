@@ -30,20 +30,40 @@ function taksitleriBol(toplam, sayi, ilkVade) {
 // - Geri alınmamış tahsilat. Plan yapılırken hesapta geçerli olan çek sonradan karşılıksız çıkıp yeniden portföye alınırsa
 //   yeni satırı ödeme sayılmaz, yalnız eski durumu geri getirir; plan yapılırken karşılıksız olan çek ise borcu gerçekten azaltır.
 // - İade ve satış iptali, satışın borcu plandan önce yazılmışsa. Sonraki satışın iadesi yalnız kendi borcunu kapatır.
+function planHareketleri(plan) {
+  return db
+    .prepare(
+      `SELECT c.id, c.tutar, c.tarih FROM cari_hareketler c
+       WHERE c.musteri_id = ?1 AND c.id > ?2 AND (
+         (${gecerliTahsilat('c')} AND NOT EXISTS (SELECT 1 FROM cari_hareketler e
+           WHERE e.cek_senet_id = c.cek_senet_id AND e.musteri_id = c.musteri_id AND e.tip = 'tahsilat' AND e.id <= ?2
+             AND NOT EXISTS (SELECT 1 FROM cari_hareketler t WHERE t.ters_hareket_id = e.id AND t.id <= ?2)))
+         OR (c.tip = 'iade' AND NOT EXISTS (SELECT 1 FROM cari_hareketler s
+           WHERE s.musteri_id = c.musteri_id AND s.satis_id = c.satis_id AND s.tip = 'borc' AND s.id > ?2)))
+       ORDER BY c.id`
+    )
+    .all(plan.musteri_id, plan.baslangic_hareket_id);
+}
+
+// Eskiden kartlar birleştirilirken bir müşteride aynı anda iki aktif plan kalabiliyordu. Bu kayıtlarda bir ödeme yalnız
+// bir plana sayılır: önce eski plan dolar, artan yeni plana geçer. Eski plan sonradan iptal edilse de iptale kadar
+// aldığı ödeme onda kalır. Tek planlı müşteride (plan, öncekinin iptalinden sonra kurulur) hiçbir şey değişmez.
 function planOdenen(plan) {
-  return y2(
-    db
-      .prepare(
-        `SELECT COALESCE(SUM(c.tutar), 0) AS t FROM cari_hareketler c
-         WHERE c.musteri_id = ?1 AND c.id > ?2 AND (
-           (${gecerliTahsilat('c')} AND NOT EXISTS (SELECT 1 FROM cari_hareketler e
-             WHERE e.cek_senet_id = c.cek_senet_id AND e.musteri_id = c.musteri_id AND e.tip = 'tahsilat' AND e.id <= ?2
-               AND NOT EXISTS (SELECT 1 FROM cari_hareketler t WHERE t.ters_hareket_id = e.id AND t.id <= ?2)))
-           OR (c.tip = 'iade' AND NOT EXISTS (SELECT 1 FROM cari_hareketler s
-             WHERE s.musteri_id = c.musteri_id AND s.satis_id = c.satis_id AND s.tip = 'borc' AND s.id > ?2)))`
-      )
-      .get(plan.musteri_id, plan.baslangic_hareket_id).t
-  );
+  const eskiler = db
+    .prepare("SELECT * FROM odeme_planlari WHERE musteri_id = ? AND id < ? AND (durum = 'aktif' OR iptal_tarihi > ?) ORDER BY id")
+    .all(plan.musteri_id, plan.id, plan.olusturma);
+  const ayrilan = new Map();
+  const kurus = (h) => Math.round(h.tutar * 100) - (ayrilan.get(h.id) || 0);
+  for (const eski of eskiler) {
+    let bos = Math.round(eski.toplam * 100);
+    for (const h of planHareketleri(eski)) {
+      if (eski.durum !== 'aktif' && h.tarih > eski.iptal_tarihi) continue;
+      const pay = Math.min(bos, kurus(h));
+      ayrilan.set(h.id, (ayrilan.get(h.id) || 0) + pay);
+      bos -= pay;
+    }
+  }
+  return planHareketleri(plan).reduce((t, h) => t + kurus(h), 0) / 100;
 }
 
 // Planin taksitlerine odenen tutari en eskiden dagitir ve ozet cikarir
@@ -81,8 +101,29 @@ function planDurumu(plan, bugun = yerelGun()) {
   };
 }
 
-function aktifPlan(musteriId) {
-  return db.prepare("SELECT * FROM odeme_planlari WHERE musteri_id = ? AND durum = 'aktif' ORDER BY id DESC LIMIT 1").get(musteriId);
+// Müşterinin gösterilecek planları (durumlarıyla): bitmemiş bütün planlar; hepsi bittiyse yalnız sonuncusu
+function musteriPlanlari(musteriId) {
+  const aktifler = db.prepare("SELECT * FROM odeme_planlari WHERE musteri_id = ? AND durum = 'aktif' ORDER BY id").all(musteriId).map((p) => planDurumu(p));
+  const acik = aktifler.filter((p) => !p.tamamlandi);
+  return acik.length ? acik : aktifler.slice(-1);
+}
+
+const planlariKapat = (musteriId) =>
+  db.prepare("UPDATE odeme_planlari SET durum = 'iptal', iptal_tarihi = datetime('now') WHERE musteri_id = ? AND durum = 'aktif'").run(musteriId);
+
+// Kart birleştirmede hareketler tek kartta toplanır; öbür kartın eski ödemesi plana sayılmasın diye plan kalan tutarıyla
+// sürer: ödenmiş taksitler çıkar, bundan sonraki hareketler sayılır. onceki: planın birleştirmeden önceki durumu.
+function birlesenPlaniKoru(onceki) {
+  const plan = db.prepare('SELECT * FROM odeme_planlari WHERE id = ?').get(onceki.id);
+  if (Math.abs(planDurumu(plan).odenen - onceki.odenen) < 0.001) return;
+  const sonHareket = db.prepare('SELECT COALESCE(MAX(id), 0) AS id FROM cari_hareketler WHERE musteri_id = ?').get(plan.musteri_id).id;
+  const not = onceki.odenen > 0 ? `Kart birleştirilirken ödenmiş ${onceki.odenen.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} TL plandan düşüldü.` : null;
+  db.prepare('UPDATE odeme_planlari SET toplam = ?, baslangic_hareket_id = ?, notlar = ? WHERE id = ?')
+    .run(onceki.kalan, sonHareket, [plan.notlar, not].filter(Boolean).join(' ') || null, plan.id);
+  for (const t of onceki.taksitler) {
+    if (t.durum === 'odendi') db.prepare('DELETE FROM odeme_plani_taksitleri WHERE plan_id = ? AND sira = ?').run(plan.id, t.sira);
+    else if (t.odenen > 0) db.prepare('UPDATE odeme_plani_taksitleri SET tutar = ? WHERE plan_id = ? AND sira = ?').run(t.kalan, plan.id, t.sira);
+  }
 }
 
 // Aktif ve henuz bitmemis planlar
@@ -111,4 +152,4 @@ function planGovdesiDenetle(b, bakiye) {
   return { sayi, ilkVade, toplam, notlar };
 }
 
-module.exports = { ayEkle, taksitleriBol, planDurumu, aktifPlan, acikPlanlar, planGovdesiDenetle };
+module.exports = { ayEkle, taksitleriBol, planDurumu, musteriPlanlari, planlariKapat, birlesenPlaniKoru, acikPlanlar, planGovdesiDenetle };

@@ -78,6 +78,7 @@ module.exports = defineConfig({
       'donem-kilidi.spec.js',
       'hediye-ceki.spec.js',
       'doviz-ozel-sigorta.spec.js',
+      'genel-tarama-4.spec.js',
       'banka-mutabakati.spec.js',
       'banka-kayit.spec.js',
       'uts-defteri.spec.js',
@@ -134,6 +135,7 @@ module.exports = defineConfig({
     { name: 'iPhone 13', testMatch: [
       'mobil.spec.js',
       'telefon-tahsilat.spec.js',
+      'genel-tarama-4-mobil.spec.js',
       'telefon-faturalar.spec.js',
       'telefon-fatura-birim.spec.js',
       'telefon-fatura-ekran-3.spec.js',

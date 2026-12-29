@@ -91,7 +91,7 @@ function tamamlamaEngelleri(sayimId) {
       kod: 'KONTROL_COZULMEDI',
       adet: acikKontroller.length,
       turler: [...new Set(acikKontroller.map((k) => k.tur))],
-      mesaj: `${acikKontroller.length} adet çözülmemiş kontrol kaydı var. Stok onayından önce inceleyip çözün.`
+      mesaj: `${acikKontroller.length} adet çözülmemiş kontrol kaydı var. Stok onayından önce inceleyip “Gerekçeyle çöz” düğmesiyle çözün.`
     });
   }
 
