@@ -1666,6 +1666,7 @@ const WebDil = (() => {
     "Nakit iade": "Cash refund",
     "Veresiyeden Nakit Verilen": "Cash Given for Credit Sales",
     "Veresiye iadesinde nakit geri verilen": "Cash given back for credit sale returns",
+    "Veresiye (iadede verilen nakit dahil)": "On account (incl. cash given back on returns)",
     "Borcu ödenmiş veresiye satışların iadesinde kasadan verilen {tutar} beklenen nakitten düşüldü.": "{tutar} given from the till for returns of already paid credit sales was taken off the expected cash.",
     "İade Öncesi Ciro": "Revenue before Returns",
     "İade Öncesi Brüt Kâr": "Gross Profit before Returns",

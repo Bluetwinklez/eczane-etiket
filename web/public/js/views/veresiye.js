@@ -301,9 +301,20 @@
         return rakam.length >= 3 && /^[\d\s()+./-]+$/.test(q) && String(telefon || '').replace(/\D/g, '').includes(rakam);
       };
 
+      // Ad ve numara birlikte ("şükrü 0532"): numara kayıttaki yazılışıyla, tam numara her yazılışla
+      const ikisiUyar = (m, q) => {
+        const numara = (k) => /^[\d()+./-]+$/.test(k);
+        const kelimeler = q.split(/\s+/);
+        const adlar = kelimeler.filter((k) => !numara(k));
+        const parca = kelimeler.filter(numara).join(' ');
+        const rakam = parca.replace(/\D/g, '').length;
+        if (!adlar.length || rakam < 3 || !adUyar(m.ad_soyad, adlar.join(' '))) return false;
+        return String(m.telefon || '').includes(parca) || (rakam >= 10 && telefonUyar(m.telefon, parca));
+      };
+
       const ciz = () => {
         const q = container.querySelector('#veresiye-ara').value.trim();
-        const liste = veri.musteriler.filter((m) => adUyar(m.ad_soyad, q) || telefonUyar(m.telefon, q));
+        const liste = veri.musteriler.filter((m) => adUyar(m.ad_soyad, q) || telefonUyar(m.telefon, q) || ikisiUyar(m, q));
         container.querySelector('#veresiye-tbody').innerHTML = liste.length
           ? liste
               .map(

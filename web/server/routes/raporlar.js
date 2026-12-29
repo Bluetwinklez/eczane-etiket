@@ -85,11 +85,14 @@ function cikisYap(req, res, filename, title, rows, columns) {
 router.get('/satis', (req, res) => {
   const subeId = resolveSubeId(req, req.query.sube_id);
   const periyot = req.query.periyot || 'gunluk';
-  const grup = periyot === 'aylik' ? '%Y-%m' : periyot === 'haftalik' ? '%Y-W%W' : '%Y-%m-%d';
+  const gun = (...ek) => `date(sa.tarih, '${sqlSaatFarki()}'${ek.map((e) => `, '${e}'`).join('')})`;
+  // Hafta pazartesiden pazara tarih aralığıyla adlandırılır: yıl içinde sayılan hafta numarası yılbaşı haftasını ikiye böler
+  const donem = periyot === 'haftalik' ? `${gun('weekday 0', '-6 days')} || ' – ' || ${gun('weekday 0')}`
+    : `strftime('${periyot === 'aylik' ? '%Y-%m' : '%Y-%m-%d'}', sa.tarih, '${sqlSaatFarki()}')`;
   const { kosul, params } = tarihFiltresi(req.query.baslangic, req.query.bitis);
 
   let sql = `
-    SELECT strftime('${grup}', sa.tarih, '${sqlSaatFarki()}') AS donem, COUNT(*) AS satis_adedi, SUM(sa.toplam_tutar) AS toplam_ciro
+    SELECT ${donem} AS donem, COUNT(*) AS satis_adedi, SUM(sa.toplam_tutar) AS toplam_ciro
     FROM satislar sa
     WHERE 1=1 ${kosul}
   `;

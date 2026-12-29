@@ -246,7 +246,9 @@ function okumaAnla(user, metin, onceki = []) {
     }
   }
   // 90 günden eski ya da uzun satış soruları ayrı araçtan okunur.
-  if (donem && !donem.ileri && /\b(?:sat|ciro|kazan)\w*/.test(d) && (donem.yazili || donem.baslangic < gunEkle(yerelGun(), -89)) && !/kar\b/.test(d)) return { ad: 'satis.uzun-donem', girdi: aralik(donem), once: true };
+  const satisSorusu = donem && !donem.ileri && /\b(?:sat|ciro|kazan)\w*/.test(d) && !/kar\b/.test(d);
+  const uzunDonem = () => ({ ad: 'satis.uzun-donem', girdi: aralik(donem), once: true });
+  if (satisSorusu && (donem.yazili || donem.baslangic < gunEkle(yerelGun(), -89))) return uzunDonem();
 
   const uyan = [...GENIS.values()].filter((t) => t.anla?.test(tamD) && (!t.kosul || t.kosul(donem)));
   for (const t of uyan.sort((a, b) => agirlik(b, tamD) - agirlik(a, tamD))) {
@@ -273,7 +275,8 @@ function okumaAnla(user, metin, onceki = []) {
     if ((t.zorunlu ?? []).some((a) => girdi[a] === undefined) || t.musteri || t.sorgu === 'zorunlu') continue;
     return { ad: t.ad, girdi, etiket: donem?.etiket, once: !ESKI_ONCE.has(t.ad) };
   }
-  return null;
+  // Adıyla söylenen yıl ("bu yıl", "2027") ocak-martta 90 günden kısadır: başka araç karşılamazsa yine uzun dönemden okunur.
+  return satisSorusu && /^20\d\d$/.test(donem.etiket) ? uzunDonem() : null;
 }
 
 const aralik = ({ baslangic, bitis }) => ({ baslangic, bitis });

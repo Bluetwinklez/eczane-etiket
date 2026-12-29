@@ -6,13 +6,18 @@ const pdfSinifi = () => (PDFDocument ??= require('pdfkit'));
 
 const VARSAYILAN_CSV_PARCA_SATIRI = 500;
 
+// Excel formulu gibi baslayan hucre (bastaki bosluk ve tirnak da atlanir); sayilar formul sayilmaz
+const formulGibi = (text) => /^[\s"']*[=+\-@\t\r]/.test(text) && !/^[+-]?\d+([.,]\d+)?$/.test(text);
+// csvHucre'nin formule karsi ekledigi kesme isaretini geri alir (kendi ciktimiz ice aktarilirken)
+const formulKorumasiniKaldir = (text) => (text.startsWith("'") && formulGibi(text.slice(1)) ? text.slice(1) : text);
+
 function csvHucre(value) {
-  let text = value == null ? '' : String(value).replace(/;/g, ',');
+  let text = value == null ? '' : String(value);
   // Excel formul enjeksiyonu: =, +, -, @ ile baslayan METIN hucreleri formul olarak calismasin
   // (sayilar ve negatif tutarlar oldugu gibi kalir)
   // Bastaki bosluk ve tirnak da atlanir: "=1+1" gibi tirnakli deger de formul sayilmasin
-  if (typeof value === 'string' && /^[\s"']*[=+\-@\t\r]/.test(text) && !/^[+-]?\d+([.,]\d+)?$/.test(text)) text = "'" + text;
-  return /["\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+  if (typeof value === 'string' && formulGibi(text)) text = "'" + text;
+  return /[;"\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
 
 function csvSatir(row, columns) {
@@ -186,4 +191,4 @@ function pdfAkisi(title, rows, columns) {
   return doc;
 }
 
-module.exports = { toCsv, csvParcalari, csvTamponu, sendCsv, sendPdf, pdfOlustur, pdfAkisi, rafKarekodCizimi, rafEtiketiPdfIndir };
+module.exports = { formulKorumasiniKaldir, toCsv, csvParcalari, csvTamponu, sendCsv, sendPdf, pdfOlustur, pdfAkisi, rafKarekodCizimi, rafEtiketiPdfIndir };

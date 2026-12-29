@@ -32,10 +32,12 @@ const basKodsuz = (alan) => `CASE WHEN ${alan} LIKE '90%' THEN substr(${alan}, 3
 function musteriAramaKosulu(aranan, { tcArama = false } = {}) {
   const q = String(aranan).trim();
   const kelimeler = q.split(/\s+/);
-  const kosullar = [`(${kelimeler.map(() => 'm.ad_soyad GLOB ?').join(' AND ')})`, 'instr(m.telefon, ?) > 0'];
+  const adKosulu = (liste) => `(${liste.map(() => 'm.ad_soyad GLOB ?').join(' AND ')})`;
+  const kosullar = [adKosulu(kelimeler), 'instr(m.telefon, ?) > 0'];
   const degerler = [...kelimeler.map(globKalibi), q];
-  const rakamlar = q.replace(/\D/g, '');
-  if (rakamlar.length >= 3 && /^[\d\s()+./-]+$/.test(q)) {
+  const telefonKosulu = (sorgu) => {
+    const rakamlar = sorgu.replace(/\D/g, '');
+    if (rakamlar.length < 3 || !/^[\d\s()+./-]+$/.test(sorgu)) return null;
     const telefon = sqlRakamlar('m.telefon');
     const alt = [`instr(${telefon}, ?) > 0`];
     const altDegerler = [rakamlar];
@@ -46,8 +48,22 @@ function musteriAramaKosulu(aranan, { tcArama = false } = {}) {
       altDegerler.push(govde);
     }
     // Ön eleme (hız): rakamları bu sırayla içermeyen numarada ayraç atmaya gerek yoktur
-    kosullar.push(`(m.telefon GLOB ? AND (${alt.join(' OR ')}))`);
-    degerler.push(`*${[...(govde || rakamlar)].join('*')}*`, ...altDegerler);
+    return { sql: `(m.telefon GLOB ? AND (${alt.join(' OR ')}))`, degerler: [`*${[...(govde || rakamlar)].join('*')}*`, ...altDegerler] };
+  };
+  const telefon = telefonKosulu(q);
+  if (telefon) {
+    kosullar.push(telefon.sql);
+    degerler.push(...telefon.degerler);
+  }
+  // Ad ve numara birlikte ("şükrü 0532"): numara kayıttaki yazılışıyla aranır; tam numara (10+ rakam) her yazılışla
+  const numara = (k) => /^[\d()+./-]+$/.test(k);
+  const adlar = kelimeler.filter((k) => !numara(k));
+  const parca = kelimeler.filter(numara).join(' ');
+  const rakamSayisi = parca.replace(/\D/g, '').length;
+  if (adlar.length && rakamSayisi >= 3) {
+    const tam = rakamSayisi >= 10 ? telefonKosulu(parca) : null;
+    kosullar.push(`(${adKosulu(adlar)} AND (instr(m.telefon, ?) > 0${tam ? ` OR ${tam.sql}` : ''}))`);
+    degerler.push(...adlar.map(globKalibi), parca, ...(tam?.degerler || []));
   }
   if (tcArama) {
     kosullar.push('instr(m.tc_no, ?) > 0');
