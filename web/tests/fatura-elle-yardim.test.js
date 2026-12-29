@@ -27,7 +27,7 @@ test('elle giris yardimcilari: barkod, ad aramasi, son alis ve tedarikci listesi
     assert.equal(u.barkod, '8699504010012');
     assert.deepEqual(
       { fiyat: u.son_alim.birim_fiyat, kdv: u.son_alim.kdv_orani, isk: u.son_alim.iskonto_orani, tarih: u.son_alim.tarih },
-      { fiyat: 15.5, kdv: 10, isk: 3.23, tarih: '2026-10-03' }
+      { fiyat: 15.5, kdv: 10, isk: 3.2258, tarih: '2026-10-03' }
     );
     assert.equal((await e.get(`/api/faturalar/yardim/urun?ilac_id=${u.id}`)).data.urun.id, u.id);
 

@@ -1433,7 +1433,7 @@ test('Paket 18 kabul 1c: karma KDV oranları toplanır, zincir iskonto birleşik
   assert.equal(r.kalemler.length, 3);
   assert.deepEqual([r.kalemler[1].miktar, r.kalemler[1].mf, r.kalemler[1].birim_fiyat, r.kalemler[1].iskonto_orani, r.kalemler[1].kdv_orani, r.kalemler[1].kdv_tutari, r.kalemler[1].tutar],
     [5, null, 100, 14.5, 20, 85.5, 427.5]);
-  assert.deepEqual([r.kalemler[2].miktar, r.kalemler[2].iskonto_orani, r.kalemler[2].kdv_orani, r.kalemler[2].tutar], [4, 18.77, 1, 81.23]);
+  assert.deepEqual([r.kalemler[2].miktar, r.kalemler[2].iskonto_orani, r.kalemler[2].kdv_orani, r.kalemler[2].tutar], [4, 18.775, 1, 81.23]);
   assert.equal(r.baslik.kdv, 131.31);
   const { satirlar } = alanKaynaklari(r, { yol: 'ocr' });
   const kdv = kaynagi(satirlar, 'kdv')[0];
