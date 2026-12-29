@@ -379,14 +379,14 @@
                 ${x.veresiye_nakit_iade ? `<tr><td>${WebDil.t('Veresiye iadesinde nakit geri verilen')}</td><td class="num">-${UI.tl(x.veresiye_nakit_iade)}</td></tr>` : ''}
                 ${x.iptal_adedi > 0 ? `<tr><td>${WebDil.t('İptal edilen satış')} (${x.iptal_adedi}) — ${WebDil.t('tutarlara dahil değil')}</td><td class="num">${UI.tl(x.iptal_tutari)}</td></tr>` : ''}
                 <tr><td>Kasa giriş / çıkış</td><td class="num">${UI.tl(x.kasa_giris)} / ${UI.tl(x.kasa_cikis)}</td></tr>
-                <tr><td><b>Toplam ciro</b></td><td class="num"><b>${UI.tl(x.toplam)}</b></td></tr>
+                <tr><td><b>Toplam ciro (iadeler düşülmüş)</b></td><td class="num"><b>${UI.tl(x.toplam)}</b></td></tr>
               </tbody></table>
               <h3 style="margin-top:16px">Saatlik</h3>
-              <table><thead><tr><th>Saat</th><th class="num">Satış</th><th class="num">Ciro</th></tr></thead><tbody>
+              <table><thead><tr><th>Saat</th><th class="num">Satış</th><th class="num">Ciro (iade öncesi)</th></tr></thead><tbody>
                 ${x.saatlik.map((r) => `<tr><td>${String(r.saat).padStart(2, '0')}:00</td><td class="num">${r.adet}</td><td class="num">${UI.tl(r.ciro)}</td></tr>`).join('') || '<tr><td colspan="3" class="empty-state">Satış yok</td></tr>'}
               </tbody></table>
               <h3 style="margin-top:16px">Personel</h3>
-              <table><thead><tr><th>Personel</th><th class="num">Satış</th><th class="num">Ciro</th></tr></thead><tbody>
+              <table><thead><tr><th>Personel</th><th class="num">Satış</th><th class="num">Ciro (iade öncesi)</th></tr></thead><tbody>
                 ${x.personel.map((r) => `<tr><td>${UI.esc(r.personel || '-')}</td><td class="num">${r.adet}</td><td class="num">${UI.tl(r.ciro)}</td></tr>`).join('') || '<tr><td colspan="3" class="empty-state">Satış yok</td></tr>'}
               </tbody></table>
             </div>

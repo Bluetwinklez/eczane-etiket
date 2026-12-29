@@ -82,7 +82,8 @@ test('müşteri araması Türkçe harfsiz yazımı, ters kelime sırasını ve t
   assert.ok((await bul('ogut')).includes(ogut));
   assert.ok((await bul('05447654321')).includes(ogut));
   assert.deepEqual(await bul('sukru caglar'), [], 'yazılan her kelime adda geçmeli');
-  assert.deepEqual(await bul('sukru 0532111'), []);
+  assert.deepEqual(await bul('sukru 0532111'), [sukru], 'numaranın parçası kayıttaki boşluktan bağımsız aranır');
+  assert.deepEqual(await bul('sukru 0533222'), [], 'ad ve numara aynı kişide olmalı');
   assert.deepEqual(await bul('zzz 532'), [], 'ad araması telefona bakmaz');
   assert.deepEqual(await bul('%'), []);
   assert.deepEqual(await bul('_'), []);

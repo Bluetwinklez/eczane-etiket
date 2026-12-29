@@ -2163,6 +2163,8 @@ const WebDil = (() => {
     "Nakit (kasada olması gereken)": "Cash (expected in till)",
     "Kasa giriş / çıkış": "Cash in / out",
     "Toplam ciro": "Total turnover",
+    "Toplam ciro (iadeler düşülmüş)": "Total turnover (after returns)",
+    "Ciro (iade öncesi)": "Turnover (before returns)",
     "Saatlik": "Hourly",
     "Satış yok": "No sales",
     "örn. Bozuk para, kargo ödemesi": "e.g. coins, courier payment",

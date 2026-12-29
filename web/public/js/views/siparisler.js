@@ -236,7 +236,7 @@
               .map(
                 (g, gi) => `<div class="card" style="margin:0 0 10px" data-grup="${esc(gi)}">
               <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><label style="margin:0;flex:1"><input type="checkbox" class="os-grup" data-g="${esc(gi)}" style="width:auto" ${g.tedarikci_id ? 'checked' : ''} /> <b>${UI.esc(g.tedarikci)}</b></label>
-                <select class="os-ted" aria-label="Sipariş deposu" data-g="${esc(gi)}" style="width:auto">${tedSecenek(g.tedarikci_id)}</select><b>${g.tutar == null ? 'Tutar hesaplanmadı' : esc(UI.tl(g.tutar))}</b>
+                <select class="os-ted" aria-label="Sipariş deposu" data-g="${esc(gi)}" style="width:auto">${tedSecenek(g.tedarikci_id)}</select><b class="os-tutar">${g.tutar == null ? 'Tutar hesaplanmadı' : esc(UI.tl(g.tutar))}</b>
                 <button type="button" class="secondary" data-depo-fiyat ${canliDepolar.has(g.tedarikci_id) ? '' : 'hidden'}>Depodan canlı fiyat/stok sor</button></div>
               <div data-depo-sonuc></div>
               <div class="tablo-kaydir"><table><thead><tr><th></th><th>Ürün</th><th class="num">Stok</th><th class="num">Yeter</th><th class="num">Yolda</th><th class="num">Adet</th><th class="num">Birim</th><th>Diğer depolar</th></tr></thead><tbody>
@@ -262,7 +262,26 @@
       const dugme = grup.querySelector('[data-depo-fiyat]');
       const hedef = grup.querySelector('[data-depo-sonuc]');
       const g = v.gruplar[Number(grup.dataset.grup)];
+      const grupKutusu = grup.querySelector('.os-grup');
+      const kutular = [...grup.querySelectorAll('.os-kalem')];
+      const adetler = [...grup.querySelectorAll('.os-adet')];
+      const toplamYaz = () => {
+        if (g.tutar == null) return;
+        const toplam = g.kalemler.reduce((t, k, i) => t + (kutular[i].checked ? (Number(adetler[i].value) || 0) * (k.tahmini_birim_fiyat || 0) : 0), 0);
+        grup.querySelector('.os-tutar').textContent = UI.tl(Math.round(toplam * 100) / 100);
+      };
+      // Depo seçiliyken işaretlenen ürün grubunu da siparişe katar; hiç ürün kalmazsa grup çıkar
+      const grubuIsaretle = () => { grupKutusu.checked = Boolean(secim.value) && kutular.some((x) => x.checked); };
+      grup.addEventListener('input', (e) => { if (e.target.matches('.os-adet')) toplamYaz(); });
+      grup.addEventListener('change', (e) => {
+        if (e.target.matches('.os-kalem')) {
+          if (e.target.checked && secim.value) grupKutusu.checked = true;
+          else if (!kutular.some((x) => x.checked)) grupKutusu.checked = false;
+        }
+        if (e.target.matches('.os-kalem, .os-adet')) toplamYaz();
+      });
       secim.addEventListener('change', () => {
+        if (secim.value) grubuIsaretle();
         dugme.hidden = !canliDepolar.has(Number(secim.value));
         hedef.replaceChildren();
       });

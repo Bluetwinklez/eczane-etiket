@@ -78,7 +78,7 @@ function epostaIcerigi(o) {
     `Hasılat: ${tl(o.brut_hasilat)}${degisim != null ? ` (düne göre ${degisim > 0 ? '+' : ''}${degisim.toLocaleString('tr-TR')}%)` : ''}`,
     `İade: ${tl(o.iade_tutari)}  ·  Net hasılat: ${tl(o.net_hasilat)}`,
     `Brüt kâr: ${tl(o.brut_kar)} (%${o.brut_marj.toLocaleString('tr-TR')})  ·  Gider: ${tl(o.giderler)}  ·  Net kâr: ${tl(o.net_kar)}`,
-    `Kasa: nakit ${tl(o.kasa.nakit)}, kart ${tl(o.kasa.kart)}, SGK ${tl(o.kasa.sgk)}, veresiye ${tl(o.kasa.veresiye)}${o.kasa.veresiye_nakit_iade ? ' (iadede verilen nakit dahil)' : ''}, tahsilat ${tl(o.kasa.tahsilat)}${o.kasa.tahsilat_havale ? ` (havale/EFT ${tl(o.kasa.tahsilat_havale)}, kasaya girmez)` : ''}${o.kasa.tahsilat_cek ? ` (çek/senet ${tl(o.kasa.tahsilat_cek)}, kasaya girmez)` : ''}`,
+    `Kasa: nakit (giriş-çıkış hariç) ${tl(o.kasa.nakit)}, kart ${tl(o.kasa.kart)}, SGK ${tl(o.kasa.sgk)}, veresiye ${tl(o.kasa.veresiye)}${o.kasa.veresiye_nakit_iade ? ' (iadede verilen nakit dahil)' : ''}, tahsilat ${tl(o.kasa.tahsilat)}${o.kasa.tahsilat_havale ? ` (havale/EFT ${tl(o.kasa.tahsilat_havale)}, kasaya girmez)` : ''}${o.kasa.tahsilat_cek ? ` (çek/senet ${tl(o.kasa.tahsilat_cek)}, kasaya girmez)` : ''}`,
     `Çekmecede beklenen nakit: ${tl(o.kasa.beklenen_nakit)}`,
     '',
     'En çok satanlar:',
@@ -97,7 +97,7 @@ function epostaIcerigi(o) {
       <tr><td>Net hasılat</td><td><b>${esc(tl(o.net_hasilat))}</b></td></tr>
       <tr><td>Brüt kâr</td><td>${esc(tl(o.brut_kar))} (%${esc(o.brut_marj.toLocaleString('tr-TR'))})</td></tr>
       <tr><td>Gider / Net kâr</td><td>${esc(tl(o.giderler))} / <b>${esc(tl(o.net_kar))}</b></td></tr>
-      <tr><td>Kasa</td><td>Nakit ${esc(tl(o.kasa.nakit))} · Kart ${esc(tl(o.kasa.kart))} · SGK ${esc(tl(o.kasa.sgk))} · Veresiye ${esc(tl(o.kasa.veresiye))}${o.kasa.veresiye_nakit_iade ? ' (iadede verilen nakit dahil)' : ''}${o.kasa.tahsilat_havale ? ` · Havale/EFT tahsilat ${esc(tl(o.kasa.tahsilat_havale))}` : ''}${o.kasa.tahsilat_cek ? ` · Çek/senet tahsilat ${esc(tl(o.kasa.tahsilat_cek))}` : ''}</td></tr>
+      <tr><td>Kasa</td><td>Nakit (giriş-çıkış hariç) ${esc(tl(o.kasa.nakit))} · Kart ${esc(tl(o.kasa.kart))} · SGK ${esc(tl(o.kasa.sgk))} · Veresiye ${esc(tl(o.kasa.veresiye))}${o.kasa.veresiye_nakit_iade ? ' (iadede verilen nakit dahil)' : ''}${o.kasa.tahsilat_havale ? ` · Havale/EFT tahsilat ${esc(tl(o.kasa.tahsilat_havale))}` : ''}${o.kasa.tahsilat_cek ? ` · Çek/senet tahsilat ${esc(tl(o.kasa.tahsilat_cek))}` : ''}</td></tr>
       <tr><td>Çekmecede beklenen nakit</td><td><b>${esc(tl(o.kasa.beklenen_nakit))}</b></td></tr>
     </table>
     <h3>En çok satanlar</h3>

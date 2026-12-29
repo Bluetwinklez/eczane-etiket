@@ -3,7 +3,7 @@ const { yerelGun, yerelSimdi } = require('../zaman');
 const express = require('express');
 const { servisYaniti, yanitla } = require('../servis');
 const { db } = require('../db');
-const { musteriAramaKosulu } = require('../aramaMetni');
+const { musteriAramaKosulu, sqlTurkceSira } = require('../aramaMetni');
 const { musteriBakiyesi } = require('../cari');
 const sadakat = require('../sadakat');
 const { requireRole } = require('../auth');
@@ -62,9 +62,11 @@ router.get('/', (req, res) => {
   }
   const where = kosullar.length ? 'WHERE ' + kosullar.join(' AND ') : '';
   const puan = 'COALESCE((SELECT SUM(puan) FROM puan_hareketleri p WHERE p.musteri_id = m.id), 0)';
-  const siralar = { ad_ters: 'm.ad_soyad DESC', puan: `${puan} DESC, m.ad_soyad` };
+  // SQLite ikili sıralaması Ç, İ, Ö, Ş'yi Z'den sonraya atar
+  const ad = sqlTurkceSira('m.ad_soyad');
+  const siralar = { ad_ters: `${ad} DESC`, puan: `${puan} DESC, ${ad}` };
   const sira = !secici && typeof req.query.sirala === 'string' && Object.hasOwn(siralar, req.query.sirala)
-    ? siralar[req.query.sirala] : 'm.ad_soyad';
+    ? siralar[req.query.sirala] : ad;
   const kaynak = `FROM musteriler m ${where}`;
   const sirali = `${kaynak} ORDER BY ${sira}, m.id`;
   let idler;

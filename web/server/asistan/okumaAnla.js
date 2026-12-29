@@ -220,6 +220,10 @@ function kalipSoru(user, m, d, donem) {
   return null;
 }
 
+// Yalnız ürün sıralaması: personel, saat, kategori gibi başka bir söz geçiyorsa eşleşmez.
+const SIRALAMA_SOZU = /^(?:en|cok|sat(?:an|ilan|ti|mis)\w*|urun\w*|ilac\w*|ne|neler|nedir|hangi(?:si|leri)?|listele|goster|soyle|biz\w*|tane|liste\w*|\d{1,2}|on|yirmi)$/;
+const urunSiralamasiMi = (d) => /\ben cok\b/.test(d) && /\bsat/.test(d) && temiz(d).split(' ').every((k) => !k || SIRALAMA_SOZU.test(k));
+
 function okumaAnla(user, metin, onceki = []) {
   const m = sayilariCevir(metin).replace(/[?!.]+$/, '');
   const tamD = duzelt(duz(m));
@@ -248,6 +252,11 @@ function okumaAnla(user, metin, onceki = []) {
   // 90 günden eski ya da uzun satış soruları ayrı araçtan okunur.
   const satisSorusu = donem && !donem.ileri && /\b(?:sat|ciro|kazan)\w*/.test(d) && !/kar\b/.test(d);
   const uzunDonem = () => ({ ad: 'satis.uzun-donem', girdi: aralik(donem), once: true });
+  // "bu yıl en çok satan ürün": dönem toplamı değil ürün sıralaması istenir (kısa dönemleri hazır özet karşılar).
+  if (satisSorusu && donem.baslangic === `${yerelGun().slice(0, 4)}-01-01` && /^20\d\d$/.test(donem.etiket) && urunSiralamasiMi(d)) {
+    const adet = Math.min(25, Math.max(1, Number(/\d+/.exec(d)?.[0]) || 10));
+    return { ad: 'satis.en-cok', girdi: { ...aralik(donem), adet }, etiket: donem.etiket, once: true };
+  }
   if (satisSorusu && (donem.yazili || donem.baslangic < gunEkle(yerelGun(), -89))) return uzunDonem();
 
   const uyan = [...GENIS.values()].filter((t) => t.anla?.test(tamD) && (!t.kosul || t.kosul(donem)));

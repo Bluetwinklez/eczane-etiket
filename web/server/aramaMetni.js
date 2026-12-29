@@ -55,15 +55,14 @@ function musteriAramaKosulu(aranan, { tcArama = false } = {}) {
     kosullar.push(telefon.sql);
     degerler.push(...telefon.degerler);
   }
-  // Ad ve numara birlikte ("şükrü 0532"): numara kayıttaki yazılışıyla aranır; tam numara (10+ rakam) her yazılışla
+  // Ad ve numara birlikte ("şükrü 0532"): numaranın parçası da kayıttaki boşluk ve baş kodundan bağımsız aranır
   const numara = (k) => /^[\d()+./-]+$/.test(k);
   const adlar = kelimeler.filter((k) => !numara(k));
   const parca = kelimeler.filter(numara).join(' ');
-  const rakamSayisi = parca.replace(/\D/g, '').length;
-  if (adlar.length && rakamSayisi >= 3) {
-    const tam = rakamSayisi >= 10 ? telefonKosulu(parca) : null;
-    kosullar.push(`(${adKosulu(adlar)} AND (instr(m.telefon, ?) > 0${tam ? ` OR ${tam.sql}` : ''}))`);
-    degerler.push(...adlar.map(globKalibi), parca, ...(tam?.degerler || []));
+  const numarali = adlar.length ? telefonKosulu(parca) : null;
+  if (numarali) {
+    kosullar.push(`(${adKosulu(adlar)} AND (instr(m.telefon, ?) > 0 OR ${numarali.sql}))`);
+    degerler.push(...adlar.map(globKalibi), parca, ...numarali.degerler);
   }
   if (tcArama) {
     kosullar.push('instr(m.tc_no, ?) > 0');

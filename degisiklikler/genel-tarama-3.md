@@ -1,0 +1,3 @@
+- Müşteri aramada ad ile telefonun bir parçası, numara boşluklu ya da +90 ile kayıtlı olsa da bulunuyor; ada göre sıralama Türk alfabesine uyuyor.
+- Otomatik sipariş listesinde depo seçince grup işaretleniyor ve grup toplamı adetle birlikte güncelleniyor; asistan "bu yıl en çok satan ürün" sorusuna ürün listesi veriyor.
+- Telefondaki kasa ekranlarında ve X raporunda birbirine benzeyen rakamların etiketi neyi içerdiğini söylüyor.

@@ -1,5 +1,6 @@
 const express = require('express');
 const { db } = require('../db');
+const { sqlTurkceSira } = require('../aramaMetni');
 const { subeErisimi } = require('../subeErisim');
 const { TAHSILAT_ODEMELERI, cariHareketEkle } = require('../cari');
 const { grupBakiyeKalemleri } = require('../musteriGrubu');
@@ -39,7 +40,7 @@ router.post('/', (req, res) => {
 
 router.get('/:id', (req, res) => {
   const g = req.grup;
-  const uyeler = db.prepare('SELECT id, ad_soyad FROM musteriler WHERE grup_id = ? AND anonimlestirme_tarihi IS NULL ORDER BY ad_soyad, id').all(g.id);
+  const uyeler = db.prepare('SELECT id, ad_soyad FROM musteriler WHERE grup_id = ? AND anonimlestirme_tarihi IS NULL ORDER BY ' + sqlTurkceSira('ad_soyad') + ', id').all(g.id);
   const bakiyeler = new Map();
   for (const k of grupBakiyeKalemleri(g.id, g.sube_id)) bakiyeler.set(k.musteri_id, (bakiyeler.get(k.musteri_id) || 0) + k.kurus);
   res.json({ ...g, uyeler: uyeler.map((u) => ({ ...u, bakiye: (bakiyeler.get(u.id) || 0) / 100 })),
