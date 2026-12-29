@@ -2975,7 +2975,9 @@ test('Mobil Fatura Tara doğrulanmış 10+2 kutuyu mal kabul üzerinden stoğa e
   await expect(page.locator('#ft-otomatik-stok')).toBeChecked();
   const resim = await page.evaluate(() => {
     const c = globalThis.document.createElement('canvas');
-    c.width = c.height = 200;
+    // Gerçek telefon fotoğrafı boyu: küçük resimde numara ve tarih kontrole düşer, fatura kendiliğinden stoğa girmez
+    c.width = 1080;
+    c.height = 1440;
     c.getContext('2d').fillText('Stok testi', 10, 50);
     globalThis.FaturaOCR = { oku: async () => `DENEME ECZA DEPOSU
 VKN: 1234567890
