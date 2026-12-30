@@ -146,7 +146,7 @@ function metindenOdemeSekli(metin, toplam = null) {
   if (satirlar.length) {
     const enGec = satirlar.reduce((a, b) => (b.vade > a.vade ? b : a));
     const r = sonuc({ odeme_sekli: 'vadeli', vade: enGec.vade }, enGec.x);
-    return satirlar.length > 1 ? { ...r, dayanak: `${r.dayanak} (${satirlar.length} satır vadesinin en geçi)` } : r;
+    return satirlar.length > 1 ? { ...r, vadeler: satirlar.map((s) => s.vade), dayanak: `${r.dayanak} (${satirlar.length} satır vadesinin en geçi)` } : r;
   }
   // Vade etiketi ve geçerli gün/ay var, yalnız yıl OCR'da bozuk ("18 03 7027"): vadeli; tarih başlıktaki (düzeltilmiş) vadeden
   const yiliBozuk = vadeEslesmeleri.find((x) => {
@@ -252,7 +252,10 @@ function odemeSekliBelirle({ ubl = null, metin = null, tarih = null, belge_vades
   const elle = gecerliGun(kullaniciVadesi) ? kullaniciVadesi : null;
   // Metindeki vade fatura gününden önce ya da iki yıldan uzaksa (OCR bozukluğu) başlıktaki vade önce gelir
   const ocrVade = kaynak === 'ocr' && bulgu.vade && (!fTarih || (bulgu.vade >= fTarih && bulgu.vade <= gunEkle(fTarih, 731))) ? bulgu.vade : null;
-  let vade = elle || ocrVade || belgeVade || bulgu.vade || null;
+  // Taksitli fişte okuyucu ilk ödeme gününü yazar; aynı satırlardan bulunan en geç gün onun yerine geçmez
+  const taksitVadesi = ocrVade && belgeVade && belgeVade < ocrVade && bulgu.vadeler?.includes(belgeVade) ? belgeVade : null;
+  if (taksitVadesi) bulgu.dayanak = `Faturada ${bulgu.vadeler.length} ödeme günü yazıyor; en erkeni alındı`;
+  let vade = elle || taksitVadesi || ocrVade || belgeVade || bulgu.vade || null;
   if (!vade && fTarih) {
     if (bulgu.odeme_sekli === 'pesin') vade = fTarih;
     else if (bulgu.odeme_sekli === 'haftalik') {
@@ -262,7 +265,7 @@ function odemeSekliBelirle({ ubl = null, metin = null, tarih = null, belge_vades
     else if (bulgu.ay_sonu) vade = aySonu(fTarih);
     else if (vadeGunuGecerli(Number(ted.vade_gun ?? NaN))) vade = gunEkle(fTarih, Number(ted.vade_gun));
   }
-  return { odeme_sekli: bulgu.odeme_sekli, kaynak, dayanak: bulgu.dayanak.slice(0, 120), vade_tarihi: vade, arac: bulgu.arac || null };
+  return { odeme_sekli: bulgu.odeme_sekli, kaynak, dayanak: bulgu.dayanak.slice(0, 120), vade_tarihi: vade, arac: bulgu.arac || null, vade_belgede: Boolean(vade && vade === (taksitVadesi || ocrVade || bulgu.vade)) };
 }
 
 module.exports = {

@@ -349,6 +349,8 @@ body:has(#content :is(#fa-form, .ayar-duzen)) #content { overflow: visible; }
 .kabuk .content #fa-kalemler .fa-bag button { min-height: 24px; padding: 0 8px; font-size: 12.5px; }
 .kabuk .content #fa-kalemler .fa-urun-sec { border-color: var(--ez-warn) !important; font-weight: 600; }
 .fa-bag > * { flex: none; }
+.fa-bag-urun { display: inline-flex; align-items: center; gap: 0 10px; }
+.fa-bagli-urun { max-width: 340px; overflow: hidden; text-overflow: ellipsis; }
 .fa-psf-uyari { font-size: 12.5px; }
 .fa-satir-islem { white-space: nowrap; text-align: right; }
 .fa-satir-islem .fa-satir-sec { width: 16px; height: 16px; min-height: 0; margin: 6px 2px; vertical-align: top; }

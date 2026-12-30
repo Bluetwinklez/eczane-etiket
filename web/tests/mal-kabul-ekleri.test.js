@@ -288,7 +288,25 @@ test('SKT: geçmiş onay ister, yakın yalnız uyarır; süre şube ayarıdır v
 test('koli birimi tanıma: adet, kutu ve boş birim değişmez', () => {
   for (const b of ['Koli', 'KOLİ', 'KOLI', 'CT', 'CS', 'XCT']) assert.equal(koliTuru(b), 'koli', b);
   for (const b of ['Paket', 'PK', 'PA', 'pkt.']) assert.equal(koliTuru(b), 'paket', b);
-  for (const b of ['ADET', 'KUTU', 'C62', 'NIU', 'BX', 'KG', '', null, undefined]) assert.equal(koliTuru(b), null, String(b));
+  for (const b of ['KOLİ(12)', 'Koli (24 adet)', 'KOLI 12', 'KOLİ/12', "12'li koli", "KOLİ 12'Lİ"]) assert.equal(koliTuru(b), 'koli', b);
+  assert.equal(koliTuru('PAKET-6'), 'paket');
+  for (const b of ['ADET', 'KUTU', 'KUTU (12)', 'ADET 12', 'C62', 'NIU', 'BX', 'KG', '', null, undefined]) assert.equal(koliTuru(b), null, String(b));
+});
+
+test('bir gün ileri tarihli fatura onaylanınca stoğa girer; onaysız ya da daha ileri tarihli bekler', () => {
+  const { otomatikStogaAl } = require('../server/faturaOtomatikStok');
+  const kullanici = bir("SELECT id FROM kullanicilar WHERE kullanici_adi = 'eczaci'").id;
+  const dene = (gun, onayli) => {
+    const f = fatura(depo(), [{ ilac: urun(), miktar: 2, fiyat: 100, birim: 'KUTU' }]);
+    db.prepare('UPDATE faturalar SET tarih = ? WHERE id = ?').run(yerelGun(gun), f.id);
+    db.exec('BEGIN IMMEDIATE');
+    const r = otomatikStogaAl(f.id, 1, kullanici, onayli);
+    db.exec('COMMIT');
+    return JSON.stringify(r);
+  };
+  assert.match(dene(1, false), /ileri bir gün|onaylayın/);
+  assert.doesNotMatch(dene(1, true), /ileri bir gün/);
+  assert.match(dene(2, true), /ileri bir gün/);
 });
 
 test('koli: çarpan bilinmeden stoğa girmez; girilince adet, MF ve maliyet kutuya çevrilir, tutar değişmez ve hatırlanır', async () => {

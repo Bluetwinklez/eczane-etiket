@@ -216,7 +216,7 @@ test('daha önce girilen mal kabul faturaya bağlanırken de elle borç sorulur'
 });
 
 test('otomatik stok: soracak ekran varsa sorar, yoksa fatura nedeni görünür biçimde bekler', async () => {
-  const f = ek({ durum: 'kontrol' });
+  const f = ek({ durum: 'kontrol', tarih: gunOnce(3) });
   await elleBorc(f.no);
   const stokOnce = stok();
   const onayla = (govde) => e.put(`/api/faturalar/${f.id}`, { onayla: true, otomatik_stok: true, ...govde });

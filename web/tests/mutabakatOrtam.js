@@ -21,7 +21,7 @@ const { sunucuBaslat, girisliIstemci } = require('./helpers');
 const app = require('../server/app');
 const { db } = require('../server/db');
 
-const KONTROL = ['toplam', 'kdv', 'mukerrer', 'katalog', 'fiyat', 'skt', 'mf', 'sablon', 'kampanya'];
+const KONTROL = ['toplam', 'kdv', 'mukerrer', 'benzer_fatura', 'katalog', 'fiyat', 'skt', 'mf', 'sablon', 'kampanya'];
 const SEKIZ = 100_000_000n;
 const YUZ = 100n * SEKIZ;
 const ekle = (sql, ...p) => Number(db.prepare(sql).run(...p).lastInsertRowid);

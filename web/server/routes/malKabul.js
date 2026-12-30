@@ -23,6 +23,7 @@ const router = express.Router();
 const TARIH = require('../zaman').GUN_DENETIMI;
 const BINLIK_METIN = /^[1-9]\d{0,2}(\.\d{3})+$/;
 const { EN_BUYUK_ADET } = require('../sabitler').URUN_SINIRLARI;
+const { iskontoFiyatta } = require('../../public/mobil/sayi-oku.js');
 const duzNesneMi = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const pozitifTamSayi = (v) => {
   if (typeof v !== 'number' && typeof v !== 'string') return null;
@@ -467,7 +468,8 @@ function faturaUrunleri(satirlar, fatura) {
     u.fatura_adedi += adet + mf;
     u.fiyat_var &&= !adet || net !== null;
     u.net += net || 0;
-    u.iskonto += (k.birim_fiyat || 0) * adet * ((k.iskonto_orani || 0) / 100);
+    const isk = k.iskonto_orani || 0;
+    u.iskonto += (k.birim_fiyat || 0) * adet * (iskontoFiyatta(k) ? isk / (100 - isk) : isk / 100);
     urunler.set(anahtar, u);
   }
   return urunler;

@@ -31,15 +31,38 @@ function sonucuYaz(id, subeId, s, belgeVadesi) {
   db.prepare(`UPDATE faturalar SET odeme_sekli = ?, odeme_sekli_kaynak = ?, odeme_sekli_dayanak = ?, odeme_araci = ?,
       vade_tarihi = ?, vade_hesaplanan = ? WHERE id = ? AND sube_id = ?`)
     .run(s.odeme_sekli, s.kaynak, s.dayanak, s.odeme_sekli === 'pesin' ? s.arac || null : null,
-      s.vade_tarihi || null, s.vade_tarihi && s.vade_tarihi !== belgeVadesi ? 1 : 0, id, subeId);
+      s.vade_tarihi || null, s.vade_tarihi && s.vade_tarihi !== belgeVadesi && !s.vade_belgede ? 1 : 0, id, subeId);
+}
+
+// Ödeme şekli korunan faturada kurala göre bulunmuş vade, fatura tarihi ya da depo değişince yeniden bulunur.
+// Elle yazılan ve belgede yazan vade (vade_hesaplanan = 0) değişmez.
+function kuralVadesi(tarih, ted, sekil, bulgu = null) {
+  if (!OS.gecerliGun(tarih)) return null;
+  if (sekil === 'pesin') return tarih;
+  if (sekil === 'haftalik') return OS.haftalikVade(tarih, OS.haftaGunuGecerli(bulgu?.hafta_gunu) ? bulgu.hafta_gunu : Number(ted?.haftalik_odeme_gunu));
+  if (sekil !== 'vadeli') return null;
+  if (bulgu?.gun !== undefined) return OS.gunEkle(tarih, bulgu.gun);
+  if (bulgu?.ay_sonu) return OS.aySonu(tarih);
+  return OS.vadeGunuGecerli(Number(ted?.vade_gun ?? NaN)) ? OS.gunEkle(tarih, Number(ted.vade_gun)) : null;
+}
+// Kullanıcı "vadeli" seçtiyse ve depo kartında gün yoksa 30 gün
+const seciminVadesi = (tarih, ted, sekil) => kuralVadesi(tarih, ted, sekil) || (sekil === 'vadeli' && OS.gecerliGun(tarih) ? OS.gunEkle(tarih, 30) : null);
+function korunanKarar(f) {
+  if (f.vade_tarihi && !f.vade_hesaplanan) return sekliOku(f);
+  // Dayanak belgeden alınan parçadır ("60 gün vadeli"); gün sayısı oradan okunur
+  const ted = faturaTedarikcisi(f);
+  const vade = (f.odeme_sekli_kaynak === 'kullanici' ? seciminVadesi(f.tarih, ted, f.odeme_sekli)
+    : kuralVadesi(f.tarih, ted, f.odeme_sekli, OS.metindenOdemeSekli(f.odeme_sekli_dayanak))) || f.vade_tarihi || null;
+  db.prepare('UPDATE faturalar SET vade_tarihi = ?, vade_hesaplanan = ? WHERE id = ? AND sube_id = ?').run(vade, vade ? 1 : 0, f.id, f.sube_id);
+  return sekliOku({ ...f, vade_tarihi: vade });
 }
 
 // Okuma/düzenleme sonrası otomatik tespit. Kullanıcının seçimi ezilmez; UBL bulgusu yalnız yeni UBL bilgisiyle değişir.
 function odemeSekliniTespitEt(faturaId, subeId, { ubl = null, kullaniciVadesi = null, metin: okumaMetni = null } = {}) {
   const f = db.prepare('SELECT * FROM faturalar WHERE id = ? AND sube_id = ?').get(faturaId, subeId);
-  if (!f || f.odeme_sekli_kaynak === 'kullanici' || (f.odeme_sekli_kaynak === 'ubl' && !ubl)) return f ? sekliOku(f) : null;
+  if (!f || f.odeme_sekli_kaynak === 'kullanici' || (f.odeme_sekli_kaynak === 'ubl' && !ubl)) return f ? korunanKarar(f) : null;
   // Elle yazılmış "Ödendi" notuyla verilen peşin kararı yeniden tespitte ezilmez (yalnız kullanıcı ya da UBL değiştirir)
-  if (!ubl && f.odeme_sekli_kaynak === 'ocr' && f.odeme_sekli_dayanak === ODENDI_NOTU) return sekliOku(f);
+  if (!ubl && f.odeme_sekli_kaynak === 'ocr' && f.odeme_sekli_dayanak === ODENDI_NOTU) return korunanKarar(f);
   const elle = OS.gecerliGun(kullaniciVadesi) ? kullaniciVadesi : null;
   const belgeVadesi = elle || (f.vade_hesaplanan ? null : (OS.gecerliGun(f.vade_tarihi) ? f.vade_tarihi : null));
   const metin = [okumaMetni, f.ocr_metin, f.notlar].filter((x) => typeof x === 'string' && x.trim()).join('\n');
@@ -80,13 +103,8 @@ function secimOku(b) {
 function kullaniciSeciminiYaz(f, secim) {
   const ted = faturaTedarikcisi(f);
   const belgeVadesi = f.vade_hesaplanan ? null : (OS.gecerliGun(f.vade_tarihi) ? f.vade_tarihi : null);
-  let vade = secim.vade_tarihi || belgeVadesi;
+  let vade = secim.vade_tarihi || belgeVadesi || seciminVadesi(f.tarih, ted, secim.odeme_sekli);
   const tarih = OS.gecerliGun(f.tarih) ? f.tarih : null;
-  if (!vade && tarih) {
-    if (secim.odeme_sekli === 'pesin') vade = tarih;
-    else if (secim.odeme_sekli === 'haftalik') vade = OS.haftalikVade(tarih, Number(ted?.haftalik_odeme_gunu));
-    else if (secim.odeme_sekli === 'vadeli') vade = OS.gunEkle(tarih, OS.vadeGunuGecerli(Number(ted?.vade_gun)) ? Number(ted.vade_gun) : 30);
-  }
   if (secim.odeme_sekli === 'pesin' && secim.vade_tarihi === null && tarih) vade = tarih;
   const s = { odeme_sekli: secim.odeme_sekli, kaynak: 'kullanici', dayanak: 'Elle seçildi', arac: f.odeme_araci || null, vade_tarihi: vade };
   sonucuYaz(f.id, f.sube_id, s, secim.vade_tarihi || belgeVadesi);

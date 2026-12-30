@@ -223,11 +223,10 @@
       const g = ornek.getContext('2d', { willReadFrequently: true });
       g.drawImage(bmp, 0, 0, ornek.width, ornek.height);
       rgba = g.getImageData(0, 0, ornek.width, ornek.height).data;
-      // Bulanıklık gönderilecek çözünürlükte (hazır tuval) ortadaki parçada ölçülür
+      // Bulanıklık gönderilecek çözünürlükte (hazır tuval) bütün sayfada, yazılı parçalarda ölçülür
       if (hazir) {
-        const pw = Math.min(512, hazir.width);
-        const ph = Math.min(512, hazir.height);
-        detay = { genislik: pw, yukseklik: ph, veri: hazir.getContext('2d', { willReadFrequently: true }).getImageData((hazir.width - pw) >> 1, (hazir.height - ph) >> 1, pw, ph).data };
+        const { width: genislik, height: yukseklik } = hazir;
+        detay = { genislik, yukseklik, veri: hazir.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, genislik, yukseklik).data };
       }
     } catch { /* Kalite ölçümü fotoğraf eklemeyi engellemez. */ }
     if (!rgba || typeof K.analiz !== 'function') return K.degerlendir(bmp.width, bmp.height, rgba);

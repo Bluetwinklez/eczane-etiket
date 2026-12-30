@@ -33,7 +33,7 @@ function fatura(satirlar, { durum = 'okundu', belge_turu = 'alis', tarih = '2026
 }
 const oku = async (id) => (await a.get(`/api/faturalar/${id}`)).data;
 const onayla = async (id, ek = {}, istemci = a) => istemci.put(`/api/faturalar/${id}`, {
-  onayla: true, otomatik_stok: true, kontrol_onay: ['toplam', 'kdv', 'mukerrer', 'katalog', 'fiyat', 'skt'], revizyon: (await oku(id)).revizyon, ...ek
+  onayla: true, otomatik_stok: true, kontrol_onay: ['toplam', 'kdv', 'mukerrer', 'benzer_fatura', 'katalog', 'fiyat', 'skt'], revizyon: (await oku(id)).revizyon, ...ek
 });
 const birimler = (id) => db.prepare('SELECT birim FROM fatura_kalemleri WHERE fatura_id = ? ORDER BY sira').all(id).map((k) => k.birim);
 const kayit = (id) => ({ ...db.prepare('SELECT durum, revizyon, mal_kabul_id FROM faturalar WHERE id = ?').get(id) });
@@ -144,7 +144,8 @@ test('toplu onay bütün seçim için bir kez sorar', async () => {
   // Önceki testlerin 1.200 TL'lik satırı alış fiyatını oynatmasın diye temiz fiyat
   db.prepare('UPDATE ilaclar SET alis_fiyati = 110 WHERE id = ?').run(urun);
   for (const [yanit, tur, birim] of [[true, 'stok', 'KUTU'], [false, 'bekliyor', null]]) {
-    const idler = [fatura([{}]).id, fatura([{}]).id, fatura([{}]).id];
+    // Her faturanın günü ayrı: aynı depo, gün ve tutar olursa toplu onay elle bakılsın diye bırakır
+    const idler = [1, 2, 3].map((g) => fatura([{}], { tarih: `2026-11-${birim ? 10 + g : 20 + g}` }).id);
     let kez = 0;
     const secimler = await Promise.all(idler.map(async (id) => ({ id, ad: `F${id}`, revizyon: (await oku(id)).revizyon })));
     const sonuc = await T.calistir({ get: api('get'), put: api('put') }, secimler, { stok: true, birimSor: async () => { kez++; return yanit; } });

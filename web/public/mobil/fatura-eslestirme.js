@@ -133,9 +133,24 @@
     });
     const oneriAlani = p.kok.querySelector('.ft-esle-oneriler');
     const yeniAlani = p.kok.querySelector('.ft-esle-yeni');
-    const sec = async (ilacId) => {
+    // sor: adı satıra benzemeyen ürün yanlış dokunuş olabilir; bağlamadan önce bir kez sorulur
+    const sec = async (ilacId, sor = true) => {
       if (p.mesgulMu() || !p.acikMi()) return;
       kamerayiKapat();
+      if (sor) {
+        p.mesgulYap(true);
+        p.hataYaz('');
+        let uyum;
+        try {
+          uyum = await get(`/api/faturalar/yardim/urun-uyum?${new URLSearchParams({ ilac_id: ilacId, ad: kalem.urun_adi || '', barkod: kalem.barkod || '' })}`);
+        } catch (err) {
+          p.mesgulYap(false);
+          return p.hataYaz(hataMesaji(err));
+        }
+        p.mesgulYap(false);
+        if (!p.acikMi()) return;
+        if (!uyum.benziyor && !global.confirm(`Faturada "${kalem.urun_adi}" yazıyor, seçtiğiniz ürün "${uyum.katalog_ad}". Yine de bağlansın mı?`)) return;
+      }
       await kaydedipKapat(p, () => kaydet(ilacId), hataMesaji);
     };
     const urunDugmesi = (o, alt) => `<button type="button" class="satir" data-esle-sec="${esc(o.id)}"><span class="ad">${esc(o.ad)}${alt ? `<small>${esc(alt)}</small>` : ''}</span><span class="rozet yesil">Seç</span></button>`;
@@ -170,7 +185,7 @@
         // Bağlama başarısız olursa ürün ikinci kez eklenmesin: form yerine seçilebilir ürün kalır.
         yeniAlani.innerHTML = urunDugmesi(urun, 'Kataloğa eklendi');
         p.mesgulYap(false);
-        await sec(urun.id);
+        await sec(urun.id, false);
       });
     };
 
@@ -234,7 +249,12 @@
       // Listeden seçilen tedarikçinin numarası, VKN boşsa dolar
       form.elements.tedarikci_ad.addEventListener('change', () => {
         const t = liste.find((x) => x.ad === form.elements.tedarikci_ad.value.trim());
-        if (t?.vkn && !form.elements.tedarikci_vkn.value.trim()) form.elements.tedarikci_vkn.value = t.vkn;
+        const vkn = form.elements.tedarikci_vkn;
+        if (!t?.vkn || vkn.value.trim()) return;
+        vkn.value = t.vkn;
+        // Doğrudan bu kutuya geçildiyse dolan numara seçilir: yazılan numara sonuna eklenmez, yerine geçer
+        const sec = () => { if (global.document.activeElement === vkn && vkn.value === t.vkn) vkn.select(); };
+        vkn.addEventListener('focus', () => { sec(); setTimeout(sec, 0); }, { once: true });
       });
     }).catch(() => { /* öneri listesi yoksa alan elle yazılır */ });
     form.addEventListener('submit', async (e) => {
@@ -387,6 +407,8 @@
     const y2 = (n) => Math.round(Number((n * 100).toPrecision(12))) / 100;
     const oku = (ad) => global.SayiOku.alan(form.elements[ad]);
     const yazildi = {};
+    const ilk = Object.fromEntries(['miktar', 'birim_fiyat', 'iskonto_orani', 'tutar'].map((ad) => [ad, oku(ad)]));
+    let iskontoFiyatta = global.SayiOku.iskontoFiyatta(ilk);
     const not = form.querySelector('[data-kalem-fark]');
     const yaz = (ad, n) => {
       form.elements[ad].value = global.SayiOku.yaz(n);
@@ -396,8 +418,9 @@
     form.addEventListener('input', (e) => {
       const ad = e.target.name;
       if (ad === 'tutar' || ad === 'kdv_tutari') yazildi[ad] = e.target.value.trim() !== '';
+      if (ad === 'birim_fiyat' || ad === 'iskonto_orani') iskontoFiyatta = false;
       const [miktar, fiyat, iskonto, oran] = ['miktar', 'birim_fiyat', 'iskonto_orani', 'kdv_orani'].map(oku);
-      const hesap = miktar === null || fiyat === null ? NaN : y2(miktar * fiyat * (1 - (iskonto || 0) / 100));
+      const hesap = miktar === null || fiyat === null ? NaN : y2(miktar * fiyat * (1 - (iskontoFiyatta ? 0 : iskonto || 0) / 100));
       if (['miktar', 'birim_fiyat', 'iskonto_orani', 'tutar'].includes(ad) && !yazildi.tutar && Number.isFinite(hesap)) yaz('tutar', hesap);
       const tutar = oku('tutar');
       if (['miktar', 'birim_fiyat', 'iskonto_orani', 'tutar', 'kdv_orani', 'kdv_tutari'].includes(ad) && !yazildi.kdv_tutari

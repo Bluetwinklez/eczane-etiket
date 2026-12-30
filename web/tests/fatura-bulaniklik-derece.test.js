@@ -81,3 +81,37 @@ test('hafif bulanık uyarı metni gönderime izin verdiğini söyler', () => {
   const s = K.analiz(sayfa({ sigma: 1.5 }), { kaynakGenislik: 1800, kaynakYukseklik: 1350 });
   assert.ok(K.mesajlar(s).some((m) => m.startsWith('Görüntü biraz bulanık') && m.includes('gönderebilirsiniz')));
 });
+
+// Dar fiş: yazı yalnız üstte ve altta, orta boş. El titremesi tek yönde bulanıklaştırır.
+function fis(sigma) {
+  const W = 1000;
+  const H = 1800;
+  const veri = new Uint8ClampedArray(W * H * 4).fill(255);
+  const koyu = (x, y) => {
+    if (y > 520 && y < 1280) return 0;
+    const u = Math.floor(x) % 12;
+    const v = y % 30;
+    return v < 14 && (u < 2 || (u < 8 && (v < 2 || v === 7 || v === 8))) ? 1 : 0;
+  };
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    let t = 0;
+    let agirlik = 0;
+    for (let k = -3 * sigma; k <= 3 * sigma; k++) {
+      const a = sigma ? Math.exp(-(k * k) / (2 * sigma * sigma)) : 1;
+      t += a * koyu(x, Math.min(H - 1, Math.max(0, y + k)));
+      agirlik += a;
+    }
+    const g = 245 - (220 * t) / agirlik;
+    const i = (y * W + x) * 4;
+    veri[i] = veri[i + 1] = veri[i + 2] = g;
+  }
+  return { genislik: W, yukseklik: H, veri };
+}
+test('dar fiş: ortası boş olsa da titremiş yazı bulanık sayılır, keskin yazı sayılmaz', () => {
+  const kod = (sigma) => {
+    const sayfaTam = fis(sigma);
+    return K.analiz(sayfa(), { kaynakGenislik: 1000, kaynakYukseklik: 1800, detay: sayfaTam }).uyarilar.filter((k) => k.includes('bulanik'));
+  };
+  assert.deepEqual(kod(0), []);
+  assert.deepEqual(kod(3), ['bulanik']);
+});
