@@ -15,7 +15,7 @@
   const EN_BUYUK = 1800; // gönderilen sayfanın en uzun kenarı (mevcut yükleme yoluyla aynı)
   const ISLEME_KAYNAGI = 2400; // perspektif düzeltmede okunan kaynak çözünürlüğü
   const ORNEK = 256; // kalite ölçümü için küçük örnek
-  const DETAY = 512; // bulanıklık ölçümü için ortadan alınan parça (gönderilecek çözünürlükte)
+  const DETAY = 512; // canlı görüntüde bulanıklık ölçümü için ortadan alınan parça (gönderilecek çözünürlükte)
   const KOSE_ETIKET = ['Sol üst köşe', 'Sağ üst köşe', 'Sağ alt köşe', 'Sol alt köşe'];
 
   // ---------- Ortak yardımcılar ----------
@@ -104,7 +104,8 @@
     try {
       const { cizilebilir, genislik: w, yukseklik: h } = acik;
       const ornek = ornekAl(cizilebilir, w, h);
-      const detay = detayAl(cizilebilir, w, h, Math.min(1, EN_BUYUK / Math.max(w, h)));
+      // Çekilmiş sayfanın tamamı verilir; netlik yazılı parçalarda ölçülür (dar fişin ortası boştur)
+      const detay = ornekAl(cizilebilir, w, h, EN_BUYUK);
       const sonuc = K.analiz(ornek, { kaynakGenislik: w, kaynakYukseklik: h, detay });
       return { ...sonuc, mesajlar: K.mesajlar(sonuc) };
     } finally {
