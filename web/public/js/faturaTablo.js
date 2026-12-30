@@ -59,12 +59,13 @@
   }
 
   // Tutar = miktar x birim fiyat x (1 - iskonto); KDV = tutar x oran. Elle yazılan tutar/KDV ezilmez.
+  // Fiyatın içindeki iskonto (_ds.net) ikinci kez düşülmez
   function satirHesapla(satir) {
     const s = satirKopya(satir);
     const miktar = sayiAl(s.miktar);
     const fiyat = sayiAl(s.birim_fiyat);
     if (!s._elle.tutar && miktar !== null && fiyat !== null && Number.isFinite(miktar * fiyat)) {
-      const isk = sayiAl(s.iskonto_orani) || 0;
+      const isk = s._ds.net ? 0 : sayiAl(s.iskonto_orani) || 0;
       s.tutar = metin(miktar * fiyat * (1 - isk / 100));
     }
     const oran = sayiAl(s.kdv_orani);
@@ -77,6 +78,7 @@
   function alanDegisti(satir, alan) {
     const s = satirKopya(satir);
     if (['miktar', 'birim_fiyat', 'iskonto_orani'].includes(alan) && s._elle.tutar === 'belge') delete s._elle.tutar;
+    if (['birim_fiyat', 'iskonto_orani'].includes(alan)) delete s._ds.net;
     if (['miktar', 'birim_fiyat', 'iskonto_orani', 'kdv_orani', 'tutar'].includes(alan) && s._elle.kdv_tutari === 'belge') delete s._elle.kdv_tutari;
     return s;
   }
@@ -98,7 +100,9 @@
       net += tutar;
       kdv += kurus(Number(s.kdv_tutari) || 0);
       const brut = Number(s.miktar) * Number(s.birim_fiyat);
-      if (Number(s.iskonto_orani) > 0 && Number.isFinite(brut)) satirIskontosu += Math.max(0, kurus(brut) - tutar);
+      const isk = Number(s.iskonto_orani);
+      if (s._ds?.net && isk > 0 && isk < 100) satirIskontosu += Math.round((tutar * isk) / (100 - isk));
+      else if (isk > 0 && Number.isFinite(brut)) satirIskontosu += Math.max(0, kurus(brut) - tutar);
     }
     const basliktaki = kurus(Number(sayiAl(iskonto)) || 0);
     const satirdaVar = satirIskontosu > 0 && Math.abs(basliktaki - satirIskontosu) <= 100;

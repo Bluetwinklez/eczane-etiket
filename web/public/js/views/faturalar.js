@@ -1855,7 +1855,7 @@
         <button type="button" class="secondary" data-birlestir title="Miktar, MF, tutar ve KDV toplanır">Üstteki satırla birleştir</button>
         <button type="button" class="secondary" data-sil>Satırı sil</button></div></details>`;
     // data-sira: alan kaynağı (Paket 18) kalem sırasıyla bağlanır; data-bagli: hafızadan bağlı satır da eşleşmiş sayılır
-    return `<tr data-kalem-id="${Number(k.id) || ''}" data-sira="${Number(k.sira) || ''}" data-anahtar="${UI.esc(k._anahtar ?? (Number(k.id) || ''))}" data-bagli="${k.ilac_id ? '1' : ''}" data-ilac="${k.ilac_kaynak === 'hafiza' ? '' : Number(k.ilac_id) || ''}" data-parti="${UI.esc(k.parti_no || '')}" data-skt="${UI.esc(k.skt || '')}" data-guven="${UI.esc(k.guven || 'yuksek')}" class="${guvenSinif}">${KOLON.map(hucre).join('')}<td class="fa-satir-islem">${islemler}</td></tr>`;
+    return `<tr${window.SayiOku.iskontoFiyatta(k) ? ' data-net="1"' : ''} data-kalem-id="${Number(k.id) || ''}" data-sira="${Number(k.sira) || ''}" data-anahtar="${UI.esc(k._anahtar ?? (Number(k.id) || ''))}" data-bagli="${k.ilac_id ? '1' : ''}" data-ilac="${k.ilac_kaynak === 'hafiza' ? '' : Number(k.ilac_id) || ''}" data-parti="${UI.esc(k.parti_no || '')}" data-skt="${UI.esc(k.skt || '')}" data-guven="${UI.esc(k.guven || 'yuksek')}" class="${guvenSinif}">${KOLON.map(hucre).join('')}<td class="fa-satir-islem">${islemler}</td></tr>`;
   };
 
   // ---- Onaydan önce kontrol listesi ----
@@ -1928,7 +1928,7 @@
     // İmleç kutudayken boşaltılan alan hemen doldurulmaz: yazılan sayı otomatik değerle birleşirdi. Kutudan çıkınca dolar.
     const yaziliyor = (el) => el === document.activeElement && bos(el);
     if (!tutar.dataset.elle && !yaziliyor(tutar) && miktar !== null && fiyat !== null && Number.isFinite(miktar * fiyat)) {
-      const isk = sayiAl('iskonto_orani') || 0;
+      const isk = tr.dataset.net ? 0 : sayiAl('iskonto_orani') || 0;
       tutar.value = String(y2(miktar * fiyat * (1 - isk / 100)));
     }
     const oran = sayiAl('kdv_orani');
@@ -1937,7 +1937,7 @@
   // Yazılan tutar ile miktar × fiyat − iskonto arasındaki fark (TL); eksik alanda 0
   function tutarFarki(tr) {
     const [miktar, fiyat, tutar] = ['miktar', 'birim_fiyat', 'tutar'].map((a) => (bos(deger(tr, a)) ? NaN : Number(deger(tr, a).value)));
-    const fark = tutar - y2(miktar * fiyat * (1 - (Number(deger(tr, 'iskonto_orani').value) || 0) / 100));
+    const fark = tutar - y2(miktar * fiyat * (1 - (tr.dataset.net ? 0 : Number(deger(tr, 'iskonto_orani').value) || 0) / 100));
     return Number.isFinite(fark) ? y2(fark) : 0;
   }
   function satirYardimcilari(form, govde, ozet) {
@@ -1991,6 +1991,7 @@
         if (bos(el)) delete el.dataset.elle;
         else el.dataset.elle = '1';
       }
+      if (['birim_fiyat', 'iskonto_orani'].includes(a)) delete tr.dataset.net;
       if (['miktar', 'birim_fiyat', 'iskonto_orani', 'kdv_orani', 'tutar'].includes(a)) {
         const elle = Object.fromEntries(OTOMATIK.map((x) => [x, deger(tr, x).dataset.elle]));
         const kalan = window.FaturaTablo.alanDegisti({ _elle: elle }, a)._elle;
@@ -2055,7 +2056,7 @@
     });
     form.querySelector('#fa-toplam-doldur').addEventListener('click', () => {
       const satirlar = [...govde.querySelectorAll('tr')].map((tr) =>
-        Object.fromEntries(['miktar', 'birim_fiyat', 'iskonto_orani', 'tutar', 'kdv_tutari'].map((a) => [a, deger(tr, a).value])));
+        ({ ...Object.fromEntries(['miktar', 'birim_fiyat', 'iskonto_orani', 'tutar', 'kdv_tutari'].map((a) => [a, deger(tr, a).value])), _ds: { net: tr.dataset.net } }));
       const { net, kdv, dusuldu } = FaturaTablo.satirToplamlari(satirlar, form.elements.iskonto.value);
       form.elements.kdv_haric.value = String(net);
       form.elements.kdv.value = String(kdv);
@@ -2501,7 +2502,7 @@
     const trOku = (tr) => {
       const s = {
         _elle: {}, _anahtar: tr.dataset.anahtar || '',
-        _ds: { kalemId: tr.dataset.kalemId || '', sira: tr.dataset.sira || '', ilac: tr.dataset.ilac || '', bagli: tr.dataset.bagli || '', parti: tr.dataset.parti || '', skt: tr.dataset.skt || '', guven: tr.dataset.guven || 'yuksek' }
+        _ds: { net: tr.dataset.net || '', kalemId: tr.dataset.kalemId || '', sira: tr.dataset.sira || '', ilac: tr.dataset.ilac || '', bagli: tr.dataset.bagli || '', parti: tr.dataset.parti || '', skt: tr.dataset.skt || '', guven: tr.dataset.guven || 'yuksek' }
       };
       for (const a of FT.ALANLAR) s[a] = kutuDegeri(deger(tr, a));
       for (const a of FT.OTOMATIK) if (deger(tr, a)?.dataset.elle) s._elle[a] = deger(tr, a).dataset.elle === 'belge' ? 'belge' : true;
@@ -2597,6 +2598,8 @@
           if (s._elle[a] && el.value !== '') el.dataset.elle = s._elle[a] === 'belge' ? 'belge' : '1';
           else delete el.dataset.elle;
         }
+        if (s._ds.net) tr.dataset.net = '1';
+        else delete tr.dataset.net;
         tr.dataset.ilac = s._ds.ilac || '';
         tr.dataset.bagli = s._ds.bagli || '';
       });
