@@ -94,7 +94,9 @@ router.post('/login', (req, res) => {
     }
     if (!gecti) {
       sinirlayici.basarisizKaydet(ip, kullanici_adi);
-      return res.status(401).json({ error: 'Doğrulama kodu hatalı', kod: 'IKI_ADIM', iki_adim: true });
+      // Kod dogru ama daha once kullanilmis: kullanici yanlis yazdigini sanmasin
+      const hata = adim !== null ? 'Bu kod az önce kullanıldı. Uygulamada yeni kod çıkınca onu girin.' : 'Doğrulama kodu hatalı';
+      return res.status(401).json({ error: hata, kod: 'IKI_ADIM', iki_adim: true });
     }
   }
 
@@ -262,9 +264,10 @@ router.post('/iki-adim/etkinlestir', requireOturum, (req, res) => {
   if (req.user.totp_aktif) return res.status(409).json({ error: 'İki adımlı giriş zaten etkin' });
   const sir = req.session.totpBekleyen;
   if (!sir) return res.status(400).json({ error: 'Önce kurulumu başlatın' });
-  if (!T.dogrula(sir, req.body && req.body.kod)) return res.status(400).json({ error: 'Kod doğrulanamadı; telefonun saatinin doğru olduğundan emin olun' });
+  const adim = T.dogrulaAdim(sir, req.body && req.body.kod);
+  if (adim === null) return res.status(400).json({ error: 'Kod doğrulanamadı; telefonun saatinin doğru olduğundan emin olun' });
   const yedek = T.yedekKodlar();
-  db.prepare('UPDATE kullanicilar SET totp_sirri = ?, totp_aktif = 1, totp_yedek = ?, totp_son_adim = NULL WHERE id = ?').run(sir, JSON.stringify(yedek.map(T.kodOzeti)), req.user.id);
+  db.prepare('UPDATE kullanicilar SET totp_sirri = ?, totp_aktif = 1, totp_yedek = ?, totp_son_adim = ? WHERE id = ?').run(sir, JSON.stringify(yedek.map(T.kodOzeti)), adim, req.user.id);
   delete req.session.totpBekleyen;
   req.session.ikiAdimDogrulandi = true;
   req.sessionStore.kullaniciOturumlariniSil(req.user.id, req.sessionID, req.session.demoSpace);
