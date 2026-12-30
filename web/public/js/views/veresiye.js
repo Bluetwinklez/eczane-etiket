@@ -108,7 +108,7 @@
       <p class="form-ipucu">${WebDil.t('Eski programdan yanlış gelen açılış borcu içindir. Eski satır silinmez; fark hesaba ayrı satır olarak yazılır. Kasa ve tahsilat toplamları değişmez.')}</p>
       <form id="acilis-form">
         <div class="form-grid">
-          <div><label for="acilis-dogru">${WebDil.t('Doğru açılış borcu (TL)')}</label><input id="acilis-dogru" name="dogru_tutar" type="text" inputmode="text" data-sayi-alan="2" min="-100000000" max="100000000" step="any" aria-describedby="acilis-ipucu" required /></div>
+          <div><label for="acilis-dogru">${WebDil.t('Doğru açılış borcu (TL)')}</label><input id="acilis-dogru" name="dogru_tutar" type="text" inputmode="decimal" data-sayi-alan="2" min="-100000000" max="100000000" step="any" aria-describedby="acilis-ipucu" required /></div>
           <div><label for="acilis-neden">${WebDil.t('Düzeltme nedeni')}</label><input id="acilis-neden" name="neden" minlength="3" maxlength="200" required /></div>
         </div>
         <p id="acilis-ipucu" class="form-ipucu">${WebDil.t('Borcu yoksa 0 yazın. Müşteri alacaklıysa tutarın başına eksi (-) koyun.')}</p>
