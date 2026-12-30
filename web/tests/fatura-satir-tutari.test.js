@@ -12,7 +12,7 @@ let s;
 let a;
 let urun;
 let depo;
-const KONTROL = ['toplam', 'kdv', 'mukerrer', 'katalog', 'fiyat', 'skt'];
+const KONTROL = ['toplam', 'kdv', 'mukerrer', 'benzer_fatura', 'katalog', 'fiyat', 'skt'];
 const ORNEK = fs.readFileSync(path.join(__dirname, 'ornekler', 'e-fatura-ornek.xml'), 'utf8');
 const stok = () => db.prepare('SELECT stok FROM ilac_stok WHERE ilac_id = ? AND sube_id = 1').get(urun)?.stok || 0;
 const oku = async (id) => (await a.get(`/api/faturalar/${id}`)).data;

@@ -46,8 +46,8 @@ function stokDogrula(u, adet, hareketler) {
 }
 
 // Bütün belgeler bu dosyada üretilir; gerçek belge/eczane verisi okunmaz.
-function xml(u, { adet = 10, mf = 2, fiyat = 20, iskonto = 10, net = 180, oran = 10, kdv = 18, toplam = 198, tip = 'SATIS' } = {}) {
-  return `<Invoice><ID>${u.no}</ID><IssueDate>2026-01-10</IssueDate><InvoiceTypeCode>${tip}</InvoiceTypeCode>
+function xml(u, { adet = 10, mf = 2, fiyat = 20, iskonto = 10, net = 180, oran = 10, kdv = 18, toplam = 198, tip = 'SATIS', tarih = '2026-01-10' } = {}) {
+  return `<Invoice><ID>${u.no}</ID><IssueDate>${tarih}</IssueDate><InvoiceTypeCode>${tip}</InvoiceTypeCode>
     <DocumentCurrencyCode>TRY</DocumentCurrencyCode>
     <AccountingSupplierParty><Party><PartyIdentification><ID schemeID="VKN">1234567890</ID></PartyIdentification>
       <PartyName><Name>Sentetik Stok Deposu</Name></PartyName></Party></AccountingSupplierParty>
@@ -91,7 +91,8 @@ for (const [oran, kdv, toplam, dahil] of [[1, 1.8, 181.8, 15.15], [10, 18, 198, 
     test(`XML → ${otomatik ? 'otomatik' : 'onay ve elle'} mal kabul: %${oran} KDV, iskonto ve 10+2 MF`, async () => {
       const u = urun();
       if (otomatik) db.prepare('UPDATE ilaclar SET alis_fiyati=0 WHERE id=?').run(u.id);
-      const r = await oku(u, { oran, kdv, toplam }, otomatik);
+      // Otomatik giriş aynı depo, gün ve tutardaki başka faturada durur; her oranın günü ayrı
+      const r = await oku(u, { oran, kdv, toplam, ...(otomatik ? { tarih: `2026-02-0${1 + oran / 10 | 0}` } : {}) }, otomatik);
       let kabulId = r.mal_kabul_id;
       if (!otomatik) {
         stokDogrula(u, 0, []);

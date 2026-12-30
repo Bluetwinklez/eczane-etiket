@@ -3119,6 +3119,8 @@ test('telefonda eşleşmeyen satırlar ürüne bağlanır, fatura yeniden onayla
   await expect(pencere.locator('.ft-esle-ac')).toBeFocused();
 
   // İkinci satır barkodla aranır (tam barkod doğrudan seçilir)
+  // Adı satıra benzemeyen ürün bağlanmadan önce sorulur
+  page.on('dialog', (d) => (d.message().includes('Yine de bağlansın mı?') ? d.accept() : d.dismiss()));
   await pencere.locator('.ft-esle-ac').click();
   await Promise.all([yanit('PUT', '/kalem/2/ilac'), esle.getByLabel('Ürün ara').fill(parol.barkod)]);
   await expect(pencere.locator('.ft-esle-durum')).toHaveText('Bütün satırlar bir ürüne bağlı.');

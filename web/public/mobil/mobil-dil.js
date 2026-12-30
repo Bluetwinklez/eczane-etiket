@@ -664,6 +664,8 @@
     // Fatura satırı eşleştirme ve fatura bilgileri
     'Ürünle eşleştir': 'Match to product', 'Ürünü değiştir': 'Change product', 'Eşleşmeyi kaldır': 'Remove match', 'Bağlı ürün:': 'Linked product:',
     'Katalogdaki bir ürüne bağlı değil': 'Not linked to a catalog product', 'Barkodla bağlandı. Yanlışsa satırın barkodunu düzeltin.': 'Linked by barcode. If it is wrong, correct the barcode on the line.',
+    'Vade tarihi fatura tarihinden önce': 'The due date is before the invoice date', 'Aynı depo, tarih ve tutarda başka fatura var': 'There is another invoice with the same supplier, date and amount',
+    'Toplam iskonto satırlara işlenmiş mi belli değil; KDV hariç tutarı yazın': 'It is not clear whether the total discount is already in the lines; enter the amount excluding VAT',
     'Öneriler yükleniyor…': 'Loading suggestions…', 'Barkodu aynı': 'Same barcode',
     'Öneri yok. Ürünü arayın ya da barkodunu okutun.': 'No suggestions. Search for the product or scan its barcode.',
     'Öneriler yüklenemedi. Ürünü arayın ya da barkodunu okutun.': 'Suggestions could not be loaded. Search for the product or scan its barcode.',
@@ -857,6 +859,9 @@
     [/^Dönem (\d{4}-\d\d)$/, (m) => `Period ${m[1]}`],
     [/^sürüm (\d+)$/, (m) => `version ${m[1]}`],
     [/^(\d+) satır katalogla eşleşmedi \((.+)\)\. Bu satırlarda “Ürünle eşleştir” düğmesine basıp ürünü seçin, sonra stoğa alın\.$/, (m) => `${m[1]} ${m[1] === '1' ? 'line is' : 'lines are'} not matched to the catalog (${m[2]}). Tap “Match to product” on these lines and pick the product, then add to stock.`],
+    [/^Faturada "(.*)" yazıyor, seçtiğiniz ürün "(.*)"\. Yine de bağlansın mı\?$/, (m) => `The invoice says "${m[1]}", you chose "${m[2]}". Link anyway?`],
+    [/^Vade (\d\d\.\d\d\.\d{4}), fatura tarihi (\d\d\.\d\d\.\d{4})\. İki tarihi belgeyle karşılaştırın\.$/, (m) => `Due date ${m[1]}, invoice date ${m[2]}. Compare both dates with the document.`],
+    [/^#(\d+) numaralı fatura \((.+)\) aynı depodan, aynı tarihte ve aynı tutarda\. Belgeleri karşılaştırın; ayrı bir faturaysa işaretleyin\.$/, (m) => `Invoice #${m[1]} (${m[2]}) has the same supplier, date and amount. Compare the documents; tick this if it is a separate invoice.`],
     [/^Ürün bağlandı\. (\d+) satır daha eşleşmeyi bekliyor\.$/, (m) => `Product linked. ${m[1]} more ${m[1] === '1' ? 'line needs' : 'lines need'} matching.`],
     [/^(.+) Fatura değiştiği için yeniden onay bekliyor\.$/, (m) => `${cevirMetin(m[1])} The invoice changed and needs approval again.`],
     [/^Sayfa (\d+): (.+)$/, (m) => `Page ${m[1]}: ${cevirMetin(m[2])}`],

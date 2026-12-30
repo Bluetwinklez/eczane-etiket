@@ -138,6 +138,14 @@ function benzerlik(a, b) {
   return ortak / Math.max(x.size, y.size, 1);
 }
 
+// Elle seçilen ürünün adı satırdaki ada benziyor mu? Öneri listesiyle aynı ölçü: ortak sözcük var; doz, form ve ambalaj çelişmiyor.
+// Benzemiyorsa ekran bağlamadan önce bir kez sorar. Adı boş satırda karşılaştıracak bir şey yoktur.
+function adBenziyor(satirAdi, urunAdi) {
+  if (!katla(satirAdi) || katla(satirAdi) === katla(urunAdi)) return true;
+  const [a, b] = [urunOzellikleri(satirAdi), urunOzellikleri(urunAdi)];
+  return benzerlik(a, b) > 0 && !uyum(a, b).farklar.length;
+}
+
 // ---- 1) Barkod ----
 // Katalogdaki barkodla birebir eşleşme. 14 haneli GTIN'in başındaki 0 atılarak 13 haneli barkod da aranır.
 function barkodlaBul(barkod) {
@@ -448,7 +456,7 @@ function sablonKaldir(subeId, id) {
 }
 
 module.exports = {
-  katla, tedarikciAnahtari, urunAnahtarlari, urunOzellikleri, uyum, barkodlaBul,
+  katla, tedarikciAnahtari, urunAnahtarlari, urunOzellikleri, uyum, adBenziyor, barkodlaBul,
   hafizadanEslestir, hafizayaYaz, hafizaListele, hafizaGecmisi, hafizaDuzelt, hafizaSil, gecmisiGeriAl,
   satirAdaylari, sablonImzasi, sablonKarsilastir, sablonuDogrula, sablonListele, sablonKaldir
 };

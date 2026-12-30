@@ -133,9 +133,24 @@
     });
     const oneriAlani = p.kok.querySelector('.ft-esle-oneriler');
     const yeniAlani = p.kok.querySelector('.ft-esle-yeni');
-    const sec = async (ilacId) => {
+    // sor: adı satıra benzemeyen ürün yanlış dokunuş olabilir; bağlamadan önce bir kez sorulur
+    const sec = async (ilacId, sor = true) => {
       if (p.mesgulMu() || !p.acikMi()) return;
       kamerayiKapat();
+      if (sor) {
+        p.mesgulYap(true);
+        p.hataYaz('');
+        let uyum;
+        try {
+          uyum = await get(`/api/faturalar/yardim/urun-uyum?${new URLSearchParams({ ilac_id: ilacId, ad: kalem.urun_adi || '', barkod: kalem.barkod || '' })}`);
+        } catch (err) {
+          p.mesgulYap(false);
+          return p.hataYaz(hataMesaji(err));
+        }
+        p.mesgulYap(false);
+        if (!p.acikMi()) return;
+        if (!uyum.benziyor && !global.confirm(`Faturada "${kalem.urun_adi}" yazıyor, seçtiğiniz ürün "${uyum.katalog_ad}". Yine de bağlansın mı?`)) return;
+      }
       await kaydedipKapat(p, () => kaydet(ilacId), hataMesaji);
     };
     const urunDugmesi = (o, alt) => `<button type="button" class="satir" data-esle-sec="${esc(o.id)}"><span class="ad">${esc(o.ad)}${alt ? `<small>${esc(alt)}</small>` : ''}</span><span class="rozet yesil">Seç</span></button>`;
@@ -170,7 +185,7 @@
         // Bağlama başarısız olursa ürün ikinci kez eklenmesin: form yerine seçilebilir ürün kalır.
         yeniAlani.innerHTML = urunDugmesi(urun, 'Kataloğa eklendi');
         p.mesgulYap(false);
-        await sec(urun.id);
+        await sec(urun.id, false);
       });
     };
 

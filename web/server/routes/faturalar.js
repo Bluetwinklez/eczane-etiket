@@ -38,7 +38,7 @@ const { koliTuru, satirCarpani, satirBilgisi: koliBilgisi } = require('../koliCa
 const { onizlemeHazirla, faturaOnizlemeTeslimleri, kabulGeriAlVeIsle } = require('./malKabul');
 const { mfKaydi, mfBelirsizSatirlar, mfUyarilariniTasi, kontrolListesi, isaretsizSorunlar, birlesikKurallar } = require('../faturaKontrol');
 const {
-  tedarikciAnahtari, barkodlaBul, hafizadanEslestir, hafizayaYaz, hafizaListele, hafizaGecmisi, hafizaDuzelt, hafizaSil,
+  tedarikciAnahtari, barkodlaBul, adBenziyor, hafizadanEslestir, hafizayaYaz, hafizaListele, hafizaGecmisi, hafizaDuzelt, hafizaSil,
   gecmisiGeriAl, sablonImzasi, sablonuDogrula, sablonListele, sablonKaldir
 } = require('../faturaEslesme');
 const { kilitHatasi, kilitliyseReddet, kilitNedeni } = require('../donemKilidi');
@@ -263,6 +263,8 @@ function basligiYaz(id, b, ek = {}) {
     'belge_tipi', 'belge_turu', 'kaynak_fatura_id', 'iade_nedeni',
     'fiyat_farki_yonu', 'fiyat_farki_matrah', 'fiyat_farki_kdv', 'fiyat_farki_toplam'
   ];
+  // Başlıkla yazılan vade elle girilmiş ya da belgeden okunmuştur; kurala göre bulunan vadeyi ödeme şekli tespiti ardından yazar
+  if (alanlar.vade_tarihi !== undefined) db.prepare('UPDATE faturalar SET vade_hesaplanan = 0 WHERE id = ?').run(id);
   // normalize() belge_tipi'ni null dondurebilir; mevcut NOT NULL belge_tipi degerini ezmesin
   if (alanlar.belge_tipi === null || alanlar.belge_tipi === undefined) delete alanlar.belge_tipi;
   // KDV dilimleri veritabaninda JSON metni olarak durur
@@ -1683,12 +1685,15 @@ const MUKERRER_ID_SQL = `(CASE WHEN durum = 'hata'
   AND CAST(substr(hata, 11) AS INTEGER) > 0
   AND hata = 'Bu belge #' || CAST(CAST(substr(hata, 11) AS INTEGER) AS TEXT) || ' numaralı faturayla eşleşiyor.'
   THEN CAST(substr(hata, 11) AS INTEGER) END)`;
+// "Elle girilecek" yazan fotoğraf: okunamadı, elle doldurulacak. Elle açılan taslak buna girmez.
+const ELLE_GIRILECEK_SQL = "durum = 'bekliyor' AND kaynak = 'foto' AND iptal_tarihi IS NULL";
 const DURUM_SUZGECI = {
   okunuyor: "durum = 'okunuyor'",
   kontrol: "durum IN ('kontrol', 'bekliyor')",
   // Onay bekleyen (okundu / kontrol / bekliyor, stoga alinmamis): ana sayfa ve bildirim merkezi bu suzgeci kullanir
   onay_bekleyen: "durum IN ('okundu', 'kontrol', 'bekliyor') AND mal_kabul_id IS NULL",
   hata: `durum = 'hata' AND ${MUKERRER_ID_SQL} IS NULL`,
+  okunamayan: `(durum = 'hata' OR (${ELLE_GIRILECEK_SQL})) AND ${MUKERRER_ID_SQL} IS NULL`,
   mukerrer: `${MUKERRER_ID_SQL} IS NOT NULL`,
   okundu: "durum = 'okundu'",
   onaylandi: "durum = 'onaylandi' AND mal_kabul_id IS NULL",
@@ -1963,6 +1968,7 @@ router.get('/ozet', faturaYetki('goruntule'), (req, res) => {
             COALESCE(SUM(${BELGE_TURU_SQL} = 'genel_gider'), 0) AS genel_gider_adet,
             COALESCE(SUM(durum IN ('kontrol', 'bekliyor', 'okundu')), 0) AS onay_bekleyen,
             COALESCE(SUM(durum = 'hata'), 0) AS okunamayan,
+            COALESCE(SUM(durum = 'hata' OR (${ELLE_GIRILECEK_SQL})), 0) AS okunamayan_hepsi,
             COALESCE(SUM(durum = 'okunuyor'), 0) AS okunuyor,
             COALESCE(SUM(mal_kabul_id IS NOT NULL), 0) AS stokta
      FROM faturalar WHERE ${where} AND ${MUKERRER_ID_SQL} IS NULL`
@@ -2278,6 +2284,15 @@ router.get('/yardim/urun', faturaYetki('goruntule'), (req, res) => {
   if (u) return res.json({ urun: urunOzeti(req.user.sube_id, u) });
   // Katalogda yok: daha once bir faturada gelmisse oradaki bilgiler onerilir
   res.json({ urun: null, son_alim: barkod ? sonAlim(req.user.sube_id, null, barkod) : null });
+});
+
+// Satıra seçilen ürün: adı satırdaki ada benzemiyorsa ekran bağlamadan önce sorar. Barkodu aynı ürün sorulmaz.
+router.get('/yardim/urun-uyum', faturaYetki('goruntule'), (req, res) => {
+  const id = Number(tekDeger(req.query.ilac_id));
+  const u = Number.isSafeInteger(id) && id > 0 ? db.prepare('SELECT id, ad FROM ilaclar WHERE id = ?').get(id) : null;
+  if (!u) return res.status(404).json({ error: 'Ürün katalogda bulunamadı' });
+  const barkodla = barkodlaBul(tekDeger(req.query.barkod).slice(0, 40));
+  res.json({ katalog_ad: u.ad, benziyor: barkodla?.ilac.id === u.id || adBenziyor(tekDeger(req.query.ad).slice(0, 300), u.ad) });
 });
 
 // Ada gore katalog aramasi (en fazla 10 urun)
@@ -3197,7 +3212,11 @@ function faturaGuncelle(req, res, onizle) {
         }
       : k;
   }) ?? eski;
-  const veri = maliyetGirdileriniNormalizeEt({ ...f, ...b, kalemler });
+  // Kurala göre bulunmuş vadeye dokunulmadıysa eski değer taşınmaz; aşağıda yeni fatura tarihine göre yeniden bulunur
+  const vadeHesapli = Boolean(f.vade_hesaplanan) && (b.vade_tarihi === undefined || (b.vade_tarihi || null) === f.vade_tarihi);
+  const vadeGunuYazildi = (b.vade_gunu ?? '') !== '' && Number(b.vade_gunu) !== f.vade_gunu;
+  const eskiVade = vadeHesapli ? { vade_tarihi: null, ...(vadeGunuYazildi ? {} : { vade_gunu: null }) } : {};
+  const veri = maliyetGirdileriniNormalizeEt({ ...f, ...b, ...eskiVade, kalemler });
   if (f.para_birimi === null && b.para_birimi === undefined) veri.baslik.para_birimi = null;
   if (tur.belge_turu === 'fiyat_farki') {
     veri.baslik.kdv_haric = ff.kdv_haric;
@@ -3224,7 +3243,7 @@ function faturaGuncelle(req, res, onizle) {
   const uyarilar = [...(onayla ? [] : mfUyarilari), ...kayitUyarilari(veri, f.kaynak === 'xml' && b.kalemler === undefined)];
   const durum = onayla ? 'onaylandi' : uyarilar.length ? 'kontrol' : 'okundu';
   const kontrol = (kalemler, mf) => {
-    const maddeler = kontrolListesi({ ...f, ...veri.baslik, uyarilar: mf, onay_kontrol: null }, kalemler);
+    const maddeler = kontrolListesi({ ...f, ...veri.baslik, belge_tipi: tur.belge_tipi, belge_turu: tur.belge_turu, uyarilar: mf, onay_kontrol: null }, kalemler);
     return { maddeler, eksik: isaretsizSorunlar(maddeler, b.kontrol_onay) };
   };
   const kontrolHatasi = (veri) => res.status(409).json({
@@ -3237,7 +3256,7 @@ function faturaGuncelle(req, res, onizle) {
     }
     return onizle({
       fatura: f, kalemler: eski, govde: b,
-      sonraki: { ...veri.baslik, belge_tipi: tur.belge_tipi, belge_turu: tur.belge_turu, durum }
+      sonraki: { ...veri.baslik, ...(vadeHesapli && !vadeGunuYazildi ? { vade_tarihi: f.vade_tarihi, vade_gunu: f.vade_gunu } : {}), belge_tipi: tur.belge_tipi, belge_turu: tur.belge_turu, durum }
     });
   }
   const kendiIslemi = !db.isTransaction;
@@ -3315,12 +3334,16 @@ function faturaGuncelle(req, res, onizle) {
     });
     if (!onayla) db.prepare('UPDATE faturalar SET onay_kontrol = NULL WHERE id = ?').run(taze.id);
     // Elle girilen vade belgedeki vade sayılır ve sonraki kayıtlarda korunur; ödeme şekli seçildiyse kullanıcının seçimi, yoksa yeniden tespit
-    const vadeDegisti = b.vade_tarihi !== undefined && (b.vade_tarihi || null) !== (taze.vade_tarihi || null);
-    if (vadeDegisti) db.prepare('UPDATE faturalar SET vade_hesaplanan = 0 WHERE id = ?').run(taze.id);
+    const elleVade = vadeHesapli ? (vadeGunuYazildi ? veri.baslik.vade_tarihi : null) : b.vade_tarihi !== undefined ? b.vade_tarihi || null : taze.vade_tarihi;
     if (odemeSecimi) {
+      if (vadeHesapli) odemeSecimi.vade_tarihi = elleVade;
       OSS.kullaniciSeciminiYaz(faturaGetir(taze.id, taze.sube_id), odemeSecimi);
       if (odemeSecimi.odeme_sekli !== taze.odeme_sekli) OG.kullaniciOdemeSecimi(taze.sube_id, veri.baslik.tedarikci_vkn ?? taze.tedarikci_vkn, odemeSecimi.odeme_sekli);
-    } else OSS.odemeSekliniTespitEt(taze.id, taze.sube_id, { kullaniciVadesi: vadeDegisti ? b.vade_tarihi : taze.vade_hesaplanan ? null : taze.vade_tarihi });
+    } else OSS.odemeSekliniTespitEt(taze.id, taze.sube_id, { kullaniciVadesi: elleVade });
+    // Eski kayıtta vade günü de tutuluyorsa yeniden bulunan vadeyle birlikte yazılır
+    if (vadeHesapli && f.vade_gunu !== null && !vadeGunuYazildi) {
+      db.prepare('UPDATE faturalar SET vade_gunu = CAST(julianday(vade_tarihi) - julianday(tarih) AS INTEGER) WHERE id = ?').run(taze.id);
+    }
     // Birim yazmayan satırlar: stoğa da alınacaksa ekran bir kez sorar; "hepsi kutu" yanıtı yalnız boş satırlara, onayla birlikte yazılır
     let gerekce = ger.gerekce;
     if (onayla && (b.birim_kutu === true || (b.birim_sor === true && b.otomatik_stok === true && b.birim_kutu === undefined))) {
