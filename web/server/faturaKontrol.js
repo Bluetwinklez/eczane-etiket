@@ -236,7 +236,13 @@ function kontrolListesi(fatura, kalemler, { ortaklar = null } = {}) {
       }
     }
     // Bir tarafın vergi numarası okunamamış: resmi numara ve tutar aynıysa onaydan önce işaretlenmesi gerekir
-    for (const { kayit: x } of no && ortaklar !== false && fatura.toplam != null && Number.isFinite(Number(fatura.toplam)) ? belgeAdaylari(fatura.sube_id, fatura, { haricId: fatura.id || 0, ayniTutar: true, yalniz: ortaklar }).olasi.filter((a) => a.eksikKimlik) : []) {
+    const benzer = no && ortaklar !== false && fatura.toplam != null && Number.isFinite(Number(fatura.toplam)) ? belgeAdaylari(fatura.sube_id, fatura, { haricId: fatura.id || 0, ayniTutar: true, yalniz: ortaklar }) : { olasi: [], baskaNumara: [] };
+    // Kesik fişten "Fatura No" ile alınan belge, e-Fatura numarasıyla yeniden gelmiş olabilir
+    for (const { kayit: x } of benzer.baskaNumara) {
+      detay.push(`Aynı depo, tarih ve tutarda #${x.id} numaralı fatura var (${x.fatura_no}). Biri fişteki numarayla, öbürü e-Fatura numarasıyla kayıtlı; aynı fatura olabilir, belgeleri karşılaştırın.`);
+      kurallar.push(kural('KIMLIK_AYNI_NUMARA', 'kritik', detay[detay.length - 1]));
+    }
+    for (const { kayit: x } of benzer.olasi.filter((a) => a.eksikKimlik)) {
       detay.push(`Aynı numara ve tutar #${x.id} numaralı faturada da var${x.tarih ? ` (${x.tarih})` : ''}; vergi numarası birinde okunamadığı için kesin değil, belgeleri karşılaştırın.`);
       kurallar.push(kural('KIMLIK_AYNI_NUMARA', 'kritik', detay[detay.length - 1]));
     }

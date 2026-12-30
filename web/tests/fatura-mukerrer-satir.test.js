@@ -39,6 +39,25 @@ test('aynı numara, VKN, toplam ve tarihte farklı ETTN kesin eşleşmeyi engell
   }
 });
 
+test('fişteki numarayla kayıtlı fatura e-Fatura numarasıyla gelince onaydan önce sorulur; iki e-Fatura numarası sorulmaz', () => {
+  const { kontrolListesi } = require('../server/faturaKontrol');
+  const eski = kaydet(baslik({ fatura_no: '7000000123' }));
+  const sor = (ek) => {
+    const id = kaydet(baslik(ek));
+    const f = db.prepare('SELECT * FROM faturalar WHERE id = ?').get(id);
+    const m = kontrolListesi(f, []).find((x) => x.kod === 'mukerrer');
+    db.prepare('DELETE FROM faturalar WHERE id = ?').run(id);
+    return m;
+  };
+  const m = sor({ fatura_no: 'DNM2026000000777' });
+  assert.equal(m.sorun, true);
+  assert.match(m.detay.join(' '), new RegExp(`#${eski} numaralı fatura var`));
+  assert.equal(sor({ fatura_no: 'DNM2026000000777', toplam: 111 }).sorun, false);
+  assert.equal(sor({ fatura_no: 'DNM2026000000777', tarih: '2026-12-02' }).sorun, false);
+  db.prepare("UPDATE faturalar SET fatura_no = 'DNM2026000000555' WHERE id = ?").run(eski);
+  assert.equal(sor({ fatura_no: 'DNM2026000000777' }).sorun, false);
+});
+
 test('ETTN karşılaştırması OCR benzerliklerini katlar', () => {
   const b = baslik({ ettn: 'OQILSZBE-0000-1111-5555-88882222FFFF' });
   const id = kaydet(b);
