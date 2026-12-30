@@ -82,7 +82,7 @@ module.exports = defineConfig({
       'banka-mutabakati.spec.js',
       'banka-kayit.spec.js',
       'uts-defteri.spec.js',
-      'odeme-plani.spec.js',
+      'odeme-plani.spec.js', 'acilis-duzeltme.spec.js',
       'fatura-vade.spec.js',
       'fatura-iade.spec.js',
       'giderler.spec.js',

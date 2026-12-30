@@ -16,8 +16,22 @@ const gecerliTahsilat = (ad = 'cari_hareketler') =>
 // beri hep bu açıklamayla ve ödeme türü boş yazılır. Ödeme türü boş olan öbür eski tahsilatlar gerçek nakittir.
 const DEVIR_ACIKLAMASI = 'Veri taşıma: devir bakiyesi';
 const devirDegil = (ad, odemeSutunu) => `NOT (${ad}.${odemeSutunu} IS NULL AND COALESCE(${ad}.aciklama, '') = '${DEVIR_ACIKLAMASI}')`;
+// Açılış borcunu düzelten satır (acilisDuzeltme.js): açılış gibi ödeme türü boştur, bu önekle tanınır; ardından nedeni gelir
+const ACILIS_DUZELTME_ONEKI = 'Açılış borcu düzeltmesi: ';
+const tasinanAcilis = (ad = 'cari_hareketler') => `(NOT ${devirDegil(ad, 'odeme_tipi')})`;
+const acilisDuzeltmesi = (ad = 'cari_hareketler') =>
+  `(${ad}.odeme_tipi IS NULL AND substr(COALESCE(${ad}.aciklama, ''), 1, ${ACILIS_DUZELTME_ONEKI.length}) = '${ACILIS_DUZELTME_ONEKI}')`;
+const acilisSatiri = (ad = 'cari_hareketler') => `(${tasinanAcilis(ad)} OR ${acilisDuzeltmesi(ad)})`;
 // Müşteriden gerçekten alınan tahsilat: kasa ve tahsilat toplamları ile "son tahsilat" bunu kullanır
-const alinanTahsilat = (ad = 'cari_hareketler') => `(${gecerliTahsilat(ad)} AND ${devirDegil(ad, 'odeme_tipi')})`;
+const alinanTahsilat = (ad = 'cari_hareketler') => `(${gecerliTahsilat(ad)} AND NOT ${acilisSatiri(ad)})`;
+// Müşteri başına gruplanan sorguda ilk borcun tarihi. Açılış, düzeltmeleriyle birlikte borçsa taşındığı gün sayılır;
+// düzeltmeyle sıfırlanan açılış müşteriyi gecikmiş göstermez, sonradan yazılan düzeltme de beklemeyi baştan başlatmaz.
+const ilkBorcTarihi = (ad = 'cari_hareketler') => {
+  const satis = `MIN(CASE WHEN ${ad}.tip = 'borc' AND ${ad}.ters_hareket_id IS NULL AND NOT ${acilisSatiri(ad)} THEN ${ad}.tarih END)`;
+  const acilis = `CASE WHEN ROUND(SUM(CASE WHEN NOT ${acilisSatiri(ad)} THEN 0 WHEN ${ad}.tip = 'borc' THEN ${ad}.tutar ELSE -${ad}.tutar END), 2) > 0
+    THEN MIN(CASE WHEN ${acilisSatiri(ad)} THEN ${ad}.tarih END) END`;
+  return `MIN(COALESCE(${satis}, ${acilis}), COALESCE(${acilis}, ${satis}))`;
+};
 // Tedarikçiye gerçekten yapılan ödeme (tedarikci_hareketleri)
 const devirOdemesiDegil = (ad = 'tedarikci_hareketleri') => devirDegil(ad, 'odeme_sekli');
 
@@ -95,4 +109,4 @@ function cariHareketEkle({ musteri_id, sube_id, tip, tutar, satis_id, odeme_tipi
   return Number(info.lastInsertRowid);
 }
 
-module.exports = { TAHSILAT_ODEMELERI, CEK_ODEMESI, gecerliTahsilat, alinanTahsilat, devirOdemesiDegil, tahsilatTarihi, gunlukTahsilat, musteriBakiyesi, veresiyeIadesi, NAKIT_IADE, nakitIadelerleBirlestir, veresiyeAlacagi, cariHareketEkle, yuvarla };
+module.exports = { TAHSILAT_ODEMELERI, CEK_ODEMESI, gecerliTahsilat, ACILIS_DUZELTME_ONEKI, tasinanAcilis, acilisDuzeltmesi, acilisSatiri, ilkBorcTarihi, alinanTahsilat, devirOdemesiDegil, tahsilatTarihi, gunlukTahsilat, musteriBakiyesi, veresiyeIadesi, NAKIT_IADE, nakitIadelerleBirlestir, veresiyeAlacagi, cariHareketEkle, yuvarla };

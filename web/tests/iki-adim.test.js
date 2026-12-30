@@ -36,6 +36,7 @@ test('iki adimli giris: kurulum, kodla giris, yedek kod, yonetici sifirlama', as
     const et = (await eczaci.post('/api/auth/iki-adim/etkinlestir', { kod: T.kodUret(k.sir) })).data;
     assert.equal(et.aktif, true);
     assert.equal(et.yedek_kodlar.length, 8);
+    const etkinlestirmeKodu = T.kodUret(k.sir);
     const me = (await eczaci.get('/api/auth/me')).data.user;
     assert.equal(me.totp_aktif, true);
     assert.equal(me.totp_sirri, undefined, 'sir disari verilmez');
@@ -48,8 +49,14 @@ test('iki adimli giris: kurulum, kodla giris, yedek kod, yonetici sifirlama', as
     r = await c.post('/api/auth/login', { kullanici_adi: 'eczaci', sifre, kod: T.kodUret(k.sir, simdi - 120000) });
     assert.equal(r.status, 401);
     assert.match(r.data.error, /hatalı/);
+    r = await c.post('/api/auth/login', { kullanici_adi: 'eczaci', sifre, kod: etkinlestirmeKodu });
+    assert.equal(r.status, 401, 'etkinleştirmede kullanılan kod girişte reddedilir');
+    assert.equal(r.data.kod, 'IKI_ADIM');
+    assert.equal(r.data.iki_adim, true);
+    assert.match(r.data.error, /az önce kullanıldı/);
+    simdi += 30000;
     r = await c.post('/api/auth/login', { kullanici_adi: 'eczaci', sifre, kod: T.kodUret(k.sir) });
-    assert.equal(r.status, 200);
+    assert.equal(r.status, 200, 'sonraki kod kabul edilir');
     assert.equal((await istemci(s.base).post('/api/auth/login', { kullanici_adi: 'eczaci', sifre, kod: T.kodUret(k.sir) })).status, 401, 'aynı kod tekrar kullanılamaz');
     simdi += 30000;
     assert.equal((await istemci(s.base).post('/api/auth/login', { kullanici_adi: 'eczaci', sifre, kod: T.kodUret(k.sir) })).status, 200, 'yeni zaman penceresi kabul edilir');

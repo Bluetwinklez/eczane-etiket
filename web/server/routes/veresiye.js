@@ -3,11 +3,12 @@ const express = require('express');
 const { servisYaniti, yanitla } = require('../servis');
 const { tutarOku } = require('../girdi');
 const { db } = require('../db');
-const { TAHSILAT_ODEMELERI, alinanTahsilat, tahsilatTarihi, musteriBakiyesi, NAKIT_IADE, nakitIadelerleBirlestir, veresiyeAlacagi, cariHareketEkle, yuvarla } = require('../cari');
+const { TAHSILAT_ODEMELERI, alinanTahsilat, acilisDuzeltmesi, ilkBorcTarihi, tahsilatTarihi, musteriBakiyesi, NAKIT_IADE, nakitIadelerleBirlestir, veresiyeAlacagi, cariHareketEkle, yuvarla } = require('../cari');
 const { requireRole } = require('../auth');
 const OP = require('../odemePlani');
 const CC = require('../cariCiktilar');
 const TG = require('../tahsilatGeriAl');
+const AD = require('../acilisDuzeltme');
 const BAKIYE_SQL = "ROUND(SUM(CASE WHEN c.tip = 'borc' THEN c.tutar ELSE -c.tutar END), 2)";
 
 const router = express.Router();
@@ -23,7 +24,7 @@ router.get('/', (req, res) => {
               ${BAKIYE_SQL} AS bakiye,
               MAX(c.tarih) AS son_hareket,
               MAX(CASE WHEN ${alinanTahsilat('c')} THEN ${tahsilatTarihi('c')} END) AS son_tahsilat,
-              MIN(CASE WHEN c.tip = 'borc' AND c.ters_hareket_id IS NULL THEN c.tarih END) AS ilk_borc
+              ${ilkBorcTarihi('c')} AS ilk_borc
        FROM musteriler m
        JOIN cari_hareketler c ON c.musteri_id = m.id
        GROUP BY m.id
@@ -93,11 +94,12 @@ router.delete('/plan/:id', yonetim, (req, res) => {
 });
 
 router.get('/:musteriId', (req, res) => {
-  const musteri = db.prepare('SELECT id, ad_soyad, telefon, veresiye_limiti FROM musteriler WHERE id = ?').get(req.params.musteriId);
-  if (!musteri) return res.status(404).json({ error: 'Müşteri bulunamadı' });
+  const kayit = db.prepare('SELECT id, ad_soyad, telefon, veresiye_limiti, anonimlestirme_tarihi FROM musteriler WHERE id = ?').get(req.params.musteriId);
+  if (!kayit) return res.status(404).json({ error: 'Müşteri bulunamadı' });
+  const { anonimlestirme_tarihi: anonim, ...musteri } = kayit;
   const hareketler = db
     .prepare(
-      `SELECT c.*, u.ad_soyad AS kullanici_adi, s.ad AS sube_adi
+      `SELECT c.*, ${acilisDuzeltmesi('c')} AS acilis_duzeltme, u.ad_soyad AS kullanici_adi, s.ad AS sube_adi
        FROM cari_hareketler c
        LEFT JOIN kullanicilar u ON u.id = c.kullanici_id
        LEFT JOIN subeler s ON s.id = c.sube_id
@@ -113,7 +115,9 @@ router.get('/:musteriId', (req, res) => {
     return { ...h, bakiye: yuruyen };
   });
   const planlar = OP.musteriPlanlari(musteri.id);
-  res.json({ musteri, bakiye: musteriBakiyesi(musteri.id), hareketler: TG.satirBilgisi(req, detay).reverse(), plan: planlar.at(-1) || null, planlar });
+  // Açılış borcunu yalnız yönetici düzeltir; düğme bu alan doluysa görünür
+  const acilis = req.user.rol === 'admin' && !anonim ? AD.acilisBorcu(musteri.id) : null;
+  res.json({ musteri, bakiye: musteriBakiyesi(musteri.id), acilis_borcu: acilis, hareketler: TG.satirBilgisi(req, detay).reverse(), plan: planlar.at(-1) || null, planlar });
 });
 
 // Veresiye ekstresi: donem acilisi, hareketler, kapanis. Cari hesap ekraniyla ayni roller gorur.
@@ -181,6 +185,23 @@ router.post('/tahsilat/:id/geri-al', yonetim, (req, res) => {
   let kaydedildi = false;
   try {
     const sonuc = TG.geriAl(req);
+    if (sonuc.status === 201) {
+      db.exec('COMMIT');
+      kaydedildi = true;
+    }
+    res.status(sonuc.status).json(sonuc.govde);
+  } finally {
+    if (!kaydedildi) db.exec('ROLLBACK');
+  }
+});
+
+// Eski programdan yanlış taşınan açılış borcunu düzelt: fark yeni satır olarak yazılır (kurallar acilisDuzeltme.js)
+router.post('/:musteriId/acilis-duzelt', requireRole('admin'), (req, res) => {
+  if (!duzNesneMi(req.body)) return res.status(400).json({ error: 'Geçersiz istek gövdesi' });
+  db.exec('BEGIN IMMEDIATE');
+  let kaydedildi = false;
+  try {
+    const sonuc = AD.duzelt(req.params.musteriId, req.body, req.user.id);
     if (sonuc.status === 201) {
       db.exec('COMMIT');
       kaydedildi = true;

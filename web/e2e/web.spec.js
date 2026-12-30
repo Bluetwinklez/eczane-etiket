@@ -79,7 +79,7 @@ test('AY3 JSON içe aktarma önce ve sonra değerlerini gösterir, onaydan sonra
   expect((await ayarlar()).kasiyer_indirim_limiti).toBe(10);
   await onizleme.getByRole('button', { name: 'Ayarları uygula' }).click();
   await expect(onizleme).toBeHidden();
-  expect(await ayarlar()).toEqual({ kasiyer_indirim_limiti: 28, kor_kapanis: true });
+  expect(await ayarlar()).toEqual({ kasiyer_indirim_limiti: 28, kor_kapanis: true, kasiyer_kasa_cikis_limiti: 500 });
 });
 
 test('iki adımlı girişte doğrulama kodu istenir ve kabul edilir', async ({ page, playwright, eczam }) => {
@@ -97,7 +97,8 @@ test('iki adımlı girişte doğrulama kodu istenir ve kabul edilir', async ({ p
     await page.getByRole('button', { name: 'Giriş Yap', exact: true }).click();
     const kod = page.getByRole('textbox', { name: 'Doğrulama kodu' });
     await expect(kod).toBeVisible();
-    await kod.fill(kodUret(sir));
+    // Etkinleştirmede kullanılan kod tekrar geçmez: sonraki 30 saniyenin kodu yazılır (saat payı içinde kabul edilir)
+    await kod.fill(kodUret(sir, Date.now() + 30000));
     await page.locator('#login-form button[type=submit]').click();
     await expect(page.locator('#page-title')).toHaveText('Günün Özeti');
   } finally {

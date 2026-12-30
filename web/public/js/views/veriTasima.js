@@ -1819,6 +1819,7 @@
     const satirlar = [
       kalan?.tedarikciler && cev('{n} tedarikçi, devir bakiyesiyle birlikte silinmeden kaldı. Kalan toplam bakiye: {tutar}.', { n: say(kalan.tedarikciler.adet), tutar: UI.tl(kalan.tedarikciler.toplam) }),
       kalan?.musteriler && cev('{n} müşteri, devir bakiyesiyle birlikte silinmeden kaldı. Kalan toplam bakiye: {tutar}.', { n: say(kalan.musteriler.adet), tutar: UI.tl(kalan.musteriler.toplam) }),
+      kalan?.musteriler && cev('Yanlış müşteri açılış borcunu Veresiye Defteri’nde müşterinin hesabını açıp “Açılış borcunu düzelt” düğmesiyle düzeltebilirsiniz.'),
       kalan?.tedarikciler && cev('Yanlış tedarikçi bakiyesini Muhasebe sayfasının Alış faturaları sekmesinde, o kaydın “Ters kayıt” düğmesiyle sıfırlayabilirsiniz.')
     ].filter(Boolean);
     return satirlar.length ? `<div id="kalan-devir" role="alert">${satirlar.map((x) => `<p><b>${UI.esc(x)}</b></p>`).join('')}</div>` : '';
