@@ -159,3 +159,48 @@ test('para her ekranda masaüstündeki gibi yazılır; kasa düz tutar, müşter
   expect(await zemin('#p-sil')).toBe(await zemin('#p-sifre'));
   await expect(page.locator('main button').last()).toHaveText('Çıkış yap');
 });
+
+// Yazısı yalnız üstte ve altta olan dar fiş; bulanık olan küçültülüp büyütülerek yumuşatılır. Yazı uydurmadır.
+const darFis = (page, bulanik) => page.evaluate((yumusat) => {
+  const tuval = (w, h) => Object.assign(globalThis.document.createElement('canvas'), { width: w, height: h });
+  const c = tuval(900, 1700);
+  const g = c.getContext('2d');
+  g.fillStyle = '#fff';
+  g.fillRect(0, 0, 900, 1700);
+  g.fillStyle = '#111';
+  g.font = '26px monospace';
+  for (const bas of [60, 1250]) for (let i = 0; i < 12; i++) g.fillText(`DENEME ${i} KALEM 1.234,56 ORNEK 78,90 SATIR`, 40, bas + i * 34);
+  if (yumusat) {
+    const k = tuval(150, 283);
+    k.getContext('2d').drawImage(c, 0, 0, 150, 283);
+    g.imageSmoothingEnabled = true;
+    g.drawImage(k, 0, 0, 900, 1700);
+  }
+  return c.toDataURL('image/png').split(',')[1];
+}, bulanik);
+
+test('bulanık fatura fotoğrafı gönderilmeden sorulur; net fotoğraf sorulmaz', async ({ page, eczam }) => {
+  await girisYap(page.request, eczam);
+  const gonderilen = [];
+  await page.route('**/api/faturalar', (route) => {
+    if (route.request().method() !== 'POST') return route.continue();
+    gonderilen.push(1);
+    return route.abort('connectionrefused');
+  });
+  const sorular = [];
+  page.on('dialog', (d) => { sorular.push(d.message()); return d.dismiss(); });
+  await page.goto(eczam.base + '/mobil/#/fatura-tara');
+  const sec = async (bulanik) => {
+    await page.locator('#ft-galeri').setInputFiles({ name: 'fis.png', mimeType: 'image/png', buffer: Buffer.from(await darFis(page, bulanik), 'base64') });
+    await expect(page.locator('#ft-gonder')).toBeEnabled();
+  };
+  await sec(false);
+  await expect(page.getByText('Görüntü bulanık')).toHaveCount(0);
+  await sec(true);
+  await expect(page.getByText('Sayfa 2: Görüntü bulanık')).toBeVisible();
+  await page.locator('#ft-gonder').click();
+  await expect.poll(() => sorular.length).toBe(1);
+  expect(sorular[0]).toContain('Fotoğraf bulanık');
+  expect(gonderilen).toHaveLength(0);
+  await expect(page.locator('#ft-gonder')).toBeEnabled();
+});

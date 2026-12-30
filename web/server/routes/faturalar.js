@@ -71,6 +71,7 @@ const OSS = require('../odemeSekliServis');
 const { ODEME_SEKILLERI, ODEME_SEKLI_ADI, tedarikciVadesi } = require('../odemeSekli');
 
 const { servisYaniti, yanitla } = require('../servis');
+const { iskontoFiyatta } = require('../../public/mobil/sayi-oku.js');
 const router = express.Router();
 router.use(baslikKontrolu);
 const faturaYetkiliMi = (user, islem) => require('../auth').rolUygunMu(user, FATURA_YETKILERI[islem]);
@@ -2248,17 +2249,20 @@ router.get('/csv', faturaYetki('disa_aktar'), async (req, res) => {
 // Bu subede bu urunun en son faturadaki satiri: birim fiyat, iskonto, KDV orani ve birim onerisi icin
 function sonAlim(subeId, ilacId, barkod) {
   if (!ilacId && !barkod) return null;
-  return (
+  const son =
     db
       .prepare(
-        `SELECT k.birim_fiyat, k.iskonto_orani, k.kdv_orani, k.birim, f.tedarikci_ad, COALESCE(f.tarih, date(f.olusturma)) AS tarih
+        `SELECT k.miktar, k.tutar, k.birim_fiyat, k.iskonto_orani, k.kdv_orani, k.birim, f.tedarikci_ad, COALESCE(f.tarih, date(f.olusturma)) AS tarih
          FROM fatura_kalemleri k JOIN faturalar f ON f.id = k.fatura_id
          WHERE f.sube_id = ? AND f.iptal_tarihi IS NULL AND f.durum <> 'hata' AND COALESCE(f.belge_turu, f.belge_tipi, 'alis') = 'alis' AND k.birim_fiyat IS NOT NULL
            AND ((? IS NOT NULL AND k.ilac_id = ?) OR (? IS NOT NULL AND k.barkod = ?))
          ORDER BY COALESCE(f.tarih, date(f.olusturma)) DESC, f.id DESC, k.sira LIMIT 1`
       )
-      .get(subeId, ilacId, ilacId, barkod, barkod) || null
-  );
+      .get(subeId, ilacId, ilacId, barkod, barkod);
+  if (!son) return null;
+  const { miktar, tutar, ...oneri } = son;
+  // İskontosu fiyatın içinde olan satır önerilirken oran yazılmaz; yeni satırda ikinci kez düşülürdü
+  return iskontoFiyatta({ ...oneri, miktar, tutar }) ? { ...oneri, iskonto_orani: null } : oneri;
 }
 const urunOzeti = (subeId, u) => ({ id: u.id, ad: u.ad, barkod: u.barkod, alis_fiyati: u.alis_fiyati || null, son_alim: sonAlim(subeId, u.id, u.barkod) });
 

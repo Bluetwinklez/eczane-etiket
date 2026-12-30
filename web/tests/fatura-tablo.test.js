@@ -27,6 +27,21 @@ test('satır bölme miktar, MF, tutar ve KDV toplamını kuruşu kuruşuna korur
   }
 });
 
+test('fiyatın içindeki iskonto miktar düzeltilince ikinci kez düşülmez; oran ya da fiyat değişince düşülür', () => {
+  const { iskontoFiyatta } = require('../public/mobil/sayi-oku.js');
+  assert.equal(iskontoFiyatta({ miktar: 1, birim_fiyat: 195.63, iskonto_orani: 10, tutar: 195.63 }), true);
+  assert.equal(iskontoFiyatta({ miktar: 12, birim_fiyat: 5055.55, iskonto_orani: 35, tutar: 60666.61 }), true);
+  for (const k of [{ miktar: 10, birim_fiyat: 50, iskonto_orani: 10, tutar: 450 }, { miktar: 2, birim_fiyat: 50, iskonto_orani: null, tutar: 100 },
+    { miktar: '', birim_fiyat: 50, iskonto_orani: 10, tutar: 50 }, { miktar: 2, birim_fiyat: 50, iskonto_orani: 10, tutar: null }]) assert.equal(iskontoFiyatta(k), false);
+  const belge = { ...satir({ urun_adi: 'Deneme Urun 3', miktar: '1', birim_fiyat: '195.63', iskonto_orani: '10', kdv_orani: '10', tutar: '195.63', kdv_tutari: '19.56' }, { net: '1' }), _elle: { tutar: 'belge', kdv_tutari: 'belge' } };
+  const iki = FT.topluDuzenle([belge], [0], 'miktar', '2').satirlar[0];
+  assert.deepEqual([iki.tutar, iki.kdv_tutari], ['391.26', '39.13']);
+  const oran = FT.topluDuzenle([belge], [0], 'iskonto_orani', '20').satirlar[0];
+  assert.equal(oran.tutar, '156.5');
+  // Başlıkta aynı iskonto yazar; toplam satırlardan doldurulurken ikinci kez düşülmez
+  assert.deepEqual(FT.satirToplamlari([belge], '21.74'), { net: 195.63, kdv: 19.56, dusuldu: false });
+});
+
 test('satır birleştirme toplamı korur, farklı ürün ya da fiyatı birleştirmez', () => {
   const ust = satir({ urun_adi: 'Deneme Urun 1', barkod: '8690000000012', miktar: '10', mf: '1', birim_fiyat: '14.1', kdv_orani: '10', tutar: '141', kdv_tutari: '14.1' });
   const alt = satir({ urun_adi: 'DENEME  urun 1', barkod: '8690000000012', miktar: '5', mf: '2', birim_fiyat: '14.10', kdv_orani: '10', tutar: '70.5', kdv_tutari: '7.05' });

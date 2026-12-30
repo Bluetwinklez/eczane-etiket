@@ -99,6 +99,8 @@ function belgeAdaylari(subeId, baslik, { haricId = 0, ozet, kalemler = [], yalni
   const kesin = [];
   const olasi = [];
   const uyarilar = [];
+  const baskaNumara = []; // aynı depo, gün ve tutar; biri e-Fatura numarasıyla, öbürü fişteki numarayla kayıtlı
+  const eNo = (no) => /^[A-Z0-9]{3}\d{13}$/.test(ocrKimligi(no));
   const kayitlar = db.prepare(`SELECT id, sube_id, ettn, fatura_no, tedarikci_ad, tedarikci_vkn, tarih, toplam,
     para_birimi, kaynak, CASE WHEN ? THEN belge_ozetleri END AS belge_ozetleri
     FROM faturalar WHERE sube_id = ? AND id <> ? AND iptal_tarihi IS NULL
@@ -126,6 +128,7 @@ function belgeAdaylari(subeId, baslik, { haricId = 0, ozet, kalemler = [], yalni
       if (ayniTarih && ayniToplam && (ayniVkn || (yeni.ad && yeni.ad === eski.ad))) {
         // İrsaliye/belge numarası okunmuş olabilir: yüklemeyi engellemeden bildir.
         uyarilar.push(`Aynı depo, tarih ve tutarda başka bir fatura var (#${kayit.id}); mükerrer olabilir.`);
+        if (ayniVkn && eNo(yeni.no) !== eNo(eski.no)) baskaNumara.push({ kayit });
       }
       continue;
     }
@@ -144,7 +147,7 @@ function belgeAdaylari(subeId, baslik, { haricId = 0, ozet, kalemler = [], yalni
       olasi.push({ kayit, neden: 'urun_satirlari' });
     }
   }
-  return { kesin, olasi, uyarilar };
+  return { kesin, olasi, uyarilar, baskaNumara };
 }
 
 function adayBilgileri(adaylar) {

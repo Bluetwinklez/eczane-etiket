@@ -9,6 +9,7 @@ const { satirAdaylari, sablonKarsilastir, tedarikciAnahtari } = require('./fatur
 const { satirCarpani } = require('./koliCarpani');
 const { belgeAdaylari } = require('./faturaKimligi');
 const { ayOku, sktDurumu } = require('./sktUyari');
+const { iskontoFiyatta } = require('../public/mobil/sayi-oku.js');
 
 const y2 = (n) => Math.round(n * 100) / 100;
 // Biçimleyici bir kez kurulur; toLocaleString her çağrıda yeniden kurar, 50 faturalık listede yüz milisaniyeyi bulur
@@ -76,8 +77,9 @@ function belgedekiGibi(fatura) {
   // Kaynağı saklanmamış eski belge olduğu gibi kabul edilir
   if (!satirlar.size) return () => fatura.kaynak !== 'elle';
   const yakin = (a, b, pay) => ((a ?? null) === null || (b ?? null) === null ? (a ?? null) === (b ?? null) : Math.abs(a - b) <= pay);
-  return (k) => [...satirlar.values()].some((b) => yakin(b.miktar, k.miktar, 1e-6) && yakin(b.birim_fiyat, k.birim_fiyat, 1e-4)
-    && yakin(b.iskonto_orani, k.iskonto_orani, 0.01) && yakin(b.tutar, k.tutar, 0.005));
+  // Belgede iskonto fiyatın içindeyse miktarı düzeltilen satırda da içindedir; elle yazılmış satır için bu varsayılmaz
+  return (k) => [...satirlar.values()].some((b) => yakin(b.birim_fiyat, k.birim_fiyat, 1e-4) && yakin(b.iskonto_orani, k.iskonto_orani, 0.01)
+    && ((yakin(b.miktar, k.miktar, 1e-6) && yakin(b.tutar, k.tutar, 0.005)) || (iskontoFiyatta(b) && iskontoFiyatta(k))));
 }
 const satirFarki = (m) => (m.bildirilen_tutar === null || m.hesaplanan_tutar === null ? 0n : kurus(m.hesaplanan_tutar) - kurus(m.bildirilen_tutar));
 const payiAsti = (fark) => fark > TOPLAM_PAYI_KURUS || fark < -TOPLAM_PAYI_KURUS;
@@ -150,7 +152,7 @@ function kontrolListesi(fatura, kalemler, { ortaklar = null } = {}) {
       const belgeden = fatura.kaynak === 'xml' ? belgedekiGibi(fatura) : null;
       maliyetler.forEach((m, i) => {
         const farkKurus = satirFarki(m);
-        if (!farkKurus || belgeden?.(kalemler[i])) return;
+        if (!farkKurus || belgeden?.(kalemler[i]) || (fatura.kaynak !== 'elle' && iskontoFiyatta(kalemler[i]))) return;
         const asti = payiAsti(farkKurus);
         if (farkKurus) {
           detay.push(`${sira(kalemler[i], i)}. satır (${kalemler[i].urun_adi}): tutar ${trSayi(m.bildirilen_tutar)}, hesaplanan ${trSayi(m.hesaplanan_tutar)} (fark ${trSayi(para(farkKurus))})`);
@@ -234,7 +236,13 @@ function kontrolListesi(fatura, kalemler, { ortaklar = null } = {}) {
       }
     }
     // Bir tarafın vergi numarası okunamamış: resmi numara ve tutar aynıysa onaydan önce işaretlenmesi gerekir
-    for (const { kayit: x } of no && ortaklar !== false && fatura.toplam != null && Number.isFinite(Number(fatura.toplam)) ? belgeAdaylari(fatura.sube_id, fatura, { haricId: fatura.id || 0, ayniTutar: true, yalniz: ortaklar }).olasi.filter((a) => a.eksikKimlik) : []) {
+    const benzer = no && ortaklar !== false && fatura.toplam != null && Number.isFinite(Number(fatura.toplam)) ? belgeAdaylari(fatura.sube_id, fatura, { haricId: fatura.id || 0, ayniTutar: true, yalniz: ortaklar }) : { olasi: [], baskaNumara: [] };
+    // Kesik fişten "Fatura No" ile alınan belge, e-Fatura numarasıyla yeniden gelmiş olabilir
+    for (const { kayit: x } of benzer.baskaNumara) {
+      detay.push(`Aynı depo, tarih ve tutarda #${x.id} numaralı fatura var (${x.fatura_no}). Biri fişteki numarayla, öbürü e-Fatura numarasıyla kayıtlı; aynı fatura olabilir, belgeleri karşılaştırın.`);
+      kurallar.push(kural('KIMLIK_AYNI_NUMARA', 'kritik', detay[detay.length - 1]));
+    }
+    for (const { kayit: x } of benzer.olasi.filter((a) => a.eksikKimlik)) {
       detay.push(`Aynı numara ve tutar #${x.id} numaralı faturada da var${x.tarih ? ` (${x.tarih})` : ''}; vergi numarası birinde okunamadığı için kesin değil, belgeleri karşılaştırın.`);
       kurallar.push(kural('KIMLIK_AYNI_NUMARA', 'kritik', detay[detay.length - 1]));
     }

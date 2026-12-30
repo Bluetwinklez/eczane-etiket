@@ -484,6 +484,7 @@
     'Işık düşük; feneri açın veya aydınlatın': 'Low light; turn on torch or brighten',
     'Parlama algılandı; açıyı hafifçe değiştirin': 'Glare detected; tilt slightly',
     'Görüntü bulanık; odaklamak için dokunun': 'Blurry image; tap to focus',
+    'Fotoğraf bulanık, büyük olasılıkla okunamayacak. Yine de gönderilsin mi? İptal derseniz sayfayı silip yeniden çekebilirsiniz.': 'The photo is blurred and will most likely not be read. Send it anyway? If you cancel, you can delete the page and take it again.',
     'Görüntü bulanık': 'The image is blurred', 'Görüntü bulanık.': 'The image is blurred.',
     'Görüntü biraz bulanık; isterseniz bu haliyle gönderebilirsiniz': 'The image is slightly blurred; you can send it as it is',
     'Görüntü biraz bulanık. Yeniden çekmeniz iyi olur; isterseniz bu haliyle gönderebilirsiniz.': 'The image is slightly blurred. Retaking it is better; you can also send it as it is.',

@@ -57,6 +57,15 @@
     });
   }
 
-  global.SayiOku = { oku, yaz, alan };
+  // Bazı depolar birim fiyatı iskontosu düşülmüş (net) yazar, oranı da ayrıca gösterir. Satırın tutarı miktar × fiyata eşitse
+  // iskonto fiyatın içindedir; yeniden hesapta ikinci kez düşülmez.
+  function iskontoFiyatta({ miktar, birim_fiyat, iskonto_orani, tutar }) {
+    const [q, f, i, t] = [miktar, birim_fiyat, iskonto_orani, tutar].map((v) => (v === null || v === undefined || v === '' ? NaN : Number(v)));
+    if (!(i > 0 && i < 100) || !(q > 0) || !(f > 0) || !(t > 0)) return false;
+    const fark = Math.abs(q * f - t);
+    return fark <= Math.max(0.02, q * 0.005 + 0.01) && fark < Math.abs(q * f * (1 - i / 100) - t);
+  }
+
+  global.SayiOku = { oku, yaz, alan, iskontoFiyatta };
   if (typeof module !== 'undefined' && module.exports) module.exports = global.SayiOku;
 })(typeof window !== 'undefined' ? window : globalThis);

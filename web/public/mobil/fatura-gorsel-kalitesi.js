@@ -19,6 +19,7 @@
   const ESIK = Object.freeze({
     karanlik: 70, // ortalama parlaklik (0-255)
     keskinlik: 0.48, // kenar sertligi altinda: "Goruntu bulanik" (sentetik sette sigma >= 2 piksel)
+    titreme: 0.58, // yazili parcalarda tek yonun ortancasi altinda: el titremis, yazi okunmaz
     hafifBulaniklik: 0.7, // bu degerin altinda: "biraz bulanik" (sentetik sette sigma ~1,2-1,7; keskin >= 0,9)
     parlamaOran: 0.008, // kagit alaninin en az bu kadari patlamis olmali
     parlamaHucre: 0.6, // patlamis piksel orani bu degeri gecen en az bir hucre
@@ -121,7 +122,7 @@
   // yerel araligin alt siniri gurultuyle yukselir. Kenar bulunamazsa: icerik var ama hepsi yumusaksa 0 (cok
   // bulanik), bos sayfaysa null (karar verilmez).
   const YARICAP = 4;
-  function keskinlik(g, w, h) {
+  function keskinlik(g, w, h, yonler = [true, false]) {
     if (w < 16 || h < 16) return null;
     // Gurultu duzeyi: yatay komsu farklarinin ortancasi (yazi pikselleri azinliktadir)
     const fark = new Uint32Array(256);
@@ -144,7 +145,7 @@
     let adet = 0;
     // Hiz icin her ikinci satir (yatay egim) ve her ikinci sutun (dikey egim) taranir
     const hat = new Int32Array(Math.max(w, h));
-    for (const yatay of [true, false]) {
+    for (const yatay of yonler) {
       const s = yatay ? 1 : w; // egim yonu
       const u = yatay ? w : 1; // kenar boyunca (yumusatma yonu)
       const boy = yatay ? w : h;
@@ -180,6 +181,36 @@
       if (sayac > adet * 0.1) return v / 100;
     }
     return 0;
+  }
+
+  // Butun sayfanin netligi: dar fisin ortasi bostur, bu yuzden yazisi en cok olan parcalarda olculur. El titremesi yalniz
+  // bir yonu bozar; yatay ve dikey ayri olculur, kotu olan yonun ortancasi alinir.
+  const PARCA = 256;
+  const PARCA_SAYISI = 8;
+  function sayfaNetligi(g, w, h) {
+    const parcalar = [];
+    for (let y = 0; y + PARCA <= h; y += PARCA) {
+      for (let x = 0; x + PARCA <= w; x += PARCA) {
+        let yazi = 0;
+        for (let r = 4; r < PARCA - 4; r += 4) {
+          for (let k = 4, i = (y + r) * w + x + 4; k < PARCA - 4; k += 4, i += 4) {
+            const fark = Math.max(Math.abs(g[i] - g[i + 4]), Math.abs(g[i] - g[i + 4 * w]));
+            if (fark > 16) yazi += fark;
+          }
+        }
+        parcalar.push({ x, y, yazi });
+      }
+    }
+    const secilen = parcalar.sort((a, b) => b.yazi - a.yazi).slice(0, PARCA_SAYISI).map(({ x, y }) => {
+      const parca = new Uint16Array(PARCA * PARCA);
+      for (let r = 0; r < PARCA; r++) parca.set(g.subarray((y + r) * w + x, (y + r) * w + x + PARCA), r * PARCA);
+      return parca;
+    });
+    const yonler = [true, false].map((yatay) => {
+      const d = secilen.map((p) => keskinlik(p, PARCA, PARCA, [yatay])).filter((v) => v !== null).sort((a, b) => a - b);
+      return d.length ? d[d.length >> 1] : null;
+    }).filter((v) => v !== null);
+    return yonler.length ? Math.min(...yonler) : null;
   }
 
   // 8x8 blok ortalamalarindan 64 piksellik pencerelerde duz egim (isik gecisi) cikarilinca belirgin koyuluk farki
@@ -515,10 +546,13 @@
     // Cok bulanik yazi kontrasti da dusurur: netlik, kontrast dusuk olsa da olculur
     const netlik = () => {
       const ayrinti = detay && detay.veri ? detay : goruntu;
-      const k = keskinlik(gri(ayrinti.veri, ayrinti.genislik * ayrinti.yukseklik), ayrinti.genislik, ayrinti.yukseklik);
+      const { genislik: dw, yukseklik: dh } = ayrinti;
+      const dg = gri(ayrinti.veri, dw * dh);
+      const tumSayfa = ayrinti === detay && Math.max(dw, dh) > 2 * PARCA && Math.min(dw, dh) >= PARCA;
+      const k = tumSayfa ? sayfaNetligi(dg, dw, dh) : keskinlik(dg, dw, dh);
       if (k === null) return;
       olcumler.keskinlik = k;
-      if (k < ESIK.keskinlik) uyarilar.push('bulanik');
+      if (k < (tumSayfa ? ESIK.titreme : ESIK.keskinlik)) uyarilar.push('bulanik');
       else if (k < ESIK.hafifBulaniklik) uyarilar.push('biraz-bulanik');
     };
     if (kontrastDusuk) {

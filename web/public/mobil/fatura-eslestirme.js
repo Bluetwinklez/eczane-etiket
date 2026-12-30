@@ -387,6 +387,8 @@
     const y2 = (n) => Math.round(Number((n * 100).toPrecision(12))) / 100;
     const oku = (ad) => global.SayiOku.alan(form.elements[ad]);
     const yazildi = {};
+    const ilk = Object.fromEntries(['miktar', 'birim_fiyat', 'iskonto_orani', 'tutar'].map((ad) => [ad, oku(ad)]));
+    let iskontoFiyatta = global.SayiOku.iskontoFiyatta(ilk);
     const not = form.querySelector('[data-kalem-fark]');
     const yaz = (ad, n) => {
       form.elements[ad].value = global.SayiOku.yaz(n);
@@ -396,8 +398,9 @@
     form.addEventListener('input', (e) => {
       const ad = e.target.name;
       if (ad === 'tutar' || ad === 'kdv_tutari') yazildi[ad] = e.target.value.trim() !== '';
+      if (ad === 'birim_fiyat' || ad === 'iskonto_orani') iskontoFiyatta = false;
       const [miktar, fiyat, iskonto, oran] = ['miktar', 'birim_fiyat', 'iskonto_orani', 'kdv_orani'].map(oku);
-      const hesap = miktar === null || fiyat === null ? NaN : y2(miktar * fiyat * (1 - (iskonto || 0) / 100));
+      const hesap = miktar === null || fiyat === null ? NaN : y2(miktar * fiyat * (1 - (iskontoFiyatta ? 0 : iskonto || 0) / 100));
       if (['miktar', 'birim_fiyat', 'iskonto_orani', 'tutar'].includes(ad) && !yazildi.tutar && Number.isFinite(hesap)) yaz('tutar', hesap);
       const tutar = oku('tutar');
       if (['miktar', 'birim_fiyat', 'iskonto_orani', 'tutar', 'kdv_orani', 'kdv_tutari'].includes(ad) && !yazildi.kdv_tutari

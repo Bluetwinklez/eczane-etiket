@@ -86,3 +86,34 @@ test('masaüstünde silinen tutar yazarken kendiliğinden dolmaz; boş bırakıl
   await tutar.blur();
   await expect.poll(async () => Number(await tutar.evaluate((el) => el.value))).toBeCloseTo(150, 0);
 });
+
+// Uydurma belge: liste 200,00, iskonto %10; kâğıtta net fiyat 180,00 yazar
+const netFatura = (db) => {
+  const id = Number(db.prepare(`INSERT INTO faturalar (sube_id, kaynak, durum, tedarikci_ad, fatura_no, tarih, iskonto, kdv_haric, kdv, toplam)
+    VALUES (1, 'foto', 'kontrol', 'Net Deneme Deposu', 'NET' || printf('%013d', abs(random()) % 1000000), '2026-12-02', 20, 180, 18, 198)`).run().lastInsertRowid);
+  db.prepare(`INSERT INTO fatura_kalemleri (fatura_id, sira, urun_adi, miktar, birim_fiyat, iskonto_orani, kdv_orani, kdv_tutari, tutar)
+    VALUES (?, 1, 'NET DENEME', 1, 180, 10, 10, 18, 180)`).run(id);
+  return id;
+};
+test('fiyatın içindeki iskonto ikinci kez düşülmez: masaüstünde miktar ve toplamı doldurma, telefonda miktar', async ({ page, eczam }) => {
+  await girisYap(page.request, eczam);
+  const id = netFatura(eczam.veritabani);
+  await page.goto(`${eczam.base}/#faturalar?fatura=${id}`);
+  const alan = (a) => page.locator(`#fa-kalemler tbody tr [data-a="${a}"]`).first();
+  await kutuDegeri(alan('tutar'), '180');
+  await page.locator('[name="kdv_haric"]').evaluate((el) => { el.value = ''; });
+  await page.locator('#fa-toplam-doldur').evaluate((el) => el.click());
+  await expect.poll(() => page.locator('[name="kdv_haric"]').evaluate((el) => Number(el.value))).toBe(180);
+  await alan('miktar').fill('3');
+  await kutuDegeri(alan('tutar'), '540');
+  await kutuDegeri(alan('kdv_tutari'), '54');
+
+  const ikinci = netFatura(eczam.veritabani);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(eczam.base + '/mobil/#/faturalar');
+  await page.locator(`[data-ft-kalem="${ikinci}"]`).click();
+  const pencere = page.getByRole('dialog', { name: /fatura kalemleri/ });
+  await pencere.locator('[data-duzenle]').first().click();
+  await pencere.locator('.ft-kalem-form').getByLabel('Miktar').fill('3');
+  await expect(pencere.locator('.ft-kalem-form').getByRole('textbox', { name: 'Tutar', exact: true })).toHaveValue(/^540(,00)?$/);
+});

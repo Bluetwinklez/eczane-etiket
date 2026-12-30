@@ -12,7 +12,10 @@ const TURLER = [
 ];
 
 function koliTuru(birimAdi) {
-  const b = String(birimAdi ?? '').trim().toLocaleUpperCase('tr-TR');
+  // "KOLİ(12)", "KOLİ/12", "KOLİ 12'Lİ", "12'Lİ KOLİ": yazan sayı atılır, kutu adedi yine sorulur; tanınmazsa koli 1 kutu sayılırdı
+  const b = String(birimAdi ?? '').trim().toLocaleUpperCase('tr-TR')
+    .replace(/^\d{1,4}\s*['’]?\s*L[IİUÜ]\s+/, '')
+    .replace(/\s*[(/x*X-]?\s*\d{1,4}\s*(?:['’]?\s*L[IİUÜ]|ADET|AD\.?|KUTU)?\s*\)?$/, '').trim();
   return TURLER.find(([, desen]) => desen.test(b))?.[0] ?? null;
 }
 

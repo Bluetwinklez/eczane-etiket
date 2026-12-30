@@ -91,3 +91,20 @@ test('toplu düzenleme ve yapıştırma okunan tutarı yeniler, elle yazılan tu
   assert.equal(FT.yapistir([satir('belge')], { satir: 0, alan: 'birim_fiyat' }, [['20']]).satirlar[0].tutar, '200');
   assert.equal(FT.topluDuzenle([satir('belge')], [0], 'birim', 'KUTU').satirlar[0].tutar, '150');
 });
+
+test('iskontosu fiyatın içinde yazılan depo fotoğrafı: kontrol yanlış uyarmaz, miktarı düzeltilince doğru maliyetle stoğa girer', async () => {
+  // Uydurma belge: liste 200,00, iskonto %10, net 180,00; fotoğraftan 1 adet okunmuş, kâğıtta 3 adet
+  const id = Number(db.prepare(`INSERT INTO faturalar (sube_id, kaynak, durum, tedarikci_ad, tedarikci_vkn, fatura_no, tarih, iskonto, kdv_haric, kdv, toplam)
+    VALUES (1, 'foto', 'kontrol', 'Satır Deneme Deposu', '4560012345', 'NET2026000000001', '2026-12-02', 20, 180, 18, 198)`).run().lastInsertRowid);
+  db.prepare(`INSERT INTO fatura_kalemleri (fatura_id, sira, urun_adi, barkod, birim, miktar, birim_fiyat, iskonto_orani, kdv_orani, kdv_tutari, tutar, ilac_id)
+    VALUES (?, 1, 'Satır Deneme', '8691234500022', 'KUTU', 1, 180, 10, 10, 18, 180, ?)`).run(id, urun);
+  for (const [alan, deger] of [['miktar', 1], ['birim_fiyat', 180], ['iskonto_orani', 10], ['tutar', 180]]) {
+    db.prepare("INSERT INTO fatura_alan_kaynaklari (fatura_id, sube_id, revizyon, kalem_sira, alan, deger, yol, secili) VALUES (?, 1, 1, 1, ?, ?, 'ocr', 1)").run(id, alan, JSON.stringify(deger));
+  }
+  const madde = await toplamMaddesi(id);
+  assert.equal(madde.sorun, false, JSON.stringify(madde.detay));
+  assert.deepEqual((await a.get('/api/faturalar/yardim/urun?barkod=8691234500022')).data.urun.son_alim.iskonto_orani, null);
+  const r = await kaydet(id, (k) => [{ ...k[0], miktar: 3, tutar: 540, kdv_tutari: 54 }], { kdv_haric: 540, kdv: 54, toplam: 594, ...ONAY });
+  assert.ok(r.data.mal_kabul_id, JSON.stringify(r.data));
+  assert.equal(db.prepare('SELECT birim_maliyet FROM mal_kabul_kalemleri WHERE mal_kabul_id = ?').get(r.data.mal_kabul_id).birim_maliyet, 198);
+});

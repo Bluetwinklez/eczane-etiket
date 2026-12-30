@@ -3775,7 +3775,13 @@ window.EczamEklenti = (M) => {
       yerelOcr.checked = taslak.sonGonderim.yerel;
       disOkuma.checked = Boolean(taslak.sonGonderim.govde.dis_aktarim_onayi);
     }
-    gonderBtn.addEventListener('click', () => taraVeGonder());
+    const BULANIK_SORUSU = 'Fotoğraf bulanık, büyük olasılıkla okunamayacak. Yine de gönderilsin mi? İptal derseniz sayfayı silip yeniden çekebilirsiniz.';
+    gonderBtn.addEventListener('click', () => {
+      // Okunamayacak kadar bulanık sayfa bilgisayara gitmeden sorulur; küçük uyarı yazısı gözden kaçıyordu
+      const bulanik = taslak.sayfalar.some((sayfa) => (taslak.uyarilar.get(sayfa) || []).includes('bulanik'));
+      if (bulanik && !window.confirm(window.EczamDil?.t(BULANIK_SORUSU) || BULANIK_SORUSU)) return;
+      taraVeGonder();
+    });
     faturaBaglaninca = () => taraVeGonder(true);
     if (reddedilenMukerrer && reddedilenMukerrer.kim === oturum.kullanici) {
       gonderimDurumu(reddedilenMukerrer.metin, false, null, true, reddedilenMukerrer.faturaId);
