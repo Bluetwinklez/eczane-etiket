@@ -404,6 +404,7 @@
     'Bugün satışları hızlandıralım.': "Let's speed up today's sales.", 'Bugün': 'Today', 'Hafta': 'Week', 'Ay': 'Month',
     'Sayım sürüyor': 'Count in progress', 'Hediye çekiyle ödenen pay nasıl verilsin?': 'How should the gift voucher part be given back?', 'Hediye çeki': 'Gift voucher', 'Yeni hediye çeki': 'New gift voucher',
     'Son kullanma tarihi olmaz': 'No expiry date', 'Kasadan ödenir': 'Paid from the till', 'Hediye çeki payının nasıl verileceğini seçin': 'Choose how to give back the gift voucher part',
+    'Bu çekin son kullanma tarihi yoktur.': 'This voucher has no expiry date.', 'Açılış borcu artırıldı': 'Opening debt increased', 'Açılış borcu azaltıldı': 'Opening debt reduced',
     'Kodu müşteriye verin. Çek, bilgisayarda Hediye Çekleri sayfasından yazdırılır.': 'Give the code to the customer. The voucher is printed on the computer, on the Gift vouchers page.',
     'Hediye çeki payı': 'Gift voucher part', 'Müşteriye verilecek nakit': 'Cash to give the customer', 'İadede hediye çeki payı': 'Gift voucher part of returns', 'Nakit verildi, nakit toplamından düşüldü': 'Given in cash, taken off the cash total',
     'Reçeteli': 'Prescription', 'İlaçlar': 'Medicines', 'Reçetesiz': 'Over-the-counter', 'Kritik stok': 'Low stock', 'ürün azaldı': 'products running low',

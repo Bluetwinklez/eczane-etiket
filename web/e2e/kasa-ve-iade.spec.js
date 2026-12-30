@@ -147,8 +147,10 @@ test('iade: süresi dolmuş çekte seçim zorunlu, yeni çek yazdırılır; geç
   const yeni = eczam.veritabani.prepare('SELECT * FROM hediye_cekleri ORDER BY id DESC LIMIT 1').get();
   expect([yeni.tutar, yeni.bakiye, yeni.son_kullanma]).toEqual([15, 15, null]);
   await expect(fis).toContainText(yeni.kod);
+  await expect(fis).toContainText('Süresiz');
   await page.locator('[data-action="cek-yazdir"]').click();
   await expect(page.locator('#hc-fis')).toContainText(yeni.kod);
+  await expect(page.locator('#hc-fis')).toContainText('Süresiz');
   await expect(page.locator('#hc-fis svg')).toBeVisible();
   await expect(page.locator('.modal [data-action="yazdir"]')).toBeVisible();
   await page.locator('.modal [data-action="kapat"]').click();

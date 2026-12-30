@@ -1,7 +1,7 @@
 // Müşteri veresiye ekstresi ve tedarikçi cari mutabakat yazısının verisi.
 // Tutarlar ekranlarla aynı kaynaktan (cari_hareketler, cariDonem.js) ve kuruş tamsayısıyla toplanır.
 const { db } = require('./db');
-const { NAKIT_IADE, nakitIadelerleBirlestir } = require('./cari');
+const { NAKIT_IADE, acilisDuzeltmesi, nakitIadelerleBirlestir } = require('./cari');
 const { gecerliGun, sqlYerelGun, yerelGun } = require('./zaman');
 const { cariDonemi, cariHareketleri } = require('./cariDonem');
 const { P, xlsxUret, tabloluPdf, yazdirmaUret } = require('./alisRaporCiktilari');
@@ -30,7 +30,7 @@ function ekstreDonemi({ baslangic, bitis }) {
 function veresiyeEkstresi(musteriId, { bas, bit }) {
   const satirlar = db
     .prepare(
-      `SELECT c.id, c.tarih, ${sqlYerelGun('c.tarih')} AS gun, c.tip, c.tutar, c.odeme_tipi, c.aciklama, c.ters_hareket_id, s.ad AS sube_adi
+      `SELECT c.id, c.tarih, ${sqlYerelGun('c.tarih')} AS gun, c.tip, c.tutar, c.odeme_tipi, c.aciklama, c.ters_hareket_id, ${acilisDuzeltmesi('c')} AS acilis_duzeltme, s.ad AS sube_adi
        FROM cari_hareketler c LEFT JOIN subeler s ON s.id = c.sube_id
        WHERE c.musteri_id = ? AND ${sqlYerelGun('c.tarih')} <= ? ORDER BY c.tarih, c.id`
     )
@@ -51,6 +51,8 @@ function veresiyeEkstresi(musteriId, { bas, bit }) {
     }
     // Geri alınan tahsilatın ters satırı borç değil, tahsilat toplamından düşüştür
     if (h.ters_hareket_id) alacak -= k;
+    // Açılış borcunu azaltan düzeltme tahsilat değil, borç toplamından düşüştür
+    else if (h.acilis_duzeltme) borc += h.tip === 'borc' ? k : -k;
     else if (h.tip === 'borc') borc += k;
     else alacak += k;
     hareketler.push({ ...h, bakiye: (acilis + borc - alacak) / 100 });
@@ -81,8 +83,8 @@ async function ekstreCiktisi(musteri, ekstre, eczane, bicim) {
     satirlar: [
       bos(ekstre.baslangic, 'Açılış bakiyesi', ekstre.acilis_bakiyesi),
       ...ekstre.hareketler.map((h) => [
-        gunMetni(h.gun), h.ters_hareket_id ? (h.odeme_tipi === 'cek_senet' ? 'Çek/senet geri alma' : 'Tahsilat geri alma') : HAREKET_ADI[h.tip] || h.tip, `${h.aciklama || ''}${ODEME_ADI[h.odeme_tipi] ? ` (${ODEME_ADI[h.odeme_tipi]})` : ''}${h.tip === NAKIT_IADE ? `: ${P(h.tutar)}` : ''}`,
-        h.tip === 'borc' && !h.ters_hareket_id ? P(h.tutar) : '', h.ters_hareket_id ? P(-h.tutar) : ['borc', NAKIT_IADE].includes(h.tip) ? '' : P(h.tutar), P(h.bakiye)
+        gunMetni(h.gun), h.ters_hareket_id ? (h.odeme_tipi === 'cek_senet' ? 'Çek/senet geri alma' : 'Tahsilat geri alma') : h.acilis_duzeltme ? 'Açılış düzeltmesi' : HAREKET_ADI[h.tip] || h.tip, `${h.aciklama || ''}${ODEME_ADI[h.odeme_tipi] ? ` (${ODEME_ADI[h.odeme_tipi]})` : ''}${h.tip === NAKIT_IADE ? `: ${P(h.tutar)}` : ''}`,
+        h.acilis_duzeltme ? P(h.tip === 'borc' ? h.tutar : -h.tutar) : h.tip === 'borc' && !h.ters_hareket_id ? P(h.tutar) : '', h.ters_hareket_id ? P(-h.tutar) : h.acilis_duzeltme || ['borc', NAKIT_IADE].includes(h.tip) ? '' : P(h.tutar), P(h.bakiye)
       ]),
       bos(ekstre.bitis, 'Kapanış bakiyesi', ekstre.kapanis_bakiyesi)
     ]

@@ -12,7 +12,7 @@
     // Bilgi satırı: borcu aşan iade nakit verildi, bakiye değişmedi
     const nakitIade = h.tip === 'nakit_iade';
     const ters = h.ters_hareket_id;
-    const etiket = ters ? `<span class="badge warn">${WebDil.t('Geri alma')}</span>` : nakitIade ? `<span class="badge muted">${WebDil.t('Nakit iade')}</span>` : HAREKET_ETIKETI[h.tip] || UI.esc(h.tip);
+    const etiket = ters ? `<span class="badge warn">${WebDil.t('Geri alma')}</span>` : h.acilis_duzeltme ? `<span class="badge muted">${WebDil.t('Açılış düzeltmesi')}</span>` : nakitIade ? `<span class="badge muted">${WebDil.t('Nakit iade')}</span>` : HAREKET_ETIKETI[h.tip] || UI.esc(h.tip);
     const islem = h.geri_alinabilir
       ? `<button type="button" class="secondary" data-tahsilat-geri-al="${h.id}">${WebDil.t('Geri al')}</button>`
       : h.geri_alindi ? `<span class="badge muted">${WebDil.t('Geri alındı')}</span>` : '';
@@ -94,6 +94,85 @@
     return `<span class="badge muted">${m.bekleyen_gun} gün</span>`;
   }
 
+  // Borç eksiye düşerse müşterinin alacağı olarak yazılır
+  const borcMetni = (kurus) => (kurus < 0 ? `${UI.tl(-kurus / 100)} (${WebDil.t('müşteri alacaklı')})` : UI.tl(kurus / 100));
+
+  // Eski programdan yanlış taşınan açılış borcu: yönetici doğru tutarı yazar, fark hesaba ayrı satır olarak işlenir
+  function acilisDuzeltPenceresi(d, sonra) {
+    const kr = (n) => Math.round(n * 100);
+    let acilis = kr(d.acilis_borcu);
+    let borc = kr(d.bakiye);
+    const planKalan = d.planlar.filter((p) => !p.tamamlandi).reduce((t, p) => t + kr(p.kalan), 0);
+    const pencere = UI.openModal(`
+      <h3>${WebDil.t('Açılış borcunu düzelt')}</h3>
+      <p class="form-ipucu">${WebDil.t('Eski programdan yanlış gelen açılış borcu içindir. Eski satır silinmez; fark hesaba ayrı satır olarak yazılır. Kasa ve tahsilat toplamları değişmez.')}</p>
+      <form id="acilis-form">
+        <div class="form-grid">
+          <div><label for="acilis-dogru">${WebDil.t('Doğru açılış borcu (TL)')}</label><input id="acilis-dogru" name="dogru_tutar" type="text" inputmode="text" data-sayi-alan="2" min="-100000000" max="100000000" step="any" aria-describedby="acilis-ipucu" required /></div>
+          <div><label for="acilis-neden">${WebDil.t('Düzeltme nedeni')}</label><input id="acilis-neden" name="neden" minlength="3" maxlength="200" required /></div>
+        </div>
+        <p id="acilis-ipucu" class="form-ipucu">${WebDil.t('Borcu yoksa 0 yazın. Müşteri alacaklıysa tutarın başına eksi (-) koyun.')}</p>
+        <div class="tablo-kaydir"><table id="acilis-ozet"><tbody>
+          <tr><th scope="row">${WebDil.t('Şimdiki açılış borcu')}</th><td class="num" data-ozet="eski"></td></tr>
+          <tr><th scope="row">${WebDil.t('Yeni açılış borcu')}</th><td class="num" data-ozet="yeni"></td></tr>
+          <tr><th scope="row">${WebDil.t('Fark')}</th><td class="num" data-ozet="fark"></td></tr>
+          <tr><th scope="row">${WebDil.t('Düzeltmeden sonraki güncel borç')}</th><td class="num" data-ozet="borc"></td></tr>
+        </tbody></table></div>
+        <p id="acilis-plan" class="form-ipucu" role="status"></p>
+        <p id="acilis-mesaj" class="form-ipucu" role="alert"></p>
+        <div class="modal-actions">
+          <button type="button" class="secondary" data-action="vazgec">${WebDil.t('Vazgeç')}</button>
+          <button type="submit">${WebDil.t('Düzeltmeyi kaydet')}</button>
+        </div>
+      </form>`, { ilkOdak: '#acilis-dogru' });
+    const form = pencere.querySelector('#acilis-form');
+    const kaydet = form.querySelector('button[type="submit"]');
+    const mesaj = form.querySelector('#acilis-mesaj');
+    const yaz = (ad, metin) => { form.querySelector(`[data-ozet="${ad}"]`).textContent = metin; };
+    const ozetle = () => {
+      const deger = form.elements.dogru_tutar.value;
+      const yeni = deger === '' ? null : kr(Number(deger));
+      const fark = yeni === null ? 0 : yeni - acilis;
+      yaz('eski', borcMetni(acilis));
+      yaz('yeni', yeni === null ? '-' : borcMetni(yeni));
+      yaz('fark', yeni === null ? '-' : `${fark > 0 ? '+' : fark < 0 ? '-' : ''}${UI.tl(Math.abs(fark) / 100)}`);
+      yaz('borc', yeni === null ? '-' : borcMetni(borc + fark));
+      form.querySelector('#acilis-plan').textContent = !planKalan || !fark ? ''
+        : fark < 0 && planKalan > borc + fark
+          ? WebDil.t('Ödeme planında kalan {tutar}, yeni borçtan fazla olur. Önce ödeme planını iptal edin, sonra açılış borcunu düzeltin.', { tutar: UI.tl(planKalan / 100) })
+          : WebDil.t('Ödeme planı ve taksitleri değişmez.');
+    };
+    form.addEventListener('input', () => {
+      mesaj.textContent = '';
+      ozetle();
+    });
+    ozetle();
+    form.querySelector('[data-action="vazgec"]').addEventListener('click', () => UI.closeModal(pencere));
+    form.addEventListener('submit', UI.kilitli(async (e) => {
+      e.preventDefault();
+      if (kaydet.disabled) return;
+      kaydet.disabled = true;
+      mesaj.textContent = '';
+      try {
+        const sonuc = await Api.post(`/api/veresiye/${d.musteri.id}/acilis-duzelt`, {
+          dogru_tutar: Number(form.elements.dogru_tutar.value), gorulen_tutar: acilis / 100, neden: form.elements.neden.value.trim()
+        });
+        UI.toast(`${WebDil.t('Açılış borcu düzeltildi. Güncel borç:')} ${borcMetni(kr(sonuc.bakiye))}`, 'success');
+        UI.closeModal(pencere);
+        sonra();
+      } catch (err) {
+        if (err.data?.kod === 'acilis_degisti') {
+          acilis = kr(err.data.acilis);
+          borc = kr(err.data.bakiye);
+          ozetle();
+        }
+        mesaj.textContent = err.message;
+      } finally {
+        kaydet.disabled = false;
+      }
+    }));
+  }
+
   async function detayGoster(musteriId, onDegisti, yonetici, secenek = {}) {
     const d = await Api.get(`/api/veresiye/${musteriId}`);
     const satirlar = d.hareketler.length
@@ -122,6 +201,7 @@
           : ''
       }
       ${planBolumu(d, yonetici)}
+      ${d.acilis_borcu == null ? '' : `<p><button type="button" class="secondary" data-action="acilis-duzelt">${WebDil.t('Açılış borcunu düzelt')}</button></p>`}
       <p id="tahsilat-geri-al-mesaj" class="form-ipucu" role="alert"></p>
       <div class="tablo-kaydir">
         <table id="cari-hareketler">
@@ -169,6 +249,11 @@
     });
     ekstreOzeti();
     modal.querySelector('[data-action="kapat"]').addEventListener('click', () => UI.closeModal(modal));
+    modal.querySelector('[data-action="acilis-duzelt"]')?.addEventListener('click', () => acilisDuzeltPenceresi(d, () => {
+      UI.closeModal(modal);
+      onDegisti();
+      detayGoster(musteriId, onDegisti, yonetici, secenek);
+    }));
     modal.querySelector('#cari-hareketler').addEventListener('click', UI.kilitli(async (e) => {
       const btn = e.target.closest('[data-tahsilat-geri-al]');
       if (!btn) return;

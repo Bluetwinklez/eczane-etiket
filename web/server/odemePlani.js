@@ -1,6 +1,6 @@
 // Veresiye odeme plani (taksitlendirme) hesaplari
 const { db } = require('./db');
-const { gecerliTahsilat } = require('./cari');
+const { gecerliTahsilat, acilisDuzeltmesi } = require('./cari');
 const { yerelGun, gecerliGun } = require('./zaman');
 
 const y2 = (n) => Math.round(n * 100) / 100;
@@ -34,13 +34,14 @@ const planDisi = (ad) => `(${ad}.id <= ?2 OR ${oburKarttan(ad)})`;
 // Plandan sonra yapılan ve planın borcunu azaltan hareketler:
 // - Geri alınmamış tahsilat. Planın dışında kalan geçerli bir çek sonradan karşılıksız çıkıp yeniden portföye alınırsa
 //   yeni satırı ödeme sayılmaz, yalnız eski durumu geri getirir; plan yapılırken karşılıksız olan çek ise borcu gerçekten azaltır.
+//   Açılış borcu düzeltmesi ödeme değildir: planı hiç etkilemez.
 // - İade ve satış iptali, satışın borcu plandan önce yazılmışsa. Sonraki satışın ve öbür kartın satışının iadesi yalnız kendi borcunu kapatır.
 function planHareketleri(plan) {
   return db
     .prepare(
       `SELECT c.id, c.tutar, c.tarih FROM cari_hareketler c
        WHERE c.musteri_id = ?1 AND c.id > ?2 AND NOT ${oburKarttan('c')} AND (
-         (${gecerliTahsilat('c')} AND NOT EXISTS (SELECT 1 FROM cari_hareketler e
+         (${gecerliTahsilat('c')} AND NOT ${acilisDuzeltmesi('c')} AND NOT EXISTS (SELECT 1 FROM cari_hareketler e
            WHERE e.cek_senet_id = c.cek_senet_id AND e.musteri_id = c.musteri_id AND e.tip = 'tahsilat' AND ${planDisi('e')}
              AND NOT EXISTS (SELECT 1 FROM cari_hareketler t WHERE t.ters_hareket_id = e.id AND ${planDisi('t')})))
          OR (c.tip = 'iade' AND NOT EXISTS (SELECT 1 FROM cari_hareketler s

@@ -3,7 +3,7 @@
 const { db } = require('./db');
 const { sqlYerelGun, yerelSimdi } = require('./zaman');
 const { subeErisimi } = require('./subeErisim');
-const { CEK_ODEMESI, gecerliTahsilat, musteriBakiyesi } = require('./cari');
+const { CEK_ODEMESI, ACILIS_DUZELTME_ONEKI, gecerliTahsilat, musteriBakiyesi } = require('./cari');
 const { kilitliMi, kilitTarihi } = require('./donemKilidi');
 const BM = require('./bankaMutabakat');
 
@@ -34,6 +34,9 @@ function engel(satirlar, gun) {
 function geriAl(req) {
   const secili = db.prepare("SELECT * FROM cari_hareketler WHERE id = ? AND tip = 'tahsilat'").get(req.params.id);
   if (!subeErisimi(req, secili)) return hata(404, 'Tahsilat bulunamadı');
+  if (!secili.odeme_tipi && secili.aciklama?.startsWith(ACILIS_DUZELTME_ONEKI)) {
+    return hata(409, 'Bu satır açılış borcu düzeltmesidir, alınmış para değildir. Yanlışsa hesap penceresinde "Açılış borcunu düzelt" ile doğru tutarı yazın.', { kod: 'acilis_duzeltme' });
+  }
   // Ödeme türü olmayan satır veri taşımadan gelen devir alacağıdır, kasada alınmış tahsilat değildir
   if (!secili.odeme_tipi) return hata(409, 'Bu satır eski programdan taşınan devir bakiyesidir; tahsilat gibi geri alınamaz.', { kod: 'devir' });
   if (secili.odeme_tipi === CEK_ODEMESI) return hata(409, 'Bu satır çek/senet kaydından geldi. Karşılıksız ya da iade işlemini Çek / Senet ekranından yapın; borç kendiliğinden yeniden açılır.', { kod: 'cek_senet' });

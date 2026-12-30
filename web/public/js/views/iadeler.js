@@ -48,7 +48,7 @@
   const cekSonucu = (r) => (r.hediye_ceki_nakit > 0
     ? WebDil.t('Hediye çeki payı olarak müşteriye nakit {tutar} verin.', { tutar: UI.tl(r.hediye_ceki_nakit) })
     : r.yeni_cek
-      ? WebDil.t('{tutar} tutarında yeni hediye çeki açıldı: {kod}.', { tutar: UI.tl(r.yeni_cek.tutar), kod: r.yeni_cek.kod })
+      ? WebDil.t('{tutar} tutarında yeni hediye çeki açıldı: {kod}.', { tutar: UI.tl(r.yeni_cek.tutar), kod: r.yeni_cek.kod }) + ' ' + WebDil.t('Bu çekin son kullanma tarihi yoktur.')
       : `${UI.tl(r.hediye_ceki_tutari)} hediye çekine geri yüklendi.`);
 
   async function iadeFormuAc(satisId, onTamamlandi) {
@@ -223,7 +223,7 @@
         </table>
         <div class="cart-total"><span>İade toplamı</span><span>${UI.tl(f.toplam_tutar)}</span></div>
         <table><tbody>
-          ${f.hediye_ceki_tutari > 0 ? satir(f.hediye_ceki_nakit > 0 ? WebDil.t('Hediye çeki payı, nakit verilen') : f.yeni_cek ? `${WebDil.t('Yeni hediye çeki')}: <b>${UI.esc(f.yeni_cek.kod)}</b>` : 'Hediye çekine geri yüklenen', UI.tl(f.hediye_ceki_tutari)) : ''}
+          ${f.hediye_ceki_tutari > 0 ? satir(f.hediye_ceki_nakit > 0 ? WebDil.t('Hediye çeki payı, nakit verilen') : f.yeni_cek ? `${WebDil.t('Yeni hediye çeki')}: <b>${UI.esc(f.yeni_cek.kod)}</b> · ${WebDil.t('Süresiz')}` : 'Hediye çekine geri yüklenen', UI.tl(f.hediye_ceki_tutari)) : ''}
           ${f.sigorta_tutari > 0 ? satir('Özel sigorta kurum payından düşülen', UI.tl(f.sigorta_tutari)) : ''}
           ${f.odeme_tipi === 'veresiye' ? satir(WebDil.t('Veresiye borcundan düşülen'), UI.tl(f.borctan_dusulen)) + (f.nakit_iade > 0 ? satir(WebDil.t('Nakit geri verilen'), UI.tl(f.nakit_iade)) : '') : satir(`Geri verilen (${UI.esc(ODEME_ETIKETI[f.odeme_tipi] || f.odeme_tipi)})`, UI.tl(f.musteriye_odenen))}
         </tbody></table>
@@ -234,7 +234,7 @@
       <div class="modal-actions"><button type="button" class="secondary" data-action="kapat">${WebDil.t('Kapat')}</button>${f.yeni_cek ? `<button type="button" class="secondary" data-action="cek-yazdir">${WebDil.t('Yeni hediye çekini yazdır')}</button>` : ''}<button type="button" data-action="yazdir">${WebDil.t('Yazdır')}</button></div>`);
     modal.querySelector('[data-action="cek-yazdir"]')?.addEventListener('click', () => {
       UI.closeModal(modal);
-      Views.hediyeCekleri.yazdir(f.yeni_cek);
+      Views.hediyeCekleri.yazdir({ ...f.yeni_cek, iadeden: 1 });
     });
     modal.querySelector('[data-action="kapat"]').addEventListener('click', () => UI.closeModal(modal));
     modal.querySelector('[data-action="yazdir"]').addEventListener('click', () => window.print());

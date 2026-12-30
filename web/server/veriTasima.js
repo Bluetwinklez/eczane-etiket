@@ -4,6 +4,7 @@ const { createHash } = require('node:crypto');
 const { isMainThread } = require('node:worker_threads');
 const { db, aktarimIzleriniTemizle, aktarimGuncelMiSql } = require('./db');
 const { yerelGun } = require('./zaman');
+const { acilisDuzeltmesi } = require('./cari');
 const { partiGiris } = require('./partiler');
 const { URUN_SINIRLARI } = require('./sabitler');
 const { normallestir } = require('./etkilesim');
@@ -1710,9 +1711,13 @@ function aktarimiGeriAl(aktarimId, kullaniciId) {
     }
 
     // Devir bakiyesi yüzünden hesapta kalan müşteri ve tedarikçilerin sayısı ve bakiye toplamı
+    // (müşterinin açılış borcu sonradan düzeltildiyse düzeltilmiş tutarıyla)
     const kalanDevir = {};
-    for (const { ana, devir } of gruplar.values()) {
-      if (devir === null) continue;
+    const duzeltme = db.prepare(`SELECT COALESCE(SUM(CASE WHEN tip = 'borc' THEN tutar ELSE -tutar END), 0) AS t
+      FROM cari_hareketler WHERE musteri_id = ? AND ${acilisDuzeltmesi()}`);
+    for (const { ana, anaId, devir: tasinan } of gruplar.values()) {
+      if (tasinan === null) continue;
+      const devir = tasinan + (ana === 'musteriler' ? duzeltme.get(anaId).t : 0);
       const k = kalanDevir[ana] ||= { adet: 0, toplam: 0 };
       k.adet += 1;
       k.toplam = Math.round((k.toplam + devir) * 100) / 100;
