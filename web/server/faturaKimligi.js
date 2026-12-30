@@ -128,7 +128,7 @@ function belgeAdaylari(subeId, baslik, { haricId = 0, ozet, kalemler = [], yalni
       if (ayniTarih && ayniToplam && (ayniVkn || (yeni.ad && yeni.ad === eski.ad))) {
         // İrsaliye/belge numarası okunmuş olabilir: yüklemeyi engellemeden bildir.
         uyarilar.push(`Aynı depo, tarih ve tutarda başka bir fatura var (#${kayit.id}); mükerrer olabilir.`);
-        if (ayniVkn && eNo(yeni.no) !== eNo(eski.no)) baskaNumara.push({ kayit });
+        if (ayniVkn && ((eNo(yeni.no) && /^\d+$/.test(eski.no)) || (eNo(eski.no) && /^\d+$/.test(yeni.no)))) baskaNumara.push({ kayit });
       }
       continue;
     }

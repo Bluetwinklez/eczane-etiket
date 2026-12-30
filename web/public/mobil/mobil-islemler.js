@@ -3778,7 +3778,10 @@ window.EczamEklenti = (M) => {
     const BULANIK_SORUSU = 'Fotoğraf bulanık, büyük olasılıkla okunamayacak. Yine de gönderilsin mi? İptal derseniz sayfayı silip yeniden çekebilirsiniz.';
     gonderBtn.addEventListener('click', () => {
       // Okunamayacak kadar bulanık sayfa bilgisayara gitmeden sorulur; küçük uyarı yazısı gözden kaçıyordu
-      const bulanik = taslak.sayfalar.some((sayfa) => (taslak.uyarilar.get(sayfa) || []).includes('bulanik'));
+      const bulanik = taslak.sayfalar.some((sayfa) => {
+        const u = taslak.uyarilar.get(sayfa) || [];
+        return u.includes('bulanik') && !u.includes('dusuk-cozunurluk'); // küçük görselde netlik ölçüsü güvenilir değildir
+      });
       if (bulanik && !window.confirm(window.EczamDil?.t(BULANIK_SORUSU) || BULANIK_SORUSU)) return;
       taraVeGonder();
     });
