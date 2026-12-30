@@ -64,7 +64,8 @@ test('ilk açılışta "Oturumunuz kapandı" yazmaz; açık oturum bitince yazar
   await page.goto(eczam.base + '/#anasayfa');
   await expect(page.locator('.ust-nav a[aria-current="page"]')).toHaveAttribute('href', '#anasayfa');
   await page.context().clearCookies();
-  await page.reload();
+  // Açık sayfa oturumun bittiğini kendisi görüp girişe geçerse yenileme yarıda kalır; sonuç aşağıda yine denetlenir
+  await page.reload().catch(() => {});
   await expect(page.locator('#error')).toContainText('Oturumunuz kapandı');
 });
 

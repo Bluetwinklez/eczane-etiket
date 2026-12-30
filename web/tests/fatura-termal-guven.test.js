@@ -146,6 +146,18 @@ test('vade: okunamayan tarih boş kalır ve uyarılır', () => {
   assert.doesNotMatch(ortalama.u, /okunamadı/);
 });
 
+test('taksit: ödeme şekli tespiti en erken günü en geçiyle değiştirmez', () => {
+  const { odemeSekliBelirle } = require('../server/odemeSekli');
+  const metin = 'Vade = 15.02.2027 | 400,00\nVade = 15.03.2027 | 210,80';
+  const ortak = { metin, tarih: '2026-12-01', toplam: 610.8 };
+  const s = odemeSekliBelirle({ ...ortak, belge_vadesi: '2027-02-15' });
+  assert.deepEqual([s.odeme_sekli, s.vade_tarihi, s.vade_belgede], ['vadeli', '2027-02-15', true]);
+  assert.match(s.dayanak, /en erkeni alındı/);
+  assert.equal(odemeSekliBelirle({ ...ortak, belge_vadesi: '2027-02-15', kullanici_vadesi: '2027-03-01' }).vade_tarihi, '2027-03-01');
+  assert.equal(odemeSekliBelirle(ortak).vade_tarihi, '2027-03-15');
+  assert.equal(odemeSekliBelirle({ ...ortak, belge_vadesi: '2027-01-20' }).vade_tarihi, '2027-03-15');
+});
+
 test('taksit: en erken tarih yazılır, uyarı bütün tarih ve tutarları sayar', () => {
   const [a, c] = ['Vade = 05.02.2027 | 300,00', 'Vade = 05.03.2027 | 188,40'];
   for (const vade of [[a, c], [c, a], ['Vade = 05022027 | 300,00', c]]) {

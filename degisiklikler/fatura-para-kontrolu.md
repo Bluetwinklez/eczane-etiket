@@ -4,3 +4,4 @@
 - Fatura satırında bağlı ürünün adı görünüyor ve "Değiştir" ile düzeltilebiliyor. Adı satıra benzemeyen ürün seçilince bağlamadan önce bir kez soruluyor (bilgisayar ve telefon).
 - Aynı depodan aynı tarih ve tutarda başka numaralı fatura varsa onaydan önce işaretlenmesi gerekiyor.
 - Yeni eklenen satırda kaydetmeden "Ürün seç" kullanılabiliyor. "Okunamadı" sayısına "Elle girilecek" yazan fotoğraflar da giriyor.
+- Telefonda tedarikçi seçilince dolan vergi numarasının üstüne yazılan numara artık sona eklenmiyor, yerine geçiyor.

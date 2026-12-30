@@ -249,7 +249,12 @@
       // Listeden seçilen tedarikçinin numarası, VKN boşsa dolar
       form.elements.tedarikci_ad.addEventListener('change', () => {
         const t = liste.find((x) => x.ad === form.elements.tedarikci_ad.value.trim());
-        if (t?.vkn && !form.elements.tedarikci_vkn.value.trim()) form.elements.tedarikci_vkn.value = t.vkn;
+        const vkn = form.elements.tedarikci_vkn;
+        if (!t?.vkn || vkn.value.trim()) return;
+        vkn.value = t.vkn;
+        // Doğrudan bu kutuya geçildiyse dolan numara seçilir: yazılan numara sonuna eklenmez, yerine geçer
+        const sec = () => { if (global.document.activeElement === vkn && vkn.value === t.vkn) vkn.select(); };
+        vkn.addEventListener('focus', () => { sec(); setTimeout(sec, 0); }, { once: true });
       });
     }).catch(() => { /* öneri listesi yoksa alan elle yazılır */ });
     form.addEventListener('submit', async (e) => {

@@ -45,3 +45,19 @@ test('telefonda bağlı ürün görünür, benzemeyen ürün sorulur, vazgeçinc
   await expect.poll(bagli).toBe(dogru);
   expect(sorular).toHaveLength(2);
 });
+
+test('tedarikçi adından sonra vergi no yazılınca kendiliğinden dolan numaraya eklenmez', async ({ page, eczam }) => {
+  await girisYap(page.request, eczam);
+  await page.request.post(eczam.base + '/api/tedarikciler', { data: { firma_adi: 'SENTETİK VERGİ DEPOSU', vergi_no: '1112223334' } });
+  const { id } = await (await page.request.post(eczam.base + '/api/faturalar/elle', { data: {} })).json();
+  await page.goto(`${eczam.base}/mobil/#/fatura-tara?fatura=${id}`);
+  await page.getByRole('button', { name: 'Fatura bilgilerini değiştir' }).click();
+  await expect(page.locator('datalist option[value="SENTETİK VERGİ DEPOSU"]')).toHaveCount(1);
+  const vkn = page.locator('[name=tedarikci_vkn]');
+  await page.locator('[name=tedarikci_ad]').fill('SENTETİK VERGİ DEPOSU');
+  await vkn.tap();
+  await expect(vkn).toHaveValue('1112223334');
+  await expect.poll(() => vkn.evaluate((el) => el.selectionEnd - el.selectionStart)).toBe(10);
+  await page.keyboard.type('1112223334');
+  await expect(vkn).toHaveValue('1112223334');
+});
