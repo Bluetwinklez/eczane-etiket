@@ -385,7 +385,7 @@
     'Bu ürün için ne işe yaradığı, nasıl kullanılacağı, yan etkileri ve satış önerileri henüz hazırlanmadı.': 'Usage, side effects and sales tips have not been prepared for this product yet.',
     'Satış önerileri': 'Sales tips', 'Hastaya sorun': 'Ask the patient', 'Birlikte önerin': 'Also recommend', 'Hastaya kullanım notu gönder': 'Send usage note to patient',
     '+ Ekle': '+ Add',
-    'Doğrulama kodu': 'Verification code', '6 haneli kod': '6-digit code', 'Doğrulama kodu hatalı': 'Wrong verification code', 'Doğrulama uygulamasındaki 6 haneli kodu girin': 'Enter the 6-digit code from your authenticator app',
+    'Doğrulama kodu': 'Verification code', '6 haneli kod': '6-digit code', 'Doğrulama kodu hatalı': 'Wrong verification code', 'Bu kod az önce kullanıldı. Uygulamada yeni kod çıkınca onu girin.': 'This code was just used. Wait for your app to show a new code and enter that one.', 'Doğrulama uygulamasındaki 6 haneli kodu girin': 'Enter the 6-digit code from your authenticator app',
     'Hatırlatma': 'Reminders', 'İlaç Hatırlatmaları': 'Refill Reminders', 'Hatırlatıldı': 'Reminded',
     'Gün sonu': 'End of day', 'Gün Sonu': 'End of Day', 'Bugünkü ciro': "Today's revenue", 'Kâr': 'Profit', 'Kasa': 'Till', 'En çok satanlar': 'Best sellers', 'Dikkat': 'Attention',
     'Bu kayıt açılamadı: silinmiş olabilir ya da yetkiniz yok.': 'This record could not be opened: it may have been deleted or you may not have permission.',

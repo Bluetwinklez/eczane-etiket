@@ -6,7 +6,7 @@ const { sunucuBaslat, istemci, girisliIstemci } = require('./helpers');
 const { db, ayarOku, ayarYaz } = require('../server/db');
 
 const yol = '/api/sistem/ayarlar';
-const isletme = { kasiyer_indirim_limiti: 24, kor_kapanis: true };
+const isletme = { kasiyer_indirim_limiti: 24, kor_kapanis: true, kasiyer_kasa_cikis_limiti: 500 };
 let sunucu;
 let admin;
 

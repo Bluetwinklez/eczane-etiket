@@ -74,6 +74,7 @@
             <div style="align-self:end"><button type="submit">Ekle</button></div>
           </form>
           <p class="form-ipucu">Bu hareketler ciroya yansımaz, yalnızca kasada olması gereken nakdi değiştirir.</p>
+          <p class="form-ipucu" id="kh-sinir" hidden></p>
           <div id="kh-kasa-uyari" hidden></div>
           <table><thead><tr><th>Saat</th><th>Tip</th><th class="num">Tutar</th><th>Açıklama</th><th>Kaydeden</th><th></th></tr></thead><tbody id="kh-tbody"></tbody></table>
           <p class="form-ipucu" id="kh-sil-neden" hidden>Kasası kapatılmış günün hareketi silinemez</p>
@@ -317,7 +318,16 @@
       await Promise.all([ozetYukle(), gecmisYukle()]);
 
       const hareketleriYukle = async () => {
-        const [liste, { kapali }] = await Promise.all([Api.get('/api/kasa-kapanislari/hareketler'), Api.get('/api/kasa-kapanislari/durum')]);
+        const [liste, { kapali }, ayar] = await Promise.all([Api.get('/api/kasa-kapanislari/hareketler'), Api.get('/api/kasa-kapanislari/durum'),
+          ctx.user.rol === 'kasiyer' ? Api.get('/api/ayarlar').catch(() => null) : null]);
+        const sinir = ayar?.kasiyer_kasa_cikis_limiti;
+        const sinirNotu = container.querySelector('#kh-sinir');
+        sinirNotu.hidden = sinir === undefined;
+        if (sinir !== undefined) {
+          sinirNotu.textContent = sinir > 0
+            ? WebDil.t('Kasiyer olarak bir günde toplam en çok {tutar} kasa çıkışı yazabilirsiniz.', { tutar: UI.tl(sinir) })
+            : WebDil.t('Kasiyer olarak kasadan çıkış yazamazsınız; eczacı ya da yönetici kaydedebilir.');
+        }
         // Sunucu kapanmış günün hareketini silmez: düğme kapalı durur, nedeni tablonun altında yazar
         container.querySelector('#kh-sil-neden').hidden = !(kapali && liste.some((h) => !h.tedarikci_hareket_id));
         container.querySelector('#kh-tbody').innerHTML = liste.length

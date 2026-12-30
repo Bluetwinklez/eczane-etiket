@@ -241,8 +241,8 @@ const T = [
     cikar: (v) => (v.emanetler ?? []).filter((r) => r.acik_adet > 0), kolon: [['Tarih', 'tarih', 'tarih'], ['Kimin', (r) => r.musteri_adi ?? r.karsi_eczane, 'kisi'], ['Ürün', 'ilac_adi'], ['Açık adet', 'acik_adet', 'sayi']] }],
   ['hatirlatma.takvim', 'İlaç hatırlatma takvimi', 'İlacı bitmek üzere olan müşteriler', TUMU, 'hatirlatmalar', () => '/takvim', { sayfa: 'hatirlatmalar', anla: /hatirlatma\w*|ilaci bitecek|ilaci biten|kronik/, bosYanit: 'Yaklaşan hatırlatma yok.', saglik: true,
     cikar: (v) => v.liste ?? [], kolon: [['Müşteri', (r) => r.ad_soyad ?? r.musteri_adi, 'kisi'], ['Ürün', (r) => r.ilac_adi ?? r.ad], ['Tarih', (r) => r.bitis_tarihi ?? r.hatirlatma_tarihi ?? r.tarih, 'tarih']] }],
-  ['ayar.isletme', 'İşletme ayarları', 'Kasiyer indirim sınırı ve kör kasa kapanışı', TUMU, 'ayarlar', () => '/', { sayfa: 'sistem', anla: /indirim limit|indirim sinir|kor kapanis|kasiyer\w* (?:en fazla|ne kadar) indirim/,
-    cikar: (v) => ({ satirlar: [], ozet: [['Kasiyer indirim sınırı', v.kasiyer_indirim_limiti, 'yuzde'], ['Kör kasa kapanışı', Boolean(Number(v.kor_kapanis)), 'evet']] }), kolon: [] }],
+  ['ayar.isletme', 'İşletme ayarları', 'Kasiyer indirim sınırı, kasa çıkış sınırı ve kör kasa kapanışı', TUMU, 'ayarlar', () => '/', { sayfa: 'sistem', anla: /indirim limit|indirim sinir|kor kapanis|kasiyer\w* (?:en fazla|ne kadar) indirim/,
+    cikar: (v) => ({ satirlar: [], ozet: [['Kasiyer indirim sınırı', v.kasiyer_indirim_limiti, 'yuzde'], ['Kasiyerin günlük kasa çıkış sınırı', v.kasiyer_kasa_cikis_limiti, 'tl'], ['Kör kasa kapanışı', Boolean(Number(v.kor_kapanis)), 'evet']] }), kolon: [] }],
 ];
 
 // Bildirim, konusunun bölümü asistana kapalıysa listeye girmez. Tanınmayan konu bütün bölümler açıkken görünür.
