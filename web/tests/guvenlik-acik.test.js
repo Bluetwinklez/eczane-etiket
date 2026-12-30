@@ -53,9 +53,14 @@ test('baska subenin satisi, gideri, siparisi ve gorevi gorulemez/degistirilemez'
 test('ayni iki adimli kod ikinci kez kullanilamaz', async () => {
   const { c } = await kullaniciAc('totp_kisi', 'eczaci', 1);
   const k = (await c.post('/api/auth/iki-adim/baslat')).data;
-  assert.equal((await c.post('/api/auth/iki-adim/etkinlestir', { kod: T.kodUret(k.sir) })).status, 200);
+  const etkinlestirmeKodu = T.kodUret(k.sir);
+  assert.equal((await c.post('/api/auth/iki-adim/etkinlestir', { kod: etkinlestirmeKodu })).status, 200);
   await c.post('/api/auth/logout');
-  const kod = T.kodUret(k.sir);
+  const ilk = await istemci(sunucu.base).post('/api/auth/login', { kullanici_adi: 'totp_kisi', sifre: 'YeniSifre2026', kod: etkinlestirmeKodu });
+  assert.equal(ilk.status, 401, 'etkinleştirmede kullanılan kod girişte reddedilir');
+  assert.match(ilk.data.error, /az önce kullanıldı/);
+  // Sonraki 30 saniyenin kodu (saat payı içinde kabul edilir)
+  const kod = T.kodUret(k.sir, Date.now() + 30000);
   const g1 = istemci(sunucu.base);
   assert.equal((await g1.post('/api/auth/login', { kullanici_adi: 'totp_kisi', sifre: 'YeniSifre2026', kod })).status, 200);
   const g2 = istemci(sunucu.base);

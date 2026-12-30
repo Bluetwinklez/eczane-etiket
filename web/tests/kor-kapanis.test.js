@@ -22,7 +22,7 @@ test('kor kasa kapanisi kasiyerden beklenen tutari ve farki gizler', async () =>
     const limit = (await admin.get('/api/ayarlar')).data.kasiyer_indirim_limiti;
     const acik = await admin.put('/api/ayarlar', { kor_kapanis: true });
     assert.equal(acik.status, 200);
-    assert.deepEqual(acik.data, { kasiyer_indirim_limiti: limit, kor_kapanis: true });
+    assert.deepEqual(acik.data, { kasiyer_indirim_limiti: limit, kor_kapanis: true, kasiyer_kasa_cikis_limiti: 500 });
 
     const ozet = (await kasiyer.get('/api/kasa-kapanislari/ozet')).data;
     assert.equal(ozet.kor, true);

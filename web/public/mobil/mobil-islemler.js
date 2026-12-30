@@ -887,7 +887,7 @@ window.EczamEklenti = (M) => {
   }
 
   function hareketSatiri(h) {
-    const ad = h.ters_hareket_id ? (h.odeme_tipi === 'cek_senet' ? 'Çek/senet geri alma' : 'Tahsilat geri alma') : h.tip === 'borc' ? 'Borç' : h.tip === 'iade' ? 'İade' : h.tip === 'nakit_iade' ? 'Nakit iade' : 'Tahsilat';
+    const ad = h.ters_hareket_id ? (h.odeme_tipi === 'cek_senet' ? 'Çek/senet geri alma' : 'Tahsilat geri alma') : h.acilis_duzeltme ? (h.tip === 'borc' ? 'Açılış borcu artırıldı' : 'Açılış borcu azaltıldı') : h.tip === 'borc' ? 'Borç' : h.tip === 'iade' ? 'İade' : h.tip === 'nakit_iade' ? 'Nakit iade' : 'Tahsilat';
     const islem = h.geri_alinabilir
       ? `<button type="button" class="hap" data-geri-al="${h.id}" style="width:auto;flex:none;min-height:44px;padding:8px 12px;font-size:14px">Geri al</button>`
       : h.geri_alindi ? '<span class="rozet">Geri alındı</span>' : '';
@@ -1573,7 +1573,7 @@ window.EczamEklenti = (M) => {
             if (r.hediye_ceki_nakit > 0 || r.yeni_cek) {
               const kalan = Math.round((r.toplam_tutar - r.hediye_ceki_tutari - (r.sigorta_tutari || 0)) * 100) / 100;
               const son = sayfaAc(`${r.yeni_cek
-                ? `<h2>Yeni hediye çeki</h2><div class="kart bg-yesil"><div class="tutar">${tl(r.yeni_cek.tutar)}</div><b style="font-size:22px;letter-spacing:1px">${esc(r.yeni_cek.kod)}</b></div><p class="alt-yazi">Kodu müşteriye verin. Çek, bilgisayarda Hediye Çekleri sayfasından yazdırılır.</p>`
+                ? `<h2>Yeni hediye çeki</h2><div class="kart bg-yesil"><div class="tutar">${tl(r.yeni_cek.tutar)}</div><b style="font-size:22px;letter-spacing:1px">${esc(r.yeni_cek.kod)}</b></div><p class="alt-yazi">Kodu müşteriye verin. Çek, bilgisayarda Hediye Çekleri sayfasından yazdırılır.</p><p class="alt-yazi">Bu çekin son kullanma tarihi yoktur.</p>`
                 : `<h2>Hediye çeki payı</h2><div class="kart bg-yesil"><h2>Müşteriye verilecek nakit</h2><div class="tutar">${tl(r.hediye_ceki_nakit)}</div></div>`}${kalan > 0 ? `<p class="alt-yazi">Ayrıca ${tl(kalan)} satıştaki ödeme türüyle geri verilir.</p>` : ''}<button type="button" class="hap siyah" id="ia-cek-tamam" style="width:100%;margin-top:12px">Tamam</button>`);
               $('#ia-cek-tamam', son).onclick = () => son.remove();
             }

@@ -11,7 +11,7 @@ const { saatBilgisi } = require('../saatDenetimi');
 const router = express.Router();
 // Kor kapanis acikken kasiyer, sayimdan once beklenen tutarlari ve kapanistan sonra farki gormez
 const korMu = (req) => req.user.rol === 'kasiyer' && require('./ayarlar').isletmeAyarlari().kor_kapanis;
-const EN_YUKSEK_KASA_TUTARI = 1e9;
+const { EN_YUKSEK_KASA_TUTARI } = require('../ayarDenetimi');
 const { CEK_NAKDI, IADEDEN_CEK } = require('../hediyeCeki');
 const duzNesneMi = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
@@ -293,6 +293,22 @@ router.get('/hareketler', (req, res) => {
   );
 });
 
+// Kasiyerin elle yazdigi kasa cikislari gunluk toplamda sinirlanir: tutar bolunerek sinir asilamasin
+function kasiyerCikisEngeli(user, tutar) {
+  if (user.rol !== 'kasiyer') return null;
+  const gun = bugun();
+  const { kurus } = db
+    .prepare(
+      `SELECT COALESCE(SUM(CAST(ROUND(tutar * 100) AS INTEGER)), 0) AS kurus FROM kasa_hareketleri
+       WHERE sube_id = ? AND kullanici_id = ? AND tip = 'cikis' AND tedarikci_hareket_id IS NULL AND ${sqlDizinliYerelGunAraligi('tarih')}`
+    )
+    .get(user.sube_id, user.id, gun, gun, gun, gun);
+  const limit = require('./ayarlar').isletmeAyarlari().kasiyer_kasa_cikis_limiti;
+  if (kurus + Math.round(tutar * 100) <= Math.round(limit * 100)) return null;
+  const tl = (n) => n.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return `Kasiyer bir günde en çok ${tl(limit)} TL kasa çıkışı yazabilir. Bugün ${tl(kurus / 100)} TL yazdınız. Bu çıkışı eczacı ya da yönetici kaydedebilir.`;
+}
+
 router.post('/hareketler', (req, res) => {
   if (!duzNesneMi(req.body)) return res.status(400).json({ error: 'Geçersiz istek gövdesi' });
   const { tip } = req.body;
@@ -303,6 +319,8 @@ router.post('/hareketler', (req, res) => {
   if (!(tutar > 0) || tutar > EN_YUKSEK_KASA_TUTARI) return res.status(400).json({ error: 'Geçerli bir tutar girin' });
   if (!aciklama) return res.status(400).json({ error: 'Açıklama zorunludur' });
   if (kasaKapaliMi(req.user.sube_id, bugun())) return res.status(409).json({ error: 'Bugünün kasası kapatıldı; hareket eklenemez' });
+  const engel = tip === 'cikis' ? kasiyerCikisEngeli(req.user, tutar) : null;
+  if (engel) return res.status(403).json({ error: engel });
   const info = db
     .prepare('INSERT INTO kasa_hareketleri (sube_id, tip, tutar, aciklama, kullanici_id) VALUES (?, ?, ?, ?, ?)')
     .run(req.user.sube_id, tip, tutar, aciklama.slice(0, 200), req.user.id);

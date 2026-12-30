@@ -58,6 +58,7 @@ test('iade: süresi dolmuş çekte seçim zorunlu; yeni çek kodu ve nakit tutar
   const son = page.locator('.sayfa', { has: page.locator('#ia-cek-tamam') });
   const yeni = eczam.veritabani.prepare('SELECT * FROM hediye_cekleri ORDER BY id DESC LIMIT 1');
   await expect(son).toContainText('Yeni hediye çeki');
+  await expect(son).toContainText('Bu çekin son kullanma tarihi yoktur.');
   await expect(son).toContainText(yeni.get().kod);
   expect(yeni.get().bakiye).toBe(15);
   await expect(son).toContainText('5,00');

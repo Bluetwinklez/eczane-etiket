@@ -141,18 +141,26 @@ function denetle(ortam = process.env) {
 
 const nesneMi = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
+const EN_YUKSEK_KASA_TUTARI = 1e9;
+const VARSAYILAN_KASA_CIKIS_LIMITI = 500;
+const kasaCikisLimitiMi = (v) => Number.isFinite(v) && v >= 0 && v <= EN_YUKSEK_KASA_TUTARI;
+
 function isletmeAyariniCoz(ham) {
   const kayitli = require('./ayarJson').nesneOku(ham);
   const limit = kayitli.kasiyer_indirim_limiti;
   return {
     kasiyer_indirim_limiti: Number.isFinite(limit) && limit >= 0 && limit <= 100 ? limit : 10,
-    kor_kapanis: kayitli.kor_kapanis === true
+    kor_kapanis: kayitli.kor_kapanis === true,
+    // Bir kasiyerin bir gunde elle yazabilecegi kasa cikisi toplami (TL); 0: hic yazamaz
+    kasiyer_kasa_cikis_limiti: kasaCikisLimitiMi(kayitli.kasiyer_kasa_cikis_limiti) ? kayitli.kasiyer_kasa_cikis_limiti : VARSAYILAN_KASA_CIKIS_LIMITI
   };
 }
 
 // Yalnızca taşınabilir, kişisel veri içermeyen veritabanı ayarları.
 const AKTARILABILIR_AYARLAR = Object.freeze({
-  isletme_ayarlari: (v) => nesneMi(v) && Object.keys(v).length === 2 &&
+  // Eski surumlerin ayar dosyasinda kasa cikis siniri yoktur
+  isletme_ayarlari: (v) => nesneMi(v) && Object.keys(v).length === (Object.hasOwn(v, 'kasiyer_kasa_cikis_limiti') ? 3 : 2) &&
+    (!Object.hasOwn(v, 'kasiyer_kasa_cikis_limiti') || kasaCikisLimitiMi(v.kasiyer_kasa_cikis_limiti)) &&
     typeof v.kor_kapanis === 'boolean' && Number.isFinite(v.kasiyer_indirim_limiti) &&
     v.kasiyer_indirim_limiti >= 0 && v.kasiyer_indirim_limiti <= 100,
   yedek_belgeler_dahil: (v) => typeof v === 'boolean'
@@ -163,4 +171,4 @@ function aktarimAyarlariGecerliMi(ayarlar) {
     Object.hasOwn(AKTARILABILIR_AYARLAR, anahtar) && AKTARILABILIR_AYARLAR[anahtar](deger));
 }
 
-module.exports = { AYARLAR, denetle, AKTARILABILIR_AYARLAR, aktarimAyarlariGecerliMi, isletmeAyariniCoz };
+module.exports = { AYARLAR, denetle, AKTARILABILIR_AYARLAR, aktarimAyarlariGecerliMi, isletmeAyariniCoz, EN_YUKSEK_KASA_TUTARI, VARSAYILAN_KASA_CIKIS_LIMITI, kasaCikisLimitiMi };

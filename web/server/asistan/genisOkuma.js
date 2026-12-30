@@ -228,7 +228,7 @@ const T = [
     anla: /veresiye\w* (?:liste|kimler|defter|dokum)|kim(?:ler|lerin|in|de)? .*(?:borclu|borcu var|veresiye)|veresiye\w* .*(?:olan(?:lar)? kim|kac kisi|kac musteri)|borclu musteri|bana borcu olan/,
     cikar: (v) => ({ satirlar: v.musteriler, ozet: [['Toplam alacak', v.ozet.toplam_alacak, 'tl'], ['Borçlu müşteri', v.ozet.borclu_musteri, 'sayi']] }), kolon: [['No', (r) => r.id ?? r.musteri_id], ['Müşteri', 'ad_soyad', 'kisi'], ['Borç', 'bakiye', 'tl'], ['Bekleyen gün', 'bekleyen_gun', 'sayi']] }],
   ['veresiye.hesap', 'Müşterinin veresiye hesabı', 'Bir müşterinin borcu ve hareketleri', TUMU, 'veresiye', (g) => `/${g.musteri_id}`, { sayfa: 'veresiye', musteri: true,
-    cikar: (v) => ({ satirlar: v.hareketler ?? [], ozet: [['Müşteri', v.musteri.ad_soyad, 'kisi'], ['Borç', v.bakiye, 'tl']] }), kolon: [['Tarih', 'tarih', 'zaman'], ['İşlem', (r) => ({ tahsilat: 'Tahsilat', iade: 'İade', nakit_iade: 'Nakit iade' }[r.tip] ?? 'Borç')], ['Tutar', 'tutar', 'tl']] }],
+    cikar: (v) => ({ satirlar: v.hareketler ?? [], ozet: [['Müşteri', v.musteri.ad_soyad, 'kisi'], ['Borç', v.bakiye, 'tl']] }), kolon: [['Tarih', 'tarih', 'zaman'], ['İşlem', (r) => (r.acilis_duzeltme ? (r.tip === 'borc' ? 'Açılış borcu artırıldı' : 'Açılış borcu azaltıldı') : { tahsilat: 'Tahsilat', iade: 'İade', nakit_iade: 'Nakit iade' }[r.tip] ?? 'Borç')], ['Tutar', 'tutar', 'tl']] }],
   ['musteri.bilgi', 'Müşteri bilgisi', 'Müşterinin telefonu, veresiye borcu ve puanı', TUMU, 'musteriler', (g) => `/${g.musteri_id}`, { sayfa: 'musteriler', musteri: true,
     cikar: (v) => ({ satirlar: [], ozet: [['Müşteri', v.ad_soyad, 'kisi'], ['Telefon', v.telefon, 'tel'], ['Veresiye borcu', v.veresiye_bakiyesi, 'tl'], ['Puan', v.puan, 'sayi']] }), kolon: [] }],
   ['musteri.ara', 'Müşteri ara', 'Ad, telefon ya da TC ile müşteri', TUMU, 'musteriler', (g) => `/?q=${enc(g.sorgu)}`, { sayfa: 'musteriler', sorgu: 'zorunlu', yerel: true, bosYanit: 'Bu bilgiyle kayıtlı müşteri yok.',
@@ -241,8 +241,8 @@ const T = [
     cikar: (v) => (v.emanetler ?? []).filter((r) => r.acik_adet > 0), kolon: [['Tarih', 'tarih', 'tarih'], ['Kimin', (r) => r.musteri_adi ?? r.karsi_eczane, 'kisi'], ['Ürün', 'ilac_adi'], ['Açık adet', 'acik_adet', 'sayi']] }],
   ['hatirlatma.takvim', 'İlaç hatırlatma takvimi', 'İlacı bitmek üzere olan müşteriler', TUMU, 'hatirlatmalar', () => '/takvim', { sayfa: 'hatirlatmalar', anla: /hatirlatma\w*|ilaci bitecek|ilaci biten|kronik/, bosYanit: 'Yaklaşan hatırlatma yok.', saglik: true,
     cikar: (v) => v.liste ?? [], kolon: [['Müşteri', (r) => r.ad_soyad ?? r.musteri_adi, 'kisi'], ['Ürün', (r) => r.ilac_adi ?? r.ad], ['Tarih', (r) => r.bitis_tarihi ?? r.hatirlatma_tarihi ?? r.tarih, 'tarih']] }],
-  ['ayar.isletme', 'İşletme ayarları', 'Kasiyer indirim sınırı ve kör kasa kapanışı', TUMU, 'ayarlar', () => '/', { sayfa: 'sistem', anla: /indirim limit|indirim sinir|kor kapanis|kasiyer\w* (?:en fazla|ne kadar) indirim/,
-    cikar: (v) => ({ satirlar: [], ozet: [['Kasiyer indirim sınırı', v.kasiyer_indirim_limiti, 'yuzde'], ['Kör kasa kapanışı', Boolean(Number(v.kor_kapanis)), 'evet']] }), kolon: [] }],
+  ['ayar.isletme', 'İşletme ayarları', 'Kasiyer indirim sınırı, kasa çıkış sınırı ve kör kasa kapanışı', TUMU, 'ayarlar', () => '/', { sayfa: 'sistem', anla: /indirim limit|indirim sinir|kor kapanis|kasiyer\w* (?:en fazla|ne kadar) indirim/,
+    cikar: (v) => ({ satirlar: [], ozet: [['Kasiyer indirim sınırı', v.kasiyer_indirim_limiti, 'yuzde'], ['Kasiyerin günlük kasa çıkış sınırı', v.kasiyer_kasa_cikis_limiti, 'tl'], ['Kör kasa kapanışı', Boolean(Number(v.kor_kapanis)), 'evet']] }), kolon: [] }],
 ];
 
 // Bildirim, konusunun bölümü asistana kapalıysa listeye girmez. Tanınmayan konu bütün bölümler açıkken görünür.

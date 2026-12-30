@@ -53,7 +53,9 @@ router.post('/ayarlar/ice-aktar', requireRole('admin'), (req, res) => {
     const once = mevcut[anahtar];
     const sonra = anahtar === 'isletme_ayarlari' ? {
       kasiyer_indirim_limiti: ayarlar[anahtar].kasiyer_indirim_limiti,
-      kor_kapanis: ayarlar[anahtar].kor_kapanis
+      kor_kapanis: ayarlar[anahtar].kor_kapanis,
+      // Eski surumun dosyasinda bu alan yoktur: yoneticinin koydugu sinir oldugu gibi kalir
+      kasiyer_kasa_cikis_limiti: ayarlar[anahtar].kasiyer_kasa_cikis_limiti ?? once.kasiyer_kasa_cikis_limiti
     } : ayarlar[anahtar];
     return { anahtar, once, sonra };
   }).filter(({ once, sonra }) => JSON.stringify(once) !== JSON.stringify(sonra));

@@ -36,3 +36,29 @@ test('kor kasa kapanisi: yonetici acar, kasiyer beklenen tutari gormeden kapatir
   await expect(page.locator('#zr-gecmis tr').first()).toContainText('—');
   expect(hatalar).toEqual([]);
 });
+
+test('kasiyer kasa cikis siniri: yonetici belirler, kasiyer sinirin ustunu yazamaz', async ({ page, eczam }) => {
+  await rolIleGir(page, eczam, 'admin');
+  await page.goto(eczam.base + '/#kullanicilar');
+  const kutu = page.locator('#ayar-kasiyer-cikis');
+  await expect(kutu).toHaveValue(/500/);
+  await kutu.fill('100');
+  await page.locator('#ayar-form button[type=submit]').click();
+  await expect(page.locator('.toast', { hasText: 'Ayarlar kaydedildi' })).toBeVisible();
+
+  await page.request.post(eczam.base + '/api/auth/logout');
+  await rolIleGir(page, eczam, 'kasiyer');
+  await page.goto(eczam.base + '/#kasa-kapanisi');
+  // Yalnız # değiştiği için sayfa yenilenmez; yeni oturumun kullanıcısı okunsun
+  await page.reload();
+  await expect(page.locator('#kh-sinir')).toContainText('100,00');
+  await page.locator('#kh-tip').selectOption('cikis');
+  await page.locator('#kh-tutar').fill('101');
+  await page.locator('#kh-aciklama').fill('Kargo');
+  await page.locator('#kh-form button[type=submit]').click();
+  await expect(page.locator('.toast', { hasText: 'Bu çıkışı eczacı ya da yönetici kaydedebilir.' })).toBeVisible();
+  expect(eczam.veritabani.prepare('SELECT COUNT(*) AS n FROM kasa_hareketleri').get().n).toBe(0);
+  await page.locator('#kh-tutar').fill('100');
+  await page.locator('#kh-form button[type=submit]').click();
+  await expect(page.locator('#kh-tbody')).toContainText('Kargo');
+});
