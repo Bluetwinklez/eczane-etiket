@@ -44,7 +44,8 @@ function engel(f, satirlar, onayli, ortaklar = () => null) {
   if (!f.fatura_no?.trim()) return 'Fatura numarasını yazın.';
   if (!(f.tedarikci_ad?.trim() || f.tedarikci_vkn)) return 'Tedarikçi adını ya da vergi numarasını yazın.';
   if (!gecerliGun(f.tarih)) return 'Fatura tarihini yazın.';
-  if (f.tarih > yerelGun()) return 'Fatura tarihi ileri bir gün; belgeyle karşılaştırın.';
+  // Depo akşam kestiği faturaya ertesi günü yazabilir: siz onayladıysanız 1 gün ileri tarih stoğu bekletmez
+  if (f.tarih > yerelGun(onayli ? 1 : 0)) return 'Fatura tarihi ileri bir gün; belgeyle karşılaştırın.';
   if (kilitliMi(f.tarih)) return 'Fatura tarihi kilitli dönemde; yönetici dönem kilidini açmadan stoğa alınamaz.';
   if (!(f.toplam > 0)) return 'Fatura toplamını yazın.';
   if (!satirlar.length) return 'Ürün satırı bulunamadı.';
