@@ -5,6 +5,29 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.154]
+
+### Fatura
+
+- Sağ kenarı kesik basılmış depo fişlerinde "720," gibi yarım tutarlar artık 720,00 sayılmıyor. Eksik kuruş fişteki diğer tutarlarla doğrulanabiliyorsa tamamlanıyor, doğrulanamıyorsa boş bırakılıp söyleniyor.
+- Bulanık çekilmiş fatura fotoğrafı telefonda fark ediliyor ve göndermeden önce soruluyor.
+- İskontosu birim fiyatın içinde yazılan faturalarda miktar düzeltilince, toplamlar satırlardan doldurulunca ya da son alış fiyatı önerilince iskonto ikinci kez düşülmüyor. Bu satırlar için çıkan yanlış uyarı da kalktı.
+- "KOLİ(12)" gibi sayılı birimler koli olarak tanınıyor; kutu adedi soruluyor.
+- Onayladığınız fatura bir gün ileri tarihliyse stok bekletilmiyor.
+- Fişteki numarayla kaydedilen bir fatura e-Fatura numarasıyla yeniden gelirse kendiliğinden stoğa girmiyor, önce size soruluyor.
+- Depo fişinde miktar × fiyat yazılı tutarı vermiyorsa yanlış okunan miktar artık alınmıyor. Doğrusu fişin kendi hesabından kesin çıkıyorsa uyarıyla yazılıyor, çıkmıyorsa boş bırakılıp söyleniyor.
+- "10 2" ya da "10+2" biçiminde yazılan mal fazlası okunuyor; kesin okunamazsa boş bırakılıp soruluyor.
+- "Genel Toplam" yazan fişlerde KDV hariç toplam doğru okunuyor.
+- "05022027" ve "05.02.27" gibi vadeler okunuyor, okunamayan vade söyleniyor. Taksitli faturada en erken ödeme günü yazılıyor, bütün taksitler uyarıda gösteriliyor.
+- O harfi ya da boşlukla bozuk okunan e-Fatura numarası düzeltiliyor; düzeltilemezse fişteki numaranın alındığı söyleniyor.
+- Başlık sözcükleri bitişik okunan fişlerde satırlar boş kalmıyor.
+- Toplam iskonto yazılıp "KDV hariç" boş bırakılan faturada iskonto artık stok maliyetine işleniyor. Faturadaki tutarlardan anlaşılamıyorsa onaydan önce soruluyor.
+- Fatura tarihi düzeltilince kendiliğinden hesaplanmış vade de yeni tarihe göre değişiyor. Elle yazılan ya da belgede yazan vade aynı kalıyor. Vade fatura tarihinden önceyse onaydan önce işaretlenmesi gerekiyor.
+- Fatura satırında bağlı ürünün adı görünüyor ve "Değiştir" ile düzeltilebiliyor. Adı satıra benzemeyen ürün seçilince bağlamadan önce bir kez soruluyor (bilgisayar ve telefon).
+- Aynı depodan aynı tarih ve tutarda başka numaralı fatura varsa onaydan önce işaretlenmesi gerekiyor.
+- Yeni eklenen satırda kaydetmeden "Ürün seç" kullanılabiliyor. "Okunamadı" sayısına "Elle girilecek" yazan fotoğraflar da giriyor.
+- Telefonda tedarikçi seçilince dolan vergi numarasının üstüne yazılan numara artık sona eklenmiyor, yerine geçiyor.
+
 ## [1.14.153]
 
 ### Müşteri
