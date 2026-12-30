@@ -262,7 +262,7 @@ function odemeSekliBelirle({ ubl = null, metin = null, tarih = null, belge_vades
     else if (bulgu.ay_sonu) vade = aySonu(fTarih);
     else if (vadeGunuGecerli(Number(ted.vade_gun ?? NaN))) vade = gunEkle(fTarih, Number(ted.vade_gun));
   }
-  return { odeme_sekli: bulgu.odeme_sekli, kaynak, dayanak: bulgu.dayanak.slice(0, 120), vade_tarihi: vade, arac: bulgu.arac || null };
+  return { odeme_sekli: bulgu.odeme_sekli, kaynak, dayanak: bulgu.dayanak.slice(0, 120), vade_tarihi: vade, arac: bulgu.arac || null, vade_belgede: Boolean(vade && vade === (ocrVade || bulgu.vade)) };
 }
 
 module.exports = {

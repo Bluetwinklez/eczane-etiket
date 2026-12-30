@@ -163,20 +163,40 @@ function belgeMaliyeti(kalemler, belge = {}) {
 
 const uzaklik = (a, b) => a > b ? a - b : b - a;
 
+// Toplam iskonto satır tutarlarında var mı? 'once': satırlar iskontodan önceki, 'sonra': iskontodan sonraki tutarlarla yazılı.
+// Kanıt KDV hariç toplamdır; o boşsa genel toplam ve KDV'ye bakılır. İkisini ayıran bir tutar yoksa tahmin edilmez, null döner.
+function iskontoKonumu(fatura, kalemler) {
+  const girdi = kalemler.map((k) => ({ ...k, para_birimi: fatura.para_birimi }));
+  const ham = girdi.map((k) => sonuc(taban(k)).satir);
+  const indirim = kurus(fatura.iskonto);
+  const toplam = (satirlar, alan) => satirlar.reduce((t, s) => topla(t, kurus(s[alan])), 0n);
+  const net = toplam(ham, 'tutar');
+  if (indirim === null || indirim <= 0n || net === null) return null;
+  const yakinOlan = (once, sonra, beklenen) => {
+    const [a, b] = [once, sonra].map((x) => (x === null ? null : uzaklik(x, beklenen)));
+    if (a !== null && a <= TOPLAM_PAYI_KURUS && (b === null || a < b)) return 'once';
+    return b !== null && b <= TOPLAM_PAYI_KURUS && (a === null || b < a) ? 'sonra' : null;
+  };
+  const [belgeKdv, belgeToplam] = [kurus(fatura.kdv), kurus(fatura.toplam)];
+  const matrah = kurus(fatura.kdv_haric) ?? (belgeKdv === null || belgeToplam === null ? null : belgeToplam - belgeKdv);
+  if (matrah !== null) return yakinOlan(net - indirim, net, matrah);
+  const kdv = toplam(ham, 'kdv_tutari');
+  const kdvSonra = toplam(belgeMaliyeti(girdi, { para_birimi: fatura.para_birimi, belge_iskontosu: fatura.iskonto }).satirlar, 'kdv_tutari');
+  if (belgeToplam !== null) return yakinOlan(topla(net - indirim, kdvSonra), topla(net, kdv), belgeToplam);
+  // Yalnız KDV yazılıysa iki sonuç birbirinden açıkça ayrılmalı ve satır KDV'leri satır tutarlarıyla uyuşmalıdır
+  if (belgeKdv === null || kdv === null || kdvSonra === null || uzaklik(kdv, kdvSonra) <= 2n * TOPLAM_PAYI_KURUS) return null;
+  const orandan = toplam(girdi.map((k) => sonuc(taban({ ...k, kdv_tutari: null })).satir), 'kdv_tutari');
+  return orandan === null || uzaklik(orandan, kdv) > TOPLAM_PAYI_KURUS ? null : yakinOlan(kdvSonra, kdv, belgeKdv);
+}
+
 // Kayıtlı faturanın satır maliyetleri. Belge altı iskontosu satır tutarlarında yoksa satırlara dağıtılır.
-// `iskonto` alanı satır iskontolarının toplamı da olabilir; dağıtım yalnız KDV hariç toplam bunu doğrularsa yapılır.
+// `iskonto` alanı satır iskontolarının toplamı da olabilir; dağıtım yalnız belge toplamları bunu doğrularsa yapılır (iskontoKonumu).
 // kalemler, faturanın bütün satırları olmalıdır.
 function faturaSatirMaliyetleri(fatura, kalemler) {
   const girdi = kalemler.map((k) => ({ ...k, para_birimi: fatura.para_birimi }));
   const ham = girdi.map((k) => sonuc(taban(k)).satir);
-  const indirim = kurus(fatura.iskonto);
-  const matrah = kurus(fatura.kdv_haric);
-  if (fatura.kaynak === 'xml' || indirim === null || indirim <= 0n || matrah === null) return ham;
+  if (fatura.kaynak === 'xml' || iskontoKonumu(fatura, kalemler) !== 'once') return ham;
   const toplam = (satirlar, alan) => satirlar.reduce((t, s) => topla(t, kurus(s[alan])), 0n);
-  const net = toplam(ham, 'tutar');
-  if (net === null) return ham;
-  const fark = uzaklik(net - indirim, matrah);
-  if (fark > TOPLAM_PAYI_KURUS || fark >= uzaklik(net, matrah)) return ham;
   const dagitilan = belgeMaliyeti(girdi, { para_birimi: fatura.para_birimi, belge_iskontosu: fatura.iskonto }).satirlar;
   const kdv = toplam(dagitilan, 'kdv_tutari');
   if (kdv === null) return ham;
@@ -192,7 +212,7 @@ function belgeIskontosuUygulayici(baglanti) {
   return (r) => {
     if (!(r.belge_iskontosu > 0) || r.belge_kaynagi === 'xml') return r;
     if (!belgeler.has(r.belge_id)) {
-      const fatura = baglanti.prepare('SELECT kaynak, para_birimi, iskonto, kdv_haric, kdv FROM faturalar WHERE id = ?').get(r.belge_id);
+      const fatura = baglanti.prepare('SELECT kaynak, para_birimi, iskonto, kdv_haric, kdv, toplam FROM faturalar WHERE id = ?').get(r.belge_id);
       const kalemler = baglanti.prepare('SELECT * FROM fatura_kalemleri WHERE fatura_id = ? ORDER BY sira, id').all(r.belge_id);
       const maliyetler = faturaSatirMaliyetleri(fatura, kalemler);
       belgeler.set(r.belge_id, new Map(kalemler.map((k, i) => [k.id, maliyetler[i]])));
@@ -241,6 +261,6 @@ const satirMaliyeti = (kalem) => sonuc(taban(kalem)).satir;
 
 module.exports = {
   satirMaliyeti, fiyatlarKdvDahilOlabilir, belgeMaliyeti, eskiNetBirim,
-  faturaSatirMaliyetleri, belgeIskontosuUygulayici, TOPLAM_PAYI_KURUS,
+  iskontoKonumu, faturaSatirMaliyetleri, belgeIskontosuUygulayici, TOPLAM_PAYI_KURUS,
   kurus, para, paraBirimi, paraKoduCoz, adetOlcekle, birim, bolYuvarla
 };

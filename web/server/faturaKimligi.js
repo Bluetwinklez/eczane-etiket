@@ -95,6 +95,7 @@ function benzerSatirlar(yeni, id) {
 // İkisi de kayıtları veritabanında süzer: her fatura için bütün faturaları çözümlemek büyük listede saniyeler sürer.
 function belgeAdaylari(subeId, baslik, { haricId = 0, ozet, kalemler = [], yalniz = null, ayniTutar = false } = {}) {
   const yeni = baslikKimligi(baslik);
+  const farkliNumara = []; // aynı depo, gün ve tutar, numarası başka; ayrı bir alış da olabilir, onayda sorulur
   const satirlar = satirKimlikleri(kalemler);
   const kesin = [];
   const olasi = [];
@@ -102,7 +103,7 @@ function belgeAdaylari(subeId, baslik, { haricId = 0, ozet, kalemler = [], yalni
   const baskaNumara = []; // aynı depo, gün ve tutar; biri e-Fatura numarasıyla, öbürü fişteki numarayla kayıtlı
   const eNo = (no) => /^[A-Z0-9]{3}\d{13}$/.test(ocrKimligi(no));
   const kayitlar = db.prepare(`SELECT id, sube_id, ettn, fatura_no, tedarikci_ad, tedarikci_vkn, tarih, toplam,
-    para_birimi, kaynak, CASE WHEN ? THEN belge_ozetleri END AS belge_ozetleri
+    para_birimi, kaynak, belge_tipi, CASE WHEN ? THEN belge_ozetleri END AS belge_ozetleri
     FROM faturalar WHERE sube_id = ? AND id <> ? AND iptal_tarihi IS NULL
     ${yalniz ? 'AND id IN (SELECT value FROM json_each(?))' : ''} ${ayniTutar ? 'AND abs(toplam - ?) < 0.02' : ''} ORDER BY id`)
     .iterate(Number(Boolean(ozet)), subeId, haricId, ...(yalniz ? [JSON.stringify(yalniz)] : []), ...(ayniTutar ? [Number(baslik.toplam)] : []));
@@ -126,6 +127,7 @@ function belgeAdaylari(subeId, baslik, { haricId = 0, ozet, kalemler = [], yalni
     }
     if (yeni.no && eski.no && !ayniNo) {
       if (ayniTarih && ayniToplam && (ayniVkn || (yeni.ad && yeni.ad === eski.ad))) {
+        if ((baslik.belge_tipi || 'alis') === (kayit.belge_tipi || 'alis')) farkliNumara.push({ kayit });
         // İrsaliye/belge numarası okunmuş olabilir: yüklemeyi engellemeden bildir.
         uyarilar.push(`Aynı depo, tarih ve tutarda başka bir fatura var (#${kayit.id}); mükerrer olabilir.`);
         if (ayniVkn && eNo(yeni.no) !== eNo(eski.no)) baskaNumara.push({ kayit });
@@ -147,7 +149,8 @@ function belgeAdaylari(subeId, baslik, { haricId = 0, ozet, kalemler = [], yalni
       olasi.push({ kayit, neden: 'urun_satirlari' });
     }
   }
-  return { kesin, olasi, uyarilar, baskaNumara };
+  // baskaNumara'daki fatura kendi maddesinde sorulur, ikinci kez yazılmaz
+  return { kesin, olasi, uyarilar, baskaNumara, farkliNumara: farkliNumara.filter((a) => !baskaNumara.some((b) => b.kayit === a.kayit)) };
 }
 
 function adayBilgileri(adaylar) {

@@ -141,7 +141,7 @@ test('A3: terslenen fatura alışa çevrilince stoğa ve cariye bir kez girer', 
   const f = ek({ tur: 'hizmet' });
   tamam(await e.post(`/api/faturalar/${f.id}/tedarikci-hesabina-isle`, { tedarikci_id: T }));
   tamam(await e.post(`/api/faturalar/${f.id}/ters-islem`, { gerekce: 'tür yanlış' }));
-  tamam(await e.put(`/api/faturalar/${f.id}`, { belge_turu: 'alis', belge_tipi: 'alis', onayla: true, kontrol_onay: ['toplam', 'kdv', 'fiyat', 'katalog', 'mukerrer'] }), 200);
+  tamam(await e.put(`/api/faturalar/${f.id}`, { belge_turu: 'alis', belge_tipi: 'alis', onayla: true, kontrol_onay: ['toplam', 'kdv', 'fiyat', 'katalog', 'mukerrer', 'benzer_fatura'] }), 200);
   const mk = tamam(await al(f, 10)).data.id;
   assert.equal(borc(f), 1000);
   const kayit = db.prepare('SELECT tedarikci_hareket_id AS h, ters_islem_hareket_id AS t FROM faturalar WHERE id = ?').get(f.id);
@@ -185,7 +185,7 @@ test('A4: aynı iade Depoya İade ve iade faturasından iki kez düşmez', async
   assert.equal((await cari()).bakiye, once - 300);
 });
 
-const xml = (no, ettn) => `<Invoice><ID>${no}</ID><UUID>${ettn}</UUID><IssueDate>${yerelGun()}</IssueDate><InvoiceTypeCode>SATIS</InvoiceTypeCode><DocumentCurrencyCode>TRY</DocumentCurrencyCode><AccountingSupplierParty><Party><PartyIdentification><ID schemeID="VKN">1112223330</ID></PartyIdentification><PartyName><Name>Sentetik Borç Deposu</Name></PartyName></Party></AccountingSupplierParty><TaxTotal><TaxAmount>0.00</TaxAmount></TaxTotal><LegalMonetaryTotal><TaxExclusiveAmount>1000.00</TaxExclusiveAmount><PayableAmount>1000.00</PayableAmount></LegalMonetaryTotal><InvoiceLine><ID>1</ID><InvoicedQuantity unitCode="C62">10</InvoicedQuantity><LineExtensionAmount>1000.00</LineExtensionAmount><Item><Name>Sentetik A 20 Tablet</Name></Item><Price><PriceAmount>100.00</PriceAmount></Price></InvoiceLine></Invoice>`;
+const xml = (no, ettn) => `<Invoice><ID>${no}</ID><UUID>${ettn}</UUID><IssueDate>${yerelGun(-5)}</IssueDate><InvoiceTypeCode>SATIS</InvoiceTypeCode><DocumentCurrencyCode>TRY</DocumentCurrencyCode><AccountingSupplierParty><Party><PartyIdentification><ID schemeID="VKN">1112223330</ID></PartyIdentification><PartyName><Name>Sentetik Borç Deposu</Name></PartyName></Party></AccountingSupplierParty><TaxTotal><TaxAmount>0.00</TaxAmount></TaxTotal><LegalMonetaryTotal><TaxExclusiveAmount>1000.00</TaxExclusiveAmount><PayableAmount>1000.00</PayableAmount></LegalMonetaryTotal><InvoiceLine><ID>1</ID><InvoicedQuantity unitCode="C62">10</InvoicedQuantity><LineExtensionAmount>1000.00</LineExtensionAmount><Item><Name>Sentetik A 20 Tablet</Name></Item><Price><PriceAmount>100.00</PriceAmount></Price></InvoiceLine></Invoice>`;
 const yukle = async (govde) => {
   const r = await fetch(s.base + '/api/faturalar/xml', { method: 'POST', headers: { Cookie: e.cerez(), 'Content-Type': 'application/xml' }, body: govde });
   return { status: r.status, data: await r.json() };
@@ -286,7 +286,7 @@ test('A12: faturasız gelmiş malın faturası stoğa alınırken uyarır, açı
 
   // Otomatik giriş sessizce ikinci kez yazmaz
   const g = ek({ toplam: 140, durum: 'okundu' }, kalem);
-  const o = tamam(await e.put(`/api/faturalar/${g.id}`, { onayla: true, kontrol_onay: ['toplam', 'kdv', 'fiyat', 'katalog', 'mukerrer'], otomatik_stok: true }), 200);
+  const o = tamam(await e.put(`/api/faturalar/${g.id}`, { onayla: true, kontrol_onay: ['toplam', 'kdv', 'fiyat', 'katalog', 'mukerrer', 'benzer_fatura'], otomatik_stok: true }), 200);
   assert.match(o.data.stok_bekleme_nedeni || '', new RegExp(`#${ilk}`));
   assert.equal(stok(b), s0 + 7);
 

@@ -598,12 +598,12 @@
   // Yapay zeka bagli degilse fotograf okunamaz: sessizce "Okunamadi" demek yerine acikca soylenir
   // Yapay zekâ kapalıyken tek satır bilgi; kapatılınca bu tarayıcıda bu kullanıcıya bir daha gösterilmez
 
-  const DURUM_SECENEK = [['', 'Tüm durumlar'], ['onay_bekleyen', 'Onay bekleyen (hepsi)'], ['kontrol', 'Kontrol edilecek'], ['okunuyor', 'Okunuyor'], ['hata', 'Okunamadı'], ['mukerrer', 'Mükerrer'], ['okundu', 'Okundu'], ['onaylandi', 'Onaylandı (stoğa alınmadı)'], ['stokta', 'Stoğa alındı']];
+  const DURUM_SECENEK = [['', 'Tüm durumlar'], ['onay_bekleyen', 'Onay bekleyen (hepsi)'], ['kontrol', 'Kontrol edilecek'], ['okunuyor', 'Okunuyor'], ['okunamayan', 'Okunamadı ya da elle girilecek'], ['hata', 'Okunamadı'], ['mukerrer', 'Mükerrer'], ['okundu', 'Okundu'], ['onaylandi', 'Onaylandı (stoğa alınmadı)'], ['stokta', 'Stoğa alındı']];
   const ONAY_ROLLERI = ['admin', 'eczaci'];
   const DURUM_CIPLERI = [
     ['', 'Tümü', 'adet', ''],
     ['onay_bekleyen', 'Onay bekleyen', 'onay_bekleyen', 'warn'],
-    ['hata', 'Okunamadı', 'okunamayan', 'danger'],
+    ['okunamayan', 'Okunamadı', 'okunamayan_hepsi', 'danger'],
     ['mukerrer', 'Mükerrer', 'mukerrer', 'warn'],
     ['stokta', 'Stoğa alındı', 'stokta', 'ok']
   ];
@@ -1813,6 +1813,16 @@
       : k.ilac_kaynak === 'hafiza'
         ? `<span class="badge muted fa-hafiza" title="Bu tedarikçinin önceki faturasında bu ürün elle bağlanmıştı; kendiliğinden bağlandı">Önceki faturadan</span>${k.sira ? ` <button type="button" class="secondary" data-unut="${k.sira}" title="Bu bağlantıyı kaldır ve bu tedarikçi için unut">Unut</button>` : ''}`
         : '<span class="badge ok" title="Katalogdaki ürüne bağlı (barkodla ya da elle)">Katalog</span>';
+  // Satırın katalog bağı: bağlı ürünün adı faturadaki addan farklıysa yazar, "Değiştir" ile başka ürün seçilir.
+  // Barkodla bağlanan satırda bağı barkod belirler (sunucu değiştirtmez), düğme çıkmaz.
+  // secilenUrunler: seçilmiş ama henüz kaydedilmemiş ürünlerin adı; ekran yeniden çizilince de bilinsin.
+  const secilenUrunler = new Map();
+  const sadeAd = (v) => String(v ?? '').toLocaleLowerCase('tr-TR').replace(/[^0-9a-zçğıöşüâîû]+/g, ' ').trim();
+  const baglantiHtml = (k, kilitli) => {
+    if (!k.ilac_id) return kilitli ? '' : '<button type="button" class="fa-urun-sec" data-urun-sec title="Bu satırı katalogdaki bir ürüne bağla ya da yeni ürün aç">Ürün seç</button>';
+    const barkodla = k.ilac_kaynak === 'barkod' || Boolean(k.barkod && secilenUrunler.get(Number(k.ilac_id))?.barkod === k.barkod);
+    return `${katalogRozeti(k)}${k.katalog_ad && sadeAd(k.katalog_ad) !== sadeAd(k.urun_adi) ? `<span class="form-ipucu fa-bagli-urun" title="${UI.esc(k.katalog_ad)}"><span>Bağlı ürün:</span> <b>${UI.esc(k.katalog_ad)}</b></span>` : ''}${kilitli || barkodla ? '' : '<button type="button" class="secondary" data-urun-degistir title="Satırı katalogdaki başka bir ürüne bağla">Değiştir</button>'}`;
+  };
   const BAYRAK_ETIKET = {
     tutar_uyusmaz: 'Tutar?',
     kdv_supheli: 'KDV?',
@@ -1841,8 +1851,7 @@
     const guvenSinif = k.guven === 'dusuk' ? 'fa-satir-dusuk' : k.guven === 'orta' ? 'fa-satir-orta' : '';
     const partiBilgi = [k.parti_no && `Parti ${k.parti_no}`, k.skt && `SKT ${UI.tarih(k.skt)}`].filter(Boolean).join(' · ');
     const altBilgi = [
-      katalogRozeti(k),
-      !k.ilac_id && k.urun_adi && !kilitli ? '<button type="button" class="fa-urun-sec" data-urun-sec title="Bu satırı katalogdaki bir ürüne bağla ya da yeni ürün aç">Ürün seç</button>' : '',
+      `<span class="fa-bag-urun">${baglantiHtml(k, kilitli)}</span>`,
       bayrakRozetleri(k), degisimRozeti(k),
       partiBilgi ? `<span class="form-ipucu">${UI.esc(partiBilgi)}</span>` : '', koliNotu(k), psfRozeti(k)
     ].join('');
@@ -1861,7 +1870,7 @@
   // ---- Onaydan önce kontrol listesi ----
   // Bütün uyarılar tek listede, düz cümleyle durur; cümleye basınca ilgili satıra ya da alana gidilir.
   // Sorunlu her madde işaretlenmeden "Kaydet ve onayla" açılmaz (sunucu da denetler).
-  const MADDE_ALANI = { toplam: 'toplam', mukerrer: 'fatura_no' };
+  const MADDE_ALANI = { toplam: 'toplam', mukerrer: 'fatura_no', benzer_fatura: 'fatura_no', vade: 'vade_tarihi' };
   function kontrolKartiHtml(maddeler, kilitli, { kurallar = [], uyarilar = [], kalemler = [], onayli = false, onaylandi = false } = {}) {
     const git = (metin, satir, alan) => satir || alan
       ? `<button type="button" class="fa-satira-git" data-satir="${Number(satir) || ''}" data-alan="${UI.esc(alan || '')}">${UI.esc(metin)}</button>`
@@ -1940,7 +1949,7 @@
     const fark = tutar - y2(miktar * fiyat * (1 - (tr.dataset.net ? 0 : Number(deger(tr, 'iskonto_orani').value) || 0) / 100));
     return Number.isFinite(fark) ? y2(fark) : 0;
   }
-  function satirYardimcilari(form, govde, ozet) {
+  function satirYardimcilari(form, govde, ozet, baglantiYenile) {
     const urunListesi = form.querySelector('#fa-urun-listesi');
     const bulunan = new Map();
     // Bos alanlari doldurur; yazilmis bir degere dokunmaz
@@ -1965,6 +1974,8 @@
           doldur(tr, 'urun_adi', u.ad);
           doldur(tr, 'barkod', u.barkod);
           tr.dataset.ilac = String(u.id);
+          secilenUrunler.set(u.id, { ad: u.ad, barkod: u.barkod });
+          baglantiYenile(tr);
         }
         if (son) {
           doldur(tr, 'birim_fiyat', son.birim_fiyat);
@@ -2001,8 +2012,10 @@
       if (a === 'urun_adi') {
         // Ad degisince eski katalog baglantisi gecerli degil (barkod katalogdaysa sunucu yine baglar)
         if (!bulunan.has(el.value)) {
+          const bagliydi = tr.dataset.ilac || tr.dataset.bagli;
           delete tr.dataset.ilac;
           delete tr.dataset.bagli;
+          if (bagliydi) baglantiYenile(tr);
         }
         // Listeden secildi: urun bilgisi hemen dolar (alandan cikmayi beklemeden)
         else if (tr.dataset.ilac !== String(bulunan.get(el.value).id)) {
@@ -2518,7 +2531,13 @@
         v.ilac_id = Number(s._ds.ilac);
         if (meta.ilac_kaynak === 'hafiza') v.ilac_kaynak = 'elle';
       } else v.ilac_id = s._ds.bagli && meta.ilac_kaynak === 'hafiza' ? meta.ilac_id : null;
+      if (v.ilac_id !== meta.ilac_id) Object.assign(v, { ilac_kaynak: null, katalog_ad: secilenUrunler.get(v.ilac_id)?.ad ?? null });
       return v;
+    };
+    // Yalnız satırın katalog bağı yeniden yazılır; kutulardaki yazı ve odak yerinde kalır
+    const baglantiYenile = (tr) => {
+      const alan = tr.querySelector('.fa-bag-urun');
+      if (alan) alan.innerHTML = baglantiHtml(satirGorunumu(trOku(tr)), kilitli);
     };
     const hucreKonumu = (el) => {
       const tr = el?.closest?.('#fa-kalemler tbody tr');
@@ -2697,7 +2716,7 @@
     const secililer = () => satirlarEl().map((tr, i) => (tr.querySelector('[data-sec]')?.checked ? i : -1)).filter((i) => i >= 0);
 
     ozet();
-    satirYardimcilari(form, govde, ozet);
+    satirYardimcilari(form, govde, ozet, baglantiYenile);
     govde.addEventListener('input', ozet);
     let denetimGecikme;
     form.addEventListener('input', () => {
@@ -3331,8 +3350,15 @@
       if (!sira || gecmis?.geriVar()) {
         tr.dataset.ilac = String(urun.id);
         tr.dataset.bagli = '1';
-        const dugme = tr.querySelector('.fa-urun-sec');
-        if (dugme) dugme.outerHTML = `<span class="badge ok">Katalog: ${UI.esc(urun.ad)}</span>`;
+        secilenUrunler.set(Number(urun.id), { ad: urun.ad, barkod: urun.barkod || null });
+        // Yeni eklenen satırda ad ve barkod seçilen üründen dolar
+        const adKutusu = deger(tr, 'urun_adi');
+        if (bos(adKutusu)) {
+          adKutusu.value = urun.ad;
+          if (urun.barkod && bos(deger(tr, 'barkod'))) deger(tr, 'barkod').value = urun.barkod;
+          ozet();
+        }
+        baglantiYenile(tr);
         sabitGuncelle();
         gecmiseYaz();
         return UI.toast('Ürün seçildi; kaydedince satıra bağlanır', 'success');
@@ -3384,14 +3410,23 @@
       };
       liste.addEventListener('click', UI.kilitli(async (e) => {
         const u = bulunan.find((x) => x.id === Number(e.target.closest('[data-urun]')?.dataset.urun));
-        if (u) await bitir(u);
+        if (!u) return;
+        // Adı satıra benzemeyen ürün yanlış tıklama olabilir: stoğu ve sonraki faturaları etkilediğinden bir kez sorulur
+        try {
+          const uyum = await Api.get(`/api/faturalar/yardim/urun-uyum?${new URLSearchParams({ ilac_id: u.id, ad, barkod })}`);
+          if (!uyum.benziyor && !(await UI.onay(WebDil.t('Faturada "{satir}" yazıyor, seçtiğiniz ürün "{urun}". Yine de bağlansın mı?', { satir: ad, urun: u.ad }),
+            { baslik: 'Ürün adları benzemiyor', onayMetni: 'Evet, bağla' }))) return;
+        } catch (err) {
+          return UI.toast(err.message, 'error');
+        }
+        await bitir(u);
       }));
       m.querySelector('#fa-us-form')?.addEventListener('submit', UI.kilitli(async (e) => {
         e.preventDefault();
         const v = Object.fromEntries(new FormData(e.target));
         try {
           const u = await Api.post('/api/ilaclar', { ad: v.ad.trim(), barkod: v.barkod.trim(), satis_fiyati: Number(v.satis_fiyati) });
-          await bitir({ id: u.id, ad: v.ad.trim() });
+          await bitir({ id: u.id, ad: v.ad.trim(), barkod: v.barkod.trim() });
         } catch (err) {
           UI.toast(err.message, 'error');
         }
@@ -3399,7 +3434,7 @@
       getir();
     };
     govde.addEventListener('click', (e) => {
-      const b = e.target.closest('[data-urun-sec]');
+      const b = e.target.closest('[data-urun-sec], [data-urun-degistir]');
       if (b && !kaydediliyor) urunSec(b.closest('tr'));
     });
     if (kontrolKutu) {

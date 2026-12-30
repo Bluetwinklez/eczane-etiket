@@ -8,7 +8,7 @@ const { db } = require('../server/db');
 let s;
 let a;
 let urun;
-const KONTROL = ['toplam', 'kdv', 'mukerrer', 'katalog', 'fiyat', 'skt'];
+const KONTROL = ['toplam', 'kdv', 'mukerrer', 'benzer_fatura', 'katalog', 'fiyat', 'skt'];
 const stok = () => db.prepare('SELECT stok FROM ilac_stok WHERE ilac_id = ? AND sube_id = 1').get(urun)?.stok || 0;
 const borc = (ted) => db.prepare("SELECT COALESCE(SUM(CASE WHEN tip = 'odeme' THEN -tutar ELSE tutar END), 0) AS b FROM tedarikci_hareketleri WHERE tedarikci_id = ?").get(ted).b;
 const tedarikci = (ad, vkn = null) => Number(db.prepare('INSERT INTO tedarikciler (firma_adi, vergi_no) VALUES (?, ?)').run(ad, vkn).lastInsertRowid);
