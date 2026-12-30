@@ -152,6 +152,12 @@ test('iade: süresi dolmuş çekte seçim zorunlu, yeni çek yazdırılır; geç
   await expect(page.locator('#hc-fis')).toContainText(yeni.kod);
   await expect(page.locator('#hc-fis')).toContainText('Süresiz');
   await expect(page.locator('#hc-fis svg')).toBeVisible();
+  // Kâğıtta da görünür: baskıda yalnız çek kalır
+  await page.emulateMedia({ media: 'print' });
+  await expect(page.locator('#hc-fis').getByText(yeni.kod, { exact: true }).last()).toBeVisible();
+  await expect(page.locator('#hc-fis').getByText('Süresiz')).toBeVisible();
+  await expect(page.locator('.modal [data-action="yazdir"]')).toBeHidden();
+  await page.emulateMedia({ media: 'screen' });
   await expect(page.locator('.modal [data-action="yazdir"]')).toBeVisible();
   await page.locator('.modal [data-action="kapat"]').click();
 

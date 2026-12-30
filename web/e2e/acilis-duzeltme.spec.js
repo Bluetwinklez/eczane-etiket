@@ -81,3 +81,28 @@ for (const [width, height] of [[390, 844], [1280, 860]]) {
     expect(hatalar).toEqual([]);
   });
 }
+
+test('açılış borcu azaltıldıktan sonra eski tahsilat geri alınırsa borcu aşan plan uyarı verir', async ({ page, eczam }) => {
+  await girisYap(page.request, eczam);
+  const id = await musteri(page, eczam, 'Planlı Deneme', true);
+  const gonder = async (yol, data) => {
+    const r = await page.request.post(`${eczam.base}/api/veresiye/${yol}`, { data });
+    expect(r.status()).toBe(201);
+    return r.json();
+  };
+  const bugun = new Date(Date.now() + 27 * 3600000).toISOString().slice(0, 10);
+  await gonder(`${id}/plan`, { toplam: 1500, taksit_sayisi: 2, ilk_vade: bugun });
+  await page.goto(eczam.base + '/#veresiye');
+  const ac = async () => {
+    await page.reload();
+    await page.locator(`#veresiye-tbody button[data-musteri="${id}"]`).click();
+    await expect(page.locator('#plan-bolumu')).toBeVisible();
+  };
+  await ac();
+  await expect(page.locator('[data-plan-fazla]')).toHaveCount(0);
+  const { id: tahsilat } = await gonder(`${id}/tahsilat`, { tutar: 1500, odeme_tipi: 'nakit' });
+  await gonder(`${id}/acilis-duzelt`, { dogru_tutar: 1250, gorulen_tutar: 1500, neden: 'Fazla yazılmış' });
+  await gonder(`tahsilat/${tahsilat}/geri-al`, {});
+  await ac();
+  await expect(page.locator('[data-plan-fazla]')).toContainText('1.250,00');
+});

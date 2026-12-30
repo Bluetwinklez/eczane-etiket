@@ -3,8 +3,8 @@
   const view = {
     // Çek kâğıdı: İadeler sayfası da kullanır
     yazdir(c) {
-      const pencere = UI.openModal(`<div id="hc-fis" style="text-align:center;padding:10px">
-          <h3 style="margin:0 0 6px">Hediye Çeki</h3>
+      const pencere = UI.openModal(`<div id="hc-fis" class="yazdirilabilir" style="text-align:center;padding:10px">
+          <h3 style="margin:0 0 6px">${WebDil.t('Hediye Çeki')}</h3>
           <div style="font-size:28px;font-weight:700">${UI.tl(c.tutar)}</div>
           <div style="margin:8px 0">${Barkod.svg(c.kod, { yukseklik: 44 })}</div>
           <div style="font-size:18px;letter-spacing:1px"><b>${UI.esc(c.kod)}</b></div>

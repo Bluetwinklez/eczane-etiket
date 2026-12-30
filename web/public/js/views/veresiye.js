@@ -45,7 +45,10 @@
       const uyari = d.planlar.length > 1
         ? `<p class="badge warn" style="display:block;white-space:normal">${WebDil.t('Bu müşterinin {n} açık ödeme planı var. Alınan ödeme önce eski plana sayılır; istemediğiniz planı iptal edin.', { n: d.planlar.length })}</p>`
         : '';
-      return `<div id="plan-bolumu">${uyari}${d.planlar.map((p) => planKarti(p, yonetici)).join('')}</div>`;
+      // Plan bittikten sonra açılış borcu azaltılıp eski tahsilat geri alınırsa taksitler borcu aşabilir
+      const kalan = d.planlar.reduce((t, p) => t + Math.round(p.kalan * 100), 0);
+      const fazla = kalan > 0 && kalan > Math.round(d.bakiye * 100) ? `<p class="badge warn" data-plan-fazla style="display:block;white-space:normal">${WebDil.t('Planda kalan taksitler müşterinin borcundan ({tutar}) fazla. Planı iptal edip güncel borca göre yeniden yapın.', { tutar: UI.tl(Math.max(0, d.bakiye)) })}</p>` : '';
+      return `<div id="plan-bolumu">${uyari}${fazla}${d.planlar.map((p) => planKarti(p, yonetici)).join('')}</div>`;
     }
     if (!(d.bakiye > 0) || !yonetici) return '';
     return `<form id="plan-form" class="card" style="margin:12px 0">

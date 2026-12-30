@@ -1881,6 +1881,11 @@ const WebDil = (() => {
     "Borç yeniden açılır; iki satır da hesapta görünür.": "The debt is reopened; both lines stay visible in the account.",
     "Tahsilatı geri al": "Undo payment",
     "Açılış düzeltmesi": "Opening correction",
+    "Planda kalan taksitler müşterinin borcundan ({tutar}) fazla. Planı iptal edip güncel borca göre yeniden yapın.": "The instalments left on the plan are more than the customer's debt ({tutar}). Cancel the plan and make a new one for the current debt.",
+    "Yazdığınız tutar şimdiki açılış borcuyla aynı": "The amount you entered is the same as the current opening debt",
+    "Doğru açılış borcunu yazın": "Enter the correct opening debt",
+    "Düzeltme nedenini 3 ile 200 karakter arasında yazın": "Enter a reason between 3 and 200 characters",
+    "Bu müşterinin eski programdan taşınan açılış borcu yok": "This customer has no opening debt from the old program",
     "müşteri alacaklı": "customer is in credit",
     "Açılış borcunu düzelt": "Correct opening debt",
     "Eski programdan yanlış gelen açılış borcu içindir. Eski satır silinmez; fark hesaba ayrı satır olarak yazılır. Kasa ve tahsilat toplamları değişmez.": "For an opening debt that came over wrongly from the old program. The old line is not deleted; the difference is added to the account as a separate line. Till and payment totals do not change.",
@@ -2925,6 +2930,8 @@ const WebDil = (() => {
 
   // ---- İçinde sayı olan program yazıları ("1 satış", saat grafiği etiketi, birimli sayılar) ----
   // Kalıplar yazının (ya da " · " ile ayrılmış bir parçasının) tamamına uyar; ürün adı ve kullanıcı verisi uymaz.
+  // Sunucu iletisindeki "1.250,50" İngilizce ekranda "1,250.50" yazılır
+  const ingTutar = (n) => n.replace(/[.,]/g, (k) => (k === '.' ? ',' : '.'));
   const BIRIMLER = {
     'satış': ['sale', 'sales'], 'ürün': ['product', 'products'], 'fatura': ['invoice', 'invoices'], 'reçete': ['prescription', 'prescriptions'],
     'kalem': ['item', 'items'], 'fiş': ['receipt', 'receipts'], 'kutu': ['box', 'boxes'], 'adet': ['unit', 'units'],
@@ -2939,7 +2946,10 @@ const WebDil = (() => {
     [/^(\d+) müşteriye gönderildi$/, (_, n) => `Sent to ${n} ${coklu(n, ['customer', 'customers'])}`],
     [/^(\d+) mesaj gönderildi, (\d+) mesaj gönderilmedi$/, (_, g, k) => `${g} ${coklu(g, ['message', 'messages'])} sent, ${k} ${coklu(k, ['message', 'messages'])} not sent`],
     [/^Fiş #(\d+)$/, 'Receipt #$1'],
-    [/^Kasiyer bir günde en çok (\S+) TL kasa çıkışı yazabilir\. Bugün (\S+) TL yazdınız\. Bu çıkışı eczacı ya da yönetici kaydedebilir\.$/, 'A cashier can record up to TRY $1 of cash-outs per day. You have recorded TRY $2 today. A pharmacist or manager can record this one.'],
+    [/^Açılış borcu düzeltmesi: (.+)$/, 'Opening debt correction: $1'],
+    [/^Açılış borcu bu sırada değişti, şimdi (\S+) TL\. Yeni tutarlara bakıp yeniden kaydedin\.$/, (_, n) => `The opening debt has just changed and is now TRY ${ingTutar(n)}. Check the new amounts and save again.`],
+    [/^Ödeme planında kalan (\S+) TL, düzeltmeden sonraki borçtan \((\S+) TL\) fazla olur\. Önce ödeme planını iptal edin, açılış borcunu düzeltin, sonra yeni plan yapın\.$/, (_, k, b) => `The TRY ${ingTutar(k)} left on the payment plan would be more than the debt after the correction (TRY ${ingTutar(b)}). Cancel the payment plan, correct the opening debt, then make a new plan.`],
+    [/^Kasiyer bir günde en çok (\S+) TL kasa çıkışı yazabilir\. Bugün (\S+) TL yazdınız\. Bu çıkışı eczacı ya da yönetici kaydedebilir\.$/, (_, s, b) => `A cashier can record up to TRY ${ingTutar(s)} of cash-outs per day. You have recorded TRY ${ingTutar(b)} today. A pharmacist or manager can record this one.`],
     [/^Dönem kilitli \((\d\d\.\d\d\.\d{4})\): bu fatura işlenemez\.$/, 'Period locked ($1): this invoice cannot be processed.'],
     [/^Stoğa alınmadı: dönem kilitli \((\d\d\.\d\d\.\d{4})\): bu fatura işlenemez$/, 'Not added to stock: period locked ($1): this invoice cannot be processed'],
     [/^(\d+)\. sayfada farklı bir (fatura numarası|tedarikçi vergi numarası) okundu\. Bunlar ayrı faturaysa bu kaydı silip “Çoklu belge yükle” ile yeniden yükleyin\.$/, (_, n, alan) => `A different ${alan === 'fatura numarası' ? 'invoice number' : 'supplier tax number'} was read on page ${n}. If these are separate invoices, delete this record and upload them again with “Upload several documents”.`],
