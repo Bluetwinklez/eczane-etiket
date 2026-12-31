@@ -66,8 +66,10 @@ function ortam(t, saglayici = 'anthropic') {
       (7,1,'nakit',4000,'2026-12-11 12:00:00','SENTETIK');
     INSERT INTO satislar(id,sube_id,odeme_tipi,toplam_tutar,tarih,iptal_tarihi) VALUES
       (8,1,'nakit',3000,'2026-12-11 12:00:00','2026-12-11 12:05:00');
-    CREATE TABLE satis_kalemleri(satis_id INTEGER, ilac_id INTEGER, ilac_adi TEXT, adet INTEGER, ara_toplam REAL, alis_fiyati REAL);
-    INSERT INTO satis_kalemleri VALUES (1,1,'Sentetik Urun',1,125,60),(2,1,'Sentetik Urun',2,900,100),
+    CREATE TABLE iadeler(id INTEGER PRIMARY KEY, satis_id INTEGER, sube_id INTEGER, tarih TEXT, toplam_tutar REAL, stoga_alindi INTEGER, satis_iptali INTEGER DEFAULT 0);
+    CREATE TABLE iade_kalemleri(iade_id INTEGER, satis_kalem_id INTEGER, ilac_id INTEGER, ilac_adi TEXT, adet INTEGER, tutar REAL, alis_fiyati REAL);
+    CREATE TABLE satis_kalemleri(id INTEGER PRIMARY KEY, satis_id INTEGER, ilac_id INTEGER, ilac_adi TEXT, adet INTEGER, ara_toplam REAL, alis_fiyati REAL);
+    INSERT INTO satis_kalemleri(satis_id, ilac_id, ilac_adi, adet, ara_toplam, alis_fiyati) VALUES (1,1,'Sentetik Urun',1,125,60),(2,1,'Sentetik Urun',2,900,100),
       (4,1,'Sentetik Urun',5,7000,100),(8,1,'Sentetik Urun',3,3000,100);
     CREATE TABLE islem_kayitlari(kullanici_id INTEGER, kullanici_adi TEXT, sube_id INTEGER,
       yontem TEXT, yol TEXT, kaynak TEXT, durum_kodu INTEGER, detay TEXT, ip TEXT, kayit_id INTEGER);

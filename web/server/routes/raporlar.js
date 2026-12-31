@@ -9,8 +9,8 @@ const { sqlSaatFarki, yerelDamga, yerelDamgaliSatir, yerelGun, sqlYerelGun, sqlD
 
 const router = express.Router();
 
-// Kalemin gercek cirosu (satis geneli indirim ve puan dahil): server/netCiro.js
-const { netCiro } = require('../netCiro');
+// Butun raporlarda ciro ayni kuraldir: satis - iade, indirim ve puan dusulmus (server/netCiro.js)
+const { ciroFisleri, iadeFisleri, ciroKalemleri, MALIYETI_EKSIK } = require('../netCiro');
 const { sayfaIstendi, tutarliSayfa, sayfaBilgisi, aramaMetni, diziSayfasi, sirala } = require('../sayfalama');
 
 function resolveSubeId(req, queryValue) {
@@ -44,6 +44,20 @@ function tarihFiltresi(baslangic, bitis) {
 // Ayni donem kosulunun iadeler (i) karsiligi: satis iptalinin iade satiri da disarida kalir
 const iadeKosulu = (kosul) => kosul.replace(/sa\.tarih/g, 'i.tarih').replace(iptalsizSatis('sa'), iptalsizIade('i'));
 
+// Ciro sorgularinin donem ve sube kosulu; parametreler satis ve iade tarafi icin iki kez verilir
+function ciroDonemi(subeId, baslangic, bitis) {
+  const { kosul, params } = gunAraligiKosulu('sa.tarih', baslangic, bitis);
+  const satis = [kosul || '1=1', ...(subeId ? ['sa.sube_id = ?'] : [])].join(' AND ');
+  const tekYan = subeId ? [...params, subeId] : params;
+  return { satis, iade: satis.replace(/sa\./g, 'i.'), tekYan, params: [...tekYan, ...tekYan] };
+}
+const fisler = (d, sutunlar) => `(${ciroFisleri(d.satis, d.iade, sutunlar)})`;
+const kalemler = (d, sutunlar) => `(${ciroKalemleri(d.satis, d.iade, sutunlar)})`;
+
+// Maliyeti bilinmeyen satirda kar bos kalir (null); 0 yazmak "kar yok" demek olurdu
+const karYaz = (n) => (n === null || n === undefined ? null : r2(n));
+const EKSIK_SUTUNU = { alan: 'maliyeti_eksik', baslik: 'Maliyeti Eksik Satış' };
+
 const r2 = (n) => {
   const v = Math.round((Number(n) || 0) * 100) / 100;
   return Object.is(v, -0) ? 0 : v;
@@ -52,7 +66,7 @@ const r2 = (n) => {
 function csvSatirlariBicimle(rows, columns) {
   const tutarAlanlari = new Set(
     columns
-      .filter((c) => c.tutar || /\(TL\)|Maliyet|Fark \(/.test(c.baslik))
+      .filter((c) => c.tutar || /\(TL\)|Maliyet(?!i Eksik)|Fark \(/.test(c.baslik))
       .map((c) => c.alan)
   );
   return rows.map((row) => {
@@ -85,28 +99,21 @@ function cikisYap(req, res, filename, title, rows, columns) {
 router.get('/satis', (req, res) => {
   const subeId = resolveSubeId(req, req.query.sube_id);
   const periyot = req.query.periyot || 'gunluk';
-  const gun = (...ek) => `date(sa.tarih, '${sqlSaatFarki()}'${ek.map((e) => `, '${e}'`).join('')})`;
+  const gun = (...ek) => `date(tarih, '${sqlSaatFarki()}'${ek.map((e) => `, '${e}'`).join('')})`;
   // Hafta pazartesiden pazara tarih aralığıyla adlandırılır: yıl içinde sayılan hafta numarası yılbaşı haftasını ikiye böler
   const donem = periyot === 'haftalik' ? `${gun('weekday 0', '-6 days')} || ' – ' || ${gun('weekday 0')}`
-    : `strftime('${periyot === 'aylik' ? '%Y-%m' : '%Y-%m-%d'}', sa.tarih, '${sqlSaatFarki()}')`;
-  const { kosul, params } = tarihFiltresi(req.query.baslangic, req.query.bitis);
-
-  let sql = `
-    SELECT ${donem} AS donem, COUNT(*) AS satis_adedi, SUM(sa.toplam_tutar) AS toplam_ciro
-    FROM satislar sa
-    WHERE 1=1 ${kosul}
-  `;
-  if (subeId) {
-    sql += ' AND sa.sube_id = ?';
-    params.push(subeId);
-  }
-  sql += ' GROUP BY donem ORDER BY donem DESC';
-
-  const rows = db.prepare(sql).all(...params);
+    : `strftime('${periyot === 'aylik' ? '%Y-%m' : '%Y-%m-%d'}', tarih, '${sqlSaatFarki()}')`;
+  const d = ciroDonemi(subeId, req.query.baslangic, req.query.bitis);
+  const rows = db.prepare(
+    `SELECT ${donem} AS donem, SUM(satis) AS satis_adedi, SUM(satis_tutari) AS satis_tutari, SUM(iade_tutari) AS iade_tutari, SUM(ciro) AS toplam_ciro
+     FROM ${fisler(d)} GROUP BY 1 ORDER BY 1 DESC`
+  ).all(...d.params).map((r) => ({ ...r, satis_tutari: r2(r.satis_tutari), iade_tutari: r2(r.iade_tutari), toplam_ciro: r2(r.toplam_ciro) }));
   cikisYap(req, res, 'satis-raporu', 'Satış Raporu', rows, [
     { alan: 'donem', baslik: 'Dönem' },
     { alan: 'satis_adedi', baslik: 'Satış Adedi' },
-    { alan: 'toplam_ciro', baslik: 'Toplam Ciro (TL)' }
+    { alan: 'satis_tutari', baslik: 'Satış (TL)' },
+    { alan: 'iade_tutari', baslik: 'İade (TL)' },
+    { alan: 'toplam_ciro', baslik: 'Ciro (TL)' }
   ]);
 });
 
@@ -114,26 +121,17 @@ router.get('/satis', (req, res) => {
 router.get('/en-cok-satan', (req, res) => {
   const subeId = resolveSubeId(req, req.query.sube_id);
   const limit = Math.min(500, Math.max(1, Number.parseInt(req.query.limit, 10) || 20));
-  const { kosul, params } = tarihFiltresi(req.query.baslangic, req.query.bitis);
-
-  let sql = `
-    SELECT sk.ilac_adi, SUM(sk.adet) AS toplam_adet, ROUND(SUM(${netCiro()}), 2) AS toplam_ciro
-    FROM satis_kalemleri sk
-    JOIN satislar sa ON sa.id = sk.satis_id
-    WHERE 1=1 ${kosul}
-  `;
-  if (subeId) {
-    sql += ' AND sa.sube_id = ?';
-    params.push(subeId);
-  }
-  sql += ' GROUP BY sk.ilac_adi ORDER BY toplam_adet DESC LIMIT ?';
-  params.push(limit);
-
-  const rows = db.prepare(sql).all(...params);
+  const d = ciroDonemi(subeId, req.query.baslangic, req.query.bitis);
+  const rows = db.prepare(
+    `SELECT ilac_adi, SUM(satilan_adet) AS satilan_adet, SUM(iade_adet) AS iade_adet, SUM(adet) AS toplam_adet, ROUND(SUM(ciro), 2) AS toplam_ciro
+     FROM ${kalemler(d)} GROUP BY ilac_adi ORDER BY toplam_adet DESC, toplam_ciro DESC LIMIT ?`
+  ).all(...d.params, limit);
   cikisYap(req, res, 'en-cok-satan', 'En Çok Satan İlaçlar', rows, [
     { alan: 'ilac_adi', baslik: 'İlaç' },
-    { alan: 'toplam_adet', baslik: 'Satılan Adet' },
-    { alan: 'toplam_ciro', baslik: 'Toplam Ciro (TL)' }
+    { alan: 'satilan_adet', baslik: 'Satılan Adet' },
+    { alan: 'iade_adet', baslik: 'İade Adedi' },
+    { alan: 'toplam_adet', baslik: 'Net Adet' },
+    { alan: 'toplam_ciro', baslik: 'Ciro (TL)' }
   ]);
 });
 
@@ -170,24 +168,16 @@ router.get('/kritik-stok-skt', (req, res) => {
 // 14. Kar-zarar raporu (isletme giderleri dahil net kar)
 router.get('/kar-zarar', (req, res) => {
   const subeId = resolveSubeId(req, req.query.sube_id);
-  const { kosul, params } = tarihFiltresi(req.query.baslangic, req.query.bitis);
-
-  let sql = `
-    SELECT strftime('%Y-%m-%d', sa.tarih, '${sqlSaatFarki()}') AS tarih,
-           SUM(${netCiro()}) AS toplam_satis,
-           SUM(sk.alis_fiyati * sk.adet) AS toplam_maliyet,
-           SUM(${netCiro()} - sk.alis_fiyati * sk.adet) AS kar
-    FROM satis_kalemleri sk
-    JOIN satislar sa ON sa.id = sk.satis_id
-    WHERE 1=1 ${kosul}
-  `;
-  if (subeId) {
-    sql += ' AND sa.sube_id = ?';
-    params.push(subeId);
-  }
-  sql += ' GROUP BY 1'; // "tarih" yazılırsa saniyeli sütuna göre gruplar, günün yalnız son satışı kalır
-
-  const satisSatirlari = db.prepare(sql).all(...params);
+  const d = ciroDonemi(subeId, req.query.baslangic, req.query.bitis);
+  const gun = `strftime('%Y-%m-%d', tarih, '${sqlSaatFarki()}') AS tarih`;
+  // Satis ve iade tutari fisten, maliyet ve kar satirlardan gelir: iade ciroyu azaltir; stoga geri alinan urunun maliyeti geri
+  // kazanilir, stoga alinamayan (hasarli/acilmis) urunun maliyeti zarar olarak kalir.
+  const fisSatirlari = db.prepare(
+    `SELECT ${gun}, SUM(satis_tutari) AS toplam_satis, SUM(iade_tutari) AS toplam_iade, SUM(ciro) AS ciro FROM ${fisler(d)} GROUP BY 1`
+  ).all(...d.params);
+  const karSatirlari = db.prepare(
+    `SELECT ${gun}, SUM(maliyet) AS toplam_maliyet, SUM(kar) AS kar, ${MALIYETI_EKSIK} AS maliyeti_eksik FROM ${kalemler(d)} GROUP BY 1`
+  ).all(...d.params);
 
   // Mal alimi (tedarik) gideri satis maliyetinde zaten vardir; muhasebe ozeti gibi ikinci kez dusulmez
   const giderKosullar = ["kategori <> 'tedarik'"];
@@ -209,62 +199,36 @@ router.get('/kar-zarar', (req, res) => {
     .prepare(`SELECT tarih, SUM(tutar) AS toplam_gider FROM giderler${giderWhere} GROUP BY tarih`)
     .all(...giderParams);
 
-  // Iadeler: iade tutari ciroyu azaltir; stoga geri alinan urunun maliyeti geri kazanilir,
-  // stoga alinamayan (hasarli/acilmis) urunun maliyeti zarar olarak kalir.
-  const iadeKosul = iadeKosulu(kosul);
-  let iadeSql = `
-    SELECT strftime('%Y-%m-%d', i.tarih, '${sqlSaatFarki()}') AS tarih,
-           SUM(ik.tutar) AS toplam_iade,
-           SUM(CASE WHEN i.stoga_alindi = 1 THEN ik.alis_fiyati * ik.adet ELSE 0 END) AS geri_alinan_maliyet
-    FROM iade_kalemleri ik
-    JOIN iadeler i ON i.id = ik.iade_id
-    WHERE 1=1 ${iadeKosul}`;
-  const iadeParams = params.slice(0, params.length - (subeId ? 1 : 0));
-  if (subeId) {
-    iadeSql += ' AND i.sube_id = ?';
-    iadeParams.push(subeId);
-  }
-  iadeSql += ' GROUP BY 1';
-  const iadeSatirlari = db.prepare(iadeSql).all(...iadeParams);
-
-  const bosGun = (tarih) => ({ tarih, toplam_satis: 0, toplam_iade: 0, toplam_maliyet: 0, kar: 0, toplam_gider: 0 });
   const gunMap = new Map();
-  for (const r of satisSatirlari) {
-    gunMap.set(r.tarih, { ...bosGun(r.tarih), toplam_satis: r.toplam_satis, toplam_maliyet: r.toplam_maliyet, kar: r.kar });
-  }
-  for (const i of iadeSatirlari) {
-    const mevcut = gunMap.get(i.tarih) || bosGun(i.tarih);
-    mevcut.toplam_iade = i.toplam_iade;
-    mevcut.toplam_maliyet -= i.geri_alinan_maliyet;
-    mevcut.kar -= i.toplam_iade - i.geri_alinan_maliyet;
-    gunMap.set(i.tarih, mevcut);
-  }
-  for (const g of giderSatirlari) {
-    const mevcut = gunMap.get(g.tarih) || bosGun(g.tarih);
-    mevcut.toplam_gider = g.toplam_gider;
-    gunMap.set(g.tarih, mevcut);
-  }
+  const gunEkle = (r) => gunMap.set(r.tarih, {
+    ...(gunMap.get(r.tarih) || { toplam_satis: 0, toplam_iade: 0, ciro: 0, toplam_maliyet: 0, kar: 0, toplam_gider: 0, maliyeti_eksik: 0 }), ...r
+  });
+  for (const r of [...fisSatirlari, ...karSatirlari]) gunEkle(r);
+  for (const g of giderSatirlari) gunEkle(g);
 
   const rows = Array.from(gunMap.values())
     .map((r) => ({
       ...r,
       toplam_satis: r2(r.toplam_satis),
       toplam_iade: r2(r.toplam_iade),
-      toplam_maliyet: r2(r.toplam_maliyet),
-      kar: r2(r.kar),
+      ciro: r2(r.ciro),
+      toplam_maliyet: karYaz(r.toplam_maliyet),
+      kar: karYaz(r.kar),
       toplam_gider: r2(r.toplam_gider),
-      net_kar: r2(r.kar - r.toplam_gider)
+      net_kar: r.kar === null ? null : r2(r.kar - r.toplam_gider)
     }))
     .sort((a, b) => (a.tarih < b.tarih ? 1 : -1));
 
   cikisYap(req, res, 'kar-zarar-raporu', 'Kâr-Zarar Raporu', rows, [
     { alan: 'tarih', baslik: 'Tarih' },
-    { alan: 'toplam_satis', baslik: 'Toplam Satış (TL)' },
+    { alan: 'toplam_satis', baslik: 'Satış (TL)' },
     { alan: 'toplam_iade', baslik: 'İade (TL)' },
+    { alan: 'ciro', baslik: 'Ciro (TL)' },
     { alan: 'toplam_maliyet', baslik: 'Mal Maliyeti (TL)' },
     { alan: 'kar', baslik: 'Brüt Kâr (TL)' },
     { alan: 'toplam_gider', baslik: 'İşletme Gideri (TL)' },
-    { alan: 'net_kar', baslik: 'Net Kâr (TL)' }
+    { alan: 'net_kar', baslik: 'Net Kâr (TL)' },
+    EKSIK_SUTUNU
   ]);
 });
 
@@ -419,28 +383,39 @@ router.get('/recete-defteri', (req, res) => {
 router.get('/doktor-bazinda', (req, res) => {
   const subeId = resolveSubeId(req, req.query.sube_id) || req.user.sube_id;
   const { kosul, params } = tarihFiltresi(req.query.baslangic, req.query.bitis);
-  // Ayni doktor farkli buyuk/kucuk harf ve bosluklarla yazilmis olabilir
-  const kalemliSatislar = db
+  const d = ciroDonemi(subeId, req.query.baslangic, req.query.bitis);
+  // Once satislar, sonra iadeler (id bos). Iade, satisin doktorundan duser; satisi donem disinda kalan doktor yalniz iadesiyle gorunur
+  const satirlar = db
     .prepare(
-      `SELECT sa.id, sa.doktor_adi, sa.toplam_tutar, sa.tarih, sk.ilac_adi, sk.adet
+      `SELECT 0 AS iade, sa.tarih, sa.id, sk.id AS kalem_id, sa.doktor_adi, sa.toplam_tutar AS ciro, sk.ilac_adi, sk.adet
        FROM satislar sa
        LEFT JOIN satis_kalemleri sk ON sk.satis_id = sa.id
        WHERE sa.doktor_adi IS NOT NULL AND trim(sa.doktor_adi) <> '' ${kosul} AND sa.sube_id = ?
-       ORDER BY sa.tarih, sa.id, sk.id`
+       UNION ALL
+       SELECT 1, tarih, NULL, NULL, doktor_adi, ciro, NULL, NULL FROM (${iadeFisleri(d.iade, 'sa.doktor_adi')}) WHERE trim(COALESCE(doktor_adi, '')) <> ''
+       ORDER BY 1, 2, 3, 4`
     )
-    .all(...params, subeId);
+    .all(...params, subeId, ...d.tekYan);
   const gruplar = new Map();
+  // Ayni doktor farkli buyuk/kucuk harf ve bosluklarla yazilmis olabilir
+  const doktorGrubu = (yazilan) => {
+    const ad = yazilan.replace(/\s+/g, ' ').trim();
+    const anahtar = ad.toLocaleUpperCase('tr-TR');
+    if (!gruplar.has(anahtar)) gruplar.set(anahtar, { doktor: ad, recete: 0, ciro: 0, son: '', ilaclar: new Map() });
+    return gruplar.get(anahtar);
+  };
   let sonSatisId;
   let grup;
-  for (const s of kalemliSatislar) {
+  for (const s of satirlar) {
+    if (s.iade) {
+      doktorGrubu(s.doktor_adi).ciro += s.ciro;
+      continue;
+    }
     if (s.id !== sonSatisId) {
-      const ad = s.doktor_adi.replace(/\s+/g, ' ').trim();
-      const anahtar = ad.toLocaleUpperCase('tr-TR');
-      grup = gruplar.get(anahtar) || { doktor: ad, recete: 0, ciro: 0, son: '', ilaclar: new Map() };
+      grup = doktorGrubu(s.doktor_adi);
       grup.recete++;
-      grup.ciro += s.toplam_tutar;
+      grup.ciro += s.ciro;
       if (s.tarih > grup.son) grup.son = s.tarih;
-      gruplar.set(anahtar, grup);
       sonSatisId = s.id;
     }
     if (s.ilac_adi !== null) grup.ilaclar.set(s.ilac_adi, (grup.ilaclar.get(s.ilac_adi) || 0) + s.adet);
@@ -451,7 +426,7 @@ router.get('/doktor-bazinda', (req, res) => {
       return {
         doktor: g.doktor,
         recete_sayisi: g.recete,
-        ciro: Math.round(g.ciro * 100) / 100,
+        ciro: r2(g.ciro),
         son_recete: g.son,
         en_cok_yazilan: enCok.map(([ad, adet]) => `${ad} (${adet})`).join(', ')
       };
@@ -480,7 +455,8 @@ router.get('/stok-degeri', (req, res) => {
              COUNT(DISTINCT i.id) AS urun_cesidi,
              SUM(COALESCE(s.stok, 0)) AS toplam_adet,
              SUM(COALESCE(s.stok, 0) * i.alis_fiyati) AS alis_degeri,
-             SUM(COALESCE(s.stok, 0) * i.satis_fiyati) AS satis_degeri
+             SUM(COALESCE(s.stok, 0) * i.satis_fiyati) AS satis_degeri,
+             COUNT(DISTINCT CASE WHEN s.stok > 0 AND COALESCE(i.alis_fiyati, 0) <= 0 THEN i.id END) AS maliyeti_eksik
       FROM ilaclar i
       LEFT JOIN ilac_stok s ON s.ilac_id = i.id AND s.sube_id = ?
       GROUP BY kategori
@@ -493,7 +469,8 @@ router.get('/stok-degeri', (req, res) => {
              COUNT(DISTINCT i.id) AS urun_cesidi,
              SUM(COALESCE(s.stok, 0)) AS toplam_adet,
              SUM(COALESCE(s.stok, 0) * i.alis_fiyati) AS alis_degeri,
-             SUM(COALESCE(s.stok, 0) * i.satis_fiyati) AS satis_degeri
+             SUM(COALESCE(s.stok, 0) * i.satis_fiyati) AS satis_degeri,
+             COUNT(DISTINCT CASE WHEN s.stok > 0 AND COALESCE(i.alis_fiyati, 0) <= 0 THEN i.id END) AS maliyeti_eksik
       FROM ilaclar i
       LEFT JOIN ilac_stok s ON s.ilac_id = i.id
       GROUP BY kategori
@@ -507,45 +484,39 @@ router.get('/stok-degeri', (req, res) => {
     { alan: 'urun_cesidi', baslik: 'Ürün Çeşidi' },
     { alan: 'toplam_adet', baslik: 'Toplam Adet' },
     { alan: 'alis_degeri', baslik: 'Alış Değeri (TL)' },
-    { alan: 'satis_degeri', baslik: 'Satış Değeri (TL)' }
+    { alan: 'satis_degeri', baslik: 'Satış Değeri (TL)' },
+    { alan: 'maliyeti_eksik', baslik: 'Maliyeti Eksik Ürün' }
   ]);
 });
 
-// 17. Personel satis performans raporu: calisanin yaptigi satisi olcer, iadeler dusulmez (basliklar "iade oncesi" der)
+// 17. Personel satis performans raporu: iade, iadeyi alandan degil satisi yapandan duser. Ortalama sepet satis anindaki tutardir.
 function personelPerformansi(subeId, baslangic, bitis) {
-  const { kosul, params } = tarihFiltresi(baslangic, bitis);
-  let sql = `
-    WITH satis_ozeti AS (
-      SELECT sa.kullanici_id, sa.toplam_tutar,
-             SUM(${netCiro('k')} - k.alis_fiyati * k.adet) AS brut_kar,
-             COUNT(CASE WHEN k.oneri = 1 THEN 1 END) AS oneri_adedi,
-             SUM(CASE WHEN k.oneri = 1 THEN ${netCiro('k')} END) AS oneri_cirosu,
-             COUNT(k.id) AS sepet_kalem
-      FROM satislar sa
-      LEFT JOIN satis_kalemleri k ON k.satis_id = sa.id
-      WHERE sa.kullanici_id IS NOT NULL ${kosul}
-  `;
-  if (subeId) {
-    sql += ' AND sa.sube_id = ?';
-    params.push(subeId);
-  }
-  sql += `
-      GROUP BY sa.id
+  const d = ciroDonemi(subeId, baslangic, bitis);
+  return db.prepare(
+    `WITH fis AS (
+      SELECT kullanici_id, SUM(satis) AS adet, SUM(ciro) AS ciro, SUM(satis_tutari) AS satis_tutari
+      FROM ${fisler(d, 'sa.kullanici_id')} GROUP BY kullanici_id
+    ), kalem AS (
+      SELECT kullanici_id, SUM(kar) AS kar, ${MALIYETI_EKSIK} AS maliyeti_eksik,
+             COUNT(CASE WHEN satilan_adet <> 0 THEN 1 END) AS satir,
+             COUNT(CASE WHEN satilan_adet <> 0 AND oneri = 1 THEN 1 END) AS oneri_adedi,
+             SUM(CASE WHEN oneri = 1 THEN ciro END) AS oneri_cirosu
+      FROM ${kalemler(d, 'sa.kullanici_id, sk.oneri')} GROUP BY kullanici_id
     )
     SELECT u.ad_soyad AS personel, u.rol,
-           COUNT(*) AS satis_adedi,
-           ROUND(SUM(s.toplam_tutar), 2) AS toplam_ciro,
-           ROUND(AVG(s.toplam_tutar), 2) AS ortalama_sepet,
-           ROUND(SUM(s.brut_kar), 2) AS brut_kar,
-           SUM(s.oneri_adedi) AS oneri_adedi,
-           ROUND(COALESCE(SUM(s.oneri_cirosu), 0), 2) AS oneri_cirosu,
-           ROUND(AVG(s.sepet_kalem), 2) AS sepet_kalem
-    FROM satis_ozeti s
-    JOIN kullanicilar u ON u.id = s.kullanici_id
-    GROUP BY s.kullanici_id
-    ORDER BY toplam_ciro DESC`;
-
-  return db.prepare(sql).all(...params);
+           f.adet AS satis_adedi,
+           ROUND(f.ciro, 2) AS toplam_ciro,
+           ROUND(COALESCE(f.satis_tutari / NULLIF(f.adet, 0), 0), 2) AS ortalama_sepet,
+           ROUND(k.kar, 2) AS brut_kar,
+           COALESCE(k.maliyeti_eksik, 0) AS maliyeti_eksik,
+           COALESCE(k.oneri_adedi, 0) AS oneri_adedi,
+           ROUND(COALESCE(k.oneri_cirosu, 0), 2) AS oneri_cirosu,
+           ROUND(COALESCE(1.0 * k.satir / NULLIF(f.adet, 0), 0), 2) AS sepet_kalem
+    FROM fis f
+    JOIN kullanicilar u ON u.id = f.kullanici_id
+    LEFT JOIN kalem k ON k.kullanici_id = f.kullanici_id
+    ORDER BY toplam_ciro DESC`
+  ).all(...d.params, ...d.params);
 }
 router.get('/personel-performans', (req, res) => {
   const subeId = resolveSubeId(req, req.query.sube_id);
@@ -554,10 +525,11 @@ router.get('/personel-performans', (req, res) => {
     { alan: 'personel', baslik: 'Personel' },
     { alan: 'rol', baslik: 'Rol' },
     { alan: 'satis_adedi', baslik: 'Satış Adedi' },
-    { alan: 'toplam_ciro', baslik: 'İade Öncesi Ciro (TL)' },
+    { alan: 'toplam_ciro', baslik: 'Ciro (TL)' },
     { alan: 'ortalama_sepet', baslik: 'Ortalama Sepet (TL)' },
     { alan: 'sepet_kalem', baslik: 'Sepet Başına Ürün' },
-    { alan: 'brut_kar', baslik: 'İade Öncesi Brüt Kâr (TL)' },
+    { alan: 'brut_kar', baslik: 'Brüt Kâr (TL)' },
+    EKSIK_SUTUNU,
     { alan: 'oneri_adedi', baslik: 'Öneriden Satılan Ürün' },
     { alan: 'oneri_cirosu', baslik: 'Öneri Cirosu (TL)' }
   ]);
@@ -565,41 +537,22 @@ router.get('/personel-performans', (req, res) => {
 
 // Urun bazinda kar: ciro, maliyet, kar, marj; zararina satilanlar en ustte
 function urunKar(subeId, baslangic, bitis) {
-  const { kosul, params } = tarihFiltresi(baslangic, bitis);
-  let sql = `
-    SELECT sk.ilac_id, MAX(sk.ilac_adi) AS ilac_adi, SUM(sk.adet) AS adet,
-           SUM(${netCiro()}) AS ciro, SUM(sk.alis_fiyati * sk.adet) AS maliyet,
-           SUM(CASE WHEN ${netCiro()} < sk.alis_fiyati * sk.adet - 0.005 THEN sk.adet ELSE 0 END) AS zararina_adet
-    FROM satis_kalemleri sk JOIN satislar sa ON sa.id = sk.satis_id
-    WHERE 1=1 ${kosul}`;
-  if (subeId) (sql += ' AND sa.sube_id = ?'), params.push(subeId);
-  sql += ' GROUP BY sk.ilac_id';
-  const satirlar = db.prepare(sql).all(...params);
-  // Iadeler: iade tutari ciroyu azaltir; stoga geri alinan urunun maliyeti geri kazanilir (kar-zarar raporuyla ayni kural)
-  const iade = tarihFiltresi(baslangic, bitis);
-  let iadeSql = `SELECT ik.ilac_id, MAX(ik.ilac_adi) AS ilac_adi, SUM(ik.adet) AS adet, SUM(ik.tutar) AS tutar,
-      SUM(CASE WHEN i.stoga_alindi = 1 THEN ik.alis_fiyati * ik.adet ELSE 0 END) AS geri_maliyet
-    FROM iade_kalemleri ik JOIN iadeler i ON i.id = ik.iade_id WHERE 1=1 ${iadeKosulu(iade.kosul)}`;
-  if (subeId) (iadeSql += ' AND i.sube_id = ?'), iade.params.push(subeId);
-  const iadeler = new Map(db.prepare(iadeSql + ' GROUP BY ik.ilac_id').all(...iade.params).map((r) => [r.ilac_id, r]));
-  // Satis ve iade farkli rapor donemlerine dusebilir; satisi olmayan iadeleri de goster.
-  const satisUrunleri = new Set(satirlar.map((r) => r.ilac_id));
-  for (const i of iadeler.values()) {
-    if (!satisUrunleri.has(i.ilac_id)) {
-      satirlar.push({ ilac_id: i.ilac_id, ilac_adi: i.ilac_adi, adet: 0, ciro: 0, maliyet: 0, zararina_adet: 0 });
-    }
-  }
-  return satirlar
-    .map((r) => {
-      const i = iadeler.get(r.ilac_id);
-      const ciro = r.ciro - (i ? i.tutar : 0);
-      const maliyet = r.maliyet - (i ? i.geri_maliyet : 0);
+  const d = ciroDonemi(subeId, baslangic, bitis);
+  return db.prepare(
+    `SELECT ilac_id, COALESCE(MAX(CASE WHEN satilan_adet <> 0 THEN ilac_adi END), MAX(ilac_adi)) AS ilac_adi,
+            SUM(satilan_adet) AS satilan_adet, SUM(adet) AS adet, SUM(ciro) AS ciro, SUM(maliyet) AS maliyet, SUM(kar) AS kar,
+            SUM(CASE WHEN maliyet IS NOT NULL THEN ciro END) AS maliyetli_ciro, ${MALIYETI_EKSIK} AS maliyeti_eksik,
+            SUM(CASE WHEN iade_adet <> 0 THEN -ciro ELSE 0 END) AS iade,
+            SUM(CASE WHEN satilan_adet <> 0 AND kar < -0.005 THEN satilan_adet ELSE 0 END) AS zararina_adet
+     FROM ${kalemler(d)} GROUP BY ilac_id`
+  ).all(...d.params)
+    .map(({ satilan_adet, maliyetli_ciro, ...r }) => {
+      const kar = karYaz(r.kar);
+      const marj = maliyetli_ciro > 0.005 ? Math.round((1000 * r.kar) / maliyetli_ciro) / 10 : null;
       // Adet satılan eksi iade edilendir; iade satıştan fazlaysa sıfırda kalır (para tutarları eksiye iner)
-      const adet = Math.max(0, r.adet - (i ? i.adet : 0));
-      const kar = r2(ciro - maliyet);
-      const marj = ciro > 0.005 ? Math.round((1000 * (ciro - maliyet)) / ciro) / 10 : null;
-      return { ...r, adet, ciro: r2(ciro), maliyet: r2(maliyet), kar, marj, iade: r2(i ? i.tutar : 0),
-        durum: !satisUrunleri.has(r.ilac_id) ? 'Yalnız iade' : kar < -0.005 ? 'ZARAR' : r.zararina_adet > 0 ? 'Kısmen zarar' : marj !== null && marj < 10 ? 'Düşük marj' : '' };
+      return { ...r, adet: Math.max(0, r.adet), ciro: r2(r.ciro), maliyet: karYaz(r.maliyet), kar, marj, iade: r2(r.iade),
+        durum: !satilan_adet ? 'Yalnız iade' : kar < -0.005 ? 'ZARAR' : r.maliyeti_eksik ? 'Maliyeti eksik'
+          : r.zararina_adet > 0 ? 'Kısmen zarar' : marj !== null && marj < 10 ? 'Düşük marj' : '' };
     })
     .sort((a, b) => (b.kar < 0) - (a.kar < 0) || b.kar - a.kar)
     .slice(0, 1000);
@@ -614,7 +567,8 @@ router.get('/urun-kar', (req, res) => {
     { alan: 'maliyet', baslik: 'Maliyet (TL)' },
     { alan: 'kar', baslik: 'Kâr (TL)' },
     { alan: 'marj', baslik: 'Marj %' },
-    { alan: 'durum', baslik: 'Durum' }
+    { alan: 'durum', baslik: 'Durum' },
+    EKSIK_SUTUNU
   ]);
 });
 
@@ -622,50 +576,30 @@ router.get('/urun-kar', (req, res) => {
 // satis oncesi mal kabulu yoksa "Depo bilinmiyor (mal kabulü yok)" altinda toplanir.
 router.get('/depo-kar', (req, res) => {
   const subeId = resolveSubeId(req, req.query.sube_id);
-  const { kosul, params } = tarihFiltresi(req.query.baslangic, req.query.bitis);
-  const depoAdi = (kalem) => `(SELECT t.firma_adi
+  const d = ciroDonemi(subeId, req.query.baslangic, req.query.bitis);
+  // Iade, satildigi depodan duser: depo iade satirinda da satisin gunune gore bulunur. Satilan adet satis adedi kalir.
+  const depoAdi = `(SELECT t.firma_adi
               FROM mal_kabul_kalemleri mkk
               JOIN mal_kabulleri mk ON mk.id = mkk.mal_kabul_id
               JOIN tedarikciler t ON t.id = mk.tedarikci_id
-             WHERE mkk.ilac_id = ${kalem}.ilac_id
+             WHERE mkk.ilac_id = sk.ilac_id
                AND mk.geri_alma_tarihi IS NULL
                AND mk.tarih <= sa.tarih
                ${subeId ? 'AND mk.sube_id = sa.sube_id' : ''}
              ORDER BY mk.tarih DESC, mkk.id DESC
              LIMIT 1) AS depo_adi`;
-  let sql = `
-    SELECT sk.ilac_id, sk.adet, ${netCiro()} AS ciro, sk.alis_fiyati * sk.adet AS maliyet, ${depoAdi('sk')}
-    FROM satis_kalemleri sk JOIN satislar sa ON sa.id = sk.satis_id WHERE 1=1 ${kosul}`;
-  // Iade, satildigi depodan duser (urun-kar ve kar-zarar raporuyla ayni kural); satilan adet satis adedi kalir
-  let iadeSql = `
-    SELECT ik.ilac_id, 0 AS adet, -ik.tutar AS ciro,
-           CASE WHEN i.stoga_alindi = 1 THEN -ik.alis_fiyati * ik.adet ELSE 0 END AS maliyet, ${depoAdi('ik')}
-    FROM iade_kalemleri ik JOIN iadeler i ON i.id = ik.iade_id JOIN satislar sa ON sa.id = i.satis_id WHERE 1=1 ${iadeKosulu(kosul)}`;
-  const iadeParams = [...params];
-  if (subeId) {
-    sql += ' AND sa.sube_id = ?';
-    params.push(subeId);
-    iadeSql += ' AND i.sube_id = ?';
-    iadeParams.push(subeId);
-  }
-  const depolar = new Map();
-  for (const r of [...db.prepare(sql).all(...params), ...db.prepare(iadeSql).all(...iadeParams)]) {
-    const ad = r.depo_adi || 'Depo bilinmiyor (mal kabulü yok)';
-    if (!depolar.has(ad)) depolar.set(ad, { depo: ad, urunler: new Set(), satilan_adet: 0, ciro: 0, maliyet: 0 });
-    const x = depolar.get(ad);
-    x.urunler.add(r.ilac_id);
-    x.satilan_adet += r.adet;
-    x.ciro += r.ciro;
-    x.maliyet += r.maliyet;
-  }
-  const rows = [...depolar.values()]
-    .map(({ urunler, ...x }) => ({
+  const rows = db.prepare(
+    `SELECT COALESCE(depo_adi, 'Depo bilinmiyor (mal kabulü yok)') AS depo, COUNT(DISTINCT ilac_id) AS urun_sayisi, SUM(satilan_adet) AS satilan_adet,
+            SUM(ciro) AS ciro, SUM(maliyet) AS maliyet, SUM(kar) AS kar, SUM(CASE WHEN maliyet IS NOT NULL THEN ciro END) AS maliyetli_ciro,
+            ${MALIYETI_EKSIK} AS maliyeti_eksik
+     FROM ${kalemler(d, depoAdi)} GROUP BY 1`
+  ).all(...d.params)
+    .map(({ maliyetli_ciro, ...x }) => ({
       ...x,
-      urun_sayisi: urunler.size,
       ciro: r2(x.ciro),
-      maliyet: r2(x.maliyet),
-      kar: r2(x.ciro - x.maliyet),
-      marj: x.ciro > 0 ? Math.round(((x.ciro - x.maliyet) / x.ciro) * 1000) / 10 : null
+      maliyet: karYaz(x.maliyet),
+      kar: karYaz(x.kar),
+      marj: maliyetli_ciro > 0 ? Math.round((x.kar / maliyetli_ciro) * 1000) / 10 : null
     }))
     .sort((a, b) => b.kar - a.kar);
   cikisYap(req, res, 'depo-kar-raporu', 'Depo Bazında Kâr Raporu (satış öncesi son mal kabule göre)', rows, [
@@ -675,52 +609,26 @@ router.get('/depo-kar', (req, res) => {
     { alan: 'ciro', baslik: 'Ciro (TL)' },
     { alan: 'maliyet', baslik: 'Maliyet (TL)' },
     { alan: 'kar', baslik: 'Kâr (TL)' },
-    { alan: 'marj', baslik: 'Marj %' }
+    { alan: 'marj', baslik: 'Marj %' },
+    EKSIK_SUTUNU
   ]);
 });
 
 // 18. Urun tipi bazinda satis (ilac / dermokozmetik / takviye / medikal)
 router.get('/urun-tipi', (req, res) => {
   const subeId = resolveSubeId(req, req.query.sube_id);
-  const { kosul, params } = tarihFiltresi(req.query.baslangic, req.query.bitis);
-
-  let sql = `
-    SELECT COALESCE(i.urun_tipi, 'ilac') AS urun_tipi,
-           SUM(sk.adet) AS toplam_adet,
-           SUM(${netCiro()}) AS toplam_ciro,
-           SUM(${netCiro()} - sk.alis_fiyati * sk.adet) AS brut_kar
-    FROM satis_kalemleri sk
-    JOIN satislar sa ON sa.id = sk.satis_id
-    JOIN ilaclar i ON i.id = sk.ilac_id
-    WHERE 1=1 ${kosul}
-  `;
-  if (subeId) {
-    sql += ' AND sa.sube_id = ?';
-    params.push(subeId);
-  }
-  const satislar = db.prepare(sql + ' GROUP BY 1').all(...params);
-
-  // Iade ciroyu azaltir; stoga alinan urunun maliyeti geri kazanilir, adet sifirin altina inmez (urun-kar ile ayni kural)
-  const iade = tarihFiltresi(req.query.baslangic, req.query.bitis);
-  let iadeSql = `
-    SELECT COALESCE(il.urun_tipi, 'ilac') AS urun_tipi, SUM(ik.adet) AS toplam_adet, SUM(ik.tutar) AS toplam_ciro,
-           SUM(ik.tutar - CASE WHEN i.stoga_alindi = 1 THEN ik.alis_fiyati * ik.adet ELSE 0 END) AS brut_kar
-    FROM iade_kalemleri ik JOIN iadeler i ON i.id = ik.iade_id JOIN ilaclar il ON il.id = ik.ilac_id
-    WHERE 1=1 ${iadeKosulu(iade.kosul)}`;
-  if (subeId) (iadeSql += ' AND i.sube_id = ?'), iade.params.push(subeId);
-  const tipler = new Map(satislar.map((r) => [r.urun_tipi, r]));
-  for (const i of db.prepare(iadeSql + ' GROUP BY 1').all(...iade.params)) {
-    const r = tipler.get(i.urun_tipi) || { urun_tipi: i.urun_tipi, toplam_adet: 0, toplam_ciro: 0, brut_kar: 0 };
-    tipler.set(i.urun_tipi, {
-      ...r, toplam_adet: Math.max(0, r.toplam_adet - i.toplam_adet), toplam_ciro: r.toplam_ciro - i.toplam_ciro, brut_kar: r.brut_kar - i.brut_kar
-    });
-  }
-  const rows = [...tipler.values()].sort((a, b) => b.toplam_ciro - a.toplam_ciro);
+  const d = ciroDonemi(subeId, req.query.baslangic, req.query.bitis);
+  // Adet satilan eksi donendir, sifirin altina inmez (urun-kar ile ayni kural)
+  const rows = db.prepare(
+    `SELECT COALESCE(il.urun_tipi, 'ilac') AS urun_tipi, MAX(0, SUM(x.adet)) AS toplam_adet, SUM(x.ciro) AS toplam_ciro,
+            SUM(x.kar) AS brut_kar, ${MALIYETI_EKSIK} AS maliyeti_eksik
+     FROM ${kalemler(d)} x JOIN ilaclar il ON il.id = x.ilac_id GROUP BY 1 ORDER BY toplam_ciro DESC`
+  ).all(...d.params);
   const toplamCiro = rows.reduce((t, r) => t + r.toplam_ciro, 0);
   const sonuc = rows.map((r) => ({
     ...r,
     toplam_ciro: r2(r.toplam_ciro),
-    brut_kar: r2(r.brut_kar),
+    brut_kar: karYaz(r.brut_kar),
     urun_tipi_adi: URUN_TIPLERI[r.urun_tipi] || r.urun_tipi,
     ciro_payi: toplamCiro > 0.005 ? Math.round((r.toplam_ciro / toplamCiro) * 1000) / 10 : 0
   }));
@@ -730,36 +638,31 @@ router.get('/urun-tipi', (req, res) => {
     { alan: 'toplam_adet', baslik: 'Satılan Adet' },
     { alan: 'toplam_ciro', baslik: 'Ciro (TL)' },
     { alan: 'ciro_payi', baslik: 'Ciro Payı (%)' },
-    { alan: 'brut_kar', baslik: 'Brüt Kâr (TL)' }
+    { alan: 'brut_kar', baslik: 'Brüt Kâr (TL)' },
+    EKSIK_SUTUNU
   ]);
 });
 
 // Kampanya performansi: hangi kampanya kac kalemde kullanildi, ne kadar indirim verildi
 router.get('/kampanya-performansi', (req, res) => {
   const subeId = resolveSubeId(req, req.query.sube_id);
-  const { kosul, params } = tarihFiltresi(req.query.baslangic, req.query.bitis);
-  let sql = `
-    SELECT sk.kampanya_adi,
-           COUNT(DISTINCT sk.satis_id) AS satis_adedi,
-           SUM(sk.adet) AS toplam_adet,
-           SUM(sk.kalem_indirimi) AS toplam_indirim,
-           SUM(${netCiro()}) AS net_ciro,
-           SUM(${netCiro()} - sk.alis_fiyati * sk.adet) AS brut_kar
-    FROM satis_kalemleri sk
-    JOIN satislar sa ON sa.id = sk.satis_id
-    WHERE sk.kampanya_adi IS NOT NULL ${kosul}`;
-  if (subeId) {
-    sql += ' AND sa.sube_id = ?';
-    params.push(subeId);
-  }
-  sql += ' GROUP BY sk.kampanya_adi ORDER BY toplam_indirim DESC';
-  cikisYap(req, res, 'kampanya-performansi', 'Kampanya Performansı', db.prepare(sql).all(...params), [
+  const d = ciroDonemi(subeId, req.query.baslangic, req.query.bitis);
+  // Verilen indirim satis anindaki indirimdir; ciro ve kar iadeler dusulmus tutardir
+  const rows = db.prepare(
+    `SELECT kampanya_adi, COUNT(DISTINCT CASE WHEN satilan_adet <> 0 THEN satis_id END) AS satis_adedi, SUM(satilan_adet) AS toplam_adet,
+            SUM(CASE WHEN satilan_adet <> 0 THEN kalem_indirimi ELSE 0 END) AS toplam_indirim,
+            ROUND(SUM(ciro), 2) AS net_ciro, ROUND(SUM(kar), 2) AS brut_kar, ${MALIYETI_EKSIK} AS maliyeti_eksik
+     FROM ${kalemler(d, 'sk.kampanya_adi, sk.kalem_indirimi')} WHERE kampanya_adi IS NOT NULL
+     GROUP BY kampanya_adi ORDER BY toplam_indirim DESC`
+  ).all(...d.params);
+  cikisYap(req, res, 'kampanya-performansi', 'Kampanya Performansı', rows, [
     { alan: 'kampanya_adi', baslik: 'Kampanya' },
     { alan: 'satis_adedi', baslik: 'Satış Adedi' },
-    { alan: 'toplam_adet', baslik: 'Ürün Adedi' },
+    { alan: 'toplam_adet', baslik: 'Satılan Adet' },
     { alan: 'toplam_indirim', baslik: 'Verilen İndirim (TL)' },
-    { alan: 'net_ciro', baslik: 'Net Ciro (TL)' },
-    { alan: 'brut_kar', baslik: 'Brüt Kâr (TL)' }
+    { alan: 'net_ciro', baslik: 'Ciro (TL)' },
+    { alan: 'brut_kar', baslik: 'Brüt Kâr (TL)' },
+    EKSIK_SUTUNU
   ]);
 });
 
@@ -811,26 +714,18 @@ router.get('/olu-stok', (req, res) => {
 router.get('/abc', (req, res) => {
   const subeId = resolveSubeId(req, req.query.sube_id);
   const baslangic = req.query.baslangic || yerelGun(-90);
-  const { kosul, params } = tarihFiltresi(baslangic, req.query.bitis);
-  let sql = `
-    SELECT sk.ilac_id, i.ad, i.barkod, SUM(sk.adet) AS adet, SUM(${netCiro()}) AS ciro,
-           SUM(${netCiro()} - sk.alis_fiyati * sk.adet) AS brut_kar
-    FROM satis_kalemleri sk
-    JOIN satislar sa ON sa.id = sk.satis_id
-    JOIN ilaclar i ON i.id = sk.ilac_id
-    WHERE 1=1 ${kosul}`;
-  if (subeId) {
-    sql += ' AND sa.sube_id = ?';
-    params.push(subeId);
-  }
-  sql += ' GROUP BY sk.ilac_id ORDER BY ciro DESC, sk.ilac_id';
+  const d = ciroDonemi(subeId, baslangic, req.query.bitis);
   const sayfali = sayfaIstendi(req.query) && (!req.query.format || req.query.format === 'json');
-  const satirlar = db.prepare(sql).all(...params);
-  const toplam = satirlar.reduce((t, r) => t + r.ciro, 0);
+  const satirlar = db.prepare(
+    `SELECT x.ilac_id, il.ad, il.barkod, SUM(x.adet) AS adet, SUM(x.ciro) AS ciro, SUM(x.kar) AS brut_kar, ${MALIYETI_EKSIK} AS maliyeti_eksik
+     FROM ${kalemler(d)} x JOIN ilaclar il ON il.id = x.ilac_id GROUP BY x.ilac_id ORDER BY ciro DESC, x.ilac_id`
+  ).all(...d.params);
+  // Paylar satisi iadesinden cok olan urunlerin cirosuna bolunur; eksi kalan urun (yalniz iade) paya katilmaz
+  const toplam = satirlar.reduce((t, r) => t + Math.max(0, r.ciro), 0);
   const q = sayfali ? aramaMetni(req.query) : '';
   let kumulatif = 0;
   const rows = satirlar.flatMap(({ barkod, ...r }) => {
-    const pay = toplam ? (r.ciro / toplam) * 100 : 0;
+    const pay = toplam ? (Math.max(0, r.ciro) / toplam) * 100 : 0;
     // Sinif, urunun kumulatife eklenmeden onceki konumuna gore verilir:
     // tek basina %80'i asan ilk urun de A olur
     const sinif = kumulatif < 80 ? 'A' : kumulatif < 95 ? 'B' : 'C';
@@ -838,8 +733,8 @@ router.get('/abc', (req, res) => {
     if (q && !r.ad.toLocaleLowerCase('tr-TR').includes(q) && !barkod?.toLocaleLowerCase('tr-TR').includes(q)) return [];
     return [{
       ...r,
-      ciro: Math.round(r.ciro * 100) / 100,
-      brut_kar: Math.round(r.brut_kar * 100) / 100,
+      ciro: r2(r.ciro),
+      brut_kar: karYaz(r.brut_kar),
       pay: Math.round(pay * 10) / 10,
       kumulatif_pay: Math.round(kumulatif * 10) / 10,
       sinif
@@ -858,7 +753,8 @@ router.get('/abc', (req, res) => {
     { alan: 'ciro', baslik: 'Ciro (TL)' },
     { alan: 'pay', baslik: 'Pay (%)' },
     { alan: 'kumulatif_pay', baslik: 'Kümülatif (%)' },
-    { alan: 'brut_kar', baslik: 'Brüt Kâr (TL)' }
+    { alan: 'brut_kar', baslik: 'Brüt Kâr (TL)' },
+    EKSIK_SUTUNU
   ]);
 });
 
@@ -968,25 +864,20 @@ router.get('/yogunluk', (req, res) => {
   const subeId = resolveSubeId(req, req.query.sube_id);
   const gun = Math.min(365, Math.max(7, Number(req.query.gun) || 30));
   const fark = sqlSaatFarki();
-  let sql = `
-    SELECT CAST(strftime('%w', sa.tarih, ?) AS INTEGER) AS haftagunu,
-           CAST(strftime('%H', sa.tarih, ?) AS INTEGER) AS saat,
-           COUNT(*) AS adet, SUM(sa.toplam_tutar) AS ciro
-    FROM satislar sa
-    WHERE ${iptalsizSatis('sa')} AND sa.tarih >= datetime('now', ?)`;
-  const params = [fark, fark, `-${gun} days`];
-  if (subeId) {
-    sql += ' AND sa.sube_id = ?';
-    params.push(subeId);
-  }
-  sql += ' GROUP BY haftagunu, saat';
+  const kosul = `sa.tarih >= datetime('now', ?)${subeId ? ' AND sa.sube_id = ?' : ''}`;
+  const params = [`-${gun} days`, ...(subeId ? [subeId] : [])];
+  const satirlar = db.prepare(
+    `SELECT CAST(strftime('%w', tarih, ?) AS INTEGER) AS haftagunu, CAST(strftime('%H', tarih, ?) AS INTEGER) AS saat,
+            SUM(satis) AS adet, SUM(ciro) AS ciro
+     FROM (${ciroFisleri(kosul, kosul.replace(/sa\./g, 'i.'))}) GROUP BY haftagunu, saat`
+  ).all(fark, fark, ...params, ...params);
   // Pazartesi ilk satir: SQLite %w pazar=0 verir
   const matris = Array.from({ length: 7 }, () => Array.from({ length: 24 }, () => ({ adet: 0, ciro: 0 })));
   let enYogun = null;
-  for (const r of db.prepare(sql).all(...params)) {
+  for (const r of satirlar) {
     const satir = (r.haftagunu + 6) % 7;
-    matris[satir][r.saat] = { adet: r.adet, ciro: Math.round(r.ciro * 100) / 100 };
-    if (!enYogun || r.adet > enYogun.adet) enYogun = { gun: satir, saat: r.saat, adet: r.adet };
+    matris[satir][r.saat] = { adet: r.adet, ciro: r2(r.ciro) };
+    if (r.adet > (enYogun ? enYogun.adet : 0)) enYogun = { gun: satir, saat: r.saat, adet: r.adet };
   }
   res.json({ gun, saat_farki: fark, matris, en_yogun: enYogun });
 });

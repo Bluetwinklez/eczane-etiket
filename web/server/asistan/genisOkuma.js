@@ -9,7 +9,7 @@ const TUMU = ['admin', 'eczaci', 'kasiyer'];
 const EN_COK = 25;
 const GUNLER = ['Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi', 'Pazar'];
 
-const tl = (x) => Number(x).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' TL';
+const tl = (x) => (Math.abs(x) < 0.005 ? 0 : Number(x)).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' TL';
 const sayi = (x) => Number(x).toLocaleString('tr-TR', { maximumFractionDigits: 2 });
 const gunTr = (g) => (/^\d{4}-\d{2}-\d{2}/.test(g) ? String(g).slice(0, 10).split('-').reverse().join('.') : String(g));
 // Veritabanındaki zaman UTC'dir; ekrandaki gibi yerel saatle yazılır.
@@ -47,6 +47,8 @@ function rotaOku(rota, user, yol) {
 const enc = encodeURIComponent;
 const aralik = (g) => `?baslangic=${g.baslangic}&bitis=${g.bitis}`;
 const gunFarki = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 86400000);
+// Maliyeti bilinmeyen satışın kârı boştur; özet bunu ayrıca söyler
+const eksikMaliyet = (adet) => (adet ? [['Maliyeti eksik satış (kâra katılmadı)', adet, 'sayi']] : []);
 const topla = (satirlar, alan) => Math.round(satirlar.reduce((t, r) => t + Number(r[alan] || 0) * 100, 0)) / 100;
 
 // Tanım: [ad, başlık, açıklama, roller, rota, yol(girdi, user), { cikar, kolon, girdi, sayfa, anla, ... }]
@@ -104,7 +106,7 @@ const T = [
   ['satis.recete-sayisi', 'Reçeteli satış sayısı', 'Dönemde girilen reçeteli satış adedi', YONETIM, 'satislar', (g) => `/${aralik(g)}`, { donem: 'bugun', sayfa: 'recete-kontrol', saglik: true, anla: /kac (?:tane |adet )?recete|recete\w* say/,
     cikar: (v) => ({ satirlar: [], ozet: [['Reçeteli satış', (v.satirlar ?? v).filter((r) => r.sgk_recete && !r.iptal_tarihi).length, 'sayi']] }), kolon: [] }],
   ['satis.uzun-donem', 'Dönem satış toplamı', 'Seçilen tarih aralığının günlük satış adedi ve cirosu; 90 günden uzun olabilir', YONETIM, 'raporlar', (g) => `/satis${aralik(g)}`, { donem: 'bu_ay', sayfa: 'raporlar',
-    cikar: (v) => ({ satirlar: v, ozet: [['Satış', topla(v, 'satis_adedi'), 'sayi'], ['Ciro', topla(v, 'toplam_ciro'), 'tl']] }), bosYanit: 'Bu dönemde satış kaydı yok.',
+    cikar: (v) => ({ satirlar: v, ozet: [['Satış', topla(v, 'satis_adedi'), 'sayi'], ['Satış tutarı', topla(v, 'satis_tutari'), 'tl'], ['İade', topla(v, 'iade_tutari'), 'tl'], ['Ciro', topla(v, 'toplam_ciro'), 'tl']] }), bosYanit: 'Bu dönemde satış kaydı yok.',
     kolon: [['Dönem', 'donem'], ['Satış', 'satis_adedi', 'sayi'], ['Ciro', 'toplam_ciro', 'tl']] }],
   ['satis.urun-adedi', 'Ürünün satış adedi', 'Bir ürünün dönemde satılan ve iade alınan adedi', YONETIM, 'ilaclar', (g) => `/${g.ilac_id}/hareketler`, { urun: true, donem: 'bu_ay', sayfa: 'analiz',
     anla: /kac (?:tane |adet |kutu )?(?:sat|gitti|cikti|verdi)|(?:ne kadar|satis aded\w*) (?:sat|gitti)/,
@@ -133,14 +135,14 @@ const T = [
     cikar: (v) => v, bosYanit: 'Kasa hareketi yok.', kolon: [['Tarih', 'tarih', 'zaman'], ['İşlem', (r) => (r.tip === 'giris' ? 'Giriş' : 'Çıkış')], ['Tutar', 'tutar', 'tl'], ['Açıklama', 'aciklama']] }],
   // ---- Raporlar ----
   ['rapor.kar', 'Kâr-zarar', 'Dönemin satışı, maliyeti, gideri ve net kârı', YONETIM, 'raporlar', (g) => `/kar-zarar${aralik(g)}`, { donem: 'bu_ay', sayfa: 'raporlar', anla: /\b(?:net )?kar(?:im|imiz|i|zarar)?\b(?! topik)|kar zarar|zarar(?:im|da)?\b/,
-    cikar: (v) => ({ satirlar: v, ozet: [['Satış', topla(v, 'toplam_satis'), 'tl'], ['İade', topla(v, 'toplam_iade'), 'tl'], ['Maliyet', topla(v, 'toplam_maliyet'), 'tl'], ['Brüt kâr', topla(v, 'kar'), 'tl'], ['Gider', topla(v, 'toplam_gider'), 'tl'], ['Net kâr', topla(v, 'net_kar'), 'tl']] }),
-    bosYanit: 'Bu dönemde satış ve gider kaydı yok.', kolon: [['Gün', 'tarih', 'tarih'], ['Satış', 'toplam_satis', 'tl'], ['Brüt kâr', 'kar', 'tl'], ['Gider', 'toplam_gider', 'tl'], ['Net kâr', 'net_kar', 'tl']] }],
+    cikar: (v) => ({ satirlar: v, ozet: [['Satış', topla(v, 'toplam_satis'), 'tl'], ['İade', topla(v, 'toplam_iade'), 'tl'], ['Ciro', topla(v, 'ciro'), 'tl'], ['Maliyet', topla(v, 'toplam_maliyet'), 'tl'], ['Brüt kâr', topla(v, 'kar'), 'tl'], ['Gider', topla(v, 'toplam_gider'), 'tl'], ['Net kâr', topla(v, 'net_kar'), 'tl'], ...eksikMaliyet(topla(v, 'maliyeti_eksik'))] }),
+    bosYanit: 'Bu dönemde satış ve gider kaydı yok.', kolon: [['Gün', 'tarih', 'tarih'], ['Ciro', 'ciro', 'tl'], ['Brüt kâr', 'kar', 'tl'], ['Gider', 'toplam_gider', 'tl'], ['Net kâr', 'net_kar', 'tl']] }],
   ['rapor.saat', 'Yoğun saatler', 'En çok satış yapılan gün ve saat', YONETIM, 'raporlar', () => '/yogunluk?gun=30', { sayfa: 'analiz', anla: /saat kac\w* .*(?:sat|yogun)|hangi saat|en yogun|yogun saat|kacta en cok/,
     cikar: (v) => ({ satirlar: [], ozet: v?.en_yogun ? [['En yoğun gün', GUNLER[v.en_yogun.gun] ?? v.en_yogun.gun], ['En yoğun saat', `${String(v.en_yogun.saat).padStart(2, '0')}:00`], ['Satış', v.en_yogun.adet, 'sayi']] : [] }), bosYanit: 'Son 30 günde satış yok.', kolon: [] }],
   ['rapor.urun-kar', 'Ürün kârlılığı', 'Ürünlerin adedi, cirosu, kârı ve marjı', YONETIM, 'raporlar', (g) => `/urun-kar${aralik(g)}`, { donem: 'bu_ay', sayfa: 'raporlar', anla: /en (?:cok )?karli|urun\w* kar|en cok (?:kazan|kar)|hangi urun\w* .*(?:kazan|kar)/,
-    cikar: (v) => v, bosYanit: 'Bu dönemde satış yok.', kolon: [['Ürün', 'ilac_adi'], ['Adet', 'adet', 'sayi'], ['Ciro', 'ciro', 'tl'], ['Kâr', 'kar', 'tl'], ['Marj', 'marj', 'yuzde']] }],
+    cikar: (v) => v, bosYanit: 'Bu dönemde satış yok.', kolon: [['Ürün', 'ilac_adi'], ['Adet', 'adet', 'sayi'], ['Ciro', 'ciro', 'tl'], ['Kâr', 'kar', 'tl'], ['Marj', 'marj', 'yuzde'], ['Durum', 'durum']] }],
   ['rapor.personel', 'Personel satışları', 'Çalışan başına satış adedi ve ciro', YONETIM, 'raporlar', (g) => `/personel-performans${aralik(g)}`, { donem: 'bu_ay', sayfa: 'raporlar', anla: /personel\w* (?:satis|performans|ciro)|kim ne kadar sat|en cok kim sat|eleman\w* .*sat/,
-    cikar: (v) => v, bosYanit: 'Bu dönemde satış yok.', kolon: [['Personel', 'personel', 'kisi'], ['Satış', 'satis_adedi', 'sayi'], ['Ciro (iade öncesi)', 'toplam_ciro', 'tl'], ['Ortalama sepet', 'ortalama_sepet', 'tl']] }],
+    cikar: (v) => v, bosYanit: 'Bu dönemde satış yok.', kolon: [['Personel', 'personel', 'kisi'], ['Satış', 'satis_adedi', 'sayi'], ['Ciro', 'toplam_ciro', 'tl'], ['Ortalama sepet', 'ortalama_sepet', 'tl']] }],
   ['rapor.urun-tipi', 'Ürün türüne göre satış', 'İlaç, dermokozmetik ve diğer türlerin payı', YONETIM, 'raporlar', (g) => `/urun-tipi${aralik(g)}`, { donem: 'bu_ay', sayfa: 'raporlar', anla: /urun tip|kategori\w* (?:gore|satis)|tur\w* gore sat/,
     cikar: (v) => v, bosYanit: 'Bu dönemde satış yok.', kolon: [['Tür', 'urun_tipi_adi'], ['Adet', 'toplam_adet', 'sayi'], ['Ciro', 'toplam_ciro', 'tl'], ['Pay', 'ciro_payi', 'yuzde']] }],
   ['rapor.abc', 'ABC analizi', 'Ciroya en çok katkı yapan ürünler', YONETIM, 'raporlar', (g) => `/abc${aralik(g)}`, { donem: 'son_90', sayfa: 'raporlar', anla: /\babc\b/,
@@ -152,7 +154,7 @@ const T = [
     cikar: (v) => ({ satirlar: [], ozet: v?.hedef ? [['Ay', v.ay], ['Hedef', v.hedef, 'tl'], ['Gerçekleşen', v.gerceklesen, 'tl'], ['Kalan', v.kalan_tutar, 'tl'], ['Oran', v.yuzde, 'yuzde'], ['Kalan gün', v.kalan_gun, 'sayi'], ['Günlük gereken', v.gunluk_gereken, 'tl']] : [] }),
     bosYanit: 'Bu ay için ciro hedefi yazılmamış.', kolon: [] }],
   ['rapor.muhasebe', 'Muhasebe özeti', 'Dönemin hasılatı, kârı, gideri ve alış faturaları', YONETIM, 'muhasebe', (g) => `/ozet${aralik(g)}`, { donem: 'bu_ay', sayfa: 'muhasebe', anla: /muhasebe ozet|gelir gider/,
-    cikar: (v) => ({ satirlar: [], ozet: [['Satış', v.satis_adedi, 'sayi'], ['Brüt hasılat', v.brut_hasilat, 'tl'], ['İade', v.iade_tutari, 'tl'], ['Net hasılat', v.net_hasilat, 'tl'], ['Brüt kâr', v.brut_kar, 'tl'], ['Giderler', v.isletme_giderleri, 'tl'], ['Net kâr', v.net_kar, 'tl']] }), kolon: [] }],
+    cikar: (v) => ({ satirlar: [], ozet: [['Satış', v.satis_adedi, 'sayi'], ['Brüt hasılat', v.brut_hasilat, 'tl'], ['İade', v.iade_tutari, 'tl'], ['Net hasılat', v.net_hasilat, 'tl'], ['Brüt kâr', v.brut_kar, 'tl'], ['Giderler', v.isletme_giderleri, 'tl'], ['Net kâr', v.net_kar, 'tl'], ...eksikMaliyet(v.maliyeti_eksik)] }), kolon: [] }],
   ['rapor.bildirimler', 'Bekleyen işler', 'Bildirim merkezindeki uyarılar', TUMU, 'bildirimMerkezi', () => '/', { sayfa: 'bildirimler', anla: /^(?!.*\b(?:its|uts|medula)).*bildirim\w* (?:ne|var|liste|goster|neler)|bekleyen is|yapilacak ne|bugun ne yap/,
     cikar: (v, _g, user) => (v.ogeler ?? []).filter((o) => bildirimAcik(o, user)), bosYanit: 'Bekleyen bir uyarı yok.', kolon: [['Konu', 'baslik'], ['Açıklama', 'aciklama'], ['Sayı', 'sayi', 'sayi']] }],
   // ---- Fatura, tedarikçi, ödeme ----

@@ -98,13 +98,14 @@ async function sor(k, soru, ...onceki) {
 const GECERLI = 'sube_id = ? AND iptal_tarihi IS NULL AND date(tarih, \'+3 hours\') = ?';
 // Beklenen değerler: uygulamanın yardımcıları kullanılmadan, yalnız tablolardan.
 const beklenen = {
-  ciro: (g = gun) => tek(`SELECT ROUND(SUM(toplam_tutar), 2) FROM satislar WHERE ${GECERLI}`, sube, g),
+  // Ciro iadeler düşülmüş tutardır (iade kendi gününden düşer)
+  ciro: (g = gun) => Math.round((tek(`SELECT SUM(toplam_tutar) FROM satislar WHERE ${GECERLI}`, sube, g) - (beklenen.iade(g) || 0)) * 100) / 100,
   adet: (g = gun) => tek(`SELECT COUNT(*) FROM satislar WHERE ${GECERLI}`, sube, g),
   odeme: (tip) => tek(`SELECT ROUND(COALESCE((SELECT SUM(toplam_tutar) FROM satislar WHERE ${GECERLI} AND odeme_tipi = ?), 0) +
     COALESCE((SELECT SUM(o.tutar) FROM satis_odemeleri o JOIN satislar x ON x.id = o.satis_id WHERE x.sube_id = ? AND x.iptal_tarihi IS NULL AND date(x.tarih, '+3 hours') = ? AND o.odeme_tipi = ?), 0), 2)`,
   sube, gun, tip, sube, gun, tip),
   // İptal edilen satışın geri alma kaydı da iadeler tablosundadır; iade sayılmaz.
-  iade: () => tek("SELECT ROUND(SUM(toplam_tutar), 2) FROM iadeler WHERE satis_id IN (SELECT id FROM satislar WHERE iptal_tarihi IS NULL) AND sube_id = ? AND date(tarih, '+3 hours') = ?", sube, gun),
+  iade: (g = gun) => tek("SELECT ROUND(SUM(toplam_tutar), 2) FROM iadeler WHERE satis_id IN (SELECT id FROM satislar WHERE iptal_tarihi IS NULL) AND sube_id = ? AND date(tarih, '+3 hours') = ?", sube, g),
   nakitIade: () => tek("SELECT ROUND(COALESCE(SUM(toplam_tutar), 0), 2) FROM iadeler WHERE satis_id IN (SELECT id FROM satislar WHERE iptal_tarihi IS NULL) AND sube_id = ? AND odeme_tipi = 'nakit' AND date(tarih, '+3 hours') = ?", sube, gun),
   iptal: () => tek("SELECT ROUND(SUM(toplam_tutar), 2) FROM satislar WHERE sube_id = ? AND iptal_tarihi IS NOT NULL AND date(tarih, '+3 hours') = ?", sube, gun),
   stok: (alan) => tek(`SELECT ROUND(SUM(k.stok * i.${alan}), 2) FROM ilac_stok k JOIN ilaclar i ON i.id = k.ilac_id WHERE k.sube_id = ?`, sube),
@@ -150,7 +151,8 @@ for (const [soru, degerler] of SORULAR) {
 
 test('"bu ay ne oldu" ayın satışını da söyler', async () => {
   const ay = gun.slice(0, 8);
-  const [adet, ciro] = ['COUNT(*)', 'ROUND(SUM(toplam_tutar), 2)'].map((x) => tek(`SELECT ${x} FROM satislar WHERE sube_id = ? AND iptal_tarihi IS NULL AND date(tarih, '+3 hours') LIKE ?`, sube, ay + '%'));
+  const [adet, satis] = ['COUNT(*)', 'ROUND(SUM(toplam_tutar), 2)'].map((x) => tek(`SELECT ${x} FROM satislar WHERE sube_id = ? AND iptal_tarihi IS NULL AND date(tarih, '+3 hours') LIKE ?`, sube, ay + '%'));
+  const ciro = Math.round((satis - beklenen.iade()) * 100) / 100; // iadelerin hepsi bugün alındı
   for (const r of await sor(admin, 'bu ay ne oldu')) assert.ok(r.yanit.includes(`${sayi(adet)} satış, ciro ${tl(ciro)}`), r.yanit);
 });
 
@@ -273,11 +275,13 @@ test('dış hizmete giden satış özeti kısmi kalır: kişili, reçeteli ve ve
   assert.equal(r.status, 200);
   assert.deepEqual(cagrilar[0].tools.map((x) => x.name), ['rapor_ozet']);
   assert.deepEqual(Object.keys(veri).sort(), ['bitis', 'ciro', 'donem_gun', 'odeme_dagilimi', 'satis_adedi', 'tahmini_kar']);
-  assert.equal(veri.ciro, tek(`SELECT ROUND(SUM(toplam_tutar), 2) FROM satislar WHERE ${KISISIZ}`, sube, gun));
+  // Ciro ve kâr ortak kuralla: iade satışının süzgecinden geçerse düşer, kişili satış girmez.
+  const iade = (x) => tek(`SELECT ${x} FROM iade_kalemleri k JOIN iadeler i ON i.id = k.iade_id WHERE i.satis_id IN (SELECT id FROM satislar WHERE ${KISISIZ})`, sube, gun);
+  yakin(veri.ciro, tek(`SELECT SUM(toplam_tutar) FROM satislar WHERE ${KISISIZ}`, sube, gun) - iade('SUM(k.tutar)'), 'dış ciro');
   assert.equal(veri.satis_adedi, tek(`SELECT COUNT(*) FROM satislar WHERE ${KISISIZ}`, sube, gun));
   assert.notEqual(veri.ciro, beklenen.ciro());
-  // Kâr da eski kuralla: iade düşülmez, kişili satış girmez.
-  yakin(veri.tahmini_kar, tek(`SELECT SUM(x.toplam_tutar - (SELECT SUM(k.adet * k.alis_fiyati) FROM satis_kalemleri k WHERE k.satis_id = x.id)) FROM satislar x WHERE ${KISISIZ}`, sube, gun), 'dış kâr');
+  yakin(veri.tahmini_kar, tek(`SELECT SUM(x.toplam_tutar - (SELECT SUM(k.adet * k.alis_fiyati) FROM satis_kalemleri k WHERE k.satis_id = x.id)) FROM satislar x WHERE ${KISISIZ}`, sube, gun)
+    - iade('SUM(k.tutar - CASE WHEN i.stoga_alindi THEN k.adet * k.alis_fiyati ELSE 0 END)'), 'dış kâr');
 });
 
 test('dış yanıtın ilk satırı rakamın kısmi olduğunu söyler', async (t) => {
@@ -311,7 +315,7 @@ test('serbest sohbet açıkken şube toplamları ne araçla ne geçmişle dışa
     assert.deepEqual(cagrilar.at(-1).messages.map((x) => x.content), ['Vitrin düzeni için önerin nedir'], soru);
     assert.ok(!cagrilar.at(-1).tools.some((x) => /toplam|odeme|iade|iptal|kasa|alacak|deger$|en-az|en-acil/.test(x.name)));
   }
-  assert.equal(ozet.ciro, tek(`SELECT ROUND(SUM(toplam_tutar), 2) FROM satislar WHERE ${KISISIZ}`, sube, gun));
+  yakin(ozet.ciro, tek(`SELECT SUM(toplam_tutar) - (SELECT SUM(toplam_tutar) FROM iadeler WHERE satis_id IN (SELECT id FROM satislar WHERE ${KISISIZ})) FROM satislar WHERE ${KISISIZ}`, sube, gun, sube, gun), 'serbest sohbet cirosu');
 });
 
 test('vade soruları "Yaklaşan ödemeler" kartıyla aynı kayıtları ve toplamı verir; onaysız fatura gizlenmez', async () => {

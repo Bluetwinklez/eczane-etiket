@@ -69,8 +69,9 @@ test('aylik hedef: iptal edilen satis sayilmaz, satis raporuyla ayni kalir', asy
     const topla = (liste, alan) => liste.reduce((t, r) => t + r[alan], 0);
     const satis = topla((await admin.get(`/api/raporlar/satis?${aralik}`)).data, 'toplam_ciro');
     const gunler = (await admin.get(`/api/raporlar/kar-zarar?${aralik}`)).data;
-    assert.ok(Math.abs(satis - topla(gunler, 'toplam_satis')) < 0.01);
-    return Math.round((satis - topla(gunler, 'toplam_iade')) * 100) / 100;
+    // Satış raporunun cirosu da iadeler düşülmüş tutardır
+    assert.ok(Math.abs(satis - (topla(gunler, 'toplam_satis') - topla(gunler, 'toplam_iade'))) < 0.01);
+    return Math.round(satis * 100) / 100;
   };
   const hedefte = async (hangi) => (await admin.get('/api/hedefler')).data.find((h) => h.ay === hangi).gerceklesen;
   const once = (await admin.get('/api/hedefler/aktif')).data.gerceklesen;

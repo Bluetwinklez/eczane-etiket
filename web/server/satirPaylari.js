@@ -19,4 +19,14 @@ function satirPaylari(kalemler, tutar) {
   });
 }
 
-module.exports = { satirPaylari };
+// Nakit ve kartla bolunmus satisin iadesi, satistaki nakit/kart oraniyla ayrilir. Pay birikimli yuvarlanir: parca iadelerin
+// nakit toplami satisin nakdine, kart toplami kartina kurusu kurusuna esit olur (kasa kapanisi, muhasebe ve iade fisi ayni pay).
+// oncekiIade: bu satisin daha once iade edilen tutari. Donen: { nakit, kart } (TL).
+function iadeOdemePaylari({ nakit, toplam }, oncekiIade, tutar) {
+  const kurus = (n) => Math.round(n * 100);
+  const payi = (n) => (toplam ? Math.round(kurus(n) * kurus(nakit) / kurus(toplam)) : 0);
+  const nakitPay = payi(oncekiIade + tutar) - payi(oncekiIade);
+  return { nakit: nakitPay / 100, kart: (kurus(tutar) - nakitPay) / 100 };
+}
+
+module.exports = { satirPaylari, iadeOdemePaylari };

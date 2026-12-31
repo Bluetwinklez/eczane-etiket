@@ -54,7 +54,7 @@ function okumalariAcikMi(arac, kapali) {
 const URUN_ALANLARI = { urun: ['satis_fiyati', 'raf_konumu', 'barkod'] };
 const GIZLENEN = {
   'stok.kritik': URUN_ALANLARI, 'stok.miad': URUN_ALANLARI, 'stok.en-acil': URUN_ALANLARI, 'stok.ara': URUN_ALANLARI, 'stok.urun': URUN_ALANLARI, 'stok.skt': URUN_ALANLARI,
-  'satis.ozet': { rapor: ['tahmini_kar'] }, 'satis.toplam': { rapor: ['tahmini_kar'] },
+  'satis.ozet': { rapor: ['tahmini_kar', 'maliyeti_eksik'] }, 'satis.toplam': { rapor: ['tahmini_kar', 'maliyeti_eksik'] },
   'stok.miat-gecmis': { urun: ['Alış değeri'] }, 'stok.hareketsiz': { urun: ['Bağlı sermaye'], satis: ['Son satış'] }, 'stok.analiz': { urun: ['Risk değeri', 'Satmayan değeri'] },
   'urun.muadil': { stok: ['Stok'] }, 'siparis.oneri': { stok: ['Stok'] }, 'istek.liste': { stok: ['Stok'] },
 };

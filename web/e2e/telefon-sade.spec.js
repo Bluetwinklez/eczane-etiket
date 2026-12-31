@@ -86,7 +86,7 @@ test('özet: eski işlemlerin hepsi en çok iki dokunuşta açılır', async ({ 
     await expect(page, k).toHaveURL(new RegExp(`#/${k}$`));
   }
   await ac(page, eczam, 'ozet');
-  for (const [k, baslik] of [['hafta', 'Bu haftanın satışı'], ['ay', 'Bu ayın satışı'], ['gun', 'Bugünün satışı']]) {
+  for (const [k, baslik] of [['hafta', 'Son 7 günün cirosu'], ['ay', 'Bu ayın cirosu'], ['gun', 'Bugünün cirosu']]) {
     await page.locator(`[data-donem="${k}"]`).click();
     await expect(page.locator('.vitrin h2')).toHaveText(baslik);
   }

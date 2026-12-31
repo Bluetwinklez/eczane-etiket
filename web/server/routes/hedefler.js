@@ -2,30 +2,20 @@ const express = require('express');
 const { db } = require('../db');
 const { requireRole } = require('../auth');
 const { sqlSaatFarki, yerelSimdi } = require('../zaman');
-const { iptalsizSatis, iptalsizIade } = require('../satisIptali');
+const { ciroFisleri } = require('../netCiro');
 
 const { servisYaniti, yanitla } = require('../servis');
 const router = express.Router();
 const AY = /^\d{4}-(0[1-9]|1[0-2])$/;
 const duzNesneMi = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
-// Ayin net cirosu: satislar - iadeler (yerel saate gore ay siniri). Iptal edilen satis, satis raporunda oldugu gibi sayilmaz.
+// Ayin cirosu (netCiro.js), yerel saate gore ay siniri
 function aylikCirolar(subeId, ilkAy, sonAy) {
+  const donem = [subeId, sqlSaatFarki(), ilkAy, sonAy];
+  const aydaki = (t) => `${t}.sube_id = ? AND strftime('%Y-%m', ${t}.tarih, ?) BETWEEN ? AND ?`;
   const satirlar = db.prepare(
-    `WITH satis AS (
-       SELECT strftime('%Y-%m', tarih, ?2) AS ay, SUM(toplam_tutar) AS tutar
-       FROM satislar WHERE ${iptalsizSatis()} AND sube_id = ?1 AND strftime('%Y-%m', tarih, ?2) BETWEEN ?3 AND ?4
-       GROUP BY ay
-     ), iade AS (
-       SELECT strftime('%Y-%m', tarih, ?2) AS ay, SUM(toplam_tutar) AS tutar
-       FROM iadeler WHERE ${iptalsizIade()} AND sube_id = ?1 AND strftime('%Y-%m', tarih, ?2) BETWEEN ?3 AND ?4
-       GROUP BY ay
-     ), aylar AS (
-       SELECT ay FROM satis UNION SELECT ay FROM iade
-     )
-     SELECT aylar.ay, COALESCE(satis.tutar, 0) - COALESCE(iade.tutar, 0) AS net
-     FROM aylar LEFT JOIN satis USING (ay) LEFT JOIN iade USING (ay)`
-  ).all(subeId, sqlSaatFarki(), ilkAy, sonAy);
+    `SELECT strftime('%Y-%m', tarih, ?) AS ay, SUM(ciro) AS net FROM (${ciroFisleri(aydaki('sa'), aydaki('i'))}) GROUP BY ay`
+  ).all(sqlSaatFarki(), ...donem, ...donem);
   return new Map(satirlar.map(({ ay, net }) => [ay, Math.round(net * 100) / 100]));
 }
 

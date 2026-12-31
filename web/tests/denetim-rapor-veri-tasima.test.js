@@ -120,7 +120,7 @@ test('kâr-zarar CSVsi kuruşa yuvarlı, virgüllü ondalık ve BOMlu UTF-8 dön
     assert.ok(csvBuf.subarray(0, 3).equals(Buffer.from([0xef, 0xbb, 0xbf])), 'UTF-8 BOM olmali');
     const csv = csvBuf.toString('utf8');
     assert.equal(csv.charCodeAt(0), 0xfeff);
-    assert.ok(csv.includes('2026-12-17;133,69;0,00;96,00;37,69;0,00;37,69'), csv);
+    assert.ok(csv.includes('2026-12-17;133,69;0,00;133,69;96,00;37,69;0,00;37,69;0'), csv);
     assert.ok(!csv.includes('37.6899'));
   } finally {
     await s.kapat();

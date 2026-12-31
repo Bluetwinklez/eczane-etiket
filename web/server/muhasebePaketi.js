@@ -225,7 +225,7 @@ async function paketOlustur(sube, ay, secimler) {
     ] });
     return { ad: ad + '.xlsx', veri: xlsxYaz(sayfalar) };
   });
-  const para = (n) => new Intl.NumberFormat('tr-TR', { style: 'currency', currency: 'TRY' }).format(n);
+  const para = (n) => new Intl.NumberFormat('tr-TR', { style: 'currency', currency: 'TRY' }).format(Math.abs(n) < 0.005 ? 0 : n);
   const satirlar = [
     { alan: 'Şube ve dönem', deger: `${subeAdi} · ${bas} — ${bit}` },
     { alan: 'Brüt hasılat', deger: para(ozet.brut_hasilat) },
@@ -233,6 +233,7 @@ async function paketOlustur(sube, ay, secimler) {
     { alan: 'Net hasılat', deger: para(ozet.net_hasilat) },
     { alan: 'İşletme gideri', deger: para(ozet.isletme_giderleri) },
     { alan: 'Net kâr', deger: para(ozet.net_kar) },
+    ...(ozet.maliyeti_eksik ? [{ alan: 'Maliyeti eksik satış (kâra katılmadı)', deger: String(ozet.maliyeti_eksik) }] : []),
     { alan: 'KDV hesaplama', deger: 'Arşivlenmiş e-Arşiv XML’i bulunmayan satışlarda mevcut ürün KDV ayarları kullanılır.' }
   ];
   zipDosyalari.push({ ad: 'ozet.pdf', veri: await pdfOlustur('Aylık Muhasebe Özeti', satirlar, [

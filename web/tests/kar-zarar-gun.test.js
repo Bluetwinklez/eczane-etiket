@@ -46,9 +46,10 @@ test('aynı günün farklı saniyelerindeki satış ve iadeler kâr-zararda topl
   yakin(satirlar[0].kar, ciro - maliyet - (iade.t - iade.m), 'günün kârı');
 
   const ozet = require('../server/asistan').satisOzeti(satislar[0].sube_id ?? 1, 1);
-  yakin(ozet.ciro, ciro, 'asistan cirosu');
-  yakin(ozet.tahmini_kar, ciro - maliyet, 'asistan kârı satış geneli indirimi düşer');
-  yakin(topla(ozet.en_cok_satanlar, (u) => u.tutar), ciro, 'asistanın ürün tutarları tahsil edilen tutardır');
+  yakin(ozet.ciro, ciro - iade.t, 'asistan cirosu iadeler düşülmüş tutardır');
+  assert.deepEqual([ozet.satis_tutari, ozet.iade_tutari].map((n) => n.toFixed(2)), [ciro, iade.t].map((n) => n.toFixed(2)));
+  yakin(ozet.tahmini_kar, satirlar[0].kar, 'asistan kârı kâr-zarar raporuyla aynıdır');
+  yakin(topla(ozet.en_cok_satanlar, (u) => u.tutar), ciro - iade.t, 'asistanın ürün tutarları tahsil edilen tutardır');
 });
 
 test('mal alımı (tedarik) gideri kâr-zararda ikinci kez düşülmez; net kâr muhasebe özetiyle aynıdır', async () => {
