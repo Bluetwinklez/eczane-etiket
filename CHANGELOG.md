@@ -5,6 +5,19 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.156]
+
+### Satış
+
+- Bilgisayarda satış ve hızlı satış: ekrandaki tutar değiştiyse (örneğin fiyat güncellendiyse) satış kaydedilmez; eski ve yeni tutar gösterilir, kontrol edip yeniden tamamlarsınız.
+- Hızlı satış da ciddi etkileşim, alerji ve hasta uyarılarında artık onayınızı soruyor.
+- Nakitte yazdığınız alınan tutar toplamdan azsa satış durur ve eksik tutar yazılır.
+- Sepette kayıtlı ciddi bir uyarı varsa satış, açıkça onaylanmadan kaydedilmiyor; kimin ne zaman onayladığı satışla birlikte saklanıyor. Onay sorulmadan "onay gerekir" yazısı çıkarsa uygulamayı yenileyin. Orta ve hafif uyarılar satışı durdurmuyor.
+- Ürün kartında alış fiyatı boşsa satışın maliyeti, satılan kutunun stoğa giriş maliyetinden alınıyor; kâr olduğundan yüksek görünmüyor. Eski satışlar değişmiyor.
+- Telefonda indirim yazılınca toplam hemen değişiyor; ekranda görünen tutar ile fiş aynı oluyor. Fiyat arada değiştiyse satış yapılmıyor, eski ve yeni tutar gösteriliyor; sepet durduğu gibi kalıyor.
+- Telefonda kayıtlı ciddi bir uyarı varsa satıştan önce soruluyor. Bağlantı yokken yapılmış satış durdurulmuyor; gönderilince uyarı ekrana geliyor ve görevlere düşüyor.
+- Veresiye borcu olanlar telefonda numaranın her yazılışıyla ve son dört haneyle de bulunuyor.
+
 ## [1.14.155]
 
 ### Fatura
