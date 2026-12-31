@@ -1,4 +1,5 @@
 const { iptalsizSatis } = require('./satisIptali');
+const { ciroKalemleri } = require('./netCiro');
 const { db, ayarOku, ayarYaz } = require('./db');
 const { arkaIs } = require('./yazmaKilidi');
 const { yerelSimdi, sqlYerelGun } = require('./zaman');
@@ -8,7 +9,7 @@ const { cariRaporSatirlari } = require('./cariDonem');
 
 const ANAHTAR = 'aylik_yonetici_raporu:';
 const VARSAYILAN = { aktif: false, adres: '', saat: '08:00' };
-const tl = (n) => Number(n || 0).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' TL';
+const tl = (n) => (Math.abs(n) < 0.005 ? 0 : Number(n || 0)).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' TL';
 
 function oAy(simdi = yerelSimdi()) {
   return simdi.toISOString().slice(0, 7);
@@ -41,10 +42,9 @@ function raporVerisi(sube, ay) {
   const { depoKarsilastirma } = require('./routes/faturalar');
   const ozet = ozetHesapla(sube, bas, bit);
   const subeAdi = db.prepare('SELECT ad FROM subeler WHERE id = ?').get(sube).ad;
-  const cokSatan = db.prepare(`SELECT MAX(k.ilac_adi) AS ad, SUM(k.adet) AS adet
-    FROM satis_kalemleri k JOIN satislar s ON s.id = k.satis_id
-    WHERE s.sube_id = ? AND ${iptalsizSatis('s')} AND ${sqlYerelGun('s.tarih')} BETWEEN ? AND ?
-    GROUP BY k.ilac_id ORDER BY adet DESC, ad LIMIT 10`).all(sube, bas, bit);
+  const ayda = (t) => `${t}.sube_id = ? AND ${sqlYerelGun(`${t}.tarih`)} BETWEEN ? AND ?`;
+  const cokSatan = db.prepare(`SELECT MAX(ilac_adi) AS ad, SUM(adet) AS adet FROM (${ciroKalemleri(ayda('sa'), ayda('i'))})
+    GROUP BY ilac_id HAVING SUM(adet) > 0 ORDER BY adet DESC, ad LIMIT 10`).all(sube, bas, bit, sube, bas, bit);
   const zararli = urunKar(sube, bas, bit).filter((k) => k.zararina_adet > 0).slice(0, 10);
   const depo = depoKarsilastirma(sube, { bas, bit });
   const skt = db.prepare(`SELECT COALESCE(SUM(k.adet), 0) AS adet,
@@ -76,6 +76,7 @@ function pdfRapor(rapor) {
   ekle('Finans', 'Net hasılat', tl(rapor.ozet.net_hasilat));
   ekle('Finans', 'Brüt kâr', tl(rapor.ozet.brut_kar));
   ekle('Finans', 'Net kâr', tl(rapor.ozet.net_kar));
+  if (rapor.ozet.maliyeti_eksik) ekle('Finans', 'Maliyeti eksik satış (kâra katılmadı)', rapor.ozet.maliyeti_eksik);
   ekle('Finans', 'Satış adedi', rapor.ozet.satis_adedi);
   const alis = rapor.ozet.kesinlesmis_alis;
   for (const grup of alis.para_birimleri) {
@@ -121,7 +122,7 @@ function pdfRapor(rapor) {
     ekle('Şube transferi', 'Transferde kaybolan kutuların maliyeti', tl(rapor.transfer_kayip.kayip));
   }
   rapor.cok_satan.forEach((u) => ekle('En çok satanlar', u.ad, `${u.adet} adet`));
-  rapor.zararli.forEach((u) => ekle('Zararına satılanlar', u.ilac_adi, `${u.zararina_adet} adet · toplam ürün kârı ${tl(u.kar)}`));
+  rapor.zararli.forEach((u) => ekle('Zararına satılanlar', u.ilac_adi, `${u.zararina_adet} adet · toplam ürün kârı ${u.kar === null ? 'bilinmiyor' : tl(u.kar)}`));
   rapor.personel.forEach((p) => ekle('Personel satışları', p.personel,
     `${p.satis_adedi} satış · ${tl(p.toplam_ciro)} · ${p.oneri_adedi} öneri satışı · ${tl(p.oneri_cirosu)}`));
   return pdfAkisi(`Aylık yönetici raporu · ${rapor.sube_adi} · ${rapor.ay}`, satirlar, [

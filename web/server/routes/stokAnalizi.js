@@ -257,6 +257,7 @@ function excel(_baglanti, { subeId, gun, bugun, nesil }) {
     ...v.skt.map((p) => [p.ad, p.parti_no, p.skt, p.kalan_gun, p.miktar, p.satilabilir, p.risk, p.risk_deger, p.oneri])];
   const o = v.ozet;
   const ozet = [['Gösterge', 'Değer'], ['Dönem (gün)', gun], ['Ürün', o.urun], ['Stok değeri (alış)', o.stok_degeri], ['Ciro', o.ciro], ['Brüt kâr', o.kar],
+    ...(o.maliyeti_eksik ? [['Maliyeti eksik ürün (kâra katılmadı)', o.maliyeti_eksik]] : []),
     ['Geçen yıl aynı dönem satış (adet)', o.gecen_yil_satilan], ['Geçen yıl daha çok satan ürün', o.gecen_yil_yuksek],
     ['Çok satan', o.cok_satan], ['Satmayan', o.satmayan], ['Satmayan stok değeri', o.satmayan_deger], ['Bitecek / tükenen', o.bitecek],
     ['Yavaş giden', o.yavas], ['SKT riskli ürün', o.skt_riskli], ['SKT riskli tutar', o.skt_risk_deger], ['Miadı geçmiş ürün', o.miadi_gecmis],

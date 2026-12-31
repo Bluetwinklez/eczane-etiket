@@ -82,10 +82,15 @@ router.get('/', (req, res) => {
   if (secici) {
     return bitir(db.prepare(`SELECT m.id, m.ad_soyad, m.telefon ${sirali} LIMIT ? OFFSET ?`).all(...params));
   }
+  // Liste yalnız ekranda görünen alanları taşır; adres, TC, sağlık notu kişi açılınca GET /:id ile gelir.
+  // Masaüstü listesi (segmentler=1) ayrıca e-posta, "sağlık notu var" işareti ve anonim kart durumunu gösterir.
+  const masaustu = sayfali && req.query.segmentler === '1';
   const rows = db.prepare(`
-    SELECT m.*, ${puan} AS puan ${sirali} ${sayfali ? 'LIMIT ? OFFSET ?' : ''}
-  `).all(...params).map((m) => tcGizle(req, m));
-  if (!sayfali || req.query.segmentler !== '1' || !rows.length) return bitir(rows);
+    SELECT m.id, m.ad_soyad, m.telefon,
+           ${masaustu ? "m.email, m.anonimlestirme_tarihi, COALESCE(m.saglik_notu, '') <> '' AS saglik_notu_var," : ''}
+           ${puan} AS puan ${sirali} ${sayfali ? 'LIMIT ? OFFSET ?' : ''}
+  `).all(...params);
+  if (!masaustu || !rows.length) return bitir(rows);
 
   const harita = new Map((seg || musteriSegmentleri(rows.map((m) => m.id))).map((m) => [m.id, m]));
   bitir(rows.map((m) => {

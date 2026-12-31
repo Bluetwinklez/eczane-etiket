@@ -1080,6 +1080,9 @@ main > :nth-last-child(2):not(.alt-eylem) { margin-bottom: 14px; }
 .fl-ad b { font-weight: 600; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .fl-ad small { display: block; font-size: var(--yazi-kucuk); margin-top: 2px; color: var(--gri); font-weight: 500; }
 .fl-sag { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; white-space: nowrap; }
+#fl-kalan { margin-bottom: 10px; }
+#fl-kalan small { display: block; margin-top: 4px; }
+.fl-grup:first-child { margin-top: 0; }
 .fl-hata { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
 .fl-hata span { flex: 1 1 160px; }
 #fl-liste > .hap, #fl-liste .bos .hap { display: block; margin: 12px auto; min-height: 44px; }

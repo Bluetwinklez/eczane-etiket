@@ -222,7 +222,7 @@ hepsi('yazılan tarihin tam karşılığı okunur', [
   ['26 aralık 2025 cirosu', '111,11 TL', '333,33'],
   ['2025 cirosu', ['333,33 TL', '01.01.2025 – 31.12.2025']],
   ['16.12.2026 cirosu', ['333,33 TL', '16.12.2026']],
-  ['geçen cuma cirosu', ['1.340,00 TL', '25.12.2026']],
+  ['geçen cuma cirosu', ['Satış tutarı: 1.340,00 TL', 'İade: 42,50 TL', 'Ciro: 1.297,50 TL', '25.12.2026']],
   ['yılbaşından beri ciro', '01.01.2026 – 26.12.2026'],
   ['5 aralık ile 15 aralık arası ciro', '1.230,00 TL'],
   ['5-15 aralık arası ciro', '1.230,00 TL'],
@@ -230,6 +230,16 @@ hepsi('yazılan tarihin tam karşılığı okunur', [
   ['10 aralıktan 20 aralığa ciro', '4.563,33 TL'],
   ['04.12.2026 - 08.12.2026 arası ne kadar sattık', '1.007,00 TL']
 ], okur(YILLAR));
+// On fiş 24,02 = 240,20; hepsi iade edildi: net 0,00, kâr 0,00. "Net" ürün adı sanılmaz, "-0,00" yazılmaz.
+hepsi('net satış sorusu satışı, iadeyi ve neti birlikte gösterir', ['3 kasım net satış nedir', '3 kasım net cirosu ne kadar', '3 kasım 2026 net satışımız'].map((cumle) =>
+  [cumle, [/Satış(?: sayısı)?: 10\b/, 'Satış tutarı: 240,20 TL', 'İade: 240,20 TL', 'Ciro: 0,00 TL'], '-0,00']), okur(() => {
+  for (let i = 0; i < 10; i++) {
+    const satis_id = satisEkle('2026-11-03', 24.02, { alis_fiyati: 18 });
+    const kalem = db.prepare('SELECT * FROM satis_kalemleri WHERE satis_id = ?').get(satis_id);
+    const iade_id = ekle('iadeler', { satis_id, sube_id: 1, kullanici_id: 1, toplam_tutar: 24.02, odeme_tipi: 'nakit', tarih: '2026-11-03 10:00:00' });
+    ekle('iade_kalemleri', { iade_id, satis_kalem_id: kalem.id, ilac_id: kalem.ilac_id, ilac_adi: kalem.ilac_adi, adet: 1, tutar: 24.02, alis_fiyati: 18 });
+  }
+}));
 hepsi('masraf da giderdir; dönemi ve adı süzülür', [
   ['ne kadar masraf yaptık', '17.350,40 TL', '777'],
   ['bu ay ne kadar masraf ettik', '17.350,40 TL', '777'],
@@ -243,8 +253,9 @@ hepsi('ürünün kârı, satışı ve fiyatı o ürününkidir', [
   ['dün kaç tane calpol sattık', 'Satılan: 2'],
   ['ventolini kaça satıyoruz', '100,00 TL'],
   ['dolorexin fiatı ne', '90,00 TL'],
-  ['dün kaç para iş yaptık', '1.500,00 TL'],
-  ['dün kaç liralık satış oldu', '1.500,00 TL'],
+  ['dün kaç para iş yaptık', ['Satış tutarı: 1.500,00 TL', 'İade: 42,50 TL', 'Ciro: 1.457,50 TL']],
+  ['dünkü net satış nedir', ['Satış tutarı: 1.500,00 TL', 'İade: 42,50 TL', 'Ciro: 1.457,50 TL']],
+  ['dün kaç liralık satış oldu', ['Satış tutarı: 1.500,00 TL', 'Ciro: 1.457,50 TL']],
   ['dün nakit ne kadar girmiş', '1.177,50 TL'],
   ['en pahalı ürün hangisi', ['Effaclar jel', '890,00 TL'], '610']
 ], okur(() => satisEkle('2026-12-25', 160, { adet: 2 })));

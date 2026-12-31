@@ -20,6 +20,8 @@
     return panelYukleniyor;
   }
 
+  // Maliyeti girilmemiş satışın kârı bilinmez: kâr sütununa katılmaz, burada sayılır
+  const EKSIK = { alan: 'maliyeti_eksik', baslik: WebDil.t("Maliyeti eksik satış") };
   const RAPORLAR = {
     'alis-grafikleri': {
       baslik: WebDil.t('Tedarikçi ve Maliyet Grafikleri'),
@@ -36,7 +38,9 @@
       kolonlar: [
         { alan: 'donem', baslik: WebDil.t("Dönem") },
         { alan: 'satis_adedi', baslik: WebDil.t("Satış Adedi") },
-        { alan: 'toplam_ciro', baslik: WebDil.t("Toplam Ciro"), tl: true }
+        { alan: 'satis_tutari', baslik: WebDil.t("Satış Tutarı"), tl: true },
+        { alan: 'iade_tutari', baslik: WebDil.t("İade"), tl: true },
+        { alan: 'toplam_ciro', baslik: WebDil.t("Ciro"), tl: true }
       ]
     },
     'en-cok-satan': {
@@ -44,8 +48,10 @@
       tarih: true,
       kolonlar: [
         { alan: 'ilac_adi', baslik: WebDil.t("İlaç") },
-        { alan: 'toplam_adet', baslik: WebDil.t("Satılan Adet") },
-        { alan: 'toplam_ciro', baslik: WebDil.t("Toplam Ciro"), tl: true }
+        { alan: 'satilan_adet', baslik: WebDil.t("Satılan Adet") },
+        { alan: 'iade_adet', baslik: WebDil.t("İade Adedi") },
+        { alan: 'toplam_adet', baslik: WebDil.t("Net Adet") },
+        { alan: 'toplam_ciro', baslik: WebDil.t("Ciro"), tl: true }
       ]
     },
     'kritik-stok-skt': {
@@ -62,12 +68,14 @@
       tarih: true,
       kolonlar: [
         { alan: 'tarih', baslik: WebDil.t("Tarih") },
-        { alan: 'toplam_satis', baslik: WebDil.t("Toplam Satış"), tl: true },
+        { alan: 'toplam_satis', baslik: WebDil.t("Satış Tutarı"), tl: true },
         { alan: 'toplam_iade', baslik: WebDil.t("İade"), tl: true },
+        { alan: 'ciro', baslik: WebDil.t("Ciro"), tl: true },
         { alan: 'toplam_maliyet', baslik: WebDil.t("Mal Maliyeti"), tl: true },
         { alan: 'kar', baslik: WebDil.t("Brüt Kâr"), tl: true },
         { alan: 'toplam_gider', baslik: WebDil.t("İşletme Gideri"), tl: true },
-        { alan: 'net_kar', baslik: WebDil.t("Net Kâr"), tl: true }
+        { alan: 'net_kar', baslik: WebDil.t("Net Kâr"), tl: true },
+        EKSIK
       ]
     },
     'urun-kar': {
@@ -75,12 +83,13 @@
       tarih: true,
       kolonlar: [
         { alan: 'ilac_adi', baslik: WebDil.t("Ürün") },
-        { alan: 'adet', baslik: WebDil.t("Adet") },
+        { alan: 'adet', baslik: WebDil.t("Net Adet") },
         { alan: 'ciro', baslik: WebDil.t("Ciro"), tl: true },
         { alan: 'maliyet', baslik: WebDil.t("Maliyet"), tl: true },
         { alan: 'kar', baslik: 'Kâr', tl: true },
         { alan: 'marj', baslik: WebDil.t("Marj %") },
-        { alan: 'durum', baslik: WebDil.t("Durum") }
+        { alan: 'durum', baslik: WebDil.t("Durum") },
+        EKSIK
       ]
     },
     'depo-kar': {
@@ -94,7 +103,8 @@
         { alan: 'ciro', baslik: WebDil.t("Ciro"), tl: true },
         { alan: 'maliyet', baslik: WebDil.t("Maliyet"), tl: true },
         { alan: 'kar', baslik: 'Kâr', tl: true },
-        { alan: 'marj', baslik: WebDil.t("Marj %") }
+        { alan: 'marj', baslik: WebDil.t("Marj %") },
+        EKSIK
       ]
     },
     'recete-sgk': {
@@ -170,11 +180,12 @@
       kolonlar: [
         { alan: 'sinif', baslik: WebDil.t("Sınıf") },
         { alan: 'ad', baslik: WebDil.t("Ürün") },
-        { alan: 'adet', baslik: WebDil.t("Adet") },
+        { alan: 'adet', baslik: WebDil.t("Net Adet") },
         { alan: 'ciro', baslik: WebDil.t("Ciro"), tl: true },
         { alan: 'pay', baslik: WebDil.t("Pay (%)") },
         { alan: 'kumulatif_pay', baslik: WebDil.t("Kümülatif (%)") },
-        { alan: 'brut_kar', baslik: WebDil.t("Brüt Kâr"), tl: true }
+        { alan: 'brut_kar', baslik: WebDil.t("Brüt Kâr"), tl: true },
+        EKSIK
       ]
     },
     'stok-yaslandirma': {
@@ -237,10 +248,11 @@
       kolonlar: [
         { alan: 'kampanya_adi', baslik: WebDil.t("Kampanya") },
         { alan: 'satis_adedi', baslik: WebDil.t("Satış Adedi") },
-        { alan: 'toplam_adet', baslik: WebDil.t("Ürün Adedi") },
+        { alan: 'toplam_adet', baslik: WebDil.t("Satılan Adet") },
         { alan: 'toplam_indirim', baslik: WebDil.t("Verilen İndirim"), tl: true },
-        { alan: 'net_ciro', baslik: WebDil.t("Net Ciro"), tl: true },
-        { alan: 'brut_kar', baslik: WebDil.t("Brüt Kâr"), tl: true }
+        { alan: 'net_ciro', baslik: WebDil.t("Ciro"), tl: true },
+        { alan: 'brut_kar', baslik: WebDil.t("Brüt Kâr"), tl: true },
+        EKSIK
       ]
     },
     'parti-skt': {
@@ -275,7 +287,8 @@
         { alan: 'urun_cesidi', baslik: WebDil.t("Ürün Çeşidi") },
         { alan: 'toplam_adet', baslik: WebDil.t("Toplam Adet") },
         { alan: 'alis_degeri', baslik: WebDil.t("Alış Değeri"), tl: true },
-        { alan: 'satis_degeri', baslik: WebDil.t("Satış Değeri"), tl: true }
+        { alan: 'satis_degeri', baslik: WebDil.t("Satış Değeri"), tl: true },
+        { alan: 'maliyeti_eksik', baslik: WebDil.t("Maliyeti eksik ürün") }
       ]
     },
     'urun-tipi': {
@@ -283,10 +296,11 @@
       tarih: true,
       kolonlar: [
         { alan: 'urun_tipi_adi', baslik: WebDil.t("Ürün Tipi") },
-        { alan: 'toplam_adet', baslik: WebDil.t("Satılan Adet") },
+        { alan: 'toplam_adet', baslik: WebDil.t("Net Adet") },
         { alan: 'toplam_ciro', baslik: WebDil.t("Ciro"), tl: true },
         { alan: 'ciro_payi', baslik: WebDil.t("Ciro Payı (%)") },
-        { alan: 'brut_kar', baslik: WebDil.t("Brüt Kâr"), tl: true }
+        { alan: 'brut_kar', baslik: WebDil.t("Brüt Kâr"), tl: true },
+        EKSIK
       ]
     },
     'personel-performans': {
@@ -296,10 +310,11 @@
         { alan: 'personel', baslik: WebDil.t("Personel") },
         { alan: 'rol', baslik: WebDil.t("Rol") },
         { alan: 'satis_adedi', baslik: WebDil.t("Satış Adedi") },
-        { alan: 'toplam_ciro', baslik: WebDil.t("İade Öncesi Ciro"), tl: true },
+        { alan: 'toplam_ciro', baslik: WebDil.t("Ciro"), tl: true },
         { alan: 'ortalama_sepet', baslik: WebDil.t("Ortalama Sepet"), tl: true },
         { alan: 'sepet_kalem', baslik: WebDil.t("Sepet Başına Ürün") },
-        { alan: 'brut_kar', baslik: WebDil.t("İade Öncesi Brüt Kâr"), tl: true },
+        { alan: 'brut_kar', baslik: WebDil.t("Brüt Kâr"), tl: true },
+        EKSIK,
         { alan: 'oneri_adedi', baslik: WebDil.t("Öneriden Satılan") },
         { alan: 'oneri_cirosu', baslik: WebDil.t("Öneri Cirosu"), tl: true }
       ]
@@ -339,7 +354,7 @@
       const temiz = Object.is(deger, -0) || Math.abs(deger) < 1e-9 ? 0 : deger;
       return UI.esc(temiz.toLocaleString(WebDil.yerel, { maximumFractionDigits: 2 }));
     }
-    if (deger === 'Hiç satılmadı' || deger === 'Belirtilmemiş') return UI.esc(WebDil.t(deger));
+    if (['Hiç satılmadı', 'Belirtilmemiş', 'Maliyeti eksik'].includes(deger)) return UI.esc(WebDil.t(deger));
     const tarihAlani = /(?:tarih|skt|son_satis|son_alim)/.test(kolon.alan);
     return UI.esc(tarihAlani && WebDil.dil === 'en' ? UI.tarih(deger) : deger ?? '-');
   }

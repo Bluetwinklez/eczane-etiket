@@ -20,7 +20,7 @@
   const TABLO = {
     gunluk: [
       ['tarih', 'Tarih'], ['satis_adedi', 'Satış', 'adet'], ['brut_hasilat', 'Brüt hasılat'], ['iade_tutari', 'İade'],
-      ['net_hasilat', 'Net hasılat'], ['maliyet', 'Maliyet'], ['brut_kar', 'Brüt kâr'], ['gider', 'Gider'], ['net_kar', 'Net kâr']
+      ['net_hasilat', 'Net hasılat'], ['maliyet', 'Maliyet'], ['brut_kar', 'Brüt kâr'], ['gider', 'Gider'], ['net_kar', 'Net kâr'], ['maliyeti_eksik', 'Maliyeti eksik satış', 'adet']
     ],
     faturalar: [
       ['tarih', 'Tarih'], ['tur', 'Tür', 'metin'], ['firma_adi', 'Firma', 'metin'], ['belge_no', 'Belge no', 'metin'],
@@ -98,7 +98,7 @@
     const satir = (etiket, deger, kalin) => `<tr${kalin ? ' style="font-weight:600"' : ''}><td>${etiket}</td><td class="num">${UI.tl(deger)}</td></tr>`;
     return `
       <div class="stat-row">
-        <div class="stat-tile c-mint"><div class="label">Net hasılat</div><div class="value">${UI.tl(o.net_hasilat)}</div></div>
+        <div class="stat-tile c-mint"><div class="label">Net hasılat (ciro)</div><div class="value">${UI.tl(o.net_hasilat)}</div></div>
         <div class="stat-tile c-rose"><div class="label">İşletme gideri</div><div class="value">${UI.tl(o.isletme_giderleri)}</div></div>
         <div class="stat-tile c-lilac"><div class="label">Net kâr (${UI.yuzde(o.net_marj)})</div><div class="value">${UI.tl(o.net_kar)}</div></div>
         <div class="stat-tile c-amber"><div class="label">Alış faturaları</div><div class="value">${UI.tl(o.alis_faturalari)}</div></div>
@@ -107,8 +107,9 @@
         <div class="card"><h3>Kazanç</h3><table><tbody>
           ${satir('Brüt hasılat (' + o.satis_adedi + ' satış)', o.brut_hasilat)}
           ${satir('− Müşteri iadeleri (' + o.iade_adedi + ')', o.iade_tutari)}
-          ${satir('Net hasılat', o.net_hasilat, true)}
+          ${satir('Net hasılat (ciro)', o.net_hasilat, true)}
           ${satir('− Satılan malın maliyeti', o.maliyet)}
+          ${o.maliyeti_eksik ? satir('Maliyeti eksik ' + o.maliyeti_eksik + ' satışın cirosu (kâra katılmadı)', o.maliyetsiz_ciro) : ''}
           ${satir('Brüt kâr (' + UI.yuzde(o.brut_marj) + ')', o.brut_kar, true)}
           ${satir('− İşletme giderleri', o.isletme_giderleri)}
           ${satir('Net kâr', o.net_kar, true)}

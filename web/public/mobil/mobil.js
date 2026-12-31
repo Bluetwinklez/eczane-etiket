@@ -572,8 +572,14 @@
     const sonuclar = await kuyruguBosalt();
     const kalan = kuyrukOku().find((x) => x.id === id);
     if (kalan) toast(kalan.hata || 'Kayıt cihazda saklandı; bağlantı geldiğinde tekrar gönderilecek');
-    return kalan ? { kuyrukta: true, ret: kuyrukReddi(kalan) ? kalan.hata : undefined } : (sonuclar?.get(id) || {});
+    return kalan ? { kuyrukta: true, id } : (sonuclar?.get(id) || {});
   }
+  // Açık "kuyruğa alındı" penceresi sunucunun yanıtını buradan öğrenir. ret: kayıt reddedildiyse nedeni
+  const kuyrukDurumu = (id) => {
+    const oge = kuyrukOku().find((x) => x.id === id);
+    return oge ? { ret: kuyrukReddi(oge) ? oge.hata : '', yeniKurus: oge.ret?.kod === 'tutar_degisti' ? oge.ret.yeni_tutar_kurus : undefined } : null;
+  };
+  const kuyrukHaberi = (id, yanit) => globalThis.document?.dispatchEvent(new CustomEvent('eczam:kuyruk-yaniti', { detail: { id, yanit } }));
   const kuyrukKaydiSil = async (id) => { await kuyrukKaydet((k) => k.filter((x) => x.id !== id)); kuyrukRozeti(); };
   function aktifKuyrukOgesiMi(oge) {
     const u = oturum.kullanici;
@@ -604,12 +610,14 @@
           if (oge.url === '/api/satislar' && yanit?.kasa_kapali) kapanisSonrasi.push(Number(yanit.toplam_tutar) || 0);
           await kuyrukKaydet((k) => k.filter((x) => x.id !== oge.id));
           gonderilen++;
+          kuyrukHaberi(oge.id, yanit);
         } catch (e) {
           await kuyrukKaydet((k) => k.map((x) => x.id === oge.id ? {
             ...x, hata: e.message, sonDeneme: Date.now(), yeniden: Boolean(e.cevrimdisi || e.durum === 401 || e.durum === 429 || e.durum >= 500),
             sunucuHatasi: e.durum >= 500 || undefined,
             ret: e.kod ? { kod: e.kod, ayni: e.data?.ayni, iptal: e.data?.iptal, satis: e.data?.satis, yeni_tutar_kurus: e.data?.yeni_tutar_kurus } : undefined
           } : x));
+          kuyrukHaberi(oge.id);
           if (!kuyrukReddi(oge) && kuyrukOku().some((x) => x.id === oge.id && kuyrukReddi(x))) yeniRet++;
           if (e.cevrimdisi || !oturum.kullanici || e.durum === 429 || e.durum >= 500) break;
         }
@@ -1489,7 +1497,7 @@
     if (!once && !simdi) return 'Henüz satış yok';
     return `${f >= 0 ? '+' : '−'}${tl(Math.abs(f))} ${f >= 0 ? 'fazla' : 'az'}, ${FARK_METNI[donemAdi]}`;
   }
-  const DONEM_BASLIK = { gun: 'Bugünün satışı', hafta: 'Bu haftanın satışı', ay: 'Bu ayın satışı' };
+  const DONEM_BASLIK = { gun: 'Bugünün cirosu', hafta: 'Son 7 günün cirosu', ay: 'Bu ayın cirosu' };
   // Urun izgarasi kutusu (ana sayfa populer urunler)
   // Urun gorseli yok; kategoriye gore sise rengi degisir (ayni kategori hep ayni renk)
   const siseRenk = (u) => {
@@ -1551,9 +1559,9 @@
       </div>
       <section class="vitrin">
         <div class="vitrin-ust"><h2>${DONEM_BASLIK[donem]}</h2>${donemSecici()}</div>
-        <div class="tutar">${tl(d.toplam)}</div>
-        <div class="fark">${d.adet} satış · ${esc(farkMetni(d.toplam, d.onceki.toplam, d.donem))}</div>
-        ${d.iade > 0 ? `<div class="fark">İade ${tl(d.iade)} · Net ${tl(d.net)}</div>` : ''}
+        <div class="tutar">${tl(d.net)}</div>
+        <div class="fark">${d.adet} satış · ${esc(farkMetni(d.net, d.onceki.net ?? d.onceki.toplam, d.donem))}</div>
+        ${ciroDokumu(d)}
         <a class="vitrin-bag" href="#/satis"><span>Satış ayrıntıları</span>${svg('ileri')}</a>
       </section>
       <nav class="islem-izgara" aria-label="İşlemler">${islemler
@@ -1575,6 +1583,8 @@
       $('.islem-ad', tumu).textContent = ac ? 'Daha az' : 'Tümü';
     };
   }
+  // Ciro = satış − iade; iade varsa ikisi de yazılır
+  const ciroDokumu = (d) => (d.iade > 0 ? `<div class="fark">Satış ${tl(d.toplam)} · İade ${tl(d.iade)}</div>` : '');
   const donemSecici = () => `<div class="donem-sec" role="group" aria-label="Dönem">${[['gun', 'Bugün'], ['hafta', 'Hafta'], ['ay', 'Ay']]
     .map(([k, a]) => `<button type="button" data-donem="${k}" aria-pressed="${donem === k}">${a}</button>`).join('')}</div>`;
   const donemBagla = (yenile) => uyg.querySelectorAll('[data-donem]').forEach((b) => (b.onclick = () => {
@@ -1605,9 +1615,10 @@
       'Stok & Satış',
       'satis',
       `${cevrimdisiNot(d)}
-      <section class="kart bg-mor" aria-label="Satış grafiği">
-        <div class="vitrin-ust"><h2>Toplam satış</h2>${donemSecici()}</div>
-        <div class="tutar" id="g-tutar">${tl(d.toplam)}</div>
+      <section class="kart bg-mor" aria-label="Ciro grafiği">
+        <div class="vitrin-ust"><h2>${DONEM_BASLIK[donem]}</h2>${donemSecici()}</div>
+        <div class="tutar" id="g-tutar">${tl(d.net)}</div>
+        ${ciroDokumu(d)}
         <div class="grafik" id="grafik">${d.seri
           .map(
             (s, i) => `<div class="cubuk-kolon"><button class="cubuk ${i === secili ? 'secili' : ''}" data-i="${i}" aria-label="${esc(s.etiket)}: ${tl(s.toplam)}">
@@ -1629,7 +1640,7 @@
             <div class="fark">${s.fark >= 0 ? '+' : '−'}${tl(Math.abs(s.fark))}</div></div>`
         )
         .join('')}</div>
-      <div class="bolum"><h3>Popüler ürünler</h3></div>
+      <div class="bolum"><h3>Popüler ürünler (son 30 gün)</h3></div>
       ${populer.length ? `<div class="urun-izgara">${populer.map(urunKutu).join('')}</div>` : '<div class="bos-kart">Son 30 günde satış yok</div>'}`,
       { geri: true }
     );
@@ -1849,8 +1860,8 @@
     if (ilac.etken_madde) {
       get(`/api/ilaclar/${ilac.id}/muadiller`).then((muadil) => {
         if (!ayrintilar.isConnected || !muadil.length) return;
-        ayrintilar.insertAdjacentHTML('beforeend', `<h3>Muadiller</h3>${muadil.slice(0, 6)
-          .map((m) => `<div class="satir"><div class="ad">${esc(m.ad)}<small>${tl(m.satis_fiyati)}${m.raf_konumu ? ' · ' + esc(m.raf_konumu) : ''}</small></div><span class="rozet ${m.stok == null ? '' : m.stok > 0 ? 'yesil' : 'kirmizi'}">${stokYazisi(m)}</span></div>`).join('')}`);
+        ayrintilar.insertAdjacentHTML('beforeend', `<h3>Aynı etken madde yazılı ürünler</h3><p class="alt-yazi"><span>Doz ve biçimi karşılaştırın.</span> <span>Muadil değişimi reçete ve hekim kuralına uygun olmalıdır.</span></p>${muadil.slice(0, 6)
+          .map((m) => `<div class="satir"><div class="ad">${esc(m.ad)}<small>${tl(m.satis_fiyati)}${m.raf_konumu ? ' · ' + esc(m.raf_konumu) : ''}</small>${m.engel ? `<small><b>${m.engel === 'geri_cagirma' ? 'Geri çağrılan parti: ayırın, satmayın' : 'Yalnız tarihi geçmiş kutu var: satmayın'}</b></small>` : ''}</div><span class="rozet ${m.stok == null ? '' : m.stok > 0 && !m.engel ? 'yesil' : 'kirmizi'}">${stokYazisi(m)}</span></div>`).join('')}`);
       }).catch(() => {});
     }
     rehberYukle(ilac, perde);
@@ -2520,7 +2531,7 @@
           else if (r.eksik) yanit = 'Bazı tutarlar eksik veya gösterilemiyor. Faturaları açıp toplamları kontrol edin.';
           else yanit = 'Bu tutar alış faturalarının toplamı. Ödenmemiş borcu görmek için “Hangi depoya ne kadar borcum var?” diye sorun.';
         } else if (r.tur === 'stok') yanit = 'Kritik stok, miktarı belirlenen eşiğe düşen ürünleri gösterir. Listeden hangi ürünlerin azaldığını görebilirsiniz.';
-        else yanit = 'Ciro, bu rapora giren satışların toplamıdır. Tahmini kâr hesaplanırken ürün maliyeti düşülür.';
+        else yanit = 'Ciro, bu rapora giren satışlardan iadeler düşülmüş tutardır. Tahmini kâr hesaplanırken ürün maliyeti de düşülür.';
         return { metin: yanit, rapor: r };
       }
       if (niyet.urun) {
@@ -3247,7 +3258,7 @@
   });
   const oturumHazir = [];
   let sonHazirOturum;
-  const cekirdekYardimcilari = { gorunurYoklama, $, esc, tl, svg, get, post, put, katalogdaAra, mobilSatis, mobilIslemKimligi, turkiyeGunu, kuyrukKaydiSil, katalogKampanyalari: () => window.EczamKatalog.kampanyalar(katalogSahibi()).catch(() => null), katalogUrunu: (id) => window.EczamKatalog.urun(katalogSahibi(), id).catch(() => null), kapanisUyarisi, kuyruklaGonder, toast, toastYeri, sayfaAc, cerceve, hataKutusu, cevrimdisiNot, oturum, oturumTemizle, oturumHazir, oturumuKapat, oturumBitti, yarimIsler, sunucuErisiminiDogrula, bagliKurulumMu: () => Boolean(bagliKurulum), sunucuBagliMi: () => Boolean(cevrimiciMi && sunucuYanitVerdi), uyg, urunKarti, barkodCoz, kameraBaslat, yerelTarayici, paylasimVar, paylas, metniKopyala, vurgula, titre, geriDurak, whatsAppAc, yerel, yerelYaz, ekranTemizle, ekranGuncelligi, karekodMenuAcik };
+  const cekirdekYardimcilari = { gorunurYoklama, $, esc, tl, svg, get, post, put, katalogdaAra, mobilSatis, mobilIslemKimligi, turkiyeGunu, kuyrukKaydiSil, kuyrukDurumu, katalogKampanyalari: () => window.EczamKatalog.kampanyalar(katalogSahibi()).catch(() => null), katalogUrunu: (id) => window.EczamKatalog.urun(katalogSahibi(), id).catch(() => null), kapanisUyarisi, kuyruklaGonder, toast, toastYeri, sayfaAc, cerceve, hataKutusu, cevrimdisiNot, oturum, oturumTemizle, oturumHazir, oturumuKapat, oturumBitti, yarimIsler, sunucuErisiminiDogrula, bagliKurulumMu: () => Boolean(bagliKurulum), sunucuBagliMi: () => Boolean(cevrimiciMi && sunucuYanitVerdi), uyg, urunKarti, barkodCoz, kameraBaslat, yerelTarayici, paylasimVar, paylas, metniKopyala, vurgula, titre, geriDurak, whatsAppAc, yerel, yerelYaz, ekranTemizle, ekranGuncelligi, karekodMenuAcik };
   if (typeof window.EczamEklenti === 'function') Object.assign(EKRANLAR, window.EczamEklenti(cekirdekYardimcilari));
   // Faturalar sekmesi (faturalar.js)
   if (typeof window.EczamFaturalar === 'function') Object.assign(EKRANLAR, window.EczamFaturalar(cekirdekYardimcilari));

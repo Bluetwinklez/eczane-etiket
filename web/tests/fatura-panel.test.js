@@ -130,6 +130,21 @@ test('eksik veriler sıfır uydurulmaz; eczacı yedek verisinde de onaysız belg
   assert.equal(kartBul(p2, 'toplam_kdv').hedef.sekme, 'liste', 'eczacıda KDV kartı liste açar');
 });
 
+test('yalnız dövizli kayıt varken panel tutarı TL diye yazmaz', () => {
+  const eur = (tutar) => [{ para_birimi: 'EUR', tutar }];
+  const kartlar = FP.kartlariKur({
+    rapor: null, ayOzet: null, bugunOzet: { kesinlesmis_alis: { para_birimleri: [{ para_birimi: 'EUR', toplam: 75, adet: 1 }] } },
+    vade: { toplamlar: eur(422), gecikmisToplamlar: eur(120) }, bugun: '2026-08-20', admin: false
+  });
+  const yazilar = Object.values(kartlar).filter(Array.isArray).flat().map((k) => String(k.deger));
+  for (const tutar of ['422,00', '120,00', '75,00']) {
+    const yazi = yazilar.find((y) => y.includes(tutar));
+    assert.ok(yazi, `${tutar} panelde yok: ${yazilar.join(' | ')}`);
+    assert.match(yazi, /EUR|€/);
+    assert.doesNotMatch(yazi, /TL|₺/);
+  }
+});
+
 test('ortak rapor sorgusu ve sekme filtreleri tutarlı çalışır', () => {
   assert.equal(FP.raporSorgusu({ suzgec: 'bu_ay' }).toString(), 'suzgec=bu_ay');
   assert.equal(FP.raporSorgusu({ suzgec: 'ay', ay: '2026-08', canli: true }).toString(), 'ay=2026-08&canli=1');

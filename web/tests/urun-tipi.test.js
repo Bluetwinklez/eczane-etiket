@@ -85,8 +85,8 @@ test('urun tipi raporu iadeyi urun kar raporu gibi duser ve kurusa yuvarlar', as
   }
 });
 
-test('personel performans raporu tutarlarin iade oncesi oldugunu yazar', async () => {
+test('personel performans raporu ciro ve kari iadeler dusulmus tek kuralla yazar', async () => {
   const csv = (await admin.get('/api/raporlar/personel-performans?format=csv')).data;
-  assert.match(csv, /İade Öncesi Ciro \(TL\)/);
-  assert.match(csv, /İade Öncesi Brüt Kâr \(TL\)/);
+  assert.match(csv, /;Ciro \(TL\);/);
+  assert.match(csv, /;Brüt Kâr \(TL\);Maliyeti Eksik Satış;/);
 });

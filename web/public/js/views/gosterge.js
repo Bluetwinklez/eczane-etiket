@@ -17,9 +17,9 @@
 
   function saatlikSatis(saatler) {
     if (!Array.isArray(saatler)) return ozetBos('Saatlik satış bilgisi yüklenemedi.');
-    if (!saatler.some((s) => s.adet)) return ozetBos('Bugün henüz satış kaydı yok.');
+    if (!saatler.some((s) => s.adet || s.toplam)) return ozetBos('Bugün henüz satış kaydı yok.');
     const maks = Math.max(1, ...saatler.map((s) => s.toplam));
-    return `<ol class="ozet-saatler" aria-label="Saatlere göre satış tutarı">
+    return `<ol class="ozet-saatler" aria-label="Saatlere göre ciro">
       ${saatler.map(({ saat, toplam, adet }) => {
         const etiket = String(saat).padStart(2, '0') + ':00';
         const bilgi = `${etiket} · ${UI.tl(toplam)} · ${ozetSayi(adet)} satış`;
@@ -41,7 +41,7 @@
     return `<ul class="operasyon-liste ozet-tahsilat">${dagilim.map(([tip, tutar]) => `<li>
       <span>${esc(adlar[tip] || tip)}</span><strong>${UI.tl(tutar)}</strong>
       <span class="ozet-tahsilat-cizgi" aria-hidden="true"><span style="width:${Math.abs(tutar) / toplam * 100}%"></span></span>
-    </li>`).join('')}</ul>`;
+    </li>`).join('')}</ul><p class="form-ipucu">Bugünkü satışların tutarıdır; iadeler düşülmemiştir.</p>`;
   }
 
   function stokUyarilari(uyarilar) {

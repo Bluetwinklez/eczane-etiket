@@ -3,7 +3,7 @@
 // listesinde değildir ve dış hizmete verilmez (pencere.js geçmişten de ayıklar).
 const { db } = require('../db');
 const { iptalsizSatis, iptalsizIade } = require('../satisIptali');
-const { netCiro } = require('../netCiro');
+const { ciroKalemleri } = require('../netCiro');
 const { veresiyeAlacagi } = require('../cari');
 const { yerelGun, sqlDizinliYerelGunAraligi } = require('../zaman');
 const kasa = require('../routes/kasaKapanislari');
@@ -32,7 +32,8 @@ const iptalOzeti = korsa((user, girdi) => {
   return { adet, tutar: yuvarla(tutar) };
 });
 
-// Bölünmüş ödeme nakit ve karta dağıtılır; hediye çeki ve sigorta payı ayrı satırdır. Satırların toplamı ciroya eşittir.
+// Bölünmüş ödeme nakit ve karta dağıtılır; hediye çeki ve sigorta payı ayrı satırdır. Satış tutarıdır, iadeler
+// düşülmez (hangi ödemenin geri verildiği pos ve kasa rakamındadır): yanıt bunu yazar.
 const odemeDagilimi = korsa((user, girdi) => {
   const { bit, params } = gunler(girdi);
   const toplam = new Map();
@@ -66,12 +67,12 @@ function stokDegeri(user) {
 
 const alacakToplami = (user) => ({ toplam: veresiyeAlacagi(user.sube_id) });
 
-// Dönemde en az bir kez satılmış ürünler arasında; hiç satılmayanlar Stok Analizi ekranındadır.
+// Dönemde satılmış (hepsi iade edilmemiş) ürünler arasında; hiç satılmayanlar Stok Analizi ekranındadır.
 function enAzSatanlar(user, girdi) {
-  const satirlar = db.prepare(`SELECT sk.ilac_adi AS ad, SUM(sk.adet) AS adet, ROUND(SUM(${netCiro()}), 2) AS tutar, MIN(SUM(sk.adet)) OVER () AS en_az
-    FROM satis_kalemleri sk JOIN satislar sa ON sa.id = sk.satis_id
-    WHERE ${iptalsizSatis('sa')} AND sa.sube_id = ? AND ${sqlDizinliYerelGunAraligi('sa.tarih')} GROUP BY sk.ilac_id ORDER BY adet, tutar, sk.ilac_adi`)
-    .all(user.sube_id, ...gunler(girdi).params);
+  const donemde = (t) => `${t}.sube_id = ? AND ${sqlDizinliYerelGunAraligi(`${t}.tarih`)}`;
+  const donem = [user.sube_id, ...gunler(girdi).params];
+  const satirlar = db.prepare(`SELECT MAX(ilac_adi) AS ad, SUM(adet) AS adet, ROUND(SUM(ciro), 2) AS tutar, MIN(SUM(adet)) OVER () AS en_az
+    FROM (${ciroKalemleri(donemde('sa'), donemde('i'))}) GROUP BY ilac_id HAVING SUM(adet) > 0 ORDER BY adet, tutar, ad`).all(...donem, ...donem);
   return { en_az: satirlar[0]?.en_az ?? null, esit: satirlar.filter((r) => r.adet === r.en_az).length,
     satirlar: satirlar.slice(0, 5).map(({ ad, adet, tutar }) => ({ ad, adet, tutar })) };
 }

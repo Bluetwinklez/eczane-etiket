@@ -40,11 +40,11 @@
   // Otomatik stok girişinde katalogdaki alış fiyatı eski kaldıysa tek cümle; kalmadıysa boş metin
   const fiyatKaldi = (f) => (f?.alis_fiyati_bekleyen?.length ? `${f.alis_fiyati_bekleyen.length} ürünün katalogdaki alış fiyatı değişmedi` : '');
 
-  function listeSatiri(f, { esc, tl, tarih, sayfaUrl, odemeRozeti, bekleyen = false }) {
+  function listeSatiri(f, { esc, tl, para = (n) => tl(n), tarih, sayfaUrl, odemeRozeti, bekleyen = false }) {
     const asilId = mukerrerFaturaId(f);
     if (asilId) return `<div class="ft-fatura-oge"><div class="satir"><div class="ad">Mükerrer belge<small>${esc(belgeGunu(f, tarih))}</small></div><span class="rozet sari">Mükerrer</span></div>
       <button type="button" class="hap" data-ft-asli="${esc(asilId)}">Mevcut faturayı aç (#${esc(asilId)})</button></div>`;
-    const ozet = [f.durum === 'okunuyor' ? '' : `${esc(f.kalem_sayisi)} kalem`, f.toplam != null ? `${f.belge_tipi === 'iade' ? '−' : ''}${esc(tl(f.toplam))}` : ''].filter(Boolean).join(' · ');
+    const ozet = [f.durum === 'okunuyor' ? '' : `${esc(f.kalem_sayisi)} kalem`, f.toplam != null ? `${f.belge_tipi === 'iade' ? '−' : ''}${esc(para(f.toplam, f.para_birimi))}` : ''].filter(Boolean).join(' · ');
     return `<div class="ft-fatura-oge"><div class="satir"${f.sayfa_sayisi ? ` data-fatura="${esc(f.id)}" role="button" tabindex="0" style="cursor:pointer"` : ''}>${f.sayfa_sayisi ? `<img class="ft-kucuk" src="${esc(sayfaUrl(f, 1))}" alt="" loading="lazy" />` : ''}<div class="ad">${esc(f.tedarikci_ad || 'Fatura')}${f.fatura_no ? ` <small class="ft-no">${esc(f.fatura_no)}</small>` : ''}<small>${esc(belgeGunu(f, tarih))}${ozet ? ` · <span class="tek">${ozet}</span>` : ''}${f.mal_kabul_id ? ' · stokta' : ''}${f.hafiza_kalem ? ` · <span class="ft-hafiza" title="Bu tedarikçinin önceki faturasında elle bağlanan ürünler kendiliğinden bağlandı">${esc(f.hafiza_kalem)} ürün önceki faturadan</span>` : ''}</small>${stokNedeni(f) ? `<small data-stok-notu>${esc(stokNedeni(f))}</small>` : ''}</div>${f.belge_tipi === 'iade' ? '<span class="rozet sari ft-iade" title="İade faturası: stoğa alınmaz, toplamdan düşer">İade</span> ' : ''}${f.belge_tipi === 'fiyat_farki' ? '<span class="rozet ft-fiyat-farki" title="Fiyat farkı faturası: mal gelmez, stoğa alınmaz">Fiyat farkı</span> ' : ''}<span class="rozet">${esc(FATURA_DURUM[f.durum] || f.durum)}</span>${odemeRozeti(f)}</div>
       ${!f.kalem_sayisi && f.okuma_notu ? `<p class="alt-yazi ft-okuma-notu">${esc(f.okuma_notu)}</p>` : ''}
       ${f.kalem_sayisi > 0 || bekleyen ? `<button type="button" class="hap" data-ft-kalem="${esc(f.id)}" aria-label="${esc(f.fatura_no || f.tedarikci_ad || 'Fatura')} kalemlerini incele">Kalemleri incele</button>` : ''}</div>`;

@@ -174,7 +174,7 @@ function kontrolListesi(fatura, kalemler, { ortaklar = null } = {}) {
     // KDV hariç toplam boş ve öbür tutarlar da göstermiyorsa stok maliyetinin iskontolu olup olmadığı bilinemez
     const iskontoBelirsiz = !sorun && iskonto > 0n && fatura.kaynak !== 'xml' && kurus(fatura.kdv_haric) === null && iskontoKonumu(fatura, kalemler) === null;
     if (iskontoBelirsiz) {
-      detay.push(`Toplam iskonto ${trSayi(para(iskonto))} TL. Satır tutarları iskontodan önce mi sonra mı yazılmış, faturadaki toplamlardan anlaşılmıyor.`);
+      detay.push(`Toplam iskonto ${trSayi(para(iskonto))} ${fatura.para_birimi && fatura.para_birimi !== 'TRY' ? fatura.para_birimi : 'TL'}. Satır tutarları iskontodan önce mi sonra mı yazılmış, faturadaki toplamlardan anlaşılmıyor.`);
       kurallar.push(kural('TOPLAM_ISKONTO_BELIRSIZ', 'kritik', detay[detay.length - 1]));
       sorun = true;
     }

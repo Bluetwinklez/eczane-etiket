@@ -1,6 +1,6 @@
 // Gun sonu ozeti: gunun cirosu, kar, kasa kirilimi, en cok satanlar ve dikkat gerektiren isler.
 // Ayarlanan saatte e-postayla gonderilir (SMTP ayarli degilse "simule" olarak kaydedilir).
-const { iptalsizSatis } = require('./satisIptali');
+const { ciroFisleri, ciroKalemleri } = require('./netCiro');
 const { db, ayarOku, ayarYaz } = require('./db');
 const { arkaIs } = require('./yazmaKilidi');
 const { yerelSimdi, yerelGunUtcBaslangic, yerelGunUtcAraligi, sqlSaatFarki } = require('./zaman');
@@ -9,7 +9,7 @@ const { smtpYapilandirilmisMi } = require('./bildirim');
 const AYAR = 'gun_sonu_eposta';
 const VARSAYILAN = { aktif: false, adres: '', saat: '21:00', son_gonderim: null, son_durum: null };
 const y2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
-const tl = (n) => `${y2(n).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} TL`;
+const tl = (n) => `${(y2(n) || 0).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} TL`;
 const esc = (s) => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 function ayarlariOku() {
@@ -35,19 +35,19 @@ function ozetOlustur(subeId, tarih) {
   const { bas: gunBas, bit: gunBit } = yerelGunUtcAraligi(tarih);
   // İşaretli ISO yılları SQLite'ın dört haneli zaman damgalarıyla sıralanamaz.
   const dizinli = !dunBas.startsWith('-') && !gunBit.startsWith('+');
-  const dunKosulu = dizinli ? 'tarih >= ? AND tarih < ?' : "date(tarih, ?) = date(?, '-1 day')";
-  const gunKosulu = dizinli ? 'sa.tarih >= ? AND sa.tarih < ?' : 'date(sa.tarih, ?) = ?';
-  const dunParametreleri = dizinli ? [dunBas, gunBas] : [sqlSaatFarki(), tarih];
-  const gunParametreleri = dizinli ? [gunBas, gunBit] : [sqlSaatFarki(), tarih];
+  const dunde = (t) => `${t}.sube_id = ? AND ${dizinli ? `${t}.tarih >= ? AND ${t}.tarih < ?` : `date(${t}.tarih, ?) = date(?, '-1 day')`}`;
+  const gunde = (t) => `${t}.sube_id = ? AND ${dizinli ? `${t}.tarih >= ? AND ${t}.tarih < ?` : `date(${t}.tarih, ?) = ?`}`;
+  const dunParametreleri = [subeId, ...(dizinli ? [dunBas, gunBas] : [sqlSaatFarki(), tarih])];
+  const gunParametreleri = [subeId, ...(dizinli ? [gunBas, gunBit] : [sqlSaatFarki(), tarih])];
   const dun = db
-    .prepare(`SELECT COALESCE(SUM(toplam_tutar), 0) AS ciro FROM satislar WHERE sube_id = ? AND ${iptalsizSatis()} AND ${dunKosulu}`)
-    .get(subeId, ...dunParametreleri).ciro;
+    .prepare(`SELECT COALESCE(SUM(ciro), 0) AS ciro FROM (${ciroFisleri(dunde('sa'), dunde('i'))})`)
+    .get(...dunParametreleri, ...dunParametreleri).ciro;
   const enCok = db
     .prepare(
-      `SELECT sk.ilac_adi AS ad, SUM(sk.adet) AS adet, ROUND(SUM(${require('./netCiro').netCiro('sk')}), 2) AS tutar FROM satis_kalemleri sk JOIN satislar sa ON sa.id = sk.satis_id
-       WHERE sa.sube_id = ? AND ${iptalsizSatis('sa')} AND ${gunKosulu} GROUP BY sk.ilac_id ORDER BY adet DESC, tutar DESC LIMIT 5`
+      `SELECT MAX(ilac_adi) AS ad, SUM(adet) AS adet, ROUND(SUM(ciro), 2) AS tutar FROM (${ciroKalemleri(gunde('sa'), gunde('i'))})
+       GROUP BY ilac_id HAVING SUM(adet) > 0 ORDER BY adet DESC, tutar DESC LIMIT 5`
     )
-    .all(subeId, ...gunParametreleri);
+    .all(...gunParametreleri, ...gunParametreleri);
   const { ogeler: dikkat } = bildirimOgeleri({ sube_id: subeId, rol: 'admin' }, { yalnizUyarilar: true });
   return {
     tarih,
@@ -60,6 +60,7 @@ function ozetOlustur(subeId, tarih) {
     brut_marj: m.brut_marj,
     giderler: m.isletme_giderleri,
     net_kar: m.net_kar,
+    maliyeti_eksik: m.maliyeti_eksik,
     dun_ciro: y2(dun),
     kasa: { nakit: y2(kasa.nakit), kart: y2(kasa.kart), sgk: y2(kasa.sgk), veresiye: y2(kasa.veresiye), veresiye_nakit_iade: y2(kasa.veresiye_nakit_iade), tahsilat: y2(kasa.tahsilat), tahsilat_havale: y2(kasa.tahsilat_havale), tahsilat_cek: y2(kasa.tahsilat_cek), beklenen_nakit: beklenenNakit },
     en_cok_satanlar: enCok,
@@ -69,15 +70,17 @@ function ozetOlustur(subeId, tarih) {
 
 function epostaIcerigi(o) {
   const tarihTr = o.tarih.split('-').reverse().join('.');
-  const degisim = o.dun_ciro > 0 ? Math.round(((o.brut_hasilat - o.dun_ciro) / o.dun_ciro) * 1000) / 10 : null;
+  const degisim = o.dun_ciro > 0 ? Math.round(((o.net_hasilat - o.dun_ciro) / o.dun_ciro) * 1000) / 10 : null;
   const konu = `Eczam gün sonu ${tarihTr}${o.sube ? ' · ' + o.sube : ''}: ${tl(o.net_hasilat)} hasılat, ${o.satis_adedi} satış`;
+  const eksik = o.maliyeti_eksik ? `Maliyeti eksik ${o.maliyeti_eksik} satış kâra katılmadı` : '';
   const satirlar = [
     `${o.sube || 'Eczane'} — ${tarihTr} gün sonu özeti`,
     '',
     `Satış: ${o.satis_adedi} adet`,
-    `Hasılat: ${tl(o.brut_hasilat)}${degisim != null ? ` (düne göre ${degisim > 0 ? '+' : ''}${degisim.toLocaleString('tr-TR')}%)` : ''}`,
-    `İade: ${tl(o.iade_tutari)}  ·  Net hasılat: ${tl(o.net_hasilat)}`,
+    `Satış tutarı: ${tl(o.brut_hasilat)}  ·  İade: ${tl(o.iade_tutari)}`,
+    `Net hasılat (ciro): ${tl(o.net_hasilat)}${degisim != null ? ` (düne göre ${degisim > 0 ? '+' : ''}${degisim.toLocaleString('tr-TR')}%)` : ''}`,
     `Brüt kâr: ${tl(o.brut_kar)} (%${o.brut_marj.toLocaleString('tr-TR')})  ·  Gider: ${tl(o.giderler)}  ·  Net kâr: ${tl(o.net_kar)}`,
+    ...(eksik ? [eksik] : []),
     `Kasa: nakit (giriş-çıkış hariç) ${tl(o.kasa.nakit)}, kart ${tl(o.kasa.kart)}, SGK ${tl(o.kasa.sgk)}, veresiye ${tl(o.kasa.veresiye)}${o.kasa.veresiye_nakit_iade ? ' (iadede verilen nakit dahil)' : ''}, tahsilat ${tl(o.kasa.tahsilat)}${o.kasa.tahsilat_havale ? ` (havale/EFT ${tl(o.kasa.tahsilat_havale)}, kasaya girmez)` : ''}${o.kasa.tahsilat_cek ? ` (çek/senet ${tl(o.kasa.tahsilat_cek)}, kasaya girmez)` : ''}`,
     `Çekmecede beklenen nakit: ${tl(o.kasa.beklenen_nakit)}`,
     '',
@@ -92,11 +95,11 @@ function epostaIcerigi(o) {
     <p style="margin:0 0 12px;color:#555">Gün sonu özeti</p>
     <table cellpadding="6" style="border-collapse:collapse">
       <tr><td>Satış</td><td><b>${o.satis_adedi}</b></td></tr>
-      <tr><td>Hasılat</td><td><b>${esc(tl(o.brut_hasilat))}</b>${degisim != null ? ` <span style="color:${degisim >= 0 ? '#187a34' : '#b42318'}">(düne göre ${degisim > 0 ? '+' : ''}${esc(degisim.toLocaleString('tr-TR'))}%)</span>` : ''}</td></tr>
+      <tr><td>Satış tutarı</td><td>${esc(tl(o.brut_hasilat))}</td></tr>
       <tr><td>İade</td><td>${esc(tl(o.iade_tutari))}</td></tr>
-      <tr><td>Net hasılat</td><td><b>${esc(tl(o.net_hasilat))}</b></td></tr>
+      <tr><td>Net hasılat (ciro)</td><td><b>${esc(tl(o.net_hasilat))}</b>${degisim != null ? ` <span style="color:${degisim >= 0 ? '#187a34' : '#b42318'}">(düne göre ${degisim > 0 ? '+' : ''}${esc(degisim.toLocaleString('tr-TR'))}%)</span>` : ''}</td></tr>
       <tr><td>Brüt kâr</td><td>${esc(tl(o.brut_kar))} (%${esc(o.brut_marj.toLocaleString('tr-TR'))})</td></tr>
-      <tr><td>Gider / Net kâr</td><td>${esc(tl(o.giderler))} / <b>${esc(tl(o.net_kar))}</b></td></tr>
+      <tr><td>Gider / Net kâr</td><td>${esc(tl(o.giderler))} / <b>${esc(tl(o.net_kar))}</b>${eksik ? `<br>${esc(eksik)}` : ''}</td></tr>
       <tr><td>Kasa</td><td>Nakit (giriş-çıkış hariç) ${esc(tl(o.kasa.nakit))} · Kart ${esc(tl(o.kasa.kart))} · SGK ${esc(tl(o.kasa.sgk))} · Veresiye ${esc(tl(o.kasa.veresiye))}${o.kasa.veresiye_nakit_iade ? ' (iadede verilen nakit dahil)' : ''}${o.kasa.tahsilat_havale ? ` · Havale/EFT tahsilat ${esc(tl(o.kasa.tahsilat_havale))}` : ''}${o.kasa.tahsilat_cek ? ` · Çek/senet tahsilat ${esc(tl(o.kasa.tahsilat_cek))}` : ''}</td></tr>
       <tr><td>Çekmecede beklenen nakit</td><td><b>${esc(tl(o.kasa.beklenen_nakit))}</b></td></tr>
     </table>

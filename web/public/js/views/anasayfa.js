@@ -6,6 +6,7 @@ const AnaSayfaView = (() => {
   const ODEME = { nakit: 'Nakit', kredi_karti: 'Kart', sgk: 'SGK', veresiye: 'Veresiye', karma: 'Karma' };
 
   function kisaTl(n) {
+    if (n < 0) return '−' + kisaTl(-n);
     if (n >= 1000) return '₺' + (n / 1000).toLocaleString('tr-TR', { maximumFractionDigits: 1 }) + 'k';
     return '₺' + Math.round(n).toLocaleString('tr-TR');
   }
@@ -32,6 +33,8 @@ const AnaSayfaView = (() => {
 
   function degisim(bugun, dun) {
     if (!dun) return bugun ? '<span class="kpi-fark">dün satış yok</span>' : '<span class="kpi-fark">henüz satış yok</span>';
+    // Dün iadesi satışından çoksa ciro eksidir; yüzde anlamlı olmaz
+    if (dun < 0) return '<span class="kpi-fark">dün iadeler satıştan çok</span>';
     const yuzde = Math.round(((bugun - dun) / dun) * 1000) / 10;
     const yon = yuzde >= 0 ? 'yukari' : 'asagi';
     return `<span class="kpi-fark ${yon}">${Ikon.svg(yon)} %${Math.abs(yuzde).toLocaleString('tr-TR')} <small>düne göre</small></span>`;
@@ -74,10 +77,13 @@ const AnaSayfaView = (() => {
   function trendOlcek(gunluk) {
     const { G, Y, sol, sag, ust, alt } = T;
     const ust_deger = guzelUst(Math.max(...gunluk.map((g) => g.toplam)));
+    // Yalnız iade olan günün cirosu eksidir; eksen o zaman sıfırın altına iner
+    const enAz = Math.min(...gunluk.map((g) => g.toplam));
+    const alt_deger = enAz < 0 ? -guzelUst(-enAz) : 0;
     return {
-      ust_deger,
+      ust_deger, alt_deger,
       x: (i) => sol + (i * (G - sol - sag)) / 6,
-      y: (v) => ust + (1 - v / ust_deger) * (Y - ust - alt)
+      y: (v) => ust + ((ust_deger - v) / (ust_deger - alt_deger)) * (Y - ust - alt)
     };
   }
 
@@ -85,15 +91,14 @@ const AnaSayfaView = (() => {
     const buHafta = gunluk.slice(7);
     const gecenHafta = gunluk.slice(0, 7);
     const { G, Y, sol, sag, ust, alt } = T;
-    const { ust_deger, x, y } = trendOlcek(gunluk);
+    const { ust_deger, alt_deger, x, y } = trendOlcek(gunluk);
     const p1 = buHafta.map((g, i) => [x(i), y(g.toplam)]);
     const p2 = gecenHafta.map((g, i) => [x(i), y(g.toplam)]);
     const yol1 = egriYolu(p1), yol2 = egriYolu(p2);
     const alan = `${yol1} L${x(6)},${y(0)} L${x(0)},${y(0)} Z`;
 
-    const izgara = [0, 0.25, 0.5, 0.75, 1]
-      .map((k) => {
-        const v = ust_deger * k;
+    const izgara = (alt_deger ? [alt_deger, 0, ust_deger] : [0, 0.25, 0.5, 0.75, 1].map((k) => ust_deger * k))
+      .map((v) => {
         return `<line x1="${sol}" x2="${G - sag}" y1="${y(v)}" y2="${y(v)}" class="izgara"/>
           <text x="${sol - 8}" y="${y(v) + 4}" class="eksen-yazi" text-anchor="end">${kisaTl(v)}</text>`;
       })
@@ -202,8 +207,8 @@ const AnaSayfaView = (() => {
       <div class="grafik-kutu" data-grafik="radar">
         <svg viewBox="-40 0 ${B + 80} ${B + 8}" class="grafik-svg radar" role="img" aria-label="Kategorilere göre son 30 gün ve önceki 30 gün ciro">
           ${halkalar}${eksenler}
-          <polygon points="${cokgen(kategoriler.map((k) => k.son_30 / maks))}" class="radar-alan seri-1"/>
-          <polygon points="${cokgen(kategoriler.map((k) => k.onceki_30 / maks))}" class="radar-cizgi seri-2"/>
+          <polygon points="${cokgen(kategoriler.map((k) => Math.max(0, k.son_30) / maks))}" class="radar-alan seri-1"/>
+          <polygon points="${cokgen(kategoriler.map((k) => Math.max(0, k.onceki_30) / maks))}" class="radar-cizgi seri-2"/>
           ${hedefler}
         </svg>
         <div class="grafik-ipucu" hidden></div>
@@ -288,7 +293,8 @@ const AnaSayfaView = (() => {
         <div><h4>SKT ≤90 gün ve miadı geçmiş partiler${o.skt_indirim_toplam > 5 ? ` <small>(${o.skt_indirim_toplam} öneri)</small>` : ''}</h4><ul class="oneri-liste">${skt}</ul></div>
         <div><h4>Bugünün özeti</h4>
           <div class="gun-sonu"><div><span>Ciro</span><b>${UI.tl(gs.ciro)}</b>${farkHtml}</div>
-            ${gs.kar !== undefined ? `<div><span>Tahmini kâr</span><b>${UI.tl(gs.kar)}</b></div>` : ''}
+            ${gs.kar !== undefined ? `<div><span>Tahmini kâr</span><b>${gs.kar === null ? '—' : UI.tl(gs.kar)}</b></div>` : ''}
+            ${gs.maliyeti_eksik ? `<div><span>Maliyeti eksik satış</span><b>${gs.maliyeti_eksik}</b></div>` : ''}
             <div><span>Satış</span><b>${gs.satis_adedi}</b></div></div>
           ${gs.en_cok_satan ? `<p class="oneri-not">En çok satan: <b>${UI.esc(gs.en_cok_satan.ad)}</b> (${gs.en_cok_satan.adet} adet)</p>` : ''}
           ${o.olu_stok.adet ? `<p class="oneri-not">${o.olu_stok.adet} ürün ${o.olu_stok.gun} gündür satılmadı${o.olu_stok.bagli_sermaye !== undefined ? ` · bağlı sermaye <b>${UI.tl(o.olu_stok.bagli_sermaye)}</b>` : ''}</p>` : ''}</div>
@@ -515,7 +521,7 @@ const AnaSayfaView = (() => {
           <span class="kpi-etiket">Bugünkü Ciro</span>
           <span class="kpi-deger">${UI.tl(bugun.toplam)}</span>
           ${degisim(bugun.toplam, dun.toplam)}
-          ${ozet.bugun_iade > 0 ? `<span class="kpi-fark">İade ${UI.tl(ozet.bugun_iade)} · Net ${UI.tl(Math.round((bugun.toplam - ozet.bugun_iade) * 100) / 100)}</span>` : ''}
+          ${ozet.bugun_iade > 0 ? `<span class="kpi-fark">Satış ${UI.tl(Math.round((bugun.toplam + ozet.bugun_iade) * 100) / 100)} · İade ${UI.tl(ozet.bugun_iade)}</span>` : ''}
         </div>
         <div class="kpi">
           <span class="kpi-etiket">Bugünkü Satış</span>

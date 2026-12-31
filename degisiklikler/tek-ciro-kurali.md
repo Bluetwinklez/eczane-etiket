@@ -1,0 +1,4 @@
+<!-- bolum: Ciro ve raporlar -->
+- Ciro artık her ekranda aynı kurala göre hesaplanır: satışlardan iadeler düşülür, iptal edilen satış sayılmaz. İade, alındığı günün cirosundan düşer. Ana sayfa, raporlar, telefon, X raporu ve asistan aynı dönem için aynı tutarı gösterir; asistana "bugünkü net satış nedir" diye sorunca satış, iade ve ciro birlikte yazılır. İadesi olan günlerde bazı ekranlardaki rakam eskisinden düşük görünebilir; satış kayıtlarınız ve kapanmış kasalarınız değişmez.
+- Nakit ve kartla bölünmüş satışın iadesinde ne kadarının nakit, ne kadarının karta geri verileceği iade ekranında ve iade fişinde kuruşu kuruşuna yazılır; indirimli fiş tamamen iade edilince her ürünün cirosu tam 0,00 kalır. Kasa ekranında veresiye satış, tahsilat ve müşteriye verilen nakit iade ayrı satırlarda görünür.
+- Alış fiyatı girilmemiş ürünün satışı artık tam kâr gibi görünmez: kâra katılmaz, raporlarda "Maliyeti eksik satış" olarak sayılır.

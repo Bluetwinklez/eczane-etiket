@@ -1622,6 +1622,13 @@ router.post('/depo/:id/cek', faturaYetki('yukle'), depoSecimi, async (req, res) 
   res.json(yanit);
 });
 
+// Açık liste, başka cihazdan gelen ya da değişen faturayı bu kısa imzadan anlar
+const listeImzasi = (subeId) => db.prepare("SELECT COALESCE(MAX(id), 0) || ':' || COUNT(*) || ':' || COALESCE(SUM(revizyon), 0) AS imza FROM faturalar WHERE sube_id = ?").get(subeId).imza;
+router.get('/son-durum', faturaYetki('goruntule'), (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.json({ imza: listeImzasi(req.user.sube_id) });
+});
+
 router.get('/klasor', faturaYetki('goruntule'), (req, res) => {
   const K = require('../faturaKlasoru');
   const { yol } = K.ayarOku(req.user.sube_id);
@@ -1751,16 +1758,24 @@ function listeSorgusu(subeId, query) {
   if (ODEME_SEKILLERI.includes(odemeSekli)) (kosul.push("COALESCE(odeme_sekli, 'belirsiz') = ?"), p.push(odemeSekli));
   // Ödeme durumu hızlı süzgeçleri: kümeler cari tahsis görünümünden hesaplanır (şube kapsamlı)
   const odemeDurumu = tekDeger(query.odeme_durumu);
+  let kalanlar = null;
   if (OSS.ODEME_DURUM_SUZGECLERI.includes(odemeDurumu)) {
+    kalanlar = OSS.odemeDurumuKalanlari(subeId, odemeDurumu);
     kosul.push('id IN (SELECT value FROM json_each(?))');
-    p.push(JSON.stringify(OSS.odemeDurumuFaturalari(subeId, odemeDurumu)));
+    p.push(JSON.stringify([...kalanlar.keys()]));
   }
   const tedarikci = tekDeger(query.tedarikci).slice(0, 200);
   // Kayıtlı tedarikçi seçildiyse belgede unvanı başka yazılan ama vergi numarası aynı faturalar da gelir
   if (tedarikci) (kosul.push(`(COALESCE(tedarikci_ad, '') = ? OR tedarikci_vkn IN (SELECT vergi_no FROM tedarikciler WHERE firma_adi = ? AND vergi_no <> ''))`), p.push(tedarikci === '—' ? '' : tedarikci, tedarikci));
   const alan = Object.hasOwn(SIRALAMA, tekDeger(query.sirala)) ? tekDeger(query.sirala) : 'tarih';
   const yon = tekDeger(query.yon) === 'artan' ? 'ASC' : 'DESC';
-  return { where: kosul.join(' AND '), p, alan: SIRALAMA[alan], yon, sira: `${SIRALAMA[alan]} ${yon}, id ${yon}` };
+  return { kalanlar, where: kosul.join(' AND '), p, alan: SIRALAMA[alan], yon, sira: `${SIRALAMA[alan]} ${yon}, id ${yon}` };
+}
+
+// Ödeme süzgeciyle gelen satır belge tutarının yanında kalan borcu da taşır (belgenin para biriminde)
+function kalanEkle(f, kalanlar) {
+  const k = kalanlar?.get(f.id);
+  return k ? { ...f, kalan: Number(k.kalan_kurus) / 100, kalan_para_birimi: k.para_birimi, borca_islendi: k.borca_islendi } : f;
 }
 
 // Liste en fazla 500 satir; telefon son faturalar icin ?limit=10 ister (500 satir cekip atmasin)
@@ -1775,7 +1790,7 @@ const LISTE_ALANLARI = `id, kaynak, klasorden, epostadan, okuyan, durum, ${MUKER
               tedarikci_ad, fatura_no, tarih, vade_tarihi, kdv_haric, kdv, toplam, para_birimi, sayfa_sayisi, olusturma,
               favori, etiketler, notlar, COALESCE(odeme_sekli, 'belirsiz') AS odeme_sekli, odeme_sekli_kaynak`;
 function faturalariListele(subeId, query) {
-  const { where, p, sira } = listeSorgusu(subeId, query);
+  const { where, p, sira, kalanlar } = listeSorgusu(subeId, query);
   return db
     .prepare(
       `SELECT ${LISTE_ALANLARI},
@@ -1784,7 +1799,7 @@ function faturalariListele(subeId, query) {
        FROM faturalar WHERE ${where} ORDER BY ${sira} LIMIT ${limitOku(query.limit)}`
     )
     .all(...p)
-    .map((f) => ({ ...f, okuma_notu: f.okuma_notu ?? beklemeNotu(f) }));
+    .map((f) => kalanEkle({ ...f, okuma_notu: f.okuma_notu ?? beklemeNotu(f) }, kalanlar));
 }
 
 function listeImleciOku(ham, kapsam) {
@@ -1800,7 +1815,7 @@ function listeImleciOku(ham, kapsam) {
 }
 
 function faturaListeSayfasi(subeId, query) {
-  const { where, p, alan, yon, sira } = listeSorgusu(subeId, query);
+  const { where, p, alan, yon, sira, kalanlar } = listeSorgusu(subeId, query);
   const istenenLimit = Number(tekDeger(query.limit));
   const limit = Number.isInteger(istenenLimit) && istenenLimit >= 1 && istenenLimit <= 100 ? istenenLimit : 50;
   const kapsam = createHash('sha256').update(JSON.stringify([where, p, sira])).digest('base64url');
@@ -1843,7 +1858,7 @@ function faturaListeSayfasi(subeId, query) {
   return {
     kayitlar: kayitlar.map((f) => {
       delete f.sira_degeri;
-      return { ...f, okuma_notu: f.okuma_notu ?? beklemeNotu(f), ...(sayilar.get(f.id) || { kalem_sayisi: 0, hafiza_kalem: 0 }) };
+      return kalanEkle({ ...f, okuma_notu: f.okuma_notu ?? beklemeNotu(f), ...(sayilar.get(f.id) || { kalem_sayisi: 0, hafiza_kalem: 0 }) }, kalanlar);
     }),
     sonraki_imlec
   };
@@ -1958,7 +1973,7 @@ router.get('/:id/yz-kullanim', faturaYetki('goruntule'), (req, res) => {
 router.get('/ozet', faturaYetki('goruntule'), (req, res) => {
   const suzgecHatasi = listeSuzgecHatasi(req.query);
   if (suzgecHatasi) return res.status(400).json({ error: suzgecHatasi });
-  const { where, p } = listeSorgusu(req.user.sube_id, req.query);
+  const { where, p, kalanlar } = listeSorgusu(req.user.sube_id, req.query);
   const o = db.prepare(
     `SELECT COUNT(*) AS adet,
             COALESCE(SUM(${BELGE_TURU_SQL} = 'iade'), 0) AS iade_adet,
@@ -2021,8 +2036,9 @@ router.get('/ozet', faturaYetki('goruntule'), (req, res) => {
   const kesinlesmis_alis = alisDonemi(req.user.sube_id, {
     bas, bit, faturaSuzgeci: secim.where === 'sube_id = ? AND iptal_tarihi IS NULL' ? undefined : secim
   });
+  const kalan = kalanlar ? OSS.kalanOzeti(kalanlar, db.prepare(`SELECT id FROM faturalar WHERE ${where} AND ${MUKERRER_ID_SQL} IS NULL`).all(...p).map((x) => x.id)) : undefined;
   res.json({
-    ...o, ...sayilar, toplamlar, liste_siniri: 500, tedarikciler, kayitli_tedarikciler, yapay_zeka: asistanEtkinMi(), yz_kalici_izin: kaliciIzinAcikMi(req.user.sube_id),
+    ...o, kalan, imza: listeImzasi(req.user.sube_id), ...sayilar, toplamlar, liste_siniri: 500, tedarikciler, kayitli_tedarikciler, yapay_zeka: asistanEtkinMi(), yz_kalici_izin: kaliciIzinAcikMi(req.user.sube_id),
     aralik_disi: aralikDisi, kesinlesmis_alis
   });
 });
@@ -3421,7 +3437,7 @@ router.get('/:id/kontrol', faturaYetki('goruntule'), (req, res) => {
   const maddeler = kontrolListesi(f, kalemler);
   const olasiAdaylar = adayBilgileri(olasi);
   res.json({
-    maddeler, onay: f.onay_kontrol ? JSON.parse(f.onay_kontrol) : null,
+    revizyon: f.revizyon, maddeler, onay: f.onay_kontrol ? JSON.parse(f.onay_kontrol) : null,
     kesin_adaylar: adayBilgileri(kesin), olasi_adaylar: olasiAdaylar,
     // Paket 19: finans, kimlik, eşleşme, teslim, kampanya ve belge uyarıları tek listede, kural kodu ve gerekçeyle
     kurallar: birlesikKurallar(maddeler, { olasiAdaylar, kalemler, teslimler: faturaOnizlemeTeslimleri(f.id) })

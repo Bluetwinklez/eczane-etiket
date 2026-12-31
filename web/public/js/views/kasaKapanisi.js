@@ -168,15 +168,18 @@
             ${devir || acikDevir ? `<div class="stat-tile c-mint" id="zr-beklenen"><div class="label">${WebDil.t('Sayımda beklenen nakit')}</div><div class="value">${UI.tl(gorunen)}</div></div>` : ''}
             <div class="stat-tile c-lilac"><div class="label">Kredi Kartı</div><div class="value">${UI.tl(ozet.kart)}</div></div>
             <div class="stat-tile c-amber"><div class="label">SGK</div><div class="value">${UI.tl(ozet.sgk)}</div></div>
-            <div class="stat-tile c-rose"><div class="label">${ozet.veresiye_nakit_iade ? WebDil.t('Veresiye (iadede verilen nakit dahil)') : 'Veresiye Satış'}</div><div class="value">${UI.tl(ozet.veresiye)}</div></div>
+            <div class="stat-tile c-rose"><div class="label">${WebDil.t('Veresiye satış')}</div><div class="value">${UI.tl(ozet.veresiye_satis)}</div></div>
+            ${ozet.tahsilat ? `<div class="stat-tile"><div class="label">${WebDil.t('Veresiye tahsilatı')}</div><div class="value">${UI.tl(ozet.tahsilat)}</div></div>` : ''}
+            ${ozet.veresiye_borctan ? `<div class="stat-tile"><div class="label">${WebDil.t('İadede borçtan düşülen')}</div><div class="value">-${UI.tl(ozet.veresiye_borctan)}</div></div>` : ''}
+            ${ozet.veresiye_nakit_iade ? `<div class="stat-tile"><div class="label">${WebDil.t('Veresiye iadesinde müşteriye verilen nakit')}</div><div class="value">-${UI.tl(ozet.veresiye_nakit_iade)}</div></div>` : ''}
             ${ozet.tahsilat_havale ? `<div class="stat-tile"><div class="label">${WebDil.t('Havale/EFT tahsilat (bankada)')}</div><div class="value">${UI.tl(ozet.tahsilat_havale)}</div></div>` : ''}
             ${ozet.tahsilat_cek ? `<div class="stat-tile"><div class="label">${WebDil.t('Çek/senet tahsilat (kasada değil)')}</div><div class="value">${UI.tl(ozet.tahsilat_cek)}</div></div>` : ''}
-            ${ozet.iade > 0 ? `<div class="stat-tile c-amber"><div class="label">İadeler</div><div class="value">-${UI.tl(ozet.iade)}</div></div>` : ''}
+            ${ozet.iade > 0 ? `<div class="stat-tile c-amber"><div class="label">İadeler (cirodan düşüldü)</div><div class="value">-${UI.tl(ozet.iade)}</div></div>` : ''}
             ${ozet.iptal_adedi > 0 ? `<div class="stat-tile"><div class="label">${WebDil.t('İptal edilen satış')} (${ozet.iptal_adedi})</div><div class="value">${UI.tl(ozet.iptal_tutari)}</div></div>` : ''}
             ${ozet.ozel_sigorta ? `<div class="stat-tile"><div class="label">Özel sigorta payı (alacak)</div><div class="value">${UI.tl(ozet.ozel_sigorta)}</div></div>` : ''}
             ${(ozet.doviz || []).length ? `<div class="stat-tile"><div class="label">Kasada döviz</div><div class="value">${ozet.doviz.map((d) => `${d.tutar} ${UI.esc(d.cins)}`).join(' · ')}</div></div>` : ''}
             ${ozet.hediye_ceki ? `<div class="stat-tile"><div class="label">Hediye çekiyle ödenen</div><div class="value">${UI.tl(ozet.hediye_ceki)}</div></div>` : ''}
-            <div class="stat-tile"><div class="label">Toplam Ciro (${ozet.satis_adedi} satış)</div><div class="value">${UI.tl(ozet.toplam)}</div></div>
+            <div class="stat-tile"><div class="label">Ciro, iadeler düşülmüş (${ozet.satis_adedi} satış)</div><div class="value">${UI.tl(ozet.toplam)}</div></div>
           </div>
           ${
             ozet.kasa_giris || ozet.kasa_cikis
@@ -383,22 +386,23 @@
                 ${x.devir_acik_nakit ? `<tr><td>${acikDevirMetni(x.acik_gunler)} (${WebDil.t('yukarıdaki tutara dahil')})</td><td class="num">${UI.tl(x.devir_acik_nakit)}</td></tr>` : ''}
                 <tr><td>Kredi kartı</td><td class="num">${UI.tl(x.kart)}</td></tr>
                 <tr><td>SGK</td><td class="num">${UI.tl(x.sgk)}</td></tr>
-                <tr><td>${x.veresiye_nakit_iade ? WebDil.t('Veresiye (iadede verilen nakit dahil)') : 'Veresiye'}</td><td class="num">${UI.tl(x.veresiye)}</td></tr>
+                <tr><td>${WebDil.t('Veresiye satış')}</td><td class="num">${UI.tl(x.veresiye_satis)}</td></tr>
+                ${x.veresiye_borctan ? `<tr><td>${WebDil.t('İadede borçtan düşülen')}</td><td class="num">-${UI.tl(x.veresiye_borctan)}</td></tr>` : ''}
                 ${x.tahsilat ? `<tr><td>${WebDil.t('Veresiye tahsilatı: nakit / kart / havale-EFT')}</td><td class="num">${UI.tl(x.tahsilat_nakit)} / ${UI.tl(x.tahsilat_kart)} / ${UI.tl(x.tahsilat_havale)}</td></tr>` : ''}
                 ${x.tahsilat_cek ? `<tr><td>${WebDil.t('Çek/senet tahsilat (kasada değil)')}</td><td class="num">${UI.tl(x.tahsilat_cek)}</td></tr>` : ''}
                 <tr><td>İade</td><td class="num">${x.iade > 0 ? '-' + UI.tl(x.iade) : UI.tl(0)}</td></tr>
-                ${x.veresiye_nakit_iade ? `<tr><td>${WebDil.t('Veresiye iadesinde nakit geri verilen')}</td><td class="num">-${UI.tl(x.veresiye_nakit_iade)}</td></tr>` : ''}
+                ${x.veresiye_nakit_iade ? `<tr><td>${WebDil.t('Veresiye iadesinde müşteriye verilen nakit')}</td><td class="num">-${UI.tl(x.veresiye_nakit_iade)}</td></tr>` : ''}
                 ${x.hediye_ceki_nakit_iade ? `<tr><td>${WebDil.t('Hediye çeki payı, nakit verilen')}</td><td class="num">-${UI.tl(x.hediye_ceki_nakit_iade)}</td></tr>` : ''}
                 ${x.iptal_adedi > 0 ? `<tr><td>${WebDil.t('İptal edilen satış')} (${x.iptal_adedi}) — ${WebDil.t('tutarlara dahil değil')}</td><td class="num">${UI.tl(x.iptal_tutari)}</td></tr>` : ''}
                 <tr><td>Kasa giriş / çıkış</td><td class="num">${UI.tl(x.kasa_giris)} / ${UI.tl(x.kasa_cikis)}</td></tr>
                 <tr><td><b>Toplam ciro (iadeler düşülmüş)</b></td><td class="num"><b>${UI.tl(x.toplam)}</b></td></tr>
               </tbody></table>
               <h3 style="margin-top:16px">Saatlik</h3>
-              <table><thead><tr><th>Saat</th><th class="num">Satış</th><th class="num">Ciro (iade öncesi)</th></tr></thead><tbody>
+              <table><thead><tr><th>Saat</th><th class="num">Satış</th><th class="num">Ciro</th></tr></thead><tbody>
                 ${x.saatlik.map((r) => `<tr><td>${String(r.saat).padStart(2, '0')}:00</td><td class="num">${r.adet}</td><td class="num">${UI.tl(r.ciro)}</td></tr>`).join('') || '<tr><td colspan="3" class="empty-state">Satış yok</td></tr>'}
               </tbody></table>
               <h3 style="margin-top:16px">Personel</h3>
-              <table><thead><tr><th>Personel</th><th class="num">Satış</th><th class="num">Ciro (iade öncesi)</th></tr></thead><tbody>
+              <table><thead><tr><th>Personel</th><th class="num">Satış</th><th class="num">Ciro</th></tr></thead><tbody>
                 ${x.personel.map((r) => `<tr><td>${UI.esc(r.personel || '-')}</td><td class="num">${r.adet}</td><td class="num">${UI.tl(r.ciro)}</td></tr>`).join('') || '<tr><td colspan="3" class="empty-state">Satış yok</td></tr>'}
               </tbody></table>
             </div>

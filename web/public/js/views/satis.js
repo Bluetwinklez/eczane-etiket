@@ -172,7 +172,7 @@
           <td class="sayi tutar-guclu">${UI.esc(UI.tl(satirTutar))}</td>
           <td class="orta">
             <div class="satir-eylem">
-              <button type="button" class="ikon-kucuk" data-action="muadil" data-idx="${UI.esc(idx)}" title="${WebDil.t('Eşdeğer ilaçlar (F7)')}" aria-label="${WebDil.t('Eşdeğer')} · ${UI.esc(k.ad)}">⇄</button>
+              <button type="button" class="ikon-kucuk" data-action="muadil" data-idx="${UI.esc(idx)}" title="${WebDil.t('Aynı etken madde yazılı ürünler (F7)')}" aria-label="${WebDil.t('Aynı etken madde')} · ${UI.esc(k.ad)}">⇄</button>
               <button type="button" class="ikon-kucuk ikon-kucuk--sil" data-action="cikar" data-idx="${UI.esc(idx)}" title="${WebDil.t('Satırı sil')}" aria-label="${WebDil.t('Sil')} · ${UI.esc(k.ad)}">×</button>
             </div>
           </td>
@@ -249,6 +249,28 @@
         )
         .join('')}</details>`;
     panel.querySelector('details').addEventListener('toggle', (e) => (panel.dataset.kapali = e.target.open ? '' : '1'));
+    panel.querySelectorAll('[data-karsilastir]').forEach((b) =>
+      b.addEventListener('click', () => window.EczamKarsilastir(b.dataset.yerine, b.dataset.karsilastir, (alt, degistir) => {
+        const eskiId = Number(b.dataset.yerine);
+        const eski = sepet.find((x) => x.ilac_id === eskiId);
+        const adet = (eski?.adet || 0) + (sepet.find((x) => x.ilac_id === alt.id)?.adet || 0);
+        if (degistir && !eski) return;
+        // Kısmen değiştirilmez: kutu yetmiyorsa sepet olduğu gibi kalır
+        if (degistir && adet > alt.satilabilir) return UI.toast(WebDil.t('{ad}: satılabilir {n} kutu var. Sepet değiştirilmedi.', { ad: alt.ad, n: alt.satilabilir }), 'error');
+        const okutulmus = sepetKarekod.some((x) => x.ilac_id === eskiId);
+        // Diğer ürün eklenemediyse (stok ya da fiyat yok) sepetteki ürün çıkmaz
+        if (!sepeteEkle(alt)) return;
+        const k = sepet.find((x) => x.ilac_id === alt.id);
+        k.oneri = true;
+        if (!degistir) return;
+        k.adet = adet;
+        sepet = sepet.filter((x) => x.ilac_id !== eskiId);
+        sepetKarekod = sepetKarekod.filter((x) => x.ilac_id !== eskiId);
+        seciliSatirIdx = sepet.indexOf(k);
+        sepetiCiz();
+        if (okutulmus) UI.toast(WebDil.t('Eski ürünün okutulan kutuları sepetten çıktı. Yeni kutuları okutun.'), 'warning');
+      }).catch((err) => UI.toast(err.message, 'error')))
+    );
     panel.querySelectorAll('[data-oneri-ekle]').forEach((b) =>
       b.addEventListener('click', async () => {
         try {
@@ -576,6 +598,52 @@
     if (liste) liste.hidden = !acik;
   }
 
+  const kalemYap = (ilac) => ({
+    ilac_id: ilac.id,
+    ad: ilac.ad,
+    barkod: ilac.barkod || null,
+    raf_konumu: ilac.raf_konumu || null,
+    etken_madde: ilac.etken_madde || null,
+    satis_fiyati: ilac.satis_fiyati,
+    adet: 1,
+    mevcutStok: ilac.stok,
+    receteli: ilac.receteli,
+    recete_turu: ilac.recete_turu || null,
+    urun_tipi: ilac.urun_tipi || 'ilac',
+    kullanim: ''
+  });
+
+  // İlaç kartı, kategori gezgini ve karşılaştırmadan "Sepete ekle" ile gelen ürünler
+  async function bekleyenleriEkle() {
+    for (const id of window.EczamSecim ? window.EczamSecim.sepetBekleyenleriAl() : []) {
+      try {
+        sepeteEkle(await Api.get('/api/ilaclar/' + id));
+      } catch (err) {
+        UI.toast(err.message, 'error');
+      }
+    }
+  }
+
+  // Yarım sepetiyle saklanan kasa yeniden çizilmez: gelen ürün bu sepete hemen girer, sonraki müşterinin sepetine kalmaz
+  function saklananKasayaGelenler(container) {
+    if (!container.hizliSepetGeldi) return; // çizim sürüyor, sonunda alınır
+    container.hizliSepetGeldi();
+    if (!container.satisSuruyorMu()) bekleyenleriEkle(); // süren satışın sepetine ürün girmez
+    if (window.EczamSecim?.receteBekliyor()) UI.toast(WebDil.t('Reçete, bu sepet bitince ya da askıya alınınca açılacak.'), 'warning');
+  }
+
+  // Hızlı satıştan gelen sepet; kasadaki sepette zaten okutulmuş kutular (tekrar) adediyle birlikte çıkarılır
+  function hizliSepetiOku(paket) {
+    const gelen = paket.oku();
+    if (!gelen) return null;
+    const kasada = paket.kasadakiKodlar || new Set();
+    const tekrar = gelen.karekodlar.filter((k) => kasada.has(k.kod));
+    const kalemler = gelen.kalemler
+      .map((k) => ({ ...k, adet: k.adet - tekrar.filter((x) => x.ilac_id === k.ilac.id).length }))
+      .filter((k) => k.adet > 0);
+    return { ...gelen, kalemler, karekodlar: gelen.karekodlar.filter((k) => !kasada.has(k.kod)), tekrar };
+  }
+
   function sepeteEkle(ilac, enterZamani) {
     const fiyat = Number(ilac && ilac.satis_fiyati);
     if (!Number.isFinite(fiyat) || fiyat <= 0) {
@@ -595,20 +663,7 @@
         urunEylemi({ mesaj: `${ilac.ad}: ${WebDil.t('stokta yok')}`, ad: ilac.ad, ilacId: ilac.id });
         return false;
       }
-      sepet.push({
-        ilac_id: ilac.id,
-        ad: ilac.ad,
-        barkod: ilac.barkod || null,
-        raf_konumu: ilac.raf_konumu || null,
-        etken_madde: ilac.etken_madde || null,
-        satis_fiyati: ilac.satis_fiyati,
-        adet: 1,
-        mevcutStok: ilac.stok,
-        receteli: ilac.receteli,
-        recete_turu: ilac.recete_turu || null,
-        urun_tipi: ilac.urun_tipi || 'ilac',
-        kullanim: ''
-      });
+      sepet.push(kalemYap(ilac));
       seciliSatirIdx = sepet.length - 1;
     }
     sepetiCiz();
@@ -687,8 +742,9 @@
     try {
       const liste = await Api.get(`/api/ilaclar/${ilacId}/muadiller`);
       const modal = UI.openModal(`
-        <h3>${WebDil.t("Muadil Ürünler")}</h3>
-        <p class="form-ipucu">${UI.esc(ilac ? ilac.ad : '')} — etken madde: <b>${UI.esc(ilac ? ilac.etken_madde : '')}</b>. Muadil değişimi reçete ve hekim kuralına uygun olmalıdır.</p>
+        <h3>${WebDil.t("Aynı etken madde yazılı ürünler")}</h3>
+        <p class="form-ipucu">${UI.esc(ilac ? ilac.ad : '')} — etken madde: <b>${UI.esc(ilac ? ilac.etken_madde : '')}</b></p>
+        <p class="form-ipucu">${WebDil.t("Doz ve biçimi karşılaştırın.")} ${WebDil.t("Muadil değişimi reçete ve hekim kuralına uygun olmalıdır.")}</p>
         ${
           liste.length
             ? `<table><thead><tr><th>${WebDil.t("Ürün")}</th><th class="num">${WebDil.t("Stok")}</th><th class="num">${WebDil.t("Fiyat")}</th><th></th></tr></thead><tbody>
@@ -696,7 +752,7 @@
                 .map(
                   (m) => `<tr><td>${UI.esc(m.ad)}${m.raf_konumu ? ` <span class="badge muted">${UI.esc(m.raf_konumu)}</span>` : ''}</td>
                     <td class="num">${UI.esc(m.stok)}</td><td class="num">${UI.esc(UI.tl(m.satis_fiyati))}</td>
-                    <td class="actions-col">${m.stok > 0 ? `<button data-ekle="${UI.esc(m.id)}">${WebDil.t("Sepete ekle")}</button>` : `<span class="badge danger">${WebDil.t("Stok yok")}</span>`}</td></tr>`
+                    <td class="actions-col">${m.engel ? `<span class="badge danger">${window.EczamEngelYazisi(m)}</span>` : m.stok > 0 ? `<button data-ekle="${UI.esc(m.id)}">${WebDil.t("Sepete ekle")}</button>` : `<span class="badge danger">${WebDil.t("Stok yok")}</span>`}</td></tr>`
                 )
                 .join('')}</tbody></table>`
             : `<div class="empty-state">${WebDil.t("Aynı etken maddeye sahip başka ürün kayıtlı değil.")}</div>`
@@ -725,7 +781,7 @@
           .map(
             (i) => `<tr data-id="${UI.esc(i.id)}">
               <td><button type="button" class="secondary pos-urun-sec">${UI.esc(i.ad)}</button>${i.raf_konumu ? ` <span class="badge muted" title="${WebDil.t("Raf konumu")}">${UI.esc(i.raf_konumu)}</span>` : ''}${
-                i.stok <= 0 && i.etken_madde ? ` <button type="button" class="secondary muadil-btn" data-muadil="${UI.esc(i.id)}">${WebDil.t("Muadil bul")}</button>` : ''
+                i.stok <= 0 && i.etken_madde ? ` <button type="button" class="secondary muadil-btn" data-muadil="${UI.esc(i.id)}">${WebDil.t("Aynı etken madde")}</button>` : ''
               }</td>
               <td>${UI.esc(i.barkod || '-')}</td>
               <td class="num">${UI.esc(i.stok)}</td>
@@ -743,7 +799,9 @@
       if (!container.satisDinleniyor) {
         container.satisDinleniyor = true;
         // Sayfadan ayrılınca bekleyen sorgular düşer; dönünce son sepetle yeniden sorulur
+        container.addEventListener('eczam:sepet-geldi', () => saklananKasayaGelenler(container));
         container.addEventListener('eczam:sayfa-gosterildi', () => {
+          saklananKasayaGelenler(container);
           if (!sepet.length || !document.getElementById('sepet-toplam')) return;
           document.getElementById('pos-etkilesim').anahtar = document.getElementById('pos-oneriler').anahtar = null;
           onizlemeGuncelle();
@@ -751,6 +809,7 @@
           oneriGuncelle();
         });
       }
+      container.hizliSepetGeldi = null; // çizim sürerken gelen sepet çizimin sonunda alınır
       let ayarlar;
       let hizliUrunler;
       [aktifKampanyalar, ayarlar, hizliUrunler] = await Promise.all([
@@ -1018,7 +1077,7 @@
           <footer class="f-cubuk" aria-label="${WebDil.t('Klavye kısayolları')}">
             <button type="button" class="f-tus" data-ftus="F1"><kbd>F1</kbd> ${WebDil.t('Yardım')}</button>
             <button type="button" class="f-tus" data-ftus="F2"><kbd>F2</kbd> ${WebDil.t('Barkod Odağı')}</button>
-            <button type="button" class="f-tus" data-ftus="F7"><kbd>F7</kbd> ${WebDil.t('Eşdeğer İlaç')}</button>
+            <button type="button" class="f-tus" data-ftus="F7"><kbd>F7</kbd> ${WebDil.t('Aynı etken madde')}</button>
           </footer>
         </div>
       `;
@@ -1030,14 +1089,7 @@
       const musteriSecici = window.UrunSecici.bagla(musteriInput.closest('[data-urun-secici]'));
       const aramaTablosu = container.querySelector('#arama-tbody');
       aramaSonuclariniCiz(aramaTablosu, []);
-      // Ilac karti / kategori gezgininden "Sepete ekle" ile gelen urunler
-      for (const id of window.EczamSecim ? window.EczamSecim.sepetBekleyenleriAl() : []) {
-        try {
-          sepeteEkle(await Api.get('/api/ilaclar/' + id));
-        } catch (err) {
-          UI.toast(err.message, 'error');
-        }
-      }
+      await bekleyenleriEkle();
 
       let aktarim = null;
       const recete = window.EczamSecim?.receteAl?.();
@@ -1808,30 +1860,31 @@
         });
       });
 
+      const sepetiAskiyaYaz = (etiket) => Api.post('/api/satislar/bekleyen', {
+        etiket,
+        veri: {
+          sepet,
+          karekodlar: (karekodlariAdedeKirp(), sepetKarekod.filter((k) => sepet.some((s) => s.ilac_id === k.ilac_id))),
+          yerel_aktarim_id: aktarim,
+          recete_no: document.getElementById('pos-recete-no').value,
+          musteri_id: document.getElementById('pos-musteri').value || null,
+          odeme_tipi: document.getElementById('pos-odeme').value,
+          indirim_yuzdesi: indirimYuzdesiOku(),
+          sgk_recete: document.getElementById('pos-recete').checked
+        }
+      });
+
       const sepetiBeklet = async () => {
         if (!sepet.length) {
           UI.toast(WebDil.t("Sepet boş"), 'error');
           return;
         }
-        const musteriSel = document.getElementById('pos-musteri');
         const musteriAdi = musteriSecici.urun()?.ad_soyad || '';
         if (SayiAlani.engel(container)) return;
         const etiket = await UI.sor('Bekleyen sepet için kısa not (örn. müşteri adı):', { varsayilan: musteriAdi });
         if (etiket === null) return;
         try {
-          await Api.post('/api/satislar/bekleyen', {
-            etiket,
-            veri: {
-              sepet,
-              karekodlar: (karekodlariAdedeKirp(), sepetKarekod.filter((k) => sepet.some((s) => s.ilac_id === k.ilac_id))),
-              yerel_aktarim_id: aktarim,
-              recete_no: document.getElementById('pos-recete-no').value,
-              musteri_id: musteriSel.value || null,
-              odeme_tipi: document.getElementById('pos-odeme').value,
-              indirim_yuzdesi: indirimYuzdesiOku(),
-              sgk_recete: document.getElementById('pos-recete').checked
-            }
-          });
+          await sepetiAskiyaYaz(etiket);
           UI.toast(WebDil.t("Sepet bekletildi"), 'success');
           view.render(container, ctx);
         } catch (err) {
@@ -1908,6 +1961,7 @@
         if (!(await UI.onay(WebDil.t('Sepetteki tüm ürünler temizlensin mi?'), { tehlikeli: true }))) return;
         sepet = [];
         sepetKarekod = [];
+        aktarim = null; // yeni sepet eskisinin kaydı sanılmasın
         hediyeCek = null;
         const cekKod = document.getElementById('pos-cek-kod');
         if (cekKod) cekKod.value = '';
@@ -1929,7 +1983,7 @@
         } else if (tus === 'F7') {
           const secili = sepet[seciliSatirIdx] || sepet[0];
           if (secili) muadilleriGoster(secili.ilac_id, secili);
-          else UI.toast(WebDil.t('Eşdeğer aramak için sepete ürün ekleyin'), 'error');
+          else UI.toast(WebDil.t('Aynı etken maddeli ürün aramak için sepete ürün ekleyin'), 'error');
         } else if (tus === 'F8') {
           document.getElementById('pos-beklet')?.click();
         } else if (tus === 'F11') {
@@ -1952,6 +2006,62 @@
       container.querySelectorAll('.f-tus[data-ftus]').forEach((btn) => {
         btn.addEventListener('click', () => ftusIsle(btn.dataset.ftus));
       });
+
+      // Hızlı satıştan gelen sepet boş kasaya olduğu gibi kurulur; ancak ondan sonra eskisi silinir
+      const hizliSepetiKur = () => {
+        const paket = window.EczamSecim?.hizliSepet();
+        const gelen = paket && hizliSepetiOku(paket);
+        window.EczamSecim?.hizliSepetiBirak();
+        if (!gelen?.kalemler.length) return;
+        sepet = gelen.kalemler.map((k) => ({ ...kalemYap(k.ilac), adet: k.adet, kullanim: k.kullanim || '', ...(k.oneri ? { oneri: true } : {}) }));
+        sepetKarekod = gelen.karekodlar;
+        aktarim = gelen.aktarim;
+        musteriSecici.sec(gelen.musteri);
+        document.getElementById('pos-odeme').value = gelen.odeme;
+        for (const [id, alan] of [['pos-recete-no', 'recete_no'], ['pos-doktor', 'doktor_adi'], ['pos-hasta-tc', 'hasta_tc'], ['pos-recete-tarihi', 'recete_tarihi']]) {
+          document.getElementById(id).value = gelen.recete[alan] || '';
+        }
+        sepetiCiz();
+        odemeArayuzunuEsitle();
+        paket.alindi();
+        if (gelen.tekrar.length) UI.toast(WebDil.t('{adet} kutu askıya alınan sepette okutulmuştu, ikinci kez eklenmedi.', { adet: gelen.tekrar.length }), 'warning');
+      };
+      // Kasada sepet varsa üstüne yazılmaz, birleştirilmez: sorulur, "evet" denirse kasadaki askıya alınır
+      const hizliSepetGeldi = async () => {
+        const paket = window.EczamSecim?.hizliSepet();
+        if (!paket || paket.soruluyor) return;
+        const vazgec = (mesaj) => {
+          window.EczamSecim.hizliSepetiBirak();
+          UI.toast(WebDil.t(mesaj), 'warning');
+        };
+        if (satisSuruyor || karekodKuyrugu) return vazgec('Kasada işlem sürüyor. Hızlı satıştaki sepet duruyor (F9).');
+        paket.soruluyor = true;
+        try {
+          if (sepet.length) {
+            paket.kasadakiKodlar = new Set(sepetKarekod.map((k) => k.kod));
+            if (!hizliSepetiOku(paket)?.kalemler.length) return vazgec('Bu kutu kasadaki sepette zaten var, ikinci kez eklenmedi.');
+            const evet = await UI.onay(WebDil.t('Kasada tamamlanmamış bir sepet var. O sepet askıya alınsın, hızlı satıştaki sepet açılsın mı?'),
+              { onayMetni: 'Askıya al ve aç', vazgecMetni: 'Kasadaki kalsın' });
+            if (window.EczamSecim.hizliSepet() !== paket) return; // bu arada hızlı satış yeniden açıldı
+            if (!evet || !kasaAcikMi()) return vazgec('Hızlı satıştaki sepet duruyor (F9).');
+            if (satisSuruyor || karekodKuyrugu) return vazgec('Kasada işlem sürüyor. Hızlı satıştaki sepet duruyor (F9).');
+            if (SayiAlani.engel(container)) return window.EczamSecim.hizliSepetiBirak();
+            await sepetiAskiyaYaz(musteriSecici.urun()?.ad_soyad || WebDil.t('Kasadaki sepet'));
+          }
+          paket.soruluyor = false; // çizim sırasında kasaya ürün eklenirse yeniden sorulur
+          await view.render(container, ctx);
+        } catch (err) {
+          window.EczamSecim.hizliSepetiBirak();
+          UI.toast(err.message, 'error');
+        } finally {
+          paket.soruluyor = false;
+        }
+      };
+      container.satisSuruyorMu = () => satisSuruyor;
+      container.hizliSepetGeldi = hizliSepetGeldi;
+      bekleyenleriEkle(); // çizim sürerken gönderilen ürün
+      if (sepet.length) hizliSepetGeldi();
+      else hizliSepetiKur();
 
       kisayolKaldiricilari.get(container)?.();
       const genelKisayolDinleyici = (e) => {

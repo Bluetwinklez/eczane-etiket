@@ -4,6 +4,8 @@ const express = require('express');
 const { iptalsizSatis, iptalsizIade } = require('../satisIptali');
 const { db } = require('../db');
 const { gunlukTahsilat, veresiyeAlacagi } = require('../cari');
+const { ciroFisleri, ciroKalemleri, MALIYETI_EKSIK } = require('../netCiro');
+const { iadeOdemePaylari } = require('../satirPaylari');
 const { requireRole } = require('../auth');
 const { tutarOku } = require('../girdi');
 const { sendCsv, sendPdf } = require('../export');
@@ -25,40 +27,28 @@ function subeOku(req) {
 }
 
 // ---- Hesaplamalar ----
+const DONEMDE = (t) => `${t}.sube_id = ? AND ${sqlDizinliYerelGunAraligi(`${t}.tarih`)}`;
+// Maliyeti bilinmeyen satirin cirosu kara katilmaz (netCiro.js): maliyetsiz_ciro ve maliyeti_eksik ekranda ayrica yazilir
+const SATIR_TOPLAMLARI = `COALESCE(SUM(maliyet), 0) AS maliyet, COALESCE(SUM(CASE WHEN maliyet IS NULL THEN ciro END), 0) AS maliyetsiz_ciro,
+  ${MALIYETI_EKSIK} AS maliyeti_eksik`;
+
 function satisToplamlari(subeId, bas, bit) {
-  const satis = db
+  const donem = [subeId, bas, bit, bas, bit];
+  const fis = db
     .prepare(
-      `SELECT COUNT(*) AS adet, COALESCE(SUM(toplam_tutar), 0) AS ciro
-       FROM satislar WHERE ${iptalsizSatis()} AND sube_id = ? AND ${sqlDizinliYerelGunAraligi('tarih')}`
+      `SELECT COALESCE(SUM(satis), 0) AS adet, COALESCE(SUM(satis_tutari), 0) AS satis, COALESCE(SUM(1 - satis), 0) AS iade_adet, COALESCE(SUM(iade_tutari), 0) AS iade
+       FROM (${ciroFisleri(DONEMDE('sa'), DONEMDE('i'))})`
     )
-    .get(subeId, bas, bit, bas, bit);
-  const maliyet = db
-    .prepare(
-      `SELECT COALESCE(SUM(k.alis_fiyati * k.adet), 0) AS m
-       FROM satis_kalemleri k JOIN satislar s ON s.id = k.satis_id
-       WHERE ${iptalsizSatis('s')} AND s.sube_id = ? AND ${sqlDizinliYerelGunAraligi('s.tarih')}`
-    )
-    .get(subeId, bas, bit, bas, bit).m;
-  const iade = db
-    .prepare(
-      `SELECT COUNT(*) AS adet, COALESCE(SUM(toplam_tutar), 0) AS tutar
-       FROM iadeler WHERE ${iptalsizIade()} AND sube_id = ? AND ${gunSql('tarih')} BETWEEN ? AND ?`
-    )
-    .get(subeId, bas, bit);
-  // Stoga geri alinan iadenin maliyeti dusulur; stoga alinmayan (fire) iadenin maliyeti zarar olarak kalir
-  const iadeMaliyet = db
-    .prepare(
-      `SELECT COALESCE(SUM(ik.alis_fiyati * ik.adet), 0) AS m
-       FROM iade_kalemleri ik JOIN iadeler i ON i.id = ik.iade_id
-       WHERE ${iptalsizIade('i')} AND i.sube_id = ? AND i.stoga_alindi = 1 AND ${gunSql('i.tarih')} BETWEEN ? AND ?`
-    )
-    .get(subeId, bas, bit).m;
+    .get(...donem, ...donem);
+  const satir = db.prepare(`SELECT ${SATIR_TOPLAMLARI} FROM (${ciroKalemleri(DONEMDE('sa'), DONEMDE('i'))})`).get(...donem, ...donem);
   return {
-    satis_adedi: satis.adet,
-    brut_hasilat: y2(satis.ciro),
-    iade_adedi: iade.adet,
-    iade_tutari: y2(iade.tutar),
-    maliyet: y2(maliyet - iadeMaliyet)
+    satis_adedi: fis.adet,
+    brut_hasilat: y2(fis.satis),
+    iade_adedi: fis.iade_adet,
+    iade_tutari: y2(fis.iade),
+    maliyet: y2(satir.maliyet),
+    maliyetsiz_ciro: y2(satir.maliyetsiz_ciro),
+    maliyeti_eksik: satir.maliyeti_eksik
   };
 }
 
@@ -116,7 +106,8 @@ function ozetHesapla(subeId, bas, bit) {
   const hareketler = cariHareketleri(subeId);
   const cari_donem = cariDonemi(subeId, { bas, bit }, hareketler);
   const netHasilat = y2(s.brut_hasilat - s.iade_tutari);
-  const brutKar = y2(netHasilat - s.maliyet);
+  const maliyetliCiro = y2(netHasilat - s.maliyetsiz_ciro);
+  const brutKar = y2(maliyetliCiro - s.maliyet);
   const netKar = y2(brutKar - g.isletme_giderleri);
   return {
     baslangic: bas,
@@ -124,10 +115,10 @@ function ozetHesapla(subeId, bas, bit) {
     ...s,
     net_hasilat: netHasilat,
     brut_kar: brutKar,
-    brut_marj: netHasilat > 0 ? y2((brutKar / netHasilat) * 100) : 0,
+    brut_marj: maliyetliCiro > 0 ? y2((brutKar / maliyetliCiro) * 100) : 0,
     ...g,
     net_kar: netKar,
-    net_marj: netHasilat > 0 ? y2((netKar / netHasilat) * 100) : 0,
+    net_marj: maliyetliCiro > 0 ? y2((netKar / maliyetliCiro) * 100) : 0,
     ...alisToplamlari(cari_donem),
     kesinlesmis_alis: alisDonemi(subeId, { bas, bit }),
     cari_donem,
@@ -139,40 +130,21 @@ function ozetHesapla(subeId, bas, bit) {
 // Gunluk kazanc tablosu
 function gunlukHesapla(subeId, bas, bit) {
   const gunler = {};
-  const gun = (t) => (gunler[t] ||= { tarih: t, satis_adedi: 0, brut_hasilat: 0, iade_tutari: 0, maliyet: 0, gider: 0 });
+  const gun = (t) => (gunler[t] ||= { tarih: t, satis_adedi: 0, brut_hasilat: 0, iade_tutari: 0, maliyet: 0, maliyetsiz_ciro: 0, maliyeti_eksik: 0, gider: 0 });
 
-  for (const r of db
+  const donem = [subeId, bas, bit, bas, bit];
+  for (const { g, ...r } of db
     .prepare(
-      `SELECT ${gunSql('tarih')} AS g, COUNT(*) AS adet, SUM(toplam_tutar) AS ciro FROM satislar
-       WHERE ${iptalsizSatis()} AND sube_id = ? AND ${gunSql('tarih')} BETWEEN ? AND ? GROUP BY g`
+      `SELECT ${gunSql('tarih')} AS g, SUM(satis) AS satis_adedi, SUM(satis_tutari) AS brut_hasilat, SUM(iade_tutari) AS iade_tutari
+       FROM (${ciroFisleri(DONEMDE('sa'), DONEMDE('i'))}) GROUP BY g`
     )
-    .all(subeId, bas, bit)) {
-    gun(r.g).satis_adedi = r.adet;
-    gun(r.g).brut_hasilat = r.ciro;
+    .all(...donem, ...donem)) {
+    Object.assign(gun(g), r);
   }
-  for (const r of db
-    .prepare(
-      `SELECT ${gunSql('s.tarih')} AS g, SUM(k.alis_fiyati * k.adet) AS m FROM satis_kalemleri k JOIN satislar s ON s.id = k.satis_id
-       WHERE ${iptalsizSatis('s')} AND s.sube_id = ? AND ${gunSql('s.tarih')} BETWEEN ? AND ? GROUP BY g`
-    )
-    .all(subeId, bas, bit)) {
-    gun(r.g).maliyet += r.m;
-  }
-  for (const r of db
-    .prepare(
-      `SELECT ${gunSql('tarih')} AS g, SUM(toplam_tutar) AS t FROM iadeler
-       WHERE ${iptalsizIade()} AND sube_id = ? AND ${gunSql('tarih')} BETWEEN ? AND ? GROUP BY g`
-    )
-    .all(subeId, bas, bit)) {
-    gun(r.g).iade_tutari = r.t;
-  }
-  for (const r of db
-    .prepare(
-      `SELECT ${gunSql('i.tarih')} AS g, SUM(ik.alis_fiyati * ik.adet) AS m FROM iade_kalemleri ik JOIN iadeler i ON i.id = ik.iade_id
-       WHERE ${iptalsizIade('i')} AND i.sube_id = ? AND i.stoga_alindi = 1 AND ${gunSql('i.tarih')} BETWEEN ? AND ? GROUP BY g`
-    )
-    .all(subeId, bas, bit)) {
-    gun(r.g).maliyet -= r.m;
+  for (const { g, ...r } of db
+    .prepare(`SELECT ${gunSql('tarih')} AS g, ${SATIR_TOPLAMLARI} FROM (${ciroKalemleri(DONEMDE('sa'), DONEMDE('i'))}) GROUP BY g`)
+    .all(...donem, ...donem)) {
+    Object.assign(gun(g), r);
   }
   for (const r of db
     .prepare("SELECT tarih AS g, SUM(tutar) AS t FROM giderler WHERE sube_id = ? AND kategori != 'tedarik' AND tarih BETWEEN ? AND ? GROUP BY g")
@@ -184,7 +156,7 @@ function gunlukHesapla(subeId, bas, bit) {
     .sort((a, b) => a.tarih.localeCompare(b.tarih))
     .map((g) => {
       const net = g.brut_hasilat - g.iade_tutari;
-      const brut = net - g.maliyet;
+      const brut = net - g.maliyetsiz_ciro - g.maliyet;
       return {
         tarih: g.tarih,
         satis_adedi: g.satis_adedi,
@@ -192,6 +164,7 @@ function gunlukHesapla(subeId, bas, bit) {
         iade_tutari: y2(g.iade_tutari),
         net_hasilat: y2(net),
         maliyet: y2(g.maliyet),
+        maliyeti_eksik: g.maliyeti_eksik,
         brut_kar: y2(brut),
         gider: y2(g.gider),
         net_kar: y2(brut - g.gider)
@@ -278,15 +251,13 @@ function kasaHesapla(subeId, bas, bit) {
        FROM iadeler i WHERE ${iptalsizIade('i')} AND i.sube_id = ? AND ${sqlDizinliYerelGunAraligi('i.tarih')} AND i.odeme_tipi = 'karma'`
     )
     .all(subeId, bas, bit, bas, bit)) {
-    // Nakit payı kasa kapanışındaki gibi birikimli yuvarlanır (routes/kasaKapanislari.js gununOzeti): parça iadelerin toplamı satışın nakdini aşmaz
-    const oran = r.toplam ? r.nakit / r.toplam : 0;
-    const nakitPay = y2((r.onceki_iade + r.t) * oran) - y2(r.onceki_iade * oran);
+    const pay = iadeOdemePaylari(r, r.onceki_iade, r.t);
     const d = gun(r.g);
     d.iade += r.t + r.cek + r.sig;
     d.hediye_ceki -= r.cek;
     d.ozel_sigorta -= r.sig;
-    d.nakit -= nakitPay;
-    d.kart -= r.t - nakitPay;
+    d.nakit -= pay.nakit;
+    d.kart -= pay.kart;
   }
   // Veresiye iadesinde nakit geri verilen kisim (iptaller dahil): kasa kapanisi ile ayni kural
   for (const r of db
@@ -401,7 +372,8 @@ const GUNLUK_KOLON = [
   { baslik: 'Maliyet', alan: 'maliyet' },
   { baslik: 'Brüt kâr', alan: 'brut_kar' },
   { baslik: 'Gider', alan: 'gider' },
-  { baslik: 'Net kâr', alan: 'net_kar' }
+  { baslik: 'Net kâr', alan: 'net_kar' },
+  { baslik: 'Maliyeti eksik satış', alan: 'maliyeti_eksik' }
 ];
 const KASA_KOLON = [
   { baslik: 'Tarih', alan: 'tarih' },
@@ -436,8 +408,9 @@ const FATURA_KOLON = [
 const OZET_ETIKETLERI = [
   ['brut_hasilat', 'Brüt hasılat (satışlar)'],
   ['iade_tutari', 'Müşteri iadeleri'],
-  ['net_hasilat', 'Net hasılat'],
+  ['net_hasilat', 'Net hasılat (ciro)'],
   ['maliyet', 'Satılan malın maliyeti'],
+  ['maliyetsiz_ciro', 'Maliyeti eksik satışların cirosu (kâra katılmadı)'],
   ['brut_kar', 'Brüt kâr'],
   ['isletme_giderleri', 'İşletme giderleri'],
   ['net_kar', 'Net kâr'],
@@ -480,7 +453,8 @@ router.get('/ozet', (req, res) => {
   const d = cariDonemOku(req.query);
   if (d.hata) return res.status(400).json({ error: d.hata });
   const ozet = ozetHesapla(subeOku(req), d.bas, d.bit);
-  const satirlar = OZET_ETIKETLERI.map(([alan, etiket]) => ({ kalem: etiket, tutar: ozet[alan], para_birimi: 'TRY' }));
+  const etiketler = OZET_ETIKETLERI.filter(([alan]) => alan !== 'maliyetsiz_ciro' || ozet.maliyeti_eksik);
+  const satirlar = etiketler.map(([alan, etiket]) => ({ kalem: etiket, tutar: ozet[alan], para_birimi: 'TRY' }));
   satirlar.push(...cariRaporSatirlari(ozet.cari_donem));
   if (ozet.cari_donem.kontrol_bekliyor) satirlar.push({ kalem: 'Cari dönem hesabı', tutar: 'Kontrol bekliyor' });
   const c = cikti(req, res, `muhasebe-ozet-${d.bas}_${d.bit}`, `Muhasebe özeti ${d.bas} – ${d.bit}`, satirlar, [

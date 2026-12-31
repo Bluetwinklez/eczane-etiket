@@ -24,6 +24,7 @@ const {
 const { isletmeAyarlari } = require('./ayarlar');
 const { gtinAnahtar, kodlariCoz, seriDurumu, transferKutusu, hareketYaz } = require('../its');
 const satisOzeti = require('../satisOzeti');
+const { ciroFisleri, iadeFisleri, ciroKalemleri, iadeKalemleri } = require('../netCiro');
 const GC = require('../geriCagirma');
 const { maliyetiTamamla } = require('../satisMaliyeti');
 
@@ -102,9 +103,7 @@ function sepetiHazirla(kalemler, subeId, gerceklesmis = false) {
       return { kod: 400, hata: `Yetersiz stok: ${ilac.ad} (mevcut: ${mevcutStok})` };
     }
     // Miadi gecmis partiler satilamaz: satilabilir stok = stok - miadi gecmis parti miktari
-    const gecmis = db
-      .prepare('SELECT COALESCE(SUM(miktar), 0) AS n FROM ilac_partileri WHERE ilac_id = ? AND sube_id = ? AND miktar > 0 AND skt IS NOT NULL AND skt < ?')
-      .get(ilacId, subeId, bugun).n;
+    const gecmis = GC.gecmisAdet(subeId, ilacId, bugun);
     // Çevrimdışı satışta kutu verildi: miadı geçmiş partiden de olsa satış yazılır, uyarı bırakılır
     if (mevcutStok - gecmis < adet && !gerceklesmis) {
       return {
@@ -705,6 +704,7 @@ router.get('/sgk-gruplari', requireRole('admin', 'eczaci'), (req, res) => {
 });
 
 router.get('/panel-ozet', (req, res) => {
+  const kurus = (n) => Math.round(n * 100) / 100;
   const fark = sqlSaatFarki();
   const subeId = req.user.sube_id;
   const simdi = yerelSimdi();
@@ -733,6 +733,13 @@ router.get('/panel-ozet', (req, res) => {
   // Bayrak kapalıysa ya da özet hazır değilse aynı sonuçlar ham defterden hesaplanır.
   const golge = satisOzeti.okunabilir(db, subeId);
   const ayBasi = (i) => new Date(Date.UTC(simdi.getUTCFullYear(), simdi.getUTCMonth() - i, 1)).toISOString().slice(0, 10);
+
+  // Ciro iadeler düşülmüş tutardır (netCiro.js). İadeler özet tablosunda yoktur; iki yolda da defterden, iade gününden okunur.
+  const ilkGun = [ayBasi(11), gunOnce(13)].sort()[0];
+  const iadeGunleri = new Map(db.prepare(
+    `SELECT date(tarih, ?) AS gun, SUM(iade_tutari) AS tutar FROM (${iadeFisleri('i.sube_id = ? AND i.tarih >= ?')}) GROUP BY gun`
+  ).all(fark, subeId, yerelGunUtcBaslangic(ilkGun)).map((r) => [r.gun, r.tutar]));
+  const aydakiIade = (ay) => [...iadeGunleri].reduce((t, [gun, tutar]) => (gun.startsWith(ay) ? t + tutar : t), 0);
 
   let gunHaritasi;
   let golgeAylar = null;
@@ -776,7 +783,7 @@ router.get('/panel-ozet', (req, res) => {
   for (let i = 13; i >= 0; i--) {
     const gun = gunOnce(i);
     const r = gunHaritasi[gun];
-    gunluk.push({ gun, toplam: r ? Math.round(r.toplam * 100) / 100 : 0, adet: r ? r.adet : 0 });
+    gunluk.push({ gun, toplam: kurus((r ? r.toplam : 0) - (iadeGunleri.get(gun) || 0)), adet: r ? r.adet : 0 });
   }
 
   // Kategori karsilastirmasi: son 30 gun / onceki 30 gun (yarim ay ile tam ayi kiyaslamamak icin)
@@ -784,26 +791,24 @@ router.get('/panel-ozet', (req, res) => {
   const kategoriSatirlari = golge
     ? db
       .prepare(
-        `SELECT kategori,
-                SUM(CASE WHEN gun >= ? THEN ciro ELSE 0 END) AS son_30,
-                SUM(CASE WHEN gun < ? THEN ciro ELSE 0 END) AS onceki_30
-         FROM satis_ozet_kategori
-         WHERE sube_id = ? AND gun >= ? AND kalem_sayisi <> 0
+        `SELECT kategori, SUM(CASE WHEN gun >= ? THEN ciro ELSE 0 END) AS son_30, SUM(CASE WHEN gun < ? THEN ciro ELSE 0 END) AS onceki_30
+         FROM (SELECT gun, kategori, ciro FROM satis_ozet_kategori WHERE sube_id = ? AND gun >= ? AND kalem_sayisi <> 0
+           UNION ALL
+           SELECT date(x.tarih, ?), COALESCE(NULLIF(TRIM(il.kategori), ''), 'Diğer'), x.ciro
+           FROM (${iadeKalemleri('i.sube_id = ? AND i.tarih >= ?')}) x JOIN ilaclar il ON il.id = x.ilac_id)
          GROUP BY 1 ORDER BY son_30 DESC, onceki_30 DESC, 1`
       )
-      .all(gunOnce(29), gunOnce(29), subeId, gunOnce(59))
+      .all(gunOnce(29), gunOnce(29), subeId, gunOnce(59), fark, subeId, yerelGunUtcBaslangic(gunOnce(59)))
     : db
       .prepare(
-        `SELECT COALESCE(NULLIF(TRIM(i.kategori), ''), 'Diğer') AS kategori,
-                SUM(CASE WHEN sa.tarih >= ? THEN sk.ara_toplam ELSE 0 END) AS son_30,
-                SUM(CASE WHEN sa.tarih < ? THEN sk.ara_toplam ELSE 0 END) AS onceki_30
-         FROM satis_kalemleri sk
-         JOIN satislar sa ON sa.id = sk.satis_id
-         JOIN ilaclar i ON i.id = sk.ilac_id
-         WHERE ${iptalsizSatis('sa')} AND sa.sube_id = ? AND sa.tarih >= ?
+        `SELECT COALESCE(NULLIF(TRIM(il.kategori), ''), 'Diğer') AS kategori,
+                SUM(CASE WHEN x.tarih >= ? THEN x.ciro ELSE 0 END) AS son_30,
+                SUM(CASE WHEN x.tarih < ? THEN x.ciro ELSE 0 END) AS onceki_30
+         FROM (${ciroKalemleri('sa.sube_id = ? AND sa.tarih >= ?', 'i.sube_id = ? AND i.tarih >= ?')}) x
+         JOIN ilaclar il ON il.id = x.ilac_id
          GROUP BY 1 ORDER BY son_30 DESC, onceki_30 DESC, 1`
       )
-      .all(yerelGunUtcBaslangic(gunOnce(29)), yerelGunUtcBaslangic(gunOnce(29)), subeId, yerelGunUtcBaslangic(gunOnce(59)));
+      .all(...Array(2).fill(yerelGunUtcBaslangic(gunOnce(29))), ...Array(2).fill([subeId, yerelGunUtcBaslangic(gunOnce(59))]).flat());
   // Radar okunakli kalsin diye en fazla 6 eksen: ilk 5 kategori + "Diğer"
   let kategoriler = kategoriSatirlari;
   if (kategoriSatirlari.length > 6) {
@@ -840,10 +845,10 @@ router.get('/panel-ozet', (req, res) => {
   const saatHaritasi = Object.fromEntries(
     db
       .prepare(
-        `SELECT CAST(strftime('%H', tarih, ?) AS INTEGER) AS saat, SUM(toplam_tutar) AS toplam, COUNT(*) AS adet
-         FROM satislar WHERE ${iptalsizSatis()} AND sube_id = ? AND tarih >= ? AND tarih < ? GROUP BY saat`
+        `SELECT CAST(strftime('%H', tarih, ?) AS INTEGER) AS saat, SUM(ciro) AS toplam, SUM(satis) AS adet
+         FROM (${ciroFisleri('sa.sube_id = ? AND sa.tarih >= ? AND sa.tarih < ?', 'i.sube_id = ? AND i.tarih >= ? AND i.tarih < ?')}) GROUP BY saat`
       )
-      .all(fark, subeId, bugunBas, bugunBit)
+      .all(fark, subeId, bugunBas, bugunBit, subeId, bugunBas, bugunBit)
       .map((r) => [r.saat, r])
   );
   const saatlikTam = [];
@@ -856,7 +861,7 @@ router.get('/panel-ozet', (req, res) => {
      FROM satislar WHERE ${iptalsizSatis()} AND sube_id = ? AND tarih >= ? AND tarih < ?`
   ).get(subeId, bugunBas, bugunBit);
 
-  // Satış cirosunun ödeme dağılımı. Karma ödemeler kendi kayıtlı nakit/kart parçalarına ayrılır.
+  // Satışların ödeme dağılımı (iadeler düşülmez: hangi ödemenin geri verildiği kasa raporundadır). Karma ödemeler kendi kayıtlı nakit/kart parçalarına ayrılır.
   let tahsilat = null;
   if (tahsilatGoster) {
     const satirlar = db.prepare(
@@ -898,7 +903,7 @@ router.get('/panel-ozet', (req, res) => {
     const r = golge
       ? golgeAylar[basGun.slice(0, 7)] || { toplam: 0, adet: 0 }
       : aySorgu.get(subeId, yerelGunUtcBaslangic(basGun), yerelGunUtcBaslangic(ayBasi(i - 1)));
-    aylik.push({ ay: basGun.slice(0, 7), toplam: Math.round(r.toplam * 100) / 100, adet: r.adet });
+    aylik.push({ ay: basGun.slice(0, 7), toplam: kurus(r.toplam - aydakiIade(basGun.slice(0, 7))), adet: r.adet });
   }
 
   const yildizBas = yerelGunUtcBaslangic(gunOnce(6));
@@ -906,10 +911,12 @@ router.get('/panel-ozet', (req, res) => {
   if (golge) {
     const enCok = db
       .prepare(
-        `SELECT ilac_id, SUM(adet) AS adet, ROUND(SUM(ciro), 2) AS ciro FROM satis_ozet_urun
-         WHERE sube_id = ? AND gun >= ? AND kalem_sayisi <> 0 GROUP BY ilac_id ORDER BY adet DESC, ciro DESC, ilac_id LIMIT 1`
+        `SELECT ilac_id, SUM(adet) AS adet, ROUND(SUM(ciro), 2) AS ciro
+         FROM (SELECT ilac_id, adet, ciro FROM satis_ozet_urun WHERE sube_id = ? AND gun >= ? AND kalem_sayisi <> 0
+           UNION ALL SELECT ilac_id, adet, ciro FROM (${iadeKalemleri('i.sube_id = ? AND i.tarih >= ?')}))
+         GROUP BY ilac_id HAVING SUM(adet) > 0 ORDER BY adet DESC, ciro DESC, ilac_id LIMIT 1`
       )
-      .get(subeId, gunOnce(6));
+      .get(subeId, gunOnce(6), subeId, yildizBas);
     // Ürün adı satıştaki ad olarak kalır (MAX, ham sorguyla aynı); yalnızca son 7 günün satışları taranır.
     yildiz = enCok
       ? {
@@ -929,23 +936,20 @@ router.get('/panel-ozet', (req, res) => {
     yildiz =
       db
         .prepare(
-          `SELECT sk.ilac_id, MAX(sk.ilac_adi) AS ad, i.kategori, SUM(sk.adet) AS adet, ROUND(SUM(sk.ara_toplam), 2) AS ciro
-           FROM satis_kalemleri sk JOIN satislar sa ON sa.id = sk.satis_id LEFT JOIN ilaclar i ON i.id = sk.ilac_id
-           WHERE ${iptalsizSatis('sa')} AND sa.sube_id = ? AND sa.tarih >= ? GROUP BY sk.ilac_id ORDER BY adet DESC, ciro DESC, sk.ilac_id LIMIT 1`
+          `SELECT x.ilac_id, MAX(CASE WHEN x.satilan_adet THEN x.ilac_adi END) AS ad, il.kategori, SUM(x.adet) AS adet, ROUND(SUM(x.ciro), 2) AS ciro
+           FROM (${ciroKalemleri('sa.sube_id = ? AND sa.tarih >= ?', 'i.sube_id = ? AND i.tarih >= ?')}) x LEFT JOIN ilaclar il ON il.id = x.ilac_id
+           GROUP BY x.ilac_id HAVING SUM(x.adet) > 0 ORDER BY adet DESC, ciro DESC, x.ilac_id LIMIT 1`
         )
-        .get(subeId, yildizBas) || null;
+        .get(subeId, yildizBas, subeId, yildizBas) || null;
   }
 
-  // Bugünkü iadeler (gunluk ile aynı gün kuralı). Telefon ana sayfası "Net" = satış - iade ile aynı rakamı verir.
-  const bugunIade = iadeGoster ? db.prepare(
-    `SELECT COALESCE(SUM(toplam_tutar), 0) AS t FROM iadeler i
-     WHERE ${iptalsizIade('i')} AND i.sube_id = ? AND date(i.tarih, ?) = ?`
-  ).get(subeId, fark, bugun).t : null;
+  // Bugünkü iadeler: gunluk'taki net cironun yanında "Satış … · İade …" satırı için
+  const bugunIade = iadeGoster ? kurus(iadeGunleri.get(bugun) || 0) : null;
 
   const sonuc = {
     gunluk, kategoriler, son_satislar: sonSatislar, saatlik: saatlikTam.slice(8, 23), aylik, yildiz,
     saatlik_tam: saatlikTam, bugun_recete: bugunRecete, tahsilat, son_iadeler: sonIadeler,
-    bugun_iade: bugunIade === null ? null : Math.round(bugunIade * 100) / 100
+    bugun_iade: bugunIade
   };
   if (alan && golge) {
     if (alan.sonuclar.size >= 8) alan.sonuclar.delete(alan.sonuclar.keys().next().value);

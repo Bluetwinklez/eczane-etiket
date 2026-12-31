@@ -95,21 +95,22 @@ test('gece yarısı öncesi ve sonrası kayıtlar başlangıç, bitiş ve aralı
     kabulKalemEkle.run(kabulId, urun, k.tutar, k.tutar);
   }
 
+  // Her satış kendi gününde tamamen iade edildi: ciro 0, satış ve iade tutarı doğru güne düşer
   const beklenenGunler = {
     baslangic: [
-      { donem: '2026-05-12', satis_adedi: 1, toplam_ciro: 60 },
-      { donem: '2026-05-11', satis_adedi: 2, toplam_ciro: 90 }
+      { donem: '2026-05-12', satis_adedi: 1, satis_tutari: 60, iade_tutari: 60, toplam_ciro: 0 },
+      { donem: '2026-05-11', satis_adedi: 2, satis_tutari: 90, iade_tutari: 90, toplam_ciro: 0 }
     ],
     bitis: [
-      { donem: '2026-05-10', satis_adedi: 2, toplam_ciro: 50 },
-      { donem: '2026-05-09', satis_adedi: 1, toplam_ciro: 10 }
+      { donem: '2026-05-10', satis_adedi: 2, satis_tutari: 50, iade_tutari: 50, toplam_ciro: 0 },
+      { donem: '2026-05-09', satis_adedi: 1, satis_tutari: 10, iade_tutari: 10, toplam_ciro: 0 }
     ],
     ikisi: [
-      { donem: '2026-05-11', satis_adedi: 2, toplam_ciro: 90 },
-      { donem: '2026-05-10', satis_adedi: 2, toplam_ciro: 50 }
+      { donem: '2026-05-11', satis_adedi: 2, satis_tutari: 90, iade_tutari: 90, toplam_ciro: 0 },
+      { donem: '2026-05-10', satis_adedi: 2, satis_tutari: 50, iade_tutari: 50, toplam_ciro: 0 }
     ],
     tekGun: [
-      { donem: '2026-05-11', satis_adedi: 2, toplam_ciro: 90 }
+      { donem: '2026-05-11', satis_adedi: 2, satis_tutari: 90, iade_tutari: 90, toplam_ciro: 0 }
     ]
   };
 
