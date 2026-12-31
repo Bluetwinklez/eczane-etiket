@@ -128,6 +128,7 @@
     if (!girisVar()) return;
     if (d.acik) return $('#hs-ara') && $('#hs-ara').focus();
     d.acik = true;
+    if (!d.sepet.length) bosalt(); // ürünsüz kalan müşteri ve ödeme seçimi yeni satışa geçmez
     window.EczamSecim?.hizliSepetiBirak(); // tam kasanın henüz almadığı sepet burada sürer
     document.querySelectorAll('.hs-perde').forEach((p) => p.remove()); // kapanış canlandırması süren eski pencere
     kok = document.createElement('div');
@@ -172,8 +173,8 @@
     );
     $('#hs-tamamla').addEventListener('click', UI.kilitli(tamamla));
     $('#hs-bosalt').addEventListener('click', () => {
-      Object.assign(d, { sepet: [], karekodlar: [], musteri: null, recete: {}, sonSatis: null });
-      aktarim = null;
+      bosalt();
+      d.sonSatis = null;
       ciz();
       $('#hs-ara').focus();
     });
@@ -202,11 +203,14 @@
       aktarim
     };
   }
-  // Sepet ancak tam kasa kurduktan sonra silinir
-  function kasaAldi() {
+  function bosalt() {
     Object.assign(d, { sepet: [], karekodlar: [], musteri: null, recete: {}, odeme: 'nakit' });
     aktarim = null;
     onayliSepet = null;
+  }
+  // Sepet ancak tam kasa kurduktan sonra silinir
+  function kasaAldi() {
+    bosalt();
     sayiGuncelle();
   }
 
@@ -604,8 +608,8 @@
         onayliSepet = imza;
         s = await Api.post('/api/satislar', { ...govde, ciddi_etkilesim_onayi: true });
       }
-      aktarim = null;
-      Object.assign(d, { sepet: [], karekodlar: [], musteri: null, recete: {}, sonSatis: s, odeme: 'nakit' });
+      bosalt();
+      d.sonSatis = s;
       UI.toast(`Satış #${s.id} tamamlandı`, 'success');
       UI.kasaUyarisi?.($('#hs-kapanis-uyari'), s.kasa_kapali);
       ciz();

@@ -201,7 +201,7 @@ function anonimlestir(idler) {
         'UPDATE istekler SET musteri_adi = NULL, telefon = NULL, notlar = NULL WHERE musteri_id = ?'
       ).run(id);
       db.prepare(
-        `UPDATE bekleyen_sepetler SET etiket = NULL, veri = json_remove(veri, '$.musteri_id', '$.recete_no', '$.yerel_aktarim_id')
+        `UPDATE bekleyen_sepetler SET etiket = NULL, veri = json_remove(veri, '$.musteri_id', '$.recete_no', '$.doktor_adi', '$.recete_tarihi', '$.hediye_ceki_kodu', '$.sigorta', '$.yerel_aktarim_id')
          WHERE json_valid(veri) AND CAST(json_extract(veri, '$.musteri_id') AS TEXT) = ?`
       ).run(String(id));
       require('./gecmisSatis').musteriBaginiSil(id);
