@@ -2049,6 +2049,7 @@ const WebDil = (() => {
     "Geciken ya da 3 gün içinde ödenecek borç yok.": "Nothing overdue or due within 3 days.",
     "Gecikti": "Overdue",
     "Tedarikçi yazılmamış": "No supplier name",
+    "Tutar girilmemiş": "No amount",
     "Yapay zekâ": "AI",
     "Bakım": "Maintenance",
     "Telefon bağlanmak istiyor": "A phone wants to connect",

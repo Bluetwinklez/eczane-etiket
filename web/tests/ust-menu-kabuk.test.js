@@ -49,7 +49,7 @@ test('menü kategorileri ve sayfaları rol yetkilerini korur', () => {
   const anahtarlar = () => Array.from(elemanlar['tam-menu-govde'].innerHTML.matchAll(/data-key="([^"]+)"/g), ([, key]) => key);
   assert.deepEqual(anahtarlar().sort(), Array.from(sayfalar).sort());
   const kategoriler = Array.from(elemanlar['nav-kategoriler'].innerHTML.matchAll(/data-kategori="([^"]+)"/g), ([, key]) => key);
-  assert.deepEqual(kategoriler, ['anasayfa', 'satis', 'stok', 'alis', 'hastalar', 'para', 'yonetim']);
+  assert.deepEqual(kategoriler, ['anasayfa', 'satis', 'stok', 'alis', 'hastalar', 'fatura', 'para', 'yonetim']);
 
   ciz('admin', false);
   assert.ok(!anahtarlar().includes('telefon-bagla'));
@@ -66,7 +66,7 @@ test('menü sayaçları güncel stok uyarılarını ve onay bekleyen fatura say�
     '[data-sekme-sayac="ilaclar"]': {},
     '[data-sekme-sayac="faturalar"]': {},
     '[data-kategori-sayac="stok"]': {},
-    '[data-kategori-sayac="alis"]': {}
+    '[data-kategori-sayac="fatura"]': {}
   };
   const app = oku('web/public/js/app.js').replace(/\binit\(\);\s*$/, '');
   const guncelle = runInNewContext(app + '\nustMenuRozetGuncelle', {
@@ -88,7 +88,7 @@ test('menü sayaçları güncel stok uyarılarını ve onay bekleyen fatura say�
     assert.equal(elemanlar[secici].textContent, '99+');
     assert.match(elemanlar[secici].className, /kritik/);
   }
-  for (const secici of ['[data-sekme-sayac="faturalar"]', '[data-kategori-sayac="alis"]']) {
+  for (const secici of ['[data-sekme-sayac="faturalar"]', '[data-kategori-sayac="fatura"]']) {
     assert.equal(elemanlar[secici].hidden, false);
     assert.equal(elemanlar[secici].textContent, '2');
   }

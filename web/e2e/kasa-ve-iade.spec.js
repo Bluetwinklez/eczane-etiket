@@ -87,7 +87,7 @@ test('F8 ile bekletilen satışın notu yazılır; dolu sepette yenileme önce s
   await expect.poll(() => sorulan).toEqual(['beforeunload']);
   await expect(satirlar(page)).toHaveCount(1);
   // Başka sayfadayken de sepet bellekte durur ve sorulur
-  await page.locator('#nav-kategoriler a[data-kategori="alis"]').click();
+  await page.locator('#nav-kategoriler a[data-kategori="fatura"]').click();
   await expect(page.locator('#fa-liste-kart')).toBeVisible();
   await page.evaluate(() => { setTimeout(() => globalThis.location.reload(), 0); });
   await expect.poll(() => sorulan.length).toBe(2);

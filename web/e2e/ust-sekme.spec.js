@@ -26,12 +26,12 @@ const MASAUSTU_BOYUTLARI = [
   [768, 1024]
 ];
 
-test('masaüstü boyutlarında sol menü yok, 7 kategori görünür ve yatay taşma oluşmaz', async ({ page, eczam }) => {
+test('masaüstü boyutlarında sol menü yok, 8 kategori görünür ve yatay taşma oluşmaz', async ({ page, eczam }) => {
   await girisYap(page.request, eczam);
   for (const [en, boy] of MASAUSTU_BOYUTLARI) {
     await page.setViewportSize({ width: en, height: boy });
     await page.goto(eczam.base + '/#anasayfa');
-    await expect(page.locator('#nav-kategoriler > a')).toHaveCount(7);
+    await expect(page.locator('#nav-kategoriler > a')).toHaveCount(8);
     await expect(page.locator('aside.sidebar')).toHaveCount(0);
     await expect(page.locator('#kenar-btn')).toHaveCount(0);
     await expect(page.locator('#nav')).toBeHidden();
@@ -74,8 +74,9 @@ test('her kategori sekmesi ilk sayfasını açar ve aria-current işaretini doğ
     ['anasayfa', 'anasayfa', true],
     ['satis', 'satis', false],
     ['stok', 'ilaclar', false],
-    ['alis', 'faturalar', false],
+    ['alis', 'siparisler', false],
     ['hastalar', 'musteriler', false],
+    ['fatura', 'faturalar', false],
     ['para', 'muhasebe', false],
     ['yonetim', 'sistem', false]
   ];
@@ -135,7 +136,7 @@ test('klavye ok tuşları kategori ve sayfa sekmeleri arasında odak taşır', a
   await page.keyboard.press('Home');
   await expect(ilkKat).toBeFocused();
 
-  await page.locator('#nav-kategoriler a[data-kategori="alis"]').click();
+  await page.locator('#nav-kategoriler a[data-kategori="fatura"]').click();
   const ilkSayfa = page.locator('#nav a[data-key="faturalar"]');
   await expect(ilkSayfa).toHaveAttribute('aria-current', 'page');
   await ilkSayfa.focus();
@@ -145,7 +146,7 @@ test('klavye ok tuşları kategori ve sayfa sekmeleri arasında odak taşır', a
   await expect(ilkSayfa).toBeFocused();
 });
 
-test('telefon (390x844): alt çubuk kalır, menü tam ekran 7 kategoride açılır ve Türkçe arar', async ({ page, eczam }) => {
+test('telefon (390x844): alt çubuk kalır, menü tam ekran 8 kategoride açılır ve Türkçe arar', async ({ page, eczam }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await girisYap(page.request, eczam);
   await page.goto(eczam.base + '/#anasayfa');
@@ -156,7 +157,7 @@ test('telefon (390x844): alt çubuk kalır, menü tam ekran 7 kategoride açıl�
 
   const tamMenu = page.locator('#tam-menu');
   await expect(tamMenu).toBeVisible();
-  await expect(tamMenu.locator('section[data-tam-kategori]')).toHaveCount(7);
+  await expect(tamMenu.locator('section[data-tam-kategori]')).toHaveCount(8);
   await expect(page.locator('#tam-menu-ara')).toBeFocused();
 
   await page.locator('#tam-menu-ara').fill('alis faturalari');

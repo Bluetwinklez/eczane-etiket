@@ -40,7 +40,7 @@ test('Satış açılınca imleç barkod kutusundadır; saklanan sayfaya dönünc
   await expect(page.locator('#pos-arama')).toBeFocused();
   await okut(page, KODLAR[0]);
   await expect(satirlar(page)).toHaveCount(1);
-  await page.locator('#nav-kategoriler a[data-kategori="alis"]').click();
+  await page.locator('#nav-kategoriler a[data-kategori="fatura"]').click();
   await expect(page.locator('#fa-liste-kart')).toBeVisible();
   await page.locator('#nav-kategoriler a[data-kategori="satis"]').click();
   await expect(page.locator('#pos-arama')).toBeFocused();

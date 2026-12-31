@@ -138,13 +138,14 @@ const KATEGORILER = [
   { key: 'anasayfa', label: WebDil.t('Ana Sayfa'), sayfalar: ['anasayfa'] },
   { key: 'satis', label: WebDil.t('Satış'), sayfalar: ['satis', 'kasa-kapanisi', 'veresiye', 'iadeler', 'recete-oku', 'recete-kontrol', 'kampanyalar', 'hediye-cekleri', 'ozel-sigorta'] },
   { key: 'stok', label: WebDil.t('Stok'), sayfalar: ['ilaclar', 'stok', 'sayim', 'stok-analizi', 'etiketler', 'zam-gunu', 'transferler', 'kalite', 'ilac-karti', 'gezgin', 'karsilastir'] },
-  { key: 'alis', label: WebDil.t('Alış'), sayfalar: ['faturalar', 'mal-kabul', 'siparisler', 'tedarikciler', 'depo-iade', 'alis-kokpiti'] },
+  { key: 'alis', label: WebDil.t('Alış'), sayfalar: ['siparisler', 'tedarikciler', 'depo-iade'] },
   { key: 'hastalar', label: WebDil.t('Hastalar'), sayfalar: ['musteriler', 'hatirlatmalar', 'hasta-takip', 'istekler', 'emanetler', 'etkilesimler', 'ilac-tespit', 'hesaplamalar', 'sut', 'bildirimler'] },
-  { key: 'para', label: WebDil.t('Para'), sayfalar: ['muhasebe', 'giderler', 'banka-mutabakati', 'cek-senet', 'e-arsiv', 'sgk-mali', 'sgk-donem', 'raporlar', 'analiz'] },
+  { key: 'fatura', label: WebDil.t('Fatura'), sayfalar: ['faturalar', 'mal-kabul', 'alis-kokpiti', 'e-arsiv'] },
+  { key: 'para', label: WebDil.t('Para'), sayfalar: ['muhasebe', 'giderler', 'banka-mutabakati', 'cek-senet', 'sgk-mali', 'sgk-donem', 'raporlar', 'analiz'] },
   { key: 'yonetim', label: WebDil.t('Yönetim'), sayfalar: ['sistem', 'kullanicilar', 'subeler', 'yedekleme', 'veri-tasima', 'islem-kaydi', 'telefon-bagla', 'kamu-baglanti', 'its', 'uts', 'gorevler', 'vardiya', 'nobetler', 'destek'] }
 ];
 const SEKME_KISAYOL = { satis: 'F2' };
-const KATEGORI_SAYAC = { stok: 'ilaclar', alis: 'faturalar' };
+const KATEGORI_SAYAC = { stok: 'ilaclar', fatura: 'faturalar' };
 const KATEGORI_SON_SAYFA = new Map();
 const sonSayaclar = {
   ilaclar: { sayi: 0, sinif: 'sekme-sayac--uyari' },
@@ -375,7 +376,7 @@ function sekmeSayaciYaz(anahtar, sayi, sinif) {
   }
   sayacElemaniniGuncelle(document.querySelector(`[data-sekme-sayac="${anahtar}"]`), anahtar, sayi, sinif);
   sayacElemaniniGuncelle(document.querySelector(`[data-tam-sayac="${anahtar}"]`), anahtar, sayi, sinif);
-  const katKey = anahtar === 'ilaclar' ? 'stok' : (anahtar === 'faturalar' ? 'alis' : '');
+  const katKey = anahtar === 'ilaclar' ? 'stok' : (anahtar === 'faturalar' ? 'fatura' : '');
   if (katKey) {
     sayacElemaniniGuncelle(document.querySelector(`[data-kategori-sayac="${katKey}"]`), anahtar, sayi, sinif);
   }

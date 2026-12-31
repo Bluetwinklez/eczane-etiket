@@ -6,6 +6,11 @@
   const yoneticiMi = () => CURRENT_USER.rol === 'admin' || CURRENT_USER.rol === 'eczaci';
 
   const ozetSayi = (n) => n == null ? '—' : Number(n).toLocaleString('tr-TR');
+  // Dövizli belge kendi parasıyla yazılır
+  const belgeTutari = (n, kod) => {
+    if (!kod || kod === 'TRY') return UI.tl(n);
+    try { return new Intl.NumberFormat('tr-TR', { style: 'currency', currency: kod }).format(Number(n)); } catch { return `${ozetSayi(n)} ${kod}`; }
+  };
   const ozetBos = (metin) => `<p class="operasyon-bos">${metin}</p>`;
 
   function ozetPaneli(baslik, govde, baglanti = '', slot = '') {
@@ -600,8 +605,8 @@
       if (!veri.faturaErisim) return ozetBos('Bekleyen faturalar yüklenemedi.');
       if (!veri.faturaBekleyen.length) return ozetBos('Onay bekleyen fatura yok.');
       return `<ul class="operasyon-liste">${veri.faturaBekleyen.slice(0, 3).map((f) => `<li>
-        <span><strong>${esc(f.tedarikci_ad || 'Fatura')}</strong><small class="operasyon-meta">${esc(f.fatura_no || '#' + f.id)} · ${esc(gun(f.tarih || f.olusturma))}</small></span>
-        <strong>${f.toplam == null ? '—' : UI.tl(f.toplam)}</strong>
+        <a class="ozet-satir-link" href="#faturalar?fatura=${Number(f.id)}"><strong>${esc(f.tedarikci_ad || 'Tedarikçi yazılmamış')}</strong><small class="operasyon-meta">${esc(f.fatura_no || '#' + f.id)} · ${esc(gun(f.tarih || f.olusturma))}</small></a>
+        ${f.toplam == null ? '<small class="operasyon-meta">Tutar girilmemiş</small>' : `<strong>${esc(belgeTutari(f.toplam, f.para_birimi))}</strong>`}
       </li>`).join('')}</ul>`;
     };
     const odemelerHtml = () => {
@@ -612,7 +617,7 @@
       if (!kayitlar.length) return ozetBos('Geciken ya da 3 gün içinde ödenecek borç yok.');
       return `<ul class="operasyon-liste">${kayitlar.slice(0, 3).map((k, i) => `<li>
         <span><strong>${esc(k.firma_adi || 'Tedarikçi yazılmamış')}</strong><small class="operasyon-meta">${i < gecikmis.length ? '<b class="v15-kritik">Gecikti</b> · ' : ''}${esc(gun(k.vade))}</small></span>
-        <strong>${esc(UI.tl(k.kalan))}</strong>
+        <strong>${esc(belgeTutari(k.kalan, k.para_birimi))}</strong>
       </li>`).join('')}</ul>`;
     };
     const hizliIslemlerHtml = () => {
@@ -776,6 +781,7 @@
           ${ozetKpi('Kritik Stok', ozetSayi(uyarilar?.kritik_stok), '<a href="#ilaclar?filtre=kritik">Kritik ürünleri gör</a>', 'tehlike')}
           ${ozetKpi('Miadı Yaklaşan', ozetSayi(uyarilar?.miadi_yaklasan), '<a href="#ilaclar?filtre=miadi_yaklasan">90 gün içinde</a>', 'uyari')}
         </section>
+        <nav class="ozet-hizli" data-slot="ozet-hizli" aria-label="Hızlı İşlemler">${hizliIslemlerHtml()}</nav>
         <div class="ozet-ana-izgara">
           <div class="ozet-uyarilar">
             ${ozetPaneli('Acil Stok ve Miat Uyarıları', stokUyarilari(uyarilar), '<a href="#ilaclar">Stok listesi</a>')}
@@ -784,11 +790,10 @@
           </div>
           ${ozetPaneli('Son İşlemler', islemlerHtml(), `<a href="${yonetici ? '#raporlar' : '#kasa-kapanisi'}">${yonetici ? 'Raporlar' : 'Kasa kapanışı'}</a>`, 'ozet-islemler')}
         </div>
-        <div class="ozet-alt-izgara">
+        ${ozet && !Number(buGun.adet) && !Number(buGun.toplam) ? '' : `<div class="ozet-alt-izgara">
           ${ozetPaneli('Saatlik Satış Dağılımı', saatlikSatis(ozet?.saatlik_tam))}
           ${ozetPaneli('Tahsilat Kırılımı', tahsilatListesi(ozet?.tahsilat))}
-          ${ozetPaneli('Hızlı İşlemler', hizliIslemlerHtml(), '', 'ozet-hizli')}
-        </div>
+        </div>`}
         </div>
         <div class="pano-banko">
         <nav class="v15-ribbon" aria-label="Hızlı modüller">
