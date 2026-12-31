@@ -26,7 +26,8 @@ test('kasiyer hicbir musteri yanitinda TC gormez; eczaci gorur', async () => {
     const k = await kasiyer.get(yol);
     assert.equal(k.status, 200, yol);
     assert.ok(!JSON.stringify(k.data).includes(TC), `${yol} kasiyere TC donuyor`);
-    assert.ok(JSON.stringify((await eczaci.get(yol)).data).includes(TC), `${yol} eczaciya TC donmeli`);
+    // Liste kimseye TC taşımaz; eczacı TC'yi kişi açılınca görür
+    assert.equal(JSON.stringify((await eczaci.get(yol)).data).includes(TC), yol.includes(String(id)), `${yol} eczaci`);
   }
   const kart = (await kasiyer.get(`/api/musteriler/${id}`)).data;
   assert.equal(kart.tc_no, null);

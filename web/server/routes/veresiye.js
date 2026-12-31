@@ -5,6 +5,8 @@ const { tutarOku } = require('../girdi');
 const { db } = require('../db');
 const { TAHSILAT_ODEMELERI, alinanTahsilat, acilisDuzeltmesi, ilkBorcTarihi, tahsilatTarihi, musteriBakiyesi, NAKIT_IADE, nakitIadelerleBirlestir, veresiyeAlacagi, cariHareketEkle, yuvarla } = require('../cari');
 const { requireRole } = require('../auth');
+const { musteriAramaKosulu } = require('../aramaMetni');
+const { sayfaIstendi, tutarliSayfa, sayfaBilgisi, diziSayfasi } = require('../sayfalama');
 const OP = require('../odemePlani');
 const CC = require('../cariCiktilar');
 const TG = require('../tahsilatGeriAl');
@@ -15,8 +17,42 @@ const router = express.Router();
 const yonetim = requireRole('admin', 'eczaci');
 const duzNesneMi = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
+// Son tahsilattan (hic yoksa ilk borctan) bu yana gecen gun: takip onceligi icin
+function bekleyenGun(r) {
+  const referans = r.son_tahsilat || r.ilk_borc;
+  return r.bakiye > 0 && referans ? Math.floor((Date.now() - new Date(referans.replace(' ', 'T') + 'Z')) / 86400000) : 0;
+}
+
+// Telefon: yalnız borçlular, arama sunucuda, sayfa sayfa. toplam ve toplam_borc sayfanın değil, aramaya uyan bütün borçlularındır.
+function borcluSayfasi(req, res) {
+  const q = String(req.query.q || '').trim();
+  const arama = q ? musteriAramaKosulu(q) : { sql: '1', degerler: [] };
+  const borclular = db
+    .prepare(
+      `SELECT m.id, m.ad_soyad, m.telefon, ${BAKIYE_SQL} AS bakiye,
+              MAX(CASE WHEN ${alinanTahsilat('c')} THEN ${tahsilatTarihi('c')} END) AS son_tahsilat,
+              ${ilkBorcTarihi('c')} AS ilk_borc
+       FROM musteriler m
+       JOIN cari_hareketler c ON c.musteri_id = m.id
+       WHERE ${arama.sql}
+       GROUP BY m.id
+       HAVING bakiye > 0.001
+       ORDER BY bakiye DESC, m.id`
+    )
+    .all(...arama.degerler);
+  const sayfa = tutarliSayfa(req.query, () => borclular.map((m) => m.id));
+  const { satirlar, toplam } = diziSayfasi(borclular, sayfa);
+  res.json({
+    musteriler: satirlar.map((r) => ({ id: r.id, ad_soyad: r.ad_soyad, telefon: r.telefon, bakiye: r.bakiye, bekleyen_gun: bekleyenGun(r) })),
+    toplam,
+    toplam_borc: yuvarla(borclular.reduce((t, r) => t + r.bakiye, 0)),
+    ...sayfaBilgisi(sayfa)
+  });
+}
+
 // Bakiyesi olan (veya hic hareketi olan) musteriler, en yuksek borc once
 router.get('/', (req, res) => {
+  if (sayfaIstendi(req.query)) return borcluSayfasi(req, res);
   const tumu = req.query.tumu === '1';
   const rows = db
     .prepare(
@@ -34,18 +70,14 @@ router.get('/', (req, res) => {
     .all();
 
   const planlar = Map.groupBy(OP.acikPlanlar(), (p) => p.musteri_id);
-  const bugun = Date.now();
   const sonuc = rows.map((r) => {
     // Eski kayıtlarda birden çok açık plan olabilir: tutarlar toplanır, en yakın taksit gösterilir
     const planlari = planlar.get(r.id) || [];
     const plan = planlari.toSorted((a, b) => a.sonraki_taksit.vade.localeCompare(b.sonraki_taksit.vade))[0];
     const planToplami = (alan) => yuvarla(planlari.reduce((t, p) => t + p[alan], 0));
-    // Son tahsilattan (hic yoksa ilk borctan) bu yana gecen gun: takip onceligi icin
-    const referans = r.son_tahsilat || r.ilk_borc;
-    const bekleyenGun = referans ? Math.floor((bugun - new Date(referans.replace(' ', 'T') + 'Z')) / 86400000) : 0;
     return {
       ...r,
-      bekleyen_gun: r.bakiye > 0 ? bekleyenGun : 0,
+      bekleyen_gun: bekleyenGun(r),
       limit_asimi: r.veresiye_limiti != null && r.bakiye > r.veresiye_limiti,
       plan: plan
         ? { id: plan.id, kalan: planToplami('kalan'), geciken_tutar: planToplami('geciken_tutar'), geciken_taksit: planToplami('geciken_taksit'), sonraki_taksit: plan.sonraki_taksit }

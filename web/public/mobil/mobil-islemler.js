@@ -2,7 +2,7 @@
 // mobil.js'ten ONCE yuklenir ve window.EczamEklenti(M) ile ekranlari kaydeder; M, cekirdegin yardimcilarini verir.
 window.EczamEklenti = (M) => {
   'use strict';
-  const { gorunurYoklama, $, esc, tl, svg, get, post, put, katalogdaAra, mobilSatis, mobilIslemKimligi, turkiyeGunu, kuyrukKaydiSil, katalogKampanyalari, katalogUrunu, kapanisUyarisi, toast, sayfaAc, cerceve, hataKutusu, cevrimdisiNot, oturum, uyg, barkodCoz, kameraBaslat, paylasimVar, paylas, whatsAppAc, ekranGuncelligi } = M;
+  const { gorunurYoklama, $, esc, tl, svg, get, post, put, katalogdaAra, mobilSatis, mobilIslemKimligi, turkiyeGunu, kuyrukKaydiSil, kuyrukDurumu, katalogKampanyalari, katalogUrunu, kapanisUyarisi, toast, sayfaAc, cerceve, hataKutusu, cevrimdisiNot, oturum, uyg, barkodCoz, kameraBaslat, paylasimVar, paylas, whatsAppAc, ekranGuncelligi } = M;
   const yonetici = () => ['admin', 'eczaci'].includes(oturum.kullanici.rol);
   const bos = (m) => `<div class="bos-kart">${m}</div>`;
   const listeKart = (satirlar) => `<div class="kart bg-krem liste-kart">${satirlar}</div>`;
@@ -434,12 +434,33 @@ window.EczamEklenti = (M) => {
     };
   }
 
+  // Pencere açık kalırken sunucunun yanıtı gelebilir: içerik o anki duruma göre yeniden yazılır
   function kuyrukSayfasi(s) {
-    sayfaAc(`<h2>${s.ret ? 'Satış kabul edilmedi' : 'Satış kuyruğa alındı'}</h2>
-      ${s.ret ? `<div class="hata-kutu" role="alert">${esc(s.ret)}</div>` : ''}
-      <div class="kart bg-yesil"><h2>Müşteriden alınacak nakit</h2><div class="tutar">${tl(s.tutar_kurus / 100)}</div></div>
-      ${s.kasa_kapali ? '<div class="hata-kutu" role="alert" style="margin-top:12px">Bugünün kasası kapatıldı; bu satış kapanışa girmeyecek</div>' : ''}
-      <p class="alt-yazi">${s.ret ? 'Kayıt telefonda duruyor; ana ekrandan inceleyin.' : 'Satış kuyruğa alındı. Bağlantı gelene kadar satış tamamlanmış sayılmaz.'}</p>`);
+    const satir = (ad, kurus) => `<div class="satir"><div class="ad">${ad}</div><b>${tl(kurus / 100)}</b></div>`;
+    const icerik = (yanit) => {
+      const durum = kuyrukDurumu(s.id);
+      if (durum?.ret) {
+        const yeni = durum.yeniKurus;
+        return `<h2>Bu satış kaydedilmedi</h2>
+          <div class="hata-kutu" role="alert">${esc(durum.ret)}</div>
+          ${satir(Number.isFinite(yeni) ? 'Eski tutar' : 'Satış tutarı', s.tutar_kurus)}${Number.isFinite(yeni) ? satir('Yeni tutar', yeni) : ''}
+          <p class="alt-yazi">Kayıt telefonda duruyor. Parayı aldıysanız da buradan inceleyip düzeltin.</p>
+          <button type="button" class="hap siyah" data-ret-ac style="width:100%">Şimdi incele</button>`;
+      }
+      const yazildi = !durum && yanit?.id;
+      return `<h2>${yazildi ? 'Satış kaydedildi' : 'Satış kuyruğa alındı'}</h2>
+        <div class="kart bg-yesil"><h2>Müşteriden alınacak nakit</h2><div class="tutar">${tl(s.tutar_kurus / 100)}</div>${yazildi ? `<div class="fark">Fiş no #${Number(yanit.id)}</div>` : ''}</div>
+        ${s.kasa_kapali && !yazildi ? '<div class="hata-kutu" role="alert" style="margin-top:12px">Bugünün kasası kapatıldı; bu satış kapanışa girmeyecek</div>' : ''}
+        ${yazildi ? '' : '<p class="alt-yazi">Satış kuyruğa alındı. Bağlantı gelene kadar satış tamamlanmış sayılmaz.</p>'}`;
+    };
+    const perde = sayfaAc(`<div data-kuyruk-satis>${icerik()}</div>`);
+    const kutu = $('[data-kuyruk-satis]', perde);
+    kutu.addEventListener('click', (e) => { if (e.target.closest('[data-ret-ac]')) perde.remove(); });
+    const guncelle = (e) => {
+      if (!perde.isConnected) return document.removeEventListener('eczam:kuyruk-yaniti', guncelle);
+      if (e.detail.id === s.id) kutu.innerHTML = icerik(e.detail.yanit);
+    };
+    document.addEventListener('eczam:kuyruk-yaniti', guncelle);
   }
 
   // Ciddi uyarı: kayıtlı uyarılar okunur, satış ancak "evet" denince ve yalnız bu sepet ile müşteri için gönderilir
@@ -990,38 +1011,20 @@ window.EczamEklenti = (M) => {
       daha.disabled = true;
       try {
         if (sekme === 'borclu') {
-          const yanit = await get('/api/veresiye', { onbellek: true });
+          // Aramayı sunucu yapar, liste sayfa sayfa gelir; toplam inen sayfanın değil, aramaya uyan bütün borçlularındır
+          const params = new URLSearchParams({ q, limit: 100, offset: devam ? musteriler.length : 0, surum: devam ? surum : '' });
+          const yanit = await get('/api/veresiye?' + params);
           if (no !== istek || !liste.isConnected) return;
-          // Sunucudaki müşteri araması gibi: her kelime adda geçmeli, Türkçe harfsiz yazım da bulur
-          const adUyar = (ad, aranan) => {
-            const sade = (s) => String(s).toLocaleLowerCase('tr-TR').normalize('NFD').replace(/\p{M}/gu, '').replace(/ı/g, 'i');
-            const metin = sade(ad);
-            return sade(aranan).split(/\s+/).every((kelime) => metin.includes(kelime));
-          };
-          // Rakamlar numaranın herhangi bir yerinde (son 4 hane), başta ülke kodu ya da 0 yazıldıysa numaranın başında aranır
-          const kodsuz = (rakam) => rakam.replace(/^(?:(?:00)?90)?0?/, '');
-          const telefonUyar = (telefon, aranan) => {
-            const rakam = aranan.replace(/\D/g, '');
-            if (rakam.length < 3 || !/^[\d\s()+./-]+$/.test(aranan)) return false;
-            const numara = String(telefon || '').replace(/\D/g, '');
-            const govde = kodsuz(rakam);
-            return numara.includes(rakam) || (govde.length >= 3 && govde !== rakam && kodsuz(numara).startsWith(govde));
-          };
-          // Ad ve numara birlikte ("şükrü 0532")
-          const ikisiUyar = (m, aranan) => {
-            const numara = (k) => /^[\d()+./-]+$/.test(k);
-            const kelimeler = aranan.split(/\s+/);
-            const adlar = kelimeler.filter((k) => !numara(k));
-            const parca = kelimeler.filter(numara).join(' ');
-            return adlar.length > 0 && adUyar(m.ad_soyad, adlar.join(' ')) && telefonUyar(m.telefon, parca);
-          };
-          const f = yanit.musteriler.filter((m) => adUyar(m.ad_soyad, q) || telefonUyar(m.telefon, q) || ikisiUyar(m, q));
-          const toplam = f.reduce((t, m) => t + Math.max(0, m.bakiye || 0), 0);
+          devam = devam && !yanit.yenilendi;
+          surum = yanit.surum;
+          musteriler = devam ? musteriler.concat(yanit.musteriler) : yanit.musteriler;
           liste.innerHTML =
-            `${cevrimdisiNot(yanit)}<div class="kart"><h2>Toplam alacak</h2><div class="tutar">${tl(toplam)}</div><div class="fark">${f.length} müşteri</div></div>` +
-            (f.some((m) => m.bakiye > 0.001)
-              ? listeKart(f.filter((m) => m.bakiye > 0.001).map((m) => `<button class="satir" data-id="${m.id}"><div class="ad">${esc(m.ad_soyad)}<small>${esc(m.telefon || '—')}${m.bekleyen_gun ? ` · ${m.bekleyen_gun} gündür bekliyor` : ''}</small></div><b class="say">${tl(m.bakiye)}</b></button>`).join(''))
+            `${cevrimdisiNot(yanit)}<div class="kart"><h2>Toplam alacak</h2><div class="tutar">${tl(yanit.toplam_borc)}</div><div class="fark">${yanit.toplam} müşteri</div></div>` +
+            (musteriler.length
+              ? listeKart(musteriler.map((m) => `<button class="satir" data-id="${m.id}"><div class="ad">${esc(m.ad_soyad)}<small>${esc(m.telefon || '—')}${m.bekleyen_gun ? ` · ${m.bekleyen_gun} gündür bekliyor` : ''}</small></div><b class="say">${tl(m.bakiye)}</b></button>`).join(''))
               : bos(q ? 'Bu aramaya uyan borçlu yok' : 'Veresiye borcu olan müşteri yok'));
+          sayfa.textContent = musteriler.length < yanit.toplam ? `${yanit.toplam} müşteriden ${musteriler.length} tanesi gösteriliyor` : '';
+          daha.hidden = musteriler.length >= yanit.toplam || !yanit.musteriler.length;
         } else {
           const params = new URLSearchParams({ q, limit: 100, offset: devam ? musteriler.length : 0, surum: devam ? surum : '', sayfali: 1, sirala: $('#m-sirala').value });
           const m = await get('/api/musteriler?' + params, { onbellek: true });

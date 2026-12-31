@@ -572,8 +572,14 @@
     const sonuclar = await kuyruguBosalt();
     const kalan = kuyrukOku().find((x) => x.id === id);
     if (kalan) toast(kalan.hata || 'Kayıt cihazda saklandı; bağlantı geldiğinde tekrar gönderilecek');
-    return kalan ? { kuyrukta: true, ret: kuyrukReddi(kalan) ? kalan.hata : undefined } : (sonuclar?.get(id) || {});
+    return kalan ? { kuyrukta: true, id } : (sonuclar?.get(id) || {});
   }
+  // Açık "kuyruğa alındı" penceresi sunucunun yanıtını buradan öğrenir. ret: kayıt reddedildiyse nedeni
+  const kuyrukDurumu = (id) => {
+    const oge = kuyrukOku().find((x) => x.id === id);
+    return oge ? { ret: kuyrukReddi(oge) ? oge.hata : '', yeniKurus: oge.ret?.kod === 'tutar_degisti' ? oge.ret.yeni_tutar_kurus : undefined } : null;
+  };
+  const kuyrukHaberi = (id, yanit) => document.dispatchEvent(new CustomEvent('eczam:kuyruk-yaniti', { detail: { id, yanit } }));
   const kuyrukKaydiSil = async (id) => { await kuyrukKaydet((k) => k.filter((x) => x.id !== id)); kuyrukRozeti(); };
   function aktifKuyrukOgesiMi(oge) {
     const u = oturum.kullanici;
@@ -604,12 +610,14 @@
           if (oge.url === '/api/satislar' && yanit?.kasa_kapali) kapanisSonrasi.push(Number(yanit.toplam_tutar) || 0);
           await kuyrukKaydet((k) => k.filter((x) => x.id !== oge.id));
           gonderilen++;
+          kuyrukHaberi(oge.id, yanit);
         } catch (e) {
           await kuyrukKaydet((k) => k.map((x) => x.id === oge.id ? {
             ...x, hata: e.message, sonDeneme: Date.now(), yeniden: Boolean(e.cevrimdisi || e.durum === 401 || e.durum === 429 || e.durum >= 500),
             sunucuHatasi: e.durum >= 500 || undefined,
             ret: e.kod ? { kod: e.kod, ayni: e.data?.ayni, iptal: e.data?.iptal, satis: e.data?.satis, yeni_tutar_kurus: e.data?.yeni_tutar_kurus } : undefined
           } : x));
+          kuyrukHaberi(oge.id);
           if (!kuyrukReddi(oge) && kuyrukOku().some((x) => x.id === oge.id && kuyrukReddi(x))) yeniRet++;
           if (e.cevrimdisi || !oturum.kullanici || e.durum === 429 || e.durum >= 500) break;
         }
@@ -3250,7 +3258,7 @@
   });
   const oturumHazir = [];
   let sonHazirOturum;
-  const cekirdekYardimcilari = { gorunurYoklama, $, esc, tl, svg, get, post, put, katalogdaAra, mobilSatis, mobilIslemKimligi, turkiyeGunu, kuyrukKaydiSil, katalogKampanyalari: () => window.EczamKatalog.kampanyalar(katalogSahibi()).catch(() => null), katalogUrunu: (id) => window.EczamKatalog.urun(katalogSahibi(), id).catch(() => null), kapanisUyarisi, kuyruklaGonder, toast, toastYeri, sayfaAc, cerceve, hataKutusu, cevrimdisiNot, oturum, oturumTemizle, oturumHazir, oturumuKapat, oturumBitti, yarimIsler, sunucuErisiminiDogrula, bagliKurulumMu: () => Boolean(bagliKurulum), sunucuBagliMi: () => Boolean(cevrimiciMi && sunucuYanitVerdi), uyg, urunKarti, barkodCoz, kameraBaslat, yerelTarayici, paylasimVar, paylas, metniKopyala, vurgula, titre, geriDurak, whatsAppAc, yerel, yerelYaz, ekranTemizle, ekranGuncelligi, karekodMenuAcik };
+  const cekirdekYardimcilari = { gorunurYoklama, $, esc, tl, svg, get, post, put, katalogdaAra, mobilSatis, mobilIslemKimligi, turkiyeGunu, kuyrukKaydiSil, kuyrukDurumu, katalogKampanyalari: () => window.EczamKatalog.kampanyalar(katalogSahibi()).catch(() => null), katalogUrunu: (id) => window.EczamKatalog.urun(katalogSahibi(), id).catch(() => null), kapanisUyarisi, kuyruklaGonder, toast, toastYeri, sayfaAc, cerceve, hataKutusu, cevrimdisiNot, oturum, oturumTemizle, oturumHazir, oturumuKapat, oturumBitti, yarimIsler, sunucuErisiminiDogrula, bagliKurulumMu: () => Boolean(bagliKurulum), sunucuBagliMi: () => Boolean(cevrimiciMi && sunucuYanitVerdi), uyg, urunKarti, barkodCoz, kameraBaslat, yerelTarayici, paylasimVar, paylas, metniKopyala, vurgula, titre, geriDurak, whatsAppAc, yerel, yerelYaz, ekranTemizle, ekranGuncelligi, karekodMenuAcik };
   if (typeof window.EczamEklenti === 'function') Object.assign(EKRANLAR, window.EczamEklenti(cekirdekYardimcilari));
   // Faturalar sekmesi (faturalar.js)
   if (typeof window.EczamFaturalar === 'function') Object.assign(EKRANLAR, window.EczamFaturalar(cekirdekYardimcilari));

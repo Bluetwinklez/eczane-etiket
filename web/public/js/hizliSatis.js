@@ -126,6 +126,7 @@
     if (!girisVar()) return;
     if (d.acik) return $('#hs-ara') && $('#hs-ara').focus();
     d.acik = true;
+    window.EczamSecim?.hizliSepetiBirak(); // tam kasanın henüz almadığı sepet burada sürer
     document.querySelectorAll('.hs-perde').forEach((p) => p.remove()); // kapanış canlandırması süren eski pencere
     kok = document.createElement('div');
     kok.className = 'hs-perde';
@@ -176,16 +177,35 @@
     });
     $('#hs-kasa').addEventListener('click', () => {
       if (!d.sepet.length) return UI.toast(WebDil.t("Sepet boş"), 'error');
-      const idler = d.sepet.flatMap((k) => Array(k.adet).fill(k.ilac.id));
-      d.sepet = [];
-      d.karekodlar = [];
+      if (satisSuruyor) return;
       kapat();
-      window.EczamSecim.sepeteGonder(idler);
+      window.EczamSecim.hizliSepetiGonder({ oku: kasayaGidecek, alindi: kasaAldi });
     });
     ciz();
     UI.kasaUyarisiYukle?.($('#hs-kapanis-uyari'));
     requestAnimationFrame(() => kok && kok.classList.add('acik'));
     odagiGeriVer = UI.pencereOdagi(kok.firstElementChild, $('#hs-ara'));
+  }
+
+  // Tam kasaya giden sepetin o anki hali. Pencere yeniden açıldıysa sepet burada kalır.
+  // Ciddi uyarıya verilen "evet" taşınmaz: tam kasa yeniden sorar.
+  function kasayaGidecek() {
+    if (d.acik || satisSuruyor || !d.sepet.length) return null;
+    return {
+      kalemler: d.sepet.map((k) => ({ ilac: k.ilac, adet: k.adet, kullanim: k.kullanim, oneri: k.oneri })),
+      karekodlar: d.karekodlar.map((k) => ({ ...k })),
+      musteri: d.musteri,
+      odeme: d.odeme,
+      recete: { ...d.recete },
+      aktarim
+    };
+  }
+  // Sepet ancak tam kasa kurduktan sonra silinir
+  function kasaAldi() {
+    Object.assign(d, { sepet: [], karekodlar: [], musteri: null, recete: {}, odeme: 'nakit' });
+    aktarim = null;
+    onayliSepet = null;
+    sayiGuncelle();
   }
 
   function kapat() {
@@ -419,6 +439,7 @@
         d.recete[i.dataset.r] = i.value;
         i.addEventListener('input', () => (d.recete[i.dataset.r] = i.value));
       });
+      if (d.musteri && d.musteri.tc_no === undefined) tcGetir(d.musteri);
     } else {
       rk.innerHTML = '';
       d.recete = {};
@@ -429,6 +450,15 @@
     if (d.sepet.length && !d.sonSatis) toplamYaz(tahminiToplam());
     onizle();
     uyarilar();
+  }
+
+  // Müşteri listesinde TC yoktur; yalnız renkli reçeteli satışta seçilen kişinin kartından okunur
+  async function tcGetir(musteri) {
+    musteri.tc_no = null;
+    const kart = await Api.get('/api/musteriler/' + musteri.id).catch(() => null);
+    musteri.tc_no = kart?.tc_no || null;
+    const alan = $('[data-r="hasta_tc"]');
+    if (d.musteri === musteri && alan && !alan.value && musteri.tc_no) d.recete.hasta_tc = alan.value = musteri.tc_no;
   }
 
   let onizlemeIste;

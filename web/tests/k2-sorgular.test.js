@@ -78,7 +78,7 @@ test('müşteri sayfalaması Türkçe aramadan ve segment filtresinden sonra uyg
   assert.deepEqual(sayfa.map(x => x.id), [b]);
   assert.deepEqual((await admin.get('/api/musteriler?q=k2%20ışık&segment=hic&limit=1')).data.map(x => x.id), [b]);
   assert.deepEqual((await kasiyer.get('/api/musteriler?q=12345678901&limit=1')).data, []);
-  assert.equal((await kasiyer.get('/api/musteriler?q=555001&limit=1')).data[0].tc_no, null);
+  assert.deepEqual(Object.keys((await kasiyer.get('/api/musteriler?q=555001&limit=1')).data[0]), ['id', 'ad_soyad', 'telefon', 'puan']);
   const webSayfasi = (await admin.get('/api/musteriler?q=k2%20ışık&segment=hic&segmentler=1&limit=1')).data;
   assert.equal(webSayfasi[0].segment, 'hic');
   assert.deepEqual(Object.keys((await admin.get('/api/musteriler/segmentler?ozet=1')).data), ['ozet']);
