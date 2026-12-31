@@ -13,7 +13,7 @@ test('telefonda kayıtlı olmayan ilaç aranınca listede görünür', async ({ 
 test('telefonda barkodu olmayan fatura satırı ilaç listesindeki ürüne bağlanır', async ({ page, eczam }) => {
   const vt = eczam.veritabani;
   const id = Number(vt.prepare(`INSERT INTO faturalar (sube_id, kaynak, durum, tedarikci_ad, fatura_no, tarih, para_birimi, kdv_haric, kdv, toplam)
-    VALUES (1, 'elle', 'okundu', 'Deneme Ecza Deposu', 'RHB2026000000001', ?, 'TRY', 100, 10, 110)`).run(new Date().toISOString().slice(0, 10)).lastInsertRowid);
+    VALUES (1, 'elle', 'okundu', 'Deneme Ecza Deposu', 'RHB2026000000001', ?, 'TRY', 100, 10, 110)`).run(new Date(Date.now() + 3 * 3600000).toISOString().slice(0, 10)).lastInsertRowid);
   vt.prepare("INSERT INTO fatura_kalemleri (fatura_id, sira, urun_adi, miktar, birim, birim_fiyat, kdv_orani, kdv_tutari, tutar) VALUES (?, 1, 'CONCOR 5MG 30 TB', 1, 'KUTU', 100, 10, 10, 100)").run(id);
   await girisYap(page.request, eczam);
   await page.goto(`${eczam.base}/mobil/#/faturalar?fatura=${id}`);

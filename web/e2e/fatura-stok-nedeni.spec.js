@@ -8,7 +8,7 @@ function hazirla(db, no, { durum = 'okundu', vkn = '7700000001', ad = 'Adsız Ka
   const barkod = gtin(`86900${no.replace(/\D/g, '').padStart(7, '0')}`);
   const urun = ekle(db, "INSERT INTO ilaclar (ad, barkod, alis_fiyati, satis_fiyati) VALUES (?, ?, 110, 150)", `Neden ${no}`, barkod);
   const id = ekle(db, `INSERT INTO faturalar (sube_id, kaynak, durum, tedarikci_ad, tedarikci_vkn, fatura_no, tarih, para_birimi, kdv_haric, kdv, toplam)
-    VALUES (1, 'xml', ?, ?, ?, ?, date('now', '-1 day'), 'TRY', 300, 30, ?)`, durum, ad, vkn, no, 330);
+    VALUES (1, 'xml', ?, ?, ?, ?, date('now', '+3 hours'), 'TRY', 300, 30, ?)`, durum, ad, vkn, no, 330);
   ekle(db, `INSERT INTO fatura_kalemleri (fatura_id, sira, urun_adi, barkod, ilac_id, miktar, birim, birim_fiyat, tutar, kdv_orani, kdv_tutari)
     VALUES (?, 1, ?, ?, ?, 3, 'KUTU', 100, 300, 10, 30)`, id, `Neden ${no}`, barkod, urun);
   return { id, urun };

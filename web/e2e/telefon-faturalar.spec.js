@@ -219,7 +219,7 @@ test('360 px: uzun fatura numarası bölünse de tutar tek satırda kalır', asy
   await page.setViewportSize({ width: 360, height: 640 });
   await girisYap(page.request, eczam);
   const no = 'SNT2026000000088100000000000000000000000001';
-  eczam.veritabani.prepare("INSERT INTO faturalar (sube_id, kaynak, durum, tedarikci_ad, fatura_no, tarih, toplam) VALUES (1, 'elle', 'kontrol', 'Deneme İlaç Dağıtım ve Ecza Ürünleri Sanayi Ticaret', ?, date('now'), 1234567.89)").run(no);
+  eczam.veritabani.prepare("INSERT INTO faturalar (sube_id, kaynak, durum, tedarikci_ad, fatura_no, tarih, toplam) VALUES (1, 'elle', 'kontrol', 'Deneme İlaç Dağıtım ve Ecza Ürünleri Sanayi Ticaret', ?, date('now', '+3 hours'), 1234567.89)").run(no);
   // Bir öğenin yazısındaki parçanın kaç satıra yayıldığı
   const satirSayisi = (oge, parca) => oge.evaluate((el, p) => {
     const { document, NodeFilter } = globalThis;
@@ -254,7 +254,7 @@ test('toplamı tutmadan onaylanan faturada "Stoğa al" nedeni yazar ve toplamın
   ekle("INSERT INTO tedarikciler (firma_adi, vergi_no) VALUES ('Sentetik Toplam Deposu', '7700000002')");
   // KDV hariç yanlış (320 + 30 ≠ 330): sunucu bu faturayı stoğa almaz
   const id = ekle(`INSERT INTO faturalar (sube_id, kaynak, durum, tedarikci_ad, tedarikci_vkn, fatura_no, tarih, para_birimi, kdv_haric, kdv, toplam)
-    VALUES (1, 'elle', 'onaylandi', 'Sentetik Toplam Deposu', '7700000002', 'TOP-0001', date('now', '-1 day'), 'TRY', 320, 30, 330)`);
+    VALUES (1, 'elle', 'onaylandi', 'Sentetik Toplam Deposu', '7700000002', 'TOP-0001', date('now', '+3 hours'), 'TRY', 320, 30, 330)`);
   ekle(`INSERT INTO fatura_kalemleri (fatura_id, sira, urun_adi, barkod, ilac_id, miktar, birim, birim_fiyat, tutar, kdv_orani, kdv_tutari, skt)
     VALUES (?, 1, 'Sentetik Toplam Ürünü', '8690000000012', ?, 3, 'KUTU', 100, 300, 10, 30, '2035-01-01')`, id, urun);
   await page.setViewportSize({ width: 390, height: 844 });

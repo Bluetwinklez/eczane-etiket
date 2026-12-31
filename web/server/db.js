@@ -25,7 +25,7 @@ const db = new Proxy(baseDb, { get(target, key) {
 
 // Sema surumu: tablo, sutun, dizin, gorunum, tetikleyici veya baslangic verisi degistiginde artirilir.
 // Mevcut veritabani ayni surumdeyse her acilista yuzlerce DDL ve tablo taramasi tekrarlanmaz.
-const SEMA_SURUMU = 46;
+const SEMA_SURUMU = 47;
 // WAL dosyası denetim noktasından sonra en çok 16 MiB'a kısaltılır (yalnız dosya veritabanında).
 if (dbPath !== ':memory:') baseDb.exec('PRAGMA journal_size_limit = 16777216');
 
@@ -2716,8 +2716,9 @@ db.exec(`
   `);
   // Paket 29: liste ve arşivin tarih sırası, sayfa başına kalem sayımı ve kalem sırası.
   db.exec(`
-    CREATE INDEX IF NOT EXISTS idx_faturalar_sube_liste_tarih
-      ON faturalar (sube_id, COALESCE(tarih, date(olusturma)), id);
+    DROP INDEX IF EXISTS idx_faturalar_sube_liste_tarih;
+    CREATE INDEX IF NOT EXISTS idx_faturalar_sube_liste_gun
+      ON faturalar (sube_id, COALESCE(tarih, date(olusturma, '+3 hours')), id); -- sqlYerelGun ile aynı ifade
     CREATE INDEX IF NOT EXISTS idx_fatura_kalemleri_liste_sayim
       ON fatura_kalemleri (fatura_id, ilac_kaynak);
     CREATE INDEX IF NOT EXISTS idx_fatura_kalemleri_liste_sira

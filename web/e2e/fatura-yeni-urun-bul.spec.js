@@ -4,7 +4,7 @@ const { test, expect, girisYap } = require('./yardimcilar');
 function kur(eczam, satirAdi) {
   const vt = eczam.veritabani;
   const id = Number(vt.prepare(`INSERT INTO faturalar (sube_id, kaynak, durum, tedarikci_ad, fatura_no, tarih, para_birimi, kdv_haric, kdv, toplam)
-    VALUES (1, 'elle', 'bekliyor', 'Deneme Ecza Deposu', 'BUL2026000000001', ?, 'TRY', 100, 10, 110)`).run(new Date().toISOString().slice(0, 10)).lastInsertRowid);
+    VALUES (1, 'elle', 'bekliyor', 'Deneme Ecza Deposu', 'BUL2026000000001', ?, 'TRY', 100, 10, 110)`).run(new Date(Date.now() + 3 * 3600000).toISOString().slice(0, 10)).lastInsertRowid);
   vt.prepare("INSERT INTO fatura_kalemleri (fatura_id, sira, urun_adi, miktar, birim, birim_fiyat, kdv_orani, kdv_tutari, tutar) VALUES (?, 1, ?, 1, 'KUTU', 100, 10, 10, 100)").run(id, satirAdi);
   return id;
 }

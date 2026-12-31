@@ -7,7 +7,7 @@ for (const yer of ['masaüstü', 'telefon']) test(`${yer}: alış fiyatının de
   const urun = ekle("INSERT INTO ilaclar (ad, barkod, alis_fiyati, satis_fiyati) VALUES ('Fiyatı Kalan Sentetik', '9900000077716', 150.8, 200)");
   ekle("INSERT INTO tedarikciler (firma_adi, vergi_no) VALUES ('Fiyat Kaldı Deposu', '7900000002')");
   const id = ekle(`INSERT INTO faturalar (sube_id, kaynak, durum, tedarikci_ad, tedarikci_vkn, fatura_no, tarih, para_birimi, kdv_haric, kdv, toplam)
-    VALUES (1, 'xml', 'okundu', 'Fiyat Kaldı Deposu', '7900000002', 'KALDI-E2E', date('now', '-1 day'), 'TRY', 330, 0, 330)`);
+    VALUES (1, 'xml', 'okundu', 'Fiyat Kaldı Deposu', '7900000002', 'KALDI-E2E', date('now', '+3 hours'), 'TRY', 330, 0, 330)`);
   ekle(`INSERT INTO fatura_kalemleri (fatura_id, sira, urun_adi, ilac_id, miktar, birim, birim_fiyat, tutar, kdv_orani, kdv_tutari)
     VALUES (?, 1, 'Fiyatı Kalan Sentetik', ?, 20, 'KUTU', 16.5, 330, 0, 0)`, id, urun);
   const alis = () => db.prepare('SELECT alis_fiyati FROM ilaclar WHERE id = ?').get(urun).alis_fiyati;

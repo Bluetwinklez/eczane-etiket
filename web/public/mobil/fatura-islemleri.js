@@ -32,7 +32,7 @@
 
   // Belgede tarih yoksa yükleme günü fatura tarihi gibi gösterilmez
   const belgeGunu = (f, tarih) => (f.tarih ? tarih(f.tarih)
-    : ['okundu', 'kontrol', 'onaylandi'].includes(f.durum) ? 'tarih okunamadı' : `yüklendi ${tarih(f.olusturma)}`);
+    : ['okundu', 'kontrol', 'onaylandi'].includes(f.durum) ? 'tarih okunamadı' : `yüklendi ${tarih(new Date(Date.parse(String(f.olusturma).slice(0, 19).replace(' ', 'T') + 'Z') + 3 * 3600000).toISOString())}`);
 
   // Nedeni sunucuya sorulacak faturalar: okunmuş ya da onaylanmış, stoğa girmemiş. Okunmakta olan fatura için istek atılmaz.
   const nedenSorulacaklar = (liste) => liste.filter((f) => !f.mal_kabul_id && !f.iptal_tarihi && ['bekliyor', 'kontrol', 'okundu', 'onaylandi'].includes(f.durum)).map((f) => f.id);

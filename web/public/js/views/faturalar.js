@@ -11,6 +11,11 @@
     mukerrer: ['Mükerrer', 'warn'],
     onaylandi: ['Onaylandı', 'ok']
   };
+  // Yükleme anı UTC saklanır; gün Türkiye takvimine göredir (sunucudaki süzgeçle aynı)
+  const yuklemeGunu = (x) => {
+    const ms = Date.parse(`${String(x.olusturma || '').slice(0, 19).replace(' ', 'T')}Z`);
+    return Number.isNaN(ms) ? String(x.olusturma || '').slice(0, 10) : new Date(ms + 3 * 3600000).toISOString().slice(0, 10);
+  };
   const KAYNAK = { foto: 'Fotoğraf', xml: 'e-Fatura', elle: 'Elle' };
   const rozet = (d) => `<span class="badge ${(DURUM[d] || ['', ''])[1]}">${UI.esc((DURUM[d] || [d])[0])}</span>`;
   const sayi = (v) => (v === null || v === undefined || v === '' ? '' : String(v));
@@ -1009,7 +1014,7 @@
     if (bekleyenOzet) o.onay_bekleyen = bekleyenOzet.adet;
     else if (f.durum === 'onay_bekleyen') o.onay_bekleyen = o.adet;
     const donemDisi = (x) => {
-      const gun = x.tarih || x.olusturma.slice(0, 10);
+      const gun = x.tarih || yuklemeGunu(x);
       return Boolean(f.bas && gun < f.bas || f.bit && gun > f.bit);
     };
     const onceden = imlecler.length === 1 ? (bekleyenler?.kayitlar || []).filter(donemDisi).slice(0, 5) : [];
@@ -1812,7 +1817,7 @@
   // Belgede tarih yoksa yükleme günü fatura tarihi gibi gösterilmez
   function listeTarihi(x) {
     if (x.tarih) return UI.tarih(x.tarih);
-    return ['okundu', 'kontrol', 'onaylandi'].includes(x.durum) ? WebDil.t('tarih okunamadı') : WebDil.t('yüklendi {gun}', { gun: UI.tarih(x.olusturma.slice(0, 10)) });
+    return ['okundu', 'kontrol', 'onaylandi'].includes(x.durum) ? WebDil.t('tarih okunamadı') : WebDil.t('yüklendi {gun}', { gun: UI.tarih(yuklemeGunu(x)) });
   }
 
   const KOLON = [

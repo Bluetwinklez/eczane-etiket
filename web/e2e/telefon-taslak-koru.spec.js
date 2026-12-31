@@ -2,7 +2,7 @@
 const { test, expect, girisYap } = require('./yardimcilar');
 
 const FATURA = `INSERT INTO faturalar (sube_id, kaynak, durum, fatura_no, tarih, tedarikci_ad, kdv_haric, kdv, toplam, sayfa_sayisi)
-  VALUES (1, 'elle', 'okundu', 'SNT-0001', date('now'), 'Sentetik Ecza Deposu', 30, 0, 30, 0)`;
+  VALUES (1, 'elle', 'okundu', 'SNT-0001', date('now', '+3 hours'), 'Sentetik Ecza Deposu', 30, 0, 30, 0)`;
 const kayit = (db, id) => ({ ...db.prepare('SELECT fatura_no, kdv_haric, notlar FROM faturalar WHERE id = ?').get(id) });
 
 async function baslikAc(page, eczam, id) {

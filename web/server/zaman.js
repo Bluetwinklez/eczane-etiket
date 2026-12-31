@@ -95,7 +95,15 @@ function yerelGunUtcAraligi(basGun, bitGun = basGun) {
   };
 }
 
+// Tek bir UTC zaman damgasının yerel takvim günü (sqlYerelGun'un JS karşılığı); okunamazsa damganın ilk on hanesi
+function damgaYerelGun(damga) {
+  if (!damga) return '';
+  const ms = Date.parse(String(damga).replace(' ', 'T').replace(/(T[\d:.]+)$/, '$1Z'));
+  return Number.isNaN(ms) ? String(damga).slice(0, 10) : new Date(ms + saatFarki() * SAAT_MS).toISOString().slice(0, 10);
+}
+
 module.exports = {
+  damgaYerelGun,
   saatFarki,
   sqlSaatFarki,
   yerelSimdi,

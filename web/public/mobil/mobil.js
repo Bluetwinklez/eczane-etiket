@@ -706,7 +706,7 @@
     const kalemler = await Promise.all(kendi.map((x) => (satisKaydiMi(x) ? kuyrukKalemleri(x) : [])));
     const yenidenAyri = (x) => x.ret?.kod === 'satis_kayitli' && (x.ret.iptal || !x.ret.ayni);
     const perde = sayfaAc(`<h2>Bekleyen kayıtlar</h2>${kendi.map((x, i) => `<div class="kart" data-kayit="${esc(x.id)}"><strong>${esc(x.aciklama)}</strong>
-      <p class="alt-yazi" style="margin:4px 0">${new Date(x.zaman).toLocaleString(YEREL, { dateStyle: 'short', timeStyle: 'short' })}</p>
+      <p class="alt-yazi" style="margin:4px 0">${new Date(x.zaman).toLocaleString(YEREL, { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</p>
       ${kalemler[i].map((k) => `<div class="satir"><div class="ad">${esc(k.ad)}</div><b>${Number(k.adet)} adet</b></div>`).join('')}
       ${satisKaydiMi(x) ? satirYaz('Müşteriden alınan', tl((Number(x.govde?.cevrimdisi_tutari_kurus) || 0) / 100)) : ''}
       ${kuyrukReddi(x) ? `<div class="hata-kutu" style="margin-top:8px">${esc(x.hata)}</div>${retAyrintisi(x)}` : `<p>${esc(x.hata || 'Gönderim bekliyor')}</p>`}

@@ -4,7 +4,7 @@ const { test, expect, girisYap, bolumunuAc } = require('./yardimcilar');
 test.use({ reducedMotion: 'reduce' });
 
 function hazirla(vt) {
-  const id = Number(vt.prepare("INSERT INTO faturalar (sube_id, kaynak, fatura_no, tarih, durum) VALUES (1, 'elle', 'SENTETIK-GECMIS', date('now'), 'bekliyor')").run().lastInsertRowid);
+  const id = Number(vt.prepare("INSERT INTO faturalar (sube_id, kaynak, fatura_no, tarih, durum) VALUES (1, 'elle', 'SENTETIK-GECMIS', date('now', '+3 hours'), 'bekliyor')").run().lastInsertRowid);
   vt.prepare("INSERT INTO fatura_ogrenme_depolari (sube_id, vkn, durum, ogrenilme_tarihi) VALUES (1, '1234567890', 'ogrenildi', '2026-12-20 10:00:00')").run();
   vt.prepare(`INSERT INTO fatura_ogrenme_kurallari (sube_id, vkn, tur, kaynak, anahtar, deger, sayac, faturalar)
     VALUES (1, '1234567890', 'metin', 'kullanici', '20NG', '20MG', 1000, ?)`).run(JSON.stringify([id]));

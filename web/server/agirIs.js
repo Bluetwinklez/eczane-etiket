@@ -59,14 +59,14 @@ function depoKarsilastirmaHesapla(baglanti, subeId, aralik = {}, secenekler) {
        WHERE mk.sube_id = ? AND mk.geri_alma_tarihi IS NULL AND COALESCE(mk.fatura_tarihi, date(mk.tarih)) BETWEEN ? AND ?
        AND (mk.fatura_id IS NULL OR mf.para_birimi = 'TRY')
        UNION ALL
-       SELECT k.ilac_id, i.ad, COALESCE(f.tedarikci_ad, 'Belirtilmemiş'), COALESCE(f.tarih, date(f.olusturma)),
+       SELECT k.ilac_id, i.ad, COALESCE(f.tedarikci_ad, 'Belirtilmemiş'), COALESCE(f.tarih, ${sqlYerelGun('f.olusturma')}),
               k.miktar, COALESCE(k.mf, 0), NULL,
               k.birim_fiyat, k.iskonto_orani, k.kdv_orani, k.kdv_tutari, k.tutar,
               1 AS kaynak_sira, f.id AS kaynak_id, k.id AS satir_id, f.id, f.iskonto, f.kaynak
        FROM fatura_kalemleri k JOIN faturalar f ON f.id = k.fatura_id JOIN ilaclar i ON i.id = k.ilac_id
        WHERE f.sube_id = ? AND f.iptal_tarihi IS NULL AND f.mal_kabul_id IS NULL AND f.belge_tipi NOT IN ('iade', 'fiyat_farki') AND f.para_birimi = 'TRY'
        AND NOT EXISTS (SELECT 1 FROM mal_kabulleri mk WHERE mk.fatura_id = f.id AND mk.sube_id = f.sube_id AND mk.geri_alma_tarihi IS NULL)
-       AND k.ilac_id IS NOT NULL AND k.miktar > 0 AND COALESCE(f.tarih, date(f.olusturma)) BETWEEN ? AND ?`
+       AND k.ilac_id IS NOT NULL AND k.miktar > 0 AND COALESCE(f.tarih, ${sqlYerelGun('f.olusturma')}) BETWEEN ? AND ?`
     )
     .all(subeId, sec.bas, sec.bit, subeId, sec.bas, sec.bit);
   const urunler = new Map();

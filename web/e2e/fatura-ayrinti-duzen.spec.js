@@ -131,7 +131,7 @@ for (const tema of ['light', 'dark']) test(`fatura ayrıntısı kontrastı ${tem
 
 test('fatura listesi 1366×768: en az on satır görünür; ekleme yolları ve görünümler en çok iki tıklamadır', async ({ page, eczam }) => {
   await girisYap(page.request, eczam);
-  const ekle = eczam.veritabani.prepare("INSERT INTO faturalar (sube_id, kaynak, durum, tedarikci_ad, fatura_no, tarih, toplam) VALUES (1, 'elle', 'okundu', 'Deneme Deposu', ?, date('now'), 110)");
+  const ekle = eczam.veritabani.prepare("INSERT INTO faturalar (sube_id, kaynak, durum, tedarikci_ad, fatura_no, tarih, toplam) VALUES (1, 'elle', 'okundu', 'Deneme Deposu', ?, date('now', '+3 hours'), 110)");
   for (let i = 1; i <= 14; i++) ekle.run(`LS-${i}`);
   await page.setViewportSize({ width: 1366, height: 768 });
   await page.goto(eczam.base + '/#faturalar');
@@ -224,7 +224,7 @@ test('390×844: altta tek kaydetme satırı sabit, en az dört ürün satırı g
 test('fatura listesi 1366×768: nedenler tek satır ve kısa, bütün satırlar aynı boyda; tam cümle yan panelde', async ({ page, eczam }) => {
   await girisYap(page.request, eczam);
   const db = eczam.veritabani;
-  const ekle = db.prepare("INSERT INTO faturalar (sube_id, kaynak, durum, tedarikci_ad, fatura_no, tarih, vade_tarihi, para_birimi, kdv_haric, kdv, toplam, hata) VALUES (1, ?, ?, ?, ?, date('now', '-1 day'), date('now', '+30 day'), 'TRY', 1000, 100, 1100, ?)");
+  const ekle = db.prepare("INSERT INTO faturalar (sube_id, kaynak, durum, tedarikci_ad, fatura_no, tarih, vade_tarihi, para_birimi, kdv_haric, kdv, toplam, hata) VALUES (1, ?, ?, ?, ?, date('now', '+3 hours'), date('now', '+30 day'), 'TRY', 1000, 100, 1100, ?)");
   const kalem = db.prepare("INSERT INTO fatura_kalemleri (fatura_id, sira, urun_adi, miktar, birim, birim_fiyat, tutar, kdv_orani, kdv_tutari) VALUES (?, 1, 'DENEME KREM', 10, ?, 100, 1000, 10, 100)");
   const okunmayan = 'Fotoğrafta okunabilir yazı bulunamadı. Yeniden çekin ya da elle girin.';
   const birimsiz = ekle.run('xml', 'onaylandi', 'DENEME ECZA DEPOSU TİCARET VE SANAYİ ANONİM ŞİRKETİ', 'BY-1', null).lastInsertRowid;

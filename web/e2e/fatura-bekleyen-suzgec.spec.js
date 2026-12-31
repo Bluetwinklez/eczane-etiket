@@ -3,7 +3,7 @@
 const { test, expect, girisYap } = require('./yardimcilar');
 
 const ekle = (eczam, no, durum, gunOnce) => eczam.veritabani.prepare(`INSERT INTO faturalar (sube_id, kaynak, durum, tedarikci_ad, fatura_no, tarih, kdv_haric, kdv, toplam)
-  VALUES (1, 'elle', ?, 'Deneme Deposu', ?, date('now', ?), 100, 10, 110)`).run(durum, no, `-${gunOnce} days`);
+  VALUES (1, 'elle', ?, 'Deneme Deposu', ?, date('now', '+3 hours', ?), 100, 10, 110)`).run(durum, no, `-${gunOnce} days`);
 
 test('yan menü sayısı, "Onay bekleyen" ve açılan liste aynı faturalardır; eski bekleyen de görünür', async ({ page, eczam }) => {
   ekle(eczam, 'ESKI-BEKLEYEN', 'kontrol', 120);

@@ -7,7 +7,7 @@ const { test, expect, girisYap, menudenSec, faturaGorunumu } = require('./yardim
 test.use({ reducedMotion: 'reduce' });
 
 function faturaEkle(eczam, adet = 12) {
-  const bugun = new Date().toISOString().slice(0, 10);
+  const bugun = new Date(Date.now() + 3 * 3600000).toISOString().slice(0, 10);
   const durumlar = ['okundu', 'kontrol', 'onaylandi'];
   for (let i = 1; i <= adet; i++) {
     eczam.veritabani.prepare(`INSERT INTO faturalar (sube_id, kaynak, durum, tedarikci_ad, fatura_no, tarih, para_birimi, kdv_haric, kdv, toplam)

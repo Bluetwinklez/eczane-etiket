@@ -11,7 +11,7 @@ test('masaüstü: tedarikçisi tanınmayan faturaya bağlarken tedarikçi sorulu
   await girisYap(page.request, eczam);
   const kabul = (await (await page.request.post(`${eczam.base}/api/mal-kabul`, { data: { kalemler: [{ ilac_id: urun, adet: 3, alis_fiyati: 110 }] } })).json()).id;
   const f = ekle(db, `INSERT INTO faturalar (sube_id, kaynak, durum, tedarikci_ad, tedarikci_vkn, fatura_no, tarih, para_birimi, kdv_haric, kdv, toplam)
-    VALUES (1, 'elle', 'onaylandi', 'Tanınmayan Depo', '7300000002', 'BAG-E2E', date('now'), 'TRY', 300, 30, 330)`);
+    VALUES (1, 'elle', 'onaylandi', 'Tanınmayan Depo', '7300000002', 'BAG-E2E', date('now', '+3 hours'), 'TRY', 300, 30, 330)`);
   ekle(db, `INSERT INTO fatura_kalemleri (fatura_id, sira, urun_adi, ilac_id, miktar, birim, birim_fiyat, tutar, kdv_orani, kdv_tutari)
     VALUES (?, 1, 'Soru Deneme', ?, 3, 'KUTU', 100, 300, 10, 30)`, f, urun);
   await page.goto(`${eczam.base}/#mal-kabul?psf=${f}`);
