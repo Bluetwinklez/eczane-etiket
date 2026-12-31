@@ -203,14 +203,15 @@ test('diğer raporlar sonuçlarını tek sorguda ve ilişkili alt sorgusuz üret
   });
   await dogrula('doktor-bazinda', (rows) => {
     assert.deepEqual(rows, [{
-      doktor: 'Deneme Işık', recete_sayisi: 2, ciro: 60,
+      doktor: 'Deneme Işık', recete_sayisi: 2, ciro: 36, // 40 + 20 - 24 iade
       son_recete: '2000-01-04 10:00:00', en_cok_yazilan: 'Deneme Urun B (3), Deneme Urun A (2)'
     }]);
   });
   await dogrula('personel-performans', (rows) => {
     assert.deepEqual(rows, [{
-      personel: kullanici.ad_soyad, rol: 'admin', satis_adedi: 2, toplam_ciro: 60, ortalama_sepet: 30,
-      brut_kar: 15, oneri_adedi: 1, oneri_cirosu: 24, sepet_kalem: 1
+      personel: kullanici.ad_soyad, rol: 'admin', satis_adedi: 2, toplam_ciro: 36, ortalama_sepet: 30,
+      brut_kar: 15, maliyeti_eksik: 0, oneri_adedi: 1, oneri_cirosu: 16, // 24 - 8 iade
+      sepet_kalem: 1
     }]);
   });
   await dogrula('tedarikci-fiyat', (rows) => {
@@ -358,10 +359,13 @@ test('panel ve gün sonu özeti gece yarısı, iade, şube ve tarih dizini plan�
     const panel = panelRes.data;
     assert.deepEqual(golgeRes.data, panel);
 
-    // Referans date(tarih, '+3 hours') sorgulariyla birebir karsilastirma
+    // Referans date(tarih, '+3 hours') sorgulariyla birebir karsilastirma. Ciro = satis - iade; iade kendi gununden duser.
+    const refFis = `(SELECT sube_id, tarih, toplam_tutar AS tutar, 1 AS satis FROM satislar UNION ALL SELECT sube_id, tarih, -toplam_tutar, 0 FROM iadeler)`;
+    const refKalem = `(SELECT sa.sube_id, sa.tarih, sk.ilac_id, sk.ilac_adi, sk.adet, sk.ara_toplam AS tutar FROM satis_kalemleri sk JOIN satislar sa ON sa.id = sk.satis_id
+      UNION ALL SELECT x.sube_id, x.tarih, ik.ilac_id, ik.ilac_adi, -ik.adet, -ik.tutar FROM iade_kalemleri ik JOIN iadeler x ON x.id = ik.iade_id)`;
     const refGunluk = hazirla.call(
       baseDb,
-      'SELECT date(tarih, ?) AS gun, SUM(toplam_tutar) AS toplam, COUNT(*) AS adet FROM satislar WHERE sube_id = ? AND date(tarih, ?) >= ? GROUP BY gun'
+      `SELECT date(tarih, ?) AS gun, SUM(tutar) AS toplam, SUM(satis) AS adet FROM ${refFis} WHERE sube_id = ? AND date(tarih, ?) >= ? GROUP BY gun`
     ).all(fark, sube, fark, gun13);
     const refGunMap = Object.fromEntries(refGunluk.map((r) => [r.gun, r]));
     for (const g of panel.gunluk) {
@@ -369,17 +373,17 @@ test('panel ve gün sonu özeti gece yarısı, iade, şube ve tarih dizini plan�
       assert.equal(g.toplam, r ? Math.round(r.toplam * 100) / 100 : 0, `gunluk ${g.gun} toplam`);
       assert.equal(g.adet, r ? r.adet : 0, `gunluk ${g.gun} adet`);
     }
-    assert.equal(panel.gunluk.find((g) => g.gun === bugun).toplam, 150);
-    assert.equal(panel.gunluk.find((g) => g.gun === dun).toplam, 80);
+    assert.equal(panel.gunluk.find((g) => g.gun === bugun).toplam, 125); // 100 + 50 - 25
+    assert.equal(panel.gunluk.find((g) => g.gun === dun).toplam, 40); // 80 - 40
     assert.equal(panel.gunluk.find((g) => g.gun === gun13).toplam, 30);
 
     const refKat = hazirla.call(
       baseDb,
       `SELECT COALESCE(NULLIF(TRIM(i.kategori), ''), 'Diğer') AS kategori,
-              ROUND(SUM(CASE WHEN date(sa.tarih, ?) >= ? THEN sk.ara_toplam ELSE 0 END), 2) AS son_30,
-              ROUND(SUM(CASE WHEN date(sa.tarih, ?) < ? THEN sk.ara_toplam ELSE 0 END), 2) AS onceki_30
-       FROM satis_kalemleri sk JOIN satislar sa ON sa.id = sk.satis_id JOIN ilaclar i ON i.id = sk.ilac_id
-       WHERE sa.sube_id = ? AND date(sa.tarih, ?) >= ? GROUP BY 1 ORDER BY son_30 DESC, onceki_30 DESC`
+              ROUND(SUM(CASE WHEN date(k.tarih, ?) >= ? THEN k.tutar ELSE 0 END), 2) AS son_30,
+              ROUND(SUM(CASE WHEN date(k.tarih, ?) < ? THEN k.tutar ELSE 0 END), 2) AS onceki_30
+       FROM ${refKalem} k JOIN ilaclar i ON i.id = k.ilac_id
+       WHERE k.sube_id = ? AND date(k.tarih, ?) >= ? GROUP BY 1 ORDER BY son_30 DESC, onceki_30 DESC`
     ).all(fark, yerelGun(-29), fark, yerelGun(-29), sube, fark, yerelGun(-59));
     assert.deepEqual(panel.kategoriler, refKat.map((r) => ({ ...r })));
 
@@ -388,8 +392,8 @@ test('panel ve gün sonu özeti gece yarısı, iade, şube ve tarih dizini plan�
 
     const refAy = hazirla.call(
       baseDb,
-      `SELECT strftime('%Y-%m', tarih, ?) AS ay, ROUND(SUM(toplam_tutar), 2) AS toplam, COUNT(*) AS adet
-       FROM satislar WHERE sube_id = ? AND date(tarih, ?) BETWEEN ? AND date(?, 'start of month', '+1 month', '-1 day')
+      `SELECT strftime('%Y-%m', tarih, ?) AS ay, ROUND(SUM(tutar), 2) AS toplam, SUM(satis) AS adet
+       FROM ${refFis} WHERE sube_id = ? AND date(tarih, ?) BETWEEN ? AND date(?, 'start of month', '+1 month', '-1 day')
        GROUP BY ay ORDER BY ay`
     ).all(fark, sube, fark, panel.aylik[0].ay + '-01', bugun);
     assert.equal(panel.aylik.length, 12);
@@ -397,9 +401,9 @@ test('panel ve gün sonu özeti gece yarısı, iade, şube ve tarih dizini plan�
     assert.deepEqual(panel.aylik.filter(({ adet }) => adet > 0), refAy.map((r) => ({ ...r })));
     const refYildiz = hazirla.call(
       baseDb,
-      `SELECT sk.ilac_id, MAX(sk.ilac_adi) AS ad, i.kategori, SUM(sk.adet) AS adet, ROUND(SUM(sk.ara_toplam), 2) AS ciro
-       FROM satis_kalemleri sk JOIN satislar sa ON sa.id = sk.satis_id LEFT JOIN ilaclar i ON i.id = sk.ilac_id
-       WHERE sa.sube_id = ? AND date(sa.tarih, ?) >= ? GROUP BY sk.ilac_id ORDER BY adet DESC, ciro DESC LIMIT 1`
+      `SELECT k.ilac_id, MAX(k.ilac_adi) AS ad, i.kategori, SUM(k.adet) AS adet, ROUND(SUM(k.tutar), 2) AS ciro
+       FROM ${refKalem} k LEFT JOIN ilaclar i ON i.id = k.ilac_id
+       WHERE k.sube_id = ? AND date(k.tarih, ?) >= ? GROUP BY k.ilac_id ORDER BY adet DESC, ciro DESC LIMIT 1`
     ).get(sube, fark, yerelGun(-6));
     assert.deepEqual(panel.yildiz, { ...refYildiz });
 
@@ -408,7 +412,9 @@ test('panel ve gün sonu özeti gece yarısı, iade, şube ve tarih dizini plan�
     assert.ok(tarihliPanelSorgulari.length >= 16, `Tarih aralıklı sorgu sayısı beklenenden az: ${tarihliPanelSorgulari.length}`);
     for (const { sql, parametreler } of tarihliPanelSorgulari) {
       const plan = hazirla.call(baseDb, 'EXPLAIN QUERY PLAN ' + sql).all(...parametreler).map((r) => r.detail).join('\n');
-      assert.match(plan, /idx_satislar_sube_tarih\s*\(sube_id=\?\s+AND\s+tarih[<>]/i, `Tarih dizini kullanılmadı:\n${sql}\n${plan}`);
+      // İade satırları iadeler dizininden okunur; satışa yalnız birincil anahtarla gidilir
+      if (/FROM iadeler/i.test(sql)) assert.match(plan, /idx_iadeler_sube_tarih\s*\(sube_id=\?\s+AND\s+tarih[<>]/i, `İade tarih dizini kullanılmadı:\n${sql}\n${plan}`);
+      if (!/FROM iadeler/i.test(sql) || /FROM satislar/i.test(sql)) assert.match(plan, /idx_satislar_sube_tarih\s*\(sube_id=\?\s+AND\s+tarih[<>]/i, `Tarih dizini kullanılmadı:\n${sql}\n${plan}`);
     }
 
     // Gun sonu ozeti: gece yarisi, dun cirosu, en cok satanlar, iade muhasebesi ve dizin plani
@@ -418,9 +424,9 @@ test('panel ve gün sonu özeti gece yarısı, iade, şube ve tarih dizini plan�
     assert.equal(gunSonu.brut_hasilat, 150);
     assert.equal(gunSonu.iade_tutari, 25);
     assert.equal(gunSonu.net_hasilat, 125);
-    assert.equal(gunSonu.dun_ciro, 80);
+    assert.equal(gunSonu.dun_ciro, 40); // 80 - 40
     assert.deepEqual(gunSonu.en_cok_satanlar.map((r) => ({ ...r })), [
-      { ad: 'Deneme Urun Gece A', adet: 4, tutar: 100 },
+      { ad: 'Deneme Urun Gece A', adet: 3, tutar: 75 }, // 4 - 1 kutu, 100 - 25
       { ad: 'Deneme Urun Gece B', adet: 1, tutar: 50 }
     ]);
     const gunSonuTarihli = sorgular.filter(({ sql }) => /tarih\s*>=\s*\?\s+AND\s+(?:sa\.)?tarih\s*<\s*\?/i.test(sql));

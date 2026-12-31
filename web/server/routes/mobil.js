@@ -1,8 +1,10 @@
 const express = require('express');
-const { iptalsizSatis, iptalsizIade } = require('../satisIptali');
+const { iptalsizSatis } = require('../satisIptali');
 const { db } = require('../db');
 const { sqlSaatFarki, yerelSimdi, yerelGun } = require('../zaman');
-const { netCiro } = require('../netCiro');
+const { ciroFisleri, ciroKalemleri } = require('../netCiro');
+
+const DONEMDE = (t) => `${t}.sube_id = ? AND date(${t}.tarih, ?) BETWEEN ? AND ?`;
 
 const router = express.Router();
 
@@ -32,34 +34,30 @@ function aralik(donem) {
   return { bas: bugun, bit: bugun, onceBas: gunEkle(bugun, -1), onceBit: gunEkle(bugun, -1) };
 }
 
+// net: donemin cirosu (netCiro.js), ekranda ciro diye bu gosterilir. toplam: iadeden once satis tutari ("Satis" satiri).
 function ciroOzeti(subeId, bas, bit) {
-  const fark = sqlSaatFarki();
+  const donem = [subeId, sqlSaatFarki(), bas, bit];
   const s = db
     .prepare(
-      `SELECT COUNT(*) AS adet, COALESCE(SUM(toplam_tutar), 0) AS toplam FROM satislar
-       WHERE ${iptalsizSatis()} AND sube_id = ? AND date(tarih, ?) BETWEEN ? AND ?`
+      `SELECT COALESCE(SUM(satis), 0) AS adet, COALESCE(SUM(satis_tutari), 0) AS toplam, COALESCE(SUM(iade_tutari), 0) AS iade
+       FROM (${ciroFisleri(DONEMDE('sa'), DONEMDE('i'))})`
     )
-    .get(subeId, fark, bas, bit);
-  // Receteli/recetesiz ayrimi satis geneli indirim ve puan dusulmus tutarla: ikisinin toplami satis toplamina esit olur
+    .get(...donem, ...donem);
+  // Receteli/recetesiz ayrimi da nettir: ikisinin toplami donemin cirosudur
   const k = db
     .prepare(
-      `SELECT COALESCE(SUM(CASE WHEN i.receteli = 1 OR i.recete_turu IS NOT NULL THEN ${netCiro()} END), 0) AS receteli,
-              COALESCE(SUM(CASE WHEN i.receteli = 0 AND i.recete_turu IS NULL THEN ${netCiro()} END), 0) AS recetesiz
-       FROM satis_kalemleri sk JOIN satislar sa ON sa.id = sk.satis_id JOIN ilaclar i ON i.id = sk.ilac_id
-       WHERE ${iptalsizSatis('sa')} AND sa.sube_id = ? AND date(sa.tarih, ?) BETWEEN ? AND ?`
+      `SELECT COALESCE(SUM(CASE WHEN il.receteli = 1 OR il.recete_turu IS NOT NULL THEN x.ciro END), 0) AS receteli,
+              COALESCE(SUM(CASE WHEN il.receteli = 0 AND il.recete_turu IS NULL THEN x.ciro END), 0) AS recetesiz
+       FROM (${ciroKalemleri(DONEMDE('sa'), DONEMDE('i'))}) x JOIN ilaclar il ON il.id = x.ilac_id`
     )
-    .get(subeId, fark, bas, bit);
-  // Donemde yapilan iadeler (gun sonu raporundaki "Iade" ile ayni): net = satis - iade
-  const iade = db
-    .prepare(`SELECT COALESCE(SUM(toplam_tutar), 0) AS t FROM iadeler WHERE ${iptalsizIade()} AND sube_id = ? AND date(tarih, ?) BETWEEN ? AND ?`)
-    .get(subeId, fark, bas, bit).t;
+    .get(...donem, ...donem);
   return {
     adet: s.adet,
     toplam: yuvarla(s.toplam),
     receteli: yuvarla(k.receteli),
     recetesiz: yuvarla(k.recetesiz),
-    iade: yuvarla(iade),
-    net: yuvarla(s.toplam - iade)
+    iade: yuvarla(s.iade),
+    net: yuvarla(s.toplam - s.iade)
   };
 }
 
@@ -68,7 +66,7 @@ function seri(subeId, donem) {
   const fark = sqlSaatFarki();
   const bugun = gunStr(yerelSimdi());
   const toplam = db.prepare(
-    `SELECT COALESCE(SUM(toplam_tutar), 0) AS t FROM satislar WHERE ${iptalsizSatis()} AND sube_id = ? AND date(tarih, ?) BETWEEN ? AND ?`
+    `SELECT COALESCE(SUM(ciro), 0) AS t FROM (${ciroFisleri(DONEMDE('sa'), DONEMDE('i'))})`
   );
   const dilimler = [];
   if (donem === 'ay') {
@@ -93,7 +91,7 @@ function seri(subeId, donem) {
       dilimler.push({ etiket: GUN_KISA[new Date(g + 'T12:00:00Z').getUTCDay()], bas: g, bit: g });
     }
   }
-  return dilimler.map((d) => ({ etiket: d.etiket, bas: d.bas, bit: d.bit, toplam: yuvarla(toplam.get(subeId, fark, d.bas, d.bit).t) }));
+  return dilimler.map((d) => ({ etiket: d.etiket, bas: d.bas, bit: d.bit, toplam: yuvarla(toplam.get(...Array(2).fill([subeId, fark, d.bas, d.bit]).flat()).t) }));
 }
 
 router.get('/ozet', (req, res) => {
@@ -110,7 +108,7 @@ router.get('/ozet', (req, res) => {
   const subeKartlari = subeler.map((s) => {
     const x = ciroOzeti(s.id, a.bas, a.bit);
     const y = ciroOzeti(s.id, a.onceBas, a.onceBit);
-    return { id: s.id, ad: s.ad, toplam: x.toplam, fark: yuvarla(x.toplam - y.toplam) };
+    return { id: s.id, ad: s.ad, toplam: x.net, fark: yuvarla(x.net - y.net) };
   });
 
   const korSayim = !['admin', 'eczaci'].includes(req.user.rol) &&

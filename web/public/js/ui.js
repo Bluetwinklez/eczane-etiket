@@ -78,7 +78,7 @@ const UI = (function () {
 
   function tl(sayi) {
     const n = Number(sayi) || 0;
-    return WebDil.para(n);
+    return WebDil.para(Math.abs(n) < 0.005 ? 0 : n); // "-0,00" yazılmaz
   }
 
   // Yüzde her yerde aynı biçimde: Türkçe "%-1.087,83", İngilizce "-1,087.83%"

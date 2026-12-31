@@ -100,8 +100,8 @@ test('öneri ve analiz adresleri küçük veride önceki sonuçlarını korur', 
   ];
   const analizOzet = { gun: 30, bitecek: 1, skt_riskli: 1, skt_risk_deger: 32, satmayan: 1, satmayan_deger: 32 };
   const skt = yerelGun(10);
-  const analizGrupA = { ad: 'Deneme Kategori', urun: 1, adet: 26, ciro: 260, kar: 140, stok_degeri: 4, satmayan: 0, satmayan_deger: 0, bitecek: 1, skt_risk_deger: 0 };
-  const analizGrupB = { ad: 'Kategorisiz', urun: 2, adet: 0, ciro: -10, kar: -6, stok_degeri: 32, satmayan: 1, satmayan_deger: 32, bitecek: 0, skt_risk_deger: 32 };
+  const analizGrupA = { ad: 'Deneme Kategori', urun: 1, adet: 26, ciro: 260, kar: 140, maliyeti_eksik: 0, stok_degeri: 4, satmayan: 0, satmayan_deger: 0, bitecek: 1, skt_risk_deger: 0 };
+  const analizGrupB = { ad: 'Kategorisiz', urun: 2, adet: 0, ciro: -10, kar: -6, maliyeti_eksik: 0, stok_degeri: 32, satmayan: 1, satmayan_deger: 32, bitecek: 0, skt_risk_deger: 32 };
   const [yil, ayNo, gunNo] = tarih.split('-').map(Number);
   const aydakiGun = new Date(Date.UTC(yil, ayNo, 0)).getUTCDate();
   const kalan_gun = aydakiGun - gunNo + 1;
@@ -126,7 +126,7 @@ test('öneri ve analiz adresleri küçük veride önceki sonuçlarını korur', 
         satis_fiyati: 10, receteli: 0, tur: 'yaklasan', fazla: 8, onerilen_indirim: 30, indirimli_fiyat: 7, tahmini_zarar: 32, kampanya_var: 0 }],
       skt_indirim_toplam: 1,
       olu_stok: { gun: 90, adet: 1, bagli_sermaye: 32, ilk: [{ ilac_id: b, ad: 'Deneme Urun B', stok: 8, bagli_sermaye: 32 }] },
-      gun_sonu: { tarih, satis_adedi: 0, ciro: 0, kar: 0, dun_ciro: 0, en_cok_satan: null }
+      gun_sonu: { tarih, satis_adedi: 0, ciro: 0, kar: 0, maliyeti_eksik: 0, dun_ciro: -80, en_cok_satan: null } // dün yalnız iade: 20 + 40 + 20
     },
     [yeterlilikA, satisDahaOnce(b, 'Deneme Urun B', 8), yeterlilikC],
     [{ ...yeterlilikA, neden: 'kritik_stok', onerilen_adet: 29 }, { ...yeterlilikC, neden: 'kritik_stok', onerilen_adet: 6 }],
@@ -147,7 +147,7 @@ test('öneri ve analiz adresleri küçük veride önceki sonuçlarını korur', 
         carpan: 1, tahmin: 1, oneri: 1, kaynak: null, sezon: null }
     ] },
     {
-      ozet: { ...analizOzet, urun: 3, stok_degeri: 36, ciro: 250, kar: 134, satilan_adet: 26, gecen_yil_satilan: 6,
+      ozet: { ...analizOzet, urun: 3, stok_degeri: 36, ciro: 250, kar: 134, maliyeti_eksik: 0, satilan_adet: 26, gecen_yil_satilan: 6,
         gecen_yil_yuksek: 0, cok_satan: 1, yavas: 0, miadi_gecmis: 0, ilk10_pay: 100 },
       urunler: [
         { id: a, ad: 'Deneme Urun A', barkod: null, kategori: 'Deneme Kategori', stok: 1, alis_fiyati: 4, stok_degeri: 4,

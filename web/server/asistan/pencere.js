@@ -225,7 +225,7 @@ function mobilOzet(ad, sonuc, rol, gun, d) {
 // Yerel yanıt şubenin bütün satışlarını sayar. Bu cümle aynı zamanda işarettir: onu taşıyan yanıt serbest sohbet geçmişiyle
 // dış hizmete verilmez (serbestMesajlar). Şube toplamı gösteren her yanıta eklenmelidir.
 const YEREL_NOT = 'Bu rakam yalnız bu bilgisayarda hesaplandı.';
-const SATIS_NOTU = `Bütün satışlar dahildir; iadeler cirodan düşülmemiştir. ${YEREL_NOT}`;
+const SATIS_NOTU = `Bütün satışlar dahildir; ciro (net satış) iadeler düşülmüş tutardır. ${YEREL_NOT}`;
 // Dış hizmetin gördüğü satış raporu kısmidir; onunla yazılan yanıtın ilk satırı bunu söyler.
 const KISMI_SATIS = 'Kısmi satış rakamı: müşteriye bağlı, reçeteli ve veresiye satışlar hariç.';
 const KISMI = 'Kısmi sonuç: ';
@@ -240,8 +240,10 @@ function yerelRapor(ad, sonuc, rol, donem) {
   case 'stok.ozet':
     return `Ürün sayısı: ${yaz(r.toplam)}\nKritik stok: ${yaz(r.kritik_stok)}\nMiadı yaklaşan parti: ${yaz(r.skt_yaklasan)}`;
   case 'satis.ozet':
-    return [`Dönem: ${donem?.etiket ?? (r.donem_gun === 1 ? 'Bugün' : `Son ${yaz(r.donem_gun)} gün`)}`, `Satış sayısı: ${yaz(r.satis_adedi)}`, `Ciro: ${tl(r.ciro)}`,
-      ...(Number.isFinite(r.tahmini_kar) ? [`Tahmini kâr: ${tl(r.tahmini_kar)} (iadeler düşülmüş)`] : []), SATIS_NOTU].join('\n');
+    return [`Dönem: ${donem?.etiket ?? (r.donem_gun === 1 ? 'Bugün' : `Son ${yaz(r.donem_gun)} gün`)}`, `Satış sayısı: ${yaz(r.satis_adedi)}`,
+      ...(Number.isFinite(sonuc.satis_tutari) ? [`Satış tutarı: ${tl(sonuc.satis_tutari)}`, `İade: ${tl(sonuc.iade_tutari)}`] : []), `Ciro: ${tl(r.ciro)}`,
+      ...(Number.isFinite(r.tahmini_kar) ? [`Tahmini kâr: ${tl(r.tahmini_kar)}`] : []),
+      ...(sonuc.maliyeti_eksik ? [`Maliyeti eksik ${yaz(sonuc.maliyeti_eksik)} satış kâra katılmadı.`] : []), SATIS_NOTU].join('\n');
   case 'fatura.ozet':
     return r.length
       ? (r.some((s) => s.tutari_bilinen < s.adet) ? 'Kısmi toplam: tutarı girilmemiş faturalar toplama girmedi.\n' : '') + r.map((satir) => `${satir.para_birimi}: ${yaz(satir.adet)} fatura · Toplam: ${yaz(satir.toplam)} (tutarı bilinen: ${yaz(satir.tutari_bilinen)})`).join('\n')
@@ -467,6 +469,8 @@ const SIK_KELIMELER = ('bugun satis satislar satislari fatura faturalar faturala
 const AYLAR = ['ocak', 'subat', 'mart', 'nisan', 'mayis', 'haziran', 'temmuz', 'agustos', 'eylul', 'ekim', 'kasim', 'aralik'];
 const SAYILAR = { bir: 1, iki: 2, uc: 3, dort: 4, bes: 5, alti: 6, yedi: 7, on: 10, onbes: 15, yirmi: 20, otuz: 30 };
 const DEYIMLER = [
+  // Net satış cirodur (iadeler düşülmüş): "net" ürün adı sanılmasın
+  [/(?<!\p{L})net(?=\s+(?:sat[ıi][şs]|ciro|has[ıi]lat))/giu, ' '],
   [/(?<!\p{L})s\.\s?k\.\s?t(?!\p{L})\.?/giu, ' skt '], [/(?<!\p{L})skt\s+(?:s[ıi]|ler[ıi]?|lar[ıi]?)(?!\p{L})/giu, ' skt '],
   // Yalnız satışla birlikte: "en az stok" gibi sorular yanıtsız kalır.
   [/(?<!\p{L})en\s+az(?=\s+(?:(?:hangi|ne|neyi)\s+)?(?:(?:[üu]r[üu]n|ila[çc])\p{L}*\s+)?sat(?:an|[ıi]lan|t[ıi]|[ıi]ld|[ıi]yo))/giu, ' enaz '],
@@ -786,7 +790,8 @@ function yerelAnla(metin, onceki = []) {
 }
 
 const GIZLI_NOT = 'Gizlilik için yazdığınız soru bu bilgisayarda kaldı.';
-const tl = (n) => (Number.isFinite(n) ? n.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' TL' : 'girilmemiş');
+// Kuruşa yuvarlanınca sıfır olan eksi tutar "-0,00" yazılmaz
+const tl = (n) => (Number.isFinite(n) ? (Math.abs(n) < 0.005 ? 0 : n).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' TL' : 'girilmemiş');
 const gunTr = (g) => (/^\d{4}-\d{2}-\d{2}/.test(g ?? '') ? g.slice(0, 10).split('-').reverse().join('.') : '—');
 const sayi = (n) => (Number.isFinite(n) ? n.toLocaleString('tr-TR') : '—');
 const SIPARIS_DURUMU = { beklemede: 'Taslak', gonderildi: 'Gönderildi', kismi: 'Kısmen geldi', kismi_teslim: 'Kısmen geldi', teslim_alindi: 'Teslim alındı', iptal: 'İptal' };
@@ -834,7 +839,7 @@ function odemeYaniti({ satirlar, pos }, { gorunum, donem, odeme }) {
   }
   const dagilim = satirlar.map((o) => `${ODEME_ADLARI[o.odeme] ?? o.odeme} ${yaz(o)}`).join(', ');
   return { yanit: (gorunum === 'kasa' ? 'Kasadaki toplam parayı burada göremiyorum; Kasa Kapanışı ekranına bakabilirsiniz. ' : '') +
-    `${ne} satışlar: ${dagilim || 'kayıt yok'}. ${YEREL_NOT}`, sayfa: 'kasa-kapanisi',
+    `${ne} satışlar (iadeler düşülmeden): ${dagilim || 'kayıt yok'}. ${YEREL_NOT}`, sayfa: 'kasa-kapanisi',
   ...(gorunum === 'kasa' && { secenekler: [soruSecenegi('Kasada kaç lira olmalı?', 'kasa.durum'), soruSecenegi('Kasa kapandı mı?', 'kasa.durum')] }) };
 }
 
@@ -1665,7 +1670,7 @@ function satisEkle(yanit, soru, user, ip) {
     return yanit;
   }
   aracKaydet(user, ip, 'satis.toplam', 200);
-  const satir = `${donem.etiket} satış: ${sayi(s.satis_adedi)} satış, ciro ${tl(s.ciro)}` + (Number.isFinite(s.tahmini_kar) ? `, iadeler düşülmüş tahmini kâr ${tl(s.tahmini_kar)}` : '') + `. ${YEREL_NOT}\n`;
+  const satir = `${donem.etiket} satış: ${sayi(s.satis_adedi)} satış, ciro ${tl(s.ciro)}` + (Number.isFinite(s.tahmini_kar) ? `, tahmini kâr ${tl(s.tahmini_kar)}` : '') + `. ${YEREL_NOT}\n`;
   return yanit.startsWith(KISMI) ? yanit.replace('\n', () => '\n' + satir) : satir + yanit;
 }
 

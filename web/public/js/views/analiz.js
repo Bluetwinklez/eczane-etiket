@@ -43,11 +43,11 @@
     for (const satir of veri.matris) for (const h of satir) max = Math.max(max, h[olcu]);
     // Calisma saatleri disinda hic satis yoksa o sutunlar gizlenir
     const doluSaatler = [];
-    for (let s = 0; s < 24; s++) if (veri.matris.some((r) => r[s].adet > 0)) doluSaatler.push(s);
+    for (let s = 0; s < 24; s++) if (veri.matris.some((r) => r[s].adet > 0 || r[s].ciro)) doluSaatler.push(s);
     const saatler = doluSaatler.length ? Array.from({ length: doluSaatler[doluSaatler.length - 1] - doluSaatler[0] + 1 }, (_, i) => doluSaatler[0] + i) : [];
     if (!saatler.length) return '<div class="empty-state">Bu dönemde satış yok</div>';
     const hucre = (h, gun, saat) => {
-      const oran = max ? h[olcu] / max : 0;
+      const oran = max ? Math.max(0, h[olcu]) / max : 0;
       const deger = olcu === 'ciro' ? UI.tl(h.ciro) : `${h.adet} satış`;
       return `<div class="isi-hucre" style="--oran:${oran.toFixed(3)}" title="${GUN_TAM[gun]} ${String(saat).padStart(2, '0')}:00 · ${deger}">${h.adet || ''}</div>`;
     };

@@ -5,6 +5,8 @@ const { tutarOku } = require('../girdi');
 const { db } = require('../db');
 const { gecerliGun, sqlSaatFarki, yerelGun, sqlYerelGun, sqlDizinliYerelGunAraligi } = require('../zaman');
 const { yuvarla, gunlukTahsilat } = require('../cari');
+const { ciroFisleri } = require('../netCiro');
+const { iadeOdemePaylari } = require('../satirPaylari');
 const { kasaKapaliMi, sonraKosulu, sonrakiIslemler, sonrakiAdetler } = require('../kasaKapanisSonrasi');
 const { saatBilgisi } = require('../saatDenetimi');
 
@@ -110,14 +112,15 @@ function gununOzeti(subeId, tarih, sonra) {
     )
     .all(subeId, tarih, tarih, tarih, tarih, ...iDeger);
   for (const k of karmaIadeler) {
-    const oran = k.toplam ? k.nakit / k.toplam : 0;
-    const nakitPay = yuvarla((k.onceki_iade + k.toplam_tutar) * oran) - yuvarla(k.onceki_iade * oran);
+    const pay = iadeOdemePaylari(k, k.onceki_iade, k.toplam_tutar);
     ozet.iade += k.toplam_tutar + k.cek + k.sig;
     ozet.hediye_ceki -= k.cek;
     ozet.ozel_sigorta -= k.sig;
-    ozet.nakit -= nakitPay;
-    ozet.kart -= k.toplam_tutar - nakitPay;
+    ozet.nakit -= pay.nakit;
+    ozet.kart -= pay.kart;
   }
+  // Ekranda veresiye ayri satirlarla yazilir: yapilan veresiye satis, borctan dusulen iade ve nakit verilen iade
+  ozet.veresiye_satis = ozet.veresiye;
   for (const i of iadeler) {
     ozet.iade += i.toplam;
     ozet.hediye_ceki -= i.cek || 0;
@@ -135,6 +138,7 @@ function gununOzeti(subeId, tarih, sonra) {
     .get(subeId, tarih, tarih, tarih, tarih, ...iadeDeger).t;
   ozet.nakit -= ozet.veresiye_nakit_iade;
   ozet.veresiye += ozet.veresiye_nakit_iade;
+  ozet.veresiye_borctan = Math.max(0, ozet.veresiye_satis - ozet.veresiye);
 
   // Hediye ceki payi nakit verilen iadeler (iptaller dahil): para kasadan cikar, cek harcanmis kalir
   ozet.hediye_ceki_nakit_iade = db
@@ -169,7 +173,7 @@ function gununOzeti(subeId, tarih, sonra) {
     .all(subeId, tarih, tarih, tarih, tarih, ...satisDeger);
   ozet.doviz_tl = ozet.doviz.reduce((t, d) => t + d.tl, 0);
   ozet.nakit -= ozet.doviz_tl;
-  for (const alan of ['nakit', 'kart', 'sgk', 'veresiye', 'toplam', 'iade', 'veresiye_nakit_iade', 'hediye_ceki_nakit_iade', 'hediye_ceki', 'ozel_sigorta', 'doviz_tl', 'tahsilat', 'tahsilat_nakit', 'tahsilat_kart', 'tahsilat_havale', 'tahsilat_cek']) {
+  for (const alan of ['nakit', 'kart', 'sgk', 'veresiye', 'toplam', 'iade', 'veresiye_satis', 'veresiye_borctan', 'veresiye_nakit_iade', 'hediye_ceki_nakit_iade', 'hediye_ceki', 'ozel_sigorta', 'doviz_tl', 'tahsilat', 'tahsilat_nakit', 'tahsilat_kart', 'tahsilat_havale', 'tahsilat_cek']) {
     ozet[alan] = Math.round(ozet[alan] * 100) / 100;
   }
   const satisAdedi = db
@@ -345,19 +349,22 @@ router.get('/x-raporu', (req, res) => {
   if (korMu(req)) return res.status(403).json({ error: 'Kör kasa kapanışı açık: ara rapor yalnızca eczacı ve yöneticiye açık.' });
   const subeId = req.user.sube_id;
   const tarih = bugun();
+  const donem = [subeId, tarih, tarih, tarih, tarih];
+  const donemde = (t) => `${t}.sube_id = ? AND ${sqlDizinliYerelGunAraligi(`${t}.tarih`)}`;
+  // Ciro ust toplamla ayni kuraldir: iade kendi saatinden ve satisi yapan personelden duser
   const saatlik = db
     .prepare(
-      `SELECT CAST(strftime('%H', tarih, ?) AS INTEGER) AS saat, COUNT(*) AS adet, SUM(toplam_tutar) AS ciro
-       FROM satislar WHERE ${iptalsizSatis()} AND sube_id = ? AND ${sqlDizinliYerelGunAraligi('tarih')} GROUP BY saat ORDER BY saat`
+      `SELECT CAST(strftime('%H', tarih, ?) AS INTEGER) AS saat, SUM(satis) AS adet, SUM(ciro) AS ciro
+       FROM (${ciroFisleri(donemde('sa'), donemde('i'))}) GROUP BY saat ORDER BY saat`
     )
-    .all(sqlSaatFarki(), subeId, tarih, tarih, tarih, tarih);
+    .all(sqlSaatFarki(), ...donem, ...donem);
   const personel = db
     .prepare(
-      `SELECT k.ad_soyad AS personel, COUNT(*) AS adet, SUM(sa.toplam_tutar) AS ciro
-       FROM satislar sa LEFT JOIN kullanicilar k ON k.id = sa.kullanici_id
-       WHERE ${iptalsizSatis('sa')} AND sa.sube_id = ? AND ${sqlDizinliYerelGunAraligi('sa.tarih')} GROUP BY sa.kullanici_id ORDER BY ciro DESC`
+      `SELECT k.ad_soyad AS personel, SUM(x.satis) AS adet, SUM(x.ciro) AS ciro
+       FROM (${ciroFisleri(donemde('sa'), donemde('i'), 'sa.kullanici_id')}) x LEFT JOIN kullanicilar k ON k.id = x.kullanici_id
+       GROUP BY x.kullanici_id ORDER BY ciro DESC`
     )
-    .all(subeId, tarih, tarih, tarih, tarih);
+    .all(...donem, ...donem);
   const yuvarla = (r) => ({ ...r, ciro: Math.round((r.ciro || 0) * 100) / 100 });
   const ozet = gununOzeti(subeId, tarih);
   const kapanis = db.prepare('SELECT * FROM kasa_kapanislari WHERE sube_id = ? AND tarih = ?').get(subeId, tarih);

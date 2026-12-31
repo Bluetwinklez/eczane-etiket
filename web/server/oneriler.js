@@ -2,7 +2,7 @@
 // Hepsi mevcut satis/stok/parti verisinden hesaplanir; yeni tablo gerektirmez.
 const { iptalsizSatis } = require('./satisIptali');
 const { db } = require('./db');
-const { netCiro } = require('./netCiro');
+const { ciroFisleri, ciroKalemleri, MALIYETI_EKSIK } = require('./netCiro');
 const { sktKampanyalariniKapat } = require('./kampanyalar');
 const { stokYeterlilik } = require('./stokAnaliz');
 const { sqlSaatFarki, yerelSimdi } = require('./zaman');
@@ -111,33 +111,29 @@ function oluStok(subeId, gun = 90, kosul = '') {
 function gunSonu(subeId, bugun, { asistan = false } = {}) {
   const fark = sqlSaatFarki();
   const kosul = asistan ? ASISTAN_SATIS_KOSULU : '';
+  // Asistan suzgeci satisa bakar; iade, satisi suzgecten gecmisse duser
+  const gunde = (t, onceki = '') => `${t}.sube_id = ? AND date(${t}.tarih, ?) = date(?${onceki}) ${kosul}`;
+  const donem = [subeId, fark, bugun, subeId, fark, bugun];
   const s = db
-    .prepare(
-      `SELECT COUNT(*) AS adet, COALESCE(SUM(toplam_tutar), 0) AS ciro FROM satislar sa
-       WHERE ${iptalsizSatis('sa')} AND sube_id = ? AND date(tarih, ?) = ? ${kosul}`
-    )
-    .get(subeId, fark, bugun);
-  const kar = db
-    .prepare(
-      `SELECT COALESCE(SUM(${netCiro('sk')} - sk.adet * COALESCE(sk.alis_fiyati, 0)), 0) AS kar
-       FROM satis_kalemleri sk JOIN satislar sa ON sa.id = sk.satis_id
-       WHERE ${iptalsizSatis('sa')} AND sa.sube_id = ? AND date(sa.tarih, ?) = ? ${kosul}`
-    )
-    .get(subeId, fark, bugun).kar;
+    .prepare(`SELECT COALESCE(SUM(satis), 0) AS adet, COALESCE(SUM(ciro), 0) AS ciro FROM (${ciroFisleri(gunde('sa'), gunde('i'))})`)
+    .get(...donem);
+  const kalemler = ciroKalemleri(gunde('sa'), gunde('i'));
+  const k = db.prepare(`SELECT SUM(kar) AS kar, ${MALIYETI_EKSIK} AS maliyeti_eksik FROM (${kalemler})`).get(...donem);
   const dun = db
-    .prepare(`SELECT COALESCE(SUM(toplam_tutar), 0) AS ciro FROM satislar sa WHERE ${iptalsizSatis('sa')} AND sube_id = ? AND date(tarih, ?) = date(?, '-1 day') ${kosul}`)
-    .get(subeId, fark, bugun).ciro;
+    .prepare(`SELECT COALESCE(SUM(ciro), 0) AS ciro FROM (${ciroFisleri(gunde('sa', ", '-1 day'"), gunde('i', ", '-1 day'"))})`)
+    .get(...donem).ciro;
   const eniyi = db
     .prepare(
-      `SELECT sk.ilac_adi AS ad, SUM(sk.adet) AS adet FROM satis_kalemleri sk JOIN satislar sa ON sa.id = sk.satis_id
-       WHERE ${iptalsizSatis('sa')} AND sa.sube_id = ? AND date(sa.tarih, ?) = ? ${kosul} GROUP BY sk.ilac_id ORDER BY adet DESC LIMIT 1`
+      `SELECT MAX(ilac_adi) AS ad, SUM(adet) AS adet FROM (${kalemler}) GROUP BY ilac_id HAVING SUM(adet) > 0 ORDER BY adet DESC LIMIT 1`
     )
-    .get(subeId, fark, bugun);
+    .get(...donem);
   return {
     tarih: bugun,
     satis_adedi: s.adet,
     ciro: yuvarla(s.ciro),
-    kar: yuvarla(kar),
+    // Satis varken hicbirinin maliyeti bilinmiyorsa kar bos kalir
+    kar: k.kar === null && k.maliyeti_eksik ? null : yuvarla(k.kar),
+    maliyeti_eksik: k.maliyeti_eksik,
     dun_ciro: yuvarla(dun),
     en_cok_satan: eniyi || null
   };
@@ -186,7 +182,7 @@ function alanCikar(kayit, alan) {
 
 function rolIcinSuz(o, rol) {
   if (maliyetGorebilirMi(rol)) return o;
-  const gunSonu = alanCikar(o.gun_sonu, 'kar');
+  const gunSonu = alanCikar(alanCikar(o.gun_sonu, 'kar'), 'maliyeti_eksik');
   return {
     ...o,
     mesajlar: o.mesajlar.map((m) => ({ ...m, metin: m.metin.replace(/ \((olası zarar|bağlı sermaye) [^)]*\)/, '') })),

@@ -41,13 +41,13 @@ test('otomatik sipariş: depo seçilince grup işaretlenir, toplam güncellenir,
   expect(vt.prepare('SELECT k.istenen_adet FROM siparis_kalemleri k JOIN siparisler s ON s.id = k.siparis_id WHERE s.tedarikci_id = ? AND k.ilac_id = ?').get(depo, id).istenen_adet).toBe(5);
 });
 
-test('X raporunda iade öncesi ve sonrası ciro etiketlerinden ayrılır', async ({ page, eczam }) => {
+test('X raporunda toplam, saatlik ve personel cirosu aynı kuraldır (iadeler düşülmüş)', async ({ page, eczam }) => {
   await girisYap(page.request, eczam);
   await page.goto(eczam.base + '/#kasa-kapanisi');
   await page.locator('#x-raporu-btn').click();
   const x = page.locator('.modal-genis');
   await expect(x).toContainText('Toplam ciro (iadeler düşülmüş)');
-  await expect(x.getByRole('columnheader', { name: 'Ciro (iade öncesi)' })).toHaveCount(2);
+  await expect(x.getByRole('columnheader', { name: 'Ciro', exact: true })).toHaveCount(2);
 });
 
 test('telefonda Günün kasası ve Gün sonu nakit satırları hangi rakam olduğunu söyler', async ({ page, eczam }) => {

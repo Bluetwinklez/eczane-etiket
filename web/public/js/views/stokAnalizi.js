@@ -180,13 +180,16 @@
       : `<div class="empty-state">Miadı geçmiş ya da ${d.esikler.skt_ufuk} gün içinde dolacak parti yok.</div>`;
   }
 
+  // Alis fiyati girilmemis urunun satisi kara katilmaz
+  const eksik = (n) => (n ? `<br><small class="form-ipucu">${n} ürünün maliyeti eksik</small>` : '');
+
   // Kategori ve tedarikci (urunun en son alindigi depo) bazinda toplamlar
   function grupTablosu(kok) {
     const tablo = (baslik, liste, ad) => `<h4 style="margin:4px 0 6px">${baslik}</h4>
       <div class="tablo-kaydir"><table><thead><tr><th>${ad}</th><th>Ürün</th><th>Satış (${d.ozet.gun} gün)</th><th>Ciro</th><th>Brüt kâr</th><th>Stok değeri</th><th>Satmayan</th><th>Bitecek</th><th>SKT riski</th></tr></thead><tbody>
       ${liste
         .map(
-          (g) => `<tr><td>${esc(g.ad)}</td><td>${g.urun}</td><td>${g.adet}</td><td>${UI.tl(g.ciro)}</td><td>${UI.tl(g.kar)}</td><td>${UI.tl(g.stok_degeri)}</td>
+          (g) => `<tr><td>${esc(g.ad)}</td><td>${g.urun}</td><td>${g.adet}</td><td>${UI.tl(g.ciro)}</td><td>${UI.tl(g.kar)}${eksik(g.maliyeti_eksik)}</td><td>${UI.tl(g.stok_degeri)}</td>
             <td>${g.satmayan ? `${g.satmayan}<br><small class="form-ipucu">${UI.tl(g.satmayan_deger)}</small>` : '—'}</td><td>${g.bitecek || '—'}</td><td>${g.skt_risk_deger ? UI.tl(g.skt_risk_deger) : '—'}</td></tr>`
         )
         .join('')}</tbody></table></div>`;
@@ -199,7 +202,7 @@
     const o = d.ozet;
     kok.querySelector('#sa-kartlar').innerHTML = [
       kart('Stok değeri (alış)', UI.tl(o.stok_degeri), `${o.urun} ürün`),
-      kart(`Ciro · ${o.gun} gün`, UI.tl(o.ciro), `Brüt kâr ${UI.tl(o.kar)}`),
+      kart(`Ciro · ${o.gun} gün`, UI.tl(o.ciro), `Brüt kâr ${UI.tl(o.kar)}${o.maliyeti_eksik ? ` · ${o.maliyeti_eksik} ürünün maliyeti eksik` : ''}`),
       kart('Çok satan', o.cok_satan, `İlk 10 ürün cironun ${UI.yuzde(o.ilk10_pay)}'i`, 'cok_satan'),
       kart('Bitecek / tükenen', o.bitecek, `${d.esikler.bitecek} günden az yetenler`, 'bitecek'),
       kart('Satmayan', o.satmayan, `Bağlı para ${UI.tl(o.satmayan_deger)}`, 'satmayan'),

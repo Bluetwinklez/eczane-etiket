@@ -7,7 +7,7 @@ const { puanHareketi } = require('../sadakat');
 const { kodlariCoz, seriDurumu, gtinAnahtar, hareketYaz } = require('../its');
 const { subeErisimi } = require('../subeErisim');
 const { yerelGun, sqlYerelGun } = require('../zaman');
-const { satirPaylari } = require('../satirPaylari');
+const { satirPaylari, iadeOdemePaylari } = require('../satirPaylari');
 
 const { servisYaniti, yanitla } = require('../servis');
 const router = express.Router();
@@ -41,6 +41,30 @@ function iadeEdilebilirKalemler(satis) {
   });
 }
 
+// Bolunmus odemeli satista iade payinin dayanagi: satistaki nakit, odeme toplami ve onceki iadelerde geri verilen tutar.
+// Kasa kapanisi (kasaKapanislari.js) ile ayni sayilar; iadeId verilirse yalniz ondan onceki iadeler sayilir.
+function karmaDayanagi(satisId, iadeId = Number.MAX_SAFE_INTEGER) {
+  return db
+    .prepare(
+      `SELECT (SELECT COALESCE(SUM(tutar), 0) FROM satis_odemeleri WHERE satis_id = ? AND odeme_tipi = 'nakit') AS nakit,
+              (SELECT COALESCE(SUM(tutar), 0) FROM satis_odemeleri WHERE satis_id = ?) AS toplam,
+              (SELECT COALESCE(SUM(toplam_tutar - COALESCE(hediye_ceki_tutari, 0) - COALESCE(sigorta_tutari, 0)), 0) FROM iadeler
+               WHERE satis_id = ? AND odeme_tipi = 'karma' AND id < ?) AS onceki_iade`
+    )
+    .get(satisId, satisId, satisId, iadeId);
+}
+
+// Musteriye geri verilenin nakit ve kart payi (cek ve sigorta paylari haric); toplamlari iadeye kurusu kurusuna esittir
+function iadeOdemesi(iade) {
+  const tutar = yuvarla(iade.toplam_tutar - (iade.hediye_ceki_tutari || 0) - (iade.sigorta_tutari || 0));
+  if (iade.odeme_tipi === 'karma') {
+    const d = karmaDayanagi(iade.satis_id, iade.id);
+    const pay = iadeOdemePaylari(d, d.onceki_iade, tutar);
+    return { nakit_pay: pay.nakit, kart_pay: pay.kart };
+  }
+  return { nakit_pay: iade.odeme_tipi === 'nakit' ? tutar : iade.nakit_iade || 0, kart_pay: iade.odeme_tipi === 'kredi_karti' ? tutar : 0 };
+}
+
 // Bu satista karekodu okutularak satilmis ve hala "satilmis" duran kutu sayisi (ilac basina)
 function acikSeriSayilari(satisId) {
   const sayim = new Map();
@@ -62,7 +86,7 @@ router.get('/satis/:satisId', (req, res) => {
   // karekod_adet: stoga geri alinirken karekodu okutulmasi gereken kutu sayisinin ust siniri
   const seriler = acikSeriSayilari(satis.id);
   const veresiye = satis.odeme_tipi === 'veresiye' && satis.musteri_id;
-  res.json({ ...satis, ...(veresiye && { veresiye_borcu: Math.max(0, musteriBakiyesi(satis.musteri_id)) }), kalemler: iadeEdilebilirKalemler(satis).map((k) => ({ ...k, karekod_adet: seriler.get(k.ilac_id) || 0 })), iadeler, hediye_ceki: require('../hediyeCeki').cekDurumu(satis.hediye_ceki_id) });
+  res.json({ ...satis, ...(satis.odeme_tipi === 'karma' && { karma: karmaDayanagi(satis.id) }), ...(veresiye && { veresiye_borcu: Math.max(0, musteriBakiyesi(satis.musteri_id)) }), kalemler: iadeEdilebilirKalemler(satis).map((k) => ({ ...k, karekod_adet: seriler.get(k.ilac_id) || 0 })), iadeler, hediye_ceki: require('../hediyeCeki').cekDurumu(satis.hediye_ceki_id) });
 });
 
 router.get('/', (req, res) => {
@@ -361,7 +385,7 @@ router.get('/fis/:iadeId', (req, res) => {
   if (!subeErisimi(req, iade)) return res.status(404).json({ error: 'İade bulunamadı' });
   const kalemler = db.prepare('SELECT ilac_adi, adet, tutar FROM iade_kalemleri WHERE iade_id = ? ORDER BY id').all(iade.id);
   const musteriye = yuvarla(iade.toplam_tutar - iade.hediye_ceki_tutari - iade.sigorta_tutari);
-  res.json({ ...iade, musteriye_odenen: musteriye, borctan_dusulen: iade.odeme_tipi === 'veresiye' ? yuvarla(musteriye - iade.nakit_iade) : 0, ...require('../hediyeCeki').iadeSonucu(iade.id), kalemler });
+  res.json({ ...iade, ...iadeOdemesi(iade), musteriye_odenen: musteriye, borctan_dusulen: iade.odeme_tipi === 'veresiye' ? yuvarla(musteriye - iade.nakit_iade) : 0, ...require('../hediyeCeki').iadeSonucu(iade.id), kalemler });
 });
 
 router.post('/', (req, res) => {
@@ -457,7 +481,7 @@ router.post('/', (req, res) => {
     db.exec('COMMIT');
     const iade = db.prepare('SELECT * FROM iadeler WHERE id = ?').get(iadeId);
     const iadeKalemleri = db.prepare('SELECT * FROM iade_kalemleri WHERE iade_id = ?').all(iadeId);
-    res.status(201).json({ ...iade, kalemler: iadeKalemleri, ...require('../hediyeCeki').iadeSonucu(iadeId), ...require('../kasaKapanisSonrasi').kapaliBilgisi(iade.sube_id) });
+    res.status(201).json({ ...iade, ...iadeOdemesi(iade), kalemler: iadeKalemleri, ...require('../hediyeCeki').iadeSonucu(iadeId), ...require('../kasaKapanisSonrasi').kapaliBilgisi(iade.sube_id) });
   } catch {
     db.exec('ROLLBACK');
     res.status(500).json({ error: 'İade kaydedilemedi' });

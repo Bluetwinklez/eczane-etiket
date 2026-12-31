@@ -1489,7 +1489,7 @@
     if (!once && !simdi) return 'Henüz satış yok';
     return `${f >= 0 ? '+' : '−'}${tl(Math.abs(f))} ${f >= 0 ? 'fazla' : 'az'}, ${FARK_METNI[donemAdi]}`;
   }
-  const DONEM_BASLIK = { gun: 'Bugünün satışı', hafta: 'Bu haftanın satışı', ay: 'Bu ayın satışı' };
+  const DONEM_BASLIK = { gun: 'Bugünün cirosu', hafta: 'Son 7 günün cirosu', ay: 'Bu ayın cirosu' };
   // Urun izgarasi kutusu (ana sayfa populer urunler)
   // Urun gorseli yok; kategoriye gore sise rengi degisir (ayni kategori hep ayni renk)
   const siseRenk = (u) => {
@@ -1551,9 +1551,9 @@
       </div>
       <section class="vitrin">
         <div class="vitrin-ust"><h2>${DONEM_BASLIK[donem]}</h2>${donemSecici()}</div>
-        <div class="tutar">${tl(d.toplam)}</div>
-        <div class="fark">${d.adet} satış · ${esc(farkMetni(d.toplam, d.onceki.toplam, d.donem))}</div>
-        ${d.iade > 0 ? `<div class="fark">İade ${tl(d.iade)} · Net ${tl(d.net)}</div>` : ''}
+        <div class="tutar">${tl(d.net)}</div>
+        <div class="fark">${d.adet} satış · ${esc(farkMetni(d.net, d.onceki.net ?? d.onceki.toplam, d.donem))}</div>
+        ${ciroDokumu(d)}
         <a class="vitrin-bag" href="#/satis"><span>Satış ayrıntıları</span>${svg('ileri')}</a>
       </section>
       <nav class="islem-izgara" aria-label="İşlemler">${islemler
@@ -1575,6 +1575,8 @@
       $('.islem-ad', tumu).textContent = ac ? 'Daha az' : 'Tümü';
     };
   }
+  // Ciro = satış − iade; iade varsa ikisi de yazılır
+  const ciroDokumu = (d) => (d.iade > 0 ? `<div class="fark">Satış ${tl(d.toplam)} · İade ${tl(d.iade)}</div>` : '');
   const donemSecici = () => `<div class="donem-sec" role="group" aria-label="Dönem">${[['gun', 'Bugün'], ['hafta', 'Hafta'], ['ay', 'Ay']]
     .map(([k, a]) => `<button type="button" data-donem="${k}" aria-pressed="${donem === k}">${a}</button>`).join('')}</div>`;
   const donemBagla = (yenile) => uyg.querySelectorAll('[data-donem]').forEach((b) => (b.onclick = () => {
@@ -1605,9 +1607,10 @@
       'Stok & Satış',
       'satis',
       `${cevrimdisiNot(d)}
-      <section class="kart bg-mor" aria-label="Satış grafiği">
-        <div class="vitrin-ust"><h2>Toplam satış</h2>${donemSecici()}</div>
-        <div class="tutar" id="g-tutar">${tl(d.toplam)}</div>
+      <section class="kart bg-mor" aria-label="Ciro grafiği">
+        <div class="vitrin-ust"><h2>${DONEM_BASLIK[donem]}</h2>${donemSecici()}</div>
+        <div class="tutar" id="g-tutar">${tl(d.net)}</div>
+        ${ciroDokumu(d)}
         <div class="grafik" id="grafik">${d.seri
           .map(
             (s, i) => `<div class="cubuk-kolon"><button class="cubuk ${i === secili ? 'secili' : ''}" data-i="${i}" aria-label="${esc(s.etiket)}: ${tl(s.toplam)}">
@@ -1629,7 +1632,7 @@
             <div class="fark">${s.fark >= 0 ? '+' : '−'}${tl(Math.abs(s.fark))}</div></div>`
         )
         .join('')}</div>
-      <div class="bolum"><h3>Popüler ürünler</h3></div>
+      <div class="bolum"><h3>Popüler ürünler (son 30 gün)</h3></div>
       ${populer.length ? `<div class="urun-izgara">${populer.map(urunKutu).join('')}</div>` : '<div class="bos-kart">Son 30 günde satış yok</div>'}`,
       { geri: true }
     );
@@ -2520,7 +2523,7 @@
           else if (r.eksik) yanit = 'Bazı tutarlar eksik veya gösterilemiyor. Faturaları açıp toplamları kontrol edin.';
           else yanit = 'Bu tutar alış faturalarının toplamı. Ödenmemiş borcu görmek için “Hangi depoya ne kadar borcum var?” diye sorun.';
         } else if (r.tur === 'stok') yanit = 'Kritik stok, miktarı belirlenen eşiğe düşen ürünleri gösterir. Listeden hangi ürünlerin azaldığını görebilirsiniz.';
-        else yanit = 'Ciro, bu rapora giren satışların toplamıdır. Tahmini kâr hesaplanırken ürün maliyeti düşülür.';
+        else yanit = 'Ciro, bu rapora giren satışlardan iadeler düşülmüş tutardır. Tahmini kâr hesaplanırken ürün maliyeti de düşülür.';
         return { metin: yanit, rapor: r };
       }
       if (niyet.urun) {
