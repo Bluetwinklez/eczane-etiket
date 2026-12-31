@@ -1103,7 +1103,7 @@
             <div class="islem-menu-ayar">
               <label><input type="checkbox" id="fa-otomatik-stok" ${view.stokSec ? 'checked' : ''} /> Okunan alışları doğrulanınca stoğa ekle (mal fazlası dahil)</label>
               <span class="form-ipucu">Seçiminiz bu bilgisayarda hatırlanır.</span>
-              ${!o.yapay_zeka ? '' : o.yz_kalici_izin ? '<span class="form-ipucu" id="fa-yz-kalici" title="Yönetici kalıcı izin verdi; gönderim ayarı Sistem sayfasındadır">Yapay zekâ ile okuma: kalıcı izin açık</span>' : '<label title="İşaretlenirse yalnız bu yüklemenin sayfaları yapay zekâ hizmetine gönderilir; işaretsizse belge cihazdan çıkmaz"><input type="checkbox" id="fa-dis-okuma" /> Yapay zekâ ile oku</label>'}
+              ${!o.yapay_zeka ? '' : o.yz_kalici_izin ? '<span class="form-ipucu" id="fa-yz-kalici" title="Ayarı Sistem sayfasındadır">Faturaları yapay zekâ okuyor</span>' : '<label title="İşaretlenirse yalnız bu yüklemenin sayfaları yapay zekâ hizmetine gönderilir; işaretsizse belge cihazdan çıkmaz"><input type="checkbox" id="fa-dis-okuma" /> Yapay zekâ ile oku</label>'}
             </div>
           </div></details></div>
           <input id="fa-foto" type="file" accept="image/*,application/pdf,.pdf" multiple hidden />

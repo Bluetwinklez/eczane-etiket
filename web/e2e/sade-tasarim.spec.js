@@ -375,27 +375,33 @@ test('telefon bağlama isteği kasada pencere açmaz: köşede bildirilir, zilde
   await expect(sayi).toHaveText(String(once), { timeout: 10000 });
 });
 
-test('fatura okuma izni: fotoğrafı olduğu gibi gönderme yalnız kalıcı izinle açılır ve kayıtlı kalır', async ({ page, eczam }) => {
+test('fatura okuma ayarı: kutu işaretlemeden yapay zekâ okur; seçim değişince kayıtlı kalır', async ({ page, eczam }) => {
   const onceki = process.env.ANTHROPIC_API_KEY;
   process.env.ANTHROPIC_API_KEY = 'sk-ant-' + 'x'.repeat(24);
   try {
     await girisYap(page.request, eczam);
     await page.goto(eczam.base + '/#sistem?bolum=yapay-zeka');
-    const izin = page.locator('#fatura-yz-izin');
-    const hizli = page.locator('#fatura-yz-dogrudan');
-    await expect(izin).toBeVisible();
-    await expect(hizli).toBeDisabled();
-    await izin.check();
-    await hizli.check();
-    await page.locator('#fatura-yz-izin-kaydet').click();
-    await expect(page.locator('#fatura-yz-izin-kart')).toContainText('fotoğraf olduğu gibi gönderilir');
-    if (process.env.EKRAN) await page.locator('#fatura-yz-izin-kart').screenshot({ path: process.env.EKRAN });
+    const kart = page.locator('#fatura-yz-izin-kart');
+    const secim = page.locator('#fatura-okuyan');
+    await expect(secim).toHaveValue('yapay_zeka');
+    await expect(kart).toContainText('Faturaları yapay zekâ okuyor');
+    await expect(kart.locator('input[type=checkbox]')).toHaveCount(0);
+    if (process.env.EKRAN) await kart.screenshot({ path: process.env.EKRAN });
+    const izin = async () => (await (await page.request.get(eczam.base + '/api/faturalar/yz-izni')).json()).kalici_izin;
+    await secim.selectOption('bilgisayar');
+    await page.locator('#fatura-okuyan-kaydet').click();
+    await expect(kart).toContainText('Faturaları bilgisayar okuyor');
+    expect((await izin()).acik).toBe(false);
     await page.reload();
-    await expect(hizli).toBeChecked();
-    await izin.uncheck();
-    await expect(hizli).not.toBeChecked();
-    await page.locator('#fatura-yz-izin-kaydet').click();
-    await expect.poll(async () => (await (await page.request.get(eczam.base + '/api/faturalar/yz-izni')).json()).kalici_izin.dogrudan).toBe(false);
+    await expect(secim).toHaveValue('bilgisayar');
+    // Eski "Kapalı" kaydı da yapay zekâ seçilince açılır
+    expect((await page.request.put(eczam.base + '/api/faturalar/ogrenme', { data: { kip: 'kapali' } })).status()).toBe(200);
+    await page.reload();
+    await secim.selectOption('yapay_zeka');
+    await page.locator('#fatura-okuyan-kaydet').click();
+    await expect(kart).toContainText('Faturaları yapay zekâ okuyor');
+    expect(await izin()).toMatchObject({ acik: true, dogrudan: true });
+    expect((await (await page.request.get(eczam.base + '/api/faturalar/ogrenme')).json()).kip).toBe('emin_degilse');
   } finally {
     if (onceki === undefined) delete process.env.ANTHROPIC_API_KEY;
     else process.env.ANTHROPIC_API_KEY = onceki;

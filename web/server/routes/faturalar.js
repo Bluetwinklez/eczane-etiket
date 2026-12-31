@@ -1125,9 +1125,9 @@ async function okut(app, id, { otomatikStok = false, onayId = null, kullaniciId 
       if (yazildi || faturaGetir(id, f.sube_id)?.durum !== 'okunuyor') return;
     }
     // Doğrudan gönderimde yerel okuma henüz yapılmadı: internet, anahtar ya da kredi sorununda bilgisayar kendisi okur
-    if (dogrudan && !yzCevapladi && yerelYedekUygunMu(okunacak)) {
+    if (dogrudan && yerelYedekUygunMu(okunacak)) {
       try {
-        if (await yerelYedekOku(app, id, `Yapay zekâ okuyamadı: ${mesaj}`, { otomatikStok, kullaniciId: isleyen })) {
+        if (await yerelYedekOku(app, id, `${yzCevapladi ? '' : 'Yapay zekâ okuyamadı: '}${mesaj}`, { otomatikStok, kullaniciId: isleyen })) {
           await require('../push').pushGonder('fatura', { sube: f.sube_id, kullanici: f.kullanici_id, kayit: f.id }).catch(() => {});
         }
       } catch (hata) {

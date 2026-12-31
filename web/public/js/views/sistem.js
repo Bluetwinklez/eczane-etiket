@@ -58,7 +58,7 @@
       'Asistan araç izinlerinde, bu şubede her rolün hangi araçları kullanabileceğini seçip kaydedin. Bir izin değişince açık işlem önizlemelerini yeniden hazırlayın.',
       'Serbest sohbet kapalı gelir. Açmadan önce hangi bilgilerin gönderildiğini okuyun ve personele hasta bilgisi yazmamasını söyleyin.',
       'Küçük düzeltmeleri sormadan yap ayarı kapalı gelir. Açsanız da para, stok ve silme işlemleri her zaman onayınızı bekler.',
-      'Faturaları yapay zekâ ile okuma iznini bu şube için bir kez açın ya da kapatın. Açıkken belge başına onay sorulmaz. "Olduğu gibi gönder" kapalıysa kişisel bilgiler önce maskelenir.'
+      'Anahtar bağlıysa fatura fotoğraflarını yapay zekâ kendiliğinden okur; bir şey işaretlemeniz gerekmez. İstemezseniz bu şube için bilgisayarın okumasını seçin.'
     ]],
     ['sistem', 'Sistem', ['sistem-ozet', 'guncelleme-kart', 'sunucu-kart'], [
       'Sürümü, sunucu saatini ve son yedek tarihini kontrol edin.',
@@ -632,39 +632,37 @@
   // Faturaları yapay zekâ ile okuma kalıcı izni (yalnız yönetici; şube bazında, kim ve ne zaman işlem kaydında)
   async function faturaYzIzinKarti(container) {
     const kart = container.querySelector('#fatura-yz-izin-kart');
-    const kutu = kart.querySelector('#fatura-yz-izin');
-    const dugme = kart.querySelector('#fatura-yz-izin-kaydet');
-    const durum = kart.querySelector('#fatura-yz-izin-durum');
-    const hizli = kart.querySelector('#fatura-yz-dogrudan');
+    const secim = kart.querySelector('#fatura-okuyan');
+    const dugme = kart.querySelector('#fatura-okuyan-kaydet');
+    const durum = kart.querySelector('#fatura-okuyan-durum');
     const goster = (d) => {
       const izin = d.kalici_izin;
-      kutu.checked = izin.acik;
-      hizli.checked = izin.dogrudan;
-      hizli.disabled = !kutu.checked;
+      secim.value = !izin.acik || kip === 'kapali' ? 'bilgisayar' : izin.dogrudan ? 'yapay_zeka' : 'maskeli';
       const kim = izin.tarih ? ` (${izin.kullanici_adi || 'bilinmeyen kullanıcı'}, ${UI.tarih(izin.tarih)})` : '';
-      durum.textContent = (izin.dogrudan ? 'Kalıcı izin açık; fotoğraf olduğu gibi gönderilir' : izin.acik ? 'Kalıcı izin açık' : 'Kalıcı izin kapalı; her belge için onay istenir') + kim
-        + (d.yapay_zeka ? '' : '. Yapay zekâ bağlantısı kurulmadan belge gönderilmez.');
+      durum.textContent = (!d.yapay_zeka ? 'Yapay zekâ anahtarı bağlı değil; faturaları şimdilik bilgisayar okur' : secim.value === 'bilgisayar' ? 'Faturaları bilgisayar okuyor' : 'Faturaları yapay zekâ okuyor') + kim;
     };
     let ayar;
+    let kip;
     try {
-      ayar = await Api.get('/api/faturalar/yz-izni');
+      [ayar, kip] = await Promise.all([Api.get('/api/faturalar/yz-izni'), Api.get('/api/faturalar/ogrenme').then((d) => d.kip)]);
     } catch {
       return; // yonetici degilse ya da fatura yetkisi yoksa kart gizli kalir
     }
     kart.hidden = false;
     goster(ayar);
-    kutu.addEventListener('change', () => { hizli.disabled = !kutu.checked; if (!kutu.checked) hizli.checked = false; });
     dugme.addEventListener('click', UI.kilitli(async () => {
-      kutu.disabled = dugme.disabled = true;
+      secim.disabled = dugme.disabled = true;
       try {
-        ayar = await Api.put('/api/faturalar/yz-izni', { acik: kutu.checked, dogrudan: hizli.checked });
+        const secilen = secim.value;
+        if (secilen !== 'bilgisayar' && kip === 'kapali') kip = (await Api.put('/api/faturalar/ogrenme', { kip: 'emin_degilse' })).kip;
+        ayar = await Api.put('/api/faturalar/yz-izni', { acik: secilen !== 'bilgisayar', dogrudan: secilen === 'yapay_zeka' });
         goster(ayar);
-        UI.toast('Fatura okuma izni kaydedildi', 'success');
+        UI.toast('Fatura okuma ayarı kaydedildi', 'success');
         ayarGecmisiniCiz(container);
       } catch (err) {
         durum.textContent = err.message;
       } finally {
-        kutu.disabled = dugme.disabled = false;
+        secim.disabled = dugme.disabled = false;
       }
     }));
   }
@@ -673,12 +671,9 @@
   async function faturaOgrenmeKarti(container) {
     const kutu = container.querySelector('#fatura-ogrenme');
     if (!kutu) return;
-    const secim = kutu.querySelector('#fatura-yz-kip');
-    const dugme = kutu.querySelector('#fatura-yz-kip-kaydet');
     const liste = kutu.querySelector('#fatura-ogrenme-liste');
     const ODEME = { pesin: 'Peşin', vadeli: 'Vadeli', haftalik: 'Haftalık' };
     const ciz = (d) => {
-      secim.value = d.kip;
       kutu.querySelector('#ogrenme-geri-al').hidden = !d.yedek;
       if (!d.depolar.length) {
         liste.innerHTML = '<p class="form-ipucu">Henüz öğrenilen depo yok.</p>';
@@ -729,17 +724,6 @@
       } catch (err) { UI.toast(err.message, 'error'); }
     }));
     await faturaYzKullanimKarti(kutu);
-    dugme.addEventListener('click', UI.kilitli(async () => {
-      secim.disabled = dugme.disabled = true;
-      try {
-        await Api.put('/api/faturalar/ogrenme', { kip: secim.value });
-        UI.toast('Yapay zekâ kontrolü kaydedildi', 'success');
-      } catch (err) {
-        UI.toast(err.message, 'error');
-      } finally {
-        secim.disabled = dugme.disabled = false;
-      }
-    }));
     liste.addEventListener('click', UI.kilitli(async (e) => {
       const kaynak = e.target.closest('[data-ogrenme-gecmis]')?.dataset.ogrenmeGecmis;
       if (kaynak) {
@@ -1270,28 +1254,17 @@
         </section>
         <section class="card" id="fatura-yz-izin-kart" aria-labelledby="fatura-yz-izin-baslik" data-ayar-sozcukleri="yapay zeka fatura okuma izin kişisel bilgi maskeleme" hidden>
           <h3 id="fatura-yz-izin-baslik">Faturaları yapay zekâ ile oku</h3>
-          <p class="form-ipucu" data-ayar-aciklama>Açıkken faturalar belge başına onay sorulmadan yapay zekâya gönderilir. "Olduğu gibi gönder" kapalıysa kişisel bilgiler önce maskelenir.</p>
-          <details class="form-ipucu"><summary>Ne gönderilir, ne gönderilmez?</summary><p data-ayar-aciklama>Yüklenen, yeniden okunan ve kuyruktaki faturalar gönderilir. "Olduğu gibi gönder" kapalıyken TC kimlik no, telefon, e-posta, IBAN, kişi adı ve kişi adresi önce maskelenir; maskelenemeyen belge gönderilmez. Kapalıyken her belge için ayrı onay istenir. Kalıcı izin yalnız bu şubede geçerlidir.</p>
-            <p data-ayar-aciklama>Fatura önce bilgisayarda okunur. Program emin değilse ya da depo henüz öğrenilmediyse yapay zekâya sorulur ve cevaptan öğrenilir. Bir depoda son 3 fatura tam tuttuğunda o depo için yapay zekâya sorulmaz.</p></details>
+          <p class="form-ipucu" data-ayar-aciklama>Anahtar bağlıysa fatura fotoğrafları kendiliğinden yapay zekâya gider. Yapay zekâ okuyamazsa bilgisayar okur.</p>
+          <details class="form-ipucu"><summary>Ne gönderilir, ne gönderilmez?</summary><p data-ayar-aciklama>Fotoğraf olduğu gibi gider: faturadaki TC kimlik no, kişi adı, adres ve telefon da yapay zekâ hizmetine ulaşır. "Kişisel bilgileri karartarak yapay zekâ okusun" seçilirse bunlar önce bilgisayarda karartılır, okuma uzun sürer. "Bilgisayar okusun" seçilirse belge ancak siz o belge için onay verirseniz gönderilir. E-postayla gelen belgeler kendiliğinden gönderilmez. Seçim yalnız bu şubede geçerlidir.</p></details>
           <div id="fatura-ogrenme">
-            <div class="ayar-ikili">
-              <div>
-                <label class="ayar-satir-ici"><input type="checkbox" id="fatura-yz-izin" style="width:auto" /> Faturaları yapay zekâ ile oku (kalıcı izin)</label>
-                <label class="ayar-satir-ici"><input type="checkbox" id="fatura-yz-dogrudan" style="width:auto" /> Fotoğrafı olduğu gibi gönder (en hızlısı)</label>
-                <p class="form-ipucu">Bilgisayar önce kendisi okumaz. Faturadaki TC kimlik no, kişi adı, adres ve telefon da yapay zekâ hizmetine gider.</p>
-                <button type="button" id="fatura-yz-izin-kaydet">Kaydet</button>
-                <p class="form-ipucu" id="fatura-yz-izin-durum" role="status"></p>
-              </div>
-              <div>
-                <label class="ayar-satir-ici" for="fatura-yz-kip">Yapay zekâ kontrolü</label>
-                <select id="fatura-yz-kip" style="width:auto">
-                  <option value="emin_degilse">Yalnız emin değilse</option>
-                  <option value="her_zaman">Her zaman</option>
-                  <option value="kapali">Kapalı</option>
-                </select>
-                <button type="button" id="fatura-yz-kip-kaydet">Kaydet</button>
-              </div>
-            </div>
+            <label for="fatura-okuyan">Faturaları kim okusun?</label>
+            <select id="fatura-okuyan">
+              <option value="yapay_zeka">Yapay zekâ okusun (en hızlısı)</option>
+              <option value="maskeli">Kişisel bilgileri karartarak yapay zekâ okusun</option>
+              <option value="bilgisayar">Bilgisayar okusun</option>
+            </select>
+            <button type="button" id="fatura-okuyan-kaydet">Kaydet</button>
+            <p class="form-ipucu" id="fatura-okuyan-durum" role="status"></p>
             <div id="fatura-ogrenme-liste"></div>
             <button type="button" class="secondary" id="ogrenme-geri-al" hidden>Son sıfırlamayı geri al</button>
             <div id="ogrenme-gecmis" aria-live="polite"></div>

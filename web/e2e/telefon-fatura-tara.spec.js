@@ -1,5 +1,5 @@
 // Fatura Tara: tek ana düğme, seçim istemeden gönderme, gerçek adımlar ve sonuçtan tek dokunuşla fatura. Veriler sentetiktir.
-const { test, expect, girisYap } = require('./yardimcilar');
+const { test, expect, bilgisayarOkusun, girisYap } = require('./yardimcilar');
 const { AxeBuilder } = require('@axe-core/playwright');
 const app = require('../server/app');
 const { griPngYaz } = require('../server/faturaKisiselMaske');
@@ -17,6 +17,7 @@ async function ac(page, eczam) {
   await page.addInitScript(() => { delete globalThis.Navigator.prototype.serviceWorker; });
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await girisYap(page.request, eczam);
+  await bilgisayarOkusun(page.request, eczam);
   await page.goto(eczam.base + '/mobil/#/fatura-tara');
   await expect(page.locator('#ft-cek')).toBeVisible();
 }

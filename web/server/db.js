@@ -109,7 +109,8 @@ function ayarYaz(anahtar, deger) {
     yaz.run(anahtar, deger);
     const yeni = ayarOku(anahtar);
     const acikDeger = KAYDA_ACIK_AYARLAR.get(anahtar) || KAYDA_ACIK_ONEKLI.find(([desen]) => desen.test(anahtar))?.[1];
-    const detay = acikDeger ? { once: acikDeger(eski), sonra: acikDeger(yeni) } : { degisiklik: 'değiştirildi' };
+    // Fatura okuma ayarının kaydı yokken karşılığı açıktır (faturaYzIzni.js)
+    const detay = acikDeger ? { once: eski === null && anahtar.startsWith('fatura_yz_kalici_izin:') ? true : acikDeger(eski), sonra: acikDeger(yeni) } : { degisiklik: 'değiştirildi' };
     if (eski !== yeni && (!acikDeger || JSON.stringify(detay.once) !== JSON.stringify(detay.sonra))) {
       db.prepare(`INSERT INTO islem_kayitlari
         (kullanici_id, kullanici_adi, sube_id, yontem, yol, kaynak, kayit_id, durum_kodu, detay, ip)

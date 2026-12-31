@@ -2325,7 +2325,7 @@ const WebDil = (() => {
     "Belge tipi": "Document type",
     "Ödeme şekli": "Payment terms",
     "Tedarikçi, fatura no, VKN, ürün ya da barkod": "Supplier, invoice no, tax no, product or barcode",
-    "Yapay zekâ ile okuma: kalıcı izin açık": "AI reading: standing permission is on",
+    "Faturaları yapay zekâ okuyor": "AI reads the invoices",
     "Yapay zekâ ile oku": "Read with AI",
     "Okunan alışları doğrulanınca stoğa ekle (mal fazlası dahil)": "Add read purchases to stock once verified (free goods included)",
     "Onaylayınca tüm ürünleri stoğa ekle": "Add all products to stock on approval",
