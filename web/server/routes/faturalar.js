@@ -33,6 +33,8 @@ const agirIs = require('../agirIs');
 const { bosBirimler, birimSorusu, otomatikStogaAl, stokBeklemesi, stokBeklemeleri } = require('../faturaOtomatikStok');
 const { bekleyenFiyatlar } = require('../alisFiyati');
 const FT = require('../faturaTedarikcisi');
+const Rehber = require('../ilacRehberi');
+const { urunMetniKosulu } = require('../aramaMetni');
 const { yazilmayanBorc, yazilmayanBorcuYaz, borcuYazilmayanFaturalar, arsivsizBorcuYaz } = require('../malKabulBorc');
 const { koliTuru, satirCarpani, satirBilgisi: koliBilgisi } = require('../koliCarpani');
 const { onizlemeHazirla, faturaOnizlemeTeslimleri, kabulGeriAlVeIsle } = require('./malKabul');
@@ -2334,9 +2336,10 @@ router.get('/yardim/urun-uyum', faturaYetki('goruntule'), (req, res) => {
 router.get('/yardim/urun-ara', faturaYetki('goruntule'), (req, res) => {
   const q = tekDeger(req.query.q).slice(0, 60).toLocaleLowerCase('tr-TR');
   if (q.length < 2) return res.json([]);
+  const kosul = urunMetniKosulu('arama_metni', q);
   const urunler = db
-    .prepare('SELECT id, ad, barkod, alis_fiyati FROM ilaclar WHERE instr(arama_metni, ?) > 0 ORDER BY instr(arama_metni, ?) = 1 DESC, ad LIMIT 10')
-    .all(q, q);
+    .prepare(`SELECT id, ad, barkod, alis_fiyati FROM ilaclar WHERE ${kosul.sql} ORDER BY (${kosul.degerler.map(() => 'instr(arama_metni, ?) = 1').join(' OR ')}) DESC, ad LIMIT 10`)
+    .all(...kosul.degerler, ...kosul.degerler);
   res.json(urunler.map((u) => ({ id: u.id, ad: u.ad, barkod: u.barkod })));
 });
 
@@ -2344,17 +2347,16 @@ router.get('/yardim/urun-ara', faturaYetki('goruntule'), (req, res) => {
 router.get('/yardim/yeni-urun', faturaYetki('goruntule'), (req, res) => {
   const ad = tekDeger(req.query.ad).slice(0, 300);
   const barkod = sadeBarkod(tekDeger(req.query.barkod).slice(0, 40));
-  const liste = db.prepare("SELECT barkod, ad, firma FROM titck_ilaclar WHERE durum = 'aktif'").all();
   const fiyat = db.prepare('SELECT psf, tarih FROM liste_fiyatlari WHERE barkod = ?');
   const ekle = (t) => {
     const f = fiyat.get(sadeBarkod(t.barkod));
     return { barkod: t.barkod, ad: t.ad, firma: t.firma, satis_fiyati: f?.psf ?? null, fiyat_tarihi: f?.tarih ?? null };
   };
-  const barkodla = barkod && liste.find((t) => sadeBarkod(t.barkod) === barkod);
-  const { kesin, adaylar } = barkod ? { kesin: barkodla || null, adaylar: barkodla ? [barkodla] : [] } : resmiListedeBul(ad, liste);
+  const barkodla = barkod ? Rehber.bul(barkod) : null;
+  const { kesin, adaylar } = barkod ? { kesin: barkodla || null, adaylar: barkodla ? [barkodla] : [] } : resmiListedeBul(ad, Rehber.adayHavuzu);
   const yalnizFiyat = barkod && !barkodla ? fiyat.get(barkod) : null;
   res.json({
-    liste_yuklu: liste.length > 0, fiyat_yuklu: Boolean(db.prepare('SELECT 1 FROM liste_fiyatlari LIMIT 1').get()),
+    liste_yuklu: Rehber.durum().toplam > 0, fiyat_yuklu: Boolean(db.prepare('SELECT 1 FROM liste_fiyatlari LIMIT 1').get()),
     kesin: kesin ? ekle(kesin) : null, adaylar: adaylar.map(ekle), satis_fiyati: yalnizFiyat?.psf ?? null, fiyat_tarihi: yalnizFiyat?.tarih ?? null
   });
 });

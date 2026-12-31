@@ -55,5 +55,36 @@ test('listeler yüklü değilken ne yapılacağı yazar; fiyat listesi pencerede
   eczam.veritabani.prepare('DELETE FROM titck_ilaclar').run();
   await page.goto('about:blank');
   await ac(page, eczam, id);
-  await expect(page.locator('#fa-us-indir')).toBeVisible();
+  await expect(page.locator('#fa-us-bulunan')).toContainText('Resmî ilaç listesinde bulunamadı');
+  await expect(page.locator('#fa-us-barkod')).toHaveValue('');
+});
+
+test('fatura penceresinde bütün ilaç listesinden seçilen ürün adı ve barkoduyla forma gelir, açılıp satıra bağlanır', async ({ page, eczam }) => {
+  const id = kur(eczam, 'CORASPIN 100MG 30 TB');
+  await ac(page, eczam, id);
+  await page.locator('#fa-us-ara').fill('coraspin 100');
+  const satir = page.locator('#fa-us-liste [data-listeden]').first();
+  await expect(satir).toContainText('CORASPIN 100 MG');
+  if (process.env.CIKTI) await page.screenshot({ path: `${process.env.CIKTI}/listeden.png` });
+  const barkod = await satir.locator('small').textContent();
+  await satir.click();
+  await expect(page.locator('#fa-us-barkod')).toHaveValue(barkod);
+  await page.locator('#fa-us-satis').fill('99,90');
+  await page.locator('#fa-us-form button[type=submit]').click();
+  await expect.poll(() => eczam.veritabani.prepare('SELECT i.barkod FROM fatura_kalemleri k JOIN ilaclar i ON i.id = k.ilac_id WHERE k.fatura_id = ?').get(id)?.barkod).toBe(barkod);
+});
+
+test('stok sayfasında katalogda olmayan ilaç bulunur ve eklenir', async ({ page, eczam }) => {
+  await girisYap(page.request, eczam);
+  await page.goto(`${eczam.base}/#ilaclar`);
+  await page.locator('#ilac-ara').fill('coraspin 100');
+  const satir = page.locator('#ilac-rehber [data-rehber]').first();
+  await expect(satir).toContainText('CORASPIN 100 MG');
+  if (process.env.CIKTI) await page.screenshot({ path: `${process.env.CIKTI}/stok-liste.png`, fullPage: true });
+  const barkod = await satir.getAttribute('data-rehber');
+  await satir.click();
+  await page.locator('.modal input').last().fill('99,90');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#ilac-tbody')).toContainText(barkod);
+  expect(eczam.veritabani.prepare('SELECT satis_fiyati FROM ilaclar WHERE barkod = ?').get(barkod).satis_fiyati).toBe(99.9);
 });

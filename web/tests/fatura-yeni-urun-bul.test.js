@@ -14,9 +14,12 @@ const yukle = async (yol, govde) => {
 };
 const bul = async (q) => (await admin.get('/api/faturalar/yardim/yeni-urun?' + new URLSearchParams(q))).data;
 
-test('liste yokken boş döner ve bunu söyler', async () => {
+test('hiçbir liste yüklenmeden programla gelen ilaç listesinde arar; olmayan ürün boş döner', async () => {
   const d = await bul({ ad: 'ORNEKOL SR 20 MG 30 KAPSUL' });
-  assert.deepEqual([d.liste_yuklu, d.fiyat_yuklu, d.kesin, d.adaylar.length], [false, false, null, 0]);
+  assert.deepEqual([d.liste_yuklu, d.fiyat_yuklu, d.kesin, d.adaylar.length], [true, false, null, 0]);
+  const c = await bul({ ad: 'CORASPIN 100MG 30 TB' });
+  assert.match(c.adaylar[0].ad, /^CORASPIN 100 MG .*30/);
+  assert.equal(c.adaylar[0].satis_fiyati, null, 'fiyat uydurulmaz');
 });
 
 test('tek tam eşleşme barkod ve fiyatıyla gelir; başka doz, kutu ya da ek kesin sayılmaz', async () => {

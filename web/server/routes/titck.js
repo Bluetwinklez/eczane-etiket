@@ -3,9 +3,9 @@ const express = require('express');
 const { db, ayarOku, ayarYaz } = require('../db');
 const { requireRole } = require('../auth');
 const { listeyiCoz, sonListeyiIndir, atcAnaGrup } = require('../titck');
-const { kucuk } = require('../ilacBilgi');
 const { yerelSimdi } = require('../zaman');
 const { URUN_SINIRLARI } = require('../sabitler');
+const Rehber = require('../ilacRehberi');
 
 const router = express.Router();
 const yonetici = requireRole('admin', 'eczaci');
@@ -19,7 +19,8 @@ function durumBilgisi() {
     aktif: (sayim.find((s) => s.durum === 'aktif') || {}).adet || 0,
     pasif: (sayim.find((s) => s.durum === 'pasif') || {}).adet || 0,
     liste_tarihi: ayarOku('titck_liste_tarihi'),
-    yuklenme: ayarOku('titck_yuklenme')
+    yuklenme: ayarOku('titck_yuklenme'),
+    rehber: Rehber.durum()
   };
 }
 
@@ -40,8 +41,7 @@ function atcDoldur() {
   );
 }
 
-function listeyiKaydet(tampon) {
-  const cozum = listeyiCoz(tampon);
+function listeyiKaydet(tampon, cozum = listeyiCoz(tampon)) {
   if (cozum.hata) return { hata: cozum.hata };
   db.exec('BEGIN IMMEDIATE');
   try {
@@ -52,6 +52,7 @@ function listeyiKaydet(tampon) {
     ayarYaz('titck_yuklenme', yerelSimdi().toISOString().slice(0, 16).replace('T', ' '));
     const atc = atcDoldur();
     db.exec('COMMIT');
+    Rehber.temizle();
     return { ...durumBilgisi(), atc_doldurulan: atc };
   } catch (err) {
     db.exec('ROLLBACK');
@@ -81,42 +82,33 @@ router.post('/indir', yonetici, async (req, res) => {
   res.json(sonuc);
 });
 
-const SATIR = `t.barkod, t.ad, t.atc_kodu, t.atc_adi, t.firma, t.recete_turu, t.durum, t.temel_ilac,
-               (SELECT i.id FROM ilaclar i WHERE i.barkod = t.barkod) AS ilac_id`;
+// Listedeki ürünün katalog bağı ve yüklenen fiyat listesindeki satış fiyatı
+function satirYaz(satir) {
+  const t = { ...satir };
+  delete t.katli;
+  const barkod = Rehber.sade(t.barkod);
+  const ilac = db.prepare('SELECT id FROM ilaclar WHERE barkod IN (?, ?)').get(t.barkod, barkod);
+  const fiyat = db.prepare('SELECT psf, tarih FROM liste_fiyatlari WHERE barkod = ?').get(barkod);
+  return { ...t, ilac_id: ilac?.id ?? null, atc_grubu: atcAnaGrup(t.atc_kodu), katalogda: Boolean(ilac), satis_fiyati: fiyat?.psf ?? null, fiyat_tarihi: fiyat?.tarih ?? null };
+}
 
 router.get('/ara', (req, res) => {
-  const q = String(req.query.q || '').trim();
+  const q = String(req.query.q || '').trim().slice(0, 100);
   if (q.length < 2) return res.status(400).json({ error: 'En az 2 karakter yazın' });
-  const sadeceAktif = req.query.aktif === '1' ? "AND t.durum = 'aktif'" : '';
-  let satirlar;
-  if (/^\d{6,14}$/.test(q)) {
-    satirlar = db.prepare(`SELECT ${SATIR} FROM titck_ilaclar t WHERE t.barkod LIKE ? ${sadeceAktif} ORDER BY t.ad LIMIT 40`).all(q + '%');
-  } else if (/^[A-Za-z]\d{2}[A-Za-z0-9]{0,4}$/.test(q)) {
-    satirlar = db.prepare(`SELECT ${SATIR} FROM titck_ilaclar t WHERE t.atc_kodu LIKE ? ${sadeceAktif} ORDER BY t.ad LIMIT 40`).all(q.toUpperCase() + '%');
-  } else {
-    // SQLite buyuk/kucuk harf duyarsizligi Turkce harflerde guvenilmez; JS tarafinda suzulur
-    const hedef = kucuk(q);
-    satirlar = db
-      .prepare(`SELECT ${SATIR} FROM titck_ilaclar t WHERE 1=1 ${sadeceAktif}`)
-      .all()
-      .filter((r) => kucuk(r.ad).includes(hedef) || kucuk(r.atc_adi).includes(hedef) || kucuk(r.firma).includes(hedef))
-      .slice(0, 40);
-  }
-  res.json(satirlar.map((r) => ({ ...r, atc_grubu: atcAnaGrup(r.atc_kodu), katalogda: Boolean(r.ilac_id) })));
+  res.json(Rehber.ara(q, { sadeceAktif: req.query.aktif === '1' }).map(satirYaz));
 });
 
 router.get('/barkod/:barkod', (req, res) => {
-  const r = db.prepare(`SELECT ${SATIR} FROM titck_ilaclar t WHERE t.barkod = ?`).get(String(req.params.barkod).replace(/\D/g, ''));
-  if (!r) return res.status(404).json({ error: 'Bu barkod TİTCK listesinde yok' });
-  res.json({ ...r, atc_grubu: atcAnaGrup(r.atc_kodu), katalogda: Boolean(r.ilac_id) });
+  const t = Rehber.bul(req.params.barkod);
+  if (!t) return res.status(404).json({ error: 'Bu barkod ilaç listesinde yok' });
+  res.json(satirYaz(t));
 });
 
 // TITCK kaydindan katalog urunu olusturur (ad, firma, ATC, recete turu, kategori dolar)
 router.post('/urune-ekle', yonetici, (req, res) => {
-  const barkod = String(req.body.barkod || '').replace(/\D/g, '');
-  const t = db.prepare('SELECT * FROM titck_ilaclar WHERE barkod = ?').get(barkod);
-  if (!t) return res.status(404).json({ error: 'Bu barkod TİTCK listesinde yok' });
-  if (db.prepare('SELECT id FROM ilaclar WHERE barkod = ?').get(barkod)) return res.status(409).json({ error: 'Bu barkod zaten kayıtlı' });
+  const t = Rehber.bul(req.body.barkod);
+  if (!t) return res.status(404).json({ error: 'Bu barkod ilaç listesinde yok' });
+  if (db.prepare('SELECT id FROM ilaclar WHERE barkod IN (?, ?)').get(t.barkod, Rehber.sade(t.barkod))) return res.status(409).json({ error: 'Bu barkod zaten kayıtlı' });
   // Urun kartindaki fiyat kurallari burada da gecerli: bos (null, '') fiyat 0 TL sayilmaz, Infinity ya da dev fiyat girmez
   const fiyatOku = (v) => {
     if (typeof v !== 'number' && !(typeof v === 'string' && v.trim() !== '')) return null;
@@ -166,3 +158,4 @@ router.get('/pasif-stok', (req, res) => {
 
 module.exports = router;
 module.exports.atcDoldur = atcDoldur;
+module.exports.listeyiKaydet = listeyiKaydet;

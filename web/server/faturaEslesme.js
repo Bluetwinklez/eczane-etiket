@@ -9,6 +9,7 @@
 // saklanır. Onaylanan belgenin dizilimi o tedarikçinin (şube kapsamlı) şablon sürümü olur. Yeni belgenin dizilimi
 // etkin şablondan farklıysa eski dizilim uygulanmaz ve kontrol listesinde uyarı çıkar.
 const { db } = require('./db');
+const { urunMetniKosulu } = require('./aramaMetni');
 const { gtinGecerli } = require('../public/js/barkod');
 const { trFold } = require('./bankaEkstre');
 
@@ -302,13 +303,15 @@ function adCeliskisi(satirAdi, urunAdi) {
 
 // Katalogda olmayan satırı resmî ilaç listesinde arar. kesin: ad, doz, form ve kutu içeriği tutan TEK ürün; ekranda kendiliğinden
 // yalnız o yazılır. Diğerleri seçilsin diye sıralanır: yanlış barkod yanlış ürünü stoğa sokar.
-function resmiListedeBul(satirAdi, liste) {
+// havuz: adında o sözcük geçen ürünleri veren işlev ya da hazır dizi
+function resmiListedeBul(satirAdi, havuz) {
   const a = adParcalari(satirAdi);
   const [marka] = [...a.ham].sort((x, y) => y.length - x.length);
   const ilk = a.sozcukler[0] || marka;
   if (!ilk) return { kesin: null, adaylar: [] };
   const ozellik = urunOzellikleri(adDuzelt(satirAdi));
   const adaylar = [];
+  const liste = typeof havuz === 'function' ? havuz(ilk) : havuz;
   for (const t of liste) {
     if (!trFold(t.ad).includes(ilk) || adCeliskisi(satirAdi, t.ad).length || adCeliskisi(t.ad, satirAdi).length) continue;
     const b = adParcalari(t.ad);
@@ -531,7 +534,8 @@ function satirAdaylari(kalem, { subeId = null, ted = null } = {}) {
     .filter((s) => s.length >= 3 && !/\d/.test(s));
   const anahtar = yerel.sort((a, b) => b.length - a.length)[0];
   if (anahtar) {
-    const adaylar = db.prepare('SELECT id, ad, barkod FROM ilaclar WHERE instr(arama_metni, ?) > 0 LIMIT ?').all(anahtar, ADAY_SINIRI);
+    const kosul = urunMetniKosulu('arama_metni', anahtar);
+    const adaylar = db.prepare(`SELECT id, ad, barkod FROM ilaclar WHERE ${kosul.sql} LIMIT ?`).all(...kosul.degerler, ADAY_SINIRI);
     const puanli = adaylar.map((u) => {
       const o = urunOzellikleri(u.ad);
       const uy = uyum(ozellik, o);

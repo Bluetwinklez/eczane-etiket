@@ -2079,6 +2079,15 @@
       ciz(d, d.kesin);
     }
     getir();
+    // Kullanıcının listeden seçtiği ürün: adı ve barkodu kesin yazılır, sonradan gelen öneri ezmez
+    return (a) => {
+      form.elements.ad.value = a.ad;
+      form.elements.barkod.value = a.barkod;
+      yazildi.add('ad').add('barkod');
+      koy('satis_fiyati', a.satis_fiyati);
+      form.dataset.resmi = `${a.barkod}|${a.ad}`;
+      kutu.innerHTML = '';
+    };
   }
   function satirYardimcilari(form, govde, ozet, baglantiYenile) {
     const urunListesi = form.querySelector('#fa-urun-listesi');
@@ -3605,16 +3614,23 @@
       const liste = m.querySelector('#fa-us-liste');
       const ara = m.querySelector('#fa-us-ara');
       let bulunan = [];
+      let listeden = [];
+      let resmiSec = null;
       let istek = 0;
       const getir = async () => {
         const no = ++istek;
         const q = ara.value.trim();
-        const sonuc = q.length < 2 ? [] : await Api.get(`/api/faturalar/yardim/urun-ara?q=${encodeURIComponent(q)}`).catch(() => []);
+        const [sonuc, resmi] = q.length < 2 ? [[], []] : await Promise.all([
+          Api.get(`/api/faturalar/yardim/urun-ara?q=${encodeURIComponent(q)}`).catch(() => []),
+          yetkili ? Api.get(`/api/titck/ara?aktif=1&q=${encodeURIComponent(q)}`).catch(() => []) : []
+        ]);
         if (no !== istek || !m.isConnected) return;
         bulunan = sonuc;
+        listeden = resmi.filter((t) => !t.katalogda).slice(0, 15);
         liste.innerHTML = sonuc.length
           ? sonuc.map((u) => `<button type="button" class="secondary" data-urun="${Number(u.id)}"><span>${UI.esc(u.ad)}</span><small class="form-ipucu">${UI.esc(u.barkod || '')}</small></button>`).join('')
           : `<p class="form-ipucu">${q.length < 2 ? 'En az iki harf yazın.' : `Katalogda bulunamadı.${yetkili ? ' Aşağıdan yeni ürün açabilirsiniz.' : ''}`}</p>`;
+        if (listeden.length) liste.insertAdjacentHTML('beforeend', `<p class="form-ipucu">${WebDil.t('Bütün ilaç listesinden:')}</p>${listeden.map((t, i) => `<button type="button" class="secondary" data-listeden="${i}"><span>${UI.esc(t.ad)}</span><small class="form-ipucu">${UI.esc(t.barkod)}</small></button>`).join('')}`);
       };
       let gecikme;
       ara.addEventListener('input', () => { clearTimeout(gecikme); gecikme = setTimeout(getir, 250); });
@@ -3627,6 +3643,12 @@
         }
       };
       liste.addEventListener('click', UI.kilitli(async (e) => {
+        const t = listeden[Number(e.target.closest('[data-listeden]')?.dataset.listeden ?? -1)];
+        if (t) {
+          resmiSec(t);
+          m.querySelector('#fa-us-yeni').open = true;
+          return m.querySelector('#fa-us-satis').focus();
+        }
         const u = bulunan.find((x) => x.id === Number(e.target.closest('[data-urun]')?.dataset.urun));
         if (!u) return;
         // Adı satıra benzemeyen ürün yanlış tıklama olabilir: stoğu ve sonraki faturaları etkilediğinden bir kez sorulur
@@ -3639,7 +3661,7 @@
         }
         await bitir(u);
       }));
-      if (yetkili) yeniUrunBul(m, { ad, barkod });
+      if (yetkili) resmiSec = yeniUrunBul(m, { ad, barkod });
       m.querySelector('#fa-us-form')?.addEventListener('submit', UI.kilitli(async (e) => {
         e.preventDefault();
         const v = Object.fromEntries(new FormData(e.target));

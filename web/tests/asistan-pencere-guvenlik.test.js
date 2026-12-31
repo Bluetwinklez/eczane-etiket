@@ -94,7 +94,7 @@ function ortam(t, saglayici = 'anthropic') {
     './netCiro': require('../server/netCiro') });
   if (saglayici === null) asistan.asistanEtkinMi = () => false;
   const katalog = modul('katalog.js', { './db': dbModul, './zaman': zaman,
-    './aramaMetni': { sqlTurkceKucuk: (alan) => `lower(${alan})` } });
+    './aramaMetni': { ...require('../server/aramaMetni'), sqlTurkceKucuk: (alan) => `lower(${alan})` } });
   const kutu = { sonuc: { toplam: 7, kritik_stok: 2, skt_yaklasan: 1 } };
   const moduller = modul('asistan/moduller.js', {});
   const izinler = modul('asistan/izinler.js', {

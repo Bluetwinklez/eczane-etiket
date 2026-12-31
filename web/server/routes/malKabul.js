@@ -19,7 +19,13 @@ const { elleTutarsizSatir } = require('../faturaKontrol');
 const KOLI = require('../koliCarpani');
 const SKT = require('../sktUyari');
 
+const Rehber = require('../ilacRehberi');
+
 const router = express.Router();
+const listedeBul = (barkod) => {
+  const t = Rehber.bul(barkod);
+  return t && { barkod: t.barkod, ad: t.ad, durum: t.durum };
+};
 const TARIH = require('../zaman').GUN_DENETIMI;
 const BINLIK_METIN = /^[1-9]\d{0,2}(\.\d{3})+$/;
 const { EN_BUYUK_ADET } = require('../sabitler').URUN_SINIRLARI;
@@ -358,7 +364,6 @@ function onizlemeHazirla({ fatura, satirlar, uyarilar }, subeId, faturaId = null
   const kimlikle = new Map(katalog.map((i) => [i.id, i]));
   const barkodla = new Map(katalog.filter((i) => i.barkod).map((i) => [gtinAnahtar(i.barkod), i]));
   const adla = new Map(katalog.map((i) => [sadelestir(i.ad), i]));
-  const titckBul = db.prepare('SELECT barkod, ad, durum FROM titck_ilaclar WHERE barkod = ?');
   const kayitliSatirlar = faturaId ? new Map(faturaSatirlari(faturaId).map((k) => [k.id, k])) : new Map();
   for (const s of satirlar) {
     const kayitli = kayitliSatirlar.get(s.fatura_kalem_id);
@@ -372,7 +377,7 @@ function onizlemeHazirla({ fatura, satirlar, uyarilar }, subeId, faturaId = null
     s.onceki_alis = ilac ? ilac.alis_fiyati : null;
     s.satis_fiyati = ilac ? ilac.satis_fiyati : null;
     s.psf_uyarisi = fatura.para === 'TRY' ? psfUyarisi(s.psf, ilac) : null;
-    s.titck = !ilac && s.barkod ? titckBul.get(s.barkod.padStart(13, '0').slice(-13)) || titckBul.get(s.barkod) || null : null;
+    s.titck = !ilac && s.barkod ? listedeBul(s.barkod) : null;
   }
   const faturasiz = faturasizKabulBul(subeId, ted?.id ?? null, satirlar.map((s) => ({
     ilac_id: s.ilac_id, adet: Math.max(0, s.adet - (s.teslim?.adet || 0)), mf: Math.max(0, (s.mf || 0) - (s.teslim?.mf || 0))

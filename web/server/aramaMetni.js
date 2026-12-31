@@ -71,4 +71,25 @@ function musteriAramaKosulu(aranan, { tcArama = false } = {}) {
   return { sql: `(${kosullar.join(' OR ')})`, degerler };
 }
 
-module.exports = { sqlTurkceKucuk, sqlKatalogMetni, globKalibi, sqlTurkceSira, musteriAramaKosulu };
+// Resmî listeler ve faturalar "CORASPIN" yazar; Türkçe küçültmede bu "coraspın" olur ve "coraspin" araması onu bulmaz.
+// Aranan metin i/ı harflerinin bütün yazılışlarıyla döner: en çok 3 i harfinde her birleşim, daha çoğunda hepsi i ya da hepsi ı.
+function iBicimleri(aranan) {
+  const yerler = [...aranan.matchAll(/[iı]/g)].map((m) => m.index);
+  const hepsi = (h) => aranan.replace(/[iı]/g, h);
+  // ş, ğ, ç, ö, ü yazan kişi Türkçe harfleri ayırıyordur: "işik" "ışık" sayılmaz
+  if (!yerler.length || /[şğçöü]/.test(aranan)) return [aranan];
+  if (yerler.length > 3) return [...new Set([aranan, hepsi('i'), hepsi('ı')])];
+  const bicimler = Array.from({ length: 2 ** yerler.length }, (_, n) => {
+    const harfler = [...aranan].length === aranan.length ? [...aranan] : aranan.split('');
+    yerler.forEach((y, i) => { harfler[y] = (n >> i) & 1 ? 'ı' : 'i'; });
+    return harfler.join('');
+  });
+  return [...new Set([aranan, ...bicimler])];
+}
+// Ürün adı araması: { sql, degerler }; ilk değer her zaman yazılan metnin kendisidir
+function urunMetniKosulu(sutun, aranan) {
+  const degerler = iBicimleri(aranan);
+  return { sql: `(${degerler.map(() => `instr(${sutun}, ?) > 0`).join(' OR ')})`, degerler };
+}
+
+module.exports = { iBicimleri, urunMetniKosulu, sqlTurkceKucuk, sqlKatalogMetni, globKalibi, sqlTurkceSira, musteriAramaKosulu };

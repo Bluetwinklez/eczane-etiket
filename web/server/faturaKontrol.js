@@ -2,6 +2,7 @@
 // Okunan (ya da elle girilen) fatura su bes acidan denetlenir; sorunlu maddeleri eczaci
 // tek tek isaretlemeden fatura onaylanamaz (ekranda ve sunucuda ayni liste kullanilir).
 const { db } = require('./db');
+const { urunMetniKosulu } = require('./aramaMetni');
 const { kurus, para, satirMaliyeti, faturaSatirMaliyetleri, iskontoKonumu, fiyatlarKdvDahilOlabilir, TOPLAM_PAYI_KURUS } = require('./faturaMaliyet');
 const { FATURA_ILERI_GUN, gecerliGun, yerelGun } = require('./zaman');
 const { kampanyaKontrolMaddesi } = require('./tedarikKampanyasi');
@@ -44,11 +45,13 @@ function adaGoreOneri(ad) {
   const aranan = sozcukler(ad);
   const anahtar = aranan.find((s) => s.length >= 3 && !/^\d+$/.test(s));
   if (!anahtar) return [];
-  const adaylar = db.prepare('SELECT id, ad, barkod FROM ilaclar WHERE instr(arama_metni, ?) > 0 LIMIT 200').all(anahtar);
-  const kume = new Set(aranan);
+  const kosul = urunMetniKosulu('arama_metni', anahtar);
+  const adaylar = db.prepare(`SELECT id, ad, barkod FROM ilaclar WHERE ${kosul.sql} LIMIT 200`).all(...kosul.degerler);
+  const noktali = (liste) => new Set(liste.map((s) => s.replaceAll('ı', 'i')));
+  const kume = noktali(aranan);
   return adaylar
     .map((u) => {
-      const us = new Set(sozcukler(u.ad));
+      const us = noktali(sozcukler(u.ad));
       let ortak = 0;
       for (const s of kume) if (us.has(s)) ortak++;
       return { ...u, puan: ortak / Math.max(kume.size, us.size, 1) };
