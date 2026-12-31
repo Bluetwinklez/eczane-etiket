@@ -579,7 +579,7 @@
     const oge = kuyrukOku().find((x) => x.id === id);
     return oge ? { ret: kuyrukReddi(oge) ? oge.hata : '', yeniKurus: oge.ret?.kod === 'tutar_degisti' ? oge.ret.yeni_tutar_kurus : undefined } : null;
   };
-  const kuyrukHaberi = (id, yanit) => document.dispatchEvent(new CustomEvent('eczam:kuyruk-yaniti', { detail: { id, yanit } }));
+  const kuyrukHaberi = (id, yanit) => globalThis.document?.dispatchEvent(new CustomEvent('eczam:kuyruk-yaniti', { detail: { id, yanit } }));
   const kuyrukKaydiSil = async (id) => { await kuyrukKaydet((k) => k.filter((x) => x.id !== id)); kuyrukRozeti(); };
   function aktifKuyrukOgesiMi(oge) {
     const u = oturum.kullanici;
