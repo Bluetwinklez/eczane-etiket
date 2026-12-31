@@ -34,3 +34,18 @@ test('bos sepet bekletilemez; silinebilir', async () => {
   const r = await kasiyer.post('/api/satislar/bekleyen', { veri: { sepet: [{ ilac_id: 1, adet: 1 }] } });
   assert.equal((await kasiyer.del(`/api/satislar/bekleyen/${r.data.id}`)).status, 204);
 });
+
+test('müşteri anonimleşince bekleyen sepette reçete, doktor, çek ve sigorta bilgisi kalmaz', async () => {
+  const admin = await girisliIstemci(sunucu.base, 'admin');
+  const musteri = await admin.post('/api/musteriler', { ad_soyad: 'Bekleyen Deneme' });
+  assert.equal(musteri.status, 201, JSON.stringify(musteri.data));
+  const sepet = [{ ilac_id: 1, ad: 'Parol', adet: 1 }];
+  const b = await kasiyer.post('/api/satislar/bekleyen', { etiket: 'Bekleyen Deneme', veri: {
+    sepet, odeme_tipi: 'nakit', musteri_id: String(musteri.data.id), recete_no: 'TEST1', doktor_adi: 'Sentetik Doktor', recete_tarihi: '2026-12-30',
+    hediye_ceki_kodu: 'HC-TEST-0030', sigorta: { kurum_id: '1', tutar: '5', provizyon: 'P1' }
+  } });
+  assert.equal(b.status, 201);
+  const r = await admin.post(`/api/musteriler/kvkk/${musteri.data.id}/anonimlestir`);
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.deepEqual((await kasiyer.post(`/api/satislar/bekleyen/${b.data.id}/geri-al`, {})).data, { sepet, odeme_tipi: 'nakit' });
+});
