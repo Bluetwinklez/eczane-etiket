@@ -798,7 +798,8 @@ window.EczamEklenti = (M) => {
         u.once_parti && `⏳ <b>${esc(u.ad)}</b>: önce SKT ${tr(u.once_parti.skt)} partiyi verin (${u.once_parti.kalan_gun} gün)`,
         u.gecmis_parti && `⚠️ <b>${esc(u.ad)}</b>: stokta yalnız tarihi geçmiş parti var (SKT ${tr(u.gecmis_parti.skt)}), satışa vermeyin`,
         u.indirim && !u.indirim.kampanya_var && `🏷️ Fazla stok: %${u.indirim.yuzde} indirimle ${tl(u.indirim.indirimli_fiyat)} önerilebilir`,
-        u.alternatif && `🔁 Muadil <b>${esc(u.alternatif.ad)}</b> SKT ${tr(u.alternatif.skt)} — önce bunu verin <button type="button" class="hap" data-oneri="${u.alternatif.ilac_id}">+ Ekle</button>`
+        u.cagrilan && `⛔ <b>${esc(u.ad)}</b>: <span>stokta yalnız geri çağrılan parti var. Ayırın, satmayın</span> (${esc(u.cagrilan.parti_no)})`,
+        u.alternatif && `🔁 <span>Aynı etken madde yazılı:</span> <b>${esc(u.alternatif.ad)}</b> (SKT ${tr(u.alternatif.skt)}). <span>Doz ve biçimi karşılaştırın.</span> <button type="button" class="hap" data-karsilastir="${u.alternatif.ilac_id}" data-yerine="${u.ilac_id}">Karşılaştır</button>`
       ].filter(Boolean).join('<br>'))
       .filter(Boolean);
     const uyarilar = etk ? uyariSatirlari(etk) : [];
@@ -819,6 +820,13 @@ window.EczamEklenti = (M) => {
            : ''
        }`
     );
+    kutu.querySelectorAll('[data-karsilastir]').forEach((b) => (b.onclick = async () => {
+      try {
+        await karsilastir(kutu, Number(b.dataset.yerine), Number(b.dataset.karsilastir));
+      } catch (e) {
+        toast(hataMesaji(e));
+      }
+    }));
     kutu.querySelectorAll('[data-oneri]').forEach((b) =>
       b.addEventListener('click', async () => {
         try {
@@ -834,6 +842,30 @@ window.EczamEklenti = (M) => {
         }
       })
     );
+  }
+
+  // Aynı etken madde yazılı ürün eşdeğer sayılmaz: değiştirmek ve ikisini de vermek ayrı seçimlerdir
+  async function karsilastir(kutu, asilId, altId) {
+    const [asil, alt] = await Promise.all([asilId, altId].map((id) => get(`/api/ilaclar/${id}`)));
+    if (satisBekliyor || !kutu.isConnected) return;
+    const urun = (baslik, i) => `<div class="kart"><small>${baslik}</small><div><b>${esc(i.ad)}</b></div>
+      <div><span>Etken Madde</span>: ${esc(i.etken_madde || '—')}</div><div><span>Satış fiyatı</span>: ${tl(i.satis_fiyati)}</div>
+      <div><span>Stok</span>: ${esc(i.stok ?? '—')}</div><div><span>Raf</span>: ${esc(i.raf_konumu || '—')}</div></div>`;
+    const perde = sayfaAc(`<h2 style="font-family:var(--font-baslik);margin:0 0 10px">Doz ve biçimi karşılaştırın.</h2>
+      ${urun('Sepetteki', asil)}${urun('Diğer ürün', alt)}
+      <button type="button" class="hap siyah" data-secim="degistir" style="width:100%;margin-top:10px">Değiştir</button>
+      <button type="button" class="hap" data-secim="ayrica" style="width:100%;margin-top:10px">Ayrıca ekle</button>`);
+    perde.querySelectorAll('[data-secim]').forEach((b) => (b.onclick = () => {
+      perde.remove();
+      if (satisBekliyor || !kutu.isConnected) return;
+      const k = sepet.get(alt.id);
+      if (alt.stok !== undefined && (k?.adet || 0) >= alt.stok) return toast(`${alt.ad}: stokta ${alt.stok} adet var`);
+      if (k) k.adet += 1;
+      else sepet.set(alt.id, { ilac: alt, adet: 1, oneri: true });
+      if (b.dataset.secim === 'degistir') sepet.delete(asilId);
+      toast(`${alt.ad} eklendi`);
+      sepetCiz();
+    }));
   }
 
   // Satis sonrasi kullanim notu: musterinin numarasi varsa WhatsApp, yoksa paylasim menusu

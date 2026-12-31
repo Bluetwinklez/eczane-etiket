@@ -7,6 +7,7 @@ const { sktKampanyalariniKapat } = require('./kampanyalar');
 const { stokYeterlilik } = require('./stokAnaliz');
 const { sqlSaatFarki, yerelSimdi } = require('./zaman');
 const { ASISTAN_SATIS_KOSULU } = require('./kisiselVeriMaske');
+const GC = require('./geriCagirma');
 
 const yuvarla = (n) => Math.round((n || 0) * 100) / 100;
 const SIN = { bitmek_uzere: 8, skt_indirim: 8, olu_stok: 3 };
@@ -45,6 +46,8 @@ function sktIndirim(subeId, bugun, pencere = 90, analiz, { saltOkunur = false } 
        ORDER BY p.skt`
     )
     .all(subeId, bugun, `+${pencere} days`);
+  // Geri çağrılan parti indirimle satılmaz; miadı geçmişse ayırma listesinde kalır
+  const cagrilan = new Set(GC.cagrilanPartiKimlikleri(subeId));
   // Urun icin zaten gecerli (aktif, suresi dolmamis) bir kampanya varsa tekrar onerilmez
   const kampanyali = new Set(
     db
@@ -62,6 +65,7 @@ function sktIndirim(subeId, bugun, pencere = 90, analiz, { saltOkunur = false } 
       sonuc.push({ ...ozet(p, kalan), tur: 'dolmus', fazla: p.miktar, onerilen_indirim: null, tahmini_zarar: yuvarla(p.miktar * p.alis_fiyati) });
       continue;
     }
+    if (cagrilan.has(p.id)) continue;
     const beklenen = Math.floor((hiz.get(p.ilac_id) || 0) * kalan);
     const fazla = p.miktar - beklenen;
     if (fazla <= 0) continue;

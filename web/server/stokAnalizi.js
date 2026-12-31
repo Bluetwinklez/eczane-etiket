@@ -5,6 +5,7 @@ const { iptalsizSatis, iptalsizIade } = require('./satisIptali');
 const { db } = require('./db');
 const { netCiro } = require('./netCiro');
 const { sqlYerelGun } = require('./zaman');
+const { cagrilanPartiKimlikleri } = require('./geriCagirma');
 
 const DONEMLER = [30, 60, 90, 180, 365];
 const BITECEK_GUN = 7; // stok bu kadar gunden az yetiyorsa "bitecek"
@@ -93,6 +94,7 @@ function stokAnalizi(subeId, gun, bugun) {
 
   const sonuc = [];
   const sktListe = [];
+  const cagrilan = new Set(cagrilanPartiKimlikleri(subeId));
   for (const u of urunler) {
     const v = simdi.get(u.id) || { adet: 0, ciro: 0, kar: 0 };
     const o = once.get(u.id) || { adet: 0 };
@@ -109,7 +111,8 @@ function stokAnalizi(subeId, gun, bugun) {
     for (const p of risk) {
       if (p.kalan_gun === null || p.kalan_gun > SKT_UFUK) continue;
       let oneri;
-      if (p.kalan_gun < 0) oneri = 'Miadı geçti: satıştan çekin, imha ya da depoya iade';
+      if (p.kalan_gun >= 0 && cagrilan.has(p.id)) oneri = 'Geri çağrılan parti: ayırın, satmayın';
+      else if (p.kalan_gun < 0) oneri = 'Miadı geçti: satıştan çekin, imha ya da depoya iade';
       else if (p.risk > 0 && p.kalan_gun <= 90) oneri = 'Satış hızıyla yetişmez: depoya iade, şube transferi ya da indirim';
       else if (p.risk > 0) oneri = 'Satış hızıyla tamamı satılamaz: kampanya düşünün, sipariş vermeyin';
       else oneri = 'Satış hızıyla yetişir: önce bu partiyi verin (FEFO)';

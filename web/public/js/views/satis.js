@@ -249,6 +249,19 @@
         )
         .join('')}</details>`;
     panel.querySelector('details').addEventListener('toggle', (e) => (panel.dataset.kapali = e.target.open ? '' : '1'));
+    panel.querySelectorAll('[data-karsilastir]').forEach((b) =>
+      b.addEventListener('click', () => window.EczamKarsilastir(b.dataset.yerine, b.dataset.karsilastir, (alt, degistir) => {
+        // Diğer ürün eklenemediyse (stok ya da fiyat yok) sepetteki ürün çıkmaz
+        if (!sepeteEkle(alt)) return;
+        const k = sepet.find((x) => x.ilac_id === alt.id);
+        if (k) k.oneri = true;
+        if (!degistir) return;
+        sepet = sepet.filter((x) => x.ilac_id !== Number(b.dataset.yerine));
+        sepetKarekod = sepetKarekod.filter((x) => sepet.some((y) => y.ilac_id === x.ilac_id));
+        seciliSatirIdx = sepet.findIndex((x) => x.ilac_id === alt.id);
+        sepetiCiz();
+      }).catch((err) => UI.toast(err.message, 'error')))
+    );
     panel.querySelectorAll('[data-oneri-ekle]').forEach((b) =>
       b.addEventListener('click', async () => {
         try {

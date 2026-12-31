@@ -6,6 +6,7 @@ const { requireRole } = require('../auth');
 const { nesneOku, tipliBirlestir } = require('../ayarJson');
 const { yerelGun, gecerliGun, sqlYerelGun } = require('../zaman');
 const RK = require('../receteKontrol');
+const GC = require('../geriCagirma');
 const { sutHazirla } = require('../sutEslesme');
 
 const router = express.Router();
@@ -234,12 +235,14 @@ function sktUyarilari(kalemler, subeId) {
   const sinir = yerelGun(30);
   const bugun = yerelGun();
   const sorgu = db.prepare(`SELECT parti_no, skt, miktar FROM ilac_partileri
-    WHERE ilac_id = ? AND sube_id = ? AND miktar > 0 AND skt IS NOT NULL AND skt <= ? ORDER BY skt, id LIMIT 1`);
+    WHERE ilac_id = ? AND sube_id = ? AND miktar > 0 AND skt IS NOT NULL AND skt <= ? ORDER BY skt, id`);
   const sonuc = [];
   for (const x of kalemler) {
     const id = Number(x && x.ilac_id);
     if (!Number.isSafeInteger(id) || id < 1) continue;
-    const p = sorgu.get(id, subeId, sinir);
+    // Geri çağrılan parti "önce bu parti verilir" denecek parti olamaz; miadı geçmişse uyarısı durur
+    const cagrilan = new Set(GC.cagrilanPartiler(subeId, id).map((c) => `${c.parti_no}|${c.skt}`));
+    const p = sorgu.all(id, subeId, sinir).find((x) => x.skt < bugun || !cagrilan.has(`${x.parti_no}|${x.skt}`));
     if (p) sonuc.push({ ilac_id: id, ad: x.ad, parti_no: p.parti_no, skt: p.skt, miktar: p.miktar, gecmis: p.skt < bugun });
   }
   return sonuc;

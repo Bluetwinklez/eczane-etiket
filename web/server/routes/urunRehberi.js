@@ -6,6 +6,8 @@ const { arkaIs } = require('../yazmaKilidi');
 const { requireRole } = require('../auth');
 const { asistanEtkinMi } = require('../asistan');
 const R = require('../urunRehberi');
+const GC = require('../geriCagirma');
+const { yerelGun } = require('../zaman');
 
 const router = express.Router();
 const yonetici = requireRole('admin', 'eczaci');
@@ -59,12 +61,13 @@ router.post('/sepet', (req, res) => {
   const ids = [...new Set((Array.isArray(req.body && req.body.ilac_ids) ? req.body.ilac_ids : []).map(Number).filter(Boolean))].slice(0, 50);
   const getir = db.prepare('SELECT r.veri, i.id, i.ad FROM urun_rehberi r JOIN ilaclar i ON i.id = r.ilac_id WHERE r.ilac_id = ?');
   const sonuc = [];
+  const bugun = yerelGun();
   for (const id of ids) {
     const r = getir.get(id);
     if (!r) continue;
     const v = JSON.parse(r.veri);
     const oneriler = R.katalogEslestir(v, id, req.user.sube_id)
-      .map((b) => ({ ...b, urunler: b.urunler.filter((u) => u.stok > 0 && !ids.includes(u.id)).slice(0, 2) }))
+      .map((b) => ({ ...b, urunler: b.urunler.filter((u) => u.stok > 0 && !ids.includes(u.id) && !GC.oneriEngeli(req.user.sube_id, u, bugun)).slice(0, 2) }))
       .filter((b) => b.urunler.length)
       .slice(0, 3);
     sonuc.push({ ilac_id: id, ad: r.ad, hastaya_sorun: (v.hastaya_sorun || []).slice(0, 3), ne_zaman: v.ne_zaman || null, kullanim: (v.kullanim || []).slice(0, 2), oneriler });

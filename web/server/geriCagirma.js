@@ -38,6 +38,18 @@ function cagrilanPartiKimlikleri(subeId) {
 
 const lotMetni = (partiler) => [...new Set(partiler.map((p) => p.parti_no))].join(', ');
 
+// Miadı geçmiş parti satılamaz: satılabilir stoktan düşülen kutu sayısı
+const gecmisAdet = (subeId, ilacId, bugun) => db
+  .prepare('SELECT COALESCE(SUM(miktar), 0) AS n FROM ilac_partileri WHERE ilac_id = ? AND sube_id = ? AND miktar > 0 AND skt IS NOT NULL AND skt < ?')
+  .get(ilacId, subeId, bugun).n;
+
+// Öneri listeleri satışın kuralını sorar: tek kutu bile geri çağırma yüzünden satılamıyorsa satışın engel metni döner
+function oneriEngeli(subeId, ilac, bugun) {
+  if (!acikLotlar(subeId, ilac.id).size) return null;
+  const stok = db.prepare('SELECT stok FROM ilac_stok WHERE ilac_id = ? AND sube_id = ?').get(ilac.id, subeId)?.stok || 0;
+  return stokEngeli(subeId, ilac, 1, Math.max(0, stok - gecmisAdet(subeId, ilac.id, bugun)), bugun);
+}
+
 // Partisi okutulup geri çağrılmadığı görülen kutu sayısı
 const guvenliSayisi = (okutulan, lotlar) => [...okutulan].reduce((t, [lot, o]) => t + (lot && !lotlar.has(lot) ? o.kutular.length : 0), 0);
 
@@ -390,5 +402,5 @@ function gozdenGecirilecekler(subeId) {
 module.exports = {
   lotAnahtari, acikLotlar, cagrilanUrunler, cagrilanPartiler, cagrilanPartiKimlikleri, stokEngeli, satisPartileri, okutulanEkle,
   okutulanEngeli, miadiGecenKutular, miatEngeli, miatUyarilari, gorevAc, acikGorevSayisi, girisUyarisi, gozdenGecirilecekler,
-  emanetEngeli, emanetMiadiGecmis, emanetCikisi: saglamOnceCikis, saglamOnceCikis, kutuPartileri, sayimCikisi, partisizUyari, sayimUyarilari
+  emanetEngeli, gecmisAdet, oneriEngeli, lotMetni, emanetMiadiGecmis, emanetCikisi: saglamOnceCikis, saglamOnceCikis, kutuPartileri, sayimCikisi, partisizUyari, sayimUyarilari
 };

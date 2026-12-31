@@ -5,6 +5,8 @@
 const { db } = require('./db');
 const { etkilesimleriBul } = require('./etkilesim');
 const { etkenSesi } = require('./etkenMadde');
+const { oneriEngeli } = require('./geriCagirma');
+const { yerelGun } = require('./zaman');
 
 const { SIKAYETLER, KRONIKLER, YAS_GRUPLARI, TETIK_TURLERI, BASLANGIC } = require('./caprazSatisVeri');
 
@@ -65,7 +67,7 @@ function oneriler(subeId, g) {
     let n = 0;
     for (const u of urunBul(subeId, liste(k.urun_anahtar))) {
       if (n >= URUN_SINIRI) break;
-      if (recetede.has(u.id) || gorulen.has(u.id) || kacinilacak.has(u.id)) continue;
+      if (recetede.has(u.id) || gorulen.has(u.id) || kacinilacak.has(u.id) || oneriEngeli(subeId, u, yerelGun())) continue;
       if (u.etken_madde && receteUrunleri.length) {
         const e = etkilesimleriBul([...receteUrunleri, { id: u.id, ad: u.ad, etken_madde: u.etken_madde, kaynak: 'sepet' }]).etkilesimler.find((x) => x.urun_a === u.ad || x.urun_b === u.ad);
         if (e) {

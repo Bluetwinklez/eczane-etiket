@@ -2,7 +2,22 @@
 // Barkod/karekod okut ya da ara -> sepet -> odeme -> satis; kasa sayfasina gitmeden.
 // Sepet pencere kapansa da korunur; uzun islemler (SGK, karma odeme) icin "Tam kasada ac".
 (function () {
-  // Miadi yaklasan parti / muadil kartlari (kasa sayfasi da kullanir)
+  // Aynı etken madde yazılı ürün eşdeğer sayılmaz: iki ürün yan yana gösterilir, değiştirmek ve ikisini de vermek
+  // ayrı seçimlerdir. islem(alternatif, degistir); kasa sayfası da kullanır
+  window.EczamKarsilastir = async (asilId, altId, islem) => {
+    const [asil, alt] = await Promise.all([asilId, altId].map((id) => Api.get(`/api/ilaclar/${id}`)));
+    const urun = (baslik, i) => `<div class="skt-kart"><small>${WebDil.t(baslik)}</small><br><b>${UI.esc(i.ad)}</b><br>${WebDil.t('Etken Madde')}: ${UI.esc(i.etken_madde || '—')}<br>${WebDil.t('Satış fiyatı')}: ${UI.tl(i.satis_fiyati)} · ${WebDil.t('Stok')}: ${UI.esc(i.stok ?? '—')} · ${WebDil.t('Raf')}: ${UI.esc(i.raf_konumu || '—')}</div>`;
+    const m = UI.openModal(`<h3>${WebDil.t('Doz ve biçimi karşılaştırın.')}</h3>${urun('Sepetteki', asil)}${urun('Diğer ürün', alt)}
+      <div class="modal-actions"><button type="button" class="secondary" data-secim="vazgec">${WebDil.t('Vazgeç')}</button><button type="button" class="secondary" data-secim="ayrica">${WebDil.t('Ayrıca ekle')}</button><button type="button" data-secim="degistir">${WebDil.t('Değiştir')}</button></div>`);
+    m.classList.add('satis-sorusu');
+    // Hızlı satış penceresinin üstünde açılır (onay pencereleriyle aynı kat)
+    m.style.zIndex = '2100';
+    m.querySelectorAll('[data-secim]').forEach((b) => b.addEventListener('click', () => {
+      UI.closeModal(m);
+      if (b.dataset.secim !== 'vazgec') islem(alt, b.dataset.secim === 'degistir');
+    }));
+  };
+  // Miadi yaklasan parti / ayni etken madde kartlari (kasa sayfasi da kullanir)
   window.EczamSktKart = (liste) =>
     (liste || [])
       .map((u) => {
@@ -10,8 +25,9 @@
         const satir = [];
         if (u.once_parti) satir.push(`<b>${UI.esc(u.ad)}</b>: önce SKT ${tr(u.once_parti.skt)} olan partiyi verin${u.once_parti.parti_no ? ` (parti ${UI.esc(u.once_parti.parti_no)})` : ''} · ${u.once_parti.kalan_gun} gün kaldı`);
         if (u.gecmis_parti) satir.push(`<b>${UI.esc(u.ad)}</b>: ${WebDil.t('stokta yalnız tarihi geçmiş parti var (SKT {skt}), satışa vermeyin', { skt: tr(u.gecmis_parti.skt) })}`);
+        if (u.cagrilan) satir.push(`<b>${UI.esc(u.ad)}</b>: ${WebDil.t('stokta yalnız geri çağrılan parti ({parti}) var. Ayırın, satmayın', { parti: UI.esc(u.cagrilan.parti_no) })}`);
         if (u.indirim && !u.indirim.kampanya_var) satir.push(`Miadı yaklaşan fazla stok (${u.indirim.fazla} kutu): %${u.indirim.yuzde} indirimle ${UI.tl(u.indirim.indirimli_fiyat)} önerilebilir`);
-        if (u.alternatif) satir.push(`Aynı etken madde: <b>${UI.esc(u.alternatif.ad)}</b> — SKT ${tr(u.alternatif.skt)}, ${u.alternatif.kalan_gun} gün; önce bunu verin${u.alternatif.onerilen_indirim ? ` (%${u.alternatif.onerilen_indirim} indirimle ${UI.tl(u.alternatif.indirimli_fiyat)})` : ''} <button type="button" class="secondary" data-oneri-ekle="${u.alternatif.ilac_id}" data-oneri="${u.alternatif.ilac_id}" style="padding:3px 9px;font-size:12px">${WebDil.t("+ Ekle")}</button>`);
+        if (u.alternatif) satir.push(`${WebDil.t('Aynı etken madde yazılı:')} <b>${UI.esc(u.alternatif.ad)}</b> (SKT ${tr(u.alternatif.skt)}). ${WebDil.t('Doz ve biçimi karşılaştırın.')} <button type="button" class="secondary" data-karsilastir="${u.alternatif.ilac_id}" data-yerine="${u.ilac_id}" style="padding:3px 9px;font-size:12px">${WebDil.t('Karşılaştır')}</button>`);
         return `<div class="skt-kart">${satir.join('<br>')}</div>`;
       })
       .join('');
@@ -475,6 +491,18 @@
         ? `<div class="hs-oneriler">${sorular.length ? `<div><b>${WebDil.t("Hastaya sorun:")}</b> ${sorular.map(esc).join(' · ')}</div>` : ''}${cipler.length ? `<div class="hs-cipler"><b>${WebDil.t("Önerin:")}</b> ${[...new Set(cipler)].slice(0, 4).join('')}</div>` : ''}</div>`
         : ''
     }`;
+    kutu.querySelectorAll('[data-karsilastir]').forEach((b) =>
+      b.addEventListener('click', () => window.EczamKarsilastir(b.dataset.yerine, b.dataset.karsilastir, (alt, degistir) => {
+        const adet = () => d.sepet.find((x) => x.ilac.id === alt.id)?.adet || 0;
+        const once = adet();
+        ekle(alt, { oneri: true });
+        // Diğer ürün eklenemediyse (stok yok) sepetteki ürün çıkmaz
+        if (!degistir || adet() === once) return;
+        d.sepet = d.sepet.filter((x) => x.ilac.id !== Number(b.dataset.yerine));
+        d.karekodlar = d.karekodlar.filter((x) => x.ilac_id !== Number(b.dataset.yerine));
+        ciz();
+      }).catch((err) => UI.toast(err.message, 'error')))
+    );
     kutu.querySelectorAll('[data-oneri]').forEach((b) =>
       b.addEventListener('click', async () => {
         try {
