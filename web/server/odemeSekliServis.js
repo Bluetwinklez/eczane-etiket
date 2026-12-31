@@ -391,18 +391,38 @@ function odemeTakvimi(subeId, { bugun = yerelGun(), hafta = 4, yakinGun = 3 } = 
 // Liste süzgeci: ödeme durumuna uyan fatura kimlikleri
 const ODEME_DURUM_SUZGECLERI = ['odenmemis_vadeli', 'bu_hafta', 'gecikmis'];
 // 'odenmemis_vadeli' ("Ödenmemiş"): ödeme şekli ne olursa olsun, belirsiz dahil, borcu açık her fatura. Anahtar adı değişmedi.
-function odemeDurumuFaturalari(subeId, suzgec, bugun = yerelGun()) {
+function odemeDurumuKalanlari(subeId, suzgec, bugun = yerelGun()) {
   const { borclar } = acikBorclar(subeId);
   const haftaSonu = OS.gunEkle(OS.haftaBasi(bugun), 6);
   const uygun = borclar.filter((k) => k.fatura_id && (
     suzgec === 'odenmemis_vadeli' ? true
       : suzgec === 'bu_hafta' ? k.vade && k.vade >= bugun && k.vade <= haftaSonu
         : suzgec === 'gecikmis' ? k.vade && k.vade < bugun : false));
-  return [...new Set(uygun.map((k) => k.fatura_id))];
+  // Bir faturanın birden çok açık cari kaydı olabilir: kalanı hepsinin toplamıdır. Cari kaydı olan borca işlenmiştir.
+  const m = new Map();
+  for (const k of uygun) {
+    const x = m.get(k.fatura_id) || { para_birimi: k.para_birimi, kalan_kurus: 0n, borca_islendi: false };
+    x.kalan_kurus += k.kalan_kurus;
+    x.borca_islendi ||= k.kaynak === 'cari';
+    m.set(k.fatura_id, x);
+  }
+  return m;
+}
+
+const odemeDurumuFaturalari = (...a) => [...odemeDurumuKalanlari(...a).keys()];
+
+// Süzülen listenin toplamı belge tutarları değil kalan borçlardır; para birimleri ve borca işlenmemişler ayrı toplanır
+function kalanOzeti(kalanlar, idler) {
+  const secili = idler.map((id) => kalanlar.get(id)).filter(Boolean);
+  return {
+    toplamlar: toplamlar(secili),
+    islenen: toplamlar(secili.filter((k) => k.borca_islendi)),
+    islenmeyen: toplamlar(secili.filter((k) => !k.borca_islendi))
+  };
 }
 
 module.exports = {
   faturaTedarikcisi, odemeSekliniTespitEt, odendiNotuUygula, ODENDI_NOTU, secimOku, kullaniciSeciminiYaz, sekliOku,
   pesinOdemeYaz, pesinOdemeGeriAl, pesinOdemesi, pesinKasadanMi, pesinKaynakDenetle, pesinKaynakTamamla, faturaBorclari, ELLE_BORC, elleBorcDenetle, cariyiEsitle,
-  etkinVade, acikBorclar, odemeTakvimi, ODEME_DURUM_SUZGECLERI, odemeDurumuFaturalari
+  etkinVade, acikBorclar, odemeTakvimi, ODEME_DURUM_SUZGECLERI, odemeDurumuFaturalari, odemeDurumuKalanlari, kalanOzeti
 };

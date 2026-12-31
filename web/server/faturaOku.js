@@ -449,6 +449,9 @@ function duzeltmeHatasi(b) {
 
 // Yeni sayi alanlarinin birbiriyle tutarliligi (kurus tamsayisiyla). Donen her kayit panelde ilgili alani isaretler:
 // { alan, kalem_sira (satir ise), mesaj }
+// Uyarı cümlesindeki tutar belgenin kendi parasıyla yazılır
+const paraAdi = (kod) => (kod && kod !== 'TRY' ? kod : 'TL');
+
 function tutarsizAlanlar({ baslik, kalemler = [] }) {
   const liste = [];
   if (!baslik) return liste;
@@ -456,6 +459,7 @@ function tutarsizAlanlar({ baslik, kalemler = [] }) {
   const var_ = (n) => n !== null && n !== undefined && n !== '' && Number.isFinite(Number(n));
   const lira = (k) => (k / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const TOL = 5; // kurus: yuvarlama farki
+  const birim = paraAdi(baslik.para_birimi);
   const ekle = (alan, mesaj, kalemSira = null) => liste.push({ alan, kalem_sira: kalemSira, mesaj });
   const dilimler = kdvDilimleriCoz(baslik.kdv_dilimleri) || [];
   const mal = var_(baslik.mal_hizmet_toplam) ? kurus(baslik.mal_hizmet_toplam) : null;
@@ -464,27 +468,27 @@ function tutarsizAlanlar({ baslik, kalemler = [] }) {
   const kdv = var_(baslik.kdv) ? kurus(baslik.kdv) : null;
   const toplam = var_(baslik.toplam) ? kurus(baslik.toplam) : null;
   if (mal !== null && kharic !== null && Math.abs(mal - isk - kharic) > TOL && Math.abs(mal - kharic) > TOL) {
-    ekle('kdv_haric', `Mal/hizmet toplamı (${lira(mal)} TL) iskontodan sonra KDV hariç toplamla (${lira(kharic)} TL) tutmuyor.`);
+    ekle('kdv_haric', `Mal/hizmet toplamı (${lira(mal)} ${birim}) iskontodan sonra KDV hariç toplamla (${lira(kharic)} ${birim}) tutmuyor.`);
   }
   if (dilimler.length) {
     const matrahlar = dilimler.filter((d) => d.matrah !== null);
     const kdvler = dilimler.filter((d) => d.kdv !== null);
     if (matrahlar.length === dilimler.length && kharic !== null) {
       const t = matrahlar.reduce((a, d) => a + kurus(d.matrah), 0);
-      if (Math.abs(t - kharic) > TOL) ekle('kdv_dilimleri', `KDV matrahlarının toplamı (${lira(t)} TL) KDV hariç toplamla (${lira(kharic)} TL) tutmuyor.`);
+      if (Math.abs(t - kharic) > TOL) ekle('kdv_dilimleri', `KDV matrahlarının toplamı (${lira(t)} ${birim}) KDV hariç toplamla (${lira(kharic)} ${birim}) tutmuyor.`);
     }
     if (kdvler.length === dilimler.length && kdv !== null) {
       const t = kdvler.reduce((a, d) => a + kurus(d.kdv), 0);
-      if (Math.abs(t - kdv) > TOL) ekle('kdv_dilimleri', `Oran satırlarındaki KDV toplamı (${lira(t)} TL) toplam KDV ile (${lira(kdv)} TL) tutmuyor.`);
+      if (Math.abs(t - kdv) > TOL) ekle('kdv_dilimleri', `Oran satırlarındaki KDV toplamı (${lira(t)} ${birim}) toplam KDV ile (${lira(kdv)} ${birim}) tutmuyor.`);
     }
     if (matrahlar.length === dilimler.length && kdvler.length === dilimler.length && toplam !== null) {
       const t = dilimler.reduce((a, d) => a + kurus(d.matrah) + kurus(d.kdv), 0);
-      if (Math.abs(t - toplam) > TOL) ekle('toplam', `Matrah ile KDV toplamı (${lira(t)} TL) genel toplamla (${lira(toplam)} TL) tutmuyor.`);
+      if (Math.abs(t - toplam) > TOL) ekle('toplam', `Matrah ile KDV toplamı (${lira(t)} ${birim}) genel toplamla (${lira(toplam)} ${birim}) tutmuyor.`);
     }
     for (const d of dilimler) {
       if (d.matrah === null || d.kdv === null) continue;
       const beklenen = Math.round((kurus(d.matrah) * d.oran) / 100);
-      if (Math.abs(beklenen - kurus(d.kdv)) > Math.max(TOL, Math.abs(beklenen) * 0.005)) ekle('kdv_dilimleri', `%${d.oran} matrahın KDV'si (${lira(beklenen)} TL) yazılı KDV ile (${lira(kurus(d.kdv))} TL) tutmuyor.`);
+      if (Math.abs(beklenen - kurus(d.kdv)) > Math.max(TOL, Math.abs(beklenen) * 0.005)) ekle('kdv_dilimleri', `%${d.oran} matrahın KDV'si (${lira(beklenen)} ${birim}) yazılı KDV ile (${lira(kurus(d.kdv))} ${birim}) tutmuyor.`);
     }
     // Satırlar orana göre toplanınca ilgili matrah çıkmalı (belge iskontosu yoksa)
     if (!isk) {
@@ -493,13 +497,13 @@ function tutarsizAlanlar({ baslik, kalemler = [] }) {
         const ilgili = kalemler.filter((k) => var_(k.kdv_orani) && Number(k.kdv_orani) === d.oran && var_(k.tutar));
         if (!ilgili.length || ilgili.length !== kalemler.filter((k) => var_(k.kdv_orani) && Number(k.kdv_orani) === d.oran).length) continue;
         const t = ilgili.reduce((a, k) => a + kurus(k.tutar), 0);
-        if (Math.abs(t - kurus(d.matrah)) > TOL) ekle('kdv_dilimleri', `%${d.oran} satırlarının toplamı (${lira(t)} TL) o orandaki matrahla (${lira(kurus(d.matrah))} TL) tutmuyor.`);
+        if (Math.abs(t - kurus(d.matrah)) > TOL) ekle('kdv_dilimleri', `%${d.oran} satırlarının toplamı (${lira(t)} ${birim}) o orandaki matrahla (${lira(kurus(d.matrah))} ${birim}) tutmuyor.`);
       }
     }
   }
   // Oran satırlarında matrah yazmıyorsa ("Hesaplanan KDV (%10) 45,25") yukarıdaki toplam denetimi çalışmaz; başlık yine karşılaştırılır
   if (!dilimler.some((d) => d.matrah !== null) && kharic !== null && kdv !== null && toplam !== null && Math.abs(kharic + kdv - toplam) > TOL) {
-    ekle('toplam', `KDV hariç toplam ile KDV'nin toplamı (${lira(kharic + kdv)} TL) genel toplamla (${lira(toplam)} TL) tutmuyor.`);
+    ekle('toplam', `KDV hariç toplam ile KDV'nin toplamı (${lira(kharic + kdv)} ${birim}) genel toplamla (${lira(toplam)} ${birim}) tutmuyor.`);
   }
   if (var_(baslik.vade_gunu) && baslik.tarih && baslik.vade_tarihi) {
     const fark = Math.round(gunSayisi(baslik.vade_tarihi) - gunSayisi(baslik.tarih));
@@ -544,6 +548,7 @@ function kontrolEt({ baslik, kalemler }) {
   const uyarilar = [];
   if (!kalemler.length) uyarilar.push('Hiç ürün satırı okunamadı.');
   if (kalemler.length) {
+    const birim = paraAdi(baslik.para_birimi);
     const kurus = (deger) => Number(tutarKurus(deger) ?? 0n);
     const lira = (deger) => (deger / 100).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     const net = kalemler.reduce((t, k) => t + kurus(k.tutar), 0);
@@ -555,7 +560,7 @@ function kontrolEt({ baslik, kalemler }) {
       if (beklenen == null) return;
       const faturaKurus = kurus(beklenen);
       const fark = Math.abs(hesaplanan - faturaKurus);
-      if (fark > toplamPayi) uyarilar.push(`${satirEtiketi} (${lira(hesaplanan)} TL) ${faturaEtiketi} (${lira(faturaKurus)} TL) farklı. Fark: ${lira(fark)} TL.`);
+      if (fark > toplamPayi) uyarilar.push(`${satirEtiketi} (${lira(hesaplanan)} ${birim}) ${faturaEtiketi} (${lira(faturaKurus)} ${birim}) farklı. Fark: ${lira(fark)} ${birim}.`);
     };
     // Belge duzeyi iskonto: satir toplamindan dusulur, KDV orantili; iskonto oncesi/sonrasi girilene en yakin olan kullanilir
     const isk = baslik.iskonto > 0 ? kurus(baslik.iskonto) : 0;

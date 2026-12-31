@@ -134,6 +134,8 @@
     const kesAy = trySatiri(ayOzet?.kesinlesmis_alis?.para_birimleri);
     const kesBugun = trySatiri(bugunOzet?.kesinlesmis_alis?.para_birimleri);
     const paraKod = aGenel?.para_birimi || kesAy?.para_birimi || 'TRY';
+    // Kutunun tutarı başka kaynaktan geliyorsa o kaydın para birimiyle yazılır (yalnız dövizli kayıt varken TL denmez)
+    const birim = (x) => (rapor ? paraKod : x?.para_birimi || paraKod);
     const cokluDoviz = (rapor?.a_genel?.length || ayOzet?.kesinlesmis_alis?.para_birimleri?.length || 0) > 1;
 
     // Onaysız belgeler: raporda haric_belgeler, yoksa kesinlesmis_alis.onaysiz veya ayOzet.onay_bekleyen
@@ -143,7 +145,16 @@
     const onaysizAdet = rapor
       ? (kontrolSayisi(rapor, 'onay_bekleyen') ?? haricOnaysizListe.length)
       : Number(ayOzet?.onay_bekleyen ?? haricOnaysizListe.length ?? 0);
-    const onaysizTutar = haricOnaysizListe.reduce((t, x) => (x.toplam != null ? t + Number(x.toplam) : t), 0);
+    // Farklı para birimleri toplanmaz: her biri ayrı yazılır (TL önce)
+    const onaysizPara = new Map();
+    for (const x of haricOnaysizListe) {
+      if (x.toplam == null) continue;
+      const kod = x.para_birimi || 'TRY';
+      onaysizPara.set(kod, (onaysizPara.get(kod) || 0) + Math.round(Number(x.toplam) * 100));
+    }
+    const onaysizTutar = (onaysizPara.get(paraKod) || 0) / 100;
+    const onaysizYazi = [...onaysizPara].filter(([, k]) => k > 0)
+      .sort(([a], [b]) => (a !== 'TRY') - (b !== 'TRY') || a.localeCompare(b)).map(([kod, k]) => tlBicim(k / 100, kod)).join(' + ');
 
     // 1. Bu ayki net alış (yalnız kesinleşmiş; onaysız 900 TL dışarıda!)
     const buAyNetHam = rapor
@@ -151,7 +162,7 @@
       : (ayOzet?.kesinlesmis_alis ? (kesAy ? kesAy.toplam : 0) : null);
     const buAyAltParca = [];
     if (onaysizAdet > 0) {
-      buAyAltParca.push(`${onaysizAdet} onaysız${onaysizTutar > 0 ? ` (${tlBicim(onaysizTutar, paraKod)})` : ''} hariç`);
+      buAyAltParca.push(`${onaysizAdet} onaysız${onaysizYazi ? ` (${onaysizYazi})` : ''} hariç`);
     } else {
       buAyAltParca.push('Yalnız kesinleşmiş belgeler');
     }
@@ -159,7 +170,7 @@
 
     // 2. Onay bekleyen faturalar
     const onayAlt = onaysizAdet > 0
-      ? (onaysizTutar > 0 ? `${tlBicim(onaysizTutar, paraKod)} net alışa dahil değil` : 'Onaylanmadan toplama girmez')
+      ? (onaysizYazi ? `${onaysizYazi} net alışa dahil değil` : 'Onaylanmadan toplama girmez')
       : 'Bekleyen fatura yok';
 
     // 3. Bekleyen ödemeler (dönem sonu borcu / açık cari)
@@ -264,7 +275,7 @@
       {
         kod: 'bekleyen_odeme',
         etiket: 'Bekleyen ödemeler',
-        deger: tlBicim(bekleyenOdemeHam, paraKod),
+        deger: tlBicim(bekleyenOdemeHam, birim(vadeToplamTry)),
         hamDeger: bekleyenOdemeHam,
         alt: bekleyenOdemeAlt,
         ton: bekleyenOdemeHam > 0 ? 'info' : 'ok',
@@ -273,7 +284,7 @@
       {
         kod: 'vadesi_gecmis',
         etiket: 'Vadesi geçmiş borçlar',
-        deger: tlBicim(vadesiGecmisHam, paraKod),
+        deger: tlBicim(vadesiGecmisHam, birim(gecikmisVadeTry)),
         hamDeger: vadesiGecmisHam,
         alt: vadesiGecmisHam > 0 ? 'Öncelikli ödeme kontrolü' : 'Gecikmiş borç yok',
         ton: vadesiGecmisHam > 0 ? 'danger' : 'ok',
@@ -285,7 +296,7 @@
       {
         kod: 'bugunku_alis',
         etiket: 'Bugünkü alış',
-        deger: tlBicim(bugunHam, paraKod),
+        deger: tlBicim(bugunHam, kesBugun?.para_birimi || paraKod),
         hamDeger: bugunHam,
         alt: `${tarihBicim(gun)} · kesinleşmiş`,
         ton: '',

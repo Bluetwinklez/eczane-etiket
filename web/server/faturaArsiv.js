@@ -332,10 +332,15 @@ function gruplariHesapla(gorunum, satirlar, kalemHarita) {
   if (gorunum === 'liste') return [];
   const harita = new Map();
   const ekle = (anahtar, etiket, f) => {
-    if (!harita.has(anahtar)) harita.set(anahtar, { anahtar, etiket, adet: 0, toplam: 0, fatura_ids: [] });
+    if (!harita.has(anahtar)) harita.set(anahtar, { anahtar, etiket, adet: 0, toplam: 0, para: new Map(), fatura_ids: [] });
     const g = harita.get(anahtar);
     g.adet += 1;
-    if (Number.isFinite(f.toplam)) g.toplam = y2(g.toplam + f.toplam);
+    // Farklı para birimleri toplanmaz: "toplam" yalnız TL'dir, her biri "toplamlar"da ayrı durur
+    if (Number.isFinite(f.toplam)) {
+      const kod = f.para_birimi || 'TRY';
+      g.para.set(kod, y2((g.para.get(kod) || 0) + f.toplam));
+      if (kod === 'TRY') g.toplam = g.para.get(kod);
+    }
     if (g.fatura_ids.length < 50) g.fatura_ids.push(f.id);
   };
   for (const f of satirlar) {
@@ -359,7 +364,9 @@ function gruplariHesapla(gorunum, satirlar, kalemHarita) {
       else for (const kat of kategoriler) ekle(trKucuk(kat), kat, f);
     }
   }
-  return [...harita.values()].sort((a, b) => {
+  return [...harita.values()].map(({ para, ...g }) => ({
+    ...g, toplamlar: [...para].sort(([a], [b]) => (a !== 'TRY') - (b !== 'TRY') || a.localeCompare(b)).map(([para_birimi, toplam]) => ({ para_birimi, toplam }))
+  })).sort((a, b) => {
     if (gorunum === 'yillik' || gorunum === 'aylik') return b.anahtar.localeCompare(a.anahtar);
     return b.adet - a.adet || a.etiket.localeCompare(b.etiket, 'tr');
   });

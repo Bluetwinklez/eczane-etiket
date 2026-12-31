@@ -21,10 +21,23 @@ window.EczamFaturalar = (M) => {
   const yeniDurum = (sahip) => ({ sahip, suzgec: '', q: '', liste: [], nedenler: {}, imlec: null, sayilar: {}, kaydirma: 0, yuklendi: false });
   let durum = yeniDurum('');
   let yoklama = null;
-  M.ekranTemizle.push(() => { yoklama?.durdur(); yoklama = null; });
+  let donunce = null;
+  M.ekranTemizle.push(() => {
+    yoklama?.durdur();
+    yoklama = null;
+    document.removeEventListener('visibilitychange', donunce);
+  });
   M.oturumTemizle.push(() => { durum = yeniDurum(''); });
 
-  const imza = (f) => [f.durum, f.mal_kabul_id, f.toplam, f.odeme_durumu].join('|');
+  const imza = (f) => [f.durum, f.mal_kabul_id, f.toplam, f.odeme_durumu, f.kalan].join('|');
+  const BASLIKLAR = ['Borca işlenenler', 'Henüz borca işlenmeyenler'];
+  const grup = (f) => (f.borca_islendi ? 0 : 1);
+  // "Ödenmemiş" listesi iki başlık altında durur: kesin borç ile henüz hesaba yazılmamış belge karışmaz
+  const baslik = (f) => {
+    if (f.borca_islendi === undefined) return '';
+    const onceki = durum.liste[durum.liste.indexOf(f) - 1];
+    return onceki && grup(onceki) === grup(f) ? '' : `<h3 class="bolum-baslik fl-grup">${BASLIKLAR[grup(f)]}</h3>`;
+  };
   const nedenNotu = (id) => {
     const neden = window.FaturaIslemleri.stokNedeni(durum.nedenler[id] || {});
     return neden ? `<small class="ft-stok-neden" data-stok-notu>${esc(neden)}</small>` : '';
@@ -39,11 +52,14 @@ window.EczamFaturalar = (M) => {
     const resim = f.sayfa_sayisi
       ? `<button type="button" class="fl-resim" data-fatura="${Number(f.id)}" aria-label="Fatura görüntüsünü aç"><img src="${esc(M.faturaSayfaUrl(f, 1))}" alt="" loading="lazy" decoding="async" /></button>`
       : `<span class="fl-resim" aria-hidden="true">${svg('fatura')}</span>`;
-    return `<div class="fl-satir">${resim}<button type="button" class="fl-ac" data-ft-kalem="${Number(asil || f.id)}" data-sira-id="${Number(f.id)}">
+    // Ödenmemiş süzgecinde kalan borç yazılır; bir kısmı ödendiyse belge tutarı altında kalır
+    const sag = f.kalan == null || asil ? `<b>${esc(tutar)}</b>`
+      : `<b>Kalan ${esc(M.faturaParaBirimli(f.kalan, f.kalan_para_birimi))}</b>${f.kalan !== f.toplam ? `<small>Tutar ${esc(tutar)}</small>` : ''}`;
+    return `${baslik(f)}<div class="fl-satir">${resim}<button type="button" class="fl-ac" data-ft-kalem="${Number(asil || f.id)}" data-sira-id="${Number(f.id)}">
         <span class="fl-ad"><b>${esc(asil ? 'Mükerrer belge' : f.tedarikci_ad || 'Fatura')}</b><small class="ft-no">${esc(asil ? `Asıl fatura #${asil}` : no)}</small>
           <small>${esc(window.FaturaIslemleri.belgeGunu(f, tarih))}${f.vade_tarihi ? ` · <span>vade ${esc(tarih(f.vade_tarihi))}</span>` : ''}</small>
           ${f.hafiza_kalem ? `<small class="ft-hafiza">${Number(f.hafiza_kalem)} ürün önceki faturadan</small>` : ''}${neden}</span>
-        <span class="fl-sag"><b>${esc(tutar)}</b>${f.belge_tipi === 'iade' ? '<span class="rozet sari ft-iade">İade</span>' : ''}<span class="rozet ${renk}">${esc(ad)}</span></span></button></div>`;
+        <span class="fl-sag">${sag}${f.belge_tipi === 'iade' ? '<span class="rozet sari ft-iade">İade</span>' : ''}<span class="rozet ${renk}">${esc(ad)}</span></span></button></div>`;
   }
 
   async function faturalarEkrani(sorgu) {
@@ -61,6 +77,7 @@ window.EczamFaturalar = (M) => {
         `<button type="button" class="hap" data-suzgec="${k}"><span>${ad}</span><b></b></button>`).join('')}</div>
       <div id="fl-durum" role="status"></div>
       <div id="ft-odeme-ozet" hidden></div>
+      <div id="fl-kalan" class="kart bg-krem" hidden></div>
       <section class="kart liste-kart" id="fl-liste" aria-label="Faturalar"${ilk && d.boy ? ` style="min-height:${Number(d.boy)}px"` : ''}>${ilk ? d.liste.slice(0, ilk).map(satir).join('') : '<div class="yukleniyor" role="status"><span>Yükleniyor…</span><i></i><i></i><i></i><i></i></div>'}</section>
       <button type="button" class="hap" id="fl-daha" hidden>Daha fazla göster</button>
       <div class="alt-eylem"><a class="hap siyah" id="fl-ekle" href="#/fatura-tara">${svg('arti')}<span>Fatura ekle</span></a></div>`);
@@ -83,6 +100,16 @@ window.EczamFaturalar = (M) => {
       const n = d.sayilar[b.dataset.suzgec];
       $('b', b).textContent = Number.isInteger(n) ? n : '';
     });
+    const paralar = (l) => (l || []).map((t) => M.faturaParaBirimli(t.tutar, t.para_birimi)).join(' + ');
+    // Liste toplamı belge tutarları değil kalan borçlardır
+    const kalanCiz = () => {
+      const kap = $('#fl-kalan');
+      const k = d.suzgec === 'odenmemis' ? d.kalan : null;
+      kap.hidden = !k?.toplamlar.length;
+      kap.innerHTML = kap.hidden ? '' : `<div>Kalan toplam <b>${esc(paralar(k.toplamlar))}</b></div>
+        ${k.islenen.length ? `<small>Borca işlenenlerde kalan ${esc(paralar(k.islenen))}</small>` : ''}
+        ${k.islenmeyen.length ? `<small>Henüz borca işlenmeyenlerde kalan ${esc(paralar(k.islenmeyen))}</small>` : ''}`;
+    };
     const ciz = () => {
       kutu.innerHTML = d.liste.length ? d.liste.map(satir).join('')
         : `<div class="bos"><p>${d.q ? 'Aramaya uyan fatura yok.' : BOS_METIN[d.suzgec] || 'Henüz fatura yok'}</p>
@@ -119,6 +146,7 @@ window.EczamFaturalar = (M) => {
         if (!o) continue;
         d.sayilar[k] = o.adet;
         if (!k) d.sayilar.stokta = o.stokta;
+        if (k === 'odenmemis') { d.kalan = o.kalan; kalanCiz(); }
         suzgecCiz();
       }
     }
@@ -142,6 +170,7 @@ window.EczamFaturalar = (M) => {
     }
     // hedef: dönüşte ve tazelemede en az bu kadar satır yeniden okunur, yer kaybolmaz
     async function yukle({ devam = false, hedef = SAYFA, sayilar = !devam } = {}) {
+      if (d.suzgec === 'odenmemis') hedef = 1000;
       const no = ++istek;
       yukleniyor = true;
       daha.disabled = true;
@@ -156,6 +185,8 @@ window.EczamFaturalar = (M) => {
           imlec = v.sonraki_imlec;
           kayitli ??= v.__onbellekten;
         } while (imlec && !devam && liste.length < hedef);
+        // Gruplar bölünmesin diye ödenmemişler sıralanır (sıralama kararlıdır: grup içinde tarih sırası kalır)
+        if (d.suzgec === 'odenmemis') liste = [...liste].sort((a, b) => grup(a) - grup(b));
         const onceki = d.yuklendi && !devam ? new Map(d.liste.map((x) => [x.id, imza(x)])) : null;
         const aramaAyni = d.sonArama === d.q + '|' + d.suzgec;
         // Değişmeyen liste yeniden çizilmez, devamı yalnız sona eklenir: yavaş telefon takılmaz
@@ -187,7 +218,8 @@ window.EczamFaturalar = (M) => {
     }
     const tazele = () => (etkin() ? yukle({ hedef: Math.max(SAYFA, d.liste.length) }) : undefined);
     const bastan = () => {
-      Object.assign(d, { liste: [], imlec: null, kaydirma: 0, boy: 0 });
+      Object.assign(d, { liste: [], imlec: null, kaydirma: 0, boy: 0, kalan: null });
+      kalanCiz();
       daha.hidden = true;
       bilgi.innerHTML = '';
       kutu.innerHTML = '<div class="yukleniyor" role="status"><span>Yükleniyor…</span><i></i><i></i><i></i><i></i></div>';
@@ -226,7 +258,9 @@ window.EczamFaturalar = (M) => {
       if (!ac) return;
       const kayit = d.liste.find((f) => f.id === Number(ac.dataset.siraId));
       const hedef = Number(ac.dataset.ftKalem);
-      ayrintiAc({ id: hedef, fatura_no: hedef === kayit?.id && kayit.fatura_no || `Fatura #${hedef}` }, ac);
+      const ayni = hedef === kayit?.id;
+      ayrintiAc({ id: hedef, fatura_no: ayni && kayit.fatura_no || `Fatura #${hedef}`,
+        ...(ayni ? { revizyon: kayit.revizyon, mal_kabul_id: kayit.mal_kabul_id } : {}) }, ac);
     });
     async function ayrintiAc(f, dugme) {
       try {
@@ -256,8 +290,14 @@ window.EczamFaturalar = (M) => {
       calis: () => (yukleniyor ? undefined : yukle({ hedef: Math.max(SAYFA, d.liste.length), sayilar: false }))
     });
 
+    // Ekrana dönünce başka cihazda yapılan onay ve ödeme görünür
+    // (Okunan fatura varken yoklama zaten tazeler; iki kez sorulmaz)
+    donunce = () => { if (!document.hidden && etkin() && !d.liste.some((f) => f.durum === 'okunuyor') && !document.querySelector('dialog[open]')) tazele(); };
+    document.addEventListener('visibilitychange', donunce);
+
     suzgecCiz();
     odemeOzeti();
+    kalanCiz();
     if (donus) {
       daha.hidden = !d.imlec;
       if (d.kaydirma > 0) window.scrollTo(0, d.kaydirma);

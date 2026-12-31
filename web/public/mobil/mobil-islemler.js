@@ -2336,6 +2336,11 @@ window.EczamEklenti = (M) => {
         const veri = hazirVeri ?? await get(adres);
         if (!acikMi()) return;
         sonVeri = veri;
+        // Liste satırı bu arada eskimişse (başka cihazda onaylandı, stoğa alındı) ayrıntı açılınca o da yenilenir
+        if (!hazirVeri && fatura.revizyon !== undefined && (veri.revizyon !== fatura.revizyon || Boolean(veri.mal_kabul_id) !== Boolean(fatura.mal_kabul_id))) {
+          fatura = { ...fatura, revizyon: veri.revizyon, mal_kabul_id: veri.mal_kabul_id };
+          onaySonrasi?.();
+        }
         const birim = /^[A-Z]{3}$/.test(veri.para_birimi) ? veri.para_birimi : 'TRY';
         duzenlenebilir = FE.duzenlenebilirMi(veri);
         const secenek = { esc, ondalik, para: (n) => paraBirimli(n, birim), tarih: tarihKisa, duzenlenebilir };
@@ -3056,7 +3061,7 @@ window.EczamEklenti = (M) => {
         const form = document.createElement('form');
         form.className = 'ft-kalem-form';
         form.innerHTML = kalemFormHtml({ miktar: 1, mf: 0, kdv_orani: 10 });
-        FE.kalemHesabiBagla(form, tl);
+        FE.kalemHesabiBagla(form, (n) => paraBirimli(n, sonVeri.para_birimi));
         form.querySelector('[data-vazgec]').addEventListener('click', () => {
           if (islem !== 'duzenle') return;
           form.remove();
@@ -3104,7 +3109,7 @@ window.EczamEklenti = (M) => {
       const form = document.createElement('form');
       form.className = 'ft-kalem-form';
       form.innerHTML = kalemFormHtml(kalem);
-      FE.kalemHesabiBagla(form, tl);
+      FE.kalemHesabiBagla(form, (n) => paraBirimli(n, sonVeri.para_birimi));
       form.querySelector('[data-vazgec]').addEventListener('click', () => {
         if (islem !== 'duzenle') return;
         form.remove();
@@ -4055,6 +4060,12 @@ window.EczamEklenti = (M) => {
       calis: () => sonCiz()
     });
     faturaBekleme = bekleme;
+    const donunce = () => {
+      if (!listeEtkin()) return document.removeEventListener('visibilitychange', donunce);
+      // Okunan fatura varken yoklama zaten tazeler; iki kez sorulmaz
+      if (!document.hidden && !okunuyor) sonCiz();
+    };
+    document.addEventListener('visibilitychange', donunce);
     const sonCiz = async () => {
       if (!listeEtkin()) return;
       try {
@@ -4075,7 +4086,7 @@ window.EczamEklenti = (M) => {
         if (!listeEtkin()) return;
         kutu.innerHTML = izlenen
                 .map((f) => window.FaturaIslemleri.listeSatiri({ ...f, ...nedenler[f.id] }, {
-                  esc, tl, tarih: tarihKisa, sayfaUrl: faturaSayfaUrl, odemeRozeti, bekleyen: bekleyenBelgeler.has(f.id)
+                  esc, tl, para: paraBirimli, tarih: tarihKisa, sayfaUrl: faturaSayfaUrl, odemeRozeti, bekleyen: bekleyenBelgeler.has(f.id)
                 }))
                 .join('');
         kutu.querySelectorAll('[data-ft-asli]').forEach((el) => {
