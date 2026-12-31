@@ -26,7 +26,7 @@ module.exports = defineConfig({
       'mal-kabul-sorular.spec.js',
       'fatura-stok-nedeni.spec.js',
       'fatura-birim-sor.spec.js',
-      'fatura-alis-fiyati-kaldi.spec.js', 'fatura-mf-onay.spec.js',
+      'fatura-alis-fiyati-kaldi.spec.js', 'fatura-otomatik-stok-secimi.spec.js', 'fatura-mf-onay.spec.js',
       'fatura-ac-kaydet.spec.js',
       'fatura-satir-tutari.spec.js', 'fatura-para-kontrolu.spec.js',
       'fatura-tedarikci-secimi.spec.js',

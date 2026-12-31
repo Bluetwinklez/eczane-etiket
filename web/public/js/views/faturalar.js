@@ -17,6 +17,18 @@
   const bugun = () => UI.bugun();
   const ayBasi = () => bugun().slice(0, 8) + '01';
 
+  // Kimse bakmadan stoğa ekleme ancak bu bilgisayarda seçilmişse çalışır. Elle onaydaki kutu ayrıdır: işaretli başlar.
+  // İki seçim de hatırlanır.
+  const OTOMATIK_STOK_ANAHTAR = 'eczam:fatura-otomatik-stok';
+  const ONAY_STOK_ANAHTAR = 'eczam:fatura-onay-stok';
+  function secimOku(anahtar, varsayilan) {
+    try { return { 1: true, 0: false }[localStorage.getItem(anahtar)] ?? varsayilan; } catch { return varsayilan; }
+  }
+  function secimYaz(anahtar, secili) {
+    try { localStorage.setItem(anahtar, secili ? '1' : '0'); } catch { /* depolama kapalı: seçim bu oturumda geçerli */ }
+  }
+  const onaylayanMetni = (onay) => onay.otomatik ? `Otomatik onaylandı (yükleyen: ${UI.esc(onay.kullanici)})` : `Onaylayan: ${UI.esc(onay.kullanici)}`;
+
   // Tablo durumu ve çoklu belge ekranı ayrı betikte (Paket 21); sayfa betiğiyle aynı sürüm sorgusuyla yüklenir
   const BETIK_SURUMU = typeof document !== 'undefined' && document.currentScript?.src ? new URL(document.currentScript.src).search : '';
   let tabloYukleniyor = null;
@@ -107,7 +119,7 @@
       if (!okuma.metin?.trim()) throw new Error('Metin okunamadı. Sayfaların netliğini ve yönünü kontrol edin.');
       if (okuma.metin.length > 200000) throw new Error('Okunan metin çok uzun. Sayfaları kontrol edip her faturayı ayrı yükleyin.');
       const govde = { metin: okuma.metin, revizyon: f.revizyon };
-      if (container.querySelector('#fa-stok-sec')?.checked) govde.otomatik_stok = true;
+      if (view.stokSec === true) govde.otomatik_stok = true;
       if (okuma.konumlar?.length) govde.konumlar = okuma.konumlar;
       if (okuma.motor) govde.motor = okuma.motor;
       // Kayıtlı karekod yoksa sayfalarda aranır; bulunursa sunucu doğrulayıp başlığa uygular
@@ -1068,7 +1080,8 @@
             <button class="secondary" type="button" id="fa-depodan">${WebDil.t('Depodan fatura al')}</button>
             <button class="secondary" type="button" id="fa-elle">Elle fatura gir</button>
             <div class="islem-menu-ayar">
-              <label><input type="checkbox" id="fa-otomatik-stok" ${view.stokSec === false ? '' : 'checked'} /> Okunan alışları doğrulanınca stoğa ekle (mal fazlası dahil)</label>
+              <label><input type="checkbox" id="fa-otomatik-stok" ${view.stokSec ? 'checked' : ''} /> Okunan alışları doğrulanınca stoğa ekle (mal fazlası dahil)</label>
+              <span class="form-ipucu">Seçiminiz bu bilgisayarda hatırlanır.</span>
               ${!o.yapay_zeka ? '' : o.yz_kalici_izin ? '<span class="form-ipucu" id="fa-yz-kalici" title="Yönetici kalıcı izin verdi; kişisel bilgiler maskelenmiş kopya gönderilir">Yapay zekâ ile okuma: kalıcı izin açık</span>' : '<label title="İşaretlenirse yalnız bu yüklemenin sayfaları yapay zekâ hizmetine gönderilir; işaretsizse belge cihazdan çıkmaz"><input type="checkbox" id="fa-dis-okuma" /> Yapay zekâ ile oku</label>'}
             </div>
           </div></details></div>
@@ -1587,7 +1600,7 @@
         if (!karekod && kd.qrBenzeri) UI.toast(KAREKOD_OKUNAMADI);
         goster(`Gönderiliyor (${sayfalar.length} sayfa)… %0`, 0);
         const govde = ozgunler.length ? { sayfalar, ozgun_belgeler: ozgunler } : { sayfalar };
-        if (view.stokSec !== false) govde.otomatik_stok = true;
+        if (view.stokSec === true) govde.otomatik_stok = true;
         // Telefon yolundaki gibi: karekod metni gider, sunucu doğrulayıp başlık ve toplamları ondan doldurur
         if (karekod) govde.qr = karekod;
         // Belge bazında dış aktarım onayı: kutu yalnız bu yükleme için geçerlidir, gönderimden sonra temizlenir
@@ -1674,7 +1687,10 @@
           if (dugme.isConnected) dugme.disabled = false;
         }
       });
-      container.querySelector('#fa-otomatik-stok').addEventListener('change', (e) => { view.stokSec = e.target.checked; });
+      container.querySelector('#fa-otomatik-stok').addEventListener('change', (e) => {
+        view.stokSec = e.target.checked;
+        secimYaz(OTOMATIK_STOK_ANAHTAR, view.stokSec);
+      });
       container.querySelector('#fa-foto').addEventListener('change', (e) => {
         const dosyalar = [...(e.target.files || [])];
         e.target.value = '';
@@ -2198,7 +2214,7 @@
       ${!f.kalemler.length && f.durum !== 'okunuyor' && !kilitli ? `<div class="card" id="fa-elle-kart">
         <span>${f.kaynak === 'elle' ? 'Bu fatura elle giriliyor.' : 'Bu faturanın satırları okunamadı ya da henüz okunmadı.'} Tedarikçi, fatura no ve tutarları yazıp satırları tek tek girebilirsiniz.</span>
         <button type="button" class="secondary" id="fa-elle-gir">Satırları elle gir</button></div>` : ''}
-      ${stokBagli ? `<div class="card fa-ay-not">${f.mal_kabul_id ? 'Bu fatura stoğa alındı' : `Bu fatura kısmen stoğa alındı (mal kabul #${f.bagli_mal_kabul_id})`}; satırları ve tutarları artık değiştirilemez.${f.onay_kontrol ? ` Onaylayan: ${UI.esc(f.onay_kontrol.kullanici)} (${UI.tarih(f.onay_kontrol.zaman)}).` : ''}${cariSatiri(f.cari)}${f.borc_yazilmadi && !f.iptal_tarihi ? `<div id="fa-borc-yok" role="alert" class="fa-borc-yok"><span class="badge danger">Borç yazılmadı</span> <span>${UI.esc(WebDil.t('Ürünler stokta, ama {tutar} borç hiçbir tedarikçinin hesabında yok.', { tutar: UI.tl(f.borc_yazilmadi) }))}</span> <button type="button" id="fa-borc-yaz">Borcu yaz</button></div>` : ''}</div>` : ''}
+      ${stokBagli ? `<div class="card fa-ay-not">${f.mal_kabul_id ? 'Bu fatura stoğa alındı' : `Bu fatura kısmen stoğa alındı (mal kabul #${f.bagli_mal_kabul_id})`}; satırları ve tutarları artık değiştirilemez.${f.onay_kontrol ? ` ${onaylayanMetni(f.onay_kontrol)} (${UI.tarih(f.onay_kontrol.zaman)}).` : ''}${cariSatiri(f.cari)}${f.borc_yazilmadi && !f.iptal_tarihi ? `<div id="fa-borc-yok" role="alert" class="fa-borc-yok"><span class="badge danger">Borç yazılmadı</span> <span>${UI.esc(WebDil.t('Ürünler stokta, ama {tutar} borç hiçbir tedarikçinin hesabında yok.', { tutar: UI.tl(f.borc_yazilmadi) }))}</span> <button type="button" id="fa-borc-yaz">Borcu yaz</button></div>` : ''}</div>` : ''}
       ${!f.kalemler.length && f.uyarilar.length ? `<div class="card"><b>Kontrol edin</b><ul>${f.uyarilar.map((u) => `<li>${UI.esc(u)}</li>`).join('')}</ul></div>` : ''}
       ${window.TedarikciSecimi?.fiyatNotu(f, stokYetkisi(view)) || ''}
       ${f.stok_bekleme_nedeni ? `<div class="card" id="fa-stok-nedeni">${window.TedarikciSecimi?.stokNotu(f, stokYetkisi(view)) || ''}</div>` : ''}
@@ -2290,8 +2306,8 @@
               <span data-t="faturada"></span><span data-t="hesaplanan"></span><span data-t="fark"></span><span data-t="tutarsiz"></span><span data-t="kontrol"></span><span data-t="eslesmeyen"></span><span data-t="adet"></span>
             </div>
             ${kilitli ? '' : '<p class="form-ipucu fa-hata-bilgi" id="fa-hata-bilgi" role="status" aria-live="polite"></p>'}
-            ${!kilitli && belgeTuru === 'alis' ? `<label class="form-ipucu"><input type="checkbox" id="fa-stok-sec" ${view.stokSec !== false && ['foto', 'xml'].includes(f.kaynak) ? 'checked' : ''} /> Okuma veya onay sonrası tüm ürünleri stoğa ekle</label>` : ''}
-            ${f.durum === 'onaylandi' && f.onay_kontrol && !kilitli ? `<small class="form-ipucu">Onaylayan: ${UI.esc(f.onay_kontrol.kullanici)} · ${UI.tarih(f.onay_kontrol.zaman)}</small>` : ''}
+            ${!kilitli && belgeTuru === 'alis' ? `<label class="form-ipucu"><input type="checkbox" id="fa-stok-sec" ${view.onayStokSec && ['foto', 'xml'].includes(f.kaynak) ? 'checked' : ''} /> Onaylayınca tüm ürünleri stoğa ekle</label>` : ''}
+            ${f.durum === 'onaylandi' && f.onay_kontrol && !kilitli ? `<small class="form-ipucu">${onaylayanMetni(f.onay_kontrol)} · ${UI.tarih(f.onay_kontrol.zaman)}</small>` : ''}
             <span class="fa-kaydet-dugmeler"><button type="button" class="secondary" id="fa-onay-bekleyen" hidden></button><button type="submit" class="secondary" ${kilitli ? 'disabled hidden' : ''}>Kaydet</button><button type="submit" ${f.durum === 'onaylandi' ? 'class="secondary"' : ''} data-onay="1" id="fa-onayla" ${kilitli ? 'disabled hidden' : ''}>${f.durum === 'onaylandi' ? 'Kaydet ve yeniden onayla' : 'Kaydet ve onayla'}</button></span>
           </div>
         </form>
@@ -2974,6 +2990,12 @@
         throw err;
       }
     };
+    // Elle girişte kutu kendiliğinden boştur; orada yapılan seçim öbür faturaların tercihini değiştirmez
+    container.querySelector('#fa-stok-sec')?.addEventListener('change', (e) => {
+      if (!['foto', 'xml'].includes(f.kaynak)) return;
+      view.onayStokSec = e.target.checked;
+      secimYaz(ONAY_STOK_ANAHTAR, view.onayStokSec);
+    });
     // İlk kayıttan sonra onay olmadıysa: satırlar kayıtlı, engel kontrol listesinde görünür
     const onayEngeliniGoster = async (mesaj, stokSecili) => {
       await ayrintiCiz(container, view).catch((e) => UI.toast(e.message, 'error'));
@@ -3223,7 +3245,7 @@
         const kok = view.kok || container;
         try {
           await SayfaIsleri.izle(kok, async () => {
-            await Api.post(`/api/faturalar/${f.id}/yeniden-oku`, { revizyon: f.revizyon, otomatik_stok: Boolean(container.querySelector('#fa-stok-sec')?.checked), dis_aktarim_onayi: true });
+            await Api.post(`/api/faturalar/${f.id}/yeniden-oku`, { revizyon: f.revizyon, otomatik_stok: view.stokSec === true, dis_aktarim_onayi: true });
             return ocrSonucunuBekle(kok, view, f.id);
           });
         } catch (err) {
@@ -4212,6 +4234,8 @@
   const view = {
     acik: null,
     sekme: 'liste',
+    stokSec: secimOku(OTOMATIK_STOK_ANAHTAR, false),
+    onayStokSec: secimOku(ONAY_STOK_ANAHTAR, true),
     async render(container, ctx) {
       // Menuden yeniden gelindiginde (yeni icerik alani) liste acilir
       if (container !== view.kok) view.acik = null;
@@ -4716,7 +4740,8 @@
       ekstreMesajTaslagoHazirla,
       yuklemeHatasi,
       belgeRozeti,
-      faturaOnizlemeHtml
+      faturaOnizlemeHtml,
+      onaylayanMetni
     };
   }
 })();

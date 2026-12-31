@@ -2250,6 +2250,8 @@ const WebDil = (() => {
     "Yapay zekâ ile okuma: kalıcı izin açık": "AI reading: standing permission is on",
     "Yapay zekâ ile oku": "Read with AI",
     "Okunan alışları doğrulanınca stoğa ekle (mal fazlası dahil)": "Add read purchases to stock once verified (free goods included)",
+    "Onaylayınca tüm ürünleri stoğa ekle": "Add all products to stock on approval",
+    "Seçiminiz bu bilgisayarda hatırlanır.": "Your choice is remembered on this computer.",
     "Ay Sonu Raporu": "Month-end report",
     "Tarih süzgecini kaldır": "Remove date filter",
     "Tüm durumlar": "All statuses",

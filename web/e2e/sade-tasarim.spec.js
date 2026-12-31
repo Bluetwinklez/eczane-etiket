@@ -82,7 +82,7 @@ test('alış faturaları: "Fatura ekle" ve "Diğer işlemler" menüleri klavyeyl
   for (const secici of ['[data-fa-dosya="fa-foto"]', '#fa-kamera', '#fa-coklu', '[data-fa-dosya="fa-xml"]', '#fa-depodan', '#fa-elle', '#fa-otomatik-stok']) {
     await expect(page.locator(`#fa-ekle ${secici}`)).toBeInViewport({ ratio: 1 });
   }
-  await expect(page.locator('#fa-otomatik-stok')).toBeChecked();
+  await expect(page.locator('#fa-otomatik-stok')).not.toBeChecked();
   await page.keyboard.press('Escape');
   await expect(page.locator('#fa-ekle > summary')).toBeFocused();
   await expect(page.locator('#fa-elle')).toBeHidden();
