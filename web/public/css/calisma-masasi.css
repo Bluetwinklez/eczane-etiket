@@ -565,4 +565,5 @@ body:has(#content .satis-ekran) .eslesme-bildirim { position: fixed; top: calc(v
 /* Telefonda dokunma hedefi */
 @media screen and (max-width: 767px) {
   .fa-satir-goster { min-height: 44px; padding-block: 11px; }
+  .kabuk .content #fa-liste-kart .fa-satir-sil { min-width: 44px; min-height: 44px; }
 }

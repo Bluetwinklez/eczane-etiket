@@ -374,7 +374,11 @@ function sekmeSayaciYaz(anahtar, sayi, sinif) {
   if (anahtar in sonSayaclar) {
     sonSayaclar[anahtar] = { sayi, sinif };
   }
-  sayacElemaniniGuncelle(document.querySelector(`[data-sekme-sayac="${anahtar}"]`), anahtar, sayi, sinif);
+  const el = document.querySelector(`[data-sekme-sayac="${anahtar}"]`);
+  const once = el?.offsetWidth;
+  sayacElemaniniGuncelle(el, anahtar, sayi, sinif);
+  // Rozet sonradan gelince sekme genişler: sığmayan sayfa "Diğer sayfalar"a geçsin
+  if (el && el.offsetWidth !== once) altSekmeTasmaPlanla();
   sayacElemaniniGuncelle(document.querySelector(`[data-tam-sayac="${anahtar}"]`), anahtar, sayi, sinif);
   const katKey = anahtar === 'ilaclar' ? 'stok' : (anahtar === 'faturalar' ? 'fatura' : '');
   if (katKey) {
