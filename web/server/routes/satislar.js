@@ -25,6 +25,7 @@ const { isletmeAyarlari } = require('./ayarlar');
 const { gtinAnahtar, kodlariCoz, seriDurumu, transferKutusu, hareketYaz } = require('../its');
 const satisOzeti = require('../satisOzeti');
 const GC = require('../geriCagirma');
+const { maliyetiTamamla } = require('../satisMaliyeti');
 
 const ODEME_TIPLERI = ['nakit', 'kredi_karti', 'sgk', 'veresiye', 'karma'];
 
@@ -240,6 +241,9 @@ router.post('/', (req, res) => {
 
   const indirim = indirimYuzdesiOku(indirim_yuzdesi);
   if (Number.isNaN(indirim)) return res.status(400).json({ error: INDIRIM_HATASI });
+  // Ekranda müşteriye söylenen tutar (kuruş), isteğe bağlı; tanımı aşağıda, odenecek ile karşılaştırıldığı yerde
+  const gosterilen = req.body.gosterilen_toplam_kurus ?? null;
+  if (gosterilen !== null && (!Number.isSafeInteger(gosterilen) || gosterilen < 0)) return res.status(400).json({ error: 'Gösterilen tutar geçersiz' });
   const { hazirlanmis, hata, kod } = sepetiHazirla(kalemler, subeId, cevrimdisiTutar !== undefined);
   if (hata) return res.status(kod).json({ error: hata });
 
@@ -412,6 +416,28 @@ router.post('/', (req, res) => {
   const sigortaTutari = sigorta ? sigorta.tutar : 0;
   const odenecek = Math.round((hesap.toplam_tutar - cekTutari - sigortaTutari) * 100) / 100;
 
+  // Ciddi uyarı, açık onay olmadan satışı durdurur. Çevrimdışı satışta kutu çoktan verildi: reddedilmez, uyarı döner.
+  const ciddi = require('../satisEtkilesimi').ciddiUyarilar(hazirlanmis.map((h) => h.ilac.id), musteri?.id ?? null);
+  const ciddiOnayli = Boolean(ciddi) && req.body.ciddi_etkilesim_onayi === true;
+  if (ciddi && !ciddiOnayli && !gerceklesmis) {
+    return res.status(409).json({
+      error: `Kayıtlı ciddi uyarı var: ${ciddi.urunMetni}. Satış için onay gerekir. Onay sorulmuyorsa uygulamayı yenileyin.`,
+      kod: 'ciddi_etkilesim', ...ciddi.uyari
+    });
+  }
+
+  // gosterilen_toplam_kurus, ekrandaki büyük "Toplam"dır: kampanya, yüzde indirimi ve kullanılan puan düşülmüş tutardan hediye
+  // çeki ve özel sigorta payı çıkınca müşteriden alınacak TL. SGK'lı satışta kurum payı ayrılmaz (ekran da ayırmaz), veresiyede
+  // borca yazılacak tutardır; karma ödemede nakit + kart toplamı, dövizde TL karşılığıdır. Ödeme dökümü eski tutara göre
+  // bölünmüş olacağından döviz ve karma denetiminden önce bakılır. Çevrimdışı satışın kendi denetimi yukarıdadır.
+  const odenecekKurus = Math.round(odenecek * 100);
+  if (gosterilen !== null && !gerceklesmis && gosterilen !== odenecekKurus) {
+    return res.status(409).json({
+      error: `Tutar değişti: ${tlMetni(gosterilen / 100)} yerine ${tlMetni(odenecek)}. Yeni tutarı onaylayıp yeniden deneyin.`,
+      kod: 'tutar_degisti', yeni_tutar_kurus: odenecekKurus
+    });
+  }
+
   // Dovizli nakit: musteri yabanci parayla oder, para ustu TL verilir
   let doviz = null;
   if (req.body.doviz && typeof req.body.doviz === 'object') {
@@ -490,6 +516,7 @@ router.post('/', (req, res) => {
 
     const satisId = satisInfo.lastInsertRowid;
     if (aktarim) db.prepare('UPDATE satislar SET yerel_aktarim_id = ?, cevrimdisi_ozet = ? WHERE id = ?').run(aktarim, sepetOzeti(req.body), satisId);
+    if (ciddiOnayli) db.prepare("UPDATE satislar SET etkilesim_onaylayan_id = ?, etkilesim_onay_tarihi = datetime('now') WHERE id = ?").run(req.user.id, satisId);
     const insertKalem = db.prepare(
       `INSERT INTO satis_kalemleri (satis_id, ilac_id, ilac_adi, adet, birim_fiyat, alis_fiyati, ara_toplam, kalem_indirimi, kampanya_id, kampanya_adi, satista_receteli, kamu_fiyati)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT kamu_fiyati FROM ilac_bilgi WHERE ilac_id = ?))`
@@ -518,6 +545,10 @@ router.post('/', (req, res) => {
     const oneriYaz = db.prepare('UPDATE satis_kalemleri SET oneri = 1 WHERE id = ?');
 
     const geriCagirmaUyarilari = [...karekodUyarilari];
+    if (ciddi && !ciddiOnayli) {
+      geriCagirmaUyarilari.push({ tur: 'ciddi_etkilesim', ilac_id: null, ad: ciddi.urunMetni, parti_no: null,
+        mesaj: `Kayıtlı ciddi uyarı var: ${ciddi.urunMetni}. Satış bağlantı yokken onay sorulmadan yapılmış.` });
+    }
     hesap.kalemler.forEach((k, idx) => {
       const { ilac, adet } = k;
       const kalemInfo = insertKalem.run(
@@ -546,6 +577,7 @@ router.post('/', (req, res) => {
       for (const d of cikis.dagilim) {
         insertKalemParti.run(kalemInfo.lastInsertRowid, d.parti_id, d.adet);
       }
+      maliyetiTamamla(kalemInfo.lastInsertRowid, ilac, adet, cikis.dagilim);
       if (dus) insertHareket.run(ilac.id, subeId, dus, `Satış #${satisId}`);
       if (dus < adet) {
         geriCagirmaUyarilari.push({ tur: 'stok_kaydi', ilac_id: ilac.id, ad: ilac.ad, parti_no: null,

@@ -5,6 +5,7 @@ const { yerelGun, gecerliGun, saatFarki } = require('../zaman');
 // https://medeczane.sgk.gov.tr/eczane/EczaneStokWebServisleri.pdf
 const { db, ayarOku, ayarYaz } = require('../db');
 const GC = require('../geriCagirma');
+const { maliyetiTamamla } = require('../satisMaliyeti');
 const { arkaIs, bakimda } = require('../yazmaKilidi');
 const { gtinAnahtar, hareketYaz } = require('../its');
 const { iptalsizSatis } = require('../satisIptali');
@@ -421,6 +422,7 @@ function aktar(subeId, kullaniciId, veri, karar = null) {
           for (const d of cikis.dagilim) {
             db.prepare('INSERT INTO satis_kalemi_partileri (satis_kalem_id, parti_id, adet) VALUES (?, ?, ?)').run(kalemId, d.parti_id, d.adet);
           }
+          maliyetiTamamla(kalemId, k.ilac, k.adet, cikis.dagilim);
           if (dus) db.prepare(`INSERT INTO stok_hareketleri (ilac_id, sube_id, tip, adet, aciklama) VALUES (?, ?, 'cikis', ?, ?)`).run(k.ilac.id, subeId, dus, `Satış #${satisId}`);
         }
         // Medula'da okutulan karekodlar defterimize islenir (ITS bildirimini Medula yapti)
