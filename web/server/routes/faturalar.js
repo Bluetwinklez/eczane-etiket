@@ -1126,14 +1126,19 @@ async function okut(app, id, { otomatikStok = false, onayId = null, kullaniciId 
     }
     // Doğrudan gönderimde yerel okuma henüz yapılmadı: internet, anahtar ya da kredi sorununda bilgisayar kendisi okur
     if (dogrudan && yerelYedekUygunMu(okunacak)) {
+      let okundu = false;
       try {
-        if (await yerelYedekOku(app, id, `${yzCevapladi ? '' : 'Yapay zekâ okuyamadı: '}${mesaj}`, { otomatikStok, kullaniciId: isleyen })) {
-          await require('../push').pushGonder('fatura', { sube: f.sube_id, kullanici: f.kullanici_id, kayit: f.id }).catch(() => {});
-        }
+        okundu = await yerelYedekOku(app, id, `${yzCevapladi ? '' : 'Yapay zekâ okuyamadı: '}${mesaj}`, { otomatikStok, kullaniciId: isleyen });
+        if (okundu) await require('../push').pushGonder('fatura', { sube: f.sube_id, kullanici: f.kullanici_id, kayit: f.id }).catch(() => {});
       } catch (hata) {
         console.error('Fatura yerel yedek okunamadi', id, hata.code || '');
       }
-      if (faturaGetir(id, f.sube_id)?.durum !== 'okunuyor' || yerelOkumaMi(faturaGetir(id, f.sube_id))) return;
+      const sonHali = faturaGetir(id, f.sube_id);
+      if (sonHali?.durum !== 'okunuyor' || yerelOkumaMi(sonHali)) {
+        // Bilgisayar da okuyamadıysa fatura elle girilmeyi bekler; gönderen kişi bunu bildirimden öğrenir
+        if (!okundu && sonHali) await require('../push').pushGonder('fatura_hata', { sube: f.sube_id, kullanici: f.kullanici_id, kayit: f.id }).catch(() => {});
+        return;
+      }
     }
     basligiYaz(id, {}, { durum: 'hata', hata: mesaj });
     await require('../push').pushGonder('fatura_hata', { sube: f.sube_id, kullanici: f.kullanici_id, kayit: f.id }).catch(() => {});
