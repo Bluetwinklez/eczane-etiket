@@ -78,7 +78,7 @@ function ortam(t, saglayici = 'anthropic') {
   const dbModul = { db, ayarOku: (ad) => (/^asistan_(?:serbest|kucuk)/.test(ad) ? JSON.stringify({ acik: false, mod: 'sor' }) : null), ayarYaz: cagrilamaz, verifyPassword: cagrilamaz };
   const auth = modul('auth.js', { './db': dbModul });
   const maske = modul('kisiselVeriMaske.js', { './db': dbModul });
-  const zaman = { yerelGun: (fark = 0) => new Date(Date.UTC(2026, 11, 11 + fark)).toISOString().slice(0, 10), sqlSaatFarki: () => '+0 hours' };
+  const zaman = { sqlYerelGun: (alan) => `date(${alan}, '+3 hours')`, yerelGun: (fark = 0) => new Date(Date.UTC(2026, 11, 11 + fark)).toISOString().slice(0, 10), sqlSaatFarki: () => '+0 hours' };
   class APIError extends Error {}
   class AuthenticationError extends APIError {}
   class PermissionDeniedError extends APIError {}
