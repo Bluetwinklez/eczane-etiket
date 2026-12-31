@@ -155,12 +155,12 @@ const EK_KISALTMA = { efervesan: 'efer', kapsul: 'kps', surup: 'surub|srp|sur', 
 const UYGULAMA_YERI = [['goz', /\b(?:goz|oftalmik)\b/], ['kulak', /\b(?:kulak|otik)\b/], ['burun', /\b(?:burun|nazal)\b/]];
 // Ürünü değiştiren ekler. Depo kısaltırken eki düşürebilir ama uydurmaz: satırda olup kartta olmayan ek başka üründür
 const EKLER = [
-  ['uzun', /\b(?:sr|xr|mr|cr|er|ret|retard|salimli|salinimli)\b/], ['cocuk', /\b(?:ped|pediatrik|cocuk|junior)\b/], ['plus', /\bplus\b/], ['forte', /\bforte?\b/],
+  ['uzun', /(?<!\bped[. ]\s*)\b(?:sr|xr|mr|cr|er|ret|retard|uzatilmis|salimli|salinimli)\b/], ['cocuk', /\b(?:ped|pediy?atrik|cocuk|junior)\b/], ['plus', /\bplus\b/], ['forte', /\bforte?\b/],
   ['duo', /\bduo\b/], ['cold', /\bcold\b/], ...['b', 'c', 'd', 'h'].map((h) => [h, new RegExp(`(?<![('])\\b${h}\\b(?![)'])`)])
 ];
 const MALZEME = /\b(?:sargi|bandaj|bez|bezi|gazli|maske|eldiven|pamuk|biberon|emzik|corap|sampuan|sabun|sonda|termometre)\b|\d\s*(?:cm|mm)\b/;
 const GENEL_SOZCUK = new Set(('goz burun kulak agiz oral deri cilt cozelti cozeltisi steril enjektabl enjeksiyonluk kullanima hazir iceren icin yetiskin cocuk bebek '
-  + 'sr xr mr cr er ret retard uzatilmis kontrollu salimli salinimli ped pediatrik junior plus fort forte duo cold '
+  + 'sr xr mr cr er ret retard uzatilmis kontrollu salimli salinimli ped pediatrik pediyatrik junior plus fort forte duo cold '
   + 'vitamin blister sise tup tub yumusak sert kaplama gr cm mm iu mcg doz im iv sc koli karton paket ile ve tek adedi').split(' '));
 const FORM_EKLI = new RegExp(`^(?:${FORM_DESENI}|${Object.values(EK_KISALTMA).join('|')})(?:i|u|si|su|ler|lar|leri|lari)?$`);
 
@@ -169,6 +169,7 @@ const IKI_CARPAN = new RegExp(`(?<![\\d.,])(\\d{1,3})\\s*x\\s*(\\d{1,3})(?=\\s*(
 const adDuzelt = (ad) => trFold(ad).replace(/[’`´]/g, "'").replace(/\b(\d{1,4}\s*'?\s*l[iu]k?\s*(?:koli|karton|paket)|(?:koli|karton)\s*[(/x*-]?\s*\d{1,4}\s*(?:'?\s*l[iu]|adet|ad|kutu)?)(?![a-z0-9])/g, ' ')
   .replace(/(?<=\d)o+/g, (o) => '0'.repeat(o.length)).replace(/\bs(?=\d)/g, '5').replace(/\b[il](?=\d)/g, '1')
   .replace(/(?<=[a-z])0(?=[a-z])/g, 'o').replace(/(?<=[a-z])1(?=[a-z])(?!(?:g|gr|mg|ml|cm|mm|iu)\b)/g, 'i')
+  .replace(/(?<=\d)\s*(?:u|unite)\s*\/\s*(?=\d*\s*ml\b)/g, ' iu/')
   .replace(/\b([1-9]\d{0,2})\.(\d{3})(?=\s*(?:mg|iu|ui)\b)/g, '$1$2').replace(/\b1\s*(?:adet|ad)\b/g, ' ')
   .replace(IKI_CARPAN, (_, a, b) => String(a * b)); // "2X10 TB" = 20
 
@@ -190,15 +191,25 @@ function adParcalari(ad) {
     const toplam = parcalar.reduce((t, n) => t + n, 0);
     if (payda) p.oran.push({ n: yaz(toplam), birim: 'mg/ml', yogunluk: toplam / sayi(payda) });
   }
+  // "100/25 MCG": mikrogramlı birleşik doz (inhaler)
+  for (const [, x] of m.matchAll(/(?<![\d.,/])((?:\d+(?:[.,]\d+)?\s*[/+]\s*)+\d+(?:[.,]\d+)?)\s*(?:mcg|mikrogram)\b/g)) {
+    for (const n of x.match(/\d+(?:[.,]\d+)?/g)) p.mg.add(yaz(sayi(n) / 1000));
+  }
   // "5/160 FTB": birimi yazılmamış birleşik doz
   const birimsiz = p.mg.size ? null : m.match(/(?<![\d.,/])\d+(?:[.,]\d+)?(?:\/\d+(?:[.,]\d+)?)+(?!\s*(?:ml|g|gr|cm|mm|iu|doz)\b)(?![\d.,/])/)?.[0];
   p.birimsiz = new Set((birimsiz?.split('/') || []).map((n) => yaz(sayi(n))));
   const bolu = new Set([...m.matchAll(/\/\s*(\d+(?:[.,]\d+)?)\s*ml\b/g)].map((x) => yaz(sayi(x[1]))));
+  // "250 MG/5 ML ... 5 ML": paydadaki 5 ml ambalaj değildir, ayrıca yazan 5 ml ambalajdır
+  const paydasiz = m.replace(/\/\s*\d+(?:[.,]\d+)?\s*ml\b/g, ' ');
+  for (const [, n] of paydasiz.matchAll(/(?<![\d.,])(\d+(?:[.,]\d+)?)\s*ml\b/g)) bolu.delete(yaz(sayi(n)));
   for (const a of o.ambalaj) {
     const [, n, b] = /^([\d.]+)(ml|g)?$/.exec(a);
     if (b !== 'ml' || !bolu.has(n)) p[b || 'adet'].add(n);
   }
   for (const [, n] of m.matchAll(/(?<![\d.,])(\d{2,4})\s*doz\b/g)) p.puf.add(yaz(n)); // "200 DOZ": spreyin ambalajı
+  // Bezin bedeni, mamanın evresi: aynı adın başka numarası başka üründür
+  const no = m.match(/\b(\d)\s*(?:beden|numara|no)\b/) || (/\b(?:mama|mamasi|devam sutu|bebek sutu)\b/.test(m) && m.match(/(?<![\d.,/-])\b([1-4])\b(?!\s*(?:[.,/x-]\s*\d|kg|g|gr|ml|ay|yas|adet|ad|lu|li)\b)/));
+  p.no = new Set(no ? [no[1]] : []);
   p.sayilar = new Set((m.match(/\d+(?:[.,]\d+)?/g) || []).map((n) => yaz(sayi(n))));
   p.form = new Set(FORMLAR.flatMap(([f, desen]) => {
     const grup = f in FORM_GRUBU ? FORM_GRUBU[f] : f;
@@ -224,8 +235,10 @@ function dozCelisiyor(a, b) {
   const [x, y] = [mg(a, b), mg(b, a)];
   // Tek etkenli ürün ile birleşik ürün aynı değildir; "1000 MG" yazılan 875/125 toplamdır
   if (x.size && y.size && !ESIT([...x].sort(), [...y].sort()) && topla(x) !== topla(y)) return true;
-  const birlesik = (k, y) => k.birimsiz.size > 0 && y.size > 1 && !ESIT([...k.birimsiz].sort(), [...y].sort());
+  const birlesik = (k, y) => k.birimsiz.size > 0 && y.size > 1 && !ESIT([...k.birimsiz].sort(), [...y].sort())
+    && !ESIT([...k.birimsiz].map((n) => yaz(n / 1000)).sort(), [...y].sort());
   if (birlesik(a, y) || birlesik(b, x)) return true;
+  if (a.birimsiz.size > 1 && b.birimsiz.size > 1 && !ESIT([...a.birimsiz].sort(), [...b.birimsiz].sort())) return true; // "100/25 MCG"
   if (a.oran.length && b.oran.length) {
     return a.oran.some((o) => b.oran.some((q) => q.birim === o.birim)) && !a.oran.some((o) => b.oran.some((q) => q.birim === o.birim && yaz(q.yogunluk) === yaz(o.yogunluk)));
   }
@@ -234,7 +247,7 @@ function dozCelisiyor(a, b) {
   return (x.size > 0 && b.oran.length > 0 && !oranli(x, a, b)) || (y.size > 0 && a.oran.length > 0 && !oranli(y, b, a));
 }
 function ambalajCelisiyor(a, b) {
-  if (ayrik(a.ml, b.ml) || ayrik(a.g, b.g) || ayrik(a.puf, b.puf)) return true;
+  if (ayrik(a.ml, b.ml) || ayrik(a.g, b.g) || ayrik(a.puf, b.puf) || ayrik(a.no, b.no)) return true;
   // "DNM 500 TB 20": birimi yazılmamış doz, formun önünde durduğu için adet sanılır; adet kalan yalın sayıdır (1-4 sıra no ya da "D3" olabilir)
   const adet = (x, y) => {
     const kalan = [...x.adet].filter((n) => x.mg.size || !y.mg.has(n));

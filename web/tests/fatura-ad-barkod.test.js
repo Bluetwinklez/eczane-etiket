@@ -44,11 +44,23 @@ const UYAR = [
   ['DENEME D3 50.000 IU AMP', 'DENEME D3 50000 IU 1 AMPUL'],
   ['DENEME SARGI BZ 10CM', 'DENEME SARGI BEZİ 10 CM X 5 M'],
   ['MODELON INH 100MCG 200 DOZ', 'MODELON 100 MCG/DOZ İNHALER 200 DOZ'],
+  ['DENEME 15MG/5ML 120ML PED.SR', 'DENEME 15 MG/5 ML 120 ML PEDİATRİK ŞURUP'],
+  ['DENEME 125 MG/5 ML PEDIATRIK SUSP 100 ML', 'DENEME 125MG/5ML PEDİYATRİK SÜSPANSİYON 100ML'],
+  ['DENEME 100U/ML KALEM 3 ML', 'DENEME 100 IU/ML KALEM 3 ML'],
+  ['DENEME 250/50 DISK 60 DOZ', 'DENEME 250/50 MCG DISKUS 60 DOZ'],
+  ['DENEME 160/4,5 MCG 120 DOZ', 'DENEME 160/4.5 MCG İNHALER 120 DOZ'],
+  ['DENEME 250 MG/5 ML 5 ML AMP', 'DENEME 250MG/5ML 5 AMPUL'],
+  ['DENEME 1 BEBEK MAMASI 400 G', 'DENEME 1 MAMA 400 G'],
   ['ABC DENEME SAMPUAN 200ML', 'DENEME ŞAMPUAN 200 ML']
 ];
 const CELISIR = [
   // Başka ürün
   ['DENEME 500 MG 20 TABLET', 'MODELON 500 MG 20 TABLET', 'ad'],
+  ['DENEME 100/25MCG 120 DOZ INH', 'DENEME 250/25 MCG 120 DOZ İNHALER', 'doz'],
+  ['DENEME 100 U/ML INSULIN KALEMI 3 ML', 'DENEME 200 U/ML İNSÜLİN KALEMİ 3 ML', 'doz'],
+  ['DENEME 250 MG/5 ML COZELTI 10 ML', 'DENEME 250 MG/5 ML ÇÖZELTİ 5 ML', 'ambalaj'],
+  ['DENEME 1 DEVAM SUTU 800 G', 'DENEME 2 DEVAM SÜTÜ 800 G', 'ambalaj'],
+  ['DENEME 3 BEDEN 32 AD BEB.BEZI', 'DENEME BEBEK BEZİ 4 BEDEN 32 ADET', 'ambalaj'],
   ['MDL TB 500 MG 20', TABLET, 'ad'],
   ['NOVATEST GOZ DAMLASI 5 ML', 'MODELON GÖZ DAMLASI 5 ML', 'ad'],
   ['DENEME TABLET 500 MG 20 TB', 'DENEME SARGI BEZİ 10 CM', 'form'],
@@ -153,7 +165,7 @@ test('ikinci tablo: sıradan yazımlar geçer, başka ürün bekler', () => {
   for (const [satir, urun] of CELISIR_2) assert.notDeepEqual(adCeliskisi(satir, urun), [], `${satir} / ${urun}`);
 });
 test('depo eki düşürebilir ama uydurmaz: ek yalnız kartta varsa sorulmaz, yalnız satırda varsa sorulur', () => {
-  for (const [uzun, kisa] of [['MODELON SR 100 MG 30 TB', 'MODELON 100 MG 30 TABLET'], ['MODELON FORT 100 MG', 'MODELON 100 MG TABLET'], ['MODELON 600 MG 20 EFF TB', 'MODELON 600 MG 20 TABLET']]) {
+  for (const [uzun, kisa] of [['MODELON SR 100 MG 30 TB', 'MODELON 100 MG 30 TABLET'], ['MODELON 20MG 30 UZATILMIS SAL.TB', 'MODELON 20 MG 30 FİLM TABLET'], ['MODELON FORT 100 MG', 'MODELON 100 MG TABLET'], ['MODELON 600 MG 20 EFF TB', 'MODELON 600 MG 20 TABLET']]) {
     assert.notDeepEqual(adCeliskisi(uzun, kisa), [], uzun);
     assert.deepEqual(adCeliskisi(kisa, uzun), [], uzun);
   }
