@@ -1876,7 +1876,7 @@
     (Array.isArray(k.uyari_bayraklari) ? k.uyari_bayraklari : [])
       .filter((b) => b.kod !== 'katalog_yok' && !(b.kod === 'fiyat_farki' && degisimRozeti(k)))
       .slice(0, 3)
-      .map((b) => `<span class="badge ${b.seviye === 'dusuk' ? 'danger' : 'warn'} fa-bayrak" title="${UI.esc(b.metin)}">${UI.esc(BAYRAK_ETIKET[b.kod] || 'Kontrol edin')}</span>`)
+      .map((b) => `<span class="badge ${b.seviye === 'dusuk' ? 'danger' : 'warn'} fa-bayrak" data-kod="${UI.esc(b.kod)}" title="${UI.esc(b.metin)}">${UI.esc(BAYRAK_ETIKET[b.kod] || 'Kontrol edin')}</span>`)
       .join('');
   // e-Fatura birim kodu ekranda adıyla görünür; dokunulmazsa kayda faturadaki kod gider
   const BIRIM_ADI = { NIU: 'ADET', C62: 'ADET', PCE: 'ADET', EA: 'ADET', BX: 'KUTU', CT: 'KOLİ' };
@@ -1934,12 +1934,17 @@
           <button type="button" class="secondary" data-urun-sec="${s.sira}">${s.oneriler.length ? 'Başka ürün' : 'Ürün seç'}</button></div>${
       // Dozu, formu ya da ambalajı farklı adaylar tek tıkla bağlanmaz; neden farklı sayıldıkları yazılır
       (s.farkli_adaylar || []).map((o) => `<small class="form-ipucu fa-farkli-aday">${UI.esc(o.ad)}: ${UI.esc(o.gerekce || '')}</small>`).join('')}</li>`).join('') + (m.kalan ? `<li class="form-ipucu">+${m.kalan} satır daha</li>` : '');
+    // Uzun listede satırlar kapalı durur: aynı satırlar tabloda işaretli, sayısı başlıkta yazılıdır
+    const satirSayisi = (m) => (m.satirlar?.length || 0) + (m.kalan || 0);
+    const baglanacakListesi = (m) => (satirSayisi(m) > 3
+      ? `<li><details><summary>${WebDil.t('Satırları göster')} (${satirSayisi(m)})</summary><ul>${baglanacak(m)}</ul></details></li>` : baglanacak(m));
     const madde = (m) => `<li class="fa-kontrol-madde"><label>
         <input type="checkbox" data-kontrol="${UI.esc(m.kod)}" ${kilitli ? 'disabled' : ''} />
         <b>${UI.esc(m.sorun_baslik || m.baslik)}${m.kod === 'fiyat' ? ' (KDV dahil)' : ''}</b></label>
-        <ul>${m.kod === 'katalog' && m.satirlar?.length && !kilitli ? baglanacak(m) : cumleler(m)}</ul></li>`;
+        <ul>${m.kod === 'katalog' && m.satirlar?.length && !kilitli ? baglanacakListesi(m) : cumleler(m)}</ul></li>`;
     const sorunlular = maddeler.filter((m) => m.sorun);
     const sorunluHtml = sorunlular.map(madde).join('');
+    const sorunluSatir = sorunlular.reduce((t, m) => t + satirSayisi(m), 0);
     const tamam = maddeler.filter((m) => !m.sorun && !m.bilgi);
     const tamamHtml = tamam.map((m) => `<li class="form-ipucu"><label><input type="checkbox" data-kontrol="${UI.esc(m.kod)}" checked disabled /> ${UI.esc(m.baslik)}</label></li>`).join('');
     const ekler = [...maddeler.filter((m) => !m.sorun && m.bilgi).flatMap((m) => [m.bilgi, ...(m.detay || [])]).map((metin) => ({ metin })), ...kurallar.filter((x) => !x.madde).map((x) => ({ metin: x.gerekce, satir: x.satir })), ...uyarilar.map((u) => ({ metin: u }))]
@@ -1947,10 +1952,10 @@
     const alanBul = (metin) => /^Vade/.test(metin) ? 'vade_tarihi' : /^KDV hariç/.test(metin) ? 'kdv_haric' : '';
     // Onaylı ya da kilitli faturada yapılacak iş kalmadığı için "gözden geçirilecek" denmez
     const ozet = sorunlular.length ? onayli ? `<span class="badge ok">${WebDil.t('{n} madde onayda gözden geçirildi', { n: sorunlular.length })}</span>`
-      : kilitli ? `<span class="badge muted">${WebDil.t('{n} maddede uyarı var', { n: sorunlular.length })}</span>` : `<span class="badge warn">${sorunlular.length} madde gözden geçirilecek</span>`
-      : maddeler.some((m) => m.bilgi) ? '<span class="badge muted">Bilgi notu var</span>' : '<span class="badge ok">Sorun bulunmadı</span>';
+      : kilitli ? `<span class="badge muted">${WebDil.t('{n} maddede uyarı var', { n: sorunlular.length })}</span>` : `<span class="badge warn">${sorunlular.length} konu gözden geçirilecek${sorunluSatir ? ` · ${sorunluSatir} satır` : ''}</span>`
+      : maddeler.some((m) => m.bilgi) ? '<span class="badge muted">Bilgi notu var</span>' : `<span class="badge ok">${onaylandi || kilitli ? 'Sorun bulunmadı' : WebDil.t('Onaya engel yok')}</span>`;
     return `<div class="fa-kontrol-baslik"><b>${onaylandi ? 'Kontrol listesi' : 'Onaydan önce kontrol listesi'}</b> ${ozet}<span class="badge warn fa-kontrol-eski" hidden>Kaydedince yeniden denetlenecek</span></div>
-      ${sorunlular.length && !kilitli && !onayli ? '<small class="form-ipucu">Belgeyle karşılaştırdığınız maddeyi işaretleyin; hepsi işaretlenince onay düğmesi açılır.</small>' : ''}
+      ${sorunlular.length && !kilitli && !onayli ? '<small class="form-ipucu">Belgeyle karşılaştırıp işaretleyin; hepsi işaretlenince onay düğmesi açılır.</small>' : ''}
       <div id="fa-kurallar" class="fa-kurallar">
         ${sorunluHtml ? `<ul>${sorunluHtml}</ul>` : ''}
         ${ekler.length ? `<b class="fa-kontrol-ara">Kontrol edin</b><ul>${ekler.map((x) => `<li>${git(x.metin, x.satir ?? satirBul(x.metin), alanBul(x.metin))}</li>`).join('')}</ul>` : ''}
@@ -2255,7 +2260,7 @@
             </div>
           </div>
           <div class="fa-onizleme-alan" role="region" tabindex="0" aria-label="Seçili fatura sayfası önizlemesi"><${sayfalar.length === 1 ? 'button type="button" data-sayfa="1" aria-label="Fatura sayfasını tam ekran aç"' : 'div'} class="fa-onizleme-kutu"><img src="${sayfalar[0]}" alt="Fatura sayfa 1" draggable="false" /><span class="fa-vurgu-katman" aria-hidden="true" hidden><span class="fa-vurgu-kutu"></span></span></${sayfalar.length === 1 ? 'button' : 'div'}></div>
-          <p class="fa-kaynak-bilgi form-ipucu" id="fa-kaynak-bilgi" aria-live="polite">Tablodaki ya da başlıktaki bir alana tıklayınca kaynağı ve belgedeki satırı burada görünür.</p>
+          <p class="fa-kaynak-bilgi form-ipucu" id="fa-kaynak-bilgi" aria-live="polite">Bir alana tıklayın; belgedeki yeri burada gösterilir.</p>
           ${sayfalar.length > 1 ? `<div class="fa-onizleme-kucukler" role="group" aria-label="Fatura sayfaları">${sayfalar.map((u, i) => `<button type="button" class="fa-sayfa-resim secondary${i === 0 ? ' aktif' : ''}" data-sayfa="${i + 1}" aria-label="Sayfa ${i + 1}" aria-pressed="${i === 0 ? 'true' : 'false'}" title="Sayfa ${i + 1}">${sayfalar.length <= 10 ? `<img src="${u}" alt="" loading="lazy" decoding="async" /><span class="fa-sayfa-no">${i + 1}</span>` : i + 1}</button>`).join('')}</div>` : ''}
         </div>` : ''}
         ${kilitli ? `<div class="card" id="fa-odeme-kilitli"><label for="fa-odeme-sekli-sec">Ödeme şekli</label>
@@ -2393,6 +2398,18 @@
         }
       }));
     }
+    // Dar ekranda tablo yana kaydığı için sticky başlık sayfayı izlemez: başlık üst menünün altına indirilir
+    const kalemTablosu = container.querySelector('#fa-kalemler');
+    if (kalemTablosu) {
+      const baslikIndir = () => {
+        if (!kalemTablosu.isConnected) return window.removeEventListener('scroll', baslikIndir);
+        const nav = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--ez-nav-yukseklik')) || 0;
+        const { top, height } = kalemTablosu.getBoundingClientRect();
+        kalemTablosu.style.setProperty('--fa-baslik-kay', `${Math.round(Math.max(0, Math.min(nav - top, height - 2 * kalemTablosu.tHead.offsetHeight)))}px`);
+      };
+      window.addEventListener('scroll', baslikIndir, { passive: true });
+      new ResizeObserver(baslikIndir).observe(container); // pencere ya da içerik boyu değişince kaydırma olmadan da yeri değişir
+    }
     // Yan onizleme: secili sayfa degistirme, 90 derece dondurme, yakinlastirma ve secili sayfayi tam ekranda acma (formu bozmadan)
     const onizlemeKart = container.querySelector('.fa-onizleme-kart');
     // Alan vurgusu (Paket 21): seçili hücrenin kaynağındaki satır kutusu önizlemede çizilir
@@ -2431,7 +2448,8 @@
         const yan = onizleme.aci % 180 !== 0;
         const ew = yan ? gh : gw;
         const eh = yan ? gw : gh;
-        const sigma = Math.min((alan.clientWidth - 16) / ew, (alan.clientHeight - 16) / eh, 2);
+        // Dik sayfa alanın genişliğine oturur ve aşağı kayar: bütün sayfa sığdırılırsa yazılar okunmaz
+        const sigma = Math.min((alan.clientWidth - 16) / ew, yan ? (alan.clientHeight - 16) / eh : 2, 2);
         const o = Math.max(0.05, sigma) * onizleme.olcek;
         kutu.style.width = `${Math.round(ew * o)}px`;
         kutu.style.height = `${Math.round(eh * o)}px`;
@@ -2607,6 +2625,14 @@
         el.classList.add(`fa-hucre-${h.seviye}`);
         el.dataset.hata = el.dataset.hata ? `${el.dataset.hata}; ${h.mesaj}` : h.mesaj;
       }
+      // Düzeltilen barkodun eski rozeti kaydetmeyi beklemeden kalkar; barkod yine hatalıysa durur
+      satirlar.forEach((tr) => {
+        const barkod = deger(tr, 'barkod');
+        const eksik = tr.querySelector('[data-kod=barkod_eksik]');
+        const hatali = tr.querySelector('[data-kod=barkod_kontrol_hatali]');
+        if (eksik) eksik.hidden = /^\d{8,14}$/.test(barkod.value.trim());
+        if (hatali) hatali.hidden = !barkod.dataset.hata;
+      });
       // Elle yazılan tutar miktar × fiyatla uyuşmuyorsa fark satırda yazıyla da görünür
       satirlar.forEach((tr) => {
         const el = deger(tr, 'tutar');
@@ -2628,6 +2654,10 @@
         s.className = sinif;
       };
       const adet = (n) => n.toLocaleString('tr-TR', { maximumFractionDigits: 2 });
+      const satirlar = tabloDurumu();
+      // Belge indirimi düşüldüyse iki toplamın neden farklı olduğu yazılır
+      const satirToplami = satirlar.reduce((t, s) => t + (Number(s.tutar) || 0) + (Number(s.kdv_tutari) || 0), 0);
+      if (!o.haric && Math.abs(satirToplami - o.hesaplanan) > 0.005) form.querySelector('#fa-ozet').textContent = WebDil.t('Satır toplamı {satir} · indirim ve KDV etkisi {etki} · ödenecek {odenecek}', { satir: formParasi(satirToplami), etki: formParasi(o.hesaplanan - satirToplami), odenecek: formParasi(o.hesaplanan) });
       yaz('faturada', `Faturada yazan: ${o.faturada === null ? 'okunmadı' : formParasi(o.faturada)}`);
       yaz('hesaplanan', `Hesaplanan: ${formParasi(o.hesaplanan)}`);
       const tutarsiz = satirlarEl().filter((tr) => !tr.querySelector('.fa-tutar-fark').hidden).length;
@@ -2637,11 +2667,15 @@
       yaz('tutarsiz', farkYerine ? '' : satirUyarisi, satirUyarisi && !farkYerine ? 'badge danger' : '');
       if (farkYerine) yaz('fark', satirUyarisi, 'badge danger');
       else yaz('fark', o.fark === null ? 'Fark: hesaplanamadı' : o.fark === 0 ? 'Fark yok' : `Fark: ${formParasi(o.fark)}`, `badge ${o.fark === null ? 'warn' : o.fark === 0 ? 'ok' : 'danger'}`);
-      yaz('kontrol', `Kontrol bekleyen alan: ${o.kontrol}`, `badge ${o.kontrol ? 'warn' : 'ok'}`);
+      yaz('kontrol', `Bakılacak alan: ${o.kontrol}`, `badge ${o.kontrol ? 'warn' : 'ok'}`);
       // Onaylı faturada bekleyen iş yoktur; onay geri alınırsa rozet yine görünür
       sabitKutu.querySelector('[data-t=kontrol]').hidden = f.durum === 'onaylandi';
       yaz('eslesmeyen', `Eşleşmeyen ürün: ${o.eslesmeyen}`, `badge ${o.eslesmeyen ? 'warn' : 'ok'}`);
-      yaz('adet', `Toplam adet: ${adet(o.adet)}${o.mf ? ` + ${adet(o.mf)} MF` : ''} (${o.urun} ürün)`);
+      // Koli ile kutu tek sayıda toplanmaz
+      const birimler = new Map();
+      for (const s of satirlar) if (Number(s.miktar)) birimler.set(birimAdi(s.birim) || '', (birimler.get(birimAdi(s.birim) || '') || 0) + Number(s.miktar));
+      const miktar = birimler.size > 1 ? [...birimler].map(([b, n]) => `${adet(n)} ${b || WebDil.t('birimsiz')}`).join(' + ') : adet(o.adet);
+      yaz('adet', `Toplam adet: ${miktar}${o.mf ? ` + ${adet(o.mf)} MF` : ''} (${o.urun} ürün)`);
       sabitKutu.dataset.fark = o.fark === null ? '' : String(o.fark);
       form.querySelector('.fa-tablo-araclar h4').textContent = `Kalemler (${satirlarEl().length})`;
     };
@@ -2717,7 +2751,20 @@
       const degisti = kaydedilmemisVar();
       eski.hidden = !degisti;
       for (const rozet of eski.parentElement.querySelectorAll('.badge')) if (rozet !== eski) rozet.hidden = degisti;
+      bekleyeniYaz();
     };
+    // Kaydetme çubuğu onayı neyin beklettiğini adıyla söyler. Değişiklik varken liste eskidir: önce kaydedilir.
+    function bekleyeniYaz() {
+      const bekleyen = form.querySelector('#fa-onay-bekleyen');
+      const kutular = kilitli ? [] : [...container.querySelectorAll('#fa-kontrol [data-kontrol]:not(:checked)')];
+      const eski = container.querySelector('#fa-kontrol .fa-kontrol-eski')?.hidden === false;
+      bekleyen.hidden = !kutular.length;
+      bekleyen.dataset.eski = eski ? '1' : '';
+      if (!kutular.length) return;
+      const ad = kutular[0].closest('label').querySelector('b').textContent;
+      bekleyen.innerHTML = eski ? UI.esc(WebDil.t('Önce Kaydet: yeniden denetlenecek'))
+        : `${UI.esc(WebDil.t('Onay için {n} konu kaldı', { n: kutular.length }))}<span class="fa-bekleyen-ad">: ${UI.esc(ad)}${kutular.length > 1 ? '…' : ''}</span>`;
+    }
     const gecmiseYaz = () => {
       kontrolEskisi();
       if (!gecmis) return;
@@ -3359,9 +3406,7 @@
       if (!kontrolKutu || kilitli) return;
       const eksik = [...kontrolKutu.querySelectorAll('[data-kontrol]:not(:checked)')].length;
       onayDugmesi.disabled = kaydediliyor || eksik > 0;
-      const bekleyen = form.querySelector('#fa-onay-bekleyen');
-      bekleyen.hidden = !eksik;
-      bekleyen.textContent = `Önce ${eksik} maddeyi kontrol edin`;
+      bekleyeniYaz();
       onayDugmesi.title = eksik ? 'Önce kontrol listesindeki sorunlu maddeleri işaretleyin' : '';
     };
     // Birleşik kontrol kuralları (Paket 19): seviye, grup, kural kodu ve gerekçe; satıra bağlı kuralda satıra gidilir.
@@ -3497,7 +3542,7 @@
     });
     if (kontrolKutu) {
       kontrolKutu.addEventListener('change', onayDurumu);
-      form.querySelector('#fa-onay-bekleyen').addEventListener('click', () => kontrolKutu.querySelector('[data-kontrol]:not(:checked)')?.focus());
+      form.querySelector('#fa-onay-bekleyen').addEventListener('click', (e) => (e.currentTarget.dataset.eski ? form.querySelector('button[type=submit]:not([data-onay])') : kontrolKutu.querySelector('[data-kontrol]:not(:checked)'))?.focus());
       kontrolKutu.addEventListener('click', UI.kilitli(async (e) => {
         const git = e.target.closest('.fa-satira-git');
         if (git) return git.dataset.satir ? satiraGit(git.dataset.satir) : alanaGit(git.dataset.alan);

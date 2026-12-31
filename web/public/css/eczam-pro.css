@@ -3135,6 +3135,12 @@ body:has(.satis-ekran) > .kabuk ~ #asistan-pencere { bottom: 2px; }
   }
 }
 
+/* Alçak pencerede ödeme yöntemleri panelin en üstünde durur: kaydırmadan görünür */
+@media (min-width: 961px) and (max-height: 700px) {
+  .odeme-govde > :has(> .odeme-secenekleri) { order: -1; }
+  .odeme-govde > :has(> .odeme-secenekleri) > .satis-kart-alt { display: none !important; }
+}
+
 /* Daha dar pencerede tahsilat alta iner; toplam ve tamamla düğmesi kısayol çubuğunun üstünde sabit kalır. */
 @media (max-width: 960px) {
   .satis-izgara {

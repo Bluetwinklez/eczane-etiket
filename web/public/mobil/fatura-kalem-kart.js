@@ -2,11 +2,11 @@
   'use strict';
 
   function kart(kalem, { esc, ondalik, para, tarih, duzenlenebilir = false, belgeSayfasi, eslesme = '' }) {
-    const { sira, urun_adi, barkod, miktar, mf, kdv_orani, tutar, parti_no, skt, guven, koli, mf_belirsiz, uyari_bayraklari = [] } = kalem;
+    const { sira, urun_adi, barkod, miktar, birim, mf, kdv_orani, tutar, parti_no, skt, guven, koli, mf_belirsiz, uyari_bayraklari = [] } = kalem;
     const uyarilar = uyari_bayraklari.filter((bayrak) => bayrak.metin);
     const kontrol = guven === 'orta' || guven === 'dusuk' || uyarilar.length > 0;
     const alanlar = [
-      Number.isFinite(miktar) && `<div><dt>Miktar</dt><dd>${esc(ondalik(miktar))}</dd></div>`,
+      Number.isFinite(miktar) && `<div><dt>Miktar</dt><dd>${esc(ondalik(miktar))}${/^(koli|paket)$/i.test(birim || '') || birim === 'KOLİ' ? ` ${esc(birim)}` : ''}</dd></div>`,
       mf > 0 && `<div><dt>Mal fazlası</dt><dd>+${esc(ondalik(mf))}</dd></div>`,
       mf_belirsiz && '<div data-mf-belirsiz><dt>Mal fazlası</dt><dd>? <span>(okunamadı)</span></dd></div>',
       Number.isFinite(kdv_orani) && `<div><dt>KDV</dt><dd>%${esc(ondalik(kdv_orani))}</dd></div>`,
