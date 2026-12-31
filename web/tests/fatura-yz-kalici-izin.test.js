@@ -312,6 +312,41 @@ test('maskelenemeyen belge gönderilmez: yerel okumada kalır, neden kullanıcı
   }
 });
 
+test('varsayılan ayarda fotoğraf gerçek okuyucu yolundan olduğu gibi gider; maskeleme seçiliyken maskesiz sayfa gidemez', async (t) => {
+  process.env.ANTHROPIC_API_KEY = ['test', 'test', 'test'].join('-');
+  const istekler = [];
+  // faturaOkuyucu yerine istemci sahtelenir: yapayZekaIleOku içindeki kapı da sınanır
+  app.locals.faturaYzIstemcisi = { beta: { messages: { create: async (govde) => {
+    istekler.push(govde);
+    return { stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify({ tedarikci_ad: 'DENEME ECZA DEPOSU A.Ş.', fatura_no: 'DNM2026000000777', tarih: '2026-12-05', toplam: 110, kdv: 10, kdv_haric: 100,
+      kalemler: [{ urun_adi: 'DENEME KREM', miktar: 1, birim_fiyat: 100, kdv_orani: 10, tutar: 100 }] }) }] };
+  } } } };
+  db.prepare("DELETE FROM ayarlar WHERE anahtar LIKE 'fatura_yz_kalici_izin:%'").run();
+  const s = await sunucuBaslat();
+  t.after(async () => {
+    delete process.env.ANTHROPIC_API_KEY;
+    delete app.locals.faturaYzIstemcisi;
+    db.prepare("DELETE FROM ayarlar WHERE anahtar LIKE 'fatura_yz_kalici_izin:%'").run();
+    await s.kapat();
+  });
+  const eczaci = await girisliIstemci(s.base, 'eczaci');
+  const sayfa = SAYFA('dogrudan-gercek-yol');
+  const r = await eczaci.post('/api/faturalar', { sayfalar: [sayfa] });
+  assert.equal(r.status, 201, JSON.stringify(r.data));
+  const f = await bekle(async () => {
+    const d = (await eczaci.get(`/api/faturalar/${r.data.id}`)).data;
+    return d.durum !== 'okunuyor' && d;
+  });
+  assert.equal(istekler.length, 1, JSON.stringify(f.uyarilar));
+  assert.equal(istekler[0].messages[0].content[0].source.data, sayfa.split(',')[1]);
+  assert.equal(f.fatura_no, 'DNM2026000000777');
+  assert.equal(f.okuyan, 'anthropic');
+  assert.doesNotMatch(f.uyarilar.join(' '), /okuyamadı|maskelen/);
+  const maskesiz = [{ tur: 'image/jpeg', veri: Buffer.from('sentetik') }];
+  await assert.rejects(yapayZekaIleOku({ gorseller: maskesiz, client: app.locals.faturaYzIstemcisi }), { kod: 'maskelenemedi' });
+  assert.equal(istekler.length, 1);
+});
+
 test('sahte dış sağlayıcıya giden istekte kişisel bilgi yok: gerçek yerel OCR ile maskelenen görüntü yeniden okunur', async (t) => {
   process.env.ANTHROPIC_API_KEY = ['test', 'test', 'test'].join('-');
   const istekler = [];

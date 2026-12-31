@@ -999,7 +999,7 @@ async function okut(app, id, { otomatikStok = false, onayId = null, kullaniciId 
     }
     maskeKaydiYaz({ fatura: f, kullaniciId: isleyen, izin, gonderildi: true, turler: maske.turler, sayfaSayisi, maskesiz: dogrudan });
     const okuyucu = app?.locals.faturaOkuyucu || ((g) => yapayZekaIleOku({ ...g, client: app?.locals.faturaYzIstemcisi }));
-    const { veri, okuyan, ham, kullanim } = await okuyucu({ gorseller: maske.gorseller, qr: maske.qr });
+    const { veri, okuyan, ham, kullanim } = await okuyucu({ gorseller: maske.gorseller, qr: maske.qr, maskesizIzin: dogrudan });
     yzCevapladi = true;
     // Kullanım kaydı yazılamasa da ücreti ödenmiş cevap faturaya yazılır
     await kilitteYinele(() => YK.kaydet(id, f.sube_id, kullanim, true)).catch((err) => console.error('Fatura kullanim kaydi yazilamadi', id, hataIzi(err)));

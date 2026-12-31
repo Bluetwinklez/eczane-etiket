@@ -95,6 +95,20 @@ test('serbest sohbetin yaptırdığı iş uygulanır, sonucu program söyler; ku
   assert.ok(giden.length, 'cümle yerelde çözüldü; serbest yol sınanmadı');
 });
 
+test('müşteri çekme fikri serbest sohbete gider; kişi sorusu gitmez; hatırlatma görevi kaydedilir', async () => {
+  davranis = () => 'Vitrini süsleyebilirsiniz.';
+  const r = await sor('A', 'Ramazan bayramında eczanede müşteri çekmek için iki fikir ver');
+  assert.equal(r.yanit, 'Vitrini süsleyebilirsiniz.');
+  assert.equal(giden.length, 1);
+  await sor('A', 'Yılbaşında müşteri borçlarını silmek için iki fikir ver');
+  await sor('A', 'Ramazan için bana bir fikir ver');
+  await sor('A', 'hasta Ayşe Deneme müşteri memnuniyeti için ne kullanıyor');
+  assert.equal(giden.length, 1);
+  const g = await sor('A', 'yarın sabah dolabı temizlemeyi bana hatırlatacak bir görev koyar mısın');
+  assert.equal(g.tamamlananlar?.length, 1, JSON.stringify(g));
+  assert.equal(db.prepare('SELECT baslik FROM gorevler ORDER BY id DESC LIMIT 1').get().baslik, 'Yarın sabah dolabı temizlemeyi');
+});
+
 test('ayar: yalnız yönetici değiştirir; "sor" seçilince kart döner, bozuk kayıt ve demo yetkiyi genişletmez', async () => {
   assert.equal((await c.A.get('/api/asistan/yetki')).data.mod, 'tam');
   assert.equal((await c.A.get('/api/asistan/serbest-sohbet')).data.acik, true);

@@ -703,8 +703,14 @@ function enAcil(onceki) {
   return { tur: 'enAcil', ad: 'finans.en-acil', girdi: { kod: girdi.kod, ...(girdi.vade && { vade: girdi.vade }) } };
 }
 
+// "Müşteri çekmek", "müşteri memnuniyeti" bir kişiyi değil eczanenin işini anlatır; soru kişisel bilgi sayılmaz.
+const genelSoz = (metin) => metin.replace(/(?<!\p{L})müşteri(?:ler)?i?(?= (?:çek(?:mek|ecek|elim|ebil)|kazan(?:mak|acak|alım)|getir(?:mek|ecek)|memnuniyet|sadakat|trafi[kğ]))/giu, 'ziyaretçi')
+  // Ramazan hem ad hem aydır; bayram ya da ay sözüyle birlikteyse kişi değildir.
+  .replace(/(?<!\p{L})ramazan(?= (?:bayram|ay(?:ı|ın)))/giu, 'dini');
+
 // onceki: aynı konuşmadaki önceki kullanıcı soruları, yeniden eskiye. "fiyatı ne?" gibi eksik soruyu tamamlar.
-function yerelAnla(metin, onceki = []) {
+function yerelAnla(asilMetin, onceki = []) {
+  const metin = genelSoz(asilMetin);
   const kimlikli = /^ürün #([1-9]\d{0,14}) (stok|fiyat|miat|raf)$/iu.exec(metin.trim());
   if (kimlikli) return urunSorusu({ ilac_id: Number(kimlikli[1]) }, { stok: 'stok', fiyat: 'fiyat', miat: 'miad', raf: 'raf' }[kimlikli[2].toLowerCase()]);
   const c = coz(metin);
@@ -1198,13 +1204,14 @@ Tutar ve adetleri araçtaki gibi yaz; toplama, yuvarlama ve tahmin yapma. Progra
 Kişiye özel doz, tedavi ya da ilaç değişikliği önerme; kararı eczacının vereceğini ve İlaç Kartı ekranına ve kullanma talimatına bakılmasını söyle.
 Reçete, hastalık ve tedavi bilgisi isteme. Köşeli ayraçlı yerler ([TC], [HASTA] gibi) gizlenmiş bilgidir; tahmin etme.`;
 const ONAYLI_DEGISIKLIK = /^Bir kaydı doğrudan değiştiremezsin\..*$/m;
-const TAM_YETKI = `Kullanıcı kendi mesajında açıkça değişiklik isterse, izin sormadan degisiklik_oner aracını çağır. Yanıtın bitince program işlemi kendisi uygular ve sonucunu ekrana kendisi yazar; sen yapıldı ya da yapılmadı deme, yalnız sorulan öbür şeyleri yanıtla. Hangi kayıt ya da hangi değer olduğu belli değilse sor. Bu araç yoksa ya da iş listede değilse ilgili ekranı söyle.`;
+const TAM_YETKI = `Kullanıcı kendi mesajında açıkça değişiklik isterse, izin sormadan degisiklik_oner aracını çağır. Yanıtın bitince program işlemi kendisi uygular ve sonucunu ekrana kendisi yazar; sen işlemi, eski ya da yeni değeri anlatma; hazırladım, yapıldı ya da yapılmadı deme. Kullanıcı başka bir şey sormadıysa yalnız "Tamam." yaz. Hangi kayıt ya da hangi değer olduğu belli değilse sor. Bu araç yoksa ya da iş listede değilse ilgili ekranı söyle.`;
 const GONDERILMEDI = 'Bu soru hasta, reçete ya da kişi bilgisi içeriyor olabilir; yapay zekâ hizmetine gönderilmedi. İlgili ekrandan bakabilirsiniz.';
 const KAPATILDI = 'Serbest sohbet kapatıldığı için yanıt alınmadı. Stok, satış ve fatura sorularını yanıtlamaya devam ederim.';
 
 // Kişiyle birlikte ilaç, reçete ya da sağlık konusu geçen metin dış hizmete hiç gitmez; yalnız kişi adı geçen metin yer tutucuyla gider.
 const SAGLIK_KONUSU = /(?<!\p{L})(?:ila[çc]|kullan|re[çc]ete|doz|tedavi|hat[ıi]rlat|emanet|hamile|gebe|hastal|te[şs]his|tan[ıi]s|rapor|alerj|yan etki|muayene|doktor|tansiyon|[şs]eker|a[ğg]r[ıi])/iu;
-function disariCikabilirMi(metin, harita) {
+function disariCikabilirMi(asil, harita) {
+  const metin = genelSoz(asil);
   const gizli = harita.maskele(metin);
   const kisisiz = gizli.replace(YER, ' ');
   // Yaygın ön ad, kayıtlı kişi olduğu için yer tutucuya dönüşmüş olsa da soruyu bu bilgisayarda tutar.
