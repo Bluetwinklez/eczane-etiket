@@ -3,6 +3,8 @@
 // supheli satirlari suzme/uste alma ve masaustu + 390 px mobil gorunum kontrolu.
 const PDFDocument = require('pdfkit');
 const { test, expect, girisYap, faturaGorunumu, menudenTikla, menudenSec, kutuDegeri, bolumunuAc } = require('./yardimcilar');
+// Erişilebilirlik denetimi yerleşmiş ekranda yapılır; soluktan belirme sırasında ölçülen kontrast gerçek değildir.
+test.use({ reducedMotion: 'reduce' });
 const app = require('../server/app');
 const { griPngYaz } = require('../server/faturaKisiselMaske');
 

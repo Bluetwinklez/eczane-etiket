@@ -1,6 +1,8 @@
 // Asistan günlük soruları gerçek sunucuda yanıtlar; yapay zekâ hizmeti sahtedir, dış istek yapılmaz.
 const { AxeBuilder } = require('@axe-core/playwright');
 const { test, expect, girisYap } = require('./yardimcilar');
+// Erişilebilirlik denetimi yerleşmiş ekranda yapılır; soluktan belirme sırasında ölçülen kontrast gerçek değildir.
+test.use({ reducedMotion: 'reduce' });
 const app = require('../server/app');
 
 const AD = 'Yapay zekâ asistanı';

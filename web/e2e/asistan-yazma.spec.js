@@ -2,6 +2,9 @@
 const { AxeBuilder } = require('@axe-core/playwright');
 const { test, expect, girisYap } = require('./yardimcilar');
 
+// Sayfa soluktan belirirken ölçülen kontrast gerçek değildir; denetim yerleşmiş ekranda yapılır.
+test.use({ reducedMotion: 'reduce' });
+
 const AD = 'Yapay zekâ asistanı';
 function urunEkle(eczam) {
   const db = eczam.veritabani;

@@ -1,5 +1,7 @@
 const { AxeBuilder } = require('@axe-core/playwright');
 const { test, expect, girisYap, menudenSec } = require('./yardimcilar');
+// Erişilebilirlik denetimi yerleşmiş ekranda yapılır; soluktan belirme sırasında ölçülen kontrast gerçek değildir.
+test.use({ reducedMotion: 'reduce' });
 
 const AD = 'Yapay zekâ asistanı';
 const ac = (page) => page.getByRole('button', { name: AD, exact: true });
