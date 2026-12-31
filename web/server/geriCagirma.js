@@ -228,6 +228,11 @@ function gorevAc(subeId, kullaniciId, satisId, uyarilar) {
   const ekle = db.prepare(`INSERT INTO gorevler (sube_id, baslik, aciklama, olusturan_kullanici_id, oncelik, etiketler)
     VALUES (?, ?, ?, ?, 'yuksek', '["acil"]')`);
   for (const u of uyarilar) {
+    // Uyarı hastanın eski ilacından ya da alerji notundan gelebilir: görevde yalnız satış numarası yazar
+    if (u.tur === 'ciddi_etkilesim') {
+      ekle.run(subeId, `Ciddi uyarı sorulmadan satış yapılmış: #${satisId}`, `Satış #${satisId} bağlantı yokken yapıldı; ciddi uyarı için onay sorulmadı. Eczacı satışı kontrol etsin.`, kullaniciId || null);
+      continue;
+    }
     const baslik = GOREV_BASLIKLARI[u.tur];
     if (!baslik) continue;
     ekle.run(subeId, (baslik + u.ad).slice(0, 200), `${u.parti_no ? `Parti ${u.parti_no} · ` : ''}Satış #${satisId}. ${u.mesaj}`, kullaniciId || null);

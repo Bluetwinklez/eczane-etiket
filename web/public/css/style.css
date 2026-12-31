@@ -961,6 +961,7 @@ kbd {
 }
 
 /* Hizli satis dugmesindeki cizgi simge */
+.satis-sorusu .modal-actions button { min-height: 44px; }
 .hs-fab-ikon { display: inline-flex; }
 .hs-fab-ikon svg { width: 18px; height: 18px; display: block; }
 /* Telefonda ana listeler: ikincil sutunlar gizlenir, ad sutunu alt satira gecebilir, bosluklar daralir */

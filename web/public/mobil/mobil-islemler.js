@@ -297,12 +297,39 @@ window.EczamEklenti = (M) => {
   // belirsiz: gönderildi ama yanıtı gelmedi. kuyrukId: bekleyen kayıtlardan yeniden açılan satış.
   let deneme = {};
   let kampanyalar = [];
-  const sepetHesabi = () => window.KampanyaHesap.sepet([...sepet.values()], 0, window.KampanyaHesap.gundekiler(kampanyalar, turkiyeGunu()).sabit);
+  // Tutarı kasa hesaplar (önizleme); yanıt gelene kadar ve bağlantı yokken aynı hesap telefonda yapılır (kampanya-hesap.js).
+  let onizleme = null; // { anahtar, hesap }
+  let onizlemeSayaci = 0;
+  let onizlemeIstenen = null;
+  let onizlemeZamanlayici = null;
+  let onizlemeSonIstek = -Infinity;
+  let gosterilenKurus = 0; // ekrandaki toplam; satışla birlikte aynen gider
+  let degisenTutar = null; // { anahtar, eskiKurus }: sunucu ekrandaki tutarı kabul etmedi
+  let ciddiOnay = null; // ciddi uyarının onaylandığı sepet ve müşteri
+  const ciddiCiftler = new Map(); // bağlantı varken öğrenilen ciddi eşleşmeler; bağlantı yokken de sorulur
+  // Okunamayan ya da sınırı aşan indirim satışa gitmez; toplama da yansımaz
+  function gecerliIndirim() {
+    const yuzde = window.SayiOku.oku(sepetIndirim);
+    return yuzde > 0 && yuzde <= (indirimLimiti ?? 100) ? yuzde : 0;
+  }
+  const sepetIcerigi = () => [...sepet.values()].map((k) => `${k.ilac.id}:${k.adet}`).join();
+  const tutarAnahtari = () => `${sepetIcerigi()}|${gecerliIndirim()}`;
+  const onayAnahtari = () => `${sepetIcerigi()}|${sepetMusteri?.id ?? ''}`;
+  const bagliMi = () => navigator.onLine && M.sunucuBagliMi();
+  const sepetHesabi = () => (onizleme?.anahtar === tutarAnahtari() ? onizleme.hesap
+    : window.KampanyaHesap.sepet([...sepet.values()], gecerliIndirim(), window.KampanyaHesap.gundekiler(kampanyalar, turkiyeGunu()).sabit));
+  function onizlemeyiBirak() {
+    clearTimeout(onizlemeZamanlayici);
+    onizlemeSayaci += 1; // yoldaki eski yanıt yok sayılır
+    onizleme = onizlemeIstenen = null;
+  }
   function sepetiSifirla() {
     sepet.clear();
     sepetMusteri = null;
     sepetIndirim = '';
     deneme = {};
+    onizlemeyiBirak();
+    degisenTutar = ciddiOnay = null;
   }
   M.yarimIsler.push(() => sepet.size > 0);
   M.oturumTemizle.push(sepetiSifirla);
@@ -415,10 +442,29 @@ window.EczamEklenti = (M) => {
       <p class="alt-yazi">${s.ret ? 'Kayıt telefonda duruyor; ana ekrandan inceleyin.' : 'Satış kuyruğa alındı. Bağlantı gelene kadar satış tamamlanmış sayılmaz.'}</p>`);
   }
 
+  // Ciddi uyarı: kayıtlı uyarılar okunur, satış ancak "evet" denince ve yalnız bu sepet ile müşteri için gönderilir
+  function ciddiSor(uyari) {
+    const anahtar = onayAnahtari();
+    const perde = sayfaAc(`<h2>Kayıtlı ciddi uyarı var</h2>
+      <div class="hata-kutu" role="alert">${uyariSatirlari(uyari).join('<br>')}</div>
+      <p class="alt-yazi">Satış henüz yapılmadı. Bu uyarıya rağmen satılsın mı?</p>
+      <button type="button" class="hap" id="hs-ciddi-hayir" style="width:100%">Hayır, sepete dön</button>
+      <button type="button" class="hap siyah" id="hs-ciddi-evet" style="margin-top:10px">Evet, satışı tamamla</button>`);
+    $('#hs-ciddi-hayir', perde).onclick = () => perde.remove();
+    $('#hs-ciddi-evet', perde).onclick = () => {
+      perde.remove();
+      // Pencere açıkken kamera yeni ürün okutmuş olabilir: onay görülen sepet içindir
+      if (onayAnahtari() !== anahtar) return toast('Sepet değişti; satışı yeniden tamamlayın');
+      ciddiOnay = anahtar;
+      $('#hs-tamamla')?.click();
+    };
+  }
+
   let ekAcik = false; // satışta "Diğer seçenekler" açık mı (sepet yeniden çizilince korunur)
   function hizliSatisEkrani() {
     ekAcik = Boolean(sepetIndirim);
     indirimLimiti = null;
+    onizlemeyiBirak(); // ekrandan uzakken fiyat değişmiş olabilir
     cerceve(
       'Hızlı Satış',
       'satis',
@@ -462,6 +508,60 @@ window.EczamEklenti = (M) => {
     }));
   }
 
+  function tutarHtml() {
+    const hesap = sepetHesabi();
+    const bagli = bagliMi();
+    gosterilenKurus = Math.round(hesap.toplam_tutar * 100);
+    return `<small>${bagli && onizleme?.anahtar === tutarAnahtari() ? 'Toplam' : 'Tahmini toplam'}</small><b class="tutar">${tl(hesap.toplam_tutar)}</b>
+      ${hesap.kampanya_indirimi > 0 ? `<small>Kampanya indirimi: ${tl(hesap.kampanya_indirimi)}</small>` : ''}
+      ${hesap.indirim_tutari > 0 ? `<small>İndirim: ${tl(hesap.indirim_tutari)}</small>` : ''}
+      ${bagli ? '' : '<small>Bağlantı gelince denetlenecek</small>'}`;
+  }
+  // İndirim yazılırken yalnız tutar yenilenir; kutu yeniden çizilmez, yazı yarıda kalmaz
+  function tutarCiz() {
+    const yer = $('#hs-tutar');
+    if (!yer) return;
+    yer.innerHTML = tutarHtml();
+    const not = $('#hs-degisen');
+    if (degisenTutar && degisenTutar.anahtar !== tutarAnahtari()) degisenTutar = null;
+    not.hidden = !degisenTutar || degisenTutar.eskiKurus === gosterilenKurus;
+    not.textContent = not.hidden ? '' : `Tutar değişti: ${tl(degisenTutar.eskiKurus / 100)} yerine ${tl(gosterilenKurus / 100)}. Satış yapılmadı; yeni tutarla satmak için yeniden dokunun.`;
+    onizlemeIste();
+  }
+  function onizlemeIste() {
+    const anahtar = tutarAnahtari();
+    if (satisBekliyor || !navigator.onLine || onizleme?.anahtar === anahtar || onizlemeIstenen === anahtar) return;
+    clearTimeout(onizlemeZamanlayici);
+    onizlemeIstenen = anahtar;
+    const no = ++onizlemeSayaci;
+    onizlemeZamanlayici = setTimeout(() => onizlemeSor(no, anahtar), Math.max(0, onizlemeSonIstek + 800 - performance.now()));
+  }
+  async function onizlemeSor(no, anahtar) {
+    if (!$('#hs-tutar') || tutarAnahtari() !== anahtar) return void (onizlemeIstenen = null); // sıra beklerken sepet değişti
+    onizlemeSonIstek = performance.now();
+    const yanit = await post('/api/satislar/onizleme', {
+      kalemler: [...sepet.values()].map((k) => ({ ilac_id: k.ilac.id, adet: k.adet })), indirim_yuzdesi: gecerliIndirim() || undefined
+    }).catch(() => null);
+    if (no !== onizlemeSayaci) return;
+    onizlemeIstenen = null;
+    // Satış gönderilirken ekrandaki tutar değişmez; yanıt gelmediyse telefonun hesabı kalır, kararı satışta sunucu verir
+    if (satisBekliyor) return;
+    if (yanit) onizleme = { anahtar, hesap: yanit };
+    let fiyatDegisti = false;
+    for (const { ilac_id: id, birim_fiyat: fiyat } of yanit?.kalemler || []) {
+      const k = sepet.get(id);
+      if (!k || k.ilac.satis_fiyati === fiyat) continue;
+      k.ilac = { ...k.ilac, satis_fiyati: fiyat };
+      fiyatDegisti = true;
+    }
+    if (fiyatDegisti) {
+      const yaziyor = document.activeElement?.id === 'hs-indirim';
+      sepetCiz();
+      if (yaziyor) $('#hs-indirim')?.focus({ preventScroll: true });
+    } else if (yanit) tutarCiz();
+    else if ($('#hs-tutar')) $('#hs-tutar').innerHTML = tutarHtml();
+  }
+
   function sepetCiz() {
     const kutu = $('#hs-sepet');
     const alt = $('#hs-alt');
@@ -496,7 +596,7 @@ window.EczamEklenti = (M) => {
           sepetCiz();
         })
     );
-    const hesap = sepetHesabi();
+    if (ciddiOnay !== onayAnahtari()) ciddiOnay = null;
     alt.classList.toggle('hs-dolu', kalemler.length > 0);
     alt.parentElement.classList.toggle('hs-seritli', kalemler.length > 0);
     alt.innerHTML = kalemler.length
@@ -509,9 +609,10 @@ window.EczamEklenti = (M) => {
            ${Number.isFinite(indirimLimiti) ? `<label class="satir"><span class="ad">İndirim (%)</span><input id="hs-indirim" class="alan" type="text" inputmode="decimal" autocomplete="off" data-sayi="2" /></label>` : ''}
            <div class="satir"><button class="hap" id="hs-temizle" type="button">Sepeti boşalt</button></div>
          </details>
-         <div class="alt-eylem hs-ode"><div><small>Tahmini toplam</small><b class="tutar">${tl(hesap.toplam_tutar)}</b>${hesap.kampanya_indirimi > 0 ? `<small>Kampanya indirimi: ${tl(hesap.kampanya_indirimi)}</small>` : ''}</div>
+         <div class="alt-eylem hs-ode"><div class="hata-kutu" id="hs-degisen" role="alert" style="flex-basis:100%;margin:0" hidden></div><div id="hs-tutar" aria-live="polite"></div>
            <button class="hap siyah" id="hs-tamamla">Satışı tamamla</button></div>`
       : '';
+    tutarCiz();
     M.toastYeri?.();
     alt.querySelectorAll('[data-odeme]').forEach(
       (b) =>
@@ -528,7 +629,7 @@ window.EczamEklenti = (M) => {
     if (indirim) {
       // Özellik olarak yazılır: yarım yazı "kayıtlı değer" sayılıp başka okunmasın
       indirim.value = sepetIndirim;
-      indirim.oninput = () => { sepetIndirim = indirim.value; };
+      indirim.oninput = () => { sepetIndirim = indirim.value; tutarCiz(); };
     }
     const tem = $('#hs-temizle');
     if (tem)
@@ -546,7 +647,10 @@ window.EczamEklenti = (M) => {
         if (Number.isNaN(yuzde)) return toast('İndirim okunamadı; örnek: 5 ya da 7,5');
         if (!indirim && yuzde > 0) return toast('İndirimli satış için sunucu bağlantısı gerekir.');
         if (indirim && yuzde > indirimLimiti) return toast(`İndirim en fazla %${ondalik(indirimLimiti)} olabilir`);
+        const uyari = ciddiOnay ? null : bilinenCiddi(kalemler);
+        if (uyari) return ciddiSor(uyari);
         deneme.id ??= mobilIslemKimligi();
+        const gorulen = { anahtar: tutarAnahtari(), eskiKurus: gosterilenKurus };
         const guncel = ekranGuncelligi(kutu);
         satisBekliyor = true;
         sepetCiz();
@@ -561,8 +665,10 @@ window.EczamEklenti = (M) => {
             odeme_tipi: sepetOdeme,
             indirim_yuzdesi: yuzde || undefined,
             musteri_id: sepetMusteri ? sepetMusteri.id : undefined,
-            yerel_aktarim_id: deneme.id
-          }, kalemler, { gosterilenKurus: Math.round(hesap.toplam_tutar * 100), kuyrukId: deneme.kuyrukId });
+            yerel_aktarim_id: deneme.id,
+            gosterilen_toplam_kurus: gorulen.eskiKurus,
+            ciddi_etkilesim_onayi: ciddiOnay ? true : undefined
+          }, kalemler, { gosterilenKurus: gorulen.eskiKurus, kuyrukId: deneme.kuyrukId });
           if (deneme.kuyrukId && !s.kuyrukta) await kuyrukKaydiSil(deneme.kuyrukId).catch(() => {});
           sepetiSifirla();
           if (!guncel()) return;
@@ -585,7 +691,24 @@ window.EczamEklenti = (M) => {
             if (guncel()) oncekiDenemeSayfasi(e.data);
             return;
           }
-          if (e.kod === 'tutar_yenilendi') kampanyalar = await katalogKampanyalari() || [];
+          if (e.kod === 'ciddi_etkilesim') {
+            M.titre([40, 60, 40]);
+            if (guncel()) ciddiSor(ciddiler(e.data));
+            return;
+          }
+          if (e.kod === 'tutar_degisti') {
+            // Satış yazılmadı: sepet, kutular, müşteri ve indirim durur. Yeni tutar gösterilir, kendiliğinden gönderilmez.
+            onizlemeyiBirak();
+            onizleme = { anahtar: gorulen.anahtar, hesap: { toplam_tutar: e.data.yeni_tutar_kurus / 100 } };
+            degisenTutar = gorulen;
+            onizlemeSor(onizlemeSayaci, gorulen.anahtar); // satır fiyatları ve indirim dökümü
+            M.titre([40, 60, 40]);
+            return;
+          }
+          if (e.kod === 'tutar_yenilendi') {
+            kampanyalar = await katalogKampanyalari() || [];
+            onizlemeyiBirak();
+          }
           if (e.cevrimdisi) {
             if (guncel()) toast('Sunucudan yanıt gelmedi; satış kaydedilmiş olabilir');
             return;
@@ -611,10 +734,11 @@ window.EczamEklenti = (M) => {
   let uyariSonucu = null; // { kutu, anahtar, yanit }
   let uyariZamanlayici = null;
   let uyariSonIstek = -Infinity;
+  const uyariAnahtari = (kalemler) => `${sepetMusteri ? sepetMusteri.id : ''}:${kalemler.map((k) => k.ilac.id).join()}`;
   function sepetUyarilari(kalemler) {
     const kutu = $('#hs-sepet');
     if (!kutu) return;
-    const anahtar = `${sepetMusteri ? sepetMusteri.id : ''}:${kalemler.map((k) => k.ilac.id).join()}`;
+    const anahtar = uyariAnahtari(kalemler);
     if (kalemler.length && uyariSonucu?.kutu === kutu && uyariSonucu.anahtar === anahtar) {
       if (uyariSonucu.yanit && !satisBekliyor) uyarilariGoster(kutu, uyariSonucu.yanit);
       return;
@@ -628,6 +752,25 @@ window.EczamEklenti = (M) => {
     if (kalan > 0) uyariZamanlayici = setTimeout(() => uyarilariSor(kutu, kalemler), kalan);
     else uyarilariSor(kutu, kalemler);
   }
+  // Sunucunun satışta onay istediği uyarılar (server/satisEtkilesimi.js); orta ve hafif düzey yalnız gösterilir
+  function ciddiler(etk) {
+    const ciddi = (liste) => liste.filter((x) => x.seviye === 'ciddi');
+    const u = { etkilesimler: ciddi(etk.etkilesimler), mukerrer: [], alerji: etk.alerji, hasta: ciddi(etk.hasta) };
+    return u.etkilesimler.length || u.alerji.length || u.hasta.length ? u : null;
+  }
+  // Göndermeden önce bilinen ciddi uyarı. Bilinmiyorsa bağlantı varken sunucu sorar, yokken satış gönderilince uyarı gelir.
+  function bilinenCiddi(kalemler) {
+    if (uyariSonucu?.yanit && uyariSonucu.anahtar === uyariAnahtari(kalemler)) return ciddiler(uyariSonucu.yanit.etk);
+    if (bagliMi()) return null;
+    const adlar = new Set(kalemler.map((k) => k.ilac.ad));
+    return ciddiler({ etkilesimler: [...ciddiCiftler.values()].filter((e) => adlar.has(e.urun_a) && adlar.has(e.urun_b)), alerji: [], hasta: [] });
+  }
+  const uyariSatirlari = (etk) => [
+    ...etk.etkilesimler.map((e) => `<b>${e.seviye === 'ciddi' ? 'Ciddi' : e.seviye === 'orta' ? 'Orta' : 'Hafif'} etkileşim:</b> ${esc(e.urun_a)} + ${esc(e.urun_b)}${e.aciklama ? ` — ${esc(e.aciklama)}` : ''}`),
+    ...etk.mukerrer.map((m) => `<b>Aynı etken madde:</b> ${esc(m.urun_a)} ve ${esc(m.urun_b)} (${esc(m.madde)})`),
+    ...etk.alerji.map((a) => `<b>Alerji notu:</b> ${esc(a.urun)} (${esc(a.madde)})`),
+    ...etk.hasta.map((h) => `<b>Hasta uyarısı:</b> ${esc(h.urun)} — ${esc(h.mesaj)}`)
+  ];
   async function uyarilariSor(kutu, kalemler) {
     if (!kutu.isConnected) return;
     uyariSonIstek = performance.now();
@@ -639,7 +782,12 @@ window.EczamEklenti = (M) => {
       post('/api/oneriler/sepet', { ilac_ids: ids }).catch(() => [])
     ]);
     if (sayac !== uyariSayaci) return;
-    if (etk) uyariSonucu.yanit = { etk, oneri, skt };
+    if (etk) {
+      uyariSonucu.yanit = { etk, oneri, skt };
+      const adlar = new Set(kalemler.map((k) => k.ilac.ad));
+      for (const [cift, e] of ciddiCiftler) if (adlar.has(e.urun_a) && adlar.has(e.urun_b)) ciddiCiftler.delete(cift);
+      for (const e of etk.etkilesimler) if (e.seviye === 'ciddi' && e.kaynak === 'sepet') ciddiCiftler.set(`${e.urun_a}|${e.urun_b}`, e);
+    }
     else uyariSonucu = null; // yanıt gelmedi: sepet yeniden çizilince tekrar sorulur
     if (kutu.isConnected && !satisBekliyor) uyarilariGoster(kutu, { etk, oneri, skt });
   }
@@ -653,14 +801,7 @@ window.EczamEklenti = (M) => {
         u.alternatif && `🔁 Muadil <b>${esc(u.alternatif.ad)}</b> SKT ${tr(u.alternatif.skt)} — önce bunu verin <button type="button" class="hap" data-oneri="${u.alternatif.ilac_id}">+ Ekle</button>`
       ].filter(Boolean).join('<br>'))
       .filter(Boolean);
-    const uyarilar = etk
-      ? [
-          ...etk.etkilesimler.map((e) => `<b>${e.seviye === 'ciddi' ? 'Ciddi' : e.seviye === 'orta' ? 'Orta' : 'Hafif'} etkileşim:</b> ${esc(e.urun_a)} + ${esc(e.urun_b)}${e.aciklama ? ` — ${esc(e.aciklama)}` : ''}`),
-          ...etk.mukerrer.map((m) => `<b>Aynı etken madde:</b> ${esc(m.urun_a)} ve ${esc(m.urun_b)} (${esc(m.madde)})`),
-          ...etk.alerji.map((a) => `<b>Alerji notu:</b> ${esc(a.urun)} (${esc(a.madde)})`),
-          ...etk.hasta.map((h) => `<b>Hasta uyarısı:</b> ${esc(h.urun)} — ${esc(h.mesaj)}`)
-        ]
-      : [];
+    const uyarilar = etk ? uyariSatirlari(etk) : [];
     const ciddi = etk && etk.etkilesimler.some((e) => e.seviye === 'ciddi');
     const oneriler = oneri.filter((u) => u.hastaya_sorun.length || u.oneriler.length);
     kutu.insertAdjacentHTML(
@@ -817,19 +958,22 @@ window.EczamEklenti = (M) => {
             const metin = sade(ad);
             return sade(aranan).split(/\s+/).every((kelime) => metin.includes(kelime));
           };
+          // Rakamlar numaranın herhangi bir yerinde (son 4 hane), başta ülke kodu ya da 0 yazıldıysa numaranın başında aranır
+          const kodsuz = (rakam) => rakam.replace(/^(?:(?:00)?90)?0?/, '');
           const telefonUyar = (telefon, aranan) => {
-            const rakam = aranan.replace(/\D/g, '').replace(/^(90|0)/, '');
-            return rakam.length >= 3 && /^[\d\s()+./-]+$/.test(aranan) && String(telefon || '').replace(/\D/g, '').includes(rakam);
+            const rakam = aranan.replace(/\D/g, '');
+            if (rakam.length < 3 || !/^[\d\s()+./-]+$/.test(aranan)) return false;
+            const numara = String(telefon || '').replace(/\D/g, '');
+            const govde = kodsuz(rakam);
+            return numara.includes(rakam) || (govde.length >= 3 && govde !== rakam && kodsuz(numara).startsWith(govde));
           };
-          // Ad ve numara birlikte ("şükrü 0532"): numara kayıttaki yazılışıyla, tam numara her yazılışla
+          // Ad ve numara birlikte ("şükrü 0532")
           const ikisiUyar = (m, aranan) => {
             const numara = (k) => /^[\d()+./-]+$/.test(k);
             const kelimeler = aranan.split(/\s+/);
             const adlar = kelimeler.filter((k) => !numara(k));
             const parca = kelimeler.filter(numara).join(' ');
-            const rakam = parca.replace(/\D/g, '').length;
-            if (!adlar.length || rakam < 3 || !adUyar(m.ad_soyad, adlar.join(' '))) return false;
-            return String(m.telefon || '').includes(parca) || (rakam >= 10 && telefonUyar(m.telefon, parca));
+            return adlar.length > 0 && adUyar(m.ad_soyad, adlar.join(' ')) && telefonUyar(m.telefon, parca);
           };
           const f = yanit.musteriler.filter((m) => adUyar(m.ad_soyad, q) || telefonUyar(m.telefon, q) || ikisiUyar(m, q));
           const toplam = f.reduce((t, m) => t + Math.max(0, m.bakiye || 0), 0);
@@ -837,7 +981,7 @@ window.EczamEklenti = (M) => {
             `${cevrimdisiNot(yanit)}<div class="kart"><h2>Toplam alacak</h2><div class="tutar">${tl(toplam)}</div><div class="fark">${f.length} müşteri</div></div>` +
             (f.some((m) => m.bakiye > 0.001)
               ? listeKart(f.filter((m) => m.bakiye > 0.001).map((m) => `<button class="satir" data-id="${m.id}"><div class="ad">${esc(m.ad_soyad)}<small>${esc(m.telefon || '—')}${m.bekleyen_gun ? ` · ${m.bekleyen_gun} gündür bekliyor` : ''}</small></div><b class="say">${tl(m.bakiye)}</b></button>`).join(''))
-              : bos('Veresiye borcu olan müşteri yok'));
+              : bos(q ? 'Bu aramaya uyan borçlu yok' : 'Veresiye borcu olan müşteri yok'));
         } else {
           const params = new URLSearchParams({ q, limit: 100, offset: devam ? musteriler.length : 0, surum: devam ? surum : '', sayfali: 1, sirala: $('#m-sirala').value });
           const m = await get('/api/musteriler?' + params, { onbellek: true });

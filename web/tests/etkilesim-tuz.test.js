@@ -63,7 +63,7 @@ test('satış: müşterinin geçmiş alımındaki tuzlu ad da yakalanır, kullan
   const ibuprofen = await urun('ibuprofen 400 mg');
   const r = await kontrol([ibuprofen], m);
   assert.deepEqual(r.etkilesimler.map((e) => [e.seviye, e.kaynak]), [['ciddi', 'gecmis']]);
-  assert.equal((await kasiyer.post('/api/satislar', { musteri_id: m, kalemler: [{ ilac_id: ibuprofen, adet: 1 }] })).status, 201);
+  assert.equal((await kasiyer.post('/api/satislar', { musteri_id: m, kalemler: [{ ilac_id: ibuprofen, adet: 1 }], ciddi_etkilesim_onayi: true })).status, 201);
   const kart = (await admin.get(`/api/musteriler/${m}/kullanim-karti`)).data;
   assert.equal(kart.etkilesimler.length, 1);
 });

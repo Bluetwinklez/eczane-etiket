@@ -25,7 +25,7 @@ const db = new Proxy(baseDb, { get(target, key) {
 
 // Sema surumu: tablo, sutun, dizin, gorunum, tetikleyici veya baslangic verisi degistiginde artirilir.
 // Mevcut veritabani ayni surumdeyse her acilista yuzlerce DDL ve tablo taramasi tekrarlanmaz.
-const SEMA_SURUMU = 44;
+const SEMA_SURUMU = 45;
 // WAL dosyası denetim noktasından sonra en çok 16 MiB'a kısaltılır (yalnız dosya veritabanında).
 if (dbPath !== ':memory:') baseDb.exec('PRAGMA journal_size_limit = 16777216');
 
@@ -1956,6 +1956,9 @@ sutunEkleGerekirse('satislar', 'iptal_tarihi', 'TEXT');
 sutunEkleGerekirse('satislar', 'iptal_eden_id', 'INTEGER REFERENCES kullanicilar(id) ON DELETE SET NULL');
 sutunEkleGerekirse('satislar', 'iptal_nedeni', 'TEXT');
 sutunEkleGerekirse('iadeler', 'satis_iptali', 'INTEGER NOT NULL DEFAULT 0');
+// SEMA_SURUMU 45: ciddi uyariya ragmen onaylanan satista onaylayan ve onay ani (UTC). NULL = onay gerekmedi ya da eski satis
+sutunEkleGerekirse('satislar', 'etkilesim_onaylayan_id', 'INTEGER REFERENCES kullanicilar(id) ON DELETE SET NULL');
+sutunEkleGerekirse('satislar', 'etkilesim_onay_tarihi', 'TEXT');
 // Anlasmali ozel/tamamlayici sigorta: satisin bir kismini kurum oder (alacak), kalani hasta nakit/kartla oder.
 // Kurum payi ciroya dahildir, kasaya girmez; kurumdan tahsil edilince alacak kapanir.
 db.exec(`

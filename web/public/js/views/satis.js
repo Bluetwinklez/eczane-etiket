@@ -181,6 +181,7 @@
           .join('')
       : `<tr><td colspan="6" class="empty-state">${WebDil.t('Sepet boş')}</td></tr>`;
     sepetCiziliyor = false;
+    if (onayliSepet !== sepetImzasi()) onayliSepet = null;
 
     seciliSatirGuncelle();
     karekodRozetiniGuncelle();
@@ -321,7 +322,7 @@
         musteri_id: musteriId ? Number(musteriId) : null
       });
       if (sayac !== etkilesimSayaci) return;
-      sonEtkilesim = sonuc;
+      sonEtkilesim = { ...sonuc, anahtar: `${musteriId || ''}:${sepet.map((k) => k.ilac_id).join()}` };
       const satirlar = [
         ...(sonuc.hasta || []).map(
           (h) => `<div class="etkilesim ${UI.esc(h.seviye)}"><b>${{ gebelik: 'Gebelik/emzirme', yas: 'Yaş sınırı', yasli: 'İleri yaş', doz: 'Çocuk dozu' }[h.tur]}:</b> ${UI.esc(h.urun)} — ${UI.esc(h.mesaj)}</div>`
@@ -344,14 +345,20 @@
         ? satirlar.join('') + '<p class="form-ipucu">Uyarılar sınırlı bir örnek veri setine dayanır; eczacı değerlendirmesinin yerini tutmaz.</p>'
         : '';
     } catch {
-      // Etkilesim kontrolu satisi engellemez; sepet yeniden cizilince tekrar sorulur
-      if (sayac === etkilesimSayaci) panel.anahtar = null;
+      // Karar sunucudadır (ciddi uyarıda satışı durdurur); sepet yeniden cizilince tekrar sorulur
+      if (sayac !== etkilesimSayaci) return;
+      panel.anahtar = null;
+      panel.innerHTML = `<p class="form-ipucu">${WebDil.t('Etkileşim kontrolü tamamlanamadı')}</p>`;
     }
   }
 
   let sonToplam = 0;
   // Hediye ceki: kasada kodla uygulanir; satisin tamami ya da bir kismi cekle odenir (ciro degismez)
   let hediyeCek = null;
+  // Ciddi uyarıya verilen "evet" yalnız o sepet ve müşteri içindir
+  let onayliSepet = null;
+  const etkilesimAnahtari = () => `${document.getElementById('pos-musteri')?.value || ''}:${sepet.map((k) => k.ilac_id).join()}`;
+  const sepetImzasi = () => `${document.getElementById('pos-musteri')?.value || ''}:${sepet.map((k) => `${k.ilac_id}x${k.adet}`).join()}`;
   const cekTutari = () => (hediyeCek ? Math.round(Math.min(hediyeCek.bakiye, sonToplam) * 100) / 100 : 0);
   // Anlasmali ozel sigorta: kurum payi hastanin odeyecegi tutardan duser (ciro degismez)
   let sigortaKurumlari = [];
@@ -369,6 +376,20 @@
     const cins = sel ? sel.value : '';
     return cins && dovizKurlari[cins] ? { cins, kur: dovizKurlari[cins].kur } : null;
   };
+  function sigortaBilgisiCiz() {
+    const bilgi = document.getElementById('pos-sigorta-bilgi');
+    if (bilgi) bilgi.innerHTML = sigortaTutari() > 0 ? `${WebDil.t("Kurum payı")} <b>${UI.esc(UI.tl(sigortaTutari()))}</b> · ${WebDil.t("hastanın ödeyeceği")} <b>${UI.esc(UI.tl(odenecekTutar()))}</b>` : '';
+  }
+  // Alınan nakit (döviz seçiliyse TL karşılığı), kuruş; kutu boşsa null
+  function alinanTlKurus() {
+    const ham = document.getElementById('pos-nakit-alinan').value;
+    const alinan = Number(ham);
+    if (ham === '' || !Number.isFinite(alinan) || alinan <= 0) return null;
+    const dv = secilenDoviz();
+    const alinanKurus = paraOlcekle(ham);
+    return dv ? (alinanKurus * paraOlcekle(dv.kur, 8) + 50_000_000n) / 100_000_000n : alinanKurus;
+  }
+
   function cekBilgisiCiz() {
     const bilgi = document.getElementById('pos-cek-bilgi');
     if (!bilgi) return;
@@ -416,17 +437,16 @@
     if (!kutu) return;
     kutu.hidden = document.getElementById('pos-odeme').value !== 'nakit' || !(odenecekTutar() > 0);
     cekBilgisiCiz();
-    const ham = document.getElementById('pos-nakit-alinan').value;
+    sigortaBilgisiCiz();
     const sonuc = document.getElementById('pos-para-ustu');
-    const alinan = Number(ham);
-    if (ham === '' || !Number.isFinite(alinan) || alinan <= 0) {
+    const alinanTl = alinanTlKurus();
+    if (alinanTl === null) {
       sonuc.textContent = '';
       sonuc.className = 'para-ustu para-ustu--bos';
       return;
     }
     const dv = secilenDoviz();
-    const alinanKurus = paraOlcekle(ham);
-    const alinanTl = dv ? (alinanKurus * paraOlcekle(dv.kur, 8) + 50_000_000n) / 100_000_000n : alinanKurus;
+    const alinan = Number(document.getElementById('pos-nakit-alinan').value);
     const fark = alinanTl - paraOlcekle(odenecekTutar());
     sonuc.className = fark >= 0n ? 'para-ustu' : 'para-ustu para-ustu--eksik';
     if (dv) {
@@ -742,6 +762,7 @@
       sepet = [];
       sepetKarekod = [];
       hediyeCek = null;
+      onayliSepet = null;
       [sigortaKurumlari, dovizKurlari] = await Promise.all([
         Api.kisaSureli('/api/ozel-sigorta/kurumlar').catch(() => []),
         Api.kisaSureli('/api/ayarlar/doviz-kurlari').then((d) => d.kurlar || {}).catch(() => ({}))
@@ -1495,8 +1516,7 @@
       document.getElementById('pos-nakit-alinan').addEventListener('input', paraUstuGuncelle);
       document.getElementById('pos-doviz-cins')?.addEventListener('change', paraUstuGuncelle);
       const sigortaGuncelle = () => {
-        const bilgi = document.getElementById('pos-sigorta-bilgi');
-        if (bilgi) bilgi.innerHTML = sigortaTutari() > 0 ? `${WebDil.t("Kurum payı")} <b>${UI.esc(UI.tl(sigortaTutari()))}</b> · ${WebDil.t("hastanın ödeyeceği")} <b>${UI.esc(UI.tl(odenecekTutar()))}</b>` : '';
+        sigortaBilgisiCiz();
         paraUstuGuncelle();
         karmaGuncelle();
         odemeArayuzunuEsitle();
@@ -1507,6 +1527,7 @@
       musteriInput.addEventListener('change', async () => {
         const id = musteriInput.value;
         document.getElementById('pos-puan-kullan').value = 0;
+        onayliSepet = null;
         onizlemeGuncelle();
         const uyariDiv = document.getElementById('pos-saglik-uyarisi');
         etkilesimKontrolEt();
@@ -1536,6 +1557,16 @@
         }
       });
 
+      async function fiyatlariYenile() {
+        await Promise.all(sepet.map(async (k) => {
+          const urun = await Api.get('/api/ilaclar/' + k.ilac_id).catch(() => null);
+          if (urun) Object.assign(k, { satis_fiyati: urun.satis_fiyati, mevcutStok: urun.stok });
+        }));
+        if (!kasaAcikMi()) return;
+        sepetiCiz();
+        await onizlemeIste?.hemen(3000);
+      }
+
       let satisSuruyor = false;
       const tamamlaDugmesi = document.getElementById('pos-tamamla');
       tamamlaDugmesi.addEventListener('click', UI.kilitli(async () => {
@@ -1555,21 +1586,26 @@
             document.getElementById('pos-indirim')?.focus();
             return;
           }
+          // Tahsil edilecek tutarın basıldığı andaki hali
+          const gorulen = Math.round(odenecekTutar() * 100);
           // Bekleyen uyarı ve toplam sorgusu varsa kısa süre beklenir; yanıt gelmese de satış sürer
           await Promise.all([etkilesimIste?.hemen(1500), onizlemeIste?.hemen(1500)]);
+          // Bekleyen kampanya ya da puan hesabı tutarı düşürdüyse ekrandaki yeni tutar gider; yükseldiyse sunucu satışı durdurur
+          const gosterilen = Math.min(gorulen, Math.round(odenecekTutar() * 100));
           const musteriId = document.getElementById('pos-musteri').value;
           const odemeTipi = document.getElementById('pos-odeme').value;
-          if (
-            sonEtkilesim &&
-            (sonEtkilesim.alerji.length ||
-              sonEtkilesim.etkilesimler.some((x) => x.seviye === 'ciddi') ||
-              (sonEtkilesim.hasta || []).some((x) => x.seviye === 'ciddi'))
-          ) {
-            const onay = await UI.onay(
-              'Sepette CİDDİ etkileşim, alerji, gebelik veya yaş uyarısı var. Eczacı değerlendirmesini yaptıysanız satışa devam etmek istiyor musunuz?',
-              { tehlikeli: true }
-            );
-            if (!onay) return;
+          // Yazılan nakit tutardan azsa satış durur; kutu boşsa sorulmaz
+          const alinanTl = odemeTipi === 'nakit' ? alinanTlKurus() : null;
+          const eksik = alinanTl === null ? 0n : paraOlcekle(odenecekTutar()) - alinanTl;
+          if (eksik > 0n) {
+            UI.toast(WebDil.t('{tutar} eksik', { tutar: kurusTl(eksik) }), 'error');
+            document.getElementById('pos-nakit-alinan').focus();
+            return;
+          }
+          const imza = sepetImzasi();
+          if (onayliSepet !== imza && sonEtkilesim?.anahtar === etkilesimAnahtari() && window.EczamSatisOnayi.ciddiVar(sonEtkilesim)) {
+            if (!(await window.EczamSatisOnayi.ciddiSor(sonEtkilesim))) return;
+            onayliSepet = imza;
           }
           let odemeler;
           if (odemeTipi === 'karma') {
@@ -1592,9 +1628,12 @@
           }
           const sgkRecete = document.getElementById('pos-recete').checked;
 
+          let govde;
           try {
             window.OkutmaYonlendirici?.beklet();
-            const satis = await Api.post('/api/satislar', {
+            govde = {
+              gosterilen_toplam_kurus: gosterilen,
+              ...(onayliSepet === imza ? { ciddi_etkilesim_onayi: true } : {}),
               yerel_aktarim_id: aktarim,
               musteri_id: musteriId || null,
               odeme_tipi: odemeTipi,
@@ -1620,7 +1659,20 @@
                   }),
               karekodlar: (karekodlariAdedeKirp(), sepetKarekod.filter((k) => sepet.some((s) => s.ilac_id === k.ilac_id)).map((k) => k.kod)),
               kalemler: sepet.map((k) => ({ ilac_id: k.ilac_id, adet: k.adet, kullanim: k.kullanim || null, oneri: k.oneri ? 1 : undefined }))
-            });
+            };
+            let satis;
+            try {
+              satis = await Api.post('/api/satislar', govde);
+            } catch (err) {
+              if (err.data?.kod !== 'ciddi_etkilesim') throw err;
+              if (!(await window.EczamSatisOnayi.ciddiSor(err.data))) {
+                window.OkutmaYonlendirici?.sonuncuyuBirak();
+                return;
+              }
+              onayliSepet = imza;
+              satis = await Api.post('/api/satislar', { ...govde, ciddi_etkilesim_onayi: true });
+            }
+            onayliSepet = null;
             sepetKarekod = [];
             UI.kasaUyarisi?.(container.querySelector('#pos-kasa-uyari'), satis.kasa_kapali);
 
@@ -1670,6 +1722,22 @@
           } catch (err) {
             // Satış olmadıysa beklerken okutulan kod eski sepete eklenmez; kutuda yazılı kalır
             window.OkutmaYonlendirici?.sonuncuyuBirak();
+            // Kurum payı ya da çek yeni tutarı aşarsa sunucu tutardan önce 400 döner: fiyatlar yine yenilenir
+            const tutarDegisti = err.data?.kod === 'tutar_degisti';
+            if (tutarDegisti || (err.status === 400 && (govde?.hediye_ceki_kodu || govde?.sigorta_kurum_id))) {
+              await fiyatlariYenile();
+              const yeni = err.data?.yeni_tutar_kurus ?? Math.round(odenecekTutar() * 100);
+              if (tutarDegisti || yeni !== gosterilen) {
+                const karma = govde.odeme_tipi === 'karma';
+                // Parçalar eski tutara göre girildi: yeniden sorulur
+                if (karma) {
+                  document.getElementById('pos-karma-nakit').value = '';
+                  karmaGuncelle();
+                }
+                window.EczamSatisOnayi.tutarDegisti(gosterilen, yeni, karma ? 'Nakit tutarını yeniden yazın.' : '');
+                return;
+              }
+            }
             UI.toast(err.message, 'error');
           }
         } finally {

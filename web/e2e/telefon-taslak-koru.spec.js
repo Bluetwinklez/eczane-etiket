@@ -100,9 +100,12 @@ test('hızlı satış sepeti oturum bitince durur, satış iki kez yazılmaz', a
   const once = sayi();
   await page.goto(eczam.base + '/mobil/#/hizli-satis');
   await page.locator('#ua-ara').fill('Parol 500');
+  // Sepetin tutarı arkadan sorulur; oturum o sorudan sonra biter ki giriş penceresini satış düğmesi açsın
+  const tutar = page.waitForResponse((r) => r.url().endsWith('/api/satislar/onizleme'));
   await page.locator('main button, main .satir').filter({ hasText: /Parol 500/ }).first().click();
   const sat = page.locator('#hs-tamamla');
   await expect(sat).toBeEnabled();
+  expect((await tutar).status()).toBe(200);
   await context.clearCookies();
   await sat.click();
   await gir(page, 'admin', eczam.sifre);
@@ -111,5 +114,27 @@ test('hızlı satış sepeti oturum bitince durur, satış iki kez yazılmaz', a
   await page.waitForTimeout(1500);
   expect(sayi()).toBe(once);
   await sat.click();
+  await expect.poll(sayi).toBe(once + 1);
+});
+
+test('oturum sepetin tutarı sorulurken biterse giriş istenir, sepet durur ve satış bir kez yazılır', async ({ page, context, eczam }) => {
+  const db = eczam.veritabani;
+  const sayi = () => db.prepare('SELECT COUNT(*) AS n FROM satislar').get().n;
+  const once = sayi();
+  let ilk = true;
+  await page.route('**/api/satislar/onizleme', async (route) => {
+    if (ilk) await context.clearCookies();
+    ilk = false;
+    await route.continue({ headers: { ...route.request().headers(), cookie: (await context.cookies()).map((k) => `${k.name}=${k.value}`).join('; ') } });
+  });
+  await page.goto(eczam.base + '/mobil/#/hizli-satis');
+  await page.locator('#ua-ara').fill('Parol 500');
+  await page.locator('main button, main .satir').filter({ hasText: /Parol 500/ }).first().click();
+  await expect(giris(page)).toBeVisible();
+  await gir(page, 'admin', eczam.sifre);
+  await expect(giris(page)).toHaveCount(0);
+  await expect(page.locator('#hs-sepet')).toContainText('Parol 500');
+  expect(sayi()).toBe(once);
+  await page.locator('#hs-tamamla').click();
   await expect.poll(sayi).toBe(once + 1);
 });

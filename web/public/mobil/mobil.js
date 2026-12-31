@@ -600,7 +600,7 @@
         try {
           const yanit = await api(oge.yontem, oge.url, oge.govde, { istekId: String(oge.id) });
           sonuclar.set(oge.id, yanit);
-          if (oge.url === '/api/satislar') geriCagrilan.push(...(yanit?.uyarilar || []).filter((u) => ['satildi', 'miat_gecmis', 'karekod'].includes(u.tur)));
+          if (oge.url === '/api/satislar') geriCagrilan.push(...(yanit?.uyarilar || []).filter((u) => ['satildi', 'miat_gecmis', 'karekod', 'ciddi_etkilesim'].includes(u.tur)));
           if (oge.url === '/api/satislar' && yanit?.kasa_kapali) kapanisSonrasi.push(Number(yanit.toplam_tutar) || 0);
           await kuyrukKaydet((k) => k.filter((x) => x.id !== oge.id));
           gonderilen++;
@@ -623,8 +623,9 @@
           <div class="satir"><div class="ad">Kuyruktan gönderilen satış</div><b>${kapanisSonrasi.length}</b></div>
           <div class="satir"><div class="ad">Toplam</div><b>${tl(kapanisSonrasi.reduce((t, n) => t + n, 0))}</b></div>`);
       }
-      // Çevrimdışıyken satılmış geri çağrılan, miadı geçmiş ya da karekodu sorunlu kutu: kapatılana kadar ekranda durur
-      if (geriCagrilan.length) sayfaAc(`<h2>${geriCagrilan.every((u) => u.tur === 'satildi') ? 'Geri çağrılan kutu satılmış' : 'Satılan kutuyu kontrol edin'}</h2>${geriCagrilan.map((u) => `<div class="hata-kutu" role="alert">${esc(u.mesaj)}</div>`).join('')}<p class="alt-yazi">Görevler ekranına da yazıldı.</p>`);
+      // Çevrimdışıyken satılmış geri çağrılan, miadı geçmiş, karekodu sorunlu ya da ciddi uyarılı kutu: kapatılana kadar ekranda durur
+      const hepsi = (tur) => geriCagrilan.every((u) => u.tur === tur);
+      if (geriCagrilan.length) sayfaAc(`<h2>${hepsi('satildi') ? 'Geri çağrılan kutu satılmış' : hepsi('ciddi_etkilesim') ? 'Satışta kayıtlı ciddi uyarı var' : 'Satılan kutuyu kontrol edin'}</h2>${geriCagrilan.map((u) => `<div class="hata-kutu" role="alert">${esc(u.mesaj)}</div>`).join('')}${hepsi('ciddi_etkilesim') ? '' : '<p class="alt-yazi">Görevler ekranına da yazıldı.</p>'}`);
       kuyrukRozeti();
       return sonuclar;
     })().finally(() => { kuyrukIslemi = null; });
