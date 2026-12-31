@@ -669,6 +669,8 @@ function ustMenuOlaylariniBagla() {
   });
   window.addEventListener('resize', altSekmeTasmaPlanla);
   document.fonts?.ready?.then(() => altSekmeTasmaPlanla());
+  // "ready" yazı tipi istenmeden önce de dolabilir; sonradan yüklenen yazı tipi sekmeleri genişletir
+  document.fonts?.addEventListener?.('loadingdone', altSekmeTasmaPlanla);
 
   const asistanKok = document.getElementById('asistan-pencere');
   if (asistanKok && typeof MutationObserver === 'function') {

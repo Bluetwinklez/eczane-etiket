@@ -48,5 +48,9 @@ test('Diğer menüsü yerine oturmadan görünmez; klavyeyle açılınca odak al
     await islem.locator('summary').focus();
     await page.keyboard.press('ArrowDown');
     await expect(islem.locator('.satir-menu-liste :focus')).toHaveCount(1);
+    // Odaklanma sayfayı kaydırınca menü kapanmaz
+    await page.evaluate(() => document.dispatchEvent(new Event('scroll')));
+    await expect(islem).toHaveAttribute('open', '');
+    await expect(islem.locator('.satir-menu-liste :focus')).toHaveCount(1);
   }
 });

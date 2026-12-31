@@ -227,7 +227,11 @@ for (const [width, height] of EKRANLAR) {
       await page.waitForTimeout(600);
       if (process.env.GORUNTU) await page.screenshot({ path: `${process.env.GORUNTU}/${ad}-${width}x${height}.png` });
       const tasma = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-      if (tasma > 1) sorunlar.push(`${ad}: sayfa ${tasma} piksel yana taşıyor`);
+      if (tasma > 1) {
+        const tasan = await page.evaluate(() => [...document.querySelectorAll('body *')].filter((e) => e.getBoundingClientRect().width && e.getBoundingClientRect().right > document.documentElement.clientWidth + 1)
+          .slice(0, 4).map((e) => `${e.tagName.toLowerCase()}#${e.id}.${e.className} ${Math.round(e.getBoundingClientRect().right)}`).join(' | '));
+        sorunlar.push(`${ad}: sayfa ${tasma} piksel yana taşıyor (${tasan})`);
+      }
       for (const s of await page.evaluate(kesikYazilar)) sorunlar.push(`${ad}: ${s}`);
       for (const kokSecici of ['#content', '#sayfa-ozel']) {
         for (const s of await page.evaluate(denetle, { kokSecici, enAzHedef: width <= 600 ? EN_AZ_HEDEF : 0 })) sorunlar.push(`${ad}: ${s}`);
