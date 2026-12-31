@@ -116,7 +116,8 @@ function etiketDegeri(deger) {
 }
 
 // Okunan metinden (OCR, fatura notu) ödeme şeklini çıkarır. Bulamazsa null.
-function metindenOdemeSekli(metin, toplam = null) {
+// tarih: fatura günü; biliniyorsa birden çok "Vade Tarihi" arasından bu günden öncekiler (eski borç hatırlatması) sayılmaz.
+function metindenOdemeSekli(metin, toplam = null, tarih = null) {
   const orijinal = String(metin ?? '').slice(0, 200000);
   if (!orijinal.trim()) return null;
   const k = katla(orijinal);
@@ -181,10 +182,19 @@ function metindenOdemeSekli(metin, toplam = null) {
   m = /^(?:nakit|kredi\s+karti)\s*[:=]?\s*\d[\d.,]*[.,]\d{2}\s*(?:tl|try|₺)?\s*$/m.exec(k);
   if (m) return sonuc({ odeme_sekli: 'pesin', arac: /kart/.test(m[0]) ? 'kredi_karti' : 'nakit' }, m);
   // 5. Vadeli: "vadeli", "ay sonu ödeme", "vade tarihi: 12.03.2025"
-  m = /(?:vade\s*tarihi|son\s*odeme\s*tarihi)\s*[:\-=]?\s*(\d{1,2}[./-]\d{1,2}[./-](?:\d{4}|\d{2}))\b/.exec(k);
-  if (m) {
-    const vade = tarihMetniCoz(m[1]);
-    if (vade) return sonuc({ odeme_sekli: 'vadeli', vade }, m);
+  //    Taksitli belgede birden çok gün yazar: ilk ödeme kaçmasın diye en erkeni alınır.
+  const etiketli = [...k.matchAll(/(ortalama\s*)?(?:vade\s*tarihi|son\s*odeme\s*tarihi)\s*[:\-=]?\s*(\d{1,2}[./-]\d{1,2}[./-](?:\d{4}|\d{2}))\b/g)]
+    .map((x) => ({ x, vade: x[1] ? null : tarihMetniCoz(x[2]) })).filter((s) => s.vade);
+  const makul = gecerliGun(tarih) ? etiketli.filter((s) => s.vade >= tarih && s.vade <= gunEkle(tarih, 731)) : etiketli;
+  if (etiketli.length) {
+    const ilk = (makul.length ? makul : etiketli.slice(0, 1)).reduce((a, b) => (b.vade < a.vade ? b : a));
+    const vadeler = [...new Set(makul.map((s) => s.vade))];
+    // Bir taksidin tarihi okunamadıysa sonrakinin günü yazılmaz: borç geç görünürdü
+    const taksit = (desen) => (k.match(desen) || []).length;
+    const eksik = taksit(/taksit\s*(?:vade|son\s*odeme)\s*tarihi\s*[:\-=]?\s*\S?\d/g) > taksit(/taksit\s*(?:vade|son\s*odeme)\s*tarihi\s*[:\-=]?\s*\d{1,2}[./-]\d{1,2}[./-](?:\d{4}|\d{2})\b/g);
+    if (eksik) return sonuc({ odeme_sekli: 'vadeli' }, ilk.x);
+    if (vadeler.length > 1) return { odeme_sekli: 'vadeli', vade: ilk.vade, vadeler, dayanak: `Faturada ${vadeler.length} ödeme günü yazıyor; en erkeni alındı` };
+    return sonuc({ odeme_sekli: 'vadeli', vade: ilk.vade }, ilk.x);
   }
   m = /\bay\s*sonu\s*(?:odeme|odemeli|vade|vadeli)?\b/.exec(k);
   if (m && /odeme|vade/.test(k.slice(Math.max(0, m.index - 30), m.index + m[0].length + 30))) return sonuc({ odeme_sekli: 'vadeli', ay_sonu: true }, m);
@@ -204,7 +214,7 @@ function ubldenOdemeSekli(odeme, tarih = null) {
   const notlar = Array.isArray(odeme.notlar) ? odeme.notlar.filter((n) => n && typeof n.metin === 'string' && n.metin.trim()) : [];
   // Ödeme koşulu notu ve fatura notu metin kurallarıyla okunur
   for (const n of notlar) {
-    const r = metindenOdemeSekli(n.metin);
+    const r = metindenOdemeSekli(n.metin, null, tarih);
     if (r) return { ...r, dayanak: r.dayanak.replace(/^Metinde/, n.yer === 'fatura_notu' ? 'UBL fatura notunda' : 'UBL ödeme koşulunda') };
   }
   const kodlar = (Array.isArray(odeme.kodlar) ? odeme.kodlar : []).map((x) => String(x ?? '').trim()).filter(Boolean);
@@ -235,7 +245,7 @@ function odemeSekliBelirle({ ubl = null, metin = null, tarih = null, belge_vades
   const u = ubldenOdemeSekli(ubl, fTarih);
   if (u) [bulgu, kaynak] = [u, 'ubl'];
   if (!bulgu) {
-    const t = metindenOdemeSekli(metin, toplam);
+    const t = metindenOdemeSekli(metin, toplam, fTarih);
     if (t) [bulgu, kaynak] = [t, 'ocr'];
   }
   if (!bulgu && belgeVade && (!fTarih || belgeVade > fTarih)) {

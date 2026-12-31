@@ -270,9 +270,11 @@ function faturaDugumuCoz(f) {
   const tip = metin(yol(f, 'InvoiceTypeCode')).toUpperCase();
   if (tip === 'IADE') uyarilar.push('Bu bir iade faturası; mal kabul yerine alış iadesi olarak işlenmeli.');
   // Son odeme gunu: once odeme sekli (PaymentMeans), yoksa odeme kosulu (PaymentTerms). Takvimde olmayan gun alinmaz.
-  const vade = [yol(f, 'PaymentMeans', 'PaymentDueDate'), yol(f, 'PaymentTerms', 'PaymentDueDate')]
-    .map((d) => metin(d).slice(0, 10))
-    .find((d) => gecerliGun(d)) || null;
+  const vadeler = odemeGunleri(f);
+  const vade = vadeler[0] || null;
+  if (vadeler.length > 1) {
+    uyarilar.push(`Faturada ${vadeler.length} ödeme günü var (${vadeler.map((d) => d.split('-').reverse().join('.')).join(', ')}). Vade olarak en erkeni yazıldı; öbür taksitleri ayrıca takip edin.`);
+  }
   if (paraBirimi && paraBirimi !== 'TRY') uyarilar.push(`Fatura para birimi ${paraBirimi}. Tutarlar ${paraBirimi} cinsindedir.`);
   const matrah = kurus(paraMetni(yol(toplam, 'TaxExclusiveAmount'), paraBirimi));
   const kdv = kurus(vergiBilgisi(f, paraBirimi).kdv_tutari);
@@ -304,11 +306,23 @@ function faturaDugumuCoz(f) {
   };
 }
 
+// Ödeme günleri, erkenden geçe: ödeme şeklindekiler (PaymentMeans), orada yoksa ödeme koşulundakiler (PaymentTerms).
+// Taksitli belgede sıra karışık olabilir. Fatura gününden önceki gün eski borçtur; tek gün o ise belgede yazdığı gibi kalır.
+function odemeGunleri(f) {
+  const tarih = metin(yol(f, 'IssueDate')).slice(0, 10);
+  for (const ad of ['PaymentMeans', 'PaymentTerms']) {
+    const gunler = [...new Set(cocuklar(f, ad).map((d) => metin(yol(d, 'PaymentDueDate')).slice(0, 10)).filter((d) => gecerliGun(d)))].sort();
+    const sonraki = gunler.filter((d) => !gecerliGun(tarih) || d >= tarih);
+    if (gunler.length) return sonraki.length ? sonraki : gunler.slice(-1);
+  }
+  return [];
+}
+
 // Ödeme şekli için ham UBL bilgisi: PaymentMeansCode, son ödeme günü, ödeme koşulu ve fatura notları, gecikme faizi.
 function odemeBilgisi(f) {
   const araclar = cocuklar(f, 'PaymentMeans');
   const kosullar = cocuklar(f, 'PaymentTerms');
-  const vade = [...araclar, ...kosullar].map((d) => metin(yol(d, 'PaymentDueDate')).slice(0, 10)).find((d) => gecerliGun(d)) || null;
+  const vade = odemeGunleri(f)[0] || null;
   const notlar = [
     ...kosullar.flatMap((k) => cocuklar(k, 'Note')).map((n) => ({ metin: metin(n).slice(0, 500), yer: 'odeme_kosulu' })),
     ...araclar.flatMap((a) => cocuklar(a, 'InstructionNote')).map((n) => ({ metin: metin(n).slice(0, 500), yer: 'odeme_kosulu' })),

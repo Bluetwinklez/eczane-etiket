@@ -38,7 +38,7 @@ const { koliTuru, satirCarpani, satirBilgisi: koliBilgisi } = require('../koliCa
 const { onizlemeHazirla, faturaOnizlemeTeslimleri, kabulGeriAlVeIsle } = require('./malKabul');
 const { mfKaydi, mfBelirsizSatirlar, mfUyarilariniTasi, kontrolListesi, isaretsizSorunlar, birlesikKurallar } = require('../faturaKontrol');
 const {
-  tedarikciAnahtari, barkodlaBul, adBenziyor, hafizadanEslestir, hafizayaYaz, hafizaListele, hafizaGecmisi, hafizaDuzelt, hafizaSil,
+  tedarikciAnahtari, barkodlaBul, adBenziyor, adOnaylariniYaz, hafizadanEslestir, hafizayaYaz, hafizaListele, hafizaGecmisi, hafizaDuzelt, hafizaSil,
   gecmisiGeriAl, sablonImzasi, sablonuDogrula, sablonListele, sablonKaldir
 } = require('../faturaEslesme');
 const { kilitHatasi, kilitliyseReddet, kilitNedeni } = require('../donemKilidi');
@@ -3317,7 +3317,9 @@ function faturaGuncelle(req, res, onizle) {
       const isaret = { kullanici: req.user.ad_soyad || req.user.kullanici_adi || String(req.user.id), zaman: new Date().toISOString().slice(0, 19).replace('T', ' '), isaretlenen: sonuc.maddeler.filter((m) => m.sorun).map((m) => m.kod), ...(mfUyarilari.length ? { mf_belirsiz: mfUyarilari } : {}) };
       db.prepare('UPDATE faturalar SET onay_kontrol = ? WHERE id = ?').run(JSON.stringify(isaret), taze.id);
       // Onaylanan belgenin sütun dizilimi tedarikçinin şablonu olur; farklıysa yeni sürüm açılır (Paket 19)
-      sablonuDogrula({ ...faturaGetir(taze.id, taze.sube_id), ...veri.baslik }, req.user.id);
+      const onaylanan = { ...faturaGetir(taze.id, taze.sube_id), ...veri.baslik, belge_tipi: tur.belge_tipi, belge_turu: tur.belge_turu };
+      sablonuDogrula(onaylanan, req.user.id);
+      adOnaylariniYaz(onaylanan, kalemlerGetir(taze.id), req.user.id);
     }
     basligiYaz(taze.id, veri.baslik, {
       durum,
