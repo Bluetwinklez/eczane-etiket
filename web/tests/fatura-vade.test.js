@@ -33,6 +33,24 @@ test('e-Fatura ayristirici: vade once PaymentMeans, yoksa PaymentTerms; takvimde
   assert.equal(faturaCoz(ORNEK).fatura.vade, null);
 });
 
+test('taksitli e-Fatura: sıra ne olursa olsun en erken ödeme günü yazılır, bütün günler uyarıda görünür', () => {
+  const [ocak, subat] = ['2027-01-20', '2027-02-20'];
+  for (const govde of [means(subat) + means(ocak), means(ocak) + means(subat), terms(subat) + terms(ocak)]) {
+    const s = faturaCoz(vadeliXml(govde));
+    assert.equal(s.fatura.vade, ocak);
+    assert.equal(s.fatura.odeme.vade, ocak);
+    assert.ok(s.uyarilar.some((u) => u.includes('2 ödeme günü var (20.01.2027, 20.02.2027)')), s.uyarilar.join(' | '));
+  }
+  // Aynı gün iki kez yazılmışsa ve ödeme koşulu ayrı gün söylüyorsa taksit sayılmaz
+  for (const govde of [means(ocak) + means(ocak), means(ocak) + terms(subat)]) {
+    const s = faturaCoz(vadeliXml(govde));
+    assert.equal(s.fatura.vade, ocak);
+    assert.ok(!s.uyarilar.some((u) => u.includes('ödeme günü var')));
+  }
+  // Fatura gününden önceki gün eski borçtur, taksit değildir
+  assert.equal(faturaCoz(vadeliXml(means('2020-01-01') + means(subat))).fatura.vade, subat);
+});
+
 test('okuma ve duzeltme: vade dogrulanir, fatura tarihinden onceki vade uyari verir', () => {
   // Yapay zeka semasi vadeyi ister (bos olabilir); yapilandirilmis cikti her alanin zorunlu olmasini bekler
   assert.ok(SEMA.required.includes('vade_tarihi'));

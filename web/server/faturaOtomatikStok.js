@@ -8,7 +8,7 @@ const { barkodlaBul } = require('./faturaEslesme');
 const { kontrolListesi, elleTutarsizSatir } = require('./faturaKontrol');
 const { faturaSatirMaliyetleri } = require('./faturaMaliyet');
 const { kabulKaydet } = require('./routes/malKabul');
-const { koliTuru, carpanOku } = require('./koliCarpani');
+const { koliTuru, carpanOku, satirCeliskisi, maliyetSuphesi } = require('./koliCarpani');
 const FT = require('./faturaTedarikcisi');
 const { ELLE_BORC, elleBorcDenetle } = require('./odemeSekliServis');
 const { bekleyenBirak, bekleyenFiyatlar } = require('./alisFiyati');
@@ -63,14 +63,21 @@ function engel(f, satirlar, onayli, ortaklar = () => null) {
       return `${k.sira}. satırdaki ürünü katalogla eşleştirin.`;
     }
   }
-  const koliEksik = satirlar.find((k) => koliTuru(k.birim) && !carpanOku(f.sube_id, f, k.ilac_id, koliTuru(k.birim)));
-  if (koliEksik) return `${koliEksik.sira}. satırın birimi "${koliEksik.birim.trim()}". Mal Kabul ekranında 1 ${koliTuru(koliEksik.birim)} içinde kaç kutu olduğunu girin.`;
+  const koliEksik = satirlar.find((k) => koliTuru(k.birim) && !carpanOku(f.sube_id, f, k.ilac_id, koliTuru(k.birim), k));
+  if (koliEksik) return satirCeliskisi(f, koliEksik) ? `${koliEksik.sira}. satır: ${satirCeliskisi(f, koliEksik)}` : `${koliEksik.sira}. satırın birimi "${koliEksik.birim.trim()}". Mal Kabul ekranında 1 ${koliTuru(koliEksik.birim)} içinde kaç kutu olduğunu girin.`;
+  if (satirlar.some((k) => koliTuru(k.birim))) {
+    const maliyetler = faturaSatirMaliyetleri(f, satirlar);
+    for (const [i, k] of satirlar.entries()) {
+      const suphe = maliyetSuphesi(f, k, maliyetler[i].net_birim_dahil);
+      if (suphe) return `${k.sira}. satır: ${suphe}`;
+    }
+  }
   const tutarsiz = elleTutarsizSatir(f, satirlar);
   if (tutarsiz) return tutarsiz;
   // Kontrol kutusunu işaretlemek yanlış okunan miktarı düzeltmez.
   const sorun = kontrolListesi(f, satirlar, { ortaklar: yalniz }).find((m) => m.sorun &&
     (!onayli || ['toplam', 'kdv', 'mukerrer'].includes(m.kod)));
-  if (sorun) return sorun.sorun_baslik || 'Fatura kontrollerini tamamlayın.';
+  if (sorun) return (sorun.kod === 'ad_barkod' && sorun.detay[0]) || sorun.sorun_baslik || 'Fatura kontrollerini tamamlayın.';
   if (!onayli) {
     if (db.prepare(`SELECT 1 FROM fatura_alan_kaynaklari WHERE fatura_id=? AND revizyon=? AND kontrol=1
       AND (secili=0 OR alan IN ('miktar','mf','barkod','parti_no','skt','fatura_no','toplam')) LIMIT 1`)
@@ -81,6 +88,8 @@ function engel(f, satirlar, onayli, ortaklar = () => null) {
 
 // Fatura listesinde tek satıra sığan karşılığı; tam cümle yan panelde ve ayrıntıda yazar
 const KISA_NEDENLER = [
+  [/satırdaki ad \(.*farklı görünüyor/s, 'ad ve barkod farklı'],
+  [/ayıtlı (koli|paket) içeriği/, 'koli içeriğini girin'],
   [/birimi (boş|")/, 'birim eksik'], [/miktarını ve mal fazlasını/, 'miktarı düzeltin'], [/son kullanma tarihi/, 'SKT hatalı'],
   [/katalogla eşleştirin/, 'ürün eşleşmedi'], [/^Tedarikçiyi seçin/, 'tedarikçiyi seçin'], [/^Tedarikçi adını/, 'tedarikçi eksik'],
   [/^E-postadan gelen/, 'onay bekliyor'], [/^Dövizli/, 'TL değil'], [/^Fatura numarasını/, 'fatura no eksik'],
@@ -143,7 +152,7 @@ function otomatikStogaAl(id, subeId, kullaniciId, onayli = false, tedarikciId = 
   const maliyetler = faturaSatirMaliyetleri(f, satirlar);
   const kalemler = satirlar.map((k, i) => {
     const tur = koliTuru(k.birim);
-    const carpan = tur ? carpanOku(f.sube_id, f, k.ilac_id, tur) : 1;
+    const carpan = tur ? carpanOku(f.sube_id, f, k.ilac_id, tur, k) : 1;
     const fiyat = maliyetler[i].net_birim_dahil;
     return {
       fatura_kalem_id: k.id, ilac_id: k.ilac_id, adet: k.miktar * carpan, mf: (k.mf || 0) * carpan,

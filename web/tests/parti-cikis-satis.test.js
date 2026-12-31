@@ -104,8 +104,10 @@ test('miadı geçmiş ve geri çağrılan parti: bugünkü retler sürer', async
   eskit(u, 'A');
   assert.equal((await sat(u, 3, [kod(u, 'A', 20)])).status, 400);
   assert.deepEqual(dagilim(u), { A: 2, B: 2 });
-  // Sunucunun bugün kabul ettiği satışta kutu yine kendi partisinden düşer, okutulmayan geçmişten düşmez
-  const s = iyi(await sat(u, 2, [kod(u, 'A', 20)]));
+  // Miadı geçmiş kutu satılmaz; çevrimdışı verilmişse kendi partisinden düşer, okutulmayan geçmişten düşmez
+  assert.equal((await sat(u, 2, [kod(u, 'A', 20)])).data.kod, 'skt_gecmis');
+  assert.deepEqual(dagilim(u), { A: 2, B: 2 });
+  const s = iyi(await sat(u, 2, [kod(u, 'A', 20)], { yerel_aktarim_id: randomUUID(), cevrimdisi_tutari_kurus: 4000 }));
   assert.deepEqual(dagilim(u), { A: 1, B: 1 });
   await iptal(s.id);
   assert.deepEqual(dagilim(u), { A: 2, B: 2 });

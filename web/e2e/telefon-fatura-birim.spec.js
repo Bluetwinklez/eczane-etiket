@@ -45,3 +45,17 @@ test('"Hayır" bekletir; ayrıntıdaki düğme tek dokunuşla stoğa alır', asy
   expect(durumu(db, f)).toEqual({ durum: 'onaylandi', birim: 'KUTU', stok: 3 });
   expect(await page.evaluate(() => globalThis.document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
+
+test('elle onaydaki stok kutusu işaretli başlar, kaldırılınca sonraki faturada da kaldırılmış gelir', async ({ page, eczam }) => {
+  const db = eczam.veritabani;
+  const ilk = faturaEkle(db, 'BRT-3101');
+  const ikinci = faturaEkle(db, 'BRT-3102');
+  await ac(page, eczam, ilk, 'BRT-3101');
+  const kutu = page.locator('dialog .ft-stok-sec');
+  await expect(kutu).toBeChecked();
+  await kutu.uncheck();
+  await page.reload();
+  await page.locator('.fl-satir', { hasText: 'BRT-3102' }).locator(`[data-ft-kalem="${ikinci.id}"]`).click();
+  await expect(kutu).toBeVisible();
+  await expect(kutu).not.toBeChecked();
+});

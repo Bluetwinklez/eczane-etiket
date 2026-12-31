@@ -31,7 +31,7 @@ window.EczamEklenti = (M) => {
   M.ekranTemizle.push(() => { faturaBekleme?.durdur(); faturaBekleme = null; });
 
   // Urun arama kutusu + sonuc listesi (satis ve mal kabul ortak)
-  function urunAraKutusu(kapsayici, secildi, { kamera = true, rozet = 'Ekle' } = {}) {
+  function urunAraKutusu(kapsayici, secildi, { kamera = true, rozet = 'Ekle', satis = false } = {}) {
     kapsayici.innerHTML = `<div style="display:flex;gap:10px;margin-bottom:10px">
         <input class="alan" id="ua-ara" inputmode="search" placeholder="Ürün adı veya barkod" aria-label="Ürün ara" autocomplete="off" />
         ${kamera ? `<button class="yuvarlak" type="button" id="ua-kamera" aria-label="Kamerayı aç/kapat">${svg('tara')}</button>` : ''}
@@ -140,7 +140,7 @@ window.EczamEklenti = (M) => {
             sonZaman = simdi;
             M.titre(40);
             try {
-              const { ilac, ek } = await barkodCoz(metin);
+              const { ilac, ek } = await barkodCoz(metin, { satis });
               if (!oturumEtkin(oturumNo)) return;
               if (ilac) secildi(ilac, ek);
               else toast('Ürün bulunamadı');
@@ -278,8 +278,14 @@ window.EczamEklenti = (M) => {
     );
   }
 
+  // Otomatik stok seçimi: kullanıcı seçene kadar kapalıdır, sonra bu cihazda (çıkış yapılsa da) hatırlanır
+  const OTOMATIK_STOK = 'eczam:otomatik-stok';
+  const otomatikStokSecili = () => M.yerel(OTOMATIK_STOK, false) === true;
+  // Elle onaydaki "stoğa ekle" ayrıdır: kullanıcı faturayı görüp onayladığı için işaretli başlar, kaldırılırsa kaldırılmış kalır
+  const ONAY_STOK = 'eczam:onay-stok';
+
   // ---------- Hizli satis ----------
-  const sepet = new Map(); // ilac_id -> { ilac, adet }
+  const sepet = new Map(); // ilac_id -> { ilac, adet, kutular? }; kutular: okutulan kutular, sayısı adedi geçmez
   let sepetOdeme = 'nakit';
   let sepetMusteri = null;
   let sepetIndirim = '';
@@ -302,14 +308,53 @@ window.EczamEklenti = (M) => {
   M.oturumTemizle.push(sepetiSifirla);
   const sepetBirakilsinMi = () => !deneme.belirsiz || window.confirm('Son denemenin yanıtı gelmedi; satış kaydedilmiş olabilir. Sepet boşaltılsın mı? Günün satışlarından kontrol edin.');
 
+  // Okutulan kutu: ham karekodun tamamıdır. Ayırıcısı kaybolmuş kodda seri tahmindir ve başka kutununkiyle çakışabilir:
+  // raf sayımındaki gibi serisiz sayılır, yalnız aynı kodun ikinci okunuşu engellenir.
+  function okutulanKutu({ karekod: k, ham }) {
+    const seri = k.seri_belirsiz ? null : k.seri_no;
+    return { ham, seri_no: seri, parti_no: k.parti_no, skt: k.skt, kimlik: seri ? `${window.EczamGS1.gtinAnahtar(k.gtin)}|${seri}` : k.seri_no ? ham : null };
+  }
+  function kutuEngeli(ilac, ek, kutu) {
+    if (ek.geri_cagirma) return `${ilac.ad}: ${kutu.parti_no} partisi geri çağrıldı. Satılamaz, kutuyu ayırın!`;
+    if (ek.skt_gecmis) return `Bu kutunun son kullanma tarihi geçmiş (${tarihKisa(kutu.skt)}). Satılamaz.`;
+    if (kutu.seri_no && ek.seri_durum === 'satis') return 'Bu kutu daha önce satılmış.';
+    if (kutu.kimlik && [...sepet.values()].some((k) => k.kutular?.some((x) => x.kimlik === kutu.kimlik))) return 'Bu kutu sepette zaten var.';
+    return '';
+  }
+  // Sepete alınmazsa false döner ve nedenini söyler
+  function sepeteKoy(ilac, adet, ek) {
+    const kutu = ek?.karekod ? okutulanKutu(ek) : null;
+    const engel = kutu && kutuEngeli(ilac, ek, kutu);
+    if (engel) {
+      toast(engel);
+      return false;
+    }
+    const k = sepet.get(ilac.id) || { ilac, adet: 0 };
+    k.adet += adet;
+    if (kutu) k.kutular = [...(k.kutular || []), kutu];
+    sepet.set(ilac.id, k);
+    return true;
+  }
+  // Bekleyen kaydın kutuları. okutulan_partiler okutulan her kutuyu, karekodlar yalnız serisi belli olanı taşır.
+  function kayittakiKutular(govde, ilac, adet) {
+    const { karekodCoz, gtinAnahtar } = window.EczamGS1;
+    const kutular = (govde.karekodlar || []).map((ham) => ({ ham, karekod: karekodCoz(ham) }))
+      .filter((x) => x.karekod && gtinAnahtar(x.karekod.gtin) === gtinAnahtar(ilac.barkod)).map(okutulanKutu);
+    const eslesmeyen = [...kutular];
+    for (const p of govde.okutulan_partiler || []) {
+      if (Number(p.ilac_id) !== ilac.id) continue;
+      const i = eslesmeyen.findIndex((x) => (x.parti_no || '') === p.parti_no);
+      if (i >= 0) eslesmeyen.splice(i, 1);
+      else kutular.push({ ham: null, seri_no: null, parti_no: p.parti_no, skt: p.skt || null, kimlik: null });
+    }
+    return kutular.slice(0, adet);
+  }
+
   // Urun kartindan ("Sepete ekle") hizli satis sepetine ekleme
   window.EczamSepet = {
-    ekle(ilac, adet = 1) {
+    ekle(ilac, adet = 1, ek = null) {
       if (satisBekliyor) return;
-      const n = Math.max(1, Math.floor(Number(adet) || 1));
-      const k = sepet.get(ilac.id);
-      if (k) k.adet += n;
-      else sepet.set(ilac.id, { ilac, adet: n });
+      if (!sepeteKoy(ilac, Math.max(1, Math.floor(Number(adet) || 1)), ek)) return;
       const sayac = [...sepet.values()].reduce((t, x) => t + x.adet, 0);
       if (location.hash === '#/hizli-satis') {
         toast(`${ilac.ad} eklendi`);
@@ -324,8 +369,7 @@ window.EczamEklenti = (M) => {
         const id = Number(k.ilac_id);
         const ilac = await get('/api/ilaclar/' + id).catch((e) => (e.cevrimdisi ? katalogUrunu(id) : null));
         if (!ilac) return toast('Ürünlerden biri artık kayıtlı değil; kayıt telefonda duruyor');
-        const partiler = (oge.govde.okutulan_partiler || []).filter((p) => Number(p.ilac_id) === id).map((p) => p.parti_no);
-        satirlar.push({ ilac, adet: Number(k.adet), ...(partiler.length ? { partiler } : {}) });
+        satirlar.push({ ilac, adet: Number(k.adet), kutular: kayittakiKutular(oge.govde, ilac, Number(k.adet)) });
       }
       if (sepet.size && !window.confirm('Satış ekranındaki sepet boşaltılıp bu satışın ürünleri açılsın mı?')) return;
       if (!sepetBirakilsinMi()) return;
@@ -386,16 +430,11 @@ window.EczamEklenti = (M) => {
     );
     urunAraKutusu($('#hs-ara'), (ilac, ek) => {
       if (satisBekliyor) return;
-      const parti = ek?.karekod?.parti_no;
-      if (ek?.geri_cagirma) return toast(`${ilac.ad}: ${parti} partisi geri çağrıldı. Satılamaz, kutuyu ayırın!`);
-      const k = sepet.get(ilac.id) || { ilac, adet: 0 };
-      k.adet += 1;
-      if (parti) k.partiler = [...(k.partiler || []), parti];
-      sepet.set(ilac.id, k);
+      if (!sepeteKoy(ilac, 1, ek)) return;
       if (ilac.stok != null && ilac.stok <= 0) toast(`${ilac.ad}: stokta yok görünüyor`);
       else toast(`${ilac.ad} eklendi`);
       sepetCiz();
-    });
+    }, { satis: true });
     sepetCiz();
     kapanisUyarisi($('#hs-kapanis'));
     const ekran = $('#hs-alt');
@@ -404,6 +443,23 @@ window.EczamEklenti = (M) => {
       indirimLimiti = oturum.kullanici.rol === 'kasiyer' ? ayar.kasiyer_indirim_limiti : 100;
       sepetCiz();
     }).catch(() => {});
+  }
+
+  const kutuAdi = (x) => [x.seri_no && `Seri ${x.seri_no}`, x.parti_no && `Parti ${x.parti_no}`, x.skt && `SKT ${tarihKisa(x.skt)}`].filter(Boolean).join(' · ') || 'Karekodlu kutu';
+  function kutuCikar(k) {
+    const perde = sayfaAc(`<h2>Hangi kutu çıkarılsın?</h2><p class="alt-yazi">${esc(k.ilac.ad)}</p>
+      ${k.kutular.map((x, i) => `<button type="button" class="satir" data-kutu="${i}"><div class="ad">${esc(kutuAdi(x))}</div><span class="rozet">Çıkar</span></button>`).join('')}
+      <button type="button" class="hap" id="hs-kutu-vazgec" style="width:100%;margin-top:12px">Vazgeç</button>`);
+    $('#hs-kutu-vazgec', perde).onclick = () => perde.remove();
+    const kutular = [...k.kutular];
+    perde.querySelectorAll('[data-kutu]').forEach((b) => (b.onclick = () => {
+      perde.remove();
+      const secilen = kutular[Number(b.dataset.kutu)];
+      if (satisBekliyor || sepet.get(k.ilac.id) !== k || !k.kutular.includes(secilen)) return;
+      k.kutular = k.kutular.filter((x) => x !== secilen);
+      if (--k.adet <= 0) sepet.delete(k.ilac.id);
+      sepetCiz();
+    }));
   }
 
   function sepetCiz() {
@@ -433,8 +489,10 @@ window.EczamEklenti = (M) => {
       (b) =>
         (b.onclick = () => {
           const k = sepet.get(Number(b.dataset.eksi));
+          // Her kutusu okutulmuş satırda hangi kutunun geri bırakıldığı bilinmeden seri çıkarılmaz
+          if (k.adet > 1 && k.kutular?.length === k.adet && new Set(k.kutular.map(kutuAdi)).size > 1) return kutuCikar(k);
           if (--k.adet <= 0) sepet.delete(k.ilac.id);
-          else if (k.partiler) k.partiler = k.partiler.slice(0, k.adet);
+          else if (k.kutular) k.kutular = k.kutular.slice(0, k.adet);
           sepetCiz();
         })
     );
@@ -492,10 +550,14 @@ window.EczamEklenti = (M) => {
         const guncel = ekranGuncelligi(kutu);
         satisBekliyor = true;
         sepetCiz();
+        // Karekod sayısı adedi geçemez; serisi olmayan kutunun tarihi parti satırında gider
+        const okutulanlar = kalemler.flatMap((k) => (k.kutular || []).slice(0, k.adet).map((x) => ({ ...x, ilac_id: k.ilac.id })));
         try {
           const s = await mobilSatis({
             kalemler: kalemler.map((k) => ({ ilac_id: k.ilac.id, adet: k.adet, oneri: k.oneri ? 1 : undefined })),
-            okutulan_partiler: kalemler.flatMap((k) => (k.partiler || []).map((parti_no) => ({ ilac_id: k.ilac.id, parti_no }))),
+            karekodlar: okutulanlar.filter((x) => x.seri_no).map((x) => x.ham),
+            okutulan_partiler: okutulanlar.filter((x) => x.parti_no || (!x.seri_no && x.skt))
+              .map((x) => ({ ilac_id: x.ilac_id, parti_no: x.parti_no || '', ...(!x.seri_no && x.skt ? { skt: x.skt } : {}) })),
             odeme_tipi: sepetOdeme,
             indirim_yuzdesi: yuzde || undefined,
             musteri_id: sepetMusteri ? sepetMusteri.id : undefined,
@@ -586,6 +648,7 @@ window.EczamEklenti = (M) => {
     const sktHtml = skt
       .map((u) => [
         u.once_parti && `⏳ <b>${esc(u.ad)}</b>: önce SKT ${tr(u.once_parti.skt)} partiyi verin (${u.once_parti.kalan_gun} gün)`,
+        u.gecmis_parti && `⚠️ <b>${esc(u.ad)}</b>: stokta yalnız tarihi geçmiş parti var (SKT ${tr(u.gecmis_parti.skt)}), satışa vermeyin`,
         u.indirim && !u.indirim.kampanya_var && `🏷️ Fazla stok: %${u.indirim.yuzde} indirimle ${tl(u.indirim.indirimli_fiyat)} önerilebilir`,
         u.alternatif && `🔁 Muadil <b>${esc(u.alternatif.ad)}</b> SKT ${tr(u.alternatif.skt)} — önce bunu verin <button type="button" class="hap" data-oneri="${u.alternatif.ilac_id}">+ Ekle</button>`
       ].filter(Boolean).join('<br>'))
@@ -2608,7 +2671,10 @@ window.EczamEklenti = (M) => {
       onayAlan.innerHTML = '<button type="button" class="hap siyah ft-kalem-onayla">Faturayı onayla</button><div class="ft-kalem-kontrol" hidden></div>';
       if ((veri.belge_turu || veri.belge_tipi || 'alis') === 'alis' && !veri.mal_kabul_id) {
         onayAlan.insertAdjacentHTML('afterbegin', '<label class="ft-ocr-secim"><input class="ft-stok-sec" type="checkbox" /> Onayla ve stoğa ekle</label>');
-        onayAlan.querySelector('.ft-stok-sec').checked = ['foto', 'xml'].includes(veri.kaynak);
+        const stokKutusu = onayAlan.querySelector('.ft-stok-sec');
+        const okunan = ['foto', 'xml'].includes(veri.kaynak);
+        stokKutusu.checked = okunan && M.yerel(ONAY_STOK, true) !== false;
+        if (okunan) stokKutusu.addEventListener('change', () => M.yerelYaz(ONAY_STOK, stokKutusu.checked));
       }
       onayAlan.hidden = false;
       const onayBtn = onayAlan.querySelector('.ft-kalem-onayla');
@@ -3025,7 +3091,7 @@ window.EczamEklenti = (M) => {
        </details>
        <details class="kart liste-kart ek-secenek" id="ft-secenek">
          <summary><span>Diğer seçenekler</span></summary>
-         <label class="satir"><span class="ad">Doğrulananları stoğa ekle<small>Mal fazlası dahil</small></span><input id="ft-otomatik-stok" type="checkbox" checked /></label>
+         <label class="satir"><span class="ad">Doğrulananları stoğa ekle<small>Mal fazlası dahil · Seçiminiz bu cihazda hatırlanır</small></span><input id="ft-otomatik-stok" type="checkbox" /></label>
          <label class="satir"><span class="ad">Yapay zekâ ile oku<small>Bu belgenin sayfaları dış hizmete gider</small></span><input id="ft-dis-okuma" type="checkbox" /></label>
          <label class="satir"><span class="ad">Telefonda oku<small>Daha yavaştır</small></span><input id="ft-yerel-ocr" type="checkbox" /></label>
          <div id="ft-cevrimdisi">
@@ -3053,6 +3119,13 @@ window.EczamEklenti = (M) => {
     const stokSec = $('#ft-otomatik-stok');
     const yerelOcr = $('#ft-yerel-ocr');
     const disOkuma = $('#ft-dis-okuma');
+    // Taslağın kendi seçimi cihazdakinden önce gelir. Kaldırılan işaret hep geçerlidir: taslak arkada yazılır, sayfa hemen
+    // kapanırsa eski işaretli hali kalabilir; cihazdaki seçim ise o anda yazılmıştır.
+    stokSec.checked = taslak.otomatikStok === undefined ? otomatikStokSecili() : taslak.otomatikStok && M.yerel(OTOMATIK_STOK, null) !== false;
+    stokSec.addEventListener('change', () => {
+      M.yerelYaz(OTOMATIK_STOK, stokSec.checked);
+      if (taslak.sayfalar.length) taslagiSakla();
+    });
     // Bir belge için aynı anda iki okuma tercihi gösterme.
     yerelOcr.addEventListener('change', () => {
       if (yerelOcr.checked) disOkuma.checked = false;
@@ -3081,10 +3154,11 @@ window.EczamEklenti = (M) => {
     async function taslagiSakla(tamamlananAnahtar) {
       if (!gecerliTaslak()) return false;
       try {
-        const { sayfalar, ozgunler, kaynaklar, qr, qrKaynak, uyarilar, sonGonderim, reddedilen } = taslak;
+        if (taslak.sayfalar.length) taslak.otomatikStok = stokSec.checked;
+        const { sayfalar, ozgunler, kaynaklar, qr, qrKaynak, uyarilar, sonGonderim, reddedilen, otomatikStok } = taslak;
         if (sayfalar.length) {
           taslak.saklanamadi = true;
-          await depo.yaz('tarama', structuredClone({ sayfalar, ozgunler, kaynaklar, qr, qrKaynak, uyarilar, sonGonderim, reddedilen }));
+          await depo.yaz('tarama', structuredClone({ sayfalar, ozgunler, kaynaklar, qr, qrKaynak, uyarilar, sonGonderim, reddedilen, otomatikStok }));
         } else if (tamamlananAnahtar && !taslak.saklanamadi) {
           await depo.taramayiTamamla(tamamlananAnahtar);
         } else {
@@ -3622,6 +3696,7 @@ window.EczamEklenti = (M) => {
       taslak.uyarilar.clear();
       taslak.sonGonderim = null;
       taslak.reddedilen = null;
+      taslak.otomatikStok = undefined;
     };
     async function taraVeGonder(otomatik = false) {
       if (!gecerliTaslak() || (!otomatik && !ekranEtkin()) || taslak.gonderiliyor || taslak.sayfaEkleniyor || taslak.dondurmeSayisi || !taslak.sayfalar.length) return;
@@ -3761,6 +3836,8 @@ window.EczamEklenti = (M) => {
               const kutu = $(alan);
               if (kutu) kutu.checked = false;
             }
+            const stokKutusu = $('#ft-otomatik-stok');
+            if (stokKutusu) stokKutusu.checked = otomatikStokSecili();
             taslak.yenile?.();
             taslak.listeYenile?.();
           } else {

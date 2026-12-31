@@ -146,6 +146,187 @@ function adBenziyor(satirAdi, urunAdi) {
   return benzerlik(a, b) > 0 && !uyum(a, b).farklar.length;
 }
 
+// ---- Satır adı ile barkodun ürünü çelişiyor mu? ----
+// Depo adları ağır kısaltılır ("DNM TB 500MG 20") ve OCR harf bozar; bu yüzden yalnız GÜÇLÜ çelişki aranır, bilinmeyen çelişki değildir:
+// iki adda da yazan doz, form ya da ambalaj birbirini tutmuyor ya da adların tek bir sözcüğü bile birbirinin aynısı/kısaltması değil.
+// Birbirinin yerine yazılan formlar tek gruptur; toz ve solüsyon başka formların yanında da geçtiği için form sayılmaz.
+const FORM_GRUBU = { efervesan: 'tablet', suspansiyon: 'surup', toz: null, solusyon: null };
+const EK_KISALTMA = { efervesan: 'efer', kapsul: 'kps', surup: 'surub|srp|sur', pomad: 'pom' };
+const UYGULAMA_YERI = [['goz', /\b(?:goz|oftalmik)\b/], ['kulak', /\b(?:kulak|otik)\b/], ['burun', /\b(?:burun|nazal)\b/]];
+// Ürünü değiştiren ekler. Depo kısaltırken eki düşürebilir ama uydurmaz: satırda olup kartta olmayan ek başka üründür
+const EKLER = [
+  ['uzun', /(?<!\bped[. ]\s*)\b(?:sr|xr|mr|cr|er|ret|retard|uzatilmis|salimli|salinimli)\b/], ['cocuk', /\b(?:ped|pediy?atrik|cocuk|junior)\b/], ['plus', /\bplus\b/], ['forte', /\bforte?\b/],
+  ['duo', /\bduo\b/], ['cold', /\bcold\b/], ...['b', 'c', 'd', 'h'].map((h) => [h, new RegExp(`(?<![('])\\b${h}\\b(?![)'])`)])
+];
+const MALZEME = /\b(?:sargi|bandaj|bez|bezi|gazli|maske|eldiven|pamuk|biberon|emzik|corap|sampuan|sabun|sonda|termometre)\b|\d\s*(?:cm|mm)\b/;
+const GENEL_SOZCUK = new Set(('goz burun kulak agiz oral deri cilt cozelti cozeltisi steril enjektabl enjeksiyonluk kullanima hazir iceren icin yetiskin cocuk bebek '
+  + 'sr xr mr cr er ret retard uzatilmis kontrollu salimli salinimli ped pediatrik pediyatrik junior plus fort forte duo cold '
+  + 'vitamin blister sise tup tub yumusak sert kaplama gr cm mm iu mcg doz im iv sc koli karton paket ile ve tek adedi').split(' '));
+const FORM_EKLI = new RegExp(`^(?:${FORM_DESENI}|${Object.values(EK_KISALTMA).join('|')})(?:i|u|si|su|ler|lar|leri|lari)?$`);
+
+// OCR'ın sayı içindeki O/S/I'sı ve sözcük içindeki 0/1'i düzeltilir; koli içeriği ("12'Lİ KOLİ") ürünün ambalajı değildir
+const IKI_CARPAN = new RegExp(`(?<![\\d.,])(\\d{1,3})\\s*x\\s*(\\d{1,3})(?=\\s*(?:'?\\s*l[iu]\\b|adet|$|(?:${FORM_DESENI}|kps)\\b))`, 'g');
+const adDuzelt = (ad) => trFold(ad).replace(/[’`´]/g, "'").replace(/\b(\d{1,4}\s*'?\s*l[iu]k?\s*(?:koli|karton|paket)|(?:koli|karton)\s*[(/x*-]?\s*\d{1,4}\s*(?:'?\s*l[iu]|adet|ad|kutu)?)(?![a-z0-9])/g, ' ')
+  .replace(/(?<=\d)o+/g, (o) => '0'.repeat(o.length)).replace(/\bs(?=\d)/g, '5').replace(/\b[il](?=\d)/g, '1')
+  .replace(/(?<=[a-z])0(?=[a-z])/g, 'o').replace(/(?<=[a-z])1(?=[a-z])(?!(?:g|gr|mg|ml|cm|mm|iu)\b)/g, 'i')
+  .replace(/(?<=\d)\s*(?:u|unite)\s*\/\s*(?=\d*\s*ml\b)/g, ' iu/')
+  .replace(/\b([1-9]\d{0,2})\.(\d{3})(?=\s*(?:mg|iu|ui)\b)/g, '$1$2').replace(/\b1\s*(?:adet|ad)\b/g, ' ')
+  .replace(IKI_CARPAN, (_, a, b) => String(a * b)); // "2X10 TB" = 20
+
+function adParcalari(ad) {
+  const m = adDuzelt(ad);
+  const o = urunOzellikleri(m);
+  const p = { mg: new Set(), iu: new Set(), yuzde: new Set(), oran: [], ml: new Set(), g: new Set(), adet: new Set(), puf: new Set(), ham: o.sozcukler };
+  for (const d of o.doz) {
+    const [, y, n, b, payda, pb] = /^(%?)([\d.]+)(mg|iu)?(?:\/([\d.]+)(ml|g|doz))?$/.exec(d);
+    if (y) p.yuzde.add(yaz(n));
+    else if (pb) p.oran.push({ n: yaz(n), birim: `${b}/${pb}`, yogunluk: n / payda });
+    else if (b === 'mg' && n >= 10000) p.g.add(yaz(n / 1000)); // "30 G": bu kadarı doz değil, tüpün ağırlığıdır
+    else p[b].add(yaz(n));
+  }
+  // "875/125 MG", "80 MG/12,5 MG", "5/160/12,5 MG": birleşik dozun bütün parçaları
+  for (const [, x, payda] of m.matchAll(/((?:\d+(?:[.,]\d+)?\s*(?:mg)?\s*[/+]\s*)+\d+(?:[.,]\d+)?)\s*mg\b(?:\s*\/\s*(\d+(?:[.,]\d+)?)?\s*ml\b)?/g)) {
+    const parcalar = x.match(/\d+(?:[.,]\d+)?/g).map(sayi);
+    for (const n of parcalar) p.mg.add(yaz(n));
+    const toplam = parcalar.reduce((t, n) => t + n, 0);
+    if (payda) p.oran.push({ n: yaz(toplam), birim: 'mg/ml', yogunluk: toplam / sayi(payda) });
+  }
+  // "100/25 MCG": mikrogramlı birleşik doz (inhaler)
+  for (const [, x] of m.matchAll(/(?<![\d.,/])((?:\d+(?:[.,]\d+)?\s*[/+]\s*)+\d+(?:[.,]\d+)?)\s*(?:mcg|mikrogram)\b/g)) {
+    for (const n of x.match(/\d+(?:[.,]\d+)?/g)) p.mg.add(yaz(sayi(n) / 1000));
+  }
+  // "5/160 FTB": birimi yazılmamış birleşik doz
+  const birimsiz = p.mg.size ? null : m.match(/(?<![\d.,/])\d+(?:[.,]\d+)?(?:\/\d+(?:[.,]\d+)?)+(?!\s*(?:ml|g|gr|cm|mm|iu|doz)\b)(?![\d.,/])/)?.[0];
+  p.birimsiz = new Set((birimsiz?.split('/') || []).map((n) => yaz(sayi(n))));
+  const bolu = new Set([...m.matchAll(/\/\s*(\d+(?:[.,]\d+)?)\s*ml\b/g)].map((x) => yaz(sayi(x[1]))));
+  // "250 MG/5 ML ... 5 ML": paydadaki 5 ml ambalaj değildir, ayrıca yazan 5 ml ambalajdır
+  const paydasiz = m.replace(/\/\s*\d+(?:[.,]\d+)?\s*ml\b/g, ' ');
+  for (const [, n] of paydasiz.matchAll(/(?<![\d.,])(\d+(?:[.,]\d+)?)\s*ml\b/g)) bolu.delete(yaz(sayi(n)));
+  for (const a of o.ambalaj) {
+    const [, n, b] = /^([\d.]+)(ml|g)?$/.exec(a);
+    if (b !== 'ml' || !bolu.has(n)) p[b || 'adet'].add(n);
+  }
+  for (const [, n] of m.matchAll(/(?<![\d.,])(\d{2,4})\s*doz\b/g)) p.puf.add(yaz(n)); // "200 DOZ": spreyin ambalajı
+  // Bezin bedeni, mamanın evresi: aynı adın başka numarası başka üründür
+  const no = m.match(/\b(\d)\s*(?:beden|numara|no)\b/) || (/\b(?:mama|mamasi|devam sutu|bebek sutu)\b/.test(m) && m.match(/(?<![\d.,/-])\b([1-4])\b(?!\s*(?:[.,/x-]\s*\d|kg|g|gr|ml|ay|yas|adet|ad|lu|li)\b)/));
+  p.no = new Set(no ? [no[1]] : []);
+  p.sayilar = new Set((m.match(/\d+(?:[.,]\d+)?/g) || []).map((n) => yaz(sayi(n))));
+  p.form = new Set(FORMLAR.flatMap(([f, desen]) => {
+    const grup = f in FORM_GRUBU ? FORM_GRUBU[f] : f;
+    return grup && new RegExp(`(?:^|[^a-z])(?:${desen}${EK_KISALTMA[f] ? `|${EK_KISALTMA[f]}` : ''})(?:i|u|si|su|ler|lar|leri|lari)?(?![a-z])`).test(m) ? [grup] : [];
+  }));
+  if (MALZEME.test(m)) p.form.add('malzeme');
+  p.efervesan = /\b(?:efer|eff|effervesan|efervesan)\b/.test(m);
+  p.yer = new Set(UYGULAMA_YERI.filter(([, d]) => d.test(m)).map(([y]) => y));
+  p.ek = new Set(EKLER.filter(([, d]) => d.test(m)).map(([e]) => e));
+  p.sozcukler = o.sozcukler.filter((x) => x.length >= 3 && !GENEL_SOZCUK.has(x) && !FORM_EKLI.test(x));
+  return p;
+}
+
+const ortakVar = (a, b) => [...a].some((x) => b.has(x));
+const ayrik = (a, b) => a.size > 0 && b.size > 0 && !ortakVar(a, b);
+const topla = (k) => yaz([...k].reduce((t, x) => t + Number(x), 0));
+const carp = (k) => yaz([...k].reduce((t, x) => t * Number(x), 1));
+
+function dozCelisiyor(a, b) {
+  if (ayrik(a.iu, b.iu) || ayrik(a.yuzde, b.yuzde)) return true;
+  // Formu yazmayan "5 G" doz gibi okunur; öbür adda aynı ağırlık varsa tüptür
+  const mg = (x, y) => new Set([...x.mg].filter((n) => !y.g.has(yaz(n / 1000))));
+  const [x, y] = [mg(a, b), mg(b, a)];
+  // Tek etkenli ürün ile birleşik ürün aynı değildir; "1000 MG" yazılan 875/125 toplamdır
+  if (x.size && y.size && !ESIT([...x].sort(), [...y].sort()) && topla(x) !== topla(y)) return true;
+  const birlesik = (k, y) => k.birimsiz.size > 0 && y.size > 1 && !ESIT([...k.birimsiz].sort(), [...y].sort())
+    && !ESIT([...k.birimsiz].map((n) => yaz(n / 1000)).sort(), [...y].sort());
+  if (birlesik(a, y) || birlesik(b, x)) return true;
+  if (a.birimsiz.size > 1 && b.birimsiz.size > 1 && !ESIT([...a.birimsiz].sort(), [...b.birimsiz].sort())) return true; // "100/25 MCG"
+  if (a.oran.length && b.oran.length) {
+    return a.oran.some((o) => b.oran.some((q) => q.birim === o.birim)) && !a.oran.some((o) => b.oran.some((q) => q.birim === o.birim && yaz(q.yogunluk) === yaz(o.yogunluk)));
+  }
+  // "250 MG" ile "250 MG/5 ML", "1 G 10 ML" ile "100 MG/ML" aynı doz olabilir
+  const oranli = (duz, digeri, o) => [...duz].some((n) => o.oran.some((q) => q.n === n || yaz(q.yogunluk) === n || [...digeri.ml, ...o.ml].some((v) => yaz(q.yogunluk * v) === n)));
+  return (x.size > 0 && b.oran.length > 0 && !oranli(x, a, b)) || (y.size > 0 && a.oran.length > 0 && !oranli(y, b, a));
+}
+function ambalajCelisiyor(a, b) {
+  if (ayrik(a.ml, b.ml) || ayrik(a.g, b.g) || ayrik(a.puf, b.puf) || ayrik(a.no, b.no)) return true;
+  // "DNM 500 TB 20": birimi yazılmamış doz, formun önünde durduğu için adet sanılır; adet kalan yalın sayıdır (1-4 sıra no ya da "D3" olabilir)
+  const adet = (x, y) => {
+    const kalan = [...x.adet].filter((n) => x.mg.size || !y.mg.has(n));
+    return new Set(kalan.length || !x.adet.size ? kalan : [...x.sayilar].filter((n) => n >= 5 && !y.mg.has(n) && !x.ml.has(n) && !x.g.has(n)));
+  };
+  const [x, y] = [adet(a, b), adet(b, a)];
+  if (!ayrik(x, y) || y.has(carp(x)) || x.has(carp(y))) return false; // "2X10 TB" = 20
+  return ![...y].some((n) => a.sayilar.has(n)) || ![...x].some((n) => b.sayilar.has(n));
+}
+
+// OCR'ın karıştırdığı harfler. Başka bir harf değişmişse okuma hatası değil, benzer adlı başka üründür (DOVRAX / DOVRAN).
+const KARISAN = new Set('mn nr nh uv vy il it lt ij ft fp oc oe ce oq gq od oa ae bh be hk sz cg kx rt pr ou iu'.split(' ').flatMap((x) => [x, x[1] + x[0]]));
+function harfFarki(a, b) {
+  let onceki = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const satir = [i];
+    for (let j = 1; j <= b.length; j++) satir[j] = Math.min(onceki[j] + 1, satir[j - 1] + 1, onceki[j - 1] + (a[i - 1] === b[j - 1] ? 0 : KARISAN.has(a[i - 1] + b[j - 1]) ? 1 : 3));
+    onceki = satir;
+  }
+  return onceki[b.length];
+}
+const sessizler = (s) => s.replace(/[aeiou]/g, '');
+function sozcukUyar(x, y) {
+  const [k, u] = x.length <= y.length ? [x, y] : [y, x];
+  if (u.startsWith(k) || (k.length >= 4 && u.includes(k))) return true;
+  // Kısaltma: aynı harfle başlar, harfleri sırayla öbüründe geçer (DNM = DENEME); uzun ve sesli harfli sözcük kısaltma sayılmaz
+  if (k[0] === u[0] && (k.length <= 4 || k === sessizler(k))) {
+    let i = 0;
+    for (const h of u) if (h === k[i]) i++;
+    if (i === k.length) return true;
+  }
+  if (sessizler(k).length >= 4 && sessizler(k) === sessizler(u)) return true;
+  return k.length >= 4 && harfFarki(k, u) <= (u.length >= 7 ? 2 : 1); // okuma hatası
+}
+function sozcukCelisiyor(a, b) {
+  if (!a.sozcukler.length || !b.sozcukler.length || a.sozcukler.some((x) => b.sozcukler.some((y) => sozcukUyar(x, y)))) return false;
+  // Okumada bölünen sözcük: "DE NEME"
+  const [ab, bb] = [a.ham.join(''), b.ham.join('')];
+  return !b.sozcukler.some((y) => y.length >= 4 && ab.includes(y)) && !a.sozcukler.some((x) => x.length >= 4 && bb.includes(x));
+}
+
+// Dönüş: çelişen özelliklerin listesi ('ad', 'doz', 'form', 'ambalaj'); boşsa açık çelişki yok
+function adCeliskisi(satirAdi, urunAdi) {
+  if (!katla(satirAdi) || !katla(urunAdi) || katla(satirAdi) === katla(urunAdi)) return [];
+  const [a, b] = [adParcalari(satirAdi), adParcalari(urunAdi)];
+  const malzemeIlac = (x, y) => x.form.size === 1 && x.form.has('malzeme') && !y.form.size && (y.mg.size > 0 || y.oran.length > 0);
+  return [
+    ['ad', sozcukCelisiyor(a, b) || (a.ham.length > 0 && b.ham.length > 0 && [...a.ek].some((x) => !b.ek.has(x)))], ['doz', dozCelisiyor(a, b)],
+    ['form', ayrik(a.form, b.form) || ayrik(a.yer, b.yer) || (a.efervesan && !b.efervesan && b.form.has('tablet')) || malzemeIlac(a, b) || malzemeIlac(b, a)], ['ambalaj', ambalajCelisiyor(a, b)]
+  ].filter(([, celisir]) => celisir).map(([alan]) => alan);
+}
+
+// Kullanıcının "doğru" dediği barkod + ad çifti tedarikçinin eşleşme hafızasında ayrı anahtarla durur; oradan silinirse yeniden sorulur
+const sadeBarkod = (b) => String(b ?? '').trim().replace(/^0(?=\d{13}$)/, '');
+const onayAnahtari = (k) => `b:${sadeBarkod(k.barkod)}|${katla(k.urun_adi).slice(0, 300)}`;
+function adOnayli(subeId, ted, k) {
+  if (!ted || !subeId) return false;
+  const [barkod, ad] = [String(k.barkod).trim(), katla(k.urun_adi)];
+  return db.prepare(`SELECT urun_anahtar, ornek_ad FROM fatura_urun_hafizasi WHERE sube_id = ? AND tedarikci_anahtar = ? AND ilac_id = ? AND urun_anahtar IN (?, ?)`)
+    .all(subeId, ted, k.ilac_id, onayAnahtari(k), 'b:' + barkod).some((h) => h.urun_anahtar !== 'b:' + barkod || katla(h.ornek_ad) === ad);
+}
+// Barkoduyla bağlanmış ama adı o ürünle çelişen, daha önce onaylanmamış satırlar: [{ kalem, katalog_ad, celiski }]
+function adBarkodCeliskileri(fatura, kalemler) {
+  if ((fatura.belge_turu || fatura.belge_tipi || 'alis') !== 'alis') return [];
+  const ted = tedarikciAnahtari(fatura);
+  return kalemler.flatMap((kalem) => {
+    const es = kalem.ilac_id ? barkodlaBul(kalem.barkod) : null;
+    const celiski = es && es.ilac.id === kalem.ilac_id ? adCeliskisi(kalem.urun_adi, es.ilac.ad) : [];
+    return celiski.length && !adOnayli(fatura.sube_id, ted, kalem) ? [{ kalem, katalog_ad: es.ilac.ad, celiski }] : [];
+  });
+}
+// Fatura onaylanırken işaretlenen çelişkiler hatırlanır: aynı depo aynı barkodu aynı adla yine gönderirse sorulmaz
+function adOnaylariniYaz(fatura, kalemler, kullaniciId = null) {
+  for (const { kalem } of adBarkodCeliskileri(fatura, kalemler)) {
+    hafizayaYaz({ subeId: fatura.sube_id, ted: tedarikciAnahtari(fatura), kalem, ilacId: kalem.ilac_id, kullaniciId, faturaId: fatura.id,
+      gerekce: 'Satırdaki ad barkodun ürününden farklıydı; doğru olduğu onaylandı.', anahtarlar: [{ tur: 'barkod', anahtar: onayAnahtari(kalem) }] });
+  }
+}
+
 // ---- 1) Barkod ----
 // Katalogdaki barkodla birebir eşleşme. 14 haneli GTIN'in başındaki 0 atılarak 13 haneli barkod da aranır.
 function barkodlaBul(barkod) {
@@ -212,9 +393,9 @@ function hafizadanEslestir(subeId, ted, k) {
 }
 
 // Elle kurulan bağlantıyı öğrenir (ilacId null: unutur). Aynı ürün yeniden öğrenilirse yalnız kullanım sayısı artar.
-function hafizayaYaz({ subeId, ted, kalem, ilacId, kullaniciId = null, faturaId = null, gerekce = null }) {
+function hafizayaYaz({ subeId, ted, kalem, ilacId, kullaniciId = null, faturaId = null, gerekce = null, anahtarlar = urunAnahtarlari(kalem) }) {
   if (!ted || !subeId) return;
-  for (const { anahtar } of urunAnahtarlari(kalem)) {
+  for (const { anahtar } of anahtarlar) {
     const mevcut = db.prepare('SELECT * FROM fatura_urun_hafizasi WHERE sube_id = ? AND tedarikci_anahtar = ? AND urun_anahtar = ?').get(subeId, ted, anahtar);
     if (ilacId === null) {
       if (!mevcut) continue;
@@ -241,7 +422,7 @@ function hafizayaYaz({ subeId, ted, kalem, ilacId, kullaniciId = null, faturaId 
 }
 
 // ---- Hafıza yönetimi (listele, düzelt, sil, geri al) ----
-const anahtarGoster = (a) => ({ tur: a.startsWith('k:') ? 'kod' : a.startsWith('b:') ? 'barkod' : 'ad', deger: a.slice(2) });
+const anahtarGoster = (a) => ({ tur: a.startsWith('k:') ? 'kod' : a.startsWith('b:') ? 'barkod' : 'ad', deger: a.startsWith('b:') ? a.slice(2).split('|')[0] : a.slice(2) });
 // Arama Türkçe harf ve OCR farkından bağımsızdır (I/ı, İ/i, şapkalar): şubenin kayıtları katlanıp süzülür.
 function hafizaListele(subeId, { q = '', tedarikci = '', limit = 100, offset = 0 } = {}) {
   const satirlar = db.prepare(
@@ -456,7 +637,7 @@ function sablonKaldir(subeId, id) {
 }
 
 module.exports = {
-  katla, tedarikciAnahtari, urunAnahtarlari, urunOzellikleri, uyum, adBenziyor, barkodlaBul,
+  katla, tedarikciAnahtari, urunAnahtarlari, urunOzellikleri, uyum, adBenziyor, adCeliskisi, adBarkodCeliskileri, adOnaylariniYaz, barkodlaBul,
   hafizadanEslestir, hafizayaYaz, hafizaListele, hafizaGecmisi, hafizaDuzelt, hafizaSil, gecmisiGeriAl,
   satirAdaylari, sablonImzasi, sablonKarsilastir, sablonuDogrula, sablonListele, sablonKaldir
 };

@@ -17,6 +17,7 @@ const {
   yerelSimdi,
   sqlYerelGun,
   yerelGun,
+  gecerliGun,
   yerelGunUtcBaslangic,
   yerelGunUtcAraligi
 } = require('../zaman');
@@ -103,13 +104,14 @@ function sepetiHazirla(kalemler, subeId, gerceklesmis = false) {
     const gecmis = db
       .prepare('SELECT COALESCE(SUM(miktar), 0) AS n FROM ilac_partileri WHERE ilac_id = ? AND sube_id = ? AND miktar > 0 AND skt IS NOT NULL AND skt < ?')
       .get(ilacId, subeId, bugun).n;
-    if (mevcutStok - gecmis < adet && !eksikOlabilir) {
+    // Çevrimdışı satışta kutu verildi: miadı geçmiş partiden de olsa satış yazılır, uyarı bırakılır
+    if (mevcutStok - gecmis < adet && !gerceklesmis) {
       return {
         kod: 400,
         hata: `${ilac.ad}: stoktaki ${gecmis} kutunun miadı geçmiş, satılamaz (satılabilir: ${Math.max(0, mevcutStok - gecmis)}). Miadı geçenleri Kalite sayfasından imha edin veya depoya iade edin.`
       };
     }
-    hazirlanmis.push({ ilac, adet, mevcutStok, satilabilir: Math.max(0, mevcutStok - gecmis) });
+    hazirlanmis.push({ ilac, adet, mevcutStok, satilabilir: Math.max(0, mevcutStok - gecmis), gecmis, eksikOlabilir });
   }
   return { hazirlanmis };
 }
@@ -188,14 +190,16 @@ router.post('/onizleme', (req, res) => {
   });
 });
 
-// Aynı sepetin çevrimiçi denemesi ile kuyruktaki kaydı bu özetle karşılaştırılır (kişi ya da reçete bilgisi içermez)
-function sepetOzeti({ kalemler, odeme_tipi, musteri_id, indirim_yuzdesi }) {
+// Aynı sepetin çevrimiçi denemesi ile kuyruktaki kaydı bu özetle karşılaştırılır (kişi ya da reçete bilgisi içermez).
+// Karekodlar varsa özete girer: başka kutular aynı satış sayılmaz. Karekodsuz satışın özeti eski sürümle aynıdır.
+function sepetOzeti({ kalemler, odeme_tipi, musteri_id, indirim_yuzdesi, karekodlar }) {
   const adetler = new Map();
   for (const k of Array.isArray(kalemler) ? kalemler : []) {
     const id = Number(k?.ilac_id);
     adetler.set(id, (adetler.get(id) || 0) + Number(k?.adet));
   }
   const sepet = [[...adetler].sort((a, b) => a[0] - b[0]), odeme_tipi || 'nakit', Number(musteri_id) || 0, indirimYuzdesiOku(indirim_yuzdesi)];
+  if (Array.isArray(karekodlar) && karekodlar.length) sepet.push(karekodlar.map(String).sort());
   return createHash('sha256').update(JSON.stringify(sepet)).digest('hex');
 }
 
@@ -298,22 +302,29 @@ router.post('/', (req, res) => {
   }
 
   // Karekodlu satis: seri no sepetteki urunle eslesmeli ve ayni kutu ikinci kez satilamaz
+  // Çevrimdışı satışta kutu müşteriye çoktan verildi: sorunlu seri satışı durdurmaz, deftere yazılmaz ve uyarı bırakır
+  const gerceklesmis = cevrimdisiTutar !== undefined;
   const karekod = kodlariCoz(req.body.karekodlar);
   if (karekod.hata) return res.status(400).json({ error: karekod.hata });
   const karekodIlac = [];
+  const deftereYazilmaz = new Set();
+  const karekodUyarilari = [];
   for (const k of karekod.kayitlar) {
     const eslesen = hazirlanmis.find((h) => gtinAnahtar(h.ilac.barkod) === gtinAnahtar(k.gtin));
-    if (!eslesen) return res.status(400).json({ error: `Karekod (seri ${k.seri_no}) sepetteki hiçbir ürünle eşleşmiyor` });
-    if (seriDurumu(k.gtin, k.seri_no) === 'satis') {
-      return res.status(409).json({ error: `${eslesen.ilac.ad}: seri ${k.seri_no} daha önce satılmış görünüyor` });
-    }
     const transferde = transferKutusu(k.gtin, k.seri_no);
-    if (transferde) return res.status(409).json({ error: `${eslesen.ilac.ad}: ${transferde.metin}; satılamaz` });
-    karekodIlac.push(eslesen.ilac.id);
+    const sorun = !eslesen ? { durum: 400, mesaj: `Karekod (seri ${k.seri_no}) sepetteki hiçbir ürünle eşleşmiyor` }
+      : seriDurumu(k.gtin, k.seri_no) === 'satis' ? { durum: 409, mesaj: `${eslesen.ilac.ad}: seri ${k.seri_no} daha önce satılmış görünüyor` }
+        : transferde ? { durum: 409, mesaj: `${eslesen.ilac.ad}: ${transferde.metin}; satılamaz` } : null;
+    if (sorun && !gerceklesmis) return res.status(sorun.durum).json({ error: sorun.mesaj });
+    if (sorun) {
+      deftereYazilmaz.add(k);
+      karekodUyarilari.push({ tur: 'karekod', ilac_id: eslesen?.ilac.id ?? null, ad: eslesen?.ilac.ad ?? `seri ${k.seri_no}`, parti_no: k.parti_no, mesaj: sorun.mesaj });
+    }
+    karekodIlac.push(eslesen?.ilac.id ?? null);
   }
   // Urun basina karekod sayisi satilan kutu sayisini gecemez (fazlasi ITS defterinde satilmis kalir, raftaki kutu bir daha satilamaz)
   const okutulanSayi = new Map();
-  for (const id of karekodIlac) okutulanSayi.set(id, (okutulanSayi.get(id) || 0) + 1);
+  for (const id of karekodIlac) if (id) okutulanSayi.set(id, (okutulanSayi.get(id) || 0) + 1);
   for (const [id, sayi] of okutulanSayi) {
     const satilan = hazirlanmis.filter((h) => h.ilac.id === id).reduce((t, h) => t + h.adet, 0);
     if (sayi > satilan) {
@@ -322,7 +333,8 @@ router.post('/', (req, res) => {
     }
   }
 
-  // Geri çağrılan parti: okutulan kutular (telefon karekodun yalnız parti numarasını gönderir) ve stoktaki partiler denetlenir.
+  // Geri çağrılan ve miadı geçmiş parti: okutulan kutular ve stoktaki partiler denetlenir. Telefon okuttuğu her kutunun partisini
+  // okutulan_partiler'de, seri numarası olanı ayrıca karekodlar'da gönderir; seri numarası olmayan kutunun tarihi (skt) parti satırındadır.
   // Çevrimdışı satışta kutu müşteriye çoktan verildi; satış yazılır, uyarı ve görev açılır.
   const partiBilgisi = req.body.okutulan_partiler;
   if (partiBilgisi != null && (!Array.isArray(partiBilgisi) || partiBilgisi.length > 500 ||
@@ -330,17 +342,33 @@ router.post('/', (req, res) => {
     return res.status(400).json({ error: 'Okutulan parti bilgisi geçersiz' });
   }
   const okutulanPartiler = new Map(hazirlanmis.map((h) => [h.ilac.id, new Map()]));
-  karekod.kayitlar.forEach((k, i) => GC.okutulanEkle(okutulanPartiler.get(karekodIlac[i]), k.parti_no, k.skt));
+  const kutuAnahtari = (ilacId, partiNo) => `${ilacId}|${GC.lotAnahtari(partiNo)}`;
+  const karekodluKutu = new Map();
+  karekod.kayitlar.forEach((k, i) => {
+    if (!karekodIlac[i]) return;
+    GC.okutulanEkle(okutulanPartiler.get(karekodIlac[i]), k.parti_no, k.skt);
+    const anahtar = kutuAnahtari(karekodIlac[i], k.parti_no);
+    if (k.parti_no) karekodluKutu.set(anahtar, (karekodluKutu.get(anahtar) || 0) + 1);
+  });
   for (const p of partiBilgisi || []) {
     const harita = okutulanPartiler.get(Number(p.ilac_id));
-    if (harita) GC.okutulanEkle(harita, p.parti_no);
+    if (!harita) continue;
+    // Karekoduyla da gelen kutu yukarıda sayıldı; ikinci kez sayılırsa okutulmamış kutu da onun partisinden düşerdi
+    const anahtar = kutuAnahtari(Number(p.ilac_id), p.parti_no);
+    const sayilan = karekodluKutu.get(anahtar) || 0;
+    if (sayilan) karekodluKutu.set(anahtar, sayilan - 1);
+    else GC.okutulanEkle(harita, p.parti_no, gecerliGun(p.skt) ? p.skt : undefined);
   }
-  const gerceklesmis = cevrimdisiTutar !== undefined;
+  // Çevrimdışı satışta miat, telefonun satışı yazdığı güne göredir: son gününde satılıp ertesi gün gönderilen kutu uyarı bırakmaz
+  const bugun = yerelGun();
+  const satisGunu = gerceklesmis && gecerliGun(req.body.cevrimdisi_gunu) && req.body.cevrimdisi_gunu < bugun ? req.body.cevrimdisi_gunu : bugun;
   if (!gerceklesmis) {
     for (const { ilac, adet, satilabilir } of hazirlanmis) {
       const engel = GC.okutulanEngeli(subeId, ilac, okutulanPartiler.get(ilac.id))
-        || GC.stokEngeli(subeId, ilac, adet, satilabilir, yerelGun(), okutulanPartiler.get(ilac.id));
+        || GC.stokEngeli(subeId, ilac, adet, satilabilir, bugun, okutulanPartiler.get(ilac.id));
       if (engel) return res.status(409).json({ error: engel, kod: 'geri_cagirma' });
+      const miat = GC.miatEngeli(ilac, GC.miadiGecenKutular(subeId, ilac.id, okutulanPartiler.get(ilac.id), bugun));
+      if (miat) return res.status(409).json({ error: miat, kod: 'skt_gecmis' });
     }
   }
 
@@ -489,7 +517,7 @@ router.post('/', (req, res) => {
     const oneriIdleri = new Set(kalemler.filter((k) => k.oneri).map((k) => Number(k.ilac_id)));
     const oneriYaz = db.prepare('UPDATE satis_kalemleri SET oneri = 1 WHERE id = ?');
 
-    const geriCagirmaUyarilari = [];
+    const geriCagirmaUyarilari = [...karekodUyarilari];
     hesap.kalemler.forEach((k, idx) => {
       const { ilac, adet } = k;
       const kalemInfo = insertKalem.run(
@@ -497,14 +525,23 @@ router.post('/', (req, res) => {
       );
       if (kullanimlar.has(ilac.id)) kullanimYaz.run(kullanimlar.get(ilac.id), kalemInfo.lastInsertRowid);
       if (oneriIdleri.has(ilac.id)) oneriYaz.run(kalemInfo.lastInsertRowid);
-      const dus = gerceklesmis ? Math.min(adet, hazirlanmis[idx].satilabilir) : adet;
+      const { satilabilir, gecmis, eksikOlabilir } = hazirlanmis[idx];
+      const okutulan = okutulanPartiler.get(ilac.id);
+      let dus = adet;
+      if (gerceklesmis) {
+        // Okutulan kutunun partisi düşünce haritadan çıkar; miat bu yüzden önce okunur. Geri çağrılan kutunun kendi uyarısı vardır.
+        const lotlar = GC.acikLotlar(subeId, ilac.id);
+        const gecenler = (gun) => GC.miadiGecenKutular(subeId, ilac.id, okutulan, gun).filter((x) => !lotlar.has(x.lot));
+        geriCagirmaUyarilari.push(...GC.miatUyarilari(ilac, gecenler(satisGunu), true));
+        dus = Math.min(adet, hazirlanmis[idx].mevcutStok, satilabilir + (eksikOlabilir ? Math.min(gecmis, gecenler(bugun).length) : gecmis));
+      }
       if (dus && !updateStok.run(dus, ilac.id, subeId, dus).changes) {
         const kalan = db.prepare('SELECT stok FROM ilac_stok WHERE ilac_id = ? AND sube_id = ?').get(ilac.id, subeId)?.stok ?? 0;
         throw Object.assign(new Error(`Yetersiz stok: ${ilac.ad} (mevcut: ${kalan})`), { status: 409 });
       }
       hazirlanmis[idx].mevcutStok = db.prepare('SELECT stok FROM ilac_stok WHERE ilac_id = ? AND sube_id = ?').get(ilac.id, subeId).stok + dus;
       // Okutulan kutu kendi partisinden, kalani SKT'si en yakin partiden duser (geri cagrilan parti atlanir); iade icin dagilimi sakla
-      const cikis = GC.satisPartileri({ subeId, ilac, adet: dus, eksik: adet - dus, okutulan: okutulanPartiler.get(ilac.id), enErkenSkt: yerelGun(), gerceklesmis });
+      const cikis = GC.satisPartileri({ subeId, ilac, adet: dus, eksik: adet - dus, okutulan, enErkenSkt: bugun, gerceklesmis, gecerliStok: satilabilir, satisGunu });
       geriCagirmaUyarilari.push(...cikis.uyarilar);
       for (const d of cikis.dagilim) {
         insertKalemParti.run(kalemInfo.lastInsertRowid, d.parti_id, d.adet);
@@ -517,9 +554,9 @@ router.post('/', (req, res) => {
     });
 
     GC.gorevAc(subeId, req.user.id, satisId, geriCagirmaUyarilari);
-    karekod.kayitlar.forEach((k, i) =>
-      hareketYaz({ subeId, tip: 'satis', k, ilacId: karekodIlac[i], satisId, kullaniciId: req.user.id })
-    );
+    karekod.kayitlar.forEach((k, i) => {
+      if (!deftereYazilmaz.has(k)) hareketYaz({ subeId, tip: 'satis', k, ilacId: karekodIlac[i], satisId, kullaniciId: req.user.id });
+    });
 
     if (musteri) {
       puanHareketi(musteri.id, -puan.kullanilan_puan, `Satış #${satisId} puan kullanımı`, satisId);

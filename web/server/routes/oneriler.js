@@ -19,7 +19,14 @@ router.post('/sepet', (req, res) => {
   const riskli = new Map();
   for (const r of sktIndirim(req.user.sube_id, bugun, 120)) if (r.tur === 'yaklasan' && !riskli.has(r.ilac_id)) riskli.set(r.ilac_id, r);
   const ilkParti = db.prepare(
-    `SELECT parti_no, skt, miktar FROM ilac_partileri WHERE ilac_id = ? AND sube_id = ? AND miktar > 0 AND skt IS NOT NULL ORDER BY skt LIMIT 1`
+    `SELECT parti_no, skt, miktar FROM ilac_partileri WHERE ilac_id = ? AND sube_id = ? AND miktar > 0 AND skt >= ? ORDER BY skt LIMIT 1`
+  );
+  // Satılabilir kutu kalmadıysa öneri yerine geçmiş parti söylenir; partisiz ya da tarihi yazılmamış stok satılabilir sayılır
+  const gecmisParti = db.prepare(
+    `SELECT parti_no, skt, miktar FROM ilac_partileri WHERE ilac_id = @id AND sube_id = @sube AND miktar > 0 AND skt < @bugun
+       AND (SELECT SUM(miktar) FROM ilac_partileri WHERE ilac_id = @id AND sube_id = @sube AND miktar > 0 AND skt < @bugun)
+         >= (SELECT stok FROM ilac_stok WHERE ilac_id = @id AND sube_id = @sube)
+     ORDER BY skt LIMIT 1`
   );
   const ilac = db.prepare('SELECT id, ad, etken_madde, raf_konumu FROM ilaclar WHERE id = ?');
   const muadiller = db.prepare('SELECT id, ad, satis_fiyati, raf_konumu FROM ilaclar WHERE etken_madde = ? AND id <> ?');
@@ -28,10 +35,11 @@ router.post('/sepet', (req, res) => {
   for (const id of ids) {
     const u = ilac.get(id);
     if (!u) continue;
-    const p = ilkParti.get(id, req.user.sube_id);
+    const p = ilkParti.get(id, req.user.sube_id, bugun);
     const r = riskli.get(id);
-    const kart = { ilac_id: id, ad: u.ad, once_parti: null, indirim: null, alternatif: null };
+    const kart = { ilac_id: id, ad: u.ad, once_parti: null, gecmis_parti: null, indirim: null, alternatif: null };
     if (p && gunFarki(p.skt) <= 180) kart.once_parti = { parti_no: p.parti_no, skt: p.skt, kalan_gun: gunFarki(p.skt), miktar: p.miktar, raf: u.raf_konumu };
+    if (!p) kart.gecmis_parti = gecmisParti.get({ id, sube: req.user.sube_id, bugun }) || null;
     if (r) kart.indirim = { yuzde: r.onerilen_indirim, indirimli_fiyat: r.indirimli_fiyat, fazla: r.fazla, kampanya_var: Boolean(r.kampanya_var) };
     // Sepetteki urun yerine miadi yaklasan muadil (ayni etken madde) once verilebilir
     if (u.etken_madde) {
@@ -42,7 +50,7 @@ router.post('/sepet', (req, res) => {
         .sort((a, b) => a.risk.kalan_gun - b.risk.kalan_gun)[0];
       if (alt) kart.alternatif = { ilac_id: alt.id, ad: alt.ad, skt: alt.risk.skt, kalan_gun: alt.risk.kalan_gun, satis_fiyati: alt.satis_fiyati, onerilen_indirim: alt.risk.onerilen_indirim, indirimli_fiyat: alt.risk.indirimli_fiyat, raf: alt.raf_konumu };
     }
-    if (kart.once_parti || kart.indirim || kart.alternatif) sonuc.push(kart);
+    if (kart.once_parti || kart.gecmis_parti || kart.indirim || kart.alternatif) sonuc.push(kart);
   }
   res.json(sonuc);
 });
