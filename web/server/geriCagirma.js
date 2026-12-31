@@ -3,6 +3,12 @@
 const { db } = require('./db');
 
 const GOREV_BASLIGI = 'Geri çağrılan kutu satılmış: ';
+// Verilmiş kutu için görev açan uyarı türleri; öbür uyarılar yalnız yanıtta kalır
+const GOREV_BASLIKLARI = {
+  satildi: GOREV_BASLIGI,
+  miat_gecmis: 'Tarihi geçmiş kutu satılmış: ',
+  karekod: 'Satılan kutunun karekodunu kontrol edin: '
+};
 
 // Yalnız büyük/küçük harf ve baştaki/sondaki boşluk farkı yok sayılır
 const lotAnahtari = (v) => String(v ?? '').trim().toUpperCase();
@@ -54,13 +60,18 @@ function stokEngeli(subeId, ilac, adet, satilabilirStok, bugun, okutulan = new M
 // haritası; kullanılan kutular haritadan çıkar ki aynı ürünün sonraki satırında yeniden sayılmasın.
 // gerceklesmis: kutu hastaya çoktan verildi (çevrimdışı satış, Medula reçetesi); satış reddedilmez, uyarı döner.
 // eksik: verilmiş ama stok kaydında bulunmayan kutular (parti satıştan çekilmiş olabilir); okutulan parti yine satışa bağlanır.
-function satisPartileri({ subeId, ilac, adet, eksik = 0, okutulan = new Map(), enErkenSkt, gerceklesmis = false }) {
+// gecerliStok: miadı geçmemiş stok. Çevrimdışı satışta bunu aşan kutu ancak miadı geçmiş partiden verilmiş olabilir.
+// satisGunu: kutunun verildiği gün; miat uyarısı buna göredir.
+function satisPartileri({ subeId, ilac, adet, eksik = 0, okutulan = new Map(), enErkenSkt, gerceklesmis = false, gecerliStok = Infinity, satisGunu = enErkenSkt }) {
   const { partiCikis } = require('./partiler');
   const lotlar = acikLotlar(subeId, ilac.id);
   const partiler = cagrilanPartiler(subeId, ilac.id, lotlar);
   const partisiBelli = [...okutulan].reduce((t, [lot, o]) => t + (lot ? o.kutular.length : 0), 0);
   const dagilim = [];
   const satilan = new Map();
+  const miadiGecen = [];
+  const gecmisMi = (p) => Boolean(enErkenSkt && p.skt && p.skt < enErkenSkt);
+  let gecmisten = 0;
   let kayitFarki = false;
   const dus = (n, partiId, secenek) => {
     const d = partiCikis(ilac.id, subeId, n, partiId, secenek);
@@ -93,13 +104,17 @@ function satisPartileri({ subeId, ilac, adet, eksik = 0, okutulan = new Map(), e
   const kutular = [...okutulan].flatMap(([lot, o]) => (lot && !lotlar.has(lot) ? o.kutular : []));
   let partisizKutu = 0;
   if (kutular.length && kalan > 0) {
-    const eslesen = kutuPartileri(subePartileri(subeId, ilac.id), kutular);
+    // Aynı parti numarası iki tarihle kayıtlı olabilir: miadı geçmiş kayıt yalnız verilmiş kutuda ve en son denenir
+    const kayitli = subePartileri(subeId, ilac.id);
+    const eslesen = kutuPartileri([...kayitli.filter((p) => !gecmisMi(p)), ...(gerceklesmis ? kayitli.filter(gecmisMi) : [])], kutular);
     const siradaki = [...eslesen.keys(), ...kutular.filter((k) => !eslesen.has(k))].slice(0, kalan + eksik);
     for (const k of siradaki) {
       const liste = okutulan.get(lotAnahtari(k.parti_no)).kutular;
       liste.splice(liste.indexOf(k), 1);
-      if (kalan > 0 && eslesen.has(k)) kalan -= dus(1, eslesen.get(k).id);
-      else partisizKutu += 1;
+      if (kalan > 0 && eslesen.has(k)) {
+        kalan -= dus(1, eslesen.get(k).id);
+        if (gecmisMi(eslesen.get(k))) gecmisten += 1;
+      } else partisizKutu += 1;
     }
   }
   if (kalan > 0) kalan -= dus(kalan, null, { enErkenSkt, haric: new Set(partiler.map((p) => p.id)) });
@@ -123,10 +138,19 @@ function satisPartileri({ subeId, ilac, adet, eksik = 0, okutulan = new Map(), e
       }
     }
   }
+  const fazla = Math.min(kalan, adet - gecmisten - gecerliStok);
+  if (gerceklesmis && fazla > 0) {
+    for (const d of partiCikis(ilac.id, subeId, fazla, null, { haric: new Set(partiler.map((p) => p.id)) })) {
+      dagilim.push(d);
+      const p = db.prepare('SELECT parti_no, skt FROM ilac_partileri WHERE id = ?').get(d.parti_id);
+      if (p.skt && p.skt < satisGunu) miadiGecen.push(p);
+    }
+  }
   const uyarilar = [...satilan.values()].map((s) => ({
     tur: 'satildi', ilac_id: ilac.id, ad: ilac.ad, parti_no: s.parti_no,
     mesaj: `${ilac.ad}: geri çağrılan ${s.parti_no} partisinden kutu ${s.okutuldu ? 'satılmış' : 'satılmış görünüyor (stok kaydına göre)'}. Müşteriye ulaşıp kutuyu geri alın.`
   }));
+  uyarilar.push(...miatUyarilari(ilac, miadiGecen, false));
   if (kayitFarki) {
     uyarilar.push({
       tur: 'stok_kaydi', ilac_id: ilac.id, ad: ilac.ad, parti_no: lotMetni(partiler),
@@ -146,12 +170,49 @@ function satisPartileri({ subeId, ilac, adet, eksik = 0, okutulan = new Map(), e
   return { dagilim: [...birlesik].map(([parti_id, n]) => ({ parti_id, adet: n })), uyarilar };
 }
 
-// Okutulan kutuyu haritaya ekler: Map(parti anahtarı -> { parti_no, kutular }). Telefon SKT göndermez.
+// Okutulan kutuyu haritaya ekler: Map(parti anahtarı -> { parti_no, kutular }). Eski telefon SKT göndermez.
 function okutulanEkle(harita, partiNo, skt) {
   const lot = lotAnahtari(partiNo);
   const o = harita.get(lot) || { parti_no: String(partiNo ?? '').trim(), kutular: [] };
   o.kutular.push({ parti_no: o.parti_no, skt });
   harita.set(lot, o);
+}
+
+const tarihYaz = (gun) => gun.split('-').reverse().join('.');
+
+// Okutulan kutulardan miadı geçenler: kutunun kendi tarihi ya da kayıttaki partisinin tarihi gunden önceyse. Son gün geçerlidir.
+// { lot, parti_no, skt, kayittan } listesi; kayittan: tarih kutudan değil parti kaydından geldi.
+function miadiGecenKutular(subeId, ilacId, okutulan, gun) {
+  const kayitlar = [...okutulan.keys()].some(Boolean)
+    ? db.prepare('SELECT parti_no, skt, miktar FROM ilac_partileri WHERE ilac_id = ? AND sube_id = ? AND parti_no IS NOT NULL').all(ilacId, subeId) : [];
+  return [...okutulan].flatMap(([lot, o]) => {
+    const ayni = lot ? kayitlar.filter((p) => lotAnahtari(p.parti_no) === lot) : [];
+    const stokta = ayni.filter((p) => p.miktar > 0);
+    return o.kutular.flatMap((k) => {
+      if (k.skt && k.skt < gun) return [{ lot, parti_no: o.parti_no, skt: k.skt, kayittan: false }];
+      // Biten partinin kaydı yalnız tarihi bilinmeyen kutuda kullanılır
+      const adaylar = stokta.length || k.skt ? stokta : ayni;
+      if (!adaylar.length || adaylar.some((p) => !p.skt || p.skt >= gun)) return [];
+      return [{ lot, parti_no: o.parti_no, skt: adaylar.map((p) => p.skt).sort().at(-1), kayittan: true }];
+    });
+  });
+}
+
+// Miadı geçmiş kutu okutulduysa satışı durduran metin. Tarih yazılır: parti kaydı yanlışsa eczacı düzeltebilsin.
+function miatEngeli(ilac, gecenler) {
+  const k = gecenler[0];
+  if (!k) return null;
+  return k.kayittan
+    ? `${ilac.ad}: ${k.parti_no} partisinin kayıtlı son kullanma tarihi geçmiş (${tarihYaz(k.skt)}). Satılamaz.`
+    : `${ilac.ad}: bu kutunun son kullanma tarihi geçmiş (${tarihYaz(k.skt)}). Satılamaz.`;
+}
+
+// Miadı geçmiş kutu verilmişse parti başına bir uyarı
+function miatUyarilari(ilac, partiler, okutuldu) {
+  return [...new Map(partiler.map((p) => [`${lotAnahtari(p.parti_no)}|${p.skt}`, p])).values()].map((p) => ({
+    tur: 'miat_gecmis', ilac_id: ilac.id, ad: ilac.ad, parti_no: p.parti_no || null,
+    mesaj: `${ilac.ad}: son kullanma tarihi geçmiş (${tarihYaz(p.skt)}) kutu ${okutuldu ? 'satılmış' : 'satılmış görünüyor (stok kaydına göre)'}. Müşteriye ulaşıp kutuyu geri alın.`
+  }));
 }
 
 // Okutulan kutular geri çağrılmışsa satışı durduran metin
@@ -167,8 +228,9 @@ function gorevAc(subeId, kullaniciId, satisId, uyarilar) {
   const ekle = db.prepare(`INSERT INTO gorevler (sube_id, baslik, aciklama, olusturan_kullanici_id, oncelik, etiketler)
     VALUES (?, ?, ?, ?, 'yuksek', '["acil"]')`);
   for (const u of uyarilar) {
-    if (u.tur !== 'satildi') continue;
-    ekle.run(subeId, (GOREV_BASLIGI + u.ad).slice(0, 200), `Parti ${u.parti_no} · Satış #${satisId}. ${u.mesaj}`, kullaniciId || null);
+    const baslik = GOREV_BASLIKLARI[u.tur];
+    if (!baslik) continue;
+    ekle.run(subeId, (baslik + u.ad).slice(0, 200), `${u.parti_no ? `Parti ${u.parti_no} · ` : ''}Satış #${satisId}. ${u.mesaj}`, kullaniciId || null);
   }
 }
 
@@ -322,6 +384,6 @@ function gozdenGecirilecekler(subeId) {
 
 module.exports = {
   lotAnahtari, acikLotlar, cagrilanUrunler, cagrilanPartiler, cagrilanPartiKimlikleri, stokEngeli, satisPartileri, okutulanEkle,
-  okutulanEngeli, gorevAc, acikGorevSayisi, girisUyarisi, gozdenGecirilecekler,
+  okutulanEngeli, miadiGecenKutular, miatEngeli, miatUyarilari, gorevAc, acikGorevSayisi, girisUyarisi, gozdenGecirilecekler,
   emanetEngeli, emanetMiadiGecmis, emanetCikisi: saglamOnceCikis, saglamOnceCikis, kutuPartileri, sayimCikisi, partisizUyari, sayimUyarilari
 };

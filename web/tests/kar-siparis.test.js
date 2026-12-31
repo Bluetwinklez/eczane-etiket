@@ -1,6 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { sunucuBaslat, girisliIstemci } = require('./helpers');
+const { yerelGun } = require('../server/zaman');
 
 test('SKT onceligi, otomatik siparis onerisi, urun/depo kari ve oneri satisi', async () => {
   const s = await sunucuBaslat();
@@ -11,11 +12,12 @@ test('SKT onceligi, otomatik siparis onerisi, urun/depo kari ve oneri satisi', a
     const parol = il.find((i) => i.ad.startsWith('Parol'));
     const nurofen = il.find((i) => i.ad.startsWith('Nurofen'));
 
-    // Iki depodan Parol alimi: Ucuz Depo daha ucuz
+    // Iki depodan Parol alimi: Ucuz Depo daha ucuz. Miat bugune gore yazilir: gecmis parti onerilmez
+    const yakinSkt = yerelGun(60);
     const ucuz = (await e.post('/api/tedarikciler', { firma_adi: 'Ucuz Depo' })).data;
     const pahali = (await e.post('/api/tedarikciler', { firma_adi: 'Pahalı Depo' })).data;
     await e.post('/api/mal-kabul', { tedarikci_id: pahali.id, kalemler: [{ ilac_id: parol.id, adet: 5, alis_fiyati: 20 }] });
-    await e.post('/api/mal-kabul', { tedarikci_id: ucuz.id, kalemler: [{ ilac_id: parol.id, adet: 5, alis_fiyati: 15, skt: '2027-01-01', parti_no: 'P1' }] });
+    await e.post('/api/mal-kabul', { tedarikci_id: ucuz.id, kalemler: [{ ilac_id: parol.id, adet: 5, alis_fiyati: 15, skt: yakinSkt, parti_no: 'P1' }] });
 
     // Oneriden eklenen urunle satis (kasiyer)
     const satis = await k.post('/api/satislar', { odeme_tipi: 'nakit', kalemler: [{ ilac_id: nurofen.id, adet: 1 }, { ilac_id: parol.id, adet: 2, oneri: 1 }] });
@@ -37,7 +39,7 @@ test('SKT onceligi, otomatik siparis onerisi, urun/depo kari ve oneri satisi', a
 
     // SKT onceligi
     const skt = (await k.post('/api/oneriler/sepet', { ilac_ids: [parol.id] })).data;
-    assert.equal(skt[0].once_parti.skt, '2027-01-01');
+    assert.equal(skt[0].once_parti.skt, yakinSkt);
     assert.equal(skt[0].once_parti.parti_no, 'P1');
 
     // Otomatik siparis: Parol'u bitmek uzere yap

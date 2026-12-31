@@ -9,6 +9,7 @@
         const tr = (t) => String(t || '').split('-').reverse().join('.');
         const satir = [];
         if (u.once_parti) satir.push(`<b>${UI.esc(u.ad)}</b>: önce SKT ${tr(u.once_parti.skt)} olan partiyi verin${u.once_parti.parti_no ? ` (parti ${UI.esc(u.once_parti.parti_no)})` : ''} · ${u.once_parti.kalan_gun} gün kaldı`);
+        if (u.gecmis_parti) satir.push(`<b>${UI.esc(u.ad)}</b>: ${WebDil.t('stokta yalnız tarihi geçmiş parti var (SKT {skt}), satışa vermeyin', { skt: tr(u.gecmis_parti.skt) })}`);
         if (u.indirim && !u.indirim.kampanya_var) satir.push(`Miadı yaklaşan fazla stok (${u.indirim.fazla} kutu): %${u.indirim.yuzde} indirimle ${UI.tl(u.indirim.indirimli_fiyat)} önerilebilir`);
         if (u.alternatif) satir.push(`Aynı etken madde: <b>${UI.esc(u.alternatif.ad)}</b> — SKT ${tr(u.alternatif.skt)}, ${u.alternatif.kalan_gun} gün; önce bunu verin${u.alternatif.onerilen_indirim ? ` (%${u.alternatif.onerilen_indirim} indirimle ${UI.tl(u.alternatif.indirimli_fiyat)})` : ''} <button type="button" class="secondary" data-oneri-ekle="${u.alternatif.ilac_id}" data-oneri="${u.alternatif.ilac_id}" style="padding:3px 9px;font-size:12px">${WebDil.t("+ Ekle")}</button>`);
         return `<div class="skt-kart">${satir.join('<br>')}</div>`;

@@ -1352,6 +1352,7 @@ const WebDil = (() => {
     "İptal edildi": "Cancelled",
     "Kayıtlı değil": "Not on record",
     "Geri çağrılan kutu satılmış": "A recalled box has been sold",
+    "stokta yalnız tarihi geçmiş parti var (SKT {skt}), satışa vermeyin": "only an expired batch is in stock (expiry {skt}); do not sell it",
     "Müşteriye ulaşıp kutuyu geri alın; bitince görevi tamamlayın": "Contact the customer and take the box back, then complete the task",
     "Geri çağırma": "Recall",
     "Geri çağrılan parti": "Recalled batch",
