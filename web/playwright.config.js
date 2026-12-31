@@ -131,6 +131,7 @@ module.exports = defineConfig({
       'taslak-koru.spec.js', 'ekran-kusurlari.spec.js',
       'fatura-ekran-3.spec.js',
       'genel-tarama-3.spec.js',
+      'gunluk-ekran.spec.js',
     ], use: { ...devices['Desktop Chrome'] } },
     { name: 'iPhone 13', testMatch: [
       'mobil.spec.js',
@@ -147,7 +148,7 @@ module.exports = defineConfig({
       'fatura-kamera.spec.js',
       'fatura-cevrimdisi.spec.js',
       'fatura-telefondan-okuma.spec.js',
-      'telefon-taslak-koru.spec.js', 'telefon-kasa-ve-iade.spec.js',
+      'telefon-taslak-koru.spec.js', 'telefon-kasa-ve-iade.spec.js', 'telefon-gunluk-ekran.spec.js',
     ], use: { ...devices['iPhone 13'], defaultBrowserType: 'chromium' } },
     ...(process.env.ECZAM_WEBKIT === '1' ? [{ name: 'iPhone WebKit', testMatch: ['mobil-ios.spec.js'], use: { ...devices['iPhone 13'], browserName: 'webkit', launchOptions: {} } }] : [])
   ]

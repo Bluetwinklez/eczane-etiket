@@ -106,7 +106,7 @@
           ${
             liste.length
               ? `<table><thead><tr><th>Fatura no</th><th>Tarih</th><th>Alıcı</th><th class="num">KDV hariç</th><th class="num">KDV</th><th class="num">Toplam</th><th></th></tr></thead><tbody>
-                ${liste.map((f) => `<tr><td><b>${UI.esc(f.fatura_no)}</b><br><small class="form-ipucu">Satış #${f.satis_id}</small></td><td>${UI.esc(f.tarih.slice(0, 16))}</td><td>${UI.esc(f.alici_ad)}<br><small class="form-ipucu">${f.alici_kimlik === '11111111111' ? 'Nihai tüketici' : UI.esc(f.alici_kimlik)}</small></td><td class="num">${UI.tl(f.kdv_haric)}</td><td class="num">${UI.tl(f.kdv)}</td><td class="num">${UI.tl(f.toplam)}</td><td><a class="hap-link" href="/api/e-arsiv/satis/${f.satis_id}/xml" download>XML</a></td></tr>`).join('')}
+                ${liste.map((f) => `<tr><td><b>${UI.esc(f.fatura_no)}</b><br><small class="form-ipucu">Satış #${f.satis_id}</small></td><td>${UI.esc(UI.tarih(f.tarih))}</td><td>${UI.esc(f.alici_ad)}<br><small class="form-ipucu">${f.alici_kimlik === '11111111111' ? 'Nihai tüketici' : UI.esc(f.alici_kimlik)}</small></td><td class="num">${UI.tl(f.kdv_haric)}</td><td class="num">${UI.tl(f.kdv)}</td><td class="num">${UI.tl(f.toplam)}</td><td><a class="hap-link" href="/api/e-arsiv/satis/${f.satis_id}/xml" download>XML</a></td></tr>`).join('')}
                 <tr><td colspan="3"><b>${liste.length} fatura</b></td><td class="num"><b>${UI.tl(toplam.kdv_haric)}</b></td><td class="num"><b>${UI.tl(toplam.kdv)}</b></td><td class="num"><b>${UI.tl(toplam.toplam)}</b></td><td></td></tr>
               </tbody></table>`
               : '<p class="form-ipucu">Bu ay kesilmiş fatura yok.</p>'

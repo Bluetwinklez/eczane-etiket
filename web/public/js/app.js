@@ -269,7 +269,7 @@ function altSekmeSatiriniCiz(katKey) {
     sabitOgeler.map((item) => altSekmeBagHtml(item, true)).join('') +
     ayrac +
     kalanOgeler.map((item) => altSekmeBagHtml(item, false)).join('') +
-    `<details class="alt-diger" id="nav-diger" hidden><summary class="ust-sekme alt-sekme">${WebDil.t('Diğer')}<span class="diger-ok" aria-hidden="true">▾</span></summary><div class="diger-menu" role="group" aria-label="${WebDil.t('Diğer sayfalar')}"></div></details>`;
+    `<details class="alt-diger" id="nav-diger" hidden><summary class="ust-sekme alt-sekme">${WebDil.t('Diğer sayfalar')}<span class="diger-ok" aria-hidden="true">▾</span></summary><div class="diger-menu" role="group" aria-label="${WebDil.t('Diğer sayfalar')}"></div></details>`;
   nav.hidden = false;
 }
 

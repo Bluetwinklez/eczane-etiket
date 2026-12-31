@@ -1,0 +1,2 @@
+- Stok ekranındaki "Diğer" adlı düğmeler açtıkları şeye göre adlandırıldı; kasa kapanışı ve raporlarda seçili gün GG.AA.YYYY olarak da yazar.
+- Telefonda Günün kasası, İade ve Gün sonu ana sayfada ilk sırada; bildirim ve profil düğmeleri ekrandaki yazıyla aynı okunur.

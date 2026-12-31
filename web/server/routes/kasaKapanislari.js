@@ -298,15 +298,15 @@ router.get('/hareketler', (req, res) => {
 });
 
 // Kasiyerin elle yazdigi kasa cikislari gunluk toplamda sinirlanir: tutar bolunerek sinir asilamasin
-function kasiyerCikisEngeli(user, tutar) {
+function kasiyerCikisEngeli(user, tutar, haricId = 0) {
   if (user.rol !== 'kasiyer') return null;
   const gun = bugun();
   const { kurus } = db
     .prepare(
       `SELECT COALESCE(SUM(CAST(ROUND(tutar * 100) AS INTEGER)), 0) AS kurus FROM kasa_hareketleri
-       WHERE sube_id = ? AND kullanici_id = ? AND tip = 'cikis' AND tedarikci_hareket_id IS NULL AND ${sqlDizinliYerelGunAraligi('tarih')}`
+       WHERE sube_id = ? AND kullanici_id = ? AND tip = 'cikis' AND tedarikci_hareket_id IS NULL AND id != ? AND ${sqlDizinliYerelGunAraligi('tarih')}`
     )
-    .get(user.sube_id, user.id, gun, gun, gun, gun);
+    .get(user.sube_id, user.id, haricId, gun, gun, gun, gun);
   const limit = require('./ayarlar').isletmeAyarlari().kasiyer_kasa_cikis_limiti;
   if (kurus + Math.round(tutar * 100) <= Math.round(limit * 100)) return null;
   const tl = (n) => n.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -322,20 +322,31 @@ router.post('/hareketler', (req, res) => {
   // Ust sinir: tutar kutusuna yanlislikla barkod ya da telefon yazilirsa kasa raporu bozulmasin
   if (!(tutar > 0) || tutar > EN_YUKSEK_KASA_TUTARI) return res.status(400).json({ error: 'Geçerli bir tutar girin' });
   if (!aciklama) return res.status(400).json({ error: 'Açıklama zorunludur' });
-  if (kasaKapaliMi(req.user.sube_id, bugun())) return res.status(409).json({ error: 'Bugünün kasası kapatıldı; hareket eklenemez' });
-  const engel = tip === 'cikis' ? kasiyerCikisEngeli(req.user, tutar) : null;
-  if (engel) return res.status(403).json({ error: engel });
-  const info = db
-    .prepare('INSERT INTO kasa_hareketleri (sube_id, tip, tutar, aciklama, kullanici_id) VALUES (?, ?, ?, ?, ?)')
-    .run(req.user.sube_id, tip, tutar, aciklama.slice(0, 200), req.user.id);
-  res.status(201).json(db.prepare('SELECT * FROM kasa_hareketleri WHERE id = ?').get(info.lastInsertRowid));
+  const engel = hareketEngeli(req.user, tip, tutar);
+  if (engel) return res.status(engel.durum).json({ error: engel.hata });
+  const id = hareketYaz(req.user, { tip, tutar, aciklama });
+  res.status(201).json(db.prepare('SELECT * FROM kasa_hareketleri WHERE id = ?').get(id));
 });
+
+// Elle girilen kasa hareketinin kuralları; giderden yazılan kasa çıkışı da buradan geçer
+function hareketEngeli(user, tip, tutar) {
+  if (tutar > EN_YUKSEK_KASA_TUTARI) return { durum: 400, hata: 'Geçerli bir tutar girin' };
+  if (kasaKapaliMi(user.sube_id, bugun())) return { durum: 409, hata: 'Bugünün kasası kapatıldı; hareket eklenemez' };
+  const engel = tip === 'cikis' ? kasiyerCikisEngeli(user, tutar) : null;
+  return engel ? { durum: 403, hata: engel } : null;
+}
+function hareketYaz(user, { tip, tutar, aciklama, giderId = null }) {
+  return db
+    .prepare('INSERT INTO kasa_hareketleri (sube_id, tip, tutar, aciklama, kullanici_id, gider_id) VALUES (?, ?, ?, ?, ?, ?)')
+    .run(user.sube_id, tip, tutar, aciklama.slice(0, 200), user.id, giderId).lastInsertRowid;
+}
 
 router.delete('/hareketler/:id', (req, res) => {
   const h = db.prepare(`SELECT *, ${sqlYerelGun('tarih')} AS yerel_gun FROM kasa_hareketleri WHERE id = ? AND sube_id = ?`).get(req.params.id, req.user.sube_id);
   if (!h) return res.status(404).json({ error: 'Kasa hareketi bulunamadı' });
   const yonetici = req.user.rol === 'admin' || req.user.rol === 'eczaci';
   if (!yonetici && h.kullanici_id !== req.user.id) return res.status(403).json({ error: 'Yalnızca kendi kaydınızı silebilirsiniz' });
+  if (h.gider_id) return res.status(409).json({ error: 'Bu çıkış gider kaydından geldi; Giderler sayfasında gideri düzeltin ya da silin' });
   if (h.tedarikci_hareket_id) return res.status(409).json({ error: 'Bu çıkış depo ödemesinden geldi; Tedarikçiler sayfasındaki cari hesaptan ödemeyi geri alın' });
   if (kasaKapaliMi(h.sube_id, h.yerel_gun)) return res.status(409).json({ error: 'Kasası kapatılmış günün hareketi silinemez' });
   const devredilen = devredildigiKapanis(h.sube_id, h.yerel_gun);
@@ -531,6 +542,9 @@ function kapanisYaz(req, { subeId, tarih, nakitSayilan, notMetni }) {
 module.exports = router;
 module.exports.devredildigiKapanis = devredildigiKapanis;
 module.exports.gununOzeti = gununOzeti;
+module.exports.hareketEngeli = hareketEngeli;
+module.exports.hareketYaz = hareketYaz;
+module.exports.kasiyerCikisEngeli = kasiyerCikisEngeli;
 // Muhasebe kasa raporu: kapanıştan sonra o günün kasasına giren (eksiyse çıkan) nakit
 module.exports.kapanisSonrasiNakit = (subeId, tarih) => {
   const k = db.prepare('SELECT * FROM kasa_kapanislari WHERE sube_id = ? AND tarih = ?').get(subeId, tarih);

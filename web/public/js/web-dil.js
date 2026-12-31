@@ -129,6 +129,15 @@ const WebDil = (() => {
     "Ödeme kaydedildi, kasadan düşüldü": "Payment saved and taken from the till",
     "Kasadan çıkış yalnızca bugünün kasasına yazılır. Ödeme tarihi bugün değilse \"Kasadan ödendi\" kutusunu kaldırın.": "A cash-out can only be recorded in today's till. If the payment is not dated today, untick \"Paid from the till\".",
     "Bugünün kasası kapatıldı; kasadan çıkış yazılamaz. Para kasadan çıkmadıysa \"Kasadan ödendi\" kutusunu kaldırıp kaydedin.": "Today's till is closed; a cash-out cannot be recorded. If the money did not come from the till, untick \"Paid from the till\" and save.",
+    "İşaretliyse aynı tutarda kasa çıkışı da yazılır. Bu ödemeyi Kasa Kapanışı sayfasında elle çıkış olarak girdiyseniz işaretlemeyin; yoksa para kasadan iki kez düşer. Tarihi bugün olmayan gider kasaya yazılmaz.": "If ticked, a cash-out of the same amount is also recorded in the till. If you already entered this payment by hand as a cash-out on the Cash Closing page, do not tick it; otherwise the money leaves the till twice. An expense not dated today is not recorded in the till.",
+    "Bu gider kasadan ödendi. Gider silinince kasa çıkışı da silinir. Silinsin mi?": "This expense was paid from the till. Deleting it also deletes the cash-out. Delete it?",
+    "Kasadan çıkış yalnızca bugünün kasasına yazılır. Gider tarihi bugün değilse \"Kasadan ödendi\" kutusunu kaldırın.": "A cash-out can only be recorded in today's till. If the expense is not dated today, untick \"Paid from the till\".",
+    "Kasadan çıkış yalnız kendi şubenizin kasasına yazılır": "A cash-out can only be recorded in your own branch's till",
+    "Bu gider banka hareketinden geldi; kasadan ödenmiş olarak yazılamaz": "This expense came from a bank transaction; it cannot be recorded as paid from the till",
+    "Bu giderin kasa çıkışı başka şubenin kasasında; o şubeden değiştirilebilir": "This expense's cash-out is in another branch's till; it can be changed from that branch",
+    "Kasadan ödenen giderin tarihi değiştirilemez; \"Kasadan ödendi\" kutusunu kaldırıp kaydedin.": "The date of an expense paid from the till cannot be changed; untick \"Paid from the till\" and save.",
+    "Faturaya bağlı giderin ödemesi faturadan izlenir; kasadan çıkışı Kasa Hareketleri ya da Tedarikçiler sayfasından yazın": "Payment of an invoice-linked expense is tracked on the invoice; record the cash-out under Till Movements or Suppliers",
+    "Bu çıkış gider kaydından geldi; Giderler sayfasında gideri düzeltin ya da silin": "This cash-out came from an expense; edit or delete the expense on the Expenses page",
     "Bu çıkış depo ödemesinden geldi; Tedarikçiler sayfasındaki cari hesaptan ödemeyi geri alın": "This cash-out came from a supplier payment; undo the payment in the supplier's account on the Suppliers page",
     "İndirim yüzdesi 0 ile 100 arasında bir sayı olmalı": "The discount must be a number between 0 and 100",
     "Bu müşteri kartı siz düzenlerken başka bir sekmede ya da kullanıcı tarafından değiştirildi.": "This customer record was changed in another tab or by another user while you were editing it.",
@@ -2097,6 +2106,11 @@ const WebDil = (() => {
     "Miadı yakın": "Expiring soon",
     "Düzenle": "Edit",
     "Diğer ▾": "More ▾",
+    "Ürün işlemleri ▾": "Product actions ▾",
+    "Liste işlemleri": "List actions",
+    "Kapatılacak kasa: {gun}": "Till to close: {gun}",
+    "Gösterilen dönem: {ilk} – {son}": "Period shown: {ilk} – {son}",
+    "Sayfa işlemleri": "Page actions",
     "Partiler": "Batches",
     "Fiyat Geçmişi": "Price history",
     "Stok Geçmişi": "Stock history",
@@ -3005,6 +3019,8 @@ const WebDil = (() => {
     [/^(\d+) mesaj gönderildi, (\d+) mesaj gönderilmedi$/, (_, g, k) => `${g} ${coklu(g, ['message', 'messages'])} sent, ${k} ${coklu(k, ['message', 'messages'])} not sent`],
     [/^Fiş #(\d+)$/, 'Receipt #$1'],
     [/^Açılış borcu düzeltmesi: (.+)$/, 'Opening debt correction: $1'],
+    [/^Bu gider kasadan ödendi ve (\S+) gününün kasası kapatıldı; tutarı ve tarihi değiştirilemez, gider silinemez\.$/, 'This expense was paid from the till and the till of $1 is closed; its amount and date cannot be changed and it cannot be deleted.'],
+    [/^Bu gider kasadan ödendi ve (\S+) gününün nakdi (\S+) kapanışına devredildi; tutarı ve tarihi değiştirilemez, gider silinemez\.$/, 'This expense was paid from the till and the cash of $1 was carried into the closing of $2; its amount and date cannot be changed and it cannot be deleted.'],
     [/^Açılış borcu bu sırada değişti, şimdi (\S+) TL\. Yeni tutarlara bakıp yeniden kaydedin\.$/, (_, n) => `The opening debt has just changed and is now TRY ${ingTutar(n)}. Check the new amounts and save again.`],
     [/^Ödeme planında kalan (\S+) TL, düzeltmeden sonraki borçtan \((\S+) TL\) fazla olur\. Önce ödeme planını iptal edin, açılış borcunu düzeltin, sonra yeni plan yapın\.$/, (_, k, b) => `The TRY ${ingTutar(k)} left on the payment plan would be more than the debt after the correction (TRY ${ingTutar(b)}). Cancel the payment plan, correct the opening debt, then make a new plan.`],
     [/^Kasiyer bir günde en çok (\S+) TL kasa çıkışı yazabilir\. Bugün (\S+) TL yazdınız\. Bu çıkışı eczacı ya da yönetici kaydedebilir\.$/, (_, s, b) => `A cashier can record up to TRY ${ingTutar(s)} of cash-outs per day. You have recorded TRY ${ingTutar(b)} today. A pharmacist or manager can record this one.`],
@@ -3028,7 +3044,8 @@ const WebDil = (() => {
     [/^Bakılacak reçete: (\d+)$/, 'Prescriptions to check: $1'],
     [/^(\d+) reçete kontrol bekliyor \(bu ay toplam (\d+)\)\.$/, '$1 prescriptions waiting for check ($2 this month).'],
     [/^(.+)\. Bu partiler artık satılamaz; işi biten kaydı kapatın$/, (_, liste) => `${liste.replace(/ \(parti (.+?), (\d+) kutu\)/g, (_t, p, n) => ` (batch ${p}, ${n} ${coklu(n, BIRIMLER.kutu)})`).replace(/ ve (\d+) kayıt daha$/, ' and $1 more records')}. These batches can no longer be sold; close the records that are finished`],
-    [/^(.*\d.*): diğer işlemler$/, '$1: more actions']
+    [/^(.*\d.*): diğer işlemler$/, '$1: more actions'],
+    [/^(.*\d.*): ürün işlemleri$/, '$1: product actions']
   ];
   function kalipCevir(parca) {
     for (const [desen, yeni] of KALIPLAR) if (desen.test(parca)) return parca.replace(desen, yeni);

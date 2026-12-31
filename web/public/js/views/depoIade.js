@@ -11,7 +11,7 @@
     const modal = UI.openModal(`
       <div class="modal-genis yazdirilabilir">
         <h3 style="margin:0">İADE FORMU</h3>
-        <p style="margin:4px 0 12px">No: <b>${UI.esc(d.belge_no || 'IADE-' + d.id)}</b> · Tarih: ${UI.esc(d.tarih.slice(0, 10))}</p>
+        <p style="margin:4px 0 12px">No: <b>${UI.esc(d.belge_no || 'IADE-' + d.id)}</b> · Tarih: ${UI.esc(UI.tarih(d.tarih).slice(0, 10))}</p>
         ${StokCikisiGeriAl.bilgi(d)}
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px">
           <div><b>İade eden</b><br>${UI.esc(d.sube_adi)}<br><small>${UI.esc(d.sube_adres || '')} ${UI.esc(d.sube_telefon || '')}</small></div>

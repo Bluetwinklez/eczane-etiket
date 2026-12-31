@@ -82,7 +82,7 @@
         <legend>${UI.esc(g.kaynak_sube)} → ${UI.esc(g.hedef_sube)}</legend>
         <table><thead><tr><th></th><th>Ürün</th><th>Alıcıya yetecek</th><th>En yakın SKT</th><th>Önerilen adet</th></tr></thead>
         <tbody>${g.kalemler.map((k, ki) => `<tr><td><input type="checkbox" style="width:auto" checked data-oneri-kalem="${ki}" aria-label="${UI.esc(k.ad)}" /></td>
-          <td>${UI.esc(k.ad)}</td><td>${k.hedef_gun} gün</td><td>${UI.esc(k.en_yakin_skt || '—')}</td><td>${k.adet}</td></tr>`).join('')}</tbody></table>
+          <td>${UI.esc(k.ad)}</td><td>${k.hedef_gun} gün</td><td>${k.en_yakin_skt ? UI.esc(UI.tarih(k.en_yakin_skt)) : '—'}</td><td>${k.adet}</td></tr>`).join('')}</tbody></table>
         <button type="button" class="secondary" data-oneri-taslak>Taslak oluştur</button></fieldset>`).join('')
         : '<p class="form-ipucu">Uygun stok dengeleme önerisi yok.</p>';
       hedef.querySelectorAll('[data-oneri-taslak]').forEach((b) => b.addEventListener('click', UI.kilitli(() => {
