@@ -43,6 +43,22 @@ test('en fazla N yedek saklanir, eskiler silinir', async () => {
   assert.equal(fs.readdirSync(dizin).filter((f) => f.endsWith('.json')).length, 3);
 });
 
+test('eski yedeği aynı anda başka bir yedek işi sildiyse yeni yedek yine tamamlanır', async (t) => {
+  for (const s of ['01', '02', '03', '04']) fs.writeFileSync(path.join(dizin, `eczanem-otomatik-2020-01-01-0000${s}.json`), '{}');
+  const asil = fs.unlinkSync;
+  const sil = (ad) => t.mock.method(fs, ad, ((gercek) => (yol, ...kalan) => {
+    if (/2020-01-01/.test(yol) && fs.existsSync(yol)) asil(yol); // öbür iş önce davrandı
+    return gercek(yol, ...kalan);
+  })(fs[ad]));
+  sil('unlinkSync');
+  sil('rmSync');
+  await new Promise((r) => setTimeout(r, 1100)); // dosya adi saniye hassasiyetinde
+  const sonuc = otomatikYedekAl({ zorla: true });
+  assert.equal(sonuc.alindi, true);
+  assert.equal(sonuc.silinenler.filter((d) => /2020-01-01/.test(d)).length, 4);
+  assert.ok(fs.existsSync(path.join(dizin, sonuc.dosya)));
+});
+
 test('indirme yalnizca gecerli dosya adlariyla; kasiyer erisemez', async () => {
   const liste = (await admin.get('/api/yedekleme/otomatik')).data;
   const indir = await admin.get(`/api/yedekleme/otomatik/${liste[0].dosya}`);

@@ -130,7 +130,7 @@ function bulutuTamamla(hedef, { bulut, bulutHatasi }) {
     if (bulutHatasi) throw bulutHatasi;
     fs.renameSync(hedef.gecici, path.join(hedef.klasor, hedef.dosya));
     const adlar = bulutYedekleri(hedef.klasor).map((y) => y.dosya);
-    for (const eski of require('./yedekYazici').silinecekYedekler(adlar, Math.max(1, Number(hedef.sakla) || 30))) fs.unlinkSync(path.join(hedef.klasor, eski));
+    for (const eski of require('./yedekYazici').silinecekYedekler(adlar, Math.max(1, Number(hedef.sakla) || 30))) fs.rmSync(path.join(hedef.klasor, eski), { force: true });
     return { durum: 'tamam', dosya: hedef.dosya, boyut: bulut.boyut, sifreli: Boolean(hedef.sifre) };
   } catch (err) {
     require('./yedekYazici').geciciyiSil(hedef.gecici);

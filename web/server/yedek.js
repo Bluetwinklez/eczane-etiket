@@ -933,7 +933,7 @@ function yedegiYerlestir({ dizin, dosya: asilAd, hedefler }, { gecici, bulut, ek
 
   const silinenler = [];
   for (const eski of silinecekYedekler(otomatikYedekleriListele().map((y) => y.dosya), saklanacakSayi())) {
-    fs.unlinkSync(path.join(dizin, eski));
+    fs.rmSync(path.join(dizin, eski), { force: true }); // eşzamanlı başka yedek silmiş olabilir
     silinenler.push(eski);
   }
   return { alindi: true, dosya, silinenler, bulut, eksik, testGerekli };
