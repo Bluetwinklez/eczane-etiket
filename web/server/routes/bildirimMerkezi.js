@@ -27,10 +27,12 @@ function bildirimOgeleri(user, { yalnizUyarilar = false } = {}) {
   };
   const sayi = (sql, ...p) => db.prepare(sql).get(...p).c;
 
+  // Geri çağrılan parti "önce bunları satın" sayısına girmez
+  const cagrilan = JSON.stringify(require('../geriCagirma').cagrilanPartiKimlikleri(sube));
   const skt = db.prepare(`SELECT COUNT(*) FILTER (WHERE skt < ?) AS gecmis,
-      COUNT(*) FILTER (WHERE skt >= ?) AS yakin
+      COUNT(*) FILTER (WHERE skt >= ? AND id NOT IN (SELECT value FROM json_each(?))) AS yakin
     FROM ilac_partileri WHERE sube_id = ? AND miktar > 0 AND skt <= date(?, '+30 days')`)
-    .get(bugun, bugun, sube, bugun);
+    .get(bugun, bugun, cagrilan, sube, bugun);
   ekle({
     kod: 'skt_gecmis',
     baslik: "SKT'si geçmiş parti",

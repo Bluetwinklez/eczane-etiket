@@ -103,9 +103,7 @@ function sepetiHazirla(kalemler, subeId, gerceklesmis = false) {
       return { kod: 400, hata: `Yetersiz stok: ${ilac.ad} (mevcut: ${mevcutStok})` };
     }
     // Miadi gecmis partiler satilamaz: satilabilir stok = stok - miadi gecmis parti miktari
-    const gecmis = db
-      .prepare('SELECT COALESCE(SUM(miktar), 0) AS n FROM ilac_partileri WHERE ilac_id = ? AND sube_id = ? AND miktar > 0 AND skt IS NOT NULL AND skt < ?')
-      .get(ilacId, subeId, bugun).n;
+    const gecmis = GC.gecmisAdet(subeId, ilacId, bugun);
     // Çevrimdışı satışta kutu verildi: miadı geçmiş partiden de olsa satış yazılır, uyarı bırakılır
     if (mevcutStok - gecmis < adet && !gerceklesmis) {
       return {

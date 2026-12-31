@@ -390,7 +390,17 @@ router.get('/:id/muadiller', (req, res) => {
   const muadiller = ilacWithStok(req.user.sube_id)
     .filter((r) => r.id !== ilac.id && anahtar(r.etken_madde) === hedef)
     .sort((a, b) => (b.stok > 0) - (a.stok > 0) || a.satis_fiyati - b.satis_fiyati);
+  // Satılamayan ürün eklemeye sunulmaz. Geçmiş kutular tek sorguda, geri çağırma yalnız açık kaydı olan üründe sorulur
+  const bugun = yerelGun();
+  const sube = req.user.sube_id;
+  const gecmis = new Map(db.prepare('SELECT ilac_id, SUM(miktar) AS n FROM ilac_partileri WHERE sube_id = ? AND miktar > 0 AND skt < ? GROUP BY ilac_id')
+    .all(sube, bugun).map((x) => [x.ilac_id, x.n]));
+  const cagrilan = GC.cagrilanUrunler(sube);
   for (const row of muadiller) {
+    const eski = gecmis.get(row.id) || 0;
+    const acik = cagrilan.has(row.id);
+    row.satilabilir = acik ? GC.satilabilirAdet(sube, row.id, row.stok, eski, bugun) : Math.max(0, row.stok - eski);
+    row.engel = row.stok <= 0 || row.satilabilir > 0 ? null : acik && GC.oneriEngeli(sube, row, bugun) ? 'geri_cagirma' : 'skt_gecmis';
     delete row.arama_metni;
     if (req.user.rol === 'kasiyer') delete row.alis_fiyati;
   }

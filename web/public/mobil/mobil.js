@@ -1852,8 +1852,8 @@
     if (ilac.etken_madde) {
       get(`/api/ilaclar/${ilac.id}/muadiller`).then((muadil) => {
         if (!ayrintilar.isConnected || !muadil.length) return;
-        ayrintilar.insertAdjacentHTML('beforeend', `<h3>Muadiller</h3>${muadil.slice(0, 6)
-          .map((m) => `<div class="satir"><div class="ad">${esc(m.ad)}<small>${tl(m.satis_fiyati)}${m.raf_konumu ? ' · ' + esc(m.raf_konumu) : ''}</small></div><span class="rozet ${m.stok == null ? '' : m.stok > 0 ? 'yesil' : 'kirmizi'}">${stokYazisi(m)}</span></div>`).join('')}`);
+        ayrintilar.insertAdjacentHTML('beforeend', `<h3>Aynı etken madde yazılı ürünler</h3><p class="alt-yazi"><span>Doz ve biçimi karşılaştırın.</span> <span>Muadil değişimi reçete ve hekim kuralına uygun olmalıdır.</span></p>${muadil.slice(0, 6)
+          .map((m) => `<div class="satir"><div class="ad">${esc(m.ad)}<small>${tl(m.satis_fiyati)}${m.raf_konumu ? ' · ' + esc(m.raf_konumu) : ''}</small>${m.engel ? `<small><b>${m.engel === 'geri_cagirma' ? 'Geri çağrılan parti: ayırın, satmayın' : 'Yalnız tarihi geçmiş kutu var: satmayın'}</b></small>` : ''}</div><span class="rozet ${m.stok == null ? '' : m.stok > 0 && !m.engel ? 'yesil' : 'kirmizi'}">${stokYazisi(m)}</span></div>`).join('')}`);
       }).catch(() => {});
     }
     rehberYukle(ilac, perde);

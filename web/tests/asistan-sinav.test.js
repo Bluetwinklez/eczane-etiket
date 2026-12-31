@@ -114,7 +114,7 @@ sinav('okuma, yardım ve ret (tek şube)', {}, () => [
   [18, 'E', 'son 1 haftada fiyatı değişenler', { var: /fiyatı değişen/ }],
   [19, 'E', 'hiç satılmayan ürünler hangileri', { var: [/Aptamil/, /Gül Suyu/, /Bepanthen/, /3 kayıt/] }],
   [20, 'E', 'parolün stok hareketlerini göster', { var: /Parol/ }],
-  [21, 'E', 'parolün muadili varmı', { var: /Parol 500 mg[^"]*kayıtlı bir muadil yok/ }],
+  [21, 'E', 'parolün muadili varmı', { var: /Parol 500 mg[^"]*başka ürün kayıtlı değil/ }],
   [22, 'K', 'bugün kaç satış yaptık', { var: [/413,75/, /Satış sayısı: 3\b/] }],
   [23, 'E', 'dün ne kadar ciro yaptık', { var: [/Satış tutarı: 1\.340,00 TL/, /İade: 42,50 TL/, /Ciro: 1\.297,50 TL/] }],
   [24, 'A', 'bu hafta kar ne kadar', { var: /Tahmini kâr: [\d.]+,\d\d TL/ }],

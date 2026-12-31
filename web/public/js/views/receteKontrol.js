@@ -9,16 +9,16 @@
   // Recete turu rengi (kataloga bagli ilaclardan): kirmizi, mor, turuncu, yesil; normal recetede rozet yok
   const RENK = { kirmizi: 'Kırmızı reçete', mor: 'Mor reçete', turuncu: 'Turuncu reçete', yesil: 'Yeşil reçete' };
   const renkRozeti = (t) => (Object.hasOwn(RENK, t) ? `<span class="badge recete-${t}">${RENK[t]}</span>` : '');
-  // Tek tikla muadil karsilastirma: ayni etken maddeli urunler stok ve fiyatiyla
+  // Tek tikla karsilastirma: ayni etken madde yazili urunler stok ve fiyatiyla. Esdeger sayilmazlar
   async function muadilAc(ilacId, ad) {
     const liste = await Api.get(`/api/ilaclar/${ilacId}/muadiller`);
-    UI.openModal(`<h3>${esc(ad)} — muadiller</h3>
-      <p class="form-ipucu">Aynı etken maddeli ürünler. Muadil değişimi reçete ve hekim kuralına uygun olmalıdır.</p>
+    UI.openModal(`<h3>${esc(ad)} — aynı etken madde yazılı ürünler</h3>
+      <p class="form-ipucu">Doz ve biçimi karşılaştırın. Muadil değişimi reçete ve hekim kuralına uygun olmalıdır.</p>
       ${liste.length
         ? `<div class="tablo-kaydir"><table><thead><tr><th>Ürün</th><th class="num">Stok</th><th class="num">Fiyat</th><th class="num">Fark</th></tr></thead><tbody>
-          ${liste.map((m) => `<tr><td>${esc(m.ad)}</td><td class="num">${esc(m.stok)}</td><td class="num">${UI.tl(m.satis_fiyati)}</td><td class="num">${liste[0] ? UI.tl(m.satis_fiyati - liste[0].satis_fiyati) : ''}</td></tr>`).join('')}
+          ${liste.map((m) => `<tr><td>${esc(m.ad)}${m.engel ? `<br><span class="badge danger">${esc(window.EczamEngelYazisi(m))}</span>` : ''}</td><td class="num">${esc(m.stok)}</td><td class="num">${UI.tl(m.satis_fiyati)}</td><td class="num">${liste[0] ? UI.tl(m.satis_fiyati - liste[0].satis_fiyati) : ''}</td></tr>`).join('')}
           </tbody></table></div>`
-        : '<div class="empty-state">Katalogda aynı etken maddeli başka ürün yok.</div>'}
+        : '<div class="empty-state">Aynı etken madde yazılı başka ürün kayıtlı değil.</div>'}
       <div class="modal-actions"><button type="button" class="secondary" data-action="kapat">Kapat</button></div>`);
   }
   const rozet = (s, elle) =>
@@ -171,7 +171,7 @@
           ? `<div class="tablo-kaydir"><table><thead><tr><th>İlaç</th><th>Sonuç</th><th>Neden</th><th>Elle sonuç</th></tr></thead><tbody>
           ${r.kalemler
             .map(
-              (k, i) => `<tr><td>${esc(k.ad)}${k.ilac_id ? ` <button type="button" class="secondary rk-muadil" data-muadil="${k.ilac_id}" aria-label="${esc(k.ad)} muadillerini karşılaştır">Muadiller</button>` : ''}${k.etken_madde ? `<br><small class="form-ipucu">${esc(k.etken_madde)}</small>` : ''}${k.hesaplanan_doz != null ? `<br><small class="form-ipucu">Hesaplanan günlük doz: ${k.hesaplanan_doz}</small>` : ''}</td>
+              (k, i) => `<tr><td>${esc(k.ad)}${k.ilac_id ? ` <button type="button" class="secondary rk-muadil" data-muadil="${k.ilac_id}" aria-label="${esc(k.ad)} ile aynı etken madde yazılı ürünler">Aynı etken madde</button>` : ''}${k.etken_madde ? `<br><small class="form-ipucu">${esc(k.etken_madde)}</small>` : ''}${k.hesaplanan_doz != null ? `<br><small class="form-ipucu">Hesaplanan günlük doz: ${k.hesaplanan_doz}</small>` : ''}</td>
               <td>${rozet(k.elle_sonuc || k.sonuc, !!k.elle_sonuc)}</td>
               <td><ul style="margin:0;padding-left:18px">${k.nedenler.map((n) => `<li>${esc(n.metin)}${n.kural_ad ? ` <small class="form-ipucu">(${esc(n.kural_ad)})</small>` : ''}</li>`).join('')}</ul>
                 ${k.elle_sonuc ? `<small class="form-ipucu">Elle: ${esc(k.elle_kim || '')} ${k.elle_zaman ? UI.tarih(k.elle_zaman) : ''}</small>` : ''}</td>
