@@ -1,4 +1,4 @@
-const { yerelGun, gecerliGun } = require('../zaman');
+const { yerelGun, gecerliGun, sqlYerelGun } = require('../zaman');
 const { tutarOku } = require('../girdi');
 const express = require('express');
 const { servisYaniti, yanitla } = require('../servis');
@@ -6,6 +6,8 @@ const { db } = require('../db');
 const { subeErisimi } = require('../subeErisim');
 const { kurus, para } = require('../faturaMaliyet');
 const { belgeTuruOku } = require('../faturaHareketi');
+const { kasaKapaliMi } = require('../kasaKapanisSonrasi');
+const { EN_YUKSEK_KASA_TUTARI } = require('../ayarDenetimi');
 
 const router = express.Router();
 const duzNesneMi = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -19,6 +21,7 @@ function resolveSubeId(req, queryValue) {
 }
 
 const KATEGORILER = ['kira', 'fatura', 'maas', 'vergi', 'tedarik', 'diger'];
+const KATEGORI_ADLARI = { kira: 'Kira', fatura: 'Fatura', maas: 'Maaş', vergi: 'Vergi', tedarik: 'Tedarik', diger: 'Diğer' };
 
 // Ayrintili gider kategorisi -> mevcut ana kategori, onerilen sabit/degisken ve anahtar sozcukler (Paket 10).
 // Ana kategori mevcut raporlar icin korunur; ayrinti alt_kategori sutununda tutulur.
@@ -49,7 +52,7 @@ router.get('/', (req, res) => {
   const kategori = tekMetin(req.query.kategori);
 
   let sql = `
-    SELECT g.*, s.ad AS sube_adi
+    SELECT g.*, s.ad AS sube_adi, EXISTS (SELECT 1 FROM kasa_hareketleri h WHERE h.gider_id = g.id) AS kasadan
     FROM giderler g
     LEFT JOIN subeler s ON s.id = g.sube_id
     WHERE 1=1
@@ -306,7 +309,60 @@ function giderKaydet(user, govde) {
     const mevcut = ayniKaynak(gider.sube_id, gider.kaynak_ref);
     if (mevcut) return servisYaniti(409, { error: 'Bu belge zaten gider olarak kayıtlı', kod: 'ayni_belge', gider_id: mevcut.id });
   }
-  return servisYaniti(201, giderEkle(gider));
+  const kasadan = govde.kasadan === true;
+  if (govde.kasadan != null && typeof govde.kasadan !== 'boolean') return servisYaniti(400, { error: 'Kasadan ödendi bilgisi geçersiz' });
+  if (!kasadan) return servisYaniti(201, giderEkle(gider));
+  const engel = cikisEngeli(user, gider);
+  if (engel) return servisYaniti(engel.durum, { error: engel.hata });
+  return servisYaniti(201, birlikte(() => {
+    const eklenen = giderEkle(gider);
+    cikisYaz(user, eklenen);
+    return eklenen;
+  }));
+}
+
+// "Kasadan ödendi": gider ile kasa çıkışı tek işlemde yazılır, değişir ve silinir. Kâr gideri yalnız giderler
+// tablosundan, beklenen nakit yalnız kasa hareketinden sayar.
+const kasa = () => require('./kasaKapanislari');
+
+function birlikte(fn) {
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const sonuc = fn();
+    db.exec('COMMIT');
+    return sonuc;
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+}
+
+const bagliCikis = (giderId) =>
+  db.prepare(`SELECT id, sube_id, tutar, ${sqlYerelGun('tarih')} AS gun FROM kasa_hareketleri WHERE gider_id = ?`).get(giderId);
+
+const cikisMetni = (g) => `Gider: ${g.aciklama || ALT_KATEGORILER[g.alt_kategori]?.ad || KATEGORI_ADLARI[g.kategori]}`.slice(0, 200);
+
+// Yeni kasa çıkışının engeli { durum, hata }, yoksa null
+function cikisEngeli(user, gider) {
+  if (gider.sube_id !== user.sube_id) return { durum: 409, hata: 'Kasadan çıkış yalnız kendi şubenizin kasasına yazılır' };
+  if (String(gider.kaynak_ref || '').startsWith('banka:')) return { durum: 409, hata: 'Bu gider banka hareketinden geldi; kasadan ödenmiş olarak yazılamaz' };
+  if (gider.tarih !== yerelGun()) return { durum: 400, hata: 'Kasadan çıkış yalnızca bugünün kasasına yazılır. Gider tarihi bugün değilse "Kasadan ödendi" kutusunu kaldırın.' };
+  return kasa().hareketEngeli(user, 'cikis', gider.tutar);
+}
+const cikisYaz = (user, gider) => kasa().hareketYaz(user, { tip: 'cikis', tutar: gider.tutar, aciklama: cikisMetni(gider), giderId: gider.id });
+
+// Yazılmış çıkış yalnız kendi şubesinde ve günü açıkken değişir ya da silinir: kapanış kaydı sonradan değişmez
+function degisimEngeli(user, cikis) {
+  if (cikis.sube_id !== user.sube_id) return { durum: 409, hata: 'Bu giderin kasa çıkışı başka şubenin kasasında; o şubeden değiştirilebilir' };
+  const gunMetni = (g) => g.split('-').reverse().join('.');
+  if (kasaKapaliMi(cikis.sube_id, cikis.gun)) {
+    return { durum: 409, hata: `Bu gider kasadan ödendi ve ${gunMetni(cikis.gun)} gününün kasası kapatıldı; tutarı ve tarihi değiştirilemez, gider silinemez.` };
+  }
+  const devredilen = kasa().devredildigiKapanis(cikis.sube_id, cikis.gun);
+  if (devredilen) {
+    return { durum: 409, hata: `Bu gider kasadan ödendi ve ${gunMetni(cikis.gun)} gününün nakdi ${gunMetni(devredilen)} kapanışına devredildi; tutarı ve tarihi değiştirilemez, gider silinemez.` };
+  }
+  return null;
 }
 
 router.post('/', (req, res) => yanitla(res, giderKaydet(req.user, req.body)));
@@ -332,20 +388,48 @@ function giderGuncelle(user, id, govde) {
 
   const kilit = kilitHatasi(mevcut.tarih, tarih);
   if (kilit) return servisYaniti(409, { error: kilit.hata, donem_kilidi: kilit.donem_kilidi });
+  // Kutu gönderilmediyse (asistan) kayıtlı durum korunur
+  if (govde.kasadan != null && typeof govde.kasadan !== 'boolean') return servisYaniti(400, { error: 'Kasadan ödendi bilgisi geçersiz' });
+  const cikis = bagliCikis(mevcut.id);
+  const kasadan = govde.kasadan ?? Boolean(cikis);
+  const sonGider = { ...mevcut, ...gider, tarih };
+  const paraDegisti = cikis && (!kasadan || kurus(gider.tutar) !== kurus(cikis.tutar) || tarih !== mevcut.tarih);
+  let engel = null;
+  if (paraDegisti) {
+    engel = degisimEngeli(user, cikis);
+    if (!engel && kasadan && tarih !== mevcut.tarih) engel = { durum: 409, hata: 'Kasadan ödenen giderin tarihi değiştirilemez; "Kasadan ödendi" kutusunu kaldırıp kaydedin.' };
+    if (!engel && kasadan && kurus(gider.tutar) > kurus(cikis.tutar)) {
+      const sinir = kasa().kasiyerCikisEngeli(user, gider.tutar, cikis.id);
+      if (gider.tutar > EN_YUKSEK_KASA_TUTARI) engel = { durum: 400, hata: 'Geçerli bir tutar girin' };
+      else if (sinir) engel = { durum: 403, hata: sinir };
+    }
+  } else if (!cikis && kasadan) {
+    engel = mevcut.kaynak_fatura_id
+      ? { durum: 409, hata: 'Faturaya bağlı giderin ödemesi faturadan izlenir; kasadan çıkışı Kasa Hareketleri ya da Tedarikçiler sayfasından yazın' }
+      : cikisEngeli(user, sonGider);
+  }
+  if (engel) return servisYaniti(engel.durum, { error: engel.hata });
   // Tarih gonderilmediyse ya da bos geldiyse eski tarih korunur (eskiden bos tarih kaydediliyor,
   // gider tarih suzgecli raporlardan dusuyordu). Gonderilmeyen ayrinti alanlari korunur.
   const korunan = (alan) => (gider[alan] !== undefined ? gider[alan] : mevcut[alan]);
-  db.prepare('UPDATE giderler SET kategori=?, aciklama=?, tutar=?, tarih=?, alt_kategori=?, gider_tipi=?, kaynak_ref=? WHERE id=?').run(
-    gider.kategori,
-    gider.aciklama,
-    gider.tutar,
-    tarih,
-    korunan('alt_kategori'),
-    korunan('gider_tipi'),
-    korunan('kaynak_ref'),
-    id
-  );
-  require('../bankaMutabakat').kopuklariCoz(mevcut.sube_id);
+  birlikte(() => {
+    db.prepare('UPDATE giderler SET kategori=?, aciklama=?, tutar=?, tarih=?, alt_kategori=?, gider_tipi=?, kaynak_ref=? WHERE id=?').run(
+      gider.kategori,
+      gider.aciklama,
+      gider.tutar,
+      tarih,
+      korunan('alt_kategori'),
+      korunan('gider_tipi'),
+      korunan('kaynak_ref'),
+      id
+    );
+    if (paraDegisti && !kasadan) db.prepare('DELETE FROM kasa_hareketleri WHERE id = ?').run(cikis.id);
+    else if (paraDegisti) {
+      db.prepare('UPDATE kasa_hareketleri SET tutar = ?, aciklama = ? WHERE id = ?')
+        .run(gider.tutar, cikisMetni(db.prepare('SELECT * FROM giderler WHERE id = ?').get(mevcut.id)), cikis.id);
+    } else if (!cikis && kasadan) cikisYaz(user, db.prepare('SELECT * FROM giderler WHERE id = ?').get(mevcut.id));
+    require('../bankaMutabakat').kopuklariCoz(mevcut.sube_id);
+  });
   return servisYaniti(200, db.prepare('SELECT * FROM giderler WHERE id = ?').get(id));
 }
 
@@ -361,14 +445,13 @@ router.delete('/:id', (req, res) => {
   const mevcut = db.prepare('SELECT * FROM giderler WHERE id = ?').get(req.params.id);
   if (!subeErisimi(req, mevcut)) return res.status(404).json({ error: 'Gider bulunamadı' });
   if (kilitliyseReddet(res, mevcut.tarih)) return;
-  db.exec('BEGIN IMMEDIATE');
-  try {
+  const cikis = bagliCikis(mevcut.id);
+  const engel = cikis && degisimEngeli(req.user, cikis);
+  if (engel) return res.status(engel.durum).json({ error: engel.hata });
+  birlikte(() => {
+    if (cikis) db.prepare('DELETE FROM kasa_hareketleri WHERE id = ?').run(cikis.id);
     giderSil(mevcut);
-    db.exec('COMMIT');
-  } catch (err) {
-    db.exec('ROLLBACK');
-    throw err;
-  }
+  });
   res.status(204).end();
 });
 

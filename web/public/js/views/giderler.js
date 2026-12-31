@@ -53,6 +53,8 @@
   function formHtml(g) {
     const x = g || {};
     const faturayaBagli = Boolean(x.kaynak_fatura_id);
+    // Faturanın ödemesi faturadan, banka hareketinden gelen gider bankadan izlenir
+    const kasadanSorulur = !faturayaBagli && !x.kaynak_ref?.startsWith('banka:');
     return `
       <h3>${g ? 'Gider Düzenle' : 'Yeni Gider'}</h3>
       ${faturayaBagli ? `<p class="form-ipucu">Bu gider <b>Fatura #${Number(x.kaynak_fatura_id)}</b> kaydına bağlıdır; tutar ve tarih yalnızca faturadan değiştirilebilir.</p>` : ''}
@@ -88,6 +90,10 @@
             <div><label for="gider-belge-no">Belge no (isteğe bağlı)</label><input id="gider-belge-no" name="belge_no" maxlength="60" placeholder="Tekrar kaydı önlemek için" /></div>
           </div>`}
         <div><label for="gider-aciklama">Açıklama</label><input id="gider-aciklama" name="aciklama" maxlength="500" value="${UI.esc(x.aciklama || '')}" /></div>
+        ${kasadanSorulur ? `<div style="margin-top:8px">
+          <label><input type="checkbox" name="kasadan" style="width:auto" aria-describedby="gider-kasadan-not" ${x.kasadan ? 'checked' : ''} /> Kasadan ödendi</label>
+          <p class="form-ipucu" id="gider-kasadan-not">İşaretliyse aynı tutarda kasa çıkışı da yazılır. Bu ödemeyi Kasa Kapanışı sayfasında elle çıkış olarak girdiyseniz işaretlemeyin; yoksa para kasadan iki kez düşer. Tarihi bugün olmayan gider kasaya yazılmaz.</p>
+        </div>` : ''}
         <div class="modal-actions">
           <button type="button" class="secondary" data-action="kapat">Vazgeç</button>
           <button type="submit">Kaydet</button>
@@ -108,6 +114,16 @@
         if (tipSel && !tipSel.value && sec.onerilen_tip) tipSel.value = sec.onerilen_tip;
       }
     });
+    const kutu = modal.querySelector('input[name="kasadan"]');
+    const tarihAlani = modal.querySelector('#gider-tarih');
+    // Yazılmış çıkış varken kutu kapanmaz: tarih değişirse sunucu nedenini söyler
+    const kasadanAyarla = () => {
+      if (!kutu || gider?.kasadan) return;
+      kutu.disabled = tarihAlani.value !== UI.bugun();
+      if (kutu.disabled) kutu.checked = false;
+    };
+    tarihAlani.addEventListener('change', kasadanAyarla);
+    kasadanAyarla();
     modal.querySelector('#gider-form').addEventListener('submit', UI.kilitli(async (e) => {
       e.preventDefault();
       const fd = new FormData(e.target);
@@ -120,6 +136,7 @@
         tutar: faturayaBagli ? gider.tutar : Number(fd.get('tutar')),
         tarih: faturayaBagli ? gider.tarih : fd.get('tarih')
       };
+      if (kutu) veri.kasadan = kutu.checked;
       if (!faturayaBagli) {
         const vkn = String(fd.get('belge_vkn') || '').trim();
         const belgeNo = String(fd.get('belge_no') || '').trim();
@@ -231,7 +248,7 @@
                   <td data-et="Tarih">${UI.tarih(g.tarih)}</td>
                   <td data-et="Kategori"><span class="badge muted">${UI.esc(altKategoriAdi(g.alt_kategori) || KATEGORI_ETIKET[g.kategori] || g.kategori)}</span></td>
                   <td data-et="Tip">${g.gider_tipi ? `<span class="badge ${g.gider_tipi === 'sabit' ? 'ok' : 'warn'}">${GIDER_TIP_ETIKET[g.gider_tipi] || g.gider_tipi}</span>` : '—'}</td>
-                  <td data-et="Kaynak">${kaynakRozeti(g)}</td>
+                  <td data-et="Kaynak">${kaynakRozeti(g)}${g.kasadan ? ' <span class="badge warn">Kasadan ödendi</span>' : ''}</td>
                   <td data-et="Açıklama">${UI.esc(g.aciklama || '-')}</td>
                   <td class="num" data-et="Tutar">${UI.tl(g.tutar)}</td>
                   <td class="actions-col" data-et="">
@@ -263,7 +280,7 @@
           const modal = UI.openModal(formHtml(g));
           formuBagla(modal, g, yenile);
         } else if (btn.dataset.action === 'sil') {
-          if (!(await UI.confirmSil('Bu gider kaydı silinsin mi?'))) return;
+          if (!(await UI.confirmSil(g.kasadan ? 'Bu gider kasadan ödendi. Gider silinince kasa çıkışı da silinir. Silinsin mi?' : 'Bu gider kaydı silinsin mi?'))) return;
           try {
             await Api.del(`/api/giderler/${id}`);
             UI.toast('Gider silindi', 'success');

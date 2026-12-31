@@ -758,6 +758,7 @@
 
   // Birlesik / degiskenli metinler icin kurallar: [desen, uretici]
   const KURALLAR = [
+    [/^(Bildirim|Bildirimler), (\d+\+?) yeni$/, (m) => `${m[1] === 'Bildirim' ? 'Alerts' : 'Notifications'}, ${m[2]} new`],
     [/^Bu kutunun son kullanma tarihi geçmiş \((\d\d\.\d\d\.\d{4})\)\. Satılamaz\.$/, (m) => `This box expired on ${m[1]}. It cannot be sold.`],
     [/^(.+): bu kutunun son kullanma tarihi geçmiş \((\d\d\.\d\d\.\d{4})\)\. Satılamaz\.$/, (m) => `${m[1]}: this box expired on ${m[2]}. It cannot be sold.`],
     [/^(.+): (.+) partisinin kayıtlı son kullanma tarihi geçmiş \((\d\d\.\d\d\.\d{4})\)\. Satılamaz\.$/, (m) => `${m[1]}: batch ${m[2]} is recorded as expired on ${m[3]}. It cannot be sold.`],

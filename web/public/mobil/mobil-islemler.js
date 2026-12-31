@@ -9,6 +9,12 @@ window.EczamEklenti = (M) => {
   const ondalik = (n) => (Number(n) || 0).toLocaleString('tr-TR', { maximumFractionDigits: 2 });
   const baslik = (m) => `<h3 style="font-family:var(--font-baslik);margin:18px 0 4px">${m}</h3>`;
   const tarihKisa = (t) => (t ? String(t).slice(0, 10).split('-').reverse().join('.') : '—');
+  // Sunucu zaman damgası UTC'dir: telefonun yerel gün ve saatiyle yazılır
+  const tarihSaat = (t) => {
+    const d = new Date(String(t).replace(' ', 'T') + (/Z|[+-]\d\d:?\d\d$/.test(t) ? '' : 'Z'));
+    const p = (n) => String(n).padStart(2, '0');
+    return Number.isNaN(d.getTime()) ? String(t) : `${p(d.getDate())}.${p(d.getMonth() + 1)}.${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}`;
+  };
   const hataMesaji = (e) => (e.cevrimdisi ? 'Bu işlem için internet bağlantısı gerekir.' : e.message);
   const ODEME_SEKLI = { pesin: 'Peşin', vadeli: 'Vadeli', haftalik: 'Haftalık', belirsiz: 'Belirsiz' };
   const odemeRozeti = (f) => (ODEME_SEKLI[f?.odeme_sekli] && f.odeme_sekli !== 'belirsiz'
@@ -1696,7 +1702,7 @@ window.EczamEklenti = (M) => {
     let gorunen = 20;
     const ciz = () => {
       const satirlar = liste.slice(0, gorunen)
-        .map((x) => `<button class="satir" data-id="${x.id}"><div class="ad">Satış #${x.id}<small>${esc(String(x.tarih).slice(0, 16).replace('T', ' '))} · ${esc(x.musteri_adi || 'Perakende')} · ${esc(ODEME_ADI[x.odeme_tipi] || x.odeme_tipi)}${x.iptal_tarihi ? ' · İptal' : ''}</small></div><b class="say">${tl(x.toplam_tutar)}</b></button>`)
+        .map((x) => `<button class="satir" data-id="${x.id}"><div class="ad">Satış #${x.id}<small>${esc(tarihSaat(x.tarih))} · ${esc(x.musteri_adi || 'Perakende')} · ${esc(ODEME_ADI[x.odeme_tipi] || x.odeme_tipi)}${x.iptal_tarihi ? ' · İptal' : ''}</small></div><b class="say">${tl(x.toplam_tutar)}</b></button>`)
         .join('');
       kutu.innerHTML = `${cevrimdisiNot(liste)}<div class="kart bg-krem" style="padding:8px 16px">${satirlar || bos(iadeGunu ? 'Bu günde satış yok' : 'Son 7 günde satış yok')}</div>`;
       // Sunucu bir sorguda en cok 500 satis verir

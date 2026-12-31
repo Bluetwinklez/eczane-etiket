@@ -94,7 +94,7 @@
             </tbody></table></div>
             <h4 style="margin:12px 0 6px">Kurumdan gelen ödemeler</h4>
             <div class="tablo-kaydir"><table><thead><tr><th>Tarih</th><th>Açıklama</th><th class="num">Tutar</th><th></th></tr></thead><tbody id="os-tahsilatlar">
-              ${tahsilatlar.length ? tahsilatlar.map((t) => `<tr><td>${UI.esc(t.tarih)}</td><td>${UI.esc(t.aciklama || '-')}</td><td class="num">${UI.tl(t.tutar)}</td><td>${admin ? `<button type="button" class="secondary" data-tahsilat-sil="${t.id}">Sil</button>` : ''}</td></tr>`).join('') : '<tr><td colspan="4" class="empty-state">Ödeme kaydı yok</td></tr>'}
+              ${tahsilatlar.length ? tahsilatlar.map((t) => `<tr><td>${UI.esc(UI.tarih(t.tarih))}</td><td>${UI.esc(t.aciklama || '-')}</td><td class="num">${UI.tl(t.tutar)}</td><td>${admin ? `<button type="button" class="secondary" data-tahsilat-sil="${t.id}">Sil</button>` : ''}</td></tr>`).join('') : '<tr><td colspan="4" class="empty-state">Ödeme kaydı yok</td></tr>'}
             </tbody></table></div>
           </div>`;
         kutu.querySelector('#os-filtre').onclick = () => detayGoster(id);
