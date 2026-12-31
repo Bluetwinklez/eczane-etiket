@@ -13,7 +13,9 @@ const bugun = yerelGun();
 const ayBasi = bugun.slice(0, 8) + '01';
 const oncekiAySonu = gunEkle(-1, ayBasi);
 const enErken = (n) => (gunEkle(n) < ayBasi ? ayBasi : gunEkle(n));
-const GUN = { bugun, dun: gunEkle(-1), ayBasi, oncekiAySonu, f1: enErken(-3), f1Vade: gunEkle(4), f2: oncekiAySonu.slice(0, 8) + '15', f2Vade: gunEkle(-5),
+// Ayın ilk günü "dün" önceki aydadır: dünkü gideri yazan sorular kilide takılmasın diye kilit bir gün geride kalır.
+const kilit = gunEkle(-1) < ayBasi ? gunEkle(-2) : oncekiAySonu;
+const GUN = { kilit, dunBuAyda: gunEkle(-1) >= ayBasi, bugun, dun: gunEkle(-1), ayBasi, oncekiAySonu, f1: enErken(-3), f1Vade: gunEkle(4), f2: oncekiAySonu.slice(0, 8) + '15', f2Vade: gunEkle(-5),
   miatYakin: gunEkle(12), miatUzak: gunEkle(96), miatGecmis: gunEkle(-25), cek: gunEkle(10), nobet: gunEkle(1), ekle: gunEkle };
 const tr = (g) => g.split('-').reverse().join('.');
 // Yerel öğlen: gün sınırına takılmaz (kayıtlar UTC tutulur, bilgisayarın saat dilimi önemsizdir).

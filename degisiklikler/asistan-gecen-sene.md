@@ -1,0 +1,1 @@
+- Yılın ilk aylarında “geçen sene aralıkta ne sattık” ya da “Aralık 2026 cirosu” yazınca asistan artık satış toplamını gösterir.

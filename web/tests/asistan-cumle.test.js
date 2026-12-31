@@ -49,7 +49,7 @@ async function kur({ oto = false, serbest = true } = {}) {
   x = sinavKur({ ikiSube: false });
   // Adı "Parol" ile başlayan ikinci ürün: "parol 500" yazılınca hangi ürün olduğu bellidir, yalnız "parol" yazılınca değildir.
   x.u.plus = ekle('ilaclar', { ad: 'Parol Plus 250 mg', kritik_stok: 1, satis_fiyati: 55, alis_fiyati: 40 });
-  kilitAyarla(GUN.oncekiAySonu);
+  kilitAyarla(GUN.kilit);
   c = {};
   for (const [k, rol] of [['K', 'kasiyer'], ['E', 'eczaci'], ['A', 'admin']]) c[k] = await girisliIstemci(sunucu.base, rol);
   const admin = db.prepare("SELECT * FROM kullanicilar WHERE kullanici_adi = 'admin'").get();

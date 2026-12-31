@@ -45,7 +45,7 @@ beforeEach(() => { giden = []; davranis = () => 'Tamam.'; });
 async function kur({ oto = false, serbest = true, ikiSube = false } = {}) {
   app.locals.apiSinirlayici.sifirla();
   x = sinavKur({ ikiSube });
-  kilitAyarla(GUN.oncekiAySonu);
+  kilitAyarla(GUN.kilit);
   c = {};
   for (const [k, rol] of [['K', 'kasiyer'], ['E', 'eczaci'], ['A', 'admin']]) c[k] = await girisliIstemci(sunucu.base, rol);
   // Ayarlar sınamadan sınamaya kalıcıdır. Rota yerine doğrudan yazılır: asistan rotalarının dakikada 30 istek sınırı sınamalara kalsın.
@@ -248,7 +248,7 @@ test('175-179 ve 183: çift dokunuş, süre, bayat kayıt, izin, başka oturum v
   assert.equal(kilitli.status, 409);
   assert.match(kilitli.data.error, /dönem|kilit|kapat/i);
   assert.equal(db.prepare('SELECT COUNT(*) n FROM giderler').get().n, sayi);
-  kilitAyarla(GUN.oncekiAySonu);
+  kilitAyarla(GUN.kilit);
 
   kart = await sor('A', 'parolün rafını d1 yap');
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 6 * 60_000 });
