@@ -154,6 +154,10 @@ test('çevrimdışı yapılmış satış ciddi uyarıyla reddedilmez, uyarı dö
   const s = iyi(await sat([[a, 1], [b, 1]], govde));
   assert.deepEqual([s.etkilesim_onaylayan_id, s.uyarilar.map((u) => u.tur)], [null, ['ciddi_etkilesim']]);
   assert.deepEqual([iyi(await sat([[a, 1], [b, 1]], govde), 200).id], [s.id], 'tekrar gönderim kayıtlı satışı döner');
+  // Görev bir kez açılır; kasiyer de gördüğü için ürün ve hasta bilgisi yazmaz
+  const gorevler = db.prepare("SELECT baslik, aciklama FROM gorevler WHERE baslik LIKE 'Ciddi uyarı sorulmadan%'").all();
+  assert.deepEqual(gorevler.map((g) => g.baslik), [`Ciddi uyarı sorulmadan satış yapılmış: #${s.id}`]);
+  assert.doesNotMatch(gorevler[0].aciklama, /Onay Ürünü|denemek/);
   assert.equal(kod409(await sat([[a, 1], [b, 1]], { yerel_aktarim_id: randomUUID(), cevrimdisi_tutari_kurus: 3900 }), 'tutar_degisti').yeni_tutar_kurus, 4000);
 });
 
