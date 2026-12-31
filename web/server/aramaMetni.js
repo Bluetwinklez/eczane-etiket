@@ -25,7 +25,7 @@ const sqlTurkceSira = (alan) => [['ç', 'c~'], ['ğ', 'g~'], ['ı', 'h~'], ['ö'
 // Telefon yazılışındaki ayraçlar atılır: "+90 (533) 222-33.44" → "905332223344"
 const sqlRakamlar = (alan) => [' ', '-', '(', ')', '+', '.', '/']
   .reduce((ifade, ayrac) => `replace(${ifade}, '${ayrac}', '')`, alan);
-const basKodsuz = (alan) => `CASE WHEN ${alan} LIKE '90%' THEN substr(${alan}, 3) WHEN ${alan} LIKE '0%' THEN substr(${alan}, 2) ELSE ${alan} END`;
+const basKodsuz = (alan) => `CASE ${['00900', '0090', '900', '90', '0'].map((bas) => `WHEN ${alan} LIKE '${bas}%' THEN substr(${alan}, ${bas.length + 1})`).join(' ')} ELSE ${alan} END`;
 
 // Müşteri araması (musteriler tablosu "m" takma adıyla). Yazılan her kelime adda geçmeli (sıra önemsiz, Türkçe harfler katlanır).
 // Telefonda yalnız numaraya benzeyen en az 3 rakamlı sorgu rakam rakam aranır. TC araması yalnız tcArama ile açılır.
@@ -41,8 +41,8 @@ function musteriAramaKosulu(aranan, { tcArama = false } = {}) {
     const telefon = sqlRakamlar('m.telefon');
     const alt = [`instr(${telefon}, ?) > 0`];
     const altDegerler = [rakamlar];
-    // Başta 0 ya da 90 yazıldıysa numaranın başı kastedilir: kayıtta başka biçimde yazılmış olsa da bulunur
-    const govde = rakamlar.replace(/^(90|0)/, '');
+    // Başta 0, 90 ya da 0090 yazıldıysa numaranın başı kastedilir: kayıtta başka biçimde yazılmış olsa da bulunur
+    const govde = rakamlar.replace(/^(?:(?:00)?90)?0?/, '');
     if (govde && govde !== rakamlar) {
       alt.push(`instr(${basKodsuz(telefon)}, ?) = 1`);
       altDegerler.push(govde);
