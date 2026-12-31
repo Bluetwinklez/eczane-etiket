@@ -36,6 +36,8 @@
     'Alış fiyatı değiştirilmedi': 'Purchase price not changed',
     'Tedarikçi seç': 'Choose supplier',
     'Stoğa alınmadı: tedarikçiyi seçin': 'Not added to stock: choose the supplier',
+    'Stoğa alınmadı: ad ve barkod farklı': 'Not added to stock: name and barcode differ',
+    'Stoğa alınmadı: koli içeriğini girin': 'Not added to stock: enter boxes per case',
     'Vergi no': 'Tax number',
     'Firma adı': 'Company name',
     'Vergi numarası aynı': 'Same tax number',
