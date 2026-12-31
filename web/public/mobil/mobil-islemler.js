@@ -4008,11 +4008,11 @@ window.EczamEklenti = (M) => {
         if (d.durum === 'okunuyor') {
           taslak.okunanFatura = d.id;
           taslak.adim = { no: 2 };
-          taslak.okunuyorMetni = `Fatura #${d.id} web panele gönderildi, ${d.sunucuda_okunuyor ? 'bilgisayarda okunuyor' : 'okunuyor'}. Beklemeniz gerekmez; sonuç Faturalar sekmesinde de görünür.`;
+          taslak.okunuyorMetni = `Fatura #${d.id} bilgisayara gönderildi, ${d.sunucuda_okunuyor ? 'bilgisayarda okunuyor' : 'okunuyor'}. Beklemeniz gerekmez; sonuç Faturalar sekmesinde de görünür.`;
           gonderimDurumu(taslak.okunuyorMetni);
         } else {
           taslak.adim = { no: 3, bitti: true, telefonda: yerel, son: okunduMu(d) ? 'Hazır' : d.durum === 'bekliyor' ? 'Elle girilecek' : 'Gönderildi' };
-          gonderimDurumu(`Fatura #${d.id} web panele gönderildi. ${d.durum === 'bekliyor' ? 'Okunamadı; kalemleri bilgisayarda elle girin.' : 'Kalemleri Faturalar sekmesinden kontrol edebilirsiniz.'}`);
+          gonderimDurumu(`Fatura #${d.id} bilgisayara gönderildi. ${d.durum === 'bekliyor' ? 'Okunamadı; kalemleri bilgisayarda elle girin.' : 'Kalemleri Faturalar sekmesinden kontrol edebilirsiniz.'}`);
         }
         if (ekranEtkin()) disOkuma.checked = false;
         if (d.mal_kabul_id) {
@@ -4020,9 +4020,9 @@ window.EczamEklenti = (M) => {
         } else if (d.stok_bekleme_nedeni) {
           toast('Stok bekliyor. ' + d.stok_bekleme_nedeni);
         } else if (d.okuyan === 'pdf-metin') {
-          toast('Gönderildi; PDF metin katmanından okunan kalemleri web panelinde kontrol edin');
+          toast('Gönderildi; PDF’den okunan kalemleri bilgisayarda kontrol edin');
         } else if (d.okuyan === 'yerel-ocr') {
-          toast('Gönderildi; yerel OCR ile okunan kalemleri web panelinde kontrol edin');
+          toast('Gönderildi; bu cihazda okunan kalemleri bilgisayarda kontrol edin');
         } else if (d.sunucuda_okunuyor && ekranEtkin() && !d.dis_aktarim_onayi_gerekli) {
           // Adımlar ekranda yazıyor; aynı şey bir de bildirimle söylenmez
         } else if (d.sunucuda_okunuyor) {
@@ -4030,9 +4030,9 @@ window.EczamEklenti = (M) => {
         } else if (d.durum === 'okunuyor') {
           toast('Gönderildi; yapay zeka okuyor');
         } else if (d.dis_aktarim_onayi_gerekli) {
-          toast('Gönderildi; belge yapay zekâya gönderilmedi. Web panelde yerel OCR ile okuyun ya da onay verin');
+          toast('Gönderildi; belge yapay zekâya gönderilmedi. Bilgisayarda “Yerel OCR ile oku” düğmesine basın ya da onay verin');
         } else {
-          toast('Gönderildi; kalemleri web panelde girin');
+          toast('Gönderildi; kalemleri bilgisayarda girin');
         }
       } catch (err) {
         if (gecerliTaslak()) {
@@ -4181,8 +4181,8 @@ window.EczamEklenti = (M) => {
           const okundu = okunduMu(okunan);
           if (asil || !okundu || !okunan.kalem_sayisi) taslak.adim = { no: 3, son: asil ? 'Mükerrer' : 'Okunamadı' };
           if (asil) gonderimDurumu(`Bu belge daha önce yüklenmiş (Fatura #${asil}).`, false, null, true, asil);
-          else if (okundu && !okunan.kalem_sayisi) gonderimDurumu(`Fatura #${okunan.id} web panele gönderildi; ürün satırları okunamadı. Sayfayı yeniden çekip gönderin ya da kalemleri bilgisayarda elle girin.`, false, null, true);
-          else if (okundu) gonderimDurumu(`Fatura #${okunan.id} web panele gönderildi ve okundu: ${okunan.kalem_sayisi} kalem. Bilgileri belgeyle karşılaştırın.`);
+          else if (okundu && !okunan.kalem_sayisi) gonderimDurumu(`Fatura #${okunan.id} bilgisayara gönderildi; ürün satırları okunamadı. Sayfayı yeniden çekip gönderin ya da kalemleri bilgisayarda elle girin.`, false, null, true);
+          else if (okundu) gonderimDurumu(`Fatura #${okunan.id} bilgisayara gönderildi ve okundu: ${okunan.kalem_sayisi} kalem. Bilgileri belgeyle karşılaştırın.`);
           else gonderimDurumu(okunan.okuma_notu || 'Fatura okunamadı. Sayfayı yeniden çekip gönderin ya da kalemleri bilgisayarda elle girin.', false, null, true);
         }
         await eksikTaslaklariCiz(liste, bekleyenBelgeler);

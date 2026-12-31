@@ -879,7 +879,10 @@ kbd {
 .hs-recete input { padding: 6px 8px; font-size: 13px; }
 .hs-toplam { display: flex; justify-content: space-between; align-items: baseline; margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--border); }
 .hs-toplam b { font-size: 26px; }
-.hs-tamamla { width: 100%; margin-top: 12px; padding: 14px; font-size: 15px; }
+.hs-tamamla { width: 100%; margin-top: 12px; padding: 14px 8px; font-size: 15px; }
+/* Alçak pencerede ve telefonda panel kayarken neyi onayladığını söyleyen düğme görünür kalır */
+.hs-tamamla:not(:disabled) { position: sticky; bottom: 0; z-index: 2; }
+@media (max-width: 760px) { .hs-sag { overflow: visible; } }
 .hs-oneriler { margin-top: 12px; padding: 10px 12px; border-radius: 12px; background: var(--surface-2); font-size: 13px; display: grid; gap: 6px; }
 .hs-cipler { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .hs-cipler button { padding: 4px 10px; font-size: 12.5px; }

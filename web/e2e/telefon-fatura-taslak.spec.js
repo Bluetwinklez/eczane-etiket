@@ -56,7 +56,7 @@ test('taslak saklanamazsa fatura bellekten gönderilir; kaybolan yanıttan sonra
   await expect(page.locator('#ft-sayfalar img')).toHaveCount(1);
   await expect(gonder).toBeEnabled();
   await gonder.click();
-  await expect(page.locator('#ft-gonderim-durum')).toContainText('web panele gönderildi');
+  await expect(page.locator('#ft-gonderim-durum')).toContainText('bilgisayara gönderildi');
   await expect(page.locator('#ft-taslak-durum')).toBeHidden();
   expect(anahtarlar).toHaveLength(2);
   expect(anahtarlar[1]).toBe(anahtarlar[0]);
@@ -124,7 +124,7 @@ trailer<</Root 1 0 R/Size 4>>
   await page.locator('#ft-gonder').click();
   await expect(page.locator('#ft-gonderim-hata')).toContainText('Gönderilemedi');
   await page.locator('#ft-gonder').click();
-  await expect(page.locator('#ft-gonderim-durum')).toContainText('web panele gönderildi');
+  await expect(page.locator('#ft-gonderim-durum')).toContainText('bilgisayara gönderildi');
   expect(govdeler).toHaveLength(2);
   expect(govdeler[1]).toEqual(govdeler[0]);
   expect(govdeler[1].ozgun_belgeler).toEqual([{ ad: 'fatura.pdf', veri: pdf }, { ad: 'galeri.png', veri: resim }]);

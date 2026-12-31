@@ -453,11 +453,20 @@
     paraUstuGuncelle();
   }
 
+  // Tamamla düğmesi neyi onayladığını söyler: seçili ödeme türü ve tutar
+  function tamamlaYaz() {
+    const yazi = document.getElementById('pos-tamamla-yazi');
+    if (!yazi) return;
+    const tur = document.querySelector(`[data-odeme-sec="${document.getElementById('pos-odeme').value}"]`)?.firstChild.textContent.trim();
+    yazi.textContent = sepet.length && tur ? `${WebDil.t('Tamamla')} · ${tur} · ${UI.tl(odenecekTutar())}` : WebDil.t('Satışı Tamamla');
+  }
+
   // Nakit odemede "Alinan -> Para ustu": gercek sepet toplamiyla hesaplanir (satisa yazilmaz, kasiyere yardimdir)
   function paraUstuGuncelle() {
     const kutu = document.getElementById('pos-nakit');
     if (!kutu) return;
     kutu.hidden = document.getElementById('pos-odeme').value !== 'nakit' || !(odenecekTutar() > 0);
+    tamamlaYaz();
     cekBilgisiCiz();
     sigortaBilgisiCiz();
     const sonuc = document.getElementById('pos-para-ustu');
@@ -1067,7 +1076,7 @@
                     <span>${WebDil.t('Tahsil edilecek')}</span>
                     <strong id="sepet-toplam">${WebDil.t('0,00 TL')}</strong>
                   </div>
-                  <button type="button" id="pos-tamamla" class="satis-dugme satis-dugme--buyuk">${WebDil.t('Satışı Tamamla')} <span class="satis-kisayol">(Ctrl+Enter)</span></button>
+                  <button type="button" id="pos-tamamla" class="satis-dugme satis-dugme--buyuk" title="Ctrl+Enter" aria-keyshortcuts="Control+Enter"><span id="pos-tamamla-yazi">${WebDil.t('Satışı Tamamla')}</span></button>
                 </div>
               </div>
             </aside>
@@ -1345,6 +1354,7 @@
 
       const odemeArayuzunuEsitle = () => {
         const odeme = document.getElementById('pos-odeme').value;
+        tamamlaYaz();
         const receteAcik = document.getElementById('pos-recete').checked;
         const sigortaAcik = Boolean(document.getElementById('pos-sigorta')?.open && document.getElementById('pos-sigorta-kurum')?.value);
         container.querySelectorAll('.odeme-sec[data-odeme-sec]').forEach((b) => {

@@ -227,19 +227,24 @@
     satirlariCiz();
   }
 
+  // Geri alınan giriş geçmişte durur; rozeti, zamanı ve nedeni yanındadır, sayıları üstü çizilidir
+  const geriAlindi = (k) => (k.geri_alma_tarihi
+    ? `<span class="badge danger">${WebDil.t('Geri alındı')}</span> <small class="form-ipucu">${UI.tarih(k.geri_alma_tarihi)}${k.geri_alma_nedeni ? ` · ${UI.esc(k.geri_alma_nedeni)}` : ''}</small>` : '');
+
   async function detayGoster(id) {
     const k = await Api.get(`/api/mal-kabul/${id}`);
     const modal = UI.openModal(`
       <h3 class="modal-genis">Mal Kabul #${k.id}</h3>
       <p class="form-ipucu">${UI.esc(k.tedarikci_adi || 'Tedarikçi belirtilmedi')} · Fatura ${UI.esc(k.fatura_no || '-')} ${k.fatura_tarihi ? '(' + UI.tarih(k.fatura_tarihi) + ')' : ''} · ${UI.tarih(k.tarih)} · ${UI.esc(k.kullanici_adi || '')}${k.siparis_id ? ` · Sipariş #${k.siparis_id}` : ''}${k.sonradan_baglandi ? ` · ${UI.esc(WebDil.t('Fatura sonradan bağlandı'))}` : ''}</p>
-      <table><thead><tr><th>Ürün</th><th class="num">Adet</th><th class="num">MF</th><th class="num">Alış</th><th class="num">Birim Maliyet</th><th>Parti</th><th>SKT</th></tr></thead>
+      ${k.geri_alma_tarihi ? `<p id="mk-geri-alindi">${geriAlindi(k)}<br>${WebDil.t('Bu giriş stokta ve tedarikçi borcunda sayılmaz.')}</p>` : ''}
+      <table${k.geri_alma_tarihi ? ' class="mk-geri"' : ''}><thead><tr><th>Ürün</th><th class="num">Adet</th><th class="num">MF</th><th class="num">Alış</th><th class="num">Birim Maliyet</th><th>Parti</th><th>SKT</th></tr></thead>
       <tbody>${k.kalemler
         .map(
           (x) => `<tr><td>${UI.esc(x.ilac_adi)}</td><td class="num">${x.adet}</td><td class="num">${x.mf || '-'}</td><td class="num">${UI.tl(x.alis_fiyati)}</td>
             <td class="num">${UI.tl(x.birim_maliyet)}</td><td>${UI.esc(x.parti_no || '-')}</td><td>${UI.tarih(x.skt)}</td></tr>`
         )
         .join('')}</tbody></table>
-      <div class="cart-total"><span>Fatura Toplamı</span><span>${UI.tl(k.toplam_tutar)}</span></div>
+      <div class="cart-total"><span>Fatura Toplamı</span><span${k.geri_alma_tarihi ? ' class="mk-geri"' : ''}>${UI.tl(k.toplam_tutar)}</span></div>
       <div class="modal-actions"><button class="secondary" data-action="kapat">Kapat</button></div>
     `);
     modal.querySelector('[data-action="kapat"]').addEventListener('click', () => UI.closeModal(modal));
@@ -313,7 +318,7 @@
             gecmis.length
               ? gecmis
                   .map(
-                    (k) => `<tr><td>#${k.id}</td><td>${UI.tarih(k.tarih)}</td><td>${UI.esc(k.tedarikci_adi || '-')}</td><td>${UI.esc(k.fatura_no || '-')}</td>
+                    (k) => `<tr${k.geri_alma_tarihi ? ' class="mk-geri"' : ''}><td>#${k.id}</td><td>${UI.tarih(k.tarih)}</td><td>${UI.esc(k.tedarikci_adi || '-')}${k.geri_alma_tarihi ? `<br>${geriAlindi(k)}` : ''}</td><td>${UI.esc(k.fatura_no || '-')}</td>
                       <td class="num">${k.kalem_sayisi}</td><td class="num">${k.toplam_adet}</td><td class="num">${UI.tl(k.toplam_tutar)}</td>
                       <td class="actions-col"><button class="secondary" data-detay="${k.id}">Detay</button></td></tr>`
                   )
