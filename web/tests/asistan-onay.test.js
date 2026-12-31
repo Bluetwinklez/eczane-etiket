@@ -15,7 +15,12 @@ const islem = (c, ...islemler) => sohbet(c, undefined, 'İşlem: ' + JSON.string
 const saglayiciCagrilamaz = () => { throw new Error('Yerel işlem sağlayıcıya ulaşmamalı'); };
 const tamam = { stop_reason: 'end_turn', content: [{ type: 'text', text: 'Onaylandı. Yapıldı.' }] };
 
-before(() => db.prepare('DELETE FROM subeler WHERE id <> ?').run(admin().sube_id));
+before(() => {
+  db.prepare('DELETE FROM subeler WHERE id <> ?').run(admin().sube_id);
+  // Bu dosya onay kartını sınar
+  require('../server/asistan/izinler').yetkiYaz(admin().sube_id, 'sor', admin());
+  require('../server/asistan/izinler').serbestSohbetYaz(admin().sube_id, false, admin());
+});
 
 async function sahteSunucu(t, runner) {
   app.locals.apiSinirlayici.sifirla();

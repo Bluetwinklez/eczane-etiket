@@ -6,7 +6,7 @@ const { tmpdir } = require('node:os');
 const { join } = require('node:path');
 const { sunucuBaslat, girisliIstemci } = require('./helpers');
 const app = require('../server/app');
-const { db } = require('../server/db');
+const { db, ayarYaz } = require('../server/db');
 
 const ADRES = '/api/asistan/serbest-sohbet';
 const ORTAM = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'OPENAI_API_KEY', 'ECZAM_AI_ANAHTAR_DOSYASI'];
@@ -32,6 +32,7 @@ beforeEach((t) => {
 });
 
 async function kur(t, davranis) {
+  for (const ad of ['serbest_sohbet', 'kucuk_duzeltme']) ayarYaz(`asistan_${ad}:${subeId()}`, JSON.stringify({ acik: false, mod: 'sor' }));
   const sunucu = await sunucuBaslat();
   t.after(sunucu.kapat);
   const cagrilar = [];

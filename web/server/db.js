@@ -49,9 +49,18 @@ const KAYDA_ACIK_AYARLAR = new Map([
   ['guncelleme_otomatik', (v) => require('./guncellemeServisi').otomatikAyarCoz(v)]
 ]);
 // Şube anahtarlı ayarlar: faturaları yapay zekâ ile okuma kalıcı izni (faturaYzIzni.js) ve asistanın serbest sohbeti
-// ile küçük düzeltme ayarı (asistan/izinler.js); kayda yalnız açık/kapalı girer
+// (asistan/izinler.js); kayda yalnız açık/kapalı girer
 const KAYDA_ACIK_ONEKLI = [
-  [/^(?:fatura_yz_kalici_izin|asistan_serbest_sohbet|asistan_kucuk_duzeltme):\d+$/, (v) => {
+  // Asistanın yetkisi: 'tam', 'kucuk' ya da 'sor'
+  [/^asistan_kucuk_duzeltme:\d+$/, (v) => {
+    try {
+      const { mod, acik } = JSON.parse(v);
+      return ['tam', 'kucuk', 'sor'].includes(mod) ? mod : acik === true ? 'kucuk' : 'sor';
+    } catch {
+      return null;
+    }
+  }],
+  [/^(?:fatura_yz_kalici_izin|asistan_serbest_sohbet):\d+$/, (v) => {
     try {
       return JSON.parse(v)?.acik === true;
     } catch {

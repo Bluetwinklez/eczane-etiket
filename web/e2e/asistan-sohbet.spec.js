@@ -60,6 +60,9 @@ test('serbest sohbet penceresi neyin gönderildiğini söyler; vazgeçilirse kap
     giden.push(p.messages);
     return { stop_reason: 'end_turn', content: [{ type: 'text', text: 'Güneş ürünlerini öne alabilirsiniz.' }] };
   } } } };
+  await girisYap(page.request, eczam);
+  // Varsayılan açıktır; kapalıyken neyin söylendiği de sınanır
+  await page.request.put(eczam.base + '/api/asistan/serbest-sohbet', { data: { acik: false } });
   let kutu = await pencereAc(page, eczam);
   await yaz(kutu, YERELDE_YOK);
   await expect(kutu.getByRole('log')).toContainText('“Serbest sohbet” bölümünden açılır');

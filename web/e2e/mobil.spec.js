@@ -2934,6 +2934,7 @@ test('TEST 12: mobil Fatura Tara ekranı 390 ve 768 pikselde, açık ve koyu tem
 
 test('Mobil asistan kısa takip sorusu, okunur tablo ve görünür yazma alanı', async ({ page, eczam }) => {
   await girisYap(page.request, eczam);
+  await page.request.put(eczam.base + '/api/asistan/serbest-sohbet', { data: { acik: false } });
   const istekler = [];
   await page.route('**/api/asistan', async route => {
     const veri = route.request().postDataJSON();

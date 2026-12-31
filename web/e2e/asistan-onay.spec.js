@@ -40,6 +40,8 @@ test('390 pikselde sunucu farkı görünür, vazgeçme yazmaz ve onay klavyeyle 
   try {
     await page.setViewportSize({ width: 390, height: 844 });
     await girisYap(page.request, eczam);
+    // Onay kartı sınanıyor; varsayılan tam yetkide kart çıkmaz
+    await page.request.put(eczam.base + '/api/asistan/yetki', { data: { mod: 'sor' } });
     await page.goto(eczam.base + '/#anasayfa');
     await page.getByRole('button', { name: 'Yapay zekâ asistanı' }).click();
     const panel = page.getByRole('dialog', { name: 'Yapay zekâ asistanı' });

@@ -35,6 +35,7 @@ beforeEach(async () => {
   const admin = db.prepare("SELECT * FROM kullanicilar WHERE kullanici_adi = 'admin'").get();
   izinler.izinleriYaz(1, izinler.izinleriOku(1).surum, { admin: [], eczaci: [], kasiyer: [] });
   izinler.serbestSohbetYaz(1, true, admin);
+  izinler.yetkiYaz(1, 'sor', admin);
 });
 // Tek metin ya da [kullanıcı, asistan, kullanıcı, ...] sırası.
 async function sor(...metinler) {

@@ -56,8 +56,8 @@
     ['yapay-zeka', 'Yapay zekâ', ['ai-kart', 'asistan-izin-kart', 'asistan-serbest-kart', 'asistan-kucuk-kart', 'fatura-yz-izin-kart'], [
       'Yapay zekâ kartında bağlantı durumuna bakın. Anahtarı sunucu ortamında ayarlayın ve başkalarıyla paylaşmayın.',
       'Asistan araç izinlerinde, bu şubede her rolün hangi araçları kullanabileceğini seçip kaydedin. Bir izin değişince açık işlem önizlemelerini yeniden hazırlayın.',
-      'Serbest sohbet kapalı gelir. Açmadan önce hangi bilgilerin gönderildiğini okuyun ve personele hasta bilgisi yazmamasını söyleyin.',
-      'Küçük düzeltmeleri sormadan yap ayarı kapalı gelir. Açsanız da para, stok ve silme işlemleri her zaman onayınızı bekler.',
+      'Serbest sohbet, anahtar bağlıysa açık gelir. Hangi bilgilerin gönderildiğini okuyun ve personele hasta bilgisi yazmamasını söyleyin.',
+      'Asistan yönetici hesabında tam yetkiyle gelir: yazdığınız değişikliği sormadan yapar. İsterseniz "Her değişiklikte sorsun" seçin.',
       'Anahtar bağlıysa fatura fotoğraflarını yapay zekâ kendiliğinden okur; bir şey işaretlemeniz gerekmez. İstemezseniz bu şube için bilgisayarın okumasını seçin.'
     ]],
     ['sistem', 'Sistem', ['sistem-ozet', 'guncelleme-kart', 'sunucu-kart'], [
@@ -549,15 +549,16 @@
     }));
   }
 
-  // "Küçük düzeltmeleri sormadan yap": yalnız yönetici, yalnız bu şube; varsayılan kapalı.
+  // Asistanın yetkisi: yalnız yönetici, yalnız bu şube; varsayılan tam yetki.
   async function kucukDuzeltmeKarti(container) {
     const kart = container.querySelector('#asistan-kucuk-kart');
-    const kutu = kart.querySelector('input');
+    const kutu = kart.querySelector('select');
     const durum = kart.querySelector('[role="status"]');
-    const adres = '/api/asistan/kucuk-duzeltme';
+    const adres = '/api/asistan/yetki';
+    const YAZI = { tam: 'Yönetici hesabında değişiklikler sormadan yapılır', kucuk: 'Yalnız küçük düzeltmeler sormadan yapılır', sor: 'Her değişiklik için onay istenir' };
     const goster = (d) => {
-      kutu.checked = d.acik;
-      durum.textContent = (d.acik ? 'Açık: küçük düzeltmeler onay sorulmadan yapılır' : 'Kapalı: her değişiklik için onay istenir')
+      kutu.value = d.mod;
+      durum.textContent = YAZI[d.mod]
         + (d.tarih ? ` (${d.kullanici_adi || 'bilinmeyen kullanıcı'}, ${UI.tarih(d.tarih)})` : '');
     };
     let ayar;
@@ -571,7 +572,7 @@
     kutu.addEventListener('change', UI.kilitli(async () => {
       kutu.disabled = true;
       try {
-        ayar = await Api.put(adres, { acik: kutu.checked });
+        ayar = await Api.put(adres, { mod: kutu.value });
         goster(ayar);
         ayarGecmisiniCiz(container);
       } catch (err) {
@@ -1238,17 +1239,22 @@
           </form>
           <p role="status">İzinler yükleniyor…</p>
         </section>
-        <section class="card" id="asistan-kucuk-kart" aria-labelledby="asistan-kucuk-baslik" data-ayar-sozcukleri="yapay zeka asistan onay küçük düzeltme" hidden>
-          <h3 id="asistan-kucuk-baslik">Küçük düzeltmeleri sormadan yap</h3>
-          <p class="form-ipucu" data-ayar-aciklama>Raf yeri, kritik stok, görev, not durumu ve nöbet günü onay kartı olmadan değişir. Para, stok ve silme işlemlerinde onay her zaman istenir.</p>
-          <details class="form-ipucu"><summary>Nasıl çalışır?</summary><p data-ayar-aciklama>Asistan yalnız kullanıcının cümlesini tam anladığında sormadan yapar. Her değişiklik işlem kaydına eski ve yeni değerle yazılır, asistandan geri alınabilir. Yalnız bu şubede geçerlidir.</p></details>
-          <label><input type="checkbox" id="asistan-kucuk" style="width:auto" /> Küçük düzeltmeleri sormadan yap</label>
+        <section class="card" id="asistan-kucuk-kart" aria-labelledby="asistan-kucuk-baslik" data-ayar-sozcukleri="yapay zeka asistan onay yetki tam küçük düzeltme sormadan" hidden>
+          <h3 id="asistan-kucuk-baslik">Asistanın yetkisi</h3>
+          <p class="form-ipucu" data-ayar-aciklama>Tam yetkide asistan, yönetici hesabında yazdığınız değişikliği sormadan yapar. Eczacı ve kasiyer hesaplarında onay kartı çıkar.</p>
+          <details class="form-ipucu"><summary>Nasıl çalışır?</summary><p data-ayar-aciklama>Fiyat, stok, ödeme, satış iptali ve silme de buna dahildir. Cümleyi tam anlamazsa ya da değer olağan dışıysa yine sorar. Her değişiklik işlem kaydına yazılır; çoğu “geri al” yazarak geri alınır. Şifre, kullanıcı ve yedek işlemlerini yapamaz; Medula, İTS ve SMS gönderemez. Yalnız bu şubede geçerlidir.</p></details>
+          <label for="asistan-yetki">Asistan değişiklikleri nasıl yapsın?</label>
+          <select id="asistan-yetki">
+            <option value="tam">Tam yetki: sormadan yapsın</option>
+            <option value="kucuk">Yalnız küçük düzeltmeleri sormadan yapsın</option>
+            <option value="sor">Her değişiklikte sorsun</option>
+          </select>
           <p class="form-ipucu" role="status"></p>
         </section>
         <section class="card" id="asistan-serbest-kart" aria-labelledby="asistan-serbest-baslik" data-ayar-sozcukleri="yapay zeka asistan sohbet soru gizlilik" hidden>
           <h3 id="asistan-serbest-baslik">Serbest sohbet</h3>
           <p class="form-ipucu" data-ayar-aciklama>Kapalıyken soru metni dışarı çıkmaz. Açıkken yalnız bu bilgisayarda yanıtlanamayan sorular gönderilir.</p>
-          <details class="form-ipucu"><summary>Ne gönderilir, ne gönderilmez?</summary><p data-ayar-aciklama>Gönderilir: soru ve yanıt için okunan ürün, firma ve fatura bilgileri. Gizlenir: kişi adı, TC kimlik no, telefon ve adres. Gönderilmez: reçete ve hastalık bilgisi. Hizmetin önerdiği değişiklik onay kartında gösterilir, siz onaylamadan kayıt değişmez. Yalnız bu şubede geçerlidir.</p></details>
+          <details class="form-ipucu"><summary>Ne gönderilir, ne gönderilmez?</summary><p data-ayar-aciklama>Gönderilir: soru ve yanıt için okunan ürün, firma ve fatura bilgileri. Gizlenir: kişi adı, TC kimlik no, telefon ve adres. Gönderilmez: reçete ve hastalık bilgisi. Değişiklik isterseniz “Asistanın yetkisi” ayarına göre yapılır ya da onayınıza sunulur. Yalnız bu şubede geçerlidir.</p></details>
           <label><input type="checkbox" id="asistan-serbest" style="width:auto" /> Serbest sohbet: sorular yapay zekâ hizmetine gönderilsin</label>
           <p class="form-ipucu" id="asistan-serbest-durum" role="status"></p>
         </section>

@@ -2,6 +2,7 @@ const { randomUUID } = require('node:crypto');
 const { isDeepStrictEqual } = require('node:util');
 const { db, ayarOku, ayarYaz } = require('../db');
 const { MODUL_IZINLERI } = require('./moduller');
+const { demoAcikMi } = require('../demo');
 
 const ROLLER = ['admin', 'eczaci', 'kasiyer'];
 // 'finans': fatura ve alış finansı soruları (Fatura paketi 28). Okuma kapalıysa finans da kapalı sayılır.
@@ -50,26 +51,32 @@ function izinleriYaz(subeId, surum, kapali) {
   }
 }
 
-// Serbest sohbet: yerelde yanıtlanamayan soruların yapay zekâ hizmetine gönderilmesi. Varsayılan kapalıdır; yalnız
-// yönetici, yalnız kendi şubesi için açar. Kim, ne zaman: ayar değişikliği olarak işlem kaydında ve değerin içinde.
+// Serbest sohbet: yerelde yanıtlanamayan soruların yapay zekâ hizmetine gönderilmesi. Anahtar bağlıysa açık gelir (demo sunucusu dışında);
+// yalnız yönetici, yalnız kendi şubesi için kapatır. Kim, ne zaman: ayar değişikliği olarak işlem kaydında ve değerin içinde.
 // Bozuk ya da okunamayan değer sohbeti açmaz.
-// "Küçük düzeltmeleri sormadan yap" aynı biçimde tutulur: şube bazında, varsayılan kapalı, yalnız yönetici açar.
-function acKapaAyari(ad) {
+// Asistanın yetkisi aynı biçimde tutulur: 'tam' (varsayılan; yönetici hesabında bütün işlemler sormadan yapılır),
+// 'kucuk' (yalnız küçük düzeltmeler sormadan), 'sor' (her değişiklik onay ister). Eski kayıtta mod yoktur; acik alanından okunur.
+const YETKILER = ['tam', 'kucuk', 'sor'];
+function subeAyari(ad, { coz, varsayilan, bozuk }) {
   const anahtari = (subeId) => `${ad}:${subeId}`;
   function oku(subeId) {
-    const ham = Number.isSafeInteger(subeId) && subeId > 0 ? ayarOku(anahtari(subeId)) : null;
+    const gecerli = Number.isSafeInteger(subeId) && subeId > 0;
+    const ham = gecerli ? ayarOku(anahtari(subeId)) : null;
+    if (gecerli && ham === null) return { ...varsayilan(), kullanici_adi: null, tarih: null };
     try {
       const v = JSON.parse(ham);
-      return { acik: v?.acik === true, kullanici_adi: v?.kullanici_adi ?? null, tarih: v?.tarih ?? null };
+      return { ...coz(v), kullanici_adi: v?.kullanici_adi ?? null, tarih: v?.tarih ?? null };
     } catch {
-      return { acik: false, kullanici_adi: null, tarih: null };
+      return { ...bozuk, kullanici_adi: null, tarih: null };
     }
   }
-  function yaz(subeId, acik, kullanici) {
+  function yaz(subeId, deger, kullanici) {
     db.exec('BEGIN IMMEDIATE');
     try {
-      if (oku(subeId).acik !== acik) {
-        ayarYaz(anahtari(subeId), JSON.stringify({ acik, kullanici_adi: kullanici.kullanici_adi, tarih: new Date().toISOString() }));
+      const { tarih, ...once } = oku(subeId);
+      delete once.kullanici_adi;
+      if (!tarih || !isDeepStrictEqual(once, deger)) {
+        ayarYaz(anahtari(subeId), JSON.stringify({ ...deger, kullanici_adi: kullanici.kullanici_adi, tarih: new Date().toISOString() }));
       }
       db.exec('COMMIT');
     } catch (err) {
@@ -80,7 +87,15 @@ function acKapaAyari(ad) {
   }
   return [oku, yaz];
 }
-const [serbestSohbetOku, serbestSohbetYaz] = acKapaAyari('asistan_serbest_sohbet');
-const [kucukDuzeltmeOku, kucukDuzeltmeYaz] = acKapaAyari('asistan_kucuk_duzeltme');
+const [serbestSohbetOku, serbestYaz] = subeAyari('asistan_serbest_sohbet', {
+  coz: (v) => ({ acik: v?.acik === true }), varsayilan: () => ({ acik: !demoAcikMi() }), bozuk: { acik: false } });
+const serbestSohbetYaz = (subeId, acik, kullanici) => serbestYaz(subeId, { acik }, kullanici);
+const yetkiDegeri = (mod) => ({ mod, acik: mod !== 'sor' });
+const [yetkiOku, yetkiKaydet] = subeAyari('asistan_kucuk_duzeltme', {
+  coz: (v) => yetkiDegeri(YETKILER.includes(v?.mod) ? v.mod : v?.acik === true ? 'kucuk' : 'sor'),
+  varsayilan: () => yetkiDegeri(demoAcikMi() ? 'sor' : 'tam'), bozuk: yetkiDegeri('sor') });
+const yetkiYaz = (subeId, mod, kullanici) => yetkiKaydet(subeId, yetkiDegeri(mod), kullanici);
+// Tam yetki yalnız yönetici hesabında geçerlidir; öbür roller her değişikliği kartla onaylar.
+const tamYetkiliMi = (user) => user.rol === 'admin' && yetkiOku(user.sube_id).mod === 'tam';
 
-module.exports = { kapaliKategoriler, izinleriOku, izinleriYaz, serbestSohbetOku, serbestSohbetYaz, kucukDuzeltmeOku, kucukDuzeltmeYaz };
+module.exports = { kapaliKategoriler, izinleriOku, izinleriYaz, serbestSohbetOku, serbestSohbetYaz, YETKILER, yetkiOku, yetkiYaz, tamYetkiliMi };

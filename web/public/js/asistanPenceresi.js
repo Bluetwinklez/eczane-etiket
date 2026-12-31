@@ -193,7 +193,7 @@ window.AsistanPenceresi = {
       return oge;
     }
 
-    // "Küçük düzeltmeleri sormadan yap" açıkken yapılmış işler: eski ve yeni değer, yanında geri alma.
+    // Asistanın yetkisi gereği sormadan yapılmış işler: eski ve yeni değer, yanında geri alma.
     function yapilanlariEkle(mesaj, yapilanlar) {
       if (!yapilanlar?.length) return;
       const kutu = document.createElement('section');

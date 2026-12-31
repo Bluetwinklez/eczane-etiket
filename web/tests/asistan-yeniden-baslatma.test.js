@@ -47,6 +47,7 @@ test('kart açıkken yeniden başlayan program eski kartı uygulamaz, yenisini a
     db.exec('DELETE FROM subeler WHERE id <> 1 AND id NOT IN (SELECT sube_id FROM kullanicilar WHERE sube_id IS NOT NULL)');
     const id = Number(db.prepare("INSERT INTO ilaclar (ad, satis_fiyati, raf_konumu) VALUES ('Denemezol 10 mg', 50, 'A1')").run().lastInsertRowid);
     const raf = () => db.prepare('SELECT raf_konumu AS r FROM ilaclar WHERE id = ?').get(id).r;
+    db.prepare("INSERT INTO ayarlar (anahtar, deger) VALUES ('asistan_kucuk_duzeltme:1', ?)").run(JSON.stringify({ acik: false, mod: 'sor' }));
     const kart = await sor('denemezolün rafını c2 yap');
     assert.equal(kart.data.onaylar?.length, 1, JSON.stringify(kart));
     await oldur(surec);
