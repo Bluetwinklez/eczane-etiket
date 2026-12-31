@@ -1007,11 +1007,17 @@
     // Onay bekleyen fatura seçili dönemin dışında kalsa da gösterilir ve sayılır
     const bekleyenQs = (f.bas || f.bit) && !f.durum
       ? new URLSearchParams(Object.entries({ ...f, bas: '', bit: '', durum: 'onay_bekleyen' }).filter(([, v]) => v)).toString() : '';
-    const [{ kayitlar: donemListesi, sonraki_imlec: sonrakiImlec }, klasor, o, bekleyenler, bekleyenOzet] = await Promise.all([
-      Api.get(`/api/faturalar?${listeSorgu}`), Api.get('/api/faturalar/klasor'), Api.get(`/api/faturalar/ozet?${qs}`),
-      bekleyenQs ? Api.get(`/api/faturalar?${bekleyenQs}&sayfali=1`) : null, bekleyenQs ? Api.get(`/api/faturalar/ozet?${bekleyenQs}`) : null
+    // Bekleyenlerin tamamı ilk sayfaya sığdıysa sayısı oradan bilinir (kopyalar sayılmaz); yalnız taşarsa ayrıca sorulur
+    const bekleyenleriAl = async () => {
+      const sayfa = await Api.get(`/api/faturalar?${bekleyenQs}&sayfali=1`);
+      const adet = sayfa.sonraki_imlec ? (await Api.get(`/api/faturalar/ozet?${bekleyenQs}`)).adet : sayfa.kayitlar.filter((x) => !x.mukerrer_fatura_id).length;
+      return { ...sayfa, adet };
+    };
+    const [{ kayitlar: donemListesi, sonraki_imlec: sonrakiImlec }, klasor, o, bekleyenler] = await Promise.all([
+      Api.get(`/api/faturalar?${listeSorgu}`), Api.kisaSureli('/api/faturalar/klasor'), Api.get(`/api/faturalar/ozet?${qs}`),
+      bekleyenQs ? bekleyenleriAl() : null
     ]);
-    if (bekleyenOzet) o.onay_bekleyen = bekleyenOzet.adet;
+    if (bekleyenler) o.onay_bekleyen = bekleyenler.adet;
     else if (f.durum === 'onay_bekleyen') o.onay_bekleyen = o.adet;
     const donemDisi = (x) => {
       const gun = x.tarih || yuklemeGunu(x);

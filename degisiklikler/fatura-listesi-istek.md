@@ -1,0 +1,1 @@
+- Fatura listesi açılırken sunucuya daha az istek gider; iki sekmede çalışırken sayfa daha rahat açılır.

@@ -225,7 +225,7 @@ test('Faturalar listesi geç çizildiğinde arama düğümü ve odağı korunur'
   const yanit = new Promise((resolve) => { yanitla = resolve; });
   const cizim = runInNewContext(betik.slice(betik.indexOf('  async function listeCiz('), betik.indexOf('    async function fotoGonder(')) + '\n} listeCiz(container, view);', {
     container, view: { filtre: { q: 'Deneme' } }, listeIstekleri: new WeakMap(), URLSearchParams,
-    Api: { get: (adres) => adres.startsWith('/api/faturalar?') ? yanit : { tedarikciler: [] } },
+    Api: { kisaSureli: () => ({}), get: (adres) => adres.startsWith('/api/faturalar?') ? yanit : { tedarikciler: [] } },
     DURUM_SECENEK: [], DURUM_CIPLERI: [], ODEME_HIZLI: [], ODEME_SEKLI: {}, TIP_SECENEK: [], UI: { tl: String, esc: String, kilitli: (f) => f }, WebDil: { t: String }, yzUyarisi: () => '',
     faturaSayisi: String, belgeParasi: String, ONAY_ROLLERI: ['admin', 'eczaci'], DONEMLER: [], donemBul: () => '', suzgecOzeti: () => [], suzgecSayisi: () => 0,
     ustOge: (kok, secici) => kok.querySelector(secici)
