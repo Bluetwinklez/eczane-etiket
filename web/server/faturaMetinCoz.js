@@ -2823,6 +2823,34 @@ function vadeSatirlariBul(satirlar, makul) {
   });
 }
 
+// "Vade Tarihi" / "Son Ödeme Tarihi" etiketli ödeme günleri; bir satırda birden çok olabilir. Fatura gününden önceki gün eski borç
+// hatırlatmasıdır, sayılmaz. Okunamayan tarih yalnız "Taksit" yazan satırda taksit sayılır; öbürü aynı günün ikinci yazımı olabilir.
+// Dönüş: [{ i, iso, tutar }]; aynı gün ve tutar bir kez.
+const VADE_TARIHI_ETIKETI = /(?<!\p{L})(ORTALAMA\s+)?(?:V[A4]DE\s*TARIH[I1]?|SON\s+ODEME\s+TARIH[I1]?)(?!\p{L})/gu;
+const TARIHTEN_SONRA_TUTAR = /^\S+[^\p{L}\d]*(?:TUTARI?[^\p{L}\d]*)?(\d{1,3}(?:\.?\d{3})*,\d{2})(?!\d)/u;
+const ETIKETTEN_ONCE_TUTAR = /(?<![\d.,])(\d{1,3}(?:\.?\d{3})*,\d{2})(?!\d)[^\d]*$/;
+function etiketliTaksitler(satirlar, makul) {
+  const bulunan = [];
+  satirlar.forEach((satir, i) => {
+    const k = katla(satir);
+    const etiketler = [...k.matchAll(VADE_TARIHI_ETIKETI)];
+    etiketler.forEach((m, n) => {
+      const yazi = k.slice(m.index + m[0].length, etiketler[n + 1]?.index).replace(/^\s*[=:\-–—]?\s*/, '');
+      if (m[1] || !/^\S?\d/.test(yazi)) return;
+      const once = k.slice(n ? etiketler[n - 1].index + etiketler[n - 1][0].length : 0, m.index);
+      const taksit = /TAKSIT/.test(once);
+      const okunan = tarihBul(yazi, true);
+      const iso = okunan || (taksit ? vadeTarihiCoz(yazi.match(/^[\dOIL./-]+/)?.[0] ?? '', makul).iso : null);
+      if (iso ? !makul(iso) : !taksit) return;
+      // Tutar tarihin hemen ardındadır ("... 150,00 TL", "... Tutar: 150,00"); taksit satırında etiketten önce de yazılabilir
+      const tutar = yazi.match(TARIHTEN_SONRA_TUTAR) || (taksit && once.match(ETIKETTEN_ONCE_TUTAR));
+      bulunan.push({ i, iso, tutar: tutar ? sayiCoz(tutar[1]) : null });
+    });
+  });
+  return bulunan.filter((v, j) => v.iso === null || !bulunan.some((x, n) => n !== j && x.iso === v.iso
+    && (x.tutar === v.tutar ? n < j : v.tutar === null)));
+}
+
 // Boş bırakılan satır alanları ve okunamayan satırlar için kısa uyarılar (çok satırda tek uyarıda toplanır)
 const SATIR_ALANI = { miktar: 'miktar', mf: 'mal fazlası', birim_fiyat: 'birim fiyat', psf: 'PSF', iskonto_orani: 'iskonto', kdv_orani: 'KDV oranı', kdv_tutari: 'KDV tutarı', tutar: 'tutar' };
 function supheliUyarilari(kalemler, okunamayanlar, adsiz) {
@@ -3429,8 +3457,10 @@ function metindenFaturaCoz(metin, qr = null, secenek = {}) {
   const makulVade = (iso) => iso >= vadeAlt && iso <= gunEkleIso(baslikAlanlari.tarih || yerelGun(), 731);
   const vadeSatirlariTum = vadeSatirlariBul(cozum, makulVade);
   // Taksitli fiş: tek vade tutulur. Borç geç görünmesin diye ilk ödeme günü yazılır, bütün taksitler uyarıda sayılır.
-  const taksitler = vadeSatirlariTum.filter((v, j, hepsi) => v.yalin && !hepsi.some((x, n) => n !== j && x.yalin && x.tutar === v.tutar
+  const yalinTaksitler = vadeSatirlariTum.filter((v, j, hepsi) => v.yalin && !hepsi.some((x, n) => n !== j && x.yalin && x.tutar === v.tutar
     && (x.iso === v.iso && v.iso !== null ? n < j : v.iso === null && v.tutar !== null && kurus(v.tutar) === kurus(baslikAlanlari.toplam ?? null))));
+  // "Vade = tarih | tutar" satırı olmayan belgede taksitler "Vade Tarihi: ..." diye yazılmış olabilir
+  const taksitler = yalinTaksitler.length ? yalinTaksitler : etiketliTaksitler(cozum, makulVade);
   const taksitli = taksitler.length > 1 && (new Set(taksitler.map((v) => v.iso)).size > 1 || taksitler.every((v) => v.iso === null));
   if (taksitli) {
     // İlk taksidin tarihi okunamadıysa sonrakinin tarihi yazılmaz: borç geç görünürdü
