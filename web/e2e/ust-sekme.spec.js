@@ -179,7 +179,7 @@ test('yeni sürüm düğmesi çıkınca üst çubuk hiçbir genişlikte yana ta�
   await page.goto(eczam.base + '/#anasayfa');
   const rozet = page.getByRole('button', { name: 'Yeni sürüm', exact: true });
   await expect(rozet).toBeVisible({ timeout: 15000 });
-  for (const width of [360, 375, 390, 430, 600, 767, 768, 820, 960, 1024, 1120, 1121, 1199, 1200, 1279, 1280, 1359, 1360, 1366, 1440, 1535, 1536, 1600, 1759, 1760, 1920]) {
+  for (const width of [360, 375, 390, 430, 600, 767, 768, 799, 800, 820, 960, 1024, 1120, 1121, 1179, 1180, 1199, 1200, 1279, 1280, 1359, 1360, 1366, 1440, 1479, 1480, 1535, 1536, 1600, 1759, 1760, 1920]) {
     await page.setViewportSize({ width, height: 780 });
     await expect(rozet).toBeVisible();
     // En geniş hal: iki sekmede de sayaç dolu, düğme de boş kare değil

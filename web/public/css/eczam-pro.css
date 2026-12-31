@@ -623,6 +623,16 @@ body {
   .ez-top-search { width: 34px; padding: 0; justify-content: center; }
   .ez-top-search :is(.ez-top-search-yazi, .ez-kbd) { display: none; }
 }
+@media (max-width: 1479px) {
+  .ust-nav-ust:has(.guncelleme-rozet) .ez-top-search { width: 34px; padding: 0; justify-content: center; }
+  .ust-nav-ust:has(.guncelleme-rozet) .ez-top-search :is(.ez-top-search-yazi, .ez-kbd) { display: none; }
+}
+@media (max-width: 1179px) {
+  .ust-nav-ust:has(.guncelleme-rozet) .marka-metin { display: none; }
+}
+@media (min-width: 768px) and (max-width: 799px) {
+  .ust-nav-ust:has(.guncelleme-rozet) .kategori-sekme { padding: 0 3px; }
+}
 @media (max-width: 1279px) {
   .ust-nav-ust:has(.guncelleme-rozet) .kullanici-cip { padding: 2px; width: 34px; justify-content: center; }
   .ust-nav-ust:has(.guncelleme-rozet) .kullanici-cip .kc-metin { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
