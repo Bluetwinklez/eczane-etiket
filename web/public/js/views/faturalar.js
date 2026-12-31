@@ -1982,8 +1982,26 @@
   const y2 = (n) => Math.round(Number((n * 100).toPrecision(12))) / 100;
   const deger = (tr, a) => tr.querySelector(`[data-a=${a}]`);
   const bos = (el) => el.value.trim() === '';
+  // Belgede ya da elle yazılı tutar ile miktar varken boş birim fiyat = tutar ÷ miktar. Tutar iskontoludur, fiyat da net sayılır:
+  // iskonto ikinci kez düşülmez. Yazılan fiyata dokunulmaz; kendiliğinden dolan (data-oto) miktar değişince yeniden hesaplanır.
+  const fiyatTuretilir = (tr) => bos(deger(tr, 'birim_fiyat')) || Boolean(deger(tr, 'birim_fiyat').dataset.oto);
+  function fiyatiTuret(tr) {
+    const [miktarEl, fiyat, tutarEl] = ['miktar', 'birim_fiyat', 'tutar'].map((a) => deger(tr, a));
+    if (!fiyatTuretilir(tr) || fiyat === document.activeElement || !tutarEl.dataset.elle || bos(tutarEl)) return;
+    const [miktar, tutar] = [Number(miktarEl.value), Number(tutarEl.value)];
+    if (!(miktar > 0) || !(tutar > 0) || !Number.isFinite(tutar / miktar)) {
+      if (fiyat.dataset.oto) (fiyat.value = '', delete fiyat.dataset.oto);
+      return;
+    }
+    // Miktarla çarpılınca tutarı kuruşu kuruşuna veren en kısa yazım
+    const basamak = [2, 3, 4, 5].find((b) => y2(miktar * Number((tutar / miktar).toFixed(b))) === y2(tutar)) ?? 6;
+    fiyat.value = String(Number((tutar / miktar).toFixed(basamak)));
+    fiyat.dataset.oto = '1';
+    if (Number(deger(tr, 'iskonto_orani').value) > 0) tr.dataset.net = '1';
+  }
   // Tutar = miktar x birim fiyat x (1 - iskonto); KDV = tutar x oran. Elle yazilan tutar/KDV ezilmez (alan bosaltilinca yeniden otomatik).
   function satiriHesapla(tr) {
+    fiyatiTuret(tr);
     const sayiAl = (a) => (bos(deger(tr, a)) ? null : Number(deger(tr, a).value));
     const tutar = deger(tr, 'tutar');
     const kdv = deger(tr, 'kdv_tutari');
@@ -2057,10 +2075,13 @@
         if (bos(el)) delete el.dataset.elle;
         else el.dataset.elle = '1';
       }
+      if (a === 'birim_fiyat') delete el.dataset.oto;
       if (['birim_fiyat', 'iskonto_orani'].includes(a)) delete tr.dataset.net;
       if (['miktar', 'birim_fiyat', 'iskonto_orani', 'kdv_orani', 'tutar'].includes(a)) {
         const elle = Object.fromEntries(OTOMATIK.map((x) => [x, deger(tr, x).dataset.elle]));
         const kalan = window.FaturaTablo.alanDegisti({ _elle: elle }, a)._elle;
+        // Fiyat tutardan bulunuyorsa belgedeki tutar yerinde kalır
+        if (elle.tutar && fiyatTuretilir(tr)) kalan.tutar = elle.tutar;
         for (const x of OTOMATIK) if (elle[x] && !kalan[x]) delete deger(tr, x).dataset.elle;
         satiriHesapla(tr);
       }
@@ -2089,7 +2110,7 @@
     });
     govde.addEventListener('focusout', (e) => {
       const el = e.target.closest('[data-a]');
-      if (!el || !OTOMATIK.includes(el.dataset.a) || !bos(el)) return;
+      if (!el || ![...OTOMATIK, 'birim_fiyat'].includes(el.dataset.a) || !bos(el)) return;
       satiriHesapla(el.closest('tr'));
       ozet();
     });
@@ -2585,7 +2606,7 @@
     const trOku = (tr) => {
       const s = {
         _elle: {}, _anahtar: tr.dataset.anahtar || '',
-        _ds: { net: tr.dataset.net || '', kalemId: tr.dataset.kalemId || '', sira: tr.dataset.sira || '', ilac: tr.dataset.ilac || '', bagli: tr.dataset.bagli || '', parti: tr.dataset.parti || '', skt: tr.dataset.skt || '', guven: tr.dataset.guven || 'yuksek' }
+        _ds: { net: tr.dataset.net || '', oto: deger(tr, 'birim_fiyat')?.dataset.oto || '', kalemId: tr.dataset.kalemId || '', sira: tr.dataset.sira || '', ilac: tr.dataset.ilac || '', bagli: tr.dataset.bagli || '', parti: tr.dataset.parti || '', skt: tr.dataset.skt || '', guven: tr.dataset.guven || 'yuksek' }
       };
       for (const a of FT.ALANLAR) s[a] = kutuDegeri(deger(tr, a));
       for (const a of FT.OTOMATIK) if (deger(tr, a)?.dataset.elle) s._elle[a] = deger(tr, a).dataset.elle === 'belge' ? 'belge' : true;
@@ -2705,6 +2726,7 @@
         }
         if (s._ds.net) tr.dataset.net = '1';
         else delete tr.dataset.net;
+        if (s._ds.oto) deger(tr, 'birim_fiyat').dataset.oto = '1';
         tr.dataset.ilac = s._ds.ilac || '';
         tr.dataset.bagli = s._ds.bagli || '';
       });
@@ -3027,6 +3049,7 @@
       girdi.addEventListener('input', goster);
       goster();
     }).catch(() => {});
+    if (araclar && f.durum !== 'onaylandi') satirlarEl().forEach(fiyatiTuret);
     hatalariIsaretle();
     sabitGuncelle();
     if (araclar) {
@@ -3147,6 +3170,25 @@
       }
       if (['iade', 'fiyat_farki'].includes(form.elements.belge_turu?.value) && !(await kaynakFatura?.hazir())) return;
       if (!formAktifMi()) return;
+      // Miktarı olmayan satır bütün faturanın stoğa girişini durdurur: onaydan sonra değil, önce söylenir
+      let stokIstendi = Boolean(form.querySelector('#fa-stok-sec')?.checked);
+      if (stokIstendi && e.submitter?.dataset.onay && (form.elements.belge_turu?.value || 'alis') === 'alis') {
+        const miktarsiz = satirlarEl().find((tr) => !bos(deger(tr, 'urun_adi')) && !(Number.isSafeInteger(Number(deger(tr, 'miktar').value)) && Number(deger(tr, 'miktar').value) > 0));
+        if (miktarsiz) {
+          const kutu = deger(miktarsiz, 'miktar');
+          const stoksuz = await UI.onay(WebDil.t(bos(kutu)
+            ? '{n}. satırın ({ad}) miktarı boş. Miktar yazılmadan bu faturadaki ürünler stoğa girmez.'
+            : '{n}. satırın ({ad}) miktarı geçerli değil. Miktar düzeltilmeden bu faturadaki ürünler stoğa girmez.', { n: satirlarEl().indexOf(miktarsiz) + 1, ad: deger(miktarsiz, 'urun_adi').value.trim() }),
+          { baslik: 'Miktar eksik', onayMetni: 'Stoğa almadan onayla', vazgecMetni: 'Miktarı yaz', tehlikeli: true });
+          if (!formAktifMi()) return;
+          if (!stoksuz) {
+            miktarsiz.hidden = false;
+            kutu.scrollIntoView({ block: 'center' });
+            return void kutu.focus();
+          }
+          stokIstendi = false;
+        }
+      }
       const v = Object.fromEntries(new FormData(form));
       // KDV dilimleri satır satır alanlardan listeye çevrilir (boş satır atılır)
       v.kdv_dilimleri = [0, 1, 2, 3].map((n) => {
@@ -3190,7 +3232,7 @@
       };
       let sonuc;
       let ilkKayit = false;
-      const stokSecili = Boolean(form.querySelector('#fa-stok-sec')?.checked);
+      const stokSecili = stokIstendi;
       try {
         const otomatik_stok = onayla && stokSecili;
         const govdeVerisi = { ...v, kalemler, onayla, otomatik_stok, kontrol_onay, revizyon: f.revizyon };
