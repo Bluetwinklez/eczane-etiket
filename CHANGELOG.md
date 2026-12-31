@@ -5,6 +5,41 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.158]
+
+- Stok ekranındaki "Diğer" adlı düğmeler açtıkları şeye göre adlandırıldı; kasa kapanışı ve raporlarda seçili gün GG.AA.YYYY olarak da yazar.
+- Telefonda Günün kasası, İade ve Gün sonu ana sayfada ilk sırada; bildirim ve profil düğmeleri ekrandaki yazıyla aynı okunur.
+- Üst menüde sayı rozeti sonradan gelince sekmeler ekran dışına taşmıyor; telefonda "Sil" düğmesine basmak kolaylaştı.
+- "Yeni sürüm" düğmesi çıkınca üst çubuk hiçbir ekran genişliğinde taşmaz, düğmenin simgesi dar ekranda da görünür.
+
+### Ana sayfa ve menü
+
+- Ana sayfada her bölüm ayrı kartta, rakamlar ve yazılar daha büyük; hızlı işlemler üstte, satış olmayan günde boş grafikler yer kaplamaz.
+- Üst menüde yeni "Fatura" sekmesi var: alış faturaları, mal kabul, alış kokpiti ve e-Arşiv orada toplandı.
+- Ana sayfada bekleyen faturaya tıklanınca fatura açılır; dövizli fatura ve ödeme kendi parasıyla yazılır.
+
+### Asistan
+
+- Yapay zekâ anahtarı kabul edilmezse asistan susmaz: nedeni yazar ve bu bilgisayardaki kayıtlardan yanıtlar. Sistem sayfasında anahtarın nasıl girileceği adım adım yazar.
+
+### Kasa
+
+- Bekleyen sepet açılınca yalnız kendi müşterisi, ödeme türü, indirimi, reçetesi ve hediye çeki gelir; önceki sepetin çeki, doktoru, reçete tarihi ya da alınan nakdi kalmaz. Hasta TC saklanmaz, yeniden yazılır.
+- Bekleyen sepetteki hediye çeki açılırken yeniden denetlenir. Artık geçerli değilse uygulanmaz ve kasada yazılır. Çekten düşen tutar ödeme özetinde hep görünür.
+- "İptal et" ve hızlı satıştaki (F9) "Sepeti boşalt" müşteri ve ödeme türünü de temizler.
+- Gider yazarken "Kasadan ödendi" işaretlenirse kasa çıkışı da aynı anda yazılır; gider düzeltilince ya da silinince çıkış da değişir, kapanmış günün kasasına dokunulmaz.
+
+### Fatura ve satış
+
+- Faturalar istenirse doğrudan yapay zekâya okutulur: Sistem → Yapay zekâ bölümünde "Fotoğrafı olduğu gibi gönder" açılınca bilgisayar önce kendisi okumaz ve beklemez. İnternet ya da anahtar sorununda bilgisayardaki okuma devreye girer. Bu seçenekte fotoğraftaki kişisel bilgiler maskelenmez; siz açmadıkça kapalıdır.
+- Uzun faturada sütun başlıkları artık hep görünür, belge resmi satırların yanında daha büyüktür. Onayı neyin beklettiği Kaydet düğmesinin yanında adıyla yazar; genel indirimde satır toplamı ile ödenecek tutarın farkı açıklanır.
+- Geri alınan mal kabul, geçmişte "Geri alındı" yazısı, tarihi ve nedeniyle görünür.
+- Kasada ve hızlı satışta (F9) satışı bitiren düğmede ödeme türü ve tutar yazar; küçük ekranda da görünür.
+- Fatura listesinde her satırda "Sil" düğmesi var: önce sorar, sonra faturayı fotoğraflarıyla siler. Stoğa ya da tedarikçi borcuna işlenmiş faturada düğme çıkmaz.
+- Fatura satırında miktar ve tutar varken birim fiyat boşsa program tutarı miktara bölüp fiyatı doldurur. Sizin yazdığınız fiyata dokunmaz.
+- "Onaylayınca tüm ürünleri stoğa ekle" işaretliyken bir satırın miktarı boşsa fatura onaylanmadan önce hangi satır olduğu söylenir; miktarı yazabilir ya da stoğa almadan onaylayabilirsiniz.
+- Faturadaki ürün katalogda yoksa "Yeni ürün" bölümü barkodu resmî ilaç listesinden, satış fiyatını yüklediğiniz fiyat listesinden kendisi doldurur. Birden çok olası ürün varsa size seçtirir. Listeler yüklü değilse aynı pencereden bir kez yüklenir.
+
 ## [1.14.157]
 
 ### Fatura
