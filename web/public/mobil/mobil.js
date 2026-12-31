@@ -473,7 +473,7 @@
     if (gosterilenKurus !== undefined && gosterilenKurus !== tutar) {
       throw Object.assign(new Error(`Kampanya nedeniyle tutar ${tl(tutar / 100)} oldu. Müşteriye bu tutarı söyleyip yeniden dokunun.`), { kod: 'tutar_yenilendi' });
     }
-    const s = await kuyruklaGonder('POST', '/api/satislar', { ...govde, cevrimdisi_tutari_kurus: tutar }, 'Çevrimdışı nakit satış', {
+    const s = await kuyruklaGonder('POST', '/api/satislar', { ...govde, cevrimdisi_tutari_kurus: tutar, cevrimdisi_gunu: turkiyeGunu() }, 'Çevrimdışı nakit satış', {
       satis: { tutar_kurus: tutar, kalemler: kalemler.map((k) => ({ ad: k.ilac.ad, adet: k.adet })) }, yerine: kuyrukId
     });
     return s.kuyrukta ? { ...s, tutar_kurus: tutar, kasa_kapali: kasaKapaliydi() } : s;
@@ -600,7 +600,7 @@
         try {
           const yanit = await api(oge.yontem, oge.url, oge.govde, { istekId: String(oge.id) });
           sonuclar.set(oge.id, yanit);
-          if (oge.url === '/api/satislar') geriCagrilan.push(...(yanit?.uyarilar || []).filter((u) => u.tur === 'satildi'));
+          if (oge.url === '/api/satislar') geriCagrilan.push(...(yanit?.uyarilar || []).filter((u) => ['satildi', 'miat_gecmis', 'karekod'].includes(u.tur)));
           if (oge.url === '/api/satislar' && yanit?.kasa_kapali) kapanisSonrasi.push(Number(yanit.toplam_tutar) || 0);
           await kuyrukKaydet((k) => k.filter((x) => x.id !== oge.id));
           gonderilen++;
@@ -623,8 +623,8 @@
           <div class="satir"><div class="ad">Kuyruktan gönderilen satış</div><b>${kapanisSonrasi.length}</b></div>
           <div class="satir"><div class="ad">Toplam</div><b>${tl(kapanisSonrasi.reduce((t, n) => t + n, 0))}</b></div>`);
       }
-      // Çevrimdışıyken satılmış geri çağrılan kutu: kapatılana kadar ekranda durur
-      if (geriCagrilan.length) sayfaAc(`<h2>Geri çağrılan kutu satılmış</h2>${geriCagrilan.map((u) => `<div class="hata-kutu" role="alert">${esc(u.mesaj)}</div>`).join('')}<p class="alt-yazi">Görevler ekranına da yazıldı.</p>`);
+      // Çevrimdışıyken satılmış geri çağrılan, miadı geçmiş ya da karekodu sorunlu kutu: kapatılana kadar ekranda durur
+      if (geriCagrilan.length) sayfaAc(`<h2>${geriCagrilan.every((u) => u.tur === 'satildi') ? 'Geri çağrılan kutu satılmış' : 'Satılan kutuyu kontrol edin'}</h2>${geriCagrilan.map((u) => `<div class="hata-kutu" role="alert">${esc(u.mesaj)}</div>`).join('')}<p class="alt-yazi">Görevler ekranına da yazıldı.</p>`);
       kuyrukRozeti();
       return sonuclar;
     })().finally(() => { kuyrukIslemi = null; });
@@ -1793,7 +1793,8 @@
     }
   }
 
-  function urunKarti(ilac) {
+  // ek: kart karekod okutularak açıldıysa kutunun bilgisi; sepete kutunun kendisi eklenir
+  function urunKarti(ilac, ek = null) {
     const hizHtml = (analiz) => {
       if (!analiz) return '';
       const en = Math.max(1, ...analiz.haftalik);
@@ -1883,7 +1884,7 @@
     const sepetDugme = $('#u-sepet', perde);
     if (sepetDugme)
       sepetDugme.onclick = () => {
-        window.EczamSepet.ekle(ilac, adet);
+        window.EczamSepet.ekle(ilac, adet, ek);
         perde.remove();
       };
     const adetYaz = (n) => {
@@ -2184,11 +2185,24 @@
   // GS1 karekod tanıma sunucuyla ortak dosyadadır (gs1.js)
   const karekodMu = (t) => window.EczamGS1.karekodMu(t);
 
-  async function barkodCoz(metin) {
+  // satis: bağlantı yokken karekod telefonda çözülür ve ürün indirilmiş katalogdan bulunur. Geri çağırma ve seri geçmişi
+  // telefonda yoktur; bilgisayar satışı alınca bakar. Sorgu ekranı bu yüzden bağlantısız yanıt vermez.
+  async function barkodCoz(metin, { satis = false } = {}) {
     const t = String(metin).trim();
     if (karekodMu(t)) {
-      const r = await get('/api/ilaclar/karekod?kod=' + encodeURIComponent(t));
-      return { ilac: r.ilac, ek: r };
+      if (!satis || (cevrimiciMi && navigator.onLine)) {
+        try {
+          const r = await get('/api/ilaclar/karekod?kod=' + encodeURIComponent(t));
+          return { ilac: r.ilac, ek: { ...r, ham: t } };
+        } catch (e) {
+          if (!satis || !e.cevrimdisi) throw e;
+        }
+      }
+      const karekod = window.EczamGS1.karekodCoz(t);
+      if (!karekod) throw new Error('Karekod okunamadı');
+      const { satirlar } = await katalogdaAra(karekod.barkod);
+      const ilac = satirlar.find((i) => i.barkod === karekod.barkod || i.barkod === karekod.gtin) || null;
+      return { ilac, ek: { karekod, ham: t, skt_gecmis: Boolean(karekod.skt && karekod.skt < turkiyeGunu()) } };
     }
     const { satirlar: liste } = await katalogdaAra(t);
     const tam = liste.find((i) => i.barkod === t) || (liste.length === 1 ? liste[0] : null);
@@ -2298,7 +2312,7 @@
         if (islem && ek?.karekod) {
           sayfaAc(`<h2>${esc(ilac.ad)}</h2><div class="satir"><div class="ad">Stok <b>${esc(stokYazisi(ilac))}</b>
             <small>Parti ${esc(ek.karekod.parti_no || '—')} · SKT ${esc(ek.karekod.skt || '—')}</small></div></div>${ek.geri_cagirma ? '<div class="hata-kutu" role="alert">Bu parti geri çağrıldı. Satılamaz, kutuyu ayırın!</div>' : ''}`);
-        } else urunKarti(ilac);
+        } else urunKarti(ilac, ek);
       } catch (e) {
         toast(e.message);
       }

@@ -141,7 +141,7 @@ module.exports = defineConfig({
       'telefon-fatura-ekran-3.spec.js', 'fatura-okuma-4.spec.js', 'telefon-fatura-mf.spec.js', 'telefon-fatura-para-kontrolu.spec.js',
       'telefon-istek-geri-cek.spec.js',
       'telefon-sade.spec.js', 'telefon-hareket.spec.js', 'telefon-genislik.spec.js', 'telefon-tum-ekranlar.spec.js', 'telefon-fatura-tara.spec.js', 'telefon-fatura-yeniden-gonder.spec.js', 'telefon-kasa-kapanisi.spec.js', 'telefon-mal-kabul-fiyat.spec.js', 'telefon-fatura-taslak.spec.js',
-      'telefon-cevrimdisi.spec.js',
+      'telefon-cevrimdisi.spec.js', 'telefon-karekod-satis.spec.js',
       'mobil-ios.spec.js',
       'raf-sayim-mobil.spec.js',
       'fatura-kamera.spec.js',
