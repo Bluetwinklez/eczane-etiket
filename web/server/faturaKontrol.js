@@ -5,7 +5,7 @@ const { db } = require('./db');
 const { kurus, para, satirMaliyeti, faturaSatirMaliyetleri, iskontoKonumu, fiyatlarKdvDahilOlabilir, TOPLAM_PAYI_KURUS } = require('./faturaMaliyet');
 const { FATURA_ILERI_GUN, gecerliGun, yerelGun } = require('./zaman');
 const { kampanyaKontrolMaddesi } = require('./tedarikKampanyasi');
-const { satirAdaylari, sablonKarsilastir, tedarikciAnahtari } = require('./faturaEslesme');
+const { satirAdaylari, sablonKarsilastir, tedarikciAnahtari, adBarkodCeliskileri } = require('./faturaEslesme');
 const { satirCarpani } = require('./koliCarpani');
 const { belgeAdaylari } = require('./faturaKimligi');
 const { ayOku, sktDurumu } = require('./sktUyari');
@@ -282,6 +282,19 @@ function kontrolListesi(fatura, kalemler, { ortaklar = null } = {}) {
     const kurallar = satirlar.map((s) => kural(s.kural_kodu, 'uyari', `${s.sira}. satır (${s.urun_adi}): ${s.gerekce}`, s.sira));
     if (baglanmamis.length > satirlar.length) kurallar.push(kural('ESL_YOK', 'uyari', `+${baglanmamis.length - satirlar.length} satır daha bağlı değil`));
     maddeler.push({ kod: 'katalog', grup: 'eslesme', seviye: baglanmamis.length ? 'uyari' : 'bilgi', kurallar, baslik: 'Bütün ürünler katalogdaki bir ürüne bağlı', sorun_baslik: 'Katalogdaki bir ürüne bağlı olmayan satır var', sorun: baglanmamis.length > 0, detay: kisalt(detay), satirlar, kalan: Math.max(0, baglanmamis.length - satirlar.length) });
+  }
+
+  // 4b) Satırdaki ad barkodun ürünüyle açıkça çelişiyor mu? İşaretlenip onaylanan ad hatırlanır. Stoğa alınmış faturada artık sorulmaz.
+  {
+    const detay = [];
+    const kurallar = [];
+    for (const { kalem: k, katalog_ad: katalogAd } of fatura.mal_kabul_id ? [] : adBarkodCeliskileri(fatura, kalemler)) {
+      detay.push(`${sira(k, kalemler.indexOf(k))}. satırdaki ad (${k.urun_adi}) ile barkodun ürünü (${katalogAd}) farklı görünüyor. Doğruysa işaretleyin.`);
+      kurallar.push(kural('ESL_AD_BARKOD', 'kritik', detay[detay.length - 1], sira(k, kalemler.indexOf(k))));
+    }
+    if (detay.length) {
+      maddeler.push({ kod: 'ad_barkod', grup: 'eslesme', seviye: 'kritik', kurallar, baslik: 'Satır adları barkodların ürünleriyle uyumlu', sorun_baslik: 'Satırdaki ad ile barkodun ürünü farklı görünüyor', sorun: true, detay: kisalt(detay) });
+    }
   }
 
   // 5) Alis fiyati degisen urunler (bilgi; zam varsa satis fiyatina bakilsin)
