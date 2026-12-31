@@ -5,6 +5,23 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.155]
+
+### Fatura
+
+- Faturadaki ürün adı barkodun ürünüyle açıkça farklıysa (başka ürün, doz, form ya da ambalaj) fatura kendiliğinden stoğa girmiyor. Doğruysa bir kez işaretlemeniz yeterli; aynı depo aynı adı ve barkodu yine gönderirse sorulmaz.
+- Faturada yazan koli içeriği kayıtlı olandan farklıysa ya da kutu maliyeti beklenenden çok uzaksa ürün stoğa alınmadan önce kolide kaç kutu olduğu yeniden soruluyor.
+- Birden çok "Vade Tarihi" ya da "Son Ödeme Tarihi" yazan taksitli faturada (fotoğraf ya da e-Fatura) artık en erken ödeme günü yazılıyor; bütün taksitler uyarıda gösteriliyor.
+- Bilgisayarda okunan faturayı kendiliğinden stoğa ekleme artık kapalı başlıyor. Açarsanız seçiminiz o bilgisayarda hatırlanıyor.
+- Faturayı elle onaylarken "stoğa ekle" işaretini kaldırırsanız, sonraki faturalarda da kaldırılmış geliyor.
+- Kendiliğinden onaylanan faturada "Otomatik onaylandı" yazıyor ve faturayı yükleyen kişi ayrıca gösteriliyor.
+
+### Satış
+
+- Son kullanma tarihi geçmiş kutu okutulursa bilgisayarda da telefonda da satılmıyor; "önce bunu verin" önerisi tarihi geçmiş partiyi artık göstermiyor. Bağlantı yokken satılmış böyle bir kutu kaydediliyor ve görevlere uyarı düşüyor.
+- Telefon her kutunun karekodunu saklıyor: aynı kutu sepete ikinci kez girmiyor, daha önce satılmış kutu uyarı veriyor. Bağlantı yokken de karekod okutulabiliyor; iki kutudan biri çıkarılırken hangisi olduğu soruluyor.
+- Telefonda okunan faturayı kendiliğinden stoğa ekleme siz işaretleyene kadar kapalı; seçiminiz o telefonda hatırlanıyor.
+
 ## [1.14.154]
 
 ### Fatura
