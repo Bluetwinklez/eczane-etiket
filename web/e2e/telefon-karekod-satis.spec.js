@@ -186,13 +186,21 @@ test('otomatik stok seçilene kadar kapalıdır, seçim cihazda kalır; taslak k
   });
   await page.locator('#ft-galeri').setInputFiles({ name: 'taslak.png', mimeType: 'image/png', buffer: Buffer.from(resim, 'base64') });
   await expect(page.locator('#ft-taslak-durum')).toContainText('Taslak cihaza kaydedildi.');
-  // Cihazdaki seçim sonradan değişse de çekilmiş taslak kendi seçimiyle açılır
-  await page.evaluate(() => globalThis.localStorage.setItem('eczam:otomatik-stok', 'false'));
   await page.reload();
   await expect(page.locator('#ft-sayfalar img')).toHaveCount(1);
   await expect(kutu).toBeChecked();
+  // İşaret kaldırılıp sayfa hemen kapanırsa taslak arkada yazılamamış olabilir; işaret geri gelmemeli
   await page.locator('#ft-secenek > summary').click();
   await kutu.uncheck();
+  await page.reload();
+  await expect(page.locator('#ft-sayfalar img')).toHaveCount(1);
+  await expect(kutu).not.toBeChecked();
+  // Kaldırılmış taslak, cihazdaki seçim sonradan açılsa da kendi seçimiyle açılır
+  await kutu.evaluate((k) => k.dispatchEvent(new Event('change', { bubbles: true })));
+  await expect.poll(() => page.evaluate(() => new Promise((coz) => {
+    globalThis.localStorage.setItem('eczam:otomatik-stok', 'true');
+    setTimeout(() => coz(globalThis.localStorage.getItem('eczam:otomatik-stok')), 300);
+  }))).toBe('true');
   await page.reload();
   await expect(page.locator('#ft-sayfalar img')).toHaveCount(1);
   await expect(kutu).not.toBeChecked();

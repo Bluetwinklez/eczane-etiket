@@ -3119,8 +3119,9 @@ window.EczamEklenti = (M) => {
     const stokSec = $('#ft-otomatik-stok');
     const yerelOcr = $('#ft-yerel-ocr');
     const disOkuma = $('#ft-dis-okuma');
-    // Taslağın kendi seçimi cihazdaki seçimden önce gelir
-    stokSec.checked = taslak.otomatikStok ?? otomatikStokSecili();
+    // Taslağın kendi seçimi cihazdakinden önce gelir. Kaldırılan işaret hep geçerlidir: taslak arkada yazılır, sayfa hemen
+    // kapanırsa eski işaretli hali kalabilir; cihazdaki seçim ise o anda yazılmıştır.
+    stokSec.checked = taslak.otomatikStok === undefined ? otomatikStokSecili() : taslak.otomatikStok && M.yerel(OTOMATIK_STOK, null) !== false;
     stokSec.addEventListener('change', () => {
       M.yerelYaz(OTOMATIK_STOK, stokSec.checked);
       if (taslak.sayfalar.length) taslagiSakla();
