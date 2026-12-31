@@ -88,6 +88,8 @@
 #fa-liste-kart .fa-fatura-sec { min-width: 0; overflow-wrap: anywhere; }
 #fa-liste-kart .fa-vade { white-space: nowrap; }
 /* Durum ile düğmesi ilk satırda, kısa neden altında */
+#fa-liste-kart .fa-calisma-tablo td:has(> .fa-satir-sil) { position: relative; padding-right: 64px; }
+.kabuk .content #fa-liste-kart .fa-satir-sil { position: absolute; right: 0; top: 50%; transform: translateY(-50%); min-height: 32px; padding: 4px 12px; color: var(--ez-crit); font-size: 14px; }
 .fa-durum-hucre { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 1px 8px; align-items: center; justify-items: start; }
 .fa-durum-hucre > .fa-stok-notu { display: contents; }
 .fa-durum-hucre .fa-hucre-alt.fa-okuma-notu, .fa-durum-hucre .fa-stok-notu > small { grid-column: 1 / -1; grid-row: 2; margin: 0; font-size: 12.5px; line-height: 1.35; }
@@ -143,6 +145,8 @@
   .kabuk #fa-liste-kart .fa-calisma-tablo thead { display: none; } /* sıralama Süzgeç içindedir */
   .fa-sekme-satiri { margin-bottom: 6px; }
   #fa-liste-kart .fa-calisma-tablo tbody tr { padding-inline: 0; }
+  #fa-liste-kart .fa-calisma-tablo td:has(> .fa-satir-sil) { padding-right: 0; }
+  .kabuk .content #fa-liste-kart .fa-satir-sil { position: static; transform: none; margin-top: 4px; }
   .fa-arac-satiri .fa-filtre-ara { flex-basis: 100%; max-width: none; }
 }
 

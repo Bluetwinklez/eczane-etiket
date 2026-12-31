@@ -628,6 +628,9 @@
 
   const DURUM_SECENEK = [['', 'Tüm durumlar'], ['onay_bekleyen', 'Onay bekleyen (hepsi)'], ['kontrol', 'Kontrol edilecek'], ['okunuyor', 'Okunuyor'], ['okunamayan', 'Okunamadı ya da elle girilecek'], ['hata', 'Okunamadı'], ['mukerrer', 'Mükerrer'], ['okundu', 'Okundu'], ['onaylandi', 'Onaylandı (stoğa alınmadı)'], ['stokta', 'Stoğa alındı']];
   const ONAY_ROLLERI = ['admin', 'eczaci'];
+  // Stoğa ya da borca işlenmiş fatura silinmez; geçmişi olanı sunucu nedeniyle geri çevirir
+  const silinebilirMi = (x) => !x.mal_kabul_id && !x.tedarikci_hareket_id && x.durum !== 'okunuyor';
+  const silmeAdi = (x) => `${x.tedarikci_ad || WebDil.t('Tedarikçi belirtilmemiş')} · ${x.fatura_no || '#' + x.id}`;
   const DURUM_CIPLERI = [
     ['', 'Tümü', 'adet', ''],
     ['onay_bekleyen', 'Onay bekleyen', 'onay_bekleyen', 'warn'],
@@ -1058,7 +1061,7 @@
                       ${belgeRozeti(x.belge_turu || x.belge_tipi, x.fiyat_farki_yonu)}</div></div></td>
                     <td>${UI.esc(listeTarihi(x))}<div class="fa-vade-satiri">${odemeSekliRozeti(x)}${vadeYazisi(x)}</div></td>
                     <td class="num"><b>${belgeParasi(x.toplam, x.para_birimi)}</b>${x.kalan != null ? `<small class="fa-hucre-alt fa-kalan">Kalan ${belgeParasi(x.kalan, x.kalan_para_birimi)}</small>` : ''}</td>
-                    <td><div class="fa-durum-hucre">${durumRozeti(x)}${!x.kalem_sayisi && x.okuma_notu && !mukerrerFaturaId(x) ? okumaNotuHtml(x.okuma_notu) : ''}${globalThis.TedarikciSecimi?.stokNotu({ ...x, ...(x.mal_kabul_id ? null : view.stokNedenleri?.[x.id]) }, stokYetkisi(view), { kisa: true }) || ''}</div></td></tr>`
+                    <td><div class="fa-durum-hucre">${durumRozeti(x)}${!x.kalem_sayisi && x.okuma_notu && !mukerrerFaturaId(x) ? okumaNotuHtml(x.okuma_notu) : ''}${globalThis.TedarikciSecimi?.stokNotu({ ...x, ...(x.mal_kabul_id ? null : view.stokNedenleri?.[x.id]) }, stokYetkisi(view), { kisa: true }) || ''}</div>${silinebilirMi(x) ? `<button type="button" class="secondary fa-satir-sil" data-fatura-sil="${x.id}" aria-label="${UI.esc(WebDil.t('Sil: {ad}', { ad: silmeAdi(x) }))}">${WebDil.t('Sil')}</button>` : ''}</td></tr>`
                 )
                 .join('')}
             </tbody></table></div>
@@ -1392,6 +1395,18 @@
         goruntuleyiciAc(view.kok || container, gorucuListesi, gorucuListesi.findIndex((x) => x.id === Number(b.dataset.gor)));
       })
     );
+    container.querySelectorAll('[data-fatura-sil]').forEach((b) => b.addEventListener('click', UI.kilitli(async (e) => {
+      e.stopPropagation(); // satır tıklaması yan paneli açmasın
+      const x = liste.find((s) => s.id === Number(b.dataset.faturaSil));
+      if (!(await UI.confirmSil(WebDil.t('{ad} silinsin mi? Fotoğrafları da silinir, geri alınamaz.', { ad: silmeAdi(x) })))) return;
+      try {
+        await Api.del(`/api/faturalar/${x.id}`, { revizyon: x.revizyon });
+        UI.toast(WebDil.t('Fatura silindi'));
+      } catch (err) {
+        UI.toast(err.message, 'error');
+      }
+      if (container.isConnected && !view.acik) await listeCiz(container, view);
+    })));
     if (typeof FaturaTopluOnay !== 'undefined') FaturaTopluOnay.bagla({
       view, liste, anahtar: listeSorgu.toString(), kart: container.querySelector('#fa-liste-kart'),
       faturayiAc: (id) => {
