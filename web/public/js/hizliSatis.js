@@ -21,7 +21,42 @@
     ['veresiye', WebDil.t("Veresiye")]
   ];
   const RECETE = { kirmizi: WebDil.t("Kırmızı"), yesil: WebDil.t("Yeşil"), mor: WebDil.t("Mor"), turuncu: WebDil.t("Turuncu") };
+  // Satışı durduran iki 409'un pencereleri; kasa sayfası (views/satis.js) da kullanır
+  const ciddiler = (liste) => (liste || []).filter((x) => x.seviye === 'ciddi');
+  // Pencere açıldığı anda gövdenin son öğesidir; dokunmatik kasada düğmeler 44px olsun (style.css)
+  const isaretle = (cevap) => {
+    document.body.lastElementChild.classList.add('satis-sorusu');
+    return cevap;
+  };
+  window.EczamSatisOnayi = {
+    ciddiVar: (u) => Boolean(u.alerji?.length || ciddiler(u.etkilesimler).length || ciddiler(u.hasta).length),
+    ciddiSor(u) {
+      const satirlar = [
+        ...ciddiler(u.etkilesimler).map((e) => `${e.urun_a} + ${e.urun_b}: ${e.aciklama || ''}`),
+        ...(u.alerji || []).map((a) => `${a.urun}: ${WebDil.t('Alerji/sağlık notu:')} ${a.madde}`),
+        ...ciddiler(u.hasta).map((h) => `${h.urun}: ${h.mesaj}`)
+      ];
+      const soru = WebDil.t('Sepette CİDDİ etkileşim, alerji, gebelik veya yaş uyarısı var. Eczacı değerlendirmesini yaptıysanız satışa devam etmek istiyor musunuz?');
+      return isaretle(UI.onay([soru, '', ...satirlar].join('\n'), { tehlikeli: true }));
+    },
+    tutarDegisti(eskiKurus, yeniKurus, ek = '') {
+      const mesaj = WebDil.t('Tutar değişti: {eski} yerine {yeni}. Satış yapılmadı; kontrol edip yeniden tamamlayın.', { eski: UI.tl(eskiKurus / 100), yeni: UI.tl(yeniKurus / 100) });
+      return isaretle(UI.bilgi(ek ? `${mesaj} ${WebDil.t(ek)}` : mesaj, { baslik: 'Tutar değişti' }));
+    }
+  };
   const d = { sepet: [], karekodlar: [], musteri: null, odeme: 'nakit', recete: {}, acik: false, sonSatis: null };
+  // Ciddi uyarıya verilen "evet" yalnız o sepet ve müşteri içindir
+  let onayliSepet = null;
+  const sepetImzasi = () => `${d.musteri ? d.musteri.id : ''}:${d.sepet.map((k) => `${k.ilac.id}x${k.adet}`).join()}`;
+  // #hs-toplam'da o an yazan tutar
+  let gorunenToplam = 0;
+  const toplamYaz = (tutar) => {
+    gorunenToplam = tutar;
+    if ($('#hs-toplam')) $('#hs-toplam').textContent = UI.tl(tutar);
+  };
+  const kurusa = (tutar) => Math.round(tutar * 100);
+  const tahminiToplam = () => d.sepet.reduce((t, k) => t + k.ilac.satis_fiyati * k.adet, 0);
+  let satisSuruyor = false;
   let kok = null;
   let odagiGeriVer;
   let aramaSayaci = 0;
@@ -115,6 +150,7 @@
     $('#hs-tamamla').addEventListener('click', UI.kilitli(tamamla));
     $('#hs-bosalt').addEventListener('click', () => {
       Object.assign(d, { sepet: [], karekodlar: [], musteri: null, recete: {}, sonSatis: null });
+      aktarim = null;
       ciz();
       $('#hs-ara').focus();
     });
@@ -287,6 +323,7 @@
   // ---- Cizim ----
   function ciz() {
     sayiGuncelle();
+    if (onayliSepet !== sepetImzasi()) onayliSepet = null;
     if (!kok) return;
     const sepet = $('#hs-sepet');
     if (d.sonSatis) {
@@ -367,7 +404,9 @@
       d.recete = {};
     }
     $('#hs-tamamla').disabled = !d.sepet.length || Boolean(d.sonSatis);
-    $('#hs-tamamla').textContent = d.sepet.length ? `Satışı tamamla · ${UI.tl(d.sepet.reduce((t, k) => t + k.ilac.satis_fiyati * k.adet, 0))}` : 'Satışı tamamla';
+    $('#hs-tamamla').textContent = d.sepet.length ? `Satışı tamamla · ${UI.tl(tahminiToplam())}` : 'Satışı tamamla';
+    // Önizleme gelene kadar büyük toplam eski sepetin tutarında kalmasın
+    if (d.sepet.length && !d.sonSatis) toplamYaz(tahminiToplam());
     onizle();
     uyarilar();
   }
@@ -376,7 +415,7 @@
   function onizle() {
     onizlemeSayaci += 1;
     if (!d.sepet.length || d.sonSatis) {
-      if ($('#hs-toplam')) $('#hs-toplam').textContent = UI.tl(d.sonSatis ? d.sonSatis.toplam_tutar : 0);
+      toplamYaz(d.sonSatis ? d.sonSatis.toplam_tutar : 0);
       if ($('#hs-kampanya')) $('#hs-kampanya').textContent = '';
       return;
     }
@@ -388,7 +427,7 @@
     try {
       const h = await Api.post('/api/satislar/onizleme', { kalemler: d.sepet.map((k) => ({ ilac_id: k.ilac.id, adet: k.adet })), musteri_id: d.musteri ? d.musteri.id : null });
       if (s !== onizlemeSayaci || !kok) return;
-      $('#hs-toplam').textContent = UI.tl(h.toplam_tutar);
+      toplamYaz(h.toplam_tutar);
       $('#hs-kampanya').textContent = h.kampanya_indirimi > 0 ? `Kampanya indirimi: −${UI.tl(h.kampanya_indirimi)}` : '';
       $('#hs-tamamla').textContent = `Satışı tamamla · ${UI.tl(h.toplam_tutar)}`;
     } catch {
@@ -447,32 +486,68 @@
     );
   }
 
+  async function fiyatlariYenile() {
+    await Promise.all(d.sepet.map(async (k) => {
+      const guncel = await Api.get(`/api/ilaclar/${k.ilac.id}`).catch(() => null);
+      if (guncel) k.ilac = { ...k.ilac, ...guncel };
+    }));
+    ciz();
+    await onizlemeIste?.hemen(3000);
+  }
+
   async function tamamla() {
-    if (!d.sepet.length || d.sonSatis) return;
+    if (!d.sepet.length || d.sonSatis || satisSuruyor) return;
     if (d.odeme === 'veresiye' && !d.musteri) return UI.toast(WebDil.t("Veresiye için müşteri seçin"), 'error');
     const btn = $('#hs-tamamla');
     btn.disabled = true;
+    satisSuruyor = true;
+    const gorulen = kurusa(gorunenToplam);
+    await onizlemeIste?.hemen(1500);
+    // Bekleyen kampanya hesabı tutarı düşürdüyse ekrandaki yeni tutar gider; yükseldiyse sunucu satışı durdurur
+    const gosterilen = Math.min(gorulen, kurusa(gorunenToplam));
+    const imza = sepetImzasi();
     aktarim = aktarim || (crypto.randomUUID ? crypto.randomUUID() : null);
     try {
       const recete = d.recete.recete_turu ? { ...d.recete, hasta_tc: d.recete.hasta_tc || null, recete_no: d.recete.recete_no || null, doktor_adi: d.recete.doktor_adi || null } : {};
-      const s = await Api.post('/api/satislar', {
+      const govde = {
+        gosterilen_toplam_kurus: gosterilen,
+        ...(onayliSepet === imza ? { ciddi_etkilesim_onayi: true } : {}),
         ...(aktarim ? { yerel_aktarim_id: aktarim } : {}),
         musteri_id: d.musteri ? d.musteri.id : null,
         odeme_tipi: d.odeme,
         ...recete,
         karekodlar: (karekodlariKirp(), d.karekodlar.filter((k) => d.sepet.some((x) => x.ilac.id === k.ilac_id)).map((k) => k.kod)),
         kalemler: d.sepet.map((k) => ({ ilac_id: k.ilac.id, adet: k.adet, kullanim: k.kullanim || null, oneri: k.oneri ? 1 : undefined }))
-      });
+      };
+      let s;
+      try {
+        s = await Api.post('/api/satislar', govde);
+      } catch (err) {
+        if (err.data?.kod !== 'ciddi_etkilesim') throw err;
+        if (!(await window.EczamSatisOnayi.ciddiSor(err.data))) {
+          btn.disabled = false;
+          return;
+        }
+        onayliSepet = imza;
+        s = await Api.post('/api/satislar', { ...govde, ciddi_etkilesim_onayi: true });
+      }
       aktarim = null;
       Object.assign(d, { sepet: [], karekodlar: [], musteri: null, recete: {}, sonSatis: s, odeme: 'nakit' });
       UI.toast(`Satış #${s.id} tamamlandı`, 'success');
       UI.kasaUyarisi?.($('#hs-kapanis-uyari'), s.kasa_kapali);
       ciz();
     } catch (err) {
-      // Ayni satis tekrar gonderilirse sunucu 409 doner; yeni deneme icin anahtar yalnizca basarida sifirlanir
-      UI.toast(err.message, 'error');
       btn.disabled = false;
-      if (!/aktarım/i.test(err.message)) aktarim = null;
+      // Yanıt gelmediyse satış yazılmış olabilir: aynı kimlik kalır ki ikinci kez kaydedilmesin
+      if (err.status < 500 && !/aktarım/i.test(err.message)) aktarim = null;
+      if (err.data?.kod === 'tutar_degisti') {
+        await fiyatlariYenile();
+        window.EczamSatisOnayi.tutarDegisti(gosterilen, err.data.yeni_tutar_kurus);
+        return;
+      }
+      UI.toast(err.message, 'error');
+    } finally {
+      satisSuruyor = false;
     }
   }
 

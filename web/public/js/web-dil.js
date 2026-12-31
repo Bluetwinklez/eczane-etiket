@@ -2,6 +2,11 @@
 const WebDil = (() => {
   const ANAHTAR = 'eczam:web:dil';
   const EN = {
+    "Tutar değişti": "Amount changed",
+    "Tutar değişti: {eski} yerine {yeni}. Satış yapılmadı; kontrol edip yeniden tamamlayın.": "Amount changed: {yeni} instead of {eski}. Nothing was sold; check and complete again.",
+    "Nakit tutarını yeniden yazın.": "Enter the cash amount again.",
+    "{tutar} eksik": "{tutar} short",
+    "Etkileşim kontrolü tamamlanamadı": "The interaction check could not be completed",
     "Mesaj gönderildi": "Message sent",
     "Müşteriye haber verildi": "Customer notified",
     "Kutlama mesajı gönderildi": "Greeting sent",

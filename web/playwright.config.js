@@ -127,7 +127,7 @@ module.exports = defineConfig({
       'kapanis-sonrasi.spec.js',
       'saat-geride.spec.js',
       'toplu-fiyat-onay.spec.js',
-      'etkilesim-tuz.spec.js',
+      'etkilesim-tuz.spec.js', 'satis-tutar-onay.spec.js',
       'taslak-koru.spec.js', 'ekran-kusurlari.spec.js',
       'fatura-ekran-3.spec.js',
       'genel-tarama-3.spec.js',
