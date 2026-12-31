@@ -7,7 +7,7 @@ const { db } = require('../db');
 const { findUserById } = require('../auth');
 const { degeriGizle, saglayiciDegeriGizle, saglayiciRaporu, kisiselSoruMu, musteriAdlari } = require('../kisiselVeriMaske');
 const { girdiDogrula, pencereKaydiOlustur, kartDogrula, katla, yazimFarki, bugun, SAYFALAR, SOHBET_ARACLARI } = require('./aracKaydi');
-const { izinleriOku, serbestSohbetOku } = require('./izinler');
+const { izinleriOku, serbestSohbetOku, tamYetkiliMi } = require('./izinler');
 const { takipCumlesi } = require('./okumaAnla');
 const { anlayis, genisYaniti, guvenliNeden, tarihDenetimi } = require('./anlayis');
 const { degisiklikIsteniyorMu, bekleyenTeklifiOnayliyorMu, hedefSoyleniyorMu, yanitKusuru } = require('./yanitDenetimi');
@@ -703,8 +703,14 @@ function enAcil(onceki) {
   return { tur: 'enAcil', ad: 'finans.en-acil', girdi: { kod: girdi.kod, ...(girdi.vade && { vade: girdi.vade }) } };
 }
 
+// "Müşteri çekmek", "müşteri memnuniyeti" bir kişiyi değil eczanenin işini anlatır; soru kişisel bilgi sayılmaz.
+const genelSoz = (metin) => metin.replace(/(?<!\p{L})müşteri(?:ler)?i?(?= (?:çek(?:mek|ecek|elim|ebil)|kazan(?:mak|acak|alım)|getir(?:mek|ecek)|memnuniyet|sadakat|trafi[kğ]))/giu, 'ziyaretçi')
+  // Ramazan hem ad hem aydır; bayram ya da ay sözüyle birlikteyse kişi değildir.
+  .replace(/(?<!\p{L})ramazan(?= (?:bayram|ay(?:ı|ın)))/giu, 'dini');
+
 // onceki: aynı konuşmadaki önceki kullanıcı soruları, yeniden eskiye. "fiyatı ne?" gibi eksik soruyu tamamlar.
-function yerelAnla(metin, onceki = []) {
+function yerelAnla(asilMetin, onceki = []) {
+  const metin = genelSoz(asilMetin);
   const kimlikli = /^ürün #([1-9]\d{0,14}) (stok|fiyat|miat|raf)$/iu.exec(metin.trim());
   if (kimlikli) return urunSorusu({ ilac_id: Number(kimlikli[1]) }, { stok: 'stok', fiyat: 'fiyat', miat: 'miad', raf: 'raf' }[kimlikli[2].toLowerCase()]);
   const c = coz(metin);
@@ -1197,12 +1203,15 @@ Tutar ve adetleri araçtaki gibi yaz; toplama, yuvarlama ve tahmin yapma. Progra
 [KİŞİ-1] gibi yer tutucuları aynen kullan; adını sorma ve tahmin etme.
 Kişiye özel doz, tedavi ya da ilaç değişikliği önerme; kararı eczacının vereceğini ve İlaç Kartı ekranına ve kullanma talimatına bakılmasını söyle.
 Reçete, hastalık ve tedavi bilgisi isteme. Köşeli ayraçlı yerler ([TC], [HASTA] gibi) gizlenmiş bilgidir; tahmin etme.`;
+const ONAYLI_DEGISIKLIK = /^Bir kaydı doğrudan değiştiremezsin\..*$/m;
+const TAM_YETKI = `Kullanıcı kendi mesajında açıkça değişiklik isterse, izin sormadan degisiklik_oner aracını çağır. Yanıtın bitince program işlemi kendisi uygular ve sonucunu ekrana kendisi yazar; sen işlemi, eski ya da yeni değeri anlatma; hazırladım, yapıldı ya da yapılmadı deme. Kullanıcı başka bir şey sormadıysa yalnız "Tamam." yaz. Hangi kayıt ya da hangi değer olduğu belli değilse sor. Bu araç yoksa ya da iş listede değilse ilgili ekranı söyle.`;
 const GONDERILMEDI = 'Bu soru hasta, reçete ya da kişi bilgisi içeriyor olabilir; yapay zekâ hizmetine gönderilmedi. İlgili ekrandan bakabilirsiniz.';
 const KAPATILDI = 'Serbest sohbet kapatıldığı için yanıt alınmadı. Stok, satış ve fatura sorularını yanıtlamaya devam ederim.';
 
 // Kişiyle birlikte ilaç, reçete ya da sağlık konusu geçen metin dış hizmete hiç gitmez; yalnız kişi adı geçen metin yer tutucuyla gider.
 const SAGLIK_KONUSU = /(?<!\p{L})(?:ila[çc]|kullan|re[çc]ete|doz|tedavi|hat[ıi]rlat|emanet|hamile|gebe|hastal|te[şs]his|tan[ıi]s|rapor|alerj|yan etki|muayene|doktor|tansiyon|[şs]eker|a[ğg]r[ıi])/iu;
-function disariCikabilirMi(metin, harita) {
+function disariCikabilirMi(asil, harita) {
+  const metin = genelSoz(asil);
   const gizli = harita.maskele(metin);
   const kisisiz = gizli.replace(YER, ' ');
   // Yaygın ön ad, kayıtlı kişi olduğu için yer tutucuya dönüşmüş olsa da soruyu bu bilgisayarda tutar.
@@ -1275,7 +1284,8 @@ async function serbestSohbet({ user, ip, mesajlar, client, disKotaAl, yetkiyiDog
   // Teklif dış hizmete de gidiyorsa "evet" onu yanıtlar; geçmişten düşen bir soruya onay sayılmaz.
   const teklif = gidecek.length > 1 && mesajlar.at(-2)?.role === 'assistant' && bekleyenTeklifiOnayliyorMu(sonSoz, mesajlar.at(-2).content) ? mesajlar.at(-2).content : null;
   const degisiklikVar = kartOlur && Boolean(teklif || degisiklikIsteniyorMu(sonSoz));
-  const genel = genelAraclar({ kayit, user, harita, onayAc: (ad, girdi) => {
+  const tam = tamYetkiliMi(user);
+  const genel = genelAraclar({ kayit, user, harita, tam, onayAc: (ad, girdi) => {
     if (!degisiklikVar) throw Object.assign(new Error('Kullanıcı son mesajında değişiklik istemedi.'), { status: 403, sabit: true });
     const yazi = Object.values(girdi).filter((v) => typeof v === 'string').join(' ');
     if (SAGLIK_KONUSU.test(yazi) && kisiselSoruMu(yazi)) throw Object.assign(new Error('Kişi ve sağlık bilgisi içeren kayıt önerilemez.'), { status: 403, sabit: true });
@@ -1339,7 +1349,7 @@ async function serbestSohbet({ user, ip, mesajlar, client, disKotaAl, yetkiyiDog
   }
 
   const bilgi = anahtarBilgisi();
-  const sistem = `${SERBEST_SISTEM}\nBugünün tarihi: ${bugun()}.`;
+  const sistem = `${tam ? SERBEST_SISTEM.replace(ONAYLI_DEGISIKLIK, TAM_YETKI) : SERBEST_SISTEM}\nBugünün tarihi: ${bugun()}.`;
   const secenek = { signal: AbortSignal.any([kesici.signal, AbortSignal.timeout(SERBEST_SURE)]) };
   let yanit;
   try {
@@ -1356,18 +1366,20 @@ async function serbestSohbet({ user, ip, mesajlar, client, disKotaAl, yetkiyiDog
     return { yanit: KAPATILDI };
   }
   if (yanit === null) return { yanit: REDDEDILDI, kaynak: 'yapay_zeka' };
-  const kartlar = oneriler.length ? kartlariHazirla(oneriler, { cumleden: true }) : null;
+  const kartlar = oneriler.length ? kartlariHazirla(oneriler, { cumleden: true, tam: true }) : null;
   if (!yanit) {
     if (kartlar) return kartlar;
     return { yanit: sinirDoldu ? 'Bu soru için çok fazla kayıt okumak gerekti, yanıtı tamamlayamadım. Soruyu daha dar yazın (tek ürün, tek firma ya da tek dönem).' : 'Şu an yanıt üretemedim. Lütfen tekrar deneyin.', kaynak: 'yapay_zeka' };
   }
-  const kartEki = kartlar && Object.fromEntries(['onaylar', 'grupKimligi', 'sunucuZamani', 'redler', 'kartlarKapandi'].filter((k) => kartlar[k]).map((k) => [k, kartlar[k]]));
+  const kartEki = kartlar && Object.fromEntries(['onaylar', 'tamamlananlar', 'grupKimligi', 'sunucuZamani', 'redler', 'kartlarKapandi'].filter((k) => kartlar[k]).map((k) => [k, kartlar[k]]));
   const { metin, bilinmeyen } = harita.coz(yanit);
   const kusur = bilinmeyen ? 'ad' : yanitKusuru(yanit, { gorulen, soru: gidecek.at(-1).content, yer: YER });
   if (kusur) {
-    return { ...(kartlar?.onaylar ? { yanit: kartlar.yanit } : sunucuTablosu(okunan, user, kusur)), ...kartEki, kaynak: 'yerel' };
+    return { ...(kartlar?.onaylar || kartlar?.tamamlananlar ? { yanit: kartlar.yanit } : sunucuTablosu(okunan, user, kusur)), ...kartEki, kaynak: 'yerel' };
   }
-  return { yanit: (kismiSatis ? KISMI_SATIS + '\n' : '') + metin + (sinirDoldu ? '\nAraç sınırına ulaşıldı; yanıt eksik olabilir.' : ''), kaynak: 'yapay_zeka', ...kartEki };
+  // Yapılan ya da onay bekleyen işin sonucunu model değil program söyler.
+  const sonucYazisi = tam && (kartlar?.tamamlananlar || kartlar?.onaylar) ? kartlar.yanit + '\n' : '';
+  return { yanit: sonucYazisi + (kismiSatis ? KISMI_SATIS + '\n' : '') + metin + (sinirDoldu ? '\nAraç sınırına ulaşıldı; yanıt eksik olabilir.' : ''), kaynak: 'yapay_zeka', ...kartEki };
 }
 
 async function anthropicSohbeti({ istemci, sistem, gidecek, araclar, calistir, secenek }) {
@@ -1476,7 +1488,7 @@ async function soruyuYanitla({ akis, baglam, mesajlar, client, onayBaglami, disK
     }
   }
   // Bütün değişiklikler (yazılan komut, serbest cümle, modelin önerisi, geri alma) aynı karttan geçer.
-  function kartlariHazirla(islemler, { otomatik = false, notlar = [], cumleden = false, giris = 'Aşağıdaki değişiklikleri uygulamak istiyorum. Onaylarsanız yapacağım.' } = {}) {
+  function kartlariHazirla(islemler, { otomatik = false, notlar = [], cumleden = false, tam = false, giris = 'Aşağıdaki değişiklikleri uygulamak istiyorum. Onaylarsanız yapacağım.' } = {}) {
     const onaylar = [];
     const redler = [];
     const tamamlananlar = [];
@@ -1500,6 +1512,21 @@ async function soruyuYanitla({ akis, baglam, mesajlar, client, onayBaglami, disK
         }
       }
       yetkiyiDogrula();
+      // Tam yetki: hepsi hazırlandıysa ve olağan dışı bir değer uyarısı yoksa onay sorulmadan uygulanır; yoksa kart gösterilir.
+      if (tam && onaylar.length && !redler.length && !notlar.length && tamYetkiliMi(user) && onaylar.every((o) => !o.uyari && !o.uyarilar?.length)) {
+        const kartlar = onaylar.splice(0);
+        try {
+          const sonuclar = new Map(akis.tamYetkiyleUygula(baglam, kartlar.map((o) => o.onayKimligi)).map((s) => [s.onayKimligi, s]));
+          for (const { onayKimligi, ...kart } of kartlar) {
+            const { sayfa, islemNo } = sonuclar.get(onayKimligi);
+            tamamlananlar.push({ ...kart, sayfa, islemNo });
+          }
+          if (cumleden) akis.hepsindenVazgec(baglam);
+        } catch (err) {
+          if (!guvenliNeden(err)) console.error('Asistan işlemi uygulanamadı:', err.code ?? err.name);
+          redler.push(hataNedeni(err));
+        }
+      }
       const ekler = [...redler, ...notlar];
       if (!onaylar.length && !tamamlananlar.length) return { yanit: ekler.join('\n') || hataMetni(400) };
       const adlar = musteriAdlari();
@@ -1508,7 +1535,7 @@ async function soruyuYanitla({ akis, baglam, mesajlar, client, onayBaglami, disK
         ...(onayKimligi ? { onayKimligi, bitis } : { sayfa, islemNo }), ozet, ...(acik || geriAlma ? { hedef, fark } : degeriGizle({ hedef, fark }, adlar)),
         ...((uyari || uyarilar?.length) && { uyarilar: [uyari, ...(uyarilar ?? [])].filter(Boolean) }), ...(geriAlma && { geriAlma }) });
       if (tamamlananlar.length) {
-        return { yanit: 'Yapıldı:\n' + tamamlananlar.map((t) => [t.hedef, t.fark.map((f) => `${f.alan}: ${f.once} → ${f.sonra}`).join(', ')].filter(Boolean).join(' · ')).join('\n') + '\nGeri almak için “geri al” yazabilirsiniz.',
+        return { yanit: 'Yapıldı:\n' + tamamlananlar.map((t) => [t.hedef, (t.fark ?? []).map((f) => `${f.alan}: ${f.once} → ${f.sonra}`).join(', ')].filter(Boolean).join(' · ')).join('\n') + (tamamlananlar.every((t) => t.islemNo) ? '\nGeri almak için “geri al” yazabilirsiniz.' : tamamlananlar.some((t) => t.geriAlma) ? '' : '\nBu işlem buradan geri alınamaz; gerekirse ilgili ekrandan düzeltin.'),
           tamamlananlar: tamamlananlar.map(gizle), ...(ekler.length && { redler: ekler }) };
       }
       const grupKimligi = akis.grupOlustur(baglam, onaylar);
@@ -1547,7 +1574,7 @@ async function soruyuYanitla({ akis, baglam, mesajlar, client, onayBaglami, disK
     yetkiyiDogrula();
     return { yanit: durumlar.length ? 'Onay durumu: ' + durumlar.join(', ') : 'Gösterilecek onay bulunamadı.' };
   }
-  if (komut.islemler) return kartlariHazirla(komut.islemler);
+  if (komut.islemler) return kartlariHazirla(komut.islemler, { tam: true });
   const { ad, girdi, disari } = komut;
   let arac;
   try {

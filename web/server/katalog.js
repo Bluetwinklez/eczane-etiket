@@ -1,7 +1,7 @@
 const { db } = require('./db');
 const { yerelGun } = require('./zaman');
 
-const { sqlTurkceKucuk } = require('./aramaMetni');
+const { iBicimleri, urunMetniKosulu, sqlTurkceKucuk } = require('./aramaMetni');
 
 const SIRALAR = {
   ad: 'i.ad COLLATE NOCASE, i.id',
@@ -25,7 +25,7 @@ function sayiAl(deger, varsayilan, enAz, enCok) {
 // dizini olmayan yan bağlantılar ve FTS_ESIK'ten çok ürüne uyan geniş aramalar instr() yolunda kalır:
 // geniş aramada ad sırasıyla ilk sayfa zaten erken dolar, dizinden binlerce satır toplamak daha yavaştır.
 const FTS_ESIK = 1000;
-const ftsIfadesi = (aranan) => `"${aranan.replaceAll('"', '""')}"`;
+const ftsIfadesi = (aranan) => iBicimleri(aranan).map((a) => `"${a.replaceAll('"', '""')}"`).join(' OR ');
 function ftsKullanilir(aranan) {
   // NUL karakteri FTS sorgu metnini keser; o arama da eski yoldan yapılır.
   if ([...aranan].length < 3 || aranan.includes('\u0000')) return false;
@@ -70,8 +70,9 @@ function katalogSayfasi(sube, sorgu, rol, toplamIste = true) {
       kosullar.push(`(i.id IN (SELECT rowid FROM ilac_arama_fts WHERE ilac_arama_fts MATCH ?) OR ${raf})`);
       params.push(ftsIfadesi(aranan), aranan);
     } else {
-      kosullar.push(`(instr(i.arama_metni, ?)>0 OR ${raf})`);
-      params.push(aranan, aranan);
+      const ad = urunMetniKosulu('i.arama_metni', aranan);
+      kosullar.push(`(${ad.sql} OR ${raf})`);
+      params.push(...ad.degerler, aranan);
     }
   }
   if (typeof sorgu.urun_tipi === 'string' && sorgu.urun_tipi) {

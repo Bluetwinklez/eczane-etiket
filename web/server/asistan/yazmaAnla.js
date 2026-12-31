@@ -385,7 +385,11 @@ function tekIslem(user, asil, onceki, erisir, akis = {}) {
   }
 
   // Görev metninin içindeki söz ayrı bir istek sayılmaz (“çarşıdan malzeme al diye görev ekle”).
-  if ((g = bul(`\\bgorev(?:i|imi)? ${EKLE}[: ,]+(.+)$|^(.+?) (?:diye |icin )?(?:bi |bir )?(?:yeni )?gorevi? ${EKLE}$`))) return yaz('gorev.ekle', { baslik: buyuk(asilGrup(g, g[1] ? 1 : 2)).slice(0, 200) });
+  if ((g = bul(`\\bgorev(?:i|imi)? ${EKLE}[: ,]+(.+)$|^(.+?) (?:diye |icin )?(?:bi |bir )?(?:yeni )?gorevi? (?:${EKLE}|koy(?:ar|sana|uver|un)?)(?: misin(?:iz)?)?$`))) {
+    // "Dolabı temizlemeyi bana hatırlatacak bir görev koy": başlık yalnız yapılacak iştir.
+    const asilBaslik = asilGrup(g, g[1] ? 1 : 2);
+    return yaz('gorev.ekle', { baslik: buyuk(asilBaslik.replace(/\s+(?:(?:bana|bize)\s+)?hat[ıi]rlat(?:acak|an|mak)$/iu, '')).slice(0, 200) });
+  }
 
   // ---- Fatura ----
   if (faturaSozu && (g = bul('\\bnot (?:ekle|yaz|dus)[a-z]{0,4}[: ,]+(.+)$'))) { const n = asilGrup(g, 1); return faturaIle((f) => yaz('fatura.not-ekle', { fatura_id: f.id, notlar: n })); }

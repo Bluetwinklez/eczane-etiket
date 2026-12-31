@@ -539,7 +539,8 @@ test('ürün araması: trigram dizini ile eski instr yolu Türkçe harflerde ayn
   const ara = (q) => dbContext.run(yeni, () => katalogSayfasi(1, { q, limit: 100 }, 'admin').satirlar.map((r) => r.ad));
   assert.deepEqual(ara('IŞIK'), ['IŞIK Losyon', 'ışık kremi']);
   assert.deepEqual(ara('Isik'), ['Isik Deneme']);
-  assert.deepEqual(ara('isik'), []);
+  // Resmî listeler Türkçesiz büyük harf yazar (CORASPIN): noktalı i ile arayan da bulur
+  assert.deepEqual(ara('isik'), ['Isik Deneme']);
   assert.deepEqual(dbContext.run(yeni, () => katalogSayfasi(1, { barkod: '8690000000105', limit: 1 }, 'admin', false).satirlar.map((r) => r.ad)), ['Çay Ağacı Yağı']);
 });
 

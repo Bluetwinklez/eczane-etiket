@@ -1925,7 +1925,7 @@
       <div class="cipler" role="group" aria-label="Süzgeç" style="margin-top:10px">${[['', 'Tümü'], ['kritik', 'Kritik stok'], ['skt', 'SKT yakın']]
         .map(([k, a]) => `<button class="hap ${filtre === k ? 'secili' : ''}" data-filtre="${k}">${a}</button>`)
         .join('')}</div>
-      <p id="u-durum" class="alt-yazi liste-durum" role="status"></p><section class="kart" id="u-liste" style="padding:8px 18px"><div class="yukleniyor" role="status"><span>Yükleniyor…</span><i></i><i></i><i></i><i></i></div></section><button class="hap" id="u-daha" hidden>Daha fazla göster</button>`);
+      <p id="u-durum" class="alt-yazi liste-durum" role="status"></p><section class="kart" id="u-liste" style="padding:8px 18px"><div class="yukleniyor" role="status"><span>Yükleniyor…</span><i></i><i></i><i></i><i></i></div></section><button class="hap" id="u-daha" hidden>Daha fazla göster</button><section class="kart" id="u-rehber" style="padding:8px 18px" hidden></section>`);
     const arama = $('#u-ara');
     const hedef = $('#u-liste');
     const durum = $('#u-durum');
@@ -1955,6 +1955,7 @@
               <div class="ad">${esc(i.ad)}<small>${tl(i.satis_fiyati)}${i.raf_konumu ? ' · ' + esc(i.raf_konumu) : ''}</small></div>
               <span class="rozet ${stokRengi(i)}">${stokYazisi(i)}</span></button>`).join('')
           : `<div class="bos">${MASKOT}<p>Sonuç bulunamadı</p></div>`;
+        if (!devam) void listedeAra(q, numara);
       } catch (err) {
         if (numara !== istek || !hedef.isConnected) return;
         durum.textContent = `Veriler güncellenemedi: ${err.message}`;
@@ -1969,6 +1970,14 @@
           daha.disabled = false;
         }
       }
+    }
+    // Eczanede kayıtlı olmayan ilaç da aynı kutudan bulunur
+    async function listedeAra(q, numara) {
+      const kutu = $('#u-rehber');
+      const bulunan = q.length < 2 || filtre ? [] : (await get('/api/titck/ara?aktif=1&q=' + encodeURIComponent(q)).catch(() => [])).filter((t) => !t.katalogda).slice(0, 20);
+      if (numara !== istek || !kutu?.isConnected) return;
+      kutu.hidden = !bulunan.length;
+      kutu.innerHTML = bulunan.length ? `<h2 class="alt-yazi">Bütün ilaç listesinde</h2>${bulunan.map((t) => `<div class="satir"><div class="ad">${esc(t.ad)}<small>${esc(t.barkod)}${t.satis_fiyati ? ' · ' + tl(t.satis_fiyati) : ''}</small></div></div>`).join('')}` : '';
     }
     arama.addEventListener('input', () => {
       clearTimeout(zaman);

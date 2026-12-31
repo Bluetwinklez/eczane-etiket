@@ -37,7 +37,7 @@ window.EczamEklenti = (M) => {
   M.ekranTemizle.push(() => { faturaBekleme?.durdur(); faturaBekleme = null; });
 
   // Urun arama kutusu + sonuc listesi (satis ve mal kabul ortak)
-  function urunAraKutusu(kapsayici, secildi, { kamera = true, rozet = 'Ekle', satis = false } = {}) {
+  function urunAraKutusu(kapsayici, secildi, { kamera = true, rozet = 'Ekle', satis = false, listeden = null } = {}) {
     kapsayici.innerHTML = `<div style="display:flex;gap:10px;margin-bottom:10px">
         <input class="alan" id="ua-ara" inputmode="search" placeholder="Ürün adı veya barkod" aria-label="Ürün ara" autocomplete="off" />
         ${kamera ? `<button class="yuvarlak" type="button" id="ua-kamera" aria-label="Kamerayı aç/kapat">${svg('tara')}</button>` : ''}
@@ -56,6 +56,18 @@ window.EczamEklenti = (M) => {
     const gorunumBagli = () => kapsayici.isConnected && girdi.isConnected && sonuc.isConnected;
     const aramaGecerli = (no, q) => no === aramaNo && gorunumBagli() && girdi.value.trim() === q;
     window.addEventListener('hashchange', aramayiIptalEt, { once: true });
+    // Katalogda olmayan ilaç bütün ilaç listesinden seçilir
+    const listedeAra = async (no, q) => {
+      const bulunan = (await get('/api/titck/ara?aktif=1&q=' + encodeURIComponent(q)).catch(() => [])).filter((t) => !t.katalogda).slice(0, 10);
+      if (!bulunan.length || !aramaGecerli(no, q)) return;
+      sonuc.insertAdjacentHTML('beforeend', `<p class="ft-esle-not">Bütün ilaç listesinden:</p>${bulunan.map((t, i) => `<button class="satir" data-listeden="${i}" type="button"><div class="ad">${esc(t.ad)}<small>${esc(t.barkod)}</small></div><span class="rozet">Yeni</span></button>`).join('')}`);
+      sonuc.querySelectorAll('[data-listeden]').forEach((b) => b.addEventListener('click', () => {
+        aramayiIptalEt();
+        girdi.value = '';
+        sonuc.innerHTML = '';
+        listeden(bulunan[Number(b.dataset.listeden)]);
+      }));
+    };
     const ara = async (metin) => {
       clearTimeout(zamanlayici);
       if (!gorunumBagli()) return;
@@ -81,6 +93,7 @@ window.EczamEklenti = (M) => {
               .map((i) => `<button class="satir" data-id="${i.id}" type="button"><div class="ad">${esc(i.ad)}<small>${tl(i.satis_fiyati)} · ${i.stok == null ? 'Sayım sürüyor' : `stok ${i.stok}`}</small></div><span class="rozet">${esc(rozet)}</span></button>`)
               .join('')
           : bos('Ürün bulunamadı');
+        if (listeden) void listedeAra(no, q);
         sonuc.querySelectorAll('[data-id]').forEach((b) =>
           b.addEventListener('click', () => {
             aramayiIptalEt();
@@ -2494,7 +2507,7 @@ window.EczamEklenti = (M) => {
       if (!kalem) return;
       if (b.dataset.esle) {
         FE.eslestirmeAc({ pencere, acici: b, fatura: sonVeri, kalem, esc, para: tl, get, post, kamerayiKapat, hataMesaji,
-          urunAra: (kap, secildi) => urunAraKutusu(kap, secildi, { rozet: 'Seç' }),
+          urunAra: (kap, secildi, listeden) => urunAraKutusu(kap, secildi, { rozet: 'Seç', listeden }),
           kaydet: async (ilacId) => {
             await eslesmeyiYaz(sira, ilacId);
             odakla(() => liste.querySelector('.ft-esle-ac') || onayAlan.querySelector('.ft-kalem-stoga-al, .ft-kalem-onayla'));
@@ -4084,13 +4097,13 @@ window.EczamEklenti = (M) => {
     sayfalarCiz();
     gonderimCiz();
     depolamaDurumu();
-    // Şubede kalıcı yapay zekâ izni açıksa belge başına kutu gösterilmez; kişisel bilgiler "olduğu gibi gönder" kapalıysa maskelenir
+    // Faturaları yapay zekâ okuyorsa (anahtar bağlıysa varsayılan) belge başına kutu gösterilmez
     get('/api/faturalar/yz-izni').then((d) => {
       if (!ekranEtkin() || !d?.yapay_zeka || !d?.kalici_izin?.acik || $('#ft-yz-kalici')) return;
       disOkuma.checked = false;
       const etiket = disOkuma.closest('label');
       etiket.style.display = 'none';
-      etiket.insertAdjacentHTML('afterend', `<div class="satir" id="ft-yz-kalici"><div class="ad">Yapay zekâ ile oku<small>Yapay zekâ ile okuma: kalıcı izin açık (${d.kalici_izin.dogrudan ? 'fotoğraf olduğu gibi gönderilir' : 'kişisel bilgiler maskelenerek gönderilir'})</small></div></div>`);
+      etiket.insertAdjacentHTML('afterend', `<div class="satir" id="ft-yz-kalici"><div class="ad">Yapay zekâ okur<small>${d.kalici_izin.dogrudan ? 'Fotoğraf olduğu gibi yapay zekâ hizmetine gider' : 'Kişisel bilgiler karartılıp yapay zekâ hizmetine gider'}</small></div></div>`);
     }).catch(() => {});
 
     const kutu = $('#ft-son');

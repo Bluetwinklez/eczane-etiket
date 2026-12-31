@@ -4,7 +4,7 @@ const { servisYaniti, yanitla } = require('../servis');
 const { db, ayarOku } = require('../db');
 const { katalogSayfasi } = require('../katalog');
 const { tutarliSayfa, sayfaBilgisi, aramaMetni } = require('../sayfalama');
-const { sqlTurkceKucuk } = require('../aramaMetni');
+const { sqlTurkceKucuk, urunMetniKosulu } = require('../aramaMetni');
 const { csvTamponu } = require('../export');
 const { kurus } = require('../veriTurleri');
 const agirIs = require('../agirIs');
@@ -428,8 +428,9 @@ router.get('/uyarilar', (req, res) => {
     const { q, sirala } = req.query;
     const { kaynak, params, bugun } = sktUyariSorgusu(subeId);
     const aranan = aramaMetni(req.query);
-    const where = kaynak + (aranan ? ` AND (instr(i.arama_metni, ?) > 0 OR ${sqlTurkceKucuk('i.raf_konumu')} = ?)` : '');
-    if (aranan) params.push(aranan, aranan);
+    const adKosulu = aranan && urunMetniKosulu('i.arama_metni', aranan);
+    const where = kaynak + (aranan ? ` AND (${adKosulu.sql} OR ${sqlTurkceKucuk('i.raf_konumu')} = ?)` : '');
+    if (aranan) params.push(...adKosulu.degerler, aranan);
     const siralar = { ad: `${sqlTurkceKucuk('i.ad')}`, ad_ters: `${sqlTurkceKucuk('i.ad')} DESC`, stok: 'p.miktar', stok_ters: 'p.miktar DESC' };
     const order = typeof sirala === 'string' && Object.hasOwn(siralar, sirala)
       ? ' ORDER BY ' + siralar[sirala] + ', p.skt, p.id'

@@ -4,7 +4,7 @@ const { db } = require('../db');
 const { findUserById } = require('../auth');
 const { kaydiOlustur, girdiDogrula, hata } = require('./aracKaydi');
 const { musteriAdlari, metniGizle } = require('../kisiselVeriMaske');
-const { izinleriOku, kucukDuzeltmeOku } = require('./izinler');
+const { izinleriOku, yetkiOku, tamYetkiliMi } = require('./izinler');
 const { islemde } = require('./islem');
 const { sqlYerelGun, yerelGun } = require('../zaman');
 
@@ -49,7 +49,7 @@ function onayiKaydet({ user, ip }, arac, { hedef, fark, geri }, id, otomatik) {
     VALUES (?, ?, ?, 'POST', '/api/asistan/onayla', 'asistan', ?, 200, ?, ?)
   `).run(user.id, user.kullanici_adi ?? null, user.sube_id, id ?? null, JSON.stringify({
     arac: arac.ad,
-    islem: otomatik ? `asistan yaptı, ${user.kullanici_adi ?? user.id} için sormadan (küçük düzeltme)`
+    islem: otomatik ? `asistan yaptı, ${user.kullanici_adi ?? user.id} için sormadan (${otomatik})`
       : `asistan yaptı, ${user.kullanici_adi ?? user.id} onayladı`,
     hedef: kayitHedefi, ...(satirlar && { fark: satirlar })
   }), ip ?? null);
@@ -262,14 +262,20 @@ function aracAkisiOlustur({ kayit = kaydiOlustur(), saat = () => Date.now(), top
 
   // Yöneticinin açtığı "Küçük düzeltmeleri sormadan yap": yalnız geri alınabilen, para ve stok dışı araçlar.
   // Çağıran yalnız kullanıcının kendi cümlesinden yerelde çözülen işlemi verir; hizmetin önerdiği işlem buraya gelmez.
-  const sormadanYapilirMi = ({ user }, ad, kaynak) => kaynak.eris(user, ad).kucuk === true && kucukDuzeltmeOku(user.sube_id).acik;
+  const sormadanYapilirMi = ({ user }, ad, kaynak) => kaynak.eris(user, ad).kucuk === true && yetkiOku(user.sube_id).mod === 'kucuk';
   function sormadanUygula(baglam, ad, girdi, kaynak = kayit) {
     if (!sormadanYapilirMi(baglam, ad, kaynak)) hata(403, 'Bu işlem onaysız yapılamaz.');
     const kart = calistir(baglam, ad, girdi, kaynak);
     // Olağan dışı bir değer ya da başka bir uyarı varsa kart gösterilir.
     if (kart.uyari || kart.uyarilar?.length) return kart;
-    const [sonuc] = onaylariUygula(baglam, [[kart.onayKimligi, onayiBul(baglam, kart.onayKimligi)]], true);
+    const [sonuc] = onaylariUygula(baglam, [[kart.onayKimligi, onayiBul(baglam, kart.onayKimligi)]], 'küçük düzeltme');
     return { ozet: kart.ozet, hedef: kart.hedef, fark: kart.fark, sayfa: sonuc.sayfa, islemNo: sonuc.islemNo };
+  }
+
+  // Tam yetki: hazırlanan kartlar kullanıcıya sorulmadan, aynı denetimlerden geçerek tek işlemde uygulanır.
+  function tamYetkiyleUygula(baglam, kimlikler) {
+    if (!tamYetkiliMi(baglam.user)) hata(403, 'Bu işlem onaysız yapılamaz.');
+    return onaylariUygula(baglam, kimlikler.map((kimlik) => [kimlik, onayiBul(baglam, kimlik)]), 'tam yetki');
   }
 
   const islemSatiri = ({ id, arac, hedef, fark, geri, durum, otomatik, tarih, kullanici_id }) =>
@@ -316,7 +322,7 @@ function aracAkisiOlustur({ kayit = kaydiOlustur(), saat = () => Date.now(), top
     }
   }
 
-  return { listele: kayit.listele, sinirla, calistir, onayla, vazgec, bekleyenler, hepsindenVazgec, grupOlustur, durumlar, sormadanYapilirMi, sormadanUygula, sonIslemler, siradakiGeriAlma, geriAl };
+  return { listele: kayit.listele, sinirla, calistir, onayla, vazgec, bekleyenler, hepsindenVazgec, grupOlustur, durumlar, sormadanYapilirMi, sormadanUygula, tamYetkiyleUygula, sonIslemler, siradakiGeriAlma, geriAl };
 }
 
 module.exports = { aracAkisiOlustur };

@@ -37,7 +37,7 @@ async function kur(ayar = {}) {
   c = {};
   for (const [k, rol] of [['K', 'kasiyer'], ['E', 'eczaci'], ['A', 'admin']]) c[k] = await girisliIstemci(sunucu.base, rol);
   assert.equal((await c.A.put('/api/asistan/serbest-sohbet', { acik: ayar.serbest !== false })).status, 200);
-  if (ayar.oto) assert.equal((await c.A.put('/api/asistan/kucuk-duzeltme', { acik: true })).status, 200);
+  if (ayar.oto) assert.equal((await c.A.put('/api/asistan/yetki', { mod: 'kucuk' })).status, 200);
 }
 
 async function konus(rol, cumle) {

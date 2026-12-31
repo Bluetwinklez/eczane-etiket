@@ -52,7 +52,7 @@ async function kur({ oto = false, serbest = true, ikiSube = false } = {}) {
   const admin = db.prepare("SELECT * FROM kullanicilar WHERE kullanici_adi = 'admin'").get();
   izinler.izinleriYaz(1, izinler.izinleriOku(1).surum, { admin: [], eczaci: [], kasiyer: [] });
   izinler.serbestSohbetYaz(1, serbest, admin);
-  izinler.kucukDuzeltmeYaz(1, oto, admin);
+  izinler.yetkiYaz(1, oto ? 'kucuk' : 'sor', admin);
 }
 // "a >> b": takip cümlesi. Önceki sorular ve yanıtlar ekrandaki gibi birlikte gönderilir.
 async function sor(rol, cumle) {

@@ -3,6 +3,7 @@
 // - Yalnizca katalogda olan ve RECETESIZ urunler onerilir; uydurma urun yoktur.
 // - Kacinma kurallari ve etkilesim listesi (etkilesimler) bir urunu "kacinilacak" listesine alir.
 const { db } = require('./db');
+const { iBicimleri } = require('./aramaMetni');
 const { etkilesimleriBul } = require('./etkilesim');
 const { etkenSesi } = require('./etkenMadde');
 const { oneriEngeli } = require('./geriCagirma');
@@ -31,7 +32,7 @@ function urunBul(subeId, anahtarlar, { receteliOlsun = false } = {}) {
   for (const a of anahtarlar) {
     const k = kucuk(a);
     if (k.length < 3) continue;
-    for (const u of sorgu.all(subeId, k)) if (!sonuc.has(u.id)) sonuc.set(u.id, u);
+    for (const bicim of iBicimleri(k)) for (const u of sorgu.all(subeId, bicim)) if (!sonuc.has(u.id)) sonuc.set(u.id, u);
   }
   return [...sonuc.values()];
 }

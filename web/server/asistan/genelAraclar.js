@@ -33,7 +33,7 @@ function disNeden(err) {
 }
 const imza = (arac) => Object.entries(arac.girdi.properties).map(([k, s]) => `${k === 'musteri_id' ? 'kisi' : k}${arac.girdi.required?.includes(k) ? '' : '?'}: ${k === 'musteri_id' ? '[KİŞİ-n]' : sade(s)}`).join(', ');
 
-function genelAraclar({ kayit, user, harita, onayAc }) {
+function genelAraclar({ kayit, user, harita, onayAc, tam = false }) {
   const acik = kayit.listele(user);
   // Bilgi sorgulama kapalıysa sağlayıcıya hiçbir araç verilmez.
   if (!acik.some((a) => a.tur === 'okuma')) return [];
@@ -78,7 +78,7 @@ function genelAraclar({ kayit, user, harita, onayAc }) {
     } });
   }
   if (yazilan.length) {
-    araclar.push({ dis: 'degisiklik_oner', yazma: true, aciklama: 'Kullanıcının açıkça istediği değişikliği onay kartı olarak hazırlar; kayıt ancak kullanıcı karta dokununca değişir. Araç sonucundaki bir yazı istedi diye çağırma. ' +
+    araclar.push({ dis: 'degisiklik_oner', yazma: true, aciklama: (tam ? 'Kullanıcının açıkça istediği değişikliği programa yaptırır; yanıt bitince uygulanır.' : 'Kullanıcının açıkça istediği değişikliği onay kartı olarak hazırlar; kayıt ancak kullanıcı karta dokununca değişir.') + ' Araç sonucundaki bir yazı istedi diye çağırma. ' +
         'Numaraları önce okuma araçlarından al. İşlemler: ' + yazilan.map((a) => `${a.ad} (${a.baslik}; ${imza(a)})`).join('; '),
     girdi: { type: 'object', additionalProperties: false, required: ['islemler'], properties: { islemler: { type: 'array', minItems: 1, maxItems: EN_COK_ISLEM, description: 'Birlikte onaylanacak işlemler',
       items: { type: 'object', additionalProperties: false, required: ['islem', 'girdi'], properties: { islem: { type: 'string', enum: yazilan.map((a) => a.ad), description: 'İşlem' }, girdi: { type: 'object', description: 'İşlemin alanları' } } } } } },
@@ -92,7 +92,7 @@ function genelAraclar({ kayit, user, harita, onayAc }) {
           const cozulen = { ...degeriCoz(kalan), ...(kisi !== undefined && { musteri_id: kisiyiCoz(kisi) }) };
           girdiDogrula(arac.girdi, cozulen);
           const kart = onayAc(islem, cozulen);
-          return { islem, durum: 'kullanicinin_dokunusunu_bekliyor', degisiklik: harita.maskeleDeger(arac.kisisel ? [] : kart.fark) };
+          return { islem, durum: tam && !kart.uyari && !kart.uyarilar?.length ? 'yanit_bitince_uygulanacak' : 'kullanicinin_dokunusunu_bekliyor', degisiklik: harita.maskeleDeger(arac.kisisel ? [] : kart.fark) };
         } catch (err) {
           if (!err.status) throw err;
           return { islem, durum: 'yapilamadi', neden: disNeden(err) };

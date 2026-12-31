@@ -1,6 +1,6 @@
 // Telefondan gönderilen fatura: yapay zekâ seçilmese de bilgisayarda okunur; telefon sonucu bekler, okunamazsa nedeni yazar.
 // iPhone uygulamasında service worker yoktur; o durum burada tarayıcıdan kaldırılarak denenir. Veriler sentetiktir.
-const { test, expect, girisYap } = require('./yardimcilar');
+const { test, expect, bilgisayarOkusun, girisYap } = require('./yardimcilar');
 const { AxeBuilder } = require('@axe-core/playwright');
 const app = require('../server/app');
 const { griPngYaz } = require('../server/faturaKisiselMaske');
@@ -17,6 +17,7 @@ const SW_YOK = () => { delete globalThis.Navigator.prototype.serviceWorker; };
 
 async function ekran(page, eczam) {
   await girisYap(page.request, eczam);
+  await bilgisayarOkusun(page.request, eczam);
   await page.goto(eczam.base + '/mobil/#/fatura-tara');
   await expect(page.locator('#ft-cek')).toBeVisible();
 }

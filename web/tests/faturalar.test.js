@@ -41,6 +41,7 @@ test('sayi ve QR cozumleme', () => {
 });
 
 test('fatura tarama: telefon gonderir, yapay zeka okur, web duzeltir, Excel indirir', async () => {
+  require('./helpers').bilgisayarOkusun();
   process.env.ANTHROPIC_API_KEY = 'test-anahtar';
   let gelen = null;
   app.locals.faturaOkuyucu = async ({ gorseller, qr }) => {

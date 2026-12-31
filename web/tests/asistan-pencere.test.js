@@ -6,6 +6,7 @@ const { sunucuBaslat, girisliIstemci } = require('./helpers');
 const app = require('../server/app');
 const { db } = require('../server/db');
 const { yerelGun } = require('../server/zaman');
+const izinler = require('../server/asistan/izinler');
 
 const sohbet = (istemci, metin = 'Stok durumu') =>
   istemci.post('/api/asistan', { pencere: true, mesajlar: [{ rol: 'kullanici', metin }] });
@@ -37,6 +38,11 @@ test('yerel kasiyer soruları kısa komutlara eşlenir ve yardım beş örnekle 
 });
 
 beforeEach((t) => {
+  // Bu dosya yerel yanıtları ve onay kartını sınar
+  for (const { id } of db.prepare('SELECT id FROM subeler').all()) {
+    izinler.serbestSohbetYaz(id, false, { kullanici_adi: 'admin' });
+    izinler.yetkiYaz(id, 'sor', { kullanici_adi: 'admin' });
+  }
   app.locals.apiSinirlayici.sifirla();
   const onceki = new Map();
   for (const [ad, deger] of Object.entries({

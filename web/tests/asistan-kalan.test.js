@@ -23,6 +23,7 @@ before(async () => {
   app.locals.asistanIstemcisi = new Proxy({}, { get() { throw new Error('Dış hizmet çağrılmamalı'); } });
   sunucu = await sunucuBaslat();
   c = await girisliIstemci(sunucu.base, 'admin');
+  require('../server/asistan/izinler').yetkiYaz(1, 'sor', { kullanici_adi: 'admin' });
 });
 after(async () => { delete app.locals.asistanIstemcisi; await sunucu?.kapat(); });
 async function sor(metin, mobil = false) {

@@ -116,4 +116,12 @@ async function okumaBitince(istemci, id) {
   throw new Error(`Fatura #${id} okuması bitmedi`);
 }
 
-module.exports = { bilgisizSayfaOcr, okumaBitince, sunucuBaslat, istemci, girisliIstemci, DEMO, sahteSayfaOcr };
+// Sistem ayarındaki "Bilgisayar okusun" seçimi: belge yapay zekâya yalnız o belge için verilen onayla, maskelenerek gider
+function bilgisayarOkusun() {
+  const { db } = require('../server/db');
+  for (const s of db.prepare('SELECT id FROM subeler').all()) {
+    db.prepare('INSERT OR REPLACE INTO ayarlar (anahtar, deger) VALUES (?, ?)').run(`fatura_yz_kalici_izin:${s.id}`, JSON.stringify({ acik: false }));
+  }
+}
+
+module.exports = { bilgisayarOkusun, bilgisizSayfaOcr, okumaBitince, sunucuBaslat, istemci, girisliIstemci, DEMO, sahteSayfaOcr };

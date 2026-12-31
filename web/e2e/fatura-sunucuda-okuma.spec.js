@@ -1,5 +1,5 @@
 // Bilgisayarda okunamayan fotoğraf: fatura listesinde ve faturada neden yazar, yeniden okutma düğmeleri durur.
-const { test, expect, girisYap, bolumunuAc } = require('./yardimcilar');
+const { test, expect, bilgisayarOkusun, girisYap, bolumunuAc } = require('./yardimcilar');
 const { AxeBuilder } = require('@axe-core/playwright');
 const app = require('../server/app');
 const { griPngYaz } = require('../server/faturaKisiselMaske');
@@ -12,6 +12,7 @@ test('okunamayan fatura listede ve faturada nedenini gösterir; okunurken yerel 
   const kapi = new Promise((r) => { ac = r; });
   app.locals.faturaSayfaOcr = async () => { await kapi; return { png, satirlar: [] }; };
   await girisYap(page.request, eczam);
+  await bilgisayarOkusun(page.request, eczam);
   const yanit = await page.request.post(eczam.base + '/api/faturalar', { data: { sayfalar: ['data:image/png;base64,' + png.toString('base64')] } });
   expect(yanit.status()).toBe(201);
   const { id } = await yanit.json();
@@ -38,6 +39,7 @@ test('yan önizleme: önce durum, neden ve okutma düğmeleri; okuma bitince ken
   const kapi = new Promise((r) => { ac = r; });
   app.locals.faturaSayfaOcr = async () => { await kapi; return { png, satirlar: [] }; };
   await girisYap(page.request, eczam);
+  await bilgisayarOkusun(page.request, eczam);
   await page.request.post(eczam.base + '/api/faturalar', { data: { sayfalar: ['data:image/png;base64,' + png.toString('base64')] } });
   await page.goto(`${eczam.base}/#faturalar`);
   await page.locator('#fa-liste-kart .fa-fatura-sec').click();

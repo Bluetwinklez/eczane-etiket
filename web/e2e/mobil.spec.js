@@ -1,5 +1,5 @@
 const { Buffer } = require('node:buffer');
-const { test, expect, girisYap } = require('./yardimcilar');
+const { test, expect, bilgisayarOkusun, girisYap } = require('./yardimcilar');
 const app = require('../server/app');
 const { AxeBuilder } = require('@axe-core/playwright');
 
@@ -289,6 +289,7 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 320, height: 568 }
 test('390 pikselde kalem odağı korunur ve çevrimdışı taslak diğer cihazın revizyonunu ezmez', async ({ page, browser, eczam }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await girisYap(page.request, eczam);
+  await bilgisayarOkusun(page.request, eczam);
   await page.goto(eczam.base + '/mobil/#/fatura-tara');
   const resim = await page.evaluate(() => {
     const c = globalThis.document.createElement('canvas');
@@ -506,6 +507,7 @@ test('Mobil Fatura Tara seçili yerel OCR ile fotoğrafı ve okunan kalemleri ka
     };
   }, faturaNo);
   await girisYap(page.request, eczam);
+  await bilgisayarOkusun(page.request, eczam);
   await page.goto(eczam.base + '/mobil/#/fatura-tara');
   const resim = await page.evaluate(() => {
     const tuval = globalThis.document.createElement('canvas');
@@ -554,6 +556,7 @@ test('iPhone görünümünde hızlı satış yapılabilir', async ({ page, eczam
 
 test('iPhone görünümünde fatura fotoğrafı sunucuya gönderilir', async ({ page, eczam }) => {
   await girisYap(page.request, eczam);
+  await bilgisayarOkusun(page.request, eczam);
   await page.goto(eczam.base + '/mobil/#/fatura-tara');
   const resim = await page.evaluate(() => {
     const resim = globalThis.document.createElement('canvas');
@@ -578,6 +581,8 @@ test('iPhone görünümünde fatura fotoğrafı sunucuya gönderilir', async ({ 
 
 test('iPhone Fatura Tara dış aktarım onay kutusu: işaretsizken belge yalnız eczane bilgisayarında okunur, işaretliyken yapay zekâyla okunur', async ({ page, eczam }) => {
   await girisYap(page.request, eczam);
+  // Kutu yalnız Sistem'de "Bilgisayar okusun" seçiliyken görünür
+  expect((await page.request.put(eczam.base + '/api/faturalar/yz-izni', { data: { acik: false } })).status()).toBe(200);
   await page.goto(eczam.base + '/mobil/#/fatura-tara');
   const resim = (yazi) => page.evaluate((m) => {
     const c = globalThis.document.createElement('canvas');
@@ -633,7 +638,7 @@ test('iPhone Fatura Tara: şubede kalıcı yapay zekâ izni açıkken belge baş
   await girisYap(page.request, eczam);
   expect((await page.request.put(eczam.base + '/api/faturalar/yz-izni', { data: { acik: true } })).status()).toBe(200);
   await page.goto(eczam.base + '/mobil/#/fatura-tara');
-  await expect(page.locator('#ft-yz-kalici')).toContainText('kalıcı izin açık');
+  await expect(page.locator('#ft-yz-kalici')).toContainText('Yapay zekâ okur');
   await expect(page.locator('#ft-dis-okuma')).toBeHidden();
   const govdeler = [];
   page.on('request', (r) => {
@@ -1053,6 +1058,7 @@ test('iPhone görünümünde PDF fatura eklenir; listede küçük resim, dokunun
   const hatalar = [];
   page.on('pageerror', (e) => hatalar.push(e.message));
   await girisYap(page.request, eczam);
+  await bilgisayarOkusun(page.request, eczam);
   await page.goto(eczam.base + '/mobil/#/fatura-tara');
   await page.locator('#ft-pdf').setInputFiles({ name: 'fatura.pdf', mimeType: 'application/pdf', buffer: pdf });
   await expect(page.locator('#ft-sayfalar .ft-sayfa')).toHaveCount(2, { timeout: 20000 });
@@ -1234,6 +1240,7 @@ test('iPhone Fatura Tara sayfasında portre fotoğraf 90° saat yönünde dönd�
   page.on('pageerror', (e) => hatalar.push(e.message));
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await girisYap(page.request, eczam);
+  await bilgisayarOkusun(page.request, eczam);
   await page.goto(eczam.base + '/mobil/#/fatura-tara');
   const [portre1, portre2] = await page.evaluate(() => {
     const uret = (w, h, ustKirmizi) => {
@@ -1467,6 +1474,7 @@ test('iPhone Fatura Tara görüntüleyicide yüklenemeyen sayfa hata verir ve te
   const hatalar = [];
   page.on('pageerror', (e) => hatalar.push(e.message));
   await girisYap(page.request, eczam);
+  await bilgisayarOkusun(page.request, eczam);
   await page.goto(eczam.base + '/mobil/#/fatura-tara');
   const [sayfa1, sayfa2] = await page.evaluate(() => {
     const uret = (etiket, zemin) => {
@@ -2926,6 +2934,7 @@ test('TEST 12: mobil Fatura Tara ekranı 390 ve 768 pikselde, açık ve koyu tem
 
 test('Mobil asistan kısa takip sorusu, okunur tablo ve görünür yazma alanı', async ({ page, eczam }) => {
   await girisYap(page.request, eczam);
+  await page.request.put(eczam.base + '/api/asistan/serbest-sohbet', { data: { acik: false } });
   const istekler = [];
   await page.route('**/api/asistan', async route => {
     const veri = route.request().postDataJSON();
@@ -3003,6 +3012,7 @@ Genel Toplam: 550,00 TL` };
 test('telefonda kalem kaydı PSF değerlerini korur; revizyon çakışmasından sonra yeniden yüklenip onay geçer', async ({ page, browser, eczam }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await girisYap(page.request, eczam);
+  await bilgisayarOkusun(page.request, eczam);
   await page.goto(eczam.base + '/mobil/#/fatura-tara');
   const resim = await page.evaluate(() => {
     const c = globalThis.document.createElement('canvas');

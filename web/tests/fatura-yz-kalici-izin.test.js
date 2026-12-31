@@ -198,7 +198,8 @@ test('kalıcı izin: yalnız yönetici açar/kapatır, şube bazında; açıkken
   assert.equal((await kasiyer.get('/api/faturalar/yz-izni')).status, 403);
   assert.equal((await admin.put('/api/faturalar/yz-izni', { acik: 'evet' })).status, 400);
   assert.equal((await admin.put('/api/faturalar/yz-izni', { acik: true, sube_id: 99 })).status, 400);
-  assert.deepEqual((await eczaci.get('/api/faturalar/yz-izni')).data.kalici_izin, { acik: false, dogrudan: false, kullanici_adi: null, tarih: null });
+  assert.deepEqual((await eczaci.get('/api/faturalar/yz-izni')).data.kalici_izin, { acik: true, dogrudan: true, kullanici_adi: null, tarih: null }, 'kayıt yokken yapay zekâ kendiliğinden okur');
+  assert.equal((await admin.put('/api/faturalar/yz-izni', { acik: false })).data.kalici_izin.acik, false);
 
   // İzin kapalı: onaysız yükleme gönderilmez, yeniden okuma 409
   const kapali = await eczaci.post('/api/faturalar', { sayfalar: [SAYFA(1)] });
@@ -209,13 +210,14 @@ test('kalıcı izin: yalnız yönetici açar/kapatır, şube bazında; açıkken
   assert.equal((await eczaci.post(`/api/faturalar/${kapali.data.id}/yeniden-oku`, {})).status, 409);
 
   // Yönetici açar: kim ve ne zaman ayar değişikliği kaydında
-  const ac = await admin.put('/api/faturalar/yz-izni', { acik: true });
+  const ac = await admin.put('/api/faturalar/yz-izni', { acik: true, dogrudan: false });
   assert.equal(ac.status, 200, JSON.stringify(ac.data));
   assert.equal(ac.data.kalici_izin.acik, true);
   assert.equal(ac.data.kalici_izin.kullanici_adi, 'admin');
   const ayarKaydi = db.prepare("SELECT kullanici_adi, sube_id, detay, tarih FROM islem_kayitlari WHERE kaynak = 'ayar_degisikligi' AND kayit_id = ? ORDER BY id")
     .all(`fatura_yz_kalici_izin:${subeId}`);
-  assert.equal(ayarKaydi.length, 1);
+  assert.equal(ayarKaydi.length, 2);
+  ayarKaydi.shift();
   assert.deepEqual([ayarKaydi[0].kullanici_adi, ayarKaydi[0].sube_id, JSON.parse(ayarKaydi[0].detay)], ['admin', subeId, { once: false, sonra: true }]);
   assert.ok(ayarKaydi[0].tarih);
   assert.equal((await eczaci.get('/api/faturalar/ozet')).data.yz_kalici_izin, true);
@@ -241,8 +243,9 @@ test('kalıcı izin: yalnız yönetici açar/kapatır, şube bazında; açıkken
   await durumu(kapali.data.id);
   assert.equal(giden.length, 2);
 
-  // Şube sınırı: başka şubedeki kullanıcı için izin kapalıdır
+  // Şube sınırı: seçim yalnız yapıldığı şubede geçerlidir
   const digerSube = Number(db.prepare("INSERT INTO subeler (ad) VALUES ('Deneme Şubesi 2')").run().lastInsertRowid);
+  db.prepare('INSERT INTO ayarlar (anahtar, deger) VALUES (?, ?)').run(`fatura_yz_kalici_izin:${digerSube}`, JSON.stringify({ acik: false }));
   db.prepare("UPDATE kullanicilar SET sube_id = ? WHERE kullanici_adi = 'eczaci'").run(digerSube);
   try {
     assert.equal((await eczaci.get('/api/faturalar/yz-izni')).data.kalici_izin.acik, false);
@@ -267,7 +270,7 @@ test('kalıcı izin: yalnız yönetici açar/kapatır, şube bazında; açıkken
   const onayKaydi = JSON.parse(db.prepare("SELECT detay FROM islem_kayitlari WHERE kaynak = 'fatura_maskeleme' AND kayit_id = ?").get(String(onayli.data.id)).detay);
   assert.equal(onayKaydi.izin, 'belge_onayi', 'belge onayıyla gönderimde de maskelenir');
   assert.deepEqual(onayKaydi.maskelenen_turler, ['tc', 'telefon', 'kisi_adi']);
-  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM islem_kayitlari WHERE kaynak = 'ayar_degisikligi' AND kayit_id = ?").get(`fatura_yz_kalici_izin:${subeId}`).n, 2);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM islem_kayitlari WHERE kaynak = 'ayar_degisikligi' AND kayit_id = ?").get(`fatura_yz_kalici_izin:${subeId}`).n, 3);
 });
 
 test('maskelenemeyen belge gönderilmez: yerel okumada kalır, neden kullanıcıya ve işlem kaydına yazılır', async (t) => {
@@ -286,10 +289,11 @@ test('maskelenemeyen belge gönderilmez: yerel okumada kalır, neden kullanıcı
     await s.kapat();
   });
   const eczaci = await girisliIstemci(s.base, 'eczaci');
+  require('./helpers').bilgisayarOkusun();
   for (const onay of [true, false]) {
     if (!onay) {
       const admin = await girisliIstemci(s.base, 'admin');
-      assert.equal((await admin.put('/api/faturalar/yz-izni', { acik: true })).status, 200);
+      assert.equal((await admin.put('/api/faturalar/yz-izni', { acik: true, dogrudan: false })).status, 200);
     }
     const r = await eczaci.post('/api/faturalar', { sayfalar: [SAYFA(onay ? 10 : 11)], ...(onay ? { dis_aktarim_onayi: true } : {}) });
     assert.equal(r.data.durum, 'okunuyor');
@@ -306,6 +310,41 @@ test('maskelenemeyen belge gönderilmez: yerel okumada kalır, neden kullanıcı
     assert.equal(kayit.durum_kodu, 422);
     assert.deepEqual(JSON.parse(kayit.detay), { izin: onay ? 'belge_onayi' : 'kalici_izin', gonderildi: false, maskelenen_turler: [], neden: 'konum_yok', sayfa_sayisi: 1 });
   }
+});
+
+test('varsayılan ayarda fotoğraf gerçek okuyucu yolundan olduğu gibi gider; maskeleme seçiliyken maskesiz sayfa gidemez', async (t) => {
+  process.env.ANTHROPIC_API_KEY = ['test', 'test', 'test'].join('-');
+  const istekler = [];
+  // faturaOkuyucu yerine istemci sahtelenir: yapayZekaIleOku içindeki kapı da sınanır
+  app.locals.faturaYzIstemcisi = { beta: { messages: { create: async (govde) => {
+    istekler.push(govde);
+    return { stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify({ tedarikci_ad: 'DENEME ECZA DEPOSU A.Ş.', fatura_no: 'DNM2026000000777', tarih: '2026-12-05', toplam: 110, kdv: 10, kdv_haric: 100,
+      kalemler: [{ urun_adi: 'DENEME KREM', miktar: 1, birim_fiyat: 100, kdv_orani: 10, tutar: 100 }] }) }] };
+  } } } };
+  db.prepare("DELETE FROM ayarlar WHERE anahtar LIKE 'fatura_yz_kalici_izin:%'").run();
+  const s = await sunucuBaslat();
+  t.after(async () => {
+    delete process.env.ANTHROPIC_API_KEY;
+    delete app.locals.faturaYzIstemcisi;
+    db.prepare("DELETE FROM ayarlar WHERE anahtar LIKE 'fatura_yz_kalici_izin:%'").run();
+    await s.kapat();
+  });
+  const eczaci = await girisliIstemci(s.base, 'eczaci');
+  const sayfa = SAYFA('dogrudan-gercek-yol');
+  const r = await eczaci.post('/api/faturalar', { sayfalar: [sayfa] });
+  assert.equal(r.status, 201, JSON.stringify(r.data));
+  const f = await bekle(async () => {
+    const d = (await eczaci.get(`/api/faturalar/${r.data.id}`)).data;
+    return d.durum !== 'okunuyor' && d;
+  });
+  assert.equal(istekler.length, 1, JSON.stringify(f.uyarilar));
+  assert.equal(istekler[0].messages[0].content[0].source.data, sayfa.split(',')[1]);
+  assert.equal(f.fatura_no, 'DNM2026000000777');
+  assert.equal(f.okuyan, 'anthropic');
+  assert.doesNotMatch(f.uyarilar.join(' '), /okuyamadı|maskelen/);
+  const maskesiz = [{ tur: 'image/jpeg', veri: Buffer.from('sentetik') }];
+  await assert.rejects(yapayZekaIleOku({ gorseller: maskesiz, client: app.locals.faturaYzIstemcisi }), { kod: 'maskelenemedi' });
+  assert.equal(istekler.length, 1);
 });
 
 test('sahte dış sağlayıcıya giden istekte kişisel bilgi yok: gerçek yerel OCR ile maskelenen görüntü yeniden okunur', async (t) => {
@@ -331,7 +370,7 @@ test('sahte dış sağlayıcıya giden istekte kişisel bilgi yok: gerçek yerel
     await s.kapat();
   });
   const admin = await girisliIstemci(s.base, 'admin');
-  assert.equal((await admin.put('/api/faturalar/yz-izni', { acik: true })).status, 200);
+  assert.equal((await admin.put('/api/faturalar/yz-izni', { acik: true, dogrudan: false })).status, 200);
   const eczaci = await girisliIstemci(s.base, 'eczaci');
   const qr = JSON.stringify({ vkntckn: VKN, avkntckn: TC, no: 'DNM2026000000123', tarih: '05.12.2026', parabirimi: 'TRY', malhizmettoplam: '600,00' });
   const r = await eczaci.post('/api/faturalar', { sayfalar: [`data:image/png;base64,${fs.readFileSync(ORNEK).toString('base64')}`], qr });
@@ -386,7 +425,7 @@ test('kuyruk: kalıcı izin açıkken yerelde okunamayan fotoğraflı taslak ona
   });
   const admin = await girisliIstemci(s.base, 'admin');
   const eczaci = await girisliIstemci(s.base, 'eczaci');
-  assert.equal((await admin.put('/api/faturalar/yz-izni', { acik: true })).status, 200);
+  assert.equal((await admin.put('/api/faturalar/yz-izni', { acik: true, dogrudan: false })).status, 200);
   app.locals.apiSinirlayici.sifirla();
   const is = await eczaci.post('/api/faturalar/kuyruk', { kip: 'ayri', belge_sayisi: 1 });
   assert.equal(is.status, 201, JSON.stringify(is.data));
@@ -431,6 +470,15 @@ test('doğrudan gönderim: fotoğraf değişmeden gider, yerel okuma çalışmaz
     const r = await eczaci.post('/api/faturalar', { sayfalar: [SAYFA(n)] });
     return bekle(async () => { const d = (await eczaci.get(`/api/faturalar/${r.data.id}`)).data; return d.durum !== 'okunuyor' && d; });
   };
+  // Hiçbir ayar yapılmadan: anahtar varsa doğrudan okur
+  db.prepare("DELETE FROM ayarlar WHERE anahtar LIKE 'fatura_yz_kalici_izin:%'").run();
+  assert.equal((await yolla(89)).fatura_no, 'DGR1');
+  assert.deepEqual([ocr, giden.length], [0, 1], 'yerel okuma beklenmez, onay istenmez');
+  // Doğrudan alanı olmayan eski kayıt da doğrudan sayılır
+  db.prepare('INSERT INTO ayarlar (anahtar, deger) VALUES (?, ?)').run(`fatura_yz_kalici_izin:${db.prepare("SELECT sube_id FROM kullanicilar WHERE kullanici_adi = 'eczaci'").get().sube_id}`, JSON.stringify({ acik: true, tarih: '2026-12-01T00:00:00.000Z' }));
+  assert.equal((await eczaci.get('/api/faturalar/yz-izni')).data.kalici_izin.dogrudan, true);
+  giden.length = 0;
+
   assert.equal((await admin.put('/api/faturalar/yz-izni', { acik: true, dogrudan: 'evet' })).status, 400);
   assert.equal((await admin.put('/api/faturalar/yz-izni', { acik: false, dogrudan: true })).data.kalici_izin.dogrudan, false, 'izinsiz doğrudan gönderim olmaz');
   assert.equal((await admin.put('/api/faturalar/yz-izni', { acik: true })).data.kalici_izin.dogrudan, false, 'kendiliğinden açılmaz');

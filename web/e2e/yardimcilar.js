@@ -75,6 +75,11 @@ const test = temelTest.extend({
   }
 });
 
+// Sistem ayarı "Bilgisayar okusun": fotoğraf yapay zekâya ancak o belge için onay kutusu işaretlenirse gider
+async function bilgisayarOkusun(istek, eczam) {
+  expect((await istek.put(eczam.base + '/api/faturalar/yz-izni', { data: { acik: false } })).status()).toBe(200);
+}
+
 async function girisYap(istek, eczam) {
   const yanit = await istek.post(eczam.base + '/api/auth/login', { data: { kullanici_adi: 'admin', sifre: eczam.sifre } });
   expect(yanit.status()).toBe(200);
@@ -137,4 +142,4 @@ const menudenTikla = (dugme) => expect(async () => {
 // Sayı kutusunun değeri (para kutusu ekranda 1.400,00 yazar; değeri 1400'dür)
 const kutuDegeri = (kutu, beklenen) => expect.poll(() => kutu.evaluate((el) => el.value)).toBe(beklenen);
 
-module.exports = { test, expect, girisYap, menudenSec, menuGrubunuAc, faturaGorunumu, bolumunuAc, menudenTikla, kutuDegeri };
+module.exports = { test, expect, bilgisayarOkusun, girisYap, menudenSec, menuGrubunuAc, faturaGorunumu, bolumunuAc, menudenTikla, kutuDegeri };

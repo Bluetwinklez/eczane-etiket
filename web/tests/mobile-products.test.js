@@ -11,7 +11,7 @@ async function screen(fail = false) {
    if (fail) throw Error('Server offline');
    const liste = data.filter(urun => urun.ad.includes(q));
    return { satirlar: liste.slice(offset, offset + 80), toplam: liste.length };
- }, setTimeout: fn => setTimeout(fn, 0), clearTimeout, cerceve() {}, yerel: () => null, tl: String, esc: String, MASKOT: '', hataKutusu: e => e.message, URLSearchParams };
+ }, get: async () => [], setTimeout: fn => setTimeout(fn, 0), clearTimeout, cerceve() {}, yerel: () => null, tl: String, esc: String, MASKOT: '', hataKutusu: e => e.message, URLSearchParams };
  vm.createContext(c); vm.runInContext(source.slice(source.indexOf('  async function urunlerEkrani('), source.indexOf('  // Kamera:')) + '\nglobalThis.open = urunlerEkrani;', c);
  await c.open(new URLSearchParams()); return $;
 }

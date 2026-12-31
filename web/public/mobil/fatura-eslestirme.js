@@ -158,16 +158,21 @@
       const b = e.target.closest('[data-esle-sec]');
       if (b) sec(Number(b.dataset.esleSec));
     });
-    urunAra(p.kok.querySelector('.ft-esle-ara'), (u) => sec(u.id));
+    urunAra(p.kok.querySelector('.ft-esle-ara'), (u) => sec(u.id), (t) => yeniUrunFormu(t, true));
 
-    const yeniUrunFormu = (t) => {
+    const yeniUrunFormu = (t, odaklan = false) => {
       // Web'deki "TİTCK'dan kataloğa ekle" ile aynı alanlar: satış fiyatı sorulur, alış satırdaki KDV dahil birim fiyattır.
       // Katalog fiyatları TL'dir; dövizli faturanın birim fiyatı alış olarak yazılmaz.
       const alis = fatura.para_birimi === 'TRY' ? kalem.maliyet?.net_birim_dahil ?? null : null;
-      yeniAlani.innerHTML = `<form class="ft-esle-form"><p><span>Bu barkod katalogda yok, TİTCK listesinde var:</span> <strong>${esc(t.ad)}</strong></p>
+      yeniAlani.innerHTML = `<form class="ft-esle-form"><p><span>Katalogda yok, ilaç listesinde var:</span> <strong>${esc(t.ad)}</strong><br /><small>${esc(t.barkod)}</small></p>
+        <p class="ft-esle-not">Barkodu kutuyla karşılaştırın.</p>
         ${alis !== null ? `<p class="ft-esle-not"><span>Alış fiyatı:</span> <span>${esc(para(alis))}</span></p>` : ''}
-        <label class="ft-kalem-alan"><span>Satış fiyatı (TL)</span><input name="satis_fiyati" type="text" inputmode="decimal" data-sayi="2" required /></label>
+        <label class="ft-kalem-alan"><span>Satış fiyatı (TL)</span><input name="satis_fiyati" type="text" inputmode="decimal" data-sayi="2" required value="${esc(global.SayiOku.yaz(kalem.psf || t.satis_fiyati || null))}" /></label>
         <div class="ft-kalem-form-dugmeler"><button type="submit" class="hap">Kataloğa ekle ve bağla</button></div></form>`;
+      if (odaklan) {
+        yeniAlani.scrollIntoView({ block: 'nearest' });
+        yeniAlani.querySelector('input').focus();
+      }
       yeniAlani.querySelector('form').addEventListener('submit', async (e) => {
         e.preventDefault();
         if (p.mesgulMu()) return;
@@ -206,6 +211,16 @@
         : `<p class="ft-esle-not">${kontrol ? 'Öneri yok. Ürünü arayın ya da barkodunu okutun.' : 'Öneriler yüklenemedi. Ürünü arayın ya da barkodunu okutun.'}</p>`}
         ${farkli.length ? `<ul class="ft-esle-farkli">${farkli.map((o) => `<li>${esc(o.ad)}: ${esc(o.gerekce || '')}</li>`).join('')}</ul>` : ''}`;
       if (p.mesgulMu()) p.mesgulYap(true);
+      if (!barkod && !oneriler.length) {
+        // Barkodu okunamayan satır: ad, doz ve kutu içeriğiyle bütün ilaç listesinde aranır
+        const d = await get(`/api/faturalar/yardim/yeni-urun?${new URLSearchParams({ ad: kalem.urun_adi || '', barkod: '' })}`).catch(() => null);
+        if (!d || !p.acikMi() || p.mesgulMu() || yeniAlani.childElementCount) return;
+        if (d.kesin) return yeniUrunFormu(d.kesin);
+        if (!d.adaylar.length) return;
+        yeniAlani.innerHTML = `<h3>İlaç listesinde olası ürünler</h3>${d.adaylar.map((a, i) => `<button type="button" class="satir" data-aday="${i}"><span class="ad">${esc(a.ad)}<small>${esc(a.barkod)}</small></span><span class="rozet">Yeni</span></button>`).join('')}`;
+        yeniAlani.querySelectorAll('[data-aday]').forEach((b) => b.addEventListener('click', () => yeniUrunFormu(d.adaylar[Number(b.dataset.aday)], true)));
+        return;
+      }
       if (!barkod || !katalog || ayniBarkod) return;
       const titck = await get(`/api/titck/barkod/${barkod.padStart(13, '0').slice(-13)}`).catch(() => null);
       if (titck && !titck.katalogda && p.acikMi() && !p.mesgulMu()) yeniUrunFormu(titck);

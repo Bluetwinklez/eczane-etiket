@@ -174,6 +174,7 @@ const TALIMAT = `Sen bir Türk eczanesinin alış faturası okuyucususun. Görse
 - Ödeme şeklini (peşin, vadeli, haftalık) odeme_sekli alanına, dayandığı kısa ifadeyi odeme_dayanak alanına yaz; anlaşılmıyorsa "belirsiz" ve boş metin. Kişi adı, adres, telefon yazma.
 - İade faturası ise belge_tipi "iade", fiyat farkı faturası ise "fiyat_farki", normal alış faturası ise "alis" olsun.
 - Tarih YYYY-MM-DD biçiminde olsun.
+- Birden çok vade ya da taksit tarihi yazıyorsa vade_tarihi en erken olandır (yazılış sırası önemli değil); taksitlerin tarih ve tutarlarını notlar'a yaz.
 - Fatura no, VKN, ETTN gibi kimlikleri rakam rakam, belgede yazdığı gibi kopyala; rakam ekleme, çıkarma, sıfır doldurma (e-fatura no çoğunlukla 3 karakter + yıl + 9 rakam = 16 karakter). "Fatura No" yoksa "E-Arşiv No"yu fatura_no'ya, "Düzenleme Tarihi"ni tarih'e yaz.
 - tedarikci_vkn yalnız satıcının (depo) VKN'sidir, genellikle satıcı unvanının yanındaki 10 haneli numara. "SAYIN" / alıcı (eczane) bloğundaki VKN/TCKN'yi (ör. "VD/VKN: ilçe / 11 hane") asla tedarikci_vkn'ye yazma.
 - "KDV'siz Toplam" KDV hariç toplamdır (kdv_haric); "Hesaplanan Katma Değer Vergisi" / "Hesaplanan KDV" toplam KDV'dir (kdv). İkisini karıştırma.
@@ -182,9 +183,10 @@ const TALIMAT = `Sen bir Türk eczanesinin alış faturası okuyucususun. Görse
 - Satıcının VKN'si, fatura no ve fatura tarihi genellikle sağ üstte ya da satıcı başlığındadır; belgede açıkça yazıyorsa null bırakma. Fatura tarihi hiç yoksa İrsaliye (düzenleme) tarihini tarih alanına yaz ve notlar'a "fatura tarihi yok, irsaliye tarihi kullanıldı" diye ekle; vade günü yazıyor ve vade tarihi yoksa vade tarihini tarih + vade günü olarak yaz.`;
 
 // Dış sağlayıcıya yalnız kişisel bilgisi maskelenmiş kopya gider (faturaKisiselMaske.gorselleriMaskele); qr da
-// maskelenmiş karekod verisi olmalıdır. Maskelenmemiş sayfa gelirse istemci hiç çağrılmaz.
-async function yapayZekaIleOku({ gorseller, qr = null, client }) {
-  if (!Array.isArray(gorseller) || !gorseller.length || !gorseller.every((g) => g && g.maskeli === true)) {
+// maskelenmiş karekod verisi olmalıdır. Maskelenmemiş sayfa gelirse istemci hiç çağrılmaz. Tek istisna maskesizIzin:
+// şubenin ayarı fotoğrafın olduğu gibi gönderilmesidir (faturaYzIzni dogrudan) ve çağıran bunu açıkça bildirir.
+async function yapayZekaIleOku({ gorseller, qr = null, client, maskesizIzin = false }) {
+  if (!Array.isArray(gorseller) || !gorseller.length || !gorseller.every((g) => g && (g.maskeli === true || (maskesizIzin === true && g.veri?.length)))) {
     throw Object.assign(new Error('Belge kişisel bilgileri maskelenmeden yapay zekâya gönderilemez.'), { kullanici: true, kod: 'maskelenemedi' });
   }
   const { saglayici, model } = anahtarBilgisi();

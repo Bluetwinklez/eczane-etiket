@@ -52,7 +52,7 @@ async function kur({ saat, gider = GIDERLER } = {}) {
   const admin = db.prepare("SELECT * FROM kullanicilar WHERE kullanici_adi = 'admin'").get();
   izinler.izinleriYaz(1, izinler.izinleriOku(1).surum, { admin: [], eczaci: [], kasiyer: [] });
   izinler.serbestSohbetYaz(1, true, admin);
-  izinler.kucukDuzeltmeYaz(1, false, admin);
+  izinler.yetkiYaz(1, 'sor', admin);
 }
 async function sor(rol, cumle) {
   const mesajlar = [];

@@ -529,6 +529,11 @@
             <button id="ilac-sonra" class="secondary" disabled>Daha fazla göster</button>
           </div>
         </section>
+        <section class="card" id="ilac-rehber" aria-labelledby="ilac-rehber-baslik" hidden>
+          <h3 id="ilac-rehber-baslik">${WebDil.t('Bütün ilaç listesinde')}</h3>
+          <p class="form-ipucu">${WebDil.t('Eczanenizde kayıtlı olmayan ürünler. Fiyat, yüklediğiniz fiyat listesinde varsa görünür.')}</p>
+          <div id="ilac-rehber-liste" class="fa-us-liste"></div>
+        </section>
       `;
 
       let istek = 0;
@@ -598,7 +603,36 @@
           : `<tr><td colspan="${yazma ? 9 : 8}" class="empty-state">Kayıt bulunamadı</td></tr>`;
         if (!devam) tbody.innerHTML = html;
         else if (satirlar.length) tbody.insertAdjacentHTML('beforeend', html);
+        if (!devam) await rehberCiz(q, numara);
       };
+
+      // Katalogda olmayan ilaç da aynı kutudan bulunur
+      const rehber = container.querySelector('#ilac-rehber');
+      const rehberCiz = async (q, numara) => {
+        const bulunan = q.length < 2 ? [] : (await Api.get('/api/titck/ara?aktif=1&q=' + encodeURIComponent(q)).catch(() => [])).filter((t) => !t.katalogda).slice(0, 20);
+        if (numara !== istek || !rehber.isConnected) return;
+        rehber.hidden = !bulunan.length;
+        rehber.querySelector('#ilac-rehber-liste').innerHTML = bulunan.map((t) => {
+          const ic = `<span>${UI.esc(t.ad)}</span><small class="form-ipucu">${UI.esc(t.barkod)}${t.satis_fiyati ? ` · ${UI.tl(t.satis_fiyati)}` : ''}</small>`;
+          return yazma ? `<button type="button" class="secondary" data-rehber="${UI.esc(t.barkod)}" data-ad="${UI.esc(t.ad)}" data-fiyat="${t.satis_fiyati ?? ''}">${ic}</button>` : `<div class="satir">${ic}</div>`;
+        }).join('');
+      };
+      rehber.addEventListener('click', UI.kilitli(async (e) => {
+        const b = e.target.closest('[data-rehber]');
+        if (!b) return;
+        const girdi = await UI.sor(`${b.dataset.ad}\n${WebDil.t('Satış fiyatı (TL):')}`, { varsayilan: b.dataset.fiyat.replace('.', ',') });
+        if (girdi === null) return;
+        const satis_fiyati = SayiAlani.sorulan(girdi);
+        if (satis_fiyati === null) return;
+        try {
+          await Api.post('/api/titck/urune-ekle', { barkod: b.dataset.rehber, satis_fiyati });
+          UI.toast(WebDil.t('Kataloğa eklendi'), 'success');
+          SayfaIsleri.yayinla({ tur: 'ilac' });
+          await yenile(container.querySelector('#ilac-ara').value);
+        } catch (err) {
+          UI.toast(err.message, 'error');
+        }
+      }));
 
       const filtrele = (devam = false) => {
         clearTimeout(aramaTimer);

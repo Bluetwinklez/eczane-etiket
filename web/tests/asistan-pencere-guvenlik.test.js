@@ -75,7 +75,7 @@ function ortam(t, saglayici = 'anthropic') {
       yontem TEXT, yol TEXT, kaynak TEXT, durum_kodu INTEGER, detay TEXT, ip TEXT, kayit_id INTEGER);
     CREATE TABLE sentetik_giderler(id INTEGER PRIMARY KEY, sube_id INTEGER, kategori TEXT, tutar REAL, aciklama TEXT);
   `);
-  const dbModul = { db, ayarOku: () => null, ayarYaz: cagrilamaz, verifyPassword: cagrilamaz };
+  const dbModul = { db, ayarOku: (ad) => (/^asistan_(?:serbest|kucuk)/.test(ad) ? JSON.stringify({ acik: false, mod: 'sor' }) : null), ayarYaz: cagrilamaz, verifyPassword: cagrilamaz };
   const auth = modul('auth.js', { './db': dbModul });
   const maske = modul('kisiselVeriMaske.js', { './db': dbModul });
   const zaman = { yerelGun: (fark = 0) => new Date(Date.UTC(2026, 11, 11 + fark)).toISOString().slice(0, 10), sqlSaatFarki: () => '+0 hours' };
@@ -94,11 +94,11 @@ function ortam(t, saglayici = 'anthropic') {
     './netCiro': require('../server/netCiro') });
   if (saglayici === null) asistan.asistanEtkinMi = () => false;
   const katalog = modul('katalog.js', { './db': dbModul, './zaman': zaman,
-    './aramaMetni': { sqlTurkceKucuk: (alan) => `lower(${alan})` } });
+    './aramaMetni': { ...require('../server/aramaMetni'), sqlTurkceKucuk: (alan) => `lower(${alan})` } });
   const kutu = { sonuc: { toplam: 7, kritik_stok: 2, skt_yaklasan: 1 } };
   const moduller = modul('asistan/moduller.js', {});
   const izinler = modul('asistan/izinler.js', {
-    '../db': dbModul, './moduller': moduller, 'node:crypto': require('node:crypto'), 'node:util': require('node:util'),
+    '../db': dbModul, './moduller': moduller, '../demo': { demoAcikMi: () => false }, 'node:crypto': require('node:crypto'), 'node:util': require('node:util'),
   });
   // Geniş okuma ve anlama katmanı da gerçek koddur; ekran rotaları verilmediği için bir rota okunursa test durur.
   const dil = modul('asistan/dil.js', { '../db': dbModul, '../zaman': zaman });

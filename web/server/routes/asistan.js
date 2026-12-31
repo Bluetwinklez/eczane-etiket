@@ -7,7 +7,7 @@ const { baseDb, dbContext } = require('../db');
 const { aracAkisiOlustur } = require('../asistan/aracAkisi');
 const { etiketKuyrugu, etiketKuyruguTemizle } = require('../asistan/aracKaydi');
 const { sinirYaniti } = require('../apiSinirlayici');
-const { kapaliKategoriler, izinleriOku, izinleriYaz, serbestSohbetOku, serbestSohbetYaz, kucukDuzeltmeOku, kucukDuzeltmeYaz } = require('../asistan/izinler');
+const { kapaliKategoriler, izinleriOku, izinleriYaz, serbestSohbetOku, serbestSohbetYaz, YETKILER, yetkiOku, yetkiYaz } = require('../asistan/izinler');
 const { MODULLER } = require('../asistan/moduller');
 
 const router = express.Router();
@@ -83,11 +83,12 @@ router.put('/serbest-sohbet', requireRole('admin'), izinRotasi((req, res, subeId
   res.json({ ...serbestSohbetYaz(subeId, req.body.acik, req.user), anahtarVar: asistanEtkinMi() });
 }, true));
 
-// "Küçük düzeltmeleri sormadan yap": yalnız yönetici, yalnız kendi şubesi. Para, stok ve silme işlemi hiçbir durumda onaysız yapılmaz.
-router.get('/kucuk-duzeltme', requireRole('admin'), izinRotasi((_req, res, subeId) => res.json(kucukDuzeltmeOku(subeId))));
-router.put('/kucuk-duzeltme', requireRole('admin'), izinRotasi((req, res, subeId) => {
-  if (!govdeMi(req.body, ['acik']) || typeof req.body.acik !== 'boolean') return res.status(400).json({ error: 'Geçersiz ayar' });
-  res.json(kucukDuzeltmeYaz(subeId, req.body.acik, req.user));
+// Asistanın yetkisi (tam / kucuk / sor): yalnız yönetici, yalnız kendi şubesi.
+router.get('/yetki', requireRole('admin'), izinRotasi((_req, res, subeId) => res.json(yetkiOku(subeId))));
+router.put('/yetki', requireRole('admin'), izinRotasi((req, res, subeId) => {
+  if (!govdeMi(req.body, ['mod']) || !YETKILER.includes(req.body.mod)) return res.status(400).json({ error: 'Geçersiz ayar' });
+  if (req.body.mod === 'tam' && demoAcikMi()) return res.status(403).json({ error: 'Demo sunucusunda asistana tam yetki verilemez.' });
+  res.json(yetkiYaz(subeId, req.body.mod, req.user));
 }, true));
 
 router.get('/araclar', aracRotasi((req, res, akis) => {

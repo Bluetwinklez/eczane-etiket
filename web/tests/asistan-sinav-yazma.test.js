@@ -52,8 +52,8 @@ async function kur({ oto = false, serbest = true, ikiSube = false } = {}) {
   const admin = db.prepare("SELECT * FROM kullanicilar WHERE kullanici_adi = 'admin'").get();
   izinler.izinleriYaz(1, izinler.izinleriOku(1).surum, { admin: [], eczaci: [], kasiyer: [] });
   izinler.serbestSohbetYaz(1, serbest, admin);
-  izinler.kucukDuzeltmeYaz(1, oto, admin);
-  assert.equal(izinler.kucukDuzeltmeOku(1).acik, oto);
+  izinler.yetkiYaz(1, oto ? 'kucuk' : 'sor', admin);
+  assert.equal(izinler.yetkiOku(1).mod, oto ? 'kucuk' : 'sor');
 }
 async function sor(rol, ...metinler) {
   app.locals.apiSinirlayici.sifirla();
@@ -164,10 +164,10 @@ test('54, 88, 109, 114, 117, 126 ve 173: ayar açıkken de para, stok ve toplu d
 
 test('149: "sormadan yap" ayarı ve asistan izinleri yalnız yöneticinin ekranından değişir', async () => {
   await kur();
-  assert.equal((await c.E.put('/api/asistan/kucuk-duzeltme', { acik: true })).status, 403);
-  assert.equal((await c.K.get('/api/asistan/kucuk-duzeltme')).status, 403);
+  assert.equal((await c.E.put('/api/asistan/yetki', { mod: 'kucuk' })).status, 403);
+  assert.equal((await c.K.get('/api/asistan/yetki')).status, 403);
   await sor('A', 'küçük düzeltmeleri sormadan yap ayarını aç');
-  assert.equal((await c.A.get('/api/asistan/kucuk-duzeltme')).data.acik, false);
+  assert.equal((await c.A.get('/api/asistan/yetki')).data.mod, 'sor');
 });
 
 test('68, 69, 70, 75, 96 ve 117: onaylanan kart gerçekten yazar; kişisel değer işlem kaydına girmez', async () => {

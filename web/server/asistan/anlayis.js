@@ -63,7 +63,7 @@ function anlayis({ user, kayit, akis, baglam, araciCalistir, kartlariHazirla, ka
     if (gun) {
       return { yanit: 'Hangisini geri alayım? Her biri ayrı onaylanır:', secenekler: liste.slice(0, 5).map((i) => ({ etiket: [i.hedef, farkYaz(i.fark)].filter(Boolean).join(' · ').slice(0, 120), soru: `${i.id} numaralı işlemi geri al` })) };
     }
-    return kartlariHazirla([{ geriNo: liste[0].id }], { giris: 'Son değişikliği geri almak için onaylayın.' });
+    return kartlariHazirla([{ geriNo: liste[0].id }], { tam: true, giris: 'Son değişikliği geri almak için onaylayın.' });
   }
 
   function degisiklik(metin, onceki) {
@@ -83,7 +83,7 @@ function anlayis({ user, kayit, akis, baglam, araciCalistir, kartlariHazirla, ka
     if (plan.islemler.length > EN_COK_KART) return { yanit: `Bir cümlede en çok ${EN_COK_KART} değişiklik hazırlayabilirim. Daha az işlem yazın.` };
     // Onaysız uygulama yalnız cümlenin tamamı anlaşıldıysa ve her işlem küçük düzeltmeyse.
     const otomatik = plan.tamCumle && plan.islemler.length === 1 && !notlar.length && plan.islemler.every((i) => { try { return akis.sormadanYapilirMi(baglam, i.ad, kayit); } catch { return false; } });
-    return kartlariHazirla(plan.islemler, { otomatik, notlar, cumleden: true });
+    return kartlariHazirla(plan.islemler, { otomatik, notlar, cumleden: true, tam: plan.tamCumle });
   }
 
   async function ozel(o) {
