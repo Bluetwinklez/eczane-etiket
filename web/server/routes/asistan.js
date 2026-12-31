@@ -169,6 +169,7 @@ router.get('/durum', (req, res) => {
 });
 
 // ---- Yapay zeka baglantisi (yalnizca yonetici) ----
+const ANAHTAR_GECERSIZ = 'Yapay zekâ anahtarı kabul edilmedi. Yönetici, Sistem → Yapay zekâ bağlantısı bölümündeki adımlarla anahtarı yenilemeli.';
 const PANEL = { anthropic: 'Anthropic Console → Billing', openai: 'platform.openai.com → Billing' };
 // Iki SDK'nin hata siniflari ayri; ikisini birlikte kontrol et
 const turu = (err, sinif) => err instanceof require('@anthropic-ai/sdk')[sinif] || err instanceof require('openai')[sinif];
@@ -236,8 +237,16 @@ router.post('/', async (req, res) => {
     const yerel = mobilYerel || (pencere && (req.body.yerel === true || !pencereEtkinMi()));
     // Kartı gösterebilen yeni telefon sürümü bunu söyler; eskisi salt okunur kalır.
     const onayDestekli = mobilYerel && req.body.onayDestekli === true;
-    const cevap = await pencereyeSor({ ...istekAkisi(req), mesajlar, client, yerel, serbest, disKotaAl: res.locals.asistanDisKotasiAl,
-      eski: !pencere, onayDestekli, onayBaglami: pencere || onayDestekli ? req.body.onayBaglami : undefined });
+    const sor = (ek) => pencereyeSor({ ...istekAkisi(req), mesajlar, client, disKotaAl: res.locals.asistanDisKotasiAl,
+      eski: !pencere, onayDestekli, onayBaglami: pencere || onayDestekli ? req.body.onayBaglami : undefined, ...ek });
+    const cevap = await sor({ yerel, serbest }).catch(async (err) => {
+      // Anahtar kabul edilmedi: sohbet tümden susmaz, bu bilgisayarın yanıtı nedeniyle birlikte verilir
+      if (!serbest || !turu(err, 'AuthenticationError')) throw err;
+      const yedek = await sor({ yerel: true, serbest: false });
+      delete yedek.ipucu;
+      yedek.yanit = `${ANAHTAR_GECERSIZ} Şimdilik bu bilgisayar yanıtlıyor.\n${yedek.yanit}`;
+      return yedek;
+    });
     if (cevap.saglayiciBekleme) {
       return sinirYaniti(res, cevap.saglayiciBekleme, pencere ? { disKotaDoldu: true } : undefined);
     }
@@ -255,9 +264,8 @@ router.post('/', async (req, res) => {
       return res.status(503).json({ kapali: true });
     }
     const saglayici = pencere && !serbest ? 'anthropic' : anahtarBilgisi().saglayici || 'anthropic';
-    if (turu(err, 'AuthenticationError') || turu(err, 'PermissionDeniedError')) {
-      return res.status(503).json({ error: 'Yapay zeka anahtarı geçersiz. Yöneticiye bildirin.' });
-    }
+    if (turu(err, 'AuthenticationError')) return res.status(503).json({ error: ANAHTAR_GECERSIZ });
+    if (turu(err, 'PermissionDeniedError')) return res.status(503).json({ error: 'Yapay zekâ anahtarının bu işe yetkisi yok. Yönetici anahtarın yetkilerini kontrol etmeli.' });
     if (krediBittiMi(err)) return res.status(402).json({ error: `Yapay zeka hesabında kredi kalmadı. Yönetici ${PANEL[saglayici]} bölümünden kredi yüklemeli.` });
     if (turu(err, 'RateLimitError')) return res.status(429).json({ error: 'Yapay zeka şu an yoğun, biraz sonra tekrar deneyin.' });
     if (turu(err, 'APIConnectionError')) return res.status(502).json({ error: 'Yapay zeka servisine bağlanılamadı. İnternet bağlantısını kontrol edin.' });

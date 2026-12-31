@@ -58,7 +58,7 @@
       'Asistan araç izinlerinde, bu şubede her rolün hangi araçları kullanabileceğini seçip kaydedin. Bir izin değişince açık işlem önizlemelerini yeniden hazırlayın.',
       'Serbest sohbet kapalı gelir. Açmadan önce hangi bilgilerin gönderildiğini okuyun ve personele hasta bilgisi yazmamasını söyleyin.',
       'Küçük düzeltmeleri sormadan yap ayarı kapalı gelir. Açsanız da para, stok ve silme işlemleri her zaman onayınızı bekler.',
-      'Faturaları yapay zekâ ile okuma iznini bu şube için bir kez açın ya da kapatın. Açıkken belge başına onay sorulmaz; kişisel bilgiler maskelenmiş kopya gönderilir.'
+      'Faturaları yapay zekâ ile okuma iznini bu şube için bir kez açın ya da kapatın. Açıkken belge başına onay sorulmaz. "Olduğu gibi gönder" kapalıysa kişisel bilgiler önce maskelenir.'
     ]],
     ['sistem', 'Sistem', ['sistem-ozet', 'guncelleme-kart', 'sunucu-kart'], [
       'Sürümü, sunucu saatini ve son yedek tarihini kontrol edin.',
@@ -635,11 +635,14 @@
     const kutu = kart.querySelector('#fatura-yz-izin');
     const dugme = kart.querySelector('#fatura-yz-izin-kaydet');
     const durum = kart.querySelector('#fatura-yz-izin-durum');
+    const hizli = kart.querySelector('#fatura-yz-dogrudan');
     const goster = (d) => {
       const izin = d.kalici_izin;
       kutu.checked = izin.acik;
+      hizli.checked = izin.dogrudan;
+      hizli.disabled = !kutu.checked;
       const kim = izin.tarih ? ` (${izin.kullanici_adi || 'bilinmeyen kullanıcı'}, ${UI.tarih(izin.tarih)})` : '';
-      durum.textContent = (izin.acik ? 'Kalıcı izin açık' : 'Kalıcı izin kapalı; her belge için onay istenir') + kim
+      durum.textContent = (izin.dogrudan ? 'Kalıcı izin açık; fotoğraf olduğu gibi gönderilir' : izin.acik ? 'Kalıcı izin açık' : 'Kalıcı izin kapalı; her belge için onay istenir') + kim
         + (d.yapay_zeka ? '' : '. Yapay zekâ bağlantısı kurulmadan belge gönderilmez.');
     };
     let ayar;
@@ -650,10 +653,11 @@
     }
     kart.hidden = false;
     goster(ayar);
+    kutu.addEventListener('change', () => { hizli.disabled = !kutu.checked; if (!kutu.checked) hizli.checked = false; });
     dugme.addEventListener('click', UI.kilitli(async () => {
       kutu.disabled = dugme.disabled = true;
       try {
-        ayar = await Api.put('/api/faturalar/yz-izni', { acik: kutu.checked });
+        ayar = await Api.put('/api/faturalar/yz-izni', { acik: kutu.checked, dogrudan: hizli.checked });
         goster(ayar);
         UI.toast('Fatura okuma izni kaydedildi', 'success');
         ayarGecmisiniCiz(container);
@@ -811,8 +815,9 @@
       <details style="margin-top:10px"><summary><b>Sunucu ortam değişkeniyle nasıl ayarlanır?</b></summary>
         <ol class="form-ipucu" style="margin:8px 0 0 18px;padding:0;line-height:1.6">
           <li>API anahtarları güvenlik nedeniyle artık web panelinden kaydedilmez, veritabanına ve yedeklere yazılmaz.</li>
-          <li>Sunucunun ortam değişkenlerine <code>ANTHROPIC_API_KEY</code> (veya <code>OPENAI_API_KEY</code> ve isteğe bağlı <code>ECZAM_OPENAI_MODEL</code>) değerini ekleyin.</li>
-          <li>Sunucuyu yeniden başlatın; durum kartı kaynağı otomatik olarak <b>Sunucu ortam değişkeni</b> şeklinde gösterir.</li>
+          <li>Eczam'ın kurulu olduğu bilgisayarda kurulum klasöründeki <code>web\\.env</code> dosyasını Not Defteri ile açın. Olağan kurulumda Windows + R ile <code>notepad %LOCALAPPDATA%\\Programs\\Eczam\\web\\.env</code> yazmak yeterlidir.</li>
+          <li><code>ANTHROPIC_API_KEY=</code> satırına anahtarı yazın, satır başında <code>#</code> varsa silin ve kaydedin. OpenAI için <code>OPENAI_API_KEY</code> ve isteğe bağlı <code>ECZAM_OPENAI_MODEL</code> kullanılır.</li>
+          <li>Başlat menüsünden Eczam Sunucusunu Durdur'u seçip Eczam'ı yeniden açın; durum kartı kaynağı otomatik olarak <b>Sunucu ortam değişkeni</b> şeklinde gösterir.</li>
         </ol></details>
       ${b.bagli ? '<div id="ai-toplu" style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border)"></div>' : ''}
       <details style="margin-top:6px"><summary><b>Dışarı ne gönderilir, ne gönderilmez?</b></summary>
@@ -1265,13 +1270,15 @@
         </section>
         <section class="card" id="fatura-yz-izin-kart" aria-labelledby="fatura-yz-izin-baslik" data-ayar-sozcukleri="yapay zeka fatura okuma izin kişisel bilgi maskeleme" hidden>
           <h3 id="fatura-yz-izin-baslik">Faturaları yapay zekâ ile oku</h3>
-          <p class="form-ipucu" data-ayar-aciklama>Açıkken faturalar belge başına onay sorulmadan yapay zekâya gönderilir; kişisel bilgiler önce maskelenir.</p>
-          <details class="form-ipucu"><summary>Ne gönderilir, ne gönderilmez?</summary><p data-ayar-aciklama>Yüklenen, yeniden okunan ve kuyruktaki faturalar gönderilir. Her gönderimde TC kimlik no, telefon, e-posta, IBAN, kişi adı ve kişi adresi önce maskelenir; maskelenemeyen belge gönderilmez. Kapalıyken her belge için ayrı onay istenir. Kalıcı izin yalnız bu şubede geçerlidir.</p>
+          <p class="form-ipucu" data-ayar-aciklama>Açıkken faturalar belge başına onay sorulmadan yapay zekâya gönderilir. "Olduğu gibi gönder" kapalıysa kişisel bilgiler önce maskelenir.</p>
+          <details class="form-ipucu"><summary>Ne gönderilir, ne gönderilmez?</summary><p data-ayar-aciklama>Yüklenen, yeniden okunan ve kuyruktaki faturalar gönderilir. "Olduğu gibi gönder" kapalıyken TC kimlik no, telefon, e-posta, IBAN, kişi adı ve kişi adresi önce maskelenir; maskelenemeyen belge gönderilmez. Kapalıyken her belge için ayrı onay istenir. Kalıcı izin yalnız bu şubede geçerlidir.</p>
             <p data-ayar-aciklama>Fatura önce bilgisayarda okunur. Program emin değilse ya da depo henüz öğrenilmediyse yapay zekâya sorulur ve cevaptan öğrenilir. Bir depoda son 3 fatura tam tuttuğunda o depo için yapay zekâya sorulmaz.</p></details>
           <div id="fatura-ogrenme">
             <div class="ayar-ikili">
               <div>
                 <label class="ayar-satir-ici"><input type="checkbox" id="fatura-yz-izin" style="width:auto" /> Faturaları yapay zekâ ile oku (kalıcı izin)</label>
+                <label class="ayar-satir-ici"><input type="checkbox" id="fatura-yz-dogrudan" style="width:auto" /> Fotoğrafı olduğu gibi gönder (en hızlısı)</label>
+                <p class="form-ipucu">Bilgisayar önce kendisi okumaz. Faturadaki TC kimlik no, kişi adı, adres ve telefon da yapay zekâ hizmetine gider.</p>
                 <button type="button" id="fatura-yz-izin-kaydet">Kaydet</button>
                 <p class="form-ipucu" id="fatura-yz-izin-durum" role="status"></p>
               </div>

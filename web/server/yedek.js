@@ -106,6 +106,7 @@ const TABLO_SIRASI = [
   'karekod_hareketleri',
   'ilac_bilgi',
   'fiyat_hareketleri',
+  'liste_fiyatlari',
   'hasta_raporlari',
   'belgeler',
   'belge_erisimleri',

@@ -1524,6 +1524,12 @@ db.exec(`
     temel_ilac INTEGER NOT NULL DEFAULT 0
   );
   CREATE INDEX IF NOT EXISTS idx_titck_atc ON titck_ilaclar (atc_kodu);
+  -- Yuklenen fiyat listesindeki butun PSF'ler (SEMA_SURUMU 46): katalogda olmayan urun acilirken satis fiyati buradan gelir
+  CREATE TABLE IF NOT EXISTS liste_fiyatlari (
+    barkod TEXT PRIMARY KEY,
+    psf REAL NOT NULL,
+    tarih TEXT NOT NULL
+  );
 `);
 // Hasta takibi: raporlu ilac (rapor bitis uyarisi) ve musteri olcumleri (tansiyon, seker...)
 db.exec(`

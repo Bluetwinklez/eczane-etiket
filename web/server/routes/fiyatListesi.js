@@ -8,6 +8,7 @@ const { xlsxOku } = require('../xlsxOku');
 const { sayiOku } = require('../ilacBilgi');
 const { yerelSimdi } = require('../zaman');
 const { fiyatHareketiYaz } = require('./ilacBilgi');
+const { sadeBarkod } = require('../faturaEslesme');
 
 const router = express.Router();
 const yonetici = requireRole('admin', 'eczaci');
@@ -165,11 +166,14 @@ router.post('/yukle', yonetici, express.raw({ type: 'application/octet-stream', 
   const barkodla = db.prepare('SELECT id FROM ilaclar WHERE barkod = ?');
   const tarih = yerelSimdi().toISOString().slice(0, 10);
   const alanlar = ['depocu_fiyati', 'kamu_fiyati', 'imalatci_fiyati', 'psf'];
+  const listeFiyati = db.prepare(`INSERT INTO liste_fiyatlari (barkod, psf, tarih) VALUES (?, ?, ?)
+    ON CONFLICT(barkod) DO UPDATE SET psf = excluded.psf, tarih = excluded.tarih`);
   let eslesen = 0;
   let degisen = 0;
   db.exec('BEGIN IMMEDIATE');
   try {
     for (const k of c.kayitlar) {
+      if (k.psf > 0 && k.psf <= 1e7) listeFiyati.run(sadeBarkod(k.barkod), k.psf, tarih);
       const ilac = barkodla.get(k.barkod);
       if (!ilac) continue;
       eslesen++;

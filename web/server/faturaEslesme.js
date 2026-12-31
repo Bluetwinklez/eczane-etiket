@@ -300,6 +300,29 @@ function adCeliskisi(satirAdi, urunAdi) {
   ].filter(([, celisir]) => celisir).map(([alan]) => alan);
 }
 
+// Katalogda olmayan satırı resmî ilaç listesinde arar. kesin: ad, doz, form ve kutu içeriği tutan TEK ürün; ekranda kendiliğinden
+// yalnız o yazılır. Diğerleri seçilsin diye sıralanır: yanlış barkod yanlış ürünü stoğa sokar.
+function resmiListedeBul(satirAdi, liste) {
+  const a = adParcalari(satirAdi);
+  const [marka] = [...a.ham].sort((x, y) => y.length - x.length);
+  const ilk = a.sozcukler[0] || marka;
+  if (!ilk) return { kesin: null, adaylar: [] };
+  const ozellik = urunOzellikleri(adDuzelt(satirAdi));
+  const adaylar = [];
+  for (const t of liste) {
+    if (!trFold(t.ad).includes(ilk) || adCeliskisi(satirAdi, t.ad).length || adCeliskisi(t.ad, satirAdi).length) continue;
+    const b = adParcalari(t.ad);
+    const u = uyum(ozellik, urunOzellikleri(adDuzelt(t.ad)));
+    const olcu = u.doz === 'ayni' && u.ambalaj === 'ayni';
+    const tam = olcu && [...new Set([...a.sozcukler, ...b.sozcukler])].every((s) => a.sozcukler.includes(s) && b.sozcukler.includes(s));
+    adaylar.push({ t, tam, olcu, puan: (tam ? 4 : 0) + (u.doz === 'ayni' ? 2 : 0) + (u.ambalaj === 'ayni' ? 1 : 0) + benzerlik(a, b) });
+  }
+  adaylar.sort((x, y) => y.puan - x.puan || x.t.ad.localeCompare(y.t.ad, 'tr'));
+  // Aynı doz ve kutuda ikinci bir barkod varsa (ör. ithal olanı) hangisinin geldiğini yalnız kutu söyler
+  const ayniOlcu = adaylar.filter((x) => x.olcu);
+  return { kesin: ayniOlcu.length === 1 && ayniOlcu[0].tam ? ayniOlcu[0].t : null, adaylar: adaylar.slice(0, 8).map((x) => x.t) };
+}
+
 // Kullanıcının "doğru" dediği barkod + ad çifti tedarikçinin eşleşme hafızasında ayrı anahtarla durur; oradan silinirse yeniden sorulur
 const sadeBarkod = (b) => String(b ?? '').trim().replace(/^0(?=\d{13}$)/, '');
 const onayAnahtari = (k) => `b:${sadeBarkod(k.barkod)}|${katla(k.urun_adi).slice(0, 300)}`;
@@ -637,7 +660,7 @@ function sablonKaldir(subeId, id) {
 }
 
 module.exports = {
-  katla, tedarikciAnahtari, urunAnahtarlari, urunOzellikleri, uyum, adBenziyor, adCeliskisi, adBarkodCeliskileri, adOnaylariniYaz, barkodlaBul,
+  katla, tedarikciAnahtari, urunAnahtarlari, urunOzellikleri, uyum, adBenziyor, adCeliskisi, adBarkodCeliskileri, adOnaylariniYaz, barkodlaBul, resmiListedeBul, sadeBarkod,
   hafizadanEslestir, hafizayaYaz, hafizaListele, hafizaGecmisi, hafizaDuzelt, hafizaSil, gecmisiGeriAl,
   satirAdaylari, sablonImzasi, sablonKarsilastir, sablonuDogrula, sablonListele, sablonKaldir
 };

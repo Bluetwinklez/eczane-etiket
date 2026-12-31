@@ -4084,13 +4084,13 @@ window.EczamEklenti = (M) => {
     sayfalarCiz();
     gonderimCiz();
     depolamaDurumu();
-    // Şubede kalıcı yapay zekâ izni açıksa belge başına kutu gösterilmez; kişisel bilgiler maskelenerek gönderilir
+    // Şubede kalıcı yapay zekâ izni açıksa belge başına kutu gösterilmez; kişisel bilgiler "olduğu gibi gönder" kapalıysa maskelenir
     get('/api/faturalar/yz-izni').then((d) => {
       if (!ekranEtkin() || !d?.yapay_zeka || !d?.kalici_izin?.acik || $('#ft-yz-kalici')) return;
       disOkuma.checked = false;
       const etiket = disOkuma.closest('label');
       etiket.style.display = 'none';
-      etiket.insertAdjacentHTML('afterend', '<div class="satir" id="ft-yz-kalici"><div class="ad">Yapay zekâ ile oku<small>Yapay zekâ ile okuma: kalıcı izin açık (kişisel bilgiler maskelenerek gönderilir)</small></div></div>');
+      etiket.insertAdjacentHTML('afterend', `<div class="satir" id="ft-yz-kalici"><div class="ad">Yapay zekâ ile oku<small>Yapay zekâ ile okuma: kalıcı izin açık (${d.kalici_izin.dogrudan ? 'fotoğraf olduğu gibi gönderilir' : 'kişisel bilgiler maskelenerek gönderilir'})</small></div></div>`);
     }).catch(() => {});
 
     const kutu = $('#ft-son');

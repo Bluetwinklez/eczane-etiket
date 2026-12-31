@@ -561,3 +561,8 @@ body:has(#content .satis-ekran) .eslesme-bildirim { position: fixed; top: calc(v
   .alt-cubuk { gap: 2px; }
   .alt-cubuk a, .alt-cubuk button, .alt-cubuk a.aktif { width: 44px; height: 44px; }
 }
+
+/* Telefonda dokunma hedefi */
+@media screen and (max-width: 767px) {
+  .fa-satir-goster { min-height: 44px; padding-block: 11px; }
+}
