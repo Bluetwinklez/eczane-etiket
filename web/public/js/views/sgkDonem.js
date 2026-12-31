@@ -58,7 +58,7 @@
             <h3>${t('Reçeteler ve uyarılar')}</h3>
             ${v.receteler.length ? `<div class="tablo-kaydir"><table><thead><tr><th>${t('Reçete no')}</th><th>${t('Alım tarihi')}</th><th>${t('Ödenecek')}</th><th>${t('İcmal durumu')}</th><th>${t('Uyarılar')}</th></tr></thead>
               <tbody>${v.receteler.map((r) => `<tr><td>${r.satis_id ? `<button type="button" class="secondary" data-satis="${r.satis_id}">${UI.esc(r.recete_no)}</button>` : UI.esc(r.recete_no)}</td>
-                <td>${UI.esc(r.alim_tarihi || '—')}</td><td>${UI.tl(r.odenecek)}</td>
+                <td>${r.alim_tarihi ? UI.esc(UI.tarih(r.alim_tarihi)) : '—'}</td><td>${UI.tl(r.odenecek)}</td>
                 <td>${r.dahil ? t('İcmale dahil') : r.nedenler.map(t).join(' · ')}</td>
                 <td>${v.uyarilar.filter((u) => u.recete_id === r.id).map((u) => t(u.metin)).join(' · ') || '—'}</td></tr>`).join('')}</tbody>
               </table></div>` : `<p class="empty-state">${t('Bu dönemde Medula reçetesi yok')}</p>`}`;

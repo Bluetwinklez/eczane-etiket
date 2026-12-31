@@ -374,6 +374,12 @@
     const tbody = container.querySelector('#rapor-tbody');
     if (!guncelMi() || !tbody?.isConnected) return null;
     const rows = sayfa ? veri.satirlar : veri;
+    // Tarih kutuları bilgisayarın diline göre yazar; gösterilen dönem programın biçimiyle de yazılır
+    const aralik = container.querySelector('#rapor-aralik');
+    const bas = param.get('baslangic');
+    const bit = param.get('bitis');
+    aralik.hidden = !bas && !bit;
+    aralik.textContent = aralik.hidden ? '' : WebDil.t('Gösterilen dönem: {ilk} – {son}', { ilk: bas ? UI.tarih(bas) : '…', son: bit ? UI.tarih(bit) : '…' });
     container.querySelector('#rapor-thead').innerHTML =
       '<tr>' + tanim.kolonlar.map((k) => `<th${k.tl ? ' class="num"' : ''}>${k.baslik}</th>`).join('') + '</tr>';
 
@@ -473,6 +479,7 @@
           </div>
           <div id="rapor-alis-ozeti" hidden></div>
           <p id="rapor-aciklama" class="form-ipucu" hidden style="margin:6px 0 10px"></p>
+          <p id="rapor-aralik" class="form-ipucu" hidden style="margin:6px 0 10px"></p>
           <table id="rapor-tablo">
             <thead id="rapor-thead"></thead>
             <tbody id="rapor-tbody"></tbody>
@@ -511,6 +518,7 @@
           aciklamaEl.hidden = Boolean(ozelRapor) || !aciklama;
         }
         tabloEl.hidden = Boolean(ozelRapor);
+        container.querySelector('#rapor-aralik').hidden = true;
         gorBtn.hidden = Boolean(ozelRapor);
         csvBtn.hidden = Boolean(ozelRapor);
         pdfBtn.hidden = Boolean(ozelRapor);

@@ -86,7 +86,7 @@ for (const senaryo of [
       return;
     }
     await page.locator('#ft-gonder').tap();
-    await expect(page.locator('#ft-gonderim-durum')).toContainText(`Fatura #${id} web panele gönderildi`);
+    await expect(page.locator('#ft-gonderim-durum')).toContainText(`Fatura #${id} bilgisayara gönderildi`);
     await expect(uyari).toBeHidden();
     await expect(page.locator('#ft-sayfalar img')).toHaveCount(0);
     await expect(page.locator('#ft-gonder')).toBeDisabled();
@@ -2285,7 +2285,7 @@ test('iPhone Fatura Tara yerel OCR sürerken Özet ekranına gidip dönülünce 
   expect(istek.headers()['idempotency-key']).toBeTruthy();
 
   await expect(page.locator('#ft-sayfalar img')).toHaveCount(0);
-  await expect(page.locator('#ft-gonderim-durum')).toContainText('web panele gönderildi');
+  await expect(page.locator('#ft-gonderim-durum')).toContainText('bilgisayara gönderildi');
   await expect(page.locator('#ft-gonder')).toBeDisabled();
   await expect(page.locator('#ft-gonder')).toHaveText('Gönder');
   await expect(page.locator('#ft-son')).toContainText(faturaNo);

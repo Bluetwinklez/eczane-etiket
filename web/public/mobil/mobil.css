@@ -378,7 +378,7 @@ body.ai-zemin { background: var(--zemin-duz); }
 /* Yükleme: 300 ms sonra listenin biçiminde gri satırlar; yazı yalnız ekran okuyucuya */
 .yukleniyor:has(> i) { padding: 0 16px; border-radius: var(--yaricap); background: var(--beyaz); box-shadow: var(--golge); animation: solar var(--normal) linear 300ms backwards; }
 .kart > .yukleniyor:has(> i) { padding: 0; box-shadow: none; }
-.yukleniyor > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.yukleniyor > span, .gizli-yazi { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .yukleniyor > i { display: block; height: 68px; border-top: 1px solid var(--ince); background: linear-gradient(var(--dolgu), var(--dolgu)) 0 18px / 55% 12px no-repeat, linear-gradient(var(--dolgu), var(--dolgu)) 0 40px / 34% 10px no-repeat, linear-gradient(var(--dolgu), var(--dolgu)) 100% 26px / 64px 12px no-repeat; }
 .yukleniyor > i:nth-of-type(1) { border-top: 0; }
 /* Değişen satır kısa süre belirginleşir; liste yerinden oynamaz */

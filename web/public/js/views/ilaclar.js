@@ -32,14 +32,14 @@
       ilac.miadi_dolmus ? '<span class="badge danger">Miadı dolmuş</span>' : '',
       ilac.miadi_yaklasan ? '<span class="badge warn">Miadı yakın</span>' : ''
     ].filter(Boolean).join(' ') || '<span class="badge ok">Normal</span>';
-    // Sik kullanilan iki islem satirda durur; digerleri "Diğer" menusunde (satir kalabalik olmasin)
+    // Sik kullanilan iki islem satirda durur; digerleri "Ürün işlemleri" menusunde (satir kalabalik olmasin)
     const yazma = yazmaYetkisiVar(ctx);
     const aksiyonlar = `
         <button class="secondary" data-action="kart" data-id="${ilac.id}">Kart</button>
         ${yazma ? `<button class="secondary" data-action="stok-ekle" data-id="${ilac.id}">${WebDil.t('Stok ekle')}</button>
         <button class="secondary" data-action="duzenle" data-id="${ilac.id}">Düzenle</button>` : ''}
         <details class="satir-menu">
-          <summary class="dugme secondary" aria-label="${UI.esc(ilac.ad)}: diğer işlemler">Diğer ▾</summary>
+          <summary class="dugme secondary" aria-label="${UI.esc(ilac.ad)}: ürün işlemleri">Ürün işlemleri ▾</summary>
           <div class="satir-menu-liste" role="menu">
             <button class="secondary" role="menuitem" data-action="partiler" data-id="${ilac.id}">Partiler</button>
             <button class="secondary" role="menuitem" data-action="fiyat-gecmisi" data-id="${ilac.id}">Fiyat Geçmişi</button>
@@ -509,7 +509,7 @@
             ${STOK_FILTRELERI.map(([deger, ad, , ton]) => `<button type="button" class="secondary stok-hap" data-stok-filtre="${deger}" data-ton="${ton}"
               aria-pressed="${stokFiltre === deger}">${ad} <span class="stok-sayac">—</span></button>`).join('')}
           </div>
-          ${yazma ? `<details class="satir-menu islem-menu" id="stok-diger" data-kaydirirken-konumla><summary>Diğer işlemler</summary><div class="satir-menu-liste">
+          ${yazma ? `<details class="satir-menu islem-menu" id="stok-diger" data-kaydirirken-konumla><summary>Liste işlemleri</summary><div class="satir-menu-liste">
             <a class="dugme secondary" href="#stok">Stok Hareketleri</a>
             <button type="button" class="secondary" id="toplu-fiyat-btn">Toplu Fiyat</button>
             <button type="button" class="secondary" id="ice-aktar-btn">CSV İçe Aktar</button>

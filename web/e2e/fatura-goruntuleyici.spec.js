@@ -134,7 +134,7 @@ test('fatura listesi ve kalem detayı yan yana; seçim ve durum çipi ilgili fat
   const liste = page.locator('#fa-liste-kart');
   const detay = page.locator('#fa-secili-detay');
   await expect(liste.locator('tbody tr')).toHaveCount(2);
-  const ilkFatura = liste.getByRole('button', { name: /DENEME-ONAYLI/ });
+  const ilkFatura = liste.locator('.fa-fatura-sec', { hasText: 'DENEME-ONAYLI' });
   await ilkFatura.focus();
   // Enter faturayı, boşluk yan paneli açar
   await page.keyboard.press('Space');

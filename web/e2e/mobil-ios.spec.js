@@ -61,7 +61,7 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 320, height: 568 }
       await expect(page.locator('#ft-sayfalar img')).toHaveCount(1);
       expect(await page.evaluate(() => globalThis.document.documentElement.scrollWidth - globalThis.innerWidth)).toBeLessThanOrEqual(1);
       await page.locator('#ft-gonder').tap();
-      await expect(page.locator('#ft-gonderim-durum')).toContainText('Fatura #3 web panele gönderildi');
+      await expect(page.locator('#ft-gonderim-durum')).toContainText('Fatura #3 bilgisayara gönderildi');
       await expect(page.locator('#ft-son')).toContainText('Mükerrer belge');
       await expect(page.locator('#ft-son')).not.toContainText('Okunamadı');
       await expect(hata).toBeHidden();

@@ -11,9 +11,10 @@ const PLAN_KATEGORILER = [
   ['anasayfa', 'Ana Sayfa', ['anasayfa']],
   ['satis', 'Satış', ['satis', 'kasa-kapanisi', 'veresiye', 'iadeler', 'recete-oku', 'recete-kontrol', 'kampanyalar', 'hediye-cekleri', 'ozel-sigorta']],
   ['stok', 'Stok', ['ilaclar', 'stok', 'sayim', 'stok-analizi', 'etiketler', 'zam-gunu', 'transferler', 'kalite', 'ilac-karti', 'gezgin', 'karsilastir']],
-  ['alis', 'Alış', ['faturalar', 'mal-kabul', 'siparisler', 'tedarikciler', 'depo-iade', 'alis-kokpiti']],
+  ['alis', 'Alış', ['siparisler', 'tedarikciler', 'depo-iade']],
   ['hastalar', 'Hastalar', ['musteriler', 'hatirlatmalar', 'hasta-takip', 'istekler', 'emanetler', 'etkilesimler', 'ilac-tespit', 'hesaplamalar', 'sut', 'bildirimler']],
-  ['para', 'Para', ['muhasebe', 'giderler', 'banka-mutabakati', 'cek-senet', 'e-arsiv', 'sgk-mali', 'sgk-donem', 'raporlar', 'analiz']],
+  ['fatura', 'Fatura', ['faturalar', 'mal-kabul', 'alis-kokpiti', 'e-arsiv']],
+  ['para', 'Para', ['muhasebe', 'giderler', 'banka-mutabakati', 'cek-senet', 'sgk-mali', 'sgk-donem', 'raporlar', 'analiz']],
   ['yonetim', 'Yönetim', ['sistem', 'kullanicilar', 'subeler', 'yedekleme', 'veri-tasima', 'islem-kaydi', 'telefon-bagla', 'kamu-baglanti', 'its', 'uts', 'gorevler', 'vardiya', 'nobetler', 'destek']]
 ];
 
@@ -32,7 +33,7 @@ function appOrtami(depo = new Map()) {
     '[data-sekme-sayac="ilaclar"]': {},
     '[data-sekme-sayac="faturalar"]': {},
     '[data-kategori-sayac="stok"]': {},
-    '[data-kategori-sayac="alis"]': {}
+    '[data-kategori-sayac="fatura"]': {}
   };
   const byId = {
     'nav-kategoriler': katNav,
@@ -104,7 +105,10 @@ test('tek sayfalı kategoride (Ana Sayfa) 2. satır gizlidir; çok sayfalıda ç
   api.altCiz('alis');
   assert.equal(nav.hidden, false);
   const alisKeys = Array.from(nav.innerHTML.matchAll(/data-key="([^"]+)"/g), ([, k]) => k);
-  assert.deepEqual(alisKeys, ['faturalar', 'mal-kabul', 'siparisler', 'tedarikciler', 'depo-iade', 'alis-kokpiti']);
+  assert.deepEqual(alisKeys, ['siparisler', 'tedarikciler', 'depo-iade']);
+  api.altCiz('fatura');
+  const faturaKeys = Array.from(nav.innerHTML.matchAll(/data-key="([^"]+)"/g), ([, k]) => k);
+  assert.deepEqual(faturaKeys, ['faturalar', 'mal-kabul', 'alis-kokpiti', 'e-arsiv']);
 });
 
 test('sabitlenen sayfalar 2. satırın başında ve tekrarsız görünür', () => {
@@ -158,7 +162,7 @@ test('sayaçlar hem kategori sekmesine hem 2. satıra yansır', () => {
   });
   assert.equal(sayacElemanlari['[data-kategori-sayac="stok"]'].textContent, '5');
   assert.equal(sayacElemanlari['[data-sekme-sayac="ilaclar"]'].textContent, '5');
-  assert.equal(sayacElemanlari['[data-kategori-sayac="alis"]'].textContent, '6');
+  assert.equal(sayacElemanlari['[data-kategori-sayac="fatura"]'].textContent, '6');
   assert.equal(sayacElemanlari['[data-sekme-sayac="faturalar"]'].textContent, '6');
 });
 

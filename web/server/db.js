@@ -25,7 +25,7 @@ const db = new Proxy(baseDb, { get(target, key) {
 
 // Sema surumu: tablo, sutun, dizin, gorunum, tetikleyici veya baslangic verisi degistiginde artirilir.
 // Mevcut veritabani ayni surumdeyse her acilista yuzlerce DDL ve tablo taramasi tekrarlanmaz.
-const SEMA_SURUMU = 45;
+const SEMA_SURUMU = 46;
 // WAL dosyası denetim noktasından sonra en çok 16 MiB'a kısaltılır (yalnız dosya veritabanında).
 if (dbPath !== ':memory:') baseDb.exec('PRAGMA journal_size_limit = 16777216');
 
@@ -770,6 +770,9 @@ sutunEkleGerekirse('tedarikciler', 'vergi_no', 'TEXT');
 // Kasadan yapılan depo ödemesinin kasa çıkışı (SEMA_SURUMU 39): ödeme geri alınınca çıkış da geri alınır
 sutunEkleGerekirse('kasa_hareketleri', 'tedarikci_hareket_id', 'INTEGER REFERENCES tedarikci_hareketleri(id) ON DELETE SET NULL');
 db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_kasa_tedarikci_hareketi ON kasa_hareketleri(tedarikci_hareket_id) WHERE tedarikci_hareket_id IS NOT NULL');
+// "Kasadan ödendi" denen giderin kasa çıkışı (SEMA_SURUMU 46): gider düzeltilir ya da silinirken çıkış da değişir
+sutunEkleGerekirse('kasa_hareketleri', 'gider_id', 'INTEGER REFERENCES giderler(id) ON DELETE SET NULL');
+db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_kasa_gider ON kasa_hareketleri(gider_id) WHERE gider_id IS NOT NULL');
 sutunEkleGerekirse('kasa_kapanislari', 'kasa_giris_sistem', 'REAL NOT NULL DEFAULT 0');
 sutunEkleGerekirse('kasa_kapanislari', 'kasa_cikis_sistem', 'REAL NOT NULL DEFAULT 0');
 // Kapanıştan sonraki işlemler (SEMA_SURUMU 36): kapanış anındaki son kayıt kimlikleri (NULL = eski kapanış, saat
@@ -1521,6 +1524,12 @@ db.exec(`
     temel_ilac INTEGER NOT NULL DEFAULT 0
   );
   CREATE INDEX IF NOT EXISTS idx_titck_atc ON titck_ilaclar (atc_kodu);
+  -- Yuklenen fiyat listesindeki butun PSF'ler (SEMA_SURUMU 46): katalogda olmayan urun acilirken satis fiyati buradan gelir
+  CREATE TABLE IF NOT EXISTS liste_fiyatlari (
+    barkod TEXT PRIMARY KEY,
+    psf REAL NOT NULL,
+    tarih TEXT NOT NULL
+  );
 `);
 // Hasta takibi: raporlu ilac (rapor bitis uyarisi) ve musteri olcumleri (tansiyon, seker...)
 db.exec(`

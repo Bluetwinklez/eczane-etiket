@@ -26,12 +26,12 @@ const MASAUSTU_BOYUTLARI = [
   [768, 1024]
 ];
 
-test('masaüstü boyutlarında sol menü yok, 7 kategori görünür ve yatay taşma oluşmaz', async ({ page, eczam }) => {
+test('masaüstü boyutlarında sol menü yok, 8 kategori görünür ve yatay taşma oluşmaz', async ({ page, eczam }) => {
   await girisYap(page.request, eczam);
   for (const [en, boy] of MASAUSTU_BOYUTLARI) {
     await page.setViewportSize({ width: en, height: boy });
     await page.goto(eczam.base + '/#anasayfa');
-    await expect(page.locator('#nav-kategoriler > a')).toHaveCount(7);
+    await expect(page.locator('#nav-kategoriler > a')).toHaveCount(8);
     await expect(page.locator('aside.sidebar')).toHaveCount(0);
     await expect(page.locator('#kenar-btn')).toHaveCount(0);
     await expect(page.locator('#nav')).toBeHidden();
@@ -74,8 +74,9 @@ test('her kategori sekmesi ilk sayfasını açar ve aria-current işaretini doğ
     ['anasayfa', 'anasayfa', true],
     ['satis', 'satis', false],
     ['stok', 'ilaclar', false],
-    ['alis', 'faturalar', false],
+    ['alis', 'siparisler', false],
     ['hastalar', 'musteriler', false],
+    ['fatura', 'faturalar', false],
     ['para', 'muhasebe', false],
     ['yonetim', 'sistem', false]
   ];
@@ -135,7 +136,7 @@ test('klavye ok tuşları kategori ve sayfa sekmeleri arasında odak taşır', a
   await page.keyboard.press('Home');
   await expect(ilkKat).toBeFocused();
 
-  await page.locator('#nav-kategoriler a[data-kategori="alis"]').click();
+  await page.locator('#nav-kategoriler a[data-kategori="fatura"]').click();
   const ilkSayfa = page.locator('#nav a[data-key="faturalar"]');
   await expect(ilkSayfa).toHaveAttribute('aria-current', 'page');
   await ilkSayfa.focus();
@@ -145,7 +146,7 @@ test('klavye ok tuşları kategori ve sayfa sekmeleri arasında odak taşır', a
   await expect(ilkSayfa).toBeFocused();
 });
 
-test('telefon (390x844): alt çubuk kalır, menü tam ekran 7 kategoride açılır ve Türkçe arar', async ({ page, eczam }) => {
+test('telefon (390x844): alt çubuk kalır, menü tam ekran 8 kategoride açılır ve Türkçe arar', async ({ page, eczam }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await girisYap(page.request, eczam);
   await page.goto(eczam.base + '/#anasayfa');
@@ -156,7 +157,7 @@ test('telefon (390x844): alt çubuk kalır, menü tam ekran 7 kategoride açıl�
 
   const tamMenu = page.locator('#tam-menu');
   await expect(tamMenu).toBeVisible();
-  await expect(tamMenu.locator('section[data-tam-kategori]')).toHaveCount(7);
+  await expect(tamMenu.locator('section[data-tam-kategori]')).toHaveCount(8);
   await expect(page.locator('#tam-menu-ara')).toBeFocused();
 
   await page.locator('#tam-menu-ara').fill('alis faturalari');
@@ -178,9 +179,12 @@ test('yeni sürüm düğmesi çıkınca üst çubuk hiçbir genişlikte yana ta�
   await page.goto(eczam.base + '/#anasayfa');
   const rozet = page.getByRole('button', { name: 'Yeni sürüm', exact: true });
   await expect(rozet).toBeVisible({ timeout: 15000 });
-  for (const width of [360, 375, 390, 430, 600, 767, 768, 820, 960, 1024, 1120, 1200, 1366]) {
+  for (const width of [360, 375, 390, 430, 600, 767, 768, 799, 800, 820, 960, 1024, 1120, 1121, 1179, 1180, 1199, 1200, 1279, 1280, 1359, 1360, 1366, 1440, 1479, 1480, 1535, 1536, 1600, 1759, 1760, 1920]) {
     await page.setViewportSize({ width, height: 780 });
     await expect(rozet).toBeVisible();
+    // En geniş hal: iki sekmede de sayaç dolu, düğme de boş kare değil
+    await page.locator('[data-kategori-sayac]').evaluateAll((l) => l.forEach((s) => { s.hidden = false; s.textContent = '99+'; }));
+    expect(await rozet.evaluate((d) => [...d.children].some((c) => c.getBoundingClientRect().width > 4)), width + ' px düğme içi').toBe(true);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), width + ' px sayfa').toBeLessThanOrEqual(0);
     expect(await page.evaluate(() => Math.round(document.querySelector('.ust-sag').getBoundingClientRect().right - window.innerWidth)), width + ' px üst çubuk').toBeLessThanOrEqual(0);
   }

@@ -47,7 +47,7 @@ test('İngilizce görünümde sayılı program yazıları Türkçe kalmaz; ürü
     await expect.poll(() => page.locator('#content').evaluate((e) => e.innerText.length)).toBeGreaterThan(50);
     await page.evaluate(() => new Promise((coz) => { setTimeout(coz, 400); }));
     // Ürün adı kullanıcı verisidir: çıkarıldıktan sonra kalan program yazısı denetlenir
-    for (const m of await page.evaluate(topla, TURKCE)) if (m !== urun && m !== `${urun}: more actions`) bulunan.push(`${ekran}: ${m}`);
+    for (const m of await page.evaluate(topla, TURKCE)) if (m !== urun && m !== `${urun}: product actions`) bulunan.push(`${ekran}: ${m}`);
     if (ekran === 'ilaclar') await expect(page.locator('#content')).toContainText(urun);
   }
   expect([...new Set(bulunan)], [...new Set(bulunan)].join('\n')).toEqual([]);

@@ -30,7 +30,7 @@
         hata.textContent = bilgi.kod === 'kota'
           ? 'Cihazda yeterli depolama alanı yok. Yer açıp yeniden deneyin.'
           : 'OCR dosyaları indirilemedi. Bağlantıyı kontrol edip yeniden deneyin.';
-      } else durum.textContent = 'Yerel OCR dosyalarını bağlantı varken bu telefona indirin. Güncellemeden sonra yeniden hazırlayın.';
+      } else durum.textContent = 'Bu cihazda metin okuma dosyalarını bağlantı varken indirin. Güncellemeden sonra yeniden hazırlayın.';
     }
     async function calisanaBaglan() {
       const sw = navigator.serviceWorker;

@@ -990,6 +990,8 @@
     const kisi = oturum.kullanici;
     return () => no === ekranNo && hash === location.hash && kisi === oturum.kullanici && (!yukleme || yukleme.isConnected);
   }
+  // YYYY-AA-GG gün yazısı GG.AA.YYYY olarak gösterilir; saklanan değer değişmez
+  const gunYaz = (t) => (t ? String(t).slice(0, 10).split('-').reverse().join('.') : '—');
   const karekodMenuAcik = yerel('eczam:karekod-menu', true) !== false;
   const SEKMELER = [
     { k: 'ozet', ad: 'Ana Sayfa', ikon: 'ev' },
@@ -1035,18 +1037,19 @@
     if (!document.hidden && oturum.kullanici) rozetTazele();
   });
   // Ozet ekranindaki islemler, sik kullanilan once (yetkili: yalnizca yonetici/eczaci). Ilk 7'si gorunur, gerisi "Tümü" ile acilir.
+  // Günlük kasa işleri (günün kasası, iade, gün sonu) ilk sıradadır: "Tümü"ne basmadan açılır.
   // Yeni satis (#/hizli-satis) ve satis grafigi (#/satis) ayni ekranda kendi yerinde oldugu icin listede yok.
   const HIZLI_ISLEMLER = [
     { k: 'fatura-tara', ad: 'Fatura tara', ikon: 'fatura', yetkili: true },
-    { k: 'musteriler', ad: 'Müşteriler', ikon: 'kisi' },
-    { k: 'raf-sayim', ad: 'Raf sayımı', ikon: 'raf' },
-    { k: 'gorevler', ad: 'Görevler', ikon: 'liste' },
-    { k: 'siparisler', ad: 'Siparişler', ikon: 'siparis', yetkili: true },
-    { k: 'mal-kabul', ad: 'Mal kabul', ikon: 'kamyon', yetkili: true },
     { k: 'kasa', ad: 'Günün kasası', ikon: 'kasa' },
-    { k: 'hatirlatma', ad: 'Hatırlatma', ikon: 'zil' },
     { k: 'iade', ad: 'İade', ikon: 'iade', yetkili: true },
     { k: 'gun-sonu', ad: 'Gün sonu', ikon: 'grafik', yetkili: true },
+    { k: 'musteriler', ad: 'Müşteriler', ikon: 'kisi' },
+    { k: 'mal-kabul', ad: 'Mal kabul', ikon: 'kamyon', yetkili: true },
+    { k: 'siparisler', ad: 'Siparişler', ikon: 'siparis', yetkili: true },
+    { k: 'raf-sayim', ad: 'Raf sayımı', ikon: 'raf' },
+    { k: 'gorevler', ad: 'Görevler', ikon: 'liste' },
+    { k: 'hatirlatma', ad: 'Hatırlatma', ikon: 'zil' },
     { k: 'muhasebe', ad: 'Muhasebe', ikon: 'hesap', yetkili: true },
     { k: 'depo-cari', ad: 'Depo cari', ikon: 'hesap', yetkili: true },
     { k: 'oneri', ad: 'Öneriler', ikon: 'ampul' }
@@ -1074,7 +1077,11 @@
     });
     document.querySelectorAll('.zil, #alt-gezinme [data-sekme=bildirim]').forEach((a) => {
       a.querySelector('.sayi')?.remove();
-      if (bildirimSayisi) a.insertAdjacentHTML('beforeend', `<b class="sayi">${bildirimSayisi > 99 ? '99+' : bildirimSayisi}</b>`);
+      const ad = a.matches('.zil') ? 'Bildirimler' : 'Bildirim';
+      const sayi = bildirimSayisi > 99 ? '99+' : bildirimSayisi;
+      // Görünen sayı okunan adda da geçer
+      a.setAttribute('aria-label', sayi ? `${ad}, ${sayi} yeni` : ad);
+      if (sayi) a.insertAdjacentHTML('beforeend', `<b class="sayi">${sayi}</b>`);
     });
     // Zemin etkin sekmenin içine taşınır: yer ölçmeye gerek kalmaz
     const gosterge = gezinme.querySelector('.gosterge');
@@ -1175,7 +1182,8 @@
     // Alttaki ana düğme şeridi: sınıfla bilinir, her değişiklikte bütün sayfa taranmaz
     const seritli = icerik.includes('class="alt-eylem');
     const kisi = oturum.kullanici || {};
-    const avatar = `<a class="yuvarlak avatar" href="#/profil" aria-label="Profil">${esc(baslar(kisi.ad_soyad))}</a>`;
+    // Profil düğmelerinde aria-label yok: görünen harfler ve ad okunan adda kalır
+    const avatar = `<a class="yuvarlak avatar" href="#/profil"><span class="gizli-yazi">Profil </span>${esc(baslar(kisi.ad_soyad))}</a>`;
     uyg.innerHTML = `
       ${
         karekod
@@ -1183,7 +1191,7 @@
              <span id="km-baglanti" role="status"></span>${faturaSekmesiVar() ? zilDugmesi() : ''}</header>`
           : selam
           ? `<header class="ust-bar selam-bar">
-        <a class="selam" href="#/profil" aria-label="Profil"><span class="yuvarlak avatar">${esc(baslar(kisi.ad_soyad))}</span><span><small>${selamMetni()}</small><b>${esc(kisi.ad_soyad || '')}</b></span></a>
+        <a class="selam" href="#/profil"><span class="gizli-yazi">Profil </span><span class="yuvarlak avatar">${esc(baslar(kisi.ad_soyad))}</span><span><small>${selamMetni()}</small><b>${esc(kisi.ad_soyad || '')}</b></span></a>
         ${faturaSekmesiVar() ? zilDugmesi() : ''}
       </header>`
           : `<header class="ust-bar${geri ? '' : ' ana-baslik'}">
@@ -1855,7 +1863,7 @@
       if (!ayrintilar.isConnected || !partiler.length) return;
       ayrintilar.insertAdjacentHTML('beforeend', `<h3>Partiler</h3>${partiler
         .filter((p) => p.miktar == null || p.miktar > 0)
-        .map((p) => `<div class="satir"><div class="ad">${esc(p.parti_no || 'Partisiz')}<small>SKT ${esc(p.skt || '—')}</small></div><span class="rozet">${p.miktar == null ? 'Sayım sürüyor' : `${p.miktar} adet`}</span></div>`).join('')}`);
+        .map((p) => `<div class="satir"><div class="ad">${esc(p.parti_no || 'Partisiz')}<small>SKT ${esc(gunYaz(p.skt))}</small></div><span class="rozet">${p.miktar == null ? 'Sayım sürüyor' : `${p.miktar} adet`}</span></div>`).join('')}`);
     }).catch(() => {});
     if (ilac.etken_madde) {
       get(`/api/ilaclar/${ilac.id}/muadiller`).then((muadil) => {
@@ -2323,7 +2331,7 @@
         }
         if (islem && ek?.karekod) {
           sayfaAc(`<h2>${esc(ilac.ad)}</h2><div class="satir"><div class="ad">Stok <b>${esc(stokYazisi(ilac))}</b>
-            <small>Parti ${esc(ek.karekod.parti_no || '—')} · SKT ${esc(ek.karekod.skt || '—')}</small></div></div>${ek.geri_cagirma ? '<div class="hata-kutu" role="alert">Bu parti geri çağrıldı. Satılamaz, kutuyu ayırın!</div>' : ''}`);
+            <small>Parti ${esc(ek.karekod.parti_no || '—')} · SKT ${esc(gunYaz(ek.karekod.skt))}</small></div></div>${ek.geri_cagirma ? '<div class="hata-kutu" role="alert">Bu parti geri çağrıldı. Satılamaz, kutuyu ayırın!</div>' : ''}`);
         } else urunKarti(ilac, ek);
       } catch (e) {
         toast(e.message);

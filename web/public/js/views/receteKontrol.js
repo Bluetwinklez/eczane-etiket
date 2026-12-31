@@ -223,7 +223,7 @@
       .join('');
     w.document.write(`<!doctype html><html lang="tr"><head><meta charset="utf-8"><title>Reçete ${esc(r.recete_no || r.id)}</title><link rel="stylesheet" href="${new URL('css/rehber-yazdir.css', location.href).href}"></head><body>
       <h1>Reçete kontrolü ${esc(r.recete_no || '#' + r.id)}</h1>
-      <p><b>Sonuç: ${r.sonuc ? SONUC[r.sonuc].ad : 'Bekliyor'}</b>${r.recete_tarihi ? ' · Reçete tarihi: ' + esc(r.recete_tarihi) : ''}${r.tanilar.length ? ' · Tanılar: ' + esc(r.tanilar.join(', ')) : ''}</p>
+      <p><b>Sonuç: ${r.sonuc ? SONUC[r.sonuc].ad : 'Bekliyor'}</b>${r.recete_tarihi ? ' · Reçete tarihi: ' + esc(UI.tarih(r.recete_tarihi)) : ''}${r.tanilar.length ? ' · Tanılar: ' + esc(r.tanilar.join(', ')) : ''}</p>
       ${r.recete_nedenleri.map((n) => `<p>${esc(n.metin)}</p>`).join('')}
       <table border="1" cellpadding="4" cellspacing="0"><thead><tr><th>İlaç</th><th>Sonuç</th><th>Neden</th></tr></thead><tbody>${satirlar}</tbody></table>
       ${r.notlar.length ? `<h3>Notlar</h3><ul>${r.notlar.map((n) => `<li>${esc(n.metin)} — ${esc(n.yazan || '')}</li>`).join('')}</ul>` : ''}

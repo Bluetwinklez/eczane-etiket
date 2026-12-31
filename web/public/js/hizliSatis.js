@@ -73,6 +73,8 @@
   const toplamYaz = (tutar) => {
     gorunenToplam = tutar;
     if ($('#hs-toplam')) $('#hs-toplam').textContent = UI.tl(tutar);
+    // Son basılan düğme neyi onayladığını söyler: ödeme türü ve tutar
+    if ($('#hs-tamamla')) $('#hs-tamamla').textContent = d.sepet.length ? `${WebDil.t('Tamamla')} · ${ODEMELER.find(([k]) => k === d.odeme)[1]} · ${UI.tl(tutar)}` : WebDil.t('Satışı tamamla');
   };
   const kurusa = (tutar) => Math.round(tutar * 100);
   const tahminiToplam = () => d.sepet.reduce((t, k) => t + k.ilac.satis_fiyati * k.adet, 0);
@@ -126,6 +128,7 @@
     if (!girisVar()) return;
     if (d.acik) return $('#hs-ara') && $('#hs-ara').focus();
     d.acik = true;
+    if (!d.sepet.length) bosalt(); // ürünsüz kalan müşteri ve ödeme seçimi yeni satışa geçmez
     window.EczamSecim?.hizliSepetiBirak(); // tam kasanın henüz almadığı sepet burada sürer
     document.querySelectorAll('.hs-perde').forEach((p) => p.remove()); // kapanış canlandırması süren eski pencere
     kok = document.createElement('div');
@@ -144,7 +147,7 @@
           <div class="hs-ara-kutu"><input id="hs-musteri" autocomplete="off" placeholder="${WebDil.t("Perakende (ad, telefon, TC ile ara)")}" /><div id="hs-musteri-sonuc" class="hs-sonuc" hidden></div></div>
           <div id="hs-musteri-secili"></div>
           <label style="margin-top:10px">${WebDil.t("Ödeme")}</label>
-          <div class="hs-odeme">${ODEMELER.map(([k, a]) => `<button type="button" class="secondary" data-odeme="${k}">${a}</button>`).join('')}</div>
+          <div class="hs-odeme" role="group" aria-label="${WebDil.t("Ödeme")}">${ODEMELER.map(([k, a]) => `<button type="button" class="secondary" data-odeme="${k}">${a}</button>`).join('')}</div>
           <div id="hs-recete"></div>
           <div class="hs-toplam"><span>${WebDil.t("Toplam")}</span><b id="hs-toplam">${WebDil.t("0,00 TL")}</b></div>
           <div id="hs-kampanya" class="form-ipucu"></div>
@@ -170,8 +173,8 @@
     );
     $('#hs-tamamla').addEventListener('click', UI.kilitli(tamamla));
     $('#hs-bosalt').addEventListener('click', () => {
-      Object.assign(d, { sepet: [], karekodlar: [], musteri: null, recete: {}, sonSatis: null });
-      aktarim = null;
+      bosalt();
+      d.sonSatis = null;
       ciz();
       $('#hs-ara').focus();
     });
@@ -200,11 +203,14 @@
       aktarim
     };
   }
-  // Sepet ancak tam kasa kurduktan sonra silinir
-  function kasaAldi() {
+  function bosalt() {
     Object.assign(d, { sepet: [], karekodlar: [], musteri: null, recete: {}, odeme: 'nakit' });
     aktarim = null;
     onayliSepet = null;
+  }
+  // Sepet ancak tam kasa kurduktan sonra silinir
+  function kasaAldi() {
+    bosalt();
     sayiGuncelle();
   }
 
@@ -415,7 +421,10 @@
     );
     sepet.querySelectorAll('.hs-kullanim').forEach((i) => i.addEventListener('input', () => (d.sepet[Number(i.dataset.k)].kullanim = i.value)));
 
-    kok.querySelectorAll('[data-odeme]').forEach((b) => b.classList.toggle('active', b.dataset.odeme === d.odeme));
+    kok.querySelectorAll('[data-odeme]').forEach((b) => {
+      b.classList.toggle('active', b.dataset.odeme === d.odeme);
+      b.setAttribute('aria-pressed', b.dataset.odeme === d.odeme);
+    });
     $('#hs-musteri-secili').innerHTML = d.musteri
       ? `<div class="hs-musteri"><span><b>${esc(d.musteri.ad_soyad)}</b>${d.musteri.puan ? ` <small class="form-ipucu">${d.musteri.puan} puan</small>` : ''}</span><button type="button" class="secondary" id="hs-musteri-kaldir">${WebDil.t("Kaldır")}</button></div>`
       : '';
@@ -445,7 +454,6 @@
       d.recete = {};
     }
     $('#hs-tamamla').disabled = !d.sepet.length || Boolean(d.sonSatis);
-    $('#hs-tamamla').textContent = d.sepet.length ? `Satışı tamamla · ${UI.tl(tahminiToplam())}` : 'Satışı tamamla';
     // Önizleme gelene kadar büyük toplam eski sepetin tutarında kalmasın
     if (d.sepet.length && !d.sonSatis) toplamYaz(tahminiToplam());
     onizle();
@@ -479,7 +487,6 @@
       if (s !== onizlemeSayaci || !kok) return;
       toplamYaz(h.toplam_tutar);
       $('#hs-kampanya').textContent = h.kampanya_indirimi > 0 ? `Kampanya indirimi: −${UI.tl(h.kampanya_indirimi)}` : '';
-      $('#hs-tamamla').textContent = `Satışı tamamla · ${UI.tl(h.toplam_tutar)}`;
     } catch {
       /* onizleme olmazsa tahmini toplam kalir */
     }
@@ -601,8 +608,8 @@
         onayliSepet = imza;
         s = await Api.post('/api/satislar', { ...govde, ciddi_etkilesim_onayi: true });
       }
-      aktarim = null;
-      Object.assign(d, { sepet: [], karekodlar: [], musteri: null, recete: {}, sonSatis: s, odeme: 'nakit' });
+      bosalt();
+      d.sonSatis = s;
       UI.toast(`Satış #${s.id} tamamlandı`, 'success');
       UI.kasaUyarisi?.($('#hs-kapanis-uyari'), s.kasa_kapali);
       ciz();

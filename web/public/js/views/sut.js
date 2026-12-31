@@ -15,7 +15,7 @@
     else {
       const isk = d.iskonto;
       html += `<table><tbody>
-        <tr><th style="width:200px">Durum</th><td>${a.aktif ? '<span class="badge ok">Ödenir</span>' : `<span class="badge danger">Pasif</span> ${UI.esc(a.pasif_tarihi || '')}`} ${a.durum ? `· ${UI.esc(a.durum)}` : ''}</td></tr>
+        <tr><th style="width:200px">Durum</th><td>${a.aktif ? '<span class="badge ok">Ödenir</span>' : `<span class="badge danger">Pasif</span> ${a.pasif_tarihi ? UI.esc(UI.tarih(a.pasif_tarihi)) : ''}`} ${a.durum ? `· ${UI.esc(a.durum)}` : ''}</td></tr>
         <tr><th>Kamu no</th><td>${UI.esc(a.kamu_no || '-')}</td></tr>
         <tr><th>Eşdeğer grubu</th><td>${UI.esc(a.esdeger_grup || '-')}${a.referans_grup ? ` · Terapötik referans: ${UI.esc(a.referans_grup)}` : ''}</td></tr>
         ${a.giris_tarihi ? `<tr><th>Listeye giriş</th><td>${UI.tarih(a.giris_tarihi)}</td></tr>` : ''}

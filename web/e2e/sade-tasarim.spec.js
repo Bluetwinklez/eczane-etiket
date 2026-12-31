@@ -290,11 +290,11 @@ test('fatura yan paneli: kapalı gelir; satırla açılır; Esc, Kapat ve geri d
   await expect(page.locator('#fa-secim-onayla')).toBeHidden();
 });
 
-test('üst sekmeler: 7 kategori, sol menü yok, her sayfaya üstten gidilir', async ({ page, eczam }) => {
+test('üst sekmeler: 8 kategori, sol menü yok, her sayfaya üstten gidilir', async ({ page, eczam }) => {
   await page.setViewportSize({ width: 1366, height: 768 });
   await girisYap(page.request, eczam);
   await page.goto(eczam.base + '/#anasayfa');
-  await expect(page.locator('#nav-kategoriler > a')).toHaveCount(7);
+  await expect(page.locator('#nav-kategoriler > a')).toHaveCount(8);
   await expect(page.locator('#nav')).toBeHidden();
   await expect(page.locator('#ez-yeni-satis-btn')).toBeVisible();
   expect((await page.locator('header.ust-nav').boundingBox()).height).toBeLessThanOrEqual(96);
@@ -373,4 +373,31 @@ test('telefon bağlama isteği kasada pencere açmaz: köşede bildirilir, zilde
   await pencere.getByRole('button', { name: 'İzin ver' }).click();
   await expect.poll(() => eczam.veritabani.prepare('SELECT durum FROM mobil_cihazlar WHERE id = ?').get(id).durum).toBe('onaylandi');
   await expect(sayi).toHaveText(String(once), { timeout: 10000 });
+});
+
+test('fatura okuma izni: fotoğrafı olduğu gibi gönderme yalnız kalıcı izinle açılır ve kayıtlı kalır', async ({ page, eczam }) => {
+  const onceki = process.env.ANTHROPIC_API_KEY;
+  process.env.ANTHROPIC_API_KEY = 'sk-ant-' + 'x'.repeat(24);
+  try {
+    await girisYap(page.request, eczam);
+    await page.goto(eczam.base + '/#sistem?bolum=yapay-zeka');
+    const izin = page.locator('#fatura-yz-izin');
+    const hizli = page.locator('#fatura-yz-dogrudan');
+    await expect(izin).toBeVisible();
+    await expect(hizli).toBeDisabled();
+    await izin.check();
+    await hizli.check();
+    await page.locator('#fatura-yz-izin-kaydet').click();
+    await expect(page.locator('#fatura-yz-izin-kart')).toContainText('fotoğraf olduğu gibi gönderilir');
+    if (process.env.EKRAN) await page.locator('#fatura-yz-izin-kart').screenshot({ path: process.env.EKRAN });
+    await page.reload();
+    await expect(hizli).toBeChecked();
+    await izin.uncheck();
+    await expect(hizli).not.toBeChecked();
+    await page.locator('#fatura-yz-izin-kaydet').click();
+    await expect.poll(async () => (await (await page.request.get(eczam.base + '/api/faturalar/yz-izni')).json()).kalici_izin.dogrudan).toBe(false);
+  } finally {
+    if (onceki === undefined) delete process.env.ANTHROPIC_API_KEY;
+    else process.env.ANTHROPIC_API_KEY = onceki;
+  }
 });

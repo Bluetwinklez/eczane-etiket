@@ -240,7 +240,7 @@ function anlayis({ user, kayit, akis, baglam, araciCalistir, kartlariHazirla, ka
   async function once(metin, onceki) {
     const d = duz(kesmesiz(metin)).replace(/[!.,]+/g, ' ').replace(/\s+/g, ' ').trim();
     if (/^\?+$/.test(d)) return { yardimIste: true };
-    if (/^(?:sen |peki |bana )?(?:ne|neler) (?:yapabil|yapabilir|becer|biliyo)\w*(?: sen)?$/.test(d)) {
+    if (/^(?:(?:sen|peki|bana|bu|programda|burada|eczamda) )*(?:ne|neler) (?:yapabil\w*|yapa\w*[bl]\w*s[iu]n|becer\w*|biliyo\w*)(?: sen)?$/.test(d)) {
       return { yanit: 'Stok, satış, kasa, fatura, borç, sipariş, gider, görev ve müşteri kayıtlarını hesabınızın yetkisi kadar okurum. ' + (kartOlur
         ? 'Değişiklik de hazırlarım: “parolün rafını A5 yap” ya da “200 lira kargo gideri ekle” yazın; eski ve yeni değeri kartta gösteririm, siz onaylayınca yapılır.'
         : 'Bu ekranda kayıt değiştiremem.') + ' Satış tamamlayamam, dışarıya bildirim ya da mesaj gönderemem.' };

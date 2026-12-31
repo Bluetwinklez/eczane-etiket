@@ -85,7 +85,7 @@
         hedef.innerHTML = liste.length ? `<h4 style="margin:8px 0 4px">Elle karar verin (${liste.length})</h4>
           <p class="form-ipucu">Bu reçeteler henüz yazılmadı, stok değişmedi. Reçete kasada zaten satıldıysa o satışa bağlayın.</p>
           ${liste.map((x, sira) => `<div style="border-top:1px solid var(--border, #ddd);padding:8px 0;overflow-wrap:anywhere">
-            <p style="margin:0 0 6px"><b>${UI.esc(x.recete_no)}</b> · ${UI.esc(x.alim_tarihi || '')} · ${UI.tl(x.toplam)}<br><small>${UI.esc(x.ilaclar)}<br>${UI.esc(x.neden)}</small></p>
+            <p style="margin:0 0 6px"><b>${UI.esc(x.recete_no)}</b> · ${x.alim_tarihi ? UI.esc(UI.tarih(x.alim_tarihi)) : ''} · ${UI.tl(x.toplam)}<br><small>${UI.esc(x.ilaclar)}<br>${UI.esc(x.neden)}</small></p>
             ${x.satislar.map((s) => `<div style="margin-bottom:6px">${satisSatiri(s)}<br><button type="button" class="secondary" data-md-bagla="${sira}" data-satis="${s.satis_id}">Satış #${s.satis_id} kaydına bağla</button></div>`).join('')}
             <button type="button" class="secondary" data-md-yeni="${sira}">Yeni satış yaz</button></div>`).join('')}` : '';
         const gonder = async (btn, govde, mesaj) => {
@@ -119,7 +119,7 @@
         if (!hedef) return;
         hedef.innerHTML = liste.length
           ? liste.map((r) => `<tr${r.silindi ? ' style="opacity:.6"' : ''}><td>${UI.esc(r.recete_no)}${r.silindi ? ' <span class="badge danger">Medula\'da silindi — satışı iade edin</span>' : ''}</td>
-              <td>${UI.esc(r.alim_tarihi || '')}</td><td>${UI.esc(UI.RECETE_TURLERI?.[r.recete_turu] || r.recete_turu || '')}</td><td>${UI.esc(r.ilaclar || '')}</td>
+              <td>${r.alim_tarihi ? UI.esc(UI.tarih(r.alim_tarihi)) : ''}</td><td>${UI.esc(UI.RECETE_TURLERI?.[r.recete_turu] || r.recete_turu || '')}</td><td>${UI.esc(r.ilaclar || '')}</td>
               <td class="num">${UI.tl(r.toplam)}</td><td class="num">${UI.tl(r.katilim_payi)}</td><td>${r.satis_id ? '#' + r.satis_id : '-'}</td></tr>`).join('')
           : '<tr><td colspan="7" class="empty-state">Henüz Medula reçetesi alınmadı</td></tr>';
       };
@@ -184,7 +184,7 @@
           if (kutu && r.onizleme) {
             kutu.innerHTML = `<p class="form-ipucu"><span class="badge warn">Önizleme (${UI.esc(MOD_ADI[r.mod])})</span> ${r.recete_sayisi} reçete okundu, toplam <b>${UI.tl(r.toplam)}</b>. Satış, stok ve karekod kaydı <b>yapılmadı</b>. ${r.mod === 'canli' ? 'Medula ekranıyla karşılaştırın; doğruysa "Reçeteleri al" düğmesine basın.' : 'Gerçek aktarım için bağlantıyı "Canlı" yapın.'}${r.numarasiz ? ` <span class="badge danger">${r.numarasiz} satırın reçete numarası okunamadı</span>` : ''}</p>
               <div class="tablo-kaydir"><table><thead><tr><th>Reçete No</th><th>Tarih</th><th>İlaçlar</th><th class="num">Tutar</th><th>Karekod</th><th></th></tr></thead><tbody>
-              ${r.receteler.map((x) => `<tr><td>${UI.esc(x.recete_no)}</td><td>${UI.esc(x.alim_tarihi || '')}</td><td>${UI.esc(x.ilaclar)}</td><td class="num">${UI.tl(x.toplam)}</td><td>${x.karekod_sayisi}</td><td>${x.sorunlar.length ? `<span class="badge danger">Yazılmaz</span> <small>${x.sorunlar.map(UI.esc).join(', ')}</small>` : x.zaten_alindi ? '<span class="badge muted">Zaten alındı</span>'
+              ${r.receteler.map((x) => `<tr><td>${UI.esc(x.recete_no)}</td><td>${x.alim_tarihi ? UI.esc(UI.tarih(x.alim_tarihi)) : ''}</td><td>${UI.esc(x.ilaclar)}</td><td class="num">${UI.tl(x.toplam)}</td><td>${x.karekod_sayisi}</td><td>${x.sorunlar.length ? `<span class="badge danger">Yazılmaz</span> <small>${x.sorunlar.map(UI.esc).join(', ')}</small>` : x.zaten_alindi ? '<span class="badge muted">Zaten alındı</span>'
                 : x.baglanacak_satis ? `<span class="badge ok">Satış #${x.baglanacak_satis} kaydına bağlanır</span>`
                   : x.karar ? `<span class="badge warn">Elle karar verin</span><br><small>${UI.esc(x.karar.neden)}</small><br>${x.karar.satislar.map(satisSatiri).join('<br>')}` : ''}</td></tr>`).join('')}
               </tbody></table></div>`;

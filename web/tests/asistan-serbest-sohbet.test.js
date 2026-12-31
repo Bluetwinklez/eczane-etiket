@@ -252,12 +252,19 @@ test('telefonda serbest sohbet izinle çalışır; anahtar yoksa ya da hata olur
   const telefon = () => o.admin.post('/api/asistan', { mobilYerel: true, serbest: true, mesajlar: [soru(YERELDE_YOK)] });
   assert.equal((await telefon()).data.kaynak, 'yapay_zeka');
   const { AuthenticationError, RateLimitError } = require('@anthropic-ai/sdk');
-  for (const [Tur, kod, durum] of [[AuthenticationError, 401, 503], [RateLimitError, 429, 429]]) {
+  for (const [Tur, kod, durum] of [[AuthenticationError, 401, 200], [RateLimitError, 429, 429]]) {
     app.locals.asistanIstemcisi.beta.messages.toolRunner = async () => { throw new Tur(kod, {}, 'gizli ayrıntı', new Headers()); };
     const r = await sor(o.admin, YERELDE_YOK);
+    assert.doesNotMatch(JSON.stringify(r.data), /gizli ayrıntı/);
+    if (kod === 401) {
+      // Geçersiz anahtarda sohbet susmaz: neden yazılır, bu bilgisayar yanıtlar
+      assert.equal(r.status, 200);
+      assert.match(r.data.yanit, /anahtarı kabul edilmedi[^]*bu bilgisayar yanıtlıyor/);
+      assert.match((await sor(o.admin, 'programda ne yapaibilyiyorsun')).data.yanit, /yetkisi kadar okurum/);
+      continue;
+    }
     assert.equal(r.status, durum);
     assert.ok(r.data.error);
-    assert.doesNotMatch(JSON.stringify(r.data), /gizli ayrıntı/);
   }
   ortamKur({});
   assert.equal((await o.admin.get('/api/asistan/durum?pencere=1')).data.serbest, undefined);

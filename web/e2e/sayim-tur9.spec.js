@@ -37,7 +37,7 @@ test('serisiz cihaz karekodu sayılır, parti/SKT görünür, girilmemiş ikinci
   const raf = page.locator('#sayim-raf');
   const satir = raf.locator('tr[data-raf-urun]').filter({ hasText: 'Deneme Cihaz' });
   await expect(satir).toContainText('274218');
-  await expect(satir).toContainText('2029-06-30');
+  await expect(satir).toContainText('30.06.2029');
 
   await raf.getByRole('button', { name: 'Farklı Ürünlere 2. Sayım Başlat' }).click();
   const ikinci = page.locator('#sayim-ikinci-panel tbody tr').filter({ hasText: 'Deneme Cihaz' });

@@ -9,6 +9,12 @@ window.EczamEklenti = (M) => {
   const ondalik = (n) => (Number(n) || 0).toLocaleString('tr-TR', { maximumFractionDigits: 2 });
   const baslik = (m) => `<h3 style="font-family:var(--font-baslik);margin:18px 0 4px">${m}</h3>`;
   const tarihKisa = (t) => (t ? String(t).slice(0, 10).split('-').reverse().join('.') : '—');
+  // Sunucu zaman damgası UTC'dir: telefonun yerel gün ve saatiyle yazılır
+  const tarihSaat = (t) => {
+    const d = new Date(String(t).replace(' ', 'T') + (/Z|[+-]\d\d:?\d\d$/.test(t) ? '' : 'Z'));
+    const p = (n) => String(n).padStart(2, '0');
+    return Number.isNaN(d.getTime()) ? String(t) : `${p(d.getDate())}.${p(d.getMonth() + 1)}.${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}`;
+  };
   const hataMesaji = (e) => (e.cevrimdisi ? 'Bu işlem için internet bağlantısı gerekir.' : e.message);
   const ODEME_SEKLI = { pesin: 'Peşin', vadeli: 'Vadeli', haftalik: 'Haftalık', belirsiz: 'Belirsiz' };
   const odemeRozeti = (f) => (ODEME_SEKLI[f?.odeme_sekli] && f.odeme_sekli !== 'belirsiz'
@@ -1696,7 +1702,7 @@ window.EczamEklenti = (M) => {
     let gorunen = 20;
     const ciz = () => {
       const satirlar = liste.slice(0, gorunen)
-        .map((x) => `<button class="satir" data-id="${x.id}"><div class="ad">Satış #${x.id}<small>${esc(String(x.tarih).slice(0, 16).replace('T', ' '))} · ${esc(x.musteri_adi || 'Perakende')} · ${esc(ODEME_ADI[x.odeme_tipi] || x.odeme_tipi)}${x.iptal_tarihi ? ' · İptal' : ''}</small></div><b class="say">${tl(x.toplam_tutar)}</b></button>`)
+        .map((x) => `<button class="satir" data-id="${x.id}"><div class="ad">Satış #${x.id}<small>${esc(tarihSaat(x.tarih))} · ${esc(x.musteri_adi || 'Perakende')} · ${esc(ODEME_ADI[x.odeme_tipi] || x.odeme_tipi)}${x.iptal_tarihi ? ' · İptal' : ''}</small></div><b class="say">${tl(x.toplam_tutar)}</b></button>`)
         .join('');
       kutu.innerHTML = `${cevrimdisiNot(liste)}<div class="kart bg-krem" style="padding:8px 16px">${satirlar || bos(iadeGunu ? 'Bu günde satış yok' : 'Son 7 günde satış yok')}</div>`;
       // Sunucu bir sorguda en cok 500 satis verir
@@ -4002,11 +4008,11 @@ window.EczamEklenti = (M) => {
         if (d.durum === 'okunuyor') {
           taslak.okunanFatura = d.id;
           taslak.adim = { no: 2 };
-          taslak.okunuyorMetni = `Fatura #${d.id} web panele gönderildi, ${d.sunucuda_okunuyor ? 'bilgisayarda okunuyor' : 'okunuyor'}. Beklemeniz gerekmez; sonuç Faturalar sekmesinde de görünür.`;
+          taslak.okunuyorMetni = `Fatura #${d.id} bilgisayara gönderildi, ${d.sunucuda_okunuyor ? 'bilgisayarda okunuyor' : 'okunuyor'}. Beklemeniz gerekmez; sonuç Faturalar sekmesinde de görünür.`;
           gonderimDurumu(taslak.okunuyorMetni);
         } else {
           taslak.adim = { no: 3, bitti: true, telefonda: yerel, son: okunduMu(d) ? 'Hazır' : d.durum === 'bekliyor' ? 'Elle girilecek' : 'Gönderildi' };
-          gonderimDurumu(`Fatura #${d.id} web panele gönderildi. ${d.durum === 'bekliyor' ? 'Okunamadı; kalemleri bilgisayarda elle girin.' : 'Kalemleri Faturalar sekmesinden kontrol edebilirsiniz.'}`);
+          gonderimDurumu(`Fatura #${d.id} bilgisayara gönderildi. ${d.durum === 'bekliyor' ? 'Okunamadı; kalemleri bilgisayarda elle girin.' : 'Kalemleri Faturalar sekmesinden kontrol edebilirsiniz.'}`);
         }
         if (ekranEtkin()) disOkuma.checked = false;
         if (d.mal_kabul_id) {
@@ -4014,9 +4020,9 @@ window.EczamEklenti = (M) => {
         } else if (d.stok_bekleme_nedeni) {
           toast('Stok bekliyor. ' + d.stok_bekleme_nedeni);
         } else if (d.okuyan === 'pdf-metin') {
-          toast('Gönderildi; PDF metin katmanından okunan kalemleri web panelinde kontrol edin');
+          toast('Gönderildi; PDF’den okunan kalemleri bilgisayarda kontrol edin');
         } else if (d.okuyan === 'yerel-ocr') {
-          toast('Gönderildi; yerel OCR ile okunan kalemleri web panelinde kontrol edin');
+          toast('Gönderildi; bu cihazda okunan kalemleri bilgisayarda kontrol edin');
         } else if (d.sunucuda_okunuyor && ekranEtkin() && !d.dis_aktarim_onayi_gerekli) {
           // Adımlar ekranda yazıyor; aynı şey bir de bildirimle söylenmez
         } else if (d.sunucuda_okunuyor) {
@@ -4024,9 +4030,9 @@ window.EczamEklenti = (M) => {
         } else if (d.durum === 'okunuyor') {
           toast('Gönderildi; yapay zeka okuyor');
         } else if (d.dis_aktarim_onayi_gerekli) {
-          toast('Gönderildi; belge yapay zekâya gönderilmedi. Web panelde yerel OCR ile okuyun ya da onay verin');
+          toast('Gönderildi; belge yapay zekâya gönderilmedi. Bilgisayarda “Yerel OCR ile oku” düğmesine basın ya da onay verin');
         } else {
-          toast('Gönderildi; kalemleri web panelde girin');
+          toast('Gönderildi; kalemleri bilgisayarda girin');
         }
       } catch (err) {
         if (gecerliTaslak()) {
@@ -4078,13 +4084,13 @@ window.EczamEklenti = (M) => {
     sayfalarCiz();
     gonderimCiz();
     depolamaDurumu();
-    // Şubede kalıcı yapay zekâ izni açıksa belge başına kutu gösterilmez; kişisel bilgiler maskelenerek gönderilir
+    // Şubede kalıcı yapay zekâ izni açıksa belge başına kutu gösterilmez; kişisel bilgiler "olduğu gibi gönder" kapalıysa maskelenir
     get('/api/faturalar/yz-izni').then((d) => {
       if (!ekranEtkin() || !d?.yapay_zeka || !d?.kalici_izin?.acik || $('#ft-yz-kalici')) return;
       disOkuma.checked = false;
       const etiket = disOkuma.closest('label');
       etiket.style.display = 'none';
-      etiket.insertAdjacentHTML('afterend', '<div class="satir" id="ft-yz-kalici"><div class="ad">Yapay zekâ ile oku<small>Yapay zekâ ile okuma: kalıcı izin açık (kişisel bilgiler maskelenerek gönderilir)</small></div></div>');
+      etiket.insertAdjacentHTML('afterend', `<div class="satir" id="ft-yz-kalici"><div class="ad">Yapay zekâ ile oku<small>Yapay zekâ ile okuma: kalıcı izin açık (${d.kalici_izin.dogrudan ? 'fotoğraf olduğu gibi gönderilir' : 'kişisel bilgiler maskelenerek gönderilir'})</small></div></div>`);
     }).catch(() => {});
 
     const kutu = $('#ft-son');
@@ -4175,8 +4181,8 @@ window.EczamEklenti = (M) => {
           const okundu = okunduMu(okunan);
           if (asil || !okundu || !okunan.kalem_sayisi) taslak.adim = { no: 3, son: asil ? 'Mükerrer' : 'Okunamadı' };
           if (asil) gonderimDurumu(`Bu belge daha önce yüklenmiş (Fatura #${asil}).`, false, null, true, asil);
-          else if (okundu && !okunan.kalem_sayisi) gonderimDurumu(`Fatura #${okunan.id} web panele gönderildi; ürün satırları okunamadı. Sayfayı yeniden çekip gönderin ya da kalemleri bilgisayarda elle girin.`, false, null, true);
-          else if (okundu) gonderimDurumu(`Fatura #${okunan.id} web panele gönderildi ve okundu: ${okunan.kalem_sayisi} kalem. Bilgileri belgeyle karşılaştırın.`);
+          else if (okundu && !okunan.kalem_sayisi) gonderimDurumu(`Fatura #${okunan.id} bilgisayara gönderildi; ürün satırları okunamadı. Sayfayı yeniden çekip gönderin ya da kalemleri bilgisayarda elle girin.`, false, null, true);
+          else if (okundu) gonderimDurumu(`Fatura #${okunan.id} bilgisayara gönderildi ve okundu: ${okunan.kalem_sayisi} kalem. Bilgileri belgeyle karşılaştırın.`);
           else gonderimDurumu(okunan.okuma_notu || 'Fatura okunamadı. Sayfayı yeniden çekip gönderin ya da kalemleri bilgisayarda elle girin.', false, null, true);
         }
         await eksikTaslaklariCiz(liste, bekleyenBelgeler);

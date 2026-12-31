@@ -413,6 +413,12 @@
   }
 
   function cekBilgisiCiz() {
+    // Çek bölümü kapalıyken de tutarın neden düştüğü özette görünür
+    const satir = document.getElementById('pos-cek-satiri');
+    if (satir) {
+      satir.hidden = !hediyeCek;
+      document.getElementById('pos-cek-tutari').textContent = (cekTutari() > 0 ? '-' : '') + UI.tl(cekTutari());
+    }
     const bilgi = document.getElementById('pos-cek-bilgi');
     if (!bilgi) return;
     bilgi.innerHTML = hediyeCek
@@ -453,11 +459,20 @@
     paraUstuGuncelle();
   }
 
+  // Tamamla düğmesi neyi onayladığını söyler: seçili ödeme türü ve tutar
+  function tamamlaYaz() {
+    const yazi = document.getElementById('pos-tamamla-yazi');
+    if (!yazi) return;
+    const tur = document.querySelector(`[data-odeme-sec="${document.getElementById('pos-odeme').value}"]`)?.firstChild.textContent.trim();
+    yazi.textContent = sepet.length && tur ? `${WebDil.t('Tamamla')} · ${tur} · ${UI.tl(odenecekTutar())}` : WebDil.t('Satışı Tamamla');
+  }
+
   // Nakit odemede "Alinan -> Para ustu": gercek sepet toplamiyla hesaplanir (satisa yazilmaz, kasiyere yardimdir)
   function paraUstuGuncelle() {
     const kutu = document.getElementById('pos-nakit');
     if (!kutu) return;
     kutu.hidden = document.getElementById('pos-odeme').value !== 'nakit' || !(odenecekTutar() > 0);
+    tamamlaYaz();
     cekBilgisiCiz();
     sigortaBilgisiCiz();
     const sonuc = document.getElementById('pos-para-ustu');
@@ -982,6 +997,10 @@
                     <span>${WebDil.t('Puan İndirimi')}</span>
                     <span id="pos-puan-tutari" class="ozet-deger">${WebDil.t('-0,00 TL')}</span>
                   </div>
+                  <div class="ozet-satir ozet-satir--basari" id="pos-cek-satiri" hidden>
+                    <span>${WebDil.t('Hediye çeki')}</span>
+                    <span id="pos-cek-tutari" class="ozet-deger"></span>
+                  </div>
                   <p class="form-ipucu" id="pos-kazanilacak" hidden style="margin:0"></p>
                   <div class="ozet-indirim-satir">
                     <label for="pos-indirim">${WebDil.t('İndirim (%)')}</label>
@@ -1067,7 +1086,7 @@
                     <span>${WebDil.t('Tahsil edilecek')}</span>
                     <strong id="sepet-toplam">${WebDil.t('0,00 TL')}</strong>
                   </div>
-                  <button type="button" id="pos-tamamla" class="satis-dugme satis-dugme--buyuk">${WebDil.t('Satışı Tamamla')} <span class="satis-kisayol">(Ctrl+Enter)</span></button>
+                  <button type="button" id="pos-tamamla" class="satis-dugme satis-dugme--buyuk" title="Ctrl+Enter" aria-keyshortcuts="Control+Enter"><span id="pos-tamamla-yazi">${WebDil.t('Satışı Tamamla')}</span></button>
                 </div>
               </div>
             </aside>
@@ -1345,6 +1364,7 @@
 
       const odemeArayuzunuEsitle = () => {
         const odeme = document.getElementById('pos-odeme').value;
+        tamamlaYaz();
         const receteAcik = document.getElementById('pos-recete').checked;
         const sigortaAcik = Boolean(document.getElementById('pos-sigorta')?.open && document.getElementById('pos-sigorta-kurum')?.value);
         container.querySelectorAll('.odeme-sec[data-odeme-sec]').forEach((b) => {
@@ -1867,12 +1887,91 @@
           karekodlar: (karekodlariAdedeKirp(), sepetKarekod.filter((k) => sepet.some((s) => s.ilac_id === k.ilac_id))),
           yerel_aktarim_id: aktarim,
           recete_no: document.getElementById('pos-recete-no').value,
+          recete_turu: document.getElementById('pos-recete-turu').value,
+          doktor_adi: document.getElementById('pos-doktor').value,
+          recete_tarihi: document.getElementById('pos-recete-tarihi').value,
+          // Bekleyenleri bütün kasalar okur: TC yazılmaz, sepet açılınca yeniden istenir
+          hasta_tc_istenir: Boolean(document.getElementById('pos-hasta-tc').value),
           musteri_id: document.getElementById('pos-musteri').value || null,
           odeme_tipi: document.getElementById('pos-odeme').value,
           indirim_yuzdesi: indirimYuzdesiOku(),
-          sgk_recete: document.getElementById('pos-recete').checked
+          puan_kullan: Number(document.getElementById('pos-puan-kullan').value) || 0,
+          sgk_recete: document.getElementById('pos-recete').checked,
+          hediye_ceki_kodu: hediyeCek?.kod || null,
+          sigorta: document.getElementById('pos-sigorta-kurum')?.value
+            ? {
+                kurum_id: document.getElementById('pos-sigorta-kurum').value,
+                tutar: document.getElementById('pos-sigorta-tutar').value,
+                provizyon: document.getElementById('pos-sigorta-provizyon').value
+              }
+            : null
         }
       });
+
+      // Sepete ait her alan boşalır; sonraki sepete müşteri, çek, reçete, ödeme ya da alınan nakit kalmaz
+      const kasayiBosalt = () => {
+        sepet = [];
+        sepetKarekod = [];
+        aktarim = null; // yeni sepet eskisinin kaydı sanılmasın
+        hediyeCek = null;
+        onayliSepet = null;
+        for (const id of ['pos-recete-no', 'pos-doktor', 'pos-recete-tarihi', 'pos-hasta-tc', 'pos-cek-kod', 'pos-nakit-alinan', 'pos-karma-nakit',
+          'pos-doviz-cins', 'pos-sigorta-kurum', 'pos-sigorta-tutar', 'pos-sigorta-provizyon', 'pos-arama']) {
+          const alan = document.getElementById(id);
+          if (alan) alan.value = '';
+        }
+        const tur = document.getElementById('pos-recete-turu');
+        tur.selectedIndex = 0;
+        delete tur.dataset.otomatik;
+        document.getElementById('pos-recete').checked = false;
+        document.getElementById('pos-odeme').value = 'nakit';
+        document.getElementById('pos-indirim').value = 0;
+        const sigorta = document.getElementById('pos-sigorta');
+        if (sigorta) sigorta.open = false;
+        document.getElementById('pos-eylem').hidden = true;
+        aramayiSifirla('');
+        aramaSonuclariniCiz(aramaTablosu, []);
+        musteriSecici.sec(null); // puanı ve sağlık uyarısını da siler
+      };
+
+      // Önce boşaltılır, sonra yalnız bekleyen sepetin kendi bilgisi yüklenir. Eski kayıtta olmayan alan boş kalır.
+      const bekleyeniKur = (veri, musteri, cek) => {
+        const yaz = (id, deger) => { document.getElementById(id).value = deger || ''; };
+        kasayiBosalt();
+        sepet = veri.sepet;
+        sepetKarekod = Array.isArray(veri.karekodlar) ? veri.karekodlar : [];
+        aktarim = veri.yerel_aktarim_id || null;
+        yaz('pos-recete-no', veri.recete_no);
+        yaz('pos-doktor', veri.doktor_adi);
+        yaz('pos-recete-tarihi', veri.recete_tarihi);
+        if (veri.recete_turu) {
+          const tur = document.getElementById('pos-recete-turu');
+          tur.value = veri.recete_turu;
+          // Kasiyerin seçtiği tür, üründen gelen türle yeniden ezilmez
+          tur.dataset.otomatik = sepet.find((k) => k.recete_turu)?.recete_turu || '';
+        }
+        musteriSecici.sec(musteri);
+        if (musteri) document.getElementById('pos-puan-kullan').value = veri.puan_kullan || 0;
+        document.getElementById('pos-odeme').value = veri.odeme_tipi || 'nakit';
+        document.getElementById('pos-indirim').value = veri.indirim_yuzdesi || 0;
+        document.getElementById('pos-recete').checked = Boolean(veri.sgk_recete);
+        hediyeCek = cek;
+        yaz('pos-cek-kod', cek?.kod);
+        const kurum = document.getElementById('pos-sigorta-kurum');
+        if (veri.sigorta && kurum) {
+          kurum.value = veri.sigorta.kurum_id;
+          if (kurum.value) {
+            document.getElementById('pos-sigorta').open = true;
+            yaz('pos-sigorta-tutar', veri.sigorta.tutar);
+            yaz('pos-sigorta-provizyon', veri.sigorta.provizyon);
+          }
+        }
+        sepetiCiz();
+        aramaListesiniGoster(false);
+        odemeArayuzunuEsitle();
+        if (veri.sigorta && !kurum?.value) UI.toast(WebDil.t('Sepetteki sigorta kurumu artık listede yok. Kurum payı uygulanmadı.'), 'warning');
+        if (veri.hasta_tc_istenir) UI.toast(WebDil.t('Hasta TC bekleyen sepette saklanmaz. Yeniden yazın.'), 'warning');
+      };
 
       const sepetiBeklet = async () => {
         if (!sepet.length) {
@@ -1915,30 +2014,30 @@
           const geri = e.target.closest('[data-geri]');
           const sil = e.target.closest('[data-sil]');
           if (geri) {
+            // Süren satış bitince kasa yeniden çizilir, açılan sepet kaybolurdu
+            if (satisSuruyor || karekodKuyrugu) return UI.toast(WebDil.t('Kasada işlem sürüyor. Bitince yeniden deneyin.'), 'warning');
             geri.disabled = true;
             try {
               if (sepet.length && !(await UI.onay('Mevcut sepet silinecek. Devam edilsin mi? (Önce bekletmek için Vazgeç deyin)', { tehlikeli: true }))) return;
-              const musteriId = liste.find((b) => String(b.id) === geri.dataset.geri)?.veri.musteri_id;
-              // Geri alma isteği bekleyen sepeti siler. Önce müşteri bilgisini yükle.
+              const { musteri_id: musteriId, hediye_ceki_kodu: cekKodu } = liste.find((b) => String(b.id) === geri.dataset.geri)?.veri || {};
+              // Geri alma isteği bekleyen sepeti siler. Önce müşteri bilgisini ve çekin bugünkü durumunu yükle.
               const musteri = musteriId ? await Api.get('/api/musteriler/' + encodeURIComponent(musteriId)).catch((err) => {
                 if (err.status === 404) return null;
                 throw err;
               }) : null;
+              let cekHatasi = null;
+              const cek = cekKodu ? await Api.get('/api/hediye-cekleri/kod/' + encodeURIComponent(cekKodu)).catch((err) => {
+                if (![404, 409].includes(err.status)) throw err;
+                cekHatasi = err.message;
+                return null;
+              }) : null;
               if (!geri.isConnected || !musteriInput.isConnected) return;
               const veri = await Api.post(`/api/satislar/bekleyen/${geri.dataset.geri}/geri-al`, {});
               UI.closeModal(modal);
-              sepet = veri.sepet;
-              sepetKarekod = Array.isArray(veri.karekodlar) ? veri.karekodlar : [];
-              aktarim = veri.yerel_aktarim_id || null;
-              document.getElementById('pos-recete-no').value = veri.recete_no || '';
-              musteriSecici.sec(musteri);
-              document.getElementById('pos-odeme').value = veri.odeme_tipi || 'nakit';
-              document.getElementById('pos-indirim').value = veri.indirim_yuzdesi || 0;
-              document.getElementById('pos-recete').checked = Boolean(veri.sgk_recete);
-              sepetiCiz();
-              odemeArayuzunuEsitle();
+              bekleyeniKur(veri, musteri, cek);
               bekleyenSayisiniGuncelle();
               UI.toast(WebDil.t("Sepet geri alındı"), 'success');
+              if (cekHatasi) UI.toast(WebDil.t('{neden}. Çek bu sepete uygulanmadı.', { neden: WebDil.t(cekHatasi) }), 'error');
             } catch (err) {
               UI.toast(err.message, 'error');
             } finally {
@@ -1954,19 +2053,8 @@
       }));
 
       const sepetiTemizle = async () => {
-        if (!sepet.length) {
-          aramaInput.focus();
-          return;
-        }
-        if (!(await UI.onay(WebDil.t('Sepetteki tüm ürünler temizlensin mi?'), { tehlikeli: true }))) return;
-        sepet = [];
-        sepetKarekod = [];
-        aktarim = null; // yeni sepet eskisinin kaydı sanılmasın
-        hediyeCek = null;
-        const cekKod = document.getElementById('pos-cek-kod');
-        if (cekKod) cekKod.value = '';
-        document.getElementById('pos-indirim').value = 0;
-        document.getElementById('pos-nakit-alinan').value = '';
+        if (sepet.length && !(await UI.onay(WebDil.t('Sepetteki tüm ürünler temizlensin mi?'), { tehlikeli: true }))) return;
+        kasayiBosalt();
         sepetiCiz();
         odemeArayuzunuEsitle();
         aramaInput.focus();

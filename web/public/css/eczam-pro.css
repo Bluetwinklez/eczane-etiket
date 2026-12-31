@@ -142,7 +142,7 @@ body {
   line-height: 1.2;
 }
 
-/* 1. Satır: 7 yazı-odaklı kategori sekmesi (ikon yok) */
+/* 1. Satır: 8 yazı-odaklı kategori sekmesi (ikon yok) */
 .kategori-sekmeler {
   display: flex;
   align-items: center;
@@ -602,6 +602,11 @@ body {
 }
 
 /* Genişlik daraldıkça önce bağlantı metni, sonra eczane adı, arama ve kullanıcı metni sadeleşir */
+@media (max-width: 1759px) {
+  /* Yeni sürüm düğmesi yer isteyince bağlantı metni daha geniş ekranda da simgeye iner */
+  .ust-nav-ust:has(.guncelleme-rozet) .durum-ozet { width: 34px; padding: 0; justify-content: center; }
+  .ust-nav-ust:has(.guncelleme-rozet) .durum-ozet-yazi { display: none; }
+}
 @media (max-width: 1535px) {
   .durum-ozet { width: 34px; padding: 0; justify-content: center; }
   .durum-ozet-yazi { display: none; }
@@ -617,6 +622,20 @@ body {
 @media (max-width: 1359px) {
   .ez-top-search { width: 34px; padding: 0; justify-content: center; }
   .ez-top-search :is(.ez-top-search-yazi, .ez-kbd) { display: none; }
+}
+@media (max-width: 1479px) {
+  .ust-nav-ust:has(.guncelleme-rozet) .ez-top-search { width: 34px; padding: 0; justify-content: center; }
+  .ust-nav-ust:has(.guncelleme-rozet) .ez-top-search :is(.ez-top-search-yazi, .ez-kbd) { display: none; }
+}
+@media (max-width: 1179px) {
+  .ust-nav-ust:has(.guncelleme-rozet) .marka-metin { display: none; }
+}
+@media (min-width: 768px) and (max-width: 799px) {
+  .ust-nav-ust:has(.guncelleme-rozet) .kategori-sekme { padding: 0 3px; }
+}
+@media (max-width: 1279px) {
+  .ust-nav-ust:has(.guncelleme-rozet) .kullanici-cip { padding: 2px; width: 34px; justify-content: center; }
+  .ust-nav-ust:has(.guncelleme-rozet) .kullanici-cip .kc-metin { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }
 @media (max-width: 1199px) {
   .ust-nav .kullanici-cip { padding: 2px; width: 34px; justify-content: center; }
@@ -636,6 +655,11 @@ body {
   .ust-nav-ust { gap: 6px; }
   .ust-sag { gap: 4px; }
   .kategori-sekme { padding: 0 5px; font-size: 12px; gap: 4px; }
+  .kategori-sekme .sekme-sayac { padding: 0 3px; }
+  /* Sekiz sekmenin yanında yeni sürüm düğmesi yalnız simge kalır; adı ekran okuyucuda okunur */
+  .ust-nav .guncelleme-rozet { display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; min-height: 34px; padding: 0; }
+  .guncelleme-rozet svg { display: block; }
+  .guncelleme-rozet-yazi { display: none; }
 }
 
 /* Telefon (< 768 px): kategori satırı gizlenir; menü düğmesi tam ekran kategori listesi açar */
@@ -3133,6 +3157,12 @@ body:has(.satis-ekran) > .kabuk ~ #asistan-pencere { bottom: 2px; }
   .satis-izgara {
     grid-template-columns: minmax(0, 1fr) 336px;
   }
+}
+
+/* Alçak pencerede ödeme yöntemleri panelin en üstünde durur: kaydırmadan görünür */
+@media (min-width: 961px) and (max-height: 700px) {
+  .odeme-govde > :has(> .odeme-secenekleri) { order: -1; }
+  .odeme-govde > :has(> .odeme-secenekleri) > .satis-kart-alt { display: none !important; }
 }
 
 /* Daha dar pencerede tahsilat alta iner; toplam ve tamamla düğmesi kısayol çubuğunun üstünde sabit kalır. */

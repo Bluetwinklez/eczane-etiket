@@ -39,6 +39,8 @@
     ].join('');
     return satirlar && `<tr><td colspan="6">${satirlar}</td></tr>`;
   }
+  // Tarih kutusu bilgisayarın diline göre yazar (12/31); kapatılacak gün programın biçimiyle de görünür
+  const kapatilanGun = (tarih) => `<p class="form-ipucu" id="zr-gun">${WebDil.t('Kapatılacak kasa: {gun}', { gun: UI.tarih(tarih) })}</p>`;
   const eskiKapanisMetni = (o) => WebDil.t('Son kapanış {tarih} tarihinde yapılmış; daha eski günlerin nakdi devredilmez.', { tarih: UI.tarih(o.eski_kapanis) });
   const eskiKapanisHtml = (o) => (o.eski_kapanis ? `<p class="form-ipucu" id="zr-eski-kapanis">${eskiKapanisMetni(o)}</p>` : '');
   // Son kapanıştan beri kapatılmamış günler. Kör kapanışta yalnız tarih gelir
@@ -125,6 +127,7 @@
           <form id="zr-form">
             <div class="form-grid"><div><label for="zr-nakit-sayilan">Sayılan Nakit Tutarı (TL)</label><input id="zr-nakit-sayilan" name="nakit_sayilan" type="text" inputmode="decimal" data-sayi-alan="2" step="0.01" min="0" required /></div></div>
             <div><label for="zr-not-metni">Not (opsiyonel)</label><textarea id="zr-not-metni" name="not_metni" rows="2"></textarea></div>
+            ${kapatilanGun(tarih)}
             <button type="submit">Kasayı Kapat</button>
           </form>`;
           container.querySelector('#x-raporu-btn').hidden = true;
@@ -209,6 +212,7 @@
               <div><label for="zr-nakit-sayilan">Sayılan Nakit Tutarı (TL)</label><input id="zr-nakit-sayilan" name="nakit_sayilan" type="text" inputmode="decimal" data-sayi-alan="2" step="0.01" min="0" required /></div>
             </div>
             <div><label for="zr-not-metni">Not (opsiyonel)</label><textarea id="zr-not-metni" name="not_metni" rows="2"></textarea></div>
+            ${kapatilanGun(tarih)}
             <button type="submit">Kasayı Kapat</button>
           </form>
         `;
@@ -332,14 +336,14 @@
             : WebDil.t('Kasiyer olarak kasadan çıkış yazamazsınız; eczacı ya da yönetici kaydedebilir.');
         }
         // Sunucu kapanmış günün hareketini silmez: düğme kapalı durur, nedeni tablonun altında yazar
-        container.querySelector('#kh-sil-neden').hidden = !(kapali && liste.some((h) => !h.tedarikci_hareket_id));
+        container.querySelector('#kh-sil-neden').hidden = !(kapali && liste.some((h) => !h.tedarikci_hareket_id && !h.gider_id));
         container.querySelector('#kh-tbody').innerHTML = liste.length
           ? liste
               .map(
                 (h) => `<tr><td>${UI.tarih(h.tarih).slice(-5)}</td>
                   <td>${h.tip === 'giris' ? '<span class="badge ok">Giriş</span>' : '<span class="badge warn">Çıkış</span>'}</td>
                   <td class="num">${UI.tl(h.tutar)}</td><td>${UI.esc(h.aciklama)}</td><td>${UI.esc(h.kullanici_adi || '-')}</td>
-                  <td class="actions-col">${h.tedarikci_hareket_id ? '' : `<button class="secondary" data-kh-sil="${h.id}"${kapali ? ' disabled aria-describedby="kh-sil-neden"' : ''}>Sil</button>`}</td></tr>`
+                  <td class="actions-col">${h.tedarikci_hareket_id || h.gider_id ? '' : `<button class="secondary" data-kh-sil="${h.id}"${kapali ? ' disabled aria-describedby="kh-sil-neden"' : ''}>Sil</button>`}</td></tr>`
               )
               .join('')
           : '<tr><td colspan="6" class="empty-state">Bugün kasa hareketi yok</td></tr>';

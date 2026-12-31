@@ -56,7 +56,9 @@
     for (const d of acik()) {
       // Uzun tablolarda klavye odağı tarayıcıyı kaydırabilir; görünür düğmenin menüsü açık kalır.
       const k = d.querySelector('summary').getBoundingClientRect();
-      if (d.hasAttribute('data-kaydirirken-konumla') && k.bottom > 0 && k.top < window.innerHeight && k.right > 0 && k.left < window.innerWidth) yerlestir(d);
+      // Klavyeyle içinde gezilen menü de kapanmaz: odak alırken oluşan kaydırma onu kapatıyordu.
+      const izle = d.hasAttribute('data-kaydirirken-konumla') || document.activeElement?.closest?.('.satir-menu-liste')?.closest('details.satir-menu') === d;
+      if (izle && k.bottom > 0 && k.top < window.innerHeight && k.right > 0 && k.left < window.innerWidth) yerlestir(d);
       else d.open = false;
     }
   }, true);

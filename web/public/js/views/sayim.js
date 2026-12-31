@@ -360,7 +360,7 @@
               <td>${UI.esc(s.raf || '-')}</td>
               <td>${UI.esc(s.parti || '-')}</td>
               <td>${UI.esc(s.sube || '-')}</td>
-              <td>${UI.esc(s.skt || (s.ham_skt ? `${s.ham_skt} (geçersiz)` : 'Belirlenemeyen'))}</td>
+              <td>${UI.esc((s.skt && UI.tarih(s.skt)) || (s.ham_skt ? `${s.ham_skt} (geçersiz)` : 'Belirlenemeyen'))}</td>
               <td class="num">${s.kalan_gun == null ? '-' : s.kalan_gun}</td>
               <td>${sktSinifRozeti(s.sinif, s.sinif_etiket)}</td>
               <td class="num"><strong>${s.adet}</strong></td>
@@ -417,9 +417,9 @@
               : '<th>Ürün</th><th class="num">Sistem</th><th class="num">Sayılan</th><th>Fark</th><th>Okuma</th><th>SKT</th>'
         }</tr></thead>
         <tbody>${satirlar.length ? satirlar.map((u) => sekme === 'sistemde_yok'
-          ? `<tr><td>${UI.esc(u.kod)}</td><td>${UI.esc(u.katalog_adi || '-')}</td><td>${cekirdek.KONTROL_NEDENLERI[u.neden] || cekirdek.SAYAC_DURUMLARI.kontrol.ad}</td><td class="num">${u.adet}</td><td>${UI.esc(u.en_yakin_skt || '-')}</td></tr>`
+          ? `<tr><td>${UI.esc(u.kod)}</td><td>${UI.esc(u.katalog_adi || '-')}</td><td>${cekirdek.KONTROL_NEDENLERI[u.neden] || cekirdek.SAYAC_DURUMLARI.kontrol.ad}</td><td class="num">${u.adet}</td><td>${UI.esc(u.en_yakin_skt ? UI.tarih(u.en_yakin_skt) : '-')}</td></tr>`
           : kor
-            ? `<tr data-raf-urun="${u.id}" style="cursor:pointer" tabindex="0"><td>${UI.esc(u.ad)}</td><td class="num">${u.sayilan ?? '-'}</td><td>${UI.esc((u.raflar || []).join(', ') || '-')}</td><td>${UI.esc((u.partiler || []).join(', ') || '-')}</td><td>${u.seri_adet || 0} seri${u.seri_yok_adet ? ` · <span class="badge muted">${u.seri_yok_adet} seri numarasız</span>` : ''}</td><td>${SKT_ROZETI[u.skt_durumu] || UI.esc(u.en_yakin_skt || '-')}</td></tr>`
+            ? `<tr data-raf-urun="${u.id}" style="cursor:pointer" tabindex="0"><td>${UI.esc(u.ad)}</td><td class="num">${u.sayilan ?? '-'}</td><td>${UI.esc((u.raflar || []).join(', ') || '-')}</td><td>${UI.esc((u.partiler || []).join(', ') || '-')}</td><td>${u.seri_adet || 0} seri${u.seri_yok_adet ? ` · <span class="badge muted">${u.seri_yok_adet} seri numarasız</span>` : ''}</td><td>${SKT_ROZETI[u.skt_durumu] || UI.esc(u.en_yakin_skt ? UI.tarih(u.en_yakin_skt) : '-')}</td></tr>`
             : detayliTablo
               ? `<tr data-raf-urun="${u.id}" style="cursor:pointer" tabindex="0">
                   <td>${UI.esc(u.ad)}${u.duzeltme ? ' <span class="badge muted">elle düzeltildi</span>' : ''}</td>
@@ -431,12 +431,12 @@
                   <td class="num">${u.fazla || 0}</td>
                   <td>${UI.esc(u.raf_ozeti || '-')}</td>
                   <td>${UI.esc(u.parti_ozeti || '-')}</td>
-                  <td>${u.skt_grubu ? sktSinifRozeti(u.skt_grubu.kod, u.en_yakin_skt || u.skt_grubu.etiket) : (SKT_ROZETI[u.skt_durumu] || UI.esc(u.en_yakin_skt || '-'))}</td>
+                  <td>${u.skt_grubu ? sktSinifRozeti(u.skt_grubu.kod, u.en_yakin_skt ? UI.tarih(u.en_yakin_skt) : u.skt_grubu.etiket) : (SKT_ROZETI[u.skt_durumu] || UI.esc(u.en_yakin_skt ? UI.tarih(u.en_yakin_skt) : '-'))}</td>
                   <td class="num">${u.maliyet_farki != null ? UI.tl(u.maliyet_farki) : '-'}</td>
                   <td>${KONTROL_DURUMU_ROZETI[u.kontrol_durumu] || UI.esc(u.kontrol_durumu || 'normal')}</td>
                 </tr>`
               : `<tr data-raf-urun="${u.id}" style="cursor:pointer" tabindex="0"><td>${UI.esc(u.ad)}${u.yeniden_sayim ? ' <span class="badge warn">Yeniden sayım</span>' : ''}</td><td class="num">${u.sistem_stok}</td><td class="num">${u.sayilan ?? '-'}</td><td>${farkHucre(u)}</td>
-                  <td>${u.seri_adet || 0} seri${u.seri_yok_adet ? ` · <span class="badge muted">${u.seri_yok_adet} seri numarasız</span>` : ''}${u.duzeltme ? ' · <span class="badge muted">elle düzeltildi</span>' : ''}</td><td>${SKT_ROZETI[u.skt_durumu] || UI.esc(u.en_yakin_skt || '-')}</td></tr>`).join('')
+                  <td>${u.seri_adet || 0} seri${u.seri_yok_adet ? ` · <span class="badge muted">${u.seri_yok_adet} seri numarasız</span>` : ''}${u.duzeltme ? ' · <span class="badge muted">elle düzeltildi</span>' : ''}</td><td>${SKT_ROZETI[u.skt_durumu] || UI.esc(u.en_yakin_skt ? UI.tarih(u.en_yakin_skt) : '-')}</td></tr>`).join('')
           : `<tr><td colspan="${detayliTablo && !kor && sekme !== 'sistemde_yok' ? 12 : 6}" class="empty-state">Bu listede ürün yok</td></tr>`}</tbody></table></div>
         ${toplam > satirlar.length ? `<p class="form-ipucu">İlk ${satirlar.length} / ${toplam} satır gösteriliyor.</p>` : ''}
         ${ikinciSayimHtml()}
@@ -570,7 +570,7 @@
       const modal = UI.openModal(`<h3>${UI.esc(d.urun.ad)}</h3>
         <p class="form-ipucu">${d.urun.sistem_stok !== undefined ? `Sistem ${d.urun.sistem_stok} · ` : ''}Sayılan ${d.urun.sayilan ?? 0} · ${UI.esc(d.urun.barkod || '')}</p>
         ${d.seriler.length ? `<div class="tablo-kaydir" style="max-height:260px"><table><thead><tr><th>Seri no</th><th>SKT</th><th>Parti</th><th>Bölüm</th><th>Sayan</th></tr></thead><tbody>${d.seriler.map((k) => `<tr>
-          <td>${UI.esc(k.seri_no)}</td><td>${UI.esc(k.skt || '-')} ${SKT_ROZETI[k.skt_durumu] || ''}</td><td>${UI.esc(k.parti_no || '-')}</td><td>${UI.esc(k.bolum_adi || '-')}</td><td>${UI.esc(k.kullanici_adi || '-')}</td></tr>`).join('')}</tbody></table></div>` : ''}
+          <td>${UI.esc(k.seri_no)}</td><td>${UI.esc(k.skt ? UI.tarih(k.skt) : '-')} ${SKT_ROZETI[k.skt_durumu] || ''}</td><td>${UI.esc(k.parti_no || '-')}</td><td>${UI.esc(k.bolum_adi || '-')}</td><td>${UI.esc(k.kullanici_adi || '-')}</td></tr>`).join('')}</tbody></table></div>` : ''}
         ${d.seri_yok.length ? `<p>Seri numarasız okuma: ${d.seri_yok.length}</p>` : ''}
         ${d.duzeltmeler.length ? `<p><strong>Elle düzeltmeler</strong></p><ul>${d.duzeltmeler.map((x) => `<li>${x.onceki ?? '-'} → ${x.yeni}: ${UI.esc(x.gerekce)} (${UI.esc(x.kullanici_adi || '-')}, ${UI.tarih(x.zaman)})</li>`).join('')}</ul>` : ''}
         ${d.duzeltilebilir ? `<form id="raf-duzelt" class="form-grid"><div><label for="raf-d-adet">Doğru adet</label><input id="raf-d-adet" type="text" inputmode="numeric" role="spinbutton" data-sayi-alan="0" min="0" max="1000000" required value="${d.urun.sayilan ?? ''}"></div>
