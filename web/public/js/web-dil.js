@@ -1847,6 +1847,7 @@ const WebDil = (() => {
     "Sepeti askıya al": "Park basket",
     "Kasada tamamlanmamış bir sepet var. O sepet askıya alınsın, hızlı satıştaki sepet açılsın mı?": "The till has an unfinished basket. Park it and open the quick sale basket?",
     "Askıya al ve aç": "Park and open",
+    "Reçete, bu sepet bitince ya da askıya alınınca açılacak.": "The prescription opens when this basket is finished or parked.",
     "Kasadaki kalsın": "Keep the till basket",
     "Kasadaki sepet": "Till basket",
     "Hızlı satıştaki sepet duruyor (F9).": "The quick sale basket is still there (F9).",

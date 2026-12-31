@@ -591,6 +591,25 @@
     kullanim: ''
   });
 
+  // İlaç kartı, kategori gezgini ve karşılaştırmadan "Sepete ekle" ile gelen ürünler
+  async function bekleyenleriEkle() {
+    for (const id of window.EczamSecim ? window.EczamSecim.sepetBekleyenleriAl() : []) {
+      try {
+        sepeteEkle(await Api.get('/api/ilaclar/' + id));
+      } catch (err) {
+        UI.toast(err.message, 'error');
+      }
+    }
+  }
+
+  // Yarım sepetiyle saklanan kasa yeniden çizilmez: gelen ürün bu sepete hemen girer, sonraki müşterinin sepetine kalmaz
+  function saklananKasayaGelenler(container) {
+    if (!container.hizliSepetGeldi) return; // çizim sürüyor, sonunda alınır
+    container.hizliSepetGeldi();
+    if (!container.satisSuruyorMu()) bekleyenleriEkle(); // süren satışın sepetine ürün girmez
+    if (window.EczamSecim?.receteBekliyor()) UI.toast(WebDil.t('Reçete, bu sepet bitince ya da askıya alınınca açılacak.'), 'warning');
+  }
+
   // Hızlı satıştan gelen sepet; kasadaki sepette zaten okutulmuş kutular (tekrar) adediyle birlikte çıkarılır
   function hizliSepetiOku(paket) {
     const gelen = paket.oku();
@@ -757,9 +776,9 @@
       if (!container.satisDinleniyor) {
         container.satisDinleniyor = true;
         // Sayfadan ayrılınca bekleyen sorgular düşer; dönünce son sepetle yeniden sorulur
-        container.addEventListener('eczam:sepet-geldi', () => container.hizliSepetGeldi?.());
+        container.addEventListener('eczam:sepet-geldi', () => saklananKasayaGelenler(container));
         container.addEventListener('eczam:sayfa-gosterildi', () => {
-          container.hizliSepetGeldi?.();
+          saklananKasayaGelenler(container);
           if (!sepet.length || !document.getElementById('sepet-toplam')) return;
           document.getElementById('pos-etkilesim').anahtar = document.getElementById('pos-oneriler').anahtar = null;
           onizlemeGuncelle();
@@ -1047,14 +1066,7 @@
       const musteriSecici = window.UrunSecici.bagla(musteriInput.closest('[data-urun-secici]'));
       const aramaTablosu = container.querySelector('#arama-tbody');
       aramaSonuclariniCiz(aramaTablosu, []);
-      // Ilac karti / kategori gezgininden "Sepete ekle" ile gelen urunler
-      for (const id of window.EczamSecim ? window.EczamSecim.sepetBekleyenleriAl() : []) {
-        try {
-          sepeteEkle(await Api.get('/api/ilaclar/' + id));
-        } catch (err) {
-          UI.toast(err.message, 'error');
-        }
-      }
+      await bekleyenleriEkle();
 
       let aktarim = null;
       const recete = window.EczamSecim?.receteAl?.();
@@ -2022,7 +2034,9 @@
           paket.soruluyor = false;
         }
       };
+      container.satisSuruyorMu = () => satisSuruyor;
       container.hizliSepetGeldi = hizliSepetGeldi;
+      bekleyenleriEkle(); // çizim sürerken gönderilen ürün
       if (sepet.length) hizliSepetGeldi();
       else hizliSepetiKur();
 

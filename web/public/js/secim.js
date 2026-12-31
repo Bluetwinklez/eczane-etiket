@@ -17,11 +17,17 @@
       /* bellekte kalir */
     }
   };
+  // Kasa zaten ekrandaysa adres değişmez, sayfaya haber verilir
+  const kasayaGit = () => {
+    if (/^#satis(?:\?|$)/.test(location.hash)) document.getElementById('content')?.dispatchEvent(new CustomEvent('eczam:sepet-geldi'));
+    else location.hash = '#satis';
+  };
   window.EczamSecim = {
     receteGonder(recete) {
       bellek.recete = recete;
       location.hash = '#satis';
     },
+    receteBekliyor: () => Boolean(bellek.recete),
     receteAl() {
       const recete = bellek.recete;
       delete bellek.recete;
@@ -30,15 +36,13 @@
     sepeteGonder(idler) {
       const liste = (oku('eczam:sepete-ekle') || []).concat(idler.map(Number));
       yaz('eczam:sepete-ekle', liste);
-      location.hash = '#satis';
+      kasayaGit();
     },
     // Hızlı satış sepeti bütün taşınır. paket: { oku(), alindi() }; kasa sepeti kurunca alindi() eski sepeti siler.
     // Yalnız bellekte: müşteri bilgisi sessionStorage'a yazılmaz.
     hizliSepetiGonder(paket) {
       bellek.hizliSepet = paket;
-      // Kasa zaten ekrandaysa adres değişmez, sayfaya haber verilir
-      if (/^#satis(?:\?|$)/.test(location.hash)) document.getElementById('content')?.dispatchEvent(new CustomEvent('eczam:sepet-geldi'));
-      else location.hash = '#satis';
+      kasayaGit();
     },
     hizliSepet: () => bellek.hizliSepet || null,
     hizliSepetiBirak() {

@@ -230,3 +230,32 @@ test('hızlı satışta renkli reçetede müşterinin TC’si kartından gelir',
   await expect(page.locator('#pos-doktor')).toHaveValue('Dr. Deneme');
   await expect(page.locator('#pos-hasta-tc')).toHaveValue('10000000146');
 });
+
+test('yarım sepet varken başka sayfadan gönderilen ürün o sepete girer, sonraki müşterinin sepetine kalmaz', async ({ page, eczam }) => {
+  duzUrun(eczam, 'KASADAKI URUN', 30);
+  const [ikinci, ucuncu] = [duzUrun(eczam, 'KARTTAN GELEN', 40), duzUrun(eczam, 'KASA USTUNDEN', 50)];
+  await ac(page, eczam, '#satis');
+  await kasayaEkle(page, 'KASADAKI URUN');
+  await page.evaluate(() => { globalThis.location.hash = 'musteriler'; });
+  await expect(page.locator('#musteri-ara')).toBeVisible();
+  await page.evaluate((id) => globalThis.EczamSecim.sepeteGonder([id]), ikinci.id);
+  await expect(page.locator('#sepet-liste')).toContainText('KARTTAN GELEN');
+  // Kasa ekrandayken (ürün kartı üstünde açık) adres değişmez
+  await page.evaluate((id) => globalThis.EczamSecim.sepeteGonder([id]), ucuncu.id);
+  await expect(page.locator('#sepet-liste')).toContainText('KASA USTUNDEN');
+  await expect(satirlar(page)).toHaveCount(3);
+  expect(await page.evaluate(() => globalThis.EczamSecim.sepetBekleyenleriAl())).toEqual([]);
+});
+
+test('yarım sepet varken gelen reçete bekler ve bu yazılır; sepete karışmaz', async ({ page, eczam }) => {
+  duzUrun(eczam, 'KASADAKI URUN', 30);
+  const recete = duzUrun(eczam, 'RECETE URUNU', 40);
+  await ac(page, eczam, '#satis');
+  await kasayaEkle(page, 'KASADAKI URUN');
+  await page.evaluate(() => { globalThis.location.hash = 'musteriler'; });
+  await expect(page.locator('#musteri-ara')).toBeVisible();
+  await page.evaluate((id) => globalThis.EczamSecim.receteGonder({ no: 'R1', rows: [{ id, adet: 2, kullanim: '' }] }), recete.id);
+  await expect(page.getByText('Reçete, bu sepet bitince ya da askıya alınınca açılacak.')).toBeVisible();
+  await expect(satirlar(page)).toHaveCount(1);
+  await expect(page.locator('#sepet-liste')).not.toContainText('RECETE URUNU');
+});
