@@ -129,7 +129,7 @@ module.exports = defineConfig({
       'toplu-fiyat-onay.spec.js',
       'etkilesim-tuz.spec.js', 'satis-tutar-onay.spec.js', 'satis-onerisi.spec.js', 'hizli-satis-kasaya.spec.js',
       'taslak-koru.spec.js', 'ekran-kusurlari.spec.js',
-      'fatura-ekran-3.spec.js', 'fatura-tasarim.spec.js', 'fatura-liste-sil.spec.js', 'odeme-turu-gorunur.spec.js',
+      'fatura-ekran-3.spec.js', 'fatura-tasarim.spec.js', 'fatura-liste-sil.spec.js', 'fatura-yeni-urun-bul.spec.js', 'odeme-turu-gorunur.spec.js',
       'genel-tarama-3.spec.js',
       'gunluk-ekran.spec.js',
     ], use: { ...devices['Desktop Chrome'] } },

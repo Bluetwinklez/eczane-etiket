@@ -290,11 +290,11 @@ test('fatura yan paneli: kapalı gelir; satırla açılır; Esc, Kapat ve geri d
   await expect(page.locator('#fa-secim-onayla')).toBeHidden();
 });
 
-test('üst sekmeler: 7 kategori, sol menü yok, her sayfaya üstten gidilir', async ({ page, eczam }) => {
+test('üst sekmeler: 8 kategori, sol menü yok, her sayfaya üstten gidilir', async ({ page, eczam }) => {
   await page.setViewportSize({ width: 1366, height: 768 });
   await girisYap(page.request, eczam);
   await page.goto(eczam.base + '/#anasayfa');
-  await expect(page.locator('#nav-kategoriler > a')).toHaveCount(7);
+  await expect(page.locator('#nav-kategoriler > a')).toHaveCount(8);
   await expect(page.locator('#nav')).toBeHidden();
   await expect(page.locator('#ez-yeni-satis-btn')).toBeVisible();
   expect((await page.locator('header.ust-nav').boundingBox()).height).toBeLessThanOrEqual(96);

@@ -142,7 +142,7 @@ body {
   line-height: 1.2;
 }
 
-/* 1. Satır: 7 yazı-odaklı kategori sekmesi (ikon yok) */
+/* 1. Satır: 8 yazı-odaklı kategori sekmesi (ikon yok) */
 .kategori-sekmeler {
   display: flex;
   align-items: center;
@@ -636,6 +636,9 @@ body {
   .ust-nav-ust { gap: 6px; }
   .ust-sag { gap: 4px; }
   .kategori-sekme { padding: 0 5px; font-size: 12px; gap: 4px; }
+  /* Sekiz sekmenin yanında yeni sürüm düğmesi yalnız simge kalır; adı ekran okuyucuda okunur */
+  .ust-nav .guncelleme-rozet { display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; min-height: 34px; padding: 0; }
+  .guncelleme-rozet-yazi { display: none; }
 }
 
 /* Telefon (< 768 px): kategori satırı gizlenir; menü düğmesi tam ekran kategori listesi açar */

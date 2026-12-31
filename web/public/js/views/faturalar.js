@@ -1103,7 +1103,7 @@
             <div class="islem-menu-ayar">
               <label><input type="checkbox" id="fa-otomatik-stok" ${view.stokSec ? 'checked' : ''} /> Okunan alışları doğrulanınca stoğa ekle (mal fazlası dahil)</label>
               <span class="form-ipucu">Seçiminiz bu bilgisayarda hatırlanır.</span>
-              ${!o.yapay_zeka ? '' : o.yz_kalici_izin ? '<span class="form-ipucu" id="fa-yz-kalici" title="Yönetici kalıcı izin verdi; kişisel bilgiler maskelenmiş kopya gönderilir">Yapay zekâ ile okuma: kalıcı izin açık</span>' : '<label title="İşaretlenirse yalnız bu yüklemenin sayfaları yapay zekâ hizmetine gönderilir; işaretsizse belge cihazdan çıkmaz"><input type="checkbox" id="fa-dis-okuma" /> Yapay zekâ ile oku</label>'}
+              ${!o.yapay_zeka ? '' : o.yz_kalici_izin ? '<span class="form-ipucu" id="fa-yz-kalici" title="Yönetici kalıcı izin verdi; gönderim ayarı Sistem sayfasındadır">Yapay zekâ ile okuma: kalıcı izin açık</span>' : '<label title="İşaretlenirse yalnız bu yüklemenin sayfaları yapay zekâ hizmetine gönderilir; işaretsizse belge cihazdan çıkmaz"><input type="checkbox" id="fa-dis-okuma" /> Yapay zekâ ile oku</label>'}
             </div>
           </div></details></div>
           <input id="fa-foto" type="file" accept="image/*,application/pdf,.pdf" multiple hidden />
@@ -1952,7 +1952,7 @@
     // Uzun listede satırlar kapalı durur: aynı satırlar tabloda işaretli, sayısı başlıkta yazılıdır
     const satirSayisi = (m) => (m.satirlar?.length || 0) + (m.kalan || 0);
     const baglanacakListesi = (m) => (satirSayisi(m) > 3
-      ? `<li><details><summary>${WebDil.t('Satırları göster')} (${satirSayisi(m)})</summary><ul>${baglanacak(m)}</ul></details></li>` : baglanacak(m));
+      ? `<li><details><summary class="fa-satir-goster">${WebDil.t('Satırları göster')} (${satirSayisi(m)})</summary><ul>${baglanacak(m)}</ul></details></li>` : baglanacak(m));
     const madde = (m) => `<li class="fa-kontrol-madde"><label>
         <input type="checkbox" data-kontrol="${UI.esc(m.kod)}" ${kilitli ? 'disabled' : ''} />
         <b>${UI.esc(m.sorun_baslik || m.baslik)}${m.kod === 'fiyat' ? ' (KDV dahil)' : ''}</b></label>
@@ -2003,6 +2003,64 @@
     const [miktar, fiyat, tutar] = ['miktar', 'birim_fiyat', 'tutar'].map((a) => (bos(deger(tr, a)) ? NaN : Number(deger(tr, a).value)));
     const fark = tutar - y2(miktar * fiyat * (1 - (tr.dataset.net ? 0 : Number(deger(tr, 'iskonto_orani').value) || 0) / 100));
     return Number.isFinite(fark) ? y2(fark) : 0;
+  }
+  // Yeni ürün formu: barkod resmî ilaç listesinden, satış fiyatı yüklenen fiyat listesinden gelir. Yalnız tek ve tam eşleşen
+  // kendiliğinden yazılır, kalanı seçtirilir; elle yazılan kutuya dokunulmaz.
+  function yeniUrunBul(m, { ad, barkod }) {
+    const kutu = m.querySelector('#fa-us-bulunan');
+    const form = m.querySelector('#fa-us-form');
+    const yazildi = new Set();
+    form.addEventListener('input', (e) => { yazildi.add(e.target.name); });
+    // Faturada yazan PSF listedekinden önce gelir
+    if (form.elements.satis_fiyati.value) yazildi.add('satis_fiyati');
+    const koy = (alan, v) => { if (!yazildi.has(alan)) form.elements[alan].value = v ?? ''; };
+    const sec = (a) => {
+      koy('ad', a.ad);
+      koy('barkod', a.barkod);
+      koy('satis_fiyati', a.satis_fiyati);
+      form.dataset.resmi = `${a.barkod}|${a.ad}`;
+    };
+    const dugme = (kimlik, metin) => `<label class="dugme secondary"><input type="file" id="${kimlik}" accept=".xlsx,.csv" hidden />${WebDil.t(metin)}</label>`;
+    const ciz = (d, secilen) => {
+      const satir = [];
+      if (secilen) satir.push(`<p class="form-ipucu"><b>${UI.esc(secilen.ad)}</b> ${WebDil.t('resmî ilaç listesinde bulundu. Barkodu kutuyla karşılaştırın.')}</p>`);
+      else if (d.adaylar.length) satir.push(`<p class="form-ipucu">${WebDil.t('Resmî listede birden çok olası ürün var. Kutudaki barkoda bakıp seçin:')}</p>
+        <div class="fa-us-liste">${d.adaylar.map((a, i) => `<button type="button" class="secondary" data-aday="${i}"><span>${UI.esc(a.ad)}</span><small class="form-ipucu">${UI.esc(a.barkod)}</small></button>`).join('')}</div>`);
+      else if (d.liste_yuklu && !barkod) satir.push(`<p class="form-ipucu">${WebDil.t('Resmî ilaç listesinde bulunamadı. Barkodu kutudan okutun.')}</p>`);
+      if (!d.liste_yuklu) satir.push(`<p class="form-ipucu">${WebDil.t('Barkod kendiliğinden gelsin diye resmî ilaç listesini bir kez indirin.')}</p>
+        <button type="button" class="secondary" id="fa-us-indir">${WebDil.t('İlaç listesini indir')}</button> ${dugme('fa-us-titck', 'Dosyadan yükle')}`);
+      if (secilen?.satis_fiyati || d.satis_fiyati) satir.push(`<p class="form-ipucu">${WebDil.t('Satış fiyatı {tarih} tarihinde yüklenen listeden.', { tarih: UI.tarih(secilen?.fiyat_tarihi || d.fiyat_tarihi) })}</p>`);
+      else if (!form.elements.satis_fiyati.value) satir.push(`<p class="form-ipucu">${WebDil.t(d.fiyat_yuklu ? 'Bu ürünün fiyatı yüklenen listede yok.' : 'Satış fiyatı kendiliğinden gelsin diye deponuzun ya da resmî fiyat listesini yükleyin.')}</p>
+        ${dugme('fa-us-fiyat', 'Fiyat listesi yükle')}`);
+      kutu.innerHTML = satir.join('');
+      const dosya = (kimlik, yol) => kutu.querySelector(kimlik)?.addEventListener('change', async (e) => {
+        const f = e.target.files[0];
+        if (!f) return;
+        try {
+          const r = await fetch(yol, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: await f.arrayBuffer() });
+          const v = await r.json();
+          if (!r.ok) throw new Error(v.error || 'Yüklenemedi');
+          await getir();
+        } catch (err) { UI.toast(err.message, 'error'); }
+      });
+      dosya('#fa-us-titck', '/api/titck/yukle');
+      dosya('#fa-us-fiyat', '/api/fiyat-listesi/yukle');
+      kutu.querySelector('#fa-us-indir')?.addEventListener('click', UI.kilitli(async (e) => {
+        const b = e.target.closest('button');
+        b.disabled = true;
+        b.textContent = WebDil.t('İndiriliyor… (yarım dakika sürebilir)');
+        try { await Api.post('/api/titck/indir', {}); await getir(); } catch (err) { UI.toast(err.message, 'error'); ciz(d, secilen); }
+      }));
+      kutu.querySelectorAll('[data-aday]').forEach((b) => b.addEventListener('click', () => { const a = d.adaylar[Number(b.dataset.aday)]; sec(a); ciz(d, a); }));
+    };
+    async function getir() {
+      const d = await Api.get(`/api/faturalar/yardim/yeni-urun?${new URLSearchParams({ ad, barkod })}`).catch(() => null);
+      if (!d || !m.isConnected) return;
+      if (d.kesin) sec(d.kesin);
+      else if (d.satis_fiyati) koy('satis_fiyati', d.satis_fiyati);
+      ciz(d, d.kesin);
+    }
+    getir();
   }
   function satirYardimcilari(form, govde, ozet, baglantiYenile) {
     const urunListesi = form.querySelector('#fa-urun-listesi');
@@ -3495,7 +3553,7 @@
         <label for="fa-us-ara">Katalogda ara</label>
         <input id="fa-us-ara" type="search" autocomplete="off" placeholder="Ürün adı ya da barkod" value="${UI.esc(ad.split(/\s+/)[0] || barkod)}" />
         <div id="fa-us-liste" class="fa-us-liste" aria-live="polite"></div>
-        ${yetkili ? `<details id="fa-us-yeni"><summary>Yeni ürün</summary><form id="fa-us-form" class="form-grid">
+        ${yetkili ? `<details id="fa-us-yeni"><summary>Yeni ürün</summary><div id="fa-us-bulunan" aria-live="polite"></div><form id="fa-us-form" class="form-grid">
           <div><label for="fa-us-ad">Ürün adı</label><input id="fa-us-ad" name="ad" required maxlength="200" value="${UI.esc(ad)}" /></div>
           <div><label for="fa-us-barkod">Barkod</label><input id="fa-us-barkod" name="barkod" inputmode="numeric" maxlength="60" value="${UI.esc(barkod)}" /></div>
           <div><label for="fa-us-satis">Satış fiyatı (KDV dahil)</label><input id="fa-us-satis" name="satis_fiyati" type="text" inputmode="decimal" data-sayi-alan="2" data-nokta data-para required min="0" value="${UI.esc(deger(tr, 'psf').value)}" /></div>
@@ -3539,11 +3597,14 @@
         }
         await bitir(u);
       }));
+      if (yetkili) yeniUrunBul(m, { ad, barkod });
       m.querySelector('#fa-us-form')?.addEventListener('submit', UI.kilitli(async (e) => {
         e.preventDefault();
         const v = Object.fromEntries(new FormData(e.target));
         try {
-          const u = await Api.post('/api/ilaclar', { ad: v.ad.trim(), barkod: v.barkod.trim(), satis_fiyati: Number(v.satis_fiyati) });
+          // Adı değiştirilmeden resmî listeden seçilen ürün firma, ATC ve reçete türüyle açılır
+          const resmi = e.target.dataset.resmi && e.target.dataset.resmi === `${v.barkod.trim()}|${v.ad.trim()}`;
+          const u = await Api.post(resmi ? '/api/titck/urune-ekle' : '/api/ilaclar', { ad: v.ad.trim(), barkod: v.barkod.trim(), satis_fiyati: Number(v.satis_fiyati) });
           await bitir({ id: u.id, ad: v.ad.trim(), barkod: v.barkod.trim() });
         } catch (err) {
           UI.toast(err.message, 'error');
