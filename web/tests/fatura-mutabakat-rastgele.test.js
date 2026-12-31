@@ -23,6 +23,7 @@ test(`rastgele ${ADET} fatura her yoldan tutar (MUTABAKAT_TOHUM=${TOHUM})`, asyn
   t.diagnostic(`MUTABAKAT_TOHUM=${TOHUM}`);
   const urunler = Array.from({ length: 25 }, () => urun(rastgele(2) ? 0 : 1 + rastgele(80)));
   const depolar = Array.from({ length: 6 }, () => tedarikci().id);
+  const tutarlar = new Map();
   for (let i = 1; i <= ADET; i++) {
     app.locals.apiSinirlayici.sifirla();
     const satirlar = Array.from({ length: 1 + rastgele(4) }, () => {
@@ -35,7 +36,12 @@ test(`rastgele ${ADET} fatura her yoldan tutar (MUTABAKAT_TOHUM=${TOHUM})`, asyn
         ...(partili ? { parti: `R-${rastgele(4)}`, skt: sec(['2029-01-31', '2029-06-30']) } : {})
       };
     });
-    const b = belge(sec(depolar), satirlar);
+    const depo = sec(depolar);
+    let b = belge(depo, satirlar);
+    // Aynı depoya aynı gün aynı tutarda ikinci fatura "mükerrer olabilir" diye haklı olarak durdurulur; tesadüfen çıkarsa başka güne yazılır
+    const kimlik = `${depo}|${b.toplam}`;
+    tutarlar.set(kimlik, (tutarlar.get(kimlik) || 0) + 1);
+    if (tutarlar.get(kimlik) > 1) b = { ...b, tarih: `2026-11-${String(tutarlar.get(kimlik)).padStart(2, '0')}` };
     const yol = sec(['xml', 'onay', 'stoga-al']);
     const ad = `tohum ${TOHUM}, ${i}. fatura (${yol}) ${JSON.stringify(satirlar)}`;
     let id;
