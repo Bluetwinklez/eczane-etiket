@@ -5,6 +5,30 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.157]
+
+### Fatura
+
+- Dövizli fatura bilgisayarda ve telefonda kendi para birimiyle yazılır; farklı para birimleri toplanmaz.
+- "Ödenmemiş" listesinde her faturanın ve listenin kalan borcu yazar; telefonda borca işlenenler ve henüz işlenmeyenler ayrı durur.
+- Açık fatura listesi başka cihazdan gelen faturayı kendiliğinden gösterir; kaydedilmemiş düzeltme varken eski kontrol sonucu gösterilmez.
+
+### Satış
+
+- Hızlı satıştan (F9) "Tam kasada aç" deyince sepet eksiksiz geçiyor: adetler, okutulan kutular, kullanım notu, ödeme türü, müşteri ve reçete bilgisi. Kasada yarım bir sepet varsa üstüne yazılmıyor, önce soruluyor.
+- Telefonda bağlantı yokken yapılan satış sonradan kabul edilmezse açık pencere "Bu satış kaydedilmedi" diyor, eski ve yeni tutarı gösteriyor; "Müşteriden alınacak nakit" yazısı kalkıyor.
+- Müşteri listeleri artık adres, TC ve sağlık notunu taşımıyor; bunlar yalnız müşterinin kartı açılınca geliyor. Telefonda veresiye borçluları sayfa sayfa geliyor, çok borçlu olunca da hızlı açılıyor.
+- Kasada yarım sepet varken ürün kartından "Sepete ekle" deyince ürün hemen o sepete giriyor; eskiden bekleyip sonraki satışın sepetine düşebiliyordu.
+- Satıştaki öneriler geri çağrılan partiyi artık göstermiyor: "önce bunu verin" ve indirim bilgisinde, Akıllı Öneriler'de, "birlikte önerin" listesinde, miadı yaklaşan parti bildiriminde ve reçete kontrolündeki "önce bu parti verilir" uyarısında yer almıyor. Stokta yalnız geri çağrılan parti kaldıysa "Ayırın, satmayın" yazıyor.
+- Aynı etken madde yazan başka ürün için "muadil, önce bunu verin" yazılmıyor ve ürün tek dokunuşla sepete eklenmiyor. "Karşılaştır" iki ürünü yan yana açıyor; doz ve biçime bakıp "Değiştir" ya da "Ayrıca ekle" seçiliyor.
+- "Değiştir" eski satırın adedini taşıyor (kutu yetmiyorsa sepet değişmiyor); aynı etken madde listelerinde yalnız geri çağrılan ya da tarihi geçmiş kutusu kalan ürün eklenmeye sunulmuyor.
+
+### Ciro ve raporlar
+
+- Ciro artık her ekranda aynı kurala göre hesaplanır: satışlardan iadeler düşülür, iptal edilen satış sayılmaz. İade, alındığı günün cirosundan düşer. Ana sayfa, raporlar, telefon, X raporu ve asistan aynı dönem için aynı tutarı gösterir; asistana "bugünkü net satış nedir" diye sorunca satış, iade ve ciro birlikte yazılır. İadesi olan günlerde bazı ekranlardaki rakam eskisinden düşük görünebilir; satış kayıtlarınız ve kapanmış kasalarınız değişmez.
+- Nakit ve kartla bölünmüş satışın iadesinde ne kadarının nakit, ne kadarının karta geri verileceği iade ekranında ve iade fişinde kuruşu kuruşuna yazılır; indirimli fiş tamamen iade edilince her ürünün cirosu tam 0,00 kalır. Kasa ekranında veresiye satış, tahsilat ve müşteriye verilen nakit iade ayrı satırlarda görünür.
+- Alış fiyatı girilmemiş ürünün satışı artık tam kâr gibi görünmez: kâra katılmaz, raporlarda "Maliyeti eksik satış" olarak sayılır.
+
 ## [1.14.156]
 
 ### Satış
