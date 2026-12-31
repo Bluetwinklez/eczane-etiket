@@ -5,7 +5,9 @@
   // Aynı etken madde yazılı ürün eşdeğer sayılmaz: iki ürün yan yana gösterilir, değiştirmek ve ikisini de vermek
   // ayrı seçimlerdir. islem(alternatif, degistir); kasa sayfası da kullanır
   window.EczamKarsilastir = async (asilId, altId, islem) => {
-    const [asil, alt] = await Promise.all([asilId, altId].map((id) => Api.get(`/api/ilaclar/${id}`)));
+    const [asil, alt, liste] = await Promise.all([...[asilId, altId].map((id) => Api.get(`/api/ilaclar/${id}`)), Api.get(`/api/ilaclar/${asilId}/muadiller`)]);
+    // "Değiştir" eski satırın adedini taşır: satılabilir kutu sayısını sunucu satışın kuralıyla verir
+    alt.satilabilir = liste.find((x) => x.id === alt.id)?.satilabilir ?? 0;
     const urun = (baslik, i) => `<div class="skt-kart"><small>${WebDil.t(baslik)}</small><br><b>${UI.esc(i.ad)}</b><br>${WebDil.t('Etken Madde')}: ${UI.esc(i.etken_madde || '—')}<br>${WebDil.t('Satış fiyatı')}: ${UI.tl(i.satis_fiyati)} · ${WebDil.t('Stok')}: ${UI.esc(i.stok ?? '—')} · ${WebDil.t('Raf')}: ${UI.esc(i.raf_konumu || '—')}</div>`;
     const m = UI.openModal(`<h3>${WebDil.t('Doz ve biçimi karşılaştırın.')}</h3>${urun('Sepetteki', asil)}${urun('Diğer ürün', alt)}
       <div class="modal-actions"><button type="button" class="secondary" data-secim="vazgec">${WebDil.t('Vazgeç')}</button><button type="button" class="secondary" data-secim="ayrica">${WebDil.t('Ayrıca ekle')}</button><button type="button" data-secim="degistir">${WebDil.t('Değiştir')}</button></div>`);
@@ -17,6 +19,8 @@
       if (b.dataset.secim !== 'vazgec') islem(alt, b.dataset.secim === 'degistir');
     }));
   };
+  // Aynı etken madde listelerinde satılamayan ürünün ekle düğmesi yerine yazılan söz
+  window.EczamEngelYazisi = (u) => u.engel ? WebDil.t(u.engel === 'geri_cagirma' ? 'Geri çağrılan parti: ayırın, satmayın' : 'Yalnız tarihi geçmiş kutu var: satmayın') : '';
   // Miadi yaklasan parti / ayni etken madde kartlari (kasa sayfasi da kullanir)
   window.EczamSktKart = (liste) =>
     (liste || [])
@@ -493,14 +497,22 @@
     }`;
     kutu.querySelectorAll('[data-karsilastir]').forEach((b) =>
       b.addEventListener('click', () => window.EczamKarsilastir(b.dataset.yerine, b.dataset.karsilastir, (alt, degistir) => {
-        const adet = () => d.sepet.find((x) => x.ilac.id === alt.id)?.adet || 0;
-        const once = adet();
+        if (!degistir) return ekle(alt, { oneri: true });
+        const eskiId = Number(b.dataset.yerine);
+        const eski = d.sepet.find((x) => x.ilac.id === eskiId);
+        if (!eski) return;
+        const adet = eski.adet + (d.sepet.find((x) => x.ilac.id === alt.id)?.adet || 0);
+        // Kısmen değiştirilmez: kutu yetmiyorsa sepet olduğu gibi kalır
+        if (adet > alt.satilabilir) return UI.toast(WebDil.t('{ad}: satılabilir {n} kutu var. Sepet değiştirilmedi.', { ad: alt.ad, n: alt.satilabilir }), 'error');
+        const okutulmus = d.karekodlar.some((x) => x.ilac_id === eskiId);
         ekle(alt, { oneri: true });
-        // Diğer ürün eklenemediyse (stok yok) sepetteki ürün çıkmaz
-        if (!degistir || adet() === once) return;
-        d.sepet = d.sepet.filter((x) => x.ilac.id !== Number(b.dataset.yerine));
-        d.karekodlar = d.karekodlar.filter((x) => x.ilac_id !== Number(b.dataset.yerine));
+        const yeni = d.sepet.find((x) => x.ilac.id === alt.id);
+        if (!yeni) return;
+        yeni.adet = adet;
+        d.sepet = d.sepet.filter((x) => x !== eski);
+        d.karekodlar = d.karekodlar.filter((x) => x.ilac_id !== eskiId);
         ciz();
+        if (okutulmus) UI.toast(WebDil.t('Eski ürünün okutulan kutuları sepetten çıktı. Yeni kutuları okutun.'), 'warning');
       }).catch((err) => UI.toast(err.message, 'error')))
     );
     kutu.querySelectorAll('[data-oneri]').forEach((b) =>

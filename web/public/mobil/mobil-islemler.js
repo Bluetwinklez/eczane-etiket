@@ -846,7 +846,8 @@ window.EczamEklenti = (M) => {
 
   // Aynı etken madde yazılı ürün eşdeğer sayılmaz: değiştirmek ve ikisini de vermek ayrı seçimlerdir
   async function karsilastir(kutu, asilId, altId) {
-    const [asil, alt] = await Promise.all([asilId, altId].map((id) => get(`/api/ilaclar/${id}`)));
+    const [asil, alt, liste] = await Promise.all([...[asilId, altId].map((id) => get(`/api/ilaclar/${id}`)), get(`/api/ilaclar/${asilId}/muadiller`)]);
+    const satilabilir = liste.find((x) => x.id === altId)?.satilabilir ?? 0;
     if (satisBekliyor || !kutu.isConnected) return;
     const urun = (baslik, i) => `<div class="kart"><small>${baslik}</small><div><b>${esc(i.ad)}</b></div>
       <div><span>Etken Madde</span>: ${esc(i.etken_madde || '—')}</div><div><span>Satış fiyatı</span>: ${tl(i.satis_fiyati)}</div>
@@ -858,12 +859,19 @@ window.EczamEklenti = (M) => {
     perde.querySelectorAll('[data-secim]').forEach((b) => (b.onclick = () => {
       perde.remove();
       if (satisBekliyor || !kutu.isConnected) return;
+      const degistir = b.dataset.secim === 'degistir';
+      const eski = sepet.get(asilId);
+      if (degistir && !eski) return;
       const k = sepet.get(alt.id);
-      if (alt.stok !== undefined && (k?.adet || 0) >= alt.stok) return toast(`${alt.ad}: stokta ${alt.stok} adet var`);
-      if (k) k.adet += 1;
-      else sepet.set(alt.id, { ilac: alt, adet: 1, oneri: true });
-      if (b.dataset.secim === 'degistir') sepet.delete(asilId);
-      toast(`${alt.ad} eklendi`);
+      // Değiştirmede eski satırın adedi taşınır; kutu yetmiyorsa sepet olduğu gibi kalır
+      const adet = (k?.adet || 0) + (degistir ? eski.adet : 1);
+      if (degistir && adet > satilabilir) return toast(`${alt.ad}: satılabilir ${satilabilir} kutu var. Sepet değiştirilmedi.`);
+      if (!degistir && alt.stok !== undefined && adet > alt.stok) return toast(`${alt.ad}: stokta ${alt.stok} adet var`);
+      if (k) k.adet = adet;
+      else sepet.set(alt.id, { ilac: alt, adet, oneri: true });
+      // Eski ürünün okutulan kutuları satırıyla birlikte çıkar
+      if (degistir) sepet.delete(asilId);
+      toast(degistir && eski.kutular?.length ? 'Eski ürünün okutulan kutuları sepetten çıktı. Yeni kutuları okutun.' : `${alt.ad} eklendi`);
       sepetCiz();
     }));
   }

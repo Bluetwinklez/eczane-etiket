@@ -103,3 +103,30 @@ test('reçete kontrolünün SKT uyarısı geri çağrılan partiyi "önce bu ver
   cagir(u, 'RIYI');
   assert.deepEqual(await uyarilar(), []);
 });
+
+test('aynı etken madde listesi satılamayan ürünü söyler; satılabilir kutu satışın kuralıyla sayılır', async () => {
+  const madde = { madde: 'listemaddesi' };
+  const asil = urun([['AS', 1, '2099-01-01']], madde);
+  const saglam = urun([['S1', 4, '2099-01-01']], madde);
+  // 2 geri çağrılan + 1 geçmiş + 3 sağlam = 6 stok, satılabilir 3
+  const karisik = urun([['K1', 2, YUZ], ['K2', 1, yerelGun(-1)], ['K3', 3, YUZ]], madde);
+  const cagrilan = urun([['C1', 5, YUZ]], madde);
+  const gecmis = urun([['G1', 2, yerelGun(-1)]], madde);
+  const bos = urun([], madde);
+  cagir(karisik, 'K1');
+  cagir(cagrilan, 'C1');
+
+  const liste = (await kasiyer.get(`/api/ilaclar/${asil.id}/muadiller`)).data;
+  const gor = (u) => { const x = liste.find((r) => r.id === u.id); return [x.stok, x.satilabilir, x.engel]; };
+  assert.deepEqual(gor(saglam), [4, 4, null]);
+  assert.deepEqual(gor(karisik), [6, 3, null]);
+  assert.deepEqual(gor(cagrilan), [5, 0, 'geri_cagirma']);
+  assert.deepEqual(gor(gecmis), [2, 0, 'skt_gecmis']);
+  assert.deepEqual(gor(bos), [0, 0, null]);
+
+  const yanit = (await eczaci.post('/api/asistan', { pencere: true, mesajlar: [{ rol: 'kullanici', metin: `${asil.ad} muadili var mı` }] })).data;
+  const metin = JSON.stringify(yanit);
+  assert.match(metin, /Geri çağrılan parti: ayırın, satmayın/);
+  assert.match(metin, /Yalnız tarihi geçmiş kutu var: satmayın/);
+  assert.match(metin, /Doz ve biçimi karşılaştırın/);
+});

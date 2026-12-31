@@ -50,6 +50,12 @@ function oneriEngeli(subeId, ilac, bugun) {
   return stokEngeli(subeId, ilac, 1, Math.max(0, stok - gecmisAdet(subeId, ilac.id, bugun)), bugun);
 }
 
+// Satışın kuralıyla partisi okutulmadan satılabilecek kutu: miadı geçmiş ve geri çağrılan parti sayılmaz
+function satilabilirAdet(subeId, ilacId, stok, gecmis, bugun) {
+  const cagrilan = cagrilanPartiler(subeId, ilacId).filter((p) => !p.skt || p.skt >= bugun).reduce((t, p) => t + p.miktar, 0);
+  return Math.max(0, stok - gecmis - cagrilan);
+}
+
 // Partisi okutulup geri çağrılmadığı görülen kutu sayısı
 const guvenliSayisi = (okutulan, lotlar) => [...okutulan].reduce((t, [lot, o]) => t + (lot && !lotlar.has(lot) ? o.kutular.length : 0), 0);
 
@@ -402,5 +408,5 @@ function gozdenGecirilecekler(subeId) {
 module.exports = {
   lotAnahtari, acikLotlar, cagrilanUrunler, cagrilanPartiler, cagrilanPartiKimlikleri, stokEngeli, satisPartileri, okutulanEkle,
   okutulanEngeli, miadiGecenKutular, miatEngeli, miatUyarilari, gorevAc, acikGorevSayisi, girisUyarisi, gozdenGecirilecekler,
-  emanetEngeli, gecmisAdet, oneriEngeli, lotMetni, emanetMiadiGecmis, emanetCikisi: saglamOnceCikis, saglamOnceCikis, kutuPartileri, sayimCikisi, partisizUyari, sayimUyarilari
+  emanetEngeli, gecmisAdet, satilabilirAdet, oneriEngeli, lotMetni, emanetMiadiGecmis, emanetCikisi: saglamOnceCikis, saglamOnceCikis, kutuPartileri, sayimCikisi, partisizUyari, sayimUyarilari
 };

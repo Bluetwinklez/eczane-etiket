@@ -172,7 +172,7 @@
           <td class="sayi tutar-guclu">${UI.esc(UI.tl(satirTutar))}</td>
           <td class="orta">
             <div class="satir-eylem">
-              <button type="button" class="ikon-kucuk" data-action="muadil" data-idx="${UI.esc(idx)}" title="${WebDil.t('Eşdeğer ilaçlar (F7)')}" aria-label="${WebDil.t('Eşdeğer')} · ${UI.esc(k.ad)}">⇄</button>
+              <button type="button" class="ikon-kucuk" data-action="muadil" data-idx="${UI.esc(idx)}" title="${WebDil.t('Aynı etken madde yazılı ürünler (F7)')}" aria-label="${WebDil.t('Aynı etken madde')} · ${UI.esc(k.ad)}">⇄</button>
               <button type="button" class="ikon-kucuk ikon-kucuk--sil" data-action="cikar" data-idx="${UI.esc(idx)}" title="${WebDil.t('Satırı sil')}" aria-label="${WebDil.t('Sil')} · ${UI.esc(k.ad)}">×</button>
             </div>
           </td>
@@ -251,15 +251,24 @@
     panel.querySelector('details').addEventListener('toggle', (e) => (panel.dataset.kapali = e.target.open ? '' : '1'));
     panel.querySelectorAll('[data-karsilastir]').forEach((b) =>
       b.addEventListener('click', () => window.EczamKarsilastir(b.dataset.yerine, b.dataset.karsilastir, (alt, degistir) => {
+        const eskiId = Number(b.dataset.yerine);
+        const eski = sepet.find((x) => x.ilac_id === eskiId);
+        const adet = (eski?.adet || 0) + (sepet.find((x) => x.ilac_id === alt.id)?.adet || 0);
+        if (degistir && !eski) return;
+        // Kısmen değiştirilmez: kutu yetmiyorsa sepet olduğu gibi kalır
+        if (degistir && adet > alt.satilabilir) return UI.toast(WebDil.t('{ad}: satılabilir {n} kutu var. Sepet değiştirilmedi.', { ad: alt.ad, n: alt.satilabilir }), 'error');
+        const okutulmus = sepetKarekod.some((x) => x.ilac_id === eskiId);
         // Diğer ürün eklenemediyse (stok ya da fiyat yok) sepetteki ürün çıkmaz
         if (!sepeteEkle(alt)) return;
         const k = sepet.find((x) => x.ilac_id === alt.id);
-        if (k) k.oneri = true;
+        k.oneri = true;
         if (!degistir) return;
-        sepet = sepet.filter((x) => x.ilac_id !== Number(b.dataset.yerine));
-        sepetKarekod = sepetKarekod.filter((x) => sepet.some((y) => y.ilac_id === x.ilac_id));
-        seciliSatirIdx = sepet.findIndex((x) => x.ilac_id === alt.id);
+        k.adet = adet;
+        sepet = sepet.filter((x) => x.ilac_id !== eskiId);
+        sepetKarekod = sepetKarekod.filter((x) => x.ilac_id !== eskiId);
+        seciliSatirIdx = sepet.indexOf(k);
         sepetiCiz();
+        if (okutulmus) UI.toast(WebDil.t('Eski ürünün okutulan kutuları sepetten çıktı. Yeni kutuları okutun.'), 'warning');
       }).catch((err) => UI.toast(err.message, 'error')))
     );
     panel.querySelectorAll('[data-oneri-ekle]').forEach((b) =>
@@ -700,8 +709,9 @@
     try {
       const liste = await Api.get(`/api/ilaclar/${ilacId}/muadiller`);
       const modal = UI.openModal(`
-        <h3>${WebDil.t("Muadil Ürünler")}</h3>
-        <p class="form-ipucu">${UI.esc(ilac ? ilac.ad : '')} — etken madde: <b>${UI.esc(ilac ? ilac.etken_madde : '')}</b>. Muadil değişimi reçete ve hekim kuralına uygun olmalıdır.</p>
+        <h3>${WebDil.t("Aynı etken madde yazılı ürünler")}</h3>
+        <p class="form-ipucu">${UI.esc(ilac ? ilac.ad : '')} — etken madde: <b>${UI.esc(ilac ? ilac.etken_madde : '')}</b></p>
+        <p class="form-ipucu">${WebDil.t("Doz ve biçimi karşılaştırın.")} ${WebDil.t("Muadil değişimi reçete ve hekim kuralına uygun olmalıdır.")}</p>
         ${
           liste.length
             ? `<table><thead><tr><th>${WebDil.t("Ürün")}</th><th class="num">${WebDil.t("Stok")}</th><th class="num">${WebDil.t("Fiyat")}</th><th></th></tr></thead><tbody>
@@ -709,7 +719,7 @@
                 .map(
                   (m) => `<tr><td>${UI.esc(m.ad)}${m.raf_konumu ? ` <span class="badge muted">${UI.esc(m.raf_konumu)}</span>` : ''}</td>
                     <td class="num">${UI.esc(m.stok)}</td><td class="num">${UI.esc(UI.tl(m.satis_fiyati))}</td>
-                    <td class="actions-col">${m.stok > 0 ? `<button data-ekle="${UI.esc(m.id)}">${WebDil.t("Sepete ekle")}</button>` : `<span class="badge danger">${WebDil.t("Stok yok")}</span>`}</td></tr>`
+                    <td class="actions-col">${m.engel ? `<span class="badge danger">${window.EczamEngelYazisi(m)}</span>` : m.stok > 0 ? `<button data-ekle="${UI.esc(m.id)}">${WebDil.t("Sepete ekle")}</button>` : `<span class="badge danger">${WebDil.t("Stok yok")}</span>`}</td></tr>`
                 )
                 .join('')}</tbody></table>`
             : `<div class="empty-state">${WebDil.t("Aynı etken maddeye sahip başka ürün kayıtlı değil.")}</div>`
@@ -738,7 +748,7 @@
           .map(
             (i) => `<tr data-id="${UI.esc(i.id)}">
               <td><button type="button" class="secondary pos-urun-sec">${UI.esc(i.ad)}</button>${i.raf_konumu ? ` <span class="badge muted" title="${WebDil.t("Raf konumu")}">${UI.esc(i.raf_konumu)}</span>` : ''}${
-                i.stok <= 0 && i.etken_madde ? ` <button type="button" class="secondary muadil-btn" data-muadil="${UI.esc(i.id)}">${WebDil.t("Muadil bul")}</button>` : ''
+                i.stok <= 0 && i.etken_madde ? ` <button type="button" class="secondary muadil-btn" data-muadil="${UI.esc(i.id)}">${WebDil.t("Aynı etken madde")}</button>` : ''
               }</td>
               <td>${UI.esc(i.barkod || '-')}</td>
               <td class="num">${UI.esc(i.stok)}</td>
@@ -1031,7 +1041,7 @@
           <footer class="f-cubuk" aria-label="${WebDil.t('Klavye kısayolları')}">
             <button type="button" class="f-tus" data-ftus="F1"><kbd>F1</kbd> ${WebDil.t('Yardım')}</button>
             <button type="button" class="f-tus" data-ftus="F2"><kbd>F2</kbd> ${WebDil.t('Barkod Odağı')}</button>
-            <button type="button" class="f-tus" data-ftus="F7"><kbd>F7</kbd> ${WebDil.t('Eşdeğer İlaç')}</button>
+            <button type="button" class="f-tus" data-ftus="F7"><kbd>F7</kbd> ${WebDil.t('Aynı etken madde')}</button>
           </footer>
         </div>
       `;
@@ -1942,7 +1952,7 @@
         } else if (tus === 'F7') {
           const secili = sepet[seciliSatirIdx] || sepet[0];
           if (secili) muadilleriGoster(secili.ilac_id, secili);
-          else UI.toast(WebDil.t('Eşdeğer aramak için sepete ürün ekleyin'), 'error');
+          else UI.toast(WebDil.t('Aynı etken maddeli ürün aramak için sepete ürün ekleyin'), 'error');
         } else if (tus === 'F8') {
           document.getElementById('pos-beklet')?.click();
         } else if (tus === 'F11') {

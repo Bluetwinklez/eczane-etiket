@@ -110,3 +110,68 @@ test('kasa: geri çağrılan parti önerilmez; tek stok oysa ayırın denir', as
   await expect(oneriler).not.toContainText('indirimle');
   await expect(oneriler).not.toContainText('parti PTEST');
 });
+
+async function hizliAc(page, eczam) {
+  await girisYap(page.request, eczam);
+  await page.goto(eczam.base + '/#anasayfa');
+  await expect(async () => {
+    if (!(await page.locator('#hs-ara').isVisible())) await page.keyboard.press('F9');
+    await expect(page.locator('#hs-ara')).toBeVisible({ timeout: 1000 });
+  }).toPass();
+}
+const degistir = async (page, oneriler) => {
+  await oneriler.getByRole('button', { name: 'Karşılaştır' }).click();
+  await pencere(page).getByRole('button', { name: 'Değiştir' }).click();
+};
+const ekranlar = [
+  { ad: 'kasa', ac, sepet: '#sepet-liste', oneriler: '#pos-oneriler', kutu: '#pos-arama', sonuc: '.pos-urun-sec', artir: '[data-action="artir"]', adet: (satir) => satir.locator('[data-action="artir"]').locator('..') },
+  { ad: 'hızlı satış', ac: hizliAc, sepet: '#hs-sepet', oneriler: '#hs-uyari', kutu: '#hs-ara', sonuc: '#hs-sonuc .hs-oneri', artir: '[data-arti]', adet: (satir) => satir.locator('.hs-adet') }
+];
+for (const e of ekranlar) {
+  test(`${e.ad}: değiştirmek adedi taşır; kutu yetmiyorsa sepet değişmez`, async ({ page, eczam }) => {
+    const { damla } = urunler(eczam);
+    const db = eczam.veritabani;
+    // Damlada satılabilir 2 kutu kalsın
+    db.prepare('UPDATE ilac_stok SET stok = 2 WHERE ilac_id = ?').run(damla);
+    db.prepare('UPDATE ilac_partileri SET miktar = 2 WHERE ilac_id = ?').run(damla);
+    await e.ac(page, eczam);
+    await ara(page, e.kutu, e.sonuc, TABLET);
+    const sepet = page.locator(e.sepet);
+    const oneriler = page.locator(e.oneriler);
+    await expect(oneriler.getByRole('button', { name: 'Karşılaştır' })).toBeVisible({ timeout: 10000 });
+    await sepet.locator(e.artir).click();
+    await sepet.locator(e.artir).click();
+
+    await degistir(page, oneriler);
+    await expect(page.locator('.toast-wrap')).toContainText(`${DAMLA}: satılabilir 2 kutu var. Sepet değiştirilmedi.`);
+    await expect(sepet).toContainText(TABLET);
+    await expect(sepet).not.toContainText(DAMLA);
+
+    db.prepare('UPDATE ilac_stok SET stok = 10 WHERE ilac_id = ?').run(damla);
+    db.prepare('UPDATE ilac_partileri SET miktar = 10 WHERE ilac_id = ?').run(damla);
+    await degistir(page, oneriler);
+    await expect(sepet).not.toContainText(TABLET);
+    // 3 tablet yerine 3 damla: 3 × 60 = 180
+    await expect(page.locator(e.ad === 'kasa' ? '#sepet-toplam' : '#hs-toplam')).toContainText('180,00');
+  });
+}
+
+test('kasa F7: geri çağrılan ürün eklenmeye sunulmaz, sağlam ürün eklenir', async ({ page, eczam }) => {
+  const { damla } = urunler(eczam);
+  geriCagir(eczam, damla);
+  await ac(page, eczam);
+  await ara(page, '#pos-arama', '.pos-urun-sec', TABLET);
+  await page.keyboard.press('F7');
+  const liste = page.locator('.modal').filter({ hasText: 'Aynı etken madde yazılı ürünler' });
+  await expect(liste).toContainText('Doz ve biçimi karşılaştırın.');
+  await expect(liste).toContainText('Muadil değişimi reçete ve hekim kuralına uygun olmalıdır.');
+  await expect(liste).not.toContainText(/eşdeğer/i);
+  await expect(liste.getByRole('row').filter({ hasText: DAMLA })).toContainText('Geri çağrılan parti: ayırın, satmayın');
+  await expect(liste.getByRole('button', { name: 'Sepete ekle' })).toHaveCount(0);
+  await liste.getByRole('button', { name: 'Kapat' }).click();
+
+  eczam.veritabani.prepare("UPDATE geri_cagirmalar SET durum = 'kapandi'").run();
+  await page.keyboard.press('F7');
+  await liste.getByRole('button', { name: 'Sepete ekle' }).click();
+  await expect(page.locator('#sepet-liste')).toContainText(DAMLA);
+});
