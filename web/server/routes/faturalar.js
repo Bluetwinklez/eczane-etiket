@@ -1648,7 +1648,7 @@ router.post('/depo/:id/cek', faturaYetki('yukle'), depoSecimi, async (req, res) 
 });
 
 // Açık liste, başka cihazdan gelen ya da değişen faturayı bu kısa imzadan anlar
-const listeImzasi = (subeId) => db.prepare("SELECT COALESCE(MAX(id), 0) || ':' || COUNT(*) || ':' || COALESCE(SUM(revizyon), 0) AS imza FROM faturalar WHERE sube_id = ?").get(subeId).imza;
+const listeImzasi = (subeId) => db.prepare("SELECT COALESCE(MAX(id), 0) || ':' || COUNT(*) || ':' || COALESCE(SUM(revizyon), 0) || ':' || COALESCE(SUM(durum = 'okunuyor'), 0) AS imza FROM faturalar WHERE sube_id = ?").get(subeId).imza;
 router.get('/son-durum', faturaYetki('goruntule'), (req, res) => {
   res.set('Cache-Control', 'no-store');
   res.json({ imza: listeImzasi(req.user.sube_id) });

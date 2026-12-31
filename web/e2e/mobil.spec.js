@@ -289,6 +289,7 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 320, height: 568 }
 test('390 pikselde kalem odağı korunur ve çevrimdışı taslak diğer cihazın revizyonunu ezmez', async ({ page, browser, eczam }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await girisYap(page.request, eczam);
+  await bilgisayarOkusun(page.request, eczam);
   await page.goto(eczam.base + '/mobil/#/fatura-tara');
   const resim = await page.evaluate(() => {
     const c = globalThis.document.createElement('canvas');
@@ -3010,6 +3011,7 @@ Genel Toplam: 550,00 TL` };
 test('telefonda kalem kaydı PSF değerlerini korur; revizyon çakışmasından sonra yeniden yüklenip onay geçer', async ({ page, browser, eczam }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await girisYap(page.request, eczam);
+  await bilgisayarOkusun(page.request, eczam);
   await page.goto(eczam.base + '/mobil/#/fatura-tara');
   const resim = await page.evaluate(() => {
     const c = globalThis.document.createElement('canvas');

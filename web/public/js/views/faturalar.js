@@ -341,7 +341,8 @@
 
   // Okunan fatura yokken de başka cihazdan yükleme olabilir: açık liste kısa imzayı sorar, yalnız değişince yenilenir.
   let yeniKayitSaati = null;
-  function yeniKayitIzle(container, view, bilinen) {
+  // Bu sekmenin izlemediği bir fatura okunurken daha sık sorulur; okuma bitince imza değişir.
+  function yeniKayitIzle(container, view, bilinen, araMs = 10000) {
     clearTimeout(yeniKayitSaati);
     yeniKayitSaati = setTimeout(async () => {
       const acikListe = () => container.isConnected && !view.acik && view.listeGorunumu?.container === container;
@@ -351,8 +352,8 @@
       const imza = bekle ? bilinen : (await Api.get('/api/faturalar/son-durum').catch(() => null))?.imza ?? bilinen;
       if (!acikListe()) return;
       if (imza !== bilinen) view.listeGorunumu.yenile();
-      else yeniKayitIzle(container, view, bilinen);
-    }, 10000);
+      else yeniKayitIzle(container, view, bilinen, araMs);
+    }, araMs);
   }
 
   // Yüklemeler ve biten okumalar aynı yoklamada birleştirilir; yalnız hâlâ açık liste yenilenir.
@@ -372,7 +373,7 @@
       let f;
       do {
         // Sekme arkadayken seyrek sorulur, öne gelince beklemeden
-        await SayfaIsleri.yoklamaBekle(1500);
+        await SayfaIsleri.yoklamaBekle(2500);
         f = await Api.get(`/api/faturalar/${id}`);
       } while (f.durum === 'okunuyor');
       if (view.acik === id) await view.render(container);
@@ -1775,8 +1776,9 @@
       birakma.classList.remove('fa-birak');
       netlikliGonder(e.dataTransfer.files);
     });
-    if (o.okunuyor || liste.some((x) => x.durum === 'okunuyor')) yoklamayiKur(container, gorunum.yenile);
-    if (o.imza) yeniKayitIzle(container, view, o.imza);
+    const okunuyor = o.okunuyor || liste.some((x) => x.durum === 'okunuyor');
+    if (o.imza) yeniKayitIzle(container, view, o.imza, okunuyor && !(o.okunuyor <= izlenenFaturalar.size) ? 3000 : 10000);
+    else if (okunuyor) yoklamayiKur(container, gorunum.yenile);
   }
 
   // Dönem seçimi yalnız başlangıç/bitiş tarihlerini doldurur; elle girilen aralık "Özel tarih" görünür
