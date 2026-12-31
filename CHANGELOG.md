@@ -5,6 +5,23 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.159]
+
+- Asistan yönetici hesabında tam yetkiyle çalışır: yazdığınız değişikliği (fiyat, stok, ödeme, gider, satış iptali gibi) sormadan yapar, sonucunu yazar. Çoğu “geri al” yazarak geri alınır.
+- Yapay zekâ anahtarı bağlıysa serbest sohbet açık gelir; daha önce kapattıysanız kapalı kalır.
+- Eczacı ve kasiyer hesaplarında ve olağan dışı değerlerde onay kartı yine çıkar. Yetkiyi Sistem → Yapay zekâ sayfasındaki “Asistanın yetkisi” ile değiştirebilirsiniz.
+- Program 29.746 ürünlük barkod ve ad listesiyle gelir; internet olmadan da aranır. Stok sayfasında ve telefondaki Ürünler ekranında eczanede kayıtlı olmayan ilaç da çıkar, bilgisayarda tek tıkla kataloğa eklenir.
+- Faturada adı okunan ilaç listede daha hızlı bulunur. "Ürün seç" penceresinde ve telefondaki eşleştirmede listeden seçilen ürünün adı ve barkodu kendiliğinden yazılır.
+- TİTCK'nin resmî ilaç listesi (firma, ATC, reçete türü) arkada haftada bir yenilenir. Satış fiyatı, yüklediğiniz fiyat listesinde varsa görünür; bu listede fiyat yoktur.
+- Büyük harfle "CORASPIN" diye kayıtlı ürün, "coraspin" yazınca bulunmuyordu; stok, satış ve fatura aramalarında artık bulunur.
+
+### Fatura
+
+- Yapay zekâ anahtarı bağlıysa fatura fotoğraflarını yapay zekâ kendiliğinden okur; Sistem'de kutu işaretlemek gerekmez. Fotoğraf olduğu gibi gider: üstündeki TC, ad, adres ve telefon da yapay zekâ hizmetine ulaşır.
+- İstemeyen eczane Sistem → Yapay zekâ bölümünde "Kişisel bilgileri karartarak" ya da "Bilgisayar okusun" seçeneğini kaydeder. Daha önce kapatılmış izin kapalı kalır.
+- Yapay zekâ okuyamazsa ya da sonucu kaydedilemezse faturayı bilgisayar okur.
+- “Fotoğrafı olduğu gibi gönder” seçiliyken faturanın yapay zekâya hiç gitmemesi düzeltildi. Taksitli faturada vade olarak en erken tarih alınır.
+
 ## [1.14.158]
 
 - Stok ekranındaki "Diğer" adlı düğmeler açtıkları şeye göre adlandırıldı; kasa kapanışı ve raporlarda seçili gün GG.AA.YYYY olarak da yazar.

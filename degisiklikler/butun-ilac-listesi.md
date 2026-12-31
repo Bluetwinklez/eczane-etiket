@@ -1,4 +1,0 @@
-- Program 29.746 ürünlük barkod ve ad listesiyle gelir; internet olmadan da aranır. Stok sayfasında ve telefondaki Ürünler ekranında eczanede kayıtlı olmayan ilaç da çıkar, bilgisayarda tek tıkla kataloğa eklenir.
-- Faturada adı okunan ilaç listede daha hızlı bulunur. "Ürün seç" penceresinde ve telefondaki eşleştirmede listeden seçilen ürünün adı ve barkodu kendiliğinden yazılır.
-- TİTCK'nin resmî ilaç listesi (firma, ATC, reçete türü) arkada haftada bir yenilenir. Satış fiyatı, yüklediğiniz fiyat listesinde varsa görünür; bu listede fiyat yoktur.
-- Büyük harfle "CORASPIN" diye kayıtlı ürün, "coraspin" yazınca bulunmuyordu; stok, satış ve fatura aramalarında artık bulunur.

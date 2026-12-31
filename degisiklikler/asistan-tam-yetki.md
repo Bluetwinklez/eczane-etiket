@@ -1,3 +1,0 @@
-- Asistan yönetici hesabında tam yetkiyle çalışır: yazdığınız değişikliği (fiyat, stok, ödeme, gider, satış iptali gibi) sormadan yapar, sonucunu yazar. Çoğu “geri al” yazarak geri alınır.
-- Yapay zekâ anahtarı bağlıysa serbest sohbet açık gelir; daha önce kapattıysanız kapalı kalır.
-- Eczacı ve kasiyer hesaplarında ve olağan dışı değerlerde onay kartı yine çıkar. Yetkiyi Sistem → Yapay zekâ sayfasındaki “Asistanın yetkisi” ile değiştirebilirsiniz.
