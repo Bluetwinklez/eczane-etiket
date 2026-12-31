@@ -77,7 +77,7 @@ async function sor(rol, metin, ek = {}) {
 }
 // Onay kimliği rastgele üretilir ve içinde aranan sayı (ör. -7317-) kendiliğinden çıkabilir; yalnız biçimi doğru kimlik aramadan çıkarılır.
 const KIMLIK = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
-const aranan = (veri) => JSON.stringify(veri, (ad, deger) => (ad === 'onayKimligi' && KIMLIK.test(deger) ? undefined : deger));
+const aranan = (veri) => JSON.stringify(veri, (ad, deger) => (['onayKimligi', 'grupKimligi'].includes(ad) && KIMLIK.test(deger) ? undefined : deger));
 const SORULAR = {
   urun: ['majezik fiyatı ne', 'majezik 100 fiyati ne kadar', 'majezik hangi rafta', 'majezik rafı', 'majezik var mı', 'majezigin barkodu', 'majezik etken maddesi ne', 'Ürün ara: majezik', 'fiyatı değişen ürünler', 'majezik fiyat geçmişi', 'majezik ve parol var mı', 'majezik notu ne', 'majezik muadili var mı', 'stok değeri ne kadar', 'miadı geçmiş ürünler', 'satılmayan ürünler'],
   stok: ['majezik kaç tane var', 'majezik fiyatı ne', 'kritik stok', 'en acil ne sipariş edeyim', 'miadı yaklaşanlar', 'majezik partileri', 'majezik kaç gün yeter', 'sipariş önerisi', 'istek listesi', 'depoya iade edilebilecekler', 'imha bekleyenler', 'majezik muadili'],

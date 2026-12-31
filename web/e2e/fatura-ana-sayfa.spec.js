@@ -51,7 +51,7 @@ test('mükerrer belge listede ayırt edilir, toplamları etkilemez ve mevcut fat
   for (const tema of ['light', 'dark']) {
     await page.locator('html').evaluate((el, deger) => el.setAttribute('data-theme', deger), tema);
     // Renk geçişi bitmeden ölçülen ara renk hiçbir temanın rengi değildir
-    await page.locator('html').evaluate((el) => Promise.allSettled(el.ownerDocument.getAnimations().map((a) => a.finished)));
+    await page.locator('html').evaluate((el) => Promise.allSettled(el.ownerDocument.getAnimations().filter((a) => a.transitionProperty).map((a) => a.finished)));
     const sonuc = await new AxeBuilder({ page }).include('#fa-liste-kart').withRules(['color-contrast']).analyze();
     expect(sonuc.violations).toEqual([]);
     expect(sonuc.passes.some((kural) => kural.id === 'color-contrast')).toBe(true);
