@@ -55,7 +55,7 @@ test('elle onaydaki stok kutusu işaretli başlar, kaldırılınca sonraki fatur
   await expect(kutu).toBeChecked();
   await kutu.uncheck();
   await page.reload();
-  await ac(page, eczam, ikinci, 'BRT-3102');
+  await page.locator('.fl-satir', { hasText: 'BRT-3102' }).locator(`[data-ft-kalem="${ikinci.id}"]`).click();
   await expect(kutu).toBeVisible();
   await expect(kutu).not.toBeChecked();
 });
