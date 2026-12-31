@@ -44,7 +44,11 @@ test('en fazla N yedek saklanir, eskiler silinir', async () => {
 });
 
 test('eski yedeği aynı anda başka bir yedek işi sildiyse yeni yedek yine tamamlanır', async (t) => {
-  for (const s of ['01', '02', '03', '04']) fs.writeFileSync(path.join(dizin, `eczanem-otomatik-2020-01-01-0000${s}.json`), '{}');
+  for (const s of ['01', '02', '03', '04']) {
+    const yol = path.join(dizin, `eczanem-otomatik-2020-01-01-0000${s}.json`);
+    fs.writeFileSync(yol, '{}');
+    fs.utimesSync(yol, 1577836800, 1577836800);
+  }
   const asil = fs.unlinkSync;
   const sil = (ad) => t.mock.method(fs, ad, ((gercek) => (yol, ...kalan) => {
     if (/2020-01-01/.test(yol) && fs.existsSync(yol)) asil(yol); // öbür iş önce davrandı

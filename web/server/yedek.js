@@ -782,9 +782,10 @@ function otomatikYedekleriListele() {
   return fs
     .readdirSync(dizin)
     .filter((f) => DOSYA_DESENI.test(f))
-    .map((f) => {
-      const st = fs.statSync(path.join(dizin, f));
-      return { dosya: f, boyut: st.size, tarih: st.mtime.toISOString() };
+    .flatMap((f) => {
+      const st = fs.statSync(path.join(dizin, f), { throwIfNoEntry: false });
+      // Liste okunurken başka bir yedek işi dosyayı silmiş olabilir
+      return st ? [{ dosya: f, boyut: st.size, tarih: st.mtime.toISOString() }] : [];
     })
     .sort((a, b) => b.tarih.localeCompare(a.tarih) || b.dosya.localeCompare(a.dosya));
 }
