@@ -94,17 +94,21 @@ test('müşteri araması Türkçe harfsiz yazımı, ters kelime sırasını ve t
   assert.deepEqual(telefonla.musteriler.map((m) => m.id), [irem]);
 });
 
-test('veresiye listelerindeki ad süzgeci de Türkçe harfsiz yazımı ve ters sırayı bulur', () => {
-  const fs = require('node:fs');
-  const path = require('node:path');
-  for (const dosya of ['js/views/veresiye.js', 'mobil/mobil-islemler.js']) {
-    const kod = fs.readFileSync(path.join(__dirname, '..', 'public', dosya), 'utf8');
-    const tanim = /const adUyar = [\s\S]*?\n {6,10}\};/.exec(kod);
-    assert.ok(tanim, dosya);
-    const adUyar = new Function(`${tanim[0]}; return adUyar;`)();
-    for (const q of ['', 'sukru', 'ISIK', 'isik sukru', 'ŞÜKRÜ']) assert.equal(adUyar('Şükrü Işık', q), true, `${dosya} ${q}`);
-    assert.equal(adUyar('Şükrü Işık', 'sukru kaya'), false, dosya);
+test('veresiye listelerindeki ad süzgeci de Türkçe harfsiz yazımı ve ters sırayı bulur', async () => {
+  const kod = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'public', 'js/views/veresiye.js'), 'utf8');
+  const tanim = /const adUyar = [\s\S]*?\n {6,10}\};/.exec(kod);
+  assert.ok(tanim);
+  const adUyar = new Function(`${tanim[0]}; return adUyar;`)();
+  // Telefonun borçlu listesini sunucu süzer
+  const id = Number(db.prepare("INSERT INTO musteriler (ad_soyad) VALUES ('Şükrü Işık')").run().lastInsertRowid);
+  db.prepare("INSERT INTO cari_hareketler (musteri_id, sube_id, tip, tutar) VALUES (?, 1, 'borc', 10)").run(id);
+  const telefonda = async (q) => (await kasiyer.get('/api/veresiye?' + new URLSearchParams({ q, limit: 100 }))).data.musteriler.some((m) => m.id === id);
+  for (const q of ['', 'sukru', 'ISIK', 'isik sukru', 'ŞÜKRÜ']) {
+    assert.equal(adUyar('Şükrü Işık', q), true, q);
+    assert.equal(await telefonda(q), true, `telefon ${q}`);
   }
+  assert.equal(adUyar('Şükrü Işık', 'sukru kaya'), false);
+  assert.equal(await telefonda('sukru kaya'), false);
 });
 
 test('müşteri telefonu ve e-postası kırpılarak saklanır; boş kalan alan null olur', async () => {

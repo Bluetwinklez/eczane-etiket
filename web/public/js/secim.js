@@ -32,6 +32,18 @@
       yaz('eczam:sepete-ekle', liste);
       location.hash = '#satis';
     },
+    // Hızlı satış sepeti bütün taşınır. paket: { oku(), alindi() }; kasa sepeti kurunca alindi() eski sepeti siler.
+    // Yalnız bellekte: müşteri bilgisi sessionStorage'a yazılmaz.
+    hizliSepetiGonder(paket) {
+      bellek.hizliSepet = paket;
+      // Kasa zaten ekrandaysa adres değişmez, sayfaya haber verilir
+      if (/^#satis(?:\?|$)/.test(location.hash)) document.getElementById('content')?.dispatchEvent(new CustomEvent('eczam:sepet-geldi'));
+      else location.hash = '#satis';
+    },
+    hizliSepet: () => bellek.hizliSepet || null,
+    hizliSepetiBirak() {
+      delete bellek.hizliSepet;
+    },
     sepetBekleyenleriAl() {
       const l = oku('eczam:sepete-ekle') || [];
       yaz('eczam:sepete-ekle', []);

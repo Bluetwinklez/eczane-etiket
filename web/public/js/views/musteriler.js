@@ -449,7 +449,7 @@
           ? satirlar
               .map(
                 (m) => `<tr>
-                  <td>${UI.esc(m.ad_soyad)} ${m.saglik_notu ? '<span class="badge danger" title="' + UI.esc(m.saglik_notu) + '">Sağlık Notu</span>' : ''}</td>
+                  <td>${UI.esc(m.ad_soyad)} ${m.saglik_notu_var ? '<span class="badge danger">Sağlık Notu</span>' : ''}</td>
                   <td>${m.segment ? `<span class="badge ${SEGMENT_RENK[m.segment]}" title="${m.son_alim ? 'Son alım: ' + UI.esc(m.son_alim.slice(0, 10)) : ''}">${m.segment_adi}</span>` : '-'}</td>
                   <td>${UI.esc(m.telefon || '-')}</td>
                   <td>${UI.esc(m.email || '-')}</td>
@@ -573,8 +573,16 @@
           return;
         }
         if (btn.dataset.action === 'duzenle') {
-          const modal = UI.openModal(formHtml(m, ['admin', 'eczaci'].includes(ctx.user.rol)));
-          formuBagla(modal, m, () => yenile(document.getElementById('musteri-ara').value));
+          // Listede kart ayrıntısı yoktur; form tek kişinin güncel kaydıyla açılır
+          let kart;
+          try {
+            kart = await Api.get(`/api/musteriler/${id}`);
+          } catch (err) {
+            return UI.toast(err.message, 'error');
+          }
+          if (!container.isConnected) return;
+          const modal = SayfaIsleri.pencereAc(container, formHtml(kart, ['admin', 'eczaci'].includes(ctx.user.rol)));
+          formuBagla(modal, kart, () => yenile(document.getElementById('musteri-ara').value));
         } else if (btn.dataset.action === 'takip') {
           try {
             sessionStorage.setItem('eczam:takip-musteri', String(btn.dataset.id));
