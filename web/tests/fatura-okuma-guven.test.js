@@ -22,7 +22,7 @@ const OG = require('../server/faturaOgrenme');
 const { metindenFaturaCoz } = require('../server/faturaMetinCoz');
 const { SEMA, normalize, kontrolEt } = require('../server/faturaOku');
 
-const SATICI = '9876543210';
+const SATICI = '1234567890';
 const ALICI_TC = '10000000146';
 const SAYFA = (n) => `data:image/jpeg;base64,${Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.from(`guven-${n}`), Buffer.alloc(200, 7), Buffer.from([0xff, 0xd9])]).toString('base64')}`;
 const bekle = async (fn, sinir = 400) => {

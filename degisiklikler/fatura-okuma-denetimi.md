@@ -1,0 +1,2 @@
+- Fatura: yapay zekânın yanlış okuduğu tedarikçi vergi numarası artık faturaya girmiyor; kayıtlı tedarikçiye uyuyorsa kendisi düzeltiyor. Fotoğrafta net olmayan vade, tarih ve tutar için kâğıtla karşılaştırmanızı söylüyor.
+- Fatura: depo fiyatı artık perakende satış fiyatı (PSF) yerine yazılmıyor; birim fiyat her depoda iskonto öncesi fiyattan alınıyor.

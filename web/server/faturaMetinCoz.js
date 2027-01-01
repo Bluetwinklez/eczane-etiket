@@ -3703,4 +3703,4 @@ function alanKaynaklari(sonuc, { yol, konumlar = null, ozgunBelgeId = null, dusu
   return { satirlar, celiskiler };
 }
 
-module.exports = { metindenFaturaCoz, haricVknKaynagiKaydet, ocrSayiDuzelt, belgeTipiBul, iadeBilgileri, devirSatiriMi, alanKaynaklari, BASLIK_KAYNAK_ALANLARI, KALEM_KAYNAK_ALANLARI, ZORUNLU_BASLIK, ALAN_ADI };
+module.exports = { metindenFaturaCoz, vknGecerli, haricVknKaynagiKaydet, ocrSayiDuzelt, belgeTipiBul, iadeBilgileri, devirSatiriMi, alanKaynaklari, BASLIK_KAYNAK_ALANLARI, KALEM_KAYNAK_ALANLARI, ZORUNLU_BASLIK, ALAN_ADI };
