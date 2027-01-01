@@ -5,6 +5,11 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.161]
+
+- Fatura: yapay zekânın yanlış okuduğu tedarikçi vergi numarası artık faturaya girmiyor; kayıtlı tedarikçiye uyuyorsa kendisi düzeltiyor. Fotoğrafta net olmayan vade, tarih ve tutar için kâğıtla karşılaştırmanızı söylüyor.
+- Fatura: depo fiyatı artık perakende satış fiyatı (PSF) yerine yazılmıyor; birim fiyat her depoda iskonto öncesi fiyattan alınıyor.
+
 ## [1.14.160]
 
 - Yılın ilk aylarında “geçen sene aralıkta ne sattık” ya da “Aralık 2026 cirosu” yazınca asistan artık satış toplamını gösterir.
