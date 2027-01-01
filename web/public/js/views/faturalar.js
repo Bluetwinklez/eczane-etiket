@@ -11,6 +11,11 @@
     mukerrer: ['Mükerrer', 'warn'],
     onaylandi: ['Onaylandı', 'ok']
   };
+  // Yükleme anı UTC saklanır; gün Türkiye takvimine göredir (sunucudaki süzgeçle aynı)
+  const yuklemeGunu = (x) => {
+    const ms = Date.parse(`${String(x.olusturma || '').slice(0, 19).replace(' ', 'T')}Z`);
+    return Number.isNaN(ms) ? String(x.olusturma || '').slice(0, 10) : new Date(ms + 3 * 3600000).toISOString().slice(0, 10);
+  };
   const KAYNAK = { foto: 'Fotoğraf', xml: 'e-Fatura', elle: 'Elle' };
   const rozet = (d) => `<span class="badge ${(DURUM[d] || ['', ''])[1]}">${UI.esc((DURUM[d] || [d])[0])}</span>`;
   const sayi = (v) => (v === null || v === undefined || v === '' ? '' : String(v));
@@ -1002,14 +1007,20 @@
     // Onay bekleyen fatura seçili dönemin dışında kalsa da gösterilir ve sayılır
     const bekleyenQs = (f.bas || f.bit) && !f.durum
       ? new URLSearchParams(Object.entries({ ...f, bas: '', bit: '', durum: 'onay_bekleyen' }).filter(([, v]) => v)).toString() : '';
-    const [{ kayitlar: donemListesi, sonraki_imlec: sonrakiImlec }, klasor, o, bekleyenler, bekleyenOzet] = await Promise.all([
-      Api.get(`/api/faturalar?${listeSorgu}`), Api.get('/api/faturalar/klasor'), Api.get(`/api/faturalar/ozet?${qs}`),
-      bekleyenQs ? Api.get(`/api/faturalar?${bekleyenQs}&sayfali=1`) : null, bekleyenQs ? Api.get(`/api/faturalar/ozet?${bekleyenQs}`) : null
+    // Bekleyenlerin tamamı ilk sayfaya sığdıysa sayısı oradan bilinir (kopyalar sayılmaz); yalnız taşarsa ayrıca sorulur
+    const bekleyenleriAl = async () => {
+      const sayfa = await Api.get(`/api/faturalar?${bekleyenQs}&sayfali=1`);
+      const adet = sayfa.sonraki_imlec ? (await Api.get(`/api/faturalar/ozet?${bekleyenQs}`)).adet : sayfa.kayitlar.filter((x) => !x.mukerrer_fatura_id).length;
+      return { ...sayfa, adet };
+    };
+    const [{ kayitlar: donemListesi, sonraki_imlec: sonrakiImlec }, klasor, o, bekleyenler] = await Promise.all([
+      Api.get(`/api/faturalar?${listeSorgu}`), Api.kisaSureli('/api/faturalar/klasor'), Api.get(`/api/faturalar/ozet?${qs}`),
+      bekleyenQs ? bekleyenleriAl() : null
     ]);
-    if (bekleyenOzet) o.onay_bekleyen = bekleyenOzet.adet;
+    if (bekleyenler) o.onay_bekleyen = bekleyenler.adet;
     else if (f.durum === 'onay_bekleyen') o.onay_bekleyen = o.adet;
     const donemDisi = (x) => {
-      const gun = x.tarih || x.olusturma.slice(0, 10);
+      const gun = x.tarih || yuklemeGunu(x);
       return Boolean(f.bas && gun < f.bas || f.bit && gun > f.bit);
     };
     const onceden = imlecler.length === 1 ? (bekleyenler?.kayitlar || []).filter(donemDisi).slice(0, 5) : [];
@@ -1812,7 +1823,7 @@
   // Belgede tarih yoksa yükleme günü fatura tarihi gibi gösterilmez
   function listeTarihi(x) {
     if (x.tarih) return UI.tarih(x.tarih);
-    return ['okundu', 'kontrol', 'onaylandi'].includes(x.durum) ? WebDil.t('tarih okunamadı') : WebDil.t('yüklendi {gun}', { gun: UI.tarih(x.olusturma.slice(0, 10)) });
+    return ['okundu', 'kontrol', 'onaylandi'].includes(x.durum) ? WebDil.t('tarih okunamadı') : WebDil.t('yüklendi {gun}', { gun: UI.tarih(yuklemeGunu(x)) });
   }
 
   const KOLON = [

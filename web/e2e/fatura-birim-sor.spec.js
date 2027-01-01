@@ -54,7 +54,7 @@ test('yan panelde bekleyen fatura tek tıkla stoğa girer', async ({ page, eczam
 test('toplu onay bütün seçim için bir kez sorar', async ({ page, eczam }) => {
   const db = eczam.veritabani;
   const secim = [faturaEkle(db, 'BRS-2004'), faturaEkle(db, 'BRS-2005')];
-  db.prepare("UPDATE faturalar SET tarih = date('now', '-2 day') WHERE id = ?").run(secim[1].id); // aynı gün ve tutarda iki fatura toplu onayda ayrıca sorulur
+  db.prepare("UPDATE faturalar SET tarih = date('now', '+3 hours', '-2 day') WHERE id = ?").run(secim[1].id); // aynı gün ve tutarda iki fatura toplu onayda ayrıca sorulur
   await girisYap(page.request, eczam);
   await page.goto(`${eczam.base}/#faturalar`);
   await page.locator('#fa-sec').click();

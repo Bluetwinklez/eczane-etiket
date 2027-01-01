@@ -3,6 +3,8 @@
 // type="number" kutusunda "1.000" 1, İngilizce tarayıcıda "1250,5" 12505 oluyordu.
 const { AxeBuilder } = require('@axe-core/playwright');
 const { test, expect, girisYap, menudenTikla, kutuDegeri } = require('./yardimcilar');
+// Erişilebilirlik denetimi yerleşmiş ekranda yapılır; soluktan belirme sırasında ölçülen kontrast gerçek değildir.
+test.use({ reducedMotion: 'reduce' });
 
 const yanit = (page, yol, yontem = 'POST') => page.waitForResponse((r) => r.url().includes(yol) && r.request().method() === yontem);
 

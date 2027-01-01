@@ -83,7 +83,7 @@ test('depo karsilastirma sekmesi filtreleri uygular ve Excel dosyasini indirir',
   const hatalar = [];
   page.on('pageerror', (e) => hatalar.push(e.message));
   const vt = eczam.veritabani;
-  const bugun = new Date().toISOString().slice(0, 10);
+  const bugun = new Date(Date.now() + 3 * 3600000).toISOString().slice(0, 10);
   const ilac1 = Number(vt.prepare("INSERT INTO ilaclar (ad, barkod) VALUES ('Deneme Urun Kiyas A', '8699900001001')").run().lastInsertRowid);
   const ilac2 = Number(vt.prepare("INSERT INTO ilaclar (ad, barkod) VALUES ('Deneme Urun Tek B', '8699900001002')").run().lastInsertRowid);
   const f1 = Number(vt.prepare("INSERT INTO faturalar (sube_id, kaynak, durum, tedarikci_ad, fatura_no, tarih, toplam, para_birimi) VALUES (1, 'elle', 'onaylandi', 'Deneme Ucuz Depo', 'DK-1', ?, 100, 'TRY')").run(bugun).lastInsertRowid);
@@ -197,7 +197,7 @@ test('genel gider faturasi tekil gider baglantisi kurar ve giderler ekraninda da
   const hatalar = [];
   page.on('pageerror', (e) => hatalar.push(e.message));
   const vt = eczam.veritabani;
-  const bugun = new Date().toISOString().slice(0, 10);
+  const bugun = new Date(Date.now() + 3 * 3600000).toISOString().slice(0, 10);
   const fatId = Number(
     vt.prepare("INSERT INTO faturalar (sube_id, kaynak, durum, tedarikci_ad, tedarikci_vkn, fatura_no, tarih, toplam, para_birimi, belge_tipi, belge_turu, notlar) VALUES (1, 'elle', 'onaylandi', 'Deneme Kira Ltd.', '9876543210', 'KIRA-26', ?, 25000, 'TRY', 'alis', 'genel_gider', 'İşyeri kirası')")
       .run(bugun).lastInsertRowid

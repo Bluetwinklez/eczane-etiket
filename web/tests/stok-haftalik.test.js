@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const { sunucuBaslat, girisliIstemci } = require('./helpers');
 const { db, ayarYaz } = require('../server/db');
 const { haftalikStok, haftaBasi } = require('../server/stokHaftalik');
+const { yerelGun } = require('../server/zaman');
 
 const urun = (ad, stok) => {
   const id = Number(db.prepare('INSERT INTO ilaclar (ad, alis_fiyati, satis_fiyati) VALUES (?, 5, 8)').run(ad).lastInsertRowid);
@@ -25,28 +26,33 @@ test('hafta basi pazartesi', () => {
 test('ilk hafta mevcut bitecekler yeni sayilir; ayni hafta degismez; sonraki hafta yalnizca yeni girenler', async () => {
   const s = await sunucuBaslat();
   try {
+    // Örnek verinin satışları bugüne göredir; takvim ilerledikçe listeye örnek ürün girmesin
+    db.exec('DELETE FROM satis_kalemleri; UPDATE ilac_stok SET stok = 0');
+    // Günler de bugüne göre kurulur: deneme satışları (2 gün önce) her zaman son 30 gündedir
+    const pazartesi = haftaBasi(yerelGun());
+    const gun = (n) => new Date(Date.parse(pazartesi + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
     ayarYaz('stok_haftalik:1', '');
     const a = urun('HAFTA BİTECEK A', 2);
     sat(a, 30);
-    let h = haftalikStok(1, '2026-12-08');
-    assert.equal(h.hafta, '2026-12-07');
+    let h = haftalikStok(1, gun(6));
+    assert.equal(h.hafta, pazartesi);
     assert.ok(h.bitecek.includes(a));
     const ilk = h.yeni_bitecek;
     assert.ok(ilk >= 1);
     // Ayni hafta: yeni urun bitecek olsa da kayit degismez
     const b = urun('HAFTA BİTECEK B', 1);
     sat(b, 30);
-    h = haftalikStok(1, '2026-12-10');
+    h = haftalikStok(1, gun(6));
     assert.equal(h.yeni_bitecek, ilk);
     assert.ok(!h.bitecek.includes(b));
     // Sonraki hafta: yalnizca B yeni
-    h = haftalikStok(1, '2026-12-15');
-    assert.equal(h.hafta, '2026-12-14');
+    h = haftalikStok(1, gun(8));
+    assert.equal(h.hafta, gun(7));
     assert.equal(h.yeni_bitecek, 1);
     assert.deepEqual(h.ornek, ['HAFTA BİTECEK B']);
     // Bozuk kayit hesaplamayi durdurmaz
     ayarYaz('stok_haftalik:1', '{bozuk');
-    assert.ok(haftalikStok(1, '2026-12-15').bitecek.includes(b));
+    assert.ok(haftalikStok(1, gun(8)).bitecek.includes(b));
 
     // Bildirim merkezi: eczaci gorur, kasiyer gormez
     const e = await girisliIstemci(s.base, 'eczaci');

@@ -44,7 +44,7 @@ const {
   gecmisiGeriAl, sablonImzasi, sablonuDogrula, sablonListele, sablonKaldir
 } = require('../faturaEslesme');
 const { kilitHatasi, kilitliyseReddet, kilitNedeni } = require('../donemKilidi');
-const { FATURA_ILERI_GUN, yerelGun, sqlYerelGun } = require('../zaman');
+const { FATURA_ILERI_GUN, yerelGun, sqlYerelGun, damgaYerelGun } = require('../zaman');
 const { cariHareketleri } = require('../cariDonem');
 const { depoEkstreAyristir, depoEkstreTablolardan, karsilastir } = require('../depoEkstre');
 const { dosyadanTablolar } = require('../veriOkuyucu');
@@ -126,7 +126,7 @@ function kayitUyarilari(veri, xml) {
 function sonAlisMaliyetleri(fatura, kalemler) {
   const ilaclar = [...new Set(kalemler.map((satir) => satir.ilac_id).filter(Boolean))];
   if (!ilaclar.length || fatura.para_birimi !== 'TRY' || belgeTuruOku(fatura) !== 'alis') return new Map();
-  const tarih = fatura.tarih || fatura.olusturma?.slice(0, 10);
+  const tarih = fatura.tarih || damgaYerelGun(fatura.olusturma);
   if (!tarih) return new Map();
   const yerler = ilaclar.map(() => '?').join(',');
   const sonAlislar = db.prepare(`
@@ -1733,7 +1733,7 @@ const DURUM_SUZGECI = {
   iptal: 'iptal_tarihi IS NOT NULL'
 };
 const SIRALAMA = {
-  tarih: 'COALESCE(tarih, date(olusturma))',
+  tarih: `COALESCE(tarih, ${sqlYerelGun('olusturma')})`,
   tedarikci: sqlTurkceSira("COALESCE(tedarikci_ad, '')"),
   fatura_no: 'lower(COALESCE(fatura_no, \'\'))',
   kalem: '(SELECT COUNT(*) FROM fatura_kalemleri k WHERE k.fatura_id = faturalar.id)',
@@ -1764,8 +1764,8 @@ function listeSorgusu(subeId, query) {
   const p = [subeId];
   const bas = tekDeger(query.bas);
   const bit = tekDeger(query.bit);
-  if (/^\d{4}-\d{2}-\d{2}$/.test(bas)) (kosul.push('COALESCE(tarih, date(olusturma)) >= ?'), p.push(bas));
-  if (/^\d{4}-\d{2}-\d{2}$/.test(bit)) (kosul.push('COALESCE(tarih, date(olusturma)) <= ?'), p.push(bit));
+  if (/^\d{4}-\d{2}-\d{2}$/.test(bas)) (kosul.push(`COALESCE(tarih, ${sqlYerelGun('olusturma')}) >= ?`), p.push(bas));
+  if (/^\d{4}-\d{2}-\d{2}$/.test(bit)) (kosul.push(`COALESCE(tarih, ${sqlYerelGun('olusturma')}) <= ?`), p.push(bit));
   const q = tekDeger(query.q).slice(0, 100);
   if (q) {
     // Urun adi, barkod, urun kodu, parti no veya not ile de aranir: "bu urun hangi faturayla geldi?"
@@ -2055,7 +2055,7 @@ router.get('/ozet', faturaYetki('goruntule'), (req, res) => {
     const b = GUN_RE.test(bas) ? bas : '0000-01-01';
     const e = GUN_RE.test(bit) ? bit : '9999-12-31';
     aralikDisi = db
-      .prepare(`SELECT COUNT(*) AS c FROM faturalar WHERE ${tarihsiz.where} AND date(olusturma) BETWEEN ? AND ? AND NOT (COALESCE(tarih, date(olusturma)) BETWEEN ? AND ?)`)
+      .prepare(`SELECT COUNT(*) AS c FROM faturalar WHERE ${tarihsiz.where} AND ${sqlYerelGun('olusturma')} BETWEEN ? AND ? AND NOT (COALESCE(tarih, ${sqlYerelGun('olusturma')}) BETWEEN ? AND ?)`)
       .get(...tarihsiz.p, b, e, b, e).c;
   }
   const secim = listeSorgusu(req.user.sube_id, { ...req.query, bas: '', bit: '' });
@@ -2092,10 +2092,10 @@ router.get('/aylik', faturaYetki('goruntule'), (req, res) => {
   const satirlar = db
     .prepare(
       `SELECT COALESCE(NULLIF(trim(tedarikci_ad), ''), 'Tedarikçi yazılmamış') AS ad, NULLIF(trim(tedarikci_vkn), '') AS vkn,
-              CAST(substr(COALESCE(tarih, date(olusturma)), 6, 2) AS INTEGER) AS ay, ${PARA_SQL} AS para_birimi, COUNT(*) AS adet,
+              CAST(substr(COALESCE(tarih, ${sqlYerelGun('olusturma')}), 6, 2) AS INTEGER) AS ay, ${PARA_SQL} AS para_birimi, COUNT(*) AS adet,
               COALESCE(SUM(${ISARET} * CAST(ROUND(toplam * 100) AS INTEGER)), 0) / 100.0 AS toplam
        FROM faturalar
-       WHERE sube_id = ? AND iptal_tarihi IS NULL AND durum <> 'hata' AND substr(COALESCE(tarih, date(olusturma)), 1, 4) = ?
+       WHERE sube_id = ? AND iptal_tarihi IS NULL AND durum <> 'hata' AND substr(COALESCE(tarih, ${sqlYerelGun('olusturma')}), 1, 4) = ?
        GROUP BY 1, 2, 3, 4`
     )
     .all(req.user.sube_id, String(yil));
@@ -2300,11 +2300,11 @@ function sonAlim(subeId, ilacId, barkod) {
   const son =
     db
       .prepare(
-        `SELECT k.miktar, k.tutar, k.birim_fiyat, k.iskonto_orani, k.kdv_orani, k.birim, f.tedarikci_ad, COALESCE(f.tarih, date(f.olusturma)) AS tarih
+        `SELECT k.miktar, k.tutar, k.birim_fiyat, k.iskonto_orani, k.kdv_orani, k.birim, f.tedarikci_ad, COALESCE(f.tarih, ${sqlYerelGun('f.olusturma')}) AS tarih
          FROM fatura_kalemleri k JOIN faturalar f ON f.id = k.fatura_id
          WHERE f.sube_id = ? AND f.iptal_tarihi IS NULL AND f.durum <> 'hata' AND COALESCE(f.belge_turu, f.belge_tipi, 'alis') = 'alis' AND k.birim_fiyat IS NOT NULL
            AND ((? IS NOT NULL AND k.ilac_id = ?) OR (? IS NOT NULL AND k.barkod = ?))
-         ORDER BY COALESCE(f.tarih, date(f.olusturma)) DESC, f.id DESC, k.sira LIMIT 1`
+         ORDER BY COALESCE(f.tarih, ${sqlYerelGun('f.olusturma')}) DESC, f.id DESC, k.sira LIMIT 1`
       )
       .get(subeId, ilacId, ilacId, barkod, barkod);
   if (!son) return null;

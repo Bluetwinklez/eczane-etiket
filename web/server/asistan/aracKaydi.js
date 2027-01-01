@@ -17,7 +17,7 @@ const { servisAraclari } = require('./servisAraclari');
 const { genisAraclar } = require('./genisOkuma');
 const { modulu, bolumAcikMi, okumalariAcikMi, kapaliBolumuGizle } = require('./moduller');
 const { sistemSagligi } = require('../routes/sistem');
-const { yerelGun } = require('../zaman');
+const { yerelGun, sqlYerelGun } = require('../zaman');
 const { izinleriOku } = require('./izinler');
 const { telefonBaglantiAcikMi } = require('../telefonBaglanti');
 
@@ -854,7 +854,7 @@ function pencereKaydiOlustur() {
       (user, { gun }) => db.prepare(`
         SELECT para_birimi, COUNT(*) AS adet, COUNT(toplam) AS tutari_bilinen, ROUND(SUM(toplam), 2) AS toplam
         FROM faturalar WHERE sube_id = ? AND belge_tipi = 'alis' AND iptal_tarihi IS NULL
-          AND COALESCE(tarih, date(olusturma)) BETWEEN ? AND ?
+          AND COALESCE(tarih, ${sqlYerelGun('olusturma')}) BETWEEN ? AND ?
         GROUP BY para_birimi
       `).all(user.sube_id, yerelGun(1 - gun), yerelGun()), donem),
     ...FINANS_ARACLARI,

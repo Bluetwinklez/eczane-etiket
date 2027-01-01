@@ -1,6 +1,8 @@
 // Telefondan gönderilen fatura: yapay zekâ seçilmese de bilgisayarda okunur; telefon sonucu bekler, okunamazsa nedeni yazar.
 // iPhone uygulamasında service worker yoktur; o durum burada tarayıcıdan kaldırılarak denenir. Veriler sentetiktir.
 const { test, expect, bilgisayarOkusun, girisYap } = require('./yardimcilar');
+// Erişilebilirlik denetimi yerleşmiş ekranda yapılır; soluktan belirme sırasında ölçülen kontrast gerçek değildir.
+test.use({ reducedMotion: 'reduce' });
 const { AxeBuilder } = require('@axe-core/playwright');
 const app = require('../server/app');
 const { griPngYaz } = require('../server/faturaKisiselMaske');

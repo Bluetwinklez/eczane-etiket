@@ -46,7 +46,7 @@ async function kur({ oto = false, serbest = true, ikiSube = false } = {}) {
   x.u.calpol = ekle('ilaclar', { ad: 'Calpol 120 mg', kritik_stok: 1, satis_fiyati: 80, alis_fiyati: 50, barkod: '8690000000777' });
   x.u.ventolin = ekle('ilaclar', { ad: 'Ventolin inhaler', kritik_stok: 2, satis_fiyati: 100, alis_fiyati: 70 });
   x.u.dolorex = ekle('ilaclar', { ad: 'Dolorex 50 mg', kritik_stok: 2, satis_fiyati: 90, alis_fiyati: 60 });
-  kilitAyarla(GUN.oncekiAySonu);
+  kilitAyarla(GUN.kilit);
   c = {};
   for (const [k, rol] of [['K', 'kasiyer'], ['E', 'eczaci'], ['A', 'admin']]) c[k] = await girisliIstemci(sunucu.base, rol);
   const admin = db.prepare("SELECT * FROM kullanicilar WHERE kullanici_adi = 'admin'").get();

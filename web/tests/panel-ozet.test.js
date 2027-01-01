@@ -72,14 +72,15 @@ test('günün özeti yerel gece satışlarını, tekil reçeteleri ve parçalı 
   const parcaEkle = db.prepare('INSERT INTO satis_odemeleri (satis_id, odeme_tipi, tutar) VALUES (?, ?, ?)');
   parcaEkle.run(karma, 'nakit', 35);
   parcaEkle.run(karma, 'kredi_karti', 40);
-  const iade = db.prepare("INSERT INTO iadeler (satis_id, sube_id, toplam_tutar, odeme_tipi) VALUES (?, 1, 5, 'nakit')")
-    .run(karma).lastInsertRowid;
+  // İadenin saati sabittir: testin çalıştığı saate bırakılırsa gece 00-01 arasında ilk saatin neti değişir
+  const iade = db.prepare("INSERT INTO iadeler (satis_id, sube_id, toplam_tutar, odeme_tipi, tarih) VALUES (?, 1, 5, 'nakit', ?)")
+    .run(karma, gece).lastInsertRowid;
 
   const r = (await kasiyer.get('/api/satislar/panel-ozet')).data;
   assert.equal(r.bugun_recete, (ilk.bugun_recete ?? 0) + 1);
   assert.equal(r.saatlik_tam.length, 24);
   assert.deepEqual(r.saatlik_tam[0], {
-    saat: 0, adet: ilk.saatlik_tam[0].adet + 2, toplam: ilk.saatlik_tam[0].toplam + 120
+    saat: 0, adet: ilk.saatlik_tam[0].adet + 2, toplam: Math.round((ilk.saatlik_tam[0].toplam + 115) * 100) / 100
   });
   const odemeler = { nakit: 55, kredi_karti: 40, karma: 0, hediye_ceki: 10, ozel_sigorta: 15 };
   for (const [tip, tutar] of Object.entries(odemeler)) assert.equal(r.tahsilat[tip], ilk.tahsilat[tip] + tutar, tip);

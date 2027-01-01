@@ -3,7 +3,7 @@ const { test, expect, girisYap } = require('./yardimcilar');
 
 function ekle(eczam, no, durum, ted = 'Deneme Ecza Deposu') {
   const r = eczam.veritabani.prepare(`INSERT INTO faturalar (sube_id, kaynak, durum, tedarikci_ad, fatura_no, tarih, para_birimi, kdv_haric, kdv, toplam)
-    VALUES (1, 'elle', ?, ?, ?, ?, 'TRY', 100, 10, 110)`).run(durum, ted, no, new Date().toISOString().slice(0, 10));
+    VALUES (1, 'elle', ?, ?, ?, ?, 'TRY', 100, 10, 110)`).run(durum, ted, no, new Date(Date.now() + 3 * 3600000).toISOString().slice(0, 10));
   return Number(r.lastInsertRowid);
 }
 

@@ -73,6 +73,7 @@ function ortam() {
     },
     clearTimeout: (id) => zamanlayicilar.delete(id),
     Api: {
+      kisaSureli(adres) { return this.get(adres); },
       get(adres) {
         istekler.push(adres);
         if (adres.startsWith('/api/faturalar?')) return veri;

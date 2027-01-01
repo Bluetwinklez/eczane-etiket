@@ -12,7 +12,7 @@ const { sqlTurkceKucuk: sqlKucuk, sqlTurkceSira } = require('./aramaMetni');
 const YALIN = [['ı', 'i'], ['ç', 'c'], ['ğ', 'g'], ['ö', 'o'], ['ş', 's'], ['ü', 'u']];
 const sqlTurkceKucuk = (alan) => YALIN.reduce((ifade, [a, b]) => `replace(${ifade}, '${a}', '${b}')`, sqlKucuk(alan));
 const { metniGizle, musteriAdlari } = require('./kisiselVeriMaske');
-const { yerelGun } = require('./zaman');
+const { yerelGun, sqlYerelGun, damgaYerelGun } = require('./zaman');
 const { TUM_BELGE_TURLERI, belgeTuruOku } = require('./faturaHareketi');
 const { ozgunYetkiliMi } = require('./faturaBelge');
 const { olayKaydet } = require('./faturaGecmisi');
@@ -50,7 +50,7 @@ const ODEME_DURUMLARI = new Set([
 const GORUNUMLER = new Set(['liste', 'yillik', 'aylik', 'tedarikci', 'kategori', 'belge_turu']);
 
 const SIRALAMA = {
-  tarih: 'COALESCE(f.tarih, date(f.olusturma))',
+  tarih: `COALESCE(f.tarih, ${sqlYerelGun('f.olusturma')})`,
   tedarikci: sqlTurkceSira("COALESCE(f.tedarikci_ad, '')"),
   fatura_no: `${sqlTurkceKucuk("COALESCE(f.fatura_no, '')")}`,
   toplam: 'COALESCE(f.toplam, 0)',
@@ -344,7 +344,7 @@ function gruplariHesapla(gorunum, satirlar, kalemHarita) {
     if (g.fatura_ids.length < 50) g.fatura_ids.push(f.id);
   };
   for (const f of satirlar) {
-    const gun = f.tarih || f.olusturma?.slice(0, 10) || '';
+    const gun = f.tarih || damgaYerelGun(f.olusturma);
     if (gorunum === 'yillik') {
       const yil = gun.slice(0, 4) || 'Tarihsiz';
       ekle(yil, yil, f);
@@ -403,7 +403,7 @@ function arsivAra({ subeId, user, query = {} }) {
 
   const kosul = ['f.sube_id = ?'];
   const p = [subeId];
-  const tarihAlani = 'COALESCE(f.tarih, date(f.olusturma))';
+  const tarihAlani = `COALESCE(f.tarih, ${sqlYerelGun('f.olusturma')})`;
 
   const bas = tekDeger(query.bas);
   const bit = tekDeger(query.bit);
@@ -699,8 +699,8 @@ function urunBelgeleri({ subeId, user, ilacId, query = {} }) {
   const bit = tekDeger(query.bit);
   if (bas && !GUN_RE.test(bas)) return { hata: 'Başlangıç tarihi YYYY-AA-GG biçiminde olmalı', status: 400 };
   if (bit && !GUN_RE.test(bit)) return { hata: 'Bitiş tarihi YYYY-AA-GG biçiminde olmalı', status: 400 };
-  if (bas) { kosul.push('COALESCE(f.tarih, date(f.olusturma)) >= ?'); p.push(bas); }
-  if (bit) { kosul.push('COALESCE(f.tarih, date(f.olusturma)) <= ?'); p.push(bit); }
+  if (bas) { kosul.push(`COALESCE(f.tarih, ${sqlYerelGun('f.olusturma')}) >= ?`); p.push(bas); }
+  if (bit) { kosul.push(`COALESCE(f.tarih, ${sqlYerelGun('f.olusturma')}) <= ?`); p.push(bit); }
   const parti = (tekDeger(query.parti_no) || tekDeger(query.lot)).slice(0, 80);
   if (parti) {
     kosul.push(`${sqlTurkceKucuk("COALESCE(k.parti_no, '')")} LIKE ? ESCAPE '\\'`);
@@ -719,7 +719,7 @@ function urunBelgeleri({ subeId, user, ilacId, query = {} }) {
     FROM fatura_kalemleri k
     JOIN faturalar f ON f.id = k.fatura_id
     WHERE ${kosul.join(' AND ')}
-    ORDER BY COALESCE(f.tarih, date(f.olusturma)) DESC, f.id DESC, k.sira ASC
+    ORDER BY COALESCE(f.tarih, ${sqlYerelGun('f.olusturma')}) DESC, f.id DESC, k.sira ASC
     LIMIT ?
   `).all(...p, limit);
 
@@ -737,7 +737,7 @@ function urunBelgeleri({ subeId, user, ilacId, query = {} }) {
       kalem_id: s.kalem_id,
       sira: s.sira,
       fatura_no: s.fatura_no,
-      tarih: s.tarih || s.olusturma?.slice(0, 10) || null,
+      tarih: s.tarih || damgaYerelGun(s.olusturma) || null,
       vade_tarihi: s.vade_tarihi,
       tedarikci_ad: s.tedarikci_ad,
       tedarikci_vkn: s.tedarikci_vkn,

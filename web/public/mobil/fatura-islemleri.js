@@ -30,9 +30,14 @@
   // Yalnız sıradan sözcüğün baş harfi küçülür; fatura numarası ve kısaltma ("SNT2026…", "KDV") olduğu gibi kalır
   const cumleIci = (metin) => (/^\p{Lu}-?\p{Ll}/u.test(metin) ? metin.charAt(0).toLocaleLowerCase('tr-TR') + metin.slice(1) : metin);
 
+  // Yükleme anı UTC saklanır, gün Türkiye takvimine göre yazılır; okunamayan damga olduğu gibi kalır
+  const yuklemeGunu = (damga) => {
+    const ms = Date.parse(`${String(damga || '').slice(0, 19).replace(' ', 'T')}Z`);
+    return Number.isNaN(ms) ? damga : new Date(ms + 3 * 3600000).toISOString().slice(0, 10);
+  };
   // Belgede tarih yoksa yükleme günü fatura tarihi gibi gösterilmez
   const belgeGunu = (f, tarih) => (f.tarih ? tarih(f.tarih)
-    : ['okundu', 'kontrol', 'onaylandi'].includes(f.durum) ? 'tarih okunamadı' : `yüklendi ${tarih(f.olusturma)}`);
+    : ['okundu', 'kontrol', 'onaylandi'].includes(f.durum) ? 'tarih okunamadı' : `yüklendi ${tarih(yuklemeGunu(f.olusturma))}`);
 
   // Nedeni sunucuya sorulacak faturalar: okunmuş ya da onaylanmış, stoğa girmemiş. Okunmakta olan fatura için istek atılmaz.
   const nedenSorulacaklar = (liste) => liste.filter((f) => !f.mal_kabul_id && !f.iptal_tarihi && ['bekliyor', 'kontrol', 'okundu', 'onaylandi'].includes(f.durum)).map((f) => f.id);

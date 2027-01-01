@@ -12,7 +12,7 @@ test('XML faturasındaki parti ve SKT webde görünür ve kaydederken korunur', 
   expect(yukle.status()).toBe(201);
   const { id } = await yukle.json();
   await page.goto(eczam.base + '/#faturalar');
-  if (new Date().toISOString().slice(0, 7) !== '2026-10') await page.locator('#fa-tarihsiz').click();
+  if (new Date(Date.now() + 3 * 3600000).toISOString().slice(0, 7) !== '2026-10') await page.locator('#fa-tarihsiz').click();
   await page.locator(`#fa-liste-kart tbody tr[data-id="${id}"]`).click();
   await page.locator('#fa-onizleme-ac').click();
   const parti = page.locator('#fa-kalemler').getByText(/Parti L2610A.*SKT/);
@@ -74,7 +74,7 @@ test('fatura: elle giriste barkod, ada gore urun, otomatik tutar/KDV ve toplamla
   await page.goto(eczam.base + '/#faturalar');
   await expect(page.locator('#fa-liste-kart')).toBeVisible();
   // Bu ay yuklendi ama fatura tarihi Ekim: listede yok, uyari var; tarih suzgeci kaldirilinca gorunur
-  const ekimDisi = new Date().toISOString().slice(0, 7) !== '2026-10';
+  const ekimDisi = new Date(Date.now() + 3 * 3600000).toISOString().slice(0, 7) !== '2026-10';
   if (ekimDisi) {
     await expect(page.locator('#fa-aralik-disi')).toContainText('başka bir döneme');
     await page.locator('#fa-tarihsiz').click();
@@ -164,7 +164,7 @@ test('fatura düzenleme formu kayıt sürerken ikinci PUT başlatmaz, başarıs�
   await girisYap(page.request, eczam);
   const db = eczam.veritabani;
   const urun = db.prepare("SELECT id, ad, barkod FROM ilaclar WHERE ad LIKE 'Parol%' LIMIT 1").get();
-  const bugun = new Date().toISOString().slice(0, 10);
+  const bugun = new Date(Date.now() + 3 * 3600000).toISOString().slice(0, 10);
   const yanit = await page.request.post(eczam.base + '/api/faturalar/elle', {
     data: { tedarikci_ad: 'Deneme Depo', fatura_no: 'CIFT-KAYDET-1', tarih: bugun, kdv_haric: 20, kdv: 0, toplam: 20 }
   });
@@ -264,7 +264,7 @@ test('başka faturaya geçildikten sonra eski PUT yanıtı yeni formu yeniden ç
   const hatalar = [];
   page.on('pageerror', (e) => hatalar.push(e.message));
   await girisYap(page.request, eczam);
-  const bugun = new Date().toISOString().slice(0, 10);
+  const bugun = new Date(Date.now() + 3 * 3600000).toISOString().slice(0, 10);
   const rA = await page.request.post(eczam.base + '/api/faturalar/elle', {
     data: { tedarikci_ad: 'Depo A', fatura_no: 'STALE-A', tarih: bugun, notlar: 'Eski A' }
   });
@@ -324,7 +324,7 @@ test('fatura kalem birleştirme farklı ürün veya uyumsuz koşulları engeller
   const hatalar = [];
   page.on('pageerror', (e) => hatalar.push(e.message));
   await girisYap(page.request, eczam);
-  const bugun = new Date().toISOString().slice(0, 10);
+  const bugun = new Date(Date.now() + 3 * 3600000).toISOString().slice(0, 10);
   const yanit = await page.request.post(eczam.base + '/api/faturalar/elle', {
     data: { tedarikci_ad: 'Sentetik Depo', fatura_no: 'BIRLESTIR-ENGEL-1', tarih: bugun }
   });
@@ -388,7 +388,7 @@ test('fatura kalemini böl ve sonra birleştir tutar toplamını ve odak geçiş
   const hatalar = [];
   page.on('pageerror', (e) => hatalar.push(e.message));
   await girisYap(page.request, eczam);
-  const bugun = new Date().toISOString().slice(0, 10);
+  const bugun = new Date(Date.now() + 3 * 3600000).toISOString().slice(0, 10);
   const yanit = await page.request.post(eczam.base + '/api/faturalar/elle', {
     data: { tedarikci_ad: 'Sentetik Depo', fatura_no: 'BOL-BIRLESTIR-1', tarih: bugun }
   });
@@ -439,7 +439,7 @@ test('fatura kalemini böl ve sonra birleştir tutar toplamını ve odak geçiş
 test('elle girişte mükerrer reddedilince çakışan fatura bağlantısıyla yazılır; yalnız boş taslak düğmeyle silinir', async ({ page, eczam }) => {
   await girisYap(page.request, eczam);
   const db = eczam.veritabani;
-  const bugun = db.prepare("SELECT date('now') AS g").get().g;
+  const bugun = db.prepare("SELECT date('now', '+3 hours') AS g").get().g;
   const asil = Number(db.prepare(`INSERT INTO faturalar (sube_id, kaynak, durum, tedarikci_ad, fatura_no, tarih, toplam, para_birimi)
     VALUES (1, 'elle', 'onaylandi', 'Sentetik Mükerrer Deposu', 'FAB-ELLE-0003', ?, 120, 'TRY')`).run(bugun).lastInsertRowid);
   const sayi = () => db.prepare('SELECT COUNT(*) AS n FROM faturalar').get().n;

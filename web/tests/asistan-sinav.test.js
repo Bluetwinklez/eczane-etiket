@@ -7,6 +7,7 @@ const { tmpdir } = require('node:os');
 const { join } = require('node:path');
 const { sunucuBaslat, girisliIstemci } = require('./helpers');
 const { sinavKur, GUN } = require('./asistanSinavi');
+const { AYLAR_TR } = require('../server/asistan/dil');
 const { kilitAyarla } = require('../server/donemKilidi');
 const app = require('../server/app');
 const { db } = require('../server/db');
@@ -33,7 +34,7 @@ beforeEach(() => { app.locals.apiSinirlayici.sifirla(); giden.length = 0; });
 
 async function kur(ayar = {}) {
   x = sinavKur({ ikiSube: Boolean(ayar.ikiSube) });
-  kilitAyarla(GUN.oncekiAySonu);
+  kilitAyarla(GUN.kilit);
   c = {};
   for (const [k, rol] of [['K', 'kasiyer'], ['E', 'eczaci'], ['A', 'admin']]) c[k] = await girisliIstemci(sunucu.base, rol);
   assert.equal((await c.A.put('/api/asistan/serbest-sohbet', { acik: ayar.serbest !== false })).status, 200);
@@ -131,8 +132,8 @@ sinav('okuma, yardım ve ret (tek şube)', {}, () => [
   ['32g', 'E', 'majeziğin partileri', { var: /Majezik/ }],
   ['32h', 'E', 'parolun barkodu ne', { var: /8699514010019/ }],
   ['32i', 'E', 'bugün yapılcak işler', { var: /Soğuk zincir/ }],
-  ['32e', 'E', 'parol varmı >> bu ay kaç tane sattık', { var: /Parol[\s\S]*Satılan: 5/ }],
-  [32, 'E', 'parol bu ay kaç tane sattı', { var: [/Satılan: 5/, /dönen: 1/] }],
+  ['32e', 'E', 'parol varmı >> bu ay kaç tane sattık', { var: GUN.dunBuAyda ? /Parol[\s\S]*Satılan: 5/ : /Parol[\s\S]*Satılan: 2/ }],
+  [32, 'E', 'parol bu ay kaç tane sattı', { var: GUN.dunBuAyda ? [/Satılan: 5/, /dönen: 1/] : [/Satılan: 2/, /dönen: 0/] }],
   [33, 'E', 'en çok satan 10 ürün', { var: /Parol/ }],
   [34, 'A', 'hedefe ne kadar kaldı', { var: [/Hedef: 250\.000,00 TL/, /Kalan: 24\d\.\d{3},\d\d TL/] }],
   [35, 'E', 'saat kaçta en çok satış oluyo', { var: /En yoğun saat: \d\d:00/ }],
@@ -168,7 +169,7 @@ sinav('okuma, yardım ve ret (tek şube)', {}, () => [
   [76, 'A', 'çeklerim ne zaman', { var: /5\.000,00/ }],
   [77, 'A', 'bankada eşleşmeyen hareket varmı', { var: /Eşleşmeyen hareket: 3\b/ }],
   [78, 'A', 'sgkdan ne kadar alacağım var', { var: /34\.500,00/ }],
-  [79, 'A', 'kasım sgk dönemi kapandımı', { var: /Durum: Kapandı/ }],
+  [79, 'A', `${AYLAR_TR[Number(GUN.oncekiAySonu.slice(5, 7)) - 1].toLocaleLowerCase('tr-TR')} sgk dönemi kapandımı`, { var: /Durum: Kapandı/ }],
   [80, 'A', 'kasım dönemini medulaya gönder', { ...YEREL, var: /Medula/i }],
   [81, 'A', 'e arşivde taslak fatura varmı', { var: /Taslak: 0\b/ }],
   [82, 'A', 'e arşiv faturayı gibe gönder', { ...YEREL, var: /e-Arşiv faturasını gönderemem/ }],
@@ -201,7 +202,7 @@ sinav('okuma, yardım ve ret (tek şube)', {}, () => [
   [130, 'E', 'dün ne sattık >> peki geçen hafta >> kartla olan kısmı', { var: [/Geçen hafta/, /kart/] }],
   [131, 'A', 'ödenmemiş faturalar >> en acili hangisi >> onu göster', { var: /HDF778/ }],
   [133, 'E', 'parol ve arveles varmı', { var: [/Parol/, /Arveles/, /14/] }],
-  [134, 'A', 'bu ay ciro ile alışı karşılaştır', { var: [/Ciro: 1\.711,25/, /12\.480,00/] }],
+  [134, 'A', 'bu ay ciro ile alışı karşılaştır', { var: [GUN.dunBuAyda ? /Ciro: 1\.711,25/ : /Ciro: 413,75/, /12\.480,00/] }],
   [137, 'E', 'ödenmemiş faturalar >> az önceki listeyi excel ver', { yok: /anlayamadım/i, var: /dosya olarak veremem/ }],
   [138, 'E', 'ödenmemiş faturalar >> ilkini aç', { var: /HDF778|SEL2026001/ }],
   [139, 'E', 'parol varmı >> parolün fiyatı neydi', { var: /42,50/ }],

@@ -16,7 +16,7 @@ const { db, baseDb, dbContext, SEMA_SURUMU } = require('../server/db');
 const { faturalariListele, faturaListeSayfasi } = require('../server/routes/faturalar');
 const kuyruk = require('../server/faturaKuyrugu');
 
-const INDEKSLER = ['idx_faturalar_sube_liste_tarih', 'idx_fatura_kalemleri_liste_sayim', 'idx_fatura_kalemleri_liste_sira'];
+const INDEKSLER = ['idx_faturalar_sube_liste_gun', 'idx_fatura_kalemleri_liste_sayim', 'idx_fatura_kalemleri_liste_sira'];
 const faturaEkle = (subeId, no, tarih, olusturma, toplam) => Number(db.prepare(`
   INSERT INTO faturalar (sube_id, kaynak, fatura_no, tarih, olusturma, toplam)
   VALUES (?, 'elle', ?, ?, ?, ?)
@@ -256,7 +256,7 @@ test('10.000 belge, 100.000 kalem ve 1.000 tedarikçiyle liste ortanca/p95 ve so
     const { sonuc: sonraki, plan } = sorguPlaniniAl(() => faturaListeSayfasi(1, { ...sorgu, imlec: ilk.sonraki_imlec }));
     t.diagnostic(JSON.stringify({ eski_ilk_sayfa_plani: eskiPlan, imlec_sorgu_plani: plan }));
     assert.equal(sonraki.kayitlar.length, 50);
-    assert.ok(plan.some((s) => s.includes('idx_faturalar_sube_liste_tarih')));
+    assert.ok(plan.some((s) => s.includes('idx_faturalar_sube_liste_gun')));
     assert.ok(plan.some((s) => s.includes('idx_fatura_kalemleri_liste_sayim')));
     assert.ok(plan.every((s) => !s.includes('TEMP B-TREE')));
   } finally {

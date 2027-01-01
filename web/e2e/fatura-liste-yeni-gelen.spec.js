@@ -2,7 +2,7 @@
 const { test, expect, girisYap } = require('./yardimcilar');
 
 const ekle = (db, no) => db.prepare(`INSERT INTO faturalar (sube_id, kaynak, durum, tedarikci_ad, fatura_no, tarih, para_birimi, toplam)
-  VALUES (1, 'foto', 'okundu', 'Yeni Gelen Deposu', ?, date('now'), 'TRY', 110)`).run(no);
+  VALUES (1, 'foto', 'okundu', 'Yeni Gelen Deposu', ?, date('now', '+3 hours'), 'TRY', 110)`).run(no);
 
 test('başka cihazdan gelen fatura açık listeye kendiliğinden düşer', async ({ page, eczam }) => {
   ekle(eczam.veritabani, 'YG-1');

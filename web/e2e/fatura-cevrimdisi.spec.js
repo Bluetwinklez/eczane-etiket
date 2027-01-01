@@ -1,4 +1,6 @@
 const { test, expect, girisYap } = require('./yardimcilar');
+// Erişilebilirlik denetimi yerleşmiş ekranda yapılır; soluktan belirme sırasında ölçülen kontrast gerçek değildir.
+test.use({ reducedMotion: 'reduce' });
 const { AxeBuilder } = require('@axe-core/playwright');
 
 async function ekraniAc(page, eczam) {

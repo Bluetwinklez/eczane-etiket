@@ -3,6 +3,7 @@
 const { join } = require('node:path');
 const { mkdirSync } = require('node:fs');
 const { test, expect, girisYap, bolumunuAc } = require('./yardimcilar');
+const BUGUN = new Date(Date.now() + 3 * 3600000).toISOString().slice(0, 10); // eczanenin (Türkiye) günü
 
 const GORUNTU = process.env.ECZAM_TARAMA_KLASORU || '';
 
@@ -16,7 +17,7 @@ async function faturaHazirla(page, eczam) {
   const id = (await r.json()).id;
   await page.request.put(`${eczam.base}/api/faturalar/${id}`, {
     data: {
-      tedarikci_ad: 'Kontrol Deposu', tedarikci_vkn: '7800000002', fatura_no: 'KD-1', tarih: '2026-12-08', kdv_haric: 300, kdv: 30, toplam: 330,
+      tedarikci_ad: 'Kontrol Deposu', tedarikci_vkn: '7800000002', fatura_no: 'KD-1', tarih: BUGUN, kdv_haric: 300, kdv: 30, toplam: 330,
       kalemler: [
         { urun_adi: 'PAROL 500 MG', barkod: parol.barkod, miktar: 10, birim_fiyat: 14.1, kdv_orani: 10, kdv_tutari: 14.1, tutar: 141 },
         { urun_adi: 'Supradyn Enerji 30 Tb', barkod: '8699999999990', miktar: 1, birim_fiyat: 100, kdv_orani: 18, kdv_tutari: 18, tutar: 100 }
@@ -91,7 +92,7 @@ test('fatura kontrol listesi: telefon genisliginde tasma yok; stoga alinan fatur
   expect(onay.status()).toBe(200);
   const mk = await page.request.post(eczam.base + '/api/mal-kabul', {
     data: {
-      fatura_no: 'KD-1', fatura_tarihi: '2026-12-08', fatura_id: id, alis_dususu_onay: true,
+      fatura_no: 'KD-1', fatura_tarihi: BUGUN, fatura_id: id, alis_dususu_onay: true,
       kalemler: [{ ilac_id: parol.id, adet: 10, alis_fiyati: 15.51 }, { ilac_id: urun, adet: 1, alis_fiyati: 118 }]
     }
   });
@@ -110,8 +111,8 @@ test('faturalar: tedarikci bazinda aylik toplam karti; yil degisir, telefonda ka
   const hatalar = [];
   page.on('pageerror', (e) => hatalar.push(e.message));
   await girisYap(page.request, eczam);
-  const yil = new Date().getFullYear();
-  for (const [ad, tarih, toplam] of [['Aylık Deposu', `${yil}-02-10`, 120], ['Aylık Deposu', `${yil}-02-20`, 30], ['Diğer Depo', `${yil - 1}-05-05`, 77]]) {
+  const yil = Number(BUGUN.slice(0, 4));
+  for (const [ad, tarih, toplam] of [['Aylık Deposu', `${yil}-01-01`, 120], ['Aylık Deposu', `${yil}-01-02`, 30], ['Diğer Depo', `${yil - 1}-05-05`, 77]]) {
     const r = await page.request.post(eczam.base + '/api/faturalar/elle', { data: {} });
     const id = (await r.json()).id;
     await page.request.put(`${eczam.base}/api/faturalar/${id}`, { data: { tedarikci_ad: ad, fatura_no: ad + tarih, tarih, toplam } });

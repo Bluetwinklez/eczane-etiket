@@ -14,7 +14,7 @@ const ac = async (page, eczam, hash) => {
 const ekle = (db, sql, ...p) => Number(db.prepare(sql).run(...p).lastInsertRowid);
 const fatura = (db, { no, durum = 'okundu', iskonto = null, ilac = null, onay = null }) => {
   const id = ekle(db, `INSERT INTO faturalar (sube_id, kaynak, durum, tedarikci_ad, fatura_no, tarih, para_birimi, kdv_haric, kdv, toplam, onay_kontrol)
-    VALUES (1, 'elle', ?, 'Sentetik Depo', ?, date('now', '-1 day'), 'TRY', 330, 0, 330, ?)`, durum, no, onay && JSON.stringify(onay));
+    VALUES (1, 'elle', ?, 'Sentetik Depo', ?, date('now', '+3 hours'), 'TRY', 330, 0, 330, ?)`, durum, no, onay && JSON.stringify(onay));
   ekle(db, `INSERT INTO fatura_kalemleri (fatura_id, sira, urun_adi, ilac_id, miktar, birim, birim_fiyat, iskonto_orani, tutar, kdv_orani, kdv_tutari)
     VALUES (?, 1, 'Sentetik Ürün', ?, 20, 'KUTU', 16.5, ?, 330, 0, 0)`, id, ilac, iskonto);
   return id;

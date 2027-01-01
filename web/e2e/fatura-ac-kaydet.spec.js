@@ -6,7 +6,7 @@ const ORNEK = require.resolve('../tests/ornekler/e-fatura-ornek.xml');
 const NO = 'DEP2026000012345';
 const say = (db) => db.prepare('SELECT COUNT(*) n FROM faturalar').get().n;
 const fatura = (db, no) => Number(db.prepare(`INSERT INTO faturalar (sube_id, kaynak, durum, tedarikci_ad, fatura_no, tarih, kdv_haric, kdv, toplam)
-  VALUES (1, 'elle', 'okundu', 'Bağlantı Deposu', ?, date('now'), 100, 10, 110)`).run(no).lastInsertRowid);
+  VALUES (1, 'elle', 'okundu', 'Bağlantı Deposu', ?, date('now', '+3 hours'), 100, 10, 110)`).run(no).lastInsertRowid);
 const adres = (page, hash) => page.evaluate((h) => { globalThis.location.hash = h; }, hash);
 const ac = async (page, eczam) => {
   await girisYap(page.request, eczam);

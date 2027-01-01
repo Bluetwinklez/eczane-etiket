@@ -193,7 +193,7 @@ const kesikYazilar = () => {
 
 function ornekFaturalar(vt) {
   const ekle = vt.prepare(`INSERT INTO faturalar (sube_id, kaynak, durum, tedarikci_ad, fatura_no, tarih, vade_tarihi, para_birimi, kdv_haric, kdv, toplam, hata)
-    VALUES (1, ?, ?, ?, ?, date('now', '-1 day'), date('now', '+30 day'), 'TRY', ?, ?, ?, ?)`);
+    VALUES (1, ?, ?, ?, ?, date('now', '+3 hours'), date('now', '+30 day'), 'TRY', ?, ?, ?, ?)`);
   const kalem = vt.prepare(`INSERT INTO fatura_kalemleri (fatura_id, sira, urun_adi, barkod, miktar, birim, birim_fiyat, tutar, kdv_orani, kdv_tutari)
     VALUES (?, ?, ?, ?, 10, ?, ?, ?, 10, ?)`);
   const urunler = vt.prepare('SELECT ad, barkod, alis_fiyati FROM ilaclar ORDER BY id LIMIT 8').all();

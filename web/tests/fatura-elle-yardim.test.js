@@ -103,7 +103,7 @@ test('ozet: bu aralikta yuklenen ama fatura tarihi baska doneme dusen faturalar 
     // Ayni dosyadaki ilk test ayni e-Faturayi yukledi (bellek ici veritabani paylasilir)
     const yuklenen = await xmlYukle(s.base, e);
     const id = yuklenen.status === 201 ? yuklenen.data.id : db.prepare("SELECT id FROM faturalar WHERE ettn = '3f2b8c1e-5d6a-4e7f-9a0b-1c2d3e4f5a6b'").get().id;
-    const yukleme = db.prepare('SELECT date(olusturma) AS g, tarih FROM faturalar WHERE id = ?').get(id);
+    const yukleme = db.prepare("SELECT date(olusturma, '+3 hours') AS g, tarih FROM faturalar WHERE id = ?").get(id);
     assert.equal(yukleme.tarih, '2026-10-03');
     const o = (await e.get(`/api/faturalar/ozet?q=4560012345&bas=${yukleme.g}&bit=${yukleme.g}`)).data;
     assert.equal(o.adet, yukleme.g === '2026-10-03' ? 1 : 0);
@@ -114,6 +114,25 @@ test('ozet: bu aralikta yuklenen ama fatura tarihi baska doneme dusen faturalar 
     assert.equal(ekim.aralik_disi, 0);
     // Tarih suzgeci yoksa sayilmaz
     assert.equal((await e.get('/api/faturalar/ozet')).data.aralik_disi, 0);
+  } finally {
+    await s.kapat();
+  }
+});
+
+test('ayın ilk günü gece yarısından sonra yüklenen tarihsiz fatura yeni aya yazılır', async () => {
+  const s = await sunucuBaslat();
+  try {
+    const e = await girisliIstemci(s.base, 'eczaci');
+    // UTC 30 Nisan 22:30 = Türkiye 1 Mayıs 01:30
+    const id = Number(db.prepare("INSERT INTO faturalar (sube_id, kaynak, durum, tedarikci_ad, toplam, olusturma) VALUES (1, 'elle', 'okundu', 'Gece Yarısı Deposu', 110, '2026-04-30 22:30:00')").run().lastInsertRowid);
+    const idler = async (bas, bit) => (await e.get(`/api/faturalar?q=${encodeURIComponent('Gece Yarısı')}&bas=${bas}&bit=${bit}`)).data.map((f) => f.id);
+    assert.deepEqual(await idler('2026-05-01', '2026-05-31'), [id]);
+    assert.deepEqual(await idler('2026-04-01', '2026-04-30'), []);
+    const { damgaYerelGun } = require('../server/zaman');
+    assert.equal(damgaYerelGun('2026-04-30 22:30:00'), '2026-05-01');
+    assert.equal(damgaYerelGun('2026-04-30T22:30:00.000Z'), '2026-05-01');
+    assert.equal(damgaYerelGun('2026-04-30 20:30:00'), '2026-04-30');
+    assert.equal(damgaYerelGun(null), '');
   } finally {
     await s.kapat();
   }

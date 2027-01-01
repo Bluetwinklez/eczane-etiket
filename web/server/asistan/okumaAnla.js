@@ -284,8 +284,10 @@ function okumaAnla(user, metin, onceki = []) {
     if ((t.zorunlu ?? []).some((a) => girdi[a] === undefined) || t.musteri || t.sorgu === 'zorunlu') continue;
     return { ad: t.ad, girdi, etiket: donem?.etiket, once: !ESKI_ONCE.has(t.ad) };
   }
-  // Adıyla söylenen yıl ("bu yıl", "2027") ocak-martta 90 günden kısadır: başka araç karşılamazsa yine uzun dönemden okunur.
-  return satisSorusu && /^20\d\d$/.test(donem.etiket) ? uzunDonem() : null;
+  // Adıyla söylenen yıl ("bu yıl", "2027") ve yılı söylenen ay ("geçen sene aralıkta", "Aralık 2026") yılın ilk aylarında
+  // 90 günden yakındır: başka araç karşılamazsa yine uzun dönemden okunur.
+  const yiliSoylenen = donem && (/^20\d\d$/.test(donem.etiket) || / 20\d\d$/.test(donem.etiket) && /\b(?:gecen|onceki) (?:yil|sene)|\b20\d\d\b/.test(tamD));
+  return satisSorusu && yiliSoylenen ? uzunDonem() : null;
 }
 
 const aralik = ({ baslangic, bitis }) => ({ baslangic, bitis });
