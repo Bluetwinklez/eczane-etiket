@@ -103,10 +103,11 @@ function qrCoz(metin) {
 const bosOlabilir = (tur, aciklama) => (tur === 'string'
   ? { type: 'string', description: `${aciklama} (belgede yoksa boş metin)` }
   : { anyOf: [{ type: tur }, { type: 'null' }], description: aciklama });
+const EMIN_ALANLAR = ['tedarikci_ad', 'tedarikci_vkn', 'fatura_no', 'tarih', 'vade_tarihi', 'kdv_haric', 'kdv', 'toplam', 'kalemler'];
 const SEMA = {
   type: 'object',
   additionalProperties: false,
-  required: ['tedarikci_ad', 'tedarikci_vkn', 'fatura_no', 'tarih', 'vade_tarihi', 'vade_gunu', 'ettn', 'para_birimi', 'belge_tipi', 'mal_hizmet_toplam', 'kdv_haric', 'iskonto', 'kdv_dilimleri', 'kdv', 'toplam', 'kalemler', 'notlar', 'odeme_sekli', 'odeme_dayanak', 'odendi_notu'],
+  required: ['emin_olunmayan', 'tedarikci_ad', 'tedarikci_vkn', 'fatura_no', 'tarih', 'vade_tarihi', 'vade_gunu', 'ettn', 'para_birimi', 'belge_tipi', 'mal_hizmet_toplam', 'kdv_haric', 'iskonto', 'kdv_dilimleri', 'kdv', 'toplam', 'kalemler', 'notlar', 'odeme_sekli', 'odeme_dayanak', 'odendi_notu'],
   properties: {
     tedarikci_ad: bosOlabilir('string', 'Satıcı/depo unvanı'),
     tedarikci_vkn: bosOlabilir('string', 'Satıcının VKN veya TCKN numarası'),
@@ -139,6 +140,11 @@ const SEMA = {
     notlar: bosOlabilir('string', 'Okunamayan yerler veya dikkat edilmesi gerekenler (kısa)'),
     odeme_sekli: { type: 'string', enum: ['pesin', 'vadeli', 'haftalik', 'belirsiz'], description: 'Ödeme şekli: peşin, vadeli, haftalık; belgeden anlaşılmıyorsa belirsiz' },
     odeme_dayanak: bosOlabilir('string', 'Ödeme şeklinin dayandığı kısa ifade, ör. "Ortalama vade 60 gün"'),
+    emin_olunmayan: {
+      type: 'array',
+      description: 'Değerini yazdığın ama rakamları bulanık, silik, katlı ya da kesik olduğu için emin olamadığın alanlar; hepsi netse boş liste',
+      items: { type: 'string', enum: EMIN_ALANLAR }
+    },
     odendi_notu: { type: 'boolean', description: 'Faturanın üzerine elle (kalemle) "Ödendi" yazılmışsa true, yoksa false' },
     kalemler: {
       type: 'array',
@@ -169,13 +175,17 @@ const TALIMAT = `Sen bir Türk eczanesinin alış faturası okuyucususun. Görse
 - Tüm sayfalardaki her ürün satırını sırasıyla kalemler listesine yaz; satır atlama, birleştirme, uydurma.
 - Sayıları Türkçe biçimden çevir: "1.234,56" → 1234.56. Yüzdeleri sayı olarak yaz (%10 → 10).
 - Okunamayan veya faturada olmayan alanı null bırak; tahmin etme. Okuyamadığın yerleri notlar'a kısaca yaz.
+- Tarihlerin gün ve ayını, VKN'yi ve tutarları rakam rakam iki kez kontrol et. Bir rakamı bulanık, silik ya da kesik olduğu için seçemiyorsan en olası değeri yazıp alanın adını emin_olunmayan listesine ekle; hiç seçilmiyorsa null bırak.
 - Mal fazlası (MF, bedelsiz) miktarı varsa mf alanına yaz.
 - Faturadaki bütün sayıları ilgili alana yaz: başlıkta mal/hizmet toplamı, toplam iskonto, KDV hariç toplam, her KDV oranı için matrah ve KDV (kdv_dilimleri), genel toplam, vade günü ve vade tarihi; satırda miktar, MF, birim fiyat, PSF, iskonto yüzdesi, KDV yüzdesi, KDV tutarı ve net tutar.
+- psf yalnız başlığı PSF, perakende ya da etiket fiyatı olan sütundur. Depo fiyatı (DSF, D.Fiyatı, Depocu Fiyatı, Liste Fiyatı) PSF değildir; PSF sütunu yoksa psf null kalır.
+- birim_fiyat satır iskontosundan önceki KDV hariç depo fiyatıdır (DSF, D.Fiyatı, Depocu Fiyatı); böyle bir sütun yoksa yazılı birim fiyattır. Birden çok iskonto sütunu varsa (ör. 20 ve 10) iskonto_orani bunların art arda uygulanmış hâlidir (28). miktar × birim_fiyat × (1 − iskonto) satırın net tutarını vermelidir.
+- mal_hizmet_toplam "Mal Bedeli" ya da "Mal ve Hizmet Toplam Tutarı"dır; PSF üzerinden yazılmış "Brüt Tutar" değildir.
 - Ödeme şeklini (peşin, vadeli, haftalık) odeme_sekli alanına, dayandığı kısa ifadeyi odeme_dayanak alanına yaz; anlaşılmıyorsa "belirsiz" ve boş metin. Kişi adı, adres, telefon yazma.
 - İade faturası ise belge_tipi "iade", fiyat farkı faturası ise "fiyat_farki", normal alış faturası ise "alis" olsun.
 - Tarih YYYY-MM-DD biçiminde olsun.
 - Birden çok vade ya da taksit tarihi yazıyorsa vade_tarihi en erken olandır (yazılış sırası önemli değil); taksitlerin tarih ve tutarlarını notlar'a yaz.
-- Fatura no, VKN, ETTN gibi kimlikleri rakam rakam, belgede yazdığı gibi kopyala; rakam ekleme, çıkarma, sıfır doldurma (e-fatura no çoğunlukla 3 karakter + yıl + 9 rakam = 16 karakter). "Fatura No" yoksa "E-Arşiv No"yu fatura_no'ya, "Düzenleme Tarihi"ni tarih'e yaz.
+- Fatura no, VKN, ETTN gibi kimlikleri rakam rakam, belgede yazdığı gibi kopyala; rakam ekleme, çıkarma, sıfır doldurma (e-fatura no çoğunlukla 3 karakter + yıl + 9 rakam = 16 karakter). Belgede hem kısa bir "Fatura No" (yalnız rakam) hem 16 karakterlik e-fatura no varsa fatura_no 16 karakterlik olandır; kenarı kesikse okunan kadarını yaz ve fatura_no'yu emin_olunmayan listesine ekle. "Fatura No" yoksa "E-Arşiv No"yu fatura_no'ya, "Düzenleme Tarihi"ni tarih'e yaz.
 - tedarikci_vkn yalnız satıcının (depo) VKN'sidir, genellikle satıcı unvanının yanındaki 10 haneli numara. "SAYIN" / alıcı (eczane) bloğundaki VKN/TCKN'yi (ör. "VD/VKN: ilçe / 11 hane") asla tedarikci_vkn'ye yazma.
 - "KDV'siz Toplam" KDV hariç toplamdır (kdv_haric); "Hesaplanan Katma Değer Vergisi" / "Hesaplanan KDV" toplam KDV'dir (kdv). İkisini karıştırma.
 - Satırlarda ayrı "Vade" (gün) sütunu varsa ve başlıkta vade yoksa vade_gunu en uzun satır vadesi olsun.
@@ -243,7 +253,7 @@ async function yapayZekaIleOku({ gorseller, qr = null, client, maskesizIzin = fa
     } catch {
       throw Object.assign(new Error('Yapay zeka yanıtı okunamadı; yeniden okumayı deneyin.'), { kullanici: true });
     }
-    return { veri: normalize(v, qr), ham: qr ? normalize(v).baslik : null, okuyan: saglayici || 'anthropic', kullanim: require('./faturaYzKullanimi').saglayiciKullanimi(yanit, saglayici || 'anthropic') };
+    return { veri: { ...normalize(v, qr), emin_olunmayan: v?.emin_olunmayan }, ham: qr ? normalize(v).baslik : null, okuyan: saglayici || 'anthropic', kullanim: require('./faturaYzKullanimi').saglayiciKullanimi(yanit, saglayici || 'anthropic') };
   } catch (err) {
     err.yzKullanimi = require('./faturaYzKullanimi').saglayiciKullanimi(yanit || err.error, saglayici || 'anthropic');
     throw err;
