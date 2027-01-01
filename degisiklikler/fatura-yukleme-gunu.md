@@ -1,1 +1,0 @@
-- Tarihi okunamayan fatura, ayın ilk günü gece yarısından sonra yüklenirse artık geçen aya değil doğru aya yazılıyor.

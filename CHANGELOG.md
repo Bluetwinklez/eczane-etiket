@@ -5,6 +5,12 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.160]
+
+- Yılın ilk aylarında “geçen sene aralıkta ne sattık” ya da “Aralık 2026 cirosu” yazınca asistan artık satış toplamını gösterir.
+- Fatura listesi açılırken sunucuya daha az istek gider; iki sekmede çalışırken sayfa daha rahat açılır.
+- Tarihi okunamayan fatura, ayın ilk günü gece yarısından sonra yüklenirse artık geçen aya değil doğru aya yazılıyor.
+
 ## [1.14.159]
 
 - Asistan yönetici hesabında tam yetkiyle çalışır: yazdığınız değişikliği (fiyat, stok, ödeme, gider, satış iptali gibi) sormadan yapar, sonucunu yazar. Çoğu “geri al” yazarak geri alınır.
