@@ -241,3 +241,18 @@ test('fiyat listesi yokken fiyatla seçilebilecek satır bunu söyler', () => {
   al(id);
   assert.match(notlar(id), /Fiyat listesi yüklü değil/);
 });
+
+test('fiyat listesi yüklenince bekleyen fatura kendiliğinden yeniden denenir', async () => {
+  const t = db.prepare("INSERT INTO titck_ilaclar (barkod, ad, firma, durum) VALUES (?, ?, 'DENEME FIRMA', 'aktif')");
+  t.run('8690000000159', 'LISTEPRIL 5 MG 28 TABLET');
+  t.run('8690000000166', 'LISTEPRIL 5 MG 84 TABLET');
+  const id = fatura([{ ad: 'LISTEPRIL 5 MG', psf: 120 }]);
+  db.prepare("UPDATE faturalar SET tarih = '2026-12-20' WHERE id = ?").run(id);
+  assert.equal(al(id).mal_kabul_id, undefined);
+  const r = await fetch(`${s.base}/api/fiyat-listesi/yukle`, { method: 'POST', headers: { Cookie: a.cerez(), 'Content-Type': 'application/octet-stream' },
+    body: 'Barkod;KDV HARİÇ PERAKENDE SATIŞ FİYATI;KDV DAHİL PERAKENDE SATIŞ FİYATI\n8690000000159;100,00;120,00\n8690000000166;250,00;300,00\n' });
+  assert.equal(r.status, 200);
+  await new Promise((tamam) => setTimeout(tamam, 50));
+  assert.equal(kalem(id).barkod, '8690000000159');
+  assert.ok(db.prepare('SELECT mal_kabul_id FROM faturalar WHERE id = ?').get(id).mal_kabul_id, notlar(id));
+});

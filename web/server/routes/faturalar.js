@@ -985,8 +985,9 @@ const kendiDevamEt = (app, id, secenek) => setImmediate(() => arkaIs(() => urunl
 // Kendiliğinden onay gelmeden önce yüklenip bekleyen faturalar bir kez denenir. Engeli olan olduğu gibi bekler.
 // Anahtar, kendiliğinden tamamlama genişleyince değişir: önceki sürümde bekleyenler bir kez daha denenir.
 const BIR_KEZ = 'fatura_kendi_bir_kez_3';
-function bekleyenleriTamamla(app) {
-  if (ayarOku(BIR_KEZ)) return 0;
+// zorla: fiyat listesi yüklendi; bekleyenler yeni fiyatlarla yeniden denenir
+function bekleyenleriTamamla(app, { zorla = false } = {}) {
+  if (!zorla && ayarOku(BIR_KEZ)) return 0;
   const liste = db.prepare(`SELECT id, sube_id, kullanici_id FROM faturalar WHERE durum = 'okundu' AND iptal_tarihi IS NULL AND mal_kabul_id IS NULL
     AND kullanici_id IS NOT NULL AND kaynak <> 'elle' AND ${sqlYerelGun('olusturma')} >= ? ORDER BY id LIMIT 200`).all(yerelGun(-30));
   let alinan = 0;

@@ -187,7 +187,16 @@ router.post('/yukle', yonetici, express.raw({ type: 'application/octet-stream', 
     db.exec('ROLLBACK');
     return res.status(500).json({ error: 'Liste kaydedilemedi: ' + err.message });
   }
-  if (c.kayitlar.some((k) => k.psf > 0)) ayarYaz('fiyat_listesi_yuklenme', tarih);
+  if (c.kayitlar.some((k) => k.psf > 0)) {
+    ayarYaz('fiyat_listesi_yuklenme', tarih);
+    setImmediate(() => {
+      try {
+        require('./faturalar').bekleyenleriTamamla(req.app, { zorla: true });
+      } catch (err) {
+        console.error('Bekleyen faturalar yeniden denenemedi', err.code || '');
+      }
+    });
+  }
   const uygulanan = req.query.otomatik === '1' ? uygula(fiyatFarklari().map((f) => f.id)).uygulanan : [];
   res.json({ satir: c.kayitlar.length, eslesen, degisen, sutunlar: c.sutunlar, uygulanan, farklar: fiyatFarklari() });
 });
