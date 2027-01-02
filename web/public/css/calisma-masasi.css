@@ -636,3 +636,13 @@ body:has(#content .satis-ekran) .eslesme-bildirim { position: fixed; top: calc(v
   .fa-rapor-belgeler { grid-column: 2; }
   .kabuk .content .fa-rapor-belgeler button { min-height: 36px; }
 }
+
+/* İpucu yazısı tarayıcının varsayılan kutu genişliğinde kesiliyordu */
+.kabuk .content .arama-genis { flex: 0 1 300px; width: 300px; max-width: 100%; }
+:is(.toolbar, .musteri-secim) > .urun-secici { flex: 0 1 300px; min-width: 0; }
+.urun-secici > input[type="search"] { width: 100%; }
+/* Stok analizi kutuları: tutar tek satırda, yazılar aynı hizada başlar */
+.kabuk .content #sa-kartlar > * { display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-start; }
+#sa-kartlar h2 { white-space: nowrap; }
+#etiket-sayfa > .empty-state { grid-column: 1 / -1; }
+@media (min-width: 981px) { #alis-kokpiti:has(#ak-liste:empty):has(#ak-ayrinti:empty) .ak-yerlesim { grid-template-columns: minmax(0, 420px); } }

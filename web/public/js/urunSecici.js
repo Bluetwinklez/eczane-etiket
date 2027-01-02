@@ -4,10 +4,11 @@
 
   function html({ id = '', name = '', filtre = '', gerekli = true, musteri = false } = {}) {
     const etiket = musteri ? 'Müşteri' : 'Ürün';
-    const ipucu = musteri ? 'Müşteri adı veya telefon ara' : 'Ürün, barkod veya etken madde ara';
+    const ipucu = musteri ? 'Ad veya telefon ara' : 'Ürün ya da barkod ara';
+    const aciklama = musteri ? 'Müşteri adı veya telefon ara' : 'Ürün, barkod veya etken madde ara';
     return `<div class="urun-secici" data-urun-secici data-filtre="${UI.esc(filtre)}" data-gerekli="${gerekli}" data-musteri="${musteri}">
       <input type="hidden" id="${UI.esc(id)}" name="${UI.esc(name)}">
-      <input type="search"${id ? ` id="${UI.esc(id)}-ara"` : ''} role="combobox" aria-label="${etiket} ara" aria-autocomplete="list" aria-expanded="false" placeholder="${ipucu}" autocomplete="off">
+      <input type="search"${id ? ` id="${UI.esc(id)}-ara"` : ''} role="combobox" aria-label="${etiket} ara" aria-autocomplete="list" aria-expanded="false" placeholder="${ipucu}" title="${aciklama}" autocomplete="off">
       <div class="urun-secici-sonuclar" role="listbox" aria-label="${etiket} sonuçları" hidden></div>
       <small class="form-ipucu" role="status"></small>
     </div>`;

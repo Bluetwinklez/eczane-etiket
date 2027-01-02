@@ -206,7 +206,7 @@
           <div class="card etiket-panel">
             <h3>Ürün Seçimi</h3>
             <div class="form-grid">
-              <div><input id="et-ara" aria-label="Ürün ara" placeholder="Ürün adı veya barkod..." /></div>
+              <div><input id="et-ara" aria-label="Ürün ara" placeholder="Ürün, barkod ara" /></div>
               <div><select id="et-tip" aria-label="Ürün tipi"><option value="">Tüm tipler</option>${Object.entries(UI.URUN_TIPLERI).map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></div>
             </div>
             <label><input type="checkbox" id="et-degisen" style="width:auto" /> Yalnızca son

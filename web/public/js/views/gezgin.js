@@ -11,7 +11,7 @@
           <div class="card" id="gz-yan"></div>
           <div>
             <div class="toolbar">
-              <input id="gz-ara" placeholder="Listelenenler arasında ara…" aria-label="${WebDil.t('Listelenenler arasında ara')}" />
+              <input id="gz-ara" class="arama-genis" placeholder="Listelenenler arasında ara…" aria-label="${WebDil.t('Listelenenler arasında ara')}" />
               <select id="gz-sirala" aria-label="${WebDil.t('Sıralama')}" style="width:auto"><option value="">Ada göre</option><option value="fiyat_artan">Fiyat (artan)</option><option value="fiyat_azalan">Fiyat (azalan)</option><option value="stok">Stok</option></select>
               <label style="font-weight:400;white-space:nowrap"><input type="checkbox" id="gz-stokta" /> Sadece stokta</label>
               <span class="badge muted" id="gz-toplam"></span>

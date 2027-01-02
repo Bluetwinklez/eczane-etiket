@@ -57,7 +57,7 @@
         <div class="card">
           <h3>Yeni Emanet Kaydı</h3>
           <form id="em-form" class="form-grid">
-            <div><label for="em-yon">Yön</label><select id="em-yon" name="yon"><option value="alinan">Alınan (başka eczaneden aldık)</option><option value="verilen">Verilen (başka eczaneye verdik)</option></select></div>
+            <div><label for="em-yon">Yön</label><select id="em-yon" name="yon"><option value="alinan">Başka eczaneden aldık</option><option value="verilen">Başka eczaneye verdik</option></select></div>
             <div><label for="em-karsi-eczane">Karşı Eczane</label><input id="em-karsi-eczane" name="karsi_eczane" list="em-eczaneler" required /><datalist id="em-eczaneler"></datalist></div>
             <div><label for="em-karsi-gln">${WebDil.t('Karşı eczane GLN')}</label><input id="em-karsi-gln" name="karsi_gln" maxlength="13" inputmode="numeric" /></div>
             <div><label for="em-karekodlar">${WebDil.t('Kutu karekodları (her satıra bir kutu)')}</label><textarea id="em-karekodlar" name="karekodlar" rows="3"></textarea><label class="checkbox-label"><input type="checkbox" name="karekodsuz_kalan" /> ${WebDil.t('Okutulmayan kutular karekodsuz')}</label></div>

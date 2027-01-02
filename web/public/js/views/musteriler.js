@@ -341,6 +341,7 @@
             <button type="button" class="secondary" data-sabitle>${WebDil.t('Üste sabitle')}</button>
           </div></details>
           <button id="yeni-musteri-btn">Yeni müşteri</button>
+          </div>
         </div>
         <div class="musteri-ust">
           <div class="card" id="segment-kart"></div>

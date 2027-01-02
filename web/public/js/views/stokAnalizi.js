@@ -287,7 +287,7 @@
           </div>
           <p class="form-ipucu" style="margin:8px 0 0">Satış hızı seçilen dönemin net satışından (stoğa alınan iadeler düşülür) hesaplanır. "Kaç gün yeter" ve SKT tahminleri geçmiş hıza dayanır; kesin değildir.</p>
         </div>
-        <div id="sa-kartlar" class="kpi-satir" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin-bottom:12px"></div>
+        <div id="sa-kartlar" class="kpi-satir" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(165px,1fr));gap:8px;margin-bottom:12px"></div>
         <div class="toolbar">
           <input type="search" id="sa-ara" placeholder="Ürün ya da barkod ara" aria-label="Listede ara" style="flex:1;min-width:180px">
           <select id="sa-sirala" aria-label="Sıralama" hidden>
