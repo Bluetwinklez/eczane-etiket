@@ -1,2 +1,0 @@
-- Ay sonu alış raporunun PDF ve Excel dosyaları baştan düzenlendi: başta ana rakamlar, ardından tarihi, numarası, ödeme şekli, vadesi ve KDV’siyle tek tek fatura listesi, tedarikçi toplamları ve KDV dökümü yer alıyor.
-- Ayrıntılı PDF ve Excel her faturanın ürünlerini de gösteriyor; onaylanmamış ya da iptal edilmiş faturalar nedeniyle birlikte ayrı listede duruyor, ay boşsa önceki ayın toplamı yazıyor.
