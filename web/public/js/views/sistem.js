@@ -47,11 +47,10 @@
       'Fatura klasörü kullanacaksanız sunucunun okuyabileceği klasörü seçin. Önce bir örnek fatura ile kontrol edin.',
       'Faturalar e-postayla geliyorsa posta kutusunu ve izinli gönderenleri yazın. Açmadan önce Bağlantıyı dene düğmesini kullanın; gelen faturaları kontrol edip siz onaylarsınız.'
     ]],
-    ['guvenlik', 'Güvenlik', ['https-kart', 'iki-adim-politika', 'kvkk-saklama', 'ekran-kilit-kart'], [
+    ['guvenlik', 'Güvenlik', ['https-kart', 'iki-adim-politika', 'kvkk-saklama'], [
       'HTTPS kartında bağlantı durumunu inceleyin. Yönlendirmeyi değiştirmeden önce kullandığınız bilgisayar ve telefonun güvenli adrese eriştiğini kontrol edin.',
       'Yöneticiler için iki adımlı girişi zorunlu yapmadan önce doğrulama uygulamalarının ve kurtarma kodlarının hazır olduğunu doğrulayın.',
-      'KVKK saklama alanını eczanenizin kayıt saklama planıyla karşılaştırın. Süreyi kısaltmadan önce hangi kayıtların etkileneceğini kontrol edin.',
-      'Ortak bilgisayarda boşta ekran kilidi süresini seçin. Ayar bu tarayıcıya uygulanır.'
+      'KVKK saklama alanını eczanenizin kayıt saklama planıyla karşılaştırın. Süreyi kısaltmadan önce hangi kayıtların etkileneceğini kontrol edin.'
     ]],
     ['yapay-zeka', 'Yapay zekâ', ['ai-kart', 'asistan-izin-kart', 'asistan-serbest-kart', 'asistan-kucuk-kart', 'fatura-yz-izin-kart'], [
       'Yapay zekâ kartında bağlantı durumuna bakın. Anahtarı sunucu ortamında ayarlayın ve başkalarıyla paylaşmayın.',
@@ -1169,10 +1168,6 @@
         <div class="card" id="hafif-kart" data-ayar-sozcukleri="hız performans yavaş bellek efekt animasyon">
           <h3>Hafif kip</h3><p class="form-ipucu" data-ayar-aciklama>Bu tarayıcıda görsel efektleri azaltır ve hemen uygulanır.</p>
           <button type="button" class="secondary" id="hafif-kip-dugme" aria-pressed="false">Hafif kip</button>
-        </div>
-        <div class="card" id="ekran-kilit-kart" data-ayar-sozcukleri="ekran boşta otomatik dakika klavye">
-          <h3>Boşta ekran kilidi</h3><p class="form-ipucu" data-ayar-aciklama>Ekran kendiliğinden kilitlenmez. İsterseniz bu tarayıcı için bir süre seçin.</p>
-          <button type="button" class="secondary" data-gorunum-ac>Ekran kilidi ayarını aç</button>
         </div>
         <div class="card" id="bildirim-varsayilan" data-ayar-sozcukleri="sıfırla geri dön zamanlama eposta">
           <h3>Bildirimleri varsayılana döndür</h3><p class="form-ipucu" data-ayar-aciklama>Günlük özet ve bu şubenin aylık raporunun e-posta ayarlarını sıfırlar.</p>

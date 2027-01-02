@@ -32,10 +32,7 @@ if (adresSorgusu.get('oturum') === 'kapandi') hataGoster('Oturumunuz kapandı. D
 const ikiAdimFormu = document.getElementById('iki-adim-form');
 
 async function girisiTamamla(user, sifre) {
-  // Sifre dogrulandi: oturum ekran kilitliyken bittiyse kilit bayragi kalkar (yoksa ana sayfa sifreyi ikinci kez sorar).
-  // Bayrak yalnizca basarili giristen sonra silinir; giris sayfasini acmak kilidi atlatmaz.
   try {
-    sessionStorage.removeItem('eczanem-kilitli');
     sessionStorage.removeItem('eczam:donus');
   } catch { /* Depolama erisimi yoksa akis devam eder. */ }
   if (user.sifre_degistirilmeli) return sifreDegisimiGoster(sifre);

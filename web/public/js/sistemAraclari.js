@@ -1,11 +1,9 @@
 /* exported SistemAraclari, SurumNotlari, Guncelleme */
 /* global SayfaIsleri */
-// Kullanim araclari: gorunum ayarlari (tema, yazi boyutu), ekran kilidi,
+// Kullanim araclari: gorunum ayarlari (tema, yazi boyutu),
 // baglanti koptu bandi ve klavye kisayollari yardim penceresi.
 const SistemAraclari = (() => {
-  // Ekran kendiliğinden kilitlenmez; isteyen süreyi kendisi seçer. Eski 'eczanem-kilit-dk' kaydı okunmaz: tema değişince
-  // kullanıcı seçmeden 15 dakika yazılıyordu.
-  const ANAHTAR = { tema: 'eczanem-tema', yazi: 'eczanem-yazi', kilit: 'eczanem-bosta-kilit-dk', kilitli: 'eczanem-kilitli', tasarim: 'eczanem-tasarim' };
+  const ANAHTAR = { tema: 'eczanem-tema', yazi: 'eczanem-yazi', tasarim: 'eczanem-tasarim' };
   const oku = (k, v) => {
     try {
       return localStorage.getItem(k) ?? v;
@@ -48,7 +46,6 @@ const SistemAraclari = (() => {
     const tema = oku(ANAHTAR.tema, 'light');
     const tasarim = oku(ANAHTAR.tasarim, 'cam');
     const yazi = oku(ANAHTAR.yazi, 'normal');
-    const kilit = oku(ANAHTAR.kilit, '0');
     const secenek = (ad, deger, secili, etiket) =>
       `<label class="secim-kart"><input type="radio" name="${ad}" value="${deger}" ${secili === deger ? 'checked' : ''} /><span>${etiket}</span></label>`;
     const modal = UI.openModal(`
@@ -60,13 +57,7 @@ const SistemAraclari = (() => {
         <div class="secim-grup">${secenek('tema', 'light', tema, 'Aydınlık')}${secenek('tema', 'dark', tema, 'Karanlık')}${secenek('tema', 'sistem', tema, 'Sistem')}</div>
         <label style="margin-top:14px">Yazı boyutu</label>
         <div class="secim-grup">${secenek('yazi', 'kucuk', yazi, '<small>Aa</small> Küçük')}${secenek('yazi', 'normal', yazi, 'Aa Normal')}${secenek('yazi', 'buyuk', yazi, '<b>Aa</b> Büyük')}</div>
-        <label style="margin-top:14px" for="kilit-dk">Boşta kalınca ekranı kilitle</label>
-        <select id="kilit-dk" name="kilit">
-          ${[['0', 'Kapalı'], ['5', '5 dakika'], ['10', '10 dakika'], ['15', '15 dakika'], ['30', '30 dakika']]
-            .map(([v, a]) => `<option value="${v}" ${kilit === v ? 'selected' : ''}>${a}</option>`)
-            .join('')}
-        </select>
-        <p class="form-ipucu">Ayarlar bu cihaza kaydedilir. Ekranı istediğiniz an Ctrl+Shift+L ile kilitleyebilirsiniz.</p>
+        <p class="form-ipucu">Ayarlar bu cihaza kaydedilir.</p>
         <div class="modal-actions"><button type="button" class="secondary" data-action="kapat">Kapat</button></div>
       </form>`);
     const form = modal.querySelector('#gorunum-form');
@@ -75,88 +66,13 @@ const SistemAraclari = (() => {
       yaz(ANAHTAR.tasarim, form.tasarim.value);
       tasarimUygula();
       yaz(ANAHTAR.yazi, form.yazi.value);
-      yaz(ANAHTAR.kilit, form.kilit.value);
       temaUygula();
       yaziUygula();
-      bostaSayaciniKur();
       window.dispatchEvent(new Event('eczanem:tema'));
     });
     modal.querySelector('[data-action="kapat"]').addEventListener('click', () => UI.closeModal(modal));
   }
 
-  // ---- Ekran kilidi ----
-  let bostaZamanlayici = null;
-  function kilitliMi() {
-    try {
-      return sessionStorage.getItem(ANAHTAR.kilitli) === '1';
-    } catch {
-      return Boolean(document.getElementById('ekran-kilidi'));
-    }
-  }
-  // Kilit oturumundur, sekmenin degil: sunucu kilitliyken diger sekmeler de kilit ekranini gosterir,
-  // biri acinca digerleri de acilir (localStorage "storage" olayiyla).
-  const KILIT_DURUMU = 'eczam:kilit-durumu';
-  function kilitle({ yerel = false } = {}) {
-    if (!kullanici || document.getElementById('ekran-kilidi') || document.getElementById('yeniden-giris')) return;
-    try {
-      sessionStorage.setItem(ANAHTAR.kilitli, '1');
-    } catch { /* İsteğe bağlı işlem başarısız olduğunda akış devam eder. */ }
-    // Kilit sunucuda da tutulur; yeni sekme acmak kilidi asmaz
-    if (!yerel) {
-      Api.post('/api/auth/kilitle').catch(() => {});
-      yaz(KILIT_DURUMU, 'kilitli:' + Date.now());
-    }
-    window.CommandPalette?.kapat();
-    document.querySelectorAll('.modal-backdrop').forEach((m) => m.remove());
-    const katman = document.createElement('div');
-    katman.id = 'ekran-kilidi';
-    katman.className = 'ekran-kilidi';
-    katman.setAttribute('role', 'dialog');
-    katman.setAttribute('aria-modal', 'true');
-    katman.setAttribute('aria-label', 'Ekran kilitli');
-    katman.innerHTML = `
-      <form class="kilit-kart" id="kilit-form" autocomplete="off">
-        ${Ikon.logo()}
-        <span class="avatar kilit-avatar">${UI.esc(AnaSayfaView.basHarfler(kullanici.ad_soyad))}</span>
-        <h2>${UI.esc(kullanici.ad_soyad)}</h2>
-        <p>Ekran kilitlendi. Devam etmek için şifrenizi girin.</p>
-        <input type="password" name="sifre" placeholder="Şifre" autocomplete="current-password" required />
-        <div class="kilit-hata" id="kilit-hata" hidden></div>
-        <button type="submit">Kilidi Aç</button>
-        <button type="button" class="kilit-cikis" id="kilit-cikis">Farklı kullanıcıyla giriş</button>
-      </form>`;
-    document.body.appendChild(katman);
-    const form = katman.querySelector('#kilit-form');
-    form.sifre.focus();
-    form.addEventListener('submit', UI.kilitli(async (e) => {
-      e.preventDefault();
-      const hata = katman.querySelector('#kilit-hata');
-      try {
-        await Api.post('/api/auth/kilit-ac', { sifre: form.sifre.value });
-        kilidiAc();
-      } catch (err) {
-        hata.textContent = err.message;
-        hata.hidden = false;
-        form.sifre.value = '';
-        form.sifre.focus();
-        if (/yeniden giriş/.test(err.message)) setTimeout(cikisYap, 1200);
-      }
-    }));
-    katman.querySelector('#kilit-cikis').addEventListener('click', UI.kilitli(cikisYap));
-  }
-  function kilidiAc({ yerel = false } = {}) {
-    try {
-      sessionStorage.removeItem(ANAHTAR.kilitli);
-    } catch { /* İsteğe bağlı işlem başarısız olduğunda akış devam eder. */ }
-    if (!yerel) yaz(KILIT_DURUMU, 'acik:' + Date.now());
-    const katman = document.getElementById('ekran-kilidi');
-    if (katman) katman.remove();
-    // Sayfa kilitliyken acildiysa veriler yuklenememistir; yeniden yukle
-    if (kullanici && kullanici.kilitli) return window.location.reload();
-    // Açık programda kilitliyken geçilen sayfa "Hata: Ekran kilitli" ile kalmıştır; yalnız o yeniden yüklenir
-    document.getElementById('sayfa-yeniden')?.click();
-    bostaSayaciniKur();
-  }
   // ---- Oturum bitti, sayfada yarım iş var ----
   // Sayfadan çıkılmadan yeniden giriş. Yazılanlar yalnızca bu sayfanın belleğinde kalır (hasta bilgisi olabilir, diske
   // yazılmaz) ve yalnızca aynı kullanıcıya, aynı şube ve rolle geri verilir.
@@ -198,7 +114,8 @@ const SistemAraclari = (() => {
         katman.remove();
         for (const el of ortulen) el.inert = false;
         if (sonuc === 'devam') {
-          kilidiAc();
+          // Oturum kapalıyken geçilen sayfa hatayla kalmıştır; yalnız o yeniden yüklenir
+          document.getElementById('sayfa-yeniden')?.click();
           if (odak?.isConnected) odak.focus();
         }
         coz(sonuc);
@@ -220,7 +137,7 @@ const SistemAraclari = (() => {
         try {
           const r = await fetch('/api/auth/me?yoklama=1', { credentials: 'same-origin', cache: 'no-store' });
           const user = r.status === 200 ? (await r.json()).user : null;
-          if (user && !user.kilitli) girildi(user);
+          if (user) girildi(user);
         } catch { /* Sunucuya ulaşılamıyor; şifreyle denenir. */ }
       };
       form.addEventListener('keydown', (e) => e.stopPropagation());
@@ -252,38 +169,6 @@ const SistemAraclari = (() => {
       form.sifre.focus();
       yokla();
     });
-  }
-  async function cikisYap() {
-    try {
-      sessionStorage.removeItem(ANAHTAR.kilitli);
-      await Api.post('/api/auth/logout');
-      Api.oturumAcildi(false);
-    } catch { /* İsteğe bağlı işlem başarısız olduğunda akış devam eder. */ }
-    window.location.href = 'login.html';
-  }
-  // Bosta kalma butun sekmelerde birlikte sayilir: kullanici bir sekmede calisirken arkadaki sekmenin
-  // sayaci dolup sunucudaki oturumu (dolayisiyla calisilan sekmeyi de) kilitlemesin.
-  const SON_ETKINLIK = 'eczam:son-etkinlik';
-  let sonEtkinlikYazimi = 0;
-  function etkinlikOldu() {
-    if (kilitliMi()) return;
-    bostaSayaciniKur();
-    const simdi = Date.now();
-    if (simdi - sonEtkinlikYazimi < 5000) return;
-    sonEtkinlikYazimi = simdi;
-    yaz(SON_ETKINLIK, String(simdi));
-  }
-  function bostaSayaciniKur() {
-    clearTimeout(bostaZamanlayici);
-    const dk = Number(oku(ANAHTAR.kilit, '0'));
-    if (!dk || document.getElementById('ekran-kilidi')) return;
-    const doldu = () => {
-      // Diger sekmedeki son etkinlik henuz bostalik suresini doldurmadiysa kalan sure kadar beklenir
-      const kalan = Number(oku(SON_ETKINLIK, '0')) + dk * 60 * 1000 - Date.now();
-      if (kalan > 1000) bostaZamanlayici = setTimeout(doldu, kalan);
-      else kilitle();
-    };
-    bostaZamanlayici = setTimeout(doldu, dk * 60 * 1000);
   }
 
   // ---- Baglanti koptu bandi ----
@@ -324,7 +209,6 @@ const SistemAraclari = (() => {
     ['F9', 'Hızlı satış penceresini aç veya kapat'],
     ['↑ / ↓', 'Hızlı satış arama sonuçlarında gezin'],
     ['Tab / Shift + Tab', 'Kasa ve pencere denetimleri arasında ilerle veya geri git'],
-    ['Ctrl + Shift + L', 'Ekranı kilitle'],
     ['Esc', 'Açık pencereyi / menüyü kapat'],
     ['?', 'Bu yardım penceresi']
   ];
@@ -349,34 +233,21 @@ const SistemAraclari = (() => {
     tasarimUygula();
     window.addEventListener('eczanem:baglanti', (e) => baglantiDurumu(e.detail.var));
     window.addEventListener('offline', () => baglantiDurumu(false));
-    ['pointerdown', 'keydown', 'wheel', 'touchstart'].forEach((t) => document.addEventListener(t, etkinlikOldu, { passive: true }));
-    window.addEventListener('storage', (e) => {
-      if (e.key === SON_ETKINLIK && !kilitliMi()) bostaSayaciniKur();
-      else if (e.key === KILIT_DURUMU && e.newValue?.startsWith('kilitli:')) kilitle({ yerel: true });
-      else if (e.key === KILIT_DURUMU && e.newValue?.startsWith('acik:') && document.getElementById('ekran-kilidi')) kilidiAc({ yerel: true });
-    });
-    // Sunucu oturumu baska sekmede kilitlendi (423): bu sekme de kilit ekranini gosterir
-    window.addEventListener('eczanem:ekran-kilitli', () => kilitle({ yerel: true }));
     document.addEventListener('keydown', (e) => {
-      if (e.ctrlKey && e.shiftKey && (e.key === 'L' || e.key === 'l')) {
-        e.preventDefault();
-        kilitle();
-      } else if (e.key === '?' && !yaziAlanindaMi(document.activeElement) && !kilitliMi()) {
+      if (e.key === '?' && !yaziAlanindaMi(document.activeElement)) {
         e.preventDefault();
         kisayollariGoster();
       } else if (e.key === 'Escape' && !e.defaultPrevented) {
         const acik = document.querySelectorAll('.modal-backdrop');
-        if (acik.length && !kilitliMi()) {
+        if (acik.length) {
           e.preventDefault();
           UI.vazgecSor(acik[acik.length - 1]);
         }
       }
     });
-    if (kilitliMi() || (kullanici && kullanici.kilitli)) kilitle();
-    else bostaSayaciniKur();
   }
 
-  return { baslat, gorunumAc, kilitle, yenidenGiris, kisayollariGoster, temaUygula, tasarimUygula };
+  return { baslat, gorunumAc, yenidenGiris, kisayollariGoster, temaUygula, tasarimUygula };
 })();
 
 // "Bu sürümde ne değişti" penceresi: güncellemeden sonra girişte bir kez açılır.

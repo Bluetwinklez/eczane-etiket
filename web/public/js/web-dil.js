@@ -1138,7 +1138,6 @@ const WebDil = (() => {
     "Eczane notu (SUT / ödeme)": "Pharmacy note (SUT / reimbursement)",
     "Ekip": "Team",
     "Ekle": "Add",
-    "Ekranı Kilitle": "Lock screen",
     "Emanet Defteri": "Held items",
     "Emanet İlaç Defteri": "Held medications register",
     "Emekli": "Retired",

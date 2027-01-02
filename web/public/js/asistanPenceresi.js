@@ -176,7 +176,7 @@ window.AsistanPenceresi = {
     // Ters işlem de onay kartıyla gelir; kayıt sonradan değiştiyse sunucunun nedeni gösterilir.
     function geriAlDugmesi(mesaj, islemNo) {
       const oge = dugme('Geri al', async () => {
-        if (oge.disabled || document.getElementById('ekran-kilidi')) return;
+        if (oge.disabled) return;
         oge.disabled = true;
         try {
           const kart = await Api.post('/api/asistan/geri-al', { islemNo });
@@ -289,7 +289,7 @@ window.AsistanPenceresi = {
       }
 
       async function karar(eylem, onayKimligi) {
-        if (istekVar || document.getElementById('ekran-kilidi')) return;
+        if (istekVar) return;
         const odakKartta = kart.contains(document.activeElement);
         istekVar = true;
         sonuc.textContent = '';
@@ -409,7 +409,7 @@ window.AsistanPenceresi = {
 
     // etiket: düğmeyle sorulan soruda kullanıcının gördüğü yazı; sunucuya soru metni gider.
     async function soruGonder(soru, etiket) {
-      if (!soru || !(etkin || kopuk) || yaziyor || document.getElementById('ekran-kilidi')) return;
+      if (!soru || !(etkin || kopuk) || yaziyor) return;
       const istekKonusmasi = konusma;
       if (kopuk) {
         // Kopukken izinler değişmiş olabilir: önce durum okunur, soru ancak ondan sonra gider. Yazılan metin kutuda kalır.

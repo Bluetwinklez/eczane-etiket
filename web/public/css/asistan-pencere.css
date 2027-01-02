@@ -120,7 +120,6 @@ body:has(#asistan-panel:not([hidden])) .app-shell {
 #asistan-metin { flex: 1; min-width: 0; resize: none; }
 #asistan-mesajlar:focus-visible { outline-offset: -3px; }
 
-body:has(#ekran-kilidi) #asistan-pencere { display: none; }
 
 @media (min-width: 768px) {
   #asistan-pencere {

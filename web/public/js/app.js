@@ -1367,7 +1367,6 @@ async function init() {
   document.getElementById('sifre-btn').insertAdjacentHTML('afterbegin', Ikon.svg('anahtar') + ' ');
   document.getElementById('gorunum-btn').insertAdjacentHTML('afterbegin', Ikon.svg('gorunum') + ' ');
   document.getElementById('kisayol-btn').insertAdjacentHTML('afterbegin', Ikon.svg('klavye') + ' ');
-  document.getElementById('kilitle-btn').insertAdjacentHTML('afterbegin', Ikon.svg('kilit') + ' ');
   document.getElementById('gorunum-btn').addEventListener('click', () => {
     menuKapat();
     SistemAraclari.gorunumAc();
@@ -1375,10 +1374,6 @@ async function init() {
   document.getElementById('kisayol-btn').addEventListener('click', () => {
     menuKapat();
     SistemAraclari.kisayollariGoster();
-  });
-  document.getElementById('kilitle-btn').addEventListener('click', () => {
-    menuKapat();
-    SistemAraclari.kilitle();
   });
   window.addEventListener('eczanem:tema', temaButonMetniGuncelle);
   document.getElementById('logout-btn').insertAdjacentHTML('afterbegin', Ikon.svg('cikis') + ' ');

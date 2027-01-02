@@ -52,7 +52,6 @@ const Api = (function () {
     }
 
     // Ekran başka sekmede kilitlendi: bu sekme de kilit ekranını gösterir (sistemAraclari.js)
-    if (res.status === 423 && data && data.kod === 'EKRAN_KILITLI') window.dispatchEvent(new CustomEvent('eczanem:ekran-kilitli'));
 
     if (!res.ok) {
       const message = (data && data.error) || 'Bir hata oluştu';

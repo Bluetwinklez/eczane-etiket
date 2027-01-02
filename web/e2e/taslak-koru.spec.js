@@ -196,23 +196,6 @@ test('oturumu başka kullanıcı açınca taslak silinir', async ({ context, ecz
   expect(fatura(db, id).notlar).toBeNull();
 });
 
-test('ekran kilitliyken oturum bitti: tek giriş kilidi de açar, form durur', async ({ context, eczam }) => {
-  const id = faturaEkle(eczam.veritabani);
-  await girisYap(context.request, eczam);
-  const p = await faturaAc(context, eczam, id, ENLER[0]);
-  await yaz(p, 'notlar', 'Kilit öncesi not');
-  const kilitlendi = p.waitForResponse((r) => r.url().endsWith('/api/auth/kilitle'));
-  await p.keyboard.press('Control+Shift+L');
-  await kilitlendi;
-  await context.clearCookies();
-  await p.locator('#kilit-form [name=sifre]').fill(eczam.sifre);
-  await p.getByRole('button', { name: 'Kilidi Aç' }).click();
-  await yenidenGir(p, eczam.sifre);
-  await expect(giris(p)).toHaveCount(0);
-  await expect(p.locator('#ekran-kilidi')).toHaveCount(0);
-  await expect(p.locator('#fa-form [name=notlar]')).toHaveValue('Kilit öncesi not');
-});
-
 test('yeni müşteri, yeni gider ve yeni elle fatura formu da oturum bitince durur', async ({ context, eczam }) => {
   await girisYap(context.request, eczam);
   const FORMLAR = [
