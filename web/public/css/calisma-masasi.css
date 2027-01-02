@@ -835,7 +835,7 @@ body:has(#content .satis-ekran) .eslesme-bildirim { position: fixed; top: calc(v
 .kabuk .content .ozet-hizli-islemler > a:hover { background: var(--ez-row-hover) !important; border-color: var(--ez-accent-border) !important; }
 .kabuk .content .card > details + :is(h3, .toolbar, .form-grid) { margin-top: 12px; }
 .ayar-yan, .ayar-yan > * { min-width: 0; max-width: 100%; }
-.ayar-yan input { width: 100%; }
+.ayar-yan > input { width: 100%; }
 #segment-kart { flex: 1 0 100%; }
 .kabuk .content :is(#ea-yeni, form:has(> #iade-satis-no)) { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; }
 .kabuk .content :is(#ea-yeni input, #iade-satis-no) { width: 160px; margin: 0; }

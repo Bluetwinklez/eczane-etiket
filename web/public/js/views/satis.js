@@ -875,7 +875,7 @@
                 <div class="barkod-bar">
                   <div class="barkod-girdi-sar">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 6v12M7 6v12M11 6v12M14 6v12M18 6v12M21 6v12"/></svg>
-                    <input id="pos-arama" class="barkod-girdi" aria-label="${WebDil.dil === 'en' ? 'Search for a product' : 'Ürün ara'}" placeholder="${UI.esc(WebDil.t('Barkod / karekod okutun veya ilaç adı, etken madde yazın...'))}" autofocus />
+                    <input id="pos-arama" class="barkod-girdi" aria-label="${WebDil.dil === 'en' ? 'Search for a product' : 'Ürün ara'}" placeholder="${UI.esc(WebDil.t('Barkod / karekod okutun ya da ilaç, etken madde yazın…'))}" autofocus />
                     <span class="barkod-durum">F2 · Karekod</span>
                   </div>
                   <button type="button" id="pos-ekle-btn" class="satis-dugme satis-dugme--barkod">${WebDil.t('Ekle')}</button>

@@ -1141,7 +1141,7 @@
         <div class="ayar-duzen">
           <div class="ayar-yan">
             <label for="ayar-arama" class="gizli-metin">Ayarlarda ara</label>
-            <input type="search" id="ayar-arama" class="arama-genis" placeholder="Ayarlarda ara: yedek, yazıcı…" aria-controls="ayar-gruplari" />
+            <input type="search" id="ayar-arama" placeholder="Ayar ara: yedek, yazıcı…" aria-controls="ayar-gruplari" />
             <nav id="ayar-atlama" aria-label="Ayar bölümleri"></nav>
           </div>
           <div class="ayar-icerik">
