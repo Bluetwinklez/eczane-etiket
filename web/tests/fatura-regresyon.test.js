@@ -182,10 +182,10 @@ test('TEST 9: ekran API, JSON, PDF, XLSX, CSV, yazdırma, ZIP ve finans asistan�
   assert.equal(xlsx.res.headers.get('x-eczam-rapor-kimligi'), kimlik.no);
   const sayfalar = xlsxOku(xlsx.govde);
   const bilgiSayfasi = sayfalar.find((s) => s.ad === 'Rapor Bilgisi');
-  const genelSayfasi = sayfalar.find((s) => s.ad === 'Genel Özet');
+  const genelSayfasi = sayfalar.find((s) => s.ad === 'Özet');
   assert.ok(bilgiSayfasi && bilgiSayfasi.satirlar.some((r) => r.includes(kimlik.no)));
-  assert.ok(genelSayfasi.satirlar.some((r) => r[0] === 'KDV dahil net alış' && r[1] === 'TRY' && r[2] === '17850'));
-  assert.ok(genelSayfasi.satirlar.some((r) => r[0] === 'Dönem sonu borcu' && r[1] === 'TRY' && r[2] === '10850'));
+  assert.ok(genelSayfasi.satirlar.some((r) => r[0] === 'KDV dahil net alış' && r[1] === '17850'));
+  assert.ok(genelSayfasi.satirlar.some((r) => r[0] === 'Dönem sonu borç' && r[1] === '10850'));
 
   // 5) CSV çıktısı
   const csv = await indir(admin, `/api/aylik-rapor/alis/cikti?ay=${AY}&bicim=csv&tablo=genel_ozet`);

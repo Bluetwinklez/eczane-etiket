@@ -323,8 +323,8 @@ async function alisDonemPaketi(subeId, kaynak, icerik = Object.keys(ALIS_PAKET_I
     return liste;
   };
   const uretici = {
-    ozet_pdf: () => C.pdfUret(`Yönetici özeti · ${ek.subeAdi} · ${donem.bas} – ${donem.bit}`, T.bilgi, [], T, 'yonetici'),
-    ayrintili_excel: () => C.xlsxUret([T.bilgi, ...C.TURLER.ayrintili.tablolar.map((k) => T[k])]),
+    ozet_pdf: () => C.ciktiUret(subeId, kaynak, { tur: 'yonetici', bicim: 'pdf' }).then((c) => c.govde),
+    ayrintili_excel: () => C.ciktiUret(subeId, kaynak, { tur: 'ayrintili', bicim: 'xlsx' }).then((c) => c.govde),
     alis_faturalari: () => C.csvUret(belgeTablosu('alis', 'Alış faturaları')),
     iade_faturalari: () => C.csvUret(belgeTablosu('iade', 'İade faturaları')),
     fiyat_farki_faturalari: () => C.csvUret(belgeTablosu('fiyat_farki', 'Fiyat farkı faturaları')),
