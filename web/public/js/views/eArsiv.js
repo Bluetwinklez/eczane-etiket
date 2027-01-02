@@ -128,7 +128,7 @@
         </div>
         ${ayarFormu(a, admin)}`;
 
-      window.SayfaIsleri?.ustEylem?.(container);
+      SayfaIsleri.ustEylem?.(container);
 
       container.querySelector('#ea-ay').addEventListener('change', (e) => {
         view.ay = e.target.value;
