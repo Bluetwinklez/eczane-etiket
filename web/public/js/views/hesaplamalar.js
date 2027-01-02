@@ -50,7 +50,7 @@
       form: () => `
         <div><label for="hs-kutu-icerik">Kutudaki miktar (tablet / ml)</label><input id="hs-kutu-icerik" name="kutuIcerik" type="text" inputmode="decimal" data-sayi-alan="2" value="28" /></div>
         <div><label for="hs-kutu-adedi">Kutu adedi</label><input id="hs-kutu-adedi" name="kutuAdedi" type="text" inputmode="numeric" role="spinbutton" data-sayi-alan="0" value="1" min="1" /></div>
-        <div><label for="hs-kutu-kullanim">Kullanım</label><input id="hs-kutu-kullanim" name="kullanim" value="2x1" placeholder="2x1, 3x5, günde 2 kez 1" /></div>
+        <div><label for="hs-kutu-kullanim">Kullanım</label><input id="hs-kutu-kullanim" name="kullanim" value="2x1" placeholder="2x1, günde 2" /></div>
         <div><label for="hs-kutu-baslangic">Başlangıç</label><input id="hs-kutu-baslangic" name="baslangic" type="date" value="${UI.bugun()}" /></div>`,
       hesapla(form) {
         const r = Hesap.kutuBitis({ kutuIcerik: sayi(form, 'kutuIcerik'), kutuAdedi: sayi(form, 'kutuAdedi'), kullanim: form.kullanim.value, baslangic: form.baslangic.value || undefined });

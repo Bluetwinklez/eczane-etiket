@@ -362,6 +362,7 @@ test('ürün listesi ilk sayfadan son sayfaya kadar sayfalı gider ve ilk sayfa 
     const url = new URL(r.url());
     return url.pathname === '/api/ilaclar/ara' && url.searchParams.get('limit') === '20' && r.ok();
   });
+  await page.locator('[data-form-ac="stok-panel"]').click();
   await page.locator('[data-urun-secici] input[type="search"]').first().fill('Deneme Urun 0250');
   const seciciYanit = await seciciIstek;
   const params = new URL(seciciYanit.url()).searchParams;

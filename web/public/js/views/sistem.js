@@ -805,8 +805,8 @@
           <li>Başlat menüsünden Eczam Sunucusunu Durdur'u seçip Eczam'ı yeniden açın; durum kartı kaynağı otomatik olarak <b>Sunucu ortam değişkeni</b> şeklinde gösterir.</li>
         </ol></details>
       ${b.bagli ? '<div id="ai-toplu" style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border)"></div>' : ''}
-      <div><b>Dışarı ne gönderilir, ne gönderilmez?</b>
-        <p class="form-ipucu">Serbest sohbet kapalıyken dış sağlayıcı yalnızca sunucuda oluşturulan izinli özetleri alır; soru metni gönderilmez. Kişi adı, TC kimlik no, telefon ve adres hiçbir durumda gönderilmez; reçete ve hastalık bilgisi yalnız ekranda gösterilir. Kasiyerler kâr ve maliyet rakamlarını göremez.</p></div>`;
+      <details class="yardim"><summary><b>Dışarı ne gönderilir, ne gönderilmez?</b></summary>
+        <p class="form-ipucu">Serbest sohbet kapalıyken dış sağlayıcı yalnızca sunucuda oluşturulan izinli özetleri alır; soru metni gönderilmez. Kişi adı, TC kimlik no, telefon ve adres hiçbir durumda gönderilmez; reçete ve hastalık bilgisi yalnız ekranda gösterilir. Kasiyerler kâr ve maliyet rakamlarını göremez.</p></details>`;
     if (b.bagli) {
       const kutu = kart.querySelector('#ai-toplu');
       const container = kart.closest('main');
@@ -1242,7 +1242,7 @@
         <section class="card" id="asistan-kucuk-kart" aria-labelledby="asistan-kucuk-baslik" data-ayar-sozcukleri="yapay zeka asistan onay yetki tam küçük düzeltme sormadan" hidden>
           <h3 id="asistan-kucuk-baslik">Asistanın yetkisi</h3>
           <p class="form-ipucu" data-ayar-aciklama>Tam yetkide asistan, yönetici hesabında yazdığınız değişikliği sormadan yapar. Eczacı ve kasiyer hesaplarında onay kartı çıkar.</p>
-          <div class="form-ipucu"><b>Nasıl çalışır?</b><p data-ayar-aciklama>Fiyat, stok, ödeme, satış iptali ve silme de buna dahildir. Cümleyi tam anlamazsa ya da değer olağan dışıysa yine sorar. Her değişiklik işlem kaydına yazılır; çoğu “geri al” yazarak geri alınır. Şifre, kullanıcı ve yedek işlemlerini yapamaz; Medula, İTS ve SMS gönderemez. Yalnız bu şubede geçerlidir.</p></div>
+          <details class="yardim"><summary>Nasıl çalışır?</summary><p data-ayar-aciklama>Fiyat, stok, ödeme, satış iptali ve silme de buna dahildir. Cümleyi tam anlamazsa ya da değer olağan dışıysa yine sorar. Her değişiklik işlem kaydına yazılır; çoğu “geri al” yazarak geri alınır. Şifre, kullanıcı ve yedek işlemlerini yapamaz; Medula, İTS ve SMS gönderemez. Yalnız bu şubede geçerlidir.</p></details>
           <label for="asistan-yetki">Asistan değişiklikleri nasıl yapsın?</label>
           <select id="asistan-yetki">
             <option value="tam">Tam yetki: sormadan yapsın</option>
@@ -1254,14 +1254,14 @@
         <section class="card" id="asistan-serbest-kart" aria-labelledby="asistan-serbest-baslik" data-ayar-sozcukleri="yapay zeka asistan sohbet soru gizlilik" hidden>
           <h3 id="asistan-serbest-baslik">Serbest sohbet</h3>
           <p class="form-ipucu" data-ayar-aciklama>Kapalıyken soru metni dışarı çıkmaz. Açıkken yalnız bu bilgisayarda yanıtlanamayan sorular gönderilir.</p>
-          <div class="form-ipucu"><b>Ne gönderilir, ne gönderilmez?</b><p data-ayar-aciklama>Gönderilir: soru ve yanıt için okunan ürün, firma ve fatura bilgileri. Gizlenir: kişi adı, TC kimlik no, telefon ve adres. Gönderilmez: reçete ve hastalık bilgisi. Değişiklik isterseniz “Asistanın yetkisi” ayarına göre yapılır ya da onayınıza sunulur. Yalnız bu şubede geçerlidir.</p></div>
+          <details class="yardim"><summary>Ne gönderilir, ne gönderilmez?</summary><p data-ayar-aciklama>Gönderilir: soru ve yanıt için okunan ürün, firma ve fatura bilgileri. Gizlenir: kişi adı, TC kimlik no, telefon ve adres. Gönderilmez: reçete ve hastalık bilgisi. Değişiklik isterseniz “Asistanın yetkisi” ayarına göre yapılır ya da onayınıza sunulur. Yalnız bu şubede geçerlidir.</p></details>
           <label><input type="checkbox" id="asistan-serbest" style="width:auto" /> Serbest sohbet: sorular yapay zekâ hizmetine gönderilsin</label>
           <p class="form-ipucu" id="asistan-serbest-durum" role="status"></p>
         </section>
         <section class="card" id="fatura-yz-izin-kart" aria-labelledby="fatura-yz-izin-baslik" data-ayar-sozcukleri="yapay zeka fatura okuma izin kişisel bilgi maskeleme" hidden>
           <h3 id="fatura-yz-izin-baslik">Faturaları yapay zekâ ile oku</h3>
           <p class="form-ipucu" data-ayar-aciklama>Anahtar bağlıysa fatura fotoğrafları kendiliğinden yapay zekâya gider. Yapay zekâ okuyamazsa bilgisayar okur.</p>
-          <div class="form-ipucu"><b>Ne gönderilir, ne gönderilmez?</b><p data-ayar-aciklama>Fotoğraf olduğu gibi gider: faturadaki TC kimlik no, kişi adı, adres ve telefon da yapay zekâ hizmetine ulaşır. "Kişisel bilgileri karartarak yapay zekâ okusun" seçilirse bunlar önce bilgisayarda karartılır, okuma uzun sürer. "Bilgisayar okusun" seçilirse belge ancak siz o belge için onay verirseniz gönderilir. E-postayla gelen belgeler kendiliğinden gönderilmez. Seçim yalnız bu şubede geçerlidir.</p></div>
+          <details class="yardim"><summary>Ne gönderilir, ne gönderilmez?</summary><p data-ayar-aciklama>Fotoğraf olduğu gibi gider: faturadaki TC kimlik no, kişi adı, adres ve telefon da yapay zekâ hizmetine ulaşır. "Kişisel bilgileri karartarak yapay zekâ okusun" seçilirse bunlar önce bilgisayarda karartılır, okuma uzun sürer. "Bilgisayar okusun" seçilirse belge ancak siz o belge için onay verirseniz gönderilir. E-postayla gelen belgeler kendiliğinden gönderilmez. Seçim yalnız bu şubede geçerlidir.</p></details>
           <div id="fatura-ogrenme">
             <label for="fatura-okuyan">Faturaları kim okusun?</label>
             <select id="fatura-okuyan">
@@ -1277,15 +1277,17 @@
             <section id="fatura-yz-kullanim" aria-labelledby="fatura-yz-kullanim-baslik">
               <h4 id="fatura-yz-kullanim-baslik">Aylık fatura yapay zekâ kullanımı</h4>
               <p data-yz-ozet role="status"></p>
+              <details class="yardim"><summary>Token fiyatları</summary>
               <p class="form-ipucu">TL tutarı, girdiğiniz fiyatlarla hesaplanan tahmindir. Sağlayıcının faturası esas alınır. Fiyatlar boş başlar; geçmiş kullanıma da güncel fiyatlar uygulanır.</p>
-              <form>
+              <form class="form-grid">
                 <label>Yanıttaki model adı <input name="model" required maxlength="120"></label>
                 <label>Giriş tokenı başına TL <input name="giris" inputmode="decimal"></label>
                 <label>Çıkış tokenı başına TL <input name="cikis" inputmode="decimal"></label>
                 <label>Önbellekten okunan token başına TL <input name="onbellek_okuma" inputmode="decimal"></label>
                 <label>Önbelleğe yazılan token başına TL <input name="onbellek_yazma" inputmode="decimal"></label>
-                <button class="secondary" type="submit">Token fiyatlarını kaydet</button>
+                <div class="form-actions"><button class="secondary" type="submit">Token fiyatlarını kaydet</button></div>
               </form>
+              </details>
             </section>
           </div>
         </section>

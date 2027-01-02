@@ -122,7 +122,9 @@ for (const [width, height] of [[390, 844], [1024, 768]]) {
     const pencere = page.locator('.modal-backdrop').first();
 
     await page.goto(eczam.base + '/#transferler');
+    await page.locator('[data-form-ac="tr-panel"]').click();
     await expect(page.getByLabel('Kutu karekodları (isteğe bağlı, her satıra bir kutu)')).toBeVisible();
+    await page.locator('#tr-panel .form-panel-kapat').click();
     await page.locator('tbody tr', { hasText: `#${t.id}` }).getByRole('button', { name: 'Detay' }).click();
     const alan = pencere.getByLabel('Gelen kutuların karekodları (her satıra bir kutu)');
     await alan.focus();

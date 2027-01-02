@@ -845,3 +845,8 @@ body:has(#content .satis-ekran) .eslesme-bildirim { position: fixed; top: calc(v
 .kabuk .content :is(.ana-uyari, .kurulum-karti) { margin-bottom: 12px; }
 
 @media (max-width: 767px) { .kabuk .content .stat-row.operasyon-kpiler > .operasyon-kpi { flex: 1 1 calc(50% - 1px); width: auto; } }
+/* Ayar bölümleri iki ekrana, satışta müşteri alanı ilk ekrana sığar */
+.kabuk .content #ayar-gruplari > section > .card { padding: 12px 16px; margin-bottom: 10px; }
+.kabuk .content #ayar-gruplari p.form-ipucu { margin-block: 4px 8px; }
+.kabuk .content #ayar-gruplari p[role="status"]:empty { margin: 0; }
+@media screen and (min-width: 1200px) { .kabuk .satis-sol .satis-kart-baslik { padding: 2px 0 4px; } .kabuk .satis-sol > .satis-hizli-kutu { margin-top: 0; } }

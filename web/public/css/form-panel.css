@@ -160,10 +160,12 @@
   body:has(#content .form-panel.genis:not([hidden])) :is(.topbar.sayfa-ust, #content) { margin-right: 760px !important; }
 }
 /* Geniş panel sayfanın üstünde açıkken başlık düğmeleri panelin kapat düğmesini örtmez. */
-@media screen and (min-width: 700px) and (max-width: 1499.98px) {
+@media screen and (max-width: 1499.98px) {
+  body:has(#content .form-panel.genis:not([hidden])) .topbar.sayfa-ust { pointer-events: none; }
   body:has(#content .form-panel.genis:not([hidden])) .topbar.sayfa-ust .sayfa-eylemler { visibility: hidden; }
 }
-@media screen and (min-width: 700px) and (max-width: 1099.98px) {
+@media screen and (max-width: 1099.98px) {
+  body:has(#content .form-panel:not([hidden])) .topbar.sayfa-ust { pointer-events: none; }
   body:has(#content .form-panel:not([hidden])) .topbar.sayfa-ust .sayfa-eylemler { visibility: hidden; }
 }
 /* Panelde her alan ve metin arasında aynı boşluk kalır. */

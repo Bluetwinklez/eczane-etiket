@@ -982,6 +982,7 @@ const WebDil = (() => {
     "Ne için kullanılır?": "What is it used for?",
     "Satış önerileri": "Sales suggestions",
     "Sık sorulan sorular": "Frequently asked questions",
+    "Token fiyatları": "Token prices",
     "Belirlenmedi": "Not set",
     "Depo sayısı": "Number of warehouses",
     "Parti sayısı": "Number of batches",
