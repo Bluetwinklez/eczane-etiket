@@ -1,3 +1,0 @@
-- Ekranlar yenilendi: sayfa açılınca önce kayıtlar görünür, yeni kayıt formları sağdan açılan pencerede durur.
-- Yazı kutuları belirginleşti, göstergeler tek şeritte toplandı, uzun açıklamalar "Nasıl kullanılır?" altına alındı.
-- İkinci menü satırı sade: az kullanılan sayfalar "Diğer sayfalar" altında.

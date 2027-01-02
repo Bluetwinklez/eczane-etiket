@@ -5,6 +5,12 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.165]
+
+- Ekranlar yenilendi: sayfa açılınca önce kayıtlar görünür, yeni kayıt formları sağdan açılan pencerede durur.
+- Yazı kutuları belirginleşti, göstergeler tek şeritte toplandı, uzun açıklamalar "Nasıl kullanılır?" altına alındı.
+- İkinci menü satırı sade: az kullanılan sayfalar "Diğer sayfalar" altında.
+
 ## [1.14.164]
 
 - Hesaplamalar: sonuçlar artık üst üste binmiyor, çocuk dozu ve "kaç gün yeter" sonuçlarının tamamı okunuyor.
