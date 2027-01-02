@@ -4591,8 +4591,8 @@
       const gorunumAdi = ana[2].find(([k]) => k === view.sekme)?.[1] || ana[2][0][1];
       container.innerHTML = `<div class="fa-sekme-satiri"><div class="fa-sekmeler" role="tablist" aria-label="Fatura bölümleri">${SEKME_GRUPLARI.map(([k, ad]) =>
         `<button type="button" role="tab" aria-selected="${k === ana[0]}" class="fa-sekme" data-fa-ana="${k}">${ad}</button>`).join('')}</div>
-        </div><div id="fa-gorunum-satiri"><details class="satir-menu islem-menu" id="fa-gorunum" data-kaydirirken-konumla><summary><span>Görünüm:</span> <b>${gorunumAdi}</b></summary><div class="satir-menu-liste">${ana[2].map(([k, ad]) =>
-          `<button type="button" class="secondary" data-fa-sekme="${k}" ${k === view.sekme ? 'aria-current="true"' : ''}>${ad}</button>`).join('')}</div></details></div>
+        <div id="fa-gorunum-satiri"><details class="satir-menu islem-menu" id="fa-gorunum" data-kaydirirken-konumla><summary><span>Görünüm:</span> <b>${gorunumAdi}</b></summary><div class="satir-menu-liste">${ana[2].map(([k, ad]) =>
+          `<button type="button" class="secondary" data-fa-sekme="${k}" ${k === view.sekme ? 'aria-current="true"' : ''}>${ad}</button>`).join('')}</div></details></div></div>
         <div id="fa-govde"></div>`;
       const sekmeyeGit = (hedef, odak) => {
         // Sekmenin kendi süzgeci sekmeyle birlikte kalkar; araya başka sekme girse de listede takılı kalmaz
