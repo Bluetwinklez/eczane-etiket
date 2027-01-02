@@ -1,0 +1,8 @@
+- Telefonda yeni sipariş penceresinde sipariş adedi yana kaydırmadan görünür.
+- Yan pencere açılınca müşteri ve ürün listesi kendiliğinden açılıp diğer kutuları örtmez; kutuya tıklayınca açılır.
+- Etkileşim seviyesi tek satırda kalır; İlaç Kartı, SUT / ICD-10, Ürünler, Kasa ve Çek / Senet ekranlarında kesilen yazılar düzeldi.
+- SGK Dönem Kapanışı'nda reçete başlığı üstteki satırdan ayrıldı.
+- Telefondaki sayfa eski kalsa bile gönderilen fatura kendiliğinden onaylanıp stoğa girer; "Kendiliğinden onayla" kutusu kapatılırsa bekler.
+- Adı eksik yazılan ürün, liste fiyatı faturadaki PSF ile aynı olan tek ürünse kendiliğinden eşleşir.
+- Birim de ürün eşleşmesi de eksikse ekranda iki neden birlikte yazar. Önceki sürümde bekleyen faturalar güncellemeden sonra bir kez daha denenir.
+- Ekran kilidi tamamen kaldırıldı: program ne kendiliğinden ne kısayolla kilitlenir, kullanırken yeniden şifre istemez. Oturum süresi değişmedi.

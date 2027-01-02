@@ -83,7 +83,15 @@
       }
     }
 
-    ara.addEventListener('focus', yukle);
+    // Yan pencere açılırken verilen odak listeyi açmaz; kutuya tıklamak açar
+    ara.addEventListener('focus', () => {
+      if (!ara.hasAttribute('data-sessiz-odak')) yukle();
+    });
+    ara.addEventListener('click', () => {
+      if (!ara.hasAttribute('data-sessiz-odak')) return;
+      ara.removeAttribute('data-sessiz-odak');
+      if (liste.hidden) yukle();
+    });
     ara.addEventListener('input', () => {
       const secimVardi = Boolean(secili);
       secili = null;
@@ -94,7 +102,10 @@
       zaman = setTimeout(yukle, 180);
       if (musteri && secimVardi) deger.dispatchEvent(new Event('change', { bubbles: true }));
     });
-    ara.addEventListener('blur', kapat);
+    ara.addEventListener('blur', () => {
+      ara.removeAttribute('data-sessiz-odak');
+      kapat();
+    });
     liste.addEventListener('mousedown', e => e.preventDefault());
     liste.addEventListener('click', e => {
       const secenek = e.target.closest('[data-i]');

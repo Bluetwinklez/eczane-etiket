@@ -159,40 +159,24 @@ test('kasada indirim yokken "-0,00 TL" yazmaz', async ({ page, eczam }) => {
   await expect(page.locator('#pos-indirim-tutari')).toHaveText('0,00 TL');
 });
 
-test('oturum kilitliyken biterse yeniden girişte şifre ikinci kez sorulmaz; giriş sayfasını açmak kilidi atlatmaz', async ({ page, eczam }) => {
+test('ekran hiçbir durumda kilitlenmez: eski süre kaydı, uzun bekleme ve eski kısayol kilit ekranı açmaz', async ({ page, eczam }) => {
   await girisYap(page.request, eczam);
+  // Eski sürümde seçilmiş süre ve kilitli kalmış sekme
+  await page.addInitScript(() => {
+    localStorage.setItem('eczanem-bosta-kilit-dk', '5');
+    localStorage.setItem('eczanem-kilit-dk', '15');
+    sessionStorage.setItem('eczanem-kilitli', '1');
+  });
+  await page.clock.install();
   await page.goto(eczam.base + '/#anasayfa');
-  await page.evaluate(() => sessionStorage.setItem('eczanem-kilitli', '1'));
-  // Oturum kilitliyken biter; giris sayfasini yalnizca acmak bayragi silmez. Acik ana sayfa oturumun
-  // bittigini gorup kendisi de giris sayfasina yonlenir; yarismasin diye once sayfadan cikilir
-  // (sessionStorage ayni sekmede kalir).
-  await page.goto('about:blank');
-  await page.request.post(eczam.base + '/api/auth/logout');
-  await page.goto(eczam.base + '/login.html');
-  await expect(page.locator('#kullanici_adi')).toBeVisible();
-  expect(await page.evaluate(() => sessionStorage.getItem('eczanem-kilitli'))).toBe('1');
-  await page.fill('#kullanici_adi', 'admin');
-  await page.fill('#sifre', eczam.sifre);
-  await page.locator('#login-form button[type="submit"]').click();
-  await page.waitForURL(/index\.html|\/$|#/);
-  await expect(page.locator('.operasyon-kpiler')).toBeVisible();
-  await expect(page.locator('#ekran-kilidi')).toHaveCount(0);
-});
-
-test('kilitliyken geçilen sayfa kilit açılınca kendiliğinden yüklenir', async ({ page, eczam }) => {
-  await girisYap(page.request, eczam);
-  await page.goto(eczam.base + '/#anasayfa?pano=banko');
-  await expect(page.locator('.v15-board')).toBeVisible();
-  // Oturum sunucuda kilitlenir (ör. başka sekme); açık sayfa bunu ilk istekte öğrenir
-  expect((await page.request.post(eczam.base + '/api/auth/kilitle')).ok()).toBeTruthy();
-  await page.evaluate(() => { globalThis.location.hash = '#tedarikciler'; });
-  await expect(page.locator('#ekran-kilidi')).toBeVisible();
-  await expect(page.locator('#sayfa-yeniden')).toHaveCount(1);
-  await page.locator('#ekran-kilidi input[type="password"]').fill(eczam.sifre);
-  await page.keyboard.press('Enter');
-  await expect(page.locator('#ekran-kilidi')).toHaveCount(0);
-  await expect(page.locator('#sayfa-yeniden')).toHaveCount(0);
-  await expect(page.locator('#content, main').first()).not.toContainText('Ekran kilitli');
+  await expect(page.locator('.ust-nav a[aria-current="page"]')).toHaveAttribute('href', '#anasayfa');
+  await page.clock.fastForward('02:00:00');
+  await page.keyboard.press('Control+Shift+L');
+  await expect(page.locator('.ekran-kilidi')).toHaveCount(0);
+  await expect(page.locator('#kilitle-btn')).toHaveCount(0);
+  await page.evaluate(() => { globalThis.location.hash = '#musteriler'; });
+  await expect(page.locator('#musteri-aralik')).toHaveText(/\d+ \/ \d+/);
+  expect((await page.request.get(eczam.base + '/api/ilaclar')).status()).toBe(200);
 });
 
 test('yüzen "Hızlı satış" düğmesi hiçbir sayfada sayfanın son satırını örtmez', async ({ page, eczam }) => {

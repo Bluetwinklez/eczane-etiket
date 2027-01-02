@@ -301,7 +301,7 @@
   }
 
   function ac() {
-    if (oturum || !CURRENT_USER || document.getElementById('ekran-kilidi')) return;
+    if (oturum || !CURRENT_USER) return;
     const dialog = oge('dialog', null, 'cp-box cp-dialog');
     dialog.setAttribute('role', 'dialog');
     dialog.setAttribute('aria-modal', 'true');
@@ -366,7 +366,7 @@
 
   document.addEventListener('keydown', (e) => {
     if (!(e.metaKey || e.ctrlKey) || e.key.toLocaleLowerCase('tr-TR') !== 'k' ||
-        !CURRENT_USER || document.getElementById('ekran-kilidi')) return;
+        !CURRENT_USER) return;
     e.preventDefault();
     if (e.repeat) return;
     if (oturum) kapat();

@@ -310,7 +310,7 @@ function resmiListedeBul(satirAdi, havuz) {
   const a = adParcalari(satirAdi);
   const [marka] = [...a.ham].sort((x, y) => y.length - x.length);
   const ilk = a.sozcukler[0] || marka;
-  if (!ilk) return { esit: [], kesin: null, adaylar: [] };
+  if (!ilk) return { esit: [], kesin: null, adaylar: [], hepsi: [] };
   const ozellik = urunOzellikleri(adDuzelt(satirAdi));
   const adaylar = [];
   const liste = typeof havuz === 'function' ? havuz(ilk) : havuz;
@@ -325,7 +325,7 @@ function resmiListedeBul(satirAdi, havuz) {
   adaylar.sort((x, y) => y.puan - x.puan || x.t.ad.localeCompare(y.t.ad, 'tr'));
   // Aynı doz ve kutuda ikinci bir barkod varsa (ör. ithal olanı) hangisinin geldiğini yalnız kutu söyler
   const ayniOlcu = adaylar.filter((x) => x.olcu);
-  return { esit: ayniOlcu.length > 1 && ayniOlcu.every((x) => x.tam) ? ayniOlcu.map((x) => x.t) : [], kesin: ayniOlcu.length === 1 && ayniOlcu[0].tam ? ayniOlcu[0].t : null, adaylar: adaylar.slice(0, 8).map((x) => x.t) };
+  return { esit: ayniOlcu.length > 1 && ayniOlcu.every((x) => x.tam) ? ayniOlcu.map((x) => x.t) : [], kesin: ayniOlcu.length === 1 && ayniOlcu[0].tam ? ayniOlcu[0].t : null, adaylar: adaylar.slice(0, 8).map((x) => x.t), hepsi: adaylar.map((x) => x.t) };
 }
 
 // Kullanıcının "doğru" dediği barkod + ad çifti tedarikçinin eşleşme hafızasında ayrı anahtarla durur; oradan silinirse yeniden sorulur

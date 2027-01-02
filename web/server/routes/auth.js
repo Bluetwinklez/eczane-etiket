@@ -20,7 +20,7 @@ const varsayilanSifreyleUzaktanGiris = (req, user, sifre) =>
   Boolean(user.sifre_degistirilmeli) && VARSAYILAN_SIFRELER[user.kullanici_adi] === sifre &&
   !(YEREL_ADRESLER.has(req.ip) && YEREL_ADLAR.has(String(req.hostname || '').toLowerCase()));
 
-// Mevcut sifreyi soran uclar da kaba kuvvete karsi sinirlanir (ekran kilidindeki kuralla ayni)
+// Mevcut sifreyi soran uclar da kaba kuvvete karsi sinirlanir
 function sifreKontrol(req, sifre) {
   const anahtar = 'sifre:' + req.user.kullanici_adi;
   if (sinirlayici.kilitliMi(req.ip, anahtar) > 0) return 'kilitli';
@@ -186,15 +186,8 @@ router.get('/me', (req, res, next) => {
   return requireOturum(req, res, next);
 }, (req, res) => {
   const yanit = oturumYanit(req.user);
-  if (yanit && yanit.user) yanit.user.kilitli = Boolean(req.session.kilitli);
   if (yanit?.user) yanit.user.telefon_bagla = req.user.rol === 'admin' && telefonBaglantiAcikMi();
   res.json(yanit);
-});
-
-// Ekran kilidi sunucuda da tutulur: kilitliyken yeni sekme ya da dogrudan istek veriye ulasamaz
-router.post('/kilitle', requireOturum, (req, res) => {
-  req.session.kilitli = true;
-  res.json({ ok: true });
 });
 
 router.get('/oturumlar', requireLogin, (req, res) => {
@@ -221,22 +214,6 @@ router.delete('/oturumlar/:kod', requireLogin, (req, res) => {
   req.sessionStore.kullaniciOturumlariniSil(req.user.id, null, req.session.demoSpace, kayit.kod);
   if (kayit.sid === req.sessionID) res.clearCookie('eczanem.sid');
   res.status(204).end();
-});
-
-// Ekran kilidini acmak icin mevcut kullanicinin sifresi dogrulanir (oturum yenilenmez).
-// Basarisiz denemeler giris sinirlayicisina sayilir; kilitlenen hesap icin istemci cikis yapar.
-router.post('/kilit-ac', requireOturum, (req, res) => {
-  const anahtar = 'kilit:' + req.user.kullanici_adi;
-  const kalanSaniye = sinirlayici.kilitliMi(req.ip, anahtar);
-  if (kalanSaniye > 0) return res.status(429).json({ error: 'Çok fazla hatalı deneme; yeniden giriş yapın.' });
-  if (!req.body.sifre || !verifyPassword(String(req.body.sifre), req.user.sifre_salt, req.user.sifre_hash)) {
-    sinirlayici.basarisizKaydet(req.ip, anahtar);
-    return res.status(400).json({ error: 'Şifre hatalı' });
-  }
-  sinirlayici.sifirla(req.ip, anahtar);
-  delete req.session.kilitli;
-  req.session.sifreZamani = Date.now();
-  res.json({ ok: true });
 });
 
 // ---- Iki adimli dogrulama ayarlari (kendi hesabi) ----

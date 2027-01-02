@@ -208,4 +208,9 @@ test('kendiliğinden onay açık gelir, seçim cihazda kalır; taslak kendi seç
   await page.reload();
   await expect(page.locator('#ft-sayfalar img')).toHaveCount(1);
   await expect(kutu).not.toBeChecked();
+  // Cihazda hiç seçim yapılmadıysa taslaktaki kapalı değer eski sürümden kalmıştır; kutu açık gelir
+  await page.evaluate(() => globalThis.localStorage.removeItem('eczam:fatura-kendi-onay'));
+  await page.reload();
+  await expect(page.locator('#ft-sayfalar img')).toHaveCount(1);
+  await expect(kutu).toBeChecked();
 });

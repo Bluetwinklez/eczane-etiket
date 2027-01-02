@@ -290,6 +290,7 @@
     for (let i = 0; i < alanlar.length; i++) {
       const el = alanlar[i];
       if (!el.disabled && gorunurMu(el)) {
+        if (el.closest('.urun-secici')) el.setAttribute('data-sessiz-odak', '');
         odakla(el);
         return;
       }

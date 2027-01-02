@@ -859,3 +859,20 @@ body:has(#content .satis-ekran) .eslesme-bildirim { position: fixed; top: calc(v
   .kabuk .content #fa-kalemler input[data-para] { min-width: 104px !important; }
   .kabuk .content #fa-kalemler input[data-a="birim"] { min-width: 72px !important; }
 }
+.kabuk .content #sgk-icerik > h3 { margin-top: 24px; }
+.kabuk .content #etk-tbody .badge { white-space: nowrap; }
+.kabuk .content #ilac-sirala { flex-basis: 224px; width: 224px; }
+.kabuk .content .form-grid > :has(> #cs-yon) { grid-column: 1 / -1; }
+/* Telefonda sipariş önerisi: ad ve sipariş adedi aynı satırda, diğer sayılar altta */
+@media screen and (max-width: 767px) {
+  .modal .sp-oneri, .modal .sp-oneri tbody { display: block; width: 100%; }
+  .modal .sp-oneri thead { display: none; }
+  .modal .sp-oneri tr:has(.sp-adet) { display: grid; grid-template-columns: 32px repeat(3, minmax(0, 1fr)) 88px; align-items: center; height: auto; padding: 8px 0; border-bottom: 1px solid var(--ez-border); }
+  .modal .sp-oneri tr:has(.sp-adet) > td { padding: 2px 4px; border: 0; text-align: left; }
+  .modal .sp-oneri tr:has(.sp-adet) > td:nth-child(2) { grid-column: 2 / 5; }
+  .modal .sp-oneri tr:has(.sp-adet) > td:nth-child(6) { grid-area: 1 / 5; }
+  .modal .sp-oneri td[data-etiket] { grid-row: 2; font-size: 13px; }
+  .modal .sp-oneri tr:has(.sp-adet) > td:nth-child(3)[data-etiket] { grid-column: 1 / 3; padding: 2px 0 2px 36px; }
+  .modal .sp-oneri td:nth-child(4)[data-etiket] { grid-column: 3 / 5; }
+  .modal .sp-oneri td[data-etiket]::before { content: attr(data-etiket) ': '; color: var(--ez-text-2); }
+}

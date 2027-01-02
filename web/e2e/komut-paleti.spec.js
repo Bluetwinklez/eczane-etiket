@@ -73,19 +73,6 @@ test('okuma sonucu paletin içinde gösterilir', async ({ page, eczam }) => {
   await expect(page).toHaveURL(/#anasayfa$/);
 });
 
-test('ekran kilitlenince açık palet kapanır ve kilit altında yeniden açılmaz', async ({ page, eczam }) => {
-  await girisYap(page.request, eczam);
-  await page.goto(eczam.base + '/#anasayfa');
-  await page.locator('#ez-top-search').click();
-  const dialog = page.getByRole('dialog', { name: 'Komut paleti' });
-  await expect(dialog).toBeVisible();
-  await page.keyboard.press('Control+Shift+l');
-  await expect(dialog).toHaveCount(0);
-  await expect(page.getByRole('dialog', { name: 'Ekran kilitli' })).toBeVisible();
-  await page.keyboard.press('Control+k');
-  await expect(dialog).toHaveCount(0);
-});
-
 test('gider önizlemesinden vazgeçmek veri yazmaz, onaylamak tek kayıt ekler', async ({ page, eczam }) => {
   await girisYap(page.request, eczam);
   await page.goto(eczam.base + '/#anasayfa');

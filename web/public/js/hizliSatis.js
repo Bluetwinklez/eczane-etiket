@@ -671,7 +671,7 @@
   let okutmaTamponu = '';
   const satistayim = () => /^#satis(?:\?|$)/.test(location.hash);
   const aramaKutusu = () => document.querySelector('#content #pos-arama');
-  const acikPencere = () => [...document.querySelectorAll('.modal-backdrop, .hs-perde:not([inert]), dialog[open], #ekran-kilidi')].at(-1);
+  const acikPencere = () => [...document.querySelectorAll('.modal-backdrop, .hs-perde:not([inert]), dialog[open]')].at(-1);
   const aramayaOdaklan = () => {
     const odakta = document.activeElement;
     if (!satistayim() || acikPencere() || !window.matchMedia('(pointer: fine)').matches) return;

@@ -103,14 +103,7 @@ test('kapanmayan bolum iceren XML hemen reddedilir (sunucu donmaz)', () => {
   assert.equal(xmlAgac('<?xml version="1.0"?><a><!-- not --><b>x</b></a>').cocuk[0].cocuk[0].metin, 'x');
 });
 
-// En sonda: ekrani kilitler
-test('ekran kilidi sunucuda da gecerlidir; sifreyle acilir', async () => {
+test('ekran kilidi kaldirildi: sunucu oturumu kilitlemez', async () => {
+  assert.equal((await kasiyer.post('/api/auth/kilitle')).status, 404);
   assert.equal((await kasiyer.get('/api/ilaclar')).status, 200);
-  assert.equal((await kasiyer.post('/api/auth/kilitle')).status, 200);
-  const kilitli = await kasiyer.get('/api/ilaclar');
-  assert.equal(kilitli.status, 423);
-  assert.equal(kilitli.data.kod, 'EKRAN_KILITLI');
-  assert.equal((await kasiyer.get('/api/auth/me')).data.user.kilitli, true);
-  assert.equal((await kasiyer.post('/api/auth/kilit-ac', { sifre: 'yanlis' })).status, 400);
-  assert.equal((await kasiyer.get('/api/ilaclar')).status, 423);
 });

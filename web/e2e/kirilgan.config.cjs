@@ -14,7 +14,7 @@ const projeler = temel.projects
 module.exports = {
   ...temel,
   testDir: __dirname,
-  grep: /ekran kilidi:|doviz ile nakit|boşta yoklama: sekme geri/,
+  grep: /doviz ile nakit|boşta yoklama: sekme geri/,
   retries: 0,
   projects: [
     ...projeler,

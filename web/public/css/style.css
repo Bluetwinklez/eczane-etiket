@@ -743,7 +743,7 @@ input[data-sayi-hatali] { border-color: var(--danger) !important; }
 html[data-yazi="buyuk"] .content, html[data-yazi="buyuk"] .modal { zoom: 1.12; }
 html[data-yazi="kucuk"] .content, html[data-yazi="kucuk"] .modal { zoom: 0.92; }
 
-/* ---- Ekran kilidi ---- */
+/* ---- Oturum bitince sayfada yeniden giriş ---- */
 .ekran-kilidi {
   position: fixed; inset: 0; z-index: 3000; display: flex; align-items: center; justify-content: center; padding: 16px;
   background: var(--ez-perde-koyu);

@@ -167,7 +167,7 @@
         <div class="toolbar" id="kart-titck"></div>
         <div class="gz-izgara" id="kart-yerlesim">
           <div class="card">
-            <input id="kart-ara" aria-label="${WebDil.t("Ürün adı, barkod, etken madde…")}" placeholder="${WebDil.t("Ürün adı, barkod, etken madde…")}" autofocus />
+            <input id="kart-ara" aria-label="${WebDil.t("Ürün adı, barkod, etken madde…")}" placeholder="${WebDil.t("Ürün ya da barkod ara")}" autofocus />
             <div class="toolbar"><label><input type="checkbox" id="kart-titck-ara" /> ${WebDil.t("Bütün ilaç listesinde ara")}</label></div>
             <div id="kart-liste" tabindex="0" role="region" aria-label="${WebDil.t('Ürünler')}" style="max-height:62vh;overflow:auto"></div>
           </div>

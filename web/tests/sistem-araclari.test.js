@@ -15,13 +15,6 @@ before(async () => {
 });
 after(() => sunucu.kapat());
 
-test('ekran kilidi şifreyle açılır; yanlış şifre 400 döner, oturum düşmez', async () => {
-  const yanlis = await kasiyer.post('/api/auth/kilit-ac', { sifre: 'yanlis' });
-  assert.equal(yanlis.status, 400);
-  assert.equal((await kasiyer.get('/api/auth/me')).status, 200);
-  assert.equal((await kasiyer.post('/api/auth/kilit-ac', { sifre: 'kasiyerYeni2026' })).status, 200);
-});
-
 test('duyurular: yönetici/eczacı yazar, herkes okur; süresi dolan görünmez', async () => {
   assert.equal((await kasiyer.post('/api/sistem/duyurular', { baslik: 'X' })).status, 403);
   assert.equal((await eczaci.post('/api/sistem/duyurular', { baslik: '' })).status, 400);

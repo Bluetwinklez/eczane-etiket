@@ -31,7 +31,7 @@ test('arama kutularının ipucu ve seçenek yazıları 1366 pikselde tam görün
   const ekranlar = {
     satis: '#pos-musteri-ara', 'recete-kontrol': '#rk-ilac-ara', stok: '.urun-secici input[type=search]', etkilesimler: '#etk-ilac-ara',
     istekler: '#ist-urun-adi', emanetler: '#em-yon', etiketler: '#et-ara', gezgin: '#gz-ara', karsilastir: '#kr-ara', vardiya: '[name=metin]',
-    hesaplamalar: '#hs-doz-ayar', sistem: '#ayar-arama'
+    hesaplamalar: '#hs-doz-ayar', sistem: '#ayar-arama', 'kasa-kapanisi': '#kh-tip', ilaclar: '#ilac-sirala', 'ilac-karti': '#kart-ara', sut: '#sut-ara', 'cek-senet': '#cs-yon'
   };
   for (const [ekran, kutu] of Object.entries(ekranlar)) {
     await page.goto(`${eczam.base}/#${ekran}`);
@@ -60,4 +60,47 @@ test('müşteri listesi sayfanın tamamını kullanır', async ({ page, eczam })
   await page.goto(`${eczam.base}/#musteriler`);
   await expect(page.locator('#musteri-tbody tr').first()).toBeVisible();
   expect((await page.locator('.musteri-tablo').boundingBox()).width).toBeGreaterThan(1200);
+});
+
+test('yan pencere açılınca müşteri listesi kutuları örtmez; kutuya tıklayınca açılır', async ({ page, eczam }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await girisYap(page.request, eczam);
+  await page.goto(`${eczam.base}/#istekler`);
+  await page.locator('[data-form-ac="ist-panel"]').click();
+  const ara = page.locator('#ist-panel .urun-secici input[type=search]').first();
+  const liste = page.locator('#ist-panel .urun-secici [role=listbox]').first();
+  await expect(ara).toBeFocused();
+  await page.waitForLoadState('networkidle');
+  await expect(liste).toBeHidden();
+  await ara.click();
+  await expect(liste.getByRole('option').first()).toBeVisible();
+});
+
+test('yan pencere açıkken etkileşim seviyesi tek satırda kalır', async ({ page, eczam }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await girisYap(page.request, eczam);
+  await page.goto(`${eczam.base}/#etkilesimler`);
+  const rozetler = page.locator('#etk-tbody .badge');
+  const boy = () => rozetler.evaluateAll((l) => Math.max(...l.map((e) => e.offsetHeight)));
+  await expect(rozetler.first()).toBeVisible();
+  await page.locator('[data-form-ac="etk-panel"]').click();
+  expect(await boy()).toBeLessThan(32);
+});
+
+test('telefonda yeni sipariş: sipariş adedi yana kaydırmadan görünür', async ({ page, eczam }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await girisYap(page.request, eczam);
+  await page.goto(`${eczam.base}/#siparisler`);
+  await page.getByRole('button', { name: /Yeni sipariş/i }).first().click();
+  await expect(page.locator('.sp-adet').first()).toBeInViewport({ ratio: 1 });
+  expect(await page.locator('.modal').evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(1);
+});
+
+test('SGK dönem: reçete başlığı üstteki satıra yapışmaz', async ({ page, eczam }) => {
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await girisYap(page.request, eczam);
+  await page.goto(`${eczam.base}/#sgk-donem`);
+  const baslik = page.getByRole('heading', { name: 'Reçeteler ve uyarılar' });
+  await expect(baslik).toBeVisible();
+  expect(await baslik.evaluate((e) => e.getBoundingClientRect().top - e.previousElementSibling.getBoundingClientRect().bottom)).toBeGreaterThanOrEqual(16);
 });
