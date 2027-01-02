@@ -198,8 +198,8 @@ test('otomatik stok seçilene kadar kapalıdır, seçim cihazda kalır; taslak k
   // Kaldırılmış taslak, cihazdaki seçim sonradan açılsa da kendi seçimiyle açılır
   await kutu.evaluate((k) => k.dispatchEvent(new Event('change', { bubbles: true })));
   await expect.poll(() => page.evaluate(() => new Promise((coz) => {
-    globalThis.localStorage.setItem('eczam:otomatik-stok', 'true');
-    setTimeout(() => coz(globalThis.localStorage.getItem('eczam:otomatik-stok')), 300);
+    globalThis.localStorage.setItem('eczam:fatura-kendi-onay', 'true');
+    setTimeout(() => coz(globalThis.localStorage.getItem('eczam:fatura-kendi-onay')), 300);
   }))).toBe('true');
   await page.reload();
   await expect(page.locator('#ft-sayfalar img')).toHaveCount(1);

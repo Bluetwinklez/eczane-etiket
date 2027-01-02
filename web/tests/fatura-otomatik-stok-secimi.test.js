@@ -14,18 +14,18 @@ function yukle(localStorage) {
   return { view: Views.faturalar, ...module.exports };
 }
 
-test('kayıt yokken otomatik stok kapalı, elle onay kutusu açıktır; kayıt varsa o geçerlidir', () => {
+test('kayıt yokken kendiliğinden onay ve elle onay kutusu açıktır; kayıt varsa o geçerlidir', () => {
   const bos = yukle({ getItem: () => null }).view;
-  assert.deepEqual([bos.stokSec, bos.onayStokSec], [false, true]);
-  const acik = yukle({ getItem: (k) => ({ 'eczam:fatura-otomatik-stok': '1', 'eczam:fatura-onay-stok': '0' })[k] ?? null }).view;
-  assert.deepEqual([acik.stokSec, acik.onayStokSec], [true, false]);
+  assert.deepEqual([bos.stokSec, bos.onayStokSec], [true, true]);
+  const acik = yukle({ getItem: (k) => ({ 'eczam:fatura-kendi-onay': '0', 'eczam:fatura-onay-stok': '0' })[k] ?? null }).view;
+  assert.deepEqual([acik.stokSec, acik.onayStokSec], [false, false]);
 });
 
 test('depolama kapalıysa ya da kayıt bozuksa varsayılan kullanılır', () => {
   const hatali = yukle({ getItem() { throw new Error('depolama kapalı'); } }).view;
-  assert.deepEqual([hatali.stokSec, hatali.onayStokSec], [false, true]);
+  assert.deepEqual([hatali.stokSec, hatali.onayStokSec], [true, true]);
   const bozuk = yukle({ getItem: () => 'evet' }).view;
-  assert.deepEqual([bozuk.stokSec, bozuk.onayStokSec], [false, true]);
+  assert.deepEqual([bozuk.stokSec, bozuk.onayStokSec], [true, true]);
 });
 
 test('otomatik onayda yükleyen, elle onayda onaylayan yazar', () => {

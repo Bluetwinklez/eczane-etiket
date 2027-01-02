@@ -114,7 +114,7 @@ function alisDonemi(sube, { bas, bit, faturaSuzgeci, belgeler = false } = {}) {
   // faturaSuzgeci, liste rotasının parametreli sorgusundan gelir. Belge aramalarında kapsam listedeki faturalardır.
   const filtre = faturaSuzgeci || { where: 'sube_id = ?', p: [sube] };
   const faturalar = db.prepare(`SELECT id, 'fatura' AS kaynak, durum, belge_tipi, belge_turu, fatura_no, tedarikci_ad,
-        tarih, para_birimi, kdv_haric, kdv, toplam, iptal_tarihi
+        tarih, para_birimi, kdv_haric, kdv, toplam, iptal_tarihi, odeme_sekli
       FROM faturalar WHERE (${filtre.where})${kosul} ORDER BY id`).all(...filtre.p, ...p);
   const kabuller = faturaSuzgeci ? [] : eskiKabuller(sube, bas, bit);
   const kalemSorgu = db.prepare(`SELECT miktar, mf, birim_fiyat, iskonto_orani, tutar, kdv_orani, kdv_tutari
@@ -144,7 +144,7 @@ function alisDonemi(sube, { bas, bit, faturaSuzgeci, belgeler = false } = {}) {
     }
     if (!paraGruplari.has(kod)) {
       paraGruplari.set(kod, { para_birimi: kod, adet: 0, alis_adet: 0, mal_kabul_adet: 0,
-        kdv_haric: 0n, kdv: 0n, toplam: 0n, iade_toplam: 0n, fiyat_farki_toplam: 0n, kdv_gruplari: new Map() });
+        kdv_haric: 0n, kdv: 0n, toplam: 0n, iade_toplam: 0n, fiyat_farki_toplam: 0n, odeme: { pesin: 0n, haftalik: 0n, vadeli: 0n, belirsiz: 0n }, kdv_gruplari: new Map() });
     }
     const g = paraGruplari.get(kod);
     const { tutarlar, yon } = belgeTutarlari(b);
@@ -155,6 +155,8 @@ function alisDonemi(sube, { bas, bit, faturaSuzgeci, belgeler = false } = {}) {
     if (b.kaynak === 'mal_kabul') g.mal_kabul_adet++;
     else if (b.belge_tipi === 'alis') g.alis_adet++;
     for (const alan of ALANLAR) g[alan] = topla(g[alan], tutarlar[alan]);
+    const sekil = b.odeme_sekli in g.odeme ? b.odeme_sekli : 'belirsiz';
+    g.odeme[sekil] = topla(g.odeme[sekil], tutarlar.toplam);
     if (b.belge_tipi === 'iade') g.iade_toplam = topla(g.iade_toplam, tutarlar.toplam === null ? null : -tutarlar.toplam);
     if (b.belge_tipi === 'fiyat_farki') g.fiyat_farki_toplam = topla(g.fiyat_farki_toplam, tutarlar.toplam);
     const kalemler = b.kaynak === 'fatura' ? kalemSorgu.all(b.id) : [];
@@ -163,6 +165,7 @@ function alisDonemi(sube, { bas, bit, faturaSuzgeci, belgeler = false } = {}) {
   }
   const para_birimleri = [...paraGruplari.values()].sort((a, b) => a.para_birimi.localeCompare(b.para_birimi)).map((g) => ({
     ...g, kdv_haric: para(g.kdv_haric), kdv: para(g.kdv), toplam: para(g.toplam),
+    odeme: Object.fromEntries(Object.entries(g.odeme).map(([k, v]) => [k, para(v)])),
     iade_toplam: para(g.iade_toplam), fiyat_farki_toplam: para(g.fiyat_farki_toplam),
     kdv_gruplari: [...g.kdv_gruplari.values()].sort((a, b) => (a.oran ?? Infinity) - (b.oran ?? Infinity))
       .map(({ oran, matrah, kdv }) => ({ oran, matrah: para(matrah), kdv: para(kdv) }))

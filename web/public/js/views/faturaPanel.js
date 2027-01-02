@@ -173,17 +173,12 @@
       ? (onaysizYazi ? `${onaysizYazi} net alışa dahil değil` : 'Onaylanmadan toplama girmez')
       : 'Bekleyen fatura yok';
 
-    // 3. Bekleyen ödemeler (dönem sonu borcu / açık cari)
-    const vadeToplamTry = trySatiri(vade?.toplamlar);
-    const bekleyenOdemeHam = rapor
-      ? (aGenel ? aGenel.donem_sonu_borc : 0)
-      : (vade ? Number(vadeToplamTry?.tutar ?? 0) : null);
-    const yaklasanOdemeHam = rapor
-      ? (aGenel ? aGenel.yaklasan_odeme : 0)
-      : null;
-    const bekleyenOdemeAlt = yaklasanOdemeHam > 0
-      ? `7 gün içinde ${tlBicim(yaklasanOdemeHam, paraKod)}`
-      : (bekleyenOdemeHam > 0 ? 'Açık tedarikçi borcu' : 'Açık borç yok');
+    // 3. Bu ay kesinleşen alışların ödeme şekli. Peşin ve haftalık dışında kalan tutar alt satırda yazar; hiçbir tutar gizlenmez.
+    const odemeBilgisi = kesAy?.odeme || null;
+    const odemeler = odemeBilgisi || (ayOzet?.kesinlesmis_alis ? { pesin: 0, haftalik: 0, vadeli: 0, belirsiz: 0 } : { pesin: null, haftalik: null, vadeli: null, belirsiz: null });
+    const odemeKod = kesAy?.para_birimi || 'TRY';
+    const odemeAlt = [['Vadeli', odemeler.vadeli], ['Ödeme şekli seçilmemiş', odemeler.belirsiz]]
+      .filter(([, n]) => n).map(([ad, n]) => `${ad} ${tlBicim(n, odemeKod)}`).join(' · ') || 'Bu ay onaylanan faturalar';
 
     // 4. Vadesi geçmiş borçlar
     const gecikmisVadeTry = trySatiri(vade?.gecikmisToplamlar);
@@ -273,13 +268,14 @@
         hedef: { sekme: 'onay', filtre: { bas: '', bit: '', durum: 'onay_bekleyen', tip: '', tedarikci: '', q: '' } }
       },
       {
-        kod: 'bekleyen_odeme',
-        etiket: 'Bekleyen ödemeler',
-        deger: tlBicim(bekleyenOdemeHam, birim(vadeToplamTry)),
-        hamDeger: bekleyenOdemeHam,
-        alt: bekleyenOdemeAlt,
-        ton: bekleyenOdemeHam > 0 ? 'info' : 'ok',
-        hedef: { sekme: 'odemeler', vadeAralik: '30' }
+        kod: 'odeme_sekli',
+        etiket: 'Bu ayki peşin ve haftalık',
+        satirlar: [['Peşin', tlBicim(odemeler.pesin, odemeKod)], ['Haftalık', tlBicim(odemeler.haftalik, odemeKod)]],
+        deger: `Peşin ${tlBicim(odemeler.pesin, odemeKod)}, Haftalık ${tlBicim(odemeler.haftalik, odemeKod)}`,
+        hamDeger: odemeler,
+        alt: odemeAlt,
+        ton: 'info',
+        hedef: { sekme: 'liste', filtre: { bas: ay.bas, bit: ay.bit, durum: '', tip: '', tedarikci: '', q: '' } }
       },
       {
         kod: 'vadesi_gecmis',
@@ -446,7 +442,8 @@
     return `<button type="button" class="card fa-panel-kart" data-fa-kart="${esc(k.kod)}"
       style="margin:0;text-align:left;cursor:pointer;display:flex;flex-direction:column;gap:4px;padding:${birincil ? '12px 14px' : '10px 12px'};background:var(--surface);color:var(--text);border:1px solid var(--border-soft);${stil};width:100%;min-width:0">
       <span class="form-ipucu" style="font-size:12px;font-weight:600">${esc(k.etiket)}</span>
-      <strong style="font-size:${birincil ? '20px' : '17px'};line-height:1.2;${degerRenk}">${esc(k.deger)}</strong>
+      ${k.satirlar ? k.satirlar.map(([ad, tutar]) => `<span style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><span>${esc(ad)}</span> <strong>${esc(tutar)}</strong></span>`).join('')
+        : `<strong style="font-size:${birincil ? '20px' : '17px'};line-height:1.2;${degerRenk}">${esc(k.deger)}</strong>`}
       <small class="form-ipucu" style="font-size:11px;white-space:normal;overflow-wrap:anywhere">${esc(k.alt)}</small>
     </button>`;
   }
@@ -483,7 +480,7 @@
     container.innerHTML = `
       <section class="fa-panel-bolum" aria-label="Satın alma özeti yükleniyor" style="margin-bottom:12px">
         <div class="fa-panel-oncelikli" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:10px">
-          ${['Bu ayki net alış', 'Onay bekleyen faturalar', 'Bekleyen ödemeler', 'Vadesi geçmiş borçlar'].map((ad) => `
+          ${['Bu ayki net alış', 'Onay bekleyen faturalar', 'Bu ayki peşin ve haftalık', 'Vadesi geçmiş borçlar'].map((ad) => `
             <div class="card" style="margin:0;padding:12px 14px;border-left:4px solid var(--border-soft)">
               <span class="form-ipucu" style="font-size:12px;font-weight:600">${esc(ad)}</span>
               <div class="form-ipucu" style="margin-top:6px">Yükleniyor…</div>

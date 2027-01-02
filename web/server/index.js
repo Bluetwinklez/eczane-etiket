@@ -83,6 +83,11 @@ function arkaPlanIsleriniBaslat() {
   const { arkaIs, bakimda } = require('./yazmaKilidi');
   const kalintiSil = () => void require('./yedekAkisi').geciciKalintilariSil();
   kalintiSil();
+  try {
+    require('./routes/faturalar').bekleyenleriTamamla(app);
+  } catch (err) {
+    hataKaydet('fatura', 'Bekleyen faturalar denenemedi: ' + err.message);
+  }
   require('./belgeDosyalari').sabitKalintilariSil();
   setInterval(kalintiSil, 60 * 60 * 1000).unref();
   // Geri yükleme yarıda kesildiyse eski belgeler yerine konur

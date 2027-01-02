@@ -310,7 +310,7 @@ function islemde(fn) {
   }
 }
 
-function isAc({ kullanici, kip, belgeSayisi, anahtar }) {
+function isAc({ kullanici, kip, belgeSayisi, anahtar, otomatikStok = false }) {
   if (!KIPLER.includes(kip)) throw new KuyrukHatasi('Yükleme biçimi geçersiz (ayri, sayfalar ya da otomatik)', 400, 'kip_gecersiz');
   if (!Number.isInteger(belgeSayisi) || belgeSayisi < 1 || belgeSayisi > EN_FAZLA_BELGE) {
     throw new KuyrukHatasi(`Belge sayısı 1 ile ${EN_FAZLA_BELGE} arasında olmalı`, 400, 'belge_sayisi_gecersiz');
@@ -325,8 +325,8 @@ function isAc({ kullanici, kip, belgeSayisi, anahtar }) {
         return { is: onceki, tekrar: true };
       }
     }
-    const id = Number(db.prepare(`INSERT INTO fatura_kuyruk_isleri (sube_id, kullanici_id, kip, belge_sayisi, istek_anahtari)
-      VALUES (?, ?, ?, ?, ?)`).run(kullanici.sube_id, kullanici.id, kip, belgeSayisi, anahtar || null).lastInsertRowid);
+    const id = Number(db.prepare(`INSERT INTO fatura_kuyruk_isleri (sube_id, kullanici_id, kip, belge_sayisi, istek_anahtari, otomatik_stok)
+      VALUES (?, ?, ?, ?, ?, ?)`).run(kullanici.sube_id, kullanici.id, kip, belgeSayisi, anahtar || null, otomatikStok ? 1 : 0).lastInsertRowid);
     return { is: db.prepare('SELECT * FROM fatura_kuyruk_isleri WHERE id = ?').get(id) };
   });
 }
@@ -692,7 +692,7 @@ async function grupTaslagi(grup) {
     const sonuc = calisma.bagimlilar.taslakYaz({ is, grup, belgeler: hazir, secim, icerde });
     if (sonuc.fatura) {
       dosyalariSil(belgeler);
-      if (sonuc.okut) calisma.bagimlilar.okut(sonuc.fatura.id);
+      if (sonuc.okut) calisma.bagimlilar.okut(sonuc.fatura.id, { otomatikStok: is.otomatik_stok === 1, kullaniciId: is.kullanici_id });
     } else if (sonuc.fatura_id && (sonuc.tekrar || sonuc.mukerrer)) {
       islemde(() => {
         grupDurumu(grup.id, 'tekrar', { fatura_id: sonuc.fatura_id, hata: sonuc.error });

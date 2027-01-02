@@ -22,9 +22,9 @@
   const bugun = () => UI.bugun();
   const ayBasi = () => bugun().slice(0, 8) + '01';
 
-  // Kimse bakmadan stoğa ekleme ancak bu bilgisayarda seçilmişse çalışır. Elle onaydaki kutu ayrıdır: işaretli başlar.
+  // Sorunsuz okunan fatura kendiliğinden onaylanıp stoğa girer (sahip kararı 2027-01-02); bu bilgisayarda kapatılabilir.
   // İki seçim de hatırlanır.
-  const OTOMATIK_STOK_ANAHTAR = 'eczam:fatura-otomatik-stok';
+  const OTOMATIK_STOK_ANAHTAR = 'eczam:fatura-kendi-onay';
   const ONAY_STOK_ANAHTAR = 'eczam:fatura-onay-stok';
   function secimOku(anahtar, varsayilan) {
     try { return { 1: true, 0: false }[localStorage.getItem(anahtar)] ?? varsayilan; } catch { return varsayilan; }
@@ -1084,7 +1084,8 @@
               <small class="fa-hucre-alt">KDV ${tutarlar('kdv')}${o.iade_adet ? ` · İade faturası (${o.iade_adet}) ${tutarlar('iade_toplam', 'iade_adet')}` : ''}${o.fiyat_farki_adet ? ` · Fiyat farkı (${o.fiyat_farki_adet}) ${tutarlar('fiyat_farki_toplam', 'fiyat_farki_adet')}` : ''}</small>`}
             </div>
             `
-            : '<p class="fa-detay-bos form-ipucu">Bu süzgeçle fatura yok. Dönemi değiştirin ya da "Fatura ekle" ile yeni fatura yükleyin; fotoğrafı buraya da sürükleyebilirsiniz.</p>'
+            : suzgecOzeti(f).length || f.q ? '<p class="fa-detay-bos form-ipucu">Süzgeç açık olduğu için liste boş görünüyor. <button type="button" class="secondary" data-fa-temizle>Bütün faturaları göster</button></p>'
+            : '<p class="fa-detay-bos form-ipucu">Bu dönemde fatura yok. Dönemi değiştirin ya da "Fatura ekle" ile yeni fatura yükleyin; fotoğrafı buraya da sürükleyebilirsiniz.</p>'
         }
         ${imlecler.length > 1 || sonrakiImlec ? `<div class="modal-actions">
           <button type="button" class="secondary" id="fa-liste-onceki" ${imlecler.length === 1 ? 'disabled' : ''}>Önceki</button>
@@ -1113,7 +1114,7 @@
             <button class="secondary" type="button" id="fa-depodan">${WebDil.t('Depodan fatura al')}</button>
             <button class="secondary" type="button" id="fa-elle">Elle fatura gir</button>
             <div class="islem-menu-ayar">
-              <label><input type="checkbox" id="fa-otomatik-stok" ${view.stokSec ? 'checked' : ''} /> Okunan alışları doğrulanınca stoğa ekle (mal fazlası dahil)</label>
+              <label><input type="checkbox" id="fa-otomatik-stok" ${view.stokSec ? 'checked' : ''} /> Sorunsuz faturayı kendiliğinden onayla ve stoğa ekle</label>
               <span class="form-ipucu">Seçiminiz bu bilgisayarda hatırlanır.</span>
               ${!o.yapay_zeka ? '' : o.yz_kalici_izin ? '<span class="form-ipucu" id="fa-yz-kalici" title="Ayarı Sistem sayfasındadır">Faturaları yapay zekâ okuyor</span>' : '<label title="İşaretlenirse yalnız bu yüklemenin sayfaları yapay zekâ hizmetine gönderilir; işaretsizse belge cihazdan çıkmaz"><input type="checkbox" id="fa-dis-okuma" /> Yapay zekâ ile oku</label>'}
             </div>
@@ -1304,7 +1305,7 @@
       if (alan) alan.value = '';
       return yenile();
     };
-    container.querySelector('[data-fa-temizle]')?.addEventListener('click', () => suzgeciTemizle().then(() => container.querySelector('#fa-q')?.focus()));
+    container.querySelectorAll('[data-fa-temizle]').forEach((b) => b.addEventListener('click', () => suzgeciTemizle().then(() => container.querySelector('#fa-q')?.focus())));
     container.querySelector('[data-fa-bekleyenler]')?.addEventListener('click', () => {
       durumSec('onay_bekleyen');
       yenile().then(() => container.querySelector('[data-fa-durum="onay_bekleyen"]')?.focus());
@@ -4478,7 +4479,7 @@
   const view = {
     acik: null,
     sekme: 'liste',
-    stokSec: secimOku(OTOMATIK_STOK_ANAHTAR, false),
+    stokSec: secimOku(OTOMATIK_STOK_ANAHTAR, true),
     onayStokSec: secimOku(ONAY_STOK_ANAHTAR, true),
     async render(container, ctx) {
       // Menuden yeniden gelindiginde (yeni icerik alani) liste acilir
@@ -4511,7 +4512,11 @@
       // "#faturalar?durum=hata", "#faturalar?sekme=raporlar", "#faturalar?tedarikci=...", "#faturalar?fatura=12" gibi adresler
       const sorgu = ctx?.sorgu;
       // Başka sayfadan gelince arama boş başlar
-      if (ctx && view.kok !== container && view.filtre) view.filtre.q = '';
+      if (ctx && view.kok !== container && view.filtre) {
+        view.filtre.q = '';
+        // Unutulmuş süzgeç "faturalar kayboldu" gibi görünür: sayfaya yeniden girince tür ve durum süzgeci kalkar
+        if (!['onay', 'iadeler'].includes(view.sekme)) Object.assign(view.filtre, { durum: '', tip: '' });
+      }
       const gecerliSekmeler = ['liste', 'onay', 'kalemler', 'tedarikciler', 'fiyat', 'odemeler', 'iadeler', 'eksik', 'analizler', 'raporlar', 'arsiv', 'kuyruk', 'depo', 'ekstre'];
       let sorguUygulandi = false;
       const durumSorgu = sorgu?.get?.('durum');
@@ -4590,15 +4595,14 @@
           `<button type="button" class="secondary" data-fa-sekme="${k}" ${k === view.sekme ? 'aria-current="true"' : ''}>${ad}</button>`).join('')}</div></details></div>
         <div id="fa-govde"></div>`;
       const sekmeyeGit = (hedef, odak) => {
-        const onceki = view.sekme;
+        // Sekmenin kendi süzgeci sekmeyle birlikte kalkar; araya başka sekme girse de listede takılı kalmaz
+        if (view.sekme === 'onay' && view.filtre?.durum === 'onay_bekleyen') view.filtre = { ...view.filtre, durum: '' };
+        if (view.sekme === 'iadeler' && view.filtre?.tip === 'iade') view.filtre = { ...view.filtre, tip: '' };
         view.sekme = hedef;
         if (hedef === 'onay') {
           view.filtre = { ...(view.filtre || {}), bas: '', bit: '', durum: 'onay_bekleyen', tip: '' };
         } else if (hedef === 'iadeler') {
           view.filtre = { ...(view.filtre || {}), bas: '', bit: '', durum: '', tip: 'iade' };
-        } else if (hedef === 'liste') {
-          if (onceki === 'onay' && view.filtre?.durum === 'onay_bekleyen') view.filtre = { ...view.filtre, durum: '' };
-          if (onceki === 'iadeler' && view.filtre?.tip === 'iade') view.filtre = { ...view.filtre, tip: '' };
         }
         const cizim = view.render(view.kok || container);
         (view.kok || container).querySelector(odak)?.focus();

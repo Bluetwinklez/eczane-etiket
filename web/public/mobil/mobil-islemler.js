@@ -298,8 +298,8 @@ window.EczamEklenti = (M) => {
   }
 
   // Otomatik stok seçimi: kullanıcı seçene kadar kapalıdır, sonra bu cihazda (çıkış yapılsa da) hatırlanır
-  const OTOMATIK_STOK = 'eczam:otomatik-stok';
-  const otomatikStokSecili = () => M.yerel(OTOMATIK_STOK, false) === true;
+  const OTOMATIK_STOK = 'eczam:fatura-kendi-onay';
+  const otomatikStokSecili = () => M.yerel(OTOMATIK_STOK, true) === true;
   // Elle onaydaki "stoğa ekle" ayrıdır: kullanıcı faturayı görüp onayladığı için işaretli başlar, kaldırılırsa kaldırılmış kalır
   const ONAY_STOK = 'eczam:onay-stok';
 
@@ -3318,7 +3318,7 @@ window.EczamEklenti = (M) => {
        </details>
        <details class="kart liste-kart ek-secenek" id="ft-secenek">
          <summary><span>Diğer seçenekler</span></summary>
-         <label class="satir"><span class="ad">Doğrulananları stoğa ekle<small>Mal fazlası dahil · Seçiminiz bu cihazda hatırlanır</small></span><input id="ft-otomatik-stok" type="checkbox" /></label>
+         <label class="satir"><span class="ad">Kendiliğinden onayla<small>Sorunsuz fatura onaylanıp stoğa eklenir</small></span><input id="ft-otomatik-stok" type="checkbox" /></label>
          <label class="satir"><span class="ad">Yapay zekâ ile oku<small>Bu belgenin sayfaları dış hizmete gider</small></span><input id="ft-dis-okuma" type="checkbox" /></label>
          <label class="satir"><span class="ad">Telefonda oku<small>Daha yavaştır</small></span><input id="ft-yerel-ocr" type="checkbox" /></label>
          <div id="ft-cevrimdisi">

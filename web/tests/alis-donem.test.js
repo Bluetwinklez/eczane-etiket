@@ -43,6 +43,7 @@ test('TEST 6: faturalar, muhasebe ve aylık rapor aynı kesinleşmiş alış tut
   fatura({ no: 'Deneme B', matrah: 5000, kdv: 1000, toplam: 6000, kalemler: [[20, 5000, 1000]] });
   fatura({ no: 'Deneme İade', tip: 'iade', matrah: 300, kdv: 60, toplam: 360, kalemler: [[20, 300, 60]] });
   fatura({ no: 'Deneme Artıran Fark', tip: 'fiyat_farki', matrah: 100, kdv: 10, toplam: 110, kalemler: [[10, 100, 10]] });
+  db.prepare("UPDATE faturalar SET odeme_sekli = 'pesin' WHERE id = ?").run(a);
   const taslak = fatura({ no: 'Deneme Taslak', durum: 'okundu', matrah: 900, kdv: 0, toplam: 900 });
   const ted = db.prepare("INSERT INTO tedarikciler (firma_adi) VALUES ('Deneme Tedarikçi')").run().lastInsertRowid;
   const hareket = db.prepare(`INSERT INTO tedarikci_hareketleri
@@ -58,7 +59,7 @@ test('TEST 6: faturalar, muhasebe ve aylık rapor aynı kesinleşmiş alış tut
   const kesin = liste.data.kesinlesmis_alis;
   assert.deepEqual(kesin.para_birimleri, [{
     para_birimi: 'TRY', adet: 4, alis_adet: 2, mal_kabul_adet: 0,
-    kdv_haric: 15800, kdv: 2050, toplam: 17850, iade_toplam: 360, fiyat_farki_toplam: 110,
+    kdv_haric: 15800, kdv: 2050, toplam: 17850, iade_toplam: 360, fiyat_farki_toplam: 110, odeme: { pesin: 12100, haftalik: 0, vadeli: 0, belirsiz: 5750 },
     kdv_gruplari: [{ oran: 10, matrah: 11100, kdv: 1110 }, { oran: 20, matrah: 4700, kdv: 940 }]
   }]);
   assert.deepEqual(kesin.onaysiz.map(({ id, toplam }) => ({ id, toplam })), [{ id: taslak, toplam: 900 }]);
@@ -104,7 +105,7 @@ test('eski kabuller, belge tarihi ve döviz ayrımı güvenli biçimde işlenir'
   assert.deepEqual(tl.kdv_gruplari, [{ oran: 10, matrah: 50, kdv: 5 }, { oran: null, matrah: null, kdv: null }]);
   assert.deepEqual(eur, {
     para_birimi: 'EUR', adet: 3, alis_adet: 1, mal_kabul_adet: 0,
-    kdv_haric: 80, kdv: 17, toplam: 97, iade_toplam: 12, fiyat_farki_toplam: -11,
+    kdv_haric: 80, kdv: 17, toplam: 97, iade_toplam: 12, fiyat_farki_toplam: -11, odeme: { pesin: 0, haftalik: 0, vadeli: 0, belirsiz: 97 },
     kdv_gruplari: [{ oran: 10, matrah: -10, kdv: -1 }, { oran: 20, matrah: 90, kdv: 18 }]
   });
   assert.deepEqual(kesin.onaysiz.map((x) => x.id), [eskiTaslak, taslak]);
