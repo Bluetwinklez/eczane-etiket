@@ -10,6 +10,10 @@ test('Bulgu 1 ve 6: Ay Sonu Alış Özeti kimliği okunur; Faturalar ve Sistem y
     await page.setViewportSize({ width: 1366, height: 900 });
     await page.goto(eczam.base + '/#raporlar?tip=alis-ozeti');
     const kimlik = page.locator('#fa-rapor-kimlik code');
+    // Uzun rapor numarası kapalı "Rapor bilgisi" bölümündedir; açılınca okunur
+    await expect(kimlik).toHaveText(/^AAR-/);
+    await expect(kimlik).toBeHidden();
+    await page.locator('#fa-rapor-bilgi > summary').click();
     await expect(kimlik).toBeVisible();
     const kimlikMetni = await kimlik.textContent();
     expect(kimlikMetni).toMatch(/^AAR-/);

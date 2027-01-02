@@ -407,9 +407,39 @@ test('satın alma paneli: dört öncelikli kart, açılabilir göstergeler, onay
   // Faturalar -> Ay Sonu Raporu sekmesi ve Raporlar ekranındaki Ay Sonu Alış Özeti aynı rapor kimliğini gösterir
   await page.locator('[data-fa-ana="raporlar"]').click();
   await expect(page.locator('#fa-rapor-genel')).toContainText('17.850,00');
+  // Bakılacak kayıt varsa o bölüm açık gelir; döküm bölümleri kapalıdır ve açılınca aynı rakamlar okunur
+  await expect(page.locator('#fa-rapor-kontrol')).toHaveAttribute('open', '');
+  await expect(page.locator(`#fa-rapor-kontrol [data-rapor-fatura="${onaysizId}"]`).first()).toBeVisible();
+  await expect(page.locator('#fa-rapor-genel-ayrinti')).not.toHaveAttribute('open', '');
+  await page.locator('#fa-rapor-genel-ayrinti > summary').click();
+  await expect(page.locator('#fa-rapor-genel-ayrinti tr', { hasText: 'İade' })).toContainText('360,00');
+  await expect(page.locator('#fa-rapor-kdv')).not.toHaveAttribute('open', '');
+  await page.locator('#fa-rapor-kdv > summary').click();
+  await expect(page.locator('#fa-rapor-kdv tr', { hasText: 'Toplam' })).toContainText('2.050,00');
+  // Beş çıktı "İndir" menüsündedir; menü klavyeyle açılır ve Esc ile kapanır
+  const indir = page.locator('#fa-rapor-indir');
+  await indir.locator('summary').focus();
+  await page.keyboard.press('Enter');
+  const adresler = await indir.locator('a').evaluateAll((l) => l.map((a) => new URL(a.href).searchParams).map((q) => [q.get('bicim'), q.get('tur') || q.get('tablo') || ''].join(':')));
+  expect(adresler).toEqual(['pdf:yonetici', 'pdf:ayrintili', 'xlsx:', 'csv:genel']);
+  const paket = page.waitForEvent('download');
+  await indir.locator('#fa-rapor-zip').click();
+  expect((await paket).suggestedFilename()).toMatch(/^muhasebe-paketi-.+\.zip$/);
+  await indir.locator('summary').click();
+  await page.keyboard.press('Escape');
+  await expect(indir).not.toHaveAttribute('open', '');
+  await expect(page.locator('#fa-rapor-yazdir')).toHaveAttribute('href', /bicim=yazdir/);
+  // Dönem değişince rapor düğmeye basmadan yenilenir; indirme adresi de yeni dönemindir
+  await page.locator('#fa-rapor-suzgec').selectOption('gecen_ay');
+  await expect(page.locator('#fa-rapor-icerik')).not.toContainText('17.850,00');
+  await expect(indir.locator('a').first()).toHaveAttribute('href', /suzgec=gecen_ay/);
+  await page.locator('#fa-rapor-suzgec').selectOption('bu_ay');
+  await expect(page.locator('#fa-rapor-genel')).toContainText('17.850,00');
+  await page.locator('#fa-rapor-bilgi > summary').click();
   const kimlik1 = await page.locator('#fa-rapor-kimlik code').textContent();
   expect(kimlik1).toBeTruthy();
 
+  await expect(page.locator('#fa-rapor-kimlik code')).toBeVisible();
   await page.locator('#fa-rapor-karsi a').click();
   await expect(page.locator('#rapor-tip')).toHaveValue('alis-ozeti');
   await expect(page.locator('#fa-rapor-genel')).toContainText('17.850,00');
