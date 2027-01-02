@@ -208,7 +208,7 @@ test('aynı numarada kalan eski görüntü klasörü yeni faturaya karışmaz ve
 });
 
 test('miktarı boş, mal fazlası dolu ücretli satır stoğa girmez; miktar yazılınca girer', async () => {
-  const f = await fotograf(['2']);
+  const f = await fotograf(['2'], undefined, { otomatik_stok: false });
   db.prepare('UPDATE fatura_kalemleri SET miktar = NULL WHERE fatura_id = ?').run(f.id);
   const r = await onayla(f.id, ['mf'], { otomatik_stok: true });
   assert.equal(r.status, 200, JSON.stringify(r.data));
