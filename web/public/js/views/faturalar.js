@@ -2828,19 +2828,11 @@
       el.style.outline = '2px solid var(--warning)';
       el.title = el.title ? `${el.title}; ${t.mesaj}` : t.mesaj;
     }
-    // Dar ekranda satır araçları tek menüde toplanır; düğmeler taşınır, işleri ve kimlikleri aynı kalır
+    // Satır araçları tek menüde toplanır; düğmelerin işleri ve kimlikleri aynı kalır
     const aracMenusu = form.querySelector('#fa-satir-araclari');
     const satirAraclari = [...form.querySelectorAll('[data-satir-araci]')];
-    const darEkran = window.matchMedia('(max-width: 800px)');
-    const araclariYerlestir = () => {
-      if (!form.isConnected) return darEkran.removeEventListener('change', araclariYerlestir);
-      aracMenusu.open = false;
-      aracMenusu.hidden = !darEkran.matches || !satirAraclari.length;
-      if (darEkran.matches) aracMenusu.querySelector('.satir-menu-liste').append(...satirAraclari);
-      else aracMenusu.before(...satirAraclari);
-    };
-    araclariYerlestir();
-    darEkran.addEventListener('change', araclariYerlestir);
+    aracMenusu.hidden = !satirAraclari.length;
+    aracMenusu.querySelector('.satir-menu-liste').append(...satirAraclari);
     const geriBtn = form.querySelector('#fa-tablo-geri');
     const ileriBtn = form.querySelector('#fa-tablo-ileri');
     let gecmis = null;

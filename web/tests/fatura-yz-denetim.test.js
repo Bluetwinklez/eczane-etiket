@@ -57,7 +57,7 @@ test('net olmayan dolu alanlar sorulur; fatura tarihi yoksa vade de sorulur', ()
   assert.deepEqual(SEMA.properties.emin_olunmayan.items.enum, YD.ALANLAR);
 });
 
-test('hesabı kuruşu kuruşuna tutan faturada net olmayan tutar, numara ve vergi numarası bekletmez; tarih ve mal fazlası bekletir', () => {
+test('hesabı kuruşu kuruşuna tutan faturada net olmayan tutar, numara ve vergi numarası bekletmez; kanıtsız tarih ve mal fazlası bekletir', () => {
   const b = { tedarikci_ad: 'YENİ DEPO', tedarikci_vkn: DOGRU, fatura_no: 'DNT2026000000009', tarih: '2026-12-01', vade_tarihi: '2027-01-30', kdv_haric: 180, kdv: 18, toplam: 198 };
   const k = [{ miktar: 2, birim_fiyat: 100, iskonto_orani: 10, tutar: 180, kdv_orani: 10 }];
   const hepsi = ['tedarikci_vkn', 'fatura_no', 'vade_tarihi', 'kdv_haric', 'kdv', 'toplam', 'kalemler'];
@@ -65,7 +65,16 @@ test('hesabı kuruşu kuruşuna tutan faturada net olmayan tutar, numara ve verg
   assert.match(YD.netlikNotu(b, k, hepsi), /^Bilgi: fatura numarası, tedarikçi vergi numarası, vade tarihi .*kâğıttan kontrol/);
   assert.equal(YD.netlikNotu(b, k, ['toplam']), null);
   const bekler = (bas, kal, alan) => { assert.match(YD.netlikUyarilari(bas, kal, [alan]).join(), /kâğıtla karşılaştırın/, alan); assert.equal(YD.netlikNotu(bas, kal, [alan]), null); };
-  bekler(b, k, 'tarih');
+  const { yerelGun } = require('../server/zaman');
+  const gunlu = (gun) => ({ ...b, tarih: yerelGun(gun), fatura_no: `DNT${yerelGun(gun).slice(0, 4)}000000009` });
+  for (const gun of [0, -60]) {
+    assert.deepEqual(YD.netlikUyarilari(gunlu(gun), k, ['tarih', 'kdv']), []);
+    assert.match(YD.netlikNotu(gunlu(gun), k, ['tarih']), /^Bilgi: fatura tarihi .*kâğıttan kontrol/);
+  }
+  bekler(gunlu(1), k, 'tarih');
+  bekler(gunlu(-61), k, 'tarih');
+  bekler({ ...gunlu(-5), fatura_no: 'DNT2019000000009' }, k, 'tarih');
+  assert.equal(YD.netlikUyarilari(gunlu(-5), k, ['tarih', 'fatura_no']).length, 1, 'numara da silikse yıla tanıklık edemez');
   bekler({ ...b, toplam: 199 }, k, 'toplam');
   bekler(b, [{ ...k[0], mf: 1 }], 'kalemler');
   bekler(b, [{ ...k[0], miktar: 3 }], 'kalemler');

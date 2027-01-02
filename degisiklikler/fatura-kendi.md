@@ -4,4 +4,6 @@
 - Faturada birim yazmıyorsa kutu sayılır; koli olabilecek satırlarda yine sorulur.
 - "Bekleyen ödemeler" kutusunun yerine bu ayki peşin ve haftalık alış toplamları geldi.
 - Açık kalan süzgeç yüzünden fatura listesinin boş görünmesi düzeltildi.
-- Fotoğrafta bir tutar ya da numara tam net değilse, faturanın kendi hesabı kuruşu kuruşuna tutuyorsa fatura artık bekletilmez; not olarak yazılır. Fatura tarihi net değilse yine sorulur.
+- Fotoğrafta bir tutar ya da numara tam net değilse, faturanın kendi hesabı kuruşu kuruşuna tutuyorsa fatura artık bekletilmez; not olarak yazılır. Biraz silik fatura tarihi, yılı fatura numarasıyla uyuyorsa ve son 60 gün içindeyse kabul edilir.
+- Kartında ödeme şekli haftalık seçilen deponun faturası, üstünde vade yazsa da haftalık toplama girer.
+- Fatura ayrıntısındaki satır düğmeleri tek "Satır araçları" menüsünde toplandı; ödeme takviminde boş haftalar tek satıra indi.

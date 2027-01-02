@@ -3040,6 +3040,7 @@ const WebDil = (() => {
     "Bellek bekleniyor": "Waiting for memory",
     "Nedeni için faturayı seçin": "Select the invoice for the reason",
     "Satır araçları": "Row tools",
+    "Ödeme olmayan haftalar": "Weeks with no payments",
     "Kasanın kapalı olup olmadığı denetlenemedi": "Could not check whether the till is closed",
     "Fiyatı değişecek ürün yok": "No product price would change",
     "Toplu fiyat değişikliği": "Bulk price change",

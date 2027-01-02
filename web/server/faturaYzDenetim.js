@@ -2,6 +2,7 @@
 // fotoğrafta net seçilemeyen alanlar kullanıcıya sorulur.
 const { db } = require('./db');
 const { vknGecerli } = require('./faturaMetinCoz');
+const { yerelGun } = require('./zaman');
 
 const ALAN = {
   tedarikci_ad: 'Tedarikçi adı', tedarikci_vkn: 'Tedarikçi vergi numarası', fatura_no: 'Fatura numarası', tarih: 'Fatura tarihi',
@@ -55,7 +56,7 @@ function hesapTutuyor(b, kalemler) {
 }
 
 // Net görülmese de doğruluğu belgeden ya da kayıttan anlaşılan alanlar faturayı bekletmez (sahip kararı 2027-01-02).
-// Fatura tarihinin böyle bir kanıtı yoktur; o her zaman sorulur. Vade stoğu ve tutarı değiştirmediği için bekletmez, bilgi notu kalır.
+// Fatura tarihi: yılı e-Fatura numarasıyla aynıysa ve son 60 günün içindeyse kabul edilir, bilgi notu kalır; değilse sorulur. Vade stoğu ve tutarı değiştirmediği için bekletmez, bilgi notu kalır.
 function kanitliAlanlar(b, kalemler) {
   if (!hesapTutuyor(b, kalemler)) return new Set();
   const alanlar = new Set(['kdv_haric', 'kdv', 'toplam', 'kalemler', 'vade_tarihi']);
@@ -66,7 +67,11 @@ function kanitliAlanlar(b, kalemler) {
   }
   // e-Fatura numarası: üç harf/rakam, yıl, dokuz hane; yılı fatura tarihiyle aynı olmalı
   const no = /^[A-Z0-9]{3}(20\d{2})\d{9}$/i.exec(String(b.fatura_no ?? ''));
-  if (no && no[1] === String(b.tarih ?? '').slice(0, 4)) alanlar.add('fatura_no');
+  const tarih = String(b.tarih ?? '');
+  if (no && no[1] === tarih.slice(0, 4)) {
+    alanlar.add('fatura_no');
+    if (tarih >= yerelGun(-60) && tarih <= yerelGun()) alanlar.add('tarih');
+  }
   return alanlar;
 }
 
@@ -75,13 +80,15 @@ function kanitliAlanlar(b, kalemler) {
 function netlikUyarilari(baslik, kalemler, eminDegil) {
   const alanlar = new Set((Array.isArray(eminDegil) ? eminDegil : []).filter((a) => Object.hasOwn(ALAN, a)));
   if (!baslik.tarih) alanlar.add('vade_tarihi');
-  const kanitli = baslik.tarih && !alanlar.has('tarih') ? kanitliAlanlar(baslik, kalemler) : new Set();
+  let kanitli = baslik.tarih ? kanitliAlanlar(baslik, kalemler) : new Set();
+  // Numara da net değilse tarihin yılına tanıklık edemez
+  if (alanlar.has('tarih') && (alanlar.has('fatura_no') || !kanitli.has('tarih'))) kanitli = new Set();
   const sor = Object.keys(ALAN).filter((a) => alanlar.has(a) && !kanitli.has(a) && (a === 'kalemler' ? kalemler.length : baslik[a] !== null && baslik[a] !== undefined));
   return sor.length ? [`Fotoğrafta net değil, kâğıtla karşılaştırın: ${sor.map((a) => ALAN[a].toLocaleLowerCase('tr-TR').replace('kdv', 'KDV')).join(', ')}.`] : [];
 }
 
 function netlikNotu(baslik, kalemler, eminDegil) {
-  const bakilacak = ['fatura_no', 'tedarikci_vkn', 'vade_tarihi'].filter((a) => (Array.isArray(eminDegil) ? eminDegil : []).includes(a) && baslik[a]);
+  const bakilacak = ['fatura_no', 'tedarikci_vkn', 'tarih', 'vade_tarihi'].filter((a) => (Array.isArray(eminDegil) ? eminDegil : []).includes(a) && baslik[a]);
   if (!bakilacak.length || netlikUyarilari(baslik, kalemler, eminDegil).length) return null;
   return `Bilgi: ${bakilacak.map((a) => ALAN[a].toLocaleLowerCase('tr-TR')).join(', ')} fotoğrafta tam net değildi; kâğıttan kontrol edin.`;
 }

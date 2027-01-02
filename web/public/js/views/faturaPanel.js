@@ -993,7 +993,11 @@
     }
     if (!el.isConnected) return;
     const gecikmis = t.gecikmis || { kayitlar: [], toplamlar: [] };
+    // Ödemesi olmayan haftalar alt alta boş kart açmaz, tek satırda yazılır
+    const doluHafta = (h) => h.kayitlar?.length || h.haftalik_depolar?.length;
+    const bosHaftalar = (t.haftalar || []).filter((h) => !doluHafta(h)).map((h) => `${gunAy(h.bas)} – ${gunAy(h.bit)}`);
     const haftalar = (t.haftalar || []).map((h, i) => {
+      if (!doluHafta(h)) return '';
       const depolar = (h.haftalik_depolar || []).map((d) => `<li>${esc(d.firma_adi || '—')} · ${esc(d.odeme_gunu_adi || '')} · ${esc(d.adet)} adet · <b>${toplamlarHtml(d.toplamlar)}</b></li>`).join('');
       return `<section class="card" style="margin-top:10px">
         <h4 style="margin:0 0 6px">${esc(gunAy(h.bas))} – ${esc(gunAy(h.bit))}${h.bu_hafta || i === 0 ? ' <span class="badge ok">Bu hafta</span>' : ''}
@@ -1008,6 +1012,7 @@
           <h4 style="margin:0 0 6px"><span class="badge danger">Gecikmiş</span> <small class="form-ipucu" style="margin-left:8px">Toplam: ${toplamlarHtml(gecikmis.toplamlar)}</small></h4>
           ${takvimKayitTablosu(gecikmis.kayitlar)}</section>` : '<p class="form-ipucu">Gecikmiş ödeme yok.</p>'}
         ${haftalar}
+        ${bosHaftalar.length ? `<p class="form-ipucu" style="margin-top:10px">${WebDil.t('Ödeme olmayan haftalar')}: ${esc(bosHaftalar.join(', '))}</p>` : ''}
         ${t.vadesiz?.adet ? `<p class="form-ipucu" style="margin-top:10px">Vadesi belirsiz ${esc(t.vadesiz.adet)} belge var · ${toplamlarHtml(t.vadesiz.toplamlar)}</p>` : ''}
       </div>`;
   }

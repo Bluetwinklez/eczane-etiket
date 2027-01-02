@@ -182,6 +182,7 @@ test('ürün adı kesilmez: 1366 ve 390 pikselde tamamı okunur, kutuya girince 
   await ad.fill('YENİ AD 20 TABLET');
   await ad.press('Tab');
   await expect(page.locator('#fa-kalemler .fa-ad-yazi').first()).toHaveText('YENİ AD 20 TABLET');
+  await page.locator('#fa-satir-araclari > summary').click();
   await page.locator('#fa-tablo-geri').click();
   await expect(page.locator('#fa-kalemler .fa-ad-yazi').first()).toHaveText(eski);
 });
@@ -217,8 +218,8 @@ test('390×844: altta tek kaydetme satırı sabit, en az dört ürün satırı g
   await page.locator('#fa-sabit-toplam').scrollIntoViewIfNeeded();
   for (const t of ['faturada', 'hesaplanan', 'fark', 'kontrol', 'eslesmeyen', 'adet']) await expect(page.locator(`#fa-sabit-toplam [data-t=${t}]`)).toBeVisible();
   await page.setViewportSize({ width: 1366, height: 768 });
-  await expect(menu).toBeHidden();
-  await expect(page.locator('.fa-tablo-araclar > #fa-supheli-suz')).toBeVisible();
+  await expect(menu).toBeVisible();
+  await expect(menu.locator('#fa-supheli-suz')).toBeHidden();
 });
 
 test('fatura listesi 1366×768: nedenler tek satır ve kısa, bütün satırlar aynı boyda; tam cümle yan panelde', async ({ page, eczam }) => {

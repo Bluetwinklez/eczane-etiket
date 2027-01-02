@@ -435,6 +435,8 @@ body:has(#content :is(#fa-form, .ayar-duzen)) #content { overflow: visible; }
   .kabuk .content .tablo-kaydir:has(> #fa-kalemler) { overflow: visible; }
   .kabuk .content #fa-kalemler thead th { top: var(--ez-nav-yukseklik); z-index: 3; }
 }
+.kabuk #fa-satir-araclari > summary { min-height: 36px; padding: 4px 10px; font-size: 13px; }
+.kabuk #fa-satir-araclari:has(button:is(.active, [aria-pressed="true"])) > summary { border-color: var(--ez-accent-fg); color: var(--ez-accent-fg); }
 @media (max-width: 1199px) { .kabuk .content #fa-kalemler thead th { z-index: 3; transform: translateY(var(--fa-baslik-kay)); } }
 @media (max-width: 800px) {
   #fa-form { display: flex; flex-direction: column; }
@@ -447,8 +449,6 @@ body:has(#content :is(#fa-form, .ayar-duzen)) #content { overflow: visible; }
   .fa-kaydet-cubuk > .fa-kaydet-dugmeler { position: sticky; bottom: var(--ez-serit, 0px); z-index: 3; order: 3; align-items: center; justify-content: flex-end; width: 100%; margin: 0; padding: 4px 0; border-top: 1px solid var(--ez-border-strong); background: var(--ez-bg); }
   .fa-kaydet-dugmeler > button { flex: none; white-space: nowrap; }
   .kabuk .content .fa-kaydet-dugmeler > #fa-onay-bekleyen { flex: 1 1 0; min-width: 0; white-space: normal; text-align: left; line-height: 1.2; }
-  .kabuk #fa-satir-araclari > summary { min-height: 36px; padding: 4px 10px; font-size: 13px; }
-  .kabuk #fa-satir-araclari:has(button:is(.active, [aria-pressed="true"])) > summary { border-color: var(--ez-accent-fg); color: var(--ez-accent-fg); }
   .fa-ad { min-width: 170px; }
   .fa-ay-yan .fa-onizleme-alan { height: 220px; min-height: 0; }
 }
