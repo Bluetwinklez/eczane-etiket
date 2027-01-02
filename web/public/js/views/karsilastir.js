@@ -20,7 +20,7 @@
     async render(container) {
       container.innerHTML = `
         <div class="toolbar">
-          <input id="kr-ara" placeholder="Karşılaştırmaya ürün ekle: ad veya barkod…" style="max-width:420px" />
+          <input id="kr-ara" class="arama-genis" placeholder="Ürün ekle: ad veya barkod…" aria-label="Karşılaştırmaya ürün ekle" />
           <div class="spacer"></div>
           <button class="secondary" id="kr-temizle">Listeyi temizle</button>
         </div>

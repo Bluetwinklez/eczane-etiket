@@ -104,7 +104,7 @@
         <div class="card">
           <h3>Vardiya Devir Notları</h3>
           <form id="not-form" class="toolbar" style="margin:0 0 10px">
-            <input name="metin" placeholder="Sonraki vardiyaya not (örn. Ahmet bey'in ilacı öğleden sonra gelecek)" />
+            <input name="metin" class="arama-genis" placeholder="Sonraki vardiyaya not" aria-label="Sonraki vardiyaya not" />
             <button type="submit">Ekle</button>
           </form>
           <ul class="devir-notlari">${

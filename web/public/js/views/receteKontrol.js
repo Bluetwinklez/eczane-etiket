@@ -660,7 +660,7 @@
         <div class="card">
           <div class="toolbar" style="margin:0 0 10px;flex-wrap:wrap">
             <h3 style="margin:0;flex:1">Reçeteler</h3>
-            <input type="search" id="rk-ara" placeholder="Reçete no ya da ilaç ara" aria-label="Reçete ara" maxlength="50" />
+            <input type="search" id="rk-ara" class="arama-genis" placeholder="Reçete no ya da ilaç ara" aria-label="Reçete ara" maxlength="50" />
             <button type="button" id="rk-yeni">+ Yeni reçete</button>
           </div>
           <details style="margin-bottom:10px"><summary>Reçete numaralarını yapıştırarak iş listesi oluştur</summary>

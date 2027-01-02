@@ -44,8 +44,8 @@
           icerik.innerHTML = `
             <p><span class="badge sgk-durum ${kapali ? 'ok' : v.uyarilar.length ? 'warn' : 'muted'}">${t(durumlar[v.durum])}</span></p>
             <div class="form-grid">${sutunlar.map(([etiket, deger]) => `<div><small>${t(etiket)}</small><div><b>${UI.esc(deger)}</b></div></div>`).join('')}</div>
-            <p><a class="hap-link" href="${url}/icmal?format=pdf">${t('İcmal indir (PDF)')}</a>
-              <a class="hap-link" href="${url}/icmal?format=csv">${t('İcmal indir (CSV)')}</a>
+            <p><a class="dugme secondary" href="${url}/icmal?format=pdf">${t('İcmal indir (PDF)')}</a>
+              <a class="dugme secondary" href="${url}/icmal?format=csv">${t('İcmal indir (CSV)')}</a>
               ${kapali ? `<button type="button" class="secondary" data-taslak>${t('Fatura taslaklarını oluştur')}</button> <a class="hap-link" href="#sgk-mali">${t('SGK Alacakları')}</a>` : ''}
               ${kapali && v.alici ? `<a class="hap-link" href="${url}/fatura-taslak">${t('Fatura taslağı (XML)')}</a>` : ''}</p>
             ${v.gerekce ? `<p><b>${t('Son karar gerekçesi')}</b> ${UI.esc(v.gerekce)}</p>` : ''}
@@ -55,7 +55,7 @@
             ${admin ? `<details><summary>${t('SGK fatura alıcısı')}</summary>
               <form id="sgk-alici" class="form-grid">${alanlar.map(([ad, etiket]) => `<label>${t(etiket)}<input name="${ad}" value="${UI.esc(v.alici?.[ad] ?? '')}" required></label>`).join('')}
               <div><button type="submit">${t('Kaydet')}</button></div></form></details>` : ''}
-            <h3>${t('Reçeteler ve uyarılar')}</h3>
+            <h3 style="margin-top:20px">${t('Reçeteler ve uyarılar')}</h3>
             ${v.receteler.length ? `<div class="tablo-kaydir"><table><thead><tr><th>${t('Reçete no')}</th><th>${t('Alım tarihi')}</th><th>${t('Ödenecek')}</th><th>${t('İcmal durumu')}</th><th>${t('Uyarılar')}</th></tr></thead>
               <tbody>${v.receteler.map((r) => `<tr><td>${r.satis_id ? `<button type="button" class="secondary" data-satis="${r.satis_id}">${UI.esc(r.recete_no)}</button>` : UI.esc(r.recete_no)}</td>
                 <td>${r.alim_tarihi ? UI.esc(UI.tarih(r.alim_tarihi)) : '—'}</td><td>${UI.tl(r.odenecek)}</td>
