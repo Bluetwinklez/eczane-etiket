@@ -638,6 +638,8 @@ body:has(#content .satis-ekran) .eslesme-bildirim { position: fixed; top: calc(v
 }
 
 /* İpucu yazısı tarayıcının varsayılan kutu genişliğinde kesiliyordu */
+.ayar-yan, .ayar-yan > * { min-width: 0; max-width: 100%; }
+.ayar-yan > input { width: 100%; }
 .kabuk .content .arama-genis { flex: 0 1 300px; width: 300px; max-width: 100%; }
 :is(.toolbar, .musteri-secim) > .urun-secici { flex: 0 1 300px; min-width: 0; }
 .urun-secici > input[type="search"] { width: 100%; }
