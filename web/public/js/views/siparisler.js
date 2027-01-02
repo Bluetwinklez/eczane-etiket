@@ -35,7 +35,7 @@
       <details class="yardim"><summary>Nasıl kullanılır?</summary>
         <p class="form-ipucu">Kritik stok altındaki veya son 30 günün satış hızına göre 7 günden önce bitecek ürünler önerildi. Önerilen adet stoğu 30 günlük ihtiyaca tamamlar.</p>
       </details>
-      <table>
+      <table class="sp-oneri">
         <thead><tr><th></th><th>İlaç</th><th class="num">Stok</th><th class="num">30 Gün Satış</th><th class="num">Yeter</th><th class="num">Sipariş Adedi</th></tr></thead>
         <tbody id="sp-oneri-tbody">
           ${satirlar
@@ -43,9 +43,9 @@
               (o) => `<tr>
                 <td><input type="checkbox" class="sp-sec" data-id="${o.ilac_id}" style="width:auto" ${o.secili ? 'checked' : ''} /></td>
                 <td>${UI.esc(o.ad)} ${o.neden === 'mevsimsel' ? '<span class="badge muted">Mevsimsel</span>' : o.neden === 'hizli_tukeniyor' ? '<span class="badge warn">Hızlı tükeniyor</span>' : '<span class="badge danger">Kritik</span>'}</td>
-                <td class="num">${o.stok}</td>
-                <td class="num">${o.son_satis}</td>
-                <td class="num">${o.yetecek_gun === null ? '-' : o.yetecek_gun + ' gün'}</td>
+                <td class="num" data-etiket="${WebDil.t('Stok')}">${o.stok}</td>
+                <td class="num" data-etiket="${WebDil.t('30 Gün Satış')}">${o.son_satis}</td>
+                <td class="num" data-etiket="${WebDil.t('Yeter')}">${o.yetecek_gun === null ? '-' : o.yetecek_gun + ' gün'}</td>
                 <td class="num"><input type="text" inputmode="numeric" role="spinbutton" data-sayi-alan="0" class="sp-adet" data-id="${o.ilac_id}" min="1" value="${o.onerilen_adet}" style="width:80px" /></td>
               </tr>`
             )

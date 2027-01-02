@@ -168,8 +168,36 @@ test('güncellemeden önce bekleyen faturalar bir kez denenir; elle girilen ve e
   assert.ok(Faturalar.bekleyenleriTamamla(s.app) >= 1);
   const durum = (id) => db.prepare('SELECT durum FROM faturalar WHERE id = ?').get(id).durum;
   assert.deepEqual([bekleyen, elle, posta].map(durum), ['onaylandi', 'okundu', 'okundu']);
-  assert.ok(ayarOku('fatura_kendi_bir_kez'));
+  assert.ok(ayarOku('fatura_kendi_bir_kez_2'));
   const sonraki = fatura([{ ad: 'DENEMEKSIL 50 MG 30 TABLET' }]);
   assert.equal(Faturalar.bekleyenleriTamamla(s.app), 0);
   assert.equal(durum(sonraki), 'okundu');
+});
+
+test('adı eksik yazılan ürün liste fiyatı PSF ile aynıysa bağlanır; fiyat tutmuyor ya da bilinmiyorsa bekler', () => {
+  const t = db.prepare("INSERT INTO titck_ilaclar (barkod, ad, firma, durum) VALUES (?, ?, 'DENEME FIRMA', 'aktif')");
+  const fiyat = db.prepare("INSERT OR REPLACE INTO liste_fiyatlari (barkod, psf, tarih) VALUES (?, ?, '2026-12-01')");
+  const [kucuk, buyuk] = ['8690000000081', '8690000000098'];
+  t.run(kucuk, 'FIYATOZOL 20 MG 14 TABLET');
+  t.run(buyuk, 'FIYATOZOL 20 MG 28 TABLET');
+  const ad = 'FIYATOZOL 20 MG';
+  fiyat.run(kucuk, 210.4);
+  assert.equal(al(fatura([{ ad, psf: 210.4 }])).mal_kabul_id, undefined, 'öteki kutunun fiyatı bilinmiyor');
+  fiyat.run(buyuk, 380);
+  const tutmayan = fatura([{ ad, psf: 250 }]);
+  assert.match(al(tutmayan).stok_bekleme_nedeni, /katalogla eşleştirin/);
+  assert.equal(kalem(tutmayan).ilac_id, null);
+  const tutan = fatura([{ ad, psf: 380 }]);
+  const r = al(tutan);
+  assert.ok(r.mal_kabul_id, JSON.stringify(r));
+  assert.equal(kalem(tutan).barkod, buyuk);
+  fiyat.run(kucuk, 380);
+  const iki = fatura([{ ad: 'FIYATOZOL 20 MG TB', psf: 380 }]);
+  assert.equal(al(iki).mal_kabul_id, undefined, 'iki kutu aynı fiyatta');
+});
+
+test('birim de ürün de eksikse iki neden birlikte yazar', async () => {
+  const id = fatura([{ ad: 'BULUNMAYAN URUN 5 ML' }]);
+  const { stok_bekleme_nedeni: neden } = (await a.get(`/api/faturalar/${id}`)).data;
+  assert.equal(neden, '1. satırın birimi boş; KUTU ya da ADET yazın. 1. satırdaki ürünü katalogla eşleştirin.');
 });

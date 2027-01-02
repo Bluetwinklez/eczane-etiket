@@ -105,7 +105,7 @@
         <div class="card" id="sut-durum"></div>
         <div class="card">
           <div class="toolbar">
-            <input id="sut-ara" class="arama-genis" placeholder="ICD-10 kodu (I10, E11.9, J45) veya hastalık adı (hipertansiyon, astım…)" />
+            <input id="sut-ara" class="arama-genis" aria-label="${WebDil.t('ICD-10 kodu veya hastalık adı')}" placeholder="${WebDil.t('ICD-10 kodu veya hastalık adı')}" />
             <button id="sut-ara-btn">Ara</button>
           </div>
           <details class="yardim"><summary>Nasıl kullanılır?</summary><p class="form-ipucu">Tanı kodunu yazın: hangi ilaçların katılım payından muaf olduğu ve stoğunuzdaki uygun ürünler listelenir. Ana kod yazılmışsa alt kodlar dahildir (EK-4/D Not 3).</p></details>

@@ -297,7 +297,7 @@ window.EczamEklenti = (M) => {
     );
   }
 
-  // Otomatik stok seçimi: kullanıcı seçene kadar kapalıdır, sonra bu cihazda (çıkış yapılsa da) hatırlanır
+  // Kendiliğinden onay: kullanıcı kapatana kadar açıktır, seçim bu cihazda (çıkış yapılsa da) hatırlanır
   const OTOMATIK_STOK = 'eczam:fatura-kendi-onay';
   const otomatikStokSecili = () => M.yerel(OTOMATIK_STOK, true) === true;
   // Elle onaydaki "stoğa ekle" ayrıdır: kullanıcı faturayı görüp onayladığı için işaretli başlar, kaldırılırsa kaldırılmış kalır
@@ -3346,9 +3346,8 @@ window.EczamEklenti = (M) => {
     const stokSec = $('#ft-otomatik-stok');
     const yerelOcr = $('#ft-yerel-ocr');
     const disOkuma = $('#ft-dis-okuma');
-    // Taslağın kendi seçimi cihazdakinden önce gelir. Kaldırılan işaret hep geçerlidir: taslak arkada yazılır, sayfa hemen
-    // kapanırsa eski işaretli hali kalabilir; cihazdaki seçim ise o anda yazılmıştır.
-    stokSec.checked = taslak.otomatikStok === undefined ? otomatikStokSecili() : taslak.otomatikStok && M.yerel(OTOMATIK_STOK, null) !== false;
+    // Cihazdaki seçim o anda yazılır, taslak arkada yazılır: hiç seçim yapılmadıysa eski sürümden kalan taslaktaki kapalı değer sayılmaz
+    stokSec.checked = otomatikStokSecili() && (taslak.otomatikStok !== false || M.yerel(OTOMATIK_STOK, null) === null);
     stokSec.addEventListener('change', () => {
       M.yerelYaz(OTOMATIK_STOK, stokSec.checked);
       if (taslak.sayfalar.length) taslagiSakla();
@@ -3929,7 +3928,7 @@ window.EczamEklenti = (M) => {
       if (!gecerliTaslak() || (!otomatik && !ekranEtkin()) || taslak.gonderiliyor || taslak.sayfaEkleniyor || taslak.dondurmeSayisi || !taslak.sayfalar.length) return;
       const onceki = taslak.sonGonderim;
       if (otomatik && (!onceki || navigator.onLine === false)) return;
-      const stok = otomatik ? Boolean(onceki.govde.otomatik_stok) : stokSec.checked;
+      const stok = otomatik ? onceki.govde.otomatik_stok !== false : stokSec.checked;
       const yerel = otomatik ? onceki.yerel : yerelOcr.checked;
       // Belge bazında dış aktarım onayı (Paket 18): yalnız yerel okuma seçilmediyse ve kutu işaretliyse
       const disOnay = !yerel && (otomatik ? Boolean(onceki.govde.dis_aktarim_onayi) : disOkuma.checked);
@@ -3940,7 +3939,7 @@ window.EczamEklenti = (M) => {
       sayfalarCiz();
       try {
         const plan = ozgunPlani();
-        const ayniIcerik = onceki && Boolean(onceki.govde.otomatik_stok) === stok && onceki.yerel === yerel && Boolean(onceki.govde.dis_aktarim_onayi) === disOnay && onceki.govde.qr === taslak.qr
+        const ayniIcerik = onceki && (onceki.govde.otomatik_stok !== false) === stok && onceki.yerel === yerel && Boolean(onceki.govde.dis_aktarim_onayi) === disOnay && onceki.govde.qr === taslak.qr
           && (onceki.govde.ozgun_belgeler?.length || 0) === taslak.ozgunler.length + plan.saklanacak.length
           && onceki.govde.sayfalar.length === taslak.sayfalar.length
           && onceki.govde.sayfalar.every((sayfa, i) => sayfa === taslak.sayfalar[i]);
@@ -3955,7 +3954,7 @@ window.EczamEklenti = (M) => {
             ozgunler.push({ ad: o.ad, veri });
           }
           if (ozgunler.length) govde.ozgun_belgeler = ozgunler;
-          if (stok) govde.otomatik_stok = true;
+          govde.otomatik_stok = stok;
           if (disOnay) govde.dis_aktarim_onayi = true;
           if (yerel) {
             const bildir = (metin) => gonderimDurumu(metin);
@@ -4075,7 +4074,7 @@ window.EczamEklenti = (M) => {
       }
     }
     if (taslak.sonGonderim) {
-      stokSec.checked = Boolean(taslak.sonGonderim.govde.otomatik_stok);
+      stokSec.checked = taslak.sonGonderim.govde.otomatik_stok !== false;
       yerelOcr.checked = taslak.sonGonderim.yerel;
       disOkuma.checked = Boolean(taslak.sonGonderim.govde.dis_aktarim_onayi);
     }

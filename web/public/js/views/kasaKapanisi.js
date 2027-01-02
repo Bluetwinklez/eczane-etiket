@@ -70,7 +70,7 @@
         <div class="card">
           <div class="kart-bas"><h3>Gün İçi Kasa Hareketleri</h3><button type="button" class="secondary" id="x-raporu-btn">X Raporu (ara rapor)</button></div>
           <form id="kh-form" class="form-grid">
-            <div><label for="kh-tip">Tip</label><select id="kh-tip" name="tip"><option value="giris">Kasaya giriş (bozuk para, avans iadesi)</option><option value="cikis">Kasadan çıkış (fatura ödemesi, avans, banka)</option></select></div>
+            <div><label for="kh-tip">Tip</label><select id="kh-tip" name="tip"><option value="giris">Kasaya giriş (bozuk para, avans iadesi)</option><option value="cikis">Kasadan çıkış (ödeme, avans, banka)</option></select></div>
             <div><label for="kh-tutar">Tutar (TL)</label><input id="kh-tutar" name="tutar" type="text" inputmode="decimal" data-sayi-alan="2" step="0.01" min="0.01" required /></div>
             <div><label for="kh-aciklama">Açıklama</label><input id="kh-aciklama" name="aciklama" required placeholder="örn. Bozuk para, kargo ödemesi" /></div>
             <div class="form-actions"><button class="secondary" type="submit">Ekle</button></div>

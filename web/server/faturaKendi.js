@@ -53,6 +53,16 @@ function birimHazirla(satirlar, notlar) {
   if (yazilan.length) notlar.push(`Faturada birim yazmıyordu, kutu sayıldı: ${yazilan.join(', ')}. satır.`);
 }
 
+// Adı eksik yazılan satır: markası tutan, hiçbir özelliği çelişmeyen adaylardan liste fiyatı faturadaki PSF ile kuruşu kuruşuna
+// aynı olan tek ürün alınır. Adaylardan birinin fiyatı bilinmiyorsa o da olabilir; karar kullanıcınındır.
+function fiyatiTutan(k, adaylar) {
+  if (!(k.psf > 0) || !adaylar.length) return null;
+  const fiyatlar = adaylar.map((t) => listeFiyati(t.barkod));
+  if (fiyatlar.some((f) => !(f > 0))) return null;
+  const tutan = adaylar.filter((t, i) => Math.round(fiyatlar[i] * 100) === Math.round(k.psf * 100));
+  return tutan.length === 1 ? tutan[0] : null;
+}
+
 // Ürün kartı açılır ve satır ona bağlanır. bulunan: { barkod, ad, internet }. Çağıran barkodun katalogda olmadığını denetlemiştir.
 function urunAc(f, k, bulunan, maliyet, notlar) {
   const t = Rehber.bul(bulunan.barkod);
@@ -94,10 +104,10 @@ function urunleriHazirla(f, satirlar, kullaniciId, notlar, bulunanlar = new Map(
       bulunan = { barkod: k.barkod };
     }
     if (!bulunan) {
-      const { kesin, esit } = resmiListedeBul(k.urun_adi, Rehber.adayHavuzu);
+      const { kesin, esit, hepsi } = resmiListedeBul(k.urun_adi, Rehber.adayHavuzu);
       // Aynı ürünün birden çok barkodu varsa güncel fiyat listesinde olan tek barkod satıştadır
       const satistaki = esit.filter((t) => listeFiyati(t.barkod) > 0);
-      bulunan = kesin || (satistaki.length === 1 ? satistaki[0] : null);
+      bulunan = kesin || (satistaki.length === 1 ? satistaki[0] : null) || fiyatiTutan(k, hepsi);
     }
     if (!bulunan || !gtinGecerli(bulunan.barkod)) continue;
     const varolan = barkodlaBul(bulunan.barkod)?.ilac;

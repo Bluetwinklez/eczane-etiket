@@ -1646,7 +1646,7 @@
         if (!karekod && kd.qrBenzeri) UI.toast(KAREKOD_OKUNAMADI);
         goster(`Gönderiliyor (${sayfalar.length} sayfa)… %0`, 0);
         const govde = ozgunler.length ? { sayfalar, ozgun_belgeler: ozgunler } : { sayfalar };
-        if (view.stokSec === true) govde.otomatik_stok = true;
+        govde.otomatik_stok = view.stokSec === true;
         // Telefon yolundaki gibi: karekod metni gider, sunucu doğrulayıp başlık ve toplamları ondan doldurur
         if (karekod) govde.qr = karekod;
         // Belge bazında dış aktarım onayı: kutu yalnız bu yükleme için geçerlidir, gönderimden sonra temizlenir

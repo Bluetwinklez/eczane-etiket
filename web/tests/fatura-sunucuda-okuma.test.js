@@ -313,14 +313,14 @@ test('aynı numaralı ikinci fotoğraf mükerrer sayılır, satırlar yazılmaz'
   assert.equal(iki.hata, `Bu belge #${ilk.id} numaralı faturayla eşleşiyor.`);
 });
 
-test('otomatik stok seçimi arka plan okumasına taşınır; seçilmediyse stok değişmez', async () => {
+test('otomatik stok seçimi arka plan okumasına taşınır; kapatıldıysa stok değişmez, seçim bildirmeyen eski sayfa açık sayılır', async () => {
   const ilac = Number(db.prepare("INSERT INTO ilaclar (ad, barkod, satis_fiyati) VALUES ('DENEME KREM', '8691234567890', 90)").run().lastInsertRowid);
   const stok = () => db.prepare('SELECT stok FROM ilac_stok WHERE ilac_id = ? AND sube_id = 1').get(ilac)?.stok || 0;
   const belge = (no, gun) => ['DENEME ECZA DEPOSU', 'VKN: 1234567890', `Fatura No: ${no}`, `Fatura Tarihi: ${gun}.12.2026`,
     '1 DENEME KREM 8691234567890 10+2 KUTU 50,00 %0 %10 50,00 500,00 LOT: TEST-1 SKT: 2029-06-30',
     'Ara Toplam: 500,00 TL', 'Hesaplanan KDV: 50,00 TL', 'Genel Toplam: 550,00 TL'];
   let k = kapiliOcr(belge('DEN2026000000070', '07'));
-  const secimsiz = await gonder();
+  const secimsiz = await gonder({ otomatik_stok: false });
   assert.equal(satir(secimsiz.id).okuyan, 'sunucu-ocr');
   k.ac();
   assert.deepEqual([(await bitince(secimsiz.id)).mal_kabul_id, stok()], [null, 0]);
@@ -337,7 +337,7 @@ test('otomatik stok seçimi arka plan okumasına taşınır; seçilmediyse stok 
 
   db.prepare("INSERT INTO tedarikciler (firma_adi, vergi_no) VALUES ('DENEME ECZA DEPOSU', '1234567890')").run();
   k = kapiliOcr(belge('DEN2026000000071', '08'));
-  const secimli = await gonder({ otomatik_stok: true });
+  const secimli = await gonder();
   assert.equal(satir(secimli.id).okuyan, 'sunucu-ocr+stok');
   k.ac();
   f = await bitince(secimli.id);

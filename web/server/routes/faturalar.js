@@ -983,8 +983,10 @@ const kendiDevamEt = (app, id, secenek) => setImmediate(() => arkaIs(() => urunl
   .catch((err) => console.error('Fatura kendiliginden tamamlanamadi', id, hataIzi(err))));
 
 // Kendiliğinden onay gelmeden önce yüklenip bekleyen faturalar bir kez denenir. Engeli olan olduğu gibi bekler.
+// Anahtar, kendiliğinden tamamlama genişleyince değişir: önceki sürümde bekleyenler bir kez daha denenir.
+const BIR_KEZ = 'fatura_kendi_bir_kez_2';
 function bekleyenleriTamamla(app) {
-  if (ayarOku('fatura_kendi_bir_kez')) return 0;
+  if (ayarOku(BIR_KEZ)) return 0;
   const liste = db.prepare(`SELECT id, sube_id, kullanici_id FROM faturalar WHERE durum = 'okundu' AND iptal_tarihi IS NULL AND mal_kabul_id IS NULL
     AND kullanici_id IS NOT NULL AND kaynak <> 'elle' AND ${sqlYerelGun('olusturma')} >= ? ORDER BY id LIMIT 200`).all(yerelGun(-30));
   let alinan = 0;
@@ -999,7 +1001,7 @@ function bekleyenleriTamamla(app) {
       console.error('Bekleyen fatura denenemedi', f.id, err.code || '');
     }
   }
-  ayarYaz('fatura_kendi_bir_kez', new Date().toISOString());
+  ayarYaz(BIR_KEZ, new Date().toISOString());
   return alinan;
 }
 
@@ -1349,7 +1351,9 @@ router.post('/', faturaYetki('yukle'), express.json({ limit: '45mb' }), async (r
       .digest('hex');
     islem = { anahtar: `fatura:${anahtar}`, ozet };
   }
-  const otomatikStok = req.body.otomatik_stok === true;
+  // Seçimi hiç bildirmeyen istek eski bir telefon sayfasındandır: güncel sayfadaki gibi işaretli sayılır, kapatan false gönderir
+  const otomatikStok = req.body.otomatik_stok === true
+    || (req.body.otomatik_stok === undefined && ['admin', 'eczaci'].includes(req.user.rol));
   const kayit = fotoFaturaKaydet({
     otomatikStok,
     kullanici: req.user, resimler, qr, qrMetin, yz: okumaYz, ocrMetin, islem, kaynak, secim, ozgunler, pdfSonuc, pdfBelge,

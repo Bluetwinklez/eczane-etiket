@@ -33,6 +33,9 @@ const tutar = (n) => n.toLocaleString('tr-TR', { minimumFractionDigits: 2, maxim
 const bosBirimNedeni = (k) => (psfUstu(k)
   ? `${k.sira}. satırın birimi boş ve birim fiyatı (${tutar(k.birim_fiyat)}) PSF'den (${tutar(k.psf)}) yüksek; koli olabilir. Birimini kendiniz yazın.`
   : `${k.sira}. satırın birimi boş; KUTU ya da ADET yazın.`);
+const urunNedeni = (k) => `${k.sira}. satırdaki ürünü katalogla eşleştirin.`;
+// Birim yazılınca ürün eşleşmesi yine bekletecekse ikisi baştan birlikte söylenir
+const birimVeUrun = (k, eslesmeyen) => [bosBirimNedeni(k), eslesmeyen && urunNedeni(eslesmeyen)].filter(Boolean).join(' ');
 // Neden boş birimse ve kutu sayılabilecek satır varsa ekranda "Evet, hepsi kutu" düğmesi çıkar
 const birimKodu = (neden, f, satirlar) => (/satırın birimi boş/.test(neden) && bosBirimler(f, satirlar).kutu.length ? { stok_bekleme_kodu: BIRIM_KOD } : {});
 
@@ -57,18 +60,19 @@ function engel(f, satirlar, onayli, ortaklar = () => null) {
   const yalniz = ortaklar(f);
   const aday = yalniz === false ? null : belgeAdaylari(f.sube_id, f, { haricId: f.id, kalemler: satirlar, yalniz });
   if (aday && (aday.kesin.length || aday.olasi.length)) return 'Mükerrer belge olasılığını kontrol edin.';
+  const eslesmedi = (k) => {
+    const es = barkodlaBul(k.barkod);
+    // Barkod yazmayan satırı bu deponun öğrenilmiş eşleşmesi bağladıysa ayrıca sorulmaz
+    const ogrenilmis = !k.barkod && ['hafiza', 'elle'].includes(k.ilac_kaynak);
+    return !k.ilac_id || (es && es.ilac.id !== k.ilac_id) || (!onayli && !es?.dogrulandi && !ogrenilmis);
+  };
   for (const k of satirlar) {
     if (!Number.isSafeInteger(k.miktar) || k.miktar <= 0 || !Number.isSafeInteger(k.mf ?? 0) || k.mf < 0) return `${k.sira}. satırın miktarını ve mal fazlasını kontrol edin.`;
     // Elle girilip onaylanan satırda boş birim kutudur (Mal Kabul ekranı da öyle sayar); belgeden okunan satırda birim aranır
     const birim = k.birim?.trim() || (onayli && f.kaynak === 'elle' ? 'KUTU' : '');
-    if (!koliTuru(birim) && !/^(KUTU|ADET|AD|NIU|C62|PCE|EA|BX)$/i.test(birim)) return birim ? `${k.sira}. satırın birimi "${birim}" tanınmadı; KUTU ya da ADET yazın.` : bosBirimNedeni(k);
+    if (!koliTuru(birim) && !/^(KUTU|ADET|AD|NIU|C62|PCE|EA|BX)$/i.test(birim)) return birim ? `${k.sira}. satırın birimi "${birim}" tanınmadı; KUTU ya da ADET yazın.` : birimVeUrun(k, satirlar.find(eslesmedi));
     if (k.skt && (!gecerliGun(k.skt) || k.skt < yerelGun())) return `${k.sira}. satırın son kullanma tarihi geçmiş ya da hatalı; belgeyle karşılaştırın.`;
-    const es = barkodlaBul(k.barkod);
-    // Barkod yazmayan satırı bu deponun öğrenilmiş eşleşmesi bağladıysa ayrıca sorulmaz
-    const ogrenilmis = !k.barkod && ['hafiza', 'elle'].includes(k.ilac_kaynak);
-    if (!k.ilac_id || (es && es.ilac.id !== k.ilac_id) || (!onayli && !es?.dogrulandi && !ogrenilmis)) {
-      return `${k.sira}. satırdaki ürünü katalogla eşleştirin.`;
-    }
+    if (eslesmedi(k)) return urunNedeni(k);
   }
   const koliEksik = satirlar.find((k) => koliTuru(k.birim) && !carpanOku(f.sube_id, f, k.ilac_id, koliTuru(k.birim), k));
   if (koliEksik) return satirCeliskisi(f, koliEksik) ? `${koliEksik.sira}. satır: ${satirCeliskisi(f, koliEksik)}` : `${koliEksik.sira}. satırın birimi "${koliEksik.birim.trim()}". Mal Kabul ekranında 1 ${koliTuru(koliEksik.birim)} içinde kaç kutu olduğunu girin.`;
@@ -97,7 +101,7 @@ function engel(f, satirlar, onayli, ortaklar = () => null) {
 const KISA_NEDENLER = [
   [/satırdaki ad \(.*farklı görünüyor/s, 'ad ve barkod farklı'],
   [/ayıtlı (koli|paket) içeriği/, 'koli içeriğini girin'],
-  [/birimi (boş|")/, 'birim eksik'], [/miktarını ve mal fazlasını/, 'miktarı düzeltin'], [/son kullanma tarihi/, 'SKT hatalı'],
+  [/birimi boş.*katalogla eşleştirin/s, 'ürün ve birim eksik'], [/birimi (boş|")/, 'birim eksik'], [/miktarını ve mal fazlasını/, 'miktarı düzeltin'], [/son kullanma tarihi/, 'SKT hatalı'],
   [/katalogla eşleştirin/, 'ürün eşleşmedi'], [/^Tedarikçiyi seçin/, 'tedarikçiyi seçin'], [/^Tedarikçi adını/, 'tedarikçi eksik'],
   [/^E-postadan gelen/, 'onay bekliyor'], [/^Dövizli/, 'TL değil'], [/^Fatura numarasını/, 'fatura no eksik'],
   [/^Fatura tarihi/, 'tarihi kontrol edin'], [/^Fatura toplamını/, 'toplam eksik'], [/^Mükerrer/, 'mükerrer olabilir'], [/borç elle yazılmış/, 'borç elle yazılmış'],
