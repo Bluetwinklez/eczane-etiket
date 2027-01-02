@@ -1,4 +1,0 @@
-- Hesaplamalar: sonuçlar artık üst üste binmiyor, çocuk dozu ve "kaç gün yeter" sonuçlarının tamamı okunuyor.
-- Arama kutularındaki ipucu yazıları ve uzun seçenekler kesilmiyor.
-- Müşteriler listesi sayfanın tamamını kullanıyor; Stok Analizi'nde tutarlar tek satırda, kutular aynı hizada.
-- Alış kokpiti, SGK Dönem Kapanışı ve Raf Etiketleri ekranlarındaki boşluk, düğme ve hizalama kusurları düzeltildi.
