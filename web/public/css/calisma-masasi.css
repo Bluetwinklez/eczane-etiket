@@ -408,7 +408,7 @@
   }
 
   /* Listeler */
-  .kabuk .content:has(.tablo-kaydir):not(:has(.satis-ekran, #fa-form, .ayar-duzen, table:not(.tablo-kaydir table))) { overflow-x: clip; }
+  .kabuk .content:has(.tablo-kaydir):not(:has(.satis-ekran, #fa-form, .fa-yan-panel, .ayar-duzen, table:not(.tablo-kaydir table))) { overflow-x: clip; }
   .card .tablo-kaydir > table:not(:where(#fa-liste-kart *, #fa-form *, .satis-ekran *)) { display: table; overflow: visible; }
   .tablo-kaydir { min-width: 0; max-width: 100%; overflow-x: auto; }
   .content .card table { width: 100%; }
@@ -430,7 +430,7 @@
     color: var(--ez-muted) !important;
     &::before { content: none !important; }
   }
-  table:has(> tbody > tr:only-child > td.empty-state:only-child):not([aria-busy="true"], [aria-busy="true"] *, :has(> tbody[aria-busy="true"],> tbody ~ tbody, > tbody :is(.hata, .error, .loading, .yukleniyor, [aria-busy="true"], [role="alert"], button, [role="progressbar"]))) > thead { display: none; }
+  table:has(> tbody > tr:only-child > td.empty-state:only-child):not(.modal *, [aria-busy="true"], [aria-busy="true"] *, :has(> tbody[aria-busy="true"],> tbody ~ tbody, > tbody :is(.hata, .error, .loading, .yukleniyor, [aria-busy="true"], [role="alert"], button, [role="progressbar"]))) > thead { display: none; }
 
   /* Düğmeler, sekmeler ve süzgeçler */
   :is(.content, .modal, .sayfa-eylemler) :is(button, .dugme):not(:where(.satis-ekran *, #fa-form *, .fa-yan-panel *, .ikon-btn, .link, .card, .stat-tile)) {
@@ -850,3 +850,12 @@ body:has(#content .satis-ekran) .eslesme-bildirim { position: fixed; top: calc(v
 .kabuk .content #ayar-gruplari p.form-ipucu { margin-block: 4px 8px; }
 .kabuk .content #ayar-gruplari p[role="status"]:empty { margin: 0; }
 @media screen and (min-width: 1200px) { .kabuk .satis-sol .satis-kart-baslik { padding: 2px 0 4px; } .kabuk .satis-sol > .satis-hizli-kutu { margin-top: 0; } }
+@media screen and (min-width: 1001px) { .kabuk .content .fa-sekme-satiri { margin-block: -8px 2px; } .kabuk .content .fa-liste-filtre { margin-bottom: 4px; } }
+.kabuk .content #fatura-okuyan { display: inline-block; width: auto; max-width: 100%; margin: 0 8px 0 0; vertical-align: middle; }
+@media screen and (max-width: 767px) {
+  .kabuk .content .satis-ust-sag .satis-dugme { min-height: 44px; align-self: stretch; }
+  .kabuk .content #fa-kalemler input[data-sayi-alan] { min-width: 72px !important; }
+  .kabuk .content #fa-kalemler input[data-a="barkod"] { min-width: 136px !important; }
+  .kabuk .content #fa-kalemler input[data-para] { min-width: 104px !important; }
+  .kabuk .content #fa-kalemler input[data-a="birim"] { min-width: 72px !important; }
+}

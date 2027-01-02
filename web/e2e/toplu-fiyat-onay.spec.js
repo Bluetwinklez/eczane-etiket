@@ -9,6 +9,7 @@ test('etiketler sayfasında toplu fiyat özet ve onaydan geçer, geri alınır',
   const pencere = page.locator('.modal-backdrop').filter({ hasText: 'Toplu fiyat değişikliği' });
   const yukle = () => page.locator('#fl-dosya').setInputFiles({ name: 'sentetik.csv', mimeType: 'text/csv', buffer: Buffer.from('Barkod;PSF\n9900000066001;12,50\n') });
 
+  await page.locator('#fl-kart > summary').click();
   // "Hemen uygula" isaretliyken de sorar; vazgecince fiyat degismez
   await page.locator('#fl-otomatik').check();
   await yukle();
