@@ -7,8 +7,9 @@ const { katla } = require('./odemeSekli');
 const { vknGecerli } = require('./faturaMetinCoz');
 const { tcGecerli } = require('./faturaKisiselMaske');
 const { faturaSatirMaliyetleri } = require('./faturaMaliyet');
-const { adCeliskisi, barkodlaBul, hafizayaYaz, resmiListedeBul, sadeBarkod, satirAdaylari, tedarikciAnahtari } = require('./faturaEslesme');
+const { adCeliskisi, barkodlaBul, hafizayaYaz, resmiListedeBul, sadeBarkod, satirAdaylari, tedarikciAnahtari, tekUyan } = require('./faturaEslesme');
 const { koliTuru } = require('./koliCarpani');
+const LF = require('./listeFiyati');
 const Rehber = require('./ilacRehberi');
 const FT = require('./faturaTedarikcisi');
 const { URUN_SINIRLARI } = require('./sabitler');
@@ -37,7 +38,7 @@ function tedarikciHazirla(f, notlar) {
   return id;
 }
 
-const listeFiyati = (barkod) => db.prepare('SELECT psf FROM liste_fiyatlari WHERE barkod = ?').get(sadeBarkod(barkod))?.psf ?? null;
+const listeFiyati = (barkod) => LF.oku(barkod)?.psf ?? null;
 
 // Birim fiyatı bilinen en yüksek kutu fiyatını aşan satır koli olabilir; adında koli/paket geçen de kutu sayılmaz
 function birimHazirla(satirlar, notlar) {
@@ -89,6 +90,8 @@ function satiriBagla(f, k, ilacId, barkod, kullaniciId) {
 // bulunanlar: internette ya da adaylar arasında bulunan barkodlar (satır kimliği → { barkod, ad, internet })
 function urunleriHazirla(f, satirlar, kullaniciId, notlar, bulunanlar = new Map()) {
   const maliyetler = faturaSatirMaliyetleri(f, satirlar);
+  const tahmini = [];
+  let fiyatlaSecilirdi = false;
   for (const [i, k] of satirlar.entries()) {
     if (k.ilac_id || !String(k.urun_adi || '').trim()) continue;
     // Öğrenilmiş eşleşme çelişiyorsa ürünü kullanıcı seçer
@@ -108,12 +111,19 @@ function urunleriHazirla(f, satirlar, kullaniciId, notlar, bulunanlar = new Map(
       // Aynı ürünün birden çok barkodu varsa güncel fiyat listesinde olan tek barkod satıştadır
       const satistaki = esit.filter((t) => listeFiyati(t.barkod) > 0);
       bulunan = kesin || (satistaki.length === 1 ? satistaki[0] : null) || fiyatiTutan(k, hepsi);
+      if (!bulunan) {
+        bulunan = tekUyan(k.urun_adi, hepsi, Rehber.adayHavuzu, { psf: k.psf, fiyat: listeFiyati });
+        if (bulunan) tahmini.push(`${k.sira}. satır: ${bulunan.ad}`);
+      }
+      if (!bulunan && hepsi.length && k.psf > 0) fiyatlaSecilirdi = true;
     }
     if (!bulunan || !gtinGecerli(bulunan.barkod)) continue;
     const varolan = barkodlaBul(bulunan.barkod)?.ilac;
     if (varolan && adCeliskisi(k.urun_adi, varolan.ad).length) continue;
     satiriBagla(f, k, varolan?.id ?? urunAc(f, k, bulunan, maliyetler[i].net_birim_dahil, notlar), sadeBarkod(bulunan.barkod), kullaniciId);
   }
+  if (tahmini.length) notlar.push(`Ürün adı faturada eksikti, ilaç listesinde uyan tek ürün seçildi; kutuyla karşılaştırın. ${tahmini.join('; ')}.`);
+  if (fiyatlaSecilirdi && !LF.listeYuklu()) notlar.push('Fiyat listesi yüklü değil. Yüklenince program adı eksik ürünleri fiyatından da tanır: Stok → Zam günü hazırlığı → Fiyat listesi yükle.');
 }
 
 // Açık işlem içinde çağrılır. Dönüş: { tedarikciId, notlar }

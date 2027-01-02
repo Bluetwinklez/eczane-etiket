@@ -6,6 +6,7 @@ const { yerelGun, sqlYerelGun, gecerliGun } = require('./zaman');
 const { kilitliMi, kilitTarihi } = require('./donemKilidi');
 const { kurus, para, bolYuvarla, faturaSatirMaliyetleri } = require('./faturaMaliyet');
 const { alisFiyatiKarari } = require('./alisFiyati');
+const { faturadanOgren } = require('./listeFiyati');
 const { stogaAlinabilirMi, cariTersKayitOlustur, TERSLENMEMIS } = require('./faturaHareketi');
 const { belgeAdaylari, belgeAnahtari } = require('./faturaKimligi');
 const { eksikMetni, carpanlariKesinlestir, carpanlariGeriAl } = require('./koliCarpani');
@@ -328,6 +329,7 @@ function faturayaBagla({ kabulId, faturaId, subeId, kullanici, revizyon = null, 
     toplam_tutar = ? WHERE id = ?`).run(f.id, satici.id, f.fatura_no, f.tarih, anahtar, para(borcKurus), kabul.id);
   db.prepare('UPDATE faturalar SET mal_kabul_id = ?, siparis_id = COALESCE(siparis_id, ?) WHERE id = ? AND sube_id = ?')
     .run(tamam ? kabul.id : null, kabul.siparis_id, f.id, subeId);
+  faturadanOgren(f.id);
 
   // 4) Faturanın borcu, vadesi ve peşinse ödemesi (stoğa alma ile aynı kural)
   if (borcKurus > 0n) {
