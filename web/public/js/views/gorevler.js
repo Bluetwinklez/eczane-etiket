@@ -20,8 +20,8 @@
       <form id="gorev-form">
         <div><label>Başlık</label><input name="baslik" required placeholder="örn. SKT kontrolü yap" /></div>
         <div><label>Açıklama (opsiyonel)</label><textarea name="aciklama" rows="2"></textarea></div>
-        <div><label>Etiketler</label><div style="display:flex;gap:10px;flex-wrap:wrap">
-          ${Object.entries(etiketler).map(([k, ad]) => `<label style="display:flex;gap:4px;align-items:center;margin:0"><input type="checkbox" name="etiket" value="${k}" style="width:auto" /> ${UI.esc(ad)}</label>`).join('')}
+        <div><label>Etiketler</label><div class="kart-bas">
+          ${Object.entries(etiketler).map(([k, ad]) => `<label class="checkbox-label"><input type="checkbox" name="etiket" value="${k}" /> ${UI.esc(ad)}</label>`).join('')}
         </div></div>
         <div class="form-grid">
           <div>
@@ -51,22 +51,22 @@
   function gorevKarti(g) {
     const tamamlandi = g.durum === 'tamamlandi';
     return `
-      <div class="card" style="margin-bottom:10px;${tamamlandi ? 'opacity:0.6' : ''}" data-id="${g.id}">
-        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px">
+      <div class="card" data-id="${g.id}">
+        <div class="kart-bas">
           <div style="flex:1">
-            <label style="display:flex;align-items:center;gap:8px;cursor:pointer">
-              <input type="checkbox" class="gorev-check" data-id="${g.id}" ${tamamlandi ? 'checked' : ''} style="width:auto" />
+            <label class="checkbox-label">
+              <input type="checkbox" class="gorev-check" data-id="${g.id}" ${tamamlandi ? 'checked' : ''} />
               <strong style="${tamamlandi ? 'text-decoration:line-through' : ''}">${UI.esc(g.baslik)}</strong>
             </label>
-            ${g.aciklama ? `<p style="margin:6px 0 0 26px;color:var(--text-muted);font-size:13px;white-space:pre-line">${UI.esc(g.aciklama)}</p>` : ''}
-            <div style="margin:8px 0 0 26px;display:flex;gap:6px;align-items:center;font-size:12px;color:var(--text-muted)">
+            ${g.aciklama ? `<p class="form-ipucu" style="white-space:pre-line">${UI.esc(g.aciklama)}</p>` : ''}
+            <div class="kart-bas">
               ${ONCELIK_ROZETI[g.oncelik] || ''}
               ${(g.etiketler || []).map(etiketRozeti).join(' ')}
               ${g.recete_kontrol_id ? '<span>· Reçete Kontrol kaydından</span>' : ''}
               ${g.atanan_adi ? `<span>→ ${UI.esc(g.atanan_adi)}</span>` : '<span>Atanmadı</span>'}
             </div>
           </div>
-          <button class="danger" data-action="sil" data-id="${g.id}" style="padding:5px 10px;font-size:12px">Sil</button>
+          <button class="danger" data-action="sil" data-id="${g.id}">Sil</button>
         </div>
       </div>
     `;
@@ -80,7 +80,7 @@
       const tamamlananlar = liste.filter((g) => g.durum === 'tamamlandi');
 
       container.innerHTML = `
-        <div class="toolbar" style="flex-wrap:wrap">
+        <div class="toolbar">
           <button type="button" class="secondary" data-suz="" aria-pressed="${!suzgec}">Tümü</button>
           ${Object.entries(etiketler).map(([k, ad]) => `<button type="button" class="secondary" data-suz="${k}" aria-pressed="${suzgec === k}">${UI.esc(ad)}</button>`).join('')}
           <div class="sayfa-ustu-eylem"><button id="yeni-gorev-btn">Yeni görev</button></div>
@@ -91,7 +91,7 @@
         </div>
         <div id="gorev-listesi">
           ${bekleyenler.length ? bekleyenler.map(gorevKarti).join('') : '<div class="empty-state">Bekleyen görev yok</div>'}
-          ${tamamlananlar.length ? `<h3 style="margin:20px 0 10px;font-size:14px;color:var(--text-muted)">Tamamlananlar</h3>${tamamlananlar.map(gorevKarti).join('')}` : ''}
+          ${tamamlananlar.length ? `<h3>Tamamlananlar</h3>${tamamlananlar.map(gorevKarti).join('')}` : ''}
         </div>
       `;
 

@@ -10,6 +10,7 @@ test('hediye ceki: sat, kasada kullan, bakiyeden dus', async ({ page, eczam }) =
   await girisYap(page.request, eczam);
   await page.setViewportSize({ width: 1366, height: 860 });
   await page.goto(eczam.base + '/#hediye-cekleri');
+  await page.locator('[data-form-ac="hc-panel"]').click();
   await page.locator('#hc-tutar').fill('10');
   await page.locator('#hc-form button[type=submit]').click();
   await expect(page.locator('#hc-yeni-kart')).toContainText('HC-');

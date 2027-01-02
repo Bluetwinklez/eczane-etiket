@@ -98,12 +98,12 @@
     const satir = (etiket, deger, kalin) => `<tr${kalin ? ' style="font-weight:600"' : ''}><td>${etiket}</td><td class="num">${UI.tl(deger)}</td></tr>`;
     return `
       <div class="stat-row">
-        <div class="stat-tile c-mint"><div class="label">Net hasılat (ciro)</div><div class="value">${UI.tl(o.net_hasilat)}</div></div>
-        <div class="stat-tile c-rose"><div class="label">İşletme gideri</div><div class="value">${UI.tl(o.isletme_giderleri)}</div></div>
-        <div class="stat-tile c-lilac"><div class="label">Net kâr (${UI.yuzde(o.net_marj)})</div><div class="value">${UI.tl(o.net_kar)}</div></div>
-        <div class="stat-tile c-amber"><div class="label">Alış faturaları</div><div class="value">${UI.tl(o.alis_faturalari)}</div></div>
+        <div class="stat-tile"><div class="label">Net hasılat (ciro)</div><div class="value">${UI.tl(o.net_hasilat)}</div></div>
+        <div class="stat-tile"><div class="label">İşletme gideri</div><div class="value">${UI.tl(o.isletme_giderleri)}</div></div>
+        <div class="stat-tile"><div class="label">Net kâr (${UI.yuzde(o.net_marj)})</div><div class="value">${UI.tl(o.net_kar)}</div></div>
+        <div class="stat-tile"><div class="label">Alış faturaları</div><div class="value">${UI.tl(o.alis_faturalari)}</div></div>
       </div>
-      <div class="card-grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px">
+      <div class="card-grid">
         <div class="card"><h3>Kazanç</h3><table><tbody>
           ${satir('Brüt hasılat (' + o.satis_adedi + ' satış)', o.brut_hasilat)}
           ${satir('− Müşteri iadeleri (' + o.iade_adedi + ')', o.iade_tutari)}
@@ -115,7 +115,7 @@
           ${satir('Net kâr', o.net_kar, true)}
         </tbody></table></div>
         <div class="card"><h3>Giderler</h3><table><tbody>${kat || '<tr><td class="empty-state">Gider yok</td></tr>'}</tbody></table>
-          <p class="hint" style="margin-top:8px">Mal alımı (tedarik) giderleri maliyette zaten sayıldığı için kâra ayrıca yansıtılmaz.</p></div>
+          <p class="hint">Mal alımı (tedarik) giderleri maliyette zaten sayıldığı için kâra ayrıca yansıtılmaz.</p></div>
         <div class="card"><h3>Alış ve borç</h3><table><tbody>
           ${satir('Alış faturaları (' + o.alis_fatura_adedi + ')', o.alis_faturalari)}
           ${satir('− Alış iadeleri', o.alis_iadeleri)}
@@ -149,7 +149,7 @@
           <label>Sütun eşlemesi <textarea name="kolonlar" rows="8" spellcheck="false"></textarea></label>
           <button type="button" class="secondary" data-profil-kaydet>Bu dosyanın eşlemesini kaydet</button>
         </section>
-        <div class="modal-actions"><button type="submit">ZIP indir</button></div>
+        <div class="modal-actions"><button class="secondary" type="submit">ZIP indir</button></div>
       </form>`);
     const f = modal.querySelector('[data-paket]');
     const { profil, dosya } = f.elements;
@@ -212,18 +212,18 @@
 
       container.innerHTML = `
         <div class="toolbar">
-          <input id="mh-bas" style="width:auto" type="date" aria-label="${WebDil.t('Başlangıç tarihi')}" value="${yerel(new Date(bugun.getFullYear(), bugun.getMonth(), 1))}" />
-          <input id="mh-bit" style="width:auto" type="date" aria-label="${WebDil.t('Bitiş tarihi')}" value="${yerel(bugun)}" />
-          <button id="mh-filtre" class="secondary">Göster</button>
+          <input id="mh-bas" type="date" aria-label="${WebDil.t('Başlangıç tarihi')}" value="${yerel(new Date(bugun.getFullYear(), bugun.getMonth(), 1))}" />
+          <input id="mh-bit" type="date" aria-label="${WebDil.t('Bitiş tarihi')}" value="${yerel(bugun)}" />
+          <button id="mh-filtre">Göster</button>
+          <a class="dugme secondary" id="mh-csv" download>CSV olarak aktar</a>
+          <a class="dugme secondary" id="mh-pdf" download>PDF olarak aktar</a>
           <div class="sayfa-ustu-eylem"><details class="satir-menu islem-menu" id="mh-diger" data-kaydirirken-konumla><summary>${WebDil.t('Diğer')}</summary><div class="satir-menu-liste">
-            <a class="dugme secondary" id="mh-csv" download>CSV olarak aktar</a>
-            <a class="dugme secondary" id="mh-pdf" download>PDF olarak aktar</a>
             ${yonetici ? '<a class="dugme secondary" id="mh-ozet-pdf" download>Geçen ayın tek sayfalık özeti (PDF)</a>' : ''}
             <button type="button" class="secondary" id="mh-alis-iade">Alış iadesi gir</button>
             <button type="button" class="secondary" id="mh-kilit" title="Muhasebeye kapatılan dönemin kayıtları değiştirilemez">Dönem kilidi</button>
             <button type="button" class="secondary" data-sabitle>${WebDil.t('Üste sabitle')}</button>
           </div></details>
-          <button id="mh-paket">Aylık paket</button></div>
+          <button class="secondary" id="mh-paket">Aylık paket</button></div>
         </div>
         <p class="form-ipucu" id="mh-kilit-durum"></p>
         <div class="toolbar" id="mh-sekmeler">

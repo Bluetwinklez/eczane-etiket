@@ -87,7 +87,7 @@
     },
     esdeger(k) {
       const tb = k.esdegerler.length
-        ? `<div class="toolbar" style="margin:6px 0"><button class="secondary" data-secili="karsilastir">${WebDil.t("Seçilenleri karşılaştır")}</button><button class="secondary" data-secili="sepet">${WebDil.t("Seçilenleri sepete ekle")}</button></div>
+        ? `<div class="toolbar"><button class="secondary" data-secili="karsilastir">${WebDil.t("Seçilenleri karşılaştır")}</button><button class="secondary" data-secili="sepet">${WebDil.t("Seçilenleri sepete ekle")}</button></div>
            <table><thead><tr><th></th><th>${WebDil.t("Ürün")}</th><th>${WebDil.t("Firma")}</th><th class="num">${WebDil.t("Stok")}</th><th class="num">${WebDil.t("Fiyat")}</th><th class="num">${WebDil.t("Fark")}</th><th></th></tr></thead><tbody>${k.esdegerler
             .map(
               (e) => `<tr><td><input type="checkbox" class="kart-sec" value="${e.id}" aria-label="${WebDil.t("Seç")}" /></td><td>${UI.esc(e.ad)}</td><td>${UI.esc(e.uretici || '-')}</td><td class="num">${e.stok}</td><td class="num">${UI.tl(e.satis_fiyati)}</td>
@@ -110,16 +110,16 @@
     sut(k) {
       const b = k.bilgi;
       const baglanti = (u, ad) => (u ? `<a href="${UI.esc(u)}" target="_blank" rel="noopener noreferrer"><button type="button" class="secondary">${ad}</button></a>` : `<span class="form-ipucu">${ad}: bağlantı girilmemiş</span>`);
-      return `<div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px">${baglanti(b.kub_url, 'KÜB aç')} ${baglanti(b.kt_url, 'KT aç')}</div>
+      return `<div class="toolbar">${baglanti(b.kub_url, 'KÜB aç')} ${baglanti(b.kt_url, 'KT aç')}</div>
         <div id="kart-sgk" style="margin-bottom:16px"><span class="form-ipucu">${WebDil.t("SGK listeleri yükleniyor…")}</span></div>
         <h4 style="margin:0 0 6px">${WebDil.t("Eczane notu (SUT / ödeme)")}</h4>
-        <div class="card" style="white-space:pre-wrap">${b.sut_notu ? UI.esc(b.sut_notu) : `<span class="form-ipucu">${WebDil.t("Not girilmemiş. “Tablet bilgisi” sekmesinden ekleyebilirsiniz.")}</span>`}</div>
+        <div style="white-space:pre-wrap">${b.sut_notu ? UI.esc(b.sut_notu) : `<span class="form-ipucu">${WebDil.t("Not girilmemiş. “Tablet bilgisi” sekmesinden ekleyebilirsiniz.")}</span>`}</div>
         <p class="form-ipucu">${WebDil.t("KÜB/KT belgeleri TİTCK'dan alınır; burada eczanenizin notları ve bağlantıları tutulur.")}</p>`;
     },
     maliyet() {
-      return `<div class="form-grid" style="max-width:640px">
-          <div><label>${WebDil.t("Hasta türü")}</label><select id="hm-hasta">${Object.entries(HASTA).map(([v, a]) => `<option value="${v}">${a}</option>`).join('')}</select></div>
-          <div><label>${WebDil.t("Kutu adedi")}</label><input id="hm-adet" type="text" inputmode="numeric" role="spinbutton" data-sayi-alan="0" min="1" max="99" value="1" /></div>
+      return `<div class="form-grid">
+          <div class="span-2"><label for="hm-hasta">${WebDil.t("Hasta türü")}</label><select id="hm-hasta">${Object.entries(HASTA).map(([v, a]) => `<option value="${v}">${a}</option>`).join('')}</select></div>
+          <div class="span-2"><label for="hm-adet">${WebDil.t("Kutu adedi")}</label><input id="hm-adet" type="text" inputmode="numeric" role="spinbutton" data-sayi-alan="0" min="1" max="99" value="1" /></div>
         </div>
         <div id="hm-sonuc" style="margin-top:14px"></div>`;
     },
@@ -150,7 +150,7 @@
           <div><label>${WebDil.t("Alt kategori")}</label><select name="derma_alt" ${d}><option value=""></option>${(s.derma[b.derma_ana] || []).map((a) => `<option ${b.derma_alt === a ? 'selected' : ''}>${UI.esc(a)}</option>`).join('')}</select></div>
         </div>
         <div><label>${WebDil.t("SUT / ödeme notu")}</label><textarea name="sut_notu" rows="4" ${d}>${UI.esc(b.sut_notu || '')}</textarea></div>
-        ${yazma ? `<div class="modal-actions"><button type="submit">${WebDil.t("Kaydet")}</button></div>` : `<p class="form-ipucu">${WebDil.t("Düzenleme eczacı ve yönetici içindir.")}</p>`}
+        ${yazma ? `<div class="form-actions"><button type="submit">${WebDil.t("Kaydet")}</button></div>` : `<p class="form-ipucu">${WebDil.t("Düzenleme eczacı ve yönetici içindir.")}</p>`}
       </form>`;
     }
   };
@@ -164,11 +164,11 @@
       let aramaListesi = [];
 
       container.innerHTML = `
-        <div class="card" id="kart-titck" style="margin-bottom:14px"></div>
-        <div style="display:grid;grid-template-columns:minmax(220px,300px) 1fr;gap:16px;align-items:start" id="kart-yerlesim">
+        <div class="toolbar" id="kart-titck"></div>
+        <div class="gz-izgara" id="kart-yerlesim">
           <div class="card">
-            <input id="kart-ara" placeholder="${WebDil.t("Ürün adı, barkod, etken madde…")}" autofocus />
-            <div style="margin:8px 0"><label style="font-weight:400"><input type="checkbox" id="kart-titck-ara" /> ${WebDil.t("Bütün ilaç listesinde ara")}</label></div>
+            <input id="kart-ara" aria-label="${WebDil.t("Ürün adı, barkod, etken madde…")}" placeholder="${WebDil.t("Ürün adı, barkod, etken madde…")}" autofocus />
+            <div class="toolbar"><label><input type="checkbox" id="kart-titck-ara" /> ${WebDil.t("Bütün ilaç listesinde ara")}</label></div>
             <div id="kart-liste" tabindex="0" role="region" aria-label="${WebDil.t('Ürünler')}" style="max-height:62vh;overflow:auto"></div>
           </div>
           <div id="kart-detay"><div class="card empty-state">${WebDil.t("Soldan bir ürün seçin.")}</div></div>
@@ -179,8 +179,8 @@
         document.getElementById('kart-titck').innerHTML = d.yuklu
           ? `<b>${WebDil.t("TİTCK ilaç listesi:")}</b> ${d.toplam.toLocaleString(WebDil.yerel)} ${WebDil.t("kayıt")} (${d.aktif.toLocaleString(WebDil.yerel)} ${WebDil.t("aktif")}, ${d.pasif.toLocaleString(WebDil.yerel)} ${WebDil.t("pasif")}) · ${WebDil.t("liste tarihi")} ${UI.esc(d.liste_tarihi || '-')}
              ${yazma ? ` <button class="secondary" id="titck-indir">${WebDil.t("İnternetten güncelle")}</button> <label class="dugme secondary"><input type="file" id="titck-dosya" accept=".xlsx" hidden />${WebDil.t("Dosya yükle")}</label>` : ''}`
-          : `<b>${WebDil.t("TİTCK ilaç listesi yüklü değil.")}</b> Yüklenince barkoddan ürün bilgisi, ATC kodu, eşdeğerler ve pasif ürün uyarısı çalışır.
-             ${yazma ? ` <button id="titck-indir">${WebDil.t("TİTCK’dan indir")}</button> <label class="dugme secondary"><input type="file" id="titck-dosya" accept=".xlsx" hidden />${WebDil.t("Dosya yükle (.xlsx)")}</label>` : ''}`;
+          : `<b>${WebDil.t("TİTCK ilaç listesi yüklü değil.")}</b>
+             ${yazma ? ` <button class="secondary" id="titck-indir">${WebDil.t("TİTCK’dan indir")}</button> <label class="dugme secondary"><input type="file" id="titck-dosya" accept=".xlsx" hidden />${WebDil.t("Dosya yükle (.xlsx)")}</label>` : ''}`;
         const bitti = (d2) => {
           UI.toast(`Liste güncellendi: ${d2.toplam} kayıt${d2.atc_doldurulan ? `, ${d2.atc_doldurulan} üründe ATC dolduruldu` : ''}`, 'success');
           titckDurum();
@@ -250,8 +250,8 @@
         if (!kart) return;
         hedef.innerHTML = `
           <div class="card">
-            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px">
-              <h3 style="margin:0;flex:1 1 260px">${UI.esc(kart.ilac.ad)}</h3>
+            <div class="toolbar">
+              <h3>${UI.esc(kart.ilac.ad)}</h3>
               <button class="secondary" data-islem="sepet">${WebDil.t("Sepete ekle")}</button>
               <button class="secondary" data-islem="karsilastir">${WebDil.t("Karşılaştırmaya ekle")}</button>
             </div>

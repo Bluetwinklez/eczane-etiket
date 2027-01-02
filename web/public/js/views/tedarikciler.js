@@ -117,7 +117,7 @@
           ${g.alacak ? `· Belge alacağı <b>${paraGoster(g.alacak, g.para_birimi)}</b>` : ''}</p>`).join('')}
         ${tryBakiye.avans > 0 && acikTryFaturalar.length ? `<div class="card" id="cari-avans-oneri" style="margin:8px 0 12px;padding:10px 12px;border-left:4px solid var(--btn-bg);display:flex;gap:10px;align-items:center;flex-wrap:wrap">
           <span style="flex:1"><b>${UI.tl(tryBakiye.avans)}</b> ödeme avansı ve <b>${UI.tl(acikBorc)}</b> açık borç var. Avansı vadesi en yakın açık faturalara otomatik dağıtabilirsiniz.</span>
-          <button type="button" id="cari-avans-dagit-btn">Avansı açık faturalara dağıt</button>
+          <button type="button" class="secondary" id="cari-avans-dagit-btn">Avansı açık faturalara dağıt</button>
         </div>` : ''}
         <form id="cari-form" class="form-grid">
           <div><label>İşlem</label><select name="tip"><option value="odeme">Ödeme yaptık</option><option value="fatura">Fatura geldi</option></select></div>
@@ -125,11 +125,11 @@
           <div><label>Belge No</label><input name="belge_no" /></div>
           <div><label>Tarih</label><input name="belge_tarihi" type="date" value="${bugun}" /></div>
           <div><label>Ödeme Şekli</label><select name="odeme_sekli">${Object.entries(ODEME_SEKLI).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></div>
-          <div id="cari-kasadan" style="grid-column:1/-1" hidden>
+          <div id="cari-kasadan" class="span-full" hidden>
             <label><input type="checkbox" name="kasadan" style="width:auto" aria-describedby="cari-kasadan-not" /> ${WebDil.t('Kasadan ödendi')}</label>
             <p class="form-ipucu" id="cari-kasadan-not">${WebDil.t('İşaretliyse aynı tutarda kasa çıkışı da yazılır. Bu ödemeyi Kasa Kapanışı sayfasında elle çıkış olarak girdiyseniz işareti kaldırın; yoksa para kasadan iki kez düşer. Tarihi bugün olmayan ödeme kasaya yazılmaz.')}</p>
           </div>
-          <details id="cari-tahsis" style="grid-column:1/-1">
+          <details id="cari-tahsis" class="span-full">
             <summary>Faturalara dağıt (TL)</summary>
             <p class="form-ipucu">Seçim yapmazsanız ödeme vadesi en yakın açık faturalara otomatik dağıtılır; artan tutar avans olarak kaydedilir.</p>
             ${acikTryFaturalar.length ? '<button type="button" class="secondary" id="cari-otomatik-dagit" style="margin-bottom:6px">Vade sırasıyla doldur</button>' : ''}
@@ -138,9 +138,9 @@
               <input data-fatura="${f.id}" type="text" inputmode="decimal" data-sayi-alan="2" min="0.01" max="${f.kalan}" step="0.01">
             </label>`).join('') || '<p class="form-ipucu">Dağıtılabilecek açık TL faturası yok.</p>'}
           </details>
-          <div style="align-self:end"><button type="submit">Kaydet</button></div>
+          <div class="form-actions"><button type="submit">Kaydet</button></div>
         </form>
-        <h3 style="margin-top:14px">Açık Faturalar</h3>
+        <h3>Açık Faturalar</h3>
         <table><thead><tr><th>Belge</th><th>Tarih</th><th>Vade</th><th class="num">Tutar</th><th class="num">Kalan</th></tr></thead><tbody>
           ${
             c.acik_faturalar.length
@@ -154,7 +154,7 @@
                   .join('')
               : '<tr><td colspan="5" class="empty-state">Açık fatura yok</td></tr>'
           }</tbody></table>
-        <h3 style="margin-top:14px">Hareketler</h3>
+        <h3>Hareketler</h3>
         <table><thead><tr><th>Tarih</th><th>İşlem</th><th>Belge</th><th class="num">Tutar</th><th>Kaydeden</th>${admin ? '<th></th>' : ''}</tr></thead><tbody>
           ${
             c.hareketler.length
@@ -421,6 +421,16 @@
       const qSorgu = sorgu?.get?.('q') || '';
       if (vadeSorgu || qSorgu) history.replaceState(null, '', '#tedarikciler');
       container.innerHTML = `
+        <div class="toolbar">
+          <input id="tedarikci-ara" placeholder="Tedarikçi ara..." value="${UI.esc(qSorgu)}" />
+          ${yonetici ? '<div class="sayfa-ustu-eylem"><button id="yeni-tedarikci-btn">Yeni tedarikçi</button></div>' : ''}
+        </div>
+        <div class="card">
+          <table class="ek-tablo">
+            <thead><tr><th>Firma Adı</th><th>Yetkili</th><th>Telefon</th><th>E-posta</th><th>Ödeme şekli</th><th></th></tr></thead>
+            <tbody id="tedarikci-tbody"></tbody>
+          </table>
+        </div>
         ${yonetici ? `<div id="borcsuz-kart"></div><div class="card" id="vade-kart">
           <div class="kart-bas"><h3>Ödemeler ve Vadeler</h3></div>
           <div class="toolbar">
@@ -433,16 +443,6 @@
           </div>
           <div id="vade-sonuc" aria-live="polite"></div>
         </div>` : ''}
-        <div class="toolbar">
-          <input id="tedarikci-ara" placeholder="Tedarikçi ara..." value="${UI.esc(qSorgu)}" style="max-width:320px" />
-          ${yonetici ? '<div class="sayfa-ustu-eylem"><button id="yeni-tedarikci-btn">Yeni tedarikçi</button></div>' : ''}
-        </div>
-        <div class="card">
-          <table class="ek-tablo">
-            <thead><tr><th>Firma Adı</th><th>Yetkili</th><th>Telefon</th><th>E-posta</th><th>Ödeme şekli</th><th></th></tr></thead>
-            <tbody id="tedarikci-tbody"></tbody>
-          </table>
-        </div>
       `;
 
       const yenile = async (q) => {

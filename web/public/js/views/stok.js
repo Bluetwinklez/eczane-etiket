@@ -1,3 +1,4 @@
+/* global SayfaIsleri */
 (function () {
   function yazmaYetkisiVar(ctx) {
     return ctx.user.rol === 'admin' || ctx.user.rol === 'eczaci';
@@ -5,7 +6,7 @@
 
   function uyariTablosu(baslik, rows, toplam) {
     if (!rows.length) {
-      return `<div class="card"><h3>${baslik}</h3><div class="empty-state">Uyarı bulunmuyor</div></div>`;
+      return '';
     }
     const satirlar = rows
       .map(
@@ -32,12 +33,11 @@
     async render(container, ctx) {
       const formHtml = yazmaYetkisiVar(ctx)
         ? `
-        <div class="card">
-          <h3>Stok Hareketi Ekle</h3>
+        <section class="form-panel" id="stok-panel" data-baslik="Yeni stok hareketi" hidden>
           <form id="stok-form">
             <div><label for="stok-karekod">Karekod Okut <span style="color:var(--text-muted);font-weight:400">(ürün, parti ve SKT otomatik dolar)</span></label><input id="stok-karekod" placeholder="Karekodu okutun ve Enter'a basın" /></div>
             <div class="form-grid">
-              <div>
+              <div class="span-full">
                 <label>İlaç</label>
                 ${window.UrunSecici.html({ name: 'ilac_id' })}
               </div>
@@ -49,19 +49,19 @@
                 </select>
               </div>
               <div><label for="stok-adet">Adet</label><input id="stok-adet" name="adet" type="text" inputmode="numeric" role="spinbutton" data-sayi-alan="0" min="1" required /></div>
-              <div><label for="stok-aciklama">Açıklama</label><input id="stok-aciklama" name="aciklama" placeholder="örn. Tedarikçi sevkiyatı" /></div>
+              <div class="span-full"><label for="stok-aciklama">Açıklama</label><input id="stok-aciklama" name="aciklama" placeholder="örn. Tedarikçi sevkiyatı" /></div>
               <div class="giris-alani"><label for="stok-parti">Parti / Lot No</label><input id="stok-parti" name="parti_no" placeholder="örn. LOT2026A" /></div>
               <div class="giris-alani"><label for="stok-skt">Son Kullanma Tarihi</label><input id="stok-skt" name="skt" type="date" /></div>
             </div>
             <p class="form-ipucu giris-alani">Çıkışlarda stok, SKT'si en yakın partiden düşülür (FEFO).</p>
-            <button type="submit">Kaydet</button>
+            <div class="form-actions"><button type="submit">Kaydet</button></div>
           </form>
-        </div>
+        </section>
       `
         : '';
 
       container.innerHTML = `
-        ${formHtml}
+        ${formHtml ? `<div class="sayfa-ustu-eylem"><button type="button" data-form-ac="stok-panel">Yeni stok hareketi</button></div>` : ''}
         <div class="toolbar">
           <input type="search" id="stok-ara" aria-label="Stok uyarılarında ara" placeholder="Ürün veya barkod ara">
           <select id="stok-sirala" aria-label="Uyarı sıralaması">
@@ -72,8 +72,16 @@
         </div>
         <div id="stok-uyarilar"></div>
         <button type="button" class="secondary" id="stok-devam" disabled>Daha fazla göster</button>
+        ${formHtml}
       `;
 
+      const ustMenu = SayfaIsleri.ustEylem?.(container) || container;
+      const yeni = ustMenu.querySelector('[data-form-ac="stok-panel"]');
+      const panel = container.querySelector('#stok-panel');
+      if (panel) {
+        panel.addEventListener('form-panel:acildi', () => yeni?.classList.add('secondary'));
+        panel.addEventListener('form-panel:kapandi', () => yeni?.classList.remove('secondary'));
+      }
       let offset = 0;
       let surum = '';
       let istek = 0;
@@ -100,9 +108,10 @@
           } : veri;
           const { toplam } = veri;
           container.querySelector('#stok-uyarilar').innerHTML = uyariTablosu('Kritik Stok Uyarıları', uyarilar.kritik_stok, toplam.kritik_stok) +
-            uyariTablosu('Son Kullanma Tarihi Uyarıları', uyarilar.skt_yaklasan, toplam.skt_yaklasan);
+            uyariTablosu('Son Kullanma Tarihi Uyarıları', uyarilar.skt_yaklasan, toplam.skt_yaklasan) || '<p class="empty-state">Uyarı bulunmuyor</p>';
           offset = (devam ? baslangic : 0) + 100;
           ileri.disabled = offset >= Math.max(toplam.kritik_stok, toplam.skt_yaklasan);
+          ileri.hidden = !toplam.kritik_stok && !toplam.skt_yaklasan;
         } catch (err) {
           if (no !== istek || !ileri.isConnected) return;
           UI.toast(err.message, 'error');
@@ -169,6 +178,7 @@
               skt: fd.get('tip') === 'giris' ? fd.get('skt') || null : undefined
             }))) return;
             UI.toast('Stok hareketi kaydedildi', 'success');
+            window.FormPanel?.kapat(stokForm);
             view.render(container, ctx);
           } catch (err) {
             UI.toast(err.message, 'error');

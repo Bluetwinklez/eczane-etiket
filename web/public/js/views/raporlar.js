@@ -462,7 +462,7 @@
                 ${Object.entries(RAPORLAR).map(([key, r]) => `<option value="${key}"${key === ilkTip ? ' selected' : ''}>${r.baslik}</option>`).join('')}
               </select>
             </div>
-            <div class="form-grid" id="rapor-filtreler" style="margin:0"></div>
+            <div class="form-actions" id="rapor-filtreler"></div>
             <div class="spacer"></div>
             <button id="rapor-goruntule">${WebDil.t("Görüntüle")}</button>
             <a id="rapor-csv" class="dugme secondary" download>${WebDil.t("CSV İndir")}</a>
@@ -478,8 +478,8 @@
             </div>
           </div>
           <div id="rapor-alis-ozeti" hidden></div>
-          <p id="rapor-aciklama" class="form-ipucu" hidden style="margin:6px 0 10px"></p>
-          <p id="rapor-aralik" class="form-ipucu" hidden style="margin:6px 0 10px"></p>
+          <p id="rapor-aciklama" class="form-ipucu" hidden></p>
+          <p id="rapor-aralik" class="form-ipucu" hidden></p>
           <table id="rapor-tablo">
             <thead id="rapor-thead"></thead>
             <tbody id="rapor-tbody"></tbody>

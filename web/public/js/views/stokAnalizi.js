@@ -136,10 +136,10 @@
 
   function kart(ad, deger, alt, suz) {
     const secili = suz != null && durum.suzgec === suz && durum.sekme === 'urun';
-    const govde = `<small class="form-ipucu">${ad}</small><h2 style="margin:4px 0 0">${deger}</h2>${alt ? `<small class="form-ipucu">${alt}</small>` : ''}`;
+    const govde = `<div class="label">${ad}</div><div class="value">${deger}</div>${alt ? `<small class="form-ipucu">${alt}</small>` : ''}`;
     return suz == null
-      ? `<div class="card" style="margin:0;padding:14px">${govde}</div>`
-      : `<button type="button" class="card secondary" data-suz="${suz}" aria-pressed="${secili}" style="margin:0;padding:14px;text-align:left;border-radius:var(--radius-lg);font-weight:400${secili ? ';outline:2px solid var(--primary)' : ''}">${govde}</button>`;
+      ? `<div class="stat-tile">${govde}</div>`
+      : `<button type="button" class="stat-tile secondary${secili ? ' active' : ''}" data-suz="${suz}" aria-pressed="${secili}">${govde}</button>`;
   }
 
   function urunTablosu(kok) {
@@ -147,8 +147,8 @@
     const sira = durum.siralar.urun;
     const baslik = (k, e) => `<th><button type="button" class="fa-sirala" data-sira="${k}" aria-pressed="${sira === k}">${e}${sira === k ? ' ▼' : ''}</button></th>`;
     kok.querySelector('#sa-icerik').innerHTML = `
-      <div class="toolbar" style="margin:0 0 10px;flex-wrap:wrap">
-        ${SUZGECLER.map(([k, e]) => `<button type="button" class="${durum.suzgec === k ? '' : 'secondary'}" data-suz="${k}" aria-pressed="${durum.suzgec === k}">${e}</button>`).join('')}
+      <div class="toolbar">
+        ${SUZGECLER.map(([k, e]) => `<button type="button" class="secondary${durum.suzgec === k ? ' active' : ''}" data-suz="${k}" aria-pressed="${durum.suzgec === k}">${e}</button>`).join('')}
         ${d.siparis_idleri.length ? '<button type="button" class="secondary" id="sa-siparis" title="Satış hızına göre bu listedeki ürünlerden taslak sipariş">Sipariş önerisi</button>' : ''}
       </div>
       ${
@@ -185,7 +185,7 @@
 
   // Kategori ve tedarikci (urunun en son alindigi depo) bazinda toplamlar
   function grupTablosu(kok) {
-    const tablo = (baslik, liste, ad) => `<h4 style="margin:4px 0 6px">${baslik}</h4>
+    const tablo = (baslik, liste, ad) => `<h4>${baslik}</h4>
       <div class="tablo-kaydir"><table><thead><tr><th>${ad}</th><th>Ürün</th><th>Satış (${d.ozet.gun} gün)</th><th>Ciro</th><th>Brüt kâr</th><th>Stok değeri</th><th>Satmayan</th><th>Bitecek</th><th>SKT riski</th></tr></thead><tbody>
       ${liste
         .map(
@@ -194,23 +194,32 @@
         )
         .join('')}</tbody></table></div>`;
     kok.querySelector('#sa-icerik').innerHTML = `${tablo('Kategoriye göre', d.kategoriler, 'Kategori')}
-      <div style="height:14px"></div>${tablo('Tedarikçiye göre', d.tedarikciler, 'Tedarikçi')}
+      ${tablo('Tedarikçiye göre', d.tedarikciler, 'Tedarikçi')}
       <p class="form-ipucu">Tedarikçi: ürünün bu şubede en son mal kabulle alındığı depo. Alım kaydı olmayan ürünler ayrı satırda.</p>`;
   }
 
   function ciz(kok) {
     const o = d.ozet;
-    kok.querySelector('#sa-kartlar').innerHTML = [
+    const kartlar = kok.querySelector('#sa-kartlar');
+    const acik = kartlar.querySelector?.('details')?.open;
+    const ana = [
       kart('Stok değeri (alış)', UI.tl(o.stok_degeri), `${o.urun} ürün`),
       kart(`Ciro · ${o.gun} gün`, UI.tl(o.ciro), `Brüt kâr ${UI.tl(o.kar)}${o.maliyeti_eksik ? ` · ${o.maliyeti_eksik} ürünün maliyeti eksik` : ''}`),
-      kart('Çok satan', o.cok_satan, `İlk 10 ürün cironun ${UI.yuzde(o.ilk10_pay)}'i`, 'cok_satan'),
       kart('Bitecek / tükenen', o.bitecek, `${d.esikler.bitecek} günden az yetenler`, 'bitecek'),
       kart('Satmayan', o.satmayan, `Bağlı para ${UI.tl(o.satmayan_deger)}`, 'satmayan'),
+      kart('SKT riski', o.skt_riskli, `Riskli tutar ${UI.tl(o.skt_risk_deger)}`, 'skt_riskli')
+    ].join('');
+    const diger = [
+      kart('Çok satan', o.cok_satan, `İlk 10 ürün cironun ${UI.yuzde(o.ilk10_pay)}'i`, 'cok_satan'),
       kart('Yavaş giden', o.yavas, `${d.esikler.yavas} günden uzun yetenler`, 'yavas'),
-      kart('SKT riski', o.skt_riskli, `Riskli tutar ${UI.tl(o.skt_risk_deger)}`, 'skt_riskli'),
       kart('Miadı geçmiş', o.miadi_gecmis, 'Satıştan çekilmeli', 'miadi_gecmis'),
       kart('Geçen yıl daha çok', o.gecen_yil_yuksek, `Geçen yıl bu dönemde ${o.gecen_yil_satilan} kutu`, 'gecen_yil_yuksek')
     ].join('');
+    kartlar.innerHTML = `<div class="stat-row">${ana}</div>
+      <details class="yardim" ${acik ? 'open' : ''}>
+        <summary>Diğer göstergeler${o.miadi_gecmis ? ` · <span class="badge danger">Miadı geçmiş: ${o.miadi_gecmis} · Satıştan çekilmeli</span>` : ''}</summary>
+        <div class="stat-row">${diger}</div>
+      </details>`;
     kok.querySelectorAll('[data-sekme]').forEach((b) => {
       const s = b.dataset.sekme === durum.sekme;
       b.className = s ? '' : 'secondary';
@@ -275,25 +284,23 @@
       const aramalar = durum.aramalar;
       SayfaIsleri.taslak(container, () => Object.values(aramalar).some(Boolean));
       container.innerHTML = `
-        <div class="card">
-          <div class="toolbar" style="margin:0;flex-wrap:wrap">
-            <label for="sa-gun" style="margin:0">Dönem</label>
-            <select id="sa-gun" style="width:auto">${[30, 60, 90, 180, 365].map((g) => `<option value="${g}">Son ${g} gün</option>`).join('')}</select>
-            <button type="button" data-sekme="urun">Ürünler</button>
-            <button type="button" class="secondary" data-sekme="skt">SKT takibi</button>
-            <button type="button" class="secondary" data-sekme="grup">Kategori / Tedarikçi</button>
-            <span style="flex:1"></span>
-            <a class="dugme secondary" id="sa-excel" href="/api/stok-analizi/excel?gun=30" download>Excel'e aktar</a>
-          </div>
-          <p class="form-ipucu" style="margin:8px 0 0">Satış hızı seçilen dönemin net satışından (stoğa alınan iadeler düşülür) hesaplanır. "Kaç gün yeter" ve SKT tahminleri geçmiş hıza dayanır; kesin değildir.</p>
-        </div>
-        <div id="sa-kartlar" class="kpi-satir" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(165px,1fr));gap:8px;margin-bottom:12px"></div>
+        <div id="sa-kartlar"></div>
         <div class="toolbar">
-          <input type="search" id="sa-ara" placeholder="Ürün ya da barkod ara" aria-label="Listede ara" style="flex:1;min-width:180px">
+          <label for="sa-gun">Dönem</label>
+          <select id="sa-gun">${[30, 60, 90, 180, 365].map((g) => `<option value="${g}">Son ${g} gün</option>`).join('')}</select>
+          <button type="button" data-sekme="urun">Ürünler</button>
+          <button type="button" class="secondary" data-sekme="skt">SKT takibi</button>
+          <button type="button" class="secondary" data-sekme="grup">Kategori / Tedarikçi</button>
+          <span class="spacer"></span>
+          <a class="dugme secondary" id="sa-excel" href="/api/stok-analizi/excel?gun=30" download>Excel'e aktar</a>
+          <input type="search" id="sa-ara" placeholder="Ürün ya da barkod ara" aria-label="Listede ara" class="arama-genis">
           <select id="sa-sirala" aria-label="Sıralama" hidden>
             <option value="">Varsayılan sıralama</option><option value="ad">Ad (A–Z)</option><option value="ad_ters">Ad (Z–A)</option>
           </select>
         </div>
+        <details class="yardim"><summary>Nasıl kullanılır?</summary>
+          <p class="form-ipucu">Satış hızı seçilen dönemin net satışından (stoğa alınan iadeler düşülür) hesaplanır. "Kaç gün yeter" ve SKT tahminleri geçmiş hıza dayanır; kesin değildir.</p>
+        </details>
         <div class="card" id="sa-icerik"></div>
         <div class="toolbar"><span id="sa-sayi" role="status"></span>
           <button class="secondary" id="sa-devam" type="button" disabled>Daha fazla göster</button>

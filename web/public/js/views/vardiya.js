@@ -1,3 +1,4 @@
+/* global SayfaIsleri */
 (function () {
   const GUNLER = ['Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz'];
   const HAZIR = [
@@ -33,7 +34,7 @@
       <form id="vardiya-form" class="form-grid">
         <div><label>Başlangıç</label><input name="baslangic" type="time" value="${mevcut && mevcut.baslangic ? mevcut.baslangic : '08:30'}" /></div>
         <div><label>Bitiş</label><input name="bitis" type="time" value="${mevcut && mevcut.bitis ? mevcut.bitis : '17:00'}" /></div>
-        <div style="grid-column:1/-1"><label>Not</label><input name="notlar" value="${UI.esc((mevcut && mevcut.notlar) || '')}" /></div>
+        <div class="span-full"><label>Not</label><input name="notlar" value="${UI.esc((mevcut && mevcut.notlar) || '')}" /></div>
       </form>
       <p class="form-ipucu">Bitiş başlangıçtan önceyse gece yarısını geçen vardiya sayılır (nöbet).</p>
       <div class="modal-actions">
@@ -79,6 +80,7 @@
       const bul = (kid, tarih) => veri.vardiyalar.find((v) => v.kullanici_id === kid && v.tarih === tarih);
 
       container.innerHTML = `
+        <div class="sayfa-ustu-eylem"><button type="button" data-form-ac="vardiya-not-panel">Yeni devir notu</button></div>
         <div class="toolbar">
           <button class="secondary" id="hafta-onceki">◀</button>
           <b>${UI.tarih(veri.gunler[0])} – ${UI.tarih(veri.gunler[6])}</b>
@@ -103,10 +105,6 @@
         </div>
         <div class="card">
           <h3>Vardiya Devir Notları</h3>
-          <form id="not-form" class="toolbar" style="margin:0 0 10px">
-            <input name="metin" class="arama-genis" placeholder="Sonraki vardiyaya not" aria-label="Sonraki vardiyaya not" />
-            <button type="submit">Ekle</button>
-          </form>
           <ul class="devir-notlari">${
             notlar.length
               ? notlar
@@ -118,7 +116,14 @@
               : '<li class="empty-state">Not yok</li>'
           }</ul>
         </div>
+        <section class="form-panel" id="vardiya-not-panel" data-baslik="Yeni devir notu" hidden>
+          <form id="not-form" class="form-grid">
+            <input name="metin" class="span-full" placeholder="Sonraki vardiyaya not" aria-label="Sonraki vardiyaya not" />
+            <div class="form-actions"><button type="submit">Ekle</button></div>
+          </form>
+        </section>
       `;
+      SayfaIsleri.ustEylem?.(container);
 
       const yenile = () => view.render(container, ctx);
       document.getElementById('hafta-onceki').addEventListener('click', () => { hafta = gunEkle(hafta, -7); yenile(); });
@@ -145,6 +150,7 @@
         e.preventDefault();
         try {
           await Api.post('/api/vardiyalar/notlar', { metin: e.target.metin.value });
+          window.FormPanel?.kapat(e.target);
           yenile();
         } catch (err) {
           UI.toast(err.message, 'error');

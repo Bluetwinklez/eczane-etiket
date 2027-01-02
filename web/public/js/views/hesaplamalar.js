@@ -14,7 +14,7 @@
       id: 'doz',
       baslik: 'Kiloya göre doz (çocuk şurubu)',
       form: () => `
-        <div style="grid-column:1/-1"><label for="hs-doz-ayar">Hazır ayar</label><select id="hs-doz-ayar" name="ayar">${Object.entries(Hesap.ON_AYARLAR).map(([k, v]) => `<option value="${k}">${UI.esc(v.ad)}</option>`).join('')}<option value="">Elle gir</option></select></div>
+        <div class="span-full"><label for="hs-doz-ayar">Hazır ayar</label><select id="hs-doz-ayar" name="ayar">${Object.entries(Hesap.ON_AYARLAR).map(([k, v]) => `<option value="${k}">${UI.esc(v.ad)}</option>`).join('')}<option value="">Elle gir</option></select></div>
         <div><label for="hs-doz-kilo">Kilo (kg)</label><input id="hs-doz-kilo" name="kilo" type="text" inputmode="decimal" data-sayi-alan="3" data-kesin step="0.1" min="0" value="15" /></div>
         <div><label for="hs-doz-min">Tek doz (mg/kg) en az</label><input id="hs-doz-min" name="minMgKg" type="text" inputmode="decimal" data-sayi-alan="4" data-kesin step="0.1" /></div>
         <div><label for="hs-doz-max">Tek doz (mg/kg) en çok</label><input id="hs-doz-max" name="maxMgKg" type="text" inputmode="decimal" data-sayi-alan="4" data-kesin step="0.1" /></div>
@@ -50,7 +50,7 @@
       form: () => `
         <div><label for="hs-kutu-icerik">Kutudaki miktar (tablet / ml)</label><input id="hs-kutu-icerik" name="kutuIcerik" type="text" inputmode="decimal" data-sayi-alan="2" value="28" /></div>
         <div><label for="hs-kutu-adedi">Kutu adedi</label><input id="hs-kutu-adedi" name="kutuAdedi" type="text" inputmode="numeric" role="spinbutton" data-sayi-alan="0" value="1" min="1" /></div>
-        <div><label for="hs-kutu-kullanim">Kullanım</label><input id="hs-kutu-kullanim" name="kullanim" value="2x1" placeholder="2x1, 3x5, günde 2 kez 1" /></div>
+        <div><label for="hs-kutu-kullanim">Kullanım</label><input id="hs-kutu-kullanim" name="kullanim" value="2x1" placeholder="2x1, günde 2" /></div>
         <div><label for="hs-kutu-baslangic">Başlangıç</label><input id="hs-kutu-baslangic" name="baslangic" type="date" value="${UI.bugun()}" /></div>`,
       hesapla(form) {
         const r = Hesap.kutuBitis({ kutuIcerik: sayi(form, 'kutuIcerik'), kutuAdedi: sayi(form, 'kutuAdedi'), kullanim: form.kullanim.value, baslangic: form.baslangic.value || undefined });
@@ -125,9 +125,9 @@
   const view = {
     async render(container) {
       container.innerHTML = `
-        <p class="form-ipucu" style="margin-top:0">Hesaplar yardımcıdır. Doz kararında ilacın KÜB'ü ve hekim/eczacı değerlendirmesi esastır; hazır ayarlardaki değerleri kendi kaynağınıza göre değiştirebilirsiniz.</p>
-        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:16px">
-          ${KARTLAR.map((k) => `<div class="card"><h3 style="margin-top:0">${k.baslik}</h3><form data-kart="${k.id}"><div class="form-grid">${k.form()}</div></form><div class="hesap-sonuc" data-sonuc="${k.id}" style="margin-top:10px"></div></div>`).join('')}
+        <p class="form-ipucu">Hesaplar yardımcıdır. Doz kararında ilacın KÜB'ü ve hekim/eczacı değerlendirmesi esastır; hazır ayarlardaki değerleri kendi kaynağınıza göre değiştirebilirsiniz.</p>
+        <div class="hesap-izgara">
+          ${KARTLAR.map((k) => `<div class="card"><h3>${k.baslik}</h3><form data-kart="${k.id}"><div class="form-grid">${k.form()}</div></form><div class="hesap-sonuc" data-sonuc="${k.id}"></div></div>`).join('')}
         </div>`;
       for (const k of KARTLAR) {
         const form = container.querySelector(`form[data-kart="${k.id}"]`);

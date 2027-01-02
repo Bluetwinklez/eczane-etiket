@@ -1,0 +1,175 @@
+/* Yan form paneli */
+.form-panel {
+  position: fixed;
+  top: var(--ez-nav-yukseklik, 90px);
+  right: 0;
+  bottom: 0;
+  width: 480px;
+  max-width: 92vw;
+  box-sizing: border-box;
+  background: var(--ez-surface);
+  color: var(--ez-text);
+  border-left: 1px solid var(--ez-border);
+  box-shadow: -8px 0 24px rgba(11, 14, 20, 0.12);
+  z-index: 45;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0 20px 16px;
+  animation: form-panel-giris 140ms ease-out;
+}
+
+.form-panel.genis {
+  width: 760px;
+}
+
+.form-panel[hidden],
+.form-panel-ortu[hidden] {
+  display: none !important;
+}
+
+.form-panel-bas {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 -20px 16px;
+  padding: 16px 20px;
+  background: var(--ez-surface);
+  border-bottom: 1px solid var(--ez-border);
+}
+
+.form-panel-bas h3 {
+  margin: 0;
+  color: var(--ez-text);
+}
+
+.form-panel-kapat {
+  flex: 0 0 auto;
+  min-width: 34px;
+  min-height: 34px;
+  padding: 0 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 20px;
+  line-height: 1;
+  color: var(--ez-muted);
+  border: 1px solid var(--ez-border);
+  background: var(--ez-surface);
+}
+
+.form-panel-kapat:hover {
+  color: var(--ez-text);
+}
+
+.form-panel-kapat:focus-visible {
+  outline: 2px solid var(--ez-accent-fg);
+  outline-offset: 2px;
+  color: var(--ez-text);
+}
+
+.form-panel .card {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.form-panel-ortu {
+  position: fixed;
+  inset: 0;
+  background: rgba(11, 14, 20, 0.45);
+  z-index: 44;
+  animation: form-panel-ortu-giris 140ms ease-out;
+}
+
+@keyframes form-panel-giris {
+  from {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes form-panel-ortu-giris {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@media (max-width: 699.98px) {
+  .form-panel {
+    inset: 0;
+    width: 100%;
+    max-width: 100%;
+    border-left: 0;
+    box-shadow: none;
+    z-index: 60;
+    padding-left: calc(20px + env(safe-area-inset-left, 0px));
+    padding-right: calc(20px + env(safe-area-inset-right, 0px));
+  }
+
+  .form-panel-bas {
+    margin-left: calc(-20px - env(safe-area-inset-left, 0px));
+    margin-right: calc(-20px - env(safe-area-inset-right, 0px));
+    padding-top: calc(16px + env(safe-area-inset-top, 0px));
+    padding-left: calc(20px + env(safe-area-inset-left, 0px));
+    padding-right: calc(20px + env(safe-area-inset-right, 0px));
+  }
+
+  .form-panel-kapat {
+    min-width: 44px;
+    min-height: 44px;
+    width: 44px;
+    height: 44px;
+  }
+
+  .form-panel-ortu {
+    z-index: 59;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .form-panel,
+  .form-panel-ortu {
+    animation: none;
+  }
+}
+
+@media print {
+  .form-panel,
+  .form-panel-ortu {
+    display: none !important;
+  }
+}
+
+/* Geniş ekranda açık panel listeyi ve başlık düğmelerini kapatmaz; .genis 1500px altında üstte açılır. */
+@media screen and (min-width: 1100px) {
+  body:has(#content .form-panel:not(.genis):not([hidden])) :is(.topbar.sayfa-ust, #content) { margin-right: 480px !important; }
+}
+@media screen and (min-width: 1500px) {
+  body:has(#content .form-panel.genis:not([hidden])) :is(.topbar.sayfa-ust, #content) { margin-right: 760px !important; }
+}
+/* Geniş panel sayfanın üstünde açıkken başlık düğmeleri panelin kapat düğmesini örtmez. */
+@media screen and (max-width: 1499.98px) {
+  body:has(#content .form-panel.genis:not([hidden])) .topbar.sayfa-ust { pointer-events: none; }
+  body:has(#content .form-panel.genis:not([hidden])) .topbar.sayfa-ust .sayfa-eylemler { visibility: hidden; }
+}
+@media screen and (max-width: 1099.98px) {
+  body:has(#content .form-panel:not([hidden])) .topbar.sayfa-ust { pointer-events: none; }
+  body:has(#content .form-panel:not([hidden])) .topbar.sayfa-ust .sayfa-eylemler { visibility: hidden; }
+}
+/* Panelde her alan ve metin arasında aynı boşluk kalır. */
+.form-panel form > * + *, .form-panel .card > * + * { margin-top: 12px; }
+.form-panel form > .form-actions { margin-top: 16px; }
+.form-panel > :is(div, form, table, details, p) + :is(div, form, table, details, p) { margin-top: 12px; }
+@media (max-width: 800px) { .form-panel { padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px)); } }

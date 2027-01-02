@@ -35,7 +35,10 @@ test('arama kutularının ipucu ve seçenek yazıları 1366 pikselde tam görün
   };
   for (const [ekran, kutu] of Object.entries(ekranlar)) {
     await page.goto(`${eczam.base}/#${ekran}`);
-    await expect(page.locator(kutu).first(), ekran).toBeVisible();
+    const alan = page.locator(kutu).first();
+    const panel = await alan.evaluate((el) => el.closest('.form-panel[hidden]')?.id);
+    if (panel) await page.locator(`[data-form-ac="${panel}"]`).click();
+    await expect(alan, ekran).toBeVisible();
     await page.evaluate(() => document.fonts.ready);
     const kesilen = await page.evaluate(() => {
       const c = document.createElement('canvas').getContext('2d');

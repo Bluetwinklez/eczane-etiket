@@ -9,25 +9,25 @@
       container.innerHTML = `
         <p>Tarihler tahminidir. Hatırlatma yalnız sizin onayınızla hazırlanır; otomatik gönderilmez.</p>
         <p id="hat-kapsam-bilgi" class="form-ipucu"></p>
-        <div id="hat-ozet" role="group" class="stat-row" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr))" aria-label="Takvim özeti"></div>
-        <div role="region" aria-label="Yedi günlük ilaç takvimi" tabindex="0" style="overflow-x:auto;margin-bottom:16px">
-          <div id="hat-hafta" style="display:grid;grid-template-columns:repeat(7,minmax(100px,1fr));gap:8px"></div>
+        <div id="hat-ozet" role="group" class="stat-row" aria-label="Takvim özeti"></div>
+        <div role="region" aria-label="Yedi günlük ilaç takvimi" tabindex="0" class="tablo-kaydir">
+          <div id="hat-hafta" class="toolbar"></div>
         </div>
-        <div class="toolbar" style="flex-wrap:wrap">
-          <label for="hat-kapsam">Hasta kapsamı</label><select id="hat-kapsam" data-sayfa-gecisi style="width:auto;max-width:100%"><option value="duzenli">Düzenli hastalar</option><option value="tumu">Bütün tahminler</option></select>
-          <label for="hat-tarih">Bitiş günü</label><input id="hat-tarih" type="date" style="width:auto;max-width:100%">
+        <div class="toolbar">
+          <label for="hat-kapsam">Hasta kapsamı</label><select id="hat-kapsam" data-sayfa-gecisi><option value="duzenli">Düzenli hastalar</option><option value="tumu">Bütün tahminler</option></select>
+          <label for="hat-tarih">Bitiş günü</label><input id="hat-tarih" type="date">
           <button id="hat-tumu" class="secondary">Tüm günler</button>
-          <label for="hat-durum">Durum</label><select id="hat-durum" style="width:auto;max-width:100%"><option value="">Tümü</option><option value="gelmedi">Gelmedi</option><option value="stoksuz">Stokta olmayan</option></select>
+          <label for="hat-durum">Durum</label><select id="hat-durum"><option value="">Tümü</option><option value="gelmedi">Gelmedi</option><option value="stoksuz">Stokta olmayan</option></select>
           <button id="hat-yenile" class="secondary">Yenile</button>
         </div>
-        <p class="form-ipucu">Gelmedi: tahmini bitişi 7 günden fazla geçmiş ve aynı ilacı yeniden almamış hasta. Alış aralığı için en az 3 ayrı alım günü gerekir. Rapor bitişi, bu şubede aynı ilaç adıyla kaydedilmiş rapordan alınır.</p>
         <p id="hat-sonuc" role="status"></p>
-        <div class="card" role="region" aria-label="İlaç bitiş listesi" tabindex="0" style="overflow-x:auto;max-width:100%">
-          <table style="min-width:1000px"><caption>Kronik ilaç takvimi — bitiş tarihine göre</caption>
+        <div class="card tablo-kaydir" role="region" aria-label="İlaç bitiş listesi" tabindex="0">
+          <table><caption>Kronik ilaç takvimi — bitiş tarihine göre</caption>
             <thead><tr><th scope="col">Hasta</th><th scope="col">İlaç</th><th scope="col">Tahmini bitiş</th><th scope="col">Tahmin yöntemi</th><th scope="col">Stok</th><th scope="col">Rapor bitişi</th><th scope="col">Durum</th><th scope="col">İşlemler</th></tr></thead>
             <tbody id="hat-tbody"></tbody>
           </table>
-        </div>`;
+        </div>
+        <details class="yardim"><summary>Nasıl kullanılır?</summary><p class="form-ipucu">Gelmedi: tahmini bitişi 7 günden fazla geçmiş ve aynı ilacı yeniden almamış hasta. Alış aralığı için en az 3 ayrı alım günü gerekir. Rapor bitişi, bu şubede aynı ilaç adıyla kaydedilmiş rapordan alınır.</p></details>`;
       const bul = (s) => container.querySelector(s);
       const tarih = bul('#hat-tarih');
       const durum = bul('#hat-durum');
@@ -97,7 +97,7 @@
           tr.appendChild(islemler);
           tbody.appendChild(tr);
         }
-        if (!liste.length) tbody.innerHTML = '<tr><td colspan="8">Bu seçimde takip kaydı yok.</td></tr>';
+        if (!liste.length) tbody.innerHTML = '<tr><td colspan="8" class="empty-state">Bu seçimde takip kaydı yok.</td></tr>';
         for (const btn of bul('#hat-hafta').querySelectorAll('button')) btn.setAttribute('aria-pressed', String(btn.dataset.tarih === tarih.value));
       }
 

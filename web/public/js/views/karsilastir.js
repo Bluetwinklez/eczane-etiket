@@ -31,7 +31,8 @@
         const idler = EczamSecim.karsilastirmaListesi();
         const hedef = document.getElementById('kr-tablo');
         if (idler.length < 2) {
-          hedef.innerHTML = `<div class="card empty-state">Karşılaştırmak için en az 2 ürün ekleyin (${idler.length}/4). İlaç kartında, eşdeğerlerde veya kategori gezgininde “Karşılaştır” düğmesini de kullanabilirsiniz.</div>`;
+          hedef.innerHTML = `<div class="card empty-state">Karşılaştırmak için en az 2 ürün ekleyin (${idler.length}/4).</div>
+            <details class="yardim"><summary>Nasıl kullanılır?</summary><p>İlaç kartında, eşdeğerlerde veya kategori gezgininde “Karşılaştır” düğmesini de kullanabilirsiniz.</p></details>`;
           return;
         }
         try {
@@ -42,10 +43,10 @@
             if (s[2] === 'tl') return v == null ? '-' : UI.tl(v);
             return v == null || v === '' ? '-' : UI.esc(String(v));
           };
-          hedef.innerHTML = `<div class="card" style="overflow:auto"><table>
+          hedef.innerHTML = `<div class="card tablo-kaydir"><table>
             <thead><tr><th></th>${u.map((r) => `<th>${UI.esc(r.ad)}${r.en_ucuz ? ' <span class="badge ok">en uygun</span>' : ''}<br>
               <button class="secondary" data-kart="${r.id}">Kart</button> <button class="secondary" data-sepet="${r.id}">Sepete</button> <button class="secondary" data-cikar="${r.id}">Çıkar</button></th>`).join('')}</tr></thead>
-            <tbody>${SATIRLAR.map((s) => `<tr><td style="color:var(--text-muted)">${s[1]}</td>${u.map((r) => `<td>${hucre(r, s)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+            <tbody>${SATIRLAR.map((s) => `<tr><th scope="row">${s[1]}</th>${u.map((r) => `<td>${hucre(r, s)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
         } catch (err) {
           hedef.innerHTML = `<div class="card empty-state">${UI.esc(err.message)}</div>`;
         }
@@ -64,7 +65,7 @@
             const { satirlar } = await Api.get('/api/ilaclar/ara?' + new URLSearchParams({ q, limit: 8 }));
             if (!kutu.isConnected || ara.value.trim() !== q) return;
             kutu.innerHTML = satirlar.length
-              ? satirlar.map((x) => `<div class="satir" data-ekle="${x.id}" style="cursor:pointer;padding:6px 2px">${UI.esc(x.ad)} <small style="color:var(--text-muted)">${UI.tl(x.satis_fiyati)} · stok ${x.stok}</small></div>`).join('')
+              ? satirlar.map((x) => `<button type="button" class="secondary" data-ekle="${x.id}">${UI.esc(x.ad)} <small>${UI.tl(x.satis_fiyati)} · stok ${x.stok}</small></button>`).join('')
               : '<p class="form-ipucu">Sonuç yok</p>';
             kutu.hidden = false;
           } catch (err) {

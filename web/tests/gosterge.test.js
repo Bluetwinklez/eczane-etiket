@@ -193,7 +193,7 @@ test('gosterge: stok özetini KPI ve Fatura & SKT sütununda kullanır, arama bo
   });
 
   assert.deepEqual(istekler.filter((yol) => yol.startsWith('/api/ilaclar')), ['/api/ilaclar/ozet?skt_ornek=1']);
-  assert.match(container.innerHTML, /Stok uyarıları<\/span><b class="v15-kpi-deger">8<\/b>/);
+  assert.match(container.innerHTML, /Stok uyarıları<\/span><b class="value v15-kpi-deger">8<\/b>/);
   assert.match(container.innerHTML, /Kritik stok: <b>3<\/b>/);
   assert.match(container.innerHTML, /SKT \(&lt;30 gün\): <b class="v15-kritik">5<\/b>/);
   assert.match(container.innerHTML, /Açık emanet kaydı yok\./);
@@ -233,9 +233,9 @@ test('günün özeti API verilerini, gerçek kısayolları ve yetkili fatura pan
   };
   const { container } = await gostergeyiAc([], { rol: 'admin', yanitlar });
   const html = container.innerHTML;
-  assert.match(html, /Bugünkü Satış<\/h3><strong>180<\/strong>/);
-  assert.match(html, /Reçete Sayısı<\/h3><strong>1<\/strong>/);
-  assert.match(html, /Miadı Yaklaşan<\/h3><strong>3<\/strong>/);
+  assert.match(html, /Bugünkü Satış<\/h3><strong class="value">180<\/strong>/);
+  assert.match(html, /Reçete Sayısı<\/h3><strong class="value">1<\/strong>/);
+  assert.match(html, /Miadı Yaklaşan<\/h3><strong class="value">3<\/strong>/);
   assert.match(html, /Son İşlemler[\s\S]*?data-ozet-kart="satis-1"[^>]*>Işık/);
   assert.match(html, /href="#iadeler">Fiş #1<\/a>[\s\S]*?<strong>-10<\/strong>[\s\S]*?İade alındı/);
   assert.match(html, /Acil Stok ve Miat Uyarıları[\s\S]*?Deneme Urun 1[\s\S]*?Deneme Urun 2/);
@@ -245,7 +245,7 @@ test('günün özeti API verilerini, gerçek kısayolları ve yetkili fatura pan
   assert.match(html, /href="#satis"><span>Satış <span class="tk">F2<\/span>/);
   const kasiyer = await gostergeyiAc();
   assert.doesNotMatch(kasiyer.container.innerHTML, /Onay Bekleyen Faturalar/);
-  assert.match(kasiyer.container.innerHTML, /Bugünkü Satış<\/h3><strong>—<\/strong>/);
+  assert.match(kasiyer.container.innerHTML, /Bugünkü Satış<\/h3><strong class="value">—<\/strong>/);
 });
 
 function ertelenmis() {
@@ -306,7 +306,7 @@ test('gosterge: ilk KPI destek kartlari beklerken hemen cizilir, geciken kartlar
   // Destek kartlari henuz donmeden render tamamlanir ve ilk KPI cizilir.
   await window.EczamGosterge.render(container);
   assert.match(container.innerHTML, /250 TL/);
-  assert.match(container.innerHTML, /Stok uyarıları<\/span><b class="v15-kpi-deger">5<\/b>/);
+  assert.match(container.innerHTML, /Stok uyarıları<\/span><b class="value v15-kpi-deger">5<\/b>/);
   assert.doesNotMatch(container.innerHTML, /Geciken Depo/);
 
   // Destek kartlari sonradan bagimsiz olarak gelir.

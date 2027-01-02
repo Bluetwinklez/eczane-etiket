@@ -1,3 +1,4 @@
+/* global SayfaIsleri */
 (function () {
   let satirlar = [];
   let karsilastirma = null;
@@ -55,7 +56,7 @@
           <tbody>${a.urunler.map((u) => `<tr><td>${UI.esc(u.ad)}</td><td class="num">${miktar(u.girilen, u.girilen_mf)}</td><td class="num">${miktar(u.faturada, u.faturada_mf)}</td><td class="num">${u.eksik || '-'}</td><td class="num">${u.fazla || '-'}</td></tr>`).join('')}</tbody></table>
         <p class="form-ipucu">${UI.esc(WebDil.t('Bu girişe yazılmış borç: {tutar}', { tutar: UI.tl(a.yazili_borc) }))}${a.tam ? '' : `. ${UI.esc(WebDil.t('Eksik kutular faturada teslim bekler; fazla kutular stokta kalır, faturaya sayılmaz.'))}`}</p>
         ${a.koli_gerekli ? `<p class="badge warn" style="white-space:normal">${UI.esc(a.koli_gerekli)}</p>` : ''}
-        <button type="button" data-gb-bagla="${a.id}" ${a.koli_gerekli ? 'disabled' : ''} aria-label="${UI.esc(WebDil.t('Bu girişe bağla'))} #${a.id}">${UI.esc(WebDil.t('Bu girişe bağla'))}</button>
+        <button type="button" class="secondary" data-gb-bagla="${a.id}" ${a.koli_gerekli ? 'disabled' : ''} aria-label="${UI.esc(WebDil.t('Bu girişe bağla'))} #${a.id}">${UI.esc(WebDil.t('Bu girişe bağla'))}</button>
       </section>`).join('') : `<p class="empty-state">${UI.esc(WebDil.t('Bu faturayla ortak ürünü olan faturasız giriş bulunamadı.'))}</p>`}
       <div class="modal-actions"><button type="button" class="secondary" data-action="kapat">${UI.esc(WebDil.t('Kapat'))}</button></div>`);
     m.querySelector('[data-action="kapat"]').addEventListener('click', () => UI.closeModal(m));
@@ -166,7 +167,7 @@
               <td><input type="date" data-i="${i}" data-alan="skt" value="${UI.esc(s.skt || '')}" aria-label="${UI.esc(s.ilac_adi || '')} ${WebDil.t('SKT')}" /><div class="mk-skt-uyari" role="status">${sktUyarisi(s.skt)}</div></td>
               <td class="num mk-birim">${UI.tl(birimMaliyet(s))}</td>
               <td class="num mk-tutar">${UI.tl(Number(s.alis_fiyati) * Number(s.adet || 0))}</td>
-              <td><button type="button" class="secondary" data-sil="${i}">Sil</button></td>
+              <td><button type="button" class="danger" data-sil="${i}">Sil</button></td>
             </tr>`;
           })
           .join('')
@@ -251,7 +252,9 @@
   }
 
   const view = {
-    async render(container) {
+    async render(container, ctx) {
+      const [rota, parametreler] = location.hash.split('?');
+      const sorgu = ctx?.sorgu || new URLSearchParams(rota === '#mal-kabul' ? parametreler : '');
       satirlar = [];
       faturaVkn = null;
       faturaSatici = null;
@@ -269,48 +272,8 @@
       const bekleyen = siparisler.filter((s) => ['beklemede', 'gonderildi', 'kismi_teslim'].includes(s.durum));
 
       container.innerHTML = `
-        <div class="card">
-          <h3>Yeni Mal Kabul</h3>
-          <div id="mk-psf-sonuc" aria-live="polite"></div>
-          <div class="form-grid">
-            <div><label for="mk-tedarikci">Tedarikçi</label><select id="mk-tedarikci"><option value="">-</option>${tedarikciler.map((t) => `<option value="${t.id}">${UI.esc(t.firma_adi)}</option>`).join('')}</select></div>
-            <div><label for="mk-fatura">Fatura / İrsaliye No</label><input id="mk-fatura" /></div>
-            <div><label for="mk-tarih">Fatura Tarihi</label><input id="mk-tarih" type="date" value="${UI.bugun()}" /></div>
-            <div><label for="mk-efatura">e-Fatura (XML / ZIP)</label><label class="secondary" style="display:inline-block;cursor:pointer;padding:9px 14px;border:1px solid var(--border);border-radius:999px"><input type="file" id="mk-efatura" accept=".xml,.zip,application/xml,text/xml,application/zip" hidden />e-Fatura yükle</label></div>
-            <div><label for="mk-siparis">Siparişten Doldur</label><select id="mk-siparis"><option value="">-</option>${bekleyen.map((s) => `<option value="${s.id}">#${s.id} · ${UI.esc(s.tedarikci_adi || '')} · ${s.kalem_sayisi} kalem</option>`).join('')}</select></div>
-          </div>
-          <details id="mk-uclu" hidden>
-            <summary>Siparişle karşılaştır</summary>
-            <div class="toolbar">
-              <button class="secondary" id="mk-okutmaya-basla" type="button">Teslimi sıfırdan okut</button>
-              <button class="secondary" id="mk-eksik-notu" type="button">Depoya eksik teslim notunu kopyala</button>
-              <button class="secondary" id="mk-fiyat-notu-ac" type="button" hidden>Fiyat farkını faturaya not et</button>
-            </div>
-            <label id="mk-fiyat-notu-etiket" hidden>Fiyat farkı notu<textarea id="mk-fiyat-notu" maxlength="500"></textarea></label>
-            <div class="tablo-kaydir"><table><thead><tr><th>Ürün</th><th>Sipariş</th><th>Fatura</th><th>Önceki teslim</th><th>Okutulan / girilen</th><th>Kalan</th><th>Sipariş birim fiyatı</th><th>Fatura net birim fiyatı</th><th>İskonto</th><th>Fark</th></tr></thead><tbody id="mk-uclu-satirlar"></tbody></table></div>
-          </details>
-          <div class="form-grid" style="margin-top:8px">
-            <div><label for="mk-okut">Karekod / Barkod Okut</label><input id="mk-okut" placeholder="Okutun ve Enter (ürün, parti, SKT dolar)" /></div>
-            <div><label for="mk-ilac-ara">veya Ürün Seç</label>${window.UrunSecici.html({ id: 'mk-ilac' })}</div>
-            <div><label>&nbsp;</label><button type="button" class="secondary" id="mk-ekle">+ Ekle</button></div>
-          </div>
-          <div class="tablo-kaydir" style="margin-top:10px">
-            <table><thead><tr><th>Ürün</th><th>Adet</th><th>MF</th><th>Alış Fiyatı</th><th>Parti No</th><th>SKT</th><th class="num">Birim Maliyet</th><th class="num">Tutar</th><th></th></tr></thead>
-            <tbody id="mk-satirlar"></tbody></table>
-          </div>
-          <div class="toolbar" style="margin-top:10px">
-            <label style="margin:0"><input type="checkbox" id="mk-alis-guncelle" style="width:auto" checked /> Ürünlerin alış fiyatını birim maliyete güncelle</label>
-            <div class="spacer"></div>
-            <b id="mk-toplam"></b>
-            <button id="mk-kaydet">Mal Kabulü Kaydet</button>
-          </div>
-          <div class="toolbar">
-            <label for="mk-skt-ay" style="margin:0">${UI.esc(WebDil.t('SKT uyarısı: kaç aydan az kalırsa'))}</label>
-            <input type="number" id="mk-skt-ay" min="0" max="60" step="1" value="${sktAy}" style="width:76px" aria-describedby="mk-skt-ay-ipucu" />
-            <small class="form-ipucu" id="mk-skt-ay-ipucu">${UI.esc(WebDil.t('0 yazılırsa yalnız geçmiş SKT uyarılır.'))}</small>
-          </div>
-          <p class="form-ipucu">MF (mal fazlası): bedelsiz gelen adet. Örn. 10+1'de adet 10, MF 1 girilir; stoğa 11 girer, birim maliyet düşer.</p>
-        </div>
+        <div class="sayfa-ustu-eylem"><button type="button" data-form-ac="mk-panel">Yeni Mal Kabul</button></div>
+        <div id="mk-psf-sonuc" aria-live="polite"></div>
         <div class="card">
           <h3>Geçmiş Mal Kabuller</h3>
           <table><thead><tr><th>No</th><th>Tarih</th><th>Tedarikçi</th><th>Fatura</th><th class="num">Kalem</th><th class="num">Kutu</th><th class="num">Tutar</th><th></th></tr></thead>
@@ -326,7 +289,70 @@
               : '<tr><td colspan="8" class="empty-state">Henüz mal kabul yok</td></tr>'
           }</tbody></table>
         </div>
+        <section class="form-panel genis" id="mk-panel" data-baslik="Yeni Mal Kabul" hidden>
+          <div class="form-grid">
+            <div class="span-2"><label for="mk-tedarikci">Tedarikçi</label><select id="mk-tedarikci"><option value="">-</option>${tedarikciler.map((t) => `<option value="${t.id}">${UI.esc(t.firma_adi)}</option>`).join('')}</select></div>
+            <div><label for="mk-fatura">Fatura / İrsaliye No</label><input id="mk-fatura" /></div>
+            <div><label for="mk-tarih">Fatura Tarihi</label><input id="mk-tarih" type="date" value="${UI.bugun()}" /></div>
+            <div><label for="mk-efatura">e-Fatura (XML / ZIP)</label><label class="dugme secondary"><input type="file" id="mk-efatura" accept=".xml,.zip,application/xml,text/xml,application/zip" hidden />e-Fatura yükle</label></div>
+            <div><label for="mk-siparis">Siparişten Doldur</label><select id="mk-siparis"><option value="">-</option>${bekleyen.map((s) => `<option value="${s.id}">#${s.id} · ${UI.esc(s.tedarikci_adi || '')} · ${s.kalem_sayisi} kalem</option>`).join('')}</select></div>
+          </div>
+          <details id="mk-uclu" hidden>
+            <summary>Siparişle karşılaştır</summary>
+            <div class="toolbar">
+              <button class="secondary" id="mk-okutmaya-basla" type="button">Teslimi sıfırdan okut</button>
+              <button class="secondary" id="mk-eksik-notu" type="button">Depoya eksik teslim notunu kopyala</button>
+              <button class="secondary" id="mk-fiyat-notu-ac" type="button" hidden>Fiyat farkını faturaya not et</button>
+            </div>
+            <label id="mk-fiyat-notu-etiket" hidden>Fiyat farkı notu<textarea id="mk-fiyat-notu" maxlength="500"></textarea></label>
+            <div class="tablo-kaydir"><table><thead><tr><th>Ürün</th><th>Sipariş</th><th>Fatura</th><th>Önceki teslim</th><th>Okutulan / girilen</th><th>Kalan</th><th>Sipariş birim fiyatı</th><th>Fatura net birim fiyatı</th><th>İskonto</th><th>Fark</th></tr></thead><tbody id="mk-uclu-satirlar"></tbody></table></div>
+          </details>
+          <div class="form-grid">
+            <div><label for="mk-okut">Karekod / Barkod Okut</label><input id="mk-okut" placeholder="Okutun ve Enter (ürün, parti, SKT dolar)" /></div>
+            <div><label for="mk-ilac-ara">veya Ürün Seç</label>${window.UrunSecici.html({ id: 'mk-ilac' })}</div>
+            <div class="form-actions"><button type="button" class="secondary" id="mk-ekle">+ Ekle</button></div>
+          </div>
+          <div class="tablo-kaydir">
+            <table><thead><tr><th>Ürün</th><th>Adet</th><th>MF</th><th>Alış Fiyatı</th><th>Parti No</th><th>SKT</th><th class="num">Birim Maliyet</th><th class="num">Tutar</th><th></th></tr></thead>
+            <tbody id="mk-satirlar"></tbody></table>
+          </div>
+          <div class="form-actions">
+            <label style="margin:0"><input type="checkbox" id="mk-alis-guncelle" style="width:auto" checked /> Ürünlerin alış fiyatını birim maliyete güncelle</label>
+            <div class="spacer"></div>
+            <b id="mk-toplam"></b>
+            <button id="mk-kaydet">Mal Kabulü Kaydet</button>
+          </div>
+          <div class="toolbar">
+            <label for="mk-skt-ay" style="margin:0">${UI.esc(WebDil.t('SKT uyarısı: kaç aydan az kalırsa'))}</label>
+            <input type="number" id="mk-skt-ay" min="0" max="60" step="1" value="${sktAy}" style="width:76px" aria-describedby="mk-skt-ay-ipucu" />
+            <small class="form-ipucu" id="mk-skt-ay-ipucu">${UI.esc(WebDil.t('0 yazılırsa yalnız geçmiş SKT uyarılır.'))}</small>
+          </div>
+          <details class="yardim"><summary>Nasıl kullanılır?</summary><p class="form-ipucu">MF (mal fazlası): bedelsiz gelen adet. Örn. 10+1'de adet 10, MF 1 girilir; stoğa 11 girer, birim maliyet düşer.</p></details>
+        </section>
       `;
+      const okuyucu = document.getElementById('mk-okut');
+      const belgeNo = document.getElementById('mk-fatura');
+      const taslakVar = () => satirlar.length > 0 || Boolean(faturaId || okuyucu.value || belgeNo.value);
+      if (typeof SayfaIsleri !== 'undefined') {
+        const ustMenu = SayfaIsleri.ustEylem?.(container) || container;
+        const yeniKabul = ustMenu.querySelector('[data-form-ac="mk-panel"]');
+        const panel = container.querySelector('#mk-panel');
+        if (panel) {
+          panel.addEventListener('form-panel:acildi', () => yeniKabul?.classList.add('secondary'));
+          panel.addEventListener('form-panel:kapandi', () => yeniKabul?.classList.remove('secondary'));
+        }
+        SayfaIsleri.taslak?.(container, taslakVar);
+      }
+      const panelAc = () => window.FormPanel?.ac(container.querySelector('#mk-panel'));
+      const yenile = () => {
+        container.removeEventListener?.('eczam:sayfa-gosterildi', taslagiGoster);
+        window.FormPanel?.kapat(kaydetDugmesi);
+        return view.render(container);
+      };
+      const taslagiGoster = () => {
+        if (taslakVar() && container.querySelector('#mk-panel')?.hidden) panelAc();
+      };
+      container.addEventListener('eczam:sayfa-gosterildi', taslagiGoster);
       satirlariCiz();
       psfBagla(document.getElementById('mk-satirlar'));
       psfBagla(document.getElementById('mk-psf-sonuc'));
@@ -347,7 +373,7 @@
         if (ilac) satirEkle(ilac);
         else UI.toast('Ürün seçin', 'error');
       });
-      document.getElementById('mk-okut').addEventListener('keydown', async (e) => {
+      okuyucu.addEventListener('keydown', async (e) => {
         if (e.key !== 'Enter') return;
         e.preventDefault();
         const metin = e.target.value.trim();
@@ -418,7 +444,7 @@
         document.getElementById('mk-fiyat-notu-ac').hidden = !dosyaId;
         toplamCiz();
       }
-      seciliSiparis.addEventListener('change', async () => {
+      async function siparistenDoldur() {
         try {
           if (seciliSiparis.value) {
             const s = await Api.get(`/api/siparisler/${seciliSiparis.value}`);
@@ -432,7 +458,8 @@
           satirlariCiz();
           await karsilastir();
         } catch (err) { UI.toast(err.message, 'error'); }
-      });
+      }
+      seciliSiparis.addEventListener('change', siparistenDoldur);
       document.getElementById('mk-okutmaya-basla').addEventListener('click', () => {
         fiyatTaslagi = new Map([...fiyatTaslagi, ...satirlar.map((s) => [s.ilac_id, s.alis_fiyati])]);
         if (faturaId) {
@@ -441,7 +468,7 @@
         }
         satirlar = [];
         satirlariCiz();
-        document.getElementById('mk-okut').focus();
+        okuyucu.focus();
       });
       document.getElementById('mk-eksik-notu').addEventListener('click', async () => {
         if (!karsilastirma) return;
@@ -547,7 +574,7 @@
         if (v.fatura_id && v.stoga_aktarilabilir) {
           modal.querySelector('#ef-bagla').addEventListener('click', () => girisSec(v.fatura_id, modal.querySelector('#ef-ted').value, async () => {
             UI.closeModal(modal);
-            await view.render(container);
+            await yenile();
           }));
         }
         const fiyatlariCiz = () => {
@@ -687,7 +714,7 @@
           okutmaPlani = null;
           const tedId = modal.querySelector('#ef-ted').value;
           if (tedId) document.getElementById('mk-tedarikci').value = tedId;
-          document.getElementById('mk-fatura').value = f.no || '';
+          belgeNo.value = f.no || '';
           if (f.tarih) document.getElementById('mk-tarih').value = f.tarih;
           faturaVkn = f.tedarikci.vkn || null;
           faturaSatici = f.tedarikci.ad || null;
@@ -709,6 +736,7 @@
           } catch (err) { UI.toast(err.message, 'error'); }
           satirlariCiz();
           UI.closeModal(modal);
+          if (window.FormPanel && container.querySelector('#mk-panel').hidden) panelAc();
           const atlanan = v.satirlar.length - yeni.length;
           UI.toast(`${yeni.length} satır forma aktarıldı${atlanan ? `, ${atlanan} satır atlandı` : ''}. Kontrol edip kaydedin.`, atlanan ? 'info' : 'success');
         }));
@@ -734,7 +762,7 @@
             ...onaylar,
             tedarikci_id: Number(document.getElementById('mk-tedarikci').value) || null,
             siparis_id: Number(document.getElementById('mk-siparis').value) || null,
-            fatura_no: document.getElementById('mk-fatura').value || null,
+            fatura_no: belgeNo.value || null,
             fatura_tarihi: document.getElementById('mk-tarih').value || null,
             alis_fiyati_guncelle: document.getElementById('mk-alis-guncelle').checked,
             tedarikci_vkn: faturaVkn,
@@ -788,7 +816,7 @@
             if (!onay || onaylar[onay]) throw err;
             if (faturaId && kod !== 'elle_borc_var' && onay !== 'skt_gecmis_onay' && onay !== 'geri_cagirma_onay') {
               const karar = await faturasizKarari(err.message);
-              if (karar === 'bagla') return void girisSec(faturaId, document.getElementById('mk-tedarikci').value, () => view.render(container));
+              if (karar === 'bagla') return void girisSec(faturaId, document.getElementById('mk-tedarikci').value, yenile);
               if (!karar) return;
               onaylar[onay] = true;
               continue;
@@ -799,7 +827,7 @@
           UI.toast(`Mal kabul #${k.id} kaydedildi, stoğa işlendi`, 'success');
           if (k.pesin_kasadan) UI.toast(WebDil.t('Peşin ödeme kasadan düşüldü'), 'success');
           if (k.skt_uyarilari?.length) UI.toast(WebDil.t('Miadı yakın ürün girildi: {liste}', { liste: k.skt_uyarilari.map((u) => `${u.ad} (${UI.tarih(u.skt)})`).join(', ') }), 'info');
-          await view.render(container);
+          await yenile();
           if (k.psf_uyarilari?.length) document.getElementById('mk-psf-sonuc').innerHTML = k.psf_uyarilari.map((u) => psfHtml(u, u.fatura_id, u.fatura_kalem_id)).join('');
           if (k.fiyat_onerileri && k.fiyat_onerileri.length) fiyatOnerisiGoster(k.fiyat_onerileri);
         } catch (err) {
@@ -812,15 +840,28 @@
 
       // Alis Faturalari ekranindan "Stoga al": faturanin satirlari onizlemeyle acilir
       let bekleyenFatura = null;
-      const psfFaturasi = Number(new URLSearchParams(location.hash.split('?')[1] || '').get('psf')) || null;
-      if (psfFaturasi) history.replaceState(history.state, '', '#mal-kabul');
+      const psfFaturasi = Number(sorgu.get('psf')) || null;
       try {
         bekleyenFatura = Number(sessionStorage.getItem('eczam:fatura-stok')) || null;
         sessionStorage.removeItem('eczam:fatura-stok');
       } catch {
         /* sessionStorage yok */
       }
-      bekleyenFatura = psfFaturasi || bekleyenFatura;
+      bekleyenFatura = psfFaturasi || Number(sorgu.get('fatura')) || bekleyenFatura;
+      const siparis = sorgu.get('siparis') || sorgu.get('siparis_id');
+      const kod = sorgu.get('karekod') || sorgu.get('barkod') || sorgu.get('kod');
+      if (psfFaturasi || sorgu.has('fatura') || siparis || kod || sorgu.has('taslak') || sorgu.has('okut')) {
+        if (location.hash.startsWith('#mal-kabul?')) history.replaceState(history.state, '', '#mal-kabul');
+        panelAc();
+      } else if (bekleyenFatura) panelAc();
+      if (!bekleyenFatura && siparis && bekleyen.some((s) => String(s.id) === siparis)) {
+        seciliSiparis.value = siparis;
+        await siparistenDoldur();
+      }
+      if (!bekleyenFatura && (kod || sorgu.has('okut'))) {
+        okuyucu.value = kod || '';
+        okuyucu.focus();
+      }
       if (bekleyenFatura) {
         try {
           eFaturaOnizle(await Api.get(`/api/faturalar/${bekleyenFatura}/mal-kabul-onizleme`), tedarikciler);

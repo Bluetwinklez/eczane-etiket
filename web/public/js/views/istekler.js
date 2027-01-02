@@ -1,3 +1,4 @@
+/* global SayfaIsleri */
 (function () {
   const DURUM = {
     bekliyor: '<span class="badge warn">Bekliyor</span>',
@@ -10,28 +11,15 @@
     async render(container, ctx) {
       const hastaYetkisi = ['admin', 'eczaci'].includes(ctx.user.rol);
       container.innerHTML = `
-        ${hastaYetkisi ? '<section class="card" id="ist-hasta-baglanti"></section>' : ''}
-        <div class="card">
-          <h3>Yeni İstek / Eksik Kaydı</h3>
-          <form id="ist-form" class="form-grid">
-            <div><label>Kayıtlı Müşteri</label>${window.UrunSecici.html({ name: 'musteri_id', musteri: true, gerekli: false })}</div>
-            <div class="ist-kayitsiz"><label for="ist-musteri-adi">Müşteri Adı</label><input id="ist-musteri-adi" name="musteri_adi" /></div>
-            <div class="ist-kayitsiz"><label for="ist-telefon">Telefon</label><input id="ist-telefon" name="telefon" /></div>
-            <div><label>Ürün (katalogdan)</label>${window.UrunSecici.html({ name: 'ilac_id', gerekli: false })}</div>
-            <div><label for="ist-urun-adi">veya Ürün Adı</label><input id="ist-urun-adi" name="urun_adi" placeholder="Katalogda yoksa yazın" /></div>
-            <div><label for="ist-adet">Adet</label><input id="ist-adet" name="adet" type="text" inputmode="numeric" role="spinbutton" data-sayi-alan="0" min="1" value="1" /></div>
-            <div style="grid-column:1/-1"><label for="ist-notlar">Not</label><input id="ist-notlar" name="notlar" /></div>
-            <div><button type="submit">Kaydet</button></div>
-          </form>
-        </div>
+        <div class="sayfa-ustu-eylem"><button type="button" data-form-ac="ist-panel">Yeni istek / eksik kaydı</button></div>
         <div class="toolbar">
-          <select id="ist-filtre" aria-label="${WebDil.t('İstek durumu filtresi')}" style="max-width:200px">
+          <select id="ist-filtre" aria-label="${WebDil.t('İstek durumu filtresi')}">
             <option value="acik" selected>Açık istekler</option>
             <option value="teslim_edildi">Teslim edilenler</option>
             <option value="iptal">İptal edilenler</option>
             <option value="">Tümü</option>
           </select>
-          <span class="form-ipucu" id="ist-ozet" style="margin:0"></span>
+          <span class="form-ipucu" id="ist-ozet"></span>
         </div>
         <div class="card">
           <table>
@@ -39,7 +27,21 @@
             <tbody id="ist-tbody"></tbody>
           </table>
         </div>
+        ${hastaYetkisi ? '<details class="yardim"><summary>Hasta istek bağlantısı</summary><section id="ist-hasta-baglanti"></section></details>' : ''}
+        <section class="form-panel" id="ist-panel" data-baslik="Yeni istek / eksik kaydı" hidden>
+          <form id="ist-form" class="form-grid">
+            <div class="span-full"><label>Kayıtlı Müşteri</label>${window.UrunSecici.html({ name: 'musteri_id', musteri: true, gerekli: false })}</div>
+            <div class="ist-kayitsiz"><label for="ist-musteri-adi">Müşteri Adı</label><input id="ist-musteri-adi" name="musteri_adi" /></div>
+            <div class="ist-kayitsiz"><label for="ist-telefon">Telefon</label><input id="ist-telefon" name="telefon" /></div>
+            <div class="span-full"><label>Ürün (katalogdan)</label>${window.UrunSecici.html({ name: 'ilac_id', gerekli: false })}</div>
+            <div class="span-full"><label for="ist-urun-adi">veya Ürün Adı</label><input id="ist-urun-adi" name="urun_adi" placeholder="Katalogda yoksa yazın" /></div>
+            <div><label for="ist-adet">Adet</label><input id="ist-adet" name="adet" type="text" inputmode="numeric" role="spinbutton" data-sayi-alan="0" min="1" value="1" /></div>
+            <div class="span-full"><label for="ist-notlar">Not</label><input id="ist-notlar" name="notlar" /></div>
+            <div class="form-actions"><button type="submit">Kaydet</button></div>
+          </form>
+        </section>
       `;
+      SayfaIsleri.ustEylem?.(container);
 
       window.UrunSecici.kur(container);
 
@@ -47,13 +49,12 @@
       const hastaBaglantiCiz = (baglanti) => {
         const url = new URL('/hasta-istek.html', location.origin);
         url.hash = baglanti || '';
-        hastaKarti.innerHTML = `<h3>Hasta istek bağlantısı</h3>
-          <div class="toolbar">
+        hastaKarti.innerHTML = `<div class="toolbar">
             ${baglanti ? `<a href="${UI.esc(url.href)}" target="_blank" rel="noopener noreferrer">Hasta sayfasını aç</a>
               <button type="button" class="secondary" data-hasta-baglanti="kopyala">Bağlantıyı kopyala</button>
               <button type="button" class="secondary" data-hasta-baglanti="yenile">Bağlantıyı yenile</button>
-              <button type="button" class="secondary" data-hasta-baglanti="kapat">Bağlantıyı kapat</button>`
-              : '<button type="button" data-hasta-baglanti="ac">Bağlantı oluştur</button>'}
+              <button type="button" class="danger" data-hasta-baglanti="kapat">Bağlantıyı kapat</button>`
+              : '<button class="secondary" type="button" data-hasta-baglanti="ac">Bağlantı oluştur</button>'}
           </div>`;
         hastaKarti.querySelectorAll('[data-hasta-baglanti]').forEach((dugme) => {
           dugme.addEventListener('click', UI.kilitli(async () => {
@@ -108,12 +109,12 @@
                   <td>${UI.esc(i.notlar || '')}</td>
                   <td class="actions-col">${
                     ['bekliyor', 'haber_verildi'].includes(i.durum)
-                      ? `${i.kaynak === 'hasta' && !i.hasta_onay_zamani && hastaYetkisi ? `<button type="button" data-hasta-onay="${i.id}">Ürünü hazır işaretle</button>` : ''}
+                      ? `${i.kaynak === 'hasta' && !i.hasta_onay_zamani && hastaYetkisi ? `<button class="secondary" type="button" data-hasta-onay="${i.id}">Ürünü hazır işaretle</button>` : ''}
                          ${(i.kaynak === 'hasta' ? i.hasta_onay_zamani : i.stokta_var) ? EczamWA.dugme(i.telefon, EczamWA.SABLONLAR.urunGeldi({ ad: i.musteri_adi || '' })) : ''}
                          ${i.musteri_id ? `<button class="secondary" data-haber="${i.id}">SMS ile haber ver</button>` : ''}
                          ${i.durum === 'bekliyor' && !i.musteri_id && (i.kaynak !== 'hasta' || i.hasta_onay_zamani) ? `<button class="secondary" data-durum="haber_verildi" data-id="${i.id}">${i.kaynak === 'hasta' ? 'Haber verildi' : 'Arandı'}</button>` : ''}
-                         ${i.kaynak !== 'hasta' || i.hasta_onay_zamani ? `<button data-durum="teslim_edildi" data-id="${i.id}">Teslim edildi</button>` : ''}
-                         <button class="secondary" data-durum="iptal" data-id="${i.id}">İptal</button>`
+                         ${i.kaynak !== 'hasta' || i.hasta_onay_zamani ? `<button class="secondary" data-durum="teslim_edildi" data-id="${i.id}">Teslim edildi</button>` : ''}
+                         <button class="danger" data-durum="iptal" data-id="${i.id}">İptal</button>`
                       : ''
                   }</td>
                 </tr>`
@@ -137,6 +138,7 @@
           });
           UI.toast('İstek kaydedildi', 'success');
           form.reset();
+          window.FormPanel?.kapat(form);
           kayitsizGuncelle();
           yenile();
         } catch (err) {

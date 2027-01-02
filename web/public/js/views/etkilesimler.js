@@ -1,3 +1,4 @@
+/* global SayfaIsleri */
 (function () {
   const SEVIYE_ROZETI = {
     ciddi: '<span class="badge danger">Ciddi</span>',
@@ -50,40 +51,38 @@
       const yazabilir = yazmaYetkisiVar(ctx);
       secilenler = [];
       container.innerHTML = `
-        <div class="card" style="border-left:4px solid var(--warning)">
-          <p style="margin:0;font-size:13px">Bu modüldeki etkileşim listesi <b>sınırlı bir örnek veri setidir</b> ve klinik karar destek sisteminin
-          ya da eczacı değerlendirmesinin yerini tutmaz. Kendi eczanenizin kaynaklarına göre kuralları ekleyip düzenleyebilirsiniz.</p>
-        </div>
+        ${yazabilir ? '<div class="sayfa-ustu-eylem"><button type="button" data-form-ac="etk-panel">Yeni etkileşim</button></div>' : ''}
         <div class="card">
           <h3>Etkileşim Kontrolü</h3>
-          <div class="toolbar" style="margin:0">
+          <p role="note">Bu modüldeki etkileşim listesi <b>sınırlı bir örnek veri setidir</b> ve klinik karar destek sisteminin
+          ya da eczacı değerlendirmesinin yerini tutmaz. Kendi eczanenizin kaynaklarına göre kuralları ekleyip düzenleyebilirsiniz.</p>
+          <div class="toolbar">
             ${window.UrunSecici.html({ id: 'etk-ilac' })}
             <button id="etk-ekle" class="secondary">Ekle</button>
             <button id="etk-temizle" class="secondary">Temizle</button>
           </div>
-          <div id="etk-secilenler" style="margin:10px 0;display:flex;flex-wrap:wrap;gap:6px"></div>
+          <div id="etk-secilenler" class="toolbar"></div>
           <div id="etk-sonuc"></div>
         </div>
         <div class="card">
           <h3>Kayıtlı Etkileşimler</h3>
-          ${
-            yazabilir
-              ? `<form id="etk-form" class="form-grid" style="margin-bottom:12px">
-                  <div><label for="etk-madde-a">Etken Madde A</label><input id="etk-madde-a" name="madde_a" list="etk-maddeler" required /></div>
-                  <div><label for="etk-madde-b">Etken Madde B</label><input id="etk-madde-b" name="madde_b" list="etk-maddeler" required /></div>
-                  <div><label for="etk-seviye">Seviye</label><select id="etk-seviye" name="seviye"><option value="ciddi">Ciddi</option><option value="orta" selected>Orta</option><option value="hafif">Hafif</option></select></div>
-                  <div style="grid-column:1/-1"><label for="etk-aciklama">Açıklama</label><input id="etk-aciklama" name="aciklama" required placeholder="Etkileşimin sonucu ve öneri" /></div>
-                  <div><button type="submit">+ Etkileşim Ekle</button></div>
-                  <datalist id="etk-maddeler"></datalist>
-                </form>`
-              : ''
-          }
           <table>
             <thead><tr><th>Etken Madde A</th><th>Etken Madde B</th><th>Seviye</th><th>Açıklama</th><th></th></tr></thead>
             <tbody id="etk-tbody"></tbody>
           </table>
         </div>
+        ${yazabilir ? `<section class="form-panel" id="etk-panel" data-baslik="Yeni etkileşim" hidden>
+          <form id="etk-form" class="form-grid">
+            <div><label for="etk-madde-a">Etken Madde A</label><input id="etk-madde-a" name="madde_a" list="etk-maddeler" required /></div>
+            <div><label for="etk-madde-b">Etken Madde B</label><input id="etk-madde-b" name="madde_b" list="etk-maddeler" required /></div>
+            <div><label for="etk-seviye">Seviye</label><select id="etk-seviye" name="seviye"><option value="ciddi">Ciddi</option><option value="orta" selected>Orta</option><option value="hafif">Hafif</option></select></div>
+            <div class="span-full"><label for="etk-aciklama">Açıklama</label><input id="etk-aciklama" name="aciklama" required placeholder="Etkileşimin sonucu ve öneri" /></div>
+            <div class="form-actions"><button type="submit">+ Etkileşim Ekle</button></div>
+            <datalist id="etk-maddeler"></datalist>
+          </form>
+        </section>` : ''}
       `;
+      SayfaIsleri.ustEylem?.(container);
 
       const yenile = async () => {
         kurallar = await Api.get('/api/etkilesimler');
@@ -135,6 +134,7 @@
             });
             UI.toast('Etkileşim eklendi', 'success');
             form.reset();
+            window.FormPanel?.kapat(form);
             yenile();
           } catch (err) {
             UI.toast(err.message, 'error');

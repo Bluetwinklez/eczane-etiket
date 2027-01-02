@@ -48,22 +48,22 @@
       let sonuc = null;
       let aktarim = null;
       container.innerHTML = `
+        <p class="form-ipucu">Yerel aktarım · Medula ekranından alınır. Gelenler bir saat saklanır.</p>
         <details class="card"><summary>Medula’dan gelen reçeteler</summary>
-          <p>Yerel aktarım · Medula ekranından alınır. Gelenler bir saat saklanır.</p>
-          <button id="ro-pair">Bu kullanıcı için 8 saatlik bağlantı oluştur</button>
-          <button id="ro-refresh">Gelenleri yenile</button><div id="ro-inbox"></div>
+          <button class="secondary" id="ro-pair">Bu kullanıcı için 8 saatlik bağlantı oluştur</button>
+          <button class="secondary" id="ro-refresh">Gelenleri yenile</button><div id="ro-inbox"></div>
         </details>
-        <div class="card" style="margin-bottom:14px">
-          <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
-            <label class="dugme"><input type="file" id="ro-foto" accept="image/*" capture="environment" hidden />Reçete fotoğrafı çek / seç</label>
+        <div class="card">
+          <div class="toolbar">
+            <label class="dugme secondary"><input type="file" id="ro-foto" accept="image/*" capture="environment" hidden />Reçete fotoğrafı çek / seç</label>
             <span id="ro-durum" class="form-ipucu">Fotoğraf yalnızca bu cihazda okunur, sunucuya gönderilmez.</span>
           </div>
           <img id="ro-onizleme" alt="" style="display:none;max-width:100%;max-height:260px;margin-top:10px;border-radius:10px;border:1px solid var(--border)" />
         </div>
-        <div class="card" style="margin-bottom:14px">
+        <div class="card">
           <label for="ro-metin">Okunan metin (düzeltebilir ya da e-reçete metnini yapıştırabilirsiniz)</label>
           <textarea id="ro-metin" rows="8" placeholder="Örnek:&#10;PAROL 500 MG 20 TABLET  3x1  2 kutu&#10;BELOC ZOK 50 MG 28 TABLET 1x1"></textarea>
-          <div style="margin-top:8px"><button id="ro-eslestir">İlaçları bul</button></div>
+          <div class="form-actions"><button class="secondary" id="ro-eslestir">İlaçları bul</button></div>
         </div>
         <div id="ro-sonuc"></div>`;
 
@@ -80,7 +80,7 @@
           return;
         }
         hedef.innerHTML = `<div class="card">
-          ${ust ? `<div style="margin-bottom:10px;display:flex;gap:6px;flex-wrap:wrap;align-items:center">${ust}</div>` : ''}
+          ${ust ? `<div class="toolbar">${ust}</div>` : ''}
           ${sonuc.eslesmeyen?.length ? '<p>Eşleşmeyen satırları kontrol edin. Bu satırlar sepete eklenmez.</p><ul>' + sonuc.eslesmeyen.map(text => '<li>' + UI.esc(text) + '</li>').join('') + '</ul>' : ''}
           <table><thead><tr><th></th><th>Reçetedeki satır</th><th>Ürün</th><th class="num">Adet</th><th>Kullanım</th></tr></thead><tbody>
           ${sonuc.kalemler
@@ -92,11 +92,11 @@
                 <td><select class="ro-urun" data-i="${i}">${k.adaylar
                   .map((a, j) => `<option value="${j}">${UI.esc(a.ad)}${a.kaynak === 'katalog' ? ` — stok ${a.stok}` : ' — katalogda yok (TİTCK)'}</option>`)
                   .join('')}</select></td>
-                <td class="num"><input type="text" inputmode="numeric" role="spinbutton" data-sayi-alan="0" class="ro-adet" data-i="${i}" min="1" max="20" value="${k.adet}" style="width:70px" /></td>
+                <td class="num"><input type="text" inputmode="numeric" role="spinbutton" data-sayi-alan="0" class="ro-adet" data-i="${i}" min="1" max="20" value="${k.adet}" /></td>
                 <td><input class="ro-kullanim" maxlength="200" data-i="${i}" value="${UI.esc(k.kullanim || '')}" aria-label="Kullanım talimatı" /></td></tr>`;
             })
             .join('')}</tbody></table>
-          <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap"><button id="ro-sepete">Seçilenleri satış sepetine gönder</button>
+          <div class="form-actions"><button id="ro-sepete">Seçilenleri satış sepetine gönder</button>
           <span class="form-ipucu">Katalogda olmayan ürünleri İlaç Kartı → "TİTCK listesinde ara" ile ekleyebilirsiniz. Eşleşmeyi mutlaka reçeteyle karşılaştırın.</span></div>
         </div>`;
       };
@@ -165,6 +165,7 @@
         if (!list.length) box.textContent = 'Bekleyen reçete yok.';
         for (const item of list) {
           const button = document.createElement('button');
+          button.className = 'secondary';
           button.textContent = new Date(item.tarih).toLocaleTimeString('tr-TR') + ' · Reçeteyi aç';
           button.onclick = UI.kilitli(async () => {
             try {
@@ -177,6 +178,7 @@
           });
           box.append(button);
           const remove = document.createElement('button');
+          remove.className = 'danger';
           remove.textContent = 'Listeden kaldır';
           remove.onclick = UI.kilitli(async () => {
             try { await Api.del('/api/medula-kopru/gelen/' + item.id); await refresh(); }

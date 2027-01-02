@@ -121,6 +121,7 @@ for (const genislik of [390, 1024]) {
     await iste('/api/kalite/geri-cagirmalar', { ilac_id: id, parti_no: 'ESKI1' }, 201);
     const stok = () => eczam.veritabani.prepare('SELECT stok FROM ilac_stok WHERE ilac_id = ? AND sube_id = 1').get(id).stok;
     await page.goto(`${eczam.base}/#mal-kabul`);
+    await page.locator('[data-form-ac="mk-panel"]').click();
     await page.locator('#mk-okut').fill(kod('M1', 'eski1'));
     await page.locator('#mk-okut').press('Enter');
     await expect(page.locator('#mk-satirlar tr')).toHaveCount(1);
@@ -174,6 +175,7 @@ for (const genislik of [390, 1024]) {
     expect(db.prepare('SELECT durum FROM siparisler WHERE id = ?').get(siparis.id).durum).toBe('teslim_alindi');
 
     await page.goto(`${eczam.base}/#stok`);
+    await page.locator('[data-form-ac="stok-panel"]').click();
     const form = page.locator('#stok-form');
     await form.locator('#stok-karekod').fill(kod('S1', 'ESKI1'));
     await form.locator('#stok-karekod').press('Enter');
@@ -191,6 +193,7 @@ for (const genislik of [390, 1024]) {
     await iste('/api/kalite/geri-cagirmalar', { ilac_id: id, parti_no: 'ESKI1' }, 201);
     expect(stok()).toBe(4);
     await page.goto(`${eczam.base}/#emanetler`);
+    await page.locator('[data-form-ac="em-panel"]').click();
     const form = page.locator('#em-form');
     await form.locator('#em-yon').selectOption('verilen');
     await form.locator('#em-karsi-eczane').fill('Komşu Eczane');
@@ -203,6 +206,7 @@ for (const genislik of [390, 1024]) {
     await expect(page.getByRole('alertdialog')).toHaveCount(0);
     expect(stok()).toBe(4);
 
+    await page.locator('#em-panel .form-panel-kapat').click();
     await page.locator(`[data-kapat="${e.id}"][data-sekil="urun_iade"]`).click();
     await page.locator('textarea[name="kodlar"]').fill(kutu);
     await page.getByRole('button', { name: 'İadeyi kaydet' }).click();

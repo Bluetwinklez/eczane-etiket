@@ -57,6 +57,8 @@ test('masaüstü boyutlarında sol menü yok, 8 kategori görünür ve yatay ta�
 
     await page.locator('#nav-kategoriler a[data-kategori="stok"]').click();
     await expect(page.locator('#nav')).toBeVisible();
+    await expect(page.locator('#nav-diger > summary')).toBeVisible();
+    expect(await page.locator('#nav > a').count()).toBeLessThanOrEqual(8);
     const stokTasma = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(stokTasma, `${en}x${boy} stok alt satır taşması`).toBeLessThanOrEqual(1);
     if (en === 1366) {
@@ -117,6 +119,7 @@ for (const rol of ['admin', 'eczaci', 'kasiyer']) {
     for (const sayfa of izinliSayfalar) {
       await menudenSec(page, sayfa);
       await expect(page).toHaveURL(new RegExp(`#${sayfa}$`));
+      await expect(page.locator('.ust-nav a[aria-current="page"]')).toBeVisible();
       await expect(page.locator(`.ust-nav a[data-key="${sayfa}"][aria-current="page"]`)).toHaveCount(1);
     }
   });

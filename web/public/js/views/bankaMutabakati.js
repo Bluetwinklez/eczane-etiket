@@ -23,9 +23,9 @@
 
   function benzerHtml(benzerler) {
     if (!benzerler.length) return '';
-    return `<section aria-labelledby="bm-benzer-baslik" style="border:1px solid var(--border);border-radius:8px;padding:10px;margin:10px 0">
-      <h4 id="bm-benzer-baslik" style="margin:0 0 6px">Aynı tutarda, yakın tarihli kayıt var</h4>
-      ${benzerler.map((a, i) => `<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:6px 0">
+    return `<section aria-labelledby="bm-benzer-baslik">
+      <h4 id="bm-benzer-baslik">Aynı tutarda, yakın tarihli kayıt var</h4>
+      ${benzerler.map((a, i) => `<div class="toolbar">
         <span style="flex:1 1 180px;overflow-wrap:anywhere"><b>${UI.esc(WebDil.t(a.tip_adi))}</b> · ${UI.tarih(a.tarih)} · ${UI.tl(a.tutar)}<br><span data-veri>${UI.esc(a.aciklama || '')}</span></span>
         ${a.eslesebilir ? `<button type="button" class="secondary" data-benzer="${i}">Bununla eşleştir</button>` : '<span class="form-ipucu">Bankadan ödenmiş görünmüyor; yanlışsa tedarikçi hesabından düzeltin.</span>'}
       </div>`).join('')}
@@ -138,9 +138,9 @@
       ${k.kaldirilabilir
         ? `<p class="form-ipucu">${gider ? 'Gideri de silerseniz gider toplamından çıkar.' : 'Ödemeyi de geri alırsanız tedarikçi hesabına ters kayıt yazılır ve kapattığı borç yeniden açılır.'}</p>`
         : `<p data-neden><span class="badge warn">Kayıt buradan kaldırılamaz</span> <span>${UI.esc(k.neden)}</span></p>`}
-      <div class="modal-actions" style="flex-wrap:wrap"><button type="button" class="secondary" data-action="kapat">Vazgeç</button>
+      <div class="modal-actions"><button type="button" class="secondary" data-action="kapat">Vazgeç</button>
         ${k.kaldirilabilir ? `<button type="button" class="danger" data-geri-al="kaldir">${gider ? 'Gideri de sil' : 'Ödemeyi de geri al'}</button>` : ''}
-        <button type="button" data-geri-al="eslesme">Yalnız eşleşmeyi geri al</button></div>`);
+        <button type="button" class="secondary" data-geri-al="eslesme">Yalnız eşleşmeyi geri al</button></div>`);
     m.querySelector('[data-action=kapat]').onclick = () => UI.closeModal(m);
     m.querySelector('.modal-actions').addEventListener('click', UI.kilitli(async (e) => {
       const b = e.target.closest('[data-geri-al]');
@@ -167,17 +167,17 @@
       container.innerHTML = `
         <div class="card">
           <div class="kart-bas"><h3>Banka hesabı</h3><button type="button" class="secondary" id="bm-yeni-hesap">+ Hesap ekle</button></div>
-          <div class="form-grid">
+          <div class="toolbar">
             <div><label for="bm-hesap">Hesap</label><select id="bm-hesap"></select></div>
             <div><label for="bm-dosya">Ekstre dosyası (CSV / TXT)</label><input id="bm-dosya" type="file" accept=".csv,.txt,text/csv,text/plain" /></div>
-            <div style="align-self:end;display:flex;gap:6px"><button type="button" id="bm-yukle">Yükle</button><button type="button" class="secondary" id="bm-otomatik">Otomatik eşleştir</button></div>
+            <div class="form-actions"><button type="button" id="bm-yukle">Yükle</button><button type="button" class="secondary" id="bm-otomatik">Otomatik eşleştir</button></div>
           </div>
-          <p class="form-ipucu">İnternet bankacılığından hesap hareketlerini CSV (Excel'de "CSV olarak kaydet") ya da TXT olarak indirin. Dosyada "Tarih" ve "Tutar" (ya da "Borç" ve "Alacak") sütunları olmalı. Aynı dosyayı tekrar yüklemek kayıtları çoğaltmaz. Yüklemeden sonra tutarı ve tarihi tek bir kayıtla tutan hareketler kendiliğinden eşleşir.</p>
+          <details class="yardim"><summary>Nasıl kullanılır?</summary><p class="form-ipucu">İnternet bankacılığından hesap hareketlerini CSV (Excel'de "CSV olarak kaydet") ya da TXT olarak indirin. Dosyada "Tarih" ve "Tutar" (ya da "Borç" ve "Alacak") sütunları olmalı. Aynı dosyayı tekrar yüklemek kayıtları çoğaltmaz. Yüklemeden sonra tutarı ve tarihi tek bir kayıtla tutan hareketler kendiliğinden eşleşir.</p></details>
           <div id="bm-sonuc" class="form-ipucu" aria-live="polite"></div>
         </div>
         <div class="card">
           <div class="kart-bas"><h3>Hareketler</h3><span class="form-ipucu" id="bm-ozet"></span></div>
-          <div id="bm-sekmeler" style="display:flex;gap:6px;margin-bottom:8px">
+          <div id="bm-sekmeler" class="toolbar">
             <button type="button" class="secondary" data-durum="bekliyor">Bekleyen</button>
             <button type="button" class="secondary" data-durum="eslesti">Eşleşen</button>
             <button type="button" class="secondary" data-durum="aciklandi">Açıklanan</button>
@@ -215,7 +215,7 @@
                   <td>${UI.esc(h.eslesme_notu || '')}</td>
                   <td style="white-space:nowrap">${
                     h.durum === 'bekliyor'
-                      ? `<button type="button" data-eslestir="${h.id}">Eşleştir</button>${h.tutar < 0 ? ` <button type="button" class="secondary" data-kayit="${h.id}">Kayıt oluştur</button>` : ''}${h.tutar > 0 && Views.sgkOdeme ? ` <button type="button" class="secondary" data-sgk="${h.id}">SGK ödemesi</button>` : ''} <button type="button" class="secondary" data-acikla="${h.id}">Açıkla</button>${admin ? ` <button type="button" class="secondary" data-sil="${h.id}">Sil</button>` : ''}`
+                      ? `<button type="button" class="secondary" data-eslestir="${h.id}">Eşleştir</button>${h.tutar < 0 ? ` <button type="button" class="secondary" data-kayit="${h.id}">Kayıt oluştur</button>` : ''}${h.tutar > 0 && Views.sgkOdeme ? ` <button type="button" class="secondary" data-sgk="${h.id}">SGK ödemesi</button>` : ''} <button type="button" class="secondary" data-acikla="${h.id}">Açıkla</button>${admin ? ` <button type="button" class="danger" data-sil="${h.id}">Sil</button>` : ''}`
                       : `<button type="button" class="secondary" data-geri="${h.id}">Geri al</button>`
                   }</td>
                 </tr>`;
@@ -240,7 +240,7 @@
           ${
             adaylar.length
               ? `<div class="tablo-kaydir"><table><thead><tr><th>Tür</th><th>Tarih</th><th>Kayıt</th><th class="num">Tutar</th><th class="num">Fark</th><th></th></tr></thead><tbody>
-                ${adaylar.map((a, i) => `<tr><td>${UI.esc(a.tip_adi)}</td><td>${UI.tarih(a.tarih)}</td><td>${UI.esc(a.aciklama || '')}</td><td class="num">${UI.tl(a.tutar)}</td><td class="num">${a.kesin ? '—' : UI.tl(a.fark)}</td><td><button type="button" data-aday="${i}">Seç</button></td></tr>`).join('')}
+                ${adaylar.map((a, i) => `<tr><td>${UI.esc(a.tip_adi)}</td><td>${UI.tarih(a.tarih)}</td><td>${UI.esc(a.aciklama || '')}</td><td class="num">${UI.tl(a.tutar)}</td><td class="num">${a.kesin ? '—' : UI.tl(a.fark)}</td><td><button type="button" class="secondary" data-aday="${i}">Seç</button></td></tr>`).join('')}
               </tbody></table></div>`
               : '<p class="empty-state">Tutarı ve tarihi (±5 gün) tutan kayıt bulunamadı. Programda kaydı yoksa çıkan para için "Kayıt oluştur" ile gider ya da tedarikçi ödemesi ekleyin; diğerlerini kendi ekranından ekleyin ya da "Açıkla" ile kapatın.</p>'
           }
@@ -319,7 +319,7 @@
           <form id="bm-hesap-form" class="form-grid">
             <div><label for="bm-h-ad">Hesap adı</label><input id="bm-h-ad" name="ad" maxlength="80" required placeholder="Ör. Ziraat vadesiz" /></div>
             <div><label for="bm-h-iban">IBAN (isteğe bağlı)</label><input id="bm-h-iban" name="iban" maxlength="34" /></div>
-            <div class="modal-actions" style="grid-column:1/-1"><button type="button" class="secondary" data-action="kapat">Vazgeç</button><button type="submit">Ekle</button></div>
+            <div class="form-actions"><button type="button" class="secondary" data-action="kapat">Vazgeç</button><button type="submit">Ekle</button></div>
           </form>`);
         m.querySelector('[data-action=kapat]').onclick = () => UI.closeModal(m);
         m.querySelector('form').onsubmit = UI.kilitli(async (e) => {

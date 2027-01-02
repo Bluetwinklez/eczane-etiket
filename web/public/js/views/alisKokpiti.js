@@ -31,7 +31,7 @@
       <div class="form-grid"><div><label for="ak-dogrulama">Koşul doğrulaması</label><select id="ak-dogrulama" name="dogrulama"><option value="dogrulanmadi">Doğrulanmadı</option><option value="sozlesme">Sözleşmeyle doğrulandı</option></select></div>
       ${girdi('dogrulama_belgesi', 'Sözleşme veya yazı bilgisi', 'text', 'maxlength="300"')}</div>
       <label for="ak-notlar">Not</label><textarea id="ak-notlar" name="notlar" maxlength="1000">${esc(k.notlar)}</textarea>
-      <p role="alert" class="ak-form-hata"></p><div class="ak-eylemler"><button type="submit">Kampanyayı kaydet</button><button type="button" class="secondary" data-vazgec>Vazgeç</button></div></form>`;
+      <p role="alert" class="ak-form-hata"></p><div class="ak-eylemler form-actions"><button type="submit">Kampanyayı kaydet</button><button type="button" class="secondary" data-vazgec>Vazgeç</button></div></form>`;
     const form = alan.querySelector('form');
     form.elements.tur.value = k.tur || 'mf';
     form.elements.dogrulama.value = k.dogrulama || 'dogrulanmadi';
@@ -170,7 +170,7 @@
           const oneri = await oneriIstekleri.get(id);
           if (istek !== nesil) return;
           const grup = oneri.gruplar.find((g) => g.tedarikci_id === id);
-          oneriAlani.innerHTML = `<p>${esc(oneri.uyari)}</p>${grup ? `<ul>${grup.kalemler.map((k) => `<li>${esc(k.ad)} · ${esc(sayi(k.istenen_adet))} adet${(k.gerekce || []).map((g) => `<p>${esc(g)}</p>`).join('')}</li>`).join('')}</ul><button type="button" id="ak-siparis">Sipariş taslağı aç</button>` : '<p>Bu tedarikçi için alış önerisi yok.</p>'}`;
+          oneriAlani.innerHTML = `<p>${esc(oneri.uyari)}</p>${grup ? `<ul>${grup.kalemler.map((k) => `<li>${esc(k.ad)} · ${esc(sayi(k.istenen_adet))} adet${(k.gerekce || []).map((g) => `<p>${esc(g)}</p>`).join('')}</li>`).join('')}</ul><button type="button" class="secondary" id="ak-siparis">Sipariş taslağı aç</button>` : '<p>Bu tedarikçi için alış önerisi yok.</p>'}`;
           oneriAlani.querySelector('#ak-siparis')?.addEventListener('click', () => { location.hash = '#siparisler?alis_tedarikci=' + encodeURIComponent(id); });
         } catch (err) { if (istek === nesil) oneriAlani.textContent = err.message; }
       }

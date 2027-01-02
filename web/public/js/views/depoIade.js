@@ -35,50 +35,77 @@
   const view = {
     async render(container) {
       container.innerHTML = `
-        <div class="card" style="margin-bottom:14px;display:flex;gap:10px;flex-wrap:wrap;align-items:center">
-          <label for="di-gun" style="margin:0">Miadına</label>
-          <select id="di-gun" style="width:auto">${[60, 90, 120, 180, 365].map((g) => `<option value="${g}" ${g === 120 ? 'selected' : ''}>${g} gün</option>`).join('')}</select>
+        <div class="toolbar">
+          <label for="di-gun">Miadına</label>
+          <select id="di-gun">${[60, 90, 120, 180, 365].map((g) => `<option value="${g}" ${g === 120 ? 'selected' : ''}>${g} gün</option>`).join('')}</select>
           <span>veya daha az kalan ürünler</span>
-          <span class="form-ipucu" style="margin:0">Depo, ürünün parti numarasıyla yapılan mal kabulden bulunur; yoksa son alındığı depo varsayılır.</span>
         </div>
+        <div id="di-ozet"></div>
         <div id="di-gruplar"></div>
-        <div class="card"><h3 style="margin-top:0">Geçmiş iadeler</h3><div id="di-gecmis"></div></div>`;
+        <section class="card">
+          <h3>Geçmiş iadeler</h3>
+          <div id="di-gecmis"></div>
+        </section>
+        <details class="yardim">
+          <summary>Nasıl kullanılır?</summary>
+          <p class="form-ipucu">Depo, ürünün parti numarasıyla yapılan mal kabulden bulunur; yoksa son alındığı depo varsayılır.</p>
+        </details>`;
 
       let veri = null;
       const ciz = () => {
-        document.getElementById('di-gruplar').innerHTML = veri.gruplar.length
+        const depoSayisi = veri.gruplar.length;
+        const partiSayisi = veri.gruplar.reduce((t, g) => t + g.kalemler.length, 0);
+        const toplamTutar = veri.gruplar.reduce((t, g) => t + (Number(g.toplam) || 0), 0);
+        document.getElementById('di-ozet').innerHTML = depoSayisi
+          ? `<div class="stat-row">
+              <div class="stat-tile"><div class="label">Depo sayısı</div><div class="value">${depoSayisi}</div></div>
+              <div class="stat-tile"><div class="label">Parti sayısı</div><div class="value">${partiSayisi}</div></div>
+              <div class="stat-tile"><div class="label">Toplam tutar</div><div class="value">${UI.tl(toplamTutar)}</div></div>
+            </div>`
+          : '';
+        document.getElementById('di-gruplar').innerHTML = depoSayisi
           ? veri.gruplar
               .map(
-                (g, gi) => `<div class="card" style="margin-bottom:14px">
-            <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;align-items:center">
-              <h3 style="margin:0">${UI.esc(g.tedarikci_adi)}</h3><span>${g.kalemler.length} parti · <b>${UI.tl(g.toplam)}</b></span>
+                (g, gi) => `<section class="card">
+            <h3>${UI.esc(g.tedarikci_adi)}</h3>
+            <p class="form-ipucu">${g.kalemler.length} parti · <b>${UI.tl(g.toplam)}</b></p>
+            <div class="tablo-kaydir">
+              <table>
+                <thead><tr><th><input type="checkbox" class="di-hepsi" data-g="${gi}" aria-label="${UI.esc(g.tedarikci_adi)} ${WebDil.t('tümünü seç')}" /></th><th>Ürün</th><th>Parti</th><th>SKT</th><th>Kalan</th><th class="num">Stok</th><th class="num">İade adedi</th><th class="num">Birim maliyet</th></tr></thead>
+                <tbody>
+                  ${g.kalemler
+                    .map(
+                      (k) => `<tr><td><input type="checkbox" class="di-sec" data-g="${gi}" data-parti="${k.parti_id}" aria-label="${UI.esc(k.ad)} ${WebDil.t('seç')}" /></td>
+                      <td>${UI.esc(k.ad)}${k.eslesme === 'son_alis' ? ' <small class="form-ipucu" title="Parti numarasıyla mal kabul bulunamadı">(son alış deposu)</small>' : ''}</td>
+                      <td>${UI.esc(k.parti_no || '-')}</td><td>${UI.tarih(k.skt)}</td><td>${kalanRozet(k)}</td><td class="num">${k.miktar}</td>
+                      <td class="num"><input type="text" inputmode="numeric" role="spinbutton" data-sayi-alan="0" class="di-adet" data-parti="${k.parti_id}" min="1" max="${k.miktar}" value="${k.miktar}" aria-label="${UI.esc(k.ad)} ${WebDil.t('İade adedi')}" /></td>
+                      <td class="num">${UI.tl(k.birim_maliyet)}</td></tr>`
+                    )
+                    .join('')}
+                </tbody>
+              </table>
             </div>
-            <table style="margin-top:8px"><thead><tr><th><input type="checkbox" class="di-hepsi" data-g="${gi}" style="width:auto" aria-label="${UI.esc(g.tedarikci_adi)} ${WebDil.t('tümünü seç')}" /></th><th>Ürün</th><th>Parti</th><th>SKT</th><th>Kalan</th><th class="num">Stok</th><th class="num">İade adedi</th><th class="num">Birim maliyet</th></tr></thead><tbody>
-              ${g.kalemler
-                .map(
-                  (k) => `<tr><td><input type="checkbox" class="di-sec" data-g="${gi}" data-parti="${k.parti_id}" style="width:auto" aria-label="${UI.esc(k.ad)} ${WebDil.t('seç')}" /></td>
-                  <td>${UI.esc(k.ad)}${k.eslesme === 'son_alis' ? ' <small class="form-ipucu" title="Parti numarasıyla mal kabul bulunamadı">(son alış deposu)</small>' : ''}</td>
-                  <td>${UI.esc(k.parti_no || '-')}</td><td>${UI.tarih(k.skt)}</td><td>${kalanRozet(k)}</td><td class="num">${k.miktar}</td>
-                  <td class="num"><input type="text" inputmode="numeric" role="spinbutton" data-sayi-alan="0" class="di-adet" data-parti="${k.parti_id}" min="1" max="${k.miktar}" value="${k.miktar}" style="width:70px" aria-label="${UI.esc(k.ad)} ${WebDil.t('İade adedi')}" /></td>
-                  <td class="num">${UI.tl(k.birim_maliyet)}</td></tr>`
-                )
-                .join('')}
-            </tbody></table>
-            <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-              <input class="di-belge" data-g="${gi}" placeholder="İade belge no (isteğe bağlı)" aria-label="${UI.esc(g.tedarikci_adi)} ${WebDil.t('İade belge no')}" style="max-width:240px" />
-              <button class="di-iade" data-g="${gi}">Seçilenleri ${g.tedarikci_id ? 'bu depoya ' : ''}iade et</button>
+            <div class="form-actions">
+              <input class="di-belge" data-g="${gi}" placeholder="İade belge no (isteğe bağlı)" aria-label="${UI.esc(g.tedarikci_adi)} ${WebDil.t('İade belge no')}" />
+              <button type="button" class="di-iade${depoSayisi === 1 ? '' : ' secondary'}" data-g="${gi}">Seçilenleri ${g.tedarikci_id ? 'bu depoya ' : ''}iade et</button>
             </div>
-          </div>`
+          </section>`
               )
               .join('')
-          : '<div class="card empty-state" style="margin-bottom:14px">Bu aralıkta miadı yaklaşan stoklu parti yok.</div>';
+          : '<div class="card empty-state">Bu aralıkta miadı yaklaşan stoklu parti yok.</div>';
       };
       const gecmisCiz = async () => {
         const l = await Api.get('/api/depo-iade');
         document.getElementById('di-gecmis').innerHTML = l.length
-          ? `<table><thead><tr><th>Tarih</th><th>Depo</th><th>Belge</th><th class="num">Adet</th><th class="num">Tutar</th><th></th></tr></thead><tbody>
-            ${l.map((d) => `<tr><td>${UI.tarih(d.tarih)}</td><td>${UI.esc(d.firma_adi || '-')}</td><td>${UI.esc(d.belge_no || 'IADE-' + d.id)}${StokCikisiGeriAl.bilgi(d)}</td><td class="num">${d.adet}</td><td class="num">${UI.tl(d.toplam)}</td><td><button class="secondary" data-form="${d.id}">Form</button> ${StokCikisiGeriAl.dugme('iade', d)}</td></tr>`).join('')}</tbody></table>`
-          : '<p class="form-ipucu">Henüz iade yok.</p>';
+          ? `<div class="tablo-kaydir">
+              <table>
+                <thead><tr><th>Tarih</th><th>Depo</th><th>Belge</th><th class="num">Adet</th><th class="num">Tutar</th><th></th></tr></thead>
+                <tbody>
+                  ${l.map((d) => `<tr><td>${UI.tarih(d.tarih)}</td><td>${UI.esc(d.firma_adi || '-')}</td><td>${UI.esc(d.belge_no || 'IADE-' + d.id)}${StokCikisiGeriAl.bilgi(d)}</td><td class="num">${d.adet}</td><td class="num">${UI.tl(d.toplam)}</td><td><button type="button" class="secondary" data-form="${d.id}">Form</button> ${StokCikisiGeriAl.dugme('iade', d)}</td></tr>`).join('')}
+                </tbody>
+              </table>
+            </div>`
+          : '<div class="empty-state">Henüz iade yok.</div>';
       };
       const yenile = async () => {
         veri = await Api.get('/api/depo-iade/adaylar?gun=' + document.getElementById('di-gun').value);

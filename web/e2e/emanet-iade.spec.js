@@ -89,6 +89,7 @@ test('miadı geçmiş kutu transferdeki gibi onayla verilir; vazgeçilirse kayı
   const once = kayit();
   await page.addInitScript(() => globalThis.localStorage.setItem('eczam:web:dil', 'en'));
   await page.goto(eczam.base + '/#emanetler');
+  await page.locator('[data-form-ac="em-panel"]').click();
   const form = page.locator('#em-form');
   await form.locator('[name="yon"]').selectOption('verilen');
   await form.locator('[name="karsi_eczane"]').fill('Deneme Komşu');

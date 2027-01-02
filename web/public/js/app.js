@@ -294,6 +294,9 @@ function tamMenuCiz() {
     `<div class="tam-menu-eylem"><button type="button" class="tam-menu-hizli-satis" id="tam-menu-hizli-satis">${Ikon.svg('satis')}<span>${WebDil.t('Hızlı satış')}</span></button></div>`;
 }
 
+const ALT_SEKME_SINIRI = 8;
+const altSekmeSirasi = new WeakMap();
+
 function altSekmeTasmaAyarla() {
   const nav = document.getElementById('nav');
   if (!nav || nav.hidden) return;
@@ -302,45 +305,43 @@ function altSekmeTasmaAyarla() {
   if (!diger || !menu) return;
   const ayrac = nav.querySelector('.alt-sekme-ayrac');
 
-  // Önce tüm taşmış bağlantıları kendi sırasıyla 2. satıra geri al
-  while (menu.firstElementChild) {
-    const link = menu.firstElementChild;
+  // Etkin bağlantı arada kalsa da ilk çizimdeki sırayı koru.
+  if (!altSekmeSirasi.has(diger)) altSekmeSirasi.set(diger, [...nav.children]);
+  const sira = altSekmeSirasi.get(diger);
+  const odak = document.activeElement;
+  const ozet = diger.querySelector('summary');
+  const menuAcikti = diger.open;
+  for (let i = sira.length - 2; i >= 0; i--) {
+    const link = sira[i];
+    if (link.parentElement !== menu) continue;
     link.classList.remove('diger-oge');
     link.classList.add('ust-sekme', 'alt-sekme');
-    nav.insertBefore(link, diger);
+    nav.insertBefore(link, sira[i + 1]);
   }
   diger.hidden = true;
   diger.open = false;
   if (ayrac) ayrac.hidden = false;
-  const ozet = diger.querySelector('summary');
-  ozet?.classList.remove('aktif-grup');
-  ozet?.removeAttribute('aria-current');
 
-  if (nav.scrollWidth <= nav.clientWidth) return;
-
-  // Sığmayan bağlantıları sağdan sola "Diğer" listesine taşı
-  diger.hidden = false;
-  const tasinabilir = () => [...nav.querySelectorAll(':scope > a.alt-sekme')];
-  while (nav.scrollWidth > nav.clientWidth) {
-    const ogeler = tasinabilir();
-    if (!ogeler.length) break;
-    const son = ogeler.at(-1);
-    son.classList.remove('ust-sekme', 'alt-sekme');
-    son.classList.add('diger-oge');
-    menu.insertBefore(son, menu.firstElementChild);
+  const linkler = sira.filter((el) => el !== ayrac && el !== diger);
+  let kalan = linkler.length;
+  for (let i = kalan - 1; i >= 0; i--) {
+    if (kalan <= ALT_SEKME_SINIRI && nav.scrollWidth <= nav.clientWidth) break;
+    const link = linkler[i];
+    if (link.classList.contains('active')) continue;
+    diger.hidden = false;
+    link.classList.remove('ust-sekme', 'alt-sekme');
+    link.classList.add('diger-oge');
+    menu.insertBefore(link, menu.firstElementChild);
+    kalan--;
+    if (ayrac) {
+      ayrac.hidden = !nav.querySelector(':scope > a.alt-sekme-sabit') ||
+        !nav.querySelector(':scope > a.alt-sekme:not(.alt-sekme-sabit)');
+    }
   }
-  if (ayrac && (!nav.querySelector(':scope > a.alt-sekme-sabit') || !nav.querySelector(':scope > a.alt-sekme:not(.alt-sekme-sabit)'))) {
-    ayrac.hidden = true;
-  }
-  if (!menu.children.length) {
-    diger.hidden = true;
-    diger.open = false;
-    return;
-  }
-  if (menu.querySelector('a.active')) {
-    ozet?.classList.add('aktif-grup');
-    ozet?.setAttribute('aria-current', 'true');
-  }
+  if (menuAcikti && !diger.hidden) diger.open = true;
+  if (odak === ozet && diger.hidden) nav.querySelector('a.active')?.focus();
+  else if (linkler.includes(odak) && odak.parentElement === menu && !diger.open) ozet.focus();
+  else if ((odak === ozet || linkler.includes(odak)) && document.activeElement !== odak) odak.focus();
 }
 
 function altSekmeTasmaPlanla() {

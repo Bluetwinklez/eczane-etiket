@@ -146,10 +146,17 @@
     const net = netAlisNoktalari(toplam, filtre);
     const kart = bolum(alan, 'KDV dahil net alış', aralikMetni(filtre) + ' · ' + (f.tedarikci || 'Tüm tedarikçiler'));
     if (!net.length) kart.insertAdjacentHTML('beforeend', BOS);
+    const tutarlar = kart.appendChild(document.createElement('div'));
+    tutarlar.className = 'stat-row';
     for (const n of net) {
-      const b = kart.appendChild(document.createElement('button'));
+      const kutu = tutarlar.appendChild(document.createElement('div'));
+      kutu.className = 'stat-tile';
+      const etiket = kutu.appendChild(document.createElement('div'));
+      etiket.className = 'label';
+      etiket.textContent = n.kod;
+      const b = kutu.appendChild(document.createElement('button'));
       b.type = 'button';
-      b.className = 'secondary';
+      b.className = 'secondary value';
       b.dataset.netAlis = n.kod;
       b.textContent = para(n.deger, n.kod);
       b.addEventListener('click', () => ayrinti((a) => donemBelgeleri(a, n)));
@@ -366,11 +373,11 @@
           <option value="fiyat">Ürün fiyat geçmişi ve depo kıyası</option><option value="stok">Ürün stok ve kârlılığı</option>
           ${admin ? '<option value="dagilim">Tedarikçi dağılımı, borç ve ödemeler</option><option value="degisim">Aylık harcama değişimi</option>' : ''}</select></label>
         <label data-mod="donem">Tedarikçi <input name="tedarikci" list="fg-tedarikciler" maxlength="200" value="${UI.esc(tedarikci)}" placeholder="Tüm tedarikçiler"></label><datalist id="fg-tedarikciler"></datalist>
-        <div data-mod="donem" class="toolbar"><label>Görünüm <select name="periyot"><option value="aylik">Aylık</option><option value="gunluk">Günlük</option></select></label>
+        <div data-mod="donem" class="form-actions"><label>Görünüm <select name="periyot"><option value="aylik">Aylık</option><option value="gunluk">Günlük</option></select></label>
           <button type="button" class="secondary" data-yil>Bu yıl</button></div>
         <label data-mod="donem fiyat dagilim">Başlangıç <input type="date" name="bas" value="${UI.esc(sorgu?.get('bas') || bugun.slice(0, 7) + '-01')}" max="${bugun}"></label>
         <label data-mod="donem fiyat dagilim">Bitiş <input type="date" name="bit" value="${UI.esc(sorgu?.get('bit') || bugun)}" max="${bugun}"></label>
-        <div data-mod="fiyat stok" class="toolbar" hidden><label>Ürün adı veya barkod <input type="search" name="arama" maxlength="60"></label>
+        <div data-mod="fiyat stok" class="form-actions" hidden><label>Ürün adı veya barkod <input type="search" name="arama" maxlength="60"></label>
           <button type="button" name="ara" class="secondary">Ürün ara</button>
           <label>Ürün <select name="urun" aria-label="Ürün"><option value="">Ürün seçin</option></select></label>
           <span data-urun-durum role="status"></span></div>

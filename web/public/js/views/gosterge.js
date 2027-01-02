@@ -741,14 +741,14 @@
 
     const degisimRozet = (v) =>
       v == null ? '<small class="gst-not">dün satış yok</small>' : `<small class="gst-not ${v >= 0 ? 'artis' : 'azalis'}">${v >= 0 ? '▲' : '▼'} %${Math.abs(v).toLocaleString('tr-TR')} düne göre</small>`;
-    const kpi = (baslik, deger, alt, ad = '') => `<div class="v15-kpi"${ad ? ` data-kpi="${ad}"` : ''}><span class="v15-kpi-baslik">${baslik}</span><b class="v15-kpi-deger">${deger}</b>${alt}</div>`;
-    const ozetKpi = (baslik, deger, alt, ton) => `<article class="operasyon-kpi" data-ton="${ton}">
-      <h3>${baslik}</h3><strong>${deger}</strong><small>${alt}</small>
+    const kpi = (baslik, deger, alt, ad = '') => `<div class="stat-tile v15-kpi"${ad ? ` data-kpi="${ad}"` : ''}><span class="label v15-kpi-baslik">${baslik}</span><b class="value v15-kpi-deger">${deger}</b>${alt}</div>`;
+    const ozetKpi = (baslik, deger, alt, ton) => `<article class="stat-tile operasyon-kpi" data-ton="${ton}">
+      <h3 class="label">${baslik}</h3><strong class="value">${deger}</strong><small>${alt}</small>
     </article>`;
     const hedefIcerigi = () => {
-      if (!veri.hedefYuklendi) return `<span class="v15-kpi-baslik">Aylık hedef</span><b class="v15-kpi-deger">…</b><small class="gst-not">Yükleniyor…</small>`;
+      if (!veri.hedefYuklendi) return `<span class="label v15-kpi-baslik">Aylık hedef</span><b class="value v15-kpi-deger">…</b><small class="gst-not">Yükleniyor…</small>`;
       const hedefOran = veri.hedef && veri.hedef.hedef ? veri.hedef.gerceklesen / veri.hedef.hedef : null;
-      return `<span class="v15-kpi-baslik">Aylık hedef</span><b class="v15-kpi-deger">${hedefOran == null ? 'Hedef yok' : '%' + Math.round(hedefOran * 100)}</b>${
+      return `<span class="label v15-kpi-baslik">Aylık hedef</span><b class="value v15-kpi-deger">${hedefOran == null ? 'Hedef yok' : '%' + Math.round(hedefOran * 100)}</b>${
         hedefOran == null
           ? `<small class="gst-not">${yonetici ? '<a href="#analiz">Hedef belirle</a>' : 'Yönetici belirler'}</small>`
           : `<small class="gst-not">${UI.tl(veri.hedef.gerceklesen)} / ${UI.tl(veri.hedef.hedef)}</small>`
@@ -775,7 +775,7 @@
     container.innerHTML = `
       <div class="v15-wrap">
         <div class="pano-ozet">
-        <section class="operasyon-kpiler" aria-label="Günün temel göstergeleri">
+        <section class="stat-row operasyon-kpiler" aria-label="Günün temel göstergeleri">
           ${ozetKpi('Bugünkü Satış', ozet ? UI.tl(buGun.toplam) : '—', ozet ? `${ozetSayi(buGun.adet)} satış` : 'Satış özeti yüklenemedi', 'mavi')}
           ${ozetKpi('Reçete Sayısı', ozetSayi(ozet?.bugun_recete), 'Bugünkü satışlara kayıtlı reçeteler', 'yesil')}
           ${ozetKpi('Kritik Stok', ozetSayi(uyarilar?.kritik_stok), '<a href="#ilaclar?filtre=kritik">Kritik ürünleri gör</a>', 'tehlike')}
@@ -810,10 +810,10 @@
         <details class="card v15-ozet" open>
           <summary>Banko özeti ve yapılacaklar</summary>
           <div class="v15-ozet-govde">
-            <div class="v15-kpiler">
+            <div class="stat-row v15-kpiler">
               ${kpi('Bugünkü ciro', ozet ? UI.tl(buGun.toplam) : '—', ozet ? degisimRozet(ciroDegisim) : '', 'ciro')}
               ${kpi('Satış', ozet ? `${ozetSayi(buGun.adet)} <small>adet</small>` : '—', ozet ? degisimRozet(adetDegisim) : '', 'satis')}
-              <div class="v15-kpi" data-kpi="hedef">${hedefIcerigi()}</div>
+              <div class="stat-tile v15-kpi" data-kpi="hedef">${hedefIcerigi()}</div>
               ${kpi('Stok uyarıları', uyarilar ? ozetSayi(kritikSayi + sktSayi) : '—', uyarilar
                 ? `<small class="gst-not"><a href="#ilaclar?filtre=kritik">${kritikSayi} kritik stok</a> · <a href="${yonetici ? '#depo-iade' : '#ilaclar'}">${sktSayi} SKT yakın</a></small>`
                 : '', 'stok')}

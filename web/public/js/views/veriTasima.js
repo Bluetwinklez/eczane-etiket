@@ -1304,7 +1304,7 @@
         <label for="vt-klasor-derinlik">Alt klasör derinliği (0–8)</label>
         <input type="number" id="vt-klasor-derinlik" style="width:7em;max-width:100%" min="0" max="8" value="2" required />
         <div class="form-ipucu" style="margin:4px 0 8px">0 seçilirse yalnızca işaretlenen klasör taranır.</div>
-        <button type="button" id="vt-klasor-tara" disabled>Seçilen klasörleri tara</button>
+        <button type="button" class="secondary" id="vt-klasor-tara" disabled>Seçilen klasörleri tara</button>
       </details>
       <details id="vt-sql" style="margin-bottom:10px">
         <summary>SQL Server seç</summary>

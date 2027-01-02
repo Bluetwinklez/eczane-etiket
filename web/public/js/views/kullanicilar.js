@@ -96,8 +96,8 @@
                     <td>${k.aktif ? '<span class="badge ok">Aktif</span>' : '<span class="badge muted">Pasif</span>'}</td>
                     <td class="actions-col">
                       <button class="secondary" data-action="duzenle" data-id="${k.id}">Düzenle</button>
-                      ${k.id !== ctx.user.id ? `<button class="secondary" data-action="oturumlari-kapat" data-id="${k.id}">Oturumları kapat</button>` : ''}
-                      ${k.totp_aktif && k.id !== ctx.user.id ? `<button class="secondary" data-action="iki-adim" data-id="${k.id}" title="Telefonunu kaybeden kullanıcının iki adımlı girişini kapatır">2 adımı sıfırla</button>` : ''}
+                      ${k.id !== ctx.user.id ? `<button class="danger" data-action="oturumlari-kapat" data-id="${k.id}">Oturumları kapat</button>` : ''}
+                      ${k.totp_aktif && k.id !== ctx.user.id ? `<button class="danger" data-action="iki-adim" data-id="${k.id}" title="Telefonunu kaybeden kullanıcının iki adımlı girişini kapatır">2 adımı sıfırla</button>` : ''}
                       ${k.id !== ctx.user.id ? `<button class="danger" data-action="sil" data-id="${k.id}">Sil</button>` : ''}
                     </td>
                   </tr>`
@@ -111,8 +111,8 @@
           <form id="ayar-form" class="form-grid">
             <div><label for="ayar-kasiyer-indirim">Kasiyerin uygulayabileceği en yüksek indirim (%)</label><input id="ayar-kasiyer-indirim" name="kasiyer_indirim_limiti" type="text" inputmode="numeric" role="spinbutton" data-sayi-alan="0" min="0" max="100" step="1" value="${ayarlar.kasiyer_indirim_limiti}" /></div>
             <div><label for="ayar-kasiyer-cikis">Kasiyerin bir günde kasadan yazabileceği en çok çıkış (TL)</label><input id="ayar-kasiyer-cikis" name="kasiyer_kasa_cikis_limiti" type="text" inputmode="decimal" data-sayi-alan="2" min="0" max="1000000000" value="${ayarlar.kasiyer_kasa_cikis_limiti}" /></div>
-            <div style="align-self:end"><label style="display:flex;gap:8px;align-items:center;font-weight:normal"><input name="kor_kapanis" type="checkbox" style="width:auto" ${ayarlar.kor_kapanis ? 'checked' : ''} /> Kör kasa kapanışı</label></div>
-            <div style="align-self:end"><button type="submit">Kaydet</button></div>
+            <div><label class="checkbox-label"><input name="kor_kapanis" type="checkbox" ${ayarlar.kor_kapanis ? 'checked' : ''} /> Kör kasa kapanışı</label></div>
+            <div class="form-actions"><button class="secondary" type="submit">Kaydet</button></div>
           </form>
           <p class="form-ipucu">Kampanya indirimleri bu limitten etkilenmez; limit yalnızca kasada elle girilen sepet indirimine uygulanır.</p>
           <p class="form-ipucu">Kasiyerin aynı gün yazdığı kasa çıkışları toplanır. 0 yazarsanız kasiyer kasadan çıkış yazamaz. Eczacı ve yönetici için sınır yoktur.</p>
@@ -128,7 +128,7 @@
           kart.innerHTML = `<h3>Döviz kurları</h3>
             <form id="doviz-form" class="form-grid">
               ${d.cinsler.map((c) => `<div><label for="doviz-${c}">${c} (1 ${c} = ? TL)</label><input id="doviz-${c}" name="${c}" type="text" inputmode="decimal" data-sayi-alan="4" data-kesin min="0" step="0.0001" value="${d.kurlar[c] ? d.kurlar[c].kur : ''}" placeholder="Kapalı" />${d.kurlar[c] && d.kurlar[c].guncelleme ? `<small class="form-ipucu">${d.kurlar[c].kaynak === 'tcmb' ? 'TCMB' : 'Elle'} · ${UI.tarih(d.kurlar[c].guncelleme)}</small>` : ''}</div>`).join('')}
-              <div style="align-self:end;display:flex;gap:6px"><button type="submit">Kaydet</button><button type="button" class="secondary" id="doviz-tcmb">TCMB'den al</button></div>
+              <div class="form-actions"><button class="secondary" type="submit">Kaydet</button><button type="button" class="secondary" id="doviz-tcmb">TCMB'den al</button></div>
             </form>
             <p class="form-ipucu">Kur girilen döviz kasada nakit ödemede seçilebilir; para üstü TL verilir. Boş bırakılan döviz kapalıdır. TCMB'den alınan kur efektif alış kurudur.</p>`;
           kart.querySelector('#doviz-form').onsubmit = UI.kilitli(async (e) => {

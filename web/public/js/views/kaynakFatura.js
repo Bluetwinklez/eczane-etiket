@@ -10,7 +10,7 @@
     const id = Number(f.kaynak_fatura_id) || null;
     return `<label for="fa-kaynak-no">${esc(t('Kaynak alış faturasının numarası'))}</label>
       <input type="hidden" name="kaynak_fatura_id" value="${id || ''}" />
-      <div style="display:flex;gap:6px;align-items:center"><input id="fa-kaynak-no" list="fa-kaynak-liste" maxlength="60" autocomplete="off" aria-describedby="fa-kaynak-durum" value="${esc(yazi(id, f.kaynak_fatura_no))}" style="flex:1;min-width:90px" />${id ? `<a class="dugme secondary" href="#faturalar?fatura=${id}" title="Kaynak alış faturasını aç">Aç</a>` : ''}</div>
+      <div class="toolbar"><input id="fa-kaynak-no" list="fa-kaynak-liste" maxlength="60" autocomplete="off" aria-describedby="fa-kaynak-durum" value="${esc(yazi(id, f.kaynak_fatura_no))}" />${id ? `<a class="dugme secondary" href="#faturalar?fatura=${id}" title="Kaynak alış faturasını aç">Aç</a>` : ''}</div>
       <datalist id="fa-kaynak-liste"></datalist>
       <label id="fa-kaynak-secim" hidden>${esc(t('Hangi fatura?'))} <select id="fa-kaynak-sec"></select></label>
       <p class="form-ipucu" id="fa-kaynak-durum" role="status">${esc(t('İade edilen malın geldiği faturanın kâğıtta yazan numarası.'))}</p>`;

@@ -1,3 +1,4 @@
+/* global SayfaIsleri */
 (function () {
   const DURUM = {
     portfoyde: 'Portföyde', tahsil_edildi: 'Tahsil edildi', odendi: 'Ödendi',
@@ -83,12 +84,12 @@
   }
 
   function ozetKart(baslik, o) {
-    return `<div class="card" style="flex:1;min-width:240px">
-      <h3>${baslik}</h3>
-      <p style="margin:4px 0"><b>${UI.tl(o.toplam)}</b> · ${o.adet} belge</p>
-      <p class="form-ipucu" style="margin:2px 0">Vadesi geçen: <b style="color:${o.vadesi_gecen ? 'var(--danger)' : 'inherit'}">${UI.tl(o.vadesi_gecen)}</b></p>
-      <p class="form-ipucu" style="margin:2px 0">7 gün içinde: <b>${UI.tl(o.yedi_gun)}</b></p>
-      <p class="form-ipucu" style="margin:2px 0">Ortalama vade: <b>${o.ortalama_vade ? `${UI.tarih(o.ortalama_vade.tarih)} (${o.ortalama_vade.gun} gün)` : '-'}</b></p>
+    return `<div class="stat-tile">
+      <div class="label">${baslik}</div>
+      <div class="value">${UI.tl(o.toplam)}</div><small>${o.adet} belge</small>
+      <p class="form-ipucu">Vadesi geçen: <b style="color:${o.vadesi_gecen ? 'var(--danger)' : 'inherit'}">${UI.tl(o.vadesi_gecen)}</b></p>
+      <p class="form-ipucu">7 gün içinde: <b>${UI.tl(o.yedi_gun)}</b></p>
+      <p class="form-ipucu">Ortalama vade: <b>${o.ortalama_vade ? `${UI.tarih(o.ortalama_vade.tarih)} (${o.ortalama_vade.gun} gün)` : '-'}</b></p>
     </div>`;
   }
 
@@ -96,12 +97,22 @@
     async render(container) {
       const tedarikciler = await Api.get('/api/tedarikciler').catch(() => []);
       container.innerHTML = `
-        <details class="card cs-yeni" id="cs-yeni"><summary class="dugme">Yeni Çek / Senet</summary>
+        <div class="sayfa-ustu-eylem"><button type="button" data-form-ac="cs-yeni">Yeni Çek / Senet</button></div>
+        <div id="cs-ozet" class="stat-row"></div>
+        <div class="card">
+          <div class="toolbar"><h3>Belgeler</h3><div class="spacer"></div>
+            <select id="cs-filtre" aria-label="${WebDil.t('Belge durumu filtresi')}"><option value="acik">Yalnızca portföyde</option><option value="">Tümü</option></select>
+          </div>
+          <p id="cs-liste-mesaj" class="form-ipucu" role="alert"></p>
+          <div class="tablo-kaydir"><table><thead><tr><th>Vade</th><th>Tür</th><th>Yön</th><th>Kimden / Kime</th><th>No</th><th class="num">Tutar</th><th>Durum</th><th></th></tr></thead>
+          <tbody id="cs-tbody"></tbody></table></div>
+        </div>
+        <section class="form-panel" id="cs-yeni" data-baslik="Yeni Çek / Senet" hidden>
           <form id="cs-form" class="form-grid">
             <div><label for="cs-tur">Tür</label><select id="cs-tur" name="tur"><option value="cek">Çek</option><option value="senet">Senet</option></select></div>
             <div><label for="cs-yon">Yön</label><select id="cs-yon" name="yon"><option value="verilen">Verilen (depoya / firmaya)</option><option value="alinan">Alınan (hastadan / kurumdan)</option></select></div>
-            <div data-hesap="verilen"><label for="cs-tedarikci">${WebDil.t('Hangi tedarikçiye borcumuzdan düşsün? (isteğe bağlı)')}</label><select id="cs-tedarikci">${tedarikciSecenekleri(tedarikciler, 'Hesaba işlenmesin')}</select></div>
-            <div data-hesap="alinan" hidden><label for="cs-musteri-ara">${WebDil.t('Hangi müşterinin borcundan düşsün? (isteğe bağlı)')}</label>${window.UrunSecici.html({ id: 'cs-musteri', musteri: true, gerekli: false })}</div>
+            <div class="span-full" data-hesap="verilen"><label for="cs-tedarikci">${WebDil.t('Hangi tedarikçiye borcumuzdan düşsün? (isteğe bağlı)')}</label><select id="cs-tedarikci">${tedarikciSecenekleri(tedarikciler, 'Hesaba işlenmesin')}</select></div>
+            <div class="span-full" data-hesap="alinan" hidden><label for="cs-musteri-ara">${WebDil.t('Hangi müşterinin borcundan düşsün? (isteğe bağlı)')}</label>${window.UrunSecici.html({ id: 'cs-musteri', musteri: true, gerekli: false })}</div>
             <div><label for="cs-taraf">Kimden / Kime</label><input id="cs-taraf" name="taraf" list="cs-taraflar" required maxlength="200" />
               <datalist id="cs-taraflar">${tedarikciler.map((t) => `<option value="${UI.esc(t.firma_adi)}">`).join('')}</datalist></div>
             <div><label for="cs-tutar">Tutar (TL)</label><input id="cs-tutar" name="tutar" type="text" inputmode="decimal" data-sayi-alan="2" min="0.01" step="0.01" required /></div>
@@ -109,21 +120,13 @@
             <div><label for="cs-duzenleme">Düzenleme tarihi</label><input id="cs-duzenleme" name="duzenleme_tarihi" type="date" /></div>
             <div><label for="cs-belge-no">Çek / senet no</label><input id="cs-belge-no" name="belge_no" maxlength="60" /></div>
             <div><label for="cs-banka">Banka</label><input id="cs-banka" name="banka" maxlength="100" /></div>
-            <div><label for="cs-aciklama">Not</label><input id="cs-aciklama" name="aciklama" maxlength="500" /></div>
-            <div><button type="submit">Kaydet</button></div>
+            <div class="span-full"><label for="cs-aciklama">Not</label><input id="cs-aciklama" name="aciklama" maxlength="500" /></div>
+            <div class="form-actions"><button type="submit">Kaydet</button></div>
           </form>
           <p class="form-ipucu">${WebDil.t('Hesap seçerseniz borç belge tutarı kadar düşer; kasaya ve karta eklenmez. Karşılıksız çıkar ya da iade edilirse borç yeniden açılır. Seçmezseniz yalnız bu listede tutulur.')}</p>
           <p id="cs-form-mesaj" class="form-ipucu" role="alert"></p>
-        </details>
-        <div id="cs-ozet" style="display:flex;gap:12px;flex-wrap:wrap;margin:12px 0"></div>
-        <div class="card">
-          <div class="toolbar"><h3 style="margin:0">Belgeler</h3><div class="spacer"></div>
-            <select id="cs-filtre" style="width:auto" aria-label="${WebDil.t('Belge durumu filtresi')}"><option value="acik">Yalnızca portföyde</option><option value="">Tümü</option></select>
-          </div>
-          <p id="cs-liste-mesaj" class="form-ipucu" role="alert"></p>
-          <div class="tablo-kaydir"><table><thead><tr><th>Vade</th><th>Tür</th><th>Yön</th><th>Kimden / Kime</th><th>No</th><th class="num">Tutar</th><th>Durum</th><th></th></tr></thead>
-          <tbody id="cs-tbody"></tbody></table></div>
-        </div>`;
+        </section>`;
+      SayfaIsleri.ustEylem?.(container);
 
       const form = container.querySelector('#cs-form');
       const filtre = container.querySelector('#cs-filtre');
@@ -222,6 +225,7 @@
           if (!(await benzeriSor((ek) => Api.post('/api/cek-senet', { ...veri, ...ek })))) return;
           UI.toast('Kaydedildi', 'success');
           form.reset();
+          window.FormPanel?.kapat(form);
           sonAd = '';
           yenile();
         } catch (err) {

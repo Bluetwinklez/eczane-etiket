@@ -6,9 +6,9 @@
   Views.zamGunu = {
     async render(container) {
       container.innerHTML = `
-        <section class="card" aria-label="Zam günü hesabı">
-          <p>Beklediğiniz artışı kendiniz yazın. Bu hesap fiyatı ve stoğu değiştirmez.
-            Kayıtlı alış ve satış fiyatları kullanılır; tahmini kazanç, alışı öne çekmenin maliyet avantajıdır. Gerçekleşmiş kâr değildir.</p>
+        <section class="card" aria-labelledby="zam-hesap-baslik">
+          <h3 id="zam-hesap-baslik">Beklenen artış hesabı</h3>
+          <p class="form-ipucu">Beklediğiniz artışı kendiniz yazın. Bu hesap fiyatı ve stoğu değiştirmez.</p>
           <form id="zam-form">
             <div class="form-grid">
               <div><label for="zam-oran">Beklenen artış (%)</label><input id="zam-oran" name="oran" type="text" inputmode="decimal" data-sayi-alan="4" data-kesin required autocomplete="off" /></div>
@@ -18,24 +18,31 @@
               </select></div>
               <div id="zam-kategori-alani" hidden><label for="zam-kategori">Kategori</label><select id="zam-kategori" name="kategori" disabled><option value="">Kategori seçin</option></select></div>
               <div><label for="zam-hafta">Kaç haftalık stok karşılansın?</label><input id="zam-hafta" name="hafta" type="number" min="1" max="52" step="1" value="6" required /></div>
-              <div><label for="zam-nakit">Nakit sınırı (TL, isteğe bağlı)</label><input id="zam-nakit" name="nakit" type="text" inputmode="decimal" data-sayi-alan="2" autocomplete="off" /><small>Boş bırakılırsa sınır uygulanmaz.</small></div>
+              <div><label for="zam-nakit">Nakit sınırı (TL, isteğe bağlı)</label><input id="zam-nakit" name="nakit" type="text" inputmode="decimal" data-sayi-alan="2" aria-describedby="zam-nakit-ipucu" autocomplete="off" /></div>
             </div>
-            <div class="toolbar"><button type="submit" id="zam-hesapla">Hesapla</button><a class="dugme secondary" href="#etiketler?zam=1">Fiyat listesi yükle</a></div>
+            <p class="form-ipucu" id="zam-nakit-ipucu">Boş bırakılırsa sınır uygulanmaz. Kayıtlı alış ve satış fiyatları kullanılır; tahmini kazanç, alışı öne çekmenin maliyet avantajıdır. Gerçekleşmiş kâr değildir.</p>
+            <div class="form-actions">
+              <button type="submit" id="zam-hesapla">Hesapla</button>
+              <a class="dugme secondary" href="#etiketler?zam=1">Fiyat listesi yükle</a>
+            </div>
           </form>
           <p id="zam-durum" role="status" aria-live="polite"></p>
         </section>
         <section id="zam-sonuc" hidden aria-label="Hazırlık hesabı"></section>
         <section class="card" aria-labelledby="zam-degisen-baslik">
           <h3 id="zam-degisen-baslik">Satış fiyatı değişen ürünler</h3>
-          <p>Fiyat listesini yükleyip uyguladıktan sonra yenileyin. Seçilen tarihten bu yana fiyat değişikliği kaydı olan şube ürünleri gösterilir; elle yapılan değişiklikler de dahildir.</p>
-          <button type="button" class="secondary" id="zam-degisen-yenile">Değişen fiyatları yenile</button>
+          <p class="form-ipucu">Fiyat listesini yükleyip uyguladıktan sonra yenileyin. Seçilen tarihten bu yana fiyat değişikliği kaydı olan şube ürünleri gösterilir; elle yapılan değişiklikler de dahildir.</p>
+          <div class="toolbar">
+            <button type="button" class="secondary" id="zam-degisen-yenile">Değişen fiyatları yenile</button>
+          </div>
           <div id="zam-degisen" aria-live="polite"></div>
         </section>
         <section class="card" aria-labelledby="zam-dusen-baslik">
           <h3 id="zam-dusen-baslik">Fiyatı düşen ürünler</h3>
-          <p>Stok zararı bildirimi hazırlığı için: fiyatın düştüğü günün başındaki stok ve kayıtlı karekodlar listelenir. Bildirimi siz yaparsınız; program bir yere göndermez.</p>
+          <p class="form-ipucu">Stok zararı bildirimi hazırlığı için: fiyatın düştüğü günün başındaki stok ve kayıtlı karekodlar listelenir. Bildirimi siz yaparsınız; program bir yere göndermez.</p>
           <form id="zam-dusen-form" class="toolbar">
-            <label>Fiyatın düştüğü gün <input id="zam-dusen-tarih" type="date" required value="${e(UI.bugun())}" /></label>
+            <label for="zam-dusen-tarih">Fiyatın düştüğü gün</label>
+            <input id="zam-dusen-tarih" type="date" required value="${e(UI.bugun())}" />
             <button type="submit" class="secondary">Listele</button>
           </form>
           <div id="zam-dusen" aria-live="polite"></div>
@@ -81,31 +88,39 @@
           const o = v.ozet, liste = v.oneriler;
           sonuc.innerHTML = `<div class="card">
             <h3>Stok değeri</h3>
-            <p>Kayıtlı birim fiyatlara aynı artış uygulanır. Alış değeri yenileme maliyetidir; muhasebe maliyet kaydını değiştirmez.</p>
+            <p class="form-ipucu">Kayıtlı birim fiyatlara aynı artış uygulanır. Alış değeri yenileme maliyetidir; muhasebe maliyet kaydını değiştirmez.</p>
             <div class="tablo-kaydir" tabindex="0" role="region" aria-label="Stok değerleri"><table tabindex="0">
               <thead><tr><th scope="col">Değer</th><th scope="col">Şimdi</th><th scope="col">Artış sonrası</th><th scope="col">Fark</th></tr></thead>
               <tbody><tr><th scope="row">Alış fiyatıyla</th><td>${e(para(o.maliyet_kurus))}</td><td>${e(para(o.sonra_maliyet_kurus))}</td><td>${e(para(o.maliyet_fark_kurus))}</td></tr>
               <tr><th scope="row">Satış fiyatıyla</th><td>${e(para(o.satis_kurus))}</td><td>${e(para(o.sonra_satis_kurus))}</td><td>${e(para(o.satis_fark_kurus))}</td></tr></tbody>
             </table></div>
-            <p>Alış fiyatı eksik stok ürünü: ${e(o.eksik_maliyet)}. Satış fiyatı eksik stok ürünü: ${e(o.eksik_satis)}. Eksik ve sıfır fiyatlar toplama katılmaz; varsa toplam kısmi değerdir.</p>
+            <p class="form-ipucu">Alış fiyatı eksik stok ürünü: ${e(o.eksik_maliyet)}. Satış fiyatı eksik stok ürünü: ${e(o.eksik_satis)}. Eksik ve sıfır fiyatlar toplama katılmaz; varsa toplam kısmi değerdir.</p>
           </div><div class="card">
             <h3>Ön alım önerileri</h3>
-            <p>${e(v.satis_baslangic)} – ${e(v.bugun)} arasındaki 12 haftanın net satışı kullanılır; stoğa dönen iadeler düşülür.
-              Hedef ${e(v.hafta)} hafta; eldeki stok ve açık siparişler düşülür. Sıfır satışlı ve alış fiyatı bilinmeyen ürünler önerilmez.
-              Nakit sınırı, TL başına en yüksek tahmini avantaj sırasıyla uygulanır.</p>
-            <p>Önerilen alım: <b>${e(para(o.alis_kurus))}</b>. Tahmini maliyet avantajı: <b>${e(para(o.kazanc_kurus))}</b>.</p>
-            <div class="toolbar"><button type="button" id="zam-siparis" ${o.alis_kurus > 0 ? '' : 'disabled'}>Sipariş taslağına aktar</button>
-              <a href="/api/zam-gunu/csv?${e(q.toString())}" download>CSV indir</a>
-              <a href="/api/zam-gunu/xlsx?${e(q.toString())}" download>Excel indir</a></div>
-            <p>Sipariş ekranında depo seçip onaylamanız gerekir. Adetleri değiştirirseniz nakit sınırını yeniden kontrol edin.</p>
+            <div class="stat-row">
+              <div class="stat-tile"><div class="label">Önerilen alım</div><div class="value">${e(para(o.alis_kurus))}</div></div>
+              <div class="stat-tile"><div class="label">Tahmini maliyet avantajı</div><div class="value">${e(para(o.kazanc_kurus))}</div></div>
+            </div>
+            <div class="toolbar">
+              <button type="button" class="secondary" id="zam-siparis" ${o.alis_kurus > 0 ? '' : 'disabled'}>Sipariş taslağına aktar</button>
+              <a class="dugme secondary" href="/api/zam-gunu/csv?${e(q.toString())}" download>CSV indir</a>
+              <a class="dugme secondary" href="/api/zam-gunu/xlsx?${e(q.toString())}" download>Excel indir</a>
+            </div>
+            <p class="form-ipucu">Sipariş ekranında depo seçip onaylamanız gerekir. Adetleri değiştirirseniz nakit sınırını yeniden kontrol edin.</p>
+            <details class="yardim">
+              <summary>Nasıl kullanılır?</summary>
+              <p>${e(v.satis_baslangic)} – ${e(v.bugun)} arasındaki 12 haftanın net satışı kullanılır; stoğa dönen iadeler düşülür.
+                Hedef ${e(v.hafta)} hafta; eldeki stok ve açık siparişler düşülür. Sıfır satışlı ve alış fiyatı bilinmeyen ürünler önerilmez.
+                Nakit sınırı, TL başına en yüksek tahmini avantaj sırasıyla uygulanır.</p>
+              <p>Son kullanma denetimi bugünden başlar; eldeki stok, açık sipariş ve öneri toplamını en erken parti tarihine kadar beklenen satışla karşılaştırır. Yeni gelecek ürünlerin tarihleri bilinmiyor.</p>
+            </details>
             <div class="tablo-kaydir" tabindex="0" role="region" aria-label="Ön alım ürünleri"><table tabindex="0">
               <thead><tr><th scope="col">Ürün</th><th scope="col">Haftalık satış</th><th scope="col">Stok</th><th scope="col">Açık sipariş</th><th scope="col">Sınır öncesi adet</th><th scope="col">Önerilen adet</th><th scope="col">Alım tutarı</th><th scope="col">Tahmini avantaj</th><th scope="col">Son kullanma uyarısı</th></tr></thead><tbody>
-              ${liste.satirlar.map((u) => `<tr><td>${e(u.ad)}</td><td>${e(sayi(u.haftalik))}</td><td>${e(u.stok)}</td><td>${e(u.acik_siparis)}</td><td>${e(u.ihtiyac)}</td><td>${e(u.onerilen_adet)}</td><td>${e(para(u.tutar_kurus))}</td><td>${e(para(u.kazanc_kurus))}</td><td>${e(u.skt_uyari ? 'En erken son kullanma tarihine kadar satılması zor: ' + u.skt : u.skt ? u.skt : 'Son kullanma tarihi bilinmiyor')}</td></tr>`).join('') || '<tr><td colspan="9">Bu seçimlerle ön alım ihtiyacı yok.</td></tr>'}
+              ${liste.satirlar.map((u) => `<tr><td>${e(u.ad)}</td><td>${e(sayi(u.haftalik))}</td><td>${e(u.stok)}</td><td>${e(u.acik_siparis)}</td><td>${e(u.ihtiyac)}</td><td>${e(u.onerilen_adet)}</td><td>${e(para(u.tutar_kurus))}</td><td>${e(para(u.kazanc_kurus))}</td><td>${e(u.skt_uyari ? 'En erken son kullanma tarihine kadar satılması zor: ' + u.skt : u.skt ? u.skt : 'Son kullanma tarihi bilinmiyor')}</td></tr>`).join('') || '<tr><td colspan="9" class="empty-state">Bu seçimlerle ön alım ihtiyacı yok.</td></tr>'}
               </tbody></table></div>
             <div class="toolbar"><button type="button" class="secondary" id="zam-once" ${liste.sayfa <= 1 ? 'disabled' : ''}>Önceki</button>
               <span>${e(liste.sayfa)} / ${e(liste.toplam_sayfa)} · ${e(liste.toplam)} ürün</span>
               <button type="button" class="secondary" id="zam-sonra" ${liste.sayfa >= liste.toplam_sayfa ? 'disabled' : ''}>Sonraki</button></div>
-            <p>Son kullanma denetimi bugünden başlar; eldeki stok, açık sipariş ve öneri toplamını en erken parti tarihine kadar beklenen satışla karşılaştırır. Yeni gelecek ürünlerin tarihleri bilinmiyor.</p>
           </div>`;
           sonuc.hidden = false;
           sonuc.querySelector('#zam-once').onclick = () => hesapla(liste.sayfa - 1);
@@ -132,10 +147,13 @@
           const v = await Api.get('/api/zam-gunu/degisenler?' + q);
           if (no !== nesil) return;
           degisenSorgusu = q.toString();
-          degisen.innerHTML = `<p>${e(v.toplam)} ürün. Etiket düğmesi bu sayfadaki en fazla 50 ürünü mevcut etiket ekranında seçer.</p>
-            <button type="button" id="zam-etiket" ${v.satirlar.length ? '' : 'disabled'}>Raf etiketlerini bas</button>
+          degisen.innerHTML = `<div class="toolbar">
+              <button type="button" class="secondary" id="zam-etiket" ${v.satirlar.length ? '' : 'disabled'}>Raf etiketlerini bas</button>
+              <span>${e(v.toplam)} ürün</span>
+            </div>
+            <p class="form-ipucu">Etiket düğmesi bu sayfadaki en fazla 50 ürünü mevcut etiket ekranında seçer.</p>
             <div class="tablo-kaydir" tabindex="0" role="region" aria-label="Fiyatı değişen ürünler"><table tabindex="0"><thead><tr><th scope="col">Ürün</th><th scope="col">Güncel satış fiyatı</th><th scope="col">Son değişiklik</th></tr></thead><tbody>
-            ${v.satirlar.map((u) => `<tr><td>${e(u.ad)}</td><td>${e(para(u.satis_kurus))}</td><td>${e(u.son_degisim)}</td></tr>`).join('') || '<tr><td colspan="3">Seçilen tarihten bu yana değişiklik yok.</td></tr>'}</tbody></table></div>
+            ${v.satirlar.map((u) => `<tr><td>${e(u.ad)}</td><td>${e(para(u.satis_kurus))}</td><td>${e(u.son_degisim)}</td></tr>`).join('') || '<tr><td colspan="3" class="empty-state">Seçilen tarihten bu yana değişiklik yok.</td></tr>'}</tbody></table></div>
             <div class="toolbar"><button type="button" class="secondary" id="zam-degisen-once" ${v.sayfa <= 1 ? 'disabled' : ''}>Önceki değişenler</button><span>${e(v.sayfa)} / ${e(v.toplam_sayfa)}</span><button type="button" class="secondary" id="zam-degisen-sonra" ${v.sayfa >= v.toplam_sayfa ? 'disabled' : ''}>Sonraki değişenler</button></div>`;
           degisen.querySelector('#zam-etiket').onclick = () => {
             if (!degisenSorgusu) return;
@@ -155,9 +173,12 @@
         try {
           const v = await Api.get('/api/zam-gunu/dusenler?' + q);
           if (no !== dusenNesil) return;
-          if (!v.toplam) { dusen.innerHTML = '<p>Bu günden beri fiyatı düşen ve o gün stokta olan ürün yok. Önce yeni fiyat listesini yükleyip uygulayın.</p>'; return; }
-          dusen.innerHTML = `<p>${e(v.toplam)} ürün. Fark, satış fiyatındaki düşüşün stokla çarpımıdır; ödenecek tutar değildir.</p>
-            <div class="toolbar"><a href="/api/zam-gunu/dusenler/xlsx?${e(q.toString())}" download>Karekodlarla Excel indir</a></div>
+          if (!v.toplam) { dusen.innerHTML = '<p class="empty-state">Bu günden beri fiyatı düşen ve o gün stokta olan ürün yok. Önce yeni fiyat listesini yükleyip uygulayın.</p>'; return; }
+          dusen.innerHTML = `<div class="toolbar">
+              <a class="dugme secondary" href="/api/zam-gunu/dusenler/xlsx?${e(q.toString())}" download>Karekodlarla Excel indir</a>
+              <span>${e(v.toplam)} ürün</span>
+            </div>
+            <p class="form-ipucu">Fark, satış fiyatındaki düşüşün stokla çarpımıdır; ödenecek tutar değildir.</p>
             <div class="tablo-kaydir" tabindex="0" role="region" aria-label="Fiyatı düşen ürünler"><table><thead><tr><th scope="col">Ürün</th><th scope="col">Eski fiyat</th><th scope="col">Yeni fiyat</th><th scope="col">Gün başı stok</th><th scope="col">Karekod</th><th scope="col">Fark</th></tr></thead><tbody>
             ${v.satirlar.map((u) => `<tr><td>${e(u.ad)}</td><td>${e(para(u.eski_kurus))}</td><td>${e(para(u.yeni_kurus))}</td><td>${e(u.stok)}</td>
               <td>${u.karekodlar.length ? `<details><summary>${e(u.karekodlar.length)} kayıtlı</summary>${u.karekodlar.map((k) => `<div>${e(k.seri_no)}${k.skt ? ' · ' + e(UI.tarih(k.skt)) : ''}</div>`).join('')}</details>` : 'Kayıt yok'}${u.karekodlar.length === u.stok ? '' : '<br><small>Stokla aynı değil, rafı sayın</small>'}</td>

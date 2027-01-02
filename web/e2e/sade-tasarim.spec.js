@@ -312,6 +312,8 @@ test('ana sayfa: satış, stok, miat, bekleyen fatura ve ödemeler ilk ekrandad�
   await girisYap(page.request, eczam);
   await page.goto(eczam.base + '/#anasayfa');
   await expect(page.locator('.ozet-uyarilar > section')).toHaveCount(3);
+  await expect(page.locator('.operasyon-kpi h3').first()).toHaveCSS('font-size', '13px');
+  await expect(page.locator('.operasyon-kpi > strong').first()).toHaveCSS('font-size', '20px');
   for (const bolum of await page.locator('.operasyon-kpiler, .ozet-uyarilar > section').all()) await expect(bolum).toBeInViewport({ ratio: 1 });
   await expect(page.locator('.sayfa-ust, #content').locator('a[href="#satis"]:visible')).toHaveCount(1);
   await expect(page.locator('.v15-board')).toBeHidden();

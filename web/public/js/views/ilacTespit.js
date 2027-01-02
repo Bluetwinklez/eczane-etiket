@@ -12,21 +12,21 @@
 
       container.innerHTML = `
         <div class="card">
-          <p class="form-ipucu" style="margin:0 0 12px">Müşterinin getirdiği tablet veya kapsülü yazı, şekil, renk, ATC/endikasyon ve çentik bilgisiyle bulun. Arama, ürünlerin <b>İlaç Kartı → Tablet bilgisi</b> sekmesinde girilen bilgileri kullanır.</p>
+          <details class="yardim"><summary>Nasıl kullanılır?</summary><p class="form-ipucu">Müşterinin getirdiği tablet veya kapsülü yazı, şekil, renk, ATC/endikasyon ve çentik bilgisiyle bulun. Arama, ürünlerin <b>İlaç Kartı → Tablet bilgisi</b> sekmesinde girilen bilgileri kullanır.</p></details>
           <div class="form-grid">
-            <div><label for="t-yazi">Metin (üzerindeki yazı)</label><div style="display:flex;gap:6px"><input id="t-yazi" placeholder="örn. 10, TEB" /><button type="button" class="secondary" id="t-yazi-ekle">Ekle</button></div><div id="t-yazilar" style="margin-top:6px"></div></div>
+            <div class="span-2"><label for="t-yazi">Metin (üzerindeki yazı)</label><div class="toolbar"><input id="t-yazi" placeholder="örn. 10, TEB" /><button type="button" class="secondary" id="t-yazi-ekle">Ekle</button></div><div id="t-yazilar"></div></div>
             <div><label for="t-atc">ATC kodu (başı yeterli)</label><input id="t-atc" placeholder="N02" /></div>
             <div><label for="t-endikasyon">Endikasyon</label><input id="t-endikasyon" placeholder="örn. ağrı" /></div>
             <div><label for="t-centik">Çentik</label><select id="t-centik"><option value="">Fark etmez</option><option value="yok">Yok</option><option value="tek">Tek</option><option value="çift">Çift</option></select></div>
             <div><label><input type="checkbox" id="t-seffaf" /> Şeffaf / yarı şeffaf kapsül</label></div>
           </div>
-          <label style="margin-top:12px">Renk (en fazla iki)</label>
-          <div id="t-renkler" style="display:flex;gap:8px;flex-wrap:wrap"></div>
-          <label style="margin-top:12px">Şekil</label>
-          <div id="t-sekiller" style="display:flex;gap:8px;flex-wrap:wrap"></div>
-          <button id="t-bul" style="width:100%;margin-top:16px;padding:12px">İlacı bul</button>
+          <label>Renk (en fazla iki)</label>
+          <div id="t-renkler" class="toolbar"></div>
+          <label>Şekil</label>
+          <div id="t-sekiller" class="toolbar"></div>
+          <div class="form-actions"><button id="t-bul">İlacı bul</button></div>
         </div>
-        <div id="t-sonuc" style="margin-top:16px"></div>`;
+        <div id="t-sonuc"></div>`;
 
       const yazilariCiz = () => {
         document.getElementById('t-yazilar').innerHTML = yazilar.map((y, i) => `<span class="badge muted" style="cursor:pointer" data-sil="${i}" title="Kaldır">${UI.esc(y)} ✕</span>`).join(' ');
@@ -34,12 +34,12 @@
       const secimCiz = (secenekler) => {
         document.getElementById('t-renkler').innerHTML = secenekler.renkler
           .map(
-            (r) => `<button type="button" class="secondary" data-renk="${r}" style="display:inline-flex;align-items:center;gap:6px;${renkler.includes(r) ? 'outline:2px solid var(--ez-accent)' : ''}">
-              <span style="width:16px;height:16px;border-radius:50%;background:${RENK_KODU[r] || '#ccc'};border:1px solid var(--border)"></span>${r}</button>`
+            (r) => `<button type="button" class="secondary" data-renk="${r}" aria-pressed="${renkler.includes(r)}">
+              <svg width="16" height="16" aria-hidden="true"><circle cx="8" cy="8" r="7" fill="${RENK_KODU[r] || '#ccc'}" stroke="currentColor" /></svg> ${r}</button>`
           )
           .join('');
         document.getElementById('t-sekiller').innerHTML = secenekler.sekiller
-          .map((s) => `<button type="button" class="secondary" data-sekil="${s}" style="${sekil === s ? 'outline:2px solid var(--ez-accent)' : ''}">${s}</button>`)
+          .map((s) => `<button type="button" class="secondary" data-sekil="${s}" aria-pressed="${sekil === s}">${s}</button>`)
           .join('');
       };
       // Sunucudaki izinli renk/sekil listesiyle ayni tutulur (server/ilacBilgi.js)
@@ -103,7 +103,7 @@
         const hedef = document.getElementById('t-sonuc');
         try {
           const v = await Api.get('/api/ilac-bilgi/tespit?' + p.toString());
-          hedef.innerHTML = `<div class="card"><h3 style="margin:0 0 8px">${v.toplam} sonuç</h3>${
+          hedef.innerHTML = `<div class="card"><h3>${v.toplam} sonuç</h3>${
             v.toplam
               ? `<table><thead><tr><th>Ürün</th><th>Görünüm</th><th>ATC</th><th class="num">Stok</th><th></th></tr></thead><tbody>${v.sonuclar
                   .map(

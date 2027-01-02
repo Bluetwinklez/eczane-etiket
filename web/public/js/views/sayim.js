@@ -254,10 +254,10 @@
         <div id="sayim-canli-panel" style="margin:10px 0">
           ${cakismalar.length ? `<div class="badge danger" role="alert" style="display:block;margin-bottom:8px;white-space:normal">! Aynı rafa birden fazla çalışan girdi: ${cakismalar.map((c) => `"${UI.esc(c.raf)}" (${c.bolumler.map((b) => UI.esc([b.kullanici_adi || 'Çalışan', b.cihaz_adi || b.cihaz_id].filter(Boolean).join(' · '))).join(' / ')})`).join(' · ')}</div>` : ''}
           <div class="stat-row" style="margin-bottom:10px">
-            <div class="stat-tile c-lilac"><div class="label">Toplam Kutu</div><div class="value">${co.toplam_kutu}</div><small class="muted">✓ ${co.onayli_kutu} onaylı · ◷ ${co.bekleyen_kutu} bekleyen</small></div>
-            <div class="stat-tile c-mint"><div class="label">Benzersiz Ürün</div><div class="value">${co.benzersiz_urun}</div><small class="muted">Sayılan farklı ürün</small></div>
-            <div class="stat-tile c-amber"><div class="label">Raflar</div><div class="value">${co.tamamlanan_raf} / ${co.toplam_raf}</div><small class="muted">${co.acik_raf} açık · ${co.tamamlanan_raf} tamamlandı</small></div>
-            <div class="stat-tile c-rose"><div class="label">Kontrol Gereken</div><div class="value">${co.kontrol_sayisi}</div><small class="muted">Açık inceleme kaydı</small></div>
+            <div class="stat-tile"><div class="label">Toplam Kutu</div><div class="value">${co.toplam_kutu}</div><small class="muted">✓ ${co.onayli_kutu} onaylı · ◷ ${co.bekleyen_kutu} bekleyen</small></div>
+            <div class="stat-tile"><div class="label">Benzersiz Ürün</div><div class="value">${co.benzersiz_urun}</div><small class="muted">Sayılan farklı ürün</small></div>
+            <div class="stat-tile"><div class="label">Raflar</div><div class="value">${co.tamamlanan_raf} / ${co.toplam_raf}</div><small class="muted">${co.acik_raf} açık · ${co.tamamlanan_raf} tamamlandı</small></div>
+            <div class="stat-tile"><div class="label">Kontrol Gereken</div><div class="value">${co.kontrol_sayisi}</div><small class="muted">Açık inceleme kaydı</small></div>
             <div class="stat-tile"><div class="label">Aktif Cihaz</div><div class="value">${co.aktif_cihaz}</div><small class="muted">${co.kopuk_cihaz ? `! ${co.kopuk_cihaz} bağlantı koptu` : 'Tüm cihazlar bağlı'}</small></div>
             <div class="stat-tile"><div class="label">Sayım Süresi</div><div class="value" id="sayim-sure-deger">${sureMetni}</div><small class="muted">${sayim.durum === 'acik' ? 'Devam ediyor' : 'Tamamlandı'}</small></div>
           </div>
@@ -290,7 +290,7 @@
           <div class="toolbar">
             <h4 style="margin:0">İkinci Sayım (Yalnız Fark Çıkan Ürünler)</h4>
             <div class="spacer"></div>
-            ${farkliVar ? '<button type="button" id="raf-ikinci-baslat">Farklı Ürünlere 2. Sayım Başlat</button>' : ''}
+            ${farkliVar ? '<button type="button" class="secondary" id="raf-ikinci-baslat">Farklı Ürünlere 2. Sayım Başlat</button>' : ''}
           </div>
           ${liste.length ? `
             <p class="form-ipucu" style="margin:4px 0 8px">İkinci sayım birinci sayıma eklenmez; iki sonuç yan yana karşılaştırılır.</p>
@@ -319,8 +319,8 @@
                         ? `<button type="button" class="secondary" data-ikinci-gir="${r.ilac_id}">2. Sayım Gir</button>` : ''}
                       ${sayim.durum === 'acik' && (r.durum === 'acik' || r.durum === 'tamamlandi')
                         ? ` ${r.yeniden_sayim
-                            ? `<button type="button" data-ikinci-yeniden="${r.ilac_id}">${UI.esc(WebDil.t('2. Sayımı Yeniden Başlat'))}</button>`
-                            : r.girildi ? `<button type="button" data-ikinci-karar="ikinci" data-ikinci-ilac="${r.ilac_id}">2. Sayımı Esas Al</button>` : ''}
+                            ? `<button type="button" class="secondary" data-ikinci-yeniden="${r.ilac_id}">${UI.esc(WebDil.t('2. Sayımı Yeniden Başlat'))}</button>`
+                            : r.girildi ? `<button type="button" class="secondary" data-ikinci-karar="ikinci" data-ikinci-ilac="${r.ilac_id}">2. Sayımı Esas Al</button>` : ''}
                             <button type="button" class="secondary" data-ikinci-karar="birinci" data-ikinci-ilac="${r.ilac_id}">1. Sayımı Koru</button>`
                         : `<span class="badge muted">${r.karar === 'ikinci' ? '2. sayım esas alındı' : r.karar === 'birinci' ? '1. sayım korundu' : UI.esc(r.durum)}</span>`}
                     </td>`}
@@ -348,8 +348,8 @@
               <a class="hap-link" href="${xlsxUrl}" id="skt-excel-indir">Excel İndir</a>` : ''}
           </div>
           <div class="toolbar" role="tablist" aria-label="SKT aralıkları" style="margin:6px 0">
-            <button type="button" role="tab" aria-selected="${sktSinifFiltre === 'tumu'}" class="${sktSinifFiltre === 'tumu' ? '' : 'secondary'}" data-skt-sinif="tumu">Tümü (${so.toplam_kutu})</button>
-            ${(so.araliklar || []).map((a) => `<button type="button" role="tab" aria-selected="${sktSinifFiltre === a.kod}" class="${sktSinifFiltre === a.kod ? '' : 'secondary'}" data-skt-sinif="${UI.esc(a.kod)}">${UI.esc(a.etiket)} (${a.kutu})</button>`).join('')}
+            <button type="button" role="tab" aria-selected="${sktSinifFiltre === 'tumu'}" class="secondary${sktSinifFiltre === 'tumu' ? ' active' : ''}" data-skt-sinif="tumu">Tümü (${so.toplam_kutu})</button>
+            ${(so.araliklar || []).map((a) => `<button type="button" role="tab" aria-selected="${sktSinifFiltre === a.kod}" class="secondary${sktSinifFiltre === a.kod ? ' active' : ''}" data-skt-sinif="${UI.esc(a.kod)}">${UI.esc(a.etiket)} (${a.kutu})</button>`).join('')}
             <div class="spacer"></div>
             <input id="skt-rapor-ara" type="search" value="${UI.esc(sktArama)}" placeholder="Ürün, raf, parti ara..." aria-label="${WebDil.t('Ürün, raf, parti ara')}" style="width:190px">
           </div>
@@ -407,7 +407,7 @@
           <td>${UI.esc(b.ad)}</td><td>${UI.esc(b.kullanici_adi || b.atanan_adi || '-')}</td><td>${UI.esc(b.cihaz_adi || b.cihaz_id || '-')}</td><td class="num">${b.onayli ?? b.okunan}</td><td class="num">${b.bekleyen_sayisi ?? 0}</td><td class="num">${b.kontrol_sayisi ?? 0}</td><td>${BOLUM_DURUMU[b.durum] || UI.esc(b.durum)}</td><td>${b.son_senkron_zamani ? UI.tarih(b.son_senkron_zamani) : (b.son_okuma ? UI.tarih(b.son_okuma) : '-')}</td>
           <td class="actions-col">${!kor && sayim.durum === 'acik' && b.durum === 'cevrimdisi_bekleyen' ? `<button type="button" class="secondary" data-raf-esle="${b.id}">Eşleştir</button>` : ''}${!kor && sayim.durum === 'acik' && b.durum !== 'iptal' && b.durum !== 'bitti' ? ` <button type="button" class="danger secondary" data-raf-iptal="${b.id}">İptal / Yeniden ata</button>` : ''}</td></tr>`).join('')}</tbody></table></div>` : ''}
         ${kontroller.length && sayim.durum === 'acik' ? `<div style="margin:8px 0"><strong>Açık kontrol kayıtları (${kontroller.length})</strong><ul>${kontroller.map((k) => `<li>${UI.esc(k.aciklama || k.tur)}${k.ilac_adi ? ` (${UI.esc(k.ilac_adi)})` : ''} <button type="button" class="secondary" data-kontrol-coz="${k.id}">Gerekçeyle çöz</button></li>`).join('')}</ul></div>` : ''}
-        <div class="toolbar" role="tablist" aria-label="Karşılaştırma">${gorunenSekmeler.map(([k, ad]) => `<button type="button" role="tab" aria-selected="${k === sekme}" class="${k === sekme ? '' : 'secondary'}" data-raf-sekme="${k}">${ad} (${sayilar[k] ?? 0})</button>`).join('')}</div>
+        <div class="toolbar" role="tablist" aria-label="Karşılaştırma">${gorunenSekmeler.map(([k, ad]) => `<button type="button" role="tab" aria-selected="${k === sekme}" class="secondary${k === sekme ? ' active' : ''}" data-raf-sekme="${k}">${ad} (${sayilar[k] ?? 0})</button>`).join('')}</div>
         <div class="tablo-kaydir"><table><thead><tr>${sekme === 'sistemde_yok'
           ? '<th>Kod</th><th>Katalogdaki ad</th><th>Neden</th><th class="num">Kutu</th><th>En yakın SKT</th>'
           : kor
@@ -575,7 +575,7 @@
         ${d.duzeltmeler.length ? `<p><strong>Elle düzeltmeler</strong></p><ul>${d.duzeltmeler.map((x) => `<li>${x.onceki ?? '-'} → ${x.yeni}: ${UI.esc(x.gerekce)} (${UI.esc(x.kullanici_adi || '-')}, ${UI.tarih(x.zaman)})</li>`).join('')}</ul>` : ''}
         ${d.duzeltilebilir ? `<form id="raf-duzelt" class="form-grid"><div><label for="raf-d-adet">Doğru adet</label><input id="raf-d-adet" type="text" inputmode="numeric" role="spinbutton" data-sayi-alan="0" min="0" max="1000000" required value="${d.urun.sayilan ?? ''}"></div>
           <div><label for="raf-d-gerekce">Gerekçe</label><input id="raf-d-gerekce" minlength="3" maxlength="300" required placeholder="örn. Arka rafta koli"></div>
-          <div class="modal-actions"><button type="button" class="secondary" data-kapat>Kapat</button><button type="submit">Adedi düzelt</button></div></form>`
+          <div class="form-actions"><button type="button" class="secondary" data-kapat>Kapat</button><button type="submit">Adedi düzelt</button></div></form>`
           : '<div class="modal-actions"><button type="button" class="secondary" data-kapat>Kapat</button></div>'}`);
       modal.querySelector('[data-kapat]').addEventListener('click', () => UI.closeModal(modal));
       modal.querySelector('#raf-duzelt')?.addEventListener('submit', UI.kilitli(async (e) => {
@@ -628,11 +628,28 @@
           <a class="dugme secondary" href="/api/raf-sayim/${s.id}/sonuc-raporu?format=pdf" download>${WebDil.t('PDF indir')}</a>
           <a class="dugme secondary" href="/api/raf-sayim/${s.id}/sonuc-raporu?format=xlsx" download>${WebDil.t('Excel indir')}</a>
         </div></details>` : ''}
-        ${acik && !kor ? '<button class="danger secondary" id="sayim-iptal">İptal Et</button><button id="sayim-tamamla">Farkları Onayla ve Stoğu Güncelle</button>' : ''}
+        ${acik && !kor ? '<button class="danger" id="sayim-iptal">İptal Et</button><button id="sayim-tamamla">Farkları Onayla ve Stoğu Güncelle</button>' : ''}
       </div>
       ${s.durum === 'tamamlandi' && s.onay_zamani ? `<p class="form-ipucu">Onaylayan: ${UI.esc(s.onaylayan_adi || '-')} · ${UI.tarih(s.onay_zamani)}</p>` : ''}
       <div class="stat-row" id="sayim-ozet"></div>
       <div class="card" id="sayim-raf" hidden></div>
+      ${
+        acik
+          ? `<div class="card">
+              <div class="form-grid">
+                <div class="span-2"><label for="sayim-barkod">Barkod / Karekod Okut (her okutma +1)</label><input id="sayim-barkod" placeholder="Okutun ve Enter" autofocus /></div>
+                <div class="span-2"><label for="sayim-ara">Listede Ara</label><input id="sayim-ara" placeholder="Ürün adı..." /></div>
+              </div>
+            </div>`
+          : ''
+      }
+      <div class="card">
+        <table>
+          <thead><tr><th>Ürün</th><th>Barkod</th>${kor ? '' : '<th class="num">Sistem Stoğu</th>'}<th class="num">Sayılan</th>${kor ? '' : '<th>Fark</th><th class="num">Fark Değeri</th>'}</tr></thead>
+          <tbody id="sayim-tbody"></tbody>
+        </table>
+        <div class="toolbar"><button class="secondary" id="sayim-once">Önceki</button><span id="sayim-sayfa" role="status"></span><button class="secondary" id="sayim-sonra">Sonraki</button></div>
+      </div>
       ${s.durum !== 'iptal' ? `<div class="card">
         <label for="sayim-its-dosya">${WebDil.t('İTS stok dosyasıyla karşılaştır')}</label>
         <div class="toolbar"><input type="file" id="sayim-its-dosya" accept=".csv,.txt,.tsv,text/csv,text/plain">
@@ -645,26 +662,9 @@
           <div id="sayim-uts-sonuc"></div>
         </details>
       </div>` : ''}
-
-      ${
-        acik
-          ? `<div class="card">
-              <div class="form-grid">
-                <div><label for="sayim-barkod">Barkod / Karekod Okut (her okutma +1)</label><input id="sayim-barkod" placeholder="Okutun ve Enter" autofocus /></div>
-                <div><label for="sayim-ara">Listede Ara</label><input id="sayim-ara" placeholder="Ürün adı..." /></div>
-              </div>
-            </div>`
-          : ''
-      }
-      <div class="card">
-        <table>
-          <thead><tr><th>Ürün</th><th>Barkod</th>${kor ? '' : '<th class="num">Sistem Stoğu</th>'}<th class="num">Sayılan</th>${kor ? '' : '<th>Fark</th><th class="num">Fark Değeri</th>'}</tr></thead>
-          <tbody id="sayim-tbody"></tbody>
-        </table>
-        <div class="toolbar"><button class="secondary" id="sayim-once">Önceki</button><span id="sayim-sayfa" role="status"></span><button class="secondary" id="sayim-sonra">Sonraki</button></div>
-      </div>
     `;
 
+    SayfaIsleri.ustEylem?.(container);
     const itsSonuc = container.querySelector('#sayim-its-sonuc');
     const itsUrl = `/api/sayimlar/${s.id}/its-karsilastir`;
     function itsSonucuCiz(veri) {
@@ -749,12 +749,12 @@
     const ozetCiz = () => {
       const { sayilan_urun, toplam_urun, fazla, eksik, fark_degeri } = s.ozet;
       document.getElementById('sayim-ozet').innerHTML = kor
-        ? `<div class="stat-tile c-lilac"><div class="label">Sayılan Ürün</div><div class="value">${sayilan_urun} / ${toplam_urun}</div></div>`
+        ? `<div class="stat-tile"><div class="label">Sayılan Ürün</div><div class="value">${sayilan_urun} / ${toplam_urun}</div></div>`
         : `
-        <div class="stat-tile c-lilac"><div class="label">Sayılan Ürün</div><div class="value">${sayilan_urun} / ${toplam_urun}</div></div>
-        <div class="stat-tile c-amber"><div class="label">Fazla Çıkan</div><div class="value">${fazla}</div></div>
-        <div class="stat-tile c-rose"><div class="label">Eksik Çıkan</div><div class="value">${eksik}</div></div>
-        <div class="stat-tile c-mint"><div class="label">Net Fark (alış)</div><div class="value">${UI.tl(fark_degeri)}</div></div>`;
+        <div class="stat-tile"><div class="label">Sayılan Ürün</div><div class="value">${sayilan_urun} / ${toplam_urun}</div></div>
+        <div class="stat-tile"><div class="label">Fazla Çıkan</div><div class="value">${fazla}</div></div>
+        <div class="stat-tile"><div class="label">Eksik Çıkan</div><div class="value">${eksik}</div></div>
+        <div class="stat-tile"><div class="label">Net Fark (alış)</div><div class="value">${UI.tl(fark_degeri)}</div></div>`;
     };
 
     const yenidenRozeti = (u) => acik && u.yeniden_sayim
@@ -947,31 +947,10 @@
       const [sayimlar, kategoriler] = await Promise.all([Api.get('/api/sayimlar'), Api.get('/api/ilaclar/filtreler')]);
       const acik = sayimlar.find((s) => s.durum === 'acik');
       container.innerHTML = `
-        <div class="card">
-          <h3>Yeni Sayım</h3>
-          ${
-            acik
-              ? `<p>Açık bir sayım var (#${acik.id}). <button class="secondary" data-ac="${acik.id}">Devam Et</button></p>`
-              : `<form id="sayim-form" class="form-grid">
-                  <div>
-                    <label for="sayim-kapsam">Kapsam</label>
-                    <select id="sayim-kapsam" name="kapsam">
-                      <option value="">Tüm ürünler</option>
-                      <optgroup label="Ürün tipi">
-                        ${Object.entries(UI.URUN_TIPLERI).map(([v, l]) => `<option value="tip:${v}">${l}</option>`).join('')}
-                      </optgroup>
-                      <optgroup label="Kategori">
-                        ${kategoriler.map((k) => `<option value="kat:${UI.esc(k)}">${UI.esc(k)}</option>`).join('')}
-                      </optgroup>
-                    </select>
-                  </div>
-                  <div><label for="sayim-tur">${WebDil.t('Sayım türü')}</label><select id="sayim-tur" name="tur"><option value="adet">${WebDil.t('Adet')}</option><option value="karekod">${WebDil.t('Seri numaralı sayım')}</option></select></div>
-                  <div><label for="sayim-aciklama">Açıklama</label><input id="sayim-aciklama" name="aciklama" placeholder="örn. Yıl sonu sayımı" /></div>
-                  <div><button type="submit">Sayımı Başlat</button></div>
-                </form>`
-          }
-          <p class="form-ipucu">Sayım tamamlanınca yalnızca sayılan ürünlerin stoğu düzeltilir. Fazlalar "sayım" partisi olarak girer, eksikler SKT'si en yakın partiden düşer.</p>
-        </div>
+        ${acik
+          ? `<p>Açık bir sayım var (#${acik.id}). <button data-ac="${acik.id}">Devam Et</button></p>`
+          : '<div class="sayfa-ustu-eylem"><button type="button" data-form-ac="sayim-panel">Yeni Sayım</button></div>'}
+        <p class="form-ipucu">Sayım tamamlanınca yalnızca sayılan ürünlerin stoğu düzeltilir. Fazlalar "sayım" partisi olarak girer, eksikler SKT'si en yakın partiden düşer.</p>
         <div class="card">
           <h3>Geçmiş Sayımlar</h3>
           <table>
@@ -997,8 +976,33 @@
             }</tbody>
           </table>
         </div>
+        ${acik ? '' : `<section class="form-panel" id="sayim-panel" data-baslik="Yeni Sayım" hidden>
+          <form id="sayim-form" class="form-grid">
+            <div>
+              <label for="sayim-kapsam">Kapsam</label>
+              <select id="sayim-kapsam" name="kapsam">
+                <option value="">Tüm ürünler</option>
+                <optgroup label="Ürün tipi">
+                  ${Object.entries(UI.URUN_TIPLERI).map(([v, l]) => `<option value="tip:${v}">${l}</option>`).join('')}
+                </optgroup>
+                <optgroup label="Kategori">
+                  ${kategoriler.map((k) => `<option value="kat:${UI.esc(k)}">${UI.esc(k)}</option>`).join('')}
+                </optgroup>
+              </select>
+            </div>
+            <div><label for="sayim-tur">${WebDil.t('Sayım türü')}</label><select id="sayim-tur" name="tur"><option value="adet">${WebDil.t('Adet')}</option><option value="karekod">${WebDil.t('Seri numaralı sayım')}</option></select></div>
+            <div class="span-full"><label for="sayim-aciklama">Açıklama</label><input id="sayim-aciklama" name="aciklama" placeholder="örn. Yıl sonu sayımı" /></div>
+            <div class="form-actions"><button type="submit">Sayımı Başlat</button></div>
+          </form>
+        </section>`}
       `;
-
+      const ustMenu = SayfaIsleri.ustEylem?.(container) || container;
+      const yeni = ustMenu.querySelector('[data-form-ac="sayim-panel"]');
+      const panel = container.querySelector('#sayim-panel');
+      if (panel) {
+        panel.addEventListener('form-panel:acildi', () => yeni?.classList.add('secondary'));
+        panel.addEventListener('form-panel:kapandi', () => yeni?.classList.remove('secondary'));
+      }
       const form = document.getElementById('sayim-form');
       if (form) {
         form.addEventListener('submit', UI.kilitli(async (e) => {
@@ -1009,6 +1013,7 @@
           if (kapsam.startsWith('kat:')) govde.kategori = kapsam.slice(4);
           try {
             const s = await Api.post('/api/sayimlar', govde);
+            window.FormPanel?.kapat(form);
             sayimiAc(container, s.id);
           } catch (err) {
             UI.toast(err.message, 'error');

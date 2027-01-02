@@ -46,7 +46,7 @@
   // Son kapanıştan beri kapatılmamış günler. Kör kapanışta yalnız tarih gelir
   function acikGunlerHtml(gunler, kor) {
     if (!gunler?.length) return '';
-    return `<section id="zr-acik-gunler" aria-labelledby="zr-acik-baslik" style="margin-top:16px">
+    return `<section id="zr-acik-gunler" aria-labelledby="zr-acik-baslik">
       <h4 id="zr-acik-baslik">${WebDil.t('Kapatılmayan günler')}</h4>
       <p class="form-ipucu">${WebDil.t('Her günü ayrıca kapatabilirsiniz; en eskisinden başlayın. Kapatmazsanız bu günlerin nakdi bu kapanışın beklenen nakdine eklenir ve o günler sonradan kapatılamaz.')}</p>
       <table><thead><tr><th>${WebDil.t('Tarih')}</th>${kor ? '' : `<th class="num">${WebDil.t('Net nakit')}</th>`}<th></th></tr></thead><tbody>
@@ -73,7 +73,7 @@
             <div><label for="kh-tip">Tip</label><select id="kh-tip" name="tip"><option value="giris">Kasaya giriş (bozuk para, avans iadesi)</option><option value="cikis">Kasadan çıkış (fatura ödemesi, avans, banka)</option></select></div>
             <div><label for="kh-tutar">Tutar (TL)</label><input id="kh-tutar" name="tutar" type="text" inputmode="decimal" data-sayi-alan="2" step="0.01" min="0.01" required /></div>
             <div><label for="kh-aciklama">Açıklama</label><input id="kh-aciklama" name="aciklama" required placeholder="örn. Bozuk para, kargo ödemesi" /></div>
-            <div style="align-self:end"><button type="submit">Ekle</button></div>
+            <div class="form-actions"><button class="secondary" type="submit">Ekle</button></div>
           </form>
           <p class="form-ipucu">Bu hareketler ciroya yansımaz, yalnızca kasada olması gereken nakdi değiştirir.</p>
           <p class="form-ipucu" id="kh-sinir" hidden></p>
@@ -128,7 +128,7 @@
             <div class="form-grid"><div><label for="zr-nakit-sayilan">Sayılan Nakit Tutarı (TL)</label><input id="zr-nakit-sayilan" name="nakit_sayilan" type="text" inputmode="decimal" data-sayi-alan="2" step="0.01" min="0" required /></div></div>
             <div><label for="zr-not-metni">Not (opsiyonel)</label><textarea id="zr-not-metni" name="not_metni" rows="2"></textarea></div>
             ${kapatilanGun(tarih)}
-            <button type="submit">Kasayı Kapat</button>
+            <div class="form-actions"><button type="submit">Kasayı Kapat</button></div>
           </form>`;
           container.querySelector('#x-raporu-btn').hidden = true;
           if (ozet.zaten_kapatildi || formuKoru(ozetDiv, 'kor ' + tarih, eskiForm, odak)) return;
@@ -164,7 +164,7 @@
         gorunen = ozet.beklenen_nakit;
 
         ozetDiv.innerHTML = `
-          <div class="stat-row" style="margin-top:12px">
+          <div class="stat-row">
             <div class="stat-tile c-mint"><div class="label">Nakit (Sistem)</div><div class="value">${UI.tl(ozet.nakit)}</div></div>
             ${devir ? `<div class="stat-tile c-amber" id="zr-devir"><div class="label">${devirMetni(devir)} (${UI.tarih(ozet.devir_tarih)})</div><div class="value">${UI.tl(devir)}</div></div>` : ''}
             ${acikDevir ? `<div class="stat-tile c-amber" id="zr-acik-devir"><div class="label">${acikDevirMetni(ozet.acik_gunler)}</div><div class="value">${UI.tl(acikDevir)}</div></div>` : ''}
@@ -213,7 +213,7 @@
             </div>
             <div><label for="zr-not-metni">Not (opsiyonel)</label><textarea id="zr-not-metni" name="not_metni" rows="2"></textarea></div>
             ${kapatilanGun(tarih)}
-            <button type="submit">Kasayı Kapat</button>
+            <div class="form-actions"><button type="submit">Kasayı Kapat</button></div>
           </form>
         `;
 
@@ -401,11 +401,11 @@
                 <tr><td>Kasa giriş / çıkış</td><td class="num">${UI.tl(x.kasa_giris)} / ${UI.tl(x.kasa_cikis)}</td></tr>
                 <tr><td><b>Toplam ciro (iadeler düşülmüş)</b></td><td class="num"><b>${UI.tl(x.toplam)}</b></td></tr>
               </tbody></table>
-              <h3 style="margin-top:16px">Saatlik</h3>
+              <h3>Saatlik</h3>
               <table><thead><tr><th>Saat</th><th class="num">Satış</th><th class="num">Ciro</th></tr></thead><tbody>
                 ${x.saatlik.map((r) => `<tr><td>${String(r.saat).padStart(2, '0')}:00</td><td class="num">${r.adet}</td><td class="num">${UI.tl(r.ciro)}</td></tr>`).join('') || '<tr><td colspan="3" class="empty-state">Satış yok</td></tr>'}
               </tbody></table>
-              <h3 style="margin-top:16px">Personel</h3>
+              <h3>Personel</h3>
               <table><thead><tr><th>Personel</th><th class="num">Satış</th><th class="num">Ciro</th></tr></thead><tbody>
                 ${x.personel.map((r) => `<tr><td>${UI.esc(r.personel || '-')}</td><td class="num">${r.adet}</td><td class="num">${UI.tl(r.ciro)}</td></tr>`).join('') || '<tr><td colspan="3" class="empty-state">Satış yok</td></tr>'}
               </tbody></table>

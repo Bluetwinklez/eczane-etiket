@@ -48,6 +48,7 @@ test('aylık kullanım fiyat girilince TL gösterir; belge kartı başarısız �
   await expect(kart).toContainText('100 giriş / 50 çıkış');
   await expect(kart).toContainText('TL hesaplanmadı');
   await expect(kart.locator('[name=giris]')).toHaveValue('');
+  await kart.getByText('Token fiyatları', { exact: true }).click();
   await kart.locator('[name=model]').fill('sentetik-model');
   await kart.locator('[name=giris]').fill('0,001');
   await kart.locator('[name=cikis]').fill('0,002');

@@ -43,12 +43,12 @@
           <button class="secondary" data-sekme="olcum">Ölçümler (tansiyon, şeker…)</button>
           <button class="secondary" data-sekme="rapor">Raporlu ilaçlar</button>
         </div>
-        <div class="card" id="ht-musteri-kart">
+        <div class="toolbar" id="ht-musteri-kart">
           <label for="ht-musteri-ara">Müşteri</label>
           ${window.UrunSecici.html({ id: 'ht-musteri', musteri: true, gerekli: false })}
         </div>
-        <div id="ht-icerik"></div>
-        <p class="form-ipucu">Sağlık verisi yalnızca bu eczane bilgisayarında tutulur (KVKK özel nitelikli veri). Değerlendirmeler dikkat çekmek içindir, tanı yerine geçmez.</p>`;
+        <p class="form-ipucu">Sağlık verisi yalnızca bu eczane bilgisayarında tutulur (KVKK özel nitelikli veri). Değerlendirmeler dikkat çekmek içindir, tanı yerine geçmez.</p>
+        <div id="ht-icerik"></div>`;
 
       const musteriInput = container.querySelector('#ht-musteri');
       const musteriSecici = window.UrunSecici.bagla(musteriInput.closest('[data-urun-secici]'));
@@ -59,14 +59,14 @@
         hedef.onclick = null;
         hedef.innerHTML = `
           <div class="card">
-            ${musteriId ? `<form id="ht-form" class="form-grid" style="margin-top:10px">
+            ${musteriId ? `<form id="ht-form" class="form-grid">
               <div><label>Ölçüm</label><select name="tip">${Object.entries(tipler).map(([k, t]) => `<option value="${k}">${t.ad} (${t.birim})</option>`).join('')}</select></div>
               <div><label id="ht-d1-etiket">Büyük tansiyon</label><input name="deger1" inputmode="decimal" required /></div>
               <div id="ht-d2"><label>Küçük tansiyon</label><input name="deger2" inputmode="decimal" /></div>
               <div id="ht-aclik" hidden><label>Zaman</label><select name="aclik"><option value="ac">Açlık</option><option value="tok">Tokluk</option></select></div>
               <div><label>Not</label><input name="notlar" /></div>
-              <div><label>&nbsp;</label><button type="submit">Kaydet</button></div>
-            </form>` : '<p class="form-ipucu" style="margin-top:8px">Ölçüm girmek için müşteri seçin. Yeni müşteri, Müşteriler sayfasından eklenir.</p>'}
+              <div class="form-actions"><button type="submit">Kaydet</button></div>
+            </form>` : '<p class="form-ipucu">Ölçüm girmek için müşteri seçin. Yeni müşteri, Müşteriler sayfasından eklenir.</p>'}
           </div>
           <div id="ht-veri"></div>`;
         if (!kimlik) return;
@@ -101,8 +101,8 @@
           if (!veriAlani.isConnected || sekme !== 'olcum') return;
           const sonlar = Object.values(v.son);
           veriAlani.innerHTML = `
-            <div class="stat-row" style="margin-top:14px">${sonlar.length ? sonlar.map((o) => `<div class="stat-tile" data-grafik="${o.tip}" style="cursor:pointer"><div class="label">${tipler[o.tip].ad}</div><div class="value" style="font-size:1.3em">${UI.esc(degerMetni(o, tipler))}</div><span class="badge ${ROZET[o.degerlendirme.seviye]}">${UI.esc(o.degerlendirme.metin)}</span><div class="form-ipucu">${UI.esc(o.tarih.slice(0, 16))}</div></div>`).join('') : '<p class="form-ipucu">Henüz ölçüm yok.</p>'}</div>
-            ${sonlar.length ? `<div class="card"><h4 style="margin:0 0 6px">${tipler[grafikTipi] ? tipler[grafikTipi].ad : ''} grafiği <small class="form-ipucu">(kutuya tıklayarak değiştirin)</small></h4>${cizgiGrafik(v.olcumler, grafikTipi)}</div>
+            <div class="stat-row">${sonlar.length ? sonlar.map((o) => `<div class="stat-tile" data-grafik="${o.tip}" style="cursor:pointer"><div class="label">${tipler[o.tip].ad}</div><div class="value">${UI.esc(degerMetni(o, tipler))}</div><span class="badge ${ROZET[o.degerlendirme.seviye]}">${UI.esc(o.degerlendirme.metin)}</span><div class="form-ipucu">${UI.esc(o.tarih.slice(0, 16))}</div></div>`).join('') : '<p class="form-ipucu">Henüz ölçüm yok.</p>'}</div>
+            ${sonlar.length ? `<div class="card"><h4>${tipler[grafikTipi] ? tipler[grafikTipi].ad : ''} grafiği <small class="form-ipucu">(kutuya tıklayarak değiştirin)</small></h4>${cizgiGrafik(v.olcumler, grafikTipi)}</div>
             <div class="card"><table><thead><tr><th>Tarih</th><th>Ölçüm</th><th>Değer</th><th>Değerlendirme</th><th>Not</th><th>Ölçen</th>${yazma ? '<th></th>' : ''}</tr></thead><tbody>${v.olcumler
               .map((o) => `<tr><td>${UI.esc(UI.tarih(o.tarih))}</td><td>${tipler[o.tip].ad}</td><td>${UI.esc(degerMetni(o, tipler))}</td><td><span class="badge ${ROZET[o.degerlendirme.seviye]}">${UI.esc(o.degerlendirme.metin)}</span></td><td>${UI.esc(o.notlar || '')}</td><td>${UI.esc(o.olcen || '')}</td>${yazma ? `<td><button class="danger" data-olcum-sil="${o.id}">Sil</button></td>` : ''}</tr>`)
               .join('')}</tbody></table></div>` : ''}`;
@@ -129,9 +129,9 @@
         if (!hedef.isConnected || sekme !== 'rapor') return;
         hedef.innerHTML = `
           <div class="stat-row">
-            <div class="stat-tile c-amber"><div class="label">30 gün içinde bitiyor</div><div class="value">${v.sayim.yaklasan}</div></div>
-            <div class="stat-tile c-mint"><div class="label">Aktif</div><div class="value">${v.sayim.aktif}</div></div>
-            <div class="stat-tile c-rose"><div class="label">Bitmiş</div><div class="value">${v.sayim.bitti}</div></div>
+            <div class="stat-tile"><div class="label">30 gün içinde bitiyor</div><div class="value">${v.sayim.yaklasan}</div></div>
+            <div class="stat-tile"><div class="label">Aktif</div><div class="value">${v.sayim.aktif}</div></div>
+            <div class="stat-tile"><div class="label">Bitmiş</div><div class="value">${v.sayim.bitti}</div></div>
           </div>
           ${yazma ? '<div class="toolbar"><button id="ht-rapor-yeni">+ Yeni rapor</button></div>' : ''}
           <div class="card"><table><thead><tr><th>Hasta</th><th>Telefon</th><th>Tanı</th><th>İlaç</th><th>Rapor no</th><th>Bitiş</th><th>Durum</th>${yazma ? '<th></th>' : ''}</tr></thead>

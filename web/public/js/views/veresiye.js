@@ -14,7 +14,7 @@
     const ters = h.ters_hareket_id;
     const etiket = ters ? `<span class="badge warn">${WebDil.t('Geri alma')}</span>` : h.acilis_duzeltme ? `<span class="badge muted">${WebDil.t('Açılış düzeltmesi')}</span>` : nakitIade ? `<span class="badge muted">${WebDil.t('Nakit iade')}</span>` : HAREKET_ETIKETI[h.tip] || UI.esc(h.tip);
     const islem = h.geri_alinabilir
-      ? `<button type="button" class="secondary" data-tahsilat-geri-al="${h.id}">${WebDil.t('Geri al')}</button>`
+      ? `<button type="button" class="danger" data-tahsilat-geri-al="${h.id}">${WebDil.t('Geri al')}</button>`
       : h.geri_alindi ? `<span class="badge muted">${WebDil.t('Geri alındı')}</span>` : '';
     return `<tr${h.id ? ` data-hareket="${h.id}"` : ''}>
       <td>${UI.tarih(h.tarih)}</td>
@@ -51,8 +51,8 @@
       return `<div id="plan-bolumu">${uyari}${fazla}${d.planlar.map((p) => planKarti(p, yonetici)).join('')}</div>`;
     }
     if (!(d.bakiye > 0) || !yonetici) return '';
-    return `<form id="plan-form" class="card" style="margin:12px 0">
-        <h3 style="margin-bottom:8px">Taksitlendir</h3>
+    return `<form id="plan-form">
+        <h3>Taksitlendir</h3>
         <div class="form-grid">
           <div><label>Tutar (TL)</label><input name="toplam" type="text" inputmode="decimal" data-sayi-alan="2" step="0.01" min="2" max="${d.bakiye}" value="${d.bakiye}" required /></div>
           <div><label>Taksit sayısı</label><input name="taksit_sayisi" type="number" min="2" max="24" step="1" value="3" required /></div>
@@ -60,7 +60,7 @@
           <div><label>Not</label><input name="notlar" maxlength="300" placeholder="opsiyonel" /></div>
         </div>
         <p class="form-ipucu">Taksitler her ay aynı gün vadelenir; kuruş farkı son taksite eklenir.</p>
-        <button type="submit">Planı Oluştur</button>
+        <div class="form-actions"><button type="submit" class="secondary">Planı Oluştur</button></div>
       </form>`;
   }
 
@@ -76,8 +76,8 @@
         </tr>`
       )
       .join('');
-    return `<div class="card" style="margin:12px 0">
-        <h3 style="margin-bottom:8px">Ödeme Planı — ${p.taksit_sayisi} taksit</h3>
+    return `<div>
+        <h3>Ödeme Planı — ${p.taksit_sayisi} taksit</h3>
         <p class="form-ipucu">Plan tutarı ${UI.tl(p.toplam)} · ödenen ${UI.tl(p.odenen)} · kalan ${UI.tl(p.kalan)}${
           p.geciken_taksit ? ` · <b>${p.geciken_taksit} taksit gecikmiş (${UI.tl(p.geciken_tutar)})</b>` : ''
         }${p.tamamlandi ? ' · <b>Plan tamamlandı</b>' : ''}</p>
@@ -86,7 +86,7 @@
           <tbody>${satirlar}</tbody>
         </table></div>
         <p class="form-ipucu">Plandan sonra alınan tahsilatlar ve iadeler en eski taksitten başlayarak düşülür.${p.notlar ? ' Not: ' + UI.esc(p.notlar) : ''}</p>
-        ${yonetici ? `<button type="button" class="secondary" data-action="plan-iptal" data-plan="${p.id}">Planı İptal Et</button>` : ''}
+        ${yonetici ? `<button type="button" class="danger" data-action="plan-iptal" data-plan="${p.id}">Planı İptal Et</button>` : ''}
       </div>`;
   }
 
@@ -185,13 +185,13 @@
     const modal = UI.openModal(`
       <h3 class="modal-genis">Cari Hesap — ${UI.esc(d.musteri.ad_soyad)}</h3>
       <div class="stat-row">
-        <div class="stat-tile c-rose"><div class="label">Güncel Borç</div><div class="value">${UI.tl(d.bakiye)}</div></div>
-        <div class="stat-tile c-lilac"><div class="label">Limit</div><div class="value">${d.musteri.veresiye_limiti != null ? UI.tl(d.musteri.veresiye_limiti) : 'Limitsiz'}</div></div>
+        <div class="stat-tile"><div class="label">Güncel Borç</div><div class="value">${UI.tl(d.bakiye)}</div></div>
+        <div class="stat-tile"><div class="label">Limit</div><div class="value">${d.musteri.veresiye_limiti != null ? UI.tl(d.musteri.veresiye_limiti) : 'Limitsiz'}</div></div>
       </div>
       ${
         d.bakiye > 0
-          ? `<form id="tahsilat-form" class="card" style="margin:12px 0">
-              <h3 style="margin-bottom:8px">Tahsilat Al</h3>
+          ? `<form id="tahsilat-form">
+              <h3>Tahsilat Al</h3>
               <div data-kasa-uyari hidden></div>
               <div class="form-grid">
                 <div><label>Tutar (TL)</label><input name="tutar" type="text" inputmode="decimal" data-sayi-alan="2" step="0.01" min="0.01" max="${d.bakiye}" value="${d.bakiye}" required /></div>
@@ -199,7 +199,7 @@
                 <div><label>Açıklama</label><input name="aciklama" placeholder="opsiyonel" /></div>
               </div>
               <p class="form-ipucu">${WebDil.t('Havale/EFT borcu düşer, kasadaki nakde eklenmez.')}</p>
-              <button type="submit">Tahsil Et</button>
+              <div class="form-actions"><button type="submit">Tahsil Et</button></div>
             </form>`
           : ''
       }
@@ -212,15 +212,15 @@
           <tbody>${satirlar}</tbody>
         </table>
       </div>
-      <form id="ekstre-form" class="card" style="margin:12px 0">
-        <h3 style="margin-bottom:8px">${WebDil.t('Veresiye ekstresi')}</h3>
+      <form id="ekstre-form">
+        <h3>${WebDil.t('Veresiye ekstresi')}</h3>
         <div class="form-grid">
           <label>${WebDil.t('Başlangıç')}<input name="baslangic" type="date" value="${UI.bugun().slice(0, 8)}01" required /></label>
           <label>${WebDil.t('Bitiş')}<input name="bitis" type="date" value="${UI.bugun()}" required /></label>
         </div>
         <p id="ekstre-ozet" class="form-ipucu" role="status"></p>
-        <div class="modal-actions" style="flex-wrap:wrap">
-          <button type="submit" data-bicim="yazdir">${WebDil.t('Yazdırma görünümü')}</button>
+        <div class="form-actions">
+          <button type="submit" class="secondary" data-bicim="yazdir">${WebDil.t('Yazdırma görünümü')}</button>
           <button type="submit" class="secondary" data-bicim="pdf">PDF</button>
           <button type="submit" class="secondary" data-bicim="xlsx">Excel</button>
         </div>
@@ -367,18 +367,17 @@
       const rol = ctx && ctx.user ? ctx.user.rol : '';
       const yonetici = rol === 'admin' || rol === 'eczaci';
       container.innerHTML = `
-        <div class="toolbar">
-          <input id="veresiye-ara" placeholder="Müşteri ara..." style="max-width:280px" />
-          <label style="display:flex;align-items:center;gap:6px;margin:0"><input type="checkbox" id="veresiye-tumu" style="width:auto" /> Kapanmış hesapları da göster</label>
-          <div class="spacer"></div>
-        </div>
         <div class="stat-row" id="veresiye-ozet"></div>
+        <div class="toolbar">
+          <input id="veresiye-ara" placeholder="Müşteri ara..." class="arama-genis" />
+          <label class="checkbox-label"><input type="checkbox" id="veresiye-tumu" /> Kapanmış hesapları da göster</label>
+        </div>
         <div class="card">
           <table class="veresiye-tablo mobil-dar">
             <thead><tr><th>Müşteri</th><th>Telefon</th><th class="num">Borç</th><th class="num">Limit</th><th>Bekleyen</th><th>Taksit</th><th>Son Hareket</th><th></th></tr></thead>
             <tbody id="veresiye-tbody"></tbody>
           </table>
-          <p class="form-ipucu">Taksit: ödeme planı olan müşterinin geciken taksiti ya da bir sonraki vadesi. Bekleyen: son tahsilattan (yoksa ilk borçtan) bu yana geçen gün. Veresiye satış POS ekranında "Veresiye" ödeme tipiyle yapılır.</p>
+          <details class="yardim"><summary>Nasıl kullanılır?</summary><p class="form-ipucu">Taksit: ödeme planı olan müşterinin geciken taksiti ya da bir sonraki vadesi. Bekleyen: son tahsilattan (yoksa ilk borçtan) bu yana geçen gün. Veresiye satış POS ekranında "Veresiye" ödeme tipiyle yapılır.</p></details>
         </div>
       `;
 
@@ -431,11 +430,11 @@
         veri = await Api.get('/api/veresiye' + (tumu ? '?tumu=1' : ''));
         const o = veri.ozet;
         container.querySelector('#veresiye-ozet').innerHTML = `
-          <div class="stat-tile c-rose"><div class="label">Toplam Alacak</div><div class="value">${UI.tl(o.toplam_alacak)}</div></div>
-          <div class="stat-tile c-lilac"><div class="label">Borçlu Müşteri</div><div class="value">${o.borclu_musteri}</div></div>
-          <div class="stat-tile c-amber"><div class="label">30 Günü Geçen</div><div class="value">${o.otuz_gun_ustu}</div></div>
-          <div class="stat-tile c-rose"><div class="label">Taksiti Geciken</div><div class="value">${o.geciken_taksitli || 0}</div></div>
-          <div class="stat-tile c-mint"><div class="label">Bu Ay Tahsilat</div><div class="value">${UI.tl(o.bu_ay_tahsilat)}</div></div>
+          <div class="stat-tile"><div class="label">Toplam Alacak</div><div class="value">${UI.tl(o.toplam_alacak)}</div></div>
+          <div class="stat-tile"><div class="label">Borçlu Müşteri</div><div class="value">${o.borclu_musteri}</div></div>
+          <div class="stat-tile"><div class="label">30 Günü Geçen</div><div class="value">${o.otuz_gun_ustu}</div></div>
+          <div class="stat-tile"><div class="label">Taksiti Geciken</div><div class="value">${o.geciken_taksitli || 0}</div></div>
+          <div class="stat-tile"><div class="label">Bu Ay Tahsilat</div><div class="value">${UI.tl(o.bu_ay_tahsilat)}</div></div>
         `;
         ciz();
       };

@@ -7,11 +7,15 @@
       const admin = ctx?.user?.rol === 'admin';
       const donem = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Istanbul', year: 'numeric', month: '2-digit' }).format(new Date());
       container.innerHTML = `<div class="card">
-        <label for="sgk-ay">${t('Dönem')}</label>
-        <input id="sgk-ay" class="ay-secici" type="month" value="${donem}" max="${donem}">
+        <div class="toolbar">
+          <label for="sgk-ay">${t('Dönem')}</label>
+          <input id="sgk-ay" class="ay-secici" type="month" value="${donem}" max="${donem}">
+          <span id="sgk-durum-alani"></span>
+        </div>
         <div id="sgk-icerik"></div>
       </div>`;
       const ay = container.querySelector('#sgk-ay');
+      const durumAlani = container.querySelector('#sgk-durum-alani');
       const icerik = container.querySelector('#sgk-icerik');
 
       // Kapanan dönemin reçetelerinden grup başına SGK alacağı taslağı; onaysız yazılmaz
@@ -37,25 +41,40 @@
           if (!icerik.isConnected || v.donem !== ay.value) return;
           const kapali = v.durum === 'kapandi';
           const sutunlar = [
-            ['Reçete sayısı', v.ozet.recete_sayisi], ['Toplam', UI.tl(v.ozet.toplam)], ['Ödenecek', UI.tl(v.ozet.odenecek)],
-            ['Katılım payı', UI.tl(v.ozet.katilim_payi)], ['Eczane indirimi', UI.tl(v.ozet.eczane_indirimi)]
+            ['Reçete sayısı', v.ozet.recete_sayisi],
+            ['Toplam', UI.tl(v.ozet.toplam)],
+            ['Ödenecek', UI.tl(v.ozet.odenecek)],
+            ['Katılım payı', UI.tl(v.ozet.katilim_payi)],
+            ['Eczane indirimi', UI.tl(v.ozet.eczane_indirimi)]
           ];
-          const alanlar = [['unvan', 'Alıcı unvanı'], ['kimlik', 'Alıcı VKN'], ['adres', 'Adres'], ['ilce', 'İlçe'], ['il', 'İl'], ['kdv', 'Uygulanacak KDV oranı (%)']];
+          const alanlar = [
+            ['unvan', 'Alıcı unvanı', 'span-2'],
+            ['kimlik', 'Alıcı VKN', ''],
+            ['kdv', 'Uygulanacak KDV oranı (%)', ''],
+            ['adres', 'Adres', 'span-2'],
+            ['ilce', 'İlçe', ''],
+            ['il', 'İl', '']
+          ];
+          durumAlani.innerHTML = `<span class="badge sgk-durum ${kapali ? 'ok' : v.uyarilar.length ? 'warn' : 'muted'}">${t(durumlar[v.durum])}</span>`;
           icerik.innerHTML = `
-            <p><span class="badge sgk-durum ${kapali ? 'ok' : v.uyarilar.length ? 'warn' : 'muted'}">${t(durumlar[v.durum])}</span></p>
-            <div class="form-grid">${sutunlar.map(([etiket, deger]) => `<div><small>${t(etiket)}</small><div><b>${UI.esc(deger)}</b></div></div>`).join('')}</div>
-            <p><a class="dugme secondary" href="${url}/icmal?format=pdf">${t('İcmal indir (PDF)')}</a>
+            <div class="stat-row">
+              ${sutunlar.map(([etiket, deger]) => `<div class="stat-tile"><div class="label">${t(etiket)}</div><div class="value">${UI.esc(deger)}</div></div>`).join('')}
+            </div>
+            <div class="form-actions">
+              <a class="dugme secondary" href="${url}/icmal?format=pdf">${t('İcmal indir (PDF)')}</a>
               <a class="dugme secondary" href="${url}/icmal?format=csv">${t('İcmal indir (CSV)')}</a>
-              ${kapali ? `<button type="button" class="secondary" data-taslak>${t('Fatura taslaklarını oluştur')}</button> <a class="hap-link" href="#sgk-mali">${t('SGK Alacakları')}</a>` : ''}
-              ${kapali && v.alici ? `<a class="hap-link" href="${url}/fatura-taslak">${t('Fatura taslağı (XML)')}</a>` : ''}</p>
+              ${kapali ? `<button type="button" class="secondary" data-taslak>${t('Fatura taslaklarını oluştur')}</button>` : ''}
+              ${kapali && v.alici ? `<a class="dugme secondary" href="${url}/fatura-taslak">${t('Fatura taslağı (XML)')}</a>` : ''}
+              ${kapali ? `<a class="hap-link" href="#sgk-mali">${t('SGK Alacakları')}</a>` : ''}
+            </div>
             ${v.gerekce ? `<p><b>${t('Son karar gerekçesi')}</b> ${UI.esc(v.gerekce)}</p>` : ''}
             ${(!kapali && v.ozet.recete_sayisi) || (kapali && admin) ? `
-              ${kapali || v.uyarilar.length ? `<label for="sgk-gerekce">${t('Gerekçe')}</label><textarea id="sgk-gerekce" maxlength="500"></textarea>` : ''}
-              <button type="button" id="sgk-karar">${t(kapali ? 'Dönemi yeniden aç' : 'Dönemi kapat')}</button>` : ''}
+              ${kapali || v.uyarilar.length ? `<div class="form-grid"><label class="span-full" for="sgk-gerekce">${t('Gerekçe')}<textarea id="sgk-gerekce" maxlength="500"></textarea></label></div>` : ''}
+              <div class="form-actions"><button type="button" id="sgk-karar">${t(kapali ? 'Dönemi yeniden aç' : 'Dönemi kapat')}</button></div>` : ''}
             ${admin ? `<details><summary>${t('SGK fatura alıcısı')}</summary>
-              <form id="sgk-alici" class="form-grid">${alanlar.map(([ad, etiket]) => `<label>${t(etiket)}<input name="${ad}" value="${UI.esc(v.alici?.[ad] ?? '')}" required></label>`).join('')}
-              <div><button type="submit">${t('Kaydet')}</button></div></form></details>` : ''}
-            <h3 style="margin-top:20px">${t('Reçeteler ve uyarılar')}</h3>
+              <form id="sgk-alici" class="form-grid">${alanlar.map(([ad, etiket, sinif]) => `<label${sinif ? ` class="${sinif}"` : ''}>${t(etiket)}<input name="${ad}" value="${UI.esc(v.alici?.[ad] ?? '')}" required></label>`).join('')}
+              <div class="form-actions span-full"><button type="submit" class="secondary">${t('Kaydet')}</button></div></form></details>` : ''}
+            <h3>${t('Reçeteler ve uyarılar')}</h3>
             ${v.receteler.length ? `<div class="tablo-kaydir"><table><thead><tr><th>${t('Reçete no')}</th><th>${t('Alım tarihi')}</th><th>${t('Ödenecek')}</th><th>${t('İcmal durumu')}</th><th>${t('Uyarılar')}</th></tr></thead>
               <tbody>${v.receteler.map((r) => `<tr><td>${r.satis_id ? `<button type="button" class="secondary" data-satis="${r.satis_id}">${UI.esc(r.recete_no)}</button>` : UI.esc(r.recete_no)}</td>
                 <td>${r.alim_tarihi ? UI.esc(UI.tarih(r.alim_tarihi)) : '—'}</td><td>${UI.tl(r.odenecek)}</td>
@@ -95,7 +114,10 @@
             } catch (err) { UI.toast(err.message, 'error'); }
           }));
         } catch (err) {
-          if (icerik.isConnected) icerik.textContent = err.message;
+          if (icerik.isConnected) {
+            durumAlani.innerHTML = '';
+            icerik.textContent = err.message;
+          }
         }
       }
       ay.addEventListener('change', yukle);

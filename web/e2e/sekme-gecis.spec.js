@@ -457,6 +457,7 @@ test('kasa ara raporu başka sayfanın üstünde açılmaz', async ({ page, ecza
 
 test('sensörün bir kez gösterilen belirteci Kalite sayfasına dönünce görülebilir', async ({ page, eczam }) => {
   await ac(page, eczam, 'kalite');
+  await page.locator('#sensor-ad').evaluate((e) => { const p = e.closest('.form-panel, details'); if (p?.matches('details')) p.open = true; else if (p) globalThis.FormPanel.ac(p.id); });
   await page.locator('#sensor-ad').fill('S1 test cihazı');
   const bekleme = await geciktir(page, '**/api/kalite/sensorler', (r) => r.method() === 'POST');
   await page.locator('#sensor-form button[type=submit]').click();
@@ -469,6 +470,7 @@ test('sensörün bir kez gösterilen belirteci Kalite sayfasına dönünce gör�
 
 test('sayımın gecikmeli otomatik kaydı doğru sayfaya bildirim gönderir', async ({ page, eczam }) => {
   await ac(page, eczam, 'sayim');
+  await page.locator('[data-form-ac="sayim-panel"]').click();
   await page.locator('#sayim-form button[type=submit]').click();
   const adet = icerik(page).locator('.sayim-adet').first();
   await expect(adet).toBeVisible();

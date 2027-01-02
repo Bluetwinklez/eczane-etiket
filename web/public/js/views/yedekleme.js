@@ -66,44 +66,46 @@
     async render(container) {
       container.innerHTML = `
         <div class="card">
-          <h3>Veritabanını Dışa Aktar</h3>
-          <p style="color:var(--text-muted);font-size:13px">${WebDil.t('Yerel yedek şifrelemesi açıksa .eczam, kapalıysa JSON dosyası indirilir.')} ${WebDil.t('Yedeğe girmeyen belge olursa indirilen dosyanın adında “dosya-eksik” yazar.')}</p>
-          <a href="/api/yedekleme/export" download="eczanem-yedek.json"><button type="button">Yedeği İndir</button></a>
-        </div>
-        <div class="card">
           <h3>Otomatik Günlük Yedekler</h3>
-          <p><label><input type="checkbox" id="yedek-belgeler" style="width:auto" disabled> ${WebDil.t('Reçete ve rapor belgelerini yedeğe dahil et')}</label></p>
-          <p class="form-ipucu">${WebDil.t('Belgeler dahil edilmezse belge klasörünü ayrıca yedekleyin.')}</p>
           <p class="form-ipucu" id="oto-ayar">Yerel yedek ayarları yükleniyor…</p>
           <p id="oto-eksik" role="status" style="color:var(--danger);font-weight:600" hidden></p>
           <div id="oto-sifre" class="form-ipucu" hidden></div>
-          <button class="secondary" id="oto-simdi">Şimdi Yedek Al</button>
-          <table style="margin-top:10px"><thead><tr><th>Dosya</th><th>Tarih</th><th class="num">Boyut</th><th></th></tr></thead><tbody id="oto-liste"></tbody></table>
+          <p><label><input type="checkbox" id="yedek-belgeler" disabled> ${WebDil.t('Reçete ve rapor belgelerini yedeğe dahil et')}</label></p>
+          <p class="form-ipucu">${WebDil.t('Belgeler dahil edilmezse belge klasörünü ayrıca yedekleyin.')}</p>
+          <button id="oto-simdi">Şimdi Yedek Al</button>
+          <table><thead><tr><th>Dosya</th><th>Tarih</th><th class="num">Boyut</th><th></th></tr></thead><tbody id="oto-liste"></tbody></table>
+        </div>
+        <div class="card">
+          <h3>Veritabanını Dışa Aktar</h3>
+          <p class="form-ipucu">${WebDil.t('Yerel yedek şifrelemesi açıksa .eczam, kapalıysa JSON dosyası indirilir.')} ${WebDil.t('Yedeğe girmeyen belge olursa indirilen dosyanın adında “dosya-eksik” yazar.')}</p>
+          <a class="dugme secondary" href="/api/yedekleme/export" download="eczanem-yedek.json">Yedeği İndir</a>
         </div>
         <div class="card">
           <h3>Bulut Yedeği (OneDrive / Google Drive / Dropbox)</h3>
-          <p class="form-ipucu">Günlük yedeğin şifreli bir kopyası bilgisayardaki bulut eşitleme klasörüne yazılır; OneDrive / Google Drive / Dropbox programı onu buluta taşır. Bilgisayar bozulsa bile yedek bulutta kalır. Şifre bu bilgisayarda saklanır, yedeğin içine yazılmaz — <b>şifreyi bir yere not edin</b>, geri yüklerken gerekir.</p>
+          <p id="bu-son" class="form-ipucu" role="status"></p>
+          <details class="yardim"><summary>Nasıl kullanılır?</summary><p class="form-ipucu">Günlük yedeğin şifreli bir kopyası bilgisayardaki bulut eşitleme klasörüne yazılır; OneDrive / Google Drive / Dropbox programı onu buluta taşır. Bilgisayar bozulsa bile yedek bulutta kalır.</p></details>
+          <p class="form-ipucu">Şifre bu bilgisayarda saklanır, yedeğin içine yazılmaz — <b>şifreyi bir yere not edin</b>, geri yüklerken gerekir.</p>
           <div class="form-grid">
-            <div style="grid-column:1/-1"><label for="bu-klasor">Klasör</label><input id="bu-klasor" placeholder="C:\\Users\\Ad\\OneDrive\\Eczam Yedekleri" /><div id="bu-adaylar" style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap"></div></div>
+            <div class="span-full"><label for="bu-klasor">Klasör</label><input id="bu-klasor" placeholder="C:\\Users\\Ad\\OneDrive\\Eczam Yedekleri" /><div id="bu-adaylar" class="toolbar"></div></div>
             <div><label for="bu-sifre">Yedek şifresi</label><input id="bu-sifre" type="password" autocomplete="new-password" placeholder="En az 8 karakter" /><small id="bu-sifre-durum" class="form-ipucu"></small></div>
             <div><label for="bu-sakla">Saklanacak yedek</label><input id="bu-sakla" type="number" min="1" max="3650" /></div>
-            <div style="align-self:end"><label style="font-weight:400"><input type="checkbox" id="bu-aktif" style="width:auto" /> Bulut yedeği açık</label></div>
+            <div><label class="checkbox-label"><input type="checkbox" id="bu-aktif" /> Bulut yedeği açık</label></div>
           </div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><button id="bu-kaydet">Kaydet</button><button class="secondary" id="bu-simdi">Şimdi yedek al ve buluta yaz</button><span id="bu-son" class="form-ipucu" style="align-self:center;margin:0"></span></div>
-          <div id="bu-dosyalar" style="margin-top:8px"></div>
+          <div class="form-actions"><button class="secondary" id="bu-kaydet">Kaydet</button><button class="secondary" id="bu-simdi">Şimdi yedek al ve buluta yaz</button></div>
+          <div id="bu-dosyalar"></div>
         </div>
         <div class="card">
           <h3>Yedekten Geri Yükle</h3>
           <p style="color:var(--danger);font-size:13px">Dikkat: bu işlem mevcut tüm verinin üzerine yazar ve geri alınamaz.</p>
           <input type="file" id="yedek-dosya" accept=".json,.gz,.eczam,application/json" aria-label="${WebDil.t('Yedek dosyası')}" />
-          <details id="yedek-sunucu" style="margin-top:10px">
+          <details id="yedek-sunucu">
             <summary>${WebDil.t('Eczam bilgisayarından seç (büyük yedekler için)')}</summary>
             <p class="form-ipucu">${WebDil.t('Yedeği Eczam’ın kurulu olduğu bilgisayarın kendi diskine kopyalayıp buradan seçin. Dosya boyutu sınırı yoktur; yalnızca tek bir kayıt ya da belge 64 MB’ı aşamaz.')}</p>
             <div id="yedek-sunucu-liste"></div>
           </details>
           <p id="yedek-sunucu-secilen" role="status" style="overflow-wrap:anywhere" hidden></p>
           <input type="password" id="yedek-sifre" placeholder="Şifreli (.eczam) yedekse şifresi" aria-label="${WebDil.t('Yedek şifresi')}" autocomplete="off" style="margin-top:8px;max-width:320px" />
-          <button id="yedek-yukle-btn" class="danger" style="margin-top:10px">Yedeği Geri Yükle</button>
+          <button id="yedek-yukle-btn" class="danger">Yedeği Geri Yükle</button>
           <p id="yedek-yukle-sonuc" role="status" hidden></p>
         </div>
       `;
