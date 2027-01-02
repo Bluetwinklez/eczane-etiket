@@ -240,13 +240,13 @@ test('fatura listesi 1366×768: nedenler tek satır ve kısa, bütün satırlar 
   const boylar = await satirlar.evaluateAll((l) => l.map((tr) => Math.round(tr.getBoundingClientRect().height)));
   expect(new Set(boylar).size, boylar.join(' ')).toBe(1);
   const satir = (id) => page.locator(`#fa-liste-kart tr[data-id="${id}"]`);
-  await expect(satir(birimsiz).locator('.fa-stok-notu [aria-hidden]')).toHaveText('Stoğa alınmadı: birim eksik');
-  await expect(satir(birimsiz).locator('.fa-stok-notu .gizli-metin')).toHaveText('Stoğa alınmadı: 1. satırın birimi boş; KUTU ya da ADET yazın');
+  await expect(satir(birimsiz).locator('.fa-stok-notu [aria-hidden]')).toHaveText('Stoğa alınmadı: ürün ve birim eksik');
+  await expect(satir(birimsiz).locator('.fa-stok-notu .gizli-metin')).toHaveText('Stoğa alınmadı: 1. satırın birimi boş; KUTU ya da ADET yazın. 1. satırdaki ürünü katalogla eşleştirin');
   await expect(satir(foto).locator('.fa-okuma-notu [aria-hidden]')).toHaveText('Yazı bulunamadı');
   await expect(satir(foto).locator('.fa-okuma-notu .gizli-metin')).toHaveText(okunmayan);
   const panel = page.locator('#fa-secili-detay');
   await satir(birimsiz).locator('.fa-fatura-sec').click();
-  await expect(panel.getByText('Stoğa alınmadı: 1. satırın birimi boş; KUTU ya da ADET yazın')).toBeVisible();
+  await expect(panel.getByText('Stoğa alınmadı: 1. satırın birimi boş; KUTU ya da ADET yazın. 1. satırdaki ürünü katalogla eşleştirin')).toBeVisible();
   // Panel açıkken de neden tek satırdır
   expect(await satir(birimsiz).locator('.fa-stok-notu > small').evaluate((el) => el.getBoundingClientRect().height)).toBeLessThan(22);
   await satir(foto).locator('.fa-fatura-sec').click();

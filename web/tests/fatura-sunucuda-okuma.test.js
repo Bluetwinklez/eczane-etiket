@@ -335,7 +335,9 @@ test('otomatik stok seçimi arka plan okumasına taşınır; kapatıldıysa stok
   assert.deepEqual([f.durum, f.mal_kabul_id, stok(), borclar().length], ['okundu', null, 0, oncekiBorc]);
   assert.match(f.uyarilar.join(' '), /Stoğa alınmadı\. Tedarikçiyi seçin\./);
 
-  db.prepare("INSERT INTO tedarikciler (firma_adi, vergi_no) VALUES ('DENEME ECZA DEPOSU', '1234567890')").run();
+  // Kartı önceki testlerin kendiliğinden onaylanan faturası açmış olabilir; ikinci kart "hangisi?" diye bekletir
+  db.prepare(`INSERT INTO tedarikciler (firma_adi, vergi_no) SELECT 'DENEME ECZA DEPOSU', '1234567890'
+    WHERE NOT EXISTS (SELECT 1 FROM tedarikciler WHERE vergi_no = '1234567890')`).run();
   k = kapiliOcr(belge('DEN2026000000071', '08'));
   const secimli = await gonder();
   assert.equal(satir(secimli.id).okuyan, 'sunucu-ocr+stok');
