@@ -240,5 +240,5 @@ test('Faturalar listesi geç çizildiğinde arama düğümü ve odağı korunur'
   assert.notEqual(listeKarti, ilkListe);
   assert.equal(listeKarti.id, 'fa-liste-kart');
   assert.equal(listeKarti['aria-labelledby'], 'fa-liste-baslik');
-  assert.match(listeKarti.innerHTML, /Bu süzgeçle fatura yok/);
+  assert.match(listeKarti.innerHTML, /Süzgeç açık olduğu için liste boş görünüyor/);
 });

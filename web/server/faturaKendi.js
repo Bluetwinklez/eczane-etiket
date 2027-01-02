@@ -93,7 +93,12 @@ function urunleriHazirla(f, satirlar, kullaniciId, notlar, bulunanlar = new Map(
       if (t ? adCeliskisi(k.urun_adi, t.ad).length : !gtinGecerli(k.barkod)) continue;
       bulunan = { barkod: k.barkod };
     }
-    if (!bulunan) bulunan = resmiListedeBul(k.urun_adi, Rehber.adayHavuzu).kesin;
+    if (!bulunan) {
+      const { kesin, esit } = resmiListedeBul(k.urun_adi, Rehber.adayHavuzu);
+      // Aynı ürünün birden çok barkodu varsa güncel fiyat listesinde olan tek barkod satıştadır
+      const satistaki = esit.filter((t) => listeFiyati(t.barkod) > 0);
+      bulunan = kesin || (satistaki.length === 1 ? satistaki[0] : null);
+    }
     if (!bulunan || !gtinGecerli(bulunan.barkod)) continue;
     const varolan = barkodlaBul(bulunan.barkod)?.ilac;
     if (varolan && adCeliskisi(k.urun_adi, varolan.ad).length) continue;

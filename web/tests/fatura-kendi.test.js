@@ -121,6 +121,26 @@ test('listede olmayan ürün arama sonucuyla açılır, notta doğrulama istenir
   assert.doesNotMatch(f.uyarilar.join(' '), /Stoğa alınmadı/);
 });
 
+test('aynı ürünün iki barkodu varsa fiyat listesindeki alınır; kesik yazılan uzun ad ürünü bulur', () => {
+  const t = db.prepare("INSERT INTO titck_ilaclar (barkod, ad, firma, durum) VALUES (?, ?, 'DENEME FIRMA', 'aktif')");
+  const [eski, yeni, damla] = ['8690000000050', '8690000000067', '8690000000074'];
+  t.run(eski, 'IKIZOL 20 MG 14 TABLET');
+  t.run(yeni, 'IKIZOL 20 MG 14 TABLET');
+  t.run(damla, 'KESIKGUT % 0,3 GÖZ DAMLASI, ÇÖZELTİ, 5 ML');
+  const iki = fatura([{ ad: 'IKIZOL 20 MG 14 TABLET' }]);
+  assert.equal(al(iki).mal_kabul_id, undefined, 'hangisinin satışta olduğu bilinmiyor');
+  db.prepare("INSERT INTO liste_fiyatlari (barkod, psf, tarih) VALUES (?, 250, '2026-12-01')").run(yeni);
+  assert.ok(al(iki).mal_kabul_id);
+  assert.equal(kalem(iki).barkod, yeni);
+
+  const kesik = fatura([{ ad: 'KESIKGUT %0.3 5ML GOZ DAMLASI C' }]);
+  assert.ok(al(kesik).mal_kabul_id);
+  assert.equal(kalem(kesik).barkod, damla);
+  // Kısa adda tek harf ürünün ekidir
+  const ekli = fatura([{ ad: 'IKIZOL 20 MG 14 TABLET C' }]);
+  assert.equal(al(ekli).mal_kabul_id, undefined);
+});
+
 test('arama sürerken fatura değişirse kullanıcının yazdığına dokunulmaz; şüpheli okumada ürün bağlanır ama onaylanmaz', async () => {
   const id = fatura([{ ad: 'HAYALI SURUP 100 ML' }]);
   const sonuc = (urunler) => ({ sonuclar: new Map([[urunler[0].anahtar, { barkod: '8690000000043', ad: 'HAYALI SURUP 100 ML', kaynak: 'internet' }]]), kullanimlar: [] });

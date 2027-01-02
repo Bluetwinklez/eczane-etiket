@@ -167,7 +167,9 @@ const FORM_EKLI = new RegExp(`^(?:${FORM_DESENI}|${Object.values(EK_KISALTMA).jo
 
 // OCR'ın sayı içindeki O/S/I'sı ve sözcük içindeki 0/1'i düzeltilir; koli içeriği ("12'Lİ KOLİ") ürünün ambalajı değildir
 const IKI_CARPAN = new RegExp(`(?<![\\d.,])(\\d{1,3})\\s*x\\s*(\\d{1,3})(?=\\s*(?:'?\\s*l[iu]\\b|adet|$|(?:${FORM_DESENI}|kps)\\b))`, 'g');
-const adDuzelt = (ad) => trFold(ad).replace(/[’`´]/g, "'").replace(/\b(\d{1,4}\s*'?\s*l[iu]k?\s*(?:koli|karton|paket)|(?:koli|karton)\s*[(/x*-]?\s*\d{1,4}\s*(?:'?\s*l[iu]|adet|ad|kutu)?)(?![a-z0-9])/g, ' ')
+// Depo, adı sütun genişliğinde keser: "… 5ML GOZ DAMLASI C". Uzun adda form sözcüğünden sonra kalan tek harf ek değil, kesik sözcüktür
+const kesikHarf = (s) => (s.trim().length >= 30 ? s.replace(/(\b(?:damlasi|tablet|kapsul|krem|merhem|surup|sprey|solusyon|suspansiyon|enjeksiyon|jel)\s+)[a-z]\s*$/, '$1') : s);
+const adDuzelt = (ad) => kesikHarf(trFold(ad)).replace(/[’`´]/g, "'").replace(/\b(\d{1,4}\s*'?\s*l[iu]k?\s*(?:koli|karton|paket)|(?:koli|karton)\s*[(/x*-]?\s*\d{1,4}\s*(?:'?\s*l[iu]|adet|ad|kutu)?)(?![a-z0-9])/g, ' ')
   .replace(/(?<=\d)o+/g, (o) => '0'.repeat(o.length)).replace(/\bs(?=\d)/g, '5').replace(/\b[il](?=\d)/g, '1')
   .replace(/(?<=[a-z])0(?=[a-z])/g, 'o').replace(/(?<=[a-z])1(?=[a-z])(?!(?:g|gr|mg|ml|cm|mm|iu)\b)/g, 'i')
   .replace(/(?<=\d)\s*(?:u|unite)\s*\/\s*(?=\d*\s*ml\b)/g, ' iu/')
@@ -302,13 +304,13 @@ function adCeliskisi(satirAdi, urunAdi) {
 }
 
 // Katalogda olmayan satırı resmî ilaç listesinde arar. kesin: ad, doz, form ve kutu içeriği tutan TEK ürün; ekranda kendiliğinden
-// yalnız o yazılır. Diğerleri seçilsin diye sıralanır: yanlış barkod yanlış ürünü stoğa sokar.
+// yalnız o yazılır. esit: birebir aynı ürünün birden çok barkodu. Diğerleri seçilsin diye sıralanır: yanlış barkod yanlış ürünü stoğa sokar.
 // havuz: adında o sözcük geçen ürünleri veren işlev ya da hazır dizi
 function resmiListedeBul(satirAdi, havuz) {
   const a = adParcalari(satirAdi);
   const [marka] = [...a.ham].sort((x, y) => y.length - x.length);
   const ilk = a.sozcukler[0] || marka;
-  if (!ilk) return { kesin: null, adaylar: [] };
+  if (!ilk) return { esit: [], kesin: null, adaylar: [] };
   const ozellik = urunOzellikleri(adDuzelt(satirAdi));
   const adaylar = [];
   const liste = typeof havuz === 'function' ? havuz(ilk) : havuz;
@@ -323,7 +325,7 @@ function resmiListedeBul(satirAdi, havuz) {
   adaylar.sort((x, y) => y.puan - x.puan || x.t.ad.localeCompare(y.t.ad, 'tr'));
   // Aynı doz ve kutuda ikinci bir barkod varsa (ör. ithal olanı) hangisinin geldiğini yalnız kutu söyler
   const ayniOlcu = adaylar.filter((x) => x.olcu);
-  return { kesin: ayniOlcu.length === 1 && ayniOlcu[0].tam ? ayniOlcu[0].t : null, adaylar: adaylar.slice(0, 8).map((x) => x.t) };
+  return { esit: ayniOlcu.length > 1 && ayniOlcu.every((x) => x.tam) ? ayniOlcu.map((x) => x.t) : [], kesin: ayniOlcu.length === 1 && ayniOlcu[0].tam ? ayniOlcu[0].t : null, adaylar: adaylar.slice(0, 8).map((x) => x.t) };
 }
 
 // Kullanıcının "doğru" dediği barkod + ad çifti tedarikçinin eşleşme hafızasında ayrı anahtarla durur; oradan silinirse yeniden sorulur
