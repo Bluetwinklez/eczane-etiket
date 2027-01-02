@@ -49,6 +49,7 @@ test('doviz ile nakit ve ozel sigortali satis', async ({ page, eczam }) => {
 
   // Ozel sigorta kurumu
   await page.goto(eczam.base + '/#ozel-sigorta');
+  await page.locator('[data-form-ac="os-panel"]').click();
   await page.locator('#os-ad').fill('E2E Sigorta');
   await page.locator('#os-form button[type=submit]').click();
   await expect(page.locator('#os-liste')).toContainText('E2E Sigorta');

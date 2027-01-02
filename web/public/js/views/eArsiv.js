@@ -1,3 +1,4 @@
+/* global SayfaIsleri */
 // e-Arsiv faturalar: satistan UBL-TR XML taslagi olusturma, liste ve fatura bilgileri.
 // XML entegrator / GIB e-Arsiv portalina yuklenir; imzalama ve GIB'e raporlama orada yapilir.
 (function () {

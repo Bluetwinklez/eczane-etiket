@@ -191,6 +191,7 @@ for (const genislik of [390, 1024]) {
     await iste('/api/kalite/geri-cagirmalar', { ilac_id: id, parti_no: 'ESKI1' }, 201);
     expect(stok()).toBe(4);
     await page.goto(`${eczam.base}/#emanetler`);
+    await page.locator('[data-form-ac="em-panel"]').click();
     const form = page.locator('#em-form');
     await form.locator('#em-yon').selectOption('verilen');
     await form.locator('#em-karsi-eczane').fill('Komşu Eczane');
