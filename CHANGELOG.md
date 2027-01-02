@@ -5,6 +5,26 @@ sürümleme kullanır (MAJOR.MINOR.PATCH). Sürüm numarası `eczane_etiket/__in
 içindeki `__version__` değişkeninde tutulur ve uygulama içinde "Hakkında"
 penceresinde gösterilir.
 
+## [1.14.163]
+
+- Ekran artık boşta kalınca kendiliğinden kilitlenmiyor. İsteyen Görünüm Ayarları bölümünden süre seçebilir ya da menüden elle kilitleyebilir.
+- Sorunsuz okunan fatura artık onay beklemeden kendiliğinden onaylanır ve stoğa girer. İstenmezse Faturalar > Ekle bölümünden ya da telefonda seçeneklerden kapatılabilir.
+- Faturadaki tedarikçinin kartı yoksa vergi numarasıyla kendiliğinden açılır.
+- Katalogda olmayan ürünün barkodu önce ilaç listesinden, bulunamazsa internetten aranır ve ürün kartı açılır. İnternetten bulunan barkodu ilk kutuyu okutarak doğrulayın.
+- Faturada birim yazmıyorsa kutu sayılır; koli olabilecek satırlarda yine sorulur.
+- "Bekleyen ödemeler" kutusunun yerine bu ayki peşin ve haftalık alış toplamları geldi.
+- Açık kalan süzgeç yüzünden fatura listesinin boş görünmesi düzeltildi.
+- Fotoğrafta bir tutar ya da numara tam net değilse, faturanın kendi hesabı kuruşu kuruşuna tutuyorsa fatura artık bekletilmez; not olarak yazılır. Biraz silik fatura tarihi, yılı fatura numarasıyla uyuyorsa ve son 60 gün içindeyse kabul edilir.
+- Kartında ödeme şekli haftalık seçilen deponun faturası, üstünde vade yazsa da haftalık toplama girer.
+- Fatura ayrıntısındaki satır düğmeleri tek "Satır araçları" menüsünde toplandı; ödeme takviminde boş haftalar tek satıra indi.
+- Ay sonu alış raporunun PDF ve Excel dosyaları baştan düzenlendi: başta ana rakamlar, ardından tarihi, numarası, ödeme şekli, vadesi ve KDV’siyle tek tek fatura listesi, tedarikçi toplamları ve KDV dökümü yer alıyor.
+- Ayrıntılı PDF ve Excel her faturanın ürünlerini de gösteriyor; onaylanmamış ya da iptal edilmiş faturalar nedeniyle birlikte ayrı listede duruyor, ay boşsa önceki ayın toplamı yazıyor.
+
+### Fatura
+
+- Ay sonu raporu sadeleşti: alış, KDV, ödeme ve borç büyük rakamlarla en üstte, bakılması gereken kayıtlar hemen altında. Dökümler tıklayınca açılıyor, bütün dosyalar tek "İndir" düğmesinde.
+- Alış Faturaları'nda sekmeler ile "Görünüm" seçimi artık aynı sırada.
+
 ## [1.14.162]
 
 - Ekran artık boşta kalınca kendiliğinden kilitlenmiyor. İsteyen Görünüm Ayarları bölümünden süre seçebilir ya da menüden elle kilitleyebilir.
