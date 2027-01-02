@@ -251,6 +251,14 @@ test('ekran kilidi: arkadaki sekmenin boşta sayacı diğer sekmede çalışıl�
     depo.set(key, newValue);
     (pencereDinleyicileri.get('storage') || []).forEach((f) => f({ key, newValue }));
   };
+  // Süre seçilmediyse ekran hiç kilitlenmez; eski sürümün kendiliğinden yazdığı 15 dakika da sayılmaz
+  depo.set('eczanem-kilit-dk', '15');
+  S.baslat({ ad_soyad: 'Deneme Kullanici', kilitli: false });
+  ilerle(7 * 60 * 60000);
+  assert.equal(katman, null);
+  assert.deepEqual(istekler, [], 'süre seçilmeden kilitlenmemeli');
+  // Kullanıcı 15 dakikayı seçtiyse
+  depo.set('eczanem-bosta-kilit-dk', '15');
   S.baslat({ ad_soyad: 'Deneme Kullanici', kilitli: false });
   ilerle(10 * 60000);
   // Diğer sekmede çalışılıyor: etkinlik paylaşılır
