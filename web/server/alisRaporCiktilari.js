@@ -24,7 +24,10 @@ const BICIMLER = ['json', 'pdf', 'xlsx', 'csv', 'yazdir'];
 const P = (v, kod = 'TRY') => ({ v: v ?? null, tip: 'para', kod: kod || 'TRY' });
 const S = (v) => ({ v: v ?? null, tip: 'sayi' });
 const Y = (v) => ({ v: v ?? null, tip: 'yuzde' });
+const D = (v) => ({ v: v || null, tip: 'tarih' });
+const YOK = { v: null, tip: 'yok' }; // belgede yazmayan ya da okunamayan satır bilgisi
 const EKSIK = 'Hesaplanamadı';
+const gunMetni = (g) => (/^\d{4}-\d{2}-\d{2}$/.test(g ?? '') ? g.split('-').reverse().join('.') : String(g ?? ''));
 
 function hucreCoz(c) {
   if (c && typeof c === 'object') return c;
@@ -38,6 +41,8 @@ const tlMetni = (n, kod) => `${Number(n).toLocaleString('tr-TR', { minimumFracti
 function gorunen(c) {
   const h = hucreCoz(c);
   if (h.tip === 'metin') return String(h.v ?? '');
+  if (h.tip === 'yok') return '–';
+  if (h.tip === 'tarih') return gunMetni(h.v);
   if (h.v === null || !Number.isFinite(Number(h.v))) return EKSIK;
   if (h.tip === 'para') return tlMetni(h.v, h.kod);
   if (h.tip === 'yuzde') return '%' + Number(h.v).toLocaleString('tr-TR', { maximumFractionDigits: 2 });
@@ -56,6 +61,8 @@ function csvDegeri(c) {
 function xlsxDegeri(c) {
   const h = hucreCoz(c);
   if (h.tip === 'metin') return h.v === null ? '' : String(h.v);
+  if (h.tip === 'yok') return '';
+  if (h.tip === 'tarih') return h.v === null ? '' : { tarih: h.v };
   if (h.v === null || !Number.isFinite(Number(h.v))) return EKSIK;
   if (h.tip === 'para') return { deger: Number(h.v), para: true };
   return Number(h.v);
@@ -443,33 +450,6 @@ function pdfTablo(doc, t, boyut = 8) {
   doc.y = y + 10;
 }
 
-// Tek sayfalık yönetici özeti: maddeler, ana tutarlar ve öncelikler. Sığmayan öncelikler sayıyla belirtilir.
-function yoneticiPdf(doc, baslik, bilgi, T) {
-  pdfBaslik(doc, baslik, bilgi);
-  const sol = doc.page.margins.left;
-  doc.font('kalin').fontSize(11).fillColor('#000').text('Özet');
-  doc.font('govde').fontSize(9);
-  for (const [sira, madde] of T.yonetici.satirlar) doc.text(`${hucreCoz(sira).v ? '• ' : ''}${madde}`, { paragraphGap: 1.5 });
-  doc.moveDown(0.5);
-  const ANA = new Set(['Belge sayısı', 'KDV hariç net alış', 'Toplam KDV', 'KDV dahil net alış', 'Toplam iade', 'Toplam fiyat farkı', 'Toplam ödeme',
-    'Dönem başı borcu', 'Dönem sonu borcu', 'Vadesi geçmiş borç', 'Yaklaşan ödemeler (7 gün)', 'Kesinleşmiş alış']);
-  pdfTablo(doc, { ...T.genel_ozet, ad: 'Ana tutarlar', satirlar: T.genel_ozet.satirlar.filter((s) => ANA.has(s[0])) }, 8.5);
-  const sinir = 8;
-  const oncelik = T.oncelikler.satirlar;
-  pdfTablo(doc, { ...T.oncelikler, satirlar: oncelik.slice(0, sinir) }, 8.5);
-  if (oncelik.length > sinir) doc.font('govde').fontSize(8).text(`${oncelik.length - sinir} kontrol daha ayrıntılı raporda.`, sol);
-}
-
-function pdfUret(baslik, bilgi, tablolar, T, tur) {
-  const doc = pdfBelgesi(tur !== 'yonetici');
-  if (tur === 'yonetici') yoneticiPdf(doc, baslik, bilgi, T);
-  else {
-    pdfBaslik(doc, baslik, bilgi);
-    for (const t of tablolar) pdfTablo(doc, t);
-  }
-  return pdfBitir(doc);
-}
-
 // Başka ekranların dikey, bilgi başlıklı tablo çıktısı (ör. veresiye ekstresi)
 function tabloluPdf(baslik, bilgi, tablolar) {
   const doc = pdfBelgesi(false, baslik);
@@ -490,6 +470,12 @@ function pdfBitir(doc) {
 
 const dosyaAdi = (kimlik, tur, uzanti) => `eczam-alis-${tur}-${kimlik.ay ?? `${kimlik.bas}_${kimlik.bit}`}${kimlik.surum ? `-s${kimlik.surum}` : ''}.${uzanti}`;
 
+// Ay raporu satırlarını kendi taşır. Uzun aralıkta satırlar canlı okunur; satırsız eski arşivde null döner.
+function urunSatirlari(rapor, kaynak) {
+  if (rapor.fatura_satirlari || kaynak === 'arsiv' || !rapor.fatura_listesi) return rapor.fatura_satirlari ?? null;
+  return AR.faturaSatirlari(rapor.fatura_listesi);
+}
+
 // Bir kaynaktan seçilen biçimde çıktı. Döner: { kimlik, dosya, tip, govde } ya da JSON için { kimlik, json }.
 async function ciktiUret(subeId, kaynak, { tur, bicim, tablo = null }) {
   const { rapor, meta } = kaynak;
@@ -499,18 +485,19 @@ async function ciktiUret(subeId, kaynak, { tur, bicim, tablo = null }) {
   }
   const ek = belgeEkleri(subeId, rapor);
   const T = tablolariKur(rapor, { kimlik, ek, meta });
-  const secili = TURLER[tur].tablolar.map((k) => ({ kod: k, ...T[k] }));
-  const baslik = `${TURLER[tur].ad} · ${ek.subeAdi} · ${rapor.donem.bas} – ${rapor.donem.bit}`;
   if (bicim === 'csv') {
-    const t = tablo ? secili.find((x) => x.kod === tablo) : secili[0];
-    return { kimlik, dosya: dosyaAdi(kimlik, `${tur}-${t.kod}`, 'csv'), tip: 'text/csv; charset=utf-8', govde: csvUret(t) };
+    const kod = tablo ?? TURLER[tur].tablolar[0];
+    return { kimlik, dosya: dosyaAdi(kimlik, `${tur}-${kod}`, 'csv'), tip: 'text/csv; charset=utf-8', govde: csvUret(T[kod]) };
   }
+  // PDF, Excel ve yazdırma görünümü muhasebeciye verilecek düzenle kurulur; CSV sütunları eski sözleşmesinde kalır.
+  const R = require('./alisRaporDuzeni');
+  const belge = R.belgeKur(rapor, { kimlik, ek, meta, T, tur, satirlar: urunSatirlari(rapor, kaynak.kaynak) });
   if (bicim === 'xlsx') {
     return { kimlik, dosya: dosyaAdi(kimlik, tur, 'xlsx'), tip: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-      govde: xlsxUret([T.bilgi, ...secili]) };
+      govde: R.excelUret(belge) };
   }
-  if (bicim === 'yazdir') return { kimlik, dosya: null, tip: 'text/html; charset=utf-8', govde: yazdirmaUret(baslik, T.bilgi, secili) };
-  return { kimlik, dosya: dosyaAdi(kimlik, tur, 'pdf'), tip: 'application/pdf', govde: await pdfUret(baslik, T.bilgi, secili, T, tur) };
+  if (bicim === 'yazdir') return { kimlik, dosya: null, tip: 'text/html; charset=utf-8', govde: R.htmlUret(belge) };
+  return { kimlik, dosya: dosyaAdi(kimlik, tur, 'pdf'), tip: 'application/pdf', govde: await R.pdfUret(belge) };
 }
 
 // Ağır okuma işçisinde çalışır (agirIs 'alisRaporCikti'). Tampon kendi ArrayBuffer'ına kopyalanır.
@@ -530,6 +517,7 @@ async function agirIs(_baglanti, veri) {
 }
 
 module.exports = {
-  BICIMLER, TURLER, P, S, Y, gorunen, csvDegeri, raporKimligi, raporKaynagi, istekCoz, belgeEkleri, tablolariKur,
-  csvUret, xlsxUret, pdfUret, tabloluPdf, yazdirmaUret, ciktiUret, agirIs
+  BICIMLER, TURLER, P, S, Y, D, YOK, EKSIK, ONEM, FONT_NORMAL, FONT_KALIN, hucreCoz, gunMetni, htmlKacis, kontrolAyrintisi, xlsxDegeri, pdfBitir,
+  gorunen, csvDegeri, raporKimligi, raporKaynagi, istekCoz, belgeEkleri, tablolariKur,
+  csvUret, xlsxUret, tabloluPdf, yazdirmaUret, ciktiUret, agirIs
 };

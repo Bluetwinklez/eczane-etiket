@@ -248,7 +248,8 @@ function odemeSekliBelirle({ ubl = null, metin = null, tarih = null, belge_vades
     const t = metindenOdemeSekli(metin, toplam, fTarih);
     if (t) [bulgu, kaynak] = [t, 'ocr'];
   }
-  if (!bulgu && belgeVade && (!fTarih || belgeVade > fTarih)) {
+  // Tedarikçi kartında seçilmiş "haftalık", yalnız bir vade tarihi yazmasından önce gelir; yazan vade korunur
+  if (!bulgu && ted.varsayilan_odeme_sekli !== 'haftalik' && belgeVade && (!fTarih || belgeVade > fTarih)) {
     [bulgu, kaynak] = [{ odeme_sekli: 'vadeli', dayanak: 'Faturada vade tarihi yazıyor' }, 'ocr'];
   }
   if (!bulgu && ODEME_SEKILLERI.includes(ted.varsayilan_odeme_sekli) && ted.varsayilan_odeme_sekli !== 'belirsiz') {

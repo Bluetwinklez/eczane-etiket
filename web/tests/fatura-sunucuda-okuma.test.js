@@ -325,10 +325,10 @@ test('otomatik stok seçimi arka plan okumasına taşınır; seçilmediyse stok 
   k.ac();
   assert.deepEqual([(await bitince(secimsiz.id)).mal_kabul_id, stok()], [null, 0]);
 
-  // Tedarikçi kartı yoksa borç yazılamaz: stok da değişmez, nedeni faturada görünür
+  // Vergi numarası geçersizse kart açılmaz: borç yazılamaz, stok da değişmez, nedeni faturada görünür
   const borclar = () => db.prepare('SELECT tip, tutar FROM tedarikci_hareketleri').all().map((h) => ({ ...h }));
   const oncekiBorc = borclar().length;
-  k = kapiliOcr(belge('DEN2026000000072', '06'));
+  k = kapiliOcr(belge('DEN2026000000072', '06').filter((x) => !x.startsWith('VKN')));
   const kartsiz = await gonder({ otomatik_stok: true });
   k.ac();
   let f = await bitince(kartsiz.id);

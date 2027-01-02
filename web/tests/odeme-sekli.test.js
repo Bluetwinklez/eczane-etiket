@@ -110,6 +110,9 @@ test('tespit sırası: UBL > metin > belgedeki vade > tedarikçi varsayılanı >
   assert.deepEqual([bv.odeme_sekli, bv.vade_tarihi], ['vadeli', '2025-02-01']);
   const ted = B({ tarih: '2025-01-01', tedarikci: { varsayilan_odeme_sekli: 'haftalik', haftalik_odeme_gunu: 2 } });
   assert.deepEqual([ted.odeme_sekli, ted.kaynak, ted.vade_tarihi], ['haftalik', 'tedarikci_varsayilan', '2025-01-07']);
+  // Faturada vade tarihi yazması depo için seçilen haftalık düzeni değiştirmez; yazan vade korunur
+  const yazili = B({ tarih: '2025-01-01', belge_vadesi: '2025-04-01', tedarikci: { varsayilan_odeme_sekli: 'haftalik', haftalik_odeme_gunu: 2 } });
+  assert.deepEqual([yazili.odeme_sekli, yazili.vade_tarihi], ['haftalik', '2025-04-01']);
   assert.match(ted.dayanak, /Tedarikçi varsayılanı \(Haftalık, Salı\)/);
   const tv = B({ tarih: '2025-01-01', tedarikci: { varsayilan_odeme_sekli: 'vadeli', vade_gun: 60 } });
   assert.equal(tv.vade_tarihi, '2025-03-02');

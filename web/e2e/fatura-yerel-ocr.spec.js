@@ -220,13 +220,16 @@ test('fatura yerel OCR: AI kapaliyken okur, guven bayraklarini gosterir ve tasma
     await expect(supheliSatir.getByText('Barkod hatalı', { exact: true })).toBeVisible();
 
     // Suphelileri uste al: dusuk guvenli satir ilk siraya gelir
+    await page.locator('#fa-satir-araclari > summary').click();
     await page.locator('#fa-supheli-uste').click();
     await expect(page.locator('#fa-kalemler tbody tr').first()).toHaveAttribute('data-guven', 'dusuk');
 
     // Yalniz supheliler suzgeci: yuksek guvenli satir gizlenir, tekrar tiklaninca geri gelir
+    await page.locator('#fa-satir-araclari > summary').click();
     await page.locator('#fa-supheli-suz').click();
     await expect(page.locator('#fa-kalemler tbody tr[data-guven="yuksek"]')).toBeHidden();
     await expect(page.locator('#fa-kalemler tbody tr[data-guven="dusuk"]')).toBeVisible();
+    await page.locator('#fa-satir-araclari > summary').click();
     await page.locator('#fa-supheli-suz').click();
     await expect(page.locator('#fa-kalemler tbody tr[data-guven="yuksek"]')).toBeVisible();
 
@@ -830,6 +833,7 @@ test('fatura tablosu: alana tıklayınca belgede satır kutusu, F8 ile hatalı a
   await expect(page.locator('#fa-tablo-ileri')).toBeEnabled();
   await page.keyboard.press('Control+y');
   await kutuDegeri(satir(0).locator('[data-a=tutar]'), '555');
+  await page.locator('#fa-satir-araclari > summary').click();
   await page.locator('#fa-tablo-geri').click();
   await kutuDegeri(satir(0).locator('[data-a=tutar]'), '500');
   await expect(satir(0).locator('[data-a=tutar]')).not.toHaveAttribute('aria-invalid', 'true');

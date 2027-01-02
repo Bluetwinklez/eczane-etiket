@@ -707,6 +707,11 @@
     return d;
   }
 
+  // Faturalar sayfasındaki "kendiliğinden onayla" seçimi çoklu yüklemede de geçerlidir
+  const otomatikStok = () => {
+    try { return localStorage.getItem('eczam:fatura-kendi-onay') !== '0'; } catch { return true; }
+  };
+
   async function isBaslat(dosyalar, kip, bildir) {
     const uygun = [];
     const reddedilen = [];
@@ -724,7 +729,7 @@
     }
     const anahtar = typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
     const d = await hamIstek('/api/faturalar/kuyruk', {
-      method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': anahtar }, body: JSON.stringify({ kip, belge_sayisi: uygun.length })
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': anahtar }, body: JSON.stringify({ kip, belge_sayisi: uygun.length, otomatik_stok: otomatikStok() })
     });
     const is = yeniIs(d.is.id, uygun);
     is.durum = d;

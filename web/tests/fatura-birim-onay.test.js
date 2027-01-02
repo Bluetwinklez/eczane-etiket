@@ -5,7 +5,7 @@ const { sunucuBaslat, girisliIstemci } = require('./helpers');
 const { db } = require('../server/db');
 const T = require('../public/js/views/faturaTopluOnay.js');
 
-const BARKOD = '8691234500015';
+const BARKOD = '8690000000012';
 let s;
 let a;
 let urun;
@@ -63,8 +63,17 @@ test('sorulur ve hiçbir şey yazılmaz; "hepsi kutu" yalnız boş satırı yaza
   assert.equal(stok(), stokOnce + 6);
 });
 
-test('bayrak yoksa ve "kendim yazacağım" denince bugünkü davranış kalır; sonra tek istekle stoğa girer', async () => {
-  for (const ek of [{}, { birim_sor: true, birim_kutu: false }]) {
+test('soru istenmeden onaylanınca birim kendiliğinden kutu yazılır ve stoğa girer', async () => {
+  const { id } = fatura([{}]);
+  const once = stok();
+  const r = await onayla(id);
+  assert.ok(r.data.mal_kabul_id, JSON.stringify(r.data));
+  assert.deepEqual([birimler(id), stok()], [['KUTU'], once + 3]);
+  assert.match((await oku(id)).uyarilar.join(' '), /birim yazmıyordu, kutu sayıldı: 1\. satır/);
+});
+
+test('"kendim yazacağım" denince birim yazılmaz; sonra tek istekle stoğa girer', async () => {
+  for (const ek of [{ birim_sor: true, birim_kutu: false }]) {
     const { id } = fatura([{}]);
     const stokOnce = stok();
     const r = await onayla(id, ek);
@@ -120,7 +129,7 @@ test('koli ve tanınmayan birim, iade faturası, eski sürüm numarası ve yetki
   assert.deepEqual([birimler(eski.id), kayit(eski.id).durum], [[null], 'okundu']);
 });
 
-test('onay olmadan birim yazılmaz: kaydetmede bayrak etkisizdir, onaysız otomatik stok yine basılı birim ister', async () => {
+test('kaydetmede birim bayrağı etkisizdir; kendiliğinden onayda boş birim kutu yazılır', async () => {
   const { id } = fatura([{}]);
   const r = await a.put(`/api/faturalar/${id}`, { birim_kutu: true, revizyon: (await oku(id)).revizyon });
   assert.equal(r.status, 200, JSON.stringify(r.data));
@@ -129,10 +138,12 @@ test('onay olmadan birim yazılmaz: kaydetmede bayrak etkisizdir, onaysız otoma
   assert.equal(f.stok_bekleme_kisa, 'birim eksik');
   assert.equal(f.stok_bekleme_kodu, undefined, 'onaysız faturada soru onay düğmesinde sorulur');
   const { otomatikStogaAl } = require('../server/faturaOtomatikStok');
+  db.prepare("UPDATE faturalar SET fatura_no = fatura_no || '-X', tarih = '2026-10-05' WHERE id = ?").run(id);
   db.exec('BEGIN IMMEDIATE');
   const bekleyen = otomatikStogaAl(id, 1, 1);
   db.exec('ROLLBACK');
-  assert.match(bekleyen.stok_bekleme_nedeni, /birimi boş/);
+  assert.ok(bekleyen.mal_kabul_id, JSON.stringify(bekleyen));
+  assert.deepEqual(birimler(id), [null], 'geri alınan işlemde iz kalmaz');
 });
 
 test('toplu onay bütün seçim için bir kez sorar', async () => {

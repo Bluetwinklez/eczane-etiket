@@ -42,18 +42,23 @@ test('4 öncelikli kart ve 8 açılabilir gösterge üretilir; her kart doğru f
     }
   };
   const bugunOzet = { kesinlesmis_alis: { para_birimleri: [{ para_birimi: 'TRY', toplam: 6000 }] } };
-  const panel = FP.kartlariKur({ rapor, bugunOzet, bugun: '2026-08-20', admin: true });
+  const ayOzet = { kesinlesmis_alis: { para_birimleri: [{ para_birimi: 'TRY', toplam: 17850, odeme: { pesin: 6000, haftalik: 9000.5, vadeli: 2849.5, belirsiz: 0 } }] } };
+  const panel = FP.kartlariKur({ rapor, ayOzet, bugunOzet, bugun: '2026-08-20', admin: true });
 
   assert.equal(panel.oncelikli.length, 4);
   assert.equal(panel.diger.length, 8);
-  assert.deepEqual(panel.oncelikli.map((k) => k.kod), ['bu_ay_net_alis', 'onay_bekleyen', 'bekleyen_odeme', 'vadesi_gecmis']);
+  assert.deepEqual(panel.oncelikli.map((k) => k.kod), ['bu_ay_net_alis', 'onay_bekleyen', 'odeme_sekli', 'vadesi_gecmis']);
 
   // TEST 6 değerleri: onaysız 900 TL net alışa GİRMEZ (17.850 TL kalır)
   const netKart = kartBul(panel, 'bu_ay_net_alis');
   assert.equal(netKart.hamDeger, 17850);
   assert.match(netKart.alt, /1 onaysız.*900.*hariç/);
   assert.equal(kartBul(panel, 'onay_bekleyen').hamDeger, 1);
-  assert.equal(kartBul(panel, 'bekleyen_odeme').hamDeger, 10850);
+  const odeme = kartBul(panel, 'odeme_sekli');
+  assert.deepEqual(odeme.satirlar.map(([ad]) => ad), ['Peşin', 'Haftalık']);
+  assert.match(odeme.deger, /Peşin .*6\.000,00.*Haftalık .*9\.000,50/);
+  assert.match(odeme.alt, /Vadeli .*2\.849,50/);
+  assert.doesNotMatch(odeme.alt, /seçilmemiş/);
   assert.equal(kartBul(panel, 'vadesi_gecmis').hamDeger, 1200);
   assert.equal(kartBul(panel, 'bugunku_alis').hamDeger, 6000);
   assert.equal(kartBul(panel, 'toplam_fatura').hamDeger, 4);
@@ -69,7 +74,7 @@ test('4 öncelikli kart ve 8 açılabilir gösterge üretilir; her kart doğru f
   const beklenen = {
     bu_ay_net_alis: { sekme: 'liste', bas: '2026-08-01', bit: '2026-08-31', durum: '', tip: '' },
     onay_bekleyen: { sekme: 'onay', bas: '', bit: '', durum: 'onay_bekleyen', tip: '' },
-    bekleyen_odeme: { sekme: 'odemeler', vadeAralik: '30' },
+    odeme_sekli: { sekme: 'liste', bas: '2026-08-01', bit: '2026-08-31', durum: '', tip: '' },
     vadesi_gecmis: { sekme: 'odemeler', vadeAralik: 'gecikmis' },
     bugunku_alis: { sekme: 'liste', bas: '2026-08-20', bit: '2026-08-20', durum: '', tip: '' },
     toplam_fatura: { sekme: 'liste', bas: '2026-08-01', bit: '2026-08-31', durum: '', tip: '' },
@@ -126,15 +131,15 @@ test('eksik veriler sıfır uydurulmaz; eczacı yedek verisinde de onaysız belg
   const p2 = FP.kartlariKur({ rapor: null, ayOzet, bugunOzet: null, vade: { toplamlar: [{ para_birimi: 'TRY', tutar: 5000 }], gecikmisToplamlar: [] }, bugun: '2026-08-20', admin: false });
   assert.equal(kartBul(p2, 'bu_ay_net_alis').hamDeger, 17850);
   assert.equal(kartBul(p2, 'onay_bekleyen').hamDeger, 1);
-  assert.equal(kartBul(p2, 'bekleyen_odeme').hamDeger, 5000);
+  assert.match(kartBul(p1, 'odeme_sekli').deger, /Hesaplanamadı/, 'bilgi yoksa 0 yazılmaz');
   assert.equal(kartBul(p2, 'toplam_kdv').hedef.sekme, 'liste', 'eczacıda KDV kartı liste açar');
 });
 
 test('yalnız dövizli kayıt varken panel tutarı TL diye yazmaz', () => {
   const eur = (tutar) => [{ para_birimi: 'EUR', tutar }];
   const kartlar = FP.kartlariKur({
-    rapor: null, ayOzet: null, bugunOzet: { kesinlesmis_alis: { para_birimleri: [{ para_birimi: 'EUR', toplam: 75, adet: 1 }] } },
-    vade: { toplamlar: eur(422), gecikmisToplamlar: eur(120) }, bugun: '2026-08-20', admin: false
+    rapor: null, ayOzet: { kesinlesmis_alis: { para_birimleri: [{ para_birimi: 'EUR', toplam: 422, adet: 1, odeme: { pesin: 422, haftalik: 0, vadeli: 0, belirsiz: 0 } }] } }, bugunOzet: { kesinlesmis_alis: { para_birimleri: [{ para_birimi: 'EUR', toplam: 75, adet: 1 }] } },
+    vade: { toplamlar: eur(500), gecikmisToplamlar: eur(120) }, bugun: '2026-08-20', admin: false
   });
   const yazilar = Object.values(kartlar).filter(Array.isArray).flat().map((k) => String(k.deger));
   for (const tutar of ['422,00', '120,00', '75,00']) {

@@ -11,6 +11,7 @@ const { kabulKaydet } = require('./routes/malKabul');
 const { koliTuru, carpanOku, satirCeliskisi, maliyetSuphesi } = require('./koliCarpani');
 const FT = require('./faturaTedarikcisi');
 const { ELLE_BORC, elleBorcDenetle } = require('./odemeSekliServis');
+const { tamamla } = require('./faturaKendi');
 const { bekleyenBirak, bekleyenFiyatlar } = require('./alisFiyati');
 
 const EKRAN_SORULARI = ['skt_bos', 'pesin_kaynak_sor', 'pesin_kaynak_gecersiz', 'kasa_kapali'];
@@ -34,6 +35,10 @@ const bosBirimNedeni = (k) => (psfUstu(k)
   : `${k.sira}. satırın birimi boş; KUTU ya da ADET yazın.`);
 // Neden boş birimse ve kutu sayılabilecek satır varsa ekranda "Evet, hepsi kutu" düğmesi çıkar
 const birimKodu = (neden, f, satirlar) => (/satırın birimi boş/.test(neden) && bosBirimler(f, satirlar).kutu.length ? { stok_bekleme_kodu: BIRIM_KOD } : {});
+
+// Toplamları tutan faturada zam ve eksik kampanya stoğu bekletmez; not olarak yazılır. Öğrenilmiş eşleşmede büyük fiyat farkı
+// yanlış ürün demek olabilir, o yine sorulur.
+const yalnizBilgi = (m) => m.kod === 'kampanya' || (m.kod === 'fiyat' && !m.kurallar.some((k) => k.kod === 'ESL_FIYAT_SUPHELI'));
 
 function engel(f, satirlar, onayli, ortaklar = () => null) {
   if (f.epostadan && !onayli) return 'E-postadan gelen fatura siz onaylamadan stoğa alınmaz.';
@@ -59,7 +64,9 @@ function engel(f, satirlar, onayli, ortaklar = () => null) {
     if (!koliTuru(birim) && !/^(KUTU|ADET|AD|NIU|C62|PCE|EA|BX)$/i.test(birim)) return birim ? `${k.sira}. satırın birimi "${birim}" tanınmadı; KUTU ya da ADET yazın.` : bosBirimNedeni(k);
     if (k.skt && (!gecerliGun(k.skt) || k.skt < yerelGun())) return `${k.sira}. satırın son kullanma tarihi geçmiş ya da hatalı; belgeyle karşılaştırın.`;
     const es = barkodlaBul(k.barkod);
-    if (!k.ilac_id || (es && es.ilac.id !== k.ilac_id) || (!onayli && !es?.dogrulandi)) {
+    // Barkod yazmayan satırı bu deponun öğrenilmiş eşleşmesi bağladıysa ayrıca sorulmaz
+    const ogrenilmis = !k.barkod && ['hafiza', 'elle'].includes(k.ilac_kaynak);
+    if (!k.ilac_id || (es && es.ilac.id !== k.ilac_id) || (!onayli && !es?.dogrulandi && !ogrenilmis)) {
       return `${k.sira}. satırdaki ürünü katalogla eşleştirin.`;
     }
   }
@@ -76,7 +83,7 @@ function engel(f, satirlar, onayli, ortaklar = () => null) {
   if (tutarsiz) return tutarsiz;
   // Kontrol kutusunu işaretlemek yanlış okunan miktarı düzeltmez.
   const sorun = kontrolListesi(f, satirlar, { ortaklar: yalniz }).find((m) => m.sorun &&
-    (!onayli || ['toplam', 'kdv', 'mukerrer'].includes(m.kod)));
+    (onayli ? ['toplam', 'kdv', 'mukerrer'].includes(m.kod) : !yalnizBilgi(m)));
   if (sorun) return (sorun.kod === 'ad_barkod' && sorun.detay[0]) || sorun.sorun_baslik || 'Fatura kontrollerini tamamlayın.';
   if (!onayli) {
     if (db.prepare(`SELECT 1 FROM fatura_alan_kaynaklari WHERE fatura_id=? AND revizyon=? AND kontrol=1
@@ -138,7 +145,7 @@ async function stokBeklemeleri(subeId, idler) {
 // elle yazılmış aynı borç için { mukerrer_sor, mukerrer_onay }; ekran başında kimse yoksa SKT'siz girer, peşin ödeme kasaya
 // dokunmadan yazılır, borcu elle yazılmış fatura nedeniyle birlikte bekler. Sunucunun sorusu { soru: { kod, veri } } olarak döner.
 // tedarikciId: onay ekranında seçilen kart; yoksa vergi numarası tek karta uymalıdır.
-function otomatikStogaAl(id, subeId, kullaniciId, onayli = false, tedarikciId = null, ekranSecimi = {}) {
+function otomatikStogaAl(id, subeId, kullaniciId, onayli = false, tedarikciId = null, { bulunanlar, birimElle = false, ...ekranSecimi } = {}) {
   if (!db.isTransaction) throw new Error('Fatura işlemi gerekli');
   const user = db.prepare(`SELECT id, sube_id, kullanici_adi, ad_soyad, rol FROM kullanicilar
     WHERE id=? AND sube_id=? AND aktif=1 AND rol IN ('admin','eczaci')`).get(kullaniciId, subeId);
@@ -146,6 +153,10 @@ function otomatikStogaAl(id, subeId, kullaniciId, onayli = false, tedarikciId = 
   const getir = db.prepare('SELECT * FROM faturalar WHERE id=? AND sube_id=?');
   const f = getir.get(id, subeId);
   if (!f) return bekle('Fatura bulunamadı.');
+  // Okuması şüpheli, e-postadan gelen ya da stoğa girmeyecek belgede kart açılmaz
+  const tamamlanir = f.durum === (onayli ? 'onaylandi' : 'okundu') && !(f.epostadan && !onayli) && f.para_birimi === 'TRY'
+    && !f.iptal_tarihi && stogaAlinabilirMi(f).izinli && !bagliMaliHareket(f).aktifBagli;
+  if (tamamlanir) tedarikciId ??= tamamla(f, { kullaniciId, bulunanlar, birimElle }).tedarikciId;
   const satirlar = db.prepare('SELECT * FROM fatura_kalemleri WHERE fatura_id=? ORDER BY sira').all(id);
   const neden = engel(f, satirlar, onayli);
   if (neden) return bekle(neden, onayli ? birimKodu(neden, f, satirlar) : undefined);

@@ -2564,6 +2564,7 @@ db.exec(`
     CREATE INDEX IF NOT EXISTS idx_fatura_kuyruk_belgeleri_ozet ON fatura_kuyruk_belgeleri (sube_id, sha256);
     CREATE INDEX IF NOT EXISTS idx_fatura_kuyruk_belgeleri_grup ON fatura_kuyruk_belgeleri (grup_id);
   `);
+  sutunEkleGerekirse('fatura_kuyruk_isleri', 'otomatik_stok', 'INTEGER NOT NULL DEFAULT 0');
 
   // Fatura paketi 18 (SEMA_SURUMU 8): alan kaynakları, belge bazında dış aktarım onayı ve okuma işlem kaydı.
   // Alan kaynağı değişmez kayıttır (güncelleme tetikleyiciyle engellenir): yeniden okuma ve kullanıcı düzeltmesi

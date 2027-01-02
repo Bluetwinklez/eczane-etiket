@@ -83,7 +83,7 @@ test('xlsxYaz: formül gibi metin hücresi metin kalır ve düzenlemede formüle
   assert.doesNotMatch(xml, /\uD800|￾/);
   const [sayfa] = xlsxOku(kitap);
   assert.equal(sayfa.satirlar[3][1].length, 32767);
-  assert.match(dosyaOku(kitap, zipDosyalari(kitap), 'xl/styles.xml'), /<cellXfs count="4">.*<xf quotePrefix="1"\/><\/cellXfs>/);
+  assert.match(dosyaOku(kitap, zipDosyalari(kitap), 'xl/styles.xml'), /<cellXfs count="\d+"><xf\/><xf [^>]*\/><xf [^>]*\/><xf quotePrefix="1"\/>/);
 });
 
 test('eksik tutar çıktılarda sıfır yazılmaz', () => {
@@ -144,7 +144,7 @@ test('TEST 9-10: ekran, JSON, PDF, XLSX, CSV, yazdırma ve ZIP aynı rapor kimli
   const canli = await admin.get(`/api/aylik-rapor/alis?ay=${AY}&canli=1`);
   assert.equal(canli.data.rapor_kimligi.ozet, kimlik.ozet);
 
-  // PDF: ayrıntılı rapor ve tek sayfalık yönetici özeti.
+  // PDF: ayrıntılı rapor ve kısa özet.
   const pdf = await indir(sunucu, admin, `/api/aylik-rapor/alis/cikti?ay=${AY}&bicim=pdf`);
   assert.equal(pdf.res.status, 200);
   assert.equal(pdf.res.headers.get('x-eczam-rapor-kimligi'), kimlik.no);
@@ -156,8 +156,9 @@ test('TEST 9-10: ekran, JSON, PDF, XLSX, CSV, yazdırma ve ZIP aynı rapor kimli
   assert.ok(!pdfIcerik.metin.includes('1000000101'), 'vergi numarası PDF’e yazılmaz');
   const yonetici = await indir(sunucu, admin, `/api/aylik-rapor/alis/cikti?ay=${AY}&bicim=pdf&tur=yonetici`);
   const yoneticiIcerik = await pdfMetni(yonetici.govde);
-  assert.equal(yoneticiIcerik.sayfa, 1);
+  assert.ok(yoneticiIcerik.sayfa <= 2, 'kısa PDF fatura listesiyle en çok iki sayfa sürer');
   assert.ok(yoneticiIcerik.metin.includes('17.850,00 TL'));
+  assert.ok(yoneticiIcerik.metin.includes(kimlik.no) && yoneticiIcerik.metin.includes('D-A1'), 'kısa PDF rapor numarasını ve fatura listesini taşır');
 
   // XLSX: şartname 30'daki sayfalar, tutar sayı hücresi, formül gibi metin quotePrefix'li metin.
   const xlsx = await indir(sunucu, admin, `/api/aylik-rapor/alis/cikti?ay=${AY}&bicim=xlsx`);
@@ -165,20 +166,25 @@ test('TEST 9-10: ekran, JSON, PDF, XLSX, CSV, yazdırma ve ZIP aynı rapor kimli
   assert.equal(xlsx.res.headers.get('x-eczam-rapor-kimligi'), kimlik.no);
   const sayfalar = xlsxOku(xlsx.govde);
   const adlar = sayfalar.map((s) => s.ad);
-  for (const ad of ['Genel Özet', 'Faturalar', 'Ürünler', 'Tedarikçiler', 'KDV', 'İskontolar', 'Mal Fazlası', 'Ödemeler', 'Borçlar',
+  assert.deepEqual(adlar.slice(0, 6), ['Özet', 'Faturalar', 'Ürün satırları', 'Tedarikçiler', 'KDV', 'Toplama girmeyenler']);
+  for (const ad of ['Ürünler', 'Tedarikçiler', 'KDV', 'İskontolar', 'Mal Fazlası', 'Ödemeler', 'Borçlar',
     'İadeler', 'Fiyat Farkları', 'Giderler', 'Kontrol Bekleyenler']) assert.ok(adlar.includes(ad), `${ad} sayfası olmalı`);
   const sayfa = (ad) => sayfalar.find((s) => s.ad === ad).satirlar;
   assert.deepEqual(sayfa('Rapor Bilgisi').find((s) => s[0] === 'Rapor kimliği'), ['Rapor kimliği', kimlik.no]);
-  assert.deepEqual(sayfa('Genel Özet').find((s) => s[0] === 'KDV dahil net alış'), ['KDV dahil net alış', 'TRY', '17850']);
-  assert.deepEqual(sayfa('Genel Özet').find((s) => s[0] === 'Dönem sonu borcu'), ['Dönem sonu borcu', 'TRY', '10850']);
+  assert.deepEqual(sayfa('Özet').find((s) => s[0] === 'KDV dahil net alış'), ['KDV dahil net alış', '17850']);
+  assert.deepEqual(sayfa('Özet').find((s) => s[0] === 'Dönem sonu borç'), ['Dönem sonu borç', '10850']);
   // Liste fiyatı yok: brüt alış bilinmez, sıfır yazılmaz.
-  assert.deepEqual(sayfa('Genel Özet').find((s) => s[0] === 'Toplam brüt alış'), ['Toplam brüt alış', 'TRY', 'Hesaplanamadı']);
-  assert.deepEqual(sayfa('Faturalar').length - 1, 4);
+  assert.deepEqual(sayfa('Özet').find((s) => s[0] === 'Brüt alış'), ['Brüt alış', 'Hesaplanamadı']);
+  assert.deepEqual(sayfa('Faturalar').slice(1, -1).map((s) => s[1]), ['D-A1', 'D-B1', 'D-F1', 'D-İ1']);
+  assert.deepEqual(sayfa('Faturalar').at(-1), ['4 belge', '', '', '', '', '', '15800', '2050', '17850']);
   const kitapDosyalari = zipDosyalari(xlsx.govde);
   const kontrolNo = adlar.indexOf('Kontrol Bekleyenler') + 1;
   const kontrolXml = dosyaOku(xlsx.govde, kitapDosyalari, `xl/worksheets/sheet${kontrolNo}.xml`);
   assert.doesNotMatch(kontrolXml, /<f>/);
-  assert.match(kontrolXml, /t="inlineStr" s="3"><is><t xml:space="preserve">=HYPERLINK/);
+  const kacisli = Number(kontrolXml.match(/t="inlineStr" s="(\d+)"><is><t xml:space="preserve">=HYPERLINK/)[1]);
+  const stiller = dosyaOku(xlsx.govde, kitapDosyalari, 'xl/styles.xml').match(/<cellXfs.*<\/cellXfs>/)[0].match(/<xf\b/g).length;
+  assert.ok(kacisli < stiller);
+  assert.match(dosyaOku(xlsx.govde, kitapDosyalari, 'xl/styles.xml').match(/<cellXfs.*<\/cellXfs>/)[0].split('<xf').at(kacisli + 1), /quotePrefix="1"/);
   assert.ok(!xlsx.govde.includes('1000000101') && !dosyaOku(xlsx.govde, kitapDosyalari, 'xl/worksheets/sheet3.xml').includes('vkn:'));
 
   // CSV: Genel Özet ve kontrol tablosu; formül kaçışı.
@@ -220,7 +226,7 @@ test('TEST 9-10: ekran, JSON, PDF, XLSX, CSV, yazdırma ve ZIP aynı rapor kimli
   const icPdf = await pdfMetni(dosyaOkuIkili(paket.govde, dosyalar, '01-Ozet/aylik-ozet.pdf'));
   assert.ok(icPdf.metin.includes('17.850,00 TL'));
   const icKitap = xlsxOku(dosyaOkuIkili(paket.govde, dosyalar, '02-Excel/ayrintili-rapor.xlsx'));
-  assert.deepEqual(icKitap.find((s) => s.ad === 'Genel Özet').satirlar.find((s) => s[0] === 'KDV dahil net alış'), ['KDV dahil net alış', 'TRY', '17850']);
+  assert.deepEqual(icKitap.find((s) => s.ad === 'Özet').satirlar.find((s) => s[0] === 'KDV dahil net alış'), ['KDV dahil net alış', '17850']);
   const odemeCsv = dosyaOku(paket.govde, dosyalar, '05-Odemeler/odeme-hareketleri.csv');
   assert.match(odemeCsv, /;Ödeme;nakit;H-odeme-9000;TRY;9000,00/);
   assert.match(odemeCsv, /;İade \(ödeme sayılmaz\);iade;H-odeme-360;TRY;360,00/);

@@ -1,0 +1,9 @@
+- Sorunsuz okunan fatura artık onay beklemeden kendiliğinden onaylanır ve stoğa girer. İstenmezse Faturalar > Ekle bölümünden ya da telefonda seçeneklerden kapatılabilir.
+- Faturadaki tedarikçinin kartı yoksa vergi numarasıyla kendiliğinden açılır.
+- Katalogda olmayan ürünün barkodu önce ilaç listesinden, bulunamazsa internetten aranır ve ürün kartı açılır. İnternetten bulunan barkodu ilk kutuyu okutarak doğrulayın.
+- Faturada birim yazmıyorsa kutu sayılır; koli olabilecek satırlarda yine sorulur.
+- "Bekleyen ödemeler" kutusunun yerine bu ayki peşin ve haftalık alış toplamları geldi.
+- Açık kalan süzgeç yüzünden fatura listesinin boş görünmesi düzeltildi.
+- Fotoğrafta bir tutar ya da numara tam net değilse, faturanın kendi hesabı kuruşu kuruşuna tutuyorsa fatura artık bekletilmez; not olarak yazılır. Biraz silik fatura tarihi, yılı fatura numarasıyla uyuyorsa ve son 60 gün içindeyse kabul edilir.
+- Kartında ödeme şekli haftalık seçilen deponun faturası, üstünde vade yazsa da haftalık toplama girer.
+- Fatura ayrıntısındaki satır düğmeleri tek "Satır araçları" menüsünde toplandı; ödeme takviminde boş haftalar tek satıra indi.

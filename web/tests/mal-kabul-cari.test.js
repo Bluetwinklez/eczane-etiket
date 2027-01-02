@@ -117,15 +117,20 @@ test('peşin kısmi teslimde KDV hariç maliyetten bağımsız tam borç bir kez
   assert.equal(db.prepare('SELECT stok FROM ilac_stok WHERE ilac_id = ? AND sube_id = 1').get(f.ilac).stok, 3);
 });
 
-test('VKN yoksa yalnız adla otomatik cari eşleştirilmez, stok da girmez, tedarikçi istenir; diğer şube faturaya erişemez', () => {
+test('VKN yoksa aynı adlı tek kart kendiliğinden seçilir; aynı adda iki kart varsa tedarikçi istenir; diğer şube faturaya erişemez', () => {
   const f = fatura({ vkn: false });
   assert.ok(otomatik(f, 2).stok_bekleme_nedeni);
   assert.equal(borclar(f).length, 0);
+  const ad = db.prepare('SELECT firma_adi FROM tedarikciler WHERE id = ?').get(f.ted).firma_adi;
+  const ikinci = Number(db.prepare('INSERT INTO tedarikciler (firma_adi) VALUES (?)').run(ad).lastInsertRowid);
   const r = otomatik(f);
   assert.equal(r.stok_bekleme_kodu, 'tedarikci_secin');
   assert.equal(r.mal_kabul_id, undefined);
   assert.equal(borclar(f).length, 0);
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM mal_kabulleri WHERE fatura_id = ?').get(f.id).n, 0);
+  db.prepare('DELETE FROM tedarikciler WHERE id = ?').run(ikinci);
+  assert.ok(otomatik(f).mal_kabul_id);
+  assert.equal(borclar(f).length, 1);
 });
 
 test('otomatik kabulde cari yazımı başarısızsa stok geri alınır; yeniden denemede tek borç yazılır', () => {

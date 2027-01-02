@@ -104,7 +104,7 @@ function vknAnahtari(vkn, ad) {
 function faturaBilgileri(idler) {
   const harita = new Map();
   const sql = `SELECT id, fatura_no, tedarikci_ad, tedarikci_vkn, tarih, durum, belge_tipi, para_birimi, iptal_tarihi,
-      mal_kabul_id, ${sqlYerelGun('olusturma')} AS yukleme_gunu FROM faturalar WHERE id IN (?)`;
+      belge_turu, odeme_sekli, vade_tarihi, mal_kabul_id, ${sqlYerelGun('olusturma')} AS yukleme_gunu FROM faturalar WHERE id IN (?)`;
   for (const f of idIle(sql, idler)) harita.set(f.id, f);
   return harita;
 }
@@ -115,6 +115,61 @@ function kabulBilgileri(idler) {
       ${sqlYerelGun('m.tarih')} AS yukleme_gunu FROM mal_kabulleri m LEFT JOIN tedarikciler t ON t.id = m.tedarikci_id WHERE m.id IN (?)`;
   for (const m of idIle(sql, idler)) harita.set(m.id, m);
   return harita;
+}
+
+// Toplama giren her belge bir satırdır; tutarlar raporun saydığı işaretle gelir (iade eksi).
+// Para birimi bazında toplamları A bölümündeki kdv_haric, kdv ve toplam ile aynıdır.
+function faturaListesi(belgeler, bilgi) {
+  return belgeler.map((b) => {
+    const i = bilgi(b);
+    return { kaynak: b.kaynak, id: b.id, tarih: i.tarih ?? null, fatura_no: i.fatura_no ?? null, tedarikci: i.tedarikci_ad ?? null,
+      belge_tipi: b.belge_tipi, belge_turu: b.belge_turu ?? null, odeme_sekli: i.odeme_sekli ?? null, vade: i.vade_tarihi ?? null,
+      para_birimi: b.para_birimi, kdv_haric: para(b.tutarlar.kdv_haric), kdv: para(b.tutarlar.kdv), toplam: para(b.tutarlar.toplam) };
+  }).sort((a, b) => (a.tarih ?? '').localeCompare(b.tarih ?? '') || a.kaynak.localeCompare(b.kaynak) || a.id - b.id);
+}
+
+// Listedeki belgelerin ürün satırları, liste sırasıyla. Belge altı iskontosu satır tutarına dağıtılmış haldedir.
+// İade satırında miktar ve tutar, eksiltici fiyat farkında tutar eksidir. Okunamayan değer null kalır.
+function faturaSatirlari(liste) {
+  const gruplar = new Map(liste.map((b) => [`${b.kaynak}:${b.id}`, []]));
+  const idler = (kaynak) => liste.filter((b) => b.kaynak === kaynak).map((b) => b.id);
+  const kalemler = idIle(`SELECT k.*, f.para_birimi AS belge_parasi, f.id AS belge_id, k.id AS satir_id, f.iskonto AS belge_iskontosu,
+      f.kaynak AS belge_kaynagi, i.barkod AS katalog_barkodu
+    FROM fatura_kalemleri k JOIN faturalar f ON f.id = k.fatura_id LEFT JOIN ilaclar i ON i.id = k.ilac_id
+    WHERE k.fatura_id IN (?) ORDER BY k.fatura_id, k.sira, k.id`, idler('fatura')).map(belgeIskontosuUygulayici(db));
+  for (const k of kalemler) {
+    const m = satirMaliyeti({ ...k, para_birimi: k.belge_parasi });
+    gruplar.get(`fatura:${k.fatura_id}`).push({ kaynak: 'fatura', id: k.fatura_id, urun: k.urun_adi, barkod: k.barkod || k.katalog_barkodu || null,
+      miktar: k.miktar, mf: k.mf, birim_fiyat: k.birim_fiyat, iskonto: k.iskonto_orani, kdv_orani: m.kdv_orani, tutar: m.tutar, kdv: m.kdv_tutari,
+      parti: k.parti_no || null, skt: k.skt || null });
+  }
+  // Faturasız mal kabulde fiyatın KDV durumu bilinmez; yalnız ürün ve miktar yazılır.
+  for (const k of idIle(`SELECT k.mal_kabul_id, i.ad, i.barkod, k.adet, k.mf, k.parti_no, k.skt FROM mal_kabul_kalemleri k
+      JOIN ilaclar i ON i.id = k.ilac_id WHERE k.mal_kabul_id IN (?) ORDER BY k.mal_kabul_id, k.id`, idler('mal_kabul'))) {
+    gruplar.get(`mal_kabul:${k.mal_kabul_id}`).push({ kaynak: 'mal_kabul', id: k.mal_kabul_id, urun: k.ad, barkod: k.barkod || null, miktar: k.adet,
+      mf: k.mf, birim_fiyat: null, iskonto: null, kdv_orani: null, tutar: null, kdv: null, parti: k.parti_no || null, skt: k.skt || null });
+  }
+  for (const b of liste) {
+    if (b.belge_tipi === 'alis') continue;
+    const satirlar = gruplar.get(`${b.kaynak}:${b.id}`);
+    const yon = b.belge_tipi === 'iade' || (b.toplam || b.kdv_haric || b.kdv) < 0 ? -1n : 1n;
+    // Bazı belgelerde satırlar zaten eksi saklanır; işaret alisDonem'deki KDV gruplarıyla aynı kurala uyar.
+    for (const alan of ['tutar', 'kdv']) {
+      const toplam = satirlar.reduce((t, s) => t + (kurus(s[alan]) ?? 0n), 0n);
+      const isaret = yon * (toplam < 0n ? -1n : 1n);
+      for (const s of satirlar) if (s[alan] !== null) s[alan] = para(kurus(s[alan]) * isaret);
+    }
+    if (b.belge_tipi !== 'iade') continue;
+    for (const s of satirlar) for (const alan of ['miktar', 'mf']) if (s[alan]) s[alan] = -Math.abs(s[alan]);
+  }
+  return [...gruplar.values()].flat();
+}
+
+// Ayda sayılan belge yoksa önceki ayın kesinleşmiş alışı, ayın neden boş olduğunu anlatmak için verilir.
+function oncekiAyOzeti(subeId, ay) {
+  const onceki = ayKaydir(ay, -1);
+  return { ay: onceki, para_birimleri: alisDonemi(subeId, ayAraligi(onceki)).para_birimleri
+    .map((g) => ({ para_birimi: g.para_birimi, belge_adedi: g.adet, toplam: g.toplam })) };
 }
 
 const belgeBaglantisi = (kaynak, id) => (kaynak === 'fatura'
@@ -511,8 +566,12 @@ function alisRaporu(subeId, { bas, bit, ay = null, suzgec = null, bugun = yerelG
     haric_belgeler: haric,
     belge_kimlikleri: dahil.map((b) => ({ kaynak: b.kaynak, id: b.id, belge_tipi: b.belge_tipi, para_birimi: b.para_birimi,
       toplam: para(b.tutarlar.toplam), fatura_no: bilgi(b).fatura_no ?? null, yukleme_gunu: bilgi(b).yukleme_gunu ?? null })),
-    degisim: ay ? degisimOzeti(subeId, ay) : null
+    degisim: ay ? degisimOzeti(subeId, ay) : null,
+    fatura_listesi: faturaListesi(dahil, bilgi)
   };
+  // Ay raporu arşivlenir, satırları da taşır. Uzun aralıkların satırları ekranı şişirmesin diye yalnız dışa aktarımda okunur.
+  if (ay) rapor.fatura_satirlari = faturaSatirlari(rapor.fatura_listesi);
+  if (ay && !dahil.length) rapor.onceki_ay = oncekiAyOzeti(subeId, ay);
   rapor.yonetici_ozeti = yoneticiOzeti(rapor);
   return rapor;
 }
@@ -808,7 +867,7 @@ function kapanisZamanlayicisiBaslat() {
 }
 
 module.exports = {
-  SOZLESME, donemCoz, alisRaporu, yoneticiOzeti, agirIs, farkHesapla, surumKaydet, kuyrugaEkle, eksikAylariKuyrukla,
+  SOZLESME, donemCoz, alisRaporu, faturaSatirlari, yoneticiOzeti, agirIs, farkHesapla, surumKaydet, kuyrugaEkle, eksikAylariKuyrukla,
   kapanisKuyrugunuIsle, elleYenidenHesapla, sonSurum, surumGetir, surumleriListele, arsivListesi, kuyruktaMi,
   kapanisZamanlayicisiBaslat, oAy, ayKaydir
 };

@@ -34,6 +34,7 @@ const agirIs = require('../agirIs');
 const { bosBirimler, birimSorusu, otomatikStogaAl, stokBeklemesi, stokBeklemeleri } = require('../faturaOtomatikStok');
 const { bekleyenFiyatlar } = require('../alisFiyati');
 const FT = require('../faturaTedarikcisi');
+const FK = require('../faturaKendi');
 const Rehber = require('../ilacRehberi');
 const { urunMetniKosulu } = require('../aramaMetni');
 const { yazilmayanBorc, yazilmayanBorcuYaz, borcuYazilmayanFaturalar, arsivsizBorcuYaz } = require('../malKabulBorc');
@@ -938,6 +939,70 @@ const hataIzi = (err) => [err?.name, err?.code, err?.errcode].map((v) => String(
 // kurulur (OCR ikinci kez çalışmaz). yerelOncelik: yeni yüklemede depo öğrenildiyse ve yerel okuma güvenliyse
 // (yerelKarar.sor false) belge yapay zekâya gönderilmez, yerel sonuç yazılır. "Yeniden oku" her zaman yapay zekâya sorar.
 // Doğrudan gönderim (kalıcı izinle açılır): sayfalar maskelenmeden gider, yerel okuma yalnız yapay zekâ okuyamazsa çalışır.
+// Katalogda ve resmî listede bulunamayan ürünün barkodu yazma işlemi dışında aranır, sonra fatura ikinci kısa işlemle tamamlanır.
+// Yalnız ürün adı gider. Arama başarısızsa fatura nedeniyle beklemeye devam eder.
+async function urunleriAraVeTamamla(app, id, { otomatikStok, kullaniciId }) {
+  const f = db.prepare('SELECT * FROM faturalar WHERE id = ?').get(id);
+  if (!f || f.iptal_tarihi || f.mal_kabul_id || !['okundu', 'kontrol', 'onaylandi'].includes(f.durum)) return;
+  const ara = app?.locals?.barkodAra || (asistanEtkinMi() ? require('../barkodArama').barkodAra : null);
+  const urunler = ara ? FK.aranacaklar(f) : [];
+  if (!urunler.length) return;
+  let sonuc;
+  try {
+    sonuc = await ara({ urunler });
+  } catch (err) {
+    for (const k of err.yzKullanimlari || []) YK.kaydet(id, f.sube_id, k, false);
+    console.error('Fatura barkod aramasi', id, err.status || err.kod || err.message);
+    return;
+  }
+  for (const k of sonuc.kullanimlar || []) YK.kaydet(id, f.sube_id, k, true);
+  const bulunanlar = new Map([...sonuc.sonuclar].filter(([, b]) => b).map(([anahtar, b]) => [anahtar, { barkod: b.barkod, ad: b.ad, internet: b.kaynak === 'internet' }]));
+  if (!bulunanlar.size) return;
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    // Arama sürerken fatura değiştiyse kullanıcının yazdığına dokunulmaz
+    const taze = faturaGetir(id, f.sube_id);
+    if (!taze || taze.revizyon !== f.revizyon || taze.durum !== f.durum || taze.mal_kabul_id || taze.iptal_tarihi || kilitNedeni(taze.tarih, taze.sube_id)) {
+      db.exec('ROLLBACK');
+      return;
+    }
+    revizyonArtir(id, taze.sube_id, taze.revizyon);
+    const guncel = faturaGetir(id, taze.sube_id);
+    if (otomatikStok && guncel.durum !== 'kontrol') {
+      const uyarilar = JSON.parse(guncel.uyarilar || '[]').filter((u) => !u.startsWith('Stoğa alınmadı.'));
+      basligiYaz(id, {}, { uyarilar: JSON.stringify(uyarilar) });
+      stokBeklemesiniYaz(id, otomatikStogaAl(id, taze.sube_id, kullaniciId, guncel.durum === 'onaylandi', null, { bulunanlar }));
+    } else FK.tamamla(guncel, { kullaniciId, bulunanlar, yalnizUrun: true });
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+}
+const kendiDevamEt = (app, id, secenek) => setImmediate(() => arkaIs(() => urunleriAraVeTamamla(app, id, secenek), { bekle: true })
+  .catch((err) => console.error('Fatura kendiliginden tamamlanamadi', id, hataIzi(err))));
+
+// Kendiliğinden onay gelmeden önce yüklenip bekleyen faturalar bir kez denenir. Engeli olan olduğu gibi bekler.
+function bekleyenleriTamamla(app) {
+  if (ayarOku('fatura_kendi_bir_kez')) return 0;
+  const liste = db.prepare(`SELECT id, sube_id, kullanici_id FROM faturalar WHERE durum = 'okundu' AND iptal_tarihi IS NULL AND mal_kabul_id IS NULL
+    AND kullanici_id IS NOT NULL AND kaynak <> 'elle' AND ${sqlYerelGun('olusturma')} >= ? ORDER BY id LIMIT 200`).all(yerelGun(-30));
+  let alinan = 0;
+  for (const f of liste) {
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      if (otomatikStogaAl(f.id, f.sube_id, f.kullanici_id).mal_kabul_id) alinan++;
+      db.exec('COMMIT');
+      kendiDevamEt(app, f.id, { otomatikStok: true, kullaniciId: f.kullanici_id });
+    } catch (err) {
+      db.exec('ROLLBACK');
+      console.error('Bekleyen fatura denenemedi', f.id, err.code || '');
+    }
+  }
+  ayarYaz('fatura_kendi_bir_kez', new Date().toISOString());
+  return alinan;
+}
+
 async function okut(app, id, { otomatikStok = false, onayId = null, kullaniciId = null, yerel = null, yerelOncelik = false } = {}) {
   const f = db.prepare('SELECT * FROM faturalar WHERE id = ?').get(id);
   if (!f) return;
@@ -1022,6 +1087,7 @@ async function okut(app, id, { otomatikStok = false, onayId = null, kullaniciId 
     if (!OG.faturaNoUzlastir(veri.baslik, qr?.fatura_no)) OG.faturaNoUzlastir(veri.baslik, yerelBaslik?.fatura_no);
     OG.kendiVknAyikla(veri.baslik, yerelBaslik?.tedarikci_vkn);
     const denetim = [YD.vknDenetle(veri.baslik, qr), ...YD.netlikUyarilari(veri.baslik, veri.kalemler, veri.emin_olunmayan)].filter(Boolean);
+    const netlikNotu = YD.netlikNotu(veri.baslik, veri.kalemler, veri.emin_olunmayan);
     // Okuma surerken fatura silindiyse sonuc yazilmaz (sahipsiz satir kalmasin)
     const yazildi = await kilitteYinele(() => {
       db.exec('BEGIN IMMEDIATE');
@@ -1058,7 +1124,7 @@ async function okut(app, id, { otomatikStok = false, onayId = null, kullaniciId 
         // Yeniden okunan satirlar icin eski onay isaretleri gecerli degildir
         db.prepare('UPDATE faturalar SET onay_kontrol = NULL WHERE id = ?').run(id);
         const uyarilar = [...new Set([...denetim, ...okumaUyarilari(guncel, veri)])].slice(0, 20);
-        basligiYaz(id, veri.baslik, { durum: uyarilar.length ? 'kontrol' : 'okundu', okuyan, uyarilar: uyarilar.length ? JSON.stringify(uyarilar) : null, hata: null });
+        basligiYaz(id, veri.baslik, { durum: uyarilar.length ? 'kontrol' : 'okundu', okuyan, uyarilar: uyarilar.length || netlikNotu ? JSON.stringify([...uyarilar, netlikNotu].filter(Boolean)) : null, hata: null });
         if (veri.baslik.belge_tipi === 'iade' || veri.baslik.belge_tipi === 'fiyat_farki') {
           db.prepare('UPDATE faturalar SET belge_tipi = ?, belge_turu = ? WHERE id = ?').run(veri.baslik.belge_tipi, veri.baslik.belge_tipi, id);
         }
@@ -1098,6 +1164,7 @@ async function okut(app, id, { otomatikStok = false, onayId = null, kullaniciId 
         if (elleNo) kaynaklariYaz({ faturaId: id, subeId: f.sube_id, revizyon: art.revizyon, kullaniciId: elleNo.kullanici_id, satirlar: [elleNo] });
         if (otomatikStok) stokBeklemesiniYaz(id, otomatikStogaAl(id, f.sube_id, kullaniciId));
         db.exec('COMMIT');
+        kendiDevamEt(app, id, { otomatikStok, kullaniciId });
         return true;
       } catch (err) {
         try {
@@ -1294,7 +1361,10 @@ router.post('/', faturaYetki('yukle'), express.json({ limit: '45mb' }), async (r
   if (kayit.tekrar) res.set('Idempotency-Replayed', 'true');
   else if (okumaYz) arkaPlandaOkut(req.app, kayit.fatura.id, { otomatikStok, onayId: kayit.onayId, kullaniciId: req.user.id, yerel: yerelKarar, yerelOncelik: true });
   else if (kayit.yerelOku) arkaPlandaYerelOku(req.app, kayit.fatura.id);
-  else if (yerelKarar?.sonuc && yz) OG.yerelOkumaSay(req.user.sube_id, yerelKarar.vkn);
+  else {
+    if (yerelKarar?.sonuc && yz) OG.yerelOkumaSay(req.user.sube_id, yerelKarar.vkn);
+    kendiDevamEt(req.app, kayit.fatura.id, { otomatikStok, kullaniciId: req.user.id });
+  }
   res.status(201).json(okumaYolu && !kayit.tekrar ? { ...kayit.fatura, okuma_yolu: okumaYolu } : kayit.fatura);
 });
 
@@ -1350,6 +1420,7 @@ function kuyrukTaslagiYaz({ is, belgeler, secim, icerde }) {
   const epostadan = String(is.istek_anahtari || '').startsWith('eposta:');
   const yz = yzBagli && !epostadan && yzIzni.acik && belgeler.some((b) => b.uzanti !== 'pdf');
   const sonuc = fotoFaturaKaydet({
+    otomatikStok: is.otomatik_stok === 1 && !epostadan && Boolean(k),
     kullanici, qr, qrMetin, yz, ocrMetin, islem: null, secim, pdfSonuc, icerde, epostadan, yzOnayBekliyor: yzBagli && !yz, sunucudaOku: belgeler.every((b) => b.uzanti !== 'pdf'), sablonMetni: metin, belgeOnayi: false,
     yerelHazir: yerelOkundu && !pdfSonuc ? yerelCozum : null,
     kaynak: belgeler.some((b) => b.uzanti === 'pdf') ? 'pdf' : 'foto',
@@ -1367,7 +1438,7 @@ function kuyrukTaslagiYaz({ is, belgeler, secim, icerde }) {
 router.post('/kuyruk', faturaYetki('yukle'), kuyrukIsi((req, res) => {
   const anahtar = req.get('Idempotency-Key');
   if (anahtar !== undefined && !/^[a-zA-Z0-9._-]{1,128}$/.test(anahtar)) return res.status(400).json({ error: 'Geçersiz işlem kimliği' });
-  const { is, tekrar } = kuyruk.isAc({ kullanici: req.user, kip: req.body.kip, belgeSayisi: req.body.belge_sayisi, anahtar });
+  const { is, tekrar } = kuyruk.isAc({ kullanici: req.user, kip: req.body.kip, belgeSayisi: req.body.belge_sayisi, anahtar, otomatikStok: req.body.otomatik_stok === true });
   if (tekrar) res.set('Idempotency-Replayed', 'true');
   res.status(tekrar ? 200 : 201).json(kuyruk.isDurumu(is.id, req.user.sube_id));
 }));
@@ -1709,6 +1780,7 @@ router.post('/xml', faturaYetki('yukle'), express.raw({ type: () => true, limit:
   const sonuc = xmlIceriAl(req.body, { otomatikStok: req.get('X-Eczam-Otomatik-Stok') === '1', subeId: req.user.sube_id, kullaniciId: req.user.id, secim });
   if (sonuc.durumKodu) return res.status(sonuc.durumKodu).json(sonuc);
   if (sonuc.gecersiz) return res.status(400).json({ error: sonuc.hata });
+  kendiDevamEt(req.app, sonuc.id, { otomatikStok: req.get('X-Eczam-Otomatik-Stok') === '1', kullaniciId: req.user.id });
   res.status(201).json(sonuc);
 });
 
@@ -3448,7 +3520,7 @@ function faturaGuncelle(req, res, onizle) {
       }
       stok = otomatikStogaAl(taze.id, taze.sube_id, req.user.id, true, secilen?.id ?? null, {
         skt_bos_sor: b.skt_bos_sor, skt_bos_onay: b.skt_bos_onay, pesin_sor: b.pesin_sor, pesin_kaynak: b.pesin_kaynak,
-        mukerrer_sor: b.mukerrer_sor, mukerrer_onay: b.mukerrer_onay
+        mukerrer_sor: b.mukerrer_sor, mukerrer_onay: b.mukerrer_onay, birimElle: b.birim_kutu === false
       });
       // Ekran başında kullanıcı varken onay yarım bırakılmaz: tedarikçi sorulur, sonra stok ve borç birlikte yazılır
       if (stok.stok_bekleme_kodu === FT.KOD && b.tedarikci_sor === true) {
@@ -3466,6 +3538,7 @@ function faturaGuncelle(req, res, onizle) {
     if (kendiIslemi) db.exec('ROLLBACK');
     throw err;
   }
+  if (onayla) kendiDevamEt(req.app, Number(req.params.id), { otomatikStok: b.otomatik_stok === true, kullaniciId: req.user.id });
   etagYaz(res, yeniRevizyon);
   res.json({ ok: true, revizyon: yeniRevizyon, ...stok });
 }
@@ -3940,8 +4013,8 @@ router.delete('/:id', faturaYetki('iptal'), (req, res) => {
 if (!demoKuyrugu) {
   kuyruk.baslat({
     taslakYaz: kuyrukTaslagiYaz,
-    okut: (id) => {
-      kuyrukYzZinciri = kuyrukYzZinciri.then(() => okumaBellegiBekle(kuyrukUygulamasi)).then(() => arkaIs(() => okut(kuyrukUygulamasi, id), { bekle: true })).catch(() => {});
+    okut: (id, secenek) => {
+      kuyrukYzZinciri = kuyrukYzZinciri.then(() => okumaBellegiBekle(kuyrukUygulamasi)).then(() => arkaIs(() => okut(kuyrukUygulamasi, id, secenek), { bekle: true })).catch(() => {});
     }
   });
 }
@@ -3951,6 +4024,8 @@ if (SUNUCUDA_OKUMA) yerelOkumalariSurdur();
 module.exports = router;
 module.exports.yerelOkumalariSurdur = yerelOkumalariSurdur;
 module.exports.xmlIceriAl = xmlIceriAl;
+module.exports.bekleyenleriTamamla = bekleyenleriTamamla;
+module.exports.urunleriAraVeTamamla = urunleriAraVeTamamla;
 module.exports.yaridaKalanlariKapat = yaridaKalanlariKapat;
 module.exports.depoKarsilastirma = depoKarsilastirma;
 module.exports.faturalariListele = faturalariListele;
