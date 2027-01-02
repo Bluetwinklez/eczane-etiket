@@ -276,6 +276,8 @@ test('f) iki sekmede aynı anda satış: iki ayrı fiş, stok iki düşer', asyn
 test('ekran kilidi: arkadaki sekmenin boşta sayacı çalışılan sekmeyi kilitlemez, kilit ve açılış iki sekmede birlikte', async ({ context, eczam }) => {
   const durumlar = await izle(context);
   await girisYap(context.request, eczam);
+  // Ekran kilidi kapalı gelir; kullanıcı 15 dakikayı seçmiş sayılır
+  await context.addInitScript(() => localStorage.setItem('eczanem-bosta-kilit-dk', '15'));
   const a = await context.newPage();
   const b = await context.newPage();
   // Playwright saati bağlamdaki iki sekmede ortaktır. Gerçek zamanın yük

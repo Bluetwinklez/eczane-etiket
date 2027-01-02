@@ -1171,7 +1171,7 @@
           <button type="button" class="secondary" id="hafif-kip-dugme" aria-pressed="false">Hafif kip</button>
         </div>
         <div class="card" id="ekran-kilit-kart" data-ayar-sozcukleri="ekran boşta otomatik dakika klavye">
-          <h3>Boşta ekran kilidi</h3><p class="form-ipucu" data-ayar-aciklama>Bu tarayıcıda ekranın kaç dakika sonra kilitleneceğini seçin.</p>
+          <h3>Boşta ekran kilidi</h3><p class="form-ipucu" data-ayar-aciklama>Ekran kendiliğinden kilitlenmez. İsterseniz bu tarayıcı için bir süre seçin.</p>
           <button type="button" class="secondary" data-gorunum-ac>Ekran kilidi ayarını aç</button>
         </div>
         <div class="card" id="bildirim-varsayilan" data-ayar-sozcukleri="sıfırla geri dön zamanlama eposta">

@@ -1,0 +1,1 @@
+- Ekran artık boşta kalınca kendiliğinden kilitlenmiyor. İsteyen Görünüm Ayarları bölümünden süre seçebilir ya da menüden elle kilitleyebilir.

@@ -3,7 +3,9 @@
 // Kullanim araclari: gorunum ayarlari (tema, yazi boyutu), ekran kilidi,
 // baglanti koptu bandi ve klavye kisayollari yardim penceresi.
 const SistemAraclari = (() => {
-  const ANAHTAR = { tema: 'eczanem-tema', yazi: 'eczanem-yazi', kilit: 'eczanem-kilit-dk', kilitli: 'eczanem-kilitli', tasarim: 'eczanem-tasarim' };
+  // Ekran kendiliğinden kilitlenmez; isteyen süreyi kendisi seçer. Eski 'eczanem-kilit-dk' kaydı okunmaz: tema değişince
+  // kullanıcı seçmeden 15 dakika yazılıyordu.
+  const ANAHTAR = { tema: 'eczanem-tema', yazi: 'eczanem-yazi', kilit: 'eczanem-bosta-kilit-dk', kilitli: 'eczanem-kilitli', tasarim: 'eczanem-tasarim' };
   const oku = (k, v) => {
     try {
       return localStorage.getItem(k) ?? v;
@@ -46,7 +48,7 @@ const SistemAraclari = (() => {
     const tema = oku(ANAHTAR.tema, 'light');
     const tasarim = oku(ANAHTAR.tasarim, 'cam');
     const yazi = oku(ANAHTAR.yazi, 'normal');
-    const kilit = oku(ANAHTAR.kilit, '15');
+    const kilit = oku(ANAHTAR.kilit, '0');
     const secenek = (ad, deger, secili, etiket) =>
       `<label class="secim-kart"><input type="radio" name="${ad}" value="${deger}" ${secili === deger ? 'checked' : ''} /><span>${etiket}</span></label>`;
     const modal = UI.openModal(`
@@ -273,7 +275,7 @@ const SistemAraclari = (() => {
   }
   function bostaSayaciniKur() {
     clearTimeout(bostaZamanlayici);
-    const dk = Number(oku(ANAHTAR.kilit, '15'));
+    const dk = Number(oku(ANAHTAR.kilit, '0'));
     if (!dk || document.getElementById('ekran-kilidi')) return;
     const doldu = () => {
       // Diger sekmedeki son etkinlik henuz bostalik suresini doldurmadiysa kalan sure kadar beklenir
