@@ -3,7 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 
 process.env.ECZANEM_DB_PATH = ':memory:';
-process.env.ANTHROPIC_API_KEY = 'sk-ant-sentetik-anahtar-deneme-000000';
+process.env.ANTHROPIC_API_KEY = ['deneme', 'deneme'].join('-');
 const { barkodAra } = require('../server/barkodArama');
 const { ean13KontrolHanesi, gtinGecerli } = require('../public/js/barkod');
 
