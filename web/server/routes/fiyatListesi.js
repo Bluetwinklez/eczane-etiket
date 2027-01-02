@@ -1,7 +1,7 @@
 // Fiyat listesi (depo / TITCK / firma Excel ya da CSV): barkodla eslesen urunlerin fiyat hareketlerini kaydeder,
 // liste PSF'si satis fiyatindan farkli olanlari gosterir; secilenler satis fiyatina uygulanir (raf etiketi yeniden basilir).
 const express = require('express');
-const { db } = require('../db');
+const { db, ayarYaz } = require('../db');
 const { requireRole } = require('../auth');
 const { csvAyristir } = require('../csvIceAktar');
 const { xlsxOku } = require('../xlsxOku');
@@ -31,8 +31,8 @@ function sutunBul(baslik) {
     const k = anahtar(h);
     if (!k) return;
     for (const [alan, adlar] of Object.entries(SUTUNLAR)) {
-      if (s[alan] !== undefined) continue;
-      if (adlar.some((a) => k === a || (a.length >= 3 && k.startsWith(a)))) s[alan] = i;
+      if (s[alan] !== undefined || (alan === 'psf' && k.includes('haric'))) continue; // etiket fiyatı KDV dahildir
+      if (adlar.some((a) => k === a || (a.length >= 3 && k.startsWith(a)) || (a.length >= 12 && k.includes(a)))) s[alan] = i;
     }
   });
   return s;
@@ -187,6 +187,7 @@ router.post('/yukle', yonetici, express.raw({ type: 'application/octet-stream', 
     db.exec('ROLLBACK');
     return res.status(500).json({ error: 'Liste kaydedilemedi: ' + err.message });
   }
+  if (c.kayitlar.some((k) => k.psf > 0)) ayarYaz('fiyat_listesi_yuklenme', tarih);
   const uygulanan = req.query.otomatik === '1' ? uygula(fiyatFarklari().map((f) => f.id)).uygulanan : [];
   res.json({ satir: c.kayitlar.length, eslesen, degisen, sutunlar: c.sutunlar, uygulanan, farklar: fiyatFarklari() });
 });

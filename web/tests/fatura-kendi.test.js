@@ -168,7 +168,7 @@ test('güncellemeden önce bekleyen faturalar bir kez denenir; elle girilen ve e
   assert.ok(Faturalar.bekleyenleriTamamla(s.app) >= 1);
   const durum = (id) => db.prepare('SELECT durum FROM faturalar WHERE id = ?').get(id).durum;
   assert.deepEqual([bekleyen, elle, posta].map(durum), ['onaylandi', 'okundu', 'okundu']);
-  assert.ok(ayarOku('fatura_kendi_bir_kez_2'));
+  assert.ok(ayarOku('fatura_kendi_bir_kez_3'));
   const sonraki = fatura([{ ad: 'DENEMEKSIL 50 MG 30 TABLET' }]);
   assert.equal(Faturalar.bekleyenleriTamamla(s.app), 0);
   assert.equal(durum(sonraki), 'okundu');
@@ -200,4 +200,44 @@ test('birim de ürün de eksikse iki neden birlikte yazar', async () => {
   const id = fatura([{ ad: 'BULUNMAYAN URUN 5 ML' }]);
   const { stok_bekleme_nedeni: neden } = (await a.get(`/api/faturalar/${id}`)).data;
   assert.equal(neden, '1. satırın birimi boş; KUTU ya da ADET yazın. 1. satırdaki ürünü katalogla eşleştirin.');
+});
+
+test('kutu adedi yazmayan satır listedeki tek ürüne bağlanır; benzeri varsa, fiyatı uzaksa ya da ad başka markanın içindeyse bekler', () => {
+  const t = db.prepare("INSERT INTO titck_ilaclar (barkod, ad, firma, durum) VALUES (?, ?, 'DENEME FIRMA', 'aktif')");
+  const TEK = '8690000000104';
+  t.run(TEK, 'TEKLIMAB 20 MG ENJEKSIYONLUK COZELTI HAZIRLAMAK ICIN TOZ, 1 ADET');
+  t.run('8690000000111', 'IKILIPIN 10 MG/10 MG FILM KAPLI TABLET, 30 ADET');
+  t.run('8690000000128', 'IKILIPIN 10 MG/20 MG FILM KAPLI TABLET, 30 ADET');
+  t.run('8690000000135', 'SONEKLI-ONEKSIN 40 MG 30 TABLET');
+  t.run('8690000000142', 'PAHALIMAB 30 MG 1 FLAKON');
+  db.prepare("INSERT INTO liste_fiyatlari (barkod, psf, tarih) VALUES ('8690000000142', 5000, '2026-12-01')").run();
+  const id = fatura([{ ad: 'TEKLIMAB 20MG ENJ COZ ICIN TOZ', psf: 900 }]);
+  const r = al(id);
+  assert.ok(r.mal_kabul_id, JSON.stringify(r));
+  assert.equal(kalem(id).barkod, TEK);
+  assert.match(notlar(id), /uyan tek ürün seçildi; kutuyla karşılaştırın/);
+  for (const [ad, psf] of [['IKILIPIN 10 MG', 300], ['NEKSIN 40 MG', 300], ['BI TEKLIMAB 20 MG', 850], ['TEKLIMAB', 850], ['PAHALIMAB 30 MG', 300]]) {
+    const b = fatura([{ ad, psf }]);
+    assert.equal(al(b).mal_kabul_id, undefined, ad);
+    assert.equal(kalem(b).ilac_id, null, ad);
+  }
+});
+
+test('stoğa alınan faturanın PSF değeri fiyat listesine işlenir; eski tarihli fatura yeni fiyatı ezmez', () => {
+  const fiyat = () => ({ ...db.prepare('SELECT psf, tarih FROM liste_fiyatlari WHERE barkod = ?').get('8690000000104') });
+  assert.equal(fiyat().psf, 900);
+  const yeni = fatura([{ ad: 'TEKLIMAB 20MG ENJ COZ ICIN TOZ', psf: 950 }]);
+  const eski = fatura([{ ad: 'TEKLIMAB 20MG ENJ COZ ICIN TOZ', psf: 800 }]);
+  db.prepare("UPDATE faturalar SET tarih = '2026-10-01' WHERE id = ?").run(eski);
+  assert.ok(al(yeni).mal_kabul_id);
+  assert.ok(al(eski).mal_kabul_id);
+  assert.equal(fiyat().psf, 950);
+});
+
+test('fiyat listesi yokken fiyatla seçilebilecek satır bunu söyler', () => {
+  const { listeYuklu } = require('../server/listeFiyati');
+  assert.equal(listeYuklu(), false, 'faturadan öğrenilen birkaç fiyat liste sayılmaz');
+  const id = fatura([{ ad: 'IKILIPIN 10 MG', psf: 300 }]);
+  al(id);
+  assert.match(notlar(id), /Fiyat listesi yüklü değil/);
 });

@@ -303,6 +303,28 @@ function adCeliskisi(satirAdi, urunAdi) {
   ].filter(([, celisir]) => celisir).map(([alan]) => alan);
 }
 
+// Marka sözcük başında aranır: TESTAMIN, INTESTAMIN değildir
+const sozcukBasinda = (ad, parca) => ` ${trFold(ad).replace(/[^a-z0-9]+/g, ' ')}`.includes(` ${parca}`);
+
+// Kutu adedi ya da biçimi yazılmamış satır: marka ve doz listede yalnız bir ürüne uyuyorsa odur. Aynı markanın bu sayıları
+// taşıyan ikinci bir ürünü varsa (10 MG yazılmış, listede 10/20 MG da var) ya da bilinen fiyatı PSF'den çok uzaksa seçilmez.
+const FIYAT_SAPMASI = 0.35;
+function tekUyan(satirAdi, hepsi, havuz, { psf = null, fiyat = () => null } = {}) {
+  if (hepsi.length !== 1) return null;
+  const [t] = hepsi;
+  if (uyum(urunOzellikleri(adDuzelt(satirAdi)), urunOzellikleri(adDuzelt(t.ad))).doz !== 'ayni') return null;
+  const [marka] = trFold(adDuzelt(satirAdi)).split(/\d|%/);
+  const sozcukler = marka.split(/[^a-z]+/).filter((s) => s.length >= 2);
+  if (!sozcukler.some((s) => s.length >= 4) || !sozcukler.every((s) => sozcukBasinda(t.ad, s))) return null;
+  const sayilar = (ad) => new Set((trFold(ad).match(/\d+(?:[.,]\d+)?/g) || []).map((n) => Number(n.replace(',', '.'))));
+  const aranan = [...sayilar(satirAdi)];
+  const ilk = sozcukler.find((s) => s.length >= 4);
+  const benzer = (typeof havuz === 'function' ? havuz(ilk) : havuz).filter((x) => sozcukBasinda(x.ad, ilk) && aranan.every((n) => sayilar(x.ad).has(n)));
+  if (benzer.length !== 1 || benzer[0] !== t) return null;
+  const bilinen = fiyat(t.barkod);
+  return psf > 0 && bilinen > 0 && Math.abs(psf - bilinen) > bilinen * FIYAT_SAPMASI ? null : t;
+}
+
 // Katalogda olmayan satırı resmî ilaç listesinde arar. kesin: ad, doz, form ve kutu içeriği tutan TEK ürün; ekranda kendiliğinden
 // yalnız o yazılır. esit: birebir aynı ürünün birden çok barkodu. Diğerleri seçilsin diye sıralanır: yanlış barkod yanlış ürünü stoğa sokar.
 // havuz: adında o sözcük geçen ürünleri veren işlev ya da hazır dizi
@@ -315,7 +337,7 @@ function resmiListedeBul(satirAdi, havuz) {
   const adaylar = [];
   const liste = typeof havuz === 'function' ? havuz(ilk) : havuz;
   for (const t of liste) {
-    if (!trFold(t.ad).includes(ilk) || adCeliskisi(satirAdi, t.ad).length || adCeliskisi(t.ad, satirAdi).length) continue;
+    if (!sozcukBasinda(t.ad, ilk) || adCeliskisi(satirAdi, t.ad).length || adCeliskisi(t.ad, satirAdi).length) continue;
     const b = adParcalari(t.ad);
     const u = uyum(ozellik, urunOzellikleri(adDuzelt(t.ad)));
     const olcu = u.doz === 'ayni' && u.ambalaj === 'ayni';
@@ -666,7 +688,7 @@ function sablonKaldir(subeId, id) {
 }
 
 module.exports = {
-  katla, tedarikciAnahtari, urunAnahtarlari, urunOzellikleri, uyum, adBenziyor, adCeliskisi, adBarkodCeliskileri, adOnaylariniYaz, barkodlaBul, resmiListedeBul, sadeBarkod,
+  katla, tedarikciAnahtari, urunAnahtarlari, urunOzellikleri, uyum, adBenziyor, adCeliskisi, adBarkodCeliskileri, adOnaylariniYaz, barkodlaBul, resmiListedeBul, tekUyan, sadeBarkod,
   hafizadanEslestir, hafizayaYaz, hafizaListele, hafizaGecmisi, hafizaDuzelt, hafizaSil, gecmisiGeriAl,
   satirAdaylari, sablonImzasi, sablonKarsilastir, sablonuDogrula, sablonListele, sablonKaldir
 };

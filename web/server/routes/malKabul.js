@@ -17,6 +17,7 @@ const FT = require('../faturaTedarikcisi');
 const { alisFiyatiKarari, satirKurusu, teslimFiyatlari, bekleyenleriYaz } = require('../alisFiyati');
 const { elleTutarsizSatir } = require('../faturaKontrol');
 const KOLI = require('../koliCarpani');
+const { faturadanOgren } = require('../listeFiyati');
 const SKT = require('../sktUyari');
 
 const Rehber = require('../ilacRehberi');
@@ -999,6 +1000,7 @@ function kabulKaydet(req) {
       db.prepare(`UPDATE faturalar SET siparis_id = ?, mal_kabul_id = ?,
         notlar = CASE WHEN ? = '' THEN notlar ELSE trim(COALESCE(notlar || char(10), '') || ?) END WHERE id = ? AND sube_id = ?`)
         .run(siparis?.id ?? null, faturaTamam ? kabulId : null, faturaFarkiNotu, faturaFarkiNotu, faturaId, subeId);
+      faturadanOgren(faturaId);
     }
     if (siparis) {
       const eksikFatura = db.prepare(`SELECT 1 FROM faturalar f

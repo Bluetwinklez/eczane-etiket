@@ -984,7 +984,7 @@ const kendiDevamEt = (app, id, secenek) => setImmediate(() => arkaIs(() => urunl
 
 // Kendiliğinden onay gelmeden önce yüklenip bekleyen faturalar bir kez denenir. Engeli olan olduğu gibi bekler.
 // Anahtar, kendiliğinden tamamlama genişleyince değişir: önceki sürümde bekleyenler bir kez daha denenir.
-const BIR_KEZ = 'fatura_kendi_bir_kez_2';
+const BIR_KEZ = 'fatura_kendi_bir_kez_3';
 function bekleyenleriTamamla(app) {
   if (ayarOku(BIR_KEZ)) return 0;
   const liste = db.prepare(`SELECT id, sube_id, kullanici_id FROM faturalar WHERE durum = 'okundu' AND iptal_tarihi IS NULL AND mal_kabul_id IS NULL
@@ -2439,7 +2439,7 @@ router.get('/yardim/yeni-urun', faturaYetki('goruntule'), (req, res) => {
   const { kesin, adaylar } = barkod ? { kesin: barkodla || null, adaylar: barkodla ? [barkodla] : [] } : resmiListedeBul(ad, Rehber.adayHavuzu);
   const yalnizFiyat = barkod && !barkodla ? fiyat.get(barkod) : null;
   res.json({
-    liste_yuklu: Rehber.durum().toplam > 0, fiyat_yuklu: Boolean(db.prepare('SELECT 1 FROM liste_fiyatlari LIMIT 1').get()),
+    liste_yuklu: Rehber.durum().toplam > 0, fiyat_yuklu: require('../listeFiyati').listeYuklu(),
     kesin: kesin ? ekle(kesin) : null, adaylar: adaylar.map(ekle), satis_fiyati: yalnizFiyat?.psf ?? null, fiyat_tarihi: yalnizFiyat?.tarih ?? null
   });
 });

@@ -213,3 +213,13 @@ test('openai: yalnız listeden seçim yapılır, internet araması atlanır', as
     process.env.ANTHROPIC_API_KEY = eski;
   }
 });
+
+test('listede birden çok ürün uyuyorsa internet aranmaz: hangi kutunun geldiği addan bilinemez', async () => {
+  let arama = 0;
+  const client = { beta: { messages: { create: async (istek) => {
+    if (istek.tools) arama++;
+    return { model: 'sentetik', stop_reason: 'end_turn', usage: { input_tokens: 1, output_tokens: 1 }, content: [{ type: 'text', text: JSON.stringify({ secimler: [{ urun: 'U1', barkod: null }] }) }] };
+  } } } };
+  const r = await barkodAra({ urunler: [urun({ ad: 'DENEMEKS 500 MG', adaylar: [{ barkod: A, ad: 'DENEMEKS 500 MG 10 TABLET' }, { barkod: B, ad: 'DENEMEKS 500 MG 14 TABLET' }] })], client });
+  assert.deepStrictEqual([r.sonuclar.get('k1'), arama], [null, 0]);
+});
