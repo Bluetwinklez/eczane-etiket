@@ -2981,8 +2981,8 @@ test('Mobil Fatura Tara doğrulanmış 10+2 kutuyu mal kabul üzerinden stoğa e
     .run('DENEME KREM', '8691234567890').lastInsertRowid);
   db.prepare("INSERT INTO tedarikciler (firma_adi, vergi_no) VALUES ('DENEME ECZA DEPOSU', '1234567890')").run();
   await page.goto(eczam.base + '/mobil/#/fatura-tara');
-  // Otomatik stok kullanıcı seçene kadar kapalıdır
-  await expect(page.locator('#ft-otomatik-stok')).not.toBeChecked();
+  // Kendiliğinden onay açık gelir; kullanıcı hiçbir kutuya dokunmaz
+  await expect(page.locator('#ft-otomatik-stok')).toBeChecked();
   const resim = await page.evaluate(() => {
     const c = globalThis.document.createElement('canvas');
     // Gerçek telefon fotoğrafı boyu: küçük resimde numara ve tarih kontrole düşer, fatura kendiliğinden stoğa girmez
@@ -3001,7 +3001,6 @@ Genel Toplam: 550,00 TL` };
   });
   await page.locator('#ft-galeri').setInputFiles({ name: 'stok.png', mimeType: 'image/png', buffer: Buffer.from(resim, 'base64') });
   await page.locator('#ft-secenek > summary').click();
-  await page.locator('#ft-otomatik-stok').check();
   await page.locator('#ft-yerel-ocr').check();
   await page.locator('#ft-gonder').click();
   await expect(page.locator('#ft-son')).toContainText('STK2026000000001');

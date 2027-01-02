@@ -84,6 +84,9 @@ function urunleriHazirla(f, satirlar, kullaniciId, notlar, bulunanlar = new Map(
     // Öğrenilmiş eşleşme çelişiyorsa ürünü kullanıcı seçer
     if (/^ESL_HAFIZA/.test(satirAdaylari(k, { subeId: f.sube_id, ted: tedarikciAnahtari(f) }).kural_kodu || '')) continue;
     let bulunan = bulunanlar.get(k.id) || null;
+    // İnternette bulunan barkod ilaç listesinde başka bir ürünse kullanılmaz
+    const listedeki = bulunan && Rehber.bul(bulunan.barkod);
+    if (listedeki && adCeliskisi(k.urun_adi, listedeki.ad).length) bulunan = null;
     if (!bulunan && k.barkod) {
       const t = Rehber.bul(k.barkod);
       // Belgedeki barkod listede başka bir ürününse okuma yanlıştır; listede yoksa yalnız sağlaması tutan barkod alınır

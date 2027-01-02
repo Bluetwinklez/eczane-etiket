@@ -107,6 +107,10 @@ test('listede olmayan ürün arama sonucuyla açılır, notta doğrulama istenir
   assert.deepEqual(istenen, ['HAYALI KREM 50 ML']);
   assert.equal(db.prepare('SELECT durum FROM faturalar WHERE id = ?').get(id).durum, 'okundu');
 
+  app.locals.barkodAra = async ({ urunler }) => ({ sonuclar: new Map([[urunler[0].anahtar, { barkod: YANLIS, ad: 'HAYALI KREM 50 ML', kaynak: 'internet' }]]), kullanimlar: [] });
+  await Faturalar.urunleriAraVeTamamla(app, id, { otomatikStok: true, kullaniciId: 1 });
+  assert.equal(kalem(id).ilac_id, null, 'listede başka ürünün barkodu kullanılmaz');
+
   app.locals.barkodAra = async ({ urunler }) => ({ sonuclar: new Map([[urunler[0].anahtar, { barkod: INTERNET, ad: 'HAYALI KREM 50 ML', kaynak: 'internet' }]]), kullanimlar: [] });
   await Faturalar.urunleriAraVeTamamla(app, id, { otomatikStok: true, kullaniciId: 1 });
   const f = (await a.get(`/api/faturalar/${id}`)).data;
