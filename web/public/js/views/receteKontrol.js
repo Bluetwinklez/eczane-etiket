@@ -1,3 +1,4 @@
+/* global SayfaIsleri */
 // Recete Kontrol: ilac bazinda rapor / tani / doz / yas-cinsiyet kontrolu (karar destegi).
 (function () {
   const esc = (s) => UI.esc(s == null ? '' : s);
@@ -53,8 +54,8 @@
     durum.secimler = new Set([...durum.secimler].filter((id) => d.liste.some((r) => r.id === id)));
     $('#rk-sayaclar').innerHTML = SAYACLAR.map(([k, ad, alan]) => {
       const n = alan ? d.sayac[alan] : d.sayac.toplam - d.sayac.bekleyen - d.sayac.kendim;
-      return `<button type="button" class="card rk-sayac${durum.suzgec === k ? ' secili' : ''}" data-suz="${k}" aria-pressed="${durum.suzgec === k}" style="margin:0;padding:14px;text-align:left;cursor:pointer;border-radius:var(--radius-lg);background:var(--surface);color:var(--text);font-weight:400${durum.suzgec === k ? ';outline:2px solid var(--primary)' : ''}">
-        <small class="form-ipucu">${ad}</small><h2 style="margin:4px 0 0">${Math.max(0, n)}</h2></button>`;
+      return `<button type="button" class="stat-tile secondary rk-sayac${durum.suzgec === k ? ' secili' : ''}" data-suz="${k}" aria-pressed="${durum.suzgec === k}">
+        <span class="label">${ad}</span><span class="value">${Math.max(0, n)}</span></button>`;
     }).join('');
     $('#rk-kisiler').innerHTML = d.kisiler.length
       ? `<small class="form-ipucu">Son 30 günde "kendim kontrol ettim" diyenler: ${d.kisiler.map((k) => `${esc(k.kisi)} (${k.adet})`).join(', ')}</small>`
@@ -71,9 +72,9 @@
             <td>${r.kendim_kontrol ? '<span class="badge ok">✔ Bakıldı</span>' : ''}</td><td>${UI.tarih(r.olusturma)}</td></tr>`
           )
           .join('')}</tbody></table></div>
-        <div class="toolbar" style="margin:8px 0 0;flex-wrap:wrap">
+        <div class="toolbar">
           <button type="button" class="secondary" id="rk-toplu" ${durum.secimler.size ? '' : 'disabled'}>Seçilenleri kontrol et (<span id="rk-secim-sayi">${durum.secimler.size}</span>)</button>
-          <label style="display:flex;gap:6px;align-items:center;margin:0"><input type="checkbox" id="rk-atla" ${durum.atla ? 'checked' : ''} /> "Kendim kontrol ettim" denenleri atla</label>
+          <label class="checkbox-label"><input type="checkbox" id="rk-atla" ${durum.atla ? 'checked' : ''} /> "Kendim kontrol ettim" denenleri atla</label>
           ${d.sayac.bekleyen ? `<button type="button" class="secondary" id="rk-medula" title="Bekleyen numaraların ilaçlarını Medula'dan (ya da daha önce alınmış reçetelerden) doldurur">Bekleyenleri Medula'dan doldur (${d.sayac.bekleyen})</button>` : ''}
         </div>${d.fazla ? `<p class="form-ipucu">İlk ${d.sinir} kayıt gösteriliyor; aramayı daraltın.</p>` : ''}`
       : '<div class="empty-state">Bu süzgece uyan reçete yok.</div>';
@@ -84,12 +85,12 @@
     $('#rk-kalemler').innerHTML = durum.kalemler.length
       ? durum.kalemler
           .map(
-            (k, i) => `<div class="form-grid rk-kalem" data-i="${i}" style="align-items:end;margin-bottom:6px">
+            (k, i) => `<div class="form-grid rk-kalem" data-i="${i}">
             <div><label for="rk-kalem-ad-${i}">İlaç</label><input id="rk-kalem-ad-${i}" data-alan="ad" value="${esc(k.ad)}" maxlength="200" required /></div>
             <div><label for="rk-kalem-etken-${i}">Etken madde</label><input id="rk-kalem-etken-${i}" data-alan="etken_madde" value="${esc(k.etken_madde || '')}" maxlength="200" placeholder="Bilinmiyorsa boş" /></div>
             <div><label for="rk-kalem-kullanim-${i}">Kullanım</label><input id="rk-kalem-kullanim-${i}" data-alan="kullanim" value="${esc(k.kullanim || '')}" maxlength="100" placeholder="ör. 2x1" /></div>
             <div><label for="rk-kalem-doz-${i}">Günlük doz (mg)</label><input id="rk-kalem-doz-${i}" data-alan="gunluk_doz" type="text" inputmode="decimal" data-sayi-alan="4" data-kesin min="0" step="any" value="${k.gunluk_doz ?? ''}" placeholder="Boşsa hesaplanır" /></div>
-            <div><button type="button" class="secondary" data-kalem-sil="${i}" aria-label="${esc(k.ad)} ilacını çıkar">✕</button></div>
+            <div class="form-actions"><button type="button" class="secondary" data-kalem-sil="${i}" aria-label="${esc(k.ad)} ilacını çıkar">✕</button></div>
           </div>`
           )
           .join('')
@@ -132,6 +133,7 @@
     f.elements.rapor_tanilar.value = (rp.tanilar || []).join(', ');
     durum.kalemler = r ? (r.kalemler || []).map((k) => ({ ilac_id: k.ilac_id, ad: k.ad, etken_madde: k.etken_madde, kullanim: k.kullanim, gunluk_doz: k.gunluk_doz })) : [];
     kalemleriCiz();
+    $('#rk-form-baslik').hidden = !r?.id;
     $('#rk-form-baslik').textContent = r && r.id ? `Reçete ${r.recete_no || '#' + r.id} — bilgileri düzenle` : 'Yeni reçete kontrolü';
   }
 
@@ -158,8 +160,9 @@
     el.hidden = false;
     const sira = durum.liste.findIndex((x) => x.id === r.id);
     el.innerHTML = `
-      <div class="toolbar" style="margin:0 0 8px;flex-wrap:wrap">
-        <h3 style="margin:0;flex:1">Reçete ${esc(r.recete_no || '#' + r.id)} ${renkRozeti(r.recete_turu)} ${rozet(r.sonuc, !!r.elle_sonuc)}</h3>
+      <div class="toolbar">
+        <h3>Reçete ${esc(r.recete_no || '#' + r.id)} ${renkRozeti(r.recete_turu)} ${rozet(r.sonuc, !!r.elle_sonuc)}</h3>
+        <button type="button" class="secondary" data-form-ac="rk-panel">Düzenle</button>
         <button type="button" class="secondary" data-git="-1" ${sira <= 0 ? 'disabled' : ''} aria-label="Önceki reçete">◀ Önceki</button>
         <button type="button" class="secondary" data-git="1" ${sira < 0 || sira >= durum.liste.length - 1 ? 'disabled' : ''} aria-label="Sonraki reçete">Sonraki ▶</button>
       </div>
@@ -173,7 +176,7 @@
             .map(
               (k, i) => `<tr><td>${esc(k.ad)}${k.ilac_id ? ` <button type="button" class="secondary rk-muadil" data-muadil="${k.ilac_id}" aria-label="${esc(k.ad)} ile aynı etken madde yazılı ürünler">Aynı etken madde</button>` : ''}${k.etken_madde ? `<br><small class="form-ipucu">${esc(k.etken_madde)}</small>` : ''}${k.hesaplanan_doz != null ? `<br><small class="form-ipucu">Hesaplanan günlük doz: ${k.hesaplanan_doz}</small>` : ''}</td>
               <td>${rozet(k.elle_sonuc || k.sonuc, !!k.elle_sonuc)}</td>
-              <td><ul style="margin:0;padding-left:18px">${k.nedenler.map((n) => `<li>${esc(n.metin)}${n.kural_ad ? ` <small class="form-ipucu">(${esc(n.kural_ad)})</small>` : ''}</li>`).join('')}</ul>
+              <td><ul>${k.nedenler.map((n) => `<li>${esc(n.metin)}${n.kural_ad ? ` <small class="form-ipucu">(${esc(n.kural_ad)})</small>` : ''}</li>`).join('')}</ul>
                 ${k.elle_sonuc ? `<small class="form-ipucu">Elle: ${esc(k.elle_kim || '')} ${k.elle_zaman ? UI.tarih(k.elle_zaman) : ''}</small>` : ''}</td>
               <td><select data-elle="${i}" aria-label="${esc(k.ad)} için elle sonuç">
                 <option value="">Otomatik (${SONUC[k.sonuc].ad})</option>
@@ -181,25 +184,25 @@
               </select></td></tr>`
             )
             .join('')}</tbody></table></div>`
-          : '<div class="empty-state">Bu reçeteye henüz ilaç girilmedi. Yukarıdaki formdan ilaçları ekleyip "Kontrol et ve kaydet"e basın.</div>'
+          : '<div class="empty-state">Bu reçeteye henüz ilaç girilmedi. İlaç eklemek için Düzenle’ye basın.</div>'
       }
-      <div class="toolbar" style="margin:10px 0;flex-wrap:wrap">
-        <label style="display:flex;gap:6px;align-items:center;margin:0"><input type="checkbox" id="rk-kendim" ${r.kendim_kontrol ? 'checked' : ''} ${r.oto_sonuc ? '' : 'disabled'} /> Kendim kontrol ettim</label>
+      <div class="toolbar">
+        <label class="checkbox-label"><input type="checkbox" id="rk-kendim" ${r.kendim_kontrol ? 'checked' : ''} ${r.oto_sonuc ? '' : 'disabled'} /> Kendim kontrol ettim</label>
         ${r.kendim_kontrol ? `<small class="form-ipucu">${esc(r.kontrol_eden || '')} · ${UI.tarih(r.kontrol_zamani)}</small>` : ''}
         <button type="button" class="secondary" id="rk-yeniden" ${r.oto_sonuc ? '' : 'disabled'}>Güncel kurallarla yeniden kontrol</button>
         <button type="button" class="secondary" id="rk-gorev">Bu reçeteden görev oluştur</button>
         <button type="button" class="secondary" id="rk-kopyala">Sonucu kopyala</button>
         <button type="button" class="secondary" id="rk-yazdir">Yazdır</button>
-        ${durum.yazabilir ? '<button type="button" class="secondary" id="rk-sil">Sil</button>' : ''}
+        ${durum.yazabilir ? '<button type="button" class="danger" id="rk-sil">Sil</button>' : ''}
       </div>
-      <h4 style="margin:8px 0 4px">Notlar</h4>
-      ${r.notlar.length ? `<ul style="margin:0 0 8px;padding-left:18px">${r.notlar.map((n) => `<li>${esc(n.metin)} <small class="form-ipucu">— ${esc(n.yazan || 'Silinmiş kullanıcı')}, ${UI.tarih(n.zaman)}</small></li>`).join('')}</ul>` : '<p class="form-ipucu">Not yok.</p>'}
-      <form id="rk-not-form" class="toolbar" style="margin:0">
-        <input name="metin" maxlength="1000" placeholder="Not ekle (ör. doktor aranacak, rapor bekleniyor)" aria-label="Not" required style="flex:1" />
+      <h4>Notlar</h4>
+      ${r.notlar.length ? `<ul>${r.notlar.map((n) => `<li>${esc(n.metin)} <small class="form-ipucu">— ${esc(n.yazan || 'Silinmiş kullanıcı')}, ${UI.tarih(n.zaman)}</small></li>`).join('')}</ul>` : '<p class="form-ipucu">Not yok.</p>'}
+      <form id="rk-not-form" class="toolbar">
+        <input name="metin" maxlength="1000" placeholder="Not ekle (ör. doktor aranacak, rapor bekleniyor)" aria-label="Not" required />
         <button type="submit" class="secondary">Not ekle</button>
       </form>
       <p class="form-ipucu">Kayıt: ${esc(r.olusturan || '')} · ${UI.tarih(r.olusturma)}</p>
-      ${r.kalemler.length ? '<h4 style="margin:12px 0 4px">Çapraz satış</h4><div id="rk-capraz"></div>' : ''}`;
+      ${r.kalemler.length ? '<h4>Çapraz satış</h4><div id="rk-capraz"></div>' : ''}`;
     if (r.kalemler.length) window.CaprazSatis.receteIcin(el.querySelector('#rk-capraz'), r);
     kok.querySelectorAll('#rk-liste tr[data-id]').forEach((tr) => tr.classList.toggle('fa-secili', Number(tr.dataset.id) === r.id));
   }
@@ -253,15 +256,15 @@
     const y = durum.yazabilir;
     durum.kurallar = d.kurallar;
     el.innerHTML = `
-      <h4 style="margin:0 0 6px">Genel kontroller</h4>
+      <h4>Genel kontroller</h4>
       <div class="tablo-kaydir"><table><thead><tr><th>Kontrol</th><th>Ne yapar?</th><th>Kapatırsam ne olur?</th><th>Açık</th></tr></thead><tbody>
       ${Object.entries(d.ek_kontroller)
         .map(([k, e]) => `<tr><td>${esc(e.ad)}</td><td>${esc(e.aciklama)}</td><td><small>${esc(e.kapatilinca)}</small></td>
           <td><input type="checkbox" data-ayar="${k}" ${d.ayar[k] ? 'checked' : ''} ${y ? '' : 'disabled'} aria-label="${esc(e.ad)} açık" /></td></tr>`)
         .join('')}</tbody></table></div>
-      <label style="display:flex;gap:6px;align-items:center;margin:8px 0">Reçete geçerlilik süresi (iş günü):
-        <input type="number" id="rk-gun" min="1" max="60" step="1" value="${d.ayar.recete_gecerlilik_is_gunu}" style="width:80px" ${y ? '' : 'disabled'} /></label>
-      <h4 style="margin:12px 0 6px">İlaç kuralları</h4>
+      <label class="toolbar">Reçete geçerlilik süresi (iş günü):
+        <input type="number" id="rk-gun" min="1" max="60" step="1" value="${d.ayar.recete_gecerlilik_is_gunu}" ${y ? '' : 'disabled'} /></label>
+      <h4>İlaç kuralları</h4>
       <div class="tablo-kaydir"><table><thead><tr><th>Kural</th><th>Etken madde</th><th>Rapor / branş</th><th>Tanı</th><th>En yüksek doz</th><th>Yaş / cinsiyet</th><th>Kaynak</th><th>Açık</th>${y ? '<th></th>' : ''}</tr></thead><tbody>
       ${d.kurallar
         .map(
@@ -271,12 +274,12 @@
           <td>${[k.min_yas != null ? `≥${k.min_yas}` : '', k.max_yas != null ? `≤${k.max_yas}` : '', k.cinsiyet === 'K' ? 'kadın' : k.cinsiyet === 'E' ? 'erkek' : ''].filter(Boolean).join(' ') || '—'}</td>
           <td>${k.kaynak === 'baslangic' ? `<span class="badge warn">Hazır · doğrulanmadı</span>${k.duzenlendi ? ' <span class="badge muted">düzeltildi</span>' : ''}` : '<span class="badge muted">Eczacı</span>'}</td>
           <td><input type="checkbox" data-kural-ac="${k.id}" ${k.aktif ? 'checked' : ''} ${y ? '' : 'disabled'} aria-label="${esc(k.ad)} açık" /></td>
-          ${y ? `<td><button type="button" class="secondary" data-kural-duzenle="${k.id}">Düzenle</button>${k.kaynak === 'eczaci' ? ` <button type="button" class="secondary" data-kural-sil="${k.id}">Sil</button>` : ''}</td>` : ''}</tr>`
+          ${y ? `<td><button type="button" class="secondary" data-kural-duzenle="${k.id}">Düzenle</button>${k.kaynak === 'eczaci' ? ` <button type="button" class="danger" data-kural-sil="${k.id}">Sil</button>` : ''}</td>` : ''}</tr>`
         )
         .join('')}</tbody></table></div>
       ${
         y
-          ? `<form id="rk-kural-form" class="form-grid" style="margin-top:10px">
+          ? `<form id="rk-kural-form" class="form-grid">
           <input type="hidden" name="id" />
           <div><label for="rk-kural-ad">Kural adı</label><input id="rk-kural-ad" name="ad" maxlength="100" required /></div>
           <div><label for="rk-kural-anahtar">Etken madde(ler)</label><input id="rk-kural-anahtar" name="anahtar" maxlength="300" required placeholder="virgülle: sitagliptin, vildagliptin" /></div>
@@ -288,8 +291,8 @@
           <div><label for="rk-kural-min-yas">En az yaş</label><input id="rk-kural-min-yas" name="min_yas" type="number" min="0" max="130" step="1" /></div>
           <div><label for="rk-kural-max-yas">En fazla yaş</label><input id="rk-kural-max-yas" name="max_yas" type="number" min="0" max="130" step="1" /></div>
           <div><label for="rk-kural-cinsiyet">Cinsiyet</label><select id="rk-kural-cinsiyet" name="cinsiyet"><option value="">Hepsi</option><option value="K">Kadın</option><option value="E">Erkek</option></select></div>
-          <div style="grid-column:1/-1"><label for="rk-kural-aciklama">Açıklama / kaynak</label><input id="rk-kural-aciklama" name="aciklama" maxlength="1000" placeholder="SUT maddesi, KÜB ya da kendi notunuz" /></div>
-          <div><button type="submit" id="rk-kural-kaydet">+ Kural ekle</button> <button type="reset" class="secondary">Temizle</button></div>
+          <div class="span-full"><label for="rk-kural-aciklama">Açıklama / kaynak</label><input id="rk-kural-aciklama" name="aciklama" maxlength="1000" placeholder="SUT maddesi, KÜB ya da kendi notunuz" /></div>
+          <div class="form-actions"><button type="submit" class="secondary" id="rk-kural-kaydet">+ Kural ekle</button> <button type="reset" class="secondary">Temizle</button></div>
         </form>`
           : '<p class="form-ipucu">Kuralları yalnızca eczacı ve yönetici değiştirebilir.</p>'
       }`;
@@ -336,10 +339,6 @@
           else return UI.toast('Listeden bir ilaç seçin ya da adını yazın', 'error');
           $('#rk-serbest').value = '';
           kalemleriCiz();
-        } else if (t.id === 'rk-yeni') {
-          formDoldur(null);
-          sonucCiz(null);
-          $('#rk-form').elements.recete_no.focus();
         } else if (t.id === 'rk-metin-doldur') {
           if (SayiAlani.engel(kok)) return;
           const metin = $('#rk-metin').value;
@@ -447,9 +446,11 @@
           if (!g.kalemler.length) return UI.toast('En az bir ilaç ekleyin', 'error');
           const duzenle = durum.secili && durum.secili.id;
           const r = duzenle ? await Api.put(`/api/recete-kontrol/${duzenle}`, g) : await Api.post('/api/recete-kontrol', g);
+          window.FormPanel?.kapat(f);
           await listeYukle();
           formDoldur(r);
           sonucCiz(r);
+          $('#rk-sonuc').scrollIntoView({ block: 'nearest' });
           UI.toast(`Sonuç: ${SONUC[r.sonuc].ad}`);
         } else if (fid === 'rk-not-form') {
           await Api.post(`/api/recete-kontrol/${durum.secili.id}/not`, { metin: f.elements.metin.value });
@@ -499,8 +500,8 @@
       <h3>Reçete ${esc(r.recete_no || '#' + r.id)} için görev</h3>
       <p class="form-ipucu">Başlık ve açıklamaya sorunlu ilaçlar ve nedenleri yazılır.</p>
       <form id="rk-gorev-form">
-        <div><label>Etiketler</label><div style="display:flex;gap:10px;flex-wrap:wrap">
-          ${Object.entries(etiketler).map(([k, ad]) => `<label style="display:flex;gap:4px;align-items:center;margin:0"><input type="checkbox" name="etiket" value="${k}" style="width:auto" /> ${esc(ad)}</label>`).join('')}
+        <div><label>Etiketler</label><div class="toolbar">
+          ${Object.entries(etiketler).map(([k, ad]) => `<label class="checkbox-label"><input type="checkbox" name="etiket" value="${k}" /> ${esc(ad)}</label>`).join('')}
         </div></div>
         <div class="form-grid">
           <div><label for="rk-gorev-atanan">Atanan kişi</label><select id="rk-gorev-atanan" name="atanan"><option value="">- Atanmadı -</option>${ekip.map((u) => `<option value="${u.id}">${esc(u.ad_soyad)}</option>`).join('')}</select></div>
@@ -537,24 +538,24 @@
     if (durum !== cizimDurumu || istek !== durum.bvIstek || !el.isConnected) return;
     durum.bvKayitlar = d.kayitlar;
     const y = durum.yazabilir;
-    const kayit = (k) => `<div style="padding:10px 0;border-bottom:1px solid var(--border)">
-        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+    const kayit = (k) => `<div>
+        <div class="toolbar">
           ${k.dogrulandi ? '<span class="badge ok">Doğrulandı</span>' : '<span class="badge warn">Doğrulanmadı</span>'}
           ${k.kod ? `<span class="badge muted">${esc(k.kod)}</span>` : ''}
-          <b style="flex:1;min-width:180px">${esc(k.baslik)}</b>
+          <b>${esc(k.baslik)}</b>
           ${y ? `<button type="button" class="secondary" data-bv-duzenle="${k.id}">Düzenle</button>` : ''}
-          ${y && k.kaynak === 'eczaci' ? `<button type="button" class="secondary" data-bv-sil="${k.id}">Sil</button>` : ''}
+          ${y && k.kaynak === 'eczaci' ? `<button type="button" class="danger" data-bv-sil="${k.id}">Sil</button>` : ''}
         </div>
-        ${k.metin ? `<div style="margin-top:4px">${esc(k.metin)}</div>` : ''}
+        ${k.metin ? `<div>${esc(k.metin)}</div>` : ''}
         <small class="form-ipucu">${k.kaynak === 'baslangic' ? 'Hazır gelen kayıt' : 'Eczanenin eklediği kayıt'}${k.guncelleyen ? ` · son düzenleyen: ${esc(k.guncelleyen)} (${UI.tarih(k.guncelleme)})` : ''}</small>
       </div>`;
     if (!el.querySelector('#rk-bv-ara')) el.innerHTML = `
-      <p class="form-ipucu" style="margin-top:0">Bu sayfalar genel bilgiden yazıldı; <b>resmi SGK metni değildir</b>. Medula'da gördüğünüz kodu ve mesajı yazıp, kontrol ettiğiniz kaydı "Doğruladım" diye işaretleyin.</p>
-      <div class="toolbar" style="margin:0 0 8px;flex-wrap:wrap">
+      <p class="form-ipucu">Bu sayfalar genel bilgiden yazıldı; <b>resmi SGK metni değildir</b>. Medula'da gördüğünüz kodu ve mesajı yazıp, kontrol ettiğiniz kaydı "Doğruladım" diye işaretleyin.</p>
+      <div class="toolbar">
         ${Object.entries(d.turler)
           .map(([tur, ad]) => `<button type="button" class="secondary" data-bv-tur="${esc(tur)}">${esc(ad)}</button>`)
           .join('')}
-        <input type="search" id="rk-bv-ara" placeholder="Ara (ör. rapor, doz, kardiyoloji)" aria-label="Başvuruda ara" maxlength="50" style="flex:1;min-width:160px" />
+        <input type="search" id="rk-bv-ara" placeholder="Ara (ör. rapor, doz, kardiyoloji)" aria-label="Başvuruda ara" maxlength="50" />
       </div>
       <div id="rk-bv-liste"></div><div id="rk-bv-form-yeri"></div>`;
     el.querySelectorAll('[data-bv-tur]').forEach((dugme) => {
@@ -566,13 +567,13 @@
     const formYeri = el.querySelector('#rk-bv-form-yeri');
     if (y && formYeri.dataset.tur !== durum.bvTur) {
       formYeri.dataset.tur = durum.bvTur;
-      formYeri.innerHTML = `<form id="rk-bv-form" class="form-grid" style="margin-top:12px">
+      formYeri.innerHTML = `<form id="rk-bv-form" class="form-grid">
           <input type="hidden" name="id" />
           <div><label for="rk-bv-kod">Kod (isteğe bağlı)</label><input id="rk-bv-kod" name="kod" maxlength="30" placeholder="${durum.bvTur === 'medula_uyari' ? "Medula'daki uyarı kodu" : 'ör. SUT maddesi'}" /></div>
-          <div style="grid-column:span 2"><label for="rk-bv-baslik">Başlık</label><input id="rk-bv-baslik" name="baslik" maxlength="200" required placeholder="${durum.bvTur === 'medula_uyari' ? 'Medula mesajı' : 'İlaç ya da ilaç grubu'}" /></div>
-          <div style="grid-column:1/-1"><label for="rk-bv-metin">${durum.bvTur === 'medula_uyari' ? 'Ne kontrol edilir' : 'Raporu yazabilen branşlar ve koşullar'}</label><textarea id="rk-bv-metin" name="metin" rows="3" maxlength="2000"></textarea></div>
-          <div><label style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="dogrulandi" style="width:auto" /> Doğruladım (resmi metinle karşılaştırdım)</label></div>
-          <div><button type="submit" id="rk-bv-kaydet">+ Kayıt ekle</button> <button type="reset" class="secondary">Temizle</button></div>
+          <div class="span-2"><label for="rk-bv-baslik">Başlık</label><input id="rk-bv-baslik" name="baslik" maxlength="200" required placeholder="${durum.bvTur === 'medula_uyari' ? 'Medula mesajı' : 'İlaç ya da ilaç grubu'}" /></div>
+          <div class="span-full"><label for="rk-bv-metin">${durum.bvTur === 'medula_uyari' ? 'Ne kontrol edilir' : 'Raporu yazabilen branşlar ve koşullar'}</label><textarea id="rk-bv-metin" name="metin" rows="3" maxlength="2000"></textarea></div>
+          <div><label class="checkbox-label"><input type="checkbox" name="dogrulandi" /> Doğruladım (resmi metinle karşılaştırdım)</label></div>
+          <div class="form-actions"><button type="submit" class="secondary" id="rk-bv-kaydet">+ Kayıt ekle</button> <button type="reset" class="secondary">Temizle</button></div>
         </form>`;
     }
   }
@@ -651,57 +652,64 @@
       kok = container;
       durum = { suzgec: '', q: '', liste: [], secili: null, kalemler: [], yazabilir: ctx.user.rol === 'admin' || ctx.user.rol === 'eczaci', kurallar: [], secimler: new Set(), atla: true, bvTur: 'medula_uyari', bvQ: '', bvKayitlar: [], bvYuklendi: false, bvIstek: 0 };
       container.innerHTML = `
-        <div class="card" style="border-left:4px solid var(--warning)">
-          <p style="margin:0;font-size:13px">Reçete kontrolü <b>karar desteğidir, resmi SGK kararı değildir</b>. Hazır gelen kurallar genel bilgiden yazılmıştır ve
-          <b>doğrulanmamıştır</b>; kullanmadan önce güncel SUT metni ve kısa ürün bilgisiyle karşılaştırıp düzeltin. Canlı Medula bağlantısı burada denenmemiştir.</p>
-        </div>
-        <div id="rk-sayaclar" class="kpi-satir" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-bottom:6px"></div>
-        <div id="rk-kisiler" style="margin-bottom:10px"></div>
+        <div class="sayfa-ustu-eylem"><button type="button" id="rk-yeni" data-form-ac="rk-panel">Yeni reçete</button></div>
         <div class="card">
-          <div class="toolbar" style="margin:0 0 10px;flex-wrap:wrap">
-            <h3 style="margin:0;flex:1">Reçeteler</h3>
+          <div role="note">Reçete kontrolü <b>karar desteğidir, resmi SGK kararı değildir</b>. Hazır gelen kurallar genel bilgiden yazılmıştır ve
+          <b>doğrulanmamıştır</b>; kullanmadan önce güncel SUT metni ve kısa ürün bilgisiyle karşılaştırıp düzeltin. Canlı Medula bağlantısı burada denenmemiştir.</div>
+        </div>
+        <div id="rk-sayaclar" class="stat-row"></div>
+        <div id="rk-kisiler"></div>
+        <div class="card">
+          <div class="toolbar">
+            <h3>Reçeteler</h3>
             <input type="search" id="rk-ara" class="arama-genis" placeholder="Reçete no ya da ilaç ara" aria-label="Reçete ara" maxlength="50" />
-            <button type="button" id="rk-yeni">+ Yeni reçete</button>
           </div>
-          <details style="margin-bottom:10px"><summary>Reçete numaralarını yapıştırarak iş listesi oluştur</summary>
-            <textarea id="rk-numara-metin" rows="3" maxlength="20000" style="width:100%;margin-top:6px" aria-label="Reçete numaraları" placeholder="WhatsApp ya da Excel'den kopyaladığınız reçete numaraları (6-8 harf ve rakam)"></textarea>
+          <details><summary>Reçete numaralarını yapıştırarak iş listesi oluştur</summary>
+            <textarea id="rk-numara-metin" rows="3" maxlength="20000" aria-label="Reçete numaraları" placeholder="WhatsApp ya da Excel'den kopyaladığınız reçete numaraları (6-8 harf ve rakam)"></textarea>
             <button type="button" class="secondary" id="rk-numaralar">Listeye ekle</button>
           </details>
           <div id="rk-liste"></div>
         </div>
-        <div class="card">
-          <h3 id="rk-form-baslik" style="margin-top:0">Yeni reçete kontrolü</h3>
-          <details style="margin-bottom:10px"><summary>Reçete metninden doldur (yapıştır ya da Reçete Oku'dan kopyala)</summary>
-            <textarea id="rk-metin" rows="4" maxlength="20000" style="width:100%;margin-top:6px" aria-label="Reçete metni"></textarea>
+        <section class="form-panel genis" id="rk-panel" data-baslik="Reçete kontrolü" hidden>
+          <h3 id="rk-form-baslik">Yeni reçete kontrolü</h3>
+          <details><summary>Reçete metninden doldur (yapıştır ya da Reçete Oku'dan kopyala)</summary>
+            <textarea id="rk-metin" rows="4" maxlength="20000" aria-label="Reçete metni"></textarea>
             <button type="button" class="secondary" id="rk-metin-doldur">İlaçları ve tanıları al</button>
           </details>
           <form id="rk-form">
             <div class="form-grid">
-              <div><label for="rk-recete-no">Reçete no</label><input id="rk-recete-no" name="recete_no" maxlength="20" /></div>
+              <div><label for="rk-recete-no">Reçete no</label><input autofocus id="rk-recete-no" name="recete_no" maxlength="20" /></div>
               <div><label for="rk-recete-tarihi">Reçete tarihi</label><input id="rk-recete-tarihi" name="recete_tarihi" type="date" /></div>
               <div><label for="rk-hasta-yas">Hasta yaşı</label><input id="rk-hasta-yas" name="hasta_yas" type="number" min="0" max="130" step="1" /></div>
               <div><label for="rk-hasta-cinsiyet">Cinsiyet</label><select id="rk-hasta-cinsiyet" name="hasta_cinsiyet"><option value="">Belirtilmedi</option><option value="K">Kadın</option><option value="E">Erkek</option></select></div>
-              <div style="grid-column:1/-1"><label for="rk-tanilar">Reçete tanıları (ICD-10)</label><input id="rk-tanilar" name="tanilar" maxlength="200" placeholder="ör. I10, E11.9" /></div>
+              <div class="span-full"><label for="rk-tanilar">Reçete tanıları (ICD-10)</label><input id="rk-tanilar" name="tanilar" maxlength="200" placeholder="ör. I10, E11.9" /></div>
               <div><label><input type="checkbox" name="rapor_var" /> Raporlu</label></div>
               <div><label for="rk-rapor-bitis">Rapor bitiş tarihi</label><input id="rk-rapor-bitis" name="rapor_bitis" type="date" /></div>
               <div><label for="rk-rapor-brans">Raporu yazan branş</label><input id="rk-rapor-brans" name="rapor_brans" maxlength="100" placeholder="ör. Kardiyoloji" /></div>
               <div><label for="rk-rapor-tanilar">Rapor tanıları</label><input id="rk-rapor-tanilar" name="rapor_tanilar" maxlength="200" placeholder="ör. E11" /></div>
             </div>
-            <h4 style="margin:12px 0 6px">İlaçlar</h4>
+            <h4>İlaçlar</h4>
             <div id="rk-kalemler"></div>
-            <div class="toolbar" style="margin:6px 0 12px;flex-wrap:wrap">
+            <div class="toolbar">
               ${window.UrunSecici.html({ id: 'rk-ilac', gerekli: false })}
               <input id="rk-serbest" maxlength="200" placeholder="ya da ilaç adını yazın" aria-label="İlaç adı" />
               <button type="button" class="secondary" id="rk-ilac-ekle">İlaç ekle</button>
             </div>
-            <button type="submit">Kontrol et ve kaydet</button>
+            <div class="form-actions"><button type="submit">Kontrol et ve kaydet</button></div>
           </form>
-        </div>
+        </section>
         <div class="card" id="rk-sonuc" hidden></div>
-        <details class="card"><summary><b>Kurallar ve genel kontroller</b></summary><div id="rk-kurallar" style="margin-top:10px"></div></details>
-        <details class="card" id="rk-cs-form-kart"><summary><b>Reçetesiz müşteri için öneri</b></summary><div id="rk-cs-form" style="margin-top:10px"></div></details>
-        <details class="card" id="rk-cs-kural-kart"><summary><b>Çapraz satış kuralları</b></summary><div id="rk-cs-kurallar" style="margin-top:10px"></div></details>
-        <details class="card" id="rk-basvuru-kart"><summary><b>Başvuru: Medula uyarıları ve hangi branş hangi raporu yazar</b></summary><div id="rk-basvuru" style="margin-top:10px"></div></details>`;
+        <details class="card"><summary><b>Kurallar ve genel kontroller</b></summary><div id="rk-kurallar"></div></details>
+        <details class="card" id="rk-cs-form-kart"><summary><b>Reçetesiz müşteri için öneri</b></summary><div id="rk-cs-form"></div></details>
+        <details class="card" id="rk-cs-kural-kart"><summary><b>Çapraz satış kuralları</b></summary><div id="rk-cs-kurallar"></div></details>
+        <details class="card" id="rk-basvuru-kart"><summary><b>Başvuru: Medula uyarıları ve hangi branş hangi raporu yazar</b></summary><div id="rk-basvuru"></div></details>`;
+      const ustMenu = SayfaIsleri.ustEylem?.(container) || container;
+      ustMenu.querySelector('#rk-yeni').addEventListener('click', () => {
+        if (durum.secili) {
+          formDoldur(null);
+          sonucCiz(null);
+        }
+      });
       window.UrunSecici.kur(container);
       formDoldur(null);
       await olayBagla();

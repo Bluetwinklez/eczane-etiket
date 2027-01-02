@@ -23,10 +23,10 @@
 
   function okumaHtml(d) {
     const r = d.rehber;
-    const kart = (baslik, icerik, ek = '') => `<div class="card" style="margin:0;${ek}"><b style="display:block;margin-bottom:6px">${baslik}</b>${icerik}</div>`;
+    const kart = (baslik, icerik, uyari = '') => `<section><h4 class="${uyari}">${baslik}</h4>${icerik}</section>`;
     const kutular = BOLUMLER.filter(([a, , t]) => (t === 'liste' ? r[a].length : r[a]))
       .map(([a, baslik, t]) =>
-        kart(baslik, t === 'liste' ? `<ul style="margin:0;padding-left:18px">${r[a].map((x) => `<li style="margin:3px 0">${esc(x)}</li>`).join('')}</ul>` : `<p style="margin:0">${esc(r[a])}</p>`, a === 'yan_etkiler_ciddi' ? 'border-left:4px solid var(--danger)' : a === 'dikkat' ? 'border-left:4px solid var(--warning)' : '')
+        kart(baslik, t === 'liste' ? `<ul style="margin:0;padding-left:18px">${r[a].map((x) => `<li style="margin:3px 0">${esc(x)}</li>`).join('')}</ul>` : `<p style="margin:0">${esc(r[a])}</p>`, a === 'yan_etkiler_ciddi' ? 'badge danger' : a === 'dikkat' ? 'badge warn' : '')
       );
     if (r.birlikte_onerilebilir.length)
       kutular.push(
@@ -39,21 +39,21 @@
       );
     if (r.sik_sorulan.length) kutular.push(kart(WebDil.t("Sık sorulan sorular"), r.sik_sorulan.map((q) => `<p style="margin:0 0 8px"><b>${esc(q.soru)}</b><br>${esc(q.cevap)}</p>`).join('')));
     return `
-      ${r.ozet ? `<div class="card" style="margin:0 0 12px;font-size:15px;font-weight:600;background:var(--surface-2)">${esc(r.ozet)}</div>` : ''}
-      <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px">${kutular.join('')}</div>
+      ${r.ozet ? `<p><strong>${esc(r.ozet)}</strong></p>` : ''}
+      <div>${kutular.join('')}</div>
       <p class="form-ipucu" style="margin-top:12px">${WebDil.t("Bilgilendirme amaçlıdır; kesin bilgi için KÜB / kullanma talimatı esas alınır.")} ${esc(KAYNAK[d.kaynak] || '')}${d.olusturan ? ` (${esc(d.olusturan)})` : ''}${d.guncelleme ? ` · ${esc(UI.tarih ? UI.tarih(d.guncelleme) : d.guncelleme)}` : ''}</p>`;
   }
 
   function formHtml(r) {
     const alan = ([a, baslik, t]) =>
-      `<div style="grid-column:${t === 'liste' ? 'span 1' : 'span 1'}"><label>${baslik}${t === 'liste' ? ` <small class="form-ipucu">${WebDil.t("(her satır bir madde)")}</small>` : ''}</label><textarea name="${a}" rows="${t === 'liste' ? 4 : 2}">${esc(t === 'liste' ? r[a].join('\n') : r[a] || '')}</textarea></div>`;
+      `<div class="span-2"><label>${baslik}${t === 'liste' ? ` <small class="form-ipucu">${WebDil.t("(her satır bir madde)")}</small>` : ''}</label><textarea name="${a}" rows="${t === 'liste' ? 4 : 2}">${esc(t === 'liste' ? r[a].join('\n') : r[a] || '')}</textarea></div>`;
     return `<form id="rh-form">
       <label>${WebDil.t("Özet (hastaya anlatır gibi 1-2 cümle)")}</label><textarea name="ozet" rows="2">${esc(r.ozet || '')}</textarea>
-      <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:10px;margin-top:10px">${BOLUMLER.map(alan).join('')}
-        <div><label>${WebDil.t("Birlikte önerilebilir")} <small class="form-ipucu">${WebDil.t("(Ürün | neden | katalogda arama kelimesi)")}</small></label><textarea name="birlikte" rows="4">${esc(r.birlikte_onerilebilir.map((b) => [b.urun, b.neden || '', b.arama || ''].join(' | ')).join('\n'))}</textarea></div>
-        <div><label>${WebDil.t("Sık sorulan sorular")} <small class="form-ipucu">${WebDil.t("(Soru | cevap)")}</small></label><textarea name="sss" rows="4">${esc(r.sik_sorulan.map((q) => `${q.soru} | ${q.cevap}`).join('\n'))}</textarea></div>
+      <div class="form-grid">${BOLUMLER.map(alan).join('')}
+        <div class="span-2"><label>${WebDil.t("Birlikte önerilebilir")} <small class="form-ipucu">${WebDil.t("(Ürün | neden | katalogda arama kelimesi)")}</small></label><textarea name="birlikte" rows="4">${esc(r.birlikte_onerilebilir.map((b) => [b.urun, b.neden || '', b.arama || ''].join(' | ')).join('\n'))}</textarea></div>
+        <div class="span-2"><label>${WebDil.t("Sık sorulan sorular")} <small class="form-ipucu">${WebDil.t("(Soru | cevap)")}</small></label><textarea name="sss" rows="4">${esc(r.sik_sorulan.map((q) => `${q.soru} | ${q.cevap}`).join('\n'))}</textarea></div>
       </div>
-      <div class="modal-actions" style="justify-content:flex-start"><button type="submit">${WebDil.t("Kaydet")}</button><button type="button" class="secondary" id="rh-vazgec">${WebDil.t("Vazgeç")}</button></div>
+      <div class="form-actions"><button type="submit">${WebDil.t("Kaydet")}</button><button type="button" class="secondary" id="rh-vazgec">${WebDil.t("Vazgeç")}</button></div>
     </form>`;
   }
 
@@ -104,12 +104,12 @@
     const goster = (duzen = false) => {
       const r = d.rehber;
       hedef.innerHTML = `
-        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px">
+        <div class="toolbar">
           <span style="flex:1" class="form-ipucu">${d.bilgi.endikasyon ? `Kayıtlı endikasyon: ${esc(d.bilgi.endikasyon)}` : ''}</span>
           ${r && !duzen ? `<button class="secondary" id="rh-yazdir">${WebDil.t("Hastaya bilgi notu")}</button>` : ''}
           ${yazma && !duzen ? `<button class="secondary" id="rh-duzenle">${r ? 'Düzenle' : 'Elle gir'}</button>` : ''}
-          ${d.yapay_zeka && !duzen && (!r || yazma) ? `<button id="rh-olustur">${r ? '↻ Yapay zekayla yenile' : 'Yapay zekayla oluştur'}</button>` : ''}
-          ${r && yazma && !duzen ? `<button class="secondary" id="rh-sil" title="${WebDil.t("Rehberi sil")}">${WebDil.t("Sil")}</button>` : ''}
+          ${d.yapay_zeka && !duzen && (!r || yazma) ? `<button class="secondary" id="rh-olustur">${r ? '↻ Yapay zekayla yenile' : 'Yapay zekayla oluştur'}</button>` : ''}
+          ${r && yazma && !duzen ? `<button class="danger" id="rh-sil" title="${WebDil.t("Rehberi sil")}">${WebDil.t("Sil")}</button>` : ''}
         </div>
         ${duzen ? formHtml(r || bos) : r ? okumaHtml(d) : `<div class="empty-state">Bu ürün için kullanım bilgisi ve öneriler henüz hazırlanmadı.${d.yapay_zeka ? ' "Yapay zekayla oluştur" ile birkaç saniyede hazırlanır.' : ' Yapay zeka bağlı değil; bilgileri elle girebilir ya da Sistem → Yapay Zeka Bağlantısı bölümünden bağlayabilirsiniz.'}</div>`}`;
       const b = (id, fn) => {

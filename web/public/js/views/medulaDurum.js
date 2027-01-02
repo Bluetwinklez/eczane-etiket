@@ -35,12 +35,12 @@
         ${m.mod === 'canli' ? satir('Alınmamış günler', eksik.length ? `<span class="badge warn">${t('{n} gün', { n: eksik.length })}</span><details><summary>${t('Günleri göster')}</summary><ul>${eksik.map((e) => `<li>${UI.tarih(e.gun)}: ${t(e.neden)}</li>`).join('')}</ul></details>` : t('Yok')) : ''}
         ${d.hatali_receteler.length ? satir('Yazılamayan reçeteler', `<ul>${d.hatali_receteler.map((h) => `<li>${UI.tarih(h.gun)} · <b>${UI.esc(h.recete_no)}</b>: ${UI.esc(h.hata)}</li>`).join('')}</ul>`) : ''}
       </tbody></table>
-      <div class="toolbar" style="margin-top:8px"><button type="button" data-sina>${t('Bağlantıyı sına')}</button><button type="button" class="secondary" data-rapor>${t('Sorun raporu')}</button></div>
+      <div class="toolbar"><button type="button" class="secondary" data-sina>${t('Bağlantıyı sına')}</button><button type="button" class="secondary" data-rapor>${t('Sorun raporu')}</button></div>
       <div data-sinama>${sinama ? sinamaHtml(sinama) : ''}</div>
-      ${m.mod === 'canli' ? `<form data-eksik class="form-grid" style="margin-top:8px">
+      ${m.mod === 'canli' ? `<form data-eksik class="form-grid">
         <div><label for="md-eksik-bas">${t('İlk gün')}</label><input type="date" id="md-eksik-bas" name="bas" required max="${UI.bugun()}" value="${UI.esc(eksik[0]?.gun || UI.bugun())}"></div>
         <div><label for="md-eksik-bit">${t('Son gün')}</label><input type="date" id="md-eksik-bit" name="bit" required max="${UI.bugun()}" value="${UI.esc(eksik.at(-1)?.gun || UI.bugun())}"></div>
-        <div style="align-self:end"><button type="submit">${t('Eksik günleri al')}</button></div></form>
+        <div class="form-actions"><button class="secondary" type="submit">${t('Eksik günleri al')}</button></div></form>
         <p class="form-ipucu">${t('Alınan reçeteler satış olarak yazılır ve stoktan düşer. Zaten alınmış reçete ikinci kez yazılmaz; işi istediğiniz an durdurabilirsiniz.')}</p>` : ''}
       <div data-is>${isHtml(d.is)}</div>
       ${Views.medulaYardim.rehber('servis')}`;

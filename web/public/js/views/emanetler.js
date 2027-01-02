@@ -1,3 +1,4 @@
+/* global SayfaIsleri */
 (function () {
   // Acik emanet icin karsi eczaneye tek tikla WhatsApp / SMS (hazir metin; eczaci gozden gecirip gonderir)
   function emanetIletisi(e) {
@@ -54,21 +55,7 @@
   const view = {
     async render(container) {
       container.innerHTML = `
-        <div class="card">
-          <h3>Yeni Emanet Kaydı</h3>
-          <form id="em-form" class="form-grid">
-            <div><label for="em-yon">Yön</label><select id="em-yon" name="yon"><option value="alinan">Başka eczaneden aldık</option><option value="verilen">Başka eczaneye verdik</option></select></div>
-            <div><label for="em-karsi-eczane">Karşı Eczane</label><input id="em-karsi-eczane" name="karsi_eczane" list="em-eczaneler" required /><datalist id="em-eczaneler"></datalist></div>
-            <div><label for="em-karsi-gln">${WebDil.t('Karşı eczane GLN')}</label><input id="em-karsi-gln" name="karsi_gln" maxlength="13" inputmode="numeric" /></div>
-            <div><label for="em-karekodlar">${WebDil.t('Kutu karekodları (her satıra bir kutu)')}</label><textarea id="em-karekodlar" name="karekodlar" rows="3"></textarea><label class="checkbox-label"><input type="checkbox" name="karekodsuz_kalan" /> ${WebDil.t('Okutulmayan kutular karekodsuz')}</label></div>
-            <div><label for="em-telefon">Telefon</label><input id="em-telefon" name="telefon" /></div>
-            <div><label>Ürün</label>${window.UrunSecici.html({ name: 'ilac_id' })}</div>
-            <div><label for="em-adet">Adet</label><input id="em-adet" name="adet" type="text" inputmode="numeric" role="spinbutton" data-sayi-alan="0" min="1" max="1000000" value="1" required /></div>
-            <div><label for="em-notlar">Not</label><input id="em-notlar" name="notlar" /></div>
-            <div><button type="submit">Kaydet</button></div>
-          </form>
-          <p class="form-ipucu">Alınan emanet stoğa girer, verilen emanet stoktan düşer. Kapatırken "Geri verdik" / "Geri geldi" seçilirse yazılan adet kadar stok ters işlenir; "Mahsup" (para veya başka ürünle kapandı) seçilirse stoğa dokunulmaz. Kalan kutular açık kalır.</p>
-        </div>
+        <div class="sayfa-ustu-eylem"><button type="button" data-form-ac="em-panel">Yeni Emanet Kaydı</button></div>
         <div class="card">
           <h3>Eczane Bazında Açık Emanetler</h3>
           <table><thead><tr><th>Eczane</th><th class="num">Bizim Borcumuz</th><th class="num">Alacağımız</th><th>Mutabakat</th></tr></thead><tbody id="em-ozet"></tbody></table>
@@ -77,7 +64,23 @@
           <h3>Emanet Defteri</h3>
           <table><thead><tr><th>Tarih</th><th>Yön</th><th>Eczane</th><th>Ürün</th><th class="num">Adet</th><th>Durum</th><th>Not</th><th></th></tr></thead><tbody id="em-tbody"></tbody></table>
         </div>
+        <section class="form-panel" id="em-panel" data-baslik="Yeni Emanet Kaydı" hidden>
+          <h3 id="em-form-baslik" hidden>Yeni Emanet Kaydı</h3>
+          <form id="em-form" class="form-grid" aria-labelledby="em-form-baslik">
+            <div class="span-full"><label for="em-yon">Yön</label><select id="em-yon" name="yon"><option value="alinan">Başka eczaneden aldık</option><option value="verilen">Başka eczaneye verdik</option></select></div>
+            <div><label for="em-karsi-eczane">Karşı Eczane</label><input id="em-karsi-eczane" name="karsi_eczane" list="em-eczaneler" required /><datalist id="em-eczaneler"></datalist></div>
+            <div><label for="em-karsi-gln">${WebDil.t('Karşı eczane GLN')}</label><input id="em-karsi-gln" name="karsi_gln" maxlength="13" inputmode="numeric" /></div>
+            <div class="span-full"><label for="em-karekodlar">${WebDil.t('Kutu karekodları (her satıra bir kutu)')}</label><textarea id="em-karekodlar" name="karekodlar" rows="3"></textarea><label class="checkbox-label"><input type="checkbox" name="karekodsuz_kalan" /> ${WebDil.t('Okutulmayan kutular karekodsuz')}</label></div>
+            <div><label for="em-telefon">Telefon</label><input id="em-telefon" name="telefon" /></div>
+            <div class="span-full"><label>Ürün</label>${window.UrunSecici.html({ name: 'ilac_id' })}</div>
+            <div><label for="em-adet">Adet</label><input id="em-adet" name="adet" type="text" inputmode="numeric" role="spinbutton" data-sayi-alan="0" min="1" max="1000000" value="1" required /></div>
+            <div><label for="em-notlar">Not</label><input id="em-notlar" name="notlar" /></div>
+            <div class="form-actions"><button type="submit">Kaydet</button></div>
+          </form>
+          <details class="yardim"><summary>Nasıl kullanılır?</summary><p class="form-ipucu">Alınan emanet stoğa girer, verilen emanet stoktan düşer. Kapatırken "Geri verdik" / "Geri geldi" seçilirse yazılan adet kadar stok ters işlenir; "Mahsup" (para veya başka ürünle kapandı) seçilirse stoğa dokunulmaz. Kalan kutular açık kalır.</p></details>
+        </section>
       `;
+      SayfaIsleri.ustEylem?.(container);
 
       let kayitlar = [];
       const yenile = async () => {
@@ -148,6 +151,7 @@
           UI.toast('Emanet kaydedildi, stok güncellendi', 'success');
           for (const u of r.uyarilar || []) UI.toast(u, 'warning');
           e.target.reset();
+          window.FormPanel?.kapat(e.target);
           yenile();
         } catch (err) {
           UI.toast(err.message, 'error');

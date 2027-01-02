@@ -167,6 +167,7 @@ for (const [width, height] of [[390, 844], [1024, 768]]) {
     const uyari = page.getByRole('alertdialog').filter({ hasText: 'Geri çağrılan parti var' });
 
     await page.goto(eczam.base + '/#transferler');
+    await page.locator('[data-form-ac="tr-panel"]').click();
     await page.locator('#tr-ilac-ara').fill('Eksik Gelen');
     await page.getByRole('option', { name: /Eksik Gelen Ürün/ }).first().click();
     await page.locator('#tr-ekle').click();
@@ -177,6 +178,9 @@ for (const [width, height] of [[390, 844], [1024, 768]]) {
     expect((await cevap).status()).toBe(409);
     await expect(page.getByText('Eksik Gelen Ürün: geri çağrılan parti (EK1) başka şubeye gönderilmez')).toBeVisible();
     expect(stok(1)).toBe(8);
+
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#tr-panel')).toBeHidden();
 
     // Hiç kutu gelmedi: yalnız eksik onayı sorulur
     await page.locator('tbody tr', { hasText: `#${t.id}` }).getByRole('button', { name: 'Detay' }).click();
@@ -239,6 +243,7 @@ test('işlemden sonra liste yenilenirken başka sayfaya geçilirse ekran bozulma
   birak();
   await yanitGeldi;
   await page.goto(eczam.base + '/#transferler');
+  await page.locator('[data-form-ac="tr-panel"]').click();
   await page.locator('#tr-ilac-ara').fill('Eksik Gelen');
   await page.getByRole('option', { name: /Eksik Gelen Ürün/ }).first().click();
   await page.locator('#tr-ekle').click();

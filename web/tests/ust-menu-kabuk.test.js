@@ -112,6 +112,8 @@ test('üst kabuk ortak tasarım değişkenlerini ve telefon tam ekran menüsün�
   for (const degisken of ['--ez-zebra', '--ez-row-hover', '--ez-shadow-popover', '--ez-nav-yukseklik', '--ez-sayfa-ust-yukseklik']) {
     assert.ok(css.includes(degisken + ':'), `${degisken} eksik`);
   }
+  assert.match(css, /--ez-sayfa-ust-yukseklik: 56px;/);
+  assert.match(css, /--ez-yazi-sayfa-baslik: 22px;/);
   const eczamPro = oku('web/public/css/eczam-pro.css');
   assert.match(eczamPro, /@media \(max-width: 1439px\)/);
   assert.match(eczamPro, /@media \(max-width: 767px\)[\s\S]*?\.tam-menu/);

@@ -19,19 +19,20 @@
     hedef.innerHTML = `
       <section class="card" id="its-sabah" aria-label="Sabah stok kontrolü">
         <h3>Her sabah İTS stok kontrolü</h3>
-        <p>Canlı İTS sorgusu yapılmaz. Stok eşitleme sekmesinde kaydettiğiniz son İTS listesi,
-          bu şubenin güncel sistem stoğuyla karşılaştırılır. Eski liste güncel İTS stoğunu göstermez.</p>
-        <p>İTS kullanıcı bilgisi bu yerel karşılaştırmada kullanılmaz. İTS bildirimi gönderilmez ve stok değiştirilmez.</p>
         <p id="its-sabah-kaynak"></p>
           <p id="its-sabah-liste-uyari" class="badge warn" role="alert" hidden></p>
         <p id="its-sabah-saat-bilgi"></p>
-        <form id="its-sabah-form">
-          <label><input type="checkbox" id="its-sabah-acik"> Günlük kontrol açık</label>
-          <label for="its-sabah-saat">Kontrol saati (sunucunun yerel saati)</label>
-          <input type="time" id="its-sabah-saat" required style="width:12rem;max-width:100%">
-          <p>Varsayılan saat 07:30. Bilgisayar kapalıysa açılışta kaçırılan son kontrol bir kez yapılır.
+        <p>Canlı İTS sorgusu yapılmaz. Stok eşitleme sekmesinde kaydettiğiniz son İTS listesi,
+          bu şubenin güncel sistem stoğuyla karşılaştırılır. Eski liste güncel İTS stoğunu göstermez.</p>
+        <p>İTS kullanıcı bilgisi bu yerel karşılaştırmada kullanılmaz. İTS bildirimi gönderilmez ve stok değiştirilmez.</p>
+        <div id="its-sabah-sonuc" aria-live="polite"></div>
+        <form class="form-grid" id="its-sabah-form">
+          <label class="checkbox-label"><input type="checkbox" id="its-sabah-acik"> Günlük kontrol açık</label>
+          <div class="span-2"><label for="its-sabah-saat">Kontrol saati (sunucunun yerel saati)</label>
+          <input type="time" id="its-sabah-saat" required style="width:12rem;max-width:100%"></div>
+          <p class="form-ipucu span-full">Varsayılan saat 07:30. Bilgisayar kapalıysa açılışta kaçırılan son kontrol bir kez yapılır.
             Her şubede günde en fazla bir kontrol yapılır; başarısız kontrol aynı gün yinelenmez.</p>
-          <button type="submit" id="its-sabah-kaydet">Ayarı kaydet</button>
+          <div class="form-actions"><button type="submit" id="its-sabah-kaydet">Ayarı kaydet</button></div>
         </form>
         <p id="its-sabah-mesaj" role="status" aria-live="polite"></p>
         <p><a href="#its?sekme=esitleme">Stok eşitlemeye git ve listeyi kaydet</a></p>
@@ -39,7 +40,6 @@
         <button type="button" class="secondary" id="its-sabah-yeniden" title="Hatayla biten bugünkü kontrolü yeniden dener">Hatalı kontrolü yeniden dene</button>
         <div id="its-sabah-gecmis-alani" hidden><label for="its-sabah-gecmis">Kontrol geçmişi (son 60 kontrol)</label>
         <select id="its-sabah-gecmis" data-sayfa-gecisi style="width:auto;max-width:100%"></select></div>
-        <div id="its-sabah-sonuc" aria-live="polite"></div>
       </section>`;
     const root = hedef.querySelector('#its-sabah');
     const bul = (s) => root.querySelector(s);
@@ -171,8 +171,8 @@
       let sonKarsilastirma = [];
 
       container.innerHTML = `
-        <div class="card" style="margin-bottom:16px">
-          <p class="form-ipucu" style="margin:0">Bu ekran İTS'ye <b>bildirim göndermez</b>. Okuttuğunuz karekodların kayıtlarını tutar, İTS ekranına girmeniz için dosya hazırlar ve İTS'den aldığınız stok listesini sistem stoğuyla karşılaştırır.</p>
+        <div class="card">
+          <p class="form-ipucu">Bu ekran İTS'ye <b>bildirim göndermez</b>. Okuttuğunuz karekodların kayıtlarını tutar, İTS ekranına girmeniz için dosya hazırlar ve İTS'den aldığınız stok listesini sistem stoğuyla karşılaştırır.</p>
         </div>
         <div class="toolbar" id="its-sekmeler">
           <button class="secondary" data-sekme="defter">Hareket defteri</button>
@@ -184,14 +184,14 @@
       const defterCiz = (hedef) => {
         hedef.innerHTML = `
           <div class="toolbar">
-            <input id="its-bas" style="width:auto" type="date" aria-label="${UI.esc(WebDil.t('Başlangıç tarihi'))}" value="${UI.esc(yerel(new Date(bugun.getFullYear(), bugun.getMonth(), 1)))}" />
-            <input id="its-bit" style="width:auto" type="date" aria-label="${UI.esc(WebDil.t('Bitiş tarihi'))}" value="${UI.esc(yerel(bugun))}" />
-            <select id="its-tip" aria-label="${UI.esc(WebDil.t('İşlem tipi'))}" style="width:auto"><option value="">Tüm işlemler</option><option value="giris">Giriş</option><option value="satis">Satış</option><option value="iade">İade</option></select>
-            <input id="its-seri" style="width:auto" placeholder="Seri no" aria-label="${UI.esc(WebDil.t('Seri no'))}" />
+            <input id="its-bas" type="date" aria-label="${UI.esc(WebDil.t('Başlangıç tarihi'))}" value="${UI.esc(yerel(new Date(bugun.getFullYear(), bugun.getMonth(), 1)))}" />
+            <input id="its-bit" type="date" aria-label="${UI.esc(WebDil.t('Bitiş tarihi'))}" value="${UI.esc(yerel(bugun))}" />
+            <select id="its-tip" aria-label="${UI.esc(WebDil.t('İşlem tipi'))}"><option value="">Tüm işlemler</option><option value="giris">Giriş</option><option value="satis">Satış</option><option value="iade">İade</option></select>
+            <input id="its-seri" placeholder="Seri no" aria-label="${UI.esc(WebDil.t('Seri no'))}" />
             <button id="its-ara" class="secondary">Göster</button>
             <div class="spacer"></div>
-            <a id="its-csv" style="text-decoration:none" download><button type="button" class="secondary">CSV</button></a>
-            <a id="its-pdf" style="text-decoration:none" download><button type="button" class="secondary">PDF</button></a>
+            <a id="its-csv" class="dugme secondary" download>CSV</a>
+            <a id="its-pdf" class="dugme secondary" download>PDF</a>
           </div>
           <div class="stat-row" id="its-ozet"></div>
           <div class="card"><table>
@@ -234,12 +234,12 @@
         hedef.innerHTML = `
           <div class="card">
             <h3>İTS stok listesi ile karşılaştır</h3>
-            <p class="form-ipucu">İTS ekranından indirdiğiniz stok listesini (CSV / metin) yükleyin ya da yapıştırın. İlk kolon GTIN/barkod, varsa ikinci kolon adet olmalı; adet yoksa her satır bir kutu sayılır.</p>
+            <p id="its-liste-durum" role="status"></p>
+            <details class="yardim"><summary>Nasıl kullanılır?</summary><p class="form-ipucu">İTS ekranından indirdiğiniz stok listesini (CSV / metin) yükleyin ya da yapıştırın. İlk kolon GTIN/barkod, varsa ikinci kolon adet olmalı; adet yoksa her satır bir kutu sayılır.</p></details>
             <input id="its-dosya" type="file" accept=".csv,.txt,text/csv,text/plain" aria-label="${UI.esc(WebDil.t('İTS stok dosyası'))}" />
             <textarea id="its-metin" rows="6" placeholder="GTIN;Adet&#10;08699504010012;12" aria-label="${UI.esc(WebDil.t('İTS stok listesi'))}"></textarea>
-            <div class="modal-actions"><button id="its-karsilastir">Karşılaştır</button>
+            <div class="form-actions"><button id="its-karsilastir">Karşılaştır</button>
               <button type="button" class="secondary" id="its-liste-kaydet">Sabah kontrolü için listeyi kaydet</button></div>
-            <p id="its-liste-durum" role="status"></p>
           </div>
           <div class="stat-row" id="its-es-ozet"></div>
           <div id="its-es-sonuc"></div>`;

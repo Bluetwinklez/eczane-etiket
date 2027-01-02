@@ -11,15 +11,15 @@
 
   async function sensorleriCiz(kutu) {
     const sensorler = await Api.get('/api/kalite/sensorler');
-    kutu.innerHTML = `<h3>Soğuk zincir sensörleri</h3>
+    kutu.innerHTML = `
       <form id="sensor-form" class="form-grid">
         <div><label for="sensor-ad">Cihaz adı</label><input id="sensor-ad" name="ad" maxlength="40" required /></div>
         <div><label for="sensor-alt">Alt eşik (°C)</label><input id="sensor-alt" name="alt" type="text" inputmode="decimal" data-sayi-alan="1" step="0.1" value="2" required /></div>
         <div><label for="sensor-ust">Üst eşik (°C)</label><input id="sensor-ust" name="ust" type="text" inputmode="decimal" data-sayi-alan="1" step="0.1" value="8" required /></div>
-        <div><button type="submit">Cihaz belirteci oluştur</button></div>
+        <div class="form-actions"><button type="submit" class="secondary">Cihaz belirteci oluştur</button></div>
       </form>
       <ul>${sensorler.map((c) => `<li>${UI.esc(c.ad)} · #${c.id} · ${c.alt_esik}–${c.ust_esik} °C
-        ${c.iptal_zamani ? '<span class="badge muted">İptal edildi</span>' : `<button type="button" class="secondary" data-sensor-iptal="${c.id}">Belirteci iptal et</button>`}
+        ${c.iptal_zamani ? '<span class="badge muted">İptal edildi</span>' : `<button type="button" class="danger" data-sensor-iptal="${c.id}">Belirteci iptal et</button>`}
       </li>`).join('')}</ul>`;
     kutu.querySelector('form').addEventListener('submit', UI.kilitli(async (e) => {
       e.preventDefault();
@@ -58,6 +58,8 @@
     const veri = await Api.get('/api/kalite/sicaklik?gun=14&limit=200');
     const { min, max } = veri.aralik;
     const o = veri.ozet;
+    const son = veri.kayitlar[0];
+    const sapma = veri.kayitlar.find((k) => k.aralik_disi);
     const noktalar = veri.gunler;
     const G = 640, Y = 180, sol = 42, sag = 24, ust = 12, alt = 24;
     const altDeger = Math.min(0, ...noktalar.map((n) => n.min));
@@ -74,26 +76,18 @@
             <circle cx="${x(i)}" cy="${y(n.max)}" r="4" class="sicaklik-nokta"/>
             <text x="${x(i)}" y="${Y - 4}" class="eksen-yazi" text-anchor="middle">${UI.esc(n.gun.slice(8))}</text></g>`).join('')}
         </svg>`
-      : '<div class="empty-state">Henüz ölçüm yok. İlk ölçümü yukarıdan girin.</div>';
+      : '<div class="empty-state">Henüz ölçüm yok.</div>';
 
     kutu.innerHTML = `
-      ${yonetici ? '<section class="card" id="sensorler"></section>' : ''}
+      <div class="sayfa-ustu-eylem"><button type="button" data-form-ac="sic-panel">Yeni Ölçüm</button></div>
       <div class="stat-row">
-        <div class="stat-tile ${o.bugun_olcum ? 'c-mint' : 'c-amber'}"><div class="label">Bugünkü Ölçüm</div><div class="value">${o.bugun_olcum}</div></div>
-        <div class="stat-tile ${o.aralik_disi ? 'c-rose' : ''}"><div class="label">Aralık Dışı (14 gün)</div><div class="value">${o.aralik_disi}</div></div>
+        <div class="stat-tile"><div class="label">Son ölçüm</div><div class="value">${son ? `${son.sicaklik} °C` : '—'}</div>${son ? `<small>${UI.esc(son.dolap)} · ${UI.tarih(son.tarih)}</small>` : ''}</div>
+        <div class="stat-tile"><div class="label">Bugünkü Ölçüm</div><div class="value">${o.bugun_olcum}</div></div>
+        <div class="stat-tile"><div class="label">Aralık Dışı (14 gün)</div><div class="value">${o.aralik_disi}</div></div>
         <div class="stat-tile"><div class="label">En Düşük / En Yüksek</div><div class="value">${o.en_dusuk ?? '-'}° / ${o.en_yuksek ?? '-'}°</div></div>
       </div>
-      <div class="card">
-        <h3>Yeni Ölçüm</h3>
-        <form id="sic-form" class="form-grid">
-          <div><label for="sic-dolap">Dolap</label><input id="sic-dolap" name="dolap" value="Buzdolabı" list="sic-dolaplar" /><datalist id="sic-dolaplar">${[...new Set(veri.kayitlar.map((k) => k.dolap))].map((d) => `<option value="${UI.esc(d)}">`).join('')}</datalist></div>
-          <div><label for="sic-sicaklik">Sıcaklık (°C)</label><input id="sic-sicaklik" name="sicaklik" type="text" inputmode="decimal" data-sayi-alan="1" step="0.1" required placeholder="örn. 4.5" /></div>
-          <div><label for="sic-notlar">Not</label><input id="sic-notlar" name="notlar" placeholder="örn. kapı açık kalmış" /></div>
-          <div style="align-self:end"><button type="submit">Kaydet</button></div>
-        </form>
-        <p class="form-ipucu">İlaç saklama aralığı ${min}–${max} °C. Aralık dışındaki ölçümler kırmızı işaretlenir ve bildirim merkezine düşer.</p>
-      </div>
-      <div class="card"><h3>Son 14 Günün Günlük En Düşük ve En Yüksek Değerleri</h3>${grafik}</div>
+      ${sapma ? `<p role="status"><span class="badge danger">Aralık dışı</span> ${UI.esc(sapma.dolap)} · ${sapma.sicaklik} °C · ${UI.tarih(sapma.tarih)}</p>` : ''}
+      <p class="form-ipucu">İlaç saklama aralığı ${min}–${max} °C. Aralık dışındaki ölçümler kırmızı işaretlenir ve bildirim merkezine düşer.</p>
       <div class="card">
         <div class="toolbar"><h3>Son 200 Ölçüm</h3><div class="spacer"></div>
           <a class="dugme secondary" href="/api/kalite/sicaklik?gun=14&amp;format=csv" download>14 günü CSV indir</a>
@@ -110,20 +104,41 @@
                 .join('')
             : '<tr><td colspan="7" class="empty-state">Kayıt yok</td></tr>'
         }</tbody></table>
-      </div>`;
+      </div>
+      <div class="card"><h3>Son 14 Günün Günlük En Düşük ve En Yüksek Değerleri</h3>${grafik}</div>
+      ${yonetici ? '<details class="yardim"><summary>Soğuk zincir sensörleri</summary><section id="sensorler"></section></details>' : ''}
+      <section class="form-panel" id="sic-panel" data-baslik="Yeni Ölçüm" hidden>
+        <form id="sic-form" class="form-grid">
+          <div><label for="sic-dolap">Dolap</label><input id="sic-dolap" name="dolap" value="Buzdolabı" list="sic-dolaplar" /><datalist id="sic-dolaplar">${[...new Set(veri.kayitlar.map((k) => k.dolap))].map((d) => `<option value="${UI.esc(d)}">`).join('')}</datalist></div>
+          <div><label for="sic-sicaklik">Sıcaklık (°C)</label><input id="sic-sicaklik" name="sicaklik" type="text" inputmode="decimal" data-sayi-alan="1" step="0.1" required placeholder="örn. 4.5" /></div>
+          <div class="span-full"><label for="sic-notlar">Not</label><input id="sic-notlar" name="notlar" placeholder="örn. kapı açık kalmış" /></div>
+          <div class="form-actions"><button type="submit">Kaydet</button></div>
+        </form>
+      </section>`;
+    const container = kutu.parentElement;
+    if (container) {
+      const ustMenu = SayfaIsleri.ustEylem?.(container) || container;
+      const yeni = ustMenu.querySelector('[data-form-ac="sic-panel"]');
+      const panel = container.querySelector('#sic-panel');
+      if (panel) {
+        panel.addEventListener('form-panel:acildi', () => yeni?.classList.add('secondary'));
+        panel.addEventListener('form-panel:kapandi', () => yeni?.classList.remove('secondary'));
+      }
+    }
 
-    if (yonetici) await sensorleriCiz(kutu.querySelector('#sensorler'));
     kutu.querySelector('#sic-form').addEventListener('submit', UI.kilitli(async (e) => {
       e.preventDefault();
       const f = e.target;
       try {
         const k = await Api.post('/api/kalite/sicaklik', { dolap: f.dolap.value, sicaklik: f.sicaklik.value === '' ? null : Number(f.sicaklik.value), notlar: f.notlar.value || null });
         UI.toast(k.aralik_disi ? `Dikkat: ${k.sicaklik} °C aralık dışında!` : 'Ölçüm kaydedildi', k.aralik_disi ? 'error' : 'success');
+        window.FormPanel?.kapat(f);
         await sicaklikCiz(kutu, yonetici);
       } catch (err) {
         UI.toast(err.message, 'error');
       }
     }));
+    if (yonetici) await sensorleriCiz(kutu.querySelector('#sensorler'));
   }
 
   const GC_DURUM = { acik: ['danger', 'Açık'], kapandi: ['ok', 'Kapandı'], iptal: ['muted', 'İptal edildi'] };
@@ -153,7 +168,7 @@
         <form id="gc-form" class="form-grid">
           <div><label>Ürün</label>${window.UrunSecici.html({ name: 'ilac_id' })}</div>
           <div><label for="gc-parti">Parti / Lot No</label><input id="gc-parti" name="parti_no" required placeholder="örn. LOT2026A" /></div>
-          <div style="align-self:end"><button type="submit">Sorgula</button></div>
+          <div class="form-actions"><button type="submit">Sorgula</button></div>
         </form>
         <p class="form-ipucu">Bakanlık veya üretici bir partiyi geri çağırdığında: bu partiden kime satış yapıldığını ve stokta ne kaldığını görün, kaydı oluşturup kalan stoğu satıştan çekin. Kayıt açık kaldıkça bu parti bu şubede satılamaz.</p>
         <div id="gc-sonuc"></div>
@@ -174,7 +189,7 @@
                     <td><span class="badge ${GC_DURUM[g.durum][0]}">${WebDil.t(GC_DURUM[g.durum][1])}</span>${g.kapanis_tarihi ? `<br><small>${UI.tarih(g.kapanis_tarihi)} · ${UI.esc(g.kapatan || '-')}: ${UI.esc(g.kapanis_nedeni || '')}</small>` : ''}</td>
                     <td class="actions-col"><button type="button" class="secondary" data-gc-ayrinti="${g.id}">${WebDil.t('Ayrıntı')}</button>
                       ${g.durum === 'acik' ? `<button type="button" class="secondary" data-gc-kapat="${g.id}" data-durum="kapandi">${WebDil.t('Kapat')}</button>
-                        <button type="button" class="secondary" data-gc-kapat="${g.id}" data-durum="iptal">${WebDil.t('İptal et')}</button>` : ''}</td></tr>`
+                        <button type="button" class="danger" data-gc-kapat="${g.id}" data-durum="iptal">${WebDil.t('İptal et')}</button>` : ''}</td></tr>`
                 )
                 .join('')
             : '<tr><td colspan="9" class="empty-state">Kayıt yok</td></tr>'
@@ -232,8 +247,8 @@
           ${kayitsiz ? `<p role="status"><span class="badge warn">${WebDil.t('Kayıtlı değil')}</span> ${WebDil.t('Bu ürün için bu parti numarası kayıtlı değil. Numarayı kontrol edin; yine de kaydederseniz parti sonradan gelirse uyarılırsınız.')}</p>` : partiDurumuHtml(r)}
           <div class="form-grid" style="margin-top:12px">
             <div><label for="gc-aciklama">Açıklama</label><input id="gc-aciklama" placeholder="örn. TİTCK duyurusu 2026/14" /></div>
-            <div style="align-self:end"><label><input type="checkbox" id="gc-cek" style="width:auto" ${stokta ? 'checked' : ''} /> Stoktaki ${stokta} kutuyu satıştan çek</label></div>
-            <div style="align-self:end"><button type="button" class="danger" id="gc-kaydet">Geri Çağırmayı Kaydet</button></div>
+            <div class="span-2"><label><input type="checkbox" id="gc-cek" style="width:auto" ${stokta ? 'checked' : ''} /> Stoktaki ${stokta} kutuyu satıştan çek</label></div>
+            <div class="form-actions"><button type="button" class="danger" id="gc-kaydet">Geri Çağırmayı Kaydet</button></div>
           </div>`;
         sonucDiv.querySelector('#gc-kaydet').addEventListener('click', UI.kilitli(async () => {
           try {
@@ -282,7 +297,7 @@
                 <div><label for="imha-yontem">Yöntem</label><select id="imha-yontem" name="yontem">${Object.entries(YONTEMLER).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select></div>
                 <div><label for="imha-tanik">Tanık</label><input id="imha-tanik" name="tanik" placeholder="Ad soyad" /></div>
                 <div><label for="imha-aciklama">Açıklama</label><input id="imha-aciklama" name="aciklama" placeholder="örn. firma tutanak no" /></div>
-                <div style="align-self:end"><button type="submit" class="danger">İmha Kaydı Oluştur</button></div>
+                <div class="form-actions"><button type="submit" class="danger">İmha Kaydı Oluştur</button></div>
               </form>`
             : ''
         }
@@ -337,6 +352,7 @@
       let aktif = sekmeler.some((s) => s.k === sorgu?.get('sekme')) ? sorgu.get('sekme') : 'sicaklik';
       const ciz = async () => {
         container.innerHTML = sekmeCubugu(sekmeler, aktif) + '<div id="kalite-icerik"><div class="empty-state">Yükleniyor...</div></div>';
+        SayfaIsleri.ustEylem?.(container);
         container.querySelectorAll('[data-sekme]').forEach((b) =>
           b.addEventListener('click', () => {
             aktif = b.dataset.sekme;

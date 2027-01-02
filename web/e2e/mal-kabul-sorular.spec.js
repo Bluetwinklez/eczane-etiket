@@ -15,6 +15,7 @@ test('masaüstü: tedarikçisi tanınmayan faturaya bağlarken tedarikçi sorulu
   ekle(db, `INSERT INTO fatura_kalemleri (fatura_id, sira, urun_adi, ilac_id, miktar, birim, birim_fiyat, tutar, kdv_orani, kdv_tutari)
     VALUES (?, 1, 'Soru Deneme', ?, 3, 'KUTU', 100, 300, 10, 30)`, f, urun);
   await page.goto(`${eczam.base}/#mal-kabul?psf=${f}`);
+  await expect(page.locator('#mk-panel')).toBeVisible();
   await page.locator('#ef-bagla').click();
   await page.locator(`[data-gb-bagla="${kabul}"]`).click();
   const soru = page.getByRole('dialog', { name: 'Tedarikçiyi seçin' });
@@ -62,8 +63,14 @@ test('masaüstü 1366: arşivde olmayan e-Faturada tedarikçi sorulur; vazgeçin
   await page.setViewportSize({ width: 1366, height: 768 });
   await girisYap(page.request, eczam);
   await page.goto(`${eczam.base}/#mal-kabul`);
+  await expect(page.locator('#mk-panel')).toBeHidden();
+  await page.locator('[data-form-ac="mk-panel"]').click();
   await page.locator('#mk-efatura').setInputFiles({ name: 'fatura.xml', mimeType: 'application/xml', buffer: Buffer.from(xml) });
   await page.locator('#ef-aktar').click();
+  await expect(page.locator('#mk-fatura')).toHaveValue('ARS2026000000001');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#mk-panel')).toBeHidden();
+  await page.locator('[data-form-ac="mk-panel"]').click();
   await expect(page.locator('#mk-fatura')).toHaveValue('ARS2026000000001');
   await page.locator('#mk-kaydet').click();
   const soru = page.getByRole('dialog', { name: 'Tedarikçiyi seçin' });
@@ -77,6 +84,7 @@ test('masaüstü 1366: arşivde olmayan e-Faturada tedarikçi sorulur; vazgeçin
   await expect(soru.locator('#ts-ad')).toHaveValue('Arşivsiz Sağlık Deposu');
   await soru.getByRole('button', { name: 'Borcu bu tedarikçiye yaz' }).click();
   await expect(page.getByText(/Mal kabul #\d+ kaydedildi/)).toBeVisible();
+  await expect(page.locator('#mk-panel')).toBeHidden();
   expect(db.prepare("SELECT h.tutar, t.firma_adi, t.vergi_no FROM tedarikci_hareketleri h JOIN tedarikciler t ON t.id = h.tedarikci_id WHERE h.belge_no = 'ARS2026000000001'").all().map((x) => ({ ...x })))
     .toEqual([{ tutar: 165, firma_adi: 'Arşivsiz Sağlık Deposu', vergi_no: '7300000077' }]);
   expect(stok(db, urun)).toBe(3);

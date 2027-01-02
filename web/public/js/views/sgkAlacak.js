@@ -73,7 +73,7 @@
             <button type="button" class="secondary" data-aktar>${t("Medula'dan aktar")}</button></div>${tarihUyarisi()}
             ${tablo(['Dönem', 'Fatura', '#Kesilen', '#Kesinti', '#Ödenen', '#Kalan', 'Beklenen gün', 'Durum'], satirlar, { bos: "Henüz SGK faturası yok. Medula'dan aktarın, elle ekleyin ya da kapattığınız SGK döneminden taslak oluşturun." })}
             ${satirlar.length ? `${cikti('alacaklar')}<h3>${t('Alacak yaşı')}</h3>${tablo(['Süre', '#Fatura', '#Tutar'], veri.yaslandirma.map((y) => `<tr><td>${t(y.ad)}</td><td class="num">${y.adet}</td>${num(y.kurus)}</tr>`))}` : ''}
-            <details><summary>${t('Bu ekran nasıl kullanılır?')}</summary><ol>
+            <details class="yardim"><summary>${t('Bu ekran nasıl kullanılır?')}</summary><ol>
               <li>${t("SGK dönemini kapatın ve fatura taslaklarını oluşturun ya da Medula fatura sayfasını aktarın.")}</li>
               <li>${t('Fatura teslim edilince durumunu "Teslim edildi" yapın. Taslak fatura alacak sayılmaz.')}</li>
               <li>${t('Kesinti sayfasını aktarın ya da kesintiyi elle ekleyin. İtiraz edip etmediğinizi işaretleyin.')}</li>
@@ -125,9 +125,9 @@
           const v = await Api.get(`${U}/kesinti-raporu${s ? '?' + s : ''}`);
           if (!gecerli()) return;
           const T = v.toplam;
-          kap.innerHTML = `<form class="form-grid" data-suz>${alan('bas', 'İlk tarih', suz.bas, { tip: 'date' })}${alan('bit', 'Son tarih', suz.bit, { tip: 'date' })}
+          kap.innerHTML = `<form class="toolbar" data-suz>${alan('bas', 'İlk tarih', suz.bas, { tip: 'date' })}${alan('bit', 'Son tarih', suz.bit, { tip: 'date' })}
               ${alan('tur', 'Kesinti türü', suz.tur, { secenekler: [['', 'Hepsi'], ...Object.entries(veri.kesinti_turleri)] })}${alan('grup', 'Grup', suz.grup, { secenekler: [['', 'Hepsi'], ...veri.ayar.gruplar.map((g) => [g.kod, g.ad])] })}
-              <div><button type="submit">${t('Göster')}</button></div></form>
+              <div class="form-actions"><button type="submit">${t('Göster')}</button></div></form>
             <div class="stat-row">${kutu('Kesinti', tl(T.kesinti_kurus))}${kutu('Geri ödenen', tl(T.iade_kurus))}${kutu('Geri ödenmesi beklenen', tl(T.iade_bekleyen_kurus))}${kutu('Net kesinti', tl(T.net_kurus))}</div>
             ${tablo(['Tarih', 'Kesinti', 'Fatura', 'Reçete no', '#Tutar', '#Net', 'İtiraz'], v.satirlar.map((k) => `<tr><td>${UI.tarih(k.tarih)}</td><td><button type="button" class="secondary" data-kesinti="${k.id}">${t(k.tur_adi)}</button>${k.neden ? `<br><small>${UI.esc(k.neden)}</small>` : ''}</td>
               <td>${faturaAdi(k)}</td><td>${k.recete_no ? UI.esc(k.recete_no) : '—'}</td>${num(k.tutar_kurus)}${num(k.etkin_kurus)}<td>${rozet(ITIRAZ[k.durum_kodu])}${k.itiraz_son_gun ? `<br><small>${t('İtiraz için son gün')}: ${UI.tarih(k.itiraz_son_gun)}</small>` : ''}</td></tr>`), { bos: 'Kesinti kaydı yok' })}
@@ -174,7 +174,7 @@
           kap.innerHTML = `<div class="toolbar"><button type="button" data-ode>${t('Ödeme ekle')}</button><button type="button" class="secondary" data-mahsup>${t('Mahsup kaydı')}</button></div>
             ${tablo(['Tarih', 'Yöntem', '#Tutar', 'Faturalar', '#Dağıtılmamış', ''], l.map((o) => `<tr><td>${UI.tarih(o.tarih)}</td><td>${t(YONTEM[o.yontem])}${o.aciklama ? `<br><small>${UI.esc(o.aciklama)}</small>` : ''}</td>${num(o.tutar_kurus)}
               <td>${o.dagitimlar.map((d) => `<button type="button" class="secondary" data-fatura="${d.fatura_id}">${UI.esc(d.donem)} · ${t(veri.ayar.gruplar.find((g) => g.kod === d.grup)?.ad || d.grup)}</button> ${tl(d.tutar_kurus)}${d.kesinti_id ? ` (${t('kesinti geri ödemesi')})` : ''}`).join('<br>') || '—'}</td>${num(o.geri_alindi ? 0 : o.bosta_kurus)}
-              <td>${o.geri_alindi ? rozet(ITIRAZ.geri_alindi) : `${o.bosta_kurus > 0 ? `<button type="button" data-dagit="${o.id}">${t('Dağıt')}</button> ` : ''}<button type="button" class="secondary" data-geri="${o.id}">${t('Geri al')}</button>`}</td></tr>`), { bos: 'SGK ödemesi kaydı yok' })}`;
+              <td>${o.geri_alindi ? rozet(ITIRAZ.geri_alindi) : `${o.bosta_kurus > 0 ? `<button type="button" class="secondary" data-dagit="${o.id}">${t('Dağıt')}</button> ` : ''}<button type="button" class="danger" data-geri="${o.id}">${t('Geri al')}</button>`}</td></tr>`), { bos: 'SGK ödemesi kaydı yok' })}`;
           kap.onclick = (e) => {
             const b = e.target.closest('button');
             if (!b) return;
@@ -332,7 +332,7 @@
           <div class="toolbar">${['taslak', 'teslim'].includes(f.durum) ? `<button type="button" class="secondary" data-is="duzelt">${t('Düzelt')}</button>` : ''}
             ${f.durum === 'taslak' ? `<button type="button" data-is="teslim">${t('Teslim edildi')}</button>` : ''}
             ${izlenen && f.kalan_kurus !== 0 ? `<button type="button" data-is="ode">${t(f.kalan_kurus > 0 ? 'Ödeme ekle' : 'Mahsup et')}</button>` : ''}${izlenen ? `<button type="button" class="secondary" data-is="kesinti">${t('Kesinti ekle')}</button><button type="button" class="secondary" data-is="kapandi">${t('Faturayı kapat')}</button>` : ''}
-            ${f.durum === 'kapandi' ? `<button type="button" class="secondary" data-is="ac">${t('Yeniden aç')}</button>` : ''}${['taslak', 'teslim'].includes(f.durum) ? `<button type="button" class="secondary" data-is="iptal">${t('İptal et')}</button>` : ''}
+            ${f.durum === 'kapandi' ? `<button type="button" class="secondary" data-is="ac">${t('Yeniden aç')}</button>` : ''}${['taslak', 'teslim'].includes(f.durum) ? `<button type="button" class="danger" data-is="iptal">${t('İptal et')}</button>` : ''}
             <button type="button" class="secondary" data-is="recete">${t('Dönemin reçeteleri')}</button><button type="button" class="secondary" data-is="yazdir">${t('Yazdır')}</button></div>
           <h4>${t('Kesintiler')}</h4>${tablo(['Tarih', 'Kesinti', '#Tutar', '#Net', 'İtiraz'], f.kesintiler.filter((k) => !k.ters_kesinti_id).map((k) => `<tr><td>${UI.tarih(k.tarih)}</td><td><button type="button" class="secondary" data-kesinti="${k.id}">${t(k.tur_adi)}</button> ${UI.esc(k.neden || '')}</td>${num(k.tutar_kurus)}${num(k.etkin_kurus)}<td>${rozet(ITIRAZ[k.durum_kodu])}</td></tr>`), { bos: 'Kesinti yok' })}
           <h4>${t('Ödemeler')}</h4>${tablo(['Tarih', 'Yöntem', '#Tutar'], f.odemeler.map((o) => `<tr><td>${UI.tarih(o.tarih)}</td><td>${t(YONTEM[o.yontem])}${o.kesinti_id ? ` · ${t('kesinti geri ödemesi')}` : ''}${o.geri_alindi || o.ters_odeme_id ? ` · ${t('Geri alındı')}` : ''}</td>${num(o.tutar_kurus)}</tr>`), { bos: 'Ödeme yok' })}
@@ -407,7 +407,7 @@
             ${t('Kabul edilen')}: ${tl(k.kabul_kurus)} · ${t('Geri ödenen')}: ${tl(k.iade_kurus)} · ${t('Net kesinti')}: <b>${tl(k.etkin_kurus)}</b></p>
           ${acik ? `<form><h4>${t('İtiraz takibi')}</h4><div class="form-grid">${alan('itiraz', 'Durum', k.itiraz, { secenekler: [['yok', 'İtiraz edilmedi'], ['edildi', 'İtiraz edildi'], ['kabul', 'Kabul edildi'], ['ret', 'Reddedildi']] })}${alan('itiraz_tarihi', 'İtiraz tarihi', k.itiraz_tarihi, { tip: 'date', ek: `max="${UI.bugun()}"` })}
             ${alan('itiraz_sonuc_tarihi', 'Sonuç tarihi', k.itiraz_sonuc_tarihi, { tip: 'date', ek: `max="${UI.bugun()}"` })}${alan('kabul', 'Kabul edilen tutar (TL)', ((k.kabul_kurus || k.tutar_kurus) / 100).toFixed(2), { tip: 'tutar', ek: 'min="0.01"' })}</div>${alan('itiraz_notu', 'İtiraz notu', k.itiraz_notu, { ek: 'maxlength="300"' })}
-            <div class="toolbar">${k.iade_kurus < k.tutar_kurus ? `<button type="button" class="secondary" data-is="iade">${t('Geri ödeme geldi')}</button>` : ''}<button type="button" class="secondary" data-is="geri">${t('Kesintiyi geri al')}</button></div>${dugmeler('İtirazı kaydet')}</form>`
+            <div class="toolbar">${k.iade_kurus < k.tutar_kurus ? `<button type="button" class="secondary" data-is="iade">${t('Geri ödeme geldi')}</button>` : ''}<button type="button" class="danger" data-is="geri">${t('Kesintiyi geri al')}</button></div>${dugmeler('İtirazı kaydet')}</form>`
             : `<div class="modal-actions"><button type="button" class="secondary" data-kapat>${t('Kapat')}</button></div>`}`);
         const form = m.querySelector('form');
         if (form) {

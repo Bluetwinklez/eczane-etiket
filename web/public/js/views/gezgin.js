@@ -12,13 +12,13 @@
           <div>
             <div class="toolbar">
               <input id="gz-ara" class="arama-genis" placeholder="Listelenenler arasında ara…" aria-label="${WebDil.t('Listelenenler arasında ara')}" />
-              <select id="gz-sirala" aria-label="${WebDil.t('Sıralama')}" style="width:auto"><option value="">Ada göre</option><option value="fiyat_artan">Fiyat (artan)</option><option value="fiyat_azalan">Fiyat (azalan)</option><option value="stok">Stok</option></select>
-              <label style="font-weight:400;white-space:nowrap"><input type="checkbox" id="gz-stokta" /> Sadece stokta</label>
+              <select id="gz-sirala" aria-label="${WebDil.t('Sıralama')}"><option value="">Ada göre</option><option value="fiyat_artan">Fiyat (artan)</option><option value="fiyat_azalan">Fiyat (azalan)</option><option value="stok">Stok</option></select>
+              <label><input type="checkbox" id="gz-stokta" /> Sadece stokta</label>
               <span class="badge muted" id="gz-toplam"></span>
             </div>
             <div class="toolbar" id="gz-secim" hidden><span id="gz-secim-sayi"></span><button class="secondary" data-toplu="sepet">Seçilenleri sepete ekle</button><button class="secondary" data-toplu="karsilastir">Seçilenleri karşılaştır</button></div>
-            <div id="gz-urunler" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px"></div>
-            <div id="gz-daha" style="text-align:center;margin-top:14px"></div>
+            <div id="gz-urunler" class="form-grid"></div>
+            <div id="gz-daha" class="form-actions"></div>
           </div>
         </div>`;
 
@@ -39,9 +39,9 @@
             const secili = d.agac.find((a) => a.ana === durum.ana);
             dermaKutusu.innerHTML = `<div class="toolbar">${d.agac
               .map((a) => `<button class="secondary${durum.ana === a.ana ? ' active' : ''}" data-ana="${UI.esc(a.ana)}">${UI.esc(a.ana)} <small>(${a.adet})</small></button>`)
-              .join('')}${durum.ana ? '<button class="secondary" data-ana="">✕ Kategoriyi kaldır</button>' : ''}</div>
-              ${secili ? `<div class="card" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:4px 16px;margin-bottom:12px;background:var(--lime-soft)">${secili.altlar
-                .map((a) => `<div class="satir" data-alt="${UI.esc(a.alt)}" style="cursor:pointer;padding:6px 2px;font-weight:${durum.alt === a.alt ? 800 : 600};text-transform:uppercase;font-size:.85em">${UI.esc(a.alt)} <small style="color:var(--text-muted)">(${a.adet})</small></div>`)
+              .join('')}${durum.ana ? '<button class="secondary" data-ana="">Kategoriyi kaldır</button>' : ''}</div>
+              ${secili ? `<div class="toolbar">${secili.altlar
+                .map((a) => `<button type="button" class="secondary" data-alt="${UI.esc(a.alt)}" aria-pressed="${durum.alt === a.alt}">${UI.esc(a.alt)} <small>(${a.adet})</small></button>`)
                 .join('')}</div>` : ''}
               ${d.siniflanmamis && yazma ? `<p class="form-ipucu">${d.siniflanmamis} dermokozmetik ürünün kategorisi yok. <button class="secondary" id="gz-oto">Ada göre otomatik sınıflandır</button></p>` : ''}`;
           }
@@ -60,16 +60,16 @@
         document.getElementById('gz-urunler').innerHTML = v.urunler.length
           ? v.urunler
               .map(
-                (u) => `<div class="card" style="padding:12px;display:flex;flex-direction:column;gap:6px">
-                  <label style="display:flex;justify-content:space-between;font-weight:400"><small style="color:var(--text-muted)">${UI.esc(u.uretici || '')}</small><input type="checkbox" class="gz-sec" value="${u.id}" aria-label="Seç" /></label>
-                  <b style="min-height:2.6em">${UI.esc(u.ad)}</b>
+                (u) => `<div class="card">
+                  <label class="toolbar"><small style="color:var(--text-muted)">${UI.esc(u.uretici || '')}</small><input type="checkbox" class="gz-sec" value="${u.id}" aria-label="Seç" /></label>
+                  <div><b>${UI.esc(u.ad)}</b></div>
                   <small style="color:var(--text-muted)">${UI.esc(u.barkod || '')}${u.kategori ? ' · ' + UI.esc(u.kategori) : ''}</small>
-                  <div style="display:flex;justify-content:space-between;align-items:center"><span style="font-size:1.15em;font-weight:700">${UI.tl(u.satis_fiyati)}</span>
+                  <div class="toolbar"><b>${UI.tl(u.satis_fiyati)}</b>
                     <span class="badge ${u.stok > 0 ? 'ok' : 'danger'}">${u.stok > 0 ? 'Stok ' + u.stok : 'Stokta yok'}</span></div>
                   <button class="secondary" data-kart="${u.id}">İlaç kartı</button></div>`
               )
               .join('')
-          : '<div class="card empty-state" style="grid-column:1/-1">Bu süzgeçlerle ürün bulunamadı.</div>';
+          : '<div class="span-full empty-state">Bu süzgeçlerle ürün bulunamadı.</div>';
         if (document.getElementById('gz-secim')) document.getElementById('gz-secim').hidden = true;
         document.getElementById('gz-daha').innerHTML = v.toplam > v.urunler.length ? '<button class="secondary" id="gz-daha-btn">Daha fazla göster</button>' : '';
       };

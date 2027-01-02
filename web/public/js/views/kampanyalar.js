@@ -69,7 +69,7 @@
           <div><label>Başlangıç</label><input name="baslangic" type="date" value="${x.baslangic || ''}" /></div>
           <div><label>Bitiş</label><input name="bitis" type="date" value="${x.bitis || ''}" /></div>
         </div>
-        <div><label><input type="checkbox" name="aktif" style="width:auto" ${x.aktif ? 'checked' : ''} /> Aktif</label></div>
+        <div><label><input type="checkbox" name="aktif" ${x.aktif ? 'checked' : ''} /> Aktif</label></div>
         <p class="form-ipucu">Reçeteli ilaçlara kampanya uygulanmaz. Bir üründe birden fazla kampanya geçerliyse en yüksek indirim seçilir.</p>
         <div class="modal-actions">
           <button type="button" class="secondary" data-action="kapat">Vazgeç</button>
@@ -136,17 +136,17 @@
       const yazabilir = yazmaYetkisiVar(ctx);
       container.innerHTML = `
         <div class="toolbar">
-          <p class="form-ipucu" style="margin:0">Aktif kampanyalar POS ekranında sepete otomatik uygulanır.</p>
+          <p class="form-ipucu">Aktif kampanyalar POS ekranında sepete otomatik uygulanır.</p>
           ${yazabilir ? '<div class="sayfa-ustu-eylem"><button id="yeni-kampanya-btn">Yeni kampanya</button></div>' : ''}
         </div>
         <div class="stat-row" id="kampanya-ozet"></div>
-        ${yazabilir ? '<div class="card" id="skt-oneri-kart"></div>' : ''}
         <div class="card">
           <table>
             <thead><tr><th>Kampanya</th><th>Kural</th><th>Hedef</th><th>Tarih</th><th>Durum</th><th class="num">Kullanım</th><th class="num">Verilen İndirim</th><th></th></tr></thead>
             <tbody id="kampanya-tbody"></tbody>
           </table>
         </div>
+        ${yazabilir ? '<div class="card" id="skt-oneri-kart"></div>' : ''}
       `;
 
       const yenile = async () => {
@@ -154,9 +154,9 @@
         const aktifSayi = liste.filter((k) => k.durum === 'aktif').length;
         const toplamIndirim = liste.reduce((t, k) => t + k.toplam_indirim, 0);
         document.getElementById('kampanya-ozet').innerHTML = `
-          <div class="stat-tile c-mint"><div class="label">Aktif Kampanya</div><div class="value">${aktifSayi}</div></div>
-          <div class="stat-tile c-lilac"><div class="label">Planlanan</div><div class="value">${liste.filter((k) => k.durum === 'planlandi').length}</div></div>
-          <div class="stat-tile c-rose"><div class="label">Toplam Verilen İndirim</div><div class="value">${UI.tl(toplamIndirim)}</div></div>
+          <div class="stat-tile"><div class="label">Aktif Kampanya</div><div class="value">${aktifSayi}</div></div>
+          <div class="stat-tile"><div class="label">Planlanan</div><div class="value">${liste.filter((k) => k.durum === 'planlandi').length}</div></div>
+          <div class="stat-tile"><div class="label">Toplam Verilen İndirim</div><div class="value">${UI.tl(toplamIndirim)}</div></div>
         `;
         document.getElementById('kampanya-tbody').innerHTML = liste.length
           ? liste
@@ -225,16 +225,16 @@
                   ${liste
                     .map(
                       (o) => `<tr><td>${UI.esc(o.ad)}</td><td>${UI.tarih(o.skt)}</td><td class="num">${o.kalan_gun} gün</td><td class="num">${o.miktar}</td>
-                        <td class="num"><input type="text" inputmode="decimal" role="spinbutton" data-sayi-alan="1" class="skt-yuzde" data-ilac="${o.ilac_id}" min="1" max="90" value="${o.onerilen_yuzde}" style="width:70px" /> %</td>
-                        <td class="actions-col"><button type="button" data-skt-kampanya="${o.ilac_id}">Kampanya Oluştur</button></td></tr>`
+                        <td class="num"><input type="text" inputmode="decimal" role="spinbutton" data-sayi-alan="1" class="skt-yuzde" data-ilac="${o.ilac_id}" min="1" max="90" value="${o.onerilen_yuzde}" /> %</td>
+                        <td class="actions-col"><button type="button" class="secondary" data-skt-kampanya="${o.ilac_id}">Kampanya Oluştur</button></td></tr>`
                     )
                     .join('')}</tbody></table>
                  <p class="form-ipucu">İndirim, gösterilen SKT’li partilerde ve bu şubede geçerlidir. SKT’den 7 gün önce veya parti stoğu bitince sona erer.</p>`
-              : '<p class="form-ipucu" style="margin:0">Kampanyaya uygun, SKT’sine 7–60 gün kalmış reçetesiz ürün yok.</p>'
+              : '<p class="form-ipucu">Kampanyaya uygun, SKT’sine 7–60 gün kalmış reçetesiz ürün yok.</p>'
           }
           ${offset || devam ? `<div class="toolbar">
-            <button type="button" data-skt-sayfa="${offset - limit}" ${offset ? '' : 'disabled'}>Önceki</button>
-            <button type="button" data-skt-sayfa="${offset + limit}" ${devam ? '' : 'disabled'}>Sonraki</button>
+            <button type="button" class="secondary" data-skt-sayfa="${offset - limit}" ${offset ? '' : 'disabled'}>Önceki</button>
+            <button type="button" class="secondary" data-skt-sayfa="${offset + limit}" ${devam ? '' : 'disabled'}>Sonraki</button>
           </div>` : ''}`;
         kart.querySelectorAll('[data-skt-sayfa]').forEach(btn => {
           btn.addEventListener('click', () => onerileriYukle(Number(btn.dataset.sktSayfa)).catch(err => UI.toast(err.message, 'error')));

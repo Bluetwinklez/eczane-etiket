@@ -25,14 +25,16 @@
     const modal = UI.openModal(`
       <h3>Yeni Sipariş Oluştur</h3>
       <div class="form-grid">
-        <div>
-          <label>Tedarikçi</label>
+        <div class="span-full">
+          <label for="sp-tedarikci">Tedarikçi</label>
           <select id="sp-tedarikci">
             ${tedarikciler.map((t) => `<option value="${t.id}">${UI.esc(t.firma_adi)}</option>`).join('')}
           </select>
         </div>
       </div>
-      <p style="color:var(--text-muted);font-size:13px">Kritik stok altındaki veya son 30 günün satış hızına göre 7 günden önce bitecek ürünler önerildi. Önerilen adet stoğu 30 günlük ihtiyaca tamamlar.</p>
+      <details class="yardim"><summary>Nasıl kullanılır?</summary>
+        <p class="form-ipucu">Kritik stok altındaki veya son 30 günün satış hızına göre 7 günden önce bitecek ürünler önerildi. Önerilen adet stoğu 30 günlük ihtiyaca tamamlar.</p>
+      </details>
       <table>
         <thead><tr><th></th><th>İlaç</th><th class="num">Stok</th><th class="num">30 Gün Satış</th><th class="num">Yeter</th><th class="num">Sipariş Adedi</th></tr></thead>
         <tbody id="sp-oneri-tbody">
@@ -101,7 +103,7 @@
     const toplam = detay.kalemler.reduce((s, k) => s + k.istenen_adet * k.tahmini_birim_fiyat, 0);
 
     const aksiyonlar = [];
-    if (detay.durum === 'beklemede') aksiyonlar.push('<button data-action="gonderildi">Gönderildi Olarak İşaretle</button>');
+    if (detay.durum === 'beklemede') aksiyonlar.push('<button class="secondary" data-action="gonderildi">Gönderildi Olarak İşaretle</button>');
     if (detay.durum === 'beklemede' || detay.durum === 'gonderildi')
       aksiyonlar.push('<button data-action="teslim_alindi">Teslim Alındı (Stoğa Ekle)</button>');
     if (detay.durum === 'kismi_teslim') aksiyonlar.push('<label>Kapatma gerekçesi <select id="sp-kapatma"><option value="">Seçin</option><option value="depo_gonderemedi">Depo gönderemedi</option><option value="iptal">İptal</option></select></label><button class="danger" data-action="kismi-kapat">Açık miktarı kapat</button>');
@@ -109,7 +111,7 @@
 
     const modal = SayfaIsleri.pencereAc(container, `
       <h3 class="modal-genis">Sipariş #${detay.id} — ${DURUM_ROZETI[detay.durum]}</h3>
-      <p style="color:var(--text-muted);font-size:13px">${UI.esc(detay.notlar || '')}</p>
+      <p class="form-ipucu">${UI.esc(detay.notlar || '')}</p>
       <table>
         <thead><tr><th>İlaç</th><th class="num">Adet</th><th class="num">Teslim alınan</th><th class="num">Birim Fiyat</th><th class="num">Tutar</th>${
           teslimAlinabilir ? '<th>Parti No</th><th>SKT</th>' : ''
@@ -234,8 +236,8 @@
         v.gruplar.length
           ? v.gruplar
               .map(
-                (g, gi) => `<div class="card" style="margin:0 0 10px" data-grup="${esc(gi)}">
-              <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><label style="margin:0;flex:1"><input type="checkbox" class="os-grup" data-g="${esc(gi)}" style="width:auto" ${g.tedarikci_id ? 'checked' : ''} /> <b>${UI.esc(g.tedarikci)}</b></label>
+                (g, gi) => `<div data-grup="${esc(gi)}">
+              <div class="toolbar"><label><input type="checkbox" class="os-grup" data-g="${esc(gi)}" style="width:auto" ${g.tedarikci_id ? 'checked' : ''} /> <b>${UI.esc(g.tedarikci)}</b></label>
                 <select class="os-ted" aria-label="Sipariş deposu" data-g="${esc(gi)}" style="width:auto">${tedSecenek(g.tedarikci_id)}</select><b class="os-tutar">${g.tutar == null ? 'Tutar hesaplanmadı' : esc(UI.tl(g.tutar))}</b>
                 <button type="button" class="secondary" data-depo-fiyat ${canliDepolar.has(g.tedarikci_id) ? '' : 'hidden'}>Depodan canlı fiyat/stok sor</button></div>
               <div data-depo-sonuc></div>
@@ -343,28 +345,8 @@
       const KAYNAK = { gecen_yil: 'geçen yıl aynı dönem', takvim: 'sezon takvimi' };
 
       container.innerHTML = `
-        ${
-          oneriler.length
-            ? `<div class="card" style="border-left:4px solid var(--warning)">
-                <h3>${oneriler.length} ürün için sipariş önerisi var</h3>
-                <p style="color:var(--text-muted);font-size:13px;margin:0">Yeni sipariş oluştururken bu ilaçlar otomatik önerilecek.</p>
-              </div>`
-            : ''
-        }
-        <div class="card" id="mev-kart">
-          <h3 style="margin-top:0">Mevsimsel tahmin — önümüzdeki 30 gün</h3>
-          <p class="form-ipucu" style="margin-top:0">${mevsimsel.sezonlar.length ? `Bu dönemin sezonu: <b>${mevsimsel.sezonlar.map(UI.esc).join(', ')}</b>. ` : ''}Son 30 günlük satış, geçen yılın aynı döneminde görülen artışla (yoksa sezon takvimiyle) çarpılır; stoğu yetmeyecek ürünler önerilir.</p>
-          ${mevsimsel.kategoriler.length ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px">${mevsimsel.kategoriler.slice(0, 8).map((k) => `<span class="badge ${k.degisim > 10 ? 'warn' : k.degisim < -10 ? 'muted' : 'ok'}">${UI.esc(k.kategori)} ${k.degisim == null ? 'yeni' : (k.degisim > 0 ? '+' : '') + k.degisim.toLocaleString('tr-TR') + '%'}</span>`).join('')}</div>` : ''}
-          ${
-            mevsimsel.urunler.length
-              ? `<div class="tablo-kaydir" style="max-height:45vh;overflow-y:auto"><table><thead><tr><th></th><th>Ürün</th><th class="num">Stok</th><th class="num">Son 30 gün</th><th class="num">Çarpan</th><th class="num">Tahmin</th><th class="num">Öneri</th><th>Dayanak</th></tr></thead><tbody>
-                ${mevsimsel.urunler.slice(0, 60).map((u) => `<tr><td><input type="checkbox" class="mev-sec" value="${u.id}" ${u.oneri > 0 ? 'checked' : ''} style="width:auto" /></td><td>${UI.esc(u.ad)}${u.sezon ? `<br><small class="form-ipucu">${UI.esc(u.sezon)}</small>` : ''}</td><td class="num">${u.stok}</td><td class="num">${u.son_satis}</td><td class="num">×${u.carpan.toLocaleString('tr-TR')}</td><td class="num">${u.tahmin}</td><td class="num"><b>${u.oneri}</b></td><td><small>${KAYNAK[u.kaynak] || '-'}${u.kaynak === 'gecen_yil' ? ` (${u.gecen_yil_onceki} → ${u.gecen_yil_sonraki})` : ''}</small></td></tr>`).join('')}
-                </tbody></table></div>
-                <div style="margin-top:8px"><button id="mev-siparis">Seçilenlerle sipariş oluştur</button></div>`
-              : '<p class="form-ipucu" style="margin:0">Bu dönem için belirgin bir mevsimsel artış beklenmiyor.</p>'
-          }
-        </div>
         <div class="toolbar">
+          ${oneriler.length ? `<span>${oneriler.length} ürün için sipariş önerisi var</span>` : ''}
           <div class="spacer"></div>
           <button class="secondary" id="oto-siparis-btn">Otomatik sipariş listesi</button>
           <div class="sayfa-ustu-eylem"><button id="yeni-siparis-btn">Yeni sipariş</button></div>
@@ -374,6 +356,20 @@
             <thead><tr><th>Sipariş No</th><th>Tedarikçi</th><th class="num">Kalem Sayısı</th><th>Durum</th><th>Tarih</th><th></th></tr></thead>
             <tbody id="siparis-tbody"></tbody>
           </table>
+        </div>
+        <div class="card" id="mev-kart">
+          <h3>Mevsimsel tahmin — önümüzdeki 30 gün</h3>
+          <p class="form-ipucu">${mevsimsel.sezonlar.length ? `Bu dönemin sezonu: <b>${mevsimsel.sezonlar.map(UI.esc).join(', ')}</b>. ` : ''}</p>
+          <details class="yardim"><summary>Nasıl kullanılır?</summary><p>Son 30 günlük satış, geçen yılın aynı döneminde görülen artışla (yoksa sezon takvimiyle) çarpılır; stoğu yetmeyecek ürünler önerilir.</p></details>
+          ${mevsimsel.kategoriler.length ? `<div class="toolbar">${mevsimsel.kategoriler.slice(0, 8).map((k) => `<span class="badge ${k.degisim > 10 ? 'warn' : k.degisim < -10 ? 'muted' : 'ok'}">${UI.esc(k.kategori)} ${k.degisim == null ? 'yeni' : (k.degisim > 0 ? '+' : '') + k.degisim.toLocaleString('tr-TR') + '%'}</span>`).join('')}</div>` : ''}
+          ${
+            mevsimsel.urunler.length
+              ? `<div class="tablo-kaydir" style="max-height:45vh;overflow-y:auto"><table><thead><tr><th></th><th>Ürün</th><th class="num">Stok</th><th class="num">Son 30 gün</th><th class="num">Çarpan</th><th class="num">Tahmin</th><th class="num">Öneri</th><th>Dayanak</th></tr></thead><tbody>
+                ${mevsimsel.urunler.slice(0, 60).map((u) => `<tr><td><input type="checkbox" class="mev-sec" value="${u.id}" ${u.oneri > 0 ? 'checked' : ''} style="width:auto" /></td><td>${UI.esc(u.ad)}${u.sezon ? `<br><small class="form-ipucu">${UI.esc(u.sezon)}</small>` : ''}</td><td class="num">${u.stok}</td><td class="num">${u.son_satis}</td><td class="num">×${u.carpan.toLocaleString('tr-TR')}</td><td class="num">${u.tahmin}</td><td class="num"><b>${u.oneri}</b></td><td><small>${KAYNAK[u.kaynak] || '-'}${u.kaynak === 'gecen_yil' ? ` (${u.gecen_yil_onceki} → ${u.gecen_yil_sonraki})` : ''}</small></td></tr>`).join('')}
+                </tbody></table></div>
+                <div class="form-actions"><button class="secondary" id="mev-siparis">Seçilenlerle sipariş oluştur</button></div>`
+              : '<p class="form-ipucu" style="margin:0">Bu dönem için belirgin bir mevsimsel artış beklenmiyor.</p>'
+          }
         </div>
       `;
 

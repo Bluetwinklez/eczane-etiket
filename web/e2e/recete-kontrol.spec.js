@@ -24,7 +24,13 @@ test('recete kontrol ekrani uctan uca', async ({ page, eczam }) => {
 
   // Recete: klopidogrel raporsuz → Hatali; parasetamol 3x1 → hata yok
   const f = page.locator('#rk-form');
+  await expect(f).toBeHidden();
+  await page.locator('#rk-yeni').click();
   await f.locator('[name=recete_no]').fill('7XK2P9Q');
+  await page.keyboard.press('Escape');
+  await expect(f).toBeHidden();
+  await page.locator('#rk-yeni').click();
+  await expect(f.locator('[name=recete_no]')).toHaveValue('7XK2P9Q');
   await f.locator('[name=tanilar]').fill('I25');
   await page.locator('#rk-serbest').fill('PLAVIX 75 MG 28 TABLET');
   await page.locator('#rk-ilac-ekle').click();
@@ -35,6 +41,7 @@ test('recete kontrol ekrani uctan uca', async ({ page, eczam }) => {
   await page.locator('.rk-kalem[data-i="1"] [data-alan=kullanim]').fill('3x1');
   await f.getByRole('button', { name: 'Kontrol et ve kaydet' }).click();
 
+  await expect(f).toBeHidden();
   const sonuc = page.locator('#rk-sonuc');
   await expect(sonuc).toBeVisible();
   await expect(sonuc.locator('h3')).toContainText('Hatalı');
@@ -72,7 +79,11 @@ test('recete kontrol ekrani uctan uca', async ({ page, eczam }) => {
   await expect(page.locator('[data-suz="bekleyen"]')).toHaveAttribute('aria-pressed', 'true');
   await page.locator('#rk-liste tr[data-id]').first().click();
   await expect(sonuc).toContainText('henüz ilaç girilmedi');
+  await sonuc.locator('[data-form-ac="rk-panel"]').click();
+  await expect(page.locator('#rk-form-baslik')).toBeVisible();
   await expect(page.locator('#rk-form-baslik')).toContainText('düzenle');
+  await page.keyboard.press('Escape');
+  await expect(f).toBeHidden();
 
   // Toplu kontrol: tumunu sec → secilenleri kontrol et; bekleyenler "ilaci girilmemis" sayilir
   await page.locator('[data-suz=""]').click();

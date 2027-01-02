@@ -44,13 +44,13 @@
 
   // Hediye çekiyle ödenen pay yeniden hediye çeki ya da nakit verilir. Kullanılamayan çekte hazır seçim yoktur.
   function cekSecimiHtml(cek) {
-    const secenek = (deger, metin, secili) => `<label><input type="radio" name="cek_yolu" value="${deger}" style="width:auto"${secili ? ' checked' : ''} required /> ${metin}</label>`;
+    const secenek = (deger, metin, secili) => `<label><input type="radio" name="cek_yolu" value="${deger}"${secili ? ' checked' : ''} required /> ${metin}</label>`;
     const neden = cek.neden && UI.esc(cek.neden === 'iptal'
       ? WebDil.t('{kod} hediye çeki iptal edilmiş.', { kod: cek.kod })
       : WebDil.t('{kod} hediye çekinin süresi {tarih} tarihinde doldu.', { kod: cek.kod, tarih: UI.tarih(cek.son_kullanma) }));
-    return `<fieldset id="cek-secimi" hidden style="margin:12px 0">
+    return `<fieldset id="cek-secimi" hidden>
       <legend>${WebDil.t('Hediye çekiyle ödenen pay nasıl verilsin?')} <b data-cek-tutari></b></legend>
-      ${neden ? `<p role="note" style="margin:0 0 6px;color:var(--danger);font-weight:600">${neden}</p>` : ''}
+      ${neden ? `<p role="note" style="color:var(--danger);font-weight:600">${neden}</p>` : ''}
       ${secenek('cek', neden ? WebDil.t('Yeni hediye çeki (son kullanma tarihi olmaz)') : WebDil.t('Hediye çeki ({kod} çekine geri yüklenir)', { kod: UI.esc(cek.kod) }), !neden)}
       ${secenek('nakit', WebDil.t('Nakit (kasadan ödenir)'), false)}
     </fieldset>`;
@@ -86,7 +86,7 @@
           <td class="num">${UI.tl(Math.max(0, k.satir_iade_tutari - k.iade_edilen_tutar))}</td>
           <td class="num">${
             k.iade_edilebilir_adet > 0
-              ? `<input type="text" inputmode="numeric" role="spinbutton" data-sayi-alan="0" class="iade-adet" data-kalem="${k.id}" min="0" max="${k.iade_edilebilir_adet}" value="0" style="width:80px" />`
+              ? `<input type="text" inputmode="numeric" role="spinbutton" data-sayi-alan="0" class="iade-adet" data-kalem="${k.id}" min="0" max="${k.iade_edilebilir_adet}" value="0" />`
               : '<span class="badge muted">Tamamı iade</span>'
           }</td>
         </tr>`
@@ -94,7 +94,7 @@
       .join('');
 
     const modal = UI.openModal(`
-      <h3 class="modal-genis">İade — Satış #${satis.id}</h3><p><button type="button" class="secondary" data-satis-belgeleri>${WebDil.t('Belgeler')}</button>${satis.iptal_tarihi || satis.iadeler.length ? '' : ` <button type="button" class="secondary" data-satis-iptal>${WebDil.t('Satışı iptal et')}</button>`}</p>
+      <h3 class="modal-genis">İade — Satış #${satis.id}</h3><p><button type="button" class="secondary" data-satis-belgeleri>${WebDil.t('Belgeler')}</button>${satis.iptal_tarihi || satis.iadeler.length ? '' : ` <button type="button" class="danger" data-satis-iptal>${WebDil.t('Satışı iptal et')}</button>`}</p>
       ${satis.iptal_tarihi ? `<p role="status"><span class="badge danger">${WebDil.t('İptal')}</span> ${UI.tarih(satis.iptal_tarihi)} · ${UI.esc(satis.iptal_nedeni || '')}</p>` : ''}
       <p class="form-ipucu">${UI.tarih(satis.tarih)} · ${ODEME_ETIKETI[satis.odeme_tipi] || satis.odeme_tipi}${satis.musteri_adi ? ' · ' + UI.esc(satis.musteri_adi) : ''} · Toplam ${UI.tl(satis.toplam_tutar)}</p>
       <div class="tablo-kaydir">
@@ -105,17 +105,17 @@
       </div>
       ${
         iadeEdilebilir.length
-          ? `<div class="form-grid" style="margin-top:12px">
-              <div><label>İade Nedeni</label><input id="iade-neden" placeholder="örn. Yanlış ürün, hekim değişikliği" /></div>
+          ? `<div class="form-grid">
+              <div class="span-full"><label for="iade-neden">İade Nedeni</label><input id="iade-neden" placeholder="örn. Yanlış ürün, hekim değişikliği" /></div>
             </div>
-            <label><input type="checkbox" id="iade-stoga" style="width:auto" checked /> Ürün sağlam ve ambalajı açılmamış — stoğa geri al</label>
+            <label><input type="checkbox" id="iade-stoga" checked /> Ürün sağlam ve ambalajı açılmamış — stoğa geri al</label>
             ${
               karekodlu
-                ? `<div id="iade-karekod-alani" style="margin-top:10px">
+                ? `<div id="iade-karekod-alani">
                     <label for="iade-karekodlar">Karekodlar (stoğa dönen her karekodlu kutu için bir satır)</label>
                     <textarea id="iade-karekodlar" rows="3" placeholder="Kutunun karekodunu okutun" autocomplete="off" spellcheck="false"></textarea>
                     <p class="form-ipucu">Karekod okutulmazsa kutu sistemde "satılmış" kalır ve yeniden satılamaz.</p>
-                    ${yonetici ? '<label><input type="checkbox" id="iade-karekodsuz" style="width:auto" /> Karekod okunmuyor (yırtık / silik) — okutmadan iade et; iade nedenini yazın</label>' : ''}
+                    ${yonetici ? '<label><input type="checkbox" id="iade-karekodsuz" /> Karekod okunmuyor (yırtık / silik) — okutmadan iade et; iade nedenini yazın</label>' : ''}
                   </div>`
                 : ''
             }
@@ -336,9 +336,9 @@
       container.innerHTML = `
         <div id="iade-kasa-uyari" hidden></div>
         <div class="card">
-          <h3>Fiş Numarası ile İade</h3>
-          <form id="iade-ara-form" class="toolbar" style="margin:0">
-            <input id="iade-satis-no" type="number" min="1" placeholder="Satış / fiş no" style="max-width:220px" required />
+          <form id="iade-ara-form" class="toolbar">
+            <label for="iade-satis-no">Fiş Numarası ile İade</label>
+            <input id="iade-satis-no" type="number" min="1" placeholder="Satış / fiş no" required />
             <button type="submit">İade Başlat</button>
           </form>
         </div>
@@ -373,7 +373,7 @@
                   <td class="num">${UI.tl(s.toplam_tutar)}</td>
                   <td class="actions-col"><button type="button" class="secondary" data-fis-goster="${s.id}">${WebDil.t('Fiş')}</button> ${s.iptal_tarihi
                     ? `<span class="badge danger">${WebDil.t('İptal')}</span> <small>${UI.tarih(s.iptal_tarihi)} · ${UI.esc(s.iptal_eden || '-')} · ${UI.esc(s.iptal_nedeni || '')}</small>`
-                    : `<button class="secondary" data-iade-satis="${s.id}">İade</button> ${bugunMu(s.tarih) ? `<button class="secondary" data-iptal-satis="${s.id}">${WebDil.t('İptal et')}</button>` : ''}`}</td>
+                    : `<button class="secondary" data-iade-satis="${s.id}">İade</button> ${bugunMu(s.tarih) ? `<button class="danger" data-iptal-satis="${s.id}">${WebDil.t('İptal et')}</button>` : ''}`}</td>
                 </tr>`
               )
               .join('')

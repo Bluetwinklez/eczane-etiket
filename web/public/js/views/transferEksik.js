@@ -76,7 +76,7 @@
         ? `<fieldset><legend>${WebDil.t('Kutular (seri no)')}</legend>${e.kutular.map((k) => `<label class="checkbox-label" style="overflow-wrap:anywhere"><input type="checkbox" name="kutu" value="${k.id}" style="width:auto" /> ${UI.esc(k.seri_no)}</label>`).join('')}</fieldset>`
         : `<div><label for="te-adet-${no}">${WebDil.t('Kutu adedi')}</label><input id="te-adet-${no}" name="adet" type="text" inputmode="numeric" role="spinbutton" data-sayi-alan="0" min="1" max="${e.kalan}" value="${e.kalan}" required /></div>`}
       <div><label for="te-neden-${no}">${WebDil.t('Neden (kayıpta zorunlu)')}</label><input id="te-neden-${no}" name="neden" maxlength="300" autocomplete="off" /></div>
-      <div><button type="submit">${WebDil.t('Kaydet')}</button></div>
+      <div class="form-actions"><button class="secondary" type="submit">${WebDil.t('Kaydet')}</button></div>
     </form>`;
   }
 
@@ -128,7 +128,7 @@
   function acikListe(eksikler) {
     if (!eksikler.length) return '';
     const toplam = eksikler.reduce((a, e) => a + e.kalan, 0);
-    return `<section class="card" id="te-acik" style="border-left:4px solid var(--danger)"><h3>${WebDil.t('Çözüm bekleyen eksik kutular')} (${toplam})</h3>
+    return `<section class="card" id="te-acik"><h3 class="badge danger">${WebDil.t('Çözüm bekleyen eksik kutular')} (${toplam})</h3>
       <ul>${eksikler.map((e) => `<li style="overflow-wrap:anywhere;margin-bottom:6px">${UI.esc(e.ilac_adi)} · ${e.kalan} ${WebDil.t('kutu')} · ${partiMetni(e)} · ${UI.esc(e.kaynak_sube)} → ${UI.esc(e.hedef_sube)} · ${UI.tarih(e.tarih)} · ${UI.esc(e.kullanici || '-')}
         <button type="button" class="secondary" data-detay="${e.transfer_id}" aria-label="${UI.esc(WebDil.t('Transfer #{no} eksiğini aç', { no: e.transfer_id }))}">#${e.transfer_id}</button></li>`).join('')}</ul></section>`;
   }

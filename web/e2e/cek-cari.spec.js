@@ -35,7 +35,8 @@ for (const [width, height] of [[390, 844], [1024, 768]]) {
 
     await page.goto(eczam.base + '/#cek-senet');
     const form = page.locator('#cs-form');
-    await page.locator('#cs-yeni > summary').click();
+    await page.locator('[data-form-ac="cs-yeni"]').click();
+    await expect(form).toBeVisible();
     await form.getByLabel('Yön').selectOption('alinan');
     const musteri = form.getByRole('combobox', { name: 'Müşteri ara' });
     await musteri.fill('Çekli');
@@ -46,6 +47,7 @@ for (const [width, height] of [[390, 844], [1024, 768]]) {
     let cevap = yanit(page, '/api/cek-senet');
     await form.getByRole('button', { name: 'Kaydet' }).click();
     expect((await cevap).status()).toBe(201);
+    await expect(form).toBeHidden();
     const satir = page.locator('#cs-tbody tr', { hasText: 'Çekli Deneme' });
     await expect(satir).toContainText('Borcu düşen müşteri: Çekli Deneme');
     expect(await borclar()).toEqual([179.5, 500]);

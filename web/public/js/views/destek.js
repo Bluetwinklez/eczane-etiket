@@ -16,9 +16,9 @@
 
   function surumOgesiHtml(g, baslikEtiketi) {
     return `
-      <li style="padding:10px 12px;border:1px solid var(--border, rgba(128,128,128,0.25));border-radius:8px" data-surum="${UI.esc(g.surum)}">
+      <li data-surum="${UI.esc(g.surum)}">
         <article>
-          <div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-bottom:6px">
+          <div class="kart-bas">
             <${baslikEtiketi} style="margin:0;font-size:${baslikEtiketi === 'h4' ? '1em' : '0.96em'}">Sürüm ${UI.esc(g.surum)}</${baslikEtiketi}>
             <span class="badge ok">v${UI.esc(g.surum)}</span>
           </div>
@@ -30,11 +30,11 @@
   function guncellemelerIcerikHtml(liste) {
     const [sonTeslim, ...oncekiTeslimler] = Array.isArray(liste) ? liste : [];
     if (!sonTeslim) return '<p class="form-ipucu">Sürüm notu bulunamadı.</p>';
-    const sonHtml = `<ol id="ds-son-teslim" style="list-style:none;padding:0;margin:12px 0 0;display:grid;gap:10px">${surumOgesiHtml(sonTeslim, 'h4')}</ol>`;
+    const sonHtml = `<ol id="ds-son-teslim">${surumOgesiHtml(sonTeslim, 'h4')}</ol>`;
     const oncekiHtml = oncekiTeslimler.length
       ? `
         <details><summary id="ds-onceki-baslik" style="margin:14px 0 8px">Önceki sürümler (${oncekiTeslimler.length})</summary>
-        <ol id="ds-onceki-teslimler" aria-labelledby="ds-onceki-baslik" style="list-style:none;padding:0;margin:0;display:grid;gap:10px">
+        <ol id="ds-onceki-teslimler" aria-labelledby="ds-onceki-baslik">
           ${oncekiTeslimler.map((g) => surumOgesiHtml(g, 'h5')).join('')}
         </ol></details>`
       : '';
@@ -43,8 +43,8 @@
 
   function guncellemelerKartiHtml() {
     return `
-      <section class="card" style="margin-top:16px" id="ds-guncellemeler" aria-labelledby="ds-guncellemeler-baslik">
-        <h3 id="ds-guncellemeler-baslik" style="margin-top:0">Uygulama Güncellemeleri</h3>
+      <section class="card" id="ds-guncellemeler" aria-labelledby="ds-guncellemeler-baslik">
+        <h3 id="ds-guncellemeler-baslik">Uygulama Güncellemeleri</h3>
         <p id="ds-calisan-commit" class="form-ipucu" hidden></p>
         <div id="ds-guncelleme-icerik"><span class="form-ipucu">Sürüm notları yükleniyor…</span></div>
       </section>`;
@@ -63,15 +63,15 @@
       const yonetici = ['admin', 'eczaci'].includes(ctx.user.rol);
       container.innerHTML = `
         <div class="card">
-          <h3 style="margin-top:0">Bir sorun mu var?</h3>
+          <h3>Bir sorun mu var?</h3>
           <p class="form-ipucu">Ne yaparken ne olduğunu kısaca yazın, sonra <b>Raporu kopyala</b>'ya basın ve kopyalanan metni destek sohbetine yapıştırın. Rapor; program sürümünü, son hataları ve hangi sayfada olduğunuzu içerir. Şifre ve müşteri bilgisi eklenmez.</p>
           <label for="ds-anlat">Sorunu anlatın</label>
           <textarea id="ds-anlat" rows="4" placeholder="Örn. Satış ekranında karekod okutunca ‘…’ uyarısı çıktı, satış tamamlanmadı."></textarea>
-          <div class="modal-actions"><button id="ds-kopyala">Raporu kopyala</button></div>
+          <div class="form-actions"><button id="ds-kopyala">Raporu kopyala</button></div>
           <textarea id="ds-rapor" rows="12" readonly aria-label="${WebDil.t('Oluşturulan hata raporu')}" style="font-family:monospace;font-size:12px;margin-top:10px"></textarea>
         </div>
         ${guncellemelerKartiHtml()}
-        <div class="card" style="margin-top:16px" id="ds-surum"><span class="form-ipucu">Sürüm bilgisi yükleniyor…</span></div>`;
+        <div class="card" id="ds-surum"><span class="form-ipucu">Sürüm bilgisi yükleniyor…</span></div>`;
 
       const [surum, yenilikler] = await Promise.all([
         Api.get('/api/sistem/surum').catch(() => ({})),
@@ -91,7 +91,7 @@
 
       const d = guncelleme && DURUM_METNI[guncelleme.durum];
       container.querySelector('#ds-surum').innerHTML = `
-        <h3 style="margin-top:0">Program</h3>
+        <h3>Program</h3>
         <table><tbody>
           <tr><td style="color:var(--text-muted);width:34%">Sürüm</td><td>${UI.esc(surum.surum || '-')}${surum.kisa ? ` <span class="badge muted">${UI.esc(surum.kisa)}</span>` : ''}</td></tr>
           <tr><td style="color:var(--text-muted)">Node.js</td><td>${UI.esc(surum.node || '-')} · ${UI.esc(surum.platform || '')}</td></tr>

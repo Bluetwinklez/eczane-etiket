@@ -32,7 +32,7 @@
       if (sira <= sirali[0].toplam) eksik.push(`${sira}-${sirali[0].toplam}`);
       return `<p data-liste><b>${UI.esc(sirali[0].baslik || WebDil.t('Medula sayfası'))}</b> · ${t('{n} sayfa geldi, toplam {toplam} kayıt', { n: l.length, toplam: sirali[0].toplam })}
         ${eksik.length ? `<br><span class="badge warn">${t('Eksik')}</span> ${UI.esc(eksik.join(', '))}` : ` <span class="badge ok">${t('Tamam')}</span>`}
-        <button type="button" data-liste-onizle="${UI.esc(sirali.map((s) => s.id).join(' '))}">${t('Listeyi birlikte önizle')}</button></p>`;
+        <button type="button" class="secondary" data-liste-onizle="${UI.esc(sirali.map((s) => s.id).join(' '))}">${t('Listeyi birlikte önizle')}</button></p>`;
     }).join('');
   }
 
@@ -46,10 +46,10 @@
         <p class="form-ipucu">${t('Medula ekranında fatura, kesinti ya da ek fatura sayfasını açıp "Fatura/ödeme sayfasını Eczam\'a gönder" düğmesine basın. Düğme yoksa Tampermonkey kodunu yeniden kopyalayın. İsterseniz sayfadaki metni yapıştırın ya da kaydettiğiniz dosyayı seçin.')}</p>
         ${es ? eslesmeHtml(es) : ''}
         <div data-gelen>${listelerHtml(gelen)}${gelen.length ? gelen.map((g) => `<p style="overflow-wrap:anywhere"><label style="font-weight:400"><input type="checkbox" data-birlestir="${UI.esc(g.id)}" style="width:auto"> ${UI.tarih(g.tarih)} · ${UI.esc(g.baslik || WebDil.t('Medula sayfası'))}${g.bas ? ` · ${g.bas}-${g.bit}${g.toplam ? ` / ${g.toplam}` : ''}` : ` · ${t('{n} satır', { n: g.satir })}`}${g.elle ? ` · ${t('başlıkları tanınmadı')}` : ''}</label>
-            <button type="button" data-kopru="${UI.esc(g.id)}">${t('Önizle')}</button> <button type="button" class="secondary" data-kaldir="${UI.esc(g.id)}">${t('Listeden kaldır')}</button></p>`).join('') + (gelen.length > 1 ? `<button type="button" data-birlikte disabled>${t('Seçilen sayfaları birlikte önizle')}</button> ` : '') : `<p class="empty-state">${t('Bekleyen Medula sayfası yok. Gönderilen sayfa 8 saat bekler.')}</p>`}
+            <button type="button" class="secondary" data-kopru="${UI.esc(g.id)}">${t('Önizle')}</button> <button type="button" class="danger" data-kaldir="${UI.esc(g.id)}">${t('Listeden kaldır')}</button></p>`).join('') + (gelen.length > 1 ? `<button type="button" class="secondary" data-birlikte disabled>${t('Seçilen sayfaları birlikte önizle')}</button> ` : '') : `<p class="empty-state">${t('Bekleyen Medula sayfası yok. Gönderilen sayfa 8 saat bekler.')}</p>`}
           <button type="button" class="secondary" data-gelen-yenile>${t('Gelenleri yenile')}</button></div>
-        <form data-metin><label for="sgk-metin">${t('Medula sayfasından kopyalanan metin')}</label><textarea id="sgk-metin" rows="4"></textarea><button type="submit">${t('Metni önizle')}</button></form>
-        <form data-dosya><label for="sgk-dosya">${t('Dosya (kaydedilmiş sayfa, PDF, Excel ya da CSV; en çok 6 MB)')}</label><input id="sgk-dosya" type="file" accept=".html,.htm,.pdf,.xls,.xlsx,.csv,.txt" required><button type="submit">${t('Dosyayı önizle')}</button></form>
+        <form data-metin><label for="sgk-metin">${t('Medula sayfasından kopyalanan metin')}</label><textarea id="sgk-metin" rows="4"></textarea><button type="submit" class="secondary">${t('Metni önizle')}</button></form>
+        <form data-dosya><label for="sgk-dosya">${t('Dosya (kaydedilmiş sayfa, PDF, Excel ya da CSV; en çok 6 MB)')}</label><input id="sgk-dosya" type="file" accept=".html,.htm,.pdf,.xls,.xlsx,.csv,.txt" required><button type="submit" class="secondary">${t('Dosyayı önizle')}</button></form>
         ${Views.medulaYardim.rehber('sayfa')}
         <div data-onizleme></div>`;
       const alanEl = kap.querySelector('[data-onizleme]');
@@ -85,7 +85,7 @@
           ${on.uyarilar.length ? `<ul class="form-ipucu" role="alert">${on.uyarilar.map((u) => `<li>${t(u)}</li>`).join('')}</ul>` : ''}
           ${on.kontroller.length ? tablo(['Kontrol', '#Sayfadaki toplam', '#Okunan', 'Sonuç'], on.kontroller.map((k) => `<tr><td>${t(k.ad)}</td><td class="num">${k.adet ? k.beklenen : tl(k.beklenen)}</td><td class="num">${k.adet ? k.hesaplanan : tl(k.hesaplanan)}</td><td><span class="badge ${k.tutuyor ? 'ok' : 'danger'}">${t(k.tutuyor ? 'Tutuyor' : 'Tutmuyor')}</span></td></tr>`)) : ''}
           ${on.sutunlar.length ? `<details ${on.sutunlar.some((c) => !c.alan && !c.gizli) ? 'open' : ''}><summary>${t('Sütun eşlemesi')}${on.hatirlandi ? ` · ${t('önceki seçiminiz kullanıldı')}` : ''}</summary>
-            ${on.hatirlandi ? `<p><button type="button" class="secondary" data-esleme-sil>${t('Hatırlanan seçimi sıfırla')}</button></p>` : ''}
+            ${on.hatirlandi ? `<p><button type="button" class="danger" data-esleme-sil>${t('Hatırlanan seçimi sıfırla')}</button></p>` : ''}
             ${tablo(['Medula başlığı', 'Örnek satırlar', 'Eczam alanı'], on.sutunlar.map((c) => `<tr><td>${UI.esc(c.baslik)}${c.sorun ? `<br><small>${UI.esc(c.sorun)}</small>` : ''}</td><td>${(c.ornekler || [c.ornek]).map(UI.esc).join('<br>')}</td><td>${c.gizli ? t('Okunmadı') : `<select data-sutun="${c.i}" aria-label="${t('Eczam alanı')}: ${UI.esc(c.baslik)}"><option value="">${t('Kullanma')}</option>${on.alan_secenekleri.map((a) => `<option value="${a.kod}" ${a.kod === c.alan ? 'selected' : ''}>${t(a.ad)}</option>`).join('')}</select>`}</td></tr>`))}</details>` : ''}
           ${on.satirlar.length ? `<p><label><input type="checkbox" data-hepsi> ${t('Yazılabilen satırların hepsini seç')}</label></p>
             ${tablo(['Seç', 'Durum', ...alanlar.map((a) => (PARA.has(a) ? '#' : '') + (on.alan_adlari[a] || a)), 'Açıklama'], on.satirlar.slice(0, GOSTERILEN).map((s) => {

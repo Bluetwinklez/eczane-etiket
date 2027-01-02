@@ -30,6 +30,7 @@ test.describe('fatura listesinin ilk çizim kontrastı', () => {
           await expect(page.locator('html')).toHaveAttribute('data-renk', 'mavi');
           expect(await page.locator('html').getAttribute('data-tasarim')).toBe(tasarim === 'cam' ? 'cam' : null);
           expect(await page.locator('html').getAttribute('data-theme')).toBe(sema === 'dark' ? 'dark' : null);
+          await expect(page.locator('#content > #fa-govde')).toHaveCSS('animation-name', 'none');
           // Süre beklemek yerine giriş animasyonunu ilk/ara/son karelerde örnekle.
           for (const oran of [0, 0.25, 0.5, 0.75, 1]) {
             const opakliklar = await kart.evaluate((el, oran) => {

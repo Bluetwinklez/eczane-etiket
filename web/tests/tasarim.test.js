@@ -56,7 +56,7 @@ test('v15 metin, düğme ve rozetleri gündüz ve gece en az 4,5 kontrast verir'
   const ciftler = [
     ['text', 'bg'], ['text', 'surface'], ['text', 'surface-2'],
     ['text', 'zebra'], ['text', 'row-hover'], ['text-2', 'bg'],
-    ['muted', 'bg'], ['muted', 'surface'], ['muted', 'surface-2'], ['muted', 'table-head'],
+    ['muted', 'bg'], ['muted', 'accent-soft'], ['muted', 'surface'], ['muted', 'surface-2'], ['muted', 'table-head'],
     ['accent-fg', 'bg'], ['accent-fg', 'surface-2'],
     ['btn-fg', 'accent'], ['btn-fg', 'accent-hover'],
     ['btn-fg', 'danger-btn'], ['btn-fg', 'danger-btn-hover'],
@@ -66,6 +66,11 @@ test('v15 metin, düğme ve rozetleri gündüz ve gece en az 4,5 kontrast verir'
     ['purple-fg', 'purple-bg'], ['orange-fg', 'orange-bg']
   ];
   for (const [tema, palet] of Object.entries({ gunduz, gece })) {
+    const kenar = parlaklik(renk(palet['--ez-field-border']));
+    for (const zemin of ['surface', 'surface-2', 'bg']) {
+      const yuzey = parlaklik(renk(palet['--ez-' + zemin]));
+      assert.ok((Math.max(kenar, yuzey) + 0.05) / (Math.min(kenar, yuzey) + 0.05) >= 3, tema + ' alan kenarı / ' + zemin);
+    }
     for (const [yazi, zemin] of ciftler) {
       // Saydam rozetler ana zemin, kart ve ikincil yüzeyde de kullanılabilir.
       for (const yuzey of ['bg', 'surface', 'surface-2']) {
@@ -125,7 +130,7 @@ test('Chrome: eski parçalar gündüz ve gece v15 renklerini alır, hafif kip ef
     '<div class="p-promo"><p class="promo-alt">Günün satış hedefi</p></div>' +
     '<span class="avatar buyuk" style="background:var(--ez-avatar-4)">AB</span>' +
     '<span class="islem-ikon" style="background:var(--ez-avatar-4)">CD</span></section>' +
-    '<div class="gorunum-cubugu"><div>Görünüm</div></div><div class="card"><table><tr><th>Başlık</th></tr></table>' +
+    '<div class="gorunum-cubugu"><div>Görünüm</div></div><div class="card"><table><thead><tr><th>Başlık</th></tr></thead></table>' +
     '<label for="alan">Ad</label><input id="alan"><button class="danger">Sil</button>' +
     '<button id="birincil">Kaydet</button><button class="secondary">Vazgeç</button></div>' +
     '<div class="gst-zemin"><i></i></div><div class="hs-perde"><div class="modal">Pencere</div></div>' +
@@ -167,15 +172,17 @@ test('Chrome: eski parçalar gündüz ve gece v15 renklerini alır, hafif kip ef
     assert.equal(await stil('.gorunum-cubugu div', 'border-top-width'), '0px');
   });
   assert.equal(await stil('body', 'background-color'), 'rgb(244, 246, 250)');
-  // Sayfa içinde kart yerine ince çizgiyle ayrılan düz bölüm (calisma-masasi.css)
-  assert.equal(await stil('.card', 'border-radius'), '0px');
+  assert.equal(await stil('.card', 'border-radius'), '8px');
   assert.equal(await stil('.card', 'border-top-width'), '1px');
   assert.equal(await stil('.card', 'border-top-style'), 'solid');
-  assert.equal(await stil('.card', 'border-left-width'), '0px');
-  assert.equal(await stil('.card', 'background-color'), 'rgba(0, 0, 0, 0)');
+  assert.equal(await stil('.card', 'border-left-width'), '1px');
+  assert.equal(await stil('.card', 'background-color'), 'rgb(255, 255, 255)');
   assert.equal(await stil('.card', 'box-shadow'), 'none');
-  assert.equal(await stil('th', 'background-color'), 'rgb(248, 250, 252)');
-  assert.equal(await stil('#alan', 'background-color'), 'rgb(238, 241, 246)');
+  assert.equal(await stil('th', 'background-color'), 'rgb(238, 241, 246)');
+  assert.equal(await stil('#alan', 'background-color'), 'rgb(255, 255, 255)');
+  assert.equal(await stil('#alan', 'border-color'), 'rgb(120, 134, 155)');
+  assert.equal(await stil('#alan', 'border-radius'), '6px');
+  assert.equal(await stil('#alan', 'height'), '38px');
   assert.equal(await stil('#birincil', 'background-color'), 'rgb(29, 78, 216)');
   assert.equal(await stil('button.danger', 'background-color'), 'rgb(185, 28, 28)');
   assert.equal(await stil('.toast.error', 'color'), 'rgb(255, 255, 255)');
@@ -209,7 +216,10 @@ test('Chrome: eski parçalar gündüz ve gece v15 renklerini alır, hafif kip ef
   assert.equal(await sayfa.locator('html').getAttribute('data-tasarim'), null);
   assert.equal(await stil('body', 'background-color'), 'rgb(0, 0, 0)');
   assert.equal(await stil('.modal', 'background-color'), 'rgb(10, 12, 16)');
-  assert.equal(await stil('th', 'background-color'), 'rgb(16, 19, 26)');
+  assert.equal(await stil('th', 'background-color'), 'rgb(18, 21, 29)');
+  assert.equal(await stil('.card', 'background-color'), 'rgb(10, 12, 16)');
+  assert.equal(await stil('#alan', 'background-color'), 'rgb(10, 12, 16)');
+  assert.equal(await stil('#alan', 'border-color'), 'rgb(117, 132, 155)');
   assert.equal(await stil('.baglanti-bandi', 'background-color'), 'rgb(185, 28, 28)');
   await t.test('gece ve gündüz üst menü ve Diğer listesi okunur', async () => {
     await kisayollarOkunur();
@@ -293,6 +303,9 @@ test('CSS ve görünüm dosyalarında sabit renkler tasarım değişkenlerine ba
 
   const ilacTespit = oku('js/views/ilacTespit.js');
   assert.doesNotMatch(ilacTespit, /var\(--ink\)/i);
-  assert.match(ilacTespit, /var\(--ez-accent\)/);
+  assert.match(ilacTespit, /data-renk="[^"]+" aria-pressed="\$\{renkler\.includes\(r\)\}"/);
+  assert.match(ilacTespit, /data-sekil="[^"]+" aria-pressed="\$\{sekil === s\}"/);
+  const masa = oku('css/calisma-masasi.css');
+  assert.match(masa, /button\[aria-pressed="true"\]:not\([^{]+\{[^}]*border-color: var\(--ez-accent-fg\)[^}]*background: var\(--ez-accent-soft\)[^}]*color: var\(--ez-accent-fg\)/);
   assert.match(ilacTespit, /RENK_KODU\[r\] \|\| '#ccc'/);
 });

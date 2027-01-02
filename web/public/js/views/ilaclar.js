@@ -10,8 +10,8 @@
   ];
 
   function stokKartlari(ozet) {
-    const kart = (baslik, alan, ton, alt = '') => `<article class="operasyon-kpi" data-ton="${ton}">
-      <h3>${baslik}</h3><strong>${ozet ? ozet[alan].toLocaleString('tr-TR') : '—'}</strong>${alt ? `<small>${alt}</small>` : ''}
+    const kart = (baslik, alan, ton, alt = '') => `<article class="stat-tile operasyon-kpi" data-ton="${ton}">
+      <h3 class="label">${baslik}</h3><strong class="value">${ozet ? ozet[alan].toLocaleString('tr-TR') : '—'}</strong>${alt ? `<small>${alt}</small>` : ''}
     </article>`;
     return [
       kart('Toplam Ürün Çeşidi', 'toplam', 'mavi', ozet ? `${ozet.kutu.toLocaleString('tr-TR')} kutu${ozet.stok_degeri === undefined ? '' : ` · Alış değeri ${UI.tl(ozet.stok_degeri)}`}` : ''),
@@ -488,9 +488,9 @@
       let stokFiltre = STOK_FILTRELERI.some(([deger]) => deger === ilkFiltre) ? ilkFiltre : '';
       let mevcutListe = [];
       container.innerHTML = `
-        <section id="stok-ozet-kartlari" class="operasyon-kpiler" aria-label="Stok özeti">${stokKartlari(null)}</section>
+        <section id="stok-ozet-kartlari" class="stat-row operasyon-kpiler" aria-label="Stok özeti">${stokKartlari(null)}</section>
         <section class="card stok-filtreler" aria-label="Stok filtreleri">
-          <div class="stok-filtre-satiri">
+          <div class="toolbar">
             <input id="ilac-ara" type="search" aria-label="Stok içinde ara" placeholder="Ürün, barkod, etken madde veya raf ara…" />
             <select id="stok-kategori" aria-label="Kategori"><option value="">Tüm kategoriler</option></select>
             <select id="stok-raf" aria-label="Raf"><option value="">Tüm raflar</option></select>

@@ -27,19 +27,26 @@
 
       container.innerHTML = `
         <div class="card">
+          <h3>Bildirim Geçmişi</h3>
+          <table>
+            <thead><tr><th>Tarih</th><th>Müşteri</th><th>Kanal</th><th>Mesaj</th><th>Durum</th></tr></thead>
+            <tbody id="bildirim-tbody"></tbody>
+          </table>
+        </div>
+        <section class="card">
           <h3>Toplu Mesaj</h3>
           <p class="form-ipucu">Yalnızca müşteri kartında <b>ticari ileti onayı (İYS)</b> işaretli olan ve telefonu/e-postası kayıtlı müşterilere gönderilir. Mesajda {ad} ve {adsoyad} kullanılabilir.</p>
           <form id="toplu-form" class="form-grid">
             <div><label for="toplu-segment">Alıcı Grubu</label><select id="toplu-segment" name="segment">${segmentler.map((s) => `<option value="${s.kod}">${UI.esc(WebDil.t(s.ad))}</option>`).join('')}</select></div>
             <div><label for="toplu-kanal">Kanal</label><select id="toplu-kanal" name="kanal"><option value="sms">SMS</option><option value="email">E-posta</option></select></div>
-            <div style="grid-column:1/-1"><label for="toplu-mesaj">Mesaj <span class="form-ipucu" id="toplu-sayac"></span></label><textarea id="toplu-mesaj" name="mesaj" rows="3" placeholder="Merhaba {ad}, dermokozmetik ürünlerde %15 indirim başladı!"></textarea></div>
-            <div><button type="button" class="secondary" id="toplu-onizle">Önizle</button> <button type="submit" id="toplu-gonder" disabled>Gönder</button></div>
+            <div class="span-2"><label for="toplu-mesaj">Mesaj <span class="form-ipucu" id="toplu-sayac"></span></label><textarea id="toplu-mesaj" name="mesaj" rows="2" placeholder="Merhaba {ad}, dermokozmetik ürünlerde %15 indirim başladı!"></textarea></div>
+            <div class="form-actions"><button type="button" class="secondary" id="toplu-onizle">Önizle</button> <button type="submit" class="secondary" id="toplu-gonder" disabled>Gönder</button></div>
           </form>
           <div id="toplu-sonuc"></div>
-        </div>
-        <div class="card">
+        </section>
+        <section class="card">
           <h3>Müşteriye Hatırlatma Gönder</h3>
-          <p style="color:var(--text-muted);font-size:13px">
+          <p class="form-ipucu">
             E-posta gönderimi sunucuda SMTP ayarı (SMTP_HOST/SMTP_USER/SMTP_PASS) tanımlıysa gerçekleşir;
             aksi halde ve SMS kanalında mesaj "simüle" olarak kayda geçer.
           </p>
@@ -56,18 +63,11 @@
                   <option value="sms">SMS</option>
                 </select>
               </div>
+              <div class="span-2"><label for="bildirim-mesaj">Mesaj</label><textarea id="bildirim-mesaj" name="mesaj" rows="2" required placeholder="örn. İlacınız hazır, eczaneden teslim alabilirsiniz."></textarea></div>
+              <div class="form-actions"><button type="submit">Gönder</button></div>
             </div>
-            <div><label for="bildirim-mesaj">Mesaj</label><textarea id="bildirim-mesaj" name="mesaj" rows="2" required placeholder="örn. İlacınız hazır, eczaneden teslim alabilirsiniz."></textarea></div>
-            <button type="submit">Gönder</button>
           </form>
-        </div>
-        <div class="card">
-          <h3>Bildirim Geçmişi</h3>
-          <table>
-            <thead><tr><th>Tarih</th><th>Müşteri</th><th>Kanal</th><th>Mesaj</th><th>Durum</th></tr></thead>
-            <tbody id="bildirim-tbody"></tbody>
-          </table>
-        </div>
+        </section>
       `;
 
       window.UrunSecici.kur(container);

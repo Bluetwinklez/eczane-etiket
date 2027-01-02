@@ -46,13 +46,13 @@
     return `
       <div class="toolbar">
         <button id="nobet-onceki" class="secondary">← Önceki Ay</button>
-        <h3 style="margin:0">${ayAdi(suankiAy)}</h3>
+        <h3>${ayAdi(suankiAy)}</h3>
         <button id="nobet-sonraki" class="secondary">Sonraki Ay →</button>
         <div class="spacer"></div>
-        <a href="/api/nobetler/export?ay=${suankiAy}" download="nobetci-listesi-${suankiAy}.csv"><button type="button" class="secondary">Excel'e Aktar (CSV)</button></a>
+        <a class="dugme secondary" href="/api/nobetler/export?ay=${suankiAy}" download="nobetci-listesi-${suankiAy}.csv">Excel'e Aktar (CSV)</a>
       </div>
       <div class="card">
-        ${yazmaYetkisiVar(ctx) ? '<p style="color:var(--text-muted);font-size:13px;margin-top:0">Bir güne tıklayarak nöbetçi eczane olarak işaretleyin/kaldırın.</p>' : ''}
+        ${yazmaYetkisiVar(ctx) ? '<p class="form-ipucu">Bir güne tıklayarak nöbetçi eczane olarak işaretleyin/kaldırın.</p>' : ''}
         <div class="nobet-haftabaslik">
           <div>Pzt</div><div>Sal</div><div>Çar</div><div>Per</div><div>Cum</div><div>Cmt</div><div>Paz</div>
         </div>

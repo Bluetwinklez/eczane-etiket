@@ -85,13 +85,13 @@
           <div><label for="gider-tarih">Tarih</label><input id="gider-tarih" name="tarih" type="date" required value="${UI.esc(x.tarih || UI.bugun())}" ${faturayaBagli ? 'disabled' : ''} /></div>
         </div>
         ${faturayaBagli ? '' : `
-          <div class="form-grid" style="margin-top:8px">
+          <div class="form-grid">
             <div><label for="gider-vkn">Belge VKN (isteğe bağlı)</label><input id="gider-vkn" name="belge_vkn" inputmode="numeric" maxlength="11" placeholder="10-11 haneli VKN" /></div>
             <div><label for="gider-belge-no">Belge no (isteğe bağlı)</label><input id="gider-belge-no" name="belge_no" maxlength="60" placeholder="Tekrar kaydı önlemek için" /></div>
           </div>`}
         <div><label for="gider-aciklama">Açıklama</label><input id="gider-aciklama" name="aciklama" maxlength="500" value="${UI.esc(x.aciklama || '')}" /></div>
-        ${kasadanSorulur ? `<div style="margin-top:8px">
-          <label><input type="checkbox" name="kasadan" style="width:auto" aria-describedby="gider-kasadan-not" ${x.kasadan ? 'checked' : ''} /> Kasadan ödendi</label>
+        ${kasadanSorulur ? `<div>
+          <label><input type="checkbox" name="kasadan" aria-describedby="gider-kasadan-not" ${x.kasadan ? 'checked' : ''} /> Kasadan ödendi</label>
           <p class="form-ipucu" id="gider-kasadan-not">İşaretliyse aynı tutarda kasa çıkışı da yazılır. Bu ödemeyi Kasa Kapanışı sayfasında elle çıkış olarak girdiyseniz işaretlemeyin; yoksa para kasadan iki kez düşer. Tarihi bugün olmayan gider kasaya yazılmaz.</p>
         </div>` : ''}
         <div class="modal-actions">
@@ -165,18 +165,18 @@
     if (!ozet) return '';
     const riskler = ozet.cifte_sayim_riski || [];
     const riskHtml = riskler.length
-      ? `<div class="card" id="gider-cifte-risk" style="margin-bottom:12px;border-left:4px solid var(--danger)">
+      ? `<div class="card" id="gider-cifte-risk" role="alert">
           <b>Çifte sayım riski (${riskler.length})</b>
-          <p class="form-ipucu" style="margin:4px 0 0">Aşağıdaki gider kayıtlarına bağlı faturalar mal alışı türünde görünüyor; hem alışta hem giderde sayılmaması için kontrol edin:
+          <p class="form-ipucu">Aşağıdaki gider kayıtlarına bağlı faturalar mal alışı türünde görünüyor; hem alışta hem giderde sayılmaması için kontrol edin:
           ${riskler.map((r) => `<a href="#faturalar?fatura=${Number(r.fatura_id)}">Fatura ${UI.esc(r.fatura_no || '#' + r.fatura_id)}</a>`).join(', ')}</p>
         </div>`
       : '';
     const katlar = ozet.kategoriler || [];
     if (!katlar.length) return riskHtml;
     const artisSayisi = katlar.filter((k) => k.olagan_disi).length;
-    return `${riskHtml}<details class="card" id="gider-kiyas-kart" style="margin-bottom:12px" ${artisSayisi ? 'open' : ''}>
+    return `${riskHtml}<details class="card" id="gider-kiyas-kart" ${artisSayisi ? 'open' : ''}>
       <summary><b>Aylık kategori karşılaştırması (${UI.esc(ozet.ay)})</b>${artisSayisi ? ` · <span class="badge danger">${artisSayisi} olağan dışı artış</span>` : ''}</summary>
-      <div class="table-wrap" style="margin-top:8px">
+      <div class="table-wrap">
         <table class="ek-tablo">
           <thead><tr><th>Kategori</th><th class="num">Bu ay</th><th class="num">Önceki 3 ay ort.</th><th class="num">Değişim</th><th>Durum</th></tr></thead>
           <tbody>${katlar.map((k) => `<tr>
@@ -200,7 +200,7 @@
         /* varsayilan kategori listesi kullanilir */
       }
       container.innerHTML = `
-        <div class="toolbar" id="gider-suzgec" style="align-items:flex-end">
+        <div class="toolbar" id="gider-suzgec">
           <div><label for="gider-baslangic">Başlangıç</label><input id="gider-baslangic" type="date" value="${UI.bugun().slice(0, 8)}01" /></div>
           <div><label for="gider-bitis">Bitiş</label><input id="gider-bitis" type="date" value="${UI.bugun()}" /></div>
           <button id="gider-filtrele" class="secondary">Filtrele</button>

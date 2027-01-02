@@ -9,13 +9,13 @@
       return `<div class="card form-ipucu">SGK SUT listeleri yüklü değil. <a href="#sut">SUT / ICD-10</a> sayfasından SGK'nın güncel SUT dosyasını yükleyin; ödeme listesi, kamu iskontosu, muafiyet ve rapor şartları burada görünür.</div>`;
     }
     const a = d.ek4a;
-    let html = `<h4 style="margin:0 0 6px">SGK ödeme listesi (EK-4/A)</h4>`;
+    let html = `<h4>SGK ödeme listesi (EK-4/A)</h4>`;
     if (!d.durum.ek4a) html += '<p class="form-ipucu">EK-4/A listesi yüklenmemiş.</p>';
     else if (!a) html += `<div class="card"><span class="badge warn">Listede yok</span> Bu barkod EK-4/A'da bulunamadı; SGK bedelini ödemez (elden satış). Barkod değişmiş olabilir, kontrol edin.</div>`;
     else {
       const isk = d.iskonto;
       html += `<table><tbody>
-        <tr><th style="width:200px">Durum</th><td>${a.aktif ? '<span class="badge ok">Ödenir</span>' : `<span class="badge danger">Pasif</span> ${a.pasif_tarihi ? UI.esc(UI.tarih(a.pasif_tarihi)) : ''}`} ${a.durum ? `· ${UI.esc(a.durum)}` : ''}</td></tr>
+        <tr><th>Durum</th><td>${a.aktif ? '<span class="badge ok">Ödenir</span>' : `<span class="badge danger">Pasif</span> ${a.pasif_tarihi ? UI.esc(UI.tarih(a.pasif_tarihi)) : ''}`} ${a.durum ? `· ${UI.esc(a.durum)}` : ''}</td></tr>
         <tr><th>Kamu no</th><td>${UI.esc(a.kamu_no || '-')}</td></tr>
         <tr><th>Eşdeğer grubu</th><td>${UI.esc(a.esdeger_grup || '-')}${a.referans_grup ? ` · Terapötik referans: ${UI.esc(a.referans_grup)}` : ''}</td></tr>
         ${a.giris_tarihi ? `<tr><th>Listeye giriş</th><td>${UI.tarih(a.giris_tarihi)}</td></tr>` : ''}
@@ -30,14 +30,14 @@
         ${a.eczaci_iskonto ? `<tr><th>Eczacı iskontosu</th><td>${UI.esc(a.eczaci_iskonto)}</td></tr>` : ''}
       </tbody></table>`;
       if (d.esdegerler.length) {
-        html += `<details style="margin-top:8px"><summary>Aynı eşdeğer gruptaki ${d.esdegerler.length} ürün</summary>
+        html += `<details><summary>Aynı eşdeğer gruptaki ${d.esdegerler.length} ürün</summary>
           <table><thead><tr><th>Ürün</th><th>Durum</th><th class="num">Stok</th><th></th></tr></thead><tbody>
           ${d.esdegerler.map((e) => `<tr><td>${UI.esc(e.ad)}</td><td>${e.pasif_tarihi ? '<span class="badge danger">Pasif</span>' : UI.esc(e.durum || '')}</td><td class="num">${e.ilac_id ? e.stok : '<span class="form-ipucu">katalogda yok</span>'}</td><td>${e.ilac_id ? `<button class="secondary" data-kart="${e.ilac_id}">Kart</button>` : ''}</td></tr>`).join('')}
           </tbody></table></details>`;
       }
     }
 
-    html += `<h4 style="margin:16px 0 6px">Katılım payından muafiyet (EK-4/D)</h4>`;
+    html += `<h4>Katılım payından muafiyet (EK-4/D)</h4>`;
     if (!d.durum.ek4d_grup) html += '<p class="form-ipucu">EK-4/D listesi yüklenmemiş.</p>';
     else if (!d.muafiyet.length) html += `<p class="form-ipucu">Etken madde${d.ilac.atc_kodu ? ' / ATC sınıfı' : ''} EK-4/D'de bulunamadı. ${d.ilac.etken_madde ? '' : 'Ürünün etken maddesi girilmemiş.'}</p>`;
     else {
@@ -55,37 +55,37 @@
     }
 
     if (d.ek4e.length) {
-      html += `<h4 style="margin:16px 0 6px">Reçeteleme kuralı (EK-4/E)</h4>
-        <table><tbody>${d.ek4e.map((k) => `<tr><td style="width:40%">${UI.esc(k.baslik)}<br><small class="form-ipucu">${UI.esc(k.grup || '')}</small></td><td><b>${UI.esc(k.metin)}</b></td></tr>`).join('')}</tbody></table>
-        ${d.ek4e_aciklama ? `<details style="margin-top:6px"><summary>Kısaltmaların açıklaması (KY, UH-P, EHU, A-72…)</summary><div style="white-space:pre-wrap;font-size:.9em">${UI.esc(d.ek4e_aciklama)}</div></details>` : ''}`;
+      html += `<h4>Reçeteleme kuralı (EK-4/E)</h4>
+        <table><tbody>${d.ek4e.map((k) => `<tr><td>${UI.esc(k.baslik)}<br><small class="form-ipucu">${UI.esc(k.grup || '')}</small></td><td><b>${UI.esc(k.metin)}</b></td></tr>`).join('')}</tbody></table>
+        ${d.ek4e_aciklama ? `<details><summary>Kısaltmaların açıklaması (KY, UH-P, EHU, A-72…)</summary><div style="white-space:pre-wrap;font-size:.9em">${UI.esc(d.ek4e_aciklama)}</div></details>` : ''}`;
     }
     if (d.ek4f.length) {
-      html += `<h4 style="margin:16px 0 6px">Sağlık raporu ile verilebilir (EK-4/F)</h4>
-        ${d.ek4f.map((k) => `<div class="card" style="white-space:pre-wrap;margin-bottom:6px">${UI.esc(k.metin)}</div>`).join('')}`;
+      html += `<h4>Sağlık raporu ile verilebilir (EK-4/F)</h4>
+        ${d.ek4f.map((k) => `<div style="white-space:pre-wrap">${UI.esc(k.metin)}</div>`).join('')}`;
     }
-    html += `<p class="form-ipucu" style="margin-top:12px">Kaynak: SGK SUT EK-4 listeleri${d.durum.liste_tarihi ? ` (${UI.tarih(d.durum.liste_tarihi)})` : ''}. Otomatik eşleştirme yardımcıdır; kesin karar için güncel SUT ve Medula esastır.</p>`;
+    html += `<p class="form-ipucu">Kaynak: SGK SUT EK-4 listeleri${d.durum.liste_tarihi ? ` (${UI.tarih(d.durum.liste_tarihi)})` : ''}. Otomatik eşleştirme yardımcıdır; kesin karar için güncel SUT ve Medula esastır.</p>`;
     return html;
   }
 
   function grupHtml(g) {
     const eslesen = new Set((g.icd_eslesen || []).map((x) => x.kod));
-    return `<div class="card" style="margin-bottom:12px">
-      <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap">
-        <h3 style="margin:0">${g.kod ? `<span style="color:var(--text-muted)">${UI.esc(g.kod)}</span> ` : ''}${UI.esc(g.baslik)}</h3>
+    return `<div class="card">
+      <div class="toolbar">
+        <h3>${g.kod ? `<span style="color:var(--text-muted)">${UI.esc(g.kod)}</span> ` : ''}${UI.esc(g.baslik)}</h3>
         <small class="form-ipucu">${UI.esc(g.ana || '')}</small>
       </div>
-      <div style="margin:8px 0;display:flex;flex-wrap:wrap;gap:4px">
+      <div class="toolbar">
         ${g.icd.map((i) => `<span class="badge ${eslesen.has(i.kod) ? 'ok' : 'muted'}" title="${UI.esc(i.ad || '')}">${UI.esc(i.kod)}</span>`).join('')}
         ${g.icd_sayisi > g.icd.length ? `<span class="form-ipucu">+${g.icd_sayisi - g.icd.length} kod</span>` : ''}
       </div>
-      ${g.icd_eslesen && g.icd_eslesen.length ? `<p style="margin:0 0 8px"><b>${UI.esc(g.icd_eslesen.map((x) => `${x.kod} ${x.ad || ''}`).join(' · '))}</b></p>` : ''}
-      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px">
+      ${g.icd_eslesen && g.icd_eslesen.length ? `<p><b>${UI.esc(g.icd_eslesen.map((x) => `${x.kod} ${x.ad || ''}`).join(' · '))}</b></p>` : ''}
+      <div>
         <div>
-          <h4 style="margin:0 0 6px">Muaf ilaçlar ${g.ortak_not ? `<small class="form-ipucu">(${UI.esc(g.ortak_not)})</small>` : ''}</h4>
-          ${g.ilaclar.length ? `<ul style="margin:0;padding-left:18px">${g.ilaclar.map((m) => `<li>${UI.esc(m.ad)}${m.endikasyon ? ' <span class="badge warn" title="(*) Endikasyon uyumu aranır">*</span>' : ''}${m.kosul ? `<br><small class="form-ipucu">${UI.esc(m.kosul)}</small>` : ''}</li>`).join('')}</ul>` : '<p class="form-ipucu">Madde ayrıştırılamadı; resmi listeye bakın.</p>'}
+          <h4>Muaf ilaçlar ${g.ortak_not ? `<small class="form-ipucu">(${UI.esc(g.ortak_not)})</small>` : ''}</h4>
+          ${g.ilaclar.length ? `<ul>${g.ilaclar.map((m) => `<li>${UI.esc(m.ad)}${m.endikasyon ? ' <span class="badge warn" title="(*) Endikasyon uyumu aranır">*</span>' : ''}${m.kosul ? `<br><small class="form-ipucu">${UI.esc(m.kosul)}</small>` : ''}</li>`).join('')}</ul>` : '<p class="form-ipucu">Madde ayrıştırılamadı; resmi listeye bakın.</p>'}
         </div>
         <div>
-          <h4 style="margin:0 0 6px">Kataloğunuzdaki uygun ürünler</h4>
+          <h4>Kataloğunuzdaki uygun ürünler</h4>
           ${
             g.katalog.length
               ? `<table><thead><tr><th>Ürün</th><th>Madde</th><th class="num">Stok</th></tr></thead><tbody>
@@ -102,13 +102,13 @@
     async render(container, ctx) {
       const yazma = ['admin', 'eczaci'].includes(ctx.user.rol);
       container.innerHTML = `
-        <div class="card" id="sut-durum" style="margin-bottom:14px"></div>
-        <div class="card" style="margin-bottom:14px">
-          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-            <input id="sut-ara" placeholder="ICD-10 kodu (I10, E11.9, J45) veya hastalık adı (hipertansiyon, astım…)" style="flex:1 1 320px" />
+        <div class="card" id="sut-durum"></div>
+        <div class="card">
+          <div class="toolbar">
+            <input id="sut-ara" class="arama-genis" placeholder="ICD-10 kodu (I10, E11.9, J45) veya hastalık adı (hipertansiyon, astım…)" />
             <button id="sut-ara-btn">Ara</button>
           </div>
-          <p class="form-ipucu" style="margin:8px 0 0">Tanı kodunu yazın: hangi ilaçların katılım payından muaf olduğu ve stoğunuzdaki uygun ürünler listelenir. Ana kod yazılmışsa alt kodlar dahildir (EK-4/D Not 3).</p>
+          <details class="yardim"><summary>Nasıl kullanılır?</summary><p class="form-ipucu">Tanı kodunu yazın: hangi ilaçların katılım payından muaf olduğu ve stoğunuzdaki uygun ürünler listelenir. Ana kod yazılmışsa alt kodlar dahildir (EK-4/D Not 3).</p></details>
         </div>
         <div id="sut-sonuc"></div>`;
 

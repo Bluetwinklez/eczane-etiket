@@ -52,6 +52,7 @@ function appOrtami(depo = new Map()) {
       altCiz(katKey) {
         altSekmeSatiriniCiz(katKey);
       },
+      altSekmeTasmaAyarla,
       sabitAnahtari,
       ustMenuRozetGuncelle,
       menuIcinRolUygunMu,
@@ -72,7 +73,7 @@ function appOrtami(depo = new Map()) {
     WebDil: { t: (metin) => metin },
     Ikon: { svg: () => '' }
   });
-  return { api, katNav, nav, tamGovde, sayacElemanlari };
+  return { api, byId, katNav, nav, tamGovde, sayacElemanlari };
 }
 
 test('her NAV sayfası KATEGORILER içinde tam olarak bir kez ve plan sırasıyla yer alır', () => {
@@ -200,4 +201,39 @@ test('yeni üst sekme etiketlerinin İngilizce karşılığı web-dil.js dosyas�
   for (const anahtar of ['Ana Sayfa', 'Satış', 'Stok', 'Alış', 'Hastalar', 'Para', 'Yönetim', 'Kategoriler', 'Sayfa sekmeleri', 'Sayfa ara…', 'Eşleşen sayfa yok', 'Diğer sayfalar']) {
     assert.ok(dil.includes(`"${anahtar}":`), `${anahtar} web-dil.js içinde olmalı`);
   }
+});
+
+test('taşma etkin sekmeyi görünür tutar, genişleyince sırayı ve sekiz sınırını korur', () => {
+  const { api, byId, nav } = appOrtami();
+  const menu = { children: [] };
+  const diger = { querySelector: () => menu };
+  byId['nav-diger'] = diger;
+  let etkin = 10;
+  const linkler = Array.from({ length: 11 }, (_, i) => ({
+    i, parentElement: nav,
+    classList: { contains: (ad) => ad === 'active' && i === etkin, add() {}, remove() {} }
+  }));
+  nav.hidden = false;
+  nav.children = [...linkler, diger];
+  for (const hedef of [menu, nav]) {
+    hedef.insertBefore = (el, once) => {
+      const eski = el.parentElement.children;
+      eski.splice(eski.indexOf(el), 1);
+      hedef.children.splice(once ? hedef.children.indexOf(once) : hedef.children.length, 0, el);
+      el.parentElement = hedef;
+    };
+  }
+  Object.defineProperty(menu, 'firstElementChild', { get: () => menu.children[0] });
+  Object.defineProperty(nav, 'scrollWidth', { get: () => nav.children.length - Number(diger.hidden) });
+  const denetle = (genislik, gorunen, tasan) => {
+    nav.clientWidth = genislik;
+    api.altSekmeTasmaAyarla();
+    assert.deepEqual(nav.children.slice(0, -1).map((el) => el.i), gorunen);
+    assert.deepEqual(menu.children.map((el) => el.i), tasan);
+  };
+  denetle(20, [0, 1, 2, 3, 4, 5, 6, 10], [7, 8, 9]);
+  etkin = 8;
+  denetle(4, [0, 1, 8], [2, 3, 4, 5, 6, 7, 9, 10]);
+  etkin = 0;
+  denetle(20, [0, 1, 2, 3, 4, 5, 6, 7], [8, 9, 10]);
 });

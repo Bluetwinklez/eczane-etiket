@@ -1,3 +1,4 @@
+/* global SayfaIsleri */
 (function () {
   const DURUM = {
     yolda: '<span class="badge warn">Yolda</span>',
@@ -17,7 +18,7 @@
             const ilac = k.ilac;
             return `<tr><td>${UI.esc(ilac.ad)}</td><td class="num">${ilac.stok}</td>
               <td class="num"><input type="text" inputmode="numeric" role="spinbutton" data-sayi-alan="0" min="1" max="${ilac.stok}" value="${k.adet}" data-idx="${idx}" class="tr-adet" aria-label="${UI.esc(ilac.ad)} ${WebDil.t('gönderilecek adet')}" style="width:80px" /></td>
-              <td><button type="button" class="secondary" data-cikar="${idx}">Sil</button></td></tr>`;
+              <td><button type="button" class="danger" data-cikar="${idx}">Sil</button></td></tr>`;
           })
           .join('')
       : '<tr><td colspan="4" class="empty-state">Ürün eklenmedi</td></tr>';
@@ -136,9 +137,10 @@
       const gelen = liste.filter((t) => t.durum === 'yolda' && t.hedef_sube_id === ctx.user.sube_id);
 
       container.innerHTML = `
+        ${hedefler.length ? `<div class="sayfa-ustu-eylem"><button type="button" data-form-ac="tr-panel">Yeni transfer</button></div>` : '<p class="empty-state">Transfer için en az iki şube olmalı.</p>'}
         ${
           gelen.length
-            ? `<div class="card" style="border-left:4px solid var(--warning)"><h3>Teslim bekleyen ${gelen.length} transfer var</h3>
+            ? `<div class="card"><h3>Teslim bekleyen ${gelen.length} transfer var</h3>
                 ${gelen.map((t) => `<button class="secondary" data-detay="${t.id}">#${t.id} · ${UI.esc(t.kaynak_sube)} · ${t.toplam_adet} adet</button>`).join(' ')}</div>`
             : ''
         }
@@ -148,24 +150,6 @@
             <button type="button" class="secondary" data-transfer-oneri>Önerileri göster</button></div>
           <div data-transfer-oneri-sonuc></div>
         </section>` : ''}
-        <div class="card">
-          <h3>Yeni Transfer (bu şubeden gönder)</h3>
-          ${
-            hedefler.length
-              ? `<div class="form-grid">
-                  <div><label for="tr-hedef">Alıcı Şube</label><select id="tr-hedef">${hedefler.map((s) => `<option value="${s.id}">${UI.esc(s.ad)}</option>`).join('')}</select></div>
-                  <div><label for="tr-ilac-ara">Ürün</label>${window.UrunSecici.html({ id: 'tr-ilac', filtre: 'stokta' })}</div>
-                  <div><label>&nbsp;</label><button type="button" class="secondary" id="tr-ekle">+ Ekle</button></div>
-                </div>
-                <table style="margin-top:10px"><thead><tr><th>Ürün</th><th class="num">Stok</th><th class="num">Gönderilecek</th><th></th></tr></thead><tbody id="tr-kalemler"></tbody></table>
-                <div><label for="tr-aciklama">Açıklama</label><input id="tr-aciklama" placeholder="örn. Merkez depodan takviye" /></div>
-                <div><label for="tr-karekodlar">${WebDil.t('Kutu karekodları (isteğe bağlı, her satıra bir kutu)')}</label><textarea id="tr-karekodlar" rows="3" aria-describedby="tr-karekod-ipucu"></textarea>
-                  <p class="form-ipucu" id="tr-karekod-ipucu">${WebDil.t('Okutursanız ürünün bütün kutularını okutun: alıcı da okutarak teslim alır, gelmeyen kutu seri numarasıyla bilinir.')}</p></div>
-                <button id="tr-gonder" style="margin-top:10px">Transferi Gönder</button>
-                <p class="form-ipucu">Gönderilen ürünler SKT'si en yakın partilerden düşer; alıcı şubeye aynı parti no ve SKT ile girer.</p>`
-              : '<p class="empty-state">Transfer için en az iki şube olmalı.</p>'
-          }
-        </div>
         <div class="card">
           <h3>Transferler</h3>
           <table>
@@ -183,7 +167,27 @@
             }</tbody>
           </table>
         </div>
+        ${hedefler.length ? `<section class="form-panel genis" id="tr-panel" data-baslik="Yeni Transfer (bu şubeden gönder)" hidden>
+          <div class="form-grid">
+            <div><label for="tr-hedef">Alıcı Şube</label><select id="tr-hedef">${hedefler.map((s) => `<option value="${s.id}">${UI.esc(s.ad)}</option>`).join('')}</select></div>
+            <div class="span-2"><label for="tr-ilac-ara">Ürün</label>${window.UrunSecici.html({ id: 'tr-ilac', filtre: 'stokta' })}</div>
+            <div class="form-actions"><button type="button" class="secondary" id="tr-ekle">+ Ekle</button></div>
+          </div>
+          <table><thead><tr><th>Ürün</th><th class="num">Stok</th><th class="num">Gönderilecek</th><th></th></tr></thead><tbody id="tr-kalemler"></tbody></table>
+          <div><label for="tr-aciklama">Açıklama</label><input id="tr-aciklama" placeholder="örn. Merkez depodan takviye" /></div>
+          <div><label for="tr-karekodlar">${WebDil.t('Kutu karekodları (isteğe bağlı, her satıra bir kutu)')}</label><textarea id="tr-karekodlar" rows="3" aria-describedby="tr-karekod-ipucu"></textarea>
+            <p class="form-ipucu" id="tr-karekod-ipucu">${WebDil.t('Okutursanız ürünün bütün kutularını okutun: alıcı da okutarak teslim alır, gelmeyen kutu seri numarasıyla bilinir.')}</p></div>
+          <div class="form-actions"><button id="tr-gonder">Transferi Gönder</button></div>
+          <p class="form-ipucu">Gönderilen ürünler SKT'si en yakın partilerden düşer; alıcı şubeye aynı parti no ve SKT ile girer.</p>
+        </section>` : ''}
       `;
+      const ustMenu = SayfaIsleri.ustEylem?.(container) || container;
+      const yeni = ustMenu.querySelector('[data-form-ac="tr-panel"]');
+      const panel = container.querySelector('#tr-panel');
+      if (panel) {
+        panel.addEventListener('form-panel:acildi', () => yeni?.classList.add('secondary'));
+        panel.addEventListener('form-panel:kapandi', () => yeni?.classList.remove('secondary'));
+      }
 
       const yenile = () => view.render(container, ctx);
       const oneriler = container.querySelector('#tr-oneriler');
@@ -234,6 +238,7 @@
             if (!(await UI.onay(`${err.message}. Miadı geçmiş kutular da gönderilsin mi?`))) return;
             t = await Api.post('/api/transferler', { ...govde, miadi_gecmis_dahil: true });
           }
+          window.FormPanel?.kapat(container.querySelector('#tr-gonder'));
           UI.toast(`Transfer #${t.id} gönderildi`, 'success');
           yenile();
         } catch (err) {

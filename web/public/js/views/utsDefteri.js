@@ -5,19 +5,38 @@
       let durum = 'bekliyor';
       container.innerHTML = `
         <div class="card">
-          <div class="kart-bas"><h3>ÜTS bildirim defteri</h3><span class="form-ipucu" id="uts-ozet"></span></div>
+          <div class="kart-bas">
+            <h3>ÜTS bildirim defteri</h3>
+            <span class="form-ipucu" id="uts-ozet"></span>
+          </div>
           <p class="form-ipucu">Ürün tipi "Medikal Ürün" olan ürünlerin satışları burada listelenir. Program ÜTS'ye kendisi bağlanmaz: listeyi CSV olarak alın, ÜTS'de "tüketiciye verme" bildirimini yapın, sonra satırı lot/seri numarasıyla "bildirildi" olarak işaretleyin. Bildirim gerektirmeyen ürünler için "Gerekmez" seçin. İade edilen adet listeden düşer.</p>
-          <div class="form-grid">
+          <div class="toolbar">
             <div><label for="uts-bas">Başlangıç</label><input id="uts-bas" type="date" /></div>
             <div><label for="uts-bit">Bitiş</label><input id="uts-bit" type="date" /></div>
-            <div style="align-self:end;display:flex;gap:6px"><button type="button" class="secondary" id="uts-filtre">Göster</button><a class="dugme" id="uts-csv" href="/api/uts/csv" download>CSV indir</a></div>
+            <div id="uts-sekmeler">
+              <button type="button" class="secondary" data-durum="bekliyor">Bekleyen</button>
+              <button type="button" class="secondary" data-durum="bildirildi">Bildirilen</button>
+              <button type="button" class="secondary" data-durum="gerekmez">Gerekmez</button>
+            </div>
+            <button type="button" class="secondary" id="uts-filtre">Göster</button>
+            <a class="dugme secondary" id="uts-csv" href="/api/uts/csv" download>CSV indir</a>
           </div>
-          <div id="uts-sekmeler" style="display:flex;gap:6px;margin:10px 0 8px">
-            <button type="button" class="secondary" data-durum="bekliyor">Bekleyen</button>
-            <button type="button" class="secondary" data-durum="bildirildi">Bildirilen</button>
-            <button type="button" class="secondary" data-durum="gerekmez">Gerekmez</button>
+          <div class="tablo-kaydir">
+            <table>
+              <thead>
+                <tr>
+                  <th>Tarih</th>
+                  <th>Ürün</th>
+                  <th>Barkod</th>
+                  <th class="num">Adet</th>
+                  <th>Alıcı</th>
+                  <th>Lot / Seri</th>
+                  <th>İşlem</th>
+                </tr>
+              </thead>
+              <tbody id="uts-liste"></tbody>
+            </table>
           </div>
-          <div class="tablo-kaydir"><table><thead><tr><th>Tarih</th><th>Ürün</th><th>Barkod</th><th class="num">Adet</th><th>Alıcı</th><th>Lot / Seri</th><th></th></tr></thead><tbody id="uts-liste"></tbody></table></div>
         </div>`;
 
       let satirlar = [];
@@ -27,7 +46,11 @@
         return `durum=${durum}&bas=${encodeURIComponent(bas)}&bit=${encodeURIComponent(bit)}`;
       };
       const yukle = async () => {
-        container.querySelectorAll('#uts-sekmeler [data-durum]').forEach((b) => b.classList.toggle('active', b.dataset.durum === durum));
+        container.querySelectorAll('#uts-sekmeler [data-durum]').forEach((b) => {
+          const secili = b.dataset.durum === durum;
+          b.classList.toggle('active', secili);
+          b.setAttribute('aria-pressed', String(secili));
+        });
         container.querySelector('#uts-csv').href = `/api/uts/csv?${sorgu()}`;
         const d = await Api.get(`/api/uts?${sorgu()}`);
         satirlar = d.satirlar;
@@ -36,13 +59,15 @@
           ? satirlar
               .map(
                 (r) => `<tr>
-                  <td>${UI.tarih(r.gun)}<div class="form-ipucu">Satış #${r.satis_id}</div></td><td>${UI.esc(r.ilac_adi)}</td><td>${UI.esc(r.barkod || '-')}</td>
+                  <td>${UI.tarih(r.gun)}<div class="form-ipucu">Satış #${r.satis_id}</div></td>
+                  <td>${UI.esc(r.ilac_adi)}</td>
+                  <td>${UI.esc(r.barkod || '-')}</td>
                   <td class="num">${r.net_adet}${r.net_adet !== r.adet ? ` <span class="form-ipucu">/ ${r.adet}</span>` : ''}</td>
                   <td>${UI.esc(r.musteri || '-')}${r.tc ? `<div class="form-ipucu">${UI.esc(r.tc)}</div>` : ''}</td>
                   <td>${UI.esc([r.lot, r.seri].filter(Boolean).join(' / ') || '-')}${r.uts_no ? `<div class="form-ipucu">ÜTS ${UI.esc(r.uts_no)}</div>` : ''}</td>
-                  <td style="white-space:nowrap">${
+                  <td>${
                     r.durum === 'bekliyor'
-                      ? `<button type="button" data-isaret="${r.kalem_id}">Bildirildi</button> <button type="button" class="secondary" data-gerekmez="${r.kalem_id}">Gerekmez</button>`
+                      ? `<button type="button" class="secondary" data-isaret="${r.kalem_id}">Bildirildi</button> <button type="button" class="secondary" data-gerekmez="${r.kalem_id}">Gerekmez</button>`
                       : `<button type="button" class="secondary" data-geri="${r.kalem_id}">Geri al</button>`
                   }</td>
                 </tr>`
@@ -58,7 +83,10 @@
             <div><label for="uts-seri">Seri no</label><input id="uts-seri" name="seri" maxlength="40" value="${UI.esc(r.seri || '')}" /></div>
             <div><label for="uts-no">ÜTS bildirim no (isteğe bağlı)</label><input id="uts-no" name="uts_no" maxlength="60" /></div>
             <div><label for="uts-not">Not</label><input id="uts-not" name="notlar" maxlength="200" /></div>
-            <div class="modal-actions" style="grid-column:1/-1"><button type="button" class="secondary" data-action="kapat">Vazgeç</button><button type="submit">Bildirildi olarak kaydet</button></div>
+            <div class="modal-actions span-full">
+              <button type="button" class="secondary" data-action="kapat">Vazgeç</button>
+              <button type="submit">Bildirildi olarak kaydet</button>
+            </div>
           </form>`);
         m.querySelector('[data-action=kapat]').onclick = () => UI.closeModal(m);
         m.querySelector('form').onsubmit = UI.kilitli(async (e) => {

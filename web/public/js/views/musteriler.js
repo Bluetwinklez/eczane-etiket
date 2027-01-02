@@ -225,13 +225,13 @@
     }
     if (!r.toplam) return;
     kutu.hidden = false;
-    kutu.innerHTML = `<h4 style="margin:16px 0 4px">${WebDil.t('Eski programdan alınan satışlar')}</h4>
+    kutu.innerHTML = `<h4>${WebDil.t('Eski programdan alınan satışlar')}</h4>
       <p class="form-ipucu">${WebDil.t('Yalnız bilgi içindir; bakiyeye, ciroya ve raporlara girmez.')} ${UI.esc(WebDil.t('{n} satır · sayfa {s} / {t}', { n: r.toplam.toLocaleString('tr-TR'), s: r.sayfa, t: r.sayfa_sayisi }))}</p>
       <div class="tablo-kaydir" role="region" tabindex="0" aria-label="${UI.esc(WebDil.t('Eski programdan alınan satışlar'))}"><table>
         <thead><tr><th>${WebDil.t('Tarih')}</th><th>${WebDil.t('Ürün')}</th><th class="num">${WebDil.t('Adet')}</th><th class="num">${WebDil.t('Tutar')}</th><th>${WebDil.t('Ödeme')}</th><th>${WebDil.t('Fiş no')}</th></tr></thead>
         <tbody>${r.satirlar.map((s) => `<tr><td>${UI.tarih(s.tarih)}</td><td>${UI.esc(s.ilac_adi || s.urun_adi || s.barkod)}</td><td class="num">${s.adet}</td><td class="num">${s.tutar_kurus === null ? '—' : UI.tl(s.tutar_kurus / 100)}</td><td>${UI.esc(s.odeme_tipi || '—')}</td><td>${UI.esc(s.fis_no || '—')}</td></tr>`).join('')}</tbody>
       </table></div>
-      ${r.sayfa_sayisi > 1 ? `<div class="toolbar" style="margin-top:6px"><button type="button" class="secondary" data-eski-sayfa="${r.sayfa - 1}" ${r.sayfa <= 1 ? 'disabled' : ''}>${WebDil.t('Önceki')}</button><button type="button" class="secondary" data-eski-sayfa="${r.sayfa + 1}" ${r.sayfa >= r.sayfa_sayisi ? 'disabled' : ''}>${WebDil.t('Sonraki')}</button></div>` : ''}`;
+      ${r.sayfa_sayisi > 1 ? `<div class="toolbar"><button type="button" class="secondary" data-eski-sayfa="${r.sayfa - 1}" ${r.sayfa <= 1 ? 'disabled' : ''}>${WebDil.t('Önceki')}</button><button type="button" class="secondary" data-eski-sayfa="${r.sayfa + 1}" ${r.sayfa >= r.sayfa_sayisi ? 'disabled' : ''}>${WebDil.t('Sonraki')}</button></div>` : ''}`;
     kutu.querySelectorAll('[data-eski-sayfa]').forEach((b) => b.addEventListener('click', UI.kilitli(() => eskiSatislariGoster(kutu, id, Number(b.dataset.eskiSayfa)))));
   }
 
@@ -259,13 +259,13 @@
         ${g.limit == null ? '' : ' · ' + WebDil.t('Limit') + ' ' + UI.tl(g.limit)}</p>
         <ul>${g.uyeler.map((u) => `<li>${UI.esc(u.ad_soyad)} · ${UI.tl(u.bakiye)}
           <button type="button" class="secondary" data-uye-cikar="${u.id}">${WebDil.t('Üyeliği kaldır')}</button></li>`).join('')}</ul>
-        <form data-ara><label>${WebDil.t('Üye ara')}<input name="q" minlength="2" required></label><button>${WebDil.t('Ara')}</button></form>
+        <form data-ara><label>${WebDil.t('Üye ara')}<input name="q" minlength="2" required></label><button class="secondary">${WebDil.t('Ara')}</button></form>
         <div data-uyeler></div>
         <div data-kasa-uyari hidden></div>
         ${g.bakiye > 0 ? `<form data-tahsilat class="form-grid">
           <label>${WebDil.t('Tutar')}<input type="text" inputmode="decimal" data-sayi-alan="2" name="tutar" min=".01" max="${g.bakiye}" step=".01" required></label>
           <label>${WebDil.t('Ödeme tipi')}<select name="odeme_tipi"><option value="nakit">${WebDil.t('Nakit')}</option><option value="kredi_karti">${WebDil.t('Kredi kartı')}</option><option value="havale">${WebDil.t('Havale/EFT')}</option></select></label>
-          <button type="submit">${WebDil.t('Ortak hesaptan tahsil et')}</button></form>
+          <button class="secondary" type="submit">${WebDil.t('Ortak hesaptan tahsil et')}</button></form>
           <p class="form-ipucu">${WebDil.t('Yanlış tahsilatı Veresiye Defteri’nde üyelerden birinin hesabından geri alın; bütün üyelerdeki payı birlikte geri alınır.')}</p>` : ''}`;
       if (g.bakiye > 0) UI.kasaUyarisiYukle?.(detay.querySelector('[data-kasa-uyari]'));
       detay.querySelector('[data-ara]').addEventListener('submit', UI.kilitli(async (e) => {
@@ -329,7 +329,7 @@
       const SAYFA_BOYUTU = 100;
       container.innerHTML = `
         <div class="toolbar">
-          <input id="musteri-ara" placeholder="Müşteri ara..." style="max-width:320px" />
+          <input id="musteri-ara" placeholder="Müşteri ara..." />
           <select id="musteri-sirala" aria-label="Müşteri sıralaması">
             <option value="ad">Ad (A–Z)</option><option value="ad_ters">Ad (Z–A)</option><option value="puan">Puana göre</option>
           </select>
@@ -342,10 +342,7 @@
           </div></details>
           <button id="yeni-musteri-btn">Yeni müşteri</button>
           </div>
-        </div>
-        <div class="musteri-ust">
-          <div class="card" id="segment-kart"></div>
-          <div class="card" id="dogum-kart"></div>
+          <div id="segment-kart"></div>
         </div>
         <div class="card">
           <table class="musteri-tablo mobil-dar">
@@ -357,6 +354,7 @@
             <button class="secondary" type="button" id="musteri-sonraki" disabled>Daha fazla göster</button>
           </div>
         </div>
+          <div class="card" id="dogum-kart"></div>
       `;
       const arama = container.querySelector('#musteri-ara');
       const sonraki = container.querySelector('#musteri-sonraki');
@@ -370,12 +368,12 @@
       let segmentOzeti = {};
       const segmentleriCiz = () => {
         container.querySelector('#segment-kart').innerHTML = `
-          <div class="kart-bas"><h3>Müşteri Segmentleri</h3>${segmentFiltre ? '<button type="button" class="secondary" data-segment="">Filtreyi kaldır</button>' : ''}</div>
-          <div class="segment-cipler">${Object.entries(segmentOzeti)
+          <div class="segment-cipler"><span class="form-ipucu">Müşteri Segmentleri</span>${segmentFiltre ? '<button type="button" class="secondary" data-segment="">Filtreyi kaldır</button>' : ''}
+          ${Object.entries(segmentOzeti)
             .filter(([, v]) => v.sayi > 0)
-            .map(([k, v]) => `<button type="button" class="segment-cip ${segmentFiltre === k ? 'aktif' : ''}" data-segment="${k}"><span class="badge ${SEGMENT_RENK[k]}">${v.sayi}</span> ${v.ad}</button>`)
+            .map(([k, v]) => `<button type="button" class="secondary segment-cip ${segmentFiltre === k ? 'aktif' : ''}" data-segment="${k}"><span class="badge ${SEGMENT_RENK[k]}">${v.sayi}</span> ${v.ad}</button>`)
             .join('')}</div>
-          <p class="form-ipucu" style="margin-bottom:0">Sadık: son 45 günde alışveriş ve 6 ayda 4+ alım · Kaybedilmek üzere: 45-120 gündür gelmeyen · Kayıp: 120+ gün.</p>`;
+          <details class="yardim"><summary>Nasıl kullanılır?</summary><p class="form-ipucu">Sadık: son 45 günde alışveriş ve 6 ayda 4+ alım · Kaybedilmek üzere: 45-120 gündür gelmeyen · Kayıp: 120+ gün.</p></details>`;
       };
       const segmentleriYukle = async () => {
         const { ozet } = await Api.kisaSureli('/api/musteriler/segmentler?ozet=1');
@@ -394,7 +392,7 @@
                       ${m.ileti_izni && m.telefon ? `<button type="button" class="secondary" data-kutla="${m.id}">Kutla (SMS)</button>` : '<small class="form-ipucu">ileti izni yok</small>'}</li>`
                   )
                   .join('')}</ul>`
-              : '<p class="form-ipucu" style="margin:0">Önümüzdeki 7 günde doğum günü yok. Müşteri kartına doğum tarihi ekleyebilirsiniz.</p>'
+              : '<p class="form-ipucu">Önümüzdeki 7 günde doğum günü yok. Müşteri kartına doğum tarihi ekleyebilirsiniz.</p>'
           }`;
       };
       container.addEventListener('click', UI.kilitli(async (e) => {
@@ -524,7 +522,7 @@
               ${gruplar.map((g, gi) => `<div class="card" style="margin:8px 0"><b>${UI.esc(g.neden)}</b>
                 <table><tbody>${g.musteriler.map((m, i) => `<tr><td><input type="radio" name="ck-${gi}" value="${m.id}" ${i === 0 ? 'checked' : ''} style="width:auto" /></td>
                   <td>${UI.esc(m.ad_soyad)}</td><td>${UI.esc(m.telefon || '')}</td><td>${UI.esc(m.tc_no || (m.tc_kayitli ? 'Kayıtlı' : ''))}</td><td>${m.satis_sayisi} satış</td><td><small>#${m.id}</small></td></tr>`).join('')}</tbody></table>
-                <button type="button" data-ck-grup="${gi}">Seçilen kartta birleştir</button></div>`).join('')}`
+                <button type="button" class="danger" data-ck-grup="${gi}">Seçilen kartta birleştir</button></div>`).join('')}`
             : '<p>Çift kayıt bulunamadı</p>';
           govde.querySelectorAll('[data-ck-grup]').forEach((b) =>
             b.addEventListener('click', UI.kilitli(async () => {

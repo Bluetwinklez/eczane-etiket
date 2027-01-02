@@ -25,7 +25,7 @@
       'Bir ürün ekleyin. Önizlemede ürün adını, fiyatını ve barkodu kontrol edin.',
       'Önce tek etiket basın. Yazdırma penceresinde doğru yazıcıyı ve kâğıt ölçüsünü seçin. Kenarlar kesilmiyorsa toplu baskıya geçin.'
     ]],
-    ['yedek', 'Yedek', ['yedek-kart', 'yedek-saglik'], [
+    ['yedek', 'Yedek', ['yedek-saglik', 'yedek-kart'], [
       'Yedekleme ekranında belge ve görsellerin yedeğe dahil edilip edilmediğini kontrol edin.',
       'Şimdi yedek al düğmesiyle bir kopya oluşturun. Son yedek tarihini kontrol edin ve kopyayı güvenli bir yerde saklayın.',
       'Yedek Sağlığı bölümünde Şimdi test et düğmesiyle son yedeğin okunabildiğini sınayın. Gerçek geri yüklemeden önce mevcut verinin ayrıca yedeğini alın.'
@@ -60,7 +60,7 @@
       'Asistan yönetici hesabında tam yetkiyle gelir: yazdığınız değişikliği sormadan yapar. İsterseniz "Her değişiklikte sorsun" seçin.',
       'Anahtar bağlıysa fatura fotoğraflarını yapay zekâ kendiliğinden okur; bir şey işaretlemeniz gerekmez. İstemezseniz bu şube için bilgisayarın okumasını seçin.'
     ]],
-    ['sistem', 'Sistem', ['sistem-ozet', 'guncelleme-kart', 'sunucu-kart'], [
+    ['sistem', 'Sistem', ['sistem-ozet', 'sunucu-kart', 'guncelleme-kart'], [
       'Sürümü, sunucu saatini ve son yedek tarihini kontrol edin.',
       'Güncelleme biçimini seçin. Otomatik güncelleme, yazdığınız saat aralığında kasada işlem yokken çalışır.',
       'Yenilikleri okumak için Sunucu kartındaki Sürüm notlarını göster düğmesini kullanın.'
@@ -81,12 +81,12 @@
       const bolum = document.createElement('section');
       bolum.id = `ayar-grup-${id}`;
       bolum.innerHTML = `<h2 tabindex="-1">${UI.esc(baslik)}</h2>
-        <details class="ayar-rehber"><summary>Nasıl kullanılır?</summary>
+        <details class="ayar-rehber yardim"><summary>Nasıl kullanılır?</summary>
           <ol>${adimlar.map((adim) => `<li>${UI.esc(adim)}</li>`).join('')}</ol>
         </details>`;
       const rehber = bolum.querySelector('.ayar-rehber');
       const kartlar = kartIdleri.map((kart) => container.querySelector(`#${kart}`));
-      bolum.append(...kartlar);
+      bolum.append(...kartlar, rehber);
       alan.append(bolum);
       const link = document.createElement('a');
       link.href = `#${bolum.id}`;
@@ -151,7 +151,7 @@
 
   function ayarOnayi(baslik, icerik, eylem, uygula) {
     const modal = UI.openModal(`<h3>${baslik}</h3>${icerik}<div class="modal-actions">
-      <button type="button" class="secondary" data-vazgec>Vazgeç</button><button type="button" data-uygula>${eylem}</button></div>`);
+      <button type="button" class="secondary" data-vazgec>Vazgeç</button><button type="button" class="danger" data-uygula>${eylem}</button></div>`);
     modal.querySelector('[data-vazgec]').addEventListener('click', () => UI.closeModal(modal));
     const dugme = modal.querySelector('[data-uygula]');
     dugme.addEventListener('click', async () => {
@@ -489,7 +489,7 @@
           <td class="num">${ms(r.en_uzun_ms)}</td><td class="num">${ms(r.ortalama_ms)}</td>
         </tr>`).join('')}</tbody>
       </table></details>` : `<p class="form-ipucu" role="status">${t("200 ms'den uzun süren istek olmadı")}</p>`}
-      <button type="button" class="secondary" data-yavas-istek-sifirla>${t('Sıfırla')}</button>`;
+      <button type="button" class="danger" data-yavas-istek-sifirla>${t('Sıfırla')}</button>`;
 
     const sifirla = kart.querySelector('[data-yavas-istek-sifirla]');
     sifirla.addEventListener('click', UI.kilitli(async () => {
@@ -688,7 +688,7 @@
           <td>${UI.esc(x.yz_cagrisi)} / ${UI.esc(x.yerel_okuma)}</td>
           <td>${UI.esc(x.etkin_kural)} / ${UI.esc(x.kural_sayisi)}</td>
           <td>${x.odeme_sekli ? `${UI.esc(ODEME[x.odeme_sekli] || x.odeme_sekli)} (${x.odeme_ogrenildi ? 'öğrenildi' : `${UI.esc(x.odeme_ardisik)}/3`})` : '—'}</td>
-          <td><button type="button" class="secondary" data-ogrenme-gecmis="${UI.esc(x.vkn)}">Kurallar ve kaynaklar</button> <button type="button" class="secondary" data-ogrenme-sifirla="${UI.esc(x.vkn)}">Sıfırla</button></td>
+          <td><button type="button" class="secondary" data-ogrenme-gecmis="${UI.esc(x.vkn)}">Kurallar ve kaynaklar</button> <button type="button" class="danger" data-ogrenme-sifirla="${UI.esc(x.vkn)}">Sıfırla</button></td>
         </tr>`).join('')}
       </tbody></table></div>`;
     };
@@ -797,16 +797,16 @@
       <h3>Yapay zekâ bağlantısı (Eczam Asistan) ${rozet}</h3>
       <p class="form-ipucu"><b>Kaynak:</b> ${kaynakMetni}${b.bagli && b.iz ? ` · Anahtar izi: <code>${UI.esc(b.iz)}</code>` : ''}${b.model ? ` · Model: <code>${UI.esc(b.model)}</code>` : ''}.</p>
       ${gecisNotu}
-      <details style="margin-top:10px"><summary><b>Sunucu ortam değişkeniyle nasıl ayarlanır?</b></summary>
-        <ol class="form-ipucu" style="margin:8px 0 0 18px;padding:0;line-height:1.6">
-          <li>API anahtarları güvenlik nedeniyle artık web panelinden kaydedilmez, veritabanına ve yedeklere yazılmaz.</li>
+          <p class="form-ipucu">API anahtarları güvenlik nedeniyle artık web panelinden kaydedilmez, veritabanına ve yedeklere yazılmaz.</p>
+      <details class="yardim"><summary><b>Sunucu ortam değişkeniyle nasıl ayarlanır?</b></summary>
+        <ol class="form-ipucu">
           <li>Eczam'ın kurulu olduğu bilgisayarda kurulum klasöründeki <code>web\\.env</code> dosyasını Not Defteri ile açın. Olağan kurulumda Windows + R ile <code>notepad %LOCALAPPDATA%\\Programs\\Eczam\\web\\.env</code> yazmak yeterlidir.</li>
           <li><code>ANTHROPIC_API_KEY=</code> satırına anahtarı yazın, satır başında <code>#</code> varsa silin ve kaydedin. OpenAI için <code>OPENAI_API_KEY</code> ve isteğe bağlı <code>ECZAM_OPENAI_MODEL</code> kullanılır.</li>
           <li>Başlat menüsünden Eczam Sunucusunu Durdur'u seçip Eczam'ı yeniden açın; durum kartı kaynağı otomatik olarak <b>Sunucu ortam değişkeni</b> şeklinde gösterir.</li>
         </ol></details>
       ${b.bagli ? '<div id="ai-toplu" style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border)"></div>' : ''}
-      <details style="margin-top:6px"><summary><b>Dışarı ne gönderilir, ne gönderilmez?</b></summary>
-        <p class="form-ipucu">Serbest sohbet kapalıyken dış sağlayıcı yalnızca sunucuda oluşturulan izinli özetleri alır; soru metni gönderilmez. Kişi adı, TC kimlik no, telefon ve adres hiçbir durumda gönderilmez; reçete ve hastalık bilgisi yalnız ekranda gösterilir. Kasiyerler kâr ve maliyet rakamlarını göremez.</p></details>`;
+      <div><b>Dışarı ne gönderilir, ne gönderilmez?</b>
+        <p class="form-ipucu">Serbest sohbet kapalıyken dış sağlayıcı yalnızca sunucuda oluşturulan izinli özetleri alır; soru metni gönderilmez. Kişi adı, TC kimlik no, telefon ve adres hiçbir durumda gönderilmez; reçete ve hastalık bilgisi yalnız ekranda gösterilir. Kasiyerler kâr ve maliyet rakamlarını göremez.</p></div>`;
     if (b.bagli) {
       const kutu = kart.querySelector('#ai-toplu');
       const container = kart.closest('main');
@@ -824,7 +824,7 @@
       kart.innerHTML = `<h3>Kişisel veri saklama süresi</h3>
         <form data-saklama-form class="toolbar">
           <label>Son işlemden sonra (yıl) <input type="number" min="0" max="100" step="1" name="yil" required value="${veri.yil}" style="width:100px" /></label>
-          <button type="submit">Süreyi kaydet</button>
+          <button class="secondary" type="submit">Süreyi kaydet</button>
         </form>
         <p class="form-ipucu" data-ayar-aciklama>0, süreye göre listelemeyi kapatır. Süresi dolan kartlar kendiliğinden değiştirilmez.</p>
         <ul>${veri.satirlar.map((m) => `<li><label><input type="checkbox" style="width:auto" data-saklama-id="${m.id}" /> ${UI.esc(m.ad_soyad)} · ${UI.esc(m.son_islem)}</label></li>`).join('')}</ul>
@@ -862,7 +862,7 @@
     kart.innerHTML = `<h3>Gelen e-Fatura klasörü</h3>
       <form data-fatura-klasor class="toolbar">
         <label>Sunucudaki klasör <input name="yol" value="${UI.esc(ayar.yol)}" placeholder="Klasörün tam yolu" /></label>
-        <button type="submit">Kaydet</button>
+        <button class="secondary" type="submit">Kaydet</button>
         ${ayar.aktif ? '<button type="button" class="secondary" data-klasor-tara>Şimdi tara</button>' : ''}
       </form>
       <p class="form-ipucu" data-ayar-aciklama>XML ve ZIP dosyaları her dakika taranır. Boş bırakırsanız bu ayar kapanır.</p>
@@ -929,8 +929,8 @@
         <p data-eposta-sifre>${t('Şifre')}: ${veri.sifre.tanimli ? `<span class="badge ok">${t('Tanımlı')}</span>` : `<span class="badge warn">${t('Tanımlı değil')}</span>`}</p>
         <p class="form-ipucu">${t('Şifre buraya yazılmaz ve programda saklanmaz. Sunucudaki web/.env dosyasına {ad}=şifre satırını ekleyip programı yeniden başlatın. Tek kutu varsa ECZAM_EPOSTA_SIFRE adı da olur. E-posta hizmetiniz ayrı bir uygulama şifresi isteyebilir.', { ad: UI.esc(veri.sifre.degisken) })}</p>
         <label><input type="checkbox" name="aktif" style="width:auto" ${a.aktif ? 'checked' : ''} /> ${t('E-postadan fatura almayı aç')}</label>
-        <div class="toolbar" style="margin-top:10px">
-          <button type="submit">${t('Kaydet')}</button>
+        <div class="toolbar">
+          <button class="secondary" type="submit">${t('Kaydet')}</button>
           <button type="button" class="secondary" data-eposta-dene>${t('Bağlantıyı dene')}</button>
           ${veri.aktif ? `<button type="button" class="secondary" data-eposta-tara>${t('Şimdi denetle')}</button>` : ''}
         </div>
@@ -1017,7 +1017,7 @@
         ${UI.yedekEksikleri(y).map((m) => satir(false, `<span class="ys-eksik">${UI.esc(m)}</span>`)).join('')}
         ${y.hata ? satir(false, `Son yedekleme hatası (${UI.tarih(y.hata.zaman)}): ${UI.esc(y.hata.mesaj)}`) : ''}
       </ul>
-      <div style="display:flex;gap:8px;margin-top:10px"><button id="ys-simdi">Şimdi yedek al</button><button id="ys-test" class="secondary" ${y.son ? '' : 'disabled'}>Şimdi test et</button><a class="dugme secondary" href="#yedekleme">Yedekleme ayarları</a></div>`;
+      <div class="toolbar"><button id="ys-simdi">Şimdi yedek al</button><button id="ys-test" class="secondary" ${y.son ? '' : 'disabled'}>Şimdi test et</button><a class="dugme secondary" href="#yedekleme">Yedekleme ayarları</a></div>`;
     kart.querySelector('#ys-test').addEventListener('click', UI.kilitli(async (e) => {
       e.target.disabled = true;
       try {
@@ -1071,7 +1071,7 @@
         d.calisiyor
           ? `<div style="height:8px;border-radius:99px;background:var(--surface-2);overflow:hidden"><div style="height:100%;width:${yuzde}%;background:var(--btn-bg);transition:width .4s"></div></div>
              <p class="form-ipucu">${d.tamamlanan} / ${d.toplam} hazır${d.hatali ? ` · ${d.hatali} hata` : ''}</p><button class="secondary" id="toplu-durdur">Durdur</button>`
-          : `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><select id="toplu-adet" aria-label="${WebDil.t('Hazırlanacak ürün sayısı')}" style="width:auto">${[20, 50, 100, 200].map((n) => `<option value="${n}" ${n === 50 ? 'selected' : ''}>${n} ürün</option>`).join('')}</select>
+          : `<div class="toolbar"><select id="toplu-adet" aria-label="${WebDil.t('Hazırlanacak ürün sayısı')}" style="width:auto">${[20, 50, 100, 200].map((n) => `<option value="${n}" ${n === 50 ? 'selected' : ''}>${n} ürün</option>`).join('')}</select>
              <button id="toplu-basla" ${d.eksik ? '' : 'disabled'}>Hazırlamayı başlat</button></div>
              ${d.bitis ? `<p class="form-ipucu">Son çalışma: ${d.tamamlanan} hazırlandı${d.hatali ? `, ${d.hatali} hata` : ''}${d.son_hata ? ` (son hata: ${UI.esc(d.son_hata)})` : ''}.</p>` : ''}`
       }`;
@@ -1111,8 +1111,8 @@
           <div><label for="aylik-saat">Gönderim saati</label><input id="aylik-saat" name="saat" type="time" value="${UI.esc(ayar.saat)}" required /></div>
           <div><label><input type="checkbox" name="aktif" ${ayar.aktif ? 'checked' : ''} /> Aylık otomatik gönderim</label></div>
         </div>
-        <div class="toolbar" style="margin-top:8px">
-          <button type="submit">Rapor ayarını kaydet</button>
+        <div class="toolbar">
+          <button class="secondary" type="submit">Rapor ayarını kaydet</button>
           <a class="dugme secondary" href="/api/aylik-rapor/pdf?ay=${UI.esc(ayar.onceki_ay)}" download>Önceki ayın PDF’ini indir</a>
           <a class="dugme secondary" href="/api/aylik-rapor/pdf?tur=ozet&ay=${UI.esc(ayar.onceki_ay)}" download>Tek sayfalık özet</a>
           <span class="form-ipucu">${ayar.son_gonderim
@@ -1164,7 +1164,7 @@
         <div class="card" id="gorunum-kart" data-ayar-sozcukleri="tema renk aydınlık karanlık menü yazı tipi boyutu cam klasik">
           <h3>Tema, tasarım ve yazı boyutu</h3><p class="form-ipucu" data-ayar-aciklama>Bu tarayıcıda panelin görünümünü düzenleyin.</p>
           <button type="button" class="secondary" data-gorunum-ac>Görünüm ayarlarını aç</button>
-          <button type="button" class="secondary" id="gorunum-sifirla">Görünümü varsayılana döndür</button>
+          <button type="button" class="danger" id="gorunum-sifirla">Görünümü varsayılana döndür</button>
         </div>
         <div class="card" id="hafif-kart" data-ayar-sozcukleri="hız performans yavaş bellek efekt animasyon">
           <h3>Hafif kip</h3><p class="form-ipucu" data-ayar-aciklama>Bu tarayıcıda görsel efektleri azaltır ve hemen uygulanır.</p>
@@ -1176,7 +1176,7 @@
         </div>
         <div class="card" id="bildirim-varsayilan" data-ayar-sozcukleri="sıfırla geri dön zamanlama eposta">
           <h3>Bildirimleri varsayılana döndür</h3><p class="form-ipucu" data-ayar-aciklama>Günlük özet ve bu şubenin aylık raporunun e-posta ayarlarını sıfırlar.</p>
-          <button type="button" class="secondary" id="bildirim-sifirla">Bildirimleri varsayılana döndür</button>
+          <button type="button" class="danger" id="bildirim-sifirla">Bildirimleri varsayılana döndür</button>
         </div>
         <div class="card" id="ayar-aktarim" data-ayar-sozcukleri="json dosya yükle indir taşı aktar import export">
           <h3>Ayarları dışa ve içe aktar</h3><p class="form-ipucu" data-ayar-aciklama>İşletme ve belge yedeği tercihlerini JSON dosyasıyla aktarın.</p>
@@ -1242,7 +1242,7 @@
         <section class="card" id="asistan-kucuk-kart" aria-labelledby="asistan-kucuk-baslik" data-ayar-sozcukleri="yapay zeka asistan onay yetki tam küçük düzeltme sormadan" hidden>
           <h3 id="asistan-kucuk-baslik">Asistanın yetkisi</h3>
           <p class="form-ipucu" data-ayar-aciklama>Tam yetkide asistan, yönetici hesabında yazdığınız değişikliği sormadan yapar. Eczacı ve kasiyer hesaplarında onay kartı çıkar.</p>
-          <details class="form-ipucu"><summary>Nasıl çalışır?</summary><p data-ayar-aciklama>Fiyat, stok, ödeme, satış iptali ve silme de buna dahildir. Cümleyi tam anlamazsa ya da değer olağan dışıysa yine sorar. Her değişiklik işlem kaydına yazılır; çoğu “geri al” yazarak geri alınır. Şifre, kullanıcı ve yedek işlemlerini yapamaz; Medula, İTS ve SMS gönderemez. Yalnız bu şubede geçerlidir.</p></details>
+          <div class="form-ipucu"><b>Nasıl çalışır?</b><p data-ayar-aciklama>Fiyat, stok, ödeme, satış iptali ve silme de buna dahildir. Cümleyi tam anlamazsa ya da değer olağan dışıysa yine sorar. Her değişiklik işlem kaydına yazılır; çoğu “geri al” yazarak geri alınır. Şifre, kullanıcı ve yedek işlemlerini yapamaz; Medula, İTS ve SMS gönderemez. Yalnız bu şubede geçerlidir.</p></div>
           <label for="asistan-yetki">Asistan değişiklikleri nasıl yapsın?</label>
           <select id="asistan-yetki">
             <option value="tam">Tam yetki: sormadan yapsın</option>
@@ -1254,14 +1254,14 @@
         <section class="card" id="asistan-serbest-kart" aria-labelledby="asistan-serbest-baslik" data-ayar-sozcukleri="yapay zeka asistan sohbet soru gizlilik" hidden>
           <h3 id="asistan-serbest-baslik">Serbest sohbet</h3>
           <p class="form-ipucu" data-ayar-aciklama>Kapalıyken soru metni dışarı çıkmaz. Açıkken yalnız bu bilgisayarda yanıtlanamayan sorular gönderilir.</p>
-          <details class="form-ipucu"><summary>Ne gönderilir, ne gönderilmez?</summary><p data-ayar-aciklama>Gönderilir: soru ve yanıt için okunan ürün, firma ve fatura bilgileri. Gizlenir: kişi adı, TC kimlik no, telefon ve adres. Gönderilmez: reçete ve hastalık bilgisi. Değişiklik isterseniz “Asistanın yetkisi” ayarına göre yapılır ya da onayınıza sunulur. Yalnız bu şubede geçerlidir.</p></details>
+          <div class="form-ipucu"><b>Ne gönderilir, ne gönderilmez?</b><p data-ayar-aciklama>Gönderilir: soru ve yanıt için okunan ürün, firma ve fatura bilgileri. Gizlenir: kişi adı, TC kimlik no, telefon ve adres. Gönderilmez: reçete ve hastalık bilgisi. Değişiklik isterseniz “Asistanın yetkisi” ayarına göre yapılır ya da onayınıza sunulur. Yalnız bu şubede geçerlidir.</p></div>
           <label><input type="checkbox" id="asistan-serbest" style="width:auto" /> Serbest sohbet: sorular yapay zekâ hizmetine gönderilsin</label>
           <p class="form-ipucu" id="asistan-serbest-durum" role="status"></p>
         </section>
         <section class="card" id="fatura-yz-izin-kart" aria-labelledby="fatura-yz-izin-baslik" data-ayar-sozcukleri="yapay zeka fatura okuma izin kişisel bilgi maskeleme" hidden>
           <h3 id="fatura-yz-izin-baslik">Faturaları yapay zekâ ile oku</h3>
           <p class="form-ipucu" data-ayar-aciklama>Anahtar bağlıysa fatura fotoğrafları kendiliğinden yapay zekâya gider. Yapay zekâ okuyamazsa bilgisayar okur.</p>
-          <details class="form-ipucu"><summary>Ne gönderilir, ne gönderilmez?</summary><p data-ayar-aciklama>Fotoğraf olduğu gibi gider: faturadaki TC kimlik no, kişi adı, adres ve telefon da yapay zekâ hizmetine ulaşır. "Kişisel bilgileri karartarak yapay zekâ okusun" seçilirse bunlar önce bilgisayarda karartılır, okuma uzun sürer. "Bilgisayar okusun" seçilirse belge ancak siz o belge için onay verirseniz gönderilir. E-postayla gelen belgeler kendiliğinden gönderilmez. Seçim yalnız bu şubede geçerlidir.</p></details>
+          <div class="form-ipucu"><b>Ne gönderilir, ne gönderilmez?</b><p data-ayar-aciklama>Fotoğraf olduğu gibi gider: faturadaki TC kimlik no, kişi adı, adres ve telefon da yapay zekâ hizmetine ulaşır. "Kişisel bilgileri karartarak yapay zekâ okusun" seçilirse bunlar önce bilgisayarda karartılır, okuma uzun sürer. "Bilgisayar okusun" seçilirse belge ancak siz o belge için onay verirseniz gönderilir. E-postayla gelen belgeler kendiliğinden gönderilmez. Seçim yalnız bu şubede geçerlidir.</p></div>
           <div id="fatura-ogrenme">
             <label for="fatura-okuyan">Faturaları kim okusun?</label>
             <select id="fatura-okuyan">
@@ -1284,7 +1284,7 @@
                 <label>Çıkış tokenı başına TL <input name="cikis" inputmode="decimal"></label>
                 <label>Önbellekten okunan token başına TL <input name="onbellek_okuma" inputmode="decimal"></label>
                 <label>Önbelleğe yazılan token başına TL <input name="onbellek_yazma" inputmode="decimal"></label>
-                <button type="submit">Token fiyatlarını kaydet</button>
+                <button class="secondary" type="submit">Token fiyatlarını kaydet</button>
               </form>
             </section>
           </div>
@@ -1297,8 +1297,8 @@
             <div><label for="gs-saat">Gönderim saati</label><input id="gs-saat" type="time" /><p class="form-ipucu" data-ayar-aciklama>Günlük özetin gönderileceği saati seçin.</p></div>
             <div style="align-self:end"><label style="font-weight:400"><input type="checkbox" id="gs-aktif" style="width:auto" /> Her gün otomatik gönder</label></div>
           </div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
-            <button id="gs-kaydet">Kaydet</button><button class="secondary" id="gs-onizle">Bugünün özetini göster</button><button class="secondary" id="gs-gonder">Şimdi gönder</button>
+          <div class="toolbar">
+            <button class="secondary" id="gs-kaydet">Kaydet</button><button class="secondary" id="gs-onizle">Bugünün özetini göster</button><button class="secondary" id="gs-gonder">Şimdi gönder</button>
             <span id="gs-son" class="form-ipucu" style="margin:0;align-self:center"></span>
           </div>
           <div id="gs-onizleme" style="margin-top:12px"></div>
@@ -1306,7 +1306,7 @@
         <div class="card" id="aylik-rapor-kart"></div>
         <div class="card" id="ornek-veri-kart" data-ayar-sozcukleri="deneme demo sil temizle ürün müşteri depo şube">
           <h3>Örnek veriler</h3><p class="form-ipucu" data-ayar-aciklama>Kurulumla gelen deneme ürünlerini, müşterileri, depoları ve şubeyi kaldırır. Yalnız hiç kullanılmamış olanlar silinir; önce liste gösterilir.</p>
-          <button type="button" class="secondary" id="ornek-veri-bak">Örnek verileri kaldır</button>
+          <button type="button" class="danger" id="ornek-veri-bak">Örnek verileri kaldır</button>
         </div>
         <div class="card" id="tablo-kart">
           <h3>Tablolar</h3>
@@ -1352,7 +1352,7 @@
           ${h.adresler.length ? `<p>Diğer bilgisayar ve telefonlardan şu adreslerle girin:<br>${h.adresler.map((a) => `<code>${UI.esc(a)}</code>`).join(' · ')}</p>` : ''}
           ${h.ca_indirilebilir ? `<p>Tarayıcı "güvenli değil" uyarısı vermesin diye <b>eczane sertifikasını</b> her cihaza bir kez kurun:
             <a class="hap-link" href="/eczam-ca.crt" download>Eczane sertifikasını indir</a></p>
-          <details><summary>Cihaza kurulum adımları</summary>
+          <details class="yardim"><summary>Cihaza kurulum adımları</summary>
             <ul class="form-ipucu">
               <li><b>Windows:</b> İndirilen dosyaya çift tıklayın → Sertifika Yükle → Yerel Makine → "Tüm sertifikaları aşağıdaki depolama alanına yerleştir" → <i>Güvenilen Kök Sertifika Yetkilileri</i> → Son. Tarayıcıyı kapatıp açın.</li>
               <li><b>Android:</b> Ayarlar → Güvenlik → Şifreleme ve kimlik bilgileri → Sertifika yükle → <i>CA sertifikası</i> → dosyayı seçin.</li>

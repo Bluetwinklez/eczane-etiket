@@ -39,7 +39,7 @@
 
       container.innerHTML = `
         <div class="card">
-          <div class="form-grid">
+          <div class="toolbar">
             <div>
               <label for="ik-kullanici">Kullanıcı</label>
               <select id="ik-kullanici">
@@ -56,12 +56,10 @@
             </div>
             <div><label for="ik-baslangic">Başlangıç</label><input type="date" id="ik-baslangic" /></div>
             <div><label for="ik-bitis">Bitiş</label><input type="date" id="ik-bitis" /></div>
-          </div>
-          <div class="toolbar" style="margin-bottom:0">
-            <label style="display:flex;align-items:center;gap:6px;margin:0"><input type="checkbox" id="ik-hatalar" style="width:auto" /> Sadece başarısız/yetkisiz işlemler</label>
+            <label class="checkbox-label"><input type="checkbox" id="ik-hatalar" /> Sadece başarısız/yetkisiz işlemler</label>
             <div class="spacer"></div>
             <button id="ik-filtrele">Filtrele</button>
-            <a id="ik-csv" download="islem-kaydi.csv"><button type="button" class="secondary">CSV İndir</button></a>
+            <a class="dugme secondary" id="ik-csv" download="islem-kaydi.csv">CSV İndir</a>
           </div>
         </div>
         <div class="card">
