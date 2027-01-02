@@ -57,6 +57,39 @@ test('net olmayan dolu alanlar sorulur; fatura tarihi yoksa vade de sorulur', ()
   assert.deepEqual(SEMA.properties.emin_olunmayan.items.enum, YD.ALANLAR);
 });
 
+test('hesabı kuruşu kuruşuna tutan faturada net olmayan tutar, numara ve vergi numarası bekletmez; tarih ve mal fazlası bekletir', () => {
+  const b = { tedarikci_ad: 'YENİ DEPO', tedarikci_vkn: DOGRU, fatura_no: 'DNT2026000000009', tarih: '2026-12-01', vade_tarihi: '2027-01-30', kdv_haric: 180, kdv: 18, toplam: 198 };
+  const k = [{ miktar: 2, birim_fiyat: 100, iskonto_orani: 10, tutar: 180, kdv_orani: 10 }];
+  const hepsi = ['tedarikci_vkn', 'fatura_no', 'vade_tarihi', 'kdv_haric', 'kdv', 'toplam', 'kalemler'];
+  assert.deepEqual(YD.netlikUyarilari(b, k, hepsi), []);
+  assert.match(YD.netlikNotu(b, k, hepsi), /^Bilgi: fatura numarası, tedarikçi vergi numarası, vade tarihi .*kâğıttan kontrol/);
+  assert.equal(YD.netlikNotu(b, k, ['toplam']), null);
+  const bekler = (bas, kal, alan) => { assert.match(YD.netlikUyarilari(bas, kal, [alan]).join(), /kâğıtla karşılaştırın/, alan); assert.equal(YD.netlikNotu(bas, kal, [alan]), null); };
+  bekler(b, k, 'tarih');
+  bekler({ ...b, toplam: 199 }, k, 'toplam');
+  bekler(b, [{ ...k[0], mf: 1 }], 'kalemler');
+  bekler(b, [{ ...k[0], miktar: 3 }], 'kalemler');
+  bekler({ ...b, tedarikci_vkn: TERS }, k, 'tedarikci_vkn');
+  bekler({ ...b, fatura_no: 'DNT2025000000009' }, k, 'fatura_no');
+  bekler(b, k, 'tedarikci_ad');
+});
+
+test('adı birebir aynı tek kart varsa yanlış okunan vergi numarası karttan alınır', () => {
+  const ekle = () => Number(db.prepare("INSERT INTO tedarikciler (firma_adi, vergi_no) VALUES ('ADAŞ DEPO', ?)").run(DOGRU).lastInsertRowid);
+  const idler = [ekle()];
+  try {
+    const b = { tedarikci_ad: 'Adaş Depo', tedarikci_vkn: '9999999991' };
+    assert.equal(YD.vknDenetle(b), null);
+    assert.equal(b.tedarikci_vkn, DOGRU);
+    idler.push(ekle());
+    const iki = { tedarikci_ad: 'Adaş Depo', tedarikci_vkn: '9999999991' };
+    assert.match(YD.vknDenetle(iki), /yanlış okundu/);
+    assert.equal(iki.tedarikci_vkn, null);
+  } finally {
+    for (const id of idler) db.prepare('DELETE FROM tedarikciler WHERE id = ?').run(id);
+  }
+});
+
 test('yanlış numara ve net olmayan vade kaydedilen faturada görünür, fatura kontrol bekler', async (t) => {
   process.env.ANTHROPIC_API_KEY = ['test', 'test', 'test'].join('-');
   const yanit = {
@@ -81,6 +114,6 @@ test('yanlış numara ve net olmayan vade kaydedilen faturada görünür, fatura
   assert.equal(f.durum, 'kontrol');
   assert.equal(f.tedarikci_vkn, null);
   assert.equal(f.vade_tarihi, '2027-01-30');
-  assert.ok(f.uyarilar.includes('Fotoğrafta net değil, kâğıtla karşılaştırın: vade tarihi.'), JSON.stringify(f.uyarilar));
+  assert.ok(f.uyarilar.includes('Bilgi: vade tarihi fotoğrafta tam net değildi; kâğıttan kontrol edin.'), JSON.stringify(f.uyarilar));
   assert.ok(f.uyarilar.some((u) => /vergi numarası yanlış okundu/.test(u)), JSON.stringify(f.uyarilar));
 });

@@ -4,3 +4,4 @@
 - Faturada birim yazmıyorsa kutu sayılır; koli olabilecek satırlarda yine sorulur.
 - "Bekleyen ödemeler" kutusunun yerine bu ayki peşin ve haftalık alış toplamları geldi.
 - Açık kalan süzgeç yüzünden fatura listesinin boş görünmesi düzeltildi.
+- Fotoğrafta bir tutar ya da numara tam net değilse, faturanın kendi hesabı kuruşu kuruşuna tutuyorsa fatura artık bekletilmez; not olarak yazılır. Fatura tarihi net değilse yine sorulur.

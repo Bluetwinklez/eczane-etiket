@@ -1087,6 +1087,7 @@ async function okut(app, id, { otomatikStok = false, onayId = null, kullaniciId 
     if (!OG.faturaNoUzlastir(veri.baslik, qr?.fatura_no)) OG.faturaNoUzlastir(veri.baslik, yerelBaslik?.fatura_no);
     OG.kendiVknAyikla(veri.baslik, yerelBaslik?.tedarikci_vkn);
     const denetim = [YD.vknDenetle(veri.baslik, qr), ...YD.netlikUyarilari(veri.baslik, veri.kalemler, veri.emin_olunmayan)].filter(Boolean);
+    const netlikNotu = YD.netlikNotu(veri.baslik, veri.kalemler, veri.emin_olunmayan);
     // Okuma surerken fatura silindiyse sonuc yazilmaz (sahipsiz satir kalmasin)
     const yazildi = await kilitteYinele(() => {
       db.exec('BEGIN IMMEDIATE');
@@ -1123,7 +1124,7 @@ async function okut(app, id, { otomatikStok = false, onayId = null, kullaniciId 
         // Yeniden okunan satirlar icin eski onay isaretleri gecerli degildir
         db.prepare('UPDATE faturalar SET onay_kontrol = NULL WHERE id = ?').run(id);
         const uyarilar = [...new Set([...denetim, ...okumaUyarilari(guncel, veri)])].slice(0, 20);
-        basligiYaz(id, veri.baslik, { durum: uyarilar.length ? 'kontrol' : 'okundu', okuyan, uyarilar: uyarilar.length ? JSON.stringify(uyarilar) : null, hata: null });
+        basligiYaz(id, veri.baslik, { durum: uyarilar.length ? 'kontrol' : 'okundu', okuyan, uyarilar: uyarilar.length || netlikNotu ? JSON.stringify([...uyarilar, netlikNotu].filter(Boolean)) : null, hata: null });
         if (veri.baslik.belge_tipi === 'iade' || veri.baslik.belge_tipi === 'fiyat_farki') {
           db.prepare('UPDATE faturalar SET belge_tipi = ?, belge_turu = ? WHERE id = ?').run(veri.baslik.belge_tipi, veri.baslik.belge_tipi, id);
         }
